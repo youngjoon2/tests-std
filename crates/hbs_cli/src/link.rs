@@ -6,19 +6,24 @@
 //! names the connection, the launch of the simulator or the invoke method; the test
 //! `link` of `tests/hbs_cli.rs` checks that from the sources.
 //!
-//! Every request waits for its reply up to the host limit `sim_reply` (`hbs_cli.md` 5), on the
-//! calling thread (`hbs_rpc::wait_until`), and the events of the connection are drained while
-//! it waits: the simulator's stderr goes to the error stream as received, and what is no reply
-//! (a message of its own, a line `hbs_rpc` could not read, dropped items) is said there with
-//! the messages of `hbs_cli.md` 8.5. None of that goes into the record or changes a result. The
-//! events are said at most [`EVENTS_AT_ONCE`] at a time: a simulator that writes without pause
-//! cannot keep the host from its reply or from the limit (`hbs_cli.md` 6.4, `hbs_rpc.md`: the
-//! engine host does not wait without a limit). The host writes one request and waits for its
-//! answer before the next (the simulator takes at most `EVENT_CAPACITY` requests ahead of their
-//! answers; decision 15 of package S1-C, S1-14 2). A request that got no reply within the limit
-//! stays outstanding, and nothing more is written to that connection ([`Link::stalled`]).
-//! Nothing is sent twice (I7). The simulator is launched `Cooperative` and never killed (I8,
-//! HB-1).
+//! A request is written once ([`Exchange`]) and its reply is awaited up to the host limit
+//! `sim_reply` (`hbs_cli.md` 5) from the moment it was written, on the calling thread
+//! (`hbs_rpc::wait_until`), the events of the connection served meanwhile in the order they
+//! came ([`Link::next`]). A `device.event` goes to the caller, which hands it to the engine
+//! (`hbs_cli.md` 21.3); when the reply's future is ready, the events read before the reply are
+//! served first (contract 29a's receive order). The rest is said here: the simulator's stderr
+//! goes to the error stream as received, a `log` and any other message of its own are said with
+//! the lines of `hbs_cli.md` 21.5 and 8.5 up to `LOG_LINES_MAX` lines of a run, a request of the
+//! adapter is answered `unsupported` (21.3), and a line `hbs_rpc` could not read and what was
+//! dropped are said with the messages of 8.5. None of that goes into the record or changes a
+//! result. The events are taken at most [`EVENTS_AT_ONCE`] at a time: a simulator that writes
+//! without pause cannot keep the host from its reply or from the limit (`hbs_cli.md` 6.4,
+//! `hbs_rpc.md`: the engine host does not wait without a limit). The host writes one request
+//! and waits for its answer before the next (the simulator takes at most `EVENT_CAPACITY`
+//! requests ahead of their answers; decision 15 of package S1-C, S1-14 2); a `device.credit` is
+//! a notification and is not answered. A request that got no reply within the limit stays
+//! outstanding, and nothing more is written to that connection ([`Link::stalled`]). Nothing is
+//! sent twice (I7). The simulator is launched `Cooperative` and never killed (I8, HB-1).
 
 use std::ffi::OsString;
 use std::future::Future;
@@ -26,7 +31,7 @@ use std::io::Write;
 use std::path::Path;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::Stream;
 use hbs_engine::{CallParts, CheckedCall};
@@ -34,18 +39,20 @@ use hbs_record::SafePlanLine;
 #[cfg(test)]
 use hbs_rpc::TerminationSignal;
 use hbs_rpc::{
-    Connection, DevicePolicy, EVENT_CAPACITY, Elapsed, EndReason, Environment, Event, Events,
-    Intake, Lane, LaunchSpec, Message, RawValue, Reaped, RequestError, Termination, connect_device,
-    wait_until,
+    Connection, DevicePolicy, EVENT_CAPACITY, Elapsed, EndReason, Environment, Event, Events, Id,
+    Lane, LaunchSpec, Message, Outcome, PendingResponse, RawValue, Reaped, RequestError,
+    Termination, connect_device, wait_until,
 };
 use hbs_schema::Name;
 use hbs_wire::device::{
-    ArgValue, Body, Close, DeviceOpen, Empty, Initialize, Invoke, MessageClass, Method, OpenMode,
-    PeerInfo, Safe, SafePlan, SafePlanEntry, SimAdvance, value_to_wire,
+    ArgValue, Body, Close, Credit, DeviceOpen, Empty, ErrorData, ErrorKind, ErrorObject,
+    Initialize, Invoke, Mark, MessageClass, Method, OpenMode, PeerInfo, Safe, SafePlan,
+    SafePlanEntry, SimAdvance, Subscribe, value_to_wire,
 };
 use hbs_wire::{Known, PROTOCOL, RawJson, WireError};
 
-use crate::limits::CALL_DEADLINE_MS;
+use crate::intake::{self, Received, Subscriptions};
+use crate::limits::{CALL_DEADLINE_MS, LOG_LINES_MAX, STREAM_CREDIT};
 use crate::reply::Opened;
 use crate::text::{self, say};
 use crate::why::Why;
@@ -56,12 +63,13 @@ const HOST_NAME: &str = "hbs";
 /// `driver` of every `device.open` of a simulation session (`hbs_wire.md` 7).
 const SIM_DRIVER: &str = "sim";
 
-/// The most events said in one go: in one poll of a waiting reply, and at the end of the
-/// session. A receive queue that nothing writes to any more holds at most `EVENT_CAPACITY` + 1
-/// events, each with up to two reports of what was dropped ahead of it, then two reports and
-/// the last event (`hbs_rpc.md`, contract 20): fewer than this. So one batch says all that is
-/// left once the simulator exited, and a simulator that keeps writing holds the host for one
-/// batch at most before it looks at the reply and at the limit again.
+/// The most events taken in one go: in one poll of a waiting reply, after a reply came, and at
+/// the end of the session. A receive queue that nothing writes to any more holds at most
+/// `EVENT_CAPACITY` + 1 events, each with up to two reports of what was dropped ahead of it,
+/// then two reports and the last event (`hbs_rpc.md`, contract 20): fewer than this. So one
+/// batch takes all that is left once the simulator exited, and all a simulator wrote before a
+/// reply once that reply came; and a simulator that keeps writing holds the host for one batch
+/// at most before it looks at the reply and at the limit again.
 const EVENTS_AT_ONCE: usize = 4 * EVENT_CAPACITY;
 
 const _: () = assert!(3 * (EVENT_CAPACITY + 1) + 3 <= EVENTS_AT_ONCE);
@@ -78,8 +86,49 @@ pub(crate) enum Answer {
     Elapsed,
 }
 
-/// The connection to a running simulator, the roles it opened and the host's limit for one
-/// reply.
+/// One request written, whose answer has not been taken yet.
+pub(crate) struct Exchange {
+    reply: PendingResponse,
+    /// When it was written: `sim_reply` counts from here, however many events come meanwhile.
+    written: Instant,
+    /// The reply, once its future was ready; the events read before it are served first.
+    ready: Option<Result<Message, RequestError>>,
+    /// The events taken since the reply was ready: one batch at most before it is handed over.
+    after: usize,
+}
+
+/// What [`Link::next`] gives.
+pub(crate) enum Next {
+    /// A `device.event` that came while the request was outstanding, before its answer: for
+    /// the caller to serve (`hbs_cli.md` 21.3). The answer is still to be taken.
+    Stream(Message),
+    /// How the request ended.
+    Answer(Answer),
+}
+
+/// The lines said of the simulator's own messages in a run (`hbs_cli.md` 21.5).
+#[derive(Clone, Copy, Debug, Default)]
+struct Said {
+    /// Lines written, up to `LOG_LINES_MAX`.
+    shown: usize,
+    /// Messages received past that bound and not written.
+    unshown: u64,
+}
+
+impl Said {
+    /// Writes `text`, or counts it once [`LOG_LINES_MAX`] lines were written.
+    fn line(&mut self, err: &mut dyn Write, text: &str) {
+        if self.shown < LOG_LINES_MAX {
+            self.shown += 1;
+            say(err, text);
+        } else {
+            self.unshown = self.unshown.saturating_add(1);
+        }
+    }
+}
+
+/// The connection to a running simulator, the roles it opened, its subscriptions and the
+/// host's limit for one reply.
 pub(crate) struct Link {
     connection: Connection,
     /// `None` once the stream ended.
@@ -87,22 +136,36 @@ pub(crate) struct Link {
     sim_reply: Duration,
     /// The opened roles, in the order they were opened.
     opened: Vec<(Name, Opened)>,
+    /// The subscriptions of the connection (`hbs_cli.md` 21.3).
+    pub(crate) streams: Subscriptions,
     /// A request got no reply within `sim_reply`, or a refused request no end reason of the
     /// connection within it.
     stalled: bool,
+    said: Said,
 }
 
-/// Every message the simulator sends is classified as lossy: bundle A has no message from the
-/// adapter to the host, so a flood of them cannot starve the replies (`hbs_cli.md` 6.4).
-fn lossy(_: &Message) -> Intake {
-    Intake::Lossy
+/// What the end of a session gives: how the simulator ended, and the messages of it that were
+/// received past `LOG_LINES_MAX` lines and not written (`hbs_cli.md` 21.5).
+pub(crate) struct Ended {
+    pub reaped: Reaped,
+    pub unsaid: u64,
+}
+
+/// The lane a request or notification of `method` is written on: the one its class names.
+fn lane(method: Method) -> Lane {
+    match method.class() {
+        MessageClass::Urgent => Lane::Urgent,
+        MessageClass::Flow => Lane::Flow,
+        _ => Lane::Normal,
+    }
 }
 
 impl Link {
     /// Launches the simulator `executable` with `args` in `cwd` (`hbs_cli.md` 6.4): an empty
-    /// environment, cooperative termination, and the launch awaited up to `sim_reply`. `Err` is
-    /// the detail of `launch_failed`: the text of the launch error, or the deadline. After the
-    /// deadline the launch is not awaited any longer and nothing is killed.
+    /// environment, cooperative termination, the receive classification of 21.3, and the
+    /// launch awaited up to `sim_reply`. `Err` is the detail of `launch_failed`: the text of the
+    /// launch error, or the deadline. After the deadline the launch is not awaited any longer
+    /// and nothing is killed.
     pub(crate) fn launch(
         executable: &Path,
         args: Vec<OsString>,
@@ -116,7 +179,9 @@ impl Link {
             environment: Environment::ExplicitOnly(Vec::new()),
             termination: Termination::Cooperative,
         };
-        let policy = DevicePolicy { classify: lossy };
+        let policy = DevicePolicy {
+            classify: intake::classify,
+        };
         let mut launching = Box::pin(connect_device(spec, policy));
         match wait_until(&mut launching, sim_reply) {
             Ok(Ok((connection, events))) => Ok(Link {
@@ -124,7 +189,9 @@ impl Link {
                 events: Some(events),
                 sim_reply,
                 opened: Vec::new(),
+                streams: Subscriptions::default(),
                 stalled: false,
+                said: Said::default(),
             }),
             Ok(Err(error)) => Err(Why::Launch(error.to_string())),
             Err(Elapsed) => Err(Why::Deadline),
@@ -144,8 +211,9 @@ impl Link {
     /// A request of this connection got no reply within `sim_reply`. It stays outstanding, and
     /// the host writes nothing more to the connection, not even `device.close` or `shutdown`
     /// (`hbs_cli.md` 6.6 3, and the lead's decision 1 on the review of S1-15): the simulator
-    /// is ended by its input's end alone. Also after a request refused on a closed input whose
-    /// end reason did not come within `sim_reply` ([`refusal`]): nothing can be written then.
+    /// is ended by its input's end alone. Also after a request or a credit refused on a closed
+    /// input whose end reason did not come within `sim_reply` ([`refusal`]): nothing can be
+    /// written then.
     pub(crate) fn stalled(&self) -> bool {
         self.stalled
     }
@@ -163,12 +231,7 @@ impl Link {
     }
 
     /// `initialize` with the version of this build and the registry digest's 64 hex digits.
-    pub(crate) fn initialize(
-        &mut self,
-        manifest: &str,
-        version: &str,
-        err: &mut dyn Write,
-    ) -> Answer {
+    pub(crate) fn initialize(&mut self, manifest: &str, version: &str) -> Result<Exchange, Answer> {
         let body = Initialize {
             protocol: PROTOCOL,
             host: PeerInfo {
@@ -177,11 +240,11 @@ impl Link {
             },
             manifest_sha256: manifest.to_owned(),
         };
-        self.exchange(Method::Initialize, body.encode(), err)
+        self.send(Method::Initialize, body.encode())
     }
 
     /// `device.open` of `role` in the shape of a simulation session (`hbs_wire.md` 7).
-    pub(crate) fn open(&mut self, role: &Name, err: &mut dyn Write) -> Answer {
+    pub(crate) fn open(&mut self, role: &Name) -> Result<Exchange, Answer> {
         let body = RawValue::from_string("{}".to_owned())
             .map_err(|error| WireError::Unencodable {
                 detail: error.to_string(),
@@ -199,7 +262,7 @@ impl Link {
                 }
                 .encode()
             });
-        self.exchange(Method::DeviceOpen, body, err)
+        self.send(Method::DeviceOpen, body)
     }
 
     /// `device.safe_plan` of the device of `role`: one entry per line of the engine's plan, on
@@ -209,8 +272,7 @@ impl Link {
         role: &Name,
         revision: u64,
         entries: &[SafePlanLine],
-        err: &mut dyn Write,
-    ) -> Answer {
+    ) -> Result<Exchange, Answer> {
         let device = self.device(role);
         let body = SafePlan {
             device: device.device,
@@ -226,18 +288,17 @@ impl Link {
                 })
                 .collect(),
         };
-        self.exchange(Method::DeviceSafePlan, body.encode(), err)
+        self.send(Method::DeviceSafePlan, body.encode())
     }
 
     /// The one entry of a device call. The call the guard let through is opened and sent once
-    /// as `device.invoke` on the role's endpoint and channel; its parts come back with how the
-    /// request ended. An argument `hbs_wire` cannot encode leaves the request unwritten.
+    /// as `device.invoke` on the role's endpoint and channel; its parts come back with the
+    /// written request. An argument `hbs_wire` cannot encode leaves the request unwritten.
     pub(crate) fn invoke(
         &mut self,
         call: CheckedCall,
         deadline_ms: u64,
-        err: &mut dyn Write,
-    ) -> (CallParts, Answer) {
+    ) -> (CallParts, Result<Exchange, Answer>) {
         let parts = call.into_parts();
         let device = self.device(&parts.role);
         let args: Result<Vec<(String, ArgValue)>, WireError> = parts
@@ -257,86 +318,201 @@ impl Link {
             }
             .encode()
         });
-        let answer = self.exchange(Method::DeviceInvoke, body, err);
-        (parts, answer)
+        let exchange = self.send(Method::DeviceInvoke, body);
+        (parts, exchange)
     }
 
     /// `device.safe` of the device of `role`, on the lane its method's class names, with what
     /// the role was opened as (its reply is read against that endpoint and channel).
-    pub(crate) fn safe(&mut self, role: &Name, err: &mut dyn Write) -> (Opened, Answer) {
+    pub(crate) fn safe(&mut self, role: &Name) -> (Opened, Result<Exchange, Answer>) {
         let device = self.device(role);
         let body = Safe {
             device: device.device.clone(),
             deadline_ms: CALL_DEADLINE_MS,
         };
-        let answer = self.exchange(Method::DeviceSafe, body.encode(), err);
-        (device, answer)
+        let exchange = self.send(Method::DeviceSafe, body.encode());
+        (device, exchange)
     }
 
     /// `sim.advance { to_ns }`.
-    pub(crate) fn advance(&mut self, to_ns: u64, err: &mut dyn Write) -> Answer {
-        self.exchange(Method::SimAdvance, SimAdvance { to_ns }.encode(), err)
+    pub(crate) fn advance(&mut self, to_ns: u64) -> Result<Exchange, Answer> {
+        self.send(Method::SimAdvance, SimAdvance { to_ns }.encode())
+    }
+
+    /// `device.subscribe` of the event reading or stream `stream` of the device of `role`
+    /// (`hbs_cli.md` 21.2): on the role's endpoint and opened channel, with the credit
+    /// [`STREAM_CREDIT`].
+    pub(crate) fn subscribe(&mut self, role: &Name, stream: &Name) -> Result<Exchange, Answer> {
+        let device = self.device(role);
+        let body = Subscribe {
+            device: device.device,
+            endpoint: device.endpoint,
+            stream: stream.as_str().to_owned(),
+            channel: Some(device.channel),
+            credit: STREAM_CREDIT,
+        };
+        self.send(Method::DeviceSubscribe, body.encode())
+    }
+
+    /// `device.mark` of the subscription `subscription` (`hbs_cli.md` 21.2).
+    pub(crate) fn mark(&mut self, subscription: &str) -> Result<Exchange, Answer> {
+        let body = Mark {
+            subscription: subscription.to_owned(),
+        };
+        self.send(Method::DeviceMark, body.encode())
+    }
+
+    /// `device.credit { subscription, credit: STREAM_CREDIT }` on the `Flow` lane, a
+    /// notification that is not answered (`hbs_cli.md` 21.3 item 7), and the table's credit of
+    /// the subscription grows by it. `Err` is why it was refused before it was written: the
+    /// stream would stop for good, so the port is lost (21.4), for the actual reason of 6.5.
+    pub(crate) fn credit(&mut self, subscription: &str) -> Result<(), Why> {
+        let body = Credit {
+            subscription: subscription.to_owned(),
+            credit: STREAM_CREDIT,
+        }
+        .encode()
+        .map_err(|error| Why::unencodable(&error))?;
+        let method = Method::DeviceCredit;
+        match self
+            .connection
+            .notify_in(lane(method), method.as_str(), Some(&body))
+        {
+            Ok(_written) => {
+                self.streams.credited(subscription);
+                Ok(())
+            }
+            Err(error) => Err(self.refused(&error)),
+        }
     }
 
     /// `device.close` of the device of `role`.
-    pub(crate) fn close(&mut self, role: &Name, err: &mut dyn Write) -> Answer {
+    pub(crate) fn close(&mut self, role: &Name) -> Result<Exchange, Answer> {
         let device = self.device(role);
         let body = Close {
             device: device.device,
         };
-        self.exchange(Method::DeviceClose, body.encode(), err)
+        self.send(Method::DeviceClose, body.encode())
     }
 
     /// `shutdown`.
-    pub(crate) fn shutdown(&mut self, err: &mut dyn Write) -> Answer {
-        self.exchange(Method::Shutdown, Empty {}.encode(), err)
+    pub(crate) fn shutdown(&mut self) -> Result<Exchange, Answer> {
+        self.send(Method::Shutdown, Empty {}.encode())
     }
 
-    /// Writes one request and waits for its reply up to `sim_reply`, draining the events
-    /// meanwhile. Nothing is sent again: after the limit the request stays outstanding, is not
-    /// awaited any longer, and the link is [`Link::stalled`].
-    fn exchange(
+    /// Writes one request once. `Err` is a request refused before it was written.
+    fn send(
         &mut self,
         method: Method,
         params: Result<Box<RawValue>, WireError>,
-        err: &mut dyn Write,
-    ) -> Answer {
-        let params = match params {
-            Ok(params) => params,
-            Err(error) => return Answer::NotWritten(Why::unencodable(&error)),
-        };
-        let lane = if matches!(method.class(), MessageClass::Urgent) {
-            Lane::Urgent
-        } else {
-            Lane::Normal
-        };
-        let mut pending = match self
+    ) -> Result<Exchange, Answer> {
+        let params = params.map_err(|error| Answer::NotWritten(Why::unencodable(&error)))?;
+        match self
             .connection
-            .request_in(lane, method.as_str(), Some(&params))
+            .request_in(lane(method), method.as_str(), Some(&params))
         {
-            Ok(pending) => pending,
-            Err(error) => {
-                let why = refusal(&error, self.connection.termination(), self.sim_reply);
-                if why == Why::Deadline {
-                    // The input is closed and no end reason came within the limit: nothing can
-                    // be written any more, and no further request waits for that reason again.
-                    self.stalled = true;
+            Ok(reply) => Ok(Exchange {
+                reply,
+                written: Instant::now(),
+                ready: None,
+                after: 0,
+            }),
+            Err(error) => Err(Answer::NotWritten(self.refused(&error))),
+        }
+    }
+
+    /// Why `hbs_rpc` refused to write a request or a notification ([`refusal`]). The limit
+    /// passing on a closed input stalls the link: nothing can be written any more, and no
+    /// further write waits for that reason again.
+    fn refused(&mut self, error: &hbs_rpc::Error) -> Why {
+        let why = refusal(error, self.connection.termination(), self.sim_reply);
+        if why == Why::Deadline {
+            self.stalled = true;
+        }
+        why
+    }
+
+    /// The next thing the outstanding request `exchange` gives: a `device.event` that came
+    /// before its answer, or its answer (`hbs_cli.md` 5, 21.2). The reply is awaited up to
+    /// `sim_reply` from when the request was written, the events served meanwhile; once its
+    /// future is ready, the events that are there (all the simulator wrote before the reply,
+    /// contract 29a) are served first, one batch at most. After the limit the request stays
+    /// outstanding, is not awaited any longer, and the link is [`Link::stalled`]. Nothing is
+    /// sent again.
+    pub(crate) fn next(&mut self, exchange: &mut Exchange, err: &mut dyn Write) -> Next {
+        loop {
+            if exchange.ready.is_none() {
+                let left = self.sim_reply.saturating_sub(exchange.written.elapsed());
+                let mut waiting = Waiting {
+                    reply: &mut exchange.reply,
+                    events: &mut self.events,
+                    said: &mut self.said,
+                    err: &mut *err,
+                };
+                match wait_until(&mut waiting, left) {
+                    Ok(Got::Message(message)) => match self.served(message) {
+                        Some(stream) => return Next::Stream(stream),
+                        None => continue,
+                    },
+                    Ok(Got::Reply(reply)) => exchange.ready = Some(reply),
+                    Err(Elapsed) => {
+                        self.stalled = true;
+                        return Next::Answer(Answer::Elapsed);
+                    }
                 }
-                return Answer::NotWritten(why);
             }
-        };
-        let mut waiting = Waiting {
-            reply: &mut pending,
-            events: &mut self.events,
-            err,
-        };
-        match wait_until(&mut waiting, self.sim_reply) {
-            Ok(Ok(message)) => Answer::Reply(message),
-            Ok(Err(RequestError::NoResponse(reason))) => Answer::Lost(Why::ended(&reason)),
-            Err(Elapsed) => {
-                self.stalled = true;
-                Answer::Elapsed
+            let mut context = Context::from_waker(Waker::noop());
+            while exchange.after < EVENTS_AT_ONCE {
+                exchange.after += 1;
+                match take(&mut self.events, &mut self.said, err, &mut context) {
+                    Took::Message(message) => {
+                        if let Some(stream) = self.served(message) {
+                            return Next::Stream(stream);
+                        }
+                    }
+                    Took::Said => {}
+                    Took::Idle => break,
+                }
             }
+            return Next::Answer(match exchange.ready.take() {
+                Some(Ok(message)) => Answer::Reply(message),
+                Some(Err(RequestError::NoResponse(reason))) => Answer::Lost(Why::ended(&reason)),
+                None => unreachable!("the answer of an exchange is taken once"),
+            });
+        }
+    }
+
+    /// A message for the link to act on: a `device.event` goes to the caller; a request of the
+    /// adapter is answered `unsupported` (`hbs_cli.md` 21.3, "어댑터의 요청"; its line was said).
+    fn served(&mut self, message: Message) -> Option<Message> {
+        match intake::received(&message) {
+            Received::Stream => Some(message),
+            Received::Request(id) => {
+                self.unsupported(&id);
+                None
+            }
+            Received::Log { .. } | Received::Other => None,
+        }
+    }
+
+    /// Answers the adapter's request `id` with the error object `unsupported` without a
+    /// `detail` (`hbs_wire.md` 3). The answer is no part of the run: a refusal to write it is
+    /// the connection's end or a full queue, which the outstanding exchange meets in its turn.
+    fn unsupported(&self, id: &Id) {
+        let kind = ErrorKind::Unsupported;
+        let error = ErrorObject {
+            code: kind.code(),
+            message: kind.as_str().to_owned(),
+            data: ErrorData {
+                kind: Known::Known(kind),
+                detail: None,
+            },
+        };
+        match error.encode() {
+            Ok(raw) => {
+                let _answered = self.connection.respond(id, Outcome::Error(&raw));
+            }
+            Err(error) => unreachable!("the error object unsupported encodes: {error:?}"),
         }
     }
 
@@ -347,17 +523,40 @@ impl Link {
         self.connection.termination()
     }
 
+    /// The answer of `started`, for a test of a session without subscriptions: a stream
+    /// message is taken and goes nowhere.
+    #[cfg(test)]
+    pub(crate) fn wait_for(
+        &mut self,
+        started: Result<Exchange, Answer>,
+        err: &mut dyn Write,
+    ) -> Answer {
+        let mut exchange = match started {
+            Ok(exchange) => exchange,
+            Err(answer) => return answer,
+        };
+        loop {
+            if let Next::Answer(answer) = self.next(&mut exchange, err) {
+                return answer;
+            }
+        }
+    }
+
     /// Closes the simulator's stdin and waits up to `reap` for it to exit (`hbs_cli.md` 6.6, 4),
     /// then says what is left of its events, one batch at most: all of them once the
     /// simulator exited (nothing writes to the queue then), and no more than a batch of a
-    /// simulator that is still running. A simulator that is still running is not killed: the
-    /// connection is dropped (`Cooperative`).
-    pub(crate) fn finish(mut self, reap: Duration, err: &mut dyn Write) -> Reaped {
+    /// simulator that is still running. A `device.event` left there goes to no engine and is
+    /// not said: the run has ended (as on the abort path, 21.3). A simulator that is still
+    /// running is not killed: the connection is dropped (`Cooperative`).
+    pub(crate) fn finish(mut self, reap: Duration, err: &mut dyn Write) -> Ended {
         self.connection.close_stdin();
         let reaped = self.connection.reap_within(reap);
         let mut context = Context::from_waker(Waker::noop());
-        drain(&mut self.events, err, &mut context);
-        reaped
+        batch(&mut self.events, &mut self.said, err, &mut context);
+        Ended {
+            reaped,
+            unsaid: self.said.unshown,
+        }
     }
 }
 
@@ -382,13 +581,23 @@ where
     }
 }
 
-/// A request's reply, awaited while the events of its connection are drained (`hbs_rpc.md`:
-/// the caller keeps consuming `Events` while it waits for a response). Each poll says one
-/// batch of events at most and then looks at the reply; when the batch was cut short, the poll
-/// wakes its own thread, so `wait_until` looks at the limit and polls again at once.
+/// What a wait on a reply gives.
+enum Got<O> {
+    /// A message for the link to act on (a `device.event`, a request of the adapter).
+    Message(Message),
+    /// The reply's future is ready.
+    Reply(O),
+}
+
+/// A request's reply, awaited while the events of its connection are taken (`hbs_rpc.md`: the
+/// caller keeps consuming `Events` while it waits for a response). Each poll takes one batch of
+/// events at most, ends at a message the link acts on, and then looks at the reply; when the
+/// batch was cut short, the poll wakes its own thread, so `wait_until` looks at the limit and
+/// polls again at once.
 struct Waiting<'a, 'b, R, E> {
     reply: &'a mut R,
     events: &'a mut Option<E>,
+    said: &'a mut Said,
     err: &'a mut (dyn Write + 'b),
 }
 
@@ -397,66 +606,123 @@ where
     R: Future + Unpin,
     E: Stream<Item = Event> + Unpin,
 {
-    type Output = R::Output;
+    type Output = Got<R::Output>;
 
-    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<R::Output> {
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Got<R::Output>> {
         let this = self.get_mut();
-        let drained = drain(this.events, this.err, context);
+        let mut cut = true;
+        for _ in 0..EVENTS_AT_ONCE {
+            match take(this.events, this.said, this.err, context) {
+                Took::Message(message) => return Poll::Ready(Got::Message(message)),
+                Took::Said => {}
+                Took::Idle => {
+                    cut = false;
+                    break;
+                }
+            }
+        }
         let polled = Pin::new(&mut *this.reply).poll(context);
-        if polled.is_pending() && drained == Drained::Cut {
+        if polled.is_pending() && cut {
             // More events may be ready, and nothing wakes the thread for events that were
             // ready when the stream was polled.
             context.waker().wake_by_ref();
         }
-        polled
+        polled.map(Got::Reply)
     }
 }
 
-/// How a drain stopped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Drained {
+/// What taking one event gave.
+enum Took {
     /// No event was ready, or the stream has ended.
     Idle,
-    /// [`EVENTS_AT_ONCE`] events were said; more may be ready.
-    Cut,
+    /// An event that was said (or that says nothing).
+    Said,
+    /// A message for the link to act on.
+    Message(Message),
 }
 
-/// Says the events that are ready, [`EVENTS_AT_ONCE`] at most.
-fn drain<E: Stream<Item = Event> + Unpin>(
+/// Takes one batch of the events that are ready, at most, and says them; a message for the link
+/// to act on goes nowhere (the end of a session, [`Link::finish`]). True when the batch was
+/// cut short: more may be ready.
+fn batch<E: Stream<Item = Event> + Unpin>(
     events: &mut Option<E>,
+    said: &mut Said,
     err: &mut dyn Write,
     context: &mut Context<'_>,
-) -> Drained {
+) -> bool {
     for _ in 0..EVENTS_AT_ONCE {
-        let Some(stream) = events.as_mut() else {
-            return Drained::Idle;
-        };
-        match Pin::new(stream).poll_next(context) {
-            Poll::Ready(Some(event)) => report(event, err),
-            Poll::Ready(None) => {
-                *events = None;
-                return Drained::Idle;
-            }
-            Poll::Pending => return Drained::Idle,
+        match take(events, said, err, context) {
+            Took::Message(_) | Took::Said => {}
+            Took::Idle => return false,
         }
     }
-    Drained::Cut
+    true
 }
 
-/// One event of the connection on the error stream (`hbs_cli.md` 6.4, 7.4). The end of the
-/// connection is not said here: a request that was waiting gets it as its answer.
-fn report(event: Event, err: &mut dyn Write) {
+/// Takes one event that is ready and says it ([`report`]).
+fn take<E: Stream<Item = Event> + Unpin>(
+    events: &mut Option<E>,
+    said: &mut Said,
+    err: &mut dyn Write,
+    context: &mut Context<'_>,
+) -> Took {
+    let Some(stream) = events.as_mut() else {
+        return Took::Idle;
+    };
+    match Pin::new(stream).poll_next(context) {
+        Poll::Ready(Some(event)) => match report(event, said, err) {
+            Some(message) => Took::Message(message),
+            None => Took::Said,
+        },
+        Poll::Ready(None) => {
+            *events = None;
+            Took::Idle
+        }
+        Poll::Pending => Took::Idle,
+    }
+}
+
+/// One event of the connection on the error stream (`hbs_cli.md` 6.4, 7.4, 21.3, 21.5). A
+/// `device.event` is not said: it is returned for the caller. A request of the adapter is said
+/// and returned, to be answered. A `log` and any other message are said up to `LOG_LINES_MAX`
+/// lines of the run, the rest counted. The end of the connection is not said here: a request
+/// that was waiting gets it as its answer.
+fn report(event: Event, said: &mut Said, err: &mut dyn Write) -> Option<Message> {
     match event {
         Event::Stderr(bytes) => {
             // As received: no prefix, nothing changed. A failure to write is not reported, as
             // for every message (`text::say`).
             let _unreported = err.write_all(&bytes);
+            None
         }
-        Event::Message(message) => say(err, &text::message_received(message.raw())),
-        Event::Fault(error) => say(err, &text::line_unread(&error.to_string())),
-        Event::Dropped(count) => say(err, &text::dropped(count.messages, count.faults)),
-        Event::StderrDropped(loss) => say(err, &text::stderr_dropped(loss.bytes)),
-        Event::Ended(_) => {}
+        Event::Message(message) => match intake::received(&message) {
+            Received::Stream => Some(message),
+            Received::Log { level, text } => {
+                said.line(err, &text::log(&level, &text));
+                None
+            }
+            Received::Request(_) => {
+                said.line(err, &text::message_received(message.raw()));
+                Some(message)
+            }
+            Received::Other => {
+                said.line(err, &text::message_received(message.raw()));
+                None
+            }
+        },
+        Event::Fault(error) => {
+            say(err, &text::line_unread(&error.to_string()));
+            None
+        }
+        Event::Dropped(count) => {
+            say(err, &text::dropped(count.messages, count.faults));
+            None
+        }
+        Event::StderrDropped(loss) => {
+            say(err, &text::stderr_dropped(loss.bytes));
+            None
+        }
+        Event::Ended(_) => None,
     }
 }
 
@@ -488,7 +754,7 @@ mod tests {
     use hbs_wire::device::{Body, ErrorKind, Invoke, Method, SimAdvance};
 
     use crate::reply::{
-        Closing, Opened, advanced, closed, initialized, invoked, opened, safe_done, stored,
+        Advance, Closing, Opened, advanced, closed, initialized, invoked, opened, safe_done, stored,
     };
     use crate::why::Why;
 
@@ -1078,17 +1344,23 @@ mod tests {
     #[test]
     fn a_time_reply_counts_only_when_it_delivered_the_time_asked_for() {
         // The reply to the first advance of the `pass` session, for the time it was asked for
-        // and for another one; and an error reply.
+        // and for another one; and an error reply. A session without a subscription
+        // (`hbs_cli.md` 11.2).
         let (request, reply) = first_reply(PASS, Method::SimAdvance);
         let to_ns = SimAdvance::decode(request.field("params").unwrap())
             .unwrap()
             .value
             .to_ns;
-        assert_eq!(advanced(&reply, to_ns), Ok(()));
-        assert_eq!(
-            advanced(&reply, to_ns + 1),
-            Err(Why::NotUnderstood(result_member(&reply).to_owned()))
-        );
+        let plain = |to: u64| Advance {
+            from: Nanos(0),
+            to: Nanos(to),
+            now: Nanos(0),
+            subscribed: false,
+            streams: 0,
+        };
+        assert_eq!(advanced(&reply, &plain(to_ns)), Ok(Nanos(to_ns)));
+        let lost = Err(Why::NotUnderstood(result_member(&reply).to_owned()));
+        assert_eq!(advanced(&reply, &plain(to_ns + 1)), lost);
         let all = exchanges(VARIANTS, "hbs-lines 1 bundle A");
         let refusal = all
             .iter()
@@ -1097,9 +1369,36 @@ mod tests {
             .map(|(_, reply)| reply.clone())
             .unwrap();
         assert_eq!(
-            advanced(&refusal, to_ns),
+            advanced(&refusal, &plain(to_ns)),
             Err(Why::NotUnderstood(error_member(&refusal).to_owned()))
         );
+    }
+
+    #[test]
+    fn a_session_with_a_subscription_takes_an_early_stop_only_after_a_message() {
+        // V5 (`hbs_wire.md` 6.1, `hbs_cli.md` 11.3) on the same reply, `x` its time: the slips
+        // this catches are an early stop taken without a message under it, a time not later
+        // than the one before, a time past the one asked for, and a time before the instant of
+        // a message handed over under it (the engine's clock would go back).
+        let (request, reply) = first_reply(PASS, Method::SimAdvance);
+        let x = SimAdvance::decode(request.field("params").unwrap())
+            .unwrap()
+            .value
+            .to_ns;
+        let lost = Err(Why::NotUnderstood(result_member(&reply).to_owned()));
+        let with = |from: u64, to: u64, now: u64, streams: usize| Advance {
+            from: Nanos(from),
+            to: Nanos(to),
+            now: Nanos(now),
+            subscribed: true,
+            streams,
+        };
+        assert_eq!(advanced(&reply, &with(0, x, 0, 0)), Ok(Nanos(x)));
+        assert_eq!(advanced(&reply, &with(0, x + 5, x, 1)), Ok(Nanos(x)));
+        assert_eq!(advanced(&reply, &with(0, x + 5, 0, 0)), lost);
+        assert_eq!(advanced(&reply, &with(x, x, x, 0)), lost);
+        assert_eq!(advanced(&reply, &with(0, x - 1, 0, 1)), lost);
+        assert_eq!(advanced(&reply, &with(0, x + 5, x + 1, 1)), lost);
     }
 
     #[test]
@@ -1254,15 +1553,19 @@ mod refused {
 
 #[cfg(test)]
 mod waiting {
-    //! The wait for a reply while the events of the connection are said (`hbs_cli.md` 5, 6.4):
-    //! a stream that always has another event ready stands for a simulator that writes without
-    //! pause, and the reply is a future whose looks are counted. Nothing here takes real time.
+    //! The wait for a reply while the events of the connection are taken (`hbs_cli.md` 5, 6.4,
+    //! 21.3, 21.5): a stream that always has another event ready stands for a simulator that
+    //! writes without pause, and the reply is a future whose looks are counted. Nothing here
+    //! takes real time.
     //!
     //! The slips these catch: events drained until the stream runs dry before the reply is
     //! looked at (the stream fails the test after one batch without a look), a reply that came
     //! and is not taken, a limit that is not looked at while events keep coming, a batch cut
     //! short that does not wake its thread (the wait would sleep out the limit instead of saying
-    //! the events), and stderr bytes not passed on as received.
+    //! the events), stderr bytes not passed on as received, a `device.event` said instead of
+    //! given to the caller or given after a reply that was ready, a request of the adapter not
+    //! given to be answered, and the `log` lines of a run not bounded by `LOG_LINES_MAX` or the
+    //! ones past it not counted.
 
     use std::cell::Cell;
     use std::future::Future;
@@ -1275,9 +1578,27 @@ mod waiting {
 
     use futures::Stream;
     use futures::future::{pending, ready};
-    use hbs_rpc::{Elapsed, Event, wait_until};
+    use hbs_rpc::{Elapsed, Event, Message, wait_until};
 
-    use super::{Drained, EVENTS_AT_ONCE, Waiting, drain};
+    use super::{EVENTS_AT_ONCE, Got, Said, Waiting, batch};
+    use crate::limits::LOG_LINES_MAX;
+
+    const S1_BOOT: &str = include_str!("../../../fixtures/s2/transcripts/s1_boot.transcript");
+    const STREAM_FAULTS: &str =
+        include_str!("../../../fixtures/s2/transcripts/stream_faults.transcript");
+
+    /// The one `< ` line of `transcript` that holds `text`, as a message.
+    fn line_with(transcript: &str, text: &str) -> Message {
+        let found: Vec<&str> = transcript
+            .lines()
+            .filter_map(|line| line.strip_prefix("< "))
+            .filter(|line| line.contains(text))
+            .collect();
+        let [line] = found.as_slice() else {
+            panic!("{text}: {found:?}");
+        };
+        Message::parse(line.as_bytes()).unwrap()
+    }
 
     /// Counts shared by the stream and the reply: the events taken in all, and since the reply
     /// was last looked at.
@@ -1351,12 +1672,17 @@ mod waiting {
             reply: ready(7),
         };
         let mut err = Vec::new();
+        let mut said = Said::default();
         let mut waiting = Waiting {
             reply: &mut reply,
             events: &mut events,
+            said: &mut said,
             err: &mut err,
         };
-        assert_eq!(wait_until(&mut waiting, Duration::ZERO), Ok(7));
+        assert!(matches!(
+            wait_until(&mut waiting, Duration::ZERO),
+            Ok(Got::Reply(7))
+        ));
         // One batch was said, as received, and then the reply was looked at.
         assert_eq!(counts.taken.get(), EVENTS_AT_ONCE);
         assert_eq!(counts.looks.get(), 1);
@@ -1375,12 +1701,17 @@ mod waiting {
             reply: pending::<()>(),
         };
         let mut err = Vec::new();
+        let mut said = Said::default();
         let mut waiting = Waiting {
             reply: &mut reply,
             events: &mut events,
+            said: &mut said,
             err: &mut err,
         };
-        assert_eq!(wait_until(&mut waiting, Duration::ZERO), Err(Elapsed));
+        assert!(matches!(
+            wait_until(&mut waiting, Duration::ZERO),
+            Err(Elapsed)
+        ));
         assert_eq!(counts.taken.get(), EVENTS_AT_ONCE);
         assert_eq!(counts.looks.get(), 1);
     }
@@ -1398,9 +1729,11 @@ mod waiting {
                 reply: pending::<()>(),
             };
             let mut err = Vec::new();
+            let mut said = Said::default();
             let mut waiting = Waiting {
                 reply: &mut reply,
                 events: &mut events,
+                said: &mut said,
                 err: &mut err,
             };
             let noted = Arc::new(Noted(AtomicBool::new(false)));
@@ -1414,6 +1747,86 @@ mod waiting {
     }
 
     #[test]
+    fn a_stream_message_and_a_request_go_to_the_link_before_a_reply_that_is_ready() {
+        // Stderr, a `log`, then the banner of `s1_boot` (a `device.event`), then the mark request
+        // of `s1_boot` standing for a request of the adapter; the reply is ready all along.
+        let banner = line_with(S1_BOOT, "BOOT OK");
+        let log = line_with(STREAM_FAULTS, "\"log\"");
+        let request = Message::parse(
+            S1_BOOT
+                .lines()
+                .filter_map(|line| line.strip_prefix("> "))
+                .find(|line| line.contains("\"device.mark\""))
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        let mut events = Some(futures::stream::iter([
+            Event::Stderr(b"x".to_vec()),
+            Event::Message(log),
+            Event::Message(banner.clone()),
+            Event::Message(request.clone()),
+        ]));
+        let mut reply = ready(7);
+        let mut err = Vec::new();
+        let mut said = Said::default();
+        let mut waiting = Waiting {
+            reply: &mut reply,
+            events: &mut events,
+            said: &mut said,
+            err: &mut err,
+        };
+        let Ok(Got::Message(first)) = wait_until(&mut waiting, Duration::ZERO) else {
+            panic!("the stream message did not come first");
+        };
+        assert_eq!(first.raw(), banner.raw());
+        let Ok(Got::Message(second)) = wait_until(&mut waiting, Duration::ZERO) else {
+            panic!("the request did not come before the reply");
+        };
+        assert_eq!(second.raw(), request.raw());
+        assert!(matches!(
+            wait_until(&mut waiting, Duration::ZERO),
+            Ok(Got::Reply(7))
+        ));
+        // The stderr byte as received, the log's line and the request's line; the stream
+        // message is not said.
+        let text = String::from_utf8(err).unwrap();
+        assert_eq!(
+            text,
+            format!(
+                "xhbs: 시뮬레이터 log warn: u1: 1 message dropped\nhbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: {}\n",
+                request.raw()
+            )
+        );
+        assert_eq!(said.shown, 2);
+    }
+
+    #[test]
+    fn the_lines_of_the_simulator_s_messages_stop_at_the_bound_and_the_rest_is_counted() {
+        let log = line_with(STREAM_FAULTS, "\"log\"");
+        let more = 3;
+        let mut events = Some(futures::stream::iter(
+            std::iter::repeat_n(Event::Message(log), LOG_LINES_MAX + more)
+                .chain(std::iter::once(Event::Stderr(b"tail".to_vec()))),
+        ));
+        let waker = Waker::noop();
+        let mut context = Context::from_waker(waker);
+        let mut err = Vec::new();
+        let mut said = Said::default();
+        while batch(&mut events, &mut said, &mut err, &mut context) {}
+        let text = String::from_utf8(err).unwrap();
+        assert_eq!(
+            text.matches("hbs: 시뮬레이터 log warn: u1: 1 message dropped\n")
+                .count(),
+            LOG_LINES_MAX
+        );
+        // What is not a message of the simulator is not bounded.
+        assert!(text.ends_with("tail"), "{text}");
+        assert_eq!(said.shown, LOG_LINES_MAX);
+        assert_eq!(said.unshown, more as u64);
+    }
+
+    #[test]
     fn the_end_says_one_batch_at_most_and_all_of_a_stream_that_ended() {
         let waker = Waker::noop();
         let mut context = Context::from_waker(waker);
@@ -1423,7 +1836,8 @@ mod waiting {
             left: None,
         });
         let mut err = Vec::new();
-        assert_eq!(drain(&mut endless, &mut err, &mut context), Drained::Cut);
+        let mut said = Said::default();
+        assert!(batch(&mut endless, &mut said, &mut err, &mut context));
         assert_eq!(err.len(), EVENTS_AT_ONCE);
         assert!(endless.is_some());
         // A stream that ends: every event said, and the stream gone.
@@ -1432,7 +1846,7 @@ mod waiting {
             Event::Stderr(b"\r\n".to_vec()),
         ]));
         let mut err = Vec::new();
-        assert_eq!(drain(&mut ended, &mut err, &mut context), Drained::Idle);
+        assert!(!batch(&mut ended, &mut said, &mut err, &mut context));
         assert_eq!(err, b"a\x00\xff\r\n");
         assert!(ended.is_none());
     }

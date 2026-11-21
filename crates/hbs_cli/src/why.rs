@@ -4,8 +4,8 @@
 //! One value of [`Why`] gives both, so the record and the message never say different
 //! things. The first six variants are the words of "포트를 잃은 이유" for the end reasons of
 //! `hbs_rpc` (`EndReason` is closed, so the mapping leaves none out), the next four the words the
-//! host gives, and the last four the details of faults that are not the end of the connection
-//! (`hbs_cli.md` 18, 9).
+//! host gives, then the two of the intake of bundle B (`hbs_cli.md` 21.6), and the last four the
+//! details of faults that are not the end of the connection (`hbs_cli.md` 18, 9).
 
 use std::time::Duration;
 
@@ -41,6 +41,13 @@ pub(crate) enum Why {
     Transport(String),
     /// `hbs_wire` refused to encode an argument: the text of the refusal.
     Unencodable(String),
+    /// A `device.event` of a subscription the connection's table does not hold (B9,
+    /// `hbs_cli.md` 21.3 item 2): the subscription as received.
+    SubscriptionUnknown(String),
+    /// A `device.event` of a subscription with no credit left (B9, 21.3 item 3): the
+    /// subscription. This host gives each credit back before it reads the next message, so it
+    /// does not meet one (21.3 item 3).
+    CreditExceeded(String),
     /// The simulator could not be launched: the text of the `hbs_rpc` error.
     Launch(String),
     /// The `initialize` reply names another protocol: the number received.
@@ -95,6 +102,8 @@ impl Why {
             Why::NotUnderstood(text) => (UnknownCause::NotUnderstood.as_str(), Some(text)),
             Why::Transport(text) => ("transport", Some(text)),
             Why::Unencodable(text) => ("unencodable", Some(text)),
+            Why::SubscriptionUnknown(text) => ("subscription_unknown", Some(text)),
+            Why::CreditExceeded(text) => ("credit_exceeded", Some(text)),
             Why::Launch(text) => ("launch", Some(text)),
             Why::Protocol(text) => ("protocol", Some(text)),
             Why::Manifest(text) => ("manifest", Some(text)),
@@ -119,6 +128,8 @@ impl Why {
             Why::NotUnderstood(text) => format!("알아듣지 못한 답: {text}"),
             Why::Transport(text) => format!("요청을 보내지 못했다: {text}"),
             Why::Unencodable(text) => format!("보낼 수 없는 인자: {text}"),
+            Why::SubscriptionUnknown(text) => format!("모르는 구독의 메시지: {text}"),
+            Why::CreditExceeded(text) => format!("credit 없이 보낸 메시지: {text}"),
             Why::Launch(text) => text.clone(),
             Why::Protocol(text) => format!("다른 프로토콜 {text}"),
             Why::Manifest(text) => format!("다른 타입 목록 다이제스트 {text}"),
@@ -205,6 +216,16 @@ mod tests {
                 Why::Unencodable("u".to_owned()),
                 detail("unencodable", Some("u")),
                 "보낼 수 없는 인자: u",
+            ),
+            (
+                Why::SubscriptionUnknown("u3".to_owned()),
+                detail("subscription_unknown", Some("u3")),
+                "모르는 구독의 메시지: u3",
+            ),
+            (
+                Why::CreditExceeded("u1".to_owned()),
+                detail("credit_exceeded", Some("u1")),
+                "credit 없이 보낸 메시지: u1",
             ),
             (
                 Why::Launch("not found".to_owned()),

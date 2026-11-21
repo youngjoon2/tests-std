@@ -75,6 +75,10 @@ const NO_VERDICT: &str =
 const PEER_FAULTS: &str =
     include_str!("../../../../fixtures/s2/transcripts/a_peer_faults.transcript");
 const SIM_LOST: &str = include_str!("../../../../fixtures/s2/transcripts/a_sim_lost.transcript");
+/// The session whose `unsupported` reply (without a `detail`) gives the bytes of the host's
+/// answer to a request of the adapter (`hbs_cli.md` 21.3).
+const SIM_FAULTS: &str =
+    include_str!("../../../../fixtures/s2/transcripts/a_sim_faults.transcript");
 
 /// The type-set digest every re-issued session cites in `initialize`: the one type file a run on
 /// `board_a` gives the simulator, the stage-2 `supply.type.toml` (`hbs_cli.md` 20.8).
@@ -957,23 +961,31 @@ const OWN_MESSAGE: &str = "hbs: 시뮬레이터가 보낸 알아듣지 못한 �
 /// in it.
 ///
 /// The peer answers the greeting and the open of `pass`, and sends a message of its own (the
-/// first request line of `pass`) before the open's reply. Events order the lock and the store's
-/// first line after it: the message comes before that reply on the pipe, so the host has it in
-/// hand when it takes the reply, and it says what it has in hand before it looks at a reply; so
-/// it says the message, and the error stream locks the record, before it takes the reply to
-/// `device.safe_plan` at the latest. The engine gives no record line before that reply, and
-/// the line of the stored safe plan after it cannot be written: the run stops with a store
-/// error after `main` was opened (`hbs_cli.md` 6.1). Then come `device.safe`, `device.close` and
-/// `shutdown`, as requests 4 to 6.
+/// first request line of `pass`, a request with the id `rpc:1`) before the open's reply. Events
+/// order the lock and the store's first line after it: the message comes before that reply on
+/// the pipe, so the host has it in hand when it takes the reply, and it serves what it has in
+/// hand before it looks at a reply; so it says the message, and the error stream locks the
+/// record, before it takes the reply to `device.safe_plan` at the latest. A request of the
+/// adapter is answered `unsupported` without a `detail` (`hbs_cli.md` 21.3, S2-N16b): that
+/// answer is the host's third line, before `device.safe_plan` (the bytes are the `unsupported`
+/// reply of `a_sim_faults` with the id `rpc:1`). The engine gives no record line before the
+/// reply to the safe plan, and the line of the stored safe plan after it cannot be written: the
+/// run stops with a store error after `main` was opened (`hbs_cli.md` 6.1). Then come
+/// `device.safe`, `device.close` and `shutdown`, as requests 4 to 6.
 fn aborted(safe: &str) -> (String, Vec<String>) {
     let pass = script_lines(PASS);
     let request = |id: u32, to: u32| renumbered(&pass[line_of(&pass, "> ", id)], id, to);
     let reply = |id: u32, to: u32| renumbered(&pass[line_of(&pass, "< ", id)], id, to);
-    // The format line, the greeting and its reply, the open; the message; the open's reply,
-    // the safe plan and its reply.
+    let faults = script_lines(SIM_FAULTS);
+    let unsupported = renumbered(&faults[line_of(&faults, "< ", 4)], 4, 1);
+    let answered = format!("> {}", unsupported.strip_prefix("< ").unwrap());
+    // The format line, the greeting and its reply, the open; the message; the open's reply;
+    // the host's answer to the message; the safe plan and its reply.
     let mut script: Vec<String> = pass[..4].to_vec();
     script.push(format!("< {}\n", requests(PASS)[0]));
-    script.extend_from_slice(&pass[4..7]);
+    script.push(pass[4].clone());
+    script.push(answered);
+    script.extend_from_slice(&pass[5..7]);
     script.extend([
         request(35, 4),
         safe.to_owned(),

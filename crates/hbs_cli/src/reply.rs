@@ -10,10 +10,11 @@
 use hbs_catalog::{DeviceType, Reading};
 use hbs_engine::{CallKind, CallReply, ExchangeOutcome, Observed, SafeChannelResult, UnknownCause};
 use hbs_rpc::{Message, MessageKind, RawValue};
-use hbs_schema::{Detail, Name, Rating, UnitTable};
+use hbs_schema::{Detail, Name, Nanos, Rating, UnitTable};
 use hbs_wire::device::{
-    Body, DeviceOpened, Empty, ErrorKind, ErrorObject, Initialized, Invoked, Outcome, SafeChannel,
-    SafeDone, SafePlanStored, SimAdvanced, ValueOut, ratings_from_wire, value_from_wire,
+    Body, DeviceOpened, Empty, ErrorKind, ErrorObject, Initialized, Invoked, Marked, Outcome,
+    SafeChannel, SafeDone, SafePlanStored, SimAdvanced, Subscribed, ValueOut, ratings_from_wire,
+    value_from_wire,
 };
 use hbs_wire::{Known, PROTOCOL};
 
@@ -399,16 +400,88 @@ fn observed(
     Some(taken)
 }
 
-/// The reply to `sim.advance { to_ns }` (`hbs_cli.md` 11.2): understood when
-/// `delivered_through_ns` is `to_ns`. Anything else (an error reply, another value, a reply
-/// not understood) means the simulator's clock cannot be trusted: `Err` is why it is lost.
-pub(crate) fn advanced(message: &Message, to_ns: u64) -> Result<(), Why> {
+/// One `sim.advance` as the host sent it and what came under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Advance {
+    /// The host's now when it sent the request.
+    pub from: Nanos,
+    /// `to_ns`: the `at` of the engine's `WaitUntil`.
+    pub to: Nanos,
+    /// The host's now when the reply came: the instant of the last stream message handed over
+    /// under the advance, or `from` (`hbs_cli.md` 21.2).
+    pub now: Nanos,
+    /// Whether the connection holds a subscription (a session with one follows V5).
+    pub subscribed: bool,
+    /// The stream messages handed to the engine under the advance.
+    pub streams: usize,
+}
+
+/// The reply to a `sim.advance` (`hbs_cli.md` 11.2, 11.3): the time the engine reaches. Without
+/// a subscription on the connection, understood when `delivered_through_ns` is `to_ns` (11.2).
+/// With one, V5 (`hbs_wire.md` 6.1): `delivered_through_ns` = `x` with `from < x <= to`, `x`
+/// before `to` only when a stream message came under the advance, and `x` not before the
+/// instant of the messages handed over under it (the engine's clock does not go back, 21.9 of
+/// `hbs_cli.md`). Anything else (an error reply, another value, a reply not understood) means
+/// the simulator's clock cannot be trusted: `Err` is why it is lost.
+pub(crate) fn advanced(message: &Message, advance: &Advance) -> Result<Nanos, Why> {
     match member(message) {
         Some(Member::Result(raw)) => match understood::<SimAdvanced>(raw) {
-            Some(body) if body.delivered_through_ns == to_ns => Ok(()),
-            Some(_) | None => Err(not_understood(message)),
+            Some(body) => {
+                let x = Nanos(body.delivered_through_ns);
+                let reached = if advance.subscribed {
+                    advance.from < x
+                        && x <= advance.to
+                        && x >= advance.now
+                        && (x == advance.to || advance.streams > 0)
+                } else {
+                    x == advance.to
+                };
+                if reached {
+                    Ok(x)
+                } else {
+                    Err(not_understood(message))
+                }
+            }
+            None => Err(not_understood(message)),
         },
         Some(Member::Error(_)) | None => Err(not_understood(message)),
+    }
+}
+
+/// The reply to `device.subscribe` (`hbs_cli.md` 11.3): done when it reads as `Subscribed`
+/// with no member this version does not know, and its subscription is a text that is not empty
+/// and that `known` (the connection's table, B2) does not hold. Then the subscription comes
+/// with it. The other outcomes are those of `device.safe_plan` (an id already given is not
+/// understood).
+pub(crate) fn subscribed(
+    message: &Message,
+    known: impl Fn(&str) -> bool,
+) -> (ExchangeOutcome, Option<String>) {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<Subscribed>(raw) {
+            Some(body) if !body.subscription.is_empty() && !known(&body.subscription) => {
+                (ExchangeOutcome::Done, Some(body.subscription))
+            }
+            Some(_) | None => (exchange_unknown(message), None),
+        },
+        Some(Member::Error(raw)) => (exchange_answered(message, raw), None),
+        None => (exchange_unknown(message), None),
+    }
+}
+
+/// The reply to `device.mark` (`hbs_cli.md` 11.3): done when it reads as `Marked` with a clock
+/// spelling this version knows and no member it does not know; then its `mark_seq`. The
+/// reported `t` and clock go nowhere: the engine uses its own interval of the exchange (B14).
+pub(crate) fn marked(message: &Message) -> (ExchangeOutcome, Option<u64>) {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<Marked>(raw) {
+            Some(body) if matches!(body.clock, Known::Known(_)) => {
+                (ExchangeOutcome::Done, Some(body.mark_seq))
+            }
+            Some(_) | None => (exchange_unknown(message), None),
+        },
+        Some(Member::Error(raw)) => (exchange_answered(message, raw), None),
+        None => (exchange_unknown(message), None),
     }
 }
 
@@ -455,14 +528,17 @@ mod tests {
     //! no name or a rating with a member this version does not know taken.
 
     use hbs_catalog::{DeviceType, decode_type};
+    use hbs_engine::{ExchangeOutcome, UnknownCause};
     use hbs_files::parse_toml;
     use hbs_rpc::Message;
-    use hbs_schema::{Name, Quantity, Rating, UnitTable};
+    use hbs_schema::{Detail, Name, Quantity, Rating, UnitTable};
 
-    use super::opened;
+    use super::{marked, opened, subscribed};
     use crate::why::Why;
 
     const S1_BOOT: &str = include_str!("../../../fixtures/s2/transcripts/s1_boot.transcript");
+    const STREAM_FAULTS: &str =
+        include_str!("../../../fixtures/s2/transcripts/stream_faults.transcript");
 
     /// A type that declares only what an open reply is read against: the std pack's type
     /// `name@1`, with channels or without as the std pack declares it (`hbs_catalog.md` 16).
@@ -581,5 +657,88 @@ effect = \"energize\"
                 "{to}"
             );
         }
+    }
+
+    /// The reply line of `transcript` with the id `rpc:<id>`.
+    fn reply_of(transcript: &str, id: u32) -> Message {
+        let quoted = format!("\"rpc:{id}\"");
+        let line = transcript
+            .lines()
+            .find(|line| line.starts_with("< ") && line.contains(&quoted))
+            .unwrap();
+        Message::parse(&line.as_bytes()[2..]).unwrap()
+    }
+
+    fn not_understood(message: &Message) -> ExchangeOutcome {
+        ExchangeOutcome::Unknown {
+            cause: UnknownCause::NotUnderstood,
+            detail: Detail {
+                kind: "not_understood".to_owned(),
+                text: Some(super::received(message)),
+            },
+        }
+    }
+
+    // `hbs_cli.md` 11.3, `device.subscribe`. The slips this catches: an id the connection already
+    // gave, or an empty one, taken as a new subscription; an error reply mapped to another
+    // outcome or without its detail.
+    #[test]
+    fn a_subscription_is_done_with_an_id_not_seen_before() {
+        let done = reply_of(S1_BOOT, 11);
+        assert_eq!(
+            subscribed(&done, |_| false),
+            (ExchangeOutcome::Done, Some("u1".to_owned()))
+        );
+        assert_eq!(
+            subscribed(&done, |id| id == "u1"),
+            (not_understood(&done), None)
+        );
+        let empty = changed(&done, "\"u1\"", "\"\"");
+        assert_eq!(
+            subscribed(&empty, |_| false),
+            (not_understood(&empty), None)
+        );
+        let refused = reply_of(STREAM_FAULTS, 21);
+        assert_eq!(
+            subscribed(&refused, |_| false),
+            (
+                ExchangeOutcome::AdapterRejected {
+                    detail: Detail {
+                        kind: "rejected".to_owned(),
+                        text: Some("subscription refused".to_owned()),
+                    },
+                },
+                None
+            )
+        );
+    }
+
+    // `hbs_cli.md` 11.3, `device.mark`. The slips this catches: another `mark_seq`, a clock this
+    // version does not know taken, an error reply with a `mark_seq`.
+    #[test]
+    fn a_barrier_is_done_with_its_mark_seq_and_a_clock_this_version_knows() {
+        assert_eq!(
+            marked(&reply_of(S1_BOOT, 12)),
+            (ExchangeOutcome::Done, Some(0))
+        );
+        assert_eq!(
+            marked(&reply_of(STREAM_FAULTS, 11)),
+            (ExchangeOutcome::Done, Some(1))
+        );
+        let wall = changed(&reply_of(S1_BOOT, 12), "\"virtual\"", "\"wall\"");
+        assert_eq!(marked(&wall), (not_understood(&wall), None));
+        let refused = reply_of(STREAM_FAULTS, 23);
+        assert_eq!(
+            marked(&refused),
+            (
+                ExchangeOutcome::AdapterRejected {
+                    detail: Detail {
+                        kind: "rejected".to_owned(),
+                        text: Some("mark refused".to_owned()),
+                    },
+                },
+                None
+            )
+        );
     }
 }

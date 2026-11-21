@@ -262,7 +262,7 @@ fn end_state_word(state: EndState) -> Option<&'static str> {
 
 /// The lines of `hbs_cli.md` 7.1 that come from the fold, without the folder line. No
 /// scenario runs without a model, so no line `DUT 모델 없음` is expected.
-fn lines_of(result: &RunResult) -> Vec<String> {
+pub fn lines_of(result: &RunResult) -> Vec<String> {
     let label = stage_label(result.source);
     let tests = result
         .tests

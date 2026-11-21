@@ -24,6 +24,13 @@ use crate::save::SaveStep;
 /// The file name of the record in a run folder (`hbs_run_store.md` 3): `<기록>` of 8.3 and 8.4.
 pub(crate) const RECORD_FILE: &str = "run.jsonl";
 
+/// The file of the attachment of the capture `handle` in the run folder `folder`
+/// (`hbs_run_store.md` 2: `attachments\<handle>.jsonl`): `<기록>` of a store error of that
+/// attachment.
+pub(crate) fn attachment_file(folder: &Path, handle: &str) -> std::path::PathBuf {
+    folder.join("attachments").join(format!("{handle}.jsonl"))
+}
+
 /// How many bytes of a received message the message of 8.5 shows.
 const MESSAGE_SHOWN: usize = 512;
 
@@ -428,6 +435,55 @@ pub(crate) fn stderr_dropped(bytes: u64) -> String {
     format!("hbs: 시뮬레이터의 stderr {bytes}바이트를 버렸다")
 }
 
+// 21.5: the adapter's `log` and the count of the lines not written; 21.3: the abort path.
+
+/// A `log` of the simulator: its level as received and its text, a CR and an LF in it written
+/// as the pictures of those control characters, so that one message is one line.
+pub(crate) fn log(level: &str, text: &str) -> String {
+    let text: String = text
+        .chars()
+        .map(|character| match character {
+            '\r' => '\u{240D}',
+            '\n' => '\u{240A}',
+            other => other,
+        })
+        .collect();
+    format!("hbs: 시뮬레이터 log {level}: {text}")
+}
+
+/// The messages of the simulator received past `LOG_LINES_MAX` lines of the run and not
+/// written (`hbs_cli.md` 21.5).
+pub(crate) fn unsaid(count: u64) -> String {
+    format!("hbs: 시뮬레이터의 메시지 {count}개를 더 받았다. 쓰지 않았다")
+}
+
+/// The exchange outstanding when the run stopped got no answer within `sim_reply`; no safing
+/// request was sent (`hbs_cli.md` 21.3, the abort path item 4).
+pub(crate) fn abort_unanswered(sim_reply: Duration) -> String {
+    format!(
+        "hbs: 실행을 멈추는 중에 걸린 요청에 {} 안에 답이 없다. 안전화 요청을 보내지 않았다",
+        millis(sim_reply)
+    )
+}
+
+/// A store error of the attachment of the capture `handle` (`hbs_cli.md` 8.3, 21.2 `Capture`):
+/// the text of 8.3 with the attachment file `attachment` as `<기록>` (a line of the attachment
+/// the codec refused is a line of that file, `hbs_run_store.md` 13 item 17), and the text of a
+/// handle named like a Windows device.
+pub(crate) fn attachment_store(error: &StoreError, attachment: &Path, handle: &str) -> String {
+    match error {
+        StoreError::InvalidName { .. } => attachment_name(handle),
+        other => store(other, attachment),
+    }
+}
+
+/// The capture `handle` is named like a Windows device: its attachment file cannot be made
+/// (`hbs_cli.md` 8.3, S2-C decisions 46 item 2). Not an internal fault: the name comes from the
+/// test file.
+pub(crate) fn attachment_name(handle: &str) -> String {
+    format!("hbs: 잡기 {handle}의 첨부 파일 이름을 쓸 수 없다: Windows가 장치에 쓰는 이름이다")
+}
+
 pub(crate) fn output(detail: &str) -> String {
     format!("hbs: 결과를 쓰지 못했다: {detail}")
 }
@@ -765,6 +821,64 @@ mod tests {
         assert_eq!(
             fold(&FoldError::TooDeep { n: 8 }, record),
             format!("hbs: {RECORD}: 기록이 아니다: 범위가 64겹보다 깊은 줄(n 8)")
+        );
+    }
+
+    #[test]
+    fn the_lines_of_the_host_that_takes_streams_have_their_words() {
+        // 21.5: a `log`, its CR and LF as their pictures; the count of the lines not written.
+        assert_eq!(
+            log("warn", "u1: 1 message dropped"),
+            "hbs: 시뮬레이터 log warn: u1: 1 message dropped"
+        );
+        assert_eq!(
+            log("trace", "a\r\nb\rc\nd"),
+            "hbs: 시뮬레이터 log trace: a\u{240D}\u{240A}b\u{240D}c\u{240A}d"
+        );
+        assert_eq!(
+            unsaid(3),
+            "hbs: 시뮬레이터의 메시지 3개를 더 받았다. 쓰지 않았다"
+        );
+        // 8.5: the abort path's outstanding request.
+        assert_eq!(
+            abort_unanswered(Duration::from_millis(1500)),
+            "hbs: 실행을 멈추는 중에 걸린 요청에 1500 ms 안에 답이 없다. 안전화 요청을 보내지 않았다"
+        );
+        // 8.3: the store errors of an attachment.
+        let folder = Path::new(r"C:\기록 폴더\20261120T010203Z-00000001");
+        let file = attachment_file(folder, "trace");
+        assert_eq!(file, folder.join("attachments").join("trace.jsonl"));
+        assert_eq!(
+            attachment_store(
+                &StoreError::InvalidName {
+                    name: "con".to_owned()
+                },
+                &file,
+                "con"
+            ),
+            "hbs: 잡기 con의 첨부 파일 이름을 쓸 수 없다: Windows가 장치에 쓰는 이름이다"
+        );
+        assert_eq!(
+            attachment_store(
+                &StoreError::Line {
+                    number: 3,
+                    error: WireError::NotObject
+                },
+                &file,
+                "trace"
+            ),
+            format!(
+                "hbs: {}:3: 기록 줄이 아니다: JSON 객체가 아니다",
+                file.display()
+            )
+        );
+        let write = StoreError::Write {
+            path: file.clone(),
+            detail: "locked".to_owned(),
+        };
+        assert_eq!(
+            attachment_store(&write, &file, "trace"),
+            format!("hbs: {}: 쓰지 못했다: locked", file.display())
         );
     }
 

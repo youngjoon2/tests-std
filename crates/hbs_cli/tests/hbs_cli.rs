@@ -4,8 +4,9 @@
 //! runs without a simulator, the install layout, the host limits, the exit code of an error,
 //! the confinement of the link, `hbs fmt`, `hbs check` and `hbs plan` with the acceptance of
 //! annex A 5, the header `hbs run` writes for every reference run of stage 2 (without a
-//! simulator), and the digest file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`,
-//! package S2-C3 row j3) against the files each run reads.
+//! simulator), the digest file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`,
+//! package S2-C3 row j3) against the files each run reads, and the stage-2 reference runs through
+//! `hbs.exe` with the host that takes streams (contract 29f).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -28,5 +29,6 @@ mod load;
 mod results;
 mod run_digests;
 mod scenarios;
+mod streams;
 mod support;
 mod surface;

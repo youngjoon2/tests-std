@@ -39,9 +39,9 @@ fn errors_before_a_record_exists_exit_with_2() {
             error: TomlError::InvalidUtf8 { valid_up_to: 0 },
         },
         CliError::Decode { path: path.clone() },
-        // Contract 50 (`hbs_cli.md` 20.9): load errors, before any run folder. The stage stub
-        // (`NotInThisStage`) and the registry error of the stage-1 load path (`Registry`) went
-        // with them in S2-N16b.
+        // Contract 50 (`hbs_cli.md` 20.9): load errors, before any run folder. The stage stub of
+        // the selection and the registry error of the stage-1 load path (`Registry`) went with
+        // them in S2-N16b (the stage-end gate forbids the stub's name in a source file).
         CliError::AbsolutePath {
             path: PathBuf::new(),
             detail: "cannot make an empty path absolute".to_owned(),

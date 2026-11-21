@@ -22,6 +22,7 @@ mod diagnostic;
 mod error;
 mod fmt;
 mod install;
+mod intake;
 mod limits;
 mod link;
 mod load_text;
