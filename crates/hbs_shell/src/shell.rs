@@ -20,9 +20,9 @@ use crate::{
     registry::MenuCallback,
 };
 use gpui::{
-    AnyElement, AnyView, AnyWindowHandle, Bounds, Context, Div, Entity, EventEmitter, FocusHandle,
-    Focusable, MouseDownEvent, Pixels, Render, ScrollHandle, SharedString, Stateful, Subscription,
-    Window, WindowControlArea, canvas, div, prelude::*, px,
+    AnyElement, AnyView, AnyWindowHandle, App, Bounds, Context, Div, Entity, EventEmitter,
+    FocusHandle, Focusable, MouseDownEvent, Pixels, Render, ScrollHandle, SharedString, Stateful,
+    Subscription, WeakEntity, Window, WindowControlArea, canvas, div, prelude::*, px,
 };
 use hbs_ui::{
     Button, FocusRegion, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
@@ -57,6 +57,7 @@ mod window;
 
 use finder::FinderLayer;
 use palette::{PICKER_BOX_WIDTH_REM, PaletteRow, ShellCommand};
+use subview::TabSubviews;
 use window::PendingClose;
 
 /// The index of the center region in the per-region arrays.
@@ -92,19 +93,18 @@ pub struct ShellFrame {
     /// is active (contract 46).
     pub active_tab: Option<TabId>,
     /// Where the overlay layer was painted (the palette or the confirmation of contract 46;
-    /// the finder, the window-close confirmation or a question of contract 48); `None` when
-    /// none was shown.
+    /// the finder, the window-close confirmation or a question of contract 48; the registrant's
+    /// dialog of contract 55); `None` when none was shown.
     pub overlay: Option<Rect>,
     /// The theme the render drew with: the appearance's mode resolved against the window's
     /// appearance (`hbs_shell.md` 48.20 item 4); `None` before the first render.
     pub theme: Option<Theme>,
     /// The dimensions the render drew with, the font sizes and the rem (contract 55,
-    /// `hbs_shell.md` 55.7); `None` before the first render. Row a0 records nothing here, so
-    /// it is `None` until package S3-GS records it (55.9).
+    /// `hbs_shell.md` 55.7); `None` before the first render.
     pub metrics: Option<UiMetrics>,
     /// The active subview of the active document tab and where it was drawn (contract 55,
     /// 55.4); `None` while the active document tab has no subviews, no document tab is active,
-    /// and before the first render.
+    /// the center is not drawn, and before the first render.
     pub subview: Option<SubviewFrame>,
 }
 impl Default for ShellFrame {
@@ -146,12 +146,41 @@ pub enum ShellOverlay {
     Dialog { id: DialogId },
 }
 
-/// An open document tab (contract 46).
+/// An open document tab (contract 46): its one view, or its subviews (contract 55).
 struct OpenTab {
     info: TabInfo,
     tooltip: Option<SharedString>,
-    view: AnyView,
-    focus: FocusHandle,
+    body: OpenBody,
+}
+
+/// What an open document tab shows.
+enum OpenBody {
+    /// The one view of a tab of contracts 46 and 48.
+    View { view: AnyView, focus: FocusHandle },
+    /// The subviews of a tab of contract 55, one shown (`hbs_shell.md` 55.4).
+    Subviews(TabSubviews),
+}
+
+impl OpenTab {
+    /// The focus handle of what the tab shows: its one view, or its active subview.
+    fn shown_focus(&self) -> &FocusHandle {
+        match &self.body {
+            OpenBody::View { focus, .. } => focus,
+            OpenBody::Subviews(subviews) => &subviews.active().focus,
+        }
+    }
+
+    /// Moves focus to `destination` when it is in what the tab shows, its view, or its active
+    /// subview and the buttons of its switch strip: before the tab stops being drawn (46.4,
+    /// 55.4 item 7; the kit's `restore_hidden_focus`).
+    fn release_focus(&self, destination: &FocusHandle, window: &mut Window, cx: &mut App) {
+        restore_hidden_focus(self.shown_focus(), destination, window, cx);
+        if let OpenBody::Subviews(subviews) = &self.body {
+            for button in &subviews.buttons {
+                restore_hidden_focus(button, destination, window, cx);
+            }
+        }
+    }
 }
 
 /// One entry of the center strip: a registered center panel (its index in registration
@@ -164,12 +193,13 @@ enum CenterItem {
 
 /// The overlay layer while it is shown: what it holds, where focus was and which center entry
 /// was active when it opened (`hbs_shell.md` 46.6, "층이 닫힐 때의 포커스"), and the
-/// subscription to its part, dropped with it.
+/// subscription to its part, dropped with it. The registrant's dialog has none: the shell
+/// hears nothing from it (55.5).
 struct Layer {
     kind: LayerKind,
     return_focus: Option<FocusHandle>,
     return_item: Option<CenterItem>,
-    _events: Subscription,
+    _events: Option<Subscription>,
 }
 
 enum LayerKind {
@@ -189,6 +219,8 @@ enum LayerKind {
         id: SharedString,
         modal: Entity<Modal>,
     },
+    /// The registrant's dialog `id` with its view (contract 55).
+    Dialog { id: DialogId, view: AnyView },
 }
 
 pub struct Shell {
@@ -691,7 +723,13 @@ impl Shell {
             self.layout.title,
         )
     }
-    fn region(&self, region: Region, rect: Rect, style: UiStyle) -> impl IntoElement {
+    fn region(
+        &self,
+        region: Region,
+        rect: Rect,
+        style: UiStyle,
+        shell: &WeakEntity<Self>,
+    ) -> impl IntoElement {
         let i = region.index();
         let mut content = div().relative().size_full().flex().flex_col();
         if region == Region::Center {
@@ -726,7 +764,12 @@ impl Shell {
             None
         };
         let body = if let Some(tab) = document {
-            body.child(tab.view.clone())
+            match &tab.body {
+                OpenBody::View { view, .. } => body.child(view.clone()),
+                OpenBody::Subviews(subviews) => {
+                    body.child(self.subview_body(&tab.info.id, subviews, style, shell))
+                }
+            }
         } else if region == Region::Center && self.restore_message.is_some() {
             body.child(Icon::Error.draw(style.theme, Token::Error, style.metrics))
                 .children(self.restore_message.clone())
@@ -904,6 +947,8 @@ impl Shell {
             LayerKind::Confirm { modal, .. }
             | LayerKind::CloseWindow { modal }
             | LayerKind::Prompt { modal, .. } => modal.clone().into_any_element(),
+            // The registrant's view as it is: its own size, no width from the shell (55.5).
+            LayerKind::Dialog { view, .. } => view.clone().into_any_element(),
         };
         let outside =
             cx.listener(|this, _: &MouseDownEvent, window, cx| this.outside_press(window, cx));
@@ -916,8 +961,8 @@ impl Shell {
             .child(probe(self.frame.clone(), Probe::Overlay))
     }
     /// A press outside the box of the overlay layer: a choosing layer closes (the palette;
-    /// a finder with `Dismissed`), a question layer does nothing (46.6, 48.3). Either way the
-    /// press reaches nothing below the layer.
+    /// a finder with `Dismissed`), a question layer and the registrant's dialog do nothing
+    /// (46.6, 48.3, 55.5). Either way the press reaches nothing below the layer.
     fn outside_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.layer {
             Some(Layer {
@@ -935,6 +980,21 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        // The subview of the active document tab, when the center is drawn; its body and its
+        // switch strip are recorded where they are painted (55.4 item 9).
+        let center_drawn = !self.layout.too_small && self.layout.regions[CENTER].is_some();
+        let subview = self
+            .active_document()
+            .filter(|_| center_drawn)
+            .and_then(|tab| match &tab.body {
+                OpenBody::Subviews(subviews) => Some(SubviewFrame {
+                    tab: tab.info.id.clone(),
+                    subview: subviews.active().id.clone(),
+                    body: None,
+                    strip: None,
+                }),
+                OpenBody::View { .. } => None,
+            });
         *self.frame.borrow_mut() = ShellFrame {
             title_token: if window.is_window_active() {
                 Token::TitleBarBackground
@@ -953,8 +1013,11 @@ impl Render for Shell {
             tabs: self.document_tabs.clone(),
             active_tab: self.active_tab.clone(),
             theme: Some(style.theme),
+            metrics: Some(style.metrics),
+            subview,
             ..ShellFrame::default()
         };
+        let shell = cx.weak_entity();
         let mut root = focus_scope("shell", &self.root, style)
             .key_context("Shell")
             .relative()
@@ -1028,7 +1091,7 @@ impl Render for Shell {
         } else {
             for region in Region::ALL {
                 if let Some(rect) = self.layout.regions[region.index()] {
-                    root = root.child(self.region(region, rect, style));
+                    root = root.child(self.region(region, rect, style, &shell));
                 }
             }
         }
@@ -1061,6 +1124,10 @@ enum Probe {
     Control(usize),
     Status,
     Overlay,
+    /// The body of the active subview (contract 55): `SubviewFrame::body`.
+    SubviewBody,
+    /// The switch strip of the active document tab (contract 55): `SubviewFrame::strip`.
+    SubviewStrip,
 }
 fn probe(frame: Rc<RefCell<ShellFrame>>, part: Probe) -> impl IntoElement {
     canvas(
@@ -1075,6 +1142,17 @@ fn probe(frame: Rc<RefCell<ShellFrame>>, part: Probe) -> impl IntoElement {
                 Probe::Control(i) => frame.controls[i] = Some(rect),
                 Probe::Status => frame.status = Some(rect),
                 Probe::Overlay => frame.overlay = Some(rect),
+                // The render named the subview it drew; these are painted only inside it.
+                Probe::SubviewBody => {
+                    if let Some(subview) = frame.subview.as_mut() {
+                        subview.body = Some(rect);
+                    }
+                }
+                Probe::SubviewStrip => {
+                    if let Some(subview) = frame.subview.as_mut() {
+                        subview.strip = Some(rect);
+                    }
+                }
             }
         },
     )

@@ -52,13 +52,14 @@ pub struct DocumentTab {
     pub(crate) title: SharedString,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) dirty: bool,
-    /// The tab's view: the one view of a tab without subviews, the first subview's view of a
-    /// tab with subviews (contract 55).
-    pub(crate) view: AnyView,
-    pub(crate) focus: FocusHandle,
-    /// The subviews in the order of the switch strip; empty for a tab of one view (contracts
-    /// 46 and 48, `hbs_shell.md` 55.4).
-    pub(crate) subviews: Vec<Subview>,
+    pub(crate) body: TabBody,
+}
+
+/// What a document tab holds: one view (contracts 46 and 48), or from contract 55 its
+/// subviews in the order of the switch strip, one at least (`hbs_shell.md` 55.4).
+pub(crate) enum TabBody {
+    View { view: AnyView, focus: FocusHandle },
+    Subviews(Vec<Subview>),
 }
 
 impl DocumentTab {
@@ -75,9 +76,10 @@ impl DocumentTab {
             title: title.into(),
             tooltip: None,
             dirty: false,
-            focus: view.focus_handle(cx),
-            view: view.into(),
-            subviews: Vec::new(),
+            body: TabBody::View {
+                focus: view.focus_handle(cx),
+                view: view.into(),
+            },
         }
     }
 
@@ -96,9 +98,7 @@ impl DocumentTab {
             title: title.into(),
             tooltip: None,
             dirty: false,
-            view: first.view.clone(),
-            focus: first.focus.clone(),
-            subviews: std::iter::once(first).chain(rest).collect(),
+            body: TabBody::Subviews(std::iter::once(first).chain(rest).collect()),
         }
     }
 
@@ -147,11 +147,9 @@ pub enum TabError {
     /// The open tab `tab` has no subview `subview`; a tab without subviews has none
     /// (contract 55).
     UnknownSubview { tab: TabId, subview: SubviewId },
-    /// Two subviews of the tab to open have this id (contract 55).
+    /// Two subviews of the tab to open have this id: the first subview, in strip order, whose
+    /// id an earlier one has (contract 55).
     DuplicateSubview(SubviewId),
-    /// The body of this request is not in this stage: opening a tab with subviews and
-    /// choosing a subview, until package S3-GS writes them (`hbs_shell.md` 55.9).
-    NotInThisStage,
 }
 
 impl fmt::Display for TabError {
@@ -167,7 +165,6 @@ impl fmt::Display for TabError {
                 write!(f, "탭 {}에 없는 하위 보기: {subview}", tab.as_str())
             }
             Self::DuplicateSubview(id) => write!(f, "하위 보기 id가 겹칩니다: {id}"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }

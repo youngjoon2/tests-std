@@ -207,7 +207,7 @@ impl Shell {
             waiting: None,
             composing: None,
         };
-        self.open_layer(LayerKind::Finder(finder), events, focus, window, cx);
+        self.open_layer(LayerKind::Finder(finder), Some(events), focus, window, cx);
         self.answer_finder(SharedString::default(), cx);
         Ok(())
     }
@@ -457,7 +457,7 @@ impl Shell {
         {
             finder.picker = picker;
             finder.composing = None;
-            layer._events = events;
+            layer._events = Some(events);
         }
         if focused {
             window.focus(&focus, cx);

@@ -1,25 +1,79 @@
 //! Showing a registered panel (contract 55; `hbs_shell.md` 55.6): the assembly makes a
 //! registered panel the active one of its region and shows it.
 //!
-//! A child module of `shell`, so it reads the shell's private fields. Row a0 of contract 55
-//! wrote the surface; the body comes with package S3-GS (55.9).
+//! A child module of `shell`, so it reads the shell's private fields. The panel is one the
+//! registry gave the shell; this makes no panel and is no channel between panels.
 
-use super::Shell;
-use crate::ShellError;
-use gpui::{Context, Window};
+use super::{CENTER, CenterItem, Shell};
+use crate::{Region, ShellError};
+use gpui::{Context, SharedString, Window};
 
 impl Shell {
     /// Opens the region of the registered panel `id` when it is closed, makes the panel the
     /// active entry of its region and, with `focus`, moves focus to that region (55.6). An id
     /// no panel has is `UnknownPanel`; while an overlay is shown it is `OverlayOpen`. Nothing
-    /// changes on an error. The assembly is the only caller (contract 4, `interfaces.md` 4.4).
+    /// changes on an error. A change of the layout state (the region opened, its active panel)
+    /// sends one `LayoutChanged`. A region hidden for want of space stays open and hidden, and
+    /// focus does not move. The assembly is the only caller (contract 4, `interfaces.md` 4.4).
     pub fn activate_panel(
         &mut self,
-        _id: &str,
-        _focus: bool,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        id: &str,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Result<(), ShellError> {
-        Err(ShellError::NotInThisStage)
+        let (region, index) = Region::ALL
+            .into_iter()
+            .find_map(|region| {
+                self.panels[region.index()]
+                    .iter()
+                    .position(|panel| panel.id.as_ref() == id)
+                    .map(|index| (region, index))
+            })
+            .ok_or_else(|| ShellError::UnknownPanel(SharedString::from(id.to_owned())))?;
+        if self.layer.is_some() {
+            return Err(ShellError::OverlayOpen);
+        }
+        let r = region.index();
+        let opened = !self.state.regions[r].open;
+        self.state.regions[r].open = true;
+        // The document tab that stops being shown when a center panel becomes active.
+        let hidden = self.active_tab.clone().filter(|_| r == CENTER);
+        let chosen = if r == CENTER {
+            // The panel's entry of the center strip, also over an active document tab, and
+            // the end of the history (46.3).
+            let chosen = self.enter_item(CenterItem::Panel(index), cx);
+            self.select_in_strip(cx);
+            chosen
+        } else {
+            let panel = self.panels[r][index].id.to_string();
+            let chosen = self.state.regions[r].active_panel.as_ref() != Some(&panel);
+            self.active[r] = Some(index);
+            self.state.regions[r].active_panel = Some(panel);
+            if let Some(strip) = &self.tabs[r] {
+                strip.update(cx, |strip, cx| {
+                    if let Err(error) = strip.set_selected(index, cx) {
+                        panic!("a registered panel of the region's strip: {error}");
+                    }
+                });
+            }
+            chosen
+        };
+        if opened {
+            self.refresh(window, cx, None);
+        }
+        if opened || chosen {
+            self.changed(cx);
+        }
+        let shown = self.layout.regions[r].is_some();
+        if focus && shown {
+            window.focus(&self.regions[r].focus_handle(), cx);
+        } else if let Some(position) = hidden.and_then(|tab| self.position(&tab)) {
+            // Focus stays, unless it was in the document tab no longer drawn (46.4).
+            let target = self.focus_target();
+            self.documents[position].release_focus(&target, window, cx);
+        }
+        cx.notify();
+        Ok(())
     }
 }

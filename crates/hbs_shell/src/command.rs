@@ -159,8 +159,8 @@ impl Command {
 /// A command, palette, overlay, dialog or panel request the shell refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellError {
-    /// Another overlay is shown (the palette, a confirmation, a finder or a question); it is
-    /// closed or answered first (`hbs_shell.md` 46.6, 48.3).
+    /// Another overlay is shown (the palette, a confirmation, a finder, a question or a
+    /// registrant's dialog); it is closed or answered first (`hbs_shell.md` 46.6, 48.3, 55.5).
     OverlayOpen,
     /// No command has this id.
     UnknownCommand(SharedString),
@@ -174,9 +174,6 @@ pub enum ShellError {
     DialogNotShown(DialogId),
     /// No registered panel has this id (contract 55).
     UnknownPanel(SharedString),
-    /// The body of this request is not in this stage: the subview, dialog and panel requests
-    /// of contract 55 until package S3-GS writes them (`hbs_shell.md` 55.9).
-    NotInThisStage,
 }
 
 impl fmt::Display for ShellError {
@@ -191,7 +188,6 @@ impl fmt::Display for ShellError {
             Self::FinderNotShown(id) => write!(f, "떠 있지 않은 찾기: {id}"),
             Self::DialogNotShown(id) => write!(f, "떠 있지 않은 대화 상자: {id}"),
             Self::UnknownPanel(id) => write!(f, "등록되지 않은 패널: {id}"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }

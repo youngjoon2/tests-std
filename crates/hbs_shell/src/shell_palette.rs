@@ -293,7 +293,7 @@ impl Shell {
         let focus = picker.focus_handle(cx);
         self.open_layer(
             LayerKind::Palette { picker, rows },
-            events,
+            Some(events),
             focus,
             window,
             cx,

@@ -205,7 +205,13 @@ impl Shell {
         let modal = cx.new(|cx| Modal::new(spec, appearance, window, cx));
         let events = cx.subscribe_in(&modal, window, Self::close_window_chosen);
         let focus = modal.focus_handle(cx);
-        self.open_layer(LayerKind::CloseWindow { modal }, events, focus, window, cx);
+        self.open_layer(
+            LayerKind::CloseWindow { modal },
+            Some(events),
+            focus,
+            window,
+            cx,
+        );
     }
 
     /// An answer of the window-close confirmation (48.6, 4): the confirmation closes and focus

@@ -1,33 +1,169 @@
-//! The subviews of a document tab (contract 55; `hbs_shell.md` 55.4): choosing the subview a
-//! tab shows and reading which one it shows.
+//! The subviews of a document tab (contract 55; `hbs_shell.md` 55.4): the switch strip at the
+//! top of the tab's body, choosing the subview a tab shows, and reading which one it shows.
 //!
-//! A child module of `shell`, so it reads the shell's private fields. Row a0 of contract 55
-//! wrote the surface; the bodies come with package S3-GS (55.9). Until then no tab with
-//! subviews opens (`open_tab` answers `NotInThisStage`), so no open tab has a subview.
+//! A child module of `shell`, so it reads the shell's private fields. The shell knows a subview
+//! as the id and the one-line label the registrant gave it and an opaque focusable view; it
+//! does not know what a subview shows (G plan G-23).
+//
+// The strip's buttons are the kit's `Button` (`hbs_ui`); the gpui calls are the focus and
+// element API of the Apache-2.0 sources listed in ../NOTICE.md. The subview rules are original.
 
-use super::Shell;
-use crate::{SubviewId, TabError, TabId};
-use gpui::{Context, Window};
+use super::{CenterItem, OpenBody, Probe, Shell, probe};
+use crate::{Subview, SubviewId, TabError, TabEvent, TabId};
+use gpui::{App, Context, Div, FocusHandle, WeakEntity, Window, div, prelude::*, px};
+use hbs_ui::{Button, UiStyle, focus_handle, theme::Token};
+
+/// The subviews of an open tab: every one kept alive until the tab closes (55.4 item 7), the
+/// focus handle of each one's button in the switch strip, in the same order, and the one shown.
+pub(super) struct TabSubviews {
+    subviews: Vec<Subview>,
+    pub(super) buttons: Vec<FocusHandle>,
+    active: usize,
+}
+
+impl TabSubviews {
+    /// The subviews of a tab that opens, the first one shown. The first subview, in strip
+    /// order, whose id an earlier one has is `DuplicateSubview` (55.4 item 2).
+    pub(super) fn new(subviews: Vec<Subview>, cx: &mut App) -> Result<TabSubviews, TabError> {
+        for (index, subview) in subviews.iter().enumerate() {
+            if subviews[..index]
+                .iter()
+                .any(|earlier| earlier.id == subview.id)
+            {
+                return Err(TabError::DuplicateSubview(subview.id.clone()));
+            }
+        }
+        // A button is a tab stop in strip order, so the keyboard reaches it with `tab`.
+        let buttons = subviews.iter().map(|_| focus_handle(0, cx)).collect();
+        Ok(TabSubviews {
+            subviews,
+            buttons,
+            active: 0,
+        })
+    }
+
+    /// The subview the tab shows.
+    pub(super) fn active(&self) -> &Subview {
+        &self.subviews[self.active]
+    }
+
+    fn position(&self, id: &SubviewId) -> Option<usize> {
+        self.subviews.iter().position(|subview| subview.id == *id)
+    }
+}
 
 impl Shell {
     /// Makes `subview` the subview the open tab `tab` shows, moves focus to it and then emits
     /// `TabEvent::SubviewChanged` (55.4); a tab that is not active is activated first, as
-    /// `activate_tab` does. In this order: a tab that is not open is `UnknownTab`; a subview the
-    /// tab does not have, also any subview of a tab without subviews, is `UnknownSubview`; while
-    /// an overlay is shown it is `OverlayOpen`. Nothing changes on an error.
+    /// `activate_tab` does. The subview shown already gets focus and no event. In this order: a
+    /// tab that is not open is `UnknownTab`; a subview the tab does not have, also any subview
+    /// of a tab without subviews, is `UnknownSubview`; while an overlay is shown it is
+    /// `OverlayOpen`. Nothing changes on an error.
     pub fn set_subview(
         &mut self,
-        _tab: &TabId,
-        _subview: &SubviewId,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        tab: &TabId,
+        subview: &SubviewId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Result<(), TabError> {
-        Err(TabError::NotInThisStage)
+        let position = self
+            .position(tab)
+            .ok_or_else(|| TabError::UnknownTab(tab.clone()))?;
+        let index = match &self.documents[position].body {
+            OpenBody::Subviews(subviews) => subviews.position(subview),
+            OpenBody::View { .. } => None,
+        }
+        .ok_or_else(|| TabError::UnknownSubview {
+            tab: tab.clone(),
+            subview: subview.clone(),
+        })?;
+        // The shell takes no focus from a layer (46.6) and `SubviewChanged` comes after focus
+        // moved, so a choice while a layer is shown is refused (55.4 item 5).
+        if self.layer.is_some() {
+            return Err(TabError::OverlayOpen);
+        }
+        if self.active_tab.as_ref() != Some(tab) {
+            self.activate(CenterItem::Tab(tab.clone()), window, cx);
+        }
+        let OpenBody::Subviews(subviews) = &mut self.documents[position].body else {
+            return Ok(());
+        };
+        let changed = subviews.active != index;
+        subviews.active = index;
+        // Focus goes where it goes for the active tab: the subview's view, or the status bar
+        // while the center is hidden (46.4).
+        self.focus_active(window, cx);
+        if changed {
+            cx.emit(TabEvent::SubviewChanged {
+                id: tab.clone(),
+                subview: subview.clone(),
+            });
+        }
+        cx.notify();
+        Ok(())
     }
 
     /// The subview the open tab `tab` shows; `None` when the tab is not open or has no
     /// subviews.
-    pub fn subview(&self, _tab: &TabId) -> Option<SubviewId> {
-        None
+    pub fn subview(&self, tab: &TabId) -> Option<SubviewId> {
+        match &self.documents[self.position(tab)?].body {
+            OpenBody::Subviews(subviews) => Some(subviews.active().id.clone()),
+            OpenBody::View { .. } => None,
+        }
+    }
+
+    /// The body of the active tab `tab` with subviews (55.4 item 3): the switch strip at the
+    /// top, one kit button per subview in strip order, the shown one selected; below it the
+    /// shown subview alone. The hidden subviews are not drawn. Both parts carry the probes of
+    /// `ShellFrame::subview`.
+    pub(super) fn subview_body(
+        &self,
+        tab: &TabId,
+        subviews: &TabSubviews,
+        style: UiStyle,
+        shell: &WeakEntity<Self>,
+    ) -> Div {
+        let metrics = style.metrics;
+        let mut strip = div()
+            .relative()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(metrics.space()))
+            .px(px(metrics.padding()))
+            .h(px(metrics.tab_height()))
+            .overflow_hidden()
+            .bg(style.theme.color(Token::ToolbarBackground));
+        for (index, (subview, button)) in
+            subviews.subviews.iter().zip(&subviews.buttons).enumerate()
+        {
+            let (shell, tab, id) = (shell.clone(), tab.clone(), subview.id.clone());
+            strip = strip.child(
+                Button::new(
+                    ("subview-button", index),
+                    subview.label.shared(),
+                    button,
+                    self.appearance.clone(),
+                )
+                .selected(index == subviews.active)
+                .on_activate(move |window, cx| {
+                    // The press or the key comes from the last frame, which drew this strip for
+                    // the active tab with no layer over it. A tab closed or a layer opened since
+                    // then refuses the choice, and nothing changes; there is nothing to tell.
+                    let _ = shell.update(cx, |shell, cx| shell.set_subview(&tab, &id, window, cx));
+                }),
+            );
+        }
+        let strip = strip.child(probe(self.frame.clone(), Probe::SubviewStrip));
+        div().flex().flex_col().size_full().child(strip).child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .overflow_hidden()
+                .child(subviews.active().view.clone())
+                .child(probe(self.frame.clone(), Probe::SubviewBody)),
+        )
     }
 }

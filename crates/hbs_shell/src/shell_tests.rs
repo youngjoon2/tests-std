@@ -216,6 +216,57 @@ fn the_frame_records_the_theme_the_render_drew_with(cx: &mut TestAppContext) {
     }
 }
 
+/// Catches a frame that records no dimensions, records them before anything was drawn, or
+/// records others than the render drew with (`hbs_shell.md` 55.7, package S3-GS): before the
+/// first render there is no record, after it the appearance's default dimensions, and after a
+/// change of the font sizes the next render's record has those sizes and the rem the window
+/// laid out with.
+#[gpui::test]
+fn the_frame_records_the_dimensions_the_render_drew_with(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        install_keymap(cx);
+        hbs_ui::install_text_input_keymap(cx).unwrap();
+    });
+    let prepared = PreparedLayout::prepare(None, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
+    // The window draws its root once it is built; the record is read before that.
+    let unrendered = Rc::new(Cell::new(Some(UiMetrics::default())));
+    let seen = unrendered.clone();
+    let handle = cx.open_window(size(px(1280.), px(800.)), move |window, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        let shell = Shell::new(Registry::default(), appearance, prepared, window, cx);
+        seen.set(shell.frame().metrics);
+        shell
+    });
+    assert_eq!(unrendered.get(), None);
+    let view = handle.root(cx).unwrap();
+    let mut f = Fixture {
+        view,
+        cx: VisualTestContext::from_window(handle.into(), cx),
+        activated: Rc::new(Cell::new(0)),
+    };
+    f.cx.update(|w, _| w.activate_window());
+    f.draw();
+    assert_eq!(f.frame().metrics, Some(UiMetrics::default()));
+    for (ui, content) in [(20, 18), (12, 24), (24, 12)] {
+        let fonts = UiMetrics::new(FontSize::new(ui).unwrap(), FontSize::new(content).unwrap());
+        f.cx.update(|_, cx| {
+            let a = f.view.read(cx).appearance.clone();
+            a.update(cx, |a, cx| {
+                a.set_fonts(fonts.ui_font(), fonts.content_font(), cx)
+            });
+        });
+        f.draw();
+        let recorded = f.frame().metrics.unwrap();
+        assert_eq!(recorded, fonts, "{ui} {content}");
+        assert_eq!(recorded.rem_pixels(1.), ui as f32);
+        assert_eq!(recorded.content_font_size(), content as f32);
+        assert_eq!(
+            f.cx.update(|w, _| w.rem_size()),
+            px(recorded.rem_pixels(1.))
+        );
+    }
+}
+
 #[gpui::test]
 fn tabs_registration_notifications_and_state_roundtrip(cx: &mut TestAppContext) {
     let mut f = Fixture::new(cx, true, None);

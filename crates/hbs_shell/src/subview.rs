@@ -40,12 +40,6 @@ impl fmt::Display for SubviewId {
 /// One subview to put in a document tab with `DocumentTab::with_subviews`. It keeps the view
 /// alive and takes its focus handle now, as `DocumentTab::new` does, so the shell can focus
 /// the subview without reading it.
-// Row a0 of contract 55 opens no tab with subviews (`Shell::open_tab` answers
-// `NotInThisStage`, `hbs_shell.md` 55.9), so the id and the label are read by nobody yet.
-#[expect(
-    dead_code,
-    reason = "contract 55 skeleton: package S3-GS draws the switch strip from these fields"
-)]
 pub struct Subview {
     pub(crate) id: SubviewId,
     pub(crate) label: OneLine,
