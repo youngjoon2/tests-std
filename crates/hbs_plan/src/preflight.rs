@@ -1,11 +1,16 @@
 //! Preflight: whether a runnable plan can run on a target, before anything is opened (design 7,
 //! CHK-3; description document, section 6).
 
-use hbs_bench::{Bench, DutProfile, SimModel};
-use hbs_catalog::Registry;
-use hbs_schema::{AddressRange, Digest, Name};
+use hbs_bench::{Bench, Device, DutProfile, SimModel, wires_for};
+use hbs_catalog::{DeviceType, PackState, ReadingClass, Registry, Twin};
+use hbs_schema::{AddressRange, Digest, Name, Value, ValueType};
+use hbs_script::Operand;
 
-use crate::plan::{RunnablePlan, SourceMap};
+use crate::node::{
+    Invoke, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStart, PlanValue,
+    PlanWindow, WindowEntry,
+};
+use crate::plan::{Plan, PlanRole, RunnablePlan, SourceMap};
 
 /// Where the plan is to run.
 #[non_exhaustive]
@@ -113,11 +118,9 @@ pub enum PreflightKind {
     GroupNotOffered,
     /// Bench: the wired driver belongs to a pack that is not enabled on this machine.
     DriverNotEnabled,
-    /// A code command (stage 5).
+    /// A code command (stage 5). The plan of this stage holds no code command: a line that
+    /// calls one has the binding's `not-supported-yet`, so its plan does not reach preflight.
     NotSupportedYet,
-    /// The stage stub of [`preflight`]: nothing was looked at. The wave package of this crate
-    /// removes it.
-    NotInThisStage,
 }
 
 impl PreflightKind {
@@ -140,24 +143,466 @@ impl PreflightKind {
             PreflightKind::GroupNotOffered => "group-not-offered",
             PreflightKind::DriverNotEnabled => "driver-not-enabled",
             PreflightKind::NotSupportedYet => "not-supported-yet",
-            PreflightKind::NotInThisStage => "not-in-this-stage",
         }
     }
 }
 
-/// Whether `plan` can run on the target of `input`. Opens nothing and reads no file: every
-/// fact comes in `input`.
+/// Whether `plan` can run on the target of `input` (description document, 6.2). Opens nothing
+/// and reads no file: every fact comes in `input`.
 ///
-/// Stage stub: one refusal `NotInThisStage`, no note, no selected test.
+/// - A simulated target: every role's type has a twin, and every member a line of the plan
+///   uses (a verb, a level reading, a stream) or the engine calls for a role (the safe verb
+///   and its confirming reading, the `requires_fresh` and `confirmed_by` readings of the verbs
+///   the lines use, the readings of the profile's `[identify]`) has a twin entry, else
+///   `CannotSimulate` with `role.member` (no partly simulated run). An event reading has no
+///   entry to need (its items come from the twin's and the model's `emit`), and a derived
+///   reading is the engine's. A condition of the simulation model that reads an event is
+///   `CannotSimulate` with `role.reading` (the world would refuse it, S2-C decisions 31 item
+///   1). No model is the note `DutModelMissing`.
+/// - A bench: every role has a wire to a device of the bench (`RoleNotWired`), whose driver a
+///   selected pack declares and implements the role's type (`DriverTypeMismatch`), whose pack
+///   is enabled (`DriverNotEnabled`) and whose groups cover the role's `needs`
+///   (`GroupNotOffered`).
+/// - Either target: every image a line loads by `$dut.image.<name>` has a fact that is
+///   `Present` (`ImageMissing`, `ImageUnreadable`; no fact given is `ImageUnreadable`), with
+///   the digest the profile pins (`ImageDigestMismatch`) and segments inside the role's
+///   `flash_regions` (`ImageOutsideRegions`). An image written as a path has no fact of the
+///   profile: `ImageUnreadable` on its line.
+///
+/// Each refusal is said once, in the order of the roles and then of the lines. `selected` is
+/// the tests the selection chooses ([`Selection`]), skipped ones included.
 pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
-    let _ = (plan, input);
-    Preflight {
-        refusals: vec![Refusal {
-            kind: PreflightKind::NotInThisStage,
-            source: None,
-            subject: String::new(),
-        }],
-        notes: Vec::new(),
-        selected: Vec::new(),
+    let mut found = Found::default();
+    let lines = Lines::of(plan.plan());
+    match input.target {
+        PreflightTarget::Simulated { model } => {
+            simulated(plan.plan(), input, &lines, &mut found);
+            match model {
+                Some(model) => model_events(plan.plan(), input, model, &mut found),
+                None => found.notes.push(Refusal {
+                    kind: PreflightKind::DutModelMissing,
+                    source: None,
+                    subject: input.dut.name.as_str().to_owned(),
+                }),
+            }
+        }
+        PreflightTarget::Bench(bench) => bench_wiring(plan.plan(), input, bench, &mut found),
     }
+    images(plan.plan(), input, &lines, &mut found);
+    Preflight {
+        refusals: found.refusals,
+        notes: found.notes,
+        selected: selected(plan.plan(), input.selection),
+    }
+}
+
+/// The refusals and notes found so far, each once.
+#[derive(Default)]
+struct Found {
+    refusals: Vec<Refusal>,
+    notes: Vec<Refusal>,
+}
+
+impl Found {
+    /// A refusal, unless one of the same kind and subject was given already.
+    fn refuse(&mut self, kind: PreflightKind, source: Option<SourceMap>, subject: String) {
+        let given = self
+            .refusals
+            .iter()
+            .any(|refusal| refusal.kind == kind && refusal.subject == subject);
+        if !given {
+            self.refusals.push(Refusal {
+                kind,
+                source,
+                subject,
+            });
+        }
+    }
+}
+
+/// What the lines of a plan use, in plan order: the file scopes' and the tests' nodes, the
+/// nodes under steps, loops and calls, and the windows' judging and `let` lines.
+#[derive(Default)]
+struct Lines<'p> {
+    invokes: Vec<(&'p Invoke, SourceMap)>,
+    readings: Vec<(&'p ObservedReading, SourceMap)>,
+    starts: Vec<(&'p PlanStart, SourceMap)>,
+}
+
+impl<'p> Lines<'p> {
+    fn of(plan: &'p Plan) -> Lines<'p> {
+        let mut lines = Lines::default();
+        for scope in plan.scopes() {
+            lines.nodes(&scope.setup);
+            if let Some(tests) = plan.tests().get(scope.tests.clone()) {
+                for test in tests {
+                    for watch in &test.watches {
+                        lines.observed(&watch.observation.source, watch.source);
+                    }
+                    lines.nodes(&test.setup);
+                    lines.nodes(&test.body);
+                    lines.nodes(&test.teardown);
+                }
+            }
+            lines.nodes(&scope.teardown);
+        }
+        lines
+    }
+
+    fn nodes(&mut self, nodes: &'p [PlanNode]) {
+        for node in nodes {
+            self.node(node);
+        }
+    }
+
+    fn node(&mut self, node: &'p PlanNode) {
+        match &node.kind {
+            PlanNodeKind::Invoke(invoke) => {
+                self.invokes.push((invoke, node.source));
+                self.windows(&invoke.windows);
+            }
+            PlanNodeKind::Check(observation) | PlanNodeKind::WaitUntil { observation, .. } => {
+                self.observed(&observation.source, node.source);
+            }
+            PlanNodeKind::Let { reading, .. } => self.observed(reading, node.source),
+            PlanNodeKind::Window(window) => self.windows(std::slice::from_ref(window)),
+            PlanNodeKind::Start(start) => {
+                self.starts.push((start, node.source));
+                self.windows(&start.windows);
+            }
+            PlanNodeKind::Step(step) => self.nodes(&step.nodes),
+            PlanNodeKind::Call(call) => {
+                self.nodes(&call.nodes);
+                self.windows(&call.windows);
+            }
+            PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
+                self.nodes(nodes);
+            }
+            PlanNodeKind::Wait { .. } | PlanNodeKind::Stop { .. } | PlanNodeKind::Attach { .. } => {
+            }
+        }
+    }
+
+    fn windows(&mut self, windows: &'p [PlanWindow]) {
+        for window in windows {
+            for entry in &window.entries {
+                match entry {
+                    WindowEntry::Observer(observer) => {
+                        self.observed(&observer.observation.source, observer.source);
+                    }
+                    WindowEntry::Let(found) => self.observed(&found.reading, found.source),
+                }
+            }
+        }
+    }
+
+    fn observed(&mut self, source: &'p ObservedSource, at: SourceMap) {
+        if let ObservedSource::Reading(reading) = source {
+            self.readings.push((reading, at));
+        }
+    }
+}
+
+/// `role.member`, the subject of a member's refusal.
+fn member(role: &Name, name: &Name) -> String {
+    format!("{}.{}", role.as_str(), name.as_str())
+}
+
+/// The type of a plan role in the registry of the input.
+fn type_of<'r>(input: &PreflightInput<'r>, role: &PlanRole) -> Option<&'r DeviceType> {
+    input.registry.type_by_id(&role.type_id)
+}
+
+/// The simulated target's members (6.2, the first item).
+fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: &mut Found) {
+    // Each role's type and what the engine calls for the role by itself.
+    let mut twins: Vec<(&Name, &DeviceType, &Twin)> = Vec::new();
+    for role in plan.roles() {
+        let twin = type_of(input, role).and_then(|kind| Some((kind, kind.twin.as_ref()?)));
+        let Some((kind, twin)) = twin else {
+            found.refuse(
+                PreflightKind::CannotSimulate,
+                None,
+                role.role.as_str().to_owned(),
+            );
+            continue;
+        };
+        twins.push((&role.role, kind, twin));
+        if let Some(safe) = role.reach() {
+            verb_entry(&role.role, twin, &safe.verb, None, found);
+            if let ObservedSource::Reading(reading) = &safe.confirm.source {
+                reading_entry(&role.role, kind, twin, &reading.reading, None, found);
+            }
+        }
+        for condition in &input.dut.identify {
+            if let Operand::Reading {
+                role: named,
+                reading,
+                ..
+            } = &condition.left
+                && named.value == role.role
+            {
+                reading_entry(&role.role, kind, twin, &reading.value, None, found);
+            }
+        }
+    }
+    let twin_of = |role: &Name| {
+        twins
+            .iter()
+            .find(|(name, ..)| *name == role)
+            .map(|(_, kind, twin)| (*kind, *twin))
+    };
+    for (invoke, at) in &lines.invokes {
+        let Some((kind, twin)) = twin_of(&invoke.role) else {
+            continue;
+        };
+        verb_entry(&invoke.role, twin, &invoke.verb, Some(*at), found);
+        if let Some(verb) = kind.verb(&invoke.verb) {
+            for name in verb.requires_fresh.iter().chain(&verb.confirmed_by) {
+                reading_entry(&invoke.role, kind, twin, name, None, found);
+            }
+        }
+    }
+    for (reading, at) in &lines.readings {
+        if let Some((kind, twin)) = twin_of(&reading.role) {
+            reading_entry(
+                &reading.role,
+                kind,
+                twin,
+                &reading.reading,
+                Some(*at),
+                found,
+            );
+        }
+    }
+    for (start, at) in &lines.starts {
+        if let Some((_, twin)) = twin_of(&start.role)
+            && !twin.streams.contains(&start.stream)
+        {
+            found.refuse(
+                PreflightKind::CannotSimulate,
+                Some(*at),
+                member(&start.role, &start.stream),
+            );
+        }
+    }
+}
+
+/// `CannotSimulate` for the verb `verb` of `role` without a twin entry.
+fn verb_entry(role: &Name, twin: &Twin, verb: &Name, at: Option<SourceMap>, found: &mut Found) {
+    if !twin.verbs.iter().any(|entry| entry.verb == *verb) {
+        found.refuse(PreflightKind::CannotSimulate, at, member(role, verb));
+    }
+}
+
+/// `CannotSimulate` for the level reading `reading` of `role` without a twin entry. An event
+/// reading needs none, a derived one is the engine's.
+fn reading_entry(
+    role: &Name,
+    kind: &DeviceType,
+    twin: &Twin,
+    reading: &Name,
+    at: Option<SourceMap>,
+    found: &mut Found,
+) {
+    let level = kind.reading(reading).is_some_and(|declared| {
+        declared.class == ReadingClass::Level && declared.derived.is_none()
+    });
+    if level && !twin.readings.iter().any(|entry| entry.reading == *reading) {
+        found.refuse(PreflightKind::CannotSimulate, at, member(role, reading));
+    }
+}
+
+/// `CannotSimulate` for each condition of the model's rules that reads an event reading of a
+/// role of the plan: a rule holds while its conditions hold, and an event does not hold.
+fn model_events(plan: &Plan, input: &PreflightInput<'_>, model: &SimModel, found: &mut Found) {
+    for rule in &model.rules {
+        for condition in &rule.when {
+            let Operand::Reading { role, reading, .. } = &condition.left else {
+                continue;
+            };
+            let Some(planned) = plan
+                .roles()
+                .iter()
+                .find(|planned| planned.role == role.value)
+            else {
+                continue;
+            };
+            let event = type_of(input, planned)
+                .and_then(|kind| kind.reading(&reading.value))
+                .is_some_and(|declared| declared.class == ReadingClass::Event);
+            if event {
+                found.refuse(
+                    PreflightKind::CannotSimulate,
+                    None,
+                    member(&role.value, &reading.value),
+                );
+            }
+        }
+    }
+}
+
+/// The bench's wiring of the plan's roles (6.2, the second item; plan OD-36 (a)).
+fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &mut Found) {
+    let wires = wires_for(bench, &input.dut.name);
+    for role in plan.roles() {
+        let subject = role.role.as_str().to_owned();
+        let devices: Vec<&Device> = wires
+            .iter()
+            .filter(|wire| wire.role == role.role)
+            .filter_map(|wire| {
+                bench
+                    .devices
+                    .iter()
+                    .find(|device| device.name == wire.target.value.device)
+            })
+            .collect();
+        if devices.is_empty() {
+            found.refuse(PreflightKind::RoleNotWired, None, subject);
+            continue;
+        }
+        let needs: &[Name] = input
+            .dut
+            .roles
+            .iter()
+            .find(|declared| declared.name == role.role)
+            .map_or(&[], |declared| declared.needs.as_slice());
+        for device in devices {
+            let driver = input
+                .registry
+                .packs()
+                .iter()
+                .filter(|pack| pack.selected)
+                .find_map(|pack| {
+                    pack.drivers
+                        .iter()
+                        .find(|driver| driver.id == device.driver.value)
+                        .map(|driver| (pack, driver))
+                });
+            let Some((pack, driver)) = driver else {
+                found.refuse(PreflightKind::DriverTypeMismatch, None, subject.clone());
+                continue;
+            };
+            if !matches!(pack.state, PackState::Product | PackState::Enabled) {
+                found.refuse(
+                    PreflightKind::DriverNotEnabled,
+                    None,
+                    driver.id.as_str().to_owned(),
+                );
+            }
+            if !driver.implements.contains(&role.type_id) {
+                found.refuse(PreflightKind::DriverTypeMismatch, None, subject.clone());
+            }
+            for group in needs {
+                if !driver.groups.contains(group) {
+                    found.refuse(
+                        PreflightKind::GroupNotOffered,
+                        None,
+                        member(&role.role, group),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The images the lines load (6.2, the image sentence).
+fn images(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: &mut Found) {
+    for (invoke, at) in &lines.invokes {
+        let verb = plan
+            .roles()
+            .iter()
+            .find(|role| role.role == invoke.role)
+            .and_then(|role| type_of(input, role))
+            .and_then(|kind| kind.verb(&invoke.verb));
+        let Some(verb) = verb else {
+            continue;
+        };
+        for (name, value) in &invoke.args {
+            let image = verb
+                .params
+                .iter()
+                .any(|param| param.name == *name && param.value_type == ValueType::Image);
+            if !image {
+                continue;
+            }
+            match value {
+                PlanValue::Dut { path, .. } => {
+                    let Some(image) = path.strip_prefix("image.").and_then(Name::new) else {
+                        continue;
+                    };
+                    image_fact(input, &invoke.role, &image, found);
+                }
+                PlanValue::Literal(Value::Path(path)) => {
+                    found.refuse(PreflightKind::ImageUnreadable, Some(*at), path.clone());
+                }
+                _ => found.refuse(
+                    PreflightKind::ImageUnreadable,
+                    Some(*at),
+                    member(&invoke.role, name),
+                ),
+            }
+        }
+    }
+}
+
+/// The fact of the profile image `image` loaded on `role`.
+fn image_fact(input: &PreflightInput<'_>, role: &Name, image: &Name, found: &mut Found) {
+    let subject = image.as_str().to_owned();
+    let Some(fact) = input.images.iter().find(|fact| fact.name == *image) else {
+        found.refuse(PreflightKind::ImageUnreadable, None, subject);
+        return;
+    };
+    match &fact.state {
+        ImageState::Missing => found.refuse(PreflightKind::ImageMissing, None, subject),
+        ImageState::Unreadable { .. } => {
+            found.refuse(PreflightKind::ImageUnreadable, None, subject);
+        }
+        ImageState::Present { digest, segments } => {
+            let pinned = input
+                .dut
+                .images
+                .iter()
+                .find(|declared| declared.name == *image)
+                .and_then(|declared| declared.sha256.as_ref());
+            if pinned.is_some_and(|pinned| pinned != digest) {
+                found.refuse(PreflightKind::ImageDigestMismatch, None, subject.clone());
+            }
+            let regions: &[AddressRange] = input
+                .dut
+                .roles
+                .iter()
+                .find(|declared| declared.name == *role)
+                .map_or(&[], |declared| declared.flash_regions.as_slice());
+            let inside = segments.iter().all(|segment| {
+                regions
+                    .iter()
+                    .any(|region| region.first <= segment.first && segment.last <= region.last)
+            });
+            if !inside {
+                found.refuse(PreflightKind::ImageOutsideRegions, None, subject);
+            }
+        }
+    }
+}
+
+/// The indices of the tests `selection` chooses, in plan order, skipped tests included: a
+/// test whose title or `id` is one of `tests` (any test when `tests` is empty) and that has
+/// one of `tags` (any test when `tags` is empty).
+fn selected(plan: &Plan, selection: &Selection) -> Vec<usize> {
+    plan.tests()
+        .iter()
+        .enumerate()
+        .filter(|(_, test)| {
+            let named = selection.tests.is_empty()
+                || selection.tests.iter().any(|wanted| {
+                    *wanted == test.title
+                        || test.id.as_ref().is_some_and(|id| id.as_str() == wanted)
+                });
+            let tagged = selection.tags.is_empty()
+                || selection.tags.iter().any(|tag| test.tags.contains(tag));
+            named && tagged
+        })
+        .map(|(index, _)| index)
+        .collect()
 }

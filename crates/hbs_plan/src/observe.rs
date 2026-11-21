@@ -4,7 +4,7 @@
 //! their judging lines and `let` lines.
 
 use hbs_catalog::{ReadingClass, ReadingField};
-use hbs_schema::{Name, Spanned, Tolerance, Value, ValueType};
+use hbs_schema::{Name, Nanos, Spanned, Tolerance, Value, ValueType};
 use hbs_script::{
     Argument, CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, Operand, Reference,
     ValueExpr, Within,
@@ -14,6 +14,7 @@ use hbs_text::ByteRange;
 use crate::action::{defaults, span};
 use crate::bind::{Binder, BoundRole, Ctx, Named};
 use crate::kind::PlanKind;
+use crate::message;
 use crate::node::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Observer, PlanTestExpr, PlanValue,
     PlanWindow, WindowAnchor, WindowEntry,
@@ -170,8 +171,9 @@ impl<'a> Binder<'a> {
                 return None;
             }
         };
+        let owner = format!("{}.{}", role.kind.id.name.as_str(), declared.name.as_str());
         let (given, arguments_complete) =
-            self.arguments(ctx, None, &written, &declared.params, token);
+            self.arguments(ctx, &owner, None, &written, &declared.params, token);
         if !(complete && arguments_complete) {
             return None;
         }
@@ -205,7 +207,8 @@ impl<'a> Binder<'a> {
                 args,
                 class: declared.class,
                 poll_period: if event { None } else { declared.poll_period },
-                // The estimate of plan OD-32 (a) belongs to the static checks (S2-N9b).
+                // The estimate of plan OD-32 (a) is set where the reading is sampled beside
+                // others: a window's observer, a `watch`, a `wait until` (section 3.5).
                 effective_period: None,
             }),
             value_type,
@@ -249,9 +252,9 @@ impl<'a> Binder<'a> {
     /// `==` and `!=` on a quantity need a tolerance `+-` (`eq-needs-tolerance` on the
     /// operator), which binds as `Near` and is checked with `hbs_schema::Tolerance`. A source
     /// alone ("it occurs") reads an event (`occurs-needs-event` on the source token).
-    /// `contains` takes a text or bytes, `matches` a text. An order or a range on a word, a text
-    /// or a `bool` binds as written: `order-on-word` is a static check of S2-N9b (a test of the
-    /// engine runs such a plan, plan W-1).
+    /// `contains` takes a text or bytes, `matches` a text. An order (`<`, `<=`, `>`, `>=`) or a
+    /// range on a word, a text or a `bool` is `order-on-word` on the operator or on `in`, and
+    /// the line has no node (4.13.1).
     pub(crate) fn test(
         &mut self,
         ctx: &Ctx,
@@ -277,12 +280,20 @@ impl<'a> Binder<'a> {
             return None;
         };
         let quantity = matches!(declared, ValueType::Quantity(_));
+        let word = matches!(
+            declared,
+            ValueType::Enum(_) | ValueType::Text | ValueType::Bool
+        );
         match test {
             ConditionTest::Compare { op, value } => {
                 let ordered = matches!(
                     op.value,
                     CompareOp::Lt | CompareOp::Le | CompareOp::Gt | CompareOp::Ge
                 );
+                if ordered && word {
+                    self.report(ctx, PlanKind::OrderOnWord, op.range);
+                    return None;
+                }
                 let equality = !ordered;
                 if let ValueExpr::Toleranced { center, tolerance } = &value.value {
                     if !(quantity && equality) {
@@ -303,6 +314,11 @@ impl<'a> Binder<'a> {
                 })
             }
             ConditionTest::InRange { low, high } => {
+                if word {
+                    let keyword = self.in_keyword(ctx.file, source.range, low.range);
+                    self.report(ctx, PlanKind::OrderOnWord, keyword);
+                    return None;
+                }
                 let low = self.value(ctx, low, &declared);
                 let high = self.value(ctx, high, &declared);
                 let (low, high) = (low?, high?);
@@ -396,15 +412,34 @@ impl<'a> Binder<'a> {
         })
     }
 
+    /// The range of the keyword `in` of a range test: between the source token and the low
+    /// value. The whole gap when the document does not hold it.
+    fn in_keyword(&self, file: usize, source: ByteRange, low: ByteRange) -> ByteRange {
+        let gap = ByteRange {
+            start: source.end,
+            end: low.start,
+        };
+        let found = self.written(file, gap).and_then(|text| {
+            let at = text.find("in")?;
+            let start = gap.start.checked_add(at)?;
+            Some(ByteRange {
+                start,
+                end: start.checked_add(2)?,
+            })
+        });
+        found.unwrap_or(gap)
+    }
+
     /// The windows under a line (an action, a `start`, a `call`), in line order. A `within`
     /// whose length or delay does not bind is no window; its judging lines are still bound and
-    /// say what they find.
+    /// say what they find. `typical` is the typical latency the line's verb declares.
     pub(crate) fn windows_under(
         &mut self,
         ctx: &Ctx,
         node: &'a Node,
         anchor: WindowAnchor,
         unconfirmed: bool,
+        typical: Option<Nanos>,
     ) -> Vec<PlanWindow> {
         let mut windows = Vec::new();
         for child in &node.children {
@@ -412,7 +447,135 @@ impl<'a> Binder<'a> {
                 windows.extend(self.window(ctx, child, within, anchor, unconfirmed));
             }
         }
+        self.estimate(ctx, &mut windows, typical);
         windows
+    }
+
+    /// The windows of one line once they are all bound (sections 3.5 and 4.13.1): each polled
+    /// level observer's effective period (its declared period times the polled level observers
+    /// of its role in these windows and in the test's `watch` lines), the words of the
+    /// windows' `needs-hold` findings, which name that period, and `window-too-short` on a
+    /// window shorter than `typical` or than the effective period of one of its observers.
+    pub(crate) fn estimate(
+        &mut self,
+        ctx: &Ctx,
+        windows: &mut [PlanWindow],
+        typical: Option<Nanos>,
+    ) {
+        let sources = windows
+            .iter()
+            .flat_map(|window| window.entries.iter())
+            .filter_map(|entry| match entry {
+                WindowEntry::Observer(observer) => Some(&observer.observation.source),
+                WindowEntry::Let(_) => None,
+            });
+        let counts = crate::head::polled(sources);
+        self.note_line(&counts);
+        let count_of = |role: &Name| {
+            counts
+                .iter()
+                .find(|(name, _)| name == role)
+                .map_or(0, |(_, count)| *count)
+        };
+        let mut periods: Vec<(Name, Nanos)> = Vec::new();
+        for window in windows.iter_mut() {
+            for entry in &mut window.entries {
+                let WindowEntry::Observer(observer) = entry else {
+                    continue;
+                };
+                let ObservedSource::Reading(reading) = &mut observer.observation.source else {
+                    continue;
+                };
+                let Some(poll) = reading.poll_period else {
+                    continue;
+                };
+                let count = count_of(&reading.role).saturating_add(self.watch_count(&reading.role));
+                let period = Nanos(poll.0.saturating_mul(count.max(1)));
+                reading.effective_period = Some(period);
+                if !periods.iter().any(|(name, _)| *name == reading.role) {
+                    periods.push((reading.role.clone(), period));
+                }
+            }
+        }
+        for (mark, role, poll, written) in std::mem::take(&mut self.holds) {
+            let period = periods
+                .iter()
+                .find(|(name, _)| *name == role)
+                .map_or(poll, |(_, period)| *period);
+            self.findings
+                .reword(mark, message::needs_hold(&written, period));
+        }
+        for window in windows.iter() {
+            self.too_short(ctx, window, typical);
+        }
+    }
+
+    /// `window-too-short` on the `within` line of `window` (once) when one length it can have
+    /// (`T`, or `T - D` with a delay) is shorter than the typical latency of the verb it is
+    /// attached to or than the effective period of one of its polled level observers. Equal
+    /// is enough; what is not declared, or a length a run fills in, is not compared (OD-31,
+    /// OD-32).
+    fn too_short(&mut self, ctx: &Ctx, window: &PlanWindow, typical: Option<Nanos>) {
+        let mut shortest_needed: Option<Nanos> = typical;
+        for entry in &window.entries {
+            if let WindowEntry::Observer(observer) = entry
+                && let ObservedSource::Reading(reading) = &observer.observation.source
+                && let Some(period) = reading.effective_period
+            {
+                shortest_needed = Some(shortest_needed.map_or(period, |needed| needed.max(period)));
+            }
+        }
+        let Some(needed) = shortest_needed else {
+            return;
+        };
+        let lengths = self.durations_of(&window.length);
+        let delays = match &window.delay {
+            None => vec![Nanos(0)],
+            Some(delay) => self.durations_of(delay),
+        };
+        let short = lengths.iter().any(|length| {
+            delays.iter().any(|delay| {
+                length
+                    .0
+                    .checked_sub(delay.0)
+                    .is_some_and(|open| open < needed.0)
+            })
+        });
+        if short {
+            self.report(ctx, PlanKind::WindowTooShort, window.source.range);
+        }
+    }
+
+    /// The durations a plan value can have when the plan is built: written, read from the
+    /// profile, declared by default, or listed by a `for each`. A `let` slot's is not known.
+    fn durations_of(&self, value: &PlanValue) -> Vec<Nanos> {
+        let values: Vec<Value> = match value {
+            PlanValue::Literal(value)
+            | PlanValue::Default(value)
+            | PlanValue::Dut { value, .. } => {
+                vec![value.clone()]
+            }
+            PlanValue::Slot(slot) => self
+                .names
+                .iter()
+                .rev()
+                .find_map(|entry| match &entry.named {
+                    Named::Slot { id, known, .. } if id == slot => Some(known.clone()),
+                    _ => None,
+                })
+                .map_or_else(Vec::new, |known| match known {
+                    Known::One(value) => vec![value],
+                    Known::Each(located) => located.into_iter().map(|at| at.value).collect(),
+                    Known::Unknown => Vec::new(),
+                }),
+        };
+        values
+            .iter()
+            .filter_map(|value| match value {
+                Value::Quantity(time) => time.to_nanos().ok(),
+                _ => None,
+            })
+            .collect()
     }
 
     /// One `within` line: its delay, length and `full` as written, and its entries in line
@@ -483,7 +646,7 @@ impl<'a> Binder<'a> {
                 }
                 _ => continue,
             };
-            let Some(observer) = self.observer(ctx, child, mode, condition, hold) else {
+            let Some((observer, token)) = self.observer(ctx, child, mode, condition, hold) else {
                 continue;
             };
             let from_send = anchor == WindowAnchor::Action && !delayed;
@@ -496,9 +659,17 @@ impl<'a> Binder<'a> {
                 }
                 _ => {}
             }
+            self.needs_hold(ctx, child, &observer, token);
             let stimulus = mode == ObserveMode::Never
                 && unconfirmed
                 && matches!(anchor, WindowAnchor::Action | WindowAnchor::Call);
+            if stimulus {
+                self.report(
+                    ctx,
+                    PlanKind::StimulusUnconfirmed,
+                    keyword(child.range, NEVER),
+                );
+            }
             entries.push(WindowEntry::Observer(Observer {
                 stimulus_unconfirmed: stimulus,
                 ..observer
@@ -507,8 +678,50 @@ impl<'a> Binder<'a> {
         entries
     }
 
+    /// `needs-hold` on the line `node` of the window observer `observer` (design 6.9): an
+    /// `expect` without `for` that holds a polled level against a range or an order passes
+    /// when the level touches it once. Its words name the source as written at `token` and a
+    /// hold of the effective period, given once the line's windows are bound.
+    fn needs_hold(&mut self, ctx: &Ctx, node: &Node, observer: &Observer, token: ByteRange) {
+        if observer.mode != ObserveMode::Expect || observer.hold.is_some() {
+            return;
+        }
+        let ObservedSource::Reading(reading) = &observer.observation.source else {
+            return;
+        };
+        let Some(poll) = reading.poll_period else {
+            return;
+        };
+        let by_range = match &observer.observation.test {
+            PlanTestExpr::InRange { .. } => true,
+            PlanTestExpr::Compare { op, .. } => matches!(
+                op,
+                CompareOp::Lt | CompareOp::Le | CompareOp::Gt | CompareOp::Ge
+            ),
+            _ => false,
+        };
+        if !by_range {
+            return;
+        }
+        let written = match ctx.at {
+            None => self.written(ctx.file, token),
+            Some(_) => None,
+        };
+        let mark = self.findings.mark();
+        self.report(ctx, PlanKind::NeedsHold, node.range);
+        if let Some(written) = written {
+            let count = 1 + self.watch_count(&reading.role);
+            self.findings.reword(
+                mark,
+                message::needs_hold(written, Nanos(poll.0.saturating_mul(count))),
+            );
+            self.holds
+                .push((mark, reading.role.clone(), poll, written.to_owned()));
+        }
+    }
+
     /// One judging line of a window with its hold `for D` (a level only: `hold-on-event` on
-    /// the time).
+    /// the time), and the range of its source as written.
     fn observer(
         &mut self,
         ctx: &Ctx,
@@ -516,7 +729,7 @@ impl<'a> Binder<'a> {
         mode: ObserveMode,
         condition: &'a Condition,
         hold: Option<&'a Spanned<ValueExpr>>,
-    ) -> Option<Observer> {
+    ) -> Option<(Observer, ByteRange)> {
         let source = self.source(ctx, &condition.left, node.range)?;
         let test = self.test(ctx, &source, &condition.test);
         let hold = match hold {
@@ -531,17 +744,20 @@ impl<'a> Binder<'a> {
         };
         let test = test?;
         let (step, source_map) = self.place(ctx.file, node, &ctx.path)?;
-        Some(Observer {
-            step,
-            source: source_map,
-            mode,
-            observation: Observation {
-                source: source.source,
-                test,
+        Some((
+            Observer {
+                step,
+                source: source_map,
+                mode,
+                observation: Observation {
+                    source: source.source,
+                    test,
+                },
+                hold,
+                stimulus_unconfirmed: false,
             },
-            hold,
-            stimulus_unconfirmed: false,
-        })
+            source.range,
+        ))
     }
 
     /// A `watch always C` or `watch never C` line of a test head: an observer at the test's

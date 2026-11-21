@@ -3,12 +3,13 @@
 //! item 8).
 
 use hbs_catalog::{DeviceType, SafeLookup, TypeLookup};
-use hbs_schema::Name;
+use hbs_schema::{DiagnosticData, Name};
 use hbs_script::{NodeKind, Operand, Uses};
 use hbs_text::ByteRange;
 
 use crate::bind::{Binder, BoundRole, Ctx, Roles};
 use crate::kind::PlanKind;
+use crate::message;
 use crate::node::Observation;
 use crate::plan::{PlanRole, PlanSafe, RoleSafe};
 
@@ -22,6 +23,23 @@ pub(crate) struct RoleSlot<'a> {
     pub(crate) bound: Option<&'a DeviceType>,
     /// The groups the DUT role needs; `None` without a profile.
     pub(crate) needs: Option<&'a [Name]>,
+    /// The safe position the profile's role names.
+    pub(crate) position: Option<&'a Name>,
+    /// The verb safing sends for the role.
+    pub(crate) safe: SafeVerb<'a>,
+}
+
+/// The verb safing sends for a role: the verb that ends the holding of its state pair
+/// (`left-held`, 4.13.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SafeVerb<'a> {
+    /// This verb, with a confirmation.
+    Verb(&'a Name),
+    /// None: the position sends nothing, or the type has no safe state.
+    None,
+    /// The profile chooses the position and the plan has no profile (section 4.10 item 18):
+    /// which verb of a pair takes and which lets go is not known.
+    NotKnown,
 }
 
 /// What the safe state of a role is.
@@ -39,7 +57,8 @@ impl<'a> Binder<'a> {
     /// its role token. A second `uses` line of a role is `role-duplicate` and binds nothing.
     ///
     /// Without a profile a role whose safe position only the profile can give binds its lines
-    /// to its type and has no `PlanRole` (description document, section 4.10 item 10).
+    /// to its type, and its `PlanRole` says that its safe state is not known
+    /// (`RoleSafe::NotKnown`, description document, section 4.10 items 10 and 18).
     pub(crate) fn bind_roles(&mut self) -> Vec<(PlanRole, ByteRange)> {
         let Some(unit) = self.units.first() else {
             return Vec::new();
@@ -56,16 +75,22 @@ impl<'a> Binder<'a> {
                 continue;
             }
             let (bound, role) = self.bind_uses(uses);
-            let needs = self.dut.and_then(|dut| {
-                dut.roles
-                    .iter()
-                    .find(|role| role.name == uses.role.value)
-                    .map(|role| role.needs.as_slice())
-            });
+            let declared = self
+                .dut
+                .and_then(|dut| dut.roles.iter().find(|role| role.name == uses.role.value));
+            let needs = declared.map(|role| role.needs.as_slice());
+            let position = declared.and_then(|role| role.safe.as_ref().map(|safe| &safe.value));
+            let safe = match bound.map(|kind| kind.safe_for(position)) {
+                Some(SafeLookup::Reach(state)) => SafeVerb::Verb(&state.verb),
+                Some(SafeLookup::WordMissing) if self.dut.is_none() => SafeVerb::NotKnown,
+                _ => SafeVerb::None,
+            };
             self.roles.push(RoleSlot {
                 name: &uses.role.value,
                 bound,
                 needs,
+                position,
+                safe,
             });
             planned.extend(role.map(|role| (role, uses.role.range)));
         }
@@ -119,7 +144,7 @@ impl<'a> Binder<'a> {
         };
         match answer {
             SafeAnswer::Known(safe) if bound => (Some(kind), Some(role(*safe))),
-            SafeAnswer::NotKnown if bound => (Some(kind), None),
+            SafeAnswer::NotKnown if bound => (Some(kind), Some(role(RoleSafe::NotKnown))),
             _ => (None, None),
         }
     }
@@ -136,7 +161,13 @@ impl<'a> Binder<'a> {
                 None
             }
             TypeLookup::Missing => {
-                self.findings.report(0, PlanKind::Unresolved, range);
+                self.findings.report_message(
+                    0,
+                    PlanKind::Unresolved,
+                    range,
+                    DiagnosticData::None,
+                    message::unresolved_type(uses.type_name.value.as_str()),
+                );
                 None
             }
         }
@@ -188,11 +219,14 @@ impl<'a> Binder<'a> {
                     frame: self.names.len(),
                     counter: 0,
                     at: Some(at),
+                    duts: None,
                 };
                 let lowered = BoundRole {
                     name: role,
                     kind,
                     needs,
+                    position: word,
+                    safe: SafeVerb::Verb(&state.verb),
                 };
                 let Some(source) =
                     self.reading_source(&ctx, lowered, reading, None, Vec::new(), at)

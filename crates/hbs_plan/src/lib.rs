@@ -21,12 +21,14 @@ mod head;
 mod input;
 mod kind;
 mod limits;
+mod message;
 mod node;
 mod observe;
 mod plan;
 mod preflight;
 mod render;
 mod roles;
+mod sequence;
 mod value;
 
 #[cfg(feature = "fixtures")]

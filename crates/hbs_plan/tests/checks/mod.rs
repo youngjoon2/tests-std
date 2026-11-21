@@ -1,8 +1,10 @@
-//! The data of the static checks of contract 25 (description document, 4.13), each against a
-//! second hand form: the `.diag` bytes against the hand table of findings, the check files and
-//! the corpus against the parser, the cases of the stage-1 kinds against the stage-1 binding,
-//! `boot.messages` against design 6.9, the check profiles against their files, and the stage-2
-//! twins of the stage-1 plan fixtures against the rules that make them differ.
+//! The static checks of contract 25 (description document, 4.13) and their data, each against
+//! a second hand form: the `.diag` bytes against the hand table of findings, the check files
+//! and the corpus against the parser, `boot.messages` against design 6.9, the check profiles
+//! against their files, and the stage-2 twins of the stage-1 plan fixtures against the rules
+//! that make them differ. And `build` against them (S2-N9b, 4.13.6): every pass file binds
+//! without a finding and runs, every fail file gives its `.diag`, the corpus gives its `.diag`
+//! and the words of `boot.messages`, and `not-supported-yet` is a code command's alone.
 
 use hbs_bench::DutProfile;
 use hbs_catalog::Registry;
@@ -16,7 +18,7 @@ use hbs_plan::fixtures::{
     runnable_foreign_setpoint_s2, runnable_pass_s2, runnable_sim_lost_s2,
 };
 use hbs_plan::{
-    DutInput, ObserveMode, ObservedSource, Observer, Plan, PlanInput, PlanKind, PlanNode,
+    DutInput, Listed, ObserveMode, ObservedSource, Observer, Plan, PlanInput, PlanKind, PlanNode,
     PlanNodeKind, PlanTest, PlanTestExpr, RunnablePlan, SourceFile, WindowEntry, build,
 };
 use hbs_schema::fixtures::digest;
@@ -191,8 +193,27 @@ fn the_findings_of_a_fail_file_are_of_its_check_at_one_place() {
 
 /// Inputs of `build` for one file: the parsed script and a placeholder digest.
 fn built(document: &TextDocument, registry: &Registry, profile: &DutProfile) -> Plan {
+    built_with(document, registry, profile, &[])
+}
+
+/// The same with the listed profiles `listed`.
+fn built_with(
+    document: &TextDocument,
+    registry: &Registry,
+    profile: &DutProfile,
+    listed: &[DutProfile],
+) -> Plan {
     let script = parse(document);
     let cited = digest('c');
+    let listed: Vec<Listed<'_>> = listed
+        .iter()
+        .map(|profile| {
+            Listed::Profile(DutInput {
+                profile,
+                procedures: None,
+            })
+        })
+        .collect();
     build(&PlanInput {
         files: &[SourceFile::new(document, &script, &cited)],
         pack_groups: &[],
@@ -201,69 +222,203 @@ fn built(document: &TextDocument, registry: &Registry, profile: &DutProfile) -> 
             profile,
             procedures: None,
         }),
-        listed: &[],
+        listed: &listed,
     })
 }
 
-/// The files the stage-1 binding (contract 43) already binds by the rules of 4.13: `(stem,
-/// pass, fail)`, `true` where the file holds only forms the stage-1 binding plans and its
-/// answer is the contract's. A pass file of a check of contract 25 belongs here when it holds
-/// only such forms (the check gives nothing on it). The rest hold a form of contract 25 (the
-/// stage-1 answer is `not-supported-yet`) or a fail line of a check of contract 25; S2-N9b
-/// compares every file.
-const STAGE_ONE: [(&str, bool, bool); 21] = [
-    ("unresolved", true, true),
-    ("arg_unknown", true, true),
-    ("arg_duplicate", true, true),
-    ("arg_missing", true, true),
-    ("primary_undeclared", true, true),
-    ("value_type", true, true),
-    ("unit_missing", true, true),
-    ("unit_unknown", true, true),
-    ("dimension_mismatch", true, true),
-    ("order_on_word", true, false),
-    ("limit_exceeded", true, true),
-    ("limit_negative", true, true),
-    ("limit_unbound", true, true),
-    ("energize_unset", true, false),
-    ("role_undeclared", true, true),
-    ("role_duplicate", true, true),
-    ("role_unknown", true, true),
-    ("group_missing", true, false),
-    ("eq_needs_tolerance", false, true),
-    ("window_too_short", true, false),
-    ("safe_order_unknown", true, false),
-];
+/// The listed profiles of a case or a corpus file.
+fn listed_of(listed: &[CheckProfile]) -> Vec<DutProfile> {
+    listed.iter().map(|profile| profile.profile()).collect()
+}
 
+/// Annex A 4.6 item 3: every pass file binds without a finding and runs; every fail file
+/// gives exactly its `.diag` (kind, range, severity, layer and data of each finding, in order).
+/// Catches: a check that does not stand (the fail file gives nothing), one that stands where it
+/// should not (the pass file), another range, severity or data, a second finding on the line.
 #[test]
-fn the_stage_one_binding_already_gives_the_findings_of_its_kinds() {
+fn every_case_binds_to_its_findings() {
     let registry = std_registry();
-    let cases = check_cases();
-    for (stem, pass, fail) in STAGE_ONE {
-        let Some(case) = cases.iter().find(|case| case.stem == stem) else {
-            panic!("no case {stem}");
+    for case in check_cases() {
+        let listed = listed_of(case.listed);
+        let pass = built_with(
+            &case.pass_document(),
+            &registry,
+            &case.pass_profile.profile(),
+            &listed,
+        );
+        assert!(
+            pass.diagnostics().is_empty() && pass.foreign_diagnostics().is_empty(),
+            "{}_pass: {:?}",
+            case.stem,
+            pass.diagnostics()
+        );
+        assert!(pass.into_runnable().is_ok(), "{}_pass runs", case.stem);
+        let fail = built_with(
+            &case.fail_document(),
+            &registry,
+            &case.fail_profile.profile(),
+            &listed,
+        );
+        assert_eq!(
+            fail.diagnostics(),
+            case.fail_diagnostics(),
+            "{}_fail",
+            case.stem
+        );
+        let refusing = matches!(case.kind.severity(), Severity::Error | Severity::Unresolved);
+        assert_eq!(
+            fail.into_runnable().is_err(),
+            refusing,
+            "{}_fail: runs exactly when its finding is no error",
+            case.stem
+        );
+    }
+}
+
+/// The corpus files give their `.diag`: the script's lines and the binding's (4.13.3).
+/// Catches: a binding line of the corpus missing or another one added (the four lines outside
+/// design 6.9 included), another order of two findings.
+#[test]
+fn every_corpus_file_binds_to_its_diag() {
+    let registry = std_registry();
+    for file in error_corpus() {
+        let document = file.document();
+        let plan = built_with(
+            &document,
+            &registry,
+            &file.profile.profile(),
+            &listed_of(file.listed),
+        );
+        assert_eq!(plan.diagnostics(), file.diagnostics(), "{}", file.file);
+        assert!(plan.foreign_diagnostics().is_empty(), "{}", file.file);
+        assert_eq!(
+            diag_text(file.file, &document, plan.diagnostics()),
+            file.diag
+        );
+    }
+}
+
+/// The words of the ten lines of design 6.9 are the messages of the corpus's findings, as
+/// `boot.messages` holds them (S2-C decisions 31 item 3): the seven of the binding, and two of
+/// the three of the script (`tab-in-line`, `orphan-indent`, `hbs_script`'s fixed sentences).
+/// The third (`window-not-attached`) names the line above it, which the script's sentence of
+/// one form cannot (`hbs_script` writes the finding where its kinds file does not see the line;
+/// a request of S2-N9b's report): its words are the norm's with "윗줄" for the name.
+/// Catches: a sentence of another form, a name or value of the line left out or wrong (the
+/// type and argument, the unit and its name, the hold of two effective periods, the escape,
+/// the profiles that hold a value and the `duts` line).
+#[test]
+fn the_corpus_findings_say_the_words_of_boot_messages() {
+    let registry = std_registry();
+    let Some(body) = TEXT_ERRORS_BOOT_MESSAGES.strip_prefix("hbs-messages 1\n") else {
+        panic!("boot.messages does not start with its version line");
+    };
+    let mut checked = Vec::new();
+    for line in body.lines() {
+        let Some((place, rest)) = line.split_once(' ') else {
+            panic!("`{line}` has no head");
         };
-        if pass {
-            let plan = built(
-                &case.pass_document(),
-                &registry,
-                &case.pass_profile.profile(),
-            );
-            assert!(
-                plan.diagnostics().is_empty(),
-                "{stem}_pass: {:?}",
-                plan.diagnostics()
-            );
+        let Some((head, message)) = rest.split_once(' ') else {
+            panic!("`{line}` has no message");
+        };
+        let mut parts = place.split(':');
+        let (Some(file), Some(row), Some(column)) = (parts.next(), parts.next(), parts.next())
+        else {
+            panic!("`{place}` is not <file>:<line>:<column>");
+        };
+        let corpus = corpus(file);
+        let document = corpus.document();
+        let plan = built_with(
+            &document,
+            &registry,
+            &corpus.profile.profile(),
+            &listed_of(corpus.listed),
+        );
+        let found: Vec<&Diagnostic> = plan
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| {
+                let position = document.position(diagnostic.range.start);
+                let printed = if diagnostic.severity == Severity::Unresolved {
+                    "unresolved".to_owned()
+                } else {
+                    format!("{}[{}]", diagnostic.severity.as_str(), diagnostic.kind.0)
+                };
+                position.is_some_and(|position| {
+                    position.line.to_string() == row && position.column.to_string() == column
+                }) && printed == head
+            })
+            .collect();
+        let [finding] = found.as_slice() else {
+            panic!("`{line}`: {} findings stand there", found.len());
+        };
+        if finding.kind.0 == "window-not-attached" {
+            let general = message
+                .replace("윗줄 `ign.close`가", "윗줄이")
+                .replace("`ign.close`에서", "윗줄에서");
+            assert_eq!(finding.message, general, "{line}");
+        } else {
+            assert_eq!(finding.message, message, "{line}");
         }
-        if fail {
-            let plan = built(
-                &case.fail_document(),
-                &registry,
-                &case.fail_profile.profile(),
-            );
-            assert_eq!(plan.diagnostics(), case.fail_diagnostics(), "{stem}_fail");
+        checked.push(finding.kind.0);
+    }
+    assert_eq!(checked, MESSAGED);
+}
+
+/// `PlanKind::NotSupportedYet` stays for code commands only (annex A 4.6 item 9, 4.9): no
+/// check file, corpus file or scenario of this contract gives it, and a code command as the
+/// source of a condition or of a `let` gives it on its line.
+/// Catches: a form that falls back to `not-supported-yet`, a code command that binds.
+#[test]
+fn not_supported_yet_is_a_code_command_s_alone() {
+    let registry = std_registry();
+    let never = |plan: &Plan, what: &str| {
+        let all = plan
+            .diagnostics()
+            .iter()
+            .chain(plan.foreign_diagnostics().iter().map(|(_, found)| found));
+        for found in all {
+            assert_ne!(found.kind.0, PlanKind::NotSupportedYet.as_str(), "{what}");
+        }
+    };
+    for case in check_cases() {
+        let listed = listed_of(case.listed);
+        for (document, profile, which) in [
+            (case.pass_document(), case.pass_profile, "pass"),
+            (case.fail_document(), case.fail_profile, "fail"),
+        ] {
+            let plan = built_with(&document, &registry, &profile.profile(), &listed);
+            never(&plan, &format!("{}_{which}", case.stem));
         }
     }
+    for file in error_corpus() {
+        let plan = built_with(
+            &file.document(),
+            &registry,
+            &file.profile.profile(),
+            &listed_of(file.listed),
+        );
+        never(&plan, file.file);
+    }
+    let text =
+        "uses supply main\ntest Code\n  expect call checksum == 3\n  let sum = call checksum\n";
+    let document = match TextDocument::parse(text.as_bytes()) {
+        Ok(document) => document,
+        Err(error) => panic!("{error:?}"),
+    };
+    let plan = built(&document, &registry, &CheckProfile::EcuA.profile());
+    let found: Vec<(&str, Option<&str>)> = plan
+        .diagnostics()
+        .iter()
+        .map(|found| (found.kind.0, document.text(found.range)))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("not-supported-yet", Some("expect call checksum == 3")),
+            ("not-supported-yet", Some("let sum = call checksum")),
+        ]
+    );
 }
 
 /// The flags of the `never` observers in the windows of a plan's test bodies, in line order.
@@ -290,8 +445,8 @@ fn never_flags(plan: &Plan) -> Vec<bool> {
 
 /// The binding sets the flag the check reads (description document, 3.6; S2-C decisions 39
 /// item 1): the pass file's `main.on` is confirmed by `output`, which rests on no group; the
-/// fail file's `uart.send_line` declares no confirming reading. Both files bind without a
-/// finding of the binding of S2-N9a (the warning itself is S2-N9b's).
+/// fail file's `uart.send_line` declares no confirming reading, and its `never` has the
+/// warning with the flag.
 #[test]
 fn the_stimulus_of_the_pass_file_is_confirmed_and_that_of_the_fail_file_is_not() {
     let registry = std_registry();
@@ -314,7 +469,7 @@ fn the_stimulus_of_the_pass_file_is_confirmed_and_that_of_the_fail_file_is_not()
         &registry,
         &case.fail_profile.profile(),
     );
-    assert!(fail.diagnostics().is_empty(), "{:?}", fail.diagnostics());
+    assert_eq!(fail.diagnostics(), case.fail_diagnostics());
     assert_eq!(never_flags(&fail), [true]);
 }
 

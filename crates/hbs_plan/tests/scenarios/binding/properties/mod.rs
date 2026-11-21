@@ -93,13 +93,22 @@ const KINDS: [PlanKind; 67] = [
 /// The kinds after which a line keeps its part: judgments of bound values (limits, a declared
 /// range), the warning, and the call whose expanded lines have errors (the expansion stays to
 /// be seen).
-const KEEPS_THE_PART: [PlanKind; 6] = [
+const KEEPS_THE_PART: [PlanKind; 14] = [
     PlanKind::LimitExceeded,
     PlanKind::LimitNegative,
     PlanKind::LimitUnbound,
     PlanKind::RangeExceeded,
     PlanKind::WindowFromSend,
     PlanKind::CallHasErrors,
+    // The static checks of S2-N9b that judge bound lines (4.13.1, the column "노드").
+    PlanKind::EnergizeUnset,
+    PlanKind::WindowTooShort,
+    PlanKind::LeftHeld,
+    PlanKind::UnguardedNotAllowed,
+    PlanKind::VendorAction,
+    PlanKind::StimulusUnconfirmed,
+    PlanKind::SafeOrderIncomplete,
+    PlanKind::NeedsHold,
 ];
 
 /// Lines a generated file is made of: every form of the grammar, with values and names that

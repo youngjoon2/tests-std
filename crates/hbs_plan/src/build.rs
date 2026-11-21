@@ -6,7 +6,8 @@
 
 use std::collections::HashMap;
 
-use hbs_schema::{Diagnostic, DiagnosticData, Digest};
+use hbs_schema::{Diagnostic, DiagnosticData, Digest, EffectClass, Name};
+use hbs_text::ByteRange;
 
 use crate::bind::Binder;
 use crate::input::PlanInput;
@@ -60,7 +61,7 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
     let mut slots = Vec::new();
     // Every diagnostic, by the plan file whose document its range is of.
     let mut found = Found::default();
-    for (input, map) in inputs.iter().zip(&maps) {
+    for (place, (input, map)) in inputs.iter().zip(&maps).enumerate() {
         let (Some(&test_file), Some(test_source)) = (map.first(), input.files.first()) else {
             continue;
         };
@@ -69,7 +70,8 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
         let mut binder = Binder::new(input, map, slot_base);
         let mut bound_roles = Vec::new();
         let mut parts = None;
-        if binder.usable(0) {
+        let usable = binder.usable(0);
+        if usable {
             bound_roles = binder.bind_roles();
             binder.imports();
             parts = Some(binder.bind_file());
@@ -77,13 +79,20 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
         // The roles: the run's set is the union; a role bound otherwise is a conflict, which
         // names the earlier test file whose binding stands (S2-C decisions 39 item 2).
         let mut conflicts = Vec::new();
+        let mut fresh = Vec::new();
         for (role, range) in bound_roles {
             match roles.iter().find(|(seen, _)| seen.role == role.role) {
                 Some((seen, _))
                     if seen.type_id == role.type_id && seen.position == role.position => {}
                 Some((_, earlier)) => conflicts.push((range, earlier.clone())),
-                None => roles.push((role, test_digest.clone())),
+                None => {
+                    fresh.push(role.clone());
+                    roles.push((role, test_digest.clone()));
+                }
             }
+        }
+        if usable {
+            safe_order(&mut binder, input, place == 0, &fresh);
         }
         for (range, earlier) in conflicts {
             binder.findings.report_with(
@@ -144,6 +153,63 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
         diagnostics,
         foreign,
     })
+}
+
+/// The checks of the run profile's `safe_order` (4.13.1), on range `0..0` of the test file:
+/// with `names`, each name the order holds that is no role of the profile
+/// (`safe-order-unknown`, in the order written: the first input says it for the run); then each
+/// role this test file bound first for the run that the order leaves out while a verb it may
+/// use (a base verb or one of a group its DUT role needs) energizes it
+/// (`safe-order-incomplete`, in the order of the `uses` lines, plan OD-65 (a)). Each carries
+/// the profile and the name (S2-C decisions 39 item 2). Without a profile, or a profile
+/// without `safe_order`, there is nothing to check.
+fn safe_order(binder: &mut Binder<'_>, input: &PlanInput<'_>, names: bool, fresh: &[PlanRole]) {
+    let Some(dut) = input.dut.map(|dut| dut.profile) else {
+        return;
+    };
+    let Some(order) = &dut.safe_order else {
+        return;
+    };
+    let start = ByteRange { start: 0, end: 0 };
+    let data = |role: &Name| DiagnosticData::SafeOrder {
+        profile: dut.name.clone(),
+        role: role.clone(),
+    };
+    if names {
+        for name in order {
+            if !dut.roles.iter().any(|role| role.name == *name) {
+                binder
+                    .findings
+                    .report_with(0, PlanKind::SafeOrderUnknown, start, data(name));
+            }
+        }
+    }
+    for role in fresh {
+        if order.contains(&role.role) {
+            continue;
+        }
+        let Some(kind) = input.registry.type_by_id(&role.type_id) else {
+            continue;
+        };
+        let needs: &[Name] = dut
+            .roles
+            .iter()
+            .find(|declared| declared.name == role.role)
+            .map_or(&[], |declared| declared.needs.as_slice());
+        let energizes = kind.verbs.iter().any(|verb| {
+            let usable = verb
+                .group
+                .as_ref()
+                .is_none_or(|group| needs.contains(group));
+            usable
+                && kind.effect_of(&verb.name, role.position.as_ref()) == Some(EffectClass::Energize)
+        });
+        if energizes {
+            binder
+                .findings
+                .report_with(0, PlanKind::SafeOrderIncomplete, start, data(&role.role));
+        }
+    }
 }
 
 /// The diagnostics of a run: those of each input, each once even when two inputs share a file.

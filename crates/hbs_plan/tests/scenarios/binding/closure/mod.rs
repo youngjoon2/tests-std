@@ -63,7 +63,7 @@ fn files_that_import_each_other_point_at_each_other_and_are_read_once() {
             "a.hbt",
             file_source(
                 "tests/a.hbt",
-                "import 'b.hbt'\nimport 'root.hbt'\ngroup ping\n  param psu supply\n  psu.on\n",
+                "import 'b.hbt'\nimport 'root.hbt'\ngroup ping\n  param psu supply\n  psu.off\n",
                 'a',
             ),
         ),
@@ -143,7 +143,7 @@ fn files_that_import_each_other_point_at_each_other_and_are_read_once() {
 #[test]
 fn every_answer_of_the_reader_is_its_import_target() {
     let first = written(
-        "import 'gone.hbt'\nimport 'Case.hbt'\nimport 'bytes.hbt'\nimport 'C:/x.hbt'\nimport 'locked.hbt'\nimport 'binary.hbt'\nuses supply main\ntest T\n  main.on\n",
+        "import 'gone.hbt'\nimport 'Case.hbt'\nimport 'bytes.hbt'\nimport 'C:/x.hbt'\nimport 'locked.hbt'\nimport 'binary.hbt'\nuses supply main\ntest T\n  main.off\n",
         'e',
     );
     let reader = Scripted::new(vec![

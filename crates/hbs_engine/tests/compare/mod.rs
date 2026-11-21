@@ -1,7 +1,8 @@
 //! Comparing a value with the test of an observation (description document, section 5.3): the
 //! integers of a field are compared by number, by order and by equality, as quantities are; the
-//! truth values only as equal or not, as words are. An order or a range on truth values cannot be
-//! held against the operands. The type is `supply@1` changed by hand: an integer reading `count`,
+//! truth values only as equal or not, as words are. An order or a range on truth values is no
+//! line of a plan: the planner refuses it with `order-on-word` (contract 25, `hbs_plan.md`
+//! 4.13.1, S2-N9b), so the engine never holds a truth value against one. The type is `supply@1` changed by hand: an integer reading `count`,
 //! a truth-value reading `enabled`, and the safe state confirmed by `enabled == false`. The port
 //! is scripted, so every value is the one the case gives.
 
@@ -9,15 +10,15 @@ use hbs_bench::fixtures::dut_board_a;
 use hbs_catalog::fixtures::{reading_field, supply_v1};
 use hbs_catalog::{DeviceType, Reading, ReadingClass, Registry, SafeDecl};
 use hbs_engine::{CallReply, ExchangeOutcome, SafeChannelResult};
-use hbs_record::{EndState, EventBody, Flow, LineOutcome, Mode, ReadCause, VerdictEvent};
+use hbs_record::{EndState, EventBody, Flow, LineOutcome, ReadCause, VerdictEvent};
 use hbs_schema::fixtures::name;
-use hbs_schema::{Nanos, Origin, StepRef, UnitTable, Value, ValueType, Verdict};
+use hbs_schema::{Nanos, Origin, UnitTable, Value, ValueType, Verdict};
 use hbs_script::parse_condition;
 
 use crate::harness::{Ran, Scripted, Step, drive, engine, observed, started};
 use crate::lines::{
-    In, Judged, P, assert_lines, at, checked, done, end_state, enter, leave, read_one, runnable_of,
-    safe, safe_plan, span, tests_of, verdict, verdicts,
+    In, P, assert_lines, at, checked, done, end_state, enter, leave, plan_of, read_one,
+    runnable_of, safe, safe_plan, span, tests_of, verdicts,
 };
 
 /// A level reading of one field of its own name, sampled every 100 ms.
@@ -160,6 +161,13 @@ test Truth values
 
 test Another truth value
   expect main.enabled == false
+";
+
+/// The two lines this test ran until S2-N9b: an order and a range on a truth value. The engine
+/// judged them errors (the value cannot be held against them); since contract 25's static
+/// checks the planner refuses them (`order-on-word` on `<` and on `in`), so no plan holds them.
+const ORDERS: &str = "\
+uses supply main
 
 test No order on truth values
   expect main.enabled < true
@@ -167,24 +175,6 @@ test No order on truth values
 test No range on truth values
   expect main.enabled in false .. true
 ";
-
-/// The line of an `expect` outside a window that cannot hold the value against its test: an
-/// error, without evidence, value or sample.
-fn incomparable(step: StepRef) -> VerdictEvent {
-    the(verdict(
-        step,
-        Mode::Expect,
-        Judged {
-            window: None,
-            evidence: None,
-            value: None,
-            origin: None,
-            samples: 0,
-            gap: None,
-            verdict: Verdict::Error,
-        },
-    ))
-}
 
 fn the(line: EventBody) -> VerdictEvent {
     match line {
@@ -195,15 +185,14 @@ fn the(line: EventBody) -> VerdictEvent {
 
 /// `expect` on an integer and on a truth value: `3` meets `== 3`, `!= 4`, `< 4`, `>= 3` and
 /// `in 1 .. 3` (a range holds its ends) and fails `> 3`; `true` meets `== true` and `!= false`
-/// and fails `== false`. An order and a range on a truth value are errors (the value cannot be
-/// held against them).
+/// and fails `== false`.
 #[test]
 fn integers_and_truth_values_are_judged_by_their_value() {
     let count = || answer("count", Value::Int(3), Origin::Measured);
     let enabled = || answer("enabled", Value::Bool(true), Origin::SetpointReadback);
     let mut steps = vec![Step::Store(ExchangeOutcome::Done)];
     steps.extend((0..6).map(|_| count()));
-    steps.extend((0..5).map(|_| enabled()));
+    steps.extend((0..3).map(|_| enabled()));
     steps.extend(safing(false));
     let ran = run(CHECKS, steps);
     let int = |line, k, verdict_word| {
@@ -234,8 +223,6 @@ fn integers_and_truth_values_are_judged_by_their_value() {
         truth(14, 3, Verdict::Pass),
         truth(15, 3, Verdict::Pass),
         truth(18, 4, Verdict::Fail),
-        incomparable(at(21, In::Body(5))),
-        incomparable(at(24, In::Body(6))),
     ];
     let expected: Vec<&VerdictEvent> = expected.iter().collect();
     assert_eq!(verdicts(&ran.lines), expected);
@@ -246,12 +233,32 @@ fn integers_and_truth_values_are_judged_by_their_value() {
             (Verdict::Fail, false, false),
             (Verdict::Pass, false, false),
             (Verdict::Fail, false, false),
-            (Verdict::Error, false, false),
-            (Verdict::Error, false, false),
         ]
     );
     assert_eq!(
         ran.lines.last(),
         Some(&end_state("main", EndState::Confirmed))
     );
+}
+
+/// An order and a range on a truth value do not reach the engine: the planner gives
+/// `order-on-word` on the operator and on `in`, the lines have no node, and the plan does not
+/// run (contract 25, `hbs_plan.md` 4.13.1).
+#[test]
+fn an_order_or_a_range_on_a_truth_value_is_refused_by_the_planner() {
+    let registry = registry();
+    let plan = plan_of(ORDERS, &registry, &dut_board_a());
+    let found: Vec<(&str, usize)> = plan
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            (
+                diagnostic.kind.0,
+                diagnostic.range.end - diagnostic.range.start,
+            )
+        })
+        .collect();
+    assert_eq!(found, [("order-on-word", 1), ("order-on-word", 2)]);
+    assert!(plan.tests().iter().all(|test| test.body.is_empty()));
+    assert!(plan.into_runnable().is_err());
 }

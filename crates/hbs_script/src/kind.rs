@@ -159,7 +159,9 @@ impl ScriptKind {
         }
     }
 
-    /// The sentence a person reads. It is not part of the contract: nothing depends on it.
+    /// The sentence a person reads. It is not part of the contract, but for the lines of design
+    /// 6.9 that `fixtures/s2/errors/boot.messages` fixes (`tab-in-line`, `orphan-indent`,
+    /// `window-not-attached`; S2-C decisions 31 item 3).
     fn message(self) -> &'static str {
         match self {
             ScriptKind::VersionUnknown => "이 판이 모르는 HBT 판 번호다. 아는 판은 1이다",
@@ -169,13 +171,15 @@ impl ScriptKind {
             ScriptKind::NumberInvalid => "형식이 받지 않는 수다",
             ScriptKind::LineInvalid => "줄이 그 머리의 꼴에 맞지 않는다",
             ScriptKind::TabInIndent => "들여쓰기에 탭이 있다. 들여쓰기는 공백으로만 쓴다",
-            ScriptKind::TabInLine => "토큰 사이에 탭이 있다. 토큰은 공백으로만 나눈다",
+            ScriptKind::TabInLine => "토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)",
             ScriptKind::SpaceNotAscii => "ASCII가 아닌 공백이 따옴표 밖에 있다",
             ScriptKind::QuoteNotAscii => "ASCII가 아닌 따옴표가 따옴표 밖에 있다",
             ScriptKind::ConflictMarker => "병합 충돌 표식이 남아 있다",
             ScriptKind::IndentNotMultiple => "들여쓰기가 파일의 들여쓰기 단위의 배수가 아니다",
             ScriptKind::IndentJump => "들여쓰기가 윗줄보다 두 단계 이상 깊다",
-            ScriptKind::OrphanIndent => "부모가 될 줄이 주석이 되어 이 줄이 부모를 잃었다",
+            ScriptKind::OrphanIndent => {
+                "이 줄이 속할 윗줄이 없다(윗줄이 주석이거나 오류다). 다른 블록에 붙이지 않았다."
+            }
             ScriptKind::ChildNotAllowed => "이 자리는 이 줄을 받지 않는다",
             ScriptKind::AlwaysNeedsWindow => "`always`는 창 안에만 쓴다",
             ScriptKind::EmptyWindow => "창 아래에 줄이 없다",
@@ -183,8 +187,10 @@ impl ScriptKind {
             ScriptKind::UnitOnRadix => "`0x`나 `0b`로 쓴 수에는 단위를 붙이지 않는다",
             ScriptKind::EscapeInvalid => "글의 탈출이 형식에 없다",
             ScriptKind::ThenReserved => "`then`은 순서 있는 기대를 위해 예약된 낱말이다",
+            // Design 6.9's line names the line above (`ign.close`); this sentence of one form is
+            // made where the line is not seen, so it says "윗줄" for the name.
             ScriptKind::WindowNotAttached => {
-                "이 창은 윗줄이 끝난 뒤에 열린다. 윗줄에서 세려면 한 단계 들여 써라"
+                "이 `within`은 윗줄이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. 윗줄에서 세려면 한 단계 들여 써라. (빠른 수정)"
             }
             ScriptKind::NeverNeedsWindow => "`never`는 창 안에만 쓴다",
             ScriptKind::HoldNeedsWindow => "`for`로 머무름을 보는 `expect`는 창 안에만 쓴다",

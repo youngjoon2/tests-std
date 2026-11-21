@@ -6,13 +6,14 @@ use std::cmp::Ordering;
 
 use hbs_bench::LimitLookup;
 use hbs_catalog::{Param, Verb};
-use hbs_schema::{LimitNote, Name, Spanned, Value};
+use hbs_schema::{EffectClass, LimitNote, Name, Spanned, Value};
 use hbs_script::{Action, Argument, Node, NodeKind, Start, ValueExpr};
 use hbs_text::ByteRange;
 
 use crate::bind::{Binder, BoundRole, Ctx, Named, RoleRef};
 use crate::kind::PlanKind;
 use crate::node::{Invoke, PlanNode, PlanNodeKind, PlanStart, PlanValue, SlotKind, WindowAnchor};
+use crate::roles::SafeVerb;
 use crate::value::{self, Bound, Known};
 
 /// One argument the line writes, bound to its declaration.
@@ -83,6 +84,12 @@ impl<'a> Binder<'a> {
             return None;
         };
         let head = span(action.role.range, action.verb.range);
+        let effect = role.kind.effect_of(&verb.name, role.position);
+        // A line whose verb resolved counts as a setting for `energize-unset` even when it
+        // keeps no node: it meant to set, and its own finding stops the plan (4.13.7 item 2).
+        if effect == Some(EffectClass::Setpoint) {
+            self.seq.setting(role.name);
+        }
         let mut complete = true;
         if let Some(group) = &verb.group
             && !role.offers(group)
@@ -91,8 +98,15 @@ impl<'a> Binder<'a> {
             complete = false;
         }
         let written = written_arguments(&action.args, node);
-        let (given, arguments_complete) =
-            self.arguments(ctx, action.primary.as_ref(), &written, &verb.params, head);
+        let owner = format!("{}.{}", role.kind.id.name.as_str(), verb.name.as_str());
+        let (given, arguments_complete) = self.arguments(
+            ctx,
+            &owner,
+            action.primary.as_ref(),
+            &written,
+            &verb.params,
+            head,
+        );
         complete &= arguments_complete;
         let mut below_min = Vec::new();
         for argument in &given {
@@ -104,8 +118,10 @@ impl<'a> Binder<'a> {
         if !complete {
             return None;
         }
+        self.judge_effect(ctx, role, verb, effect, head);
         let unconfirmed = self.unconfirmed(role, verb);
-        let windows = self.windows_under(ctx, node, WindowAnchor::Action, unconfirmed);
+        let windows =
+            self.windows_under(ctx, node, WindowAnchor::Action, unconfirmed, verb.typical);
         let mut args: Vec<(Name, PlanValue)> = Vec::new();
         let defaults = defaults(&verb.params, &given);
         args.extend(
@@ -150,12 +166,33 @@ impl<'a> Binder<'a> {
             complete = false;
         }
         let written = written_arguments(&start.args, node);
-        let (given, arguments_complete) =
-            self.arguments(ctx, start.primary.as_ref(), &written, &stream.params, head);
-        if !(complete && arguments_complete) {
+        let owner = format!("{}.{}", role.kind.id.name.as_str(), stream.name.as_str());
+        let (given, arguments_complete) = self.arguments(
+            ctx,
+            &owner,
+            start.primary.as_ref(),
+            &written,
+            &stream.params,
+            head,
+        );
+        // A handle held already (started and not stopped, in line order) is not started again
+        // (4.13.1): the line has no node.
+        let held = match self.lookup(ctx, &start.handle.value) {
+            Some(Named::Slot {
+                id,
+                kind: SlotKind::Handle,
+                ..
+            }) => self.seq.held(*id),
+            _ => false,
+        };
+        if held {
+            self.report(ctx, PlanKind::StartDuplicate, start.handle.range);
+        }
+        if !(complete && arguments_complete) || held {
             return None;
         }
         let slot = self.new_slot(ctx, node, &start.handle.value, SlotKind::Handle, None)?;
+        self.seq.start(slot, ctx.file, start.handle.range);
         self.declare(
             &start.handle.value,
             Named::Slot {
@@ -165,8 +202,9 @@ impl<'a> Binder<'a> {
                 known: Known::Unknown,
             },
         );
-        // A stream line is no stimulus whose confirmation a `never` could lack (section 3.6).
-        let windows = self.windows_under(ctx, node, WindowAnchor::Action, false);
+        // A stream line is no stimulus whose confirmation a `never` could lack (section 3.6),
+        // and a stream declares no typical latency.
+        let windows = self.windows_under(ctx, node, WindowAnchor::Action, false, None);
         let mut args: Vec<(Name, PlanValue)> = Vec::new();
         let defaults = defaults(&stream.params, &given);
         args.extend(
@@ -207,9 +245,12 @@ impl<'a> Binder<'a> {
     /// name written again `arg-duplicate` on the later one, and a required parameter not
     /// written `arg-missing` on `head`, one per parameter in declared order. A value outside
     /// its declared range is `range-exceeded` on the value (the argument stays bound).
+    ///
+    /// `owner` names the member (`type.member`) for the words of a value's finding.
     pub(crate) fn arguments<'p>(
         &mut self,
         ctx: &Ctx,
+        owner: &str,
         primary: Option<&'a Spanned<ValueExpr>>,
         written: &[&'a Argument],
         params: &'p [Param],
@@ -223,7 +264,10 @@ impl<'a> Binder<'a> {
             match params.iter().find(|param| param.primary) {
                 Some(param) => {
                     names.push(&param.name);
-                    match self.value(ctx, primary, &param.value_type) {
+                    self.arg_place = Some((owner.to_owned(), param.name.clone()));
+                    let bound = self.value(ctx, primary, &param.value_type);
+                    self.arg_place = None;
+                    match bound {
                         Some(bound) => given.push(Given {
                             name: param.name.clone(),
                             param,
@@ -251,7 +295,10 @@ impl<'a> Binder<'a> {
                 continue;
             }
             names.push(name);
-            match self.value(ctx, &argument.value, &param.value_type) {
+            self.arg_place = Some((owner.to_owned(), name.clone()));
+            let bound = self.value(ctx, &argument.value, &param.value_type);
+            self.arg_place = None;
+            match bound {
                 Some(bound) => given.push(Given {
                     name: name.clone(),
                     param,
@@ -419,6 +466,52 @@ impl<'a> Binder<'a> {
             }
         }
         comparable
+    }
+
+    /// The checks of a bound action line by the verb's effect on the role (4.13.1), and the
+    /// state pair it takes or lets go: an energizing verb that reads limit-bound values before
+    /// it needs an earlier setting of the role (`energize-unset` on `head`, OD-43 (a)); an
+    /// `unguarded` verb needs the profile's allowance (`unguarded-not-allowed` on `head`). A
+    /// verb of a state pair (`Verb::pair`) takes it unless it is the role's safe verb, which
+    /// lets it go; a role whose safe verb is not known (a plan without a profile) is not
+    /// looked at (4.13, the head).
+    fn judge_effect(
+        &mut self,
+        ctx: &Ctx,
+        role: BoundRole<'a>,
+        verb: &Verb,
+        effect: Option<EffectClass>,
+        head: ByteRange,
+    ) {
+        if effect == Some(EffectClass::Energize) && !self.seq.is_set(role.name) {
+            let bound_fields = verb.requires_fresh.iter().any(|name| {
+                role.kind
+                    .reading(name)
+                    .is_some_and(|reading| reading.fields.iter().any(|field| field.limit.is_some()))
+            });
+            if bound_fields {
+                self.report(ctx, PlanKind::EnergizeUnset, head);
+            }
+        }
+        if effect == Some(EffectClass::Unguarded)
+            && let Some(dut) = self.dut
+        {
+            let allowed = dut.allow_unguarded.iter().any(|allowed| {
+                allowed.role == *role.name && allowed.vendor.is_none() && allowed.verb == verb.name
+            });
+            if !allowed {
+                self.report(ctx, PlanKind::UnguardedNotAllowed, head);
+            }
+        }
+        if let Some(pair) = &verb.pair {
+            match role.safe {
+                SafeVerb::NotKnown => {}
+                SafeVerb::Verb(safe) if *safe == verb.name => self.seq.release(role.name, pair),
+                SafeVerb::Verb(_) | SafeVerb::None => {
+                    self.seq.take(role.name, pair, ctx.file, head);
+                }
+            }
+        }
     }
 
     /// Whether what `verb` does on `role` is not confirmed by a reading the DUT role is

@@ -112,7 +112,16 @@ fn two_calls_of_one_group_in_one_test_give_distinct_step_references() {
     let text = "uses supply main\ngroup cycle\n  param psu supply\n  psu.off\n  psu.on\ntest Twice\n  call cycle psu=main\n  call cycle psu=main\n";
     let file = written(text, 'a');
     let plan = Declarations::ecu_a().build(&[file.source()], &[]);
-    assert!(plan.diagnostics().is_empty(), "{:?}", plan.diagnostics());
+    // S2-N9b: the group's `psu.on` energizes `main` with no setting before it and leaves the
+    // pair held at the end of the test (4.13.1); a group expanded twice says each finding of
+    // its lines once (4.10 item 13).
+    assert_eq!(
+        binding_of(&plan, &file.document),
+        [
+            at(5, "psu.on", "energize-unset"),
+            at(5, "psu.on", "left-held")
+        ]
+    );
     let found = calls(&plan_nodes(&plan));
     let steps: Vec<Vec<_>> = found
         .iter()
@@ -157,7 +166,7 @@ fn files_that_import_each_other_are_import_cycle_on_each_line_of_the_cycle() {
         'e',
     );
     let other = written(
-        "import 'root.hbt'\ngroup ping\n  param psu supply\n  psu.on\n",
+        "import 'root.hbt'\ngroup ping\n  param psu supply\n  psu.off\n",
         'a',
     );
     let files = [
@@ -211,7 +220,7 @@ fn a_group_name_two_visible_groups_share_is_group_duplicate_on_the_import_line()
 #[test]
 fn every_answer_of_an_import_line_has_its_kind() {
     let root = written(
-        "import 'missing.hbt'\nimport 'binary.hbt'\nimport 'Case.hbt'\nimport 'C:/abs.hbt'\nimport 'locked.hbt'\nimport 'given.hbt'\nuses supply main\ntest T\n  main.on\n",
+        "import 'missing.hbt'\nimport 'binary.hbt'\nimport 'Case.hbt'\nimport 'C:/abs.hbt'\nimport 'locked.hbt'\nimport 'given.hbt'\nuses supply main\ntest T\n  main.off\n",
         'e',
     );
     // The sixth line is given no answer.
@@ -251,7 +260,7 @@ fn chain(count: usize) -> String {
         if k < count {
             text.push_str(&format!("  call g{} psu=psu\n", k + 1));
         } else {
-            text.push_str("  psu.on\n");
+            text.push_str("  psu.off\n");
         }
     }
     text.push_str("test T\n  call g1 psu=main\n");
@@ -286,7 +295,7 @@ fn loops(outside: usize, inside: usize) -> String {
     for depth in 0..inside {
         text.push_str(&format!("{}repeat 1\n", "  ".repeat(depth + 1)));
     }
-    text.push_str(&format!("{}psu.on\n", "  ".repeat(inside + 1)));
+    text.push_str(&format!("{}psu.off\n", "  ".repeat(inside + 1)));
     text.push_str("test T\n");
     for depth in 0..outside {
         text.push_str(&format!("{}repeat 1\n", "  ".repeat(depth + 1)));
@@ -319,7 +328,7 @@ fn loops_nest_to_max_loop_depth_counted_across_calls() {
     for depth in 0..9 {
         text.push_str(&format!("{}repeat 1\n", "  ".repeat(depth + 1)));
     }
-    text.push_str(&format!("{}main.on\n", "  ".repeat(10)));
+    text.push_str(&format!("{}main.off\n", "  ".repeat(10)));
     let flat = written(&text, 'c');
     let plan = Declarations::ecu_a().build(&[flat.source()], &[]);
     let found = binding_of(&plan, &flat.document);
@@ -329,7 +338,7 @@ fn loops_nest_to_max_loop_depth_counted_across_calls() {
 
 #[test]
 fn a_group_holding_a_step_called_inside_a_step_is_step_in_step() {
-    let text = "uses supply main\ngroup stepped\n  param psu supply\n  step Inner\n    psu.on\ntest T\n  step Outer\n    call stepped psu=main\n  call stepped psu=main\n";
+    let text = "uses supply main\ngroup stepped\n  param psu supply\n  step Inner\n    psu.off\ntest T\n  step Outer\n    call stepped psu=main\n  call stepped psu=main\n";
     let file = written(text, 'a');
     let plan = Declarations::ecu_a().build(&[file.source()], &[]);
     assert_eq!(

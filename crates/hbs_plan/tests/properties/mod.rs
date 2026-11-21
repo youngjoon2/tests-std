@@ -100,13 +100,26 @@ const DECLARATIONS: &[Declarations] = &[
     (registry_std, dut_two_roles),
 ];
 
+/// The warnings of the static checks of contract 25 (S2-N9b) that the stage-1 lines give:
+/// a level held against a range in a window without `for` (`needs-hold`), `main.on` without
+/// an earlier `main.set` (`energize-unset`), a window shorter than the effective period of its
+/// observers (`window-too-short`). Each has its severity of section 4.12 (a warning).
+const CHECKS_OF_CONTRACT_25: [PlanKind; 3] = [
+    PlanKind::NeedsHold,
+    PlanKind::EnergizeUnset,
+    PlanKind::WindowTooShort,
+];
+
 /// The kinds of finding after which the line keeps its part (section 4.7): limit findings and
-/// the warning judge bound lines.
-const KEEPS_THE_PART: [PlanKind; 4] = [
+/// the warnings judge bound lines.
+const KEEPS_THE_PART: [PlanKind; 7] = [
     PlanKind::LimitExceeded,
     PlanKind::LimitNegative,
     PlanKind::LimitUnbound,
     PlanKind::WindowFromSend,
+    PlanKind::NeedsHold,
+    PlanKind::EnergizeUnset,
+    PlanKind::WindowTooShort,
 ];
 
 /// Blocks of lines a generated file is also made of, each line with its depth inside the
@@ -345,10 +358,19 @@ fn check(text: &str, registry: &Registry, dut: &DutProfile) {
         .iter()
         .filter(|found| found.layer == Layer::Binding)
     {
-        let Some((kind, _)) = KINDS.iter().find(|(_, spelling)| *spelling == found.kind.0) else {
-            panic!("{} is no kind of section 6", found.kind.0);
+        let stage_one = KINDS
+            .iter()
+            .find(|(_, spelling)| *spelling == found.kind.0)
+            .map(|(kind, _)| (*kind, severity(*kind)));
+        let checked = CHECKS_OF_CONTRACT_25
+            .iter()
+            .find(|kind| kind.as_str() == found.kind.0)
+            .map(|kind| (*kind, kind.severity()));
+        let Some((kind, expected)) = stage_one.or(checked) else {
+            panic!("{} is no kind of section 6 or of the checks", found.kind.0);
         };
-        assert_eq!(found.severity, severity(*kind), "{}", found.kind.0);
+        let kind = &kind;
+        assert_eq!(found.severity, expected, "{}", found.kind.0);
         let limit = matches!(found.data, DiagnosticData::Limit(_));
         assert_eq!(limit, *kind == PlanKind::LimitExceeded, "{}", found.kind.0);
         assert!(

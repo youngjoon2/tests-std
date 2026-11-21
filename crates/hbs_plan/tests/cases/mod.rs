@@ -172,6 +172,10 @@ fn registry_voltage_against_current() -> Registry {
     registry_of(|supply| supply.verbs[0].params[0].limit = Some(name("current")))
 }
 
+/// S2-N9b: a `main.on` that no setting of `main` comes before is `energize-unset` on
+/// `main.on` (description document, 4.13.1, plan OD-43 (a); 4.10 item 24 handed the check
+/// over with the cases it changes). The cases keep their lines and take the warning; a line
+/// whose verb resolved counts as the setting even without a node (4.13.7 item 2).
 fn cases() -> Vec<Case> {
     use PlanKind::*;
     vec![
@@ -196,7 +200,10 @@ fn cases() -> Vec<Case> {
         case(
             "role_duplicate",
             "uses supply main\nuses supply main\ntest Case\n  main.on\n",
-            vec![at(RoleDuplicate, 2, "main")],
+            vec![
+                at(RoleDuplicate, 2, "main"),
+                at(EnergizeUnset, 4, "main.on"),
+            ],
             vec![3, 4],
             false,
         ),
@@ -207,6 +214,7 @@ fn cases() -> Vec<Case> {
             vec![
                 at(RoleUnknown, 3, "aux"),
                 at(RoleUnknown, 4, "aux"),
+                at(EnergizeUnset, 5, "main.on"),
                 at(RoleUnknown, 7, "aux"),
                 at(RoleUnknown, 8, "aux"),
             ],
@@ -226,7 +234,11 @@ fn cases() -> Vec<Case> {
         case(
             "unresolved_verb_and_reading",
             "uses supply main\ntest Case\n  main.reset\n  expect main.temperature > 1 V\n  main.on\n",
-            vec![at(Unresolved, 3, "reset"), at(Unresolved, 4, "temperature")],
+            vec![
+                at(Unresolved, 3, "reset"),
+                at(Unresolved, 4, "temperature"),
+                at(EnergizeUnset, 5, "main.on"),
+            ],
             vec![2, 5],
             false,
         ),
@@ -452,7 +464,10 @@ fn cases() -> Vec<Case> {
         case(
             "window_from_send",
             "uses supply main\ntest Case\n  main.on\n    within 1 s\n      always main.voltage in 11 V .. 13 V\n",
-            vec![at(WindowFromSend, 5, "always")],
+            vec![
+                at(EnergizeUnset, 3, "main.on"),
+                at(WindowFromSend, 5, "always"),
+            ],
             vec![2, 3, 4, 5],
             true,
         ),
@@ -471,7 +486,7 @@ fn cases() -> Vec<Case> {
             // S2-N9a: the script's `empty-window` and `child-not-allowed` stand for them; the
             // windows stay without observers (description document, 4.12).
             "uses supply main\ntest Case\n  main.on\n    within 1 s\n  main.off\n    within 1 s\n      main.on\n",
-            Vec::new(),
+            vec![at(EnergizeUnset, 3, "main.on")],
             vec![2, 3, 4, 5, 6],
             false,
         ),
@@ -481,6 +496,7 @@ fn cases() -> Vec<Case> {
             // A window without its length is no window.
             vec![
                 at(DurationNotWholeNs, 3, "0.5 ns"),
+                at(EnergizeUnset, 4, "main.on"),
                 at(DurationNotWholeNs, 5, "1.5 ns"),
             ],
             vec![2, 4],
@@ -491,7 +507,10 @@ fn cases() -> Vec<Case> {
             // A code command (stage 5): the one form the binding does not plan after S2-N9a
             // (annex A 4.6 item 9), as the source of a condition, on the line.
             "uses supply main\ntest Case\n  expect call power_up == on\n  main.on\n",
-            vec![at(NotSupportedYet, 3, "expect call power_up == on")],
+            vec![
+                at(NotSupportedYet, 3, "expect call power_up == on"),
+                at(EnergizeUnset, 4, "main.on"),
+            ],
             vec![2, 4],
             false,
         ),
@@ -501,7 +520,11 @@ fn cases() -> Vec<Case> {
             // second window, a delay, `full`, a window at block position. The file teardown's
             // `aux` is unknown.
             "uses supply main\nsetup\n  main.on\nteardown\n  aux.off\ntest Case\n  main.on\n    within 1 s\n      expect main.output == on\n    within 2 s\n      expect main.output == on\n  main.off\n    within 100 ms .. 1 s\n      expect main.output == off\n  main.off\n    within 1 s full\n      expect main.output == off\n  within 1 s\n    expect main.output == on\n",
-            vec![at(RoleUnknown, 5, "aux")],
+            vec![
+                at(EnergizeUnset, 3, "main.on"),
+                at(RoleUnknown, 5, "aux"),
+                at(EnergizeUnset, 7, "main.on"),
+            ],
             vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
             false,
         ),
@@ -521,6 +544,7 @@ fn cases() -> Vec<Case> {
             // an argument (`value-type`).
             vec![
                 at(Unresolved, 3, "acme.ramp"),
+                at(EnergizeUnset, 5, "main.on"),
                 at(ValueType, 6, "12V +- 1V"),
             ],
             vec![2, 4, 7],
@@ -603,9 +627,17 @@ fn part_lines(plan: &Plan) -> Vec<u32> {
     lines
 }
 
+/// A finding of a stage-1 kind takes the severity of section 6's table (`tests/kind`); the one
+/// kind of contract 25 the cases take (`energize-unset`) has its own, a warning (4.12, pinned
+/// by `tests/skeleton`).
 fn expected(built: &Built, finding: &Finding) -> Diagnostic {
+    let stage_one = KINDS.iter().any(|(kind, _)| *kind == finding.kind);
     Diagnostic {
-        severity: severity(finding.kind),
+        severity: if stage_one {
+            severity(finding.kind)
+        } else {
+            finding.kind.severity()
+        },
         layer: Layer::Binding,
         kind: DiagnosticKind(finding.kind.as_str()),
         range: built.at(finding.line, finding.text, finding.occurrence),

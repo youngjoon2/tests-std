@@ -3,7 +3,7 @@
 //! the test applies to the run's profile, the profiles a test's `$dut` values are checked
 //! against, and the sections of the test and of the file.
 
-use hbs_schema::{DiagnosticData, Name, ScopeSeg, SkipReason, Spanned};
+use hbs_schema::{DiagnosticData, Name, Nanos, ScopeSeg, SkipReason, Spanned};
 use hbs_script::{
     Condition, ConditionTest, Node, NodeKind, OnFail, Operand, Reference, ValueExpr, WatchMode,
 };
@@ -12,8 +12,27 @@ use hbs_text::ByteRange;
 use crate::bind::{Binder, Ctx, Roles};
 use crate::input::Listed;
 use crate::kind::{PlanKind, finding};
-use crate::node::{ObserveMode, PlanNode};
+use crate::node::{ObserveMode, ObservedSource, PlanNode};
 use crate::plan::PlanTest;
+use crate::sequence::{LineWalk, Owner};
+
+/// The polled level sources among `sources`, counted by role, in the order of their first one.
+pub(crate) fn polled<'s>(sources: impl Iterator<Item = &'s ObservedSource>) -> Vec<(Name, u64)> {
+    let mut counts: Vec<(Name, u64)> = Vec::new();
+    for source in sources {
+        let ObservedSource::Reading(reading) = source else {
+            continue;
+        };
+        if reading.poll_period.is_none() {
+            continue;
+        }
+        match counts.iter_mut().find(|(name, _)| *name == reading.role) {
+            Some((_, count)) => *count = count.saturating_add(1),
+            None => counts.push((reading.role.clone(), 1)),
+        }
+    }
+    counts
+}
 
 /// What the test file binds to: its file `setup` and `teardown` and its tests.
 pub(crate) struct FileParts {
@@ -183,33 +202,42 @@ impl<'a> Binder<'a> {
             }
         }
         let file_check = self.listed_of(&every);
-        let mut count: u32 = 0;
+        // The lines are walked in the order a run reaches them (4.13): the file `setup`, each
+        // test from the state the file `setup` leaves, then the file `teardown` from that same
+        // state; what the file scope still holds at its end is `left-held`.
+        self.seq = LineWalk::new(Owner::File);
         for node in &script.nodes {
-            match &node.kind {
-                NodeKind::Setup => {
-                    let ctx = self.file_ctx(ScopeSeg::Setup, &file_check);
-                    parts.setup.extend(self.lines(&ctx, &node.children));
-                }
-                NodeKind::Teardown => {
-                    // The names the file `teardown` makes are its own: the tests after it in the
-                    // file do not see them.
-                    let mark = self.names.len();
-                    let ctx = self.file_ctx(ScopeSeg::Teardown, &file_check);
-                    parts.teardown.extend(self.lines(&ctx, &node.children));
-                    self.names.truncate(mark);
-                }
-                NodeKind::Test(title) => {
-                    // A step reference numbers tests with a `u32`. No document holds that many
-                    // test lines; a test past the last number would get none.
-                    let Some(k) = count.checked_add(1) else {
-                        continue;
-                    };
-                    count = k;
-                    parts.tests.extend(self.test_line(node, title, k));
-                }
-                _ => {}
+            if let NodeKind::Setup = node.kind {
+                let ctx = self.file_ctx(ScopeSeg::Setup, &file_check);
+                parts.setup.extend(self.lines(&ctx, &node.children));
             }
         }
+        let after_setup = self.seq.clone();
+        let mut count: u32 = 0;
+        for node in &script.nodes {
+            if let NodeKind::Test(title) = &node.kind {
+                // A step reference numbers tests with a `u32`. No document holds that many
+                // test lines; a test past the last number would get none.
+                let Some(k) = count.checked_add(1) else {
+                    continue;
+                };
+                count = k;
+                self.seq = after_setup.entering(Owner::Test);
+                parts.tests.extend(self.test_line(node, title, k));
+                self.report_left(Owner::Test);
+            }
+        }
+        self.seq = after_setup;
+        for node in &script.nodes {
+            if let NodeKind::Teardown = node.kind {
+                // The names the file `teardown` makes are its own.
+                let mark = self.names.len();
+                let ctx = self.file_ctx(ScopeSeg::Teardown, &file_check);
+                parts.teardown.extend(self.lines(&ctx, &node.children));
+                self.names.truncate(mark);
+            }
+        }
+        self.report_left(Owner::File);
         parts
     }
 
@@ -228,6 +256,7 @@ impl<'a> Binder<'a> {
             frame: 0,
             counter,
             at: None,
+            duts: None,
         }
     }
 
@@ -256,6 +285,16 @@ impl<'a> Binder<'a> {
         let duts = Self::duts_of(node);
         self.duts_profiles(&duts);
         let names: Vec<&Name> = duts.iter().map(|name| &name.value).collect();
+        let duts_line = node.children.iter().find_map(|child| match &child.kind {
+            NodeKind::Duts(_) => self.units.first().and_then(|unit| unit.number(child.line)),
+            _ => None,
+        });
+        let mut distinct: Vec<&Name> = Vec::new();
+        for name in &names {
+            if !distinct.contains(name) {
+                distinct.push(name);
+            }
+        }
         let check = self.listed_of(&names);
         self.features(&duts, &needs);
         let skip = self.dut.and_then(|dut| {
@@ -284,6 +323,7 @@ impl<'a> Binder<'a> {
             frame: mark,
             counter,
             at: None,
+            duts: duts_line.map(|line| (distinct.len(), line)),
         };
         let mut watches = Vec::new();
         let mut setup = Vec::new();
@@ -292,15 +332,21 @@ impl<'a> Binder<'a> {
         if skip.is_some() {
             self.skipped(&ctx, node);
         } else {
+            // The `watch` lines first: the lines of the test are sampled beside them (3.5).
+            for child in &node.children {
+                if let NodeKind::Watch { mode, condition } = &child.kind {
+                    let mode = match mode.value {
+                        WatchMode::Always => ObserveMode::Always,
+                        WatchMode::Never => ObserveMode::Never,
+                    };
+                    watches.extend(self.watch(&ctx, child, mode, condition));
+                }
+            }
+            self.watch_polls = polled(watches.iter().map(|watch| &watch.observation.source));
+            self.line_polls = Vec::new();
             for child in &node.children {
                 match &child.kind {
-                    NodeKind::Watch { mode, condition } => {
-                        let mode = match mode.value {
-                            WatchMode::Always => ObserveMode::Always,
-                            WatchMode::Never => ObserveMode::Never,
-                        };
-                        watches.extend(self.watch(&ctx, child, mode, condition));
-                    }
+                    NodeKind::Watch { .. } => {}
                     NodeKind::Setup => {
                         let inner = ctx.inside(ScopeSeg::Setup);
                         setup.extend(self.lines(&inner, &child.children));
@@ -318,6 +364,23 @@ impl<'a> Binder<'a> {
                     _ => lines.extend(self.line(&ctx, child)),
                 }
             }
+            // A `watch` is open beside whichever line runs: its own role's watches and the most
+            // that one line of the test holds (3.5).
+            for watch in &mut watches {
+                if let ObservedSource::Reading(reading) = &mut watch.observation.source
+                    && let Some(poll) = reading.poll_period
+                {
+                    let beside = self
+                        .line_polls
+                        .iter()
+                        .find(|(name, _)| *name == reading.role)
+                        .map_or(0, |(_, count)| *count);
+                    let count = self.watch_count(&reading.role).saturating_add(beside);
+                    reading.effective_period = Some(Nanos(poll.0.saturating_mul(count)));
+                }
+            }
+            self.watch_polls = Vec::new();
+            self.line_polls = Vec::new();
         }
         self.names.truncate(mark);
         Some(PlanTest {
@@ -417,7 +480,7 @@ impl<'a> Binder<'a> {
         }
         for (path, range) in values {
             let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
-            self.dut_in_listed(ctx, &segments, range);
+            self.dut_missing(ctx, &segments, range, None);
         }
         let listed = self.listed;
         for (name, range) in calls {

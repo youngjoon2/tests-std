@@ -1,20 +1,19 @@
 //! The skeleton of contract 25 (description document, sections 2, 6, 7, 8 and 11) after the
-//! binding package S2-N9a: the one stage stub left (`preflight`, S2-N9b) answers
-//! `NotInThisStage` as a value and the marker stands nowhere else; the functions that were
-//! stubs answer with their bodies (`build` without a profile or a file, `build_run`,
-//! `close_imports`, `complete`); the real bodies of the skeleton (`listed_profiles`,
+//! wave packages S2-N9a and S2-N9b: the stage stub's marker stands in no source file of the
+//! crate (annex A 4.6 item 9); the functions that were stubs answer with their bodies (`build`
+//! without a profile or a file, `build_run`, `close_imports`, `complete`; `preflight` has its
+//! own module, `tests/preflight`); the real bodies of the skeleton (`listed_profiles`,
 //! `RunnablePlan::with_images`, the kinds and their severities) do what the document says.
 
 use std::cell::Cell;
 
 use hbs_bench::fixtures::{dut_ecu_a, dut_rig_a};
 use hbs_catalog::fixtures::std_registry;
-use hbs_plan::fixtures::{plan_s2_flash, runnable_s1_boot, runnable_s2_flash};
+use hbs_plan::fixtures::{plan_s2_flash, runnable_s2_flash};
 use hbs_plan::{
     CandidateKind, Completion, CompletionInput, DutInput, ImageFact, ImageState, ImportSource,
-    ImportTarget, Listed, PlanInput, PlanKind, Preflight, PreflightInput, PreflightKind,
-    PreflightTarget, Refusal, RoleSafe, RootFile, Selection, SourceFile, build, build_run,
-    close_imports, complete, listed_profiles, preflight,
+    ImportTarget, Listed, PlanInput, PlanKind, RoleSafe, RootFile, SourceFile, build, build_run,
+    close_imports, complete, listed_profiles,
 };
 use hbs_schema::fixtures::{digest, name, type_id};
 use hbs_schema::{AddressRange, Severity};
@@ -212,35 +211,6 @@ fn complete_answers_with_candidates_not_a_stub() {
             ("uart", CandidateKind::Role),
             ("bus", CandidateKind::Role)
         ]
-    );
-}
-
-#[test]
-fn preflight_is_the_stage_stub_as_a_refusal() {
-    let registry = std_registry();
-    let profile = dut_ecu_a();
-    let selection = Selection::default();
-    let answer = preflight(
-        &runnable_s1_boot(),
-        &PreflightInput {
-            target: PreflightTarget::Simulated { model: None },
-            registry: &registry,
-            dut: &profile,
-            images: &[],
-            selection: &selection,
-        },
-    );
-    assert_eq!(
-        answer,
-        Preflight {
-            refusals: vec![Refusal {
-                kind: PreflightKind::NotInThisStage,
-                source: None,
-                subject: String::new(),
-            }],
-            notes: Vec::new(),
-            selected: Vec::new(),
-        }
     );
 }
 
@@ -486,13 +456,13 @@ fn the_kinds_of_contract_25_have_their_names_and_severities() {
     }
 }
 
-/// The source files of the crate, with the stage stub's marker where section 11 says: after
-/// S2-N9a only `preflight` (S2-N9b) is a stub.
+/// The source files of the crate: after S2-N9b no file holds the stage stub's marker (section
+/// 11, annex A 4.6 item 9). Every file of `src/` is listed.
+/// Catches: a stub left in a module, a new module the list leaves out (the count of files).
 #[test]
-fn the_stage_stub_stands_only_where_the_document_says() {
+fn the_stage_stub_stands_in_no_source_file() {
     const MARKER: &str = "NotInThisStage";
-    let with_stub = [("preflight.rs", include_str!("../../src/preflight.rs"))];
-    let without = [
+    let files = [
         ("lib.rs", include_str!("../../src/lib.rs")),
         ("action.rs", include_str!("../../src/action.rs")),
         ("bind.rs", include_str!("../../src/bind.rs")),
@@ -504,13 +474,20 @@ fn the_stage_stub_stands_only_where_the_document_says() {
         ("input.rs", include_str!("../../src/input.rs")),
         ("kind.rs", include_str!("../../src/kind.rs")),
         ("limits.rs", include_str!("../../src/limits.rs")),
+        ("message.rs", include_str!("../../src/message.rs")),
         ("node.rs", include_str!("../../src/node.rs")),
         ("observe.rs", include_str!("../../src/observe.rs")),
         ("plan.rs", include_str!("../../src/plan.rs")),
+        ("preflight.rs", include_str!("../../src/preflight.rs")),
         ("render.rs", include_str!("../../src/render.rs")),
         ("roles.rs", include_str!("../../src/roles.rs")),
+        ("sequence.rs", include_str!("../../src/sequence.rs")),
         ("value.rs", include_str!("../../src/value.rs")),
         ("fixtures/mod.rs", include_str!("../../src/fixtures/mod.rs")),
+        (
+            "fixtures/checks.rs",
+            include_str!("../../src/fixtures/checks.rs"),
+        ),
         (
             "fixtures/completion.rs",
             include_str!("../../src/fixtures/completion.rs"),
@@ -536,10 +513,9 @@ fn the_stage_stub_stands_only_where_the_document_says() {
             include_str!("../../src/fixtures/stage2.rs"),
         ),
     ];
-    for (file, text) in with_stub {
-        assert!(text.contains(MARKER), "{file}");
-    }
-    for (file, text) in without {
+    // `src/` holds 20 modules and `src/fixtures/` 8 files (`ls`): the list is all of them.
+    assert_eq!(files.len(), 28);
+    for (file, text) in files {
         assert!(!text.contains(MARKER), "{file}");
     }
 }

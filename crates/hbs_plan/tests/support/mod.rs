@@ -5,8 +5,9 @@ use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_board_a, dut_board_a_foreign};
 use hbs_catalog::Registry;
 use hbs_plan::fixtures::{
-    plan_fail_current, plan_fail_teardown, plan_foreign_setpoint, plan_limit_static,
-    plan_no_verdict, plan_nothing, plan_pass, plan_peer_faults, plan_sim_lost,
+    plan_fail_current, plan_fail_current_s2, plan_fail_teardown, plan_fail_teardown_s2,
+    plan_foreign_setpoint, plan_foreign_setpoint_s2, plan_limit_static, plan_no_verdict,
+    plan_nothing, plan_pass, plan_pass_s2, plan_peer_faults, plan_sim_lost, plan_sim_lost_s2,
     runnable_fail_current, runnable_fail_teardown, runnable_foreign_setpoint, runnable_no_verdict,
     runnable_nothing, runnable_pass, runnable_peer_faults, runnable_sim_lost,
 };
@@ -28,6 +29,10 @@ use hbs_text::{ByteRange, TextDocument};
 pub struct Scenario {
     pub id: &'static str,
     pub plan: fn() -> Plan,
+    /// The plan contract 25's `build` gives for the scenario's input: the stage-2 twin of the
+    /// stage-1 plan where the static checks change it (description document, 4.13.4; S2-N9b
+    /// moves the stage-1 scenario tests to the twins), else the stage-1 plan, which stays true.
+    pub built: fn() -> Plan,
     /// `None` for the one scenario whose plan is not runnable.
     pub runnable: Option<fn() -> RunnablePlan>,
     pub test: fn() -> Digest,
@@ -42,6 +47,7 @@ pub fn scenarios() -> Vec<Scenario> {
             Scenario {
                 id,
                 plan,
+                built: plan,
                 runnable,
                 test,
                 document,
@@ -49,33 +55,43 @@ pub fn scenarios() -> Vec<Scenario> {
                 dut,
             }
         };
+    let twin = |built: fn() -> Plan, scenario: Scenario| Scenario { built, ..scenario };
     vec![
-        scenario(
-            "pass",
-            plan_pass,
-            Some(runnable_pass),
-            digest_pass,
-            document_pass,
-            script_pass,
-            dut_board_a,
+        twin(
+            plan_pass_s2,
+            scenario(
+                "pass",
+                plan_pass,
+                Some(runnable_pass),
+                digest_pass,
+                document_pass,
+                script_pass,
+                dut_board_a,
+            ),
         ),
-        scenario(
-            "fail_current",
-            plan_fail_current,
-            Some(runnable_fail_current),
-            digest_fail_current,
-            document_fail_current,
-            script_fail_current,
-            dut_board_a,
+        twin(
+            plan_fail_current_s2,
+            scenario(
+                "fail_current",
+                plan_fail_current,
+                Some(runnable_fail_current),
+                digest_fail_current,
+                document_fail_current,
+                script_fail_current,
+                dut_board_a,
+            ),
         ),
-        scenario(
-            "fail_teardown",
-            plan_fail_teardown,
-            Some(runnable_fail_teardown),
-            digest_fail_teardown,
-            document_fail_teardown,
-            script_fail_teardown,
-            dut_board_a,
+        twin(
+            plan_fail_teardown_s2,
+            scenario(
+                "fail_teardown",
+                plan_fail_teardown,
+                Some(runnable_fail_teardown),
+                digest_fail_teardown,
+                document_fail_teardown,
+                script_fail_teardown,
+                dut_board_a,
+            ),
         ),
         scenario(
             "limit_static",
@@ -86,14 +102,17 @@ pub fn scenarios() -> Vec<Scenario> {
             script_limit_static,
             dut_board_a,
         ),
-        scenario(
-            "foreign_setpoint",
-            plan_foreign_setpoint,
-            Some(runnable_foreign_setpoint),
-            digest_foreign_setpoint,
-            document_foreign_setpoint,
-            script_foreign_setpoint,
-            dut_board_a_foreign,
+        twin(
+            plan_foreign_setpoint_s2,
+            scenario(
+                "foreign_setpoint",
+                plan_foreign_setpoint,
+                Some(runnable_foreign_setpoint),
+                digest_foreign_setpoint,
+                document_foreign_setpoint,
+                script_foreign_setpoint,
+                dut_board_a_foreign,
+            ),
         ),
         scenario(
             "nothing",
@@ -122,14 +141,17 @@ pub fn scenarios() -> Vec<Scenario> {
             script_peer_faults,
             dut_board_a,
         ),
-        scenario(
-            "sim_lost",
-            plan_sim_lost,
-            Some(runnable_sim_lost),
-            digest_pass,
-            document_pass,
-            script_pass,
-            dut_board_a,
+        twin(
+            plan_sim_lost_s2,
+            scenario(
+                "sim_lost",
+                plan_sim_lost,
+                Some(runnable_sim_lost),
+                digest_pass,
+                document_pass,
+                script_pass,
+                dut_board_a,
+            ),
         ),
     ]
 }

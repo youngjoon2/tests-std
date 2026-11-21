@@ -1,8 +1,8 @@
 //! The class rules of design 6.6 that the binding of S2-N9a gives (annex A 1.2 and 4.6 item 4;
 //! description document, 4.10 item 6), one case per kind, and what each place takes: an event
-//! is read in a window and in a `watch`, a level everywhere. `needs-hold` and `order-on-word`
-//! are static checks of S2-N9b (they change answers that stage-1 tests and an engine test pin,
-//! plan W-1), so a level compared by a range in a window and an order on a word bind as written.
+//! is read in a window and in a `watch`, a level everywhere. The two class rules S2-N9b gives
+//! with the static checks (`needs-hold`, `order-on-word`) have their cases in `binding::checks`;
+//! here they stand where a level is compared by a range in a window and a word by an order.
 
 use hbs_catalog::ReadingClass;
 use hbs_plan::{ObservedSource, PlanNodeKind, PlanTestExpr, WindowEntry};
@@ -75,7 +75,16 @@ fn an_event_in_a_window_or_a_watch_and_a_level_anywhere_bind() {
     let (file, plan) = case(
         "  watch never uart.line contains \"PANIC\"\n  wait until main.current > 0.1 A timeout 1 s\n  expect main.output == on\n  uart.send_line text=\"x\"\n    within 1 s\n      expect uart.line contains \"OK\"\n      expect uart.line\n      let line = uart.line\n      expect main.current in 0.1 A .. 0.5 A\n  expect main.output > off\n",
     );
-    assert!(binding_of(&plan, &file.document).is_empty());
+    // The level held against a range in the window without `for` is `needs-hold`, the order on
+    // a word `order-on-word` (S2-N9b, 4.13.1): the first keeps its observer, the second has no
+    // node.
+    assert_eq!(
+        binding_of(&plan, &file.document),
+        [
+            at(12, "expect main.current in 0.1 A .. 0.5 A", "needs-hold"),
+            at(13, ">", "order-on-word"),
+        ]
+    );
     let test = &plan.tests()[0];
     let ObservedSource::Reading(watched) = &test.watches[0].observation.source else {
         panic!("the watch reads the line");
@@ -99,6 +108,5 @@ fn an_event_in_a_window_or_a_watch_and_a_level_anywhere_bind() {
         })
         .collect();
     assert_eq!(kinds, ["contains", "occurs", "let", "range"]);
-    // The order on a word is a node as written.
-    assert!(matches!(test.body[3].kind, PlanNodeKind::Check(_)));
+    assert_eq!(test.body.len(), 3);
 }
