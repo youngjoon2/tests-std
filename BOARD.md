@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@7def0f3 (origin과 같음) | 2단계: 물결 4의 엔진·저장소·시뮬레이터 호스트 merged. S2-N16a(n1), S2-N9c(n3) running. 남은 것: S2-G11, S2-N16b, S2-CX, 단계 끝(S2-END 목록)
+updated: 2026-11-21 | main@7bfcc7d (origin과 같음) | 2단계: S2-N9c merged. S2-N16a(n1) running. 남은 것: S2-G11, S2-N16b, S2-CX, 단계 끝(S2-END 목록)
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -66,7 +66,7 @@ updated: 2026-11-21 | main@7def0f3 (origin과 같음) | 2단계: 물결 4의 엔
 | S2-N9a | 물결 3a: `hbs_plan` 1부(결합) | N | merged(5127aaf) | 판정은 `S2-C\decisions.md` 35절. 그다음 S2-N9b(3b 뒤) |
 | S2-N9b, S2-N11, S2-N12 | 물결 3b: `hbs_plan` 2부, `hbs_record` 접기, `hbs_wire` 묶음 B와 기록 B부 | N | merged(41d55e6, a40f4be, 5fb4090: S2-N12는 별도 검토와 main과 합친 수정 회차) | 판정은 `S2-C\decisions.md` 41~45절 |
 | S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토, 수정 회차). G 계약 27 행 b | N, G | merged(7def0f3: 차단 F1 고침, 수정 회차 pkg/S2-N14m), S2-CGb3 merged(e0bfce4) | 판정은 `S2-C\decisions.md` 47, 49절 |
-| S2-N16a, S2-N9c | 물결 4: `hbs_cli` 적재기와 `check`·`plan`(행 둘). 후속: 사건 읽기의 `always` 정적 거부 | N n1, n3 | running(base 7def0f3) | 그다음 S2-G11(S2-N16a 뒤), S2-N16b |
+| S2-N16a, S2-N9c | 물결 4: `hbs_cli` 적재기와 `check`·`plan`(행 둘). 후속: 사건 읽기의 `always` 정적 거부 | N n1, n3 | S2-N16a running(base 7def0f3). S2-N9c merged(7bfcc7d) | 그다음 S2-G11(S2-N16a 뒤), S2-N16b |
 | S2-N1f, S2-N13, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험. 물결 4 `hbs_run_store`. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N, G | merged: S2-N1f(8072add), S2-G8(4adfffc), S2-N13(d33de66). S2-CGc2(62dd804) | 판정은 `S2-C\decisions.md` 45, 46절, `S2-CG\decisions.md` 28, 29절 |
 | S2-G9, S2-G10 | G 물결 3: `hbs_view_source` 2부, `hbstudio` 조립 2부 | G | merged(c2b6662, c56bf87) | 판정은 `S2-CG\decisions.md` 30, 31절. 그다음 S2-G11(S2-N16a 뒤) |
 | S2-N15, S2-N15f | 물결 4: `hbs_simhost`(행 둘, 별도 검토 PASS). 후속: 사건 꺼내기, `device.safe`의 넘침, 경미 여섯 | N n1 | S2-N15 merged(adb6b5e). S2-N15f merged(7779a3b) | 판정은 `S2-C\decisions.md` 48절 |
