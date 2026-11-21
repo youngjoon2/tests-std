@@ -5,15 +5,15 @@
 use hbs_schema::{ClockName, Origin};
 use serde_json::value::RawValue;
 
-use crate::common::{Known, Received, WireError};
+use crate::common::{Known, RawJson, Received, WireError};
 use crate::device::{
     ArgValue, Body, Close, Credit, DataValue, DeviceOpen, DeviceOpened, EVENT_ITEMS_MAX, Empty,
     Endpoint, ErrorData, ErrorKind, ErrorObject, Event, EventItem, Initialize, Initialized, Invoke,
-    Invoked, Log, LogLevel, Mark, Marked, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone,
-    SafePlan, SafePlanEntry, SafePlanStored, SimAdvance, SimAdvanced, Subscribe, Subscribed,
-    Through, ValueKind, ValueOut,
+    Invoked, Log, LogLevel, Mark, Marked, OpenMode, Outcome, PeerInfo, ReceivedEvent, ReceivedItem,
+    Safe, SafeChannel, SafeDone, SafePlan, SafePlanEntry, SafePlanStored, SimAdvance, SimAdvanced,
+    Subscribe, Subscribed, Through, ValueKind, ValueOut,
 };
-use crate::json::{self, Fields, Kind, Node, Object};
+use crate::json::{self, Fields, Found, Kind, Node, Object};
 use crate::time::{read_interval, write_interval};
 
 /// How one body, or one object inside it, is written and read.
@@ -767,36 +767,99 @@ impl Shape for Event {
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        let subscription = fields.string("subscription")?;
-        let seq = fields.u64("seq")?;
-        let items = fields.req("items")?;
-        if items.items("items")?.len() > EVENT_ITEMS_MAX {
-            return Err(WireError::WrongType { field: "items" });
+        let (event, kept) = read_event(fields)?;
+        for item in kept {
+            fields.adopt(item.found);
         }
-        let items = fields.each(items, "items", &mut EventItem::read)?;
-        let ns = fields
-            .opt("through_ns")
-            .map(|node| node.u64("through_ns"))
-            .transpose()?;
-        let clock = fields
-            .opt("clock")
-            .map(|node| known_of(node, "clock", ClockName::parse))
-            .transpose()?;
-        // The watermark and its clock come together (B15), as the time members of a record
-        // line and their clock do (`hbs_wire.md` 8).
-        let through = match (ns, clock) {
-            (Some(ns), Some(clock)) => Some(Through { ns, clock }),
-            (None, None) => None,
-            (Some(_), None) => return Err(WireError::Missing { field: "clock" }),
-            (None, Some(_)) => return Err(WireError::WrongType { field: "clock" }),
-        };
-        Ok(Event {
-            subscription,
-            seq,
-            items,
-            through,
-        })
+        Ok(event)
     }
+}
+
+/// What a `device.event` holds of each item besides the item: its text as received and the
+/// unknown members inside it.
+struct Kept {
+    text: RawJson,
+    found: Found,
+}
+
+/// Reads a `device.event` body with each item's own unknown members kept apart from the
+/// message's ([`Fields::apart`]): [`Event`]'s reading takes them back as the body's, and
+/// [`event_received`] gives them with their item.
+fn read_event(fields: &mut Fields<'_, '_>) -> Result<(Event, Vec<Kept>), WireError> {
+    let subscription = fields.string("subscription")?;
+    let seq = fields.u64("seq")?;
+    let items = fields.req("items")?;
+    if items.items("items")?.len() > EVENT_ITEMS_MAX {
+        return Err(WireError::WrongType { field: "items" });
+    }
+    let (items, kept): (Vec<EventItem>, Vec<Kept>) = fields
+        .apart(items, "items", &mut EventItem::read)?
+        .into_iter()
+        .map(|item| {
+            (
+                item.value,
+                Kept {
+                    text: item.text,
+                    found: item.found,
+                },
+            )
+        })
+        .unzip();
+    let ns = fields
+        .opt("through_ns")
+        .map(|node| node.u64("through_ns"))
+        .transpose()?;
+    let clock = fields
+        .opt("clock")
+        .map(|node| known_of(node, "clock", ClockName::parse))
+        .transpose()?;
+    // The watermark and its clock come together (B15), as the time members of a record line
+    // and their clock do (`hbs_wire.md` 8).
+    let through = match (ns, clock) {
+        (Some(ns), Some(clock)) => Some(Through { ns, clock }),
+        (None, None) => None,
+        (Some(_), None) => return Err(WireError::Missing { field: "clock" }),
+        (None, Some(_)) => return Err(WireError::WrongType { field: "clock" }),
+    };
+    let event = Event {
+        subscription,
+        seq,
+        items,
+        through,
+    };
+    Ok((event, kept))
+}
+
+/// `device.event` params as the host receives them (`hbs_wire.md` 23): the body as
+/// [`Event`] reads it, each item with its text and its own unknown members, and the unknown
+/// members outside every item. Which member an unknown one is inside is told by the reading,
+/// not by its path.
+pub(crate) fn event_received(raw: &RawValue) -> Result<ReceivedEvent, WireError> {
+    let node = json::read(raw.get())?;
+    let mut fields = Fields::root(&node)?;
+    let (event, kept) = read_event(&mut fields)?;
+    let Event {
+        subscription,
+        seq,
+        items,
+        through,
+    } = event;
+    let items = items
+        .into_iter()
+        .zip(kept)
+        .map(|(item, kept)| ReceivedItem {
+            item,
+            text: kept.text,
+            unknown_fields: kept.found.paths(),
+        })
+        .collect();
+    Ok(ReceivedEvent {
+        subscription,
+        seq,
+        items,
+        through,
+        unknown_fields: fields.finish(),
+    })
 }
 
 impl Shape for Log {

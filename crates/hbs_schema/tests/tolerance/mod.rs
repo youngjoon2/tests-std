@@ -334,6 +334,104 @@ fn size(value: &Decimal) -> Decimal {
     decimal(value.mantissa().abs(), value.scale())
 }
 
+/// Whether `center +- tolerance` has bounds by the rules of 4.7, taken in their order: the
+/// amount `t` (rules 1 to 3: the tolerance in the unit of the centre, or the size of the centre
+/// times the ratio in its base unit), a tolerance or a `t` below zero (4), then the two ends
+/// (5). `Err` is the refusal of the first rule that does not hold: what a refusal of `bounds`
+/// other than `ToleranceBelowZero` and `RatioOfTemperature` must be, so that a refusal stands
+/// only where its cause does (the stage-wide review's tests-4). The ends are not built here;
+/// the properties look at them.
+fn the_rules(center: &Quantity, tolerance: &Quantity) -> Result<(), QuantityError> {
+    let amount = if tolerance.unit.dimension == center.unit.dimension {
+        tolerance.convert(&center.unit)?.value
+    } else if tolerance.unit.dimension == Dimension::Ratio {
+        if center.unit.dimension == Dimension::Temperature {
+            return Err(QuantityError::RatioOfTemperature);
+        }
+        size(&center.value)
+            .checked_mul(&tolerance.to_base()?)
+            .map_err(QuantityError::Number)?
+    } else {
+        return Err(QuantityError::DimensionMismatch {
+            left: center.unit.dimension.clone(),
+            right: tolerance.unit.dimension.clone(),
+        });
+    };
+    if tolerance.value.mantissa() < 0 || amount.mantissa() < 0 {
+        return Err(QuantityError::ToleranceBelowZero);
+    }
+    center
+        .value
+        .checked_sub(&amount)
+        .and_then(|_| center.value.checked_add(&amount))
+        .map(drop)
+        .map_err(QuantityError::Number)
+}
+
+/// The rules hold for the cases of the contract's table, so the refusals the properties
+/// compare with them are the contract's: each row of 4.7's table, its refusal or none.
+#[test]
+fn the_rules_of_the_contract_give_the_refusals_of_its_table() {
+    let rows = [
+        (volts(12, 0), volts(5, 1), Ok(())),
+        (volts(-12, 0), percent(5, 0), Ok(())),
+        (percent(50, 0), percent(1, 0), Ok(())),
+        (
+            volts(12, 0),
+            amps(1, 0),
+            Err(QuantityError::DimensionMismatch {
+                left: Dimension::Voltage,
+                right: Dimension::Current,
+            }),
+        ),
+        (
+            celsius(20, 0),
+            quantity(1, 0, "K"),
+            Err(QuantityError::TemperatureScales {
+                left: "K".to_owned(),
+                right: "degC".to_owned(),
+            }),
+        ),
+        (
+            celsius(20, 0),
+            percent(5, 0),
+            Err(QuantityError::RatioOfTemperature),
+        ),
+        (
+            quantity(1, 0, "min"),
+            seconds(1, 0),
+            Err(QuantityError::Number(DecimalError::Inexact)),
+        ),
+        (
+            volts(12, 0),
+            percent(-5, 0),
+            Err(QuantityError::ToleranceBelowZero),
+        ),
+        (
+            volts(i128::MAX, 0),
+            volts(1, 0),
+            Err(QuantityError::Number(DecimalError::Overflow)),
+        ),
+        (
+            volts(1, 30),
+            quantity(1, 0, "ppm"),
+            Err(QuantityError::Number(DecimalError::TooPrecise)),
+        ),
+    ];
+    for (center, tolerance, expected) in rows {
+        assert_eq!(
+            the_rules(&center, &tolerance),
+            expected.clone(),
+            "{center} +- {tolerance}"
+        );
+        assert_eq!(
+            bounds(center.clone(), tolerance.clone()).map(drop),
+            expected,
+            "{center} +- {tolerance}"
+        );
+    }
+}
+
 fn product_units_of(dimension: Dimension) -> Vec<Unit> {
     UnitTable::product()
         .units()
@@ -353,13 +451,25 @@ fn product_units_of(dimension: Dimension) -> Vec<Unit> {
 /// ends are. In the base unit, by `compare`, it is the same number, but there it may not be
 /// held: the number of the distance in the base unit is at the scale of the ends or above, and
 /// at that scale it may leave `i128` (4.4, `to_base`). That `Overflow` is taken only when the
-/// tolerance in the base unit, brought to the scale of the ends, leaves `i128` too.
+/// tolerance in the base unit, brought to the scale of the ends, leaves `i128` too. A pair
+/// without bounds is taken only when the rules refuse it with the same error ([`the_rules`]).
 fn the_distance_to_each_end_is_the_tolerance(
     center: &Quantity,
     tolerance: &Quantity,
 ) -> Result<(), TestCaseError> {
-    let Ok((low, high)) = bounds(center.clone(), tolerance.clone()) else {
-        return Ok(());
+    let (low, high) = match bounds(center.clone(), tolerance.clone()) {
+        Ok(ends) => ends,
+        // A refusal stands only where the rules give it (the stage-wide review's tests-4).
+        Err(error) => {
+            prop_assert_eq!(
+                Err(error),
+                the_rules(center, tolerance),
+                "{} +- {}",
+                center,
+                tolerance
+            );
+            return Ok(());
+        }
     };
     prop_assert_eq!(&low.unit, &center.unit);
     prop_assert_eq!(&high.unit, &center.unit);
@@ -460,7 +570,8 @@ proptest! {
     /// Whatever the signs and units: the ends of a result are in the unit of the centre, the
     /// first is not above the centre and the centre not above the second, the centre is in
     /// the middle, a tolerance below zero never has a result, and a ratio of a temperature
-    /// never has one either.
+    /// never has one either. A result and every other refusal are those of the rules of 4.7
+    /// ([`the_rules`]): a refusal whose cause does not stand is not taken.
     #[test]
     fn the_ends_are_ordered_around_the_centre_in_its_unit(
         center in moderate(),
@@ -486,6 +597,9 @@ proptest! {
                 prop_assert_eq!(below.cmp_value(&above), Ordering::Equal);
                 prop_assert!(tolerance.value.mantissa() >= 0);
                 prop_assert!(!ratio_of_temperature);
+                // Bounds only where the rules find them: an amount that is not exact is not
+                // rounded into a result.
+                prop_assert_eq!(the_rules(&center, &tolerance), Ok(()));
             }
             Err(QuantityError::ToleranceBelowZero) => {
                 // The units of the product table have factors above zero, so only the sign
@@ -496,7 +610,18 @@ proptest! {
             Err(QuantityError::RatioOfTemperature) => {
                 prop_assert!(ratio_of_temperature);
             }
-            Err(_) => {}
+            // Any other refusal (an `Overflow` of the amount or of an end, an inexact or too
+            // precise number) stands only where the rules give it: not for a pair whose amount
+            // and ends the rules find.
+            Err(error) => {
+                prop_assert_eq!(
+                    Err(error),
+                    the_rules(&center, &tolerance),
+                    "{} +- {}",
+                    center,
+                    tolerance
+                );
+            }
         }
         if tolerance.value.mantissa() < 0 {
             prop_assert!(bounds(center, tolerance).is_err());

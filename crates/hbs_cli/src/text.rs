@@ -189,7 +189,7 @@ pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> Stri
 /// written above the message.
 pub(crate) fn decode(path: &Path, errors: usize) -> String {
     format!(
-        "hbs: {}: 내용을 쓸 수 없다(오류 진단 {errors}개, 위에 적었다)",
+        "hbs: {}: 내용을 쓸 수 없다(문제 진단 {errors}개, 위에 적었다)",
         path.display()
     )
 }
@@ -358,6 +358,13 @@ pub(crate) fn no_tests() -> &'static str {
     "hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다"
 }
 
+/// The line of a run whose selection (`--test`, `--tag`) chose no test of a plan that has tests
+/// (`hbs_cli.md` 8.5, the stage-wide review's contract problem 4). Not a refusal: the run goes on
+/// and runs nothing (exit code 3), and this line says why.
+pub(crate) fn nothing_selected() -> &'static str {
+    "hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다"
+}
+
 /// An error reply to `device.close` or `shutdown`: the spelling of its kind and its `detail`.
 pub(crate) fn closing_error(kind: &str, detail: Option<&str>) -> String {
     match detail {
@@ -522,7 +529,7 @@ pub(crate) fn output(detail: &str) -> String {
 /// A file `format` refused (`HasErrors`); its `errors` error diagnostics were written above.
 pub(crate) fn fmt_refused(path: &Path, errors: usize) -> String {
     format!(
-        "hbs: {}: 정리하지 않았다(오류 진단 {errors}개, 위에 적었다)",
+        "hbs: {}: 정리하지 않았다(문제 진단 {errors}개, 위에 적었다)",
         path.display()
     )
 }
@@ -647,7 +654,7 @@ mod tests {
         );
         assert_eq!(
             decode(Path::new(r"duts\board_a.dut.toml"), 2),
-            r"hbs: duts\board_a.dut.toml: 내용을 쓸 수 없다(오류 진단 2개, 위에 적었다)"
+            r"hbs: duts\board_a.dut.toml: 내용을 쓸 수 없다(문제 진단 2개, 위에 적었다)"
         );
     }
 
@@ -965,6 +972,10 @@ mod tests {
         );
         assert_eq!(no_tests(), "hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다");
         assert_eq!(
+            nothing_selected(),
+            "hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다"
+        );
+        assert_eq!(
             closing_error("rejected", Some("no such device")),
             "hbs: 끝내는 요청에 오류 답: rejected no such device"
         );
@@ -1054,7 +1065,7 @@ mod tests {
         let path = Path::new(r"C:\프로젝트 폴더\tests\a b.hbt");
         assert_eq!(
             fmt_refused(path, 2),
-            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 정리하지 않았다(오류 진단 2개, 위에 적었다)"
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 정리하지 않았다(문제 진단 2개, 위에 적었다)"
         );
         assert_eq!(
             changed_on_disk(path),

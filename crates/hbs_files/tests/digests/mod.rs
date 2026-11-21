@@ -1,10 +1,32 @@
-//! `digest`, `registry_digest` and `run_input_digest` (plan 3.11). Every expected value was
-//! computed with two independent tools (`sha256sum` and `Get-FileHash -Algorithm SHA256`) over
-//! the text written in the comment above it; the description document lists the commands.
+//! `digest`, `registry_digest` and the run input digest of a stage-1 input (plan 3.11). Every
+//! expected value was computed with two independent tools (`sha256sum` and `Get-FileHash
+//! -Algorithm SHA256`) over the text written in the comment above it; the description document
+//! lists the commands.
+//!
+//! The run input digest of a stage-1 input (one profile file; no import, procedure file or
+//! listed profile) is `run_inputs_digest` (`hbs_files.md` 29.3), which `hbs_cli` calls for every
+//! run. These cases were written for the stage-1 function `run_input_digest`, which computed only
+//! that case and had no product caller left after S2-N16b; package S2-RF-N removed it and moved
+//! the cases here onto the one function, with the same hand-computed values (the stage-1 input
+//! gives the stage-1 text byte for byte, 29.3).
 
-use hbs_files::{digest, registry_digest, run_input_digest};
+use hbs_files::{RunInputs, digest, registry_digest, run_inputs_digest};
 use hbs_schema::Digest;
 use hbs_schema::fixtures::{digest as fake, type_id};
+
+/// The run input digest of a stage-1 input: these test files, this one profile file, the model
+/// when there is one, and the registry digest; no import, procedure file or listed profile.
+fn stage_one(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, registry: &Digest) -> Digest {
+    run_inputs_digest(&RunInputs {
+        tests,
+        dut: std::slice::from_ref(dut),
+        sim,
+        imports: &[],
+        procedure: None,
+        listed: &[],
+        registry,
+    })
+}
 
 fn expected(text: &str) -> Digest {
     Digest::new(text).unwrap_or_else(|| panic!("`{text}` is not a digest"))
@@ -78,9 +100,9 @@ fn registry_digest_changes_with_a_file_digest() {
 /// `test sha256:<64 a>`, `test sha256:<64 b>`, `dut sha256:<64 c>`, `sim sha256:<64 d>`,
 /// `registry sha256:<64 e>`, each with a line feed.
 #[test]
-fn run_input_digest_is_the_digest_of_the_lines_in_this_order() {
+fn the_stage_one_run_input_digest_is_the_digest_of_the_lines_in_this_order() {
     assert_eq!(
-        run_input_digest(
+        stage_one(
             &[fake('a'), fake('b')],
             &fake('c'),
             Some(&fake('d')),
@@ -92,18 +114,18 @@ fn run_input_digest_is_the_digest_of_the_lines_in_this_order() {
 
 /// Without a model there is no `sim` line (not an empty one).
 #[test]
-fn run_input_digest_without_a_model_has_no_sim_line() {
+fn the_stage_one_run_input_digest_without_a_model_has_no_sim_line() {
     assert_eq!(
-        run_input_digest(&[fake('a'), fake('b')], &fake('c'), None, &fake('e')),
+        stage_one(&[fake('a'), fake('b')], &fake('c'), None, &fake('e')),
         expected("sha256:8b4d655674f53b247052da3b6c226ecb1d27df3243b76937c4cdc2c306630a4e")
     );
 }
 
 /// The test files are hashed in the order given (the command-line order), not sorted.
 #[test]
-fn run_input_digest_keeps_the_order_of_the_test_files() {
+fn the_stage_one_run_input_digest_keeps_the_order_of_the_test_files() {
     assert_eq!(
-        run_input_digest(
+        stage_one(
             &[fake('b'), fake('a')],
             &fake('c'),
             Some(&fake('d')),
@@ -115,24 +137,24 @@ fn run_input_digest_keeps_the_order_of_the_test_files() {
 
 /// `dut sha256:<64 c>`, `registry sha256:<64 e>`.
 #[test]
-fn run_input_digest_of_no_test_file_starts_at_the_dut_line() {
+fn the_stage_one_run_input_digest_of_no_test_file_starts_at_the_dut_line() {
     assert_eq!(
-        run_input_digest(&[], &fake('c'), None, &fake('e')),
+        stage_one(&[], &fake('c'), None, &fake('e')),
         expected("sha256:3acd743f5732c349937459da53140bae7e2bd6e86268bdf327bf3397759dfa2a")
     );
 }
 
 /// Every input is part of the digest.
 #[test]
-fn run_input_digest_changes_with_each_input() {
-    let base = run_input_digest(&[fake('a')], &fake('c'), Some(&fake('d')), &fake('e'));
+fn the_stage_one_run_input_digest_changes_with_each_input() {
+    let base = stage_one(&[fake('a')], &fake('c'), Some(&fake('d')), &fake('e'));
     let changed = [
-        run_input_digest(&[fake('f')], &fake('c'), Some(&fake('d')), &fake('e')),
-        run_input_digest(&[fake('a')], &fake('f'), Some(&fake('d')), &fake('e')),
-        run_input_digest(&[fake('a')], &fake('c'), Some(&fake('f')), &fake('e')),
-        run_input_digest(&[fake('a')], &fake('c'), Some(&fake('d')), &fake('f')),
-        run_input_digest(&[fake('a')], &fake('c'), None, &fake('e')),
-        run_input_digest(
+        stage_one(&[fake('f')], &fake('c'), Some(&fake('d')), &fake('e')),
+        stage_one(&[fake('a')], &fake('f'), Some(&fake('d')), &fake('e')),
+        stage_one(&[fake('a')], &fake('c'), Some(&fake('f')), &fake('e')),
+        stage_one(&[fake('a')], &fake('c'), Some(&fake('d')), &fake('f')),
+        stage_one(&[fake('a')], &fake('c'), None, &fake('e')),
+        stage_one(
             &[fake('a'), fake('a')],
             &fake('c'),
             Some(&fake('d')),

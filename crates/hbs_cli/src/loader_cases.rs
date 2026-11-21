@@ -518,7 +518,7 @@ fn a_project_file_that_does_not_decode_stops_the_load() {
     assert_eq!(
         load.err.last(),
         Some(&format!(
-            "hbs: {shown}: 내용을 쓸 수 없다(오류 진단 1개, 위에 적었다)"
+            "hbs: {shown}: 내용을 쓸 수 없다(문제 진단 1개, 위에 적었다)"
         ))
     );
 }
@@ -1464,7 +1464,7 @@ fn a_load_that_stops_writes_what_it_read_then_its_message() {
     assert_eq!(
         load.err[n - 1],
         format!(
-            "hbs: {}: 내용을 쓸 수 없다(오류 진단 1개, 위에 적었다)",
+            "hbs: {}: 내용을 쓸 수 없다(문제 진단 1개, 위에 적었다)",
             model.display()
         )
     );

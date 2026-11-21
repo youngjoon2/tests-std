@@ -3,7 +3,8 @@
 //! `ecu_a`.
 
 use hbs_engine::{CallReply, ExchangeOutcome, Input};
-use hbs_schema::{Nanos, TimeSpan};
+use hbs_record::{EventBody, ScopeKind};
+use hbs_schema::{Nanos, TimeSpan, Verdict};
 
 use super::{Case, assert_lines, between};
 use crate::harness::{Hooked, detail, point};
@@ -95,6 +96,87 @@ test Two
         "leave file_teardown file/teardown ran_to_end @0",
     ];
     assert_lines(&part, &expected);
+}
+
+/// `scope_*` (S3, `hbs_record.md` 16.5 reading 2 and 14 row 42): a file `setup` and a file
+/// `teardown` that each begin with a `call` leave and enter at the part's own path (`file/setup`,
+/// `file/teardown`) with the line of that call, and the call's `enter` stands one segment inside
+/// it, so the record folds. The `boot.hbt` of design 14 is such a file (its setup begins with
+/// `call power_up`); package S2-RF-N row r2 found it by running that example. Catches: the file
+/// scope given the first node's step as it stands (`file/setup/call:4`), whose record the fold
+/// refuses at the call's `enter`; a fix of the setup that leaves the teardown as it was.
+#[test]
+fn a_file_part_that_begins_with_a_call_stands_at_the_path_of_the_part() {
+    let text = "\
+uses supply main
+
+setup
+  call power psu=main
+
+teardown
+  call down psu=main
+
+group power
+  param psu supply
+  psu.set voltage=12V limit=2A
+  psu.on
+
+group down
+  param psu supply
+  psu.off
+
+test One
+  expect main.output == on
+";
+    let run = Case::ecu(&[text]).run();
+    let scopes: Vec<String> = run
+        .lines
+        .iter()
+        .filter(|line| matches!(line, EventBody::Enter(_) | EventBody::Leave(_)))
+        .map(super::describe)
+        .collect();
+    assert_lines(
+        &scopes,
+        &[
+            "enter file_setup file/setup - @0",
+            "enter call file/setup/call:4 power @0",
+            "leave call file/setup/call:4 ran_to_end @0",
+            "leave file_setup file/setup ran_to_end @0",
+            "enter test file/test:1 One @0",
+            "leave test file/test:1 ran_to_end @0",
+            "enter file_teardown file/teardown - @0",
+            "enter call file/teardown/call:7 down @0",
+            "leave call file/teardown/call:7 ran_to_end @0",
+            "leave file_teardown file/teardown ran_to_end @0",
+        ],
+    );
+    let file_lines: Vec<u32> = run
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::Enter(enter)
+                if matches!(enter.scope, ScopeKind::FileSetup | ScopeKind::FileTeardown) =>
+            {
+                Some(enter.step.line)
+            }
+            EventBody::Leave(leave)
+                if matches!(leave.scope, ScopeKind::FileSetup | ScopeKind::FileTeardown) =>
+            {
+                Some(leave.step.line)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(file_lines, [4, 4, 7, 7]);
+    let folded = crate::lines::folded(&run.lines);
+    assert_eq!(folded.tests.len(), 1);
+    assert_eq!(folded.tests[0].verdict, Verdict::Pass, "{folded:?}");
+    assert_eq!(folded.files.len(), 1);
+    let file = &folded.files[0];
+    assert!(
+        !file.setup_failed && !file.cleanup_failed && !file.engine_released,
+        "{folded:?}"
+    );
 }
 
 /// `scope_*` (S4): a test that `needs` a feature the run's profile lacks is skipped with its

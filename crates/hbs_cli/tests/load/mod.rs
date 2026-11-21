@@ -410,7 +410,7 @@ fn a_profile_that_does_not_decode_follows_its_diagnostics() {
     assert_eq!(
         *message,
         format!(
-            "hbs: {}: 내용을 쓸 수 없다(오류 진단 {errors}개, 위에 적었다)",
+            "hbs: {}: 내용을 쓸 수 없다(문제 진단 {errors}개, 위에 적었다)",
             dut.display()
         )
     );

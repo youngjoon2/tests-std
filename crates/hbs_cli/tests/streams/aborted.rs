@@ -14,22 +14,24 @@
 //!   `main.on` until it got the credit of the failed message (V4), sends another message of the
 //!   stream meanwhile, and answers only after its credit too. The journal shows both credits
 //!   before `device.safe`; the second message reaches no record.
-//! - The same with the answer never coming, and a short `sim_reply`: the line that the
-//!   outstanding request got no answer, no safing request, and every opened channel unknown.
 //! - The same with the connection ending after the credit instead of the answer: the closing
 //!   line with the end's reason, no request after it, every opened channel unknown (S2-C
 //!   decisions 51, F8 (c)).
 //!
+//! Every case here is driven by events (the peer's lines, its credit, its end), none by the
+//! passing of a limit (TS-14). The answer that never comes within `sim_reply` is the unit test
+//! `session::aborted::an_outstanding_exchange_that_is_not_answered_stops_the_safing`, which
+//! makes only that stall reach a limit (the stage-wide review's tests-5).
+//!
 //! The slips these catch: the failed message's credit not given back (the peer would never
 //! answer), a message of the abort path handed to the engine or recorded, or not given its
 //! credit; the outstanding answer not awaited (`device.safe` would be written first) or handed to
-//! the engine; the safing in another order; a request written after the outstanding one went
-//! unanswered; the channels' end states left unsaid; the attachment's text that of the run
-//! folder (an internal fault); and an exit code other than 4.
+//! the engine; the safing in another order; a request written after the connection ended; the
+//! channels' end states left unsaid; the attachment's text that of the run folder (an internal
+//! fault); and an exit code other than 4.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use hbs_cli::{CliError, HostLimits, InputRef, Install, run};
 use hbs_engine::RunTarget;
@@ -38,7 +40,6 @@ use hbs_plan::Selection;
 use hbs_record::ExitCode;
 use hbs_record::fixtures::TEXT_RUN_S3_CYCLE;
 use hbs_run_store::StoreError;
-use hbs_testkit::peer::journal_path;
 
 use super::{Project, S3_CYCLE, S3_CYCLE_RUN, copy_project, journal, run_reference, sent};
 use crate::load::USER_NOT_READ;
@@ -307,37 +308,6 @@ fn the_credit_is_given_back_and_the_outstanding_answer_awaited_before_the_safing
             format!("hbs: 기록이 미완이다: {}", ran.folder.display()),
         ]
     );
-}
-
-#[test]
-fn an_outstanding_request_that_is_not_answered_stops_the_safing() {
-    if supervised("streams::aborted::an_outstanding_request_that_is_not_answered_stops_the_safing")
-    {
-        return;
-    }
-    let (start, credit) = until_the_message();
-    let script = [start, credit, "! hold\n".to_owned()].concat();
-    let limits = HostLimits {
-        sim_reply: Duration::from_millis(1500),
-        reap: Duration::from_secs(30),
-    };
-    let ran = aborted(&script, &limits);
-    assert_stopped(&ran);
-    // The credit, then nothing: no `device.safe`.
-    assert_eq!(journal(&ran.install), sent(&script));
-    assert_eq!(
-        ran.said,
-        [
-            USER_NOT_READ.to_owned(),
-            "hbs: 실행을 멈추는 중에 걸린 요청에 1500 ms 안에 답이 없다. 안전화 요청을 보내지 않았다"
-                .to_owned(),
-            "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
-            "hbs: 끝 상태 bus 채널 twin: 알 수 없음".to_owned(),
-            attachment_line(),
-            format!("hbs: 기록이 미완이다: {}", ran.folder.display()),
-        ]
-    );
-    assert!(journal_path(&ran.install.join("hbs-sim.exe")).is_file());
 }
 
 /// F8 (c) (S2-C decisions 51; `hbs_cli.md` 21.3 "중단 길" item 4, its second branch): the peer

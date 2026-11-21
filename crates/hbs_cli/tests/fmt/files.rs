@@ -140,7 +140,7 @@ fn assert_refused(path: &Path, stderr: &[u8]) {
     assert_eq!(
         refused,
         &format!(
-            "hbs: {}: 정리하지 않았다(오류 진단 1개, 위에 적었다)",
+            "hbs: {}: 정리하지 않았다(문제 진단 1개, 위에 적었다)",
             path.display()
         )
     );
@@ -540,7 +540,7 @@ fn a_refused_file_says_its_warning_and_its_error_and_counts_the_error() {
         assert_eq!(
             refused,
             &format!(
-                "hbs: {}: 정리하지 않았다(오류 진단 1개, 위에 적었다)",
+                "hbs: {}: 정리하지 않았다(문제 진단 1개, 위에 적었다)",
                 path.display()
             )
         );

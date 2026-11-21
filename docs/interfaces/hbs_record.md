@@ -88,7 +88,7 @@ impl LimitRefusal { pub fn rule(&self) -> LimitRule; }
     ArgUnfit(Vec<UnfitArg>) }                                                                  // S2-N14(결정 47의 C9): ArgUnfit
 pub struct UnfitArg { pub from: String, pub got: LineValue }                                   // S2-N14(결정 47의 C9)
 pub struct RegionNote { pub from: String, pub range: AddressRange }                            // 29c(j0)
-pub enum ImageCause { NoEntry, Missing, Unreadable }                                           // 29c(j0), + Copy
+pub enum ImageCause { NoEntry, Missing, Unreadable, NoSegments }                               // 29c(j0), + Copy. NoSegments: 꾸러미 S2-RF-N 행 r1
 pub struct IdentityNote { pub check: u32, pub field: Name, pub expected: Vec<LineValue>, pub got: LineValue }   // 29c(j0)
 pub enum IdentityCause { ReadFailed, ReadRejected, ReadRefused, ReadNotSent, ReadUnknown, FieldMissing, NotKnown,
     OriginWeak, ValueUnreadable }                                                              // 29c(j0), + Copy. 29c(수정): ReadRefused
@@ -260,7 +260,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `LineOutcome` | `done device_rejected adapter_rejected failed unknown not_sent` |
 | `ActionOutcome` | 위의 여섯과 `refused` |
 | `RefusalError` | `limit_refused limit_unbound precondition_unverified effect_refused group_not_offered outside_region image_unavailable identity_mismatch identity_unverified arg_unfit`(`group_not_offered`부터 다섯은 행 j0, 마지막 하나는 꾸러미 S2-N14 수정 회차: 꾸러미 S2-C 결정 47절의 C9, 18.1절) |
-| `ImageCause` | `no_entry missing unreadable`(행 j0) |
+| `ImageCause` | `no_entry missing unreadable no_segments`(앞의 셋은 행 j0, `no_segments`는 꾸러미 S2-RF-N 행 r1: 읽었고 구간이 하나도 없는 이미지, `hbs_engine.md` 16.11절의 5. 단계 전체 검토의 safety-1) |
 | `IdentityCause` | `read_failed read_rejected read_refused read_not_sent read_unknown field_missing not_known origin_weak value_unreadable`(행 j0. `read_refused`는 수정 회차) |
 | `SafeNothing`의 `reason` | `position none_declared`(행 j0. 라벨에 위치 이름을 싣는 갈래가 있어 `as_str`만 있다) |
 | `LimitRule` | `above_max negative incomparable` |

@@ -1206,6 +1206,9 @@ mod aborted {
     //!   and `shutdown` (20.7, `hbs_engine.md` 16.12). The slips it catches: the safing in open
     //!   order (or in reverse), `safe_order` read for the close, a role safed twice or left out,
     //!   a request after `shutdown`.
+    //! - The credit a stopped run owes, refused before it is written (21.3, the abort path item
+    //!   4), driven on [`Host::abort`] once the connection ended: nothing more is sent, and each
+    //!   opened channel's end state is said unknown. Its slips are on it.
 
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1214,14 +1217,14 @@ mod aborted {
 
     use hbs_catalog::{DeviceType, Registry, decode_type};
     use hbs_engine::{EngineError, RunTarget};
-    use hbs_record::ExitCode;
-    use hbs_rpc::Message;
+    use hbs_record::{ExitCode, StreamRef};
+    use hbs_rpc::{Message, wait_until};
     use hbs_run_store::{StoreError, create_run, read_run};
     use hbs_schema::{Name, Source, UnitTable};
     use hbs_testkit::peer::{journal_path, script_path};
     use hbs_wire::device::mask_transcript_line;
 
-    use super::{Host, Launch, Phase, run};
+    use super::{Host, Launch, Phase, Stop, Stopped, run};
     use crate::error::CliError;
     use crate::limits::HostLimits;
     use crate::link::{Answer, Link};
@@ -1480,6 +1483,198 @@ effect = \"energize\"
         assert_eq!(
             said.lines().collect::<Vec<_>>(),
             [
+                format!(
+                    "hbs: {}: 쓰지 못했다: locked",
+                    folder.join("run.jsonl").display()
+                ),
+                format!("hbs: 기록이 미완이다: {}", folder.display()),
+            ]
+        );
+    }
+
+    /// The exchange a stopped run left outstanding gets no answer within `sim_reply` (21.3, the
+    /// abort path item 4, its first branch): the line that it got none, no request after it
+    /// (no `device.safe`, `device.close` or `shutdown`: the journal ends with the held request),
+    /// every opened channel's end state said unknown in the order of the stored safe plan, and
+    /// the failure said last. The peer greets, opens `main` and `ign`, and holds the open of
+    /// `uart`. Only that stall reaches the limit, and without waiting on real time: the steps
+    /// before it run under a limit of 30 s they do not reach, and the held exchange is awaited
+    /// under a limit of zero, which has passed when it is looked at (TS-14; the stage-wide
+    /// review's tests-5, which this replaces the two process tests of 1.5 s with). Mutations
+    /// caught: the safing going on after the stall (`device.safe` would be in the journal), the
+    /// stall's line left out or another one said, a channel's unknown end state not said or
+    /// said in open order.
+    #[test]
+    fn an_outstanding_exchange_that_is_not_answered_stops_the_safing() {
+        if supervised(
+            "session::aborted::an_outstanding_exchange_that_is_not_answered_stops_the_safing",
+        ) {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        let pair: Vec<&str> = PAIR.lines().collect();
+        let open_ign = line_with(PAIR, "> ", "\"rpc:3\"");
+        assert_eq!(open_ign.matches("ign").count(), 2, "{open_ign}");
+        let open_uart = renumbered(&open_ign.replace("ign", "uart"), 4);
+        let script = [pair[..7].join("\n"), open_uart, "! hold\n".to_owned()].join("\n");
+        let sim = peer(&case, &script);
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        let folder = store.folder().to_path_buf();
+        let mut err = Vec::new();
+        let stalled = HostLimits {
+            sim_reply: Duration::ZERO,
+            reap: Duration::from_secs(30),
+        };
+        let mut host = Host {
+            store,
+            err: &mut err,
+            limits: stalled,
+        };
+        let limits = limits();
+        let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
+        let started = link.initialize(PAIR_MANIFEST, "9.8.7-test");
+        let Answer::Reply(greeting) = host.settled(&mut link, started, Phase::NotRunning) else {
+            panic!("no greeting");
+        };
+        reply::initialized(&greeting, PAIR_MANIFEST).unwrap();
+        let units = UnitTable::product();
+        for (role, kind) in [
+            ("main", declared("supply@1", true)),
+            ("ign", declared("relay@1", true)),
+        ] {
+            let role = Name::new(role).unwrap();
+            let started = link.open(&role);
+            let Answer::Reply(message) = host.settled(&mut link, started, Phase::NotRunning) else {
+                panic!("no reply to the open of {}", role.as_str());
+            };
+            let opened = reply::opened(&message, &kind, &units).unwrap();
+            link.keep(role, opened);
+        }
+        let Ok(held) = link.open(&Name::new("uart").unwrap()) else {
+            panic!("the open of uart was not written");
+        };
+        link.limit_replies(stalled.sim_reply);
+        let error = StoreError::Write {
+            path: folder.join("run.jsonl"),
+            detail: "locked".to_owned(),
+        };
+        let safe_order = [Name::new("ign").unwrap(), Name::new("main").unwrap()];
+        let stop = Stop(Box::new(Stopped {
+            failure: host.record_failure(error.clone()),
+            credit: None,
+            pending: Some(held),
+        }));
+        let returned = host.abort(link, stop, &safe_order);
+        drop(host);
+
+        assert_eq!(returned, CliError::Store(error));
+        let (received, sent) = journal(&sim, &script);
+        assert_eq!(received, sent);
+        assert_eq!(
+            received.len(),
+            4,
+            "the greeting, the two opens and the held one: {received:?}"
+        );
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(
+            said.lines().collect::<Vec<_>>(),
+            [
+                "hbs: 실행을 멈추는 중에 걸린 요청에 0 ms 안에 답이 없다. 안전화 요청을 보내지 않았다"
+                    .to_owned(),
+                "hbs: 끝 상태 ign 채널 1: 알 수 없음".to_owned(),
+                "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
+                format!(
+                    "hbs: {}: 쓰지 못했다: locked",
+                    folder.join("run.jsonl").display()
+                ),
+                format!("hbs: 기록이 미완이다: {}", folder.display()),
+            ]
+        );
+    }
+
+    /// Safety-3 of the stage-wide review (`hbs_cli.md` 21.3, the abort path item 4): a run that
+    /// stops owing the credit of a received `device.event` gives it back first; when that
+    /// `device.credit` is refused before it is written (the connection ended: the peer greets,
+    /// opens `main` and `ign` and exits, and the test waits on the connection's termination
+    /// signal, an event), the line of ending is said once, no request is sent after it (no
+    /// `device.safe`, `device.close` or `shutdown`: the journal holds the greeting and the
+    /// opens only), every opened channel's end state is said unknown in the order of the
+    /// stored safe plan, and the failure is said last. Mutations caught: the refused credit
+    /// that leaves the safing going (`device.safe` would be tried on the ended connection and
+    /// the line of ending said again for it), the line of ending dropped, a channel's unknown
+    /// end state not said.
+    #[test]
+    fn a_credit_refused_on_the_abort_path_sends_nothing_more() {
+        if supervised("session::aborted::a_credit_refused_on_the_abort_path_sends_nothing_more") {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        let pair: Vec<&str> = PAIR.lines().collect();
+        let script = pair[..7].join("\n") + "\n! exit 0\n";
+        let sim = peer(&case, &script);
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        let folder = store.folder().to_path_buf();
+        let mut err = Vec::new();
+        let mut host = Host {
+            store,
+            err: &mut err,
+            limits: limits(),
+        };
+        let limits = limits();
+        let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
+        let started = link.initialize(PAIR_MANIFEST, "9.8.7-test");
+        let Answer::Reply(greeting) = host.settled(&mut link, started, Phase::NotRunning) else {
+            panic!("no greeting");
+        };
+        reply::initialized(&greeting, PAIR_MANIFEST).unwrap();
+        let units = UnitTable::product();
+        for (role, kind) in [
+            ("main", declared("supply@1", true)),
+            ("ign", declared("relay@1", true)),
+        ] {
+            let role = Name::new(role).unwrap();
+            let started = link.open(&role);
+            let Answer::Reply(message) = host.settled(&mut link, started, Phase::NotRunning) else {
+                panic!("no reply to the open of {}", role.as_str());
+            };
+            let opened = reply::opened(&message, &kind, &units).unwrap();
+            link.keep(role, opened);
+        }
+        link.streams.add("u1".to_owned(), StreamRef(1), None);
+        let mut ended = link.termination();
+        assert!(wait_until(&mut ended, limits.sim_reply).is_ok());
+        let error = StoreError::Write {
+            path: folder.join("run.jsonl"),
+            detail: "locked".to_owned(),
+        };
+        let safe_order = [Name::new("ign").unwrap(), Name::new("main").unwrap()];
+        let stop = Stop(Box::new(Stopped {
+            failure: host.record_failure(error.clone()),
+            credit: Some("u1".to_owned()),
+            pending: None,
+        }));
+        let returned = host.abort(link, stop, &safe_order);
+        drop(host);
+
+        assert_eq!(returned, CliError::Store(error));
+        let (received, sent) = journal(&sim, &script);
+        assert_eq!(received, sent);
+        assert_eq!(
+            received.len(),
+            3,
+            "the greeting and the two opens: {received:?}"
+        );
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(
+            said.lines().collect::<Vec<_>>(),
+            [
+                "hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: 출력이 닫혔다".to_owned(),
+                "hbs: 끝 상태 ign 채널 1: 알 수 없음".to_owned(),
+                "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
                 format!(
                     "hbs: {}: 쓰지 못했다: locked",
                     folder.join("run.jsonl").display()

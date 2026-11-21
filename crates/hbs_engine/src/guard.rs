@@ -485,9 +485,11 @@ pub(crate) fn admit(
 /// Step 5 of section 16.11: every `address` argument, and every segment of every `image`
 /// argument, lies wholly inside one of the role's flash regions. An image argument names the
 /// first `[image]` entry of the profile whose written path is the value, and that entry's fact
-/// of the run must be `Present`. `writes` are what the address and image arguments write to,
-/// their values of their declared types ([`declared_values`]): an argument of another type
-/// writes nothing a region bounds.
+/// of the run must be `Present` with at least one segment (`no_segments` otherwise: a check
+/// over no segment shows nothing inside, fail-closed). A role without regions holds no
+/// address and no segment, so every such argument is refused. `writes` are what the address
+/// and image arguments write to, their values of their declared types ([`declared_values`]):
+/// an argument of another type writes nothing a region bounds.
 fn regions(ask: &Ask<'_>, writes: &[Write<'_>]) -> Result<(), Refusal> {
     let regions: &[AddressRange] = ask
         .dut
@@ -540,6 +542,12 @@ fn regions(ask: &Ask<'_>, writes: &[Write<'_>]) -> Result<(), Refusal> {
                     // A missing file, and an entry the run holds no fact for: not present.
                     _ => return unavailable(Some(entry.name.clone()), ImageCause::Missing),
                 };
+                // An image without a segment shows nothing inside a region: the check does not
+                // pass by having nothing to hold (fail-closed). A load of it may still write
+                // (erase) what the declarations do not say.
+                if segments.is_empty() {
+                    return unavailable(Some(entry.name.clone()), ImageCause::NoSegments);
+                }
                 for segment in segments {
                     if !inside(segment) {
                         outside.push(RegionNote {
@@ -804,11 +812,26 @@ pub(crate) enum Identity {
         check: u32,
         cause: IdentityCause,
     },
+    /// The profile declares conditions the run did not bind, or a bound condition was not
+    /// read: nothing showed the identity, so it is not verified (fail-closed, section 16.11
+    /// step 7). `Engine::new` binds every condition of a plan that holds a call that needs the
+    /// identity, so a run does not meet this.
+    Unbound,
 }
 
 /// Sorts every condition into match, mismatch or "could not show", and answers in this order:
-/// any mismatch, else anything that could not show, else verified.
-pub(crate) fn identity(checks: &[IdentityCheck], reads: &[IdentityRead]) -> Identity {
+/// any mismatch, else anything that could not show, else verified. `declared` is the number of
+/// the profile's `[identify]` conditions: an identity of fewer bound conditions, or of fewer
+/// reads than conditions, is [`Identity::Unbound`], never verified (an empty list of
+/// conditions shows no match).
+pub(crate) fn identity(
+    declared: usize,
+    checks: &[IdentityCheck],
+    reads: &[IdentityRead],
+) -> Identity {
+    if declared == 0 || checks.len() != declared || reads.len() != checks.len() {
+        return Identity::Unbound;
+    }
     let mut unverified = None;
     for (index, (check, read)) in checks.iter().zip(reads).enumerate() {
         let place = u32::try_from(index + 1).unwrap_or(u32::MAX);
@@ -923,4 +946,73 @@ fn hold(value: &Value, limit_kind: &Name, limit: &Limit, from: String) -> Held {
 /// Where a read-back value comes from: `<role>.<reading>.<field>`.
 fn field_source(role: &Name, reading: &Name, field: &Name) -> String {
     format!("{}.{}.{}", role.as_str(), reading.as_str(), field.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    //! The answer of the identity over what was bound and read (section 16.11 step 7, the
+    //! stage-wide review's safety-2). A run cannot reach these through `Engine::new`, which
+    //! binds every condition of a plan that holds a call needing the identity; they pin that
+    //! the guard itself is fail-closed. Mutations caught: an empty list of conditions read as
+    //! verified (the `zip` of nothing), a profile's conditions left unbound read as verified,
+    //! a bound condition without its read read as verified.
+
+    use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, Value};
+    use hbs_script::CompareOp;
+
+    use super::{Identity, IdentityCheck, IdentityRead, identity};
+    use crate::port::{CallReply, Observed};
+    use crate::value::Test;
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
+    }
+
+    /// `probe.read32 == 7`, bound.
+    fn check() -> IdentityCheck {
+        IdentityCheck {
+            role: name("probe"),
+            reading: name("read32"),
+            field: name("read32"),
+            args: Vec::new(),
+            test: Test::Compare {
+                op: CompareOp::Eq,
+                value: Value::Int(7),
+            },
+            origin: Origin::Measured,
+            not_known: Vec::new(),
+        }
+    }
+
+    /// The read of `check` that answered `7` with the declared origin.
+    fn holds() -> IdentityRead {
+        IdentityRead::Answered(CallReply::Done {
+            values: vec![Observed {
+                name: name("read32"),
+                value: Value::Int(7),
+                origin: Origin::Measured,
+                t: TimeInterval {
+                    earliest: Some(Nanos(0)),
+                    latest: Nanos(0),
+                },
+                clock: ClockName::Virtual,
+            }],
+        })
+    }
+
+    #[test]
+    fn an_identity_over_conditions_not_bound_or_not_read_is_not_verified() {
+        assert!(matches!(identity(1, &[], &[]), Identity::Unbound));
+        assert!(matches!(identity(0, &[], &[]), Identity::Unbound));
+        assert!(matches!(
+            identity(2, &[check()], &[holds()]),
+            Identity::Unbound
+        ));
+        assert!(matches!(identity(1, &[check()], &[]), Identity::Unbound));
+        // Every declared condition bound and read, and holding: verified.
+        assert!(matches!(
+            identity(1, &[check()], &[holds()]),
+            Identity::Verified
+        ));
+    }
 }

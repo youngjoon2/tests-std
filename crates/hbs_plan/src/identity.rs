@@ -1,0 +1,191 @@
+//! The profile's `[identify]` against a plan (description document, 6.2 and 6.4;
+//! `hbs_engine.md` 16.11 step 7 and "조건의 묶음"): which calls of a plan the guard reads the
+//! run's identity before, and each condition bound to a level reading of a role of the plan.
+//!
+//! Preflight and the engine's fit use these two and no other rule, so the conditions a run
+//! reads are the ones preflight held and a condition that does not bind is a refusal of
+//! preflight before anything is opened, not an error of the engine after the simulator started.
+
+use hbs_catalog::{DeviceType, ReadingClass, Registry, SafeLookup};
+use hbs_schema::{EffectClass, Name, Origin, Quantity, Spanned, UnitTable, Value, ValueType};
+use hbs_script::{Condition, ConditionTest, Operand, ValueExpr};
+
+use crate::node::{Invoke, PlanTestExpr, PlanValue};
+use crate::plan::{Plan, PlanRole};
+use crate::value::literal;
+
+/// One condition of the profile's `[identify]` bound to the plan (`hbs_engine.md` 16.11
+/// "조건의 묶음"): the level reading of a role of the plan it reads, with its arguments, the
+/// field, the test with its values bound to the field's type, and what the reading declares of
+/// the field's values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdentityCheck {
+    pub role: Name,
+    pub reading: Name,
+    pub field: Name,
+    /// The arguments the condition writes, in its order, then every parameter of the reading
+    /// it does not write that declares a default, with that default, in declared order (the
+    /// rule of a line's arguments, 3.4).
+    pub args: Vec<(Name, Value)>,
+    /// The test with every value written ([`PlanValue::Literal`]), bound to the field's type.
+    pub test: PlanTestExpr,
+    /// The origin the reading declares: only that origin shows a match.
+    pub origin: Origin,
+    /// The words of the field that mean "not known".
+    pub not_known: Vec<Name>,
+}
+
+/// The type of the plan's role `role` in `registry`, with the role.
+fn role_of<'r, 'p>(
+    plan: &'p Plan,
+    registry: &'r Registry,
+    role: &Name,
+) -> Option<(&'p PlanRole, &'r DeviceType)> {
+    let planned = plan.roles().iter().find(|planned| planned.role == *role)?;
+    Some((planned, registry.type_by_id(&planned.type_id)?))
+}
+
+/// Whether the guard reads the run's identity before the call `invoke` of a line of `plan`, or
+/// before the release of the holding it takes (`hbs_engine.md` 16.11 step 7, 16.10 H2): its verb
+/// is `destructive` for the role (`DeviceType::effect_of` with the role's position), or it is a
+/// verb of a state pair that is not the role's safe verb and the role's safe verb, which the
+/// scope's end calls through the guard to release that holding, is `destructive` for the role.
+/// A call of a role the plan does not bind, or of a type `registry` does not hold, reads none.
+pub fn needs_identity(plan: &Plan, registry: &Registry, invoke: &Invoke) -> bool {
+    let Some((planned, kind)) = role_of(plan, registry, &invoke.role) else {
+        return false;
+    };
+    let position = planned.position.as_ref();
+    let destructive =
+        |verb: &Name| kind.effect_of(verb, position) == Some(EffectClass::Destructive);
+    if destructive(&invoke.verb) {
+        return true;
+    }
+    let SafeLookup::Reach(state) = kind.safe_for(position) else {
+        return false;
+    };
+    let holds = kind
+        .verb(&invoke.verb)
+        .is_some_and(|verb| verb.pair.is_some() && verb.name != state.verb);
+    holds && destructive(&state.verb)
+}
+
+/// The condition bound to the plan (`hbs_engine.md` 16.11 "조건의 묶음"), or `None` when it does
+/// not bind: its left side is a level reading of a role of `plan` whose type `registry` holds,
+/// its field is the one it names, or the reading's default field, or the reading's one field,
+/// every argument it writes is a parameter of the reading and binds to that parameter's type,
+/// every required parameter it does not write declares a default, and its test is one of a
+/// level (not "it happens") whose values bind to the field's type. A value binds as a line's
+/// written value binds (3.3, `value::literal`); `contains` and `matches` take a text.
+pub fn identity_check(
+    condition: &Condition,
+    plan: &Plan,
+    registry: &Registry,
+) -> Option<IdentityCheck> {
+    let Operand::Reading {
+        role,
+        reading,
+        field,
+        args,
+    } = &condition.left
+    else {
+        return None;
+    };
+    let (_, kind) = role_of(plan, registry, &role.value)?;
+    let declared = kind.reading(&reading.value)?;
+    if declared.class != ReadingClass::Level {
+        return None;
+    }
+    let field = match (
+        field,
+        declared.default_field.as_ref(),
+        declared.fields.as_slice(),
+    ) {
+        (Some(field), _, _) => field.value.clone(),
+        (None, Some(default), _) => default.clone(),
+        (None, None, [single]) => single.name.clone(),
+        _ => return None,
+    };
+    let field_decl = declared
+        .fields
+        .iter()
+        .find(|candidate| candidate.name == field)?;
+    let units = registry.units();
+    let mut bound: Vec<(Name, Value)> = Vec::new();
+    for argument in args {
+        let param = declared
+            .params
+            .iter()
+            .find(|param| param.name == argument.name.value)?;
+        if bound.iter().any(|(name, _)| *name == param.name) {
+            return None;
+        }
+        let value = literal(&argument.value, &param.value_type, units).ok()?;
+        bound.push((param.name.clone(), value));
+    }
+    for param in &declared.params {
+        if bound.iter().any(|(name, _)| *name == param.name) {
+            continue;
+        }
+        match &param.default {
+            Some(default) => bound.push((param.name.clone(), default.clone())),
+            None if param.required => return None,
+            None => {}
+        }
+    }
+    let test = test_of(&condition.test, &field_decl.value_type, units)?;
+    Some(IdentityCheck {
+        role: role.value.clone(),
+        reading: reading.value.clone(),
+        field,
+        args: bound,
+        test,
+        origin: declared.origin,
+        not_known: field_decl.not_known.clone(),
+    })
+}
+
+/// The test of a condition with its values bound to the field's type `declared`: `OP value`,
+/// `OP center +- tolerance` (the tolerance a quantity of the table), `in low .. high`,
+/// `contains TEXT`, `matches PATTERN`. `None` for "it happens", a form this version does not
+/// know, and a value that does not bind.
+fn test_of(
+    written: &ConditionTest,
+    declared: &ValueType,
+    units: &UnitTable,
+) -> Option<PlanTestExpr> {
+    let one = |value: &Spanned<ValueExpr>, declared: &ValueType| {
+        literal(value, declared, units).ok().map(PlanValue::Literal)
+    };
+    match written {
+        ConditionTest::Compare { op, value } => match &value.value {
+            ValueExpr::Toleranced { center, tolerance } => {
+                let ValueExpr::Quantity { number, unit } = &tolerance.value else {
+                    return None;
+                };
+                let unit = units.lookup(&unit.value)?;
+                Some(PlanTestExpr::Near {
+                    op: op.value,
+                    center: one(center.as_ref(), declared)?,
+                    tolerance: PlanValue::Literal(Value::Quantity(Quantity {
+                        value: *number,
+                        unit: unit.clone(),
+                    })),
+                })
+            }
+            _ => Some(PlanTestExpr::Compare {
+                op: op.value,
+                value: one(value, declared)?,
+            }),
+        },
+        ConditionTest::InRange { low, high } => Some(PlanTestExpr::InRange {
+            low: one(low, declared)?,
+            high: one(high, declared)?,
+        }),
+        ConditionTest::Contains(value) => {
+            Some(PlanTestExpr::Contains(one(value, &ValueType::Text)?))
+        }
+        ConditionTest::Matches(value) => Some(PlanTestExpr::Matches(one(value, &ValueType::Text)?)),
+        _ => None,
+    }
+}

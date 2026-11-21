@@ -489,3 +489,215 @@ fn the_selection_chooses_by_title_or_id_and_by_tag_with_skipped_tests() {
     assert_eq!(chosen(&["First"], &["slow"]), Vec::<usize>::new());
     assert_eq!(chosen(&["Nothing"], &[]), Vec::<usize>::new());
 }
+
+/// The profile's image `app` read with no segment (an Intel HEX of an end record only, an ELF
+/// without a loadable segment of file size above zero).
+fn no_segments() -> ImageFact {
+    ImageFact {
+        name: name("app"),
+        state: ImageState::Present {
+            digest: digest('1'),
+            segments: Vec::new(),
+        },
+    }
+}
+
+/// Safety-1 of the stage-wide review (6.2, `hbs_engine.md` 16.11 step 5): an image the plan
+/// loads that was read and has no segment is `ImageNoSegments` about the image, on a role with
+/// flash regions and on one without: the region check does not pass by having nothing to look
+/// at (fail-closed). A role without regions and an image with a segment is
+/// `ImageOutsideRegions`. Mutations caught: the region check over the segments taken alone
+/// (`all` of none is true), the empty image named outside the regions.
+#[test]
+fn an_image_without_a_segment_does_not_pass_the_region_check() {
+    let profile = dut_ecu_a();
+    let planned = Planned::of(FLASH, &profile);
+    let runnable = planned.runnable();
+    let registry = std_registry();
+    let said = |images: &[ImageFact], profile: &DutProfile| {
+        let answer = simulated(&runnable, &registry, profile, None, images);
+        planned
+            .said(&answer.refusals)
+            .into_iter()
+            .map(|(kind, subject, line)| (kind, subject.to_owned(), line))
+            .collect::<Vec<_>>()
+    };
+    let app = |kind| vec![(kind, "app".to_owned(), None)];
+    assert_eq!(
+        said(&[no_segments()], &profile),
+        app(PreflightKind::ImageNoSegments)
+    );
+    let mut regionless = dut_ecu_a();
+    for role in &mut regionless.roles {
+        role.flash_regions.clear();
+    }
+    assert_eq!(
+        said(&[no_segments()], &regionless),
+        app(PreflightKind::ImageNoSegments)
+    );
+    assert_eq!(
+        said(
+            &[present(0x0800_0000, 0x0800_1000, digest('1'))],
+            &regionless
+        ),
+        app(PreflightKind::ImageOutsideRegions)
+    );
+    assert_eq!(PreflightKind::ImageNoSegments.as_str(), "image-no-segments");
+}
+
+fn condition(text: &str) -> hbs_script::Condition {
+    match hbs_script::parse_condition(text) {
+        Ok(condition) => condition,
+        Err(error) => panic!("{text}: {error:?}"),
+    }
+}
+
+/// E2e-1 of the stage-wide review (6.2; `hbs_engine.md` 16.11 "조건의 묶음"): when a line makes
+/// a call the guard reads the identity before (`probe.load`, `destructive`), every condition
+/// of `[identify]` binds by the engine's rule, else `IdentifyUnbound` about its place
+/// `identify.check[<n>]`, without a line, in the profile's order: a parameter the reading does
+/// not declare (`adr`), an event reading (`main.trip == ocp`), a role the plan does not bind
+/// (`uart`), a value of another type than the field's (`3` for the state word). The condition
+/// that binds is not refused, and `identity_refusals` on the plan gives the same refusals. A
+/// plan without such a call refuses none, as the engine binds none then. Mutations caught: no
+/// binding in preflight (the refusals missing), the conditions bound whether or not a call
+/// needs them, a parameter, a class or a role not looked at, a place counted from 0.
+#[test]
+fn every_identify_condition_binds_when_a_call_needs_the_identity() {
+    let mut profile = dut_ecu_a();
+    profile.identify = vec![
+        condition("probe.read32 adr=0x1FFF0000 == 0xEC0A0001"),
+        condition("probe.read32 addr=0x1FFF0000 == 0xEC0A0001"),
+        condition("main.trip == ocp"),
+        condition("uart.state == open"),
+        condition("probe.state == 3"),
+    ];
+    let planned = Planned::of(FLASH, &profile);
+    let images = [present(0x0800_0000, 0x0800_1000, digest('1'))];
+    let registry = std_registry();
+    let answer = simulated(&planned.runnable(), &registry, &profile, None, &images);
+    let unbound = |places: &[usize]| {
+        places
+            .iter()
+            .map(|place| {
+                (
+                    PreflightKind::IdentifyUnbound,
+                    format!("identify.check[{place}]"),
+                    None,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let said: Vec<_> = planned
+        .said(&answer.refusals)
+        .into_iter()
+        .map(|(kind, subject, line)| (kind, subject.to_owned(), line))
+        .collect();
+    assert_eq!(said, unbound(&[1, 3, 4, 5]));
+    assert_eq!(
+        hbs_plan::identity_refusals(&planned.plan, &registry, &profile),
+        answer.refusals
+    );
+    assert_eq!(PreflightKind::IdentifyUnbound.as_str(), "identify-unbound");
+
+    let quiet = Planned::of(
+        "uses supply main\nuses debugger probe\ntest T\n  main.set voltage=12V limit=2A\n  probe.connect\n",
+        &profile,
+    );
+    let answer = simulated(&quiet.runnable(), &registry, &profile, None, &[]);
+    assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+    assert!(hbs_plan::identity_refusals(&quiet.plan, &registry, &profile).is_empty());
+}
+
+/// `std` with `edit` applied to every type.
+fn std_edited(edit: impl Fn(&mut DeviceType)) -> Registry {
+    let types: Vec<DeviceType> = std_registry()
+        .types()
+        .iter()
+        .cloned()
+        .map(|mut kind| {
+            edit(&mut kind);
+            kind
+        })
+        .collect();
+    match Registry::new(types, UnitTable::product()) {
+        Ok(registry) => registry,
+        Err(error) => panic!("{error:?}"),
+    }
+}
+
+/// E2e-4 of the stage-wide review (6.2, `hbs_engine.md` 16.29): preflight needs the twin
+/// entries of what the engine calls and of nothing else. A verb's `confirmed_by` reading is not
+/// read by the engine (the debugger's `state` for `connect`, the twin without its entry: no
+/// refusal). The readings of `[identify]` are read only before a call that needs the identity
+/// (the twin without `read32`: no refusal for `probe.connect`, `cannot-simulate probe.read32`
+/// once the plan loads an image). A role's safe verb that reads a reading before it is called
+/// (`off` reading `current`, made so here) is called by the scope's end to release the holding
+/// `on` takes: its reading needs an entry then, not when nothing takes the holding. Mutations
+/// caught: `confirmed_by` required again, the identity readings required whatever the plan
+/// calls, the release's `requires_fresh` not looked at, or looked at for a verb that takes no
+/// holding.
+#[test]
+fn preflight_needs_the_entries_of_what_the_engine_calls_and_no_other() {
+    let profile = dut_ecu_a();
+    let without = |kind_name: &'static str, reading: &'static str| {
+        std_edited(move |kind| {
+            if kind.id.name.as_str() == kind_name
+                && let Some(twin) = &mut kind.twin
+            {
+                twin.readings
+                    .retain(|entry| entry.reading.as_str() != reading);
+            }
+        })
+    };
+    let connect = Planned::of("uses debugger probe\ntest T\n  probe.connect\n", &profile);
+    let answer = simulated(
+        &connect.runnable(),
+        &without("debugger", "state"),
+        &profile,
+        None,
+        &[],
+    );
+    assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+
+    let no_read32 = without("debugger", "read32");
+    let answer = simulated(&connect.runnable(), &no_read32, &profile, None, &[]);
+    assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+    let flash = Planned::of(FLASH, &profile);
+    let images = [present(0x0800_0000, 0x0800_1000, digest('1'))];
+    let answer = simulated(&flash.runnable(), &no_read32, &profile, None, &images);
+    assert_eq!(
+        flash.said(&answer.refusals),
+        [(PreflightKind::CannotSimulate, "probe.read32", None)]
+    );
+
+    let fresh_off = std_edited(|kind| {
+        if kind.id.name.as_str() != "supply" {
+            return;
+        }
+        for verb in &mut kind.verbs {
+            if verb.name.as_str() == "off" {
+                verb.requires_fresh = vec![name("current")];
+            }
+        }
+        if let Some(twin) = &mut kind.twin {
+            twin.readings
+                .retain(|entry| entry.reading.as_str() != "current");
+        }
+    });
+    let held = Planned::of(
+        "uses supply main\ntest T\n  main.set voltage=12V limit=2A\n  main.on\n",
+        &profile,
+    );
+    let answer = simulated(&held.runnable(), &fresh_off, &profile, None, &[]);
+    assert_eq!(
+        held.said(&answer.refusals),
+        [(PreflightKind::CannotSimulate, "main.current", None)]
+    );
+    let set = Planned::of(
+        "uses supply main\ntest T\n  main.set voltage=12V limit=2A\n",
+        &profile,
+    );
+    let answer = simulated(&set.runnable(), &fresh_off, &profile, None, &[]);
+    assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+}

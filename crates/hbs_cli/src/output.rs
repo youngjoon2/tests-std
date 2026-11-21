@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use hbs_record::{EndState, RunResult, TestResult};
+use hbs_record::{EndState, FileResult, InputKind, InputRef, RunResult, TestResult};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
 
 /// The stage label of a result's source.
@@ -73,10 +73,13 @@ fn end_state(state: EndState) -> Option<&'static str> {
     }
 }
 
-/// The line of one test: the stage label, the verdict word and the words of a failed setup and
-/// a failed cleanup, in that order, and the title as written.
+/// The line of one test: the stage label, the verdict word and the words of a failed file
+/// setup, a failed setup and a failed cleanup, in that order, and the title as written.
 fn test_line(label: &str, test: &TestResult) -> String {
     let mut words = verdict(test.verdict);
+    if test.file_setup_failed {
+        words.push_str(", 파일 준비 실패");
+    }
     if test.setup_failed {
         words.push_str(", 준비 실패");
     }
@@ -86,16 +89,51 @@ fn test_line(label: &str, test: &TestResult) -> String {
     format!("[{label}] {words}: {}", test.title)
 }
 
+/// The line of one file scope whose setup or cleanup went wrong (`hbs_cli.md` 7.1, row 3):
+/// `[<stage>] 파일 <path>: <words>`, the words `파일 준비 실패` and `정리 실패` in that order.
+/// `None` for a file scope where nothing went wrong. The path is that of the first test input of
+/// the header with the scope's digest; a scope whose digest names no test input (a record this
+/// build did not write) is named by its digest, the name the record gives it.
+fn file_line(label: &str, file: &FileResult, inputs: &[InputRef]) -> Option<String> {
+    let words: Vec<&str> = [
+        (file.setup_failed, "파일 준비 실패"),
+        (file.cleanup_failed, "정리 실패"),
+    ]
+    .into_iter()
+    .filter_map(|(failed, word)| failed.then_some(word))
+    .collect();
+    if words.is_empty() {
+        return None;
+    }
+    let name = inputs
+        .iter()
+        .find(|input| input.kind == InputKind::Test && input.input == file.input)
+        .map_or(file.input.as_str(), |input| input.path.as_str());
+    Some(format!("[{label}] 파일 {name}: {}", words.join(", ")))
+}
+
 /// The result lines of a folded record, without their line ends: `DUT 모델 없음` when the run
-/// had no model, a line per test and per end state that is not confirmed in the fold's order,
-/// and last the run folder.
-pub(crate) fn lines(result: &RunResult, model: bool, folder: &Path) -> Vec<String> {
+/// had no model, a line per test, per file scope whose setup or cleanup went wrong (`inputs` is
+/// the header's, which names the test files) and per end state that is not confirmed, each in
+/// the fold's order, and last the run folder.
+pub(crate) fn lines(
+    result: &RunResult,
+    model: bool,
+    inputs: &[InputRef],
+    folder: &Path,
+) -> Vec<String> {
     let label = stage(result.source);
     let mut lines = Vec::new();
     if !model {
         lines.push(format!("[{label}] DUT 모델 없음"));
     }
     lines.extend(result.tests.iter().map(|test| test_line(label, test)));
+    lines.extend(
+        result
+            .files
+            .iter()
+            .filter_map(|file| file_line(label, file, inputs)),
+    );
     lines.extend(result.end_states.iter().filter_map(|end| {
         end_state(end.state).map(|word| {
             format!(
@@ -114,17 +152,25 @@ mod tests {
     //! The words of `hbs_cli.md` 7.1 and 7.2 for every verdict, reason and end state, written
     //! again by hand. The slip each catches: another word, a missing reason, a verdict without a
     //! check called passed, the setup and cleanup words in the other order, and a line for a
-    //! confirmed end state.
+    //! confirmed end state. And the words of the file scope (S2-RF-N row r2, the stage-wide
+    //! review's honesty-1): a failed file setup on the lines of its tests, and a line for each
+    //! file scope whose setup or cleanup went wrong, named by its test file's path.
 
     use std::path::Path;
 
-    use hbs_record::{EndState, EndStateResult, RunResult, TestResult};
+    use hbs_record::{
+        EndState, EndStateResult, FileResult, InputKind, InputRef, RunResult, TestResult,
+    };
     use hbs_schema::{
         Digest, InconclusiveReason, Name, NotEvaluatedReason, ScopeSeg, SkipReason, Source,
         StepRef, Verdict,
     };
 
     use super::lines;
+
+    fn fake(letter: char) -> Digest {
+        Digest::new(&format!("sha256:{}", letter.to_string().repeat(64))).unwrap()
+    }
 
     fn test(verdict: Verdict, setup_failed: bool, cleanup_failed: bool) -> TestResult {
         TestResult {
@@ -219,6 +265,7 @@ mod tests {
             let shown = lines(
                 &result(Source::Simulated, vec![test(verdict, false, false)], vec![]),
                 true,
+                &[],
                 folder,
             );
             assert_eq!(
@@ -244,6 +291,7 @@ mod tests {
                 vec![],
             ),
             true,
+            &[],
             Path::new("f"),
         );
         assert_eq!(
@@ -270,6 +318,7 @@ mod tests {
                 ],
             ),
             false,
+            &[],
             Path::new("f"),
         );
         assert_eq!(
@@ -281,6 +330,87 @@ mod tests {
                 "[벤치 실행] 끝 상태 main 채널 1: 실패",
                 "[벤치 실행] 끝 상태 main 채널 1: 알 수 없음",
                 "기록: f",
+            ]
+        );
+    }
+    /// A test that did not run because its file's setup failed: `파일 준비 실패` after the
+    /// verdict word, before the test's own setup and cleanup words. Slips: the word missing (the
+    /// line reads as an error of the body), another word, another place.
+    #[test]
+    fn a_failed_file_setup_follows_the_verdict_word_of_each_test_it_kept_from_running() {
+        let mut kept = test(Verdict::Error, false, false);
+        kept.file_setup_failed = true;
+        let mut all = test(Verdict::Error, true, true);
+        all.file_setup_failed = true;
+        let shown = lines(
+            &result(Source::Simulated, vec![kept, all], vec![]),
+            true,
+            &[],
+            Path::new("f"),
+        );
+        assert_eq!(
+            shown[..2],
+            [
+                "[시뮬레이션 실행] 오류, 파일 준비 실패: 전원 켜기",
+                "[시뮬레이션 실행] 오류, 파일 준비 실패, 준비 실패, 정리 실패: 전원 켜기",
+            ]
+        );
+    }
+
+    /// A line per file scope whose setup or cleanup went wrong, after the tests and before the
+    /// end states, in the fold's order: the path of the first test input with its digest, and a
+    /// scope whose digest names no test input by that digest. A scope where nothing went wrong
+    /// (an engine release that ended `done` included) has no line. Slips: a cleanup failure of
+    /// the file scope that no line shows (the run reads as clean), a line for a clean scope, the
+    /// path of a profile with the same digest, the two words in the other order, the lines
+    /// elsewhere.
+    #[test]
+    fn a_file_scope_that_went_wrong_has_its_line_after_the_tests() {
+        let file = |letter, setup_failed, cleanup_failed, engine_released| FileResult {
+            input: fake(letter),
+            setup_failed,
+            cleanup_failed,
+            engine_released,
+        };
+        let input = |kind, path: &str, letter| InputRef {
+            kind,
+            path: path.to_owned(),
+            input: fake(letter),
+        };
+        let mut run = result(
+            Source::Simulated,
+            vec![test(Verdict::Pass, false, false)],
+            vec![EndState::Confirmed, EndState::Unknown],
+        );
+        run.files = vec![
+            file('a', false, true, false),
+            file('b', true, false, false),
+            file('c', false, false, true),
+            file('d', true, true, false),
+            file('e', false, true, true),
+        ];
+        let inputs = [
+            input(InputKind::Dut, r"duts\같은 바이트.dut.toml", 'a'),
+            input(InputKind::Test, r"tests\a b.hbt", 'a'),
+            input(InputKind::Test, r"tests\두번째.hbt", 'a'),
+            input(InputKind::Test, r"C:\시험\b.hbt", 'b'),
+            input(InputKind::Test, r"tests\c.hbt", 'c'),
+            input(InputKind::Test, r"tests\d.hbt", 'd'),
+        ];
+        let shown = lines(&run, true, &inputs, Path::new("f"));
+        assert_eq!(
+            shown,
+            [
+                "[시뮬레이션 실행] 통과: 전원 켜기".to_owned(),
+                r"[시뮬레이션 실행] 파일 tests\a b.hbt: 정리 실패".to_owned(),
+                r"[시뮬레이션 실행] 파일 C:\시험\b.hbt: 파일 준비 실패".to_owned(),
+                r"[시뮬레이션 실행] 파일 tests\d.hbt: 파일 준비 실패, 정리 실패".to_owned(),
+                format!(
+                    "[시뮬레이션 실행] 파일 sha256:{}: 정리 실패",
+                    "e".repeat(64)
+                ),
+                "[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음".to_owned(),
+                "기록: f".to_owned(),
             ]
         );
     }

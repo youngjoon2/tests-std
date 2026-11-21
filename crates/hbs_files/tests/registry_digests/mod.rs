@@ -10,9 +10,7 @@ use hbs_catalog::fixtures::{
     digest_std_console, digest_std_debugger, digest_std_manifest, digest_std_pack, digest_std_raw,
     digest_std_registry, digest_std_relay, digest_std_supply, std_pack_entry, std_snapshot,
 };
-use hbs_files::{
-    RunInputs, digest, pack_digest, registry_content_digest, run_input_digest, run_inputs_digest,
-};
+use hbs_files::{RunInputs, digest, pack_digest, registry_content_digest, run_inputs_digest};
 use hbs_schema::fixtures::{digest as fake, type_name};
 use hbs_schema::{Digest, TypeName};
 
@@ -113,12 +111,13 @@ fn the_run_input_lines_come_in_their_order_each_list_as_given() {
 }
 
 /// A stage-1 input (one profile file, nothing new) gives the stage-1 text: the values of
-/// `hbs_files.md` 12 for `run_input_digest`, and `run_input_digest` is that special case.
+/// `hbs_files.md` 12, with and without a model. (The stage-1 function that computed only this
+/// case was removed by package S2-RF-N; its own cases are in `tests/digests/` on this function.)
 #[test]
 fn a_stage_one_input_gives_the_stage_one_digest() {
     let [a, b, c, d, e, ..] = sample();
     let with_model = RunInputs {
-        tests: &[a.clone(), b.clone()],
+        tests: &[a, b],
         dut: std::slice::from_ref(&c),
         sim: Some(&d),
         imports: &[],
@@ -126,11 +125,9 @@ fn a_stage_one_input_gives_the_stage_one_digest() {
         listed: &[],
         registry: &e,
     };
-    let value = expected("sha256:6767e96b6acbe52bd6771e1a9525536c8cd93d99c6d4ba4eb46e615d05cba870");
-    assert_eq!(run_inputs_digest(&with_model), value);
     assert_eq!(
-        run_input_digest(&[a.clone(), b.clone()], &c, Some(&d), &e),
-        value
+        run_inputs_digest(&with_model),
+        expected("sha256:6767e96b6acbe52bd6771e1a9525536c8cd93d99c6d4ba4eb46e615d05cba870")
     );
     let without_model = RunInputs {
         sim: None,
@@ -139,10 +136,6 @@ fn a_stage_one_input_gives_the_stage_one_digest() {
     assert_eq!(
         run_inputs_digest(&without_model),
         expected("sha256:8b4d655674f53b247052da3b6c226ecb1d27df3243b76937c4cdc2c306630a4e")
-    );
-    assert_eq!(
-        run_input_digest(&[a, b], &c, None, &e),
-        run_inputs_digest(&without_model)
     );
 }
 

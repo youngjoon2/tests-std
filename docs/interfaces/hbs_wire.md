@@ -1,6 +1,6 @@
 # 접점 18: 프로토콜 묶음 A와 가상 시간 규약 (`hbs_wire`), 계약 29b와 29c의 저장 부분이 넓힘
 
-계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(`hbs_record::LineValue`), 머리의 선택과 이미지 해시, `as`의 `path`와 `role`을 더했다(18절). 꾸러미 S2-C3 행 j0이 기록 줄의 새 꼴과 시뮬레이터의 단위 입력을 더했다(19절). 꾸러미 S2-C3 행 j2가 묶음 B의 기준 대화록과 메시지 변형 줄을 썼다(20절). 꾸러미 S2-C3 행 j3이 1단계 시나리오를 2단계의 적재와 팩으로 다시 낸 대화록 `a_<id>`를 썼다(21절). 구현 꾸러미 S2-N12가 그 넓힘의 본문을 채웠다(22절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`(1단계)와 `fixtures/s2/transcripts/`, `fixtures/s2/demo/transcripts/`(2단계)에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
+계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(`hbs_record::LineValue`), 머리의 선택과 이미지 해시, `as`의 `path`와 `role`을 더했다(18절). 꾸러미 S2-C3 행 j0이 기록 줄의 새 꼴과 시뮬레이터의 단위 입력을 더했다(19절). 꾸러미 S2-C3 행 j2가 묶음 B의 기준 대화록과 메시지 변형 줄을 썼다(20절). 꾸러미 S2-C3 행 j3이 1단계 시나리오를 2단계의 적재와 팩으로 다시 낸 대화록 `a_<id>`를 썼다(21절). 구현 꾸러미 S2-N12가 그 넓힘의 본문을 채웠다(22절). 꾸러미 S2-RF-N이 호스트가 받은 `device.event`의 항목을 받은 글과 함께 주는 표면을 더했다(23절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`(1단계)와 `fixtures/s2/transcripts/`, `fixtures/s2/demo/transcripts/`(2단계)에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
 
 - 크레이트: `hbs_wire`. IO 계층이다. `hbs_text`, `hbs_schema`, `hbs_record`에 의존한다. 외부 크레이트는 `serde`와 `serde_json`(기능 `preserve_order`, `raw_value`)이다. `hbs_rpc`에도 `hbs_engine`에도 의존하지 않는다(정책 결정 11): 타입 있는 본문을 원문 JSON으로 바꾸고 되돌릴 뿐이고, 호스트가 그 JSON을 `hbs_rpc`에 넘긴다.
 - 하는 일: 전송 필드 이름을 아는 유일한 곳이다(설계 11장 규칙 5). 묶음 A의 요청과 응답 본문, 묶음 B의 요청, 응답, 알림 본문, JSON-RPC 오류 객체, 기록 줄을 쓰고 읽는다. 받은 값을 선언된 타입에 대 본다. 기록의 단위 표를 그 기록 자기 머리에서 짓는다. 기준 파일과 견줄 때 가리는 자리를 가린다.
@@ -28,7 +28,7 @@
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Origin`, `ClockName`, `TimeInterval`, `Value`, `ValueType`, `UnitTable`, `UnitProblem`, `Rating`은 `hbs_schema`의 것, `Event`(`record` 모듈의 것)와 `Header`는 `hbs_record`의 것이다. `device::Event`는 묶음 B의 `device.event` 본문이다. `RawValue`는 `serde_json::value::RawValue`다. `// 29b`, `// 29c` 표시는 계약 29b와 29c의 저장 부분이 더하거나 바꾼 것이고(17절), `S2-N12` 표시는 그 꾸러미가 본문을 채우며 바꾼 것이다(22절).
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Origin`, `ClockName`, `TimeInterval`, `Value`, `ValueType`, `UnitTable`, `UnitProblem`, `Rating`은 `hbs_schema`의 것, `Event`(`record` 모듈의 것)와 `Header`는 `hbs_record`의 것이다. `device::Event`는 묶음 B의 `device.event` 본문이다. `RawValue`는 `serde_json::value::RawValue`다. `// 29b`, `// 29c` 표시는 계약 29b와 29c의 저장 부분이 더하거나 바꾼 것이고(17절), `S2-N12` 표시는 그 꾸러미가 본문을 채우며 바꾼 것이며, `S2-RF-N` 표시는 그 꾸러미가 더한 것이다(23절).
 
 ```rust
 pub const PROTOCOL: u32 = 1;
@@ -111,6 +111,11 @@ pub mod device {
     pub fn data_to_wire(value: &Value) -> Result<DataValue, WireError>;                         // 시뮬레이터
     pub fn ratings_from_wire(raw: &RawJson, units: &UnitTable) -> Result<Received<Vec<Rating>>, WireError>; // 호스트(17.3절)
     pub fn ratings_to_wire(ratings: &[Rating]) -> Result<RawJson, WireError>;                   // 시뮬레이터(17.3절)
+    // S2-RF-N: 호스트가 받은 `device.event`(23절)
+    pub struct ReceivedItem { pub item: EventItem, pub text: RawJson, pub unknown_fields: Vec<String> }
+    pub struct ReceivedEvent { pub subscription: String, pub seq: u64, pub items: Vec<ReceivedItem>,
+        pub through: Option<Through>, pub unknown_fields: Vec<String> }
+    pub fn event_from_wire(params: &RawValue) -> Result<ReceivedEvent, WireError>;               // 호스트(23절)
 }
 pub mod record {
     pub const MASKED_HEADER_FIELDS: [&str; 4] = ["tool.version", "run", "started_utc", "inputs[].path"];
@@ -301,6 +306,7 @@ pub mod record {
 10. 계약 29c의 저장 부분: 기록은 그 머리로 지은 단위 표로 쓰고 읽는다(8.1절). 같은 표로 쓴 줄은 같은 표로 같은 사건으로 읽힌다.
 11. 계약 29c(S2-C3): 기록 줄의 값은 그 줄이 쓴 것과 다른 값이 되지 않는다. 표에 없는 기호의 양은 쓴 그대로 지닌다(`UnknownUnit`, S2-N12. 그 전의 판은 `WrongType`으로 읽지 않았다). 어느 판도 그 양을 다른 단위나 낱말로 읽지 않는다.
 12. S2-N12: 한 값은 기록 줄, 묶음 A의 `values`와 `args`, 묶음 B의 `data`에서 한 철자다(4.1절). 다른 것은 읽을 때 수의 문법뿐이다.
+13. S2-RF-N: `event_from_wire`는 `Event`의 `Body::decode`가 읽는 것만 같은 값으로 읽고 같은 오류로 거절한다. 항목의 글은 받은 메시지의 그 원소 그대로이고, 모르는 멤버는 읽기가 찾은 자리(어느 항목 안, 또는 항목 밖)의 것이다(23절).
 
 ## 11. 호출자가 가정하면 안 되는 것
 
@@ -838,3 +844,19 @@ S2-N12의 별도 검토(`39e943d`)가 낸 결함 F1~F7과 계약의 문제 C1~C4
 - **거부된 읽기의 `detail`**(C2, 16절의 48). 본문대로다: 거부된 읽기는 거부된 동작과 같은 `error`와 그 멤버를 지니고, `effect_refused`이면 `detail` {`kind`}다(8절 "동작 줄의 결과", `hbs_record.md` 18.1절). 시험: `tests/record_answers/`의 `a_refused_read_is_read_and_written_with_its_refusal`(손으로 쓴 `effect_refused` 읽기 줄).
 - **단위 값의 모르는 기호의 글**(C3). `hbs_simhost/src/text.rs`의 `ValueFault::UnitUnknown` 글은 차원을 말하지 않는다: 그 오류는 양과 단위 값(차원이 없다)에 함께 서고, 오류는 어느 쪽이 선언되었는지 지니지 않는다. 시험: 그 파일의 단위 시험 `an_unknown_unit_names_its_symbol_and_no_dimension`.
 - **범위 밖 문서의 "이 판" 글**(F5, C4). `hbs_record.md`의 4.2절 끝, 4.5절의 단위 값 줄, 10절의 표, 12절, 15절, 17절, 18.3절, 19.1절, 19.2절의 "바이트", 19.3절의 9. `hbs_run_store.md`의 13절의 13행과 14.1절의 셋째 항목. `hbs_cli.md` 6.1절의 8. 모두 이 판의 바이트를 말하고 지난 판의 것은 지난 판의 것으로 적는다.
+
+## 23. 받은 `device.event`의 항목 글 (꾸러미 S2-RF-N)
+
+단계 전체 검토의 arch-1과 계약의 문제 14를 주도 세션이 판정했다(`S2-R` 결정: 원문 항목을 나누는 표면을 `hbs_wire`가 주고, `hbs_cli`의 받기는 전송 필드 이름을 글로 쓰지 않는다).
+
+- **왜.** `hbs_cli.md` 21.3절의 4는 알아듣지 못한 항목을 "그 항목의 JSON 글 그대로" 넘기고, 5는 항목 밖에 모르는 멤버가 있는 메시지의 어느 것도 믿지 않는다. 계약 29b는 항목을 타입 있는 꼴로만 주었다. 그래서 `hbs_cli`의 받기가 전송 필드 이름 `items`를 글로 쓰고, 받은 `params`의 그 배열을 손으로 나누고, 모르는 멤버가 항목의 것인지를 경로의 머리(`items.`)로 갈랐다(`hbs_cli.md` 21.9절의 2. 설계 11장 규칙 5와 어긋났다).
+- **표면.** `event_from_wire(params)`(호스트 쪽)는 `Event`의 `Body::decode`와 같은 규칙, 같은 오류로 읽는다(5절, 17.1절). 그 밖에 항목마다 세 가지를 준다(`ReceivedItem`): 그 항목(`item`), 받은 메시지에 선 그대로의 글(`text`), 그 항목 안의 모르는 멤버(`unknown_fields`)다. `text`는 원소 앞뒤의 공백만 빼고 안의 공백과 이스케이프는 받은 그대로다(`\u0041`은 `A`가 아니다). 모르는 멤버는 `params`에서의 경로(`items.0.data.text.lang`)로, 받은 차례로 적는다. 어느 항목 안에도 없는 모르는 멤버는 `ReceivedEvent::unknown_fields`다(`dropped`).
+- **어느 쪽의 모르는 멤버인가.** 읽기가 그 멤버를 찾은 자리로 정한다. 경로의 글로 정하지 않는다. `items` 곁에 `items.1.note`라는 이름의 멤버가 있으면 그것은 메시지의 것이다. 경로만으로는 둘째 항목의 `note`와 같은 글이다. 항목과 메시지의 모르는 멤버를 합치면 `Event::decode`가 이름 짓는 것과 같다.
+- **바뀌지 않은 것.** `Event::decode`의 답은 그대로다: 두 읽기는 한 함수(`src/bodies.rs`의 `read_event`)를 쓰고, `Event::decode`는 항목의 모르는 멤버를 다시 본문의 것으로 받는다. 시뮬레이터 쪽 쓰기, 묶음 B의 바이트, 기준 대화록과 기록도 그대로다. 새 전송 키는 없다.
+- **하지 않는 일.** 항목을 읽기의 선언에 대 보지 않는다(`data_from_wire`, 4절). 원문 항목과 모르는 멤버를 무엇으로 삼는지는 계약 29f(`hbs_cli.md` 21.3절)가 정한다.
+- **시험**(`tests/received_events/`, 잡는 변이를 이름 붙인다):
+  - `each_item_comes_with_its_text_as_it_stands_in_the_message`: 원소 앞뒤의 공백과 줄바꿈, 쉼표·괄호·따옴표·이스케이프가 든 값. 글은 원소와 바이트로 같고 받은 이스케이프를 지킨다. 항목, 구독, 순번, 워터마크는 `Event`의 읽기와 같다. 잡는 변이: 문자열이나 겹친 값을 자르는 나누기, 남긴 공백, 다시 쓴 글, 다른 차례나 다른 항목의 글.
+  - `an_unknown_member_is_an_item_s_or_the_message_s_by_where_it_stands`: 묶음 B `variants.lines`의 34줄(항목의 `items.0.quality`)과 35줄(항목의 `items.0.data.text.lang`, 메시지의 `dropped`), 그리고 `items` 곁의 `items.1.note`. 잡는 변이: 경로의 머리로 가름(메시지의 `items.1.note`가 둘째 항목의 것이 되어 워터마크를 믿는다), 다른 항목에 준 모르는 멤버.
+  - `what_does_not_read_as_an_event_does_not_read_here`: 항목 33개, 시계 없는 워터마크, 객체가 아닌 항목, 항목 안의 같은 키, 없는 `seq`, 객체가 아닌 글. `Event::decode`와 같은 오류다. 32개는 읽는다. 잡는 변이: 본문의 읽기가 거절하는 것을 받거나 다른 까닭으로 거절함.
+  - `every_event_of_the_references_reads_as_its_body_with_its_items_texts`: 2단계 기준 대화록과 묶음 B `variants.lines`의 모든 `device.event`가 `Event`의 읽기와 같은 값이고, 항목 글을 쉼표로 이으면 그 메시지의 `items` 배열이며, 모르는 멤버를 합치면 `Event::decode`의 것이다.
+  - `hbs_cli`의 `src/intake.rs` 단위 시험이 `stream_faults_raw.lines`의 원문 항목과 35줄의 워터마크로 그 쓰임을 본다(`hbs_cli.md` 21.9절의 2).

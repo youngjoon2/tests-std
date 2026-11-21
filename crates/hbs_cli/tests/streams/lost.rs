@@ -8,24 +8,29 @@
 //! subscription as its text. A record line cannot hold an empty text (`hbs_wire.md` 8), so the
 //! fault line is not stored and the run stops on the abort path with `rpc:16` outstanding.
 //!
-//! - The answer to `rpc:16` comes right after the message: it is awaited, then `device.safe` for
-//!   each opened role in the order of the stored safe plan (`ign`, `main`: the profile's
-//!   `safe_order`; then `uart`), `device.close` in open order and `shutdown`. The safing goes out
-//!   although the record failed, and the store error is said after it. Under the first
-//!   `device.safe` the peer sends a message of a subscription no table holds: on the abort path
-//!   it gets nothing, no credit and no line (21.3 "중단 길" item 2; it is not one of the messages
-//!   21.9 item 5 counts).
-//! - The answer never comes (a short `sim_reply`): the line that the outstanding request got no
-//!   answer, no request after it, and every opened channel unknown, then the store error.
+//! - Right after that message the peer sends the session's first message of `u1` (a
+//!   subscription the table holds, with its credit), and it answers `rpc:16` only once it got
+//!   that message's credit: the abort path awaits the outstanding answer, and meanwhile gives a
+//!   message that passes the checks 1 to 3 its credit back (21.3 "중단 길" item 2). Then
+//!   `device.safe` for each opened role in the order of the stored safe plan (`ign`, `main`: the
+//!   profile's `safe_order`; then `uart`), `device.close` in open order and `shutdown`. The
+//!   safing goes out although the record failed, and the store error is said after it. Under the
+//!   first `device.safe` the peer sends a message of a subscription no table holds: on the abort
+//!   path it gets nothing, no credit and no line (21.3 "중단 길" item 2; it is not one of the
+//!   messages 21.9 item 5 counts).
 //!
 //! The slips these catch: the exchange the message left outstanding dropped, so that
-//! `device.safe` is written while it is outstanding (the second journal would hold it, and its
-//! line would be that of a safing request without an answer); the safing left out because the
-//! record failed; the safing in open order; the store error said before the safing; and a
-//! message of the abort path that fails a check given a credit or counted.
+//! `device.safe` is written while it is outstanding (the journal would hold it before the
+//! credit: the peer answers by position, so only the order of what it received tells); the
+//! credit of the message that passes the checks not given back (the peer would never answer);
+//! the safing left out because the record failed; the safing in open order; the store error
+//! said before the safing; and a message of the abort path that fails a check given a credit
+//! or counted. The test is driven by events alone (TS-14): the answer that never comes within
+//! `sim_reply` is the unit test
+//! `session::aborted::an_outstanding_exchange_that_is_not_answered_stops_the_safing` (the
+//! stage-wide review's tests-5).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use hbs_cli::{CliError, HostLimits, InputRef, Install, run};
 use hbs_engine::RunTarget;
@@ -199,6 +204,9 @@ fn the_outstanding_answer_is_awaited_and_the_stored_plan_is_safed_though_the_rec
     }
     let script = [
         until_the_message(),
+        // The first message of `u1`, and the answer to `rpc:16` only after its credit.
+        line_with("< ", "BOOT OK"),
+        line_with("> ", "\"device.credit\""),
         line_with("< ", UNDER),
         // `device.safe` of `ign` (d2), `main` (d1), `uart` (d3), as the stored plan orders; under
         // the first, a message of `u9`.
@@ -226,37 +234,5 @@ fn the_outstanding_answer_is_awaited_and_the_stored_plan_is_safed_though_the_rec
     // Every channel the safing commanded is confirmed: no line of an unknown end state.
     assert_eq!(ran.said.len(), 4, "{:?}", ran.said);
     assert_eq!(ran.said[..2], [USER_NOT_READ.to_owned(), port_lost()]);
-    assert_store_error_last(&ran.said, &ran.folder);
-}
-
-#[test]
-fn an_outstanding_request_a_lost_port_left_that_is_not_answered_stops_the_safing() {
-    if supervised(
-        "streams::lost::an_outstanding_request_a_lost_port_left_that_is_not_answered_stops_the_safing",
-    ) {
-        return;
-    }
-    let script = until_the_message() + "! hold\n";
-    let limits = HostLimits {
-        sim_reply: Duration::from_millis(1500),
-        reap: Duration::from_secs(30),
-    };
-    let ran = lost(&script, &limits);
-    assert_stopped(&ran);
-    // Nothing after `rpc:16`: no `device.safe`.
-    assert_eq!(journal(&ran.install), sent(&script));
-    assert_eq!(
-        ran.said[..6],
-        [
-            USER_NOT_READ.to_owned(),
-            port_lost(),
-            "hbs: 실행을 멈추는 중에 걸린 요청에 1500 ms 안에 답이 없다. 안전화 요청을 보내지 않았다"
-                .to_owned(),
-            "hbs: 끝 상태 ign 채널 1: 알 수 없음".to_owned(),
-            "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
-            "hbs: 끝 상태 uart 채널 twin: 알 수 없음".to_owned(),
-        ]
-    );
-    assert_eq!(ran.said.len(), 8, "{:?}", ran.said);
     assert_store_error_last(&ran.said, &ran.folder);
 }

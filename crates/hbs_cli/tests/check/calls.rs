@@ -573,3 +573,58 @@ fn check_and_plan_write_nothing_and_start_no_simulator() {
     assert_eq!(case.plan(TEST, DUT).code(), CheckCode::Clean);
     assert_eq!(tree(&case.root), before);
 }
+
+/// A profile named `probe` with the `debugger` role `probe` and its flash region, whose
+/// `[identify]` writes `condition`.
+fn probing(condition: &str) -> String {
+    format!(
+        "schema = 1\nname = \"probe\"\n\n[role.probe]\ntype = \"debugger\"\nsafe = \"leave\"\nflash_regions = [\"0x08000000 .. 0x080FFFFF\"]\n\n[identify]\ncheck = ['{condition}']\n"
+    )
+}
+
+const PROBE: &str = "검사 폴더/duts/probe.dut.toml";
+
+/// E2e-1 of the stage-wide review (20.5 item 3, 20.6; `hbs_plan.md` 6.2): a condition of the
+/// profile's `[identify]` that does not bind by the engine's rule (`adr`, a parameter `read32`
+/// does not declare), with a `destructive` line, is the refusal of preflight that `hbs run`
+/// would stop on; `check` and `plan` write its line and count it (`Findings`), and `plan`
+/// still writes the plan text. The condition that binds gives no line and `Clean`. Slips: the
+/// refusal not shown (a clean check of a run that cannot start), shown and not counted, the
+/// plan text left out.
+#[test]
+fn an_identify_condition_that_does_not_bind_is_shown_and_counted() {
+    let case = Case::new("cli-check-identify");
+    case.write(
+        TEST,
+        "uses debugger probe\n\ntest Write\n  probe.write32 addr=0x08000000 value=1\n",
+    );
+    let refused = "hbs: [사전 점검] identify-unbound: identify.check[1]";
+    case.write(PROBE, &probing("probe.read32 adr=0x1FFF0000 == 0xEC0A0001"));
+    let checked = case.check(&[TEST], PROBE);
+    assert_eq!(checked.code(), CheckCode::Findings);
+    assert_eq!(
+        checked.holding("identify-unbound"),
+        [refused],
+        "{:?}",
+        checked.err
+    );
+    let planned = case.plan(TEST, PROBE);
+    assert_eq!(planned.code(), CheckCode::Findings);
+    assert_eq!(
+        planned.holding("identify-unbound"),
+        [refused],
+        "{:?}",
+        planned.err
+    );
+    assert!(planned.out.starts_with("hbs-plan 1"), "{}", planned.out);
+
+    case.write(
+        PROBE,
+        &probing("probe.read32 addr=0x1FFF0000 == 0xEC0A0001"),
+    );
+    let checked = case.check(&[TEST], PROBE);
+    assert_eq!(checked.code(), CheckCode::Clean);
+    assert!(checked.holding("사전 점검").is_empty(), "{:?}", checked.err);
+    let planned = case.plan(TEST, PROBE);
+    assert_eq!(planned.code(), CheckCode::Clean);
+}

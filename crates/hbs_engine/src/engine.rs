@@ -77,8 +77,9 @@ impl Engine {
     /// An engine for this plan, these declarations and this configuration (description document,
     /// sections 3 and 16.11: roles, types, the safe state of each role's position, the members
     /// and the argument names of every line, the conditions of `[identify]` when the plan holds
-    /// a `destructive` call). The guard reads the registry and the profile for every call. The
-    /// run runs the tests the plan's selection holds ([`RunnablePlan::selected`]).
+    /// a call that needs the identity, `hbs_plan::needs_identity`). The guard reads the
+    /// registry and the profile for every call. The run runs the tests the plan's selection
+    /// holds ([`RunnablePlan::selected`]).
     pub fn new(
         plan: RunnablePlan,
         registry: Arc<Registry>,
@@ -119,7 +120,9 @@ impl Engine {
 /// document, section 16.9): every role of the plan but one that only parts of the plan the run
 /// does not run use (tests the selection left out, the file `setup` and `teardown` of a file
 /// without a chosen test or whose chosen tests are all skipped), and, when a part the run runs
-/// holds a `destructive` call, every role an `[identify]` condition of `dut` reads. A role no
+/// holds a call that needs the identity (`hbs_plan::needs_identity`: a `destructive` call, or a
+/// holding released by a `destructive` safe verb), every role an `[identify]` condition of
+/// `dut` reads. A role no
 /// line uses is opened, as stage 1 opens it. The host opens exactly these, in this order, and
 /// [`Input::Started`] names them; the end safing safes the roles that were opened.
 ///

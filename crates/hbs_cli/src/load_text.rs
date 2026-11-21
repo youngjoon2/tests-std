@@ -350,7 +350,7 @@ pub(crate) fn registry_problem<'a>(
         }
         // `RegistryProblem` is `#[non_exhaustive]`: a problem a later contract adds is shown
         // as there, not dropped.
-        _ => unknown_problem(),
+        _ => unknown_problem(problem),
     };
     ProblemLines::Line(line)
 }
@@ -488,13 +488,16 @@ fn unit_problem(problem: &UnitProblem) -> String {
             dimension.as_str()
         ),
         // `UnitProblem` is `#[non_exhaustive]`: shown as a problem this build does not know.
-        _ => unknown_problem(),
+        _ => unknown_problem(problem),
     }
 }
 
-/// A registry problem this build does not know.
-fn unknown_problem() -> String {
-    "hbs: 이 판이 모르는 레지스트리 문제가 있다".to_owned()
+/// A registry problem of a variant this build does not know (`RegistryProblem` and
+/// `UnitProblem` are `#[non_exhaustive]`), in the one form of `ux.md` 3: the words `이 버전이
+/// 모르는 값`, a space and the value's `Debug` text (FB-2: the value is shown with it, not
+/// dropped; S2-CG decisions 13).
+fn unknown_problem(problem: &dyn std::fmt::Debug) -> String {
+    format!("hbs: 레지스트리 문제: 이 버전이 모르는 값 {problem:?}")
 }
 
 /// Names joined with `, `.
@@ -528,6 +531,7 @@ mod tests {
         ProblemLines, absolute_path, chain, excerpt_line, image, image_path, image_unread,
         no_test_files, pack_file, procedure_path, project, projects_differ, refusal,
         registry_problem, role_type_ambiguous, role_type_missing, too_many_types, units,
+        unknown_problem,
     };
 
     const TEST: &str = r"C:\프로젝트 폴더\tests\boot test.hbt";
@@ -657,6 +661,12 @@ mod tests {
                 PreflightKind::ImageOutsideRegions,
                 "image-outside-regions",
                 "app",
+            ),
+            (PreflightKind::ImageNoSegments, "image-no-segments", "app"),
+            (
+                PreflightKind::IdentifyUnbound,
+                "identify-unbound",
+                "identify.check[1]",
             ),
             (PreflightKind::RoleNotWired, "role-not-wired", "main"),
             (
@@ -1178,5 +1188,21 @@ mod tests {
         for (problem, words) in cases {
             assert_eq!(line_of(RegistryProblem::Unit(problem)), words);
         }
+    }
+
+    /// A problem of a variant this build does not know (`RegistryProblem`, `UnitProblem` are
+    /// `#[non_exhaustive]`) is written in the one form of `ux.md` 3, with the value's `Debug`
+    /// text; a known value stands in for it, since no unknown variant can be made here (the
+    /// stage-wide review's contract problem 2). Slips: the old words without the value (`이 판이
+    /// 모르는 레지스트리 문제가 있다`), a colon between the words and the value, another text
+    /// than `Debug`.
+    #[test]
+    fn a_problem_this_build_does_not_know_is_shown_with_its_debug_text() {
+        assert_eq!(
+            unknown_problem(&RegistryProblem::PlaceNotRead {
+                place: PackPlace::User
+            }),
+            "hbs: 레지스트리 문제: 이 버전이 모르는 값 PlaceNotRead { place: User }"
+        );
     }
 }

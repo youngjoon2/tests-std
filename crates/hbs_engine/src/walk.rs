@@ -694,10 +694,18 @@ fn leave(
     );
 }
 
-/// The step of a file scope's `enter` and `leave`: its first line (`hbs_record.md` 16.5,
-/// reading 2).
-fn first_step(nodes: &[PlanNode]) -> Option<StepRef> {
-    nodes.first().map(|node| node.step.clone())
+/// The step of a file scope's `enter` and `leave` and of the releases that stand in that part:
+/// the first line of the part (`part` is [`ScopeSeg::Setup`] or [`ScopeSeg::Teardown`]) at the
+/// part's own path, `file`, `setup` or `file`, `teardown` (`hbs_record.md` 16.5, reading 2). It
+/// is not the first node's step as it stands: the step of a `call` ends in the call's segment,
+/// and the `enter` of that call must stand one segment inside the part's path (`hbs_record.md`
+/// 14, row 42), so a part that begins with a `call` would give a record that does not fold.
+fn first_step(nodes: &[PlanNode], part: ScopeSeg) -> Option<StepRef> {
+    nodes.first().map(|node| StepRef {
+        input: node.step.input.clone(),
+        line: node.step.line,
+        path: vec![ScopeSeg::File, part],
+    })
 }
 
 fn verdict(out: &mut Vec<Effect>, cx: &Context, step: StepRef, mode: Mode, judged: Judgement) {
@@ -744,7 +752,7 @@ pub(crate) fn step(
                     .get(*test)
                     .is_some_and(|test| test.skip.is_some())
             });
-            match first_step(&scope.setup).filter(|_| !skipped) {
+            match first_step(&scope.setup, ScopeSeg::Setup).filter(|_| !skipped) {
                 Some(step) => {
                     enter(out, cx, step, ScopeKind::FileSetup, None, None, run.now);
                     *at = FileAt::Setup(Section::new(Part::FileSetup, Root::FileSetup(file)));
@@ -776,7 +784,7 @@ pub(crate) fn step(
             }
             let failed = section.stopped.is_some();
             let scope = scopes.get(file).ok_or_else(lost_place)?;
-            let step = first_step(&scope.setup).ok_or_else(lost_place)?;
+            let step = first_step(&scope.setup, ScopeSeg::Setup).ok_or_else(lost_place)?;
             let flow = if failed {
                 Flow::StoppedOnError
             } else {
@@ -811,7 +819,7 @@ pub(crate) fn step(
                     walk.at = FileAt::Begin;
                     return Ok(Stepped::On);
                 }
-                match first_step(&scope.teardown) {
+                match first_step(&scope.teardown, ScopeSeg::Teardown) {
                     Some(step) => {
                         enter(out, cx, step, ScopeKind::FileTeardown, None, None, run.now);
                         walk.at = FileAt::Teardown(Section::new(
@@ -822,7 +830,7 @@ pub(crate) fn step(
                     // A file without a teardown releases what its scope holds where its
                     // teardown would stand, outside any open scope (S2-C decision 47's C1, which
                     // corrects decision 41 item 3 (a)).
-                    None => match first_step(&scope.setup) {
+                    None => match first_step(&scope.setup, ScopeSeg::Setup) {
                         Some(step) => {
                             walk.at = FileAt::Release(
                                 Releasing {
@@ -874,7 +882,7 @@ pub(crate) fn step(
                 return Ok(Stepped::On);
             }
             let scope = scopes.get(file).ok_or_else(lost_place)?;
-            let step = first_step(&scope.teardown).ok_or_else(lost_place)?;
+            let step = first_step(&scope.teardown, ScopeSeg::Teardown).ok_or_else(lost_place)?;
             *at = FileAt::Release(
                 Releasing {
                     owner: Owner::File(file),
@@ -886,8 +894,10 @@ pub(crate) fn step(
             Ok(Stepped::On)
         }
         FileAt::Release(releasing, inside) => {
-            if release_step(run, cx, releasing, handles, out)? {
-                return Ok(Stepped::On);
+            match release_step(run, cx, releasing, handles, out)? {
+                Released::On => return Ok(Stepped::On),
+                Released::Mismatch => return Ok(mismatched(cx, walk, run.now, out)),
+                Released::Over => {}
             }
             if *inside {
                 let step = releasing.step.clone();
@@ -1108,11 +1118,11 @@ fn test_step(
                 });
             }
         }
-        TestAt::Release(releasing) => {
-            if !release_step(run, cx, releasing, handles, out)? {
-                test.at = TestAt::Leave;
-            }
-        }
+        TestAt::Release(releasing) => match release_step(run, cx, releasing, handles, out)? {
+            Released::On => {}
+            Released::Over => test.at = TestAt::Leave,
+            Released::Mismatch => return Ok(TestStepped::Mismatch),
+        },
         TestAt::Leave => {
             let flow = match test.stop {
                 None | Some(Stop::StepFailure) => Flow::RanToEnd,
@@ -2319,13 +2329,15 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
     match &walk.at {
         FileAt::Setup(section) => {
             leave_frames(section, out);
-            if let Some(step) = scope.and_then(|scope| first_step(&scope.setup)) {
+            if let Some(step) = scope.and_then(|scope| first_step(&scope.setup, ScopeSeg::Setup)) {
                 leave(out, step, ScopeKind::FileSetup, flow, now, clock);
             }
         }
         FileAt::Teardown(section) => {
             leave_frames(section, out);
-            if let Some(step) = scope.and_then(|scope| first_step(&scope.teardown)) {
+            if let Some(step) =
+                scope.and_then(|scope| first_step(&scope.teardown, ScopeSeg::Teardown))
+            {
                 leave(out, step, ScopeKind::FileTeardown, flow, now, clock);
             }
         }
@@ -3697,7 +3709,10 @@ fn identify(
     else {
         return Err(lost_place());
     };
-    match guard::identity(checks, &reads) {
+    match guard::identity(cx.dut.identify.len(), checks, &reads) {
+        // The fit bound no condition for this call: nothing shows the identity, and the
+        // plan does not fit the declarations (fail-closed; `Engine::new` refuses such a plan).
+        Identity::Unbound => Err(mismatch(&action.line.role)),
         Identity::Verified => {
             run.identified = true;
             action.state = Acting::Admitted(admitted.verified());
@@ -4261,35 +4276,47 @@ fn judge_message(
 
 // ----- releases (H2) -----
 
-/// The next release of the scope's holdings and handles, newest first. `false` when none is
-/// left.
+/// What a step of a scope's releases did.
+enum Released {
+    /// A release is outstanding or the next one is due.
+    On,
+    /// Nothing of the scope is left to release.
+    Over,
+    /// The identity read before a `destructive` release did not match (section 16.11 step 7):
+    /// the refused action and the fault are written, and the run stops as for any mismatch.
+    Mismatch,
+}
+
+/// The next release of the scope's holdings and handles, newest first.
 fn release_step(
     run: &mut Run,
     cx: &Context,
     releasing: &mut Releasing,
     handles: &mut [(SlotId, HandleState)],
     out: &mut Vec<Effect>,
-) -> Result<bool, EngineError> {
+) -> Result<Released, EngineError> {
     if let Some(mut action) = releasing.action.take() {
         match action_step(run, cx, &mut action, releasing.owner, out)? {
             Progress::Waiting | Progress::Again => releasing.action = Some(action),
             // A refused release is a cleanup failure; the next release follows.
-            Progress::Refused | Progress::Mismatch => {}
+            Progress::Refused => {}
+            // Another board: nothing but the end safing goes to it (section 16.11 step 7).
+            Progress::Mismatch => return Ok(Released::Mismatch),
         }
-        return Ok(true);
+        return Ok(Released::On);
     }
     let Some(index) = run
         .held
         .iter()
         .rposition(|held| held.owner == releasing.owner)
     else {
-        return Ok(false);
+        return Ok(Released::Over);
     };
     let held = run.held.remove(index);
     match held.what {
         Holding::Pair { role, .. } => {
             let SafeFit::Reach { verb, .. } = &cx.role(&role)?.safe else {
-                return Ok(true);
+                return Ok(Released::On);
             };
             let ask = cx.ask(&run.opened, &role)?;
             let declared = ask.kind.verb(verb).ok_or_else(|| mismatch(&role))?;
@@ -4333,5 +4360,5 @@ fn release_step(
             }
         }
     }
-    Ok(true)
+    Ok(Released::On)
 }

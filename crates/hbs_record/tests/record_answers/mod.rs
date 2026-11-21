@@ -112,6 +112,7 @@ fn the_tables_row_j0_added_are_closed() {
         (ImageCause::NoEntry, "no_entry"),
         (ImageCause::Missing, "missing"),
         (ImageCause::Unreadable, "unreadable"),
+        (ImageCause::NoSegments, "no_segments"),
     ];
     for (label, spelling) in images {
         assert_eq!(label.as_str(), spelling);

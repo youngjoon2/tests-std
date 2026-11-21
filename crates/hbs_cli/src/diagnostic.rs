@@ -93,8 +93,14 @@ fn data(data: &DiagnosticData, files: &[(Digest, PathBuf)]) -> String {
         },
         // `DiagnosticData` is `#[non_exhaustive]`: data a later contract adds is shown as
         // there, not dropped.
-        _ => " (이 판이 모르는 데이터)".to_owned(),
+        _ => unknown_data(data),
     }
+}
+
+/// Data of a variant this build does not know, in the one form of `ux.md` 3: ` (이 버전이 모르는
+/// 값 <its Debug text>)` (FB-2: the value is shown with it; S2-CG decisions 13).
+fn unknown_data(data: &dyn std::fmt::Debug) -> String {
+    format!(" (이 버전이 모르는 값 {data:?})")
 }
 
 /// ` (한계 <limit> <bound>, <from> <got>)`.
@@ -119,7 +125,7 @@ mod tests {
     };
     use hbs_text::{ByteRange, Position, TextDocument};
 
-    use super::{line, utf8_place};
+    use super::{line, unknown_data, utf8_place};
 
     fn fake_digest(digit: char) -> Digest {
         Digest::new(&format!("sha256:{}", digit.to_string().repeat(64))).unwrap()
@@ -256,5 +262,18 @@ mod tests {
             Position { line: 1, column: 3 }
         );
         assert_eq!(utf8_place(b"\xFF", 0), Position { line: 1, column: 1 });
+    }
+
+    /// Data of a variant this build does not know (`DiagnosticData` is `#[non_exhaustive]`) ends
+    /// the line in the one form of `ux.md` 3, with the value's `Debug` text; a known value stands
+    /// in for it, since no unknown variant can be made here (the stage-wide review's contract
+    /// problem 2). Slips: the old words without the value (`이 판이 모르는 데이터`), a colon
+    /// between the words and the value, the bracket without its space.
+    #[test]
+    fn data_this_build_does_not_know_is_shown_with_its_debug_text() {
+        assert_eq!(
+            unknown_data(&DiagnosticData::None),
+            " (이 버전이 모르는 값 None)"
+        );
     }
 }

@@ -7,9 +7,11 @@
 //! role in the profile with the type of the plan, the type in the registry by its exact id, the
 //! safe state as the type declares it for the role's position, the verbs (with a side known for
 //! the role), readings, fields, arguments and poll periods of every line, the streams of every
-//! `start`, and the conditions of `[identify]` when the plan holds a `destructive` call. The
-//! first role with a problem is the answer. The values of the arguments and the limits are not
-//! looked at here: the guard holds every call against the profile when it is made.
+//! `start`, and the conditions of `[identify]` when the plan holds a call that needs the
+//! identity (`hbs_plan::needs_identity`: a `destructive` call, or a holding the scope's end
+//! releases with a `destructive` safe verb). The first role with a problem is the answer. The
+//! values of the arguments and the limits are not looked at here: the guard holds every call
+//! against the profile when it is made.
 //!
 //! The engine walks the plan IR of contract 25 itself: nothing is lowered. A form this version
 //! does not know (a later variant of one of the non-exhaustive enumerations of contract 25) is
@@ -26,17 +28,18 @@ use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup};
 use hbs_plan::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind,
     PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
+    identity_check, needs_identity,
 };
-use hbs_schema::{EffectClass, Name, UnitTable, Value};
-use hbs_script::{Condition, ConditionTest, Operand};
+use hbs_schema::{Name, UnitTable};
+use hbs_script::{Condition, Operand};
 
 use crate::engine::{EngineError, UnsupportedCause};
 use crate::guard::IdentityCheck;
-use crate::value::{self, bind, bind_test};
+use crate::value::{self, Slots, bind_test};
 
 /// What the fit found: per role of the plan (plan order) its type and safe state, the bound
-/// conditions of `[identify]` (empty when the plan has no `destructive` call or the profile no
-/// `[identify]`), and the roles the run opens ([`crate::roles_to_open`]).
+/// conditions of `[identify]` (empty when the plan has no call that needs the identity or the
+/// profile no `[identify]`), and the roles the run opens ([`crate::roles_to_open`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Fitted {
     pub(crate) roles: Vec<RoleFit>,
@@ -125,22 +128,17 @@ pub(crate) fn fit(
             return Err(mismatch(role));
         }
     }
-    let destructive = |invoke: &hbs_plan::Invoke| {
-        roles.iter().any(|role| {
-            role.role == invoke.role
-                && registry.types().get(role.kind).is_some_and(|kind| {
-                    kind.effect_of(&invoke.verb, role.position.as_ref())
-                        == Some(EffectClass::Destructive)
-                })
-        })
-    };
+    // A call the guard reads the identity before: a `destructive` one, or one whose holding
+    // the scope's end releases with a `destructive` safe verb (section 16.11 step 7, H2). The
+    // rule is the planner's, so preflight held the same conditions.
+    let destructive = |invoke: &hbs_plan::Invoke| needs_identity(plan, registry, invoke);
     let identify = if uses
         .iter()
         .any(|used| matches!(used, Use::Invoke(invoke) if destructive(invoke)))
     {
         dut.identify
             .iter()
-            .map(|condition| bind_identity(condition, plan, &roles, registry))
+            .map(|condition| bind_identity(condition, plan, registry))
             .collect::<Result<Vec<_>, _>>()?
     } else {
         Vec::new()
@@ -444,24 +442,19 @@ fn misplaced_event(plan: &Plan) -> Option<&Name> {
     })
 }
 
-/// One condition of `[identify]`, bound (section 16.11 "조건의 묶음"): its left side is a level
-/// reading of a role of the plan, its arguments are that reading's parameters (the written ones,
-/// then every unwritten one with its declared default, in declared order), and its test's
-/// values bind to the field's type. A condition that does not bind is `ContextMismatch` with
-/// the condition's role.
+/// One condition of `[identify]`, bound by the planner's rule (section 16.11 "조건의 묶음",
+/// `hbs_plan::identity_check`, which preflight uses too): its left side is a level reading of
+/// a role of the plan, its arguments are that reading's parameters (the written ones, then
+/// every unwritten one with its declared default, in declared order), and its test's values
+/// bind to the field's type. A condition that does not bind is `ContextMismatch` with the role
+/// it names (the first role of the plan for a left side that names none).
 fn bind_identity(
     condition: &Condition,
     plan: &Plan,
-    roles: &[RoleFit],
     registry: &Registry,
 ) -> Result<IdentityCheck, EngineError> {
-    let (role, reading, field, args) = match &condition.left {
-        Operand::Reading {
-            role,
-            reading,
-            field,
-            args,
-        } => (&role.value, &reading.value, field.as_ref(), args),
+    let role = match &condition.left {
+        Operand::Reading { role, .. } => &role.value,
         Operand::Bare(name) => return Err(mismatch(&name.value)),
         _ => {
             let first = plan.roles().first().map(|role| role.role.clone());
@@ -473,64 +466,17 @@ fn bind_identity(
             });
         }
     };
-    let fail = || mismatch(role);
-    let fitted = roles
-        .iter()
-        .find(|fitted| fitted.role == *role)
-        .ok_or_else(fail)?;
-    let kind = registry.types().get(fitted.kind).ok_or_else(fail)?;
-    let declared = kind.reading(reading).ok_or_else(fail)?;
-    if declared.class != ReadingClass::Level {
-        return Err(fail());
-    }
-    let field = match (
-        field,
-        declared.default_field.as_ref(),
-        declared.fields.as_slice(),
-    ) {
-        (Some(field), _, _) => field.value.clone(),
-        (None, Some(default), _) => default.clone(),
-        (None, None, [single]) => single.name.clone(),
-        _ => return Err(fail()),
-    };
-    let field_decl = declared
-        .fields
-        .iter()
-        .find(|candidate| candidate.name == field)
-        .ok_or_else(fail)?;
-    let units = registry.units();
-    let mut bound: Vec<(Name, Value)> = Vec::new();
-    for argument in args {
-        let param = declared
-            .params
-            .iter()
-            .find(|param| param.name == argument.name.value)
-            .ok_or_else(fail)?;
-        let value = bind(&argument.value.value, &param.value_type, units).ok_or_else(fail)?;
-        bound.push((param.name.clone(), value));
-    }
-    for param in &declared.params {
-        if bound.iter().any(|(name, _)| *name == param.name) {
-            continue;
-        }
-        match &param.default {
-            Some(default) => bound.push((param.name.clone(), default.clone())),
-            None if param.required => return Err(fail()),
-            None => {}
-        }
-    }
-    let test = match &condition.test {
-        ConditionTest::Occurs => return Err(fail()),
-        written => bind_test(written, &field_decl.value_type, units).ok_or_else(fail)?,
-    };
+    let bound = identity_check(condition, plan, registry).ok_or_else(|| mismatch(role))?;
+    // Every value of the bound test is written: nothing of the run fills it.
+    let (test, _) = value::resolve_test(&bound.test, &Slots::new(0)).map_err(|_| mismatch(role))?;
     Ok(IdentityCheck {
-        role: role.clone(),
-        reading: reading.clone(),
-        field,
-        args: bound,
+        role: bound.role,
+        reading: bound.reading,
+        field: bound.field,
+        args: bound.args,
         test,
-        origin: declared.origin,
-        not_known: field_decl.not_known.clone(),
+        origin: bound.origin,
+        not_known: bound.not_known,
     })
 }
 
@@ -682,8 +628,10 @@ fn test_uses<'p>(test: &'p hbs_plan::PlanTest, out: &mut Vec<Use<'p>>) {
 /// the run runs uses, and every role no line uses. The parts a run does not run are the tests
 /// the selection left out and the file `setup` and `teardown` of a file with no selected test
 /// or whose selected tests are all skipped. When a part the run runs holds a call `destructive`
-/// says is destructive, the roles the profile's `[identify]` conditions read are used too: the
-/// guard reads them before that call (section 16.11 step 7, decision 47's C4).
+/// says needs the identity (`hbs_plan::needs_identity`: the call is `destructive`, or the
+/// scope's end releases its holding with a `destructive` safe verb), the roles the profile's
+/// `[identify]` conditions read are used too: the guard reads them before that call (section
+/// 16.11 step 7, decision 47's C4).
 fn open_roles(
     runnable: &RunnablePlan,
     dut: &DutProfile,
