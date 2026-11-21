@@ -462,7 +462,7 @@ hbstudio가 무엇을 해야 하고 무엇으로 완료를 판단하는지 한�
 | S2 | 물결 3 S2-G9 `hbs_view_source` 2부, S2-G10 `hbstudio` 조립 2부(이은 시나리오) | ACC-2.7의 뒤 절반 |
 | S2 | 물결 4 S2-N14 `hbs_engine` 확장, 물결 5 S2-N16b `hbs_cli` `hbs run`과 스트림 | ACC-2.5, ACC-2.6 |
 | S2 | 물결 1a S2-N1, S2-N2, S2-N3. 물결 1 S2-G1, S2-G3. 물결 2 S2-G3b, S2-G5, S2-G6. 물결 3b S2-N11, S2-N12. 물결 3 S2-G8. 물결 4 S2-N13, S2-N15, S2-N16a, S2-G11. 물결 5 뒤 S2-CX. S2-GM | 없음. 12장이 2단계 표를 꾸러미로 나누며 생긴 수용 칸이고, 이 장의 항목을 더할지는 주도 세션이 정한다 |
-| S2 | 끝: 단계 전체 검토 S2-R과 그 수정 S2-RF-N(설계 14장의 `hbs run testsoot.hbt --dut duts\ecu_a.dut.toml --simulated`를 실제 `hbs-sim.exe`로 돌려 종료 0), S2-RF-G | ACC-2.5, ACC-2.6 |
+| S2 | 끝: 단계 전체 검토 S2-R과 그 수정 S2-RF-N(설계 14장의 `hbs run tests\boot.hbt --dut duts\ecu_a.dut.toml --simulated`를 실제 `hbs-sim.exe`로 돌려 종료 0), S2-RF-G | ACC-2.5, ACC-2.6 |
 | S2 | 끝: ACC 확인의 틈 S2-AN(쌍둥이 항목의 거부, 프로필 칸의 검사, 레벨 `never`, 한계 3의 프로세스 시험), S2-AG(상태 항목이 활성 탭을 따름) | ACC-2.2, ACC-2.4, ACC-2.5, ACC-2.8, ACC-2.12 |
 | S2 | 끝 | ACC-2.8, ACC-2.9 |
 | S3 | 물결 1 `hbs_rpc` `SafeOnEof` | ACC-3.16 |
