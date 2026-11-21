@@ -1,8 +1,11 @@
 //! Fixed regions, registered content, and value-based window layout. Contract 46 adds
 //! document tabs in the center strip, the unsaved-changes confirmation and the command
 //! palette. Contract 48 adds the finder overlay, the window-close confirmation, a
-//! registrant's question, notices, two keys and the text form of the layout state.
+//! registrant's question, notices, two keys and the text form of the layout state. Contract 55
+//! adds the subviews of a document tab, the registrant's dialog, showing a registered panel,
+//! four keys and the drawn dimensions in the frame record.
 mod command;
+mod dialog;
 mod document_tab;
 mod finder;
 #[cfg(feature = "fixtures")]
@@ -15,13 +18,16 @@ mod prompt;
 mod registry;
 mod shell;
 mod state;
+mod subview;
 mod window_close;
 
 pub use command::{
     Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS, COMMAND_TAB_SAVE,
-    Command, CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, SETTINGS_OPEN,
-    SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
+    Command, CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, PROBLEMS_SHOW, RUN_RERUN,
+    RUN_START, RUN_STOP, SETTINGS_OPEN, SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_DOCUMENT_TAB,
+    UNAVAILABLE_NO_OTHER_TAB,
 };
+pub use dialog::DialogId;
 pub use document_tab::{
     DocumentTab, TabError, TabEvent, TabId, TabInfo, UNSAVED_CONFIRM_CANCEL,
     UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE,
@@ -42,6 +48,7 @@ pub use state::{
     INITIAL_SIZE, LayoutState, NATIVE_MIN, NoUsableDisplay, PlacementAdjusted, PreferredSize,
     PreparedLayout, Rect, Region, RegionState, RejectedState, STATE_VERSION, StateError,
 };
+pub use subview::{Subview, SubviewFrame, SubviewId};
 pub use window_close::{
     CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CHOICES, CLOSE_WINDOW_NAMES_MAX, CLOSE_WINDOW_TITLE,
     CloseCancel, WindowEvent, close_window_message,

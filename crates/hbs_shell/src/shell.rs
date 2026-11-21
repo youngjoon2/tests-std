@@ -4,15 +4,17 @@
 // Contract 46 (document tabs, the unsaved-changes confirmation, the command palette) lives in
 // the child modules `shell_tabs.rs` and `shell_palette.rs`, which read the shell's fields.
 // Contract 48 (stage 2) adds `shell_finder.rs`, `shell_window.rs` and `shell_prompt.rs` the
-// same way.
+// same way. Contract 55 (stage 3) adds `shell_subview.rs`, `shell_dialog.rs` and
+// `shell_panel.rs`.
 use crate::{
-    Command, FinderId, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry,
-    RejectedState, ShellNotice, StateError, TabId, TabInfo, Visibility,
+    Command, DialogId, FinderId, Layout, LayoutState, PROBLEMS_SHOW, PreferredSize, PreparedLayout,
+    RUN_RERUN, RUN_START, RUN_STOP, Rect, Region, Registry, RejectedState, ShellNotice, StateError,
+    SubviewFrame, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
         CloseTab, NextRegion, NextTab, OpenMenu, OpenSettings, PreviousRegion, PreviousTab,
-        SaveTab, ToggleFileFinder, TogglePalette,
+        RunRerun, RunStart, RunStop, SaveTab, ShowProblems, ToggleFileFinder, TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
     registry::MenuCallback,
@@ -26,6 +28,7 @@ use hbs_ui::{
     Button, FocusRegion, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
     icons::Icon,
     menu::{Menu, MenuEntry, MenuSelected},
+    metrics::UiMetrics,
     modal::{Modal, overlay_layer},
     picker::Picker,
     restore_hidden_focus,
@@ -35,12 +38,18 @@ use hbs_ui::{
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
+#[path = "shell_dialog.rs"]
+mod dialog;
 #[path = "shell_finder.rs"]
 mod finder;
 #[path = "shell_palette.rs"]
 mod palette;
+#[path = "shell_panel.rs"]
+mod panel;
 #[path = "shell_prompt.rs"]
 mod prompt;
+#[path = "shell_subview.rs"]
+mod subview;
 #[path = "shell_tabs.rs"]
 mod tabs;
 #[path = "shell_window.rs"]
@@ -66,7 +75,7 @@ struct Status {
 pub struct LayoutChanged {
     pub state: LayoutState,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ShellFrame {
     pub regions: [Option<Rect>; 5],
     pub splitters: [Option<Rect>; 4],
@@ -89,6 +98,14 @@ pub struct ShellFrame {
     /// The theme the render drew with: the appearance's mode resolved against the window's
     /// appearance (`hbs_shell.md` 48.20 item 4); `None` before the first render.
     pub theme: Option<Theme>,
+    /// The dimensions the render drew with, the font sizes and the rem (contract 55,
+    /// `hbs_shell.md` 55.7); `None` before the first render. Row a0 records nothing here, so
+    /// it is `None` until package S3-GS records it (55.9).
+    pub metrics: Option<UiMetrics>,
+    /// The active subview of the active document tab and where it was drawn (contract 55,
+    /// 55.4); `None` while the active document tab has no subviews, no document tab is active,
+    /// and before the first render.
+    pub subview: Option<SubviewFrame>,
 }
 impl Default for ShellFrame {
     fn default() -> Self {
@@ -105,6 +122,8 @@ impl Default for ShellFrame {
             active_tab: None,
             overlay: None,
             theme: None,
+            metrics: None,
+            subview: None,
         }
     }
 }
@@ -123,6 +142,8 @@ pub enum ShellOverlay {
     CloseWindowConfirm,
     /// The registrant's question `id` (contract 48).
     Prompt { id: SharedString },
+    /// The registrant's dialog `id` (contract 55).
+    Dialog { id: DialogId },
 }
 
 /// An open document tab (contract 46).
@@ -975,6 +996,22 @@ impl Render for Shell {
                 this.command_key(crate::SETTINGS_OPEN, window, cx)
             }))
             .child(self.title_bar(style));
+        // Contract 55: four keys that run a registrant's command, as `ctrl-,` does (55.3).
+        root =
+            root.on_action(cx.listener(|this, _: &RunStart, window, cx| {
+                this.command_key(RUN_START, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &RunStop, window, cx| this.command_key(RUN_STOP, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &RunRerun, window, cx| {
+                    this.command_key(RUN_RERUN, window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ShowProblems, window, cx| {
+                this.command_key(PROBLEMS_SHOW, window, cx)
+            }));
         if self.layout.too_small {
             root = root.child(
                 place(

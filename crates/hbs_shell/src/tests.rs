@@ -138,8 +138,10 @@ fn restore_roundtrip_rejects_bad_values_and_recovers_offscreen_placement() {
 
 #[test]
 fn fixed_keymap_cannot_bind_reserved_keys() {
+    // A reserved key is the whole unmodified key (contract 55): `shift-f5` and `ctrl-shift-f5`
+    // are keys of the map, `f5` is not.
     for (key, _) in KEYMAP {
-        assert!(!RESERVED_KEYS.contains(&key.rsplit('-').next().unwrap()));
+        assert!(!RESERVED_KEYS.contains(&key), "{key}");
     }
-    assert_eq!(KEYMAP.len(), 12);
+    assert_eq!(KEYMAP.len(), 16);
 }

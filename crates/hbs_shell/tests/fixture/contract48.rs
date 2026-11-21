@@ -139,13 +139,6 @@ fn the_zed_keys_not_taken_are_rows_of_reference_9_9_and_not_in_the_keymap() {
     }
 }
 
-#[test]
-fn ux_7_1_counts_twelve_shell_keys() {
-    let keys = section(UX, "### 7.1 키 [요구]");
-    assert!(keys.contains("셸의 고정 키는 열두 줄이다"));
-    assert_eq!(expected_keymap().len(), 12);
-}
-
 // --- the window-close confirmation -------------------------------------------------------
 
 #[test]

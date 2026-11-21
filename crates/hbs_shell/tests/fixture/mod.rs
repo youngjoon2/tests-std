@@ -1,11 +1,14 @@
-//! One test per property of `hbs_shell::fixtures`, and the copy and evidence tests of `KEYMAP` against `ux.md` 7.1 and the reference tables 9.9 and 10.7 (S1-CG plan G-3).
+//! One test per property of `hbs_shell::fixtures`, and the copy and evidence tests of `KEYMAP` against `ux.md` 7.1 and the reference tables 9.9 and 10.7 (S1-CG plan G-3), from contract 55 also 19.5.
 //!
 //! The property tests check each fixture with small rules written here, never with the
 //! code under test, so a fixture that contradicts S1-CG plan 3.6 fails on its own. The
 //! fixtures of contract 48 (`close_window`, `contract48`, `layout_text` and the two new key
-//! rows with the evidence of reference 3.2) are tested in `contract48` (S2-CGa row 2).
+//! rows with the evidence of reference 3.2) are tested in `contract48` (S2-CGa row 2), those
+//! of contract 55 (the four new key rows with the evidence of reference 2.11 and 19.5, the
+//! command ids) in `contract55` (S3-CGa row a0).
 
 mod contract48;
+mod contract55;
 
 use crate::support::{code_spans, spec_table};
 use hbs_shell::{
@@ -14,7 +17,7 @@ use hbs_shell::{
     UNAVAILABLE_NO_OTHER_TAB, UNSAVED_CONFIRM_CANCEL, UNSAVED_CONFIRM_CHOICES,
     UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE,
     fixtures::{
-        Evidence, PaletteCase, expected_keymap, expected_strings, expected_unsaved_confirm,
+        Evidence, PaletteCase, expected_keymap_stage3, expected_strings, expected_unsaved_confirm,
         palette_cases,
     },
     unsaved_confirm_message,
@@ -71,7 +74,7 @@ fn starts_with(title: &str, query: &str) -> bool {
 
 #[test]
 fn the_keymap_equals_its_hand_written_copy() {
-    let copy: Vec<_> = expected_keymap()
+    let copy: Vec<_> = expected_keymap_stage3()
         .into_iter()
         .map(|(key, action, _)| (key, action))
         .collect();
@@ -79,9 +82,9 @@ fn the_keymap_equals_its_hand_written_copy() {
 }
 
 #[test]
-fn every_key_with_zed_evidence_is_that_row_of_reference_9_9_or_10_7() {
+fn every_key_with_zed_evidence_is_that_row_of_reference_9_9_10_7_or_19_5() {
     let mut zed_rows = 0;
-    for (key, _, evidence) in expected_keymap() {
+    for (key, _, evidence) in expected_keymap_stage3() {
         let Evidence::Zed {
             section,
             action,
@@ -106,15 +109,15 @@ fn every_key_with_zed_evidence_is_that_row_of_reference_9_9_or_10_7() {
         );
     }
     assert_eq!(
-        zed_rows, 8,
-        "the seven keys of contract 46 and ctrl-p of contract 48 follow Zed"
+        zed_rows, 9,
+        "the seven keys of contract 46, ctrl-p of contract 48 and ctrl-shift-m of contract 55          follow a Windows key table of Zed"
     );
 }
 
 #[test]
 fn every_key_is_a_row_of_ux_7_1_with_its_source() {
     let table = spec_table(UX, "### 7.1 키 [요구]").unwrap();
-    for (key, _, evidence) in expected_keymap() {
+    for (key, _, evidence) in expected_keymap_stage3() {
         let row = table
             .rows
             .iter()
@@ -122,7 +125,9 @@ fn every_key_is_a_row_of_ux_7_1_with_its_source() {
             .unwrap_or_else(|| panic!("{key} is not a key of ux.md 7.1"));
         let source = &row[2];
         match evidence {
-            Evidence::Zed { section, .. } | Evidence::ZedKeyTable { section, .. } => assert!(
+            Evidence::Zed { section, .. }
+            | Evidence::ZedKeyTable { section, .. }
+            | Evidence::ZedDebuggerTable { section, .. } => assert!(
                 source.contains(&format!("참고서 §{section}")),
                 "{key}: ux.md 7.1 gives {source:?}, the copy reference {section}"
             ),
@@ -136,15 +141,15 @@ fn every_key_is_a_row_of_ux_7_1_with_its_source() {
 
 #[test]
 fn the_keys_are_distinct_and_none_is_reserved() {
-    let keys: HashSet<_> = expected_keymap()
+    let keys: HashSet<_> = expected_keymap_stage3()
         .into_iter()
         .map(|(key, _, _)| key)
         .collect();
-    assert_eq!(keys.len(), 12);
+    assert_eq!(keys.len(), 16);
     for key in keys {
         assert!(!RESERVED_KEYS.contains(&key), "{key}");
     }
-    let ours: Vec<_> = expected_keymap()
+    let ours: Vec<_> = expected_keymap_stage3()
         .into_iter()
         .filter(|(_, _, evidence)| *evidence == Evidence::Ours)
         .map(|(key, _, _)| key)
