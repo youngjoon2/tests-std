@@ -413,3 +413,12 @@ Open questions answered:
 7. Row r1 request 9 (a) (a type key relating a confirm reading's origin to a capability group, which could narrow C1): not in stage 2; C1 stays as decided (the stricter reading). A candidate for the stage-3 or stage-4 type contract.
 
 Handovers (the fix round's request 5) are written into the briefs of S2-N9b, S2-N11, S2-N12, S2-N14, S2-N15 and S2-N16b.
+
+## 41. S2-N11 intake (2026-11-21)
+
+S2-N11 (`00d4d22`, `hbs_record`: the fold of record part B, verdicts and exit codes, the scope depth) is accepted with the readings 41 to 53 of `hbs_record.md` 14 (45: equal weight is decided by the number of the line that gave the candidate; 46: a scope never left is an error and any scope's `file_setup_failed` is an error; 42, 43, 49: a malformed `enter`/`leave` and a release with no open scope are `Misplaced`). Sixteen mutations of `fold.rs` were each caught. The agent could not write `report.md`; the lead saved it from the run's last message. Its requests:
+
+1. Readings 41 to 53: accepted (the stage-wide review checks them again).
+2. **`FileResult` has no place for a file `setup`'s or `teardown`'s verdict lines and the calls inside them** (14 item 48). Not in stage 2: the record holds them, the result shows the four flags. The stage-3 results contract (`hbs_runs`, `hbs_view_results`) decides whether results carry them.
+3. **Where the engine writes a file scope's releases** (14 item 49), into the S2-N14 brief: (a) a file without `teardown` writes its releases inside the file scope, just before the file scope's `leave`; S2-N14's scope gains `crates/hbs_record/src/fold.rs` and its tests for that one place if the fold must accept it. (b) Whether a release `resource` line carries a step: the reference records are the norm; S2-N14 aligns `hbs_record.md` 4.2 and `hbs_engine.md` 16.10 H2 to what they hold.
+4. To the stage-end document pass: the stale module comment of `hbs_record/src/fixtures/results_b.rs` 1 to 5, the bullet at the end of `hbs_cli.md` 8.4 that names `Fold(NotInThisStage)` (after S2-N12, N13, N14 remove their rows), and the name of the stage-1 test `weightless_lines_give_no_verdict_and_no_check`, which now expects a not-evaluated verdict.

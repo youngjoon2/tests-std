@@ -7,3 +7,6 @@ path crates/hbs_cli/src/text.rs
 path crates/hbs_cli/tests/**
 path docs/interfaces/hbs_cli.md
 crate hbs_cli
+path crates/hbs_record/src/fold.rs
+path crates/hbs_record/tests/**
+path docs/interfaces/hbs_record.md

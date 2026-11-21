@@ -38,6 +38,7 @@
 - **S2-C3 수정 회차에서 넘어온 것**(결정 39·40절, `S2-C3\report.md`의 "리드에게 요청" 중 수정 회차의 5):
   - 16.2절의 3에 더한 선언 넷의 본문(쌍의 보유와 H2의 해제, `not_known`의 L5, `[identify]`의 신원, `allow_unguarded`). F7의 신원 차례(16.24절의 2, 16.15절의 `identity_mismatch_after_unverifiable`). F35의 기본값 채움(16.11절 "조건의 묶음"). C10: 넘기지 않은 워터마크는 세지 않고 `event` 줄의 `through_raw`로 쓴다. C12의 `at`, C13. E7의 주석.
 
+- **S2-N11에서 넘어온 것**(결정 41절의 3): (a) `teardown`이 없는 파일의 범위 해제는 그 파일 범위 안, 파일 범위의 `leave` 바로 앞에 쓴다. fold가 그 자리를 받아야 하면 `crates/hbs_record/src/fold.rs`와 그 시험의 그 자리만 고친다(범위에 들어 있다). (b) 해제 `resource` 줄이 단계를 지니는지는 기준 기록이 답이다. `hbs_record.md` 4.2절과 `hbs_engine.md` 16.10절 H2를 그것에 맞춘다.
 ## 범위 밖
 
 - 기록의 접기(S2-N11), 시뮬레이터 호스트(S2-N15), 명령줄(S2-N16a, S2-N16b).
