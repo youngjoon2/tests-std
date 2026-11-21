@@ -1,7 +1,8 @@
 //! The command line: `hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`
-//! (`hbs_cli.md` section 3) and `hbs fmt <file.hbt>... [--check]` (section 19). The requests
-//! of `hbs check`, `hbs plan` and the selection of `hbs run` are contract 50 (section 20.2);
-//! `parse_args` keeps its stage-1 answer for them until S2-N16a and S2-N16b (20.3).
+//! (`hbs_cli.md` section 3), `hbs fmt <file.hbt>... [--check]` (section 19), and `hbs check
+//! <test.hbt>... --dut <file.dut.toml>` and `hbs plan <test.hbt> --dut <file.dut.toml>` of
+//! contract 50 (section 20.3). The several test files and the selection of `hbs run` are
+//! contract 50 as well; `parse_args` keeps its stage-1 answer for them until S2-N16b (20.3).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -58,9 +59,7 @@ pub struct FmtRequest {
 }
 
 /// A command of `hbs.exe`: `run`, `fmt`, and the `check` and `plan` of contract 50
-/// (`hbs_cli.md` 20.2). [`parse_args`] of this build gives `run` and `fmt` only: `check` and
-/// `plan` keep their stage-1 answer `NotSupportedYet` until S2-N16a makes them commands. The
-/// other commands of design 7 are later contracts (OD-42).
+/// (`hbs_cli.md` 20.2, 20.3). The other commands of design 7 are later contracts (OD-42).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -81,7 +80,7 @@ pub enum UsageError {
     Unknown { argument: OsString },
     /// A required argument, or the value of an option, is missing or empty.
     Missing { option: &'static str },
-    /// An option given twice.
+    /// An option given twice, or a second test file of `plan` (`<test.hbt>`, `hbs_cli.md` 20.3).
     Repeated { option: &'static str },
     /// A command or option of design 7 that a later contract adds, or a second test file.
     NotSupportedYet { option: &'static str },
@@ -97,6 +96,9 @@ pub enum UsageError {
 
 /// The command of stage 1.
 const RUN: &str = "run";
+/// The commands of contract 50 besides `fmt` (`hbs_cli.md` 20.3).
+const CHECK: &str = "check";
+const PLAN: &str = "plan";
 /// The spelling that stands for the missing command in [`UsageError`].
 const COMMAND: &str = "<command>";
 /// The spelling that stands for the test file in [`UsageError`].
@@ -107,16 +109,17 @@ const SIMULATED: &str = "--simulated";
 /// The command of `hbs_cli.md` 19.
 const FMT: &str = "fmt";
 /// The one option of `fmt`.
-const CHECK: &str = "--check";
+const FMT_CHECK: &str = "--check";
 /// The spelling that stands for the files of `fmt` in [`UsageError`].
 const FMT_FILE: &str = "<file.hbt>";
 /// The suffix of a file name `fmt` takes, letter case included.
 const HBT_SUFFIX: &str = ".hbt";
 
 /// The commands of design 7 that a later contract adds (OD-42), known by name.
-const LATER_COMMANDS: [&str; 6] = ["check", "plan", "pack", "probe", "safe", "engine"];
+const LATER_COMMANDS: [&str; 4] = ["pack", "probe", "safe", "engine"];
 
-/// The options of design 7 that a later contract adds (OD-42), known by name. Their values
+/// The options of design 7 that a later contract adds (OD-42), known by name, as `run` reads
+/// them until S2-N16b makes `--test` and `--tag` its options (`hbs_cli.md` 20.3). Their values
 /// are not read.
 const LATER_OPTIONS: [&str; 6] = [
     "--bench",
@@ -127,15 +130,19 @@ const LATER_OPTIONS: [&str; 6] = [
     "--require",
 ];
 
+/// The options of design 7 that stage 3 adds, as `check` and `plan` read them (`hbs_cli.md`
+/// 20.3): known by name, their values not read. `--test` and `--tag` are no options of theirs.
+const STAGE_THREE_OPTIONS: [&str; 4] = ["--bench", "--arm", "--image", "--require"];
+
 /// Reads the arguments after the program name (`std::env::args_os().skip(1)`) as a command
-/// (`hbs_cli.md` 3.3, and 19.1 for `fmt`). It reads no file and no environment variable. An
-/// argument that is not Unicode is refused with [`UsageError::NotUnicode`], wherever it
-/// stands.
+/// (`hbs_cli.md` 3.3, 19.1 for `fmt`, 20.3 for `check` and `plan`). It reads no file and no
+/// environment variable. An argument that is not Unicode is refused with
+/// [`UsageError::NotUnicode`], wherever it stands.
 ///
 /// The arguments are read from the left and the first error stops the reading. After the last
 /// argument of `run` the missing ones are looked for in this order: the test file, `--dut`,
-/// `--simulated`, `--out`. A path is taken as the text it was given: nothing is normalized,
-/// unquoted or looked up.
+/// `--simulated`, `--out`; after those of `check` and `plan`: the test file, `--dut`. A path is
+/// taken as the text it was given: nothing is normalized, unquoted or looked up.
 pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     let mut rest = args.iter();
     let Some(command) = rest.next() else {
@@ -144,6 +151,24 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     let word = text(command)?;
     if word == FMT {
         return fmt_args(rest);
+    }
+    if word == CHECK {
+        let (tests, dut) = checked_args(rest, Files::Many)?;
+        return Ok(Command::Check(CheckRequest {
+            tests: tests.into_iter().map(given).collect(),
+            dut: given(dut),
+        }));
+    }
+    if word == PLAN {
+        let (tests, dut) = checked_args(rest, Files::One)?;
+        let mut tests = tests.into_iter();
+        let (Some(test), None) = (tests.next(), tests.next()) else {
+            unreachable!("checked_args gives plan exactly one test file");
+        };
+        return Ok(Command::Plan(PlanRequest {
+            test: given(test),
+            dut: given(dut),
+        }));
     }
     if word != RUN {
         return Err(match known(&LATER_COMMANDS, word) {
@@ -217,9 +242,9 @@ fn fmt_args(rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError>
     let mut check = false;
     for argument in rest {
         let word = text(argument)?;
-        if word == CHECK {
+        if word == FMT_CHECK {
             if check {
-                return Err(UsageError::Repeated { option: CHECK });
+                return Err(UsageError::Repeated { option: FMT_CHECK });
             }
             check = true;
         } else if word.is_empty() || word.starts_with('-') {
@@ -238,6 +263,63 @@ fn fmt_args(rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError>
         return Err(UsageError::Missing { option: FMT_FILE });
     }
     Ok(Command::Fmt(FmtRequest { files, check }))
+}
+
+/// How many test files a command of `hbs_cli.md` 20.3 takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Files {
+    /// One or more, in the order given; a file given twice stands twice (`check`).
+    Many,
+    /// Exactly one: a second is [`UsageError::Repeated`] at its place, since a plan is shown of
+    /// one file and a second file is no later form (`plan`).
+    One,
+}
+
+/// The arguments after `check` or `plan` (`hbs_cli.md` 20.3), read by the rules of 3.3: any
+/// order, `--dut` with the value rule of 3.3, the options of stage 3 named and their values not
+/// read, any other argument that starts with `-` (`--simulated`, `--out`, `--test` and `--tag`
+/// among them) and the empty one unknown, every other argument a test file. After the last
+/// argument the missing ones are looked for in this order: the test file, `--dut`.
+fn checked_args(
+    mut rest: std::slice::Iter<'_, OsString>,
+    files: Files,
+) -> Result<(Vec<OsString>, OsString), UsageError> {
+    let mut tests = Vec::new();
+    let mut dut = None;
+    while let Some(argument) = rest.next() {
+        let word = text(argument)?;
+        if word == DUT {
+            dut = Some(value(DUT, dut.is_some(), rest.next())?);
+            continue;
+        }
+        if let Some(option) = known(&STAGE_THREE_OPTIONS, word) {
+            return Err(UsageError::NotSupportedYet { option });
+        }
+        if word.is_empty() || word.starts_with('-') {
+            return Err(UsageError::Unknown {
+                argument: argument.clone(),
+            });
+        }
+        if files == Files::One && !tests.is_empty() {
+            return Err(UsageError::Repeated { option: TEST_FILE });
+        }
+        tests.push(argument.clone());
+    }
+    if tests.is_empty() {
+        return Err(UsageError::Missing { option: TEST_FILE });
+    }
+    let Some(dut) = dut else {
+        return Err(UsageError::Missing { option: DUT });
+    };
+    Ok((tests, dut))
+}
+
+/// A path the command line gave: as received, with no digest (`hbs_cli.md` 3.3).
+fn given(path: OsString) -> InputRef {
+    InputRef {
+        path: PathBuf::from(path),
+        expected: None,
+    }
 }
 
 /// Whether the last component of `path` is `<name>.hbt`: the suffix exactly, letter case

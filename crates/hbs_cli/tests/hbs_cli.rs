@@ -2,9 +2,10 @@
 //! contract 50): the command line, the executable, the loading of a run's inputs, the
 //! scenarios of plan 1.3 run with the real simulator and with the replay peer, the results of
 //! runs without a simulator, the install layout, the host limits, the exit code of an error,
-//! the confinement of the link, `hbs fmt`, the stage stubs of the rest of contract 50, and the
-//! digest file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`, package S2-C3 row
-//! j3) against the files each run reads.
+//! the confinement of the link, `hbs fmt`, `hbs check` and `hbs plan` with the acceptance of
+//! annex A 5, the stage stub left of contract 50 (a selection given to `run`), and the digest
+//! file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`, package S2-C3 row j3)
+//! against the files each run reads.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -16,6 +17,7 @@
 
 mod args;
 mod binary;
+mod check;
 mod exit;
 mod fmt;
 mod install;

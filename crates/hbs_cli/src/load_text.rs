@@ -7,14 +7,6 @@
 //! (`detail`) are put in as they are. A row that shares its words with a row of 8.2 calls the
 //! function of `text` for it.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the loader of contract 50 is called by hbs check and hbs plan from row r2 of package S2-N16a; until then only the tests of row r1 call it"
-    )
-)]
-
 use std::path::{Path, PathBuf};
 
 use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem};

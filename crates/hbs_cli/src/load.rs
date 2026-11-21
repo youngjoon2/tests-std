@@ -20,7 +20,6 @@ use hbs_plan::{DutInput, Plan, PlanInput, SourceFile};
 use hbs_schema::{Decoded, Digest, Tree, UnitTable};
 use hbs_text::{TextDocument, TextError};
 
-use crate::check;
 use crate::command::{InputRef, RunRequest};
 use crate::diagnostic::{Shown, count_errors, place, utf8_place};
 use crate::error::CliError;
@@ -140,6 +139,13 @@ impl Reader<'_, '_> {
     }
 }
 
+/// The stage stub of a selection (`hbs_cli.md` 20.11): its line on `err`, and the error. `what`
+/// is the option that gave it (`--test`, `--tag`). S2-N16b removes it with this loading path.
+fn stub(err: &mut dyn Write, what: &'static str) -> CliError {
+    say(err, &text::not_in_this_stage(what));
+    CliError::NotInThisStage { what }
+}
+
 /// Steps 0 to 6 of `hbs_cli.md` 6.1, with every diagnostic written to `err` at the end.
 pub(crate) fn load(
     request: &RunRequest,
@@ -158,10 +164,10 @@ pub(crate) fn load(
     // The selection of contract 50 (`hbs_cli.md` 20.7, 20.11): this build runs every test of
     // the file, so a selection it was given would be dropped. It is the stage stub instead.
     if !request.selection.tests.is_empty() {
-        return Err(check::stub(reader.err, "--test"));
+        return Err(stub(reader.err, "--test"));
     }
     if !request.selection.tags.is_empty() {
-        return Err(check::stub(reader.err, "--tag"));
+        return Err(stub(reader.err, "--tag"));
     }
     let test_text = reader.text(&test.path)?;
     let dut_text = reader.text(&request.dut.path)?;

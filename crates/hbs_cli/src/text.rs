@@ -440,8 +440,9 @@ pub(crate) fn output(detail: &str) -> String {
 
 // 20.9: the stage stub of contract 50.
 
-/// A command or a request this build does not do yet (`CliError::NotInThisStage`): `what` is
-/// its spelling. The words are those of a later command or option at the command line (8.1).
+/// A request this build does not do yet (`CliError::NotInThisStage`): `what` is its spelling,
+/// `--test` or `--tag` of a selection given to `run` (20.11, until S2-N16b). The words are those
+/// of a later option at the command line (8.1).
 pub(crate) fn not_in_this_stage(what: &str) -> String {
     format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")
 }
@@ -781,9 +782,10 @@ mod tests {
 
     #[test]
     fn the_stage_stub_of_contract_50_names_what_it_does_not_do() {
-        // The slips it catches: other words than those of a later command at the command line
-        // (8.1), and the spelling left out.
-        for what in ["check", "plan", "--test", "--tag"] {
+        // The slips it catches: other words than those of a later option at the command line
+        // (8.1), and the spelling left out. The selection of `run` is the one stub left
+        // (20.11); `check` and `plan` are commands since S2-N16a.
+        for what in ["--test", "--tag"] {
             assert_eq!(
                 not_in_this_stage(what),
                 format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")

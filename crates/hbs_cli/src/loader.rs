@@ -11,14 +11,6 @@
 //! makes them absolute. It reads no environment variable, no setting and not the user pack
 //! place (OD-62 (a)).
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "hbs check and hbs plan call the loader from row r2 of package S2-N16a; until then only the tests of row r1 call it"
-    )
-)]
-
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -76,6 +68,13 @@ pub(crate) struct Loaded {
     /// Some diagnostic written has severity `error` or `unresolved` (`hbs_cli.md` 20.5 item 4).
     /// The registry problem lines are not counted.
     pub(crate) findings: bool,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "S2-N16b's run reads the inputs (hbs_cli.md 20.4 A11, A12, 20.8); hbs check and hbs plan need the plan only"
+        )
+    )]
     pub(crate) inputs: Inputs,
 }
 

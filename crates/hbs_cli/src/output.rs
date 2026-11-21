@@ -30,7 +30,8 @@ fn verdict(verdict: Verdict) -> String {
 
 // The reason enums are `#[non_exhaustive]`: a later contract that adds a reason adds its word
 // here with it. Every reason this build reads from a record is one of the arms (`hbs_record`
-// reads only the spellings of this build), so the last arm is a broken invariant (ER-5).
+// reads only the spellings of this build), and so is every skip reason of a plan this build's
+// `hbs_plan` builds (`hbs check`), so the last arm is a broken invariant (ER-5).
 
 fn inconclusive(reason: InconclusiveReason) -> &'static str {
     match reason {
@@ -52,7 +53,9 @@ fn not_evaluated(reason: NotEvaluatedReason) -> &'static str {
     }
 }
 
-fn skipped(reason: SkipReason) -> &'static str {
+/// The word of a skip reason (7.2), also the one of the skipped-test line of `hbs check`
+/// (20.5 item 3).
+pub(crate) fn skipped(reason: SkipReason) -> &'static str {
     match reason {
         SkipReason::NotApplicable => "해당 없음",
         SkipReason::FeatureMissing => "필요한 기능 없음",

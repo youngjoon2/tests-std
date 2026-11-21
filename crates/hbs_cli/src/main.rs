@@ -1,32 +1,36 @@
 //! `hbs.exe` entry point (contract 21, `docs/interfaces/hbs_cli.md` 2.1).
 //!
 //! The arguments after the program name are read by `parse_args`; a usage error is written
-//! with its message and the usage line (`hbs_cli.md` 8.1, 3.1, 19.1) and ends with code 2. The
-//! install layout is the one beside this executable's own path (OD-7); no other route finds
-//! it. `run` writes its own messages; the exit code is the one it returns or the code of its
-//! error. `fmt` needs no install; its exit code is the one it returns (19.3). There is no
-//! console control handler, no signal handling and no retry.
+//! with its message and the usage line of its command (`hbs_cli.md` 8.1, 3.1, 19.1, 20.3) and
+//! ends with code 2. The install layout is the one beside this executable's own path (OD-7); no
+//! other route finds it. `run`, `check` and `plan` write their own messages; the exit code is
+//! the one they return or the code of their error. `fmt` needs no install; its exit code is the
+//! one it returns (19.3). There is no console control handler, no signal handling and no retry.
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
-use hbs_cli::{Command, HostLimits, Install, UsageError, fmt, parse_args, run};
+use hbs_cli::{Command, HostLimits, Install, UsageError, check, fmt, parse_args, plan, run};
 
-/// The usage line of `hbs_cli.md` 3.1, written after every usage error but those of `fmt`.
+/// The usage line of `hbs_cli.md` 3.1, written after a usage error whose first argument is
+/// `run`, none, or no command of `check`, `plan` and `fmt` (20.3; until S2-N16b widens it).
 const USAGE: &str = "사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>";
 
 /// The usage line of `hbs_cli.md` 19.1, written after a usage error whose first argument is
 /// the command `fmt`.
 const FMT_USAGE: &str = "사용법: hbs fmt <file.hbt>... [--check]";
 
-/// The command whose usage errors end with [`FMT_USAGE`], as `parse_args` spells it.
-const FMT: &str = "fmt";
+/// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `check`.
+const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml>";
+
+/// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `plan`.
+const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml>";
 
 /// The exit code of a usage error and of an executable whose own path is not known.
 const USAGE_ERROR: u8 = 2;
 
-/// The message of a usage error (`hbs_cli.md` 8.1).
+/// The message of a usage error (`hbs_cli.md` 8.1, 20.9).
 fn usage(error: &UsageError) -> String {
     match error {
         UsageError::NotUnicode { argument } => {
@@ -35,9 +39,11 @@ fn usage(error: &UsageError) -> String {
         UsageError::Unknown { argument } => {
             format!("hbs: 알 수 없는 인자: {}", argument.to_string_lossy())
         }
+        // The commands of this stage, all four (S2-C decisions 22: the text is true at every
+        // merge).
         UsageError::Missing {
             option: "<command>",
-        } => "hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다".to_owned(),
+        } => "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다".to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => "hbs: 빠진 인자: 테스트 파일".to_owned(),
@@ -66,11 +72,14 @@ fn usage(error: &UsageError) -> String {
     }
 }
 
-/// The usage line after a usage error of `args`: the one of `fmt` when `fmt` is the command,
+/// The usage line after a usage error of `args`, chosen by the first argument (`hbs_cli.md`
+/// 20.3, widening 19.7 item 9): the one of `fmt`, `check` or `plan` when that is the command,
 /// else the one of `run`.
 fn usage_line(args: &[OsString]) -> &'static str {
-    match args.first() {
-        Some(command) if command == FMT => FMT_USAGE,
+    match args.first().and_then(|command| command.to_str()) {
+        Some("fmt") => FMT_USAGE,
+        Some("check") => CHECK_USAGE,
+        Some("plan") => PLAN_USAGE,
         _ => USAGE,
     }
 }
@@ -91,14 +100,13 @@ fn tell(lines: &[&str]) {
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let request = match parse_args(&args) {
-        Ok(Command::Run(request)) => request,
+    let command = match parse_args(&args) {
         Ok(Command::Fmt(request)) => {
             let mut stdout = std::io::stdout().lock();
             let mut stderr = std::io::stderr().lock();
             return ExitCode::from(fmt(&request, &mut stdout, &mut stderr) as u8);
         }
-        Ok(other) => unreachable!("parse_args of this build gives only `run` and `fmt`: {other:?}"),
+        Ok(command) => command,
         Err(error) => {
             tell(&[&usage(&error), usage_line(&args)]);
             return ExitCode::from(USAGE_ERROR);
@@ -114,32 +122,43 @@ fn main() -> ExitCode {
     let install = Install::beside(&executable);
     let mut stdout = std::io::stdout().lock();
     let mut stderr = std::io::stderr().lock();
-    let code = match run(
-        &request,
-        &install,
-        &HostLimits::PRODUCT,
-        env!("CARGO_PKG_VERSION"),
-        &mut stdout,
-        &mut stderr,
-    ) {
-        Ok(code) => code,
-        Err(error) => error.exit_code(),
+    let code = match command {
+        Command::Run(request) => match run(
+            &request,
+            &install,
+            &HostLimits::PRODUCT,
+            env!("CARGO_PKG_VERSION"),
+            &mut stdout,
+            &mut stderr,
+        ) {
+            Ok(code) => code as u8,
+            Err(error) => error.exit_code() as u8,
+        },
+        Command::Check(request) => match check(&request, &install, &mut stdout, &mut stderr) {
+            Ok(code) => code as u8,
+            Err(error) => error.exit_code() as u8,
+        },
+        Command::Plan(request) => match plan(&request, &install, &mut stdout, &mut stderr) {
+            Ok(code) => code as u8,
+            Err(error) => error.exit_code() as u8,
+        },
+        other => unreachable!("parse_args gives run, fmt, check and plan only: {other:?}"),
     };
-    ExitCode::from(code as u8)
+    ExitCode::from(code)
 }
 
 #[cfg(test)]
 mod tests {
     //! The messages of `hbs.exe` itself that no process test of this build can cause: its own
-    //! path not known (`hbs_cli.md` 8.5), and the two usage errors of contract 50 whose parse
-    //! rules are S2-N16a's and S2-N16b's (8.1, 20.3). The other usage messages are held
-    //! against the running executable in the integration tests.
+    //! path not known (`hbs_cli.md` 8.5), and the usage error of contract 50 whose parse rule
+    //! is S2-N16b's (`NotAName`, 8.1, 20.3); and the choice of the usage line (20.3). The other
+    //! usage messages are held against the running executable in the integration tests.
 
     use std::ffi::OsString;
 
     use hbs_cli::UsageError;
 
-    use super::{no_executable, usage};
+    use super::{CHECK_USAGE, FMT_USAGE, PLAN_USAGE, USAGE, no_executable, usage, usage_line};
 
     #[test]
     fn an_unknown_own_path_has_the_words_of_8_5() {
@@ -150,7 +169,8 @@ mod tests {
     }
 
     /// The slips they catch: the second file of `plan` said as a repeated option or as a
-    /// later form, and the value of `--tag` left out or said with other words.
+    /// later form, the value of `--tag` left out or said with other words, and the commands of
+    /// the stage named without `check` and `plan` (S2-C decisions 22).
     #[test]
     fn the_usage_errors_of_contract_50_have_the_words_of_8_1() {
         assert_eq!(
@@ -170,5 +190,39 @@ mod tests {
             }),
             "hbs: --tag의 값이 이름이 아니다: 빠른 시험"
         );
+        assert_eq!(
+            usage(&UsageError::Missing {
+                option: "<command>"
+            }),
+            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다"
+        );
+    }
+
+    /// The usage line follows the first argument, spelled exactly (`hbs_cli.md` 20.3). The
+    /// slips it catches: the line of `run` after an error of `check` or `plan`, another line's
+    /// words, and a command chosen by another spelling (`Check`) or by a later argument.
+    #[test]
+    fn the_usage_line_is_the_one_of_the_first_argument() {
+        let line = |args: &[&str]| usage_line(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        assert_eq!(
+            CHECK_USAGE,
+            "사용법: hbs check <test.hbt>... --dut <file.dut.toml>"
+        );
+        assert_eq!(
+            PLAN_USAGE,
+            "사용법: hbs plan <test.hbt> --dut <file.dut.toml>"
+        );
+        assert_eq!(line(&["check", "a.hbt"]), CHECK_USAGE);
+        assert_eq!(line(&["plan"]), PLAN_USAGE);
+        assert_eq!(line(&["fmt", "--x"]), FMT_USAGE);
+        for args in [
+            &[][..],
+            &["run"][..],
+            &["Check"][..],
+            &["go", "check"][..],
+            &["pack"][..],
+        ] {
+            assert_eq!(line(args), USAGE, "{args:?}");
+        }
     }
 }
