@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@1220610 (origin과 같음) | 2단계: S2-C3 병합(c5db1cd, 전체 gate PASS). 물결 3b running: S2-N9b(n1), S2-N11(n2), S2-N12(n3)
+updated: 2026-11-21 | main@a40f4be (origin과 같음) | 2단계: 물결 3b. S2-N11 merged. S2-N9b(n1), S2-N12(n3) running
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -64,7 +64,7 @@ updated: 2026-11-21 | main@1220610 (origin과 같음) | 2단계: S2-C3 병합(c5
 | S2-N8 | 물결 2b: `hbs_files`(사슬, 발견과 적재, 범위 패치, 이미지, import) | N | merged(c6f5515) | 판정은 `S2-C\decisions.md` 32절 |
 | S2-G3b | G 물결 2: `hbs_workspace` 1부 b의 본문과 계약 변경 | G | merged(e02660d, 실행 넷: 측정 예의 1 MiB 줄과 FolderError 칸 때문에 범위를 두 번 넓힘) | 판정은 `S2-CG\decisions.md` 21, 22절 |
 | S2-N9a | 물결 3a: `hbs_plan` 1부(결합) | N | merged(5127aaf) | 판정은 `S2-C\decisions.md` 35절. 그다음 S2-N9b(3b 뒤) |
-| S2-N9b, S2-N11, S2-N12 | 물결 3b: `hbs_plan` 2부, `hbs_record` 접기, `hbs_wire` 묶음 B와 기록 B부(S2-N12는 별도 검토) | N, n1·n2·n3 | running(base 1220610) | 그다음 S2-CGb3(S2-N9b 뒤), 물결 4 |
+| S2-N9b, S2-N11, S2-N12 | 물결 3b: `hbs_plan` 2부, `hbs_record` 접기, `hbs_wire` 묶음 B와 기록 B부(S2-N12는 별도 검토) | N, n1·n2·n3 | S2-N11 merged(a40f4be, 전체 gate PASS). S2-N9b, S2-N12 running(base 1220610) | 판정은 `S2-C\decisions.md` 41절. 그다음 S2-CGb3(S2-N9b 뒤), 물결 4 |
 | S2-N10 | 물결 3a: `hbs_sim`(계약 24의 쌍둥이 해석기와 모델 효과) | N | merged(1e94772) | 판정은 `S2-C\decisions.md` 33절. 그다음 S2-N14, S2-N15(3b 뒤) |
 | S2-G5, S2-G6 | G 물결 2: 탐색 화면, 설정 창 | G | merged(1e8491f, a1b3841) | 판정은 `S2-CG\decisions.md` 23, 25절 |
 | S2-G7 | G 물결 2(마지막): `hbstudio` 조립 1부, 첫 실행 가능한 앱 | G | merged(0acdb2d) | 판정은 `S2-CG\decisions.md` 26절. 다음 G는 S2-CGb3(S2-C3과 S2-N9b 뒤) |
