@@ -1,6 +1,6 @@
 # S2-T 보고
-- rev: 14 | package: S2-T | status: blocked
-- branch: pkg/S2-T | commit: 7c15a8c55fc129c328aa2d0cbb3f701d65a817d6 | gate: FAIL
+- rev: 14 | package: S2-T | status: done
+- branch: pkg/S2-T | commit: 9062004696c1187a030158beb486a04b01b01e57 | gate: PASS
 
 ## 변경 요약
 
@@ -107,6 +107,34 @@
 2. 단계 끝 손질: `crates/hbs_script/tests/s2_surface/mod.rs:231`의 `NotSupportedYet` 글.
 3. `stageEndCrates`는 2단계 끝의 목록이다. 3단계 끝에 `hbs_cli`를 빼는 것은 주도 세션이 한다.
 
+### 본문 2
+
+**커밋**
+- `9062004696c1187a030158beb486a04b01b01e57`. 같은 가지에서 `7c15a8c` 위에 더한 커밋 하나다. 보고한 커밋은 다시 쓰지 않았다.
+- 바꾼 파일은 `crates/hbs_plan/src/node.rs` 하나이고 한 줄이다.
+- 작업 트리는 깨끗하다.
+
+**한 일**
+- S2-C 결정 53절의 길 (a)를 따랐다. `PlanCall::name`의 문서 주석(75행)만 고쳤다.
+  - 전: ``/// The name as written: `power_up`, `dut.reset`, `acme.spin_up`.``
+  - 후: ``/// The name as written: `power_up`, `dut.reset`, `acme.adc_read`.``
+- 새 예 `acme.adc_read`는 설계 6장(`docs/design/06-script-format.md` 43행과 120행)의 팩 한정 이름이다.
+- 핵심 gate가 통과한다. scans의 데모 팩 줄은 `12 name(s) in test code allowed, 0 line(s) refused`다.
+- 고친 뒤 `crates/hbs_plan/src/`를 5절의 검색으로 다시 보았다. 남은 적중은 모두 `src/fixtures/completion.rs`에 있고, 그 자리는 허용된다.
+- gate는 범위의 두 크레이트(`hbs_schema`, `hbs_plan`)에 clippy와 tests를 돌렸다. 본문에서 돌지 않았던 단계다.
+
+**계획과 달라진 곳과 이유**
+- 없음.
+- `crates/hbs_script/tests/s2_surface/mod.rs` 231행은 지시대로 고치지 않았다. 단계 끝 손질의 몫이다.
+- 그래서 scans의 하위 집합 줄은 여전히 `1 outside [hbs_plan, hbs_cli] (refused at stage end)`다. 핵심 gate에서는 거부가 아니다.
+
+**주도 세션에 넘길 요청**
+- 본문의 요청 1은 풀렸다.
+- 남은 것은 본문의 요청 2와 3이다.
+  - 2: `s2_surface/mod.rs:231`의 `NotSupportedYet` 글. 같은 파일의 `NotInThisStage`와 함께 단계 끝 손질에서 다룬다.
+  - 3: 3단계 끝에 `stageEndCrates`에서 `hbs_cli`를 뺀다.
+- 이번 행에서 `-Mode full -StageEnd`는 다시 돌리지 않았다. 바뀐 것이 주석 한 줄이므로, 본문의 결과에서 데모 팩 줄 하나만 빠진다고 본다. 남는 것은 `s2_surface/mod.rs:231`과 `NotInThisStage` 다섯이다.
+
 ## 수용 기준별 근거
 
 1. **규칙마다 실패와 통과 사례가 있다.** 충족한다.
@@ -114,8 +142,11 @@
    - 데모 팩: 실패 `scans-proof-pack`. 통과 `-allowed-places`, `core-pass`(핵심 gate 전체 통과).
    - 정책 항목과 `test-modules-*`도 있다.
    - `[test-gate] PASS (273 passed, 0 failed)`.
-2. **지금 트리에서 새 검사가 통과한다.** 충족하지 않는다. 범위 밖 `node.rs:75` 하나가 거부된다. 나머지 12곳은 시험 코드에서 허용된다. `NotSupportedYet` 밖의 자리는 `s2_surface/mod.rs:231` 하나다.
-3. **핵심 gate가 통과한다.** 충족하지 않는다. `FAIL [scans]`이고 위 한 줄뿐이다. inputs, toolchain, paths, format, layers는 통과했다. dependencies, clippy, tests는 돌지 않았다.
+2. **지금 트리에서 새 검사가 통과한다.** 본문 2(`9062004`)에서 충족한다.
+   - 본문(`7c15a8c`)에서는 `node.rs:75` 하나가 거부되었다. 본문 2가 그 주석을 고쳐 `0 line(s) refused`다.
+   - 12곳은 시험 코드에서 허용된다.
+   - `NotSupportedYet`이 `hbs_plan`, `hbs_cli` 밖에 있는 자리는 `s2_surface/mod.rs:231` 하나다. 단계 끝 손질의 몫이다.
+3. **핵심 gate가 통과한다.** 본문 2(`9062004`)에서 충족한다. `[gate] PASS (core: ...)`이고 아홉 단계가 모두 돌았다(아래 "gate 출력").
 
 ## 설계 결정과 이유
 
@@ -130,6 +161,28 @@
 - **토큰 위치는 고리마다 적는다.** 고리 한 번에 토큰은 많아야 하나라, 다음 고리의 머리에서 앞 토큰의 시작과 끝을 기록한다.
 
 ## gate 출력
+
+### 본문 2
+
+핵심 gate(`-Mode core -Scope D:\hbstudio-wt\coord\packages\S2-T\scope.txt`)는 커밋 직전의 트리에서 돌았다. 그 트리와 커밋 `9062004`의 차이는 없다. 바뀐 것은 아직 커밋하지 않은 `node.rs` 한 줄뿐이었고, gate가 통과한 그대로 커밋했다. 로그는 `D:\hbstudio-wt\n2\target\s2t\core-gate-r2.log`다. 요약부 원문:
+
+```
+[gate] START scans
+[gate] Scans: 1504 files outside legacy/ (1502 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 5 time(s)
+[gate] Subset marker NotSupportedYet found 29 time(s), 1 outside [hbs_plan, hbs_cli] (refused at stage end)
+[gate] Proof pack demo: 327 text file(s) read in [crates/*/src/**, packs/**, fixtures/s2/packs/std/**] outside [crates/*/src/fixtures/**]; 12 name(s) in test code allowed, 0 line(s) refused
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_plan]; crate entries [hbs_schema, hbs_plan]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 680 file(s) from 10 dep-info file(s); none under legacy/, every .rs file scanned; 315 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+### 본문
 
 핵심 gate(`-Mode core -Scope D:\hbstudio-wt\coord\packages\S2-T\scope.txt`, 커밋 7c15a8c, 깨끗한 트리), 요약부 원문:
 
@@ -160,9 +213,10 @@
 ## 계약과 다른 점, 남은 것
 
 - `unit.rs`는 바꾸지 않았다. 이미 고쳐져 있었다.
-- 남은 것: `node.rs:75`(요청 1), `s2_surface/mod.rs:231`(요청 2).
-- 확인하지 못한 것: 핵심 gate의 dependencies, clippy, tests. 커밋은 `tools/`만 바꿨다.
-- 로그는 모두 D:\hbstudio-wt\n2\target\s2t\ 아래에 있다: `core-gate-1.log`, `full-stageend-2.log`, `test-gate-4.log`, `mut\`.
+- `node.rs:75`(본문의 요청 1)는 본문 2가 고쳤다.
+- 남은 것: `s2_surface/mod.rs:231`(요청 2). 단계 끝 손질의 몫이다.
+- 확인하지 못한 것: 본문 2 뒤의 `-Mode full -StageEnd`. 다시 돌리지 않았다(본문 2의 "주도 세션에 넘길 요청").
+- 로그는 모두 D:\hbstudio-wt\n2\target\s2t\ 아래에 있다: `core-gate-1.log`, `full-stageend-2.log`, `test-gate-4.log`, `mut\`, `core-gate-r2.log`(본문 2).
 
 ## 의존성과 lock 변경
 
@@ -170,4 +224,4 @@
 
 ## 리드에게 요청
 
-위 "주도 세션에 넘길 요청" 1~3이다. 답이 필요한 것은 1뿐이다.
+위 "주도 세션에 넘길 요청" 1~3이다. 1은 본문 2에서 풀렸다(결정 53절의 길 (a)). 남은 2와 3은 답이 필요하지 않다.
