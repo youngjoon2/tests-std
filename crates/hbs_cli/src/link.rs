@@ -687,10 +687,14 @@ mod tests {
             ),
         ];
         let mut calls = calls.into_iter();
+        // The stage-1 simulator reports no group and no rating (`"groups":[]`,
+        // `"ratings":{}`): both are empty.
         let twin = Opened {
             device: "d1".to_owned(),
             endpoint: "twin".to_owned(),
             channel: "1".to_owned(),
+            ratings: Vec::new(),
+            groups: Vec::new(),
         };
         let mut seen = 0;
         for exchange in exchanges(SESSION, "hbs-transcript 1 bundle A") {
@@ -701,7 +705,7 @@ mod tests {
             match exchange.method() {
                 Method::Initialize => assert_eq!(initialized(reply, manifest), Ok(())),
                 Method::DeviceOpen => {
-                    assert_eq!(opened(reply, &supply.id), Ok(twin.clone()));
+                    assert_eq!(opened(reply, &supply, units), Ok(twin.clone()));
                 }
                 Method::DeviceSafePlan => assert_eq!(stored(reply, 1), ExchangeOutcome::Done),
                 Method::DeviceInvoke => {
@@ -827,7 +831,7 @@ mod tests {
         // `device.open`: two channels is not a stage-1 answer.
         let two = line(Method::DeviceOpen, 6);
         assert_eq!(
-            opened(&two, &supply.id),
+            opened(&two, &supply, &UnitTable::product()),
             Err(Why::NotUnderstood(result_member(&two).to_owned()))
         );
 
@@ -1101,14 +1105,16 @@ mod tests {
     #[test]
     fn the_open_reply_must_be_one_endpoint_of_the_role_type_with_one_channel() {
         let (_, message) = first_reply(SESSION, Method::DeviceOpen);
-        let other = TypeId::parse("supply@2").unwrap();
+        let units = UnitTable::product();
+        let mut other = supply();
+        other.id = TypeId::parse("supply@2").unwrap();
         assert_eq!(
-            opened(&message, &other),
+            opened(&message, &other, &units),
             Err(Why::NotUnderstood(result_member(&message).to_owned()))
         );
         let none = reply_like(message.raw(), "[\"1\"]", "[]");
         assert_eq!(
-            opened(&none, &supply().id),
+            opened(&none, &supply(), &units),
             Err(Why::NotUnderstood(result_member(&none).to_owned()))
         );
         let all = exchanges(VARIANTS, "hbs-lines 1 bundle A");
@@ -1119,7 +1125,7 @@ mod tests {
             .map(|(_, reply)| reply.clone())
             .unwrap();
         assert_eq!(
-            opened(&refusal, &supply().id),
+            opened(&refusal, &supply(), &units),
             Err(Why::Answered {
                 kind: ErrorKind::Unsupported,
                 text: Some("no member select".to_owned())

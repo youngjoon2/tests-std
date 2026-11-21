@@ -1,5 +1,6 @@
 //! The messages `hbs run` writes to its error stream: the tables of `hbs_cli.md` 8.2 to 8.5;
-//! those of `hbs fmt` (19.8); and the stage stub of contract 50 (20.9).
+//! and those of `hbs fmt` (19.8). The words of the loader of contract 50 (20.9) are the module
+//! `load_text`.
 //!
 //! The text of every function here is a byte contract; the tests below hold one case of each
 //! row. Nothing in the crates below prints an error value to a user (none has `Display`): the
@@ -14,7 +15,6 @@ use hbs_engine::{EngineError, UnsupportedCause};
 use hbs_files::{InputError, TomlError};
 use hbs_record::{FoldError, MAX_SCOPE_DEPTH};
 use hbs_run_store::StoreError;
-use hbs_schema::TypeId;
 use hbs_text::{Position, TextDocument};
 use hbs_wire::WireError;
 
@@ -50,11 +50,8 @@ pub(crate) fn millis(limit: Duration) -> String {
     format!("{} ms", limit.as_millis())
 }
 
-// 8.2: load errors.
-
-pub(crate) fn test_count(count: usize) -> String {
-    format!("hbs: 테스트 파일은 하나여야 한다(받은 것 {count}개)")
-}
+// 8.2: load errors. A request without a test file has the words of 20.9
+// (`load_text::no_test_files`).
 
 pub(crate) fn not_unicode(path: &Path) -> String {
     format!("hbs: {}: 경로가 유니코드가 아니다", path.display())
@@ -190,10 +187,6 @@ pub(crate) fn decode(path: &Path, errors: usize) -> String {
     )
 }
 
-pub(crate) fn duplicate_type(id: &TypeId) -> String {
-    format!("hbs: 같은 타입이 둘이다: {id}")
-}
-
 // 8.3: store errors.
 
 /// A store error. `record` is the record file of the run folder the error is about (`<기록>`).
@@ -235,8 +228,9 @@ pub(crate) fn store(error: &StoreError, record: &Path) -> String {
     }
 }
 
-/// `<까닭>` of a record line that is not one, or that cannot be written.
-fn line_fault(error: &WireError) -> String {
+/// `<까닭>` of a record line that is not one, or that cannot be written (also the cause of a
+/// units input that cannot be written, 20.9 `Units`).
+pub(crate) fn line_fault(error: &WireError) -> String {
     match error {
         WireError::NotObject => "JSON 객체가 아니다".to_owned(),
         WireError::DuplicateKey { key } => format!("같은 키가 둘이다: {key}"),
@@ -438,15 +432,6 @@ pub(crate) fn output(detail: &str) -> String {
     format!("hbs: 결과를 쓰지 못했다: {detail}")
 }
 
-// 20.9: the stage stub of contract 50.
-
-/// A request this build does not do yet (`CliError::NotInThisStage`): `what` is its spelling,
-/// `--test` or `--tag` of a selection given to `run` (20.11, until S2-N16b). The words are those
-/// of a later option at the command line (8.1).
-pub(crate) fn not_in_this_stage(what: &str) -> String {
-    format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")
-}
-
 // 19.8: `hbs fmt`. A file it cannot read or that is not UTF-8 has the words of 8.2 ([`input`],
 // [`not_utf8`]); an output it cannot write has those of 8.5 ([`output`]).
 
@@ -497,7 +482,7 @@ mod tests {
     use hbs_files::InputError;
     use hbs_record::FoldError;
     use hbs_run_store::StoreError;
-    use hbs_schema::{Digest, Name, TypeId, TypeName};
+    use hbs_schema::{Digest, Name};
     use hbs_text::Position;
     use hbs_wire::WireError;
 
@@ -513,13 +498,12 @@ mod tests {
 
     const RECORD: &str = r"C:\기록 폴더\20261120T010203Z-00000001\run.jsonl";
 
+    // The request without a test file (`TestCount`) has the words of 20.9 from S2-N16b on
+    // (`hbs_cli.md` 20.3, 20.14: `run` takes several test files, so `TestCount` is only the
+    // count 0); `load_text`'s tests hold them.
     #[test]
     fn the_load_errors_have_the_words_of_8_2() {
         let path = Path::new(r"C:\프로젝트 폴더\tests\pass.hbt");
-        assert_eq!(
-            test_count(2),
-            "hbs: 테스트 파일은 하나여야 한다(받은 것 2개)"
-        );
         assert_eq!(
             not_unicode(path),
             r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 경로가 유니코드가 아니다"
@@ -581,11 +565,6 @@ mod tests {
             decode(Path::new(r"duts\board_a.dut.toml"), 2),
             r"hbs: duts\board_a.dut.toml: 내용을 쓸 수 없다(오류 진단 2개, 위에 적었다)"
         );
-        let supply = TypeId {
-            name: TypeName::new("supply").unwrap(),
-            major: 1,
-        };
-        assert_eq!(duplicate_type(&supply), "hbs: 같은 타입이 둘이다: supply@1");
     }
 
     #[test]
@@ -777,19 +756,6 @@ mod tests {
         ];
         for (error, words) in cases {
             assert_eq!(fold(&error, record), format!("hbs: {RECORD}: {words}"));
-        }
-    }
-
-    #[test]
-    fn the_stage_stub_of_contract_50_names_what_it_does_not_do() {
-        // The slips it catches: other words than those of a later option at the command line
-        // (8.1), and the spelling left out. The selection of `run` is the one stub left
-        // (20.11); `check` and `plan` are commands since S2-N16a.
-        for what in ["--test", "--tag"] {
-            assert_eq!(
-                not_in_this_stage(what),
-                format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")
-            );
         }
     }
 

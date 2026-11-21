@@ -27,6 +27,7 @@ futures.workspace = true
 [dev-dependencies]
 hbs_testkit.workspace = true
 hbs_record = { workspace = true, features = ["fixtures"] }
+hbs_files = { workspace = true, features = ["fixtures"] }
 
 [lints]
 workspace = true

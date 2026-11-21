@@ -23,7 +23,7 @@ use hbs_testkit::scratch_dir;
 use crate::command::InputRef;
 use crate::error::CliError;
 use crate::install::Install;
-use crate::loader::{Loaded, Request, Tests, load};
+use crate::loader::{Inputs, Loaded, Request, Tests, load};
 
 /// A type file the registry decodes without a finding: `acme.x@1`, one channel-less device with
 /// a safe verb and a level reading.
@@ -169,7 +169,12 @@ impl Case {
 
     pub(crate) fn load_given(&self, tests: Tests<'_>, dut: &InputRef) -> Load {
         let mut err = Vec::new();
-        let result = load(&Request { tests, dut }, &self.install, &mut err);
+        let request = Request {
+            tests,
+            dut,
+            out: None,
+        };
+        let result = load(&request, &self.install, &mut err);
         let text = String::from_utf8(err).unwrap();
         assert!(
             text.is_empty() || text.ends_with('\n'),
@@ -183,6 +188,19 @@ impl Case {
 }
 
 const USER_NOT_READ: &str = "hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)";
+
+/// The places the registry was loaded from, each once in the order of its first pack folder:
+/// the place and the folder its pack folders are in.
+fn places(inputs: &Inputs) -> Vec<(PackPlace, PathBuf)> {
+    let mut places: Vec<(PackPlace, PathBuf)> = Vec::new();
+    for pack in &inputs.packs {
+        let folder = pack.folder.parent().unwrap().to_path_buf();
+        if !places.contains(&(pack.place, folder.clone())) {
+            places.push((pack.place, folder));
+        }
+    }
+    places
+}
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
@@ -222,7 +240,7 @@ fn the_registry_comes_from_the_product_and_the_project_place() {
     let load = case.load(&[TEST], DUT);
     let inputs = &load.loaded().inputs;
     assert_eq!(
-        inputs.places,
+        places(inputs),
         [
             (PackPlace::Product, case.path(PRODUCT)),
             (PackPlace::Project, case.path(PROJECT_PACKS)),
@@ -281,7 +299,7 @@ fn a_project_without_its_pack_folder_and_no_project_give_the_product_place_only(
     let case = Case::standard("cli-loader-noplace");
     let load = case.load(&[TEST], DUT);
     assert_eq!(
-        load.loaded().inputs.places,
+        places(&load.loaded().inputs),
         [(PackPlace::Product, case.path(PRODUCT))]
     );
     assert_eq!(load.lines_at("hbs: 팩 자리"), [USER_NOT_READ]);
@@ -290,7 +308,7 @@ fn a_project_without_its_pack_folder_and_no_project_give_the_product_place_only(
     case.write("밖 폴더/board.dut.toml", DUT_TEXT);
     let load = case.load(&["밖 폴더/t 2.hbt"], "밖 폴더/board.dut.toml");
     assert_eq!(
-        load.loaded().inputs.places,
+        places(&load.loaded().inputs),
         [(PackPlace::Product, case.path(PRODUCT))]
     );
 }
@@ -526,7 +544,7 @@ fn the_model_an_ancestor_names_is_its_and_its_path_is_told_in_its_file() {
     let load = case.load(&[TEST], leaf);
     let inputs = &load.loaded().inputs;
     assert_eq!(
-        inputs.model.as_ref().map(|model| model.path.clone()),
+        inputs.model.as_ref().map(|(model, _)| model.path.clone()),
         Some(case.path("프로젝트 폴더/duts/모델/a b.sim.toml"))
     );
     let chain: Vec<PathBuf> = inputs.dut.iter().map(|file| file.path.clone()).collect();
@@ -1453,15 +1471,16 @@ fn a_load_that_stops_writes_what_it_read_then_its_message() {
 
 // A0.
 
-/// No test file is `TestCount { count: 0 }` with the words of 8.2 (until S2-N16b, 20.9); the
-/// paths are checked Unicode in the order of A0: the test files, the profile, the product
-/// place. Slips: another order, a lossy text standing in for the path.
+/// No test file is `TestCount { count: 0 }` with the words of 20.9 (from S2-N16b on; the words
+/// of 8.2 before); the paths are checked Unicode in the order of A0: the test files, the
+/// profile, the product place. Slips: another order, a lossy text standing in for the path,
+/// the stage-1 words.
 #[test]
 fn a0_checks_the_count_and_the_paths_before_anything_is_read() {
     let case = Case::standard("cli-loader-a0");
     let load = case.load(&[], DUT);
     assert_eq!(load.error(), &CliError::TestCount { count: 0 });
-    assert_eq!(load.err, ["hbs: 테스트 파일은 하나여야 한다(받은 것 0개)"]);
+    assert_eq!(load.err, ["hbs: 테스트 파일이 없다"]);
 
     let lone = |base: &Path, file: &str| {
         let mut units: Vec<u16> = base.as_os_str().encode_wide_units();
@@ -1490,6 +1509,78 @@ fn a0_checks_the_count_and_the_paths_before_anything_is_read() {
     assert_eq!(
         load.error(),
         &CliError::NotUnicode {
+            path: odd_install.install.packs().to_path_buf()
+        }
+    );
+}
+
+/// A0 of `hbs run` (`hbs_cli.md` 20.4, 6.1 step 0): its `out` is checked Unicode after the
+/// product place and made absolute (`std::path::absolute`, nothing on disk looked at), and one
+/// that cannot be is `OutPath` with the words of 8.2; nothing is read before. `check` and
+/// `plan` give no `out`. Slips: `out` checked before the product place, a lossy text for it, an
+/// `out` kept relative, a test file read before the refusal.
+#[test]
+fn a0_of_run_checks_its_out_after_the_product_place_and_makes_it_absolute() {
+    let case = Case::standard("cli-loader-a0-run");
+    let run = |case: &Case, out: &Path| {
+        let tests = [case.given(TEST)];
+        let dut = case.given(DUT);
+        let mut err = Vec::new();
+        let result = load(
+            &Request {
+                tests: Tests::Run(&tests),
+                dut: &dut,
+                out: Some(out),
+            },
+            &case.install,
+            &mut err,
+        );
+        (result, String::from_utf8(err).unwrap())
+    };
+    let (result, _) = run(&case, Path::new(r"기록 폴더"));
+    let loaded = result.unwrap();
+    assert_eq!(
+        loaded.out,
+        Some(std::path::absolute(Path::new(r"기록 폴더")).unwrap())
+    );
+    assert!(loaded.out.as_ref().unwrap().is_absolute());
+    assert_eq!(case.load(&[TEST], DUT).loaded().out, None);
+
+    let (result, err) = run(&case, Path::new(""));
+    let Err(CliError::OutPath { path, detail }) = result else {
+        panic!("{err}");
+    };
+    assert_eq!(path, PathBuf::new());
+    assert_eq!(
+        err,
+        format!(
+            "hbs: --out : 절대 경로로 만들지 못했다: {detail}
+"
+        )
+    );
+
+    let mut units: Vec<u16> = "기록".encode_utf16().collect();
+    units.push(0xD800);
+    let odd_out = PathBuf::from(OsString::from_wide(&units));
+    let (result, err) = run(&case, &odd_out);
+    assert_eq!(
+        result.unwrap_err(),
+        CliError::NotUnicode {
+            path: odd_out.clone()
+        }
+    );
+    assert_eq!(err.lines().count(), 1, "{err}");
+    // The product place comes first.
+    let mut installed: Vec<u16> = case.path("설치 폴더").as_os_str().encode_wide_units();
+    installed.push(0xD800);
+    let odd_install = Case {
+        root: case.root.clone(),
+        install: Install::beside(&PathBuf::from(OsString::from_wide(&installed)).join("hbs.exe")),
+    };
+    let (result, _) = run(&odd_install, &odd_out);
+    assert_eq!(
+        result.unwrap_err(),
+        CliError::NotUnicode {
             path: odd_install.install.packs().to_path_buf()
         }
     );

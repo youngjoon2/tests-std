@@ -13,9 +13,9 @@ use std::process::ExitCode;
 
 use hbs_cli::{Command, HostLimits, Install, UsageError, check, fmt, parse_args, plan, run};
 
-/// The usage line of `hbs_cli.md` 3.1, written after a usage error whose first argument is
-/// `run`, none, or no command of `check`, `plan` and `fmt` (20.3; until S2-N16b widens it).
-const USAGE: &str = "사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>";
+/// The usage line of `run` (`hbs_cli.md` 3.1, widened by 20.3), written after a usage error
+/// whose first argument is `run`, none, or no command of `check`, `plan` and `fmt`.
+const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...";
 
 /// The usage line of `hbs_cli.md` 19.1, written after a usage error whose first argument is
 /// the command `fmt`.
@@ -54,9 +54,6 @@ fn usage(error: &UsageError) -> String {
             option: "<test.hbt>",
         } => "hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다".to_owned(),
         UsageError::Repeated { option } => format!("hbs: 두 번 쓴 인자: {option}"),
-        UsageError::NotSupportedYet {
-            option: "<test.hbt>",
-        } => "hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)".to_owned(),
         UsageError::NotSupportedYet { option } => {
             format!("hbs: {option}: 쓸 수 없음(이 단계에 없음)")
         }
@@ -150,9 +147,9 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     //! The messages of `hbs.exe` itself that no process test of this build can cause: its own
-    //! path not known (`hbs_cli.md` 8.5), and the usage error of contract 50 whose parse rule
-    //! is S2-N16b's (`NotAName`, 8.1, 20.3); and the choice of the usage line (20.3). The other
-    //! usage messages are held against the running executable in the integration tests.
+    //! path not known (`hbs_cli.md` 8.5); the usage errors of contract 50 (8.1, 20.3), also held
+    //! against the running executable in the integration tests; and the choice of the usage
+    //! line (20.3).
 
     use std::ffi::OsString;
 
@@ -200,10 +197,15 @@ mod tests {
 
     /// The usage line follows the first argument, spelled exactly (`hbs_cli.md` 20.3). The
     /// slips it catches: the line of `run` after an error of `check` or `plan`, another line's
-    /// words, and a command chosen by another spelling (`Check`) or by a later argument.
+    /// words (the line of `run` without its several test files and its selection, 20.3), and a
+    /// command chosen by another spelling (`Check`) or by a later argument.
     #[test]
     fn the_usage_line_is_the_one_of_the_first_argument() {
         let line = |args: &[&str]| usage_line(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        assert_eq!(
+            USAGE,
+            "사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]..."
+        );
         assert_eq!(
             CHECK_USAGE,
             "사용법: hbs check <test.hbt>... --dut <file.dut.toml>"

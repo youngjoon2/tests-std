@@ -3,13 +3,14 @@
 //! space, the project's files copied into another such folder, the run folder in a third.
 //!
 //! Each case holds: the exit code (0, 1, 1, 2, 2, 3, 0), the record against the reference
-//! record byte for byte after `mask_header`, the four members `mask_header` hides (the inputs'
-//! paths as given, the version of the `hbs.exe` that ran, the run id and start time in their
-//! forms), the stdout lines against `hbs_cli.md` 10 byte for byte with the folder line last, the
-//! stderr lines of `hbs_cli.md` 10, and the digests the command line computed against
-//! `fixtures/s1/digests/runs.txt` and the texts it names (S1-7 request 1, decision 16 of package
-//! S1-C). The test file and the profile are given relative to the working folder and not
-//! normalized (a `.` segment), as a user may give them.
+//! record (the stage-2 re-issue `a_<id>`, `hbs_cli.md` 20.14) byte for byte after
+//! `mask_header`, the four members `mask_header` hides (the inputs' paths as given, the version
+//! of the `hbs.exe` that ran, the run id and start time in their forms), the stdout lines
+//! against `hbs_cli.md` 10 byte for byte with the folder line last, the stderr lines of
+//! `hbs_cli.md` 10 with the line of the user place every stage-2 run says (20.9, 20.12 item 5),
+//! and the run input digest against its block of `fixtures/s2/digests/runs.txt` and the lines
+//! that block hashes (plan 7.4). The test file and the profile are given relative to the working
+//! folder and not normalized (a `.` segment), as a user may give them.
 //!
 //! The slips these catch: any byte of a record line the host writes or passes on (the header,
 //! the inputs and their order, a fault, the tail), an input path other than the one given (made
@@ -19,19 +20,19 @@
 //! or exit code that is not the fold of the record, a diagnostic or host message missing from
 //! stderr, and an input digest other than the documented one.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
-use hbs_record::fixtures::{TEXT_DIGESTS_RUNS, tool};
+use hbs_record::fixtures::tool;
 use hbs_record::{Event, EventBody, Header, InputKind};
-use hbs_schema::{Digest, UnitTable};
+use hbs_schema::UnitTable;
 use hbs_testkit::run_bounded;
 use hbs_wire::record::decode_line;
 
 use super::{Scenario, scenario};
+use crate::load::USER_NOT_READ;
 use crate::support::{
-    PROGRAM, Simulator, arguments, assert_record, assert_run_names, case_folder, in_repository,
-    input_paths, install, lines_of, project, record_lines, result_lines, run_folder, supervised,
+    PROGRAM, Simulator, arguments, assert_record, assert_run_names, case_folder, input_paths,
+    install, lines_of, project, record_lines, result_lines, run_folder, runs_block, supervised,
     text_of,
 };
 
@@ -81,32 +82,43 @@ pub fn run_scenario(scenario: &Scenario, simulator: Simulator<'_>) -> Ran {
 /// (the message between is the planner's and no contract), and its `hbs:` lines in full. The
 /// warnings of the static checks of contract 25 are those of the scenario's stage-2 twin
 /// (`hbs_plan.md` 4.13.4, `plan_<id>_s2()`): `needs-hold` at the node range of the `expect` in
-/// a window without `for`, `energize-unset` at `main.on` with no `main.set` before it.
+/// a window without `for`, `energize-unset` at `main.on` with no `main.set` before it; and with
+/// the stage-2 std pack, whose `supply` declares the state pair of `on` (`hbs_catalog.md`
+/// 16.3), `left-held` at the `main.on` that `peer_faults` leaves on (S2-C decisions 31 items 5
+/// and 6). The first `hbs:` line of every run is the line of the user place, which no stage-2
+/// run reads (`hbs_cli.md` 20.9, 20.12 item 5): the loader writes it after the diagnostics.
 fn expected_stderr(id: &str, test: &Path) -> (Vec<(String, &'static str)>, Vec<String>) {
     let at =
         |line: u32, column: u32, kind: &str| format!("{}:{line}:{column} {kind} ", test.display());
     let window = |line: u32| (at(line, 7, "warning[window-from-send]"), "");
     let hold = |line: u32| (at(line, 7, "warning[needs-hold]"), "");
+    let said = |more: &[&str]| {
+        std::iter::once(USER_NOT_READ)
+            .chain(more.iter().copied())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
     match id {
-        "pass" | "fail_current" => (vec![hold(9), window(10)], vec![]),
-        "fail_teardown" => (vec![window(8), hold(18), window(19)], vec![]),
-        "foreign_setpoint" => (vec![(at(4, 3, "warning[energize-unset]"), "")], vec![]),
+        "pass" | "fail_current" => (vec![hold(9), window(10)], said(&[])),
+        "fail_teardown" => (vec![window(8), hold(18), window(19)], said(&[])),
+        "foreign_setpoint" => (vec![(at(4, 3, "warning[energize-unset]"), "")], said(&[])),
         "limit_static" => (
             vec![(
                 at(5, 22, "error[limit-exceeded]"),
                 " (한계 rail.vbat.max 16 V, arg:voltage 20 V)",
             )],
-            vec!["hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다".to_owned()],
+            said(&["hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"]),
         ),
         "nothing" => (
             vec![],
-            vec!["hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다".to_owned()],
+            said(&["hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다"]),
         ),
+        "peer_faults" => (vec![(at(6, 3, "warning[left-held]"), "")], said(&[])),
         "sim_lost" => (
             vec![hold(9), window(10)],
-            vec!["hbs: 시뮬레이터와의 연결을 잃었다: 출력이 닫혔다".to_owned()],
+            said(&["hbs: 시뮬레이터와의 연결을 잃었다: 출력이 닫혔다"]),
         ),
-        _ => (vec![], vec![]),
+        _ => (vec![], said(&[])),
     }
 }
 
@@ -121,46 +133,31 @@ pub fn header(folder: &Path) -> Header {
     }
 }
 
-/// The input digest of `id` and the registry digest are the values of `runs.txt`, and the
-/// texts it names are what the header's inputs and registry make (`hbs_record.md` 11.1).
+/// The run input digest of `a_<id>` is the value of its block of the stage-2 `runs.txt`, and
+/// the lines that block hashes are the header's inputs but the type files, then the registry
+/// content digest (`hbs_files.md` 29.3, `hbs_cli.md` 20.8; plan 7.4).
 fn assert_digests(id: &str, header: &Header) {
-    let listed = |name: &str| {
-        let path = format!("fixtures/s1/runs/digest_texts/{name}");
-        let found = TEXT_DIGESTS_RUNS.lines().skip(1).find_map(|line| {
-            let (digest, listed) = line.split_once("  ")?;
-            (listed == path).then(|| Digest::new(digest).unwrap())
-        });
-        let digest = found.unwrap_or_else(|| panic!("{path} is not in runs.txt"));
-        let text = fs::read(in_repository(&path)).unwrap();
-        assert_eq!(hbs_files::digest(&text), digest, "{path}");
-        (digest, String::from_utf8(text).unwrap())
-    };
-    let (registry, registry_text) = listed("registry.txt");
-    assert_eq!(header.registry, registry, "{id}: the registry digest");
-    let types: String = header
-        .inputs
-        .iter()
-        .filter(|input| input.kind == InputKind::Type)
-        .zip(&header.roles)
-        .map(|(input, role)| format!("type {} {}\n", role.type_id, input.input.as_str()))
-        .collect();
-    assert_eq!(registry_text, types, "{id}: registry.txt");
-    let (run, run_text) = listed(&format!("run_{id}.txt"));
-    assert_eq!(header.input_digest, run, "{id}: the input digest");
-    let mut inputs: String = header
+    let (value, hashed) = runs_block(&format!("run a_{id}"));
+    assert_eq!(
+        header.input_digest.as_str(),
+        value,
+        "{id}: the input digest"
+    );
+    let mut lines: Vec<String> = header
         .inputs
         .iter()
         .filter(|input| input.kind != InputKind::Type)
-        .map(|input| format!("{} {}\n", input.kind.as_str(), input.input.as_str()))
+        .map(|input| format!("{} {}", input.kind.as_str(), input.input.as_str()))
         .collect();
-    inputs.push_str(&format!("registry {}\n", header.registry.as_str()));
-    assert_eq!(run_text, inputs, "{id}: run_{id}.txt");
+    lines.push(format!("registry {}", header.registry.as_str()));
+    assert_eq!(lines, hashed, "{id}: the lines of run a_{id}");
 }
 
 /// The members of the header that the reference record masks (`hbs_wire.md` 8, `hbs_cli.md`
-/// 6.3, 13 12): the inputs' paths as the request gave them (the model's by `resolve_sibling`:
-/// the profile's folder as given and its `sim` text; the type's by the install layout beside
-/// `hbs.exe`), the version of this build, and the run id and start time in their forms.
+/// 6.3, 20.8, 13 12): the inputs' paths as the request gave them (the model's by
+/// `resolve_sibling`: the profile's folder as given and its `sim` text; the type's the file of
+/// the std pack folder in the product place beside `hbs.exe`), the version of this build, and
+/// the run id and start time in their forms.
 fn assert_unmasked_header(scenario: &Scenario, ran: &Ran) {
     let header = header(&ran.folder);
     let id = scenario.id;

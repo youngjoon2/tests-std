@@ -4,6 +4,13 @@
 //! with are in the repository. The modules below run them: `real` the seven simulator
 //! scenarios with the real `hbs-sim.exe` (ACC-1.6), `peer` the replay peer in its place.
 //!
+//! From S2-N16b on `run` loads with the loader of contract 50 and the stage-2 std pack, so the
+//! scenarios give the stage-2 re-issues of their references, `a_<id>` (`fixtures/s2/runs/`,
+//! `fixtures/s2/transcripts/`, package S2-C3 row j3, plan W-5, `hbs_cli.md` 20.14): the same
+//! project files, the header of 20.8 (the registry content digest, the packs, the stage-2
+//! supply type) and the open reply of the stage-2 twin. The stage-1 references stay where
+//! they are for the crates that still read them (S2-CX retires them).
+//!
 //! The word table below is the table of `hbs_cli.md` 7.2, written again by hand: it is the
 //! expectation the implementation is held to, not the implementation.
 
@@ -11,13 +18,10 @@ mod peer;
 pub mod real;
 
 use hbs_record::fixtures::{
-    TEXT_RUN_FAIL_CURRENT, TEXT_RUN_FAIL_TEARDOWN, TEXT_RUN_FOREIGN_SETPOINT,
-    TEXT_RUN_LIMIT_STATIC, TEXT_RUN_NO_VERDICT, TEXT_RUN_NOTHING, TEXT_RUN_PASS,
-    TEXT_RUN_PEER_FAULTS, TEXT_RUN_SIM_LOST, exit_fail_current, exit_fail_teardown,
-    exit_foreign_setpoint, exit_limit_static, exit_no_verdict, exit_nothing, exit_pass,
-    exit_peer_faults, exit_sim_lost, result_fail_current, result_fail_teardown,
-    result_foreign_setpoint, result_limit_static, result_no_verdict, result_nothing, result_pass,
-    result_peer_faults, result_sim_lost,
+    exit_fail_current, exit_fail_teardown, exit_foreign_setpoint, exit_limit_static,
+    exit_no_verdict, exit_nothing, exit_pass, exit_peer_faults, exit_sim_lost, result_fail_current,
+    result_fail_teardown, result_foreign_setpoint, result_limit_static, result_no_verdict,
+    result_nothing, result_pass, result_peer_faults, result_sim_lost,
 };
 use hbs_record::{EndState, ExitCode, RunResult, TestResult};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
@@ -35,9 +39,26 @@ pub struct Scenario {
     pub lines: &'static [&'static str],
     result: fn() -> RunResult,
     folded_exit: fn() -> ExitCode,
-    /// The reference record (`fixtures/s1/runs/<id>.run.jsonl`).
+    /// The reference record, the stage-2 re-issue (`fixtures/s2/runs/a_<id>.run.jsonl`).
     pub record: &'static str,
 }
+
+// The re-issued reference records `a_<id>` (package S2-C3 row j3).
+pub const RUN_PASS: &str = include_str!("../../../../fixtures/s2/runs/a_pass.run.jsonl");
+pub const RUN_FAIL_CURRENT: &str =
+    include_str!("../../../../fixtures/s2/runs/a_fail_current.run.jsonl");
+pub const RUN_FAIL_TEARDOWN: &str =
+    include_str!("../../../../fixtures/s2/runs/a_fail_teardown.run.jsonl");
+pub const RUN_LIMIT_STATIC: &str =
+    include_str!("../../../../fixtures/s2/runs/a_limit_static.run.jsonl");
+pub const RUN_FOREIGN_SETPOINT: &str =
+    include_str!("../../../../fixtures/s2/runs/a_foreign_setpoint.run.jsonl");
+pub const RUN_NOTHING: &str = include_str!("../../../../fixtures/s2/runs/a_nothing.run.jsonl");
+pub const RUN_NO_VERDICT: &str =
+    include_str!("../../../../fixtures/s2/runs/a_no_verdict.run.jsonl");
+pub const RUN_PEER_FAULTS: &str =
+    include_str!("../../../../fixtures/s2/runs/a_peer_faults.run.jsonl");
+pub const RUN_SIM_LOST: &str = include_str!("../../../../fixtures/s2/runs/a_sim_lost.run.jsonl");
 
 const PEER_FAULTS_LINES: &[&str] = &[
     "[시뮬레이션 실행] 판정 없음: Output is switched on and left on",
@@ -65,7 +86,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 통과: Power on draws nominal current"],
         result: result_pass,
         folded_exit: exit_pass,
-        record: TEXT_RUN_PASS,
+        record: RUN_PASS,
     },
     Scenario {
         id: "fail_current",
@@ -76,7 +97,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 실패: Power on draws high current"],
         result: result_fail_current,
         folded_exit: exit_fail_current,
-        record: TEXT_RUN_FAIL_CURRENT,
+        record: RUN_FAIL_CURRENT,
     },
     Scenario {
         id: "fail_teardown",
@@ -90,7 +111,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         ],
         result: result_fail_teardown,
         folded_exit: exit_fail_teardown,
-        record: TEXT_RUN_FAIL_TEARDOWN,
+        record: RUN_FAIL_TEARDOWN,
     },
     Scenario {
         id: "limit_static",
@@ -101,7 +122,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         lines: &[],
         result: result_limit_static,
         folded_exit: exit_limit_static,
-        record: TEXT_RUN_LIMIT_STATIC,
+        record: RUN_LIMIT_STATIC,
     },
     Scenario {
         id: "foreign_setpoint",
@@ -112,7 +133,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 오류: Output stays off when the setpoint is foreign"],
         result: result_foreign_setpoint,
         folded_exit: exit_foreign_setpoint,
-        record: TEXT_RUN_FOREIGN_SETPOINT,
+        record: RUN_FOREIGN_SETPOINT,
     },
     Scenario {
         id: "nothing",
@@ -123,7 +144,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         lines: &[],
         result: result_nothing,
         folded_exit: exit_nothing,
-        record: TEXT_RUN_NOTHING,
+        record: RUN_NOTHING,
     },
     Scenario {
         id: "no_verdict",
@@ -134,7 +155,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 판정 없음: Output switches without a check"],
         result: result_no_verdict,
         folded_exit: exit_no_verdict,
-        record: TEXT_RUN_NO_VERDICT,
+        record: RUN_NO_VERDICT,
     },
     Scenario {
         id: "peer_faults",
@@ -145,7 +166,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         lines: PEER_FAULTS_LINES,
         result: result_peer_faults,
         folded_exit: exit_peer_faults,
-        record: TEXT_RUN_PEER_FAULTS,
+        record: RUN_PEER_FAULTS,
     },
     Scenario {
         id: "sim_lost",
@@ -159,7 +180,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         ],
         result: result_sim_lost,
         folded_exit: exit_sim_lost,
-        record: TEXT_RUN_SIM_LOST,
+        record: RUN_SIM_LOST,
     },
 ];
 
@@ -311,9 +332,9 @@ fn every_scenario_has_its_inputs_and_its_references_in_the_repository() {
             format!("fixtures/s1/project/tests/{}.hbt", scenario.test_file),
             format!("fixtures/s1/project/duts/{}.dut.toml", scenario.dut),
             format!("fixtures/s1/project/duts/{}.sim.toml", scenario.dut),
-            format!("fixtures/s1/runs/{}.run.jsonl", scenario.id),
+            format!("fixtures/s2/runs/a_{}.run.jsonl", scenario.id),
         ];
-        let transcript = format!("fixtures/s1/transcripts/{}.transcript", scenario.id);
+        let transcript = format!("fixtures/s2/transcripts/a_{}.transcript", scenario.id);
         let has_transcript = in_repository(&transcript).is_file();
         assert_eq!(has_transcript, scenario.child, "{transcript}");
         if scenario.child {

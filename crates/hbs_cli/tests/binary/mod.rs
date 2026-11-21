@@ -1,5 +1,5 @@
 //! The executable `hbs.exe` (`hbs_cli.md` 2.1): a usage error is its message of 8.1 and the
-//! usage line of its command (3.1, or 20.3 for `check` and `plan`) on stderr, nothing on
+//! usage line of its command (20.3: the widened line of `run`, the lines of `check` and `plan`) on stderr, nothing on
 //! stdout, exit code 2, and no folder made; an error of the run ends with the code of the
 //! error. One case per row of 8.1 and an argument that is not Unicode. The slips these catch: a
 //! row's words, a missing or changed usage line, the usage line of another command, another
@@ -14,8 +14,9 @@ use hbs_testkit::run_bounded;
 use crate::check::{CHECK_USAGE, PLAN_USAGE};
 use crate::support::{PROGRAM, case_folder, supervised};
 
-/// The usage line of `hbs_cli.md` 3.1.
-const USAGE: &str = "사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>";
+/// The usage line of `run`, `hbs_cli.md` 3.1 as 20.3 widens it from S2-N16b on (the several
+/// test files and the selection).
+const USAGE: &str = "사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...";
 
 fn words(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
@@ -81,9 +82,18 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
             "hbs: 두 번 쓴 인자: --simulated",
             USAGE,
         ),
+        // A second test file is no usage error from S2-N16b on (20.3); the values of the
+        // selection are (8.1, 20.9).
         (
-            words(&["run", "a.hbt", "b.hbt", "--out", out_text]),
-            "hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)",
+            words(&[
+                "run", "a.hbt", "b.hbt", "--tag", "fast run", "--out", out_text,
+            ]),
+            "hbs: --tag의 값이 이름이 아니다: fast run",
+            USAGE,
+        ),
+        (
+            words(&["run", "a.hbt", "--test"]),
+            "hbs: 빠진 인자: --test",
             USAGE,
         ),
         (

@@ -391,12 +391,10 @@ fn a_load_that_stops_is_code_2_and_writes_nothing_on_the_output() {
             called.err
         );
     }
+    // The words of 20.9 from S2-N16b on (the 8.2 words of stage 1 before, `hbs_cli.md` 20.3).
     let called = case.check(&[], DUT);
     assert_eq!(called.result, Err(CliError::TestCount { count: 0 }));
-    assert_eq!(
-        called.err,
-        ["hbs: 테스트 파일은 하나여야 한다(받은 것 0개)"]
-    );
+    assert_eq!(called.err, ["hbs: 테스트 파일이 없다"]);
     assert_eq!(called.out, "");
     assert_eq!(
         CliError::TestCount { count: 0 }.exit_code(),

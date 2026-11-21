@@ -1,6 +1,7 @@
 //! The words of the loader of contract 50 (`hbs_cli.md` 20.9): the load errors it adds to
-//! those of 8.2, the line of an excerpt that an error of `hbs_files` carries, the facts of an
-//! image, and the line of each registry problem.
+//! those of 8.2 (with those of `hbs run`'s steps A11 and A12), the line of an excerpt that an
+//! error of `hbs_files` carries, the facts of an image, the line of each registry problem, and
+//! the line of each refusal of preflight (S2-C decisions 40 item 3).
 //!
 //! The text of every function here is a byte contract; the tests below hold one case of each
 //! row, against the table written again by hand. The texts that come from a system or a parser
@@ -11,12 +12,38 @@ use std::path::{Path, PathBuf};
 
 use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem};
 use hbs_files::{ChainError, Excerpt, FindProjectError, ImageError, ImageFormat, TomlError};
+use hbs_plan::PreflightKind;
 use hbs_schema::{Diagnostic, TypeName, UnitProblem};
 use hbs_text::Position;
+use hbs_wire::WireError;
 
+use crate::limits::TYPE_INPUTS_MAX;
 use crate::text;
 
 // 20.9: load errors.
+
+/// The request holds no test file (`TestCount { count: 0 }`, A0). A request of the command line
+/// always holds one (`parse_args` says `Missing` first).
+pub(crate) fn no_test_files() -> &'static str {
+    "hbs: 테스트 파일이 없다"
+}
+
+/// The roles of the run's profile use `count` types, more than the simulator is given
+/// (`TooManyTypes`, A11).
+pub(crate) fn too_many_types(count: usize) -> String {
+    format!(
+        "hbs: 프로필의 역할이 쓰는 타입이 {count}개다. 시뮬레이터에 주는 것은 {TYPE_INPUTS_MAX}개까지다"
+    )
+}
+
+/// The simulator's units input could not be written (`Units`, A11): the cause has the words
+/// the `Store(Line)` row of 8.3 gives each `WireError`.
+pub(crate) fn units(error: &WireError) -> String {
+    format!(
+        "hbs: 시뮬레이터의 단위 입력을 짓지 못했다: {}",
+        text::line_fault(error)
+    )
+}
 
 /// A test file's path cannot be made absolute for the project search (`AbsolutePath`).
 pub(crate) fn absolute_path(path: &Path, detail: &str) -> String {
@@ -186,6 +213,61 @@ pub(crate) fn image(error: &ImageError) -> String {
         }
         ImageError::BaseMissing => "이진 파일에 base가 없다".to_owned(),
         ImageError::TooLarge { limit } => format!("{limit}바이트보다 크다"),
+    }
+}
+
+// 20.9: the refusals of preflight (`hbs run`, 20.7 step 8; S2-C decisions 40 item 3).
+
+/// The stage label of a refusal's line (`spec/ux.md` 3): preflight is its own stage, after the
+/// static checks whose lines carry a severity.
+const PREFLIGHT: &str = "사전 점검";
+
+/// One refusal of preflight as one line of the error stream: the form of a diagnostic line of
+/// 7.3 with the stage label for the severity, the kind's spelling (`PreflightKind::as_str`),
+/// the words of the kind and the subject, `<경로>:<줄>:<칸> 사전 점검[<종류>] <글>: <subject>`.
+/// A refusal that names no line has no place: the line starts with the label, no place is
+/// made up (`hbs_plan.md` 6.3). `detail` is what the fact of an unreadable image says
+/// (`ImageState::Unreadable`), at the end in one bracket as the data of 7.3: the refusal names
+/// the image only.
+pub(crate) fn refusal(
+    place: Option<(&Path, &Position)>,
+    kind: PreflightKind,
+    subject: &str,
+    detail: Option<&str>,
+) -> String {
+    let mut line = match place {
+        Some((path, at)) => format!("{}:{}:{} ", path.display(), at.line, at.column),
+        None => String::new(),
+    };
+    line.push_str(&format!(
+        "{PREFLIGHT}[{}] {}: {subject}",
+        kind.as_str(),
+        refusal_words(kind)
+    ));
+    if let Some(detail) = detail {
+        line.push_str(&format!(" ({detail})"));
+    }
+    line
+}
+
+/// The words of a kind of refusal, from the design's words (design 7 "시뮬레이션과 사전 점검",
+/// "이미지", `spec/ux.md` 3): no new meaning.
+fn refusal_words(kind: PreflightKind) -> &'static str {
+    match kind {
+        PreflightKind::CannotSimulate => "시뮬레이션할 수 없음",
+        PreflightKind::DutModelMissing => "DUT 모델 없음",
+        PreflightKind::ImageMissing => "이미지 파일이 없다",
+        PreflightKind::ImageUnreadable => "이미지를 읽지 못했다",
+        PreflightKind::ImageDigestMismatch => "이미지의 해시가 프로필의 sha256과 다르다",
+        PreflightKind::ImageOutsideRegions => "이미지의 구간이 역할의 flash_regions 밖이다",
+        PreflightKind::RoleNotWired => "역할이 벤치의 장비에 연결되지 않았다",
+        PreflightKind::DriverTypeMismatch => "드라이버가 역할의 타입을 구현하지 않는다",
+        PreflightKind::GroupNotOffered => "드라이버가 역할에 필요한 그룹을 선언하지 않았다",
+        PreflightKind::DriverNotEnabled => "드라이버의 팩이 켜져 있지 않다",
+        PreflightKind::NotSupportedYet => "쓸 수 없음(이 단계에 없음)",
+        // `PreflightKind` is `#[non_exhaustive]`: a kind a later contract adds is shown with
+        // its spelling, not dropped.
+        _ => "이 판이 모르는 거절",
     }
 }
 
@@ -453,9 +535,13 @@ mod tests {
     };
     use hbs_text::{ByteRange, Position};
 
+    use hbs_plan::PreflightKind;
+    use hbs_wire::WireError;
+
     use super::{
         ProblemLines, absolute_path, chain, excerpt_line, image, image_path, image_unread,
-        pack_file, procedure_path, project, projects_differ, registry_problem,
+        no_test_files, pack_file, procedure_path, project, projects_differ, refusal,
+        registry_problem, too_many_types, units,
     };
 
     const TEST: &str = r"C:\프로젝트 폴더\tests\boot test.hbt";
@@ -491,6 +577,17 @@ mod tests {
     #[test]
     fn the_load_errors_have_the_words_of_20_9() {
         let test = Path::new(TEST);
+        assert_eq!(no_test_files(), "hbs: 테스트 파일이 없다");
+        assert_eq!(
+            too_many_types(33),
+            "hbs: 프로필의 역할이 쓰는 타입이 33개다. 시뮬레이터에 주는 것은 32개까지다"
+        );
+        assert_eq!(
+            units(&WireError::Unencodable {
+                detail: "a symbol twice".to_owned()
+            }),
+            "hbs: 시뮬레이터의 단위 입력을 짓지 못했다: 쓸 수 없는 값: a symbol twice"
+        );
         assert_eq!(
             absolute_path(Path::new(""), "cannot make an empty path absolute"),
             "hbs: : 절대 경로로 만들지 못했다: cannot make an empty path absolute"
@@ -532,6 +629,75 @@ mod tests {
             format!(
                 r"hbs: {ANCESTOR}:4:14: 절차 파일 경로 a\b.hbt를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다"
             )
+        );
+    }
+
+    // One case of every kind of refusal (S2-C decisions 40 item 3), with and without a place,
+    // against the words written again by hand. Slips: another label or none, the kind's
+    // spelling left out or another kind's words, the subject left out, a place made up for a
+    // refusal that names no line (or a place counted otherwise), the detail of an unreadable
+    // image dropped.
+    #[test]
+    fn the_refusals_of_preflight_have_the_words_of_20_9() {
+        let at = Position { line: 7, column: 3 };
+        let place = Some((Path::new(TEST), &at));
+        assert_eq!(
+            refusal(place, PreflightKind::CannotSimulate, "main.flash", None),
+            format!("{TEST}:7:3 사전 점검[cannot-simulate] 시뮬레이션할 수 없음: main.flash")
+        );
+        let unplaced = |kind: PreflightKind, subject: &str| refusal(None, kind, subject, None);
+        assert_eq!(
+            unplaced(PreflightKind::CannotSimulate, "uart"),
+            "사전 점검[cannot-simulate] 시뮬레이션할 수 없음: uart"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::DutModelMissing, "ecu_b"),
+            "사전 점검[dut-model-missing] DUT 모델 없음: ecu_b"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::ImageMissing, "app"),
+            "사전 점검[image-missing] 이미지 파일이 없다: app"
+        );
+        assert_eq!(
+            refusal(
+                None,
+                PreflightKind::ImageUnreadable,
+                "app",
+                Some("이진 파일에 base가 없다")
+            ),
+            "사전 점검[image-unreadable] 이미지를 읽지 못했다: app (이진 파일에 base가 없다)"
+        );
+        assert_eq!(
+            refusal(place, PreflightKind::ImageUnreadable, "build/a b.elf", None),
+            format!("{TEST}:7:3 사전 점검[image-unreadable] 이미지를 읽지 못했다: build/a b.elf")
+        );
+        assert_eq!(
+            unplaced(PreflightKind::ImageDigestMismatch, "app"),
+            "사전 점검[image-digest-mismatch] 이미지의 해시가 프로필의 sha256과 다르다: app"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::ImageOutsideRegions, "app"),
+            "사전 점검[image-outside-regions] 이미지의 구간이 역할의 flash_regions 밖이다: app"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::RoleNotWired, "main"),
+            "사전 점검[role-not-wired] 역할이 벤치의 장비에 연결되지 않았다: main"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::DriverTypeMismatch, "main"),
+            "사전 점검[driver-type-mismatch] 드라이버가 역할의 타입을 구현하지 않는다: main"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::GroupNotOffered, "main.protection"),
+            "사전 점검[group-not-offered] 드라이버가 역할에 필요한 그룹을 선언하지 않았다: main.protection"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::DriverNotEnabled, "acme.psu"),
+            "사전 점검[driver-not-enabled] 드라이버의 팩이 켜져 있지 않다: acme.psu"
+        );
+        assert_eq!(
+            unplaced(PreflightKind::NotSupportedYet, "main.x"),
+            "사전 점검[not-supported-yet] 쓸 수 없음(이 단계에 없음): main.x"
         );
     }
 

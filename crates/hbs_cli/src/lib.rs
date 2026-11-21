@@ -9,9 +9,9 @@
 //! [`plan`] are `hbs check` and `hbs plan` of contract 50 (sections 20.5 and 20.6): they load
 //! with the loader of stage 2 (section 20.4), the module `loader`, whose words (20.9) are the
 //! module `load_text`, write the diagnostics and either the tests a check skipped or the plan
-//! text, and start no simulator. The rest of contract 50 (the selection and the several test
-//! files of `hbs run`, `run` on that loader, the stream host of unit 29f, sections 20.7, 20.8
-//! and 21) is S2-N16b's; until then a `run` given a selection is a stage stub. The
+//! text, and start no simulator. [`run`] loads with the same loader (several test files, the
+//! selection of `--test` and `--tag`, section 20.7); the module `run_inputs` makes of what it
+//! read the simulator's inputs, the run input digest and the header of 20.8. The
 //! user-visible texts (usage, load, decode and store errors, the result lines) are fixed by the
 //! tables of the description document; nothing in the crates below this one prints an error
 //! value to a user.
@@ -24,7 +24,6 @@ mod fmt;
 mod install;
 mod limits;
 mod link;
-mod load;
 mod load_text;
 mod loader;
 #[cfg(test)]
@@ -34,6 +33,7 @@ mod output;
 mod peer;
 mod reply;
 mod run;
+mod run_inputs;
 mod save;
 mod session;
 mod text;

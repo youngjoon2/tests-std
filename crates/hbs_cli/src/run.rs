@@ -1,14 +1,19 @@
 //! `hbs run`: load, check, run under the simulator, record, fold and show (`hbs_cli.md`
-//! section 6).
+//! sections 6 and 20.7).
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use hbs_engine::EngineError;
+use hbs_plan::{
+    ImageFact, ImageState, Plan, PreflightInput, PreflightTarget, Refusal, RunnablePlan, preflight,
+};
 use hbs_record::{
-    DutRef, Event, EventBody, ExitCode, Header, InputKind, InputRef, RECORD_VERSION, RefusalStage,
-    Refused, RefusedAbout, RefusedDiagnostic, RoleRef, RunSelection, Tool, exit_code, fold,
+    DutRef, Event, EventBody, ExitCode, Header, InputKind, InputRef, PreflightRefusal,
+    RECORD_VERSION, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RoleRef,
+    Tool, exit_code, fold,
 };
 use hbs_run_store::{RunStore, StoreError, create_run, read_run};
 use hbs_schema::{Diagnostic, DiagnosticData, Digest, Severity, Source};
@@ -19,8 +24,10 @@ use crate::diagnostic::place;
 use crate::error::CliError;
 use crate::install::Install;
 use crate::limits::HostLimits;
-use crate::load::{self, Input, Loaded};
+use crate::load_text;
+use crate::loader::{self, Inputs, Loaded, Request, Tests};
 use crate::output;
+use crate::run_inputs::{self, ForSimulator, RunFile, Stopped};
 use crate::session::{self, Host, Launch};
 use crate::text::{self, RECORD_FILE, say};
 use crate::utc;
@@ -36,12 +43,13 @@ const TOOL_NAME: &str = "hbs";
 /// What a simulation run checks (design 7): `checked` of the header.
 const CHECKED: [&str; 3] = ["test", "plan", "engine"];
 
-/// Runs one request in the order of `hbs_cli.md` 6.1: reads and checks the inputs, builds
-/// the plan, writes the run folder and its record, drives the engine against `hbs-sim.exe`,
-/// reads the record back, folds it, writes the result lines to `out` and returns the folded
-/// exit code. When `out` fails, the error [`CliError::Output`] carries that same folded code:
-/// the exit code is the record's either way. Diagnostics and every error message go to `err`
-/// (`hbs_cli.md` 7 and 8).
+/// Runs one request in the order of `hbs_cli.md` 6.1 as 20.7 widens it: loads and checks the
+/// inputs with the loader of 20.4 (A0 to A12), writes the run folder, its inputs and its header
+/// (20.8), refuses a plan that does not pass the plan's checks or preflight, drives the engine
+/// against `hbs-sim.exe` over the tests the selection chose, reads the record back, folds it,
+/// writes the result lines to `out` and returns the folded exit code. When `out` fails, the
+/// error [`CliError::Output`] carries that same folded code: the exit code is the record's
+/// either way. Diagnostics and every error message go to `err` (`hbs_cli.md` 7, 8 and 20.9).
 ///
 /// `tool_version` is the version of `hbs.exe` that the record header and the `initialize`
 /// request carry.
@@ -53,22 +61,36 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitCode, CliError> {
-    // 0 to 6.
+    // 0 to 6: A0 to A10.
     let Loaded {
-        out: parent,
-        test,
-        document,
-        dut,
-        profile,
-        model,
-        types,
-        registry,
-        registry_digest,
-        input_digest,
         plan,
-    } = load::load(request, install, err)?;
+        out: parent,
+        inputs,
+        ..
+    } = loader::load(
+        &Request {
+            tests: Tests::Run(&request.tests),
+            dut: &request.dut,
+            out: Some(&request.out),
+        },
+        install,
+        err,
+    )?;
+    let Some(parent) = parent else {
+        unreachable!("the loader makes the `out` it is given absolute")
+    };
+    // A11, A12 and the paths of the header: load errors, written after the diagnostics the
+    // loader wrote; no folder exists yet.
+    let said = |err: &mut dyn Write, stopped: Stopped| {
+        say(err, &stopped.message);
+        stopped.error
+    };
+    let simulator = run_inputs::for_simulator(&inputs).map_err(|stopped| said(err, stopped))?;
+    let files =
+        run_inputs::run_files(&inputs, &simulator.types).map_err(|stopped| said(err, stopped))?;
+    let input_digest = run_inputs::input_digest(&inputs);
 
-    // 7: the run folder, the inputs, the header.
+    // 7: the run folder, the inputs in the order of the header, the units input, the header.
     let source = request.target.source();
     let started_utc = utc::now();
     let mut store = match create_folder(&parent, &started_utc, source) {
@@ -79,117 +101,119 @@ pub fn run(
         }
     };
     let folder = store.folder().to_path_buf();
-    let mut stored = Vec::new();
-    let inputs = std::iter::once((&test, InputKind::Test))
-        .chain(std::iter::once((&dut, InputKind::Dut)))
-        .chain(model.iter().map(|model| (model, InputKind::Sim)))
-        .chain(types.iter().map(|input| (input, InputKind::Type)));
-    for (input, kind) in inputs {
-        match store.store_input(&input.file.bytes, &input.file.digest) {
-            Ok(path) => stored.push((input, kind, path)),
+    let mut stored: Vec<PathBuf> = Vec::new();
+    for file in &files {
+        match store.store_input(&file.file.bytes, &file.file.digest) {
+            Ok(path) => stored.push(path),
             Err(error) => return Err(stop(err, &folder, error)),
         }
     }
-    let header = Header {
-        record: RECORD_VERSION,
-        protocol: hbs_wire::PROTOCOL,
-        tool: Tool {
-            name: TOOL_NAME.to_owned(),
-            version: tool_version.to_owned(),
+    let units = match &simulator.units_input {
+        None => None,
+        Some((bytes, digest)) => match store.store_input(bytes, digest) {
+            Ok(path) => Some((digest, path)),
+            Err(error) => return Err(stop(err, &folder, error)),
         },
-        run: store.run().to_owned(),
-        started_utc,
-        target: source,
-        clock: request.target.clock(),
-        checked: CHECKED.iter().map(|word| (*word).to_owned()).collect(),
-        dut: DutRef {
-            name: profile.name.clone(),
-            input: dut.file.digest.clone(),
-        },
-        sim_model: model.as_ref().map(|model| model.file.digest.clone()),
-        registry: registry_digest.clone(),
-        input_digest,
-        inputs: stored
-            .iter()
-            .map(|(input, kind, _)| InputRef {
-                kind: *kind,
-                path: input.text.clone(),
-                input: input.file.digest.clone(),
-            })
-            .collect(),
-        roles: plan
-            .roles()
-            .iter()
-            .map(|role| RoleRef {
-                role: role.role.clone(),
-                type_id: role.type_id.clone(),
-                source,
-                driver: None,
-            })
-            .collect(),
-        flags: Vec::new(),
-        // The pack list and the unit declarations of contract 29c: the loader of stage 2
-        // (S2-N16a, S2-N16b) fills them; this run loads the stage-1 type file list.
-        packs: Vec::new(),
-        units: Vec::new(),
-        // The selection and the image hashes of contract 29c: contract 50 (S2-N16b) fills
-        // them; this run takes no selection and loads no image.
-        selection: RunSelection::default(),
-        images: Vec::new(),
     };
+    let header = header(
+        &HeaderOf {
+            request,
+            inputs: &inputs,
+            simulator: &simulator,
+            files: &files,
+            plan: &plan,
+            input_digest,
+            tool_version,
+            source,
+            started_utc,
+        },
+        store.run(),
+    );
     if let Err(error) = store.append(&EventBody::Header(header)) {
         return Err(stop(err, &folder, error));
     }
-    let args = arguments(&stored);
+    let args = arguments(&files, &stored, units);
+    drop(files);
 
     let mut host = Host {
         store,
         err,
         limits: *limits,
     };
+    let Inputs {
+        snapshot,
+        profile,
+        model,
+        images,
+        plan_files,
+        ..
+    } = inputs;
     match plan.into_runnable() {
-        // 8: preflight refused the plan.
+        // 8: the plan's checks refused it.
         Err(plan) => {
-            let diagnostics: Vec<RefusedDiagnostic> = plan
-                .diagnostics()
-                .iter()
-                .filter(|diagnostic| {
-                    matches!(diagnostic.severity, Severity::Error | Severity::Unresolved)
-                })
-                .map(|diagnostic| refused(&test.file.digest, &document, diagnostic))
-                .collect();
+            let diagnostics = refusing(&plan, &plan_files);
             let count = diagnostics.len();
             host.append(&EventBody::Refused(Refused {
                 stage: RefusalStage::Preflight,
                 diagnostics,
-                // Stage 1 runs no preflight (contract 50, S2-N16b).
                 preflight: Vec::new(),
             }))
             .map_err(|error| host.store_failed(error))?;
             host.tail()?;
             say(host.err, &text::refused(count));
         }
-        // 9: nothing to run.
-        Ok(runnable) if runnable.plan().tests().is_empty() => {
-            host.tail()?;
-            say(host.err, text::no_tests());
-        }
-        // 10 to 13.
         Ok(runnable) => {
-            let launch = Launch {
-                target: request.target,
-                sim_host: install.sim_host(),
-                args,
-                manifest: registry_digest.hex(),
-                tool_version,
-            };
-            session::run(
-                &mut host,
-                launch,
-                runnable,
-                Arc::new(registry),
-                Arc::new(profile),
-            )?;
+            // 8: preflight (20.7). It opens nothing and reads no file.
+            let checked = preflight(
+                &runnable,
+                &PreflightInput {
+                    target: PreflightTarget::Simulated {
+                        model: model.as_ref().map(|(_, model)| model),
+                    },
+                    registry: &snapshot.registry,
+                    dut: &profile,
+                    images: &images,
+                    selection: &request.selection,
+                },
+            );
+            if !checked.refusals.is_empty() {
+                let refusals = checked
+                    .refusals
+                    .iter()
+                    .map(|refusal| preflight_refusal(runnable.plan(), &plan_files, refusal))
+                    .collect();
+                host.append(&EventBody::Refused(Refused {
+                    stage: RefusalStage::Preflight,
+                    diagnostics: Vec::new(),
+                    preflight: refusals,
+                }))
+                .map_err(|error| host.store_failed(error))?;
+                host.tail()?;
+                for refusal in &checked.refusals {
+                    say(host.err, &refusal_line(&plan_files, &images, refusal));
+                }
+            } else if runnable.plan().tests().is_empty() {
+                // 9: nothing to run.
+                host.tail()?;
+                say(host.err, text::no_tests());
+            } else {
+                // 9 to 13: the tests preflight chose, with the images' facts.
+                let runnable = chosen(&mut host, runnable, checked.selected, images)?;
+                let launch = Launch {
+                    target: request.target,
+                    sim_host: install.sim_host(),
+                    args,
+                    manifest: simulator.manifest.hex(),
+                    tool_version,
+                };
+                session::run(
+                    &mut host,
+                    launch,
+                    runnable,
+                    Arc::clone(&snapshot.registry),
+                    Arc::new(profile),
+                )?;
+            }
         }
     }
     let Host { store, err, .. } = host;
@@ -198,13 +222,200 @@ pub fn run(
     show(&folder, out, err)
 }
 
+/// What the header is made of (`hbs_cli.md` 6.3, 20.8).
+struct HeaderOf<'a> {
+    request: &'a RunRequest,
+    inputs: &'a Inputs,
+    simulator: &'a ForSimulator,
+    files: &'a [RunFile<'a>],
+    plan: &'a Plan,
+    input_digest: Digest,
+    tool_version: &'a str,
+    source: Source,
+    started_utc: String,
+}
+
+/// The header of the run `run` (`hbs_cli.md` 6.3 as 20.8 widens it): the run's profile by its
+/// name and its leaf file, the registry content digest, the inputs in the order of 20.8, the
+/// plan's roles, the selected packs and the places not read, the packs' units, the selection
+/// as written and the hashed images.
+fn header(of: &HeaderOf<'_>, run: &str) -> Header {
+    let Some(leaf) = of.inputs.dut.first() else {
+        unreachable!("a profile chain the loader read has its leaf")
+    };
+    Header {
+        record: RECORD_VERSION,
+        protocol: hbs_wire::PROTOCOL,
+        tool: Tool {
+            name: TOOL_NAME.to_owned(),
+            version: of.tool_version.to_owned(),
+        },
+        run: run.to_owned(),
+        started_utc: of.started_utc.clone(),
+        target: of.source,
+        clock: of.request.target.clock(),
+        checked: CHECKED.iter().map(|word| (*word).to_owned()).collect(),
+        dut: DutRef {
+            name: of.inputs.profile.name.clone(),
+            input: leaf.digest.clone(),
+        },
+        sim_model: of
+            .inputs
+            .model
+            .as_ref()
+            .map(|(model, _)| model.digest.clone()),
+        registry: of.inputs.snapshot.content.clone(),
+        input_digest: of.input_digest.clone(),
+        inputs: of
+            .files
+            .iter()
+            .map(|file| InputRef {
+                kind: file.kind,
+                path: file.text.clone(),
+                input: file.file.digest.clone(),
+            })
+            .collect(),
+        roles: of
+            .plan
+            .roles()
+            .iter()
+            .map(|role| RoleRef {
+                role: role.role.clone(),
+                type_id: role.type_id.clone(),
+                source: of.source,
+                driver: None,
+            })
+            .collect(),
+        flags: Vec::new(),
+        packs: run_inputs::packs(&of.inputs.snapshot.registry),
+        units: of.simulator.units.clone(),
+        selection: run_inputs::selection(&of.request.selection),
+        images: run_inputs::images(&of.inputs.images),
+    }
+}
+
+/// The runnable plan the engine gets (`hbs_cli.md` 20.7, steps 9 and 12): the tests preflight
+/// chose (skipped ones among them) and the images' facts for the guard's region check. A list
+/// the plan does not take is a defect of the host, since preflight gives the indices of the
+/// plan's tests in its order: it stops the run as an engine error does (8.4, exit code 4), and
+/// the record has no tail.
+fn chosen(
+    host: &mut Host<'_, '_>,
+    runnable: RunnablePlan,
+    selected: Vec<usize>,
+    images: Vec<ImageFact>,
+) -> Result<RunnablePlan, CliError> {
+    match runnable.with_images(images).with_selected(selected.clone()) {
+        Ok(runnable) => Ok(runnable),
+        Err(_) => {
+            let error = EngineError::UnexpectedInput {
+                detail: format!("the plan does not take the tests preflight chose: {selected:?}"),
+            };
+            let folder = host.store.folder().to_path_buf();
+            say(host.err, &text::engine(&error));
+            say(host.err, &text::incomplete(&folder));
+            Err(CliError::Engine(error))
+        }
+    }
+}
+
+/// The diagnostics that refused the plan, as the `refused` line holds them (`hbs_record.md`
+/// 4.2, 19.2): those of severity error or unresolved, of the first test file and then of every
+/// other file of the plan (`Plan::foreign_diagnostics`), each with its file's digest and its
+/// place in that file.
+fn refusing(plan: &Plan, files: &[(PathBuf, TextDocument)]) -> Vec<RefusedDiagnostic> {
+    let first = plan.diagnostics().iter().map(|diagnostic| (0, diagnostic));
+    let foreign = plan
+        .foreign_diagnostics()
+        .iter()
+        .map(|(file, diagnostic)| (*file, diagnostic));
+    first
+        .chain(foreign)
+        .filter(|(_, diagnostic)| {
+            matches!(diagnostic.severity, Severity::Error | Severity::Unresolved)
+        })
+        .map(|(file, diagnostic)| {
+            let (digest, document) = plan_file(plan, files, file);
+            refused(digest, document, diagnostic)
+        })
+        .collect()
+}
+
+/// The digest and the text of the plan's file `file` (`Plan::files`).
+fn plan_file<'a>(
+    plan: &'a Plan,
+    files: &'a [(PathBuf, TextDocument)],
+    file: u32,
+) -> (&'a Digest, &'a TextDocument) {
+    let index = usize::try_from(file).ok();
+    let digest = index.and_then(|index| plan.files().get(index));
+    let document = index.and_then(|index| files.get(index));
+    match (digest, document) {
+        (Some(digest), Some((_, document))) => (digest, document),
+        _ => unreachable!("the plan's file {file} is no file the loader read"),
+    }
+}
+
+/// One refusal of preflight as the `refused` line holds it (`hbs_record.md` 18.1, `hbs_plan.md`
+/// 6.3): its kind's spelling, its subject, and the place of its line when it names one. No
+/// place is made up for a refusal that names no line.
+fn preflight_refusal(
+    plan: &Plan,
+    files: &[(PathBuf, TextDocument)],
+    refusal: &Refusal,
+) -> PreflightRefusal {
+    PreflightRefusal {
+        kind: refusal.kind.as_str().to_owned(),
+        subject: refusal.subject.clone(),
+        place: refusal.source.as_ref().map(|source| {
+            let (digest, document) = plan_file(plan, files, source.file);
+            RefusedPlace {
+                input: digest.clone(),
+                position: place(document, source.range.start),
+                range: source.range,
+            }
+        }),
+    }
+}
+
+/// The line of one refusal of preflight on the error stream (20.9): at the place of its line
+/// when it names one; for an image of the profile that could not be read, with what its fact
+/// says.
+fn refusal_line(
+    files: &[(PathBuf, TextDocument)],
+    images: &[ImageFact],
+    refusal: &Refusal,
+) -> String {
+    let at = refusal.source.as_ref().map(|source| {
+        let index = usize::try_from(source.file).ok();
+        let Some((path, document)) = index.and_then(|index| files.get(index)) else {
+            unreachable!("the plan's file {} is no file the loader read", source.file)
+        };
+        (path.as_path(), place(document, source.range.start))
+    });
+    let detail = match refusal.source {
+        Some(_) => None,
+        None => images.iter().find_map(|fact| match &fact.state {
+            ImageState::Unreadable { detail } if fact.name.as_str() == refusal.subject => {
+                Some(detail.as_str())
+            }
+            _ => None,
+        }),
+    };
+    load_text::refusal(
+        at.as_ref().map(|(path, position)| (*path, position)),
+        refusal.kind,
+        &refusal.subject,
+        detail,
+    )
+}
+
 /// One diagnostic that refused the plan, as the `refused` line holds it (`hbs_record.md` 4.2,
 /// 19.2): the file, the place, the severity, the layer, the kind and the diagnostic's data.
 /// The limit note comes from `Limit` and from the limit of `Profile` (a limit of a listed
 /// profile, HB-12); the profile of `Profile`, the profile and the name of `SafeOrder` and the
 /// earlier file of `File` go to `about` (S2-C decisions 39 item 2, `fix.md` C3). Nothing of the
-/// data is dropped: until S2-N12 writes those members, a line that holds them is refused by
-/// the writer (`hbs_wire.md` 8) and the run stops with that store error.
+/// data is dropped.
 fn refused(input: &Digest, document: &TextDocument, diagnostic: &Diagnostic) -> RefusedDiagnostic {
     let (exceeded, about) = match &diagnostic.data {
         DiagnosticData::None => (None, None),
@@ -264,17 +475,27 @@ fn create_folder(
     }
 }
 
-/// The arguments of `hbs-sim.exe` (`hbs_cli.md` 6.4, `hbs_sim.md` 18): per type file in load
-/// order, then the profile, then the model when there is one, `--input <kind> <digest>
-/// <path in the input store>`. The simulator reads the bytes the host digested.
-fn arguments(stored: &[(&Input, InputKind, PathBuf)]) -> Vec<OsString> {
+/// The arguments of `hbs-sim.exe` (`hbs_cli.md` 6.4, 20.8, `hbs_sim.md` 18.1): a type file per
+/// type A11 gives, the units input when there is one, the files of the profile chain (leaf
+/// first), then the model when there is one, each `--input <kind> <digest> <path in the input
+/// store>`. The simulator reads the bytes the host digested.
+fn arguments(
+    files: &[RunFile<'_>],
+    stored: &[PathBuf],
+    units: Option<(&Digest, PathBuf)>,
+) -> Vec<OsString> {
     let group = |wanted: InputKind, word: &'static str| {
-        stored
+        files
             .iter()
-            .filter(move |(_, kind, _)| *kind == wanted)
-            .flat_map(move |(input, _, path)| argument(word, &input.file.digest, path))
+            .zip(stored)
+            .filter(move |(file, _)| file.kind == wanted)
+            .flat_map(move |(file, path)| argument(word, &file.file.digest, path))
     };
+    let units = units
+        .into_iter()
+        .flat_map(|(digest, path)| argument("units", digest, &path));
     group(InputKind::Type, "type")
+        .chain(units)
         .chain(group(InputKind::Dut, "dut"))
         .chain(group(InputKind::Sim, "sim"))
         .collect()

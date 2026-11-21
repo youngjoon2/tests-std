@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use hbs_cli::{InputRef, RunRequest};
 use hbs_engine::RunTarget;
+use hbs_files::fixtures::product_place;
 use hbs_plan::Selection;
 use hbs_record::{Header, InputKind};
 use hbs_testkit::{Limits, Role, supervise};
@@ -73,12 +74,33 @@ pub enum Simulator<'a> {
     Peer(&'a str),
 }
 
+/// Copies the product place of the tests into `<folder>\packs`, the product pack place of an
+/// install there (`hbs_cli.md` 4, 20.4): the folder `hbs_files::fixtures::product_place()`
+/// names, the std pack that is staged until the cutover S2-CX (plan W-5). No test writes the
+/// staged path.
+pub fn product_packs(folder: &Path) {
+    copy_tree(&product_place(), &folder.join("packs"));
+}
+
+/// Copies the folder `from` with everything in it to `to`, made here.
+pub fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
 /// Builds the install layout of OD-7 in `folder` (created here): `hbs.exe`, `hbs-sim.exe`
-/// and `packs\std\types\supply.type.toml`, the last copied from the repository. Returns the
-/// path of `hbs.exe`.
+/// and the product pack place `packs` ([`product_packs`]). Returns the path of `hbs.exe`.
 pub fn install(folder: &Path, simulator: Simulator<'_>) -> PathBuf {
-    let types = folder.join("packs").join("std").join("types");
-    fs::create_dir_all(&types).unwrap();
+    fs::create_dir_all(folder).unwrap();
+    product_packs(folder);
     let hbs = folder.join("hbs.exe");
     fs::copy(built("hbs.exe"), &hbs).unwrap();
     let sim = folder.join("hbs-sim.exe");
@@ -91,11 +113,6 @@ pub fn install(folder: &Path, simulator: Simulator<'_>) -> PathBuf {
             fs::write(hbs_testkit::peer::script_path(&sim), script).unwrap();
         }
     }
-    fs::copy(
-        in_repository("packs/std/types/supply.type.toml"),
-        types.join("supply.type.toml"),
-    )
-    .unwrap();
     hbs
 }
 
@@ -165,7 +182,7 @@ pub fn record_lines(folder: &Path) -> Vec<String> {
     text.lines().map(str::to_owned).collect()
 }
 
-/// The record in `folder` is the reference record `reference` (`fixtures/s1/runs/<id>.run.jsonl`)
+/// The record in `folder` is the reference record `reference` (`fixtures/s2/runs/<id>.run.jsonl`)
 /// byte for byte, its header masked (`hbs_wire.md` 8: the four masked fields and nothing else).
 pub fn assert_record(folder: &Path, reference: &str, context: &str) {
     let written = record_lines(folder);
@@ -240,4 +257,31 @@ pub fn result_lines(before: &[&str], folder: &Path) -> Vec<String> {
         .map(|line| (*line).to_owned())
         .chain(std::iter::once(format!("기록: {}", folder.display())))
         .collect()
+}
+
+/// The digest file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`, package S2-C3
+/// row j3).
+const RUNS: &str = include_str!("../../../../fixtures/s2/digests/runs.txt");
+
+/// The block of `runs.txt` labelled `label` (`run <id>`, `types <profile>`): its value and the
+/// lines it hashes, without their indent.
+pub fn runs_block(label: &str) -> (String, Vec<String>) {
+    let mut found: Option<(String, Vec<String>)> = None;
+    for line in RUNS.lines().skip(1) {
+        if let Some(hashed) = line.strip_prefix("  ") {
+            if let Some((_, hashed_lines)) = found.as_mut() {
+                hashed_lines.push(hashed.to_owned());
+            }
+            continue;
+        }
+        if found.is_some() {
+            break;
+        }
+        if let Some((value, at)) = line.split_once("  ")
+            && at == label
+        {
+            found = Some((value.to_owned(), Vec::new()));
+        }
+    }
+    found.unwrap_or_else(|| panic!("runs.txt has no block `{label}`"))
 }

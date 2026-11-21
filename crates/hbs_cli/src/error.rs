@@ -3,7 +3,6 @@
 
 use std::path::PathBuf;
 
-use hbs_catalog::RegistryError;
 use hbs_engine::EngineError;
 use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
@@ -19,7 +18,8 @@ use hbs_wire::WireError;
 /// There is no `Display`: the text a user sees is the table of the description document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CliError {
-    /// The request does not hold exactly one test file (stage 1 runs one).
+    /// The request holds no test file (`hbs_cli.md` 20.4 A0): `count` is 0. A request of the
+    /// command line always holds one or more.
     TestCount { count: usize },
     /// A path of the request or of the install is not Unicode. The record holds every path as
     /// the text that was received, so no lossy text stands in for it.
@@ -32,13 +32,11 @@ pub enum CliError {
     Input(InputError),
     /// The test file is not UTF-8.
     Text { path: PathBuf, error: TextError },
-    /// A DUT profile, simulation model or type file is not TOML.
+    /// The project file, a file of the DUT profile chain or the simulation model is not TOML.
     Toml { path: PathBuf, error: TomlError },
-    /// A DUT profile, simulation model or type file has error diagnostics; they were
-    /// printed before the message.
+    /// The project file, a file of the DUT profile chain or the simulation model has error
+    /// diagnostics; they were printed before the message.
     Decode { path: PathBuf },
-    /// The loaded types are not a registry.
-    Registry(RegistryError),
     /// The run folder, an input, a record line or the record read back failed. The record
     /// is incomplete or missing.
     Store(StoreError),
@@ -73,10 +71,6 @@ pub enum CliError {
     /// simulator is not launched without it, since it would then decode with another unit
     /// table than the one the record header names.
     Units(WireError),
-    /// The stage stub of contract 50 (plan C-1): a request this build does not do yet, a
-    /// selection given to `run` until S2-N16b (`hbs_cli.md` 20.11). `what` is its spelling
-    /// (`--test`, `--tag`). Nothing was read.
-    NotInThisStage { what: &'static str },
 }
 
 impl CliError {
@@ -95,14 +89,12 @@ impl CliError {
             | CliError::Text { .. }
             | CliError::Toml { .. }
             | CliError::Decode { .. }
-            | CliError::Registry(_)
             | CliError::AbsolutePath { .. }
             | CliError::Project { .. }
             | CliError::ProjectsDiffer { .. }
             | CliError::Chain(_)
             | CliError::TooManyTypes { .. }
-            | CliError::Units(_)
-            | CliError::NotInThisStage { .. } => ExitCode::Errored,
+            | CliError::Units(_) => ExitCode::Errored,
         }
     }
 }
