@@ -82,3 +82,8 @@
    - 장비 신원의 비교는 fail-closed다. 선언된 `expect`의 키가 모두 보고에 있고 글이 바이트로 같을 때만 확인이다(대소문자, 공백을 고르지 않는다). 키가 빠지면 불일치. `expect`가 선언되지 않으면 "확인하지 않음"이고 확인이 아니다. 드라이버가 `identify = "none"`이면 "확인할 수 없음". 그 상태가 무장을 막는지는 계약 32a(S3-C1b e)가 정한다. S3-CB는 상태만 낸다.
    - `min_from`: 묶음의 하한과 정격의 하한이 같으면 정격을 이름 짓는다. 묶음의 하한이 더 커서 이겨도 정격의 하한은 호출자가 볼 수 있어야 한다(정격 하한 아래 값의 거부, OD-35 (a)).
    - TCP 주소는 3단계에 IP 숫자 꼴만 받는다. 호스트 이름(`localhost` 포함)은 거부한다. 한 장비의 두 철자가 다른 잠금 열쇠가 되지 않게 하려는 것이다. 호스트 이름은 4단계의 물음으로 이름 붙인 한계에 적는다.
+
+## 7. 걸음 1의 수락
+
+1. **S3-N8**(`a04a32c`, gate PASS)을 받아들인다. `kind.rs`의 `unreachable!`은 타입 길(`PlainKind`, `diagnostic(PlainKind, _)`)로 닫혔다: 문장 없는 `window-not-attached`를 청할 값이 없다. `ScriptKind`와 공개 표면(계약 22)은 그대로다. 변이 셋이 잡힌다. 16장 3.5절의 그 행과 계획 9절 17행은 S3-D(3단계 끝 문서)가 닫힘으로 적는다.
+   - 보고가 찾은 같은 꼴(제품 코드에서 모르는 갈래에 `unreachable!`): `crates/hbs_cli/src/output.rs` 44, 52, 62행(판정 이유 열거의 모르는 갈래), `crates/hbs_view_settings/src/prepare.rs:68`, `crates/hbs_workspace/src/settings.rs:939`(테마 모드 낱말). 모르는 값은 원문과 함께 보인다(정직성 규칙 2, `이 버전이 모르는 값 {Debug}`). 고치는 곳: `hbs_cli`는 S3-N6(그 파일을 가진다), 두 G 자리는 S3-G5a(조립 3부, `hbs_view_settings`의 넓힘을 가진다)와 S3-GW1(`hbs_workspace` 4부). 각 지시서에 적는다.
