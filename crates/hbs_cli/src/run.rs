@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use hbs_engine::EngineError;
 use hbs_plan::{
-    ImageFact, ImageState, Plan, PreflightInput, PreflightTarget, Refusal, RunnablePlan, preflight,
+    ImageFact, ImageState, Plan, PreflightInput, PreflightKind, PreflightTarget, Refusal,
+    RunnablePlan, preflight,
 };
 use hbs_record::{
     DutRef, Event, EventBody, ExitCode, Header, InputKind, InputRef, PreflightRefusal,
@@ -85,7 +86,11 @@ pub fn run(
         say(err, &stopped.message);
         stopped.error
     };
-    let simulator = run_inputs::for_simulator(&inputs).map_err(|stopped| said(err, stopped))?;
+    // Whether the plan passes its checks: the diagnostics that would refuse it are those the
+    // `refused` line holds (step 8).
+    let checked = refusing(&plan, &inputs.plan_files).is_empty();
+    let simulator =
+        run_inputs::for_simulator(&inputs, checked).map_err(|stopped| said(err, stopped))?;
     let files =
         run_inputs::run_files(&inputs, &simulator.types).map_err(|stopped| said(err, stopped))?;
     let input_digest = run_inputs::input_digest(&inputs);
@@ -190,7 +195,7 @@ pub fn run(
                 .map_err(|error| host.store_failed(error))?;
                 host.tail()?;
                 for refusal in &checked.refusals {
-                    say(host.err, &refusal_line(&plan_files, &images, refusal));
+                    say(host.err, &refusal_line(&images, refusal));
                 }
             } else if runnable.plan().tests().is_empty() {
                 // 9: nothing to run.
@@ -378,36 +383,24 @@ fn preflight_refusal(
     }
 }
 
-/// The line of one refusal of preflight on the error stream (20.9): at the place of its line
-/// when it names one; for an image of the profile that could not be read, with what its fact
-/// says.
-fn refusal_line(
-    files: &[(PathBuf, TextDocument)],
-    images: &[ImageFact],
-    refusal: &Refusal,
-) -> String {
-    let at = refusal.source.as_ref().map(|source| {
-        let index = usize::try_from(source.file).ok();
-        let Some((path, document)) = index.and_then(|index| files.get(index)) else {
-            unreachable!("the plan's file {} is no file the loader read", source.file)
-        };
-        (path.as_path(), place(document, source.range.start))
-    });
-    let detail = match refusal.source {
-        Some(_) => None,
-        None => images.iter().find_map(|fact| match &fact.state {
+/// The line of one refusal of preflight on the error stream (20.9, S2-C decisions 51 C5): its
+/// kind's spelling and its subject. A refusal `image-unreadable` of an image of the profile (one
+/// that names no line, whose subject is the image's name) ends with what the image's fact says;
+/// no other refusal does, whatever its subject (a role and an image of the profile can have the
+/// same name: the fact belongs to the image, F6). The place of a refusal that names a line is
+/// in the record's `refused` line, not on this line.
+fn refusal_line(images: &[ImageFact], refusal: &Refusal) -> String {
+    let detail = if refusal.kind == PreflightKind::ImageUnreadable && refusal.source.is_none() {
+        images.iter().find_map(|fact| match &fact.state {
             ImageState::Unreadable { detail } if fact.name.as_str() == refusal.subject => {
                 Some(detail.as_str())
             }
             _ => None,
-        }),
+        })
+    } else {
+        None
     };
-    load_text::refusal(
-        at.as_ref().map(|(path, position)| (*path, position)),
-        refusal.kind,
-        &refusal.subject,
-        detail,
-    )
+    load_text::refusal(refusal.kind, &refusal.subject, detail)
 }
 
 /// One diagnostic that refused the plan, as the `refused` line holds it (`hbs_record.md` 4.2,
@@ -556,10 +549,12 @@ fn show(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitC
 mod tests {
     //! The run folder's id (`hbs_cli.md` 6.1, step 7): `00000001` first, the next on `Exists`,
     //! 16 tries. The slips these catch: ids that are not 8 hex digits, a first id other than 1,
-    //! one try too many or too few, and an existing folder that is reused.
+    //! one try too many or too few, and an existing folder that is reused. And the data of a
+    //! `refused` line and the line of a refusal of preflight (20.9); their slips are on them.
 
     use std::fs;
 
+    use hbs_plan::{ImageFact, ImageState, PreflightKind, Refusal};
     use hbs_record::RefusedAbout;
     use hbs_run_store::StoreError;
     use hbs_schema::{
@@ -569,7 +564,7 @@ mod tests {
     use hbs_testkit::scratch_dir;
     use hbs_text::{ByteRange, Position, TextDocument};
 
-    use super::{create_folder, refused};
+    use super::{create_folder, refusal_line, refused};
 
     const STARTED: &str = "20261120T010203Z";
 
@@ -660,6 +655,51 @@ mod tests {
             // The finding's own file stays the line's `in`.
             assert_eq!(line.input, input, "{data:?}");
         }
+    }
+
+    // F6 (S2-C decisions 51): a role and an image of the profile can have the same name, and
+    // only the refusal `image-unreadable` of the image ends with what the image's fact says.
+    // Slips: the detail put on any refusal that names no line and whose subject is the image's
+    // name (`cannot-simulate` of a role without a twin is one), or dropped from the image's
+    // refusal; a detail taken from a fact of another image or from a fact that is not
+    // `Unreadable`.
+    #[test]
+    fn only_the_refusal_of_an_unreadable_image_says_what_its_fact_says() {
+        let images = [
+            ImageFact {
+                name: Name::new("fw").unwrap(),
+                state: ImageState::Unreadable {
+                    detail: "빈 파일".to_owned(),
+                },
+            },
+            ImageFact {
+                name: Name::new("app").unwrap(),
+                state: ImageState::Missing,
+            },
+        ];
+        let refusal = |kind: PreflightKind, subject: &str| Refusal {
+            kind,
+            source: None,
+            subject: subject.to_owned(),
+        };
+        assert_eq!(
+            refusal_line(&images, &refusal(PreflightKind::CannotSimulate, "fw")),
+            "hbs: [사전 점검] cannot-simulate: fw"
+        );
+        assert_eq!(
+            refusal_line(&images, &refusal(PreflightKind::ImageUnreadable, "fw")),
+            "hbs: [사전 점검] image-unreadable: fw (빈 파일)"
+        );
+        assert_eq!(
+            refusal_line(&images, &refusal(PreflightKind::ImageMissing, "app")),
+            "hbs: [사전 점검] image-missing: app"
+        );
+        // An image without a fact of the profile (preflight's `ImageUnreadable` for no fact
+        // given): no detail is made up.
+        assert_eq!(
+            refusal_line(&images, &refusal(PreflightKind::ImageUnreadable, "boot")),
+            "hbs: [사전 점검] image-unreadable: boot"
+        );
     }
 
     #[test]

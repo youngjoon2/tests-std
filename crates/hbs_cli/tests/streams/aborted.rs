@@ -16,6 +16,9 @@
 //!   before `device.safe`; the second message reaches no record.
 //! - The same with the answer never coming, and a short `sim_reply`: the line that the
 //!   outstanding request got no answer, no safing request, and every opened channel unknown.
+//! - The same with the connection ending after the credit instead of the answer: the closing
+//!   line with the end's reason, no request after it, every opened channel unknown (S2-C
+//!   decisions 51, F8 (c)).
 //!
 //! The slips these catch: the failed message's credit not given back (the peer would never
 //! answer), a message of the abort path handed to the engine or recorded, or not given its
@@ -335,4 +338,36 @@ fn an_outstanding_request_that_is_not_answered_stops_the_safing() {
         ]
     );
     assert!(journal_path(&ran.install.join("hbs-sim.exe")).is_file());
+}
+
+/// F8 (c) (S2-C decisions 51; `hbs_cli.md` 21.3 "중단 길" item 4, its second branch): the peer
+/// takes the credit of the failed message and then ends without the answer to `main.on`. The
+/// connection's end is the answer the abort path waited for: the closing line with the end's
+/// actual reason (8.5, 6.5: the output closed), no request after it, and every opened channel
+/// unknown. Slips: the closing line left out or another one written (the line of an outstanding
+/// request without an answer, or of the safing's request), a `device.safe` or another request
+/// tried after the end, the channels' end states left unsaid, and an exit code other than 4.
+#[test]
+fn an_outstanding_request_whose_connection_ends_stops_the_safing() {
+    if supervised("streams::aborted::an_outstanding_request_whose_connection_ends_stops_the_safing")
+    {
+        return;
+    }
+    let (start, credit) = until_the_message();
+    let script = [start, credit, "! exit 0\n".to_owned()].concat();
+    let ran = aborted(&script, &HostLimits::PRODUCT);
+    assert_stopped(&ran);
+    // The credit, then nothing: no `device.safe`.
+    assert_eq!(journal(&ran.install), sent(&script));
+    assert_eq!(
+        ran.said,
+        [
+            USER_NOT_READ.to_owned(),
+            "hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: 출력이 닫혔다".to_owned(),
+            "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
+            "hbs: 끝 상태 bus 채널 twin: 알 수 없음".to_owned(),
+            attachment_line(),
+            format!("hbs: 기록이 미완이다: {}", ran.folder.display()),
+        ]
+    );
 }

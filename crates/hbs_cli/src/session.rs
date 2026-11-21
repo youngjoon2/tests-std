@@ -1293,13 +1293,20 @@ effect = \"energize\"
         sim
     }
 
-    /// The requests the peer received, masked, and the ones the script expects.
+    /// The requests the peer received, masked, and the ones the script expects. The journal is
+    /// split at LF only: a request line with a CR before its LF stays unlike the script's.
     fn journal(sim: &Path, script: &str) -> (Vec<String>, Vec<String>) {
         let journal = fs::read_to_string(journal_path(sim)).unwrap();
-        let received = journal
-            .lines()
-            .map(|line| mask_transcript_line(line).unwrap())
-            .collect();
+        let received = match journal.strip_suffix('\n') {
+            Some(body) => body
+                .split('\n')
+                .map(|line| mask_transcript_line(line).unwrap())
+                .collect(),
+            None => {
+                assert!(journal.is_empty(), "the journal ends with a line end");
+                Vec::new()
+            }
+        };
         let sent = script
             .lines()
             .filter_map(|line| line.strip_prefix("> "))
@@ -1490,7 +1497,8 @@ mod budget {
     //! `stream_budget` and nothing is written. The engine is the one of the loader's cases; the
     //! simulator is the replay peer with the greeting of `a_pass` only, and the table is filled by
     //! hand. The slips this catches: the budget not kept (the request is written, and the peer's
-    //! journal holds it), another outcome or detail, and a time other than now.
+    //! journal holds it), another outcome or detail, and a time other than now. The same set-up
+    //! holds the credit refused before it is written (21.4), whose slips are on its test.
 
     use std::fs;
     use std::sync::Arc;
@@ -1498,6 +1506,7 @@ mod budget {
 
     use hbs_engine::{Effect, Engine, ExchangeOutcome, Input, RunConfig, RunTarget};
     use hbs_record::StreamRef;
+    use hbs_rpc::wait_until;
     use hbs_run_store::create_run;
     use hbs_schema::{ClockName, Detail, Name, Nanos, Source, TimeSpan};
     use hbs_testkit::peer::{journal_path, script_path};
@@ -1507,6 +1516,7 @@ mod budget {
     use crate::link::{Answer, Link};
     use crate::loader_cases::{Case, DUT, TEST};
     use crate::peer::{replay_peer, supervised};
+    use crate::why::Why;
 
     const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
 
@@ -1605,6 +1615,58 @@ mod budget {
                 },
             }
         );
+        assert_eq!(host.finish(link, false), Ok(()));
+        // The greeting and nothing else.
+        let journal = fs::read_to_string(journal_path(&sim)).unwrap();
+        assert_eq!(journal.lines().count(), 1, "{journal}");
+    }
+
+    /// F8 (b) (S2-C decisions 51; `hbs_cli.md` 21.4, 21.8 item 4): a `device.credit` refused
+    /// before it is written is why the port is lost, for the actual reason (6.5). The peer
+    /// answers the greeting and ends; the test waits on the connection's termination signal
+    /// (an event, no time), so the credit meets a connection whose transport ended: `Closed`,
+    /// and the reason is the end's (the output closed), not `transport`. `Drive::stream` hands
+    /// that reason on as the lost port (`Halt::Lost`): when the connection has ended, a process
+    /// test cannot tell that path from the outstanding answer's end, which gives the same
+    /// record, and a `Flow` lane that is full cannot be made by an event. Slips: the refusal
+    /// taken as written (the stream would stop for good, unsaid), another reason, a write tried.
+    #[test]
+    fn a_credit_refused_on_an_ended_connection_is_the_end_s_reason() {
+        if supervised(
+            "session::budget::a_credit_refused_on_an_ended_connection_is_the_end_s_reason",
+        ) {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        let script = PASS.lines().take(3).collect::<Vec<_>>().join("\n") + "\n! exit 0\n";
+        let sim = case.join("설치 폴더").join("hbs-sim.exe");
+        fs::create_dir_all(sim.parent().unwrap()).unwrap();
+        fs::copy(replay_peer(), &sim).unwrap();
+        fs::write(script_path(&sim), &script).unwrap();
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        let folder = store.folder().to_path_buf();
+        let limits = HostLimits {
+            sim_reply: Duration::from_secs(30),
+            reap: Duration::from_secs(30),
+        };
+        let mut err = Vec::new();
+        let mut host = Host {
+            store,
+            err: &mut err,
+            limits,
+        };
+        let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
+        let started = link.initialize(MANIFEST, "9.8.7-test");
+        assert!(matches!(
+            host.settled(&mut link, started, Phase::NotRunning),
+            Answer::Reply(_)
+        ));
+        link.streams.add("u1".to_owned(), StreamRef(1), None);
+        let mut ended = link.termination();
+        assert!(wait_until(&mut ended, limits.sim_reply).is_ok());
+        assert_eq!(link.credit("u1"), Err(Why::StdoutClosed));
         assert_eq!(host.finish(link, false), Ok(()));
         // The greeting and nothing else.
         let journal = fs::read_to_string(journal_path(&sim)).unwrap();

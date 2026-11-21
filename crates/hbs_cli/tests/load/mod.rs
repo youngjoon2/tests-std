@@ -1,9 +1,16 @@
 //! Steps 0 to 6 of `run` (`hbs_cli.md` 6.1, the loader of 20.4 from S2-N16b on) that stop it:
-//! one case per row of the table of 8.2 that a request can cause. Each stops with the message of
-//! its row as the last line of the error stream, the error, exit code 2, nothing on the output,
-//! and no folder made (OD-26). The paths hold Hangul and spaces (WU-4). A load that stops after
-//! the registry was loaded (A3) writes the registry's problem lines before its message
-//! (20.17 item 9): the line of the user place that a stage-2 run does not read is one.
+//! one case per row of the table of 8.2 that a request can cause, and the load error of a role
+//! of the profile whose type the registry does not give (20.9, S2-C decisions 51 C3). Each stops
+//! with the message of its row as the last line of the error stream, the error, exit code 2,
+//! nothing on the output, and no folder made (OD-26). The paths hold Hangul and spaces (WU-4).
+//! A load that stops after the registry was loaded (A3) writes the registry's problem lines
+//! before its message (20.17 item 9): the line of the user place that a stage-2 run does not
+//! read is one.
+//!
+//! One case here does not stop the load: a type file of the product place that does not decode
+//! is a registry problem since S2-N16b (20.14), so that run makes its folder and records the
+//! plan's refusal (`a_type_file_of_the_product_place_that_does_not_decode_is_a_registry_problem`,
+//! exit code 2 with a record).
 //!
 //! The slips these catch: a row's words, a position counted otherwise, the bytes shown, a
 //! diagnostic of a file read so far left out, an error of another kind or code, and a folder or
@@ -354,7 +361,7 @@ fn a_file_that_is_not_toml_names_the_place_and_shows_the_line() {
     let dut = case.dut("board_a.dut.toml");
     // A key twice: the parser's range is the second `a` (`hbs_files.md` 3.4).
     fs::write(&dut, "a = 1\nb = 2\na = 3\n").unwrap();
-    let request = request(&case.test("pass.hbt"), &dut, &case.out);
+    let request = request(&case.test("nothing.hbt"), &dut, &case.out);
     let (result, out, err) = case.run(&request);
     let Err(CliError::Chain(ChainError::Toml {
         path,
@@ -382,7 +389,7 @@ fn a_profile_that_does_not_decode_follows_its_diagnostics() {
     let case = Case::new("cli-load-decode");
     let dut = case.dut("board_a.dut.toml");
     fs::write(&dut, board_a("name = \"board_a\"\n", "")).unwrap();
-    let request = request(&case.test("pass.hbt"), &dut, &case.out);
+    let request = request(&case.test("nothing.hbt"), &dut, &case.out);
     let (result, out, err) = case.run(&request);
     assert_eq!(result, Err(CliError::Decode { path: dut.clone() }));
     assert!(out.is_empty());
@@ -461,6 +468,35 @@ fn a_type_file_of_the_product_place_that_does_not_decode_is_a_registry_problem()
             .all(|input| input.kind != hbs_record::InputKind::Type),
         "{:?}",
         header.inputs
+    );
+    case.remove();
+}
+
+/// S2-C decisions 51 C3 (`hbs_cli.md` 20.9, 20.19 item 2): a role of the profile that no `uses`
+/// line names and whose type no usable pack gives stops the load before a run folder is made,
+/// naming the role and the type; the simulator, which takes every role's type, is not launched.
+/// The plan itself passes its checks (`nothing.hbt` uses `main` only and holds no test). Slips:
+/// the role left out of the simulator's types and the run going on (the simulator would refuse
+/// to start, its reason only on its stderr), another role or type named, a folder or record
+/// made, another code.
+#[test]
+fn a_role_no_line_names_whose_type_no_pack_gives_stops_the_load() {
+    let case = Case::new("cli-load-role-type");
+    let dut = case.dut("board_a.dut.toml");
+    let text = fs::read_to_string(&dut).unwrap();
+    fs::write(&dut, format!("{text}\n[role.spare]\ntype = \"nosuch\"\n")).unwrap();
+    let request = request(&case.test("nothing.hbt"), &dut, &case.out);
+    case.stops(
+        &request,
+        &CliError::RoleTypeMissing {
+            role: hbs_schema::Name::new("spare").unwrap(),
+            type_name: hbs_schema::TypeName::new("nosuch").unwrap(),
+        },
+        &[
+            USER_NOT_READ.to_owned(),
+            "hbs: 프로필의 역할 spare의 타입 nosuch: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다"
+                .to_owned(),
+        ],
     );
     case.remove();
 }

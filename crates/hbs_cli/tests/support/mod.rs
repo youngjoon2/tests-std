@@ -174,19 +174,36 @@ pub fn run_folder(out: &Path) -> PathBuf {
     folder.clone()
 }
 
-/// The lines of the record in a run folder, without their line ends. The file ends with a
-/// line end.
+/// The lines of `text`, split at LF only and without the LF; `text` is empty or ends with LF.
+/// A CR stays in its line (`str::lines` would drop one before an LF): a line written with CRLF,
+/// or with a CR more at its end, differs from the line of a reference and fails the comparison
+/// (`hbs_cli.md` 8: every line ends with LF; S2-C decisions 51, F12). The slip the tests of this
+/// module catch: lines split so that a CR before the LF goes unseen.
+pub fn lf_lines(text: &str) -> Vec<&str> {
+    assert!(
+        text.is_empty() || text.ends_with('\n'),
+        "the text ends with a line end: {text:?}"
+    );
+    let Some(body) = text.strip_suffix('\n') else {
+        return Vec::new();
+    };
+    body.split('\n').collect()
+}
+
+/// The lines of the record in a run folder, without their LF ([`lf_lines`]: a CR stays). The
+/// file ends with a line end.
 pub fn record_lines(folder: &Path) -> Vec<String> {
     let text = fs::read_to_string(folder.join("run.jsonl")).unwrap();
     assert!(text.ends_with('\n'), "the record ends with a line end");
-    text.lines().map(str::to_owned).collect()
+    lf_lines(&text).into_iter().map(str::to_owned).collect()
 }
 
 /// The record in `folder` is the reference record `reference` (`fixtures/s2/runs/<id>.run.jsonl`)
-/// byte for byte, its header masked (`hbs_wire.md` 8: the four masked fields and nothing else).
+/// byte for byte, its header masked (`hbs_wire.md` 8: the four masked fields and nothing else),
+/// every line end the LF of the reference ([`lf_lines`] on both).
 pub fn assert_record(folder: &Path, reference: &str, context: &str) {
     let written = record_lines(folder);
-    let expected: Vec<&str> = reference.lines().collect();
+    let expected: Vec<&str> = lf_lines(reference);
     assert_eq!(
         written.len(),
         expected.len(),
@@ -239,14 +256,22 @@ pub fn text_of(path: &Path) -> String {
     path.to_str().unwrap().to_owned()
 }
 
-/// The lines of a stream's bytes, without their line ends. Every line ends with LF.
+/// The lines of a stream's bytes (an output, an error stream, a peer's journal), without their
+/// LF ([`lf_lines`]: a CR stays in its line). Every line ends with LF.
 pub fn lines_of(bytes: &[u8]) -> Vec<String> {
     let text = std::str::from_utf8(bytes).unwrap();
-    assert!(
-        text.is_empty() || text.ends_with('\n'),
-        "the stream ends with a line end: {text:?}"
-    );
-    text.lines().map(str::to_owned).collect()
+    lf_lines(text).into_iter().map(str::to_owned).collect()
+}
+
+/// [`lf_lines`] keeps a CR that `str::lines` drops, at a line's end and before the last LF, and
+/// gives no empty line for the final LF.
+#[test]
+fn a_cr_before_a_line_feed_stays_in_its_line() {
+    assert_eq!(lf_lines(""), Vec::<&str>::new());
+    assert_eq!(lf_lines("a\nb\n"), ["a", "b"]);
+    assert_eq!(lf_lines("a\r\nb\r\r\n"), ["a\r", "b\r\r"]);
+    assert_eq!(lf_lines("\n\n"), ["", ""]);
+    assert_eq!(lines_of(b"x\r\n"), ["x\r"]);
 }
 
 /// The result lines `hbs run` writes: the lines of `hbs_cli.md` 10 before the folder line, and

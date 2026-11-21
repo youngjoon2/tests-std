@@ -17,8 +17,9 @@
 //! The modules below hold the abort path with an outstanding exchange and a live subscription
 //! (`aborted`, 21.3 "중단 길"), the messages the simulator sends on its own (`messages`, 21.3,
 //! 21.5), the exchange a received message left outstanding when it lost the port and a record
-//! that fails after it (`lost`, 21.9 item 13), and the messages that come while the engine does
-//! not run (`unserved`, 21.9 item 5).
+//! that fails after it (`lost`, 21.9 item 13), the order of the safing of a stopped run against
+//! the profile's `safe_order` (`safe_order`, 20.7), and the messages that come while the engine
+//! does not run (`unserved`, 21.9 item 5).
 //!
 //! The slips these catch: a stream message not handed to the engine, handed after its exchange's
 //! answer, at another instant (now instead of the instant of the `sim.advance` it came under, or
@@ -35,6 +36,7 @@
 mod aborted;
 mod lost;
 mod messages;
+mod safe_order;
 mod unserved;
 
 use std::ffi::OsString;
@@ -496,6 +498,23 @@ fn a_message_under_an_advance_at_an_instant_past_the_advance_loses_the_port() {
         let at = "300000000";
         assert_eq!(banner.matches(at).count(), 3, "{banner}");
         banner.replace(at, "350000000")
+    });
+}
+
+#[test]
+fn a_message_under_an_advance_at_an_instant_before_now_loses_the_port() {
+    if supervised("streams::a_message_under_an_advance_at_an_instant_before_now_loses_the_port") {
+        return;
+    }
+    // `s1_boot` with its banner (under the `sim.advance` from 200 ms to 300 ms) at 150 ms, item
+    // and watermark on the run clock: an instant before the host's now (`hbs_cli.md` 21.9 item
+    // 4, the earlier half; S2-C decisions 51, F8 (a)). The slip this catches: the instant
+    // handed to the engine, which takes no time before its now and refuses the input, so that
+    // the run ends with the words of an internal fault and exit code 4 instead of the lost port.
+    lost_under_the_advance(&|banner| {
+        let at = "300000000";
+        assert_eq!(banner.matches(at).count(), 3, "{banner}");
+        banner.replace(at, "150000000")
     });
 }
 

@@ -41,14 +41,14 @@ use crate::support::{
 };
 
 /// The request the message comes under: `main.current` at 100 ms.
-const UNDER: &str = "\"rpc:16\"";
+pub(super) const UNDER: &str = "\"rpc:16\"";
 
 /// The lines of the reference record before the line of that read: the header and 14 lines.
 const BEFORE: usize = 15;
 
 /// The one line of the reference session that starts with `prefix` and holds `text`, with its
 /// line end.
-fn line_with(prefix: &str, text: &str) -> String {
+pub(super) fn line_with(prefix: &str, text: &str) -> String {
     let found: Vec<&str> = S1_BOOT
         .lines()
         .filter(|line| line.starts_with(prefix) && line.contains(text))
@@ -62,14 +62,14 @@ fn line_with(prefix: &str, text: &str) -> String {
 /// The `> ` or `< ` line of the reference session with the request id `rpc:<from>`, renumbered
 /// `rpc:<to>`: the replay peer answers by position, and the host numbers its requests in the
 /// order it sends them.
-fn renumbered(prefix: &str, from: u32, to: u32) -> String {
+pub(super) fn renumbered(prefix: &str, from: u32, to: u32) -> String {
     line_with(prefix, &format!("\"rpc:{from}\""))
         .replace(&format!("\"rpc:{from}\""), &format!("\"rpc:{to}\""))
 }
 
 /// The script up to `rpc:16` and the message of the empty subscription under it: the banner of
 /// the session with its subscription's value emptied.
-fn until_the_message() -> String {
+pub(super) fn until_the_message() -> String {
     let at = S1_BOOT
         .lines()
         .position(|line| line.starts_with("> ") && line.contains(UNDER))
@@ -85,19 +85,25 @@ fn until_the_message() -> String {
 }
 
 /// One run of `s1_boot` in this process against the replay peer with `script`.
-struct Lost {
-    result: Result<ExitCode, CliError>,
-    folder: PathBuf,
-    said: Vec<String>,
-    install: PathBuf,
+pub(super) struct Lost {
+    pub(super) result: Result<ExitCode, CliError>,
+    pub(super) folder: PathBuf,
+    pub(super) said: Vec<String>,
+    pub(super) install: PathBuf,
 }
 
 fn lost(script: &str, limits: &HostLimits) -> Lost {
+    lost_edited(script, limits, &|_| {})
+}
+
+/// [`lost`] with the project copy changed by `edit` first.
+pub(super) fn lost_edited(script: &str, limits: &HostLimits, edit: &dyn Fn(&Path)) -> Lost {
     let case = case_folder();
     let installed = case.join("설치 폴더");
     let hbs = install(&installed, Simulator::Peer(script));
     let project = case.join("프로젝트 폴더");
     copy_project(Project::Example, &project);
+    edit(&project);
     let out = case.join("기록 폴더");
     let request = hbs_cli::RunRequest {
         tests: vec![InputRef {

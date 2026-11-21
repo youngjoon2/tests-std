@@ -1,16 +1,19 @@
-//! A run that preflight refuses (`hbs_cli.md` 20.7 step 8, 20.9; S2-C decisions 40 item 3),
-//! and the selection written as given (20.8), without a simulator: the plan passes its checks,
-//! so preflight looks at it before anything is launched. A refusal is a run: the record holds
-//! the header, the `refused` line of the stage `preflight` with no diagnostic and one item per
-//! refusal (its kind's spelling, its subject, and the place of its line when it names one), and
-//! the tail; the exit code is 2 (OD-8); the error stream has one line per refusal in the form
-//! of 7.3 with the stage label `사전 점검`.
+//! A run that preflight refuses (`hbs_cli.md` 20.7 step 8, 20.9; S2-C decisions 40 item 3 as
+//! decisions 51 C5 fixed it), a plan the checks of another file than the first refuse (20.19
+//! item 6; decisions 51 F7), and the selection written as given (20.8), without a simulator.
+//! In the first, the plan passes its checks, so preflight looks at it before anything is
+//! launched. A refusal is a run: the record holds the header, the `refused` line of the stage
+//! `preflight` with no diagnostic and one item per refusal (its kind's spelling, its subject,
+//! and the place of its line when it names one), and the tail; the exit code is 2 (OD-8); the
+//! error stream has one line per refusal, `hbs: [사전 점검] <종류의 철자>: <subject>`.
 //!
 //! The slips these catch: a refused plan run anyway, a refusal recorded as a diagnostic (with a
 //! layer or a severity), a place made up for a refusal about the profile's image, a place of
-//! another line, another kind's spelling or words, the detail of an unreadable image dropped, a
-//! hash in the header of an image that was not present, an exit code other than 2, and a
-//! selection dropped from the header or written otherwise than given.
+//! another line, another kind's spelling, a line in the form of 7.3, the detail of an unreadable
+//! image dropped, a hash in the header of an image that was not present, an exit code other than
+//! 2, the diagnostics of a second test file left out of the `refused` line (or held with the
+//! first file's digest or place), and a selection dropped from the header or written otherwise
+//! than given.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -112,7 +115,7 @@ fn a_missing_image_refuses_the_run_without_a_place() {
     );
     assert_eq!(
         err.last().map(String::as_str),
-        Some("사전 점검[image-missing] 이미지 파일이 없다: app"),
+        Some("hbs: [사전 점검] image-missing: app"),
         "{err:?}"
     );
     let header = crate::scenarios::real::header(&run_folder(&case.root.join("기록 폴더")));
@@ -146,7 +149,7 @@ fn an_unreadable_image_is_said_with_what_its_fact_says() {
     );
     assert_eq!(
         err.last().map(String::as_str),
-        Some("사전 점검[image-unreadable] 이미지를 읽지 못했다: app (빈 파일)"),
+        Some("hbs: [사전 점검] image-unreadable: app (빈 파일)"),
         "{err:?}"
     );
     case.remove();
@@ -185,12 +188,75 @@ fn a_member_the_twin_cannot_simulate_refuses_the_run_at_its_line() {
             EventBody::Tail,
         ]
     );
+    // The place is the record's; the line names the kind and the member (20.9).
     assert_eq!(
-        err.last(),
-        Some(&format!(
-            "{}:4:3 사전 점검[cannot-simulate] 시뮬레이션할 수 없음: probe.step",
-            test.display()
-        )),
+        err.last().map(String::as_str),
+        Some("hbs: [사전 점검] cannot-simulate: probe.step"),
+        "{err:?}"
+    );
+    case.remove();
+}
+
+/// F7 (S2-C decisions 51; `hbs_cli.md` 20.19 item 6): two test files, the first clean and the
+/// second calling a member its role's type does not declare. The plan's checks refuse it for the
+/// second file alone: the `refused` line holds that file's diagnostic, with the second file's
+/// digest and the place in its text, and the error stream counts it. Slips: only the first
+/// file's diagnostics taken (the line would hold none and the count would be 0), the first
+/// file's digest, a place counted in another text.
+#[test]
+fn a_plan_the_checks_of_its_second_file_refuse_holds_that_file_s_diagnostic() {
+    let case = Case::new("cli-refusal-second");
+    let first = case.project.join("tests").join("s1_boot.hbt");
+    let text = "uses supply main\n\ntest Second file\n  main.nosuch\n";
+    let second = case.project.join("tests").join("둘째 파일.hbt");
+    fs::write(&second, text).unwrap();
+    let out = case.root.join("기록 폴더");
+    let mut given = request(
+        &first,
+        &case.project.join("duts").join("ecu_a.dut.toml"),
+        &out,
+    );
+    given.tests.push(InputRef {
+        path: second.clone(),
+        expected: None,
+    });
+    let (mut said, mut err) = (Vec::new(), Vec::new());
+    let result = run(
+        &given,
+        &case.install,
+        &HostLimits::PRODUCT,
+        "0.0.0",
+        &mut said,
+        &mut err,
+    );
+    let err = lines_of(&err);
+    assert_eq!(result, Ok(ExitCode::Errored), "{err:?}");
+    let lines = record_lines(&run_folder(&out));
+    let events: Vec<EventBody> = lines[1..]
+        .iter()
+        .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
+        .collect();
+    let [EventBody::Refused(refused), EventBody::Tail] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(refused.stage, RefusalStage::Preflight);
+    assert!(refused.preflight.is_empty(), "{refused:?}");
+    let [diagnostic] = refused.diagnostics.as_slice() else {
+        panic!("one diagnostic of the second file: {refused:?}");
+    };
+    assert_eq!(diagnostic.input, hbs_files::digest(text.as_bytes()));
+    let document = hbs_text::TextDocument::parse(text.as_bytes()).unwrap();
+    assert_eq!(
+        diagnostic.position,
+        document.position(diagnostic.range.start).unwrap()
+    );
+    assert_eq!(diagnostic.position.line, 4, "{diagnostic:?}");
+    // The diagnostic's line at the second file's path, then the count of the `refused` line.
+    let at = format!("{}:4:", second.display());
+    assert!(err.iter().any(|line| line.starts_with(&at)), "{err:?}");
+    assert_eq!(
+        err.last().map(String::as_str),
+        Some("hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"),
         "{err:?}"
     );
     case.remove();

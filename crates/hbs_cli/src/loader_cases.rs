@@ -24,6 +24,7 @@ use crate::command::InputRef;
 use crate::error::CliError;
 use crate::install::Install;
 use crate::loader::{Inputs, Loaded, Request, Tests, load};
+use crate::run_inputs::for_simulator;
 
 /// A type file the registry decodes without a finding: `acme.x@1`, one channel-less device with
 /// a safe verb and a level reading.
@@ -1595,5 +1596,70 @@ impl WideUnits for std::ffi::OsStr {
     fn encode_wide_units(&self) -> Vec<u16> {
         use std::os::windows::ffi::OsStrExt;
         self.encode_wide().collect()
+    }
+}
+
+// A11: the types the simulator is given (S2-C decisions 51 C3).
+
+/// A role of the profile that no `uses` line names, whose type the registry does not find, or
+/// finds in two majors (the project pack `beta` declares `beta.y@1` and `beta.y@2`), stops A11
+/// when the plan passed its checks, with the role and the type named; when the plan did not
+/// pass, the roles are not looked at (the refused plan starts no simulator) and the simulator's
+/// types are those found. Slips: the role skipped (the simulator would be launched without its
+/// type), the role a `uses` line binds named instead, `Missing` and `Ambiguous` swapped, the
+/// load stopped for a refused plan (its record would not be written).
+#[test]
+fn a_role_no_line_names_whose_type_the_registry_does_not_find_stops_a11() {
+    let case = Case::standard("cli-loader-role-type");
+    let beta = |major: u32| {
+        format!(
+            "type = \"beta.y@{major}\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n\n[twin]\n"
+        )
+    };
+    let (first, second) = (beta(1), beta(2));
+    case.pack(
+        PROJECT_PACKS,
+        "beta",
+        &[
+            ("types/y1.type.toml", &first),
+            ("types/y2.type.toml", &second),
+        ],
+        "\n[[type]]\nfile = \"types/y1.type.toml\"\n\n[[type]]\nfile = \"types/y2.type.toml\"\n",
+    );
+    let spare = name("spare");
+    for (written, error, message) in [
+        (
+            "acme.nosuch",
+            CliError::RoleTypeMissing {
+                role: spare.clone(),
+                type_name: type_name("acme.nosuch"),
+            },
+            "hbs: 프로필의 역할 spare의 타입 acme.nosuch: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다",
+        ),
+        (
+            "beta.y",
+            CliError::RoleTypeAmbiguous {
+                role: spare.clone(),
+                type_name: type_name("beta.y"),
+            },
+            "hbs: 프로필의 역할 spare의 타입 beta.y: major가 레지스트리에 둘 이상이다. 시뮬레이터를 띄우지 않았다",
+        ),
+    ] {
+        case.write(
+            DUT,
+            format!("{DUT_TEXT}\n[role.spare]\ntype = \"{written}\"\n"),
+        );
+        let load = case.load(&[TEST], DUT);
+        let inputs = &load.loaded().inputs;
+        let Err(stopped) = for_simulator(inputs, true) else {
+            panic!("{written}: A11 did not stop");
+        };
+        assert_eq!(stopped.error, error);
+        assert_eq!(stopped.message, message);
+        let Ok(found) = for_simulator(inputs, false) else {
+            panic!("{written}: A11 stopped for a plan that did not pass");
+        };
+        let ids: Vec<String> = found.types.iter().map(|(id, _)| id.to_string()).collect();
+        assert_eq!(ids, ["acme.x@1"], "{written}");
     }
 }

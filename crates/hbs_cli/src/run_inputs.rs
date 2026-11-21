@@ -47,14 +47,44 @@ pub(crate) struct ForSimulator {
 /// name that is `Found`, in profile order, each once), each with the type file of its pack, and
 /// the units input. More types than [`TYPE_INPUTS_MAX`] is `TooManyTypes`, nothing cut; a units
 /// list `encode_units` refuses is `Units`: the simulator is not launched without it.
-pub(crate) fn for_simulator(inputs: &Inputs) -> Result<ForSimulator, Stopped> {
+///
+/// `checked` is true when the plan passed its checks (no diagnostic of severity error or
+/// unresolved). Then a role of the profile whose type the registry does not find (`Missing`) or
+/// finds in two or more majors (`Ambiguous`) is one no `uses` line names: a line that names it
+/// binds the type of its own name, and a type the registry does not give is a finding of the
+/// plan. The simulator takes the type of every role of the profile (`hbs_sim.md` 19 item 7) and
+/// would not start, so the first such role in profile order stops the load, named with its type
+/// (`RoleTypeMissing`, `RoleTypeAmbiguous`; S2-C decisions 51 C3). A plan that did not pass is
+/// refused and starts no simulator: its findings say why, and the roles are not looked at here.
+pub(crate) fn for_simulator(inputs: &Inputs, checked: bool) -> Result<ForSimulator, Stopped> {
     let registry = &inputs.snapshot.registry;
     let mut ids: Vec<TypeId> = Vec::new();
     for role in &inputs.profile.roles {
-        if let TypeLookup::Found(kind) = registry.lookup(&role.type_name)
-            && !ids.contains(&kind.id)
-        {
-            ids.push(kind.id.clone());
+        match registry.lookup(&role.type_name) {
+            TypeLookup::Found(kind) => {
+                if !ids.contains(&kind.id) {
+                    ids.push(kind.id.clone());
+                }
+            }
+            TypeLookup::Missing if checked => {
+                return Err(Stopped {
+                    message: load_text::role_type_missing(&role.name, &role.type_name),
+                    error: CliError::RoleTypeMissing {
+                        role: role.name.clone(),
+                        type_name: role.type_name.clone(),
+                    },
+                });
+            }
+            TypeLookup::Ambiguous(_) if checked => {
+                return Err(Stopped {
+                    message: load_text::role_type_ambiguous(&role.name, &role.type_name),
+                    error: CliError::RoleTypeAmbiguous {
+                        role: role.name.clone(),
+                        type_name: role.type_name.clone(),
+                    },
+                });
+            }
+            TypeLookup::Missing | TypeLookup::Ambiguous(_) => {}
         }
     }
     if ids.len() > TYPE_INPUTS_MAX {

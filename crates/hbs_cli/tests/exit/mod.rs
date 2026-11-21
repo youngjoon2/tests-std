@@ -8,6 +8,7 @@ use hbs_engine::EngineError;
 use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
+use hbs_schema::{Name, TypeName};
 use hbs_text::TextError;
 use hbs_wire::WireError;
 
@@ -59,6 +60,16 @@ fn errors_before_a_record_exists_exit_with_2() {
             read: 2,
         }),
         CliError::TooManyTypes { count: 33 },
+        // A role of the profile no `uses` line names, whose type the registry does not give or
+        // gives in two majors (S2-C decisions 51 C3): load errors, before any run folder.
+        CliError::RoleTypeMissing {
+            role: Name::new("spare").unwrap(),
+            type_name: TypeName::new("nosuch").unwrap(),
+        },
+        CliError::RoleTypeAmbiguous {
+            role: Name::new("spare").unwrap(),
+            type_name: TypeName::new("beta.y").unwrap(),
+        },
         // The units input of A11 that could not be written (the fix round of S2-C3).
         CliError::Units(WireError::Unencodable {
             detail: "a unit factor".to_owned(),

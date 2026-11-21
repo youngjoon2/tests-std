@@ -853,13 +853,16 @@ mod tests {
     //! The sessions are the stage-2 re-issues `a_<id>` (package S2-C3 row j3): from S2-N16b on
     //! `hbs.exe` runs with the stage-2 std pack, and the stage-1 transcripts are retired
     //! references (plan W-5, `fixtures/README.md` addendum 5; S2-CX deletes them). The stage-1
-    //! `variants.lines` and `peer_faults_results.lines` stay true. A reply is read against
-    //! `supply@1` of `packs/std/types/supply.type.toml` or a hand-made reading whose fields are
-    //! the ones the line carries. That file holds the stage-1 bytes until the cutover S2-CX and
-    //! the stage-2 bytes after it (plan L-8); the stage-1 and the stage-2 `supply@1` declare
-    //! the same verbs `set`, `on`, `off` and the same readings `setpoint` and `output` these
-    //! replies are read against, and every expectation here holds with either. The slips these
-    //! catch:
+    //! `variants.lines` and `peer_faults_results.lines` stay true. A reply is read against the
+    //! declaration [`SUPPLY`] written here by hand, or a hand-made reading whose fields are the
+    //! ones the line carries. A test under `src/` cannot take the std pack's bytes from their
+    //! owner's fixture (the gate's layer rule, `tools/README.md` "Fixture paths"), and the files
+    //! of the product place change their bytes at the cutover S2-CX, so no path of them is
+    //! written here (`fixtures/README.md` addendum 1; S2-C decisions 51 C13 and F10).
+    //! [`SUPPLY`] declares what of the stage-2 std pack's `supply@1` these replies are read
+    //! against, as that file writes it: the id, the channels, the verbs `set`, `on`, `off` and
+    //! the readings `setpoint` and `output` with their fields, values, origin and not-known
+    //! value. The slips these catch:
     //! a reply mapped to another kind of result, a detail with another kind or text, a value,
     //! origin, time or clock of a done reading that differs from what was received, an unknown
     //! spelling, member, value or origin taken as understood, the groups or ratings of the open
@@ -885,7 +888,63 @@ mod tests {
     const SESSION: &str = include_str!("../../../fixtures/s2/transcripts/a_peer_faults.transcript");
     const VARIANTS: &str = include_str!("../../../fixtures/s1/transcripts/variants.lines");
     const RAW_RESULTS: &str = include_str!("../../../fixtures/s1/runs/peer_faults_results.lines");
-    const SUPPLY: &str = include_str!("../../../packs/std/types/supply.type.toml");
+    /// What the replies of the sessions are read against: the members of the stage-2 std
+    /// pack's `supply@1` they name, written by hand from that declaration (the verbs' effects
+    /// and confirmations, the readings' fields, units, values, not-known value and origin; a
+    /// twin that answers them). Its groups, ratings and other members are left out: an open
+    /// reply is read against the id and the channels only (`reply::opened`).
+    const SUPPLY: &str = "type = \"supply@1\"
+per_channel = true
+safe = { verb = \"off\", confirm = \"output == off\" }
+
+[verb.set]
+effect = \"setpoint\"
+confirmed_by = \"setpoint\"
+[verb.set.param.voltage]
+type = \"voltage\"
+[verb.set.param.limit]
+type = \"current\"
+
+[verb.on]
+effect = \"energize\"
+requires_fresh = [\"setpoint\"]
+confirmed_by = \"output\"
+pair = \"output\"
+
+[verb.off]
+effect = \"de_energize\"
+confirmed_by = \"output\"
+pair = \"output\"
+
+[reading.setpoint]
+class = \"level\"
+origin = \"setpoint_readback\"
+poll_period = \"100 ms\"
+[reading.setpoint.field.voltage]
+unit = \"V\"
+[reading.setpoint.field.limit]
+unit = \"A\"
+
+[reading.output]
+class = \"level\"
+values = [\"on\", \"off\", \"tripped\", \"unknown\"]
+not_known = [\"unknown\"]
+origin = \"setpoint_readback\"
+poll_period = \"100 ms\"
+
+[twin]
+state = { voltage = \"0 V\", limit = \"0 A\", output = \"off\" }
+[twin.verb.set]
+set = { voltage = \"{voltage}\", limit = \"{limit}\" }
+[twin.verb.on]
+set = { output = \"on\" }
+[twin.verb.off]
+set = { output = \"off\" }
+[twin.reading.setpoint]
+fields = { voltage = \"voltage\", limit = \"limit\" }
+[twin.reading.output]
+value = \"output\"
+";
     /// The format line of the re-issued sessions `a_<id>`: the transcript format of bundle B,
     /// although the sessions hold bundle-A methods only (S2-C3 row j3).
     const SESSION_FORMAT: &str = "hbs-transcript 1 bundle B";

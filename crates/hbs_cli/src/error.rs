@@ -7,6 +7,7 @@ use hbs_engine::EngineError;
 use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
+use hbs_schema::{Name, TypeName};
 use hbs_text::TextError;
 use hbs_wire::WireError;
 
@@ -66,6 +67,14 @@ pub enum CliError {
     /// The roles of the run's profile use more types than the simulator is given
     /// ([`TYPE_INPUTS_MAX`](crate::TYPE_INPUTS_MAX), `hbs_cli.md` 20.10).
     TooManyTypes { count: usize },
+    /// A role of the run's profile, named by no `uses` line, whose type no usable pack gives
+    /// (the registry's lookup is `Missing`). The simulator takes the type of every role of the
+    /// profile and would not start without it, so `run` stops before it makes a run folder
+    /// (`hbs_cli.md` 20.4 A11, 20.19 item 2; S2-C decisions 51 C3). A role a `uses` line names
+    /// is a finding of the plan instead, and a refused plan starts no simulator.
+    RoleTypeMissing { role: Name, type_name: TypeName },
+    /// The same for a type name two or more majors of the registry have (`Ambiguous`).
+    RoleTypeAmbiguous { role: Name, type_name: TypeName },
     /// The simulator's units input could not be written (`hbs_wire::record::encode_units`
     /// refused the run's pack unit declarations, `hbs_cli.md` 20.4 A11). A load error: the
     /// simulator is not launched without it, since it would then decode with another unit
@@ -94,6 +103,8 @@ impl CliError {
             | CliError::ProjectsDiffer { .. }
             | CliError::Chain(_)
             | CliError::TooManyTypes { .. }
+            | CliError::RoleTypeMissing { .. }
+            | CliError::RoleTypeAmbiguous { .. }
             | CliError::Units(_) => ExitCode::Errored,
         }
     }
