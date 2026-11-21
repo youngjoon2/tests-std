@@ -72,7 +72,7 @@ pub struct PlanStep {
 /// the call site.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanCall {
-    /// The name as written: `power_up`, `dut.reset`, `acme.spin_up`.
+    /// The name as written: `power_up`, `dut.reset`, `acme.adc_read`.
     pub name: TypeName,
     pub origin: CallOrigin,
     /// The value parameters of the group: the caller's value, or the declared default, in the
