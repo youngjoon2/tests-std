@@ -1,10 +1,511 @@
 # S2-N14 보고
 - rev: 14 | package: S2-N14 | status: done
-- branch: pkg/S2-N14 | commit: 53aaa6fe34fe506a39a3686149095b3a189d0013 | gate: PASS
+- branch: pkg/S2-N14m | commit: c9e0ad52204ad025031648346981a3c5dc4ee2a6 | gate: PASS (수정 회차, 결정 47). 병합 커밋 47c2663(53aaa6f를 main c2b6662과 합침). 앞 회차: pkg/S2-N14의 53aaa6f(행 r1~r3, 각 gate PASS)
 
 에이전트가 보고 파일을 쓰지 못해 주도 세션이 세 행의 마지막 메시지를 그대로 옮겼다(행마다 한 소절, 그 안의 절 머리는 한 단계 낮췄다). 수용 기준, 설계 결정, gate 출력, 계약과 다른 점, 리드에게 요청은 각 행의 소절 안에 있다.
 
 ## 변경 요약
+
+### 수정 회차(결정 47)
+
+에이전트가 보고 파일을 쓰지 못해 주도 세션이 수정 회차 세 행의 마지막 메시지를 그대로 옮겼다. 병합 커밋 `47c2663`, 행 r1 `5f85a10`, r2 `6b2e13d`, r3 `c9e0ad5`.
+
+#### 수정 회차 행 r1 가드와 안전 (커밋 5f85a10740d576da2c1f371a922b440e4c12e9e2, gate PASS)
+
+이 행의 몫(병합, F1, C9(F4·F7 포함), C10, C4, C5, F10)을 모두 고쳤습니다. 핵심 gate는 PASS이고 작업 트리는 깨끗합니다.
+
+- 가지: `pkg/S2-N14m` (`D:\hbstudio-wt\n2`)
+- 병합 커밋: `47c26631ff03c244af9a75b00950fc63d00ce55e`
+- 수정 커밋: `5f85a10740d576da2c1f371a922b440e4c12e9e2`
+
+##### 결함마다 한 일
+
+**병합.** `git merge --no-ff 53aaa6f`를 했고, 충돌은 `docs/interfaces/hbs_record.md` 19.2절의 두 글머리뿐이었습니다. 두 쪽의 뜻을 다 남겼습니다.
+- "바이트" 글머리는 main(S2-N12) 쪽 판입니다.
+- "넘기지 않은 워터마크" 글머리는 이 꾸러미(행 r2) 쪽 판입니다.
+- 커밋 메시지는 `S2-N14: S2-N14(53aaa6f)를 main(c2b6662)과 합침`과 귀속 줄입니다. 병합한 트리는 고치지 않은 채 컴파일되었습니다.
+
+**F1 (차단): 고침.** `guard.rs`의 `regions`에 있던 열린 갈래 `_ => {}`를 없앴습니다.
+- 새 `declared_values`가 16.11절 4번의 앞쪽에서 모든 인자 값을 선언된 타입(`of_type`)과 범위(`within`)에 댑니다.
+- 값이 타입과 맞는 것으로 확인된 주소 인자와 이미지 인자만 `Write`(주소 값 또는 경로)로 영역 점검에 넘어갑니다.
+- 영역 점검은 이제 값의 모양을 보지 않습니다. 선언과 다른 타입의 값(정수 주소, 글 이미지)은 `arg_unfit`으로 거부되고, 영역 점검, 신원 읽기, 호출 어느 것도 일어나지 않습니다(fail-closed).
+
+**C9: 고침.** 같은 점검이 동작 호출과 읽기 호출의 모든 인자에 섭니다. 글자, `$dut`, 기본값, 슬롯을 가리지 않습니다.
+- **거부 낱말.** 맞는 기존 낱말이 없어 새 낱말 `arg_unfit` 하나만 더했습니다.
+  - 기록 쪽(`hbs_record`): `RefusalError::ArgUnfit(Vec<UnfitArg>)`, `UnfitArg { from, got }`.
+  - 전송 쪽(`hbs_wire`): `"error":"arg_unfit","refusal":[{"from","got"}]`의 쓰기와 읽기. 항목이 없으면 쓰지 않습니다.
+  - 문서: `hbs_record.md`의 2절, 4.3절, 18.1절과 `hbs_wire.md`의 8절, 19.1절.
+- **F4.** `repeat $n`의 회차가 0..=`MAX_REPEAT`의 정수가 아니면 그 노드의 오류입니다. 0회나 상한으로 깎지 않습니다.
+- **F7.** `duration_now`는 음수, ns 정수배가 아닌 값, `u64` ns를 넘는 시간을 노드의 오류로 봅니다. `wait`, `wait until`의 `timeout`, 창의 길이·지연·`for`에 섭니다.
+  - 창의 시간은 노드가 시작할 때, 동작을 보내기 전에 봅니다.
+  - 노드의 오류 꼴은 16.25절 8의 "오류로 값을 내지 못한 이름"과 같습니다: 판정 줄은 오류이고, 본문과 `setup`은 `stopped_on_error`로 멈추고, `teardown`은 이어갑니다.
+  - 값이 없는 슬롯을 창의 시간으로 쓰면 이제 X3대로입니다. 전에는 `lost_place`(`UnexpectedInput`)로 멈췄습니다.
+
+**C10: 고침.** `EngineError::Unsupported { role, member, cause: UnsupportedCause::SafeVerbParams }`를 더했습니다.
+- 맞춤의 모든 `ContextMismatch` 뒤에, 계획의 역할 차례로 첫 역할의 안전 동작이 필수 매개변수를 선언하면 이 답입니다. 기본값이 있는 매개변수는 해당하지 않습니다.
+- `hbs_cli/src/text.rs`의 글은 `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)`이고, 그 단위 시험 사례와 `hbs_cli.md` 8.4절 행을 더했습니다.
+
+**C4: 고침.** `roles_to_open(plan, registry, dut)`로 바꿨습니다.
+- 이 함수는 `Engine::new`와 같은 맞춤을 하고, 엔진이 받지 않을 계획에는 같은 오류로 답합니다.
+- 도는 부분에 `destructive` 동작이 있으면 `[identify]` 조건의 `Operand::Reading`이 읽는 역할을 엽니다.
+- `hbs_cli` 코드에는 `roles_to_open`을 부르는 곳이 아직 없습니다(호스트는 `plan.roles()`를 엽니다, S2-N16b의 몫). 그래서 `hbs_cli.md` 20.7절의 11 글만 맞췄습니다.
+
+**C5: 고침.** `guard::subscription`이 사건 읽기나 스트림의 그룹을 봅니다.
+- 거부된 구독은 호스트에게 묻지 않습니다. 그 `subscribe` 줄은 `t`와 `clock`이 없고, 결과는 `not_sent`, 자세한 것은 `{kind: group_not_offered, text: <그룹>}`입니다.
+- 스트림 번호는 씁니다. 그 구독을 보는 관찰자는 E2대로 판정 불가(관측 공백)가 되고, `start`는 그 자세한 것으로 실패합니다(H3).
+- 문서: `hbs_engine.md` 16.11절의 "구독"과 `hbs_record.md` 5.4절에 한 행씩 더했습니다.
+
+**F10: 고침(시험).** 영역 끝에 걸친 이미지 구간과 `Unreadable` 사실의 사례를 더했습니다.
+
+##### 고친 파일
+- 엔진: `crates/hbs_engine/src/{guard.rs, walk.rs, fit.rs, engine.rs, lib.rs}`
+- 엔진 시험: `crates/hbs_engine/tests/stage_two/{guard.rs, declarations.rs, mod.rs, scenarios.rs}`, 새 파일 `slots.rs`. 하네스에 `Case::plan_registry`를 더했고, `started_for`와 `Served::started`가 레지스트리와 프로필을 받습니다.
+- 기록: `crates/hbs_record/src/{event.rs, lib.rs}`, `crates/hbs_record/tests/record_answers/mod.rs`
+- 전송: `crates/hbs_wire/src/{line_write.rs, line_read.rs}`, `crates/hbs_wire/tests/{record_answers/mod.rs, generated/stage_two.rs}`
+- 명령줄: `crates/hbs_cli/src/text.rs`
+- 문서: `docs/interfaces/{hbs_engine.md (2절, 3절, 16.9, 16.11, 16.19, 16.26/28/30 답 표시, 16.29 표, 새 16.31절), hbs_record.md, hbs_wire.md, hbs_cli.md}`
+
+##### 새 시험과 잡는 변이
+각 변이는 실제로 넣어 돌렸고 모두 잡혔습니다(m01~m18, m06 제외). 도구와 로그는 `D:\hbstudio-wt\n2\target\r1\mut\`에 있습니다.
+
+| 시험 | 잡는 변이 |
+|---|---|
+| `guard::an_address_or_image_argument_of_another_type_is_refused` | 선언된 값 점검 무시(m01), 주소·이미지에 아무 값 받기(옛 열린 갈래, m18) |
+| `guard::an_image_across_a_region_or_unreadable_is_refused` | 첫 구간만 봄(m15), `unreadable`을 `missing`으로(m16), 구간을 첫 주소로만 봄(m17) |
+| `guard::a_subscription_of_a_group_not_offered_is_not_asked_for` | 읽기 구독의 그룹 점검 없음(m09), 스트림 구독의 그룹 점검 없음(m10) |
+| `guard::a_destructive_call_opens_the_roles_its_identity_reads` | 신원 역할을 열지 않음(m11), destructive가 없어도 엶(m12) |
+| `slots::an_argument_a_let_filled_is_held_against_its_declared_type_and_range` | 점검 무시(m02), 범위 무시(m03) |
+| `slots::a_reading_argument_a_let_filled_is_held_against_its_declared_type` | 읽기 호출의 점검 없음(m04) |
+| `slots::a_repeat_count_outside_zero_to_max_repeat_is_the_nodes_error` | 0으로 깎기(m05) |
+| `slots::a_time_a_let_read_below_zero_is_the_nodes_error` | 0 ns로 깎기(m07), 창의 시간을 시작 때 보지 않음(m08) |
+| `declarations::a_safe_verb_with_a_required_parameter_is_not_run` | 필수 매개변수 놓침(m13), 기본값 있는 매개변수까지 거부(m14) |
+| `hbs_record` `the_refusal_of_an_unfit_argument_has_its_own_spelling` | 다른 거부와 같은 철자 |
+| `hbs_record` `an_action_refused_by_a_check_of_stage_2_is_an_error_of_its_test` (`arg_unfit` 추가) | fold가 그 거부를 통과로 접음 |
+| `hbs_wire` `every_refusal_of_the_stage_two_guard_...` (`arg_unfit` 사례와 거절 셋) | 손으로 쓴 바이트와의 왕복 어긋남 |
+| `hbs_wire` 생성기(`any_refusal`) | 왕복 속성 |
+
+m06(`MAX_REPEAT` 상한 필터 제거)는 넣으면 시험이 1,000,001회차를 돌게 되어 돌리지 않았습니다. 그 사례는 MAX_REPEAT+1로 시험에 들어 있습니다.
+
+##### 계획이나 계약과 달라진 곳
+- `roles_to_open`의 모양이 바뀌었습니다(C4대로). `EngineError`에 갈래 하나와 `UnsupportedCause`가 더해졌습니다(C10, C-5라 `hbs_cli`의 match를 맞췄습니다).
+- **"원인과 함께"를 다 채우지 못했습니다.** 판정 줄이 없는 노드(`wait`, `repeat`)의 오류에는 원인을 적을 기록 줄의 꼴이 없습니다. 새 낱말은 C9의 거부 하나만 허락되었으므로 줄을 더하지 않았습니다. 기록에는 그 값을 채운 `let` 줄과 `stopped_on_error`만 남습니다(16.31절 요청 1).
+- **C5의 기록 꼴은 제가 고른 것입니다.** `subscribe` 줄의 결과 표에는 `refused`가 없어, B8(`stream_budget`)처럼 `not_sent`와 자세한 것으로 적었습니다. 자세한 것의 kind는 기존 거부 철자 `group_not_offered`를 그대로 썼습니다(`hbs_record.md` 5.4절에 행 추가).
+
+##### 주도 세션에 넘길 요청
+1. `tools\policy`는 고칠 것이 없습니다. 새 전송 키는 없습니다(`refusal`, `from`, `got`은 기존 키). `arg_unfit`은 키가 아니라 오류 철자이고, 두 목록 어디에도 들지 않습니다. 스캔은 통과했습니다.
+2. 판정 줄이 없는 노드의 오류에 원인을 적을 줄의 꼴을 정해 주십시오(16.31절 요청 1, 16.26절 요청 2와 같은 빈자리).
+3. 거부된 구독의 꼴(`not_sent`와 자세한 것)을 확인해 주십시오. 그 관찰자는 E2대로 판정 불가이고, 같은 가드 거부라도 호출 쪽은 오류입니다(16.31절 요청 2).
+4. 안전 동작의 기본값을 정해 주십시오. 엔진은 해제와 저장하는 안전 계획에서 안전 동작을 인자 없이 부르고 선언된 기본값도 채우지 않습니다. std 팩의 안전 동작에는 매개변수가 없어 지금은 닿지 않습니다(16.31절 요청 3).
+5. 행 r3(C8)은 `UnsupportedCause`에 파생 읽기 갈래 하나와 `hbs_cli/src/text.rs`의 match 갈래 하나를 더하면 됩니다.
+6. gate 첫 실행은 scans 단계에서 실패했습니다: 보조 함수 이름 `window_times`가 금지어 `window_time`에 걸렸습니다. `times_of_windows`로 바꾼 뒤 통과했습니다.
+
+##### gate 요약부 원문 (`D:\hbstudio-wt\n2\target\r1\gate2.log`)
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S2-N14\scope.txt base=c2b666265d236c667d9cfb1a9830b23f9500f94c; 38 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 38 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 327 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 602 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1472 files outside legacy/ (1470 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 21 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_engine, hbs_record, hbs_wire]; crate entries [hbs_cli, hbs_record, hbs_wire, hbs_run_store, hbs_simhost]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 944 file(s) from 30 dep-info file(s); none under legacy/, every .rs file scanned; 449 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 182 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 127 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.56s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 172 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+#### 수정 회차 행 r2 판정과 흐름 (커밋 6b2e13dc47c43485e89358fd057e68d59d3e05fc, gate PASS)
+
+이 행의 몫(F2, F3, F8, F9, C2, C3, C6, C7, F11, F12)을 모두 고쳤습니다. 핵심 gate는 PASS이고, 그 트리 그대로 커밋했습니다. 작업 트리는 깨끗합니다.
+
+- 가지: `pkg/S2-N14m` (`D:\hbstudio-wt\n2`), r1 커밋 `5f85a10` 위
+- 커밋: `6b2e13dc47c43485e89358fd057e68d59d3e05fc`
+
+##### 결함마다 한 일
+
+**F2 (주요): 고침.** 멈춤을 대신하던 다섯 자리를 `walk.rs`의 `first_stop`과 `stop_now` 두 곳으로 모았습니다.
+- **같은 순간의 오류나 위반.** `on fail continue`에서 기다리던 실패는 그 step만 멈춥니다. 그래서 같은 순간의 오류나 감시 위반이 본문을 멈추고, 흐름(`stopped_on_error`, `stopped_on_watch`)과 미평가의 이유를 정합니다.
+- **`on fail stop`.** 먼저 온 것이 이유를 정합니다(5.5절 "이유는 먼저 온 실패를 따른다").
+- **곧바로 멈춤이 먼저 왔을 때.** 스트림이 낸 곧바로 멈춤(`halt`)이 먼저 왔으면, 뒤에 기다리는 멈춤을 두지 않습니다. 기다리는 멈춤이 먼저 있었으면 `halt`가 그것을 접어 넣습니다.
+- **(다).** 멈춤을 한 번 쓰면 `halt`와 `stopping`을 둘 다 비웁니다. 그래서 교환이 `done`이 아니어도 먼저 온 위반 하나가 흐름과 모든 `leave`를 정하고, 남은 멈춤이 빈 본문을 다시 멈추지 않습니다.
+- **같이 고친 것.** 노드 사이(`Work::Start`)에서 멈출 때 시작하지 않은 노드의 판정 줄이 미평가에서 빠지던 것도 고쳤습니다(`frame_current`).
+
+**F3 (주요): 고침.** 이름이 값을 갖지 못하는 이유를 그것을 멈춘 것에 맞췄습니다.
+- `run_stop`이 돌지 않은 `let`(남은 노드, 반복의 몸, 열린 창에서 값을 얻지 못한 창 안 `let`, setup이 멈춘 본문)에 멈춤의 이유를 적습니다. 앞의 실패면 `Missing(Failed)`, 앞의 오류면 `Missing(Errored)`입니다.
+- 값 없는 이름 때문에 돌지 않은 노드의 `let`(`unfilled`→`forget`)과, 인자나 거르개가 값 없는 이름인 창 안 `let`(`open_windows`)도 같은 이유를 받습니다.
+- 그래서 (가)는 B가 `not_evaluated:earlier_failure`이고 흐름이 `ran_to_end`입니다. (나)는 teardown이 미평가(앞의 실패)입니다.
+
+**F8 (경미): 고침.** `arm`이 무장할 때 정해진 감시의 판정을 돌려줍니다. 위반이나 오류는 본문 구역의 첫 노드 앞에서 본문을 멈추고(`stopped_on_watch`, 본문의 줄은 모두 미평가), teardown이 돕니다. E2의 판정 불가는 아무것도 멈추지 않습니다.
+
+**F9 (경미): 고침.** `judge.rs`에서 표본 하나의 교환 구간이 `D` 이상이어도 통과가 아닙니다.
+- 다음 표본이 이어 붙으면 그 표본에서 통과합니다.
+- `je`까지 그런 줄이 없으면, 덮음이 온전할 때 판정 불가(표본 부족)입니다(`lone`).
+
+**C2: 고침.** 사건 판정 줄의 `through`는 그 줄을 무장한 장벽 자신의 워터마크(장벽의 엔진 시계 끝) 위의 것일 때만 씁니다. 아니면 쓰지 않습니다. 장벽 앞 메시지가 지닌 더 높은 워터마크는 장벽의 것이 아니므로 씁니다. 표본 없음의 "오르지 않음"은 그대로입니다. 기준 기록 일곱은 바뀌지 않고 같습니다.
+
+**C3: 문서.** 16.15절의 `port_lost_in_stream` 행을 5.8절의 3으로 고쳐 읽는다고 적었습니다. 판정 줄은 없고 흐름 `port_lost`입니다. 코드는 이미 그대로였습니다.
+
+**C6: 고침.** `stream.rs`의 `found`가 자리를 먼저 봅니다. 구간과 겹치지 않는 항목은 거르개 필드가 없어도 판정하지 않습니다.
+
+**C7: 문서.** 16.3절에 적었습니다. 구현은 그대로입니다.
+
+**F11 (경미): 고침(시험).** `call_event_window`에 사례를 더했습니다. 감시로 먼저 구독한 스트림에서 호출의 마지막 답과 창의 장벽에 맞는 항목이 끼어들어도, 줄은 400 ms에서 통과합니다.
+
+**F12 (경미): 고침(시험).** `a_capture_takes_the_lines_of_its_stream`에 감시의 스트림 `s1` 메시지를 섞었습니다. 잡기는 `s2`의 것만 가집니다.
+
+##### 고친 파일
+- `crates/hbs_engine/src/{walk.rs, stream.rs, judge.rs}`
+- `crates/hbs_engine/tests/stage_two/{runs.rs, streams.rs}`
+- `docs/interfaces/hbs_engine.md`: 16.3, E4, L2, T2, X3, 16.13, 16.15의 두 행, 16.25의 2/8/14, 16.27의 3/6/7/18, 16.28의 4/5에 주석을 달았고, 새 16.32절을 더했습니다.
+- `docs/interfaces/hbs_record.md`: 237행 `through` 한 문장
+
+##### 기존 시험의 기대를 바꾼 곳 (C2)
+아래 셋은 `through=0`을 지웠습니다.
+- `absence_nothing_observed`(두 사례)
+- `unknown_earlier_bound`
+- `an_event_watch_violated_while_an_action_is_answered`의 감시 줄
+
+##### 새 시험과 잡는 변이
+17개 변이를 모두 실제로 넣어 돌렸고 모두 잡혔습니다. 도구, 목록, 로그는 `D:\hbstudio-wt\n2\target\r2fix\mut\`에 있습니다.
+
+| 시험 | 잡는 변이 |
+|---|---|
+| `runs::an_error_at_the_instant_of_a_fail_stops_the_body_under_continue` (F2 가) | m01: `continue`의 기다리던 실패가 먼저 온 멈춤이 됨 |
+| `streams::a_watch_violated_with_a_window_fail_of_its_instant_stops_the_body` (F2 나) | m02: 같은 순간 창 줄의 실패가 먼저 온 위반을 대신함 |
+| `streams::a_watch_violated_after_a_window_fail_of_its_instant_keeps_the_fail_first` | m01; m16: 곧바로 멈춤이 앞서 기다리던 실패를 버림 |
+| `streams::a_watch_violated_before_an_action_fails_is_the_one_stop` (F2 다) | m03: 쓴 뒤 남은 `halt` |
+| `runs::a_let_a_fail_left_unrun_is_not_evaluated_where_it_is_read` (F3 가, 나) | m04: `run_stop`이 돌지 않은 `let`을 비운 채 둠 |
+| `runs::a_let_of_a_node_that_did_not_run_gives_no_value_for_its_reason` | m13: `unfilled`의 `let`; m14: 레벨 창 `let`; m15: 사건 창 `let` |
+| `streams::an_event_watch_violated_while_the_watches_are_armed_stops_the_body` (F8) | m05: 무장 중의 위반이 아무것도 멈추지 않음; m12: 시작하지 않은 노드의 줄이 빠짐 |
+| `runs::a_hold_of_one_long_sample_is_no_pass` (F9) | m06: 표본 하나로 통과; m07: `je`에서 실패로 판정 |
+| `streams::an_item_outside_the_window_is_not_held_against_the_filter` (C6) | m08: 거르개를 자리보다 먼저 봄 |
+| `absence_nothing_observed`, `unknown_earlier_bound` (C2) | m09: 장벽 자신의 워터마크를 `through`로 씀 |
+| `call_event_window` (F11) | m10b: 창의 장벽이 걸린 동안 넘겨진 항목을 창의 것으로 셈 |
+| `a_capture_takes_the_lines_of_its_stream` (F12) | m11: 모든 스트림의 메시지를 잡음 |
+
+변이 m10(B13의 `seq <= mark_seq` 제거)은 `an_item_numbered_before_the_barrier_is_no_evidence`가 잡고, `call_event_window`는 잡지 못합니다. 호출 창의 줄은 장벽이 걸린 동안 아직 무장되지 않기 때문입니다. 그래서 `call_event_window`가 잡는 변이는 m10b로 적었습니다. "창을 호출 앞에 무장함"은 간단한 변이로 만들 수 없어 돌려 보지 못했습니다.
+
+**도구 결함과 그 처리.** 첫 gate는 tests 단계에서 FAIL했습니다. 원인은 코드가 아니라 제 변이 도구였습니다.
+- 도구가 원본을 `Copy-Item`으로 되돌릴 때 옛 수정 시각이 함께 복원되었습니다. 그래서 cargo가 m16 변이로 빌드한 산출물을 최신으로 보고 다시 빌드하지 않았습니다.
+- 도구가 되돌린 뒤 시각을 새로 찍게 고쳤습니다.
+- 그 뒤 깨끗한 빌드로 시험 191개가 통과했고, 변이 17개를 다시 모두 돌려 같은 결과를 얻었습니다. 소스 해시가 되돌리기 전과 같은 것도 확인했습니다. 마지막으로 gate를 다시 돌려 PASS를 얻었습니다.
+
+##### 계획이나 계약과 달라진 곳
+- 공개 표면은 그대로입니다. 새 기록 키와 전송 키는 없습니다. 바뀐 것은 판정 줄이 `through`를 쓰는 조건뿐입니다(C2).
+- 16.32절의 1행 "`on fail continue`의 실패는 본문을 멈추게 한 것이 아니다"와 4행(무장 중의 위반)은 제 읽기입니다.
+- F3에서 not_done이 창 안 `let`을 지우는 것은 넣었다가 뺐습니다. teardown에는 반복이 없어(`child-not-allowed`) 관찰할 수 없는 경우라 지운 것과 동작이 같았습니다. 같은 이유로 `started`에서도 뺐습니다.
+
+##### 주도 세션에 넘길 요청
+1. 16.32절 1~9행의 확인을 부탁드립니다.
+2. **받아들인 결함 밖이라 고치지 않은 것이 하나 있습니다.** 창이 열릴 때 오류로 값을 내지 못한 이름을 읽는 창 줄(레벨, 사건, 이름 관찰)은 오류 판정을 쓰지만 본문이나 setup을 멈추지 않습니다(`open_windows`). 16.25절의 8은 "노드는 문맥의 오류"라 적었습니다. 16.32절의 요청 2에 적었습니다.
+3. **두 자리의 꼴이 다릅니다.** 인자가 값 없는 이름인 창 안 `let`은 `verdict let … not_evaluated` 줄을 쓰고, 값 없는 이름 때문에 돌지 않은 동작의 창 안 `let`은 줄이 없습니다. 둘 다 그대로 두었습니다(16.32절의 요청 3).
+4. `tools\policy`는 고칠 것이 없습니다.
+
+##### gate 요약부 원문 (`D:\hbstudio-wt\n2\target\r2fix\gate2.log`)
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S2-N14\scope.txt base=c2b666265d236c667d9cfb1a9830b23f9500f94c; 38 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 38 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 327 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 602 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1472 files outside legacy/ (1470 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 21 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_engine, hbs_record, hbs_wire]; crate entries [hbs_cli, hbs_record, hbs_wire, hbs_run_store, hbs_simhost]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 944 file(s) from 30 dep-info file(s); none under legacy/, every .rs file scanned; 449 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 191 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 127 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.76s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.17s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 172 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+#### 수정 회차 행 r3 마무리 (커밋 c9e0ad52204ad025031648346981a3c5dc4ee2a6, gate PASS)
+
+S2-N14 수정 회차 행 r3(마무리)을 끝냈습니다. 이 행의 결함은 모두 고쳤고, F1~F17과 C1~C11은 worktree에 하나씩 대어 보아 빠진 것이 없습니다. 핵심 gate는 `[gate] PASS (core: ...)`이고, 통과한 그 트리를 커밋했습니다. 작업 트리는 깨끗합니다.
+
+- 가지: `pkg/S2-N14m` (`D:\hbstudio-wt\n2`)
+- 커밋: `c9e0ad52204ad025031648346981a3c5dc4ee2a6`
+- gate 로그: `D:\hbstudio-wt\n2\target\r3\gate1.log`
+- 변이 도구와 결과: `D:\hbstudio-wt\n2\target\r3\mut\` (`mutations-all.json`, `results-final.txt`, `results-f13.txt`)
+
+**report.md는 쓰지 못했습니다.** Write 도구가 "Subagents should return findings as text, not write report files"로 거부했습니다. 지시대로 넣을 내용 전체를 아래 A~C에 둡니다. 다른 길로 우회하지 않았습니다.
+
+---
+
+##### A. report.md 머리의 두 줄(2, 3행)을 바꿀 글
+
+```
+- rev: 14 | package: S2-N14 | status: done
+- branch: pkg/S2-N14m | commit: c9e0ad52204ad025031648346981a3c5dc4ee2a6 | gate: PASS
+```
+
+##### B. `## 변경 요약`의 맨 앞에 넣을 절
+
+##### 수정 회차(결정 47)
+
+검토(`review.md`, `53aaa6f`, 수정 필요, 차단 1)의 결함과 계약의 문제를 주도 세션이 결정 47절로 판정했습니다(`fix.md`). 세 행이 차례로 고쳤고, 행마다 핵심 gate를 통과시켜 커밋했습니다. 재검토는 없습니다.
+
+- 자리: `D:\hbstudio-wt\n2`, 가지 `pkg/S2-N14m`, main `c2b6662`에서 시작했습니다. 범위 파일의 base는 `c2b666265d236c667d9cfb1a9830b23f9500f94c`입니다.
+- 커밋(차례대로):
+  - 병합: `47c26631ff03c244af9a75b00950fc63d00ce55e` (`S2-N14: S2-N14(53aaa6f)를 main(c2b6662)과 합침`)
+  - 행 r1 가드와 안전: `5f85a10740d576da2c1f371a922b440e4c12e9e2`
+  - 행 r2 판정과 흐름: `6b2e13dc47c43485e89358fd057e68d59d3e05fc`
+  - 행 r3 마무리: `c9e0ad52204ad025031648346981a3c5dc4ee2a6` (머리의 커밋)
+
+#### 병합
+
+`git merge --no-ff 53aaa6f`로 합쳤습니다. 충돌은 `docs/interfaces/hbs_record.md` 19.2절의 두 글머리뿐이었고, 두 쪽의 뜻을 다 남겼습니다.
+- "바이트" 글머리는 main(S2-N12) 쪽 판입니다.
+- "넘기지 않은 워터마크" 글머리는 이 꾸러미 쪽 판입니다.
+- 병합한 트리는 고치지 않은 채 컴파일되었습니다(행 r1).
+
+#### 결함마다 한 일
+
+| # | 등급 | 한 일 | 행 |
+|---|---|---|---|
+| F1 | 차단 | 고침. `guard.rs` 영역 점검의 열린 갈래 `_ => {}`를 없앴습니다. 16.11절 4번의 앞쪽에서 보내는 모든 인자 값을 선언된 타입과 범위에 댑니다. 타입이 맞는 주소 값과 경로 값만 영역 점검으로 갑니다. 다른 타입의 값(정수 주소, 글 이미지)은 `arg_unfit`으로 거부되고, 영역 점검도 신원 읽기도 호출도 없습니다(fail-closed) | r1 |
+| F2 | 주요 | 고침. 멈춤을 대신하던 다섯 자리를 `walk.rs`의 `first_stop`과 `stop_now`로 모았습니다. `on fail continue`의 기다리던 실패는 그 step만 멈춥니다. 그래서 같은 순간의 오류나 위반이 본문을 멈추고 흐름과 미평가의 이유를 정합니다. `on fail stop`에서는 먼저 온 것이 이유입니다. 한 번 쓴 멈춤은 `halt`와 `stopping`을 둘 다 비웁니다(실패 방식 (다)) | r2 |
+| F3 | 주요 | 고침. 멈춤 때문에 돌지 않은 `let`에 그 멈춤의 이유를 적습니다: 앞의 실패면 미평가(앞의 실패), 앞의 오류면 오류입니다. 남은 노드, 반복의 몸, 열린 창의 창 안 `let`, `setup`이 멈춘 본문이 그렇습니다. 값 없는 이름 때문에 돌지 않은 노드의 `let`도 같습니다 | r2 |
+| F4 | 주요 | 고침(C9). `repeat $n`의 회차가 0..=`MAX_REPEAT`의 정수가 아니면 그 노드의 오류입니다. 0이나 상한으로 깎지 않습니다 | r1 |
+| F5 | 주요 | 고침. 속성은 "워터마크가 `je`에 닿음"을 판정 줄의 `through`에서 읽지 않고 따로 셈합니다. 셈하는 값은 셋입니다: 판정 줄 앞 `event` 줄의 실행 시계 워터마크(B16 (a)), 장벽 자신의 것(b), 포트가 `je` 앞에 물은 대기에 답한 시각(c). 통과는 그 값을 `through`로 적어야 합니다. 고치다가 생성기의 약점도 찾았습니다: "빈틈 없이 워터마크가 `je` 아래"인 실행을 사실상 짓지 못했습니다(그런 실행은 언제나 빈틈이나 `je` 위의 워터마크를 지녔습니다). 그래서 첫 바이트로 깨끗한 실행(빈틈과 `Raw` 없음)과 워터마크가 앞서지 않는 실행을 고르게 했고, 세 쪽에 닿는 고정 사례를 두었습니다 | r3 |
+| F6 | 주요 | 고침(C8). 파생 읽기를 관찰하는 계획은 `Engine::new`와 `roles_to_open`이 `Unsupported { role, member: <읽기>, cause: DerivedReading }`으로 받지 않습니다. `hbs_cli`의 글은 `hbs: 쓸 수 없음(<역할>.<읽기>: 이 판의 엔진은 파생 읽기를 읽지 않는다)`입니다. 맞춤은 파생 읽기를 선언에 대 봅니다: 그 타입의 읽기, 등급, 인자를 봅니다. 인자는 추출기의 입력이고 거르개가 아닙니다. 필드가 없으면 읽기 자신의 이름으로 봅니다. 실패 방식의 "같은 꼴"인 사건 읽기의 `always`는 결정 47절이 답을 정하지 않아 `ContextMismatch` 그대로 두었습니다(요청 1) | r3 |
+| F7 | 경미 | 고침(C9). 음수, ns 정수배가 아닌 값, `u64` ns를 넘는 시간은 그 노드의 오류입니다(`wait`, `wait until`의 `timeout`, 창의 길이·지연·`for`). 창의 시간은 동작을 보내기 전에 봅니다 | r1 |
+| F8 | 경미 | 고침. 무장 중에 정해진 감시의 위반과 오류는 본문의 첫 노드 앞에서 본문을 멈춥니다(`stopped_on_watch`). 그 뒤 `teardown`이 돕니다 | r2 |
+| F9 | 경미 | 고침. 표본 하나의 교환 구간이 `D` 이상이어도 통과가 아닙니다. 다음 표본이 이어 붙으면 그 표본에서 통과합니다. `je`까지 없으면 판정 불가(표본 부족)입니다 | r2 |
+| F10 | 경미 | 고침(시험). 영역 끝에 걸친 이미지 구간과 `Unreadable` 사실의 사례를 더했습니다 | r1 |
+| F11 | 경미 | 고침(시험). `call_event_window`에 호출의 마지막 답과 창의 장벽 사이에 끼어든 항목을 넣었습니다 | r2 |
+| F12 | 경미 | 고침(시험). 잡기 시험에 다른 스트림(`s1`)의 메시지를 섞었습니다 | r2 |
+| F13 | 경미 | 고침. 결정성 시험을 `the_scenarios_run_the_same_each_time`으로 바꿔 두 번이 아니라 여덟 번 돌립니다. 문서 주석은 잡지 못하는 것(같은 순간 사이의 도착 차례)을 잡는다고 하지 않습니다. 해시 집합 차례에 기댄 안전화는 두 번짜리 시험에서 두 번 넣어 한 번 놓쳤습니다(변이 f13) | r3 |
+| F14 | 경미 | 고침. `stream_faults`의 `Started`를 대화록의 `device.open` 답(`rpc:2`~`rpc:5`)에서 손으로 적은 열기로 짓습니다(차례, 채널, 그룹, 정격). 차례는 `roles_to_open`의 답과 견주고, 쌍둥이의 `World::opened`는 쓰지 않습니다 | r3 |
+| F15 | 경미 | 고침(시험). `the_events_of_the_settling_at_time_0_reach_no_subscription`을 더했습니다. 모델에 조건 없는 `emit`(`uart`의 `EARLY`)을 넣고, 지은 세계가 그 사건을 지녔음을 먼저 보입니다. 그다음, 첫 요청이 `uart.line`을 구독하는 실행에 그 메시지가 없고 `never`가 통과함을 봅니다 | r3 |
+| F16 | 경미 | 고침. 쓰지 않는 코드를 없앴습니다: `walk.rs`의 `let _ = handles;`와 `_cx`, `runs.rs`와 `scopes.rs`의 `let _ =`와 그 import입니다. 하네스의 `Port::subscribe`에서는 어느 포트도 쓰지 않던 두 매개변수를 뺐습니다. `Port::feed`의 기본 구현은 `let _ =` 대신 `_` 매개변수를 씁니다 | r3 |
+| F17 | 경미 | 고침. 이 절의 gate 출력은 요약부 원문입니다. 행 r3(`53aaa6f`) 소절에 붙일 원문은 아래 C입니다 | r3 |
+
+#### 계약의 문제마다 한 일
+
+| # | 결정 47절 | 한 일 | 행 |
+|---|---|---|---|
+| C1 | 행 r1의 읽기를 받아들임 | 문서. 그 자리를 결정 47절의 C1로 적었습니다(결정 41절의 3 (a)를 고친 것): `hbs_engine.md` 16.10절의 H2, `hbs_record.md` 14절의 49, `fold.rs`와 `walk.rs`의 주석. 동작은 그대로입니다 | r3 |
+| C2 | `through` 없음 | 고침. 장벽 자신의 워터마크 위일 때만 `through`를 씁니다 | r2 |
+| C3 | 5.8절의 3 | 문서. 16.15절 | r2 |
+| C4 | 표면을 넓힘 | 고침. `roles_to_open(plan, registry, dut)`. 부르는 자리는 S2-N16b의 몫입니다 | r1 |
+| C5 | 구독도 그룹 점검 | 고침. 결과는 `not_sent`, 자세한 것은 `group_not_offered`입니다 | r1 |
+| C6 | 자리가 먼저 | 고침. `stream.rs`의 `found` | r2 |
+| C7 | 구현대로 | 문서. 16.3절 | r2 |
+| C8 | 파생 읽기의 정직한 갈래 | 고침. 위 F6 | r3 |
+| C9 | 슬롯 값의 실행 때 영역 | 고침. 새 거부 낱말은 `arg_unfit` 하나입니다. F4와 F7도 여기에 듭니다 | r1 |
+| C10 | 같은 갈래 | 고침. 행 r1이 `UnsupportedCause::SafeVerbParams`를, 행 r3이 `DerivedReading`을 더했습니다 | r1, r3 |
+| C11 | S2-N16b의 몫 | 하지 않았습니다(범위 밖). 16.30절 요청 3에 결정의 답을 적었습니다 | - |
+
+#### 행 r3이 고친 파일
+
+- 엔진: `crates/hbs_engine/src/{engine.rs, fit.rs, walk.rs}`
+- 엔진 시험: `crates/hbs_engine/tests/harness/mod.rs`, `crates/hbs_engine/tests/stage_two/{properties.rs, scenarios.rs, streams.rs, runs.rs, scopes.rs}`
+- 명령줄: `crates/hbs_cli/src/text.rs`(갈래 하나와 그 단언)
+- 기록: `crates/hbs_record/src/fold.rs`(주석만)
+- 문서:
+  - `docs/interfaces/hbs_engine.md`: 상태 줄, 2절, 3절, 16.2절의 2, 16.10절 H2, 16.14절, 16.19절 표, 16.27절 16, 16.28절 1·2, 16.29절 2·4와 멤버 표, 16.30절 1·3, 16.31절 요청 4, 새 16.33절
+  - `docs/interfaces/hbs_cli.md`: 8.4절의 행 하나
+  - `docs/interfaces/hbs_record.md`: 14절의 49
+
+#### 새 시험과 잡는 변이
+
+변이는 모두 실제로 넣어 돌렸습니다. 도구와 로그는 행마다 아래에 있습니다.
+- r1: `D:\hbstudio-wt\n2\target\r1\mut\`
+- r2: `D:\hbstudio-wt\n2\target\r2fix\mut\`
+- r3: `D:\hbstudio-wt\n2\target\r3\mut\`
+
+행 r3:
+
+| 시험 | 잡는 변이(결과) |
+|---|---|
+| `properties::a_never_passes_only_on_complete_coverage` (F5) | 여섯 모두 잡힘: p1 `adapter` 시계의 워터마크를 셈, p2 대기가 닿은 시각을 세지 않음(B16 (c)), p3 `je`에 닿지 않은 워터마크로 통과, p4 `seq` 빈틈을 넘어 통과, p5 `Raw` 항목을 넘어 통과, p6 판정한 워터마크 대신 `je`를 적음 |
+| `properties::the_property_meets_a_pass_a_gap_and_a_short_watermark` (F5) | p2, p3, p4가 잡힘. 셋째 고정 사례는 깨끗한 실행에서 900 ms 읽기가 `je` 너머에 답하는 경우입니다: 워터마크 900 ms, 판정 불가(관측 공백) |
+| `streams::a_derived_reading_is_not_run_and_always_on_an_event_does_not_fit` (C8) | 잡힘: c1 인자를 거르개로 보고 필드를 찾음(고치기 전의 맞춤), c2 파생 읽기를 돌림 |
+| `streams::a_derived_reading_with_a_field_is_not_run_either` (C8) | c2가 잡힘 |
+| `streams::a_derived_reading_is_answered_after_the_fit` (C8) | c1, c2, c3이 잡힘. c3은 파생 읽기를 맞춤 앞에 보는 변이입니다 |
+| `scenarios::the_scenarios_run_the_same_each_time` (F13) | f13(`safe_order` 밖의 역할을 해시 집합 차례로 안전화)을 세 번 넣어 세 번 잡힘 |
+| `scenarios::stream_faults_gives_the_reference_lines` (F14) | 잡힘: f14a 대화록 열기에서 `main`의 그룹 `protection`을 뺌, f14b `main`의 전압 정격을 30 V에서 10 V로 바꿈 |
+| `scenarios::the_events_of_the_settling_at_time_0_reach_no_subscription` (F15) | f15(지은 세계의 사건을 버리지 않음)가 잡힘 |
+| `hbs_cli` `text::tests::the_engine_and_fold_errors_have_the_words_of_8_4` | `DerivedReading`의 글이 8.4절과 다르면 짐 |
+
+행 r1과 행 r2의 시험과 변이는 두 행의 보고 그대로입니다.
+- 행 r1: m01~m18. m06은 1,000,001회차를 돌게 되어 돌리지 않았고, 그 사례는 `MAX_REPEAT`+1로 시험에 있습니다.
+- 행 r2: m01~m16과 m10b. m10은 `an_item_numbered_before_the_barrier_is_no_evidence`가 잡습니다.
+
+#### 계약과 다른 점, 남은 것
+
+- 표면:
+  - `EngineError::Unsupported`와 `UnsupportedCause { DerivedReading, SafeVerbParams }`를 더했습니다(C8, C10). C-5라 `hbs_cli`의 match를 맞췄습니다.
+  - `roles_to_open`이 레지스트리와 프로필을 받습니다(C4).
+  - 거부 낱말 `arg_unfit` 하나를 더했습니다(C9). 새 기록 키와 전송 키는 없습니다.
+- 판정 줄이 `through`를 쓰는 조건이 바뀌었습니다(C2).
+- 판정 줄이 없는 노드(`wait`, `repeat`)의 오류에는 원인을 적을 줄의 꼴이 없습니다(요청 2).
+- 행마다 고른 자리와 꼴은 `hbs_engine.md`에 있습니다: 16.31절(r1), 16.32절(r2), 16.33절(r3).
+- 받아들인 결함 밖이라 고치지 않은 것이 둘 있습니다.
+  - 창이 열릴 때 오류인 창 줄은 본문을 멈추지 않습니다(16.32절 요청 2).
+  - 돌지 않은 창 안 `let`의 줄이 자리마다 꼴이 다릅니다(16.32절 요청 3).
+
+#### 의존성과 lock 변경
+
+없음.
+
+#### 리드에게 요청
+
+1. **사건 읽기의 `always`**(F6의 "같은 꼴", 16.28절 요청 2, 16.33절 요청 1)
+   - 계획기는 창 안 `always uart.line …`와 `watch always uart.line …`을 받습니다. 엔진은 E9대로 `ContextMismatch`로 받지 않습니다.
+   - 그래서 사용자는 `hbs: 내부 결함: 계획의 역할 uart이 선언과 맞지 않는다`를 봅니다. "내부 결함"은 틀리지 않지만 "선언과 맞지 않는다"는 까닭이 아닙니다.
+   - 결정 47절이 이 자리를 정하지 않아 바꾸지 않았습니다. 정직한 답은 계약 25의 진단(계획기의 거부)이고, 이 꾸러미의 범위 밖입니다.
+2. **판정 줄이 없는 노드의 오류의 원인**(16.31절 요청 1): 그 원인을 적을 줄의 꼴을 정해 주십시오.
+3. **거부된 구독의 꼴**(16.31절 요청 2): `not_sent`와 자세한 것 `group_not_offered`를 확인해 주십시오.
+4. **안전 동작의 기본값**(16.31절 요청 3): 엔진은 안전 동작에 선언된 기본값을 채우지 않습니다. std 팩에서는 닿지 않습니다.
+5. **창이 열릴 때 오류인 줄**과 **돌지 않은 창 안 `let`의 두 꼴**(16.32절 요청 2, 3)을 정해 주십시오.
+6. 16.31절 1~8행, 16.32절 1~9행, 16.33절 1~7행을 확인해 주십시오.
+7. `tools\policy`는 고칠 것이 없습니다. 새 기록 키와 전송 키가 없습니다.
+8. C11은 결정대로 S2-N16b의 몫이라 하지 않았습니다.
+
+#### gate 출력
+
+행 r3(`c9e0ad52204ad025031648346981a3c5dc4ee2a6`)의 요약부 원문입니다(`D:\hbstudio-wt\n2\target\r3\gate1.log`). 행 r1과 r2의 원문은 두 행의 보고에 있습니다(`target\r1\gate2.log`, `target\r2fix\gate2.log`).
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S2-N14\scope.txt base=c2b666265d236c667d9cfb1a9830b23f9500f94c; 38 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 38 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 327 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 602 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1472 files outside legacy/ (1470 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 21 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_engine, hbs_record, hbs_wire]; crate entries [hbs_cli, hbs_record, hbs_wire, hbs_run_store, hbs_simhost]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 944 file(s) from 30 dep-info file(s); none under legacy/, every .rs file scanned; 449 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.96s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 193 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 127 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.68s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.46s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.12s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 172 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+##### C. F17: 행 r3(`53aaa6f`) 소절의 "#### gate 출력" 밑에 더할 글
+
+앞의 글은 지우지 않습니다. 아래는 `D:\hbstudio-wt\n2\target\gate-r3.log`의 요약부 원문입니다.
+
+(수정 회차 F17: 위 블록은 원문이 아니었다. 아래가 `target\gate-r3.log`의 요약부 원문이다.)
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S2-N14\scope.txt base=41d55e6bcf1ffcfd3c2e9627f0dfbd72975d50ac; 29 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 29 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 314 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 597 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1422 files outside legacy/ (1420 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 67 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_engine, hbs_record]; crate entries [hbs_cli]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 792 file(s) from 23 dep-info file(s); none under legacy/, every .rs file scanned; 389 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+test result: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.07s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 173 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 126 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.66s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
 
 ### 행 r1 노드와 범위 (커밋 ed70ccccb0186aaed981713f2cee4f3d07fa2a8b, gate PASS)
 

@@ -1,0 +1,8 @@
+# S2-N9c stage-2 follow-up: hbs_plan static refusal of always / watch always / for D on event readings
+base BASE
+path crates/hbs_plan/src/*.rs
+path crates/hbs_plan/tests/**
+path docs/interfaces/hbs_plan.md
+path fixtures/s2/checks/**
+crate hbs_engine
+crate hbs_cli
