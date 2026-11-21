@@ -55,7 +55,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - `device.safe`의 응답은 "보냈다"만 말한다. 도달 여부는 엔진이 그 타입의 상태 읽기로 직접 확인한다.
 - 큐에는 우선순위가 있다: safe, kick, cancel과 credit, invoke 순이다. `hbs_rpc`에 예약 칸을 두어 stderr, `log`, 형식 위반 줄이 safe와 cancel을 굶기지 못하게 한다(양방향).
 - `device.mark`는 "지금까지 장비에 쌓인 것을 다 흘려보냈다"는 장벽이다. `through_ns`는 "이 시각까지 봤고 밀린 것이 없다"는 워터마크다. 둘 다 창 판정에 쓴다([6.5절](06-script-format.md#65-창과-시간), [7장](07-engine.md)).
-- 스트림은 credit 안에서만 온다. 원격 측정이 safe를 싣는 연결을 넘치게 하지 못한다.
+- 스트림은 credit 안에서만 온다. 원격 측정이 safe를 싣는 연결을 넘치게 하지 못한다는 것은 아직 보장이 아니다. 3단계 안전 관문의 항목이다(`hbs_wire.md` B8, S2-C 결정 39절의 5). 2단계는 적힌 보장(`hbs_rpc`의 손실 허용 여유와 stderr 규칙)만 참으로 둔다.
 - credit은 항목이 아니라 `device.event` 메시지를 센다. 메시지 하나는 항목이 있든 없든 그 구독의 credit 하나를 쓴다.
 - 구독을 끝내는 메시지는 없다. 구독은 실행 끝까지 있고, `device.close`가 그 장치의 구독을 모두 끝낸다.
 - 시각에는 시계 이름이 붙고 값에는 출처가 붙는다. 그래서 `device.event`의 항목마다 `clock`과 `origin`이 있고, `through_ns`를 실은 메시지는 그 시각의 시계를 메시지의 `clock`으로 말하며, 장벽의 답도 `clock`을 적는다. 이른 쪽 경계를 모르는 시각은 `null`이다([hbs_wire.md](../interfaces/hbs_wire.md) 17.1절과 17.2절).
