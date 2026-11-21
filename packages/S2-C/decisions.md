@@ -589,3 +589,17 @@ S2-RF-N (`e6c5525`, rows r1 `da0a784`, r2 `268010b`, r3, each core gate PASS) cl
    - **Contract problem 6 (linked pack folder) is not done:** it needs a new `hbs_catalog::PlaceProblem` variant and an `hbs_files` discovery variant outside this scope. Stage 3 takes it with the user pack place (inventory 5).
    - The stale sentence in `hbs_engine.md` 16.28's request 3 stays (an answered question's old text).
 3. **Structure and tests (r3).** arch-1: `hbs_wire::device::event_from_wire` with `ReceivedEvent`/`ReceivedItem` gives each item its raw text and unknown members; `hbs_cli` intake has no wire field name now. Accepted as the widening of contract 29b (`hbs_wire.md` 23); contract problem 14 is closed. One behaviour changed: a member named like `items.0.x` beside `items` is a message-level unknown member (`hbs_cli.md` 21.12 the 1). arch-8: `kind.rs` keeps an exhaustive match whose `WindowNotAttached` arm is `unreachable!` with its reason. Accepted for stage 2 (the parser makes that kind only through `Finding::NotAttached`); stage 3 replaces the panic with a type-level guarantee or a non-panicking path, because the editor's analysis runs it (inventory 5). tests-4, private-1 done. tests-5: the two 1.5 s process tests became a unit test under a test-only `Link::limit_replies` and an event-driven test; accepted, no 10 s process stall test.
+
+## 56. ACC-2.x check at the stage end (2026-11-22)
+
+The lead had every ACC-2.x row checked clause by clause against named tests on main `d53d22f` (`S2-END\acc2-check.md`). Rows 2.1, 2.3, 2.6, 2.10, 2.11 are covered; 2.9 is the owner's. The gaps:
+
+1. **S2-AN (N tests):** G1 (each `twin-incomplete` branch of `hbs_catalog.md` 16.9), G2 (b) (each check of the 4.13.1 "프로필" column with and without a profile), G2 (a) pinned as deferred (`vendor-action` stays `unresolved` under OD-44 (c); ACC-2.4's row names it as stage 3's), G3 (level `never` windows and level `watch never` judged), G9 (a process test of limit 3 through `hbs.exe` with a replay peer).
+2. **S2-AG (G test):** G6 (the assembly reads the active tab's document for the status item).
+3. **Accepted without a test now:**
+   - G4: ACC-2.7's "레지스트리에서 완성" is held at the service level (`hbs_workspace::derived::complete`) and in the view; the app-level registry scenario is stage 3's (S2-CG decision 29's 2 and 4, inventory 5).
+   - G5: that the status item's icon is drawn has no observation point; it is on the owner's screen checklist 1.
+   - U1: the 10k-line measurement is S2-N5's report numbers (dev build, no p95); stage 3's performance work measures in release (QLT, 7단계 성능 예제).
+   - U5: "줄 입력" is the typed `ma` and the pasted and moved lines of the scenario; accepted.
+4. **G7, G8, G9 doc side (bundle B freeze):** the lead closes the open items of bundle B's documents first, then records the freeze (interfaces.md 3.3 and 5, `hbs_wire.md` 14, the three named limits in the owner document of the bundle).
+5. **U7:** the owner's screen checklist 1 is handed over as a page grouped by screen, with the steps to reach each item and a place to answer, without internal references (`ux.md` 12 stays the source).
