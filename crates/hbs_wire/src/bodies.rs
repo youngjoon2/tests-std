@@ -1,17 +1,17 @@
-//! The codec of the bundle-A bodies (those of bundle B are S2-N12's): each body is one JSON
-//! object whose members are written in the order of the protocol table (`hbs_wire.md` 3), and
-//! read back with every member this version does not know reported by its path
-//! (`hbs_wire.md` 5).
+//! The codec of the bodies of bundles A and B: each body is one JSON object whose members are
+//! written in the order of the protocol table (`hbs_wire.md` 3, 17.1), and read back with every
+//! member this version does not know reported by its path (`hbs_wire.md` 5).
 
 use hbs_schema::{ClockName, Origin};
 use serde_json::value::RawValue;
 
 use crate::common::{Known, Received, WireError};
 use crate::device::{
-    ArgValue, Body, Close, DeviceOpen, DeviceOpened, Empty, Endpoint, ErrorData, ErrorKind,
-    ErrorObject, Initialize, Initialized, Invoke, Invoked, OpenMode, Outcome, PeerInfo, Safe,
-    SafeChannel, SafeDone, SafePlan, SafePlanEntry, SafePlanStored, SimAdvance, SimAdvanced,
-    ValueKind, ValueOut,
+    ArgValue, Body, Close, Credit, DataValue, DeviceOpen, DeviceOpened, EVENT_ITEMS_MAX, Empty,
+    Endpoint, ErrorData, ErrorKind, ErrorObject, Event, EventItem, Initialize, Initialized, Invoke,
+    Invoked, Log, LogLevel, Mark, Marked, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone,
+    SafePlan, SafePlanEntry, SafePlanStored, SimAdvance, SimAdvanced, Subscribe, Subscribed,
+    Through, ValueKind, ValueOut,
 };
 use crate::json::{self, Fields, Kind, Node, Object};
 use crate::time::{read_interval, write_interval};
@@ -68,6 +68,13 @@ bodies!(
     SimAdvance,
     SimAdvanced,
     ErrorObject,
+    Subscribe,
+    Subscribed,
+    Mark,
+    Marked,
+    Credit,
+    Event,
+    Log,
 );
 
 /// The spelling a [`Known`] value is written with. An unrecognized spelling that this version
@@ -93,7 +100,16 @@ fn known<T>(
     key: &'static str,
     parse: impl Fn(&str) -> Option<T>,
 ) -> Result<Known<T>, WireError> {
-    let text = fields.string(key)?;
+    known_of(fields.req(key)?, key, parse)
+}
+
+/// The spelling `node` holds, known or kept as it is.
+fn known_of<T>(
+    node: &Node<'_>,
+    key: &'static str,
+    parse: impl Fn(&str) -> Option<T>,
+) -> Result<Known<T>, WireError> {
+    let text = node.string(key)?;
     Ok(match parse(&text) {
         Some(value) => Known::Known(value),
         None => Known::Unrecognized(text),
@@ -297,42 +313,66 @@ impl Shape for SafePlanStored {
     }
 }
 
-/// The member `as` of a value (contract 29b): writing and reading it are S2-N12's
-/// (`hbs_wire.md` 4.1). Until then a value with `as` is not written, and a received `as` is a
-/// member this version does not know.
-fn no_kind_yet(kind: &Option<Known<ValueKind>>) -> Result<(), WireError> {
-    match kind {
-        None => Ok(()),
-        Some(_) => Err(WireError::Unencodable {
-            detail: "as: the kind of a value is not written in this version".to_owned(),
-        }),
+/// The member `as` of a value (`hbs_wire.md` 4.1), after `value` and `unit`. A spelling this
+/// version does not know is kept and written back as it was received.
+fn write_kind(out: &mut Object<'_>, kind: &Option<Known<ValueKind>>) -> Result<(), WireError> {
+    if let Some(kind) = kind {
+        out.string(
+            "as",
+            spelling("as", kind, ValueKind::as_str, ValueKind::parse)?,
+        );
+    }
+    Ok(())
+}
+
+fn read_kind(fields: &mut Fields<'_, '_>) -> Result<Option<Known<ValueKind>>, WireError> {
+    kind_of(fields.opt("as"))
+}
+
+fn kind_of(node: Option<&Node<'_>>) -> Result<Option<Known<ValueKind>>, WireError> {
+    node.map(|node| known_of(node, "as", ValueKind::parse))
+        .transpose()
+}
+
+/// Whether the JSON value of an argument's `value` is one this version writes and reads: a
+/// JSON string, or a JSON bool in an argument with `as` (a stage-1 argument was always a
+/// string, and a bool is a value that is neither a quantity nor a word, `hbs_wire.md` 4.1).
+fn argument_value(with_kind: bool, node: &Node<'_>) -> bool {
+    match node.kind {
+        Kind::String => node.string("value").is_ok(),
+        Kind::Bool(_) => with_kind,
+        _ => false,
     }
 }
 
 impl Shape for ArgValue {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        no_kind_yet(&self.kind)?;
-        // An argument's value is a JSON string in this version (`hbs_wire.md` 3): another
-        // JSON value would not be read back.
-        if serde_json::from_str::<String>(self.value.get()).is_err() {
+        let text = self.value.get();
+        let readable = serde_json::from_str::<String>(text).is_ok()
+            || (self.kind.is_some() && serde_json::from_str::<bool>(text).is_ok());
+        if !readable {
             return Err(WireError::Unencodable {
-                detail: "value: an argument's value is a JSON string in this version".to_owned(),
+                detail: "value: an argument's value is a JSON string, or a JSON bool with as"
+                    .to_owned(),
             });
         }
-        out.raw("value", self.value.get());
+        out.raw("value", text);
         if let Some(unit) = &self.unit {
             out.string("unit", unit);
         }
-        Ok(())
+        write_kind(out, &self.kind)
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         let value = fields.req("value")?;
-        value.string("value")?;
+        let kind = fields.opt("as");
+        if !argument_value(kind.is_some(), value) {
+            return Err(WireError::WrongType { field: "value" });
+        }
         Ok(ArgValue {
             value: value.raw_json(),
             unit: fields.opt_string("unit")?,
-            kind: None,
+            kind: kind_of(kind)?,
         })
     }
 }
@@ -380,11 +420,11 @@ impl Shape for Invoke {
 
 impl Shape for ValueOut {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        no_kind_yet(&self.kind)?;
         out.raw("value", self.value.get());
         if let Some(unit) = &self.unit {
             out.string("unit", unit);
         }
+        write_kind(out, &self.kind)?;
         let origin = spelling("origin", &self.origin, Origin::as_str, Origin::parse)?;
         out.string("origin", origin);
         out.array("t", |items| {
@@ -400,7 +440,7 @@ impl Shape for ValueOut {
         Ok(ValueOut {
             value: fields.req("value")?.raw_json(),
             unit: fields.opt_string("unit")?,
-            kind: None,
+            kind: read_kind(fields)?,
             origin: known(fields, "origin", Origin::parse)?,
             t: read_interval(fields.req("t")?, "t")?,
             clock: known(fields, "clock", ClockName::parse)?,
@@ -557,6 +597,220 @@ impl Shape for ErrorObject {
             code: fields.req("code")?.i64("code")?,
             message: fields.string("message")?,
             data: fields.object("data", ErrorData::read)?,
+        })
+    }
+}
+
+// ---- Bundle B (`hbs_wire.md` 17.1) ----
+
+impl Shape for Subscribe {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("device", &self.device);
+        out.string("endpoint", &self.endpoint);
+        out.string("stream", &self.stream);
+        if let Some(channel) = &self.channel {
+            out.string("channel", channel);
+        }
+        out.number("credit", self.credit);
+        Ok(())
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Subscribe {
+            device: fields.string("device")?,
+            endpoint: fields.string("endpoint")?,
+            stream: fields.string("stream")?,
+            channel: fields.opt_string("channel")?,
+            credit: fields.u64("credit")?,
+        })
+    }
+}
+
+impl Shape for Subscribed {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("subscription", &self.subscription);
+        Ok(())
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Subscribed {
+            subscription: fields.string("subscription")?,
+        })
+    }
+}
+
+impl Shape for Mark {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("subscription", &self.subscription);
+        Ok(())
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Mark {
+            subscription: fields.string("subscription")?,
+        })
+    }
+}
+
+impl Shape for Marked {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.number("mark_seq", self.mark_seq);
+        out.array("t", |items| {
+            write_interval(items, &self.t);
+            Ok(())
+        })?;
+        let clock = spelling("clock", &self.clock, ClockName::as_str, ClockName::parse)?;
+        out.string("clock", clock);
+        Ok(())
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Marked {
+            mark_seq: fields.u64("mark_seq")?,
+            t: read_interval(fields.req("t")?, "t")?,
+            clock: known(fields, "clock", ClockName::parse)?,
+        })
+    }
+}
+
+impl Shape for Credit {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("subscription", &self.subscription);
+        out.number("credit", self.credit);
+        Ok(())
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Credit {
+            subscription: fields.string("subscription")?,
+            credit: fields.u64("credit")?,
+        })
+    }
+}
+
+impl Shape for DataValue {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.raw("value", self.value.get());
+        if let Some(unit) = &self.unit {
+            out.string("unit", unit);
+        }
+        write_kind(out, &self.kind)
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(DataValue {
+            value: fields.req("value")?.raw_json(),
+            unit: fields.opt_string("unit")?,
+            kind: read_kind(fields)?,
+        })
+    }
+}
+
+impl Shape for EventItem {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.array("t", |items| {
+            write_interval(items, &self.t);
+            Ok(())
+        })?;
+        let clock = spelling("clock", &self.clock, ClockName::as_str, ClockName::parse)?;
+        out.string("clock", clock);
+        let origin = spelling("origin", &self.origin, Origin::as_str, Origin::parse)?;
+        out.string("origin", origin);
+        json::unique_keys("data", self.data.iter().map(|(name, _)| name.as_str()))?;
+        out.object("data", |out| {
+            self.data
+                .iter()
+                .try_for_each(|(name, value)| out.object(name, |out| value.write(out)))
+        })
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let t = read_interval(fields.req("t")?, "t")?;
+        let clock = known(fields, "clock", ClockName::parse)?;
+        let origin = known(fields, "origin", Origin::parse)?;
+        let data = fields.req("data")?;
+        let data = fields.named(data, "data", |name, fields| {
+            Ok((name.to_owned(), DataValue::read(fields)?))
+        })?;
+        Ok(EventItem {
+            t,
+            clock,
+            origin,
+            data,
+        })
+    }
+}
+
+impl Shape for Event {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        if self.items.len() > EVENT_ITEMS_MAX {
+            return Err(WireError::Unencodable {
+                detail: format!(
+                    "items: {} items, more than {EVENT_ITEMS_MAX} in one message",
+                    self.items.len()
+                ),
+            });
+        }
+        out.string("subscription", &self.subscription);
+        out.number("seq", self.seq);
+        out.array("items", |items| {
+            self.items
+                .iter()
+                .try_for_each(|item| items.object(|out| item.write(out)))
+        })?;
+        if let Some(through) = &self.through {
+            out.number("through_ns", through.ns);
+            let clock = spelling("clock", &through.clock, ClockName::as_str, ClockName::parse)?;
+            out.string("clock", clock);
+        }
+        Ok(())
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let subscription = fields.string("subscription")?;
+        let seq = fields.u64("seq")?;
+        let items = fields.req("items")?;
+        if items.items("items")?.len() > EVENT_ITEMS_MAX {
+            return Err(WireError::WrongType { field: "items" });
+        }
+        let items = fields.each(items, "items", &mut EventItem::read)?;
+        let ns = fields
+            .opt("through_ns")
+            .map(|node| node.u64("through_ns"))
+            .transpose()?;
+        let clock = fields
+            .opt("clock")
+            .map(|node| known_of(node, "clock", ClockName::parse))
+            .transpose()?;
+        // The watermark and its clock come together (B15), as the time members of a record
+        // line and their clock do (`hbs_wire.md` 8).
+        let through = match (ns, clock) {
+            (Some(ns), Some(clock)) => Some(Through { ns, clock }),
+            (None, None) => None,
+            (Some(_), None) => return Err(WireError::Missing { field: "clock" }),
+            (None, Some(_)) => return Err(WireError::WrongType { field: "clock" }),
+        };
+        Ok(Event {
+            subscription,
+            seq,
+            items,
+            through,
+        })
+    }
+}
+
+impl Shape for Log {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        let level = spelling("level", &self.level, LogLevel::as_str, LogLevel::parse)?;
+        out.string("level", level);
+        out.string("text", &self.text);
+        Ok(())
+    }
+
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Log {
+            level: known(fields, "level", LogLevel::parse)?,
+            text: fields.string("text")?,
         })
     }
 }

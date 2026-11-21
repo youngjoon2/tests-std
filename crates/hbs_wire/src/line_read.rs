@@ -1,26 +1,32 @@
-//! Reads one record line (`hbs_record.md` 4, `hbs_wire.md` 8). Members may come in any order;
-//! a member this version does not know is reported by its path, never consumed.
+//! Reads one record line (`hbs_record.md` 4, 18, `hbs_wire.md` 8). Members may come in any
+//! order; a member this version does not know is reported by its path, never consumed.
 
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
-    FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LimitRefusal, LimitRule,
-    LineLimitNote, LineOutcome, LineQuantity, LineValue, Mode, PreconditionCause, ReadCause,
-    ReadEvent, ReadValue, RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef,
-    RunSelection, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, Tool,
-    UnboundNote, VerdictEvent, WaitEvent,
+    FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause, ImageRef,
+    InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LimitRule, LineLimitNote,
+    LineOutcome, LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem, PackPlace,
+    PackRef, PackUnit, PreconditionCause, PreflightRefusal, ReadCause, ReadEvent, ReadValue,
+    RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote,
+    ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection, SafeChannelLine, SafeEvent,
+    SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent, StreamItemLine, StreamRef,
+    SubscribeEvent, Tool, UnboundNote, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
-    ClockName, Decimal, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin, Quantity,
-    ScopeSeg, Severity, Source, StepRef, TimeSpan, TypeId, Unit, UnitTable, Value, Verdict,
-    VerdictKind,
+    AddressRange, ClockName, Decimal, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin,
+    Quantity, ScopeSeg, Severity, SkipReason, Source, StepRef, TimeSpan, TypeId, TypeName,
+    UnitDecl, UnitTable, Value, Verdict, VerdictKind,
 };
 use hbs_text::{ByteRange, Position};
 
 use crate::common::{Received, WireError};
-use crate::json::{self, Fields, Node};
+use crate::device::ValueKind;
+use crate::json::{self, Fields, Kind, Node};
+use crate::line_write::{ENGINE, MET, NOT_READ};
 use crate::time::{read_interval, read_span};
+use crate::value::{self, Grammar, KindFault, Scalar};
 
-/// The spelling of the outcome of a refused action.
+/// The spelling of the outcome of a refused action or read.
 const REFUSED: &str = "refused";
 
 pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, WireError> {
@@ -31,11 +37,11 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
     let n = fields.u64("n")?;
     let f = &mut fields;
     let body = match kind.as_str() {
-        "header" => EventBody::Header(r.header(f)?),
+        "header" => EventBody::Header(header(f)?),
         "refused" => EventBody::Refused(r.refused(f)?),
         "fault" => EventBody::Fault(fault(f)?),
         "safe_plan" => EventBody::SafePlan(safe_plan(f)?),
-        "enter" => EventBody::Enter(enter(f)?),
+        "enter" => EventBody::Enter(r.enter(f)?),
         "leave" => EventBody::Leave(leave(f)?),
         "action" => EventBody::Action(r.action(f)?),
         "read" => EventBody::Read(r.read(f)?),
@@ -44,6 +50,11 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "safe" => EventBody::Safe(safe(f)?),
         "end_state" => EventBody::EndState(end_state(f)?),
         "tail" => EventBody::Tail,
+        "subscribe" => EventBody::Subscribe(subscribe(f)?),
+        "mark" => EventBody::Mark(mark(f)?),
+        "event" => EventBody::Stream(r.stream(f)?),
+        "let" => EventBody::Let(r.binding(f)?),
+        "resource" => EventBody::Resource(resource(f)?),
         _ => return Err(WireError::WrongType { field: "k" }),
     };
     let source = fields.parsed("source", Source::parse)?;
@@ -76,9 +87,12 @@ fn digest(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<Digest, Wire
 /// `<role>.<name>`, split at the first `.`: a name holds no `.`.
 fn joined(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<(Name, Name), WireError> {
     let text = fields.string(key)?;
+    split(&text).ok_or(WireError::WrongType { field: key })
+}
+
+fn split(text: &str) -> Option<(Name, Name)> {
     text.split_once('.')
         .and_then(|(role, member)| Some((Name::new(role)?, Name::new(member)?)))
-        .ok_or(WireError::WrongType { field: key })
 }
 
 /// The clock of a line: present exactly when one of its time members is.
@@ -104,6 +118,16 @@ fn span(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<Option<TimeSpa
 
 fn step(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
     fields.object("step", step_members)
+}
+
+fn opt_step(fields: &mut Fields<'_, '_>) -> Result<Option<StepRef>, WireError> {
+    match opt(fields, "step")? {
+        Some(node) => {
+            let path = fields.path_of("step");
+            Ok(Some(fields.open(node, "step", path, step_members)?))
+        }
+        None => Ok(None),
+    }
 }
 
 fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
@@ -136,6 +160,206 @@ fn detail(fields: &mut Fields<'_, '_>) -> Result<Option<Detail>, WireError> {
     fields.open(node, "detail", path, detail_members).map(Some)
 }
 
+/// `line`, `column` and `range` of a place in a file.
+fn place(fields: &mut Fields<'_, '_>) -> Result<(Position, ByteRange), WireError> {
+    let line = fields.req("line")?.usize("line")?;
+    let column = fields.req("column")?.usize("column")?;
+    let range = match fields.req("range")?.items("range")? {
+        [start, end] => ByteRange {
+            start: start.usize("range")?,
+            end: end.usize("range")?,
+        },
+        _ => return Err(WireError::WrongType { field: "range" }),
+    };
+    Ok((Position { line, column }, range))
+}
+
+/// Fails when the line holds the member `key`, which its outcome, error, scope, flow or op
+/// excludes.
+fn excluded(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<(), WireError> {
+    match fields.opt(key) {
+        Some(_) => Err(WireError::WrongType { field: key }),
+        None => Ok(()),
+    }
+}
+
+/// A member whose one spelling is `spelling` (`release`, `until`, `hbs_record.md` 4.3): `true`
+/// when it is there.
+fn flag(fields: &mut Fields<'_, '_>, key: &'static str, spelling: &str) -> Result<bool, WireError> {
+    match fields.opt(key) {
+        Some(node) if node.string(key)? == spelling => Ok(true),
+        Some(_) => Err(WireError::WrongType { field: key }),
+        None => Ok(false),
+    }
+}
+
+/// The array member `key` of names.
+fn names(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<Vec<Name>, WireError> {
+    fields
+        .strings(key)?
+        .iter()
+        .map(|text| Name::new(text).ok_or(WireError::WrongType { field: key }))
+        .collect()
+}
+
+/// A decimal in its standard spelling only: the text [`Decimal`] writes for the number it
+/// reads (`hbs_record.md` 4.1). Another spelling of a number (`+12`, `-0`, `-0.0`) would be
+/// written back as other bytes with nothing in `unknown_fields`, so it is
+/// [`WireError::WrongType`] like a text that is no number.
+fn standard_decimal(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<Decimal, WireError> {
+    let text = fields.string(key)?;
+    match Decimal::parse(&text) {
+        Ok(number) if number.to_string() == text => Ok(number),
+        _ => Err(WireError::WrongType { field: key }),
+    }
+}
+
+/// One pack unit declaration as written: the header's `units` and the simulator's units input
+/// (`hbs_wire.md` 19.2). The declaration is kept as written, not checked: `with_units` says
+/// what it makes of it (`hbs_wire.md` 8.1).
+pub(crate) fn unit_decl(fields: &mut Fields<'_, '_>) -> Result<PackUnit, WireError> {
+    let pack = fields.parsed("pack", TypeName::new)?;
+    let symbol = fields.string("symbol")?;
+    let dimension = fields.string("dimension")?;
+    let factor = standard_decimal(fields, "factor")?;
+    Ok(PackUnit {
+        pack,
+        unit: UnitDecl {
+            symbol,
+            dimension,
+            factor,
+        },
+    })
+}
+
+fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
+    let record = fields.u32("record")?;
+    let protocol = fields.u32("protocol")?;
+    let tool = fields.object("tool", |fields| {
+        Ok(Tool {
+            name: fields.string("name")?,
+            version: fields.string("version")?,
+        })
+    })?;
+    let run = fields.string("run")?;
+    let started_utc = fields.string("started_utc")?;
+    let target = fields.parsed("target", Source::parse)?;
+    let clock = fields.parsed("clock", ClockName::parse)?;
+    let checked = fields.strings("checked")?;
+    let dut = fields.object("dut", |fields| {
+        Ok(DutRef {
+            name: name(fields, "name")?,
+            input: digest(fields, "in")?,
+        })
+    })?;
+    let model = fields.req("sim_model")?;
+    let sim_model = if model.is_null() {
+        None
+    } else {
+        let path = fields.path_of("sim_model");
+        Some(fields.open(model, "sim_model", path, |fields| digest(fields, "in"))?)
+    };
+    let registry = digest(fields, "registry")?;
+    let input_digest = digest(fields, "input_digest")?;
+    let inputs = fields.objects("inputs", |fields| {
+        Ok(InputRef {
+            kind: fields.parsed("kind", InputKind::parse)?,
+            path: fields.string("path")?,
+            input: digest(fields, "in")?,
+        })
+    })?;
+    let roles = fields.objects("roles", |fields| {
+        let role = name(fields, "role")?;
+        let type_id = fields.parsed("type", TypeId::parse)?;
+        let source = fields.parsed("source", Source::parse)?;
+        let driver = fields.req("driver")?;
+        let driver = if driver.is_null() {
+            None
+        } else {
+            Some(driver.string("driver")?)
+        };
+        Ok(RoleRef {
+            role,
+            type_id,
+            source,
+            driver,
+        })
+    })?;
+    let flags = fields.strings("flags")?;
+    let packs = match opt(fields, "packs")? {
+        Some(node) => fields.each(node, "packs", &mut pack_item)?,
+        None => Vec::new(),
+    };
+    let units = match opt(fields, "units")? {
+        Some(node) => fields.each(node, "units", &mut unit_decl)?,
+        None => Vec::new(),
+    };
+    let selection = match opt(fields, "selection")? {
+        Some(node) => {
+            let path = fields.path_of("selection");
+            let selection = fields.open(node, "selection", path, |fields| {
+                Ok(RunSelection {
+                    tests: fields.strings("tests")?,
+                    tags: names(fields, "tags")?,
+                })
+            })?;
+            // A selection that selects nothing is no selection, and then the member is absent.
+            if selection.is_empty() {
+                return Err(WireError::WrongType { field: "selection" });
+            }
+            selection
+        }
+        None => RunSelection::default(),
+    };
+    let images = match opt(fields, "images")? {
+        Some(node) => fields.each(node, "images", &mut |fields| {
+            Ok(ImageRef {
+                name: name(fields, "name")?,
+                input: digest(fields, "in")?,
+            })
+        })?,
+        None => Vec::new(),
+    };
+    Ok(Header {
+        record,
+        protocol,
+        tool,
+        run,
+        started_utc,
+        target,
+        clock,
+        checked,
+        dut,
+        sim_model,
+        registry,
+        input_digest,
+        inputs,
+        roles,
+        flags,
+        packs,
+        units,
+        selection,
+        images,
+    })
+}
+
+/// A pack of the header's list, or a place that was not read (`{place, state: not_read}`).
+fn pack_item(fields: &mut Fields<'_, '_>) -> Result<PackItem, WireError> {
+    if fields.opt("place").is_some() {
+        let place = fields.parsed("place", PackPlace::parse)?;
+        if fields.string("state")? != NOT_READ {
+            return Err(WireError::WrongType { field: "state" });
+        }
+        return Ok(PackItem::NotRead { place });
+    }
+    Ok(PackItem::Pack(PackRef {
+        id: fields.parsed("id", TypeName::new)?,
+        version: fields.string("version")?,
+        digest: digest(fields, "digest")?,
+        state: fields.string("state")?,
+    }))
+}
+
 fn fault(fields: &mut Fields<'_, '_>) -> Result<FaultEvent, WireError> {
     let kind = fields.parsed("kind", FaultKind::parse)?;
     let detail = detail(fields)?;
@@ -150,54 +374,84 @@ fn fault(fields: &mut Fields<'_, '_>) -> Result<FaultEvent, WireError> {
 }
 
 fn safe_plan(fields: &mut Fields<'_, '_>) -> Result<SafePlanEvent, WireError> {
+    let role = name(fields, "role")?;
+    let revision = fields.u64("revision")?;
+    let plan = fields.objects("plan", |fields| {
+        Ok(SafePlanLine {
+            channel: fields.string("channel")?,
+            target: name(fields, "target")?,
+            delay_ms: fields.u64("delay_ms")?,
+            grace_ms: fields.u64("grace_ms")?,
+        })
+    })?;
+    let outcome = fields.parsed("outcome", LineOutcome::parse)?;
+    let detail = detail(fields)?;
+    let nothing = match opt(fields, "nothing")? {
+        Some(_) if !plan.is_empty() => return Err(WireError::WrongType { field: "nothing" }),
+        Some(node) => {
+            let path = fields.path_of("nothing");
+            Some(fields.open(node, "nothing", path, |fields| {
+                match fields.string("reason")?.as_str() {
+                    "position" => Ok(SafeNothing::Position(name(fields, "position")?)),
+                    "none_declared" => {
+                        excluded(fields, "position")?;
+                        Ok(SafeNothing::NoneDeclared)
+                    }
+                    _ => Err(WireError::WrongType { field: "reason" }),
+                }
+            })?)
+        }
+        None => None,
+    };
     Ok(SafePlanEvent {
-        role: name(fields, "role")?,
-        revision: fields.u64("revision")?,
-        plan: fields.objects("plan", |fields| {
-            Ok(SafePlanLine {
-                channel: fields.string("channel")?,
-                target: name(fields, "target")?,
-                delay_ms: fields.u64("delay_ms")?,
-                grace_ms: fields.u64("grace_ms")?,
-            })
-        })?,
-        outcome: fields.parsed("outcome", LineOutcome::parse)?,
-        detail: detail(fields)?,
-        nothing: None,
-    })
-}
-
-fn enter(fields: &mut Fields<'_, '_>) -> Result<Enter, WireError> {
-    Ok(Enter {
-        step: step(fields)?,
-        scope: fields.parsed("scope", ScopeKind::parse)?,
-        title: Some(fields.string("title")?),
-        at: Nanos(fields.u64("at")?),
-        clock: fields.parsed("clock", ClockName::parse)?,
-        // The members contract 29c adds are read by S2-N12; until then one on a line is an
-        // unknown member, reported by its path.
-        iter: None,
+        role,
+        revision,
+        plan,
+        outcome,
+        detail,
+        nothing,
     })
 }
 
 fn leave(fields: &mut Fields<'_, '_>) -> Result<Leave, WireError> {
+    let step = step(fields)?;
+    let scope = fields.parsed("scope", ScopeKind::parse)?;
+    let flow = fields.parsed("flow", Flow::parse)?;
+    let at = Nanos(fields.u64("at")?);
+    let clock = fields.parsed("clock", ClockName::parse)?;
+    let reason = match fields.opt("reason") {
+        Some(_) if flow != Flow::Skipped => return Err(WireError::WrongType { field: "reason" }),
+        Some(_) => Some(fields.parsed("reason", SkipReason::parse)?),
+        None => None,
+    };
     Ok(Leave {
-        step: step(fields)?,
-        scope: fields.parsed("scope", ScopeKind::parse)?,
-        flow: fields.parsed("flow", Flow::parse)?,
-        at: Nanos(fields.u64("at")?),
-        clock: fields.parsed("clock", ClockName::parse)?,
-        reason: None,
+        step,
+        scope,
+        flow,
+        at,
+        clock,
+        reason,
     })
 }
 
 fn wait(fields: &mut Fields<'_, '_>) -> Result<WaitEvent, WireError> {
+    let step = step(fields)?;
+    let t = read_span(fields.req("t")?, "t")?;
+    let clock = fields.parsed("clock", ClockName::parse)?;
+    let until_met = flag(fields, "until", MET)?;
+    let late = fields
+        .opt("late")
+        .map(|node| node.u64("late"))
+        .transpose()?;
+    if until_met && late.is_some() {
+        return Err(WireError::WrongType { field: "late" });
+    }
     Ok(WaitEvent {
-        step: step(fields)?,
-        t: read_span(fields.req("t")?, "t")?,
-        clock: fields.parsed("clock", ClockName::parse)?,
-        late: Some(fields.u64("late")?),
-        until_met: false,
+        step,
+        t,
+        clock,
+        late,
+        until_met,
     })
 }
 
@@ -234,137 +488,223 @@ fn end_state(fields: &mut Fields<'_, '_>) -> Result<EndStateEvent, WireError> {
     })
 }
 
-/// Fails when the line holds the member `key`, which its outcome or error excludes.
-fn excluded(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<(), WireError> {
-    match fields.opt(key) {
-        Some(_) => Err(WireError::WrongType { field: key }),
-        None => Ok(()),
-    }
+fn stream_ref(fields: &mut Fields<'_, '_>) -> Result<StreamRef, WireError> {
+    fields.parsed("stream", StreamRef::parse)
 }
 
-/// The readers that need the unit table: values are quantities in its units, or words.
+fn subscribe(fields: &mut Fields<'_, '_>) -> Result<SubscribeEvent, WireError> {
+    let stream = stream_ref(fields)?;
+    let (role, reading) = joined(fields, "reading")?;
+    let t = span(fields, "t")?;
+    let clock = clock(fields, t.is_some())?;
+    Ok(SubscribeEvent {
+        stream,
+        role,
+        reading,
+        t,
+        clock,
+        outcome: fields.parsed("outcome", LineOutcome::parse)?,
+        detail: detail(fields)?,
+    })
+}
+
+fn mark(fields: &mut Fields<'_, '_>) -> Result<MarkEvent, WireError> {
+    let stream = stream_ref(fields)?;
+    let step = step(fields)?;
+    let mark_seq = fields
+        .opt("mark_seq")
+        .map(|node| node.u64("mark_seq"))
+        .transpose()?;
+    let t = span(fields, "t")?;
+    let clock = clock(fields, t.is_some())?;
+    let outcome = fields.parsed("outcome", LineOutcome::parse)?;
+    if mark_seq.is_some() && outcome != LineOutcome::Done {
+        return Err(WireError::WrongType { field: "mark_seq" });
+    }
+    Ok(MarkEvent {
+        stream,
+        step,
+        mark_seq,
+        t,
+        clock,
+        outcome,
+        detail: detail(fields)?,
+    })
+}
+
+fn resource(fields: &mut Fields<'_, '_>) -> Result<ResourceEvent, WireError> {
+    let step = opt_step(fields)?;
+    let op = fields.parsed("op", ResourceOp::parse)?;
+    let handle = name(fields, "handle")?;
+    let reading = match fields.opt("reading") {
+        Some(_) if op != ResourceOp::Start => {
+            return Err(WireError::WrongType { field: "reading" });
+        }
+        Some(_) => Some(joined(fields, "reading")?),
+        None => None,
+    };
+    let outcome = fields.parsed("outcome", ResourceOutcome::parse)?;
+    let engine_release = flag(fields, "release", ENGINE)?;
+    let path = match opt(fields, "path")? {
+        Some(_) if op != ResourceOp::Attach => return Err(WireError::WrongType { field: "path" }),
+        Some(node) => Some(node.string("path")?),
+        None => None,
+    };
+    let items = match fields.opt("items") {
+        Some(_) if op == ResourceOp::Start => return Err(WireError::WrongType { field: "items" }),
+        Some(node) => Some(node.u64("items")?),
+        None => None,
+    };
+    Ok(ResourceEvent {
+        step,
+        op,
+        handle,
+        reading,
+        outcome,
+        engine_release,
+        path,
+        items,
+        detail: detail(fields)?,
+    })
+}
+
+/// The readers that need the unit table: values are quantities in its units, quantities kept
+/// as written, words, or values with `as`.
 struct Reader<'u> {
     units: &'u UnitTable,
 }
 
 impl Reader<'_> {
-    fn header(&self, fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
-        let record = fields.u32("record")?;
-        let protocol = fields.u32("protocol")?;
-        let tool = fields.object("tool", |fields| {
-            Ok(Tool {
-                name: fields.string("name")?,
-                version: fields.string("version")?,
-            })
-        })?;
-        let run = fields.string("run")?;
-        let started_utc = fields.string("started_utc")?;
-        let target = fields.parsed("target", Source::parse)?;
-        let clock = fields.parsed("clock", ClockName::parse)?;
-        let checked = fields.strings("checked")?;
-        let dut = fields.object("dut", |fields| {
-            Ok(DutRef {
-                name: name(fields, "name")?,
-                input: digest(fields, "in")?,
-            })
-        })?;
-        let model = fields.req("sim_model")?;
-        let sim_model = if model.is_null() {
-            None
-        } else {
-            let path = fields.path_of("sim_model");
-            Some(fields.open(model, "sim_model", path, |fields| digest(fields, "in"))?)
-        };
-        let registry = digest(fields, "registry")?;
-        let input_digest = digest(fields, "input_digest")?;
-        let inputs = fields.objects("inputs", |fields| {
-            Ok(InputRef {
-                kind: fields.parsed("kind", InputKind::parse)?,
-                path: fields.string("path")?,
-                input: digest(fields, "in")?,
-            })
-        })?;
-        let roles = fields.objects("roles", |fields| {
-            let role = name(fields, "role")?;
-            let type_id = fields.parsed("type", TypeId::parse)?;
-            let source = fields.parsed("source", Source::parse)?;
-            let driver = fields.req("driver")?;
-            let driver = if driver.is_null() {
-                None
-            } else {
-                Some(driver.string("driver")?)
-            };
-            Ok(RoleRef {
-                role,
-                type_id,
-                source,
-                driver,
-            })
-        })?;
-        let flags = fields.strings("flags")?;
-        Ok(Header {
-            record,
-            protocol,
-            tool,
-            run,
-            started_utc,
-            target,
-            clock,
-            checked,
-            dut,
-            sim_model,
-            registry,
-            input_digest,
-            inputs,
-            roles,
-            flags,
-            packs: Vec::new(),
-            units: Vec::new(),
-            selection: RunSelection::default(),
-            images: Vec::new(),
-        })
-    }
-
     fn refused(&self, fields: &mut Fields<'_, '_>) -> Result<Refused, WireError> {
         let stage = fields.parsed("stage", RefusalStage::parse)?;
-        let diagnostics = fields.objects("diagnostics", |fields| {
-            let input = digest(fields, "in")?;
-            let line = fields.req("line")?.usize("line")?;
-            let column = fields.req("column")?.usize("column")?;
-            let range = match fields.req("range")?.items("range")? {
-                [start, end] => ByteRange {
-                    start: start.usize("range")?,
-                    end: end.usize("range")?,
-                },
-                _ => return Err(WireError::WrongType { field: "range" }),
-            };
-            let severity = fields.parsed("severity", Severity::parse)?;
-            let layer = fields.parsed("layer", Layer::parse)?;
-            let kind = fields.string("kind")?;
-            let exceeded = match opt(fields, "exceeded")? {
-                Some(node) => {
-                    let path = fields.path_of("exceeded");
-                    Some(fields.open(node, "exceeded", path, |fields| self.limit_note(fields))?)
-                }
-                None => None,
-            };
-            Ok(RefusedDiagnostic {
-                input,
-                position: Position { line, column },
-                range,
-                severity,
-                layer,
-                kind,
-                exceeded,
-                // The data members (`profile`, `safe_order`, `file`, `hbs_record.md` 19.2)
-                // are S2-N12's to read; until then they are unknown members, reported by path.
-                about: None,
-            })
-        })?;
+        let diagnostics = fields.objects("diagnostics", |fields| self.diagnostic(fields))?;
+        let preflight = match opt(fields, "refusals")? {
+            Some(node) => fields.each(node, "refusals", &mut |fields| {
+                let kind = fields.string("kind")?;
+                let subject = fields.string("subject")?;
+                // The place is there whole or not at all (`hbs_record.md` 18.1).
+                let placed = ["in", "line", "column", "range"]
+                    .iter()
+                    .any(|key| fields.opt(key).is_some());
+                let place = if placed {
+                    let input = digest(fields, "in")?;
+                    let (position, range) = place(fields)?;
+                    Some(RefusedPlace {
+                        input,
+                        position,
+                        range,
+                    })
+                } else {
+                    None
+                };
+                Ok(PreflightRefusal {
+                    kind,
+                    subject,
+                    place,
+                })
+            })?,
+            None => Vec::new(),
+        };
         Ok(Refused {
             stage,
             diagnostics,
-            preflight: Vec::new(),
+            preflight,
+        })
+    }
+
+    fn diagnostic(&self, fields: &mut Fields<'_, '_>) -> Result<RefusedDiagnostic, WireError> {
+        let input = digest(fields, "in")?;
+        let (position, range) = place(fields)?;
+        let severity = fields.parsed("severity", Severity::parse)?;
+        let layer = fields.parsed("layer", Layer::parse)?;
+        let kind = fields.string("kind")?;
+        let exceeded = match opt(fields, "exceeded")? {
+            Some(node) => {
+                let path = fields.path_of("exceeded");
+                Some(fields.open(node, "exceeded", path, |fields| self.limit_note(fields))?)
+            }
+            None => None,
+        };
+        // The data of the diagnostic (`hbs_record.md` 19.2): `profile` alone, `profile` with
+        // `safe_order`, or `file` alone.
+        let profile = fields.opt("profile").is_some();
+        let safe_order = fields.opt("safe_order").is_some();
+        let about = match (profile, safe_order) {
+            (true, false) => {
+                excluded(fields, "file")?;
+                Some(RefusedAbout::Profile(name(fields, "profile")?))
+            }
+            (true, true) => {
+                excluded(fields, "file")?;
+                Some(RefusedAbout::SafeOrder {
+                    profile: name(fields, "profile")?,
+                    name: name(fields, "safe_order")?,
+                })
+            }
+            (false, true) => return Err(WireError::Missing { field: "profile" }),
+            (false, false) => match fields.opt("file") {
+                Some(_) => Some(RefusedAbout::File(digest(fields, "file")?)),
+                None => None,
+            },
+        };
+        Ok(RefusedDiagnostic {
+            input,
+            position,
+            range,
+            severity,
+            layer,
+            kind,
+            exceeded,
+            about,
+        })
+    }
+
+    fn enter(&self, fields: &mut Fields<'_, '_>) -> Result<Enter, WireError> {
+        let step = step(fields)?;
+        let scope = fields.parsed("scope", ScopeKind::parse)?;
+        let title = fields.opt_string("title")?;
+        let at = Nanos(fields.u64("at")?);
+        let clock = fields.parsed("clock", ClockName::parse)?;
+        let iter = match opt(fields, "iter")? {
+            Some(_) if scope != ScopeKind::Iteration => {
+                return Err(WireError::WrongType { field: "iter" });
+            }
+            Some(node) => {
+                let path = fields.path_of("iter");
+                Some(fields.open(node, "iter", path, |fields| {
+                    let index = fields.u32("index")?;
+                    let count = fields
+                        .opt("count")
+                        .map(|node| node.u32("count"))
+                        .transpose()?;
+                    let vars = fields.req("vars")?;
+                    let vars = self.named_values(fields, vars, "vars")?;
+                    Ok(IterInfo { index, count, vars })
+                })?)
+            }
+            None => None,
+        };
+        Ok(Enter {
+            step,
+            scope,
+            title,
+            at,
+            clock,
+            iter,
+        })
+    }
+
+    /// An object whose members are names chosen by the line (`args`, `vars`, `data`), each a
+    /// value.
+    fn named_values<'n, 'a>(
+        &self,
+        fields: &mut Fields<'n, 'a>,
+        node: &'n Node<'a>,
+        key: &'static str,
+    ) -> Result<Vec<(Name, LineValue)>, WireError> {
+        fields.named(node, key, |name, fields| {
+            let name = Name::new(name).ok_or(WireError::WrongType { field: key })?;
+            Ok((name, self.line_value(fields)?))
         })
     }
 
@@ -372,10 +712,7 @@ impl Reader<'_> {
         let step = step(fields)?;
         let (role, verb) = joined(fields, "verb")?;
         let args = match opt(fields, "args")? {
-            Some(node) => fields.named(node, "args", |key, fields| {
-                let name = Name::new(key).ok_or(WireError::WrongType { field: "args" })?;
-                Ok((name, LineValue::Known(self.value(fields)?)))
-            })?,
+            Some(node) => self.named_values(fields, node, "args")?,
             None => Vec::new(),
         };
         let t = span(fields, "t")?;
@@ -386,15 +723,14 @@ impl Reader<'_> {
         } else {
             let issued =
                 LineOutcome::parse(&outcome).ok_or(WireError::WrongType { field: "outcome" })?;
-            excluded(fields, "error")?;
-            excluded(fields, "refusal")?;
-            excluded(fields, "precondition")?;
+            not_refused(fields)?;
             (ActionOutcome::Issued(issued), detail(fields)?)
         };
         let below_min = match opt(fields, "below_min")? {
             Some(node) => fields.each(node, "below_min", &mut |fields| self.limit_note(fields))?,
             None => Vec::new(),
         };
+        let engine_release = flag(fields, "release", ENGINE)?;
         Ok(ActionEvent {
             step,
             role,
@@ -405,44 +741,49 @@ impl Reader<'_> {
             outcome,
             below_min,
             detail,
-            engine_release: false,
+            engine_release,
         })
     }
 
-    /// The refusal of a refused action: `error`, and the member that error carries. A member
-    /// another error carries is [`WireError::WrongType`], and so is a `detail` on any refusal
-    /// but `effect_refused` (`hbs_wire.md` 8).
+    /// The refusal of a refused action or read: `error`, and the member that error carries. A
+    /// member another error carries is [`WireError::WrongType`], and so is a `detail` on any
+    /// refusal but `effect_refused` (`hbs_wire.md` 8).
     fn refusal(&self, fields: &mut Fields<'_, '_>) -> Result<RefusalError, WireError> {
         let error = fields.string("error")?;
+        let carries: &[&'static str] = match error.as_str() {
+            "limit_refused" | "limit_unbound" => &["refusal"],
+            "precondition_unverified" => &["precondition"],
+            "effect_refused" => &["detail"],
+            "group_not_offered" => &["group"],
+            "outside_region" => &["region"],
+            "image_unavailable" => &["image"],
+            "identity_mismatch" | "identity_unverified" => &["identity"],
+            _ => return Err(WireError::WrongType { field: "error" }),
+        };
+        for member in REFUSAL_MEMBERS {
+            if !carries.contains(&member) {
+                excluded(fields, member)?;
+            }
+        }
         match error.as_str() {
-            "limit_refused" | "limit_unbound" => {
-                excluded(fields, "precondition")?;
-                excluded(fields, "detail")?;
-                let Some(node) = opt(fields, "refusal")? else {
-                    return Err(WireError::Missing { field: "refusal" });
-                };
-                if error == "limit_refused" {
-                    let entries =
-                        fields.each(node, "refusal", &mut |fields| self.limit_refusal(fields))?;
-                    Ok(RefusalError::LimitRefused(entries))
-                } else {
-                    let notes = fields.each(node, "refusal", &mut |fields| {
-                        Ok(UnboundNote {
-                            limit_kind: name(fields, "limit_kind")?,
-                            from: fields.string("from")?,
-                        })
-                    })?;
-                    Ok(RefusalError::LimitUnbound(notes))
-                }
+            "limit_refused" => {
+                let node = required(fields, "refusal")?;
+                let entries =
+                    fields.each(node, "refusal", &mut |fields| self.limit_refusal(fields))?;
+                Ok(RefusalError::LimitRefused(entries))
+            }
+            "limit_unbound" => {
+                let node = required(fields, "refusal")?;
+                let notes = fields.each(node, "refusal", &mut |fields| {
+                    Ok(UnboundNote {
+                        limit_kind: name(fields, "limit_kind")?,
+                        from: fields.string("from")?,
+                    })
+                })?;
+                Ok(RefusalError::LimitUnbound(notes))
             }
             "precondition_unverified" => {
-                excluded(fields, "refusal")?;
-                excluded(fields, "detail")?;
-                let Some(node) = opt(fields, "precondition")? else {
-                    return Err(WireError::Missing {
-                        field: "precondition",
-                    });
-                };
+                let node = required(fields, "precondition")?;
                 let path = fields.path_of("precondition");
                 fields.open(node, "precondition", path, |fields| {
                     Ok(RefusalError::PreconditionUnverified {
@@ -452,11 +793,7 @@ impl Reader<'_> {
                 })
             }
             "effect_refused" => {
-                excluded(fields, "refusal")?;
-                excluded(fields, "precondition")?;
-                let Some(node) = opt(fields, "detail")? else {
-                    return Err(WireError::Missing { field: "detail" });
-                };
+                let node = required(fields, "detail")?;
                 let path = fields.path_of("detail");
                 fields.open(node, "detail", path, |fields| {
                     let effect = fields.parsed("kind", EffectClass::parse)?;
@@ -464,7 +801,62 @@ impl Reader<'_> {
                     Ok(RefusalError::EffectRefused { effect })
                 })
             }
-            _ => Err(WireError::WrongType { field: "error" }),
+            "group_not_offered" => Ok(RefusalError::GroupNotOffered {
+                group: name(fields, "group")?,
+            }),
+            "outside_region" => {
+                let node = required(fields, "region")?;
+                let notes = fields.each(node, "region", &mut |fields| {
+                    let from = fields.string("from")?;
+                    let first = fields.object("first", |fields| self.address(fields))?;
+                    let last = fields.object("last", |fields| self.address(fields))?;
+                    Ok(RegionNote {
+                        from,
+                        range: AddressRange { first, last },
+                    })
+                })?;
+                Ok(RefusalError::OutsideRegion(notes))
+            }
+            "image_unavailable" => fields.object("image", |fields| {
+                let from = fields.string("from")?;
+                let image = fields
+                    .opt("name")
+                    .map(|_| name(fields, "name"))
+                    .transpose()?;
+                Ok(RefusalError::ImageUnavailable {
+                    from,
+                    image,
+                    cause: fields.parsed("cause", ImageCause::parse)?,
+                })
+            }),
+            "identity_mismatch" => fields.object("identity", |fields| {
+                let check = fields.u32("check")?;
+                let field = name(fields, "field")?;
+                let expected = fields.req("expected")?;
+                let expected =
+                    fields.each(expected, "expected", &mut |fields| self.line_value(fields))?;
+                let got = fields.object("got", |fields| self.line_value(fields))?;
+                Ok(RefusalError::IdentityMismatch(Box::new(IdentityNote {
+                    check,
+                    field,
+                    expected,
+                    got,
+                })))
+            }),
+            _ => fields.object("identity", |fields| {
+                Ok(RefusalError::IdentityUnverified {
+                    check: fields.u32("check")?,
+                    cause: fields.parsed("cause", IdentityCause::parse)?,
+                })
+            }),
+        }
+    }
+
+    /// An address value: `{"value":"<decimal>","as":"address"}` (`hbs_record.md` 18.1).
+    fn address(&self, fields: &mut Fields<'_, '_>) -> Result<u64, WireError> {
+        match self.value_with_as(fields)? {
+            LineValue::Known(Value::Address(address)) => Ok(address),
+            _ => Err(WireError::WrongType { field: "as" }),
         }
     }
 
@@ -476,12 +868,12 @@ impl Reader<'_> {
             LimitRule::AboveMax => LimitRefusal::AboveMax(self.limit_note(fields)?),
             LimitRule::Negative => LimitRefusal::Negative {
                 limit_kind: name(fields, "limit_kind")?,
-                got: LineQuantity::Known(fields.object("got", |fields| self.quantity(fields))?),
+                got: fields.object("got", |fields| self.line_quantity(fields))?,
                 from: fields.string("from")?,
             },
             LimitRule::Incomparable => LimitRefusal::Incomparable {
                 limit_kind: name(fields, "limit_kind")?,
-                got: LineValue::Known(fields.object("got", |fields| self.value(fields))?),
+                got: fields.object("got", |fields| self.line_value(fields))?,
                 from: fields.string("from")?,
             },
         })
@@ -491,70 +883,114 @@ impl Reader<'_> {
         Ok(LineLimitNote {
             limit: fields.string("limit")?,
             limit_kind: name(fields, "limit_kind")?,
-            bound: LineQuantity::Known(fields.object("bound", |fields| self.quantity(fields))?),
-            got: LineQuantity::Known(fields.object("got", |fields| self.quantity(fields))?),
+            bound: fields.object("bound", |fields| self.line_quantity(fields))?,
+            got: fields.object("got", |fields| self.line_quantity(fields))?,
             from: fields.string("from")?,
         })
     }
 
-    /// The unit of the record's unit table with the symbol of the member `unit`. A symbol the
-    /// table does not hold is `WrongType` in this version: S2-N12 reads it as a value that
-    /// keeps its text (`hbs_record::UnknownUnit`, `hbs_wire.md` 8.1).
-    fn unit(&self, node: &Node<'_>) -> Result<Unit, WireError> {
-        let symbol = node.string("unit")?;
-        self.units
-            .lookup(&symbol)
-            .cloned()
-            .ok_or(WireError::WrongType { field: "unit" })
-    }
-
-    /// A decimal in its standard spelling only: the text [`Decimal`] writes for the number it
-    /// reads (`hbs_record.md` 4.1). Another spelling of a number (`+12`, `-0`, `-0.0`) would
-    /// be written back as other bytes with nothing in `unknown_fields`, so it is
-    /// [`WireError::WrongType`] like a text that is no number.
-    fn decimal(fields: &mut Fields<'_, '_>) -> Result<Decimal, WireError> {
-        let text = fields.string("value")?;
-        match Decimal::parse(&text) {
-            Ok(number) if number.to_string() == text => Ok(number),
-            _ => Err(WireError::WrongType { field: "value" }),
+    /// The quantity of `value` and the symbol `symbol`: in the unit of that symbol in the
+    /// record's unit table, or kept as written when the table does not hold the symbol
+    /// (`hbs_wire.md` 8.1). An empty symbol is no symbol.
+    fn quantity_of(&self, value: Decimal, symbol: String) -> Result<LineQuantity, WireError> {
+        if symbol.is_empty() {
+            return Err(WireError::WrongType { field: "unit" });
         }
+        Ok(match self.units.lookup(&symbol) {
+            Some(unit) => LineQuantity::Known(Quantity {
+                value,
+                unit: unit.clone(),
+            }),
+            None => LineQuantity::UnknownUnit(UnknownUnit { value, symbol }),
+        })
     }
 
     /// A quantity: `value` and `unit`, both required.
-    fn quantity(&self, fields: &mut Fields<'_, '_>) -> Result<Quantity, WireError> {
-        let value = Self::decimal(fields)?;
-        let unit = self.unit(fields.req("unit")?)?;
-        Ok(Quantity { value, unit })
+    fn line_quantity(&self, fields: &mut Fields<'_, '_>) -> Result<LineQuantity, WireError> {
+        let value = standard_decimal(fields, "value")?;
+        let symbol = fields.string("unit")?;
+        self.quantity_of(value, symbol)
     }
 
-    /// A value: a quantity when `unit` is there, a word when it is not.
-    fn value(&self, fields: &mut Fields<'_, '_>) -> Result<Value, WireError> {
+    /// A value: one with `as`, a quantity when `unit` is there, a word when neither is.
+    fn line_value(&self, fields: &mut Fields<'_, '_>) -> Result<LineValue, WireError> {
+        if fields.opt("as").is_some() {
+            return self.value_with_as(fields);
+        }
         match opt(fields, "unit")? {
             Some(unit) => {
-                let unit = self.unit(unit)?;
-                let value = Self::decimal(fields)?;
-                Ok(Value::Quantity(Quantity { value, unit }))
+                let symbol = unit.string("unit")?;
+                let value = standard_decimal(fields, "value")?;
+                Ok(match self.quantity_of(value, symbol)? {
+                    LineQuantity::Known(quantity) => LineValue::Known(Value::Quantity(quantity)),
+                    LineQuantity::UnknownUnit(kept) => LineValue::UnknownUnit(kept),
+                })
             }
             None => {
                 let word = fields.parsed("value", Name::new)?;
-                Ok(Value::Word(word))
+                Ok(LineValue::Known(Value::Word(word)))
+            }
+        }
+    }
+
+    /// A value with `as`, its number in the standard spelling (`hbs_record.md` 4.5). A value
+    /// with `as` has no `unit`. A unit value whose symbol the record's unit table does not hold
+    /// is kept as written (`LineValue::UnknownUnitValue`); an empty symbol names no unit.
+    fn value_with_as(&self, fields: &mut Fields<'_, '_>) -> Result<LineValue, WireError> {
+        let kind = fields.parsed("as", ValueKind::parse)?;
+        excluded(fields, "unit")?;
+        let node = fields.req("value")?;
+        let scalar = match node.kind {
+            Kind::String => Scalar::Text(node.string("value")?),
+            Kind::Bool(flag) => Scalar::Bool(flag),
+            _ => Scalar::Other,
+        };
+        match value::of_kind(kind, scalar, self.units, Grammar::Standard) {
+            Ok(value) => Ok(LineValue::Known(value)),
+            Err(KindFault::UnitUnknown(symbol)) if !symbol.is_empty() => {
+                Ok(LineValue::UnknownUnitValue { symbol })
+            }
+            Err(KindFault::NotOfKind | KindFault::UnitUnknown(_)) => {
+                Err(WireError::WrongType { field: "value" })
             }
         }
     }
 
     fn read(&self, fields: &mut Fields<'_, '_>) -> Result<ReadEvent, WireError> {
-        let step = match opt(fields, "step")? {
-            Some(node) => {
-                let path = fields.path_of("step");
-                Some(fields.open(node, "step", path, step_members)?)
-            }
-            None => None,
-        };
+        let step = opt_step(fields)?;
         let (role, reading) = joined(fields, "reading")?;
+        let args = match opt(fields, "args")? {
+            Some(node) => self.named_values(fields, node, "args")?,
+            None => Vec::new(),
+        };
         let cause = fields.parsed("cause", ReadCause::parse)?;
         let t = span(fields, "t")?;
         let clock = clock(fields, t.is_some())?;
-        let outcome = fields.parsed("outcome", LineOutcome::parse)?;
+        let outcome = fields.string("outcome")?;
+        if outcome == REFUSED {
+            // A refused read was not sent: no time, no values, no detail of the other side
+            // (`hbs_record.md` 18.1).
+            if t.is_some() {
+                return Err(WireError::WrongType { field: "t" });
+            }
+            excluded(fields, "values")?;
+            let refusal = self.refusal(fields)?;
+            return Ok(ReadEvent {
+                step,
+                role,
+                reading,
+                cause,
+                t,
+                clock,
+                outcome: ActionOutcome::Refused(refusal),
+                values: Vec::new(),
+                detail: None,
+                args,
+            });
+        }
+        let outcome =
+            LineOutcome::parse(&outcome).ok_or(WireError::WrongType { field: "outcome" })?;
+        not_refused(fields)?;
         let values = match opt(fields, "values")? {
             Some(_) if outcome != LineOutcome::Done => {
                 return Err(WireError::WrongType { field: "values" });
@@ -562,7 +998,7 @@ impl Reader<'_> {
             Some(node) => fields.named(node, "values", |key, fields| {
                 Ok(ReadValue {
                     field: Name::new(key).ok_or(WireError::WrongType { field: "values" })?,
-                    value: LineValue::Known(self.value(fields)?),
+                    value: self.line_value(fields)?,
                     origin: fields.parsed("origin", Origin::parse)?,
                     t: read_interval(fields.req("t")?, "t")?,
                     clock: fields.parsed("clock", ClockName::parse)?,
@@ -580,7 +1016,7 @@ impl Reader<'_> {
             outcome: ActionOutcome::Issued(outcome),
             values,
             detail: detail(fields)?,
-            args: Vec::new(),
+            args,
         })
     }
 
@@ -588,6 +1024,10 @@ impl Reader<'_> {
         let step = step(fields)?;
         let mode = fields.parsed("mode", Mode::parse)?;
         let window = span(fields, "window")?;
+        let hold = fields
+            .opt("hold")
+            .map(|node| node.u64("hold"))
+            .transpose()?;
         let evidence = opt(fields, "evidence")?
             .map(|node| read_interval(node, "evidence"))
             .transpose()?;
@@ -595,12 +1035,7 @@ impl Reader<'_> {
         let value = match opt(fields, "value")? {
             Some(node) => {
                 let path = fields.path_of("value");
-                Some(LineValue::Known(fields.open(
-                    node,
-                    "value",
-                    path,
-                    |fields| self.value(fields),
-                )?))
+                Some(fields.open(node, "value", path, |fields| self.line_value(fields))?)
             }
             None => None,
         };
@@ -612,6 +1047,10 @@ impl Reader<'_> {
             .transpose()?;
         let samples = fields.u32("samples")?;
         let gap = fields.opt("gap").map(|node| node.u64("gap")).transpose()?;
+        let through = fields
+            .opt("through")
+            .map(|node| node.u64("through").map(Nanos))
+            .transpose()?;
         let kind = fields.parsed("verdict", VerdictKind::parse)?;
         let reason = opt(fields, "reason")?
             .map(|node| node.string("reason"))
@@ -620,6 +1059,17 @@ impl Reader<'_> {
             Some(verdict) => verdict,
             None if reason.is_none() => return Err(WireError::Missing { field: "reason" }),
             None => return Err(WireError::WrongType { field: "reason" }),
+        };
+        let notes = match opt(fields, "notes")? {
+            Some(node) => node
+                .items("notes")?
+                .iter()
+                .map(|note| {
+                    VerdictNote::parse(&note.string("notes")?)
+                        .ok_or(WireError::WrongType { field: "notes" })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            None => Vec::new(),
         };
         Ok(VerdictEvent {
             step,
@@ -632,9 +1082,121 @@ impl Reader<'_> {
             samples,
             gap,
             verdict,
-            hold: None,
-            through: None,
-            notes: Vec::new(),
+            hold,
+            through,
+            notes,
         })
+    }
+
+    fn stream(&self, fields: &mut Fields<'_, '_>) -> Result<StreamEvent, WireError> {
+        let stream = stream_ref(fields)?;
+        let seq = fields.u64("seq")?;
+        let at = Nanos(fields.u64("at")?);
+        let clock = fields.parsed("clock", ClockName::parse)?;
+        let items = fields.objects("items", |fields| {
+            // An item the host did not understand is its text alone (`hbs_record.md` 4.2).
+            if fields.opt("raw").is_some() {
+                return Ok(StreamItemLine::Raw(fields.string("raw")?));
+            }
+            let t = read_interval(fields.req("t")?, "t")?;
+            let clock = fields.parsed("clock", ClockName::parse)?;
+            let origin = fields.parsed("origin", Origin::parse)?;
+            let data = fields.req("data")?;
+            let data = self.named_values(fields, data, "data")?;
+            Ok(StreamItemLine::Understood {
+                t,
+                clock,
+                origin,
+                data,
+            })
+        })?;
+        let understood = through(fields, "through")?;
+        let raw = through(fields, "through_raw")?;
+        let through = match (understood, raw) {
+            (Some(_), Some(_)) => {
+                return Err(WireError::WrongType {
+                    field: "through_raw",
+                });
+            }
+            (Some((ns, clock)), None) => Some(LineThrough::Understood {
+                ns,
+                clock: ClockName::parse(&clock).ok_or(WireError::WrongType { field: "through" })?,
+            }),
+            (None, Some((ns, clock))) => Some(LineThrough::Raw { ns, clock }),
+            (None, None) => None,
+        };
+        Ok(StreamEvent {
+            stream,
+            seq,
+            at,
+            clock,
+            items,
+            through,
+        })
+    }
+
+    fn binding(&self, fields: &mut Fields<'_, '_>) -> Result<LetEvent, WireError> {
+        let step = step(fields)?;
+        let name = name(fields, "name")?;
+        let (role, reading) = joined(fields, "reading")?;
+        let value = fields.object("value", |fields| self.line_value(fields))?;
+        let origin = fields.parsed("origin", Origin::parse)?;
+        let evidence = opt(fields, "evidence")?
+            .map(|node| read_interval(node, "evidence"))
+            .transpose()?;
+        let clock = clock(fields, evidence.is_some())?;
+        Ok(LetEvent {
+            step,
+            name,
+            role,
+            reading,
+            value,
+            origin,
+            evidence,
+            clock,
+        })
+    }
+}
+
+/// The members an error carries in a refused action or read (`hbs_record.md` 4.2, 18.1).
+const REFUSAL_MEMBERS: [&str; 7] = [
+    "refusal",
+    "precondition",
+    "detail",
+    "group",
+    "region",
+    "image",
+    "identity",
+];
+
+/// The member `key` of a refusal, which its error carries.
+fn required<'n, 'a>(
+    fields: &mut Fields<'n, 'a>,
+    key: &'static str,
+) -> Result<&'n Node<'a>, WireError> {
+    opt(fields, key)?.ok_or(WireError::Missing { field: key })
+}
+
+/// Fails when a line whose outcome is not `refused` holds what only a refusal carries: `error`
+/// and the members of the errors.
+fn not_refused(fields: &mut Fields<'_, '_>) -> Result<(), WireError> {
+    excluded(fields, "error")?;
+    REFUSAL_MEMBERS
+        .iter()
+        .filter(|member| **member != "detail")
+        .try_for_each(|member| excluded(fields, member))
+}
+
+/// A watermark of an `event` line: `[ns, clock text]`.
+fn through(
+    fields: &mut Fields<'_, '_>,
+    key: &'static str,
+) -> Result<Option<(Nanos, String)>, WireError> {
+    let Some(node) = fields.opt(key) else {
+        return Ok(None);
+    };
+    match node.items(key)? {
+        [ns, clock] => Ok(Some((Nanos(ns.u64(key)?), clock.string(key)?))),
+        _ => Err(WireError::WrongType { field: key }),
     }
 }

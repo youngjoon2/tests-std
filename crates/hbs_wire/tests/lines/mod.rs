@@ -13,10 +13,10 @@ use hbs_record::fixtures::{
     events_nothing, events_pass, events_peer_faults, events_sim_lost, line_variants,
 };
 use hbs_record::{
-    ActionEvent, ActionOutcome, Event, EventBody, LimitRefusal, LimitRule, LineOutcome, ReadEvent,
-    RefusalError,
+    ActionEvent, ActionOutcome, Event, EventBody, LimitRefusal, LimitRule, LineOutcome, LineValue,
+    ReadEvent, RefusalError, UnknownUnit,
 };
-use hbs_schema::fixtures::{name, volts};
+use hbs_schema::fixtures::{decimal, name, volts};
 use hbs_schema::{ClockName, Decimal, Detail, Quantity, ScopeSeg, Unit, UnitTable, Value};
 use hbs_wire::record::{decode_line, encode_line};
 use hbs_wire::{Received, WireError};
@@ -286,18 +286,31 @@ fn verb_and_reading_are_a_role_and_a_name_split_at_the_first_dot() {
     assert_eq!(error_of(&read), WireError::WrongType { field: "reading" });
 }
 
+/// The handover of W-2 (a) (S2-C decisions 31 item 11, `hbs_wire.md` 8.1): stage 1 refused a
+/// symbol outside the product table with `WrongType { field: "unit" }`; from S2-N12 a quantity
+/// whose symbol the table does not hold keeps its number and its symbol as written and is
+/// written back as the same bytes. The empty symbol is no symbol and is refused as before.
+/// Catches: a symbol outside the table read as a unit of it (a guess by letter case), refused,
+/// dropped, or written back as other bytes; the empty symbol read.
 #[test]
 fn a_value_is_a_quantity_of_the_product_table_or_a_word() {
     let set = pass_line(4);
     // A symbol outside the product table, or in another letter case.
-    for symbol in ["Volt", "v", "mV2", ""] {
+    for symbol in ["Volt", "v", "mV2"] {
         let line = set.replacen("\"unit\":\"V\"", &format!("\"unit\":\"{symbol}\""), 1);
+        let read = event(symbol, &line);
         assert_eq!(
-            error_of(&line),
-            WireError::WrongType { field: "unit" },
-            "{symbol:?}"
+            action_of(&read).args[0].1,
+            LineValue::UnknownUnit(UnknownUnit {
+                value: decimal(12, 0),
+                symbol: symbol.to_owned(),
+            }),
+            "{symbol}"
         );
+        assert_eq!(encoded(symbol, &read), line, "{symbol}");
     }
+    let line = set.replacen("\"unit\":\"V\"", "\"unit\":\"\"", 1);
+    assert_eq!(error_of(&line), WireError::WrongType { field: "unit" });
     for number in ["12.", "1e1", "+", "twelve"] {
         let line = set.replacen("\"12\"", &format!("\"{number}\""), 1);
         assert_eq!(
@@ -442,16 +455,28 @@ fn with_value(event: &Event, value: Value) -> Event {
     event
 }
 
+/// The handover of W-2 (a) (`hbs_record.md` 4.5, annex C 3.3.2: "`encode_line` stops refusing
+/// these types"): stage 1 refused an `Int`, `Bool` or `Text` value, which had no record
+/// spelling; from S2-N12 each is written with its `as` and read back as itself. A unit that is
+/// not the table's unit of its symbol is still refused.
+/// Catches: one of the three written without `as` (read back as a word or refused), with
+/// another kind, or not read back as itself; a forged unit written.
 #[test]
-fn an_int_bool_or_text_value_and_a_unit_outside_the_product_table_are_not_written() {
+fn an_int_bool_or_text_value_is_written_with_as_and_a_unit_outside_the_table_is_not() {
     let set = events_pass()[3].clone();
     assert!(!unencodable(&set));
-    for value in [
-        Value::Int(1),
-        Value::Bool(true),
-        Value::Text("12 V".to_owned()),
+    for (value, spelled) in [
+        (Value::Int(1), r#"{"value":"1","as":"int"}"#),
+        (Value::Bool(true), r#"{"value":true,"as":"bool"}"#),
+        (
+            Value::Text("12 V".to_owned()),
+            r#"{"value":"12 V","as":"text"}"#,
+        ),
     ] {
-        assert!(unencodable(&with_value(&set, value.clone())), "{value:?}");
+        let event = with_value(&set, value.clone());
+        let line = encoded("as", &event);
+        assert!(line.contains(&format!(":{spelled}")), "{line}");
+        assert_eq!(self::event("as", &line), event, "{value:?}");
     }
     // A unit with a product symbol but not the product's unit would read back as another.
     let forged = Quantity {
@@ -641,10 +666,12 @@ fn a_read_has_values_only_when_it_ended_done() {
         read.values.push(first);
     });
     assert!(unencodable(&twice));
-    // `refused` is the outcome of a refused action only.
+    // The handover of W-2 (a) (`hbs_record.md` 18.1): stage 1 took `refused` for the outcome
+    // of a refused action only; from S2-N12 a read refused by the guard is a line too, and it
+    // was not sent, so it has no time.
     assert_eq!(
         error_of(&line.replacen("\"outcome\":\"done\"", "\"outcome\":\"refused\"", 1)),
-        WireError::WrongType { field: "outcome" }
+        WireError::WrongType { field: "t" }
     );
 }
 
