@@ -343,6 +343,117 @@ fn product_units_of(dimension: Dimension) -> Vec<Unit> {
         .collect()
 }
 
+/// The rule of an absolute tolerance `center +- tolerance` of one dimension, whose number is
+/// not below zero: when it has bounds, the distance from the centre to each end is the
+/// tolerance, and the tolerance with its sign turned is refused rather than taken as its
+/// size.
+///
+/// The distance is looked at twice. In the unit of the centre, where the ends are, it is the
+/// tolerance converted to that unit (4.7 rules 1 and 5); that number is in range whenever the
+/// ends are. In the base unit, by `compare`, it is the same number, but there it may not be
+/// held: the number of the distance in the base unit is at the scale of the ends or above, and
+/// at that scale it may leave `i128` (4.4, `to_base`). That `Overflow` is taken only when the
+/// tolerance in the base unit, brought to the scale of the ends, leaves `i128` too.
+fn the_distance_to_each_end_is_the_tolerance(
+    center: &Quantity,
+    tolerance: &Quantity,
+) -> Result<(), TestCaseError> {
+    let Ok((low, high)) = bounds(center.clone(), tolerance.clone()) else {
+        return Ok(());
+    };
+    prop_assert_eq!(&low.unit, &center.unit);
+    prop_assert_eq!(&high.unit, &center.unit);
+    let Ok(amount) = tolerance.convert(&center.unit) else {
+        return Err(TestCaseError::fail(
+            "bounds without the tolerance in the unit of the centre",
+        ));
+    };
+    for (from, to) in [(center, &high), (&low, center)] {
+        let distance = Quantity {
+            value: difference(&to.value, &from.value),
+            unit: center.unit.clone(),
+        };
+        prop_assert_eq!(
+            distance.value.cmp_value(&amount.value),
+            Ordering::Equal,
+            "{} - {} in the unit of the centre",
+            to,
+            from
+        );
+        match distance.compare(tolerance) {
+            Ok(order) => {
+                prop_assert_eq!(order, Ordering::Equal, "{} against {}", distance, tolerance)
+            }
+            Err(QuantityError::Number(DecimalError::Overflow)) => {
+                let at_the_scale_of_the_ends = decimal(0, distance.value.scale());
+                prop_assert_eq!(
+                    tolerance
+                        .to_base()
+                        .map(|base| base.checked_add(&at_the_scale_of_the_ends)),
+                    Ok(Err(DecimalError::Overflow)),
+                    "{} against {}: an overflow the base number does not have",
+                    distance,
+                    tolerance
+                );
+            }
+            Err(error) => {
+                return Err(TestCaseError::fail(format!(
+                    "{distance} against {tolerance}: {error:?}"
+                )));
+            }
+        }
+    }
+    if tolerance.value.mantissa() == 0 {
+        prop_assert_eq!(&low, &high);
+    } else {
+        let negated = Quantity {
+            value: decimal(-tolerance.value.mantissa(), tolerance.value.scale()),
+            unit: tolerance.unit.clone(),
+        };
+        prop_assert_eq!(
+            bounds(center.clone(), negated),
+            Err(QuantityError::ToleranceBelowZero)
+        );
+    }
+    Ok(())
+}
+
+/// A case the property below once drew: 0 kHz, at scale 11, +- 1701411834604692318 GHz. The
+/// ends are the tolerance in kHz, 1701411834604692318000000 kHz, at the scale 11 of the
+/// centre. In the base unit the distance is 1701411834604692318000000000 Hz, and at the scale
+/// 11 of the ends its mantissa, 1701411834604692318 * 10^20, is above `i128::MAX`,
+/// 170141183460469231731687303715884105727: `compare` of the distance with the tolerance is
+/// an `Overflow`, which the rule takes, while in the unit of the centre the distance is the
+/// tolerance.
+#[test]
+fn an_absolute_tolerance_whose_distance_in_the_base_unit_leaves_the_range()
+-> Result<(), TestCaseError> {
+    let center = quantity(0, 11, "kHz");
+    let tolerance = quantity(1_701_411_834_604_692_318, 0, "GHz");
+    let end = 170_141_183_460_469_231_800_000_000_000_000_000;
+    let (low, high) = (quantity(-end, 11, "kHz"), quantity(end, 11, "kHz"));
+    assert_eq!(
+        bounds(center.clone(), tolerance.clone()),
+        Ok((low.clone(), high.clone()))
+    );
+    assert_eq!(
+        tolerance.convert(&unit("kHz")),
+        Ok(quantity(1_701_411_834_604_692_318_000_000, 0, "kHz"))
+    );
+    assert_eq!(
+        tolerance.to_base(),
+        Ok(decimal(1_701_411_834_604_692_318_000_000_000, 0))
+    );
+    // The centre is zero, so the distance to either end is the upper end.
+    assert_eq!(high.checked_sub(&center), Ok(high.clone()));
+    assert_eq!(center.checked_sub(&low), Ok(high.clone()));
+    assert_eq!(
+        high.compare(&tolerance),
+        Err(QuantityError::Number(DecimalError::Overflow))
+    );
+    the_distance_to_each_end_is_the_tolerance(&center, &tolerance)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
 
@@ -400,23 +511,7 @@ proptest! {
         let (center_unit, tolerance_unit) = units;
         let center = Quantity { value: center, unit: center_unit };
         let tolerance = Quantity { value: tolerance, unit: tolerance_unit };
-        if let Ok((low, high)) = bounds(center.clone(), tolerance.clone()) {
-            let distance = |from: &Quantity, to: &Quantity| match to.checked_sub(from) {
-                Ok(distance) => distance.compare(&tolerance),
-                Err(error) => panic!("{to} - {from}: {error:?}"),
-            };
-            prop_assert_eq!(distance(&center, &high), Ok(Ordering::Equal));
-            prop_assert_eq!(distance(&low, &center), Ok(Ordering::Equal));
-            if tolerance.value.mantissa() == 0 {
-                prop_assert_eq!(&low, &high);
-            } else {
-                let negated = Quantity {
-                    value: decimal(-tolerance.value.mantissa(), tolerance.value.scale()),
-                    unit: tolerance.unit.clone(),
-                };
-                prop_assert_eq!(bounds(center, negated), Err(QuantityError::ToleranceBelowZero));
-            }
-        }
+        the_distance_to_each_end_is_the_tolerance(&center, &tolerance)?;
     }
 
     /// A ratio of a centre that is not a temperature, of either sign, is the size of the
