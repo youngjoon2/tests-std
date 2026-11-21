@@ -14,7 +14,8 @@
 //! - `paths`: the system path windows of `폴더 열기` and `새 문서`, answered by the test
 //!   platform.
 //! - `restart`: a second application over the same app folders.
-//! - `status`: the three items (the rules of the notice log are `surface/notices.rs`).
+//! - `status`: the three items, the document item following the active tab (the rules of the
+//!   notice log are `surface/notices.rs`).
 //! - `commands`: the registered commands, their reasons, the menu.
 //! - `settings`: the settings window, `설정 파일 열기`, the look of the windows.
 //!
@@ -46,7 +47,7 @@ use hbs_ui::picker::Picker;
 use hbs_view_explorer::ExplorerFrame;
 use hbs_view_source::SourceViewFrame;
 use hbs_workspace::{DocumentEvent, DocumentId, DocumentSnapshot, NavTarget, UiStateEvent};
-use hbstudio::{AssemblyEvent, NoticeLevel};
+use hbstudio::{AssemblyEvent, NoticeLevel, StatusKind};
 
 use crate::support::{AppHarness, ScratchApp, WindowDriver};
 
@@ -96,6 +97,11 @@ pub(crate) fn active_title(h: &AppHarness) -> Option<String> {
         .into_iter()
         .find(|tab| tab.id == active)
         .map(|tab| tab.title.to_string())
+}
+
+/// The kinds of the document item's lines.
+pub(crate) fn document_kinds(h: &AppHarness) -> Vec<StatusKind> {
+    h.status().document.iter().map(|line| line.kind).collect()
 }
 
 /// The shell's overlay.

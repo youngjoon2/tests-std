@@ -5,13 +5,8 @@
 use gpui::TestAppContext;
 use hbstudio::{NoticeLevel, STATUS_SAVING, STATUS_UNSAVED, StatusKind, save_error_text};
 
-use super::{launch, notices, open, open_project, press, snapshot, titles};
-use crate::support::{AppHarness, ScratchApp};
-
-/// The kinds of the document item's lines.
-fn document_kinds(h: &AppHarness) -> Vec<StatusKind> {
-    h.status().document.iter().map(|line| line.kind).collect()
-}
+use super::{document_kinds, launch, notices, open, open_project, press, snapshot, titles};
+use crate::support::ScratchApp;
 
 /// Catches a typed edit that does not mark the tab or the document item, a save that does not
 /// show `저장 중` while it runs or still shows something when it ended, and bytes on disk that
