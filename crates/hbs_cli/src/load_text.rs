@@ -658,6 +658,12 @@ mod tests {
                 "image-outside-regions",
                 "app",
             ),
+            (PreflightKind::ImageNoSegments, "image-no-segments", "app"),
+            (
+                PreflightKind::IdentifyUnbound,
+                "identify-unbound",
+                "identify.check[1]",
+            ),
             (PreflightKind::RoleNotWired, "role-not-wired", "main"),
             (
                 PreflightKind::DriverTypeMismatch,

@@ -2,10 +2,11 @@
 //! CHK-3; description document, section 6).
 
 use hbs_bench::{Bench, Device, DutProfile, SimModel, wires_for};
-use hbs_catalog::{DeviceType, PackState, ReadingClass, Registry, Twin};
+use hbs_catalog::{DeviceType, PackState, ReadingClass, Registry, SafeLookup, Twin};
 use hbs_schema::{AddressRange, Digest, Name, Value, ValueType};
 use hbs_script::Operand;
 
+use crate::identity::{IdentityCheck, identity_check, needs_identity};
 use crate::node::{
     Invoke, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStart, PlanValue,
     PlanWindow, WindowEntry,
@@ -110,6 +111,16 @@ pub enum PreflightKind {
     ImageDigestMismatch,
     /// A segment of an image the plan loads lies outside the role's `flash_regions`.
     ImageOutsideRegions,
+    /// An image the plan loads was read and has no segment: nothing shows that what the load
+    /// writes lies inside the role's `flash_regions`, so the region check does not pass
+    /// (fail-closed, `hbs_engine.md` 16.11 step 5).
+    ImageNoSegments,
+    /// A condition of the profile's `[identify]` does not bind to the plan by the engine's rule
+    /// (`hbs_engine.md` 16.11 "조건의 묶음", [`identity_check`]) while a line of the plan makes
+    /// a call the guard reads the identity before ([`needs_identity`]): a parameter the
+    /// reading does not declare, a value that does not bind, an event reading, a role the plan
+    /// does not bind. The subject is the condition's place, `identify.check[<n>]` from 1.
+    IdentifyUnbound,
     /// Bench: a role of the plan has no wire.
     RoleNotWired,
     /// Bench: the wired driver does not implement the role's type.
@@ -138,6 +149,8 @@ impl PreflightKind {
             PreflightKind::ImageUnreadable => "image-unreadable",
             PreflightKind::ImageDigestMismatch => "image-digest-mismatch",
             PreflightKind::ImageOutsideRegions => "image-outside-regions",
+            PreflightKind::ImageNoSegments => "image-no-segments",
+            PreflightKind::IdentifyUnbound => "identify-unbound",
             PreflightKind::RoleNotWired => "role-not-wired",
             PreflightKind::DriverTypeMismatch => "driver-type-mismatch",
             PreflightKind::GroupNotOffered => "group-not-offered",
@@ -151,23 +164,29 @@ impl PreflightKind {
 /// and reads no file: every fact comes in `input`.
 ///
 /// - A simulated target: every role's type has a twin, and every member a line of the plan
-///   uses (a verb, a level reading, a stream) or the engine calls for a role (the safe verb
-///   and its confirming reading, the `requires_fresh` and `confirmed_by` readings of the verbs
-///   the lines use, the readings of the profile's `[identify]`) has a twin entry, else
-///   `CannotSimulate` with `role.member` (no partly simulated run). An event reading has no
-///   entry to need (its items come from the twin's and the model's `emit`), and a derived
-///   reading is the engine's. A condition of the simulation model that reads an event is
-///   `CannotSimulate` with `role.reading` (the world would refuse it, S2-C decisions 31 item
-///   1). No model is the note `DutModelMissing`.
+///   uses (a verb, a level reading, a stream) or the engine calls for a role by itself has a
+///   twin entry, else `CannotSimulate` with `role.member` (no partly simulated run). What the
+///   engine calls by itself is exactly: the safe verb and its confirming reading (the end
+///   safing), the `requires_fresh` readings of the verbs the lines use, the `requires_fresh`
+///   readings of a role's safe verb when a line takes a holding the scope's end releases with
+///   it (H2), and the readings of the profile's `[identify]` conditions when a line makes a
+///   call the guard reads the identity before ([`needs_identity`]). Not a verb's
+///   `confirmed_by`: that is the planner's `stimulus-unconfirmed`, and the engine does not
+///   read it. An event reading has no entry to need (its items come from the twin's and the
+///   model's `emit`), and a derived reading is the engine's. A condition of the simulation
+///   model that reads an event is `CannotSimulate` with `role.reading` (the world would
+///   refuse it, S2-C decisions 31 item 1). No model is the note `DutModelMissing`.
 /// - A bench: every role has a wire to a device of the bench (`RoleNotWired`), whose driver a
 ///   selected pack declares and implements the role's type (`DriverTypeMismatch`), whose pack
 ///   is enabled (`DriverNotEnabled`) and whose groups cover the role's `needs`
 ///   (`GroupNotOffered`).
-/// - Either target: every image a line loads by `$dut.image.<name>` has a fact that is
-///   `Present` (`ImageMissing`, `ImageUnreadable`; no fact given is `ImageUnreadable`), with
-///   the digest the profile pins (`ImageDigestMismatch`) and segments inside the role's
-///   `flash_regions` (`ImageOutsideRegions`). An image written as a path has no fact of the
-///   profile: `ImageUnreadable` on its line.
+/// - Either target: when a line makes a call the guard reads the identity before, every
+///   condition of the profile's `[identify]` binds ([`identity_refusals`], `IdentifyUnbound`).
+///   Every image a line loads by `$dut.image.<name>` has a fact that is `Present`
+///   (`ImageMissing`, `ImageUnreadable`; no fact given is `ImageUnreadable`), with the digest
+///   the profile pins (`ImageDigestMismatch`), at least one segment (`ImageNoSegments`) and
+///   every segment inside the role's `flash_regions` (`ImageOutsideRegions`). An image written
+///   as a path has no fact of the profile: `ImageUnreadable` on its line.
 ///
 /// Each refusal is said once, in the order of the roles and then of the lines. `selected` is
 /// the tests the selection chooses ([`Selection`]), skipped ones included.
@@ -188,6 +207,7 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
         }
         PreflightTarget::Bench(bench) => bench_wiring(plan.plan(), input, bench, &mut found),
     }
+    identity(plan.plan(), input.registry, input.dut, &lines, &mut found);
     images(plan.plan(), input, &lines, &mut found);
     Preflight {
         refusals: found.refusals,
@@ -316,6 +336,7 @@ fn type_of<'r>(input: &PreflightInput<'r>, role: &PlanRole) -> Option<&'r Device
 /// The simulated target's members (6.2, the first item).
 fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: &mut Found) {
     // Each role's type and what the engine calls for the role by itself.
+    let checks = identity_checks(plan, input.registry, input.dut, lines);
     let mut twins: Vec<(&Name, &DeviceType, &Twin)> = Vec::new();
     for role in plan.roles() {
         let twin = type_of(input, role).and_then(|kind| Some((kind, kind.twin.as_ref()?)));
@@ -334,16 +355,8 @@ fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: 
                 reading_entry(&role.role, kind, twin, &reading.reading, None, found);
             }
         }
-        for condition in &input.dut.identify {
-            if let Operand::Reading {
-                role: named,
-                reading,
-                ..
-            } = &condition.left
-                && named.value == role.role
-            {
-                reading_entry(&role.role, kind, twin, &reading.value, None, found);
-            }
+        for check in checks.iter().filter(|check| check.role == role.role) {
+            reading_entry(&role.role, kind, twin, &check.reading, None, found);
         }
     }
     let twin_of = |role: &Name| {
@@ -357,8 +370,26 @@ fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: 
             continue;
         };
         verb_entry(&invoke.role, twin, &invoke.verb, Some(*at), found);
-        if let Some(verb) = kind.verb(&invoke.verb) {
-            for name in verb.requires_fresh.iter().chain(&verb.confirmed_by) {
+        let Some(verb) = kind.verb(&invoke.verb) else {
+            continue;
+        };
+        for name in &verb.requires_fresh {
+            reading_entry(&invoke.role, kind, twin, name, None, found);
+        }
+        // A verb of a state pair that is not the role's safe verb takes a holding; the scope's
+        // end releases it with the safe verb through the guard, which reads that verb's
+        // `requires_fresh` readings first (`hbs_engine.md` 16.10 H2).
+        let position = plan
+            .roles()
+            .iter()
+            .find(|planned| planned.role == invoke.role)
+            .and_then(|planned| planned.position.as_ref());
+        if let SafeLookup::Reach(state) = kind.safe_for(position)
+            && verb.pair.is_some()
+            && verb.name != state.verb
+            && let Some(safe) = kind.verb(&state.verb)
+        {
+            for name in &safe.requires_fresh {
                 reading_entry(&invoke.role, kind, twin, name, None, found);
             }
         }
@@ -506,6 +537,66 @@ fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &
     }
 }
 
+/// Whether a line of the plan makes a call the guard reads the identity before.
+fn reads_identity(plan: &Plan, registry: &Registry, lines: &Lines<'_>) -> bool {
+    lines
+        .invokes
+        .iter()
+        .any(|(invoke, _)| needs_identity(plan, registry, invoke))
+}
+
+/// The conditions of `[identify]` that bind, when a line makes a call the guard reads the
+/// identity before; none otherwise (the engine reads them only then).
+fn identity_checks(
+    plan: &Plan,
+    registry: &Registry,
+    dut: &DutProfile,
+    lines: &Lines<'_>,
+) -> Vec<IdentityCheck> {
+    if !reads_identity(plan, registry, lines) {
+        return Vec::new();
+    }
+    dut.identify
+        .iter()
+        .filter_map(|condition| identity_check(condition, plan, registry))
+        .collect()
+}
+
+/// `IdentifyUnbound` for each condition of `[identify]` that does not bind, when a line makes
+/// a call the guard reads the identity before (6.2, either target).
+fn identity(
+    plan: &Plan,
+    registry: &Registry,
+    dut: &DutProfile,
+    lines: &Lines<'_>,
+    found: &mut Found,
+) {
+    if !reads_identity(plan, registry, lines) {
+        return;
+    }
+    for (index, condition) in dut.identify.iter().enumerate() {
+        if identity_check(condition, plan, registry).is_none() {
+            found.refuse(
+                PreflightKind::IdentifyUnbound,
+                None,
+                format!("identify.check[{}]", index + 1),
+            );
+        }
+    }
+}
+
+/// The refusals `IdentifyUnbound` of `plan` with these declarations (6.2): one per condition of
+/// `dut`'s `[identify]` that does not bind ([`identity_check`]), in the profile's order, when a
+/// line of the plan makes a call the guard reads the identity before ([`needs_identity`]); none
+/// otherwise. [`preflight`] gives the same refusals for a runnable plan. `hbs check` and `hbs
+/// plan` ask this of the plan they built, which need not be runnable, so that the profile's
+/// fault is shown before a run (`hbs_cli.md` 20.5, 20.6).
+pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> Vec<Refusal> {
+    let mut found = Found::default();
+    identity(plan, registry, dut, &Lines::of(plan), &mut found);
+    found.refusals
+}
+
 /// The images the lines load (6.2, the image sentence).
 fn images(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: &mut Found) {
     for (invoke, at) in &lines.invokes {
@@ -579,7 +670,11 @@ fn image_fact(input: &PreflightInput<'_>, role: &Name, image: &Name, found: &mut
                     .iter()
                     .any(|region| region.first <= segment.first && segment.last <= region.last)
             });
-            if !inside {
+            // An image without a segment shows nothing inside: the check does not pass by
+            // having nothing to look at (fail-closed).
+            if segments.is_empty() {
+                found.refuse(PreflightKind::ImageNoSegments, None, subject);
+            } else if !inside {
                 found.refuse(PreflightKind::ImageOutsideRegions, None, subject);
             }
         }

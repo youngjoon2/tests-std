@@ -18,6 +18,7 @@ mod closure;
 mod complete;
 mod expand;
 mod head;
+mod identity;
 mod input;
 mod kind;
 mod limits;
@@ -42,6 +43,7 @@ pub use closure::{
 pub use complete::{
     COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion, CompletionInput, complete,
 };
+pub use identity::{IdentityCheck, identity_check, needs_identity};
 pub use input::{DutInput, ImportTarget, Listed, PlanInput, SourceFile};
 pub use kind::PlanKind;
 pub use limits::{MAX_EACH_VALUES, MAX_LOOP_DEPTH, MAX_PLAN_NODES, MAX_REPEAT};
@@ -53,6 +55,6 @@ pub use node::{
 pub use plan::{FileScope, Plan, PlanRole, PlanSafe, PlanTest, RoleSafe, RunnablePlan, SourceMap};
 pub use preflight::{
     ImageFact, ImageState, Preflight, PreflightInput, PreflightKind, PreflightTarget, Refusal,
-    Selection, preflight,
+    Selection, identity_refusals, preflight,
 };
 pub use render::render;

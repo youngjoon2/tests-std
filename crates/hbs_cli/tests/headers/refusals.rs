@@ -306,3 +306,48 @@ fn the_selection_is_written_as_given() {
     assert_eq!(tests, 2);
     fs::remove_dir_all(root.parent().unwrap()).unwrap();
 }
+
+/// E2e-1 of the stage-wide review (`hbs_plan.md` 6.2, `hbs_engine.md` 16.11 "조건의 묶음"):
+/// `ecu_a`'s `[identify]` condition with a parameter `read32` does not declare (`adr`), and
+/// `s2_flash`'s `destructive` load. Preflight binds the condition by the engine's rule and
+/// refuses the run before anything is launched (the install has no simulator):
+/// `identify-unbound` about the condition's place, without a place in a test file, exit 2, the
+/// line of 20.9. Slips: the run launched and stopped by the engine as an internal fault (exit
+/// 4), another kind or subject, a place made up.
+#[test]
+fn an_identify_condition_that_does_not_bind_refuses_the_run_before_the_simulator() {
+    let case = Case::new("cli-refusal-identify");
+    let dut = case.project.join("duts").join("ecu_a.dut.toml");
+    let text = fs::read_to_string(&dut).unwrap();
+    assert_eq!(text.matches("probe.read32 addr=").count(), 1);
+    fs::write(
+        &dut,
+        text.replace("probe.read32 addr=", "probe.read32 adr="),
+    )
+    .unwrap();
+    let test = case.project.join("tests").join("s2_flash.hbt");
+    let (code, out, err, events) = case.run(&test);
+    assert_eq!(code, ExitCode::Errored, "{err:?}");
+    assert_eq!(out.len(), 1, "only the folder line: {out:?}");
+    assert_eq!(
+        events,
+        [
+            EventBody::Refused(Refused {
+                stage: RefusalStage::Preflight,
+                diagnostics: Vec::new(),
+                preflight: vec![PreflightRefusal {
+                    kind: "identify-unbound".to_owned(),
+                    subject: "identify.check[1]".to_owned(),
+                    place: None,
+                }],
+            }),
+            EventBody::Tail,
+        ]
+    );
+    assert_eq!(
+        err.last().map(String::as_str),
+        Some("hbs: [사전 점검] identify-unbound: identify.check[1]"),
+        "{err:?}"
+    );
+    case.remove();
+}

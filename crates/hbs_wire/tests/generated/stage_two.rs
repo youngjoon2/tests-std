@@ -359,6 +359,7 @@ fn any_refusal(g: &mut Gen) -> RefusalError {
                 ImageCause::NoEntry,
                 ImageCause::Missing,
                 ImageCause::Unreadable,
+                ImageCause::NoSegments,
             ]),
         },
         7 => RefusalError::IdentityMismatch(Box::new(IdentityNote {

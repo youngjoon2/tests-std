@@ -272,6 +272,14 @@ fn every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back(
                 .to_owned(),
         ),
         (
+            RefusalError::ImageUnavailable {
+                from: "arg:image".to_owned(),
+                image: Some(name("app")),
+                cause: ImageCause::NoSegments,
+            },
+            r#""error":"image_unavailable","image":{"from":"arg:image","name":"app","cause":"no_segments"}"#.to_owned(),
+        ),
+        (
             RefusalError::IdentityMismatch(Box::new(IdentityNote {
                 check: 2,
                 field: name("read32"),

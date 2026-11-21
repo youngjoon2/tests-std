@@ -9,7 +9,7 @@
 
 use hbs_bench::UnguardedRef;
 use hbs_catalog::fixtures::std_registry;
-use hbs_catalog::{DeviceType, Param, Registry};
+use hbs_catalog::{DeviceType, EffectDecl, Param, Registry};
 use hbs_engine::{CallReply, Input, roles_to_open};
 use hbs_plan::{ImageFact, ImageState};
 use hbs_record::{
@@ -17,7 +17,7 @@ use hbs_record::{
     LineOutcome, LineValue, RefusalError, RegionNote, StreamRef, SubscribeEvent, UnfitArg,
 };
 use hbs_schema::fixtures::{digest, name, volts};
-use hbs_schema::{AddressRange, Nanos, Origin, Rating, TimeSpan, Value, ValueType};
+use hbs_schema::{AddressRange, EffectClass, Nanos, Origin, Rating, TimeSpan, Value, ValueType};
 
 use super::{Case, assert_lines, between};
 use crate::harness::{Asked, Hooked, detail, observed};
@@ -805,4 +805,208 @@ test Power
         part[1].starts_with("action probe.write32(addr=0x8000000,value=1) file/test:1 "),
         "{lines:#?}"
     );
+}
+
+/// The image `app` of `ecu_a` as the run's fact: read, with no segment (an Intel HEX of an end
+/// record only, an ELF without a loadable segment of file size above zero).
+fn without_segments() -> Vec<ImageFact> {
+    vec![ImageFact {
+        name: name("app"),
+        state: ImageState::Present {
+            digest: digest('a'),
+            segments: Vec::new(),
+        },
+    }]
+}
+
+/// The engine's profile with no flash region on any role (the plan was built with them).
+fn regionless(dut: &mut hbs_bench::DutProfile) {
+    for role in &mut dut.roles {
+        role.flash_regions.clear();
+    }
+}
+
+/// Safety-1 of the stage-wide review (section 16.11 step 5): an image that was read and has no
+/// segment does not pass the region check by having nothing to hold. Its load is refused
+/// `image_unavailable` with the cause `no_segments`, on a role with flash regions and on one
+/// without, before the identity is read; on a role without regions an image with a segment is
+/// `outside_region`. Mutations caught: the segments' loop over none taken as inside (the load
+/// sent after the identity read), the refusal after the identity read, a role without regions
+/// let through.
+#[test]
+fn an_image_without_a_segment_is_refused_whatever_the_regions() {
+    let no_segments = Some(RefusalError::ImageUnavailable {
+        from: "arg:image".to_owned(),
+        image: Some(name("app")),
+        cause: ImageCause::NoSegments,
+    });
+    let run = Case::ecu(&[FLASH]).images(without_segments()).run();
+    assert_eq!(refusal(&run.lines), no_segments);
+    assert!(
+        !called(&run, "load") && !called(&run, "read32"),
+        "{:?}",
+        run.members()
+    );
+    let run = Case::ecu(&[FLASH])
+        .images(without_segments())
+        .engine_dut(regionless)
+        .run();
+    assert_eq!(refusal(&run.lines), no_segments);
+    assert!(
+        !called(&run, "load") && !called(&run, "read32"),
+        "{:?}",
+        run.members()
+    );
+    let run = Case::ecu(&[FLASH])
+        .images(present())
+        .engine_dut(regionless)
+        .run();
+    assert_eq!(
+        refusal(&run.lines),
+        Some(RefusalError::OutsideRegion(vec![RegionNote {
+            from: "arg:image".to_owned(),
+            range: AddressRange {
+                first: 0x0800_0000,
+                last: 0x0800_0fff,
+            },
+        }]))
+    );
+    assert!(!called(&run, "load"), "{:?}", run.members());
+}
+
+/// The std registry with `supply@1`'s safe verb `off` made `destructive`: a pack may declare
+/// that (the decoder does not hold a safe verb's class), and the std pack does not.
+fn destructive_off() -> Registry {
+    std_with(|types| {
+        for kind in types
+            .iter_mut()
+            .filter(|kind| kind.id.name.as_str() == "supply")
+        {
+            for verb in kind
+                .verbs
+                .iter_mut()
+                .filter(|verb| verb.name.as_str() == "off")
+            {
+                verb.effect = EffectDecl::Always(EffectClass::Destructive);
+            }
+        }
+    })
+}
+
+/// A test whose only call the identity is read before is the release of the holding `main.on`
+/// takes: no line of the plan is `destructive`.
+const POWER: &str = "\
+uses supply main
+uses debugger probe
+
+test Power
+  main.set voltage=12V limit=2A
+  main.on
+";
+
+/// `POWER` with `off` destructive.
+fn power(text: &str) -> Case {
+    let mut case = Case::ecu(&[text]);
+    case.registry = destructive_off();
+    case
+}
+
+/// The place of the first line that starts with `start`.
+fn place(lines: &[String], start: &str) -> Option<usize> {
+    lines.iter().position(|line| line.starts_with(start))
+}
+
+/// Safety-2 of the stage-wide review (section 16.11 step 7, H2, HB-21): a release whose safe
+/// verb is `destructive` reads the identity before it, though no line of the plan is
+/// destructive; the fit binds the conditions for it, and the roles they read are opened when
+/// only a test the selection left out uses them. Mutations caught: the conditions bound only
+/// for a destructive line (no identity read before the release, the guard then answering on no
+/// condition), the identity roles opened only for a destructive line.
+#[test]
+fn a_destructive_release_reads_the_identity_first() {
+    let lines = power(POWER).lines();
+    let read = place(
+        &lines,
+        "read probe.read32(addr=0x1FFF0000,mask=4294967295) identity ",
+    );
+    let off = place(&lines, "action main.off file/test:1 done");
+    assert!(
+        matches!((read, off), (Some(read), Some(off)) if read < off),
+        "{lines:#?}"
+    );
+    assert!(
+        lines.contains(&"action main.off file/test:1 done @0 release".to_owned()),
+        "{lines:#?}"
+    );
+    let text = format!("{POWER}\ntest Halt\n  probe.halt\n");
+    let selected = power(&text).selected(vec![0]);
+    assert_eq!(
+        roles_to_open(&selected.plan(), &selected.registry, &selected.dut),
+        Ok(vec![name("main"), name("probe")])
+    );
+}
+
+/// Safety-2 of the stage-wide review (section 16.11 step 7): an identity mismatch read before
+/// a `destructive` release stops the run as any mismatch does: the release is refused
+/// `identity_mismatch`, the fault follows, the test is left `stopped_on_error`, and the end
+/// safing comes next; the safe verb is not called. Mutations caught: the mismatch of a release
+/// dropped (the run going on as after a refused release: the test `ran_to_end`, no stop).
+#[test]
+fn an_identity_mismatch_before_a_release_stops_the_run() {
+    let run = power(POWER)
+        .hook(answer_read(
+            "read32",
+            int("read32", 0xDEAD, Origin::Measured),
+        ))
+        .run();
+    let lines: Vec<String> = run.lines.iter().map(super::describe).collect();
+    let part = between(&lines, "action main.off", "safe main");
+    let expected = [
+        "action main.off file/test:1 refused:identity_mismatch release",
+        "fault identity_mismatch",
+        "leave test file/test:1 stopped_on_error @0",
+        "safe main done",
+    ];
+    assert_lines(&part, &expected);
+    assert!(!called(&run, "off"), "{:?}", run.members());
+}
+
+/// E2e-1 of the stage-wide review (section 16.11 "조건의 묶음"): `Engine::new` binds the
+/// conditions of `[identify]` by the planner's rule, so a condition preflight refuses
+/// (`hbs_plan::identity_refusals`) is the one the engine does not take, and one preflight
+/// passes the engine takes: a parameter the reading does not declare, an event reading, a role
+/// the plan does not bind. Mutations caught: the engine binding by another rule than
+/// preflight's (a condition preflight passes refused, or the reverse).
+#[test]
+fn the_engine_binds_the_identity_by_the_rule_preflight_holds() {
+    let cases = [
+        ("probe.read32 adr=0x1FFF0000 == 0xEC0A0001", Some("probe")),
+        ("main.trip == ocp", Some("main")),
+        ("uart.state == open", Some("uart")),
+        ("probe.read32 addr=0x1FFF0000 == 0xEC0A0001", None),
+    ];
+    for (text, refused) in cases {
+        let condition = match hbs_script::parse_condition(text) {
+            Ok(condition) => condition,
+            Err(error) => panic!("{text}: {error:?}"),
+        };
+        let case = flash().dut(|dut| dut.identify = vec![condition]);
+        let plan = case.plan();
+        let preflight = hbs_plan::identity_refusals(plan.plan(), &case.registry, &case.dut);
+        let engine = super::answer(plan, case.registry.clone(), case.dut.clone());
+        match refused {
+            Some(role) => {
+                assert_eq!(preflight.len(), 1, "{text}");
+                assert_eq!(
+                    engine,
+                    Err(hbs_engine::EngineError::ContextMismatch { role: name(role) }),
+                    "{text}"
+                );
+            }
+            None => {
+                assert!(preflight.is_empty(), "{text}: {preflight:?}");
+                assert_eq!(engine, Ok(()), "{text}");
+            }
+        }
+    }
 }

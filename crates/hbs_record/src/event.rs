@@ -678,12 +678,18 @@ pub enum ImageCause {
     Missing,
     /// The entry's file could not be read, or is of a form the reader does not take.
     Unreadable,
+    /// The entry's file was read and has no segment (an Intel HEX of an end record only, an
+    /// ELF without a loadable segment of file size above zero): no segment shows that what
+    /// the call writes lies inside a flash region, so the region check does not pass
+    /// (fail-closed, `hbs_engine.md` 16.11 step 5).
+    NoSegments,
 }
 
 spellings!(ImageCause {
     NoEntry => "no_entry",
     Missing => "missing",
     Unreadable => "unreadable",
+    NoSegments => "no_segments",
 });
 
 /// What an identity check expected and what it read.

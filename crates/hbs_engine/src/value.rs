@@ -1,6 +1,8 @@
 //! The values a run sends and holds against: a plan value resolved at the moment a line runs,
 //! the names the run fills (`let` and loop variables), and the values of a condition the
-//! profile writes (`[identify]`), bound to the declared type of what they meet.
+//! type writes (the confirmation of its safe state), bound to the declared type of what they
+//! meet. A condition of the profile's `[identify]` is bound by the planner's rule
+//! (`hbs_plan::identity_check`, description document section 16.11).
 //!
 //! A plan value is written (`Literal`), read from the profile (`Dut`), a declared default the
 //! binding filled (`Default`), or a name the run fills (`Slot`, description document section
@@ -217,7 +219,7 @@ pub(crate) fn resolve_test(test: &PlanTestExpr, slots: &Slots) -> Result<(Test, 
 const TRUE: &str = "true";
 const FALSE: &str = "false";
 
-/// A value a profile wrote (an argument or an operand of an `[identify]` condition), bound to
+/// A value a declaration wrote (an operand of the condition that confirms a safe state), bound to
 /// the declared type of what it meets, as the plan's binding binds a written value: a quantity
 /// of the table with the declared dimension, a word of the enumeration, an integer, a truth
 /// value, a text, an address. `None` when it does not bind (description document, section 16.11

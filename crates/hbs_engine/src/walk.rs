@@ -886,8 +886,10 @@ pub(crate) fn step(
             Ok(Stepped::On)
         }
         FileAt::Release(releasing, inside) => {
-            if release_step(run, cx, releasing, handles, out)? {
-                return Ok(Stepped::On);
+            match release_step(run, cx, releasing, handles, out)? {
+                Released::On => return Ok(Stepped::On),
+                Released::Mismatch => return Ok(mismatched(cx, walk, run.now, out)),
+                Released::Over => {}
             }
             if *inside {
                 let step = releasing.step.clone();
@@ -1108,11 +1110,11 @@ fn test_step(
                 });
             }
         }
-        TestAt::Release(releasing) => {
-            if !release_step(run, cx, releasing, handles, out)? {
-                test.at = TestAt::Leave;
-            }
-        }
+        TestAt::Release(releasing) => match release_step(run, cx, releasing, handles, out)? {
+            Released::On => {}
+            Released::Over => test.at = TestAt::Leave,
+            Released::Mismatch => return Ok(TestStepped::Mismatch),
+        },
         TestAt::Leave => {
             let flow = match test.stop {
                 None | Some(Stop::StepFailure) => Flow::RanToEnd,
@@ -3697,7 +3699,10 @@ fn identify(
     else {
         return Err(lost_place());
     };
-    match guard::identity(checks, &reads) {
+    match guard::identity(cx.dut.identify.len(), checks, &reads) {
+        // The fit bound no condition for this call: nothing shows the identity, and the
+        // plan does not fit the declarations (fail-closed; `Engine::new` refuses such a plan).
+        Identity::Unbound => Err(mismatch(&action.line.role)),
         Identity::Verified => {
             run.identified = true;
             action.state = Acting::Admitted(admitted.verified());
@@ -4261,35 +4266,47 @@ fn judge_message(
 
 // ----- releases (H2) -----
 
-/// The next release of the scope's holdings and handles, newest first. `false` when none is
-/// left.
+/// What a step of a scope's releases did.
+enum Released {
+    /// A release is outstanding or the next one is due.
+    On,
+    /// Nothing of the scope is left to release.
+    Over,
+    /// The identity read before a `destructive` release did not match (section 16.11 step 7):
+    /// the refused action and the fault are written, and the run stops as for any mismatch.
+    Mismatch,
+}
+
+/// The next release of the scope's holdings and handles, newest first.
 fn release_step(
     run: &mut Run,
     cx: &Context,
     releasing: &mut Releasing,
     handles: &mut [(SlotId, HandleState)],
     out: &mut Vec<Effect>,
-) -> Result<bool, EngineError> {
+) -> Result<Released, EngineError> {
     if let Some(mut action) = releasing.action.take() {
         match action_step(run, cx, &mut action, releasing.owner, out)? {
             Progress::Waiting | Progress::Again => releasing.action = Some(action),
             // A refused release is a cleanup failure; the next release follows.
-            Progress::Refused | Progress::Mismatch => {}
+            Progress::Refused => {}
+            // Another board: nothing but the end safing goes to it (section 16.11 step 7).
+            Progress::Mismatch => return Ok(Released::Mismatch),
         }
-        return Ok(true);
+        return Ok(Released::On);
     }
     let Some(index) = run
         .held
         .iter()
         .rposition(|held| held.owner == releasing.owner)
     else {
-        return Ok(false);
+        return Ok(Released::Over);
     };
     let held = run.held.remove(index);
     match held.what {
         Holding::Pair { role, .. } => {
             let SafeFit::Reach { verb, .. } = &cx.role(&role)?.safe else {
-                return Ok(true);
+                return Ok(Released::On);
             };
             let ask = cx.ask(&run.opened, &role)?;
             let declared = ask.kind.verb(verb).ok_or_else(|| mismatch(&role))?;
@@ -4333,5 +4350,5 @@ fn release_step(
             }
         }
     }
-    Ok(true)
+    Ok(Released::On)
 }

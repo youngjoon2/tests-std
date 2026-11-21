@@ -86,6 +86,8 @@ fn every_preflight_kind_has_its_spelling() {
         (PreflightKind::ImageUnreadable, "image-unreadable"),
         (PreflightKind::ImageDigestMismatch, "image-digest-mismatch"),
         (PreflightKind::ImageOutsideRegions, "image-outside-regions"),
+        (PreflightKind::ImageNoSegments, "image-no-segments"),
+        (PreflightKind::IdentifyUnbound, "identify-unbound"),
         (PreflightKind::RoleNotWired, "role-not-wired"),
         (PreflightKind::DriverTypeMismatch, "driver-type-mismatch"),
         (PreflightKind::GroupNotOffered, "group-not-offered"),

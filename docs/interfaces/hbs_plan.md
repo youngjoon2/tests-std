@@ -152,10 +152,17 @@ pub struct Selection { pub tests: Vec<String>, pub tags: Vec<Name> }            
 pub struct Preflight { pub refusals: Vec<Refusal>, pub notes: Vec<Refusal>, pub selected: Vec<usize> }
 pub struct Refusal { pub kind: PreflightKind, pub source: Option<SourceMap>, pub subject: String }
 #[non_exhaustive] pub enum PreflightKind { CannotSimulate, DutModelMissing, ImageMissing, ImageUnreadable,
-    ImageDigestMismatch, ImageOutsideRegions, RoleNotWired, DriverTypeMismatch, GroupNotOffered,
-    DriverNotEnabled, NotSupportedYet }                                          // + Copy
+    ImageDigestMismatch, ImageOutsideRegions, ImageNoSegments, IdentifyUnbound, RoleNotWired,
+    DriverTypeMismatch, GroupNotOffered, DriverNotEnabled, NotSupportedYet }     // + Copy. 행 r1이 둘을 더했다
 impl PreflightKind { pub fn as_str(&self) -> &'static str; }                    // 행 j0. 진짜(6.3절)
 pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight; // 실제(R), S2-N9b
+pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> Vec<Refusal>;   // S2-RF-N 행 r1, 6.4절
+
+// [identify]의 묶음 (identity.rs, 꾸러미 S2-RF-N 행 r1, 6.4절)
+pub struct IdentityCheck { pub role: Name, pub reading: Name, pub field: Name, pub args: Vec<(Name, Value)>,
+    pub test: PlanTestExpr, pub origin: Origin, pub not_known: Vec<Name> }
+pub fn needs_identity(plan: &Plan, registry: &Registry, invoke: &Invoke) -> bool;
+pub fn identity_check(condition: &Condition, plan: &Plan, registry: &Registry) -> Option<IdentityCheck>;
 
 // 진단 종류 (kind.rs)
 pub enum PlanKind { /* 4.12절의 표 */ }                                          // + Copy
@@ -682,8 +689,9 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 
 `preflight`는 아무것도 열지 않고 파일을 읽지 않는다(설계 7장, CHK-3). 부록 A 4.2절 10번과 꾸러미 S2-C 계획의 계약 25를 따른다. 구현 꾸러미 S2-N9b가 채웠다. 모르는 것(주지 않은 이미지 사실, 어느 팩도 선언하지 않은 드라이버)은 통과가 아니라 거절이다. 거절은 같은 종류와 `subject`마다 한 번, 역할의 차례 그다음 줄의 차례(파일 범위의 `setup`, 테스트들, 파일 `teardown`)다.
 
-- 시뮬레이션 대상: 쌍둥이가 없는 타입의 역할(`subject`는 역할, 원천 없음), 그리고 테스트가 쓰거나 엔진이 그 역할에 스스로 부르는 멤버(안전 위치의 동작과 확인 읽기, 줄이 쓰는 동작의 `requires_fresh`와 `confirmed_by` 읽기, `[identify]`의 읽기) 가운데 쌍둥이 항목이 없는 것은 `CannotSimulate`(`subject`는 `역할.멤버`)이다. 줄이 쓰는 멤버(동작, 레벨 읽기, `start`의 스트림이 `twin.streams`에 없음)는 그 첫 줄을 원천으로, 엔진이 스스로 부르는 멤버는 원천 없이 선다. 사건 읽기는 항목이 필요 없고(항목은 쌍둥이와 모델의 `emit`이 낸다), 파생 읽기는 엔진의 것이다. 시뮬레이션 모델의 규칙 조건이 계획의 역할의 사건 읽기를 읽으면 `CannotSimulate`(`subject`는 `역할.읽기`, 원천 없음. 꾸러미 S2-C 결정 31절의 1, 15절의 82)다. 부분만 시뮬레이션하는 실행은 없다. 시뮬레이션 모델이 없는 프로필은 주석 `DutModelMissing`(`subject`는 프로필 이름)이다.
-- 두 대상 모두: 줄이 `$dut.image.<이름>`으로 올리는 이미지는 그 사실이 `Present`여야 하고(`ImageMissing`, `ImageUnreadable`, 사실을 주지 않았으면 `ImageUnreadable`), 프로필이 고정한 `sha256`이 다르면 `ImageDigestMismatch`, 구간이 그 줄의 역할의 `flash_regions`에 다 들지 않으면 `ImageOutsideRegions`다(`subject`는 이미지 이름, 원천 없음: 프로필의 이미지에 대한 것이다). 경로로 쓴 이미지(`'…'`)는 프로필의 이미지가 아니어서 사실이 없다: 그 줄을 원천으로 `ImageUnreadable`(`subject`는 쓴 경로)이다(15절의 86).
+- 시뮬레이션 대상: 쌍둥이가 없는 타입의 역할(`subject`는 역할, 원천 없음), 그리고 테스트가 쓰거나 엔진이 그 역할에 스스로 부르는 멤버 가운데 쌍둥이 항목이 없는 것은 `CannotSimulate`(`subject`는 `역할.멤버`)이다. 엔진이 스스로 부르는 멤버는 정확히 이것이다(`hbs_engine.md` 16.10절, 16.11절, 16.12절과 한 규칙, 단계 전체 검토의 e2e-4): 안전 위치의 동작과 확인 읽기(끝 안전화), 줄이 쓰는 동작의 `requires_fresh` 읽기, 줄이 쌍의 보유를 잡는 역할의 안전 동작의 `requires_fresh` 읽기(범위 끝의 해제가 그 앞에 읽는다), 그리고 줄에 신원을 읽는 호출이 있을 때(6.4절의 `needs_identity`) 묶이는 `[identify]` 조건의 읽기. 동작의 `confirmed_by` 읽기는 들지 않는다: 그것은 계획기의 `stimulus-unconfirmed`이고 엔진은 부르지 않는다(`hbs_engine.md` 16.29절의 "그 밖" 행). 줄이 쓰는 멤버(동작, 레벨 읽기, `start`의 스트림이 `twin.streams`에 없음)는 그 첫 줄을 원천으로, 엔진이 스스로 부르는 멤버는 원천 없이 선다. 사건 읽기는 항목이 필요 없고(항목은 쌍둥이와 모델의 `emit`이 낸다), 파생 읽기는 엔진의 것이다. 시뮬레이션 모델의 규칙 조건이 계획의 역할의 사건 읽기를 읽으면 `CannotSimulate`(`subject`는 `역할.읽기`, 원천 없음. 꾸러미 S2-C 결정 31절의 1, 15절의 82)다. 부분만 시뮬레이션하는 실행은 없다. 시뮬레이션 모델이 없는 프로필은 주석 `DutModelMissing`(`subject`는 프로필 이름)이다.
+- 두 대상 모두, 신원: 줄에 신원을 읽는 호출이 있으면(6.4절의 `needs_identity`) 프로필 `[identify]`의 조건마다 엔진의 규칙으로 묶이는지 본다(6.4절의 `identity_check`, `hbs_engine.md` 16.11절의 "조건의 묶음"). 묶이지 않는 조건(그 읽기가 선언하지 않은 매개변수, 묶이지 않는 값, 사건 읽기, 계획이 묶지 않은 역할, 같은 매개변수 두 번)마다 `IdentifyUnbound`(`subject`는 조건의 자리 `identify.check[<n>]`, 1부터, 원천 없음: 프로필에 대한 것이다)이고 프로필의 차례다(단계 전체 검토의 e2e-1). 그런 호출이 없는 계획은 엔진이 조건을 묶지 않으므로 거절하지 않는다. 이 거절은 대상의 거절 뒤, 이미지의 거절 앞에 선다.
+- 두 대상 모두, 이미지: 줄이 `$dut.image.<이름>`으로 올리는 이미지는 그 사실이 `Present`여야 하고(`ImageMissing`, `ImageUnreadable`, 사실을 주지 않았으면 `ImageUnreadable`), 프로필이 고정한 `sha256`이 다르면 `ImageDigestMismatch`, 구간이 하나도 없으면 `ImageNoSegments`(영역 점검을 참으로 지나지 않는다: fail-closed, 단계 전체 검토의 safety-1, `hbs_engine.md` 16.11절의 5), 구간이 그 줄의 역할의 `flash_regions`에 다 들지 않으면 `ImageOutsideRegions`다(`subject`는 이미지 이름, 원천 없음: 프로필의 이미지에 대한 것이다). 경로로 쓴 이미지(`'…'`)는 프로필의 이미지가 아니어서 사실이 없다: 그 줄을 원천으로 `ImageUnreadable`(`subject`는 쓴 경로)이다(15절의 86).
 - 벤치(OD-36 (a), 명령줄 길 없음): 계획의 역할마다 그 프로필의 연결(`hbs_bench::wires_for`)이 벤치의 장비에 닿고(`RoleNotWired`, `subject`는 역할), 그 장비의 드라이버를 선택된 팩이 선언하고 그 드라이버가 역할의 타입을 구현하고(`DriverTypeMismatch`, `subject`는 역할. 어느 팩도 선언하지 않은 드라이버도 이것이다), 드라이버가 선언한 그룹이 역할의 `needs`를 덮고(`GroupNotOffered`, `subject`는 `역할.그룹`), 드라이버의 팩이 켜져 있다(`DriverNotEnabled`, `subject`는 드라이버 id. 켜져 있음은 `PackState`의 `Product`와 `Enabled`다). 정격, 정체, 열 때 알리는 것은 사전 점검이 아니다(15절의 87).
 - `selected`는 선택이 고른 테스트이고 건너뛴 테스트도 든다(행 j0: 엔진이 건너뛴 테스트를 건너뜀의 범위로 쓰려면 그것이 골라졌는지 알아야 한다, `hbs_engine.md` 16.9절의 S4). 고르는 것은 제목이나 `id`가 `tests`의 하나인(`tests`가 비면 모두) 테스트 가운데 `tags`의 하나를 지닌(`tags`가 비면 모두) 것이다(15절의 88). 건너뛰지 않은 테스트가 하나도 들지 않아도(빈 목록 포함) 거절이 아니다: 실행은 건너뛴 범위를 쓰고 종료 코드 3으로 끝난다(꾸러미 S2-C 계획 2절 19번. 그래서 `NothingSelected`는 없다).
 - 코드 명령은 `NotSupportedYet`이다. 이 판의 계획은 코드 명령을 담지 않는다: 그 줄은 결합의 `not-supported-yet`이라 `into_runnable`이 계획을 돌려주고 사전 점검에 닿지 않는다(4.12절, 시험 `tests/preflight`).
@@ -700,6 +708,8 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 | `ImageUnreadable` | `image-unreadable` |
 | `ImageDigestMismatch` | `image-digest-mismatch` |
 | `ImageOutsideRegions` | `image-outside-regions` |
+| `ImageNoSegments` | `image-no-segments` |
+| `IdentifyUnbound` | `identify-unbound` |
 | `RoleNotWired` | `role-not-wired` |
 | `DriverTypeMismatch` | `driver-type-mismatch` |
 | `GroupNotOffered` | `group-not-offered` |
@@ -711,6 +721,27 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - **원천이 없는 거절.** `Refusal::source`가 `None`인 거절(프로필의 이미지, 역할의 타입에 쌍둥이가 없음처럼 테스트 파일의 줄이 아니라 프로필이나 대상에 대한 것)은 기록에 자리 없이 선다: 입력, 위치, 범위를 적지 않고 `subject`만 그것을 이름 짓는다. 자리를 지어내지 않는다. 원천이 있는 거절은 그 파일(`Plan::files`의 다이제스트)과 범위의 시작 위치와 범위를 싣는다.
 - 주석(`notes`)은 거절이 아니고 `refused` 줄에 들지 않는다.
 - `hbs run`은 계획이 돌 수 있으면 사전 점검을 부른다. 거절이 하나라도 있으면 테스트를 돌리지 않고 이 꼴의 `refused` 줄을 쓰고 종료 2다(`hbs_cli.md` 20.7절의 8. 구현 꾸러미 S2-N16b가 1단계 적재 길을 없애고 채웠다). S2-N9b가 골격의 거절 `not-in-this-stage`를 없앴다.
+
+### 6.4 `[identify]`의 묶음 (꾸러미 S2-RF-N 행 r1)
+
+사전 점검과 엔진의 맞춤이 같이 쓰는 규칙이다(단계 전체 검토의 e2e-1, safety-2). 두 구현을 두지 않는다: 엔진은 이 함수를 부르고(`hbs_engine.md` 16.11절의 "조건의 묶음"), 사전 점검이 지난 조건만 엔진이 읽는다.
+
+```rust
+pub struct IdentityCheck {
+    pub role: Name, pub reading: Name, pub field: Name,
+    pub args: Vec<(Name, Value)>,   // 조건이 쓴 인자, 그다음 쓰지 않은 매개변수의 선언된 기본값(선언 차례)
+    pub test: PlanTestExpr,         // 값은 모두 PlanValue::Literal
+    pub origin: Origin, pub not_known: Vec<Name>,
+}
+pub fn needs_identity(plan: &Plan, registry: &Registry, invoke: &Invoke) -> bool;
+pub fn identity_check(condition: &Condition, plan: &Plan, registry: &Registry) -> Option<IdentityCheck>;
+pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> Vec<Refusal>;
+```
+
+- `needs_identity`: 가드가 그 호출 앞이나, 그 호출이 잡은 보유를 놓는 해제 앞에 신원을 읽는지. 그 동작이 역할에 `destructive`이거나(`DeviceType::effect_of`, 역할의 위치로), 역할의 안전 동작이 아닌 쌍의 동작이고 그 역할의 안전 동작이 `destructive`다(범위 끝의 해제가 가드를 지난다, `hbs_engine.md` 16.10절의 H2). 계획이 묶지 않은 역할이나 레지스트리에 없는 타입의 호출은 읽지 않는다.
+- `identity_check`: 조건의 왼쪽이 계획의 역할(레지스트리에 그 타입이 있는)의 레벨 읽기이고, 필드는 쓴 것, 아니면 읽기의 기본 필드, 아니면 읽기의 하나뿐인 필드이고, 쓴 인자마다 그 읽기의 매개변수이며(같은 것 두 번은 아니다) 그 타입에 묶이고, 쓰지 않은 필수 매개변수는 기본값을 선언하고, 시험이 레벨의 것("일어난다"가 아니다)이고 그 값이 필드의 타입에 묶이면 묶인 조건이다. 아니면 `None`. 값은 줄의 글자 값처럼 묶인다(3.3절의 `value::literal`). `OP 가운데 +- 허용`의 허용은 표의 양이고, `contains`와 `matches`는 글을 받는다.
+- `identity_refusals`: 6.2절의 `IdentifyUnbound`를 계획 하나에 준다(사전 점검의 것과 같은 거절, 같은 차례). `preflight`가 같은 거절을 낸다. `hbs check`와 `hbs plan`은 지은 계획(돌 수 없는 계획이어도)에 이것을 물어 그 줄을 쓰고 센다(`hbs_cli.md` 20.5절, 20.6절): 그 실행은 아무것도 열기 전에 거절될 것이므로 검사가 깨끗하게 보이지 않는다.
+- 시험(`tests/preflight`): `every_identify_condition_binds_when_a_call_needs_the_identity`(e2e-1: 매개변수, 사건 읽기, 계획 밖의 역할, 묶이지 않는 값, 그런 호출이 없는 계획), `preflight_needs_the_entries_of_what_the_engine_calls_and_no_other`(e2e-4: `confirmed_by`, 신원 읽기, 해제의 `requires_fresh`), `an_image_without_a_segment_does_not_pass_the_region_check`(safety-1). 엔진과 같은 규칙인지는 `hbs_engine`의 `the_engine_binds_the_identity_by_the_rule_preflight_holds`가 본다.
 
 ## 7. 닫힘
 
