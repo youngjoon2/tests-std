@@ -258,6 +258,8 @@ impl Assembly {
             }
             TabEvent::SaveRequested { id, then_close } => self.save_requested(id, *then_close, cx),
             TabEvent::Closed { id } => self.tab_closed(id, cx),
+            // Contract 55: the assembly opens no tab with subviews before its part 3 (row b2).
+            TabEvent::SubviewChanged { .. } => {}
         }
     }
 

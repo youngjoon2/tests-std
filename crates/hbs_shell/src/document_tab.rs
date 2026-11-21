@@ -1,11 +1,12 @@
 //! Document tabs of the center strip and the unsaved-changes confirmation (contract 46;
-//! S1-CG plan 2.4, 2.5, 3.6).
+//! S1-CG plan 2.4, 2.5, 3.6), and the tab with subviews (contract 55).
 //!
 //! The shell knows a tab as an id the registrant chose, a title, an optional tooltip, a
-//! dirty flag the registrant sets, and an opaque focusable view. It knows no path, no
-//! document and no revision, and it never saves: saving and closing are requests it
-//! reports as [`TabEvent`]s.
+//! dirty flag the registrant sets, and an opaque focusable view, or from contract 55 the
+//! subviews the registrant gave it. It knows no path, no document and no revision, and it
+//! never saves: saving and closing are requests it reports as [`TabEvent`]s.
 
+use crate::{Subview, SubviewId};
 use gpui::{AnyView, App, Entity, FocusHandle, Focusable, Render, SharedString};
 use std::fmt;
 
@@ -51,8 +52,13 @@ pub struct DocumentTab {
     pub(crate) title: SharedString,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) dirty: bool,
+    /// The tab's view: the one view of a tab without subviews, the first subview's view of a
+    /// tab with subviews (contract 55).
     pub(crate) view: AnyView,
     pub(crate) focus: FocusHandle,
+    /// The subviews in the order of the switch strip; empty for a tab of one view (contracts
+    /// 46 and 48, `hbs_shell.md` 55.4).
+    pub(crate) subviews: Vec<Subview>,
 }
 
 impl DocumentTab {
@@ -71,6 +77,28 @@ impl DocumentTab {
             dirty: false,
             focus: view.focus_handle(cx),
             view: view.into(),
+            subviews: Vec::new(),
+        }
+    }
+
+    /// A clean tab without a tooltip of its own whose body is one of its subviews, `first`
+    /// and then `rest` in the order of the switch strip: the first is active when the tab
+    /// opens (contract 55, `hbs_shell.md` 55.4). A tab has one subview at least by this
+    /// signature; the shell checks the ids when the tab opens. Building calls nothing.
+    pub fn with_subviews(
+        id: TabId,
+        title: impl Into<SharedString>,
+        first: Subview,
+        rest: impl IntoIterator<Item = Subview>,
+    ) -> DocumentTab {
+        DocumentTab {
+            id,
+            title: title.into(),
+            tooltip: None,
+            dirty: false,
+            view: first.view.clone(),
+            focus: first.focus.clone(),
+            subviews: std::iter::once(first).chain(rest).collect(),
         }
     }
 
@@ -113,8 +141,17 @@ pub enum TabError {
     InvalidTitle,
     /// A close request for a dirty tab while an overlay is shown (in stage 1: the palette or
     /// the confirmation; contract 48 adds the finder, the window-close confirmation and a
-    /// registrant's question).
+    /// registrant's question; contract 55 a registrant's dialog), and from contract 55 a choice
+    /// of subview while an overlay is shown.
     OverlayOpen,
+    /// The open tab `tab` has no subview `subview`; a tab without subviews has none
+    /// (contract 55).
+    UnknownSubview { tab: TabId, subview: SubviewId },
+    /// Two subviews of the tab to open have this id (contract 55).
+    DuplicateSubview(SubviewId),
+    /// The body of this request is not in this stage: opening a tab with subviews and
+    /// choosing a subview, until package S3-GS writes them (`hbs_shell.md` 55.9).
+    NotInThisStage,
 }
 
 impl fmt::Display for TabError {
@@ -126,6 +163,11 @@ impl fmt::Display for TabError {
                 f.write_str("탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다")
             }
             Self::OverlayOpen => f.write_str("겹침 층이 떠 있습니다"),
+            Self::UnknownSubview { tab, subview } => {
+                write!(f, "탭 {}에 없는 하위 보기: {subview}", tab.as_str())
+            }
+            Self::DuplicateSubview(id) => write!(f, "하위 보기 id가 겹칩니다: {id}"),
+            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -146,4 +188,7 @@ pub enum TabEvent {
     SaveRequested { id: TabId, then_close: bool },
     /// The tab left the strip; every close ends in exactly one `Closed`.
     Closed { id: TabId },
+    /// The tab `id` shows its subview `subview` now; it comes after focus moved to that subview
+    /// (contract 55, `hbs_shell.md` 55.4).
+    SubviewChanged { id: TabId, subview: SubviewId },
 }

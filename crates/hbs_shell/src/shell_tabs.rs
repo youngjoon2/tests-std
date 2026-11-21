@@ -96,7 +96,8 @@ impl Shell {
     /// overlay is shown), and emits `Opened` then `Activated`. A title, or a tooltip line given
     /// with `DocumentTab::tooltip`, that is empty, only white space or holds a line break is
     /// `InvalidTitle` (the tooltip line: the lead's answer f to row 3); then an id that is open
-    /// already is `DuplicateId`. Nothing changes on an error.
+    /// already is `DuplicateId`. A tab with subviews (contract 55) is `NotInThisStage` in this
+    /// stage. Nothing changes on an error.
     pub fn open_tab(
         &mut self,
         tab: DocumentTab,
@@ -110,12 +111,17 @@ impl Shell {
             dirty,
             view,
             focus,
+            subviews,
         } = tab;
         if !one_line(&title) || tooltip.as_ref().is_some_and(|line| !one_line(line)) {
             return Err(TabError::InvalidTitle);
         }
         if self.position(&id).is_some() {
             return Err(TabError::DuplicateId(id));
+        }
+        // A tab with subviews opens from package S3-GS (`hbs_shell.md` 55.4, 55.9).
+        if !subviews.is_empty() {
+            return Err(TabError::NotInThisStage);
         }
         self.documents.push(OpenTab {
             info: TabInfo {

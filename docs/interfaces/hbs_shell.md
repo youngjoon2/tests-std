@@ -11,6 +11,10 @@ T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 등록한 쪽의 물음, 검색 칸의 알림, 이미 활성인 탭을 다시 누를 때의 포커스, 고정 키 둘, 배치 상태의 글.
 그 표면과 규칙은 끝의 "계약 48 추가" 절에 있다. 셸은 여전히 파일도 폴더도 모른다.
 
+계약 55가 3단계에 다시 넓힌다: 문서 탭의 하위 보기와 그 전환 띠, 등록한 쪽의 대화 상자를 띄우는 여섯째
+겹침 층, 조립이 등록 패널을 보이고 활성으로 하는 메서드, 고정 키 넷, 기록에 그린 치수. 그 표면과 규칙은
+끝의 "계약 55 추가" 절에 있다. 셸은 하위 보기가 원문인지, 대화 상자가 실행 설정 화면인지 모른다.
+
 ## 표면과 조립 순서
 
 | 표면 | 역할 |
@@ -23,8 +27,8 @@ T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `Shell::state`, `LayoutChanged` | 현재 값의 복사와 바뀜 알림 |
 | `Shell::set_open`, `set_preferred` | 영역 열림과 선호 크기 변경. 잘못된 크기는 오류 |
 | `Shell::set_title` | 선택적 두 이름을 표시. 둘 다 없으면 빈 제목 자리 |
-| `Shell::layout`, `frame` | 계산한 배치와 실제 paint 경계·토큰·활성 패널 관측. 그린 테마(48.20의 4) |
-| `install_keymap`, `KEYMAP`, `RESERVED_KEYS` | 고정 키 등록과 예약 목록. 키는 열두 개다(계약 46이 일곱, 계약 48이 둘을 더함) |
+| `Shell::layout`, `frame` | 계산한 배치와 실제 paint 경계·토큰·활성 패널 관측. 그린 테마(48.20의 4), 그린 치수와 하위 보기(55.7, 55.4) |
+| `install_keymap`, `KEYMAP`, `RESERVED_KEYS` | 고정 키 등록과 예약 목록. 키는 열여섯 개다(계약 46이 일곱, 계약 48이 둘, 계약 55가 넷을 더함). 예약은 수식 없는 키 전체다(55.3) |
 | `Registry::add_command`, `Command`, `CommandContext`, `Availability`, `OneLine` | 계약 46. 명령 팔레트의 명령 등록. 빈 ID(`EmptyName`), 한 줄이 아니거나 빈 제목(`InvalidTitle`), 이미 있는 ID(셸의 명령 넷 포함, `DuplicateId`)는 오류. 쓸 수 없는 이유와 명령의 설명은 검사한 한 줄 글(`OneLine`)이다 |
 | `TabId`, `DocumentTab`, `TabInfo`, `TabEvent`, `TabError` | 계약 46. 문서 탭의 값과 사건 |
 | `Shell::open_tab`, `activate_tab`, `set_tab_title`, `set_tab_dirty`, `request_close_tab`, `discard_tab` | 계약 46. 문서 탭을 열고, 활성으로 하고, 제목과 저장 안 됨을 바꾸고, 닫기를 요청하고, 묻지 않고 닫기 |
@@ -35,6 +39,10 @@ T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `Shell::request_close_window`, `report_saved`, `report_save_failed`, `WindowEvent`, `CloseCancel`, `CLOSE_WINDOW_*`, `close_window_message` | 계약 48. 창을 닫을 때의 확인과 걸린 닫기(48.6) |
 | `Shell::open_prompt`, `PromptEvent`, `ShellNotice`, `SETTINGS_OPEN` | 계약 48. 등록한 쪽의 물음(48.7), 알림(48.8), 설정의 키(48.10) |
 | `layout_to_text`, `layout_from_text`, `LayoutTextError`, `LAYOUT_TEXT_EXCERPT_MAX` | 계약 48. 판 1 배치 상태의 글(48.11) |
+| `SubviewId`, `Subview`, `DocumentTab::with_subviews`, `Shell::set_subview`, `subview`, `SubviewFrame`, `TabEvent::SubviewChanged` | 계약 55. 문서 탭의 하위 보기와 그 전환(55.4) |
+| `DialogId`, `Shell::open_dialog`, `close_dialog`, `ShellOverlay::Dialog` | 계약 55. 등록한 쪽의 대화 상자를 띄우는 여섯째 층(55.5) |
+| `Shell::activate_panel` | 계약 55. 조립이 등록 패널을 보이고 활성으로 한다(55.6) |
+| `RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW` | 계약 55. 네 키가 돌리는 등록한 쪽의 명령 id(55.3) |
 
 조립부는 먼저 `Registry::default()`를 만들고 필요한 내용을 등록한다. 새 패널을
 추가하는 코드는 새 `hbs_view_<이름>` 모듈과 다음 등록 한 줄이다. 아래 `create`의
@@ -138,11 +146,18 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 | Ctrl+PageDown / Ctrl+PageUp | 가운데 띠의 다음 / 이전 항목. 끝에서 멈춤(계약 46) |
 | Ctrl+P | 등록한 쪽의 명령 `파일: 파일 찾기`. 파일 찾기가 떠 있으면 닫기(계약 48, 48.5) |
 | Ctrl+, | 등록한 쪽의 명령 `설정: 설정 열기`(계약 48, 48.10) |
+| F4 | 등록한 쪽의 명령 `RUN_START`: 실행 시작(계약 55, 55.3) |
+| Shift+F5 | 등록한 쪽의 명령 `RUN_STOP`: 정지(계약 55) |
+| Ctrl+Shift+F5 | 등록한 쪽의 명령 `RUN_RERUN`: 마지막 실행 다시(계약 55) |
+| Ctrl+Shift+M | 등록한 쪽의 명령 `PROBLEMS_SHOW`: 문제 패널 보이기(계약 55) |
 | Tab / Shift+Tab | 현재 영역 안의 순환(키트 `FocusRegion`). 예외: 문서 편집기의 글에 포커스가 있으면 들여쓰기와 내어쓰기다 |
-| F5 / F6 / F9 / F10 / F11 | 예약, 셸 동작 없음 |
+| 수식 없는 F5 / F6 / F9 / F10 / F11 | 예약, 셸 동작 없음. 예약은 수식 없는 그 키 전체다(계약 55) |
 
 - 계약 48의 두 키는 참고서 §9.9의 `file_finder::Toggle`(`Ctrl+P`)과 §3.2의 키 표(`Ctrl+,`)다.
   `ux.md` 7.1절의 키 표에 같은 줄이 있다. 층이 떠 있는 동안의 두 키는 48.3에 있다.
+- 계약 55의 네 키는 참고서 §2.11의 키 표(`F4`, `Shift+F5`, `Ctrl+Shift+F5`)와 §19.5의 줄(`Ctrl+Shift+M`)이다.
+  `ux.md` 7.1절의 키 표에 같은 줄이 있다. 넷 모두 등록한 쪽의 명령을 돌리고, 그 명령이 없거나 쓸 수 없거나
+  층이 떠 있으면 아무 일도 하지 않는다(55.3).
 - 계약 46의 일곱 키는 참고서(`zed-reference.md`) §9.9와 §10.7의 Windows 기본 키 줄이다.
   `ux.md` 7.1절의 키 표에 같은 줄이 있다. 탭의 키는 포커스가 어느 영역에 있든 가운데 띠에 동작한다
   (46.5). 팔레트나 닫기 확인이 떠 있는 동안에는 탭 키, 영역 키, 메뉴 키가 동작하지 않는다(46.6).
@@ -211,7 +226,7 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 | 고정 영역 다섯 | `Region`, 배치 계산, 이동 API 없음 |
 | 조립부 등록·패널 사이 공유 상태 | `Registry`, 불투명 생성 콜백, 다른 패널 조회 API 없음 |
 | 새 모듈과 등록 한 줄 | 위 예제, 창 없는 두 가짜 패널 fixture |
-| 고정 키맵·예약 키 | 한 `KEYMAP`(열두 줄, 계약 48), 예약 목록과 키 사건 시험. 손으로 쓴 사본과 `ux.md` 7.1절, 참고서 표와의 대조(계약 46, 48) |
+| 고정 키맵·예약 키 | 한 `KEYMAP`(열여섯 줄, 계약 55), 예약 목록과 키 사건 시험. 손으로 쓴 사본과 `ux.md` 7.1절, 참고서 표와의 대조(계약 46, 48, 55) |
 | 창 배치는 UI 상태 | 판이 있는 값과 알림. 파일 접근은 외부 책임 |
 | 특정 내용 타입을 모름 | 일반 부품과 불투명 view만 사용. 문서 탭도 등록한 쪽이 고른 ID, 제목, 저장 안 됨 여부, 불투명한 보기뿐이다(계약 46) |
 
@@ -221,7 +236,7 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 계약 46의 것은 46.11에 있다: 셸이 문서를 저장한다, `SaveRequested`가 저장됐다는 뜻이다, 저장
 뒤에 탭이 저절로 닫힌다, `TabId`가 경로다, 셸이 열린 탭을 복원한다, 탭은 언제까지나 보기 하나를
 담는다, 밖에서 명령 키를 등록할 수 있다, 쓸 수 있는지 묻는 검사가 셸을 읽어도 된다. 계약 48의
-것은 48.14에 있다.
+것은 48.14에, 계약 55의 것은 55.8에 있다.
 
 ## 계약 46 추가: 문서 탭, 닫기 확인, 명령 팔레트
 
@@ -382,10 +397,10 @@ impl Shell {
   활성인 등록 패널이 있다. 다시 활성이 된 항목은 끝으로 옮겨지므로 중복이 없고, 끝이 가장 최근이다.
   닫힌 문서 탭은 이력에서 빠지고, 활성 탭이 닫히면 이력의 끝이 활성이 된다. 이력은 항목을 활성으로
   할 때와 탭이 닫힐 때만 고치고, render에서 셈하지 않는다.
-- **하위 보기.** 1단계의 탭은 보기 하나를 담는다. 문서의 하위 보기(원문 / 단계 / 다이어그램,
-  `ux.md` 2.1)와 그 전환 컨트롤은 3단계에 정한다. `DocumentTab`은 비공개 필드를 가진 값이라 보기를
-  더하는 것은 이 값에 더하는 일이다. 뷰는 서로도 셸도 부를 수 없으므로 전환은 셸이나 조립부에 있게
-  된다.
+- **하위 보기.** 1·2단계의 탭은 보기 하나를 담는다. 문서의 하위 보기(원문 / 단계 / 다이어그램,
+  `ux.md` 2.1)와 그 전환 컨트롤은 계약 55가 셸에 둔다(55.4): `DocumentTab::with_subviews`로 만든 탭이
+  하위 보기를 담고, 셸이 그 탭 본문 맨 위의 띠로 바꾼다. 뷰는 서로도 셸도 부를 수 없으므로 전환은 셸에
+  있다. `DocumentTab::new`로 만든 탭은 지금처럼 보기 하나다.
 - 셸은 1단계에 탭에 `저장 중`을 보이지 않는다.
 
 ### 46.4 포커스
@@ -426,7 +441,7 @@ impl Shell {
 
 - 팔레트와 닫기 확인은 셸이 창 내용 위의 겹침 층(키트 `overlay_layer`, `hbs_ui.md` 46.19)에 띄운다.
   한 번에 하나다: `overlay()`가 `Palette`나 `UnsavedConfirm { tab }`이다. 계약 48이 셋을 더한다(찾기, 창
-  닫기 확인, 등록한 쪽의 물음. 48.3). 층은 뿌리 수준의 키 묶음을
+  닫기 확인, 등록한 쪽의 물음. 48.3). 계약 55가 여섯째(등록한 쪽의 대화 상자, 55.5)를 더한다. 층은 뿌리 수준의 키 묶음을
   막지 않으므로 어떤 모달도 "안전 상태로"의 키를 삼키지 못한다(`ux.md` 2.2절).
   `ShellFrame::overlay`는 층을 그린 경계다.
 - 층이 떠 있는 동안 탭 키, 영역 키, 메뉴 키는 아무 일도 하지 않는다.
@@ -666,10 +681,11 @@ impl Shell {
 - 이미 활성인 탭을 다시 누를 때 그 보기로 포커스를 주는 것: 키트가 바뀌지 않은 포인터 선택에도
   `TabSelected`를 내게 하는 계약 변경이 2단계의 조립과 함께 한다(46.4).
 - 다른 이름으로 저장, 모두 저장, 정리하지 않고 저장, 창 닫기와 끝내기의 키: 2단계의 조립 계약.
-- 문서의 하위 보기와 그 전환 컨트롤: 3단계의 계약.
+- 문서의 하위 보기와 그 전환 컨트롤: 3단계의 계약 55(55.4).
 - 환영 쪽: 4단계.
 - 셸의 고정 키에 `F4`, `Ctrl+Shift+F5`, "안전 상태로"의 키를 더하는 것: 그 화면을 만드는 단계의
-  계약 변경(`ux.md` 7.1).
+  계약 변경(`ux.md` 7.1). `F4`, `Shift+F5`, `Ctrl+Shift+F5`(와 `Ctrl+Shift+M`)는 3단계의 계약 55가 더했다(55.3).
+  "안전 상태로"의 키는 4단계의 몫이다.
 - 1단계의 한계로 받아들인 것(결정 12절, "남은 것" 4와 5). 복원된 상태가 없는 패널 ID를 가리켜 가운데에
   활성 항목이 없으면, `탭: 다음 탭`과 `탭: 이전 탭`은 띠의 항목 수만 보므로 쓸 수 있음으로 보이지만
   아무 일도 하지 않았다. 이것은 꾸러미 S2-G4가 고쳤다(48.13). 층이 떠 있는 동안 포커스가 있던 영역이
@@ -684,7 +700,7 @@ impl Shell {
 
 | 값 | 담은 것 |
 |---|---|
-| `expected_keymap()` | `KEYMAP`의 줄을 근거(`Evidence`)와 함께(계약 48부터 열두 줄, 48.15). 근거는 참고서 §9.9나 §10.7 표의 동작과 문맥(`Evidence::Zed { section, action, context }`), 또는 계약 4의 세 키(`Evidence::Ours`) |
+| `expected_keymap()` | `KEYMAP`의 줄을 근거(`Evidence`)와 함께(계약 48부터 열두 줄, 48.15. 계약 55의 열여섯 줄은 `expected_keymap_stage3()`, 55.10). 근거는 참고서 §9.9나 §10.7 표의 동작과 문맥(`Evidence::Zed { section, action, context }`), 또는 계약 4의 세 키(`Evidence::Ours`) |
 | `expected_strings()` | 팔레트의 두 문구, 셸의 명령 넷(id, 제목, 키 힌트), 두 이유(`ShellStrings`) |
 | `expected_unsaved_confirm(title)` | 닫기 확인을 평범한 부분으로: 제목, 글, 덧붙임, 답 셋, 처음 답과 취소 답의 번호(`UnsavedConfirm`). `Shell::confirmation()`의 `ModalSpec`과 견준다 |
 | `palette_cases()` | 등록할 명령(id, 제목)과 쓸 수 없는 것의 이유, 설명이 있는 명령과 그 설명(`described`), 등록 패널 수, 열 문서 탭 수(마지막이 활성), 검색어, 기대하는 목록(id와 꺼진 항목의 이유)의 차례(`PaletteCase`). 빈 검색어, 활성 문서 탭이 있을 때와 없을 때, 쓸 수 없는 등록 명령, 설명이 있는 명령, 등급마다, 첫 일치의 자리를 바이트로 세면 차례가 바뀌는 때(결정 B3), 대소문자, 빈칸이 든 검색어, 맞는 것이 없을 때 |
@@ -895,7 +911,7 @@ impl Shell {
 ### 48.3 겹침 층 (46.6을 넓힘)
 
 - **한 번에 하나다.** `overlay()`는 다섯 가운데 하나다: `Palette`, `UnsavedConfirm { tab }`,
-  `Finder { id }`, `CloseWindowConfirm`, `Prompt { id }`. 46.6의 규칙은 다섯에 모두 같다: 뿌리 수준의
+  `Finder { id }`, `CloseWindowConfirm`, `Prompt { id }`. 계약 55가 여섯째 `Dialog { id }`를 더한다(55.5). 46.6의 규칙은 다섯에 모두 같다: 뿌리 수준의
   키를 막지 않는다(`ux.md` 2.2), 떠 있는 동안 탭 키, 영역 키, 메뉴 키는 아무 일도 하지 않는다, 층이
   닫힐 때의 포커스, 층을 열면 앱 메뉴를 닫는다, `ShellFrame::overlay`는 그린 경계다.
 - **두 종류.** 고르기 층(팔레트, 찾기)과 물음 층(저장 안 된 변경 확인, 창 닫기 확인, 등록한 쪽의
@@ -1139,7 +1155,7 @@ impl Shell {
   `CloseConfirmed`가 오지 않는다. 걸린 닫기는 등록한 쪽이 알림의 의무를 지키는 한 언제나 끝난다.
 - `Confirmed`, `Dismissed`, `Answered`는 층이 닫히고 포커스가 돌아간 뒤에 온다.
 - 배치의 글은 유한한 판 1의 값을 잃지 않는다: `layout_from_text(&layout_to_text(&s)) == Ok(s)`.
-- 키맵은 상수 표 하나다(열두 줄).
+- 키맵은 상수 표 하나다(열두 줄. 계약 55 뒤 열여섯 줄, 55.3).
 
 **호출자(조립)의 의무.**
 
@@ -1165,7 +1181,7 @@ impl Shell {
 
 | 값 | 담은 것 | 읽는 쪽 |
 |---|---|---|
-| `expected_keymap()`(`keys.rs`) | `KEYMAP`의 열두 줄과 근거. 새 줄: `Ctrl+P`는 `Evidence::Zed`(§9.9, `file_finder::Toggle`, `Workspace`), `Ctrl+,`는 `Evidence::ZedKeyTable { section: "3.2", heading, does: "설정 창", source }`(키, 동작, 출처 칸의 표. 동작 이름과 문맥이 없다) | `hbs_shell` |
+| `expected_keymap()`(`keys.rs`) | `KEYMAP`의 열두 줄(계약 55 뒤에는 처음 열두 줄, 2단계의 키)과 근거. 새 줄: `Ctrl+P`는 `Evidence::Zed`(§9.9, `file_finder::Toggle`, `Workspace`), `Ctrl+,`는 `Evidence::ZedKeyTable { section: "3.2", heading, does: "설정 창", source }`(키, 동작, 출처 칸의 표. 동작 이름과 문맥이 없다) | `hbs_shell` |
 | `expected_close_window()`(`close_window.rs`) | 창 닫기 확인의 제목, 답 셋, 처음 답과 취소 답의 번호, 글이 드는 제목 수, 제목 하나, 여덟, 열하나의 글(`CloseWindow`) | `hbs_shell`, 조립 |
 | `layout_text_v1()`(`layout_text.rs`) | 손으로 쓴 판 1의 글과 그 `LayoutState`(`LayoutText`). 모든 영역이 기본값과 다르고 음수 좌표, 소수, 닫힌 영역, 없는 활성 패널, 한글 id를 담는다. 글은 옆의 자료 파일 `layout_text_v1.json`이다(한 줄, 끝에 줄바꿈 없음): `version`이 `tools/policy/wire-keys.txt`의 이름이라 `hbs_wire` 밖의 Rust 글자 리터럴은 그것을 JSON 키로 담을 수 없고, 자료 파일은 그 검사 밖이다 | `hbs_shell`, 조립의 재시작 시험 |
 | `expected_contract48_strings()`(`contract48.rs`) | 두 명령 id, `더 있음`, 찾기의 두 상한, 발췌의 상한(`Contract48Strings`) | `hbs_shell` |
@@ -1174,7 +1190,7 @@ impl Shell {
 
 | 모듈 | 내용 | 쓰는 쪽 |
 |---|---|---|
-| `fixture/contract48.rs` | fixture의 성질(새 키 줄, 창 닫기의 글, 배치의 글이 그 상태를 말함, 상태가 맞고 기본값과 다름), 사본 시험(창 닫기의 상수, 명령 id, 상한), 근거 시험(참고서 §3.2의 키 표, 가져오지 않는 키와 §9.9, `ux.md` 2.1.1 "창을 닫을 때", 2.1.2 "파일 찾기", 7.1의 "열두 줄") | 행 2 |
+| `fixture/contract48.rs` | fixture의 성질(새 키 줄, 창 닫기의 글, 배치의 글이 그 상태를 말함, 상태가 맞고 기본값과 다름), 사본 시험(창 닫기의 상수, 명령 id, 상한), 근거 시험(참고서 §3.2의 키 표, 가져오지 않는 키와 §9.9, `ux.md` 2.1.1 "창을 닫을 때", 2.1.2 "파일 찾기", 7.1의 "열두 줄". 7.1의 줄 수는 계약 55부터 `fixture/contract55.rs`가 본다, 55.10) | 행 2 |
 | `surface/contract48.rs` | 동작하는 것: `close_window_message`, 배치의 글(fixture와의 왕복, 다른 차례와 공백과 정수, 모르는 멤버와 두 번 쓴 멤버, 빠진 멤버와 모양, 판, 발췌, 읽힌 값의 거절, 유한하지 않은 수), 값 타입, 새 오류의 글, 두 키, 팔레트의 알림, 걸린 닫기 밖의 두 알림, 확인할 것 8과 9의 탐침. `version` 멤버를 담은 시험 글은 같은 이유로 자료 파일이다(`surface/layout_text/`의 `reordered.json`, `other_versions.jsonl`) | 행 2 |
 | 소스 안 `shell_tests.rs` | 다시 누름 둘(48.9) | 행 2 |
 | `finder`, `window`, `prompt` | 아래 사례 목록(S2-G4가 행 2의 단계 표지 시험을 이것으로 다시 썼다) | S2-G4 |
@@ -1391,3 +1407,463 @@ Zed의 동작을 확인하지 못해 우리가 정한 것 [출발점]: 맞추기
 5. **시험**(`src/shell_tests.rs`). `the_frame_records_the_theme_the_render_drew_with`: 시험 플랫폼의 밝은 창에서
    기본 모드는 `Light`이고, 모드를 `Dark`, `Light`, `Dark`로 바꿀 때마다 다음 render의 기록이 그 테마이며 창의
    바탕(`Token::Background`)이 그 테마의 색으로 칠해졌다. 기록하지 않는 변이(`None`)가 잡혔다.
+
+## 계약 55 추가: 하위 보기, 대화 상자 층, 고정 키 넷, 패널 보이기, 그린 치수
+
+계약 55는 3단계에 이 접점을 다시 넓힌다(계약 4, 46, 48을 넓힌다. [ADR 0032](../adr/0032-stage-3-contract-decisions.md)
+B). 3단계 G 차선의 화면이 셸에 바라는 것이다: 문서 탭의 하위 보기(원문 / 단계 / 다이어그램)와 그 전환
+띠, 실행 설정 화면이 뜰 층(등록한 쪽의 대화 상자), 조립이 등록 패널을 보이고 활성으로 하는 메서드,
+고정 키 넷(`F4`, `Shift+F5`, `Ctrl+Shift+F5`, `Ctrl+Shift+M`), render가 그린 치수의 기록.
+
+- **나누어 맡는 것.** 셸은 하위 보기, 대화 상자, 패널을 등록한 쪽이 고른 id와 이름과 불투명한 보기로만
+  안다(G 계획 G-23). 하위 보기가 원문인지, 대화 상자가 실행 설정 화면인지, 패널이 문제 패널인지, 실행
+  세션이 있는지 모른다. 네 키는 등록한 쪽의 명령을 돌린다(G-24). 그 명령의 등록, 제목, 쓸 수 있는지의
+  검사, 화면은 조립(계약 49의 3부와 4부, 행 b2와 d2)과 그 뷰의 것이다.
+- **근거.** 꾸러미 S3-CG의 G 차선 계약 계획(4.2절, 5.1절, 7.1절의 행 a0, 10절의 OD-2, OD-11~OD-15, OD-29)과
+  그 부록 V(`part-views.md` 1.1절, 2.6절의 V-3, V-4, V-6, 4.1절, 4.11절), 꾸러미 S3-C의 판정(1절, 5절의 2,
+  8절의 2), 설계 10장("모달이 실행 설정 화면이다", 실행·디버그 패널의 키), 16장 3.9절의 #15~#18, `ux.md`
+  2.1, 2.2, 7.1, 10, 12절, 참고서 §2.11, §13.6, §13.7, §19.1, §19.2, §19.5, §20.1, §20.4, §20.6, §24, §25.
+- **표기.** 46절과 같다. **[출발점]**은 참고서가 확인하지 못했거나 계획과 `ux.md`가 정하지 않아 이
+  계약이 정한 값이고 소유자 화면 확인표 2차에 오른다(부록 V 4.11절, 55.13).
+- **상태.** 꾸러미 S3-CGa 행 a0이 표면, 값 타입, 고정 키 넷과 그 디스패치, 명령 id, fixture, 탐침 셋을
+  썼다. 하위 보기, 대화 상자, 패널 보이기, 그린 치수의 기록은 꾸러미 S3-GS가 본문을 쓴다(55.9).
+- **앞 절에서 고친 문장.** 머리 문단, 표면 표의 세 줄과 새 네 줄, 고정 키 표와 그 아래 글, 4.4 대조표의
+  키 줄과 그 아래 "가정하면 안 되는 것", 46.3의 하위 보기, 46.6의 층 목록, 46.13의 하위 보기와 키, 46.14의
+  키 줄, 48.3의 층 목록, 48.14의 키맵, 48.15의 키 줄과 `fixture/contract48.rs` 줄. 바뀐 기존 시험은 55.1에
+  있다.
+
+### 55.1 구현과 시험
+
+| 무엇 | 소스(`crates/hbs_shell/src/`) | 시험(`tests/hbs_shell.rs`의 모듈, 또는 소스 안) |
+|---|---|---|
+| 네 키와 그 동작, 예약 키 | `keymap.rs`, `shell.rs`(키를 받는 곳), `shell_palette.rs`의 `command_key`(48.5와 같은 길) | `fixture`, `fixture/contract55.rs`, `surface/contract55.rs`, `palette`, 소스 안 `tests.rs` |
+| 명령 id, 오류의 갈래와 글 | `command.rs`, `document_tab.rs` | `fixture/contract55.rs`, `surface/contract55.rs` |
+| 하위 보기의 값, 하위 보기를 단 탭 | `subview.rs`, `document_tab.rs`, `shell_tabs.rs`(`open_tab`) | `surface/contract55.rs`, `subviews` |
+| 하위 보기 고르기와 읽기 | `shell_subview.rs`(`shell`의 자식 모듈) | `subviews`, `surface/contract55.rs`(하위 보기 없는 탭) |
+| 대화 상자의 값과 메서드 | `dialog.rs`, `shell_dialog.rs` | `surface/contract55.rs`, `dialog` |
+| 패널 보이기 | `shell_panel.rs` | `panels` |
+| 기록의 새 필드 | `shell.rs`(`ShellFrame`) | `subviews`, `dialog`, `panels`(기록이 바뀌지 않음), S3-GS |
+| 탐침 V-3, V-4 | - | `surface/contract55.rs` |
+
+- **바뀐 기존 시험**(G 계획 G-13, W-3. 지시서의 "기존 줄의 모양 바뀜"):
+  - 소스 안 `tests.rs`의 `fixed_keymap_cannot_bind_reserved_keys`: 키의 끝 마디가 아니라 키 전체를 예약과
+    견주고, 줄 수 12 → 16(V-6).
+  - `fixture`의 시험 넷이 `expected_keymap_stage3()`을 본다: `the_keymap_equals_its_hand_written_copy`,
+    `every_key_with_zed_evidence_is_that_row_of_reference_9_9_10_7_or_19_5`(이름이 바뀌었다. Zed 근거의 줄 수
+    8 → 9, `Ctrl+Shift+M`), `every_key_is_a_row_of_ux_7_1_with_its_source`(근거의 새 갈래 `ZedDebuggerTable`도
+    `참고서 §2.11`을 본다), `the_keys_are_distinct_and_none_is_reserved`(12 → 16).
+  - `fixture/contract48.rs`의 `ux_7_1_counts_twelve_shell_keys`를 지웠다. `ux.md` 7.1절의 글이 "열여섯
+    줄"로 바뀌어서 같은 시험을 `fixture/contract55.rs`의 `ux_7_1_counts_sixteen_shell_keys`가 한다.
+  - `palette`의 `every_row_of_the_key_table_does_its_action`(12 → 16, 새 네 동작의 갈래): 지시서의 목록에
+    없지만 `ShellAction`을 빠짐없이 짜 맞추므로 새 갈래가 컴파일을 깬다. 계약 48 때와 같은 꼴로 고쳤다
+    (48.1). 등록한 명령이 없을 때 네 키는 받히고 아무 일도 없다.
+  - 조립의 `crates/hbstudio/src/assembly_tabs.rs`(`TabEvent`를 빠짐없이 짜 맞추는 곳): `SubviewChanged`의
+    갈래. 조립은 행 b2 전에는 하위 보기를 단 탭을 열지 않으므로 아무것도 하지 않는다.
+  - 그 밖의 기존 시험은 고치지 않았고 모두 통과한다. `surface`의
+    `install_keymap_binds_each_of_the_ten_keys_once_in_the_shell_context`는 `KEYMAP`을 다 보므로 네 키도
+    문맥 `Shell`에 하나씩 묶였는지 본다(gpui 동작의 이름이 `ShellAction`의 갈래 이름과 같다).
+
+### 55.2 표면
+
+값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다.
+
+```rust
+// keymap (keymap.rs)
+pub enum ShellAction { /* 48.2의 열 */ RunStart, RunStop, RunRerun, ShowProblems }   // + Copy
+pub const KEYMAP: [(&str, ShellAction); 16];    // 끝에 ("f4", RunStart), ("shift-f5", RunStop),
+                                                // ("ctrl-shift-f5", RunRerun), ("ctrl-shift-m", ShowProblems)
+pub const RESERVED_KEYS: [&str; 5] = ["f5", "f6", "f9", "f10", "f11"];   // 그대로. 수식 없는 키 전체
+
+// 등록한 쪽의 명령 id (command.rs)
+pub const RUN_START: &str = "shell.run.start";          // F4
+pub const RUN_STOP: &str = "shell.run.stop";            // Shift+F5
+pub const RUN_RERUN: &str = "shell.run.rerun";          // Ctrl+Shift+F5
+pub const PROBLEMS_SHOW: &str = "shell.problems.show";  // Ctrl+Shift+M
+
+// 하위 보기 (subview.rs, document_tab.rs, shell_subview.rs)
+pub struct SubviewId(/* 비공개: SharedString */);       // + Hash, Display
+impl SubviewId { pub fn new(text: impl Into<SharedString>) -> Option<SubviewId>; pub fn as_str(&self) -> &str; }
+pub struct Subview { /* 비공개: id, 단추의 글, 보기, 포커스 */ }   // Clone, Eq가 아니다
+impl Subview {
+    pub fn new<V: Render + Focusable>(id: SubviewId, label: OneLine, view: Entity<V>, cx: &App) -> Subview;
+}
+impl DocumentTab {
+    pub fn with_subviews(id: TabId, title: impl Into<SharedString>, first: Subview,
+        rest: impl IntoIterator<Item = Subview>) -> DocumentTab;
+}
+pub struct SubviewFrame { pub tab: TabId, pub subview: SubviewId, pub body: Option<Rect>, pub strip: Option<Rect> }   // Clone, Debug, PartialEq
+// TabEvent에 새 갈래: SubviewChanged { id: TabId, subview: SubviewId }
+// TabError에 새 갈래: UnknownSubview { tab: TabId, subview: SubviewId }, DuplicateSubview(SubviewId),
+//                     NotInThisStage(행 a0의 단계 표지, 55.9)
+impl Shell {
+    pub fn set_subview(&mut self, tab: &TabId, subview: &SubviewId, window: &mut Window, cx: &mut Context<Self>) -> Result<(), TabError>;
+    pub fn subview(&self, tab: &TabId) -> Option<SubviewId>;
+}
+
+// 등록한 쪽의 대화 상자 (dialog.rs, shell_dialog.rs)
+pub struct DialogId(/* 비공개: SharedString */);        // + Hash, Display
+impl DialogId { pub fn new(text: impl Into<SharedString>) -> Option<DialogId>; pub fn as_str(&self) -> &str; }
+// ShellOverlay에 새 갈래: Dialog { id: DialogId }
+// ShellError에 새 갈래: DialogNotShown(DialogId), UnknownPanel(SharedString), NotInThisStage(행 a0의 단계 표지, 55.9)
+impl Shell {
+    pub fn open_dialog<V: Render + Focusable>(&mut self, id: DialogId, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), ShellError>;
+    pub fn close_dialog(&mut self, id: &DialogId, window: &mut Window, cx: &mut Context<Self>) -> Result<(), ShellError>;
+}
+
+// 패널 보이기 (shell_panel.rs)
+impl Shell {
+    pub fn activate_panel(&mut self, id: &str, focus: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(), ShellError>;
+}
+
+// 기록 (shell.rs): ShellFrame이 PartialEq를 얻고 필드 둘을 더한다
+//   pub metrics: Option<UiMetrics>        // render가 그린 치수(hbs_ui::metrics). 첫 render 전은 None (55.7)
+//   pub subview: Option<SubviewFrame>     // 활성 문서 탭의 활성 하위 보기와 그 경계 (55.4)
+```
+
+- 새 오류의 글은 어느 것이든 그 id를 든다: `떠 있지 않은 대화 상자: {id}`, `등록되지 않은 패널: {id}`,
+  `탭 {tab}에 없는 하위 보기: {subview}`, `하위 보기 id가 겹칩니다: {id}`.
+- `Subview`와 `DocumentTab`은 보기를 담으므로 `Clone`, `PartialEq`가 아니다(46.2와 같다).
+
+### 55.3 고정 키 넷과 예약 키
+
+| 키 | `ShellAction` | 돌리는 명령 | 근거(참고서의 표와 줄) |
+|---|---|---|---|
+| `f4` | `RunStart` | `RUN_START`(`shell.run.start`): 실행 시작(실행 설정 화면) | §2.11의 키 표: `debugger::Start`, 문맥 "항상", 키맵 35행. §20.6에도 같은 묶음이 있다(문맥 없음, [키맵] 35행) |
+| `shift-f5` | `RunStop` | `RUN_STOP`(`shell.run.stop`): 정지 | §2.11의 키 표: `debugger::Stop`, 문맥 "세션 중에만", 키맵 1174행 |
+| `ctrl-shift-f5` | `RunRerun` | `RUN_RERUN`(`shell.run.rerun`): 마지막 실행 다시 | §2.11의 키 표: `debugger::RerunSession`, 문맥 "세션 중", 키맵 1175행 |
+| `ctrl-shift-m` | `ShowProblems` | `PROBLEMS_SHOW`(`shell.problems.show`): 문제 패널 보이기 | §19.5: `diagnostics::Deploy`, 문맥 `Workspace`, 키맵 698행 [키맵]. §13.6과 §13.7은 문서 사이트에서 같은 키를 읽었다([W]) |
+
+1. **키는 명령을 돌린다**(G-24). 층이 없으면 등록한 쪽의 그 id의 명령을 `run_command`처럼 돌린다(미뤄서,
+   46.8). 그 명령이 등록되지 않았거나 지금 쓸 수 없으면 아무것도 돌지 않고 키는 아무 일도 하지 않는다.
+   이유는 팔레트의 그 줄이 보인다(48.5와 같다). 어느 층이든 떠 있으면(여섯째 층 포함) 아무 일도 하지
+   않는다. 키는 받힌다(번지지 않는다). 받는 길은 `Ctrl+,`(48.10)와 같은 `command_key`다.
+2. **문맥.** 네 키는 다른 키처럼 문맥 `Shell`에 묶인다(`install_keymap`). 그래서 포커스가 문서 탭의 보기에
+   있든, 등록 패널이나 키트의 입력 칸에 있든 셸의 뿌리에 닿는다(V-3). 키트의 입력 보호는 한글을 조합하는
+   동안에만 앱의 키를 막는다(46.10의 키 의무 그대로).
+3. **셸은 세션을 모른다.** Zed에서 `shift-f5`와 `ctrl-shift-f5`는 디버그 세션 중에만 동작하는 묶음이다
+   (§2.11). 셸은 세션을 모르므로 언제나 명령을 돌리고, 지금 쓸 수 있는지는 그 명령의 검사가 정한다.
+4. **예약 키**(OD-13 (a)). `RESERVED_KEYS`는 그대로 수식 없는 `f5`, `f6`, `f9`, `f10`, `f11`이다. 예약은 키
+   전체로 견준다: `shift-f5`와 `ctrl-shift-f5`는 예약이 아니라 고정 키다. 예약 키에는 셸의 동작이 없고 묶음이
+   없다: 네 명령이 등록되어 있어도 예약 키는 아무것도 돌리지 않고 번진다. 그 키들의 뜻(계속, 일시 정지,
+   중단점, Step Over, Step In)은 그 화면을 만드는 단계의 계약 변경이 더한다.
+5. **세션 밖의 `F5`, `F6`, `F11`**(OD-29 (a)). 아무 일도 하지 않는다. Zed와 다르다(55.12).
+6. **근거의 읽기**(지시서의 추측 금지 1).
+   - §2.11의 키 표는 "Windows 기본 키" 표가 아니고 칸이 키, 동작, 문맥(언제 동작하는가), 줄이다. 키 칸은
+     `F4`, `Shift-F5`처럼 참고서의 표기이고 code span이 아니다. 참고서 §1.1이 그 표를 키 표로 적고 `ux.md` 12절
+     "키" 행이 "참고서의 표는 참고서 §1.1이 적은 키 표다"라 하므로 근거가 된다. fixture는 근거의 새 갈래
+     `Evidence::ZedDebuggerTable { section, action, context, line }`로 적는다. 근거 시험은 키 칸을 대소문자와
+     `+`·`-`를 가리지 않고 견주고(`ux.md` 7.1의 견줌과 같다), 동작 칸의 첫 code span, 문맥 칸과 줄 칸의 글을
+     그대로 본다.
+   - `F4`도 §2.11로 둔다. 세 키가 한 표에 있고 `ux.md` 7.1절 머리가 키 배치의 근거로 §2.11을 적는다. §20.6의
+     같은 줄은 문맥 칸이 code span이 아닌 "없음"이라 `Evidence::Zed`의 읽기(문맥은 code span 하나)에 맞지
+     않는다.
+   - `Ctrl+Shift+M`은 §19.5의 줄로 둔다(`Evidence::Zed`). 고정 커밋의 키맵에서 읽은 [키맵] 줄이고 문맥
+     `Workspace`가 있다. §13.7의 줄은 문서 사이트의 [W]이고 문맥을 확인하지 못했다. 부록 V 1.1절의 1은 §13.6을
+     적었다: §13.6의 글이 같은 키를 적지만 표가 아니다. `ux.md` 12절이 §19.5를 참고서의 표에 넣었다(행 a0).
+   - §25의 OD-13 줄은 `shift-f5`와 `ctrl-shift-f5`의 문맥을 `Workspace && debugger_session`이라 적는다. 표가
+     아니므로 근거 시험은 §2.11 표의 칸을 본다.
+   - `ux.md` 7.1절의 네 줄의 근거 칸은 `참고서 §2.11`과 `참고서 §19.5`를 담는다. `F4`, `Shift-F5`,
+     `Ctrl-Shift-F5`의 칸에 있던 "설계 10장"은 그대로 둔다(설계 10장이 같은 키를 적는다).
+
+### 55.4 하위 보기
+
+1. **만들기.** `Subview::new(id, label, view, cx)`는 하위 보기 하나다. `label`은 전환 띠의 단추 글이고
+   만들 때 검사한 한 줄 글(`OneLine`)이다. 보기를 붙들고 그 포커스 handle을 받아 둔다. `DocumentTab::with_subviews(id,
+   title, first, rest)`는 하위 보기를 단 탭이다. 하위 보기는 서명대로 하나 이상이고, `first`와 `rest`의 차례가
+   띠의 단추 차례다. `tooltip`과 `dirty`는 그대로 쓴다. 만드는 함수는 실패하지 않고 아무것도 부르지 않는다.
+2. **열기.** `open_tab`의 검사 차례는 `InvalidTitle`, `DuplicateId`, 그다음 `DuplicateSubview(id)`(같은 탭의 두
+   하위 보기가 같은 id. 차례에서 처음 겹친 것)다. 오류면 아무것도 바뀌지 않는다. 열면 첫 하위 보기가 활성이고
+   46.3대로 그 보기에 포커스가 간다. 사건은 `Opened`, `Activated`다. 처음 활성인 하위 보기는 바뀜이 아니므로
+   `SubviewChanged`는 없다 [출발점].
+3. **그리기** [출발점](OD-12 (a)). 하위 보기를 단 탭이 활성이면 탭 본문 맨 위에 전환 띠가 있고 하위 보기마다
+   글 단추(키트 `Button`) 하나가 차례대로 있다. 활성 하위 보기의 단추가 고른 모양이다. 상태 라벨이 아니라
+   단추다. 띠 아래에 활성 하위 보기 하나만 그린다. 하위 보기가 하나인 탭도 단추 하나의 띠를 그린다. 띠의
+   높이, 단추의 모양과 간격은 키트의 것이다.
+4. **바꾸기.** 띠의 단추를 누르거나, 키보드로 단추에 가서(`Tab`) `enter`나 `space`로 고르거나, `set_subview(tab,
+   subview)`를 부르면: 그 하위 보기만 그리고, 포커스를 그 하위 보기의 보기로 옮기고, 그 뒤에
+   `SubviewChanged { id, subview }`가 온다. 이미 활성인 하위 보기를 고르면 포커스만 그 보기로 옮기고 사건은
+   없다 [출발점]. 하위 보기를 바꾸는 고정 키는 없다(OD-12 (a)). 팔레트의 명령(`보기: 원문`, `보기: 단계`,
+   `보기: 다이어그램`)은 등록한 쪽이 두고 `set_subview`를 부른다(행 b2).
+5. **`set_subview`의 오류.** 이 차례로 본다: 열려 있지 않은 탭은 `UnknownTab`, 그 탭에 없는 id는(하위 보기가
+   없는 탭의 어느 id든) `UnknownSubview { tab, subview }`, 층이 떠 있으면 `OverlayOpen`이다. 오류면 아무것도
+   바뀌지 않는다. 층이 떠 있을 때 거절하는 까닭: 셸은 층에서 포커스를 빼앗지 않고(46.6), `SubviewChanged`는
+   포커스가 옮겨진 뒤에 온다(4). 그래서 둘을 함께 지키는 길은 거절이다 [출발점]. 층은 아래의 누르기를 막으므로
+   띠의 단추도 그동안 눌리지 않는다.
+6. **활성이 아닌 탭.** `set_subview`는 그 탭을 먼저 `activate_tab`처럼 활성으로 하고(`Activated`), 그다음 그
+   하위 보기를 보이고 포커스를 옮기고 `SubviewChanged`를 보낸다. 그 하위 보기가 이미 그 탭의 활성 하위 보기이면
+   `Activated`만 온다 [출발점].
+7. **숨은 하위 보기.** 보이지 않는 하위 보기의 entity는 탭이 닫힐 때까지 셸이 붙든다. 그리지 않으므로 paint되지
+   않는다. 다시 보이면 그 entity의 상태(필드, 키트 입력의 글, `ScrollHandle`이 쥔 스크롤 자리)가 그대로다
+   (V-4). 더 이상 그리지 않는 보기에 포커스를 남기지 않는다(키트 `restore_hidden_focus`, 46.4).
+8. **탭과 상관없음.** 탭의 제목, 툴팁, 저장 안 됨, 닫기와 그 확인, 가운데 띠의 활성 이력은 하위 보기와
+   상관없다. `tabs()`와 `TabInfo`는 하위 보기를 싣지 않는다. 탭이 닫히면 모든 하위 보기를 놓는다. 다른 탭에
+   갔다가 돌아오면 그 탭의 활성 하위 보기가 그대로 보인다.
+9. **읽기.** `subview(tab)`은 열린 탭의 활성 하위 보기다. 하위 보기가 없는 탭과 열려 있지 않은 탭은
+   `None`이다. `ShellFrame::subview`는 활성 문서 탭이 하위 보기를 가지면 `SubviewFrame { tab, subview, body,
+   strip }`이다: 그린 하위 보기, 그 보기를 그린 경계, 전환 띠를 그린 경계. 활성 문서 탭이 하위 보기가 없거나,
+   등록 패널이 활성이거나, 아무것도 없거나, 첫 render 전이면 `None`이다.
+10. **하위 보기가 없는 탭은 1·2단계 그대로다.** 띠가 없다. TOML 탭은 하위 보기 하나다(OD-12 (a)): 등록한 쪽은
+    그 탭을 하위 보기 없이 연다(`DocumentTab::new`).
+11. 셸은 하위 보기의 뜻을 모른다(G-23). 어느 것이 원문이고 처음에 무엇을 보일지는 등록한 쪽이 차례로
+    정한다.
+
+### 55.5 등록한 쪽의 대화 상자 (여섯째 층, 46.6과 48.3을 넓힘)
+
+1. **열기.** `open_dialog(id, view)`: 다른 층이 떠 있으면 `OverlayOpen`이고 아무것도 바뀌지 않는다. 아니면
+   앱 메뉴를 닫고(46.6), 겹침 층에 키트 `overlay_layer`(`hbs_ui.md` 46.19)를 그리고 그 상자에 등록한 쪽의
+   보기를 그대로 넣고, 포커스를 그 보기에 둔다. `overlay()`는 `Dialog { id }`, `ShellFrame::overlay`는 층을
+   그린 경계다. 상자의 자리는 키트의 것(층의 위 가운데)이고 상자의 크기는 보기가 정한다: 셸은 팔레트처럼
+   폭을 주지 않는다 [출발점].
+2. **떠 있는 동안**(OD-11 (a)). 한 번에 하나의 층 규칙(46.6, 48.3)을 그대로 지킨다. 뿌리 수준의 키 묶음을
+   막지 않는다: 포커스가 대화 상자 안에 있어도 앱의 뿌리에 묶은 키가 닿는다(V-3, `ux.md` 2.2: 어떤 모달도
+   "안전 상태로"의 키를 삼키지 못한다). 탭 키, 영역 키, 메뉴 키, 계약 48의 두 키, 55.3의 네 키는 아무 일도
+   하지 않는다. 팔레트의 키는 `toggle_palette`가 `OverlayOpen`이라 아무 일도 하지 않는다(48.3의 "여는 키는
+   자기 층만 다룬다"). 바깥 누르기는 아무것도 하지 않고 아래에 닿지 않는다(물음 층과 같다) [출발점]. 셸은
+   `escape`를 받지 않는다: 대화 상자 안의 키는 등록한 쪽의 보기의 것이다 [출발점].
+3. **닫기.** 셸은 대화 상자를 스스로 닫지 않는다. 닫는 것은 `close_dialog(id)`뿐이다. `id`인 대화 상자가
+   떠 있지 않으면(다른 층이 떠 있거나 아무것도 없거나 다른 id의 대화 상자) `DialogNotShown(id)`이고 아무것도
+   바뀌지 않는다. 닫히면 포커스는 46.6의 "층이 닫힐 때의 포커스"대로 간다. 닫힘의 사건은 없다(닫은 쪽이
+   안다).
+4. **다른 메서드.** 떠 있는 동안 `open_tab`, `activate_tab`, `discard_tab`, `set_tab_title`, `set_tab_dirty`,
+   `set_subview`는 48.3처럼 동작하고 포커스를 층에서 빼앗지 않는다. 다른 층을 여는 메서드(`toggle_palette`,
+   `open_finder`, `open_prompt`, `open_dialog`)는 `OverlayOpen`이다. 저장 안 된 탭의 `request_close_tab`은
+   `TabError::OverlayOpen`이다(46.6). 창 닫기는 48.6의 2 그대로다: 저장 안 된 탭이 없으면 확정되고 대화 상자는
+   창과 함께 사라진다. 있으면 `OverlayOpen`이다.
+5. 셸은 대화 상자의 뜻을 모른다(G-23). 첫 쓰임은 실행 설정 화면이다(설계 10장, 계약 58과 조립 4부).
+
+### 55.6 등록 패널 보이기
+
+1. **`activate_panel(id, focus)`**(OD-15 (a)). 검사 차례: 어느 등록 패널의 id도 아니면
+   `UnknownPanel(id)`, 층이 떠 있으면 `OverlayOpen`이다. 오류면 아무것도 바뀌지 않는다.
+2. **보이기.** 그 패널의 영역이 닫혀 있으면 연다(`set_open(region, true)`와 같다). 그 패널을 그 영역의 활성
+   패널로 하고 그 영역의 띠도 그 패널을 고른다. 가운데 영역의 패널이면 가운데 띠의 그 패널 항목이 활성이
+   된다: 문서 탭이 활성이었어도 그렇고, 활성 이력의 끝으로 간다(46.3). 배치 상태(열림, `active_panel`)가
+   바뀌었으면 `LayoutChanged`를 하나 보낸다 [출발점].
+3. **포커스.** `focus`면 포커스를 그 패널의 영역으로 옮긴다. 등록 패널은 셸에 포커스 handle을 주지 않으므로
+   영역이다(46.4의 "등록 패널이면 가운데 영역"과 같다). 그 영역이 공간이 모자라 숨어 있으면(`SpaceLimited`)
+   영역은 열린 채 숨고 포커스는 옮기지 않는다 [출발점]. `focus`가 아니면 포커스는 그대로다.
+4. 이미 열린 영역의 이미 활성인 패널이면 바뀌는 것도 사건도 없고, `focus`면 포커스만 옮긴다.
+5. **부르는 쪽.** 조립뿐이다(계약 4, `interfaces.md` 4.4). 뷰는 셸을 부를 수 없다. 패널끼리 서로를 지목하는
+   통로가 아니다. 쓰임은 `Ctrl+Shift+M`의 명령(문제 패널, 행 b2)과 실행을 시작할 때의 실행 패널(조립 4부)이다.
+   등록하지 않은 패널을 만들지 않는다.
+
+### 55.7 그린 치수의 기록
+
+- `ShellFrame::metrics`는 render가 그린 `UiMetrics`(`hbs_ui`의 `metrics`: UI 글꼴과 내용 글꼴의 크기, 그로부터
+  rem과 치수)다. 모양 엔티티의 글꼴이 바뀌면 다음 render의 기록이 그 값이다. 첫 render 전은 `None`이다.
+  그린 테마의 기록(48.20의 4)과 같은 방식이고, 기록이지 화면을 읽은 것이 아니다.
+- 있는 이유: 설정 창의 글꼴 크기가 창에 닿는지 볼 곳이 없었다(꾸러미 S2-CG의 결정 34절의 3). 조립의 시험은
+  행 b2와 꾸러미 S3-G5a의 몫이다.
+
+### 55.8 보장, 호출자의 의무, 가정하면 안 되는 것
+
+**보장.**
+
+- 셸은 하위 보기, 대화 상자, 패널의 뜻을 모르고 세션을 모른다.
+- 키맵은 상수 표 하나다(열여섯 줄). 예약 키는 수식 없는 다섯이고 키 전체로 견준다.
+- 네 키는 그 명령이 없거나 쓸 수 없거나 층이 떠 있으면 아무것도 하지 않는다. 명령의 실행은 셸의 갱신 밖이다.
+- 겹침 층은 여섯째를 더해도 한 번에 하나이고 뿌리 수준의 키를 막지 않는다. 셸은 대화 상자를 스스로 닫지
+  않는다.
+- 보이지 않는 하위 보기의 entity를 탭이 닫힐 때까지 놓지 않는다. 그리지 않는 보기에 포커스를 남기지 않는다.
+- `SubviewChanged`는 하위 보기가 바뀌고 포커스가 그 하위 보기로 옮겨진 뒤에 온다(55.4의 4~6).
+- 기록의 새 필드는 그린 것만 적는다: 그리기 전과 그린 것이 없을 때는 `None`이다.
+
+**호출자(조립)의 의무.**
+
+- 네 키의 명령을 그 id(`RUN_START`, `RUN_STOP`, `RUN_RERUN`, `PROBLEMS_SHOW`)로 등록하고, 지금 쓸 수 없으면
+  이유와 함께 `Unavailable`로 답한다(46.8).
+- 한 탭의 하위 보기 id를 겹치지 않게 준다. 하위 보기의 상태는 그 entity에 둔다(V-4). TOML 탭은 하위 보기 없이
+  연다.
+- 띄운 대화 상자는 등록한 쪽이 `close_dialog`로 닫는다. 대화 상자 안의 `escape`와 단추는 등록한 쪽의 보기가
+  받는다.
+- `activate_panel`은 조립만 부른다.
+- 46.10과 48.14의 의무는 그대로다(`install_keymap` 뒤 마지막에 `install_text_input_keymap`).
+
+**호출자가 가정하면 안 되는 것:** 셸이 하위 보기나 대화 상자의 뜻을 안다. 키가 부를 명령이 언제나 있다. 셸이
+세션의 유무로 키를 가른다. 대화 상자가 스스로 닫힌다(바깥 누르기, `escape`). `activate_panel`이 등록하지 않은
+패널을 만든다. `SubviewChanged`가 포커스가 옮겨진 뒤가 아닌 때 온다. 보이지 않는 하위 보기가 그려진다.
+그리지 않는 동안 gpui의 element 상태(entity 밖의 상태)가 지켜진다(V-4는 entity의 상태만 보았다). 행 a0의
+기록 필드(`metrics`, `subview`)가 지금의 값을 담는다(55.9).
+
+### 55.9 이 단계의 자리와 S3-GS의 몫
+
+행 a0의 자리는 단계 표지 `ShellError::NotInThisStage`와 `TabError::NotInThisStage`다(G 계획 4.2, 부록 V
+1.1절의 "골격"). 꾸러미 S3-GS가 본문을 쓰고 두 갈래를 지운다. 아래 표는 두 몫의 기록이다.
+
+| 표면 | 행 a0의 본문 | S3-GS |
+|---|---|---|
+| 네 키와 그 동작, 명령 id, 예약 키 | 동작한다(55.3) | - |
+| `SubviewId`, `DialogId`, `Subview::new`, `DocumentTab::with_subviews`, `SubviewFrame`, 새 오류의 글 | 동작한다 | - |
+| 하위 보기를 단 탭의 `open_tab` | `InvalidTitle`과 `DuplicateId`를 본 뒤 단계 표지. 아무것도 바뀌지 않고 사건이 없다 | 55.4의 2(`DuplicateSubview`의 검사 포함) |
+| `set_subview` | 단계 표지. 아무것도 바뀌지 않는다 | 55.4 |
+| `subview` | 언제나 `None`(하위 보기를 단 탭이 열리지 않는다) | 55.4의 9 |
+| `open_dialog`, `close_dialog` | 단계 표지. 층을 띄우지 않는다 | 55.5 |
+| `activate_panel` | 단계 표지. 영역을 열지 않는다 | 55.6 |
+| `ShellFrame::metrics` | 기록하지 않는다(언제나 `None`) | 55.7 |
+| `ShellFrame::subview` | 언제나 `None` | 55.4의 9 |
+| `overlay()`, `toggle_palette`, 바깥 누르기, 층이 닫힐 때의 포커스 | 2단계 그대로(여섯째 층이 아직 없다) | 55.5 |
+
+- **표지를 이름으로 부르는 곳**(행 a0): 소스 `src/command.rs`와 `src/document_tab.rs`(갈래와 글),
+  `src/shell_tabs.rs`(`open_tab`), `src/shell_subview.rs`, `src/shell_dialog.rs`, `src/shell_panel.rs`, 그리고
+  시험 `tests/subviews/mod.rs`, `tests/dialog/mod.rs`, `tests/panels/mod.rs`. 모두 S3-GS의 범위(부록 V 4.1절)다.
+  S3-GS의 범위 밖(`src/fixtures/**`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`,
+  `tests/hbs_shell.rs`, 매니페스트)의 어느 파일도 표지를 이름으로 부르거나 그 글을 고정하지 않는다. 이 문서는
+  행 a0의 기록으로 55.2와 이 절에서만 표지를 적는다.
+- **S3-GS의 시험 폴더.** `tests/subviews`, `tests/dialog`, `tests/keys3`, `tests/panels`가 `tests/hbs_shell.rs`에
+  이어져 있다. 앞의 셋에는 행 a0의 표지 시험이 있고 S3-GS가 55.10의 사례로 다시 쓴다. `keys3`는 비어 있다(네
+  키의 시험은 동작하는 것이라 `surface/contract55.rs`에 있다).
+- 소스 `src/subview.rs`의 `Subview`에는 `#[expect(dead_code)]`가 이유와 함께 있다: 행 a0에서는 하위 보기의 id와
+  단추 글을 읽는 본문이 없다. S3-GS가 그 필드를 읽으면 그 기대가 채워지지 않아 경고가 되므로 그 줄도 함께
+  지운다.
+
+### 55.10 fixture, 시험 대상, 사례 목록
+
+**fixture**(`src/fixtures/`, 46.14의 규칙 그대로. 행 a0이 썼고 물결 꾸러미는 고치지 않는다).
+
+| 값 | 담은 것 | 읽는 쪽 |
+|---|---|---|
+| `expected_keymap_stage3()`(`contract55.rs`) | `KEYMAP`의 열여섯 줄과 근거: `expected_keymap()`의 열두 줄 그대로, 그 뒤 손으로 쓴 네 줄. `F4`, `Shift+F5`, `Ctrl+Shift+F5`는 `Evidence::ZedDebuggerTable { section: "2.11", action, context, line }`, `Ctrl+Shift+M`은 `Evidence::Zed { section: "19.5", action: "diagnostics::Deploy", context: "Workspace" }` | `hbs_shell`, S3-GS, S3-G5a, S3-G5b |
+| `expected_contract55_strings()`(`contract55.rs`) | 네 명령 id(`Contract55Strings`) | `hbs_shell` |
+
+**시험 대상.**
+
+| 모듈 | 내용 | 쓰는 쪽 |
+|---|---|---|
+| `fixture/contract55.rs` | fixture의 성질(2단계 열두 줄 그대로, 끝의 네 줄, 새 동작마다 키 하나), 사본 시험(명령 id), 근거 시험(§2.11의 키 표, 참고서와 `ux.md`의 표의 칸, 새 키의 표가 `ux.md` 12절의 참고서의 표임, `ux.md` 7.1의 "열여섯 줄", 예약의 글, 가져오지 않는 키의 표에 셸의 키가 없음), 명령 id가 `shell.`의 이름이고 겹치지 않음 | 행 a0 |
+| `surface/contract55.rs` | 동작하는 것: 값 타입과 새 오류의 글, 하위 보기 없는 탭의 `subview`와 기록, 네 키(명령이 한 번 돎, 쓸 수 없음, 명령 없음, 팔레트가 떠 있음), 예약 키, 탐침 V-3과 V-4 | 행 a0 |
+| `subviews`, `dialog`, `panels` | 행 a0의 표지 시험(돌려줌, 기록·배치 상태·포커스가 그대로, 사건 없음) | 행 a0. S3-GS가 다시 쓴다 |
+| `keys3` | 비어 있다 | S3-GS |
+
+**사례 목록.** S3-GS가 시험으로 쓴다(G-15: 한 크레이트 안에서 닫히는 사례는 물결이 쓴다).
+
+- 키(`keys3`): 대화 상자가 떠 있을 때 네 키가 아무 일도 하지 않음, 명령의 검사가 쓸 수 있음으로 바뀐 뒤의 키가
+  돎, 대화 상자 안의 키트 입력 칸에 포커스가 있을 때 앱의 뿌리 수준 키 묶음이 닿음.
+- 하위 보기(`subviews`): 하위 보기 셋으로 연 탭(첫 하위 보기가 그려지고 `frame().subview`가 그것과 그 경계,
+  포커스가 그 보기에, 사건은 `Opened`, `Activated`), 단추를 포인터로 누름과 키보드로 고름(그것만 그려지고,
+  포커스가 가고, 그 뒤 `SubviewChanged`), `set_subview`, 숨은 하위 보기로 돌아오면 그 상태가 그대로(스크롤, 입력의
+  글), 활성 하위 보기를 다시 고름(포커스만, 사건 없음), 활성이 아닌 탭의 `set_subview`(`Activated` 뒤
+  `SubviewChanged`, 이미 활성인 하위 보기이면 `Activated`만), 층이 떠 있을 때의 `set_subview`(`OverlayOpen`, 아무것도
+  바뀌지 않음), 오류와 그 차례(`UnknownTab`, 없는 id와 하위 보기 없는 탭의 `UnknownSubview`, `OverlayOpen`, 겹친
+  id로 열기의 `DuplicateSubview`와 `open_tab`의 검사 차례), 하위 보기가 하나인 탭, 하위 보기가
+  없는 탭의 1·2단계 시험, 제목·저장 안 됨·닫기 확인이 하위 보기와 상관없음, 닫으면 하위 보기를 놓음(약한
+  handle이 죽음), 다른 탭에 갔다 돌아옴, 등록 패널이 활성일 때 `frame().subview`가 `None`.
+- 대화 상자(`dialog`): 열기(`overlay()`가 `Dialog { id }`, 보기가 키트 상자 안에, 포커스가 보기에), 떠 있는 동안
+  뿌리 수준 키 묶음이 닿음, 탭·영역·메뉴 키와 계약 48·55의 키가 아무 일도 하지 않음, 팔레트 키와 다른 층을
+  여는 메서드의 `OverlayOpen`, 바깥 누르기가 아무것도 하지 않고 아래에 닿지 않음, `escape`를 셸이 받지 않음,
+  다른 층이 떠 있을 때의 `open_dialog`(`OverlayOpen`), `close_dialog` 뒤의 포커스(있던 곳, 떠 있는 동안 활성
+  항목이 바뀌었으면 그 항목), 떠 있지 않은 id와 다른 id의 `close_dialog`(`DialogNotShown`, 그대로 떠 있음),
+  창 닫기와의 관계(48.6의 2), 셸이 스스로 닫지 않음.
+- 패널(`panels`): 닫힌 영역의 패널을 `activate_panel(id, true)`(영역이 열리고, 활성이 되고, 포커스가 그 영역에,
+  `LayoutChanged` 하나), 열린 영역의 다른 패널, 이미 활성인 패널(바뀜 없음, 포커스만), `focus`가 아님(포커스
+  그대로), 문서 탭이 활성일 때 가운데의 패널(그 패널 항목이 활성, 이력), 공간이 모자란 영역(열림, 포커스
+  그대로), 모르는 id(`UnknownPanel`), 층이 떠 있을 때(`OverlayOpen`), 검사 차례.
+- 그린 치수(`ShellFrame::metrics`): 첫 render 뒤 기본 치수, 글꼴을 바꾸면 다음 기록이 그 크기와 rem, 그리기
+  전은 `None`.
+
+### 55.11 확인할 것 V-3, V-4, V-6 (꾸러미 S3-CGa 행 a0의 탐침)
+
+**V-3: 등록한 쪽의 보기가 키트 `overlay_layer`의 상자에 서고, 포커스가 그 안에 있어도 뿌리 수준 키 묶음이
+닿는가. 답: 그렇다.** 시험은 `surface/contract55.rs`의
+`probe_v3_a_registrants_view_stands_in_the_kits_overlay_box_and_root_keys_reach_it`다.
+
+- 셸의 뿌리와 같은 꼴의 뿌리(키 문맥과 동작을 가진 포커스 범위, 그 아래의 내용, 마지막 자식인 키트의 겹침
+  층)에 등록한 쪽의 보기(포커스를 가진 상자와 그 안의 키트 한 줄 입력)를 넣었다. 보기를 그린 경계가 키트 상자
+  (`overlay-box`)의 경계 안이었다.
+- 뿌리의 문맥에 네 키(`f4`, `shift-f5`, `ctrl-shift-f5`, `ctrl-shift-m`)를 묶고 키트의 입력 보호를 그 뒤에
+  등록했다(46.10의 의무). 포커스가 보기의 상자에 있을 때와 그 안의 입력 칸에 있을 때 모두, 키마다 뿌리의 동작이
+  한 번 돌고 키는 받혔고 포커스는 그대로였다. 입력 칸은 그 뒤에도 글을 받았다.
+- 보지 않은 것: 한글을 조합하는 동안. 그때는 키트의 입력 보호가 앱의 키를 막는다(T058 v2 결정 10, 46.10).
+  4단계의 "안전 상태로" 키가 그 보호를 어떻게 지나는지는 그 계약의 물음이다.
+
+**V-4: 문서 탭 하나의 하위 보기 셋에서 보이지 않는 하위 보기가 상태를 지키고, 바꿀 때 포커스가 옮겨지고,
+그린 하나가 기록에 적히는가. 답: 그렇다.** 시험은 `surface/contract55.rs`의
+`probe_v4_hidden_subviews_keep_their_state_focus_moves_and_the_record_names_the_drawn_one`이다.
+
+- 하위 보기 셋(저마다 포커스와 키 문맥, 키트 한 줄 입력, `ScrollHandle`로 스크롤하는 목록)을 붙들고 활성 하나만
+  그리는 탭 보기를 썼다. 처음에는 첫째만 paint되었고 기록(paint 탐침)이 첫째를 적었다.
+- 첫째의 입력에 글을 치고 목록을 200 DIP 내린 뒤 둘째로 바꾸었다(활성을 바꾸고 둘째에 포커스): 첫째는 다시
+  paint되지 않았고, 둘째가 그려졌고, 기록이 둘째를 적었고, 포커스가 둘째에 있었고, 키가 둘째에 갔다. 셋째를
+  거쳐 첫째로 돌아오자 입력의 글과 스크롤 자리가 그대로였고 키가 첫째에 갔다.
+- 그래서 하위 보기의 상태는 그 entity(와 entity가 쥔 handle)에 두면 지켜진다. 그리지 않은 element의 상태(gpui가
+  element id로 두는 상태)는 이 탐침이 보지 않았다(55.8의 가정하면 안 되는 것).
+
+**V-6: `Shift-F5`와 `Ctrl-Shift-F5`가 예약 `f5`와 부딪치지 않게 고정 키 시험의 읽기를 바꾼 뒤 1·2단계의 키
+시험이 그대로 서는가. 답: 그렇다.** 소스 안 `fixed_keymap_cannot_bind_reserved_keys`가 키 전체를 견주고(55.1),
+`fixture`의 `the_keys_are_distinct_and_none_is_reserved`는 원래 키 전체를 견주었다. 1·2단계의 키 시험(소스 안
+`reserved_keys_menu_and_empty_state_are_real_events`, `surface`의 키맵 등록 시험, `palette`의 키 표 시험, `tabs`의
+탭 키 시험, 키트와 조립의 `ux.md` 7.1 대조 시험)은 55.1이 적은 줄 말고는 고치지 않은 채 통과한다. 새 시험
+`surface/contract55.rs`의 `the_unmodified_reserved_keys_run_none_of_the_new_commands`와 `fixture/contract55.rs`의
+`ux_7_1_reserves_the_unmodified_keys_of_reserved_keys_and_no_key_of_the_map`이 예약을 키 사건과 `ux.md`로 본다.
+
+### 55.12 Zed의 본보기와 차이
+
+**키.** 본보기는 참고서 §2.11, §19, §20이다. 따르는 것: 키 배치(`f4` 시작, `shift-f5` 정지, `ctrl-shift-f5`
+다시, `ctrl-shift-m` 프로젝트 진단).
+
+| Zed(참고서) | hbstudio |
+|---|---|
+| `shift-f5`와 `ctrl-shift-f5`는 세션 중에만 동작한다(§2.11) | 셸은 언제나 등록한 쪽의 명령을 돌리고, 쓸 수 있는지는 그 명령이 정한다 |
+| `f4`는 새 세션 대화상자(new process modal)를 연다(§20.4) | 등록한 쪽의 명령이 실행 설정 화면을 등록한 쪽의 대화 상자로 연다(설계 10장) |
+| `ctrl-shift-m`은 프로젝트 진단 보기(multibuffer)를 연다(§19.2) | 등록한 쪽의 명령이 아래 패널 `문제`를 보인다(`activate_panel`, 행 b1·b2) |
+| 세션 밖의 `f5`는 마지막 세션 다시 실행, `f6`은 다음 영역 포커스, `f11`은 전체 화면이다(§2.11) | 아무 일도 하지 않는다(OD-29 (a)). 마지막 실행 다시는 `Ctrl+Shift+F5`, 다음 영역은 `Ctrl+Alt+Right`다 |
+| `ctrl-shift-d`가 디버그 패널의 포커스를 켜고 끈다(§20.1) | 셸의 키가 아니다. 실행 패널을 여는 키는 이 계약에 없다 |
+
+**하위 보기.** 본보기는 참고서 §24다. Zed는 같은 파일의 다른 보기를 미리보기를 여는 동작으로 연다(그냥, 나눈
+pane에, 편집기와 맞춰 움직이는 것. Markdown에서는 같은 `ctrl-shift-v`로 미리보기와 원문을 오간다, §24.2). 한 탭
+안에서 보기를 바꾸는 컨트롤은 확인하지 못했다(§24.4). hbstudio는 한 탭 안의 전환 띠다 [출발점](OD-12 (a)).
+하위 보기를 바꾸는 고정 키는 없다.
+
+**대화 상자.** 본보기는 참고서 §20.4의 new process modal이다. 그 자리와 크기, 확정과 취소와 닫는 키는 확인하지
+못했다. hbstudio의 자리는 키트 겹침 층의 상자, 크기는 등록한 쪽 보기의 크기, 닫는 것은 등록한 쪽이다
+[출발점].
+
+**패널 보이기.** Zed의 `debug_panel::ToggleFocus`(§20.1)와 `diagnostics::Deploy`(§19.2)는 동작이고 키가 있다.
+hbstudio의 `activate_panel`은 키가 아니라 조립이 명령에서 부르는 메서드다(OD-15 (a)).
+
+### 55.13 계획의 글자보다 더 정한 것과 주도 세션에 묻는 것
+
+**스케치와 다르게 정한 것**(부록 V 1.1절의 표면 스케치. 지시서의 "표면").
+
+1. 하위 보기를 단 탭은 `DocumentTab::subview(self, id, label, view, cx)`의 사슬이 아니라
+   `Subview::new(id, label, view, cx)`와 `DocumentTab::with_subviews(id, title, first, rest)`로 만든다. 까닭:
+   스케치의 꼴에서는 `DocumentTab::new`가 받은 보기가 하위 보기를 단 탭에서 무엇인지(첫 하위 보기인지, 그리지
+   않는 보기인지) 정할 수 없다. 첫 하위 보기를 서명으로 받으면 하위 보기는 하나 이상이고 버려지는 보기가
+   없다.
+2. 단추의 글 `label`은 `OneLine`이다. 비거나 여러 줄인 글은 단추에 그릴 수 없고, `FinderItem::label`(48.19의
+   1)처럼 만들 때 검사한 값으로 받으면 오류 갈래가 필요 없다.
+3. 스케치에 없는 오류 갈래 넷: `TabError::UnknownSubview { tab, subview }`, `TabError::DuplicateSubview(SubviewId)`,
+   `ShellError::DialogNotShown(DialogId)`, `ShellError::UnknownPanel(SharedString)`. S3-GS가 표면을 넓히지 않게
+   이 행이 둔다(48.19의 2와 같다).
+4. 명령 id는 `shell.run.start`, `shell.run.stop`, `shell.run.rerun`, `shell.problems.show`이고 상수 이름은
+   스케치의 가칭 그대로다. `FILE_FINDER`와 `SETTINGS_OPEN`의 꼴(`shell.<무엇>.<동작>`)을 따랐다. 명령의 제목과
+   화면 글은 등록한 쪽(행 b2, d2)의 것이다.
+5. `SubviewFrame { tab, subview, body, strip }`: 스케치의 "활성 하위 보기와 그 그린 경계"에 탭과 전환 띠의
+   경계를 더했다. S3-GS의 시험이 띠의 단추를 누를 자리를 기록에서 얻는다.
+6. `ShellFrame`이 `PartialEq`를 얻었다. 표지 시험이 "기록을 바꾸지 않는다"를 기록 전체로 본다.
+7. 근거의 새 갈래 `Evidence::ZedDebuggerTable`(55.3의 6). fixture는 `expected_keymap_stage3()` 하나를 새 파일
+   `contract55.rs`에 두고 2단계의 `expected_keymap()`에 네 줄을 손으로 잇는다. 2단계 열두 줄의 사본과 그 성질
+   시험(`fixture/contract48.rs`)을 고치지 않으려고. 명령 id의 손 사본 `expected_contract55_strings()`도 같은 파일에
+   있다.
+8. `ux_7_1_counts_twelve_shell_keys`를 지우고 `fixture/contract55.rs`의 `ux_7_1_counts_sixteen_shell_keys`로 옮겼다.
+   `palette`의 키 표 시험은 컴파일 때문에 함께 고쳤다(55.1).
+
+**이 계약이 정한 [출발점]**(소유자 화면 확인표 2차, 부록 V 4.11절): 전환 띠의 자리와 단추의 모양(55.4의 3),
+하위 보기 하나인 탭의 띠, 바꿀 때 포커스(55.4의 4), 활성 하위 보기를 다시 고르면 사건이 없음, 연 때
+`SubviewChanged`가 없음, 대화 상자의 자리와 크기(55.5의 1), 대화 상자의 바깥 누르기와 `escape`(55.5의 2),
+층이 떠 있을 때의 `set_subview` 거절과 활성이 아닌 탭의
+`set_subview`(55.4의 5, 6), `activate_panel`의 `LayoutChanged` 하나와 공간이 모자란 영역의 포커스(55.6의 2, 3).
+
+**읽기**(주도 세션이 받아들이거나 고친다).
+
+1. 층이 떠 있을 때 `set_subview`는 `OverlayOpen`이다(55.4의 5). 46.6(층에서 포커스를 빼앗지 않는다)과 부록 V
+   1.1절의 "`SubviewChanged`가 포커스가 옮겨진 뒤가 아닌 때 온다"를 가정하면 안 된다는 글을 함께 지키는 읽기다.
+   `TabError::OverlayOpen`의 쓰임이 저장 안 된 탭의 닫기 요청에서 하나 늘었다.
+2. 활성이 아닌 탭의 `set_subview`는 그 탭을 활성으로 한다(55.4의 6). 같은 글을 지키려면 포커스가 그 하위 보기로
+   가야 하고, 그러려면 그 탭이 보여야 한다.
+3. `activate_panel`의 검사 차례는 `UnknownPanel`이 먼저다(55.6의 1). `open_tab`이 입력의 검사를 상태의 검사보다
+   먼저 하는 것을 따랐다.
+4. 대화 상자가 떠 있는 동안 네 키는 아무 일도 하지 않는다(G-24의 "다른 층이 떠 있으면"). 실행 설정 화면 안에서
+   `F4`를 다시 눌러도 시작은 그 화면의 단추로만 된다.
+
+**주도 세션에 묻는 것**은 꾸러미 S3-CGa의 보고에 있다(13.7·12.6절의 이름표 차이, `ux.md` 2.1.1의 하위 보기
+문장, 설계 10장의 "참고서의 표", `interfaces.md` 4.4의 키 줄).

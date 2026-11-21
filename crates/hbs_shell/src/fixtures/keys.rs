@@ -1,5 +1,6 @@
-//! The hand-written copy of `KEYMAP`, each row with its evidence (S1-CG plan G-3, 3.6;
-//! S2-CG plan 6.4 for the last two rows).
+//! The hand-written copy of the first twelve rows of `KEYMAP`, the keys of stage 2, each row
+//! with its evidence (S1-CG plan G-3, 3.6; S2-CG plan 6.4 for the last two rows). The four
+//! rows of contract 55 follow them in `contract55.rs` (`expected_keymap_stage3`).
 //!
 //! Written by hand from S1-CG plan 3.6, S2-CG plan 6.2, `ux.md` 7.1 and the reference's tables
 //! 3.2, 9.9 and 10.7, not copied from the product constant. A wave package can change the constant but not this
@@ -12,8 +13,9 @@ use crate::ShellAction;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Evidence {
     /// A row of the table "Windows 기본 키" of reference section `section` (`9.9` or
-    /// `10.7`) that binds the key to `action` (the first code span of its action cell,
-    /// arguments left out) in `context` (the code span of its context cell).
+    /// `10.7`; from contract 55 also `19.5`) that binds the key to `action` (the first code
+    /// span of its action cell, arguments left out) in `context` (the code span of its context
+    /// cell).
     Zed {
         section: &'static str,
         action: &'static str,
@@ -28,6 +30,18 @@ pub enum Evidence {
         heading: &'static str,
         does: &'static str,
         source: &'static str,
+    },
+    /// A row of the key table of reference section `section` (the debugger, 2.11), whose
+    /// columns are 키, 동작, 문맥(언제 동작하는가) and 줄 and which is not a "Windows 기본 키"
+    /// table (contract 55): its key cell is the key in the reference's notation (`Shift-F5`),
+    /// `action` the code span of its action cell, `context` its context cell as written (when
+    /// the key works, in words, not a keymap context) and `line` its line cell (the lines of
+    /// the pinned keymap).
+    ZedDebuggerTable {
+        section: &'static str,
+        action: &'static str,
+        context: &'static str,
+        line: &'static str,
     },
     /// A key of contract 4 that the reference does not give; `ux.md` 7.1 names
     /// `hbs_shell.md` as its source.
@@ -52,7 +66,7 @@ const fn zed(
     )
 }
 
-/// The twelve rows of `KEYMAP` in order, with their evidence. The tab keys follow the
+/// The first twelve rows of `KEYMAP` in order, the keys of stage 2, with their evidence. The tab keys follow the
 /// `Workspace` binding where the reference has one (`ctrl-w` and `ctrl-f4` are bound in
 /// `Pane` and in `Workspace`); next and previous tab are bound in `Pane` only. Contract 48
 /// adds the file finder (`file_finder::Toggle` in `Workspace`, reference 9.9; its second key

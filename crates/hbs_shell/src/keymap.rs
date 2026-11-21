@@ -14,7 +14,11 @@ actions!(
         NextTab,
         PreviousTab,
         ToggleFileFinder,
-        OpenSettings
+        OpenSettings,
+        RunStart,
+        RunStop,
+        RunRerun,
+        ShowProblems
     ]
 );
 
@@ -38,13 +42,23 @@ pub enum ShellAction {
     ToggleFileFinder,
     /// Runs the registrant's command `SETTINGS_OPEN` (contract 48).
     OpenSettings,
+    /// Runs the registrant's command `RUN_START` (contract 55).
+    RunStart,
+    /// Runs the registrant's command `RUN_STOP` (contract 55).
+    RunStop,
+    /// Runs the registrant's command `RUN_RERUN` (contract 55).
+    RunRerun,
+    /// Runs the registrant's command `PROBLEMS_SHOW` (contract 55).
+    ShowProblems,
 }
 /// All shell bindings, fixed in code. Unmodified reserved keys have no action.
 /// Contract 4 gave the first three. Contract 46 adds the seven after them, each a row of
-/// the reference's tables 9.9 and 10.7 (`ux.md` 7.1). Contract 48 adds the last two: the
-/// file finder (reference 9.9) and the settings window (reference 3.2). Adding a key is a
-/// contract change.
-pub const KEYMAP: [(&str, ShellAction); 12] = [
+/// the reference's tables 9.9 and 10.7 (`ux.md` 7.1). Contract 48 adds the next two: the
+/// file finder (reference 9.9) and the settings window (reference 3.2). Contract 55 adds the
+/// last four: start, stop and the last run again (the key table of reference 2.11) and the
+/// problems (reference 19.5); each runs a registrant's command. Adding a key is a contract
+/// change.
+pub const KEYMAP: [(&str, ShellAction); 16] = [
     ("ctrl-alt-right", ShellAction::NextRegion),
     ("ctrl-alt-left", ShellAction::PreviousRegion),
     ("ctrl-alt-m", ShellAction::OpenMenu),
@@ -57,7 +71,13 @@ pub const KEYMAP: [(&str, ShellAction); 12] = [
     ("ctrl-pageup", ShellAction::PreviousTab),
     ("ctrl-p", ShellAction::ToggleFileFinder),
     ("ctrl-,", ShellAction::OpenSettings),
+    ("f4", ShellAction::RunStart),
+    ("shift-f5", ShellAction::RunStop),
+    ("ctrl-shift-f5", ShellAction::RunRerun),
+    ("ctrl-shift-m", ShellAction::ShowProblems),
 ];
+/// The unmodified keys the shell keeps for the debugger: a key here is the whole key, so
+/// `shift-f5` and `ctrl-shift-f5` are not reserved (contract 55, `hbs_shell.md` 55.3).
 pub const RESERVED_KEYS: [&str; 5] = ["f5", "f6", "f9", "f10", "f11"];
 /// Register before hbs_ui::install_text_input_keymap. Every shell binding must
 /// retain its explicit context (T058 v2 decision 10 / interface 3).
@@ -73,5 +93,9 @@ pub fn install_keymap(cx: &mut App) {
         ShellAction::PreviousTab => KeyBinding::new(key, PreviousTab, Some("Shell")),
         ShellAction::ToggleFileFinder => KeyBinding::new(key, ToggleFileFinder, Some("Shell")),
         ShellAction::OpenSettings => KeyBinding::new(key, OpenSettings, Some("Shell")),
+        ShellAction::RunStart => KeyBinding::new(key, RunStart, Some("Shell")),
+        ShellAction::RunStop => KeyBinding::new(key, RunStop, Some("Shell")),
+        ShellAction::RunRerun => KeyBinding::new(key, RunRerun, Some("Shell")),
+        ShellAction::ShowProblems => KeyBinding::new(key, ShowProblems, Some("Shell")),
     }));
 }

@@ -16,7 +16,7 @@ use hbs_shell::{
     Command, CommandContext, DocumentTab, OneLine, Panel, Rect, Region, Registry, Shell,
     ShellAction, ShellError, ShellOverlay, TabEvent, TabId, UNAVAILABLE_NO_DOCUMENT_TAB,
     UNAVAILABLE_NO_OTHER_TAB,
-    fixtures::{PaletteCase, expected_keymap, palette_cases},
+    fixtures::{PaletteCase, expected_keymap_stage3, palette_cases},
 };
 use hbs_ui::picker::{Picker, PickerContent, PickerEvent};
 use std::{
@@ -646,8 +646,8 @@ fn every_row_of_the_key_table_does_its_action(cx: &mut TestAppContext) {
     let b = open(&mut h, "doc-b", "나.hbt", false);
     let shell = h.shell.clone();
     let events = h.record::<Shell, TabEvent>(&shell);
-    let rows = expected_keymap();
-    assert_eq!(rows.len(), 12);
+    let rows = expected_keymap_stage3();
+    assert_eq!(rows.len(), 16);
     for (index, (key, action, _)) in rows.into_iter().enumerate() {
         // Each row starts with b active and focused.
         h.update(|shell, window, cx| shell.activate_tab(&b.id, window, cx))
@@ -718,9 +718,15 @@ fn every_row_of_the_key_table_does_its_action(cx: &mut TestAppContext) {
                     "{key}"
                 );
             }
-            // Contract 48: the key runs the registrant's command of its id; none is registered
-            // here, so it is taken and nothing happens (the runs are in `surface::contract48`).
-            ShellAction::ToggleFileFinder | ShellAction::OpenSettings => {
+            // Contracts 48 and 55: the key runs the registrant's command of its id; none is
+            // registered here, so it is taken and nothing happens (the runs are in
+            // `surface::contract48` and `surface::contract55`).
+            ShellAction::ToggleFileFinder
+            | ShellAction::OpenSettings
+            | ShellAction::RunStart
+            | ShellAction::RunStop
+            | ShellAction::RunRerun
+            | ShellAction::ShowProblems => {
                 assert!(!h.key(key), "{key}");
                 assert_eq!(events.take(), [], "{key}");
                 assert_eq!(overlay(&mut h), None, "{key}");

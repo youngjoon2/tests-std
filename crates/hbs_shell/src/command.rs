@@ -6,7 +6,7 @@
 //! is synchronous: it runs inside the shell's update and gets what it may need from the
 //! shell as a [`CommandContext`].
 
-use crate::{FinderId, TabId};
+use crate::{DialogId, FinderId, TabId};
 use gpui::{App, SharedString, Window};
 use std::{fmt, rc::Rc};
 
@@ -29,6 +29,17 @@ pub const SHELL_COMMANDS: [(&str, &str, &str); 4] = [
 /// The id of the registrant's command that `ctrl-,` runs: `설정: 설정 열기`, registered by the
 /// assembly (contract 48). The shell owns the key, not the screen.
 pub const SETTINGS_OPEN: &str = "shell.settings.open";
+/// The id of the registrant's command that `f4` runs: start a run, through the run settings
+/// screen (contract 55, `hbs_shell.md` 55.3). The registrant gives its title and screen.
+pub const RUN_START: &str = "shell.run.start";
+/// The id of the registrant's command that `shift-f5` runs: stop the run (contract 55).
+pub const RUN_STOP: &str = "shell.run.stop";
+/// The id of the registrant's command that `ctrl-shift-f5` runs: the last run again with the
+/// same choice (contract 55).
+pub const RUN_RERUN: &str = "shell.run.rerun";
+/// The id of the registrant's command that `ctrl-shift-m` runs: show the problems (contract
+/// 55).
+pub const PROBLEMS_SHOW: &str = "shell.problems.show";
 /// The reason of the save and close commands while no document tab is active.
 pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";
 /// The reason of the next and previous commands while the strip has fewer than two entries.
@@ -145,7 +156,7 @@ impl Command {
     }
 }
 
-/// A command, palette or overlay request the shell refused.
+/// A command, palette, overlay, dialog or panel request the shell refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellError {
     /// Another overlay is shown (the palette, a confirmation, a finder or a question); it is
@@ -159,6 +170,13 @@ pub enum ShellError {
     ClosePending,
     /// No finder with this id is shown (contract 48).
     FinderNotShown(FinderId),
+    /// No registrant's dialog with this id is shown (contract 55).
+    DialogNotShown(DialogId),
+    /// No registered panel has this id (contract 55).
+    UnknownPanel(SharedString),
+    /// The body of this request is not in this stage: the subview, dialog and panel requests
+    /// of contract 55 until package S3-GS writes them (`hbs_shell.md` 55.9).
+    NotInThisStage,
 }
 
 impl fmt::Display for ShellError {
@@ -171,6 +189,9 @@ impl fmt::Display for ShellError {
             }
             Self::ClosePending => f.write_str("창 닫기가 저장을 기다리는 중입니다"),
             Self::FinderNotShown(id) => write!(f, "떠 있지 않은 찾기: {id}"),
+            Self::DialogNotShown(id) => write!(f, "떠 있지 않은 대화 상자: {id}"),
+            Self::UnknownPanel(id) => write!(f, "등록되지 않은 패널: {id}"),
+            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
