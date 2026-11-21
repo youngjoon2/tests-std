@@ -138,3 +138,13 @@ S3-C0의 별도 검토(`S3-C0\review.md`, 두 행 `21108c1`, `c0d17f2`)는 PASS,
 - **F2~F6, K4, K6:** 같은 셋째 행이 고친다(문서와 주석의 글, `testBins.about`).
 - **K3:** 기능 통일 때문에 gate가 gpui 프로세스의 DLL 적재와 `block_on`을 막지 못한다. gate의 한계로 단계 끝 점검과 S3-R의 렌즈에 둔다(판정 4절의 9와 함께).
 - **K5:** 앞 행의 탐침이 toolchain `1.98.1-x86_64-pc-windows-gnu`를 자동 설치했다(AGENTS 6절 위반). 지울지는 소유자에게 물었다. 사본을 `-Tree`로 검사하는 탐침은 다시 쓰지 않는다(지시서에 적는다).
+
+## 12. S3-C0 셋째 행의 수락 (2026-11-22)
+
+셋째 행(`e90cd7a`, 핵심·전체 gate PASS)이 windows-0.62.2 원본의 cfg로 기능 다섯을 채웠다(`hbs_transport`: `Win32_Security`, `Win32_System_IO`. `hbs_cli`: `Win32_Foundation`, `Win32_System_Threading`, `Win32_UI_WindowsAndMessaging`). 경미를 고쳤다. 병합한다. 요청의 답:
+
+- (10) `REASON_CONTEXT`의 `Version` 값 `0`의 상수 이름은 `Win32_System_SystemServices`에 있다. 기능을 더하지 않는다. S3-N4e가 그 길을 고르면 값 `0`을 쓰고 출처(`System/SystemServices/mod.rs`의 `POWER_REQUEST_CONTEXT_VERSION`, Windows SDK `minwinbase.h`)를 주석에 적는다.
+- (11, 안전) `Win32_UI_WindowsAndMessaging`이 `hbs.exe`에서 창을 앞으로 가져오거나 입력을 합성하는 API도 연다. AGENTS 4절(데스크톱 입력 합성, 창 활성화와 닫기 금지)과 설계 11장(창 없는 실행 파일)에 어긋날 길이다. 주도 세션의 정책 조정으로 `hbs_cli`(과 같은 기능을 켠 크레이트)에서 그 이름들을 막는 `api` 규칙을 둔다(S3-C0 병합 뒤). 절전 알림을 받으려고 보이지 않는 메시지 창을 만드는 길(S3-N4e가 고르면)은 막지 않는다. 막는 이름: `SetForegroundWindow`, `SetActiveWindow`, `BringWindowToTop`, `SwitchToThisWindow`, `ShowWindow`, `ShowWindowAsync`, `SendInput`, `keybd_event`, `mouse_event`, `FindWindowA`, `FindWindowW`, `FindWindowExA`, `FindWindowExW`, `PostMessageA`, `PostMessageW`, `SendMessageA`, `SendMessageW`.
+- (12) 크레이트 홀로의 빌드에서 빠진 기능을 gate가 보지 못한다(K3). S3-N5a, S3-N4e, S3-N5b의 병합과 S3-R에서 주도 세션이 `.\tools\cargo.ps1 check -p hbs_transport --locked`, `-p hbs_cli`, `-p hbs_adapter`를 따로 돌린다(인수 점검 목록에 둔다).
+- (8) `hbs_files`의 `fixtures`가 `hbs_plan/fixtures`를 켜는 줄은 넣지 않는다. 필요해지면 그 행이 멈추고 보고하고 주도 세션이 정한다(이 꾸러미 뒤로 매니페스트 행이 없는 것의 대가).
+- (9) base의 매니페스트 셋(`hbs_ui`, `hbs_shell`, `hbs_view_source`)의 `[features]` 주석 이름은 그대로 둔다(뜻은 바르고 절 이름만 옛것).
