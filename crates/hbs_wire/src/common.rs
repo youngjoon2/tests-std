@@ -66,14 +66,15 @@ pub enum WireError {
     /// A member has the wrong JSON type, or a text that its type cannot hold (a name, a
     /// digest, a decimal, a unit symbol, a time, an integer out of range).
     WrongType { field: &'static str },
-    /// A typed value has no spelling in this version (an `Int`, `Bool` or `Text` value of a
-    /// record line, `hbs_record.md` 4.5), or it cannot be written so that reading the text
-    /// gives the same value back (two members of one name, a time without its clock, an
-    /// unrecognized spelling that is a known one).
+    /// A typed value has no spelling in this version (a kind of value it does not know), or it
+    /// cannot be written so that reading the text gives the same value back (two members of
+    /// one name, a time without its clock, an unrecognized spelling that is a known one, a
+    /// quantity kept as written whose symbol the table holds).
     Unencodable { detail: String },
-    /// The stage stub (plan C-1) of a function of contract 29b whose body is not in this
-    /// stage: the bodies of protocol bundle B and the `data` and `ratings` conversions
-    /// (`hbs_wire.md` 17), and the simulator's units input of contract 29e (`hbs_wire.md` 19).
-    /// Nothing was read or written.
+    /// The stage stub (plan C-1) that the bodies of protocol bundle B, the `data` and
+    /// `ratings` conversions and the simulator's units input answered before S2-N12. No
+    /// function of this crate returns it any more; the variant goes with the matches outside
+    /// the scope of S2-N12 that name it (`hbs_cli/src/why.rs`, `hbs_simhost/src/text.rs`,
+    /// S2-N12 report, request to the lead).
     NotInThisStage,
 }

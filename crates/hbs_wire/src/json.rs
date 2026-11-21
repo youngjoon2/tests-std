@@ -58,6 +58,14 @@ pub(crate) fn read(text: &str) -> Result<Node<'_>, WireError> {
     build(raw, 0, &mut order)
 }
 
+/// Reads one JSON value of any type, with the rules of [`read`] inside it: a text that is not
+/// one JSON value, or that nests deeper than this crate reads, is [`WireError::NotObject`].
+pub(crate) fn read_value(text: &str) -> Result<Node<'_>, WireError> {
+    let raw: &RawValue = serde_json::from_str(text).map_err(|_| WireError::NotObject)?;
+    let mut order = 0;
+    build(raw, 0, &mut order)
+}
+
 fn build<'a>(raw: &'a RawValue, depth: usize, order: &mut usize) -> Result<Node<'a>, WireError> {
     let text = raw.get();
     let kind = match text.as_bytes().first() {
@@ -273,6 +281,15 @@ impl<'n, 'a> Fields<'n, 'a> {
         }
     }
 
+    /// The members of `node`, an object read on its own (an element of an array a whole text
+    /// holds): [`WireError::WrongType`] of `field` when it is no object.
+    pub(crate) fn of(node: &'n Node<'a>, field: &'static str) -> Result<Fields<'n, 'a>, WireError> {
+        match &node.kind {
+            Kind::Object(members) => Ok(Fields::new(members, String::new())),
+            _ => Err(WireError::WrongType { field }),
+        }
+    }
+
     fn new(members: &'n [Member<'a>], path: String) -> Fields<'n, 'a> {
         Fields {
             members,
@@ -451,6 +468,15 @@ pub(crate) fn object(
 ) -> Result<String, WireError> {
     let mut out = String::new();
     write_object(&mut out, fill)?;
+    Ok(out)
+}
+
+/// Writes one JSON array: `fill` writes its elements.
+pub(crate) fn array(
+    fill: impl FnOnce(&mut Array<'_>) -> Result<(), WireError>,
+) -> Result<String, WireError> {
+    let mut out = String::new();
+    write_array(&mut out, fill)?;
     Ok(out)
 }
 

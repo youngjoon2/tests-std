@@ -169,6 +169,16 @@ fn strings_at(value: &Value, member: &str, out: &mut BTreeSet<String>) {
     }
 }
 
+/// The spellings of `as` this file holds: every one of `ValueKind` but `unit`, which S2-N12
+/// added after row j2 wrote the file (S2-C decisions 31 item 10, `hbs_wire.md` 20.7); the
+/// codec's tests write the lines with `unit` by hand.
+fn kinds_before_unit() -> impl Iterator<Item = &'static str> {
+    ValueKind::ALL
+        .iter()
+        .filter(|kind| **kind != ValueKind::Unit)
+        .map(ValueKind::as_str)
+}
+
 fn all_with<'a>(
     words: impl Iterator<Item = &'a str>,
     unknown: &str,
@@ -285,32 +295,17 @@ fn the_variants_hold_the_shapes_no_session_holds() {
     for event in &events {
         kinds_under(event, "data", &mut data);
     }
-    all_with(
-        ValueKind::ALL.iter().map(ValueKind::as_str),
-        "float",
-        &data,
-        "data as",
-    );
+    all_with(kinds_before_unit(), "float", &data, "data as");
     let mut args = BTreeSet::new();
     for invoke in requests("device.invoke") {
         kinds_under(&invoke, "args", &mut args);
     }
-    all_with(
-        ValueKind::ALL.iter().map(ValueKind::as_str),
-        "float",
-        &args,
-        "args as",
-    );
+    all_with(kinds_before_unit(), "float", &args, "args as");
     let mut values = BTreeSet::new();
     for invoked in replies("device.invoke") {
         kinds_under(&invoked, "values", &mut values);
     }
-    all_with(
-        ValueKind::ALL.iter().map(ValueKind::as_str),
-        "float",
-        &values,
-        "values as",
-    );
+    all_with(kinds_before_unit(), "float", &values, "values as");
     let subscribes = requests("device.subscribe");
     assert!(subscribes.iter().any(|p| p.get("channel").is_none()));
     assert!(subscribes.iter().any(|p| p["credit"] == 0));

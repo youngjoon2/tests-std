@@ -154,3 +154,34 @@ fn the_mask_lists_are_the_contracted_members() {
     );
     assert_eq!(MASK, "*");
 }
+
+/// The version lines of the stage-2 reference files (annex C 3.2.4, `hbs_wire.md` 17.8, 20.1):
+/// bundle B's sessions and variants, and record part B's variants; and the five methods bundle
+/// B adds after the eight of bundle A.
+/// Catches: a drift of a version line or of a method spelling of bundle B.
+#[test]
+fn the_stage_two_reference_files_start_with_their_version_lines() {
+    let first = |text: &str| text.lines().next().map(str::to_owned);
+    for session in crate::stage_two_transcripts::session_texts() {
+        assert_eq!(first(session).as_deref(), Some("hbs-transcript 1 bundle B"));
+    }
+    assert_eq!(
+        first(crate::stage_two_transcripts::variants_text()).as_deref(),
+        Some("hbs-lines 1 bundle B")
+    );
+    assert_eq!(
+        first(hbs_record::fixtures::TEXT_VARIANTS_B).as_deref(),
+        Some("hbs-lines 1 record")
+    );
+    let bundle_b: Vec<&str> = Method::ALL[8..].iter().map(Method::as_str).collect();
+    assert_eq!(
+        bundle_b,
+        [
+            "device.subscribe",
+            "device.mark",
+            "device.credit",
+            "device.event",
+            "log"
+        ]
+    );
+}
