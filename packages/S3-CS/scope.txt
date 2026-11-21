@@ -1,5 +1,5 @@
 # S3-CS std pack revision, data-crate gate rules, user pack place, stage-1/2 reference reissue (contract change with implementation)
-base BASE
+base 099050fda8e176fc5b607faa2dd9607b6a00cf5a
 # rules, keys, std check, user pack place (CS-a, CS-b)
 path crates/hbs_catalog/src/**
 path crates/hbs_catalog/tests/**

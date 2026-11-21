@@ -1,5 +1,5 @@
 # S3-C4 stage-3 pure-model contracts: line diff (13 widened, row t), form values, projection, reached pack group files and settings/target check (25 widened, row p), debug model (54, row d)
-base BASE
+base 099050fda8e176fc5b607faa2dd9607b6a00cf5a
 # row t: hbs_text line diff (merged alone as part 1)
 path crates/hbs_text/src/**
 path crates/hbs_text/tests/**
