@@ -242,16 +242,18 @@ fn absence_without_watermark() {
 }
 
 /// `absence_nothing_observed`: `never`, no item, and nothing since the barrier (no message, no
-/// rise of the watermark above the barrier's own): inconclusive (no sample). A message after
-/// the barrier that carries nothing is something seen: an observation gap. Catches: the
-/// barrier's own watermark taken for something observed, no sample told as a gap, a message
+/// rise of the watermark above the barrier's own): inconclusive (no sample), and the verdict line
+/// has no watermark (decision 47's C2: the barrier's own is not one the stream gave, never
+/// `through=0`). A message after the barrier that carries nothing is something seen: an
+/// observation gap, still without a watermark. Catches: the barrier's own watermark taken for
+/// something observed, or written as the line's watermark; no sample told as a gap; a message
 /// after the barrier not counted as seen.
 #[test]
 fn absence_nothing_observed() {
     let lines = late_case("never uart.line contains \"PANIC\"", 0).lines();
     assert_eq!(
         the_line(&lines, "verdict never"),
-        "verdict never file/test:1 inconclusive:no_sample [0,1000] samples=0 through=0"
+        "verdict never file/test:1 inconclusive:no_sample [0,1000] samples=0"
     );
     let empty = late_case("never uart.line contains \"PANIC\"", 0)
         .feed(script(vec![cue(
@@ -262,7 +264,7 @@ fn absence_nothing_observed() {
         .lines();
     assert_eq!(
         the_line(&empty, "verdict never"),
-        "verdict never file/test:1 inconclusive:observation_gap [0,1000] samples=0 through=0"
+        "verdict never file/test:1 inconclusive:observation_gap [0,1000] samples=0"
     );
 }
 
@@ -409,8 +411,9 @@ fn edge_item() {
 }
 
 /// `unknown_earlier_bound`: an item on the clock `adapter` right after the action: its
-/// evidence starts at the barrier's end, which is before `s`: inconclusive (edge straddle).
-/// Catches: a reported time of another clock used as evidence (the item would pass).
+/// evidence starts at the barrier's end, which is before `s`: inconclusive (edge straddle). No
+/// watermark came above the barrier's own, so the line shows none (C2). Catches: a reported time
+/// of another clock used as evidence (the item would pass).
 #[test]
 fn unknown_earlier_bound() {
     let text = expect_within("1 s", "expect uart.line contains \"BOOT OK\"");
@@ -445,7 +448,7 @@ fn unknown_earlier_bound() {
     let lines = test_lines(case);
     assert_eq!(
         the_line(&lines, "verdict expect"),
-        "verdict expect file/test:1 inconclusive:edge_straddle [10,1020] samples=0 through=0"
+        "verdict expect file/test:1 inconclusive:edge_straddle [10,1020] samples=0"
     );
 }
 
@@ -719,9 +722,9 @@ fn block_event_window() {
 }
 
 /// `call_window` with an event line: armed after the call ends, its window counts from the
-/// instant after the barrier; an item that raced the call's last answer came before the
-/// barrier of the window and is no evidence. Catches: a call window armed before the call, an
-/// item of the call counted.
+/// instant after the barrier; an item that raced the call's last answer, or the window's own
+/// barrier, came before that barrier and is no evidence. Catches: a call window armed before
+/// the call, an item of the call counted, an item numbered at the barrier's mark counted (B13).
 #[test]
 fn call_event_window() {
     let text = "uses console uart\n\ngroup poke\n  param port console\n  port.send_line text=\"go\"\n\ntest Stream\n  call poke port=uart\n    within 1 s\n      expect uart.line contains \"BOOT OK\"\n";
@@ -740,6 +743,41 @@ fn call_event_window() {
             "event s1 seq=1 @400 [text=\"BOOT OK\"] through=400",
             "verdict expect file/test:1 pass [0,1000] \"BOOT OK\" samples=1 through=400",
             "leave test file/test:1 ran_to_end @400",
+        ],
+    );
+    // The stream is subscribed before the call (by a watch). A matching item races the call's
+    // last answer, and one races the barrier of the call's window, both at the instant the call
+    // ends and its window opens: each came before that barrier (the second is numbered at its
+    // mark, B13), so the line passes at 400 ms, not at 0.
+    let watched = "uses console uart\n\ngroup poke\n  param port console\n  port.send_line text=\"go\"\n\ntest Stream\n  watch never uart.line contains \"PANIC\"\n  call poke port=uart\n    within 1 s\n      expect uart.line contains \"BOOT OK\"\n";
+    let raced = Case::ecu(&[watched]).feed(script(vec![
+        cue(
+            On::Call("send_line"),
+            vec![message(1, 1, 0, vec![line("BOOT OK", 0)], through(0))],
+            None,
+        ),
+        cue(
+            On::Mark(1),
+            vec![message(1, 2, 0, vec![line("BOOT OK", 0)], through(0))],
+            None,
+        ),
+        cue(
+            On::Wait(1000),
+            vec![message(1, 3, 400, vec![line("BOOT OK", 400)], through(400))],
+            reached(400),
+        ),
+    ]));
+    let lines = test_lines(raced);
+    assert_lines(
+        &between(&lines, "event s1 seq=1", "verdict expect"),
+        &[
+            "event s1 seq=1 @0 [text=\"BOOT OK\"] through=0",
+            "action uart.send_line(text=\"go\") file/test:1/call:9 done @0",
+            "leave call file/test:1/call:9 ran_to_end @0",
+            "event s1 seq=2 @0 [text=\"BOOT OK\"] through=0",
+            "mark s1 file/test:1 done seq=2 @0",
+            "event s1 seq=3 @400 [text=\"BOOT OK\"] through=400",
+            "verdict expect file/test:1 pass [0,1000] \"BOOT OK\" samples=1 through=400",
         ],
     );
 }
@@ -796,13 +834,250 @@ fn an_event_watch_violated_while_an_action_is_answered() {
             "mark s1 file/test:1 done seq=0 @0",
             "enter step file/test:1/step:1 One @0",
             "event s1 seq=1 @0 [text=\"PANIC\"] through=0",
-            "verdict watch_never file/test:1 fail [0,0] \"PANIC\" samples=1 through=0",
+            "verdict watch_never file/test:1 fail [0,0] \"PANIC\" samples=1",
             "action uart.send_line(text=\"go\") file/test:1/step:1 done @0",
             "verdict expect file/test:1/step:1 not_evaluated:earlier_failure samples=0",
             "leave step file/test:1/step:1 stopped_on_watch @0",
             "action uart.send_line(text=\"bye\") file/test:1/teardown done @0",
             "leave test file/test:1 stopped_on_watch @0",
         ],
+    );
+}
+
+/// A test under `on fail continue` (or `stop`) with an event watch and, under the action of
+/// step One (or of the body), a window `never` on the same stream; step Two after it.
+fn watch_and_window(on_fail: &str, in_step: bool) -> String {
+    let body = if in_step {
+        "  step One\n    uart.send_line text=\"go\"\n      within 1 s\n        never uart.line contains \"PANIC\"\n  step Two\n    expect uart.state == open\n"
+    } else {
+        "  uart.send_line text=\"go\"\n    within 1 s\n      never uart.line contains \"PANIC\"\n  step Two\n    expect uart.state == open\n"
+    };
+    format!(
+        "uses console uart\n\ntest Watch\n{on_fail}  watch never uart.line contains \"PANIC\"\n\n{body}\n  teardown\n    uart.send_line text=\"bye\"\n"
+    )
+}
+
+/// T2 with F2 of decision 47: one item violates the watch and fails a window `never` at the same
+/// instant. The violation stops the body at that instant also under `on fail continue`, whether
+/// the window line stands in a step or not: the flow is `stopped_on_watch`, step Two is not
+/// evaluated (the earlier failure), the teardown runs; under `on fail stop` the same (the watch
+/// came first, in line order). Catches: the window line's fail under `continue` (a stop of its
+/// step only, or of nothing outside a step) taking the place of the violation's stop; the
+/// window's fail taken for the first stop under `stop`.
+#[test]
+fn a_watch_violated_with_a_window_fail_of_its_instant_stops_the_body() {
+    let feed = || {
+        script(vec![cue(
+            On::Wait(1000),
+            vec![message(1, 1, 300, vec![line("PANIC", 300)], through(300))],
+            reached(300),
+        )])
+    };
+    let stopped = |step: &str| {
+        vec![
+            "event s1 seq=1 @300 [text=\"PANIC\"] through=300".to_owned(),
+            "verdict watch_never file/test:1 fail [0,300] \"PANIC\" samples=1 through=300"
+                .to_owned(),
+            format!(
+                "verdict never file/test:1{step} fail [0,1000] \"PANIC\" samples=1 through=300"
+            ),
+        ]
+    };
+    for on_fail in ["  on fail continue\n", "", "  on fail stop\n"] {
+        let lines = test_lines(Case::ecu(&[&watch_and_window(on_fail, true)]).feed(feed()));
+        let mut expected = stopped("/step:1");
+        expected.extend([
+            "leave step file/test:1/step:1 stopped_on_watch @300".to_owned(),
+            "verdict expect file/test:1/step:2 not_evaluated:earlier_failure samples=0".to_owned(),
+            "action uart.send_line(text=\"bye\") file/test:1/teardown done @300".to_owned(),
+            "leave test file/test:1 stopped_on_watch @300".to_owned(),
+        ]);
+        let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+        assert_lines(&between(&lines, "event", "leave test"), &expected);
+        let lines = test_lines(Case::ecu(&[&watch_and_window(on_fail, false)]).feed(feed()));
+        let mut expected = stopped("");
+        expected.extend([
+            "verdict expect file/test:1/step:1 not_evaluated:earlier_failure samples=0".to_owned(),
+            "action uart.send_line(text=\"bye\") file/test:1/teardown done @300".to_owned(),
+            "leave test file/test:1 stopped_on_watch @300".to_owned(),
+        ]);
+        let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+        assert_lines(&between(&lines, "event", "leave test"), &expected);
+    }
+}
+
+/// F2 of decision 47 the other way round (section 5.5 "이유는 먼저 온 실패를 따른다"): under `on
+/// fail stop` a polled `always` of a window fails at 0 ms and waits for the reads of its instant;
+/// during the next read of that instant an item violates the watch. The violation stops the body
+/// at once, and the fail, which came first, gives the flow (`stopped_on_fail`); under `on fail
+/// continue` the fail stops only its step, so the violation gives it (`stopped_on_watch`).
+/// Catches: a stop at once that drops the fail waiting before it.
+#[test]
+fn a_watch_violated_after_a_window_fail_of_its_instant_keeps_the_fail_first() {
+    let text = |head: &str| {
+        format!(
+            "uses console uart\nuses supply main\nuses relay ign\n\ntest Fold\n{head}  watch never uart.line contains \"PANIC\"\n  setup\n    main.set voltage=12V limit=2A\n    main.on\n  ign.close\n    within 300 ms\n      always main.output == off\n      always main.voltage > 1 V\n  teardown\n    ign.open\n    main.off\n"
+        )
+    };
+    for (head, flow) in [
+        ("", "stopped_on_fail"),
+        ("  on fail continue\n", "stopped_on_watch"),
+    ] {
+        let case = Case::ecu(&[&text(head)]).feed(script(vec![cue(
+            On::Call("voltage"),
+            vec![message(1, 1, 0, vec![line("PANIC", 0)], through(0))],
+            None,
+        )]));
+        let expected = [
+            "action ign.close file/test:1 done @0".to_owned(),
+            "read main.output window @0 output=on done".to_owned(),
+            "verdict always file/test:1 fail [0,300] on samples=1".to_owned(),
+            "event s1 seq=1 @0 [text=\"PANIC\"] through=0".to_owned(),
+            "verdict watch_never file/test:1 fail [0,0] \"PANIC\" samples=1".to_owned(),
+            "read main.voltage window @0 voltage=12 V done".to_owned(),
+            "verdict always file/test:1 not_evaluated:earlier_failure samples=0".to_owned(),
+            "action ign.open file/test:1/teardown done @0".to_owned(),
+            "action main.off file/test:1/teardown done @0".to_owned(),
+            format!("leave test file/test:1 {flow} @0"),
+        ];
+        let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+        assert_lines(
+            &between(&test_lines(case), "action ign.close", "leave test"),
+            &expected,
+        );
+    }
+}
+
+/// T2 with F2 (다) of decision 47: an item violates the watch while the action is on its way,
+/// and the action then ends `failed`. One stop gives the flow, the reason of the lines not
+/// evaluated and every `leave`: the violation, which came first. Catches: the action's error
+/// stopping the body with the violation's stop left behind (the step would leave
+/// `stopped_on_error` and the test `stopped_on_watch`), a second stop run on the emptied body.
+#[test]
+fn a_watch_violated_before_an_action_fails_is_the_one_stop() {
+    let go = Value::Text("go".to_owned());
+    let case = Case::ecu(&[WATCHED])
+        .hook(move |call, now| {
+            if call.args.iter().any(|(_, value)| *value == go) {
+                Hooked::Instead(Input::Reply {
+                    serial: call.serial,
+                    reply: CallReply::Failed {
+                        detail: detail("failed", Some("the line is busy")),
+                    },
+                    at: point(now),
+                })
+            } else {
+                Hooked::Twin
+            }
+        })
+        .feed(script(vec![cue(
+            On::Call("send_line"),
+            vec![message(1, 1, 0, vec![line("PANIC", 0)], through(0))],
+            None,
+        )]));
+    assert_lines(
+        &between(&test_lines(case), "event", "leave test"),
+        &[
+            "event s1 seq=1 @0 [text=\"PANIC\"] through=0",
+            "verdict watch_never file/test:1 fail [0,0] \"PANIC\" samples=1",
+            "action uart.send_line(text=\"go\") file/test:1/step:1 failed @0",
+            "verdict expect file/test:1/step:1 not_evaluated:earlier_failure samples=0",
+            "leave step file/test:1/step:1 stopped_on_watch @0",
+            "action uart.send_line(text=\"bye\") file/test:1/teardown done @0",
+            "leave test file/test:1 stopped_on_watch @0",
+        ],
+    );
+}
+
+/// T2 with F8 of decision 47: two event watches on two streams; while the barrier of the second
+/// is outstanding, an item of the first's stream (numbered after its barrier) violates the first.
+/// The watch is decided as the watches are armed, and the violation stops the body before its
+/// first node: nothing of the body runs, its lines are not evaluated (the earlier failure), the
+/// first node's included, the flow is `stopped_on_watch`, the teardown runs. Catches: a
+/// violation decided at the arming that stops nothing (the body would run to its end), the
+/// lines of a node not begun left out of a stop.
+#[test]
+fn an_event_watch_violated_while_the_watches_are_armed_stops_the_body() {
+    let text = "uses console uart\nuses can bus\n\ntest Watch\n  watch never uart.line contains \"PANIC\"\n  watch never bus.frame id=0x7FF\n  expect uart.state == open\n  uart.send_line text=\"go\"\n\n  teardown\n    uart.send_line text=\"bye\"\n";
+    let case = Case::ecu(&[text]).feed(script(vec![cue(
+        On::Mark(2),
+        vec![message(1, 1, 0, vec![line("PANIC", 0)], through(0))],
+        None,
+    )]));
+    let lines = test_lines(case);
+    assert_lines(
+        &between(&lines, "mark s1", "leave test"),
+        &[
+            "mark s1 file/test:1 done seq=0 @0",
+            "event s1 seq=1 @0 [text=\"PANIC\"] through=0",
+            "mark s2 file/test:1 done seq=0 @0",
+            "verdict watch_never file/test:1 fail [0,0] \"PANIC\" samples=1",
+            "verdict expect file/test:1 not_evaluated:earlier_failure samples=0",
+            "mark s2 file/test:1 done seq=0 @0",
+            "verdict watch_never file/test:1 pass [0,0] samples=0",
+            "action uart.send_line(text=\"bye\") file/test:1/teardown done @0",
+            "leave test file/test:1 stopped_on_watch @0",
+        ],
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("text=\"go\"")),
+        "{lines:#?}"
+    );
+}
+
+/// C6 of decision 47: where an item lies comes before its filter. Items before the judging
+/// interval of a delayed window (before `d + D`) and after it (handed over past `je`) that lack
+/// the filter's field are recorded and judge nothing; the line is judged by the items inside.
+/// Catches: the filter held first (a missing field would make the line an error).
+#[test]
+fn an_item_outside_the_window_is_not_held_against_the_filter() {
+    let text = "uses can bus\nuses console uart\n\ntest Stream\n  uart.send_line text=\"go\"\n    within 200 ms .. 1 s\n      expect bus.frame id=0x123\n";
+    let bare = |at: u64| {
+        item(
+            vec![("data", Value::Bytes(vec![9]))],
+            Origin::Measured,
+            Some(at),
+            at,
+            ClockName::Virtual,
+        )
+    };
+    let frame = item(
+        vec![
+            ("id", Value::Int(0x123)),
+            ("data", Value::Bytes(vec![1, 2])),
+            ("dlc", Value::Int(2)),
+        ],
+        Origin::Measured,
+        Some(300),
+        300,
+        ClockName::Virtual,
+    );
+    let case = Case::ecu(&[text]).feed(script(vec![cue(
+        On::Wait(1000),
+        vec![
+            message(1, 1, 100, vec![bare(100)], through(100)),
+            message(1, 2, 300, vec![frame], through(300)),
+        ],
+        reached(300),
+    )]));
+    assert_eq!(
+        the_line(&test_lines(case), "verdict"),
+        "verdict expect file/test:1 pass [200,1000] hex\"0102\" samples=1 through=300"
+    );
+    // The read of the polled line asked at 900 ms is answered past `je`, and the message that
+    // came with it holds an item of 1050 ms: outside the window, it judges nothing; the
+    // watermark it carries covers `je`.
+    let never = "uses can bus\nuses console uart\nuses supply main\n\ntest Stream\n  uart.send_line text=\"go\"\n    within 1 s\n      never bus.frame id=0x7FF\n      always main.output == off\n";
+    let after = Case::ecu(&[never]).feed(move |asked, now| match asked {
+        Asked::Call(call) if call.member.as_str() == "output" && now == Nanos(900 * MS) => Feed {
+            messages: vec![message(1, 1, 1050, vec![bare(1050)], through(1050))],
+            answer: None,
+        },
+        _ => Feed::default(),
+    });
+    assert_eq!(
+        the_line(&test_lines(after), "verdict never"),
+        "verdict never file/test:1 pass [0,1000] samples=0 through=1050 note"
     );
 }
 
@@ -980,24 +1255,27 @@ fn the_port_lost_while_a_barrier_is_outstanding() {
 }
 
 /// H4: a started capture takes the `event` line of every message of its stream while it is
-/// started, and its `stop` counts them. Catches: a capture of another stream, a count that
-/// stays at zero, a capture after the stop.
+/// started, and its `stop` counts them; the messages of another stream of the run (`s1`, the
+/// watch's `uart.line`) are not its. Catches: a capture of another stream, a count that stays
+/// at zero, a capture after the stop.
 #[test]
 fn a_capture_takes_the_lines_of_its_stream() {
-    let text = "uses console uart\n\ntest Capture\n  start uart.capture as log\n  wait 1 s\n  stop log\n  attach log\n  wait 1 s\n";
+    let text = "uses console uart\n\ntest Capture\n  watch never uart.line contains \"PANIC\"\n  start uart.capture as log\n  wait 1 s\n  stop log\n  attach log\n  wait 1 s\n";
     let case = Case::ecu(&[text]).feed(script(vec![
         cue(
             On::Wait(1000),
             vec![
-                message(1, 1, 200, vec![line("one", 200)], through(200)),
-                message(1, 2, 300, vec![line("two", 300)], through(300)),
+                message(1, 1, 100, vec![line("watched", 100)], through(100)),
+                message(2, 1, 200, vec![line("one", 200)], through(200)),
+                message(1, 2, 250, vec![line("watched", 250)], through(250)),
+                message(2, 2, 300, vec![line("two", 300)], through(300)),
             ],
             None,
         ),
         cue(
             On::Wait(2000),
             vec![message(
-                1,
+                2,
                 3,
                 1500,
                 vec![line("three", 1500)],
@@ -1008,6 +1286,10 @@ fn a_capture_takes_the_lines_of_its_stream() {
     ]));
     let run = case.run();
     let lines: Vec<String> = run.lines.iter().map(describe).collect();
+    assert!(
+        lines.contains(&"subscribe s2 uart.capture done".to_owned()),
+        "{lines:#?}"
+    );
     assert!(
         lines.contains(&"resource stop log done file/test:1 items=2".to_owned()),
         "{lines:#?}"
@@ -1020,8 +1302,8 @@ fn a_capture_takes_the_lines_of_its_stream() {
     assert_eq!(
         captured,
         vec![
-            "log event s1 seq=1 @200 [text=\"one\"] through=200".to_owned(),
-            "log event s1 seq=2 @300 [text=\"two\"] through=300".to_owned(),
+            "log event s2 seq=1 @200 [text=\"one\"] through=200".to_owned(),
+            "log event s2 seq=2 @300 [text=\"two\"] through=300".to_owned(),
         ]
     );
 }

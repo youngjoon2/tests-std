@@ -385,6 +385,9 @@ pub(crate) struct Line {
     last: Option<(Value, Origin)>,
     lowest: Option<Origin>,
     run: Option<HoldRun>,
+    /// A `for D` run of one sample inside the window spanned `D`: one sample is no pass (L2,
+    /// design 6.5 "그 길이를 덮는 표본이 둘 이상").
+    lone: bool,
     notes: Vec<VerdictNote>,
 }
 
@@ -408,6 +411,7 @@ impl Line {
             last: None,
             lowest: None,
             run: None,
+            lone: false,
             notes: Vec::new(),
         }
     }
@@ -542,7 +546,10 @@ impl Line {
                 };
                 self.run = Some(run);
                 let long = at.end.0.saturating_sub(run.first_ask.0) >= length;
-                if long && inside {
+                if long && inside && run.count < 2 {
+                    // One sample whose exchange spans `D` is no pass: the next one may join it.
+                    self.lone = true;
+                } else if long && inside {
                     let evidence = TimeInterval {
                         earliest: Some(run.first_ask),
                         latest: at.end,
@@ -575,17 +582,19 @@ impl Line {
     ///
     /// `expect` and `let`: a fail when the coverage is complete, else inconclusive
     /// (observation gap). `for D`: inconclusive (observation gap) when the coverage is not
-    /// complete, inconclusive (too few samples) when the run that reaches `je` is one sample
-    /// and `D` is shorter than the poll period, else a fail. `always` and `never`: inconclusive
-    /// when the coverage is not complete (observation gap, before everything else) or when a
-    /// sample that met the line lies across `je` (it is no evidence for a pass); then a pass
-    /// with two samples or more, else inconclusive (too few samples).
+    /// complete, inconclusive (too few samples) when a run of one sample spanned `D` or the run
+    /// that reaches `je` is one sample and `D` is shorter than the poll period, else a fail.
+    /// `always` and `never`: inconclusive when the coverage is not complete (observation gap,
+    /// before everything else) or when a sample that met the line lies across `je` (it is no
+    /// evidence for a pass); then a pass with two samples or more, else inconclusive (too few
+    /// samples).
     fn at_end(&mut self) -> Judgement {
         let covered = self.covered && self.asked_at_end;
         let reason = match self.kind {
             Kind::Expect | Kind::Let if covered => None,
             Kind::Expect | Kind::Let => Some(InconclusiveReason::ObservationGap),
             Kind::Hold(_) if !covered => Some(InconclusiveReason::ObservationGap),
+            Kind::Hold(_) if self.lone => Some(InconclusiveReason::TooFewSamples),
             Kind::Hold(length) => match self.run {
                 Some(run)
                     if run.count == 1

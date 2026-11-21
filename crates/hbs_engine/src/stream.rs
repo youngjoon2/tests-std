@@ -398,6 +398,7 @@ impl EventLine {
             earliest: Some(earliest.min(at)),
             latest: at,
         };
+        let watermark = self.above_barrier(watermark);
         match self.span {
             Some(span) => {
                 let mut samples = self.samples;
@@ -439,9 +440,22 @@ impl EventLine {
         }
     }
 
-    /// What one item does to the line held against `span` (E3, E4, E6 to E8, L5, X2, X3): the
-    /// filter first, then where its evidence lies, then the chosen field and the condition.
-    /// `samples` counts the items inside that pass the filter, up to the one that decides.
+    /// The watermark a verdict line shows (16.13): the stream's, when one above the barrier's
+    /// own came (B16 (b): the engine-clock end of the barrier that armed the line). The
+    /// barrier's own watermark is none the stream gave: a line that holds no other shows no
+    /// watermark, never the barrier's (decision 47's C2).
+    fn above_barrier(&self, watermark: Option<Nanos>) -> Option<Nanos> {
+        match self.arm {
+            Arm::Armed { end, .. } => watermark.filter(|held| *held > end),
+            _ => watermark,
+        }
+    }
+
+    /// What one item does to the line held against `span` (E3, E4, E6 to E8, L5, X2, X3):
+    /// where its evidence lies first, then the filter, then the chosen field and the condition.
+    /// An item outside the judging interval is recorded and judges nothing, whatever its fields
+    /// (decision 47's C6). `samples` counts the items inside that pass the filter, up to the one
+    /// that decides.
     fn found(
         &self,
         span: Span,
@@ -458,6 +472,12 @@ impl EventLine {
             samples,
             through,
         };
+        let earliest = evidence.earliest.unwrap_or(evidence.latest);
+        let inside = earliest >= span.start && evidence.latest <= span.end;
+        let across = !inside && earliest <= span.end && evidence.latest >= span.start;
+        if !inside && !across {
+            return None;
+        }
         // E4: a field the item does not carry, or a value that cannot be compared, is an error.
         for (field, wanted) in &self.filters {
             let Some(value) = field_of(item, field) else {
@@ -475,14 +495,8 @@ impl EventLine {
                 }
             }
         }
-        let earliest = evidence.earliest.unwrap_or(evidence.latest);
-        let inside = earliest >= span.start && evidence.latest <= span.end;
-        let across = !inside && earliest <= span.end && evidence.latest >= span.start;
         if inside {
             *samples = samples.saturating_add(1);
-        }
-        if !inside && !across {
-            return None;
         }
         let edge = Verdict::Inconclusive(InconclusiveReason::EdgeStraddle);
         let Some(value) = field_of(item, &self.field) else {
@@ -565,7 +579,7 @@ impl EventLine {
     /// coverage (the watermark at or above `je`, no gap, no item not understood) fails an
     /// `expect` and a `let` and passes a `never`; nothing seen since the barrier (no message,
     /// no rise of the watermark) is inconclusive (no sample); else inconclusive (observation
-    /// gap).
+    /// gap). Only a watermark above the barrier's own is shown (C2).
     pub(crate) fn at_end(&mut self, watermark: Option<Nanos>) -> Option<Outcome> {
         if self.decided {
             return None;
@@ -580,6 +594,7 @@ impl EventLine {
             (Some(_), None) => true,
             (None, _) => false,
         };
+        let shown = self.above_barrier(watermark);
         let verdict = if covered {
             match self.kind {
                 EventKind::Never => Verdict::Pass,
@@ -591,7 +606,7 @@ impl EventLine {
             Verdict::Inconclusive(InconclusiveReason::ObservationGap)
         };
         Some(Outcome::Judged(
-            self.judged(verdict, None, None, None, watermark, span.end),
+            self.judged(verdict, None, None, None, shown, span.end),
         ))
     }
 

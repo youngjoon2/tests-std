@@ -306,6 +306,75 @@ fn a_hold_shorter_than_the_period_with_one_sample_is_too_few() {
     );
 }
 
+/// `hold_*` with F9 of decision 47 (L2, design 6.5 "그 길이를 덮는 표본이 둘 이상"): the read
+/// of 300 ms is answered at 390 ms, so the exchange of that one sample spans `D` (80 ms). One
+/// sample is no pass: when the next sample holds and joins it, the line passes there, on a run of
+/// two; when no later sample holds, the line is inconclusive (too few samples) at `je`, neither a
+/// pass nor a fail. Catches: a run of one sample that passes (at 300 ms, its evidence to 390 ms),
+/// a lone run told as a fail at `je`.
+#[test]
+fn a_hold_of_one_long_sample_is_no_pass() {
+    let text = powered(
+        "Lone",
+        "  ign.close\n    within 600 ms\n      expect main.current > 0.1 A for 80 ms\n",
+    );
+    let late = |call: &hbs_engine::CallParts, now: Nanos| {
+        if call.member.as_str() == "current" && now == Nanos(300 * MS) {
+            Hooked::Late(390 * MS)
+        } else {
+            Hooked::Twin
+        }
+    };
+    let run = Case::ecu(&[&text]).hook(late).run();
+    let lines: Vec<String> = run.lines.iter().map(super::describe).collect();
+    let verdict = lines
+        .iter()
+        .find(|line| line.starts_with("verdict"))
+        .cloned();
+    assert_eq!(
+        verdict.as_deref(),
+        Some("verdict expect file/test:1 pass [0,600] 0.25 A samples=5 hold=80"),
+        "{lines:#?}"
+    );
+    let evidence = run.lines.iter().find_map(|line| match line {
+        hbs_record::EventBody::Verdict(verdict) if verdict.hold.is_some() => verdict.evidence,
+        _ => None,
+    });
+    assert_eq!(
+        evidence,
+        Some(TimeInterval {
+            earliest: Some(Nanos(300 * MS)),
+            latest: Nanos(400 * MS),
+        })
+    );
+    let mut zero = zero_after(400);
+    let lone = move |call: &hbs_engine::CallParts, now: Nanos| match late(call, now) {
+        Hooked::Twin => zero(call, now),
+        hooked => hooked,
+    };
+    let lines = Case::ecu(&[&text]).hook(lone).lines();
+    let verdict = lines
+        .iter()
+        .find(|line| line.starts_with("verdict"))
+        .cloned();
+    assert_eq!(
+        verdict.as_deref(),
+        Some("verdict expect file/test:1 inconclusive:too_few_samples [0,600] samples=7 hold=80"),
+        "{lines:#?}"
+    );
+}
+
+/// The answer of `main.current` from `from` ms on is 0 A instead of the twin's.
+fn zero_after(from: u64) -> impl FnMut(&hbs_engine::CallParts, Nanos) -> Hooked {
+    move |call, now| {
+        if call.member.as_str() == "current" && now >= Nanos(from * MS) {
+            zero_at(now.0 / MS)(call, now)
+        } else {
+            Hooked::Twin
+        }
+    }
+}
+
 /// `let_*` (X1, X3): a `let` outside a window reads once, writes its `let` line with the value,
 /// its origin and the read as its evidence, and a later line reads the value by its name; the
 /// `let` is no check. Catches: a `let` without a read or a line, a name read as 0, a `let`
@@ -524,4 +593,189 @@ fn wait_until_that_times_out_fails() {
         "{lines:#?}"
     );
     let _ = name("main");
+}
+
+/// A test of `ecu_a` under `head` (an `on fail` line or nothing) with `main` on in its setup and
+/// both roles safe in its teardown, whose body is `body` (indented by two).
+fn headed(title: &str, head: &str, body: &str) -> String {
+    format!(
+        "uses supply main\nuses relay ign\n\ntest {title}\n{head}  setup\n    main.set voltage=12V limit=2A\n    main.on\n{body}  teardown\n    ign.open\n    main.off\n"
+    )
+}
+
+/// F2 of decision 47 (section 5.5, design 6.7 "오류와 watch 위반은 언제나 정리로 간다"), the
+/// polled lines: an `always` of a window fails at its first sample, and at the same instant the
+/// read of the line beside it ends `failed` (an error). Under `on fail continue` the error stops
+/// the body at that instant, in a step or not: the flow is `stopped_on_error` and what did not
+/// run is not evaluated (the earlier error); under `on fail stop` the fail came first and gives
+/// the flow and the reason. Catches: the waiting fail of `continue` (a stop of its step only, or
+/// of nothing outside a step) taking the place of the error's stop.
+#[test]
+fn an_error_at_the_instant_of_a_fail_stops_the_body_under_continue() {
+    let failing = |call: &hbs_engine::CallParts, now: Nanos| {
+        if call.member.as_str() == "current" && now == Nanos(0) {
+            Hooked::Instead(Input::Reply {
+                serial: call.serial,
+                reply: CallReply::Failed {
+                    detail: detail("failed", None),
+                },
+                at: TimeSpan {
+                    start: now,
+                    end: now,
+                },
+            })
+        } else {
+            Hooked::Twin
+        }
+    };
+    let window =
+        "within 300 ms\n        always main.output == off\n        always main.current < 1 A\n";
+    let in_step = format!(
+        "  step One\n    ign.close\n      {window}  step Two\n    expect main.voltage > 1 V\n"
+    );
+    let outside = format!(
+        "  ign.close\n    {}  step Two\n    expect main.voltage > 1 V\n",
+        window.replace("\n        ", "\n      ")
+    );
+    let judged = |step: &str| {
+        vec![
+            format!("action ign.close file/test:1{step} done @0"),
+            "read main.output window @0 output=on done".to_owned(),
+            format!("verdict always file/test:1{step} fail [0,300] on samples=1"),
+            "read main.current window @0 failed".to_owned(),
+            format!("verdict always file/test:1{step} error [0,300] samples=0"),
+        ]
+    };
+    let tail = |two: &str, reason: &str, flow: &str| {
+        vec![
+            format!("verdict expect file/test:1/{two} not_evaluated:{reason} samples=0"),
+            "action ign.open file/test:1/teardown done @0".to_owned(),
+            "action main.off file/test:1/teardown done @0".to_owned(),
+            format!("leave test file/test:1 {flow} @0"),
+        ]
+    };
+    for (head, reason, flow) in [
+        ("  on fail continue\n", "earlier_error", "stopped_on_error"),
+        ("", "earlier_failure", "stopped_on_fail"),
+    ] {
+        let lines = Case::ecu(&[&headed("Same", head, &in_step)])
+            .hook(failing)
+            .lines();
+        let mut expected = judged("/step:1");
+        expected.push(format!("leave step file/test:1/step:1 {flow} @0"));
+        expected.extend(tail("step:2", reason, flow));
+        expect(&between(&lines, "action ign.close", "leave test"), expected);
+        let lines = Case::ecu(&[&headed("Same", head, &outside)])
+            .hook(failing)
+            .lines();
+        let mut expected = judged("");
+        expected.extend(tail("step:1", reason, flow));
+        expect(&between(&lines, "action ign.close", "leave test"), expected);
+    }
+}
+
+/// F3 of decision 47 (X3 "그것을 멈춘 것에 따라 미평가(앞의 실패)나 오류다. `on fail continue`에서도"):
+/// a `let` a fail left unrun gives its name no value by a fail. Under `on fail continue` the
+/// fail stops step A before its `let`; step B reads the name: not evaluated (the earlier
+/// failure), and the body runs to its end. Under `on fail stop` the body stops before the `let`
+/// and the teardown reads the name: not evaluated, no cleanup failure. Catches: a `let` that did
+/// not run read as one that erred (an error, and under `continue` a body stopped on it).
+#[test]
+fn a_let_a_fail_left_unrun_is_not_evaluated_where_it_is_read() {
+    let text = headed(
+        "Unrun",
+        "  on fail continue\n",
+        "  step A\n    expect main.output == off\n    let v = main.voltage\n  step B\n    expect $v > 1 V\n",
+    );
+    let lines = Case::ecu(&[&text]).lines();
+    expect(
+        &between(&lines, "enter step file/test:1/step:1", "leave test"),
+        vec![
+            "enter step file/test:1/step:1 A @0".to_owned(),
+            "read main.output line @0 output=on done".to_owned(),
+            "verdict expect file/test:1/step:1 fail on samples=1".to_owned(),
+            "leave step file/test:1/step:1 stopped_on_fail @0".to_owned(),
+            "enter step file/test:1/step:2 B @0".to_owned(),
+            "verdict expect file/test:1/step:2 not_evaluated:earlier_failure samples=0".to_owned(),
+            "leave step file/test:1/step:2 ran_to_end @0".to_owned(),
+            "action ign.open file/test:1/teardown done @0".to_owned(),
+            "action main.off file/test:1/teardown done @0".to_owned(),
+            "leave test file/test:1 ran_to_end @0".to_owned(),
+        ],
+    );
+    let text = "uses supply main\n\ntest Unrun\n  setup\n    main.set voltage=12V limit=2A\n    main.on\n  expect main.output == off\n  let v = main.voltage\n  teardown\n    expect $v > 1 V\n    main.off\n";
+    let lines = Case::ecu(&[text]).lines();
+    expect(
+        &between(&lines, "verdict expect file/test:1 fail", "leave test"),
+        vec![
+            "verdict expect file/test:1 fail on samples=1".to_owned(),
+            "verdict expect file/test:1/teardown not_evaluated:earlier_failure samples=0"
+                .to_owned(),
+            "action main.off file/test:1/teardown done @0".to_owned(),
+            "leave test file/test:1 stopped_on_fail @0".to_owned(),
+        ],
+    );
+}
+
+/// The std types with `probe.read32` giving an address (no std reading gives one), for a window
+/// `let` whose own argument is a name.
+fn address_read32() -> hbs_catalog::Registry {
+    super::guard::std_with(|types| {
+        for reading in types
+            .iter_mut()
+            .filter(|declared| declared.id.name.as_str() == "debugger")
+            .flat_map(|declared| declared.readings.iter_mut())
+            .filter(|reading| reading.name.as_str() == "read32")
+        {
+            for field in &mut reading.fields {
+                field.value_type = hbs_schema::ValueType::Address;
+            }
+        }
+    })
+}
+
+/// F3 of decision 47, the `let` lines of a node that does not run: they give no value for the
+/// reason the node did not run (X3). Under `on fail continue`, a fail stops step A before
+/// `let v` and `let a`; in step B an action whose argument is `$v` does not run, and neither
+/// does the `let w` of its window, and a window `let` whose argument is `$a` gives no value:
+/// the lines that read `$w` and `$x` are not evaluated (the earlier failure), and the body runs to
+/// its end; the same for a window `let` of an event whose filter is a name without a value.
+/// Catches: the `let` lines of a node that did not run, and of a window line that did not run
+/// (polled or of an event), left as never reached (an error).
+#[test]
+fn a_let_of_a_node_that_did_not_run_gives_no_value_for_its_reason() {
+    let text = "uses supply main\nuses debugger probe\n\ntest Unrun\n  on fail continue\n  setup\n    main.set voltage=12V limit=2A\n    main.on\n  step A\n    expect main.output == off\n    let v = main.voltage\n    let a = probe.read32 addr=0x1FFF0000\n  step B\n    main.set voltage=$v limit=2A\n      within 100 ms\n        let w = main.current\n    expect $w > 0 A\n    main.off\n      within 100 ms\n        let x = probe.read32 addr=$a\n    expect $x == 0x0\n  teardown\n    main.off\n";
+    let lines = Case::ecu(&[text]).plan_registry(address_read32()).lines();
+    expect(
+        &between(&lines, "enter step file/test:1/step:2", "leave test"),
+        vec![
+            "enter step file/test:1/step:2 B @0".to_owned(),
+            "verdict expect file/test:1/step:2 not_evaluated:earlier_failure samples=0".to_owned(),
+            "action main.off file/test:1/step:2 done @0".to_owned(),
+            "verdict let file/test:1/step:2 not_evaluated:earlier_failure samples=0".to_owned(),
+            "verdict expect file/test:1/step:2 not_evaluated:earlier_failure samples=0".to_owned(),
+            "leave step file/test:1/step:2 ran_to_end @0".to_owned(),
+            "action main.off file/test:1/teardown done @0".to_owned(),
+            "leave test file/test:1 ran_to_end @0".to_owned(),
+        ],
+    );
+    // The same for a `let` of an event whose filter is the name: `$f` holds no value by a fail.
+    let event = "uses supply main\nuses debugger probe\nuses can bus\n\ntest Unrun\n  on fail continue\n  setup\n    main.set voltage=12V limit=2A\n    main.on\n  step A\n    expect main.output == off\n    let i = probe.read32 addr=0x1FFF0000\n  step B\n    main.off\n      within 100 ms\n        let f = bus.frame id=$i\n    main.on\n      within 100 ms\n        expect bus.frame == $f\n  teardown\n    main.off\n";
+    let lines = Case::ecu(&[event]).lines();
+    let part = between(&lines, "enter step file/test:1/step:2", "leave test");
+    let judged: Vec<&str> = part
+        .iter()
+        .map(String::as_str)
+        .filter(|line| line.starts_with("verdict") || line.starts_with("leave"))
+        .collect();
+    assert_eq!(
+        judged,
+        [
+            "verdict let file/test:1/step:2 not_evaluated:earlier_failure samples=0",
+            "verdict expect file/test:1/step:2 not_evaluated:earlier_failure samples=0",
+            "leave step file/test:1/step:2 ran_to_end @0",
+            "leave test file/test:1 ran_to_end @0",
+        ],
+        "{lines:#?}"
+    );
 }
