@@ -17,12 +17,12 @@ use hbs_files::{
     resolve_sibling, run_input_digest,
 };
 use hbs_plan::{DutInput, Plan, PlanInput, SourceFile};
-use hbs_schema::{Decoded, Diagnostic, Digest, Severity, Tree, UnitTable};
+use hbs_schema::{Decoded, Digest, Tree, UnitTable};
 use hbs_text::{TextDocument, TextError};
 
 use crate::check;
 use crate::command::{InputRef, RunRequest};
-use crate::diagnostic::{Shown, place, utf8_place};
+use crate::diagnostic::{Shown, count_errors, place, utf8_place};
 use crate::error::CliError;
 use crate::install::Install;
 use crate::text::{self, say};
@@ -92,7 +92,7 @@ impl Reader<'_, '_> {
         let tree = match parse_toml(&file.bytes) {
             Ok(tree) => tree,
             Err(error) => {
-                let message = toml_message(path, &file.bytes, &error);
+                let message = text::toml_message(path, &file.bytes, &error);
                 return Err(self.fail(
                     &message,
                     CliError::Toml {
@@ -108,7 +108,7 @@ impl Reader<'_, '_> {
             // error it would have given.
             Err(TextError::InvalidUtf8 { valid_up_to, .. }) => {
                 let error = TomlError::InvalidUtf8 { valid_up_to };
-                let message = toml_message(path, &file.bytes, &error);
+                let message = text::toml_message(path, &file.bytes, &error);
                 Err(self.fail(
                     &message,
                     CliError::Toml {
@@ -137,45 +137,6 @@ impl Reader<'_, '_> {
                 },
             )
         })
-    }
-}
-
-/// How many of `diagnostics` have severity `error`.
-fn count_errors(diagnostics: &[Diagnostic]) -> usize {
-    diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.severity == Severity::Error)
-        .count()
-}
-
-/// The message of a TOML file that is not TOML (`hbs_cli.md` 8.2).
-fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> String {
-    match error {
-        TomlError::InvalidUtf8 { valid_up_to } => text::not_utf8(
-            path,
-            &utf8_place(bytes, *valid_up_to),
-            &text::bytes_shown(bytes, *valid_up_to, None),
-        ),
-        TomlError::Syntax { range, detail, .. } => {
-            // The range is the parser's: when it is no place in the text (none given, or not on
-            // a character boundary), the message is the one without a place.
-            let document = TextDocument::parse(bytes).ok();
-            let at = range.zip(document.as_ref()).and_then(|(range, document)| {
-                let position = document.position(range.start)?;
-                let line = document
-                    .lines()
-                    .get(position.line.checked_sub(1)?)
-                    .and_then(|line| document.text(line.content))
-                    // The place is past the last line end: the line it starts is empty.
-                    .unwrap_or_default();
-                Some((position, line))
-            });
-            text::toml_syntax(
-                path,
-                at.as_ref().map(|(position, line)| (position, *line)),
-                detail,
-            )
-        }
     }
 }
 

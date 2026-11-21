@@ -31,6 +31,14 @@ pub(crate) fn utf8_place(bytes: &[u8], valid_up_to: usize) -> Position {
     }
 }
 
+/// How many of `diagnostics` have severity `error` (the `<n>` of the `Decode` row of 8.2).
+pub(crate) fn count_errors(diagnostics: &[Diagnostic]) -> usize {
+    diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.severity == Severity::Error)
+        .count()
+}
+
 /// One diagnostic as one line: `<경로>:<줄>:<칸> <심각도>[<종류>] <메시지>`, without the line
 /// end. An unresolved diagnostic of the kind `unresolved` is written `unresolved` alone (design
 /// 6.9). The diagnostic's data goes at the end of the line, so that the limit's name and the

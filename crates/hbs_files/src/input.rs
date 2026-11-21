@@ -1,10 +1,10 @@
-//! Input files of a run: the exact bytes with their digest, and the two path rules.
+//! Input files of a run: the exact bytes with their digest, and the path rules.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use hbs_schema::Digest;
+use hbs_schema::{Digest, Name};
 
 use crate::digests::digest;
 
@@ -95,6 +95,21 @@ pub fn resolve_sibling(base_file: &Path, relative: &str) -> Result<PathBuf, Inpu
         path.push(segment);
     }
     Ok(path)
+}
+
+/// The file of the DUT profile `name` beside the DUT profile file `profile`: `<name>.dut.toml`
+/// in the folder of `profile` (design 14, `hbs_files.md` 32). One rule for the two ways a
+/// profile names another: the file an `extends` of `profile` reads ([`read_profile_chain`]),
+/// and the file of a profile that a `duts` line lists when `profile` is the run's profile
+/// (plan OD-69 (a); the command line and the workspace find a listed profile with it).
+///
+/// The path is formed, not looked at: whether the file is there is for the read to say. The
+/// last component of `profile` is replaced; a `profile` without a folder gives a path without
+/// one. [`profile_name_of`] of the result is `name`.
+///
+/// [`read_profile_chain`]: crate::read_profile_chain
+pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf {
+    profile.with_file_name(format!("{}{PROFILE_SUFFIX}", name.as_str()))
 }
 
 /// The name a DUT profile must have when it is read from `path`: the last path component

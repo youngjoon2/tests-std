@@ -11,13 +11,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use hbs_engine::{EngineError, UnsupportedCause};
-use hbs_files::InputError;
+use hbs_files::{InputError, TomlError};
 use hbs_record::{FoldError, MAX_SCOPE_DEPTH};
 use hbs_run_store::StoreError;
 use hbs_schema::TypeId;
-use hbs_text::Position;
+use hbs_text::{Position, TextDocument};
 use hbs_wire::WireError;
 
+use crate::diagnostic::utf8_place;
 use crate::save::SaveStep;
 
 /// The file name of the record in a run folder (`hbs_run_store.md` 3): `<기록>` of 8.3 and 8.4.
@@ -145,6 +146,38 @@ fn excerpt(line: &str) -> String {
     match line.char_indices().nth(EXCERPT_SCALARS) {
         Some((cut, _)) => format!("{}…", line.get(..cut).unwrap_or(line)),
         None => line.to_owned(),
+    }
+}
+
+/// The message of a TOML file that is not TOML (`hbs_cli.md` 8.2): the file at `path` whose
+/// bytes are `bytes`. Also the words of a pack file that is not TOML or not UTF-8 (20.9).
+pub(crate) fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> String {
+    match error {
+        TomlError::InvalidUtf8 { valid_up_to } => not_utf8(
+            path,
+            &utf8_place(bytes, *valid_up_to),
+            &bytes_shown(bytes, *valid_up_to, None),
+        ),
+        TomlError::Syntax { range, detail, .. } => {
+            // The range is the parser's: when it is no place in the text (none given, or not on
+            // a character boundary), the message is the one without a place.
+            let document = TextDocument::parse(bytes).ok();
+            let at = range.zip(document.as_ref()).and_then(|(range, document)| {
+                let position = document.position(range.start)?;
+                let line = document
+                    .lines()
+                    .get(position.line.checked_sub(1)?)
+                    .and_then(|line| document.text(line.content))
+                    // The place is past the last line end: the line it starts is empty.
+                    .unwrap_or_default();
+                Some((position, line))
+            });
+            toml_syntax(
+                path,
+                at.as_ref().map(|(position, line)| (position, *line)),
+                detail,
+            )
+        }
     }
 }
 

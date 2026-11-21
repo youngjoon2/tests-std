@@ -8,7 +8,7 @@ use hbs_text::ByteRange;
 
 use crate::codec::{TomlError, parse_toml};
 use crate::excerpt::{Excerpt, excerpt};
-use crate::input::{InputError, InputFile, profile_name_of, read_input};
+use crate::input::{InputError, InputFile, profile_beside, profile_name_of, read_input};
 
 /// The most files a chain holds: the leaf and seven ancestors (S2-C plan OD-15 (a)).
 pub const PROFILE_CHAIN_MAX: usize = 8;
@@ -64,19 +64,16 @@ pub enum ChainError {
     LengthMismatch { expected: usize, read: usize },
 }
 
-/// The suffix of a profile file beside the one that extends it (design 14).
-const PROFILE_SUFFIX: &str = ".dut.toml";
-
 /// Reads the chain that starts at the profile file `leaf`: the leaf, then for each file whose
-/// root holds `extends = "<name>"` the file `<name>.dut.toml` beside it, until a file without
-/// `extends`. Each file is read as exact bytes ([`read_input`]) and parsed only to read its
-/// root `extends`; decoding the layers is the caller's (`hbs_bench::decode_dut_layer`,
-/// `resolve_profile`). The names of the chain are the leaf's name by its file name
-/// ([`profile_name_of`]) and then each name an `extends` gave. A name already in the chain is
-/// [`ChainError::Cycle`] before the length is looked at ([`ChainError::TooDeep`]). `expected`,
-/// when not empty, gives the digest of each file, leaf first (HB-20): a file whose digest
-/// differs is [`InputError::DigestMismatch`], and a number of digests other than the number of
-/// files read is [`ChainError::LengthMismatch`].
+/// root holds `extends = "<name>"` the file `<name>.dut.toml` beside it ([`profile_beside`]),
+/// until a file without `extends`. Each file is read as exact bytes ([`read_input`]) and
+/// parsed only to read its root `extends`; decoding the layers is the caller's
+/// (`hbs_bench::decode_dut_layer`, `resolve_profile`). The names of the chain are the leaf's
+/// name by its file name ([`profile_name_of`]) and then each name an `extends` gave. A name
+/// already in the chain is [`ChainError::Cycle`] before the length is looked at
+/// ([`ChainError::TooDeep`]). `expected`, when not empty, gives the digest of each file, leaf
+/// first (HB-20): a file whose digest differs is [`InputError::DigestMismatch`], and a number
+/// of digests other than the number of files read is [`ChainError::LengthMismatch`].
 ///
 /// A leaf whose file name gives no profile name is [`InputError::PathForm`], before anything is
 /// read.
@@ -92,8 +89,8 @@ pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileCha
             break;
         };
         let excerpt = boxed(excerpt(&file.bytes, range));
-        if names.contains(&name) {
-            names.push(name);
+        if names.iter().any(|known| known == name.as_str()) {
+            names.push(name.as_str().to_owned());
             return Err(ChainError::Cycle {
                 names,
                 path: file.path,
@@ -110,8 +107,8 @@ pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileCha
                 excerpt,
             });
         }
-        path = path.with_file_name(format!("{name}{PROFILE_SUFFIX}"));
-        names.push(name);
+        path = profile_beside(&path, &name);
+        names.push(name.as_str().to_owned());
     }
     if !expected.is_empty() && expected.len() != files.len() {
         return Err(ChainError::LengthMismatch {
@@ -124,7 +121,7 @@ pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileCha
 
 /// The name the root `extends` of `file` gives, with the range of its value; `None` when the
 /// root has no `extends`.
-fn extends_of(file: &InputFile) -> Result<Option<(String, ByteRange)>, ChainError> {
+fn extends_of(file: &InputFile) -> Result<Option<(Name, ByteRange)>, ChainError> {
     let tree = match parse_toml(&file.bytes) {
         Ok(tree) => tree,
         Err(TomlError::InvalidUtf8 { valid_up_to }) => {
@@ -156,9 +153,13 @@ fn extends_of(file: &InputFile) -> Result<Option<(String, ByteRange)>, ChainErro
         return Ok(None);
     };
     let range = entry.value.range;
-    match &entry.value.kind {
-        TreeKind::Text(text) if Name::new(text).is_some() => Ok(Some((text.clone(), range))),
-        _ => Err(ChainError::ExtendsForm {
+    let name = match &entry.value.kind {
+        TreeKind::Text(text) => Name::new(text),
+        _ => None,
+    };
+    match name {
+        Some(name) => Ok(Some((name, range))),
+        None => Err(ChainError::ExtendsForm {
             path: file.path.clone(),
             range,
             excerpt: boxed(excerpt(&file.bytes, range)),
