@@ -4,15 +4,13 @@
 //! against, and the sections of the test and of the file.
 
 use hbs_schema::{DiagnosticData, Name, Nanos, ScopeSeg, SkipReason, Spanned};
-use hbs_script::{
-    Condition, ConditionTest, Node, NodeKind, OnFail, Operand, Reference, ValueExpr, WatchMode,
-};
+use hbs_script::{Condition, ConditionTest, Node, NodeKind, OnFail, Operand, Reference, ValueExpr};
 use hbs_text::ByteRange;
 
 use crate::bind::{Binder, Ctx, Roles};
 use crate::input::Listed;
 use crate::kind::{PlanKind, finding};
-use crate::node::{ObserveMode, ObservedSource, PlanNode};
+use crate::node::{ObservedSource, PlanNode};
 use crate::plan::PlanTest;
 use crate::sequence::{LineWalk, Owner};
 
@@ -335,11 +333,7 @@ impl<'a> Binder<'a> {
             // The `watch` lines first: the lines of the test are sampled beside them (3.5).
             for child in &node.children {
                 if let NodeKind::Watch { mode, condition } = &child.kind {
-                    let mode = match mode.value {
-                        WatchMode::Always => ObserveMode::Always,
-                        WatchMode::Never => ObserveMode::Never,
-                    };
-                    watches.extend(self.watch(&ctx, child, mode, condition));
+                    watches.extend(self.watch(&ctx, child, mode.value, condition));
                 }
             }
             self.watch_polls = polled(watches.iter().map(|watch| &watch.observation.source));

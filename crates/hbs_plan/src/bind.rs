@@ -278,7 +278,8 @@ impl<'a> Binder<'a> {
     }
 
     /// A finding of the lines of `ctx` on `range`. A kind whose words name what the range
-    /// holds (`unit-unknown`, `path-needs-raw`, `needs-window`) gets them from the document.
+    /// holds (`unit-unknown`, `path-needs-raw`, `needs-window`, `always-on-event`) gets them
+    /// from the document.
     pub(crate) fn report(&mut self, ctx: &Ctx, kind: PlanKind, range: ByteRange) {
         let written = match ctx.at {
             None => self.written(ctx.file, range),
@@ -288,6 +289,7 @@ impl<'a> Binder<'a> {
             PlanKind::UnitUnknown => Some(message::unit_unknown(text, self.registry.units())),
             PlanKind::PathNeedsRaw => Some(message::path_needs_raw(text)),
             PlanKind::NeedsWindow => Some(message::needs_window(text)),
+            PlanKind::AlwaysOnEvent => Some(message::always_on_event(text)),
             _ => None,
         });
         let at = ctx.at.unwrap_or(range);

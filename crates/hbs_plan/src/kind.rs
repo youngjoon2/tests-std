@@ -69,6 +69,9 @@ pub enum PlanKind {
     WaitUntilEvent,
     /// `for D` on an event.
     HoldOnEvent,
+    /// `always` on an event, in a window or as `watch always`: an event is an instant, so
+    /// whether it holds through the whole span cannot be judged.
+    AlwaysOnEvent,
     /// Warning: a level compared by a range or an order in a window without `for`.
     NeedsHold,
     /// An ordered comparison or a range on a word, a text or a `bool`.
@@ -184,6 +187,7 @@ impl PlanKind {
             PlanKind::OccursNeedsEvent => "occurs-needs-event",
             PlanKind::WaitUntilEvent => "wait-until-event",
             PlanKind::HoldOnEvent => "hold-on-event",
+            PlanKind::AlwaysOnEvent => "always-on-event",
             PlanKind::NeedsHold => "needs-hold",
             PlanKind::OrderOnWord => "order-on-word",
             PlanKind::LetDuplicate => "let-duplicate",
@@ -266,6 +270,7 @@ impl PlanKind {
             | PlanKind::OccursNeedsEvent
             | PlanKind::WaitUntilEvent
             | PlanKind::HoldOnEvent
+            | PlanKind::AlwaysOnEvent
             | PlanKind::OrderOnWord
             | PlanKind::LetDuplicate
             | PlanKind::RefUnknown
@@ -348,6 +353,9 @@ impl PlanKind {
                 "`wait until`은 레벨에만 쓴다. 사건은 원인이 된 명령 아래의 `within`에 써라"
             }
             PlanKind::HoldOnEvent => "사건에는 `for`로 머무름을 보지 않는다",
+            PlanKind::AlwaysOnEvent => {
+                "`always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다"
+            }
             PlanKind::NeedsHold => {
                 "레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for`나 `always`를 써라"
             }

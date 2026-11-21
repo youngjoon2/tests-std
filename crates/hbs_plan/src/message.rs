@@ -153,6 +153,16 @@ pub(crate) fn needs_window(source: &str) -> String {
     format!("`{source}`은 사건이다. 원인이 된 명령 아래의 `within`에 써라.")
 }
 
+/// `always-on-event` (package S2-N9c): the source as written, in the form of `needs-window`.
+/// The words are design 6.5's ("`wait until C timeout D`는 레벨 조건에만 쓴다") and 6.6's
+/// (`always C`: "구간 내내 참이다"), and the reason S2-C decisions 49 item 1 gives (an event is
+/// an instant).
+pub(crate) fn always_on_event(source: &str) -> String {
+    format!(
+        "`{source}`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다."
+    )
+}
+
 /// `needs-hold` (design 6.9): the source as written and a hold of two of its effective sampling
 /// periods, the shortest `for` in which the level is seen more than once.
 pub(crate) fn needs_hold(source: &str, period: Nanos) -> String {

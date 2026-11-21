@@ -20,7 +20,7 @@ use proptest::test_runner::TestRunner;
 use super::support::{Declarations, FileOf, every_node};
 
 /// Every kind of the crate. A spelling of the binding layer that is not here fails the test.
-const KINDS: [PlanKind; 67] = [
+const KINDS: [PlanKind; 68] = [
     PlanKind::RoleUndeclared,
     PlanKind::RoleTypeMismatch,
     PlanKind::RoleDuplicate,
@@ -49,6 +49,7 @@ const KINDS: [PlanKind; 67] = [
     PlanKind::OccursNeedsEvent,
     PlanKind::WaitUntilEvent,
     PlanKind::HoldOnEvent,
+    PlanKind::AlwaysOnEvent,
     PlanKind::NeedsHold,
     PlanKind::OrderOnWord,
     PlanKind::LetDuplicate,
@@ -135,6 +136,7 @@ const LINES: &[&str] = &[
     "on fail continue",
     "watch never uart.line contains \"PANIC\"",
     "watch always main.voltage in 11 V .. 13 V",
+    "watch always uart.line contains \"OK\"",
     "setup",
     "teardown",
     "step Steps",
@@ -176,6 +178,7 @@ const LINES: &[&str] = &[
     "expect probe.read32 addr=0x20000000 == 7",
     "expect call g == on",
     "expect main.current in 0.1 A .. 0.5 A for 200 ms",
+    "expect uart.line contains \"OK\" for 200 ms",
     "let v = main.voltage",
     "let w = uart.line",
     "repeat 3",
@@ -187,6 +190,7 @@ const LINES: &[&str] = &[
     "within 100 ms .. 1 s full",
     "within $t",
     "always main.voltage in 11 V .. 13 V",
+    "always uart.line contains \"OK\"",
     "never uart.line contains \"PANIC\"",
     "never main.output == tripped",
     "Test lower case",
@@ -196,7 +200,8 @@ const LINES: &[&str] = &[
 ];
 
 /// Blocks of lines, each line with its depth inside the block: a group with a role parameter,
-/// a test with sections, an action with windows, a loop with a call.
+/// a test with sections, an action with windows, a loop with a call, a window that reads an
+/// event and a level with `always` and `never`.
 const BLOCKS: &[&[(usize, &str)]] = &[
     &[
         (0, "group g"),
@@ -232,6 +237,13 @@ const BLOCKS: &[&[(usize, &str)]] = &[
         (2, "always main.output == on"),
         (1, "within 0 s .. 2 s"),
         (2, "expect main.output == off"),
+    ],
+    &[
+        (0, "uart.send_line text=\"x\""),
+        (1, "within 0 s .. 1 s"),
+        (2, "always uart.line contains \"OK\""),
+        (2, "never uart.line contains \"PANIC\""),
+        (2, "always main.voltage in 11 V .. 13 V"),
     ],
     &[
         (0, "group k"),
