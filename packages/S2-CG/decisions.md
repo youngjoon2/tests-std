@@ -305,3 +305,7 @@ Requests:
 ## 35. S2-UX accepted (2026-11-22)
 
 S2-UX (`598588d`, gate PASS, `docs/spec/ux.md` only) writes the lines decision 34's 2 handed over, each copied from the merged contract (the report tables the contract section for each), and fills the owner's screen checklist 1 in 12 with every inventory 3 item marked missing or partial, plus the S2-RF-G and S2-GD texts, the outside-focus `편집기: 완성 보이기` limit and R6. It added only (seven crates' tests read `ux.md` with `contains`). Its requests: the `ux.md` items that wait for the owner's look (decisions 29's 1, 30's 1, 31's 2) stay in inventory 1 until the owner has seen checklist 1; the main checkout path `D:\hbstudio` in 12 is the documented project path (no user name), accepted.
+
+## 36. S2-AG accepted (2026-11-22)
+
+S2-AG (`c514971`, gate PASS) closes G6 of `S2-END\acc2-check.md` (S2-C decision 56's 2) with three assembly tests in `hbstudio/tests/start/status.rs`: the document item follows the active tab (switched by the shell keys, so no document event masks it), closing the active tab shows the tab that becomes active, and the last tab closed while its save runs empties the item at once. Six mutations caught (three "any open document" choices, no refresh on activation, no clear without an active tab, no refresh on tab close). No assembly code changed; `hbstudio.md` 49.16's case list is not extended (the tests are named in ACC-2.12's row instead).
