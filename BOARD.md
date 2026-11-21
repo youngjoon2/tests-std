@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-22 | main@b1900cc (origin 503c065) | 3단계 걸음 1 running: S3-C0 비계(g1), S3-CB(n1), S3-N8(n2). S3-CS(g2)는 S3-C0·S3-CB 뒤. 걸음 2 지시서 초안 running. 0걸음 merged: S3-D0, S3-Z1, ADR 0032 승인(D 잠정)
+updated: 2026-11-22 | main@099050f (origin과 같음) | 3단계: 걸음 1 merged(S3-C0 비계, S3-CB, S3-N8). running: S3-CS(g2, std 개정), S3-C4(n3, 행 t·d), S3-CGa(g1, 행 a0 셸). 다음: S3-C1 1부(S3-CS 뒤), S3-C4p, S3-C2a, S3-CX, S3-CGa1
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). **2단계가 끝났다**(2026-11-22, main 27628b4): 언어 전체, `hbs fmt`·`check`·`plan`·`run --simulated`, 시뮬레이터와 묶음 B, 첫 실행 가능한 앱(폴더 열기, 탐색, 문서 탭과 편집·저장, 언어 도움과 진단, 개요, 파일 찾기, 설정 창, 세션 복원). 단계 전체 검토(S2-R)와 수정, `-StageEnd` gate, release 실행(`s1_boot`, 설계 14장 `boot.hbt`가 종료 0), 묶음 B 동결(S2-BF, 한계 열은 `hbs_wire.md` 14.1), ACC-2.x(2.9만 소유자). 소유자 화면 확인표 1차는 페이지로 냈다(https://claude.ai/artifact/3KMj4qcXkBAooecBMVmqsV, 답은 그 페이지에 남고 주도 세션이 읽는다). 소유자 요청의 3~7단계 문서는 설계 16장이다. 다음은 3단계 계약 계획(ADR 0030: 장비 없이 가상 환경으로 검증).
 
@@ -71,7 +71,7 @@ updated: 2026-11-22 | main@b1900cc (origin 503c065) | 3단계 걸음 1 running: 
 | S2-N16a, S2-N9c | 물결 4: `hbs_cli` 적재기와 `check`·`plan`. 후속: 사건 읽기의 `always` 정적 거부 | N | merged(94d86c4, 7bfcc7d) | 판정은 `S2-C\decisions.md` 49, 50절 |
 | S2-N16b, S2-G11 | 물결 5: `hbs run`과 스트림(행 셋, 별도 검토, 수정 회차). G 물결 4: `hbs_workspace` 3부 | N, G | merged(f4f5eae, 8ad5922) | 판정은 `S2-C\decisions.md` 51절, `S2-CG\decisions.md` 32절 |
 | S2-CX, S2-T | 전환: std 팩을 `packs/std`로(별도 검토 PASS). gate 변경 L-7 | N | merged(1b1b651, df7c2fc) | 판정은 `S2-C\decisions.md` 52, 53절 |
-| S3-D0, S3-Z1, Step 0, S3-C0, S3-CB, S3-N8, S3-CS | 3단계 0걸음(문서, Zed 참고서, base 확인)과 걸음 1(비계, hbs_bench 규칙, unreachable!, std 개정) | 문서 n1·n2, G g1·g2, N n1·n2 | S3-D0(b989c1b), S3-Z1(503c065) merged. S3-C0, S3-CB, S3-N8 running(base b1900cc). S3-CS 대기 | 계획 `S3-C\plan.md`, `S3-CG\plan.md`, 판정 `S3-C\decisions.md` 1~6절, `S3-C\step0.md` |
+| S3-D0, S3-Z1, S3-C0, S3-CB, S3-N8, S3-CS, S3-C4, S3-CGa | 3단계 0걸음과 걸음 1~2: 문서, Zed 참고서, 비계(세 행, 별도 검토 PASS), hbs_bench 규칙(별도 검토 PASS), unreachable!, std 개정, 순수 모델 계약(t, d), 셸 3단계 계약(a0) | N n1·n2·n3, G g1·g2 | merged: S3-D0, S3-Z1, S3-C0(25df6b5), S3-CB(cb70307), S3-N8(3a26238). running: S3-CS, S3-C4, S3-CGa(base 099050f) | 계획 `S3-C\plan.md`, `S3-CG\plan.md`, 판정 `S3-C\decisions.md` 1~12절 |
 | S2-R, S2-D3, S2-GD, S2-RF-G, S2-RF-N, S2-N3f, S2-UX, S2-AN, S2-AG, S2-BF | 단계 전체 검토와 그 수정, 단계 끝 손질, ACC 시험 틈, 묶음 B 동결 | N, G | 모두 merged(마지막 S2-BF a3503a5). 단계 끝 gate 27628b4 | 판정 `S2-R\decisions.md`, `S2-C\decisions.md` 54~57절, `S2-CG\decisions.md` 33~36절 |
 | S2-N1f, S2-N13, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험. 물결 4 `hbs_run_store`. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N, G | merged: S2-N1f(8072add), S2-G8(4adfffc), S2-N13(d33de66). S2-CGc2(62dd804) | 판정은 `S2-C\decisions.md` 45, 46절, `S2-CG\decisions.md` 28, 29절 |
 | S2-G9, S2-G10 | G 물결 3: `hbs_view_source` 2부, `hbstudio` 조립 2부 | G | merged(c2b6662, c56bf87) | 판정은 `S2-CG\decisions.md` 30, 31절. 그다음 S2-G11(S2-N16a 뒤) |
