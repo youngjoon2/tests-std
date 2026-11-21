@@ -616,7 +616,7 @@ impl DeviceType {
 | `Param::primary` | 이름 없이 쓸 수 있는 주 인자 | 멤버마다 많아야 하나이고, 같은 값 타입의 다른 인자가 없다(설계 5장) |
 | `Param::range` | 양 끝을 포함하는 범위, 인자의 타입으로 읽은 값 | 아래 끝이 위 끝보다 크지 않다 |
 | `Param::filter` | 사건 읽기의 인자가 그 필드를 같음으로 좁힌다 | 파생이 아닌 사건 읽기의 인자에만 있다. 그 읽기의 필드다 |
-| `Reading::default_field` | 조건이 필드를 적지 않을 때 읽는 필드 | 필드가 여럿인 사건에만 있고, 그 사건의 필드다. 필드가 여럿인 레벨은 조건이 필드를 적는다(1단계 그대로) |
+| `Reading::default_field` | 스크립트의 조건이 사건의 필드를 적지 않을 때 읽는 필드(`hbs_engine.md`의 E4. std 팩에서는 `can`과 `debugger`의 사건). 시뮬레이션 모델의 조건은 이것을 쓰지 않는다: 필드를 적지 않은 모델 조건은 읽기와 같은 이름의 필드를 읽는다(`hbs_sim.md` 4.3절, 16절의 43, 꾸러미 S2-C 결정 33절의 3) | 필드가 여럿인 사건에만 있고, 그 사건의 필드다. 필드가 여럿인 레벨은 조건이 필드를 적는다(1단계 그대로) |
 | `Reading::params` | 레벨에서는 질의 인자, 파생이 아닌 사건에서는 필터 인자, 파생 사건에서는 추출기의 입력(16.4절: `console.number`의 `pattern`과 `unit`). 추출기의 입력은 필터가 아니다: 파생 사건에는 좁힐 필드가 없다 | `Param`의 불변식. 추출기의 입력에는 `filter`가 없어서 기본값이 없으면 필수다 |
 | `Reading::derived` | 엔진이 사건 읽기에서 계산하는 읽기(`console.number`) | `from`은 사건 읽기이고 `extract`는 16.4절의 낱말이다. 이런 읽기에는 필드가 없다(16.5절) |
 | `ReadingField::not_known` | "모름"을 뜻하는 열거 낱말(16.8절) | 그 필드의 열거 낱말이다 |
@@ -936,9 +936,10 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 |---|---|---|---|
 | `hbs_plan`(`roles.rs`) | `SafeDecl::ByRole`, `SafeDecl::None`, 안전 동작의 `BySafeSide` | `uses` 줄의 타입 토큰에 층 `binding`의 `not-supported-yet` 하나. 역할은 묶이지 않는다(`tests/safe_forms`) | S2-N9a(`safe_for`, `effect_of`) |
 | `hbs_engine`(`fit.rs`, `guard.rs`) | 같은 셋, 그리고 계획이 부르는 동작의 `BySafeSide` | `Engine::new`가 `ContextMismatch { role }`(그 역할이 맞지 않는다). 가드는 그런 동작을 만나지 않는다(`Refusal::Undeclared`, `tests/fitting`) | S2-N14(계약 29d) |
-| `hbs_sim`(`setup.rs`, `error.rs`) | `twin: None`, 쌍둥이의 새 꼴(표, 그룹, 스트림, 정격, 규칙, `put`, `emit`, `later`) | `World::new`가 `SimError::NoTwin(역할)`, `SimError::NotInThisStage`. 새 꼴을 빼고 돌리지 않는다(`tests/twin_forms`). `hbs_simhost`는 두 갈래의 글을 준다 | 행 e1(표면), S2-N10(본문) |
+| `hbs_sim`(`setup.rs`, `error.rs`) | `twin: None`, 쌍둥이의 새 꼴(표, 그룹, 스트림, 정격, 규칙, `put`, `emit`, `later`) | 행 e1의 판: `World::new`가 `SimError::NoTwin(역할)`, 단계 골격 `SimError::NotInThisStage`. 새 꼴을 빼고 돌리지 않았다. S2-N10 뒤: 새 꼴로 세계를 짓고 `hbs_sim.md` 4.6절의 확인을 한다. `twin: None`은 그대로 `NoTwin(역할)`이고 골격 갈래는 없다(`tests/twin_forms`, `hbs_sim.md` 14.1절). `hbs_simhost`는 `NoTwin`의 글을 준다 | 행 e1(표면), S2-N10(본문) |
 | `hbs_cli` | 없음(시험 모듈의 리터럴에 새 멤버를 "선언 없음"으로 채웠다) | | |
 
+- `hbs_plan`과 `hbs_engine` 행의 "지금의 답"은 계약 24가 병합될 때의 것이다. 채우는 꾸러미가 새 모양의 답으로 바꿨다: S2-N9a는 세 모양을 묶고(`hbs_plan/tests/safe_forms`), S2-N14는 역할이 고르는 안전 상태와 안전 쪽에 따른 효과를 역할의 위치로 맞춘다(`hbs_engine/tests/fitting`).
 - `SimError`의 두 갈래는 행 e1이 `hbs_sim.md` 8절의 표와 2.1절, 4.6절에 더했다.
 - 1단계 소비자가 계약 24의 다른 새 멤버(읽기의 인자, 기본값이 있는 인자, 그룹 멤버, 사건)를 만나도 이 행은 거부를 더하지 않았다. S2-N6이 그런 값을 복호하기 시작하면 S2-N9a, S2-N10, S2-N14 전까지 소비자가 그것을 모른다(꾸러미 S2-C2 보고의 요청).
 
@@ -1016,7 +1017,7 @@ S2-N6이 닫았다. 시험의 자리: 여섯 std 파일과 데모 타입 파일�
 | 17 | "모름" 낱말 위의 쌍둥이·모델 조건은 성립하지 않는 것으로 치고 다른 갈래를 고르지 않는다 | 계획 4절 계약 24의 제안 그대로. OD-33의 확인 목록 |
 | 18 | 단위 선언을 복호 전에 모으는 것은 `Registry::build`(행 f)이고 이 행은 키의 꼴만 정한다 | 계획 3.2절 |
 | 19 | 2단계 std 레지스트리 fixture는 행 f에 둔다 | 부록 B D-3.8은 `registry_std()`에 여섯을 담으라고 했다. 계획 7.1절은 `src/fixtures/registry.rs`를 행 f에 주었고, `registry_std()`는 1단계 시험이 쓰는 이름이다(계획 4절 계약 24: 1단계 fixture는 그대로) |
-| 20 | 하류의 적응: `hbs_plan`은 `not-supported-yet`, `hbs_engine`은 `ContextMismatch`, `hbs_sim`은 `NoTwin`과 `NotInThisStage`(18절) | 계획 W-3("기계적인 수정")과 W-2. `hbs_sim`의 `NoTwin`은 부록 B D-3.5의 이름이다 |
+| 20 | 하류의 적응: `hbs_plan`은 `not-supported-yet`, `hbs_engine`은 `ContextMismatch`, `hbs_sim`은 `NoTwin`과 `NotInThisStage`(18절). 계약 24 때의 답이고, 채우는 꾸러미가 새 모양의 답으로 바꿨다. `hbs_sim`의 단계 골격 갈래는 S2-N10이 없앴고 `NoTwin`은 남는다(18절) | 계획 W-3("기계적인 수정")과 W-2. `hbs_sim`의 `NoTwin`은 부록 B D-3.5의 이름이다 |
 | 21 | S2-N6 뒤에 참거짓이 아닌 `per_channel`은 `value-type`이다 | 1단계는 "`per_channel`의 다른 꼴"을 `not-supported-yet`으로 두었다(15절의 5). 부록 B D-3.2: "`per_channel` stays a required boolean". 설계에 다른 꼴이 없다 |
 | 22 | 파생 사건의 인자는 필터가 아니라 추출기의 입력이다(`console.number`의 `pattern`과 `unit`, 16.1절과 16.4절). `filter`가 없어서 기본값이 없으면 필수다. 입력을 추출기와 견주는 규칙은 두지 않았다 | 부록 B D-3.2: "on an event each parameter has `filter`". 설계 3장의 `number(pattern, unit)`은 필터로 좁힐 필드가 없는 사건이다(OD-D-28 (a)) |
 | 23 | 디버거는 한계 종류 `voltage`를 선언하고 `target_power`의 `power_on`이 인자 `voltage`(한계 `voltage`)를 받는다. 그래서 역할의 `feeds` 레일이 그 값을 묶는다. `power_on`은 쌍에 들지 않고 어느 안전 위치도 `power_off`를 보내지 않는다(16.3절의 예외) | 설계 3장: "`target_power`(역할의 `feeds` 레일로 검사)". 부록 B D-3.3은 그룹 이름만 적었다. 디버거에는 아무것도 보내지 않는 위치가 있어 쌍을 둘 수 없다(16.3절). 실행 끝에 대상 전원을 내리는 규칙은 주도 세션에 요청했다(꾸러미 S2-C2 수정 회차의 F2) |

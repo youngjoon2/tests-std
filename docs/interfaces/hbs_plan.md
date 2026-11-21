@@ -594,7 +594,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 
 - 짝마다 `runnable_<id>_s2()`가 있다. 경고만 더하므로 돌 수 있다.
 - `limit_static`, `nothing`, `no_verdict`, `peer_faults`의 1단계 fixture는 2단계에도 참이다: 창도, 앞선 설정 없는 전원도, 놓지 않은 것도 없다. `peer_faults`의 첫 테스트는 `main.on`(6행)을 놓지 않지만 `registry_std()`의 `supply@1`은 `pair`를 선언하지 않으므로 그 입력에서는 `left-held`가 없다. 2단계 std 팩(`std_registry()`, `on`과 `off`가 쌍 `output`)으로 지으면 6행에 `left-held`가 선다: 2단계 적재기로 다시 낸 `a_peer_faults`(행 j3)의 stderr가 그 경고를 쓴다.
-- S2-N9b의 결합으로 다섯 시나리오의 1단계 fixture(`plan_pass()` 등)는 `build`의 답이 아니다: 1단계 시나리오 시험(`tests/scenarios`)이 짝과 견준다. 옛 다섯과 그 `runnable_…`은 1단계 결합(계약 43)의 답으로 남고, 엔진의 1단계 시험이 그것을 입력으로 쓴다(꾸러미 S2-C 결정 42절의 4). 물러나게 하는 것은 어느 시험도 그것을 읽지 않게 된 뒤 단계 끝의 정리다(12.2절, `fixtures/README.md`의 물러나는 기준, 15절의 84).
+- S2-N9b의 결합으로 다섯 시나리오의 1단계 fixture(`plan_pass()` 등)는 `build`의 답이 아니다: 1단계 시나리오 시험(`tests/scenarios`)이 짝과 견준다. 옛 다섯과 그 `runnable_…`은 1단계 결합(계약 43)의 답으로 남고, 엔진의 1단계 시험이 그것을 입력으로 쓴다(꾸러미 S2-C 결정 42절의 4). 물러나게 하는 것은 어느 시험도 그것을 읽지 않게 된 뒤 단계 끝의 정리였다(12.2절, 15절의 84). 2단계 끝에도 엔진의 1단계 시험이 읽으므로, 옛 다섯과 그 `runnable_…`은 얼린 1단계 기준으로 남는다(꾸러미 S2-C 결정 52절, `fixtures/README.md`의 덧붙임 5).
 - 1단계 시나리오를 도는 `hbs run`의 stderr에도 짝의 경고가 선다(`hbs_cli.md` 10절. S2-N9b가 그 기대를 고쳤다, 13.5절).
 
 #### 4.13.5 사례가 없는 검사
@@ -710,7 +710,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - **층.** 사전 점검의 거절에는 층(`hbs_schema::Layer`)이 없다. `Layer`의 셋(`syntax`, `structure`, `binding`)은 계획을 짓는 검사의 층이고 사전 점검은 그 뒤의 단계다(설계 1장의 규칙 3, 7장). 기록에서는 `refusals`라는 목록이 그 단계다.
 - **원천이 없는 거절.** `Refusal::source`가 `None`인 거절(프로필의 이미지, 역할의 타입에 쌍둥이가 없음처럼 테스트 파일의 줄이 아니라 프로필이나 대상에 대한 것)은 기록에 자리 없이 선다: 입력, 위치, 범위를 적지 않고 `subject`만 그것을 이름 짓는다. 자리를 지어내지 않는다. 원천이 있는 거절은 그 파일(`Plan::files`의 다이제스트)과 범위의 시작 위치와 범위를 싣는다.
 - 주석(`notes`)은 거절이 아니고 `refused` 줄에 들지 않는다.
-- 이 판의 `hbs run`은 사전 점검을 아직 부르지 않는다(1단계 적재 길, `hbs_cli.md` 20.7절). S2-N9b가 골격의 거절 `not-in-this-stage`를 없앴다.
+- `hbs run`은 계획이 돌 수 있으면 사전 점검을 부른다. 거절이 하나라도 있으면 테스트를 돌리지 않고 이 꼴의 `refused` 줄을 쓰고 종료 2다(`hbs_cli.md` 20.7절의 8. 구현 꾸러미 S2-N16b가 1단계 적재 길을 없애고 채웠다). S2-N9b가 골격의 거절 `not-in-this-stage`를 없앴다.
 
 ## 7. 닫힘
 
@@ -803,7 +803,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 - 2단계 계획의 진단: `suite`의 `left-held`(17행 `ign.close`)와 `stimulus-unconfirmed`(23행 `never`, 3.6절. 그 관측자의 깃발도 선다), `stream_faults`의 `stimulus-unconfirmed`(38행 `never`), `demo_fan`의 `stimulus-unconfirmed`(16행 `never`), `demo_fan_limit`의 `limit-exceeded`(5행 `3500rpm`, `limit.fan_speed.max`, `speed`, 3000 rpm, 3500 rpm, `arg:speed`). 나머지는 진단이 없다. 스크립트의 진단은 없다.
 - 크레이트 안쪽의 생성자는 `Plan::assemble(PlanParts)`와 `RunnablePlan::assemble(plan)`이다(`pub(crate)`, 기능 `fixtures`일 때만). 받은 부분을 확인 없이 그대로 담는다.
 - 계획 1.4절의 프로세스 없는 사례의 계획은 이 계약에 없다(가벼운 절차). 엔진의 구현 꾸러미가 자기 시험으로 짓는다.
-- OD-20 (b): 1단계 계획 fixture의 2단계 짝(`needs-hold`, `energize-unset`, 실효 주기)과 정적 검사의 fixture(`check_cases()`, `error_corpus()`, 검사 프로필)는 4.13.6절이다. S2-N9b의 결합에서 옛 다섯은 `build`의 답이 아니고(4.13.4절), 엔진의 1단계 시험이 입력으로 쓰는 1단계 결합의 답으로 남는다(꾸러미 S2-C 결정 42절의 4). 물러남은 그것을 읽는 시험이 없어진 뒤 단계 끝의 정리다(15절의 84).
+- OD-20 (b): 1단계 계획 fixture의 2단계 짝(`needs-hold`, `energize-unset`, 실효 주기)과 정적 검사의 fixture(`check_cases()`, `error_corpus()`, 검사 프로필)는 4.13.6절이다. S2-N9b의 결합에서 옛 다섯은 `build`의 답이 아니고(4.13.4절), 엔진의 1단계 시험이 입력으로 쓰는 1단계 결합의 답으로 남는다(꾸러미 S2-C 결정 42절의 4). 물러남은 그것을 읽는 시험이 없어진 뒤 단계 끝의 정리였고(15절의 84), 2단계 끝에도 그 시험이 읽어 얼린 1단계 기준으로 남는다(꾸러미 S2-C 결정 52절, 4.13.4절).
 
 ## 13. 구현 꾸러미와 계약 행이 닫은 것
 

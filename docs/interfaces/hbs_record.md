@@ -571,7 +571,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `fo
 - 머리가 인용하는 파일 다이제스트는 주인의 fixture에서 온다: `hbs_script::fixtures::digest_<id>()`, `hbs_bench::fixtures::digest_dut_*()`와 `digest_sim_*()`, `hbs_catalog::fixtures::digest_supply_v1()`.
 - 계획 1.4절의 프로세스 없는 사례의 `events_<id>()`와 `result_<id>()`는 이 계약에 없다(가벼운 절차, `decisions.md` 8절). 엔진의 구현 꾸러미가 자기 시험으로 쓴다.
 - 빌더(`header`, `enter`, `leave`, `action_event`, `read_event`, `wait_event`, `verdict_event`, `test_result`, `run_result` 등, S2-C1 행 c)는 계약 29c의 멤버를 "선언 없음"(빈 목록, 빈 선택, `None`, 거짓)으로 채운다. `Option`이 된 `Enter::title`과 `WaitEvent::late`는 인자 그대로이고 빌더가 `Some`으로 싼다. 줄의 값이 `LineValue`가 된 자리(`action_event`의 `args`와 `below_min`, `read_value`의 `value`)도 인자는 전처럼 `Value`와 `LimitNote`이고 빌더가 `Known`으로 싼다(17절). 1단계 fixture의 사건과 결과에서도 그 멤버는 모두 "선언 없음"이고 값은 모두 `Known`이다.
-- 계약 29c의 기준 기록과 fixture(`fixtures/s2/runs/`, `events_<id>()`, `line_variants_b()`, 부록 C 3.3.6)는 S2-C3의 행 j1이 쓴다.
+- 계약 29c의 기준 기록과 fixture(`fixtures/s2/runs/`, `events_<id>()`, `line_variants_b()`, 부록 C 3.3.6)는 S2-C3의 행 j1이 썼다: 파일, 줄 수, 머리, 이름은 16.5절이다. 1단계 시나리오를 2단계로 다시 낸 기록 `a_<id>`와 `fixtures/s2/digests/runs.txt`는 행 j3이 썼다(16.6절).
 
 ## 12. 구현 꾸러미가 닫은 것
 
@@ -600,7 +600,7 @@ S2-C3의 29c 단위가 더한 시험(17절): `tests/line_values/`(`From`과 `kno
 ## 13. 만든 방법
 
 - 기준 기록은 계획 1.3절의 시간표, 3.10절의 꼴, 2.3절의 판정 표에서 줄마다 손으로 썼다. 타입 있는 사건 fixture도 같은 근거에서 따로 썼다. 두 모양은 `hbs_wire`의 시험이 견준다.
-- 파일 다이제스트와 해시한 글의 다이제스트는 `sha256sum fixtures/s1/runs/digest_texts/*.txt packs/std/types/supply.type.toml fixtures/s1/project/tests/*.hbt fixtures/s1/project/duts/*`로 계산하고 `runs.txt`와 다른 다이제스트 파일의 값과 같은지 보았다. 같은 값을 `Get-FileHash -Algorithm SHA256`로도 얻는다.
+- 파일 다이제스트와 해시한 글의 다이제스트는 `sha256sum fixtures/s1/runs/digest_texts/*.txt fixtures/s1/types/supply.type.toml fixtures/s1/project/tests/*.hbt fixtures/s1/project/duts/*`의 값이고, `runs.txt`와 다른 다이제스트 파일의 값과 같다. 같은 값을 `Get-FileHash -Algorithm SHA256`로도 얻는다. 계약 단위는 타입 파일을 그때의 자리 `packs/std/types/supply.type.toml`에서 해시했다. 전환 꾸러미 S2-CX가 그 자리에 2단계 파일을 옮기고 1단계 바이트를 얼린 사본 `fixtures/s1/types/supply.type.toml`로 남겼으므로(`hbs_catalog.md` 12.1절), 옛 경로를 지금 해시하면 2단계 바이트의 값(`std.txt`)이 나온다.
 - 기준 기록은 쓴 뒤 독립된 점검 스크립트로 보았다: 줄마다 JSON이고 공백이 없다, 키 순서가 4.2절의 표다, `n`이 0부터 빈틈없다, 시각과 `clock`이 함께 다닌다, 다이제스트가 다이제스트 파일의 값이다, 단계 참조가 시험 파일에서 맞는 종류의 줄을 가리키고 경로가 그 자리와 맞다.
 - 크레이트의 시험이 손의 모양들을 서로 견준다: 줄 수와 사건 수, 기록이 인용하는 다이제스트가 정확히 그 입력의 것, 타입 있는 머리의 다이제스트, 해시한 글이 다른 단위의 다이제스트로 지은 3.11절의 글, 사건의 단계가 계약 15의 `script_<id>()`에서 맞는 줄을 가리킨다는 것(계획 fixture는 `hbs_plan`의 시험이 같은 스크립트에 견준다), 결과 fixture가 기록에서 옮기는 부분(테스트, 판정 줄, 끝 상태, 고장, 거부, 꼬리)과 `checks`의 수.
 
@@ -781,7 +781,7 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 
 **머리(예제 프로젝트, `ecu_a`).** `dut`는 `ecu_a.dut.toml`, `sim_model`은 `ecu_a.sim.toml`, `registry`는 `registry.txt`의 `registry example`이다. `inputs`는 테스트 파일(받은 차례), 프로필, 모델, `duts` 줄이 `ecu_b`를 나열하면(`s3_cycle`, `suite`) 그 사슬의 `listed_dut` 둘(`ecu_b`, 그다음 `ecu_a`, 잎이 먼저), 그다음 프로필의 역할 차례(`main`, `ign`, `probe`, `uart`, `bus`)로 std 타입 파일 다섯이다(`hbs_cli.md` 20.8절의 A11). `roles`는 계획의 역할 차례다(`pair`는 열지 않는 `uart`도 든다, 16.4절의 5). `packs`는 `acme.relay8` 0.1.0(`not_enabled`, 프로젝트 자리), `std` 0.2.0(`product_unverified`), 사용자 자리의 `not_read`이고, 어느 팩도 단위를 선언하지 않아 `units`가 없다. `images`는 프로필의 `[image]` `app`의 해시(`example.txt`의 `build/ecu_a/app.elf`) 하나다: 적재가 모든 실행에서 이미지 사실을 내므로(`hbs_cli.md` 20.4절의 A9) `s2_flash`만이 아니다. `selection`은 `pair`에만 있다(`{"tests":[],"tags":["pair"]}`). `demo_fan`의 머리는 `demo_fan_limit`의 머리(아래)에서 테스트 파일이 `fan.hbt`이고 `roles`가 계획의 `main`, `cooler`인 것이다.
 
-**실행 입력 다이제스트**(`hbs_files.md` 29.3절). 다이제스트는 `tests.txt`, `scenarios.txt`, `example.txt`, `model.txt`, `demo.txt`, `registry.txt`의 값이다. 값은 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다. 행 j3이 `fixtures/s2/digests/runs.txt`에 블록으로 싣는다.
+**실행 입력 다이제스트**(`hbs_files.md` 29.3절). 다이제스트는 `tests.txt`, `scenarios.txt`, `example.txt`, `model.txt`, `demo.txt`, `registry.txt`의 값이다. 값은 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다. 행 j3이 `fixtures/s2/digests/runs.txt`에 블록으로 실었다(16.6절).
 
 | id | 해시한 글의 줄 | 값 |
 |---|---|---|
@@ -889,7 +889,7 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 | `types ecu_a`, `types rig_a`, `types board_a` | 그 프로필로 도는 실행이 시뮬레이터에 주는 타입 파일의 줄 `type <타입 id> <파일 다이제스트>`, 바이트 차례(`hbs_wire.md` 20.3절) | 대화록 `initialize`의 `manifest_sha256`(양쪽): 예제의 여섯과 `sim_streams`, `demo_fan`, `a_<id>` 여덟 |
 
 - 값은 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. `run a_<id>`의 값: `a_pass`, `a_sim_lost` `cc89a893…15`, `a_fail_current` `0254ae1a…f4`, `a_fail_teardown` `ee209622…92`, `a_limit_static` `ad9a950c…1a`, `a_foreign_setpoint` `5c089442…5f`, `a_nothing` `93518ba2…e1`, `a_no_verdict` `ec7daaa9…5a`, `a_peer_faults` `7d0cee7d…10`. `types board_a`는 `2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5`다.
-- 1단계 `fixtures/s1/digests/runs.txt`와 `digest_texts/`는 1단계 기록의 것으로 그대로 남는다(`fixtures/README.md`의 물러나는 기준 표).
+- 1단계 `fixtures/s1/digests/runs.txt`와 `digest_texts/`는 1단계 기록의 것으로 그대로 남는다(`fixtures/README.md` 2단계 절의 덧붙임 5: 얼린 1단계 기준).
 
 **만든 방법.** 1단계 기준은 손으로 쓴 것이다. 그 위에 이 절이 정한 바뀜(머리 멤버 셋과 `packs`, `a_peer_faults`의 해제 한 줄과 `n`)만 꾸러미 worktree의 `target\` 아래 작은 스크립트(커밋하지 않았다)가 줄마다 글로 바꾸어 적었다. 제품 코드를 부르지 않았다. 시험은 다른 길(`serde_json`으로 1단계 줄을 읽어 바꾼 뒤 다시 쓴 바이트)로 같은 줄을 짓고 견준다.
 

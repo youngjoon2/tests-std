@@ -281,7 +281,7 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 | `digest_sim_ecu_a()` | 그 파일의 `Digest`. `model.txt`의 값이다 |
 | `sim_ecu_a()` | 그 파일을 S2-N7 뒤의 `decode_sim_model`이 `UnitTable::product()`로 낼 모델: `initial` 없음, 규칙 여덟(`M1`~`M8`). 조건은 `hbs_script::fixtures::condition`으로 지었고 범위는 조건 글 안의 위치다. 효과의 글은 위 범위다 |
 
-**계약 행의 시험.** `hbs_bench/tests/ecu_a_model`: 주석 두 줄 뒤가 설계 14장의 모델 블록과 바이트까지 같다(단계 끝 문서 손질 전에는 첫 규칙만), 파일의 바이트 성질, fixture의 규칙마다 조건과 지연과 효과와 범위가 글과 같다, 시나리오가 기대는 사실(`M1`과 `M2`는 디버거의 상태만 다르다. 프로필 `[identify]`가 읽는 주소와 견주는 값을 그 파일의 글과 `dut_ecu_a()`에서 꺼내고, 모델의 규칙 하나만이 조건과 지연 없이 그 역할의 `memory` 표의 그 주소에 그 값을 `put`한다), 프로필이 이 파일을 가리킨다, 다이제스트 파일. `hbs_files/tests/model_file`: 바이트의 SHA-256이 `model.txt`와 fixture의 값이다, `parse_toml`이 읽는다. `hbs_sim/tests/twin_forms`, `tests/premises_s2`: 이 모델과 std 타입 다섯의 세계가 이 단계에 `NotInThisStage`이고, 그 기준 표(`hbs_sim.md` 13.7~13.11절)가 기대는 모델의 사실.
+**계약 행의 시험.** `hbs_bench/tests/ecu_a_model`: 주석 두 줄 뒤가 설계 14장의 모델 블록과 바이트까지 같다(단계 끝 문서 손질 전에는 첫 규칙만), 파일의 바이트 성질, fixture의 규칙마다 조건과 지연과 효과와 범위가 글과 같다, 시나리오가 기대는 사실(`M1`과 `M2`는 디버거의 상태만 다르다. 프로필 `[identify]`가 읽는 주소와 견주는 값을 그 파일의 글과 `dut_ecu_a()`에서 꺼내고, 모델의 규칙 하나만이 조건과 지연 없이 그 역할의 `memory` 표의 그 주소에 그 값을 `put`한다), 프로필이 이 파일을 가리킨다, 다이제스트 파일. `hbs_files/tests/model_file`: 바이트의 SHA-256이 `model.txt`와 fixture의 값이다, `parse_toml`이 읽는다. `hbs_sim/tests/twin_forms`: 이 모델과 std 타입 다섯의 세계가 지어진다(구현 꾸러미 S2-N10 뒤. 계약 행의 판에서는 단계 골격의 답이었다, `hbs_sim.md` 14.1절). `hbs_sim/tests/premises_s2`: 그 기준 표(`hbs_sim.md` 13.7~13.11절)가 기대는 모델의 사실.
 
 ### 5.4 계획의 글자보다 더 정한 것 (계약 24)
 
