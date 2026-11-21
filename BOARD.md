@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@41d55e6 (origin과 같음) | 2단계: 물결 3b 둘 merged(S2-N11, S2-N9b), S2-N12 별도 검토 중. 물결 4 시작: S2-N14(n2), G 차선 S2-CGb3(g1)
+updated: 2026-11-21 | main@e0bfce4 로컬(origin은 41d55e6: 전체 gate가 hbs_schema 속성 시험 하나에 걸려 push 보류, S2-N1f) | 2단계 물결 4: S2-N14(n2), S2-N1f(n1), G 차선 S2-CGc2(g2), S2-G8(g1). S2-N12m은 gate PASS, 병합 대기
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -65,7 +65,8 @@ updated: 2026-11-21 | main@41d55e6 (origin과 같음) | 2단계: 물결 3b 둘 m
 | S2-G3b | G 물결 2: `hbs_workspace` 1부 b의 본문과 계약 변경 | G | merged(e02660d, 실행 넷: 측정 예의 1 MiB 줄과 FolderError 칸 때문에 범위를 두 번 넓힘) | 판정은 `S2-CG\decisions.md` 21, 22절 |
 | S2-N9a | 물결 3a: `hbs_plan` 1부(결합) | N | merged(5127aaf) | 판정은 `S2-C\decisions.md` 35절. 그다음 S2-N9b(3b 뒤) |
 | S2-N9b, S2-N11, S2-N12 | 물결 3b: `hbs_plan` 2부, `hbs_record` 접기, `hbs_wire` 묶음 B와 기록 B부(S2-N12는 별도 검토) | N, n1·n2·n3 | S2-N11 merged(a40f4be), S2-N9b merged(41d55e6). S2-N12 39e943d: 검토 수정 필요(주요 2, 경미 5) → 수정 회차 running(n3, main과 합친 가지 pkg/S2-N12m) | 판정은 `S2-C\decisions.md` 41~44절 |
-| S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토). G 계약 27 행 b | N n2, G g1 | running(base 41d55e6) | 그다음 S2-N13(S2-N12 뒤), S2-N15·S2-N16a(S2-N14 뒤), S2-CGc2·S2-G8(S2-CGb3 뒤) |
+| S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토). G 계약 27 행 b | N n2, G g1 | S2-N14 running(base 41d55e6). S2-CGb3 merged 로컬(e0bfce4), push는 S2-N1f 뒤 | 판정은 `S2-CG\decisions.md` 27절, `S2-C\decisions.md` 45절 |
+| S2-N1f, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험의 정당한 넘침. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N n1, G g2, G g1 | running(base e0bfce4) | S2-N1f 뒤 전체 gate와 push, S2-N12m 병합, S2-N13 |
 | S2-N10 | 물결 3a: `hbs_sim`(계약 24의 쌍둥이 해석기와 모델 효과) | N | merged(1e94772) | 판정은 `S2-C\decisions.md` 33절. 그다음 S2-N14, S2-N15(3b 뒤) |
 | S2-G5, S2-G6 | G 물결 2: 탐색 화면, 설정 창 | G | merged(1e8491f, a1b3841) | 판정은 `S2-CG\decisions.md` 23, 25절 |
 | S2-G7 | G 물결 2(마지막): `hbstudio` 조립 1부, 첫 실행 가능한 앱 | G | merged(0acdb2d) | 판정은 `S2-CG\decisions.md` 26절. 다음 G는 S2-CGb3(S2-C3과 S2-N9b 뒤) |
