@@ -39,8 +39,7 @@ pub mod fixtures;
 pub use chain::{ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain};
 pub use codec::{TomlError, parse_toml};
 pub use digests::{
-    RunInputs, digest, pack_digest, registry_content_digest, registry_digest, run_input_digest,
-    run_inputs_digest,
+    RunInputs, digest, pack_digest, registry_content_digest, registry_digest, run_inputs_digest,
 };
 pub use discover::{
     Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,

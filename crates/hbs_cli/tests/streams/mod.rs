@@ -14,8 +14,10 @@
 //!   subscription loses the port, the last request staying unanswered and nothing written after.
 //! - `demo_fan_limit` is refused by the plan: its record and exit code, and no child is started.
 //!
-//! The modules below hold the abort path with an outstanding exchange and a live subscription
-//! (`aborted`, 21.3 "중단 길"), the messages the simulator sends on its own (`messages`, 21.3,
+//! The modules below hold the example of design 14 run as its chapter writes it, the result
+//! lines of a file scope that went wrong and a selection that chooses nothing (`example`), the
+//! abort path with an outstanding exchange and a live subscription (`aborted`, 21.3 "중단 길"),
+//! the messages the simulator sends on its own (`messages`, 21.3,
 //! 21.5), the exchange a received message left outstanding when it lost the port and a record
 //! that fails after it (`lost`, 21.9 item 13), the order of the safing of a stopped run against
 //! the profile's `safe_order` (`safe_order`, 20.7), and the messages that come while the engine
@@ -34,6 +36,7 @@
 //! child.
 
 mod aborted;
+mod example;
 mod lost;
 mod messages;
 mod safe_order;

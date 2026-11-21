@@ -23,8 +23,8 @@ use hbs_engine::{
     SafeChannelResult, StreamBatch, StreamItem, roles_to_open,
 };
 use hbs_plan::fixtures::{
-    plan_demo_fan_limit, runnable_demo_fan, runnable_pair, runnable_s1_boot, runnable_s2_flash,
-    runnable_s3_cycle, runnable_stream_faults, runnable_suite,
+    plan_demo_fan_limit, runnable_demo_fan, runnable_ex_boot_ecu_a, runnable_pair,
+    runnable_s1_boot, runnable_s2_flash, runnable_s3_cycle, runnable_stream_faults, runnable_suite,
 };
 use hbs_plan::{ImageFact, ImageState, RunnablePlan};
 use hbs_record::fixtures::{
@@ -33,12 +33,13 @@ use hbs_record::fixtures::{
     events_suite, trace_s3_cycle,
 };
 use hbs_record::{
-    ActionOutcome, EventBody, LimitRefusal, LineQuantity, LineThrough, RefusalError, SafePlanLine,
-    StreamRef,
+    ActionOutcome, EndState, EventBody, ExitCode, LimitRefusal, LineQuantity, LineThrough,
+    RefusalError, SafePlanLine, StreamRef, exit_code,
 };
 use hbs_schema::fixtures::{amps, decimal, name, volts};
 use hbs_schema::{
     AddressRange, ClockName, Name, Nanos, Origin, Quantity, Rating, Spanned, TimeInterval, Value,
+    Verdict,
 };
 use hbs_sim::{SimRole, TwinReply, World};
 use hbs_text::ByteRange;
@@ -46,7 +47,7 @@ use hbs_text::ByteRange;
 use super::streams::{item, line, message, through};
 use super::{Case, MS, between, describe, runnable};
 use crate::harness::{Asked, Feed, Port, Ran, detail, drive, engine, point};
-use crate::lines::assert_lines;
+use crate::lines::{assert_lines, folded};
 use crate::scenarios::engine_lines;
 
 /// The most items one `device.event` message holds (`EVENT_ITEMS_MAX` of bundle B,
@@ -480,6 +481,49 @@ fn s2_flash_gives_the_reference_lines() {
             .any(|asked| matches!(asked, Asked::Safe(role) if role.as_str() == "probe")),
         "{:?}",
         ran.asked
+    );
+}
+
+/// The `boot.hbt` of design 14 with `ecu_a` (`ecu_b` listed), the example's own scenario, which
+/// no reference record holds (design 14 item 2, S2-C decisions 23 item 9, the stage-wide
+/// review's e2e-8): the file setup that begins with `call power_up`, the identity read of
+/// `[identify]` before the `destructive` `probe.load` with the image fact, `probe.reset
+/// mode=halt` on the twin, the banner and the current held 200 ms in the window of `probe.go`,
+/// then `wait until` in the second test, and the file teardown. The lines fold as a record, both
+/// tests pass and every end state is confirmed, so the fold's exit code is 0 as design 14 says.
+/// Catches: a file scope at the step of its first `call` (the fold refuses the call's `enter`),
+/// a load refused for its identity or region, a window judged before the banner, a wait that
+/// never meets.
+#[test]
+fn ex_boot_of_design_14_folds_and_both_tests_pass() {
+    let ran = example(runnable_ex_boot_ecu_a().with_images(image_app()));
+    assert_eq!(ran.end, RunEnd::Completed);
+    let result = folded(&ran.lines);
+    let tests: Vec<(&str, Verdict)> = result
+        .tests
+        .iter()
+        .map(|test| (test.title.as_str(), test.verdict))
+        .collect();
+    assert_eq!(
+        tests,
+        [
+            ("Boot banner and current", Verdict::Pass),
+            ("Marker in RAM", Verdict::Pass),
+        ],
+        "{result:?}"
+    );
+    assert!(
+        result
+            .end_states
+            .iter()
+            .all(|end| end.state == EndState::Confirmed),
+        "{result:?}"
+    );
+    assert_eq!(exit_code(&result), ExitCode::Clean, "{result:?}");
+    assert!(
+        ran.members().contains(&"load"),
+        "the image was loaded: {:?}",
+        ran.members()
     );
 }
 

@@ -243,6 +243,9 @@ fn verdict_word(verdict: Verdict) -> String {
 
 fn test_line(source: Source, test: &TestResult) -> String {
     let mut words = verdict_word(test.verdict);
+    if test.file_setup_failed {
+        words.push_str(", 파일 준비 실패");
+    }
     if test.setup_failed {
         words.push_str(", 준비 실패");
     }
@@ -262,8 +265,18 @@ fn end_state_word(state: EndState) -> Option<&'static str> {
 }
 
 /// The lines of `hbs_cli.md` 7.1 that come from the fold, without the folder line. No
-/// scenario runs without a model, so no line `DUT 모델 없음` is expected.
+/// scenario runs without a model, so no line `DUT 모델 없음` is expected. No scenario has a file
+/// scope whose setup or cleanup went wrong either, so no file line (7.1 row 3) is expected: the
+/// path of such a line comes from the header, and the runs that have one write it by hand
+/// (`streams::example`).
 pub fn lines_of(result: &RunResult) -> Vec<String> {
+    assert!(
+        result
+            .files
+            .iter()
+            .all(|file| !file.setup_failed && !file.cleanup_failed),
+        "a scenario with a file scope that went wrong: write its lines by hand: {result:?}"
+    );
     let label = stage_label(result.source);
     let tests = result
         .tests

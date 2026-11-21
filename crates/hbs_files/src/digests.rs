@@ -1,6 +1,8 @@
-//! The digests of input files, of the loaded types, and of one run's inputs (plan 3.11), the
-//! pack digest (contract 23), and the registry content digest and the stage-2 lines of the run
-//! input digest (contract 26, `hbs_files.md` 29).
+//! The digests of input files and of the loaded types (plan 3.11), the pack digest (contract
+//! 23), and the registry content digest and the run input digest (contract 26, `hbs_files.md`
+//! 29). The run input digest of a stage-1 input is its special case; the stage-1 function that
+//! computed only that case had no caller left once `hbs_cli` loaded every run the stage-2 way,
+//! and package S2-RF-N removed it.
 //!
 //! Every digest is SHA-256, written `sha256:` and 64 lowercase hex digits. Paths are part of
 //! no digest.
@@ -50,28 +52,6 @@ pub fn pack_digest(files: &[(String, Digest)]) -> Digest {
         .collect();
     lines.sort_unstable();
     digest(lines.concat().as_bytes())
-}
-
-/// The digest of one run's inputs of stage 1: [`run_inputs_digest`] with this one profile
-/// file and no import, procedure file or listed profile. Its lines are `test <file digest>`
-/// (one per test file, in the order given, which is the command-line order), `dut <file
-/// digest>`, `sim <file digest>` (only with a model) and `registry <registry digest>`, each
-/// with a line feed, in this order.
-pub fn run_input_digest(
-    tests: &[Digest],
-    dut: &Digest,
-    sim: Option<&Digest>,
-    registry: &Digest,
-) -> Digest {
-    run_inputs_digest(&RunInputs {
-        tests,
-        dut: std::slice::from_ref(dut),
-        sim,
-        imports: &[],
-        procedure: None,
-        listed: &[],
-        registry,
-    })
 }
 
 /// The inputs of one run whose digests make the run input digest (contract 26). Each list is

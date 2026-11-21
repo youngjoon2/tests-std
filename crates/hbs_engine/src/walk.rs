@@ -694,10 +694,18 @@ fn leave(
     );
 }
 
-/// The step of a file scope's `enter` and `leave`: its first line (`hbs_record.md` 16.5,
-/// reading 2).
-fn first_step(nodes: &[PlanNode]) -> Option<StepRef> {
-    nodes.first().map(|node| node.step.clone())
+/// The step of a file scope's `enter` and `leave` and of the releases that stand in that part:
+/// the first line of the part (`part` is [`ScopeSeg::Setup`] or [`ScopeSeg::Teardown`]) at the
+/// part's own path, `file`, `setup` or `file`, `teardown` (`hbs_record.md` 16.5, reading 2). It
+/// is not the first node's step as it stands: the step of a `call` ends in the call's segment,
+/// and the `enter` of that call must stand one segment inside the part's path (`hbs_record.md`
+/// 14, row 42), so a part that begins with a `call` would give a record that does not fold.
+fn first_step(nodes: &[PlanNode], part: ScopeSeg) -> Option<StepRef> {
+    nodes.first().map(|node| StepRef {
+        input: node.step.input.clone(),
+        line: node.step.line,
+        path: vec![ScopeSeg::File, part],
+    })
 }
 
 fn verdict(out: &mut Vec<Effect>, cx: &Context, step: StepRef, mode: Mode, judged: Judgement) {
@@ -744,7 +752,7 @@ pub(crate) fn step(
                     .get(*test)
                     .is_some_and(|test| test.skip.is_some())
             });
-            match first_step(&scope.setup).filter(|_| !skipped) {
+            match first_step(&scope.setup, ScopeSeg::Setup).filter(|_| !skipped) {
                 Some(step) => {
                     enter(out, cx, step, ScopeKind::FileSetup, None, None, run.now);
                     *at = FileAt::Setup(Section::new(Part::FileSetup, Root::FileSetup(file)));
@@ -776,7 +784,7 @@ pub(crate) fn step(
             }
             let failed = section.stopped.is_some();
             let scope = scopes.get(file).ok_or_else(lost_place)?;
-            let step = first_step(&scope.setup).ok_or_else(lost_place)?;
+            let step = first_step(&scope.setup, ScopeSeg::Setup).ok_or_else(lost_place)?;
             let flow = if failed {
                 Flow::StoppedOnError
             } else {
@@ -811,7 +819,7 @@ pub(crate) fn step(
                     walk.at = FileAt::Begin;
                     return Ok(Stepped::On);
                 }
-                match first_step(&scope.teardown) {
+                match first_step(&scope.teardown, ScopeSeg::Teardown) {
                     Some(step) => {
                         enter(out, cx, step, ScopeKind::FileTeardown, None, None, run.now);
                         walk.at = FileAt::Teardown(Section::new(
@@ -822,7 +830,7 @@ pub(crate) fn step(
                     // A file without a teardown releases what its scope holds where its
                     // teardown would stand, outside any open scope (S2-C decision 47's C1, which
                     // corrects decision 41 item 3 (a)).
-                    None => match first_step(&scope.setup) {
+                    None => match first_step(&scope.setup, ScopeSeg::Setup) {
                         Some(step) => {
                             walk.at = FileAt::Release(
                                 Releasing {
@@ -874,7 +882,7 @@ pub(crate) fn step(
                 return Ok(Stepped::On);
             }
             let scope = scopes.get(file).ok_or_else(lost_place)?;
-            let step = first_step(&scope.teardown).ok_or_else(lost_place)?;
+            let step = first_step(&scope.teardown, ScopeSeg::Teardown).ok_or_else(lost_place)?;
             *at = FileAt::Release(
                 Releasing {
                     owner: Owner::File(file),
@@ -2321,13 +2329,15 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
     match &walk.at {
         FileAt::Setup(section) => {
             leave_frames(section, out);
-            if let Some(step) = scope.and_then(|scope| first_step(&scope.setup)) {
+            if let Some(step) = scope.and_then(|scope| first_step(&scope.setup, ScopeSeg::Setup)) {
                 leave(out, step, ScopeKind::FileSetup, flow, now, clock);
             }
         }
         FileAt::Teardown(section) => {
             leave_frames(section, out);
-            if let Some(step) = scope.and_then(|scope| first_step(&scope.teardown)) {
+            if let Some(step) =
+                scope.and_then(|scope| first_step(&scope.teardown, ScopeSeg::Teardown))
+            {
                 leave(out, step, ScopeKind::FileTeardown, flow, now, clock);
             }
         }

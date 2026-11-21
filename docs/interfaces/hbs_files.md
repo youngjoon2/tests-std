@@ -50,10 +50,9 @@ pub fn profile_name_of(path: &Path) -> Result<String, InputError>;
 
 pub fn digest(bytes: &[u8]) -> Digest;
 pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest;
-pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, registry: &Digest) -> Digest;
 ```
 
-- 이 절은 계약 16의 표면이다. 계약 23이 더한 표면은 14절에 있다. `TomlError::Syntax`의 `excerpt`는 계약 23이 더한 멤버다(14.2절).
+- 이 절은 계약 16의 표면이다. 계약 16의 `run_input_digest(tests, dut, sim, registry)`(1단계의 실행 입력 다이제스트)는 꾸러미 S2-RF-N 행 r2가 없앴다: `hbs_cli`가 모든 실행을 2단계 적재로 읽은 뒤(S2-N16b) 제품의 소비자가 없었고, 그 글은 1단계의 입력에서 `run_inputs_digest`(29.3절)의 글과 바이트로 같다(단계 전체 검토의 e2e-9, AGENTS 10). 계약 23이 더한 표면은 14절에 있다. `TomlError::Syntax`의 `excerpt`는 계약 23이 더한 멤버다(14.2절).
 - 오류 열거에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 표로 가지고 CLI가 오류 값을 그 표에 대응시킨다(꾸러미 S1-C 결정 6절 5번과 같은 규칙).
 - `parse_toml`은 `toml_edit`의 `ImDocument`로 읽는다. 기능은 `parse` 하나이고 넓히지 않는다(OD-39).
 
@@ -135,13 +134,13 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 |---|---|
 | `digest(bytes)` | `bytes` 그대로 |
 | `registry_digest(types)` | 항목마다 한 줄 `type <타입 id> <파일 다이제스트>`와 LF. 줄을 바이트 순서로 정렬해 이어 붙인 UTF-8 글. `<타입 id>`는 `<이름>@<major>`(`hbs_schema.md` 5절), `<파일 다이제스트>`는 `Digest::as_str()`이다 |
-| `run_input_digest(tests, dut, sim, registry)` | 줄 `test <다이제스트>`(테스트 파일마다, 준 순서 = 명령줄 순서), `dut <다이제스트>`, `sim <다이제스트>`(모델이 있을 때만), `registry <레지스트리 다이제스트>`. 줄마다 LF, 이 순서 |
+| 1단계의 실행 입력 다이제스트(`run_inputs_digest`에 프로필 파일 하나, `import`·`procedure`·`listed_dut` 없음. S2-RF-N 앞에는 함수 `run_input_digest`) | 줄 `test <다이제스트>`(테스트 파일마다, 준 순서 = 명령줄 순서), `dut <다이제스트>`, `sim <다이제스트>`(모델이 있을 때만), `registry <레지스트리 다이제스트>`. 줄마다 LF, 이 순서 |
 
 - `registry_digest`는 준 순서에 기대지 않는다. 같은 항목을 두 번 주면 두 줄이다(레지스트리가 겹친 타입을 거부한다, 계약 17). 빈 목록은 빈 바이트의 다이제스트다.
 - 바이트 순서는 타입 id의 순서와 다르다: `type supply@10 …`이 `type supply@9 …`보다 앞이다.
-- `run_input_digest`에 모델이 없으면 `sim` 줄이 없다. 빈 줄이나 빈 값을 넣지 않는다.
+- 실행 입력 다이제스트에 모델이 없으면 `sim` 줄이 없다. 빈 줄이나 빈 값을 넣지 않는다.
 - 계약 18의 `manifest_sha256`은 레지스트리 다이제스트의 16진수 부분(`Digest::hex()`)이다.
-- 계약 26이 더한 둘: 레지스트리 내용 다이제스트(`registry_content_digest`, 29.2절)와 실행 입력 다이제스트의 2단계 줄(`run_inputs_digest`, 29.3절). `run_input_digest`는 `run_inputs_digest`의 1단계 꼴이고 같은 글을 해시한다.
+- 계약 26이 더한 둘: 레지스트리 내용 다이제스트(`registry_content_digest`, 29.2절)와 실행 입력 다이제스트의 2단계 줄(`run_inputs_digest`, 29.3절). 위 표의 1단계 글은 `run_inputs_digest`의 1단계 입력의 글이다. 그것만 짓던 1단계의 함수 `run_input_digest`는 꾸러미 S2-RF-N이 없앴다(2절).
 - `digest`는 실패하지 않는다. 안에서 만든 글이 다이제스트의 꼴이 아니면 그것은 깨진 내부 불변식이고 `unreachable!`로 멈춘다(ER-5). 그런 글은 만들어지지 않는다.
 
 ## 7. 보장
@@ -203,7 +202,7 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 - `read_input`: 한글과 공백이 든 경로의 파일에서 정확한 바이트와 다이제스트, `DigestMismatch`, 없는 파일의 `Read`.
 - `resolve_sibling`과 `profile_name_of`: 5절의 갈래마다 사례.
 - 다이제스트 파일: `tests.txt`, `types.txt`, `duts.txt`의 값이 맞는다.
-- `runs.txt`: 레지스트리 다이제스트와 실행 입력 다이제스트가 `registry_digest`와 `run_input_digest`의 결과와 같다는 것은 구현 꾸러미 S1-15가 닫았다(꾸러미 S1-C 결정 16절, S1-7의 요청 1). S1-7의 base에는 `runs.txt`와 그 fixture가 없었다(계약 19는 그 뒤에 병합되었다). `hbs_cli`의 시나리오 시험(`scenarios::real`의 다이제스트 검사. 재생 상대 시나리오를 포함해 아홉)이 `run`이 이 두 함수로 계산해 머리에 쓴 값을 `runs.txt`(`hbs_record::fixtures::TEXT_DIGESTS_RUNS`)의 값과 견주고, 그 값이 가리키는 해시한 글(`fixtures/s1/runs/digest_texts/`)이 머리의 입력으로 지은 글과 같다는 것을 본다(`hbs_cli.md` 16절). 이 크레이트의 시험 가운데 `runs.txt`를 읽는 것은 없다. 세 함수 자체는 `tests/digests/`의 손으로 계산한 기대값이 본다.
+- `runs.txt`: 레지스트리 다이제스트와 실행 입력 다이제스트가 `registry_digest`와 `run_input_digest`의 결과와 같다는 것은 구현 꾸러미 S1-15가 닫았다(꾸러미 S1-C 결정 16절, S1-7의 요청 1). S1-7의 base에는 `runs.txt`와 그 fixture가 없었다(계약 19는 그 뒤에 병합되었다). `hbs_cli`의 시나리오 시험(`scenarios::real`의 다이제스트 검사. 재생 상대 시나리오를 포함해 아홉)이 `run`이 이 두 함수로 계산해 머리에 쓴 값을 `runs.txt`(`hbs_record::fixtures::TEXT_DIGESTS_RUNS`)의 값과 견주고, 그 값이 가리키는 해시한 글(`fixtures/s1/runs/digest_texts/`)이 머리의 입력으로 지은 글과 같다는 것을 본다(`hbs_cli.md` 16절). 이 크레이트의 시험 가운데 `runs.txt`를 읽는 것은 없다. 세 함수 자체는(S2-RF-N 뒤로 1단계의 실행 입력 다이제스트는 `run_inputs_digest`의 1단계 입력으로) `tests/digests/`의 손으로 계산한 기대값이 본다.
 - `fixtures/`, 다른 크레이트의 `src/fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 ## 12. 만든 방법
@@ -620,7 +619,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 ```
 
 - 골격 표: 계약 26의 병합 때 `load_registry`의 답은 `RegistryParts { packs: [], type_pins: [], unmatched_pins: [], not_read: [], problems: [PlaceProblem::NotInThisStage] }`였다. S2-N8이 본문을 채우고 그 갈래를 없앴다. 두 다이제스트 함수는 처음부터 진짜 본문이다. 모두 시험이 있다(29.5절).
-- `run_input_digest`(6절)는 그대로 있고 `run_inputs_digest`의 1단계 꼴이다(프로필 파일 하나, 새 입력 없음). 같은 바이트를 해시한다. 1단계의 적재 길(`hbs_cli`)이 그것을 쓰고, 그 길을 2단계 적재로 바꾸는 꾸러미(S2-N16b, 계획 2절의 12)가 함께 없앤다.
+- 1단계의 `run_input_digest`(6절)는 `run_inputs_digest`의 1단계 꼴이었다(프로필 파일 하나, 새 입력 없음, 같은 바이트). 1단계의 적재 길(`hbs_cli`)이 그것을 썼고, 그 길을 2단계 적재로 바꾼 꾸러미(S2-N16b, 계획 2절의 12)는 `hbs_cli`에서 그 부름을 없앴지만 함수는 이 크레이트의 범위라 남았다. 제품의 소비자가 없는 함수라 꾸러미 S2-RF-N 행 r2가 없앴다(단계 전체 검토의 e2e-9). 그것을 보던 이 크레이트의 시험(`tests/digests/`의 1단계 사례 다섯, `tests/registry_digests/`의 1단계 입력)은 같은 손 계산 값으로 `run_inputs_digest`의 1단계 입력을 본다: 1단계 입력의 글이 그대로라는 것(29.3절)이 그 함수가 지키던 것의 전부다.
 - 매니페스트의 모델(`hbs_bench`)을 레지스트리의 조각(`hbs_catalog`)으로 옮기는 것은 이 크레이트다. 두 크레이트는 한 층이고 서로 모른다(OD-48 (b)).
 
 ### 29.1 레지스트리 적재 (S2-N8 뒤의 `load_registry`)
@@ -680,7 +679,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 | `registry` | 한 번 | 레지스트리 내용 다이제스트(29.2절) |
 
 - 낱말은 기록 머리의 입력 종류(`hbs_record.md` 4.3절의 `test dut sim import procedure listed_dut`)와 같다. 경로는 들지 않는다.
-- 1단계의 입력(사슬 파일 하나, `import`, `procedure`, `listed_dut` 없음)은 1단계의 글과 바이트가 같다(6절의 `run_input_digest`, 12절의 표).
+- 1단계의 입력(사슬 파일 하나, `import`, `procedure`, `listed_dut` 없음)은 1단계의 글과 바이트가 같다(6절의 1단계 글, 12절의 표).
 - 어느 파일이 어느 목록에 몇 번, 어떤 차례로 드는지(같은 파일이 두 목록에 들 때를 포함해)는 실행의 머리가 입력을 적는 규칙이고 계약 50(`hbs_cli.md`)이 정한다. 이 절은 글만 정한다.
 - 이미지 파일(설계 7장: 해시는 기록 머리에 남는다)과 벤치 파일은 이 줄에 없다. 계획 3.5절의 줄 목록에 없다(꾸러미 S2-C2 보고의 요청).
 
@@ -719,7 +718,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 | 2 | 발견의 문제를 `hbs_catalog::PlaceProblem`으로 옮긴다. 경로는 글이다 | 계획: 문제는 레지스트리의 내용이다(G 계획 N-4). 순수 크레이트는 `std::path`를 쓰지 않는다 |
 | 3 | 팩 고정의 견줌은 적재기가 한다(`PinFit`, `unmatched_pins`). `wanted`는 요구의 철자다 | 계획: `build`가 고정을 고른다. `hbs_catalog`은 `VersionReq`를 모른다(OD-48 (b)) |
 | 4 | 그룹 명령 파일은 글로 넘기고 `build`가 해석한다 | 부록 B: `GroupPart { group: hbs_script::Group }`. 계획 계약 23: `hbs_files`는 `.hbt`를 해석하지 않는다 |
-| 5 | 실행 입력 다이제스트는 새 함수 `run_inputs_digest`와 입력 묶음 `RunInputs`다. 1단계의 `run_input_digest`는 그 특수한 꼴로 남는다 | 계획 3.5절: 줄은 계약 26이 `hbs_files.md`에 적는다. 1단계 함수의 시그니처를 바꾸면 1단계의 시험이 바뀐다(W-1) |
+| 5 | 실행 입력 다이제스트는 새 함수 `run_inputs_digest`와 입력 묶음 `RunInputs`다. 1단계의 `run_input_digest`는 그 특수한 꼴로 남는다(S2-N16b 뒤로 제품의 소비자가 없어 꾸러미 S2-RF-N이 없앴다, 29절의 머리) | 계획 3.5절: 줄은 계약 26이 `hbs_files.md`에 적는다. 1단계 함수의 시그니처를 바꾸면 1단계의 시험이 바뀐다(W-1) |
 | 6 | 줄의 낱말 `import`, `procedure`, `listed_dut`와 그 차례(29.3절) | 계획 3.5절과 OD-69는 줄의 종류만 적었다. 낱말은 기록 머리의 입력 종류(행 d3)와 같게 했다 |
 | 7 | `registry.txt`는 해시한 글을 블록 안에 둔다(29.4절) | 계획 1.2절: 그 파일 하나에 다이제스트와 해시한 글. 1단계의 `runs.txt`는 글을 따로 된 파일에 두었다. 행 f의 범위에는 그 파일 하나뿐이다 |
 | 8 | 발견의 문제는 자리를 싣고(19절), 적재기는 그 자리로 옮긴다. 폴더 이름과 `id`의 어긋남은 매니페스트 복호의 `name-mismatch`이고 발견의 문제가 아니다 | 부록 B D-2.3: `FolderName`은 발견의 문제. 검토의 계약 문제 5와 F1(수정 회차): 경로로 자리를 짐작하지 않고, 한 규칙은 주인이 하나다 |
@@ -739,7 +738,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 3. 조각은 고르지 않는다: 같은 id, 코드, 고정, 단위, 복호의 판단은 `Registry::build`(`hbs_catalog.md` 23.4절)다. 조각의 상태는 `states`가 준 것이거나 자리의 기본(`ProductUnverified`, `NotEnabled`)이고 `Enabled`를 짐작하지 않는다.
 4. 조각의 `digest`가 `Some`이면 나열된 모든 파일의 읽은 바이트로 계산한 팩 다이제스트다. 하나라도 못 읽었으면 `None`이고 지어낸 다이제스트가 없다.
 5. 발견의 문제는 그것을 만난 자리로 옮겨진다(29.1절 2).
-6. `registry_content_digest`와 `run_inputs_digest`는 29.2절과 29.3절의 글에서만 나온다. 같은 입력은 같은 다이제스트이고, 경로는 들지 않는다. `registry_content_digest`는 준 차례에 기대지 않는다. `run_inputs_digest`는 1단계의 입력에서 `run_input_digest`와 같다.
+6. `registry_content_digest`와 `run_inputs_digest`는 29.2절과 29.3절의 글에서만 나온다. 같은 입력은 같은 다이제스트이고, 경로는 들지 않는다. `registry_content_digest`는 준 차례에 기대지 않는다. `run_inputs_digest`는 1단계의 입력에서 1단계의 글(6절, 12절의 표)과 같다(그 글만 짓던 `run_input_digest`는 꾸러미 S2-RF-N이 없앴다).
 7. 파일의 내용에 대한 적재의 문제는 그 파일의 읽은 바이트를 싣는다(계약 변경 S2-C4, 16.1절). 타입 파일 조각의 `text`는 그 트리를 읽은 바이트다.
 
 **호출자가 가정하면 안 되는 것**

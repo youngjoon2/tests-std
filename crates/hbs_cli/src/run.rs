@@ -202,7 +202,12 @@ pub fn run(
                 host.tail()?;
                 say(host.err, text::no_tests());
             } else {
-                // 9 to 13: the tests preflight chose, with the images' facts.
+                // 9 to 13: the tests preflight chose, with the images' facts. A selection that
+                // chose none of the plan's tests is no refusal: the run runs nothing, and a line
+                // says why (8.5).
+                if checked.selected.is_empty() {
+                    say(host.err, text::nothing_selected());
+                }
                 let runnable = chosen(&mut host, runnable, checked.selected, images)?;
                 let launch = Launch {
                     target: request.target,
@@ -519,15 +524,15 @@ fn show(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitC
     } else {
         exit_code(&result)
     };
-    let model = match read.events.first() {
+    let header = match read.events.first() {
         Some(Event {
             body: EventBody::Header(header),
             ..
-        }) => header.sim_model.is_some(),
+        }) => header,
         _ => unreachable!("fold takes no record whose first line is no header"),
     };
     let mut text = String::new();
-    for line in output::lines(&result, model, folder) {
+    for line in output::lines(&result, header.sim_model.is_some(), &header.inputs, folder) {
         text.push_str(&line);
         text.push('\n');
     }
