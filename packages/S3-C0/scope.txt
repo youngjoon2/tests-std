@@ -63,6 +63,8 @@ protected crates/hbs_cli/Cargo.toml
 protected crates/hbs_simhost/Cargo.toml
 protected crates/hbstudio/Cargo.toml
 protected crates/hbs_workspace/Cargo.toml
+# second row (decisions 8.3): hbs_files gains the hbs_plan edge
+protected crates/hbs_files/Cargo.toml
 # crates whose clippy and tests core mode runs (owners of changed files are selected anyway;
 # hbs_station, hbs_runs and hbstudio make core mode build their testBins, G plan V-7)
 crate hbs_machine_store
