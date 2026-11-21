@@ -1,0 +1,309 @@
+//! The values a run sends and holds against: a plan value resolved at the moment a line runs,
+//! the names the run fills (`let` and loop variables), and the values of a condition the
+//! profile writes (`[identify]`), bound to the declared type of what they meet.
+//!
+//! A plan value is written (`Literal`), read from the profile (`Dut`), a declared default the
+//! binding filled (`Default`), or a name the run fills (`Slot`, description document section
+//! 16.11 "값"). The first three are known when the plan is built; a slot is known only once
+//! the line that fills it ran. A slot without a value is never filled in (X3): the line that
+//! reads it learns why it has none.
+
+use hbs_plan::{PlanTestExpr, PlanValue, SlotId};
+use hbs_schema::{Name, Origin, Quantity, UnitTable, Value, ValueType};
+use hbs_script::{CompareOp, ConditionTest, Radix, ValueExpr};
+
+/// A name the run filled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Filled {
+    pub(crate) value: Value,
+    /// The origin of a `let` value; `None` for a loop variable, which the plan wrote.
+    pub(crate) origin: Option<Origin>,
+    /// The value is a word its field declares "not known" (L5): a condition over it is
+    /// neither true nor false.
+    pub(crate) not_known: bool,
+}
+
+impl Filled {
+    /// Whether a condition that reads this value rests on a weak ground (X3, L5).
+    pub(crate) fn weak(&self) -> bool {
+        self.not_known || self.origin.is_some_and(|origin| origin.is_weak())
+    }
+}
+
+/// Why a name holds no value when a line reads it (X3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unfilled {
+    /// The `let` that names it ended without a value by a verdict (fail or inconclusive).
+    Failed,
+    /// The `let` that names it did not end `done`, or was never reached.
+    Errored,
+}
+
+/// The state of one slot of the plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Slot {
+    Empty,
+    Filled(Filled),
+    /// The line that fills it ran and gave no value.
+    Missing(Unfilled),
+}
+
+/// The slots of a run, by `SlotId`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Slots {
+    slots: Vec<Slot>,
+}
+
+impl Slots {
+    pub(crate) fn new(count: usize) -> Slots {
+        Slots {
+            slots: vec![Slot::Empty; count],
+        }
+    }
+
+    pub(crate) fn set(&mut self, slot: SlotId, value: Slot) {
+        if let Some(place) = self.slots.get_mut(slot.0 as usize) {
+            *place = value;
+        }
+    }
+
+    pub(crate) fn get(&self, slot: SlotId) -> &Slot {
+        self.slots.get(slot.0 as usize).unwrap_or(&Slot::Empty)
+    }
+}
+
+/// A plan value at the moment its line runs, and whether it rests on a weak ground.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Resolved {
+    pub(crate) value: Value,
+    pub(crate) weak: bool,
+}
+
+/// The value a plan value stands for now. A slot that holds no value answers why.
+pub(crate) fn resolve(value: &PlanValue, slots: &Slots) -> Result<Resolved, Unfilled> {
+    let plain = |value: &Value| {
+        Ok(Resolved {
+            value: value.clone(),
+            weak: false,
+        })
+    };
+    match value {
+        PlanValue::Literal(value) | PlanValue::Default(value) => plain(value),
+        PlanValue::Dut { value, .. } => plain(value),
+        PlanValue::Slot(slot) => match slots.get(*slot) {
+            Slot::Filled(filled) => Ok(Resolved {
+                value: filled.value.clone(),
+                weak: filled.weak(),
+            }),
+            Slot::Missing(why) => Err(*why),
+            // A slot no line filled yet: the line that fills it was never reached.
+            Slot::Empty => Err(Unfilled::Errored),
+        },
+        // A form of value this version does not know: nothing to send or hold against.
+        _ => Err(Unfilled::Errored),
+    }
+}
+
+/// Every value of a list of arguments, in order.
+pub(crate) fn resolve_args(
+    args: &[(Name, PlanValue)],
+    slots: &Slots,
+) -> Result<(Vec<(Name, Value)>, bool), Unfilled> {
+    let mut weak = false;
+    let mut out = Vec::with_capacity(args.len());
+    for (name, value) in args {
+        let resolved = resolve(value, slots)?;
+        weak |= resolved.weak;
+        out.push((name.clone(), resolved.value));
+    }
+    Ok((out, weak))
+}
+
+/// A test with its operands resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Test {
+    Compare {
+        op: CompareOp,
+        value: Value,
+    },
+    InRange {
+        low: Value,
+        high: Value,
+    },
+    Near {
+        op: CompareOp,
+        center: Value,
+        tolerance: Value,
+    },
+    Contains(Value),
+    Matches(Value),
+    Occurs,
+}
+
+impl Test {
+    /// The values the test holds a value against, in the order the test writes them (the
+    /// `expected` of an identity mismatch).
+    pub(crate) fn operands(&self) -> Vec<Value> {
+        match self {
+            Test::Compare { value, .. } | Test::Contains(value) | Test::Matches(value) => {
+                vec![value.clone()]
+            }
+            Test::InRange { low, high } => vec![low.clone(), high.clone()],
+            Test::Near {
+                center, tolerance, ..
+            } => vec![center.clone(), tolerance.clone()],
+            Test::Occurs => Vec::new(),
+        }
+    }
+}
+
+/// The test of an observation with its operands resolved now, and whether one of them rests
+/// on a weak ground (X3).
+pub(crate) fn resolve_test(test: &PlanTestExpr, slots: &Slots) -> Result<(Test, bool), Unfilled> {
+    let one = |value: &PlanValue| resolve(value, slots);
+    Ok(match test {
+        PlanTestExpr::Compare { op, value } => {
+            let value = one(value)?;
+            (
+                Test::Compare {
+                    op: *op,
+                    value: value.value,
+                },
+                value.weak,
+            )
+        }
+        PlanTestExpr::InRange { low, high } => {
+            let (low, high) = (one(low)?, one(high)?);
+            let weak = low.weak || high.weak;
+            (
+                Test::InRange {
+                    low: low.value,
+                    high: high.value,
+                },
+                weak,
+            )
+        }
+        PlanTestExpr::Near {
+            op,
+            center,
+            tolerance,
+        } => {
+            let (center, tolerance) = (one(center)?, one(tolerance)?);
+            let weak = center.weak || tolerance.weak;
+            (
+                Test::Near {
+                    op: *op,
+                    center: center.value,
+                    tolerance: tolerance.value,
+                },
+                weak,
+            )
+        }
+        PlanTestExpr::Contains(value) => {
+            let value = one(value)?;
+            (Test::Contains(value.value), value.weak)
+        }
+        PlanTestExpr::Matches(value) => {
+            let value = one(value)?;
+            (Test::Matches(value.value), value.weak)
+        }
+        PlanTestExpr::Occurs => (Test::Occurs, false),
+        // A form of test this version does not know: nothing to hold a value against.
+        _ => return Err(Unfilled::Errored),
+    })
+}
+
+/// The words of the two values of a `bool`, as the binding layer reads them (`hbs_plan`).
+const TRUE: &str = "true";
+const FALSE: &str = "false";
+
+/// A value a profile wrote (an argument or an operand of an `[identify]` condition), bound to
+/// the declared type of what it meets, as the plan's binding binds a written value: a quantity
+/// of the table with the declared dimension, a word of the enumeration, an integer, a truth
+/// value, a text, an address. `None` when it does not bind (description document, section 16.11
+/// "조건의 묶음").
+pub(crate) fn bind(written: &ValueExpr, declared: &ValueType, units: &UnitTable) -> Option<Value> {
+    match (written, declared) {
+        (ValueExpr::Quantity { number, unit }, ValueType::Quantity(dimension)) => {
+            let unit = units.lookup(&unit.value)?;
+            (unit.dimension == *dimension).then(|| {
+                Value::Quantity(Quantity {
+                    value: *number,
+                    unit: unit.clone(),
+                })
+            })
+        }
+        (ValueExpr::Word(word), ValueType::Enum(words)) => {
+            words.contains(word).then(|| Value::Word(word.clone()))
+        }
+        (ValueExpr::Word(word), ValueType::Bool) => match word.as_str() {
+            TRUE => Some(Value::Bool(true)),
+            FALSE => Some(Value::Bool(false)),
+            _ => None,
+        },
+        (ValueExpr::Number(number), ValueType::Int) => {
+            (number.scale() == 0).then(|| Value::Int(number.mantissa()))
+        }
+        (ValueExpr::Integer { value, .. }, ValueType::Int) => Some(Value::Int(*value)),
+        (ValueExpr::Number(number), ValueType::Address) => {
+            if number.scale() != 0 {
+                return None;
+            }
+            u64::try_from(number.mantissa()).ok().map(Value::Address)
+        }
+        (
+            ValueExpr::Integer {
+                value,
+                radix: Radix::Hex | Radix::Binary,
+            },
+            ValueType::Address,
+        ) => u64::try_from(*value).ok().map(Value::Address),
+        (ValueExpr::Text(text), ValueType::Text) => Some(Value::Text(text.clone())),
+        (ValueExpr::Bytes(bytes), ValueType::Bytes) => Some(Value::Bytes(bytes.clone())),
+        _ => None,
+    }
+}
+
+/// The test of a written condition with its values bound to the field's type. `None` when a
+/// value does not bind or the test is a form the profile cannot write against a level.
+pub(crate) fn bind_test(
+    written: &ConditionTest,
+    declared: &ValueType,
+    units: &UnitTable,
+) -> Option<Test> {
+    let one = |value: &ValueExpr| bind(value, declared, units);
+    match written {
+        ConditionTest::Compare { op, value } => match &value.value {
+            ValueExpr::Toleranced { center, tolerance } => {
+                let center = one(&center.value)?;
+                let ValueExpr::Quantity { number, unit } = &tolerance.value else {
+                    return None;
+                };
+                let unit = units.lookup(&unit.value)?;
+                Some(Test::Near {
+                    op: op.value,
+                    center,
+                    tolerance: Value::Quantity(Quantity {
+                        value: *number,
+                        unit: unit.clone(),
+                    }),
+                })
+            }
+            other => Some(Test::Compare {
+                op: op.value,
+                value: one(other)?,
+            }),
+        },
+        ConditionTest::InRange { low, high } => Some(Test::InRange {
+            low: one(&low.value)?,
+            high: one(&high.value)?,
+        }),
+        ConditionTest::Contains(value) => {
+            Some(Test::Contains(bind(&value.value, &ValueType::Text, units)?))
+        }
+        ConditionTest::Matches(value) => {
+            Some(Test::Matches(bind(&value.value, &ValueType::Text, units)?))
+        }
+        _ => None,
+    }
+}
