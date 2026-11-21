@@ -21,6 +21,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::disk::{self, io_failure};
+use crate::temporary::temporary_beside;
 use crate::{AppFolders, FolderError, IoFailure, Leftover, SaveStep};
 
 /// The name of the UI state file in the local folder (OD-16).
@@ -147,8 +148,6 @@ pub struct UiStateStore {
     writing: bool,
     /// The newest state given while a write ran or before the answer came: written next.
     waiting: Option<UiState>,
-    /// The number in the name of the next temporary file a write makes.
-    next_write: u64,
     /// Why the file the load refused could not be moved aside (row a2).
     kept_aside_failure: Option<IoFailure>,
     /// The newest finished write, when it failed at a file operation (row a2).
@@ -167,7 +166,6 @@ impl UiStateStore {
             refused: false,
             writing: false,
             waiting: None,
-            next_write: 1,
             kept_aside_failure: None,
             write_failure: None,
         }
@@ -267,13 +265,9 @@ impl UiStateStore {
             return;
         };
         let target = target.clone();
-        // The name of a document save's temporary file, with this store's own number.
-        let temporary = target.with_file_name(format!(
-            ".hbs-save-{}-{}.tmp",
-            std::process::id(),
-            self.next_write
-        ));
-        self.next_write += 1;
+        // The name of a document save's temporary file, numbered with the other writers of this
+        // crate (`temporary.rs`).
+        let temporary = temporary_beside(&target, cx);
         self.writing = true;
         let writing = cx.background_spawn(async move {
             let text = ui_state_to_text(&state).map_err(WriteEnd::Text)?;

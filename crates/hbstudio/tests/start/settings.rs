@@ -4,13 +4,14 @@
 //! reads the settings again; the settings' font sizes reach the window, and a value that is
 //! not set or not valid is drawn with the default.
 
-use gpui::{Focusable, Keystroke, TestAppContext};
+use gpui::{ClipboardItem, Focusable, Keystroke, TestAppContext};
 use hbs_shell::ShellError;
 use hbs_ui::metrics::FontSize;
+use hbs_view_settings::SettingsViewEvent;
 use hbs_workspace::{SettingKey, SettingState, SettingValue};
-use hbstudio::COMMAND_OPEN_SETTINGS_FILE;
+use hbstudio::{COMMAND_OPEN_SETTINGS_FILE, NoticeLevel};
 
-use super::{Log, launch, open, open_project, shell, titles, view_frame};
+use super::{Log, launch, notices, open, open_project, shell, titles, view_frame};
 use crate::support::{AppHarness, ScratchApp};
 
 /// The state of `key` in the settings snapshot.
@@ -72,6 +73,55 @@ fn ctrl_comma_opens_the_settings_window_its_escape_closes_it_alone_and_the_main_
     h.settle();
     assert_eq!(log.take(), ["ui state saved", "quit"]);
     assert_eq!(settings_windows(&h), 0);
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches a field of the settings window whose refused edit or failed paint is shown nowhere
+/// (the review's honesty-3), and a level other than 49.19 reading 17's: a refusal the user can
+/// act on is a warning, a failed paint an error (package S2-RF-G).
+#[gpui::test]
+fn a_refused_edit_and_a_failed_paint_in_the_settings_window_are_notices(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-start-settings-kit");
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    main.key("ctrl-,");
+    let mut settings = h.settings_window();
+    settings.draw();
+    assert!(notices(&h).is_empty());
+    // A path copied with its line break, pasted into the search field that has focus.
+    h.cx.write_to_clipboard(ClipboardItem::new_string(
+        "C:\\hbs-fixture\\a.exe\n".to_owned(),
+    ));
+    settings.key("ctrl-v");
+    h.settle();
+    assert_eq!(
+        notices(&h),
+        [(
+            NoticeLevel::Warning,
+            "설정 찾기: 줄바꿈은 넣을 수 없음".to_owned()
+        )]
+    );
+    // A field that could not draw its text.
+    let view = h.read(|assembly, _| assembly.settings_view()).unwrap();
+    settings.update(|_, cx| {
+        view.update(cx, |_, cx| {
+            cx.emit(SettingsViewEvent::RenderFailed(
+                "설정 찾기: EXAMPLE 글꼴 오류".into(),
+            ))
+        })
+    });
+    h.settle();
+    assert_eq!(
+        notices(&h).last(),
+        Some(&(
+            NoticeLevel::Error,
+            "설정 찾기: EXAMPLE 글꼴 오류".to_owned()
+        ))
+    );
+    drop(settings);
+    drop(main);
     drop(h);
     scratch.finish();
 }

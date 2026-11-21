@@ -469,6 +469,7 @@ impl OutlineView {
 | `LayerReason::DutProfileNotLoaded(Findings(_))` | `DUT 프로필을 읽지 못함` | [출발점]. 층이나 그 풀이에 오류가 있다 |
 | `LayerReason::DutProfileNotLoaded(Procedures(_))` | `DUT 절차 파일을 읽지 못함` | [출발점](꾸러미 S2-GD, 9.15). 프로필이 이름 지은 절차 파일을 쓸 수 없다(`hbs_workspace.md` 27.40의 읽기 4). 사슬의 오류와 다른 글이다 |
 | `LayerReason::ProfileNotLoaded { name, .. }` | `프로필을 읽지 못함: {name}` | [출발점] |
+| `LayerReason::PathNotUnicode` | `들여올 파일을 읽지 못함: 경로가 유니코드가 아님` | [출발점](꾸러미 S2-RF-G, 9.16). 경로가 유니코드가 아닌 문서의 import를 읽을 수 없어 레지스트리 층과 벤치 층이 돌지 않는다(`hbs_workspace.md` 27.42의 2) |
 | 모르는 `LayerReason` | `이 버전이 모르는 값 {Debug}` | FB-2 |
 | `DutProfileNotLoaded`의 모르는 `ProfileProblem` | `이 버전이 모르는 값 {Debug}`. `Debug`는 그 `LayerReason`의 것 | FB-2(9.15) |
 | `count_text` | `{낱말} {수}` | 9.3의 낱말 |
@@ -669,6 +670,11 @@ impl OutlineView {
 5. **시험.** `tests/surface/part2.rs`의 `a_profile_that_cannot_be_used_reads_by_its_cause`: 원인 다섯(사슬, 층의 오류, 절차 파일의 읽기, 경로 규칙, UTF-8이 아닌 바이트)의 이유, 띠의 글, 완성의 거절의 글. `tests/fixture/part2.rs`의 근거 시험이 9.9의 새 세 행을 읽는다.
 6. **탐색의 시험 틀.** `hbs_view_explorer/tests/support`의 `keys`에 붙은 `allow(dead_code)`를 지웠다(9.13의 묻는 것 3). S2-G5의 거르기 시험(`tests/explorer/filter.rs`)이 그 함수를 쓴다.
 
+### 9.16 단계 전체 검토의 수정 (꾸러미 S2-RF-G)
+
+2단계 단계 전체 검토(S2-R)의 G 차선 결함 가운데 이 크레이트에 닿는 것을 고쳤다(주도 세션의 판정: S2-R 결정). 표면, fixture, 시험 틀은 그대로다.
+
+1. **유니코드가 아닌 경로의 이유**(검토의 honesty-2). 계약 27이 `LayerReason::PathNotUnicode`를 더했다(`hbs_workspace.md` 27.42의 2): 경로가 유니코드가 아니고 `import` 줄이 있는 문서는 import를 읽을 수 없어 레지스트리 층과 벤치 층이 돌지 않는다. `layer_reason_text`는 그 이유를 `들여올 파일을 읽지 못함: 경로가 유니코드가 아님`으로 보이고(9.9의 표) 띠는 두 층에 `쓸 수 없음(그 이유)`를 보인다. 새 글은 [출발점]이고 9.13의 묻는 것 1의 다른 [출발점] 글과 함께 소유자 화면 확인표 1차에 오른다. 명령줄의 같은 거절(`hbs_cli.md` 8.2의 `경로가 유니코드가 아니다`)과 같은 뜻의 메시지다. 시험: `tests/surface/part2.rs`(띠의 글), `tests/fixture/part2.rs`(9.9의 새 행).
 ## 10. Zed의 본보기와 차이, 출처
 
 - **본보기.** Zed의 에디터와 찾기 막대다. Zed의 에디터 크레이트는 GPL이라 열지 않았고 근거는 참고서 §8과 `hbs_ui.md` 46.14다. 뷰의 몫에 닿는 것만 적는다.

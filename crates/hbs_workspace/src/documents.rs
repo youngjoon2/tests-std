@@ -9,6 +9,7 @@ use hbs_text::{ByteRange, EditError, EditOutcome, Patch, Revision, TextBuffer, T
 
 use crate::disk::{self, Baseline, SaveJob};
 use crate::span::{edit_span, smallest_span};
+use crate::temporary::temporary_beside;
 use crate::{
     ChangeCause, ChangeSpan, CloseError, CreateError, CreateFailure, CreateRequest, DiskVersion,
     DocumentChange, DocumentEvent, DocumentId, DocumentSnapshot, EditFailure, EditMerge, OpenError,
@@ -41,8 +42,6 @@ pub struct Documents {
     next_request: u64,
     /// The raw value of the next create request number; numbers are never reused.
     next_create: u64,
-    /// The number in the name of the next temporary file a save makes.
-    next_save: u64,
 }
 
 /// One open document.
@@ -86,7 +85,6 @@ impl Documents {
             next_document: FIRST_DOCUMENT,
             next_request: 1,
             next_create: 1,
-            next_save: 1,
         }
     }
 
@@ -279,12 +277,13 @@ impl Documents {
         if self.entries[index].snapshot.saving.is_some() {
             return Err(SaveError::InProgress);
         }
-        // The name is new for this service and holds the process id, so it differs from the
-        // temporary file of a save of another service or of an earlier run. It is created
+        // The name is new in this application, whichever of this crate's writers made the
+        // names before it, and holds the process id, so it differs from the temporary file of
+        // a settings or UI-state write and of an earlier run (`temporary.rs`). It is created
         // exclusively: a file of that name that is there anyway fails the save; it is never
         // overwritten.
-        let temporary_name = format!(".hbs-save-{}-{}.tmp", std::process::id(), self.next_save);
-        self.next_save += 1;
+        let target = self.entries[index].file.clone();
+        let temporary = temporary_beside(&target, cx);
         let entry = &mut self.entries[index];
         let revision = entry.snapshot.revision;
         let text = Arc::clone(&entry.snapshot.text);
@@ -292,8 +291,6 @@ impl Documents {
             SaveMode::IfUnchanged => Owned::Known(entry.known.clone()),
             SaveMode::Overwrite { seen } => Owned::Seen(seen),
         };
-        let target = entry.file.clone();
-        let temporary = target.with_file_name(temporary_name);
         entry.joinable = false;
         entry.snapshot = Arc::new(DocumentSnapshot {
             saving: Some(revision),

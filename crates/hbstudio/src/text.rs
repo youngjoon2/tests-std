@@ -172,6 +172,17 @@ pub fn save_error_text(error: &SaveError) -> String {
     format!("{STATUS_SAVE_FAILED}: {}", save_cause_text(error))
 }
 
+/// `저장하지 못함: {path}: {원인}` [출발점]: the notice of a failed save of a document whose tab
+/// was closed while it was written (`hbstudio.md` 49.5 item 7; package S2-RF-G). No document
+/// item shows it, so it names the file, in the form of `열지 못함: {path}: {원인}`.
+pub fn closed_save_failed_text(path: &Path, error: &SaveError) -> String {
+    format!(
+        "{STATUS_SAVE_FAILED}: {}: {}",
+        path.display(),
+        save_cause_text(error)
+    )
+}
+
 /// The notice of a folder that did not open: `폴더를 열지 못함: {path}: {원인}` (plan 7.4
 /// item 9). The causes: `절대 경로가 아님`, `연 폴더 없음`.
 pub fn folder_refused_text(path: &Path, error: &ProjectError) -> String {

@@ -44,6 +44,7 @@ mod schedule;
 mod settings;
 mod snapshot;
 mod span;
+mod temporary;
 mod text_layer;
 mod ui_state;
 mod version;

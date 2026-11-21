@@ -155,9 +155,10 @@ pub fn layer_name(layer: CheckLayer) -> &'static str {
 /// The reason of a layer that did not run, the `이유` of `쓸 수 없음(이유)` [출발점]. The
 /// context's profile that cannot be used reads by its cause: its chain or its layers
 /// (`ProfileProblem::Chain`, `Findings`) are `DUT 프로필을 읽지 못함`, the procedure file it
-/// names (`ProfileProblem::Procedures`) is `DUT 절차 파일을 읽지 못함`. A reason this version
-/// does not know, a profile problem of one included, is `이 버전이 모르는 값 {Debug}` with the
-/// reason's `Debug`.
+/// names (`ProfileProblem::Procedures`) is `DUT 절차 파일을 읽지 못함`. A document whose path is
+/// not Unicode and that imports (`PathNotUnicode`) is `들여올 파일을 읽지 못함: 경로가 유니코드가
+/// 아님` (package S2-RF-G). A reason this version does not know, a profile problem of one
+/// included, is `이 버전이 모르는 값 {Debug}` with the reason's `Debug`.
 pub fn layer_reason_text(reason: &LayerReason) -> String {
     match reason {
         LayerReason::NotThisKind => "이 파일 종류에는 없음".to_owned(),
@@ -174,6 +175,7 @@ pub fn layer_reason_text(reason: &LayerReason) -> String {
         LayerReason::ProfileNotLoaded { name, .. } => {
             format!("프로필을 읽지 못함: {}", name.as_str())
         }
+        LayerReason::PathNotUnicode => "들여올 파일을 읽지 못함: 경로가 유니코드가 아님".to_owned(),
         other => unknown_text(other),
     }
 }

@@ -20,6 +20,8 @@
 //!   cause, refused values, the ends of `-` and `+`, the window's appearance.
 //! - `disk`: a file changed on disk and `다시 읽기`, the read when the window opens.
 //! - `search`, `keys`, `unknown`, `cost`: 49.8, 49.9, 49.7 and 49.3 item 5.
+//! - `kit`: the kit's refusals and failed paints in the fields as events for a notice (49.16,
+//!   package S2-RF-G).
 //! - `document`: the evidence tests of the tables of `hbs_view_settings.md` (S2-CG decisions
 //!   13).
 
@@ -28,6 +30,7 @@ mod disk;
 mod document;
 mod files;
 mod keys;
+mod kit;
 mod search;
 mod unknown;
 mod unusable;

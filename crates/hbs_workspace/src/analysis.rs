@@ -145,6 +145,10 @@ pub enum LayerReason {
     DutProfileNotLoaded(ProfileProblem),
     /// A profile a `duts` line names could not be found or used.
     ProfileNotLoaded { name: Name, problem: ProfileProblem },
+    /// The document's path is not Unicode and it has an `import` line: its imports cannot be
+    /// read (the reader of `hbs_plan::close_imports` names files by text), so the layers that
+    /// bind it with them do not run (`hbs_workspace.md` 27.42 item 2; package S2-RF-G).
+    PathNotUnicode,
 }
 
 /// Whether a layer ran.

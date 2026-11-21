@@ -55,9 +55,9 @@ pub use status::{
 pub use text::{
     CHANGED_ON_DISK_CANCEL, CHANGED_ON_DISK_CHOICES, CHANGED_ON_DISK_DETAIL,
     CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, CHANGED_ON_DISK_TITLE, UNKNOWN_VALUE,
-    app_folders_text, changed_on_disk_message, changed_on_disk_prompt, create_failed_text,
-    create_refused_text, folder_failed_text, folder_refused_text, io_text, layout_rejected_text,
-    menu_refused_text, open_error_text, open_failed_text, reload_failed_text, save_cause_text,
-    save_error_text, ui_state_fault_text, ui_state_load_text, ui_state_save_failed_text,
-    unknown_text,
+    app_folders_text, changed_on_disk_message, changed_on_disk_prompt, closed_save_failed_text,
+    create_failed_text, create_refused_text, folder_failed_text, folder_refused_text, io_text,
+    layout_rejected_text, menu_refused_text, open_error_text, open_failed_text, reload_failed_text,
+    save_cause_text, save_error_text, ui_state_fault_text, ui_state_load_text,
+    ui_state_save_failed_text, unknown_text,
 };
