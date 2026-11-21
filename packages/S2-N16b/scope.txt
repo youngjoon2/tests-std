@@ -8,3 +8,4 @@ crate hbs_run_store
 crate hbs_wire
 protected crates/hbs_cli/Cargo.toml
 protected Cargo.lock
+path fixtures/README.md

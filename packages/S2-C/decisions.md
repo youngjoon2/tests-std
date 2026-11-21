@@ -535,3 +535,17 @@ S2-N16a (r1 `e596fba` the loader A0 to A10 with the `hbs_files` function that fi
 3. **`hbs_cli`'s dev dependency on `hbs_files` with `fixtures`**, so its `tests/` reach the staged std pack through `product_place()` (W-5) and never name the staged path: granted to S2-N16b (its scope gains `protected crates/hbs_cli/Cargo.toml` and `protected Cargo.lock`, that one dependency line).
 4. `loader::Inputs` may change shape in S2-N16b (20.8's `inputs`, A11, A12). F25's four handovers are already in the S2-N16b brief.
 5. To the stage-end document pass: the `TYPE_FILE` comment of `hbs_files/tests/load_cases` ("decodes without a finding" is not true).
+
+## 51. S2-N16b review judged; one fix round (2026-11-21)
+
+S2-N16b's separate review (`review.md`, reviewed `9bfb6fa`) says 수정 필요: majors F1 (while messages keep coming the host checks neither the reply already there nor the `sim_reply` bound: in stage 2's simulator unreachable, but carried into stage 3's link it could delay abort-path safing without bound) and F2 (no test sees the profile's `safe_order` reach `run`'s abort path), minors F3 to F12. All accepted. Contract problems answered in `S2-N16b/fix.md`:
+1. C10 (safety): a code-constant bound on messages received before the reply and the bound are checked; written into 6.4, 21.9 item 8 and 29a's order.
+2. C9 (b) and F4 (safety): on the abort path safing comes first; a failed record write does not stop the stored safe plan's `device.safe`.
+3. C7 and C12: dropped `device.event` messages outside the engine's run and refused `unsupported` replies are counted on `err`, not lost silently.
+4. C8: a message later than `to_ns` breaks V1/V2 like decision 40 item 4 (the port is lost).
+5. C3: a profile role no `uses` line names whose type is Missing or Ambiguous stops the load before the simulator starts (exit 2).
+6. C5: the preflight refusal line is `hbs: [사전 점검] <kind>: <subject>` (8's rule, the stage label one bracketed token), correcting section 40 item 3's "7.3 shape".
+7. C1, C4, C11, C13 accepted as described in `fix.md`; C9 (a) uses an existing word or is reported.
+8. **C6**: a static-check rejection and a preflight refusal share `refused.stage = preflight` and the stderr word in the frozen stage-1 record core: an honesty item (rule 3) for the stage-3 record contract, put on the stage-3 list.
+
+The round runs on `n1`, branch `pkg/S2-N16b` (no conflict with main), two rows (link and safety; finish). No re-review (ADR 0026).
