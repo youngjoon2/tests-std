@@ -5,13 +5,13 @@
 //! reference records, of `variants.lines`, of the digest file and of the hashed texts, and the
 //! agreement of the hand-written forms of each scenario with each other: the typed events
 //! against the test files (steps), against the digests other units own, and against the
-//! result fixtures; the builders of the stage-2 contracts; the stage stub of the fold for
-//! the lines of contract 29c; and the values of a line and the header members contract 29c
+//! result fixtures; the builders of the stage-2 contracts; the fold of the lines of contract
+//! 29c (record part B, S2-N11); and the values of a line and the header members contract 29c
 //! added in package S2-C3; the stage-2 reference record of `demo_fan_limit` and the record
 //! variants of part B (S2-C3 row j1); the other seven stage-2 reference records, the attachment
-//! of `s3_cycle` and their result fixtures (row j1, second run); the record forms of row j0
-//! (identity, regions, groups, refused reads, the refusals of preflight, a safe plan that sends
-//! nothing).
+//! of `s3_cycle`, their result fixtures and their fold (row j1, second run; S2-N11); the
+//! record forms of row j0 (identity, regions, groups, refused reads, the refusals of
+//! preflight, a safe plan that sends nothing).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -30,9 +30,9 @@ mod files;
 #[cfg(feature = "fixtures")]
 mod fold;
 #[cfg(feature = "fixtures")]
-mod later_forms;
-#[cfg(feature = "fixtures")]
 mod line_values;
+#[cfg(feature = "fixtures")]
+mod part_b;
 #[cfg(feature = "fixtures")]
 mod properties;
 #[cfg(feature = "fixtures")]

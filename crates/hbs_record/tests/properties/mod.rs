@@ -205,8 +205,7 @@ fn error_place(events: &[Event], error: &FoldError) -> Option<usize> {
         FoldError::AfterTail { n }
         | FoldError::MixedSource { n }
         | FoldError::Misplaced { n }
-        | FoldError::TooDeep { n }
-        | FoldError::NotInThisStage { n } => usize::try_from(*n).ok(),
+        | FoldError::TooDeep { n } => usize::try_from(*n).ok(),
     }
 }
 
@@ -248,8 +247,8 @@ fn check_error(events: &[Event], error: &FoldError) -> Result<(), TestCaseError>
         }
         FoldError::Misplaced { n } => prop_assert_eq!(*n, line.n),
         // Every line these properties make is of a stage-1 form with a path of stage-1
-        // segments: neither error may come from them.
-        FoldError::TooDeep { .. } | FoldError::NotInThisStage { .. } => {
+        // segments: it opens no scope inside a test, so it is never too deep.
+        FoldError::TooDeep { .. } => {
             return Err(TestCaseError::fail(format!("{error:?} for a stage-1 line")));
         }
         FoldError::NoHeader | FoldError::UnknownRecordVersion { .. } => {}
@@ -516,9 +515,20 @@ fn expected(test: &Planned) -> (Verdict, u32, bool, bool, Vec<Verdict>) {
     if test.leave.is_none() || test.leave == Some(Flow::PortLost) {
         given.push(Verdict::Error);
     }
+    // Without a weighted candidate: the first not-evaluated line of the body, then the first
+    // skipped one, then 판정 없음 (section 6.3 rule 5; S2-C decisions 39 item 7 and 40 item 5,
+    // the handover of S2-N11).
+    let first_body_line = |wanted: fn(&Verdict) -> bool| {
+        test.items.iter().find_map(|item| match item {
+            Item::Judge(Context::Body, verdict) if wanted(verdict) => Some(*verdict),
+            _ => None,
+        })
+    };
     let heaviest = given.iter().filter_map(Verdict::weight).max();
     let verdict = match heaviest {
-        None => Verdict::NoVerdict,
+        None => first_body_line(|verdict| matches!(verdict, Verdict::NotEvaluated(_)))
+            .or_else(|| first_body_line(|verdict| matches!(verdict, Verdict::Skipped(_))))
+            .unwrap_or(Verdict::NoVerdict),
         Some(weight) => given
             .iter()
             .copied()

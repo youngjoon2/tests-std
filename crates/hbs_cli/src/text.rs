@@ -276,13 +276,9 @@ pub(crate) fn fold(error: &FoldError, record: &Path) -> String {
         FoldError::Misplaced { n } => {
             format!("hbs: {record}: 기록이 아니다: 자리가 없는 줄(n {n})")
         }
-        // The two errors of contract 29c (`hbs_record.md` 6.1), the rows of `hbs_cli.md`
-        // 8.4.
+        // The error of contract 29c (`hbs_record.md` 6.1), the row of `hbs_cli.md` 8.4.
         FoldError::TooDeep { n } => {
             format!("hbs: {record}: 기록이 아니다: 범위가 {MAX_SCOPE_DEPTH}겹보다 깊은 줄(n {n})")
-        }
-        FoldError::NotInThisStage { n } => {
-            format!("hbs: {record}: 쓸 수 없음(이 단계에 없음): 이 단계가 접지 않는 줄(n {n})")
         }
     }
 }
@@ -774,10 +770,6 @@ mod tests {
         assert_eq!(
             fold(&FoldError::TooDeep { n: 8 }, record),
             format!("hbs: {RECORD}: 기록이 아니다: 범위가 64겹보다 깊은 줄(n 8)")
-        );
-        assert_eq!(
-            fold(&FoldError::NotInThisStage { n: 9 }, record),
-            format!("hbs: {RECORD}: 쓸 수 없음(이 단계에 없음): 이 단계가 접지 않는 줄(n 9)")
         );
     }
 

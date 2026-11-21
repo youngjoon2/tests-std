@@ -1,11 +1,12 @@
 //! The record forms of contract 29c that package S2-C3 row j0 added (`hbs_record.md` 18): the
-//! spellings of the new labels and refusals, and how the fold of this stage takes each new
-//! form. Each case is a hand-built line in an otherwise stage-1 record.
+//! spellings of the new labels and refusals, and how the fold takes each new form (S2-N11
+//! folds the identity read and the refused read). Each case is a hand-built line in an
+//! otherwise stage-1 record.
 
 use hbs_record::{
-    ActionOutcome, EventBody, ExitCode, FaultKind, FoldError, IdentityCause, IdentityNote,
-    ImageCause, LineOutcome, PreconditionCause, PreflightRefusal, ReadCause, RefusalError,
-    RefusalStage, Refused, RefusedPlace, RegionNote, SafeNothing, SafePlanEvent, exit_code, fold,
+    ActionOutcome, EventBody, ExitCode, FaultKind, IdentityCause, IdentityNote, ImageCause,
+    LineOutcome, PreconditionCause, PreflightRefusal, ReadCause, RefusalError, RefusalStage,
+    Refused, RefusedPlace, RegionNote, SafeNothing, SafePlanEvent, exit_code, fold,
 };
 use hbs_schema::fixtures::name;
 use hbs_schema::{AddressRange, Value, Verdict};
@@ -150,32 +151,94 @@ fn a_read_the_guard_refused_is_a_cause_of_its_own() {
     );
 }
 
-/// The identity read and a refused read are later forms: the fold of this stage answers
-/// `NotInThisStage` at their number (S2-N11 folds them).
-/// Catches: a fold that takes the identity read as a line read of the test, or that takes a
-/// refused read as a read that did not end `done` (an error of the test the record does not
-/// say yet).
-#[test]
-fn the_identity_read_and_a_refused_read_are_not_in_this_stage() {
-    let EventBody::Read(mut identity) = read(in_body(1, 3), ReadCause::Line, LineOutcome::Done)
-    else {
+/// An identity read at `step` (the guard's read before a `destructive` call, its step the
+/// call's) that ended with `outcome`.
+fn identity_read(step: hbs_schema::StepRef, outcome: LineOutcome) -> EventBody {
+    let EventBody::Read(mut line) = read(step, ReadCause::Line, outcome) else {
         panic!("read() gives a read line");
     };
-    identity.cause = ReadCause::Identity;
-    let EventBody::Read(mut refused) = read(in_body(1, 3), ReadCause::Line, LineOutcome::Done)
-    else {
+    line.cause = ReadCause::Identity;
+    EventBody::Read(line)
+}
+
+/// A read at `step` the guard refused: no request was written.
+fn refused_read(step: hbs_schema::StepRef) -> EventBody {
+    let EventBody::Read(mut line) = read(step, ReadCause::Precondition, LineOutcome::Done) else {
         panic!("read() gives a read line");
     };
-    refused.outcome = ActionOutcome::Refused(RefusalError::GroupNotOffered {
+    line.outcome = ActionOutcome::Refused(RefusalError::GroupNotOffered {
         group: name("protection"),
     });
-    refused.t = None;
-    refused.clock = None;
-    for line in [EventBody::Read(identity), EventBody::Read(refused)] {
-        // header 0, enter 1, the line 2, leave 3, tail 4
-        let lines = record(vec![enter(1), line, leave(1, hbs_record::Flow::RanToEnd)]);
-        assert_eq!(fold(&lines), Err(FoldError::NotInThisStage { n: 2 }));
+    line.t = None;
+    line.clock = None;
+    EventBody::Read(line)
+}
+
+/// The test of one record with these lines between its `enter` and its `leave`.
+fn the_test_of(lines: Vec<EventBody>) -> hbs_record::TestResult {
+    let mut all = vec![enter(1)];
+    all.extend(lines);
+    all.push(leave(1, hbs_record::Flow::RanToEnd));
+    let folded = fold(&record(all));
+    let Ok(mut result) = folded else {
+        panic!("{folded:?}");
+    };
+    result.tests.remove(0)
+}
+
+/// The identity read and a refused read fold as every read of their test (S2-N11,
+/// `hbs_record.md` 18.2): one that ended `done` gives nothing, one that did not and one the
+/// guard refused are an error of the test in the body, a failed setup in the setup and a
+/// failed cleanup in the teardown. A refused read is no read that ended `done` (`hbs_engine.md`
+/// 16.11, "읽기의 거부"), and the action whose precondition read the guard refused is refused
+/// with the cause `read_refused`, an error like every refused action (19.3 item 1).
+/// Catches: a fold that takes a refused read as done (a test passes whose read the guard
+/// refused), that skips the identity read, that reads the identity read as a check, or that
+/// refuses a record for either.
+#[test]
+fn the_identity_read_and_a_refused_read_fold_as_reads_of_their_test() {
+    let passed = the_test_of(vec![
+        identity_read(in_body(1, 2), LineOutcome::Done),
+        judged(in_body(1, 3), Verdict::Pass),
+    ]);
+    assert_eq!(passed.verdict, Verdict::Pass);
+    assert_eq!(passed.checks, 1);
+    for outcome in crate::support::record::NOT_DONE {
+        let test = the_test_of(vec![
+            identity_read(in_body(1, 2), outcome),
+            judged(in_body(1, 3), Verdict::Pass),
+        ]);
+        assert_eq!(test.verdict, Verdict::Error, "{outcome:?}");
+        assert_eq!(test.checks, 1, "{outcome:?}");
     }
+    let body = the_test_of(vec![
+        refused_read(in_body(1, 2)),
+        judged(in_body(1, 3), Verdict::Pass),
+    ]);
+    assert_eq!(body.verdict, Verdict::Error);
+    assert!(!body.setup_failed && !body.cleanup_failed);
+    let setup = the_test_of(vec![refused_read(crate::support::record::in_setup(1, 1))]);
+    assert_eq!(setup.verdict, Verdict::Error);
+    assert!(setup.setup_failed);
+    let teardown = the_test_of(vec![
+        judged(in_body(1, 2), Verdict::Pass),
+        refused_read(crate::support::record::in_teardown(1, 5)),
+    ]);
+    assert_eq!(teardown.verdict, Verdict::Pass);
+    assert!(teardown.cleanup_failed);
+    let read_refused = the_test_of(vec![
+        refused_read(in_body(1, 2)),
+        act(
+            in_body(1, 2),
+            ActionOutcome::Refused(RefusalError::PreconditionUnverified {
+                reading: name("setpoint"),
+                cause: PreconditionCause::ReadRefused,
+            }),
+        ),
+    ]);
+    assert_eq!(read_refused.verdict, Verdict::Error);
+    // Neither read is a verdict line.
+    assert!(passed.lines.len() == 1 && read_refused.lines.is_empty());
 }
 
 /// An action refused with a refusal row j0 added folds as every refused action: the test is

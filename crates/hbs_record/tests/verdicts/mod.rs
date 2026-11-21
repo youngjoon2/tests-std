@@ -101,7 +101,12 @@ fn weightless_lines_give_no_verdict_and_no_check() {
         Verdict::NoVerdict,
     ];
     let test = one_test(body_lines(&weightless));
-    assert_eq!(test.verdict, Verdict::NoVerdict);
+    // Without a weighted line the first not-evaluated line decides (section 6.3 rule 5; S2-C
+    // decisions 39 item 7, the handover of S2-N11).
+    assert_eq!(
+        test.verdict,
+        Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure)
+    );
     assert_eq!(test.checks, 0);
     assert_eq!(test.lines.len(), weightless.len());
     // A weighted line among them decides alone.
