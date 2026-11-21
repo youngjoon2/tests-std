@@ -1,0 +1,3 @@
+# S2-UX stage-2 end ux.md: lines handed over by the G lane, owner screen checklist 1
+base f0cf1766120bf84b1331ad1a73b419cbb2f14ab8
+path docs/spec/ux.md
