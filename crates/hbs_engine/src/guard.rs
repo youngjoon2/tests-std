@@ -10,20 +10,21 @@
 //!
 //! No other module of the crate can build a `CheckedCall`: its field is private to this module.
 //! A verb call goes through these steps here: [`admit`] (effect class and target, group,
-//! bindings, argument values against the effective limits, regions), the precondition reads
-//! ([`Admitted::next`] and [`Awaiting::judge`]), the identity of a `destructive` call
-//! ([`identity`]), and the call itself, which [`Admitted::next`] gives only once every earlier
-//! step passed. A read is a call of a level reading of the role's type ([`read`]); it passes the
-//! group and the limits of its arguments too.
+//! bindings, argument values against their declared type and range and then the effective
+//! limits, regions), the precondition reads ([`Admitted::next`] and [`Awaiting::judge`]), the
+//! identity of a `destructive` call ([`identity`]), and the call itself, which
+//! [`Admitted::next`] gives only once every earlier step passed. A read is a call of a level
+//! reading of the role's type ([`read`]); it passes the group, the declared values and the
+//! limits of its arguments too. A subscription passes the group check ([`subscription`]).
 
 use std::cmp::Ordering;
 
 use hbs_bench::{BoundSource, DutProfile, LimitLookup, RatingCheck, intersect};
-use hbs_catalog::{DeviceType, ReadingClass, Verb};
+use hbs_catalog::{DeviceType, Param, ReadingClass, Verb};
 use hbs_plan::{ImageFact, ImageState};
 use hbs_record::{
     IdentityCause, IdentityNote, ImageCause, LimitRefusal, PreconditionCause, RefusalError,
-    RegionNote, UnboundNote,
+    RegionNote, UnboundNote, UnfitArg,
 };
 use hbs_schema::{
     AddressRange, EffectClass, LimitNote, Name, Origin, Quantity, StepRef, Value, ValueType,
@@ -265,14 +266,140 @@ fn allowed(ask: &Ask<'_>, effect: EffectClass, vendor: Option<&Name>, verb: &Nam
     }
 }
 
+/// Step 2 of section 16.11: a member of a capability group is called (and subscribed) only when
+/// the opened endpoint reported that group.
+fn offered(ask: &Ask<'_>, group: Option<&Name>) -> Result<(), Refusal> {
+    match group {
+        Some(group) if !ask.opened.groups.contains(group) => {
+            Err(Refusal::Refused(RefusalError::GroupNotOffered {
+                group: group.clone(),
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What an address or an image argument writes to (step 5).
+enum Target<'a> {
+    Address(u64),
+    /// The path the value writes; the `[image]` entry with that path names the image.
+    Image(&'a str),
+}
+
+/// One argument of a call that writes to an address range, with where it comes from.
+struct Write<'a> {
+    from: String,
+    to: Target<'a>,
+}
+
+/// A value that is not of its parameter's declared type.
+struct NotOfType;
+
+/// Whether `value` is of the declared type, and for an address or an image argument what it
+/// writes to. This is the one place a value meets its type: a quantity of the declared
+/// dimension, an integer, a truth value, a text, a word of the enumeration, bytes, an address, a
+/// path (an image is a path), a role of the run's profile whose type has the declared name, a
+/// unit. Every other pair, and a type this version does not know, is not of the type.
+fn of_type<'a>(
+    dut: &DutProfile,
+    declared: &ValueType,
+    value: &'a Value,
+) -> Result<Option<Target<'a>>, NotOfType> {
+    match (declared, value) {
+        (ValueType::Address, Value::Address(address)) => Ok(Some(Target::Address(*address))),
+        (ValueType::Image, Value::Path(path)) => Ok(Some(Target::Image(path))),
+        (ValueType::Quantity(dimension), Value::Quantity(quantity))
+            if quantity.unit.dimension == *dimension =>
+        {
+            Ok(None)
+        }
+        (ValueType::Enum(words), Value::Word(word)) if words.contains(word) => Ok(None),
+        (ValueType::Role(type_name), Value::Role(role))
+            if dut
+                .roles
+                .iter()
+                .any(|declared| declared.name == *role && declared.type_name == *type_name) =>
+        {
+            Ok(None)
+        }
+        (ValueType::Int, Value::Int(_))
+        | (ValueType::Bool, Value::Bool(_))
+        | (ValueType::Text, Value::Text(_))
+        | (ValueType::Bytes, Value::Bytes(_))
+        | (ValueType::Path, Value::Path(_))
+        | (ValueType::Unit, Value::Unit(_)) => Ok(None),
+        _ => Err(NotOfType),
+    }
+}
+
+/// Whether `value` lies in the declared range, both ends inside. A value that cannot be held
+/// against an end (another dimension, another kind of value) is not inside it.
+fn within(value: &Value, range: Option<&(Value, Value)>) -> bool {
+    let Some((low, high)) = range else {
+        return true;
+    };
+    let order = |end: &Value| match (value, end) {
+        (Value::Quantity(value), Value::Quantity(end)) => value.compare(end).ok(),
+        (Value::Int(value), Value::Int(end)) => Some(value.cmp(end)),
+        (Value::Address(value), Value::Address(end)) => Some(value.cmp(end)),
+        _ => None,
+    };
+    matches!(
+        (order(low), order(high)),
+        (
+            Some(Ordering::Greater | Ordering::Equal),
+            Some(Ordering::Less | Ordering::Equal)
+        )
+    )
+}
+
+/// The first half of step 4 of section 16.11 (decision 47's C9): every argument's value is one
+/// its parameter declares, of the declared type and inside the declared range
+/// (`Param::range`). Every value sent is held so, whatever it came from: the value of a name
+/// the run fills (`let`) is known only now, and a plan built against other declarations may
+/// hold any value. Every argument whose value is not is listed, in argument order
+/// (`arg_unfit`); none is clipped. The answer is what the address and image arguments write to
+/// (step 5).
+fn declared_values<'a>(
+    ask: &Ask<'_>,
+    params: &[Param],
+    args: &'a [(Name, Value)],
+) -> Result<Vec<Write<'a>>, Refusal> {
+    let mut writes = Vec::new();
+    let mut unfit = Vec::new();
+    for (name, value) in args {
+        let param = params
+            .iter()
+            .find(|param| param.name == *name)
+            .ok_or(Refusal::Undeclared)?;
+        let from = format!("arg:{}", name.as_str());
+        match of_type(ask.dut, &param.value_type, value) {
+            Ok(target) if within(value, param.range.as_ref()) => {
+                if let Some(to) = target {
+                    writes.push(Write { from, to });
+                }
+            }
+            _ => unfit.push(UnfitArg {
+                from,
+                got: value.clone().into(),
+            }),
+        }
+    }
+    if unfit.is_empty() {
+        Ok(writes)
+    } else {
+        Err(Refusal::Refused(RefusalError::ArgUnfit(unfit)))
+    }
+}
+
 /// Steps 1 to 5 of section 16.11 for a call of `verb` of the role's type with `args` (the
 /// values sent: as written, from the profile, the declared defaults, the run's names).
 ///
 /// The first refusing step is the answer: the effect class on the target, the group the verb
 /// belongs to, the bindings of every limit-bound argument (in argument order) and of every
 /// limit-bound field of the `requires_fresh` readings (in declared order), the argument values
-/// against the effective limits, the regions of a `destructive` call. `verified` says whether
-/// the identity of the run is verified already.
+/// against their declared type and range, then against the effective limits, the regions of a
+/// `destructive` call. `verified` says whether the identity of the run is verified already.
 pub(crate) fn admit(
     ask: &Ask<'_>,
     verb: &Verb,
@@ -288,13 +415,7 @@ pub(crate) fn admit(
     if !allowed(ask, effect, vendor, &verb.name) {
         return Err(Refusal::Refused(RefusalError::EffectRefused { effect }));
     }
-    if let Some(group) = &verb.group
-        && !ask.opened.groups.contains(group)
-    {
-        return Err(Refusal::Refused(RefusalError::GroupNotOffered {
-            group: group.clone(),
-        }));
-    }
+    offered(ask, verb.group.as_ref())?;
     let mut unbound = Vec::new();
     let mut held = Vec::new();
     for (name, value) in args {
@@ -332,6 +453,7 @@ pub(crate) fn admit(
     if !unbound.is_empty() {
         return Err(Refusal::Refused(RefusalError::LimitUnbound(unbound)));
     }
+    let writes = declared_values(ask, &verb.params, args)?;
     let mut refusals = Vec::new();
     let mut below_min = Vec::new();
     for (value, limit_kind, limit, from) in held {
@@ -345,7 +467,7 @@ pub(crate) fn admit(
         return Err(Refusal::Refused(RefusalError::LimitRefused(refusals)));
     }
     if effect == EffectClass::Destructive {
-        regions(ask, verb, args)?;
+        regions(ask, &writes)?;
     }
     Ok(Admitted {
         role: ask.role.clone(),
@@ -363,8 +485,10 @@ pub(crate) fn admit(
 /// Step 5 of section 16.11: every `address` argument, and every segment of every `image`
 /// argument, lies wholly inside one of the role's flash regions. An image argument names the
 /// first `[image]` entry of the profile whose written path is the value, and that entry's fact
-/// of the run must be `Present`.
-fn regions(ask: &Ask<'_>, verb: &Verb, args: &[(Name, Value)]) -> Result<(), Refusal> {
+/// of the run must be `Present`. `writes` are what the address and image arguments write to,
+/// their values of their declared types ([`declared_values`]): an argument of another type
+/// writes nothing a region bounds.
+fn regions(ask: &Ask<'_>, writes: &[Write<'_>]) -> Result<(), Refusal> {
     let regions: &[AddressRange] = ask
         .dut
         .roles
@@ -377,22 +501,21 @@ fn regions(ask: &Ask<'_>, verb: &Verb, args: &[(Name, Value)]) -> Result<(), Ref
             .any(|region| region.first <= range.first && range.last <= region.last)
     };
     let mut outside = Vec::new();
-    for (name, value) in args {
-        let Some(param) = verb.params.iter().find(|param| param.name == *name) else {
-            return Err(Refusal::Undeclared);
-        };
-        let from = format!("arg:{}", name.as_str());
-        match (&param.value_type, value) {
-            (ValueType::Address, Value::Address(address)) => {
+    for Write { from, to } in writes {
+        match to {
+            Target::Address(address) => {
                 let range = AddressRange {
                     first: *address,
                     last: *address,
                 };
                 if !inside(&range) {
-                    outside.push(RegionNote { from, range });
+                    outside.push(RegionNote {
+                        from: from.clone(),
+                        range,
+                    });
                 }
             }
-            (ValueType::Image, Value::Path(path)) => {
+            Target::Image(path) => {
                 let unavailable = |image: Option<Name>, cause| {
                     Err(Refusal::Refused(RefusalError::ImageUnavailable {
                         from: from.clone(),
@@ -426,8 +549,6 @@ fn regions(ask: &Ask<'_>, verb: &Verb, args: &[(Name, Value)]) -> Result<(), Ref
                     }
                 }
             }
-            // The guard sees the address a value gives; any other argument writes nothing.
-            _ => {}
         }
     }
     if outside.is_empty() {
@@ -438,8 +559,9 @@ fn regions(ask: &Ask<'_>, verb: &Verb, args: &[(Name, Value)]) -> Result<(), Ref
 }
 
 /// A read of `reading` of the role's type with `args`: a call of class `observe`. The guard
-/// sees that it is a level reading of the type, that its group (if any) was offered, and holds
-/// its limit-bound arguments against the role's limits (section 16.11, "읽기 호출").
+/// sees that it is a level reading of the type, that its group (if any) was offered, that every
+/// argument's value is one its parameter declares, and holds its limit-bound arguments against
+/// the role's limits (section 16.11, "읽기 호출").
 pub(crate) fn read(
     ask: &Ask<'_>,
     reading: &Name,
@@ -451,13 +573,7 @@ pub(crate) fn read(
     if declared.class != ReadingClass::Level {
         return Err(Refusal::Undeclared);
     }
-    if let Some(group) = &declared.group
-        && !ask.opened.groups.contains(group)
-    {
-        return Err(Refusal::Refused(RefusalError::GroupNotOffered {
-            group: group.clone(),
-        }));
-    }
+    offered(ask, declared.group.as_ref())?;
     let mut unbound = Vec::new();
     let mut refusals = Vec::new();
     for (name, value) in args {
@@ -485,6 +601,8 @@ pub(crate) fn read(
     if !unbound.is_empty() {
         return Err(Refusal::Refused(RefusalError::LimitUnbound(unbound)));
     }
+    // A read writes nothing: an address it is given is read, so no region bounds it.
+    declared_values(ask, &declared.params, args)?;
     if !refusals.is_empty() {
         return Err(Refusal::Refused(RefusalError::LimitRefused(refusals)));
     }
@@ -497,6 +615,19 @@ pub(crate) fn read(
         cause,
         step,
     })
+}
+
+/// A subscription of `member`, an event reading or a stream of the role's type (section 16.11
+/// "읽기 호출", decision 47's C5): it passes the group check of step 2 as a call does, so a
+/// member of a group the opened endpoint did not report is not subscribed
+/// (`group_not_offered`). A subscription is no call: it has no `CheckedCall`.
+pub(crate) fn subscription(ask: &Ask<'_>, member: &Name) -> Result<(), Refusal> {
+    let group = match (ask.kind.reading(member), ask.kind.stream(member)) {
+        (Some(reading), _) => reading.group.as_ref(),
+        (None, Some(stream)) => stream.group.as_ref(),
+        (None, None) => return Err(Refusal::Undeclared),
+    };
+    offered(ask, group)
 }
 
 impl Admitted {

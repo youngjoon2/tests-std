@@ -1,22 +1,57 @@
 //! The guard of stage 2 (description document, section 16.11, rows of 3.4.4): the identity of
 //! the run (`identity_mismatch`, `identity_unreadable`, `identity_mismatch_after_unverifiable`,
-//! F7, and the defaults of a condition's reading, F35), the regions (`region_unreadable`), the
-//! groups an endpoint offered (`group_not_offered`), the ratings it reported (`rating_refused`)
-//! and `allow_unguarded`, on the twins of `ecu_a`. Its `[identify]` reads
-//! `probe.read32 addr=0x1FFF0000 == 0xEC0A0001`, which the model puts in the probe's memory.
+//! F7, and the defaults of a condition's reading, F35) and the roles it opens (decision 47's
+//! C4), the regions (`region_unreadable`, and decision 47's F1 and F10), the groups an endpoint
+//! offered (`group_not_offered`, of calls and of subscriptions: decision 47's C5), the ratings
+//! it reported (`rating_refused`) and `allow_unguarded`, on the twins of `ecu_a`. Its
+//! `[identify]` reads `probe.read32 addr=0x1FFF0000 == 0xEC0A0001`, which the model puts in the
+//! probe's memory.
 
 use hbs_bench::UnguardedRef;
-use hbs_engine::{CallReply, Input};
+use hbs_catalog::fixtures::std_registry;
+use hbs_catalog::{DeviceType, Param, Registry};
+use hbs_engine::{CallReply, Input, roles_to_open};
 use hbs_plan::{ImageFact, ImageState};
 use hbs_record::{
     ActionOutcome, EventBody, IdentityCause, IdentityNote, ImageCause, LimitRefusal, LineLimitNote,
-    LineValue, RefusalError, RegionNote,
+    LineOutcome, LineValue, RefusalError, RegionNote, StreamRef, SubscribeEvent, UnfitArg,
 };
 use hbs_schema::fixtures::{digest, name, volts};
-use hbs_schema::{AddressRange, Nanos, Origin, Rating, TimeSpan, Value};
+use hbs_schema::{AddressRange, Nanos, Origin, Rating, TimeSpan, Value, ValueType};
 
 use super::{Case, assert_lines, between};
-use crate::harness::{Hooked, detail, observed};
+use crate::harness::{Asked, Hooked, detail, observed};
+
+/// The std registry with its types changed by `edit`.
+pub fn std_with(edit: impl FnOnce(&mut Vec<DeviceType>)) -> Registry {
+    let product = std_registry();
+    let mut types = product.types().to_vec();
+    edit(&mut types);
+    match Registry::new(types, product.units().clone()) {
+        Ok(registry) => registry,
+        Err(error) => panic!("the changed std types: {error:?}"),
+    }
+}
+
+/// The parameter `param` of the verb `verb` of the std type named `kind`.
+pub fn param_of<'t>(
+    types: &'t mut [DeviceType],
+    kind: &str,
+    verb: &str,
+    param: &str,
+) -> &'t mut Param {
+    let found = types
+        .iter_mut()
+        .filter(|declared| declared.id.name.as_str() == kind)
+        .flat_map(|declared| declared.verbs.iter_mut())
+        .filter(|declared| declared.name.as_str() == verb)
+        .flat_map(|declared| declared.params.iter_mut())
+        .find(|declared| declared.name.as_str() == param);
+    match found {
+        Some(found) => found,
+        None => panic!("the std type {kind} has no {verb} {param}"),
+    }
+}
 
 const FLASH: &str = "\
 uses supply main
@@ -505,4 +540,269 @@ fn allow_unguarded_lets_the_named_call_through() {
         refusal(&run.lines),
         Some(RefusalError::EffectRefused { .. })
     ));
+}
+
+/// Whether the run made a call of `member`.
+fn called(run: &crate::harness::Ran, member: &str) -> bool {
+    run.calls.iter().any(|call| call.member.as_str() == member)
+}
+
+/// F1 of decision 47 (section 16.11 steps 4 and 5, section 3): a plan built against another
+/// declaration of the same type id holds a value of another type than the engine's declaration
+/// gives an `address` or an `image` argument (an integer address, a text image). The guard holds
+/// every value against the engine's declaration, so the call is refused `arg_unfit` with that
+/// value before any region, identity read or call, fail-closed as a limit's `incomparable` is.
+/// Catches: an address or image argument whose value is not an address or a path let past the
+/// region check (an open arm), a type taken from the plan, the identity read or the call made.
+#[test]
+fn an_address_or_image_argument_of_another_type_is_refused() {
+    let write = FLASH.replace(
+        "probe.load image=$dut.image.app",
+        "probe.write32 addr=0x20000000 value=1",
+    );
+    let int_address = std_with(|types| {
+        param_of(types, "debugger", "write32", "addr").value_type = ValueType::Int;
+    });
+    let run = Case::ecu(&[&write]).plan_registry(int_address).run();
+    assert_eq!(
+        refusal(&run.lines),
+        Some(RefusalError::ArgUnfit(vec![UnfitArg {
+            from: "arg:addr".to_owned(),
+            got: LineValue::Known(Value::Int(0x2000_0000)),
+        }]))
+    );
+    assert!(
+        !called(&run, "write32") && !called(&run, "read32"),
+        "{:?}",
+        run.members()
+    );
+    let load = FLASH.replace("image=$dut.image.app", "image='../build/ecu_a/app.elf'");
+    let text_image = std_with(|types| {
+        param_of(types, "debugger", "load", "image").value_type = ValueType::Text;
+    });
+    let run = Case::ecu(&[&load])
+        .images(present())
+        .plan_registry(text_image)
+        .run();
+    assert_eq!(
+        refusal(&run.lines),
+        Some(RefusalError::ArgUnfit(vec![UnfitArg {
+            from: "arg:image".to_owned(),
+            got: LineValue::Known(Value::Text("../build/ecu_a/app.elf".to_owned())),
+        }]))
+    );
+    assert!(
+        !called(&run, "load") && !called(&run, "read32"),
+        "{:?}",
+        run.members()
+    );
+}
+
+/// F10 of decision 47 (section 16.11 step 5): every segment of the image must lie wholly inside
+/// a flash region: an image with one segment inside and one across the region's end is refused
+/// `outside_region` with the segment across, and an image the reader could not read is refused
+/// `image_unavailable` with the cause `unreadable`; neither reads the identity or loads.
+/// Catches: the segments not checked, only the first segment checked, a segment held by its
+/// first address alone, an unreadable image taken as missing or as present.
+#[test]
+fn an_image_across_a_region_or_unreadable_is_refused() {
+    let across = AddressRange {
+        first: 0x080F_F000,
+        last: 0x0810_0FFF,
+    };
+    let present_across = vec![ImageFact {
+        name: name("app"),
+        state: ImageState::Present {
+            digest: digest('a'),
+            segments: vec![
+                AddressRange {
+                    first: 0x0800_0000,
+                    last: 0x0800_0FFF,
+                },
+                across,
+            ],
+        },
+    }];
+    let run = Case::ecu(&[FLASH]).images(present_across).run();
+    assert_eq!(
+        refusal(&run.lines),
+        Some(RefusalError::OutsideRegion(vec![RegionNote {
+            from: "arg:image".to_owned(),
+            range: across,
+        }]))
+    );
+    assert!(
+        !called(&run, "load") && !called(&run, "read32"),
+        "{:?}",
+        run.members()
+    );
+    let unreadable = vec![ImageFact {
+        name: name("app"),
+        state: ImageState::Unreadable {
+            detail: "not an image file".to_owned(),
+        },
+    }];
+    let run = Case::ecu(&[FLASH]).images(unreadable).run();
+    assert_eq!(
+        refusal(&run.lines),
+        Some(RefusalError::ImageUnavailable {
+            from: "arg:image".to_owned(),
+            image: Some(name("app")),
+            cause: ImageCause::Unreadable,
+        })
+    );
+    assert!(!called(&run, "load"), "{:?}", run.members());
+}
+
+/// C5 of decision 47 (section 16.11 "읽기 호출"): a subscription passes the group check as a
+/// call does. The event reading `main.trip` of the group `protection`, which the opened
+/// endpoint did not report, is not subscribed: nothing is asked of the host, its `subscribe`
+/// line has no time, the outcome `not_sent` and the detail `group_not_offered` with the group,
+/// and the line that observes it is inconclusive (observation gap, E2). A `start` of a stream of
+/// a group not reported fails with that detail (H3). Catches: a subscription that skips the
+/// group check, a refused subscription asked for anyway, recorded as another's refusal or not
+/// at all, an observer armed on it.
+#[test]
+fn a_subscription_of_a_group_not_offered_is_not_asked_for() {
+    let text = "\
+uses supply main
+
+test Trip
+  main.set voltage=12V limit=2A
+  main.on
+    within 1 s
+      never main.trip
+  main.off
+";
+    let run = Case::ecu(&[text])
+        .opened(|opened| {
+            if opened.role.as_str() == "main" {
+                opened.groups.clear();
+            }
+        })
+        .run();
+    assert!(
+        run.asked
+            .iter()
+            .all(|asked| !matches!(asked, Asked::Subscribe(..) | Asked::Mark(_))),
+        "{:?}",
+        run.asked
+    );
+    let subscribed: Vec<&SubscribeEvent> = run
+        .lines
+        .iter()
+        .filter_map(|line| match line {
+            EventBody::Subscribe(line) => Some(line),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        subscribed,
+        [&SubscribeEvent {
+            stream: StreamRef(1),
+            role: name("main"),
+            reading: name("trip"),
+            t: None,
+            clock: None,
+            outcome: LineOutcome::NotSent,
+            detail: Some(detail("group_not_offered", Some("protection"))),
+        }]
+    );
+    let lines: Vec<String> = run.lines.iter().map(super::describe).collect();
+    assert!(
+        lines.iter().any(|line| line
+            .starts_with("verdict never file/test:1 inconclusive:observation_gap [0,1000]")),
+        "{lines:#?}"
+    );
+    let started = "uses supply main\n\ntest Telemetry\n  start main.telemetry as t\n  stop t\n";
+    let run = Case::ecu(&[started])
+        .dut(|dut| {
+            for role in &mut dut.roles {
+                if role.name.as_str() == "main" {
+                    role.needs.push(name("telemetry"));
+                }
+            }
+        })
+        .run();
+    let lines: Vec<String> = run.lines.iter().map(super::describe).collect();
+    let part = between(&lines, "subscribe s1", "resource stop");
+    assert_lines(
+        &part,
+        &[
+            "subscribe s1 main.telemetry not_sent",
+            "resource start t failed file/test:1",
+            "resource stop t not_started file/test:1",
+        ],
+    );
+    let resource = run.lines.iter().find_map(|line| match line {
+        EventBody::Resource(line) => line.detail.clone(),
+        _ => None,
+    });
+    assert_eq!(
+        resource,
+        Some(detail("group_not_offered", Some("telemetry")))
+    );
+    assert!(
+        run.asked
+            .iter()
+            .all(|asked| !matches!(asked, Asked::Subscribe(..))),
+        "{:?}",
+        run.asked
+    );
+}
+
+/// C4 of decision 47 (section 16.9): when a part the run runs holds a `destructive` call, the
+/// roles the profile's `[identify]` conditions read are opened, also one only a test the
+/// selection leaves out uses, and the identity is read on it before that call. A run that
+/// holds no destructive call does not open them for the identity. Catches: roles to open that
+/// leave the identity's role closed (its read then names a role the run did not open), identity
+/// roles opened for a run without a destructive call.
+#[test]
+fn a_destructive_call_opens_the_roles_its_identity_reads() {
+    let text = "\
+uses relay ign
+uses debugger probe
+uses supply main
+
+test Flash
+  probe.write32 addr=0x08000000 value=1
+
+test Relay
+  ign.close
+
+test Power
+  main.off
+";
+    let identify = |dut: &mut hbs_bench::DutProfile| {
+        dut.identify = vec![match hbs_script::parse_condition("ign.state == open") {
+            Ok(condition) => condition,
+            Err(error) => panic!("the condition: {error:?}"),
+        }];
+    };
+    let flash = Case::ecu(&[text]).dut(identify).selected(vec![0]);
+    assert_eq!(
+        roles_to_open(&flash.plan(), &flash.registry, &flash.dut),
+        Ok(vec![name("ign"), name("probe")])
+    );
+    let power = Case::ecu(&[text]).dut(identify).selected(vec![2]);
+    assert_eq!(
+        roles_to_open(&power.plan(), &power.registry, &power.dut),
+        Ok(vec![name("main")])
+    );
+    let state = |now| CallReply::Done {
+        values: vec![observed(
+            "state",
+            Value::Word(name("open")),
+            Origin::Measured,
+            now,
+        )],
+    };
+    let lines = flash.hook(answer_read("state", state)).lines();
+    let part = between(&lines, "read ign.state", "action probe.write32");
+    assert_eq!(part.len(), 2, "{lines:#?}");
+    assert_eq!(part[0], "read ign.state identity @0 state=open done");
+    assert!(
+        part[1].starts_with("action probe.write32(addr=0x8000000,value=1) file/test:1 "),
+        "{lines:#?}"
+    );
 }

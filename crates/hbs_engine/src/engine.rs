@@ -25,6 +25,15 @@ pub enum EngineError {
     /// section 3 rule 4). The guard lets no call through that the declaration does not
     /// describe.
     ContextMismatch { role: Name },
+    /// The plan fits the declarations, and the member `member` of the role `role` is one this
+    /// version of the engine does not run, for `cause` (description document, section 3). It is
+    /// a stated limit of this engine, not a stage stub: the declaration is honest and the run
+    /// cannot honour it, so the engine is not made and nothing is called.
+    Unsupported {
+        role: Name,
+        member: Name,
+        cause: UnsupportedCause,
+    },
     /// The input does not answer the effect that is outstanding, or the plan holds a form of
     /// contract 25 this version does not know (a later variant of one of its non-exhaustive
     /// enumerations, which names no role: description document, section 16.2). `detail` is a
@@ -32,6 +41,16 @@ pub enum EngineError {
     UnexpectedInput { detail: String },
     /// The engine already finished the run.
     AlreadyFinished,
+}
+
+/// Why the engine does not run a member a plan's role declares ([`EngineError::Unsupported`]).
+/// Not `#[non_exhaustive]`, as `EngineError` (C-5): the host's words follow every cause.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnsupportedCause {
+    /// The role's safe verb declares a required parameter. The engine calls it without
+    /// arguments: to release what a scope holds (H2) and from the safe plan it stores (section
+    /// 16.12), so it has no value to give that parameter and gives none (decision 47's C10).
+    SafeVerbParams,
 }
 
 /// One run of one runnable plan.
@@ -91,12 +110,20 @@ impl Engine {
     }
 }
 
-/// The roles a run of `plan` opens, in plan order (description document, section 16.9): every
-/// role of the plan but one that only parts of the plan the run does not run use (tests the
-/// selection left out, the file `setup` and `teardown` of a file without a chosen test or whose
-/// chosen tests are all skipped). A role no line uses is opened, as stage 1 opens it. The host
-/// opens exactly these, in this order, and [`Input::Started`] names them; the end safing safes
-/// the roles that were opened.
-pub fn roles_to_open(plan: &RunnablePlan) -> Result<Vec<Name>, EngineError> {
-    Ok(fit::open_roles(plan))
+/// The roles a run of `plan` with these declarations opens, in plan order (description
+/// document, section 16.9): every role of the plan but one that only parts of the plan the run
+/// does not run use (tests the selection left out, the file `setup` and `teardown` of a file
+/// without a chosen test or whose chosen tests are all skipped), and, when a part the run runs
+/// holds a `destructive` call, every role an `[identify]` condition of `dut` reads. A role no
+/// line uses is opened, as stage 1 opens it. The host opens exactly these, in this order, and
+/// [`Input::Started`] names them; the end safing safes the roles that were opened.
+///
+/// The list needs what [`Engine::new`] fits: a plan it does not take is answered with the same
+/// error, before anything is opened.
+pub fn roles_to_open(
+    plan: &RunnablePlan,
+    registry: &Registry,
+    dut: &DutProfile,
+) -> Result<Vec<Name>, EngineError> {
+    fit::fit(plan, registry, dut).map(|fitted| fitted.open)
 }

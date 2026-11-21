@@ -28,7 +28,7 @@ mod value;
 mod walk;
 
 pub use call::{CallCause, CallKind, CallParts, CallSerial};
-pub use engine::{Engine, EngineError, roles_to_open};
+pub use engine::{Engine, EngineError, UnsupportedCause, roles_to_open};
 pub use guard::CheckedCall;
 pub use port::{
     CallReply, Effect, ExchangeOutcome, Input, ItemIn, Observed, OpenedRole, Outstanding, RunEnd,

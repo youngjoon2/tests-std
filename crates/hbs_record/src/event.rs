@@ -621,12 +621,27 @@ pub enum RefusalError {
         check: u32,
         cause: IdentityCause,
     },
+    /// Arguments whose value is not one their parameter declares (`hbs_engine.md` 16.11, step
+    /// 4): not of the declared type, or outside the declared range (both ends inside). One
+    /// entry per such argument, in argument order. The guard holds every value it sends so: a
+    /// name the run fills (`let`) has its value only at run time, and a plan built against
+    /// other declarations may hold any value.
+    ArgUnfit(Vec<UnfitArg>),
+}
+
+/// One argument whose value its parameter does not declare.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnfitArg {
+    /// `arg:<name>`.
+    pub from: String,
+    /// The value as the call held it.
+    pub got: LineValue,
 }
 
 impl RefusalError {
     /// The spelling of the refusal: `limit_refused`, `limit_unbound`,
     /// `precondition_unverified`, `effect_refused`, `group_not_offered`, `outside_region`,
-    /// `image_unavailable`, `identity_mismatch`, `identity_unverified`.
+    /// `image_unavailable`, `identity_mismatch`, `identity_unverified`, `arg_unfit`.
     pub fn as_str(&self) -> &'static str {
         match self {
             RefusalError::LimitRefused(_) => "limit_refused",
@@ -638,6 +653,7 @@ impl RefusalError {
             RefusalError::ImageUnavailable { .. } => "image_unavailable",
             RefusalError::IdentityMismatch(_) => "identity_mismatch",
             RefusalError::IdentityUnverified { .. } => "identity_unverified",
+            RefusalError::ArgUnfit(_) => "arg_unfit",
         }
     }
 }

@@ -26,7 +26,7 @@ pub use event::{
     Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote, ResourceEvent, ResourceOp,
     ResourceOutcome, RoleRef, RunSelection, SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent,
     SafePlanLine, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent, Tool,
-    UnboundNote, VerdictEvent, VerdictNote, WaitEvent,
+    UnboundNote, UnfitArg, VerdictEvent, VerdictNote, WaitEvent,
 };
 pub use fold::{
     EndStateResult, ExitCode, FileResult, FoldError, LineResult, MAX_SCOPE_DEPTH, RunResult,

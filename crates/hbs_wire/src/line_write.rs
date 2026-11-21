@@ -476,8 +476,8 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// `error` and, by the error, the member it carries: `refusal`, `precondition`, `group`,
-    /// `region`, `image` or `identity` (`hbs_record.md` 4.2, 18.1).
+    /// `error` and, by the error, the member it carries: `refusal` (also of `arg_unfit`),
+    /// `precondition`, `group`, `region`, `image` or `identity` (`hbs_record.md` 4.2, 18.1).
     fn refusal(&self, out: &mut Object<'_>, refusal: &RefusalError) -> Result<(), WireError> {
         out.string("error", refusal.as_str());
         match refusal {
@@ -551,6 +551,19 @@ impl Writer<'_> {
                 out.string("cause", cause.as_str());
                 Ok(())
             }),
+            RefusalError::ArgUnfit(entries) => {
+                if entries.is_empty() {
+                    return Err(unencodable("arg_unfit without an entry"));
+                }
+                out.array("refusal", |items| {
+                    entries.iter().try_for_each(|entry| {
+                        items.object(|out| {
+                            out.string("from", &entry.from);
+                            out.object("got", |out| self.line_value(out, &entry.got))
+                        })
+                    })
+                })
+            }
             _ => Err(unencodable("a refusal this version does not know")),
         }
     }

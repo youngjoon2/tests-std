@@ -17,7 +17,7 @@ use hbs_record::fixtures::{TEXT_RUN_DEMO_FAN_LIMIT, TEXT_RUN_LIMIT_STATIC, TEXT_
 use hbs_record::{
     ActionOutcome, Event, EventBody, FaultKind, IdentityCause, IdentityNote, ImageCause, PackUnit,
     PreconditionCause, PreflightRefusal, ReadCause, RefusalError, RefusedAbout, RefusedPlace,
-    RegionNote, SafeNothing,
+    RegionNote, SafeNothing, UnfitArg,
 };
 use hbs_schema::fixtures::{decimal, digest, name, type_name};
 use hbs_schema::{AddressRange, Digest, EffectClass, UnitDecl, UnitTable, Value};
@@ -295,6 +295,21 @@ fn every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back(
             },
             r#""error":"precondition_unverified","precondition":{"reading":"setpoint","cause":"read_refused"}"#.to_owned(),
         ),
+        // Decision 47's C9 (package S2-N14's fix round): each argument whose value its
+        // parameter does not declare, in argument order, with the value as the call held it.
+        (
+            RefusalError::ArgUnfit(vec![
+                UnfitArg {
+                    from: "arg:addr".to_owned(),
+                    got: Value::Int(536_870_912).into(),
+                },
+                UnfitArg {
+                    from: "arg:image".to_owned(),
+                    got: Value::Text("app.elf".to_owned()).into(),
+                },
+            ]),
+            r#""error":"arg_unfit","refusal":[{"from":"arg:addr","got":{"value":"536870912","as":"int"}},{"from":"arg:image","got":{"value":"app.elf","as":"text"}}]"#.to_owned(),
+        ),
     ];
     for (refusal, members) in cases {
         both_ways(
@@ -303,10 +318,13 @@ fn every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back(
             &line(&members),
         );
     }
-    // An `outside_region` without an entry says nothing and is not written.
+    // An `outside_region` or an `arg_unfit` without an entry says nothing and is not written.
     assert!(refused_to_write(&refused_action(
         RefusalError::OutsideRegion(Vec::new())
     )));
+    assert!(refused_to_write(&refused_action(RefusalError::ArgUnfit(
+        Vec::new()
+    ))));
     // A member another error carries is the wrong one; an address that is no address value
     // is no address.
     for (members, error) in [
@@ -347,6 +365,18 @@ fn every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back(
         (
             r#""error":"group_not_offered""#,
             WireError::Missing { field: "group" },
+        ),
+        (
+            r#""error":"arg_unfit","refusal":[]"#,
+            WireError::WrongType { field: "refusal" },
+        ),
+        (
+            r#""error":"arg_unfit","region":[{"from":"arg:addr","first":{"value":"5","as":"address"},"last":{"value":"5","as":"address"}}]"#,
+            WireError::WrongType { field: "region" },
+        ),
+        (
+            r#""error":"arg_unfit","refusal":[{"from":"arg:addr"}]"#,
+            WireError::Missing { field: "got" },
         ),
     ] {
         assert_eq!(

@@ -16,7 +16,7 @@ use hbs_record::{
     ReadEvent, ReadValue, RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic,
     RefusedPlace, RegionNote, ResourceEvent, ResourceOp, ResourceOutcome, RunSelection,
     SafeNothing, SafePlanEvent, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent,
-    UnboundNote, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
+    UnboundNote, UnfitArg, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     AddressRange, EffectClass, Layer, Name, Nanos, Origin, ScopeSeg, Severity, SkipReason, Source,
@@ -299,7 +299,7 @@ fn line_note(g: &mut Gen) -> LineLimitNote {
 
 /// A refusal of any kind this version writes, each with at least one entry where it lists them.
 fn any_refusal(g: &mut Gen) -> RefusalError {
-    match g.below(9) {
+    match g.below(10) {
         0 => {
             let mut entries = g.list(3, |g| match g.below(3) {
                 0 => LimitRefusal::AboveMax(line_note(g)),
@@ -367,6 +367,17 @@ fn any_refusal(g: &mut Gen) -> RefusalError {
             expected: g.list(2, Gen::line_value),
             got: g.line_value(),
         })),
+        8 => {
+            let mut entries = g.list(2, |g| UnfitArg {
+                from: g.text(),
+                got: g.line_value(),
+            });
+            entries.push(UnfitArg {
+                from: g.text(),
+                got: g.line_value(),
+            });
+            RefusalError::ArgUnfit(entries)
+        }
         _ => RefusalError::IdentityUnverified {
             check: g.u32(),
             cause: g.pick(&[

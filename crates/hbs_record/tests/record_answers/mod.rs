@@ -6,7 +6,7 @@
 use hbs_record::{
     ActionOutcome, EventBody, ExitCode, FaultKind, IdentityCause, IdentityNote, ImageCause,
     LineOutcome, PreconditionCause, PreflightRefusal, ReadCause, RefusalError, RefusalStage,
-    Refused, RefusedPlace, RegionNote, SafeNothing, SafePlanEvent, exit_code, fold,
+    Refused, RefusedPlace, RegionNote, SafeNothing, SafePlanEvent, UnfitArg, exit_code, fold,
 };
 use hbs_schema::fixtures::name;
 use hbs_schema::{AddressRange, Value, Verdict};
@@ -66,6 +66,37 @@ fn each_added_refusal_has_its_own_spelling() {
     );
     let mut every: Vec<&str> = refusals().iter().map(RefusalError::as_str).collect();
     every.extend(spelled);
+    let count = every.len();
+    every.sort_unstable();
+    every.dedup();
+    assert_eq!(every.len(), count, "two refusals share a spelling");
+}
+
+/// The refusal of an address argument whose value is an integer.
+fn unfit_argument() -> RefusalError {
+    RefusalError::ArgUnfit(vec![UnfitArg {
+        from: "arg:addr".to_owned(),
+        got: Value::Int(5).into(),
+    }])
+}
+
+/// The refusal decision 47's C9 added (`arg_unfit`, package S2-N14's fix round: an argument
+/// whose value is not of its parameter's declared type or is outside its range) has its own
+/// spelling, shared with no refusal before it.
+/// Catches: the new refusal spelled like another one, a spelling that drifts from the table of
+/// `hbs_record.md` 4.3.
+#[test]
+fn the_refusal_of_an_unfit_argument_has_its_own_spelling() {
+    let unfit = unfit_argument();
+    assert_eq!(unfit.as_str(), "arg_unfit");
+    let (stage_one, added) = (refusals(), added_refusals());
+    let mut every: Vec<&str> = stage_one
+        .iter()
+        .chain(&added)
+        .map(RefusalError::as_str)
+        .collect();
+    assert!(!every.contains(&unfit.as_str()));
+    every.push(unfit.as_str());
     let count = every.len();
     every.sort_unstable();
     every.dedup();
@@ -241,13 +272,14 @@ fn the_identity_read_and_a_refused_read_fold_as_reads_of_their_test() {
     assert!(passed.lines.len() == 1 && read_refused.lines.is_empty());
 }
 
-/// An action refused with a refusal row j0 added folds as every refused action: the test is
-/// an error and the run exits 2. The fold reads the outcome, not the kind of the refusal.
+/// An action refused with a refusal row j0 added, or with the `arg_unfit` of decision 47,
+/// folds as every refused action: the test is an error and the run exits 2. The fold reads the
+/// outcome, not the kind of the refusal.
 /// Catches: a fold that passes a test whose call the guard refused, or that refuses a record
 /// for the kind of its refusal.
 #[test]
 fn an_action_refused_by_a_check_of_stage_2_is_an_error_of_its_test() {
-    for refusal in added_refusals() {
+    for refusal in added_refusals().into_iter().chain([unfit_argument()]) {
         let lines = record(vec![
             enter(1),
             act(in_body(1, 2), ActionOutcome::Refused(refusal.clone())),

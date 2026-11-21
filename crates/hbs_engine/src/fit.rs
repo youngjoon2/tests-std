@@ -30,13 +30,13 @@ use hbs_plan::{
 use hbs_schema::{EffectClass, Name, UnitTable, Value};
 use hbs_script::{Condition, ConditionTest, Operand};
 
-use crate::engine::EngineError;
+use crate::engine::{EngineError, UnsupportedCause};
 use crate::guard::IdentityCheck;
 use crate::value::{self, bind, bind_test};
 
 /// What the fit found: per role of the plan (plan order) its type and safe state, the bound
 /// conditions of `[identify]` (empty when the plan has no `destructive` call or the profile no
-/// `[identify]`), and the roles the run opens.
+/// `[identify]`), and the roles the run opens ([`crate::roles_to_open`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Fitted {
     pub(crate) roles: Vec<RoleFit>,
@@ -97,7 +97,9 @@ impl Use<'_> {
 /// first line that observes an event reading where the design does not let it, then for the
 /// first role, in plan order, with a problem (a line that observes a derived reading among
 /// them), then for the first line, in plan order, that names a role the plan does not bind,
-/// then for the first `[identify]` condition that does not bind.
+/// then for the first `[identify]` condition that does not bind. Last what this engine does not
+/// run: `Unsupported` for the first role, in plan order, whose safe verb declares a required
+/// parameter.
 pub(crate) fn fit(
     runnable: &RunnablePlan,
     registry: &Registry,
@@ -123,17 +125,19 @@ pub(crate) fn fit(
             return Err(mismatch(role));
         }
     }
-    let destructive = uses.iter().any(|used| match used {
-        Use::Invoke(invoke) => roles.iter().any(|role| {
+    let destructive = |invoke: &hbs_plan::Invoke| {
+        roles.iter().any(|role| {
             role.role == invoke.role
                 && registry.types().get(role.kind).is_some_and(|kind| {
                     kind.effect_of(&invoke.verb, role.position.as_ref())
                         == Some(EffectClass::Destructive)
                 })
-        }),
-        _ => false,
-    });
-    let identify = if destructive {
+        })
+    };
+    let identify = if uses
+        .iter()
+        .any(|used| matches!(used, Use::Invoke(invoke) if destructive(invoke)))
+    {
         dut.identify
             .iter()
             .map(|condition| bind_identity(condition, plan, &roles, registry))
@@ -141,10 +145,36 @@ pub(crate) fn fit(
     } else {
         Vec::new()
     };
+    if let Some((role, verb)) = safe_with_params(&roles, registry) {
+        return Err(EngineError::Unsupported {
+            role: role.clone(),
+            member: verb.clone(),
+            cause: UnsupportedCause::SafeVerbParams,
+        });
+    }
+    let open = open_roles(runnable, dut, &destructive);
     Ok(Fitted {
         roles,
         identify,
-        open: open_roles(runnable),
+        open,
+    })
+}
+
+/// The first role, in plan order, whose safe verb declares a required parameter, with that
+/// verb (decision 47's C10). The engine calls a safe verb without arguments (the releases of
+/// H2, the safe plan it stores), so it has no value for such a parameter and does not run the
+/// plan.
+fn safe_with_params<'r>(roles: &'r [RoleFit], registry: &Registry) -> Option<(&'r Name, &'r Name)> {
+    roles.iter().find_map(|role| {
+        let SafeFit::Reach { verb, .. } = &role.safe else {
+            return None;
+        };
+        let declared = registry.types().get(role.kind)?.verb(verb)?;
+        declared
+            .params
+            .iter()
+            .any(|param| param.required)
+            .then_some((&role.role, verb))
     })
 }
 
@@ -633,12 +663,25 @@ fn test_uses<'p>(test: &'p hbs_plan::PlanTest, out: &mut Vec<Use<'p>>) {
 /// The roles a run of `plan` opens, in plan order (section 16.9): every role a part of the plan
 /// the run runs uses, and every role no line uses. The parts a run does not run are the tests
 /// the selection left out and the file `setup` and `teardown` of a file with no selected test
-/// or whose selected tests are all skipped.
-pub(crate) fn open_roles(runnable: &RunnablePlan) -> Vec<Name> {
+/// or whose selected tests are all skipped. When a part the run runs holds a call `destructive`
+/// says is destructive, the roles the profile's `[identify]` conditions read are used too: the
+/// guard reads them before that call (section 16.11 step 7, decision 47's C4).
+fn open_roles(
+    runnable: &RunnablePlan,
+    dut: &DutProfile,
+    destructive: &dyn Fn(&hbs_plan::Invoke) -> bool,
+) -> Vec<Name> {
     let plan = runnable.plan();
     let selected = runnable.selected();
     let mut run = Vec::new();
     let mut every = Vec::new();
+    let mut identify = false;
+    let mut runs = |used: &[Use<'_>], run: &mut Vec<Name>| {
+        identify |= used
+            .iter()
+            .any(|used| matches!(used, Use::Invoke(invoke) if destructive(invoke)));
+        run.extend(used.iter().filter_map(Use::role).cloned());
+    };
     for scope in plan.scopes() {
         let chosen: Vec<usize> = scope
             .tests
@@ -655,7 +698,7 @@ pub(crate) fn open_roles(runnable: &RunnablePlan) -> Vec<Name> {
         node_uses(&scope.setup, &mut scope_uses);
         node_uses(&scope.teardown, &mut scope_uses);
         if runs_scope {
-            run.extend(scope_uses.iter().filter_map(Use::role).cloned());
+            runs(&scope_uses, &mut run);
         }
         every.extend(scope_uses.iter().filter_map(Use::role).cloned());
         for index in scope.tests.clone() {
@@ -665,10 +708,20 @@ pub(crate) fn open_roles(runnable: &RunnablePlan) -> Vec<Name> {
             let mut test_used = Vec::new();
             test_uses(test, &mut test_used);
             if chosen.contains(&index) {
-                run.extend(test_used.iter().filter_map(Use::role).cloned());
+                runs(&test_used, &mut run);
             }
             every.extend(test_used.iter().filter_map(Use::role).cloned());
         }
+    }
+    if identify {
+        run.extend(
+            dut.identify
+                .iter()
+                .filter_map(|condition| match &condition.left {
+                    Operand::Reading { role, .. } => Some(role.value.clone()),
+                    _ => None,
+                }),
+        );
     }
     plan.roles()
         .iter()

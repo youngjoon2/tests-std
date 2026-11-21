@@ -10,7 +10,7 @@ use hbs_record::{
     RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote,
     ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection, SafeChannelLine, SafeEvent,
     SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent, StreamItemLine, StreamRef,
-    SubscribeEvent, Tool, UnboundNote, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
+    SubscribeEvent, Tool, UnboundNote, UnfitArg, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     AddressRange, ClockName, Decimal, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin,
@@ -751,7 +751,7 @@ impl Reader<'_> {
     fn refusal(&self, fields: &mut Fields<'_, '_>) -> Result<RefusalError, WireError> {
         let error = fields.string("error")?;
         let carries: &[&'static str] = match error.as_str() {
-            "limit_refused" | "limit_unbound" => &["refusal"],
+            "limit_refused" | "limit_unbound" | "arg_unfit" => &["refusal"],
             "precondition_unverified" => &["precondition"],
             "effect_refused" => &["detail"],
             "group_not_offered" => &["group"],
@@ -781,6 +781,16 @@ impl Reader<'_> {
                     })
                 })?;
                 Ok(RefusalError::LimitUnbound(notes))
+            }
+            "arg_unfit" => {
+                let node = required(fields, "refusal")?;
+                let entries = fields.each(node, "refusal", &mut |fields| {
+                    Ok(UnfitArg {
+                        from: fields.string("from")?,
+                        got: fields.object("got", |fields| self.line_value(fields))?,
+                    })
+                })?;
+                Ok(RefusalError::ArgUnfit(entries))
             }
             "precondition_unverified" => {
                 let node = required(fields, "precondition")?;

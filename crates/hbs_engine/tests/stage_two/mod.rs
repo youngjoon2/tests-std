@@ -18,6 +18,7 @@ mod properties;
 mod runs;
 mod scenarios;
 mod scopes;
+mod slots;
 mod streams;
 
 use std::sync::Arc;
@@ -102,16 +103,17 @@ pub fn runnable(texts: &[&str], registry: &Registry, dut: &DutProfile) -> Runnab
     }
 }
 
-/// The roles a run of `plan` opens, as the twins report them: channel `1` for a type with
-/// channels, the endpoint id `twin` otherwise (section 16.12), the groups and ratings the twin
-/// declares, changed by `edit`.
+/// The roles a run of `plan` with these declarations opens, as the twins report them: channel
+/// `1` for a type with channels, the endpoint id `twin` otherwise (section 16.12), the groups
+/// and ratings the twin declares, changed by `edit`.
 pub fn started_for(
     port: &Twin,
     plan: &RunnablePlan,
     registry: &Registry,
+    dut: &DutProfile,
     edit: &mut dyn FnMut(&mut OpenedRole),
 ) -> Input {
-    let roles = match roles_to_open(plan) {
+    let roles = match roles_to_open(plan, registry, dut) {
         Ok(roles) => roles,
         Err(error) => panic!("the roles of the plan: {error:?}"),
     };
@@ -158,6 +160,9 @@ pub struct Case {
     pub images: Vec<ImageFact>,
     /// The profile the engine is given when it is not the one the plan was built against.
     engine_dut: Option<DutProfile>,
+    /// The registry the engine and the twins are given when it is not the one the plan was
+    /// built against.
+    engine_registry: Option<Registry>,
     hook: Option<CallHook>,
     subscribe: Option<SubscribeHook>,
     mark: Option<MarkHook>,
@@ -176,6 +181,7 @@ impl Case {
             selected: None,
             images: Vec::new(),
             engine_dut: None,
+            engine_registry: None,
             hook: None,
             subscribe: None,
             mark: None,
@@ -195,6 +201,13 @@ impl Case {
         let mut dut = self.dut.clone();
         edit(&mut dut);
         self.engine_dut = Some(dut);
+        self
+    }
+
+    /// Builds the plan against `registry` and gives the engine and the twins the case's own
+    /// (the guard holds the values the plan gives against the engine's declarations).
+    pub fn plan_registry(mut self, registry: Registry) -> Case {
+        self.engine_registry = Some(std::mem::replace(&mut self.registry, registry));
         self
     }
 
@@ -260,14 +273,18 @@ impl Case {
     pub fn run_probed(mut self, mut probe: impl FnMut(&Asked, Nanos) -> Vec<Input>) -> Ran {
         let plan = self.plan();
         let dut = self.engine_dut.clone().unwrap_or_else(|| self.dut.clone());
-        let mut engine = match new(plan.clone(), self.registry.clone(), dut) {
+        let registry = self
+            .engine_registry
+            .clone()
+            .unwrap_or_else(|| self.registry.clone());
+        let mut engine = match new(plan.clone(), registry.clone(), dut.clone()) {
             Ok(engine) => engine,
             Err(error) => panic!("the engine does not take the case: {error:?}"),
         };
-        let mut port = Twin::new(&self.registry, &self.dut, Some(&self.model));
+        let mut port = Twin::new(&registry, &self.dut, Some(&self.model));
         let started = match self.opened.as_mut() {
-            Some(edit) => started_for(&port, &plan, &self.registry, edit.as_mut()),
-            None => started_for(&port, &plan, &self.registry, &mut |_| {}),
+            Some(edit) => started_for(&port, &plan, &registry, &dut, edit.as_mut()),
+            None => started_for(&port, &plan, &registry, &dut, &mut |_| {}),
         };
         if let Some(mut hook) = self.hook.take() {
             port = port.on_call(move |call, now| hook(call, now));
@@ -683,7 +700,7 @@ fn barriers_and_stream_messages_nobody_asked_for_are_unexpected_and_change_nothi
         Err(EngineError::UnexpectedInput { .. })
     ));
     let mut port = Twin::new(&case.registry, &case.dut, Some(&case.model));
-    let mut input = started_for(&port, &plan, &case.registry, &mut |_| {});
+    let mut input = started_for(&port, &plan, &case.registry, &case.dut, &mut |_| {});
     let mut lines = Vec::new();
     let mut now = Nanos(0);
     loop {
@@ -743,7 +760,7 @@ fn an_open_that_reports_ratings_or_groups_is_taken() {
         Err(error) => panic!("{error:?}"),
     };
     let port = Twin::new(&case.registry, &case.dut, Some(&case.model));
-    let started = started_for(&port, &plan, &case.registry, &mut |_| {});
+    let started = started_for(&port, &plan, &case.registry, &case.dut, &mut |_| {});
     let Input::Started { opened, .. } = &started else {
         panic!("Started");
     };
@@ -770,8 +787,9 @@ fn an_open_that_reports_ratings_or_groups_is_taken() {
 fn a_selection_runs_the_selected_tests_and_opens_their_roles() {
     let first = "uses supply main\n\nsetup\n  main.set voltage=12V limit=2A\n\ntest One\n  expect main.output == off\n";
     let second = "uses relay ign\nuses console uart\n\nsetup\n  ign.close\n\nteardown\n  ign.open\n\ntest Two\n  expect ign.state == closed\n\ntest Three\n  expect uart.state == open\n";
+    let opens = |case: &Case, plan: &RunnablePlan| roles_to_open(plan, &case.registry, &case.dut);
     let case = Case::ecu(&[first, second]).selected(vec![0]);
-    assert_eq!(roles_to_open(&case.plan()), Ok(vec![name("main")]));
+    assert_eq!(opens(&case, &case.plan()), Ok(vec![name("main")]));
     let lines = case.lines();
     assert!(
         lines
@@ -781,7 +799,7 @@ fn a_selection_runs_the_selected_tests_and_opens_their_roles() {
     );
     let case = Case::ecu(&[first, second]).selected(vec![0, 1]);
     assert_eq!(
-        roles_to_open(&case.plan()),
+        opens(&case, &case.plan()),
         Ok(vec![name("main"), name("ign")])
     );
     let lines = case.lines();
@@ -798,12 +816,13 @@ fn a_selection_runs_the_selected_tests_and_opens_their_roles() {
         "{lines:#?}"
     );
     let pair = runnable_pair();
+    let ecu = Case::ecu(&[]);
     assert_eq!(
-        roles_to_open(&pair),
+        opens(&ecu, &pair),
         Ok(vec![name("main"), name("ign"), name("uart")])
     );
     let Ok(tagged) = pair.with_selected(vec![0, 1]) else {
         panic!("the selection of pair");
     };
-    assert_eq!(roles_to_open(&tagged), Ok(vec![name("main"), name("ign")]));
+    assert_eq!(opens(&ecu, &tagged), Ok(vec![name("main"), name("ign")]));
 }

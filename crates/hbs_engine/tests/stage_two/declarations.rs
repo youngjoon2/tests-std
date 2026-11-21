@@ -2,14 +2,17 @@
 //! document, sections 16.5 L5, 16.11 step 1 and 16.12), on the twins of `ecu_a`: the "not
 //! known" word of a field (a window line, a check, the confirm read: `confirm_not_known`), the
 //! declared `safe_order` (`safe_order_declared`, `safe_order_partial`), a position that sends
-//! nothing (`position_sends_nothing`), and the effect of a verb by the role's safe side. The
+//! nothing (`position_sends_nothing`), the effect of a verb by the role's safe side, and a safe
+//! verb with a required parameter, which this engine does not run (decision 47's C10). The
 //! state pairs are `release_*` (`scopes`), `[identify]` and `allow_unguarded` are in `guard`.
 
-use hbs_engine::{CallReply, Input};
-use hbs_schema::fixtures::name;
-use hbs_schema::{EffectClass, Nanos, Origin, TimeSpan, Value};
+use hbs_bench::fixtures::dut_ecu_a;
+use hbs_catalog::Param;
+use hbs_engine::{CallReply, EngineError, Input, UnsupportedCause, roles_to_open};
+use hbs_schema::fixtures::{name, seconds};
+use hbs_schema::{Dimension, EffectClass, Nanos, Origin, TimeSpan, Value, ValueType};
 
-use super::{Case, assert_lines, between};
+use super::{Case, answer, assert_lines, between, runnable};
 use crate::harness::{Hooked, observed};
 
 /// Every answer of `main.output` at or after `from` is the word `word`.
@@ -210,4 +213,54 @@ fn the_effect_of_a_verb_by_safe_side_is_the_roles() {
     let lines: Vec<String> = run.lines.iter().map(super::describe).collect();
     let part = between(&lines, "action main.on", "action ign.close");
     assert_eq!(part.len(), 2, "{lines:#?}");
+}
+
+/// C10 of decision 47 (section 3): the engine calls a role's safe verb without arguments (the
+/// releases of H2, the safe plan it stores), so a type whose safe verb declares a required
+/// parameter is one it does not run: `Engine::new` and `roles_to_open` answer `Unsupported` with
+/// the role and the verb, before anything is opened. A parameter with a default is not
+/// required, and such a plan runs. Catches: a safe verb left to be called without its required
+/// argument, an answer that names no declaration (`ContextMismatch`, an internal fault), a
+/// parameter with a default taken for a required one.
+#[test]
+fn a_safe_verb_with_a_required_parameter_is_not_run() {
+    let text = "uses supply main\n\ntest Plain\n  expect main.output == off\n";
+    let off_with = |required: bool| {
+        super::guard::std_with(|types| {
+            let off = types
+                .iter_mut()
+                .filter(|declared| declared.id.name.as_str() == "supply")
+                .flat_map(|declared| declared.verbs.iter_mut())
+                .find(|verb| verb.name.as_str() == "off");
+            let Some(off) = off else {
+                panic!("the std supply has no off");
+            };
+            off.params.push(Param {
+                name: name("ramp"),
+                value_type: ValueType::Quantity(Dimension::Duration),
+                limit: None,
+                required,
+                default: (!required).then(|| Value::Quantity(seconds(1, 0))),
+                primary: false,
+                range: None,
+                filter: None,
+                help: None,
+            });
+        })
+    };
+    let unsupported = EngineError::Unsupported {
+        role: name("main"),
+        member: name("off"),
+        cause: UnsupportedCause::SafeVerbParams,
+    };
+    let registry = off_with(true);
+    let plan = runnable(&[text], &registry, &dut_ecu_a());
+    assert_eq!(
+        roles_to_open(&plan, &registry, &dut_ecu_a()),
+        Err(unsupported.clone())
+    );
+    assert_eq!(answer(plan, registry, dut_ecu_a()), Err(unsupported));
+    let registry = off_with(false);
+    let plan = runnable(&[text], &registry, &dut_ecu_a());
+    assert_eq!(answer(plan, registry, dut_ecu_a()), Ok(()));
 }

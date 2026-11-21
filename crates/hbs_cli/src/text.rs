@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
-use hbs_engine::EngineError;
+use hbs_engine::{EngineError, UnsupportedCause};
 use hbs_files::InputError;
 use hbs_record::{FoldError, MAX_SCOPE_DEPTH};
 use hbs_run_store::StoreError;
@@ -234,6 +234,22 @@ pub(crate) fn engine(error: &EngineError) -> String {
             "hbs: 내부 결함: 계획의 역할 {}이 선언과 맞지 않는다",
             role.as_str()
         ),
+        EngineError::Unsupported {
+            role,
+            member,
+            cause,
+        } => {
+            let why = match cause {
+                UnsupportedCause::SafeVerbParams => {
+                    "이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다"
+                }
+            };
+            format!(
+                "hbs: 쓸 수 없음({}.{}: {why})",
+                role.as_str(),
+                member.as_str()
+            )
+        }
         EngineError::UnexpectedInput { detail } => {
             format!("hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: {detail}")
         }
@@ -674,6 +690,14 @@ mod tests {
                 role: Name::new("main").unwrap()
             }),
             "hbs: 내부 결함: 계획의 역할 main이 선언과 맞지 않는다"
+        );
+        assert_eq!(
+            engine(&EngineError::Unsupported {
+                role: Name::new("main").unwrap(),
+                member: Name::new("off").unwrap(),
+                cause: UnsupportedCause::SafeVerbParams,
+            }),
+            "hbs: 쓸 수 없음(main.off: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)"
         );
         assert_eq!(
             engine(&EngineError::UnexpectedInput {

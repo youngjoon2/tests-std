@@ -143,9 +143,10 @@ impl Served {
         }
     }
 
-    /// `Started` at 0 with the roles the run of `plan` opens, in that order.
-    pub fn started(&self, plan: &RunnablePlan) -> Input {
-        let roles = match roles_to_open(plan) {
+    /// `Started` at 0 with the roles the run of `plan` with these declarations opens, in that
+    /// order.
+    pub fn started(&self, plan: &RunnablePlan, registry: &Registry, dut: &DutProfile) -> Input {
+        let roles = match roles_to_open(plan, registry, dut) {
             Ok(roles) => roles,
             Err(error) => panic!("the roles of the plan: {error:?}"),
         };
@@ -411,7 +412,7 @@ impl Port for Served {
 /// The run of `plan` on the served twins of `dut` and `model`.
 fn served(plan: RunnablePlan, registry: &Registry, dut: &DutProfile, model: &SimModel) -> Ran {
     let mut port = Served::new(registry, dut, model);
-    let started = port.started(&plan);
+    let started = port.started(&plan, registry, dut);
     let mut engine = engine(plan, registry, dut);
     drive(&mut engine, started, &mut port)
 }
@@ -828,7 +829,8 @@ fn stream_faults_turns() -> Vec<Turn> {
 #[test]
 fn stream_faults_gives_the_reference_lines() {
     let plan = runnable_stream_faults();
-    let opened = Served::new(&std_registry(), &dut_ecu_a(), &sim_ecu_a()).started(&plan);
+    let (registry, dut) = (std_registry(), dut_ecu_a());
+    let opened = Served::new(&registry, &dut, &sim_ecu_a()).started(&plan, &registry, &dut);
     let Input::Started { opened: roles, .. } = &opened else {
         panic!("Started");
     };

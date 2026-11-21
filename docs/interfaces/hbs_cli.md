@@ -441,6 +441,7 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | 오류 | 메시지 |
 |---|---|
 | `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` |
+| `Engine(Unsupported { role, member, cause: SafeVerbParams })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C10. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진이 그것을 돌리지 않는다, `hbs_engine.md` 3절) |
 | `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` |
 | `Engine(AlreadyFinished)` | `hbs: 내부 결함: 끝난 엔진에 입력을 넣었다` |
 | `Fold(NoHeader)` | `hbs: <기록>: 기록이 아니다: 머리가 없다` |
@@ -1006,7 +1007,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 | 8 | 계획이 거부되면 1단계와 같다. 계획이 돌 수 있으면 `preflight(&돌 수 있는 계획, &PreflightInput { target: Simulated { model }, registry, dut: &프로필, images: &사실들, selection: &request.selection })`. 거절(`refusals`)이 하나라도 있으면 실행하지 않는다: 종료 2(OD-8). 기록에는 머리, `refused`(`stage` `preflight`, `diagnostics` `[]`, `refusals`: 거절마다 `PreflightRefusal { kind: kind.as_str(), subject, place }`, `place`는 `source`가 있으면 그 파일의 다이제스트와 범위 시작의 위치와 범위, 없으면 없음), 꼬리다(`hbs_record.md` 18.1절, `hbs_plan.md` 6.3절, 행 j0). `err`에 쓰는 거절의 글은 정하지 않았다(20.16절의 8). 주석(`notes`, `DutModelMissing` 같은 것)은 거절이 아니다 |
 | 9 | 계획에 테스트가 없으면 1단계 그대로다. 고른 테스트가 없거나 고른 것이 모두 건너뛰면(`Preflight::selected`에 건너뛰지 않은 테스트가 없다) 거부가 아니다: 실행은 건너뛴 범위를 쓰고 종료 3이다(계획 2절의 19, `hbs_engine.md` 16.9절의 S4). 고른 목록은 `runnable.with_selected(preflight.selected)`로 엔진에 간다(행 j0, `hbs_plan.md` 6.1절). 그 `Err`는 호스트의 결함이다(사전 점검은 그 계획의 차례의 목록을 준다): 8.4절의 엔진 오류처럼 종료 4로 멈춘다 |
 | 10 | 시뮬레이터의 인자는 20.8절이다 |
-| 11 | `initialize` 뒤에 여는 역할은 `hbs_engine::roles_to_open(&돌 수 있는 계획)`의 역할, 그 차례다(행 j0, `hbs_engine.md` 16.9절): 실행이 돌지 않는 부분만 쓰는 역할(선택이 뺀 테스트만 쓰는 역할, 고른 테스트가 없는 파일의 범위만 쓰는 역할)은 열지 않는다. `Started::opened`는 그 역할들이다 |
+| 11 | `initialize` 뒤에 여는 역할은 `hbs_engine::roles_to_open(&돌 수 있는 계획, &레지스트리, &프로필)`의 역할, 그 차례다(행 j0, `hbs_engine.md` 16.9절): 실행이 돌지 않는 부분만 쓰는 역할(선택이 뺀 테스트만 쓰는 역할, 고른 테스트가 없는 파일의 범위만 쓰는 역할)은 열지 않고, 도는 부분에 `destructive` 동작이 있으면 프로필 `[identify]`의 조건이 읽는 역할은 연다(꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C4: 그래서 레지스트리와 프로필을 받는다). 레지스트리와 프로필은 `Engine::new`에 주는 그것이다. 그 `Err`는 `Engine::new`의 답과 같은 엔진 오류이고 8.4절대로 종료 4로 멈추며, 아무 역할도 열지 않는다. `Started::opened`는 그 역할들이다 |
 | 12 | `Engine::new`에 주는 계획은 `with_images(A9의 사실들)`이다(가드의 영역 검사, `hbs_engine.md` 16.11절). `Started::opened`의 `ratings`와 `groups`는 11.3절이다 |
 | 6.1절의 안전화 | 연 역할마다의 `device.safe`의 차례가 저장한 안전 계획의 차례다: 프로필의 `safe_order`가 이름 짓는 연 역할을 선언한 차례로 먼저, 그다음 나머지 연 역할을 연 차례로(`hbs_engine.md` 16.12절의 "저장하는 안전 계획"). `device.close`는 연 차례다. 중단 길이 걸린 교환과 살아 있는 구독이 있는 채로 시작하면, 그 교환의 답을 기다리는 동안과 안전화의 교환 동안 받은 `device.event`에 credit을 돌려준다(21.3절의 "중단 길") |
 

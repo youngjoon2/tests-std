@@ -20,13 +20,13 @@
 
 use hbs_catalog::ReadingClass;
 use hbs_plan::{
-    ObserveMode, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStep, PlanTest,
-    PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
+    MAX_REPEAT, ObserveMode, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStep,
+    PlanTest, PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
 };
 use hbs_record::{
-    Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, Mode, ReadCause,
-    RefusalError, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind, StreamRef, VerdictNote,
-    WaitEvent,
+    Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LineOutcome, Mode,
+    ReadCause, RefusalError, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind, StreamRef,
+    SubscribeEvent, VerdictNote, WaitEvent,
 };
 use hbs_schema::{
     ClockName, Detail, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, ScopeSeg,
@@ -1023,7 +1023,7 @@ fn test_step(
             }
         }
         TestAt::Arming(arming) => {
-            if arming_step(run, arming, out)? {
+            if arming_step(run, cx, arming, out)? {
                 return Ok(TestStepped::On);
             }
             let lines = std::mem::take(&mut arming.lines);
@@ -1475,16 +1475,53 @@ fn event_lines(
     Ok(lines)
 }
 
-/// Gives the host a subscription of `reading` of `role` (B3) and waits for its answer.
+/// Gives the host a subscription of `reading` of `role` (B3) and waits for its answer: `true`.
+/// A subscription the guard refuses (a member of a group the opened endpoint did not report,
+/// section 16.11 and decision 47's C5) is not asked for: its `subscribe` line says so, with no
+/// time, the outcome `not_sent` and the refusal's spelling as the detail's kind and the group
+/// as its text, and it stands as a subscription that did not end `done` (E2, H3): `false`.
 fn subscribe(
     run: &mut Run,
+    cx: &Context,
     role: &Name,
     reading: &Name,
     out: &mut Vec<Effect>,
-) -> Result<(), EngineError> {
-    run.streams
-        .push(Subscription::new(role.clone(), reading.clone()));
+) -> Result<bool, EngineError> {
+    let refused = match guard::subscription(&cx.ask(&run.opened, role)?, reading) {
+        Ok(()) => None,
+        Err(Refusal::Refused(error)) => {
+            let text = match &error {
+                RefusalError::GroupNotOffered { group } => Some(group.as_str().to_owned()),
+                _ => None,
+            };
+            Some(Detail {
+                kind: error.as_str().to_owned(),
+                text,
+            })
+        }
+        Err(Refusal::Undeclared) => return Err(mismatch(role)),
+    };
+    let mut subscription = Subscription::new(role.clone(), reading.clone());
+    if let Some(detail) = &refused {
+        subscription.answer(false, Some(detail.clone()));
+    }
+    run.streams.push(subscription);
     let stream = StreamRef(u32::try_from(run.streams.len()).map_err(|_| lost_place())?);
+    if let Some(detail) = refused {
+        record(
+            out,
+            EventBody::Subscribe(SubscribeEvent {
+                stream,
+                role: role.clone(),
+                reading: reading.clone(),
+                t: None,
+                clock: None,
+                outcome: LineOutcome::NotSent,
+                detail: Some(detail),
+            }),
+        );
+        return Ok(false);
+    }
     out.push(Effect::Subscribe {
         stream,
         role: role.clone(),
@@ -1494,7 +1531,7 @@ fn subscribe(
         stream,
         sent: run.now,
     };
-    Ok(())
+    Ok(true)
 }
 
 /// Gives the host a barrier on the subscription `index` (B11) for the line at `step`, and
@@ -1526,6 +1563,7 @@ fn find_stream(run: &Run, role: &Name, reading: &Name) -> Option<usize> {
 /// over and every line is armed or knows why it is not (E2).
 fn arming_step(
     run: &mut Run,
+    cx: &Context,
     arming: &mut Arming,
     out: &mut Vec<Effect>,
 ) -> Result<bool, EngineError> {
@@ -1536,8 +1574,11 @@ fn arming_step(
             break;
         };
         let Some(index) = find_stream(run, &role, &reading) else {
-            subscribe(run, &role, &reading, out)?;
-            return Ok(true);
+            if subscribe(run, cx, &role, &reading, out)? {
+                return Ok(true);
+            }
+            // The guard refused it: it stands now as not `done`, and the lines learn so.
+            continue;
         };
         let subscription = run.streams.get(index).ok_or_else(lost_place)?;
         if matches!(subscription.state, Subscribed::Asked) {
@@ -2341,7 +2382,7 @@ fn part_step(
         Work::Arming(then) => {
             let frame = top(section)?;
             let arming = frame.armed.as_deref_mut().ok_or_else(lost_place)?;
-            if arming_step(run, arming, out)? {
+            if arming_step(run, cx, arming, out)? {
                 frame.work = Work::Arming(then);
                 return Ok(false);
             }
@@ -2536,10 +2577,49 @@ fn inside(section: &mut Section, kind: ScopeKind, step: StepRef) -> Result<(), E
     Ok(())
 }
 
-/// The duration a plan value gives, in ns.
+/// The duration a value gives, in ns: a time that is a whole number of ns from 0 to `u64` ns.
 fn nanos(value: &Value) -> Option<Nanos> {
     match value {
         Value::Quantity(quantity) => quantity.to_nanos().ok(),
+        _ => None,
+    }
+}
+
+/// The duration a plan value gives now. A name that holds no value answers why (X3). A value
+/// that is no duration (a negative time a `let` read, decision 47's C9) errs as a name the run
+/// could not fill does (16.25 #8): it is never clipped to a duration the node could run with.
+/// The planner checks every value it knows, so only a name the run fills meets this.
+fn duration_now(value: &PlanValue, slots: &value::Slots) -> Result<Nanos, Unfilled> {
+    let resolved = value::resolve(value, slots)?;
+    nanos(&resolved.value).ok_or(Unfilled::Errored)
+}
+
+/// Every time of `windows` (each length, delay and `for` hold) is a duration now
+/// ([`duration_now`]), checked when their node begins, before anything of it is sent.
+fn times_of_windows(windows: &[PlanWindow], slots: &value::Slots) -> Result<(), Unfilled> {
+    for window in windows {
+        let holds = window.entries.iter().filter_map(|entry| match entry {
+            WindowEntry::Observer(observer) => observer.hold.as_ref(),
+            WindowEntry::Let(_) => None,
+        });
+        for time in std::iter::once(&window.length)
+            .chain(&window.delay)
+            .chain(holds)
+        {
+            duration_now(time, slots)?;
+        }
+    }
+    Ok(())
+}
+
+/// The rounds a `repeat` count gives: a whole number from 0 to `MAX_REPEAT`, the planner's
+/// bound (`repeat-limit`). `None` for any other value: a count a `let` read below 0 or above the
+/// bound is the node's error (decision 47's C9), never 0 rounds or the bound.
+fn rounds(value: &Value) -> Option<u32> {
+    match value {
+        Value::Int(count) => u32::try_from(*count)
+            .ok()
+            .filter(|count| *count <= MAX_REPEAT),
         _ => None,
     }
 }
@@ -2548,8 +2628,10 @@ fn errored() -> Judgement {
     Judgement::bare_error()
 }
 
-/// The node does not run because a name it reads holds no value (X3): its judging lines are
-/// not evaluated (the `let` failed) or err (the `let` erred); an erring node errs in its part.
+/// The node does not run because a name it reads holds no value (X3), or because a value it
+/// reads is outside its place (a `repeat` count, a time: decision 47's C9, as an erred name):
+/// its judging lines are not evaluated (the `let` failed) or err (the `let` erred, the value is
+/// outside); an erring node errs in its part.
 #[expect(
     clippy::too_many_arguments,
     reason = "the node, its place in the part and why its value is missing"
@@ -2658,6 +2740,9 @@ fn begin(
                 Ok((args, _)) => args,
                 Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
             };
+            if let Err(why) = times_of_windows(&invoke.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
             let ask = cx.ask(&run.opened, &invoke.role)?;
             let verb = ask
                 .kind
@@ -2702,8 +2787,8 @@ fn begin(
             }
         }
         PlanNodeKind::Wait { duration } => {
-            let duration = match value::resolve(duration, &run.slots) {
-                Ok(resolved) => nanos(&resolved.value).ok_or_else(lost_place)?,
+            let duration = match duration_now(duration, &run.slots) {
+                Ok(duration) => duration,
                 Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
             };
             // Times beyond `u64` ns cannot be asked for: the engine clock ends there.
@@ -2765,6 +2850,9 @@ fn begin(
             inside(section, ScopeKind::Step, step)?;
         }
         PlanNodeKind::Call(call) => {
+            if let Err(why) = times_of_windows(&call.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
             enter(
                 out,
                 cx,
@@ -2781,7 +2869,7 @@ fn begin(
             timeout,
         } => {
             let resolved = value::resolve_test(&observation.test, &run.slots).and_then(|test| {
-                let timeout = value::resolve(timeout, &run.slots)?;
+                let timeout = duration_now(timeout, &run.slots)?;
                 Ok((test, timeout))
             });
             let ((test, weak), timeout) = match resolved {
@@ -2795,7 +2883,6 @@ fn begin(
                 Ok((args, _)) => args,
                 Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
             };
-            let timeout = nanos(&timeout.value).ok_or_else(lost_place)?;
             let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
             let span = Span {
                 start: run.now,
@@ -2852,6 +2939,9 @@ fn begin(
             // A window at block position counts from the instant the run reached it, after the
             // barriers of its event lines (E1).
             let windows = std::slice::from_ref(window);
+            if let Err(why) = times_of_windows(windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
             let lines = event_lines(run, cx, windows, iters)?;
             if lines.is_empty() {
                 let (s, d) = (run.now, run.now);
@@ -2863,6 +2953,9 @@ fn begin(
             }
         }
         PlanNodeKind::Start(start) => {
+            if let Err(why) = times_of_windows(&start.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
             let lines = event_lines(run, cx, &start.windows, iters)?;
             if lines.is_empty() {
                 start_node(run, cx, section, ctx, node, iters, handles, out)?;
@@ -2925,11 +3018,11 @@ fn begin(
             done(section);
         }
         PlanNodeKind::Repeat { count, .. } => {
-            let count = match value::resolve(count, &run.slots) {
-                Ok(resolved) => match resolved.value {
-                    Value::Int(count) => u32::try_from(count.max(0)).unwrap_or(u32::MAX),
-                    _ => return Err(lost_place()),
-                },
+            let count = match value::resolve(count, &run.slots).map(|count| rounds(&count.value)) {
+                Ok(Some(count)) => count,
+                Ok(None) => {
+                    return unfilled(run, cx, section, ctx, node, iters, Unfilled::Errored, out);
+                }
                 Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
             };
             if count == 0 {
@@ -2977,25 +3070,27 @@ fn start_node(
     let PlanNodeKind::Start(start) = &node.kind else {
         return Err(lost_place());
     };
-    match find_stream(run, &start.role, &start.stream) {
-        Some(index) => {
-            // The stream is subscribed already: no second subscription (B4).
-            let subscription = run.streams.get(index).ok_or_else(lost_place)?;
-            let (done_now, detail) = match &subscription.state {
-                Subscribed::Done => (true, None),
-                Subscribed::Failed(detail) => (false, detail.clone()),
-                Subscribed::Asked => return Err(lost_place()),
-            };
-            started(
-                run, cx, section, ctx, node, iters, handles, done_now, detail, None, out,
-            )?;
-        }
+    let index = match find_stream(run, &start.role, &start.stream) {
+        // The stream is subscribed already: no second subscription (B4).
+        Some(index) => index,
         None => {
-            subscribe(run, &start.role, &start.stream, out)?;
-            top(section)?.work = Work::Subscribing;
+            if subscribe(run, cx, &start.role, &start.stream, out)? {
+                top(section)?.work = Work::Subscribing;
+                return Ok(());
+            }
+            // The guard refused the subscription: the start fails with that detail (H3).
+            find_stream(run, &start.role, &start.stream).ok_or_else(lost_place)?
         }
-    }
-    Ok(())
+    };
+    let subscription = run.streams.get(index).ok_or_else(lost_place)?;
+    let (done_now, detail) = match &subscription.state {
+        Subscribed::Done => (true, None),
+        Subscribed::Failed(detail) => (false, detail.clone()),
+        Subscribed::Asked => return Err(lost_place()),
+    };
+    started(
+        run, cx, section, ctx, node, iters, handles, done_now, detail, None, out,
+    )
 }
 
 /// The verdict of a check whose left side is a name the run filled: the value is held against
@@ -3140,12 +3235,10 @@ fn started(
     Ok(())
 }
 
-/// A duration of a plan value, resolved now.
+/// A time of a window, resolved now. Its node checked every time of its windows when it began
+/// ([`times_of_windows`]).
 fn duration_of(value: &PlanValue, slots: &value::Slots) -> Result<Nanos, EngineError> {
-    value::resolve(value, slots)
-        .ok()
-        .and_then(|resolved| nanos(&resolved.value))
-        .ok_or_else(lost_place)
+    duration_now(value, slots).map_err(|_| lost_place())
 }
 
 /// The windows of the top frame's current node open with `(s, d)` (sections 5.3, 16.4 to
