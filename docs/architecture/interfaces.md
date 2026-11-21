@@ -79,13 +79,13 @@
 | 24 | 쌍둥이가 든 타입 파일 전부 | `hbs_catalog`, `hbs_sim`, `std` 팩 | `hbs_catalog.md`, `hbs_sim.md`(17과 44를 넓힌다) | 골격 병합(S2-C2). `hbs_sim.md` 17~27절(시뮬레이터 호스트 몫)은 S2-C3 |
 | 25 | 계획 IR 전체 | `hbs_plan` | `hbs_plan.md`(43을 넓힌다) | 골격 병합(S2-C3 3a, 행 h1). 검사 fixture(행 h2)는 3b |
 | 26 | 레지스트리 스냅샷 | `hbs_catalog` | `hbs_catalog.md` | 골격 병합(S2-C2) |
-| 27 | 작업공간 서비스 전체 | `hbs_workspace` | `hbs_workspace.md`(45를 넓힌다) | 행 a 골격 병합(S2-CGb1), 행 a2 골격 병합(S2-CGb2). 행 b는 계획 |
-| 28 | 편집기 최소 기능의 나머지: 완성, 진단, outline(`hbs_view_source`) | `hbs_ui`, `hbs_view_source` | `hbs_ui.md`(계약 3을 넓힌다). 목록은 [ux.md](../spec/ux.md) 4절 | 키트 몫 골격 병합(S2-CGa). 뷰 몫 1부 골격 병합(S2-CGc1), 2부는 계획 |
-| 29 | 프로토콜 묶음 B | `hbs_wire`, `hbs_rpc`(29a), `hbs_record`·`hbs_run_store`(29c), `hbs_engine`, `hbs_simhost`, `hbs_cli` | `hbs_wire.md`, `hbs_rpc.md` | 29a 골격 병합(S2-C1), 29b·29c 골격 병합(S2-C2). 29d~f는 계획(S2-C3) |
+| 27 | 작업공간 서비스 전체 | `hbs_workspace` | `hbs_workspace.md`(45를 넓힌다) | 행 a 골격 병합(S2-CGb1), 행 a2 골격 병합(S2-CGb2). 행 b 골격 병합(S2-CGb3) |
+| 28 | 편집기 최소 기능의 나머지: 완성, 진단, outline(`hbs_view_source`) | `hbs_ui`, `hbs_view_source` | `hbs_ui.md`(계약 3을 넓힌다). 목록은 [ux.md](../spec/ux.md) 4절 | 키트 몫 골격 병합(S2-CGa). 뷰 몫 1부 골격 병합(S2-CGc1), 2부 골격 병합(S2-CGc2) |
+| 29 | 프로토콜 묶음 B | `hbs_wire`, `hbs_rpc`(29a), `hbs_record`·`hbs_run_store`(29c), `hbs_engine`, `hbs_simhost`, `hbs_cli` | `hbs_wire.md`, `hbs_rpc.md` | 29a 골격 병합(S2-C1), 29b·29c 골격 병합(S2-C2). 29d~f 골격 병합(S2-C3) |
 | 30 | 바깥 팩 fixture 1부(`demo` 팩: 이름공간 타입과 쌍둥이, 그룹 명령) | 없음(팩 파일 폴더) | `demo-pack.md` | 골격 병합(S2-C2) |
 | 48 | 셸의 2단계 추가분: 파일 찾기의 겹창, 창 닫기 확인, 질문, 알림, 키 둘(`ctrl-p`, `ctrl-,`), 활성 탭을 다시 누를 때의 포커스, 배치 상태의 글 | `hbs_shell` | `hbs_shell.md`(계약 4와 46을 넓힌다) | 골격 병합 |
-| 49 | 첫 실행 가능한 앱: 프로젝트 트리, 설정 창, 조립 | `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` | `hbs_view_explorer.md`, `hbs_view_settings.md`, `hbstudio.md` | 1부 골격 병합(S2-CGc1), 2부는 계획 |
-| 50 | 2단계의 명령줄과 적재: `hbs fmt`, `hbs check`, `hbs plan`, 여러 테스트 파일과 `--test`·`--tag`를 받는 `hbs run`, 팩 위치와 레지스트리의 적재, 시뮬레이터에 주는 입력 | `hbs_cli` | `hbs_cli.md`(계약 21의 명령줄 몫을 넓힌다) | 계획 |
+| 49 | 첫 실행 가능한 앱: 프로젝트 트리, 설정 창, 조립 | `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` | `hbs_view_explorer.md`, `hbs_view_settings.md`, `hbstudio.md` | 1부 골격 병합(S2-CGc1), 2부 골격 병합(S2-CGc2) |
+| 50 | 2단계의 명령줄과 적재: `hbs fmt`, `hbs check`, `hbs plan`, 여러 테스트 파일과 `--test`·`--tag`를 받는 `hbs run`, 팩 위치와 레지스트리의 적재, 시뮬레이터에 주는 입력 | `hbs_cli` | `hbs_cli.md`(계약 21의 명령줄 몫을 넓힌다) | 골격 병합(S2-C3) |
 
 - 48~50의 번호는 [ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F가 정했다. 두 계약 계획이 작업 번호 48을 서로 다른 계약에 썼고, G 차선의 48과 49가 그대로 서고 N 차선의 명령줄 계약이 50이 됐다. 모든 지시와 문서가 이 번호를 쓴다.
 - 계약 50은 시뮬레이터를 띄우는 인자(계약 29의 `hbs_sim.md` 몫)와 실행 입력 다이제스트의 줄(계약 26의 `hbs_files.md` 몫)을 가리키고 쓰지 않는다. 시뮬레이터 호스트와 `hbs_cli`가 스트림을 다루는 몫은 계약 29에 있다.
