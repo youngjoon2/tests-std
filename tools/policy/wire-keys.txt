@@ -134,3 +134,26 @@ stream
 subscription
 until
 vars
+
+# Record part B and bundle B names that contract part 3 added (package S2-C3 rows h2 to j3 and its
+# fix round; S2-C decisions 31 item 8, 34 request 4 of row j0, 39). Added after the part-3 merge.
+selection
+tests
+tags
+images
+refusals
+subject
+nothing
+position
+group
+region
+first
+last
+image
+check
+field
+expected
+through_raw
+profile
+safe_order
+file
