@@ -1,27 +1,40 @@
 //! The guard: the one module that turns a call the engine wants to make into a [`CheckedCall`].
 //!
-//! The checks of stage 1 are in the description document (section 6). The guard takes the
-//! effect classes, the limit-bound parameters and fields and the `requires_fresh` readings from
-//! the role's type in the registry, and the limits from the DUT profile. It never takes them
-//! from the plan node: the node gives only the values that are checked. A refused call makes no
-//! `CheckedCall`, so it has no serial and no `Effect::Call`.
+//! The checks are in the description document (sections 6 and 16.11). The guard takes the
+//! effect classes, the groups, the limit-bound parameters and fields, the `requires_fresh`
+//! readings and the regions from the role's type in the registry and from the DUT profile, the
+//! ratings and the groups from what the opened endpoint reported, and the image facts from
+//! the runnable plan. It never takes them from the plan node: the node gives only the values
+//! that are checked. A refused call makes no `CheckedCall`, so it has no serial and no
+//! `Effect::Call`.
 //!
 //! No other module of the crate can build a `CheckedCall`: its field is private to this module.
-//! A verb call goes through three steps here: [`admit`] (effect class, bindings, argument
-//! values), the precondition reads ([`Admitted::next`] and [`Awaiting::judge`]), and the call
-//! itself, which [`Admitted::next`] gives only once every precondition read has passed. A read
-//! is a call of a level reading of the role's type ([`read`]).
+//! A verb call goes through these steps here: [`admit`] (effect class and target, group,
+//! bindings, argument values against their declared type and range and then the effective
+//! limits, regions), the precondition reads ([`Admitted::next`] and [`Awaiting::judge`]), the
+//! identity of a `destructive` call ([`identity`]), and the call itself, which
+//! [`Admitted::next`] gives only once every earlier step passed. A read is a call of a level
+//! reading of the role's type ([`read`]); it passes the group, the declared values and the
+//! limits of its arguments too. A subscription passes the group check ([`subscription`]).
 
 use std::cmp::Ordering;
 
-use hbs_bench::{DutProfile, LimitBinding, LimitLookup};
-use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, Verb};
-use hbs_record::{LimitRefusal, PreconditionCause, RefusalError, UnboundNote};
-use hbs_schema::{EffectClass, LimitNote, Name, StepRef, Value};
+use hbs_bench::{BoundSource, DutProfile, LimitLookup, RatingCheck, intersect};
+use hbs_catalog::{DeviceType, Param, ReadingClass, Verb};
+use hbs_plan::{ImageFact, ImageState};
+use hbs_record::{
+    IdentityCause, IdentityNote, ImageCause, LimitRefusal, PreconditionCause, RefusalError,
+    RegionNote, UnboundNote, UnfitArg,
+};
+use hbs_schema::{
+    AddressRange, EffectClass, LimitNote, Name, Origin, Quantity, StepRef, Value, ValueType,
+};
 
 use crate::call::{CallCause, CallKind, CallParts, CallSerial};
-use crate::port::CallReply;
+use crate::judge::{self, Holds};
+use crate::port::{CallReply, OpenedRole};
 use crate::target::RunTarget;
+use crate::value::Test;
 
 /// A device call that passed the guard.
 ///
@@ -78,19 +91,63 @@ impl CheckedCall {
     }
 }
 
+/// A call that passed every check: it becomes a checked call once it has its serial. So a
+/// call the guard refuses never takes a serial (description document, section 4.3).
+#[derive(Debug)]
+pub(crate) struct Cleared {
+    role: Name,
+    member: Name,
+    kind: CallKind,
+    args: Vec<(Name, Value)>,
+    effect: EffectClass,
+    cause: CallCause,
+    step: Option<StepRef>,
+}
+
+impl Cleared {
+    /// The checked call, numbered.
+    pub(crate) fn call(self, serial: CallSerial) -> CheckedCall {
+        CheckedCall {
+            parts: CallParts {
+                serial,
+                role: self.role,
+                member: self.member,
+                kind: self.kind,
+                args: self.args,
+                effect: self.effect,
+                cause: self.cause,
+                step: self.step,
+            },
+        }
+    }
+}
+
 /// Why the guard gives no call.
 #[derive(Debug)]
 pub(crate) enum Refusal {
-    /// The guard refuses the call. The action line records this error.
+    /// The guard refuses the call. The action (or read) line records this error.
     Refused(RefusalError),
     /// The declarations do not describe the call: a parameter, a reading or a field the type
-    /// does not have. `Engine::new` refuses every plan with such a node, so a run it built does
-    /// not meet one.
+    /// does not have, or a verb whose side is not known. `Engine::new` refuses every plan with
+    /// such a node, so a run it built does not meet one.
     Undeclared,
 }
 
-/// A verb call that passed the effect class, the bindings and the argument values (section
-/// 6.1, steps 1 to 3). Its precondition reads come next (step 4).
+/// What the guard sees of one role when a call of it is made: its type, the profile, the
+/// role's safe position word, what its endpoint reported, the image facts of the run.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ask<'a> {
+    pub(crate) target: RunTarget,
+    pub(crate) kind: &'a DeviceType,
+    pub(crate) dut: &'a DutProfile,
+    pub(crate) role: &'a Name,
+    pub(crate) position: Option<&'a Name>,
+    pub(crate) opened: &'a OpenedRole,
+    pub(crate) images: &'a [ImageFact],
+}
+
+/// A verb call that passed the checks before its reads (section 16.11, steps 1 to 5). Its
+/// precondition reads come next (step 6), then its identity (step 7).
 #[derive(Clone, Debug)]
 pub(crate) struct Admitted {
     role: Name,
@@ -105,6 +162,9 @@ pub(crate) struct Admitted {
     fresh: Vec<Name>,
     /// How many of them were read and passed.
     passed: usize,
+    /// The identity of the run is still to be read before this call (a `destructive` call of a
+    /// run whose identity is not verified yet).
+    identify: bool,
 }
 
 /// A verb call whose precondition read of `reading` is outstanding.
@@ -118,40 +178,244 @@ pub(crate) struct Awaiting {
 #[derive(Debug)]
 pub(crate) enum Next {
     /// The read of the next `requires_fresh` reading.
-    Read(CheckedCall, Awaiting),
+    Read(Cleared, Awaiting),
+    /// The guard refused the read of this reading: the call is refused for it (section 16.11
+    /// "읽기의 거부").
+    ReadRefused(RefusalError, Name),
+    /// The identity of the run, before the call (section 16.11 step 7).
+    Identify(Admitted),
     /// The verb call itself, with every note of a value below a minimum.
-    Send(CheckedCall, Vec<LimitNote>),
+    Send(Cleared, Vec<LimitNote>),
 }
 
-/// One value held against one binding (the table of section 6.1, step 3).
+/// One value held against one effective limit (the table of section 6.1, step 3).
 enum Held {
     Refused(LimitRefusal),
     Below(LimitNote),
     Within,
 }
 
-/// Steps 1 to 3 of section 6.1 for a call of `verb` of the role's type `kind` with `args`.
-///
-/// The first refusing step is the answer: the effect class on the target, then the bindings of
-/// every limit-bound argument (in the order the line wrote them) and of every limit-bound field
-/// of the `requires_fresh` readings (in declared order), then the argument values.
-pub(crate) fn admit(
-    target: RunTarget,
-    kind: &DeviceType,
+/// The limit a value is held against: the role's binding, narrowed by the rating the endpoint
+/// reported for the limit kind (section 16.11 step 4).
+struct Effective {
+    max: Quantity,
+    min: Option<Quantity>,
+    /// The `limit` an `above_max` entry names: the binding's origin, or `rating` when the
+    /// rating set the maximum.
+    max_label: String,
+    min_origin: Option<String>,
+}
+
+/// The effective limit of a role for one limit kind.
+enum Limit {
+    Bound(Box<Effective>),
+    /// The binding and the rating cannot be compared: no effective limit can be found.
+    Incomparable,
+    Unbound,
+}
+
+/// The spelling of the limit an `above_max` names when the rating set the maximum.
+const RATING: &str = "rating";
+
+fn limit_of(ask: &Ask<'_>, limit_kind: &Name) -> Limit {
+    let binding = match ask.dut.limit(ask.role, limit_kind) {
+        LimitLookup::Bound(binding) => binding,
+        LimitLookup::Unbound | LimitLookup::NoSuchRole => return Limit::Unbound,
+    };
+    let Some(rating) = ask
+        .opened
+        .ratings
+        .iter()
+        .find(|rating| rating.kind == *limit_kind)
+    else {
+        return Limit::Bound(Box::new(Effective {
+            max: binding.max,
+            min: binding.min,
+            max_label: binding.origin,
+            min_origin: binding.min_origin,
+        }));
+    };
+    match intersect(&binding, None, rating) {
+        Ok(RatingCheck::Covered(effective)) => Limit::Bound(Box::new(Effective {
+            max_label: match effective.max_from {
+                BoundSource::Rating => RATING.to_owned(),
+                BoundSource::Limit => effective.origin,
+            },
+            max: effective.max,
+            min: effective.min,
+            min_origin: effective.min_origin,
+        })),
+        // No nominal is given, so `Short` cannot come; a kind that differs cannot either.
+        Ok(RatingCheck::Short { .. }) | Err(_) => Limit::Incomparable,
+    }
+}
+
+/// Whether a verb of this effect class may be called on this target (section 16.11, step 1).
+/// The simulated target allows everything but `destructive` and `unguarded`; `unguarded` when
+/// the profile's `allow_unguarded` names the verb of the role, `destructive` when the profile
+/// declares `[identify]` (steps 5 and 7 look further).
+fn allowed(ask: &Ask<'_>, effect: EffectClass, vendor: Option<&Name>, verb: &Name) -> bool {
+    match ask.target {
+        RunTarget::Simulated => match effect {
+            EffectClass::Unguarded => ask.dut.allow_unguarded.iter().any(|entry| {
+                entry.role == *ask.role && entry.vendor.as_ref() == vendor && entry.verb == *verb
+            }),
+            EffectClass::Destructive => !ask.dut.identify.is_empty(),
+            _ => true,
+        },
+    }
+}
+
+/// Step 2 of section 16.11: a member of a capability group is called (and subscribed) only when
+/// the opened endpoint reported that group.
+fn offered(ask: &Ask<'_>, group: Option<&Name>) -> Result<(), Refusal> {
+    match group {
+        Some(group) if !ask.opened.groups.contains(group) => {
+            Err(Refusal::Refused(RefusalError::GroupNotOffered {
+                group: group.clone(),
+            }))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What an address or an image argument writes to (step 5).
+enum Target<'a> {
+    Address(u64),
+    /// The path the value writes; the `[image]` entry with that path names the image.
+    Image(&'a str),
+}
+
+/// One argument of a call that writes to an address range, with where it comes from.
+struct Write<'a> {
+    from: String,
+    to: Target<'a>,
+}
+
+/// A value that is not of its parameter's declared type.
+struct NotOfType;
+
+/// Whether `value` is of the declared type, and for an address or an image argument what it
+/// writes to. This is the one place a value meets its type: a quantity of the declared
+/// dimension, an integer, a truth value, a text, a word of the enumeration, bytes, an address, a
+/// path (an image is a path), a role of the run's profile whose type has the declared name, a
+/// unit. Every other pair, and a type this version does not know, is not of the type.
+fn of_type<'a>(
     dut: &DutProfile,
-    role: &Name,
+    declared: &ValueType,
+    value: &'a Value,
+) -> Result<Option<Target<'a>>, NotOfType> {
+    match (declared, value) {
+        (ValueType::Address, Value::Address(address)) => Ok(Some(Target::Address(*address))),
+        (ValueType::Image, Value::Path(path)) => Ok(Some(Target::Image(path))),
+        (ValueType::Quantity(dimension), Value::Quantity(quantity))
+            if quantity.unit.dimension == *dimension =>
+        {
+            Ok(None)
+        }
+        (ValueType::Enum(words), Value::Word(word)) if words.contains(word) => Ok(None),
+        (ValueType::Role(type_name), Value::Role(role))
+            if dut
+                .roles
+                .iter()
+                .any(|declared| declared.name == *role && declared.type_name == *type_name) =>
+        {
+            Ok(None)
+        }
+        (ValueType::Int, Value::Int(_))
+        | (ValueType::Bool, Value::Bool(_))
+        | (ValueType::Text, Value::Text(_))
+        | (ValueType::Bytes, Value::Bytes(_))
+        | (ValueType::Path, Value::Path(_))
+        | (ValueType::Unit, Value::Unit(_)) => Ok(None),
+        _ => Err(NotOfType),
+    }
+}
+
+/// Whether `value` lies in the declared range, both ends inside. A value that cannot be held
+/// against an end (another dimension, another kind of value) is not inside it.
+fn within(value: &Value, range: Option<&(Value, Value)>) -> bool {
+    let Some((low, high)) = range else {
+        return true;
+    };
+    let order = |end: &Value| match (value, end) {
+        (Value::Quantity(value), Value::Quantity(end)) => value.compare(end).ok(),
+        (Value::Int(value), Value::Int(end)) => Some(value.cmp(end)),
+        (Value::Address(value), Value::Address(end)) => Some(value.cmp(end)),
+        _ => None,
+    };
+    matches!(
+        (order(low), order(high)),
+        (
+            Some(Ordering::Greater | Ordering::Equal),
+            Some(Ordering::Less | Ordering::Equal)
+        )
+    )
+}
+
+/// The first half of step 4 of section 16.11 (decision 47's C9): every argument's value is one
+/// its parameter declares, of the declared type and inside the declared range
+/// (`Param::range`). Every value sent is held so, whatever it came from: the value of a name
+/// the run fills (`let`) is known only now, and a plan built against other declarations may
+/// hold any value. Every argument whose value is not is listed, in argument order
+/// (`arg_unfit`); none is clipped. The answer is what the address and image arguments write to
+/// (step 5).
+fn declared_values<'a>(
+    ask: &Ask<'_>,
+    params: &[Param],
+    args: &'a [(Name, Value)],
+) -> Result<Vec<Write<'a>>, Refusal> {
+    let mut writes = Vec::new();
+    let mut unfit = Vec::new();
+    for (name, value) in args {
+        let param = params
+            .iter()
+            .find(|param| param.name == *name)
+            .ok_or(Refusal::Undeclared)?;
+        let from = format!("arg:{}", name.as_str());
+        match of_type(ask.dut, &param.value_type, value) {
+            Ok(target) if within(value, param.range.as_ref()) => {
+                if let Some(to) = target {
+                    writes.push(Write { from, to });
+                }
+            }
+            _ => unfit.push(UnfitArg {
+                from,
+                got: value.clone().into(),
+            }),
+        }
+    }
+    if unfit.is_empty() {
+        Ok(writes)
+    } else {
+        Err(Refusal::Refused(RefusalError::ArgUnfit(unfit)))
+    }
+}
+
+/// Steps 1 to 5 of section 16.11 for a call of `verb` of the role's type with `args` (the
+/// values sent: as written, from the profile, the declared defaults, the run's names).
+///
+/// The first refusing step is the answer: the effect class on the target, the group the verb
+/// belongs to, the bindings of every limit-bound argument (in argument order) and of every
+/// limit-bound field of the `requires_fresh` readings (in declared order), the argument values
+/// against their declared type and range, then against the effective limits, the regions of a
+/// `destructive` call. `verified` says whether the identity of the run is verified already.
+pub(crate) fn admit(
+    ask: &Ask<'_>,
     verb: &Verb,
+    vendor: Option<&Name>,
     args: &[(Name, Value)],
     step: &StepRef,
+    verified: bool,
 ) -> Result<Admitted, Refusal> {
-    // An effect by safe side (contract 24) is not a declaration this guard reads yet; `fit`
-    // refuses every plan with a node that calls such a verb.
-    let EffectDecl::Always(effect) = verb.effect else {
-        return Err(Refusal::Undeclared);
-    };
-    if !allowed(target, effect) {
+    let effect = ask
+        .kind
+        .effect_of(&verb.name, ask.position)
+        .ok_or(Refusal::Undeclared)?;
+    if !allowed(ask, effect, vendor, &verb.name) {
         return Err(Refusal::Refused(RefusalError::EffectRefused { effect }));
     }
+    offered(ask, verb.group.as_ref())?;
     let mut unbound = Vec::new();
     let mut held = Vec::new();
     for (name, value) in args {
@@ -164,24 +428,24 @@ pub(crate) fn admit(
             continue;
         };
         let from = format!("arg:{}", name.as_str());
-        match dut.limit(role, limit_kind) {
-            LimitLookup::Bound(binding) => held.push((value, limit_kind, binding, from)),
-            LimitLookup::Unbound | LimitLookup::NoSuchRole => unbound.push(UnboundNote {
+        match limit_of(ask, limit_kind) {
+            Limit::Unbound => unbound.push(UnboundNote {
                 limit_kind: limit_kind.clone(),
                 from,
             }),
+            limit => held.push((value, limit_kind, limit, from)),
         }
     }
     for reading in &verb.requires_fresh {
-        let declared = kind.reading(reading).ok_or(Refusal::Undeclared)?;
+        let declared = ask.kind.reading(reading).ok_or(Refusal::Undeclared)?;
         for field in &declared.fields {
             let Some(limit_kind) = &field.limit else {
                 continue;
             };
-            if !matches!(dut.limit(role, limit_kind), LimitLookup::Bound(_)) {
+            if matches!(limit_of(ask, limit_kind), Limit::Unbound) {
                 unbound.push(UnboundNote {
                     limit_kind: limit_kind.clone(),
-                    from: field_source(role, reading, &field.name),
+                    from: field_source(ask.role, reading, &field.name),
                 });
             }
         }
@@ -189,10 +453,11 @@ pub(crate) fn admit(
     if !unbound.is_empty() {
         return Err(Refusal::Refused(RefusalError::LimitUnbound(unbound)));
     }
+    let writes = declared_values(ask, &verb.params, args)?;
     let mut refusals = Vec::new();
     let mut below_min = Vec::new();
-    for (value, limit_kind, binding, from) in held {
-        match hold(value, limit_kind, &binding, from) {
+    for (value, limit_kind, limit, from) in held {
+        match hold(value, limit_kind, &limit, from) {
             Held::Refused(refusal) => refusals.push(refusal),
             Held::Below(note) => below_min.push(note),
             Held::Within => {}
@@ -201,8 +466,11 @@ pub(crate) fn admit(
     if !refusals.is_empty() {
         return Err(Refusal::Refused(RefusalError::LimitRefused(refusals)));
     }
+    if effect == EffectClass::Destructive {
+        regions(ask, &writes)?;
+    }
     Ok(Admitted {
-        role: role.clone(),
+        role: ask.role.clone(),
         verb: verb.name.clone(),
         effect,
         args: args.to_vec(),
@@ -210,74 +478,197 @@ pub(crate) fn admit(
         below_min,
         fresh: verb.requires_fresh.clone(),
         passed: 0,
+        identify: effect == EffectClass::Destructive && !verified,
     })
 }
 
-/// A read of `reading` of the role's type `kind`: a call of class `observe` without arguments.
-/// `None` when the type has no level reading of that name (section 6.1: the guard sees that
-/// the reading is a level reading of the type).
+/// Step 5 of section 16.11: every `address` argument, and every segment of every `image`
+/// argument, lies wholly inside one of the role's flash regions. An image argument names the
+/// first `[image]` entry of the profile whose written path is the value, and that entry's fact
+/// of the run must be `Present`. `writes` are what the address and image arguments write to,
+/// their values of their declared types ([`declared_values`]): an argument of another type
+/// writes nothing a region bounds.
+fn regions(ask: &Ask<'_>, writes: &[Write<'_>]) -> Result<(), Refusal> {
+    let regions: &[AddressRange] = ask
+        .dut
+        .roles
+        .iter()
+        .find(|role| role.name == *ask.role)
+        .map_or(&[], |role| role.flash_regions.as_slice());
+    let inside = |range: &AddressRange| {
+        regions
+            .iter()
+            .any(|region| region.first <= range.first && range.last <= region.last)
+    };
+    let mut outside = Vec::new();
+    for Write { from, to } in writes {
+        match to {
+            Target::Address(address) => {
+                let range = AddressRange {
+                    first: *address,
+                    last: *address,
+                };
+                if !inside(&range) {
+                    outside.push(RegionNote {
+                        from: from.clone(),
+                        range,
+                    });
+                }
+            }
+            Target::Image(path) => {
+                let unavailable = |image: Option<Name>, cause| {
+                    Err(Refusal::Refused(RefusalError::ImageUnavailable {
+                        from: from.clone(),
+                        image,
+                        cause,
+                    }))
+                };
+                let Some(entry) = ask
+                    .dut
+                    .images
+                    .iter()
+                    .find(|entry| entry.path.value == *path)
+                else {
+                    return unavailable(None, ImageCause::NoEntry);
+                };
+                let fact = ask.images.iter().find(|fact| fact.name == entry.name);
+                let segments = match fact.map(|fact| &fact.state) {
+                    Some(ImageState::Present { segments, .. }) => segments,
+                    Some(ImageState::Unreadable { .. }) => {
+                        return unavailable(Some(entry.name.clone()), ImageCause::Unreadable);
+                    }
+                    // A missing file, and an entry the run holds no fact for: not present.
+                    _ => return unavailable(Some(entry.name.clone()), ImageCause::Missing),
+                };
+                for segment in segments {
+                    if !inside(segment) {
+                        outside.push(RegionNote {
+                            from: from.clone(),
+                            range: *segment,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    if outside.is_empty() {
+        Ok(())
+    } else {
+        Err(Refusal::Refused(RefusalError::OutsideRegion(outside)))
+    }
+}
+
+/// A read of `reading` of the role's type with `args`: a call of class `observe`. The guard
+/// sees that it is a level reading of the type, that its group (if any) was offered, that every
+/// argument's value is one its parameter declares, and holds its limit-bound arguments against
+/// the role's limits (section 16.11, "읽기 호출").
 pub(crate) fn read(
-    kind: &DeviceType,
-    role: &Name,
+    ask: &Ask<'_>,
     reading: &Name,
+    args: &[(Name, Value)],
     cause: CallCause,
     step: Option<StepRef>,
-    serial: CallSerial,
-) -> Option<CheckedCall> {
-    let declared = kind.reading(reading)?;
-    (declared.class == ReadingClass::Level).then(|| CheckedCall {
-        parts: CallParts {
-            serial,
-            role: role.clone(),
-            member: declared.name.clone(),
-            kind: CallKind::Reading,
-            args: Vec::new(),
-            effect: EffectClass::Observe,
-            cause,
-            step,
-        },
+) -> Result<Cleared, Refusal> {
+    let declared = ask.kind.reading(reading).ok_or(Refusal::Undeclared)?;
+    if declared.class != ReadingClass::Level {
+        return Err(Refusal::Undeclared);
+    }
+    offered(ask, declared.group.as_ref())?;
+    let mut unbound = Vec::new();
+    let mut refusals = Vec::new();
+    for (name, value) in args {
+        let param = declared
+            .params
+            .iter()
+            .find(|param| param.name == *name)
+            .ok_or(Refusal::Undeclared)?;
+        let Some(limit_kind) = &param.limit else {
+            continue;
+        };
+        let from = format!("arg:{}", name.as_str());
+        match limit_of(ask, limit_kind) {
+            Limit::Unbound => unbound.push(UnboundNote {
+                limit_kind: limit_kind.clone(),
+                from,
+            }),
+            limit => {
+                if let Held::Refused(refusal) = hold(value, limit_kind, &limit, from) {
+                    refusals.push(refusal);
+                }
+            }
+        }
+    }
+    if !unbound.is_empty() {
+        return Err(Refusal::Refused(RefusalError::LimitUnbound(unbound)));
+    }
+    // A read writes nothing: an address it is given is read, so no region bounds it.
+    declared_values(ask, &declared.params, args)?;
+    if !refusals.is_empty() {
+        return Err(Refusal::Refused(RefusalError::LimitRefused(refusals)));
+    }
+    Ok(Cleared {
+        role: ask.role.clone(),
+        member: declared.name.clone(),
+        kind: CallKind::Reading,
+        args: args.to_vec(),
+        effect: EffectClass::Observe,
+        cause,
+        step,
     })
+}
+
+/// A subscription of `member`, an event reading or a stream of the role's type (section 16.11
+/// "읽기 호출", decision 47's C5): it passes the group check of step 2 as a call does, so a
+/// member of a group the opened endpoint did not report is not subscribed
+/// (`group_not_offered`). A subscription is no call: it has no `CheckedCall`.
+pub(crate) fn subscription(ask: &Ask<'_>, member: &Name) -> Result<(), Refusal> {
+    let group = match (ask.kind.reading(member), ask.kind.stream(member)) {
+        (Some(reading), _) => reading.group.as_ref(),
+        (None, Some(stream)) => stream.group.as_ref(),
+        (None, None) => return Err(Refusal::Undeclared),
+    };
+    offered(ask, group)
 }
 
 impl Admitted {
-    /// The next call of this verb call: the read of the next `requires_fresh` reading, or the
-    /// verb call once every reading passed. `None` when the type has no level reading of the
-    /// next name.
-    pub(crate) fn next(self, kind: &DeviceType, serial: CallSerial) -> Option<Next> {
-        match self.fresh.get(self.passed).cloned() {
-            Some(reading) => {
-                let call = read(
-                    kind,
-                    &self.role,
-                    &reading,
-                    CallCause::Precondition,
-                    Some(self.step.clone()),
-                    serial,
-                )?;
-                Some(Next::Read(
-                    call,
+    /// The identity was verified: the call needs it no more.
+    pub(crate) fn verified(mut self) -> Admitted {
+        self.identify = false;
+        self
+    }
+
+    /// The next call of this verb call: the read of the next `requires_fresh` reading, the
+    /// identity of the run, or the verb call once every earlier step passed.
+    pub(crate) fn next(self, ask: &Ask<'_>) -> Result<Next, Refusal> {
+        if let Some(reading) = self.fresh.get(self.passed).cloned() {
+            let step = Some(self.step.clone());
+            return match read(ask, &reading, &[], CallCause::Precondition, step) {
+                Ok(cleared) => Ok(Next::Read(
+                    cleared,
                     Awaiting {
                         admitted: self,
                         reading,
                     },
-                ))
-            }
-            None => {
-                let call = CheckedCall {
-                    parts: CallParts {
-                        serial,
-                        role: self.role,
-                        member: self.verb,
-                        kind: CallKind::Verb,
-                        args: self.args,
-                        effect: self.effect,
-                        cause: CallCause::Line,
-                        step: Some(self.step),
-                    },
-                };
-                Some(Next::Send(call, self.below_min))
-            }
+                )),
+                Err(Refusal::Refused(error)) => Ok(Next::ReadRefused(error, reading)),
+                Err(Refusal::Undeclared) => Err(Refusal::Undeclared),
+            };
         }
+        if self.identify {
+            return Ok(Next::Identify(self));
+        }
+        Ok(Next::Send(
+            Cleared {
+                role: self.role,
+                member: self.verb,
+                kind: CallKind::Verb,
+                args: self.args,
+                effect: self.effect,
+                cause: CallCause::Line,
+                step: Some(self.step),
+            },
+            self.below_min,
+        ))
     }
 }
 
@@ -287,20 +678,16 @@ impl Awaiting {
         &self.reading
     }
 
-    /// Judges the answer to the precondition read (section 6.2).
+    /// Judges the answer to the precondition read (section 6.2, with the effective limits of
+    /// section 16.11 step 6).
     ///
     /// A read that did not end `done` refuses with its cause. A `done` read is looked at field
     /// by field, the limit-bound fields in declared order, and the first problem refuses: the
     /// field is missing, its value is not a quantity of the dimension the field declares, its
     /// origin is not the one the reading declares. When every field can be used, each value is
-    /// held against the role's binding as an argument is (section 6.1, step 3): every refused
-    /// field is listed, and a field below its minimum is noted for the action line.
-    pub(crate) fn judge(
-        self,
-        kind: &DeviceType,
-        dut: &DutProfile,
-        reply: &CallReply,
-    ) -> Result<Admitted, Refusal> {
+    /// held against the role's effective limit as an argument is: every refused field is
+    /// listed, and a field below its minimum is noted for the action line.
+    pub(crate) fn judge(self, ask: &Ask<'_>, reply: &CallReply) -> Result<Admitted, Refusal> {
         let unverified = |cause| {
             Err(Refusal::Refused(RefusalError::PreconditionUnverified {
                 reading: self.reading.clone(),
@@ -316,7 +703,7 @@ impl Awaiting {
             CallReply::NotSent { .. } => return unverified(PreconditionCause::ReadNotSent),
             CallReply::Unknown { .. } => return unverified(PreconditionCause::ReadUnknown),
         };
-        let declared = kind.reading(&self.reading).ok_or(Refusal::Undeclared)?;
+        let declared = ask.kind.reading(&self.reading).ok_or(Refusal::Undeclared)?;
         let mut limited = Vec::new();
         for field in &declared.fields {
             let Some(limit_kind) = &field.limit else {
@@ -347,15 +734,10 @@ impl Awaiting {
         let mut below_min = Vec::new();
         for (value, limit_kind, field) in limited {
             let from = field_source(&admitted.role, &reading, field);
-            match dut.limit(&admitted.role, limit_kind) {
-                LimitLookup::Bound(binding) => match hold(value, limit_kind, &binding, from) {
-                    Held::Refused(refusal) => refusals.push(refusal),
-                    Held::Below(note) => below_min.push(note),
-                    Held::Within => {}
-                },
+            match limit_of(ask, limit_kind) {
                 // `admit` saw the binding in the same profile; a role without one is refused
                 // as unbound, never held against nothing.
-                LimitLookup::Unbound | LimitLookup::NoSuchRole => {
+                Limit::Unbound => {
                     return Err(Refusal::Refused(RefusalError::LimitUnbound(vec![
                         UnboundNote {
                             limit_kind: limit_kind.clone(),
@@ -363,6 +745,11 @@ impl Awaiting {
                         },
                     ])));
                 }
+                limit => match hold(value, limit_kind, &limit, from) {
+                    Held::Refused(refusal) => refusals.push(refusal),
+                    Held::Below(note) => below_min.push(note),
+                    Held::Within => {}
+                },
             }
         }
         if !refusals.is_empty() {
@@ -372,23 +759,116 @@ impl Awaiting {
         admitted.passed += 1;
         Ok(admitted)
     }
-}
 
-/// Whether a verb of this effect class may be called on this target (section 6.1, step 1).
-/// Stage 1: everything but `destructive` and `unguarded` on the simulated target; their
-/// preconditions are outside the stage-1 subset.
-fn allowed(target: RunTarget, effect: EffectClass) -> bool {
-    match target {
-        RunTarget::Simulated => {
-            !matches!(effect, EffectClass::Destructive | EffectClass::Unguarded)
+    /// The precondition read was refused by the guard (section 16.11, "읽기의 거부"): the call
+    /// is refused with the cause `read_refused`.
+    pub(crate) fn refused(reading: Name) -> RefusalError {
+        RefusalError::PreconditionUnverified {
+            reading,
+            cause: PreconditionCause::ReadRefused,
         }
     }
 }
 
-/// One value against the role's binding of one limit kind; the first rule of the table that
-/// fits is the answer: not comparable with the maximum or the minimum, below zero, above the
-/// maximum, below the minimum (allowed and noted). `got` is the value as given, unconverted.
-fn hold(value: &Value, limit_kind: &Name, binding: &LimitBinding, from: String) -> Held {
+/// One condition of the profile's `[identify]`, bound (section 16.11 "조건의 묶음"): the
+/// level reading of a role of the plan it reads, with its arguments (as written, then the
+/// declared defaults), the field, the test with its values bound, what the reading declares.
+#[derive(Clone, Debug)]
+pub(crate) struct IdentityCheck {
+    pub(crate) role: Name,
+    pub(crate) reading: Name,
+    pub(crate) field: Name,
+    pub(crate) args: Vec<(Name, Value)>,
+    pub(crate) test: Test,
+    pub(crate) origin: Origin,
+    pub(crate) not_known: Vec<Name>,
+}
+
+/// What one identity read gave.
+#[derive(Clone, Debug)]
+pub(crate) enum IdentityRead {
+    Answered(CallReply),
+    /// The guard refused the read.
+    Refused,
+}
+
+/// The answer of the identity of the run (section 16.11 step 7).
+#[derive(Clone, Debug)]
+pub(crate) enum Identity {
+    Verified,
+    /// A condition read the declared origin and does not hold: the first such, with its two
+    /// values.
+    Mismatch(IdentityNote),
+    /// No condition is wrong and one could not show a match: the first such, with its cause.
+    Unverified {
+        check: u32,
+        cause: IdentityCause,
+    },
+}
+
+/// Sorts every condition into match, mismatch or "could not show", and answers in this order:
+/// any mismatch, else anything that could not show, else verified.
+pub(crate) fn identity(checks: &[IdentityCheck], reads: &[IdentityRead]) -> Identity {
+    let mut unverified = None;
+    for (index, (check, read)) in checks.iter().zip(reads).enumerate() {
+        let place = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        let cause = match read {
+            IdentityRead::Refused => Some(IdentityCause::ReadRefused),
+            IdentityRead::Answered(reply) => match reply {
+                CallReply::Done { .. } => None,
+                CallReply::Failed { .. } => Some(IdentityCause::ReadFailed),
+                CallReply::DeviceRejected { .. } | CallReply::AdapterRejected { .. } => {
+                    Some(IdentityCause::ReadRejected)
+                }
+                CallReply::NotSent { .. } => Some(IdentityCause::ReadNotSent),
+                CallReply::Unknown { .. } => Some(IdentityCause::ReadUnknown),
+            },
+        };
+        let shown = match (cause, read) {
+            (Some(cause), _) => Err(cause),
+            (None, IdentityRead::Answered(reply)) => match judge::field(reply, &check.field) {
+                None => Err(IdentityCause::FieldMissing),
+                Some(seen) if judge::not_known(&seen.value, &check.not_known) => {
+                    Err(IdentityCause::NotKnown)
+                }
+                // Only the declared origin shows a match: a weaker one cannot.
+                Some(seen) if seen.origin != check.origin => Err(IdentityCause::OriginWeak),
+                Some(seen) => match judge::holds(&check.test, &seen.value) {
+                    Holds::Yes => Ok(None),
+                    Holds::No => Ok(Some(seen.value.clone())),
+                    Holds::Incomparable => Err(IdentityCause::ValueUnreadable),
+                },
+            },
+            (None, IdentityRead::Refused) => Err(IdentityCause::ReadRefused),
+        };
+        match shown {
+            Ok(None) => {}
+            Ok(Some(got)) => {
+                return Identity::Mismatch(IdentityNote {
+                    check: place,
+                    field: check.field.clone(),
+                    expected: check.test.operands().into_iter().map(Into::into).collect(),
+                    got: got.into(),
+                });
+            }
+            Err(cause) => {
+                if unverified.is_none() {
+                    unverified = Some((place, cause));
+                }
+            }
+        }
+    }
+    match unverified {
+        Some((check, cause)) => Identity::Unverified { check, cause },
+        None => Identity::Verified,
+    }
+}
+
+/// One value against the role's effective limit of one limit kind; the first rule of the
+/// table that fits is the answer: not comparable with the maximum or the minimum (or no
+/// effective limit can be found), below zero, above the maximum, below the minimum (allowed and
+/// noted). `got` is the value as given, unconverted.
+fn hold(value: &Value, limit_kind: &Name, limit: &Limit, from: String) -> Held {
     let incomparable = |from| {
         Held::Refused(LimitRefusal::Incomparable {
             limit_kind: limit_kind.clone(),
@@ -396,11 +876,14 @@ fn hold(value: &Value, limit_kind: &Name, binding: &LimitBinding, from: String) 
             from,
         })
     };
+    let Limit::Bound(limit) = limit else {
+        return incomparable(from);
+    };
     let Value::Quantity(got) = value else {
         return incomparable(from);
     };
-    let to_max = got.compare(&binding.max);
-    let to_min = binding.min.as_ref().map(|min| got.compare(min)).transpose();
+    let to_max = got.compare(&limit.max);
+    let to_min = limit.min.as_ref().map(|min| got.compare(min)).transpose();
     let (Ok(to_max), Ok(to_min)) = (to_max, to_min) else {
         return incomparable(from);
     };
@@ -414,18 +897,18 @@ fn hold(value: &Value, limit_kind: &Name, binding: &LimitBinding, from: String) 
     if to_max == Ordering::Greater {
         return Held::Refused(LimitRefusal::AboveMax(
             LimitNote {
-                limit: binding.origin.clone(),
+                limit: limit.max_label.clone(),
                 limit_kind: limit_kind.clone(),
-                bound: binding.max.clone(),
+                bound: limit.max.clone(),
                 got: got.clone(),
                 from,
             }
             .into(),
         ));
     }
-    // A minimum comes with the profile path that set it; a binding without that path names
-    // no limit to note against.
-    match (to_min, &binding.min, &binding.min_origin) {
+    // A minimum comes with the profile path that set it; a limit without that path names no
+    // limit to note against.
+    match (to_min, &limit.min, &limit.min_origin) {
         (Some(Ordering::Less), Some(min), Some(min_origin)) => Held::Below(LimitNote {
             limit: min_origin.clone(),
             limit_kind: limit_kind.clone(),

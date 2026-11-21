@@ -20,10 +20,9 @@ use crate::guard::CheckedCall;
 ///
 /// Contract 29d adds what the opened endpoint reported: its ratings, typed from the open
 /// reply's `ratings` (`hbs_wire::device::ratings_from_wire`), and its capability groups
-/// (`Endpoint::groups`). Both are empty when the endpoint reported none. The guard of this
-/// stage's skeleton does not use them, so a `Started` in which any role holds one is
-/// [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage) (description document,
-/// section 16.2).
+/// (`Endpoint::groups`). Both are empty when the endpoint reported none. The guard narrows the
+/// limits by the ratings and lets a member of a group through only when the group was
+/// reported (description document, section 16.11 steps 2 and 4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedRole {
     pub role: Name,
@@ -217,8 +216,6 @@ pub enum Input {
     },
     /// The answer to [`Effect::Subscribe`] (contract 29d). `at` is [now, now] when the host
     /// refused it before sending (`NotSent`, the stream budget of contract 29f).
-    ///
-    /// Stage stub: [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
     Subscribed {
         stream: StreamRef,
         outcome: ExchangeOutcome,
@@ -226,9 +223,8 @@ pub enum Input {
     },
     /// The answer to [`Effect::Mark`] (contract 29d): the barrier on the stream. `mark_seq` is
     /// the adapter's number of the last message it sent before the barrier, only with
-    /// [`ExchangeOutcome::Done`]. `at` as in `Reply`.
-    ///
-    /// Stage stub: [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
+    /// [`ExchangeOutcome::Done`]. `at` as in `Reply`: the engine uses its own interval of the
+    /// exchange, never a time the adapter reported (B14).
     Marked {
         stream: StreamRef,
         outcome: ExchangeOutcome,
@@ -239,9 +235,9 @@ pub enum Input {
     /// no effect: it comes between an effect and its answer, and the outstanding exchange stays
     /// outstanding. `at` is the instant the message carries, on the engine clock: on a
     /// simulated run the answer of the `sim.advance` it came under, under any other exchange
-    /// the engine's now (description document, section 16.1; S2-C decisions 39 item 6).
-    ///
-    /// Stage stub: [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
+    /// the engine's now (description document, section 16.1; S2-C decisions 39 item 6). It is
+    /// taken after `Started` and before `Finished` for a stream whose `Subscribed` was `done`,
+    /// and gives `Record` and `Capture` effects only (section 16.3).
     Stream {
         stream: StreamRef,
         batch: StreamBatch,
@@ -282,17 +278,20 @@ pub enum Effect {
     /// The run is over. Nothing follows.
     Finished(RunEnd),
     /// Subscribe the event reading or the stream (`start`) `reading` of `role` as the stream
-    /// `stream` (contract 29d, B3). A terminal effect, answered by [`Input::Subscribed`]. This
-    /// stage's skeleton never gives it.
+    /// `stream` (contract 29d, B3). A terminal effect, answered by [`Input::Subscribed`]. The
+    /// engine gives it the first time an observer, a watch or a `start` needs the stream, and
+    /// never twice for one stream (B4).
     Subscribe {
         stream: StreamRef,
         role: Name,
         reading: Name,
     },
-    /// Put a barrier on the stream (contract 29d, B11). A terminal effect, answered by
-    /// [`Input::Marked`]. This stage's skeleton never gives it.
+    /// Put a barrier on the stream (contract 29d, B11): before the line its observers are
+    /// attached to is sent (E1), and to close a `watch` (T3). A terminal effect, answered by
+    /// [`Input::Marked`].
     Mark { stream: StreamRef },
-    /// Append this line to the attachment of the started capture `handle` (contract 29d, H4).
-    /// Not terminal, like `Record`. This stage's skeleton never gives it.
+    /// Append this line to the attachment of the started capture `handle` (contract 29d, H4):
+    /// the `event` line of each message of its stream while it is started. Not terminal, like
+    /// `Record`.
     Capture { handle: Name, body: EventBody },
 }

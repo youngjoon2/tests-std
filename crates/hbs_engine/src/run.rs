@@ -1,57 +1,75 @@
 //! The run behind [`Engine::handle`](crate::Engine::handle): where the run stands, which
 //! exchange is outstanding, and the record lines of each step (description document, sections
-//! 4 and 5).
+//! 4, 5 and 16).
 //!
-//! The run walks the program: the safe plan of every opened role, the tests in file order
-//! (`enter`, the setup, the body and the teardown nodes, `leave`), the end safing, the end. It
-//! goes on until it has to ask the host for something (a call, a safe plan to store, a safe
-//! request, a time to reach) or the run is over; the answer comes with the next input.
+//! The run stores the safe plan of every opened role, walks the file scopes of the plan (the
+//! file `setup`, the selected tests, the file `teardown`, the releases of the file scope), then
+//! safes the opened roles and ends. A test is `enter`, its `setup`, its `watch` lines armed, its
+//! body, the watches disarmed, its `teardown`, the releases of what it still holds, `leave`.
+//! Each part is a stack of frames (the nested `step`, `call` and loop scopes) over the plan's
+//! nodes ([`crate::walk`]). The run goes on until it has to ask the host for something (a call,
+//! a safe plan to store, a safe request, a subscription, a time to reach) or the run is over;
+//! the answer comes with the next input.
 
 use std::mem;
 use std::sync::Arc;
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Registry};
+use hbs_plan::RunnablePlan;
 use hbs_record::{
-    ActionEvent, ActionOutcome, EndState, EndStateEvent, Enter, EventBody, FaultEvent, FaultKind,
-    Flow, Leave, LineOutcome, LineValue, Mode, ReadCause, ReadEvent, ReadValue, RefusalError,
-    SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, WaitEvent,
+    ActionEvent, ActionOutcome, EndState, EndStateEvent, EventBody, FaultEvent, FaultKind,
+    LineOutcome, LineThrough, LineValue, MarkEvent, ReadCause, ReadEvent, ReadValue, RefusalError,
+    SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, StreamEvent,
+    StreamItemLine, StreamRef, SubscribeEvent,
 };
 use hbs_schema::{
-    ClockName, Detail, EffectClass, LimitNote, Name, Nanos, NotEvaluatedReason, StepRef, TimeSpan,
-    Value, Verdict,
+    ClockName, Detail, EffectClass, LimitNote, Name, Nanos, StepRef, TimeSpan, Value,
 };
 
 use crate::call::{CallCause, CallSerial};
 use crate::engine::EngineError;
-use crate::fit::{Invoke, Node, NodeKind, Program, Role, Test, Window as PlannedWindow};
-use crate::guard::{self, Admitted, Awaiting, CheckedCall, Next, Refusal};
-use crate::judge::{self, Judgement, Line, WindowSpan};
+use crate::fit::{Fitted, RoleFit, SafeFit};
+use crate::guard::{Ask, CheckedCall, Cleared};
+use crate::judge::{self, Against};
 use crate::port::{
-    CallReply, Effect, ExchangeOutcome, Input, OpenedRole, Outstanding, RunEnd, SafeChannelResult,
-    UnknownCause,
+    CallReply, Effect, ExchangeOutcome, Input, ItemIn, OpenedRole, Outstanding, RunEnd,
+    SafeChannelResult, StreamBatch, UnknownCause,
 };
-use crate::target::RunConfig;
+use crate::stream::Subscription;
+use crate::target::{RunConfig, RunTarget};
+use crate::value::Slots;
+use crate::walk::{self, Walk};
 
-/// The revision of the one safe plan a stage-1 run stores per role.
+/// The revision of the one safe plan a run stores per role.
 const SAFE_PLAN_REVISION: u64 = 1;
 
 /// What a run is given and never changes.
 #[derive(Debug)]
 pub(crate) struct Context {
-    pub(crate) program: Program,
+    pub(crate) plan: RunnablePlan,
+    pub(crate) fitted: Fitted,
     pub(crate) registry: Arc<Registry>,
     pub(crate) dut: Arc<DutProfile>,
     pub(crate) config: RunConfig,
 }
 
 impl Context {
-    fn clock(&self) -> ClockName {
+    pub(crate) fn clock(&self) -> ClockName {
         self.config.target.clock()
     }
 
-    fn role(&self, role: &Name) -> Result<&Role, EngineError> {
-        self.program
+    /// Whether the run is simulated: then the engine clock is the simulator's virtual time, and
+    /// the times a twin reports and the time the simulator reached are evidence (section 16.4's
+    /// named exception, B16 (a) and (c)).
+    pub(crate) fn simulated(&self) -> bool {
+        match self.config.target {
+            RunTarget::Simulated => true,
+        }
+    }
+
+    pub(crate) fn role(&self, role: &Name) -> Result<&RoleFit, EngineError> {
+        self.fitted
             .roles
             .iter()
             .find(|planned| planned.role == *role)
@@ -59,23 +77,45 @@ impl Context {
     }
 
     /// The type of a role of the plan, read from the registry.
-    fn kind(&self, role: &Name) -> Result<&DeviceType, EngineError> {
+    pub(crate) fn kind(&self, role: &Name) -> Result<&DeviceType, EngineError> {
         let planned = self.role(role)?;
         self.registry
             .types()
-            .iter()
-            .find(|kind| kind.id == planned.type_id)
+            .get(planned.kind)
             .ok_or_else(|| mismatch(role))
+    }
+
+    /// What the guard sees of `role` in this run.
+    pub(crate) fn ask<'a>(
+        &'a self,
+        opened: &'a [OpenedRole],
+        role: &'a Name,
+    ) -> Result<Ask<'a>, EngineError> {
+        let planned = self.role(role)?;
+        let kind = self.kind(role)?;
+        let opened = opened
+            .iter()
+            .find(|opened| opened.role == *role)
+            .ok_or_else(|| unexpected("a line calls a role the run did not open"))?;
+        Ok(Ask {
+            target: self.config.target,
+            kind,
+            dut: &self.dut,
+            role,
+            position: planned.position.as_ref(),
+            opened,
+            images: self.plan.images(),
+        })
     }
 }
 
 /// A plan that does not fit the declarations at `role`. `Engine::new` refuses such a plan, so
 /// a run meets this only if the declarations had changed, which they cannot.
-fn mismatch(role: &Name) -> EngineError {
+pub(crate) fn mismatch(role: &Name) -> EngineError {
     EngineError::ContextMismatch { role: role.clone() }
 }
 
-fn unexpected(detail: &str) -> EngineError {
+pub(crate) fn unexpected(detail: &str) -> EngineError {
     EngineError::UnexpectedInput {
         detail: detail.to_owned(),
     }
@@ -83,7 +123,7 @@ fn unexpected(detail: &str) -> EngineError {
 
 /// The run lost its place: an input reached a step that does not wait for it. Every input is
 /// matched against the outstanding exchange first, so this does not occur.
-fn lost_place() -> EngineError {
+pub(crate) fn lost_place() -> EngineError {
     unexpected("the run has no step that waits for this input")
 }
 
@@ -92,33 +132,42 @@ fn lost_place() -> EngineError {
 #[derive(Clone, Debug)]
 pub(crate) struct Run {
     /// The engine clock: the last time an input gave.
-    now: Nanos,
+    pub(crate) now: Nanos,
     /// The number of calls made so far; the last serial.
-    calls: u64,
-    opened: Vec<OpenedRole>,
+    pub(crate) calls: u64,
+    pub(crate) opened: Vec<OpenedRole>,
     /// The roles an `energize` call was made for, in the order of their first one.
-    energized: Vec<Name>,
+    pub(crate) energized: Vec<Name>,
     /// The roles whose channels have their end state lines.
-    ended: Vec<Name>,
-    stage: Stage,
-    pending: Pending,
+    pub(crate) ended: Vec<Name>,
+    pub(crate) stage: Stage,
+    pub(crate) pending: Pending,
+    /// The names the run filled (`let`, loop variables).
+    pub(crate) slots: Slots,
+    /// What the scopes hold (H1), oldest first.
+    pub(crate) held: Vec<walk::Held>,
+    /// The subscriptions of the run, in subscribe order: `StreamRef(i + 1)`.
+    pub(crate) streams: Vec<Subscription>,
+    /// The identity of the run was verified (section 16.11 step 7).
+    pub(crate) identified: bool,
 }
 
 #[derive(Clone, Debug)]
-enum Stage {
+pub(crate) enum Stage {
     Unstarted,
-    /// Storing the safe plan of the opened role `next` (open order).
+    /// Storing the safe plans of the opened roles in `order`; `next` is the one due.
     SafePlans {
+        order: Vec<Name>,
         next: usize,
     },
-    Testing(Testing),
+    Walking(Walk),
     Safing(Safing),
     Finished,
 }
 
 /// The exchange the host is to answer.
 #[derive(Clone, Debug)]
-enum Pending {
+pub(crate) enum Pending {
     Nothing,
     SafePlan {
         role: Name,
@@ -137,92 +186,45 @@ enum Pending {
     },
     Wait {
         at: Nanos,
+        /// A stream message came since the wait was given (V5).
+        streamed: bool,
+    },
+    Subscribe {
+        stream: StreamRef,
+        sent: Nanos,
+    },
+    /// A barrier, for the line at `step` (the first line of its arming that needs the stream,
+    /// or the watch it closes).
+    Mark {
+        stream: StreamRef,
+        sent: Nanos,
+        step: StepRef,
     },
 }
 
 /// The record line a call gets when its result is known.
 #[derive(Clone, Debug)]
-enum CallLine {
+pub(crate) enum CallLine {
     Action {
         step: StepRef,
         role: Name,
         verb: Name,
         args: Vec<(Name, Value)>,
         below_min: Vec<LimitNote>,
+        release: bool,
     },
     Read {
         step: Option<StepRef>,
         role: Name,
         reading: Name,
         cause: ReadCause,
+        args: Vec<(Name, Value)>,
     },
 }
 
-/// One test under way.
+/// The end safing (sections 5.7 and 16.12).
 #[derive(Clone, Debug)]
-struct Testing {
-    test: usize,
-    section: Section,
-    /// The node of the section.
-    node: usize,
-    work: Work,
-    /// What stopped the setup or the body. The first stop is the one recorded.
-    stop: Option<Stop>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Section {
-    Enter,
-    Setup,
-    Body,
-    Teardown,
-    Leave,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stop {
-    Failure,
-    Error,
-}
-
-/// What the current node is doing.
-#[derive(Clone, Debug)]
-enum Work {
-    /// Not begun.
-    Start,
-    /// The guard admitted the verb call so far; the next precondition read or the call is due.
-    Admitted(Admitted),
-    /// A precondition read is outstanding.
-    Preconditioning(Awaiting),
-    /// The verb call is outstanding.
-    Acting,
-    /// The window of the action is open.
-    Window(Window),
-    /// The read of a check node is outstanding.
-    Checking,
-    /// The wait of a wait node is outstanding.
-    Waiting { start: Nanos, duration: Nanos },
-}
-
-/// An open window (section 5.3).
-#[derive(Clone, Debug)]
-struct Window {
-    span: WindowSpan,
-    /// One per judging line, in line order.
-    lines: Vec<Line>,
-    /// The sample instant being visited.
-    instant: Nanos,
-    /// The lines still to read at that instant, in line order.
-    queue: Vec<usize>,
-    /// The line whose sample read is outstanding.
-    reading: Option<usize>,
-    /// A stop that waits for the reads of the current instant.
-    stopping: Option<Stop>,
-}
-
-/// The end safing (section 5.7).
-#[derive(Clone, Debug)]
-struct Safing {
+pub(crate) struct Safing {
     order: Vec<Name>,
     index: usize,
     step: SafeStep,
@@ -244,78 +246,7 @@ enum SafeStep {
     },
 }
 
-impl Section {
-    fn after(self) -> Section {
-        match self {
-            Section::Enter => Section::Setup,
-            Section::Setup => Section::Body,
-            Section::Body => Section::Teardown,
-            Section::Teardown | Section::Leave => Section::Leave,
-        }
-    }
-}
-
-impl Testing {
-    fn new(test: usize) -> Testing {
-        Testing {
-            test,
-            section: Section::Enter,
-            node: 0,
-            work: Work::Start,
-            stop: None,
-        }
-    }
-
-    fn next_node(&mut self) {
-        self.node += 1;
-        self.work = Work::Start;
-    }
-}
-
-fn nodes(test: &Test, section: Section) -> &[Node] {
-    match section {
-        Section::Setup => &test.setup,
-        Section::Body => &test.body,
-        Section::Teardown => &test.teardown,
-        Section::Enter | Section::Leave => &[],
-    }
-}
-
-/// The node the test stands at.
-fn current<'c>(cx: &'c Context, testing: &Testing) -> Result<(&'c Test, &'c Node), EngineError> {
-    let test = cx.program.tests.get(testing.test).ok_or_else(lost_place)?;
-    let node = nodes(test, testing.section)
-        .get(testing.node)
-        .ok_or_else(lost_place)?;
-    Ok((test, node))
-}
-
-fn invoke_of(node: &Node) -> Result<&Invoke, EngineError> {
-    match &node.kind {
-        NodeKind::Invoke(invoke) => Ok(invoke),
-        _ => Err(lost_place()),
-    }
-}
-
-/// The judging lines of a node, with the mode of their verdict lines: the lines of an action's
-/// window, or the line of a check.
-fn judging_lines(node: &Node) -> Vec<(StepRef, Mode)> {
-    match &node.kind {
-        NodeKind::Invoke(invoke) => window_lines(invoke.window.as_ref()),
-        NodeKind::Check(_) => vec![(node.step.clone(), Mode::Expect)],
-        NodeKind::Wait(_) => Vec::new(),
-    }
-}
-
-fn window_lines(window: Option<&PlannedWindow>) -> Vec<(StepRef, Mode)> {
-    window
-        .iter()
-        .flat_map(|window| &window.observers)
-        .map(|observer| (observer.step.clone(), judge::mode(observer.mode)))
-        .collect()
-}
-
-fn record(out: &mut Vec<Effect>, body: EventBody) {
+pub(crate) fn record(out: &mut Vec<Effect>, body: EventBody) {
     out.push(Effect::Record(body));
 }
 
@@ -334,7 +265,7 @@ fn outcome_of(reply: &CallReply) -> (LineOutcome, Option<Detail>) {
     }
 }
 
-fn exchange_of(outcome: ExchangeOutcome) -> (LineOutcome, Option<Detail>) {
+pub(crate) fn exchange_of(outcome: ExchangeOutcome) -> (LineOutcome, Option<Detail>) {
     match outcome {
         ExchangeOutcome::Done => (LineOutcome::Done, None),
         ExchangeOutcome::AdapterRejected { detail } => (LineOutcome::AdapterRejected, Some(detail)),
@@ -343,12 +274,26 @@ fn exchange_of(outcome: ExchangeOutcome) -> (LineOutcome, Option<Detail>) {
     }
 }
 
-/// The arguments of a call as an `action` line holds them: every value is one the engine holds
+/// The arguments of a call as a line holds them: every value is one the engine holds
 /// (`hbs_record.md` 4.5).
-fn line_args(args: Vec<(Name, Value)>) -> Vec<(Name, LineValue)> {
+pub(crate) fn line_args(args: Vec<(Name, Value)>) -> Vec<(Name, LineValue)> {
     args.into_iter()
         .map(|(name, value)| (name, value.into()))
         .collect()
+}
+
+/// An item of a stream message as its `event` line holds it: what the host understood, with
+/// the time and clock the adapter reported, or the text it received (`hbs_record.md` 4.2).
+fn item_line(item: &ItemIn) -> StreamItemLine {
+    match item {
+        ItemIn::Understood(item) => StreamItemLine::Understood {
+            t: item.t,
+            clock: item.clock,
+            origin: item.origin,
+            data: line_args(item.values.clone()),
+        },
+        ItemIn::Raw(text) => StreamItemLine::Raw(text.clone()),
+    }
 }
 
 impl CallLine {
@@ -368,7 +313,13 @@ impl CallLine {
                 .collect(),
             _ => Vec::new(),
         };
-        self.line(Some(at), clock, outcome, values, detail)
+        self.line(
+            Some(at),
+            clock,
+            ActionOutcome::Issued(outcome),
+            values,
+            detail,
+        )
     }
 
     /// The line of a call whose answer will not come: the port was lost.
@@ -379,14 +330,26 @@ impl CallLine {
         outcome: LineOutcome,
         detail: Detail,
     ) -> EventBody {
-        self.line(t, clock, outcome, Vec::new(), Some(detail))
+        self.line(
+            t,
+            clock,
+            ActionOutcome::Issued(outcome),
+            Vec::new(),
+            Some(detail),
+        )
+    }
+
+    /// The line of a call the guard refused: no time, no value, no detail (section 5.6 and
+    /// 16.11 "거부의 기록").
+    pub(crate) fn refused(self, error: RefusalError, clock: ClockName) -> EventBody {
+        self.line(None, clock, ActionOutcome::Refused(error), Vec::new(), None)
     }
 
     fn line(
         self,
         t: Option<TimeSpan>,
         clock: ClockName,
-        outcome: LineOutcome,
+        outcome: ActionOutcome,
         values: Vec<ReadValue>,
         detail: Option<Detail>,
     ) -> EventBody {
@@ -398,23 +361,31 @@ impl CallLine {
                 verb,
                 args,
                 below_min,
-            } => EventBody::Action(ActionEvent {
-                step,
-                role,
-                verb,
-                args: line_args(args),
-                t,
-                clock,
-                outcome: ActionOutcome::Issued(outcome),
-                below_min: below_min.into_iter().map(Into::into).collect(),
-                detail,
-                engine_release: false,
-            }),
+                release,
+            } => {
+                let below_min = match outcome {
+                    ActionOutcome::Issued(_) => below_min.into_iter().map(Into::into).collect(),
+                    ActionOutcome::Refused(_) => Vec::new(),
+                };
+                EventBody::Action(ActionEvent {
+                    step,
+                    role,
+                    verb,
+                    args: line_args(args),
+                    t,
+                    clock,
+                    outcome,
+                    below_min,
+                    detail,
+                    engine_release: release,
+                })
+            }
             CallLine::Read {
                 step,
                 role,
                 reading,
                 cause,
+                args,
             } => EventBody::Read(ReadEvent {
                 step,
                 role,
@@ -422,55 +393,17 @@ impl CallLine {
                 cause,
                 t,
                 clock,
-                outcome: ActionOutcome::Issued(outcome),
+                outcome,
                 values,
                 detail,
-                args: Vec::new(),
+                args: line_args(args),
             }),
         }
     }
 }
 
-impl Window {
-    fn open(at: TimeSpan, window: &PlannedWindow) -> Window {
-        let span = WindowSpan {
-            start: at.start,
-            end: Nanos(at.end.0.saturating_add(window.length.0)),
-        };
-        let lines = window
-            .observers
-            .iter()
-            .map(|observer| Line::new(observer.mode, observer.observation.poll_period, at.end))
-            .collect();
-        Window {
-            span,
-            lines,
-            instant: at.end,
-            queue: Vec::new(),
-            reading: None,
-            stopping: None,
-        }
-    }
-
-    /// The earliest sample instant of a line not judged yet.
-    fn next_instant(&self) -> Option<Nanos> {
-        self.lines.iter().filter_map(Line::next).min()
-    }
-
-    /// The lines not judged yet, in line order.
-    fn open_lines(&self, window: &PlannedWindow) -> Vec<(StepRef, Mode)> {
-        window
-            .observers
-            .iter()
-            .zip(&self.lines)
-            .filter(|(_, line)| !line.decided())
-            .map(|(observer, _)| (observer.step.clone(), judge::mode(observer.mode)))
-            .collect()
-    }
-}
-
 impl Run {
-    pub(crate) fn new() -> Run {
+    pub(crate) fn new(slots: usize) -> Run {
         Run {
             now: Nanos(0),
             calls: 0,
@@ -479,6 +412,10 @@ impl Run {
             ended: Vec::new(),
             stage: Stage::Unstarted,
             pending: Pending::Nothing,
+            slots: Slots::new(slots),
+            held: Vec::new(),
+            streams: Vec::new(),
+            identified: false,
         }
     }
 
@@ -500,19 +437,28 @@ impl Run {
         if matches!(self.stage, Stage::Unstarted) {
             let (now, opened) = match input {
                 Input::Started { now, opened } => (now, opened),
-                Input::Subscribed { .. } | Input::Marked { .. } | Input::Stream { .. } => {
-                    return Err(EngineError::NotInThisStage);
-                }
                 _ => return Err(unexpected("the first input of a run is Started")),
             };
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
-                // The inputs of bundle B (contract 29d): this stage's engine runs no stream.
-                Input::Subscribed { .. } | Input::Marked { .. } | Input::Stream { .. } => {
-                    return Err(EngineError::NotInThisStage);
+                Input::Marked {
+                    stream,
+                    outcome,
+                    mark_seq,
+                    at,
+                } => self.marked(cx, stream, outcome, mark_seq, at, &mut out)?,
+                // The one input that answers no effect: the exchange stays outstanding.
+                Input::Stream { stream, batch, at } => {
+                    self.streamed(cx, stream, batch, at, &mut out)?;
+                    return Ok(out);
                 }
+                Input::Subscribed {
+                    stream,
+                    outcome,
+                    at,
+                } => self.subscribed(cx, stream, outcome, at, &mut out)?,
                 Input::Reply { serial, reply, at } => {
                     self.reply(cx, serial, reply, at, &mut out)?
                 }
@@ -520,14 +466,14 @@ impl Run {
                     role,
                     revision,
                     outcome,
-                } => self.safe_plan_result(role, revision, outcome, &mut out)?,
+                } => self.safe_plan_result(cx, role, revision, outcome, &mut out)?,
                 Input::SafeResult {
                     role,
                     outcome,
                     channels,
                     at,
                 } => self.safe_result(cx, role, outcome, channels, at, &mut out)?,
-                Input::TimeReached { now } => self.time_reached(cx, now, &mut out)?,
+                Input::TimeReached { now } => self.time_reached(cx, now)?,
                 Input::PortLost {
                     detail,
                     now,
@@ -542,10 +488,9 @@ impl Run {
         Ok(out)
     }
 
-    /// `Started`: the opened roles are the plan's, each once, with one channel each (sections
-    /// 4.4 and 15, 6). A role whose endpoint reported ratings or groups is not in this stage:
-    /// this engine's guard has no rating and no group check (section 16.2). A plan without
-    /// tests ends at once.
+    /// `Started`: the opened roles are the ones the run opens (`roles_to_open`), each once, with
+    /// one channel each (sections 4.4, 15 item 6 and 16.9). A plan without a selected test ends
+    /// at once.
     fn start(
         &mut self,
         cx: &Context,
@@ -553,35 +498,49 @@ impl Run {
         opened: Vec<OpenedRole>,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
-        let roles = &cx.program.roles;
+        let roles = &cx.fitted.open;
         let each_once = roles.iter().all(|role| {
             opened
                 .iter()
-                .filter(|candidate| candidate.role == role.role)
+                .filter(|candidate| candidate.role == *role)
                 .count()
                 == 1
         });
         let one_channel = opened.iter().all(|role| role.channels.len() == 1);
         if opened.len() != roles.len() || !each_once || !one_channel {
             return Err(unexpected(
-                "Started opens every role of the plan exactly once, with one channel",
+                "Started opens every role the run opens exactly once, with one channel",
             ));
-        }
-        let reported = opened
-            .iter()
-            .any(|role| !role.ratings.is_empty() || !role.groups.is_empty());
-        if reported {
-            return Err(EngineError::NotInThisStage);
         }
         self.now = now;
         self.opened = opened;
-        if cx.program.tests.is_empty() {
+        if cx.plan.selected().is_empty() {
             self.stage = Stage::Finished;
             out.push(Effect::Finished(RunEnd::Completed));
         } else {
-            self.stage = Stage::SafePlans { next: 0 };
+            self.stage = Stage::SafePlans {
+                order: self.stored_order(cx),
+                next: 0,
+            };
         }
         Ok(())
+    }
+
+    /// The order the safe plans are stored in (section 16.12): the opened roles the profile's
+    /// `safe_order` names, in its order, then the other opened roles in open order.
+    fn stored_order(&self, cx: &Context) -> Vec<Name> {
+        let mut order: Vec<Name> = Vec::new();
+        for role in cx.dut.safe_order.iter().flatten() {
+            if self.opened.iter().any(|opened| opened.role == *role) && !order.contains(role) {
+                order.push(role.clone());
+            }
+        }
+        for opened in &self.opened {
+            if !order.contains(&opened.role) {
+                order.push(opened.role.clone());
+            }
+        }
+        order
     }
 
     /// Goes on until an exchange is outstanding or the run is over.
@@ -593,15 +552,18 @@ impl Run {
             }
             let stage = mem::replace(&mut self.stage, Stage::Finished);
             self.stage = match stage {
-                Stage::SafePlans { next } => self.store_safe_plan(cx, next, out)?,
-                Stage::Testing(testing) => self.test_step(cx, testing, out)?,
+                Stage::SafePlans { order, next } => self.store_safe_plan(cx, order, next, out)?,
+                Stage::Walking(mut walk) => match walk::step(self, cx, &mut walk, out)? {
+                    walk::Stepped::On => Stage::Walking(walk),
+                    walk::Stepped::Over => Stage::Safing(self.safing(cx)),
+                },
                 Stage::Safing(safing) => self.safe_step(cx, safing, out)?,
                 other => other,
             };
         }
     }
 
-    fn serial(&mut self) -> Result<CallSerial, EngineError> {
+    pub(crate) fn serial(&mut self) -> Result<CallSerial, EngineError> {
         self.calls = self
             .calls
             .checked_add(1)
@@ -609,7 +571,20 @@ impl Run {
         Ok(CallSerial(self.calls))
     }
 
-    /// Gives a checked call to the host and waits for its answer.
+    /// Numbers a call the guard cleared, gives it to the host and waits for its answer.
+    pub(crate) fn emit(
+        &mut self,
+        cx: &Context,
+        cleared: Cleared,
+        line: CallLine,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let serial = self.serial()?;
+        let call = cleared.call(serial);
+        self.emit_call(cx, call, line, out);
+        Ok(())
+    }
+
     fn emit_call(
         &mut self,
         cx: &Context,
@@ -632,35 +607,6 @@ impl Run {
         });
     }
 
-    /// A read of a level reading of `role`, through the guard.
-    fn read(
-        &mut self,
-        cx: &Context,
-        role: &Name,
-        reading: &Name,
-        cause: CallCause,
-        step: Option<StepRef>,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        let kind = cx.kind(role)?;
-        let serial = self.serial()?;
-        let call = guard::read(kind, role, reading, cause, step.clone(), serial)
-            .ok_or_else(|| mismatch(role))?;
-        let line = CallLine::Read {
-            step,
-            role: role.clone(),
-            reading: reading.clone(),
-            cause: match cause {
-                CallCause::Line => ReadCause::Line,
-                CallCause::Window => ReadCause::Window,
-                CallCause::Precondition => ReadCause::Precondition,
-                CallCause::SafeConfirm => ReadCause::SafeConfirm,
-            },
-        };
-        self.emit_call(cx, call, line, out);
-        Ok(())
-    }
-
     /// The answer's interval on the engine clock: from the send instant, not before now, to
     /// the instant the host learned the result, not before the send instant (section 4.2).
     fn check_span(&self, at: TimeSpan) -> Result<(), EngineError> {
@@ -672,43 +618,53 @@ impl Run {
         Ok(())
     }
 
-    // ----- safe plans (section 5.1, step 2) -----
+    // ----- safe plans (sections 5.1 step 2 and 16.12) -----
 
     fn store_safe_plan(
         &mut self,
         cx: &Context,
+        order: Vec<Name>,
         next: usize,
         out: &mut Vec<Effect>,
     ) -> Result<Stage, EngineError> {
-        let Some(opened) = self.opened.get(next) else {
-            return Ok(Stage::Testing(Testing::new(0)));
+        let Some(role) = order.get(next).cloned() else {
+            return Ok(Stage::Walking(Walk::new()));
         };
-        let target = cx.role(&opened.role)?.safe.verb.clone();
-        let entries: Vec<SafePlanLine> = opened
-            .channels
+        let opened = self
+            .opened
             .iter()
-            .map(|channel| SafePlanLine {
-                channel: channel.clone(),
-                target: target.clone(),
-                delay_ms: 0,
-                grace_ms: 0,
-            })
-            .collect();
+            .find(|opened| opened.role == role)
+            .ok_or_else(lost_place)?;
+        // A role whose safe state sends nothing gets a plan without entries (OD-64 (a)).
+        let entries: Vec<SafePlanLine> = match &cx.role(&role)?.safe {
+            SafeFit::Reach { verb, .. } => opened
+                .channels
+                .iter()
+                .map(|channel| SafePlanLine {
+                    channel: channel.clone(),
+                    target: verb.clone(),
+                    delay_ms: 0,
+                    grace_ms: 0,
+                })
+                .collect(),
+            SafeFit::Nothing(_) | SafeFit::NoneDeclared => Vec::new(),
+        };
         out.push(Effect::StoreSafePlan {
-            role: opened.role.clone(),
+            role: role.clone(),
             revision: SAFE_PLAN_REVISION,
             entries: entries.clone(),
         });
         self.pending = Pending::SafePlan {
-            role: opened.role.clone(),
+            role,
             revision: SAFE_PLAN_REVISION,
             entries,
         };
-        Ok(Stage::SafePlans { next })
+        Ok(Stage::SafePlans { order, next })
     }
 
     fn safe_plan_result(
         &mut self,
+        cx: &Context,
         role: Name,
         revision: u64,
         outcome: ExchangeOutcome,
@@ -728,6 +684,7 @@ impl Run {
             ));
         }
         let (outcome, detail) = exchange_of(outcome);
+        let nothing = nothing_of(cx, &role);
         record(
             out,
             EventBody::SafePlan(SafePlanEvent {
@@ -736,343 +693,43 @@ impl Run {
                 plan: entries,
                 outcome,
                 detail,
-                // The stage-1 engine runs no role whose safe state sends nothing (`fit.rs`).
-                nothing: None,
+                nothing,
             }),
         );
         // The run goes on whatever the result (section 15, 9).
         match &mut self.stage {
-            Stage::SafePlans { next } => *next += 1,
+            Stage::SafePlans { next, .. } => *next += 1,
             _ => return Err(lost_place()),
         }
         Ok(())
     }
 
-    // ----- tests (section 5.2) -----
-
-    fn test_step(
-        &mut self,
-        cx: &Context,
-        mut testing: Testing,
-        out: &mut Vec<Effect>,
-    ) -> Result<Stage, EngineError> {
-        let Some(test) = cx.program.tests.get(testing.test) else {
-            return Ok(Stage::Safing(self.safing()));
+    /// `TimeReached`: the time asked for, or an earlier one after a stream message (V5). On a
+    /// simulated run the time the simulator reached is the watermark of every subscription
+    /// (B16 (c), V3).
+    fn time_reached(&mut self, cx: &Context, now: Nanos) -> Result<(), EngineError> {
+        let Pending::Wait { at, streamed } = mem::replace(&mut self.pending, Pending::Nothing)
+        else {
+            return Err(unexpected("no wait is outstanding"));
         };
-        match testing.section {
-            Section::Enter => {
-                record(
-                    out,
-                    EventBody::Enter(Enter {
-                        step: test.step.clone(),
-                        scope: ScopeKind::Test,
-                        title: Some(test.title.clone()),
-                        at: self.now,
-                        clock: cx.clock(),
-                        iter: None,
-                    }),
-                );
-                testing.section = Section::Setup;
-            }
-            Section::Leave => {
-                let flow = match testing.stop {
-                    None => Flow::RanToEnd,
-                    Some(Stop::Failure) => Flow::StoppedOnFail,
-                    Some(Stop::Error) => Flow::StoppedOnError,
-                };
-                record(
-                    out,
-                    EventBody::Leave(Leave {
-                        step: test.step.clone(),
-                        scope: ScopeKind::Test,
-                        flow,
-                        at: self.now,
-                        clock: cx.clock(),
-                        reason: None,
-                    }),
-                );
-                let next = testing.test + 1;
-                return Ok(if next < cx.program.tests.len() {
-                    Stage::Testing(Testing::new(next))
-                } else {
-                    Stage::Safing(self.safing())
-                });
-            }
-            section => match nodes(test, section).get(testing.node) {
-                None => {
-                    testing.section = section.after();
-                    testing.node = 0;
-                    testing.work = Work::Start;
-                }
-                Some(node) => self.node_step(cx, &mut testing, node, out)?,
-            },
+        if now < self.now {
+            return Err(unexpected("the time reached is before the engine clock"));
         }
-        Ok(Stage::Testing(testing))
-    }
-
-    /// The current node, with nothing outstanding.
-    fn node_step(
-        &mut self,
-        cx: &Context,
-        testing: &mut Testing,
-        node: &Node,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        match mem::replace(&mut testing.work, Work::Start) {
-            Work::Start => self.begin(cx, testing, node, out),
-            Work::Admitted(admitted) => self.next_call(cx, testing, node, admitted, out),
-            Work::Window(window) => self.window_step(cx, testing, node, window, out),
-            Work::Preconditioning(_) | Work::Acting | Work::Checking | Work::Waiting { .. } => {
-                Err(lost_place())
-            }
+        if now < at && !streamed {
+            return Err(unexpected(
+                "the time reached is before the time asked for, and no stream message came",
+            ));
         }
-    }
-
-    fn begin(
-        &mut self,
-        cx: &Context,
-        testing: &mut Testing,
-        node: &Node,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        match &node.kind {
-            NodeKind::Wait(duration) => {
-                // Times beyond `u64` ns cannot be asked for: the engine clock ends there.
-                let at = Nanos(self.now.0.saturating_add(duration.0));
-                if at > self.now {
-                    out.push(Effect::WaitUntil { at });
-                    self.pending = Pending::Wait { at };
-                    testing.work = Work::Waiting {
-                        start: self.now,
-                        duration: *duration,
-                    };
-                } else {
-                    self.waited(cx, node, self.now, *duration, out);
-                    testing.next_node();
-                }
-            }
-            NodeKind::Check(observation) => {
-                let step = Some(node.step.clone());
-                self.read(
-                    cx,
-                    &observation.role,
-                    &observation.reading,
-                    CallCause::Line,
-                    step,
-                    out,
-                )?;
-                testing.work = Work::Checking;
-            }
-            NodeKind::Invoke(invoke) => {
-                let kind = cx.kind(&invoke.role)?;
-                let verb = kind
-                    .verb(&invoke.verb)
-                    .ok_or_else(|| mismatch(&invoke.role))?;
-                let target = cx.config.target;
-                let admitted = guard::admit(
-                    target,
-                    kind,
-                    &cx.dut,
-                    &invoke.role,
-                    verb,
-                    &invoke.args,
-                    &node.step,
-                );
-                match admitted {
-                    Ok(admitted) => testing.work = Work::Admitted(admitted),
-                    Err(Refusal::Refused(error)) => {
-                        self.refused(cx, testing, node, invoke, error, out)?;
-                    }
-                    Err(Refusal::Undeclared) => return Err(mismatch(&invoke.role)),
-                }
+        self.now = now;
+        if cx.simulated() {
+            for subscription in self.streams.iter_mut().filter(|sub| sub.done()) {
+                subscription.raise(now);
             }
         }
         Ok(())
     }
 
-    /// The `wait` line of a wait node that started at `start` and reached `now`.
-    fn waited(
-        &self,
-        cx: &Context,
-        node: &Node,
-        start: Nanos,
-        duration: Nanos,
-        out: &mut Vec<Effect>,
-    ) {
-        let due = start.0.saturating_add(duration.0);
-        record(
-            out,
-            EventBody::Wait(WaitEvent {
-                step: node.step.clone(),
-                t: TimeSpan {
-                    start,
-                    end: self.now,
-                },
-                clock: cx.clock(),
-                late: Some(self.now.0.saturating_sub(due)),
-                until_met: false,
-            }),
-        );
-    }
-
-    /// The next call of an admitted verb call: a precondition read or the call itself.
-    fn next_call(
-        &mut self,
-        cx: &Context,
-        testing: &mut Testing,
-        node: &Node,
-        admitted: Admitted,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        let invoke = invoke_of(node)?;
-        let kind = cx.kind(&invoke.role)?;
-        let serial = self.serial()?;
-        match admitted.next(kind, serial) {
-            Some(Next::Read(call, awaiting)) => {
-                let line = CallLine::Read {
-                    step: Some(node.step.clone()),
-                    role: invoke.role.clone(),
-                    reading: awaiting.reading().clone(),
-                    cause: ReadCause::Precondition,
-                };
-                self.emit_call(cx, call, line, out);
-                testing.work = Work::Preconditioning(awaiting);
-            }
-            Some(Next::Send(call, below_min)) => {
-                let line = CallLine::Action {
-                    step: node.step.clone(),
-                    role: invoke.role.clone(),
-                    verb: invoke.verb.clone(),
-                    args: invoke.args.clone(),
-                    below_min,
-                };
-                self.emit_call(cx, call, line, out);
-                testing.work = Work::Acting;
-            }
-            None => return Err(mismatch(&invoke.role)),
-        }
-        Ok(())
-    }
-
-    /// The line of an action the guard refused (section 5.6), then what follows an action that
-    /// did not end `done`.
-    fn refused(
-        &mut self,
-        cx: &Context,
-        testing: &mut Testing,
-        node: &Node,
-        invoke: &Invoke,
-        error: RefusalError,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        record(
-            out,
-            EventBody::Action(ActionEvent {
-                step: node.step.clone(),
-                role: invoke.role.clone(),
-                verb: invoke.verb.clone(),
-                args: line_args(invoke.args.clone()),
-                t: None,
-                clock: None,
-                outcome: ActionOutcome::Refused(error),
-                below_min: Vec::new(),
-                detail: None,
-                engine_release: false,
-            }),
-        );
-        self.not_done(cx, testing, node, out)
-    }
-
-    /// An action that did not end `done` (refusals included), so its window does not open. In
-    /// the setup and the body it stops them; in the teardown its window's lines are not
-    /// evaluated and the next node runs (section 5.5).
-    fn not_done(
-        &mut self,
-        cx: &Context,
-        testing: &mut Testing,
-        node: &Node,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        let lines = judging_lines(node);
-        if testing.section == Section::Teardown {
-            not_evaluated(out, lines, NotEvaluatedReason::EarlierError);
-            testing.next_node();
-            Ok(())
-        } else {
-            self.stop_in(cx, testing, Stop::Error, lines, out)
-        }
-    }
-
-    // ----- windows (section 5.3) -----
-
-    fn window_step(
-        &mut self,
-        cx: &Context,
-        testing: &mut Testing,
-        node: &Node,
-        mut window: Window,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        let invoke = invoke_of(node)?;
-        let planned = invoke.window.as_ref().ok_or_else(lost_place)?;
-        if !window.queue.is_empty() {
-            let line = window.queue.remove(0);
-            let observer = planned.observers.get(line).ok_or_else(lost_place)?;
-            let observation = &observer.observation;
-            let step = Some(observer.step.clone());
-            self.read(
-                cx,
-                &observation.role,
-                &observation.reading,
-                CallCause::Window,
-                step,
-                out,
-            )?;
-            window.reading = Some(line);
-            testing.work = Work::Window(window);
-            return Ok(());
-        }
-        if let Some(why) = window.stopping {
-            let lines = window.open_lines(planned);
-            return self.stop_in(cx, testing, why, lines, out);
-        }
-        match window.next_instant() {
-            None => testing.next_node(),
-            Some(instant) => {
-                window.instant = instant;
-                if instant > self.now {
-                    out.push(Effect::WaitUntil { at: instant });
-                    self.pending = Pending::Wait { at: instant };
-                } else {
-                    // Every instant is visited, late when the clock is past it.
-                    window.queue = window
-                        .lines
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, line)| line.next() == Some(instant))
-                        .map(|(index, _)| index)
-                        .collect();
-                }
-                testing.work = Work::Window(window);
-            }
-        }
-        Ok(())
-    }
-
-    fn stop_in(
-        &mut self,
-        cx: &Context,
-        testing: &mut Testing,
-        why: Stop,
-        current: Vec<(StepRef, Mode)>,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        let test = cx.program.tests.get(testing.test).ok_or_else(lost_place)?;
-        stop_test(test, testing, why, current, out);
-        Ok(())
-    }
-
-    // ----- answers -----
+    // ----- calls -----
 
     fn reply(
         &mut self,
@@ -1093,165 +750,237 @@ impl Run {
         }
         self.check_span(at)?;
         self.now = at.end;
+        let done = matches!(reply, CallReply::Done { .. });
+        if let CallLine::Action { role, verb, .. } = &line
+            && done
+        {
+            self.ended_holding(cx, role, verb)?;
+        }
         record(out, line.answered(&reply, at, cx.clock()));
         let stage = mem::replace(&mut self.stage, Stage::Finished);
         self.stage = match stage {
-            Stage::Testing(testing) => self.answered(cx, testing, &reply, at, out)?,
+            Stage::Walking(mut walk) => {
+                walk::answered(self, cx, &mut walk, &reply, at, out)?;
+                Stage::Walking(walk)
+            }
             Stage::Safing(safing) => self.confirmed(cx, safing, &reply, out)?,
             _ => return Err(lost_place()),
         };
         Ok(())
     }
 
-    /// The answer to a call of the current node.
-    fn answered(
-        &mut self,
-        cx: &Context,
-        mut testing: Testing,
-        reply: &CallReply,
-        at: TimeSpan,
-        out: &mut Vec<Effect>,
-    ) -> Result<Stage, EngineError> {
-        let (test, node) = current(cx, &testing)?;
-        match mem::replace(&mut testing.work, Work::Start) {
-            Work::Preconditioning(awaiting) => {
-                let invoke = invoke_of(node)?;
-                let kind = cx.kind(&invoke.role)?;
-                match awaiting.judge(kind, &cx.dut, reply) {
-                    Ok(admitted) => testing.work = Work::Admitted(admitted),
-                    Err(Refusal::Refused(error)) => {
-                        self.refused(cx, &mut testing, node, invoke, error, out)?;
-                    }
-                    Err(Refusal::Undeclared) => return Err(mismatch(&invoke.role)),
-                }
-            }
-            Work::Acting => {
-                let invoke = invoke_of(node)?;
-                match (reply, &invoke.window) {
-                    (CallReply::Done { .. }, Some(window)) => {
-                        testing.work = Work::Window(Window::open(at, window));
-                    }
-                    (CallReply::Done { .. }, None) => testing.next_node(),
-                    _ => self.not_done(cx, &mut testing, node, out)?,
-                }
-            }
-            Work::Window(mut window) => {
-                let invoke = invoke_of(node)?;
-                let planned = invoke.window.as_ref().ok_or_else(lost_place)?;
-                let index = window.reading.take().ok_or_else(lost_place)?;
-                let observer = planned.observers.get(index).ok_or_else(lost_place)?;
-                let span = window.span;
-                let instant = window.instant;
-                let line = window.lines.get_mut(index).ok_or_else(lost_place)?;
-                if let Some(judged) = line.sample(span, instant, &observer.observation, reply, at) {
-                    let verdict = judged.verdict;
-                    let mode = judge::mode(observer.mode);
-                    record(
-                        out,
-                        EventBody::Verdict(judged.into_event(
-                            observer.step.clone(),
-                            mode,
-                            cx.clock(),
-                        )),
-                    );
-                    match (testing.section, verdict) {
-                        (Section::Body, Verdict::Fail) => {
-                            window.stopping.get_or_insert(Stop::Failure);
-                        }
-                        (Section::Setup, Verdict::Fail | Verdict::Inconclusive(_)) => {
-                            window.stopping.get_or_insert(Stop::Error);
-                        }
-                        (Section::Body | Section::Setup, Verdict::Error) => {
-                            // An error stops at once; what stopped first is recorded.
-                            let why = window.stopping.unwrap_or(Stop::Error);
-                            let lines = window.open_lines(planned);
-                            stop_test(test, &mut testing, why, lines, out);
-                            return Ok(Stage::Testing(testing));
-                        }
-                        _ => {}
-                    }
-                }
-                testing.work = Work::Window(window);
-            }
-            Work::Checking => {
-                let NodeKind::Check(observation) = &node.kind else {
-                    return Err(lost_place());
-                };
-                let judged = judge::check(observation, reply, at);
-                let verdict = judged.verdict;
-                record(
-                    out,
-                    EventBody::Verdict(judged.into_event(
-                        node.step.clone(),
-                        Mode::Expect,
-                        cx.clock(),
-                    )),
-                );
-                let stop = match (testing.section, verdict) {
-                    (Section::Body, Verdict::Fail) => Some(Stop::Failure),
-                    (Section::Body, Verdict::Error) => Some(Stop::Error),
-                    (Section::Setup, Verdict::Pass) => None,
-                    (Section::Setup, _) => Some(Stop::Error),
-                    _ => None,
-                };
-                match stop {
-                    Some(why) => stop_test(test, &mut testing, why, Vec::new(), out),
-                    None => testing.next_node(),
-                }
-            }
-            Work::Start | Work::Admitted(_) | Work::Waiting { .. } => return Err(lost_place()),
-        }
-        Ok(Stage::Testing(testing))
-    }
-
-    fn time_reached(
-        &mut self,
-        cx: &Context,
-        now: Nanos,
-        out: &mut Vec<Effect>,
-    ) -> Result<(), EngineError> {
-        let Pending::Wait { at } = mem::replace(&mut self.pending, Pending::Nothing) else {
-            return Err(unexpected("no wait is outstanding"));
-        };
-        if now < at {
-            return Err(unexpected("the time reached is before the time asked for"));
-        }
-        self.now = now;
-        let Stage::Testing(testing) = &mut self.stage else {
-            return Err(lost_place());
-        };
-        match mem::replace(&mut testing.work, Work::Start) {
-            Work::Waiting { start, duration } => {
-                let (_, node) = current(cx, testing)?;
-                let line = EventBody::Wait(WaitEvent {
-                    step: node.step.clone(),
-                    t: TimeSpan { start, end: now },
-                    clock: cx.clock(),
-                    late: Some(now.0.saturating_sub(start.0.saturating_add(duration.0))),
-                    until_met: false,
-                });
-                record(out, line);
-                testing.next_node();
-            }
-            // The window goes on from the instant it waited for.
-            Work::Window(window) => testing.work = Work::Window(window),
-            _ => return Err(lost_place()),
+    /// A call of `verb` of `role` ended `done`: when it is the role's safe verb, it ends every
+    /// holding of the role (H1).
+    fn ended_holding(&mut self, cx: &Context, role: &Name, verb: &Name) -> Result<(), EngineError> {
+        if let SafeFit::Reach { verb: safe, .. } = &cx.role(role)?.safe
+            && safe == verb
+        {
+            self.held.retain(|held| !held.is_holding_of(role));
         }
         Ok(())
     }
 
-    // ----- end safing (section 5.7) -----
+    // ----- subscriptions -----
 
-    /// The end safing: the roles an `energize` call was made for, in the reverse order of their
-    /// first one, then the other opened roles in open order (design 7: the reverse of the order
-    /// they were powered).
-    fn safing(&self) -> Safing {
-        let mut order: Vec<Name> = self.energized.iter().rev().cloned().collect();
+    fn subscribed(
+        &mut self,
+        cx: &Context,
+        stream: StreamRef,
+        outcome: ExchangeOutcome,
+        at: TimeSpan,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let Pending::Subscribe { stream: due, .. } = &self.pending else {
+            return Err(unexpected("no subscription is outstanding"));
+        };
+        if *due != stream {
+            return Err(unexpected("the subscription answer names another stream"));
+        }
+        self.check_span(at)?;
+        self.pending = Pending::Nothing;
+        self.now = at.end;
+        let index = (stream.0 as usize).checked_sub(1).ok_or_else(lost_place)?;
+        let subscription = self.streams.get_mut(index).ok_or_else(lost_place)?;
+        let done = matches!(outcome, ExchangeOutcome::Done);
+        let (line_outcome, detail) = exchange_of(outcome);
+        subscription.answer(done, detail.clone());
+        record(
+            out,
+            EventBody::Subscribe(SubscribeEvent {
+                stream,
+                role: subscription.role.clone(),
+                reading: subscription.reading.clone(),
+                t: Some(at),
+                clock: Some(cx.clock()),
+                outcome: line_outcome,
+                detail,
+            }),
+        );
+        let stage = mem::replace(&mut self.stage, Stage::Finished);
+        self.stage = match stage {
+            Stage::Walking(mut walk) => {
+                walk::subscribed(self, cx, &mut walk, at, out)?;
+                Stage::Walking(walk)
+            }
+            _ => return Err(lost_place()),
+        };
+        Ok(())
+    }
+
+    /// `Marked`: the answer to the barrier outstanding (B11, B14). Its `mark` line holds the
+    /// engine's own interval of the exchange, not the time the adapter reported; a barrier
+    /// answered `done` is a watermark at its end (B16 (b)).
+    fn marked(
+        &mut self,
+        cx: &Context,
+        stream: StreamRef,
+        outcome: ExchangeOutcome,
+        mark_seq: Option<u64>,
+        at: TimeSpan,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let Pending::Mark {
+            stream: due, step, ..
+        } = &self.pending
+        else {
+            return Err(unexpected("no barrier is outstanding"));
+        };
+        if *due != stream {
+            return Err(unexpected("the barrier answer names another stream"));
+        }
+        let done = matches!(outcome, ExchangeOutcome::Done);
+        if done != mark_seq.is_some() {
+            return Err(unexpected(
+                "a barrier answered done carries its mark number, and only then",
+            ));
+        }
+        self.check_span(at)?;
+        let step = step.clone();
+        self.pending = Pending::Nothing;
+        self.now = at.end;
+        let index = (stream.0 as usize).checked_sub(1).ok_or_else(lost_place)?;
+        let subscription = self.streams.get_mut(index).ok_or_else(lost_place)?;
+        if done {
+            subscription.raise(at.end);
+        }
+        let base = subscription.watermark;
+        let (line_outcome, detail) = exchange_of(outcome);
+        record(
+            out,
+            EventBody::Mark(MarkEvent {
+                stream,
+                step,
+                mark_seq,
+                t: Some(at),
+                clock: Some(cx.clock()),
+                outcome: line_outcome,
+                detail,
+            }),
+        );
+        let armed = mark_seq.map(|mark_seq| (mark_seq, at.end, base));
+        match &mut self.stage {
+            Stage::Walking(walk) => walk::marked(cx, walk, index, armed),
+            _ => Err(lost_place()),
+        }
+    }
+
+    /// `Stream`: one message of a subscription that answered `done`, at the instant it carries
+    /// (section 16.3). Its `event` line is written as it came; its `seq` is held against the
+    /// last one (B12) and a watermark on the run clock is counted on a simulated run (B16 (a));
+    /// a watermark on another clock, and one the host did not hand on as such, are recorded and
+    /// not used. The exchange outstanding stays outstanding.
+    fn streamed(
+        &mut self,
+        cx: &Context,
+        stream: StreamRef,
+        batch: StreamBatch,
+        at: Nanos,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let index = (stream.0 as usize).checked_sub(1);
+        let live = index
+            .and_then(|index| self.streams.get(index))
+            .is_some_and(Subscription::done);
+        let (Some(index), true) = (index, live) else {
+            return Err(unexpected(
+                "a message names a stream the run did not subscribe, or whose subscription did not end done",
+            ));
+        };
+        if matches!(self.pending, Pending::Nothing) {
+            return Err(lost_place());
+        }
+        if at < self.now {
+            return Err(unexpected(
+                "a message carries an instant before the engine clock",
+            ));
+        }
+        self.now = at;
+        if let Pending::Wait { streamed, .. } = &mut self.pending {
+            *streamed = true;
+        }
+        let clock = cx.clock();
+        let line = EventBody::Stream(StreamEvent {
+            stream,
+            seq: batch.seq,
+            at,
+            clock,
+            items: batch.items.iter().map(item_line).collect(),
+            through: batch.through.clone(),
+        });
+        record(out, line.clone());
+        let subscription = self.streams.get_mut(index).ok_or_else(lost_place)?;
+        let gap = Some(batch.seq) != subscription.last_seq.checked_add(1);
+        subscription.last_seq = batch.seq;
+        if cx.simulated()
+            && let Some(LineThrough::Understood { ns, clock: on }) = &batch.through
+            && *on == clock
+        {
+            subscription.raise(*ns);
+        }
+        let stage = mem::replace(&mut self.stage, Stage::Finished);
+        match stage {
+            Stage::Walking(mut walk) => {
+                let result =
+                    walk::streamed(self, cx, &mut walk, index, &batch, at, gap, &line, out);
+                self.stage = Stage::Walking(walk);
+                result
+            }
+            // Outside the walk no line observes: the message is recorded, no evidence (T4).
+            other => {
+                self.stage = other;
+                Ok(())
+            }
+        }
+    }
+
+    // ----- end safing (sections 5.7 and 16.12) -----
+
+    /// The end safing: the opened roles the profile's `safe_order` names, in its order, then
+    /// the roles an `energize` call was made for, in the reverse order of their first one, then
+    /// the other opened roles in open order (design 7: the reverse of the order they were
+    /// powered). A role whose safe state sends nothing is not safed: nothing is sent to it and
+    /// it has no end state (OD-64 (a)).
+    fn safing(&self, cx: &Context) -> Safing {
+        let mut order: Vec<Name> = Vec::new();
+        for role in cx.dut.safe_order.iter().flatten() {
+            if self.opened.iter().any(|opened| opened.role == *role) && !order.contains(role) {
+                order.push(role.clone());
+            }
+        }
+        for role in self.energized.iter().rev() {
+            if !order.contains(role) {
+                order.push(role.clone());
+            }
+        }
         for opened in &self.opened {
             if !order.contains(&opened.role) {
                 order.push(opened.role.clone());
             }
         }
+        order.retain(|role| {
+            cx.role(role)
+                .is_ok_and(|planned| matches!(planned.safe, SafeFit::Reach { .. }))
+        });
         Safing {
             order,
             index: 0,
@@ -1279,9 +1008,35 @@ impl Run {
             }
             SafeStep::Safed { done, channels } => {
                 // The confirm read follows whatever the safe request answered.
-                let reading = cx.role(&role)?.safe.confirm.reading.clone();
-                self.read(cx, &role, &reading, CallCause::SafeConfirm, None, out)?;
-                safing.step = SafeStep::Confirming { done, channels };
+                let SafeFit::Reach { confirm, .. } = &cx.role(&role)?.safe else {
+                    return Err(lost_place());
+                };
+                let hbs_plan::ObservedSource::Reading(reading) = &confirm.source else {
+                    return Err(mismatch(&role));
+                };
+                let ask = cx.ask(&self.opened, &role)?;
+                let line = CallLine::Read {
+                    step: None,
+                    role: role.clone(),
+                    reading: reading.reading.clone(),
+                    cause: ReadCause::SafeConfirm,
+                    args: Vec::new(),
+                };
+                match crate::guard::read(&ask, &reading.reading, &[], CallCause::SafeConfirm, None)
+                {
+                    Ok(cleared) => {
+                        self.emit(cx, cleared, line, out)?;
+                        safing.step = SafeStep::Confirming { done, channels };
+                    }
+                    // A confirm read the guard refuses cannot be used: the end state is told
+                    // by the table's row of a read that cannot be used.
+                    Err(crate::guard::Refusal::Refused(error)) => {
+                        record(out, line.refused(error, cx.clock()));
+                        self.end_states(cx, &role, None, done, &channels, out)?;
+                        safing.index += 1;
+                    }
+                    Err(crate::guard::Refusal::Undeclared) => return Err(mismatch(&role)),
+                }
             }
             SafeStep::Confirming { .. } => return Err(lost_place()),
         }
@@ -1351,25 +1106,61 @@ impl Run {
             .get(safing.index)
             .cloned()
             .ok_or_else(lost_place)?;
-        let confirm = &cx.role(&role)?.safe.confirm;
+        self.end_states(cx, &role, Some(reply), done, &channels, out)?;
+        safing.index += 1;
+        Ok(Stage::Safing(safing))
+    }
+
+    /// The end state lines of every channel of `role`, from its confirm read (`None`: a read
+    /// that cannot be used).
+    fn end_states(
+        &mut self,
+        cx: &Context,
+        role: &Name,
+        reply: Option<&CallReply>,
+        done: bool,
+        channels: &[SafeChannelResult],
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let SafeFit::Reach { confirm, .. } = &cx.role(role)?.safe else {
+            return Err(lost_place());
+        };
+        let hbs_plan::ObservedSource::Reading(reading) = &confirm.source else {
+            return Err(mismatch(role));
+        };
         let declared = cx
-            .kind(&role)?
-            .reading(&confirm.reading)
-            .ok_or_else(|| mismatch(&role))?
-            .origin;
+            .kind(role)?
+            .reading(&reading.reading)
+            .ok_or_else(|| mismatch(role))?;
+        let not_known: Vec<Name> = declared
+            .fields
+            .iter()
+            .filter(|field| field.name == reading.field)
+            .flat_map(|field| field.not_known.iter().cloned())
+            .collect();
+        let (test, _) =
+            crate::value::resolve_test(&confirm.test, &self.slots).map_err(|_| mismatch(role))?;
+        let against = Against {
+            field: &reading.field,
+            not_known: &not_known,
+            test: &test,
+            weak_operand: None,
+        };
         let opened = self
             .opened
             .iter()
-            .find(|opened| opened.role == role)
+            .find(|opened| opened.role == *role)
             .ok_or_else(lost_place)?;
         for channel in &opened.channels {
-            let commanded = commanded(&channels, channel);
-            let state = judge::end_state(confirm, declared, reply, done, commanded);
-            end_state(out, &role, channel, state);
+            let commanded = commanded(channels, channel);
+            let state = match reply {
+                Some(reply) => judge::end_state(against, declared.origin, reply, done, commanded),
+                None => judge::unconfirmed(done, commanded),
+            };
+            end_state(out, role, channel, state);
         }
-        self.ended.push(role);
-        safing.index += 1;
-        Ok(Stage::Safing(safing))
+        self.ended.push(role.clone());
+        Ok(())
     }
 
     // ----- the port is lost (section 5.8) -----
@@ -1458,7 +1249,7 @@ impl Run {
                         plan: entries.clone(),
                         outcome,
                         detail: Some(lost_detail),
-                        nothing: None,
+                        nothing: nothing_of(cx, role),
                     }),
                 );
             }
@@ -1476,6 +1267,39 @@ impl Run {
                     }),
                 );
             }
+            Pending::Subscribe { stream, sent } => {
+                let (t, outcome, lost_detail) = lost(*sent);
+                let index = (stream.0 as usize).saturating_sub(1);
+                if let Some(subscription) = self.streams.get(index) {
+                    record(
+                        out,
+                        EventBody::Subscribe(SubscribeEvent {
+                            stream: *stream,
+                            role: subscription.role.clone(),
+                            reading: subscription.reading.clone(),
+                            t,
+                            clock: t.map(|_| clock),
+                            outcome,
+                            detail: Some(lost_detail),
+                        }),
+                    );
+                }
+            }
+            Pending::Mark { stream, sent, step } => {
+                let (t, outcome, lost_detail) = lost(*sent);
+                record(
+                    out,
+                    EventBody::Mark(MarkEvent {
+                        stream: *stream,
+                        step: step.clone(),
+                        mark_seq: None,
+                        t,
+                        clock: t.map(|_| clock),
+                        outcome,
+                        detail: Some(lost_detail),
+                    }),
+                );
+            }
             // Whether the time was reached is not known: no wait line.
             Pending::Wait { .. } | Pending::Nothing => {}
         }
@@ -1489,30 +1313,18 @@ impl Run {
                 clock: Some(clock),
             }),
         );
-        // 3. The test under way: the flow word says the rest did not run.
-        if let Stage::Testing(testing) = &self.stage {
-            let entered = matches!(
-                testing.section,
-                Section::Setup | Section::Body | Section::Teardown
-            );
-            if let (true, Some(test)) = (entered, cx.program.tests.get(testing.test)) {
-                record(
-                    out,
-                    EventBody::Leave(Leave {
-                        step: test.step.clone(),
-                        scope: ScopeKind::Test,
-                        flow: Flow::PortLost,
-                        at: now,
-                        clock,
-                        reason: None,
-                    }),
-                );
-            }
+        // 3. The scopes under way, innermost first: the flow word says the rest did not run.
+        if let Stage::Walking(walk) = &self.stage {
+            walk::leave_all(walk, cx, hbs_record::Flow::PortLost, now, out);
         }
         // 4. The end states not written yet, in open order. A confirm read that was lost is a
-        // read that cannot be used; every other channel is unknown.
+        // read that cannot be used; every other channel is unknown. A role whose safe state
+        // sends nothing has no end state.
         for opened in &self.opened {
             if self.ended.contains(&opened.role) {
+                continue;
+            }
+            if !matches!(cx.role(&opened.role)?.safe, SafeFit::Reach { .. }) {
                 continue;
             }
             for channel in &opened.channels {
@@ -1529,6 +1341,16 @@ impl Run {
         out.push(Effect::Finished(RunEnd::PortLost));
         self.stage = Stage::Finished;
         Ok(())
+    }
+}
+
+/// Why the safe plan of `role` holds nothing, for its `safe_plan` line (OD-64 (a)): the
+/// position that sends nothing, or a type without a safe state.
+fn nothing_of(cx: &Context, role: &Name) -> Option<SafeNothing> {
+    match cx.role(role).map(|planned| &planned.safe) {
+        Ok(SafeFit::Nothing(position)) => Some(SafeNothing::Position(position.clone())),
+        Ok(SafeFit::NoneDeclared) => Some(SafeNothing::NoneDeclared),
+        _ => None,
     }
 }
 
@@ -1549,47 +1371,4 @@ fn end_state(out: &mut Vec<Effect>, role: &Name, channel: &str, state: EndState)
             state,
         }),
     );
-}
-
-fn not_evaluated(out: &mut Vec<Effect>, lines: Vec<(StepRef, Mode)>, reason: NotEvaluatedReason) {
-    for (step, mode) in lines {
-        let judged = Judgement::not_evaluated(reason);
-        // A line that does not run holds no time, so the clock is never written.
-        record(
-            out,
-            EventBody::Verdict(judged.into_event(step, mode, ClockName::Engine)),
-        );
-    }
-}
-
-/// Stops the setup or the body of `test` at the current node (section 5.5).
-/// The judging lines that do not run get their not-evaluated lines in line order: `current`
-/// (the ones of the current node), then those of the nodes after it, and after a setup every
-/// line of the body. The teardown comes next.
-fn stop_test(
-    test: &Test,
-    testing: &mut Testing,
-    why: Stop,
-    current: Vec<(StepRef, Mode)>,
-    out: &mut Vec<Effect>,
-) {
-    let setup = testing.section == Section::Setup;
-    let reason = match (testing.section, why) {
-        (Section::Body, Stop::Failure) => NotEvaluatedReason::EarlierFailure,
-        _ => NotEvaluatedReason::EarlierError,
-    };
-    let mut lines = current;
-    let after = nodes(test, testing.section)
-        .get(testing.node + 1..)
-        .unwrap_or(&[]);
-    lines.extend(after.iter().flat_map(judging_lines));
-    if setup {
-        lines.extend(test.body.iter().flat_map(judging_lines));
-    }
-    not_evaluated(out, lines, reason);
-    // A setup that stops is a failed setup: the test errs, whatever stopped it.
-    testing.stop = Some(if setup { Stop::Error } else { why });
-    testing.section = Section::Teardown;
-    testing.node = 0;
-    testing.work = Work::Start;
 }

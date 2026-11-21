@@ -1,0 +1,4337 @@
+//! The walk of the plan's file scopes: the file `setup`, the selected tests, the file
+//! `teardown` and the releases, and inside each part a stack of frames over the plan's nodes
+//! (description document, sections 5.2 to 5.6 and 16.6 to 16.11).
+//!
+//! A frame is one list of nodes: the nodes of a part, of a `step`, of a `call`, of one round of
+//! a loop. The top frame's current node does its work one exchange at a time. Polled lines
+//! (the lines of the open windows of the current node, a `wait until`, the test's `watch`
+//! lines) are sampled at their instants in time order and, at one instant, in line order
+//! (W2): before the part does anything else, every sample that is due is read. A line that
+//! stops its part stops it at once (an error, a `watch` violation, a line outside a window),
+//! or after the reads of the instant it was judged at (a fail of a window line in the body, a
+//! fail or inconclusive of a window line in a setup, section 5.5).
+//!
+//! The lines that observe an event reading ([`EventLine`]) are armed before their window opens
+//! (E1, T1): the streams they need are subscribed where no subscription exists yet, then one
+//! barrier per stream, in line order. Stream messages come between an exchange and its answer
+//! ([`streamed`]); what an item decides is written at once when the window is open, and a stop
+//! it makes waits for the answer of the exchange outstanding (the run moves on only with that
+//! answer, section 16.3).
+
+use hbs_catalog::ReadingClass;
+use hbs_plan::{
+    MAX_REPEAT, ObserveMode, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStep,
+    PlanTest, PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
+};
+use hbs_record::{
+    Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, LineOutcome, Mode,
+    ReadCause, RefusalError, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind, StreamRef,
+    SubscribeEvent, VerdictNote, WaitEvent,
+};
+use hbs_schema::{
+    ClockName, Detail, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, ScopeSeg,
+    SkipReason, StepRef, TimeSpan, Value, Verdict,
+};
+use hbs_script::OnFail;
+
+use crate::call::CallCause;
+use crate::engine::EngineError;
+use crate::fit::SafeFit;
+use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refusal};
+use crate::judge::{self, Against, Judgement, Kind, Line, Sampled, Span, Valued};
+use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
+use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record};
+use crate::stream::{EventKind, EventLine, Outcome, Subscribed, Subscription};
+use crate::value::{self, Filled, Slot, Test, Unfilled};
+
+// ----- what the run holds -----
+
+/// Who holds a holding or a handle: the test, or the file scope (S5, H1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Owner {
+    Test(usize),
+    File(usize),
+}
+
+/// One thing a scope holds (H1): a state pair on a role, or a started handle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Held {
+    owner: Owner,
+    what: Holding,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Holding {
+    Pair { role: Name, pair: Name },
+    Handle(SlotId),
+}
+
+impl Held {
+    /// Whether this is a holding of a state pair of `role`.
+    pub(crate) fn is_holding_of(&self, role: &Name) -> bool {
+        matches!(&self.what, Holding::Pair { role: held, .. } if held == role)
+    }
+}
+
+/// The state of a handle `start … as h` made (H3, H4): the subscription it captures while it
+/// is started (an index into the run's subscriptions), and the lines it captured so far.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum HandleState {
+    Started(usize, u64),
+    Stopped(u64),
+    NotStarted,
+}
+
+// ----- the walk -----
+
+/// Where the walk stands: the file scope and the part of it.
+#[derive(Clone, Debug)]
+pub(crate) struct Walk {
+    file: usize,
+    at: FileAt,
+    /// The polled line whose sample read is outstanding, and the sample instant it is for.
+    sampling: Option<(Sampler, Nanos)>,
+    /// The armed `watch` lines of the current test (T1), in line order.
+    watches: Vec<Watcher>,
+    /// The handles of the run by slot.
+    handles: Vec<(SlotId, HandleState)>,
+}
+
+#[derive(Clone, Debug)]
+enum FileAt {
+    /// The file scope's parts are to be chosen.
+    Begin,
+    Setup(Section),
+    Tests(Tests),
+    /// The file `teardown`.
+    Teardown(Section),
+    /// The releases of the file scope; inside the file `teardown` scope when it has one.
+    Release(Releasing, bool),
+}
+
+#[derive(Clone, Debug)]
+struct Tests {
+    /// The selected tests of the file, in plan order.
+    chosen: Vec<usize>,
+    next: usize,
+    /// The file `setup` failed (S3).
+    failed: bool,
+    /// Every selected test of the file is skipped (S4): the file scope does not run.
+    skipped: bool,
+    test: Option<TestRun>,
+}
+
+#[derive(Clone, Debug)]
+struct TestRun {
+    test: usize,
+    at: TestAt,
+    /// What stopped the setup or the body. The first stop is the one recorded.
+    stop: Option<Stop>,
+}
+
+#[derive(Clone, Debug)]
+enum TestAt {
+    Enter,
+    Setup(Section),
+    Arm,
+    /// The event watches are being armed (T1): their subscriptions and barriers.
+    Arming(Box<Arming>),
+    Body(Section),
+    /// The watches are being disarmed (T3): the closing samples of the level watches, then
+    /// one closing barrier per stream of the event watches.
+    Disarm(Closing),
+    Teardown(Section),
+    Release(Releasing),
+    Leave,
+}
+
+/// The closing barriers of the event watches (T3): the streams in line order of their first
+/// watch, each with the step of that watch, and the next one due.
+#[derive(Clone, Debug, Default)]
+struct Closing {
+    needs: Option<Vec<(usize, StepRef)>>,
+    next: usize,
+}
+
+/// What a part is, for the rules of what stops it (section 5.5, design 6.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    FileSetup,
+    FileTeardown,
+    Setup,
+    Body,
+    Teardown,
+}
+
+impl Part {
+    /// Whether nothing stops this part: a teardown goes on.
+    fn goes_on(self) -> bool {
+        matches!(self, Part::Teardown | Part::FileTeardown)
+    }
+
+    /// Whether a line that is no pass stops this part (a setup).
+    fn needs_pass(self) -> bool {
+        matches!(self, Part::Setup | Part::FileSetup)
+    }
+}
+
+/// Why a part stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stop {
+    /// A failed line in the body under `on fail stop`.
+    Failure,
+    /// A failed line in the body under `on fail continue`: the innermost `step` stops.
+    StepFailure,
+    /// An error; any line of a setup that is no pass.
+    Error,
+    /// A `watch` was violated (T2).
+    Watch,
+}
+
+/// One part of a file scope or a test: the frames over its nodes, and what stops it.
+#[derive(Clone, Debug)]
+struct Section {
+    part: Part,
+    frames: Vec<Frame>,
+    /// A stop that waits for the reads of the instant it came at.
+    stopping: Option<(Stop, Nanos)>,
+    /// A stop a stream message made at once (an error, a `watch` violation): it is run when the
+    /// exchange outstanding was answered.
+    halt: Option<Stop>,
+    /// What stopped the part.
+    stopped: Option<Stop>,
+}
+
+/// Where in the plan a list of nodes is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Root {
+    FileSetup(usize),
+    FileTeardown(usize),
+    Setup(usize),
+    Body(usize),
+    Teardown(usize),
+}
+
+#[derive(Clone, Debug)]
+struct BlockPath {
+    root: Root,
+    /// The indices of the nodes whose children are the list, from the root down.
+    at: Vec<usize>,
+}
+
+/// A loop round in a step path: after the segment `depth` of the loop line's own path, the
+/// engine puts `iter:<index>` (S1, `hbs_plan.md` 3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Iter {
+    depth: usize,
+    index: u32,
+}
+
+/// A scope a frame opened: its kind, the step its `enter` wrote, and its round.
+#[derive(Clone, Debug)]
+struct Scope {
+    kind: ScopeKind,
+    step: StepRef,
+    iter: Option<Iter>,
+}
+
+#[derive(Clone, Debug)]
+struct Frame {
+    path: BlockPath,
+    next: usize,
+    work: Work,
+    scope: Option<Scope>,
+    /// The event lines of the current node's windows, armed before the window opens (E1).
+    armed: Option<Box<Arming>>,
+}
+
+/// What the current node of a frame is doing.
+#[derive(Clone, Debug)]
+enum Work {
+    /// Not begun.
+    Start,
+    /// An action on its way through the guard and the port.
+    Acting(Box<Action>),
+    /// The read of an `expect` outside a window is outstanding.
+    Checking(Box<(Test, Option<Origin>)>),
+    /// The read of a `let` outside a window is outstanding.
+    Letting,
+    /// `wait D`.
+    Waiting { start: Nanos, due: Nanos },
+    /// `wait until`: its polled line.
+    Until(Box<Polled>),
+    /// The subscription of a `start` is outstanding.
+    Subscribing,
+    /// A child frame runs: a `step` or a `call`.
+    Inside,
+    /// A child frame runs one round of a loop.
+    Looping {
+        index: u32,
+        count: u32,
+        values: Vec<Value>,
+    },
+    /// The windows of the node are open.
+    Windows(Vec<OpenWindow>),
+    /// The event lines of the node's windows are being armed (E1); then the node goes on.
+    Arming(Then),
+}
+
+/// What a node does once its event lines are armed.
+#[derive(Clone, Debug)]
+enum Then {
+    /// The action the windows are attached to is sent (the guard admitted it).
+    Act(Box<Action>),
+    /// A window at block position opens now.
+    Block,
+    /// The windows of a `call` open now, the call having ended.
+    Call,
+    /// The `start` goes on: its own subscription.
+    Start,
+}
+
+/// The arming of event lines before their window opens (E1, T1, `hbs_record.md` 16.5 reading
+/// 3): every stream they need, in line order of the first line that needs it, is subscribed
+/// where no subscription of it exists yet (B3, B4: a subscription is never asked again), then
+/// one barrier per stream that was subscribed, in the same order. The lines wait here, armed,
+/// until their window opens.
+#[derive(Clone, Debug)]
+struct Arming {
+    lines: Vec<EventLine>,
+    /// The streams the lines need: role, reading, the step of the first line that needs it.
+    needs: Vec<(Name, Name, StepRef)>,
+    next: usize,
+    marking: bool,
+}
+
+impl Arming {
+    fn new(lines: Vec<EventLine>) -> Arming {
+        let mut needs: Vec<(Name, Name, StepRef)> = Vec::new();
+        for line in lines.iter().filter(|line| line.unfilled.is_none()) {
+            let known = needs
+                .iter()
+                .any(|(role, reading, _)| *role == line.role && *reading == line.reading);
+            if !known {
+                needs.push((line.role.clone(), line.reading.clone(), line.step.clone()));
+            }
+        }
+        Arming {
+            lines,
+            needs,
+            next: 0,
+            marking: false,
+        }
+    }
+}
+
+/// A line that observes: polled (a level, section 5.3) or of an event reading (section 16.4).
+#[derive(Clone, Debug)]
+enum Watcher {
+    Polled(Polled),
+    Event(EventLine),
+}
+
+impl Watcher {
+    fn decided(&self) -> bool {
+        match self {
+            Watcher::Polled(polled) => polled.line.decided(),
+            Watcher::Event(line) => line.decided(),
+        }
+    }
+
+    fn step(&self) -> &StepRef {
+        match self {
+            Watcher::Polled(polled) => &polled.step,
+            Watcher::Event(line) => &line.step,
+        }
+    }
+
+    fn mode(&self) -> Mode {
+        match self {
+            Watcher::Polled(polled) => polled.mode,
+            Watcher::Event(line) => line.mode,
+        }
+    }
+
+    fn slot(&self) -> Option<SlotId> {
+        match self {
+            Watcher::Polled(polled) => polled.slot,
+            Watcher::Event(line) => line.slot,
+        }
+    }
+
+    fn polled(&self) -> Option<&Polled> {
+        match self {
+            Watcher::Polled(polled) => Some(polled),
+            Watcher::Event(_) => None,
+        }
+    }
+}
+
+/// An action on its way: its line and where it is.
+#[derive(Clone, Debug)]
+struct Action {
+    line: ActionLine,
+    state: Acting,
+}
+
+#[derive(Clone, Debug)]
+struct ActionLine {
+    step: StepRef,
+    role: Name,
+    verb: Name,
+    args: Vec<(Name, Value)>,
+    release: bool,
+}
+
+#[derive(Clone, Debug)]
+enum Acting {
+    Admitted(Admitted),
+    Preconditioning(Awaiting),
+    Identifying {
+        admitted: Admitted,
+        reads: Vec<IdentityRead>,
+    },
+    Sent,
+}
+
+/// One open window (sections 5.3 and 16.6), its lines in line order.
+#[derive(Clone, Debug)]
+struct OpenWindow {
+    end: Nanos,
+    full: bool,
+    lines: Vec<Watcher>,
+}
+
+impl OpenWindow {
+    fn decided(&self) -> bool {
+        self.lines.iter().all(Watcher::decided)
+    }
+}
+
+/// One polled line: what it reads and holds against, its record step and mode, its samples.
+#[derive(Clone, Debug)]
+struct Polled {
+    step: StepRef,
+    mode: Mode,
+    cause: ReadCause,
+    role: Name,
+    reading: Name,
+    field: Name,
+    args: Vec<(Name, Value)>,
+    test: Test,
+    weak: Option<Origin>,
+    not_known: Vec<Name>,
+    line: Line,
+    /// The slot a `let` in a window fills.
+    slot: Option<SlotId>,
+}
+
+/// A polled line by where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sampler {
+    Watch(usize),
+    Window(usize, usize),
+    Until,
+}
+
+/// The releases at the end of a scope (H2), newest first.
+#[derive(Clone, Debug)]
+struct Releasing {
+    owner: Owner,
+    /// The step of the action lines of the releases: the scope's.
+    step: StepRef,
+    action: Option<Box<Action>>,
+}
+
+/// What a step of the walk did.
+pub(crate) enum Stepped {
+    On,
+    Over,
+}
+
+impl Walk {
+    pub(crate) fn new() -> Walk {
+        Walk {
+            file: 0,
+            at: FileAt::Begin,
+            sampling: None,
+            watches: Vec::new(),
+            handles: Vec::new(),
+        }
+    }
+}
+
+impl Section {
+    fn new(part: Part, root: Root) -> Section {
+        Section {
+            part,
+            frames: vec![Frame {
+                path: BlockPath {
+                    root,
+                    at: Vec::new(),
+                },
+                next: 0,
+                work: Work::Start,
+                scope: None,
+                armed: None,
+            }],
+            stopping: None,
+            halt: None,
+            stopped: None,
+        }
+    }
+}
+
+/// What a part needs to know of where it stands.
+#[derive(Clone, Copy, Debug)]
+struct Ctx {
+    part: Part,
+    on_fail: OnFail,
+    owner: Owner,
+    test: Option<usize>,
+}
+
+/// The current part of the walk and its context, when the walk stands in one.
+fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w mut Section, Ctx)> {
+    let file_ctx = |part| Ctx {
+        part,
+        on_fail: OnFail::Stop,
+        owner: Owner::File(file),
+        test: None,
+    };
+    match at {
+        FileAt::Setup(section) => Some((section, file_ctx(Part::FileSetup))),
+        FileAt::Teardown(section) => Some((section, file_ctx(Part::FileTeardown))),
+        FileAt::Tests(Tests {
+            test: Some(test), ..
+        }) => {
+            let index = test.test;
+            let on_fail = cx
+                .plan
+                .plan()
+                .tests()
+                .get(index)
+                .map_or(OnFail::Stop, |planned| planned.on_fail);
+            let ctx = |part| Ctx {
+                part,
+                on_fail,
+                owner: Owner::Test(index),
+                test: Some(index),
+            };
+            match &mut test.at {
+                TestAt::Setup(section) => Some((section, ctx(Part::Setup))),
+                TestAt::Body(section) => Some((section, ctx(Part::Body))),
+                TestAt::Teardown(section) => Some((section, ctx(Part::Teardown))),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+// ----- plan access -----
+
+fn root_nodes(cx: &Context, root: Root) -> Result<&[PlanNode], EngineError> {
+    let plan = cx.plan.plan();
+    let nodes = match root {
+        Root::FileSetup(scope) => plan.scopes().get(scope).map(|scope| &scope.setup),
+        Root::FileTeardown(scope) => plan.scopes().get(scope).map(|scope| &scope.teardown),
+        Root::Setup(test) => plan.tests().get(test).map(|test| &test.setup),
+        Root::Body(test) => plan.tests().get(test).map(|test| &test.body),
+        Root::Teardown(test) => plan.tests().get(test).map(|test| &test.teardown),
+    };
+    nodes.map(Vec::as_slice).ok_or_else(lost_place)
+}
+
+fn children(node: &PlanNode) -> Option<&[PlanNode]> {
+    match &node.kind {
+        PlanNodeKind::Step(PlanStep { nodes, .. })
+        | PlanNodeKind::Repeat { nodes, .. }
+        | PlanNodeKind::ForEach { nodes, .. } => Some(nodes),
+        PlanNodeKind::Call(call) => Some(&call.nodes),
+        _ => None,
+    }
+}
+
+fn block<'c>(cx: &'c Context, path: &BlockPath) -> Result<&'c [PlanNode], EngineError> {
+    let mut nodes = root_nodes(cx, path.root)?;
+    for index in &path.at {
+        let node = nodes.get(*index).ok_or_else(lost_place)?;
+        nodes = children(node).ok_or_else(lost_place)?;
+    }
+    Ok(nodes)
+}
+
+/// The rounds of the frames, outermost first.
+fn iters(frames: &[Frame]) -> Vec<Iter> {
+    frames
+        .iter()
+        .filter_map(|frame| frame.scope.as_ref().and_then(|scope| scope.iter))
+        .collect()
+}
+
+/// The step of a line inside the rounds `iters`: `iter:<i>` after the loop line's own path for
+/// each round (S1).
+fn rewrite(step: &StepRef, iters: &[Iter]) -> StepRef {
+    if iters.is_empty() {
+        return step.clone();
+    }
+    let mut path = Vec::with_capacity(step.path.len() + iters.len());
+    for (depth, segment) in step.path.iter().enumerate() {
+        for iter in iters.iter().filter(|iter| iter.depth == depth) {
+            path.push(ScopeSeg::Iter(iter.index));
+        }
+        path.push(*segment);
+    }
+    for iter in iters.iter().filter(|iter| iter.depth >= step.path.len()) {
+        path.push(ScopeSeg::Iter(iter.index));
+    }
+    StepRef {
+        input: step.input.clone(),
+        line: step.line,
+        path,
+    }
+}
+
+/// The observer lines of windows, with the mode of their verdict lines, in line order.
+fn window_lines(windows: &[PlanWindow], iters: &[Iter], out: &mut Vec<(StepRef, Mode)>) {
+    for window in windows {
+        for entry in &window.entries {
+            if let WindowEntry::Observer(observer) = entry {
+                out.push((
+                    rewrite(&observer.step, iters),
+                    judge::window_mode(observer.mode),
+                ));
+            }
+        }
+    }
+}
+
+/// The judging lines of a node, with the mode of their verdict lines, in line order: the
+/// observers of its windows, the line of a check, and the lines of the nodes inside it (a
+/// loop's once, without a round: it did not start). A `let` and a `wait until` are no check
+/// unless they fail, so one that does not run writes nothing.
+fn lines_of(node: &PlanNode, iters: &[Iter], out: &mut Vec<(StepRef, Mode)>) {
+    match &node.kind {
+        PlanNodeKind::Invoke(invoke) => window_lines(&invoke.windows, iters, out),
+        PlanNodeKind::Check(_) => out.push((rewrite(&node.step, iters), Mode::Expect)),
+        PlanNodeKind::Window(window) => window_lines(std::slice::from_ref(window), iters, out),
+        PlanNodeKind::Start(start) => window_lines(&start.windows, iters, out),
+        PlanNodeKind::Call(call) => {
+            for inner in &call.nodes {
+                lines_of(inner, iters, out);
+            }
+            window_lines(&call.windows, iters, out);
+        }
+        PlanNodeKind::Step(PlanStep { nodes, .. })
+        | PlanNodeKind::Repeat { nodes, .. }
+        | PlanNodeKind::ForEach { nodes, .. } => {
+            for inner in nodes {
+                lines_of(inner, iters, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn node_lines(node: &PlanNode, iters: &[Iter]) -> Vec<(StepRef, Mode)> {
+    let mut out = Vec::new();
+    lines_of(node, iters, &mut out);
+    out
+}
+
+fn not_evaluated(out: &mut Vec<Effect>, lines: Vec<(StepRef, Mode)>, reason: NotEvaluatedReason) {
+    for (step, mode) in lines {
+        let judged = Judgement::not_evaluated(reason);
+        // A line that does not run holds no time, so the clock is never written.
+        record(
+            out,
+            EventBody::Verdict(judged.into_event(step, mode, ClockName::Engine)),
+        );
+    }
+}
+
+fn enter(
+    out: &mut Vec<Effect>,
+    cx: &Context,
+    step: StepRef,
+    scope: ScopeKind,
+    title: Option<String>,
+    iter: Option<IterInfo>,
+    at: Nanos,
+) {
+    record(
+        out,
+        EventBody::Enter(Enter {
+            step,
+            scope,
+            title,
+            at,
+            clock: cx.clock(),
+            iter,
+        }),
+    );
+}
+
+fn leave(
+    out: &mut Vec<Effect>,
+    step: StepRef,
+    scope: ScopeKind,
+    flow: Flow,
+    at: Nanos,
+    clock: ClockName,
+) {
+    record(
+        out,
+        EventBody::Leave(Leave {
+            step,
+            scope,
+            flow,
+            at,
+            clock,
+            reason: None,
+        }),
+    );
+}
+
+/// The step of a file scope's `enter` and `leave`: its first line (`hbs_record.md` 16.5,
+/// reading 2).
+fn first_step(nodes: &[PlanNode]) -> Option<StepRef> {
+    nodes.first().map(|node| node.step.clone())
+}
+
+fn verdict(out: &mut Vec<Effect>, cx: &Context, step: StepRef, mode: Mode, judged: Judgement) {
+    record(
+        out,
+        EventBody::Verdict(judged.into_event(step, mode, cx.clock())),
+    );
+}
+
+// ----- the walk's step -----
+
+/// One step of the walk: a due sample, a stop that is due, or the next thing of the part.
+pub(crate) fn step(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    out: &mut Vec<Effect>,
+) -> Result<Stepped, EngineError> {
+    if serve(run, cx, walk, out)? {
+        return Ok(Stepped::On);
+    }
+    let file = walk.file;
+    let scopes = cx.plan.plan().scopes();
+    let Walk {
+        at,
+        watches,
+        handles,
+        ..
+    } = walk;
+    match at {
+        FileAt::Begin => {
+            let Some(scope) = scopes.get(file) else {
+                return Ok(Stepped::Over);
+            };
+            let chosen = chosen(cx, file);
+            if chosen.is_empty() {
+                // S4 of section 16.9: a file without a selected test runs nothing.
+                walk.file += 1;
+                return Ok(Stepped::On);
+            }
+            let plan = cx.plan.plan();
+            let skipped = chosen.iter().all(|test| {
+                plan.tests()
+                    .get(*test)
+                    .is_some_and(|test| test.skip.is_some())
+            });
+            match first_step(&scope.setup).filter(|_| !skipped) {
+                Some(step) => {
+                    enter(out, cx, step, ScopeKind::FileSetup, None, None, run.now);
+                    *at = FileAt::Setup(Section::new(Part::FileSetup, Root::FileSetup(file)));
+                }
+                None => {
+                    *at = FileAt::Tests(Tests {
+                        chosen,
+                        next: 0,
+                        failed: false,
+                        skipped,
+                        test: None,
+                    });
+                }
+            }
+            Ok(Stepped::On)
+        }
+        FileAt::Setup(section) => {
+            let ctx = Ctx {
+                part: Part::FileSetup,
+                on_fail: OnFail::Stop,
+                owner: Owner::File(file),
+                test: None,
+            };
+            if part_step(run, cx, section, ctx, watches, handles, out)? {
+                return Ok(mismatched(cx, walk, run.now, out));
+            }
+            if !section.frames.is_empty() {
+                return Ok(Stepped::On);
+            }
+            let failed = section.stopped.is_some();
+            let scope = scopes.get(file).ok_or_else(lost_place)?;
+            let step = first_step(&scope.setup).ok_or_else(lost_place)?;
+            let flow = if failed {
+                Flow::StoppedOnError
+            } else {
+                Flow::RanToEnd
+            };
+            leave(out, step, ScopeKind::FileSetup, flow, run.now, cx.clock());
+            *at = FileAt::Tests(Tests {
+                chosen: chosen(cx, file),
+                next: 0,
+                failed,
+                skipped: false,
+                test: None,
+            });
+            Ok(Stepped::On)
+        }
+        FileAt::Tests(tests) => {
+            if let Some(test) = &mut tests.test {
+                match test_step(run, cx, test, watches, handles, out)? {
+                    TestStepped::On => {}
+                    TestStepped::Left => {
+                        tests.test = None;
+                        tests.next += 1;
+                    }
+                    TestStepped::Mismatch => return Ok(mismatched(cx, walk, run.now, out)),
+                }
+                return Ok(Stepped::On);
+            }
+            let Some(&index) = tests.chosen.get(tests.next) else {
+                let scope = scopes.get(file).ok_or_else(lost_place)?;
+                if tests.skipped {
+                    walk.file += 1;
+                    walk.at = FileAt::Begin;
+                    return Ok(Stepped::On);
+                }
+                match first_step(&scope.teardown) {
+                    Some(step) => {
+                        enter(out, cx, step, ScopeKind::FileTeardown, None, None, run.now);
+                        walk.at = FileAt::Teardown(Section::new(
+                            Part::FileTeardown,
+                            Root::FileTeardown(file),
+                        ));
+                    }
+                    // A file without a teardown releases what its scope holds where its
+                    // teardown would stand, outside any open scope (S2-C decision 47's C1, which
+                    // corrects decision 41 item 3 (a)).
+                    None => match first_step(&scope.setup) {
+                        Some(step) => {
+                            walk.at = FileAt::Release(
+                                Releasing {
+                                    owner: Owner::File(file),
+                                    step,
+                                    action: None,
+                                },
+                                false,
+                            );
+                        }
+                        None => {
+                            walk.file += 1;
+                            walk.at = FileAt::Begin;
+                        }
+                    },
+                }
+                return Ok(Stepped::On);
+            };
+            let plan = cx.plan.plan();
+            let test = plan.tests().get(index).ok_or_else(lost_place)?;
+            if let Some(reason) = test.skip {
+                // S4: a skipped test runs nothing, not even its setup.
+                not_run(out, cx, test, Flow::Skipped, Some(reason), run.now);
+                tests.next += 1;
+            } else if tests.failed {
+                // S3: the file setup failed.
+                not_run(out, cx, test, Flow::FileSetupFailed, None, run.now);
+                tests.next += 1;
+            } else {
+                tests.test = Some(TestRun {
+                    test: index,
+                    at: TestAt::Enter,
+                    stop: None,
+                });
+            }
+            Ok(Stepped::On)
+        }
+        FileAt::Teardown(section) => {
+            let ctx = Ctx {
+                part: Part::FileTeardown,
+                on_fail: OnFail::Stop,
+                owner: Owner::File(file),
+                test: None,
+            };
+            if part_step(run, cx, section, ctx, watches, handles, out)? {
+                return Ok(mismatched(cx, walk, run.now, out));
+            }
+            if !section.frames.is_empty() {
+                return Ok(Stepped::On);
+            }
+            let scope = scopes.get(file).ok_or_else(lost_place)?;
+            let step = first_step(&scope.teardown).ok_or_else(lost_place)?;
+            *at = FileAt::Release(
+                Releasing {
+                    owner: Owner::File(file),
+                    step,
+                    action: None,
+                },
+                true,
+            );
+            Ok(Stepped::On)
+        }
+        FileAt::Release(releasing, inside) => {
+            if release_step(run, cx, releasing, handles, out)? {
+                return Ok(Stepped::On);
+            }
+            if *inside {
+                let step = releasing.step.clone();
+                leave(
+                    out,
+                    step,
+                    ScopeKind::FileTeardown,
+                    Flow::RanToEnd,
+                    run.now,
+                    cx.clock(),
+                );
+            }
+            walk.file += 1;
+            walk.at = FileAt::Begin;
+            Ok(Stepped::On)
+        }
+    }
+}
+
+/// An identity mismatch stopped the run (section 16.11 step 7): the open scopes are left,
+/// innermost first, with `stopped_on_error`, and nothing else of the plan runs.
+fn mismatched(cx: &Context, walk: &mut Walk, now: Nanos, out: &mut Vec<Effect>) -> Stepped {
+    leave_all(walk, cx, Flow::StoppedOnError, now, out);
+    walk.file = usize::MAX;
+    walk.at = FileAt::Begin;
+    Stepped::Over
+}
+
+/// The selected tests of a file scope, in plan order.
+fn chosen(cx: &Context, file: usize) -> Vec<usize> {
+    let selected = cx.plan.selected();
+    cx.plan
+        .plan()
+        .scopes()
+        .get(file)
+        .map(|scope| {
+            scope
+                .tests
+                .clone()
+                .filter(|test| selected.contains(test))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The `enter` and `leave` of a test that does not run (S3, S4).
+fn not_run(
+    out: &mut Vec<Effect>,
+    cx: &Context,
+    test: &PlanTest,
+    flow: Flow,
+    reason: Option<SkipReason>,
+    now: Nanos,
+) {
+    enter(
+        out,
+        cx,
+        test.step.clone(),
+        ScopeKind::Test,
+        Some(test.title.clone()),
+        None,
+        now,
+    );
+    record(
+        out,
+        EventBody::Leave(Leave {
+            step: test.step.clone(),
+            scope: ScopeKind::Test,
+            flow,
+            at: now,
+            clock: cx.clock(),
+            reason,
+        }),
+    );
+}
+
+enum TestStepped {
+    On,
+    Left,
+    Mismatch,
+}
+
+fn test_step(
+    run: &mut Run,
+    cx: &Context,
+    test: &mut TestRun,
+    watches: &mut Vec<Watcher>,
+    handles: &mut Vec<(SlotId, HandleState)>,
+    out: &mut Vec<Effect>,
+) -> Result<TestStepped, EngineError> {
+    let plan = cx.plan.plan();
+    let planned = plan.tests().get(test.test).ok_or_else(lost_place)?;
+    let ctx = |part| Ctx {
+        part,
+        on_fail: planned.on_fail,
+        owner: Owner::Test(test.test),
+        test: Some(test.test),
+    };
+    match &mut test.at {
+        TestAt::Enter => {
+            enter(
+                out,
+                cx,
+                planned.step.clone(),
+                ScopeKind::Test,
+                Some(planned.title.clone()),
+                None,
+                run.now,
+            );
+            test.at = TestAt::Setup(Section::new(Part::Setup, Root::Setup(test.test)));
+        }
+        TestAt::Setup(section) => {
+            if part_step(run, cx, section, ctx(Part::Setup), watches, handles, out)? {
+                return Ok(TestStepped::Mismatch);
+            }
+            if section.frames.is_empty() {
+                if section.stopped.is_some() {
+                    // A setup that stops is a failed setup: the test errs, whatever stopped it.
+                    test.stop = Some(Stop::Error);
+                    test.at =
+                        TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
+                } else {
+                    test.at = TestAt::Arm;
+                }
+            }
+        }
+        TestAt::Arm => {
+            let lines = watch_lines(run, cx, planned)?;
+            if lines.is_empty() {
+                let (armed, _) = arm(run, cx, planned, Vec::new(), out)?;
+                *watches = armed;
+                test.at = TestAt::Body(Section::new(Part::Body, Root::Body(test.test)));
+            } else {
+                test.at = TestAt::Arming(Box::new(Arming::new(lines)));
+            }
+        }
+        TestAt::Arming(arming) => {
+            if arming_step(run, cx, arming, out)? {
+                return Ok(TestStepped::On);
+            }
+            let lines = std::mem::take(&mut arming.lines);
+            let (armed, decided) = arm(run, cx, planned, lines, out)?;
+            *watches = armed;
+            let mut body = Section::new(Part::Body, Root::Body(test.test));
+            // A watch an item decided while the barriers were outstanding is decided before
+            // the body: a violation (or an error) stops the body before its first node, which
+            // then does not run (T2); an unarmed watch's inconclusive stops nothing (E2).
+            for judged in decided {
+                note_stop(&mut body, ctx(Part::Body), judged, true, run.now);
+            }
+            test.at = TestAt::Body(body);
+        }
+        TestAt::Body(section) => {
+            if part_step(run, cx, section, ctx(Part::Body), watches, handles, out)? {
+                return Ok(TestStepped::Mismatch);
+            }
+            if section.frames.is_empty() {
+                if test.stop.is_none() {
+                    test.stop = section.stopped;
+                }
+                // The watches are disarmed before the teardown (T1, T3): each closes at now.
+                for watch in watches.iter_mut() {
+                    match watch {
+                        Watcher::Polled(polled) if !polled.line.decided() => {
+                            if let Some(judged) = polled.line.close(run.now) {
+                                verdict(out, cx, polled.step.clone(), polled.mode, judged);
+                            }
+                        }
+                        Watcher::Event(line) => line.close(run.now),
+                        Watcher::Polled(_) => {}
+                    }
+                }
+                test.at = TestAt::Disarm(Closing::default());
+            }
+        }
+        TestAt::Disarm(closing) => {
+            // The closing samples are served by `serve`; then the closing barriers (T3).
+            if !watches
+                .iter()
+                .filter_map(Watcher::polled)
+                .all(|polled| polled.line.decided())
+            {
+                wait_for(run, &candidates(watches, None), None, out)?;
+                return Ok(TestStepped::On);
+            }
+            let needs = closing
+                .needs
+                .get_or_insert_with(|| closing_needs(run, watches));
+            if let Some((index, step)) = needs.get(closing.next).cloned() {
+                mark(run, index, step, out)?;
+                return Ok(TestStepped::On);
+            }
+            for watch in watches.iter_mut() {
+                let Watcher::Event(line) = watch else {
+                    continue;
+                };
+                let watermark = line
+                    .stream
+                    .and_then(|index| run.streams.get(index))
+                    .and_then(|subscription| subscription.watermark);
+                if let Some(outcome) = line.at_end(watermark) {
+                    // A watch judged while disarming stops nothing.
+                    outcome_lines(run, cx, line, outcome, out)?;
+                }
+            }
+            watches.clear();
+            test.at = TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
+        }
+        TestAt::Teardown(section) => {
+            if part_step(run, cx, section, ctx(Part::Teardown), watches, handles, out)? {
+                return Ok(TestStepped::Mismatch);
+            }
+            if section.frames.is_empty() {
+                test.at = TestAt::Release(Releasing {
+                    owner: Owner::Test(test.test),
+                    step: planned.step.clone(),
+                    action: None,
+                });
+            }
+        }
+        TestAt::Release(releasing) => {
+            if !release_step(run, cx, releasing, handles, out)? {
+                test.at = TestAt::Leave;
+            }
+        }
+        TestAt::Leave => {
+            let flow = match test.stop {
+                None | Some(Stop::StepFailure) => Flow::RanToEnd,
+                Some(Stop::Failure) => Flow::StoppedOnFail,
+                Some(Stop::Error) => Flow::StoppedOnError,
+                Some(Stop::Watch) => Flow::StoppedOnWatch,
+            };
+            leave(
+                out,
+                planned.step.clone(),
+                ScopeKind::Test,
+                flow,
+                run.now,
+                cx.clock(),
+            );
+            return Ok(TestStepped::Left);
+        }
+    }
+    Ok(TestStepped::On)
+}
+
+/// The event watches of a test (T1), each at `(0, its index)`, to be armed after its setup.
+fn watch_lines(run: &Run, cx: &Context, planned: &PlanTest) -> Result<Vec<EventLine>, EngineError> {
+    let mut lines = Vec::new();
+    for (index, observer) in planned.watches.iter().enumerate() {
+        let ObservedSource::Reading(reading) = &observer.observation.source else {
+            return Err(lost_place());
+        };
+        if reading.class != ReadingClass::Event {
+            continue;
+        }
+        let notes = if observer.stimulus_unconfirmed {
+            vec![VerdictNote::StimulusUnconfirmed]
+        } else {
+            Vec::new()
+        };
+        let line = event_line(
+            run,
+            cx,
+            Shape {
+                step: observer.step.clone(),
+                mode: Mode::WatchNever,
+                kind: EventKind::Never,
+                place: (0, index),
+                slot: None,
+                notes,
+            },
+            reading,
+            Some(&observer.observation.test),
+        )?;
+        if line.unfilled.is_some() {
+            return Err(lost_place());
+        }
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
+/// The closing barriers of the event watches still undecided (T3): one per stream whose
+/// subscription is `done`, in line order of its first watch, with the step of that watch.
+fn closing_needs(run: &Run, watches: &[Watcher]) -> Vec<(usize, StepRef)> {
+    let mut needs: Vec<(usize, StepRef)> = Vec::new();
+    for watch in watches {
+        let Watcher::Event(line) = watch else {
+            continue;
+        };
+        let Some(index) = line.stream else {
+            continue;
+        };
+        let live = run.streams.get(index).is_some_and(Subscription::done);
+        if !line.decided() && live && !needs.iter().any(|(known, _)| *known == index) {
+            needs.push((index, line.step.clone()));
+        }
+    }
+    needs
+}
+
+/// The test's `watch` lines armed after its setup (T1): a level watch samples now and every
+/// poll period after; an event watch, its barrier answered (`lines`), judges from now on. Gives
+/// the verdicts of the event watches decided as they were armed: unarmed (E2), or by an item
+/// that came after its barrier, before the arming ended.
+fn arm(
+    run: &mut Run,
+    cx: &Context,
+    planned: &PlanTest,
+    mut lines: Vec<EventLine>,
+    out: &mut Vec<Effect>,
+) -> Result<(Vec<Watcher>, Vec<Verdict>), EngineError> {
+    let mut watches = Vec::new();
+    let mut decided = Vec::new();
+    for (index, observer) in planned.watches.iter().enumerate() {
+        let ObservedSource::Reading(reading) = &observer.observation.source else {
+            return Err(lost_place());
+        };
+        if reading.class == ReadingClass::Event {
+            let at = lines
+                .iter()
+                .position(|line| line.place == (0, index))
+                .ok_or_else(lost_place)?;
+            let mut line = lines.remove(at);
+            let watermark = watermark_of(run, line.stream);
+            let span = Span {
+                start: run.now,
+                end: Nanos(u64::MAX),
+            };
+            if let Some(outcome) = line.open(span, watermark)
+                && let Some(judged) = outcome_lines(run, cx, &line, outcome, out)?
+            {
+                decided.push(judged);
+            }
+            watches.push(Watcher::Event(line));
+            continue;
+        }
+        let (test, weak) = value::resolve_test(&observer.observation.test, &run.slots)
+            .map_err(|_| lost_place())?;
+        let (args, _) = value::resolve_args(&reading.args, &run.slots).map_err(|_| lost_place())?;
+        let (kind, mode) = match observer.mode {
+            ObserveMode::Never => (Kind::Never, Mode::WatchNever),
+            _ => (Kind::Always, Mode::WatchAlways),
+        };
+        let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
+        let span = Span {
+            start: run.now,
+            end: Nanos(u64::MAX),
+        };
+        watches.push(Watcher::Polled(Polled {
+            step: observer.step.clone(),
+            mode,
+            cause: ReadCause::Watch,
+            role: reading.role.clone(),
+            reading: reading.reading.clone(),
+            field: reading.field.clone(),
+            args,
+            test,
+            weak: weak_origin(weak, &run.slots, &observer.observation.test),
+            not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
+            line: Line::new(kind, period, span, run.now),
+            slot: None,
+        }));
+    }
+    Ok((watches, decided))
+}
+
+/// The watermark of a subscription (B16), when the line has one.
+fn watermark_of(run: &Run, stream: Option<usize>) -> Option<Nanos> {
+    stream
+        .and_then(|index| run.streams.get(index))
+        .and_then(|subscription| subscription.watermark)
+}
+
+/// What an event line's judging writes: its verdict line, and the slot of a `let` that got no
+/// value; or the `let` line and its slot (X2). Gives the verdict when it wrote one.
+fn outcome_lines(
+    run: &mut Run,
+    cx: &Context,
+    line: &EventLine,
+    outcome: Outcome,
+    out: &mut Vec<Effect>,
+) -> Result<Option<Verdict>, EngineError> {
+    match outcome {
+        Outcome::Judged(judged) => {
+            let verdict_of = judged.verdict;
+            verdict(out, cx, line.step.clone(), line.mode, judged);
+            if let Some(slot) = line.slot {
+                let why = if verdict_of == Verdict::Error {
+                    Unfilled::Errored
+                } else {
+                    Unfilled::Failed
+                };
+                run.slots.set(slot, Slot::Missing(why));
+            }
+            Ok(Some(verdict_of))
+        }
+        Outcome::Valued(valued) => {
+            let slot = line.slot.ok_or_else(lost_place)?;
+            let_line(
+                run,
+                cx,
+                &line.step,
+                slot,
+                &line.role,
+                &line.reading,
+                valued,
+                out,
+            )?;
+            Ok(None)
+        }
+    }
+}
+
+/// The `let` line of a value a `let` in a window got, and its slot (X2).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the members of one `let` line; a struct for two callers adds nothing"
+)]
+fn let_line(
+    run: &mut Run,
+    cx: &Context,
+    step: &StepRef,
+    slot: SlotId,
+    role: &Name,
+    reading: &Name,
+    valued: Valued,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    record(
+        out,
+        EventBody::Let(LetEvent {
+            step: step.clone(),
+            name: slot_name(cx, slot)?,
+            role: role.clone(),
+            reading: reading.clone(),
+            value: valued.value.clone().into(),
+            origin: valued.origin,
+            evidence: Some(valued.evidence),
+            clock: Some(cx.clock()),
+        }),
+    );
+    run.slots.set(
+        slot,
+        Slot::Filled(Filled {
+            value: valued.value,
+            origin: Some(valued.origin),
+            not_known: valued.not_known,
+        }),
+    );
+    Ok(())
+}
+
+/// What a decided line stops in its part (section 5.5, T2): a fail or an inconclusive of a
+/// window line waits for the reads of its instant; an error and a `watch` violation stop at
+/// once, when the exchange outstanding is answered, with the stop that waited before them
+/// ([`first_stop`]). Once a stop at once came, a later stop that would wait is not kept: the
+/// first one is the part's stop.
+fn note_stop(section: &mut Section, ctx: Ctx, judged: Verdict, watch: bool, instant: Nanos) {
+    let Some(stop) = stop_of(ctx, judged, watch) else {
+        return;
+    };
+    if watch || judged == Verdict::Error {
+        if section.halt.is_none() {
+            section.halt = Some(first_stop(section.stopping.take(), stop));
+        }
+    } else if section.halt.is_none() {
+        section.stopping.get_or_insert((stop, instant));
+    }
+}
+
+/// The stop of a part when `new` stops it at once while `waiting` waits for the reads of its
+/// instant (section 5.5): the first stop of the body gives the flow and the reason of the lines
+/// not evaluated ("이유는 먼저 온 실패를 따른다"), but a fail under `on fail continue` stops only
+/// its step, so an error or a `watch` violation of the same instant stops the body (T2, design
+/// 6.7 "오류와 watch 위반은 언제나 정리로 간다").
+fn first_stop(waiting: Option<(Stop, Nanos)>, new: Stop) -> Stop {
+    match waiting {
+        Some((Stop::StepFailure, _)) | None => new,
+        Some((earlier, _)) => earlier,
+    }
+}
+
+/// Stops the part now with `new`, or with the stop that came before it: a stop a stream message
+/// made at once while the exchange was outstanding came first (it is run with the answer), then
+/// a stop that waits for the reads of its instant ([`first_stop`]). Either is spent: one stop
+/// gives the flow, the reason of the lines not evaluated and the `leave` of every scope left.
+/// `false` when the stop stopped nothing (a fail under `on fail continue` outside a step).
+fn stop_now(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    new: Stop,
+    current: Option<Vec<(StepRef, Mode)>>,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let waiting = section.stopping.take();
+    let stop = match section.halt.take() {
+        Some(halt) => halt,
+        None => first_stop(waiting, new),
+    };
+    run_stop(run, cx, section, ctx, stop, current, out)
+}
+
+/// The parts of an event line its place in the plan gives.
+struct Shape {
+    step: StepRef,
+    mode: Mode,
+    kind: EventKind,
+    place: (usize, usize),
+    slot: Option<SlotId>,
+    notes: Vec<VerdictNote>,
+}
+
+/// The event line of an observation of the event `reading`, its values resolved now (X3): the
+/// chosen field, the filter arguments with the fields they narrow (E4), the test and the origin
+/// of an operand on a weak ground. A value that holds no name gives a line judged by that.
+fn event_line(
+    run: &Run,
+    cx: &Context,
+    shape: Shape,
+    reading: &ObservedReading,
+    test: Option<&PlanTestExpr>,
+) -> Result<EventLine, EngineError> {
+    let declared = cx
+        .kind(&reading.role)?
+        .reading(&reading.reading)
+        .ok_or_else(|| mismatch(&reading.role))?;
+    let not_known = not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
+    let resolved = match test {
+        Some(test) => value::resolve_test(test, &run.slots)
+            .map(|(resolved, weak)| (resolved, weak_origin(weak, &run.slots, test))),
+        None => Ok((Test::Occurs, None)),
+    }
+    .and_then(|(test, weak)| {
+        let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
+        Ok((test, weak, args))
+    });
+    let (resolved_test, weak, args, unfilled) = match resolved {
+        Ok((test, weak, args)) => (test, weak, args, None),
+        Err(why) => (Test::Occurs, None, Vec::new(), Some(why)),
+    };
+    let mut filters = Vec::with_capacity(args.len());
+    for (name, value) in args {
+        let field = declared
+            .params
+            .iter()
+            .find(|param| param.name == name)
+            .and_then(|param| param.filter.clone())
+            .ok_or_else(|| mismatch(&reading.role))?;
+        filters.push((field, value));
+    }
+    let line = EventLine::new(
+        shape.step,
+        shape.mode,
+        shape.kind,
+        reading.role.clone(),
+        reading.reading.clone(),
+        reading.field.clone(),
+        filters,
+        resolved_test,
+        weak,
+        not_known,
+        shape.slot,
+        shape.notes,
+        shape.place,
+    );
+    Ok(match unfilled {
+        Some(why) => line.unfilled(why),
+        None => line,
+    })
+}
+
+/// The event lines of the windows of a node, each at its (window, entry), in line order.
+fn event_lines(
+    run: &Run,
+    cx: &Context,
+    windows: &[PlanWindow],
+    iters: &[Iter],
+) -> Result<Vec<EventLine>, EngineError> {
+    let mut lines = Vec::new();
+    for (w, window) in windows.iter().enumerate() {
+        for (e, entry) in window.entries.iter().enumerate() {
+            let (shape, reading, test) = match entry {
+                WindowEntry::Observer(observer) => {
+                    let ObservedSource::Reading(reading) = &observer.observation.source else {
+                        continue;
+                    };
+                    if reading.class != ReadingClass::Event {
+                        continue;
+                    }
+                    // `always` and `for D` on an event reading are plan errors (E9).
+                    let kind = match (observer.mode, &observer.hold) {
+                        (ObserveMode::Expect, None) => EventKind::Expect,
+                        (ObserveMode::Never, None) => EventKind::Never,
+                        _ => return Err(mismatch(&reading.role)),
+                    };
+                    let notes =
+                        if observer.mode == ObserveMode::Never && observer.stimulus_unconfirmed {
+                            vec![VerdictNote::StimulusUnconfirmed]
+                        } else {
+                            Vec::new()
+                        };
+                    let shape = Shape {
+                        step: rewrite(&observer.step, iters),
+                        mode: judge::window_mode(observer.mode),
+                        kind,
+                        place: (w, e),
+                        slot: None,
+                        notes,
+                    };
+                    (shape, reading, Some(&observer.observation.test))
+                }
+                WindowEntry::Let(planned) => {
+                    let ObservedSource::Reading(reading) = &planned.reading else {
+                        continue;
+                    };
+                    if reading.class != ReadingClass::Event {
+                        continue;
+                    }
+                    let shape = Shape {
+                        step: rewrite(&planned.step, iters),
+                        mode: Mode::Let,
+                        kind: EventKind::Let,
+                        place: (w, e),
+                        slot: Some(planned.slot),
+                        notes: Vec::new(),
+                    };
+                    (shape, reading, None)
+                }
+            };
+            lines.push(event_line(run, cx, shape, reading, test)?);
+        }
+    }
+    Ok(lines)
+}
+
+/// Gives the host a subscription of `reading` of `role` (B3) and waits for its answer: `true`.
+/// A subscription the guard refuses (a member of a group the opened endpoint did not report,
+/// section 16.11 and decision 47's C5) is not asked for: its `subscribe` line says so, with no
+/// time, the outcome `not_sent` and the refusal's spelling as the detail's kind and the group
+/// as its text, and it stands as a subscription that did not end `done` (E2, H3): `false`.
+fn subscribe(
+    run: &mut Run,
+    cx: &Context,
+    role: &Name,
+    reading: &Name,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let refused = match guard::subscription(&cx.ask(&run.opened, role)?, reading) {
+        Ok(()) => None,
+        Err(Refusal::Refused(error)) => {
+            let text = match &error {
+                RefusalError::GroupNotOffered { group } => Some(group.as_str().to_owned()),
+                _ => None,
+            };
+            Some(Detail {
+                kind: error.as_str().to_owned(),
+                text,
+            })
+        }
+        Err(Refusal::Undeclared) => return Err(mismatch(role)),
+    };
+    let mut subscription = Subscription::new(role.clone(), reading.clone());
+    if let Some(detail) = &refused {
+        subscription.answer(false, Some(detail.clone()));
+    }
+    run.streams.push(subscription);
+    let stream = StreamRef(u32::try_from(run.streams.len()).map_err(|_| lost_place())?);
+    if let Some(detail) = refused {
+        record(
+            out,
+            EventBody::Subscribe(SubscribeEvent {
+                stream,
+                role: role.clone(),
+                reading: reading.clone(),
+                t: None,
+                clock: None,
+                outcome: LineOutcome::NotSent,
+                detail: Some(detail),
+            }),
+        );
+        return Ok(false);
+    }
+    out.push(Effect::Subscribe {
+        stream,
+        role: role.clone(),
+        reading: reading.clone(),
+    });
+    run.pending = Pending::Subscribe {
+        stream,
+        sent: run.now,
+    };
+    Ok(true)
+}
+
+/// Gives the host a barrier on the subscription `index` (B11) for the line at `step`, and
+/// waits for its answer.
+fn mark(
+    run: &mut Run,
+    index: usize,
+    step: StepRef,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let stream = StreamRef(u32::try_from(index + 1).map_err(|_| lost_place())?);
+    out.push(Effect::Mark { stream });
+    run.pending = Pending::Mark {
+        stream,
+        sent: run.now,
+        step,
+    };
+    Ok(())
+}
+
+/// The subscription of `reading` of `role`, when the run has one (B4: one per stream).
+fn find_stream(run: &Run, role: &Name, reading: &Name) -> Option<usize> {
+    run.streams
+        .iter()
+        .position(|subscription| subscription.role == *role && subscription.reading == *reading)
+}
+
+/// The next exchange of an arming: a subscription, then a barrier. `false` when the arming is
+/// over and every line is armed or knows why it is not (E2).
+fn arming_step(
+    run: &mut Run,
+    cx: &Context,
+    arming: &mut Arming,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    while !arming.marking {
+        let Some((role, reading, _)) = arming.needs.get(arming.next).cloned() else {
+            arming.marking = true;
+            arming.next = 0;
+            break;
+        };
+        let Some(index) = find_stream(run, &role, &reading) else {
+            if subscribe(run, cx, &role, &reading, out)? {
+                return Ok(true);
+            }
+            // The guard refused it: it stands now as not `done`, and the lines learn so.
+            continue;
+        };
+        let subscription = run.streams.get(index).ok_or_else(lost_place)?;
+        if matches!(subscription.state, Subscribed::Asked) {
+            return Err(lost_place());
+        }
+        let done = subscription.done();
+        for line in arming
+            .lines
+            .iter_mut()
+            .filter(|line| line.unfilled.is_none() && line.role == role && line.reading == reading)
+        {
+            line.subscribed(index, done);
+        }
+        arming.next += 1;
+    }
+    while let Some((role, reading, step)) = arming.needs.get(arming.next).cloned() {
+        let index = find_stream(run, &role, &reading).ok_or_else(lost_place)?;
+        if run.streams.get(index).is_some_and(Subscription::done) {
+            mark(run, index, step, out)?;
+            return Ok(true);
+        }
+        arming.next += 1;
+    }
+    Ok(false)
+}
+
+/// The origin to show when an operand of a test rests on a weak ground (X3, L5).
+fn weak_origin(weak: bool, slots: &value::Slots, test: &hbs_plan::PlanTestExpr) -> Option<Origin> {
+    if !weak {
+        return None;
+    }
+    let values: Vec<&PlanValue> = match test {
+        hbs_plan::PlanTestExpr::Compare { value, .. }
+        | hbs_plan::PlanTestExpr::Contains(value)
+        | hbs_plan::PlanTestExpr::Matches(value) => vec![value],
+        hbs_plan::PlanTestExpr::InRange { low, high } => vec![low, high],
+        hbs_plan::PlanTestExpr::Near {
+            center, tolerance, ..
+        } => vec![center, tolerance],
+        _ => Vec::new(),
+    };
+    values
+        .into_iter()
+        .find_map(|value| match value {
+            PlanValue::Slot(slot) => match slots.get(*slot) {
+                Slot::Filled(filled) if filled.weak() => {
+                    Some(filled.origin.unwrap_or(Origin::Unknown))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .or(Some(Origin::Unknown))
+}
+
+/// The words a field of a reading declares "not known".
+fn not_known_of(
+    cx: &Context,
+    role: &Name,
+    reading: &Name,
+    field: &Name,
+) -> Result<Vec<Name>, EngineError> {
+    let declared = cx
+        .kind(role)?
+        .reading(reading)
+        .ok_or_else(|| mismatch(role))?;
+    Ok(declared
+        .fields
+        .iter()
+        .filter(|candidate| candidate.name == *field)
+        .flat_map(|candidate| candidate.not_known.iter().cloned())
+        .collect())
+}
+
+// ----- sampling -----
+
+/// The polled lines that may be sampled, with their next instants, in line order: the test's
+/// watches, then the lines of the windows of the current node, then its `wait until`.
+fn candidates(watches: &[Watcher], section: Option<&Section>) -> Vec<(Sampler, Nanos)> {
+    let mut out: Vec<(Sampler, Nanos)> = watches
+        .iter()
+        .enumerate()
+        .filter_map(|(index, watch)| {
+            let next = watch.polled()?.line.next()?;
+            Some((Sampler::Watch(index), next))
+        })
+        .collect();
+    if let Some(frame) = section.and_then(|section| section.frames.last()) {
+        match &frame.work {
+            Work::Windows(windows) => {
+                for (w, window) in windows.iter().enumerate() {
+                    for (l, line) in window.lines.iter().enumerate() {
+                        if let Some(next) = line.polled().and_then(|polled| polled.line.next()) {
+                            out.push((Sampler::Window(w, l), next));
+                        }
+                    }
+                }
+            }
+            Work::Until(polled) => {
+                if let Some(next) = polled.line.next() {
+                    out.push((Sampler::Until, next));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn polled_mut<'w>(
+    watches: &'w mut [Watcher],
+    section: Option<&'w mut Section>,
+    sampler: Sampler,
+) -> Option<&'w mut Polled> {
+    let watcher = match sampler {
+        Sampler::Watch(index) => watches.get_mut(index)?,
+        Sampler::Window(w, l) => {
+            let frame = section?.frames.last_mut()?;
+            let Work::Windows(windows) = &mut frame.work else {
+                return None;
+            };
+            windows.get_mut(w)?.lines.get_mut(l)?
+        }
+        Sampler::Until => {
+            let frame = section?.frames.last_mut()?;
+            return match &mut frame.work {
+                Work::Until(polled) => Some(polled),
+                _ => None,
+            };
+        }
+    };
+    match watcher {
+        Watcher::Polled(polled) => Some(polled),
+        Watcher::Event(_) => None,
+    }
+}
+
+/// The event lines of the open windows of the current node whose `je` the engine clock reached
+/// are judged at their end (E6, E7, X2), in line order. `true` when one was.
+fn close_events(
+    run: &mut Run,
+    cx: &Context,
+    section: Option<&mut Section>,
+    ctx: Option<Ctx>,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let (Some(section), Some(ctx)) = (section, ctx) else {
+        return Ok(false);
+    };
+    let Some(frame) = section.frames.last_mut() else {
+        return Ok(false);
+    };
+    let Work::Windows(windows) = &mut frame.work else {
+        return Ok(false);
+    };
+    let mut stops = Vec::new();
+    for window in windows.iter_mut() {
+        for watcher in &mut window.lines {
+            let Watcher::Event(line) = watcher else {
+                continue;
+            };
+            if !line.due(run.now) {
+                continue;
+            }
+            let watermark = watermark_of(run, line.stream);
+            let end = line.end().unwrap_or(run.now);
+            if let Some(outcome) = line.at_end(watermark)
+                && let Some(judged) = outcome_lines(run, cx, line, outcome, out)?
+            {
+                stops.push((judged, end));
+            }
+        }
+    }
+    let any = !stops.is_empty();
+    for (judged, end) in stops {
+        note_stop(section, ctx, judged, false, end);
+    }
+    Ok(any)
+}
+
+/// Reads the sample that is due, or runs a stop that waited for the reads of its instant. A
+/// stop a stream message made at once comes first; then the event lines whose end is reached.
+fn serve(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let Walk {
+        file,
+        at,
+        sampling,
+        watches,
+        ..
+    } = walk;
+    let watching = matches!(
+        at,
+        FileAt::Tests(Tests {
+            test: Some(TestRun {
+                at: TestAt::Body(_) | TestAt::Disarm(_),
+                ..
+            }),
+            ..
+        })
+    );
+    let current = section_of(at, *file, cx);
+    let (mut section, ctx) = match current {
+        Some((section, ctx)) => (Some(section), Some(ctx)),
+        None => (None, None),
+    };
+    if let (Some(section), Some(ctx)) = (section.as_deref_mut(), ctx)
+        && let Some(stop) = section.halt
+    {
+        stop_now(run, cx, section, ctx, stop, None, out)?;
+        return Ok(true);
+    }
+    let busy = section
+        .as_deref()
+        .and_then(|section| section.frames.last())
+        .is_some_and(|frame| matches!(frame.work, Work::Acting(_) | Work::Arming(_)));
+    if busy {
+        return Ok(false);
+    }
+    if close_events(run, cx, section.as_deref_mut(), ctx, out)? {
+        return Ok(true);
+    }
+    let armed: &[Watcher] = if watching { watches } else { &[] };
+    let found = candidates(armed, section.as_deref());
+    let stopping = section.as_deref().and_then(|section| section.stopping);
+    let due = match stopping {
+        Some((_, instant)) => found
+            .iter()
+            .find(|(_, next)| *next == instant && *next <= run.now)
+            .copied(),
+        None => {
+            let earliest = found
+                .iter()
+                .filter(|(_, next)| *next <= run.now)
+                .map(|(_, next)| *next)
+                .min();
+            earliest.and_then(|earliest| found.iter().find(|(_, next)| *next == earliest).copied())
+        }
+    };
+    match (due, stopping) {
+        (Some((sampler, instant)), _) => {
+            let polled = polled_mut(watches, section.as_deref_mut(), sampler)
+                .ok_or_else(lost_place)?
+                .clone();
+            if issue_sample(run, cx, &polled, out)? {
+                *sampling = Some((sampler, instant));
+                return Ok(true);
+            }
+            // The guard refused the read: the line errs at that sample.
+            let line =
+                polled_mut(watches, section.as_deref_mut(), sampler).ok_or_else(lost_place)?;
+            let judged = line.line.refused(instant);
+            sampled(
+                run,
+                cx,
+                watches,
+                section,
+                ctx,
+                sampler,
+                Sampled::Judged(judged),
+                instant,
+                None,
+                out,
+            )?;
+            Ok(true)
+        }
+        (None, Some((stop, _))) => {
+            let (Some(section), Some(ctx)) = (section, ctx) else {
+                return Err(lost_place());
+            };
+            stop_now(run, cx, section, ctx, stop, None, out)?;
+            Ok(true)
+        }
+        (None, None) => Ok(false),
+    }
+}
+
+/// Asks for the sample of a polled line through the guard. `false` when the guard refused the
+/// read (its line is written).
+fn issue_sample(
+    run: &mut Run,
+    cx: &Context,
+    polled: &Polled,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let cause = match polled.cause {
+        ReadCause::Line | ReadCause::Let => CallCause::Line,
+        _ => CallCause::Window,
+    };
+    read_call(
+        run,
+        cx,
+        &polled.role,
+        &polled.reading,
+        &polled.args,
+        polled.cause,
+        cause,
+        Some(polled.step.clone()),
+        out,
+    )
+}
+
+/// A read through the guard: the call is given to the host (`true`), or the guard refused it
+/// and its `read` line is written (`false`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts of one read line and its call; a struct for one call site per kind adds nothing"
+)]
+fn read_call(
+    run: &mut Run,
+    cx: &Context,
+    role: &Name,
+    reading: &Name,
+    args: &[(Name, Value)],
+    cause: ReadCause,
+    call_cause: CallCause,
+    step: Option<StepRef>,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let line = CallLine::Read {
+        step: step.clone(),
+        role: role.clone(),
+        reading: reading.clone(),
+        cause,
+        args: args.to_vec(),
+    };
+    let ask = cx.ask(&run.opened, role)?;
+    match guard::read(&ask, reading, args, call_cause, step) {
+        Ok(cleared) => {
+            run.emit(cx, cleared, line, out)?;
+            Ok(true)
+        }
+        Err(Refusal::Refused(error)) => {
+            record(out, line.refused(error, cx.clock()));
+            Ok(false)
+        }
+        Err(Refusal::Undeclared) => Err(mismatch(role)),
+    }
+}
+
+/// What a sample did to its polled line, and what follows in the part: the verdict line or
+/// the `let` line, then the stop the verdict makes in its part.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the sample, its line and the part it stands in; they are borrowed apart from one walk"
+)]
+fn sampled(
+    run: &mut Run,
+    cx: &Context,
+    watches: &mut [Watcher],
+    mut section: Option<&mut Section>,
+    ctx: Option<Ctx>,
+    sampler: Sampler,
+    what: Sampled,
+    instant: Nanos,
+    at: Option<TimeSpan>,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let polled = polled_mut(watches, section.as_deref_mut(), sampler)
+        .ok_or_else(lost_place)?
+        .clone();
+    let judged = match what {
+        Sampled::Open => return Ok(()),
+        Sampled::Valued(valued) => {
+            let slot = polled.slot.ok_or_else(lost_place)?;
+            return let_line(
+                run,
+                cx,
+                &polled.step,
+                slot,
+                &polled.role,
+                &polled.reading,
+                valued,
+                out,
+            );
+        }
+        Sampled::Judged(judged) => judged,
+    };
+    let verdict_of = judged.verdict;
+    if sampler == Sampler::Until && verdict_of == Verdict::Pass {
+        // A `wait until` that met its condition writes its `wait` line and is no check (X4).
+        let end = at.map_or(run.now, |at| at.end);
+        record(
+            out,
+            EventBody::Wait(WaitEvent {
+                step: polled.step.clone(),
+                t: TimeSpan {
+                    start: polled.line.span().start,
+                    end,
+                },
+                clock: cx.clock(),
+                late: None,
+                until_met: true,
+            }),
+        );
+        return Ok(());
+    }
+    verdict(out, cx, polled.step.clone(), polled.mode, judged);
+    if let Some(slot) = polled.slot {
+        let why = if verdict_of == Verdict::Error {
+            Unfilled::Errored
+        } else {
+            Unfilled::Failed
+        };
+        run.slots.set(slot, Slot::Missing(why));
+    }
+    let (Some(section), Some(ctx)) = (section, ctx) else {
+        // A watch closed while disarming: nothing is left to stop.
+        return Ok(());
+    };
+    let window = matches!(sampler, Sampler::Window(..));
+    let watch = matches!(sampler, Sampler::Watch(_));
+    let stop = stop_of(ctx, verdict_of, watch);
+    let Some(stop) = stop else {
+        return Ok(());
+    };
+    // A fail or an inconclusive of a window line waits for the reads of its instant; an
+    // error stops at once (section 5.5).
+    let later = window && verdict_of != Verdict::Error;
+    if later {
+        if section.halt.is_none() {
+            section.stopping.get_or_insert((stop, instant));
+        }
+        return Ok(());
+    }
+    stop_now(run, cx, section, ctx, stop, None, out)?;
+    Ok(())
+}
+
+/// What a verdict stops in its part (section 5.5, T2, design 6.7): in the body a fail stops
+/// under `on fail stop` (the innermost `step` under `continue`) and an error stops; a watch
+/// violation stops; a setup stops on anything that is no pass; a teardown goes on.
+fn stop_of(ctx: Ctx, verdict: Verdict, watch: bool) -> Option<Stop> {
+    if ctx.part.goes_on() {
+        return None;
+    }
+    if ctx.part.needs_pass() {
+        return (verdict != Verdict::Pass).then_some(Stop::Error);
+    }
+    match verdict {
+        Verdict::Error => Some(Stop::Error),
+        Verdict::Fail if watch => Some(Stop::Watch),
+        Verdict::Fail => Some(match ctx.on_fail {
+            OnFail::Stop => Stop::Failure,
+            OnFail::Continue => Stop::StepFailure,
+        }),
+        _ => None,
+    }
+}
+
+fn slot_name(cx: &Context, slot: SlotId) -> Result<Name, EngineError> {
+    cx.plan
+        .plan()
+        .slots()
+        .get(slot.0 as usize)
+        .map(|planned| planned.name.clone())
+        .ok_or_else(lost_place)
+}
+
+/// Asks the host to let the engine clock reach the next instant something is due: the first
+/// polled line's next instant or `target`, whichever is earlier.
+fn wait_for(
+    run: &mut Run,
+    found: &[(Sampler, Nanos)],
+    target: Option<Nanos>,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let next = found
+        .iter()
+        .map(|(_, next)| *next)
+        .chain(target)
+        .min()
+        .ok_or_else(lost_place)?;
+    if next <= run.now {
+        return Err(lost_place());
+    }
+    out.push(Effect::WaitUntil { at: next });
+    run.pending = Pending::Wait {
+        at: next,
+        streamed: false,
+    };
+    Ok(())
+}
+
+// ----- stops -----
+
+/// Stops the part (section 5.5, design 6.7): the judging lines that do not run get their
+/// not-evaluated lines in line order and the scopes left are left with the stop's flow,
+/// innermost first. `current` is what of the top frame's current node does not run; `None`
+/// takes the undecided lines of its open windows. A stop of the innermost `step` (a fail
+/// under `on fail continue`) leaves that step and goes on after it; without a step it stops
+/// nothing. A setup that stops leaves the test's watches and body not evaluated as well.
+fn run_stop(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    stop: Stop,
+    current: Option<Vec<(StepRef, Mode)>>,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let part = section.part;
+    let reason = match (part, stop) {
+        (Part::Body, Stop::Failure | Stop::StepFailure | Stop::Watch) => {
+            NotEvaluatedReason::EarlierFailure
+        }
+        _ => NotEvaluatedReason::EarlierError,
+    };
+    let flow = match (part, stop) {
+        (Part::Body, Stop::Failure | Stop::StepFailure) => Flow::StoppedOnFail,
+        (Part::Body, Stop::Watch) => Flow::StoppedOnWatch,
+        _ => Flow::StoppedOnError,
+    };
+    let depth = match stop {
+        Stop::StepFailure => {
+            let Some(depth) = section.frames.iter().rposition(
+                |frame| matches!(&frame.scope, Some(scope) if scope.kind == ScopeKind::Step),
+            ) else {
+                // Outside a step, a fail under `on fail continue` stops nothing.
+                return Ok(false);
+            };
+            depth
+        }
+        _ => 0,
+    };
+    // The `let` lines that do not run hold no value, by what stopped them (X3): after a fail
+    // (or a `watch` violation) of the body their names are not evaluated where they are read,
+    // after an error they err; under `on fail continue` too.
+    let unrun = match reason {
+        NotEvaluatedReason::EarlierFailure => Unfilled::Failed,
+        _ => Unfilled::Errored,
+    };
+    let mut slots = Vec::new();
+    let mut current = current;
+    while section.frames.len() > depth {
+        let iters = iters(&section.frames);
+        let Some(frame) = section.frames.last() else {
+            break;
+        };
+        let nodes = block(cx, &frame.path)?;
+        let mut lines = match current.take() {
+            Some(lines) => lines,
+            None => {
+                frame_lets(frame, nodes, &mut slots);
+                frame_current(frame, nodes, &iters)
+            }
+        };
+        for node in nodes.get(frame.next + 1..).unwrap_or(&[]) {
+            lines_of(node, &iters, &mut lines);
+            lets_of(node, &mut slots);
+        }
+        not_evaluated(out, lines, reason);
+        let Some(frame) = section.frames.pop() else {
+            break;
+        };
+        if let Some(scope) = frame.scope {
+            leave(out, scope.step, scope.kind, flow, run.now, cx.clock());
+        }
+    }
+    for slot in slots {
+        run.slots.set(slot, Slot::Missing(unrun));
+    }
+    if stop == Stop::StepFailure {
+        // The part goes on after the step.
+        if let Some(parent) = section.frames.last_mut() {
+            parent.next += 1;
+            parent.work = Work::Start;
+            parent.armed = None;
+        }
+        return Ok(true);
+    }
+    if part == Part::Setup
+        && let Some(test) = ctx.test.and_then(|test| cx.plan.plan().tests().get(test))
+    {
+        let mut lines = Vec::new();
+        for watch in &test.watches {
+            lines.push((watch.step.clone(), watch_mode(watch.mode)));
+        }
+        for node in &test.body {
+            lines_of(node, &[], &mut lines);
+            forget(run, node, unrun);
+        }
+        not_evaluated(out, lines, reason);
+    }
+    section.stopped = Some(stop);
+    Ok(true)
+}
+
+fn watch_mode(mode: ObserveMode) -> Mode {
+    match mode {
+        ObserveMode::Never => Mode::WatchNever,
+        _ => Mode::WatchAlways,
+    }
+}
+
+/// What of a frame's current node does not run when the frame is left: the undecided lines of
+/// its open windows; the windows of a `call` whose frame is left inside it or whose windows
+/// are being armed; every judging line of a node whose windows are being armed or whose action
+/// is on its way (a stop a stream message made, section 16.3).
+fn frame_current(frame: &Frame, nodes: &[PlanNode], iters: &[Iter]) -> Vec<(StepRef, Mode)> {
+    let mut lines = Vec::new();
+    match &frame.work {
+        Work::Windows(windows) => {
+            for window in windows {
+                for line in &window.lines {
+                    if !line.decided() && line.slot().is_none() {
+                        lines.push((line.step().clone(), line.mode()));
+                    }
+                }
+            }
+        }
+        Work::Arming(Then::Call) => {
+            if let Some(PlanNode {
+                kind: PlanNodeKind::Call(call),
+                ..
+            }) = nodes.get(frame.next)
+            {
+                window_lines(&call.windows, iters, &mut lines);
+            }
+        }
+        // A node not begun yet (a stop between two nodes, or before the first) does not run.
+        Work::Start | Work::Arming(_) | Work::Acting(_) => {
+            if let Some(node) = nodes.get(frame.next) {
+                lines_of(node, iters, &mut lines);
+            }
+        }
+        Work::Inside => {
+            if let Some(PlanNode {
+                kind: PlanNodeKind::Call(call),
+                ..
+            }) = nodes.get(frame.next)
+            {
+                window_lines(&call.windows, iters, &mut lines);
+            }
+        }
+        _ => {}
+    }
+    lines
+}
+
+/// The slots of the `let` lines of a frame's current node that do not run when the frame is
+/// left, as [`frame_current`] tells its judging lines: the `let` lines of its open windows that
+/// got no value, the windows of a `call`, every `let` of a node not begun or not sent.
+fn frame_lets(frame: &Frame, nodes: &[PlanNode], out: &mut Vec<SlotId>) {
+    let Some(node) = nodes.get(frame.next) else {
+        return;
+    };
+    match &frame.work {
+        Work::Windows(windows) => {
+            for window in windows {
+                for line in &window.lines {
+                    if let Some(slot) = line.slot().filter(|_| !line.decided()) {
+                        out.push(slot);
+                    }
+                }
+            }
+        }
+        Work::Arming(Then::Call) | Work::Inside => {
+            if let PlanNodeKind::Call(call) = &node.kind {
+                for window in &call.windows {
+                    window_lets(window, out);
+                }
+            }
+        }
+        Work::Start | Work::Arming(_) | Work::Acting(_) => lets_of(node, out),
+        _ => {}
+    }
+}
+
+/// Leaves every open scope, innermost first, with `flow` (section 5.8 item 3, `hbs_record.md`
+/// 16.5 reading 6; section 16.11 step 7).
+pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: &mut Vec<Effect>) {
+    let clock = cx.clock();
+    let leave_frames = |section: &Section, out: &mut Vec<Effect>| {
+        for frame in section.frames.iter().rev() {
+            if let Some(scope) = &frame.scope {
+                leave(out, scope.step.clone(), scope.kind, flow, now, clock);
+            }
+        }
+    };
+    let scope = cx.plan.plan().scopes().get(walk.file);
+    match &walk.at {
+        FileAt::Setup(section) => {
+            leave_frames(section, out);
+            if let Some(step) = scope.and_then(|scope| first_step(&scope.setup)) {
+                leave(out, step, ScopeKind::FileSetup, flow, now, clock);
+            }
+        }
+        FileAt::Teardown(section) => {
+            leave_frames(section, out);
+            if let Some(step) = scope.and_then(|scope| first_step(&scope.teardown)) {
+                leave(out, step, ScopeKind::FileTeardown, flow, now, clock);
+            }
+        }
+        FileAt::Release(releasing, true) => {
+            leave(
+                out,
+                releasing.step.clone(),
+                ScopeKind::FileTeardown,
+                flow,
+                now,
+                clock,
+            );
+        }
+        FileAt::Tests(Tests {
+            test: Some(test), ..
+        }) => {
+            match &test.at {
+                TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section) => {
+                    leave_frames(section, out);
+                }
+                _ => {}
+            }
+            if !matches!(test.at, TestAt::Enter)
+                && let Some(planned) = cx.plan.plan().tests().get(test.test)
+            {
+                leave(out, planned.step.clone(), ScopeKind::Test, flow, now, clock);
+            }
+        }
+        _ => {}
+    }
+}
+
+// ----- the part's step -----
+
+/// The current node of a frame is done: the next one is due.
+fn done(section: &mut Section) {
+    if let Some(frame) = section.frames.last_mut() {
+        frame.next += 1;
+        frame.work = Work::Start;
+        frame.armed = None;
+    }
+}
+
+fn top(section: &mut Section) -> Result<&mut Frame, EngineError> {
+    section.frames.last_mut().ok_or_else(lost_place)
+}
+
+/// One step of the top frame of a part. `true` when an identity mismatch ended the walk.
+fn part_step(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    watches: &mut [Watcher],
+    handles: &mut Vec<(SlotId, HandleState)>,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let Some(frame) = section.frames.last_mut() else {
+        return Ok(false);
+    };
+    let nodes = block(cx, &frame.path)?;
+    let Some(node) = nodes.get(frame.next) else {
+        let Some(frame) = section.frames.pop() else {
+            return Err(lost_place());
+        };
+        if let Some(scope) = frame.scope {
+            leave(
+                out,
+                scope.step,
+                scope.kind,
+                Flow::RanToEnd,
+                run.now,
+                cx.clock(),
+            );
+            after_child(run, cx, section, ctx, out)?;
+        }
+        return Ok(false);
+    };
+    let iters = iters(&section.frames);
+    let work = std::mem::replace(&mut top(section)?.work, Work::Start);
+    match work {
+        Work::Start => begin(run, cx, section, ctx, node, &iters, handles, out)?,
+        Work::Acting(mut action) => match action_step(run, cx, &mut action, ctx.owner, out)? {
+            Progress::Waiting | Progress::Again => top(section)?.work = Work::Acting(action),
+            Progress::Refused => not_done(run, cx, section, ctx, node, &iters, out)?,
+            Progress::Mismatch => return Ok(true),
+        },
+        Work::Waiting { start, due } => {
+            if run.now >= due {
+                record(
+                    out,
+                    EventBody::Wait(WaitEvent {
+                        step: rewrite(&node.step, &iters),
+                        t: TimeSpan {
+                            start,
+                            end: run.now,
+                        },
+                        clock: cx.clock(),
+                        late: Some(run.now.0.saturating_sub(due.0)),
+                        until_met: false,
+                    }),
+                );
+                done(section);
+            } else {
+                top(section)?.work = Work::Waiting { start, due };
+                let found = candidates(watches, Some(section));
+                wait_for(run, &found, Some(due), out)?;
+            }
+        }
+        Work::Until(polled) => {
+            if polled.line.decided() {
+                done(section);
+            } else {
+                top(section)?.work = Work::Until(polled);
+                let found = candidates(watches, Some(section));
+                wait_for(run, &found, None, out)?;
+            }
+        }
+        Work::Windows(windows) => {
+            let ended = windows
+                .iter()
+                .all(|window| window.decided() && (!window.full || run.now >= window.end));
+            if ended {
+                done(section);
+            } else {
+                // A `full` window whose lines are all judged ends at `je` (E10); an event line
+                // is judged at its `je` when nothing decided it before (E6, E7).
+                let full = windows
+                    .iter()
+                    .filter(|window| window.full && window.decided() && run.now < window.end)
+                    .map(|window| window.end);
+                let events = windows
+                    .iter()
+                    .flat_map(|window| &window.lines)
+                    .filter_map(|line| match line {
+                        Watcher::Event(line) if !line.decided() => line.end(),
+                        _ => None,
+                    })
+                    .filter(|end| *end > run.now);
+                let target = full.chain(events).min();
+                top(section)?.work = Work::Windows(windows);
+                let found = candidates(watches, Some(section));
+                wait_for(run, &found, target, out)?;
+            }
+        }
+        Work::Arming(then) => {
+            let frame = top(section)?;
+            let arming = frame.armed.as_deref_mut().ok_or_else(lost_place)?;
+            if arming_step(run, cx, arming, out)? {
+                frame.work = Work::Arming(then);
+                return Ok(false);
+            }
+            // Armed: the node goes on (E1). A window that opens now counts from the instant
+            // after the last barrier's answer.
+            match then {
+                Then::Act(action) => frame.work = Work::Acting(action),
+                Then::Block => {
+                    let PlanNodeKind::Window(window) = &node.kind else {
+                        return Err(lost_place());
+                    };
+                    let (s, d) = (run.now, run.now);
+                    open_node_windows(
+                        run,
+                        cx,
+                        section,
+                        ctx,
+                        std::slice::from_ref(window),
+                        (s, d),
+                        &iters,
+                        out,
+                    )?;
+                }
+                Then::Call => {
+                    let PlanNodeKind::Call(call) = &node.kind else {
+                        return Err(lost_place());
+                    };
+                    let (s, d) = (run.now, run.now);
+                    open_node_windows(run, cx, section, ctx, &call.windows, (s, d), &iters, out)?;
+                }
+                Then::Start => start_node(run, cx, section, ctx, node, &iters, handles, out)?,
+            }
+        }
+        other => {
+            top(section)?.work = other;
+            return Err(lost_place());
+        }
+    }
+    Ok(false)
+}
+
+/// A child frame was left: the node that opened it goes on (a `call` opens its windows, a loop
+/// its next round).
+fn after_child(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let iters = iters(&section.frames);
+    let frame = top(section)?;
+    let nodes = block(cx, &frame.path)?;
+    let node = nodes.get(frame.next).ok_or_else(lost_place)?;
+    match std::mem::replace(&mut frame.work, Work::Start) {
+        Work::Inside => match &node.kind {
+            PlanNodeKind::Call(call) if !call.windows.is_empty() => {
+                // A call window counts from the instant the call ended (design 6.5); its event
+                // lines are armed first (E1).
+                let lines = event_lines(run, cx, &call.windows, &iters)?;
+                if lines.is_empty() {
+                    let (s, d) = (run.now, run.now);
+                    open_node_windows(run, cx, section, ctx, &call.windows, (s, d), &iters, out)?;
+                } else {
+                    let frame = top(section)?;
+                    frame.armed = Some(Box::new(Arming::new(lines)));
+                    frame.work = Work::Arming(Then::Call);
+                }
+            }
+            _ => done(section),
+        },
+        Work::Looping {
+            index,
+            count,
+            values,
+        } => {
+            if index < count {
+                round(
+                    run,
+                    cx,
+                    section,
+                    node,
+                    &iters,
+                    index + 1,
+                    count,
+                    values,
+                    out,
+                )?;
+            } else {
+                done(section);
+            }
+        }
+        other => {
+            frame.work = other;
+            return Err(lost_place());
+        }
+    }
+    Ok(())
+}
+
+/// Enters round `index` of a loop node and pushes its frame (S1).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a round is the loop node, its place in the part and its count and values"
+)]
+fn round(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    node: &PlanNode,
+    iters: &[Iter],
+    index: u32,
+    count: u32,
+    values: Vec<Value>,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let iter = Iter {
+        depth: node.step.path.len(),
+        index,
+    };
+    let mut rounds = iters.to_vec();
+    rounds.push(iter);
+    let step = rewrite(&node.step, &rounds);
+    let mut vars = Vec::new();
+    if let PlanNodeKind::ForEach { slot, .. } = &node.kind {
+        let value = values
+            .get(index.saturating_sub(1) as usize)
+            .cloned()
+            .ok_or_else(lost_place)?;
+        run.slots.set(
+            *slot,
+            Slot::Filled(Filled {
+                value: value.clone(),
+                origin: None,
+                not_known: false,
+            }),
+        );
+        vars.push((slot_name(cx, *slot)?, value.into()));
+    }
+    enter(
+        out,
+        cx,
+        step.clone(),
+        ScopeKind::Iteration,
+        None,
+        Some(IterInfo {
+            index,
+            count: Some(count),
+            vars,
+        }),
+        run.now,
+    );
+    let frame = top(section)?;
+    frame.work = Work::Looping {
+        index,
+        count,
+        values,
+    };
+    let mut path = frame.path.clone();
+    path.at.push(frame.next);
+    section.frames.push(Frame {
+        path,
+        next: 0,
+        work: Work::Start,
+        scope: Some(Scope {
+            kind: ScopeKind::Iteration,
+            step,
+            iter: Some(iter),
+        }),
+        armed: None,
+    });
+    Ok(())
+}
+
+/// Pushes the frame of a `step` or a `call`.
+fn inside(section: &mut Section, kind: ScopeKind, step: StepRef) -> Result<(), EngineError> {
+    let frame = top(section)?;
+    frame.work = Work::Inside;
+    let mut path = frame.path.clone();
+    path.at.push(frame.next);
+    section.frames.push(Frame {
+        path,
+        next: 0,
+        work: Work::Start,
+        scope: Some(Scope {
+            kind,
+            step,
+            iter: None,
+        }),
+        armed: None,
+    });
+    Ok(())
+}
+
+/// The duration a value gives, in ns: a time that is a whole number of ns from 0 to `u64` ns.
+fn nanos(value: &Value) -> Option<Nanos> {
+    match value {
+        Value::Quantity(quantity) => quantity.to_nanos().ok(),
+        _ => None,
+    }
+}
+
+/// The duration a plan value gives now. A name that holds no value answers why (X3). A value
+/// that is no duration (a negative time a `let` read, decision 47's C9) errs as a name the run
+/// could not fill does (16.25 #8): it is never clipped to a duration the node could run with.
+/// The planner checks every value it knows, so only a name the run fills meets this.
+fn duration_now(value: &PlanValue, slots: &value::Slots) -> Result<Nanos, Unfilled> {
+    let resolved = value::resolve(value, slots)?;
+    nanos(&resolved.value).ok_or(Unfilled::Errored)
+}
+
+/// Every time of `windows` (each length, delay and `for` hold) is a duration now
+/// ([`duration_now`]), checked when their node begins, before anything of it is sent.
+fn times_of_windows(windows: &[PlanWindow], slots: &value::Slots) -> Result<(), Unfilled> {
+    for window in windows {
+        let holds = window.entries.iter().filter_map(|entry| match entry {
+            WindowEntry::Observer(observer) => observer.hold.as_ref(),
+            WindowEntry::Let(_) => None,
+        });
+        for time in std::iter::once(&window.length)
+            .chain(&window.delay)
+            .chain(holds)
+        {
+            duration_now(time, slots)?;
+        }
+    }
+    Ok(())
+}
+
+/// The rounds a `repeat` count gives: a whole number from 0 to `MAX_REPEAT`, the planner's
+/// bound (`repeat-limit`). `None` for any other value: a count a `let` read below 0 or above the
+/// bound is the node's error (decision 47's C9), never 0 rounds or the bound.
+fn rounds(value: &Value) -> Option<u32> {
+    match value {
+        Value::Int(count) => u32::try_from(*count)
+            .ok()
+            .filter(|count| *count <= MAX_REPEAT),
+        _ => None,
+    }
+}
+
+fn errored() -> Judgement {
+    Judgement::bare_error()
+}
+
+/// The node does not run because a name it reads holds no value (X3), or because a value it
+/// reads is outside its place (a `repeat` count, a time: decision 47's C9, as an erred name):
+/// its judging lines are not evaluated (the `let` failed) or err (the `let` erred, the value is
+/// outside); an erring node errs in its part.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the node, its place in the part and why its value is missing"
+)]
+fn unfilled(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    why: Unfilled,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let lines = node_lines(node, iters);
+    // The `let` lines of the node do not run either: their names hold no value, for the same
+    // reason (X3).
+    forget(run, node, why);
+    match why {
+        Unfilled::Failed => {
+            not_evaluated(out, lines, NotEvaluatedReason::EarlierFailure);
+            done(section);
+            Ok(())
+        }
+        Unfilled::Errored => {
+            for (step, mode) in lines {
+                verdict(out, cx, step, mode, errored());
+            }
+            if ctx.part.goes_on()
+                || !stop_now(run, cx, section, ctx, Stop::Error, Some(Vec::new()), out)?
+            {
+                done(section);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The slots of the `let` lines of a node: its own, its windows', the nodes inside it.
+fn lets_of(node: &PlanNode, out: &mut Vec<SlotId>) {
+    let windowed = |windows: &[PlanWindow], out: &mut Vec<SlotId>| {
+        for window in windows {
+            window_lets(window, out);
+        }
+    };
+    match &node.kind {
+        PlanNodeKind::Let { slot, .. } => out.push(*slot),
+        PlanNodeKind::Invoke(invoke) => windowed(&invoke.windows, out),
+        PlanNodeKind::Window(window) => window_lets(window, out),
+        PlanNodeKind::Start(start) => windowed(&start.windows, out),
+        PlanNodeKind::Call(call) => {
+            for inner in &call.nodes {
+                lets_of(inner, out);
+            }
+            windowed(&call.windows, out);
+        }
+        PlanNodeKind::Step(PlanStep { nodes, .. })
+        | PlanNodeKind::Repeat { nodes, .. }
+        | PlanNodeKind::ForEach { nodes, .. } => {
+            for inner in nodes {
+                lets_of(inner, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn window_lets(window: &PlanWindow, out: &mut Vec<SlotId>) {
+    for entry in &window.entries {
+        if let WindowEntry::Let(planned) = entry {
+            out.push(planned.slot);
+        }
+    }
+}
+
+/// The `let` lines of `node` did not run: each name holds no value, and why (X3). A value an
+/// earlier round of a loop gave is no value of this one.
+fn forget(run: &mut Run, node: &PlanNode, why: Unfilled) {
+    let mut slots = Vec::new();
+    lets_of(node, &mut slots);
+    for slot in slots {
+        run.slots.set(slot, Slot::Missing(why));
+    }
+}
+
+/// A node that did not end `done` (an action, a read, a refusal): in a setup or the body it
+/// stops them; in a teardown the judging lines of the node are not evaluated and the next node
+/// runs (section 5.5).
+fn not_done(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let lines = node_lines(node, iters);
+    if ctx.part.goes_on() {
+        not_evaluated(out, lines, NotEvaluatedReason::EarlierError);
+        done(section);
+        return Ok(());
+    }
+    if !stop_now(run, cx, section, ctx, Stop::Error, Some(lines), out)? {
+        done(section);
+    }
+    Ok(())
+}
+
+/// A judging line outside a window gave `verdict`: it stops its part, or the next node runs.
+fn judged_line(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    judged: Verdict,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    match stop_of(ctx, judged, false) {
+        Some(stop) => {
+            if !stop_now(run, cx, section, ctx, stop, Some(Vec::new()), out)? {
+                done(section);
+            }
+        }
+        None => done(section),
+    }
+    Ok(())
+}
+
+/// Begins the current node of the top frame.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the node, its place in the part, and the run's handles"
+)]
+fn begin(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    handles: &mut Vec<(SlotId, HandleState)>,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let step = rewrite(&node.step, iters);
+    match &node.kind {
+        PlanNodeKind::Invoke(invoke) => {
+            let args = match value::resolve_args(&invoke.args, &run.slots) {
+                Ok((args, _)) => args,
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            if let Err(why) = times_of_windows(&invoke.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
+            let ask = cx.ask(&run.opened, &invoke.role)?;
+            let verb = ask
+                .kind
+                .verb(&invoke.verb)
+                .ok_or_else(|| mismatch(&invoke.role))?;
+            let line = ActionLine {
+                step: step.clone(),
+                role: invoke.role.clone(),
+                verb: invoke.verb.clone(),
+                args: args.clone(),
+                release: false,
+            };
+            match guard::admit(
+                &ask,
+                verb,
+                invoke.vendor.as_ref(),
+                &args,
+                &step,
+                run.identified,
+            ) {
+                Ok(admitted) => {
+                    let action = Box::new(Action {
+                        line,
+                        state: Acting::Admitted(admitted),
+                    });
+                    // The event lines of its windows are armed before it is sent (E1), after
+                    // the guard took it on the declarations.
+                    let lines = event_lines(run, cx, &invoke.windows, iters)?;
+                    let frame = top(section)?;
+                    if lines.is_empty() {
+                        frame.work = Work::Acting(action);
+                    } else {
+                        frame.armed = Some(Box::new(Arming::new(lines)));
+                        frame.work = Work::Arming(Then::Act(action));
+                    }
+                }
+                Err(Refusal::Refused(error)) => {
+                    refused_action(out, cx, &line, error);
+                    not_done(run, cx, section, ctx, node, iters, out)?;
+                }
+                Err(Refusal::Undeclared) => return Err(mismatch(&invoke.role)),
+            }
+        }
+        PlanNodeKind::Wait { duration } => {
+            let duration = match duration_now(duration, &run.slots) {
+                Ok(duration) => duration,
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            // Times beyond `u64` ns cannot be asked for: the engine clock ends there.
+            let due = Nanos(run.now.0.saturating_add(duration.0));
+            top(section)?.work = Work::Waiting {
+                start: run.now,
+                due,
+            };
+        }
+        PlanNodeKind::Check(observation) => {
+            let (test, weak) = match value::resolve_test(&observation.test, &run.slots) {
+                Ok(resolved) => resolved,
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            let weak = weak_origin(weak, &run.slots, &observation.test);
+            match &observation.source {
+                ObservedSource::Reading(reading) => {
+                    let args = match value::resolve_args(&reading.args, &run.slots) {
+                        Ok((args, _)) => args,
+                        Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+                    };
+                    let issued = read_call(
+                        run,
+                        cx,
+                        &reading.role,
+                        &reading.reading,
+                        &args,
+                        ReadCause::Line,
+                        CallCause::Line,
+                        Some(step.clone()),
+                        out,
+                    )?;
+                    if issued {
+                        top(section)?.work = Work::Checking(Box::new((test, weak)));
+                    } else {
+                        verdict(out, cx, step, Mode::Expect, errored());
+                        judged_line(run, cx, section, ctx, Verdict::Error, out)?;
+                    }
+                }
+                ObservedSource::Slot(slot) => {
+                    let judged = slot_check(&run.slots, *slot, &test, weak);
+                    let verdict_of = judged.verdict;
+                    verdict(out, cx, step, Mode::Expect, judged);
+                    judged_line(run, cx, section, ctx, verdict_of, out)?;
+                }
+                _ => return Err(lost_place()),
+            }
+        }
+        PlanNodeKind::Step(planned) => {
+            enter(
+                out,
+                cx,
+                step.clone(),
+                ScopeKind::Step,
+                planned.title.clone(),
+                None,
+                run.now,
+            );
+            inside(section, ScopeKind::Step, step)?;
+        }
+        PlanNodeKind::Call(call) => {
+            if let Err(why) = times_of_windows(&call.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
+            enter(
+                out,
+                cx,
+                step.clone(),
+                ScopeKind::Call,
+                Some(call.name.as_str().to_owned()),
+                None,
+                run.now,
+            );
+            inside(section, ScopeKind::Call, step)?;
+        }
+        PlanNodeKind::WaitUntil {
+            observation,
+            timeout,
+        } => {
+            let resolved = value::resolve_test(&observation.test, &run.slots).and_then(|test| {
+                let timeout = duration_now(timeout, &run.slots)?;
+                Ok((test, timeout))
+            });
+            let ((test, weak), timeout) = match resolved {
+                Ok(resolved) => resolved,
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            let ObservedSource::Reading(reading) = &observation.source else {
+                return Err(lost_place());
+            };
+            let args = match value::resolve_args(&reading.args, &run.slots) {
+                Ok((args, _)) => args,
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
+            let span = Span {
+                start: run.now,
+                end: Nanos(run.now.0.saturating_add(timeout.0)),
+            };
+            let polled = Polled {
+                step,
+                mode: Mode::WaitUntil,
+                cause: ReadCause::WaitUntil,
+                role: reading.role.clone(),
+                reading: reading.reading.clone(),
+                field: reading.field.clone(),
+                args,
+                test,
+                weak: weak_origin(weak, &run.slots, &observation.test),
+                not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
+                line: Line::new(Kind::Expect, period, span, run.now),
+                slot: None,
+            };
+            top(section)?.work = Work::Until(Box::new(polled));
+        }
+        PlanNodeKind::Let { slot, reading } => match reading {
+            ObservedSource::Reading(observed) => {
+                let args = match value::resolve_args(&observed.args, &run.slots) {
+                    Ok((args, _)) => args,
+                    Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+                };
+                let issued = read_call(
+                    run,
+                    cx,
+                    &observed.role,
+                    &observed.reading,
+                    &args,
+                    ReadCause::Let,
+                    CallCause::Line,
+                    Some(step),
+                    out,
+                )?;
+                if issued {
+                    top(section)?.work = Work::Letting;
+                } else {
+                    run.slots.set(*slot, Slot::Missing(Unfilled::Errored));
+                    not_done(run, cx, section, ctx, node, iters, out)?;
+                }
+            }
+            ObservedSource::Slot(from) => {
+                let copied = run.slots.get(*from).clone();
+                run.slots.set(*slot, copied);
+                done(section);
+            }
+            _ => return Err(lost_place()),
+        },
+        PlanNodeKind::Window(window) => {
+            // A window at block position counts from the instant the run reached it, after the
+            // barriers of its event lines (E1).
+            let windows = std::slice::from_ref(window);
+            if let Err(why) = times_of_windows(windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
+            let lines = event_lines(run, cx, windows, iters)?;
+            if lines.is_empty() {
+                let (s, d) = (run.now, run.now);
+                open_node_windows(run, cx, section, ctx, windows, (s, d), iters, out)?;
+            } else {
+                let frame = top(section)?;
+                frame.armed = Some(Box::new(Arming::new(lines)));
+                frame.work = Work::Arming(Then::Block);
+            }
+        }
+        PlanNodeKind::Start(start) => {
+            if let Err(why) = times_of_windows(&start.windows, &run.slots) {
+                return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
+            let lines = event_lines(run, cx, &start.windows, iters)?;
+            if lines.is_empty() {
+                start_node(run, cx, section, ctx, node, iters, handles, out)?;
+            } else {
+                let frame = top(section)?;
+                frame.armed = Some(Box::new(Arming::new(lines)));
+                frame.work = Work::Arming(Then::Start);
+            }
+        }
+        PlanNodeKind::Stop { slot } => {
+            let name = slot_name(cx, *slot)?;
+            let (outcome, items) = match handle_state(handles, *slot) {
+                Some(HandleState::Started(_, items) | HandleState::Stopped(items)) => {
+                    set_handle(handles, *slot, HandleState::Stopped(items));
+                    run.held.retain(|held| held.what != Holding::Handle(*slot));
+                    (ResourceOutcome::Done, Some(items))
+                }
+                _ => (ResourceOutcome::NotStarted, None),
+            };
+            resource(
+                out,
+                Resource {
+                    step: Some(step),
+                    op: ResourceOp::Stop,
+                    handle: name,
+                    reading: None,
+                    outcome,
+                    release: false,
+                    path: None,
+                    items,
+                    detail: None,
+                },
+            );
+            done(section);
+        }
+        PlanNodeKind::Attach { slot } => {
+            let name = slot_name(cx, *slot)?;
+            let (outcome, path, items) = match handle_state(handles, *slot) {
+                Some(HandleState::Started(_, items) | HandleState::Stopped(items)) => (
+                    ResourceOutcome::Done,
+                    Some(format!("attachments/{}.jsonl", name.as_str())),
+                    Some(items),
+                ),
+                _ => (ResourceOutcome::NotStarted, None, None),
+            };
+            resource(
+                out,
+                Resource {
+                    step: Some(step),
+                    op: ResourceOp::Attach,
+                    handle: name,
+                    reading: None,
+                    outcome,
+                    release: false,
+                    path,
+                    items,
+                    detail: None,
+                },
+            );
+            done(section);
+        }
+        PlanNodeKind::Repeat { count, .. } => {
+            let count = match value::resolve(count, &run.slots).map(|count| rounds(&count.value)) {
+                Ok(Some(count)) => count,
+                Ok(None) => {
+                    return unfilled(run, cx, section, ctx, node, iters, Unfilled::Errored, out);
+                }
+                Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+            };
+            if count == 0 {
+                done(section);
+            } else {
+                round(run, cx, section, node, iters, 1, count, Vec::new(), out)?;
+            }
+        }
+        PlanNodeKind::ForEach { values, .. } => {
+            let mut resolved = Vec::with_capacity(values.len());
+            for value in values {
+                match value::resolve(value, &run.slots) {
+                    Ok(value) => resolved.push(value.value),
+                    Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+                }
+            }
+            let count = u32::try_from(resolved.len()).unwrap_or(u32::MAX);
+            if count == 0 {
+                done(section);
+            } else {
+                round(run, cx, section, node, iters, 1, count, resolved, out)?;
+            }
+        }
+        _ => return Err(lost_place()),
+    }
+    Ok(())
+}
+
+/// A `start` whose event lines are armed (H3, B4): its stream is subscribed when no
+/// subscription of it exists yet; an existing one is used as it ended.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the start node, its place in the part, and the run's handles"
+)]
+fn start_node(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    handles: &mut Vec<(SlotId, HandleState)>,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let PlanNodeKind::Start(start) = &node.kind else {
+        return Err(lost_place());
+    };
+    let index = match find_stream(run, &start.role, &start.stream) {
+        // The stream is subscribed already: no second subscription (B4).
+        Some(index) => index,
+        None => {
+            if subscribe(run, cx, &start.role, &start.stream, out)? {
+                top(section)?.work = Work::Subscribing;
+                return Ok(());
+            }
+            // The guard refused the subscription: the start fails with that detail (H3).
+            find_stream(run, &start.role, &start.stream).ok_or_else(lost_place)?
+        }
+    };
+    let subscription = run.streams.get(index).ok_or_else(lost_place)?;
+    let (done_now, detail) = match &subscription.state {
+        Subscribed::Done => (true, None),
+        Subscribed::Failed(detail) => (false, detail.clone()),
+        Subscribed::Asked => return Err(lost_place()),
+    };
+    started(
+        run, cx, section, ctx, node, iters, handles, done_now, detail, None, out,
+    )
+}
+
+/// The verdict of a check whose left side is a name the run filled: the value is held against
+/// the test at once, without a read.
+fn slot_check(slots: &value::Slots, slot: SlotId, test: &Test, weak: Option<Origin>) -> Judgement {
+    match slots.get(slot) {
+        Slot::Filled(filled) => {
+            let weak = if filled.weak() {
+                Some(filled.origin.unwrap_or(Origin::Unknown))
+            } else {
+                weak
+            };
+            if let Some(origin) = weak {
+                let mut judged =
+                    Judgement::bare(Verdict::Inconclusive(InconclusiveReason::WeakOrigin));
+                judged.origin = Some(origin);
+                return judged;
+            }
+            let verdict = match judge::holds(test, &filled.value) {
+                judge::Holds::Yes => Verdict::Pass,
+                judge::Holds::No => Verdict::Fail,
+                judge::Holds::Incomparable => return errored(),
+            };
+            let mut judged = Judgement::bare(verdict);
+            judged.value = Some(filled.value.clone());
+            judged.origin = filled.origin;
+            judged
+        }
+        Slot::Missing(Unfilled::Failed) => {
+            Judgement::not_evaluated(NotEvaluatedReason::EarlierFailure)
+        }
+        _ => errored(),
+    }
+}
+
+fn handle_state(handles: &[(SlotId, HandleState)], slot: SlotId) -> Option<HandleState> {
+    handles
+        .iter()
+        .find(|(candidate, _)| *candidate == slot)
+        .map(|(_, state)| state.clone())
+}
+
+fn set_handle(handles: &mut Vec<(SlotId, HandleState)>, slot: SlotId, state: HandleState) {
+    match handles.iter_mut().find(|(candidate, _)| *candidate == slot) {
+        Some((_, place)) => *place = state,
+        None => handles.push((slot, state)),
+    }
+}
+
+/// The members of one `resource` line.
+struct Resource {
+    step: Option<StepRef>,
+    op: ResourceOp,
+    handle: Name,
+    reading: Option<(Name, Name)>,
+    outcome: ResourceOutcome,
+    release: bool,
+    path: Option<String>,
+    items: Option<u64>,
+    detail: Option<Detail>,
+}
+
+fn resource(out: &mut Vec<Effect>, line: Resource) {
+    record(
+        out,
+        EventBody::Resource(ResourceEvent {
+            step: line.step,
+            op: line.op,
+            handle: line.handle,
+            reading: line.reading,
+            outcome: line.outcome,
+            engine_release: line.release,
+            path: line.path,
+            items: line.items,
+            detail: line.detail,
+        }),
+    );
+}
+
+/// A `start` whose subscription is known: its `resource` line, its handle, its windows (H3).
+/// A start that did not end `done` leaves its handle not started and the run goes on (design
+/// 6.6); its windows' lines are not evaluated (the earlier error).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the start node, its place in the part, and how its subscription ended"
+)]
+fn started(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    handles: &mut Vec<(SlotId, HandleState)>,
+    done_now: bool,
+    detail: Option<Detail>,
+    at: Option<TimeSpan>,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let PlanNodeKind::Start(start) = &node.kind else {
+        return Err(lost_place());
+    };
+    let name = slot_name(cx, start.slot)?;
+    resource(
+        out,
+        Resource {
+            step: Some(rewrite(&node.step, iters)),
+            op: ResourceOp::Start,
+            handle: name,
+            reading: Some((start.role.clone(), start.stream.clone())),
+            outcome: if done_now {
+                ResourceOutcome::Done
+            } else {
+                ResourceOutcome::Failed
+            },
+            release: false,
+            path: None,
+            items: None,
+            detail: detail.filter(|_| !done_now),
+        },
+    );
+    if done_now {
+        let index = find_stream(run, &start.role, &start.stream).ok_or_else(lost_place)?;
+        set_handle(handles, start.slot, HandleState::Started(index, 0));
+        run.held.push(Held {
+            owner: ctx.owner,
+            what: Holding::Handle(start.slot),
+        });
+        if start.windows.is_empty() {
+            done(section);
+        } else {
+            let (s, d) = at.map_or((run.now, run.now), |at| (at.start, at.end));
+            open_node_windows(run, cx, section, ctx, &start.windows, (s, d), iters, out)?;
+        }
+    } else {
+        set_handle(handles, start.slot, HandleState::NotStarted);
+        let mut lines = Vec::new();
+        window_lines(&start.windows, iters, &mut lines);
+        not_evaluated(out, lines, NotEvaluatedReason::EarlierError);
+        done(section);
+    }
+    Ok(())
+}
+
+/// A time of a window, resolved now. Its node checked every time of its windows when it began
+/// ([`times_of_windows`]).
+fn duration_of(value: &PlanValue, slots: &value::Slots) -> Result<Nanos, EngineError> {
+    duration_now(value, slots).map_err(|_| lost_place())
+}
+
+/// The windows of the top frame's current node open with `(s, d)` (sections 5.3, 16.4 to
+/// 16.6), its event lines armed before (the frame's `armed`). What a line decided as the windows
+/// opened stops its part as a window line does, at the instant `d`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the windows, their instants and the part they open in"
+)]
+fn open_node_windows(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    windows: &[PlanWindow],
+    (s, d): (Nanos, Nanos),
+    iters: &[Iter],
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let armed = top(section)?.armed.take();
+    let (open, decided) = open_windows(run, cx, windows, s, d, iters, armed, out)?;
+    top(section)?.work = Work::Windows(open);
+    for judged in decided {
+        note_stop(section, ctx, judged, false, run.now);
+    }
+    Ok(())
+}
+
+/// The windows under a line, opened (sections 5.3, 16.4 to 16.6): each judges over
+/// `[s, d + T]`, or `[d + D, d + T]` with a delay, and its polled lines sample from `d` (or
+/// `d + D`). Its event lines are the ones `armed` holds, at their (window, entry). A line whose
+/// value is a name that holds none is judged at once (X3), and so is an event line whose stream
+/// or barrier did not end `done` (E2); the verdicts of the event lines decided so are given.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the windows, their instants, and the event lines armed for them"
+)]
+fn open_windows(
+    run: &mut Run,
+    cx: &Context,
+    windows: &[PlanWindow],
+    s: Nanos,
+    d: Nanos,
+    iters: &[Iter],
+    mut armed: Option<Box<Arming>>,
+    out: &mut Vec<Effect>,
+) -> Result<(Vec<OpenWindow>, Vec<Verdict>), EngineError> {
+    let mut open = Vec::with_capacity(windows.len());
+    let mut decided = Vec::new();
+    for (w, window) in windows.iter().enumerate() {
+        let length = duration_of(&window.length, &run.slots)?;
+        let delay = match &window.delay {
+            Some(delay) => Some(duration_of(delay, &run.slots)?),
+            None => None,
+        };
+        let end = Nanos(d.0.saturating_add(length.0));
+        let first = delay.map_or(d, |delay| Nanos(d.0.saturating_add(delay.0)));
+        let start = if delay.is_some() { first } else { s };
+        let span = Span { start, end };
+        let mut lines = Vec::new();
+        for (e, entry) in window.entries.iter().enumerate() {
+            let event = armed.as_deref_mut().and_then(|arming| {
+                let at = arming.lines.iter().position(|line| line.place == (w, e))?;
+                Some(arming.lines.remove(at))
+            });
+            if let Some(mut line) = event {
+                if let (Some(why), Some(slot)) = (line.unfilled, line.slot) {
+                    // A `let` that does not run gives no value, for the same reason (X3).
+                    run.slots.set(slot, Slot::Missing(why));
+                }
+                match line.unfilled {
+                    Some(Unfilled::Failed) => {
+                        let lines = vec![(line.step.clone(), line.mode)];
+                        not_evaluated(out, lines, NotEvaluatedReason::EarlierFailure);
+                    }
+                    Some(Unfilled::Errored) => {
+                        verdict(out, cx, line.step.clone(), line.mode, errored());
+                    }
+                    None => {
+                        let watermark = watermark_of(run, line.stream);
+                        if let Some(outcome) = line.open(span, watermark)
+                            && let Some(judged) = outcome_lines(run, cx, &line, outcome, out)?
+                        {
+                            decided.push(judged);
+                        }
+                        lines.push(Watcher::Event(line));
+                    }
+                }
+                continue;
+            }
+            let (step, mode, kind, source, test, slot, notes) = match entry {
+                WindowEntry::Observer(observer) => {
+                    let kind = match (observer.mode, &observer.hold) {
+                        (ObserveMode::Expect, Some(hold)) => {
+                            Kind::Hold(duration_of(hold, &run.slots)?.0)
+                        }
+                        (ObserveMode::Expect, None) => Kind::Expect,
+                        (ObserveMode::Always, _) => Kind::Always,
+                        (ObserveMode::Never, _) => Kind::Never,
+                    };
+                    let notes =
+                        if observer.mode == ObserveMode::Never && observer.stimulus_unconfirmed {
+                            vec![VerdictNote::StimulusUnconfirmed]
+                        } else {
+                            Vec::new()
+                        };
+                    (
+                        &observer.step,
+                        judge::window_mode(observer.mode),
+                        kind,
+                        &observer.observation.source,
+                        Some(&observer.observation.test),
+                        None,
+                        notes,
+                    )
+                }
+                WindowEntry::Let(planned) => (
+                    &planned.step,
+                    Mode::Let,
+                    Kind::Let,
+                    &planned.reading,
+                    None,
+                    Some(planned.slot),
+                    Vec::new(),
+                ),
+            };
+            let step = rewrite(step, iters);
+            let ObservedSource::Reading(reading) = source else {
+                // A window line over a name the run filled has nothing to sample.
+                verdict(out, cx, step, mode, errored());
+                continue;
+            };
+            let resolved = match test {
+                Some(test) => value::resolve_test(test, &run.slots)
+                    .map(|(resolved, weak)| (resolved, weak_origin(weak, &run.slots, test))),
+                None => Ok((Test::Occurs, None)),
+            }
+            .and_then(|(test, weak)| {
+                let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
+                Ok((test, weak, args))
+            });
+            let (test, weak, args) = match resolved {
+                Ok(resolved) => resolved,
+                Err(why) => {
+                    // A `let` that does not run gives no value, for the same reason (X3).
+                    if let Some(slot) = slot {
+                        run.slots.set(slot, Slot::Missing(why));
+                    }
+                    match why {
+                        Unfilled::Failed => {
+                            let lines = vec![(step, mode)];
+                            not_evaluated(out, lines, NotEvaluatedReason::EarlierFailure);
+                        }
+                        Unfilled::Errored => verdict(out, cx, step, mode, errored()),
+                    }
+                    continue;
+                }
+            };
+            let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
+            lines.push(Watcher::Polled(Polled {
+                step,
+                mode,
+                cause: ReadCause::Window,
+                role: reading.role.clone(),
+                reading: reading.reading.clone(),
+                field: reading.field.clone(),
+                args,
+                test,
+                weak,
+                not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
+                line: Line::new(kind, period, span, first).with_notes(notes),
+                slot,
+            }));
+        }
+        open.push(OpenWindow {
+            end,
+            full: window.full,
+            lines,
+        });
+    }
+    Ok((open, decided))
+}
+
+// ----- actions -----
+
+/// What a step of an action did.
+enum Progress {
+    /// An exchange is outstanding.
+    Waiting,
+    /// The action moved on without an exchange: the next step goes on with it.
+    Again,
+    /// The guard refused the action: its line is written.
+    Refused,
+    /// The identity of the run did not match: the refused action and the fault are written.
+    Mismatch,
+}
+
+fn refused_action(out: &mut Vec<Effect>, cx: &Context, line: &ActionLine, error: RefusalError) {
+    let call = CallLine::Action {
+        step: line.step.clone(),
+        role: line.role.clone(),
+        verb: line.verb.clone(),
+        args: line.args.clone(),
+        below_min: Vec::new(),
+        release: line.release,
+    };
+    record(out, call.refused(error, cx.clock()));
+}
+
+/// The next step of an admitted action: a precondition read, an identity read, or the call
+/// (section 16.11 steps 6 and 7).
+fn action_step(
+    run: &mut Run,
+    cx: &Context,
+    action: &mut Action,
+    owner: Owner,
+    out: &mut Vec<Effect>,
+) -> Result<Progress, EngineError> {
+    let state = std::mem::replace(&mut action.state, Acting::Sent);
+    match state {
+        Acting::Admitted(admitted) => {
+            let ask = cx.ask(&run.opened, &action.line.role)?;
+            match admitted
+                .next(&ask)
+                .map_err(|_| mismatch(&action.line.role))?
+            {
+                Next::Read(cleared, awaiting) => {
+                    let line = CallLine::Read {
+                        step: Some(action.line.step.clone()),
+                        role: action.line.role.clone(),
+                        reading: awaiting.reading().clone(),
+                        cause: ReadCause::Precondition,
+                        args: Vec::new(),
+                    };
+                    run.emit(cx, cleared, line, out)?;
+                    action.state = Acting::Preconditioning(awaiting);
+                    Ok(Progress::Waiting)
+                }
+                Next::ReadRefused(error, reading) => {
+                    let line = CallLine::Read {
+                        step: Some(action.line.step.clone()),
+                        role: action.line.role.clone(),
+                        reading: reading.clone(),
+                        cause: ReadCause::Precondition,
+                        args: Vec::new(),
+                    };
+                    record(out, line.refused(error, cx.clock()));
+                    refused_action(out, cx, &action.line, Awaiting::refused(reading));
+                    Ok(Progress::Refused)
+                }
+                Next::Identify(admitted) => {
+                    action.state = Acting::Identifying {
+                        admitted,
+                        reads: Vec::new(),
+                    };
+                    identify(run, cx, action, out)
+                }
+                Next::Send(cleared, below_min) => {
+                    take_holding(run, cx, &action.line, owner)?;
+                    let line = CallLine::Action {
+                        step: action.line.step.clone(),
+                        role: action.line.role.clone(),
+                        verb: action.line.verb.clone(),
+                        args: action.line.args.clone(),
+                        below_min,
+                        release: action.line.release,
+                    };
+                    run.emit(cx, cleared, line, out)?;
+                    action.state = Acting::Sent;
+                    Ok(Progress::Waiting)
+                }
+            }
+        }
+        identifying @ Acting::Identifying { .. } => {
+            action.state = identifying;
+            identify(run, cx, action, out)
+        }
+        other => {
+            action.state = other;
+            Err(lost_place())
+        }
+    }
+}
+
+/// The identity reads of the run, one per `[identify]` condition in file order, then the
+/// answer (section 16.11 step 7).
+fn identify(
+    run: &mut Run,
+    cx: &Context,
+    action: &mut Action,
+    out: &mut Vec<Effect>,
+) -> Result<Progress, EngineError> {
+    let checks = &cx.fitted.identify;
+    loop {
+        let Acting::Identifying { reads, .. } = &action.state else {
+            return Err(lost_place());
+        };
+        let Some(check) = checks.get(reads.len()) else {
+            break;
+        };
+        let issued = read_call(
+            run,
+            cx,
+            &check.role,
+            &check.reading,
+            &check.args,
+            ReadCause::Identity,
+            CallCause::Precondition,
+            Some(action.line.step.clone()),
+            out,
+        )?;
+        if issued {
+            return Ok(Progress::Waiting);
+        }
+        if let Acting::Identifying { reads, .. } = &mut action.state {
+            reads.push(IdentityRead::Refused);
+        }
+    }
+    let Acting::Identifying { admitted, reads } =
+        std::mem::replace(&mut action.state, Acting::Sent)
+    else {
+        return Err(lost_place());
+    };
+    match guard::identity(checks, &reads) {
+        Identity::Verified => {
+            run.identified = true;
+            action.state = Acting::Admitted(admitted.verified());
+            Ok(Progress::Again)
+        }
+        Identity::Mismatch(note) => {
+            refused_action(
+                out,
+                cx,
+                &action.line,
+                RefusalError::IdentityMismatch(Box::new(note)),
+            );
+            record(
+                out,
+                EventBody::Fault(FaultEvent {
+                    kind: FaultKind::IdentityMismatch,
+                    detail: None,
+                    at: Some(run.now),
+                    clock: Some(cx.clock()),
+                }),
+            );
+            Ok(Progress::Mismatch)
+        }
+        Identity::Unverified { check, cause } => {
+            refused_action(
+                out,
+                cx,
+                &action.line,
+                RefusalError::IdentityUnverified { check, cause },
+            );
+            Ok(Progress::Refused)
+        }
+    }
+}
+
+/// A call of a verb of a state pair that is not the role's safe verb takes the holding of the
+/// pair on the role (H1): one per (role, pair), the newest last.
+fn take_holding(
+    run: &mut Run,
+    cx: &Context,
+    line: &ActionLine,
+    owner: Owner,
+) -> Result<(), EngineError> {
+    let SafeFit::Reach { verb: safe, .. } = &cx.role(&line.role)?.safe else {
+        return Ok(());
+    };
+    let kind = cx.kind(&line.role)?;
+    let Some(pair) = kind.verb(&line.verb).and_then(|verb| verb.pair.clone()) else {
+        return Ok(());
+    };
+    if *safe == line.verb {
+        return Ok(());
+    }
+    let what = Holding::Pair {
+        role: line.role.clone(),
+        pair,
+    };
+    run.held.retain(|held| held.what != what);
+    run.held.push(Held { owner, what });
+    Ok(())
+}
+
+/// What an answer did to an action.
+enum Replied {
+    /// The action goes on: its next step is due.
+    Again,
+    /// The guard refused the action on what the read showed.
+    Refused(RefusalError),
+    /// The call itself was answered.
+    Sent,
+}
+
+fn action_reply(
+    run: &Run,
+    cx: &Context,
+    action: &mut Action,
+    reply: &CallReply,
+) -> Result<Replied, EngineError> {
+    match std::mem::replace(&mut action.state, Acting::Sent) {
+        Acting::Preconditioning(awaiting) => {
+            let ask = cx.ask(&run.opened, &action.line.role)?;
+            match awaiting.judge(&ask, reply) {
+                Ok(admitted) => {
+                    action.state = Acting::Admitted(admitted);
+                    Ok(Replied::Again)
+                }
+                Err(Refusal::Refused(error)) => Ok(Replied::Refused(error)),
+                Err(Refusal::Undeclared) => Err(mismatch(&action.line.role)),
+            }
+        }
+        Acting::Identifying {
+            admitted,
+            mut reads,
+        } => {
+            reads.push(IdentityRead::Answered(reply.clone()));
+            action.state = Acting::Identifying { admitted, reads };
+            Ok(Replied::Again)
+        }
+        Acting::Sent => Ok(Replied::Sent),
+        other => {
+            action.state = other;
+            Err(lost_place())
+        }
+    }
+}
+
+// ----- answers -----
+
+/// The answer to a call of the walk: a sample of a polled line, or the call of the current
+/// node or of a release.
+pub(crate) fn answered(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    reply: &CallReply,
+    at: TimeSpan,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let Walk {
+        file,
+        at: place,
+        sampling,
+        watches,
+        ..
+    } = walk;
+    if let Some((sampler, instant)) = sampling.take() {
+        let current = section_of(place, *file, cx);
+        let (mut section, ctx) = match current {
+            Some((section, ctx)) => (Some(section), Some(ctx)),
+            None => (None, None),
+        };
+        let polled = polled_mut(watches, section.as_deref_mut(), sampler).ok_or_else(lost_place)?;
+        let Polled {
+            line,
+            field,
+            not_known,
+            test,
+            weak,
+            ..
+        } = polled;
+        let against = Against {
+            field,
+            not_known,
+            test,
+            weak_operand: *weak,
+        };
+        let what = line.sample(instant, against, reply, at);
+        return sampled(
+            run,
+            cx,
+            watches,
+            section,
+            ctx,
+            sampler,
+            what,
+            instant,
+            Some(at),
+            out,
+        );
+    }
+    let releasing = match place {
+        FileAt::Release(releasing, _) => Some(releasing),
+        FileAt::Tests(Tests {
+            test:
+                Some(TestRun {
+                    at: TestAt::Release(releasing),
+                    ..
+                }),
+            ..
+        }) => Some(releasing),
+        _ => None,
+    };
+    if let Some(releasing) = releasing {
+        let mut action = releasing.action.take().ok_or_else(lost_place)?;
+        match action_reply(run, cx, &mut action, reply)? {
+            Replied::Again => releasing.action = Some(action),
+            Replied::Refused(error) => refused_action(out, cx, &action.line, error),
+            // A release that did not end `done` is a cleanup failure; the fold tells it.
+            Replied::Sent => {}
+        }
+        return Ok(());
+    }
+    let (section, ctx) = section_of(place, *file, cx).ok_or_else(lost_place)?;
+    let iters = iters(&section.frames);
+    let frame = top(section)?;
+    let nodes = block(cx, &frame.path)?;
+    let node = nodes.get(frame.next).ok_or_else(lost_place)?;
+    match std::mem::replace(&mut frame.work, Work::Start) {
+        Work::Acting(mut action) => match action_reply(run, cx, &mut action, reply)? {
+            Replied::Again => top(section)?.work = Work::Acting(action),
+            Replied::Refused(error) => {
+                refused_action(out, cx, &action.line, error);
+                not_done(run, cx, section, ctx, node, &iters, out)?;
+            }
+            Replied::Sent => {
+                let windows = match &node.kind {
+                    PlanNodeKind::Invoke(invoke) => invoke.windows.as_slice(),
+                    _ => &[],
+                };
+                match reply {
+                    CallReply::Done { .. } if windows.is_empty() => done(section),
+                    CallReply::Done { .. } => {
+                        let (s, d) = (at.start, at.end);
+                        open_node_windows(run, cx, section, ctx, windows, (s, d), &iters, out)?;
+                    }
+                    _ => not_done(run, cx, section, ctx, node, &iters, out)?,
+                }
+            }
+        },
+        Work::Checking(checking) => {
+            let (test, weak) = *checking;
+            let PlanNodeKind::Check(observation) = &node.kind else {
+                return Err(lost_place());
+            };
+            let ObservedSource::Reading(reading) = &observation.source else {
+                return Err(lost_place());
+            };
+            let not_known = not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
+            let against = Against {
+                field: &reading.field,
+                not_known: &not_known,
+                test: &test,
+                weak_operand: weak,
+            };
+            let judged = judge::check(against, reply, at);
+            let verdict_of = judged.verdict;
+            verdict(out, cx, rewrite(&node.step, &iters), Mode::Expect, judged);
+            judged_line(run, cx, section, ctx, verdict_of, out)?;
+        }
+        Work::Letting => {
+            let PlanNodeKind::Let {
+                slot,
+                reading: ObservedSource::Reading(reading),
+            } = &node.kind
+            else {
+                return Err(lost_place());
+            };
+            match judge::field(reply, &reading.field) {
+                Some(seen) => {
+                    let not_known =
+                        not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
+                    record(
+                        out,
+                        EventBody::Let(LetEvent {
+                            step: rewrite(&node.step, &iters),
+                            name: slot_name(cx, *slot)?,
+                            role: reading.role.clone(),
+                            reading: reading.reading.clone(),
+                            value: seen.value.clone().into(),
+                            origin: seen.origin,
+                            evidence: Some(judge::interval(at)),
+                            clock: Some(cx.clock()),
+                        }),
+                    );
+                    run.slots.set(
+                        *slot,
+                        Slot::Filled(Filled {
+                            value: seen.value.clone(),
+                            origin: Some(seen.origin),
+                            not_known: judge::not_known(&seen.value, &not_known),
+                        }),
+                    );
+                    done(section);
+                }
+                None => {
+                    // A read that did not give its value errs (X1, design 6.6).
+                    run.slots.set(*slot, Slot::Missing(Unfilled::Errored));
+                    not_done(run, cx, section, ctx, node, &iters, out)?;
+                }
+            }
+        }
+        other => {
+            top(section)?.work = other;
+            return Err(lost_place());
+        }
+    }
+    Ok(())
+}
+
+/// The answer to a subscription: of the current `start` node, or of an arming (which goes on
+/// with its next step).
+pub(crate) fn subscribed(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    at: TimeSpan,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let Walk {
+        file,
+        at: place,
+        handles,
+        ..
+    } = walk;
+    if let FileAt::Tests(Tests {
+        test: Some(TestRun {
+            at: TestAt::Arming(_),
+            ..
+        }),
+        ..
+    }) = place
+    {
+        return Ok(());
+    }
+    let (section, ctx) = section_of(place, *file, cx).ok_or_else(lost_place)?;
+    let iters = iters(&section.frames);
+    let frame = top(section)?;
+    if matches!(frame.work, Work::Arming(_)) {
+        return Ok(());
+    }
+    if !matches!(frame.work, Work::Subscribing) {
+        return Err(lost_place());
+    }
+    let nodes = block(cx, &frame.path)?;
+    let node = nodes.get(frame.next).ok_or_else(lost_place)?;
+    let PlanNodeKind::Start(start) = &node.kind else {
+        return Err(lost_place());
+    };
+    let subscription = run
+        .streams
+        .iter()
+        .find(|subscription| {
+            subscription.role == start.role && subscription.reading == start.stream
+        })
+        .ok_or_else(lost_place)?;
+    let (done_now, detail) = match &subscription.state {
+        Subscribed::Done => (true, None),
+        Subscribed::Failed(detail) => (false, detail.clone()),
+        Subscribed::Asked => return Err(lost_place()),
+    };
+    started(
+        run,
+        cx,
+        section,
+        ctx,
+        node,
+        &iters,
+        handles,
+        done_now,
+        detail,
+        Some(at),
+        out,
+    )
+}
+
+// ----- barriers and stream messages -----
+
+/// The answer to a barrier on the subscription `index` (E1, T3): the lines it arms (`armed`:
+/// the mark number, the barrier's end and the stream's watermark then, `None` when it did not
+/// end `done`), or the next closing barrier of the watches.
+pub(crate) fn marked(
+    cx: &Context,
+    walk: &mut Walk,
+    index: usize,
+    armed: Option<(u64, Nanos, Option<Nanos>)>,
+) -> Result<(), EngineError> {
+    let Walk {
+        file, at: place, ..
+    } = walk;
+    if let FileAt::Tests(Tests {
+        test: Some(TestRun { at, .. }),
+        ..
+    }) = place
+    {
+        match at {
+            TestAt::Arming(arming) => {
+                arm_marked(arming, index, armed);
+                return Ok(());
+            }
+            TestAt::Disarm(closing) => {
+                closing.next += 1;
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    let (section, _) = section_of(place, *file, cx).ok_or_else(lost_place)?;
+    let frame = top(section)?;
+    if !matches!(frame.work, Work::Arming(_)) {
+        return Err(lost_place());
+    }
+    let arming = frame.armed.as_deref_mut().ok_or_else(lost_place)?;
+    arm_marked(arming, index, armed);
+    Ok(())
+}
+
+fn arm_marked(arming: &mut Arming, index: usize, armed: Option<(u64, Nanos, Option<Nanos>)>) {
+    for line in arming
+        .lines
+        .iter_mut()
+        .filter(|line| line.unfilled.is_none() && line.stream == Some(index))
+    {
+        line.marked(armed);
+    }
+    arming.next += 1;
+}
+
+/// One message of the subscription `index`, handed over at `at`, its `event` line written
+/// (`line`): the started captures of the stream take that line (H4), and the lines that observe
+/// the stream judge its items, in item order and, for one item, in line order (W2): the test's
+/// watches, then the event lines of the current node. `gap` says that its `seq` does not follow
+/// the last one (B12). A stop an item makes waits for the answer of the exchange outstanding.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the message, where it stands on its stream, and the line it wrote"
+)]
+pub(crate) fn streamed(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    index: usize,
+    batch: &StreamBatch,
+    at: Nanos,
+    gap: bool,
+    line: &EventBody,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let Walk {
+        file,
+        at: place,
+        watches,
+        handles,
+        ..
+    } = walk;
+    for (slot, state) in handles.iter_mut() {
+        if let HandleState::Started(stream, lines) = state
+            && *stream == index
+        {
+            *lines = lines.saturating_add(1);
+            out.push(Effect::Capture {
+                handle: slot_name(cx, *slot)?,
+                body: line.clone(),
+            });
+        }
+    }
+    let message = Message {
+        index,
+        batch,
+        at,
+        gap,
+    };
+    if let FileAt::Tests(Tests {
+        test: Some(TestRun {
+            at: TestAt::Arming(arming),
+            ..
+        }),
+        ..
+    }) = place
+    {
+        let mut lines: Vec<(&mut EventLine, bool)> = arming
+            .lines
+            .iter_mut()
+            .filter(|line| line.stream == Some(index))
+            .map(|line| (line, true))
+            .collect();
+        judge_message(run, cx, &mut lines, &message, out)?;
+        return Ok(());
+    }
+    let watching = matches!(
+        place,
+        FileAt::Tests(Tests {
+            test: Some(TestRun {
+                at: TestAt::Body(_) | TestAt::Disarm(_),
+                ..
+            }),
+            ..
+        })
+    );
+    let mut lines: Vec<(&mut EventLine, bool)> = Vec::new();
+    if watching {
+        for watch in watches.iter_mut() {
+            if let Watcher::Event(line) = watch
+                && line.stream == Some(index)
+            {
+                lines.push((line, true));
+            }
+        }
+    }
+    let Some((section, ctx)) = section_of(place, *file, cx) else {
+        judge_message(run, cx, &mut lines, &message, out)?;
+        return Ok(());
+    };
+    if let Some(frame) = section.frames.last_mut() {
+        let Frame { work, armed, .. } = frame;
+        if let Work::Windows(windows) = work {
+            for watcher in windows
+                .iter_mut()
+                .flat_map(|window| window.lines.iter_mut())
+            {
+                if let Watcher::Event(line) = watcher
+                    && line.stream == Some(index)
+                {
+                    lines.push((line, false));
+                }
+            }
+        }
+        if let Some(arming) = armed {
+            for line in arming
+                .lines
+                .iter_mut()
+                .filter(|line| line.stream == Some(index))
+            {
+                lines.push((line, false));
+            }
+        }
+    }
+    let stops = judge_message(run, cx, &mut lines, &message, out)?;
+    drop(lines);
+    for (judged, watch) in stops {
+        note_stop(section, ctx, judged, watch, at);
+    }
+    Ok(())
+}
+
+/// A stream message as the lines judge it.
+struct Message<'b> {
+    index: usize,
+    batch: &'b StreamBatch,
+    at: Nanos,
+    gap: bool,
+}
+
+/// The lines judge one message: its continuity and its items not understood first (E5), then
+/// each understood item, in order. Gives the verdicts written, with whether each was a watch's.
+fn judge_message(
+    run: &mut Run,
+    cx: &Context,
+    lines: &mut [(&mut EventLine, bool)],
+    message: &Message<'_>,
+    out: &mut Vec<Effect>,
+) -> Result<Vec<(Verdict, bool)>, EngineError> {
+    let batch = message.batch;
+    let raw = batch
+        .items
+        .iter()
+        .any(|item| matches!(item, ItemIn::Raw(_)));
+    for (line, _) in lines.iter_mut() {
+        line.message(batch.seq, message.gap, raw);
+    }
+    let watermark = run
+        .streams
+        .get(message.index)
+        .and_then(|subscription| subscription.watermark);
+    let run_clock = cx.simulated().then(|| cx.clock());
+    let mut stops = Vec::new();
+    for item in &batch.items {
+        let ItemIn::Understood(item) = item else {
+            continue;
+        };
+        for (line, watch) in lines.iter_mut() {
+            let Some(outcome) = line.item(batch.seq, message.at, item, watermark, run_clock) else {
+                continue;
+            };
+            if let Some(judged) = outcome_lines(run, cx, line, outcome, out)? {
+                stops.push((judged, *watch));
+            }
+        }
+    }
+    Ok(stops)
+}
+
+// ----- releases (H2) -----
+
+/// The next release of the scope's holdings and handles, newest first. `false` when none is
+/// left.
+fn release_step(
+    run: &mut Run,
+    cx: &Context,
+    releasing: &mut Releasing,
+    handles: &mut [(SlotId, HandleState)],
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    if let Some(mut action) = releasing.action.take() {
+        match action_step(run, cx, &mut action, releasing.owner, out)? {
+            Progress::Waiting | Progress::Again => releasing.action = Some(action),
+            // A refused release is a cleanup failure; the next release follows.
+            Progress::Refused | Progress::Mismatch => {}
+        }
+        return Ok(true);
+    }
+    let Some(index) = run
+        .held
+        .iter()
+        .rposition(|held| held.owner == releasing.owner)
+    else {
+        return Ok(false);
+    };
+    let held = run.held.remove(index);
+    match held.what {
+        Holding::Pair { role, .. } => {
+            let SafeFit::Reach { verb, .. } = &cx.role(&role)?.safe else {
+                return Ok(true);
+            };
+            let ask = cx.ask(&run.opened, &role)?;
+            let declared = ask.kind.verb(verb).ok_or_else(|| mismatch(&role))?;
+            let line = ActionLine {
+                step: releasing.step.clone(),
+                role: role.clone(),
+                verb: verb.clone(),
+                args: Vec::new(),
+                release: true,
+            };
+            match guard::admit(&ask, declared, None, &[], &releasing.step, run.identified) {
+                Ok(admitted) => {
+                    releasing.action = Some(Box::new(Action {
+                        line,
+                        state: Acting::Admitted(admitted),
+                    }));
+                }
+                Err(Refusal::Refused(error)) => refused_action(out, cx, &line, error),
+                Err(Refusal::Undeclared) => return Err(mismatch(&role)),
+            }
+        }
+        Holding::Handle(slot) => {
+            if let Some((_, state)) = handles.iter_mut().find(|(candidate, _)| *candidate == slot)
+                && let HandleState::Started(_, items) = *state
+            {
+                *state = HandleState::Stopped(items);
+                resource(
+                    out,
+                    Resource {
+                        step: None,
+                        op: ResourceOp::Stop,
+                        handle: slot_name(cx, slot)?,
+                        reading: None,
+                        outcome: ResourceOutcome::Done,
+                        release: true,
+                        path: None,
+                        items: Some(items),
+                        detail: None,
+                    },
+                );
+            }
+        }
+    }
+    Ok(true)
+}

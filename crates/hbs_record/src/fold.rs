@@ -356,6 +356,14 @@ impl Folder {
             | EventBody::Stream(_) => {}
             EventBody::Enter(enter) => self.enter(enter)?,
             EventBody::Leave(leave) => self.leave(n, leave)?,
+            // A release of the scope of a file without a teardown stands after the file's last
+            // test, where its teardown would stand, outside any open scope: such a file has no
+            // file scope open after its tests (S2-C decision 47's C1, which corrects decision 41
+            // item 3 (a)). It belongs to the file scope its step names.
+            EventBody::Action(action) if action.engine_release && self.open.is_none() => {
+                let done = action.outcome == ActionOutcome::Issued(LineOutcome::Done);
+                self.file_released(Some(&action.step.input), done)?;
+            }
             EventBody::Action(action) => {
                 let open = self.open()?;
                 let place = open.place(&action.step)?;
@@ -481,7 +489,11 @@ impl Folder {
                 open.released(done);
             }
         } else if resource.engine_release {
-            self.open()?.released(done);
+            match self.open.as_mut() {
+                Some(open) => open.released(done),
+                // After the last test of a file without a teardown: the file's (above).
+                None => self.file_released(None, done)?,
+            }
         }
         if resource.op == ResourceOp::Attach
             && done
@@ -489,6 +501,20 @@ impl Folder {
         {
             self.attachments.push(path.clone());
         }
+        Ok(())
+    }
+
+    /// A release by the engine outside every open scope: it belongs to the file scope that
+    /// `input` names, or to the last file scope left when the line names none. A release with
+    /// no such file scope has no place.
+    fn file_released(&mut self, input: Option<&Digest>, done: bool) -> Result<(), Refusal> {
+        let file = match input {
+            Some(input) => self.files.iter_mut().rfind(|file| file.input == *input),
+            None => self.files.last_mut(),
+        }
+        .ok_or(Refusal::Misplaced)?;
+        file.engine_released = true;
+        file.cleanup_failed |= !done;
         Ok(())
     }
 

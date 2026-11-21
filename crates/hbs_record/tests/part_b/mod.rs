@@ -847,6 +847,49 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
     assert_eq!(open.map(|result| result.files.len()), Ok(1));
 }
 
+/// A file without a `teardown` releases what its scope still holds after its last test, where
+/// its teardown would stand, outside every open scope (S2-C decisions 41 item 3 (a); the engine
+/// writes the holding's release with the file setup's step and a handle's without a step): the
+/// release belongs to the file scope its step names, or to the last file scope left. A release
+/// that did not end `done` is the file's cleanup failure. Catches: such a release taken as
+/// `Misplaced`, put on the test before it, or on another file.
+#[test]
+fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
+    let a = file();
+    let b = digest('6');
+    let setup = |input: &hbs_schema::Digest| step(input, 2, &[ScopeSeg::File, ScopeSeg::Setup]);
+    let result = folded(vec![
+        opened(ScopeKind::FileSetup, setup(&a)),
+        done(line_in(&setup(&a), 3)),
+        left(ScopeKind::FileSetup, setup(&a), Flow::RanToEnd),
+        opened(ScopeKind::FileSetup, setup(&b)),
+        left(ScopeKind::FileSetup, setup(&b), Flow::RanToEnd),
+        enter(1),
+        judged(in_body(1, 1), Verdict::Pass),
+        leave(1, Flow::RanToEnd),
+        release(setup(&a), ActionOutcome::Issued(LineOutcome::Failed)),
+        resource(None, ResourceOp::Stop, ResourceOutcome::Done, true),
+    ]);
+    assert_eq!(
+        result.files,
+        vec![
+            FileResult {
+                input: a.clone(),
+                setup_failed: false,
+                cleanup_failed: true,
+                engine_released: true,
+            },
+            FileResult {
+                input: b.clone(),
+                setup_failed: false,
+                cleanup_failed: false,
+                engine_released: true,
+            },
+        ]
+    );
+    assert!(!result.tests[0].engine_released && !result.tests[0].cleanup_failed);
+}
+
 /// A step, call or iteration of a test's setup or teardown is a scope of the test with its own
 /// verdict; its lines are the setup's or the teardown's: they fail the setup (an error) or the
 /// cleanup and are no checks, and a scope's pass does not make the test pass (OD-35).

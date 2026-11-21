@@ -1,655 +1,749 @@
 //! Fitting a runnable plan to the declarations the engine was given (description document,
-//! section 3), and the program the run walks.
+//! sections 3 and 16.11 "조건의 묶음"), and the roles a run opens (section 16.9).
 //!
 //! A plan was built against some registry and some DUT profile; the engine may be given others.
-//! [`fit`] checks every role and every node of the plan against the declarations the engine
-//! holds, so that the guard and the judging rules never fail to find what a node names: the
+//! [`fit`] checks every role and every line of the plan against the declarations the engine
+//! holds, so that the guard and the judging rules never fail to find what a line names: the
 //! role in the profile with the type of the plan, the type in the registry by its exact id, the
-//! safe state as the type declares it, the verbs, readings, fields and poll periods of every
-//! node, and the argument names of every action. The first role with a problem is the answer.
-//! The values of the arguments and the limits are not looked at here: the guard holds every call
-//! against the profile when it is made (section 6).
+//! safe state as the type declares it for the role's position, the verbs (with a side known for
+//! the role), readings, fields, arguments and poll periods of every line, the streams of every
+//! `start`, and the conditions of `[identify]` when the plan holds a `destructive` call. The
+//! first role with a problem is the answer. The values of the arguments and the limits are not
+//! looked at here: the guard holds every call against the profile when it is made.
 //!
-//! The plan IR is contract 25's; this engine runs the forms of contract 21 only. [`fit`] lowers
-//! a plan into the program's own shapes below, which are the forms of stage 1: a plan that
-//! holds a form of contract 25 beyond them, and declarations this engine would leave out (a
-//! declared safe order, a member of a capability group, a verb of a state pair, a "not known"
-//! word, `[identify]` with a `destructive` call, `allow_unguarded` naming a call), are not in
-//! this stage (`NotInThisStage`, description document section 16.2; S2-C plan section 2 item
-//! 1, S2-C decisions 29 item 1 and 39). The wave package of contract 29d (S2-N14) runs those
-//! forms.
+//! The engine walks the plan IR of contract 25 itself: nothing is lowered. A form this version
+//! does not know (a later variant of one of the non-exhaustive enumerations of contract 25) is
+//! answered before the fit with the error that names no role, `UnexpectedInput` (section 16.2,
+//! plan 9: S1-11 F5). An event reading is observed only where the design lets it be: by a
+//! window's `expect` or `never`, a `let` in a window, a `watch never` (E9, design 6.6); the
+//! planner refuses the other places, and a plan that holds one does not fit. A derived reading
+//! (`console.number`) is computed by an extractor the description document does not define: a
+//! plan that observes one fits when its line names the declared reading, and this engine does
+//! not run it (`Unsupported` with `DerivedReading`, section 3 and decision 47's C8).
 
 use hbs_bench::DutProfile;
-use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, Registry, SafeDecl};
+use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup};
 use hbs_plan::{
-    Observation as PlanObservation, ObserveMode as PlanMode, ObservedSource, Plan, PlanNode,
-    PlanNodeKind, PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, WindowAnchor,
-    WindowEntry,
+    Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind,
+    PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
 };
-use hbs_schema::{EffectClass, Name, Nanos, StepRef, TypeId, UnitTable, Value, ValueType};
-use hbs_script::{CompareOp, ConditionTest, OnFail, Operand, ValueExpr};
+use hbs_schema::{EffectClass, Name, UnitTable, Value};
+use hbs_script::{Condition, ConditionTest, Operand};
 
-use crate::engine::EngineError;
+use crate::engine::{EngineError, UnsupportedCause};
+use crate::guard::IdentityCheck;
+use crate::value::{self, bind, bind_test};
 
-/// The words of the two values of a `bool`, as the binding layer reads them (`hbs_plan`).
-const TRUE: &str = "true";
-const FALSE: &str = "false";
-
-/// The plan as the run walks it: the roles in plan order and the tests in file order, every
-/// node of a kind the engine runs.
+/// What the fit found: per role of the plan (plan order) its type and safe state, the bound
+/// conditions of `[identify]` (empty when the plan has no `destructive` call or the profile no
+/// `[identify]`), and the roles the run opens ([`crate::roles_to_open`]).
 #[derive(Clone, Debug)]
-pub(crate) struct Program {
-    pub(crate) roles: Vec<Role>,
-    pub(crate) tests: Vec<Test>,
+pub(crate) struct Fitted {
+    pub(crate) roles: Vec<RoleFit>,
+    pub(crate) identify: Vec<IdentityCheck>,
+    pub(crate) open: Vec<Name>,
 }
 
-/// A role of the plan with the safe state its type declares for every role.
+/// A role of the plan with its type (an index into the registry's types), the safe position
+/// word the profile gives it, and its safe state.
 #[derive(Clone, Debug)]
-pub(crate) struct Role {
+pub(crate) struct RoleFit {
     pub(crate) role: Name,
-    pub(crate) type_id: TypeId,
-    pub(crate) safe: Safe,
+    pub(crate) kind: usize,
+    pub(crate) position: Option<Name>,
+    pub(crate) safe: SafeFit,
 }
 
-/// The verb that reaches a role's safe state, its effect class and the observation that
-/// confirms it.
+/// What the end safing sends a role.
 #[derive(Clone, Debug)]
-pub(crate) struct Safe {
-    pub(crate) verb: Name,
-    pub(crate) effect: EffectClass,
-    pub(crate) confirm: Observation,
+pub(crate) enum SafeFit {
+    /// The safe verb and the observation that confirms it.
+    Reach {
+        verb: Name,
+        confirm: Box<Observation>,
+    },
+    /// The role's position sends nothing (OD-64 (a)).
+    Nothing(Name),
+    /// The type declares no safe state.
+    NoneDeclared,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct Test {
-    pub(crate) step: StepRef,
-    pub(crate) title: String,
-    pub(crate) setup: Vec<Node>,
-    pub(crate) body: Vec<Node>,
-    pub(crate) teardown: Vec<Node>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct Node {
-    pub(crate) step: StepRef,
-    pub(crate) kind: NodeKind,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) enum NodeKind {
-    Invoke(Invoke),
-    Wait(Nanos),
-    Check(Observation),
-}
-
-/// One action: the role, the verb, the arguments as written and the one window under it. The
-/// plan's notes below a minimum are for display; the guard computes its own (section 6).
-#[derive(Clone, Debug)]
-pub(crate) struct Invoke {
-    pub(crate) role: Name,
-    pub(crate) verb: Name,
-    pub(crate) args: Vec<(Name, Value)>,
-    pub(crate) window: Option<Window>,
-}
-
-/// The window under an action: no delay, not `full`, its length in ns, its judging lines.
-#[derive(Clone, Debug)]
-pub(crate) struct Window {
-    pub(crate) length: Nanos,
-    pub(crate) observers: Vec<Observer>,
-}
-
-/// The modes of the judging lines this engine runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ObserveMode {
-    Expect,
-    Always,
-}
-
-/// One judging line in a window.
-#[derive(Clone, Debug)]
-pub(crate) struct Observer {
-    pub(crate) step: StepRef,
-    pub(crate) mode: ObserveMode,
-    pub(crate) observation: Observation,
-}
-
-/// A polled level of a role, its field and poll period, and the test held against it.
-#[derive(Clone, Debug)]
-pub(crate) struct Observation {
-    pub(crate) role: Name,
-    pub(crate) reading: Name,
-    pub(crate) field: Name,
-    pub(crate) poll_period: Nanos,
-    pub(crate) test: TestExpr,
-}
-
-/// The test of an observation, the operands as written.
-#[derive(Clone, Debug)]
-pub(crate) enum TestExpr {
-    Compare { op: CompareOp, value: Value },
-    InRange { low: Value, high: Value },
-}
-
-/// Something a node asks of a role: a call of a verb or an observation of a reading.
+/// Something a line asks of a role.
 enum Use<'p> {
-    Invoke(&'p Invoke),
-    Observe(&'p Observation),
+    Invoke(&'p hbs_plan::Invoke),
+    Observe(&'p ObservedReading),
+    Start(&'p hbs_plan::PlanStart),
+    /// A role a `call` binds to a role parameter of its group.
+    Bound(&'p Name),
+    /// A form this version does not know (a later variant of a `#[non_exhaustive]` enum of
+    /// contract 25: a node, a source, a test, a value). It names no role (plan 9, S1-11 F5).
+    Unknown,
 }
 
 impl Use<'_> {
-    fn role(&self) -> &Name {
+    fn role(&self) -> Option<&Name> {
         match self {
-            Use::Invoke(invoke) => &invoke.role,
-            Use::Observe(observation) => &observation.role,
+            Use::Invoke(invoke) => Some(&invoke.role),
+            Use::Observe(reading) => Some(&reading.role),
+            Use::Start(start) => Some(&start.role),
+            Use::Bound(role) => Some(role),
+            Use::Unknown => None,
         }
     }
 }
 
-/// The program of `plan` when it fits the declarations. First the stage: `NotInThisStage` for
-/// a plan that holds a form beyond stage 1, then for a declaration this engine does not honour
-/// yet (description document, section 16.2). Then the fit: `ContextMismatch` for the first
-/// role, in plan order, with a problem, then for the first node, in plan order, that names a
-/// role the plan does not bind.
+/// The fit of `plan`. First the forms: `UnexpectedInput` for a plan that holds a form this
+/// version does not know (it names no role). Then the fit: `ContextMismatch` for the role of the
+/// first line that observes an event reading where the design does not let it, then for the
+/// first role, in plan order, with a problem, then for the first line, in plan order, that
+/// names a role the plan does not bind, then for the first `[identify]` condition that does not
+/// bind. Last what this engine does not run: `Unsupported` for the first role, in plan order,
+/// that a line observes a derived reading of (the first such line's reading) or whose safe verb
+/// declares a required parameter (the derived reading first).
 pub(crate) fn fit(
-    plan: &Plan,
+    runnable: &RunnablePlan,
     registry: &Registry,
     dut: &DutProfile,
-) -> Result<Program, EngineError> {
-    let program = program(plan)?;
-    let uses = uses(&program);
-    if !declarations_in_this_stage(&program, &uses, registry, dut) {
-        return Err(EngineError::NotInThisStage);
+) -> Result<Fitted, EngineError> {
+    let plan = runnable.plan();
+    let uses = uses(plan);
+    if uses.iter().any(|used| matches!(used, Use::Unknown)) {
+        return Err(EngineError::UnexpectedInput {
+            detail: "the plan holds a form of contract 25 this engine does not know".to_owned(),
+        });
     }
-    for role in &program.roles {
-        if !role_fits(role, &uses, registry, dut) {
-            return Err(mismatch(&role.role));
-        }
+    if let Some(role) = misplaced_event(plan) {
+        return Err(mismatch(role));
     }
-    for used in &uses {
-        let role = used.role();
-        if !program.roles.iter().any(|bound| bound.role == *role) {
+    let mut roles = Vec::new();
+    for role in plan.roles() {
+        let fitted = role_fit(role, &uses, registry, dut).ok_or_else(|| mismatch(&role.role))?;
+        roles.push(fitted);
+    }
+    for role in uses.iter().filter_map(Use::role) {
+        if !plan.roles().iter().any(|bound| bound.role == *role) {
             return Err(mismatch(role));
         }
     }
-    Ok(program)
+    let destructive = |invoke: &hbs_plan::Invoke| {
+        roles.iter().any(|role| {
+            role.role == invoke.role
+                && registry.types().get(role.kind).is_some_and(|kind| {
+                    kind.effect_of(&invoke.verb, role.position.as_ref())
+                        == Some(EffectClass::Destructive)
+                })
+        })
+    };
+    let identify = if uses
+        .iter()
+        .any(|used| matches!(used, Use::Invoke(invoke) if destructive(invoke)))
+    {
+        dut.identify
+            .iter()
+            .map(|condition| bind_identity(condition, plan, &roles, registry))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    if let Some((role, member, cause)) = unsupported(&roles, &uses, registry) {
+        return Err(EngineError::Unsupported {
+            role: role.clone(),
+            member: member.clone(),
+            cause,
+        });
+    }
+    let open = open_roles(runnable, dut, &destructive);
+    Ok(Fitted {
+        roles,
+        identify,
+        open,
+    })
+}
+
+/// What this engine does not run, for the first role, in plan order, that has one (decision
+/// 47's C8 and C10): the derived reading the first line, in plan order, that observes one of
+/// the role's derived readings names (the engine has no extractor), else the role's safe verb
+/// when it declares a required parameter (the engine calls a safe verb without arguments, in
+/// the releases of H2 and the safe plan it stores, so it has no value for that parameter).
+fn unsupported<'r>(
+    roles: &'r [RoleFit],
+    uses: &[Use<'r>],
+    registry: &Registry,
+) -> Option<(&'r Name, &'r Name, UnsupportedCause)> {
+    roles.iter().find_map(|role| {
+        let kind = registry.types().get(role.kind)?;
+        let derived = uses.iter().find_map(|used| match used {
+            Use::Observe(observed) if observed.role == role.role => kind
+                .reading(&observed.reading)
+                .is_some_and(|reading| reading.derived.is_some())
+                .then_some(&observed.reading),
+            _ => None,
+        });
+        if let Some(reading) = derived {
+            return Some((&role.role, reading, UnsupportedCause::DerivedReading));
+        }
+        let SafeFit::Reach { verb, .. } = &role.safe else {
+            return None;
+        };
+        kind.verb(verb)?
+            .params
+            .iter()
+            .any(|param| param.required)
+            .then_some((&role.role, verb, UnsupportedCause::SafeVerbParams))
+    })
 }
 
 fn mismatch(role: &Name) -> EngineError {
     EngineError::ContextMismatch { role: role.clone() }
 }
 
-/// Whether the declarations hold nothing the guard, the scope ends and the end safing of this
-/// stage's engine leave out (description document, section 16.2 item 3). The profile declares
-/// no safe order (this engine safes in the stage-1 order only), and for every role the
-/// [`Declared`] checks hold for its safe state and every call and observation of its lines. A
-/// role whose type the registry does not hold is left to the fit, which names it; so is a
-/// member the type does not have.
-fn declarations_in_this_stage(
-    program: &Program,
+/// Rules 1 to 5 of section 3 for one role: the profile, the registry, the safe state, and every
+/// line that names the role.
+fn role_fit(
+    role: &PlanRole,
     uses: &[Use<'_>],
     registry: &Registry,
     dut: &DutProfile,
-) -> bool {
-    if dut.safe_order.is_some() {
-        return false;
-    }
-    program.roles.iter().all(|role| {
-        let Some(kind) = registry.types().iter().find(|kind| kind.id == role.type_id) else {
-            return true;
-        };
-        let declared = Declared { role, kind, dut };
-        declared.safe()
-            && uses
-                .iter()
-                .filter(|used| *used.role() == role.role)
-                .all(|used| match used {
-                    Use::Invoke(invoke) => declared.invoke(invoke),
-                    Use::Observe(observation) => declared.observe(observation),
-                })
-    })
-}
-
-/// One role's type and the profile, as the stage check of [`declarations_in_this_stage`] reads
-/// them.
-struct Declared<'d> {
-    role: &'d Role,
-    kind: &'d DeviceType,
-    dut: &'d DutProfile,
-}
-
-impl Declared<'_> {
-    /// The safe verb is a base verb, and the confirm reading is one [`Declared::observe`]
-    /// takes (the end safing sends the one and reads the other).
-    fn safe(&self) -> bool {
-        self.kind
-            .verb(&self.role.safe.verb)
-            .is_none_or(|verb| verb.group.is_none())
-            && self.observe(&self.role.safe.confirm)
-    }
-
-    /// A call of a line that this engine's guard and scope ends treat as the stage-2 engine
-    /// does:
-    /// - a base verb whose readings before the call are base readings (no group check,
-    ///   section 16.11 item 2);
-    /// - not a verb of a state pair other than the role's safe verb (it takes a holding that
-    ///   this engine does not release at the end of its scope, section 16.10 H1 and H2);
-    /// - not `destructive` while the profile declares `[identify]` (this engine refuses it
-    ///   `effect_refused` and reads no identity, section 16.11 items 1 and 7);
-    /// - not an `unguarded` verb that the profile's `allow_unguarded` names (this engine
-    ///   refuses it `effect_refused`, section 16.11 item 1).
-    ///
-    /// A verb whose effect depends on the role's position counts with either of its classes.
-    fn invoke(&self, invoke: &Invoke) -> bool {
-        let Some(verb) = self.kind.verb(&invoke.verb) else {
-            return true;
-        };
-        let effects = match verb.effect {
-            EffectDecl::Always(effect) => [effect, effect],
-            EffectDecl::BySafeSide {
-                toward_safe,
-                otherwise,
-            } => [toward_safe, otherwise],
-        };
-        let base = verb.group.is_none()
-            && verb.requires_fresh.iter().all(|reading| {
-                self.kind
-                    .reading(reading)
-                    .is_none_or(|found| found.group.is_none())
-            });
-        let holds = verb.pair.is_some() && verb.name != self.role.safe.verb;
-        let identified =
-            !self.dut.identify.is_empty() && effects.contains(&EffectClass::Destructive);
-        let allowed = effects.contains(&EffectClass::Unguarded)
-            && self.dut.allow_unguarded.iter().any(|entry| {
-                entry.role == invoke.role && entry.vendor.is_none() && entry.verb == invoke.verb
-            });
-        base && !holds && !identified && !allowed
-    }
-
-    /// A reading a condition is held against: a base reading (section 16.11 item 2) whose
-    /// field declares no "not known" word (this engine compares such a word as a plain word,
-    /// section 16.5 L5 and the end-state row of section 16.12).
-    fn observe(&self, observation: &Observation) -> bool {
-        self.kind
-            .reading(&observation.reading)
-            .is_none_or(|reading| {
-                reading.group.is_none()
-                    && reading
-                        .fields
-                        .iter()
-                        .filter(|field| field.name == observation.field)
-                        .all(|field| field.not_known.is_empty())
-            })
-    }
-}
-
-/// The program of the plan: the plan lowered to the engine's own shapes, which are the forms of
-/// stage 1. Every node is an action, a wait or a check, in one file scope without file `setup`
-/// and `teardown`. A form of contract 25 beyond them is not run by this stage's engine: the
-/// answer is `NotInThisStage` (S2-C plan W-2 (b), S2-C decisions 29 item 1), whatever the
-/// roles; the wave package of contract 29d (S2-N14) runs those forms.
-fn program(plan: &Plan) -> Result<Program, EngineError> {
-    let later = || EngineError::NotInThisStage;
-    let one_scope = plan.scopes().len() <= 1
-        && plan
-            .scopes()
-            .iter()
-            .all(|scope| scope.setup.is_empty() && scope.teardown.is_empty());
-    if !one_scope {
-        return Err(later());
-    }
-    let roles = plan
-        .roles()
+) -> Option<RoleFit> {
+    let declared = dut
+        .roles
         .iter()
-        .map(lower_role)
-        .collect::<Option<Vec<Role>>>()
-        .ok_or_else(later)?;
-    let nodes = |nodes: &[PlanNode]| -> Result<Vec<Node>, EngineError> {
-        nodes
-            .iter()
-            .map(|node| lower_node(node).ok_or_else(later))
-            .collect()
-    };
-    let tests = plan
-        .tests()
-        .iter()
-        .map(|test| {
-            let head = test.watches.is_empty()
-                && test.skip.is_none()
-                && matches!(test.on_fail, OnFail::Stop);
-            if !head {
-                return Err(later());
-            }
-            Ok(Test {
-                step: test.step.clone(),
-                title: test.title.clone(),
-                setup: nodes(&test.setup)?,
-                body: nodes(&test.body)?,
-                teardown: nodes(&test.teardown)?,
-            })
-        })
-        .collect::<Result<_, EngineError>>()?;
-    Ok(Program { roles, tests })
-}
-
-/// A role whose type gives every role the same safe state, without a position.
-fn lower_role(role: &PlanRole) -> Option<Role> {
-    let RoleSafe::Reach(safe) = &role.safe else {
-        return None;
-    };
-    if role.position.is_some() {
+        .find(|declared| declared.name == role.role)?;
+    if declared.type_name != role.type_id.name {
         return None;
     }
-    Some(Role {
+    let (index, kind) = registry
+        .types()
+        .iter()
+        .enumerate()
+        .find(|(_, kind)| kind.id == role.type_id)?;
+    let position = declared.safe.as_ref().map(|word| word.value.clone());
+    if role.position != position {
+        return None;
+    }
+    let safe = safe_fit(role, kind, position.as_ref(), registry.units())?;
+    let fits = uses
+        .iter()
+        .filter(|used| used.role() == Some(&role.role))
+        .all(|used| match used {
+            Use::Invoke(invoke) => invoke_fits(invoke, kind, position.as_ref()),
+            Use::Observe(reading) => reading_fits(reading, kind),
+            Use::Start(start) => kind
+                .stream(&start.stream)
+                .is_some_and(|stream| args_fit(&start.args, &stream.params)),
+            Use::Bound(_) | Use::Unknown => true,
+        });
+    fits.then_some(RoleFit {
         role: role.role.clone(),
-        type_id: role.type_id.clone(),
-        safe: Safe {
-            verb: safe.verb.clone(),
-            effect: safe.effect,
-            confirm: lower_observation(&safe.confirm)?,
-        },
+        kind: index,
+        position,
+        safe,
     })
 }
 
-/// An action, a wait of a written duration, or a check.
-fn lower_node(node: &PlanNode) -> Option<Node> {
-    let kind = match &node.kind {
-        PlanNodeKind::Invoke(invoke) => {
-            if invoke.vendor.is_some() || invoke.windows.len() > 1 {
+/// Whether the plan's safe state of the role is the type's safe state for the role's position:
+/// the safe verb and its effect class for the role, and the confirm condition as an observation
+/// of the role (the reading the bare name names, its one field, its poll period, the operator
+/// and the values bound as written); or the position that sends nothing; or no safe state.
+fn safe_fit(
+    role: &PlanRole,
+    kind: &DeviceType,
+    position: Option<&Name>,
+    units: &UnitTable,
+) -> Option<SafeFit> {
+    match (kind.safe_for(position), &role.safe) {
+        (SafeLookup::Reach(state), RoleSafe::Reach(planned)) => {
+            let effect = kind.effect_of(&state.verb, position)?;
+            if planned.verb != state.verb || planned.effect != effect {
                 return None;
             }
-            let args = invoke
-                .args
-                .iter()
-                .map(|(name, value)| Some((name.clone(), literal(value)?)))
-                .collect::<Option<Vec<_>>>()?;
-            let window = match invoke.windows.first() {
-                Some(window) => Some(lower_window(window)?),
-                None => None,
+            let Operand::Bare(reading) = &state.confirm.left else {
+                return None;
             };
-            NodeKind::Invoke(Invoke {
-                role: invoke.role.clone(),
-                verb: invoke.verb.clone(),
-                args,
-                window,
+            let ObservedSource::Reading(observed) = &planned.confirm.source else {
+                return None;
+            };
+            if observed.role != role.role || observed.reading != reading.value {
+                return None;
+            }
+            if observed.class != ReadingClass::Level || !reading_fits(observed, kind) {
+                return None;
+            }
+            let declared = kind.reading(&reading.value)?;
+            let field = match declared.fields.as_slice() {
+                [single] if single.name == declared.name => single,
+                _ => return None,
+            };
+            let written = bind_test(&state.confirm.test, &field.value_type, units)?;
+            let planned_test = literal_test(&planned.confirm.test)?;
+            (observed.field == field.name && written == planned_test).then(|| SafeFit::Reach {
+                verb: state.verb.clone(),
+                confirm: Box::new(planned.confirm.clone()),
             })
         }
-        PlanNodeKind::Wait { duration } => NodeKind::Wait(nanos(duration)?),
-        PlanNodeKind::Check(observation) => NodeKind::Check(lower_observation(observation)?),
-        _ => return None,
-    };
-    Some(Node {
-        step: node.step.clone(),
-        kind,
-    })
+        (SafeLookup::Nothing, RoleSafe::Nothing) => position.cloned().map(SafeFit::Nothing),
+        (SafeLookup::NoneDeclared, RoleSafe::NoneDeclared) => Some(SafeFit::NoneDeclared),
+        _ => None,
+    }
 }
 
-/// A window under an action, without a delay and `full`, whose lines are `expect` and
-/// `always` without a hold.
-fn lower_window(window: &PlanWindow) -> Option<Window> {
-    if window.anchor != WindowAnchor::Action || window.delay.is_some() || window.full {
-        return None;
-    }
-    let observers = window
-        .entries
-        .iter()
-        .map(|entry| {
-            let WindowEntry::Observer(observer) = entry else {
-                return None;
-            };
-            let mode = match observer.mode {
-                PlanMode::Expect => ObserveMode::Expect,
-                PlanMode::Always => ObserveMode::Always,
-                PlanMode::Never => return None,
-            };
-            if observer.hold.is_some() {
-                return None;
-            }
-            Some(Observer {
-                step: observer.step.clone(),
-                mode,
-                observation: lower_observation(&observer.observation)?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(Window {
-        length: nanos(&window.length)?,
-        observers,
-    })
-}
-
-/// A polled level of a role without arguments, compared or held in a range with values as
-/// written.
-fn lower_observation(observation: &PlanObservation) -> Option<Observation> {
-    let ObservedSource::Reading(reading) = &observation.source else {
-        return None;
+/// A test whose operands are all written values, resolved.
+fn literal_test(test: &PlanTestExpr) -> Option<value::Test> {
+    let literal = |value: &PlanValue| match value {
+        PlanValue::Literal(value) => Some(value.clone()),
+        _ => None,
     };
-    if reading.class != ReadingClass::Level || !reading.args.is_empty() {
-        return None;
-    }
-    let test = match &observation.test {
-        PlanTestExpr::Compare { op, value } => TestExpr::Compare {
+    Some(match test {
+        PlanTestExpr::Compare { op, value } => value::Test::Compare {
             op: *op,
             value: literal(value)?,
         },
-        PlanTestExpr::InRange { low, high } => TestExpr::InRange {
+        PlanTestExpr::InRange { low, high } => value::Test::InRange {
             low: literal(low)?,
             high: literal(high)?,
         },
         _ => return None,
-    };
-    Some(Observation {
-        role: reading.role.clone(),
-        reading: reading.reading.clone(),
-        field: reading.field.clone(),
-        poll_period: reading.poll_period?,
-        test,
     })
 }
 
-/// A value as written in the line.
-fn literal(value: &PlanValue) -> Option<Value> {
-    match value {
-        PlanValue::Literal(value) => Some(value.clone()),
-        _ => None,
-    }
+/// Whether the argument names are the declared parameters and every required parameter is
+/// there.
+fn args_fit(args: &[(Name, PlanValue)], params: &[Param]) -> bool {
+    let declared = args
+        .iter()
+        .all(|(name, _)| params.iter().any(|param| param.name == *name));
+    let complete = params
+        .iter()
+        .filter(|param| param.required)
+        .all(|param| args.iter().any(|(name, _)| *name == param.name));
+    declared && complete
 }
 
-/// A written duration in ns.
-fn nanos(value: &PlanValue) -> Option<Nanos> {
-    match literal(value)? {
-        Value::Quantity(duration) => duration.to_nanos().ok(),
-        _ => None,
-    }
-}
-
-/// Every call and observation of the program's nodes, in plan order: an action, then the
-/// judging lines of its window.
-fn uses(program: &Program) -> Vec<Use<'_>> {
-    let mut uses = Vec::new();
-    for test in &program.tests {
-        for node in test.setup.iter().chain(&test.body).chain(&test.teardown) {
-            match &node.kind {
-                NodeKind::Invoke(invoke) => {
-                    uses.push(Use::Invoke(invoke));
-                    let observers = invoke.window.iter().flat_map(|window| &window.observers);
-                    uses.extend(observers.map(|observer| Use::Observe(&observer.observation)));
-                }
-                NodeKind::Check(observation) => uses.push(Use::Observe(observation)),
-                NodeKind::Wait(_) => {}
-            }
-        }
-    }
-    uses
-}
-
-/// Rules 1 to 5 of section 3 for one role: the profile, the registry, the safe state, and every
-/// node that names the role.
-fn role_fits(role: &Role, uses: &[Use<'_>], registry: &Registry, dut: &DutProfile) -> bool {
-    let declared = dut.roles.iter().find(|declared| declared.name == role.role);
-    if !declared.is_some_and(|declared| declared.type_name == role.type_id.name) {
+/// Rules 4 and 5 for an action: the verb is the type's and its side is known for the role
+/// (`effect_of`), the argument names are the verb's parameters and every required parameter is
+/// there, and every reading the verb reads before it is called is a level reading of the type.
+/// A vendor action is described by no declaration of the type.
+fn invoke_fits(invoke: &hbs_plan::Invoke, kind: &DeviceType, position: Option<&Name>) -> bool {
+    if invoke.vendor.is_some() {
         return false;
     }
-    let Some(kind) = registry.types().iter().find(|kind| kind.id == role.type_id) else {
-        return false;
-    };
-    if !safe_fits(role, kind, registry.units()) {
-        return false;
-    }
-    uses.iter()
-        .filter(|used| *used.role() == role.role)
-        .all(|used| match used {
-            Use::Invoke(invoke) => invoke_fits(invoke, kind),
-            Use::Observe(observation) => observation_fits(observation, kind),
-        })
-}
-
-/// Whether the plan's safe state of the role is the type's `safe` lowered for it: the safe verb
-/// and its effect class, and the confirm condition as an observation of the role (the reading
-/// the bare name names, its one field, its poll period, the operator and the values bound as
-/// written).
-///
-/// A safe state the role chooses, a type without one, and a safe verb whose effect depends on
-/// the role (contract 24) are forms this engine does not run yet: such a role does not fit
-/// (S2-C plan W-2; contract 29d gives the engine the role's safe position). The answer stays
-/// `ContextMismatch`, as row d2 pinned it (`tests/fitting/`); a plan that names a position or
-/// holds no safe state already answered `NotInThisStage` in its lowering. S2-N14 removes the
-/// case (description document, section 16.2).
-fn safe_fits(role: &Role, kind: &DeviceType, units: &UnitTable) -> bool {
-    let SafeDecl::Fixed(declared) = &kind.safe else {
-        return false;
-    };
-    let Some(verb) = kind.verb(&declared.verb) else {
-        return false;
-    };
-    let EffectDecl::Always(effect) = verb.effect else {
-        return false;
-    };
-    if role.safe.verb != verb.name || role.safe.effect != effect {
-        return false;
-    }
-    let confirm = &declared.confirm;
-    let Operand::Bare(reading) = &confirm.left else {
-        return false;
-    };
-    let observed = &role.safe.confirm;
-    if observed.role != role.role || observed.reading != reading.value {
-        return false;
-    }
-    if !observation_fits(observed, kind) {
-        return false;
-    }
-    let Some(declared) = kind.reading(&reading.value) else {
-        return false;
-    };
-    let field = match declared.fields.as_slice() {
-        [single] if single.name == declared.name => single,
-        _ => return false,
-    };
-    observed.field == field.name
-        && test_fits(&observed.test, &confirm.test, &field.value_type, units)
-}
-
-/// Whether the plan's test is the written test with its values bound to the field's type.
-fn test_fits(
-    planned: &TestExpr,
-    written: &ConditionTest,
-    declared: &ValueType,
-    units: &UnitTable,
-) -> bool {
-    match (planned, written) {
-        (
-            TestExpr::Compare { op, value },
-            ConditionTest::Compare {
-                op: written_op,
-                value: written_value,
-            },
-        ) => *op == written_op.value && value_fits(value, &written_value.value, declared, units),
-        (
-            TestExpr::InRange { low, high },
-            ConditionTest::InRange {
-                low: written_low,
-                high: written_high,
-            },
-        ) => {
-            value_fits(low, &written_low.value, declared, units)
-                && value_fits(high, &written_high.value, declared, units)
-        }
-        _ => false,
-    }
-}
-
-/// Whether a planned value is the written value bound to the declared type, as written: a
-/// quantity keeps its number and its unit of the table, a word is one of the enumeration.
-fn value_fits(
-    planned: &Value,
-    written: &ValueExpr,
-    declared: &ValueType,
-    units: &UnitTable,
-) -> bool {
-    match (planned, written, declared) {
-        (
-            Value::Quantity(quantity),
-            ValueExpr::Quantity { number, unit },
-            ValueType::Quantity(dimension),
-        ) => {
-            quantity.value == *number
-                && quantity.unit.dimension == *dimension
-                && units.lookup(&unit.value) == Some(&quantity.unit)
-        }
-        (Value::Word(word), ValueExpr::Word(written), ValueType::Enum(words)) => {
-            word == written && words.contains(word)
-        }
-        (Value::Int(number), ValueExpr::Number(written), ValueType::Int) => {
-            written.scale() == 0 && written.mantissa() == *number
-        }
-        (Value::Bool(truth), ValueExpr::Word(written), ValueType::Bool) => {
-            written.as_str() == if *truth { TRUE } else { FALSE }
-        }
-        _ => false,
-    }
-}
-
-/// Rules 4 and 5 for an action: the verb is the type's, the argument names are the verb's
-/// parameters and every required parameter is there, and every reading the verb reads before
-/// it is called is a level reading of the type. A verb whose effect depends on the role's safe
-/// position (contract 24) does not fit: the guard of this engine takes the effect class from
-/// the verb alone (S2-C plan W-2). The answer stays `ContextMismatch`, as row d2 pinned it
-/// (`tests/fitting/`); S2-N14 removes the case with the effect of the role's position
-/// (description document, sections 16.2 and 16.11).
-fn invoke_fits(invoke: &Invoke, kind: &DeviceType) -> bool {
     let Some(verb) = kind.verb(&invoke.verb) else {
         return false;
     };
-    if !matches!(verb.effect, EffectDecl::Always(_)) {
-        return false;
-    }
-    let declared = invoke
-        .args
-        .iter()
-        .all(|(name, _)| verb.params.iter().any(|param| param.name == *name));
-    let complete = verb
-        .params
-        .iter()
-        .filter(|param| param.required)
-        .all(|param| invoke.args.iter().any(|(name, _)| *name == param.name));
     let fresh = verb.requires_fresh.iter().all(|reading| {
         kind.reading(reading)
             .is_some_and(|reading| reading.class == ReadingClass::Level)
     });
-    declared && complete && fresh
+    kind.effect_of(&invoke.verb, position).is_some()
+        && args_fit(&invoke.args, &verb.params)
+        && fresh
 }
 
-/// Rule 4 for an observation: a level reading of the type with the poll period the plan holds,
-/// and the field.
-fn observation_fits(observation: &Observation, kind: &DeviceType) -> bool {
-    kind.reading(&observation.reading).is_some_and(|reading| {
-        reading.class == ReadingClass::Level
-            && reading.poll_period == Some(observation.poll_period)
-            && reading
-                .fields
-                .iter()
-                .any(|field| field.name == observation.field)
+/// Rule 4 for an observation: a reading of the type of the plan's class, with the poll period
+/// the plan holds for a level, the field, and arguments that are its parameters. The arguments
+/// of an event reading that is not derived are its filters (E4): each names the field it
+/// narrows. A derived reading (`console.number`, `hbs_catalog.md` 16.4) has no field: the line
+/// reads the reading itself, as the planner names it (its own name), and its arguments are the
+/// extractor's inputs, not filters. It fits so; this engine does not run it ([`unsupported`]).
+fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
+    kind.reading(&observed.reading).is_some_and(|reading| {
+        let derived = reading.derived.is_some();
+        let filters = reading.class != ReadingClass::Event
+            || derived
+            || observed.args.iter().all(|(name, _)| {
+                reading
+                    .params
+                    .iter()
+                    .any(|param| param.name == *name && param.filter.is_some())
+            });
+        let field = reading
+            .fields
+            .iter()
+            .any(|field| field.name == observed.field)
+            || (derived && reading.fields.is_empty() && observed.field == reading.name);
+        reading.class == observed.class
+            && (reading.class != ReadingClass::Level || reading.poll_period == observed.poll_period)
+            && field
+            && args_fit(&observed.args, &reading.params)
+            && filters
     })
+}
+
+/// The role an observation names when it reads an event reading.
+fn event_role(source: &ObservedSource) -> Option<&Name> {
+    match source {
+        ObservedSource::Reading(reading) if reading.class == ReadingClass::Event => {
+            Some(&reading.role)
+        }
+        _ => None,
+    }
+}
+
+/// The role of the first window line that observes an event reading with `always` or `for D`.
+fn misplaced_in_windows(windows: &[PlanWindow]) -> Option<&Name> {
+    windows
+        .iter()
+        .flat_map(|window| &window.entries)
+        .find_map(|entry| match entry {
+            WindowEntry::Observer(observer) => {
+                let role = event_role(&observer.observation.source)?;
+                let allowed = observer.hold.is_none()
+                    && matches!(observer.mode, ObserveMode::Expect | ObserveMode::Never);
+                (!allowed).then_some(role)
+            }
+            WindowEntry::Let(_) => None,
+        })
+}
+
+/// The role of the first line of `nodes` that observes an event reading where the design does
+/// not let it.
+fn misplaced_in_nodes(nodes: &[PlanNode]) -> Option<&Name> {
+    nodes.iter().find_map(|node| match &node.kind {
+        PlanNodeKind::Invoke(invoke) => misplaced_in_windows(&invoke.windows),
+        PlanNodeKind::Check(observation) => event_role(&observation.source),
+        PlanNodeKind::WaitUntil { observation, .. } => event_role(&observation.source),
+        PlanNodeKind::Let { reading, .. } => event_role(reading),
+        PlanNodeKind::Window(window) => misplaced_in_windows(std::slice::from_ref(window)),
+        PlanNodeKind::Start(start) => misplaced_in_windows(&start.windows),
+        PlanNodeKind::Call(call) => {
+            misplaced_in_nodes(&call.nodes).or_else(|| misplaced_in_windows(&call.windows))
+        }
+        PlanNodeKind::Step(step) => misplaced_in_nodes(&step.nodes),
+        PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
+            misplaced_in_nodes(nodes)
+        }
+        _ => None,
+    })
+}
+
+/// The role of the first line, in plan order, that observes an event reading where the design
+/// does not let it (E9, design 6.6): an `expect` outside a window, a `wait until`, a `let`
+/// outside a window, `always` or `for D` in a window, a `watch always`. The planner refuses
+/// each; a plan that holds one does not fit, and the engine has no path for it.
+fn misplaced_event(plan: &Plan) -> Option<&Name> {
+    plan.scopes().iter().find_map(|scope| {
+        misplaced_in_nodes(&scope.setup)
+            .or_else(|| {
+                plan.tests()
+                    .get(scope.tests.clone())
+                    .unwrap_or(&[])
+                    .iter()
+                    .find_map(|test| {
+                        test.watches
+                            .iter()
+                            .find_map(|watch| {
+                                let role = event_role(&watch.observation.source)?;
+                                (watch.mode != ObserveMode::Never).then_some(role)
+                            })
+                            .or_else(|| misplaced_in_nodes(&test.setup))
+                            .or_else(|| misplaced_in_nodes(&test.body))
+                            .or_else(|| misplaced_in_nodes(&test.teardown))
+                    })
+            })
+            .or_else(|| misplaced_in_nodes(&scope.teardown))
+    })
+}
+
+/// One condition of `[identify]`, bound (section 16.11 "조건의 묶음"): its left side is a level
+/// reading of a role of the plan, its arguments are that reading's parameters (the written ones,
+/// then every unwritten one with its declared default, in declared order), and its test's
+/// values bind to the field's type. A condition that does not bind is `ContextMismatch` with
+/// the condition's role.
+fn bind_identity(
+    condition: &Condition,
+    plan: &Plan,
+    roles: &[RoleFit],
+    registry: &Registry,
+) -> Result<IdentityCheck, EngineError> {
+    let (role, reading, field, args) = match &condition.left {
+        Operand::Reading {
+            role,
+            reading,
+            field,
+            args,
+        } => (&role.value, &reading.value, field.as_ref(), args),
+        Operand::Bare(name) => return Err(mismatch(&name.value)),
+        _ => {
+            let first = plan.roles().first().map(|role| role.role.clone());
+            return Err(match first {
+                Some(role) => mismatch(&role),
+                None => EngineError::UnexpectedInput {
+                    detail: "an [identify] condition reads no role".to_owned(),
+                },
+            });
+        }
+    };
+    let fail = || mismatch(role);
+    let fitted = roles
+        .iter()
+        .find(|fitted| fitted.role == *role)
+        .ok_or_else(fail)?;
+    let kind = registry.types().get(fitted.kind).ok_or_else(fail)?;
+    let declared = kind.reading(reading).ok_or_else(fail)?;
+    if declared.class != ReadingClass::Level {
+        return Err(fail());
+    }
+    let field = match (
+        field,
+        declared.default_field.as_ref(),
+        declared.fields.as_slice(),
+    ) {
+        (Some(field), _, _) => field.value.clone(),
+        (None, Some(default), _) => default.clone(),
+        (None, None, [single]) => single.name.clone(),
+        _ => return Err(fail()),
+    };
+    let field_decl = declared
+        .fields
+        .iter()
+        .find(|candidate| candidate.name == field)
+        .ok_or_else(fail)?;
+    let units = registry.units();
+    let mut bound: Vec<(Name, Value)> = Vec::new();
+    for argument in args {
+        let param = declared
+            .params
+            .iter()
+            .find(|param| param.name == argument.name.value)
+            .ok_or_else(fail)?;
+        let value = bind(&argument.value.value, &param.value_type, units).ok_or_else(fail)?;
+        bound.push((param.name.clone(), value));
+    }
+    for param in &declared.params {
+        if bound.iter().any(|(name, _)| *name == param.name) {
+            continue;
+        }
+        match &param.default {
+            Some(default) => bound.push((param.name.clone(), default.clone())),
+            None if param.required => return Err(fail()),
+            None => {}
+        }
+    }
+    let test = match &condition.test {
+        ConditionTest::Occurs => return Err(fail()),
+        written => bind_test(written, &field_decl.value_type, units).ok_or_else(fail)?,
+    };
+    Ok(IdentityCheck {
+        role: role.clone(),
+        reading: reading.clone(),
+        field,
+        args: bound,
+        test,
+        origin: declared.origin,
+        not_known: field_decl.not_known.clone(),
+    })
+}
+
+/// Every use of a role by the lines of `nodes`, in plan order.
+fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
+    for node in nodes {
+        match &node.kind {
+            PlanNodeKind::Invoke(invoke) => {
+                invoke
+                    .args
+                    .iter()
+                    .for_each(|(_, value)| value_uses(value, out));
+                out.push(Use::Invoke(invoke));
+                window_uses(&invoke.windows, out);
+            }
+            PlanNodeKind::Check(observation) => observation_uses(observation, out),
+            PlanNodeKind::Step(step) => node_uses(&step.nodes, out),
+            PlanNodeKind::Call(call) => {
+                call.args
+                    .iter()
+                    .for_each(|(_, value)| value_uses(value, out));
+                out.extend(call.roles.iter().map(|(_, role)| Use::Bound(role)));
+                node_uses(&call.nodes, out);
+                window_uses(&call.windows, out);
+            }
+            PlanNodeKind::WaitUntil {
+                observation,
+                timeout,
+            } => {
+                observation_uses(observation, out);
+                value_uses(timeout, out);
+            }
+            PlanNodeKind::Let { reading, .. } => source_uses(reading, out),
+            PlanNodeKind::Window(window) => window_uses(std::slice::from_ref(window), out),
+            PlanNodeKind::Start(start) => {
+                start
+                    .args
+                    .iter()
+                    .for_each(|(_, value)| value_uses(value, out));
+                out.push(Use::Start(start));
+                window_uses(&start.windows, out);
+            }
+            PlanNodeKind::Repeat { count, nodes } => {
+                value_uses(count, out);
+                node_uses(nodes, out);
+            }
+            PlanNodeKind::ForEach { values, nodes, .. } => {
+                values.iter().for_each(|value| value_uses(value, out));
+                node_uses(nodes, out);
+            }
+            PlanNodeKind::Wait { duration } => value_uses(duration, out),
+            PlanNodeKind::Stop { .. } | PlanNodeKind::Attach { .. } => {}
+            _ => out.push(Use::Unknown),
+        }
+    }
+}
+
+/// A value of a form this version does not know is an unknown use.
+fn value_uses(value: &PlanValue, out: &mut Vec<Use<'_>>) {
+    match value {
+        PlanValue::Literal(_)
+        | PlanValue::Dut { .. }
+        | PlanValue::Slot(_)
+        | PlanValue::Default(_) => {}
+        _ => out.push(Use::Unknown),
+    }
+}
+
+/// The values of a test; a test of a form this version does not know is an unknown use.
+fn test_expr_uses(test: &PlanTestExpr, out: &mut Vec<Use<'_>>) {
+    match test {
+        PlanTestExpr::Compare { value, .. }
+        | PlanTestExpr::Contains(value)
+        | PlanTestExpr::Matches(value) => value_uses(value, out),
+        PlanTestExpr::InRange { low, high } => {
+            value_uses(low, out);
+            value_uses(high, out);
+        }
+        PlanTestExpr::Near {
+            center, tolerance, ..
+        } => {
+            value_uses(center, out);
+            value_uses(tolerance, out);
+        }
+        PlanTestExpr::Occurs => {}
+        _ => out.push(Use::Unknown),
+    }
+}
+
+fn window_uses<'p>(windows: &'p [PlanWindow], out: &mut Vec<Use<'p>>) {
+    for window in windows {
+        value_uses(&window.length, out);
+        window.delay.iter().for_each(|delay| value_uses(delay, out));
+        for entry in &window.entries {
+            match entry {
+                WindowEntry::Observer(observer) => {
+                    observation_uses(&observer.observation, out);
+                    observer.hold.iter().for_each(|hold| value_uses(hold, out));
+                }
+                WindowEntry::Let(planned) => source_uses(&planned.reading, out),
+            }
+        }
+    }
+}
+
+fn observation_uses<'p>(observation: &'p Observation, out: &mut Vec<Use<'p>>) {
+    source_uses(&observation.source, out);
+    test_expr_uses(&observation.test, out);
+}
+
+fn source_uses<'p>(source: &'p ObservedSource, out: &mut Vec<Use<'p>>) {
+    match source {
+        ObservedSource::Reading(reading) => {
+            reading
+                .args
+                .iter()
+                .for_each(|(_, value)| value_uses(value, out));
+            out.push(Use::Observe(reading));
+        }
+        ObservedSource::Slot(_) => {}
+        _ => out.push(Use::Unknown),
+    }
+}
+
+/// Every use of a role by the plan's lines, in plan order: per file scope its setup, its tests
+/// (head watches, setup, body, teardown) and its teardown.
+fn uses(plan: &Plan) -> Vec<Use<'_>> {
+    let mut out = Vec::new();
+    for scope in plan.scopes() {
+        node_uses(&scope.setup, &mut out);
+        for test in plan.tests().get(scope.tests.clone()).unwrap_or(&[]) {
+            test_uses(test, &mut out);
+        }
+        node_uses(&scope.teardown, &mut out);
+    }
+    out
+}
+
+fn test_uses<'p>(test: &'p hbs_plan::PlanTest, out: &mut Vec<Use<'p>>) {
+    for watch in &test.watches {
+        observation_uses(&watch.observation, out);
+    }
+    node_uses(&test.setup, out);
+    node_uses(&test.body, out);
+    node_uses(&test.teardown, out);
+}
+
+/// The roles a run of `plan` opens, in plan order (section 16.9): every role a part of the plan
+/// the run runs uses, and every role no line uses. The parts a run does not run are the tests
+/// the selection left out and the file `setup` and `teardown` of a file with no selected test
+/// or whose selected tests are all skipped. When a part the run runs holds a call `destructive`
+/// says is destructive, the roles the profile's `[identify]` conditions read are used too: the
+/// guard reads them before that call (section 16.11 step 7, decision 47's C4).
+fn open_roles(
+    runnable: &RunnablePlan,
+    dut: &DutProfile,
+    destructive: &dyn Fn(&hbs_plan::Invoke) -> bool,
+) -> Vec<Name> {
+    let plan = runnable.plan();
+    let selected = runnable.selected();
+    let mut run = Vec::new();
+    let mut every = Vec::new();
+    let mut identify = false;
+    let mut runs = |used: &[Use<'_>], run: &mut Vec<Name>| {
+        identify |= used
+            .iter()
+            .any(|used| matches!(used, Use::Invoke(invoke) if destructive(invoke)));
+        run.extend(used.iter().filter_map(Use::role).cloned());
+    };
+    for scope in plan.scopes() {
+        let chosen: Vec<usize> = scope
+            .tests
+            .clone()
+            .filter(|test| selected.contains(test))
+            .collect();
+        let all_skipped = chosen.iter().all(|test| {
+            plan.tests()
+                .get(*test)
+                .is_some_and(|test| test.skip.is_some())
+        });
+        let runs_scope = !chosen.is_empty() && !all_skipped;
+        let mut scope_uses = Vec::new();
+        node_uses(&scope.setup, &mut scope_uses);
+        node_uses(&scope.teardown, &mut scope_uses);
+        if runs_scope {
+            runs(&scope_uses, &mut run);
+        }
+        every.extend(scope_uses.iter().filter_map(Use::role).cloned());
+        for index in scope.tests.clone() {
+            let Some(test) = plan.tests().get(index) else {
+                continue;
+            };
+            let mut test_used = Vec::new();
+            test_uses(test, &mut test_used);
+            if chosen.contains(&index) {
+                runs(&test_used, &mut run);
+            }
+            every.extend(test_used.iter().filter_map(Use::role).cloned());
+        }
+    }
+    if identify {
+        run.extend(
+            dut.identify
+                .iter()
+                .filter_map(|condition| match &condition.left {
+                    Operand::Reading { role, .. } => Some(role.value.clone()),
+                    _ => None,
+                }),
+        );
+    }
+    plan.roles()
+        .iter()
+        .filter(|role| run.contains(&role.role) || !every.contains(&role.role))
+        .map(|role| role.role.clone())
+        .collect()
 }

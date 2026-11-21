@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
-use hbs_engine::EngineError;
+use hbs_engine::{EngineError, UnsupportedCause};
 use hbs_files::InputError;
 use hbs_record::{FoldError, MAX_SCOPE_DEPTH};
 use hbs_run_store::StoreError;
@@ -234,15 +234,27 @@ pub(crate) fn engine(error: &EngineError) -> String {
             "hbs: 내부 결함: 계획의 역할 {}이 선언과 맞지 않는다",
             role.as_str()
         ),
+        EngineError::Unsupported {
+            role,
+            member,
+            cause,
+        } => {
+            let why = match cause {
+                UnsupportedCause::DerivedReading => "이 판의 엔진은 파생 읽기를 읽지 않는다",
+                UnsupportedCause::SafeVerbParams => {
+                    "이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다"
+                }
+            };
+            format!(
+                "hbs: 쓸 수 없음({}.{}: {why})",
+                role.as_str(),
+                member.as_str()
+            )
+        }
         EngineError::UnexpectedInput { detail } => {
             format!("hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: {detail}")
         }
         EngineError::AlreadyFinished => "hbs: 내부 결함: 끝난 엔진에 입력을 넣었다".to_owned(),
-        // The stage stub of contract 29d (`hbs_engine.md` 16.2), the row of `hbs_cli.md`
-        // 8.4. No record path is in it: the engine names no record.
-        EngineError::NotInThisStage => {
-            "hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행".to_owned()
-        }
     }
 }
 
@@ -681,6 +693,22 @@ mod tests {
             "hbs: 내부 결함: 계획의 역할 main이 선언과 맞지 않는다"
         );
         assert_eq!(
+            engine(&EngineError::Unsupported {
+                role: Name::new("main").unwrap(),
+                member: Name::new("off").unwrap(),
+                cause: UnsupportedCause::SafeVerbParams,
+            }),
+            "hbs: 쓸 수 없음(main.off: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)"
+        );
+        assert_eq!(
+            engine(&EngineError::Unsupported {
+                role: Name::new("uart").unwrap(),
+                member: Name::new("number").unwrap(),
+                cause: UnsupportedCause::DerivedReading,
+            }),
+            "hbs: 쓸 수 없음(uart.number: 이 판의 엔진은 파생 읽기를 읽지 않는다)"
+        );
+        assert_eq!(
             engine(&EngineError::UnexpectedInput {
                 detail: "a reply to c3".to_owned()
             }),
@@ -689,10 +717,6 @@ mod tests {
         assert_eq!(
             engine(&EngineError::AlreadyFinished),
             "hbs: 내부 결함: 끝난 엔진에 입력을 넣었다"
-        );
-        assert_eq!(
-            engine(&EngineError::NotInThisStage),
-            "hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행"
         );
         let cases = [
             (FoldError::NoHeader, "기록이 아니다: 머리가 없다"),
