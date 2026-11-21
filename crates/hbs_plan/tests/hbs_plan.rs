@@ -14,7 +14,9 @@
 //! data: the check cases, the error corpus with `boot.messages`, the check profiles and the
 //! stage-2 twins of the stage-1 plans (`checks`). And of package S2-C3 row j0: the tests a
 //! runnable plan carries to the engine and the spellings of the kinds of preflight
-//! (`selection`). And of S2-N9b: `preflight` with every kind of refusal (`preflight`).
+//! (`selection`). And of S2-N9b: `preflight` with every kind of refusal (`preflight`). And of
+//! package S2-AN: the "프로필" column of the checks and the vendor action put off to stage 3
+//! (`profile_column`).
 //!
 //! The record fixtures of contract 19 are checked against the same scripts by the
 //! `hbs_record` tests, so a plan and a record that disagree on a step fail one of the two.
@@ -43,6 +45,8 @@ mod nodes;
 mod plan_texts;
 #[cfg(feature = "fixtures")]
 mod preflight;
+#[cfg(feature = "fixtures")]
+mod profile_column;
 #[cfg(feature = "fixtures")]
 mod properties;
 #[cfg(feature = "fixtures")]

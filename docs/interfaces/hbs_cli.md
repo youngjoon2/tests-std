@@ -1509,7 +1509,7 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 
 - 계약 행의 판에서 엔진은 스트림이 있는 계획에 `NotInThisStage`로 답했다. 그 골격은 S2-N14가 없앴고(`hbs_engine.md` 16.2절), 엔진은 `Subscribe`, `Mark`, `Capture`를 낸다. S2-N16b 행 r2가 `src/session.rs`의 효과 `match`에 그 셋을 21.2절대로 쓰고, 받은 `device.event`를 `Input::Stream`으로 넘긴다(21.9절). 1단계의 세션에는 묶음 B의 메시지가 없다.
 - S2-N16b가 닫는 것: 21.2~21.6절과 11.3절. 부록 C 3.6절의 수용(20.14절). `peer_faults`처럼 재생 상대로: 모르는 구독(`stream_faults`의 일곱째 step `Unknown subscription`, `hbs_wire.md` 20.5절의 7), 알아듣지 못한 항목, 메시지 수준의 모르는 멤버, 모르는 시계의 워터마크, `log`의 상한과 세는 줄, 어댑터의 요청에 `unsupported`, `STREAM_BUDGET`을 넘는 구독(프로세스 없는 시험이나 그 사례의 테스트 파일), 21.3절의 받는 분류, 걸린 교환이 있는 중단 길(21.3절). credit 없는 메시지(`credit_exceeded`)는 이 호스트에서 서지 않으므로(21.3절의 3) 기준이 없다: 행 j1이 `stream_faults`의 그 step을 모르는 구독으로 바꿨다(`hbs_record.md` 16.3절). `stream_faults`의 각본(재생 상대의 대본)과 그 끝(마지막 `sim.advance`에 답이 없고, 호스트는 줄을 더 쓰지 않는다)은 `hbs_wire.md` 20.5절이다.
-- **재생 상대가 아니라 단위 시험으로 덮은 둘**(S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C11). 위 목록의 "메시지 수준의 모르는 멤버"와 "모르는 시계의 워터마크"에는 기준이 없다: `through_raw`를 지닌 기준 기록도, 그런 메시지를 보내는 재생 대본도 없다(`stream_faults`의 셋째 step은 아는 시계 `adapter`다). 결정 40절의 6은 앞의 것을 2단계에서 닿지 않는 한계로 정했다. 그래서 S2-N16b는 그 둘을 프로세스 없는 단위 시험으로 덮었다: `src/intake.rs`의 `a_member_unknown_at_message_level_or_an_unknown_clock_keeps_the_watermark_raw`가 묶음 B `variants.lines`의 33~35, 41줄로 그 메시지의 항목이 모두 원문이고 워터마크가 `LineThrough::Raw`인 것을 본다. 그 워터마크가 `hbs.exe`를 거쳐 기록의 `through_raw`에 이르는 것은 이 크레이트의 어느 시험도 보지 않는다. 재생 상대로 보려면 그런 메시지의 기준 기록과 대본이 먼저 있어야 한다(계약의 일).
+- **재생 상대가 아니라 단위 시험으로 덮은 둘**(S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C11). 위 목록의 "메시지 수준의 모르는 멤버"와 "모르는 시계의 워터마크"에는 기준이 없다: `through_raw`를 지닌 기준 기록도, 그런 메시지를 보내는 재생 대본도 없다(`stream_faults`의 셋째 step은 아는 시계 `adapter`다). 결정 40절의 6은 앞의 것을 2단계에서 닿지 않는 한계로 정했다. 그래서 S2-N16b는 그 둘을 프로세스 없는 단위 시험으로 덮었다: `src/intake.rs`의 `a_member_unknown_at_message_level_or_an_unknown_clock_keeps_the_watermark_raw`가 묶음 B `variants.lines`의 33~35, 41줄로 그 메시지의 항목이 모두 원문이고 워터마크가 `LineThrough::Raw`인 것을 본다. 그 워터마크가 `hbs.exe`를 거쳐 기록의 `through_raw`에 이르는 것은 이 크레이트의 어느 시험도 보지 않는다. 재생 상대로 보려면 그런 메시지의 기준 기록과 대본이 먼저 있어야 한다(계약의 일). 꾸러미 S2-AN이 기준 대화록에서 값을 바꾼 대본으로 그 길을 덮었다(21.13절).
 
 ### 21.8 계획의 글자보다 더 정한 것 (단위 29f)
 
@@ -1622,3 +1622,12 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 - `src/intake.rs`의 단위 시험: 받는 분류, 구독의 credit, `stream_faults_raw.lines`의 원문 항목, 묶음 B `variants.lines`의 33~35줄의 모르는 멤버와 워터마크(21.9절). 항목의 글과 모르는 멤버의 자리는 `hbs_wire`의 `tests/received_events/`가 본다(`hbs_wire.md` 23절).
 - `session::aborted::an_outstanding_exchange_that_is_not_answered_stops_the_safing`(위 2): 일지는 인사, 열기 둘, 붙잡힌 열기뿐이고(`device.safe`, `device.close`, `shutdown` 없음), `err`은 "걸린 요청에 답이 없다" 줄, 저장한 안전 계획의 차례(`ign`, `main`)로 연 채널마다 `알 수 없음`, 그다음 저장 오류다. 잡는 변이: 멈춤 뒤에도 가는 안전화(일지에 `device.safe`), 멈춤의 줄을 쓰지 않거나 다른 줄을 씀, 끝 상태를 말하지 않거나 연 차례로 말함.
 - `tests/streams/lost::the_outstanding_answer_is_awaited_and_the_stored_plan_is_safed_though_the_record_failed`(위 2): 잡는 변이에 버린 교환이 더해졌다(일지에 credit보다 먼저 `device.safe`).
+
+### 21.13 꾸러미 S2-AN이 더한 시험 (2단계 ACC 확인의 G9, 묶음 B의 한계 3)
+
+21.7절 끝이 "어느 시험도 보지 않는다"고 적은 길, 곧 메시지 수준의 모르는 멤버가 있는 `device.event`의 워터마크가 실제 `hbs.exe`를 거쳐 기록의 `through_raw`에 이르는 길을 `tests/streams/watermark`가 재생 상대로 본다. 새 기준 기록과 대화록은 없다: 대본은 `stream_faults`의 기준 대화록에서 시험이 값을 바꾼 것이고, 기대 기록은 기준 기록의 한 줄을 `hbs_wire::record`로 다시 쓴 것이다.
+
+- 대본: 셋째 step(`bus.send` 아래)의 `bus.frame` 메시지 하나(`u2`)에서 워터마크를 9 s로 바꾸고, `params`의 끝에 이 판이 모르는 멤버(이름 `vendor_hint`, 값 `EXAMPLE0001`)를 더한다. 워터마크의 시계는 두 꼴이다: 이 판이 모르는 철자 `sundial`, 그리고 기준 그대로의 `adapter`. 그 밖의 줄은 기준 그대로라 호스트가 쓰는 줄도 대화록의 `> ` 줄 그대로다.
+- 단언(두 꼴 모두): 기록은 기준 기록과 같고 그 메시지의 `event` 줄만 `through` 대신 `through_raw` [9 s, 받은 시계의 글]이다(항목은 모두 원문, 순간은 그대로). 워터마크는 세어지지 않는다: `bus.frame`을 보는 셋째 step의 `expect`(창 [2 s, 3 s])는 판정 불가(관측 공백) 그대로이고 그 `through`는 실행 시계가 닿은 3 s다(9 s가 아니다). 그래서 그 워터마크로 통과하지도 않는다. 모르는 멤버의 이름과 값은 기록 어디에도 없다(`hbs_record.md` 19.4절의 4가 적은 꼴 그대로). 종료 코드, 결과 줄, `hbs:` 줄은 기준의 것이고, 상대가 받은 줄은 대본의 `> ` 줄이다.
+- 잡는 변이: 엔진이 `Raw` 워터마크를 셈(판정 줄의 `through`가 9 s가 된다, 두 꼴 모두), 호스트가 메시지 수준의 모르는 멤버가 있는 메시지의 아는 시계 워터마크를 `Understood`로 넘김(`adapter` 꼴의 기록이 `through`가 된다). 둘 다 넣어 실패를 보고 되돌렸다.
+- 시뮬레이션 실행에서는 엔진이 시뮬레이터가 닿은 시각(`sim.advance`의 답)을 모든 구독의 워터마크로 센다(`hbs_wire.md` 17.2절의 B16 (c), V3). 창은 그 끝에 닿은 뒤에만 판정되므로, 메시지의 워터마크 하나가 판정을 통과로 바꾸는 사례는 이 길에서 서지 않는다. 그래서 "통과하지 않는다"는 그 메시지를 보는 줄이 통과가 아니고 그 워터마크를 지니지 않는다는 단언이다.
