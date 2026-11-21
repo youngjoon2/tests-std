@@ -4,11 +4,13 @@
 
 use std::path::{Path, PathBuf};
 
+use hbs_files::PRODUCT_PACKS;
+
 /// The file name of the simulator host beside `hbs.exe`.
 const SIM_HOST: &str = "hbs-sim.exe";
 
-/// The folder of the std pack beside `hbs.exe`, as path segments.
-const STD_PACK: [&str; 2] = ["packs", "std"];
+/// The folder of the std pack in the product pack place.
+const STD_PACK: &str = "std";
 
 /// The type files `hbs run` loads in stage 1, relative to the std pack, as path segments. A
 /// fixed list until the pack manifest of contracts 23 and 24 replaces it (OD-7,
@@ -28,11 +30,10 @@ impl Install {
     /// (`std::env::current_exe`). The paths are formed, not checked: a missing file is
     /// reported where it is read or launched.
     pub fn beside(executable: &Path) -> Install {
-        let packs = executable.with_file_name(STD_PACK[0]);
-        let mut pack = packs.clone();
-        for segment in &STD_PACK[1..] {
-            pack.push(segment);
-        }
+        // The product pack place is `hbs_files`' (`PRODUCT_PACKS`, the place `app_places`
+        // forms too), so the two executables read one place (package S2-C3 row i3, request 11).
+        let packs = executable.with_file_name(PRODUCT_PACKS);
+        let pack = packs.join(STD_PACK);
         let type_files = STD_TYPE_FILES
             .iter()
             .map(|segments| {
@@ -61,8 +62,8 @@ impl Install {
     }
 
     /// The product pack place beside `hbs.exe`, `<folder>\packs` (design 4, `hbs_cli.md`
-    /// 20.4): the place the loader of stage 2 gives `hbs_files::load_registry`. Formed, not
-    /// looked at.
+    /// 20.4): the place the loader of stage 2 gives `hbs_files::load_registry`, spelled by
+    /// `hbs_files::PRODUCT_PACKS`. Formed, not looked at.
     pub fn packs(&self) -> &Path {
         &self.packs
     }

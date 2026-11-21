@@ -1,8 +1,9 @@
 //! The executable `hbs.exe` (`hbs_cli.md` 2.1): a usage error is its message of 8.1 and the
-//! usage line of 3.1 on stderr, nothing on stdout, exit code 2, and no folder made; an error of
-//! the run ends with the code of the error. One case per row of 8.1 and an argument that is not
-//! Unicode. The slips these catch: a row's words, a missing or changed usage line, another exit
-//! code, output on stdout, and a folder made after a usage error.
+//! usage line of its command (3.1, or 20.3 for `check` and `plan`) on stderr, nothing on
+//! stdout, exit code 2, and no folder made; an error of the run ends with the code of the
+//! error. One case per row of 8.1 and an argument that is not Unicode. The slips these catch: a
+//! row's words, a missing or changed usage line, the usage line of another command, another
+//! exit code, output on stdout, and a folder made after a usage error.
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
@@ -10,6 +11,7 @@ use std::path::Path;
 
 use hbs_testkit::run_bounded;
 
+use crate::check::{CHECK_USAGE, PLAN_USAGE};
 use crate::support::{PROGRAM, case_folder, supervised};
 
 /// The usage line of `hbs_cli.md` 3.1.
@@ -29,13 +31,20 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
     let out_text = out.to_str().unwrap();
     let mut not_unicode = words(&["run", "t.hbt", "--dut"]);
     not_unicode.push(OsString::from_wide(&[0x61, 0xD800]));
-    let cases: Vec<(Vec<OsString>, &str)> = vec![
-        (not_unicode, "hbs: 유니코드가 아닌 인자: a\u{FFFD}"),
+    // The first argument chooses the usage line (20.3): `check` and `plan` theirs, every other
+    // one (none, `run`, a later command, an unknown one) the line of `run`.
+    let cases: Vec<(Vec<OsString>, &str, &str)> = vec![
+        (not_unicode, "hbs: 유니코드가 아닌 인자: a\u{FFFD}", USAGE),
         (
             words(&["go", "--out", out_text]),
             "hbs: 알 수 없는 인자: go",
+            USAGE,
         ),
-        (words(&[]), "hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다"),
+        (
+            words(&[]),
+            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다",
+            USAGE,
+        ),
         (
             words(&[
                 "run",
@@ -46,6 +55,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
                 out_text,
             ]),
             "hbs: 빠진 인자: 테스트 파일",
+            USAGE,
         ),
         (
             words(&[
@@ -57,6 +67,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
                 "--out",
             ]),
             "hbs: 빠진 인자: --out",
+            USAGE,
         ),
         (
             words(&[
@@ -68,28 +79,69 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
                 out_text,
             ]),
             "hbs: 두 번 쓴 인자: --simulated",
+            USAGE,
         ),
         (
             words(&["run", "a.hbt", "b.hbt", "--out", out_text]),
             "hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)",
+            USAGE,
         ),
         (
             words(&["run", "t.hbt", "--bench", "bench.toml", "--out", out_text]),
             "hbs: --bench: 쓸 수 없음(이 단계에 없음)",
+            USAGE,
+        ),
+        (
+            words(&["pack", "t.hbt"]),
+            "hbs: pack: 쓸 수 없음(이 단계에 없음)",
+            USAGE,
         ),
         (
             words(&["check", "t.hbt"]),
-            "hbs: check: 쓸 수 없음(이 단계에 없음)",
+            "hbs: 빠진 인자: --dut",
+            CHECK_USAGE,
+        ),
+        (
+            words(&["check", "--dut", "d.dut.toml"]),
+            "hbs: 빠진 인자: 테스트 파일",
+            CHECK_USAGE,
+        ),
+        (
+            words(&["check", "t.hbt", "--out", out_text]),
+            "hbs: 알 수 없는 인자: --out",
+            CHECK_USAGE,
+        ),
+        (
+            words(&["check", "t.hbt", "--image", "a.elf"]),
+            "hbs: --image: 쓸 수 없음(이 단계에 없음)",
+            CHECK_USAGE,
+        ),
+        (
+            words(&["plan", "a.hbt", "b.hbt", "--dut", "d.dut.toml"]),
+            "hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다",
+            PLAN_USAGE,
+        ),
+        (
+            words(&[
+                "plan",
+                "t.hbt",
+                "--dut",
+                "d.dut.toml",
+                "--dut",
+                "e.dut.toml",
+            ]),
+            "hbs: 두 번 쓴 인자: --dut",
+            PLAN_USAGE,
         ),
     ];
     let hbs = Path::new(env!("CARGO_BIN_EXE_hbs"));
-    for (args, message) in cases {
+    for (args, message, usage) in cases {
         let ran = run_bounded(hbs, &args, &case, b"", PROGRAM);
         assert_eq!(ran.exit_code, Some(2), "{args:?}");
         assert!(ran.stdout.is_empty(), "{args:?}: stdout {:?}", ran.stdout);
         assert_eq!(
             String::from_utf8(ran.stderr).unwrap(),
-            format!("{message}\n{USAGE}\n"),
+            format!("{message}\n{usage}\n"),
             "{args:?}"
         );
         assert!(!out.exists(), "{args:?}: {} was made", out.display());

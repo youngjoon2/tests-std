@@ -1,10 +1,11 @@
-//! The two path rules (`hbs_files.md` 5): `resolve_sibling` and `profile_name_of`, a case per
-//! branch. Paths are compared as written (`as_os_str`), because `Path` equality would hide a
-//! `.` segment.
+//! The path rules (`hbs_files.md` 5 and 32): `resolve_sibling`, `profile_name_of` and
+//! `profile_beside`, a case per branch. Paths are compared as written (`as_os_str`), because
+//! `Path` equality would hide a `.` segment.
 
 use std::path::{Path, PathBuf};
 
-use hbs_files::{InputError, profile_name_of, resolve_sibling};
+use hbs_files::{InputError, profile_beside, profile_name_of, resolve_sibling};
+use hbs_schema::Name;
 
 fn path_form(text: &str) -> InputError {
     InputError::PathForm {
@@ -171,4 +172,35 @@ fn a_file_name_that_is_not_unicode_is_refused() {
     );
     let folder = wide("d#/b.dut.toml", 0xDC00);
     assert_eq!(profile_name_of(&folder), Ok("b".to_owned()));
+}
+
+/// The profile a `duts` line lists, and the one an `extends` names, is `<name>.dut.toml` in the
+/// folder of the profile that names it (`hbs_files.md` 32, plan OD-69 (a)), and its file name
+/// gives that name back. The slips this catches: another suffix or letter case, the name put
+/// beside the old file name instead of in its place, another folder (the folder above, or none
+/// for a profile in a folder), a folder made up for a bare file name.
+#[test]
+fn a_named_profile_is_the_file_of_that_name_beside_the_naming_profile() {
+    let ecu_a = Name::new("ecu_a").unwrap();
+    let cases = [
+        (
+            Path::new(r"C:\프로젝트 폴더\duts\ecu_b.dut.toml"),
+            PathBuf::from(r"C:\프로젝트 폴더\duts\ecu_a.dut.toml"),
+        ),
+        (
+            Path::new("프로젝트 폴더/duts/보드 B.dut.toml"),
+            Path::new("프로젝트 폴더/duts").join("ecu_a.dut.toml"),
+        ),
+        (Path::new("ecu_b.dut.toml"), PathBuf::from("ecu_a.dut.toml")),
+    ];
+    for (profile, expected) in cases {
+        let beside = profile_beside(profile, &ecu_a);
+        assert_eq!(
+            beside.as_os_str(),
+            expected.as_os_str(),
+            "{}",
+            profile.display()
+        );
+        assert_eq!(profile_name_of(&beside), Ok("ecu_a".to_owned()));
+    }
 }

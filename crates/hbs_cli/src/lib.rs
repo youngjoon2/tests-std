@@ -6,9 +6,12 @@
 //! the run folder and its record, drives the engine against `hbs-sim.exe`, reads the record
 //! back and shows its fold, and returns the exit code of that fold. [`fmt`] puts test files
 //! into the standard form of `hbs_script` (`hbs fmt`, contract 50, section 19). [`check`] and
-//! [`plan`] are the stage stubs of the rest of contract 50 (sections 20 and 21: `hbs check`,
-//! `hbs plan`, the selection and the several test files of `hbs run`, the loader of stage 2,
-//! the stream host of unit 29f); S2-N16a and S2-N16b write their bodies. The
+//! [`plan`] are `hbs check` and `hbs plan` of contract 50 (sections 20.5 and 20.6): they load
+//! with the loader of stage 2 (section 20.4), the module `loader`, whose words (20.9) are the
+//! module `load_text`, write the diagnostics and either the tests a check skipped or the plan
+//! text, and start no simulator. The rest of contract 50 (the selection and the several test
+//! files of `hbs run`, `run` on that loader, the stream host of unit 29f, sections 20.7, 20.8
+//! and 21) is S2-N16b's; until then a `run` given a selection is a stage stub. The
 //! user-visible texts (usage, load, decode and store errors, the result lines) are fixed by the
 //! tables of the description document; nothing in the crates below this one prints an error
 //! value to a user.
@@ -22,6 +25,10 @@ mod install;
 mod limits;
 mod link;
 mod load;
+mod load_text;
+mod loader;
+#[cfg(test)]
+mod loader_cases;
 mod output;
 #[cfg(test)]
 mod peer;

@@ -42,6 +42,27 @@ fn the_product_pack_place_is_the_packs_folder_beside_the_executable() {
     );
 }
 
+/// One product pack place for the two executables (package S2-C3 row i3, request 11):
+/// `Install::packs` is the place `hbs_files::app_places` forms beside the same executable, so
+/// `hbs.exe` and `hbstudio.exe` installed side by side read one place. The slip it catches: the
+/// two spellings drifting apart (another folder name, another folder). `app_places` asks
+/// Windows for the app folders as well; nothing is read on disk and nothing is created.
+#[test]
+fn the_product_pack_place_is_the_one_the_app_places_of_hbs_files_form() {
+    for executable in [
+        Path::new(r"C:\설치 폴더\hbs 1\hbs.exe"),
+        Path::new(r"D:\b\hbs.exe"),
+        Path::new("hbs.exe"),
+    ] {
+        assert_eq!(
+            Install::beside(executable).packs(),
+            hbs_files::app_places(executable).product_packs,
+            "{}",
+            executable.display()
+        );
+    }
+}
+
 #[test]
 fn the_layout_follows_the_executable_and_nothing_else() {
     let one = Install::beside(Path::new(r"C:\a\hbs.exe"));

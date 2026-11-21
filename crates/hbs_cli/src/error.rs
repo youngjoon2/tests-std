@@ -73,8 +73,9 @@ pub enum CliError {
     /// simulator is not launched without it, since it would then decode with another unit
     /// table than the one the record header names.
     Units(WireError),
-    /// The stage stub of contract 50 (plan C-1): a command or a request this build does not do
-    /// yet. `what` is its spelling (`check`, `plan`, `--test`, `--tag`). Nothing was read.
+    /// The stage stub of contract 50 (plan C-1): a request this build does not do yet, a
+    /// selection given to `run` until S2-N16b (`hbs_cli.md` 20.11). `what` is its spelling
+    /// (`--test`, `--tag`). Nothing was read.
     NotInThisStage { what: &'static str },
 }
 

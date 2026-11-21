@@ -49,7 +49,9 @@ pub use discover::{
 pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt};
 pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
 pub use import::{ImportRead, read_import};
-pub use input::{InputError, InputFile, profile_name_of, read_input, resolve_sibling};
+pub use input::{
+    InputError, InputFile, profile_beside, profile_name_of, read_input, resolve_sibling,
+};
 pub use kind::{FileKind, kind_of};
 pub use load::load_registry;
 pub use patch::{
