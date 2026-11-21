@@ -20,8 +20,10 @@
 //! the messages the simulator sends on its own (`messages`, 21.3,
 //! 21.5), the exchange a received message left outstanding when it lost the port and a record
 //! that fails after it (`lost`, 21.9 item 13), the order of the safing of a stopped run against
-//! the profile's `safe_order` (`safe_order`, 20.7), and the messages that come while the engine
-//! does not run (`unserved`, 21.9 item 5).
+//! the profile's `safe_order` (`safe_order`, 20.7), the messages that come while the engine
+//! does not run (`unserved`, 21.9 item 5), and a message with an unknown member at message level
+//! whose watermark the record keeps raw and the engine does not count (`watermark`, 21.3 item 5,
+//! package S2-AN).
 //!
 //! The slips these catch: a stream message not handed to the engine, handed after its exchange's
 //! answer, at another instant (now instead of the instant of the `sim.advance` it came under, or
@@ -41,6 +43,7 @@ mod lost;
 mod messages;
 mod safe_order;
 mod unserved;
+mod watermark;
 
 use std::ffi::OsString;
 use std::fs;

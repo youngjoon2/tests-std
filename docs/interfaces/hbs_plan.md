@@ -623,6 +623,12 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 
 S2-N9b가 닫았다(13.5절): 사례마다 `build`(실패 파일은 `.diag`, 통과 파일은 진단 없음과 돌 수 있음), 말뭉치의 `.diag`와 진단의 글(`boot.messages`), 1단계 시나리오 시험을 짝으로 옮겼다. `hbs check`가 쓰는 `boot.messages`의 열 줄은 S2-N16a다.
 
+꾸러미 S2-AN(2단계 ACC 확인의 G2)이 `tests/profile_column/`을 더했다.
+
+- `a_check_of_the_profile_column_stands_with_the_profile_only`: 4.13.2절의 실패 파일마다 프로필로 지으면 `.diag`이고, 프로필 없이 지으면(OD-70 (a)) 그 종류의 진단이 하나도 없거나 `.diag`의 것 그대로다. 진단이 없어지는 검사의 목록이 4.13.1절 "프로필" 칸의 손 상수(표의 차례로 열셋)와 같다. 잡는 변이: 칸의 검사가 프로필 없이 도는 것, 칸 밖의 검사(`stimulus-unconfirmed` 같은)가 프로필 없이 서지 않는 것.
+- `the_rows_marked_for_a_part_stand_without_a_profile_for_the_other_part`: 칸이 일부만 `예`인 두 행의 나머지가 프로필 없이 선다. 타입에 없는 `needs` 그룹(`group-missing` (a)), 타입이 안전 동작을 정하는 쌍(`supply@1`의 `on`)과 `start` 핸들의 `left-held`.
+- `a_vendor_action_line_is_unresolved_and_the_plan_does_not_run`: 4.13.5절의 `vendor-action`이 3단계로 미뤄진 상태(OD-44 (c), 꾸러미 S2-C 결정 56절)를 고정한다. 벤더 동작 줄은 프로필이 있든 없든 `VENDOR.VERB`에 `unresolved` 하나(심각도 `unresolved`, 데이터 없음)이고, 힌트 `vendor-action`은 어디에도 없고, 그 줄은 노드가 없고, 계획은 돌지 않는다. 같은 답을 이미 보던 시험은 `tests/cases`의 `later_forms_are_bound_by_contract_25`(1단계 레지스트리, 다른 오류와 함께)와 `tests/handover`(돌 수 있는지는 보지 않는다)다.
+
 #### 4.13.7 정한 것
 
 행 h2가 계획과 설계의 글자보다 더 정한 열하나는 15절의 표 74~84번(행 h2의 1~11의 차례)으로 옮겼다(꾸러미 S2-C 결정 31절의 4). S2-N9b가 구현하며 정한 것은 15절의 85번부터다.

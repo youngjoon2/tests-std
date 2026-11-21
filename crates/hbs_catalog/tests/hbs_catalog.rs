@@ -6,7 +6,8 @@
 //! and with each other; and the builders of the stage-2 contracts. Contract 24: the widened
 //! surface, the lookups of the safe state, the effect and the stream, the stage-2 std pack's
 //! files against their fixtures and decoded to them, the whole schema of the type file with a
-//! case for every table, reference and kind, and the rules the std types satisfy. Contract 26:
+//! case for every table, reference and kind, the twin rule of 16.9 branch by branch, and the
+//! rules the std types satisfy. Contract 26:
 //! the member commands, the registry of packs and its lookups, `build` from parts step by
 //! step, the group commands, the search table, the strength order and the search properties,
 //! the pin lookups, and the hand-made registry values and parts. Contract 27 row b: the
@@ -74,5 +75,7 @@ mod std_types;
 mod support;
 #[cfg(feature = "fixtures")]
 mod surface;
+#[cfg(feature = "fixtures")]
+mod twin_complete;
 #[cfg(feature = "fixtures")]
 mod type_file;

@@ -971,6 +971,7 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 - 파일 바이트의 SHA-256은 `hbs_files`의 시험이다(`tests/std_pack_files`: `std.txt`의 값, `parse_toml`이 읽는다, `product_place()` 아래 `std`에 같은 바이트가 있다).
 - 18절의 적응: `hbs_plan/tests/safe_forms`, `hbs_engine/tests/fitting`의 새 시험 하나, `hbs_sim/tests/twin_forms`.
 - 계약 변경 S2-C4: `tests/std_types`의 `the_debugger_twin_turns_each_reset_mode_into_its_state`(17.2절의 `reset` 항목과 모드마다의 쌍둥이 규칙 하나, 사건 없음, `reset_mode`를 읽는 읽기 없음). 파일과 fixture가 같다는 것(쌍둥이의 값 포함)은 `tests/std_files`와 `tests/std_decode`가 그대로 본다. `tests/schema`의 `a_twin_reading_reads_a_word_of_its_enumeration_before_a_variable`(16.6절의 열거 필드의 낱말: 쌍둥이 읽기의 `value`와 `fields`). 이 회차가 `value`에서 그 규칙이 빠져 있던 것을 고쳤다(읽기 이름 대신 키 `value`로 필드를 찾았다).
+- 꾸러미 S2-AN(2단계 ACC 확인의 G1): `tests/twin_complete`가 16.9절의 거부를 갈래마다 본다. 손으로 쓴 타입 파일 둘(고정 안전 상태 하나, 프로필이 고르는 위치 셋과 그룹 동작이 있는 것)이 갈래마다 자기 멤버를 지닌다: 안전 동작(고정, 위치마다), 확인 조건이 읽는 읽기(고정, 위치마다), `requires_fresh`의 읽기(둘째 이름, 그룹 동작의 것 포함), `confirmed_by`의 읽기(그룹 동작의 것 포함). 사례는 그 쌍둥이 항목 하나만 지운 파일이고, 진단은 정확히 하나(`twin-incomplete`, `error`, `binding`, 범위는 `twin` 키)이며 타입이 없다. 지우지 않은 두 파일은 진단이 없다. 사례 목록은 손 상수이고, 16.9절의 갈래를 적은 손 상수와 두 파일의 복호한 타입에서 센 항목 목록이 그것을 16.9절에 묶는다: 갈래나 항목이 빠진 목록은 실패한다.
 - 행 g(계약 30): `tests/std_types`의 규칙 검사(16.1, 16.3, 16.9, 16.10절)가 std 타입 여섯과 함께 데모 타입 `demo_fan_v1()`에도 돈다. `tests/std_files`의 표 구조 검사는 함수 하나(`check_type_file`)가 되어 데모 팩의 타입 파일에도 쓰이고, 그때 `title`, `help`, `[unit.<기호>]`도 파일과 견준다(std 파일에는 없다). 데모 팩의 나머지 시험은 `tests/demo_pack`이다([`demo-pack.md`](demo-pack.md) 8절).
 
 ## 20. 구현 꾸러미가 닫을 것 (S2-N6)
