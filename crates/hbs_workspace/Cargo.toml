@@ -29,6 +29,10 @@ hbs_plan.workspace = true
 # which needs the derive macros.
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+# Reading the trust state from the PC-wide store (G plan OD-35, G-25; contract 51's read-only
+# surface, rows d1 and S3-GW2). The `api` rule `machine-store-app` of tools/policy/layers.json
+# keeps this crate off every path of the store (G plan OD-41 (a)) until the lead narrows it.
+hbs_machine_store.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
@@ -42,6 +46,8 @@ hbs_catalog = { workspace = true, features = ["fixtures"] }
 hbs_bench = { workspace = true, features = ["fixtures"] }
 hbs_plan = { workspace = true, features = ["fixtures"] }
 hbs_files = { workspace = true, features = ["fixtures"] }
+# The trust-record writer for a test place (N plan OD-42; S3-GW2).
+hbs_machine_store = { workspace = true, features = ["fixtures"] }
 hbs_testkit.workspace = true
 
 [lints]

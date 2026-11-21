@@ -2127,6 +2127,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_adapter"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_rpc",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_wire",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "hbs_bench"
 version = "0.1.0"
 dependencies = [
@@ -2155,6 +2167,8 @@ dependencies = [
  "hbs_catalog",
  "hbs_engine",
  "hbs_files",
+ "hbs_link",
+ "hbs_machine_store",
  "hbs_plan",
  "hbs_record",
  "hbs_rpc",
@@ -2163,6 +2177,32 @@ dependencies = [
  "hbs_script",
  "hbs_testkit",
  "hbs_text",
+ "hbs_wire",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "hbs_debug"
+version = "0.1.0"
+dependencies = [
+ "hbs_plan",
+ "hbs_schema",
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
+name = "hbs_driver_std"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_adapter",
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_files",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_transport",
  "hbs_wire",
 ]
 
@@ -2182,6 +2222,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_engine_client"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_rpc",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_wire",
+]
+
+[[package]]
 name = "hbs_files"
 version = "0.1.0"
 dependencies = [
@@ -2196,6 +2247,35 @@ dependencies = [
  "sha2",
  "toml_edit 0.22.27",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "hbs_link"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_bench",
+ "hbs_engine",
+ "hbs_plan",
+ "hbs_record",
+ "hbs_rpc",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_wire",
+]
+
+[[package]]
+name = "hbs_machine_store"
+version = "0.1.0"
+dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_files",
+ "hbs_schema",
+ "hbs_testkit",
+ "proptest",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2241,6 +2321,21 @@ dependencies = [
  "hbs_record",
  "hbs_schema",
  "hbs_testkit",
+ "hbs_wire",
+]
+
+[[package]]
+name = "hbs_runs"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "hbs_engine_client",
+ "hbs_record",
+ "hbs_run_store",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_text",
  "hbs_wire",
 ]
 
@@ -2301,6 +2396,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_station"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "hbs_engine_client",
+ "hbs_schema",
+ "hbs_testkit",
+]
+
+[[package]]
 name = "hbs_testkit"
 version = "0.1.0"
 
@@ -2312,6 +2418,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_transport"
+version = "0.1.0"
+dependencies = [
+ "hbs_bench",
+ "hbs_schema",
+ "hbs_testkit",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "hbs_ui"
 version = "0.1.0"
 dependencies = [
@@ -2320,11 +2436,80 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_command"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_plan",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_testkit",
+ "hbs_text",
+ "hbs_ui",
+ "hbs_workspace",
+]
+
+[[package]]
+name = "hbs_view_diagram"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_plan",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_text",
+ "hbs_ui",
+ "hbs_workspace",
+]
+
+[[package]]
 name = "hbs_view_explorer"
 version = "0.1.0"
 dependencies = [
  "gpui",
  "hbs_testkit",
+ "hbs_ui",
+ "hbs_workspace",
+]
+
+[[package]]
+name = "hbs_view_problems"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_text",
+ "hbs_ui",
+ "hbs_workspace",
+]
+
+[[package]]
+name = "hbs_view_results"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_record",
+ "hbs_runs",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_text",
+ "hbs_ui",
+ "hbs_workspace",
+]
+
+[[package]]
+name = "hbs_view_run"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_runs",
+ "hbs_schema",
+ "hbs_station",
+ "hbs_testkit",
+ "hbs_text",
  "hbs_ui",
  "hbs_workspace",
 ]
@@ -2355,6 +2540,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_steps"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_plan",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_testkit",
+ "hbs_text",
+ "hbs_ui",
+ "hbs_workspace",
+]
+
+[[package]]
 name = "hbs_wire"
 version = "0.1.0"
 dependencies = [
@@ -2373,6 +2572,7 @@ dependencies = [
  "hbs_bench",
  "hbs_catalog",
  "hbs_files",
+ "hbs_machine_store",
  "hbs_plan",
  "hbs_schema",
  "hbs_script",
@@ -2389,13 +2589,21 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "hbs_plan",
+ "hbs_runs",
  "hbs_shell",
+ "hbs_station",
  "hbs_testkit",
  "hbs_text",
  "hbs_ui",
+ "hbs_view_command",
+ "hbs_view_diagram",
  "hbs_view_explorer",
+ "hbs_view_problems",
+ "hbs_view_results",
+ "hbs_view_run",
  "hbs_view_settings",
  "hbs_view_source",
+ "hbs_view_steps",
  "hbs_workspace",
 ]
 

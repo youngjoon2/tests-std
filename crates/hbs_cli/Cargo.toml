@@ -23,11 +23,25 @@ hbs_wire.workspace = true
 hbs_files.workspace = true
 hbs_run_store.workspace = true
 futures.workspace = true
+# Stage 3 (N plan 6, S3-C0): the adapter hosting (contract 32b; S3-N4l, S3-N4e) and the PC-wide
+# store (contract 51; S3-N6). No `[features]` in this crate (Step 0 4, S3-C0 item 4).
+hbs_link.workspace = true
+hbs_machine_store.workspace = true
+
+# The console control handler (Win32_System_Console) and keeping the system awake and the
+# power notifications (Win32_System_Power) of the engine host (N plan 6; S3-N4e).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_System_Console", "Win32_System_Power"] }
 
 [dev-dependencies]
 hbs_testkit.workspace = true
 hbs_record = { workspace = true, features = ["fixtures"] }
 hbs_files = { workspace = true, features = ["fixtures"] }
+# The practice session of the gate tests and the store's test-place writers (ADR 0032 C 3,
+# Step 0 3.5; S3-GATE, S3-N6).
+hbs_link = { workspace = true, features = ["fixtures"] }
+hbs_engine = { workspace = true, features = ["fixtures"] }
+hbs_machine_store = { workspace = true, features = ["fixtures"] }
 
 [lints]
 workspace = true

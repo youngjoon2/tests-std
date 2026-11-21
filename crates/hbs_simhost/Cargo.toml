@@ -9,6 +9,14 @@ publish.workspace = true
 name = "hbs-sim"
 path = "src/main.rs"
 
+# Test-only executable (N plan OD-44 (a)): the fault simulator (contracts 24 and 44 widened,
+# S3-C1 d). Tests place it in an install layout under the name `hbs-sim.exe`; it is not part of
+# the product install layout. The full gate builds it with default features like every
+# executable.
+[[bin]]
+name = "hbs-sim-faults"
+path = "src/bin/hbs-sim-faults/main.rs"
+
 [dependencies]
 hbs_text.workspace = true
 hbs_schema.workspace = true

@@ -317,6 +317,12 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   API of `hbs_rpc`: `hbs_rpc::LaunchSpec`, `hbs_rpc::run`, `hbs_rpc::connect`; the server loop stays
   allowed), no `std::net`, no file writes (`std::fs::write`, `OpenOptions`, `File::create`,
   `create_dir*`, `remove_*`, `rename`, `copy`, `hard_link`, `soft_link`, `DirBuilder`, ...).
+- **machine-store-app** (`hbs_workspace`, tests included; G plan OD-41 (a), first step): no path of
+  `hbs_machine_store`. The one-segment path matches every path of the crate by prefix, as in
+  `knowledge`. The edge `hbs_workspace` → `hbs_machine_store` reaches the store's whole surface
+  (permits, device locks, the energize log, trust-record writes) from the GUI process; after
+  contract 51 (S3-C1 g) gives the app its read-only surface, the lead narrows the rule (a policy
+  adjustment) so that it blocks every path outside that surface and the `fixtures` writer.
 - **Clippy, spawn** (type-resolved, every crate except `@spawn`): the root `clippy.toml` has a
   `# BEGIN spawn-ban` ... `# END spawn-ban` block with `disallowed-methods`
   (`std::process::Command::{new, spawn, output, status}`) and `disallowed-types`

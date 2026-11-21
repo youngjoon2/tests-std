@@ -1,0 +1,40 @@
+[package]
+name = "hbs_machine_store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Hand-made test values (src/fixtures/) for the tests of other crates: contract 51's writer of a
+# trust record into a test place (N plan OD-42, S3-C1 g), named by the dev-dependencies of
+# hbs_cli and hbs_workspace. Never a default and never asked for by a normal dependency
+# (tools/README.md, "Fixture paths"). It switches on the fixtures of every normal workspace
+# dependency that has them, because fixture code can name only those and no later row edits
+# this manifest (N plan T-13).
+fixtures = [
+    "hbs_schema/fixtures",
+    "hbs_catalog/fixtures",
+    "hbs_bench/fixtures",
+    "hbs_files/fixtures",
+]
+
+# The PC-wide store (contract 51, S3-C1 g; body S3-N3). No `windows`: the store handles no
+# processes and no OS locks, liveness comes from the host as a value (N plan V-b, decisions 6.2).
+[dependencies]
+hbs_schema.workspace = true
+hbs_catalog.workspace = true
+hbs_bench.workspace = true
+hbs_files.workspace = true
+# The store files are JSON whose shape is this crate's serde structs (N plan OD-40 (a)), which
+# needs the derive macros.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+hbs_testkit.workspace = true
+# Property tests of the store files (part-engine.md 2, "if needed"; S3-C1 g, S3-N3).
+proptest.workspace = true
+
+[lints]
+workspace = true

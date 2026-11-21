@@ -31,6 +31,16 @@ hbs_view_source.workspace = true
 hbs_view_explorer.workspace = true
 hbs_view_settings.workspace = true
 hbs_text.workspace = true
+# Stage 3 (G plan 6.1): the views of assembly part 3 (row b2, S3-G5a) and the models and views
+# of part 4 (row d2, S3-G5b).
+hbs_view_steps.workspace = true
+hbs_view_command.workspace = true
+hbs_view_problems.workspace = true
+hbs_view_diagram.workspace = true
+hbs_station.workspace = true
+hbs_runs.workspace = true
+hbs_view_run.workspace = true
+hbs_view_results.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
@@ -41,6 +51,16 @@ hbs_workspace = { workspace = true, features = ["fixtures"] }
 hbs_shell = { workspace = true, features = ["fixtures"] }
 hbs_view_source = { workspace = true, features = ["fixtures"] }
 hbs_plan = { workspace = true, features = ["fixtures"] }
+# Stage 3 (G plan 6.1): the fixtures of the eight new crates for the assembly tests of parts 3
+# and 4 (rows b2 and d2, S3-G5a, S3-G5b).
+hbs_view_steps = { workspace = true, features = ["fixtures"] }
+hbs_view_command = { workspace = true, features = ["fixtures"] }
+hbs_view_problems = { workspace = true, features = ["fixtures"] }
+hbs_view_diagram = { workspace = true, features = ["fixtures"] }
+hbs_station = { workspace = true, features = ["fixtures"] }
+hbs_runs = { workspace = true, features = ["fixtures"] }
+hbs_view_run = { workspace = true, features = ["fixtures"] }
+hbs_view_results = { workspace = true, features = ["fixtures"] }
 hbs_testkit.workspace = true
 
 [lints]

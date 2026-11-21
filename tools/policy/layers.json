@@ -65,7 +65,7 @@
     "hbs_driver_t32": { "layer": "exe", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_adapter", "hbs_transport"] },
     "hbstudio": { "layer": "exe", "gpui": "all", "deps": ["@pure_data", "@model", "@ui"] },
 
-    "hbs_workspace": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files"] },
+    "hbs_workspace": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_machine_store"] },
     "hbs_station": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_engine_client"] },
     "hbs_runs": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_engine_client", "hbs_run_store"] },
     "hbs_assist": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_agent"] },
@@ -199,10 +199,31 @@
       ],
       "macros": [],
       "idents": []
+    },
+    {
+      "name": "machine-store-app",
+      "about": "G plan OD-41 (a), first step (N plan OD-42 (a-i), G-25): the edge hbs_workspace -> hbs_machine_store reaches the store's whole surface (permits, device locks, the energize log, trust-record writes) from the GUI process. Until contract 51 (S3-C1 g) gives the app its read-only surface and the lead narrows this rule by a policy adjustment (lead.md 10), hbs_workspace, tests included, names no path of the crate: the one-segment path matches every path below it by prefix, as in 'knowledge'.",
+      "appliesTo": ["hbs_workspace"],
+      "except": [],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": ["hbs_machine_store"],
+      "macros": [],
+      "idents": []
     }
   ],
   "testBins": {
     "about": "Crates whose integration tests need executables of other workspace crates: { \"crate\": [\"package with the bin\"] }. The gate builds those bins before the tests.",
-    "map": { "hbs_cli": ["hbs_simhost", "hbs_testkit"] }
+    "map": {
+      "hbs_cli": ["hbs_simhost", "hbs_testkit", "hbs_driver_std"],
+      "hbs_engine_client": ["hbs_cli", "hbs_simhost", "hbs_testkit"],
+      "hbs_link": ["hbs_simhost", "hbs_testkit", "hbs_driver_std"],
+      "hbs_machine_store": ["hbs_testkit"],
+      "hbs_driver_std": ["hbs_testkit"],
+      "hbs_adapter": ["hbs_adapter"],
+      "hbs_station": ["hbs_testkit"],
+      "hbs_runs": ["hbs_testkit"],
+      "hbstudio": ["hbs_cli", "hbs_simhost", "hbs_testkit"]
+    }
   }
 }

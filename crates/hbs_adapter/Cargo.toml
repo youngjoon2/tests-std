@@ -1,0 +1,38 @@
+[package]
+name = "hbs_adapter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The product adapter runtime (contract 34r, S3-C3a c; body S3-N5b). No `fixtures` feature: no
+# other crate's tests name fixtures of this crate (N plan 6).
+
+# Test-only executable (N plan OD-44 (a)): the rig that runs the runtime in an adapter process
+# for this crate's own tests (`testBins` lists this package). It is not part of the product
+# install layout. The full gate builds it with default features like every executable.
+[[bin]]
+name = "hbs-adapter-rig"
+path = "src/bin/hbs-adapter-rig/main.rs"
+
+[dependencies]
+hbs_schema.workspace = true
+hbs_rpc.workspace = true
+hbs_wire.workspace = true
+# block_on for the wait on hbs_rpc futures (docs/architecture/dependencies.md, the block_on
+# exception: the adapter runtime).
+futures = { workspace = true, features = ["executor"] }
+
+# The system-wide monotonic counter that stamps the moment a reply is read (design 7, time;
+# clock `adapter`): QueryPerformanceCounter and QueryPerformanceFrequency (N plan 6).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_System_Performance"] }
+
+[dev-dependencies]
+hbs_testkit.workspace = true
+# The fixtures of the upstream crates above (part-adapter.md 2); hbs_schema is the one of them
+# that has a `fixtures` feature (S3-C3a c, S3-N5b).
+hbs_schema = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true
