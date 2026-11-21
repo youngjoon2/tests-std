@@ -9,7 +9,8 @@
 //! `fixtures/s2/transcripts/`, package S2-C3 row j3, plan W-5, `hbs_cli.md` 20.14): the same
 //! project files, the header of 20.8 (the registry content digest, the packs, the stage-2
 //! supply type) and the open reply of the stage-2 twin. The stage-1 references stay where
-//! they are for the crates that still read them (S2-CX retires them).
+//! they are, as frozen stage-1 references for the crates that still read them (S2-CX deleted
+//! none of them: `fixtures/README.md` addendum 5, S2-C decisions 52).
 //!
 //! The word table below is the table of `hbs_cli.md` 7.2, written again by hand: it is the
 //! expectation the implementation is held to, not the implementation.

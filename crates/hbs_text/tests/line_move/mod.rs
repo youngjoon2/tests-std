@@ -273,9 +273,9 @@ fn a_moved_content_reads_differently_where_it_meets_a_line_feed_or_the_start() {
     assert_eq!(new.text(line.content), Some("b"));
 }
 
-/// The bytes of 4.8 number 4 and the lines of number 6 also where number 8 names no case:
-/// the content of a line ended by CRLF can end with a lone carriage return (`a\r\r\n`), and
-/// where it goes to a place whose ending is a line feed, the two are one CRLF, as in 8 (a).
+/// The bytes of 4.8 number 4 and the lines of number 6 in the second place number 8 (a) names,
+/// with its example: the content of a line ended by CRLF can end with a lone carriage return
+/// (`a\r\r\n`), and where it goes to a place whose ending is a line feed, the two are one CRLF.
 #[test]
 fn a_content_from_a_crlf_line_that_ends_with_a_lone_carriage_return_also_meets_a_line_feed() {
     let (old, new) = moved("a\r\r\nb\n", 0..1, 1);

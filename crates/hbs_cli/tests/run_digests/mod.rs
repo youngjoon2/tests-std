@@ -61,8 +61,9 @@ const RIG_A: &[u8] = include_bytes!("../../../../fixtures/s2/demo/duts/rig_a.dut
 const RIG_A_SIM: &[u8] = include_bytes!("../../../../fixtures/s2/demo/duts/rig_a.sim.toml");
 
 // The type files the simulator gets: the stage-2 std pack, from the fixture of its owner
-// (`hbs_catalog`) and not by the path it is staged at, so that S2-CX moving the pack changes
-// nothing here (`fixtures/README.md`, addendum 1 of the rules), and the demo pack.
+// (`hbs_catalog`) and not by a path in the product place, so the cutover S2-CX, which moved
+// the pack there, changed nothing here (`fixtures/README.md`, addendum 1 of the rules), and the
+// demo pack.
 const SUPPLY: &[u8] = TEXT_STD_SUPPLY.as_bytes();
 const RELAY: &[u8] = TEXT_STD_RELAY.as_bytes();
 const DEBUGGER: &[u8] = TEXT_STD_DEBUGGER.as_bytes();

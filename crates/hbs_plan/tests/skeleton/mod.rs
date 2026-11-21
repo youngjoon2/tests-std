@@ -1,9 +1,10 @@
 //! The skeleton of contract 25 (description document, sections 2, 6, 7, 8 and 11) after the
-//! wave packages S2-N9a and S2-N9b: the stage stub's marker stands in no source file of the
-//! crate (annex A 4.6 item 9); the functions that were stubs answer with their bodies (`build`
-//! without a profile or a file, `build_run`, `close_imports`, `complete`; `preflight` has its
-//! own module, `tests/preflight`); the real bodies of the skeleton (`listed_profiles`,
+//! wave packages S2-N9a and S2-N9b: the functions that were stubs answer with their bodies
+//! (`build` without a profile or a file, `build_run`, `close_imports`, `complete`; `preflight`
+//! has its own module, `tests/preflight`); the real bodies of the skeleton (`listed_profiles`,
 //! `RunnablePlan::with_images`, the kinds and their severities) do what the document says.
+//! That no source file holds the stage stub's marker any more (annex A 4.6 item 9) is the
+//! stage-end gate's check over every `.rs` file (`tools/README.md`), not a test here.
 
 use std::cell::Cell;
 
@@ -458,69 +459,5 @@ fn the_kinds_of_contract_25_have_their_names_and_severities() {
     // The stage-1 kinds keep the severities of section 6.
     for (kind, _) in crate::kind::KINDS {
         assert_eq!(kind.severity(), crate::kind::severity(kind), "{kind:?}");
-    }
-}
-
-/// The source files of the crate: after S2-N9b no file holds the stage stub's marker (section
-/// 11, annex A 4.6 item 9). Every file of `src/` is listed.
-/// Catches: a stub left in a module, a new module the list leaves out (the count of files).
-#[test]
-fn the_stage_stub_stands_in_no_source_file() {
-    const MARKER: &str = "NotInThisStage";
-    let files = [
-        ("lib.rs", include_str!("../../src/lib.rs")),
-        ("action.rs", include_str!("../../src/action.rs")),
-        ("bind.rs", include_str!("../../src/bind.rs")),
-        ("build.rs", include_str!("../../src/build.rs")),
-        ("closure.rs", include_str!("../../src/closure.rs")),
-        ("complete.rs", include_str!("../../src/complete.rs")),
-        ("expand.rs", include_str!("../../src/expand.rs")),
-        ("head.rs", include_str!("../../src/head.rs")),
-        ("input.rs", include_str!("../../src/input.rs")),
-        ("kind.rs", include_str!("../../src/kind.rs")),
-        ("limits.rs", include_str!("../../src/limits.rs")),
-        ("message.rs", include_str!("../../src/message.rs")),
-        ("node.rs", include_str!("../../src/node.rs")),
-        ("observe.rs", include_str!("../../src/observe.rs")),
-        ("plan.rs", include_str!("../../src/plan.rs")),
-        ("preflight.rs", include_str!("../../src/preflight.rs")),
-        ("render.rs", include_str!("../../src/render.rs")),
-        ("roles.rs", include_str!("../../src/roles.rs")),
-        ("sequence.rs", include_str!("../../src/sequence.rs")),
-        ("value.rs", include_str!("../../src/value.rs")),
-        ("fixtures/mod.rs", include_str!("../../src/fixtures/mod.rs")),
-        (
-            "fixtures/checks.rs",
-            include_str!("../../src/fixtures/checks.rs"),
-        ),
-        (
-            "fixtures/completion.rs",
-            include_str!("../../src/fixtures/completion.rs"),
-        ),
-        (
-            "fixtures/forms.rs",
-            include_str!("../../src/fixtures/forms.rs"),
-        ),
-        (
-            "fixtures/parts.rs",
-            include_str!("../../src/fixtures/parts.rs"),
-        ),
-        (
-            "fixtures/scenarios.rs",
-            include_str!("../../src/fixtures/scenarios.rs"),
-        ),
-        (
-            "fixtures/shapes.rs",
-            include_str!("../../src/fixtures/shapes.rs"),
-        ),
-        (
-            "fixtures/stage2.rs",
-            include_str!("../../src/fixtures/stage2.rs"),
-        ),
-    ];
-    // `src/` holds 20 modules and `src/fixtures/` 8 files (`ls`): the list is all of them.
-    assert_eq!(files.len(), 28);
-    for (file, text) in files {
-        assert!(!text.contains(MARKER), "{file}");
     }
 }

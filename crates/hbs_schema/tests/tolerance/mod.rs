@@ -476,8 +476,11 @@ proptest! {
             Ok((low, high)) => {
                 prop_assert_eq!(&low.unit, &center.unit);
                 prop_assert_eq!(&high.unit, &center.unit);
-                prop_assert_ne!(low.compare(&center), Ok(Ordering::Greater));
-                prop_assert_ne!(center.compare(&high), Ok(Ordering::Greater));
+                // The three are in the unit of the centre, so their numbers are ordered there,
+                // where the order is always known; an error of `compare` in the base unit would
+                // not be an order.
+                prop_assert_ne!(low.value.cmp_value(&center.value), Ordering::Greater);
+                prop_assert_ne!(center.value.cmp_value(&high.value), Ordering::Greater);
                 let below = difference(&center.value, &low.value);
                 let above = difference(&high.value, &center.value);
                 prop_assert_eq!(below.cmp_value(&above), Ordering::Equal);

@@ -773,7 +773,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 
 ## 11. 이 단계에 없는 것
 
-단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 시험 `tests/skeleton/`이 `src/`의 모든 파일(`fixtures/checks.rs` 포함)에서 그 표식이 없다는 것을 본다.
+단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 그 표식이 없다는 것은 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 본다(`tools/README.md`). S2-N9b 뒤 `tests/skeleton/`의 시험 하나가 `src/`의 모든 파일(`fixtures/checks.rs` 포함)을 손으로 나열해 같은 것을 보았고, 단계 끝 손질 S2-D3이 그 시험을 지웠다: 표식의 낱말을 글로 적은 그 시험이 단계 끝 gate에 걸리고, gate가 하는 일의 좁은 사본이었다.
 
 정적 검사(4.12절, 4.13절)도 S2-N9b가 채웠다. 아직 열린 것: 편집 영향(OD-37). 코드 명령은 5단계(계약 39)다.
 
@@ -822,7 +822,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 - `tests/plan_texts/`: 2단계 계획 fixture마다 `render`가 `.plan` 파일과 바이트로 같다. 파일의 꼴(첫 줄, LF, 들여쓰기). `plan_every_form()`이 손으로 쓴 글과 같다(노드 종류, 창의 자리, 판정, 값과 값 타입, 역할의 안전, 진단 데이터의 모든 꼴).
 - `tests/stage2_fixtures/`: `runnable_<id>()`가 `into_runnable`의 답이다. 모든 부분의 단계 참조와 원천이 같은 파일의 같은 줄이다. 모든 슬롯이 번호대로이고 어느 부분이 부른다. 파일 범위가 테스트를 차례로 덮는다. 역할이 프로필의 역할이고 레지스트리의 타입이며 위치가 프로필의 낱말이다. `step`과 `call`의 경로(3.2절).
-- `tests/skeleton/`: 단계 골격의 다섯 자리와 그 답, 소스에서 골격 표식이 선 파일, `listed_profiles`, `with_images`, 계약 25의 종류의 철자와 심각도.
+- `tests/skeleton/`: 단계 골격의 다섯 자리와 그 답, 소스에서 골격 표식이 선 파일, `listed_profiles`, `with_images`, 계약 25의 종류의 철자와 심각도. 표식이 선 파일을 보던 시험은 단계 끝 손질 S2-D3이 지웠다(11절).
 - `tests/completion_table/`: 표의 커서와 패치가 글 안에 있고, 후보가 std 팩의 타입 파일과 `ecu_a`가 선언한 것을 선언 차례로 든다.
 - `src/plan.rs`, `src/render.rs`의 단위 시험: 프로필 없는 계획과 다른 파일의 진단의 거절, 주기와 따옴표 글의 글.
 

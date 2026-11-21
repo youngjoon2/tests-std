@@ -1,7 +1,7 @@
 //! The hand table of completion (`fixtures::completion_cases()`, description document,
 //! section 8) against the declarations it was written from: every case's caret and patches lie
 //! in its text, the candidates are in the categories of design 5, and each candidate names
-//! what the staged std pack, the demo pack and the profile `ecu_a` declare, in their declared
+//! what the stage-2 std pack, the demo pack and the profile `ecu_a` declare, in their declared
 //! order. The table is the reference of the wave package: nothing here calls `complete`.
 //! Contract 27 row b: the line-head keywords against the catalogue's table and the places of
 //! `hbs_script.md` 19.1, and the `$name`s after the `$dut.` values.

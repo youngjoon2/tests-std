@@ -25,8 +25,10 @@ pub const ELF_ECU_B: &[u8] = include_bytes!("../../../../fixtures/s2/example/bui
 ///
 /// It is `packs/` of the repository, the product data the product ships (`fixtures/README.md`
 /// rule 1). Until the cutover package S2-CX the stage-2 std pack was staged elsewhere (plan
-/// W-5); a test that needs the product place takes it from here and never writes the path, so
-/// the cutover changed this function and no test of another crate.
+/// W-5); a test that needs the product place takes it from here and never writes the path. So
+/// the cutover changed this function, and in the tests of other crates only path labels: those
+/// of the digest files `std.txt` and `types.txt` in `hbs_catalog`'s `tests/std_files` and
+/// `tests/type_file` (`fixtures/README.md` addendum 1, S2-C decisions 24 item 3 and 52).
 ///
 /// The repository is the folder two levels above this crate's manifest, the folder the tests
 /// of `hbs_cli` find (`crates/hbs_cli/tests/support/mod.rs`): known when the crate is compiled,

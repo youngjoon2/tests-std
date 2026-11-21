@@ -150,6 +150,12 @@ fn a_served_child_s_notifications_between_its_answers_arrive_in_write_order() {
         assert_eq!(notes(&queued(&mut peer.events)), before);
         // Then note 5, the second answer and note 6. The note written
         // between the answers is in Events once the second answer is ready.
+        // Note 6 is written without a hold, so it may be in Events by then
+        // as well: this test takes one event here and does not tell whether
+        // note 6 overtook the second answer. The write order of answers and
+        // notifications is the unit test's in `src/server.rs`
+        // (`notifications_and_answers_are_written_in_call_order_and_refused_after_close_output`;
+        // S2-N2 review F1).
         peer.release.set();
         let reply = answer(&mut peer, second, "the second answer").await;
         assert_eq!(result(&reply), "\"second\"");

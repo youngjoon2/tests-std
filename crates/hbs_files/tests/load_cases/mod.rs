@@ -26,7 +26,10 @@ use hbs_text::ByteRange;
 use crate::registry_load::excerpts_of;
 use crate::support::{make, remove, scratch, write};
 
-/// A type file the std `build` decodes without a finding, in the namespace `acme`.
+/// A type file in the namespace `acme`. It is no finding-free type: `build` reports findings on
+/// it, among them `key-missing` (the level reading has no `poll_period`) and `origin-unknown`
+/// (`readback` is no origin of the product). The tests here look at its bytes, tree and digest
+/// and at the packs `build` makes of the parts, never at the type it decodes.
 const TYPE_FILE: &str = "type = \"acme.x@1\"\nper_channel = false\nsafe = { verb = \"off\", confirm = \"state == off\" }\n\n[verb.off]\neffect = \"de_energize\"\nconfirmed_by = \"state\"\n\n[reading.state]\nclass = \"level\"\nvalues = [\"on\", \"off\"]\norigin = \"readback\"\n\n[twin]\nstate = { state = \"off\" }\n\n[twin.verb.off]\nset = { state = \"off\" }\n\n[twin.reading.state]\nvalue = \"state\"\n";
 
 /// A command file with one group.

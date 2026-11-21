@@ -1122,6 +1122,8 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 | S2-N4b | 22~25절. `FIX_CASES`와 `FMT_CASES`의 쌍. `format`의 멱등과 "같은 스크립트": 생성한 유효 나무를 무작위 공백, 단위, BOM, CRLF로 찍은 글이 표준 표기로 찍은 글과 바이트로 같아지고, 그 글이 같은 나무로 읽히고 다시 패치가 없음. `EditOp`마다 편집 국소성(편집 밖의 줄이 바이트와 id를 지킴)과 편집 뒤 새 진단 없음, 줄 끝 주석이 있는 줄의 `AddArgument`, `for each` 안팎으로 `step`을 옮길 때의 `reindented`와 남는 주석의 `reparented`, 문법이 막는 자리와 깨진 문맥의 거절, BOM과 CRLF가 남음. 생성한 나무의 무작위 편집과 임의 글에서의 panic 없음, 패치가 적용됨. 세 거절 열거의 `NotInThisStage`를 없앴다 | `s2_surface::edits`, `s2_surface::fixes`, `s2_surface::standard`, `properties::trees`, `properties::tools`, `s2_surface`(골격이 없음) |
 | S2-N5 | `hbs fmt`(계약 50의 `fmt` 절). 이 크레이트의 표면만 쓴다 | `hbs_cli` |
 
+단계 끝 손질 S2-D3이 `s2_surface`의 표지 시험 둘을 줄였다. 골격이 없음을 보던 시험(S2-N4b 행의 "골격이 없음")은 지웠다: 단계 골격의 표지는 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 찾고(`tools/README.md`), 그 낱말을 글로 적은 시험이 그 gate에 걸린다. 부분집합 표지가 없음을 보던 시험(S2-N4a 행)은 남고, `Unsupported`(16.3절의 표지 셋)와 종류 `not-supported-yet`을 본다. 넷째 표지 `ScriptKind`의 갈래 이름은 gate의 부분집합 표지와 같아 단계 끝 gate가 이 크레이트에서 거부하므로 시험에 적지 않았다(꾸러미 S2-C 결정 53절).
+
 ## 30. 계획의 글자보다 더 정한 것 (계약 22)
 
 주도 세션의 확인을 받을 읽기다(계획 OD-33의 목록 포함). 바뀌면 말뭉치가 함께 바뀐다.

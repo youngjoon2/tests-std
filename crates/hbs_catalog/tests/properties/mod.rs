@@ -657,7 +657,7 @@ proptest! {
     }
 
     #[test]
-    fn every_edit_of_a_staged_std_tree_keeps_the_properties(
+    fn every_edit_of_a_stage_2_std_tree_keeps_the_properties(
         which in 1usize..7,
         edits in proptest::collection::vec(edit(), 1..5),
     ) {
@@ -671,7 +671,7 @@ proptest! {
 
 /// Every stage-2 std tree, as it is, keeps the properties and is a type.
 #[test]
-fn the_staged_std_trees_keep_the_properties() {
+fn the_stage_2_std_trees_keep_the_properties() {
     for tree in trees() {
         assert!(check(&tree).value.is_some());
     }
@@ -681,7 +681,7 @@ fn the_staged_std_trees_keep_the_properties() {
 /// integer, keeps the properties: no panic, a type exactly without a finding, the findings in
 /// order on ranges of the tree, the same answer twice, the invariants of 16.1 on a type.
 #[test]
-fn removing_or_retyping_any_one_place_of_a_staged_std_tree_keeps_the_properties() {
+fn removing_or_retyping_any_one_place_of_a_stage_2_std_tree_keeps_the_properties() {
     for base in trees().into_iter().skip(1) {
         for path in places(&base) {
             let mut tree = base.clone();

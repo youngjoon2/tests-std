@@ -1,8 +1,8 @@
 //! What `fold` and `exit_code` must give for the stage-2 reference records of contract 29
 //! (`docs/interfaces/hbs_record.md` 16.5): the rules of part B (6.5) applied by hand to each
-//! record, with the readings that 16.5 lists for the scopes. S2-N11 closes
-//! `fold(&events_<id>()) == Ok(result_<id>())`; until then `fold` answers these records with
-//! `NotInThisStage` (6.4).
+//! record, with the readings that 16.5 lists for the scopes. S2-N11 closed
+//! `fold(&events_<id>()) == Ok(result_<id>())`: `tests/stage_two_runs` holds it, with the exit
+//! code, for every record, and the stage stub that answered these records before (6.4) is gone.
 
 use hbs_schema::ScopeSeg::{Call, File, Iter, Step, Test};
 use hbs_schema::fixtures::name;
