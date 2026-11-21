@@ -1,0 +1,167 @@
+//! The four commands of part 2 (`hbstudio.md` 49.21, 49.26 "명령"; S2-CG plan 7.4 item 10,
+//! G-16): each is registered under its title after `COMMANDS`, `COMMANDS` and they are every
+//! command the assembly registers, each is `쓸 수 없음(열린 문서 탭 없음)` without a document
+//! tab, and an assembly without the analysis registers them too.
+
+use gpui::{SharedString, TestAppContext};
+use hbs_shell::{OneLine, SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_DOCUMENT_TAB};
+use hbs_ui::editor::EditorError;
+use hbs_ui::picker::{Picker, PickerEvent};
+use hbs_view_source::fixtures::scenario::{BOOT_PATH, COMPLETE_PATH};
+use hbs_workspace::fixtures::ANALYSIS_TEXT;
+use hbs_workspace::{CheckLayer, NavTarget};
+use hbstudio::fixtures::part1::expected_commands;
+use hbstudio::fixtures::part2::expected_commands_part2;
+use hbstudio::{COMMAND_EDITOR_NEXT_DIAGNOSTIC, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC, NoticeLevel};
+
+use super::{
+    analysis, caret, caret_at, notices, open, palette_query, press, shell, start_scenario,
+};
+use crate::support::{AppHarness, ScratchApp};
+
+/// What `run_command` answers for `id` in the main window.
+fn run(h: &mut AppHarness, id: &str) -> Result<(), ShellError> {
+    let shell = shell(h);
+    h.main_window()
+        .update(|window, cx| shell.update(cx, |shell, cx| shell.run_command(id, window, cx)))
+}
+
+/// Catches a part-2 command that is not registered, is registered under another title, or is
+/// registered for another id; and a registered command that is in neither table (the palette's
+/// list has exactly the two tables and the shell's own four).
+#[gpui::test]
+fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-scenario-commands");
+    let mut h = start_scenario(cx, &scratch, None);
+    // Two document tabs: the shell's `previous tab`, the palette's last row, can run.
+    open(&mut h, &scratch, COMPLETE_PATH, NavTarget::Start);
+    open(&mut h, &scratch, BOOT_PATH, NavTarget::Start);
+    for (id, title) in expected_commands_part2() {
+        let picker = palette_query(&mut h, title);
+        let events = h.record::<Picker, PickerEvent>(&picker);
+        press(&mut h, "enter");
+        let confirmed: Vec<SharedString> = events
+            .take()
+            .into_iter()
+            .filter_map(|event| match event {
+                PickerEvent::Confirmed { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(confirmed, [SharedString::from(id)], "{title}");
+        let mut main = h.main_window();
+        main.draw();
+        main.key("escape");
+    }
+    // The empty query lists every command, the registered ones in their order and then the
+    // shell's four: the active row stops at the last one.
+    let picker = palette_query(&mut h, "");
+    let mut main = h.main_window();
+    let total = expected_commands().len() + expected_commands_part2().len() + SHELL_COMMANDS.len();
+    for _ in 0..total + 3 {
+        main.key("down");
+    }
+    let last = main.update(|_, cx| picker.read(cx).active_index());
+    assert_eq!(last, Some(total - 1), "the palette's rows");
+    main.key("escape");
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches a part-2 command that runs, or is refused without its reason, while no document
+/// tab is active (`ux.md` 4.8).
+#[gpui::test]
+fn the_part2_commands_need_a_document_tab(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-scenario-no-tab");
+    let mut h = start_scenario(cx, &scratch, None);
+    h.main_window().draw();
+    for (id, _) in expected_commands_part2() {
+        assert_eq!(
+            run(&mut h, id),
+            Err(ShellError::Unavailable {
+                id: SharedString::from(id.to_owned()),
+                reason: OneLine::new(UNAVAILABLE_NO_DOCUMENT_TAB).unwrap(),
+            }),
+            "{id}"
+        );
+    }
+    assert_eq!(notices(&h), Vec::new());
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches an assembly without pack places that leaves the part-2 commands out, or whose
+/// `편집기: 완성 보이기` says nothing: the view's notice is a warning in the log (49.21).
+#[gpui::test]
+fn without_the_analysis_the_completion_command_says_why(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-scenario-no-analysis");
+    scratch.write_scenario();
+    let mut h = AppHarness::start(cx, scratch.inputs()).unwrap();
+    h.settle();
+    let root = scratch.project_root().to_path_buf();
+    h.update(|assembly, cx| assembly.open_folder(&root, cx))
+        .unwrap();
+    h.settle();
+    open(&mut h, &scratch, BOOT_PATH, NavTarget::Start);
+    h.main_window().draw();
+    // Each runs: the view answers the completion request with its notice, the widget
+    // refuses a quick fix with no mark under the caret, and the diagnostic keys find no mark.
+    for (id, _) in expected_commands_part2() {
+        assert_eq!(run(&mut h, id), Ok(()), "{id}");
+        h.main_window().draw();
+    }
+    assert_eq!(
+        notices(&h),
+        vec![
+            (
+                NoticeLevel::Warning,
+                "완성: 쓸 수 없음(분석이 이어지지 않음)".to_owned()
+            ),
+            (
+                NoticeLevel::Warning,
+                format!("편집기: 빠른 수정: {}", EditorError::NoFixUnderCaret)
+            ),
+        ]
+    );
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches a diagnostic command that runs the other direction or nothing: over a text with two
+/// marks, `편집기: 다음 진단` goes forward from the caret and `편집기: 이전 진단` back, both
+/// wrapping at the ends (`hbs_ui.md` 28.7).
+#[gpui::test]
+fn the_diagnostic_commands_go_to_the_next_and_the_previous_mark(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-scenario-diagnostics");
+    let mut h = start_scenario(cx, &scratch, None);
+    let relative = "tests/analysis.hbt";
+    scratch.write(&scratch.project_path(relative), ANALYSIS_TEXT.as_bytes());
+    let id = open(&mut h, &scratch, relative, NavTarget::Start);
+    h.main_window().draw();
+    let Some(published) = analysis(&h, id) else {
+        panic!("nothing published");
+    };
+    let mut starts: Vec<usize> = published
+        .findings
+        .iter()
+        .filter(|finding| finding.layer == CheckLayer::Text)
+        .map(|finding| finding.diagnostic.range.start)
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    let [first, .., last] = starts.as_slice() else {
+        panic!("fewer than two marks: {:?}", published.findings);
+    };
+    let (first, last) = (*first, *last);
+    caret_at(&mut h, id, 0);
+    assert_eq!(run(&mut h, COMMAND_EDITOR_NEXT_DIAGNOSTIC), Ok(()));
+    assert_eq!(caret(&h, id), first, "next from the start");
+    assert_eq!(run(&mut h, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC), Ok(()));
+    assert_eq!(caret(&h, id), last, "previous from the first mark wraps");
+    assert_eq!(run(&mut h, COMMAND_EDITOR_NEXT_DIAGNOSTIC), Ok(()));
+    assert_eq!(caret(&h, id), first, "next from the last mark wraps");
+    assert_eq!(notices(&h), Vec::new());
+    drop(h);
+    scratch.finish();
+}

@@ -2,8 +2,10 @@
 //! lines that start the assembly of the library on the platform of the running machine. It has
 //! no console window and reads no command line and no environment variable (ST-4).
 //!
-//! The app folders of the running user come from `hbs_workspace::app_places`, which needs the
-//! path of this executable (plan OD-43). A path that cannot be found, a start that fails and a
+//! The app folders of the running user and the product pack place beside this executable come
+//! from `hbs_workspace::app_places`, which needs the path of this executable (plan OD-43;
+//! `hbstudio.md` 49.20 item 2). The user pack place is not read in stage 2
+//! (`hbs_workspace.md` 27.30 item 2). A path that cannot be found, a start that fails and a
 //! main window that does not open are the only failures no window can show: their text goes to
 //! the standard error stream (a sink when no console is attached) and the exit code is not
 //! zero (49.3 item 4).
@@ -14,6 +16,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use gpui::Entity;
+use hbs_workspace::PackPlaceInputs;
 use hbstudio::{AppInputs, Assembly, AssemblyEvent};
 
 /// The head of the text of an executable whose own path cannot be found (49.3 item 5).
@@ -27,7 +30,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let folders = hbs_workspace::app_places(&executable).folders;
+    let places = hbs_workspace::app_places(&executable);
+    let inputs =
+        AppInputs::new(places.folders).with_pack_places(PackPlaceInputs::new(places.product_packs));
     let failed = Rc::new(Cell::new(false));
     // The assembly lives until the application ends (49.15, the executable's duty).
     let held: Rc<RefCell<Option<Entity<Assembly>>>> = Rc::default();
@@ -35,25 +40,23 @@ fn main() -> ExitCode {
     {
         let failed = Rc::clone(&failed);
         let held = Rc::clone(&held);
-        application.run(
-            move |cx| match Assembly::start(AppInputs::new(folders), cx) {
-                Ok(assembly) => {
-                    cx.subscribe(&assembly, move |_, event, _| {
-                        if let AssemblyEvent::WindowFailed(error) = event {
-                            eprintln!("{error}");
-                            failed.set(true);
-                        }
-                    })
-                    .detach();
-                    *held.borrow_mut() = Some(assembly);
-                }
-                Err(error) => {
-                    eprintln!("{error}");
-                    failed.set(true);
-                    cx.quit();
-                }
-            },
-        );
+        application.run(move |cx| match Assembly::start(inputs, cx) {
+            Ok(assembly) => {
+                cx.subscribe(&assembly, move |_, event, _| {
+                    if let AssemblyEvent::WindowFailed(error) = event {
+                        eprintln!("{error}");
+                        failed.set(true);
+                    }
+                })
+                .detach();
+                *held.borrow_mut() = Some(assembly);
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                failed.set(true);
+                cx.quit();
+            }
+        });
     }
     drop(held);
     if failed.get() {

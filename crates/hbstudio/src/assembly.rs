@@ -6,7 +6,7 @@
 //! title. The parts live in child modules, one file each beside this one:
 //!
 //! - `register` (`assembly_register.rs`): the fixed registrations held until the window
-//!   (panel, status items, commands, menu) and what their factories leave for the assembly.
+//!   (panels, status items, commands, menu) and what their factories leave for the assembly.
 //! - `window` (`assembly_window.rs`): the main window when the UI state answers, the
 //!   session restore, the settings window and the appearance (49.3, 49.9, 49.10, 49.13).
 //! - `tabs` (`assembly_tabs.rs`): documents and their tabs, saves, the changed-on-disk
@@ -42,7 +42,7 @@ use hbs_shell::{RegistrationError, Registry, Shell, TabId};
 use hbs_ui::UiAppearance;
 use hbs_view_explorer::ExplorerView;
 use hbs_view_settings::SettingsView;
-use hbs_view_source::SourceView;
+use hbs_view_source::{OutlineView, SourceServices, SourceView};
 use hbs_workspace::{
     Analysis, AppFolders, DocumentId, Documents, FolderError, NavTarget, Navigator, NavigatorEvent,
     OpenRequest, Project, ProjectError, ProjectState, RECENT_FOLDERS_MAX, Registries, ScanLimits,
@@ -98,8 +98,7 @@ pub enum AssemblyEvent {
 }
 
 /// The model entities of one run, made by `Assembly::start` before the window (49.3). The
-/// fields are private (plan G-14): contract row c2 added `registries()` and `analysis()`
-/// (49.20).
+/// fields are private (plan G-14): part 2 added `registries()` and `analysis()` (49.20).
 #[derive(Clone)]
 pub struct Models {
     documents: Entity<Documents>,
@@ -150,13 +149,13 @@ impl Models {
         &self.ui_state
     }
 
-    /// The registry supply over the inputs' pack places (contract row c2, 49.20); `None` when
-    /// the inputs named none (`AppInputs::with_pack_places`).
+    /// The registry supply over the inputs' pack places (49.20); `None` when the inputs named
+    /// none (`AppInputs::with_pack_places`).
     pub fn registries(&self) -> Option<&Entity<Registries>> {
         self.language.as_ref().map(|language| &language.registries)
     }
 
-    /// The analysis of the open documents (contract row c2, 49.20); `None` exactly when
+    /// The analysis of the open documents (49.20); `None` exactly when
     /// [`Models::registries`] is `None`.
     pub fn analysis(&self) -> Option<&Entity<Analysis>> {
         self.language.as_ref().map(|language| &language.analysis)
@@ -168,6 +167,9 @@ impl Models {
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
     models: Models,
+    /// The source services of the run: the documents, the navigator and, when the models hold
+    /// it, the analysis. Every source view and the outline panel get these (49.23 item 1).
+    services: SourceServices,
     /// The app folders, or why they are not known, as the inputs gave them.
     folders: Result<AppFolders, FolderError>,
     /// The fixed registrations, held from the start until the main window takes them (49.3).
@@ -180,6 +182,8 @@ pub struct Assembly {
     main_window: Option<AnyWindowHandle>,
     main_appearance: Option<Entity<UiAppearance>>,
     explorer: Option<Entity<ExplorerView>>,
+    /// The outline panel's view, when the panel is registered (49.22).
+    outline: Option<Entity<OutlineView>>,
     /// The three status item views, in the order of `STATUS_ITEMS`.
     items: Vec<(Item, Entity<StatusItemView>)>,
     settings_window: Option<AnyWindowHandle>,
@@ -266,20 +270,36 @@ impl Assembly {
             ui_state,
             language,
         };
+        // One set of source services for the run (49.23 item 1): with the analysis when there
+        // is one, else the view of part 1 (49.20 item 3).
+        let plain = SourceServices::new(models.documents.clone(), models.navigator.clone());
+        let services = match models.analysis() {
+            Some(analysis) => plain.with_analysis(analysis.clone()),
+            None => plain,
+        };
         let fixed = Rc::new(Fixed::new().map_err(StartError::Registration)?);
         let parts = Rc::new(WindowParts::new(Look::of(
             &models.settings.read(cx).snapshot(),
         )));
         let mut refused = None;
         let assembly = cx.new(|cx| {
-            let registry = match register::registry(&models, &parts, &fixed, cx.weak_entity()) {
-                Ok(registry) => Some(registry),
-                Err(error) => {
-                    refused = Some(error);
-                    None
-                }
-            };
-            Assembly::new(models.clone(), folders, registry, parts, fixed, cx)
+            let registry =
+                match register::registry(&models, &services, &parts, &fixed, cx.weak_entity()) {
+                    Ok(registry) => Some(registry),
+                    Err(error) => {
+                        refused = Some(error);
+                        None
+                    }
+                };
+            Assembly::new(
+                models.clone(),
+                services,
+                folders,
+                registry,
+                parts,
+                fixed,
+                cx,
+            )
         });
         if let Some(error) = refused {
             return Err(StartError::Registration(error));
@@ -293,6 +313,7 @@ impl Assembly {
     /// a notice from here on (49.3 item 3).
     fn new(
         models: Models,
+        services: SourceServices,
         folders: Result<AppFolders, FolderError>,
         registry: Option<Registry>,
         parts: Rc<WindowParts>,
@@ -332,6 +353,7 @@ impl Assembly {
         ];
         let mut assembly = Assembly {
             models,
+            services,
             folders,
             registry,
             parts,
@@ -340,6 +362,7 @@ impl Assembly {
             main_window: None,
             main_appearance: None,
             explorer: None,
+            outline: None,
             items: Vec::new(),
             settings_window: None,
             settings_view: None,
@@ -391,6 +414,12 @@ impl Assembly {
     /// The explorer panel's view; `None` until the main window opened.
     pub fn explorer(&self) -> Option<Entity<ExplorerView>> {
         self.explorer.clone()
+    }
+
+    /// The outline panel's view; `None` until the main window opened, and always `None` when
+    /// the models hold no analysis: then the panel is not registered (49.22).
+    pub fn outline(&self) -> Option<Entity<OutlineView>> {
+        self.outline.clone()
     }
 
     /// The settings window; `None` while it is not open.

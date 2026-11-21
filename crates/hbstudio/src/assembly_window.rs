@@ -15,6 +15,7 @@ use hbs_shell::{
 use hbs_ui::UiAppearance;
 use hbs_view_explorer::ExplorerEvent;
 use hbs_view_settings::{SettingsServices, SettingsView, SettingsViewEvent};
+use hbs_view_source::OutlineEvent;
 use hbs_workspace::{
     DocumentId, NavTarget, SESSION_TABS_MAX, SessionState, SettingsEvent, UiStateEvent, UiStateLoad,
 };
@@ -140,6 +141,7 @@ impl Assembly {
         self.main_window = Some(handle.into());
         self.main_appearance = self.parts.made_appearance();
         self.explorer = self.parts.explorer.borrow_mut().take();
+        self.outline = self.parts.outline.borrow_mut().take();
         self.items = std::mem::take(&mut *self.parts.items.borrow_mut());
         let mut subscriptions = vec![
             cx.subscribe(&shell, |this, _, event: &TabEvent, cx| {
@@ -169,6 +171,13 @@ impl Assembly {
                     ExplorerEvent::RenderFailed(text) => (NoticeLevel::Error, text),
                 };
                 this.notice(level, text.clone(), cx);
+            }));
+        }
+        // The outline's activation goes to the navigator, whose request the assembly handles
+        // as any other (49.22 item 2); the panel's own event is a notice.
+        if let Some(outline) = &self.outline {
+            subscriptions.push(cx.subscribe(outline, |this, _, event, cx| match event {
+                OutlineEvent::Refused(text) => this.notice(NoticeLevel::Warning, text.clone(), cx),
             }));
         }
         for (item, view) in &self.items {

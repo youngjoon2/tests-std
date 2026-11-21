@@ -1,12 +1,13 @@
-//! What the commands of `COMMANDS` and the entries of `MENU` do (`hbstudio.md` 49.11). A
-//! command runs after the shell's update, in the main window, which it is given; whether it
-//! may run is the registrations' check (`assembly_register.rs`).
+//! What the commands of `COMMANDS` and `COMMANDS_PART2` and the entries of `MENU` do
+//! (`hbstudio.md` 49.11, 49.21). A command runs after the shell's update, in the main window,
+//! which it is given; whether it may run is the registrations' check (`assembly_register.rs`).
 
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, PathPromptOptions, Window};
 use hbs_shell::{CommandContext, FILE_FINDER, SETTINGS_OPEN, ShellError};
 use hbs_ui::editor::EditorAction;
+use hbs_view_source::SourceViewError;
 use hbs_workspace::{NavTarget, SETTINGS_FILE};
 
 use super::tabs::Purpose;
@@ -15,6 +16,10 @@ use crate::commands::{
     COMMAND_CLOSE_WINDOW, COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_NEW_DOCUMENT,
     COMMAND_OPEN_FOLDER, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, COMMANDS,
     UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FOLDER,
+};
+use crate::commands_part2::{
+    COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_NEXT_DIAGNOSTIC, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC,
+    COMMAND_EDITOR_QUICK_FIX, COMMANDS_PART2,
 };
 use crate::notices::NoticeLevel;
 use crate::text::{
@@ -31,12 +36,27 @@ enum Chosen<T> {
     Failed(String),
 }
 
-/// The title of the command `id` (`COMMANDS`); the id itself for an id that is not there.
+/// The title of the command `id` (`COMMANDS`, `COMMANDS_PART2`); the id itself for an id that
+/// is not there.
 pub(super) fn command_title(id: &'static str) -> &'static str {
     COMMANDS
         .iter()
+        .chain(COMMANDS_PART2.iter())
         .find(|(command, _)| *command == id)
         .map_or(id, |(_, title)| title)
+}
+
+/// The level of a notice for the view's refusal of an editor command. Part 1 keeps package
+/// S2-G7's reading (every refusal a failure, `hbstudio.md` 49.19 reading 17). For the four
+/// commands of part 2 a refusal by the widget is the one its key reports as `Rejected`, a
+/// warning (49.8: a refusal the user can act on, such as no fix under the caret); a view whose
+/// document is gone is a failure.
+fn refusal_level(id: &str, error: &SourceViewError) -> NoticeLevel {
+    let part2 = COMMANDS_PART2.iter().any(|(command, _)| *command == id);
+    match error {
+        SourceViewError::Editor(_) if part2 => NoticeLevel::Warning,
+        _ => NoticeLevel::Error,
+    }
 }
 
 impl Assembly {
@@ -70,7 +90,35 @@ impl Assembly {
                 cx,
             ),
             COMMAND_CLOSE_WINDOW => self.close_window(window, cx),
-            // Only the ids of `COMMANDS` are registered.
+            COMMAND_EDITOR_COMPLETIONS => self.editor_action(
+                context,
+                COMMAND_EDITOR_COMPLETIONS,
+                EditorAction::ShowCompletions,
+                window,
+                cx,
+            ),
+            COMMAND_EDITOR_QUICK_FIX => self.editor_action(
+                context,
+                COMMAND_EDITOR_QUICK_FIX,
+                EditorAction::ShowQuickFixes,
+                window,
+                cx,
+            ),
+            COMMAND_EDITOR_NEXT_DIAGNOSTIC => self.editor_action(
+                context,
+                COMMAND_EDITOR_NEXT_DIAGNOSTIC,
+                EditorAction::NextDiagnostic,
+                window,
+                cx,
+            ),
+            COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => self.editor_action(
+                context,
+                COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC,
+                EditorAction::PreviousDiagnostic,
+                window,
+                cx,
+            ),
+            // Only the ids of `COMMANDS` and `COMMANDS_PART2` are registered.
             _ => {}
         }
     }
@@ -205,8 +253,8 @@ impl Assembly {
         self.open(&file, NavTarget::Start, Purpose::SettingsFile, cx);
     }
 
-    /// `편집기: 찾기` and `편집기: 바꾸기`: the active tab's view does what the key does; its
-    /// refusal is a notice (49.11).
+    /// The editor commands (`편집기: 찾기`, `편집기: 바꾸기` and the four of part 2): the active
+    /// tab's view does what the key does; its refusal is a notice (49.11, 49.21).
     fn editor_action(
         &mut self,
         context: &CommandContext,
@@ -225,7 +273,7 @@ impl Assembly {
         };
         if let Err(error) = view.update(cx, |view, cx| view.perform(action, window, cx)) {
             self.notice(
-                NoticeLevel::Error,
+                refusal_level(id, &error),
                 command_failed_text(command_title(id), &error),
                 cx,
             );
