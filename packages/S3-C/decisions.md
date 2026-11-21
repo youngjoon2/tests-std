@@ -149,3 +149,14 @@ S3-C0의 별도 검토(`S3-C0\review.md`, 두 행 `21108c1`, `c0d17f2`)는 PASS,
 - (8) `hbs_files`의 `fixtures`가 `hbs_plan/fixtures`를 켜는 줄은 넣지 않는다. 필요해지면 그 행이 멈추고 보고하고 주도 세션이 정한다(이 꾸러미 뒤로 매니페스트 행이 없는 것의 대가).
 - (9) base의 매니페스트 셋(`hbs_ui`, `hbs_shell`, `hbs_view_source`)의 `[features]` 주석 이름은 그대로 둔다(뜻은 바르고 절 이름만 옛것).
 - 받아들이는 길: S3-C0은 `tools/policy/layers.json`을 고치므로, main의 정책으로 이 꾸러미의 트리를 보는 핵심 gate는 새 계층 줄(`hbs_workspace` → `hbs_machine_store`)을 몰라 실패한다(S2-GD의 거꾸로 꼴). 병합한 뒤의 전체 gate를 받아들임으로 삼는다(S2-CG 결정 33의 뒤 문단과 같은 길).
+
+## 13. S3-CGa(행 a0)의 수락 (2026-11-22)
+
+S3-CGa 행 a0(`0c31199`, gate PASS, 계약 55)을 받아들인다. 고정 키 넷(`f4` 실행 시작, `shift-f5` 정지, `ctrl-shift-f5` 다시 실행, `ctrl-shift-m` 문제 보이기)이 동작하고 키맵은 16줄이다. 하위 보기, 대화 상자 층, `activate_panel`은 골격(`NotInThisStage`)이고 S3-GS가 본문을 쓴다. 탐침 V-3, V-4, V-6이 섰다. 변이 넷이 잡힌다. 요청의 답:
+
+1. `tests/palette/mod.rs`의 `ShellAction` 짜 맞춤 고침을 받는다(계약 48 때와 같은 꼴).
+2. 범위 밖의 낡은 글: `interfaces.md` 185행("열두 줄")은 주도 세션이 고친다. `ux.md` 2.1.1절 128행, 설계 10장의 "참고서의 표" 글머리, 참고서 §1.1의 "인용하는 곳이 없다"는 S3-D(3단계 끝 문서)의 몫이다.
+3. 3단계 키 표에서 가져오지 않는 Zed의 키는 `ux.md` 7.1절 끝의 표(2단계 S2-D3가 둔 자리)에 S3-GS가 적는다.
+4. 읽기 넷을 받는다: 층이 떠 있으면 `set_subview`는 `OverlayOpen`, 활성이 아닌 탭의 `set_subview`는 그 탭을 먼저 활성으로 한다, `activate_panel`은 `UnknownPanel`을 먼저 본다, 대화 상자가 떠 있는 동안 네 키도 아무 일도 하지 않는다.
+5. 보고서의 [출발점]은 소유자 화면 확인표 2차(3단계 끝, ACC-3.14)의 목록에 올린다(S3-END 목록에 적는다).
+6. S3-GS는 `src/subview.rs`의 `#[expect(dead_code)]`를 지우고 표지 자리(`command.rs`, `document_tab.rs`, `shell_tabs.rs`, `shell_subview.rs`, `shell_dialog.rs`, `shell_panel.rs`와 시험 셋)를 채운다. 그 지시서에 적는다.
