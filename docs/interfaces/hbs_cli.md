@@ -451,7 +451,6 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | `Fold(MixedSource { n })` | `hbs: <기록>: 기록이 아니다: 원천이 머리와 다른 줄(n <n>)` |
 | `Fold(Misplaced { n })` | `hbs: <기록>: 기록이 아니다: 자리가 없는 줄(n <n>)` |
 | `Fold(TooDeep { n })` | `hbs: <기록>: 기록이 아니다: 범위가 64겹보다 깊은 줄(n <n>)` (64는 `hbs_record::MAX_SCOPE_DEPTH`, `hbs_record.md` 6.1절) |
-| `Engine(NotInThisStage)` | `hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행` (계약 29d의 단계 골격, `hbs_engine.md` 16.2절. 엔진은 기록을 이름 짓지 않으므로 `<기록>`이 없다) |
 
 - 엔진 오류 뒤에는 8.3절의 끝 줄 `hbs: 기록이 미완이다: <실행 폴더>`를 쓴다. `UnexpectedInput::detail`은 계약이 아니다.
 - 단계 골격의 행(이 절의 `Engine(NotInThisStage)`, `Fold(NotInThisStage)`, 8.3절의 `Store(NotInThisStage)`와 `NotInThisStage`의 `<까닭>`)은 그 골격의 갈래를 없애는 꾸러미(S2-N14, S2-N11, S2-N13, S2-N12)가 그 갈래와 함께 없앤다. 글은 `src/text.rs`의 단위 시험(`the_engine_and_fold_errors_have_the_words_of_8_4`, `the_stage_stubs_of_contract_29_say_not_in_this_stage`, `the_fold_errors_of_contract_29c_name_their_line`)이 본다.

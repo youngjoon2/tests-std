@@ -1,5 +1,5 @@
-//! Contract 29d as package S2-N14 rows r1 and r2 run it (description document, sections 16.2
-//! to 16.14): every node form of contract 25, and the streams of bundle B (subscriptions,
+//! Contract 29d as package S2-N14 runs it (description document, sections 16.2 to 16.15):
+//! every node form of contract 25, and the streams of bundle B (subscriptions,
 //! barriers, watermarks, the lines that observe an event reading), on the twins of the std
 //! pack with the example profile `ecu_a` (`hbs_sim::World` as the port, `hbs_sim.md` 16.14).
 //!
@@ -7,13 +7,16 @@
 //! their text: the plan is built with `hbs_plan::build_run` against the declarations the
 //! engine is then given, the port is the twin port of the harness with hooks for the answers
 //! and the stream messages a case scripts, and the expectation is the record line by line,
-//! each line written short by [`describe`]. The scenarios are the last row of the package.
+//! each line written short by [`describe`]. The scenarios (row r3) run in `scenarios` on the
+//! twins served as the simulator host serves them, and `stream_faults` on the replay of its
+//! transcript, against the reference records.
 
 mod declarations;
 mod forms;
 mod guard;
 mod properties;
 mod runs;
+mod scenarios;
 mod scopes;
 mod streams;
 
@@ -730,7 +733,7 @@ fn barriers_and_stream_messages_nobody_asked_for_are_unexpected_and_change_nothi
 }
 
 /// An open that reports ratings and groups is taken (section 16.1): the guard reads them.
-/// Catches: an engine that still refuses them (the `NotInThisStage` of the stage-2 skeleton).
+/// Catches: an engine that still refuses them (the stage stub of contract row i1).
 #[test]
 fn an_open_that_reports_ratings_or_groups_is_taken() {
     let case = Case::ecu(&["uses supply main\n\ntest Plain\n  expect main.output == off\n"]);

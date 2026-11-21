@@ -11,12 +11,15 @@
 //! first role with a problem is the answer. The values of the arguments and the limits are not
 //! looked at here: the guard holds every call against the profile when it is made.
 //!
-//! The engine walks the plan IR of contract 25 itself: nothing is lowered. Two forms are not run
-//! (`NotInThisStage`, before the fit): a form this version does not know, and an observation of
-//! a derived reading (`console.number`), whose extractor the description document does not
-//! define (section 16.2). An event reading is observed only where the design lets it be: by a
+//! The engine walks the plan IR of contract 25 itself: nothing is lowered. A form this version
+//! does not know (a later variant of one of the non-exhaustive enumerations of contract 25) is
+//! answered before the fit with the error that names no role, `UnexpectedInput` (section 16.2,
+//! plan 9: S1-11 F5). An event reading is observed only where the design lets it be: by a
 //! window's `expect` or `never`, a `let` in a window, a `watch never` (E9, design 6.6); the
-//! planner refuses the other places, and a plan that holds one does not fit.
+//! planner refuses the other places, and a plan that holds one does not fit. A derived reading
+//! (`console.number`) has no field and is computed by an extractor the description document does
+//! not define: the engine has no path for it, and a plan that observes one does not fit at that
+//! role (rule 4 of section 3, section 16.29).
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup};
@@ -73,7 +76,7 @@ enum Use<'p> {
     /// A role a `call` binds to a role parameter of its group.
     Bound(&'p Name),
     /// A form this version does not know (a later variant of a `#[non_exhaustive]` enum of
-    /// contract 25: a node, a source, a test, a value). It names no role (plan 7.4, S1-11 F5).
+    /// contract 25: a node, a source, a test, a value). It names no role (plan 9, S1-11 F5).
     Unknown,
 }
 
@@ -89,12 +92,12 @@ impl Use<'_> {
     }
 }
 
-/// The fit of `plan`. First the stage: `NotInThisStage` for a plan that holds a form this
-/// version does not know or observes a derived reading. Then the fit: `ContextMismatch` for the
-/// role of the first line that observes an event reading where the design does not let it, then
-/// for the first role, in plan order, with a problem, then for the first line, in plan order,
-/// that names a role the plan does not bind, then for the first `[identify]` condition that
-/// does not bind.
+/// The fit of `plan`. First the forms: `UnexpectedInput` for a plan that holds a form this
+/// version does not know (it names no role). Then the fit: `ContextMismatch` for the role of the
+/// first line that observes an event reading where the design does not let it, then for the
+/// first role, in plan order, with a problem (a line that observes a derived reading among
+/// them), then for the first line, in plan order, that names a role the plan does not bind,
+/// then for the first `[identify]` condition that does not bind.
 pub(crate) fn fit(
     runnable: &RunnablePlan,
     registry: &Registry,
@@ -102,12 +105,10 @@ pub(crate) fn fit(
 ) -> Result<Fitted, EngineError> {
     let plan = runnable.plan();
     let uses = uses(plan);
-    let derived = uses.iter().any(|used| match used {
-        Use::Observe(reading) => derived_reading(plan, registry, reading),
-        _ => false,
-    });
-    if derived || uses.iter().any(|used| matches!(used, Use::Unknown)) {
-        return Err(EngineError::NotInThisStage);
+    if uses.iter().any(|used| matches!(used, Use::Unknown)) {
+        return Err(EngineError::UnexpectedInput {
+            detail: "the plan holds a form of contract 25 this engine does not know".to_owned(),
+        });
     }
     if let Some(role) = misplaced_event(plan) {
         return Err(mismatch(role));
@@ -295,7 +296,10 @@ fn invoke_fits(invoke: &hbs_plan::Invoke, kind: &DeviceType, position: Option<&N
 
 /// Rule 4 for an observation: a reading of the type of the plan's class, with the poll period
 /// the plan holds for a level, the field, and arguments that are its parameters. The arguments
-/// of an event reading are its filters (E4): each names the field it narrows.
+/// of an event reading are its filters (E4): each names the field it narrows. A derived reading
+/// (`console.number`, `hbs_catalog.md` 16.4) does not fit: it has no field, and the extractor
+/// that would compute its value is not in the description document, so the engine has no path
+/// for it (section 16.29; it does not invent one).
 fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
     kind.reading(&observed.reading).is_some_and(|reading| {
         let filters = reading.class != ReadingClass::Event
@@ -305,7 +309,8 @@ fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
                     .iter()
                     .any(|param| param.name == *name && param.filter.is_some())
             });
-        reading.class == observed.class
+        reading.derived.is_none()
+            && reading.class == observed.class
             && (reading.class != ReadingClass::Level || reading.poll_period == observed.poll_period)
             && reading
                 .fields
@@ -314,18 +319,6 @@ fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
             && args_fit(&observed.args, &reading.params)
             && filters
     })
-}
-
-/// Whether `observed` reads a derived reading of its role's type (`hbs_catalog.md` 16.4: the
-/// engine computes it from an event reading with an extractor). A role or a reading the
-/// registry does not hold is the fit's to name.
-fn derived_reading(plan: &Plan, registry: &Registry, observed: &ObservedReading) -> bool {
-    plan.roles()
-        .iter()
-        .find(|role| role.role == observed.role)
-        .and_then(|role| registry.types().iter().find(|kind| kind.id == role.type_id))
-        .and_then(|kind| kind.reading(&observed.reading))
-        .is_some_and(|reading| reading.derived.is_some())
 }
 
 /// The role an observation names when it reads an event reading.

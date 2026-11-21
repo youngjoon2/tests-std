@@ -5,7 +5,7 @@
 - 크레이트: `hbs_engine`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`과, 허가된 예외로 `hbs_record`에 의존한다(엔진이 기록 줄을 `hbs_record::EventBody`로 낸다. 호스트에 사본 모델이 없다). 시험에서만 `proptest`와 `hbs_sim`을 쓴다. `hbs_sim`은 일반 의존이 될 수 없다: 엔진은 쌍둥이를 모른다.
 - 하는 일: 돌 수 있는 계획 하나를 한 실행으로 돈다. 호스트가 넣는 입력(`Input`)마다 호스트가 할 일(`Effect`)을 순서대로 돌려주는 상태 기계다(OD-1). 모든 장비 호출을 가드에 통과시키고, 창 안의 판정 줄을 표본으로 판정하고, 끝에서 연 역할을 안전화하고, 기록의 줄을 낸다.
 - 하지 않는 일: IO, 시계, 스레드가 없다. 시간은 입력의 `now`와 `at`으로만 안다. 프로토콜과 필드 이름을 모른다(`hbs_wire`). 파일을 읽지 않고 다이제스트를 계산하지 않는다. 기록의 번호와 원천을 매기지 않는다(`hbs_run_store`). 결과와 종료 코드를 접지 않는다(`hbs_record::fold`). 응답을 해석하지 않는다: 알아듣지 못한 응답은 호스트가 이미 `Unknown(NotUnderstood)`로 바꿔 넘긴다.
-- 상태: 계약 21의 표면은 구현되었다(구현 꾸러미 S1-11, ACC-1.5. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~7절대로 동작한다. 계약 29의 단위 29d(꾸러미 S2-C3 행 i1)가 16절에서 표면과 동작을 넓혔다. 구현 꾸러미 S2-N14가 그 동작을 세 행으로 채운다. 행 r1(노드와 범위)이 계획을 1단계 모양으로 낮추던 길을 없앴다: 엔진은 계약 25의 계획 IR을 그대로 걷는다(`src/walk.rs`). 행 r2(스트림)가 묶음 B의 입력과 효과(구독, 장벽, 스트림 메시지, 잡기), 워터마크, 사건 읽기를 관찰하는 줄을 채웠다(`src/stream.rs`, 16.27절). 남은 `EngineError::NotInThisStage`는 16.2절의 둘이다. 마지막 행이 시나리오를 닫고 그 갈래를 정한다.
+- 상태: 계약 21의 표면은 구현되었다(구현 꾸러미 S1-11, ACC-1.5. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~7절대로 동작한다. 계약 29의 단위 29d(꾸러미 S2-C3 행 i1)가 16절에서 표면과 동작을 넓혔다. 구현 꾸러미 S2-N14가 그 동작을 세 행으로 채운다. 행 r1(노드와 범위)이 계획을 1단계 모양으로 낮추던 길을 없앴다: 엔진은 계약 25의 계획 IR을 그대로 걷는다(`src/walk.rs`). 행 r2(스트림)가 묶음 B의 입력과 효과(구독, 장벽, 스트림 메시지, 잡기), 워터마크, 사건 읽기를 관찰하는 줄을 채웠다(`src/stream.rs`, 16.27절). 행 r3(시나리오와 마무리)이 시나리오 일곱을 기준 기록에 대어 닫고(`tests/stage_two/scenarios.rs`, 16.15절), `EngineError::NotInThisStage`를 없앴다(16.2절, 16.29절). 이 크레이트에 단계 골격은 없다.
 
 ## 1. 근거
 
@@ -40,8 +40,7 @@
 impl RunTarget { pub fn source(&self) -> Source; pub fn clock(&self) -> ClockName; }
 pub struct RunConfig { pub target: RunTarget, pub call_deadline_ms: u64 }             // + Copy
 
-pub enum EngineError { ContextMismatch { role: Name }, UnexpectedInput { detail: String }, AlreadyFinished,
-    NotInThisStage }                                                                   // 29d
+pub enum EngineError { ContextMismatch { role: Name }, UnexpectedInput { detail: String }, AlreadyFinished }
 pub struct Engine { /* 비공개 */ }                                                     // Debug만
 impl Engine {
     pub fn new(plan: RunnablePlan, registry: Arc<Registry>, dut: Arc<DutProfile>, config: RunConfig) -> Result<Engine, EngineError>;
@@ -132,7 +131,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 5. 동작 노드(`Invoke`)의 인자 이름이 그 동작의 선언(`Verb::params`)과 맞는다: 선언에 없는 이름이 없고, 선언의 필수 인자(`Param::required`)가 모두 있다. 문제가 있으면 `ContextMismatch { role }`(그 노드의 역할)이다.
 
 - 계획의 역할을 모두 본 뒤, 계획이 묶지 않은 역할을 부르는 노드가 있으면 계획 순서로 첫 그런 노드의 역할이 `role`이다.
-- `new`는 계획을 낮추지 않는다(꾸러미 S2-N14 행 r1): `src/fit.rs`가 계약 25의 계획 IR을 그대로 선언에 대 보고, 실행이 그 노드를 걷는다. 위 1~5번은 계약 25의 모든 꼴에 선다: 역할의 안전 상태는 프로필의 역할이 쓴 위치(`hbs_bench::Role::safe`)에 대한 타입의 안전 상태(`DeviceType::safe_for`)이고, 계획의 위치가 그 위치와 같아야 한다. 동작은 그 역할에 대해 쪽을 알아야 하고(`effect_of`가 `Some`, 16.11절의 1), 관측과 `let`과 `wait until`의 읽기는 계획이 든 등급과 폴 주기와 필드와 인자(읽기의 매개변수)로, `start`의 스트림은 타입의 스트림과 그 매개변수로 맞는다. 계획에 `destructive` 호출이 있으면 `[identify]`의 조건을 묶는다(16.11절의 "조건의 묶음"). 사건 읽기의 인자는 거르개이고 저마다 좁히는 필드를 이름 붙여야 한다(`Param::filter`, E4). 맞춤 앞에, 이 판이 모르는 꼴(계약 25 뒤의 `#[non_exhaustive]` 갈래)이나 파생 읽기(`console.number`)의 관찰이 든 계획은 `Err(EngineError::NotInThisStage)`다(16.2절). 역할을 대지 않는다. 이것이 꾸러미 S1-11 수정 전달의 F5 보류(어느 역할을 댈지)를 닫는다(꾸러미 S2-C 계획 9절). 그다음, 설계가 사건 읽기를 두지 않는 자리(창 밖 `expect`, `wait until`, 창 밖 `let`, 창 안의 `always`와 `for D`, `watch always`)에서 사건 읽기를 관찰하는 계획은 그 줄의 역할로 `ContextMismatch`다(E9, 설계 6.6절. 엔진에는 그 길이 없다, 16.27절의 16).
+- `new`는 계획을 낮추지 않는다(꾸러미 S2-N14 행 r1): `src/fit.rs`가 계약 25의 계획 IR을 그대로 선언에 대 보고, 실행이 그 노드를 걷는다. 위 1~5번은 계약 25의 모든 꼴에 선다: 역할의 안전 상태는 프로필의 역할이 쓴 위치(`hbs_bench::Role::safe`)에 대한 타입의 안전 상태(`DeviceType::safe_for`)이고, 계획의 위치가 그 위치와 같아야 한다. 동작은 그 역할에 대해 쪽을 알아야 하고(`effect_of`가 `Some`, 16.11절의 1), 관측과 `let`과 `wait until`의 읽기는 계획이 든 등급과 폴 주기와 필드와 인자(읽기의 매개변수)로, `start`의 스트림은 타입의 스트림과 그 매개변수로 맞는다. 계획에 `destructive` 호출이 있으면 `[identify]`의 조건을 묶는다(16.11절의 "조건의 묶음"). 사건 읽기의 인자는 거르개이고 저마다 좁히는 필드를 이름 붙여야 한다(`Param::filter`, E4). 맞춤 앞에, 이 판이 모르는 꼴(계약 25 뒤의 `#[non_exhaustive]` 갈래)이 든 계획은 역할을 대지 않는 오류 `Err(EngineError::UnexpectedInput { detail })`다(16.2절). 이것이 꾸러미 S1-11 수정 전달의 F5 보류(어느 역할을 댈지)를 닫는다(꾸러미 S2-C 계획 9절: "the wildcard arm answers an error variant without a role"). 파생 읽기(`console.number`)를 관찰하는 계획은 4번에서 그 줄의 역할로 `ContextMismatch`다: 파생 읽기에는 필드가 없고(`hbs_catalog.md` 16.5절) 그 값을 셈할 추출기의 글이 이 문서에 없어 엔진에 그 길이 없다(16.29절의 2). 그다음, 설계가 사건 읽기를 두지 않는 자리(창 밖 `expect`, `wait until`, 창 밖 `let`, 창 안의 `always`와 `for D`, `watch always`)에서 사건 읽기를 관찰하는 계획은 그 줄의 역할로 `ContextMismatch`다(E9, 설계 6.6절. 엔진에는 그 길이 없다, 16.27절의 16).
 - 이 점검으로 가드와 판정 규칙의 찾기는 실패하지 않는다. 계획이 틀렸거나 계획기를 돌아 지은 계획이어도, 장비 호출의 점검은 계획이 아니라 선언에서 온다(6절). 안전 동작, 확인 읽기, 폴 주기도 선언과 다른 계획으로는 바꿀 수 없다.
 - 가드는 선언이 기술하지 않는 호출을 지나보내지 않는다(계획 2.3절). 선언에 없는 인자를 단 호출과 필수 인자가 빠진 호출은 장비 쪽의 판단에 맡기지 않고 엔진이 생기기 전에 거부한다(5번). 계획기는 같은 것을 `arg-unknown`과 `arg-missing`으로 거부하므로, 이 점검에 걸리는 계획은 계획을 지은 선언과 엔진에 준 선언이 다른 것뿐이다.
 - `new`는 인자의 값을 보지 않는다. 한계가 붙은 인자의 값은 호출마다 가드가 본다(6.1절). 1단계 `supply@1`의 인자는 모두 한계가 붙어 있다.
@@ -499,7 +498,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 | 26 | 하한 미만 노트는 묶음에 `min`과 `min_origin`이 둘 다 있을 때만 쓴다(6.1절) | 6.1절의 표는 `min_origin`이 있다고 보았다. 복호한 프로필에서는 닿지 않으므로 지금대로 둔다. 검토의 계약 문제 3 |
 | 27 | 문맥마다 멈추는 때: 본문의 창에서 실패가 멈춤을 기다리는 동안 같은 순간의 읽기가 오류를 내면 그 자리에서 멈추고 이유는 먼저 온 실패를 따른다. `setup`의 창에서는 실패와 판정 불가가 그 순간의 읽기를 마친 뒤 멈춘다. 창 밖 `expect`는 멈출 판정이면 곧바로 멈춘다. `teardown`의 창에서 오류는 그 줄만의 것이다(5.5절) | 계획 2.3절과 이 표의 7, 8은 이 겹침을 말하지 않았다. S1-11 보고의 "계약과 다른 점" 9, 검토 F2 |
 | 28 | 동작의 `Done` 답에 값이 있어도 줄에 쓰지 않는다. 테스트가 없는 계획의 `Started`도 4.4절의 역할 규칙으로 본다(5.1절, 5.2절) | 정하지 않았다. S1-11 보고의 "계약과 다른 점" 10 |
-| 29 | 1단계에 없는 노드 갈래가 든 계획은 `ContextMismatch`이고, 그 `role`은 계획의 첫 역할(없으면 프로필의 이름)이다(3절). 어느 역할을 댈지는 계약 25가 정한다. **계약 29d가 바꿨다:** 그런 계획은 `NotInThisStage`이고 역할을 대지 않는다(16.2절) | 3절은 정하지 않았다. 1단계 계획 IR로는 닿지 않는다. 검토의 계약 문제 4, F5 보류. 꾸러미 S2-C 계획 2절의 1과 9절, 결정 29절의 1 |
+| 29 | 1단계에 없는 노드 갈래가 든 계획은 `ContextMismatch`이고, 그 `role`은 계획의 첫 역할(없으면 프로필의 이름)이다(3절). 어느 역할을 댈지는 계약 25가 정한다. **계약 29d가 바꿨다:** 그런 계획은 `NotInThisStage`이고 역할을 대지 않는다. **꾸러미 S2-N14 행 r3이 그 갈래를 없앴다:** 역할을 대지 않는 `UnexpectedInput`이다(16.2절, 16.29절의 1) | 3절은 정하지 않았다. 1단계 계획 IR로는 닿지 않는다. 검토의 계약 문제 4, F5 보류. 꾸러미 S2-C 계획 2절의 1과 9절, 결정 29절의 1 |
 
 ## 16. 계약 29d: 엔진 경계의 넓힘 (꾸러미 S2-C3 행 i1)
 
@@ -530,18 +529,18 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 - `StreamRef`는 `hbs_record`의 것이다. 부록 C의 `StreamId`는 없다: 엔진과 기록의 스트림 이름은 하나다(계획 2절의 13). `StreamBatch::through`의 `LineThrough`도 그렇다: 엔진이 받는 워터마크와 기록이 지니는 워터마크는 한 타입이다(수정 회차).
 - 파생: 새 구조체와 `ItemIn`은 `Clone, Debug, PartialEq, Eq`. `Effect`는 그대로 `Debug, PartialEq, Eq`다.
 - `Engine::new`, `Engine::handle`, `RunConfig`(`Copy`)의 모양은 그대로다. 여러 시험 파일의 실행도 `Engine::new` 하나가 받는 계획 하나다(`hbs_plan::build_run`, OD-66 (a)). `RunnablePlan::images`와 `RunnablePlan::selected`(행 j0)는 계약 25가 더했다(`hbs_plan.md` 6절). `roles_to_open`(행 j0)은 실행이 여는 역할이다(16.9절). 어느 물결 꾸러미도 이 표면을 더하지 않는다(계획 계약 29의 가드 5).
-- W-3(모양이 바뀐 것): `OpenedRole`의 두 필드와 `EngineError`의 갈래 하나다. `EngineError`는 `#[non_exhaustive]`가 아니다(C-5). 하류에서 맞춘 곳은 16.21절이다.
+- W-3(모양이 바뀐 것): `OpenedRole`의 두 필드와 `EngineError`의 갈래 하나다. `EngineError`는 `#[non_exhaustive]`가 아니다(C-5). 하류에서 맞춘 곳은 16.21절이다. 그 갈래(`NotInThisStage`)는 꾸러미 S2-N14 행 r3이 없앴다(16.2절).
 
-### 16.2 이 단계의 골격 (꾸러미 S2-N14 행 r2 뒤)
+### 16.2 이 단계의 골격 (꾸러미 S2-N14 뒤: 없다)
 
-계약 행 i1이 둔 골격(엔진이 계획을 1단계 모양으로 낮추고, 그 밖의 꼴, 모든 테스트가 아닌 선택, 이 엔진이 빠뜨릴 선언, 정격이나 그룹을 알린 열기, 묶음 B의 입력이 `NotInThisStage`)은 구현 꾸러미 S2-N14 행 r1과 r2가 없앴다. 그 목록과 차례는 16.22~16.24절의 표가 기록으로 지닌다. 행 r1은 노드와 범위를, 행 r2는 묶음 B의 입력 셋(`Subscribed`, `Marked`, `Stream`)과 효과 셋(`Subscribe`, `Mark`, `Capture`), 장벽과 워터마크, 사건 읽기의 관찰(창의 `expect`와 `never`, 창 안 `let`, `watch never`)을 본문으로 바꿨다(16.27절). 남은 `NotInThisStage`는 아래 둘이 전부이고, 둘 다 맞춤보다 먼저이며 역할을 대지 않는다.
+계약 행 i1이 둔 골격(엔진이 계획을 1단계 모양으로 낮추고, 그 밖의 꼴, 모든 테스트가 아닌 선택, 이 엔진이 빠뜨릴 선언, 정격이나 그룹을 알린 열기, 묶음 B의 입력이 `NotInThisStage`)은 구현 꾸러미 S2-N14가 세 행으로 없앴다. 그 목록과 차례는 16.22~16.24절의 표가 기록으로 지닌다. 행 r1은 노드와 범위를, 행 r2는 묶음 B의 입력 셋(`Subscribed`, `Marked`, `Stream`)과 효과 셋(`Subscribe`, `Mark`, `Capture`), 장벽과 워터마크, 사건 읽기의 관찰(창의 `expect`와 `never`, 창 안 `let`, `watch never`)을 본문으로 바꿨다(16.27절). 행 r2 뒤에 남았던 둘은 행 r3이 아래의 답으로 바꾸고 갈래 `EngineError::NotInThisStage`를 없앴다(16.29절). 둘 다 맞춤의 답이고 엔진은 생기지 않는다.
 
-1. **이 판이 모르는 꼴.** 계약 25의 `#[non_exhaustive]` 열거(`PlanNodeKind`, `ObservedSource`, `PlanTestExpr`, `PlanValue`)에 뒤에 더해질 갈래가 든 계획(계획 7.4절의 S1-11 F5 행: 알 수 없는 노드 꼴은 역할 없는 오류 갈래). 오늘의 계획기로는 지을 수 없다. 갈래가 없어진 뒤의 답은 마지막 행이 정한다(16.26절의 요청 4).
-2. **파생 읽기의 관찰.** 엔진이 사건 읽기에서 계산하는 읽기(`Reading::derived`, std의 `console.number`)를 관찰하는 계획. 추출기 `number`의 입력(`pattern`, `unit`)과 패턴의 문법은 "엔진의 것"(`hbs_catalog.md` 16.4절)인데 이 문서에 없다. 엔진은 그것을 지어내지 않는다(16.28절의 요청 1).
+1. **이 판이 모르는 꼴.** 계약 25의 `#[non_exhaustive]` 열거(`PlanNodeKind`, `ObservedSource`, `PlanTestExpr`, `PlanValue`)에 뒤에 더해질 갈래가 든 계획은 맞춤 앞에 `UnexpectedInput { detail }`이다. 역할을 대지 않는다(꾸러미 S2-C 계획 9절의 S1-11 F5 행: "the wildcard arm answers an error variant without a role"). 역할 없는 갈래는 `UnexpectedInput`과 `AlreadyFinished`뿐이고, 끝나지 않은 엔진의 답은 앞의 것이다. 오늘의 계획기로는 지을 수 없는 계획이므로 호출자의 결함이다(`hbs_cli.md` 8.4절의 "내부 결함"). 그 갈래는 다른 크레이트의 열거에 대한 와일드카드 갈래라 시험으로 닿지 않는다.
+2. **파생 읽기의 관찰.** 엔진이 사건 읽기에서 계산하는 읽기(`Reading::derived`, std의 `console.number`)를 관찰하는 계획은 3절 4번에서 그 줄의 역할로 `ContextMismatch`다. 파생 읽기에는 필드가 없고(`hbs_catalog.md` 16.5절) 추출기 `number`의 입력(`pattern`, `unit`)과 패턴의 문법은 "엔진의 것"(`hbs_catalog.md` 16.4절)인데 이 문서에 없다. 엔진은 그것을 지어내지 않는다. 선언이 그런 읽기에 필드를 달아도(복호기가 내지 않는 손 지은 타입) 맞지 않는다. 사건 읽기를 두지 않는 자리의 관찰(E9)과 같은 답이다(16.30절의 요청 1).
 
 - 오류는 4.4절대로 엔진을 바꾸지 않는다.
-- **진짜.** 계약 25의 그 밖의 모든 꼴, 16.3~16.14절, 16.11절의 가드 전부, 16.2절의 3에 있던 선언은 진짜다. 1~15절도 그대로 선다: 1단계, 1부, 2부의 시험은 바뀌지 않고 통과한다(W-1).
-- **`ContextMismatch`로 남던 계약 24의 꼴**(`SafeDecl::ByRole`, `SafeDecl::None`, `EffectDecl::BySafeSide`)은 이제 3절대로 역할의 위치로 맞춘다. 행 d2의 시험(`tests/fitting/`)은 그 새 답으로 옮겼다(16.19절).
+- **진짜.** 계약 25의 모든 꼴, 16.3~16.14절, 16.11절의 가드 전부, 16.2절의 3에 있던 선언은 진짜다. 1~15절도 그대로 선다: 1단계, 1부, 2부의 시험은 바뀌지 않고 통과한다(W-1).
+- **`ContextMismatch`로 남던 계약 24의 꼴**(`SafeDecl::ByRole`, `SafeDecl::None`, `EffectDecl::BySafeSide`)은 3절대로 역할의 위치로 맞춘다. 행 d2의 시험(`tests/fitting/`)은 그 새 답으로 옮겼다(16.19절).
 - **시험.** `tests/stage_two/`(16.19절).
 
 ### 16.3 구동 (부록 C 3.4.2절)
@@ -738,7 +737,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `position_sends_nothing` | 위치가 아무것도 보내지 않는 역할 | 항목 없는 안전 계획, `Safe`와 확인 읽기와 `end_state`가 없다(OD-64 (a)) |
 
 - 속성: `Stream` 입력을 효과 사이에 아무렇게나 끼워 넣어도, 사건 `never` 줄은 워터마크가 `je`에 닿고 빈틈이 없을 때만 통과다(부록 C 3.4.4절의 끝).
-- 시나리오: 실제 시뮬레이터 시나리오 다섯(`s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `demo_fan`)과 `pair`를 쌍둥이 포트로, `stream_faults`를 각본 포트로 돌려 `hbs_record::fixtures::events_<id>()`와 견준다(계획 1.4절. 기준은 행 j1).
+- 시나리오: 실제 시뮬레이터 시나리오 다섯(`s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `demo_fan`)과 `pair`를 쌍둥이 포트로, `stream_faults`를 각본 포트로 돌려 `hbs_record::fixtures::events_<id>()`와 견준다(계획 1.4절. 기준은 행 j1). `demo_fan_limit`은 계획이 돌 수 없어 엔진에 오지 않는다: 그 기준 기록에는 엔진의 줄이 없다. 시험은 행 r3의 `tests/stage_two/scenarios.rs`다(16.19절, 16.29절).
 
 ### 16.16 보장 (더함)
 
@@ -769,7 +768,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 
 ### 16.19 이 행의 시험 (`tests/stage_two/`)
 
-계약 행 i1의 시험(골격의 `NotInThisStage`를 고정한 `lowering`, `declarations`와 모듈의 시험 다섯)은 구현 꾸러미 S2-N14 행 r1이 동작의 시험으로 바꿨다. 사례는 3.4.4절 표의 행이고, 계획은 글에서 `hbs_plan::build_run`으로 짓고, 포트는 std 팩과 예제 프로필 `ecu_a`의 쌍둥이(`hbs_sim::World`, 모델 `ecu_a.sim.toml`)에 각본의 답을 끼우는 훅을 단 하네스의 쌍둥이 포트다. 기대는 줄마다 짧게 적은 글(`describe`)의 목록이다. 시험마다 잡는 변이는 그 문서 주석에 있다.
+계약 행 i1의 시험(골격의 `NotInThisStage`를 고정한 `lowering`, `declarations`와 모듈의 시험 다섯)은 구현 꾸러미 S2-N14 행 r1이 동작의 시험으로 바꿨다. 행 r3이 시나리오(`scenarios`)를 더했다. 사례는 3.4.4절 표의 행이고, 계획은 글에서 `hbs_plan::build_run`으로 짓고, 포트는 std 팩과 예제 프로필 `ecu_a`의 쌍둥이(`hbs_sim::World`, 모델 `ecu_a.sim.toml`)에 각본의 답을 끼우는 훅을 단 하네스의 쌍둥이 포트다. 기대는 줄마다 짧게 적은 글(`describe`)의 목록이다. 시험마다 잡는 변이는 그 문서 주석에 있다.
 
 | 모듈 | 사례 |
 |---|---|
@@ -779,7 +778,8 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `scopes` | `scope_*`(`on fail continue`와 `stop`, 파일 `setup` 실패, 건너뜀, 겹친 반복), `watch_*`(깨끗한 끝, 대기 중 위반과 `continue`, 풀 때 빈틈), `release_*`(테스트 끝, 새것부터, 파일 끝 `teardown` 안과 `teardown` 없이(fold), 놓기 실패, 시작하지 않은 핸들과 엔진이 멈춘 핸들) |
 | `guard` | 신원 확인(F35의 기본값), 다시 읽지 않음, `identity_mismatch`, `identity_unreadable`(넷), 확인 불가 뒤 다시 읽음, `identity_mismatch_after_unverifiable`(F7), `[identify]` 없는 `effect_refused`, `region_unreadable`(사실 없음, 항목 없음, 영역 밖 주소), `group_not_offered`(동작, 읽기), `rating_refused`, `allow_unguarded` |
 | `declarations` | "모름" 낱말(L5: 창 밖 `expect`, 창의 줄), `confirm_not_known`, `safe_order_declared`, `safe_order_partial`, `position_sends_nothing`, 안전 쪽에 따른 효과 |
-| `streams`(행 r2) | `event_pass_early`, `event_before_barrier`, `absence_without_watermark`, `absence_nothing_observed`, `fail_without_watermark`, `foreign_clock_watermark`(C10의 `through_raw`와 함께), `seq_gap`(C13), `edge_item`, `unknown_earlier_bound`, `raw_item`, `weak_item`, `mark_failed`, `subscribe_failed`, 사건 줄의 `delayed_window`, `full_window`, `two_windows`, `block_window`, `call_window`, 사건 감시(대기 중 위반, 동작의 답 중 위반, 풀 때 통과와 빈틈), 사건의 창 안 `let`(값, 실패, 공백), 거르개 인자, `stream_outside_window`, `port_lost_in_stream`(걸린 장벽, 무장한 관찰자의 줄 없음), 잡기(H4), 자리에 맞지 않는 스트림 입력(V5, 4.4절), 거절된 구독의 메시지, 파생 읽기의 `NotInThisStage`와 사건 읽기 `always`의 `ContextMismatch` |
+| `streams`(행 r2) | `event_pass_early`, `event_before_barrier`, `absence_without_watermark`, `absence_nothing_observed`, `fail_without_watermark`, `foreign_clock_watermark`(C10의 `through_raw`와 함께), `seq_gap`(C13), `edge_item`, `unknown_earlier_bound`, `raw_item`, `weak_item`, `mark_failed`, `subscribe_failed`, 사건 줄의 `delayed_window`, `full_window`, `two_windows`, `block_window`, `call_window`, 사건 감시(대기 중 위반, 동작의 답 중 위반, 풀 때 통과와 빈틈), 사건의 창 안 `let`(값, 실패, 공백), 거르개 인자, `stream_outside_window`, `port_lost_in_stream`(걸린 장벽, 무장한 관찰자의 줄 없음), 잡기(H4), 자리에 맞지 않는 스트림 입력(V5, 4.4절), 거절된 구독의 메시지, 파생 읽기와 사건 읽기 `always`의 `ContextMismatch`(행 r3: 파생 읽기에 필드를 단 손 지은 타입도) |
+| `scenarios`(행 r3) | 16.14절의 쌍둥이 포트(`Served`: 구독, `take_events`와 (순간, 구독, 낸 차례)의 메시지, `EVENT_ITEMS_MAX`로 나눔, 순간의 마지막 메시지에만 `through`, 대기의 이른 멈춤, 안전 요청의 항목마다 꺼냄)로 `s1_boot`, `s2_flash`(이미지 사실 `app`, `hbs_files.md` 15절의 구간), `s3_cycle`(첨부 `trace_s3_cycle()`과 함께), `suite`, `pair`(`--tag pair`), `demo_fan`(계약 30의 `registry_demo()`, `rig_a`)이 `events_<id>()`의 몸과 줄마다 같다. `stream_faults`는 대화록의 답을 주는 각본 포트(`Replay`)로 같다. `demo_fan_limit`은 돌 수 있는 계획이 없고 기준에 엔진의 줄이 없으며, 넓은 한계로 지은 같은 파일을 `rig_a`로 돌리면 가드가 정적 거부와 같은 한계 주석으로 거부한다. 결정성(같은 입력, 같은 효과) |
 | `properties`(행 r2) | 3.4.4절의 속성: 효과 사이에 아무렇게나 끼운 `Stream` 입력(차례 번호의 빈틈, 알아듣지 못한 항목, 두 시계의 워터마크, 이른 `TimeReached`, `je`를 넘긴 늦은 답)에서, 맞는 항목이 없는 사건 `never` 줄은 워터마크가 `je`에 닿고 장벽 뒤에 빈틈과 `Raw` 항목이 없을 때 정확히 통과이고 그 밖에는 판정 불가다. 기록만 읽어 확인한다. 두 쪽에 모두 닿는 고정 사례 하나 |
 
 - `tests/fitting/`의 `a_safe_state_or_an_effect_chosen_by_the_role_does_not_fit_yet`(행 d2)는 `..._fits_by_its_position`이 되었다: 안전 쪽에 따른 동작과 위치가 고르는 안전 상태는 맞고, 계획이 든 쪽이 아닌 안전 동작과 안전 상태가 없는 타입은 맞지 않는다.
@@ -798,8 +798,8 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 ### 16.21 하류에서 맞춘 곳 (W-3)
 
 - `hbs_cli` `src/session.rs`: `OpenedRole` 리터럴에 빈 `ratings`와 `groups`. 1단계 호스트는 열기 답의 두 멤버를 아직 읽지 않고(`reply::opened`), 1단계 시뮬레이터는 둘 다 비운다(`"groups":[]`, `"ratings":{}`). S2-N16b가 답에서 짓는다(16.1절).
-- `hbs_cli` `src/text.rs`의 `engine`은 `EngineError`를 빠짐없이 가리므로 `NotInThisStage`의 갈래가 있어야 컴파일된다. 행 i1이 그 갈래 하나를 더했다: `hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행`(같은 파일의 다른 단계 표지 줄의 꼴). 그 글은 `hbs_cli.md` 8.4절의 행이고, 시험 `text::tests::the_engine_and_fold_errors_have_the_words_of_8_4`가 고정한다(행 i3). S2-N14가 갈래를 없앨 때 그 줄, 그 단언, 8.4절의 행이 함께 간다(꾸러미 S2-C 결정 34절의 12). 행 r1 뒤에도 갈래가 남으므로(16.2절) 그 줄은 아직 그대로다.
-- 행 j0(W-3): `hbs_record::ReadEvent::outcome`이 `ActionOutcome`이 되어 `src/run.rs`의 읽기 줄은 `ActionOutcome::Issued`로 싼다. `SafePlanEvent::nothing`은 이 엔진이 보내는 것이 없는 역할을 돌리지 않으므로(16.2절의 1) 언제나 `None`이다. 시험 `tests/surface`의 견줌 하나가 같은 꼴로 바뀌었다(기대는 그대로).
+- `hbs_cli` `src/text.rs`의 `engine`은 `EngineError`를 빠짐없이 가리므로 `NotInThisStage`의 갈래가 있어야 컴파일된다. 행 i1이 그 갈래 하나를 더했다: `hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행`(같은 파일의 다른 단계 표지 줄의 꼴). 그 글은 `hbs_cli.md` 8.4절의 행이고, 시험 `text::tests::the_engine_and_fold_errors_have_the_words_of_8_4`가 고정한다(행 i3). S2-N14가 갈래를 없앨 때 그 줄, 그 단언, 8.4절의 행이 함께 간다(꾸러미 S2-C 결정 34절의 12). 행 r3이 갈래와 함께 그 셋을 없앴다.
+- 행 j0(W-3): `hbs_record::ReadEvent::outcome`이 `ActionOutcome`이 되어 `src/run.rs`의 읽기 줄은 `ActionOutcome::Issued`로 싼다. `SafePlanEvent::nothing`은 행 j0 때 이 엔진이 보내는 것이 없는 역할을 돌리지 않아 언제나 `None`이었고, 행 r1 뒤에는 16.12절대로 채운다. 시험 `tests/surface`의 견줌 하나가 같은 꼴로 바뀌었다(기대는 그대로).
 - `hbs_engine` 시험의 `OpenedRole` 리터럴 셋(16.19절).
 
 ### 16.22 계획의 글자보다 더 정한 것 (계약 29d)
@@ -882,7 +882,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 1. **`roles_to_open`과 `[identify]`.** 16.9절은 도는 부분에 `destructive` 동작이 있으면 `[identify]`의 조건이 읽는 역할을 연다고 하지만, `roles_to_open(plan)`은 계획만 받아 프로필의 조건도 동작의 효과 등급도 모른다. 행 r1은 아무 줄도 쓰지 않는 역할을 열고(1단계 그대로), 줄이 쓰는 역할은 그 부분이 돌 때만 연다. 그래서 `[identify]`만 읽고 돌지 않는 부분이 쓰는 역할은 열리지 않고, 그 신원 읽기는 열지 않은 역할의 읽기가 된다(엔진은 `UnexpectedInput`으로 답한다). 표면(계약 29d)을 바꿀지, 사전 점검이 그 실행을 거절할지 정해야 한다.
 2. **판정 줄이 없는 노드가 값 없는 이름을 읽을 때**(16.25절의 8). 동작, 대기, `start`, 반복은 줄 없이 돌지 않는다. 그 사실을 보일 기록 줄의 꼴이 없다(정직성 규칙 2).
 3. **`start`의 인자.** `Effect::Subscribe`에 인자가 없어 `start … arg=v`의 인자를 보낼 수 없다. std 팩에서 매개변수가 있는 스트림을 `start`하는 기준은 없다.
-4. **알 수 없는 꼴의 최종 답**(행 r1의 16.2절의 2, 행 r2 뒤의 16.2절의 1). 마지막 행이 `NotInThisStage`를 없애면 역할 없는 갈래는 `UnexpectedInput`과 `AlreadyFinished`뿐이다. 계획 7.4절의 "역할 없는 오류 갈래"를 어느 것으로 할지 정해야 한다.
+4. **알 수 없는 꼴의 최종 답**(행 r1의 16.2절의 2, 행 r2 뒤의 16.2절의 1). 마지막 행이 `NotInThisStage`를 없애면 역할 없는 갈래는 `UnexpectedInput`과 `AlreadyFinished`뿐이다. 계획 7.4절의 "역할 없는 오류 갈래"를 어느 것으로 할지 정해야 한다. (행 r3이 `UnexpectedInput`으로 읽었다. 16.29절의 1)
 5. 16.25절의 읽기 1~17의 확인.
 
 ### 16.27 꾸러미 S2-N14 행 r2가 정한 것 (스트림)
@@ -906,7 +906,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | 13 | `Marked`의 `mark_seq`는 `Done`일 때만 있고 `Done`이면 반드시 있다. 어긋나면 받지 않는다 | 16.1절 "`mark_seq`는 `Done`일 때만" |
 | 14 | `Stream`은 걷기 동안과 끝 안전화 동안 받는다. 끝 안전화에서는 아무 줄도 관찰하지 않는다: 기록되고 증거가 아니다(T4) | 16.3절 "`Started` 뒤 `Finished` 전 어느 때든" |
 | 15 | 잡기(H4): 시작한 핸들마다, 그 스트림의 메시지마다 그 `event` 줄 하나를 `Capture`로 낸다. `stop`과 `attach`의 `items`가 그 줄의 수다. 멈춘 뒤에는 잡지 않는다 | H4, `s3_cycle`의 `items` 6과 첨부 여섯 줄 |
-| 16 | 맞춤(3절): 파생 읽기는 `NotInThisStage`(16.2절의 2). 설계가 사건 읽기를 두지 않는 자리의 관찰은 그 줄의 역할로 `ContextMismatch`다. 계획기는 창 안 `always`와 `watch always`의 사건 읽기를 받는다(16.28절의 요청 2) | E9 "엔진에는 그 길이 없다", 설계 6.6절 |
+| 16 | 맞춤(3절): 파생 읽기는 `NotInThisStage`(16.2절의 2. 행 r3이 그 줄의 역할로 `ContextMismatch`로 바꿨다, 16.29절의 2). 설계가 사건 읽기를 두지 않는 자리의 관찰은 그 줄의 역할로 `ContextMismatch`다. 계획기는 창 안 `always`와 `watch always`의 사건 읽기를 받는다(16.28절의 요청 2) | E9 "엔진에는 그 길이 없다", 설계 6.6절 |
 | 17 | 사건 줄의 오류 판정에도 `through`(정할 때의 워터마크)를 적는다. 약한 근거와 "모름"은 거르개를 지난 안이나 걸친 첫 항목에서 판정 불가다 | 16.13절 "사건 관찰자만"; 오류 행은 정하지 않았다 |
 | 18 | 포트를 잃으면 걸린 장벽은 호출처럼 줄을 받는다(`unknown`이나 `not_sent`, `mark_seq` 없음). 무장한 관찰자의 판정 줄은 쓰지 않는다 | 5.8절, `hbs_record.md` 16.5절의 읽기 6 |
 
@@ -914,8 +914,47 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 
 ### 16.28 주도 세션에 요청 (꾸러미 S2-N14 행 r2)
 
-1. **파생 읽기의 추출기.** `hbs_catalog.md` 16.4절은 `number`의 패턴 문법을 "엔진의 것(계약 29d)"이라 하지만 이 문서에 없다. 엔진은 지어내지 않고 그런 관찰을 `NotInThisStage`로 둔다(16.2절의 2). 마지막 행이 `NotInThisStage`를 없애려면 그 글(패턴의 문법, 뽑는 수, 단위를 붙이는 규칙, 맞지 않는 줄의 답)이나 다른 답(사전 점검의 거부 등)이 필요하다.
+1. **파생 읽기의 추출기.** `hbs_catalog.md` 16.4절은 `number`의 패턴 문법을 "엔진의 것(계약 29d)"이라 하지만 이 문서에 없다. 엔진은 지어내지 않고 그런 관찰을 `NotInThisStage`로 둔다(16.2절의 2). 마지막 행이 `NotInThisStage`를 없애려면 그 글(패턴의 문법, 뽑는 수, 단위를 붙이는 규칙, 맞지 않는 줄의 답)이나 다른 답(사전 점검의 거부 등)이 필요하다. (행 r3이 그 글 없이 `ContextMismatch`로 두었다. 남은 요청은 16.30절의 1)
 2. **계획기가 받는 사건 읽기의 `always`.** E9는 사건 읽기의 `always`와 `expect … for`가 엔진에 오지 않는다고 하지만 계획기는 창 안 `always uart.line …`와 `watch always uart.line …`을 받는다(`for`만 `hold-on-event`). 엔진은 그런 계획을 그 역할의 `ContextMismatch`로 받지 않는다. 계약 25의 진단이 필요한지 정해야 한다.
 3. **그룹 멤버인 사건 읽기의 구독.** 16.11절의 2(그룹)는 호출의 점검이고 구독은 호출이 아니다(`CheckedCall`이 없다). 이 행의 엔진은 구독에 그룹을 보지 않는다(`stream_faults` 넷째 step의 `main.trip`은 상대가 거절한다, `hbs_record.md` 16.5절의 읽기 11). C7 동안 제품 길의 열기는 그룹을 비우므로, 그룹 멤버의 사건을 관찰하는 실행도 구독은 나간다. 구독에도 그룹 점검을 둘지 정해야 한다.
 4. **3.4.4절의 두 행을 지은 법.** 시뮬레이션 실행에서는 `je`에 닿는 시각이 언제나 `sim.advance`의 답이라 워터마크가 `je` 이상이다(16.27절의 1, `hbs_record.md` 16.3절). 그래서 `absence_without_watermark`, `fail_without_watermark`, `foreign_clock_watermark`, `absence_nothing_observed`는 같은 창의 레벨 줄의 읽기를 `je` 너머에 답해 엔진 시계가 대기의 답 없이 `je`를 지나게 지었다. `absence_nothing_observed`의 "쓸 수 있는 장벽 답 없음"은 `done`이 아닌 장벽이면 E2(관측 공백)와 어긋나므로 장벽 자신의 워터마크를 "본 것"으로 세지 않는 것으로 읽었다(16.27절의 6).
 5. 16.27절의 읽기 1~18의 확인. 특히 3(창이 열리기 전의 항목이 정한 판정은 창이 열릴 때 쓴다)은 16.3절의 "사건을 받을 때 기록된다"를 동작의 답 앞에 온 항목에서 지킬 수 없어 고른 것이다.
+
+### 16.29 꾸러미 S2-N14 행 r3이 정한 것 (시나리오와 마무리)
+
+계약과 부록과 설계의 글이 정하지 않아 행 r3이 고른 읽기다. 주도 세션이 확인한다. 시나리오의 기준 기록(행 j1)과 다르게 답해야 하는 곳은 없었다: 엔진은 일곱 기록의 엔진 줄을 줄마다 그대로 낸다.
+
+| # | 정한 것 | 근거 |
+|---|---|---|
+| 1 | 이 판이 모르는 꼴(계약 25 뒤의 `#[non_exhaustive]` 갈래)이 든 계획의 답은 맞춤 앞의 `UnexpectedInput { detail }`이다. 역할을 대지 않는다. 역할 없는 갈래 둘 가운데 `AlreadyFinished`는 끝난 엔진의 것이고, 그런 계획은 이 판의 계획기가 짓지 못하므로 호출자의 결함이다(`hbs_cli.md` 8.4절의 "내부 결함") | 꾸러미 S2-C 계획 9절의 S1-11 F5 행("the wildcard arm answers an error variant without a role"), 16.26절의 요청 4 |
+| 2 | 파생 읽기(`Reading::derived`)를 관찰하는 계획은 3절 4번에서 그 줄의 역할로 `ContextMismatch`다. 선언이 그 읽기에 필드를 달아도 그렇다(`fit.rs`의 `reading_fits`). 추출기의 글이 없으므로 엔진은 그 값을 셈하지 않는다 | 3절 4번("필드가 그 타입에 있다"), `hbs_catalog.md` 16.5절(파생 읽기에는 필드가 없다), 16.28절의 요청 1, 사건 읽기를 두지 않는 자리의 답(E9, 16.27절의 16)과 같은 꼴. 사용자에게 보이는 글은 16.30절의 요청 1 |
+| 3 | 16.14절의 쌍둥이 포트를 시험 안에 짰다(`tests/stage_two/scenarios.rs`의 `Served`). 세계를 지을 때(시각 0) 난 사건은 구독이 없으므로 버린다. 대기는 `next_event_time`의 걸음으로 가고 구독이 받는 항목이 걸린 첫 순간에 멈춘다. 안전 요청은 저장된 항목마다 `invoke` 뒤에 사건을 꺼내 답 앞에 넘긴다. 메시지의 `at`은 그 사건의 순간이다(C12). 한 메시지의 항목은 32개까지다(`EVENT_ITEMS_MAX`, 엔진의 시험은 `hbs_wire`를 보지 않으므로 손으로 적은 값) | 16.14절, `hbs_sim.md` 21.2절, 꾸러미 S2-C 결정 33절의 5와 39절의 6 |
+| 4 | `stream_faults`의 각본 포트(`Replay`)는 대화록의 요청을 차례로 대 보고(다른 요청이면 시험이 진다) 호스트가 대응한 꼴로 답한다: 오류 답 `rejected`는 `AdapterRejected { kind: rejected, text: <detail> }`, 모르는 구독의 메시지(`u3`)는 걸린 대기의 답으로 `PortLost { subscription_unknown, "u3", now: 3.5 s, outstanding: None }`(대기에는 줄이 없다, 5.8절), 읽지 못한 항목은 `stream_faults_raw.lines`의 원문, 다른 시계의 워터마크는 `Understood { 3 s, adapter }`. 열기의 순서, 그룹, 정격은 대화록이 알린 것(쌍둥이의 선언)이다. `log`와 credit은 호스트의 것이라 엔진에 오지 않는다 | `hbs_cli.md` 21.3절, 21.5절의 `subscription_unknown`, 5.8절. `stream_faults.transcript` |
+| 5 | `s2_flash`의 이미지 사실은 `app`이 `Present`이고 다이제스트가 `digest_image_ecu_a()`, 구간이 `0x08000000 ..= 0x0800000F`다 | `hbs_files.md` 15절. 엔진의 시험은 `hbs_files`를 보지 않는다 |
+| 6 | `demo_fan_limit`의 엔진 몫: 계획이 돌 수 없어(`into_runnable`이 `Err`) 엔진은 그 실행을 받지 않고, 기준 기록에 엔진의 줄이 없다(머리, `refused`, 꼬리는 호스트의 것). 가드가 팩의 한계 종류(`speed`)를 실행의 프로필로 잡는 것은 한계가 넓은 프로필로 지은 같은 파일을 `rig_a`로 돌려 보인다: 거부의 항목이 정적 거부의 한계 주석(`limit.fan_speed.max`, 3000 rpm, 3500 rpm, `arg:speed`)과 같고 호출이 없다 | 11절의 `limit_runtime`과 같은 짓는 법(15절의 13). ACC-2.6의 프로세스 없는 부분 |
+| 7 | 컴파일 때 단언 `MAX_SCOPE_DEPTH >= 2 + MAX_CALL_DEPTH + MAX_LOOP_DEPTH`는 `src/lib.rs`에 있다(`hbs_record`, `hbs_catalog`, `hbs_plan`의 상수) | 꾸러미 S2-C 결정 31절의 9, 35절의 7 |
+
+**계약 24의 멤버마다 엔진이 따르는 곳**(꾸러미 S2-C 결정 23절의 16: 어느 것도 소리 없이 버리지 않는다).
+
+| 멤버 | 엔진이 하는 일 | 시험 |
+|---|---|---|
+| 읽기 인자(`Reading::params`, 레벨의 질의 인자) | 3절 4번: 이름이 그 읽기의 매개변수이고 필수가 모두 있다. L4: `device.invoke`의 `args`로 싣고 `read` 줄의 `args`에 적는다. 한계가 붙은 읽기 인자는 가드의 3번과 4번(16.11절 "읽기 호출". std 팩에는 없다) | `forms`(인자 있는 읽기), `scenarios`의 `s2_flash`(`probe.read32 addr`) |
+| 기본값이 있는 인자(`Param::default`) | 줄의 인자는 계획의 결합이 채우고(`PlanValue::Default`) 엔진은 그 값을 보내고 가드에 대고 줄에 적는다(16.11절 "값"). `[identify]`의 조건은 엔진이 맞춤에서 선언 차례로 채운다(F35) | `forms`(기본값), `guard`(F35), `s2_flash`(`mask`) |
+| 사건 읽기의 거르개(`Param::filter`) | E4. 맞춤은 사건 읽기의 인자마다 거르개를 요구한다 | `streams`(거르개 인자), `s3_cycle` |
+| 그룹 멤버(`Verb::group`, `Reading::group`) | 가드의 2번(`group_not_offered`, 동작과 읽기). 구독은 호출이 아니라 보지 않는다(16.28절의 요청 3). C7 동안 제품 길의 열기는 그룹을 비우므로 그 호출은 거부된다(더 엄격한 쪽) | `guard`(`group_not_offered` 동작, 읽기) |
+| 스트림(`DeviceType::streams`, `Stream::records`, `Stream::params`) | `start`의 맞춤(3절), 구독, 잡기(H4). `start`의 인자는 보낼 자리가 없다(16.26절의 요청 3) | `s3_cycle`(첨부), `streams`(잡기) |
+| 사건(`ReadingClass::Event`, `Reading::default_field`) | E1~E10, 창 안 `let`, `watch never`. 필드를 쓰지 않으면 기본 필드(E4). 파생 사건은 맞지 않는다(16.2절의 2) | `streams`, `s1_boot`, `suite`, `demo_fan` |
+| 정격(`Twin::rating`, 연 끝점의 `OpenedRole::ratings`) | 가드의 4번(`intersect`, `above_max`의 `limit`이 `rating`). C7 동안 제품 길은 정격을 비우므로 묶음만 선다 | `guard`(`rating_refused`) |
+| 상태 쌍(`Verb::pair`) | H1, H2: 쌍의 보유와 범위 끝의 놓기(역할의 안전 동작, 가드를 지난다) | `scopes`(`release_*`), `suite` |
+| "모름" 낱말(`ReadingField::not_known`) | L5: 판정, 감시, `wait until`, `let`, 신원(`not_known`), 끝 상태표 | `declarations`, `guard`(`identity_unreadable`) |
+| 쪽에 따른 효과(`EffectDecl::BySafeSide`), 위치의 안전 상태(`SafeDecl::ByRole`, `SafeDecl::None`) | 3절, 16.11절의 1, 16.12절 | `fitting`, `declarations` |
+| 범위(`Param::range`) | 엔진은 보지 않는다. 글자, `$dut`, `for each`의 값은 계획기의 `range-exceeded`(`hbs_plan.md`)다. 슬롯(`let`)의 값은 "실행 때의 일"이라 적혔지만 이 문서에 규칙이 없다(16.30절의 요청 2) | 없다 |
+| 그 밖(`Verb::confirmed_by`, `outputs`, `timing`, `typical`, `Param::primary`, `title`, `help`, `DeviceType::units`, 쌍둥이의 멤버) | 엔진의 일이 아니다: `confirmed_by`는 계획기의 `stimulus-unconfirmed`이고 엔진은 그 표시를 E7의 주석으로 옮길 뿐이다. 단위는 계획기가 묶은 값을 `Quantity::compare`로 견준다. 쌍둥이는 `hbs_sim`의 것이다 | |
+
+### 16.30 주도 세션에 요청 (꾸러미 S2-N14 행 r3)
+
+1. **파생 읽기가 사용자에게 보이는 글.** `hbs check`와 사전 점검은 파생 읽기를 받으므로(`hbs_plan.md`: "파생 읽기는 엔진의 것이다"), `expect uart.number …`가 든 파일은 검사를 지나고 `hbs run`에서 엔진이 `ContextMismatch { role: uart }`로 받지 않는다. 그 글은 `hbs_cli.md` 8.4절의 "내부 결함: 계획의 역할 uart이 선언과 맞지 않는다"다: 내부 결함도 선언의 어긋남도 아니다. 추출기의 글(패턴의 문법, 뽑는 수, 단위, 맞지 않는 줄의 답, 계약 29d)이나 계약 25의 정적 또는 사전 점검 거부가 있어야 정직한 글이 된다.
+2. **슬롯 값의 범위.** `hbs_plan.md`의 `range-exceeded` 행은 "슬롯의 값은 실행 때의 일이다"라 하지만 이 문서(16.11절의 가드)에는 `Param::range`의 규칙이 없다. 그래서 `let`의 값이 범위 밖인 인자는 엔진이 막지 않는다(한계가 붙었으면 한계는 본다). 가드의 점검으로 둘지 정해야 한다.
+3. **범위 밖의 낡은 글**(이 행의 범위는 `hbs_cli.md`의 그 행뿐이다). `hbs_cli.md` 8.4절 끝의 글머리(`Engine(NotInThisStage)`를 든다, 꾸러미 S2-C 결정 46절의 6: S2-N16b), 20.11절의 "`EngineError::NotInThisStage`의 8.4절 글(`the_engine_and_fold_errors_have_the_words_of_8_4`에 더했다)", 21.7절의 "이 판의 엔진은 스트림이 있는 계획에 `NotInThisStage`로 답한다".
+4. 행 r1의 요청(16.26절의 1~3, 5)과 행 r2의 요청(16.28절의 2~5)은 그대로 남는다.
+5. 16.29절의 읽기 1~7과 계약 24의 멤버 표의 확인.

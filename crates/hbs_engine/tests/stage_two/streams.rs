@@ -8,13 +8,14 @@ use std::collections::VecDeque;
 
 use hbs_bench::fixtures::dut_ecu_a;
 use hbs_catalog::fixtures::std_registry;
+use hbs_catalog::{ReadingField, Registry};
 use hbs_engine::{
     CallReply, EngineError, ExchangeOutcome, Input, ItemIn, Outstanding, StreamBatch, StreamItem,
     UnknownCause,
 };
 use hbs_record::{EventBody, LineThrough, StreamRef};
 use hbs_schema::fixtures::name;
-use hbs_schema::{ClockName, Nanos, Origin, TimeInterval, TimeSpan, Value};
+use hbs_schema::{ClockName, Nanos, Origin, TimeInterval, TimeSpan, Value, ValueType};
 
 use super::{Case, MS, answer, assert_lines, between, describe, runnable};
 use crate::harness::{Asked, Feed, Hooked, detail, point};
@@ -1111,12 +1112,13 @@ fn a_message_of_a_refused_subscription_is_unexpected() {
     assert_eq!(probed.lines, plain.lines);
 }
 
-/// A derived reading (`console.number`) is not run: its extractor is not defined by the
-/// description document (section 16.2, `NotInThisStage`, no role); `always` on an event reading
-/// is a form the engine has no path for (E9): the plan does not fit at that role. Catches: a
-/// derived reading judged with an invented extractor, `always` on an event judged.
+/// A derived reading (`console.number`) is not run: it has no field and its extractor is not
+/// defined by the description document, so the plan does not fit at the role that observes it
+/// (section 3 rule 4, section 16.29); `always` on an event reading is a form the engine has no
+/// path for either (E9): the plan does not fit at that role. Catches: a derived reading judged
+/// with an invented extractor, `always` on an event judged, a refusal that names no role.
 #[test]
-fn a_derived_reading_is_not_run_and_always_on_an_event_does_not_fit() {
+fn a_derived_reading_and_always_on_an_event_do_not_fit() {
     let registry = std_registry();
     let derived = expect_within("1 s", "expect uart.number pattern=\"V=*\" unit=V > 1 V");
     assert_eq!(
@@ -1125,7 +1127,7 @@ fn a_derived_reading_is_not_run_and_always_on_an_event_does_not_fit() {
             std_registry(),
             dut_ecu_a()
         ),
-        Err(EngineError::NotInThisStage)
+        Err(EngineError::ContextMismatch { role: name("uart") })
     );
     let always = expect_within("1 s", "always uart.line contains \"OK\"");
     assert_eq!(
@@ -1134,6 +1136,44 @@ fn a_derived_reading_is_not_run_and_always_on_an_event_does_not_fit() {
             std_registry(),
             dut_ecu_a()
         ),
+        Err(EngineError::ContextMismatch { role: name("uart") })
+    );
+}
+
+/// A derived reading does not fit even when the type the engine is given declares it with a
+/// field and without extractor inputs (a hand-made type, not one `decode_type` gives): the
+/// engine has no extractor, so it has no path for the reading whatever its declaration holds
+/// (section 3 rule 4, section 16.29). Catches: a fit that lets a derived reading through as an
+/// event reading when its declaration happens to name a field, so that the run would judge
+/// items no extractor computed.
+#[test]
+fn a_derived_reading_with_a_field_does_not_fit_either() {
+    let product = std_registry();
+    let mut types = product.types().to_vec();
+    let Some(number) = types
+        .iter_mut()
+        .filter(|kind| kind.id.name.as_str() == "console")
+        .flat_map(|kind| kind.readings.iter_mut())
+        .find(|reading| reading.derived.is_some())
+    else {
+        panic!("the std console has no derived reading");
+    };
+    number.params.clear();
+    number.fields = vec![ReadingField {
+        name: number.name.clone(),
+        value_type: ValueType::Text,
+        unit: None,
+        limit: None,
+        not_known: Vec::new(),
+    }];
+    let registry = match Registry::new(types, product.units().clone()) {
+        Ok(registry) => registry,
+        Err(error) => panic!("the std types with a changed console: {error:?}"),
+    };
+    let text = expect_within("1 s", "expect uart.number contains \"V\"");
+    let plan = runnable(&[&text], &registry, &dut_ecu_a());
+    assert_eq!(
+        answer(plan, registry, dut_ecu_a()),
         Err(EngineError::ContextMismatch { role: name("uart") })
     );
 }

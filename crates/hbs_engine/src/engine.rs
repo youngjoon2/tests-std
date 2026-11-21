@@ -20,18 +20,18 @@ pub enum EngineError {
     /// type lacks a member a line names or a side for a verb that depends on it, the arguments
     /// of a call are not the ones its verb declares (a name the verb does not declare, a
     /// required argument missing), or an `[identify]` condition does not bind to the role it
-    /// reads. The guard lets no call through that the declaration does not describe.
+    /// reads, or a line observes a reading the engine has no path for (an event reading where
+    /// the design does not let it be observed, a derived reading: description document,
+    /// section 3 rule 4). The guard lets no call through that the declaration does not
+    /// describe.
     ContextMismatch { role: Name },
-    /// The input does not answer the effect that is outstanding. `detail` is a text for people;
-    /// its wording is not part of the contract.
+    /// The input does not answer the effect that is outstanding, or the plan holds a form of
+    /// contract 25 this version does not know (a later variant of one of its non-exhaustive
+    /// enumerations, which names no role: description document, section 16.2). `detail` is a
+    /// text for people; its wording is not part of the contract.
     UnexpectedInput { detail: String },
     /// The engine already finished the run.
     AlreadyFinished,
-    /// Not run by this version (description document, section 16.2 as package S2-N14 row r2
-    /// leaves it): a plan that holds a form of contract 25 this version does not know, or that
-    /// observes a derived reading (`console.number`), whose extractor the description document
-    /// does not define. It names no role. The last row of the package settles both.
-    NotInThisStage,
 }
 
 /// One run of one runnable plan.
