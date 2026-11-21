@@ -24,6 +24,7 @@
 | [13-risks-and-exclusions.md](13-risks-and-exclusions.md) | 13. 위험과 제외 | 위험과 첫 릴리스에서 뺀 것 |
 | [14-example.md](14-example.md) | 14. 예제 | 타입 정의, DUT 프로필, 시뮬레이션 모델, 벤치, 사용자 드라이버와 명령, 테스트, 기록 줄 |
 | [15-owner-decisions.md](15-owner-decisions.md) | 15. 남은 소유자 결정 | O1~O9의 선택지, 영향, 권장 |
+| [16-stages-3-to-7.md](16-stages-3-to-7.md) | 16. 3~7단계: 기능, 사용 사례, 구현 계획 | 2단계 끝에 쓴 3~7단계의 기능, 사용 사례(UC), 계약과 물결 표, 넘겨받은 일, 3단계 안전 관문 전체, 장비 없는 검증, 소유자 몫, 일정 추정. 3단계는 12장을 읽은 계획이고 4~7단계는 잠정이다(ADR 0026 결정 4) |
 | [appendix-a-reuse-map.md](appendix-a-reuse-map.md) | 부록 A. 현재 코드 재사용 지도 | 옛 크레이트마다 가져가는 것과 버리는 것 |
 | [appendix-b-format-candidates.md](appendix-b-format-candidates.md) | 부록 B. 검토한 스크립트 형식 후보와 고르지 않은 이유 | 형식 후보 심사와 들여쓰기 DSL에 접붙인 것 |
 | [appendix-c-critique-changes.md](appendix-c-critique-changes.md) | 부록 C. 비판 검토에서 바뀐 것 | 비판 검토의 지적과 바뀐 설계 |
