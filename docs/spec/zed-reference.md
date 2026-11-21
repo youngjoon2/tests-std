@@ -4,19 +4,19 @@
 
 | 항목 | 내용 |
 |---|---|
-| 기준 버전 | Zed v1.28.1, 커밋 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`(2026-11-11). hbstudio가 gpui를 고정한 커밋과 같다(`dependencies.md` 1장). 웹 자료는 2026-11-16에 읽었다. 8~10절은 이 커밋의 Windows 기본 키맵과 문서를 2026-11-20에 읽어 썼다. Zed 문서 사이트(2026-11-19에 읽음)에서만 나온 것은 그렇게 표시했다. 사이트는 판을 적지 않고 이 커밋의 문서와 다른 곳이 있다(8.1절). 고정 커밋을 올리면 그 커밋의 자료와 이 문서를 다시 대조한다. 그 전에는 새 Zed 버전을 따라가지 않는다(ADR 0018의 결정 6). 12~17절은 고정 커밋의 자료를 열지 않고 Zed 문서 사이트(2026-11-20에 읽음)만으로 썼다. 그래서 그 절들이 v1.28.1과 같은지는 확인하지 못했다(12.1절) |
-| 다루는 범위 | appearance(2절), 디버거(2.11절), 설정(3절), AI 대화(4절), 에디터(8절), 문서 탭(탭과 pane, 9절), 명령 팔레트와 그것이 쓰는 picker(10절), 완성(12절), 편집기 안의 진단(13절), outline(14절), 프로젝트 패널의 트리(15절), 파일 찾기(16절), 세션 복원과 경로 창(17절). 8~10절이 ux.md의 어느 줄의 근거인지는 11절에, 12~17절이 2단계 G 차선의 열린 결정과 ux.md의 어느 줄의 근거인지는 18절에 있다. 그 밖의 화면의 절은 그 화면을 만드는 단계의 앞 단계에서 더한다. Extensions 쪽, 환영 쪽, picker, 디버거 패널 배치는 4단계 전에 쓴다(ux.md 12절, 설계 10장). 이 절들은 아직 없다. picker는 명령 팔레트가 쓰는 만큼(10.6절)과 파일 찾기(16절), 모달 outline이 있다는 것(14.1절)만 있고, picker 일반의 절은 아직 없다 |
+| 기준 버전 | Zed v1.28.1, 커밋 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`(2026-11-11). hbstudio가 gpui를 고정한 커밋과 같다(`dependencies.md` 1장). 웹 자료는 2026-11-16에 읽었다. 8~10절은 이 커밋의 Windows 기본 키맵과 문서를 2026-11-20에 읽어 썼다. Zed 문서 사이트(2026-11-19에 읽음)에서만 나온 것은 그렇게 표시했다. 사이트는 판을 적지 않고 이 커밋의 문서와 다른 곳이 있다(8.1절). 고정 커밋을 올리면 그 커밋의 자료와 이 문서를 다시 대조한다. 그 전에는 새 Zed 버전을 따라가지 않는다(ADR 0018의 결정 6). 12~17절은 고정 커밋의 자료를 열지 않고 Zed 문서 사이트(2026-11-20에 읽음)만으로 썼다. 그래서 그 절들이 v1.28.1과 같은지는 확인하지 못했다(12.1절). 19~24절은 다시 이 커밋의 Windows 기본 키맵, 설정 파일, 문서를 2026-11-22에 읽어 썼다. 이 커밋의 자료에 없는 동작의 설명과 블로그의 글만 문서 사이트와 zed.dev 블로그(2026-11-22에 읽음)에서 왔다(19.1절) |
+| 다루는 범위 | appearance(2절), 디버거(2.11절), 설정(3절), AI 대화(4절), 에디터(8절), 문서 탭(탭과 pane, 9절), 명령 팔레트와 그것이 쓰는 picker(10절), 완성(12절), 편집기 안의 진단(13절), outline(14절), 프로젝트 패널의 트리(15절), 파일 찾기(16절), 세션 복원과 경로 창(17절), 프로젝트 진단 보기(19절), 디버거 패널의 배치와 도구 막대(20절), 설정 컨트롤(21절), 서명 도움(22절), 에이전트 스레드 이력(23절), 하위 보기 전환의 본보기(24절). 8~10절이 ux.md의 어느 줄의 근거인지는 11절에, 12~17절이 2단계 G 차선의 열린 결정과 ux.md의 어느 줄의 근거인지는 18절에, 19~24절이 3단계 G 차선의 열린 결정과 ux.md의 어느 줄의 근거인지는 25절에 있다. 그 밖의 화면의 절은 그 화면을 만드는 단계의 앞 단계에서 더한다. Extensions 쪽, 환영 쪽, picker는 4단계 전에 쓴다(ux.md 12절, 설계 10장). 이 절들은 아직 없다. 같은 줄이 4단계 전이라 적는 디버거 패널 배치는 3단계의 실행 패널이 쓰므로 3단계 앞에 20절로 더했다(ux.md 12절 끝의 "가장 늦은 때"). picker는 명령 팔레트가 쓰는 만큼(10.6절)과 파일 찾기(16절), 모달 outline이 있다는 것(14.1절)만 있고, picker 일반의 절은 아직 없다 |
 | 독자 | 화면을 만드는 구현 에이전트와 그것을 보는 검토 에이전트. 새 화면을 만드는 꾸러미는 ux.md 2절의 표를 읽은 다음 이 문서의 해당 절을 읽는다(ux.md 0절) |
-| 내력 | 피벗 전인 2026-11-16~17에 조사하고 검증했다. 핵심 주장 107건을 출처에서 다시 열어 판정했고(6.2절), 독립 표본 점검에서 32건 중 29건이 일치했다(2026-11-17). 피벗(2026-11-19) 뒤에 hbstudio 쪽 문장을 현재 문서에 맞췄다. 7절까지의 Zed의 사실은 조사 때 그대로다. 2026-11-19에 8~11절(에디터, 문서 탭, 명령 팔레트, ux.md와의 대응)을 더했다. 2026-11-20에 8~11절의 근거를 고정 커밋의 Windows 기본 키맵과 문서로 바꾸고, 절마다 "Windows 기본 키" 표를, 10절에 팔레트가 쓰는 picker의 사실을 더했다. 8~11절은 위의 검증을 거치지 않았고, 확인한 방법은 8.1절에 있다. 같은 날 2단계의 G 차선 앞에 12~18절(완성, 편집기 안의 진단, outline, 프로젝트 패널의 트리, 파일 찾기, 세션 복원과 경로 창, 2단계 G 차선과의 대응)을 더했다. 근거는 Zed 문서 사이트뿐이고 위의 검증을 거치지 않았다. 확인한 방법은 12.1절에 있다 |
+| 내력 | 피벗 전인 2026-11-16~17에 조사하고 검증했다. 핵심 주장 107건을 출처에서 다시 열어 판정했고(6.2절), 독립 표본 점검에서 32건 중 29건이 일치했다(2026-11-17). 피벗(2026-11-19) 뒤에 hbstudio 쪽 문장을 현재 문서에 맞췄다. 7절까지의 Zed의 사실은 조사 때 그대로다. 2026-11-19에 8~11절(에디터, 문서 탭, 명령 팔레트, ux.md와의 대응)을 더했다. 2026-11-20에 8~11절의 근거를 고정 커밋의 Windows 기본 키맵과 문서로 바꾸고, 절마다 "Windows 기본 키" 표를, 10절에 팔레트가 쓰는 picker의 사실을 더했다. 8~11절은 위의 검증을 거치지 않았고, 확인한 방법은 8.1절에 있다. 같은 날 2단계의 G 차선 앞에 12~18절(완성, 편집기 안의 진단, outline, 프로젝트 패널의 트리, 파일 찾기, 세션 복원과 경로 창, 2단계 G 차선과의 대응)을 더했다. 근거는 Zed 문서 사이트뿐이고 위의 검증을 거치지 않았다. 확인한 방법은 12.1절에 있다. 2026-11-22에 3단계의 G 차선 앞에 19~25절(프로젝트 진단 보기, 디버거 패널의 배치와 도구 막대, 설정 컨트롤, 서명 도움, 에이전트 스레드 이력, 하위 보기 전환의 본보기, 3단계 G 차선과의 대응)을 더했다. 근거는 고정 커밋의 키맵, 설정 파일, 문서이고, 그 밖에는 문서 사이트와 블로그다. 위의 검증을 거치지 않았다. 확인한 방법은 19.1절에 있다 |
 
 ## 0. 읽는 법
 
-- **출처 표기.** `Z:경로:줄`은 위 커밋의 Zed 저장소 파일이다. (https://github.com/zed-industries/zed/tree/e8bc16acee5ae1937600d571d441c4b5d7b0d288). cargo의 git 체크아웃에서 읽었다. URL은 웹 출처다. hbstudio 문서는 파일 이름과 절로 적는다. `D:이름`은 Zed 문서 사이트의 쪽 `https://zed.dev/docs/이름`이다. 8~11절이 고정 커밋의 자료에 없는 것에만 쓰고, 2026-11-19에 읽었다(8.1절). 12~18절은 Zed의 자료로는 `D:`만 쓰고, 2026-11-20에 읽었다(12.1절).
+- **출처 표기.** `Z:경로:줄`은 위 커밋의 Zed 저장소 파일이다. (https://github.com/zed-industries/zed/tree/e8bc16acee5ae1937600d571d441c4b5d7b0d288). cargo의 git 체크아웃에서 읽었다. URL은 웹 출처다. hbstudio 문서는 파일 이름과 절로 적는다. `D:이름`은 Zed 문서 사이트의 쪽 `https://zed.dev/docs/이름`이다. 8~11절이 고정 커밋의 자료에 없는 것에만 쓰고, 2026-11-19에 읽었다(8.1절). 12~18절은 Zed의 자료로는 `D:`만 쓰고, 2026-11-20에 읽었다(12.1절). 19~25절은 `Z:`를 먼저 쓰고 `Z:`에 없는 것만 `D:`와 블로그의 URL로 적는다. 셋 다 2026-11-22에 읽었다(19.1절).
 - **라이선스 구분.** (가) 라이선스가 허용해 그대로 가져올 수 있는 값과 자산. (나) 공개된 모양과 동작을 보고 직접 구현할 것. (다) GPL 코드 없이는 얻을 수 없는 것. (다)는 우리가 정한다.
-- **확인 수준.** 조사 에이전트 넷이 주제별로 출처를 달았다. 별도 검증 에이전트 넷이 그 핵심 주장 107개를 출처에서 다시 열어 판정했다(6.2절). 본문의 정정은 검증 결과를 반영했다. 일부만 확인됐거나 남은 의문이 있으면 "(확인 필요)"를, 출처에서 찾지 못했으면 "미확인"을 붙였다. 6.2절의 검증 대상이 아닌 세부 사실은 조사 때 한 번만 출처를 확인한 것이다. "미확인"은 확인하기 전에는 사실로 쓰지 않는다(ADR 0018의 결정 6). 8~11절은 이 조사와 검증의 대상이 아니다. 2026-11-19와 20에 조사하고 원문과 다시 대조했다(8.1절). 12~18절도 대상이 아니다. 2026-11-20에 조사하고 내려받은 원문과 다시 대조했다(12.1절). 8~18절의 "확인하지 못함"은 "미확인"과 같은 뜻이다.
+- **확인 수준.** 조사 에이전트 넷이 주제별로 출처를 달았다. 별도 검증 에이전트 넷이 그 핵심 주장 107개를 출처에서 다시 열어 판정했다(6.2절). 본문의 정정은 검증 결과를 반영했다. 일부만 확인됐거나 남은 의문이 있으면 "(확인 필요)"를, 출처에서 찾지 못했으면 "미확인"을 붙였다. 6.2절의 검증 대상이 아닌 세부 사실은 조사 때 한 번만 출처를 확인한 것이다. "미확인"은 확인하기 전에는 사실로 쓰지 않는다(ADR 0018의 결정 6). 8~11절은 이 조사와 검증의 대상이 아니다. 2026-11-19와 20에 조사하고 원문과 다시 대조했다(8.1절). 12~18절도 대상이 아니다. 2026-11-20에 조사하고 내려받은 원문과 다시 대조했다(12.1절). 19~25절도 대상이 아니다. 2026-11-22에 조사하고 고정 커밋의 원문과 다시 대조했다(19.1절). 8~25절의 "확인하지 못함"은 "미확인"과 같은 뜻이다.
 - **hbstudio를 말하는 문장.** "hbstudio 쪽"으로 시작하는 문단과 표의 hbstudio 칸처럼 hbstudio를 말하는 문장은 현재 문서를 요약한 것이다. 근거가 되는 문서와 절을 함께 적는다. 이 문서와 그 문서가 다르면 그 문서가 맞다. 예외는 3.4절의 이유 칸이다. 두지 않는 Zed 설정의 이유는 이 문서가 원문이다(`quality-rules.md` 2장). [요구], [출발점], [미정]은 ux.md 0절의 표기다.
 - **피벗 전 관측.** 본문의 "피벗 전 관측"은 피벗 전의 ACP 스파이크(옛 작업 번호 T003)에서 Claude와 Codex의 어댑터를 실제로 띄워 본 결과다. 이 문서의 조사와는 별개이고, 그 뒤로 다시 확인하지 않았다.
-- **지킨 경계.** GPL 크레이트의 Rust 소스는 열지 않았다. 로컬 체크아웃에서 연 것은 `docs\`, `assets\settings\`, `assets\keymaps\`, `assets\themes\one\`, `assets\fonts\`·`assets\icons\`의 라이선스 파일과 파일 이름 목록, Apache-2.0인 `crates\gpui`·`gpui_windows`·`gpui_platform`·`gpui_macros`뿐이다. 웹 검색이 GPL 소스의 요약을 돌려준 경우가 세 번 있었다. 그 내용은 쓰지 않았다. ACP 어댑터 두 개(claude-agent-acp, codex-acp)는 LICENSE가 Apache-2.0임을 확인한 뒤 동작 확인용으로 소스를 읽었다. 옮긴 코드는 없다. 실제 에이전트와 CLI는 실행하지 않았다. 8~11절을 쓸 때(2026-11-19와 20)는 로컬 체크아웃에서 `docs\`의 Markdown과 `assets\keymaps\default-windows.json`을, 웹에서 Zed 문서 사이트의 쪽을 열었다. 다른 키맵 파일과 문서가 싣는 그림은 열지 않았다(8.1절). 12~18절을 쓸 때(2026-11-20)는 Zed 문서 사이트(https://zed.dev/docs/)의 쪽과 그 사이트의 `llms.txt`, `theme/plugins.js`만 열었다. 로컬 체크아웃, 키맵 파일, 문서가 싣는 그림은 열지 않았다(12.1절).
+- **지킨 경계.** GPL 크레이트의 Rust 소스는 열지 않았다. 로컬 체크아웃에서 연 것은 `docs\`, `assets\settings\`, `assets\keymaps\`, `assets\themes\one\`, `assets\fonts\`·`assets\icons\`의 라이선스 파일과 파일 이름 목록, Apache-2.0인 `crates\gpui`·`gpui_windows`·`gpui_platform`·`gpui_macros`뿐이다. 웹 검색이 GPL 소스의 요약을 돌려준 경우가 세 번 있었다. 그 내용은 쓰지 않았다. ACP 어댑터 두 개(claude-agent-acp, codex-acp)는 LICENSE가 Apache-2.0임을 확인한 뒤 동작 확인용으로 소스를 읽었다. 옮긴 코드는 없다. 실제 에이전트와 CLI는 실행하지 않았다. 8~11절을 쓸 때(2026-11-19와 20)는 로컬 체크아웃에서 `docs\`의 Markdown과 `assets\keymaps\default-windows.json`을, 웹에서 Zed 문서 사이트의 쪽을 열었다. 다른 키맵 파일과 문서가 싣는 그림은 열지 않았다(8.1절). 12~18절을 쓸 때(2026-11-20)는 Zed 문서 사이트(https://zed.dev/docs/)의 쪽과 그 사이트의 `llms.txt`, `theme/plugins.js`만 열었다. 로컬 체크아웃, 키맵 파일, 문서가 싣는 그림은 열지 않았다(12.1절). 19~25절을 쓸 때(2026-11-22)는 로컬 체크아웃에서 `docs\src\`의 Markdown, `assets\keymaps\default-windows.json`, `assets\settings\default.json`을, 웹에서 문서 사이트의 `all-actions`와 `languages/markdown` 쪽, zed.dev 블로그의 글 둘(debugger, settings-ui)을 열었다. 다른 키맵 파일, 문서가 싣는 그림, GPL 크레이트의 소스는 열지 않았다(19.1절).
 
 ## 요약
 
@@ -45,6 +45,12 @@
    - 문서에 없는 것이 많다: 다음 진단과 이전 진단의 키, 완성 메뉴를 닫는 키, 프로젝트 패널의 `enter`, 파일 찾기의 맞추기 규칙과 빈 검색어의 목록, 앱 안의 경로 picker의 모양과 키(6.1절).
 
    2단계 G 차선의 열린 결정과 ux.md 4절의 "언어 도움" 줄이 어느 항목에 기대는지는 18절에 있다.
+8. **프로젝트 진단 보기, 디버거 패널의 배치와 도구 막대, 설정 컨트롤, 서명 도움, 에이전트 스레드 이력, 하위 보기 전환의 본보기(19~24절).** 13.6절, 2.11절, 3.2절, 12.4절, 4절을 넓힌다. 근거는 다시 고정 커밋의 Windows 기본 키맵, 설정 파일, 문서다. 동작의 한 줄 설명과 블로그의 글만 고정 커밋 밖에서 왔다. 절마다 "Windows 기본 키" 표가 하나 있다(19.5절, 20.6절, 21.4절, 22.5절, 23.4절, 24.5절).
+   - 문서와 키맵이 적은 것의 예: 프로젝트 진단 보기는 multibuffer이고 `ctrl-shift-m`(문맥 `Workspace`)이 연다. 디버거의 새 세션 대화상자는 미리 구성된 디버그 작업의 목록을 보이고, 키맵에 그 탭 넷(Task, Debug, Attach, Launch)을 고르는 동작이 있다. 세션과 스레드는 패널의 picker로 고른다. 서명 도움은 `ctrl-i`로 손으로 띄우고 저절로 뜨는 것은 기본으로 꺼져 있다. 스레드 이력은 Threads Sidebar의 시계 아이콘이나 `ctrl-g`로 스레드 목록과 오간다. 같은 파일의 다른 보기(Markdown 미리보기 같은 것)는 미리보기를 여는 동작으로 열고, Markdown에서는 같은 키 `ctrl-shift-v`로 원문과 오간다.
+   - 문서에 없는 것이 많다: 디버그 패널 도구 막대의 단추, 설정 창의 숫자 칸과 잘못된 값의 표시, 서명 도움의 자리와 지금 인자의 표시, 이력 행에 보이는 것, 한 탭 안에서 보기를 바꾸는 컨트롤(6.1절).
+   - 13.7절과 12.4절이 문서 사이트만 읽어 확인하지 못했던 키 셋이 고정 커밋의 키맵에 있다: `f8`과 `shift-f8`(다음·이전 진단), `ctrl-i`(서명 도움). 19.4절과 22.1절에 적었고 13.7절과 12.6절의 표는 고치지 않았다.
+
+   3단계 G 차선의 열린 결정과 ux.md 2.1절의 줄이 어느 항목에 기대는지는 25절에 있다.
 
 ## 1. 적용 원칙
 
@@ -61,6 +67,7 @@
 | AI 대화에서 따르는 것과 다른 것 | ux.md 8절과 8.1절, ADR 0022의 3과 5 |
 | 편집기 위젯, 문서 탭, 명령 팔레트가 Zed의 무엇에 기대는가 | 정하는 곳은 ux.md 2.1절과 4절이다. 그 줄마다의 Zed 쪽 근거는 이 문서 11절의 대응 표에 있다 |
 | 완성, 편집기 안의 진단, outline, 탐색(프로젝트 패널의 트리), 파일 찾기, 세션 복원과 경로 창이 Zed의 무엇에 기대는가 | 정하는 곳은 ux.md와 2단계의 계약이다. 2단계 G 차선의 열린 결정과 ux.md 4절의 "언어 도움" 줄마다의 Zed 쪽 근거는 이 문서 18절의 대응 표에 있다 |
+| 문제 패널, 실행 패널과 실행 설정 화면, 인자 폼과 명령 도움말, 결과와 실행 이력, 문서의 하위 보기가 Zed의 무엇(프로젝트 진단 보기, 디버거 패널, 설정 컨트롤, 서명 도움, 에이전트 스레드 이력, 미리보기)에 기대는가 | 정하는 곳은 ux.md와 3단계의 계약이다. 3단계 G 차선의 열린 결정과 ux.md 2.1절의 줄마다의 Zed 쪽 근거는 이 문서 25절의 대응 표에 있다 |
 
 다른 문서가 인용하는 이 문서의 절은 아래와 같다(2026-11-19 기준).
 
@@ -87,6 +94,8 @@
 | 11절 | ux.md 4절과 2.1절의 줄마다의 근거 | ux.md 4절, 12절. 계약 46의 `hbs_ui.md` |
 
 12~18절은 2026-11-20에 더했고 아직 인용하는 곳이 없다. 그 절들의 "Windows 기본 키" 표(12.6절, 13.7절, 14.5절, 15.5절, 16.6절, 17.4절)는 근거가 문서 사이트라서 위 표의 키 표와 근거가 다르다(12.1절). 그 표들이 ux.md 12절의 "참고서의 표"에 드는지는 이 문서가 정하지 않는다. ux.md와 설계 10장이 정한다.
+
+19~25절은 2026-11-22에 더했고 아직 인용하는 곳이 없다. 그 절들의 "Windows 기본 키" 표(19.5절, 20.6절, 21.4절, 22.5절, 23.4절, 24.5절)는 12~17절의 표와 칸이 같고, 근거는 8~10절처럼 고정 커밋의 키맵이다(19.1절). 그 표들이 ux.md 12절의 "참고서의 표"에 드는지도 ux.md와 설계 10장이 정한다.
 
 ### 1.2 라이선스 경계
 
@@ -376,6 +385,7 @@ One Light도 같은 묶음이다. 따라서 Zed 색을 그대로 쓰면 색만�
   - 일부 디버그 어댑터는 breakpoint를 검증하고, hit할 수 없다고 판정된 breakpoint를 더 눈에 띄게 보인다(`:160-161`).
 - 블로그가 드는 하위 영역은 threads, variables, breakpoints, call stack이다. 탭은 끌어서 재배치한다. console은 glossary의 TODO 항목에만 나온다(확인 필요).
 - 도구 막대 버튼의 구성과 순서는 미확인이다.
+- 패널의 자리와 하위 영역, 도구 막대, 새 세션 대화상자, 세션 목록은 20절이 고정 커밋의 문서와 키맵으로 넓혔다. 도구 막대 단추의 구성과 순서는 거기서도 확인하지 못했다(20.3절).
 
 **키 (Windows)** (`Z:assets/keymaps/default-windows.json`)
 
@@ -471,6 +481,8 @@ One Light도 같은 묶음이다. 따라서 Zed 색을 그대로 쓰면 색만�
 - 따르지 않는 것: 사용자·프로젝트 파일 전환(층이 하나다), 키맵 편집기. 키맵은 고정이다(ux.md 7.1절, `interfaces.md` 4.4).
 - Zed와 다르게 하는 것은 3.5절에 있다.
 
+설정 창의 컨트롤(숫자 칸, 고르기, 켜고 끄기, 글 칸), 잘못된 값, 창 안의 이동은 21절이 넓혔다.
+
 ### 3.3 설정과 UI 상태
 
 - **상태로 저장되는 것.** 열린 탭·pane, 파일별 스크롤 위치, 최근 프로젝트는 SQLite DB(`%LOCALAPPDATA%\Zed\db\0-<channel>`)에 있다. 그 파일을 옮기면 "factory" 상태로 돌아간다(`Z:docs/src/troubleshooting.md:66-85`). 창 위치·크기, dock 열림, 스레드 기록이 어디에 저장되는지는 문서에 없다.
@@ -549,6 +561,7 @@ ux.md 11절은 이 절이 Zed의 설정 창보다 앞선다고 정했다. 규칙
 **스레드 제목과 기록**
 - 제목은 자동으로 만들어지고 고칠 수 있다.
 - Threads Sidebar에는 기록, 보관, 영구 삭제, 가져오기(Import Threads)가 있다(`Z:docs/src/ai/parallel-agents.md:16-44`, `Z:docs/src/ai/external-agents.md:186-194`).
+- 기록(Thread History)의 목록, 여는 동작, 항목에 보이는 것, 키는 23절이 넓혔다.
 
 ### 4.2 동작 표시
 
@@ -817,6 +830,31 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 | 앱 안의 경로 picker의 모양·키·맞추기, 시스템 대화상자가 떠 있는 동안 Zed 창이 키를 받는지 | 17.2 | 문서에 없다 | 주도 세션. ux.md에 경로 창을 다루는 절이 없다 |
 | 경로 창이 폴더와 파일을 나누는 방식, `workspace::Open`과 `workspace::OpenFiles`가 같은 경로 창을 쓰는지 | 17.3 | 문서에 없다 | 주도 세션 |
 
+**19~24절(프로젝트 진단 보기, 디버거 패널의 배치와 도구 막대, 설정 컨트롤, 서명 도움, 에이전트 스레드 이력, 하위 보기 전환의 본보기)에서 확인하지 못한 것.** 고정 커밋의 키맵, 설정 파일, 문서와 문서 사이트, 블로그(2026-11-22) 어디에서도 찾지 못한 것이다. 사실로 쓰지 않는다. hbstudio에 그 동작이나 키가 필요하면 ux.md와 3단계의 계약이 정한다. 눈으로 봐야 하는 것은 소유자 화면 확인표로 넘어간다(ux.md 12절). "넘어가는 곳" 칸의 ux.md 절은 지금 그 주제를 다루는 절이다. 25절의 대응 표의 "근거 없음" 칸이 같은 것을 줄마다 모은다.
+
+| 항목 | 절 | 이유 | 넘어가는 곳 |
+|---|---|---|---|
+| 블로그와 문서 사이트가 어느 판의 글인지. `D:all-actions`의 설명이 v1.28.1의 것과 같은지 | 19.1 | 판 표기가 없다. 고정 커밋의 문서에는 동작의 목록이 없다 | 주도 세션 |
+| 문서 사이트와 블로그의 글을 원문 그대로 대조하는 일 | 19.1 | 그 쪽들은 내려받지 않고 읽기 도구로 읽었다. 그 도구는 글을 요약해 돌려준다 | 주도 세션 |
+| `default-windows.json` 밖의 키맵 파일이 19~24절의 표에 있는 키를 바꾸는지 | 19.1 | 열지 않았다(8.1절과 같다) | 주도 세션 |
+| 진단 보기의 상태 표시줄 단추에 보이는 것, 보기가 탭인지 패널인지와 `editor::ToggleDiagnostics`와의 관계, 이미 열렸을 때 여는 동작, 언어 서버가 없거나 답하지 않을 때와 진단이 없을 때의 보기, 모으는 파일의 범위 | 19.2 | 문서에 없다 | ux.md 2.1절의 문제 행 |
+| 진단 보기에서 파일마다의 묶음과 머리의 모양, 발췌의 차례, 발췌 안의 진단 표시, 자동 새로 고침의 기본값과 꺼졌을 때, 경고를 끈 상태의 표시, 보기의 도구 막대 | 19.3 | 문서에 없다. 그림은 근거로 쓰지 않는다 | ux.md 2.1절. 모양은 소유자 화면 확인표 |
+| 진단 보기의 행에서 `enter`와 누르기가 하는 일, 원본으로 갈 때의 캐럿과 포커스, 보기 안에서 `f8`과 `shift-f8`이 하는 일, 그 묶음의 인자 `severity`의 뜻 | 19.4 | 문서에 없다 | ux.md 2.1절 |
+| 세션이 없을 때 디버그 패널이 보이는 것 | 20.1 | 문서에 없다 | ux.md 7절 |
+| 디버그 패널의 하위 영역이 처음에 놓이는 꼴과 차례, 블로그가 든 threads 영역과 포커스 동작 일곱의 짝, 메모리 보기가 이 커밋에 있는지 | 20.2 | 문서에 없다. 블로그는 메모리 보기를 앞으로의 일로 적는다 | ux.md 7절. 모양은 소유자 화면 확인표 |
+| 디버그 패널 도구 막대 단추의 구성, 차례, 자리, 세션의 상태에 따른 바뀜. `debugger::Restart`와 `debugger::RerunSession`의 차이 | 20.3 | 문서와 블로그에 없다. 아이콘 이름만 있다(2.10절) | ux.md 7절, 2.1절의 실행·디버그 패널 행 |
+| 새 세션 대화상자의 탭이 보이는 차례와 이름, Launch 탭과 Attach 탭의 칸, 확정과 취소의 단추와 키, 모달의 자리와 크기, 닫는 키, 시작하지 못했을 때의 표시 | 20.4 | 문서는 Debug 탭의 이름과 목록의 원천만 적는다. 키맵은 탭 넷의 동작 이름만 준다 | ux.md 7절. 모양은 소유자 화면 확인표 |
+| 세션 picker의 항목에 보이는 것과 차례, 세션이 여럿일 때 패널이 보이는 것, 끝난 세션이 목록에 남는지 | 20.5 | 문서에 없다 | ux.md 7절 |
+| 설정 창의 숫자 칸(stepper의 한 걸음, 범위 끝, 단위, 칠 수 있는지), 고르기의 항목, 켜고 끄기의 모양, 글 칸의 확정 때, 설명 글의 자리, 기본값과 다른 값의 표시 | 21.1 | 문서와 블로그에 없다 | ux.md 5절, 11절. 모양은 소유자 화면 확인표 |
+| 컨트롤에 범위 밖이나 꼴이 틀린 값을 넣을 때의 표시, 파일에 잘못된 값이 있을 때 컨트롤이 보이는 것, 파일 밖에서 고친 값을 창이 따라가는 때 | 21.2 | 문서는 파일의 값을 자르는 설정만 적는다 | ux.md 5절, 11절 |
+| 설정 창의 내용 쪽에서 컨트롤 사이를 옮기는 키, 컨트롤 안의 키 | 21.3 | 키맵에서 그 문맥을 찾지 못했다. 문서에 없다 | ux.md 5절, 11절 |
+| 서명 도움의 원천, 괄호를 나가면 닫히는지, 함수 밖에서 `ctrl-i`를 누를 때 | 22.1 | 문서에 없다 | ux.md 5절 |
+| 서명 도움 창의 자리, 크기, 구성, 지금 인자의 표시, 서명 수의 표시, 끝에서 도는지 | 22.2, 22.3 | 문서에 없다 | ux.md 5절. 모양은 소유자 화면 확인표 |
+| 서명 도움을 닫는 키와 누르기, `editor::Cancel`이 그것을 닫는지, 문맥 속성 `showing_signature_help`가 참인 때 | 22.3, 22.4 | 문서에 없다 | ux.md 5절 |
+| 이력 보기의 자리, 이력 행에 보이는 것, 시간 차례의 기준, 날짜 묶음, 빈 이력의 표시, 상한 | 23.1, 23.2 | 문서는 "시간 차례"와 제목의 fuzzy 찾기만 적는다 | ux.md 2.1절의 결과와 실행 이력 행 |
+| 사이드바의 `enter`와 `space`(`menu::Confirm`)가 스레드를 여는지, 키맵의 문맥 `ThreadHistory`와 `ThreadsArchiveView` 가운데 문서의 Thread History가 어느 것인지, 이력 보기에서 `shift-backspace`가 하는 일, 지울 때의 확인 창 | 23.1, 23.3 | 문서에 없다 | ux.md 2.1절 |
+| 한 탭 안에서 보기를 바꾸는 컨트롤, `markdown::OpenPreview`가 원문 탭을 바꾸는지 새 탭을 여는지, 도구 막대에 미리보기 단추가 있는지와 빠른 동작 단추가 무엇인지, 따라 움직이는 미리보기와 그냥 미리보기의 차이 | 24.2~24.4 | 문서, 키맵, 설정 파일에 없다 | ux.md 2.1절, 10절의 하위 보기를 바꾸는 컨트롤 |
+
 ### 6.2 검증 기록
 
 조사 에이전트가 낸 핵심 주장마다 별도 검증 에이전트가 출처를 다시 열어 판정했다. 판정은 supported / partly / wrong / unsupported / unreachable이다.
@@ -834,6 +872,8 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 
 12~18절도 위 표의 검증 대상이 아니다. 2026-11-20에 조사했다. 쓴 뒤에 동작 이름, 설정 이름과 기본값, 키, 인용한 글을 내려받은 문서 사이트의 Markdown 판과 다시 대조했고, [키맵] 줄은 그 줄이 가리키는 8~10절의 글과 대조했다(12.1절). 별도 검증 에이전트는 거치지 않았다.
 
+19~25절도 위 표의 검증 대상이 아니다. 2026-11-22에 조사했다. 쓴 뒤에 "Windows 기본 키" 표의 [키맵] 줄마다 줄, 키, 동작, 문맥을 키맵 파일과 기계로 대조했고, "묶음이 없다"고 적은 동작이 키맵 파일에 없는 것도 기계로 확인했다. 글에 적은 문서와 설정 파일의 줄, 설정의 기본값, 동작 이름도 원문과 다시 대조했다(19.1절). 문서 사이트와 블로그의 글은 원문과 기계로 대조하지 않았다. 별도 검증 에이전트는 거치지 않았다.
+
 ### 6.3 주요 출처
 
 - Zed v1.28.1 저장소(위 커밋): `docs/src/` (configuring-zed, reference/all-settings, themes, appearance, visual-customization, key-bindings, debugger, windows, troubleshooting, ai/*), `assets/settings/default.json`, `assets/keymaps/default-windows.json`, `assets/themes/one/`, `assets/fonts/*/license`, `assets/icons/LICENSES`, `crates/gpui*`(Apache-2.0)
@@ -849,6 +889,8 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 - 8~11절: 위 커밋의 `assets/keymaps/default-windows.json`, `docs/README.md`, `docs/src/`의 all-actions(자리 표시뿐), command-palette, configuring-languages, debugger, development/glossary, extensions/languages, finding-navigating, getting-started, git, key-bindings, languages/html, languages/json, languages/markdown, migrate/vs-code, multibuffers, project-panel, reference/all-settings, tab-switcher, terminal, troubleshooting, vim, visual-customization, windows-and-projects (2026-11-20에 읽음)
 - 8~11절: Zed 문서 사이트 https://zed.dev/docs/ (2026-11-19에 읽음, 판 표기 없음). 근거로 쓴 것은 all-actions 쪽과, 고정 커밋의 문서와 견준 위 22쪽의 Markdown 판이다. 키 표기를 고르는 방식은 사이트의 스크립트 theme/plugins.js에서 읽었다
 - 12~18절: Zed 문서 사이트 https://zed.dev/docs/ (2026-11-20에 읽음, 판 표기 없음). 근거로 쓴 쪽: completions, diagnostics, outline-panel, project-panel, finding-navigating, getting-started, windows-and-projects, configuring-languages, reference/all-settings, all-actions, visual-customization, multibuffers, troubleshooting, key-bindings, tasks, ai/edit-prediction, extensions/languages, development/glossary, migrate/vs-code. 쪽마다 Markdown 판을 읽고 키 표시는 HTML 판과 견줬다. 낱말로 찾으려고 `llms.txt`가 나열한 190쪽의 Markdown 판을 모두 내려받았다. 키 표기를 고르는 방식은 theme/plugins.js를 다시 읽어 확인했다
+- 19~25절: 위 커밋의 `assets/keymaps/default-windows.json`, `assets/settings/default.json`, `docs/src/`의 diagnostics, multibuffers, configuring-languages, outline-panel, reference/all-settings, debugger, development/debuggers, development/glossary, extensions/languages, running-testing, migrate/intellij, migrate/vs-code, visual-customization, configuring-zed, git, repl, ai/parallel-agents, ai/agent-panel, ai/external-agents, ai/skills, languages/json, languages/markdown (2026-11-22에 읽음)
+- 19~25절: Zed 문서 사이트의 all-actions와 languages/markdown 쪽, https://zed.dev/blog/debugger (2025-06-18), https://zed.dev/blog/settings-ui (2025-12-12) (2026-11-22에 읽음, 판 표기 없음)
 
 ## 7. 조사 뒤에 정해진 것
 
@@ -1777,7 +1819,7 @@ ux.md 4절의 "최소 기능" 표에서 위젯의 몫인 묶음 여섯과, 2.1�
 - **옆의 설명.** `show_completion_documentation`의 기본값은 true다. 메뉴 항목의 설명을 메뉴 안과 옆에 보인다(`D:reference/all-settings`의 Show Completion Documentation. 원문은 "inline and alongside").
 - **메뉴 안의 이동.** `editor::ContextMenuNext`, `editor::ContextMenuPrevious`, `editor::ContextMenuFirst`, `editor::ContextMenuLast`(설명: 문맥 메뉴의 다음, 이전, 처음, 끝 항목으로 간다). 키는 12.6절의 "메뉴 안의 이동" 묶음에 있다. 그 묶음의 문맥 식에는 `showing_code_actions`와 `showing_completions`가 함께 든다. 코드 동작은 13.5절에 있다.
 - **문맥 속성.** `showing_completions`, `showing_code_actions`, `edit_prediction` 같은 문맥 속성이 참인 때는 문서가 적지 않는다. 이 문서는 속성의 이름에서 뜻을 읽지 않는다(8.7절의 `in_replace`와 같다). 문서의 글이 적는 것은 완성 메뉴가 열려 있으면 `tab`이 언어 서버 완성을 받는다는 것까지다(12.5절).
-- **서명 도움.** 괄호 안에서 함수의 서명을 보이는 것(`auto_signature_help`)과 완성이나 괄호 짝을 넣은 뒤 서명을 보이는 것(`show_signature_help_after_edits`)은 둘 다 기본으로 꺼져 있다(`D:reference/all-settings`의 Auto Signature Help). `D:all-actions`에는 `editor::ShowSignatureHelp`(설명: 지금 함수의 서명 도움을 보인다)가 있다.
+- **서명 도움.** 괄호 안에서 함수의 서명을 보이는 것(`auto_signature_help`)과 완성이나 괄호 짝을 넣은 뒤 서명을 보이는 것(`show_signature_help_after_edits`)은 둘 다 기본으로 꺼져 있다(`D:reference/all-settings`의 Auto Signature Help). `D:all-actions`에는 `editor::ShowSignatureHelp`(설명: 지금 함수의 서명 도움을 보인다)가 있다. 서명 도움은 22절이 고정 커밋의 문서와 키맵으로 넓혔다.
 - **확인하지 못한 것.**
   - 메뉴의 자리(커서의 아래인지 위인지), 크기, 한 번에 보이는 항목 수, 항목 줄의 구성.
   - 옆 설명의 자리와 크기. 설명이 "안"에 보일 때와 "옆"에 보일 때의 갈림.
@@ -1884,6 +1926,7 @@ ux.md 4절의 "최소 기능" 표에서 위젯의 몫인 묶음 여섯과, 2.1�
 - **프로젝트 진단 보기.** `diagnostics::Deploy`(설명: 프로젝트 진단 보기를 연다). 언어 서버가 있으면 프로젝트 전체의 오류를 보인다. 상태 표시줄의 아이콘이나 그 명령으로 연다. 문서의 글은 그 키를 Windows/Linux에서 `ctrl-shift-m`이라고 적는다 [W](`D:multibuffers`의 Diagnostics). 결과는 multibuffer다.
   - 설정(`D:reference/all-settings`의 Diagnostics): `diagnostics.button` true(상태 표시줄의 단추), `diagnostics.include_warnings` true(경고를 기본으로 보인다).
   - 다른 동작: `diagnostics::DeployCurrentFile`(지금 파일의 진단 보기), `diagnostics::ToggleWarnings`(경고 표시를 켜고 끈다), `editor::ToggleDiagnostics`(설명: 진단 패널을 켜고 끈다).
+  - 이 보기는 19절이 고정 커밋의 문서와 키맵으로 넓혔다. 키맵에서 `ctrl-shift-m`은 문맥 `Workspace`의 `diagnostics::Deploy`다(19.5절).
 - outline 패널은 프로젝트 진단 multibuffer의 요약을 보인다(14.2절).
 
 ### 13.7 Windows 기본 키
@@ -2184,3 +2227,419 @@ ux.md 4절의 "최소 기능" 표에서 위젯의 몫인 묶음 여섯과, 2.1�
 
 - 모든 줄에 걸리는 "근거 없음"이 셋 있다(12.1절): 사이트가 어느 Zed 판의 문서인지, [W]·[사이트 표기]·[OS 없음]의 키가 Windows 키맵의 키와 같은지, [키맵] 줄이 아닌 줄의 문맥.
 - ux.md 4절이 쓰는 "줄 안 진단"과 Zed 문서의 "Inline diagnostics"는 가리키는 것이 다를 수 있다. Zed 문서에서 "Inline diagnostics (Error lens)"는 줄의 오른쪽에 보이는 글이고 기본으로 꺼져 있다. 기본으로 보이는 것은 밑줄이다(13.2절, 13.4절). 어느 것을 따르는지는 이 문서가 정하지 않는다.
+
+## 19. 프로젝트 진단 보기 기준
+
+### 19.1 근거와 읽는 법
+
+19~24절은 3단계의 G 차선이 문제 패널, 실행 패널과 실행 설정 화면, 인자 폼과 명령 도움말, 결과와 실행 이력, 문서의 하위 보기를 만들기 전에 더한 절이다(ux.md 0절과 12절). 13.6절, 2.11절, 3.2절, 12.4절, 4절을 넓힌다. Zed가 하는 것만 적는다. hbstudio가 어떻게 하는지는 ux.md, 설계 10장, 3단계의 계약이 정한다. 25절은 이 절들이 3단계 G 차선의 열린 결정과 ux.md의 어느 줄의 근거인지를 적는다. 이 절의 읽는 법은 20~25절에도 그대로다.
+
+- **근거는 고정 커밋의 자료가 먼저다.** 이 문서의 기준 커밋(v1.28.1)의 자료를 cargo의 git 체크아웃에서 2026-11-22에 읽었다(ADR 0018의 결정 6). 8.1절과 같은 자료다. 12~17절과 다르다: 그 절들은 이 자료를 열지 않았다.
+
+  | 무엇을 | 어디서 | 출처 표기 |
+  |---|---|---|
+  | 키: 어느 키가 어느 문맥에서 어느 동작에 묶여 있는가 | Windows 기본 키맵 `assets/keymaps/default-windows.json` | "Windows 기본 키" 표의 출처 칸과 글의 "키맵 N행"은 `Z:assets/keymaps/default-windows.json:N`이다 |
+  | 동작이 하는 일, 설정의 이름과 기본값 | 문서 `docs/src/`의 Markdown, 설정 파일 `assets/settings/default.json` | `Z:docs/src/쪽.md:줄`, `Z:assets/settings/default.json:줄`. 같은 쪽을 이어 적을 때는 `:줄`만 적는다 |
+
+  - 설정의 기본값은 설정 문서(`Z:docs/src/reference/all-settings.md`)와 설정 파일이 같으면 그 값을 적는다. 다르면 둘을 함께 적는다.
+  - 설정 이름, 기본값, 키 배치는 사실로 참고한다(1.2절). 설명 문장은 뜻만 옮겼다. 키맵과 설정 파일의 주석은 옮기지 않았다.
+- **고정 커밋 밖에서 읽은 것.** 둘이다. 둘 다 2026-11-22에 읽었고 판 표기가 없다.
+  - 동작의 한 줄 설명. 고정 커밋의 문서에서 동작의 목록은 자리 표시 한 줄뿐이다(8.1절). 그래서 설명은 문서 사이트의 `D:all-actions`에서 읽었다. "설명:"은 그 설명의 뜻만 옮긴 것이다. 그 쪽에 설명이 없는 동작은 "설명이 없다"고 적는다.
+  - zed.dev 블로그의 글 둘: https://zed.dev/blog/debugger (2025-06-18)와 https://zed.dev/blog/settings-ui (2025-12-12). 2.11절과 3.2절이 조사 때 읽은 글을 다시 읽었다.
+  - 이 웹 쪽들은 내려받지 않고 읽기 도구로 열었다. 그 도구는 쪽의 글을 요약해 돌려주므로, 원문을 옮겨 적지 않고 동작 이름, 설명의 뜻, 글이 다루는 것과 다루지 않는 것만 썼다. 원문과 기계로 대조하지 않았다(6.1절).
+- **동작 이름.** 키맵 이름(`diagnostics::Deploy`)으로 적는다(8.1절).
+- **Windows 기본 키 표.** 19~24절마다 하나다(19.5절, 20.6절, 21.4절, 22.5절, 23.4절, 24.5절). 칸은 12~17절의 표와 같다: 묶음(절), 동작, 키, 문맥, 출처.
+  - 출처 칸의 표시는 12.1절의 넷이다. [키맵]의 뜻은 한 곳이 다르다: 19~24절의 [키맵]은 이번에 고정 커밋의 키맵을 열어 읽은 묶음이고, 출처 칸에 그 줄을 적는다. 2.11절, 3.2절, 8~10절이 이미 적은 묶음이면 그 절도 적는다.
+  - [키맵] 줄의 문맥 칸은 키맵의 문맥 문자열 그대로다. 문맥 "없음"은 문맥 없이 정의된 묶음이다. 묶음에 인자가 붙어 있으면 출처 칸에 적는다. 인자의 뜻은 문서에 없으면 읽지 않는다.
+  - "묶음이 없다"는 그 동작이 `default-windows.json`에 묶여 있지 않다는 뜻이다(8.1절). 그 줄의 문맥 칸은 "해당 없음"이다.
+  - 문서의 글이 적은 키는 같은 줄의 출처 칸에 [W] 같은 표시와 함께 적는다. 19~24절에서 문서의 글이 적은 키는 모두 키맵의 키와 같았다.
+  - 표는 그 절이 다루는 동작만 싣는다. 표에 없는 키가 Zed에서 비어 있다는 뜻이 아니다.
+- **문맥과 우선순위.** 8.1절의 "문맥 읽는 법"이 그대로다. 문맥 속성(`debugger_session`, `showing_signature_help`, `not_searching` 같은 것)이 참인 때는 이름에서 읽지 않는다(12.4절).
+- **열지 않은 것.** GPL 크레이트의 Rust 소스. `default-windows.json` 밖의 키맵 파일(8.1절의 `specific-overrides.json` 같은 것). 문서가 싣는 그림과 영상. Zed를 실행해 보지 않았다.
+- **확인한 방법.** 쓴 뒤에 키 표의 [키맵] 줄마다 줄, 키, 동작, 문맥을 키맵 파일과 기계로 대조했다. "묶음이 없다"고 적은 동작이 키맵 파일에 없는 것도 기계로 확인했다. 글에 적은 문서와 설정 파일의 줄, 설정의 기본값, 동작 이름도 원문과 다시 대조했다. 6.2절의 검증(별도 검증 에이전트)은 거치지 않았다.
+- **"확인하지 못함".** 8.1절과 같다. 고정 커밋의 키맵, 설정 파일, 문서와 문서 사이트, 블로그 어디에서도 찾지 못한 것이다. 사실로 쓰지 않는다. 절마다 끝의 "확인하지 못한 것" 항목에 모았고, 같은 것이 6.1절의 표에 있다. 그 자리는 ux.md와 3단계의 계약이 정하거나("우리가 정함") 소유자 화면 확인표로 넘어간다(ux.md 12절).
+
+### 19.2 여는 동작과 상태 표시줄 단추
+
+- **무엇인가.** 언어 서버가 있으면 진단 보기(문서의 말로는 "diagnostics pane")가 프로젝트 전체의 오류를 보인다(`Z:docs/src/multibuffers.md:37-39`). 그 결과는 multibuffer다(같은 쪽이 multibuffer의 쓰임으로 든다). 언어 서버의 진단(오류, 경고, 힌트)을 프로젝트 전체로 보는 명령이 `diagnostics::Deploy`라고도 적는다(`Z:docs/src/configuring-languages.md:536-538`). 설명: 프로젝트 진단 보기를 연다.
+- **여는 길.** 상태 표시줄의 아이콘을 누르거나 `diagnostics::Deploy`를 돌린다. 문서의 글은 그 키를 Windows/Linux에서 `ctrl-shift-m`이라 적는다 [W](`Z:docs/src/multibuffers.md:39`). 고정 커밋의 키맵에서 `ctrl-shift-m`은 문맥 `Workspace`의 `diagnostics::Deploy`다(키맵 698행). 13.6절과 13.7절이 문서 사이트에서 읽은 [W]의 키와 같다.
+- **지금 파일만.** `diagnostics::DeployCurrentFile`(설명: 지금 포커스가 있는 파일의 프로젝트 진단 보기를 연다). 키맵에 묶음이 없고, 고정 커밋의 문서는 이 동작을 적지 않는다.
+- **상태 표시줄 단추.** `diagnostics.button`의 기본값은 true다: 상태 표시줄에 프로젝트 진단 단추를 보인다(`Z:docs/src/reference/all-settings.md:3032-3056`, `Z:assets/settings/default.json:1752-1754`).
+- **outline 패널.** 프로젝트 진단 multibuffer를 볼 때 outline 패널은 언어 서버가 알린 오류와 경고 모두의 요약을 보인다(`Z:docs/src/outline-panel.md:46-48`, 14.2절).
+- **확인하지 못한 것.**
+  - 상태 표시줄 단추에 보이는 것(오류와 경고의 수인지, 아이콘뿐인지)과 그 자리.
+  - 진단 보기가 가운데 pane의 항목(탭)으로 열리는지 dock의 패널로 열리는지. 문서는 "pane"과 multibuffer라고만 적는다. `editor::ToggleDiagnostics`(설명: 진단 패널을 켜고 끈다, 13.6절)가 이 보기를 가리키는지.
+  - 이미 열려 있을 때 `diagnostics::Deploy`가 하는 일.
+  - 언어 서버가 없거나 아직 답하지 않은 동안, 그리고 진단이 하나도 없을 때 보기에 보이는 것.
+  - 모으는 파일의 범위(열린 파일만인지, 언어 서버가 알린 것 모두인지). 문서는 "프로젝트 전체의 오류"라고만 적는다.
+
+### 19.3 보기의 모양: multibuffer와 발췌
+
+- **multibuffer.** 여러 파일의 발췌(excerpt)를 한 편집기에 모은 것이다. 평범한 파일처럼 고치고, 고친 것은 그 파일의 다른 열린 사본에 반영되며 저장할 수 있다(`Z:docs/src/multibuffers.md:21`). 발췌 사이에는 나누는 줄(divider)이 있다(`:29`).
+- 프로젝트 검색의 결과 multibuffer는 맞는 줄마다 발췌가 하나라고 적는다(`:35`). 진단 보기의 발췌가 무엇마다 하나인지는 적지 않는다.
+- **발췌의 줄 수.** `excerpt_context_lines`(기본 2, 1~32, 범위 밖의 값은 그 범위로 잘린다)는 발췌에 보이는 문맥 줄 수다. `expand_excerpt_lines`(기본 5)는 발췌를 넓히는 기본 줄 수다(`Z:docs/src/reference/all-settings.md:2411-2429`, `Z:assets/settings/default.json:503-506`).
+- **경고.** `diagnostics.include_warnings`의 기본값은 true다: 경고를 기본으로 보인다(`Z:docs/src/reference/all-settings.md:3056-3057`, `Z:assets/settings/default.json:1755-1758`). 켜고 끄는 동작은 `diagnostics::ToggleWarnings`(설명: 경고 수준의 진단 표시를 켜고 끈다)이고 키맵에 묶음이 없다.
+- **새로 고침.** `diagnostics::ToggleDiagnosticsRefresh`(설명: 진단의 자동 새로 고침을 켜고 끈다)는 문맥 `Diagnostics`에서 `ctrl-r`이다(키맵 1421-1424행). 문서는 이 동작을 적지 않는다.
+- **확인하지 못한 것.**
+  - 파일마다의 묶음과 그 머리(파일 이름, 경로, 수)의 모양. 발췌의 차례(파일 차례인지 심각도 차례인지).
+  - 발췌 안에서 진단을 보이는 방식(밑줄만인지, 메시지 글이 함께인지).
+  - 자동 새로 고침의 기본값과, 꺼져 있을 때 보기가 보이는 것.
+  - 경고를 끈 상태가 보기의 어디에 보이는지. 보기에 도구 막대의 단추가 있는지.
+
+### 19.4 위치로 가기
+
+- **원본 파일로.** `Z:docs/src/multibuffers.md:27-31`의 Navigating to the Source File:
+  - 발췌 사이의 나누는 줄을 누르거나, 커서를 발췌에 두고 `editor::OpenExcerpts`를 돌리면 원본 파일로 간다. 커서가 여럿이면 커서마다 그 아래의 원본 파일을 연다.
+  - 발췌를 두 번 눌러 열려면 `double_click_in_multibuffer`를 `open`으로 한다. 기본값은 `select`이고, 그때 두 번 누르기는 평범한 버퍼처럼 낱말을 고른다. `open`이면 `alt`를 누른 채 두 번 누를 때 고르기다(`Z:docs/src/reference/all-settings.md:962-984`, `Z:assets/settings/default.json:744-752`).
+- **키맵.** 문맥 `!AcpThread > Editor && mode == full`에서 `alt-enter`가 `editor::OpenExcerpts`, `shift-enter`가 `editor::ExpandExcerpts`, `ctrl-alt-enter`가 `editor::OpenExcerptsSplit`이다(키맵 951-956행). 설명: `editor::OpenExcerpts`는 지금 파일에서 발췌를 연다. 다른 둘의 설명은 읽지 않았다.
+- **preview.** `preview_tabs.enable_preview_from_multibuffer`의 기본값은 true다: multibuffer에서 연 파일을 preview로 연다(`Z:docs/src/reference/all-settings.md:4565-4571`, 9.5절).
+- **편집기 안의 다음·이전 진단.** 고정 커밋의 키맵에서 `f8`은 `editor::GoToDiagnostic`, `shift-f8`은 `editor::GoToPreviousDiagnostic`이고 문맥은 `Editor`다. 두 묶음에는 인자 `severity`(`min` `hint`, `max` `error`)가 붙어 있다(키맵 566-567행). 인자의 뜻은 문서에 없다. 13.3절과 13.7절은 문서 사이트만 읽어 이 두 키를 확인하지 못했다고 적었다. 그 절의 표는 고치지 않았다.
+- **확인하지 못한 것.**
+  - 진단 보기의 행에서 `enter`가 하는 일. 나누는 줄 밖의 진단 한 줄을 누를 때 하는 일.
+  - 원본 파일로 갈 때 원본의 캐럿 자리와 포커스.
+  - 진단 보기 안에서 `f8`과 `shift-f8`이 진단 사이를 옮기는지, 발췌와 파일을 넘는지.
+
+### 19.5 Windows 기본 키
+
+| 묶음(절) | 동작 | 키 | 문맥 | 출처 |
+|---|---|---|---|---|
+| 열기(19.2) | `diagnostics::Deploy` | `ctrl-shift-m` | `Workspace` | 키맵 698행 [키맵]. Z:docs/src/multibuffers.md:39도 같은 키를 적는다 [W] |
+| 열기(19.2) | `diagnostics::DeployCurrentFile` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 진단 패널(19.2) | `editor::ToggleDiagnostics` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions(13.6절) |
+| 경고(19.3) | `diagnostics::ToggleWarnings` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 새로 고침(19.3) | `diagnostics::ToggleDiagnosticsRefresh` | `ctrl-r` | `Diagnostics` | 키맵 1424행 [키맵] |
+| 원본으로(19.4) | `editor::OpenExcerpts` | `alt-enter` | `!AcpThread > Editor && mode == full` | 키맵 954행 [키맵] |
+| 원본으로(19.4) | `editor::OpenExcerptsSplit` | `ctrl-alt-enter` | `!AcpThread > Editor && mode == full` | 키맵 956행 [키맵] |
+| 발췌(19.4) | `editor::ExpandExcerpts` | `shift-enter` | `!AcpThread > Editor && mode == full` | 키맵 955행 [키맵] |
+| 다음과 이전(19.4) | `editor::GoToDiagnostic` | `f8` | `Editor` | 키맵 566행 [키맵]. 인자 `severity` |
+| 다음과 이전(19.4) | `editor::GoToPreviousDiagnostic` | `shift-f8` | `Editor` | 키맵 567행 [키맵]. 인자 `severity` |
+
+- **같은 키의 다른 묶음.** `ctrl-shift-m`은 `NotebookEditor`에서 다른 동작이다(키맵 1653, 1676행). `ctrl-r`은 `Workspace`에서 `projects::OpenRecent`다(키맵 648행). `alt-enter`, `shift-enter`, `ctrl-alt-enter`는 문맥 없는 묶음(키맵 23, 24행)과 `Editor && mode == full`(키맵 131행), 완성 메뉴(키맵 843행) 같은 다른 문맥에도 있다. 어느 것이 도는지는 8.1절의 규칙을 따른다.
+
+## 20. 디버거 패널의 배치와 도구 막대 기준
+
+근거, 출처 표기, 키의 표시는 19.1절과 같다. 2.11절을 넓힌다.
+
+### 20.1 패널의 자리와 여는 동작
+
+- **자리.** `debugger.dock`의 기본값은 `bottom`이고 `left`, `right`도 된다. `default_width` 300은 왼쪽이나 오른쪽에 둘 때, `default_height` 300은 아래에 둘 때의 기본 크기다(`Z:docs/src/debugger.md:174-201`, `Z:assets/settings/default.json:3002-3012`). 2.8절의 표와 같다. 설정 창에서는 Panels → Debugger Panel에 있다(`Z:docs/src/debugger.md:176-177`).
+- 블로그는 패널을 끌어 다른 자리로 옮길 수 있다고 적는다(https://zed.dev/blog/debugger).
+- **`debugger.button`.** 기본 true. 문서가 두 곳에서 다르게 적는다: 상태 표시줄의 디버그 단추(`Z:docs/src/debugger.md:186`, `Z:docs/src/visual-customization.md:609-613`)와 "debugger toolbar"의 단추(`Z:docs/src/debugger.md:269`).
+- **여는 키.** `debug_panel::ToggleFocus`(설명: 디버그 패널의 포커스를 켜고 끈다)는 문맥 `Workspace`의 `ctrl-shift-d`다(키맵 702행). 실행과 시험의 안내도 Linux/Windows에서 `Ctrl+Shift+D`가 디버그 패널을 열어 구성을 고르게 한다고 적는다 [W](`Z:docs/src/running-testing.md:27`). `debug_panel::Toggle`(설명: 디버그 패널을 켜고 끈다)은 키맵에 묶음이 없다.
+- **확인하지 못한 것.** 세션이 없을 때 패널이 보이는 것. 세션을 시작할 때 패널이 저절로 보이는지.
+
+### 20.2 패널의 하위 영역
+
+- 블로그: threads, variables, breakpoints, call stack 같은 영역이 있고, 탭을 끌어 원하는 차례로 바꾼다(2.11절. 2026-11-22에 다시 읽었다). 블로그는 메모리 보기를 앞으로의 일로 적는다.
+- IntelliJ 이전 안내: 디버그 패널은 변수, 호출 스택, 중단점을 보인다(`Z:docs/src/migrate/intellij.md:258`).
+- 중단점: 프로젝트에서 켠 중단점 모두가 디버그 세션 UI의 "Breakpoints" 항목에 나열되고, 그 항목에서 예외 중단점도 다룬다(`Z:docs/src/debugger.md:163-164`).
+- 용어집: `RunningState`는 디버그 세션의 보기 모두를 직접 다루고, `VariableList`는 변수와 watch 목록 보기다. `Console`, `Terminal`, `BreakpointList`의 풀이는 TODO다(`Z:docs/src/development/glossary.md:112-122`).
+- `D:all-actions`의 포커스 동작은 영역 일곱을 이름으로 든다: `debugger::FocusBreakpointList`(중단점 목록), `debugger::FocusConsole`(디버거 콘솔), `debugger::FocusFrames`(호출 스택의 프레임), `debugger::FocusLoadedSources`(읽어 들인 소스), `debugger::FocusModules`(읽어 들인 모듈), `debugger::FocusTerminal`(터미널), `debugger::FocusVariables`(변수). 일곱 모두 키맵에 묶음이 없다.
+- 키맵에는 영역의 문맥이 셋 있다: `VariableList`(키맵 1188-1199행), `BreakpointList`(키맵 1202-1209행), `DebugConsole > Editor`(키맵 1428-1433행). 묶음은 20.6절에 있다. 2.11절이 그 가운데 다섯을 이미 적었다.
+- `debugger::ToggleExpandItem`(설명: 디버거 UI에서 고른 항목의 펼침을 켜고 끈다)은 문맥 `DebugPanel`의 `shift-alt-escape`다(키맵 1184행).
+- `variable_list::GoToMemory`(설명: 변수의 메모리 자리로 간다)는 `D:all-actions`에 있고 키맵에 묶음이 없다.
+- **확인하지 못한 것.**
+  - 영역이 처음에 놓이는 꼴(탭인지 나란한 칸인지), 그 차례, 처음에 보이는 영역.
+  - 블로그가 든 threads 영역과 포커스 동작 일곱의 짝. 목록에 threads의 포커스 동작은 없다.
+  - 메모리 보기가 이 커밋에 있는지.
+
+### 20.3 도구 막대
+
+- 고정 커밋의 문서와 블로그는 디버그 패널 도구 막대의 단추를 나열하지 않는다. 문서가 적는 패널의 단추는 오른쪽 위의 "+"뿐이다: 20.4절의 대화상자를 연다(`Z:docs/src/debugger.md:42`, 2.11절).
+- 세션을 다루는 동작은 `D:all-actions`에 있다(설명은 괄호 안): `debugger::Continue`(모든 스레드를 다음 중단점까지 계속), `debugger::Pause`(돌고 있는 프로그램을 멈춘다), `debugger::Stop`(디버그 세션을 멈춘다), `debugger::Restart`(지금 세션을 다시 시작한다), `debugger::RerunSession`(지금 세션을 같은 구성으로 다시 돌린다), `debugger::Rerun`(마지막 세션을 다시 돌린다), `debugger::StepOver`, `debugger::StepInto`, `debugger::StepOut`, `debugger::StepBack`(앞 문장으로 돌아간다), `debugger::Detach`(돌고 있는 프로세스에서 디버거를 뗀다), `debugger::ToggleIgnoreBreakpoints`(모든 중단점을 무시할지 켜고 끈다). 이 동작들이 도구 막대의 단추인지는 문서에 없다. 키는 2.11절과 20.6절에 있다.
+- 아이콘 폴더에 디버거 아이콘의 이름이 있다(2.10절: `debug_continue`, `debug_pause`, `debug_step_over`, `debug_step_into`, `debug_step_out`, `debug_detach`, `debug_ignore_breakpoints` 같은 것). 이름이 있다는 것으로 단추의 구성과 차례를 정하지 않는다.
+- 디버그 중에 변수 값을 줄 안에 보이는 표시(`inlay_hints.show_value_hints`, 기본 true)는 편집기 도구 막대의 Editor Controls 메뉴에서 켜고 끈다(`Z:docs/src/debugger.md:303-319`). 디버그 패널의 도구 막대가 아니다.
+- **확인하지 못한 것.** 도구 막대 단추의 구성, 차례, 자리. 세션의 상태(실행 중, 정지 중)에 따라 단추가 꺼지거나 바뀌는지. `debugger::Restart`와 `debugger::RerunSession`의 차이.
+
+### 20.4 새 세션 대화상자 (new process modal)
+
+- **여는 길.** `debugger::Start`(설명: 새 디버깅 세션을 시작한다)는 "new process modal"을 연다. 그 모달은 지금 프로젝트에 미리 구성된 디버그 작업의 목록을 문맥에 따라 보인다. 디버그 작업은 시험, 진입점(`main` 함수 같은 것)과 그 밖의 원천에서 만들어진다(`Z:docs/src/debugger.md:40`). 디버그 패널 오른쪽 위의 "+" 단추도 같은 모달을 연다(`:42`). 키는 2.11절의 `f4`다.
+- **목록의 원천.** 프로젝트 뿌리의 `.zed/debug.json`의 구성이 목록에 나오고, 그 파일에 구성이 없으면 `.vscode/launch.json`의 구성을 보인다(`:44-63`). 사용자 설정 옆의 전역 `debug.json`의 구성은 모든 작업공간에 합쳐져 "New Debug Session" 대화상자에 나온다(`:65-73`). 언어의 `debuggers` 배열의 차례가 그 모달에서 쓸 수 있는 디버거의 차례다(`Z:docs/src/extensions/languages.md:35`).
+- **탭.** 키맵의 문맥 `RunModal`에서 `alt-1`~`alt-4`가 `new_process_modal::ActivateTaskTab`, `new_process_modal::ActivateDebugTab`, `new_process_modal::ActivateAttachTab`, `new_process_modal::ActivateLaunchTab`이다(키맵 1620-1625행). `D:all-actions`의 그 네 동작에는 설명이 없다. Zed 개발 안내는 그 모달에서 `Debug` 탭을 고른다고 적는다(`Z:docs/src/development/debuggers.md:13`). 같은 문맥에서 `ctrl-tab`과 `ctrl-shift-tab`은 `pane::ActivateNextItem`과 `pane::ActivatePreviousItem`이다(키맵 1436-1440행).
+- **실행하기와 붙기.** 디버거는 프로그램의 새 인스턴스를 실행하거나(launch) 돌고 있는 프로세스에 붙는다(attach)(`Z:docs/src/debugger.md:75-83`). 구성 예의 주석은 `request`가 `attach`이고 프로세스 id가 없으면 프로세스 picker를 보인다고 적는다(지금은 node만, `:99-100`).
+- **확인하지 못한 것.**
+  - 탭이 보이는 차례와 이름. `alt-1`~`alt-4`의 차례가 탭의 차례인지.
+  - Launch 탭과 Attach 탭의 칸(프로그램, 인자, 작업 폴더 같은 것)과 그 모양. 확정과 취소의 단추와 키.
+  - 모달의 자리와 크기. 닫는 키: 문맥 없는 `escape`는 `menu::Cancel`이다(키맵 21행). 그 묶음이 이 모달을 닫는지.
+  - 고른 구성이 시작되지 못했을 때의 표시.
+
+### 20.5 세션 목록과 스레드 고르기
+
+- **세션.** `debugger::ToggleSessionPicker`(설명: 세션 picker 드롭다운을 켜고 끈다)는 문맥 `DebugPanel`의 `ctrl-i`다(키맵 1179-1183행).
+- **스레드.** `debugger::ToggleThreadPicker`(설명: 스레드 picker 드롭다운을 켜고 끈다)는 같은 문맥의 `ctrl-t`다(키맵 1182행).
+- 구성 예의 주석은 구성의 `label`이 디버그 패널과 새 세션 대화상자 안에서 세션을 가리키는 이름으로 쓰인다고 적는다(`Z:docs/src/debugger.md:94`).
+- 용어집: `DapStore`는 디버거 세션들을 다루고, `debugger::Session`은 세션 하나의 수명과 DAP 통신을, `DebugSession`은 세션의 UI와 실행 상태를 다룬다(`Z:docs/src/development/glossary.md:114-117`).
+- 분할한 pane이 여럿이면 디버거는 활성 디버그 줄을 한 pane에 보이고 다른 pane의 배치를 지킨다(`Z:docs/src/debugger.md:166-172`).
+- **확인하지 못한 것.** 세션 picker의 항목에 보이는 것(이름, 상태)과 차례. 세션이 여럿일 때 패널이 보이는 것. 끝난 세션이 목록에 남는지.
+
+### 20.6 Windows 기본 키
+
+| 묶음(절) | 동작 | 키 | 문맥 | 출처 |
+|---|---|---|---|---|
+| 패널(20.1) | `debug_panel::ToggleFocus` | `ctrl-shift-d` | `Workspace` | 키맵 702행 [키맵]. Z:docs/src/running-testing.md:27도 같은 키를 적는다 [W] |
+| 패널(20.1) | `debug_panel::Toggle` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 새 세션(20.4) | `debugger::Start` | `f4` | 없음 | 2.11절, 키맵 35행 [키맵] |
+| 새 세션(20.4) | `new_process_modal::ActivateTaskTab` | `alt-1` | `RunModal` | 키맵 1622행 [키맵] |
+| 새 세션(20.4) | `new_process_modal::ActivateDebugTab` | `alt-2` | `RunModal` | 키맵 1623행 [키맵] |
+| 새 세션(20.4) | `new_process_modal::ActivateAttachTab` | `alt-3` | `RunModal` | 키맵 1624행 [키맵] |
+| 새 세션(20.4) | `new_process_modal::ActivateLaunchTab` | `alt-4` | `RunModal` | 키맵 1625행 [키맵] |
+| 새 세션(20.4) | `pane::ActivateNextItem` | `ctrl-tab` | `RunModal` | 키맵 1439행 [키맵] |
+| 새 세션(20.4) | `pane::ActivatePreviousItem` | `ctrl-shift-tab` | `RunModal` | 키맵 1440행 [키맵] |
+| 세션과 스레드(20.5) | `debugger::ToggleSessionPicker` | `ctrl-i` | `DebugPanel` | 키맵 1183행 [키맵] |
+| 세션과 스레드(20.5) | `debugger::ToggleThreadPicker` | `ctrl-t` | `DebugPanel` | 키맵 1182행 [키맵] |
+| 하위 영역(20.2) | `debugger::ToggleExpandItem` | `shift-alt-escape` | `DebugPanel` | 키맵 1184행 [키맵] |
+| 하위 영역(20.2) | `debugger::FocusBreakpointList` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 하위 영역(20.2) | `debugger::FocusConsole` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 하위 영역(20.2) | `debugger::FocusFrames` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 하위 영역(20.2) | `debugger::FocusLoadedSources` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 하위 영역(20.2) | `debugger::FocusModules` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 하위 영역(20.2) | `debugger::FocusTerminal` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 하위 영역(20.2) | `debugger::FocusVariables` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 변수 목록(20.2) | `variable_list::CollapseSelectedEntry` | `left` | `VariableList` | 키맵 1191행 [키맵] |
+| 변수 목록(20.2) | `variable_list::ExpandSelectedEntry` | `right` | `VariableList` | 키맵 1192행 [키맵] |
+| 변수 목록(20.2) | `variable_list::EditVariable` | `enter` | `VariableList` | 2.11절, 키맵 1193행 [키맵] |
+| 변수 목록(20.2) | `variable_list::CopyVariableValue` | `ctrl-c` | `VariableList` | 키맵 1194행 [키맵] |
+| 변수 목록(20.2) | `variable_list::CopyVariableName` | `ctrl-alt-c` | `VariableList` | 키맵 1195행 [키맵] |
+| 변수 목록(20.2) | `variable_list::RemoveWatch` | `delete`, `backspace` | `VariableList` | 키맵 1196, 1197행 [키맵] |
+| 변수 목록(20.2) | `variable_list::AddWatch` | `alt-enter` | `VariableList` | 2.11절, 키맵 1198행 [키맵] |
+| 중단점 목록(20.2) | `debugger::ToggleEnableBreakpoint` | `space` | `BreakpointList` | 2.11절, 키맵 1205행 [키맵] |
+| 중단점 목록(20.2) | `debugger::UnsetBreakpoint` | `backspace` | `BreakpointList` | 2.11절, 키맵 1206행 [키맵] |
+| 중단점 목록(20.2) | `debugger::PreviousBreakpointProperty` | `left` | `BreakpointList` | 키맵 1207행 [키맵] |
+| 중단점 목록(20.2) | `debugger::NextBreakpointProperty` | `right` | `BreakpointList` | 키맵 1208행 [키맵] |
+| 콘솔(20.2) | `menu::Confirm` | `enter` | `DebugConsole > Editor` | 키맵 1431행 [키맵] |
+| 콘솔(20.2) | `console::WatchExpression` | `alt-enter` | `DebugConsole > Editor` | 키맵 1432행 [키맵] |
+| 세션(20.3) | `debugger::Restart` | 묶음이 없다 | 해당 없음 | 2.11절. 키맵. 동작은 D:all-actions |
+| 세션(20.3) | `debugger::StepBack` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 세션(20.3) | `debugger::Detach` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 세션(20.3) | `debugger::ToggleIgnoreBreakpoints` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+
+- 세션 중과 정지 중의 키(`f5`, `f6`, `shift-f5`, `ctrl-shift-f5`, `f10`, `f11`, `shift-f11`)와 중단점을 거는 키(`f9`, `shift-f9`)는 2.11절의 표에 있다. 이 표는 되풀이하지 않는다.
+- **같은 키의 다른 묶음.** `ctrl-i`는 `Editor`에서 `editor::ShowSignatureHelp`다(22.5절). `ctrl-t`는 `Workspace`에서 `project_symbols::Toggle`이다(키맵 691행). `ctrl-tab`과 `ctrl-shift-tab`은 `Workspace`에서 탭 전환이다(9.9절). `alt-1`~`alt-9`는 `Workspace`에서 `workspace::ActivatePane`이고(키맵 663-671행) `Pane`에서 `pane::ActivateItem`이다(키맵 493-501행). `shift-alt-escape`는 `AcpThread`에서 다른 동작이다(키맵 260행).
+
+## 21. 설정 컨트롤 기준
+
+근거, 출처 표기, 키의 표시는 19.1절과 같다. 3.2절을 넓힌다.
+
+### 21.1 컨트롤의 종류
+
+- **조사 때 읽은 것.** 컨트롤은 toggle, dropdown, text field, +/- stepper가 있는 숫자 칸, 글꼴마다 그 글꼴로 미리 보이는 글꼴 선택기다(3.2절, 릴리스 노트).
+- **블로그**(https://zed.dev/blog/settings-ui, 2025-12-12, 2026-11-22에 다시 읽음). 창은 왼쪽에 범주, 오른쪽에 컨트롤이다. 화면은 드롭다운, 토글, 글 칸 같은 작은 부품으로 되어 있다고 적고, 다른 곳에서 picker와 단추도 든다. 숫자 칸과 stepper는 이 글에 없다.
+- **고정 커밋의 문서.**
+  - 검색 칸에 치면 맞는 설정이 설명, 컨트롤과 함께 나온다(`Z:docs/src/configuring-zed.md:21`). 컨트롤의 종류는 적지 않는다.
+  - 항목은 JSON 키가 아니라 이름으로 보인다. 예: "Threads Sidebar Position"을 찾으면 `agent.threads_sidebar.position`을 쓴다(`Z:docs/src/ai/parallel-agents.md:22`).
+  - 범주는 쪽의 길로 적는다: Panels → Debugger Panel(`Z:docs/src/debugger.md:176`), Panels > Git Panel과 Version Control(`Z:docs/src/git.md:37-40`), Languages & Tools > Miscellaneous(`:72`).
+  - 글이 컨트롤을 다루는 말은 "바꾼다"와 "끈다"다: Git 패널의 자리는 **Git Panel Dock**을 바꾸고(`:44`), 낱말 비교 강조는 **Word Diff Enabled**를 끈다(`:72`). 그 글은 컨트롤의 종류를 이름으로 적지 않는다.
+- **값의 범위.** 설정 문서가 설정마다 적는다. 예: `ui_font_size`는 6~100의 정수(`Z:docs/src/reference/all-settings.md:7493-7501`), `buffer_font_size`는 6~100(`:683-691`). 범위 밖의 값을 가까운 끝으로 자르는(clamp) 설정이 있다: `agent.threads_sidebar.default_width`(200~800, `:170-178`), `excerpt_context_lines`(1~32, `:2421-2429`), 비활성 pane의 불투명도(0.0~1.0, `:57`). 이것은 파일의 값을 다루는 규칙이고 1.3절의 충돌과 같은 꼴이다. 컨트롤이 범위 밖의 입력을 다루는 방식은 적지 않는다(21.2절).
+- **확인하지 못한 것.**
+  - 숫자 칸의 모양: stepper의 한 걸음, 범위 끝에서 단추가 꺼지는지, 단위의 표시, 값을 칠 수 있는지.
+  - 고르기(드롭다운)의 항목 글과 차례. 켜고 끄기의 모양. 글 칸의 값이 쓰이는 때(칠 때마다인지, 확정할 때인지).
+  - 컨트롤 곁의 설명 글의 자리. 기본값과 다른 값의 표시(3.2절도 확인하지 못했다).
+
+### 21.2 값을 쓰는 때와 잘못된 값
+
+- 설정 창에서 바꾸면 설정 파일에 저절로 저장된다(`Z:docs/src/configuring-zed.md:21`, 3.1절). 설정 창에 아직 없는 설정은 JSON 파일로만 고친다(`:23`).
+- 설정 창에서 바꾼 것은 모든 릴리스 채널에 적용된다(`:100`).
+- 설정 항목으로 바로 가는 링크 `zed://settings/<설정 이름>`이 있다(`:102-110`).
+- 깨진 파일의 경고 배너, 낡은 키의 이주 배너, 기본값으로 되돌리기는 3.1절과 3.2절에 있다.
+- 블로그는 설정이 그냥 비어 있는 것과 일부러 "없음"으로 둔 것을 가르는 일을 적는다. 화면에서 그 둘이 어떻게 보이는지는 적지 않는다.
+- **확인하지 못한 것.**
+  - 컨트롤에 범위 밖이거나 꼴이 틀린 값을 넣을 때의 표시: 받지 않는지, 잘라 넣는지, 칸에 오류를 보이는지. 문서는 파일의 값을 자르는 설정만 적는다(21.1절).
+  - 파일에 잘못된 값이 있을 때 그 항목의 컨트롤이 보이는 것.
+  - 파일 밖에서 고친 값을 창이 따라 바꾸는 때.
+
+### 21.3 창 안의 이동
+
+- 블로그는 키보드 이동의 대부분을 화면 부품 안에 두었다고 적는다. 어느 키인지는 적지 않는다.
+- 키맵의 문맥은 둘이다: `SettingsWindow`(키맵 1540-1564행)와 `SettingsWindow > NavigationMenu`(키맵 1575-1589행). 3.2절의 키 표가 이미 든 것(`ctrl-,`, `ctrl-f`, 창 안의 `ctrl-,`, `ctrl-1`~`ctrl-0`, `escape`, `ctrl-w`) 밖의 묶음은 21.4절에 있다: 창 줄이기, 탐색 막대와 내용 사이의 포커스 바꾸기, 앞뒤 파일, 탐색 메뉴 안의 위아래와 펴기·접기와 처음·끝.
+- 설명: `settings_editor::ToggleFocusNav`는 탐색 막대와 주 내용 사이의 포커스를 바꾼다. `settings_editor::FocusNextNavEntry`와 `settings_editor::FocusPreviousNavEntry`는 다음(앞) 탐색 항목에 포커스를 주고 열되 포커스를 내용으로 옮기지 않는다. `settings_editor::FocusFile`에는 설명이 없다.
+- 설정 창의 파일 고르기에는 **User** 탭과 **Project** 탭이 있다(`Z:docs/src/ai/skills.md:18`). 3.2절의 `ctrl-1`~`ctrl-0`이 그 파일을 고른다.
+- **확인하지 못한 것.** 내용 쪽에서 컨트롤 사이를 옮기는 키와 그 차례. 컨트롤 안의 키(숫자 칸의 위아래, 드롭다운을 여는 키, 토글을 바꾸는 키).
+
+### 21.4 Windows 기본 키
+
+| 묶음(절) | 동작 | 키 | 문맥 | 출처 |
+|---|---|---|---|---|
+| 창(21.3) | `settings_editor::Minimize` | `ctrl-m` | `SettingsWindow` | 키맵 1545행 [키맵] |
+| 창(21.3) | `settings_editor::ToggleFocusNav` | `left`, `ctrl-shift-e` | `SettingsWindow` | 키맵 1548, 1549행 [키맵] |
+| 파일(21.3) | `settings_editor::FocusPreviousFile` | `ctrl-pageup` | `SettingsWindow` | 키맵 1561행 [키맵] |
+| 파일(21.3) | `settings_editor::FocusNextFile` | `ctrl-pagedown` | `SettingsWindow` | 키맵 1562행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::FocusPreviousNavEntry` | `up`, `shift-tab` | `SettingsWindow > NavigationMenu` | 키맵 1578, 1579행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::FocusNextNavEntry` | `down`, `tab` | `SettingsWindow > NavigationMenu` | 키맵 1580, 1581행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::ExpandNavEntry` | `right` | `SettingsWindow > NavigationMenu` | 키맵 1582행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::CollapseNavEntry` | `left` | `SettingsWindow > NavigationMenu` | 키맵 1583행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::FocusPreviousRootNavEntry` | `pageup` | `SettingsWindow > NavigationMenu` | 키맵 1584행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::FocusNextRootNavEntry` | `pagedown` | `SettingsWindow > NavigationMenu` | 키맵 1585행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::FocusFirstNavEntry` | `home` | `SettingsWindow > NavigationMenu` | 키맵 1586행 [키맵] |
+| 탐색 메뉴(21.3) | `settings_editor::FocusLastNavEntry` | `end` | `SettingsWindow > NavigationMenu` | 키맵 1587행 [키맵] |
+| 컨트롤(21.1) | 숫자 칸, 고르기, 켜고 끄기, 글 칸 안의 키 | 확인하지 못함 | 확인하지 못함 | 키맵에서 그 문맥을 찾지 못했다. 문서에 없다 |
+
+- 3.2절의 키 표가 `ctrl-,`, `ctrl-alt-,`, 창 안의 `ctrl-f`와 `ctrl-,`, `ctrl-1`~`ctrl-0`, `escape`와 `ctrl-w`를 싣는다. 이 표는 되풀이하지 않는다.
+- **같은 키의 다른 묶음.** `left`는 `SettingsWindow`에서 `settings_editor::ToggleFocusNav`이고 그 아래 층 `SettingsWindow > NavigationMenu`에서 `settings_editor::CollapseNavEntry`다. 8.1절의 규칙으로는 아래 층의 묶음이 이긴다. 실제로 도는 동작은 확인하지 못했다. `ctrl-shift-e`는 `Workspace`에서 `project_panel::ToggleFocus`다(키맵 699행). `ctrl-pageup`과 `ctrl-pagedown`은 `Pane`에서 탭 전환이다(키맵 503-504행, 9.9절). `ctrl-m`은 `NotebookEditor`에서 다른 동작이다(키맵 1652, 1675행).
+
+## 22. 서명 도움 (signature help) 기준
+
+근거, 출처 표기, 키의 표시는 19.1절과 같다. 12.4절의 "서명 도움"을 넓힌다.
+
+### 22.1 뜨는 때
+
+- **손으로.** `editor::ShowSignatureHelp`(설명: 지금 함수의 서명 도움을 보인다)는 문맥 `Editor`의 `ctrl-i`다(키맵 116행). 12.4절은 문서 사이트만 읽어 이 동작의 키를 적지 않았다.
+- **저절로.** `auto_signature_help`의 기본값은 false다: 켜면 괄호 안에 있을 때 메서드 서명을 보인다. `show_signature_help_after_edits`의 기본값도 false다: 켜면 완성이나 괄호 짝을 넣은 뒤 서명 도움을 보인다. `auto_signature_help`가 켜져 있으면 이것도 켜진 것으로 다룬다(`Z:docs/src/reference/all-settings.md:515-529`, `Z:assets/settings/default.json:427-434`). 12.4절과 같다.
+- **지연.** `hover_popover_delay`(기본 300ms)는 `auto_signature_help`가 켜졌을 때의 서명 도움에도 적용된다(`Z:docs/src/reference/all-settings.md:3660-3666`, `Z:assets/settings/default.json:151-153`).
+- VS Code 이전 안내는 VS Code의 `editor.parameterHints.enabled`를 `auto_signature_help`에 맞세운다(`Z:docs/src/migrate/vs-code.md:64`).
+- **확인하지 못한 것.** 서명 도움의 원천(언어 서버뿐인지). 괄호를 나가면 닫히는지. 함수 밖에서 `ctrl-i`를 누를 때.
+
+### 22.2 자리와 모양
+
+- `D:all-actions`의 설명은 그것을 "signature help popup"이라 부른다(22.3절의 두 동작). 떠 있는 창이다. 그 밖의 모양은 문서에 없다.
+- **확인하지 못한 것.** 창의 자리(커서의 위인지 아래인지), 크기, 글의 구성(서명, 매개변수의 설명, 문서 글). 지금 인자의 표시(굵게인지, 색인지). 서명이 여럿일 때의 수 표시.
+
+### 22.3 여러 서명
+
+- `editor::SignatureHelpNext`(설명: 서명 도움 창에서 다음 서명으로 간다)와 `editor::SignatureHelpPrevious`(앞 서명으로 간다)는 문맥 `Editor && showing_signature_help && !showing_completions`에서 `down`과 `up`이다(키맵 902-906행).
+- 그 문맥에는 `!showing_completions`가 든다. 완성 메뉴 안의 이동 묶음(12.6절)의 문맥에는 `showing_completions`가 든다. 두 문맥 속성이 참인 때는 확인하지 못했다(12.4절).
+- **확인하지 못한 것.** 끝에서 도는지.
+
+### 22.4 닫기
+
+- 문서에 없다. `escape`는 문맥 `Editor`에서 `editor::Cancel`(설명: 지금 하던 일을 취소한다)이다(키맵 61행, 8.12절). 그 동작이 서명 도움을 닫는지는 확인하지 못했다.
+- **확인하지 못한 것.** 닫는 키와 누르기. 창 밖을 누를 때. 커서가 괄호 밖으로 나갈 때.
+
+### 22.5 Windows 기본 키
+
+| 묶음(절) | 동작 | 키 | 문맥 | 출처 |
+|---|---|---|---|---|
+| 띄우기(22.1) | `editor::ShowSignatureHelp` | `ctrl-i` | `Editor` | 키맵 116행 [키맵] |
+| 서명 사이(22.3) | `editor::SignatureHelpPrevious` | `up` | `Editor && showing_signature_help && !showing_completions` | 키맵 905행 [키맵] |
+| 서명 사이(22.3) | `editor::SignatureHelpNext` | `down` | `Editor && showing_signature_help && !showing_completions` | 키맵 906행 [키맵] |
+| 닫기(22.4) | 서명 도움 닫기 | 확인하지 못함 | 확인하지 못함 | 문서에 없다 |
+
+- **같은 키의 다른 묶음.** `up`과 `down`은 `Editor`에서 캐럿 이동이고(8.12절) 완성 메뉴가 열려 있으면 메뉴 안의 이동이다(12.6절). `ctrl-i`는 `DebugPanel`에서 `debugger::ToggleSessionPicker`이고(20.6절) `AcpThread`, `Terminal`에서 다른 동작이다(키맵 254, 333, 1343행).
+
+## 23. 에이전트 스레드 이력 기준
+
+근거, 출처 표기, 키의 표시는 19.1절과 같다. 4.1절의 "스레드 제목과 기록"을 넓힌다.
+
+### 23.1 목록과 여는 동작
+
+- **Threads Sidebar.** 스레드는 프로젝트마다 묶여 보인다. 프로젝트마다 머리가 있는 칸이 있고, 그 아래 스레드가 제목, 상태 표시, 돌리는 에이전트와 함께 보인다(`Z:docs/src/ai/parallel-agents.md:14-16`). 터미널 스레드도 터미널 아이콘으로 같은 목록에 든다(`:18`).
+  - 사이드바를 켜고 끄는 동작은 `multi_workspace::ToggleWorkspaceSidebar`(설명: 작업공간 전환 사이드바를 켜고 끈다)다(`:10`). 켜고 끄지 않고 포커스만 주는 것은 `multi_workspace::FocusWorkspaceSidebar`다(`:20`). 키는 23.4절에 있다.
+  - 자리와 폭: `agent.threads_sidebar.position` 기본 `left`, `default_width` 300, `auto_open` true(폴더를 지금 창에 열 때 사이드바를 연다)(`Z:assets/settings/default.json:1191-1198`, `Z:docs/src/ai/parallel-agents.md:22-26`).
+- **이력.** Thread History 보기는 보관한 것을 포함해 모든 스레드를 담는다. `agents_sidebar::ToggleThreadHistory`나 사이드바 아래 막대의 시계 아이콘으로 켜고 끈다(`:38`). 설명: 스레드 목록과 스레드 이력 사이를 바꾼다. 이력은 모든 프로젝트의 스레드를 시간 차례로 담는다(`Z:docs/src/ai/agent-panel.md:52`).
+- **열기.** 사이드바의 스레드를 누르면 그 스레드로 바뀌고 에이전트 패널이 그 대화를 보인다(`Z:docs/src/ai/parallel-agents.md:30`). 이력에서 스레드를 누르면 스레드 목록으로 되돌리고 에이전트 패널에서 연다. 그 스레드가 지워진 Git worktree에서 돌았으면 worktree도 되살린다(`:40`).
+- **사이드바 안의 키.** 문맥 `ThreadsSidebar`에서 `enter`와(찾는 중이 아닐 때) `space`는 `menu::Confirm`, `left`와 `right`는 `menu::SelectParent`와 `menu::SelectChild`다(키맵 755-775행). `menu::Confirm`이 스레드를 여는지는 문서에 없다.
+- **스레드 전환.** `agents_sidebar::ToggleThreadSwitcher`(설명: 사이드바에 포커스가 있을 때 스레드 전환 창을 켜고 끈다)는 최근 스레드를 앞으로 돌고, `shift`를 함께 누르면 뒤로 돈다. 에이전트 패널과 사이드바 둘 다에서 된다(`:32`).
+- **확인하지 못한 것.** 이력 보기가 사이드바의 목록 자리를 바꿔 차지하는지(설명은 "사이에서 바꾼다"뿐이다). 이력 보기를 닫는 다른 길.
+
+### 23.2 항목에 보이는 것과 찾기
+
+- 사이드바의 스레드 행에는 제목, 상태 표시, 돌리는 에이전트가 보인다(23.1절).
+- 제목은 대화의 내용으로 저절로 만들어지고, 손으로 고치거나 다시 만들 수 있다(`Z:docs/src/ai/agent-panel.md:88-91`, 4.1절). 사이드바에서는 `agent::RenameSelectedThread`(설명: 고른 스레드의 이름을 바꾼다)가 있다.
+- **찾기.** 사이드바에 포커스가 있을 때 `agents_sidebar::FocusSidebarFilter`(설명: 사이드바의 찾기 칸으로 포커스를 옮긴다)로 스레드를 찾는다(`Z:docs/src/ai/parallel-agents.md:20`). 이력에서도 찾을 수 있고, 찾기는 스레드 제목에 fuzzy로 맞춘다(`:44`).
+- 이력에서 스레드를 되살리는 기능은 에이전트 통합에 따라 다르다(`Z:docs/src/ai/agent-panel.md:29`, 4.4절).
+- **확인하지 못한 것.** 이력 행에 보이는 것(시각, 프로젝트, 에이전트, 상태)과 그 꼴. 시간 차례가 만든 때의 차례인지 마지막 활동의 차례인지. 날짜로 묶는지. 이력이 비었을 때의 표시. 이력의 상한.
+
+### 23.3 보관, 되살리기, 지우기, 가져오기
+
+- **보관.** 사이드바의 스레드 위에 포인터를 두면 나오는 보관 아이콘을 누르거나, 스레드를 골라 `agent::ArchiveSelectedThread`(설명: 고른 스레드를 보관한다)를 쓴다. 도는 스레드는 끝날 때까지 이력으로 옮길 수 없다(`Z:docs/src/ai/parallel-agents.md:36`).
+- **되살리기.** 23.1절의 "열기"다.
+- **지우기.** 이력에서 스레드 위에 포인터를 두고 휴지통 아이콘을 누른다. 대화 기록과 그 worktree 자료를 지우고 되돌릴 수 없다(`:42`). 동작은 `agent::RemoveSelectedThread`(설명: 고른 스레드를 지운다)다.
+- **가져오기.** 외부 에이전트의 스레드를 이력 보기의 도구 막대에 있는 가져오기 아이콘으로 가져온다(`:46-50`, `Z:docs/src/ai/external-agents.md:186-194`). 가져온 스레드는 보관된 항목이고, 열면 되살아난다(`Z:docs/src/ai/external-agents.md:192`).
+- **worktree.** 연결된 worktree에서 돈 스레드를 이력으로 옮기면, 그 worktree를 쓰는 다른 활성 스레드가 없을 때 worktree의 Git 상태를 저장하고 디스크에서 지운다. 되살리면 worktree도 되살린다(`Z:docs/src/ai/parallel-agents.md:92`).
+- 키맵에는 문맥 `ThreadHistory`(키맵 395-400행)와 `ThreadsArchiveView`(키맵 402-407행)가 따로 있다. 문서의 Thread History 보기가 어느 문맥인지는 확인하지 못했다.
+- **확인하지 못한 것.** 지울 때의 확인 창. 이력 보기 안에서 보관 키가 하는 일.
+
+### 23.4 Windows 기본 키
+
+| 묶음(절) | 동작 | 키 | 문맥 | 출처 |
+|---|---|---|---|---|
+| 사이드바(23.1) | `multi_workspace::ToggleWorkspaceSidebar` | `ctrl-alt-j` | `Workspace` | 키맵 675행 [키맵] |
+| 사이드바(23.1) | `multi_workspace::FocusWorkspaceSidebar` | `ctrl-alt-;` | `Workspace` | 키맵 676행 [키맵] |
+| 이력(23.1) | `agents_sidebar::ToggleThreadHistory` | `ctrl-g` | `ThreadsSidebar` | 키맵 763행 [키맵] |
+| 열기(23.1) | `menu::Confirm` | `enter` | `ThreadsSidebar` | 키맵 761행 [키맵] |
+| 열기(23.1) | `menu::Confirm` | `space` | `ThreadsSidebar && not_searching` | 키맵 774행 [키맵] |
+| 이동(23.1) | `menu::SelectParent` | `left` | `ThreadsSidebar` | 키맵 759행 [키맵] |
+| 이동(23.1) | `menu::SelectChild` | `right` | `ThreadsSidebar` | 키맵 760행 [키맵] |
+| 전환(23.1) | `agents_sidebar::ToggleThreadSwitcher` | `ctrl-tab`, `ctrl-shift-tab` | `ThreadsSidebar` | 키맵 766, 767행 [키맵]. `ctrl-shift-tab`에는 인자 `select_last`가 붙어 있다. `AgentPanel`(키맵 227-228행)과 `ThreadSwitcher`(키맵 781-782행)에도 같은 묶음이 있다 |
+| 찾기(23.2) | `agents_sidebar::FocusSidebarFilter` | `ctrl-f` | `ThreadsSidebar` | 키맵 762행 [키맵] |
+| 이름(23.2) | `agent::RenameSelectedThread` | `shift-r` | `ThreadsSidebar && not_searching` | 키맵 775행 [키맵] |
+| 새 스레드(23.1) | `agents_sidebar::NewThreadInGroup` | `ctrl-n` | `ThreadsSidebar` | 키맵 758행 [키맵] |
+| 보관(23.3) | `agent::ArchiveSelectedThread` | `shift-backspace` | `ThreadsSidebar` | 키맵 764행 [키맵]. `ThreadsArchiveView`에도 같은 묶음이 있다(키맵 405행) |
+| 지우기(23.3) | `agent::RemoveSelectedThread` | `ctrl-backspace` | `ThreadsSidebar` | 키맵 765행 [키맵] |
+| 지우기(23.3) | `agent::RemoveSelectedThread` | `backspace` | `ThreadHistory` | 키맵 398행 [키맵] |
+
+- **같은 키의 다른 묶음.** `ctrl-g`는 `Editor && mode == full`에서 `go_to_line::Toggle`이다(키맵 630행). `ctrl-f`, `ctrl-n`, `enter`, `space`, `left`, `right`는 다른 문맥에서 다른 동작이다(8.12절, 9.9절, 10.7절). `ctrl-tab`과 `ctrl-shift-tab`은 `Workspace`에서 탭 전환이다(9.9절). `ctrl-backspace`와 `shift-backspace`는 `Editor`에서 지우기다(8.12절).
+
+## 24. 하위 보기 전환의 본보기 (확인할 것)
+
+근거, 출처 표기, 키의 표시는 19.1절과 같다.
+
+### 24.1 물음
+
+3단계 G 차선의 계약 계획(`D:\hbstudio-wt\coord\packages\S3-CG\plan.md`) 4.0절이 확인할 것으로 둔 물음이다. 한 문서의 보기를 바꾸는 컨트롤(hbstudio에서는 원문 / 단계 / 다이어그램의 하위 보기, ux.md 2.1절과 10절)에 Zed의 본보기가 있는가. 편집기 도구 막대의 단추와 미리보기를 여는 동작을 Zed의 문서가 어떻게 적는지 본다. 답은 24.4절에 있다.
+
+### 24.2 미리보기를 여는 동작
+
+- **Markdown.** `D:all-actions`의 설명: `markdown::OpenPreview`는 지금 파일의 Markdown 미리보기를 연다. `markdown::OpenPreviewToTheSide`는 나눈 pane에 연다. `markdown::OpenFollowingPreview`는 편집기와 맞춰 움직이는("syncs with the editor") 미리보기를 연다. `markdown::CloseAndReturnToEditor`는 미리보기를 닫고 원문 편집기로 포커스를 돌린다.
+- **키.** 문맥 `Editor && extension == md`에서 `ctrl-shift-v`가 `markdown::OpenPreview`, `ctrl-k v`가 `markdown::OpenPreviewToTheSide`다(키맵 602-607행). 미리보기의 문맥 `MarkdownPreview`에서 `ctrl-shift-v`는 `markdown::CloseAndReturnToEditor`다(키맵 1444-1455행). 같은 키가 원문 편집기에서는 미리보기를 열고 미리보기에서는 그것을 닫고 원문으로 돌아간다. `markdown::OpenFollowingPreview`는 키맵에 묶음이 없다.
+- **SVG와 표 자료.** 같은 꼴의 동작과 키가 있다: `svg::OpenPreview`와 `svg::OpenPreviewToTheSide`(문맥 `Editor && extension == svg`, 키맵 610-615행), `tabular_data::OpenPreview`와 `tabular_data::OpenPreviewToTheSide`(csv, tsv, jsonl 같은 확장자의 문맥, 키맵 618-623행). `svg::OpenFollowingPreview`도 있다(`D:all-actions`). `tabular_data::*`의 동작에는 설명이 없다.
+- **JSON Lines.** `tabular_data::OpenPreview`는 `.jsonl`이나 `.ndjson` 파일을 읽기 전용 표로 보인다. `tabular_data::OpenPreviewToTheSide`는 원문을 곁에 보이게 둔다. 미리보기는 원문을 고치면 따라 바뀌고, 잘못된 기록은 원문의 줄 번호와 함께 오류를 보인다(`Z:docs/src/languages/json.md:13-19`).
+- **설정.** `markdown_preview.open_markdown_files_in_preview`의 기본값은 false다: 켜면 Markdown 파일을 그린 미리보기로 저절로 연다(`Z:docs/src/reference/all-settings.md:4186-4213`, `Z:assets/settings/default.json:117-127`).
+- Markdown 언어 쪽(고정 커밋의 `docs/src/languages/markdown.md`와 사이트의 `D:languages/markdown`)은 미리보기를 적지 않는다.
+
+### 24.3 편집기 도구 막대
+
+- **요소.** `toolbar`의 기본값: `breadcrumbs` true, `quick_actions` true(빠른 동작 단추), `selections_menu` true, `agent_review` true, `code_actions` false. 모두 숨기면 편집기 도구 막대가 보이지 않는다(`Z:docs/src/reference/all-settings.md:2285-2305`, `Z:assets/settings/default.json:597-608`).
+- 도구 막대에 Editor Controls 메뉴가 있다(`Z:docs/src/debugger.md:319`, `Z:docs/src/reference/all-settings.md:3397`). REPL 아이콘과 REPL 메뉴도 도구 막대에 있다고 적는다(`Z:docs/src/repl.md:40-44`).
+- 문서는 빠른 동작 단추가 무엇인지 적지 않는다. 미리보기를 여는 단추가 도구 막대에 있는지도 적지 않는다.
+
+### 24.4 판정
+
+- **확인한 것.** Zed의 문서와 키맵은 같은 파일의 다른 보기를 미리보기를 여는 동작으로 연다. 여는 동작은 셋이다: 그냥 미리보기, 나눈 pane에 여는 것, 편집기와 맞춰 움직이는 것. Markdown에서는 같은 키(`ctrl-shift-v`)로 미리보기와 원문 편집기를 오간다(24.2절).
+- **확인하지 못한 것.**
+  - 한 탭 안에서 보기를 바꾸는 컨트롤(탭 본문의 단추 띠 같은 것). 문서, 키맵, 설정 파일 어디에도 없다.
+  - `markdown::OpenPreview`가 원문의 탭을 바꾸는지, 새 탭을 여는지. 설명은 "지금 파일의 미리보기를 연다"뿐이다.
+  - 미리보기를 여는 단추가 편집기 도구 막대에 있는지. 빠른 동작 단추가 무엇인지.
+  - 편집기와 맞춰 움직이는 미리보기와 그냥 미리보기의 차이.
+- 그래서 하위 보기 전환 컨트롤의 모양에는 고정 커밋의 자료가 보이는 본보기가 없다. 그 자리는 ux.md와 3단계의 계약이 정한다(25절의 계획 OD-12 줄).
+
+### 24.5 Windows 기본 키
+
+| 묶음(절) | 동작 | 키 | 문맥 | 출처 |
+|---|---|---|---|---|
+| 미리보기(24.2) | `markdown::OpenPreview` | `ctrl-shift-v` | `Editor && extension == md` | 키맵 606행 [키맵] |
+| 미리보기(24.2) | `markdown::OpenPreviewToTheSide` | `ctrl-k v` | `Editor && extension == md` | 키맵 605행 [키맵] |
+| 미리보기(24.2) | `markdown::OpenFollowingPreview` | 묶음이 없다 | 해당 없음 | 키맵. 동작은 D:all-actions |
+| 원문으로(24.2) | `markdown::CloseAndReturnToEditor` | `ctrl-shift-v` | `MarkdownPreview` | 키맵 1455행 [키맵] |
+| 미리보기(24.2) | `svg::OpenPreview` | `ctrl-shift-v` | `Editor && extension == svg` | 키맵 614행 [키맵] |
+| 미리보기(24.2) | `svg::OpenPreviewToTheSide` | `ctrl-k v` | `Editor && extension == svg` | 키맵 613행 [키맵] |
+| 미리보기(24.2) | `tabular_data::OpenPreview` | `ctrl-shift-v` | `Editor && (extension == csv \|\| extension == tsv \|\| extension == ssv \|\| extension == psv \|\| extension == jsonl \|\| extension == ndjson)` | 키맵 622행 [키맵] |
+| 미리보기(24.2) | `tabular_data::OpenPreviewToTheSide` | `ctrl-k v` | `Editor && (extension == csv \|\| extension == tsv \|\| extension == ssv \|\| extension == psv \|\| extension == jsonl \|\| extension == ndjson)` | 키맵 621행 [키맵] |
+| 보기 바꾸기(24.4) | 한 탭 안에서 보기를 바꾸는 컨트롤 | 확인하지 못함 | 확인하지 못함 | 문서, 키맵, 설정 파일에 없다 |
+
+- **같은 키의 다른 묶음.** `ctrl-shift-v`는 `AcpThread > Editor`, `Terminal`, `StashList` 같은 문맥에서 다른 동작이다(키맵 332, 1329, 1341행).
+
+## 25. 3단계 G 차선과의 대응
+
+3단계 G 차선의 계약 계획(`D:\hbstudio-wt\coord\packages\S3-CG\plan.md`) 10절의 열린 결정과 ux.md의 줄이 이 문서의 어느 항목에 기대는지다. 결정은 이 문서가 하지 않는다. "근거 없음" 칸은 19~24절이 고정 커밋의 자료, 문서 사이트, 블로그에서 찾지 못한 것이다. 그 항목은 ux.md와 3단계의 계약이 정하거나("우리가 정함") 소유자 확인으로 넘어간다(6.1절).
+
+| 줄 | 묻는 것 | 근거인 절과 항목 | 근거 없음 |
+|---|---|---|---|
+| 계획 OD-11 | 실행 설정 화면이 뜨는 자리 | 20.4절: `debugger::Start`(`f4`)와 디버그 패널의 "+"가 여는 모달(new process modal), 미리 구성된 작업의 목록과 그 원천, `RunModal`에서 탭 넷을 고르는 동작(`alt-1`~`alt-4`). 2.11절 | 모달의 자리와 크기, 탭의 차례와 칸, 확정과 취소의 키, 닫는 키, 시작하지 못했을 때의 표시 |
+| 계획 OD-12 | 하위 보기 전환 컨트롤 | 24절: 같은 파일의 다른 보기는 미리보기를 여는 동작으로 연다(그냥, 나눈 pane에, 맞춰 움직이는 것). Markdown은 `ctrl-shift-v`로 미리보기와 원문을 오간다. 24.3절: 편집기 도구 막대의 요소 | 한 탭 안에서 보기를 바꾸는 컨트롤. 미리보기가 원문의 탭을 바꾸는지 새 탭인지. 도구 막대의 미리보기 단추 |
+| 계획 OD-13 | 셸 고정 키에 `Shift-F5`를 더하나 | 2.11절의 키 표: `shift-f5` `debugger::Stop`과 `ctrl-shift-f5` `debugger::RerunSession`(문맥 `Workspace && debugger_session`), `f4` `debugger::Start`(문맥 없음) | 문맥 속성 `debugger_session`이 참인 때(19.1절) |
+| 계획 OD-14 | 문제 패널을 여는 키 `Ctrl-Shift-M` | 19.2절, 19.5절: `ctrl-shift-m`은 문맥 `Workspace`의 `diagnostics::Deploy`다 [키맵]. 문서의 글도 같은 키를 적는다 [W]. 상태 표시줄의 단추(`diagnostics.button` true) | 이미 열려 있을 때 그 키가 하는 일. 상태 표시줄 단추에 보이는 것 |
+| 계획 OD-15 | 셸이 등록 패널을 보이고 활성으로 하는 메서드 | 20.1절: `debug_panel::ToggleFocus`(`ctrl-shift-d`)는 패널의 포커스를 켜고 끈다. 19.2절: `diagnostics::Deploy`가 진단 보기를 연다 | 세션을 시작할 때 디버그 패널이 저절로 보이는지 |
+| 계획 OD-22 | 폼이 받지 않는 값과 써 넣는 값의 경계 | 21.1절: 설정마다의 값 범위, 파일의 범위 밖 값을 자르는 설정들(1.3절과 같은 꼴). 21.2절: 바꾸면 저절로 저장한다, 비어 있는 것과 "없음"을 가른다 | 컨트롤에 범위 밖이거나 꼴이 틀린 값을 넣을 때의 표시. 파일에 잘못된 값이 있을 때의 컨트롤 |
+| 계획 OD-23 | 명령 도움말과 인자 폼의 패널 수 | 22절: Zed의 서명 도움은 편집기 안의 떠 있는 창이고 `ctrl-i`로 띄운다. 21절: 설정 창은 왼쪽 범주와 오른쪽 컨트롤의 창이다 | 서명 도움 창의 자리와 구성, 지금 인자의 표시 |
+| 계획 OD-24 | 카드와 칸 사이의 키보드 길 | 21.3절, 21.4절: 설정 창에서 탐색 막대와 내용 사이의 포커스를 바꾸는 `left`와 `ctrl-shift-e`, 탐색 메뉴 안의 키 | 내용 쪽에서 컨트롤 사이를 옮기는 키, 컨트롤 안의 키 |
+| 계획 OD-26 | 문제 패널의 범위 | 19.2절: 언어 서버가 있으면 프로젝트 전체의 오류를 보인다, 지금 파일만 보는 `diagnostics::DeployCurrentFile`. 19.3절: 경고 켜고 끄기(`diagnostics.include_warnings` true, `diagnostics::ToggleWarnings`), 자동 새로 고침 | 모으는 파일의 범위. 파일마다의 묶음과 머리의 모양. 언어 서버가 없거나 답하지 않을 때와 진단이 없을 때의 보기 |
+| 계획 OD-29 | 세션 밖의 `F5`, `F6`, `F11` | 2.11절의 키 표와 문맥 대조 표 | 2.11절과 같다. 새로 찾은 것이 없다 |
+| ux.md 2.1절 문서 탭과 가운데 영역 | 하위 보기 | 24절 | 위 OD-12의 칸 |
+| ux.md 2.1절 타입 있는 인자 폼 | Settings 컨트롤, signature help | 21절, 22절 | 위 OD-22, OD-23의 칸 |
+| ux.md 2.1절 문제 | project diagnostics | 19절, 13.6절 | 위 OD-14, OD-26의 칸 |
+| ux.md 2.1절 실행·디버그 패널 | 디버거 패널 | 20절, 2.11절 | 위 OD-11의 칸. 도구 막대 단추의 구성과 차례(20.3절). 하위 영역의 처음 배치(20.2절). 세션 picker의 항목(20.5절) |
+| ux.md 2.1절 결과와 실행 이력 | project diagnostics, 에이전트 스레드 이력 | 19절, 23절 | 이력 행에 보이는 것, 시간 차례의 기준, 상한(23.2절) |
+| ux.md 7.1절 키 | `F4`, `Shift-F5`, `Ctrl-Shift-F5`, 문제 패널의 키 | 2.11절의 키 표, 19.5절 | 위 OD-13, OD-14의 칸 |
+
+- 모든 줄에 걸리는 "근거 없음"이 셋 있다(19.1절): 블로그와 문서 사이트가 어느 판의 글인지, 그 쪽들을 원문과 기계로 대조하지 않은 것, `default-windows.json` 밖의 키맵 파일이 키를 바꾸는지.
+- 13.7절과 12.4절은 문서 사이트만 읽어 다음·이전 진단의 키와 서명 도움의 키를 확인하지 못했다고 적었다. 고정 커밋의 키맵에는 셋이 있다: `f8`과 `shift-f8`(문맥 `Editor`, 19.4절), `ctrl-i`(문맥 `Editor`, 22.1절). 13.7절과 12.6절의 표는 고치지 않았다. 어느 쪽을 근거로 쓸지는 이 문서가 정하지 않는다.
