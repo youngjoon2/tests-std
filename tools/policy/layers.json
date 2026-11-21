@@ -210,6 +210,23 @@
       "paths": ["hbs_machine_store"],
       "macros": [],
       "idents": []
+    },
+    {
+      "name": "no-window-control",
+      "about": "AGENTS 4 (no desktop input synthesis, no window activation or closing) and design 11 (the executables have no window): Win32_UI_WindowsAndMessaging is on for hbs_cli only for the power notifications (S3-C0, decisions S3-C 12 (11)). No crate brings another window forward, shows or hides a window, finds a window, posts or sends it a message, or synthesises input. A message-only window for notifications stays possible.",
+      "appliesTo": ["*"],
+      "except": [],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": [],
+      "macros": [],
+      "idents": [
+        "SetForegroundWindow", "SetActiveWindow", "BringWindowToTop", "SwitchToThisWindow",
+        "ShowWindow", "ShowWindowAsync",
+        "SendInput", "keybd_event", "mouse_event",
+        "FindWindowA", "FindWindowW", "FindWindowExA", "FindWindowExW",
+        "PostMessageA", "PostMessageW", "SendMessageA", "SendMessageW"
+      ]
     }
   ],
   "testBins": {

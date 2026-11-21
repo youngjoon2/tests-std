@@ -328,6 +328,11 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   are not listed, and so does a writing item added to the store later until it is added to the
   list; a method reached through a value, `Deref` or a trait escapes `paths` (see below), and
   `idents` covers only the names it lists.
+- **no-window-control** (every crate, tests included; AGENTS 4, design 11; S3-C decisions 12 (11)):
+  no identifier that brings a window forward, shows or hides it, finds a window, posts or sends it a
+  message, or synthesises input (`SetForegroundWindow`, `ShowWindow`, `FindWindowW`, `PostMessageW`,
+  `SendMessageW`, `SendInput`, `keybd_event`, ...). `Win32_UI_WindowsAndMessaging` is on for
+  `hbs_cli` only for the power notifications; a message-only window for them stays possible.
 - **Clippy, spawn** (type-resolved, every crate except `@spawn`): the root `clippy.toml` has a
   `# BEGIN spawn-ban` ... `# END spawn-ban` block with `disallowed-methods`
   (`std::process::Command::{new, spawn, output, status}`) and `disallowed-types`
