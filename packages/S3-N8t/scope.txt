@@ -1,5 +1,5 @@
 # S3-N8t stage-3 wave 1: hbs_text line comparison body (contract 13 widened; skeleton from S3-C4 part 1, row t)
-base BASE
+base dd35e938f781a76926d53a79d47cad64d80e1fd6
 # own crate only (plan 7.4): src/*.rs and tests/**; no src/fixtures/, fixtures/, docs/, manifest or policy
 path crates/hbs_text/src/*.rs
 path crates/hbs_text/tests/**
