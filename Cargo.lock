@@ -2238,6 +2238,7 @@ version = "0.1.0"
 dependencies = [
  "hbs_bench",
  "hbs_catalog",
+ "hbs_plan",
  "hbs_record",
  "hbs_schema",
  "hbs_script",

@@ -10,6 +10,9 @@ hbs_text.workspace = true
 hbs_schema.workspace = true
 hbs_catalog.workspace = true
 hbs_bench.workspace = true
+# The import mapping (S3-CX, decisions 8.3): the answer of read_import becomes the plan's reader
+# answer hbs_plan::ImportSource, named here (layers.json allows it through @pure_data).
+hbs_plan.workspace = true
 toml_edit.workspace = true
 sha2.workspace = true
 

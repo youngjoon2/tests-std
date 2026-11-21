@@ -216,6 +216,7 @@
     "about": "Crates whose integration tests need executables of other workspace crates: { \"crate\": [\"package with the bin\"] }. The gate builds those bins before the tests.",
     "map": {
       "hbs_cli": ["hbs_simhost", "hbs_testkit", "hbs_driver_std"],
+      "hbs_simhost": ["hbs_testkit"],
       "hbs_engine_client": ["hbs_cli", "hbs_simhost", "hbs_testkit"],
       "hbs_link": ["hbs_simhost", "hbs_testkit", "hbs_driver_std"],
       "hbs_machine_store": ["hbs_testkit"],
