@@ -166,17 +166,27 @@ fn no_test_is_3_and_the_weightless_words_are_0() {
         exit_code(&run(vec![test(Verdict::NoVerdict)])),
         ExitCode::Clean
     );
-    for verdict in [
-        Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
-        Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
-        Verdict::Skipped(SkipReason::NotApplicable),
-        Verdict::Skipped(SkipReason::FeatureMissing),
-    ] {
-        assert_eq!(
-            exit_code(&run(vec![test(verdict)])),
+    // A skipped test did not run: a run whose every test was skipped is 3 (section 6.5 rule 6;
+    // S2-C decisions 23 item 11, the handover of S2-N11).
+    for (verdict, code) in [
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
             ExitCode::Clean,
-            "{verdict:?}"
-        );
+        ),
+        (
+            Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
+            ExitCode::Clean,
+        ),
+        (
+            Verdict::Skipped(SkipReason::NotApplicable),
+            ExitCode::NothingRan,
+        ),
+        (
+            Verdict::Skipped(SkipReason::FeatureMissing),
+            ExitCode::NothingRan,
+        ),
+    ] {
+        assert_eq!(exit_code(&run(vec![test(verdict)])), code, "{verdict:?}");
     }
 }
 

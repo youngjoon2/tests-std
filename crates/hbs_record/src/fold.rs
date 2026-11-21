@@ -7,14 +7,15 @@
 use hbs_schema::{Digest, Name, ScopeSeg, Source, StepRef, Verdict};
 
 use crate::event::{
-    ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, LineOutcome, Mode,
-    RECORD_VERSION, ReadCause, ScopeKind,
+    ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, Leave,
+    LineOutcome, RECORD_VERSION, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
 };
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
-/// iteration inside it one more. A record is external input, so the fold and the drop of its
-/// result never recurse deeper than this (ER-5), and it stays far below what a thread's stack
-/// holds.
+/// iteration inside it one more (a file's setup or teardown counts one, as a test does). A
+/// record is external input, so the fold and the drop of its result never recurse deeper than
+/// this (ER-5), and it stays far below what a thread's stack holds. The fold itself keeps its
+/// open scopes in a list and does not recurse.
 ///
 /// The deepest plan of contract 25 nests a test, one step (a step holds no step, through a
 /// group call neither: `step-in-step`), `hbs_catalog::MAX_CALL_DEPTH` (8) calls and
@@ -39,11 +40,14 @@ pub struct ScopeResult {
     pub scope: ScopeKind,
     pub title: Option<String>,
     pub iter: Option<IterInfo>,
-    /// The heaviest verdict of its children and lines (design 6.7).
+    /// The heaviest verdict of its children and lines, of its exchanges that did not end
+    /// `done` (`Error`) and of its leaving (design 6.7). Without a weighted one: its first
+    /// not-evaluated verdict, then its first skipped one, then [`Verdict::NoVerdict`]
+    /// (section 6.3 rule 5, the same at every level).
     pub verdict: Verdict,
     /// The scopes nested in it, in record order.
     pub children: Vec<ScopeResult>,
-    /// Its verdict lines, in record order.
+    /// The verdict lines whose innermost scope it is, in record order.
     pub lines: Vec<LineResult>,
 }
 
@@ -54,14 +58,14 @@ pub struct TestResult {
     pub step: StepRef,
     pub title: String,
     pub verdict: Verdict,
-    /// The verdict lines of the body that carry a weight.
+    /// The verdict lines of the body, at any depth, that carry a weight.
     pub checks: u32,
     /// Something in `setup` went wrong (준비 실패).
     pub setup_failed: bool,
-    /// Something in `teardown` went wrong (정리 실패). It changes neither the verdict nor the
-    /// exit code.
+    /// Something in `teardown` went wrong, or a release by the engine did not end `done`
+    /// (정리 실패). It changes neither the verdict nor the exit code.
     pub cleanup_failed: bool,
-    /// Every verdict line of the test (setup, body, teardown), in record order.
+    /// Every verdict line of the test (setup, body, teardown, at any depth), in record order.
     pub lines: Vec<LineResult>,
     /// The steps, calls and iterations of the test, outermost first, in record order.
     pub scopes: Vec<ScopeResult>,
@@ -79,7 +83,8 @@ pub struct FileResult {
     pub input: Digest,
     /// Something in the file's setup went wrong (파일 준비 실패).
     pub setup_failed: bool,
-    /// Something in the file's teardown went wrong.
+    /// Something in the file's teardown went wrong, or a release by the engine did not end
+    /// `done`.
     pub cleanup_failed: bool,
     /// The engine released a holding the file scope still held at its end.
     pub engine_released: bool,
@@ -104,7 +109,7 @@ pub struct RunResult {
     pub faults: Vec<FaultKind>,
     /// The header's target.
     pub source: hbs_schema::Source,
-    /// One result per `enter` line, in record order.
+    /// One result per `enter` line of a test, in record order.
     pub tests: Vec<TestResult>,
     /// One result per `end_state` line, in record order.
     pub end_states: Vec<EndStateResult>,
@@ -125,7 +130,7 @@ pub enum ExitCode {
     /// The run was refused, had a fault, a test erred or was aborted, or an end state is not
     /// confirmed.
     Errored = 2,
-    /// No test was entered.
+    /// No test ran: none was entered, or every one entered was skipped.
     NothingRan = 3,
     /// The record is incomplete.
     Unconfirmed = 4,
@@ -144,14 +149,11 @@ pub enum FoldError {
     AfterTail { n: u64 },
     /// An event's source is not the header's target.
     MixedSource { n: u64 },
-    /// An event stands where the record has no place for it (section 6.1 of the description
-    /// document).
+    /// An event stands where the record has no place for it (sections 6.1 and 6.5 of the
+    /// description document).
     Misplaced { n: u64 },
     /// An `enter` line would nest scopes deeper than [`MAX_SCOPE_DEPTH`].
     TooDeep { n: u64 },
-    /// The stage stub (plan C-1): the event is of a form whose fold this stage does not have
-    /// (section 6.4 of the description document).
-    NotInThisStage { n: u64 },
 }
 
 /// Folds a record into its result.
@@ -159,21 +161,21 @@ pub enum FoldError {
 /// The record is read from its first line on, and the first problem that makes it no record
 /// is the answer (section 6.1). The first line must be a header of [`RECORD_VERSION`]; then
 /// every line, the header included, is checked in the order of that table: its number, its
-/// source, a tail before it, its form, its place.
+/// source, a tail before it, its place, its depth.
 ///
-/// Stage stub (plan C-1): a line of a form contract 29c adds (section 6.4: the line kinds
-/// `subscribe`, `mark`, `event`, `let`, `resource`; a scope other than a test; a later flow,
-/// cause or mode; a new member that holds something; a step path with a `step`, `call` or
-/// `iter` segment) is [`FoldError::NotInThisStage`]. The fold of those lines and the bound
-/// [`MAX_SCOPE_DEPTH`] are the wave package's (S2-N11).
-///
-/// A test's verdict is the heaviest of what its lines give (section 6.3): the weighted verdict
-/// lines of the body, `Error` for an action or read of the body or the setup that did not end
-/// `done`, `Error` for a verdict line of the setup that is not `pass`, and `Error` when the
-/// test was left because the port was lost or was never left. On equal weight the earlier
-/// one stays. When nothing gives a verdict the test has none ([`Verdict::NoVerdict`]): that is
-/// not a pass. Lines of the teardown only set `cleanup_failed`, and the flow of a `leave` line
-/// decides nothing else.
+/// A line belongs to the innermost open scope whose path is a prefix of its step's path
+/// (section 6.5 rule 7): a test, a file's setup or teardown, and the steps, calls and
+/// iterations nested in them. A test's verdict is the heaviest of what its lines give
+/// (sections 6.3 and 6.5): the weighted verdict lines of the body at any depth, `Error` for an
+/// action or read of the body or the setup that did not end `done`, `Error` for a verdict line
+/// of the setup that is not `pass`, `Error` when the test or a scope of its body was left
+/// because the port was lost, never left, or left because the file's setup failed. On equal
+/// weight the line that came first in the record stays. Without a weighted one the verdict is
+/// the first not-evaluated verdict of the body, then the first skipped one (a test left with
+/// flow `skipped` is skipped with its reason), then [`Verdict::NoVerdict`]: that is not a
+/// pass. A scope folds by the same rules over its own lines and children. Lines of the
+/// teardown only set `cleanup_failed`; a release by the engine sets `engine_released` and,
+/// when it did not end `done`, `cleanup_failed`; the other flows decide nothing.
 pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
     let Some(EventBody::Header(header)) = events.first().map(|event| &event.body) else {
         return Err(FoldError::NoHeader);
@@ -197,10 +199,12 @@ pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
         }
         // The header at place 0 was read above; every later line must find its place.
         if place > 0 {
-            folder.take(&event.body).map_err(|refusal| match refusal {
-                Refusal::Later => FoldError::NotInThisStage { n },
-                Refusal::Misplaced => FoldError::Misplaced { n },
-            })?;
+            folder
+                .take(n, &event.body)
+                .map_err(|refusal| match refusal {
+                    Refusal::Misplaced => FoldError::Misplaced { n },
+                    Refusal::TooDeep => FoldError::TooDeep { n },
+                })?;
         }
     }
     Ok(folder.finish())
@@ -208,80 +212,94 @@ pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
 
 /// Why the fold does not take a line.
 enum Refusal {
-    /// The line is of a form whose fold this stage does not have (contract 29c).
-    Later,
     /// The line has no place in the record where it stands.
     Misplaced,
+    /// The line opens a scope deeper than [`MAX_SCOPE_DEPTH`].
+    TooDeep,
 }
 
-/// A step path holds a segment of a later contract: `step:<k>`, `call:<line>`, `iter:<i>`.
-fn later_path(step: &StepRef) -> bool {
-    step.path.iter().any(|segment| {
-        !matches!(
-            segment,
-            ScopeSeg::File | ScopeSeg::Test(_) | ScopeSeg::Setup | ScopeSeg::Teardown
-        )
-    })
-}
+/// The place a scope that was never left gives its `Error`: after every line.
+const NEVER_LEFT: u64 = u64::MAX;
 
-/// The line is of a form of contract 29c that the stage-1 fold does not fold (section 6.4):
-/// a new line kind, a new scope, flow, cause or mode, a new member that holds something, or a
-/// step path with a later segment. Every stage-1 line is of no later form.
-fn of_a_later_form(body: &EventBody) -> bool {
-    match body {
-        EventBody::Header(_)
-        | EventBody::Refused(_)
-        | EventBody::Fault(_)
-        | EventBody::SafePlan(_)
-        | EventBody::Safe(_)
-        | EventBody::EndState(_)
-        | EventBody::Tail => false,
-        EventBody::Enter(enter) => {
-            enter.scope != ScopeKind::Test
-                || enter.title.is_none()
-                || enter.iter.is_some()
-                || later_path(&enter.step)
-        }
-        EventBody::Leave(leave) => {
-            leave.scope != ScopeKind::Test
-                || matches!(
-                    leave.flow,
-                    Flow::StoppedOnWatch | Flow::Skipped | Flow::FileSetupFailed
-                )
-                || leave.reason.is_some()
-                || later_path(&leave.step)
-        }
-        EventBody::Action(action) => action.engine_release || later_path(&action.step),
-        EventBody::Read(read) => {
-            matches!(
-                read.cause,
-                ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil | ReadCause::Identity
-            ) || !read.args.is_empty()
-                || matches!(read.outcome, ActionOutcome::Refused(_))
-                || read.step.as_ref().is_some_and(later_path)
-        }
-        EventBody::Wait(wait) => wait.late.is_none() || wait.until_met || later_path(&wait.step),
-        EventBody::Verdict(verdict) => {
-            !matches!(verdict.mode, Mode::Expect | Mode::Always)
-                || verdict.hold.is_some()
-                || verdict.through.is_some()
-                || !verdict.notes.is_empty()
-                || later_path(&verdict.step)
-        }
-        EventBody::Subscribe(_)
-        | EventBody::Mark(_)
-        | EventBody::Stream(_)
-        | EventBody::Let(_)
-        | EventBody::Resource(_) => true,
-    }
-}
-
-/// Where a line of a test stands, read from its step path (section 6.3, rule 1).
-#[derive(Clone, Copy)]
+/// Where a line of a test stands, read from its step path (section 6.3, rule 1). The lines of
+/// a file's setup and teardown stand in [`Context::Setup`] and [`Context::Teardown`] of the
+/// file.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Context {
     Setup,
     Body,
     Teardown,
+}
+
+/// What may decide a verdict, gathered from the lines of a scope (section 6.3 rule 5). Each
+/// candidate keeps the number of the line that gave it, so that on equal weight the earlier
+/// line stays however the candidates reach the scope.
+#[derive(Clone, Copy, Default)]
+struct Weighing {
+    /// The heaviest weighted candidate: its weight, its line, its verdict.
+    heaviest: Option<(u8, u64, Verdict)>,
+    /// The first not-evaluated candidate.
+    not_evaluated: Option<(u64, Verdict)>,
+    /// The first skipped candidate.
+    skipped: Option<(u64, Verdict)>,
+}
+
+impl Weighing {
+    /// A candidate the line numbered `at` gives.
+    fn give(&mut self, at: u64, verdict: Verdict) {
+        if let Some(weight) = verdict.weight() {
+            if self
+                .heaviest
+                .is_none_or(|(held, held_at, _)| weight > held || (weight == held && at < held_at))
+            {
+                self.heaviest = Some((weight, at, verdict));
+            }
+            return;
+        }
+        let first = match verdict {
+            Verdict::NotEvaluated(_) => &mut self.not_evaluated,
+            Verdict::Skipped(_) => &mut self.skipped,
+            // 판정 없음 gives nothing: it is what remains when nothing is given.
+            _ => return,
+        };
+        if first.is_none_or(|(held_at, _)| at < held_at) {
+            *first = Some((at, verdict));
+        }
+    }
+
+    /// The candidates of a child scope reach its parent (design 6.7: the parent takes the
+    /// heaviest child).
+    fn take_in(&mut self, child: &Weighing) {
+        if let Some((_, at, verdict)) = child.heaviest {
+            self.give(at, verdict);
+        }
+        if let Some((at, verdict)) = child.not_evaluated {
+            self.give(at, verdict);
+        }
+        if let Some((at, verdict)) = child.skipped {
+            self.give(at, verdict);
+        }
+    }
+
+    /// The verdict: the heaviest weighted candidate, else the first not-evaluated one, else
+    /// the first skipped one, else 판정 없음.
+    fn verdict(&self) -> Verdict {
+        self.heaviest
+            .map(|(_, _, verdict)| verdict)
+            .or(self.not_evaluated.map(|(_, verdict)| verdict))
+            .or(self.skipped.map(|(_, verdict)| verdict))
+            .unwrap_or(Verdict::NoVerdict)
+    }
+}
+
+/// What leaving a scope with this flow gives its verdict (section 6.3 rule 4, section 6.5
+/// rule 3). `stopped_on_watch` and the stage-1 flows other than `port_lost` give nothing.
+fn given_by(leave: &Leave) -> Option<Verdict> {
+    match leave.flow {
+        Flow::PortLost | Flow::FileSetupFailed => Some(Verdict::Error),
+        Flow::Skipped => leave.reason.map(Verdict::Skipped),
+        Flow::RanToEnd | Flow::StoppedOnFail | Flow::StoppedOnError | Flow::StoppedOnWatch => None,
+    }
 }
 
 /// The fold so far.
@@ -294,9 +312,12 @@ struct Folder {
     faults: Vec<FaultKind>,
     /// The tests that were left, in record order.
     tests: Vec<TestResult>,
-    /// The test that was entered and not yet left.
-    open: Option<OpenTest>,
+    /// The test or the file scope that was entered and not yet left, with what is open in it.
+    open: Option<Open>,
     end_states: Vec<EndStateResult>,
+    /// The file scopes that were left, one per test file, in record order.
+    files: Vec<FileResult>,
+    attachments: Vec<String>,
 }
 
 impl Folder {
@@ -309,101 +330,193 @@ impl Folder {
             tests: Vec::new(),
             open: None,
             end_states: Vec::new(),
+            files: Vec::new(),
+            attachments: Vec::new(),
         }
     }
 
-    /// Takes one line after the header. A line of a later form is refused before its place is
-    /// looked at.
-    fn take(&mut self, body: &EventBody) -> Result<(), Refusal> {
-        if of_a_later_form(body) {
-            return Err(Refusal::Later);
-        }
+    /// The open test or file scope, for a line that must stand in one.
+    fn open(&mut self) -> Result<&mut Open, Refusal> {
+        self.open.as_mut().ok_or(Refusal::Misplaced)
+    }
+
+    /// Takes the line numbered `n`, after the header.
+    fn take(&mut self, n: u64, body: &EventBody) -> Result<(), Refusal> {
         match body {
             // A second header.
             EventBody::Header(_) => return Err(Refusal::Misplaced),
             EventBody::Refused(_) => self.refused = true,
             EventBody::Fault(fault) => self.faults.push(fault.kind),
             // The safing of the run belongs to no test and gives no verdict; how it ended
-            // shows in the end states.
-            EventBody::SafePlan(_) | EventBody::Safe(_) => {}
-            EventBody::Enter(enter) => {
-                if self.open.is_some() {
-                    return Err(Refusal::Misplaced);
-                }
-                // A test without a title is of a later form and was refused above.
-                let Some(title) = &enter.title else {
-                    return Err(Refusal::Later);
-                };
-                self.open = Some(OpenTest::new(enter, title));
-            }
-            EventBody::Leave(leave) => {
-                let Some(open) = self.open.take_if(|open| open.step == leave.step) else {
-                    return Err(Refusal::Misplaced);
-                };
-                let result = open.close(leave.flow != Flow::PortLost);
-                self.tests.push(result);
-            }
+            // shows in the end states. A subscription and the stream lines stand anywhere
+            // after the header and give no verdict (rules 2, 4 and 7 of section 6.5).
+            EventBody::SafePlan(_)
+            | EventBody::Safe(_)
+            | EventBody::Subscribe(_)
+            | EventBody::Stream(_) => {}
+            EventBody::Enter(enter) => self.enter(enter)?,
+            EventBody::Leave(leave) => self.leave(n, leave)?,
             EventBody::Action(action) => {
-                let (open, context) = self.locate(&action.step)?;
-                open.exchange(
-                    context,
-                    action.outcome == ActionOutcome::Issued(LineOutcome::Done),
-                );
+                let open = self.open()?;
+                let place = open.place(&action.step)?;
+                let done = action.outcome == ActionOutcome::Issued(LineOutcome::Done);
+                if action.engine_release {
+                    open.released(done);
+                } else {
+                    open.exchange(n, place, done);
+                }
             }
             EventBody::Read(read) => match (&read.step, read.cause) {
                 // The confirm read of the safing has no step and belongs to no test.
                 (None, ReadCause::SafeConfirm) => {}
                 (Some(_), ReadCause::SafeConfirm) | (None, _) => return Err(Refusal::Misplaced),
-                (Some(step), ReadCause::Line | ReadCause::Window | ReadCause::Precondition) => {
-                    let (open, context) = self.locate(step)?;
+                (Some(step), _) => {
+                    let open = self.open()?;
+                    let place = open.place(step)?;
                     open.exchange(
-                        context,
+                        n,
+                        place,
                         read.outcome == ActionOutcome::Issued(LineOutcome::Done),
                     );
                 }
-                // Of a later form, refused above.
-                (
-                    Some(_),
-                    ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil | ReadCause::Identity,
-                ) => {
-                    return Err(Refusal::Later);
-                }
             },
-            EventBody::Wait(wait) => {
-                self.locate(&wait.step)?;
-            }
             EventBody::Verdict(verdict) => {
-                let (open, context) = self.locate(&verdict.step)?;
-                open.judged(context, &verdict.step, verdict.verdict);
+                let open = self.open()?;
+                let place = open.place(&verdict.step)?;
+                open.judged(n, place, &verdict.step, verdict.verdict);
             }
+            // A wait, a mark and a `let` give no verdict; they have their place.
+            EventBody::Wait(wait) => {
+                self.open()?.place(&wait.step)?;
+            }
+            EventBody::Mark(mark) => {
+                self.open()?.place(&mark.step)?;
+            }
+            EventBody::Let(line) => {
+                self.open()?.place(&line.step)?;
+            }
+            EventBody::Resource(resource) => self.resource(resource)?,
             EventBody::EndState(end) => self.end_states.push(EndStateResult {
                 role: end.role.clone(),
                 channel: end.channel.clone(),
                 state: end.state,
             }),
             EventBody::Tail => self.complete = true,
-            // Of later forms, refused above.
-            EventBody::Subscribe(_)
-            | EventBody::Mark(_)
-            | EventBody::Stream(_)
-            | EventBody::Let(_)
-            | EventBody::Resource(_) => return Err(Refusal::Later),
         }
         Ok(())
     }
 
-    /// The open test a step points into, and where in it. A step outside the open test, or a
-    /// step while no test is open, has no place.
-    fn locate(&mut self, step: &StepRef) -> Result<(&mut OpenTest, Context), Refusal> {
-        let open = self.open.as_mut().ok_or(Refusal::Misplaced)?;
-        let context = open.context_of(step).ok_or(Refusal::Misplaced)?;
-        Ok((open, context))
+    /// An `enter` line. A test or a file's setup or teardown opens when nothing is open; a
+    /// step, a call or an iteration opens inside the innermost open scope.
+    fn enter(&mut self, enter: &Enter) -> Result<(), Refusal> {
+        let outer = match enter.scope {
+            ScopeKind::Step | ScopeKind::Call | ScopeKind::Iteration => {
+                return self.open()?.enter(enter);
+            }
+            // A test has a title and no round: its result holds a title and no round.
+            ScopeKind::Test => match (&enter.title, &enter.iter) {
+                (Some(title), None) => Outer::Test(OpenTest::new(enter, title)),
+                _ => return Err(Refusal::Misplaced),
+            },
+            // A file scope has neither: its result holds neither.
+            ScopeKind::FileSetup | ScopeKind::FileTeardown => {
+                if enter.title.is_some() || enter.iter.is_some() {
+                    return Err(Refusal::Misplaced);
+                }
+                Outer::File(OpenFile::new(enter))
+            }
+        };
+        if self.open.is_some() {
+            return Err(Refusal::Misplaced);
+        }
+        self.open = Some(Open {
+            outer,
+            inner: Vec::new(),
+        });
+        Ok(())
     }
 
-    /// The result. A test still open at the end of the record was never left.
+    /// A `leave` line: it leaves the innermost open scope, which it names by the step and the
+    /// kind of its `enter`. A reason stands with the flow `skipped` only.
+    fn leave(&mut self, n: u64, leave: &Leave) -> Result<(), Refusal> {
+        if (leave.flow == Flow::Skipped) != leave.reason.is_some() {
+            return Err(Refusal::Misplaced);
+        }
+        let given = given_by(leave);
+        let open = self.open()?;
+        if !open.inner.is_empty() {
+            let scope = open
+                .inner
+                .pop_if(|scope| scope.step == leave.step && scope.kind == leave.scope)
+                .ok_or(Refusal::Misplaced)?;
+            open.close_scope(scope, n, given);
+            return Ok(());
+        }
+        let Some(open) = self.open.take_if(|open| open.outer.is_left_by(leave)) else {
+            return Err(Refusal::Misplaced);
+        };
+        match open.outer {
+            Outer::Test(mut test) => {
+                if let Some(verdict) = given {
+                    test.weighing.give(n, verdict);
+                }
+                test.file_setup_failed = leave.flow == Flow::FileSetupFailed;
+                self.tests.push(test.close());
+            }
+            // A file scope has no verdict: its flow decides nothing.
+            Outer::File(file) => self.file_left(file.result),
+        }
+        Ok(())
+    }
+
+    /// A `resource` line. One with a step stands where its step is; one without (a release by
+    /// the engine) stands anywhere, and a release belongs to the open test or file scope. An
+    /// `attach` that ended `done` makes its file part of the result.
+    fn resource(&mut self, resource: &ResourceEvent) -> Result<(), Refusal> {
+        let done = resource.outcome == ResourceOutcome::Done;
+        if let Some(step) = &resource.step {
+            let open = self.open()?;
+            open.place(step)?;
+            if resource.engine_release {
+                open.released(done);
+            }
+        } else if resource.engine_release {
+            self.open()?.released(done);
+        }
+        if resource.op == ResourceOp::Attach
+            && done
+            && let Some(path) = &resource.path
+        {
+            self.attachments.push(path.clone());
+        }
+        Ok(())
+    }
+
+    /// A file scope was left: its flags join the file's result.
+    fn file_left(&mut self, left: FileResult) {
+        match self.files.iter_mut().find(|file| file.input == left.input) {
+            Some(file) => {
+                file.setup_failed |= left.setup_failed;
+                file.cleanup_failed |= left.cleanup_failed;
+                file.engine_released |= left.engine_released;
+            }
+            None => self.files.push(left),
+        }
+    }
+
+    /// The result. A scope still open at the end of the record was never left.
     fn finish(mut self) -> RunResult {
-        if let Some(open) = self.open.take() {
-            self.tests.push(open.close(false));
+        if let Some(mut open) = self.open.take() {
+            while let Some(scope) = open.inner.pop() {
+                open.close_scope(scope, NEVER_LEFT, Some(Verdict::Error));
+            }
+            match open.outer {
+                Outer::Test(mut test) => {
+                    test.weighing.give(NEVER_LEFT, Verdict::Error);
+                    self.tests.push(test.close());
+                }
+                Outer::File(file) => self.file_left(file.result),
+            }
         }
         RunResult {
             complete: self.complete,
@@ -412,9 +525,229 @@ impl Folder {
             source: self.source,
             tests: self.tests,
             end_states: self.end_states,
-            // Only lines of later forms give these, and the stage-1 fold takes none of them.
-            files: Vec::new(),
-            attachments: Vec::new(),
+            files: self.files,
+            attachments: self.attachments,
+        }
+    }
+}
+
+/// Where a line stands: the open step, call or iteration that holds it (`None`: the test or
+/// the file scope itself), and its context.
+#[derive(Clone, Copy)]
+struct Place {
+    scope: Option<usize>,
+    context: Context,
+}
+
+/// The test or file scope that is open, and the steps, calls and iterations open in it.
+struct Open {
+    outer: Outer,
+    /// Outermost first.
+    inner: Vec<OpenScope>,
+}
+
+enum Outer {
+    Test(OpenTest),
+    File(OpenFile),
+}
+
+impl Outer {
+    /// The `leave` names this scope: the step and the kind of its `enter`.
+    fn is_left_by(&self, leave: &Leave) -> bool {
+        match self {
+            Outer::Test(test) => leave.scope == ScopeKind::Test && leave.step == test.step,
+            Outer::File(file) => leave.scope == file.kind && leave.step == file.step,
+        }
+    }
+}
+
+impl Open {
+    /// Where a line with this step stands (section 6.5 rule 7): in the innermost open scope
+    /// whose path is a prefix of the step's path. A step, a call, an iteration and a file
+    /// scope hold the lines of exactly their path; a test holds its path followed by nothing
+    /// (body), by `setup` or by `teardown`. The lines of a scope are in the file of its
+    /// `enter`, except in a call, whose lines are in the group's file (`hbs_plan.md` 3.2),
+    /// which the record does not name. Any other step has no place.
+    fn place(&self, step: &StepRef) -> Result<Place, Refusal> {
+        for (index, scope) in self.inner.iter().enumerate().rev() {
+            let Some(rest) = step.path.strip_prefix(scope.step.path.as_slice()) else {
+                continue;
+            };
+            if !rest.is_empty() || !scope.holds_lines_of(&step.input) {
+                return Err(Refusal::Misplaced);
+            }
+            return Ok(Place {
+                scope: Some(index),
+                context: scope.context,
+            });
+        }
+        let context = match &self.outer {
+            Outer::Test(test) => {
+                if step.input != test.step.input {
+                    return Err(Refusal::Misplaced);
+                }
+                match step.path.strip_prefix(test.step.path.as_slice()) {
+                    Some([]) => Context::Body,
+                    Some([ScopeSeg::Setup]) => Context::Setup,
+                    Some([ScopeSeg::Teardown]) => Context::Teardown,
+                    _ => return Err(Refusal::Misplaced),
+                }
+            }
+            Outer::File(file) => {
+                if step.input != file.step.input || step.path != file.step.path {
+                    return Err(Refusal::Misplaced);
+                }
+                file.part
+            }
+        };
+        Ok(Place {
+            scope: None,
+            context,
+        })
+    }
+
+    /// Opens a step, a call or an iteration inside the innermost open scope: its path is that
+    /// scope's path followed by its own segment (`step:<k>`, `call:<line>`, `iter:<i>`), and
+    /// after a test's path also by `setup` or `teardown` first. It is one level deeper.
+    fn enter(&mut self, enter: &Enter) -> Result<(), Refusal> {
+        let (path, input, context, in_test) = match self.inner.last() {
+            Some(parent) => (
+                parent.step.path.as_slice(),
+                (parent.kind != ScopeKind::Call).then_some(&parent.step.input),
+                parent.context,
+                false,
+            ),
+            None => match &self.outer {
+                Outer::Test(test) => (
+                    test.step.path.as_slice(),
+                    Some(&test.step.input),
+                    Context::Body,
+                    true,
+                ),
+                Outer::File(file) => (
+                    file.step.path.as_slice(),
+                    Some(&file.step.input),
+                    file.part,
+                    false,
+                ),
+            },
+        };
+        let (context, segment) = match enter.step.path.strip_prefix(path) {
+            Some([segment]) => (context, segment),
+            Some([ScopeSeg::Setup, segment]) if in_test => (Context::Setup, segment),
+            Some([ScopeSeg::Teardown, segment]) if in_test => (Context::Teardown, segment),
+            _ => return Err(Refusal::Misplaced),
+        };
+        let fits = match enter.scope {
+            ScopeKind::Step => matches!(segment, ScopeSeg::Step(_)),
+            ScopeKind::Call => matches!(segment, ScopeSeg::Call(_)),
+            ScopeKind::Iteration => matches!(segment, ScopeSeg::Iter(_)),
+            ScopeKind::Test | ScopeKind::FileSetup | ScopeKind::FileTeardown => false,
+        };
+        if !fits || input.is_some_and(|input| *input != enter.step.input) {
+            return Err(Refusal::Misplaced);
+        }
+        // The test or the file scope is one level, each open scope in it one more.
+        if self.inner.len() + 2 > MAX_SCOPE_DEPTH {
+            return Err(Refusal::TooDeep);
+        }
+        self.inner.push(OpenScope::new(enter, context));
+        Ok(())
+    }
+
+    /// Leaves a step, call or iteration that `given` (from its leaving) may still decide: its
+    /// result joins its parent, and its candidates reach the parent (design 6.7). A scope of a
+    /// test's setup or teardown gives the test nothing through its verdict: its lines already
+    /// set the test's flags. A file scope's result holds no scope.
+    fn close_scope(&mut self, mut scope: OpenScope, at: u64, given: Option<Verdict>) {
+        if let Some(verdict) = given {
+            scope.weighing.give(at, verdict);
+        }
+        let (weighing, context) = (scope.weighing, scope.context);
+        let result = scope.result();
+        match self.inner.last_mut() {
+            Some(parent) => {
+                parent.weighing.take_in(&weighing);
+                parent.children.push(result);
+            }
+            None => match &mut self.outer {
+                Outer::Test(test) => {
+                    if context == Context::Body {
+                        test.weighing.take_in(&weighing);
+                    }
+                    test.scopes.push(result);
+                }
+                Outer::File(_) => {}
+            },
+        }
+    }
+
+    /// The scope that holds a placed line.
+    fn scope_at(&mut self, place: Place) -> Option<&mut OpenScope> {
+        place.scope.and_then(|index| self.inner.get_mut(index))
+    }
+
+    /// An action or a read that is no release by the engine. One that did not end `done` is
+    /// an error of its scope, and of the test in the body, a failed setup in the setup and a
+    /// failed cleanup in the teardown.
+    fn exchange(&mut self, at: u64, place: Place, done: bool) {
+        if done {
+            return;
+        }
+        if let Some(scope) = self.scope_at(place) {
+            scope.weighing.give(at, Verdict::Error);
+        }
+        match &mut self.outer {
+            Outer::Test(test) => test.given(at, place, Verdict::Error),
+            Outer::File(file) => file.went_wrong(),
+        }
+    }
+
+    /// A verdict line. It is a line of its scope and of the test. In the body it is a check
+    /// when it carries a weight; in a setup or a teardown it is no check, and one that is not
+    /// `pass` fails the setup or the cleanup.
+    fn judged(&mut self, at: u64, place: Place, step: &StepRef, verdict: Verdict) {
+        let line = LineResult {
+            step: step.clone(),
+            verdict,
+        };
+        if let Some(scope) = self.scope_at(place) {
+            scope.lines.push(line.clone());
+            scope.weighing.give(at, verdict);
+        }
+        match &mut self.outer {
+            Outer::Test(test) => {
+                test.lines.push(line);
+                if place.context == Context::Body && verdict.weight().is_some() {
+                    // No record that fits in memory reaches the end of the count; saturating
+                    // keeps the fold free of a panic on any input.
+                    test.checks = test.checks.saturating_add(1);
+                }
+                if place.context == Context::Body || verdict != Verdict::Pass {
+                    test.given(at, place, verdict);
+                }
+            }
+            Outer::File(file) => {
+                if verdict != Verdict::Pass {
+                    file.went_wrong();
+                }
+            }
+        }
+    }
+
+    /// A release by the engine (section 6.5 rule 5): it belongs to the open test or file
+    /// scope, whatever is open in it. It changes neither the verdict nor the exit code; one
+    /// that did not end `done` is a failed cleanup.
+    fn released(&mut self, done: bool) {
+        match &mut self.outer {
+            Outer::Test(test) => {
+                test.engine_released = true;
+                test.cleanup_failed |= !done;
+            }
+            Outer::File(file) => {
+                file.result.engine_released = true;
+                file.result.cleanup_failed |= !done;
+            }
         }
     }
 }
@@ -423,13 +756,14 @@ impl Folder {
 struct OpenTest {
     step: StepRef,
     title: String,
-    /// The heaviest verdict its lines gave so far, with its weight. On equal weight the
-    /// earlier one stays.
-    heaviest: Option<(u8, Verdict)>,
+    weighing: Weighing,
     checks: u32,
     setup_failed: bool,
     cleanup_failed: bool,
     lines: Vec<LineResult>,
+    scopes: Vec<ScopeResult>,
+    engine_released: bool,
+    file_setup_failed: bool,
 }
 
 impl OpenTest {
@@ -437,106 +771,134 @@ impl OpenTest {
         OpenTest {
             step: enter.step.clone(),
             title: title.to_owned(),
-            heaviest: None,
+            weighing: Weighing::default(),
             checks: 0,
             setup_failed: false,
             cleanup_failed: false,
             lines: Vec::new(),
+            scopes: Vec::new(),
+            engine_released: false,
+            file_setup_failed: false,
         }
     }
 
-    /// Where a step stands in this test: in the same file, with the test's path followed by
-    /// nothing (body), by `setup` or by `teardown`. Any other step is no line of this test.
-    fn context_of(&self, step: &StepRef) -> Option<Context> {
-        if step.input != self.step.input {
-            return None;
-        }
-        match step.path.strip_prefix(self.step.path.as_slice())? {
-            [] => Some(Context::Body),
-            [ScopeSeg::Setup] => Some(Context::Setup),
-            [ScopeSeg::Teardown] => Some(Context::Teardown),
-            _ => None,
-        }
-    }
-
-    /// A verdict that may decide the test: kept when it is heavier than the one held.
-    fn weigh(&mut self, verdict: Verdict) {
-        let Some(weight) = verdict.weight() else {
-            return;
-        };
-        if self.heaviest.is_none_or(|(held, _)| weight > held) {
-            self.heaviest = Some((weight, verdict));
-        }
-    }
-
-    /// The setup went wrong: 준비 실패, and the test is an error.
-    fn setup_went_wrong(&mut self) {
-        self.setup_failed = true;
-        self.weigh(Verdict::Error);
-    }
-
-    /// An action or a read of this test. One that did not end `done` is an error in the body,
-    /// a failed setup in the setup and a failed cleanup in the teardown.
-    fn exchange(&mut self, context: Context, done: bool) {
-        if done {
-            return;
-        }
-        match context {
-            Context::Setup => self.setup_went_wrong(),
-            Context::Body => self.weigh(Verdict::Error),
+    /// What a line of the test gives it, by its context (section 6.3 rules 2 and 3): in the
+    /// body `verdict` is a candidate (one of a step, call or iteration reaches the test through
+    /// that scope when it is left); in the setup the line failed it, so the test is an error;
+    /// in the teardown the line failed the cleanup.
+    fn given(&mut self, at: u64, place: Place, verdict: Verdict) {
+        match place.context {
+            Context::Setup => {
+                // 준비 실패: the test is an error.
+                self.setup_failed = true;
+                self.weighing.give(at, Verdict::Error);
+            }
+            Context::Body => {
+                if place.scope.is_none() {
+                    self.weighing.give(at, verdict);
+                }
+            }
             Context::Teardown => self.cleanup_failed = true,
         }
     }
 
-    /// A verdict line of this test. Every one is a line of the result. In the body it is a
-    /// check when it carries a weight; in the setup and the teardown it is no check, and one
-    /// that is not `pass` fails the setup or the cleanup.
-    fn judged(&mut self, context: Context, step: &StepRef, verdict: Verdict) {
-        self.lines.push(LineResult {
-            step: step.clone(),
-            verdict,
-        });
-        match context {
-            Context::Setup => {
-                if verdict != Verdict::Pass {
-                    self.setup_went_wrong();
-                }
-            }
-            Context::Body => {
-                if verdict.weight().is_some() {
-                    // No record that fits in memory reaches the end of the count; saturating
-                    // keeps the fold free of a panic on any input.
-                    self.checks = self.checks.saturating_add(1);
-                }
-                self.weigh(verdict);
-            }
-            Context::Teardown => {
-                if verdict != Verdict::Pass {
-                    self.cleanup_failed = true;
-                }
-            }
-        }
-    }
-
-    /// The result of the test. `left_whole`: it was left, and not because the port was lost.
-    fn close(mut self, left_whole: bool) -> TestResult {
-        if !left_whole {
-            self.weigh(Verdict::Error);
-        }
+    fn close(self) -> TestResult {
         TestResult {
             step: self.step,
             title: self.title,
-            verdict: self
-                .heaviest
-                .map_or(Verdict::NoVerdict, |(_, verdict)| verdict),
+            verdict: self.weighing.verdict(),
             checks: self.checks,
             setup_failed: self.setup_failed,
             cleanup_failed: self.cleanup_failed,
             lines: self.lines,
-            // Only lines of later forms give these, and the stage-1 fold takes none of them.
-            scopes: Vec::new(),
-            engine_released: false,
-            file_setup_failed: false,
+            scopes: self.scopes,
+            engine_released: self.engine_released,
+            file_setup_failed: self.file_setup_failed,
+        }
+    }
+}
+
+/// A file's setup or teardown that was entered and not yet left.
+struct OpenFile {
+    step: StepRef,
+    kind: ScopeKind,
+    /// [`Context::Setup`] for the file's setup, [`Context::Teardown`] for its teardown.
+    part: Context,
+    result: FileResult,
+}
+
+impl OpenFile {
+    fn new(enter: &Enter) -> OpenFile {
+        OpenFile {
+            step: enter.step.clone(),
+            kind: enter.scope,
+            part: if enter.scope == ScopeKind::FileSetup {
+                Context::Setup
+            } else {
+                Context::Teardown
+            },
+            result: FileResult {
+                input: enter.step.input.clone(),
+                setup_failed: false,
+                cleanup_failed: false,
+                engine_released: false,
+            },
+        }
+    }
+
+    /// An exchange that did not end `done` or a verdict line that is not `pass`: the file's
+    /// setup failed (파일 준비 실패), or its cleanup did (6.3 rule 3, for the file).
+    fn went_wrong(&mut self) {
+        match self.part {
+            Context::Setup => self.result.setup_failed = true,
+            // A file scope is its setup or its teardown, never a body.
+            Context::Body | Context::Teardown => self.result.cleanup_failed = true,
+        }
+    }
+}
+
+/// A step, call or iteration that was entered and not yet left.
+struct OpenScope {
+    step: StepRef,
+    kind: ScopeKind,
+    title: Option<String>,
+    iter: Option<IterInfo>,
+    /// Where in its test it stands (for a file scope, that scope's part).
+    context: Context,
+    weighing: Weighing,
+    children: Vec<ScopeResult>,
+    lines: Vec<LineResult>,
+}
+
+impl OpenScope {
+    fn new(enter: &Enter, context: Context) -> OpenScope {
+        OpenScope {
+            step: enter.step.clone(),
+            kind: enter.scope,
+            title: enter.title.clone(),
+            iter: enter.iter.clone(),
+            context,
+            weighing: Weighing::default(),
+            children: Vec::new(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// A line in this file may stand in this scope: the file of its `enter`, or any file in a
+    /// call (the group's file).
+    fn holds_lines_of(&self, input: &Digest) -> bool {
+        self.kind == ScopeKind::Call || *input == self.step.input
+    }
+
+    fn result(self) -> ScopeResult {
+        ScopeResult {
+            verdict: self.weighing.verdict(),
+            step: self.step,
+            scope: self.kind,
+            title: self.title,
+            iter: self.iter,
+            children: self.children,
+            lines: self.lines,
         }
     }
 }
@@ -547,7 +909,8 @@ impl OpenTest {
 /// 2. [`ExitCode::Errored`] when the run was refused, has a fault, has a test whose verdict
 ///    is `Error` or `Aborted`, or has an end state other than `Confirmed`.
 /// 3. [`ExitCode::Failed`] when a test's verdict is `Fail` or `Inconclusive`.
-/// 4. [`ExitCode::NothingRan`] when no test was entered.
+/// 4. [`ExitCode::NothingRan`] when no test ran: none was entered, or every test's verdict is
+///    `Skipped` (a skipped test did not run, section 6.5 rule 6).
 /// 5. [`ExitCode::Clean`] otherwise. A test whose verdict is `NoVerdict` does not change the
 ///    code; nothing calls it passed.
 pub fn exit_code(result: &RunResult) -> ExitCode {
@@ -569,7 +932,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
     if any_verdict(|verdict| matches!(verdict, Verdict::Fail | Verdict::Inconclusive(_))) {
         return ExitCode::Failed;
     }
-    if result.tests.is_empty() {
+    if !any_verdict(|verdict| !matches!(verdict, Verdict::Skipped(_))) {
         return ExitCode::NothingRan;
     }
     ExitCode::Clean

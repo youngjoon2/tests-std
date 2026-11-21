@@ -11,10 +11,12 @@
 //!   end states, file scopes, attachments, faults; and `exit_code` of the result is the exit
 //!   fixture.
 //!
+//! - The fold (S2-N11): `fold(&events_<id>()) == Ok(result_<id>())` and its exit code for every
+//!   record, and every cut of a record before its tail is incomplete and 4.
+//!
 //! The member-by-member comparison of the bytes with the typed form is the codec's (S2-N12,
-//! design 11 rule 5: this crate reads no JSON and names no member). `fold` of these records is
-//! S2-N11's (`fold(&events_<id>()) == Ok(result_<id>())`); the steps against the plans are in
-//! `hbs_engine`'s `tests/steps`.
+//! design 11 rule 5: this crate reads no JSON and names no member); the steps against the
+//! plans are in `hbs_engine`'s `tests/steps`.
 
 use hbs_bench::fixtures::{
     digest_dut_ecu_a, digest_dut_ecu_b, digest_dut_rig_a, digest_sim_ecu_a, digest_sim_rig_a,
@@ -37,7 +39,7 @@ use hbs_record::fixtures::{
 };
 use hbs_record::{
     Event, EventBody, ExitCode, FaultKind, InputKind, LineResult, ResourceOp, RunResult, ScopeKind,
-    ScopeResult, StreamItemLine, VerdictNote, exit_code,
+    ScopeResult, StreamItemLine, VerdictNote, exit_code, fold,
 };
 use hbs_schema::{Digest, ScopeSeg, StepRef, Verdict};
 use hbs_script::fixtures::{
@@ -586,4 +588,69 @@ fn the_result_fixtures_hold_what_their_records_say() {
         assert_eq!(exit_code(&result), (run.exit)(), "{id}: exit code");
     }
     assert_eq!(result_stream_faults().faults, [FaultKind::PortLost]);
+}
+
+/// Annex C 3.3.6, the record part (S2-N11): each stage-2 reference record folds to its result
+/// fixture, and the exit code of that is its exit fixture (`s1_boot`, `s2_flash`, `s3_cycle`,
+/// `demo_fan` 0, `suite` and `pair` 1, `stream_faults` 2). The result fixtures were written by
+/// hand from the rules of section 6.5 and the readings of 16.5 (row j1); the fold was not run
+/// to make them.
+/// Catches: any rule of part B folded otherwise than the references say (a scope's verdict, a
+/// check, a file scope, an attachment, a release, a skipped test, the port lost in a step).
+#[test]
+fn every_stage_two_record_folds_to_its_result_and_exit() {
+    let mut codes = Vec::new();
+    for run in runs() {
+        let folded = fold(&(run.events)());
+        assert_eq!(folded, Ok((run.result)()), "{}", run.id);
+        let Ok(result) = folded else {
+            continue;
+        };
+        let code = exit_code(&result);
+        assert_eq!(code, (run.exit)(), "{}", run.id);
+        codes.push(code as i32);
+    }
+    assert_eq!(codes, [0, 0, 0, 1, 2, 1, 0]);
+}
+
+/// Every cut of a stage-2 record before its tail folds, is incomplete and exits 4; each test
+/// entered before the cut is a result, and one still open at the cut is an error.
+/// Catches: a cut inside a step, a call, an iteration or a file scope that is no record, or
+/// whose open test keeps the verdict of its lines so far.
+#[test]
+fn every_cut_of_every_stage_two_record_is_incomplete_and_4() {
+    for run in runs() {
+        let events = (run.events)();
+        for cut in 1..events.len() {
+            let kept = &events[..cut];
+            let folded = fold(kept);
+            let Ok(result) = folded else {
+                panic!("{} cut at {cut}: {folded:?}", run.id);
+            };
+            assert!(!result.complete, "{} cut at {cut}", run.id);
+            assert_eq!(
+                exit_code(&result),
+                ExitCode::Unconfirmed,
+                "{} cut at {cut}",
+                run.id
+            );
+            let mut entered = 0;
+            let mut open = false;
+            for event in kept {
+                match &event.body {
+                    EventBody::Enter(enter) if enter.scope == ScopeKind::Test => {
+                        entered += 1;
+                        open = true;
+                    }
+                    EventBody::Leave(leave) if leave.scope == ScopeKind::Test => open = false,
+                    _ => {}
+                }
+            }
+            assert_eq!(result.tests.len(), entered, "{} cut at {cut}", run.id);
+            if open {
+                let last = result.tests.last().map(|test| test.verdict);
+                assert_eq!(last, Some(Verdict::Error), "{} cut at {cut}", run.id);
+            }
+        }
+    }
 }

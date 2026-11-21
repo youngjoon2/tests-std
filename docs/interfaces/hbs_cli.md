@@ -451,7 +451,6 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | `Fold(MixedSource { n })` | `hbs: <기록>: 기록이 아니다: 원천이 머리와 다른 줄(n <n>)` |
 | `Fold(Misplaced { n })` | `hbs: <기록>: 기록이 아니다: 자리가 없는 줄(n <n>)` |
 | `Fold(TooDeep { n })` | `hbs: <기록>: 기록이 아니다: 범위가 64겹보다 깊은 줄(n <n>)` (64는 `hbs_record::MAX_SCOPE_DEPTH`, `hbs_record.md` 6.1절) |
-| `Fold(NotInThisStage { n })` | `hbs: <기록>: 쓸 수 없음(이 단계에 없음): 이 단계가 접지 않는 줄(n <n>)` (계약 29c의 줄, `hbs_record.md` 6.4절) |
 | `Engine(NotInThisStage)` | `hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행` (계약 29d의 단계 골격, `hbs_engine.md` 16.2절. 엔진은 기록을 이름 짓지 않으므로 `<기록>`이 없다) |
 
 - 엔진 오류 뒤에는 8.3절의 끝 줄 `hbs: 기록이 미완이다: <실행 폴더>`를 쓴다. `UnexpectedInput::detail`은 계약이 아니다.
