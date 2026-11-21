@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@c2b6662 (origin과 같음) | 2단계: S2-N14(53aaa6f), S2-N15(7de53a8) 각 행 gate PASS, 둘 다 별도 검토 중. G: S2-G10(g1) running
+updated: 2026-11-21 | main@c2b6662 (origin과 같음) | 2단계: S2-N14 검토 수정 필요(차단 1: 가드의 영역 점검) → 수정 회차(n2, main과 합친 가지 pkg/S2-N14m, 행 셋). S2-N15 검토 중. G: S2-G10(g1) running
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -65,7 +65,7 @@ updated: 2026-11-21 | main@c2b6662 (origin과 같음) | 2단계: S2-N14(53aaa6f)
 | S2-G3b | G 물결 2: `hbs_workspace` 1부 b의 본문과 계약 변경 | G | merged(e02660d, 실행 넷: 측정 예의 1 MiB 줄과 FolderError 칸 때문에 범위를 두 번 넓힘) | 판정은 `S2-CG\decisions.md` 21, 22절 |
 | S2-N9a | 물결 3a: `hbs_plan` 1부(결합) | N | merged(5127aaf) | 판정은 `S2-C\decisions.md` 35절. 그다음 S2-N9b(3b 뒤) |
 | S2-N9b, S2-N11, S2-N12 | 물결 3b: `hbs_plan` 2부, `hbs_record` 접기, `hbs_wire` 묶음 B와 기록 B부 | N | merged(41d55e6, a40f4be, 5fb4090: S2-N12는 별도 검토와 main과 합친 수정 회차) | 판정은 `S2-C\decisions.md` 41~45절 |
-| S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토). G 계약 27 행 b | N n2, G | S2-N14 행 셋 끝(53aaa6f, 각 gate PASS), 별도 검토 running. main과 합치면 hbs_record.md 충돌 하나. S2-CGb3 merged(e0bfce4) | 판정은 `S2-CG\decisions.md` 27절 |
+| S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토). G 계약 27 행 b | N n2, G | S2-N14 53aaa6f: 검토 수정 필요(차단 1, 주요 5, 경미 11) → 수정 회차 running(pkg/S2-N14m, base c2b6662). S2-CGb3 merged(e0bfce4) | 판정은 `S2-C\decisions.md` 47절 |
 | S2-N1f, S2-N13, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험. 물결 4 `hbs_run_store`. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N, G | merged: S2-N1f(8072add), S2-G8(4adfffc), S2-N13(d33de66). S2-CGc2(62dd804) | 판정은 `S2-C\decisions.md` 45, 46절, `S2-CG\decisions.md` 28, 29절 |
 | S2-G9, S2-G10 | G 물결 3: `hbs_view_source` 2부, `hbstudio` 조립 2부 | G g2, g1 | S2-G9 merged(c2b6662). S2-G10 running(base c2b6662) | 판정은 `S2-CG\decisions.md` 30절. 그다음 S2-G11(S2-N16a 뒤) |
 | S2-N15 | 물결 4: `hbs_simhost`(행 둘, 별도 검토) | N n1 | 행 둘 끝(4d4fb79, 7de53a8, 각 gate PASS), 별도 검토 running. main과 충돌 없음 | 그다음 S2-N16a(S2-N14 뒤), S2-N16b |
