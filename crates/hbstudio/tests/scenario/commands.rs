@@ -8,8 +8,8 @@ use hbs_shell::{OneLine, SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_DOCUMENT_TAB
 use hbs_ui::editor::EditorError;
 use hbs_ui::picker::{Picker, PickerEvent};
 use hbs_view_source::fixtures::scenario::{BOOT_PATH, COMPLETE_PATH};
+use hbs_workspace::NavTarget;
 use hbs_workspace::fixtures::ANALYSIS_TEXT;
-use hbs_workspace::{CheckLayer, NavTarget};
 use hbstudio::fixtures::part1::expected_commands;
 use hbstudio::fixtures::part2::expected_commands_part2;
 use hbstudio::{COMMAND_EDITOR_NEXT_DIAGNOSTIC, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC, NoticeLevel};
@@ -128,9 +128,11 @@ fn without_the_analysis_the_completion_command_says_why(cx: &mut TestAppContext)
     scratch.finish();
 }
 
-/// Catches a diagnostic command that runs the other direction or nothing: over a text with two
-/// marks, `편집기: 다음 진단` goes forward from the caret and `편집기: 이전 진단` back, both
-/// wrapping at the ends (`hbs_ui.md` 28.7).
+/// Catches a diagnostic command that runs the other direction or nothing: over a text with
+/// marks at more than one place, `편집기: 다음 진단` goes forward from the caret and
+/// `편집기: 이전 진단` back, both wrapping at the ends (`hbs_ui.md` 28.7). The marks are those of
+/// every finding of the published analysis, whatever its layer: the source view draws a mark
+/// for each (`hbs_view_source.md` 9.4 item 2), and the keys move over the marks.
 #[gpui::test]
 fn the_diagnostic_commands_go_to_the_next_and_the_previous_mark(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-diagnostics");
@@ -145,7 +147,6 @@ fn the_diagnostic_commands_go_to_the_next_and_the_previous_mark(cx: &mut TestApp
     let mut starts: Vec<usize> = published
         .findings
         .iter()
-        .filter(|finding| finding.layer == CheckLayer::Text)
         .map(|finding| finding.diagnostic.range.start)
         .collect();
     starts.sort_unstable();

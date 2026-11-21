@@ -1,0 +1,594 @@
+//! The registry and bench layers of a `.hbt` document (27.32 item 1): the error corpus of design
+//! 6.9 bound without a profile and with `ecu_a`, the plans of the example project against the
+//! reference plan texts, every reason a layer does not run, and the bench layer made stale by a
+//! context change and then current again.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{AppContext, TestAppContext};
+use hbs_catalog::Generation;
+use hbs_files::{ChainError, InputError};
+use hbs_plan::fixtures::{
+    TEXT_PLAN_DEMO_FAN, TEXT_PLAN_EX_BOOT_ECU_A, TEXT_PLAN_EX_BOOT_ECU_B, TEXT_PLAN_S1_BOOT,
+    TEXT_PLAN_S2_FLASH, TEXT_PLAN_S3_CYCLE, TEXT_PLAN_STREAM_FAULTS, TEXT_PLAN_SUITE, error_corpus,
+};
+use hbs_schema::{Diagnostic, Layer};
+use hbs_script::fixtures::{TEXT_ERRORS_BOOT, TEXT_ERRORS_CYCLE, token};
+use hbs_text::TextDocument;
+use hbs_workspace::{
+    Analysis, AnalysisEvent, CheckLayer, DocumentAnalysis, Documents, FixState, Freshness,
+    LayerReason, LayerState, PackPlaceInputs, ProfileProblem, Project, Registries, ScanLimits,
+    WorkspaceContext, freshness,
+};
+
+use super::{
+    bytes_of, choose_profile, of_layer, open, open_folder, published, set_profile, shown, text_of,
+    type_at_end,
+};
+use crate::support::{Recorder, Scratch, Services, demo_project, example_project, product_place};
+
+/// The name the token helper reports in a panic.
+const CASE: &str = "derived layers";
+
+/// The diagnostics in a fixed order, to compare two lists as sets with their repeats.
+fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    diagnostics.sort_by_key(|diagnostic| {
+        (
+            diagnostic.range.start,
+            diagnostic.range.end,
+            diagnostic.kind.0,
+        )
+    });
+    diagnostics
+}
+
+/// The binding findings contract 25's hand-made corpus table gives for `file` with its profile
+/// (`hbs_plan::fixtures::error_corpus`).
+fn corpus_binding(file: &str) -> Vec<Diagnostic> {
+    let Some(corpus) = error_corpus()
+        .into_iter()
+        .find(|corpus| corpus.file == file)
+    else {
+        panic!("the corpus table has no {file}");
+    };
+    corpus
+        .diagnostics()
+        .into_iter()
+        .filter(|diagnostic| diagnostic.layer == Layer::Binding)
+        .collect()
+}
+
+/// The profiles `ecu_a` and `ecu_b` of the example project, copied into the folder `name` of
+/// the scratch folder: the run's profile and the one a `duts` line lists are beside each other
+/// (OD-41). The answer is the path of `ecu_a`.
+fn profiles(scratch: &Scratch, example: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let duts = example.join("duts");
+    scratch.write(
+        &[name, "ecu_b.dut.toml"],
+        &bytes_of(&duts.join("ecu_b.dut.toml")),
+    );
+    scratch.write(
+        &[name, "ecu_a.dut.toml"],
+        &bytes_of(&duts.join("ecu_a.dut.toml")),
+    )
+}
+
+/// The registry layer of the corpus file `boot.hbt` is what the binding without a profile adds
+/// to the parse (OD-45 (a)): the lines of design 6.9 that need no profile, each without a fix
+/// function; the text layer keeps the parse's findings alone, and no finding is there twice.
+/// With no profile in the context the bench layer does not run and there is no plan.
+#[gpui::test]
+fn the_registry_layer_is_the_binding_without_a_profile(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-registry-layer");
+    let packs = product_place(&scratch);
+    let path = scratch.write(&["오류 말뭉치", "boot.hbt"], TEXT_ERRORS_BOOT.as_bytes());
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    let id = open(&services, &path, cx);
+    let analysis = published(&services, id, cx);
+    let text = text_of(&services, id, cx);
+    assert_eq!(
+        analysis.layers,
+        [
+            LayerState::Done,
+            LayerState::Done,
+            LayerState::Unavailable(LayerReason::NoDutProfile),
+        ]
+    );
+    assert_eq!(analysis.key.registry, Some(Generation(1)));
+    assert_eq!(
+        of_layer(&analysis, CheckLayer::Text),
+        hbs_script::parse(&text).diagnostics
+    );
+    let registry: Vec<_> = analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.layer == CheckLayer::Registry)
+        .map(|finding| shown(finding, &text))
+        .collect();
+    let layer = CheckLayer::Registry;
+    assert_eq!(
+        registry,
+        [
+            (layer, "unresolved", "acme.chamber"),
+            (layer, "unit-missing", "2"),
+            (layer, "left-held", "main.on"),
+            (layer, "needs-window", "uart.line"),
+            (layer, "unit-unknown", "Ms"),
+            (layer, "needs-hold", "expect main.current in 0.1 A .. 0.5 A"),
+            (layer, "path-needs-raw", "\"scripts\\reset.cmm\""),
+        ]
+    );
+    // Each at the place of its line in the corpus (lines 6, 10, 11, 12, 13, 17, 21).
+    let at: Vec<_> = of_layer(&analysis, CheckLayer::Registry)
+        .iter()
+        .map(|diagnostic| diagnostic.range)
+        .collect();
+    assert_eq!(
+        at,
+        [
+            token(CASE, &text, 6, "acme.chamber", 1),
+            token(CASE, &text, 10, "2", 2),
+            token(CASE, &text, 11, "main.on", 1),
+            token(CASE, &text, 12, "uart.line", 1),
+            token(CASE, &text, 13, "Ms", 1),
+            token(CASE, &text, 17, "expect main.current in 0.1 A .. 0.5 A", 1),
+            token(CASE, &text, 21, "\"scripts\\reset.cmm\"", 1),
+        ]
+    );
+    for finding in analysis.findings.iter() {
+        if finding.layer != CheckLayer::Text {
+            assert_eq!(finding.fix, FixState::NoFixFunction, "{finding:?}");
+        }
+    }
+    assert!(of_layer(&analysis, CheckLayer::Bench).is_empty());
+    assert_eq!(analysis.plan, None);
+    assert!(analysis.inputs.is_empty());
+    scratch.finish();
+}
+
+/// With `ecu_a` in the context the bench layer is what the binding with the profile adds to the
+/// one without (27.38 reading 5): for `boot.hbt` the role `box` the profile does not declare and
+/// the relay `ign` it leaves held; for `cycle.hbt` the value its listed profile `ecu_b` lacks.
+/// The two layers together are the binding lines of contract 25's corpus table, each once.
+#[gpui::test]
+fn the_bench_layer_is_what_the_profile_adds(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-bench-layer");
+    let packs = product_place(&scratch);
+    let example = example_project(&scratch);
+    let boot = scratch.write(&["오류 말뭉치", "boot.hbt"], TEXT_ERRORS_BOOT.as_bytes());
+    let cycle = scratch.write(&["오류 말뭉치", "cycle.hbt"], TEXT_ERRORS_CYCLE.as_bytes());
+    let ecu_a = profiles(&scratch, &example, "프로필 폴더");
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    set_profile(&services, Some(&ecu_a), cx);
+    let id = open(&services, &boot, cx);
+    let analysis = published(&services, id, cx);
+    let text = text_of(&services, id, cx);
+    assert_eq!(
+        analysis.layers,
+        [LayerState::Done, LayerState::Done, LayerState::Done]
+    );
+    let bench: Vec<_> = analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.layer == CheckLayer::Bench)
+        .map(|finding| (shown(finding, &text), finding.fix.clone()))
+        .collect();
+    assert_eq!(
+        bench,
+        [
+            (
+                (CheckLayer::Bench, "role-undeclared", "box"),
+                FixState::NoFixFunction
+            ),
+            (
+                (CheckLayer::Bench, "left-held", "ign.close"),
+                FixState::NoFixFunction
+            ),
+        ]
+    );
+    let at: Vec<_> = of_layer(&analysis, CheckLayer::Bench)
+        .iter()
+        .map(|diagnostic| diagnostic.range)
+        .collect();
+    assert_eq!(
+        at,
+        [
+            token(CASE, &text, 6, "box", 1),
+            token(CASE, &text, 15, "ign.close", 1),
+        ]
+    );
+    let bound = |analysis: &DocumentAnalysis| {
+        let mut both = of_layer(analysis, CheckLayer::Registry);
+        both.extend(of_layer(analysis, CheckLayer::Bench));
+        sorted(both)
+    };
+    assert_eq!(bound(&analysis), sorted(corpus_binding("boot.hbt")));
+    let id = open(&services, &cycle, cx);
+    let analysis = published(&services, id, cx);
+    let text = text_of(&services, id, cx);
+    let found: Vec<_> = analysis
+        .findings
+        .iter()
+        .map(|finding| shown(finding, &text))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (CheckLayer::Registry, "left-held", "main.on"),
+            (CheckLayer::Bench, "dut-value-missing", "$dut.var.alive_id"),
+        ]
+    );
+    assert_eq!(bound(&analysis), sorted(corpus_binding("cycle.hbt")));
+    scratch.finish();
+}
+
+/// When all three layers ran, the plan is the bench layer's: for each test of the example
+/// project and the demo project with its profile, its plan text is the reference plan text of
+/// the command line (`fixtures/s2/plans/`), and the example test `suite.hbt` has the bench
+/// finding of the relay `ign` it leaves held.
+#[gpui::test]
+fn the_plan_is_the_bench_layer_s_when_all_three_ran(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-plans");
+    let packs = product_place(&scratch);
+    let example = example_project(&scratch);
+    let demo = demo_project(&scratch);
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    open_folder(&services, &example, cx);
+    let duts = example.join("duts");
+    let cases = [
+        ("ecu_a", "s1_boot.hbt", TEXT_PLAN_S1_BOOT),
+        ("ecu_a", "s2_flash.hbt", TEXT_PLAN_S2_FLASH),
+        ("ecu_a", "s3_cycle.hbt", TEXT_PLAN_S3_CYCLE),
+        ("ecu_a", "suite.hbt", TEXT_PLAN_SUITE),
+        ("ecu_a", "stream_faults.hbt", TEXT_PLAN_STREAM_FAULTS),
+        ("ecu_a", "boot.hbt", TEXT_PLAN_EX_BOOT_ECU_A),
+        ("ecu_b", "boot.hbt", TEXT_PLAN_EX_BOOT_ECU_B),
+    ];
+    for (profile, file, expected) in cases {
+        set_profile(
+            &services,
+            Some(&duts.join(format!("{profile}.dut.toml"))),
+            cx,
+        );
+        let id = open(&services, &example.join("tests").join(file), cx);
+        let analysis = published(&services, id, cx);
+        assert_eq!(
+            analysis.layers,
+            [LayerState::Done, LayerState::Done, LayerState::Done],
+            "{file} with {profile}"
+        );
+        let Some(plan) = &analysis.plan else {
+            panic!("{file} with {profile}: no plan");
+        };
+        assert_eq!(hbs_plan::render(plan), expected, "{file} with {profile}");
+        if file == "suite.hbt" {
+            let text = text_of(&services, id, cx);
+            let bench: Vec<_> = analysis
+                .findings
+                .iter()
+                .filter(|finding| finding.layer == CheckLayer::Bench)
+                .map(|finding| shown(finding, &text))
+                .collect();
+            assert_eq!(bench, [(CheckLayer::Bench, "left-held", "ign.close")]);
+        }
+    }
+    // A test that calls a pack group: its command file is in the plan.
+    open_folder(&services, &demo, cx);
+    set_profile(
+        &services,
+        Some(&demo.join("duts").join("rig_a.dut.toml")),
+        cx,
+    );
+    let id = open(&services, &demo.join("tests").join("fan.hbt"), cx);
+    let analysis = published(&services, id, cx);
+    let Some(plan) = &analysis.plan else {
+        panic!("fan.hbt: no plan: {:?}", analysis.layers);
+    };
+    assert_eq!(hbs_plan::render(plan), TEXT_PLAN_DEMO_FAN);
+    scratch.finish();
+}
+
+/// A context profile that cannot be read, and one whose layer has an error, make the bench layer
+/// `DutProfileNotLoaded` with the chain's error or the file's findings; the registry layer still
+/// runs, and there is no plan and no bench finding.
+#[gpui::test]
+fn a_context_profile_that_cannot_be_used_is_said_so(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-profile-unusable");
+    let packs = product_place(&scratch);
+    let example = example_project(&scratch);
+    let test = scratch.write(&["오류 말뭉치", "boot.hbt"], TEXT_ERRORS_BOOT.as_bytes());
+    let missing = scratch.root().join("프로필 폴더").join("missing.dut.toml");
+    // `ecu_a`'s bytes under another file name: its `name` is not the name of its file.
+    let ecu_a = bytes_of(&example.join("duts").join("ecu_a.dut.toml"));
+    let misnamed = scratch.write(&["프로필 폴더", "ecu_c.dut.toml"], &ecu_a);
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    let id = open(&services, &test, cx);
+    set_profile(&services, Some(&missing), cx);
+    let analysis = published(&services, id, cx);
+    let LayerState::Unavailable(LayerReason::DutProfileNotLoaded(ProfileProblem::Chain(
+        ChainError::Input(InputError::Read { path, .. }),
+    ))) = &analysis.layers[CheckLayer::Bench.index()]
+    else {
+        panic!("not loaded with the read error: {:?}", analysis.layers);
+    };
+    assert_eq!(path, &missing);
+    assert_eq!(
+        analysis.layers[CheckLayer::Registry.index()],
+        LayerState::Done
+    );
+    assert_eq!(analysis.plan, None);
+    assert!(of_layer(&analysis, CheckLayer::Bench).is_empty());
+    assert!(analysis.inputs.is_empty());
+    set_profile(&services, Some(&misnamed), cx);
+    let analysis = published(&services, id, cx);
+    let LayerState::Unavailable(LayerReason::DutProfileNotLoaded(ProfileProblem::Findings(found))) =
+        &analysis.layers[CheckLayer::Bench.index()]
+    else {
+        panic!("not loaded with the findings: {:?}", analysis.layers);
+    };
+    let [file] = &found[..] else {
+        panic!("the findings of one file: {found:?}");
+    };
+    assert_eq!(*file.path, *misnamed);
+    assert_eq!(file.text.as_bytes(), ecu_a);
+    let document = match TextDocument::parse(&ecu_a) {
+        Ok(document) => document,
+        Err(error) => panic!("ecu_a is UTF-8: {error:?}"),
+    };
+    let kinds: Vec<_> = file
+        .diagnostics
+        .iter()
+        .map(|diagnostic| (diagnostic.kind.0, diagnostic.range))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("name-mismatch", token(CASE, &document, 2, "\"ecu_a\"", 1))]
+    );
+    assert_eq!(analysis.plan, None);
+    assert!(of_layer(&analysis, CheckLayer::Bench).is_empty());
+    scratch.finish();
+}
+
+/// A profile a `duts` line names that is not beside the context's profile: the bench layer is
+/// `ProfileNotLoaded` with that name and the read error, and no finding about the user's test
+/// says the profile is unknown or unreadable (27.32 item 1). The files read so far are inputs.
+#[gpui::test]
+fn a_listed_profile_that_is_missing_is_said_so(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-listed-missing");
+    let packs = product_place(&scratch);
+    let example = example_project(&scratch);
+    let alone = scratch.write(
+        &["프로필 하나", "ecu_a.dut.toml"],
+        &bytes_of(&example.join("duts").join("ecu_a.dut.toml")),
+    );
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    set_profile(&services, Some(&alone), cx);
+    let id = open(&services, &example.join("tests").join("boot.hbt"), cx);
+    let analysis = published(&services, id, cx);
+    let LayerState::Unavailable(LayerReason::ProfileNotLoaded {
+        name,
+        problem: ProfileProblem::Chain(ChainError::Input(InputError::Read { path, .. })),
+    }) = &analysis.layers[CheckLayer::Bench.index()]
+    else {
+        panic!("the listed profile not loaded: {:?}", analysis.layers);
+    };
+    assert_eq!(name.as_str(), "ecu_b");
+    assert_eq!(*path, alone.with_file_name("ecu_b.dut.toml"));
+    assert_eq!(
+        analysis.layers[CheckLayer::Registry.index()],
+        LayerState::Done
+    );
+    for finding in analysis.findings.iter() {
+        assert!(
+            !matches!(
+                finding.diagnostic.kind.0,
+                "dut-profile-unknown" | "dut-profile-unreadable"
+            ),
+            "{finding:?}"
+        );
+    }
+    assert!(of_layer(&analysis, CheckLayer::Bench).is_empty());
+    assert_eq!(analysis.plan, None);
+    let read: Vec<_> = analysis
+        .inputs
+        .iter()
+        .map(|input| input.path.to_path_buf())
+        .collect();
+    assert_eq!(
+        read,
+        [
+            example
+                .join("tests")
+                .join("..")
+                .join("commands")
+                .join("power.hbt"),
+            alone,
+        ]
+    );
+    scratch.finish();
+}
+
+/// A project file that cannot be used: nothing of that folder is bound (27.30 item 3), so both
+/// layers are `ProjectFile` also with a profile in the context; the key names no registry,
+/// nothing is read beside the document, no pack is noted and there is no plan.
+#[gpui::test]
+fn a_project_file_that_cannot_be_used_binds_nothing(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-project-file");
+    let packs = product_place(&scratch);
+    let example = example_project(&scratch);
+    let ecu_a = profiles(&scratch, &example, "프로필 폴더");
+    scratch.write(&["프로젝트", "hbstudio.toml"], b"schema = \n");
+    let test = scratch.write(
+        &["프로젝트", "tests", "boot.hbt"],
+        TEXT_ERRORS_BOOT.as_bytes(),
+    );
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    open_folder(&services, &scratch.root().join("프로젝트"), cx);
+    set_profile(&services, Some(&ecu_a), cx);
+    let id = open(&services, &test, cx);
+    let analysis = published(&services, id, cx);
+    let project_file = LayerState::Unavailable(LayerReason::ProjectFile);
+    assert_eq!(
+        analysis.layers,
+        [LayerState::Done, project_file.clone(), project_file]
+    );
+    assert_eq!(analysis.key.registry, None);
+    assert!(
+        analysis
+            .findings
+            .iter()
+            .all(|finding| finding.layer == CheckLayer::Text)
+    );
+    assert!(analysis.inputs.is_empty());
+    assert!(analysis.pack_notes.is_empty());
+    assert_eq!(analysis.plan, None);
+    scratch.finish();
+}
+
+/// A document analysed while the first registry is being built is `RegistryLoading`; when the
+/// build ends with a project file that cannot be used, the key's registry stays `None`, and the
+/// document is analysed again: its layers say `ProjectFile`, not the first reason.
+#[gpui::test]
+fn a_first_build_with_a_project_file_problem_is_analysed_again(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-first-build");
+    let packs = product_place(&scratch);
+    scratch.write(&["프로젝트", "hbstudio.toml"], b"schema = \n");
+    let test = scratch.write(
+        &["프로젝트", "a.hbt"],
+        b"uses supply main\ntest T\n  main.on\n",
+    );
+    let documents = cx.new(Documents::new);
+    let asked = documents.update(cx, |documents, cx| documents.open(&test, cx));
+    assert!(asked.is_ok());
+    cx.run_until_parked();
+    let Some(id) = documents.read_with(cx, |documents, _| documents.ids().first().copied()) else {
+        panic!("the document opened");
+    };
+    let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
+    let Some(folder) = test.parent() else {
+        panic!("the test has a folder");
+    };
+    let opened = project.update(cx, |project, cx| project.open_folder(folder, cx));
+    assert_eq!(opened, Ok(()));
+    let context = cx.new(WorkspaceContext::new);
+    let places = PackPlaceInputs::new(Arc::from(packs.as_path()));
+    let registries = cx.new(|cx| Registries::new(places, project.clone(), documents.clone(), cx));
+    let analysis = cx.new(|cx| {
+        Analysis::new(
+            documents.clone(),
+            project.clone(),
+            registries.clone(),
+            context.clone(),
+            cx,
+        )
+    });
+    let reasons: Rc<RefCell<Vec<LayerState>>> = Rc::default();
+    let _subscription = cx.update(|cx| {
+        let reasons = Rc::clone(&reasons);
+        cx.subscribe(&analysis, move |_, event: &AnalysisEvent, _| {
+            if let AnalysisEvent::Updated { analysis, .. } = event {
+                reasons
+                    .borrow_mut()
+                    .push(analysis.layers[CheckLayer::Registry.index()].clone());
+            }
+        })
+    });
+    cx.run_until_parked();
+    let seen = reasons.borrow().clone();
+    assert_eq!(
+        seen.first(),
+        Some(&LayerState::Unavailable(LayerReason::RegistryLoading))
+    );
+    let Some(last) = analysis.read_with(cx, |analysis, _| analysis.snapshot(id)) else {
+        panic!("published");
+    };
+    let project_file = LayerState::Unavailable(LayerReason::ProjectFile);
+    assert_eq!(
+        last.layers,
+        [LayerState::Done, project_file.clone(), project_file]
+    );
+    assert_eq!(last.key.registry, None);
+    scratch.finish();
+}
+
+/// A context change makes the bench layer stale at once, and only it (27.31 item 6); the next
+/// analysis makes it current again, run with the new profile. Taking the profile away again
+/// makes it `NoDutProfile`.
+#[gpui::test]
+fn a_context_change_makes_the_bench_layer_stale_then_current(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-context");
+    let packs = product_place(&scratch);
+    let example = example_project(&scratch);
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    let id = open(&services, &example.join("tests").join("boot.hbt"), cx);
+    let before = published(&services, id, cx);
+    assert_eq!(
+        before.layers[CheckLayer::Bench.index()],
+        LayerState::Unavailable(LayerReason::NoDutProfile)
+    );
+    let events = Recorder::<AnalysisEvent>::new(&services.analysis, cx);
+    choose_profile(
+        &services,
+        Some(&example.join("duts").join("ecu_a.dut.toml")),
+        cx,
+    );
+    assert_eq!(events.take(), [AnalysisEvent::Stale { id }]);
+    let fresh = |services: &Services, analysis: &DocumentAnalysis, cx: &mut TestAppContext| {
+        let Some(now) = services
+            .analysis
+            .read_with(cx, |service, _| service.now(id))
+        else {
+            panic!("open");
+        };
+        freshness(&analysis.key, &now)
+    };
+    assert_eq!(
+        fresh(&services, &before, cx),
+        [Freshness::Current, Freshness::Current, Freshness::Stale]
+    );
+    cx.run_until_parked();
+    let after = published(&services, id, cx);
+    assert_eq!(after.key.context, before.key.context + 1);
+    assert_eq!(after.key.revision, before.key.revision);
+    assert_eq!(fresh(&services, &after, cx), [Freshness::Current; 3]);
+    assert_eq!(
+        after.layers,
+        [LayerState::Done, LayerState::Done, LayerState::Done]
+    );
+    assert!(after.plan.is_some());
+    // The same revision: its text layer is the published one.
+    assert!(Arc::ptr_eq(&after.tokens, &before.tokens));
+    let _ = events.take();
+    choose_profile(&services, None, cx);
+    assert_eq!(events.take(), [AnalysisEvent::Stale { id }]);
+    cx.run_until_parked();
+    let without = published(&services, id, cx);
+    assert_eq!(
+        without.layers[CheckLayer::Bench.index()],
+        LayerState::Unavailable(LayerReason::NoDutProfile)
+    );
+    assert_eq!(without.plan, None);
+    // A keystroke while the profile is chosen again: the text and all layers stale at once.
+    choose_profile(
+        &services,
+        Some(&example.join("duts").join("ecu_a.dut.toml")),
+        cx,
+    );
+    cx.run_until_parked();
+    let chosen = published(&services, id, cx);
+    let _ = events.take();
+    type_at_end(&services, id, "\n", cx);
+    assert_eq!(events.take(), [AnalysisEvent::Stale { id }]);
+    assert_eq!(fresh(&services, &chosen, cx), [Freshness::Stale; 3]);
+    cx.run_until_parked();
+    scratch.finish();
+}

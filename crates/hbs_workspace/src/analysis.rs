@@ -7,30 +7,34 @@
 //! generation (S2-CG plan G-11). It parses nothing itself and reorders nothing.
 //!
 //! Package S2-G8 wrote the text layer, the key, the schedule, the fixes and the completion
-//! without a profile. The registry and bench layers answer `NotInThisStage` until package
-//! S2-G11 (`hbs_workspace.md` 27.37).
+//! without a profile (27.39). Package S2-G11 wrote the registry and bench layers, the derived
+//! plan, the files read beside a document with the ones open with unsaved edits, the packs a
+//! document uses and the completion with the context's profile (27.40; `derived.rs`,
+//! `beside.rs`).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_catalog::{Generation, PackState};
-use hbs_files::{ChainError, FileKind, TomlError, kind_of};
+use hbs_files::{ChainError, Excerpt, FileKind, InputError, TomlError, kind_of, parse_toml};
 use hbs_plan::Plan;
 use hbs_schema::{Diagnostic, Digest, Name, TypeName};
 use hbs_script::{FixRefusal, Script};
 use hbs_text::{ByteRange, LineId, Patch, Revision, TextDocument};
 
-use crate::completion::{self, Asked, CompletionList, CompletionRequest, ImportCache};
+use crate::beside::{Beside, Read};
+use crate::completion::{self, Asked, CompletionList, CompletionRequest};
+use crate::derived;
 use crate::registry::{
     FileFindings, ProjectFileState, Registries, RegistryEvent, RegistryReady, RegistryState,
 };
 use crate::schedule::Schedule;
 use crate::text_layer::{Language, TextLayer, language};
 use crate::{
-    ContextEvent, DocumentEvent, DocumentId, DocumentSnapshot, Documents, Project, ProjectEvent,
-    TestKey, WorkspaceContext,
+    ContextEvent, ContextSnapshot, DocumentEvent, DocumentId, DocumentSnapshot, Documents, Project,
+    ProjectEvent, TestKey, WorkspaceContext,
 };
 
 /// The most analyses that run on the background executor at one time, all documents together
@@ -96,6 +100,27 @@ pub enum ProfileProblem {
     /// Its layers or their resolution gave findings with an error (`hbs_bench::decode_dut_layer`,
     /// `resolve_profile`), each with the file it is about.
     Findings(Arc<[FileFindings]>),
+    /// The procedure file it names (`procedures`) could not be used, so the profile is not used
+    /// without it (`hbs_workspace.md` 27.40 reading 4; package S2-CG decision 32 item 3).
+    Procedures(ProcedureProblem),
+}
+
+/// Why the procedure file a profile names could not be used: the steps of `hbs_cli.md` 20.4 A6
+/// before the parse, which takes any text (`hbs_files::resolve_sibling`, the read,
+/// `hbs_text::TextDocument::parse`).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProcedureProblem {
+    /// The path rule refused the text written (`InputError::PathForm`), or the file at the
+    /// path it gave could not be read (`InputError::Read`).
+    Input(InputError),
+    /// The bytes of the file at `path` are not UTF-8 from byte `valid_up_to` on; `excerpt` is
+    /// the excerpt at that byte (`hbs_files::excerpt`).
+    NotText {
+        path: Arc<Path>,
+        valid_up_to: usize,
+        excerpt: Option<Box<Excerpt>>,
+    },
 }
 
 /// Why a layer did not run. A consumer shows it as `쓸 수 없음(이유)` and never as "no
@@ -120,10 +145,6 @@ pub enum LayerReason {
     DutProfileNotLoaded(ProfileProblem),
     /// A profile a `duts` line names could not be found or used.
     ProfileNotLoaded { name: Name, problem: ProfileProblem },
-    /// The layer is not in this stage yet: the registry and bench layers of a `.hbt` document
-    /// and the registry layer of a TOML document, until package S2-G11 writes them and removes
-    /// this variant (S2-CG plan G-1).
-    NotInThisStage,
 }
 
 /// Whether a layer ran.
@@ -328,7 +349,7 @@ pub struct Analysis {
     _events: [Subscription; 4],
     /// The open documents, in the order this service first saw each.
     open: Vec<Open>,
-    schedule: Schedule<DocumentId, AnalysisKey>,
+    schedule: Schedule<DocumentId, Want>,
     /// The completions that wait for the parse of a running analysis, by its job number.
     attached: HashMap<u64, Vec<Asked>>,
     next_job: u64,
@@ -337,10 +358,24 @@ pub struct Analysis {
     registry: Arc<RegistryState>,
     /// The workspace input generation, as the project's last `InputsChanged` carried it.
     inputs: u64,
-    /// The context generation, as the context's last `Changed` carried it.
-    context: u64,
-    /// What the closures of completion read, for the current input generation.
-    imports: ImportCache,
+    /// The context, as its last `Changed` carried it.
+    context: Arc<ContextSnapshot>,
+    /// What the analyses and the completions read beside the documents, for the current input
+    /// generation (27.31 item 7).
+    beside: Beside,
+    /// The canonical file of each open document with unsaved edits, among which the files
+    /// `unsaved_inputs` names are found.
+    dirty: HashMap<DocumentId, PathBuf>,
+}
+
+/// What the current inputs make of a document: the key, and the reason when it binds against
+/// no registry. Two reasons share the key's `registry: None`, and a change from one to the
+/// other changes what the layers say (a first build that ends with a project file that cannot
+/// be used), so it is asked for again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Want {
+    key: AnalysisKey,
+    unbound: Option<LayerReason>,
 }
 
 /// One open document as the analysis service holds it.
@@ -352,9 +387,14 @@ struct Open {
     /// The current text and its revision, from the document's last snapshot.
     text: Arc<TextDocument>,
     revision: Revision,
-    /// The key last asked for: what the current inputs make.
-    wanted: AnalysisKey,
+    /// What was asked for last: what the current inputs make.
+    wanted: Want,
     published: Option<Arc<DocumentAnalysis>>,
+    /// The canonical path of each input of the published analysis, in the order of its
+    /// `inputs`; `None` where none could be made.
+    canonical: Arc<[Option<Arc<Path>>]>,
+    /// The inputs of the published analysis that are open with unsaved edits.
+    unsaved: Arc<[Arc<Path>]>,
     /// The job number and the revision of the analysis that runs.
     running: Option<(u64, Revision)>,
     /// The completions that wait for the parse of the revision of the waiting key.
@@ -365,28 +405,145 @@ struct Open {
 struct Job {
     key: AnalysisKey,
     kind: FileKind,
+    path: Arc<Path>,
     text: Arc<TextDocument>,
     /// A published analysis of the same revision, whose text layer is taken as it is.
     reuse: Option<Arc<DocumentAnalysis>>,
+    /// The registry the document binds against, or why it binds against none.
+    registry: Result<RegistryReady, LayerReason>,
+    /// The context's DUT profile.
+    dut: Option<Arc<Path>>,
+    /// What was read beside the documents for the key's input generation.
+    beside: Beside,
+}
+
+/// What one job made.
+struct Made {
+    analysis: DocumentAnalysis,
+    /// The canonical path of each input of the analysis, in the order of its `inputs`.
+    canonical: Vec<Option<Arc<Path>>>,
+    /// The input generation of the table the job read through.
+    generation: u64,
+    /// What it read that the table did not hold.
+    read: Read,
+}
+
+/// The layers of an analysis past the text layer, and what they read and found.
+struct Beyond {
+    layers: [LayerState; 3],
+    findings: Vec<Finding>,
+    inputs: Vec<AnalysisInput>,
+    pack_notes: Vec<PackNote>,
+    plan: Option<Plan>,
+}
+
+impl Beyond {
+    /// Layers that read and found nothing.
+    fn only(layers: [LayerState; 3]) -> Beyond {
+        Beyond {
+            layers,
+            findings: Vec::new(),
+            inputs: Vec::new(),
+            pack_notes: Vec::new(),
+            plan: None,
+        }
+    }
 }
 
 impl Job {
-    /// The analysis of the job (27.32): the text layer, and the state of the other two
-    /// layers, which package S2-G11 makes.
-    fn run(self) -> DocumentAnalysis {
-        let language = language(self.kind);
-        let text = match &self.reuse {
-            Some(published) => TextLayer::from_analysis(published),
-            None => TextLayer::of(&self.text, language),
+    /// The analysis of the job (27.32): the text layer, then the registry and the bench layer
+    /// with what they read beside the document, the packs it uses and the plan.
+    fn run(self) -> Made {
+        let mut reader = self.beside.reader();
+        let reused = self.reuse.as_deref().map(TextLayer::from_analysis);
+        let unavailable = |reason: &LayerReason| LayerState::Unavailable(reason.clone());
+        let not_this_kind = || LayerState::Unavailable(LayerReason::NotThisKind);
+        let (text, beyond) = match language(self.kind) {
+            Language::Script => {
+                let text = reused.unwrap_or_else(|| TextLayer::of_script(&self.text));
+                // The text layer of a `.hbt` document holds its parse; were it to hold none,
+                // the document is parsed here.
+                let script = match &text.script {
+                    Some(script) => Arc::clone(script),
+                    None => Arc::new(hbs_script::parse(&self.text)),
+                };
+                let beyond = match &self.registry {
+                    Ok(ready) => {
+                        let layers = derived::script_layers(
+                            &self.path,
+                            &self.text,
+                            &script,
+                            ready,
+                            self.dut.as_deref(),
+                            &mut reader,
+                        );
+                        Beyond {
+                            layers: [LayerState::Done, layers.registry, layers.bench],
+                            findings: layers.findings,
+                            inputs: layers.inputs,
+                            pack_notes: layers.pack_notes,
+                            plan: layers.plan,
+                        }
+                    }
+                    // The bench layer does not run when the registry layer does not, for the
+                    // same reason (27.32 item 1).
+                    Err(reason) => {
+                        Beyond::only([LayerState::Done, unavailable(reason), unavailable(reason)])
+                    }
+                };
+                (text, beyond)
+            }
+            Language::Toml(decoder) => {
+                let parsed = parse_toml(self.text.as_bytes());
+                let text = reused.unwrap_or_else(|| TextLayer::of_toml(&self.text, &parsed));
+                // A document that is no tree gives its decoder nothing to read, whatever the
+                // registry (27.32 item 2; `hbs_workspace.md` 27.40 reading 5).
+                let beyond = match (&parsed, &self.registry) {
+                    (Err(_), _) => Beyond::only([
+                        LayerState::Done,
+                        LayerState::Unavailable(LayerReason::NotToml),
+                        not_this_kind(),
+                    ]),
+                    (Ok(_), Err(reason)) => {
+                        Beyond::only([LayerState::Done, unavailable(reason), not_this_kind()])
+                    }
+                    (Ok(tree), Ok(ready)) => {
+                        let mut beyond =
+                            Beyond::only([LayerState::Done, LayerState::Done, not_this_kind()]);
+                        beyond.findings = derived::toml_findings(
+                            decoder,
+                            &self.path,
+                            tree,
+                            &ready.snapshot().registry,
+                        );
+                        beyond
+                    }
+                };
+                (text, beyond)
+            }
+            Language::Unread => (
+                reused.unwrap_or_else(TextLayer::unread),
+                Beyond::only([not_this_kind(), not_this_kind(), not_this_kind()]),
+            ),
         };
-        let stage = || LayerState::Unavailable(LayerReason::NotInThisStage);
-        let other = || LayerState::Unavailable(LayerReason::NotThisKind);
-        let layers = match language {
-            Language::Script => [LayerState::Done, stage(), stage()],
-            Language::Toml => [LayerState::Done, stage(), other()],
-            Language::Unread => [other(), other(), other()],
+        let findings: Arc<[Finding]> = if beyond.findings.is_empty() {
+            text.findings
+        } else {
+            text.findings
+                .iter()
+                .cloned()
+                .chain(beyond.findings)
+                .collect()
         };
-        DocumentAnalysis {
+        let canonical = beyond
+            .inputs
+            .iter()
+            .map(|input| reader.canonical(&input.path))
+            .collect();
+        // The plan of contract 25 only when all three layers ran (27.32 item 1): only the bench
+        // layer makes one, and it runs only when the text and registry layers did.
+        let plan = beyond.plan.map(Arc::new);
+        let analysis = DocumentAnalysis {
             key: self.key,
             kind: self.kind,
             script: text.script,
@@ -394,11 +551,18 @@ impl Job {
             tokens: text.tokens,
             outline: text.outline,
             indent_unit: text.indent_unit,
-            findings: text.findings,
-            layers,
-            inputs: Arc::from([]),
-            pack_notes: Arc::from([]),
-            plan: None,
+            findings,
+            layers: beyond.layers,
+            inputs: beyond.inputs.into(),
+            pack_notes: beyond.pack_notes.into(),
+            plan,
+        };
+        let read = reader.learned();
+        Made {
+            analysis,
+            canonical,
+            generation: self.beside.generation(),
+            read,
         }
     }
 }
@@ -423,6 +587,25 @@ fn usable(state: &RegistryState) -> Result<&RegistryReady, LayerReason> {
     }
 }
 
+/// The inputs of `analysis` whose canonical path (`canonical`, in the order of its inputs) is
+/// the file of an open document with unsaved edits (`dirty`), in the order of its inputs.
+fn unsaved_of(
+    analysis: &DocumentAnalysis,
+    canonical: &[Option<Arc<Path>>],
+    dirty: &HashMap<DocumentId, PathBuf>,
+) -> Arc<[Arc<Path>]> {
+    analysis
+        .inputs
+        .iter()
+        .zip(canonical)
+        .filter(|(_, file)| {
+            file.as_deref()
+                .is_some_and(|file| dirty.values().any(|open| open.as_path() == file))
+        })
+        .map(|(input, _)| Arc::clone(&input.path))
+        .collect()
+}
+
 impl EventEmitter<AnalysisEvent> for Analysis {}
 
 impl Analysis {
@@ -443,7 +626,7 @@ impl Analysis {
             cx.subscribe(&project, |analysis, _, event: &ProjectEvent, cx| {
                 if let ProjectEvent::InputsChanged(inputs) = event {
                     analysis.inputs = *inputs;
-                    analysis.imports = ImportCache::new(*inputs);
+                    analysis.beside = Beside::new(*inputs);
                     analysis.refresh(cx);
                 }
             }),
@@ -454,14 +637,25 @@ impl Analysis {
             }),
             cx.subscribe(&context, |analysis, _, event: &ContextEvent, cx| {
                 let ContextEvent::Changed(snapshot) = event;
-                analysis.context = snapshot.generation;
+                analysis.context = Arc::clone(snapshot);
                 analysis.refresh(cx);
             }),
         ];
         let inputs = project.read(cx).inputs();
         let registry = registries.read(cx).state();
-        let generation = context.read(cx).snapshot().generation;
+        let snapshot = context.read(cx).snapshot();
         let ids = documents.read(cx).ids();
+        // The documents that were open before the service, with unsaved edits.
+        let dirty = {
+            let open = documents.read(cx);
+            ids.iter()
+                .filter_map(|id| {
+                    let dirty = open.snapshot(*id)?.dirty;
+                    let file = open.file(*id)?;
+                    dirty.then(|| (*id, file.to_path_buf()))
+                })
+                .collect()
+        };
         let mut analysis = Analysis {
             documents,
             _project: project,
@@ -475,8 +669,9 @@ impl Analysis {
             next_request: 1,
             registry,
             inputs,
-            context: generation,
-            imports: ImportCache::new(inputs),
+            context: snapshot,
+            beside: Beside::new(inputs),
+            dirty,
         };
         for id in ids {
             analysis.track(id, cx);
@@ -493,7 +688,7 @@ impl Analysis {
     /// service holds no state for `id` (not open).
     pub fn now(&self, id: DocumentId) -> Option<Now> {
         let open = self.find(id)?;
-        let key = self.key_of(open.id, open.revision, open.kind);
+        let key = self.want_of(open.id, open.revision, open.kind).key;
         Some(Now {
             revision: key.revision,
             registry: key.registry,
@@ -502,12 +697,14 @@ impl Analysis {
         })
     }
 
-    /// The files of the published analysis of `id` that are open with unsaved edits.
-    ///
-    /// Not in this stage yet: no analysis reads a file beside its document, so there are none
-    /// (package S2-G11).
-    pub fn unsaved_inputs(&self, _id: DocumentId) -> Arc<[Arc<Path>]> {
-        Arc::from([])
+    /// The files of the published analysis of `id` that are open with unsaved edits: the
+    /// analysis was made from saved bytes the user no longer sees (27.31 item 7). Empty when
+    /// none is, when nothing is published and when `id` is not open.
+    pub fn unsaved_inputs(&self, id: DocumentId) -> Arc<[Arc<Path>]> {
+        match self.find(id) {
+            Some(open) => Arc::clone(&open.unsaved),
+            None => Arc::from([]),
+        }
     }
 
     /// Asks for the completion at `offset` of revision `base` of `id` (27.33). The answer is
@@ -547,6 +744,7 @@ impl Analysis {
             text: Arc::clone(&open.text),
             path: Arc::clone(&open.path),
             registry,
+            dut: self.context.dut.clone(),
         };
         // The parse of `base` that is published or running is the one the answer uses; one
         // that waits is used when it runs (27.33 item 2: no revision is parsed twice).
@@ -566,7 +764,7 @@ impl Analysis {
         } else if self
             .schedule
             .waiting(id)
-            .is_some_and(|key| key.revision == base)
+            .is_some_and(|want| want.key.revision == base)
         {
             self.open[index].asked.push(asked);
         } else {
@@ -583,22 +781,26 @@ impl Analysis {
         self.open.iter().position(|open| open.id == id)
     }
 
-    /// The key the current inputs make for a document (27.31 item 3): its revision, the
-    /// registry it binds against when its language has a registry layer, the input
-    /// generation, the context generation.
-    fn key_of(&self, document: DocumentId, revision: Revision, kind: FileKind) -> AnalysisKey {
-        let registry = match language(kind) {
-            Language::Script | Language::Toml => usable(&self.registry)
-                .ok()
-                .map(|ready| ready.snapshot().generation),
-            Language::Unread => None,
+    /// What the current inputs make of a document (27.31 item 3): its revision, the registry it
+    /// binds against when its language has a registry layer (or the reason it binds against
+    /// none), the input generation, the context generation.
+    fn want_of(&self, document: DocumentId, revision: Revision, kind: FileKind) -> Want {
+        let (registry, unbound) = match language(kind) {
+            Language::Script | Language::Toml(_) => match usable(&self.registry) {
+                Ok(ready) => (Some(ready.snapshot().generation), None),
+                Err(reason) => (None, Some(reason)),
+            },
+            Language::Unread => (None, None),
         };
-        AnalysisKey {
-            document,
-            revision,
-            registry,
-            inputs: self.inputs,
-            context: self.context,
+        Want {
+            key: AnalysisKey {
+                document,
+                revision,
+                registry,
+                inputs: self.inputs,
+                context: self.context.generation,
+            },
+            unbound,
         }
     }
 
@@ -606,15 +808,21 @@ impl Analysis {
         match event {
             DocumentEvent::Opened { id, .. } | DocumentEvent::Created { id, .. } => {
                 self.track(*id, cx);
+                self.follow(*id, cx);
             }
-            DocumentEvent::Changed { id, snapshot } => self.changed(*id, snapshot, cx),
-            DocumentEvent::Closed { id } => self.closed(*id, cx),
-            DocumentEvent::OpenFailed { .. }
-            | DocumentEvent::Saved { .. }
-            | DocumentEvent::SaveFailed { .. }
-            | DocumentEvent::CreateFailed { .. }
-            | DocumentEvent::Reloaded { .. }
-            | DocumentEvent::ReloadFailed { .. } => {}
+            DocumentEvent::Changed { id, snapshot } => {
+                self.changed(*id, snapshot, cx);
+                self.follow(*id, cx);
+            }
+            DocumentEvent::Closed { id } => {
+                self.closed(*id, cx);
+                self.follow(*id, cx);
+            }
+            DocumentEvent::Saved { id, .. }
+            | DocumentEvent::SaveFailed { id, .. }
+            | DocumentEvent::Reloaded { id }
+            | DocumentEvent::ReloadFailed { id, .. } => self.follow(*id, cx),
+            DocumentEvent::OpenFailed { .. } | DocumentEvent::CreateFailed { .. } => {}
         }
     }
 
@@ -628,7 +836,8 @@ impl Analysis {
             return;
         };
         let kind = kind_of(&snapshot.path);
-        let wanted = self.key_of(id, snapshot.revision, kind);
+        let wanted = self.want_of(id, snapshot.revision, kind);
+        self.schedule.want(id, wanted.clone());
         self.open.push(Open {
             id,
             path: Arc::clone(&snapshot.path),
@@ -637,11 +846,56 @@ impl Analysis {
             revision: snapshot.revision,
             wanted,
             published: None,
+            canonical: Arc::from([]),
+            unsaved: Arc::from([]),
             running: None,
             asked: Vec::new(),
         });
-        self.schedule.want(id, wanted);
         self.pump(cx);
+    }
+
+    /// Notes whether document `id` has unsaved edits now. When that changed, the documents
+    /// whose published analysis read its file beside them say so (27.31 item 7).
+    fn follow(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let now = {
+            let documents = self.documents.read(cx);
+            documents
+                .snapshot(id)
+                .filter(|snapshot| snapshot.dirty)
+                .and_then(|_| documents.file(id).map(Path::to_path_buf))
+        };
+        if self.dirty.get(&id) == now.as_ref() {
+            return;
+        }
+        match now {
+            Some(file) => {
+                self.dirty.insert(id, file);
+            }
+            None => {
+                self.dirty.remove(&id);
+            }
+        }
+        for index in 0..self.open.len() {
+            self.place_unsaved(index, cx);
+        }
+    }
+
+    /// Works out the inputs of the published analysis of the document at `index` that are
+    /// open with unsaved edits, and emits `UnsavedInputs` when that set changed.
+    fn place_unsaved(&mut self, index: usize, cx: &mut Context<Self>) {
+        let open = &mut self.open[index];
+        let Some(published) = &open.published else {
+            return;
+        };
+        let unsaved = unsaved_of(published, &open.canonical, &self.dirty);
+        if *unsaved == *open.unsaved {
+            return;
+        }
+        open.unsaved = Arc::clone(&unsaved);
+        cx.emit(AnalysisEvent::UnsavedInputs {
+            id: open.id,
+            paths: unsaved,
+        });
     }
 
     /// A new revision: the published analysis is stale at once, and the new revision's
@@ -656,8 +910,8 @@ impl Analysis {
         if open.published.is_some() {
             cx.emit(AnalysisEvent::Stale { id });
         }
-        let key = self.key_of(id, snapshot.revision, self.open[index].kind);
-        self.want(index, key, cx);
+        let want = self.want_of(id, snapshot.revision, self.open[index].kind);
+        self.want(index, want, cx);
         self.pump(cx);
     }
 
@@ -676,32 +930,32 @@ impl Analysis {
     }
 
     /// One of the inputs that are not the revision changed (the input generation, the registry,
-    /// the context): every document whose key it changes is stale at once and its analysis is
-    /// asked for again (27.31 item 5).
+    /// the context): every document whose key, or the reason it binds against no registry, it
+    /// changes is stale at once and its analysis is asked for again (27.31 item 5).
     fn refresh(&mut self, cx: &mut Context<Self>) {
         for index in 0..self.open.len() {
             let open = &self.open[index];
-            let key = self.key_of(open.id, open.revision, open.kind);
-            if key == open.wanted {
+            let want = self.want_of(open.id, open.revision, open.kind);
+            if want == open.wanted {
                 continue;
             }
             if open.published.is_some() {
                 cx.emit(AnalysisEvent::Stale { id: open.id });
             }
-            self.want(index, key, cx);
+            self.want(index, want, cx);
         }
         self.pump(cx);
     }
 
-    /// Asks the schedule for an analysis of the document at `index` with `key`. The completions
-    /// that waited for the parse of the waiting key's revision follow that parse: they keep
-    /// waiting when the new waiting key has the same revision, wait for the running analysis
-    /// when it has it, and are answered with a parse of their own otherwise.
-    fn want(&mut self, index: usize, key: AnalysisKey, cx: &mut Context<Self>) {
+    /// Asks the schedule for an analysis of the document at `index` with `want`. The
+    /// completions that waited for the parse of the waiting key's revision follow that parse:
+    /// they keep waiting when the new waiting key has the same revision, wait for the running
+    /// analysis when it has it, and are answered with a parse of their own otherwise.
+    fn want(&mut self, index: usize, want: Want, cx: &mut Context<Self>) {
         let open = &mut self.open[index];
-        open.wanted = key;
+        open.wanted = want.clone();
         let id = open.id;
-        self.schedule.want(id, key);
+        self.schedule.want(id, want);
         let open = &mut self.open[index];
         let Some(base) = open.asked.first().map(|asked| asked.base) else {
             return;
@@ -709,7 +963,7 @@ impl Analysis {
         if self
             .schedule
             .waiting(id)
-            .is_some_and(|waiting| waiting.revision == base)
+            .is_some_and(|waiting| waiting.key.revision == base)
         {
             return;
         }
@@ -726,14 +980,16 @@ impl Analysis {
 
     /// Starts the analyses the schedule allows (27.31 item 2).
     fn pump(&mut self, cx: &mut Context<Self>) {
-        while let Some((id, key)) = self.schedule.next() {
-            self.start(id, key, cx);
+        while let Some((id, want)) = self.schedule.next() {
+            self.start(id, want.key, cx);
         }
     }
 
-    /// Starts the analysis of `id` with `key` on the background executor. The key the schedule
-    /// gives is the waiting one, whose revision is the document's current one: every new
-    /// revision replaces what waits.
+    /// Starts the analysis of `id` with `key` on the background executor, with the registry,
+    /// the context's profile and the table of files read beside the documents that the current
+    /// inputs make. The key the schedule gives is the waiting one, whose revision is the
+    /// document's current one: every new revision, and every change of these inputs, replaces
+    /// what waits.
     fn start(&mut self, id: DocumentId, key: AnalysisKey, cx: &mut Context<Self>) {
         let Some(index) = self.index(id) else {
             // A closed document has nothing waiting, so the schedule gives none; were it to,
@@ -753,34 +1009,40 @@ impl Analysis {
         let work = Job {
             key,
             kind: open.kind,
+            path: Arc::clone(&open.path),
             text: Arc::clone(&open.text),
             reuse: open
                 .published
                 .as_ref()
                 .filter(|published| published.key.revision == key.revision)
                 .cloned(),
+            registry: usable(&self.registry).cloned(),
+            dut: self.context.dut.clone(),
+            beside: self.beside.clone(),
         };
         let working = cx.background_spawn(async move { work.run() });
         // `update` answers `None` when the service was released before the analysis ended.
         cx.spawn(async move |this, cx| -> Option<()> {
-            let analysis = working.await;
-            this.update(cx, |this, cx| this.finish(id, job, analysis, cx))
+            let made = working.await;
+            this.update(cx, |this, cx| this.finish(id, job, made, cx))
                 .ok()
         })
         .detach();
     }
 
-    /// An analysis ended (27.31 item 4): the completions that waited for its parse are
-    /// answered with it, and it is published when the document's revision is still its key's.
-    /// Otherwise it is dropped. Then the waiting analyses start.
-    fn finish(
-        &mut self,
-        id: DocumentId,
-        job: u64,
-        analysis: DocumentAnalysis,
-        cx: &mut Context<Self>,
-    ) {
+    /// An analysis ended (27.31 item 4): what it read beside the document is kept for its input
+    /// generation, the completions that waited for its parse are answered with it, and it is
+    /// published when the document's revision is still its key's, with the inputs that are open
+    /// with unsaved edits. Otherwise it is dropped. Then the waiting analyses start.
+    fn finish(&mut self, id: DocumentId, job: u64, made: Made, cx: &mut Context<Self>) {
         self.schedule.finished(id);
+        let Made {
+            analysis,
+            canonical,
+            generation,
+            read,
+        } = made;
+        self.beside.learn(generation, read);
         if let Some(asked) = self.attached.remove(&job) {
             for asked in asked {
                 self.answer(asked, analysis.script.clone(), cx);
@@ -793,8 +1055,16 @@ impl Analysis {
             }
             if open.revision == analysis.key.revision {
                 let analysis = Arc::new(analysis);
+                let canonical: Arc<[Option<Arc<Path>>]> = canonical.into();
+                let unsaved = unsaved_of(&analysis, &canonical, &self.dirty);
+                let changed = *unsaved != *open.unsaved;
                 open.published = Some(Arc::clone(&analysis));
+                open.canonical = canonical;
+                open.unsaved = Arc::clone(&unsaved);
                 cx.emit(AnalysisEvent::Updated { id, analysis });
+                if changed {
+                    cx.emit(AnalysisEvent::UnsavedInputs { id, paths: unsaved });
+                }
             }
         }
         self.pump(cx);
@@ -803,15 +1073,15 @@ impl Analysis {
     /// Works out the answer to `asked` on the background executor and emits it (27.33 item 2).
     /// `script` is the parse of its revision when an analysis made one.
     fn answer(&mut self, asked: Asked, script: Option<Arc<Script>>, cx: &mut Context<Self>) {
-        let imports = self.imports.clone();
-        let generation = imports.generation();
+        let beside = self.beside.clone();
+        let generation = beside.generation();
         let working =
-            cx.background_spawn(async move { completion::answer(&asked, script, &imports) });
+            cx.background_spawn(async move { completion::answer(&asked, script, &beside) });
         // `update` answers `None` when the service was released before the answer was made.
         cx.spawn(async move |this, cx| -> Option<()> {
             let (list, read) = working.await;
             this.update(cx, |this, cx| {
-                this.imports.learn(generation, read);
+                this.beside.learn(generation, read);
                 cx.emit(AnalysisEvent::Completions(Arc::new(list)));
             })
             .ok()

@@ -20,13 +20,16 @@
 //! completion of contract 25, and the derived plan, each keyed by what it was made from, with
 //! the pure function [`freshness`] (`hbs_workspace.md` 27.28 onward). Package S2-G8 wrote the
 //! registry supply and, of the analysis, the text layer, the key, the schedule, the fixes and
-//! the completion without a profile (27.39); the registry and bench layers, the derived plan and
-//! the files beside a document are package S2-G11's.
+//! the completion without a profile (27.39); package S2-G11 the registry and bench layers, the
+//! derived plan, the files read beside a document, the packs a document uses and the completion
+//! with the context's profile (27.40).
 
 mod analysis;
+mod beside;
 mod change;
 mod completion;
 mod context;
+mod derived;
 mod disk;
 mod documents;
 mod errors;
@@ -51,8 +54,8 @@ pub mod fixtures;
 pub use analysis::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
-    LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProfileProblem, SourceToken, TokenClass,
-    TomlTokenClass, freshness,
+    LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
+    SourceToken, TokenClass, TomlTokenClass, freshness,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
@@ -73,6 +76,8 @@ pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
 /// (`ProfileProblem::Chain` with its `InputError`, `ProjectFileState::SearchFailed`), and the
 /// one excerpt rule, so
 /// that a view can show the excerpt of a finding of `FileFindings` (`hbs_files.md` 16).
+/// Package S2-G11: why a procedure file could not be used (`ProcedureProblem::Input` with its
+/// `InputError`, the `Excerpt` of `ProcedureProblem::NotText`).
 pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
     TomlError, excerpt,

@@ -349,7 +349,7 @@ impl Registries {
 
     /// Places what a build of `root` gave (27.30 items 6, 7). When the folder changed while it
     /// ran, nothing is placed (G-10): the state stays `Loading` and the build of the new folder
-    /// follows. A content and a project file equal to the published ones give no new
+    /// follows. A content, a project file and problems equal to the published ones give no new
     /// generation and no new value: the state is `Ready` with the published registry again.
     fn finish(&mut self, root: Option<Arc<Path>>, built: Built, cx: &mut Context<Self>) {
         self.running = false;
@@ -403,8 +403,8 @@ struct Built {
     content: Digest,
     pack_groups: Vec<PackGroupFile>,
     watched: Watched,
-    /// The content and the project file are those of the registry published when the build
-    /// started (27.30 item 6).
+    /// The content, the project file and the registry's problems are those of the registry
+    /// published when the build started (27.30 item 6).
     unchanged: bool,
 }
 
@@ -482,8 +482,12 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
             .filter_map(canonical)
             .collect(),
     };
+    // A build whose problems differ is a new value too (S2-CG decisions 28 item 1, the contract
+    // change of package S2-G11): a pack's manifest broken in a new way shows its new problem.
     let unchanged = published.is_some_and(|published| {
-        published.snapshot.content == content && published.project_file == project_file
+        published.snapshot.content == content
+            && published.project_file == project_file
+            && published.snapshot.registry.problems() == registry.problems()
     });
     Built {
         project_file,
