@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use hbs_cli::CliError;
-use hbs_record::fixtures::{TEXT_RUN_NOTHING, TEXT_RUN_PASS, tool};
+use hbs_record::fixtures::tool;
 use hbs_record::{EventBody, ExitCode, FaultKind, InputKind};
 use hbs_run_store::StoreError;
 use hbs_schema::UnitTable;
@@ -23,6 +23,7 @@ use hbs_wire::record::{decode_line, mask_header};
 
 use crate::load::Case;
 use crate::scenarios::real::header;
+use crate::scenarios::{RUN_NOTHING, RUN_PASS};
 use crate::support::{
     assert_record, assert_run_names, input_paths, lines_of, record_lines, request, run_folder,
     text_of,
@@ -79,7 +80,7 @@ fn an_output_that_fails_keeps_the_exit_code_of_the_fold() {
         "{said:?}"
     );
     // The record is whole: the truth does not depend on the output.
-    assert_record(&run_folder(&case.out), TEXT_RUN_NOTHING, "nothing");
+    assert_record(&run_folder(&case.out), RUN_NOTHING, "nothing");
     case.remove();
 }
 
@@ -171,11 +172,12 @@ fn a_simulator_that_cannot_be_launched_is_launch_failed() {
     let lines = record_lines(&folder);
     assert_eq!(
         mask_header(&lines[0]).unwrap(),
-        TEXT_RUN_PASS.lines().next().unwrap()
+        RUN_PASS.lines().next().unwrap()
     );
     let events: Vec<EventBody> = lines[1..]
         .iter()
-        // A stage-1 record: its header declares no unit, so its table is the product table.
+        // A re-issued stage-1 record: its header declares no unit, so its table is the
+        // product table.
         .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect();
     let [EventBody::Fault(fault), EventBody::Tail] = events.as_slice() else {

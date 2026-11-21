@@ -3,9 +3,10 @@
 //! scenarios of plan 1.3 run with the real simulator and with the replay peer, the results of
 //! runs without a simulator, the install layout, the host limits, the exit code of an error,
 //! the confinement of the link, `hbs fmt`, `hbs check` and `hbs plan` with the acceptance of
-//! annex A 5, the stage stub left of contract 50 (a selection given to `run`), and the digest
-//! file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`, package S2-C3 row j3)
-//! against the files each run reads.
+//! annex A 5, the header `hbs run` writes for every reference run of stage 2 (without a
+//! simulator), the digest file of the stage-2 reference runs (`fixtures/s2/digests/runs.txt`,
+//! package S2-C3 row j3) against the files each run reads, and the stage-2 reference runs through
+//! `hbs.exe` with the host that takes streams (contract 29f).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -20,6 +21,7 @@ mod binary;
 mod check;
 mod exit;
 mod fmt;
+mod headers;
 mod install;
 mod limits;
 mod link;
@@ -27,6 +29,6 @@ mod load;
 mod results;
 mod run_digests;
 mod scenarios;
-mod stage_two;
+mod streams;
 mod support;
 mod surface;

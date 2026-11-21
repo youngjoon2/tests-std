@@ -58,6 +58,7 @@ pub fn check(
         &Request {
             tests: Tests::Run(&request.tests),
             dut: &request.dut,
+            out: None,
         },
         install,
         err,
@@ -94,6 +95,7 @@ pub fn plan(
         &Request {
             tests: Tests::One(&request.test),
             dut: &request.dut,
+            out: None,
         },
         install,
         err,

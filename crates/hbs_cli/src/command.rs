@@ -1,15 +1,14 @@
-//! The command line: `hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`
-//! (`hbs_cli.md` section 3), `hbs fmt <file.hbt>... [--check]` (section 19), and `hbs check
-//! <test.hbt>... --dut <file.dut.toml>` and `hbs plan <test.hbt> --dut <file.dut.toml>` of
-//! contract 50 (section 20.3). The several test files and the selection of `hbs run` are
-//! contract 50 as well; `parse_args` keeps its stage-1 answer for them until S2-N16b (20.3).
+//! The command line: `hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder>
+//! [--test <제목>]... [--tag <태그>]...` (`hbs_cli.md` sections 3 and 20.3), `hbs fmt
+//! <file.hbt>... [--check]` (section 19), and `hbs check <test.hbt>... --dut <file.dut.toml>`
+//! and `hbs plan <test.hbt> --dut <file.dut.toml>` of contract 50 (section 20.3).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use hbs_engine::RunTarget;
 use hbs_plan::Selection;
-use hbs_schema::Digest;
+use hbs_schema::{Digest, Name};
 
 /// One saved input file of a run: its path and, when the caller knows it, the digest its
 /// bytes must have (design 7: a run is given saved files by path and digest; the engine
@@ -20,11 +19,12 @@ pub struct InputRef {
     pub expected: Option<Digest>,
 }
 
-/// What `hbs run` is asked to do. Stage 1 takes exactly one test file (`hbs_cli.md` 3.2).
+/// What `hbs run` is asked to do: one or more test files, run as one run (OD-66 (a),
+/// `hbs_cli.md` 20.3, 20.7).
 ///
-/// `selection` is what `--test` and `--tag` gave, as written (`hbs_cli.md` 20.2, 20.7); the
-/// empty selection selects every test. This build's `run` takes only the empty one: another is
-/// the stage stub [`CliError::NotInThisStage`](crate::CliError::NotInThisStage) until S2-N16b.
+/// `selection` is what `--test` and `--tag` gave, as written and in command-line order
+/// (`hbs_cli.md` 20.2, 20.7); the empty selection selects every test. Preflight chooses the
+/// tests it names (`hbs_plan.md` 6.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRequest {
     pub tests: Vec<InputRef>,
@@ -82,19 +82,19 @@ pub enum UsageError {
     Missing { option: &'static str },
     /// An option given twice, or a second test file of `plan` (`<test.hbt>`, `hbs_cli.md` 20.3).
     Repeated { option: &'static str },
-    /// A command or option of design 7 that a later contract adds, or a second test file.
+    /// A command or option of design 7 that a later contract adds.
     NotSupportedYet { option: &'static str },
     /// A file given to `hbs fmt` whose file name is not `<name>.hbt`, as given.
     NotHbt { argument: OsString },
     /// The value of `option` must be a name and is not, as given: `--tag` of contract 50
-    /// (`hbs_cli.md` 20.3). The parse rule that gives it is S2-N16b's; the message is 8.1's.
+    /// (`hbs_cli.md` 20.3). The message is 8.1's.
     NotAName {
         option: &'static str,
         argument: OsString,
     },
 }
 
-/// The command of stage 1.
+/// The command that runs tests (`hbs_cli.md` 3, 20.3).
 const RUN: &str = "run";
 /// The commands of contract 50 besides `fmt` (`hbs_cli.md` 20.3).
 const CHECK: &str = "check";
@@ -118,21 +118,15 @@ const HBT_SUFFIX: &str = ".hbt";
 /// The commands of design 7 that a later contract adds (OD-42), known by name.
 const LATER_COMMANDS: [&str; 4] = ["pack", "probe", "safe", "engine"];
 
-/// The options of design 7 that a later contract adds (OD-42), known by name, as `run` reads
-/// them until S2-N16b makes `--test` and `--tag` its options (`hbs_cli.md` 20.3). Their values
-/// are not read.
-const LATER_OPTIONS: [&str; 6] = [
-    "--bench",
-    "--arm",
-    "--test",
-    "--tag",
-    "--image",
-    "--require",
-];
-
-/// The options of design 7 that stage 3 adds, as `check` and `plan` read them (`hbs_cli.md`
-/// 20.3): known by name, their values not read. `--test` and `--tag` are no options of theirs.
+/// The options of design 7 that stage 3 adds (OD-42, `hbs_cli.md` 20.3): known by name, their
+/// values not read. `run`, `check` and `plan` read them alike.
 const STAGE_THREE_OPTIONS: [&str; 4] = ["--bench", "--arm", "--image", "--require"];
+
+/// The options of `run` that select tests (`hbs_cli.md` 20.3): each may be given again, and
+/// every value goes to the selection in command-line order. They are no options of `check` and
+/// `plan`.
+const TEST: &str = "--test";
+const TAG: &str = "--tag";
 
 /// Reads the arguments after the program name (`std::env::args_os().skip(1)`) as a command
 /// (`hbs_cli.md` 3.3, 19.1 for `fmt`, 20.3 for `check` and `plan`). It reads no file and no
@@ -142,7 +136,8 @@ const STAGE_THREE_OPTIONS: [&str; 4] = ["--bench", "--arm", "--image", "--requir
 /// The arguments are read from the left and the first error stops the reading. After the last
 /// argument of `run` the missing ones are looked for in this order: the test file, `--dut`,
 /// `--simulated`, `--out`; after those of `check` and `plan`: the test file, `--dut`. A path is
-/// taken as the text it was given: nothing is normalized, unquoted or looked up.
+/// taken as the text it was given: nothing is normalized, unquoted or looked up. The test files
+/// of `run` and `check` stay in the order given, a file given twice standing twice.
 pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     let mut rest = args.iter();
     let Some(command) = rest.next() else {
@@ -178,10 +173,20 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
             },
         });
     }
-    let mut test = None;
+    run_args(rest)
+}
+
+/// The arguments after `run` (`hbs_cli.md` 3.3, 20.3): any order; `--dut` and `--out` with the
+/// value rule of 3.3 and once each; `--simulated` once; `--test` and `--tag` with the value
+/// rule and as often as given, a `--tag` value a name; the options of stage 3 named and their
+/// values not read; any other argument that starts with `-` and the empty one unknown; every
+/// other argument a test file, in the order given.
+fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
+    let mut tests = Vec::new();
     let mut dut = None;
     let mut simulated = false;
     let mut out = None;
+    let mut selection = Selection::default();
     while let Some(argument) = rest.next() {
         let word = text(argument)?;
         match word {
@@ -191,8 +196,22 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
                 return Err(UsageError::Repeated { option: SIMULATED });
             }
             SIMULATED => simulated = true,
+            TEST => {
+                let given = value(TEST, false, rest.next())?;
+                selection.tests.push(text(&given)?.to_owned());
+            }
+            TAG => {
+                let given = value(TAG, false, rest.next())?;
+                let Some(tag) = Name::new(text(&given)?) else {
+                    return Err(UsageError::NotAName {
+                        option: TAG,
+                        argument: given,
+                    });
+                };
+                selection.tags.push(tag);
+            }
             _ => {
-                if let Some(option) = known(&LATER_OPTIONS, word) {
+                if let Some(option) = known(&STAGE_THREE_OPTIONS, word) {
                     return Err(UsageError::NotSupportedYet { option });
                 }
                 if word.is_empty() || word.starts_with('-') {
@@ -200,16 +219,13 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
                         argument: argument.clone(),
                     });
                 }
-                if test.is_some() {
-                    return Err(UsageError::NotSupportedYet { option: TEST_FILE });
-                }
-                test = Some(argument.clone());
+                tests.push(argument.clone());
             }
         }
     }
-    let Some(test) = test else {
+    if tests.is_empty() {
         return Err(UsageError::Missing { option: TEST_FILE });
-    };
+    }
     let Some(dut) = dut else {
         return Err(UsageError::Missing { option: DUT });
     };
@@ -220,17 +236,11 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         return Err(UsageError::Missing { option: OUT });
     };
     Ok(Command::Run(RunRequest {
-        tests: vec![InputRef {
-            path: PathBuf::from(test),
-            expected: None,
-        }],
-        dut: InputRef {
-            path: PathBuf::from(dut),
-            expected: None,
-        },
+        tests: tests.into_iter().map(given).collect(),
+        dut: given(dut),
         target: RunTarget::Simulated,
         out: PathBuf::from(out),
-        selection: Selection::default(),
+        selection,
     }))
 }
 

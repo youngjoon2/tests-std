@@ -105,80 +105,6 @@ fn limit(note: &LimitNote) -> String {
     )
 }
 
-/// The diagnostics of the files of a run, in the order `hbs_cli.md` 7.3 writes them: the test
-/// file, the DUT profile, the model, the type files in load order.
-#[derive(Default)]
-pub(crate) struct Shown {
-    /// The test file with its digest: its diagnostics are the plan's once the plan is built,
-    /// else the script's.
-    test: Option<(Digest, File)>,
-    /// The other files, in the order they were read.
-    others: Vec<File>,
-}
-
-/// One file's diagnostics with the text their positions are counted in.
-struct File {
-    path: PathBuf,
-    document: TextDocument,
-    diagnostics: Vec<Diagnostic>,
-}
-
-impl Shown {
-    /// The diagnostics of the test file, whose bytes have `digest`. A later call replaces the
-    /// earlier ones: the plan's diagnostics hold the script's, and no diagnostic is written
-    /// twice.
-    pub(crate) fn test(
-        &mut self,
-        path: &Path,
-        digest: &Digest,
-        document: &TextDocument,
-        diagnostics: &[Diagnostic],
-    ) {
-        self.test = Some((
-            digest.clone(),
-            File {
-                path: path.to_path_buf(),
-                document: document.clone(),
-                diagnostics: diagnostics.to_vec(),
-            },
-        ));
-    }
-
-    /// The diagnostics of the next file that is not the test file.
-    pub(crate) fn file(
-        &mut self,
-        path: &Path,
-        document: TextDocument,
-        diagnostics: Vec<Diagnostic>,
-    ) {
-        self.others.push(File {
-            path: path.to_path_buf(),
-            document,
-            diagnostics,
-        });
-    }
-
-    /// Every line, in order. The data of a diagnostic names a file by the digest of a test
-    /// file (stage 1 reads one test file and no closure).
-    pub(crate) fn lines(&self) -> Vec<String> {
-        let files: Vec<(Digest, PathBuf)> = self
-            .test
-            .iter()
-            .map(|(digest, file)| (digest.clone(), file.path.clone()))
-            .collect();
-        self.test
-            .iter()
-            .map(|(_, file)| file)
-            .chain(&self.others)
-            .flat_map(|file| {
-                file.diagnostics
-                    .iter()
-                    .map(|diagnostic| line(&file.path, &file.document, diagnostic, &files))
-            })
-            .collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     //! The form of the lines of `hbs_cli.md` 7.3. The slips these catch: another separator, a
@@ -193,7 +119,7 @@ mod tests {
     };
     use hbs_text::{ByteRange, Position, TextDocument};
 
-    use super::{Shown, line, utf8_place};
+    use super::{line, utf8_place};
 
     fn fake_digest(digit: char) -> Digest {
         Digest::new(&format!("sha256:{}", digit.to_string().repeat(64))).unwrap()
@@ -316,58 +242,6 @@ mod tests {
         assert_eq!(
             shown(DiagnosticData::None),
             "b.hbt:1:6 error[kind] the message"
-        );
-    }
-
-    // Slip: the files `Shown` gives its lines leave out the test file, so the earlier file of
-    // a `role-conflict` is not named by its path.
-    #[test]
-    fn the_earlier_file_of_a_finding_is_the_test_file_with_that_digest() {
-        let document = TextDocument::parse(b"a\n").unwrap();
-        let mut conflict = finding(Severity::Error, "role-conflict", 0);
-        conflict.data = DiagnosticData::File {
-            input: fake_digest('c'),
-        };
-        let mut shown = Shown::default();
-        shown.test(
-            Path::new(r"tests\pass.hbt"),
-            &fake_digest('c'),
-            &document,
-            &[conflict],
-        );
-        assert_eq!(
-            shown.lines(),
-            [r"tests\pass.hbt:1:1 error[role-conflict] the message (앞 파일 tests\pass.hbt)"]
-        );
-    }
-
-    #[test]
-    fn the_test_file_comes_first_and_its_later_diagnostics_replace_the_earlier() {
-        let document = TextDocument::parse(b"a\nb\n").unwrap();
-        let mut shown = Shown::default();
-        shown.test(
-            Path::new("t.hbt"),
-            &fake_digest('a'),
-            &document,
-            &[finding(Severity::Error, "x", 0)],
-        );
-        shown.file(
-            Path::new("d.dut.toml"),
-            document.clone(),
-            vec![finding(Severity::Warning, "y", 2)],
-        );
-        shown.test(
-            Path::new("t.hbt"),
-            &fake_digest('a'),
-            &document,
-            &[finding(Severity::Warning, "z", 2)],
-        );
-        assert_eq!(
-            shown.lines(),
-            [
-                "t.hbt:2:1 warning[z] the message",
-                "d.dut.toml:2:1 warning[y] the message"
-            ]
         );
     }
 

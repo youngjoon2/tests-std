@@ -7,13 +7,14 @@
 //! `detail`) is not understood: the call's result is unknown and the received `result` or
 //! `error` member is kept as it came. The mapping does not depend on why the engine asked.
 
-use hbs_catalog::Reading;
+use hbs_catalog::{DeviceType, Reading};
 use hbs_engine::{CallKind, CallReply, ExchangeOutcome, Observed, SafeChannelResult, UnknownCause};
 use hbs_rpc::{Message, MessageKind, RawValue};
-use hbs_schema::{Detail, TypeId, UnitTable};
+use hbs_schema::{Detail, Name, Nanos, Rating, UnitTable};
 use hbs_wire::device::{
-    Body, DeviceOpened, Empty, ErrorKind, ErrorObject, Initialized, Invoked, Outcome, SafeChannel,
-    SafeDone, SafePlanStored, SimAdvanced, ValueOut, value_from_wire,
+    Body, DeviceOpened, Empty, ErrorKind, ErrorObject, Initialized, Invoked, Marked, Outcome,
+    SafeChannel, SafeDone, SafePlanStored, SimAdvanced, Subscribed, ValueOut, ratings_from_wire,
+    value_from_wire,
 };
 use hbs_wire::{Known, PROTOCOL};
 
@@ -108,36 +109,65 @@ pub(crate) fn initialized(message: &Message, manifest: &str) -> Result<(), Why> 
     }
 }
 
-/// What a role was opened as: the device id, the endpoint id and its one channel.
+/// What a role was opened as: the device id, the endpoint id and its one channel, and what the
+/// endpoint reported (`hbs_cli.md` 11.3): its ratings, typed, and its capability groups, each in
+/// the order received.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Opened {
     pub device: String,
     pub endpoint: String,
     pub channel: String,
+    pub ratings: Vec<Rating>,
+    pub groups: Vec<Name>,
 }
 
-/// The reply to `device.open` of a role of type `type_id` (`hbs_cli.md` 11.2): understood with
-/// one endpoint of that type and exactly one channel (stage 1 opens one channel per role).
-/// `Err` is the detail of `open_failed`; a reply of another shape is not understood.
-pub(crate) fn opened(message: &Message, type_id: &TypeId) -> Result<Opened, Why> {
+/// The reply to `device.open` of a role of type `kind` (`hbs_cli.md` 11.2 and 11.3): understood
+/// with one endpoint of that type and exactly one channel (one channel per role), the channel
+/// the endpoint id when the type has no channels (`per_channel = false`, row j0), every group a
+/// name, and ratings `ratings_from_wire` takes against `units` without an unknown member. `Err`
+/// is the detail of `open_failed`; a reply of another shape is not understood: a rating with a
+/// member this version does not know would let the guard call or refuse against a limit no one
+/// declared.
+pub(crate) fn opened(
+    message: &Message,
+    kind: &DeviceType,
+    units: &UnitTable,
+) -> Result<Opened, Why> {
     match member(message) {
         Some(Member::Result(raw)) => {
             let Some(body) = understood::<DeviceOpened>(raw) else {
                 return Err(not_understood(message));
             };
-            match body.endpoints.as_slice() {
-                [endpoint] if endpoint.type_id == type_id.to_string() => {
-                    match endpoint.channels.as_slice() {
-                        [channel] => Ok(Opened {
-                            device: body.device.clone(),
-                            endpoint: endpoint.id.clone(),
-                            channel: channel.clone(),
-                        }),
-                        _ => Err(not_understood(message)),
-                    }
-                }
-                _ => Err(not_understood(message)),
+            let [endpoint] = body.endpoints.as_slice() else {
+                return Err(not_understood(message));
+            };
+            let [channel] = endpoint.channels.as_slice() else {
+                return Err(not_understood(message));
+            };
+            if endpoint.type_id != kind.id.to_string()
+                || (!kind.per_channel && *channel != endpoint.id)
+            {
+                return Err(not_understood(message));
             }
+            let groups: Option<Vec<Name>> = endpoint
+                .groups
+                .iter()
+                .map(|group| Name::new(group))
+                .collect();
+            let Some(groups) = groups else {
+                return Err(not_understood(message));
+            };
+            let ratings = match ratings_from_wire(&endpoint.ratings, units) {
+                Ok(received) if received.unknown_fields.is_empty() => received.value,
+                Ok(_) | Err(_) => return Err(not_understood(message)),
+            };
+            Ok(Opened {
+                device: body.device.clone(),
+                endpoint: endpoint.id.clone(),
+                channel: channel.clone(),
+                ratings,
+                groups,
+            })
         }
         Some(Member::Error(raw)) => Err(match answered(raw) {
             Some((kind, text)) => Why::Answered { kind, text },
@@ -370,16 +400,88 @@ fn observed(
     Some(taken)
 }
 
-/// The reply to `sim.advance { to_ns }` (`hbs_cli.md` 11.2): understood when
-/// `delivered_through_ns` is `to_ns`. Anything else (an error reply, another value, a reply
-/// not understood) means the simulator's clock cannot be trusted: `Err` is why it is lost.
-pub(crate) fn advanced(message: &Message, to_ns: u64) -> Result<(), Why> {
+/// One `sim.advance` as the host sent it and what came under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Advance {
+    /// The host's now when it sent the request.
+    pub from: Nanos,
+    /// `to_ns`: the `at` of the engine's `WaitUntil`.
+    pub to: Nanos,
+    /// The host's now when the reply came: the instant of the last stream message handed over
+    /// under the advance, or `from` (`hbs_cli.md` 21.2).
+    pub now: Nanos,
+    /// Whether the connection holds a subscription (a session with one follows V5).
+    pub subscribed: bool,
+    /// The stream messages handed to the engine under the advance.
+    pub streams: usize,
+}
+
+/// The reply to a `sim.advance` (`hbs_cli.md` 11.2, 11.3): the time the engine reaches. Without
+/// a subscription on the connection, understood when `delivered_through_ns` is `to_ns` (11.2).
+/// With one, V5 (`hbs_wire.md` 6.1): `delivered_through_ns` = `x` with `from < x <= to`, `x`
+/// before `to` only when a stream message came under the advance, and `x` not before the
+/// instant of the messages handed over under it (the engine's clock does not go back, 21.9 of
+/// `hbs_cli.md`). Anything else (an error reply, another value, a reply not understood) means
+/// the simulator's clock cannot be trusted: `Err` is why it is lost.
+pub(crate) fn advanced(message: &Message, advance: &Advance) -> Result<Nanos, Why> {
     match member(message) {
         Some(Member::Result(raw)) => match understood::<SimAdvanced>(raw) {
-            Some(body) if body.delivered_through_ns == to_ns => Ok(()),
-            Some(_) | None => Err(not_understood(message)),
+            Some(body) => {
+                let x = Nanos(body.delivered_through_ns);
+                let reached = if advance.subscribed {
+                    advance.from < x
+                        && x <= advance.to
+                        && x >= advance.now
+                        && (x == advance.to || advance.streams > 0)
+                } else {
+                    x == advance.to
+                };
+                if reached {
+                    Ok(x)
+                } else {
+                    Err(not_understood(message))
+                }
+            }
+            None => Err(not_understood(message)),
         },
         Some(Member::Error(_)) | None => Err(not_understood(message)),
+    }
+}
+
+/// The reply to `device.subscribe` (`hbs_cli.md` 11.3): done when it reads as `Subscribed`
+/// with no member this version does not know, and its subscription is a text that is not empty
+/// and that `known` (the connection's table, B2) does not hold. Then the subscription comes
+/// with it. The other outcomes are those of `device.safe_plan` (an id already given is not
+/// understood).
+pub(crate) fn subscribed(
+    message: &Message,
+    known: impl Fn(&str) -> bool,
+) -> (ExchangeOutcome, Option<String>) {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<Subscribed>(raw) {
+            Some(body) if !body.subscription.is_empty() && !known(&body.subscription) => {
+                (ExchangeOutcome::Done, Some(body.subscription))
+            }
+            Some(_) | None => (exchange_unknown(message), None),
+        },
+        Some(Member::Error(raw)) => (exchange_answered(message, raw), None),
+        None => (exchange_unknown(message), None),
+    }
+}
+
+/// The reply to `device.mark` (`hbs_cli.md` 11.3): done when it reads as `Marked` with a clock
+/// spelling this version knows and no member it does not know; then its `mark_seq`. The
+/// reported `t` and clock go nowhere: the engine uses its own interval of the exchange (B14).
+pub(crate) fn marked(message: &Message) -> (ExchangeOutcome, Option<u64>) {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<Marked>(raw) {
+            Some(body) if matches!(body.clock, Known::Known(_)) => {
+                (ExchangeOutcome::Done, Some(body.mark_seq))
+            }
+            Some(_) | None => (exchange_unknown(message), None),
+        },
+        Some(Member::Error(raw)) => (exchange_answered(message, raw), None),
+        None => (exchange_unknown(message), None),
     }
 }
 
@@ -412,5 +514,231 @@ pub(crate) fn closed(message: &Message) -> Closing {
             None => Closing::NotUnderstood(received(message)),
         },
         None => Closing::NotUnderstood(received(message)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The open reply of stage 2 (`hbs_cli.md` 11.2 row j0, 11.3 `device.open`): what the
+    //! endpoint reports reaches the engine typed, and a type without channels names its one
+    //! channel by the endpoint id. The replies are those of the stage-2 twins in the reference
+    //! session `s1_boot`. The slips these catch: the groups or the ratings left out (the guard
+    //! would see an endpoint that reported none), a rating read in another order or with another
+    //! value, a channel-less device whose channel is not its endpoint id taken, a group that is
+    //! no name or a rating with a member this version does not know taken.
+
+    use hbs_catalog::{DeviceType, decode_type};
+    use hbs_engine::{ExchangeOutcome, UnknownCause};
+    use hbs_files::parse_toml;
+    use hbs_rpc::Message;
+    use hbs_schema::{Detail, Name, Quantity, Rating, UnitTable};
+
+    use super::{marked, opened, subscribed};
+    use crate::why::Why;
+
+    const S1_BOOT: &str = include_str!("../../../fixtures/s2/transcripts/s1_boot.transcript");
+    const STREAM_FAULTS: &str =
+        include_str!("../../../fixtures/s2/transcripts/stream_faults.transcript");
+
+    /// A type that declares only what an open reply is read against: the std pack's type
+    /// `name@1`, with channels or without as the std pack declares it (`hbs_catalog.md` 16).
+    /// Written by hand, as the loader's cases write their types.
+    fn std_type(name: &str) -> DeviceType {
+        let per_channel = !matches!(name, "console" | "can" | "debugger" | "raw");
+        let text = format!(
+            "type = \"{name}@1\"
+per_channel = {per_channel}
+safe = \"none\"
+
+[verb.spin]
+effect = \"energize\"
+
+[twin]
+"
+        );
+        let tree = parse_toml(text.as_bytes()).unwrap();
+        decode_type(&tree, &UnitTable::product()).value.unwrap()
+    }
+
+    /// The reply line of `s1_boot` with the id `rpc:<id>`.
+    fn reply(id: u32) -> Message {
+        let quoted = format!("\"rpc:{id}\"");
+        let line = S1_BOOT
+            .lines()
+            .find(|line| line.starts_with("< ") && line.contains(&quoted))
+            .unwrap();
+        Message::parse(&line.as_bytes()[2..]).unwrap()
+    }
+
+    /// `message` with `from` replaced by `to` once.
+    fn changed(message: &Message, from: &str, to: &str) -> Message {
+        let raw = message.raw();
+        assert_eq!(raw.matches(from).count(), 1, "{from}");
+        Message::parse(raw.replace(from, to).as_bytes()).unwrap()
+    }
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
+    }
+
+    #[test]
+    fn the_groups_and_the_ratings_of_the_endpoint_are_taken_in_their_order() {
+        let units = UnitTable::product();
+        let main = opened(&reply(2), &std_type("supply"), &units).unwrap();
+        assert_eq!(main.device, "d1");
+        assert_eq!(
+            (main.endpoint.as_str(), main.channel.as_str()),
+            ("twin", "1")
+        );
+        assert_eq!(
+            main.groups,
+            [name("protection"), name("watchdog"), name("remote_sense")]
+        );
+        assert_eq!(
+            main.ratings,
+            [
+                Rating {
+                    kind: name("voltage"),
+                    min: None,
+                    max: Quantity::parse("30 V", &units).unwrap(),
+                },
+                Rating {
+                    kind: name("current"),
+                    min: None,
+                    max: Quantity::parse("5 A", &units).unwrap(),
+                },
+            ]
+        );
+        // `{}`: an endpoint that reports no rating.
+        let ign = opened(&reply(3), &std_type("relay"), &units).unwrap();
+        assert_eq!(ign.groups, [name("readback"), name("pulse")]);
+        assert!(ign.ratings.is_empty());
+    }
+
+    #[test]
+    fn a_device_without_channels_names_its_channel_by_its_endpoint_id() {
+        let units = UnitTable::product();
+        let console = std_type("console");
+        assert!(!console.per_channel);
+        let uart = opened(&reply(4), &console, &units).unwrap();
+        assert_eq!(
+            (uart.endpoint.as_str(), uart.channel.as_str()),
+            ("twin", "twin")
+        );
+        assert!(uart.groups.is_empty());
+        // The member names are `hbs_wire`'s (design 11 rule 5): only the values are written.
+        let other = changed(&reply(4), "[\"twin\"]", "[\"1\"]");
+        assert_eq!(
+            opened(&other, &console, &units),
+            Err(Why::NotUnderstood(super::received(&other)))
+        );
+        // A type with channels takes another name for its one channel.
+        let supply = std_type("supply");
+        let named = changed(&reply(2), "[\"1\"]", "[\"twin\"]");
+        assert_eq!(opened(&named, &supply, &units).unwrap().channel, "twin");
+    }
+
+    #[test]
+    fn a_group_that_is_no_name_or_a_rating_this_version_does_not_know_is_not_understood() {
+        let units = UnitTable::product();
+        let supply = std_type("supply");
+        // The member names are `hbs_wire`'s (design 11 rule 5): the changes are made at the
+        // values. A group that is no name; a member of the first rating this version does not know
+        // (after its maximum); a unit the table does not know.
+        for (from, to) in [
+            ("\"watchdog\"", "\"watch dog\""),
+            ("\"V\"}},{", "\"V\"},\"rated_by\":\"vendor\"},{"),
+            ("\"V\"}},{", "\"parsec\"}},{"),
+        ] {
+            let other = changed(&reply(2), from, to);
+            assert_eq!(
+                opened(&other, &supply, &units),
+                Err(Why::NotUnderstood(super::received(&other))),
+                "{to}"
+            );
+        }
+    }
+
+    /// The reply line of `transcript` with the id `rpc:<id>`.
+    fn reply_of(transcript: &str, id: u32) -> Message {
+        let quoted = format!("\"rpc:{id}\"");
+        let line = transcript
+            .lines()
+            .find(|line| line.starts_with("< ") && line.contains(&quoted))
+            .unwrap();
+        Message::parse(&line.as_bytes()[2..]).unwrap()
+    }
+
+    fn not_understood(message: &Message) -> ExchangeOutcome {
+        ExchangeOutcome::Unknown {
+            cause: UnknownCause::NotUnderstood,
+            detail: Detail {
+                kind: "not_understood".to_owned(),
+                text: Some(super::received(message)),
+            },
+        }
+    }
+
+    // `hbs_cli.md` 11.3, `device.subscribe`. The slips this catches: an id the connection already
+    // gave, or an empty one, taken as a new subscription; an error reply mapped to another
+    // outcome or without its detail.
+    #[test]
+    fn a_subscription_is_done_with_an_id_not_seen_before() {
+        let done = reply_of(S1_BOOT, 11);
+        assert_eq!(
+            subscribed(&done, |_| false),
+            (ExchangeOutcome::Done, Some("u1".to_owned()))
+        );
+        assert_eq!(
+            subscribed(&done, |id| id == "u1"),
+            (not_understood(&done), None)
+        );
+        let empty = changed(&done, "\"u1\"", "\"\"");
+        assert_eq!(
+            subscribed(&empty, |_| false),
+            (not_understood(&empty), None)
+        );
+        let refused = reply_of(STREAM_FAULTS, 21);
+        assert_eq!(
+            subscribed(&refused, |_| false),
+            (
+                ExchangeOutcome::AdapterRejected {
+                    detail: Detail {
+                        kind: "rejected".to_owned(),
+                        text: Some("subscription refused".to_owned()),
+                    },
+                },
+                None
+            )
+        );
+    }
+
+    // `hbs_cli.md` 11.3, `device.mark`. The slips this catches: another `mark_seq`, a clock this
+    // version does not know taken, an error reply with a `mark_seq`.
+    #[test]
+    fn a_barrier_is_done_with_its_mark_seq_and_a_clock_this_version_knows() {
+        assert_eq!(
+            marked(&reply_of(S1_BOOT, 12)),
+            (ExchangeOutcome::Done, Some(0))
+        );
+        assert_eq!(
+            marked(&reply_of(STREAM_FAULTS, 11)),
+            (ExchangeOutcome::Done, Some(1))
+        );
+        let wall = changed(&reply_of(S1_BOOT, 12), "\"virtual\"", "\"wall\"");
+        assert_eq!(marked(&wall), (not_understood(&wall), None));
+        let refused = reply_of(STREAM_FAULTS, 23);
+        assert_eq!(
+            marked(&refused),
+            (
+                ExchangeOutcome::AdapterRejected {
+                    detail: Detail {
+                        kind: "rejected".to_owned(),
+                        text: Some("mark refused".to_owned()),
+                    },
+                },
+                None
+            )
+        );
     }
 }

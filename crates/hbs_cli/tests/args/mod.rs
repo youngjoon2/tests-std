@@ -1,6 +1,7 @@
 //! `parse_args`, row by row of the tables of `hbs_cli.md` 3.3 (the first argument, the
 //! arguments after `run`, the order in which the missing ones are named) and 20.3 (the
-//! arguments after `check` and `plan`), and an argument that is not Unicode in every place.
+//! arguments after `check` and `plan`; the several test files, `--test` and `--tag` of `run`),
+//! and an argument that is not Unicode in every place.
 //! Each case is one slip it catches: a row answered with another error, another spelling, or a
 //! reading that goes on after the first error.
 
@@ -180,15 +181,10 @@ fn every_row_after_run_has_its_answer() {
             option: "--simulated"
         })
     );
-    // The options of later contracts, named; their values are not read.
-    for option in [
-        "--bench",
-        "--arm",
-        "--test",
-        "--tag",
-        "--image",
-        "--require",
-    ] {
+    // The options of stage 3, named; their values are not read. `--test` and `--tag` are
+    // options of `run` from S2-N16b on (`hbs_cli.md` 20.3; until then they were named here
+    // with `NotSupportedYet`): their rows are the test below.
+    for option in ["--bench", "--arm", "--image", "--require"] {
         assert_eq!(
             row(&["run", option]),
             Err(UsageError::NotSupportedYet { option }),
@@ -205,18 +201,125 @@ fn every_row_after_run_has_its_answer() {
             "{unknown:?}"
         );
     }
-    // A second test file.
+    // Several test files, in the order given, a file given twice standing twice (20.3, OD-66
+    // (a); until S2-N16b the second one was `NotSupportedYet { option: "<test.hbt>" }`).
+    let Ok(Command::Run(request)) = row(&[
+        "run",
+        "b.hbt",
+        "--dut",
+        "d.dut.toml",
+        "a.hbt",
+        "--simulated",
+        "b.hbt",
+        "--out",
+        "o",
+    ]) else {
+        panic!("several test files");
+    };
     assert_eq!(
-        row(&["run", "a.hbt", "b.hbt"]),
-        Err(UsageError::NotSupportedYet {
-            option: "<test.hbt>"
-        })
+        request.tests,
+        [given("b.hbt"), given("a.hbt"), given("b.hbt")]
     );
     // The first error stops the reading.
     assert_eq!(
         row(&["run", "-h", "--bench"]),
         Err(UsageError::Unknown {
             argument: OsString::from("-h")
+        })
+    );
+}
+
+/// `--test` and `--tag` of `run` (`hbs_cli.md` 20.3): the next argument is the value, whatever
+/// it is; none or an empty one is missing; each may be given again, and the values go to the
+/// selection in command-line order, as written; a `--tag` value must be a name. Slips: a value
+/// read by another rule, a second `--test` taken as repeated, the values reordered, merged or
+/// dropped, a tag that is no name taken, its argument changed in the error, a later error
+/// reported before an earlier one.
+#[test]
+fn the_selection_of_run_is_its_test_and_tag_values_in_order() {
+    let row = |args: &[&str]| parse_args(&words(args));
+    let mut args = full("t.hbt", "d.dut.toml", "o");
+    args.extend(words(&[
+        "--tag",
+        "fast",
+        "--test",
+        "Power on draws nominal current",
+        "--test",
+        "-x",
+        "--tag",
+        "board_a",
+        "--test",
+        "Power on draws nominal current",
+    ]));
+    let Ok(Command::Run(request)) = parse_args(&args) else {
+        panic!("a selection");
+    };
+    assert_eq!(
+        request.selection.tests,
+        [
+            "Power on draws nominal current",
+            "-x",
+            "Power on draws nominal current"
+        ]
+    );
+    let tags: Vec<&str> = request
+        .selection
+        .tags
+        .iter()
+        .map(|tag| tag.as_str())
+        .collect();
+    assert_eq!(tags, ["fast", "board_a"]);
+    let mut expected = run_of("t.hbt", "d.dut.toml", "o");
+    let Command::Run(expected_request) = &mut expected else {
+        unreachable!()
+    };
+    expected_request.selection = request.selection.clone();
+    assert_eq!(Command::Run(request), expected);
+    for option in ["--test", "--tag"] {
+        assert_eq!(
+            row(&["run", "t.hbt", option]),
+            Err(UsageError::Missing { option }),
+            "{option} without a value"
+        );
+        assert_eq!(
+            row(&["run", "t.hbt", option, ""]),
+            Err(UsageError::Missing { option }),
+            "{option} with an empty value"
+        );
+        let mut args = words(&["run", option]);
+        args.push(surrogate());
+        assert_eq!(
+            parse_args(&args),
+            Err(UsageError::NotUnicode {
+                argument: surrogate()
+            }),
+            "{option}"
+        );
+    }
+    for tag in ["fast run", "1st", "a-b", "a.b", "-x", "보드"] {
+        assert_eq!(
+            row(&["run", "t.hbt", "--tag", tag, "--bench"]),
+            Err(UsageError::NotAName {
+                option: "--tag",
+                argument: OsString::from(tag)
+            }),
+            "{tag:?}"
+        );
+    }
+    // A selection with no test file is still a run without its test file.
+    assert_eq!(
+        row(&[
+            "run",
+            "--test",
+            "a.hbt",
+            "--dut",
+            "d.dut.toml",
+            "--simulated",
+            "--out",
+            "o"
+        ]),
+        Err(UsageError::Missing {
+            option: "<test.hbt>"
         })
     );
 }

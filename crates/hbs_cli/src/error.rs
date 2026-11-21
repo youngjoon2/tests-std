@@ -3,11 +3,11 @@
 
 use std::path::PathBuf;
 
-use hbs_catalog::RegistryError;
 use hbs_engine::EngineError;
 use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
+use hbs_schema::{Name, TypeName};
 use hbs_text::TextError;
 use hbs_wire::WireError;
 
@@ -19,7 +19,8 @@ use hbs_wire::WireError;
 /// There is no `Display`: the text a user sees is the table of the description document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CliError {
-    /// The request does not hold exactly one test file (stage 1 runs one).
+    /// The request holds no test file (`hbs_cli.md` 20.4 A0): `count` is 0. A request of the
+    /// command line always holds one or more.
     TestCount { count: usize },
     /// A path of the request or of the install is not Unicode. The record holds every path as
     /// the text that was received, so no lossy text stands in for it.
@@ -32,13 +33,11 @@ pub enum CliError {
     Input(InputError),
     /// The test file is not UTF-8.
     Text { path: PathBuf, error: TextError },
-    /// A DUT profile, simulation model or type file is not TOML.
+    /// The project file, a file of the DUT profile chain or the simulation model is not TOML.
     Toml { path: PathBuf, error: TomlError },
-    /// A DUT profile, simulation model or type file has error diagnostics; they were
-    /// printed before the message.
+    /// The project file, a file of the DUT profile chain or the simulation model has error
+    /// diagnostics; they were printed before the message.
     Decode { path: PathBuf },
-    /// The loaded types are not a registry.
-    Registry(RegistryError),
     /// The run folder, an input, a record line or the record read back failed. The record
     /// is incomplete or missing.
     Store(StoreError),
@@ -68,15 +67,19 @@ pub enum CliError {
     /// The roles of the run's profile use more types than the simulator is given
     /// ([`TYPE_INPUTS_MAX`](crate::TYPE_INPUTS_MAX), `hbs_cli.md` 20.10).
     TooManyTypes { count: usize },
+    /// A role of the run's profile, named by no `uses` line, whose type no usable pack gives
+    /// (the registry's lookup is `Missing`). The simulator takes the type of every role of the
+    /// profile and would not start without it, so `run` stops before it makes a run folder
+    /// (`hbs_cli.md` 20.4 A11, 20.19 item 2; S2-C decisions 51 C3). A role a `uses` line names
+    /// is a finding of the plan instead, and a refused plan starts no simulator.
+    RoleTypeMissing { role: Name, type_name: TypeName },
+    /// The same for a type name two or more majors of the registry have (`Ambiguous`).
+    RoleTypeAmbiguous { role: Name, type_name: TypeName },
     /// The simulator's units input could not be written (`hbs_wire::record::encode_units`
     /// refused the run's pack unit declarations, `hbs_cli.md` 20.4 A11). A load error: the
     /// simulator is not launched without it, since it would then decode with another unit
     /// table than the one the record header names.
     Units(WireError),
-    /// The stage stub of contract 50 (plan C-1): a request this build does not do yet, a
-    /// selection given to `run` until S2-N16b (`hbs_cli.md` 20.11). `what` is its spelling
-    /// (`--test`, `--tag`). Nothing was read.
-    NotInThisStage { what: &'static str },
 }
 
 impl CliError {
@@ -95,14 +98,14 @@ impl CliError {
             | CliError::Text { .. }
             | CliError::Toml { .. }
             | CliError::Decode { .. }
-            | CliError::Registry(_)
             | CliError::AbsolutePath { .. }
             | CliError::Project { .. }
             | CliError::ProjectsDiffer { .. }
             | CliError::Chain(_)
             | CliError::TooManyTypes { .. }
-            | CliError::Units(_)
-            | CliError::NotInThisStage { .. } => ExitCode::Errored,
+            | CliError::RoleTypeMissing { .. }
+            | CliError::RoleTypeAmbiguous { .. }
+            | CliError::Units(_) => ExitCode::Errored,
         }
     }
 }

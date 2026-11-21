@@ -1,6 +1,7 @@
 //! The words of the loader of contract 50 (`hbs_cli.md` 20.9): the load errors it adds to
-//! those of 8.2, the line of an excerpt that an error of `hbs_files` carries, the facts of an
-//! image, and the line of each registry problem.
+//! those of 8.2 (with those of `hbs run`'s steps A11 and A12), the line of an excerpt that an
+//! error of `hbs_files` carries, the facts of an image, the line of each registry problem, and
+//! the line of each refusal of preflight (S2-C decisions 40 item 3).
 //!
 //! The text of every function here is a byte contract; the tests below hold one case of each
 //! row, against the table written again by hand. The texts that come from a system or a parser
@@ -11,12 +12,58 @@ use std::path::{Path, PathBuf};
 
 use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem};
 use hbs_files::{ChainError, Excerpt, FindProjectError, ImageError, ImageFormat, TomlError};
-use hbs_schema::{Diagnostic, TypeName, UnitProblem};
+use hbs_plan::PreflightKind;
+use hbs_schema::{Diagnostic, Name, TypeName, UnitProblem};
 use hbs_text::Position;
+use hbs_wire::WireError;
 
+use crate::limits::TYPE_INPUTS_MAX;
 use crate::text;
 
 // 20.9: load errors.
+
+/// The request holds no test file (`TestCount { count: 0 }`, A0). A request of the command line
+/// always holds one (`parse_args` says `Missing` first).
+pub(crate) fn no_test_files() -> &'static str {
+    "hbs: 테스트 파일이 없다"
+}
+
+/// The roles of the run's profile use `count` types, more than the simulator is given
+/// (`TooManyTypes`, A11).
+pub(crate) fn too_many_types(count: usize) -> String {
+    format!(
+        "hbs: 프로필의 역할이 쓰는 타입이 {count}개다. 시뮬레이터에 주는 것은 {TYPE_INPUTS_MAX}개까지다"
+    )
+}
+
+/// A role of the run's profile whose type no usable pack gives (`RoleTypeMissing`, A11): no
+/// `uses` line names it, and the simulator, which takes the type of every role of the profile,
+/// is not launched (S2-C decisions 51 C3).
+pub(crate) fn role_type_missing(role: &Name, type_name: &TypeName) -> String {
+    format!(
+        "hbs: 프로필의 역할 {}의 타입 {}: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다",
+        role.as_str(),
+        type_name.as_str()
+    )
+}
+
+/// The same for a type name two or more majors of the registry have (`RoleTypeAmbiguous`).
+pub(crate) fn role_type_ambiguous(role: &Name, type_name: &TypeName) -> String {
+    format!(
+        "hbs: 프로필의 역할 {}의 타입 {}: major가 레지스트리에 둘 이상이다. 시뮬레이터를 띄우지 않았다",
+        role.as_str(),
+        type_name.as_str()
+    )
+}
+
+/// The simulator's units input could not be written (`Units`, A11): the cause has the words
+/// the `Store(Line)` row of 8.3 gives each `WireError`.
+pub(crate) fn units(error: &WireError) -> String {
+    format!(
+        "hbs: 시뮬레이터의 단위 입력을 짓지 못했다: {}",
+        text::line_fault(error)
+    )
+}
 
 /// A test file's path cannot be made absolute for the project search (`AbsolutePath`).
 pub(crate) fn absolute_path(path: &Path, detail: &str) -> String {
@@ -187,6 +234,27 @@ pub(crate) fn image(error: &ImageError) -> String {
         ImageError::BaseMissing => "이진 파일에 base가 없다".to_owned(),
         ImageError::TooLarge { limit } => format!("{limit}바이트보다 크다"),
     }
+}
+
+// 20.9: the refusals of preflight (`hbs run`, 20.7 step 8; S2-C decisions 40 item 3 as
+// decisions 51 C5 fixed it).
+
+/// The stage label of a refusal's line (`spec/ux.md` 3): preflight is its own stage, after the
+/// static checks whose lines carry a severity.
+const PREFLIGHT: &str = "사전 점검";
+
+/// One refusal of preflight as one line of the error stream: the rule of 8 (`hbs: ` first), the
+/// stage label in brackets as one token, then the kind's spelling (`PreflightKind::as_str`; a
+/// kind a later contract adds keeps its spelling) and the subject, `hbs: [사전 점검] <종류의
+/// 철자>: <subject>`. The severity slot of a diagnostic line (7.3) is not used. `detail` is what
+/// the fact of an unreadable image of the profile says (`ImageState::Unreadable`), at the end in
+/// one bracket; the caller gives it only to a refusal `image-unreadable` of that image.
+pub(crate) fn refusal(kind: PreflightKind, subject: &str, detail: Option<&str>) -> String {
+    let mut line = format!("hbs: [{PREFLIGHT}] {}: {subject}", kind.as_str());
+    if let Some(detail) = detail {
+        line.push_str(&format!(" ({detail})"));
+    }
+    line
 }
 
 // 20.9: the registry problems. They do not stop a load and are no diagnostics of the checked
@@ -453,9 +521,13 @@ mod tests {
     };
     use hbs_text::{ByteRange, Position};
 
+    use hbs_plan::PreflightKind;
+    use hbs_wire::WireError;
+
     use super::{
         ProblemLines, absolute_path, chain, excerpt_line, image, image_path, image_unread,
-        pack_file, procedure_path, project, projects_differ, registry_problem,
+        no_test_files, pack_file, procedure_path, project, projects_differ, refusal,
+        registry_problem, role_type_ambiguous, role_type_missing, too_many_types, units,
     };
 
     const TEST: &str = r"C:\프로젝트 폴더\tests\boot test.hbt";
@@ -491,6 +563,26 @@ mod tests {
     #[test]
     fn the_load_errors_have_the_words_of_20_9() {
         let test = Path::new(TEST);
+        assert_eq!(no_test_files(), "hbs: 테스트 파일이 없다");
+        assert_eq!(
+            too_many_types(33),
+            "hbs: 프로필의 역할이 쓰는 타입이 33개다. 시뮬레이터에 주는 것은 32개까지다"
+        );
+        assert_eq!(
+            units(&WireError::Unencodable {
+                detail: "a symbol twice".to_owned()
+            }),
+            "hbs: 시뮬레이터의 단위 입력을 짓지 못했다: 쓸 수 없는 값: a symbol twice"
+        );
+        let spare = hbs_schema::Name::new("spare").unwrap();
+        assert_eq!(
+            role_type_missing(&spare, &type_name("acme.y")),
+            "hbs: 프로필의 역할 spare의 타입 acme.y: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다"
+        );
+        assert_eq!(
+            role_type_ambiguous(&spare, &type_name("beta.y")),
+            "hbs: 프로필의 역할 spare의 타입 beta.y: major가 레지스트리에 둘 이상이다. 시뮬레이터를 띄우지 않았다"
+        );
         assert_eq!(
             absolute_path(Path::new(""), "cannot make an empty path absolute"),
             "hbs: : 절대 경로로 만들지 못했다: cannot make an empty path absolute"
@@ -532,6 +624,74 @@ mod tests {
             format!(
                 r"hbs: {ANCESTOR}:4:14: 절차 파일 경로 a\b.hbt를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다"
             )
+        );
+    }
+
+    // One case of every kind of refusal (S2-C decisions 40 item 3 as 51 C5 fixed it), against
+    // the line written again by hand: `hbs: `, the stage label in brackets, the kind's spelling,
+    // the subject, and the fact's detail in brackets when one is given. Slips: another label or
+    // none, the label in the severity slot of 7.3 (`사전 점검[<종류>]`), the line without
+    // `hbs: `, the kind's spelling left out or another kind's, the subject left out, the detail
+    // dropped or written without its brackets.
+    #[test]
+    fn the_refusals_of_preflight_have_the_words_of_20_9() {
+        for (kind, spelling, subject) in [
+            (
+                PreflightKind::CannotSimulate,
+                "cannot-simulate",
+                "main.flash",
+            ),
+            (PreflightKind::DutModelMissing, "dut-model-missing", "ecu_b"),
+            (PreflightKind::ImageMissing, "image-missing", "app"),
+            (
+                PreflightKind::ImageUnreadable,
+                "image-unreadable",
+                "build/a b.elf",
+            ),
+            (
+                PreflightKind::ImageDigestMismatch,
+                "image-digest-mismatch",
+                "app",
+            ),
+            (
+                PreflightKind::ImageOutsideRegions,
+                "image-outside-regions",
+                "app",
+            ),
+            (PreflightKind::RoleNotWired, "role-not-wired", "main"),
+            (
+                PreflightKind::DriverTypeMismatch,
+                "driver-type-mismatch",
+                "main",
+            ),
+            (
+                PreflightKind::GroupNotOffered,
+                "group-not-offered",
+                "main.protection",
+            ),
+            (
+                PreflightKind::DriverNotEnabled,
+                "driver-not-enabled",
+                "acme.psu",
+            ),
+            (
+                PreflightKind::NotSupportedYet,
+                "not-supported-yet",
+                "main.x",
+            ),
+        ] {
+            assert_eq!(
+                refusal(kind, subject, None),
+                format!("hbs: [사전 점검] {spelling}: {subject}")
+            );
+        }
+        assert_eq!(
+            refusal(
+                PreflightKind::ImageUnreadable,
+                "app",
+                Some("이진 파일에 base가 없다")
+            ),
+            "hbs: [사전 점검] image-unreadable: app (이진 파일에 base가 없다)"
         );
     }
 

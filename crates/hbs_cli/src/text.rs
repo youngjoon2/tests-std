@@ -1,5 +1,6 @@
 //! The messages `hbs run` writes to its error stream: the tables of `hbs_cli.md` 8.2 to 8.5;
-//! those of `hbs fmt` (19.8); and the stage stub of contract 50 (20.9).
+//! and those of `hbs fmt` (19.8). The words of the loader of contract 50 (20.9) are the module
+//! `load_text`.
 //!
 //! The text of every function here is a byte contract; the tests below hold one case of each
 //! row. Nothing in the crates below prints an error value to a user (none has `Display`): the
@@ -14,7 +15,6 @@ use hbs_engine::{EngineError, UnsupportedCause};
 use hbs_files::{InputError, TomlError};
 use hbs_record::{FoldError, MAX_SCOPE_DEPTH};
 use hbs_run_store::StoreError;
-use hbs_schema::TypeId;
 use hbs_text::{Position, TextDocument};
 use hbs_wire::WireError;
 
@@ -23,6 +23,13 @@ use crate::save::SaveStep;
 
 /// The file name of the record in a run folder (`hbs_run_store.md` 3): `<기록>` of 8.3 and 8.4.
 pub(crate) const RECORD_FILE: &str = "run.jsonl";
+
+/// The file of the attachment of the capture `handle` in the run folder `folder`
+/// (`hbs_run_store.md` 2: `attachments\<handle>.jsonl`): `<기록>` of a store error of that
+/// attachment.
+pub(crate) fn attachment_file(folder: &Path, handle: &str) -> std::path::PathBuf {
+    folder.join("attachments").join(format!("{handle}.jsonl"))
+}
 
 /// How many bytes of a received message the message of 8.5 shows.
 const MESSAGE_SHOWN: usize = 512;
@@ -50,11 +57,8 @@ pub(crate) fn millis(limit: Duration) -> String {
     format!("{} ms", limit.as_millis())
 }
 
-// 8.2: load errors.
-
-pub(crate) fn test_count(count: usize) -> String {
-    format!("hbs: 테스트 파일은 하나여야 한다(받은 것 {count}개)")
-}
+// 8.2: load errors. A request without a test file has the words of 20.9
+// (`load_text::no_test_files`).
 
 pub(crate) fn not_unicode(path: &Path) -> String {
     format!("hbs: {}: 경로가 유니코드가 아니다", path.display())
@@ -190,10 +194,6 @@ pub(crate) fn decode(path: &Path, errors: usize) -> String {
     )
 }
 
-pub(crate) fn duplicate_type(id: &TypeId) -> String {
-    format!("hbs: 같은 타입이 둘이다: {id}")
-}
-
 // 8.3: store errors.
 
 /// A store error. `record` is the record file of the run folder the error is about (`<기록>`).
@@ -235,8 +235,9 @@ pub(crate) fn store(error: &StoreError, record: &Path) -> String {
     }
 }
 
-/// `<까닭>` of a record line that is not one, or that cannot be written.
-fn line_fault(error: &WireError) -> String {
+/// `<까닭>` of a record line that is not one, or that cannot be written (also the cause of a
+/// units input that cannot be written, 20.9 `Units`).
+pub(crate) fn line_fault(error: &WireError) -> String {
     match error {
         WireError::NotObject => "JSON 객체가 아니다".to_owned(),
         WireError::DuplicateKey { key } => format!("같은 키가 둘이다: {key}"),
@@ -434,17 +435,85 @@ pub(crate) fn stderr_dropped(bytes: u64) -> String {
     format!("hbs: 시뮬레이터의 stderr {bytes}바이트를 버렸다")
 }
 
-pub(crate) fn output(detail: &str) -> String {
-    format!("hbs: 결과를 쓰지 못했다: {detail}")
+// 21.5: the adapter's `log` and the count of the lines not written; 21.3: the abort path.
+
+/// A `log` of the simulator: its level as received and its text, a CR and an LF in it written
+/// as the pictures of those control characters, so that one message is one line.
+pub(crate) fn log(level: &str, text: &str) -> String {
+    let text: String = text
+        .chars()
+        .map(|character| match character {
+            '\r' => '\u{240D}',
+            '\n' => '\u{240A}',
+            other => other,
+        })
+        .collect();
+    format!("hbs: 시뮬레이터 log {level}: {text}")
 }
 
-// 20.9: the stage stub of contract 50.
+/// The messages of the simulator received past `LOG_LINES_MAX` lines of the run and not
+/// written (`hbs_cli.md` 21.5).
+pub(crate) fn unsaid(count: u64) -> String {
+    format!("hbs: 시뮬레이터의 메시지 {count}개를 더 받았다. 쓰지 않았다")
+}
 
-/// A request this build does not do yet (`CliError::NotInThisStage`): `what` is its spelling,
-/// `--test` or `--tag` of a selection given to `run` (20.11, until S2-N16b). The words are those
-/// of a later option at the command line (8.1).
-pub(crate) fn not_in_this_stage(what: &str) -> String {
-    format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")
+/// The `device.event` messages that came while the engine did not run (before it started, and
+/// while the session ended after it completed) and did not pass the checks 1 to 3 of
+/// `hbs_cli.md` 21.3: how many failed each check, in the order of the checks, a check that none
+/// failed left out; `None` when none failed (21.9 item 5; S2-C decisions 51, C7).
+pub(crate) fn unserved(unread: u64, unknown: u64, uncredited: u64) -> Option<String> {
+    let counted: Vec<String> = [
+        ("읽히지 않는 메시지", unread),
+        ("모르는 구독의 메시지", unknown),
+        ("credit 없이 보낸 메시지", uncredited),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(what, count)| format!("{what} {count}개"))
+    .collect();
+    (!counted.is_empty()).then(|| {
+        format!(
+            "hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: {}",
+            counted.join(", ")
+        )
+    })
+}
+
+/// The answers `unsupported` to the adapter's requests that were refused before they were
+/// written while the connection was alive (21.9 item 6; S2-C decisions 51, C12).
+pub(crate) fn unanswered(count: u64) -> String {
+    format!("hbs: 어댑터의 요청 {count}개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다")
+}
+
+/// The exchange outstanding when the run stopped got no answer within `sim_reply`; no safing
+/// request was sent (`hbs_cli.md` 21.3, the abort path item 4).
+pub(crate) fn abort_unanswered(sim_reply: Duration) -> String {
+    format!(
+        "hbs: 실행을 멈추는 중에 걸린 요청에 {} 안에 답이 없다. 안전화 요청을 보내지 않았다",
+        millis(sim_reply)
+    )
+}
+
+/// A store error of the attachment of the capture `handle` (`hbs_cli.md` 8.3, 21.2 `Capture`):
+/// the text of 8.3 with the attachment file `attachment` as `<기록>` (a line of the attachment
+/// the codec refused is a line of that file, `hbs_run_store.md` 13 item 17), and the text of a
+/// handle named like a Windows device.
+pub(crate) fn attachment_store(error: &StoreError, attachment: &Path, handle: &str) -> String {
+    match error {
+        StoreError::InvalidName { .. } => attachment_name(handle),
+        other => store(other, attachment),
+    }
+}
+
+/// The capture `handle` is named like a Windows device: its attachment file cannot be made
+/// (`hbs_cli.md` 8.3, S2-C decisions 46 item 2). Not an internal fault: the name comes from the
+/// test file.
+pub(crate) fn attachment_name(handle: &str) -> String {
+    format!("hbs: 잡기 {handle}의 첨부 파일 이름을 쓸 수 없다: Windows가 장치에 쓰는 이름이다")
+}
+
+pub(crate) fn output(detail: &str) -> String {
+    format!("hbs: 결과를 쓰지 못했다: {detail}")
 }
 
 // 19.8: `hbs fmt`. A file it cannot read or that is not UTF-8 has the words of 8.2 ([`input`],
@@ -497,7 +566,7 @@ mod tests {
     use hbs_files::InputError;
     use hbs_record::FoldError;
     use hbs_run_store::StoreError;
-    use hbs_schema::{Digest, Name, TypeId, TypeName};
+    use hbs_schema::{Digest, Name};
     use hbs_text::Position;
     use hbs_wire::WireError;
 
@@ -513,13 +582,12 @@ mod tests {
 
     const RECORD: &str = r"C:\기록 폴더\20261120T010203Z-00000001\run.jsonl";
 
+    // The request without a test file (`TestCount`) has the words of 20.9 from S2-N16b on
+    // (`hbs_cli.md` 20.3, 20.14: `run` takes several test files, so `TestCount` is only the
+    // count 0); `load_text`'s tests hold them.
     #[test]
     fn the_load_errors_have_the_words_of_8_2() {
         let path = Path::new(r"C:\프로젝트 폴더\tests\pass.hbt");
-        assert_eq!(
-            test_count(2),
-            "hbs: 테스트 파일은 하나여야 한다(받은 것 2개)"
-        );
         assert_eq!(
             not_unicode(path),
             r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 경로가 유니코드가 아니다"
@@ -581,11 +649,6 @@ mod tests {
             decode(Path::new(r"duts\board_a.dut.toml"), 2),
             r"hbs: duts\board_a.dut.toml: 내용을 쓸 수 없다(오류 진단 2개, 위에 적었다)"
         );
-        let supply = TypeId {
-            name: TypeName::new("supply").unwrap(),
-            major: 1,
-        };
-        assert_eq!(duplicate_type(&supply), "hbs: 같은 타입이 둘이다: supply@1");
     }
 
     #[test]
@@ -781,24 +844,88 @@ mod tests {
     }
 
     #[test]
-    fn the_stage_stub_of_contract_50_names_what_it_does_not_do() {
-        // The slips it catches: other words than those of a later option at the command line
-        // (8.1), and the spelling left out. The selection of `run` is the one stub left
-        // (20.11); `check` and `plan` are commands since S2-N16a.
-        for what in ["--test", "--tag"] {
-            assert_eq!(
-                not_in_this_stage(what),
-                format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")
-            );
-        }
-    }
-
-    #[test]
     fn the_fold_errors_of_contract_29c_name_their_line() {
         let record = Path::new(RECORD);
         assert_eq!(
             fold(&FoldError::TooDeep { n: 8 }, record),
             format!("hbs: {RECORD}: 기록이 아니다: 범위가 64겹보다 깊은 줄(n 8)")
+        );
+    }
+
+    #[test]
+    fn the_lines_of_the_host_that_takes_streams_have_their_words() {
+        // 21.5: a `log`, its CR and LF as their pictures; the count of the lines not written.
+        assert_eq!(
+            log("warn", "u1: 1 message dropped"),
+            "hbs: 시뮬레이터 log warn: u1: 1 message dropped"
+        );
+        assert_eq!(
+            log("trace", "a\r\nb\rc\nd"),
+            "hbs: 시뮬레이터 log trace: a\u{240D}\u{240A}b\u{240D}c\u{240A}d"
+        );
+        assert_eq!(
+            unsaid(3),
+            "hbs: 시뮬레이터의 메시지 3개를 더 받았다. 쓰지 않았다"
+        );
+        // 21.9 item 5: the messages no engine took that failed a check, by the check in its
+        // order, a check none failed left out, and no line when none failed (the slips: a count
+        // under another check, a zero said, a line of nothing).
+        assert_eq!(
+            unserved(1, 2, 3).as_deref(),
+            Some(
+                "hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: 읽히지 않는 메시지 1개, 모르는 구독의 메시지 2개, credit 없이 보낸 메시지 3개"
+            )
+        );
+        assert_eq!(
+            unserved(0, 4, 0).as_deref(),
+            Some("hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: 모르는 구독의 메시지 4개")
+        );
+        assert_eq!(unserved(0, 0, 0), None);
+        // 21.9 item 6: the answers refused while the connection was alive.
+        assert_eq!(
+            unanswered(2),
+            "hbs: 어댑터의 요청 2개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다"
+        );
+        // 8.5: the abort path's outstanding request.
+        assert_eq!(
+            abort_unanswered(Duration::from_millis(1500)),
+            "hbs: 실행을 멈추는 중에 걸린 요청에 1500 ms 안에 답이 없다. 안전화 요청을 보내지 않았다"
+        );
+        // 8.3: the store errors of an attachment.
+        let folder = Path::new(r"C:\기록 폴더\20261120T010203Z-00000001");
+        let file = attachment_file(folder, "trace");
+        assert_eq!(file, folder.join("attachments").join("trace.jsonl"));
+        assert_eq!(
+            attachment_store(
+                &StoreError::InvalidName {
+                    name: "con".to_owned()
+                },
+                &file,
+                "con"
+            ),
+            "hbs: 잡기 con의 첨부 파일 이름을 쓸 수 없다: Windows가 장치에 쓰는 이름이다"
+        );
+        assert_eq!(
+            attachment_store(
+                &StoreError::Line {
+                    number: 3,
+                    error: WireError::NotObject
+                },
+                &file,
+                "trace"
+            ),
+            format!(
+                "hbs: {}:3: 기록 줄이 아니다: JSON 객체가 아니다",
+                file.display()
+            )
+        );
+        let write = StoreError::Write {
+            path: file.clone(),
+            detail: "locked".to_owned(),
+        };
+        assert_eq!(
+            attachment_store(&write, &file, "trace"),
+            format!("hbs: {}: 쓰지 못했다: locked", file.display())
         );
     }
 

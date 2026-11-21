@@ -1,12 +1,15 @@
-//! Steps 10 to 13 of `hbs run` (`hbs_cli.md` 6.1, 6.4 to 6.6): launch the simulator, greet it,
-//! open the roles, drive the engine against it, and end the session.
+//! Steps 10 to 13 of `hbs run` (`hbs_cli.md` 6.1, 6.4 to 6.6, 21): launch the simulator, greet
+//! it, open the roles, drive the engine against it, and end the session.
 //!
 //! The engine is a state machine (OD-1): each list of effects it gives ends with one exchange
 //! for the host, whose answer is the next input. The host's time `now` starts at 0 and moves
-//! only when the simulator delivered a time (`TimeReached`); calls take no time (the virtual time
-//! rule, `hbs_wire.md` 6). The record lines the engine gives are appended as they come; the host
-//! adds its own faults (`launch_failed`, `handshake_failed`, `open_failed`, `sim_not_exited`)
-//! and the tail.
+//! only when the simulator delivered a time (`TimeReached`) or a stream message under a
+//! `sim.advance` carried one (`hbs_cli.md` 21.2); calls take no time (the virtual time rule,
+//! `hbs_wire.md` 6). While an exchange is outstanding, the `device.event` messages that come
+//! before its answer are handed to the engine in the order they came, each one's lines appended
+//! and then its credit given back (B8, `hbs_cli.md` 21.3). The record lines the engine gives are
+//! appended as they come, the lines of a capture to its attachment; the host adds its own faults
+//! (`launch_failed`, `handshake_failed`, `open_failed`, `sim_not_exited`) and the tail.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -14,21 +17,26 @@ use std::sync::Arc;
 use hbs_bench::DutProfile;
 use hbs_catalog::{Reading, Registry};
 use hbs_engine::{
-    CallKind, Effect, Engine, ExchangeOutcome, Input, OpenedRole, Outstanding, RunConfig, RunEnd,
-    RunTarget, UnknownCause,
+    CallKind, Effect, Engine, EngineError, ExchangeOutcome, Input, OpenedRole, Outstanding,
+    RunConfig, RunEnd, RunTarget, UnknownCause, roles_to_open,
 };
 use hbs_plan::{PlanRole, RunnablePlan};
 use hbs_record::{EventBody, FaultEvent, FaultKind};
 use hbs_rpc::{Message, Reaped};
 use hbs_run_store::{RunStore, StoreError};
-use hbs_schema::{Detail, Name, Nanos, TimeSpan};
+use hbs_schema::{ClockName, Detail, Name, Nanos, TimeSpan};
 
 use crate::error::CliError;
+use crate::intake::Taken;
 use crate::limits::{CALL_DEADLINE_MS, HostLimits};
-use crate::link::{Answer, Link};
-use crate::reply::{self, Closing, Opened};
+use crate::link::{Answer, Ended, Exchange, Link, Next};
+use crate::reply::{self, Advance, Closing, Opened};
 use crate::text::{self, RECORD_FILE, say};
 use crate::why::Why;
+
+/// The detail of a subscription refused before it was sent because the connection holds
+/// `STREAM_BUDGET` subscriptions (B8, `hbs_cli.md` 21.6, `hbs_record.md` 5.4).
+const STREAM_BUDGET_WORD: &str = "stream_budget";
 
 /// What a session is run with.
 pub(crate) struct Launch<'a> {
@@ -45,6 +53,61 @@ pub(crate) struct Host<'a, 'b> {
     pub store: RunStore,
     pub err: &'a mut (dyn Write + 'b),
     pub limits: HostLimits,
+}
+
+/// Why a session stopped while the simulator runs, and the message that says it (`hbs_cli.md`
+/// 8.3, 8.4): written after the safing, before the line that says the record is incomplete.
+pub(crate) struct Failure {
+    error: CliError,
+    said: String,
+}
+
+impl Failure {
+    /// An error of the engine.
+    fn engine(error: EngineError) -> Failure {
+        Failure {
+            said: text::engine(&error),
+            error: CliError::Engine(error),
+        }
+    }
+}
+
+/// A session that stops while the simulator runs (`hbs_cli.md` 6.1, 21.3 "중단 길"). Boxed: it
+/// travels in the `Err` of every step of the drive.
+pub(crate) struct Stop(Box<Stopped>);
+
+/// What [`Stop`] holds.
+struct Stopped {
+    failure: Failure,
+    /// The subscription of the received `device.event` whose effects (or whose input to the
+    /// engine) failed: it never got its credit back, which is given first (21.3, the abort
+    /// path item 2).
+    credit: Option<String>,
+    /// The exchange that was outstanding: its answer is awaited before the safing.
+    pending: Option<Exchange>,
+}
+
+impl From<Failure> for Stop {
+    fn from(failure: Failure) -> Stop {
+        Stop(Box::new(Stopped {
+            failure,
+            credit: None,
+            pending: None,
+        }))
+    }
+}
+
+/// Why no engine takes the `device.event` messages that come while the host waits for an answer
+/// ([`Host::settled`], `hbs_cli.md` 21.9 item 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// The engine does not run: before it starts (the greeting, the opens, the closes after
+    /// `open_failed`) or after it completed (the closes and `shutdown`). A message that does
+    /// not pass the checks 1 to 3 of 21.3 is counted by the check, and the counts are said at
+    /// the end of the session (S2-C decisions 51, C7).
+    NotRunning,
+    /// The run stopped (21.3 "중단 길"): such a message gets nothing more (item 2).
+    Aborting,
 }
 
 impl Host<'_, '_> {
@@ -66,6 +129,30 @@ impl Host<'_, '_> {
         say(self.err, &text::store(&error, &folder.join(RECORD_FILE)));
         say(self.err, &text::incomplete(&folder));
         CliError::Store(error)
+    }
+
+    /// A store error of the record while the simulator runs, to be said after the safing.
+    fn record_failure(&self, error: StoreError) -> Failure {
+        Failure {
+            said: text::store(&error, &self.store.folder().join(RECORD_FILE)),
+            error: CliError::Store(error),
+        }
+    }
+
+    /// Appends a line to the attachment of the capture `handle` (`hbs_cli.md` 21.2 `Capture`).
+    /// A failure stops the run as a failed record line does (6.1, 8.3), with the text of the
+    /// attachment.
+    fn capture(&mut self, handle: &Name, body: &EventBody) -> Result<(), Failure> {
+        match self.store.append_attachment(handle, body) {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let file = text::attachment_file(self.store.folder(), handle.as_str());
+                Err(Failure {
+                    said: text::attachment_store(&error, &file, handle.as_str()),
+                    error: CliError::Store(error),
+                })
+            }
+        }
     }
 
     /// A fault of the host itself, before or after the engine ran: no time of the engine.
@@ -115,6 +202,43 @@ impl Host<'_, '_> {
         }
     }
 
+    /// The answer of a request the engine does not take (the greeting and the opens before it
+    /// runs, the requests that end the session, the safing of a run that stopped): a
+    /// `device.event` that comes meanwhile goes to no engine, and one that passes the checks 1
+    /// to 3 of `hbs_cli.md` 21.3 gets its credit back, so that the simulator can answer (the
+    /// abort path, item 2: V4). One that does not pass is counted by the check while the engine
+    /// does not run ([`Phase::NotRunning`], 21.9 item 5) and gets nothing more on the abort path.
+    /// A credit refused before it was written ends the wait as the connection's end does:
+    /// nothing more is sent.
+    fn settled(
+        &mut self,
+        link: &mut Link,
+        started: Result<Exchange, Answer>,
+        phase: Phase,
+    ) -> Answer {
+        let mut exchange = match started {
+            Ok(exchange) => exchange,
+            Err(answer) => return answer,
+        };
+        loop {
+            match link.next(&mut exchange, self.err) {
+                Next::Answer(answer) => return answer,
+                Next::Stream(message) => match link.streams.passed(&message) {
+                    Ok(subscription) => {
+                        if let Err(why) = link.credit(&subscription) {
+                            return Answer::Lost(why);
+                        }
+                    }
+                    Err(unpassed) => {
+                        if phase == Phase::NotRunning {
+                            link.unserved(&unpassed);
+                        }
+                    }
+                },
+            }
+        }
+    }
+
     /// Says how a request to end the session (`device.close`, `shutdown`) went (`hbs_cli.md`
     /// 6.6, 8.5): an error reply or a reply not understood is said, and the session goes on. Its
     /// reply is not recorded. `false` when it got no reply: no further request is sent.
@@ -159,28 +283,39 @@ impl Host<'_, '_> {
     /// `device.close` for every opened role in the order they were opened, then `shutdown`,
     /// as long as each got a reply. Nothing when a request already went unanswered within the
     /// limit ([`Link::stalled`]).
-    fn close_all(&mut self, link: &mut Link) {
+    fn close_all(&mut self, link: &mut Link, phase: Phase) {
         if link.stalled() {
             return;
         }
         let roles: Vec<Name> = link.opened().iter().map(|(role, _)| role.clone()).collect();
         for role in &roles {
-            let answer = link.close(role, self.err);
+            let started = link.close(role);
+            let answer = self.settled(link, started, phase);
             if !self.closing(answer) {
                 return;
             }
         }
-        let answer = link.shutdown(self.err);
+        let started = link.shutdown();
+        let answer = self.settled(link, started, phase);
         self.closing(answer);
     }
 
     /// Closes the simulator's stdin and waits for it to exit (`hbs_cli.md` 6.6, 4): a simulator
     /// that did not exit within `reap` is `sim_not_exited` and is not killed; a wait that failed
     /// is `sim_not_exited` with the error. `record` is false when the record takes no more
-    /// lines.
+    /// lines. Then the lines that count what the session did not say or serve, each when its
+    /// count is not 0: the messages of the simulator received past `LOG_LINES_MAX` lines (21.5),
+    /// the `device.event` messages no engine took that failed a check (21.9 item 5), and the
+    /// answers `unsupported` refused while the connection was alive (21.9 item 6).
     fn finish(&mut self, link: Link, record: bool) -> Result<(), StoreError> {
         let reap = self.limits.reap;
-        match link.finish(reap, self.err) {
+        let Ended {
+            reaped,
+            unsaid,
+            unserved,
+            unanswered,
+        } = link.finish(reap, self.err);
+        let stored = match reaped {
             Reaped::Exited(_) => Ok(()),
             Reaped::StillRunning => {
                 say(self.err, &text::sim_not_exited(reap));
@@ -205,23 +340,75 @@ impl Host<'_, '_> {
                     Ok(())
                 }
             }
+        };
+        if unsaid > 0 {
+            say(self.err, &text::unsaid(unsaid));
         }
+        if let Some(line) = text::unserved(unserved.unread, unserved.unknown, unserved.uncredited) {
+            say(self.err, &line);
+        }
+        if unanswered > 0 {
+            say(self.err, &text::unanswered(unanswered));
+        }
+        stored
     }
 
     /// After a store error or an engine error while the simulator runs: make it safe as far as
-    /// it goes (`device.safe` for every opened role, then `device.close` for each, `shutdown`,
-    /// as long as each got a reply and none went unanswered before), then [`Host::give_up`]
-    /// (`hbs_cli.md` 6.1). Nothing more is recorded: the run has already failed. How the safing
-    /// went is said instead (AGENTS 2.2, 2.6, HB-17): a reply that is not done or does not say
-    /// the role's channel was commanded ([`Host::safed`]), and then every opened channel that
-    /// no reply said was commanded, with its end state unknown. That holds too for a role whose
-    /// `device.safe` got no reply or was not sent.
-    fn abort(&mut self, mut link: Link, error: CliError) -> CliError {
-        let opened: Vec<(Name, Opened)> = link.opened().to_vec();
+    /// it goes, then [`Host::give_up`] (`hbs_cli.md` 6.1, 20.7, 21.3 "중단 길"). Nothing more is
+    /// recorded and nothing more goes to the engine: the run has already failed.
+    ///
+    /// 1. When a received `device.event` failed, its credit is given back first; then the
+    ///    exchange that was outstanding is awaited up to `sim_reply` (21.3, abort path item 2).
+    ///    Its answer, whatever it is, is not handed over (item 3). Without it, or when the
+    ///    connection ends or a credit is refused meanwhile, nothing more is sent (item 4). The
+    ///    same holds for the exchange a received message left outstanding when it lost the port
+    ///    and the credit that message owed, when the run failed before it ended (S2-C decisions
+    ///    51, C9 and F4, 21.9 item 13): the safing comes first, after that answer, and the
+    ///    failure is said after it.
+    /// 2. `device.safe` for every opened role in the order of the stored safe plan (20.7): the
+    ///    opened roles `safe_order` names, in its order, then the others in the order they were
+    ///    opened; then `device.close` in open order and `shutdown`, as long as each got a reply
+    ///    and none went unanswered before.
+    ///
+    /// While these wait, a `device.event` goes to no engine and gets its credit back when it
+    /// passes the checks 1 to 3 ([`Host::settled`]). How the safing went is said instead of
+    /// recorded (AGENTS 2.2, 2.6, HB-17): a reply that is not done or does not say the role's
+    /// channel was commanded ([`Host::safed`]), and then every opened channel that no reply said
+    /// was commanded, with its end state unknown. That holds too for a role whose `device.safe`
+    /// got no reply or was not sent.
+    fn abort(&mut self, mut link: Link, stop: Stop, safe_order: &[Name]) -> CliError {
+        let Stopped {
+            failure,
+            credit,
+            pending,
+        } = *stop.0;
+        let sim_reply = self.limits.sim_reply;
         let mut going = !link.stalled();
+        if going
+            && let Some(subscription) = credit
+            && let Err(why) = link.credit(&subscription)
+        {
+            say(self.err, &text::closing_lost(&why.reason(sim_reply)));
+            going = false;
+        }
+        if going && let Some(exchange) = pending {
+            match self.settled(&mut link, Ok(exchange), Phase::Aborting) {
+                Answer::Reply(_) => {}
+                Answer::Elapsed => {
+                    say(self.err, &text::abort_unanswered(sim_reply));
+                    going = false;
+                }
+                Answer::NotWritten(why) | Answer::Lost(why) => {
+                    say(self.err, &text::closing_lost(&why.reason(sim_reply)));
+                    going = false;
+                }
+            }
+        }
+        let opened = safing_order(link.opened(), safe_order);
         for (role, device) in &opened {
             let commanded = if going {
-                let (_, answer) = link.safe(role, self.err);
+                let (_, started) = link.safe(role);
+                let answer = self.settled(&mut link, started, Phase::Aborting);
                 match self.replied(answer) {
                     Some(message) => self.safed(role, device, &message),
                     None => {
@@ -240,9 +427,9 @@ impl Host<'_, '_> {
             }
         }
         if going {
-            self.close_all(&mut link);
+            self.close_all(&mut link, Phase::Aborting);
         }
-        self.give_up(link, error)
+        self.give_up(link, failure)
     }
 
     /// The reply to the `device.safe` that [`Host::abort`] sent for `role`, opened as `device`:
@@ -289,20 +476,37 @@ impl Host<'_, '_> {
     }
 
     /// The end of a run that failed while the simulator runs, with no request sent: stdin
-    /// closed and the bounded wait, writing nothing more to the record; then the error's message
-    /// and the line that says the record is incomplete (`hbs_cli.md` 6.1).
-    fn give_up(&mut self, link: Link, error: CliError) -> CliError {
+    /// closed and the bounded wait, writing nothing more to the record; then the failure's
+    /// message and the line that says the record is incomplete (`hbs_cli.md` 6.1).
+    fn give_up(&mut self, link: Link, failure: Failure) -> CliError {
         // Nothing more is recorded, so the end of the wait has nothing to add to the record.
         let _nothing = self.finish(link, false);
         let folder = self.store.folder().to_path_buf();
-        match &error {
-            CliError::Store(error) => say(self.err, &text::store(error, &folder.join(RECORD_FILE))),
-            CliError::Engine(error) => say(self.err, &text::engine(error)),
-            other => unreachable!("only store and engine errors stop a running session: {other:?}"),
-        }
+        say(self.err, &failure.said);
         say(self.err, &text::incomplete(&folder));
-        error
+        failure.error
     }
+}
+
+/// The opened roles in the order of the stored safe plan (`hbs_cli.md` 20.7, `hbs_engine.md`
+/// 16.12): those `safe_order` names, in its order and each once, then the others in the order
+/// they were opened. The host does not know the order the run powered the roles in; this is
+/// the order the engine stored and the simulator would run.
+fn safing_order(opened: &[(Name, Opened)], safe_order: &[Name]) -> Vec<(Name, Opened)> {
+    let mut order: Vec<(Name, Opened)> = Vec::new();
+    for role in safe_order {
+        if let Some(entry) = opened.iter().find(|(opened, _)| opened == role)
+            && !order.iter().any(|(known, _)| known == role)
+        {
+            order.push(entry.clone());
+        }
+    }
+    for entry in opened {
+        if !order.iter().any(|(known, _)| *known == entry.0) {
+            order.push(entry.clone());
+        }
+    }
+    order
 }
 
 /// Steps 10 to 13 and the tail. `Err` only when the record could not be written or the engine
@@ -334,10 +538,11 @@ pub(crate) fn run(
         }
     };
 
-    // 11: greet, then open the roles in the plan's order. A greeting that does not come within
+    // 11: greet, then open the roles the run opens (20.7). A greeting that does not come within
     // the limit means the simulator did not start serving: `launch_failed` (`hbs_cli.md` 5).
     let reason = |why: &Why| why.reason(limits.sim_reply);
-    let failed = match link.initialize(launch.manifest, launch.tool_version, host.err) {
+    let started = link.initialize(launch.manifest, launch.tool_version);
+    let failed = match host.settled(&mut link, started, Phase::NotRunning) {
         Answer::Reply(message) => reply::initialized(&message, launch.manifest)
             .err()
             .map(|why| {
@@ -358,15 +563,30 @@ pub(crate) fn run(
             why,
         )),
     };
+    let safe_order: Vec<Name> = profile.safe_order.clone().unwrap_or_default();
     if let Some((kind, message, why)) = failed {
         say(host.err, &message);
-        return end_early(host, link, kind, why, false);
+        return end_early(host, link, kind, why, false, &safe_order);
     }
+    // The roles the run opens (`hbs_cli.md` 20.7 step 11): `roles_to_open`, in its order. A
+    // plan it does not take is the error `Engine::new` gives, and no role is opened.
     let roles: Vec<PlanRole> = plan.plan().roles().to_vec();
-    for role in &roles {
-        let answer = link.open(&role.role, host.err);
-        let opened = match answer {
-            Answer::Reply(message) => reply::opened(&message, &role.type_id),
+    let to_open = match roles_to_open(&plan, &registry, &profile) {
+        Ok(names) => names,
+        Err(error) => {
+            return Err(host.abort(link, Failure::engine(error).into(), &safe_order));
+        }
+    };
+    for name in &to_open {
+        let Some(role) = roles.iter().find(|role| role.role == *name) else {
+            unreachable!("roles_to_open names a role of the plan: {}", name.as_str())
+        };
+        let Some(kind) = registry.type_by_id(&role.type_id) else {
+            unreachable!("roles_to_open fits the role {} to its type", name.as_str())
+        };
+        let started = link.open(&role.role);
+        let opened = match host.settled(&mut link, started, Phase::NotRunning) {
+            Answer::Reply(message) => reply::opened(&message, kind, registry.units()),
             Answer::Elapsed => Err(Why::Deadline),
             Answer::NotWritten(why) | Answer::Lost(why) => Err(why),
         };
@@ -377,7 +597,7 @@ pub(crate) fn run(
                     host.err,
                     &text::open_failed(role.role.as_str(), &why.reason(limits.sim_reply)),
                 );
-                return end_early(host, link, FaultKind::OpenFailed, why, true);
+                return end_early(host, link, FaultKind::OpenFailed, why, true, &safe_order);
             }
         }
     }
@@ -390,17 +610,41 @@ pub(crate) fn run(
     let mut engine = match Engine::new(plan, registry.clone(), profile, config) {
         Ok(engine) => engine,
         Err(error) => {
-            return Err(host.abort(link, CliError::Engine(error)));
+            return Err(host.abort(link, Failure::engine(error).into(), &safe_order));
         }
     };
-    let end = match drive(host, &mut link, &mut engine, &roles, &registry) {
+    // Contract 29d: `ratings` and `groups` are what the endpoint reported, typed from the open
+    // reply (`hbs_cli.md` 11.3, `reply::opened`): an empty list is an endpoint that reported
+    // none (S2-C decisions 39 item 9).
+    let opened = link
+        .opened()
+        .iter()
+        .map(|(role, device)| OpenedRole {
+            role: role.clone(),
+            channels: vec![device.channel.clone()],
+            ratings: device.ratings.clone(),
+            groups: device.groups.clone(),
+        })
+        .collect();
+    let driven = Drive {
+        host: &mut *host,
+        link: &mut link,
+        engine: &mut engine,
+        roles: &roles,
+        registry: &registry,
+        clock: launch.target.clock(),
+        now: Nanos(0),
+        abandoned: None,
+    }
+    .run(opened);
+    let end = match driven {
         Ok(end) => end,
-        Err(error) => return Err(host.abort(link, error)),
+        Err(stop) => return Err(host.abort(link, stop, &safe_order)),
     };
 
     // 13: end the session, then the tail.
     if end == RunEnd::Completed {
-        host.close_all(&mut link);
+        host.close_all(&mut link, Phase::NotRunning);
     }
     host.finish(link, true)
         .map_err(|error| host.store_failed(error))?;
@@ -417,17 +661,18 @@ fn end_early(
     kind: FaultKind,
     why: Why,
     close: bool,
+    safe_order: &[Name],
 ) -> Result<(), CliError> {
     if let Err(error) = host.fault(kind, Some(why.detail())) {
-        let error = CliError::Store(error);
+        let failure = host.record_failure(error);
         return Err(if close {
-            host.abort(link, error)
+            host.abort(link, failure.into(), safe_order)
         } else {
-            host.give_up(link, error)
+            host.give_up(link, failure)
         });
     }
     if close {
-        host.close_all(&mut link);
+        host.close_all(&mut link, Phase::NotRunning);
     }
     host.finish(link, true)
         .map_err(|error| host.store_failed(error))?;
@@ -443,123 +688,432 @@ fn reading<'r>(
 ) -> Option<&'r Reading> {
     let type_id = &roles.iter().find(|planned| planned.role == *role)?.type_id;
     registry
-        .types()
-        .iter()
-        .find(|kind| kind.id == *type_id)?
+        .type_by_id(type_id)?
         .readings
         .iter()
         .find(|reading| reading.name == *member)
 }
 
-/// Feeds the engine until it finishes (`hbs_cli.md` 6.5): every effect in order, one exchange
-/// outstanding at a time.
-fn drive(
-    host: &mut Host<'_, '_>,
-    link: &mut Link,
-    engine: &mut Engine,
+/// The event reading whose items a subscription of `stream` of `role` carries (`hbs_engine.md`
+/// 16.1 `StreamItem`): the event reading of that name, or the reading the stream of that name
+/// records (`Stream::records`). `None` for a stream that records none.
+fn items_reading<'r>(
     roles: &[PlanRole],
-    registry: &Registry,
-) -> Result<RunEnd, CliError> {
-    let mut now = Nanos(0);
-    // Contract 29d: `ratings` and `groups` are what the endpoint reported. This host reads
-    // neither from the open reply (`reply::opened` keeps the device, the endpoint and the
-    // channel) and always gives both empty, whatever the simulator answers: so until S2-N16b
-    // types them from the reply with `hbs_wire::device::ratings_from_wire` and
-    // `Endpoint::groups` (`hbs_engine.md` 16.1), no rating and no group of an endpoint reaches
-    // the engine, also after wave 4 (S2-N14's guard, S2-N15's open answer) has merged. An
-    // empty list here says "this host passed none", not "the endpoint offered none"
-    // (`hbs_cli.md` 6.5, S2-C decisions 39 item 9). The runs of this host load the stage-1
-    // type list (`Install::type_files`), whose type declares neither.
-    let opened = link
-        .opened()
-        .iter()
-        .map(|(role, device)| OpenedRole {
-            role: role.clone(),
-            channels: vec![device.channel.clone()],
-            ratings: Vec::new(),
-            groups: Vec::new(),
-        })
-        .collect();
-    let mut input = Input::Started { now, opened };
-    loop {
-        let mut next = None;
-        for effect in engine.handle(input).map_err(CliError::Engine)? {
-            // Calls take no time on the virtual clock: the interval of an answer is [now, now].
-            let at = TimeSpan {
-                start: now,
-                end: now,
-            };
-            next = Some(match effect {
-                Effect::Record(body) => {
-                    host.append(&body).map_err(CliError::Store)?;
-                    continue;
-                }
-                Effect::Finished(end) => return Ok(end),
-                Effect::Call { call, deadline_ms } => {
-                    let (parts, answer) = link.invoke(call, deadline_ms, host.err);
-                    host.answered(answer, now, |_, message| {
-                        let declared = match parts.kind {
-                            CallKind::Reading => {
-                                reading(roles, registry, &parts.role, &parts.member)
-                            }
-                            CallKind::Verb => None,
-                        };
-                        Input::Reply {
-                            serial: parts.serial,
-                            reply: reply::invoked(&message, parts.kind, declared, registry.units()),
-                            at,
-                        }
-                    })
-                }
-                Effect::StoreSafePlan {
-                    role,
-                    revision,
-                    entries,
-                } => {
-                    let answer = link.safe_plan(&role, revision, &entries, host.err);
-                    host.answered(answer, now, |_, message| Input::SafePlanResult {
-                        outcome: reply::stored(&message, revision),
-                        role,
-                        revision,
-                    })
-                }
-                Effect::Safe { role } => {
-                    let (device, answer) = link.safe(&role, host.err);
-                    host.answered(answer, now, |_, message| {
-                        let (outcome, channels) =
-                            reply::safe_done(&message, &device.endpoint, &device.channel);
-                        Input::SafeResult {
-                            role,
-                            outcome,
-                            channels,
-                            at,
-                        }
-                    })
-                }
-                Effect::WaitUntil { at: to } => {
-                    let answer = link.advance(to.0, host.err);
-                    let input = host.answered(answer, now, |host, message| {
-                        match reply::advanced(&message, to.0) {
-                            Ok(()) => Input::TimeReached { now: to },
-                            // The simulator's clock cannot be trusted: it is lost, and no
-                            // request of its is outstanding (`hbs_cli.md` 11.2).
-                            Err(why) => host.lost(&why, now, Outstanding::None),
-                        }
-                    });
-                    if matches!(input, Input::TimeReached { .. }) {
-                        now = to;
-                    }
-                    input
-                }
-                other => unreachable!("an effect this host does not know: {other:?}"),
-            });
+    registry: &'r Registry,
+    role: &Name,
+    stream: &Name,
+) -> Option<&'r Reading> {
+    let type_id = &roles.iter().find(|planned| planned.role == *role)?.type_id;
+    let kind = registry.type_by_id(type_id)?;
+    match kind.readings.iter().find(|reading| reading.name == *stream) {
+        Some(reading) => Some(reading),
+        None => {
+            let records = kind
+                .streams
+                .iter()
+                .find(|declared| declared.name == *stream)?
+                .records
+                .as_ref()?;
+            kind.readings
+                .iter()
+                .find(|reading| reading.name == *records)
         }
-        input = match next {
-            Some(input) => input,
-            None => unreachable!(
-                "every list of effects ends with an exchange or the end (hbs_engine.md 4.1)"
-            ),
+    }
+}
+
+/// Under which exchange a stream message came (`hbs_cli.md` 21.2).
+enum Under {
+    /// A request other than `sim.advance`: the message's instant is the host's now.
+    Other,
+    /// A `sim.advance { to_ns: to }`: the message's instant is the one it carries, from the
+    /// host's now to `to` (21.9 item 4), and the messages handed over under it are counted (V5).
+    Advance { streams: usize, to: Nanos },
+}
+
+/// Why serving a stream message did not go on.
+enum Halt {
+    /// The port is lost (21.3 items 1 to 3, a credit refused, a message under `sim.advance`
+    /// without an instant of the run clock within the advance): the reason, as the answer of the
+    /// exchange, and the subscription whose credit the message used and did not get back (it
+    /// was taken and not handed over, or its credit was refused).
+    Lost(Why, Option<String>),
+    /// The record, an attachment or the engine failed: the run stops, the subscription still
+    /// owed its credit.
+    Stop(Box<Failure>, String),
+}
+
+/// An exchange a received message left outstanding when it lost the port (`hbs_cli.md` 21.9
+/// items 3 and 13): written, its answer not taken, and the credit that message owed. It goes to
+/// the abort path when the run fails before it ends (S2-C decisions 51, C9 and F4).
+struct Abandoned {
+    exchange: Exchange,
+    credit: Option<String>,
+}
+
+/// How an exchange of the engine ended.
+enum Waited {
+    Answer(Answer),
+    /// A stream message lost the port before the answer, for `why`.
+    Lost {
+        why: Why,
+        left: Abandoned,
+    },
+}
+
+/// The engine driven against the link (`hbs_cli.md` 6.5, 21.2): every effect in order, one
+/// exchange outstanding at a time, the stream messages that come meanwhile served as they come.
+struct Drive<'s, 'a, 'b> {
+    host: &'s mut Host<'a, 'b>,
+    link: &'s mut Link,
+    engine: &'s mut Engine,
+    roles: &'s [PlanRole],
+    registry: &'s Registry,
+    /// The run clock (`RunTarget::clock`): the clock whose instants a message under
+    /// `sim.advance` carries.
+    clock: ClockName,
+    now: Nanos,
+    /// The exchange a received message left outstanding when it lost the port, until the engine
+    /// finished: a failure meanwhile takes it to the abort path ([`Drive::stop`]).
+    abandoned: Option<Abandoned>,
+}
+
+impl Drive<'_, '_, '_> {
+    /// Feeds the engine until it finishes.
+    fn run(&mut self, opened: Vec<OpenedRole>) -> Result<RunEnd, Stop> {
+        let mut input = Input::Started {
+            now: self.now,
+            opened,
         };
+        loop {
+            let effects = match self.engine.handle(input) {
+                Ok(effects) => effects,
+                Err(error) => return Err(self.stop(Failure::engine(error))),
+            };
+            let terminal = match self.perform(effects) {
+                Ok(Some(terminal)) => terminal,
+                Ok(None) => unreachable!(
+                    "every list of effects ends with an exchange or the end (hbs_engine.md 4.1)"
+                ),
+                Err(failure) => return Err(self.stop(failure)),
+            };
+            input = match terminal {
+                Effect::Finished(end) => return Ok(end),
+                other => self.exchange(other)?,
+            };
+        }
+    }
+
+    /// The stop of a failure between two exchanges (`hbs_cli.md` 6.1, 21.3 "중단 길"). After a
+    /// received message lost the port, the exchange it left outstanding and the credit it owed
+    /// go with it: the abort path gives that credit back and awaits that answer before any
+    /// `device.safe`, so the connection never holds two requests and the safing of the stored
+    /// plan still goes out though the record failed (S2-C decisions 51, C9 (b) and F4).
+    fn stop(&mut self, failure: Failure) -> Stop {
+        let (credit, pending) = match self.abandoned.take() {
+            Some(Abandoned { exchange, credit }) => (credit, Some(exchange)),
+            None => (None, None),
+        };
+        Stop(Box::new(Stopped {
+            failure,
+            credit,
+            pending,
+        }))
+    }
+
+    /// The input after a received message lost the port for `why` with the exchange `left`
+    /// outstanding: kept for the abort path ([`Drive::stop`]); the engine finishes, and the
+    /// session sends nothing more unless the run fails first (6.6 item 2).
+    fn lost(&mut self, why: &Why, left: Abandoned, outstanding: Outstanding) -> Input {
+        self.abandoned = Some(left);
+        self.host.lost(why, self.now, outstanding)
+    }
+
+    /// Calls take no time on the virtual clock: the interval of an answer is [now, now].
+    fn at(&self) -> TimeSpan {
+        TimeSpan {
+            start: self.now,
+            end: self.now,
+        }
+    }
+
+    /// The record lines and the attachment lines of `effects`, appended in order, and the
+    /// terminal effect among them.
+    fn perform(&mut self, effects: Vec<Effect>) -> Result<Option<Effect>, Failure> {
+        let mut terminal = None;
+        for effect in effects {
+            match effect {
+                Effect::Record(body) => {
+                    if let Err(error) = self.host.append(&body) {
+                        return Err(self.host.record_failure(error));
+                    }
+                }
+                Effect::Capture { handle, body } => self.host.capture(&handle, &body)?,
+                other => terminal = Some(other),
+            }
+        }
+        Ok(terminal)
+    }
+
+    /// The exchange of a terminal effect and the input that answers it.
+    fn exchange(&mut self, effect: Effect) -> Result<Input, Stop> {
+        let written = Outstanding::Written(UnknownCause::ReplyLost);
+        Ok(match effect {
+            Effect::Call { call, deadline_ms } => {
+                let (parts, started) = self.link.invoke(call, deadline_ms);
+                let registry = self.registry;
+                let declared = match parts.kind {
+                    CallKind::Reading => reading(self.roles, registry, &parts.role, &parts.member),
+                    CallKind::Verb => None,
+                };
+                match self.wait(started, &mut Under::Other)? {
+                    Waited::Answer(answer) => {
+                        let at = self.at();
+                        self.host
+                            .answered(answer, self.now, |_, message| Input::Reply {
+                                serial: parts.serial,
+                                reply: reply::invoked(
+                                    &message,
+                                    parts.kind,
+                                    declared,
+                                    registry.units(),
+                                ),
+                                at,
+                            })
+                    }
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
+                }
+            }
+            Effect::StoreSafePlan {
+                role,
+                revision,
+                entries,
+            } => {
+                let started = self.link.safe_plan(&role, revision, &entries);
+                match self.wait(started, &mut Under::Other)? {
+                    Waited::Answer(answer) => {
+                        self.host
+                            .answered(answer, self.now, |_, message| Input::SafePlanResult {
+                                outcome: reply::stored(&message, revision),
+                                role,
+                                revision,
+                            })
+                    }
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
+                }
+            }
+            Effect::Safe { role } => {
+                let (device, started) = self.link.safe(&role);
+                match self.wait(started, &mut Under::Other)? {
+                    Waited::Answer(answer) => {
+                        let at = self.at();
+                        self.host.answered(answer, self.now, |_, message| {
+                            let (outcome, channels) =
+                                reply::safe_done(&message, &device.endpoint, &device.channel);
+                            Input::SafeResult {
+                                role,
+                                outcome,
+                                channels,
+                                at,
+                            }
+                        })
+                    }
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
+                }
+            }
+            Effect::WaitUntil { at: to } => {
+                let from = self.now;
+                let started = self.link.advance(to.0);
+                let mut under = Under::Advance { streams: 0, to };
+                match self.wait(started, &mut under)? {
+                    Waited::Answer(answer) => {
+                        let streams = match under {
+                            Under::Advance { streams, .. } => streams,
+                            Under::Other => 0,
+                        };
+                        let advance = Advance {
+                            from,
+                            to,
+                            now: self.now,
+                            subscribed: !self.link.streams.is_empty(),
+                            streams,
+                        };
+                        let now = self.now;
+                        let input = self.host.answered(answer, now, |host, message| {
+                            match reply::advanced(&message, &advance) {
+                                Ok(reached) => Input::TimeReached { now: reached },
+                                // The simulator's clock cannot be trusted: it is lost, and no
+                                // request of its is outstanding (`hbs_cli.md` 11.2, 11.3).
+                                Err(why) => host.lost(&why, now, Outstanding::None),
+                            }
+                        });
+                        if let Input::TimeReached { now } = input {
+                            self.now = now;
+                        }
+                        input
+                    }
+                    // A wait has no line of its own (`hbs_engine.md` 5.8).
+                    Waited::Lost { why, left } => self.lost(&why, left, Outstanding::None),
+                }
+            }
+            Effect::Subscribe {
+                stream,
+                role,
+                reading,
+            } => {
+                let at = self.at();
+                if self.link.streams.full() {
+                    // B8: refused before it is sent; nothing is written.
+                    Input::Subscribed {
+                        stream,
+                        outcome: ExchangeOutcome::NotSent {
+                            detail: Detail {
+                                kind: STREAM_BUDGET_WORD.to_owned(),
+                                text: None,
+                            },
+                        },
+                        at,
+                    }
+                } else {
+                    let items = items_reading(self.roles, self.registry, &role, &reading).cloned();
+                    let started = self.link.subscribe(&role, &reading);
+                    match self.wait(started, &mut Under::Other)? {
+                        Waited::Answer(answer) => {
+                            let streams = &mut self.link.streams;
+                            self.host.answered(answer, self.now, |_, message| {
+                                let (outcome, subscription) =
+                                    reply::subscribed(&message, |id| streams.knows(id));
+                                if let Some(subscription) = subscription {
+                                    streams.add(subscription, stream, items);
+                                }
+                                Input::Subscribed {
+                                    stream,
+                                    outcome,
+                                    at,
+                                }
+                            })
+                        }
+                        Waited::Lost { why, left } => self.lost(&why, left, written),
+                    }
+                }
+            }
+            Effect::Mark { stream } => {
+                let Some(subscription) = self.link.streams.of(stream).map(str::to_owned) else {
+                    unreachable!(
+                        "the engine marks only a stream whose subscription was done (hbs_engine.md 16.4 E2)"
+                    )
+                };
+                let started = self.link.mark(&subscription);
+                match self.wait(started, &mut Under::Other)? {
+                    Waited::Answer(answer) => {
+                        let at = self.at();
+                        self.host.answered(answer, self.now, |_, message| {
+                            let (outcome, mark_seq) = reply::marked(&message);
+                            Input::Marked {
+                                stream,
+                                outcome,
+                                mark_seq,
+                                at,
+                            }
+                        })
+                    }
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
+                }
+            }
+            other => unreachable!("an effect this host does not know: {other:?}"),
+        })
+    }
+
+    /// The answer of the outstanding exchange `started`, the stream messages that come before
+    /// it served ([`Drive::stream`]). A message that loses the port ends the wait: the request
+    /// stays outstanding, kept with the credit the message owed ([`Abandoned`]), and nothing
+    /// more is sent unless the run fails before the engine finishes (`hbs_cli.md` 6.6 2, 21.9
+    /// item 13). A failure stops the run with the exchange still outstanding (21.3 "중단 길").
+    fn wait(
+        &mut self,
+        started: Result<Exchange, Answer>,
+        under: &mut Under,
+    ) -> Result<Waited, Stop> {
+        let mut exchange = match started {
+            Ok(exchange) => exchange,
+            Err(answer) => return Ok(Waited::Answer(answer)),
+        };
+        loop {
+            match self.link.next(&mut exchange, self.host.err) {
+                Next::Answer(answer) => return Ok(Waited::Answer(answer)),
+                Next::Stream(message) => match self.stream(&message, under) {
+                    Ok(()) => {}
+                    Err(Halt::Lost(why, credit)) => {
+                        return Ok(Waited::Lost {
+                            why,
+                            left: Abandoned { exchange, credit },
+                        });
+                    }
+                    Err(Halt::Stop(failure, subscription)) => {
+                        return Err(Stop(Box::new(Stopped {
+                            failure: *failure,
+                            credit: Some(subscription),
+                            pending: Some(exchange),
+                        })));
+                    }
+                },
+            }
+        }
+    }
+
+    /// A `device.event` received while an exchange is outstanding (`hbs_cli.md` 21.3): read
+    /// (items 1 to 5), handed to the engine at the instant it carries (21.2: under `sim.advance`
+    /// the one it carries, which is the host's now after it; under another exchange now), the
+    /// lines and captures the engine gives appended, and then its credit given back (item 7).
+    /// Under `sim.advance { to_ns }`, a message that carries no instant of the run clock, or one
+    /// before the host's now or after `to_ns`, breaks V1 to V3: the port is lost, the message
+    /// handed to no engine and its credit owed (S2-C decisions 40 item 4 and 51 C8, `hbs_cli.md`
+    /// 21.9 item 4).
+    fn stream(&mut self, message: &Message, under: &mut Under) -> Result<(), Halt> {
+        let (subscription, stream, batch, instant, raw) =
+            match self
+                .link
+                .streams
+                .take(message, self.registry.units(), self.clock)
+            {
+                Taken::Message {
+                    subscription,
+                    stream,
+                    batch,
+                    instant,
+                    raw,
+                } => (subscription, stream, batch, instant, raw),
+                Taken::Lost(why) => return Err(Halt::Lost(why, None)),
+            };
+        let at = match under {
+            Under::Other => self.now,
+            Under::Advance { to, .. } => match instant {
+                Some(instant) if instant >= self.now && instant <= *to => instant,
+                Some(_) | None => {
+                    return Err(Halt::Lost(Why::NotUnderstood(raw), Some(subscription)));
+                }
+            },
+        };
+        let effects = match self.engine.handle(Input::Stream { stream, batch, at }) {
+            Ok(effects) => effects,
+            Err(error) => {
+                return Err(Halt::Stop(Box::new(Failure::engine(error)), subscription));
+            }
+        };
+        match self.perform(effects) {
+            Ok(None) => {}
+            Ok(Some(other)) => unreachable!(
+                "a stream message gives records and captures only (hbs_engine.md 16.3): {other:?}"
+            ),
+            Err(failure) => return Err(Halt::Stop(Box::new(failure), subscription)),
+        }
+        if let Under::Advance { streams, .. } = under {
+            *streams += 1;
+            self.now = at;
+        }
+        match self.link.credit(&subscription) {
+            Ok(()) => Ok(()),
+            Err(why) => Err(Halt::Lost(why, Some(subscription))),
+        }
     }
 }
 
@@ -636,53 +1190,71 @@ mod tests {
 
 #[cfg(test)]
 mod aborted {
-    //! A run whose engine fails after the roles were opened (`hbs_cli.md` 6.1, 18 #14): the
-    //! host sends `device.safe` for each opened role, then `device.close` and `shutdown`, writes
-    //! nothing more to the record, says how the safing went and the engine's message, and
-    //! returns the error, exit code 4. The engine fails here because the session is given a
-    //! registry without the plan's type: `run` cannot reach this (its plan and registry come
-    //! from the same files), so the test drives the session itself. The simulator is the
-    //! replay peer of `hbs_testkit`, and what the host sent is its journal.
+    //! A run that fails after it launched the simulator (`hbs_cli.md` 6.1, 18 #14, 20.7). The
+    //! simulator is the replay peer of `hbs_testkit`, and what the host sent is its journal.
     //!
-    //! The slips this catches: no request after the engine's error (the body of `abort` being
-    //! that of `give_up`), the `device.safe` of an opened role left out, the requests in
-    //! another order, a request after them, something recorded, an exit code other than 4,
-    //! and the error reply to `device.safe` and the channel it leaves unknown unsaid.
+    //! - An engine error before a role is opened: the session is given a registry without the
+    //!   plan's type, so `roles_to_open` refuses the plan as `Engine::new` would (20.7 step 11:
+    //!   no role is opened). `run` cannot reach this (its plan and registry come from the same
+    //!   load), so the test drives the session itself, with the plan the loader makes of the
+    //!   pack and the files of the loader's cases (`crate::loader_cases`). The slips it catches: a role opened
+    //!   before the engine's answer, a `device.safe` sent for a role that was not opened, no
+    //!   `shutdown`, something recorded, an exit code other than 4, the engine's message unsaid.
+    //! - The safing of roles that were opened (S1-F3's path), driven on [`Host::abort`]: the
+    //!   `device.safe` requests in the order of the stored safe plan, the opened roles the
+    //!   profile's `safe_order` names first and in its order, then `device.close` in open order
+    //!   and `shutdown` (20.7, `hbs_engine.md` 16.12). The slips it catches: the safing in open
+    //!   order (or in reverse), `safe_order` read for the close, a role safed twice or left out,
+    //!   a request after `shutdown`.
 
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
     use std::time::Duration;
 
-    use hbs_catalog::Registry;
+    use hbs_catalog::{DeviceType, Registry, decode_type};
     use hbs_engine::{EngineError, RunTarget};
-    use hbs_plan::Selection;
     use hbs_record::ExitCode;
     use hbs_rpc::Message;
-    use hbs_run_store::{create_run, read_run};
+    use hbs_run_store::{StoreError, create_run, read_run};
     use hbs_schema::{Name, Source, UnitTable};
     use hbs_testkit::peer::{journal_path, script_path};
     use hbs_wire::device::mask_transcript_line;
 
-    use super::{Host, Launch, run};
-    use crate::command::{InputRef, RunRequest};
+    use super::{Host, Launch, Phase, run};
     use crate::error::CliError;
-    use crate::install::Install;
     use crate::limits::HostLimits;
-    use crate::load::load;
+    use crate::link::{Answer, Link};
+    use crate::loader_cases::{Case, DUT, TEST};
     use crate::peer::{replay_peer, supervised};
+    use crate::reply;
 
-    const PASS: &str = include_str!("../../../fixtures/s1/transcripts/pass.transcript");
-    const PEER_FAULTS: &str =
-        include_str!("../../../fixtures/s1/transcripts/peer_faults.transcript");
+    const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
+    const PAIR: &str = include_str!("../../../fixtures/s2/transcripts/pair.transcript");
 
-    /// The registry digest the `initialize` reply of `pass` names: the host is given it, so the
-    /// greeting matches.
-    const MANIFEST: &str = "a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f";
+    /// The type-set digest the `initialize` reply of `a_pass` names: the host is given it, so
+    /// the greeting matches.
+    const MANIFEST: &str = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
 
-    /// The repository: two levels above this crate's manifest folder.
-    fn repository() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    /// The type-set digest the `initialize` reply of `pair` names.
+    const PAIR_MANIFEST: &str = "701a1e6faff6ae19f43c9b60370e603b9fcfeef375797546f6bcb05dea832a47";
+
+    /// A type that declares only what an open reply is read against: its id and whether it has
+    /// channels (`reply::opened`). Written by hand, as the loader's cases write their types.
+    fn declared(id: &str, per_channel: bool) -> DeviceType {
+        let text = format!(
+            "type = \"{id}\"
+per_channel = {per_channel}
+safe = \"none\"
+
+[verb.spin]
+effect = \"energize\"
+
+[twin]
+"
+        );
+        let tree = hbs_files::parse_toml(text.as_bytes()).unwrap();
+        decode_type(&tree, &UnitTable::product()).value.unwrap()
     }
 
     /// The line of `transcript` that starts with `prefix` (`> ` or `< `) and holds `text`:
@@ -712,66 +1284,280 @@ mod aborted {
         format!("{prefix}{}", text.replace(&id, &format!("\"rpc:{to}\"")))
     }
 
+    /// The replay peer installed as `hbs-sim.exe` in `case` with `script`.
+    fn peer(case: &Path, script: &str) -> PathBuf {
+        let sim = case.join("설치 폴더").join("hbs-sim.exe");
+        fs::create_dir_all(sim.parent().unwrap()).unwrap();
+        fs::copy(replay_peer(), &sim).unwrap();
+        fs::write(script_path(&sim), script).unwrap();
+        sim
+    }
+
+    /// The requests the peer received, masked, and the ones the script expects. The journal is
+    /// split at LF only: a request line with a CR before its LF stays unlike the script's.
+    fn journal(sim: &Path, script: &str) -> (Vec<String>, Vec<String>) {
+        let journal = fs::read_to_string(journal_path(sim)).unwrap();
+        let received = match journal.strip_suffix('\n') {
+            Some(body) => body
+                .split('\n')
+                .map(|line| mask_transcript_line(line).unwrap())
+                .collect(),
+            None => {
+                assert!(journal.is_empty(), "the journal ends with a line end");
+                Vec::new()
+            }
+        };
+        let sent = script
+            .lines()
+            .filter_map(|line| line.strip_prefix("> "))
+            .map(str::to_owned)
+            .collect();
+        (received, sent)
+    }
+
+    fn limits() -> HostLimits {
+        HostLimits {
+            sim_reply: Duration::from_secs(30),
+            reap: Duration::from_secs(30),
+        }
+    }
+
     #[test]
-    fn an_engine_error_after_the_roles_were_opened_safes_them_then_ends_the_session() {
+    fn an_engine_error_before_a_role_is_opened_ends_the_session_without_safing() {
         if supervised(
-            "session::aborted::an_engine_error_after_the_roles_were_opened_safes_them_then_ends_the_session",
+            "session::aborted::an_engine_error_before_a_role_is_opened_ends_the_session_without_safing",
         ) {
             return;
         }
         let case = std::env::current_dir().unwrap();
-        // The greeting and the open of `pass`; then the safing that follows the engine's error,
-        // which the peer refuses as `peer_faults` refuses a setting; then the end of `pass`.
-        let pass: Vec<&str> = PASS.lines().collect();
-        let refusal = line_with(PEER_FAULTS, "< ", "channel 1 is locked");
+        // The greeting of `a_pass`, then the `shutdown` that follows the engine's error: the
+        // last request of the session (`rpc:38`) and its reply.
+        let shutdown = "\"rpc:38\"";
+        assert!(
+            PASS.lines()
+                .rev()
+                .find(|line| line.starts_with("> "))
+                .is_some_and(|line| line.contains(shutdown))
+        );
         let script = [
-            pass[..5].join("\n"),
-            renumbered(line_with(PASS, "> ", "\"rpc:35\""), 3),
-            renumbered(refusal, 3),
-            renumbered(line_with(PASS, "> ", "\"rpc:37\""), 4),
-            renumbered(line_with(PASS, "< ", "\"rpc:37\""), 4),
-            renumbered(line_with(PASS, "> ", "\"rpc:38\""), 5),
-            renumbered(line_with(PASS, "< ", "\"rpc:38\""), 5),
+            PASS.lines().take(3).collect::<Vec<_>>().join("\n"),
+            renumbered(line_with(PASS, "> ", shutdown), 2),
+            renumbered(line_with(PASS, "< ", shutdown), 2),
         ]
         .join("\n")
             + "\n";
+        let sim = peer(&case, &script);
+
+        // The test file of the loader's cases on its profile (the role `dev` of `acme.x`), read
+        // as `run` reads it.
+        let files = Case::standard("cli-session-aborted");
+        let loaded = files.load(&[TEST], DUT);
+        let loaded = loaded.loaded();
+        let Ok(plan) = loaded.plan.clone().into_runnable() else {
+            panic!("the plan of the case is refused");
+        };
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        let folder = store.folder().to_path_buf();
+        let mut err = Vec::new();
+        let mut host = Host {
+            store,
+            err: &mut err,
+            limits: limits(),
+        };
+        let launch = Launch {
+            target: RunTarget::Simulated,
+            sim_host: &sim,
+            args: Vec::new(),
+            manifest: MANIFEST,
+            tool_version: "9.8.7-test",
+        };
+        // No type: the plan's role does not fit, and `roles_to_open` refuses it.
+        let empty = Registry::new(Vec::new(), UnitTable::product()).unwrap();
+        let result = run(
+            &mut host,
+            launch,
+            plan,
+            Arc::new(empty),
+            Arc::new(loaded.inputs.profile.clone()),
+        );
+        drop(host);
+
+        assert_eq!(
+            result,
+            Err(CliError::Engine(EngineError::ContextMismatch {
+                role: Name::new("dev").unwrap()
+            }))
+        );
+        assert_eq!(result.unwrap_err().exit_code(), ExitCode::Unconfirmed);
+        // The greeting, then `shutdown`, and nothing else: no role was opened, so none is safed.
+        let (received, sent) = journal(&sim, &script);
+        assert_eq!(received, sent);
+        assert_eq!(received.len(), 2);
+        // Nothing was recorded.
+        assert!(read_run(&folder).unwrap().events.is_empty());
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(
+            said.lines().collect::<Vec<_>>(),
+            [
+                "hbs: 내부 결함: 계획의 역할 dev이 선언과 맞지 않는다".to_owned(),
+                format!("hbs: 기록이 미완이다: {}", folder.display()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_safing_of_an_aborted_run_follows_the_stored_safe_plan() {
+        if supervised("session::aborted::the_safing_of_an_aborted_run_follows_the_stored_safe_plan")
+        {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        // The greeting and the two opens of `pair` (`main` as `d1`, then `ign` as `d2`); then the
+        // safing: `device.safe` for `d2`, then `d1` (the profile's `safe_order` is `ign`,
+        // `main`), `device.close` for `d1`, then `d2` (open order), `shutdown`.
+        let pair: Vec<&str> = PAIR.lines().collect();
+        let script = [
+            pair[..7].join("\n"),
+            renumbered(line_with(PAIR, "> ", "\"rpc:14\""), 4),
+            renumbered(line_with(PAIR, "< ", "\"rpc:14\""), 4),
+            renumbered(line_with(PAIR, "> ", "\"rpc:16\""), 5),
+            renumbered(line_with(PAIR, "< ", "\"rpc:16\""), 5),
+            renumbered(line_with(PAIR, "> ", "\"rpc:18\""), 6),
+            renumbered(line_with(PAIR, "< ", "\"rpc:18\""), 6),
+            renumbered(line_with(PAIR, "> ", "\"rpc:19\""), 7),
+            renumbered(line_with(PAIR, "< ", "\"rpc:19\""), 7),
+            renumbered(line_with(PAIR, "> ", "\"rpc:20\""), 8),
+            renumbered(line_with(PAIR, "< ", "\"rpc:20\""), 8),
+        ]
+        .join("\n")
+            + "\n";
+        let sim = peer(&case, &script);
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        let folder = store.folder().to_path_buf();
+        let mut err = Vec::new();
+        let mut host = Host {
+            store,
+            err: &mut err,
+            limits: limits(),
+        };
+        let limits = limits();
+        let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
+        let started = link.initialize(PAIR_MANIFEST, "9.8.7-test");
+        let Answer::Reply(greeting) = host.settled(&mut link, started, Phase::NotRunning) else {
+            panic!("no greeting");
+        };
+        reply::initialized(&greeting, PAIR_MANIFEST).unwrap();
+        let units = UnitTable::product();
+        for (role, kind) in [
+            ("main", declared("supply@1", true)),
+            ("ign", declared("relay@1", true)),
+        ] {
+            let role = Name::new(role).unwrap();
+            let started = link.open(&role);
+            let Answer::Reply(message) = host.settled(&mut link, started, Phase::NotRunning) else {
+                panic!("no reply to the open of {}", role.as_str());
+            };
+            let opened = reply::opened(&message, &kind, &units).unwrap();
+            link.keep(role, opened);
+        }
+        let error = StoreError::Write {
+            path: folder.join("run.jsonl"),
+            detail: "locked".to_owned(),
+        };
+        let safe_order = [Name::new("ign").unwrap(), Name::new("main").unwrap()];
+        let failure = host.record_failure(error.clone());
+        let returned = host.abort(link, failure.into(), &safe_order);
+        drop(host);
+
+        assert_eq!(returned, CliError::Store(error));
+        let (received, sent) = journal(&sim, &script);
+        assert_eq!(received, sent);
+        let said = String::from_utf8(err).unwrap();
+        assert_eq!(
+            said.lines().collect::<Vec<_>>(),
+            [
+                format!(
+                    "hbs: {}: 쓰지 못했다: locked",
+                    folder.join("run.jsonl").display()
+                ),
+                format!("hbs: 기록이 미완이다: {}", folder.display()),
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod budget {
+    //! The stream budget of a connection (`hbs_cli.md` 21.2, 21.4; B8): a subscription asked for
+    //! when the connection already holds `STREAM_BUDGET` is answered `NotSent` with the detail
+    //! `stream_budget` and nothing is written. The engine is the one of the loader's cases; the
+    //! simulator is the replay peer with the greeting of `a_pass` only, and the table is filled by
+    //! hand. The slips this catches: the budget not kept (the request is written, and the peer's
+    //! journal holds it), another outcome or detail, and a time other than now. The same set-up
+    //! holds the credit refused before it is written (21.4), whose slips are on its test.
+
+    use std::fs;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use hbs_engine::{Effect, Engine, ExchangeOutcome, Input, RunConfig, RunTarget};
+    use hbs_record::StreamRef;
+    use hbs_rpc::wait_until;
+    use hbs_run_store::create_run;
+    use hbs_schema::{ClockName, Detail, Name, Nanos, Source, TimeSpan};
+    use hbs_testkit::peer::{journal_path, script_path};
+
+    use super::{Drive, Host, Phase};
+    use crate::limits::{CALL_DEADLINE_MS, HostLimits, STREAM_BUDGET};
+    use crate::link::{Answer, Link};
+    use crate::loader_cases::{Case, DUT, TEST};
+    use crate::peer::{replay_peer, supervised};
+    use crate::why::Why;
+
+    const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
+
+    /// The type-set digest the `initialize` reply of `a_pass` names.
+    const MANIFEST: &str = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
+
+    #[test]
+    fn a_subscription_past_the_budget_is_not_sent() {
+        if supervised("session::budget::a_subscription_past_the_budget_is_not_sent") {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        let script = PASS.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
         let sim = case.join("설치 폴더").join("hbs-sim.exe");
         fs::create_dir_all(sim.parent().unwrap()).unwrap();
         fs::copy(replay_peer(), &sim).unwrap();
         fs::write(script_path(&sim), &script).unwrap();
 
-        // `pass.hbt` on `board_a` with the std pack of the repository, read as `run` reads it.
-        let project = repository().join("fixtures").join("s1").join("project");
-        let given = |path: PathBuf| InputRef {
-            path,
-            expected: None,
+        let files = Case::standard("cli-session-budget");
+        let loaded = files.load(&[TEST], DUT);
+        let loaded = loaded.loaded();
+        let Ok(plan) = loaded.plan.clone().into_runnable() else {
+            panic!("the plan of the case is refused");
         };
-        let request = RunRequest {
-            tests: vec![given(project.join("tests").join("pass.hbt"))],
-            dut: given(project.join("duts").join("board_a.dut.toml")),
+        let roles = plan.plan().roles().to_vec();
+        let registry = Arc::clone(&loaded.inputs.snapshot.registry);
+        let config = RunConfig {
             target: RunTarget::Simulated,
-            out: case.join("기록 폴더"),
-            selection: Selection::default(),
+            call_deadline_ms: CALL_DEADLINE_MS,
         };
-        let mut said = Vec::new();
-        let Ok(loaded) = load(
-            &request,
-            &Install::beside(&repository().join("hbs.exe")),
-            &mut said,
-        ) else {
-            panic!("{}", String::from_utf8_lossy(&said));
-        };
-        let Ok(plan) = loaded.plan.into_runnable() else {
-            panic!("the plan of pass.hbt is refused");
-        };
-        fs::create_dir_all(&request.out).unwrap();
-        let store = create_run(
-            &request.out,
-            "20261120T010203Z",
-            "00000001",
-            Source::Simulated,
+        let mut engine = Engine::new(
+            plan,
+            Arc::clone(&registry),
+            Arc::new(loaded.inputs.profile.clone()),
+            config,
         )
         .unwrap();
+
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
         let folder = store.folder().to_path_buf();
         let limits = HostLimits {
             sim_reply: Duration::from_secs(30),
@@ -783,54 +1569,107 @@ mod aborted {
             err: &mut err,
             limits,
         };
-        let launch = Launch {
-            target: RunTarget::Simulated,
-            sim_host: &sim,
-            args: Vec::new(),
-            manifest: MANIFEST,
-            tool_version: "9.8.7-test",
+        let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
+        let started = link.initialize(MANIFEST, "9.8.7-test");
+        assert!(matches!(
+            host.settled(&mut link, started, Phase::NotRunning),
+            Answer::Reply(_)
+        ));
+        for index in 1..=STREAM_BUDGET {
+            let number = u32::try_from(index).unwrap();
+            link.streams
+                .add(format!("u{index}"), StreamRef(number), None);
+        }
+        let now = Nanos(7);
+        let input = Drive {
+            host: &mut host,
+            link: &mut link,
+            engine: &mut engine,
+            roles: &roles,
+            registry: &registry,
+            clock: ClockName::Virtual,
+            now,
+            abandoned: None,
+        }
+        .exchange(Effect::Subscribe {
+            stream: StreamRef(9),
+            role: Name::new("dev").unwrap(),
+            reading: Name::new("tick").unwrap(),
+        });
+        let Ok(input) = input else {
+            panic!("the subscription stopped the run");
         };
-        // No type: the plan's role does not fit, and `Engine::new` refuses it.
-        let empty = Registry::new(Vec::new(), UnitTable::product()).unwrap();
-        let result = run(
-            &mut host,
-            launch,
-            plan,
-            Arc::new(empty),
-            Arc::new(loaded.profile),
-        );
-        drop(host);
-
         assert_eq!(
-            result,
-            Err(CliError::Engine(EngineError::ContextMismatch {
-                role: Name::new("main").unwrap()
-            }))
+            input,
+            Input::Subscribed {
+                stream: StreamRef(9),
+                outcome: ExchangeOutcome::NotSent {
+                    detail: Detail {
+                        kind: "stream_budget".to_owned(),
+                        text: None,
+                    },
+                },
+                at: TimeSpan {
+                    start: now,
+                    end: now,
+                },
+            }
         );
-        assert_eq!(result.unwrap_err().exit_code(), ExitCode::Unconfirmed);
-        // The greeting, the open, then `device.safe` (the lane of its method's class, urgent),
-        // `device.close` and `shutdown`, and nothing after.
+        assert_eq!(host.finish(link, false), Ok(()));
+        // The greeting and nothing else.
         let journal = fs::read_to_string(journal_path(&sim)).unwrap();
-        let received: Vec<String> = journal
-            .lines()
-            .map(|line| mask_transcript_line(line).unwrap())
-            .collect();
-        let sent: Vec<&str> = script
-            .lines()
-            .filter_map(|line| line.strip_prefix("> "))
-            .collect();
-        assert_eq!(received, sent);
-        // Nothing was recorded.
-        assert!(read_run(&folder).unwrap().events.is_empty());
-        let said = String::from_utf8(err).unwrap();
-        assert_eq!(
-            said.lines().collect::<Vec<_>>(),
-            [
-                "hbs: 역할 main의 안전화 요청에 오류 답: rejected channel 1 is locked".to_owned(),
-                "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
-                "hbs: 내부 결함: 계획의 역할 main이 선언과 맞지 않는다".to_owned(),
-                format!("hbs: 기록이 미완이다: {}", folder.display()),
-            ]
-        );
+        assert_eq!(journal.lines().count(), 1, "{journal}");
+    }
+
+    /// F8 (b) (S2-C decisions 51; `hbs_cli.md` 21.4, 21.8 item 4): a `device.credit` refused
+    /// before it is written is why the port is lost, for the actual reason (6.5). The peer
+    /// answers the greeting and ends; the test waits on the connection's termination signal
+    /// (an event, no time), so the credit meets a connection whose transport ended: `Closed`,
+    /// and the reason is the end's (the output closed), not `transport`. `Drive::stream` hands
+    /// that reason on as the lost port (`Halt::Lost`): when the connection has ended, a process
+    /// test cannot tell that path from the outstanding answer's end, which gives the same
+    /// record, and a `Flow` lane that is full cannot be made by an event. Slips: the refusal
+    /// taken as written (the stream would stop for good, unsaid), another reason, a write tried.
+    #[test]
+    fn a_credit_refused_on_an_ended_connection_is_the_end_s_reason() {
+        if supervised(
+            "session::budget::a_credit_refused_on_an_ended_connection_is_the_end_s_reason",
+        ) {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        let script = PASS.lines().take(3).collect::<Vec<_>>().join("\n") + "\n! exit 0\n";
+        let sim = case.join("설치 폴더").join("hbs-sim.exe");
+        fs::create_dir_all(sim.parent().unwrap()).unwrap();
+        fs::copy(replay_peer(), &sim).unwrap();
+        fs::write(script_path(&sim), &script).unwrap();
+        let out = case.join("기록 폴더");
+        fs::create_dir_all(&out).unwrap();
+        let store = create_run(&out, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        let folder = store.folder().to_path_buf();
+        let limits = HostLimits {
+            sim_reply: Duration::from_secs(30),
+            reap: Duration::from_secs(30),
+        };
+        let mut err = Vec::new();
+        let mut host = Host {
+            store,
+            err: &mut err,
+            limits,
+        };
+        let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
+        let started = link.initialize(MANIFEST, "9.8.7-test");
+        assert!(matches!(
+            host.settled(&mut link, started, Phase::NotRunning),
+            Answer::Reply(_)
+        ));
+        link.streams.add("u1".to_owned(), StreamRef(1), None);
+        let mut ended = link.termination();
+        assert!(wait_until(&mut ended, limits.sim_reply).is_ok());
+        assert_eq!(link.credit("u1"), Err(Why::StdoutClosed));
+        assert_eq!(host.finish(link, false), Ok(()));
+        // The greeting and nothing else.
+        let journal = fs::read_to_string(journal_path(&sim)).unwrap();
+        assert_eq!(journal.lines().count(), 1, "{journal}");
     }
 }

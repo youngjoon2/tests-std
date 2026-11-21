@@ -1,8 +1,9 @@
 //! The loader of contract 50 (`hbs_cli.md` 20.4): steps A0 to A10, which `hbs check`, `hbs
-//! plan` and (from S2-N16b) `hbs run` share. It reads the test files and the files their
-//! imports reach, finds the project, loads the registry from the product and the project pack
-//! place, reads the chain of the DUT profile and of every profile a `duts` line lists, the
-//! model, the procedure file and the images, and builds the plan.
+//! plan` and `hbs run` share. It reads the test files and the files their imports reach, finds
+//! the project, loads the registry from the product and the project pack place, reads the
+//! chain of the DUT profile and of every profile a `duts` line lists, the model, the procedure
+//! file and the images, and builds the plan. What only `hbs run` does with the inputs (A11,
+//! A12, 20.8) is the module `run_inputs`.
 //!
 //! Nothing is written but the error stream: the diagnostics of the files (`hbs_cli.md` 7.3) and
 //! the registry problem lines (20.9), in the order of 20.5 item 2. A load that stops writes
@@ -17,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbs_bench::{
-    DutLayer, DutProfile, Image, Project, decode_dut_layer, decode_project, decode_sim_model,
-    resolve_profile,
+    DutLayer, DutProfile, Image, Project, SimModel, decode_dut_layer, decode_project,
+    decode_sim_model, resolve_profile,
 };
 use hbs_catalog::{
     CommandId, CommandKind, CommandLookup, CommandOrigin, Generation, PackPlace, Registry,
@@ -33,7 +34,7 @@ use hbs_plan::{
     DutInput, ImageFact, ImageState, ImportSource, ImportTarget, Listed, Plan, PlanInput, RootFile,
     SourceFile, close_imports, listed_profiles,
 };
-use hbs_schema::{Diagnostic, Digest, Name, Severity, Tree, TypeName, UnitTable};
+use hbs_schema::{Diagnostic, Digest, Name, Severity, Tree, TreeKind, TypeName, UnitTable};
 use hbs_script::{Node, NodeKind, Script};
 use hbs_text::{LineId, TextDocument, TextError};
 
@@ -53,59 +54,87 @@ pub(crate) enum Tests<'a> {
     One(&'a InputRef),
 }
 
-/// What one load reads: the test files and the DUT profile of the run.
+/// What one load reads: the test files and the DUT profile of the run, and the output folder
+/// of `hbs run`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request<'a> {
     pub(crate) tests: Tests<'a>,
     pub(crate) dut: &'a InputRef,
+    /// `hbs run`'s `out`: A0 sees that it and the simulator host of the install are Unicode
+    /// and makes it absolute. `None` for `hbs check` and `hbs plan`, which write no folder and
+    /// start no simulator.
+    pub(crate) out: Option<&'a Path>,
 }
 
-/// A load that finished: the plan, whether a diagnostic it wrote counts against a check, and
-/// the inputs it read. The diagnostics and the registry problem lines are already written.
+/// A load that finished: the plan, whether a diagnostic it wrote counts against a check, the
+/// output folder made absolute, and the inputs it read. The diagnostics and the registry
+/// problem lines are already written.
 #[derive(Debug)]
 pub(crate) struct Loaded {
     pub(crate) plan: Plan,
     /// Some diagnostic written has severity `error` or `unresolved` (`hbs_cli.md` 20.5 item 4).
     /// The registry problem lines are not counted.
     pub(crate) findings: bool,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "S2-N16b's run reads the inputs (hbs_cli.md 20.4 A11, A12, 20.8); hbs check and hbs plan need the plan only"
-        )
-    )]
+    /// [`Request::out`] made absolute (`std::path::absolute`); `None` when it was not given.
+    pub(crate) out: Option<PathBuf>,
     pub(crate) inputs: Inputs,
 }
 
 /// The inputs a load read, each with its bytes and digest: what `hbs run` gives the simulator,
-/// stores, digests and checks before it runs (`hbs_cli.md` 20.4 A11, A12, 20.7, 20.8).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "S2-N16b's run reads the inputs (hbs_cli.md 20.4 A11, A12, 20.8); hbs check and hbs plan need the plan only"
-    )
-)]
+/// stores, digests and checks before it runs (`hbs_cli.md` 20.4 A11, A12, 20.7, 20.8). `hbs
+/// check` and `hbs plan` need the plan only.
 #[derive(Debug)]
 pub(crate) struct Inputs {
     /// The test files in the order received, each with the files its imports reach, in the
-    /// order of its closure.
+    /// order of its closure (the test file itself left out).
     pub(crate) tests: Vec<(InputFile, Vec<InputFile>)>,
-    /// The pack places the registry was loaded from, with their folders: the product place,
-    /// then the project place when there is one.
-    pub(crate) places: Vec<(PackPlace, PathBuf)>,
     /// Generation 1, the registry content digest, the registry.
     pub(crate) snapshot: RegistrySnapshot,
+    /// The type files of every pack folder the registry was built from, in the loader's order
+    /// (A11 takes the bytes the load read from here).
+    pub(crate) packs: Vec<PackFiles>,
     /// The files of the run's profile chain, leaf first.
     pub(crate) dut: Vec<InputFile>,
     pub(crate) profile: DutProfile,
-    pub(crate) model: Option<InputFile>,
+    /// The model with its decoded value (preflight looks at its conditions).
+    pub(crate) model: Option<(InputFile, SimModel)>,
     pub(crate) procedure: Option<InputFile>,
     /// The chain of each listed profile that was read, leaf first, in the order of A8.
     pub(crate) listed: Vec<Vec<InputFile>>,
     /// The fact of each image of the profile, in the profile's order.
     pub(crate) images: Vec<ImageFact>,
+    /// The files of the plan by its file number (`Plan::files`): the path and the text of the
+    /// first input file with that digest (the order of `plan_shown`), for the place of a
+    /// refusing diagnostic or of a refusal of preflight.
+    pub(crate) plan_files: Vec<(PathBuf, TextDocument)>,
+}
+
+/// The type files of one pack folder the registry was built from (`hbs_cli.md` 20.4 A11):
+/// where the folder is, the id and the digest of its pack as the loader read them, and its
+/// `[[type]]` files.
+#[derive(Debug)]
+pub(crate) struct PackFiles {
+    pub(crate) place: PackPlace,
+    /// The pack folder: the place's folder joined with the folder's name.
+    pub(crate) folder: PathBuf,
+    /// The manifest's id; `None` when the manifest did not decode.
+    pub(crate) id: Option<TypeName>,
+    /// The pack digest; `None` when a listed file could not be read.
+    pub(crate) digest: Option<Digest>,
+    pub(crate) types: Vec<TypeFile>,
+}
+
+/// One `[[type]]` file of a pack folder, with the bytes the load read (the part's text: never
+/// read again, `hbs_cli.md` 20.4).
+#[derive(Debug)]
+pub(crate) struct TypeFile {
+    /// The path as the manifest writes it, `/` between segments.
+    pub(crate) file: String,
+    /// The text of the file's top-level `type` key, the type id it declares; `None` when the
+    /// key is not a text.
+    pub(crate) declares: Option<String>,
+    pub(crate) digest: Digest,
+    pub(crate) text: String,
 }
 
 /// The diagnostics of one file, with the text their positions are counted in.
@@ -194,11 +223,11 @@ struct GroupFile {
     ids: Vec<CommandId>,
 }
 
-/// What A3 gives: the places read, the registry's snapshot, the command files of its pack
-/// groups.
+/// What A3 gives: the registry's snapshot, the type files of its pack folders, the command
+/// files of its pack groups.
 struct Registered {
-    places: Vec<(PackPlace, PathBuf)>,
     snapshot: RegistrySnapshot,
+    packs: Vec<PackFiles>,
     groups: Vec<GroupFile>,
 }
 
@@ -455,7 +484,6 @@ impl Loader<'_, '_> {
                 })
             })
             .collect();
-        let registry = Registry::build(parts, UnitTable::product());
         let folder_of = |place: PackPlace, folder: &str| -> PathBuf {
             match places.iter().find(|(given, _)| *given == place) {
                 Some((_, path)) => path.join(folder),
@@ -464,6 +492,32 @@ impl Loader<'_, '_> {
                 ),
             }
         };
+        // The type files as the load read them, before `build` takes the parts: `hbs run` gives
+        // the simulator these bytes (A11).
+        let packs = parts
+            .packs
+            .iter()
+            .map(|part| PackFiles {
+                place: part.place,
+                folder: folder_of(part.place, &part.folder),
+                id: part.manifest.as_ref().map(|manifest| manifest.id.clone()),
+                digest: part.digest.clone(),
+                types: part
+                    .types
+                    .iter()
+                    .map(|file| TypeFile {
+                        file: file.file.clone(),
+                        declares: match file.tree.root.get("type").map(|entry| &entry.value.kind) {
+                            Some(TreeKind::Text(text)) => Some(text.clone()),
+                            _ => None,
+                        },
+                        digest: file.digest.clone(),
+                        text: file.text.clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+        let registry = Registry::build(parts, UnitTable::product());
         self.read.registry = registry
             .problems()
             .iter()
@@ -530,19 +584,19 @@ impl Loader<'_, '_> {
             registry: Arc::new(registry),
         };
         Registered {
-            places,
             snapshot,
+            packs,
             groups,
         }
     }
 
-    /// A5: the model the profile names, beside the layer that wrote it.
+    /// A5: the model the profile names, beside the layer that wrote it, with its value.
     fn model(
         &mut self,
         chain: &Chain,
         profile: &DutProfile,
         units: &UnitTable,
-    ) -> Result<Option<InputFile>, CliError> {
+    ) -> Result<Option<(InputFile, SimModel)>, CliError> {
         let Some(sim) = &profile.sim else {
             return Ok(None);
         };
@@ -568,7 +622,7 @@ impl Loader<'_, '_> {
             diagnostics: decoded.diagnostics,
         });
         match decoded.value {
-            Some(_) => Ok(Some(file)),
+            Some(model) => Ok(Some((file, model))),
             None => Err(self.stop(Stop::new(
                 text::decode(&path, errors),
                 CliError::Decode { path },
@@ -626,10 +680,10 @@ pub(crate) fn load(
         Tests::One(test) => vec![test],
     };
 
-    // A0: at least one test file; the paths Unicode, in this order.
+    // A0: at least one test file; the paths Unicode, in this order; `run`'s `out` absolute.
     if given.is_empty() {
         return Err(loader.stop(Stop::new(
-            text::test_count(0),
+            load_text::no_test_files().to_owned(),
             CliError::TestCount { count: 0 },
         )));
     }
@@ -639,6 +693,24 @@ pub(crate) fn load(
     }
     loader.unicode(&request.dut.path)?;
     loader.unicode(install.packs())?;
+    let out = match request.out {
+        None => None,
+        Some(out) => {
+            loader.unicode(out)?;
+            loader.unicode(install.sim_host())?;
+            let absolute = std::path::absolute(out).map_err(|error| {
+                let detail = error.to_string();
+                loader.stop(Stop::new(
+                    text::out_path(out, &detail),
+                    CliError::OutPath {
+                        path: out.to_path_buf(),
+                        detail,
+                    },
+                ))
+            })?;
+            Some(absolute)
+        }
+    };
 
     // A1: the test files.
     let mut tests = Vec::new();
@@ -651,8 +723,8 @@ pub(crate) fn load(
 
     // A3: the registry, from the product place and the project place.
     let Registered {
-        places,
         snapshot,
+        packs,
         groups,
     } = loader.registry(install, project.as_ref());
     let registry = Arc::clone(&snapshot.registry);
@@ -743,8 +815,9 @@ pub(crate) fn load(
         }
     }
     let mut lines = Lines::new(&data_files);
-    for shown in plan_shown(&plan, files) {
-        lines.file(&shown, true);
+    let shown = plan_shown(&plan, files);
+    for shown in &shown {
+        lines.file(shown, true);
     }
     let read = &loader.read;
     for shown in read.project.iter().chain(&read.dut).chain(&read.listed) {
@@ -759,6 +832,10 @@ pub(crate) fn load(
     }
     let findings = lines.findings;
 
+    let plan_files = shown
+        .into_iter()
+        .map(|shown| (shown.path, shown.document))
+        .collect();
     let inputs = Inputs {
         tests: tests
             .into_iter()
@@ -768,18 +845,20 @@ pub(crate) fn load(
                 (test.file, imports)
             })
             .collect(),
-        places,
         snapshot,
+        packs,
         dut: chain.files(),
         profile,
         model,
         procedure: procedure.map(|file| file.file),
         listed: listed_files,
         images,
+        plan_files,
     };
     Ok(Loaded {
         plan,
         findings,
+        out,
         inputs,
     })
 }

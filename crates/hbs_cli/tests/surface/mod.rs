@@ -1,8 +1,9 @@
-//! The public surface keeps the signatures of `hbs_cli.md` 2.
+//! The public surface keeps the signatures of `hbs_cli.md` 2. `Install::type_files`, the
+//! stage-1 list of type files, went with the stage-1 load path in S2-N16b (20.4).
 
 use std::ffi::OsString;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hbs_cli::{
     CALL_DEADLINE_MS, CheckCode, CheckRequest, CliError, Command, HostLimits, Install,
@@ -26,7 +27,6 @@ fn the_functions_keep_their_contract_signatures() {
     let _: RunFn = run;
     let _: fn(&Path) -> Install = Install::beside;
     let _: fn(&Install) -> &Path = Install::sim_host;
-    let _: fn(&Install) -> &[PathBuf] = Install::type_files;
     let _: fn(&CliError) -> ExitCode = CliError::exit_code;
     let _: u64 = CALL_DEADLINE_MS;
     let _: HostLimits = HostLimits::PRODUCT;

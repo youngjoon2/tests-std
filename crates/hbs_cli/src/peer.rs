@@ -49,14 +49,17 @@ pub(crate) const BURST: &str = "burst";
 pub(crate) const LINGER: &str = "linger";
 
 /// The session the peer takes its wire lines from: the wire's member names are written only in
-/// `hbs_wire` and in the transcripts (design 11, rule 5).
-const PASS: &str = include_str!("../../../fixtures/s1/transcripts/pass.transcript");
+/// `hbs_wire` and in the transcripts (design 11, rule 5). It is the stage-2 re-issue `a_pass`
+/// (package S2-C3 row j3): the stage-1 transcript is a retired reference from S2-N16b on (plan
+/// W-5, `fixtures/README.md` addendum 5).
+const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
 
 /// The request of `pass` whose reply is the last line: its reply has an empty result.
 const LAST_ID: &str = "\"rpc:38\"";
 
 /// The message of the flood on stdout, a request the simulator sends on its own (the host
-/// classifies every message lossy): the first request line of `pass`.
+/// classifies a request of the adapter lossy and answers it `unsupported`, `hbs_cli.md` 21.3):
+/// the first request line of `pass`.
 pub(crate) fn message() -> &'static str {
     PASS.lines()
         .find_map(|line| line.strip_prefix("> "))
@@ -246,16 +249,18 @@ mod tests {
     //! - A simulator that writes past the receive queue before it answers. The error stream
     //!   takes its first bytes only once the peer's output has ended, so the host takes at most
     //!   one event before the overflow: the reply is taken after it, and every message and
-    //!   stderr byte of the burst is said or counted as dropped. The slips this catches: the
-    //!   simulator's messages taken as anything but lossy (the overflow would end the
-    //!   connection before the reply), a reply that came and is not taken, and an event of the
-    //!   burst neither said nor counted.
+    //!   stderr byte of the burst is said, counted past `LOG_LINES_MAX` lines, or counted as
+    //!   dropped. The slips this catches: the simulator's requests taken as anything but lossy
+    //!   (the overflow would end the connection before the reply), a reply that came and is not
+    //!   taken, and an event of the burst neither said nor counted.
     //! - A simulator that writes without pause and does not answer: the wait ends at
     //!   `sim_reply`, and at the end of its input the peer writes past the queue while the host
     //!   waits for it to exit, so what was dropped is said. A limit not looked at while events
-    //!   keep coming fails the case at the supervisor's limit when the host takes the events
-    //!   slower than the peer writes them; the `waiting` tests of `link` catch it whatever the
-    //!   speeds.
+    //!   keep coming fails the case at the supervisor's limit only when every poll of the host
+    //!   finds a request of the peer ready, which depends on the speeds: the peer writes its
+    //!   requests among lines that are no messages and stderr. The `waiting` tests of `link`
+    //!   catch it whatever the speeds, with a stream that always has the next stderr chunk,
+    //!   stream message or request of the adapter ready (S2-C decisions 51, C10).
     //! - A simulator that writes past the receive queue while the host waits for it to exit:
     //!   its stderr as received, a line for a message, for a line not read, for what was
     //!   dropped of each, and every message of the burst said or counted. The slips these catch: an
@@ -402,22 +407,22 @@ mod tests {
             waited: false,
             said: Vec::new(),
         };
-        let Answer::Reply(reply) = link.shutdown(&mut err) else {
+        let started = link.shutdown();
+        let Answer::Reply(reply) = link.wait_for(started, &mut err) else {
             panic!("no reply came after the overflow");
         };
         assert_eq!(reply.field("result").unwrap().get(), "{}");
-        assert!(matches!(
-            link.finish(sim_reply, &mut err),
-            Reaped::Exited(_)
-        ));
+        let ended = link.finish(sim_reply, &mut err);
+        assert!(matches!(ended.reaped, Reaped::Exited(_)));
         // Items of each kind were dropped, and every message and stderr byte of the burst was
-        // said or counted (the peer writes no other message and no other stderr).
+        // said, counted past the bound of the lines (`LOG_LINES_MAX`), or counted as dropped
+        // (the peer writes no other message and no other stderr).
         let said = said(&err.said);
         assert!(said.dropped_messages > 0, "{:?}", said.lines);
         assert!(said.dropped_faults > 0, "{:?}", said.lines);
         assert!(said.dropped_stderr > 0, "{:?}", said.lines);
         assert_eq!(
-            said.messages + said.dropped_messages,
+            said.messages + ended.unsaid + said.dropped_messages,
             BURST_LINES as u64,
             "{:?}",
             said.lines
@@ -437,12 +442,13 @@ mod tests {
         }
         let mut link = launch(SILENT, Duration::from_millis(500));
         let mut err = Slow(Vec::new());
-        assert!(matches!(link.shutdown(&mut err), Answer::Elapsed));
+        let started = link.shutdown();
+        assert!(matches!(link.wait_for(started, &mut err), Answer::Elapsed));
         assert!(link.stalled());
         // The end of its input ends the peer, after its burst: the host closes it and waits,
         // taking no event meanwhile.
         assert!(matches!(
-            link.finish(Duration::from_secs(30), &mut err),
+            link.finish(Duration::from_secs(30), &mut err).reaped,
             Reaped::Exited(_)
         ));
         let said = said(&err.0);
@@ -462,10 +468,8 @@ mod tests {
         let link = launch(BURST, Duration::from_secs(30));
         // The host says nothing until the end: the burst comes while it waits for the exit.
         let mut err = Vec::new();
-        assert!(matches!(
-            link.finish(Duration::from_secs(30), &mut err),
-            Reaped::Exited(_)
-        ));
+        let ended = link.finish(Duration::from_secs(30), &mut err);
+        assert!(matches!(ended.reaped, Reaped::Exited(_)));
         // The stderr bytes as received, in one piece: not UTF-8, a NUL and a CR included.
         assert!(
             err.windows(STDERR_MARK.len())
@@ -482,10 +486,11 @@ mod tests {
             "{:?}",
             said.lines
         );
-        // Every message of the burst was said or counted as dropped.
+        // Every message of the burst was said, counted past the bound of the lines, or counted
+        // as dropped.
         assert!(said.dropped_faults > 0, "{:?}", said.lines);
         assert_eq!(
-            said.messages + said.dropped_messages,
+            said.messages + ended.unsaid + said.dropped_messages,
             BURST_LINES as u64,
             "{:?}",
             said.lines

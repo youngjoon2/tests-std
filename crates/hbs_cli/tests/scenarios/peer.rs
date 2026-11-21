@@ -1,4 +1,7 @@
 //! The replay peer of `hbs_testkit` in the place of `hbs-sim.exe` (OD-36, `hbs_cli.md` 16).
+//! The scripts are the stage-2 re-issues of the stage-1 transcripts (`a_<id>`, package S2-C3
+//! row j3, `hbs_cli.md` 20.14): the greeting cites the type set of the stage-2 `supply`, the
+//! open reply carries the groups and ratings of the stage-2 twin.
 //!
 //! - For each of the five real-simulator transcripts, the peer answers with that transcript's
 //!   reply lines; what `hbs.exe` sent, as the peer's journal holds it, is the transcript's `> `
@@ -41,9 +44,9 @@ use std::time::Duration;
 use hbs_bench::fixtures::{
     digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a, digest_sim_board_a_foreign,
 };
-use hbs_catalog::fixtures::digest_supply_v1;
+use hbs_catalog::fixtures::TEXT_STD_SUPPLY;
 use hbs_cli::{CliError, HostLimits, Install, run};
-use hbs_record::fixtures::{TEXT_RUN_SIM_LOST, events_sim_lost, fault_event};
+use hbs_record::fixtures::{events_sim_lost, fault_event};
 use hbs_record::{ActionOutcome, EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
 use hbs_rpc::Message;
 use hbs_run_store::StoreError;
@@ -54,22 +57,32 @@ use hbs_wire::record::{decode_line, mask_header};
 
 use super::real::{assert_scenario, run_scenario};
 use super::scenario;
+use crate::load::USER_NOT_READ;
 use crate::support::{
     Simulator, case_folder, install, lines_of, project, record_lines, request, result_lines,
     run_folder, supervised,
 };
 
-const PASS: &str = include_str!("../../../../fixtures/s1/transcripts/pass.transcript");
+const PASS: &str = include_str!("../../../../fixtures/s2/transcripts/a_pass.transcript");
 const FAIL_CURRENT: &str =
-    include_str!("../../../../fixtures/s1/transcripts/fail_current.transcript");
+    include_str!("../../../../fixtures/s2/transcripts/a_fail_current.transcript");
 const FAIL_TEARDOWN: &str =
-    include_str!("../../../../fixtures/s1/transcripts/fail_teardown.transcript");
+    include_str!("../../../../fixtures/s2/transcripts/a_fail_teardown.transcript");
 const FOREIGN_SETPOINT: &str =
-    include_str!("../../../../fixtures/s1/transcripts/foreign_setpoint.transcript");
-const NO_VERDICT: &str = include_str!("../../../../fixtures/s1/transcripts/no_verdict.transcript");
+    include_str!("../../../../fixtures/s2/transcripts/a_foreign_setpoint.transcript");
+const NO_VERDICT: &str =
+    include_str!("../../../../fixtures/s2/transcripts/a_no_verdict.transcript");
 const PEER_FAULTS: &str =
-    include_str!("../../../../fixtures/s1/transcripts/peer_faults.transcript");
-const SIM_LOST: &str = include_str!("../../../../fixtures/s1/transcripts/sim_lost.transcript");
+    include_str!("../../../../fixtures/s2/transcripts/a_peer_faults.transcript");
+const SIM_LOST: &str = include_str!("../../../../fixtures/s2/transcripts/a_sim_lost.transcript");
+/// The session whose `unsupported` reply (without a `detail`) gives the bytes of the host's
+/// answer to a request of the adapter (`hbs_cli.md` 21.3).
+const SIM_FAULTS: &str =
+    include_str!("../../../../fixtures/s2/transcripts/a_sim_faults.transcript");
+
+/// The type-set digest every re-issued session cites in `initialize`: the one type file a run on
+/// `board_a` gives the simulator, the stage-2 `supply.type.toml` (`hbs_cli.md` 20.8).
+const CITED: &str = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
 
 /// The `> ` lines of a transcript: what the host writes, in order.
 fn requests(transcript: &str) -> Vec<&str> {
@@ -79,8 +92,10 @@ fn requests(transcript: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The arguments `hbs.exe` gives the simulator for `dut` with model `sim` (`hbs_sim.md` 18):
-/// the type, the profile, the model, each by its digest and its file in the input store.
+/// The arguments `hbs.exe` gives the simulator for `dut` with model `sim` (`hbs_sim.md` 18.1,
+/// `hbs_cli.md` 20.8): the type file of the profile's one role (the stage-2 `supply` of the std
+/// pack; the pack declares no unit, so there is no units input), the profile, the model, each
+/// by its digest and its file in the input store.
 fn simulator_arguments(out: &Path, dut: Digest, sim: Digest) -> Vec<String> {
     let stored = |digest: &Digest| {
         out.join("inputs")
@@ -89,7 +104,8 @@ fn simulator_arguments(out: &Path, dut: Digest, sim: Digest) -> Vec<String> {
             .unwrap()
             .to_owned()
     };
-    [("type", digest_supply_v1()), ("dut", dut), ("sim", sim)]
+    let supply = hbs_files::digest(TEXT_STD_SUPPLY.as_bytes());
+    [("type", supply), ("dut", dut), ("sim", sim)]
         .into_iter()
         .flat_map(|(kind, digest)| {
             [
@@ -290,11 +306,12 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
     let lines = record_lines(&folder);
     assert_eq!(
         mask_header(&lines[0]).unwrap(),
-        TEXT_RUN_SIM_LOST.lines().next().unwrap()
+        scenario("sim_lost").record.lines().next().unwrap()
     );
     let written: Vec<EventBody> = lines[1..]
         .iter()
-        // A stage-1 record: its header declares no unit, so its table is the product table.
+        // A re-issued stage-1 record: its header declares no unit, so its table is the
+        // product table.
         .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect();
     assert_eq!(written, expected);
@@ -394,7 +411,8 @@ fn events_after_header(folder: &Path) -> Vec<EventBody> {
     );
     lines[1..]
         .iter()
-        // A stage-1 record: its header declares no unit, so its table is the product table.
+        // A re-issued stage-1 record: its header declares no unit, so its table is the
+        // product table.
         .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect()
 }
@@ -443,12 +461,17 @@ const SHORT: HostLimits = HostLimits {
     reap: Duration::from_secs(10),
 };
 
-/// The lines of the error stream that are the host's (`hbs:`), without the diagnostics.
+/// The lines of the error stream that are the session's (`hbs:`), without the diagnostics and
+/// without the loader's line of the user place, which every stage-2 run says first (`hbs_cli.md`
+/// 20.9, 20.12 item 5): it is asserted here, once, and the session's lines follow it.
 fn host_lines(said: &[String]) -> Vec<String> {
-    said.iter()
-        .filter(|line| line.starts_with("hbs: "))
-        .cloned()
-        .collect()
+    let mut lines = said.iter().filter(|line| line.starts_with("hbs: "));
+    assert_eq!(
+        lines.next().map(String::as_str),
+        Some(USER_NOT_READ),
+        "{said:?}"
+    );
+    lines.cloned().collect()
 }
 
 /// The events of the reference record of `pass` after its header.
@@ -457,7 +480,8 @@ fn pass_events() -> Vec<EventBody> {
         .record
         .lines()
         .skip(1)
-        // A stage-1 record: its header declares no unit, so its table is the product table.
+        // A re-issued stage-1 record: its header declares no unit, so its table is the
+        // product table.
         .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect()
 }
@@ -469,7 +493,7 @@ fn a_greeting_with_another_registry_digest_is_handshake_failed_and_nothing_follo
     ) {
         return;
     }
-    let cited = "a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f";
+    let cited = CITED;
     let other = "1".repeat(64);
     let mut lines = script_lines(PASS);
     lines.truncate(3);
@@ -689,7 +713,7 @@ fn a_greeting_with_another_digest_whose_fault_cannot_be_stored_sends_nothing_aft
     ) {
         return;
     }
-    let cited = "a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f";
+    let cited = CITED;
     let mut lines = script_lines(PASS);
     lines.truncate(3);
     lines[2] = lines[2].replace(cited, &"1".repeat(64));
@@ -937,23 +961,31 @@ const OWN_MESSAGE: &str = "hbs: 시뮬레이터가 보낸 알아듣지 못한 �
 /// in it.
 ///
 /// The peer answers the greeting and the open of `pass`, and sends a message of its own (the
-/// first request line of `pass`) before the open's reply. Events order the lock and the store's
-/// first line after it: the message comes before that reply on the pipe, so the host has it in
-/// hand when it takes the reply, and it says what it has in hand before it looks at a reply; so
-/// it says the message, and the error stream locks the record, before it takes the reply to
-/// `device.safe_plan` at the latest. The engine gives no record line before that reply, and
-/// the line of the stored safe plan after it cannot be written: the run stops with a store
-/// error after `main` was opened (`hbs_cli.md` 6.1). Then come `device.safe`, `device.close` and
-/// `shutdown`, as requests 4 to 6.
+/// first request line of `pass`, a request with the id `rpc:1`) before the open's reply. Events
+/// order the lock and the store's first line after it: the message comes before that reply on
+/// the pipe, so the host has it in hand when it takes the reply, and it serves what it has in
+/// hand before it looks at a reply; so it says the message, and the error stream locks the
+/// record, before it takes the reply to `device.safe_plan` at the latest. A request of the
+/// adapter is answered `unsupported` without a `detail` (`hbs_cli.md` 21.3, S2-N16b): that
+/// answer is the host's third line, before `device.safe_plan` (the bytes are the `unsupported`
+/// reply of `a_sim_faults` with the id `rpc:1`). The engine gives no record line before the
+/// reply to the safe plan, and the line of the stored safe plan after it cannot be written: the
+/// run stops with a store error after `main` was opened (`hbs_cli.md` 6.1). Then come
+/// `device.safe`, `device.close` and `shutdown`, as requests 4 to 6.
 fn aborted(safe: &str) -> (String, Vec<String>) {
     let pass = script_lines(PASS);
     let request = |id: u32, to: u32| renumbered(&pass[line_of(&pass, "> ", id)], id, to);
     let reply = |id: u32, to: u32| renumbered(&pass[line_of(&pass, "< ", id)], id, to);
-    // The format line, the greeting and its reply, the open; the message; the open's reply,
-    // the safe plan and its reply.
+    let faults = script_lines(SIM_FAULTS);
+    let unsupported = renumbered(&faults[line_of(&faults, "< ", 4)], 4, 1);
+    let answered = format!("> {}", unsupported.strip_prefix("< ").unwrap());
+    // The format line, the greeting and its reply, the open; the message; the open's reply;
+    // the host's answer to the message; the safe plan and its reply.
     let mut script: Vec<String> = pass[..4].to_vec();
     script.push(format!("< {}\n", requests(PASS)[0]));
-    script.extend_from_slice(&pass[4..7]);
+    script.push(pass[4].clone());
+    script.push(answered);
+    script.extend_from_slice(&pass[5..7]);
     script.extend([
         request(35, 4),
         safe.to_owned(),
@@ -1056,9 +1088,11 @@ fn a_safing_reply_that_did_not_command_the_channel_is_said_with_it() {
     ) {
         return;
     }
-    // The reply of `peer_faults` to `device.safe`: done, channel 1 not commanded.
+    // The reply of `a_peer_faults` to `device.safe`: done, channel 1 not commanded. Its id is
+    // `rpc:17`: the re-issue sends one request more before it than the stage-1 session (the
+    // engine releases the pair `on` left held, `hbs_engine.md` 16.10).
     let faults = script_lines(PEER_FAULTS);
-    let safe = renumbered(&faults[line_of(&faults, "< ", 16)], 16, 4);
+    let safe = renumbered(&faults[line_of(&faults, "< ", 17)], 17, 4);
     let reply =
         hbs_rpc::Message::parse(safe.trim_end().strip_prefix("< ").unwrap().as_bytes()).unwrap();
     let raw = reply.field("result").unwrap().get().to_owned();

@@ -3,31 +3,22 @@
 
 use std::path::PathBuf;
 
-use hbs_catalog::RegistryError;
 use hbs_cli::CliError;
 use hbs_engine::EngineError;
 use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
-use hbs_schema::{TypeId, TypeName};
+use hbs_schema::{Name, TypeName};
 use hbs_text::TextError;
 use hbs_wire::WireError;
-
-fn supply() -> TypeId {
-    TypeId {
-        name: match TypeName::new("supply") {
-            Some(name) => name,
-            None => panic!("`supply` is a type name"),
-        },
-        major: 1,
-    }
-}
 
 #[test]
 fn errors_before_a_record_exists_exit_with_2() {
     let path = PathBuf::from(r"tests\pass.hbt");
     let errors = [
-        CliError::TestCount { count: 2 },
+        // From S2-N16b on `run` takes several test files: `TestCount` is a request without one
+        // (`hbs_cli.md` 20.3, 20.4 A0).
+        CliError::TestCount { count: 0 },
         CliError::NotUnicode { path: path.clone() },
         CliError::OutPath {
             path: PathBuf::from("기록"),
@@ -49,9 +40,9 @@ fn errors_before_a_record_exists_exit_with_2() {
             error: TomlError::InvalidUtf8 { valid_up_to: 0 },
         },
         CliError::Decode { path: path.clone() },
-        CliError::Registry(RegistryError::DuplicateType(supply())),
-        // Contract 50 (`hbs_cli.md` 20.9): load errors and the stage stub, before any run
-        // folder.
+        // Contract 50 (`hbs_cli.md` 20.9): load errors, before any run folder. The stage stub of
+        // the selection and the registry error of the stage-1 load path (`Registry`) went with
+        // them in S2-N16b (the stage-end gate forbids the stub's name in a source file).
         CliError::AbsolutePath {
             path: PathBuf::new(),
             detail: "cannot make an empty path absolute".to_owned(),
@@ -69,11 +60,20 @@ fn errors_before_a_record_exists_exit_with_2() {
             read: 2,
         }),
         CliError::TooManyTypes { count: 33 },
+        // A role of the profile no `uses` line names, whose type the registry does not give or
+        // gives in two majors (S2-C decisions 51 C3): load errors, before any run folder.
+        CliError::RoleTypeMissing {
+            role: Name::new("spare").unwrap(),
+            type_name: TypeName::new("nosuch").unwrap(),
+        },
+        CliError::RoleTypeAmbiguous {
+            role: Name::new("spare").unwrap(),
+            type_name: TypeName::new("beta.y").unwrap(),
+        },
         // The units input of A11 that could not be written (the fix round of S2-C3).
         CliError::Units(WireError::Unencodable {
             detail: "a unit factor".to_owned(),
         }),
-        CliError::NotInThisStage { what: "check" },
     ];
     for error in errors {
         assert_eq!(error.exit_code(), ExitCode::Errored, "{error:?}");
