@@ -289,3 +289,5 @@ S2-G11 continued (`83b482b`, gate PASS; seven mutations caught): the three earli
 ## 33. S2-GD (stage-end G tidy) accepted (2026-11-21)
 
 S2-GD (`257eb18`, gate PASS): the `NotInThisStage` word of `hbstudio/tests/start/mod.rs` is gone, the reasonless `allow(dead_code)` of `hbs_view_explorer/tests/support` removed, a procedure-file failure reads `DUT 절차 파일을 읽지 못함` beside the chain's `DUT 프로필을 읽지 못함` (a [출발점] text in `hbs_view_source.md` 9.9, onto the owner's screen checklist 1), `ProcedureProblem`'s trait tests added, the stale `hbs_workspace.md` and test text fixed; mutations caught. `ProfileProblem::Findings` keeps `DUT 프로필을 읽지 못함` (the owner sees it with the checklist). The remaining four `NotInThisStage` words are S2-D3's.
+
+S2-GD's intake core gate failed only because main's new demo-pack scan (S2-T, `df7c2fc`) ran against S2-GD's tree, which branched at `1b1b651` before S2-T fixed the `hbs_plan/src/node.rs` comment (a file outside S2-GD's scope). The lead merged without that stale-tree core gate and took the full gate on the merged tree as the acceptance. The same applies to S2-D3 (same base).
