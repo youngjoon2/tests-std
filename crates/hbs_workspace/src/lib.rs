@@ -14,8 +14,15 @@
 //! (`hbs_workspace.md` 27.14 onward). Package S2-G3b wrote their bodies and, as its contract
 //! change, the places of the app passed on from `hbs_files` ([`app_places`]), the making of an
 //! app folder by its writer and the second cause of a settings write (27.27).
+//!
+//! Contract 27 row b adds the registry supply ([`Registries`]) and the analysis of open
+//! documents ([`Analysis`]): tokens, outline, findings by check layer with their fixes, the
+//! completion of contract 25, and the derived plan, each keyed by what it was made from, with
+//! the pure function [`freshness`] (`hbs_workspace.md` 27.28 onward).
 
+mod analysis;
 mod change;
+mod completion;
 mod context;
 mod disk;
 mod documents;
@@ -25,6 +32,7 @@ mod ids;
 mod index;
 mod navigator;
 mod project;
+mod registry;
 mod scan;
 mod settings;
 mod snapshot;
@@ -35,7 +43,14 @@ mod version;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+pub use analysis::{
+    ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
+    CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
+    LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProfileProblem, SourceToken, TokenClass,
+    TomlTokenClass, freshness,
+};
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
+pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
 pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
 pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
 pub use errors::{
@@ -47,14 +62,30 @@ pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
 /// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file
 /// (`ProjectSnapshot::kind`), the excerpt of a broken settings file (`BrokenFile::excerpt`)
 /// and the refusal of a range patch (`WriteRefusal::Patch`), contract 27 row a2; the known
-/// folder a failed call asked for (`FolderError::Unavailable`), package S2-G3b.
-pub use hbs_files::{Excerpt, FileKind, KnownFolder, PatchError};
+/// folder a failed call asked for (`FolderError::Unavailable`), package S2-G3b. Contract 27 row
+/// b: the parser's refusal of a TOML document (`DocumentAnalysis::not_toml`,
+/// `ProjectFileProblem::NotToml`), why a profile chain or the project could not be read
+/// (`ProfileProblem::Chain` with its `InputError`, `ProjectFileState::SearchFailed`), and the
+/// one excerpt rule, so
+/// that a view can show the excerpt of a finding of `FileFindings` (`hbs_files.md` 16).
+pub use hbs_files::{
+    ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
+    TomlError, excerpt,
+};
+/// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name
+/// them (contract 27 row b): the kind of a completion candidate and the one bound of a
+/// completion list, which is contract 25's (no second bound here).
+pub use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
 pub use ids::{CreateRequest, DocumentId, OpenRequest};
 pub use navigator::{NavRequest, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, ViewTag};
 pub use project::{
     EntryIssue, EntryKind, FileIndex, FileListItem, Project, ProjectEntry, ProjectError,
     ProjectEvent, ProjectSnapshot, ProjectState, ScanLimits, ScanState, SnapshotError, Tags,
     TestEntry, TestKey,
+};
+pub use registry::{
+    FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,
+    RegistryEvent, RegistryReady, RegistryState,
 };
 pub use settings::{
     BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, PathReason, PathUse, SETTING_KEYS,

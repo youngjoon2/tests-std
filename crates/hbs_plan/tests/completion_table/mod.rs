@@ -3,14 +3,17 @@
 //! in its text, the candidates are in the categories of design 5, and each candidate names
 //! what the staged std pack, the demo pack and the profile `ecu_a` declare, in their declared
 //! order. The table is the reference of the wave package: nothing here calls `complete`.
+//! Contract 27 row b: the line-head keywords against the catalogue's table and the places of
+//! `hbs_script.md` 19.1, and the `$name`s after the `$dut.` values.
 
 use hbs_bench::DutValue;
 use hbs_bench::fixtures::dut_ecu_a;
 use hbs_catalog::fixtures::{demo_spin_up, registry_demo, std_relay_v1, std_supply_v1};
-use hbs_catalog::{CommandKind, DeviceType, ReadingClass};
+use hbs_catalog::{CommandKind, DeviceType, KEYWORD_ENTRIES, ReadingClass, keyword_entry};
 use hbs_plan::fixtures::{CaseProfile, CaseRegistry, CompletionCase, completion_cases};
-use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
+use hbs_plan::{COMPLETION_ITEMS_MAX, Candidate, CandidateKind};
 use hbs_schema::{Dimension, UnitTable, ValueType};
+use hbs_script::Keyword;
 
 #[test]
 fn every_caret_and_patch_lies_in_its_text() {
@@ -319,4 +322,159 @@ fn the_case_past_the_bound_keeps_the_first_roles_and_counts_the_others() {
         roles[..COMPLETION_ITEMS_MAX]
     );
     assert_eq!(case.expected.omitted, roles.len() - COMPLETION_ITEMS_MAX);
+}
+
+/// Where a label stands in the catalogue's keyword table (`hbs_catalog.md` 25), the order of
+/// design 6.2; `None` for a label that is no keyword.
+fn keyword_place(label: &str) -> Option<usize> {
+    KEYWORD_ENTRIES
+        .iter()
+        .position(|entry| entry.keyword.as_str() == label)
+}
+
+/// Contract 27 row b: at a line head the keywords come first, in the order of design 6.2, each
+/// with the help of its catalogue entry, and then the roles.
+#[test]
+fn the_keywords_of_a_line_head_come_first_in_their_order_with_their_help() {
+    for name in [
+        "keywords_and_roles_at_a_line_head",
+        "keywords_with_a_prefix",
+        "keywords_of_the_file_depth",
+        "keywords_in_a_window",
+    ] {
+        let case = case_named(name);
+        let candidates = &case.expected.candidates;
+        let keywords: Vec<&Candidate> = candidates
+            .iter()
+            .take_while(|candidate| candidate.kind == CandidateKind::Keyword)
+            .collect();
+        assert!(!keywords.is_empty(), "{name}");
+        assert!(
+            candidates[keywords.len()..]
+                .iter()
+                .all(|candidate| candidate.kind == CandidateKind::Role),
+            "{name}: only roles after the keywords"
+        );
+        let places: Vec<usize> = keywords
+            .iter()
+            .map(|candidate| {
+                keyword_place(&candidate.label)
+                    .unwrap_or_else(|| panic!("{name}: {} is no keyword", candidate.label))
+            })
+            .collect();
+        assert!(
+            places.windows(2).all(|pair| pair[0] < pair[1]),
+            "{name}: {places:?}"
+        );
+        for candidate in &keywords {
+            let entry = KEYWORD_ENTRIES
+                .iter()
+                .find(|entry| entry.keyword.as_str() == candidate.label)
+                .unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(
+                candidate.help.as_deref(),
+                Some(keyword_entry(entry.keyword).help)
+            );
+        }
+    }
+}
+
+/// The keywords each place takes are the lines `hbs_script.md` 19.1 lets stand there, without
+/// those 19.3 refuses at the place alone: a test takes its header lines, `setup`, `teardown`
+/// and its body lines but not `always` and `never` outside a window; the file's depth takes
+/// its seven lines; a window takes four. Only a place that takes a command line offers roles.
+#[test]
+fn each_place_offers_the_keywords_its_lines_may_be() {
+    let test: Vec<String> = labels("keywords_and_roles_at_a_line_head");
+    for absent in [
+        "hbt", "uses", "import", "group", "param", "test", "always", "never", "in",
+    ] {
+        assert!(!test.iter().any(|label| label == absent), "{absent}");
+    }
+    for present in [
+        "about", "id", "tags", "duts", "needs", "on", "watch", "setup", "teardown",
+    ] {
+        assert!(test.iter().any(|label| label == present), "{present}");
+    }
+    assert_eq!(test.last().map(String::as_str), Some("main"));
+    let typed = labels("keywords_with_a_prefix");
+    assert!(typed.iter().all(|label| label.starts_with('s')));
+    assert_eq!(
+        typed,
+        test.iter()
+            .filter(|label| label.starts_with('s'))
+            .cloned()
+            .collect::<Vec<String>>()
+    );
+    assert_eq!(labels("keywords_of_the_file_depth"), ["test", "teardown"]);
+    assert_eq!(
+        labels("keywords_in_a_window"),
+        [
+            Keyword::Expect,
+            Keyword::Always,
+            Keyword::Never,
+            Keyword::Let
+        ]
+        .map(|keyword| keyword.as_str().to_owned())
+    );
+}
+
+/// Contract 27 row b: after the `$dut.` values come the `$name`s in scope whose type fits, in
+/// the order of their lines: a group's value parameters (not its role parameters), the `let`s
+/// above the line and the loop variables around it.
+#[test]
+fn the_names_come_after_the_profile_values_and_fit_the_place() {
+    let group = case_named("references_in_a_group");
+    let kinds: Vec<CandidateKind> = group
+        .expected
+        .candidates
+        .iter()
+        .map(|candidate| candidate.kind)
+        .collect();
+    let first_name = kinds
+        .iter()
+        .position(|kind| *kind == CandidateKind::Reference)
+        .unwrap_or_else(|| panic!("a name is offered"));
+    assert!(
+        kinds[..first_name]
+            .iter()
+            .all(|kind| *kind == CandidateKind::DutValue)
+    );
+    assert!(
+        kinds[first_name..]
+            .iter()
+            .all(|kind| *kind == CandidateKind::Reference)
+    );
+    // `level` is a voltage parameter; `psu` is a role parameter and no value.
+    assert!(group.text.contains("param level voltage"));
+    assert!(group.text.contains("param psu supply"));
+    assert_eq!(
+        group.expected.candidates[first_name..]
+            .iter()
+            .map(|candidate| candidate.label.as_str())
+            .collect::<Vec<&str>>(),
+        ["$level"]
+    );
+    // In the test: `v` reads `main.voltage`, `level` loops over voltages, `i` reads
+    // `main.current`, which does not fit the voltage of `set`.
+    let supply = std_supply_v1();
+    let field_type = |reading: &str| {
+        supply
+            .reading(&hbs_schema::fixtures::name(reading))
+            .and_then(|reading| reading.fields.first())
+            .map(|field| field.value_type.clone())
+    };
+    assert_eq!(
+        field_type("voltage"),
+        Some(ValueType::Quantity(Dimension::Voltage))
+    );
+    assert_eq!(
+        field_type("current"),
+        Some(ValueType::Quantity(Dimension::Current))
+    );
+    let test = case_named("references_in_a_test");
+    assert!(test.text.contains("let v = main.voltage"));
+    assert!(test.text.contains("for each level in 11 V, 12 V"));
+    assert!(test.text.contains("let i = main.current"));
+    assert_eq!(labels("references_in_a_test"), ["$v", "$level"]);
 }

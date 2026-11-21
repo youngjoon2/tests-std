@@ -5,10 +5,11 @@
 //! `compile_fail` examples on the two types.
 //!
 //! `contract27` holds the same for the surface of contract 27 row a and the probes of S2-CG
-//! plan 9 (checks 2, 6, 9 and 10), `contract27a2` for row a2.
+//! plan 9 (checks 2, 6, 9 and 10), `contract27a2` for row a2, `contract27b` for row b.
 
 mod contract27;
 mod contract27a2;
+mod contract27b;
 
 use std::fmt::Debug;
 use std::hash::Hash;

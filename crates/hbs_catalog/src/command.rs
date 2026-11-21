@@ -2,7 +2,7 @@
 //! type generates.
 
 use hbs_schema::{Diagnostic, EffectClass, Name, Nanos, Origin, TypeId, TypeName, Unit, ValueType};
-use hbs_script::Node;
+use hbs_script::{Keyword, Node};
 use hbs_text::TextDocument;
 
 use crate::model::{DeviceType, EffectDecl, Param, Reading, ReadingClass, Timing, Verb};
@@ -35,8 +35,8 @@ impl CommandId {
     }
 }
 
-/// The kind of a command (design 5). Engine keywords and code commands are not in this
-/// contract (`hbs_catalog.md` 23.9).
+/// The kind of a command (design 5). Code commands are not in this contract
+/// (`hbs_catalog.md` 23.9).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandKind {
@@ -48,6 +48,10 @@ pub enum CommandKind {
     },
     /// A group: lines of the script language with parameters.
     Group,
+    /// An engine keyword of the script language (contract 27 row b, `hbs_catalog.md` 25). Its
+    /// title and help are the constant table [`crate::KEYWORD_ENTRIES`]; the registry holds
+    /// no command of this kind.
+    Keyword(Keyword),
 }
 
 /// Where a command comes from.

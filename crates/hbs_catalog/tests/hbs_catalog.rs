@@ -9,7 +9,8 @@
 //! case for every table, reference and kind, and the rules the std types satisfy. Contract 26:
 //! the member commands, the registry of packs and its lookups, `build` from parts step by
 //! step, the group commands, the search table, the strength order and the search properties,
-//! the pin lookups, and the hand-made registry values and parts. Contract 30: the demo pack's
+//! the pin lookups, and the hand-made registry values and parts. Contract 27 row b: the
+//! engine keywords as catalogue entries against their table and design 6.2. Contract 30: the demo pack's
 //! type file, its digest file, its group command, its unit table and the registry of the demo
 //! project.
 //!
@@ -39,6 +40,8 @@ mod device_type;
 mod diagnostics;
 #[cfg(feature = "fixtures")]
 mod forms;
+#[cfg(feature = "fixtures")]
+mod keywords;
 #[cfg(feature = "fixtures")]
 mod kind;
 #[cfg(feature = "fixtures")]

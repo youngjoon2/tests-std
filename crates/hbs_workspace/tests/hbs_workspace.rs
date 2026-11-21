@@ -7,13 +7,18 @@
 //! - `support`, `surface`, `fixture`: the means, one test per working function and constant,
 //!   one test per fixture property; `surface/contract27` and `fixture/contract27.rs` for
 //!   contract 27 row a, with the probes of S2-CG plan 9 (checks 2, 6, 9 and 10);
-//!   `surface/contract27a2` and `fixture/contract27a2.rs` for row a2.
+//!   `surface/contract27a2` and `fixture/contract27a2.rs` for row a2, `surface/contract27b`
+//!   and `fixture/contract27b.rs` for row b.
 //! - `documents`: the documents service of contract 45 (package S1-G3).
 //! - `documents2`, `project`, `settings`, `ui_state`, `navigate`: part 1 of contract 27, the
 //!   behaviour package S2-G3 wrote.
 //! - `index`, `settings_write`, `lines`: part 1b of contract 27, the behaviour package S2-G3b
 //!   wrote; `places`: the places of the app and the app folders made by their writers, the
 //!   contract change of that package (`hbs_workspace.md` 27.27).
+//! - `registry`, `analysis`: part 2 of contract 27 (row b), the behaviour package S2-G8 writes
+//!   (`hbs_workspace.md` 27.36); until then each holds the one test that sees its stage stub.
+//! - `derived`: part 3 of contract 27, the behaviour package S2-G11 writes (27.36); empty until
+//!   then.
 //!
 //! A wave package writes only the part modules of its contract.
 
@@ -22,6 +27,10 @@ compile_error!(
     "the hbs_workspace tests use hbs_workspace::fixtures: run cargo with --all-features"
 );
 
+#[cfg(feature = "fixtures")]
+mod analysis;
+#[cfg(feature = "fixtures")]
+mod derived;
 #[cfg(feature = "fixtures")]
 mod documents;
 #[cfg(feature = "fixtures")]
@@ -38,6 +47,8 @@ mod navigate;
 mod places;
 #[cfg(feature = "fixtures")]
 mod project;
+#[cfg(feature = "fixtures")]
+mod registry;
 #[cfg(feature = "fixtures")]
 mod settings;
 #[cfg(feature = "fixtures")]

@@ -4,10 +4,11 @@
 //! independent of the crate; they check the hand-written values, they do not make them.
 //!
 //! `contract27` holds the same for the fixtures of contract 27 row a, `contract27a2` for row
-//! a2.
+//! a2, `contract27b` for row b.
 
 mod contract27;
 mod contract27a2;
+mod contract27b;
 
 use std::collections::HashSet;
 use std::path::{Component, Path};

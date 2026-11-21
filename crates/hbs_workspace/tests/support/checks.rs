@@ -15,7 +15,8 @@ use hbs_workspace::fixtures::{
 };
 
 use super::{
-    Scratch, app_folders, file_names, hold_target_open, remove_target_folder, write_project,
+    Scratch, Services, app_folders, demo_project, example_project, file_names, files_under,
+    hold_target_open, product_place, remove_target_folder, write_project,
 };
 
 /// The outcome of a read, as a comparable value.
@@ -213,5 +214,89 @@ fn app_folders_are_two_empty_scratch_folders() {
         assert!(folder.starts_with(scratch.root()));
         assert!(file_names(folder).is_empty());
     }
+    scratch.finish();
+}
+
+/// Contract 27 row b: the files under a folder are listed with `/`, sorted, with their bytes.
+#[test]
+fn the_files_under_a_folder_are_listed_with_their_bytes() {
+    let scratch = Scratch::new("files-under");
+    scratch.write(&["b", "c.txt"], b"c");
+    scratch.write(&["a.txt"], b"a");
+    scratch.write(&["b", "d", "e.txt"], b"e");
+    assert_eq!(
+        files_under(scratch.root()),
+        [
+            ("a.txt".to_owned(), b"a".to_vec()),
+            ("b/c.txt".to_owned(), b"c".to_vec()),
+            ("b/d/e.txt".to_owned(), b"e".to_vec()),
+        ]
+    );
+    scratch.finish();
+}
+
+/// Contract 27 row b: a copy of each N-lane folder holds the same files with the same bytes,
+/// the project packs under `.hbstudio` included.
+#[test]
+fn a_copy_of_an_n_lane_folder_holds_its_files_with_their_bytes() {
+    let scratch = Scratch::new("n-lane-copy");
+    let example = example_project(&scratch);
+    let files = files_under(&example);
+    assert_eq!(files, files_under(&hbs_files::fixtures::example_project()));
+    for listed in [
+        "hbstudio.toml",
+        "tests/boot.hbt",
+        "commands/power.hbt",
+        "duts/ecu_a.dut.toml",
+        ".hbstudio/packs/acme.relay8/pack.toml",
+    ] {
+        assert!(files.iter().any(|(path, _)| path == listed), "{listed}");
+    }
+    let demo = demo_project(&scratch);
+    assert_eq!(
+        files_under(&demo),
+        files_under(&hbs_files::fixtures::demo_project())
+    );
+    let packs = product_place(&scratch);
+    let pack_files = files_under(&packs);
+    assert_eq!(
+        pack_files,
+        files_under(&hbs_files::fixtures::product_place())
+    );
+    assert!(pack_files.iter().any(|(path, _)| path == "std/pack.toml"));
+    assert_eq!(
+        [example, demo, packs].map(|copy| copy.starts_with(scratch.root())),
+        [true; 3]
+    );
+    scratch.finish();
+}
+
+/// Contract 27 row b: the five services of an analysis are built over a product place; the
+/// project has no folder and the context nothing chosen.
+#[gpui::test]
+fn the_services_of_an_analysis_are_built_over_a_product_place(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("services");
+    let packs = product_place(&scratch);
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    assert_eq!(
+        *services.project.read_with(cx, |project, _| project.state()),
+        hbs_workspace::ProjectState::NoFolder
+    );
+    assert_eq!(
+        services
+            .context
+            .read_with(cx, |context, _| context.snapshot().generation),
+        0
+    );
+    assert_eq!(
+        services
+            .documents
+            .read_with(cx, |documents, _| documents.ids()),
+        Vec::new()
+    );
+    // The registry supply and the analysis are the subjects of the modules `registry` and
+    // `analysis`; here they only have to be built.
+    let _built = (&services.registries, &services.analysis);
     scratch.finish();
 }
