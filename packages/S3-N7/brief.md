@@ -126,3 +126,5 @@
 ## 주도 세션의 결정 (띄우기 전, 앞의 글보다 앞선다)
 
 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 15절. 자기 크레이트의 설명 문서(`docs/interfaces/hbs_debug.md`)를 범위에 가진다. 고칠 수 있는 것은 셋뿐이다: 본문을 채워 거짓이 된 표지·단계 상태의 문장, 계약이 자리를 남긴 곳에서 이 꾸러미가 정한 읽기, 시험 목록. 계약의 규칙은 바꾸지 않는다. base에 S3-C4p가 있다(회차가 큰 손 계획).
+
+**판정 16절(띄우기 전).** 열린 중단점 줄: `repeat`·`for each` 줄은 안의 첫 자리 노드로 옮긴다(`Moved`), `watch` 줄과 자리 노드가 없는 블록 머리는 걸 수 없음이고 새 이유 철자를 둔다, 인자 줄과 `in` 줄은 `not-in-plan` 그대로다. 새 이유 철자와 옮김의 규칙은 `hbs_debug.md`의 넓힘으로 이 꾸러미가 쓴다("계획의 글자보다 더 정한 것"). `setup`·`teardown` 머리는 부르는 쪽의 `BlockHead`로 받는다. 시험의 줄 id는 계획의 `SourceMap`이나 같은 글로 지은 `hbs_text::fixtures::document_lf`에서 얻는다(`hbs_script::fixtures`에는 닿지 않는다). `tests/document/`는 본문 뒤에도 남는다. 11절의 작은 읽기 1~21은 받았다.
