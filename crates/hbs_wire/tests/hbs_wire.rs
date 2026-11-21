@@ -13,7 +13,8 @@
 //! reference records with their typed forms (row j1), each read and written back by the codec;
 //! the nine stage-1 scenarios re-issued under the stage-2 loader and pack (`a_<id>`, row j3)
 //! against the stage-1 references, and the digest file `fixtures/s2/digests/runs.txt` against
-//! every record and session that cites it.
+//! every record and session that cites it. Last, the host's reading of a `device.event` with
+//! each item's text as received (package S2-RF-N).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -26,6 +27,7 @@ mod lines;
 mod masks;
 mod pin;
 mod reading;
+mod received_events;
 mod record_answers;
 mod records;
 mod reissues;

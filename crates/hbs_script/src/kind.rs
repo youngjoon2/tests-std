@@ -162,6 +162,13 @@ impl ScriptKind {
     /// The sentence a person reads. It is not part of the contract, but for the lines of design
     /// 6.9 that `fixtures/s2/errors/boot.messages` fixes (`tab-in-line`, `orphan-indent`, and
     /// `window-not-attached` as [`window_not_attached`] says it; S2-C decisions 31 item 3).
+    ///
+    /// Every kind has one sentence. That of `window-not-attached` names the line above the
+    /// window, so it is not here: [`window_not_attached`] builds it, and the parser makes that
+    /// kind through it alone (`Finding::NotAttached`). The match is exhaustive so that a kind
+    /// added to the table gets its sentence here; its arm for `window-not-attached` is a
+    /// broken invariant of the parser (ER-5), not a second sentence (the stage-wide review's
+    /// arch-8).
     fn message(self) -> &'static str {
         match self {
             ScriptKind::VersionUnknown => "이 판이 모르는 HBT 판 번호다. 아는 판은 1이다",
@@ -187,11 +194,10 @@ impl ScriptKind {
             ScriptKind::UnitOnRadix => "`0x`나 `0b`로 쓴 수에는 단위를 붙이지 않는다",
             ScriptKind::EscapeInvalid => "글의 탈출이 형식에 없다",
             ScriptKind::ThenReserved => "`then`은 순서 있는 기대를 위해 예약된 낱말이다",
-            // The kind alone, without the line above. The parser's finding names that line
-            // ([`window_not_attached`]), as design 6.9's line does.
-            ScriptKind::WindowNotAttached => {
-                "이 `within`은 윗줄이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. 윗줄에서 세려면 한 단계 들여 써라. (빠른 수정)"
-            }
+            // Its one sentence names the line above: `window_not_attached` builds it.
+            ScriptKind::WindowNotAttached => unreachable!(
+                "window-not-attached is made by window_not_attached, whose sentence names the line above"
+            ),
             ScriptKind::NeverNeedsWindow => "`never`는 창 안에만 쓴다",
             ScriptKind::HoldNeedsWindow => "`for`로 머무름을 보는 `expect`는 창 안에만 쓴다",
             ScriptKind::HoldNotAllowed => "`always`와 `never`에는 `for`를 쓰지 않는다",
@@ -203,7 +209,8 @@ impl ScriptKind {
     }
 }
 
-/// A finding of this crate. It carries no data.
+/// A finding of this crate of any kind but `window-not-attached` ([`window_not_attached`]). It
+/// carries no data.
 pub(crate) fn diagnostic(kind: ScriptKind, range: ByteRange) -> Diagnostic {
     Diagnostic {
         severity: kind.severity(),
@@ -239,7 +246,7 @@ mod tests {
     use hbs_schema::{DiagnosticData, Layer, Severity};
     use hbs_text::ByteRange;
 
-    use super::{ScriptKind, diagnostic};
+    use super::{ScriptKind, diagnostic, window_not_attached};
 
     const SYNTAX: Layer = Layer::Syntax;
     const STRUCTURE: Layer = Layer::Structure;
@@ -328,7 +335,10 @@ mod tests {
         for (kind, name, layer, severity) in TABLE {
             assert_eq!(kind.as_str(), name);
             assert_eq!((kind.layer(), kind.severity()), (layer, severity), "{name}");
-            let found = diagnostic(kind, range);
+            let found = match kind {
+                ScriptKind::WindowNotAttached => window_not_attached(range, "ign.close"),
+                _ => diagnostic(kind, range),
+            };
             assert_eq!(
                 (found.layer, found.severity, found.kind.0, found.range),
                 (layer, severity, name, range),
@@ -336,6 +346,19 @@ mod tests {
             );
             assert!(matches!(found.data, DiagnosticData::None), "{name}");
         }
+    }
+
+    /// `window-not-attached` has one sentence, the one that names the line above the window
+    /// (design 6.9, `boot.messages`): no sentence without that line stands in for it. Catches a
+    /// second sentence of the kind, without the line above, coming back into `message`
+    /// (the stage-wide review's arch-8).
+    #[test]
+    #[should_panic(expected = "window-not-attached is made by window_not_attached")]
+    fn window_not_attached_has_no_sentence_without_the_line_above() {
+        let _ = diagnostic(
+            ScriptKind::WindowNotAttached,
+            ByteRange { start: 0, end: 1 },
+        );
     }
 
     /// The order of two findings that start at the same byte is the order of the table.

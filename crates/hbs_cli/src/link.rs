@@ -578,6 +578,14 @@ impl Link {
         self.connection.termination()
     }
 
+    /// The host's limit for one reply from now on: a test gives the one stall it is about a
+    /// limit that has passed, and every step before it a generous one it does not reach, so no
+    /// step waits on real time (TS-14; the stage-wide review's tests-5).
+    #[cfg(test)]
+    pub(crate) fn limit_replies(&mut self, sim_reply: Duration) {
+        self.sim_reply = sim_reply;
+    }
+
     /// The answer of `started`, for a test of a session without subscriptions: a stream
     /// message is taken and goes nowhere.
     #[cfg(test)]

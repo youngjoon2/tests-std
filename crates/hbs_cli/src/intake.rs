@@ -15,20 +15,20 @@
 //!   before the engine runs or after it completed, where the messages that fail a check are
 //!   counted by it ([`Unserved`], 21.9 item 5).
 //!
-//! The wire's member names are `hbs_wire`'s (design 11 rule 5). One name is written here: the
-//! member of a `device.event` that holds its items, whose paths 21.3 item 5 names (`items.`)
-//! and whose elements a raw item is the text of (item 4). `hbs_wire` gives the items typed
-//! only, so their texts as received are taken from the message's own `params` (see
-//! [`raw_items`]).
+//! The wire's member names are `hbs_wire`'s (design 11 rule 5), none is written here: the text
+//! of each item as received, and which unknown members are an item's and which the message's
+//! (21.3 items 4 and 5), are what `hbs_wire::device::event_from_wire` gives (`hbs_wire.md` 23,
+//! the stage-wide review's arch-1).
 
 use hbs_catalog::Reading;
 use hbs_engine::{ItemIn, StreamBatch, StreamItem};
 use hbs_record::{LineThrough, StreamRef};
-use hbs_rpc::{Id, Intake, Message, MessageKind, RawValue, object_fields};
+use hbs_rpc::{Id, Intake, Message, MessageKind, RawValue};
 use hbs_schema::{ClockName, Nanos, UnitTable};
 use hbs_wire::Known;
 use hbs_wire::device::{
-    Body, Direction, Event, EventItem, Log, MessageClass, Method, data_from_wire,
+    Body, Direction, EventItem, Log, MessageClass, Method, ReceivedEvent, data_from_wire,
+    event_from_wire,
 };
 
 use crate::limits::{STREAM_BUDGET, STREAM_CREDIT};
@@ -37,10 +37,6 @@ use crate::why::Why;
 /// The envelope member of a request's or a notification's body (JSON-RPC 2.0, `hbs_rpc`'s
 /// vocabulary).
 const PARAMS: &str = "params";
-
-/// The member of a `device.event` that holds its items: the paths of its members this version
-/// does not know start with it and a dot (`hbs_cli.md` 21.3 item 5, `hbs_wire.md` 5).
-const ITEMS: &str = "items";
 
 /// The receive classification of a device connection (`hbs_cli.md` 21.3, "받는 분류"; it
 /// replaces the stage-1 table of 6.4). A notification of the adapter whose method's class is
@@ -264,45 +260,30 @@ impl Subscriptions {
             Err(unpassed) => return Taken::Lost(unpassed.why()),
         };
         let raw = params.get().to_owned();
-        let Some(texts) = raw_items(params).filter(|texts| texts.len() == event.value.items.len())
-        else {
-            return Taken::Lost(Why::NotUnderstood(raw));
-        };
-        let row = match self.credited_row(&event.value.subscription) {
+        let row = match self.credited_row(&event.subscription) {
             Ok(row) => row,
             Err(unpassed) => return Taken::Lost(unpassed.why()),
         };
         row.credit -= 1;
-        // A member this version does not know at message level: nothing of the message is
+        // A member this version does not know outside the items: nothing of the message is
         // understood, not even its watermark (21.3 item 5).
-        let foreign = event
-            .unknown_fields
-            .iter()
-            .any(|path| !path.starts_with(&format!("{ITEMS}.")));
+        let foreign = !event.unknown_fields.is_empty();
         let items: Vec<ItemIn> = event
-            .value
             .items
             .iter()
-            .zip(&texts)
-            .enumerate()
-            .map(|(index, (item, text))| {
-                let prefix = format!("{ITEMS}.{index}.");
-                let own_unknown = event
-                    .unknown_fields
-                    .iter()
-                    .any(|path| path.starts_with(&prefix));
-                let taken = if foreign || own_unknown {
+            .map(|received| {
+                let taken = if foreign || !received.unknown_fields.is_empty() {
                     None
                 } else {
-                    understood(item, row.reading.as_ref(), units)
+                    understood(&received.item, row.reading.as_ref(), units)
                 };
                 match taken {
                     Some(item) => ItemIn::Understood(item),
-                    None => ItemIn::Raw((*text).to_owned()),
+                    None => ItemIn::Raw(received.text.get().to_owned()),
                 }
             })
             .collect();
-        let through = event.value.through.as_ref().map(|through| {
+        let through = event.through.as_ref().map(|through| {
             let ns = Nanos(through.ns);
             match &through.clock {
                 Known::Known(clock) if !foreign => LineThrough::Understood { ns, clock: *clock },
@@ -327,10 +308,10 @@ impl Subscriptions {
                 .max(),
         };
         Taken::Message {
-            subscription: event.value.subscription,
+            subscription: event.subscription,
             stream: row.stream,
             batch: StreamBatch {
-                seq: event.value.seq,
+                seq: event.seq,
                 items,
                 through,
             },
@@ -345,20 +326,21 @@ impl Subscriptions {
     /// pass gets nothing: the check it failed is returned.
     pub(crate) fn passed(&mut self, message: &Message) -> Result<String, Unpassed> {
         let (event, _) = decoded(message)?;
-        let row = self.credited_row(&event.value.subscription)?;
+        let row = self.credited_row(&event.subscription)?;
         row.credit -= 1;
         Ok(row.id.clone())
     }
 }
 
-/// Step 1: the message's `params` read as `hbs_wire::device::Event`, and the params as received.
-/// A message that does not read is lost, with the text of its `params` (of the whole message
-/// when it has none).
-fn decoded(message: &Message) -> Result<(hbs_wire::Received<Event>, &RawValue), Unpassed> {
+/// Step 1: the message's `params` read by `hbs_wire::device::event_from_wire` (the rules of
+/// `hbs_wire::device::Event`, each item with its text as received), and the params as
+/// received. A message that does not read is lost, with the text of its `params` (of the whole
+/// message when it has none).
+fn decoded(message: &Message) -> Result<(ReceivedEvent, &RawValue), Unpassed> {
     let Some(params) = message.field(PARAMS) else {
         return Err(Unpassed::Unread(message.raw().to_owned()));
     };
-    Event::decode(params)
+    event_from_wire(params)
         .map(|event| (event, params))
         .map_err(|_| Unpassed::Unread(params.get().to_owned()))
 }
@@ -412,63 +394,6 @@ fn understood(
     })
 }
 
-/// The texts of the items of a `device.event` as they stand in its received `params`, in their
-/// order: what a raw item keeps (`hbs_cli.md` 21.3 item 4, "그 항목의 JSON 글 그대로"). `None`
-/// when the member is not an array of the message (the caller has read the message as an
-/// `Event`, so that does not happen).
-fn raw_items(params: &RawValue) -> Option<Vec<&str>> {
-    let members = object_fields(params).ok()?;
-    let items = members.get(ITEMS)?;
-    elements(items.get())
-}
-
-/// JSON's white space.
-fn white(character: char) -> bool {
-    matches!(character, ' ' | '\t' | '\n' | '\r')
-}
-
-/// The texts of the elements of the JSON array `array`, each as it stands there without the
-/// white space around it. `array` is JSON already read (`RawValue`), so it is well formed: the
-/// split only follows strings (with their escapes) and nesting. `None` when it is no array.
-fn elements(array: &str) -> Option<Vec<&str>> {
-    let inner = array
-        .trim_matches(white)
-        .strip_prefix('[')?
-        .strip_suffix(']')?;
-    let mut found = Vec::new();
-    let mut depth = 0usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    let mut start = 0;
-    for (at, byte) in inner.bytes().enumerate() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                in_string = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => in_string = true,
-            b'[' | b'{' => depth += 1,
-            b']' | b'}' => depth = depth.checked_sub(1)?,
-            b',' if depth == 0 => {
-                found.push(inner.get(start..at)?.trim_matches(white));
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    let last = inner.get(start..)?.trim_matches(white);
-    if !last.is_empty() || !found.is_empty() {
-        found.push(last);
-    }
-    Some(found)
-}
-
 #[cfg(test)]
 mod tests {
     //! The intake of `hbs_cli.md` 21.3 without a process: the lines are those of the reference
@@ -483,8 +408,9 @@ mod tests {
     //! clock, an origin above the declared one, a value that does not fit, a field missing or
     //! more, taken as understood, or a raw item not as received; a message-level unknown
     //! member or an unknown clock whose watermark is handed over as understood, or not kept;
-    //! the instant of the message taken from another clock or another bound; and the split of
-    //! an array that cuts a string or a nested value.
+    //! and the instant of the message taken from another clock or another bound. The texts of
+    //! the items and which unknown members are an item's are `hbs_wire`'s (its
+    //! `tests/received_events`); the raw items here are held against `stream_faults_raw.lines`.
 
     use hbs_catalog::{DeviceType, Reading, decode_type};
     use hbs_engine::{ItemIn, StreamBatch, StreamItem};
@@ -494,7 +420,7 @@ mod tests {
     use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable, Value};
     use hbs_wire::device::Method;
 
-    use super::{Received, Subscriptions, Taken, Unpassed, Unserved, classify, elements, received};
+    use super::{Received, Subscriptions, Taken, Unpassed, Unserved, classify, received};
     use crate::limits::{STREAM_BUDGET, STREAM_CREDIT};
     use crate::why::Why;
 
@@ -895,7 +821,9 @@ type = \"int\"
         // two on the run clock ([5, 7] and [4, 9]) and the device one ([1, 20]).
         let line28 = variant(28);
         let params = line28.field("params").unwrap();
-        let [item] = super::raw_items(params).unwrap().try_into().unwrap();
+        let read = hbs_wire::device::event_from_wire(params).unwrap();
+        let [item] = read.items.try_into().unwrap();
+        let item = item.text.get();
         let on = |interval: &str| {
             item.replace("[null,1500]", interval)
                 .replace("\"device\"", "\"virtual\"")
@@ -992,16 +920,5 @@ type = \"int\"
         assert!(!table.knows("u99"));
         assert_eq!(table.of(StreamRef(2)), Some("u1"));
         assert_eq!(STREAM_CREDIT, 1);
-    }
-
-    #[test]
-    fn an_array_is_split_into_its_elements_as_they_stand() {
-        assert_eq!(elements("[]"), Some(vec![]));
-        assert_eq!(elements(" [ ] "), Some(vec![]));
-        assert_eq!(
-            elements(r#"[{"a":"x,]}","b":[1,{"c":2}]}, 3 ,"q\"\\,"]"#),
-            Some(vec![r#"{"a":"x,]}","b":[1,{"c":2}]}"#, "3", r#""q\"\\,""#])
-        );
-        assert_eq!(elements(r#"{"a":1}"#), None);
     }
 }

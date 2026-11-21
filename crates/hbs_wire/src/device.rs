@@ -839,6 +839,39 @@ pub struct Log {
     pub text: String,
 }
 
+/// One item of a `device.event` as the host receives it ([`event_from_wire`]): the item, the
+/// item's JSON text as it stands in the message (`hbs_cli.md` 21.3 item 4: a raw item is that
+/// text), and the members inside it this version does not know, by their path from `params`
+/// (`items.0.data.text.lang`), in the order received.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceivedItem {
+    pub item: EventItem,
+    /// The element of `items` as received, without the white space around it.
+    pub text: RawJson,
+    pub unknown_fields: Vec<String>,
+}
+
+/// `device.event` params as the host receives them ([`event_from_wire`]): the members of
+/// [`Event`], each item with its text and its own unknown members, and the unknown members
+/// outside every item (`dropped`), by their path from `params`, in the order received.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceivedEvent {
+    pub subscription: String,
+    pub seq: u64,
+    pub items: Vec<ReceivedItem>,
+    pub through: Option<Through>,
+    pub unknown_fields: Vec<String>,
+}
+
+/// Reads `device.event` params on the host side (`hbs_wire.md` 23): the rules and errors of
+/// [`Event`]'s [`Body::decode`], with what the host keeps of each item as received. An unknown
+/// member is the item's when the reading found it inside that item, whatever its name: a
+/// member named `items.0.x` beside `items` is the message's. The unknown members of all items
+/// and of the message together are those `Event::decode` names.
+pub fn event_from_wire(params: &RawValue) -> Result<ReceivedEvent, WireError> {
+    crate::bodies::event_received(params)
+}
+
 /// The most items one `device.event` holds. Decoding refuses more with
 /// `WrongType { field: "items" }` and encoding with `Unencodable`; a simulator instant with
 /// more items is split into several messages, each of which costs one credit (`hbs_wire.md`

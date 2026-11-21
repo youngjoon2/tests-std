@@ -421,6 +421,39 @@ impl<'n, 'a> Fields<'n, 'a> {
         Ok(values)
     }
 
+    /// Reads every element of the array `node` (the member `key`) with `read`, each an object
+    /// at `<key>.<index>` as [`Fields::each`] reads it, but keeps with each element what is its
+    /// own: its text as received and the unknown members inside it. They are not this object's
+    /// until [`Fields::adopt`] takes them.
+    pub(crate) fn apart<T>(
+        &mut self,
+        node: &'n Node<'a>,
+        key: &'static str,
+        read: &mut impl FnMut(&mut Fields<'n, 'a>) -> Result<T, WireError>,
+    ) -> Result<Vec<Apart<T>>, WireError> {
+        let path = self.path_of(key);
+        let mut values = Vec::new();
+        for (index, item) in node.items(key)?.iter().enumerate() {
+            let Kind::Object(members) = &item.kind else {
+                return Err(WireError::WrongType { field: key });
+            };
+            let mut inner = Fields::new(members, format!("{path}.{index}"));
+            let value = read(&mut inner)?;
+            values.push(Apart {
+                value,
+                text: item.raw_json(),
+                found: Found(inner.into_found()),
+            });
+        }
+        Ok(values)
+    }
+
+    /// Takes the unknown members of an element read apart ([`Fields::apart`]) as members of
+    /// this object, as [`Fields::each`] would have.
+    pub(crate) fn adopt(&mut self, found: Found) {
+        self.found.extend(found.0);
+    }
+
     /// Reads every member of the object `node` (the member `key`, whose keys the sender
     /// names) with `read`, which is given the member's key. Each value is an object at
     /// `<key>.<name>`.
@@ -456,10 +489,29 @@ impl<'n, 'a> Fields<'n, 'a> {
 
     /// The names of every unknown member of the text, in the order they were received.
     pub(crate) fn finish(self) -> Vec<String> {
-        let mut found = self.into_found();
+        Found(self.into_found()).paths()
+    }
+}
+
+/// The unknown members of an element read apart ([`Fields::apart`]), with their places in the
+/// text.
+pub(crate) struct Found(Vec<(usize, String)>);
+
+impl Found {
+    /// Their paths, in the order they were received.
+    pub(crate) fn paths(self) -> Vec<String> {
+        let mut found = self.0;
         found.sort_by_key(|(order, _)| *order);
         found.into_iter().map(|(_, path)| path).collect()
     }
+}
+
+/// One element of an array read with [`Fields::apart`]: what was read of it, its text as
+/// received (without the white space around it), and the unknown members inside it.
+pub(crate) struct Apart<T> {
+    pub(crate) value: T,
+    pub(crate) text: RawJson,
+    pub(crate) found: Found,
 }
 
 /// Writes one JSON object: `fill` writes its members.

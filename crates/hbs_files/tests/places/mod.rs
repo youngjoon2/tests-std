@@ -1,14 +1,16 @@
 //! `app_places` (`hbs_files.md` 30): the two `hbstudio\` folders from the known-folder call on
 //! this system, and the product pack place beside the executable. The real folders are only
 //! looked at for their form; no path of this PC is written into a value or a message here
-//! (AGENTS 4). The answer for a failed call is tested inside the crate (`src/places.rs`), where
-//! the call can be replaced.
+//! (AGENTS 4): every assertion that sees one has a fixed message and prints no value, also when
+//! it fails (the stage-wide review's private-1). The answer for a failed call is tested inside
+//! the crate (`src/places.rs`), where the call can be replaced.
 
 use std::path::{Component, Path, PathBuf};
 
 use hbs_files::{APP_FOLDER, AppFolders, PRODUCT_PACKS, app_places};
 
-/// The known folders of the user running the test, read once.
+/// The known folders of the user running the test, read once. The failure of the call names
+/// its folder and code and the system's text, never a path.
 fn folders() -> AppFolders {
     match app_places(Path::new(r"C:\EXAMPLE\install\hbs.exe")).folders {
         Ok(folders) => folders,
@@ -16,29 +18,86 @@ fn folders() -> AppFolders {
     }
 }
 
-/// Each folder is `hbstudio` in an absolute folder that is there, written without `.` or `..`,
-/// and the two are not one folder.
-#[test]
-fn the_app_folders_are_hbstudio_in_the_roaming_and_the_local_known_folder() {
-    let AppFolders { roaming, local } = folders();
-    for folder in [&roaming, &local] {
-        assert!(folder.is_absolute());
-        assert_eq!(
-            folder.file_name().and_then(|name| name.to_str()),
-            Some(APP_FOLDER)
+/// The two are not one folder, and each is `hbstudio` in an absolute folder that is there,
+/// written without `.` or `..`. Each check has a fixed message and prints no value.
+fn assert_form(folders: &AppFolders) {
+    let AppFolders { roaming, local } = folders;
+    assert!(roaming != local, "two folders");
+    for folder in [roaming, local] {
+        assert!(folder.is_absolute(), "an absolute folder");
+        assert!(
+            folder.file_name().and_then(|name| name.to_str()) == Some(APP_FOLDER),
+            "the hbstudio folder"
         );
         assert!(
             folder
                 .components()
-                .all(|part| !matches!(part, Component::CurDir | Component::ParentDir))
+                .all(|part| !matches!(part, Component::CurDir | Component::ParentDir)),
+            "a plain path"
         );
         let Some(known) = folder.parent() else {
             panic!("an app folder has a parent");
         };
         assert!(known.is_dir(), "the known folder is there");
     }
-    assert_ne!(roaming, local);
+}
+
+#[test]
+fn the_app_folders_are_hbstudio_in_the_roaming_and_the_local_known_folder() {
+    assert_form(&folders());
     assert_eq!(APP_FOLDER, "hbstudio");
+}
+
+/// The checks of the real folders print no path when they fail (AGENTS 4; the stage-wide
+/// review's private-1): each is run on invented folders that break it, and what it says holds
+/// none of their path. Catches a check that prints its values, such as `assert_ne!` of the two
+/// folders or `assert_eq!` of a folder's name.
+#[test]
+fn a_failed_check_of_the_app_folders_prints_no_path() {
+    let invented = |roaming: &str, local: &str| AppFolders {
+        roaming: PathBuf::from(roaming),
+        local: PathBuf::from(local),
+    };
+    let cases = [
+        (
+            invented(r"C:\EXAMPLE0001\hbstudio", r"C:\EXAMPLE0001\hbstudio"),
+            "two folders",
+        ),
+        (
+            invented(r"EXAMPLE0001\a\hbstudio", r"EXAMPLE0001\b\hbstudio"),
+            "an absolute folder",
+        ),
+        (
+            invented(r"C:\EXAMPLE0001\a\other", r"C:\EXAMPLE0001\b\hbstudio"),
+            "the hbstudio folder",
+        ),
+        (
+            invented(
+                r"C:\EXAMPLE0001\a\..\hbstudio",
+                r"C:\EXAMPLE0001\b\hbstudio",
+            ),
+            "a plain path",
+        ),
+        (
+            invented(r"C:\EXAMPLE0001\a\hbstudio", r"C:\EXAMPLE0001\b\hbstudio"),
+            "the known folder is there",
+        ),
+    ];
+    for (folders, check) in cases {
+        let Err(failure) = std::panic::catch_unwind(|| assert_form(&folders)) else {
+            panic!("invented folders passed the checks: {check}");
+        };
+        let said = match (
+            failure.downcast_ref::<String>(),
+            failure.downcast_ref::<&str>(),
+        ) {
+            (Some(said), _) => said.as_str(),
+            (None, Some(said)) => said,
+            (None, None) => panic!("a check said nothing: {check}"),
+        };
+        assert_eq!(said, check);
+        assert!(!said.contains("EXAMPLE0001"), "{check}");
+    }
 }
 
 /// The call creates nothing: whether each `hbstudio` folder is there is the same before and
