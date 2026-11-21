@@ -1,5 +1,5 @@
 //! Properties of `decode_type` on trees near the std files: random edits of the tree of the
-//! stage-1 file and of the six staged std files (proptest, `failure_persistence: None`), and
+//! stage-1 file and of the six stage-2 std files (proptest, `failure_persistence: None`), and
 //! every single change of one kind, one at a time.
 //!
 //! On every tree (section 9): no panic; a type exactly when there is no finding; every
@@ -632,7 +632,7 @@ fn dedupe(tree: &mut Tree) {
     walk_table(&mut tree.root);
 }
 
-/// The trees of the stage-1 file and of the six staged std files (`hbs_catalog.md` 20: the
+/// The trees of the stage-1 file and of the six stage-2 std files (`hbs_catalog.md` 20: the
 /// properties hold on the trees of the std files too).
 fn trees() -> Vec<Tree> {
     let mut trees = vec![tree_supply_v1()];
@@ -669,7 +669,7 @@ proptest! {
     }
 }
 
-/// Every staged std tree, as it is, keeps the properties and is a type.
+/// Every stage-2 std tree, as it is, keeps the properties and is a type.
 #[test]
 fn the_staged_std_trees_keep_the_properties() {
     for tree in trees() {
@@ -677,7 +677,7 @@ fn the_staged_std_trees_keep_the_properties() {
     }
 }
 
-/// Each place of each staged std tree removed alone, and each scalar of it replaced by an
+/// Each place of each stage-2 std tree removed alone, and each scalar of it replaced by an
 /// integer, keeps the properties: no panic, a type exactly without a finding, the findings in
 /// order on ranges of the tree, the same answer twice, the invariants of 16.1 on a type.
 #[test]

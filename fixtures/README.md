@@ -6,7 +6,7 @@
 
 | 파일 | 주인(계약) | 판 필드 | 비교하는 방법 | 읽는 크레이트 |
 |---|---|---|---|---|
-| `packs/std/types/supply.type.toml`(제품 데이터) | 17 | `type = "supply@1"`의 major | 복호한 값이 `hbs_catalog::fixtures::supply_v1()`과 같다 | `hbs_catalog`, `hbs_files`, `hbs_sim`, `hbs_simhost`, `hbs_cli` |
+| `fixtures/s1/types/supply.type.toml`(1단계에 제품 데이터 `packs/std/types/supply.type.toml`이던 바이트의 얼린 사본. 아래 2단계 절의 덧붙임 1) | 17 | `type = "supply@1"`의 major | 복호한 값이 `hbs_catalog::fixtures::supply_v1()`과 같다 | `hbs_catalog`, `hbs_files`, `hbs_sim`, `hbs_simhost`(S2-N16b부터 `hbs_cli`는 읽지 않는다) |
 | `fixtures/s1/project/tests/*.hbt` | 15 | `hbt 1`(줄이 없어도 1이다. 설계 6.2) | 해석한 값이 `script_<id>()`와 같다 | `hbs_script`, `hbs_plan`, `hbs_cli` |
 | `fixtures/s1/script/lossless/*.hbt` | 15 | 없음(바이트 사례) | 계약 15의 덮음과 범위 성질. 파일마다 그 바이트 성질을 확인하는 시험이 있다 | `hbs_script` |
 | `fixtures/s1/script/diag/*.hbt`, `*.diag` | 15 | 첫 줄 `hbs-diag 1` | `.hbt`의 진단이 `.diag`의 줄과 정확히 같다(위치, 심각도, 층, 종류, 범위) | `hbs_script` |
@@ -39,14 +39,14 @@
 
 ## 2단계 (`fixtures/s2/`)
 
-2단계 계약 꾸러미(S2-C1~S2-C3)가 만든다. 경로와 주인은 꾸러미 S2-C 계획 1.2절이다. 위의 규칙 1~8은 `fixtures/s2/`에도 그대로이고, 다른 것은 아래 "규칙에 덧붙임"뿐이다. 계약 50은 명령줄과 적재의 계약이다(S2-C 결정 2절). 이 절은 계약 행 a1이 쓰고, 뒤의 행이 보고한 차이를 꾸러미 S2-C3 행 j3이 고쳤다. 기준 파일을 손으로 쓴 방법과 그 시험은 주인의 설명 문서가 적는다.
+2단계 계약 꾸러미(S2-C1~S2-C3)가 만든다. 경로와 주인은 꾸러미 S2-C 계획 1.2절이다. 위의 규칙 1~8은 `fixtures/s2/`에도 그대로이고, 다른 것은 아래 "규칙에 덧붙임"뿐이다. 계약 50은 명령줄과 적재의 계약이다(S2-C 결정 2절). 이 절은 계약 행 a1이 쓰고, 뒤의 행이 보고한 차이를 꾸러미 S2-C3 행 j3이 고쳤고, 전환 꾸러미 S2-CX가 std 팩의 자리(덧붙임 1)와 물러난 기준(덧붙임 5)을 맞췄다. 기준 파일을 손으로 쓴 방법과 그 시험은 주인의 설명 문서가 적는다.
 
 ### 파일과 주인
 
 | 파일 | 주인(계약) | 판 필드 | 비교하는 방법 | 읽는 크레이트 |
 |---|---|---|---|---|
-| `fixtures/s2/packs/std/pack.toml`(옮겨 둔 제품 데이터) | 24 | `host_api` | 읽은 매니페스트가 std 팩의 fixture 값과 같다 | `hbs_files`, `hbs_cli` |
-| `fixtures/s2/packs/std/types/{supply,relay,debugger,console,can,raw}.type.toml`(옮겨 둔 제품 데이터) | 24 | `type`의 major | 복호한 값이 그 타입의 `hbs_catalog::fixtures` 값(`std_supply_v1()` 같은 2단계 이름)과 같다 | `hbs_files`, `hbs_catalog`, `hbs_sim`, `hbs_simhost`, `hbs_cli` |
+| `packs/std/pack.toml`(제품 데이터. S2-CX 전까지 `fixtures/s2/packs/std/`에 옮겨 두었다, 덧붙임 1) | 24 | `host_api` | 읽은 매니페스트가 std 팩의 fixture 값과 같다 | `hbs_files`, `hbs_cli` |
+| `packs/std/types/{supply,relay,debugger,console,can,raw}.type.toml`(제품 데이터. S2-CX 전까지 옮겨 두었다, 덧붙임 1) | 24 | `type`의 major | 복호한 값이 그 타입의 `hbs_catalog::fixtures` 값(`std_supply_v1()` 같은 2단계 이름)과 같다 | `hbs_files`, `hbs_catalog`, `hbs_sim`, `hbs_simhost`, `hbs_cli` |
 | `fixtures/s2/example/hbstudio.toml`, `duts/ecu_a.dut.toml`, `duts/ecu_b.dut.toml`(`ecu_b`는 `ecu_a`를 잇는다), `benches/desk3.bench.toml`, `.hbstudio/packs/acme.relay8/**` | 23 | 스키마에 있는 곳의 `schema = 1` | 복호한 값이 `hbs_bench::fixtures` 값과 같다. 프로젝트 폴더가 필요한 시험은 그 경로를 `hbs_files::fixtures::example_project()`에서 받고 글로 적지 않는다(데모 프로젝트는 `demo_project()`) | `hbs_files`, `hbs_bench`, `hbs_plan`, `hbs_cli`, G 차선의 시험 |
 | `fixtures/s2/example/build/ecu_{a,b}/app.elf` | 23 | 없음(바이트) | 길이, magic, 다이제스트의 자기 시험. 다이제스트는 `example.txt`의 두 줄(`build/ecu_a/app.elf`, `build/ecu_b/app.elf`)이고 `hbs_files::fixtures::digest_elf_ecu_a()`, `digest_elf_ecu_b()`와 같다. 읽은 구간이 문서의 구간 표(`segments_elf_ecu()`)와 같다 | `hbs_files`, `hbs_bench`, `hbs_record`(머리의 이미지 해시) |
 | `fixtures/s2/example/duts/ecu_a.sim.toml` | 24 | `schema = 1` | 복호한 값이 `hbs_bench::fixtures`의 모델 값과 같다 | `hbs_bench`, `hbs_sim`, `hbs_simhost`, `hbs_cli` |
@@ -86,7 +86,7 @@
 
 | 크레이트 | 이름 | 무엇 |
 |---|---|---|
-| `hbs_files` | `product_place()`, `example_project()`, `demo_project()` | 옮겨 둔 제품 팩 자리(아래 덧붙임 1), 예제 프로젝트 폴더, 데모 프로젝트 폴더. 저장소를 찾는 방법은 1단계 설치 시험과 같다 |
+| `hbs_files` | `product_place()`, `example_project()`, `demo_project()` | 제품 팩 자리, 곧 저장소의 `packs/`(아래 덧붙임 1), 예제 프로젝트 폴더, 데모 프로젝트 폴더. 저장소를 찾는 방법은 1단계 설치 시험과 같다 |
 | | `ELF_ECU_A`, `ELF_ECU_B`, `digest_elf_ecu_a()`, `digest_elf_ecu_b()`, `segments_elf_ecu()` | 두 이미지의 바이트, 다이제스트(`example.txt`), 구간 |
 | `hbs_plan` | `plan_<id>()`, `runnable_<id>()`, `TEXT_PLAN_<ID>` | 2단계 시나리오 열의 계획과 그 `.plan` 글(`demo_fan_limit`은 `runnable_`이 없다) |
 | | `completion_cases()`, `plan_every_form()` | 완성 표의 경우들(`hbs_plan.md` 8절)과 계획 글의 모든 꼴을 담은 계획(`render`의 시험) |
@@ -100,7 +100,7 @@
 
 ### 규칙에 덧붙임
 
-1. **std 팩을 옮겨 둔 자리(규칙 1의 예외, 계획 W-5).** 2단계의 std 팩(매니페스트와 타입 파일 여섯)은 `fixtures/s2/packs/std/`에 있다. `packs/std/types/supply.type.toml`은 1단계 바이트 그대로 남는다: 1단계의 코드와 기준이 그 자리의 그 바이트를 읽기 때문이다. 이 예외는 전환 꾸러미 S2-CX가 같은 바이트로 `packs/std/`에 옮길 때 끝난다. 제품 자리가 필요한 시험은 어느 차선이든 `hbs_files::fixtures::product_place()` 하나에서 받고, 옮겨 둔 경로를 글로 적지 않는다. 옮겨 둔 파일을 경로로 박아 넣는 것과 다이제스트 파일(`std.txt`)의 줄을 그 경로 이름표로 찾는 것도 경로를 글로 적는 것이다: 타입 파일의 바이트는 그 주인 크레이트의 fixture(`hbs_catalog::fixtures`의 `TEXT_STD_SUPPLY` 같은 것)에서 받고, 다이제스트는 그 바이트로 셈하거나 타입 id로 찾는다(`runs.txt`의 `types <프로필>` 블록). 예외는 주인의 fixture 자신과, `std.txt`의 경로 칸과 그것을 견주는 세 시험이다: S2-CX가 그 경로만 바꾼다(S2-C 결정 24절의 3). 그래서 전환은 어떤 시험의 기대값도 바꾸지 않는다. `src/`의 단위 시험은 gate의 층 규칙(`tools/README.md`의 "Fixture paths") 때문에 주인의 fixture 모듈을 쓸 수 없다: 그때는 손으로 쓴 최소 선언을 쓰고, 바이트가 바뀌는 제품 자리의 경로(`packs/std/`와 옮겨 둔 자리)를 글로 적지 않는다(S2-C 결정 51절의 C13).
+1. **std 팩의 자리(계획 W-5, L-8).** 2단계의 std 팩(매니페스트와 타입 파일 여섯)은 제품 자리 `packs/std/`에 있다(규칙 1). 전환 꾸러미 S2-CX까지는 `fixtures/s2/packs/std/`에 옮겨 두었고 `packs/std/types/supply.type.toml`은 1단계 바이트였다(규칙 1의 예외). 그 예외는 S2-CX가 같은 바이트로 `packs/std/`에 옮겨서 끝났다: 다이제스트는 그대로이고 `fixtures/s2/packs/`는 없다. 1단계 바이트는 얼린 사본 `fixtures/s1/types/supply.type.toml`로 남았고, 1단계 타입 fixture(`hbs_catalog::fixtures`의 `TEXT_SUPPLY_V1`, 그 위의 손으로 만든 `supply_v1()`, `registry_two_majors()`, `registry_with_destructive()`)와 `fixtures/s1/digests/types.txt`가 그 사본을 가리킨다(`types.txt`는 경로 칸만 바뀌었다). 제품 자리가 필요한 시험은 어느 차선이든 `hbs_files::fixtures::product_place()`(저장소의 `packs/`) 하나에서 받고, 제품 자리의 경로를 글로 적지 않는다. 제품 자리의 파일을 경로로 박아 넣는 것과 다이제스트 파일(`std.txt`)의 줄을 그 경로 이름표로 찾는 것도 경로를 글로 적는 것이다: 타입 파일의 바이트는 그 주인 크레이트의 fixture(`hbs_catalog::fixtures`의 `TEXT_STD_SUPPLY` 같은 것)에서 받고, 다이제스트는 그 바이트로 셈하거나 타입 id로 찾는다(`runs.txt`의 `types <프로필>` 블록). 예외는 주인의 fixture 자신과, `std.txt`의 경로 칸과 그것을 견주는 세 시험(`hbs_catalog`의 `tests/std_files`, `hbs_files`의 `tests/std_pack_files`, `tests/registry_digests`)이다: S2-CX가 그 경로만 바꿨다(S2-C 결정 24절의 3). 같은 까닭으로 S2-CX는 `types.txt`의 경로 칸과 그것을 견주는 두 시험(`hbs_catalog`의 `tests/type_file`, `hbs_files`의 `tests/fixture_files`)의 경로, `product_place()`를 보는 `hbs_files`의 `tests/product_place`를 바꿨다. 그 밖의 시험의 기대값은 바뀌지 않았다. `src/`의 단위 시험은 gate의 층 규칙(`tools/README.md`의 "Fixture paths") 때문에 주인의 fixture 모듈을 쓸 수 없다: 그때는 손으로 쓴 최소 선언을 쓰고, 바이트가 바뀔 수 있는 제품 자리의 경로(`packs/std/`)를 글로 적지 않는다(S2-C 결정 51절의 C13).
 2. **예제 프로젝트는 하나다.** `fixtures/s2/example/`은 설계 14장의 예제, S1~S3, G 차선의 시험이 함께 쓰는 프로젝트 폴더다. 파일마다의 주인은 위 표다. 시험은 그 폴더를 `hbs_files::fixtures::example_project()`에서 받는다.
 3. **값(규칙 6에 덧붙임).** 2단계 파일의 주소는 `192.0.2.0/24`, `localhost`, `EXAMPLE0001` 꼴뿐이다. 시뮬레이터의 주소 꼴은 1단계 그대로 `sim:<역할>`이다.
 4. **다이제스트 파일은 쓰는 단위마다 하나다.** 한 단위가 다른 단위를 기다리거나 다른 단위와 파일을 나누지 않는다.
@@ -111,6 +111,16 @@
    | `fixtures/s1/script/diag/*`와 그 사례 표 `hbs_script::fixtures::DIAG_CASES` | `fixtures/s2/script/diag/**`와 `hbs_script::fixtures::S2_DIAG_CASES` | S2-N4a |
    | 팩과 함께 핸드셰이크 다이제스트나 머리 줄이 바뀌는 1단계 프로세스 기준: 대화록 여덟(`fixtures/s1/transcripts/{pass,fail_current,fail_teardown,foreign_setpoint,no_verdict,sim_faults,peer_faults,sim_lost}.transcript`), 기록 아홉(`fixtures/s1/runs/{pass,fail_current,fail_teardown,limit_static,foreign_setpoint,nothing,no_verdict,peer_faults,sim_lost}.run.jsonl`), 그 다이제스트(`fixtures/s1/digests/runs.txt`와 `fixtures/s1/runs/digest_texts/`) | `fixtures/s2/transcripts/a_<id>.transcript`, `fixtures/s2/runs/a_<id>.run.jsonl`, `fixtures/s2/digests/runs.txt`의 `run a_<id>`와 `types board_a` | `hbs_simhost`는 S2-N15, `hbs_cli`는 S2-N16b. 1단계의 변형 줄(`fixtures/s1/runs/variants.lines`, `fixtures/s1/transcripts/variants.lines`)과 `peer_faults_results.lines`는 참으로 남는다 |
    | 1단계 계획 fixture(S2-C 결정 OD-20 (b)) | 행 h2가 쓰는 2단계 짝 `plan_<id>_s2()`, `runnable_<id>_s2()` | S2-N9b |
-   | `packs/std/types/supply.type.toml`의 1단계 바이트 | `fixtures/s2/packs/std/types/supply.type.toml`(S2-CX가 `packs/std/`로 옮긴다). 1단계 타입 fixture를 위해 얼린 사본이 `fixtures/s1/` 아래에 남는다 | S2-CX |
+   | `packs/std/types/supply.type.toml`의 1단계 바이트 | 2단계 `supply.type.toml`(S2-CX가 `fixtures/s2/packs/std/types/`에서 `packs/std/types/`로 옮겼다). 1단계 타입 fixture를 위해 얼린 사본이 `fixtures/s1/types/supply.type.toml`에 남는다(덧붙임 1) | S2-CX |
+
+   전환 꾸러미 S2-CX는 이 표의 파일 가운데 어느 시험도 읽지 않는 것을 지우기로 했으나(계획 L-8), 지운 것은 없다: 모두 아직 읽힌다. 물러난 것은 위 셋째 칸의 크레이트의 시험에서다. 다른 크레이트는 묶음 A와 기록 핵심의 얼린 바이트 기준으로 계속 읽는다.
+
+   | 파일 | 아직 읽는 곳(S2-CX의 base `f4f5eae`) |
+   |---|---|
+   | `fixtures/s1/script/diag/*`(마흔넷) | `hbs_script`의 `src/fixtures/corpus.rs`(`DIAG_CASES`, `diag_case`, `document_primary_value`)와 `tests/diag` |
+   | 1단계 대화록 여덟 | `hbs_wire`의 `tests/support`(묶음 A의 바이트 기준) |
+   | 1단계 기록 아홉 | `hbs_record`의 `src/fixtures/files.rs`(`TEXT_RUN_<ID>`)와 그것을 쓰는 `hbs_record`, `hbs_wire`, `hbs_run_store`의 시험. `pass.run.jsonl`은 `hbs_run_store`의 `src/units.rs`도 |
+   | `fixtures/s1/digests/runs.txt`, `fixtures/s1/runs/digest_texts/*`(열) | `hbs_record`의 `src/fixtures/files.rs`(`TEXT_DIGESTS_RUNS`)와 `tests/files`. `digest_texts/registry.txt`는 `hbs_wire`의 `tests/transcripts`도 |
+   | 1단계 계획 fixture | 파일이 아니라 `hbs_plan`의 `src/fixtures/`의 값이다. `hbs_plan`과 `hbs_engine`의 시험이 쓴다(`hbs_plan.md` 4.13.4) |
 
 6. **2단계로 다시 낸 1단계 실행의 `err`.** `a_<id>`는 기록과 대화록이다. 2단계 적재로 돈 그 실행의 `err`(S2-N16b가 고정한다)에는 1단계의 기대(`hbs_cli.md` 10절)에 2단계 검사의 경고(`hbs_plan.md` 4.13.4: `needs-hold`, `energize-unset`, 그리고 2단계 std 팩의 쌍 `output` 때문에 `peer_faults` 6행 `main.on`의 `left-held`)와 레지스트리 문제의 줄(사용자 자리를 읽지 않음, `hbs_cli.md` 20.9절)이 더해진다.

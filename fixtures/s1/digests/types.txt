@@ -1,2 +1,2 @@
 hbs-digests 1
-sha256:cb7c4bada546b7e703405ff75895a9a0f3d8818925b07523965074bddc08eef7  packs/std/types/supply.type.toml
+sha256:cb7c4bada546b7e703405ff75895a9a0f3d8818925b07523965074bddc08eef7  fixtures/s1/types/supply.type.toml

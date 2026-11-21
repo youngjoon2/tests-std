@@ -1,8 +1,9 @@
 //! Hand-made fixtures of contract 17 (plan C-2): values built by hand, behind the feature
 //! `fixtures`. No product path calls them.
 //!
-//! - [`TEXT_SUPPLY_V1`]: the std pack's type file `packs/std/types/supply.type.toml`,
-//!   embedded, and [`TEXT_DIGESTS_TYPES`], its digest file.
+//! - [`TEXT_SUPPLY_V1`]: the stage-1 std pack's type file, embedded from its frozen copy
+//!   `fixtures/s1/types/supply.type.toml` (the stage-1 bytes `packs/std/types/supply.type.toml`
+//!   had until the cutover S2-CX, S2-C plan L-8), and [`TEXT_DIGESTS_TYPES`], its digest file.
 //! - [`tree_supply_v1`]: the ranged tree of that file, built with
 //!   `hbs_schema::fixtures::TreeBuilder` over the embedded text.
 //! - [`supply_v1`]: the [`DeviceType`](crate::DeviceType) that `decode_type` must give for
@@ -10,7 +11,7 @@
 //! - [`digest_supply_v1`]: the digest of the file, the value of `types.txt`.
 //! - [`registry_std`], [`registry_two_majors`], [`registry_with_destructive`]: registries for
 //!   the plan and engine fixtures, built from parts, not through `Registry::new`.
-//! - Contract 26 (`hbs_catalog.md` 23.10): [`registry_pinned`]; the staged std pack as a
+//! - Contract 26 (`hbs_catalog.md` 23.10): [`registry_pinned`]; the stage-2 std pack as a
 //!   registry ([`std_pack_entry`], [`std_registry`], [`std_snapshot`]) with the hand-hashed
 //!   digests of `fixtures/s2/digests/registry.txt` ([`TEXT_DIGESTS_REGISTRY`],
 //!   [`digest_std_pack`], [`digest_std_registry`], [`digest_example_registry`]); and two packs
@@ -21,11 +22,12 @@
 //!   [`safe_state`], [`verb`], [`param`], [`reading`], [`reading_field`], [`twin`],
 //!   [`twin_var`], [`twin_verb`], [`twin_reading`]): the value with every member a later
 //!   contract adds "nothing declared" (S2-C plan W-3).
-//! - The staged std pack of contract 24 (`fixtures/s2/packs/std/`, S2-C plan W-5):
+//! - The stage-2 std pack of contract 24 (`packs/std/`, S2-C plan W-5 and L-8):
 //!   [`TEXT_STD_MANIFEST`] and the six type files, [`TEXT_DIGESTS_STD`], a digest per file,
 //!   and the types the full decoder must give for the six files ([`std_supply_v1`],
 //!   [`std_relay_v1`], [`std_debugger_v1`], [`std_console_v1`], [`std_can_v1`],
-//!   [`std_raw_v1`]). The stage-1 values above keep their meaning until the cutover.
+//!   [`std_raw_v1`]). The stage-1 values above keep their meaning: they are the frozen
+//!   stage-1 file's.
 //! - The pack `demo` of contract 30 (`fixtures/s2/demo/`, `docs/interfaces/demo-pack.md`):
 //!   [`TEXT_DEMO_FAN_TYPE`] and [`TEXT_DIGESTS_DEMO`], the digests of the type file, of the
 //!   pack and of the demo project's registry content, the type [`demo_fan_v1`], the unit

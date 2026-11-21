@@ -1,5 +1,5 @@
 //! `load_registry` (`hbs_files.md` 29.1, 29.5) over the repository: the product place with the
-//! staged std pack alone, with the example project and with the demo project, each against the
+//! std pack alone, with the example project and with the demo project, each against the
 //! hand-made parts and registries of `hbs_catalog::fixtures` and the content digests of
 //! `registry.txt` and `demo.txt`. And the bound of nested group calls against the depth of
 //! record scopes (`hbs_record.md` 14 #29), the signatures of contract 26, and the excerpt of
@@ -60,7 +60,7 @@ fn type_file(file: &str, text: &str, digest: Digest) -> TypeFilePart {
     }
 }
 
-/// The std pack in the product place as `fixtures/s2/packs/std/` holds it.
+/// The std pack in the product place as `packs/std/` holds it.
 fn std_part() -> PackPart {
     PackPart {
         place: PackPlace::Product,

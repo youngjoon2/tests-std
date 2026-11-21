@@ -23,17 +23,17 @@ pub const ELF_ECU_B: &[u8] = include_bytes!("../../../../fixtures/s2/example/bui
 
 /// The product place of the tests: the folder that holds the std pack.
 ///
-/// Until the cutover package S2-CX it is `fixtures/s2/packs/` of the repository, where the
-/// stage-2 std pack is staged (plan W-5, `fixtures/README.md`); S2-CX makes it `packs/`. A
-/// test that needs the product place takes it from here and never writes the staged path, so
-/// the cutover changes this function and no test.
+/// It is `packs/` of the repository, the product data the product ships (`fixtures/README.md`
+/// rule 1). Until the cutover package S2-CX the stage-2 std pack was staged elsewhere (plan
+/// W-5); a test that needs the product place takes it from here and never writes the path, so
+/// the cutover changed this function and no test of another crate.
 ///
 /// The repository is the folder two levels above this crate's manifest, the folder the tests
 /// of `hbs_cli` find (`crates/hbs_cli/tests/support/mod.rs`): known when the crate is compiled,
 /// never looked up when the test runs. Whether the folder exists is not looked at. The path is
 /// absolute and has no `..` segment, so it is a path `find_project` takes.
 pub fn product_place() -> PathBuf {
-    repository().join("fixtures").join("s2").join("packs")
+    repository().join("packs")
 }
 
 /// The folder of the example project, `fixtures/s2/example/` of the repository, found as

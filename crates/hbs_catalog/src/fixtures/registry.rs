@@ -88,7 +88,7 @@ pub fn registry_pinned() -> Registry {
     })
 }
 
-/// The pack digest of the staged std pack: the line `file <path> <digest>` of each of the
+/// The pack digest of the stage-2 std pack: the line `file <path> <digest>` of each of the
 /// seven listed files with the digests of `std.txt`, sorted (`registry.txt`, `pack std
 /// 0.2.0`).
 pub fn digest_std_pack() -> Digest {
@@ -133,7 +133,7 @@ pub fn std_pack_entry() -> PackEntry {
     }
 }
 
-/// The registry `build` makes from the staged std pack in the product place, without a
+/// The registry `build` makes from the stage-2 std pack in the product place, without a
 /// project file: the pack `std` (`ProductUnverified`), its six types in type id order, the
 /// product units (the std files declare none), no pin, and the one problem that says the user
 /// place was not read (plan OD-62 (a)).

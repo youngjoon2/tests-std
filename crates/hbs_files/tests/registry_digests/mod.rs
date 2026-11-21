@@ -199,7 +199,7 @@ fn the_std_pack_digest_is_pack_digest_over_the_seven_listed_files() {
     ]
     .map(|(path, digest)| (path.to_owned(), digest));
     for (path, file) in &files {
-        let line = format!("{}  fixtures/s2/packs/std/{path}", file.as_str());
+        let line = format!("{}  packs/std/{path}", file.as_str());
         assert!(
             TEXT_DIGESTS_STD.lines().any(|listed| listed == line),
             "{line}"

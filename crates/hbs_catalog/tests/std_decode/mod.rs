@@ -1,4 +1,4 @@
-//! `hbs_catalog.md` 20: the six type files of the staged std pack and the demo pack's type file
+//! `hbs_catalog.md` 20: the six type files of the stage-2 std pack and the demo pack's type file
 //! decode to their fixtures with no finding. This replaces the stage-1 answer for the same
 //! files (16.12, the former `tests/std_stage_one`). The trees are declared line by line from
 //! the file text (`support::tree_of`, 19.1).
@@ -14,7 +14,7 @@ use hbs_schema::{EffectClass, Name, UnitTable};
 
 use crate::support::{covered, tree_of};
 
-/// The six staged std files with the types the contract writes for them.
+/// The six stage-2 std files with the types the contract writes for them.
 pub fn std_files() -> [(&'static str, &'static str, DeviceType); 6] {
     [
         ("supply", TEXT_STD_SUPPLY, std_supply_v1()),

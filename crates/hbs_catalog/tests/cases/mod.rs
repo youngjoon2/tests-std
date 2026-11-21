@@ -105,7 +105,8 @@ pub struct TypeText {
     lines: Vec<Line>,
 }
 
-/// The std pack's `supply@1`, line by line (the 71 lines of `packs/std/types/supply.type.toml`).
+/// The stage-1 std pack's `supply@1`, line by line (the 71 lines of
+/// `fixtures/s1/types/supply.type.toml`).
 pub fn supply() -> TypeText {
     let lines = vec![
         text("type", "supply@1"),

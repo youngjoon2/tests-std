@@ -1,0 +1,71 @@
+type = "supply@1"
+per_channel = true
+safe = { verb = "off", confirm = "output == off" }
+limit_kinds = ["voltage", "current"]
+
+[verb.set]
+effect = "setpoint"
+[verb.set.param.voltage]
+type = "voltage"
+limit = "voltage"
+[verb.set.param.limit]
+type = "current"
+limit = "current"
+
+[verb.on]
+effect = "energize"
+requires_fresh = ["setpoint"]
+
+[verb.off]
+effect = "de_energize"
+
+[reading.voltage]
+class = "level"
+unit = "V"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.current]
+class = "level"
+unit = "A"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.setpoint]
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[reading.setpoint.field.voltage]
+unit = "V"
+limit = "voltage"
+[reading.setpoint.field.limit]
+unit = "A"
+limit = "current"
+
+[reading.output]
+class = "level"
+values = ["on", "off", "tripped", "unknown"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[twin]
+state = { voltage = "0 V", limit = "0 A", output = "off" }
+input = { current = "0 A" }
+[twin.verb.set]
+set = { voltage = "{voltage}", limit = "{limit}" }
+[twin.verb.on]
+set = { output = "on" }
+[twin.verb.off]
+set = { output = "off" }
+[twin.reading.voltage]
+when = ["output == on"]
+value = "voltage"
+otherwise = "0 V"
+[twin.reading.current]
+when = ["output == on"]
+value = "current"
+otherwise = "0 A"
+[twin.reading.setpoint]
+fields = { voltage = "voltage", limit = "limit" }
+[twin.reading.output]
+value = "output"

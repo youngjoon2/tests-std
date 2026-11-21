@@ -1,6 +1,6 @@
-//! The std pack's type file (`packs/std/types/supply.type.toml`) and its digest file
-//! (`fixtures/s1/digests/types.txt`): the byte properties the contract fixes, the content plan
-//! 1.2 lists, and the digest the fixtures carry.
+//! The stage-1 std pack's type file (its frozen copy `fixtures/s1/types/supply.type.toml`) and
+//! its digest file (`fixtures/s1/digests/types.txt`): the byte properties the contract fixes,
+//! the content plan 1.2 lists, and the digest the fixtures carry.
 
 use hbs_catalog::fixtures::{TEXT_DIGESTS_TYPES, TEXT_SUPPLY_V1, digest_supply_v1};
 use hbs_schema::Digest;
@@ -148,6 +148,6 @@ fn the_digest_file_lists_the_type_file_with_the_digest_of_the_fixture() {
     let (digest, path) = listed[1]
         .split_once("  ")
         .unwrap_or_else(|| panic!("no two spaces in `{}`", listed[1]));
-    assert_eq!(path, "packs/std/types/supply.type.toml");
+    assert_eq!(path, "fixtures/s1/types/supply.type.toml");
     assert_eq!(Digest::new(digest), Some(digest_supply_v1()));
 }

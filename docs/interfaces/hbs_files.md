@@ -547,7 +547,7 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
 
 | 이름 | 돌려주는 것 |
 |---|---|
-| `product_place()` | 시험의 제품 자리: 이 저장소의 `fixtures/s2/packs`(S2-CX 전까지, 계획 W-5). 이 크레이트의 매니페스트 폴더에서 부모를 두 번 올라 짓는다: `..` 조각이 없는 절대 경로다(아래 둘도 같다) |
+| `product_place()` | 시험의 제품 자리: 이 저장소의 `packs`(계획 W-5. 전환 꾸러미 S2-CX 전까지는 옮겨 둔 자리 `fixtures/s2/packs`였다, 계획 L-8). 이 크레이트의 매니페스트 폴더에서 부모를 두 번 올라 짓는다: `..` 조각이 없는 절대 경로다(아래 둘도 같다) |
 | `example_project()` | 예제 프로젝트의 폴더: 이 저장소의 `fixtures/s2/example`. 쓰는 시험은 먼저 임시 폴더에 옮긴다 |
 | `demo_project()` | 데모 프로젝트의 폴더(계약 30): 이 저장소의 `fixtures/s2/demo`. 그 프로젝트 자리에 팩 `demo`가 있다([`demo-pack.md`](demo-pack.md)). 쓰는 시험은 먼저 임시 폴더에 옮긴다 |
 | `ELF_ECU_A`, `ELF_ECU_B` | 두 이미지의 바이트(`include_bytes!`, 15절) |
@@ -578,7 +578,7 @@ ACC-2.3과 부록 B D-2.5의 둘째 항목(계획 7.2절). S2-N8이 닫았다. �
 - 예제 파일마다 `decode(parse_toml(바이트)) == fixture`(`hbs_bench.md` 27.2절).
 - 14.1절의 모든 `NotInThisStage`를 없앤다. `tests/skeleton`을 동작의 시험으로 바꾼다.
 
-레지스트리 적재(`load_registry`가 `fixtures/s2/packs/`, 예제 프로젝트, 데모 프로젝트에서)는 계약 26의 몫이고 같은 꾸러미(S2-N8)가 닫았다(29.5절). 다이제스트 줄과 `digests/registry.txt`의 견줌은 행 f의 시험이 한다.
+레지스트리 적재(`load_registry`가 제품 자리 `packs/`(S2-CX 전까지 `fixtures/s2/packs/`), 예제 프로젝트, 데모 프로젝트에서)는 계약 26의 몫이고 같은 꾸러미(S2-N8)가 닫았다(29.5절). 다이제스트 줄과 `digests/registry.txt`의 견줌은 행 f의 시험이 한다.
 
 - 발견의 사례는 두 자리(제품, 프로젝트)다. 부록 B D-2.5의 "자리 셋, 충돌, 폴더 이름 어긋남, 사용자 판 둘" 가운데 사용자 자리는 2단계에 읽지 않고(19절, OD-62 (a)), 충돌과 폴더 이름은 발견이 아니라 적재와 `build`의 사례다(19절, 28절의 6): `tests/load_cases`가 두 자리의 같은 id(한 팩과 충돌)와 폴더 이름과 다른 `id`(`name-mismatch`)를 본다.
 

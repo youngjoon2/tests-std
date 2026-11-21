@@ -4,7 +4,7 @@
 //! trees, the registry, the member lookups, the byte properties of the type file and of its
 //! digest file, and the agreement of the hand-made tree, model and registries with the file
 //! and with each other; and the builders of the stage-2 contracts. Contract 24: the widened
-//! surface, the lookups of the safe state, the effect and the stream, the staged std pack's
+//! surface, the lookups of the safe state, the effect and the stream, the stage-2 std pack's
 //! files against their fixtures and decoded to them, the whole schema of the type file with a
 //! case for every table, reference and kind, and the rules the std types satisfy. Contract 26:
 //! the member commands, the registry of packs and its lookups, `build` from parts step by
