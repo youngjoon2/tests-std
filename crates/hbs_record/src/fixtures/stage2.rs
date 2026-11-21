@@ -11,8 +11,9 @@
 //!   unit in it is a quantity kept as written ([`UnknownUnit`]).
 //!
 //! The other records of row j1 (`s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`,
-//! `pair`, `demo_fan`) are not written: they wait for a decision the record cannot make by
-//! itself (`hbs_record.md` 16.5).
+//! `pair`, `demo_fan`) are in `records_b.rs` with their results in `results_b.rs`: the second
+//! run of row j1 wrote them after row j0 answered the questions the first run stopped on
+//! (`hbs_record.md` 16.5).
 //!
 //! Like the stage-1 fixtures, nothing here calls `fold`, `exit_code` or a codec, and nothing
 //! reads the embedded files: each form was written by hand.
@@ -35,9 +36,9 @@ use crate::fixtures::build::numbered;
 use crate::{
     ActionEvent, ActionOutcome, DutRef, Enter, Event, EventBody, ExitCode, Flow, Header, ImageRef,
     InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LineLimitNote, LineOutcome,
-    LineQuantity, LineValue, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit,
-    RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage, Refused,
-    RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunResult,
+    LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit,
+    PreconditionCause, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage,
+    Refused, RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunResult,
     RunSelection, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent, Tool,
     UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
@@ -998,7 +999,10 @@ pub fn line_variants_b() -> Vec<Event> {
                     ],
                 ),
             ],
-            through: Some((Nanos(1000), ClockName::Adapter)),
+            through: Some(LineThrough::Understood {
+                ns: Nanos(1000),
+                clock: ClockName::Adapter,
+            }),
         }),
         EventBody::Stream(StreamEvent {
             stream: StreamRef(1),
@@ -1006,7 +1010,10 @@ pub fn line_variants_b() -> Vec<Event> {
             at: Nanos(500 * MS),
             clock: ClockName::Virtual,
             items: Vec::new(),
-            through: Some((Nanos(500 * MS), ClockName::Virtual)),
+            through: Some(LineThrough::Understood {
+                ns: Nanos(500 * MS),
+                clock: ClockName::Virtual,
+            }),
         }),
         // 45-47: `let` with an evidence, with an unknown earlier bound, without an evidence.
         EventBody::Let(LetEvent {
@@ -1089,6 +1096,36 @@ pub fn line_variants_b() -> Vec<Event> {
             engine_release: true,
             items: Some(3),
             ..resource(None, ResourceOp::Stop, "trace", ResourceOutcome::Done)
+        }),
+        // 54: a watermark the host did not hand to the engine (its clock is a spelling this
+        // version does not know), recorded and not used (package S2-C3 fix round, C10).
+        EventBody::Stream(StreamEvent {
+            stream: StreamRef(2),
+            seq: 4,
+            at: Nanos(600 * MS),
+            clock: ClockName::Virtual,
+            items: Vec::new(),
+            through: Some(LineThrough::Raw {
+                ns: Nanos(600 * MS),
+                clock: "monotonic".to_owned(),
+            }),
+        }),
+        // 55: a precondition the guard could not verify because it refused the read (package
+        // S2-C3 fix round, F8).
+        EventBody::Action(ActionEvent {
+            step: at(9, &test_path(1)),
+            role: name("main"),
+            verb: name("on"),
+            args: Vec::new(),
+            t: None,
+            clock: None,
+            outcome: ActionOutcome::Refused(RefusalError::PreconditionUnverified {
+                reading: name("setpoint"),
+                cause: PreconditionCause::ReadRefused,
+            }),
+            below_min: Vec::new(),
+            detail: None,
+            engine_release: false,
         }),
     ])
 }

@@ -11,14 +11,18 @@
 //!
 //! - every record header cites the registry content digest of the std registry (`registry std`
 //!   of `registry.txt`), the run input digest `run a_<id>` of `runs.txt`, the stage-2
-//!   `supply.type.toml` (`std.txt`), and lists the packs (`std` 0.2.0 and the unread user place);
+//!   `supply.type.toml` (the file the type-set block `types board_a` of `runs.txt` names), and
+//!   lists the packs (`std` 0.2.0 and the unread user place);
 //! - `a_peer_faults` holds the engine's release of the `main.on` its first test leaves held (H2
 //!   of `hbs_engine.md` 16.10: the stage-2 `supply@1` declares the pair `output`), as one record
 //!   line before that test's `leave` and as one exchange after the `on` exchange;
 //! - every session cites the type-set digest `types board_a` of `runs.txt` and opens `main` with
 //!   the groups and ratings of the stage-2 twin;
-//! - `a_sim_faults` asks for the bundle-C method `device.kick` where stage 1 asked for
-//!   `device.subscribe`, which bundle B now serves (`hbs_sim.md` 21.2).
+//! - `a_sim_faults` asks for the method `fixture.no_such_method`, which no bundle uses
+//!   (`hbs_wire.md` 21.1), where stage 1 asked for `device.subscribe`, which bundle B now serves
+//!   (`hbs_sim.md` 21.2), and invokes the member `undeclared`, which the stage-2 `supply@1` does
+//!   not declare, where stage 1 invoked `trip`, which the stage-2 type declares as an event
+//!   reading.
 //!
 //! Each test names the slip it catches in its comment.
 
@@ -64,7 +68,6 @@ const T_SIM_LOST: &str = include_str!("../../../../fixtures/s2/transcripts/a_sim
 
 const RUNS_TXT: &str = include_str!("../../../../fixtures/s2/digests/runs.txt");
 const REGISTRY_TXT: &str = include_str!("../../../../fixtures/s2/digests/registry.txt");
-const STD_TXT: &str = include_str!("../../../../fixtures/s2/digests/std.txt");
 const S1_BOOT_SESSION: &str =
     include_str!("../../../../fixtures/s2/transcripts/s1_boot.transcript");
 const DEMO_FAN_SESSION: &str =
@@ -182,27 +185,44 @@ fn block<'a>(name: &str, all: &'a [Block], label: &str) -> &'a Block {
     }
 }
 
-/// The value `registry.txt` gives a label, and `std.txt` the stage-2 `supply.type.toml`.
+/// The value `registry.txt` gives a label.
 fn registry_value(label: &str) -> String {
     block("registry.txt", &blocks("registry.txt", REGISTRY_TXT), label)
         .value
         .clone()
 }
 
-fn std_supply() -> String {
-    block(
-        "std.txt",
-        &blocks("std.txt", STD_TXT),
-        "fixtures/s2/packs/std/types/supply.type.toml",
-    )
-    .value
-    .clone()
-}
-
 fn runs_value(label: &str) -> String {
     block("runs.txt", &blocks("runs.txt", RUNS_TXT), label)
         .value
         .clone()
+}
+
+/// The digest of the stage-2 `supply.type.toml`: the file the hashed line `type supply@1
+/// <digest>` of the block `types board_a` in `runs.txt` names. The file is found by its type id,
+/// never by a path: the std pack sits at a staged place until the cutover S2-CX moves the same
+/// bytes to `packs/std/`, and no test writes that staged path (`fixtures/README.md`, addition
+/// 1), so the move changes no line of this test. The digest is bound to the bytes elsewhere: the
+/// block's value is the SHA-256 of its text (`hbs_cli/tests/run_digests`), every re-issued
+/// session cites that value (below), and `hbs_simhost/tests/reissues` computes it from the bytes
+/// of the stage-2 type file.
+fn std_supply() -> String {
+    let all = blocks("runs.txt", RUNS_TXT);
+    let named: Vec<&str> = block("runs.txt", &all, "types board_a")
+        .lines
+        .iter()
+        .filter_map(|line| line.strip_prefix("type supply@1 "))
+        .collect();
+    match named.as_slice() {
+        [digest] => (*digest).to_owned(),
+        other => panic!("runs.txt: types board_a: not one supply@1 line: {other:?}"),
+    }
+}
+
+/// The type file digests the stage-1 record of a scenario names (the stage-1 `supply.type.toml`).
+fn stage_one_types(id: &str, stage_one: &str) -> Vec<String> {
+    let context = format!("{id} stage-1 header");
+    type_inputs(&context, &parse(&context, stage_one))
 }
 
 /// The hex digits of the type-set digest the re-issued sessions cite.
@@ -283,14 +303,19 @@ fn line_n(context: &str, line: &str) -> u64 {
 }
 
 // Slips: a header member not changed (still the stage-1 type-set digest as `registry`, the
-// stage-1 supply file, the stage-1 run input digest), a wrong pack list or a pack list in the
-// wrong place, a body line changed or dropped by the re-issue, a line number not shifted.
+// stage-1 supply file, the stage-1 run input digest), a `types board_a` block that names the
+// stage-1 supply file (the header would then keep it unseen), a wrong pack list or a pack list
+// in the wrong place, a body line changed or dropped by the re-issue, a line number not shifted.
 #[test]
 fn every_record_is_its_stage_one_record_with_the_stage_two_header() {
+    let stage_two = std_supply();
     for record in records() {
         let name = format!("a_{}.run.jsonl", record.id);
         let lines = lines_of(&name, record.text);
         let stage_one = lines_of(record.id, record.stage_one);
+        let old = stage_one_types(record.id, stage_one[0]);
+        assert_eq!(old.len(), 1, "{name}: one stage-1 type file");
+        assert_ne!(old[0], stage_two, "{name}: the stage-1 supply file");
         assert_eq!(
             lines[0],
             expected_header(record.id, stage_one[0]),
@@ -419,7 +444,11 @@ fn expected_line(session: &str, context: &str, old: &str, method: &mut String) -
             value["result"]["endpoints"][0] = stage_two_main();
         }
         ("> ", "device.subscribe") if session == "sim_faults" => {
-            value["method"] = Value::from("device.kick");
+            value["method"] = Value::from(NO_METHOD);
+        }
+        ("> ", "device.invoke") if session == "sim_faults" => {
+            assert_eq!(value["params"]["verb"], "trip", "{context}: stage-1 member");
+            value["params"]["verb"] = Value::from(UNDECLARED);
         }
         _ => {}
     }
@@ -431,8 +460,8 @@ fn expected_line(session: &str, context: &str, old: &str, method: &mut String) -
 
 // Slips: the stage-1 format line kept, the stage-1 type-set digest kept on either side, the
 // stage-1 open answer (no groups, no ratings) kept, any other line changed by the re-issue,
-// the stage-1 `device.subscribe` kept in `a_sim_faults`, the inserted exchange of
-// `a_peer_faults` missing or its later ids and call ids not moved.
+// the stage-1 `device.subscribe` or the stage-1 member `trip` kept in `a_sim_faults`, the
+// inserted exchange of `a_peer_faults` missing or its later ids and call ids not moved.
 #[test]
 fn every_session_is_its_stage_one_session_with_the_stage_two_pack() {
     for session in sessions() {
@@ -502,18 +531,55 @@ fn every_session_opens_main_as_the_stage_two_sessions_do() {
     }
 }
 
+/// The method `a_sim_faults` asks for in place of a method outside the bundles: the one name
+/// `hbs_wire.md` 21.1 reserves, which no bundle uses (not a name a later bundle plans, such as
+/// bundle C's `device.kick`).
+const NO_METHOD: &str = "fixture.no_such_method";
+
+/// The member `a_sim_faults` invokes in place of a member the type does not declare.
+const UNDECLARED: &str = "undeclared";
+
+/// The names the stage-2 `supply@1` declares (`hbs_catalog.md` 17.2, the std table): its verbs,
+/// readings, event readings, groups and stream, written out by hand. `trip` is the event
+/// reading of the group `protection`.
+const STAGE_TWO_SUPPLY_NAMES: [&str; 19] = [
+    "set",
+    "on",
+    "off",
+    "voltage",
+    "current",
+    "setpoint",
+    "output",
+    "protection",
+    "set_ovp",
+    "set_ocp",
+    "clear_trip",
+    "trip",
+    "watchdog",
+    "arm",
+    "kick",
+    "remote_sense",
+    "sense",
+    "ramp",
+    "telemetry",
+];
+
 // Slips: the stage-1 bundle-B method kept (bundle B is served in stage 2, so its answer would
-// be `rejected` with a detail that is no contract), a method the codec knows, an error that
-// is not `unsupported` or carries a detail.
+// be `rejected` with a detail that is no contract), a method the codec knows, a name a later
+// bundle plans (bundle C's `device.kick`: the reference would turn false when bundle C is
+// served), an error that is not `unsupported` or carries a detail.
 #[test]
 fn a_sim_faults_asks_for_a_method_outside_bundles_a_and_b() {
     assert!(Method::parse("device.subscribe").is_some());
-    assert!(Method::parse("device.kick").is_none());
+    assert!(Method::parse(NO_METHOD).is_none());
+    for planned in ["device.cancel", "device.kick", "device.health"] {
+        assert_ne!(NO_METHOD, planned);
+    }
     let lines = lines_of("a_sim_faults.transcript", T_SIM_FAULTS);
     let request = parse("a_sim_faults line 8", &lines[7][2..]);
     assert_eq!(
         request,
-        json!({"id": "rpc:4", "jsonrpc": "2.0", "method": "device.kick", "params": {}})
+        json!({"id": "rpc:4", "jsonrpc": "2.0", "method": NO_METHOD, "params": {}})
     );
     let answer = parse("a_sim_faults line 9", &lines[8][2..]);
     assert_eq!(
@@ -528,6 +594,42 @@ fn a_sim_faults_asks_for_a_method_outside_bundles_a_and_b() {
         .collect();
     assert_eq!(errors.len(), 4);
     assert!(errors.iter().all(|line| !line.contains(r#""detail""#)));
+}
+
+// Slips: the stage-1 member `trip` kept (the stage-2 `supply@1` declares it as the event reading
+// of `protection`, so the case would fix the answer to an event reading, not to a member the type
+// lacks), a name the stage-2 type declares (`kick` would be a verb the twin answers), an answer
+// that is not `unsupported` or carries a detail.
+#[test]
+fn a_sim_faults_invokes_a_member_the_stage_two_supply_does_not_declare() {
+    assert!(STAGE_TWO_SUPPLY_NAMES.contains(&"trip"));
+    assert!(!STAGE_TWO_SUPPLY_NAMES.contains(&UNDECLARED));
+    let lines = lines_of("a_sim_faults.transcript", T_SIM_FAULTS);
+    let invokes: Vec<(usize, Value)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let json = line.strip_prefix("> ")?;
+            let value = parse("a_sim_faults", json);
+            (value["method"] == "device.invoke").then_some((index, value))
+        })
+        .collect();
+    let [(index, request)] = invokes.as_slice() else {
+        panic!("a_sim_faults: not one device.invoke: {invokes:?}");
+    };
+    assert_eq!(
+        request["params"]["verb"],
+        UNDECLARED,
+        "a_sim_faults line {}",
+        index + 1
+    );
+    let answer = parse("a_sim_faults", &lines[index + 1][2..]);
+    assert_eq!(
+        answer["error"],
+        json!({"code": 5, "message": "unsupported", "data": {"kind": "unsupported"}}),
+        "a_sim_faults line {}",
+        index + 2
+    );
 }
 
 /// What a record header says its run input digest hashes (`hbs_files.md` 29.3): one line per

@@ -465,6 +465,10 @@ pub enum PreconditionCause {
     ReadFailed,
     /// The read ended `device_rejected` or `adapter_rejected`.
     ReadRejected,
+    /// The guard refused the read, so no request was written (`hbs_engine.md` 16.11: a group
+    /// the opened endpoint did not report, a limit of a reading argument). The `read` line
+    /// before the action holds that refusal; neither the device nor the adapter refused.
+    ReadRefused,
     /// The read ended `not_sent`.
     ReadNotSent,
     /// The read ended `unknown`.
@@ -480,6 +484,7 @@ pub enum PreconditionCause {
 spellings!(PreconditionCause {
     ReadFailed => "read_failed",
     ReadRejected => "read_rejected",
+    ReadRefused => "read_refused",
     ReadNotSent => "read_not_sent",
     ReadUnknown => "read_unknown",
     FieldMissing => "field_missing",
@@ -619,7 +624,8 @@ pub struct RegionNote {
     /// `arg:<name>`: the address argument, or the image argument the segment belongs to.
     pub from: String,
     /// The address of an address argument (first and last are that address), or the segment
-    /// of the image.
+    /// of the image. Both ends are written as address values, the spelling of an address in
+    /// the line's `args` (`hbs_record.md` 4.5, 18.1).
     pub range: AddressRange,
 }
 
@@ -662,6 +668,10 @@ pub enum IdentityCause {
     ReadFailed,
     /// The read ended `device_rejected` or `adapter_rejected`.
     ReadRejected,
+    /// The guard refused the read, so no request was written (`hbs_engine.md` 16.11: a group
+    /// the opened endpoint did not report, a limit of a reading argument). The `read` line
+    /// before the action holds that refusal; neither the device nor the adapter refused.
+    ReadRefused,
     /// The read ended `not_sent`.
     ReadNotSent,
     /// The read ended `unknown`.
@@ -680,6 +690,7 @@ pub enum IdentityCause {
 spellings!(IdentityCause {
     ReadFailed => "read_failed",
     ReadRejected => "read_rejected",
+    ReadRefused => "read_refused",
     ReadNotSent => "read_not_sent",
     ReadUnknown => "read_unknown",
     FieldMissing => "field_missing",
@@ -953,7 +964,9 @@ impl StreamRef {
 pub struct SubscribeEvent {
     pub stream: StreamRef,
     pub role: Name,
-    /// The event reading the stream delivers.
+    /// What the subscription receives: the event reading it subscribes, or the type's stream a
+    /// `start` started (`s3_cycle`'s `bus.log`, `hbs_engine.md` 16.1). The items of a stream
+    /// are read against the reading the stream records.
     pub reading: Name,
     /// [send instant, reply instant] on the engine clock. `None` when no request was written.
     pub t: Option<TimeSpan>,
@@ -1005,8 +1018,21 @@ pub struct StreamEvent {
     pub at: Nanos,
     pub clock: ClockName,
     pub items: Vec<StreamItemLine>,
-    /// The watermark the message carried, with its clock, as received whatever its clock.
-    pub through: Option<(Nanos, ClockName)>,
+    /// The watermark the message carried. `None` when it carried none.
+    pub through: Option<LineThrough>,
+}
+
+/// The watermark of an `event` line: the `through_ns` and `clock` of its message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LineThrough {
+    /// The host understood it and handed it to the engine as received, whatever known clock it
+    /// is on (B15). Which of them the engine uses is B16's.
+    Understood { ns: Nanos, clock: ClockName },
+    /// The host did not hand it to the engine as a watermark (`hbs_cli.md` 21.3, item 5): its
+    /// clock is a spelling this version does not know, or the message holds a member this
+    /// version does not know at message level (every item of such a line is raw). It is
+    /// recorded and not used (B16): the nanoseconds and the clock's text as received.
+    Raw { ns: Nanos, clock: String },
 }
 
 /// A `let` line: the value a `let` got.
@@ -1060,7 +1086,7 @@ pub struct ResourceEvent {
     pub step: Option<StepRef>,
     pub op: ResourceOp,
     pub handle: Name,
-    /// The role and the reading a `start` started.
+    /// The role and the stream a `start` started (`start bus.log as trace`: `bus`, `log`).
     pub reading: Option<(Name, Name)>,
     pub outcome: ResourceOutcome,
     /// The engine released the handle at the end of a scope.

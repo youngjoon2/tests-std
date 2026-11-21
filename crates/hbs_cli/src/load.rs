@@ -246,9 +246,12 @@ pub(crate) fn load(
         }
     };
     let script = hbs_script::parse(&document);
-    reader
-        .shown
-        .test(&test.path, &document, &script.diagnostics);
+    reader.shown.test(
+        &test.path,
+        &test_file.digest,
+        &document,
+        &script.diagnostics,
+    );
     let test = Input {
         text: test_text,
         file: test_file,
@@ -305,9 +308,12 @@ pub(crate) fn load(
         }),
         listed: &[],
     });
-    reader
-        .shown
-        .test(&test.file.path, &document, plan.diagnostics());
+    reader.shown.test(
+        &test.file.path,
+        &test.file.digest,
+        &document,
+        plan.diagnostics(),
+    );
     for line in reader.shown.lines() {
         say(reader.err, &line);
     }

@@ -1526,6 +1526,9 @@ pub fn events_suite() -> Vec<Event> {
             Judge {
                 window: Some((200 * MS, 1000 * MS)),
                 through: Some(1000 * MS),
+                // `ign.close` is confirmed by `state`, whose origin rests on `readback`, which
+                // `ecu_a`'s `ign` does not need (S2-C decisions 39 item 1).
+                notes: vec![VerdictNote::StimulusUnconfirmed],
                 ..Judge::none()
             },
         ),
@@ -2250,6 +2253,9 @@ pub fn events_stream_faults() -> Vec<Event> {
             Verdict::Inconclusive(InconclusiveReason::ObservationGap),
             Judge {
                 window: Some((3000 * MS, 4000 * MS)),
+                // `s1` lives on; its watermark is the 3 s that the `sim.advance` of the third
+                // step answered (B16 (c), `hbs_engine.md` 16.13).
+                through: Some(3000 * MS),
                 ..Judge::none()
             },
         ),

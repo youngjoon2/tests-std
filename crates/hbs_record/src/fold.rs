@@ -18,10 +18,10 @@ use crate::event::{
 ///
 /// The deepest plan of contract 25 nests a test, one step (a step holds no step, through a
 /// group call neither: `step-in-step`), `hbs_catalog::MAX_CALL_DEPTH` (8) calls and
-/// `hbs_plan::MAX_LOOP_DEPTH` (8) loops, one iteration scope each: 18 scopes when the loop
-/// bound counts the loops of the expanded plan, through its calls. Counted per file instead
-/// (the test file and eight group files with eight loops each), the deepest plan would hold
-/// 1 + 1 + 8 + 9 * 8 = 82 scopes, deeper than this bound (`hbs_record.md` 14 row 38).
+/// `hbs_plan::MAX_LOOP_DEPTH` (8) loops, one iteration scope each: 18 scopes, because the loop
+/// bound counts the loops of the expanded plan, through its calls (`hbs_plan.md` 4.10 item 12,
+/// S2-C decisions 31 item 9). This bound is not shallower than that plan (`hbs_record.md` 14
+/// rows 29 and 38).
 pub const MAX_SCOPE_DEPTH: usize = 64;
 
 /// The verdict of one judging line of a test.

@@ -15,10 +15,11 @@ use hbs_schema::{
 
 use crate::{
     ActionEvent, ActionOutcome, EndState, EndStateEvent, Enter, EventBody, FaultEvent, FaultKind,
-    Flow, IterInfo, Leave, LetEvent, LineOutcome, LineResult, LineValue, MarkEvent, Mode,
-    ReadCause, ReadEvent, ReadValue, ResourceEvent, ResourceOp, ResourceOutcome, SafeChannelLine,
-    SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, ScopeResult, StreamEvent,
-    StreamItemLine, StreamRef, SubscribeEvent, TestResult, VerdictEvent, VerdictNote, WaitEvent,
+    Flow, IterInfo, Leave, LetEvent, LineOutcome, LineResult, LineThrough, LineValue, MarkEvent,
+    Mode, ReadCause, ReadEvent, ReadValue, ResourceEvent, ResourceOp, ResourceOutcome,
+    SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, ScopeResult,
+    StreamEvent, StreamItemLine, StreamRef, SubscribeEvent, TestResult, VerdictEvent, VerdictNote,
+    WaitEvent,
 };
 
 /// One millisecond in ns.
@@ -385,7 +386,8 @@ pub(crate) fn mark(
     })
 }
 
-/// One `device.event` of the stream `s<stream>` handed to the engine at `at`.
+/// One `device.event` of the stream `s<stream>` handed to the engine at `at`, with the
+/// watermark the host understood, if the message carried one.
 pub(crate) fn event(
     stream: u32,
     seq: u64,
@@ -399,7 +401,10 @@ pub(crate) fn event(
         at: Nanos(at),
         clock: ClockName::Virtual,
         items,
-        through: through.map(|(at, clock)| (Nanos(at), clock)),
+        through: through.map(|(at, clock)| LineThrough::Understood {
+            ns: Nanos(at),
+            clock,
+        }),
     })
 }
 

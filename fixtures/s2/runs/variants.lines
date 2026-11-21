@@ -53,3 +53,5 @@ hbs-lines 1 record
 {"k":"resource","n":51,"step":{"in":"sha256:5555555555555555555555555555555555555555555555555555555555555555","line":46,"path":["file","test:1"]},"op":"stop","handle":"log","outcome":"not_started","source":"simulated"}
 {"k":"resource","n":52,"step":{"in":"sha256:5555555555555555555555555555555555555555555555555555555555555555","line":41,"path":["file","test:1"]},"op":"start","handle":"log","reading":"uart.line","outcome":"failed","detail":{"kind":"failed","text":"capture refused"},"source":"simulated"}
 {"k":"resource","n":53,"op":"stop","handle":"trace","outcome":"done","release":"engine","items":3,"source":"simulated"}
+{"k":"event","n":54,"stream":"s2","seq":4,"at":600000000,"clock":"virtual","items":[],"through_raw":[600000000,"monotonic"],"source":"simulated"}
+{"k":"action","n":55,"step":{"in":"sha256:5555555555555555555555555555555555555555555555555555555555555555","line":9,"path":["file","test:1"]},"verb":"main.on","outcome":"refused","error":"precondition_unverified","precondition":{"reading":"setpoint","cause":"read_refused"},"source":"simulated"}

@@ -100,7 +100,8 @@ impl Files {
                     if diagnostic.severity == Severity::Error {
                         errors += 1;
                     }
-                    say(err, &line(path, &document, diagnostic));
+                    // The script's diagnostics name no other file (no `DiagnosticData::File`).
+                    say(err, &line(path, &document, diagnostic, &[]));
                 }
                 say(err, &text::fmt_refused(path, errors));
                 return FmtCode::Errored;

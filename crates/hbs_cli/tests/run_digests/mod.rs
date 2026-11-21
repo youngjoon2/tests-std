@@ -6,6 +6,9 @@
 //! hashed by hand with two tools (`sha256sum`, `Get-FileHash`); here `hbs_files` hashes the
 //! texts and the input files again. S2-N16b holds the runs of `hbs run` against these values.
 
+use hbs_catalog::fixtures::{
+    TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_RELAY, TEXT_STD_SUPPLY,
+};
 use hbs_files::{RunInputs, digest, registry_digest, run_inputs_digest};
 use hbs_record::fixtures::{
     run_input_digest_demo_fan, run_input_digest_demo_fan_limit, run_input_digest_pair,
@@ -57,13 +60,14 @@ const FAN_LIMIT: &[u8] = include_bytes!("../../../../fixtures/s2/demo/tests/fan_
 const RIG_A: &[u8] = include_bytes!("../../../../fixtures/s2/demo/duts/rig_a.dut.toml");
 const RIG_A_SIM: &[u8] = include_bytes!("../../../../fixtures/s2/demo/duts/rig_a.sim.toml");
 
-// The type files the simulator gets (the staged stage-2 std pack and the demo pack).
-const SUPPLY: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/supply.type.toml");
-const RELAY: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/relay.type.toml");
-const DEBUGGER: &[u8] =
-    include_bytes!("../../../../fixtures/s2/packs/std/types/debugger.type.toml");
-const CONSOLE: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/console.type.toml");
-const CAN: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/can.type.toml");
+// The type files the simulator gets: the stage-2 std pack, from the fixture of its owner
+// (`hbs_catalog`) and not by the path it is staged at, so that S2-CX moving the pack changes
+// nothing here (`fixtures/README.md`, addendum 1 of the rules), and the demo pack.
+const SUPPLY: &[u8] = TEXT_STD_SUPPLY.as_bytes();
+const RELAY: &[u8] = TEXT_STD_RELAY.as_bytes();
+const DEBUGGER: &[u8] = TEXT_STD_DEBUGGER.as_bytes();
+const CONSOLE: &[u8] = TEXT_STD_CONSOLE.as_bytes();
+const CAN: &[u8] = TEXT_STD_CAN.as_bytes();
 const FAN_TYPE: &[u8] =
     include_bytes!("../../../../fixtures/s2/demo/.hbstudio/packs/demo/types/fan.type.toml");
 

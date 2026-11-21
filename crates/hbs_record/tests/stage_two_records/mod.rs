@@ -21,8 +21,9 @@ use hbs_record::fixtures::{
 };
 use hbs_record::{
     ActionEvent, ActionOutcome, Event, EventBody, ExitCode, Flow, InputKind, LimitRefusal,
-    LineQuantity, LineValue, Mode, PackItem, PackPlace, ReadCause, RefusalError, ResourceOp,
-    ResourceOutcome, ScopeKind, StreamItemLine, VerdictNote, exit_code, fold,
+    LineQuantity, LineThrough, LineValue, Mode, PackItem, PackPlace, PreconditionCause, ReadCause,
+    RefusalError, ResourceOp, ResourceOutcome, ScopeKind, StreamItemLine, VerdictNote, exit_code,
+    fold,
 };
 use hbs_schema::{ClockName, Digest, InconclusiveReason, Source, Value, Verdict};
 use hbs_script::fixtures::{digest_demo_fan_limit, document_demo_fan_limit};
@@ -274,7 +275,7 @@ fn variants_b_has_its_version_line_and_one_line_per_typed_variant() {
     let all = lines(TEXT_VARIANTS_B);
     assert_eq!(all[0], "hbs-lines 1 record");
     assert_kinds_and_places("variants.lines of part B", &all[1..], &line_variants_b());
-    assert_eq!(line_variants_b().len(), 54);
+    assert_eq!(line_variants_b().len(), 56);
 }
 
 /// The kinds of `as` a value of a line can carry, by the value it holds.
@@ -360,6 +361,12 @@ fn variants_b_hold_every_spelling_member_and_value_form_of_part_b() {
                 for value in args_of(action) {
                     see(format!("value {}", value_kind(value)));
                 }
+                if let ActionOutcome::Refused(RefusalError::PreconditionUnverified {
+                    cause, ..
+                }) = &action.outcome
+                {
+                    see(format!("precondition {}", cause.as_str()));
+                }
                 if let ActionOutcome::Refused(RefusalError::LimitRefused(refusals)) =
                     &action.outcome
                 {
@@ -435,8 +442,19 @@ fn variants_b_hold_every_spelling_member_and_value_form_of_part_b() {
                     }
                 }
                 match &stream.through {
-                    Some((_, ClockName::Virtual)) => see("through on the run clock".to_owned()),
-                    Some((_, _)) => see("through on another clock".to_owned()),
+                    Some(LineThrough::Understood {
+                        clock: ClockName::Virtual,
+                        ..
+                    }) => see("through on the run clock".to_owned()),
+                    Some(LineThrough::Understood { .. }) => {
+                        see("through on another clock".to_owned());
+                    }
+                    Some(LineThrough::Raw { clock, .. }) => {
+                        // The clock of a watermark the host did not hand on is kept as text;
+                        // here it is one no label spells.
+                        assert_eq!(ClockName::parse(clock), None, "{clock}");
+                        see("through the host did not hand on".to_owned());
+                    }
                     None => see("event without through".to_owned()),
                 }
             }
@@ -512,6 +530,11 @@ fn variants_b_hold_every_spelling_member_and_value_form_of_part_b() {
         "note {}",
         VerdictNote::StimulusUnconfirmed.as_str()
     ));
+    // The cause the fix round of package S2-C3 added (F8).
+    expected.push(format!(
+        "precondition {}",
+        PreconditionCause::ReadRefused.as_str()
+    ));
     for op in [ResourceOp::Start, ResourceOp::Stop, ResourceOp::Attach] {
         expected.push(format!(
             "resource {} {}",
@@ -566,6 +589,7 @@ fn variants_b_hold_every_spelling_member_and_value_form_of_part_b() {
         "through on the run clock",
         "through on another clock",
         "event without through",
+        "through the host did not hand on",
         "let evidence",
         "let evidence without an earlier bound",
         "let without evidence",

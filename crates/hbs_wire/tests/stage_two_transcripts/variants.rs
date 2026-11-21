@@ -1,5 +1,5 @@
 //! The message variants of bundle B (`fixtures/s2/transcripts/variants.lines`, `hbs_wire.md`
-//! 20.6): every member and spelling of 17.1 and 17.3 that no session holds, each fixed once by
+//! 20.7): every member and spelling of 17.1 and 17.3 that no session holds, each fixed once by
 //! hand, with the bundle-A members contract 29b widened (`as`, `ratings`).
 
 use super::data::{HEADER_VARIANTS, Line, Msg, read, variants};
@@ -69,7 +69,7 @@ fn found(line: &Line, method: &str, reply: bool) -> Found {
 }
 
 // Slips: a member out of the order of the message tables, a missing member, an unknown member
-// or an unknown spelling on another line than the ones `hbs_wire.md` 20.6 lists, or a listed one
+// or an unknown spelling on another line than the ones `hbs_wire.md` 20.7 lists, or a listed one
 // that is missing (S2-N12 lists the same lines as not written back to the same bytes).
 #[test]
 fn the_unknown_members_and_spellings_are_the_listed_ones() {
@@ -105,6 +105,7 @@ fn the_unknown_members_and_spellings_are_the_listed_ones() {
     assert_eq!(
         spellings,
         BTreeMap::from([
+            (8, vec![pair("args.ratio.as", "float")]),
             (10, vec![pair("values.ratio.as", "float")]),
             (22, vec![pair("clock", "wall")]),
             (31, vec![pair("items.2.origin", "estimated")]),
@@ -294,9 +295,12 @@ fn the_variants_hold_the_shapes_no_session_holds() {
     for invoke in requests("device.invoke") {
         kinds_under(&invoke, "args", &mut args);
     }
-    for kind in ValueKind::ALL.iter().map(ValueKind::as_str) {
-        assert!(args.contains(kind), "args as: no {kind}");
-    }
+    all_with(
+        ValueKind::ALL.iter().map(ValueKind::as_str),
+        "float",
+        &args,
+        "args as",
+    );
     let mut values = BTreeSet::new();
     for invoked in replies("device.invoke") {
         kinds_under(&invoked, "values", &mut values);

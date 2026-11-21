@@ -22,7 +22,9 @@ use hbs_schema::{Decimal, LimitNote, Name, Quantity, Value};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownUnit {
     pub value: Decimal,
-    /// The unit symbol as the line wrote it.
+    /// The unit symbol as the line wrote it. A read never gives an empty one (an empty `unit`
+    /// is no line), so the write refuses one (`Unencodable`): written, it would not be read
+    /// back as the same value (`hbs_record.md` 4.5).
     pub symbol: String,
 }
 

@@ -6,7 +6,8 @@ use std::time::Duration;
 
 /// The credit a subscription starts with (the `credit` of `device.subscribe`), and the credit
 /// the host gives back after each `device.event` it handed to the engine (rule B8 of
-/// `hbs_wire.md` 17.2, `hbs_cli.md` 21.4).
+/// `hbs_wire.md` 17.2, `hbs_cli.md` 21.4), or, once the run is stopping, after each it read
+/// and no longer hands over (`hbs_cli.md` 21.3, the abort path).
 ///
 /// Reason: one message in flight per stream makes the host's k-th line a function of the
 /// lines it received before, so a session has one interleaving and its transcript fixes it
@@ -19,11 +20,21 @@ pub const STREAM_CREDIT: u64 = 1;
 ///
 /// Reason: every credit line goes out on the `Flow` lane of `hbs_rpc`, which has
 /// [`hbs_rpc::FLOW_SEND_SLOTS`] slots; with at most one waiting credit line per stream the
-/// lane never refuses one (`hbs_rpc.md`). And the messages all streams may have in flight
-/// (`STREAM_BUDGET` times [`STREAM_CREDIT`]) stay below the receive queue of the connection
-/// ([`hbs_rpc::EVENT_CAPACITY`]), so telemetry cannot fill the queue a connection ends on
-/// (design 4: telemetry must not swamp the link that carries `device.safe`). Both are
-/// asserted at compile time.
+/// lane never refuses one (`hbs_rpc.md`). Both bounds below are asserted at compile time.
+///
+/// What the second bound gives, and what it does not (`hbs_cli.md` 21.4): the messages all
+/// streams may have in flight under their credit (`STREAM_BUDGET` times [`STREAM_CREDIT`])
+/// are fewer than the slots of the receive queue ([`hbs_rpc::EVENT_CAPACITY`]), so the
+/// stream messages of an adapter that keeps to its credit never fill that queue by
+/// themselves. That is all. The queue also holds the lossy items (`log`, lines that are no
+/// message) and the stderr pieces that came while the host was not draining it, up to bounds
+/// `hbs_rpc` keeps to itself (`hbs_rpc.md` "받는 쪽 분류": about half the queue for lossy
+/// items, all but one slot for stderr); with those queued, a `device.event` within its credit
+/// can meet a full queue, and `hbs_rpc` then ends the connection that carries `device.safe`.
+/// Nor does the host see an adapter that sends past its credit: it gives each credit back
+/// before it reads the next message. So "telemetry cannot swamp the link that carries
+/// `device.safe`" (design 4, B8 of `hbs_wire.md` 17.2) is not a guarantee of this build: it
+/// is an item of the stage-3 safety gate (S2-C decisions 39 item 5).
 pub const STREAM_BUDGET: usize = 8;
 
 const _: () = assert!(STREAM_BUDGET <= hbs_rpc::FLOW_SEND_SLOTS);

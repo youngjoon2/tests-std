@@ -11,6 +11,7 @@ use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
 use hbs_schema::{TypeId, TypeName};
 use hbs_text::TextError;
+use hbs_wire::WireError;
 
 fn supply() -> TypeId {
     TypeId {
@@ -68,6 +69,10 @@ fn errors_before_a_record_exists_exit_with_2() {
             read: 2,
         }),
         CliError::TooManyTypes { count: 33 },
+        // The units input of A11 that could not be written (the fix round of S2-C3).
+        CliError::Units(WireError::Unencodable {
+            detail: "a unit factor".to_owned(),
+        }),
         CliError::NotInThisStage { what: "check" },
     ];
     for error in errors {

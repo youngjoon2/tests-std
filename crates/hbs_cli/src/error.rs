@@ -9,6 +9,7 @@ use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
 use hbs_text::TextError;
+use hbs_wire::WireError;
 
 /// Why [`run`](crate::run), [`check`](crate::check) or [`plan`](crate::plan) stopped. The
 /// function has already written the message of the error to its `err` writer (the tables of
@@ -67,6 +68,11 @@ pub enum CliError {
     /// The roles of the run's profile use more types than the simulator is given
     /// ([`TYPE_INPUTS_MAX`](crate::TYPE_INPUTS_MAX), `hbs_cli.md` 20.10).
     TooManyTypes { count: usize },
+    /// The simulator's units input could not be written (`hbs_wire::record::encode_units`
+    /// refused the run's pack unit declarations, `hbs_cli.md` 20.4 A11). A load error: the
+    /// simulator is not launched without it, since it would then decode with another unit
+    /// table than the one the record header names.
+    Units(WireError),
     /// The stage stub of contract 50 (plan C-1): a command or a request this build does not do
     /// yet. `what` is its spelling (`check`, `plan`, `--test`, `--tag`). Nothing was read.
     NotInThisStage { what: &'static str },
@@ -94,6 +100,7 @@ impl CliError {
             | CliError::ProjectsDiffer { .. }
             | CliError::Chain(_)
             | CliError::TooManyTypes { .. }
+            | CliError::Units(_)
             | CliError::NotInThisStage { .. } => ExitCode::Errored,
         }
     }

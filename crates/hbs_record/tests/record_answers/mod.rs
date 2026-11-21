@@ -4,8 +4,8 @@
 
 use hbs_record::{
     ActionOutcome, EventBody, ExitCode, FaultKind, FoldError, IdentityCause, IdentityNote,
-    ImageCause, LineOutcome, PreflightRefusal, ReadCause, RefusalError, RefusalStage, Refused,
-    RefusedPlace, RegionNote, SafeNothing, SafePlanEvent, exit_code, fold,
+    ImageCause, LineOutcome, PreconditionCause, PreflightRefusal, ReadCause, RefusalError,
+    RefusalStage, Refused, RefusedPlace, RegionNote, SafeNothing, SafePlanEvent, exit_code, fold,
 };
 use hbs_schema::fixtures::name;
 use hbs_schema::{AddressRange, Value, Verdict};
@@ -89,6 +89,7 @@ fn the_tables_row_j0_added_are_closed() {
     let causes = [
         (IdentityCause::ReadFailed, "read_failed"),
         (IdentityCause::ReadRejected, "read_rejected"),
+        (IdentityCause::ReadRefused, "read_refused"),
         (IdentityCause::ReadNotSent, "read_not_sent"),
         (IdentityCause::ReadUnknown, "read_unknown"),
         (IdentityCause::FieldMissing, "field_missing"),
@@ -114,6 +115,39 @@ fn the_tables_row_j0_added_are_closed() {
     );
     assert_eq!(SafeNothing::Position(name("leave")).as_str(), "position");
     assert_eq!(SafeNothing::NoneDeclared.as_str(), "none_declared");
+}
+
+/// A read the guard refused is a cause of its own in both cause tables, spelled `read_refused`
+/// (fix round of package S2-C3, F8): the guard refused it, not the device or the adapter, so
+/// neither `read_rejected` nor `read_not_sent` says it. The precondition table holds it with
+/// the seven stage-1 causes, each spelling once.
+/// Catches: a dropped or misspelled `read_refused` row, one that shares a spelling with another
+/// cause, or a table where the two tables spell it apart.
+#[test]
+fn a_read_the_guard_refused_is_a_cause_of_its_own() {
+    let causes = [
+        (PreconditionCause::ReadFailed, "read_failed"),
+        (PreconditionCause::ReadRejected, "read_rejected"),
+        (PreconditionCause::ReadRefused, "read_refused"),
+        (PreconditionCause::ReadNotSent, "read_not_sent"),
+        (PreconditionCause::ReadUnknown, "read_unknown"),
+        (PreconditionCause::FieldMissing, "field_missing"),
+        (PreconditionCause::ValueUnreadable, "value_unreadable"),
+        (PreconditionCause::OriginLowered, "origin_lowered"),
+    ];
+    for (label, spelling) in causes {
+        assert_eq!(label.as_str(), spelling);
+        assert_eq!(PreconditionCause::parse(spelling), Some(label));
+        assert_eq!(PreconditionCause::parse(&spelling.to_uppercase()), None);
+    }
+    let mut spellings: Vec<&str> = causes.iter().map(|(_, spelling)| *spelling).collect();
+    spellings.sort_unstable();
+    spellings.dedup();
+    assert_eq!(spellings.len(), causes.len());
+    assert_eq!(
+        PreconditionCause::ReadRefused.as_str(),
+        IdentityCause::ReadRefused.as_str()
+    );
 }
 
 /// The identity read and a refused read are later forms: the fold of this stage answers

@@ -37,9 +37,9 @@ use hbs_record::fixtures::{
 };
 use hbs_record::{
     Event, EventBody, ExitCode, FaultKind, InputKind, LineResult, ResourceOp, RunResult, ScopeKind,
-    ScopeResult, StreamItemLine, exit_code,
+    ScopeResult, StreamItemLine, VerdictNote, exit_code,
 };
-use hbs_schema::{Digest, ScopeSeg, StepRef};
+use hbs_schema::{Digest, ScopeSeg, StepRef, Verdict};
 use hbs_script::fixtures::{
     digest_demo_fan, digest_demo_spin_up, digest_pair_a, digest_pair_b, digest_s1_boot,
     digest_s2_flash, digest_s3_cycle, digest_stream_faults, digest_suite,
@@ -121,6 +121,84 @@ fn every_stage_two_record_is_plain_lines_that_are_its_typed_form() {
         assert_eq!(kinds.first(), Some(&"header"), "{}: first line", run.id);
         assert_eq!(kinds.last(), Some(&"tail"), "{}: last line", run.id);
     }
+}
+
+/// The notes of a verdict line are in both forms of a record: a line holds the spelling of
+/// `stimulus_unconfirmed` exactly as many times as its typed verdict holds that note, and no
+/// other line holds it. The warning of `suite` line 23 (S2-C decisions 39 item 1: `ign.close`
+/// is not confirmed, because `ecu_a`'s `ign` does not need `readback`), of `stream_faults`
+/// line 38 and of `demo_fan` line 16 shows on the `never` line it judges (`hbs_record.md`
+/// 16.5). Catches: the note on one form and not the other, or on another line.
+#[test]
+fn the_notes_of_a_verdict_line_are_in_both_forms() {
+    let spelling = format!("\"{}\"", VerdictNote::StimulusUnconfirmed.as_str());
+    let mut noted = Vec::new();
+    for run in runs() {
+        for (event, line) in (run.events)().iter().zip(lines(run.text)) {
+            let notes = match &event.body {
+                EventBody::Verdict(verdict) => verdict
+                    .notes
+                    .iter()
+                    .filter(|note| **note == VerdictNote::StimulusUnconfirmed)
+                    .count(),
+                _ => 0,
+            };
+            assert_eq!(
+                line.matches(&spelling).count(),
+                notes,
+                "{}: notes of line {}",
+                run.id,
+                event.n
+            );
+            if notes > 0 {
+                noted.push((run.id, event.n));
+            }
+        }
+    }
+    assert_eq!(
+        noted,
+        [("suite", 27), ("stream_faults", 41), ("demo_fan", 19)]
+    );
+}
+
+/// An event observer that a barrier armed (its step is the step of a `mark` line, done or not:
+/// `hbs_record.md` 16.5 reading 3) judges with the watermark of its stream, so its verdict line
+/// carries `through` (`hbs_engine.md` 16.13 "알면 `through`"): every simulated run knows one
+/// once the stream stands (B16 (c)). A refused barrier does not take the stream's watermark
+/// away (`stream_faults`, fifth step: the 3 s of the third step's `sim.advance`); only an
+/// observer whose subscription failed has no stream and no `through`. Catches: the `through`
+/// dropped from the line of a refused mark, or from any armed observer.
+#[test]
+fn every_armed_event_observer_carries_the_watermark_of_its_stream() {
+    let mut armed_lines = 0;
+    for run in runs() {
+        let events = (run.events)();
+        let armed: Vec<&StepRef> = events
+            .iter()
+            .filter_map(|event| match &event.body {
+                EventBody::Mark(mark) => Some(&mark.step),
+                _ => None,
+            })
+            .collect();
+        for event in &events {
+            let EventBody::Verdict(verdict) = &event.body else {
+                continue;
+            };
+            if !armed.contains(&&verdict.step)
+                || matches!(verdict.verdict, Verdict::NotEvaluated(_))
+            {
+                continue;
+            }
+            armed_lines += 1;
+            assert!(
+                verdict.through.is_some(),
+                "{}: line {} judges without a watermark",
+                run.id,
+                event.n
+            );
+        }
+    }
+    assert_eq!(armed_lines, 14);
 }
 
 /// The type files the simulator is given for the example project: one per role of `ecu_a` in
