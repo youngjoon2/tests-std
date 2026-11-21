@@ -5,7 +5,7 @@
 - 크레이트: `hbs_view_source`. UI 계층의 뷰 크레이트다(S2-CG 계획 G-8. `tools/policy/layers.json`: `hbs_ui`, `@model`, `@pure_data`). 아무것도 등록하지 않고, 셸의 것도 다른 뷰도 부르지 않는다. 다른 뷰와는 `hbs_workspace`의 모델 엔티티로만 닿는다(`interfaces.md` 4.4). 일반 의존은 `gpui`, `hbs_ui`, `hbs_workspace`, `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`이고, 기능 `fixtures`만 `hbs_plan`을 켠다. 2부가 쓰는 의존도 행 c1이 선언했다(계획 9절): 행 c2는 매니페스트와 lock을 고치지 않았다. 2부의 fixture는 `hbs_plan`(계약 25의 완성 표)과, 기능 `fixtures`가 그것으로 켜는 `hbs_script`와 `hbs_catalog`의 fixture를 읽는다(9.11). 시험에서만 `gpui`의 `test-support`, `hbs_ui`와 `hbs_workspace`와 `hbs_plan`의 `fixtures`, `hbs_testkit`을 쓴다.
 - 하는 일: 문서 서비스(`Documents`)의 문서 하나를 키트의 문서 편집기(`DocumentEditor`, `hbs_ui.md` 46과 28)에 잇는다. 글을 위젯의 원본으로 주고, 위젯의 편집 요청을 서비스의 편집으로 바꾸고, 밖에서 온 변경을 위젯에 알리고, 찾기를 배경 실행기에서 하고, 바꾸기를 편집으로 만들고, 위젯의 거부를 알림으로 낸다. 2부부터: 분석의 토큰과 진단을 장식으로, 완성과 빠른 수정을 메뉴로 잇고, 개요 패널을 낸다.
 - 하지 않는 일: 글, 판, 이력, 파일을 갖지 않는다(서비스의 것). 저장하거나 닫지 않는다(조립이 서비스로 한다, 계약 49). 해석하지 않는다(PF-1. 2부의 분석은 작업공간의 것이다). 알림을 그리지 않는다(조립의 메시지 항목, 계약 49).
-- 상태: 행 c1이 표면, 값과 글, fixture, 시험 틀을 썼다. 꾸러미 S2-G2가 `SourceView`의 본문(3절)과 사례 목록의 시험(8절)을 썼다. 1부에 남은 단계 표지 셋은 7절에 있다. 행 c2가 2부의 표면, 표와 띠의 글(진짜), 개요 패널(단계 표지), 시나리오 fixture, 시험 틀의 넓힘을 썼다(9절). 2부의 본문은 꾸러미 S2-G9가 쓴다(9.12).
+- 상태: 행 c1이 표면, 값과 글, fixture, 시험 틀을 썼다. 꾸러미 S2-G2가 `SourceView`의 본문(3절)과 사례 목록의 시험(8절)을 썼다. 행 c2가 2부의 표면, 표와 띠의 글(진짜), 개요 패널의 자리, 시나리오 fixture, 시험 틀의 넓힘을 썼다(9절). 꾸러미 S2-G9가 2부의 본문(9.4~9.8)과 그 사례 목록의 시험(9.11)을 썼고, 1부에 남았던 단계 표지 셋과 개요 패널의 표지를 지웠다. 이 크레이트에는 단계 표지가 없다(7절, 9.12). S2-G9가 정한 읽기는 9.14에 있다.
 - 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "참고서 §N"은 `zed-reference.md`의 절이다. "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다.
 
 ## 1. 근거
@@ -43,9 +43,10 @@ impl SourceServices {
     // 행 c2: pub fn with_analysis(self, analysis: Entity<Analysis>) -> Self;  (9.2)
 }
 
-#[non_exhaustive] pub enum SourceViewError { UnknownDocument, Editor(EditorError), NotInThisStage }   // + Copy, Display, Error
-#[non_exhaustive] pub enum SourceNotice { Rejected(EditorError), RenderFailed(SharedString), TargetGone,
-    NotInThisStage }                                           // + Display. 행 c2: CompletionUnavailable, FixRefused, FixStale(9.2)
+#[non_exhaustive] pub enum SourceViewError { UnknownDocument, Editor(EditorError) }   // + Copy, Display, Error. 행 c1의 단계 표지 갈래는 S2-G9가 지웠다
+#[non_exhaustive] pub enum SourceNotice { Rejected(EditorError), RenderFailed(SharedString), TargetGone }
+                                                               // + Display. 행 c2: CompletionUnavailable, FixRefused, FixStale(9.2).
+                                                               // 행 c1의 단계 표지 갈래는 S2-G9가 지웠다
 pub enum SourceViewEvent { Notice(SourceNotice) }
 
 pub struct SourceViewFrame { /* 비공개 */ }
@@ -122,14 +123,14 @@ impl SourceView {
 
 1. 위젯의 `Rejected(e)`는 `SourceViewEvent::Notice(SourceNotice::Rejected(e))`, `RenderFailed(글)`은 `Notice(RenderFailed(글))`이다. 받은 차례로, 하나도 거르지 않는다(ER-4).
 2. 뷰 자신의 호출이 위젯에서 돌려받은 `Err`(3.4의 3)도 `Notice(Rejected(e))`다.
-3. 1부에서 위젯의 `CompletionRequested { typed: false }`(완성을 보이는 키)는 `Notice(NotInThisStage)`다. 단계 표지가 보이고 키가 조용히 사라지지 않는다(계획 G-1). `typed: true`에는 아무것도 내지 않는다: 2부에서도 글자로 띄운 완성은 쓸 수 없으면 조용하다(`ux.md` 4.8). `QuickFixRequested`, `MenuAccepted`, `MenuDismissed`는 1부에서 오지 않는다. 1부는 표시도 메뉴도 주지 않는다.
+3. 위젯의 `CompletionRequested`는 완성의 길이다(9.5). 분석 서비스가 없는 뷰에서 `typed: false`(완성을 보이는 키)는 알림 `CompletionUnavailable(NoAnalysis)`이고, `typed: true`에는 아무것도 내지 않는다: 글자로 띄운 완성은 쓸 수 없으면 조용하다(`ux.md` 4.8). `QuickFixRequested`, `MenuAccepted`, `MenuDismissed`는 분석 서비스가 있는 뷰에만 온다(9.5, 9.6): 분석 서비스가 없는 뷰는 표시도 메뉴도 주지 않는다. 1부의 단계 표지 `Notice(NotInThisStage)`는 S2-G9가 지웠다.
 4. 뷰는 알림을 그리지 않는다. 조립이 메시지 항목에 보인다(계획 7.4의 7). 글은 4절이다.
 
 ### 3.6 `perform`
 
 1. 키 표의 동작을 키 없이 위젯에 시킨다(`DocumentEditor::perform`, 규칙은 키와 같다). 위젯의 `Err(e)`는 `Err(Editor(e))`다. 주인이 요청을 거부하면 위젯이 `Rejected(Refused)`를 보내고 호출은 `Ok(())`다(`hbs_ui.md` 46.9).
 2. 문서가 서비스에 없으면 `Err(UnknownDocument)`이고 위젯에 아무것도 시키지 않는다.
-3. 1부에서 `ShowCompletions`는 `Err(NotInThisStage)`이고 위젯에 시키지 않는다(단계 표지, S2-G9가 지운다). 다른 언어 동작 셋은 위젯의 규칙대로다. 1부는 표시를 주지 않으므로 `NextDiagnostic`과 `PreviousDiagnostic`은 아무 일도 없고 `ShowQuickFixes`는 `Err(Editor(NoFixUnderCaret))`다(`hbs_ui.md` 28.7). 2부의 뷰는 표시를 주므로 그 셋은 키트의 규칙대로 표시 사이를 옮기고 빠른 수정을 묻는다(9.6).
+3. `ShowCompletions`는 다른 동작처럼 위젯에 시키고, 위젯이 보내는 `CompletionRequested { typed: false }`에 뷰가 답한다(9.5). 분석 서비스가 없는 뷰에서 그 답은 알림 `CompletionUnavailable(NoAnalysis)`이고 호출은 `Ok(())`다. 분석 서비스가 없는 뷰는 표시를 주지 않으므로 `NextDiagnostic`과 `PreviousDiagnostic`은 아무 일도 없고 `ShowQuickFixes`는 `Err(Editor(NoFixUnderCaret))`다(`hbs_ui.md` 28.7). 분석 서비스가 있는 뷰는 표시를 주므로 그 셋은 키트의 규칙대로 표시 사이를 옮기고 빠른 수정을 묻는다(9.6). 1부의 단계 표지 `Err(NotInThisStage)`는 S2-G9가 지웠다.
 4. 조립의 편집기 명령(`편집기: 찾기`, `편집기: 바꾸기`)이 이 함수를 부른다(계약 49).
 
 ### 3.7 `reveal`
@@ -139,7 +140,7 @@ impl SourceView {
 3. `Line(id)`: 위젯이 쥔 글에서 그 id의 줄의 첫 비지 않은 칸에 캐럿. 첫 비지 않은 칸은 줄의 머리 공백(빈칸 U+0020과 탭 문자, `hbs_ui.md` 46.5) 뒤다. 줄이 머리 공백뿐이면 그 내용의 끝이다.
 4. `Range { range, revision }`: `revision`이 `None`이거나 위젯이 쥔 판이면 그 범위를 앞 방향으로 고른다(닻은 시작, 캐럿은 끝. 찾기의 활성 일치와 같다, `hbs_ui.md` 46.11). 두 끝이 캐럿의 자리(`hbs_ui.md` 46.5)가 아니거나 끝이 시작보다 앞이면 없는 범위다. `revision`이 다른 판이면 1부의 뷰는 그 판의 글을 갖지 않아 위치를 옮길 수 없으므로 없는 범위로 다룬다(`hbs_workspace.md` 27.6의 4: "옮길 수 있으면 그 줄을 드러내고 아니면 알린다").
 5. **없는 줄이나 범위**: `Notice(TargetGone)`. 캐럿과 스크롤은 그대로이고 호출은 `Ok(())`다.
-6. `Test(key)`: 분석이 필요하다. 1부는 `Start`를 드러내고 `Notice(NotInThisStage)`를 낸다(계획 5.3의 7. 보이는 단계 표지, G-1). 꾸러미 S2-G9가 계획 5.3의 12(하나의 기다리는 드러내기, 지금 분석에 대해서만 `TargetGone`)로 바꾼다. 문서는 언제나 열린다(조립, 계약 49).
+6. `Test(key)`: 분석이 필요하다. 규칙은 9.8의 1이다(계획 5.3의 12: 하나의 기다리는 드러내기, 지금 분석에 대해서만 `TargetGone`). 분석 서비스가 없는 뷰는 `Start`를 드러내고 `TargetGone`을 낸다. 문서는 언제나 열린다(조립, 계약 49). 1부의 `Start`와 단계 표지 `Notice(NotInThisStage)`(계획 5.3의 7)는 S2-G9가 9.8의 1로 바꾸었다.
 7. **오류.** 문서가 서비스에 없으면 `Err(UnknownDocument)`다. 위젯의 `Err`(조합 중의 `Input(Composing)` 같은 것)는 `Err(Editor(e))`이고 아무것도 바뀌지 않는다. 뷰는 조합을 대신 확정하지 않는다.
 
 ### 3.8 그리기, 비용, 기록
@@ -167,7 +168,6 @@ impl SourceView {
 | `SourceNotice::TargetGone`, `NOTICE_TARGET_GONE` | `가려는 자리가 글에 없습니다` | 드러내기가 가리킨 줄이나 범위가 뷰가 보이는 글에 없다(3.7의 5). [출발점] |
 | `SourceViewError::UnknownDocument`, `ERROR_UNKNOWN_DOCUMENT` | `문서가 열려 있지 않습니다` | 서비스가 뷰의 문서를 갖지 않는다(3.1의 2, 3.3의 5). [출발점] |
 | `SourceViewError::Editor(e)` | `e`의 `Display` | 위젯이 호출을 거부했다 |
-| `SourceNotice::NotInThisStage`, `SourceViewError::NotInThisStage` | 단계 표지의 글(7절) | 이 단계에 본문이 없다 |
 
 - `[출발점]`의 두 글은 계획, 결정, `ux.md`가 정하지 않아 행 c1이 정했다(11절의 요청 1). 바꾸는 일은 상수, fixture의 사본, 이 표를 함께 고치는 계약 변경이다.
 - 알림은 줄 하나의 글이다. 키트의 글(`Rejected`, `RenderFailed`)은 키트가 준 그대로다.
@@ -190,7 +190,6 @@ impl SourceView {
 - 모두 바꾸기가 막대의 상한(`FIND_MATCHES_MAX`)까지만 바꾼다.
 - 기록이 화면의 그림이다. `generation()`이 문서의 판이다. 다른 곳의 변경이 사건 전에 기록에 보인다.
 - 알림과 오류의 갈래가 지금 것뿐이다(`#[non_exhaustive]`). 글이 판마다 같다(키트의 글은 키트의 것이다).
-- 단계 표지가 무엇을 답한다(7절). 그 답에 기대지 않는다.
 
 ## 7. 이 단계의 자리
 
@@ -204,10 +203,10 @@ impl SourceView {
 | `frame` | 문서, 글 없음(`None`), 세대 0, 0의 캐럿, 빈 위젯 기록 | 3.8 | 2부의 기록 |
 | `Focusable` | 뷰의 핸들 | 위젯의 핸들 | - |
 | 알림 | 내지 않는다 | 3.5 | 2부 |
-| `SourceViewError::NotInThisStage`, `SourceNotice::NotInThisStage` | 위의 자리 | 1부의 자리 셋에 남는다(3.5의 3, 3.6의 3, 3.7의 6) | 지운다 |
+| `SourceViewError::NotInThisStage`, `SourceNotice::NotInThisStage` | 위의 자리 | 1부의 자리 셋에 남는다(3.5의 3, 3.6의 3, 3.7의 6) | 지웠다 |
 | 2부의 표면(9.2) | 행 c2: 9.12의 표 | - | 9.12 |
 
-- 단계 표지를 보는 시험은 그 표지를 지우는 꾸러미의 시험 폴더에만 있다(결정 9절): 행 c1의 것은 `tests/part1/`에 있었고 S2-G2가 새 동작의 시험으로 다시 썼다. S2-G2 뒤에 남는 1부의 자리 셋과 개요 패널의 자리를 보는 시험은 행 c2가 `tests/part2/`에 두었다(S2-G9가 다시 쓴다, 9.12). fixture(`src/fixtures/**`), fixture 시험(`tests/fixture/**`), 표면 시험(`tests/surface/**`), 시험 틀(`tests/support/**`)은 표지도 그 글도 부르지 않고 단계 끝까지 참인 것만 단언한다(계획 G-16). 이 절은 이 단계의 자리를 적은 기록이고 S2-G9 뒤의 문서 정리가 고친다.
+- 단계 표지를 보는 시험은 그 표지를 지우는 꾸러미의 시험 폴더에만 있다(결정 9절): 행 c1의 것은 `tests/part1/`에 있었고 S2-G2가 새 동작의 시험으로 다시 썼다. S2-G2 뒤에 남는 1부의 자리 셋과 개요 패널의 자리를 보는 시험은 행 c2가 `tests/part2/`에 두었고 S2-G9가 새 동작의 시험으로 다시 썼다(9.14). S2-G9 뒤에 이 크레이트에는 단계 표지가 없다. fixture(`src/fixtures/**`), fixture 시험(`tests/fixture/**`), 표면 시험(`tests/surface/**`), 시험 틀(`tests/support/**`)은 표지도 그 글도 부르지 않고 단계 끝까지 참인 것만 단언한다(계획 G-16). 이 절은 이 단계의 자리를 적은 기록이고 S2-G9 뒤의 문서 정리가 고친다.
 
 ## 8. fixture, 시험 대상, 시험 틀, 사례 목록
 
@@ -227,7 +226,7 @@ impl SourceView {
 | `surface` | 동작하는 것: 옵션 셋을 키트가 받음, 알림과 오류의 글, 표면의 trait, 뷰마다 자기 문서를 알림, 뷰의 포커스. `surface/part2.rs`: 9.12의 "동작한다"(표, 표시와 메뉴의 행, 띠와 그 글, 개요의 행, 2부의 알림, 분석 서비스 없는 뷰의 기록, `with_analysis`) | 행 c1, 행 c2 |
 | `fixture` | 사본 시험과 근거 시험(위 표). `fixture/part2.rs`: 표 넷의 사본과 근거, 9.9의 글, 시나리오 fixture의 성질(9.11) | 행 c1, 행 c2 |
 | `part1` | 아래 사례 목록(`bytes`, `editing`, `outside`, `find`, `notices`, `reveal`). 행 c1이 둔 단계 표지 시험은 S2-G2가 새 동작의 시험으로 다시 썼다 | S2-G2 |
-| `part2` | 행 c2: 남은 단계 표지 넷을 보는 시험. S2-G9: 2부의 사례 목록(9.11) | 행 c2, S2-G9 |
+| `part2` | 행 c2: 남은 단계 표지 넷을 보는 시험(S2-G9가 지웠다). S2-G9: 2부의 사례 목록(9.11, 9.14의 표) | 행 c2, S2-G9 |
 
 **시험 틀**(`tests/support/mod.rs`). 공개 표면만 쓴다. 창은 gpui 시험 플랫폼의 것이고 실제 창, 실제 클립보드, OS 입력이 없다. 파일은 `hbs_testkit::scratch_dir`로 이 worktree의 `target\testkit\` 아래에만 쓴다(TS-12).
 
@@ -251,7 +250,7 @@ S2-G2의 시험이 단언하지 않는 것(계획 G-16, 10.2): 장식이 없음,
 
 ## 9. 2부 (행 c2가 넓혔다)
 
-이 절은 행 c2(꾸러미 S2-CGc2)의 몫이다. 계약 27 행 b의 분석 표면(`hbs_workspace.md` 27.29~27.37)과 계약 28의 키트 몫(`hbs_ui.md` 28) 위에 선다. 본문은 꾸러미 S2-G9가 쓴다(9.12). 1부의 표면과 동작은 바뀌지 않는다(계획 G-14): 분석 서비스 없이 지은 뷰는 1부의 뷰다(9.2의 넷째 점).
+이 절은 행 c2(꾸러미 S2-CGc2)의 몫이다. 계약 27 행 b의 분석 표면(`hbs_workspace.md` 27.29~27.37)과 계약 28의 키트 몫(`hbs_ui.md` 28) 위에 선다. 본문은 꾸러미 S2-G9가 썼다(9.12, 9.14). 1부의 표면과 동작은 바뀌지 않는다(계획 G-14): 분석 서비스 없이 지은 뷰는 1부의 뷰다(9.2의 넷째 점).
 
 ### 9.1 근거
 
@@ -313,7 +312,7 @@ impl SourceViewFrame {
 
 // 개요 패널(outline.rs, 9.7)
 pub const OUTLINE_TITLE, OUTLINE_EMPTY, OUTLINE_NO_DOCUMENT, OUTLINE_PENDING, OUTLINE_STALE, OUTLINE_NO_ANALYSIS: &str;
-#[non_exhaustive] pub enum OutlineState { NoAnalysis, NoDocument, Pending, Empty, Rows, NotInThisStage }   // + Copy, Hash
+#[non_exhaustive] pub enum OutlineState { NoAnalysis, NoDocument, Pending, Empty, Rows }   // + Copy, Hash. 행 c2의 단계 표지 갈래는 S2-G9가 지웠다
 pub struct OutlineRow { pub entry: usize, pub depth: u32, pub label: SharedString, pub kind: OutlineKind, pub line: LineId }
 pub fn outline_rows(outline: &[OutlineEntry]) -> Vec<OutlineRow>;     // 진짜
 pub struct OutlineFrame { pub state: OutlineState, pub document: Option<DocumentId>, pub message: Option<SharedString>,
@@ -389,7 +388,7 @@ impl OutlineView {
 1. **분석의 사건.** 뷰는 분석 서비스의 사건을 구독한다. 자기 문서의 `Updated { analysis }`에 그 분석을 쥐고 장식과 띠를 새로 짓는다. `Stale { id }`에 `now(id)`를 다시 묻고 띠를 곧바로 고친다(장식은 다시 짓지 않는다: 위젯이 편집 뒤의 표시를 스스로 낡게 그린다, `hbs_ui.md` 28.5). `UnsavedInputs { id, paths }`에 띠를 고친다. 다른 문서의 사건과 `Completions`(9.5)는 여기서 쓰지 않는다. 뷰를 만들 때 `snapshot(id)`, `now(id)`, `unsaved_inputs(id)`를 한 번 묻는다.
 2. **장식을 짓는다.** 배경 실행기에서, 분석한 판의 글로(PF-3): 토큰마다 `token_kind`가 `Some`인 것의 `TokenSpan`, 발견마다 `finding_mark`. 표시는 시작의 오름차순으로 놓고 시작이 같으면 발견의 차례를 지킨다(`Decorations::new`의 규칙, `hbs_ui.md` 28.2. 발견은 층마다 차례이고 전체로 정렬되지 않았다, `hbs_workspace.md` 27.29). 뷰는 표시의 번호에서 발견으로 가는 표를 쥔다(9.6). `stale`은 텍스트 층의 신선도가 `Stale`일 때 참이다. 그다음 전경에서, 위젯이 그 판의 글을 아직 쥐고 있으면(위젯의 세대가 지을 때의 것) `set_decorations`이고, 아니면 버린다. `Decorations::new`나 `set_decorations`의 `Err`는 알림 `Rejected(e)`다. `Ok(false)`(늦은 세대)는 아무것도 아니다.
 3. **들여쓰기 단위.** 첫 분석이 오면, 그리고 `indent_unit`이 바뀔 때마다 `set_options`로 그 단위를 준다(설계 6.2: 처음 들여쓴 줄이 정한다, OD-11). 단위가 `None`이면(TOML, 들여쓴 줄이 없는 파일) `SOURCE_INDENT_DEFAULT`다. 키트가 그 단위를 거절하면(`EditorOptions::new`의 `Err`) 알림 `Rejected(e)`이고 옵션은 그대로다.
-4. **진단 띠.** 위젯 아래쪽 메시지 띠의 위에(배치는 S2-G9의 [출발점]) `strip_items(쥔 분석, freshness(&key, &now), unsaved_inputs)`의 항목을 키트의 `StatusLabel`로 아이콘과 글과 함께 보인다(색만이 신호가 아니다, `ux.md` 3). 항목과 차례:
+4. **진단 띠.** 위젯 아래쪽 메시지 띠의 위에(배치는 S2-G9의 [출발점]: 뷰의 맨 위 줄, 9.14의 읽기 1) `strip_items(쥔 분석, freshness(&key, &now), unsaved_inputs)`의 항목을 키트의 `StatusLabel`로 아이콘과 글과 함께 보인다(색만이 신호가 아니다, `ux.md` 3). 항목과 차례:
    1. 발행된 분석이 없으면 `Pending` 하나(`찾는 중`). 빈 띠나 "문제 없음"이 아니다.
    2. `SEVERITY_LABELS`의 차례로 심각도마다의 수(`{낱말} {수}`, 돈 층들의 발견). 0이 아닌 수는 언제나, 0은 세 층이 모두 돌았을 때만 보인다: 0이 돌지 않은 층을 대신 말하지 않는다(`ux.md` 3, 4.8).
    3. `CHECK_LAYERS`의 차례로 층마다: 돌지 않았으면 `{층}: 쓸 수 없음({이유})`, 그다음 신선도가 `Stale`이면 `{층}: 낡음`.
@@ -397,7 +396,7 @@ impl OutlineView {
    5. `unsaved_inputs`가 비지 않았으면 `저장된 내용 기준: {파일 이름}, …` 하나.
    - `now`를 물을 수 없으면(서비스가 그 문서를 쥐지 않음) 세 층을 모두 `Stale`로 준다: 분석을 지금 것으로 보이지 않는다.
    - 이 뷰가 모르는 이유는 `이 버전이 모르는 값 {Debug}`다(FB-2). 뷰는 단계 표지의 이유(`LayerReason::NotInThisStage`)를 이름 부르지 않는다(계획 10.2): S2-G11이 그 갈래를 지워도 이 크레이트는 그대로다.
-   - 아이콘은 띠를 처음 그리는 꾸러미(S2-G9)가 키트의 아이콘에서 고르고 이 문서에 적는다(`ux.md` 3 "라벨의 아이콘"). 수의 아이콘은 그 심각도의 모양의 것이다(`hbs_ui.md` 28.4).
+   - 아이콘은 띠를 처음 그리는 꾸러미(S2-G9)가 키트의 아이콘에서 고르고 이 문서에 적는다(`ux.md` 3 "라벨의 아이콘"). 수의 아이콘은 그 심각도의 모양의 것이다(`hbs_ui.md` 28.4). S2-G9가 고른 것은 9.14의 읽기 2다.
 5. **`render` 안의 일.** 띠의 항목은 사건에서 짓고 `render`는 쥔 항목을 그린다. 해석, 정렬, 문서 크기에 비례하는 일은 `render`에 없다(PF-1).
 
 ### 9.5 완성 (계획 5.3의 9)
@@ -553,17 +552,17 @@ impl OutlineView {
 
 ### 9.12 이 단계의 자리와 S2-G9의 몫
 
-행 c2의 자리는 계획 G-1의 단계 표지다. 단계 표지를 보는 시험은 그 표지를 지우는 꾸러미의 시험 폴더에만 있다(결정 9절): 행 c2가 `tests/part2/`에 두었고 S2-G9가 새 동작의 시험으로 다시 쓴다.
+행 c2의 자리는 계획 G-1의 단계 표지였다. 단계 표지를 보는 시험은 그 표지를 지우는 꾸러미의 시험 폴더에만 있다(결정 9절): 행 c2가 `tests/part2/`에 두었고 S2-G9가 새 동작의 시험으로 다시 썼다. S2-G9 뒤에 이 크레이트에는 단계 표지가 없다.
 
 | 표면 | 행 c2의 본문 | S2-G9 |
 |---|---|---|
-| `with_analysis`, 표 넷과 그 함수, 띠와 그 글, `outline_rows`, 개요의 문구, 알림 셋의 `Display`, 기록의 접근자 넷 | 동작한다 | 쓴다 |
+| `with_analysis`, 표 넷과 그 함수, 띠와 그 글, `outline_rows`, 개요의 문구, 알림 셋의 `Display`, 기록의 접근자 넷 | 동작한다 | 썼다(기록의 접근자 넷이 2부의 값을 준다) |
 | 분석 서비스와 함께 지은 `SourceView` | 서비스를 쥐고 1부처럼 한다: 장식, 띠, 완성, 빠른 수정이 없고 기록의 2부가 비었다 | 9.4~9.8 |
-| `perform(ShowCompletions)`, 위젯의 `CompletionRequested { typed: false }`, `reveal(Test)` | 1부의 단계 표지(3.5의 3, 3.6의 3, 3.7의 6) | 9.5, 9.8의 1. `SourceViewError::NotInThisStage`와 `SourceNotice::NotInThisStage`를 지운다 |
-| `OutlineView::new`, `render`, `frame` | 받은 것을 쥐고 단계 표지의 글을 그리고, 기록은 `NotInThisStage`(문서와 행 없음) | 9.7. `OutlineState::NotInThisStage`를 지운다 |
-| `Focusable for OutlineView` | 제 핸들 | 나무의 핸들 |
+| `perform(ShowCompletions)`, 위젯의 `CompletionRequested { typed: false }`, `reveal(Test)` | 1부의 단계 표지(3.5의 3, 3.6의 3, 3.7의 6) | 9.5, 9.8의 1. `SourceViewError::NotInThisStage`와 `SourceNotice::NotInThisStage`를 지웠다 |
+| `OutlineView::new`, `render`, `frame` | 받은 것을 쥐고 단계 표지의 글을 그리고, 기록은 `NotInThisStage`(문서와 행 없음) | 9.7. `OutlineState::NotInThisStage`를 지웠다 |
+| `Focusable for OutlineView` | 제 핸들 | 나무의 핸들(썼다) |
 
-- S2-G9가 고치는 것은 `src/*.rs`, `tests/part2/**`와 이 문서의 단계 문장과 읽기다(결정 17절). `src/fixtures/**`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`, `tests/hbs_view_source.rs`는 고치지 않는다(계획 10.2).
+- S2-G9가 고친 것은 `src/*.rs`, `tests/part2/**`와 이 문서의 단계 문장과 읽기다(결정 17절). `src/fixtures/**`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`, `tests/hbs_view_source.rs`는 고치지 않는다(계획 10.2).
 - S2-G9의 시험이 단언하지 않는 것(계획 10.2): 레지스트리 층과 벤치 층의 상태(S2-G11이 바꾼다. 시나리오는 텍스트 층만 본다). `LayerReason::NotInThisStage`를 이름 부르지 않는다.
 - 이 절은 이 단계의 자리를 적은 기록이고 S2-G9 뒤의 문서 정리가 고친다.
 
@@ -597,6 +596,65 @@ impl OutlineView {
 2. **`uses` 줄을 함께 넣는 완성**(계획 1.2 물결 3의 "choose a role whose `uses` line is missing: one history step inserts both"). 그런 후보는 DUT 프로필의 역할에서만 나오고(계약 25의 `a_role_without_uses`는 `EcuA`), 2단계의 완성은 S2-G11 전에는 프로필 없이 묻는다(`hbs_workspace.md` 27.33의 7). 그 프로필 파일의 바이트(`hbs_bench::fixtures`)는 이 크레이트와 `hbstudio`의 의존에 없다. 그래서 이 걸음은 시나리오에 없고 S2-G9와 S2-G10이 시험할 수 없다. S2-G11 뒤의 계약 행(시나리오에 프로필이 있는 사례 하나, 프로필의 바이트를 주는 의존)이나 S2-G11의 사례로 옮기는 것을 묻는다.
 3. **`hbs_view_explorer/tests/support`의 `allow(dead_code)`**(결정 23절의 3): 이 꾸러미의 범위에 그 크레이트가 없어 고치지 않았다.
 
+### 9.14 2부의 본문과 읽기 (꾸러미 S2-G9)
+
+꾸러미 S2-G9가 2부의 본문을 썼다. 표면, 표, 글, fixture, 시험 틀은 행 c2의 것 그대로다. 아래 읽기는 계약, `ux.md`, 참고서가 정하지 않아 S2-G9가 정한 것이다. [출발점]은 소유자 화면 확인표 1차에 오른다(`ux.md` 12절).
+
+**구현.**
+
+- `src/view.rs`: 원문 뷰의 2부. 분석 서비스의 사건(9.4의 1), 띠(9.4의 4), 장식(9.4의 2), 들여쓰기 단위(9.4의 3), 완성(9.5), 빠른 수정(9.6), 테스트로 가기(9.8의 1), 캐럿의 줄(9.8의 2), 기록의 2부(9.8의 4). `perform(ShowCompletions)`와 `reveal(Test)`의 표지를 지웠다.
+- `src/language.rs`(새): 뷰가 쥐는 2부의 상태와 순수한 걸음(장식 짓기, 띠의 아이콘, 캐럿의 줄, 테스트의 줄, 패치의 편집). gpui를 부르지 않는다.
+- `src/outline.rs`: 개요 패널의 본문(9.7). `OutlineState::NotInThisStage`를 지웠다.
+- `src/host.rs`: `line_move`가 있는 요청을 `Documents::move_lines`로 보낸다(9.8의 3).
+- `src/notice.rs`: `SourceViewError::NotInThisStage`, `SourceNotice::NotInThisStage`와 그 글을 지웠다. `src/services.rs`: 공유 선택과 분석 서비스의 크레이트 안 접근자.
+
+**시험**(`tests/part2/`, 9.11의 사례 목록).
+
+| 사례 | 모듈 |
+|---|---|
+| 시나리오 두 사례의 걸음마다 | `scenario` |
+| 띠: 변형마다의 띠, 분석 전의 `찾는 중`, 글자를 친 뒤의 `낡음`, 레지스트리 세대만 다른 분석 | `strip` |
+| 장식: 토큰의 종류, 표시의 모양과 낱말, 겹치는 시작의 차례, 늦은 세대의 장식, 4칸 파일, TOML의 2칸, 키트가 거절한 장식과 단위 | `decorations` |
+| 완성: 명시적 요청(분석 서비스 없음, 레지스트리를 짓는 중), 글자로 띄운 요청, 포커스 없는 위젯, 새 요청, 다른 판의 목록, 빈 목록, 메모 | `completion` |
+| 빠른 수정: 메뉴의 제목과 한 걸음과 바이트, `FixStale`, `FixRefused` | `quick_fix` |
+| 개요: 상태마다, 행, 캐럿의 행, 낡음, 다른 문서로 옮긴 선택, 닫힌 문서. 행과 `enter`의 `go_to`는 `scenario` | `outline` |
+| 테스트로 가기: 기다림과 도착, 지금 분석에서 없는 키, 기다림을 바꾸는 새 드러내기, 분석 서비스 없는 뷰 | `reveal` |
+| 캐럿의 줄, 줄 옮기기의 id | `caret` |
+| 넘어온 사례: 다시 읽기의 두 갈래, 여러 줄 선택 위에서 시작한 조합, 조합 중의 `reveal` | `carried` |
+
+손으로 지은 분석(`analysis_example()`)은 연 문서(같은 글)의 판과 줄 id로 옮기고, 키의 입력 세대와 문맥 세대는 지금(`now`)의 것으로, 레지스트리 세대는 결합한 변형이면 지금의 것으로 둔다(결합하지 않은 두 변형은 `None`이고 그래서 그 두 층이 `낡음`이다). 분석 엔티티의 갱신에서 그 사건을 낸다(`given`).
+
+**읽기.**
+
+1. **띠의 자리** [출발점]. 키트의 메시지 띠는 위젯 안의 맨 아래 줄이다(`hbs_ui.md` 28.4). 뷰는 위젯 안에 그리지 않으므로 "메시지 띠의 위"(`ux.md` 4.8)에 뷰가 그릴 수 있는 자리는 위젯의 위다. 그래서 띠는 뷰의 맨 위 줄이다: 바탕 `toolbar.background`, 아래쪽에 1 DIP의 `border` 선, 항목은 키트의 `StatusLabel`이고 폭이 모자라면 다음 줄로 넘긴다. 분석 서비스가 없는 뷰는 띠가 없고 그리는 요소가 1부와 같다.
+2. **띠의 아이콘과 색조** [출발점](키트의 아이콘 스물에서). `찾는 중`은 `Refresh`와 `Info`. 수는 그 심각도의 모양의 아이콘(`Error`, `Warning`, `Info`)과 그 모양의 색조(`Error`, `Warning`, `Hint`). 0인 수는 같은 아이콘에 색조 `Hint`다(0은 통과가 아니다). 돌지 않은 층은 `Info`와 `Info`, `{층}: 낡음`은 `Refresh`와 `Hint`(키트의 `낡음`과 같다), 팩의 표시는 `Warning`과 `Warning`(메뉴 항목의 메모와 같다), `저장된 내용 기준`은 `File`과 `Info`(상태 표시줄의 `저장 안 됨`과 같다).
+3. **분석을 쥐는 때.** `Updated`의 분석은 그 판이 위젯이 쥔 판일 때만 쥔다. 아니면 늦은 분석이라 버린다(G-10). 쥔 분석이 띠, 들여쓰기 단위, 테스트 목표의 기준이다. 장식은 그 분석으로 배경에서 짓고, 위젯이 지을 때의 세대를 아직 쥐면 준다. 짓기마다 번호가 있어서, 뒤에 시작한 짓기가 있으면 앞의 짓기는 끝나도 버린다. `analysis()`는 위젯에 장식을 준 분석의 키이고, `freshness()`는 그 키를 마지막으로 물은 `now`와 견준 것이다(그래서 장식을 짓는 동안에는 `analysis()`가 앞 분석일 수 있다). 뷰를 만들 때 서비스가 이미 발행한 분석은 만드는 갱신이 끝난 뒤에 쥔다: 그 분석이 내는 알림이 뷰를 만든 쪽의 구독에 닿는다.
+4. **들여쓰기 단위.** 단위가 앞의 것과 다를 때만 준다(첫 분석에는 언제나). 키트가 거절한 단위(0, `EDITOR_INDENT_MAX`보다 큰 것, `u8`에 들지 않는 것)는 그 단위마다 한 번 `Rejected(Options)`이고 옵션은 그대로다.
+5. **완성.** 위젯에 포커스가 없을 때 글자로 띄운 요청은 `Analysis::complete`를 부르지 않는다. 쓸 목록에 항목이 없으면, 보이던 완성 메뉴(앞 글의 항목)를 닫는다(`set_menu(세대, None)`, 사건 없음) [출발점]. 뷰가 글을 보이지 않을 때(3.1의 2)의 명시적 요청은 `CompletionUnavailable(Refused(UnknownDocument))`다. `MenuAccepted`는 뷰가 그 세대에 준 메뉴에만 답한다.
+6. **빠른 수정.** 메뉴의 자리는 그 진단의 범위의 시작이다(표시의 시작). 받은 수정의 `FixStale`(9.6의 2)은 키트가 글이 바뀌면 빠른 수정 메뉴를 닫으므로 실제로는 오지 않는다.
+7. **테스트로 가기.** 기다리는 드러내기는 뷰가 다음에 쥐는 지금 분석이 푼다. 그때 위젯이 조합 중이라 거절하면(`Input(Composing)`) 기다림이 남고 그다음 지금 분석이 다시 푼다. 그 밖의 거절은 알림 `Rejected(e)`이고 기다림을 지운다. `TargetGone`인 드러내기(없는 줄이나 범위)도 새 드러내기라서 기다림을 지운다. `reveal`이 위젯에서 `Err`를 받으면 아무것도 바뀌지 않으므로 기다림도 그대로다.
+8. **캐럿의 줄.** 처음 캐럿의 줄(첫 줄)을 이미 알린 줄로 친다: 첫 줄 안의 이동은 알리지 않는다. 줄바꿈으로 끝나는 글의 끝 줄에는 `hbs_text`의 줄이 없으므로(`hbs_ui.md` 46.5) 그곳의 캐럿은 알리지 않는다.
+9. **개요.**
+   - 행은 모두 잎이다(펼침이 없고 `enter`가 `Activated`다). 행의 id는 `{분석의 판의 Debug}/{항목 번호}`이고 원천은 분석이 올 때 한 번 짓는다(부모의 표도).
+   - 캐럿의 행은 트리에서 고른 행으로 보인다(`Tree::select`. 키트의 트리에 다른 표시가 없다) [출발점]. 그 `select`가 거절되면 `Refused(키트의 글)`이다.
+   - 트리는 `Rows`일 때만 그리고, 다른 상태는 그 줄을 `text.muted`로 그린다. `OUTLINE_NO_ANALYSIS`는 상태 라벨 `쓸 수 없음`이라 `StatusLabel`(`Info`, `Info`)이다. `낡음`은 `StatusLabel`(`Refresh`, `Hint`)이고 `Empty`에도 붙는다 [출발점].
+   - 공유 선택이 이름 짓는 문서를 문서 서비스가 쥐지 않으면(닫혔다) `NoDocument`다. 그 문서의 `Closed`에 쥔 분석을 버린다.
+   - 선택이 다른 문서로 옮기면 그 문서의 발행된 분석(`Analysis::snapshot`)을 쥐고, 그 뒤로는 그 문서의 `Updated`의 분석을 쥔다. 그래서 손으로 지은 분석의 사건도 따른다.
+   - 깊이가 `u16`을 넘는 항목은 `u16::MAX`로 주고, 트리가 그 행을 걸린 행으로 보인다(`hbs_ui.md` 46.18).
+10. **줄 옮기기.** `move_lines`의 거절은 편집의 거절처럼 위젯의 거절(`None`)이다.
+
+**시험하지 못한 것.**
+
+- 완성 목록의 레지스트리 세대 검사(9.5의 2): 같은 판에서 레지스트리 세대만 바뀐 목록을 차례를 정해 만들 수단이 시험 틀에 없다(레지스트리 짓기와 완성이 둘 다 배경 실행기에서 돈다).
+- 앞 요청의 목록을 버리는 것: 두 목록이 한 정착 안에 오고 뒤의 목록이 메뉴를 바꾸므로 끝 상태로 가를 수 없다. 시험은 새 요청이 앞의 것을 바꾸는 것을 본다.
+- 다른 판의 목록의 뷰 쪽 검사: 키트의 `set_menu`가 늦은 세대를 `Ok(false)`로 거절하므로 뷰의 검사만 없앤 변이는 보이지 않는다. 시험은 둘이 함께 없을 때(지금 세대로 메뉴를 줌)를 잡는다.
+- 받은 빠른 수정의 `FixStale`(읽기 6), `OutlineEvent::Refused`(이 패널의 원천은 걸린 행을 만들지 않는다), 위젯의 `set_decorations`와 `set_menu`의 `Err`(뷰가 주는 값은 키트가 받는다). `Decorations::new`의 거절과 키트가 거절한 들여쓰기 단위는 시험했다.
+
+**주도 세션에 묻는 것.**
+
+1. 읽기 1의 띠의 자리(뷰의 맨 위)와 읽기 2, 9의 아이콘과 색조를 소유자 화면 확인표 1차에 올릴지. `ux.md` 4.8의 "메시지 띠의 위"를 "위젯의 위"로 적을지.
+2. 읽기 5의 빈 목록에 앞 메뉴를 닫는 것과 읽기 9의 캐럿의 행을 트리의 선택으로 보이는 것을 받아들일지.
+
 ## 10. Zed의 본보기와 차이, 출처
 
 - **본보기.** Zed의 에디터와 찾기 막대다. Zed의 에디터 크레이트는 GPL이라 열지 않았고 근거는 참고서 §8과 `hbs_ui.md` 46.14다. 뷰의 몫에 닿는 것만 적는다.
@@ -610,11 +668,11 @@ impl OutlineView {
 **계획의 글자와 다른 곳**(행 c1이 정했다).
 
 1. `SourceNotice::RenderFailed(SharedString)`을 더했다. 계획 5.3의 5는 위젯의 `RenderFailed`를 알림으로 다시 내라고 하는데 계획의 표면에 그 갈래가 없었다.
-2. 계획의 `SourceNotice::TargetNotInThisStage`는 `SourceNotice::NotInThisStage`다. `Test` 대상의 드러내기(계획 5.3의 7)와 함께, 1부에서 완성을 보이는 키(`CompletionRequested { typed: false }`)도 이 표지를 낸다(3.5의 3). 그러지 않으면 S2-G1 뒤의 `ctrl-space`가 1부에서 아무것도 보이지 않는다(G-1).
+2. 계획의 `SourceNotice::TargetNotInThisStage`는 `SourceNotice::NotInThisStage`다. `Test` 대상의 드러내기(계획 5.3의 7)와 함께, 1부에서 완성을 보이는 키(`CompletionRequested { typed: false }`)도 이 표지를 낸다(3.5의 3). 그러지 않으면 S2-G1 뒤의 `ctrl-space`가 1부에서 아무것도 보이지 않는다(G-1). S2-G9가 이 표지를 지웠다(3.5의 3, 9.14).
 3. 계획의 `CompletionUnavailable(이유)`와 `FixRefused(값)`은 행 c1에 없다. 그 값의 타입(계약 27 행 b의 완성 이유, 계약 22의 `FixRefusal`)이 이 꾸러미의 base에 없다. 두 열거를 `#[non_exhaustive]`로 두어 행 c2가 더한다.
 4. 두 열거에 `Display`와 문구 상수 둘(`NOTICE_TARGET_GONE`, `ERROR_UNKNOWN_DOCUMENT`)을 두었다. 계획 G-8("보이는 글의 상수")과 부록 G4.3의 "one-line texts as constants"를 따른 것이다. 조립이 갈래를 짜 맞추지 않으므로 행 c2가 갈래를 더해도 조립의 코드가 깨지지 않는다(G-14). 셸의 `ShellNotice`가 글을 싣는 것과 같은 꼴이다(`hbs_shell.md` 48.8).
 5. `SourceViewFrame`의 1부 기록: `document`, `revision`, `text`, `generation`, `selection`, `editor`. 계획은 "the editor's frame plus (part 2)"만 적었다. 1부의 사례(밖에서 온 변경의 캐럿, 배경 결과 전의 글)가 위젯의 선택과 글을 보아야 하는데 뷰는 위젯을 내주지 않는다(계획 G-8).
-6. 읽기: 다시 읽기의 `Reset`은 "원인 `Reload`이고 `span.old`가 쥔 글 전체"로 읽었다(3.3의 3). 쥔 판이 `before`가 아닌 변경도 `Reset`이다. `Replaced`를 위젯이 거부하면 `Reset`이다(46.9). 서비스의 거부는 그 갈래 없이 `Rejected(Refused)`다. 다른 판의 `Range`는 `TargetGone`이다. 드러내기는 포커스를 옮기지 않는다. 1부의 `ShowCompletions`는 `perform`에서 `Err(NotInThisStage)`다(S2-G9가 지우는 `SourceViewError::NotInThisStage`의 자리). 찾기는 BOM 뒤부터이고, 모두 바꾸기는 막대의 상한에 묶이지 않으며, 바꾸기의 `Err(Stale)`은 알림이다.
+6. 읽기: 다시 읽기의 `Reset`은 "원인 `Reload`이고 `span.old`가 쥔 글 전체"로 읽었다(3.3의 3). 쥔 판이 `before`가 아닌 변경도 `Reset`이다. `Replaced`를 위젯이 거부하면 `Reset`이다(46.9). 서비스의 거부는 그 갈래 없이 `Rejected(Refused)`다. 다른 판의 `Range`는 `TargetGone`이다. 드러내기는 포커스를 옮기지 않는다. 1부의 `ShowCompletions`는 `perform`에서 `Err(NotInThisStage)`였다(S2-G9가 그 갈래를 지웠다). 찾기는 BOM 뒤부터이고, 모두 바꾸기는 막대의 상한에 묶이지 않으며, 바꾸기의 `Err(Stale)`은 알림이다.
 
 **주도 세션에 묻는 것.**
 

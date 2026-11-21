@@ -19,10 +19,6 @@ pub const NOTICE_TARGET_GONE: &str = "가려는 자리가 글에 없습니다";
 /// the view's document (`hbs_view_source.md` 4).
 pub const ERROR_UNKNOWN_DOCUMENT: &str = "문서가 열려 있지 않습니다";
 
-/// The text of the stage stubs (plan G-1). Not a fixed string of the contract: the stubs
-/// leave with the packages that write the bodies (S2-CG decisions 9).
-pub(crate) const STAGE_STUB: &str = "이 단계에 없음";
-
 /// Why a call of the view did nothing. A call that returns one changed nothing and emitted
 /// nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,9 +29,6 @@ pub enum SourceViewError {
     UnknownDocument,
     /// The widget refused the call; the kit's error says why (`hbs_ui.md` 46.3, 28.8).
     Editor(EditorError),
-    /// A request part 1 cannot answer: `perform(ShowCompletions)` (the stage stub, plan G-1;
-    /// package S2-G9 removes it).
-    NotInThisStage,
 }
 
 impl fmt::Display for SourceViewError {
@@ -43,7 +36,6 @@ impl fmt::Display for SourceViewError {
         match self {
             Self::UnknownDocument => f.write_str(ERROR_UNKNOWN_DOCUMENT),
             Self::Editor(error) => error.fmt(f),
-            Self::NotInThisStage => f.write_str(STAGE_STUB),
         }
     }
 }
@@ -62,12 +54,9 @@ pub enum SourceNotice {
     /// The widget could not draw its text (`EditorEvent::RenderFailed`). The text is the
     /// kit's, as given.
     RenderFailed(SharedString),
-    /// A reveal named a line or range that is not in the text the view shows; the caret did
-    /// not move.
+    /// A reveal named a line, a range or a test that is not in the text the view shows (a
+    /// test: not in the current analysis of its text layer); the caret did not move.
     TargetGone,
-    /// A request part 1 cannot answer: a reveal of a test, or an explicit request for
-    /// completion (the stage stub, plan G-1; package S2-G9 removes it).
-    NotInThisStage,
     /// An explicit request for completion (`ShowCompletions`, its key or its command) got no
     /// list: why (`hbs_view_source.md` 9.5). A completion a typed character asked for stays
     /// silent (`ux.md` 4.8). Contract row c2.
@@ -87,7 +76,6 @@ impl fmt::Display for SourceNotice {
             Self::Rejected(error) => error.fmt(f),
             Self::RenderFailed(text) => f.write_str(text),
             Self::TargetGone => f.write_str(NOTICE_TARGET_GONE),
-            Self::NotInThisStage => f.write_str(STAGE_STUB),
             // The form of `ux.md` 1 for a command that cannot run: `{항목}: 쓸 수 없음({이유})`.
             Self::CompletionUnavailable(why) => write!(f, "완성: 쓸 수 없음({why})"),
             Self::FixRefused(refusal) => {

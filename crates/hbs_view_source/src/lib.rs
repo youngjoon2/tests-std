@@ -12,6 +12,7 @@
 //! [`OutlineView`] (`outline`), and the part-2 records of the frame.
 mod find;
 mod host;
+mod language;
 mod notice;
 mod outline;
 mod services;
@@ -45,8 +46,9 @@ pub use tables::{
 };
 pub use view::{SourceView, SourceViewFrame};
 
-/// The indent width the view gives the widget for every document of part 1, and for TOML
-/// files always: design 6.2, "도구는 2칸을 쓴다" (`ux.md` 4.8, "들여쓰기 폭"; plan OD-11).
+/// The indent width the view gives the widget until the first analysis of its document, and
+/// for an analysis without an indent unit (TOML files, files without an indented line): design
+/// 6.2, "도구는 2칸을 쓴다" (`ux.md` 4.8, "들여쓰기 폭"; plan OD-11).
 pub const SOURCE_INDENT_DEFAULT: u8 = 2;
 
 /// The line-comment prefix of `.hbt` files (design 6.2) and of TOML files.

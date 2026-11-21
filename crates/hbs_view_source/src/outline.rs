@@ -3,23 +3,32 @@
 //! kit tree. A second view of this crate (one crate, two views: the written exception of
 //! OD-7 (a)); like the source view it registers nothing.
 //!
-//! Row c2 wrote the surface, the strings and the rows of an outline ([`outline_rows`], real).
-//! The panel itself is the stage stub of plan G-1: it draws the stub's text and its frame says
-//! [`OutlineState::NotInThisStage`]; package S2-G9 writes its body and removes the variant.
+//! Row c2 wrote the surface, the strings and the rows of an outline ([`outline_rows`]);
+//! package S2-G9 wrote the panel: it follows the shared selection and the analysis of the
+//! document it names, gives the kit tree a source of the rows, marks the row of the caret, and
+//! turns an activated row into a navigation request.
 
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Window, div,
-    prelude::*,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Window,
+    div, prelude::*, px,
 };
-use hbs_text::LineId;
-use hbs_ui::tree::TreeFrame;
-use hbs_ui::{UiAppearance, focus_handle};
-use hbs_workspace::{DocumentId, OutlineEntry, OutlineKind};
+use hbs_text::{LineId, Revision};
+use hbs_ui::icons::Icon;
+use hbs_ui::metrics::FONT_FAMILY;
+use hbs_ui::theme::Token;
+use hbs_ui::tree::{Tree, TreeEvent, TreeFrame, TreeRow, TreeSource};
+use hbs_ui::{StatusLabel, StatusTone, UiAppearance};
+use hbs_workspace::{
+    Analysis, AnalysisEvent, DocumentAnalysis, DocumentEvent, DocumentId, Documents, NavRequest,
+    NavTarget, Navigator, NavigatorEvent, OutlineEntry, OutlineKind, SelectionSnapshot,
+};
 
 use crate::SourceServices;
-use crate::notice::STAGE_STUB;
+use crate::language::text_current;
 use crate::strip::unknown_text;
 
 /// The panel's title in the left region (`ux.md` 1; plan OD-7).
@@ -57,9 +66,6 @@ pub enum OutlineState {
     Empty,
     /// The rows of its analysis' outline.
     Rows,
-    /// The stage stub of plan G-1 (contract row c2): the panel has no body yet. Package S2-G9
-    /// removes this variant.
-    NotInThisStage,
 }
 
 /// One row of the outline: an entry of the analysis' outline as the tree shows it.
@@ -120,7 +126,7 @@ fn row_label(item: &OutlineEntry) -> SharedString {
 pub struct OutlineFrame {
     pub state: OutlineState,
     /// The document the shared selection named when the panel last changed; `None` when it
-    /// names none (or the panel has no body yet).
+    /// names none.
     pub document: Option<DocumentId>,
     /// The panel's line above the tree: one of the `OUTLINE_*` lines; `None` with rows.
     pub message: Option<SharedString>,
@@ -143,26 +149,181 @@ pub enum OutlineEvent {
     Refused(SharedString),
 }
 
+/// The rows of one analysis as the kit tree's source (`hbs_ui.md` 46.18): every row a leaf,
+/// its id the analysis' revision and the entry's index (never its text), the parents found
+/// once when the source is made.
+struct OutlineSource {
+    /// The id of every row starts with this: the revision of the analysis.
+    prefix: String,
+    rows: Arc<[OutlineRow]>,
+    ids: Vec<SharedString>,
+    parents: Vec<Option<usize>>,
+}
+
+impl OutlineSource {
+    fn new(revision: Revision, rows: Arc<[OutlineRow]>) -> OutlineSource {
+        let prefix = format!("{revision:?}/");
+        let ids = (0..rows.len())
+            .map(|index| SharedString::from(format!("{prefix}{index}")))
+            .collect();
+        // The nearest earlier row one level less deep: the rows that may still hold the next
+        // one, deepest last.
+        let mut parents = Vec::with_capacity(rows.len());
+        let mut open: Vec<(u32, usize)> = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            while open.last().is_some_and(|&(depth, _)| depth >= row.depth) {
+                open.pop();
+            }
+            let parent = open
+                .last()
+                .filter(|&&(depth, _)| depth.checked_add(1) == Some(row.depth))
+                .map(|&(_, at)| at);
+            parents.push(parent);
+            open.push((row.depth, index));
+        }
+        OutlineSource {
+            prefix,
+            rows,
+            ids,
+            parents,
+        }
+    }
+
+    /// The id of the row at `index`.
+    fn id(&self, index: usize) -> Option<&SharedString> {
+        self.ids.get(index)
+    }
+}
+
+impl TreeSource for OutlineSource {
+    fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    fn row(&self, index: usize) -> Option<TreeRow> {
+        let row = self.rows.get(index)?;
+        Some(TreeRow {
+            id: self.ids.get(index)?.clone(),
+            // An outline deeper than the tree's depth type is drawn at its bound, and the
+            // tree shows the jump as the row's fault (`hbs_ui.md` 46.18).
+            depth: u16::try_from(row.depth).unwrap_or(u16::MAX),
+            label: row.label.clone(),
+            detail: None,
+            icon: None,
+            // Every row is a leaf: `enter` activates it (9.7 item 5).
+            expanded: None,
+        })
+    }
+
+    fn position(&self, id: &str) -> Option<usize> {
+        let index: usize = id.strip_prefix(self.prefix.as_str())?.parse().ok()?;
+        (self.ids.get(index)?.as_ref() == id).then_some(index)
+    }
+
+    fn parent(&self, index: usize) -> Option<usize> {
+        self.parents.get(index).copied().flatten()
+    }
+}
+
 /// The outline panel. `Render`, `Focusable`, `EventEmitter<OutlineEvent>`.
 pub struct OutlineView {
-    // The body of package S2-G9 follows the shared selection and the analysis through them.
-    _services: SourceServices,
-    _appearance: Entity<UiAppearance>,
-    focus: FocusHandle,
+    services: SourceServices,
+    appearance: Entity<UiAppearance>,
+    tree: Entity<Tree>,
+    /// The shared selection the panel follows, as last received.
+    selection: Option<Arc<SelectionSnapshot>>,
+    /// The analysis of the selection's document the panel shows; `None` before one came.
+    analysis: Option<Arc<DocumentAnalysis>>,
+    /// The tree's source for that analysis' outline.
+    source: Option<Rc<OutlineSource>>,
+    /// The first outline entry of each line, for a caret measured in another revision.
+    lines: HashMap<LineId, usize>,
+    state: OutlineState,
+    stale: bool,
+    caret_row: Option<usize>,
+    /// Whether the last paint drew the tree.
+    drew_tree: bool,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<OutlineEvent> for OutlineView {}
 
 impl Focusable for OutlineView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    /// The tree's focus handle.
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tree.focus_handle(cx)
     }
 }
 
 impl Render for OutlineView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // The stage stub's text (plan G-1); package S2-G9 draws the tree.
-        div().size_full().child(SharedString::from(STAGE_STUB))
+    /// The state line or the stale label, and the tree when there are rows (9.7 item 2).
+    /// Reads what the panel holds; builds nothing.
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let theme = style.theme;
+        self.drew_tree = self.state == OutlineState::Rows;
+        let stale = self.stale.then(|| {
+            match StatusLabel::new(
+                OUTLINE_STALE,
+                Icon::Refresh,
+                StatusTone::Hint,
+                self.appearance.clone(),
+            ) {
+                Ok(label) => label.into_any_element(),
+                // Not reached: the label is a fixed word.
+                Err(_) => div().child(OUTLINE_STALE).into_any_element(),
+            }
+        });
+        let message = state_message(self.state).map(|message| {
+            let line = div()
+                .flex_shrink_0()
+                .text_color(theme.color(Token::TextMuted));
+            // `쓸 수 없음` is a state label: with its icon (`ux.md` 3).
+            if self.state == OutlineState::NoAnalysis {
+                match StatusLabel::new(
+                    message,
+                    Icon::Info,
+                    StatusTone::Info,
+                    self.appearance.clone(),
+                ) {
+                    Ok(label) => line.child(label),
+                    // Not reached: the line is a fixed text.
+                    Err(_) => line.child(message),
+                }
+            } else {
+                line.child(message)
+            }
+        });
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .gap(px(metrics.space()))
+            .p(px(metrics.padding()))
+            .bg(theme.color(Token::PanelBackground))
+            .text_color(theme.color(Token::Text))
+            .font_family(FONT_FAMILY)
+            .text_size(px(metrics.ui_font_size()))
+            .when_some(stale, |panel, stale| {
+                panel.child(div().flex_shrink_0().child(stale))
+            })
+            .when_some(message, |panel, message| panel.child(message))
+            .when(self.drew_tree, |panel| {
+                panel.child(div().flex_1().min_h_0().child(self.tree.clone()))
+            })
+    }
+}
+
+/// The line of a state; `None` with rows.
+fn state_message(state: OutlineState) -> Option<&'static str> {
+    match state {
+        OutlineState::NoAnalysis => Some(OUTLINE_NO_ANALYSIS),
+        OutlineState::NoDocument => Some(OUTLINE_NO_DOCUMENT),
+        OutlineState::Pending => Some(OUTLINE_PENDING),
+        OutlineState::Empty => Some(OUTLINE_EMPTY),
+        OutlineState::Rows => None,
     }
 }
 
@@ -170,8 +331,6 @@ impl OutlineView {
     /// The panel over `services`; its tree takes `tab_index`. Does not fail (plan G-7). With
     /// services without the analysis service it shows [`OUTLINE_NO_ANALYSIS`]
     /// (`hbs_view_source.md` 9.7).
-    ///
-    /// The stage stub (contract row c2): it holds what it was given and follows nothing yet.
     pub fn new(
         services: SourceServices,
         appearance: Entity<UiAppearance>,
@@ -179,26 +338,290 @@ impl OutlineView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        OutlineView {
-            _services: services,
-            _appearance: appearance,
-            focus: focus_handle(tab_index, cx),
+        let tree = cx.new(|cx| Tree::new(OUTLINE_EMPTY, appearance.clone(), tab_index, cx));
+        // Events, not `observe` (OD-15).
+        let mut subscriptions = vec![
+            cx.subscribe(&tree, Self::tree_event),
+            cx.subscribe(services.navigator(), Self::navigator_event),
+            cx.subscribe(services.documents(), Self::document_event),
+        ];
+        if let Some(analysis) = services.analysis() {
+            subscriptions.push(cx.subscribe(analysis, Self::analysis_event));
         }
+        let selection = services.navigator().read(cx).selection();
+        let mut panel = OutlineView {
+            services,
+            appearance,
+            tree,
+            selection: None,
+            analysis: None,
+            source: None,
+            lines: HashMap::new(),
+            state: OutlineState::NoDocument,
+            stale: false,
+            caret_row: None,
+            drew_tree: false,
+            _subscriptions: subscriptions,
+        };
+        panel.follow(selection, cx);
+        panel
     }
 
     /// The record of the panel's state and its last paint.
-    ///
-    /// The stage stub (contract row c2): [`OutlineState::NotInThisStage`] with the stub's text,
-    /// no document and no rows.
-    pub fn frame(&self, _: &App) -> OutlineFrame {
+    pub fn frame(&self, cx: &App) -> OutlineFrame {
+        let rows = match (&self.source, self.state) {
+            (Some(source), OutlineState::Rows) => Arc::clone(&source.rows),
+            _ => Arc::from([]),
+        };
         OutlineFrame {
-            state: OutlineState::NotInThisStage,
-            document: None,
-            message: Some(STAGE_STUB.into()),
-            stale: false,
-            rows: Arc::from([]),
-            caret_row: None,
-            tree: None,
+            state: self.state,
+            document: self.document(),
+            message: state_message(self.state).map(SharedString::from),
+            stale: self.stale,
+            rows,
+            caret_row: self.caret_row,
+            tree: self.drew_tree.then(|| self.tree.read(cx).frame()),
         }
+    }
+
+    /// The document the shared selection names.
+    fn document(&self) -> Option<DocumentId> {
+        self.selection.as_ref().map(|selection| selection.document)
+    }
+
+    fn navigator_event(
+        &mut self,
+        _: Entity<Navigator>,
+        event: &NavigatorEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            NavigatorEvent::SelectionChanged(selection) => {
+                self.follow(Some(Arc::clone(selection)), cx)
+            }
+            // The assembly opens and reveals (`hbstudio.md` 49.4).
+            NavigatorEvent::Requested(_) => {}
+        }
+    }
+
+    fn analysis_event(
+        &mut self,
+        _: Entity<Analysis>,
+        event: &AnalysisEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let followed = self.document();
+        match event {
+            AnalysisEvent::Updated { id, analysis } if Some(*id) == followed => {
+                self.show(Some(Arc::clone(analysis)), cx);
+                self.refresh(CaretRow::Reselect, cx);
+            }
+            AnalysisEvent::Stale { id } if Some(*id) == followed => {
+                self.refresh(CaretRow::Keep, cx)
+            }
+            AnalysisEvent::Updated { .. }
+            | AnalysisEvent::Stale { .. }
+            | AnalysisEvent::UnsavedInputs { .. }
+            | AnalysisEvent::Completions(_) => {}
+        }
+    }
+
+    /// A closed document drops its analysis (the service keeps nothing of it); an opened one
+    /// is looked at again.
+    fn document_event(
+        &mut self,
+        _: Entity<Documents>,
+        event: &DocumentEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let followed = self.document();
+        match event {
+            DocumentEvent::Closed { id } if Some(*id) == followed => {
+                self.show(None, cx);
+                self.refresh(CaretRow::Reselect, cx);
+            }
+            DocumentEvent::Opened { id, .. } | DocumentEvent::Created { id, .. }
+                if Some(*id) == followed =>
+            {
+                self.refresh(CaretRow::Keep, cx)
+            }
+            _ => {}
+        }
+    }
+
+    fn tree_event(&mut self, _: Entity<Tree>, event: &TreeEvent, cx: &mut Context<Self>) {
+        match event {
+            TreeEvent::Activated { id } => self.activate(id, cx),
+            // Every row is a leaf, and selecting a row moves nothing.
+            TreeEvent::Selected { .. } | TreeEvent::ToggleRequested { .. } => {}
+        }
+    }
+
+    /// Follows `selection`: on another document, the analysis the service published of it.
+    fn follow(&mut self, selection: Option<Arc<SelectionSnapshot>>, cx: &mut Context<Self>) {
+        let document = selection.as_ref().map(|selection| selection.document);
+        let moved = document != self.document() || self.selection.is_none();
+        self.selection = selection;
+        if moved {
+            let published = match (self.services.analysis(), document) {
+                (Some(analysis), Some(id)) => analysis.read(cx).snapshot(id),
+                _ => None,
+            };
+            self.show(published, cx);
+        }
+        self.refresh(
+            if moved {
+                CaretRow::Reselect
+            } else {
+                CaretRow::Find
+            },
+            cx,
+        );
+    }
+
+    /// Shows the rows of `analysis` (9.7 items 3 and 4): the rows and the tree's source are
+    /// made once here, small and not proportional to the document's bytes.
+    fn show(&mut self, analysis: Option<Arc<DocumentAnalysis>>, cx: &mut Context<Self>) {
+        let source = analysis.as_ref().map(|analysis| {
+            let rows: Arc<[OutlineRow]> = outline_rows(&analysis.outline).into();
+            Rc::new(OutlineSource::new(analysis.key.revision, rows))
+        });
+        self.lines = analysis.as_ref().map_or_else(HashMap::new, |analysis| {
+            let mut lines = HashMap::with_capacity(analysis.outline.len());
+            for (index, entry) in analysis.outline.iter().enumerate() {
+                lines.entry(entry.line).or_insert(index);
+            }
+            lines
+        });
+        self.analysis = analysis;
+        self.source = source.clone();
+        let given: Rc<dyn TreeSource> = match source {
+            Some(source) => source,
+            None => Rc::new(OutlineSource::new_empty()),
+        };
+        self.tree.update(cx, |tree, cx| tree.set_source(given, cx));
+    }
+
+    /// The state, the stale label and the caret's row (9.7 items 2 and 6). The caret's row is
+    /// looked for only when the selection or the rows changed (`caret`).
+    fn refresh(&mut self, caret: CaretRow, cx: &mut Context<Self>) {
+        let document = self.document();
+        let open =
+            document.is_some_and(|id| self.services.documents().read(cx).snapshot(id).is_some());
+        self.state = match (self.services.analysis(), &self.analysis) {
+            (None, _) => OutlineState::NoAnalysis,
+            (Some(_), _) if !open => OutlineState::NoDocument,
+            (Some(_), None) => OutlineState::Pending,
+            (Some(_), Some(analysis)) if analysis.outline.is_empty() => OutlineState::Empty,
+            (Some(_), Some(_)) => OutlineState::Rows,
+        };
+        self.stale = match (self.services.analysis(), &self.analysis, document) {
+            (Some(service), Some(analysis), Some(id))
+                if matches!(self.state, OutlineState::Rows | OutlineState::Empty) =>
+            {
+                let now = service.read(cx).now(id);
+                !text_current(&analysis.key, now.as_ref())
+            }
+            _ => false,
+        };
+        let caret_row = match (&self.selection, &self.analysis) {
+            _ if self.state != OutlineState::Rows => None,
+            _ if caret == CaretRow::Keep => self.caret_row,
+            (Some(selection), Some(analysis)) => caret_entry(selection, analysis, &self.lines),
+            _ => None,
+        };
+        let changed = caret_row != self.caret_row;
+        self.caret_row = caret_row;
+        if changed || caret == CaretRow::Reselect {
+            self.select_caret_row(cx);
+        }
+        cx.notify();
+    }
+
+    /// Selects the caret's row in the tree, so that it is drawn marked.
+    fn select_caret_row(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .caret_row
+            .and_then(|row| self.source.as_ref()?.id(row).cloned())
+        else {
+            return;
+        };
+        let selected = self.tree.update(cx, |tree, cx| tree.select(&id, cx));
+        if let Err(error) = selected {
+            cx.emit(OutlineEvent::Refused(error.to_string().into()));
+        }
+    }
+
+    /// An activated row: a request to go to its line (9.7 item 5). The panel opens nothing.
+    fn activate(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+        let Some(source) = &self.source else {
+            return;
+        };
+        // A row of an older source has no position in this one.
+        let Some(line) = source
+            .position(id)
+            .and_then(|index| source.rows.get(index))
+            .map(|row| row.line)
+        else {
+            return;
+        };
+        let Some(path) = self
+            .document()
+            .and_then(|document| self.services.documents().read(cx).snapshot(document))
+            .map(|snapshot| Arc::clone(&snapshot.path))
+        else {
+            return;
+        };
+        let request = NavRequest {
+            path,
+            target: NavTarget::Line(line),
+        };
+        self.services
+            .navigator()
+            .update(cx, |navigator, cx| navigator.go_to(request, cx));
+    }
+}
+
+impl OutlineSource {
+    /// A source without rows.
+    fn new_empty() -> OutlineSource {
+        OutlineSource {
+            prefix: String::new(),
+            rows: Arc::from([]),
+            ids: Vec::new(),
+            parents: Vec::new(),
+        }
+    }
+}
+
+/// What a refresh of the panel does with the caret's row.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CaretRow {
+    /// Neither the selection nor the rows changed: the row stays.
+    Keep,
+    /// The selection changed: the row is looked for again.
+    Find,
+    /// The rows changed: the row is looked for and selected in the new source.
+    Reselect,
+}
+
+/// The entry that holds the caret of `selection` (9.7 item 6): measured in the analysis'
+/// revision, the last entry whose range starts at or before the caret, by a binary search
+/// over the entries' ranges; measured in another revision (or without a range), the first
+/// entry of the selection's line, if one is.
+fn caret_entry(
+    selection: &SelectionSnapshot,
+    analysis: &DocumentAnalysis,
+    lines: &HashMap<LineId, usize>,
+) -> Option<usize> {
+    if selection.document != analysis.key.document {
+        return None;
+    }
+    match selection.range {
+        Some(range) if selection.revision == analysis.key.revision => analysis
+            .outline
+            .partition_point(|entry| entry.range.start <= range.start)
+            .checked_sub(1),
+        _ => lines.get(&selection.line).copied(),
     }
 }

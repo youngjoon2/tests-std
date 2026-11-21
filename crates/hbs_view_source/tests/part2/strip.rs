@@ -1,0 +1,209 @@
+//! The diagnostics strip (`hbs_view_source.md` 9.4 item 4, 9.11 "띠"): the strip of each
+//! variant of `analysis_example()`, `찾는 중` before the first analysis, `텍스트: 낡음` after
+//! typing, and an analysis whose registry generation is not the current one (the text layer
+//! stays current and its marks are drawn current).
+
+use std::sync::Arc;
+
+use gpui::TestAppContext;
+use hbs_catalog::Generation;
+use hbs_view_source::StripKind;
+use hbs_workspace::{AnalysisEvent, Freshness, NavTarget};
+
+use super::given::{
+    ANALYSIS_PATH, example, now, open_example, publish, rebased, texts, write_project_file,
+};
+use crate::support::ScenarioHarness;
+
+/// The four counts of an analysis whose three layers ran, with the example's two findings.
+const COUNTS: [&str; 4] = ["문제 1", "경고 1", "풀리지 않음 0", "힌트 0"];
+
+/// Catches a strip that is empty or says "no problems" before the first analysis: it is one
+/// `찾는 중`.
+#[gpui::test]
+fn the_strip_waits_for_the_first_analysis(cx: &mut TestAppContext) {
+    let mut harness = ScenarioHarness::new(cx, "vs-p2-strip-pending");
+    write_project_file(
+        &harness,
+        ANALYSIS_PATH,
+        hbs_workspace::fixtures::ANALYSIS_TEXT.as_bytes(),
+    );
+    harness.open(ANALYSIS_PATH, NavTarget::Start);
+    let at_open = harness.frame_at_open();
+    assert_eq!(texts(at_open.strip()), vec!["찾는 중"]);
+    assert_eq!(at_open.strip()[0].kind, StripKind::Pending);
+    assert_eq!(at_open.analysis(), None);
+    assert_eq!(at_open.freshness(), None);
+    harness.finish();
+}
+
+/// Catches a strip that does not follow the analysis it was given: each variant of the
+/// example gives its own items (the reasons of the layers that did not run and no count of
+/// 0 then, the pack note, the files read from their saved bytes), and an analysis bound to
+/// no registry while one is current is stale in the two layers that need one.
+#[gpui::test]
+fn each_variant_of_the_example_gives_its_strip(cx: &mut TestAppContext) {
+    let mut harness = ScenarioHarness::new(cx, "vs-p2-strip-variants");
+    let id = open_example(&mut harness);
+    // The variants bound to a registry are moved onto the current generation; the two bound
+    // to none stay so while one is current (`given::rebased`).
+    assert!(now(&mut harness, id).registry.is_some());
+    let example = example();
+    let stale_two = |reason: &str| {
+        vec![
+            "문제 1".to_owned(),
+            "경고 1".to_owned(),
+            format!("레지스트리: 쓸 수 없음({reason})"),
+            "레지스트리: 낡음".to_owned(),
+            format!("DUT 프로필과 벤치: 쓸 수 없음({reason})"),
+            "DUT 프로필과 벤치: 낡음".to_owned(),
+        ]
+    };
+    let bench = |reason: &str| {
+        vec![
+            "문제 1".to_owned(),
+            "경고 1".to_owned(),
+            format!("DUT 프로필과 벤치: 쓸 수 없음({reason})"),
+        ]
+    };
+    let counts = || COUNTS.map(str::to_owned).to_vec();
+    let mut pack = counts();
+    pack.push("std: 제품 자리(미검증)".to_owned());
+    let cases: Vec<(&str, _, Vec<String>, [Freshness; 3])> = vec![
+        ("done", &example.done, counts(), [Freshness::Current; 3]),
+        (
+            "registry loading",
+            &example.unavailable[0],
+            stale_two("레지스트리를 읽는 중"),
+            [Freshness::Current, Freshness::Stale, Freshness::Stale],
+        ),
+        (
+            "project file",
+            &example.unavailable[1],
+            stale_two("프로젝트 파일에 문제가 있음"),
+            [Freshness::Current, Freshness::Stale, Freshness::Stale],
+        ),
+        (
+            "no DUT profile",
+            &example.unavailable[2],
+            bench("DUT 프로필을 고르지 않음"),
+            [Freshness::Current; 3],
+        ),
+        (
+            "DUT profile not read",
+            &example.unavailable[3],
+            bench("DUT 프로필을 읽지 못함"),
+            [Freshness::Current; 3],
+        ),
+        (
+            "listed profile not read",
+            &example.unavailable[4],
+            bench("프로필을 읽지 못함: ecu_b"),
+            [Freshness::Current; 3],
+        ),
+        (
+            "pack note",
+            &example.pack_note,
+            pack,
+            [Freshness::Current; 3],
+        ),
+    ];
+    for (name, variant, expected, freshness) in cases {
+        let analysis = rebased(&mut harness, id, &example, variant);
+        publish(&mut harness, id, &analysis);
+        harness.ui.draw();
+        let frame = harness.frame();
+        assert_eq!(texts(frame.strip()), expected, "{name}");
+        assert_eq!(frame.analysis(), Some(&analysis.key), "{name}");
+        assert_eq!(frame.freshness(), Some(freshness), "{name}");
+    }
+    // The files beside the document the analysis read from their saved bytes.
+    let analysis = rebased(&mut harness, id, &example, &example.with_inputs);
+    publish(&mut harness, id, &analysis);
+    let paths: Arc<[Arc<std::path::Path>]> = analysis
+        .inputs
+        .iter()
+        .map(|input| Arc::clone(&input.path))
+        .collect();
+    super::given::emit(&mut harness, AnalysisEvent::UnsavedInputs { id, paths });
+    harness.ui.draw();
+    let mut expected = counts();
+    expected.push("저장된 내용 기준: ecu_b.dut.toml, ecu_a.dut.toml".to_owned());
+    assert_eq!(texts(harness.frame().strip()), expected, "unsaved inputs");
+    assert_eq!(
+        harness.frame().strip().last().map(|item| item.kind),
+        Some(StripKind::UnsavedInputs)
+    );
+    harness.finish();
+}
+
+/// Catches a strip that waits for the next analysis to say the text changed: the `Stale`
+/// that typing causes makes every layer `낡음` at once, before any background work runs; the
+/// counts of the analysis held stay.
+#[gpui::test]
+fn typing_makes_the_strip_stale_at_once(cx: &mut TestAppContext) {
+    let mut harness = ScenarioHarness::new(cx, "vs-p2-strip-typing");
+    let id = open_example(&mut harness);
+    let example = example();
+    let analysis = rebased(&mut harness, id, &example, &example.done);
+    publish(&mut harness, id, &analysis);
+    harness.ui.draw();
+    harness.focus_view();
+    let end = harness.snapshot(id).text.as_bytes().len();
+    super::given::caret_at(&mut harness, end);
+    // `press` runs no background work: no analysis of the new text can be published.
+    harness.ui.press("space");
+    let frame = harness.frame();
+    let mut expected = COUNTS.map(str::to_owned).to_vec();
+    expected.extend(
+        [
+            "텍스트: 낡음",
+            "레지스트리: 낡음",
+            "DUT 프로필과 벤치: 낡음",
+        ]
+        .map(str::to_owned),
+    );
+    assert_eq!(texts(frame.strip()), expected);
+    assert_eq!(frame.freshness(), Some([Freshness::Stale; 3]));
+    harness.finish();
+}
+
+/// Catches decorations drawn stale for a layer other than the text: an analysis whose
+/// registry generation is not the current one is stale in the registry and bench layers
+/// only; its marks are drawn current, and a `Stale` event of the same state changes nothing.
+#[gpui::test]
+fn another_registry_generation_leaves_the_text_layer_current(cx: &mut TestAppContext) {
+    let mut harness = ScenarioHarness::new(cx, "vs-p2-strip-registry");
+    let id = open_example(&mut harness);
+    let example = example();
+    let current = now(&mut harness, id).registry;
+    let mut done = (*rebased(&mut harness, id, &example, &example.done)).clone();
+    done.key.registry = Some(Generation(99));
+    assert_ne!(done.key.registry, current);
+    let analysis = Arc::new(done);
+    publish(&mut harness, id, &analysis);
+    harness.ui.draw();
+    let mut expected = COUNTS.map(str::to_owned).to_vec();
+    expected.extend(["레지스트리: 낡음", "DUT 프로필과 벤치: 낡음"].map(str::to_owned));
+    let frame = harness.frame();
+    assert_eq!(texts(frame.strip()), expected);
+    assert_eq!(
+        frame.freshness(),
+        Some([Freshness::Current, Freshness::Stale, Freshness::Stale])
+    );
+    assert!(!frame.editor().decorations.stale);
+    assert_eq!(frame.editor().marks.len(), 2);
+    assert!(frame.editor().marks.iter().all(|mark| !mark.stale));
+    super::given::emit(&mut harness, AnalysisEvent::Stale { id });
+    harness.ui.draw();
+    assert_eq!(texts(harness.frame().strip()), expected);
+    assert!(
+        harness
+            .frame()
+            .editor()
+            .marks
+            .iter()
+            .all(|mark| !mark.stale)
+    );
+    harness.finish();
+}
