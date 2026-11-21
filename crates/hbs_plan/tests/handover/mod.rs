@@ -87,6 +87,10 @@ const FOUND: &[(usize, &str, PlanKind)] = &[
     // `call-has-errors`.
     (4, "main", PlanKind::RoleUnknown),
     // A vendor action names nothing the registry declares (plan OD-44 (c)).
+    // S2-N9b: a `main.on` that no setting of `main` comes before (the step, the loops) is
+    // `energize-unset` (4.13.1); the `set` of line 27 counts though it keeps no node (4.13.7
+    // item 2), so the `main.on` of line 41 has none.
+    (13, "main.on", PlanKind::EnergizeUnset),
     (14, "acme.ramp", PlanKind::Unresolved),
     (15, "call power_up", PlanKind::CallHasErrors),
     // `supply@1` of stage 1 has no stream; the handle of a `start` that did not bind is no
@@ -94,6 +98,8 @@ const FOUND: &[(usize, &str, PlanKind)] = &[
     (16, "voltage", PlanKind::Unresolved),
     (17, "trace", PlanKind::StopWithoutStart),
     (18, "trace", PlanKind::StopWithoutStart),
+    (20, "main.on", PlanKind::EnergizeUnset),
+    (22, "main.on", PlanKind::EnergizeUnset),
     // An argument line names a parameter `set` does not declare: the line has no node, and its
     // window is not bound.
     (28, "ramp", PlanKind::ArgUnknown),
@@ -286,7 +292,12 @@ fn every_later_form_the_parser_types_is_bound_and_only_a_code_command_is_not_sup
     let expected: Vec<Diagnostic> = FOUND
         .iter()
         .map(|(line, text, kind)| Diagnostic {
-            severity: severity(*kind),
+            // A kind of section 6 has the severity of its table; `energize-unset` its own.
+            severity: if *kind == PlanKind::EnergizeUnset {
+                kind.severity()
+            } else {
+                severity(*kind)
+            },
             layer: Layer::Binding,
             kind: DiagnosticKind(kind.as_str()),
             range: token("handover", &document, *line, text, 1),

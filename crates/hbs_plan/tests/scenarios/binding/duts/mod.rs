@@ -9,12 +9,14 @@ use hbs_plan::{DutInput, Listed, PlanInput, build};
 use hbs_schema::SkipReason;
 use hbs_script::fixtures::{digest_boot, digest_power, document_boot, document_power};
 
-use super::support::{Bound, Declarations, FileOf, at, binding_of, written};
+use super::support::{Declarations, FileOf, at, binding_of, written};
 
 #[test]
 fn a_test_for_another_profile_is_skipped_and_has_no_nodes() {
+    // S2-N9b: the line that only has to bind is `main.off`, the role's safe verb: an
+    // energizing `main.on` would also give `energize-unset` and `left-held` (4.13.1).
     let file = written(
-        "uses supply main\ntest Other\n  duts ecu_b\n  watch never main.output == tripped\n  setup\n    main.on\n  main.set voltage=$dut.rail.vbat.nominal limit=9A\ntest Here\n  duts ecu_a\n  main.on\n",
+        "uses supply main\ntest Other\n  duts ecu_b\n  watch never main.output == tripped\n  setup\n    main.on\n  main.set voltage=$dut.rail.vbat.nominal limit=9A\ntest Here\n  duts ecu_a\n  main.off\n",
         'a',
     );
     let plan = Declarations::ecu_a_with_b().build(&[file.source()], &[]);
@@ -48,7 +50,7 @@ fn a_skipped_test_still_checks_its_dut_values_against_its_listed_profiles() {
 fn a_feature_the_run_profile_does_not_declare_skips_the_test() {
     // `ecu_a` declares `sleep_mode`; `ecu_b` inherits it.
     let file = written(
-        "uses supply main\ntest Sleep\n  needs sleep_mode\n  main.on\ntest Deep\n  needs deep_sleep\n  main.on\ntest Listed\n  duts ecu_a ecu_b\n  needs deep_sleep\n  main.on\n",
+        "uses supply main\ntest Sleep\n  needs sleep_mode\n  main.off\ntest Deep\n  needs deep_sleep\n  main.off\ntest Listed\n  duts ecu_a ecu_b\n  needs deep_sleep\n  main.off\n",
         'a',
     );
     let plan = Declarations::ecu_a_with_b().build(&[file.source()], &[]);
@@ -115,7 +117,7 @@ fn boot_builds_without_an_error_for_ecu_a_and_for_ecu_b() {
         let plan = Declarations::example(run, vec![other]).build(&files, &[]);
         assert!(plan.diagnostics().is_empty(), "{:?}", plan.diagnostics());
         assert!(plan.foreign_diagnostics().is_empty());
-        assert_eq!(Bound::of(&plan).tests, Bound::of(&fixture).tests);
+        assert_eq!(plan.tests(), fixture.tests());
         assert!(plan.into_runnable().is_ok());
     }
 }

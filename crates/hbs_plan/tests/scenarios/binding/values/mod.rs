@@ -235,7 +235,7 @@ fn every_value_of_a_for_each_is_held_against_the_limit_and_the_duration() {
 #[test]
 fn the_values_of_one_for_each_have_one_type() {
     let file = written(
-        "uses supply main\ntest T\n  for each v in 9 V, 2 A\n    main.on\n  for each mode in fast, slow\n    main.on\n",
+        "uses supply main\ntest T\n  for each v in 9 V, 2 A\n    main.off\n  for each mode in fast, slow\n    main.off\n",
         'a',
     );
     let plan = Declarations::ecu_a().build(&[file.source()], &[]);
@@ -259,7 +259,7 @@ fn loops_are_bounded_by_their_count_and_their_values() {
     let count = MAX_REPEAT + 1;
     let values: Vec<String> = (0..=MAX_EACH_VALUES).map(|k| k.to_string()).collect();
     let text = format!(
-        "uses supply main\ntest T\n  repeat {MAX_REPEAT}\n    main.on\n  repeat {count}\n    main.on\n  repeat -1\n    main.on\n  for each k in {}\n    main.on\n",
+        "uses supply main\ntest T\n  repeat {MAX_REPEAT}\n    main.off\n  repeat {count}\n    main.off\n  repeat -1\n    main.off\n  for each k in {}\n    main.off\n",
         values.join(", ")
     );
     let file = written(&text, 'a');

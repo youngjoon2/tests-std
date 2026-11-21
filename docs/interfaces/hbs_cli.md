@@ -532,6 +532,8 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | `sim_lost` | 2 | `[시뮬레이션 실행] 오류: Power on draws nominal current`, `[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음` |
 
 - stderr에 있어야 하는 줄: `pass`, `fail_current`, `fail_teardown`(둘), `sim_lost`(`pass.hbt`를 돈다)는 `always` 줄의 경고 `window-from-send`(7.3절). `limit_static`은 `limit-exceeded` 진단과 8.5절의 거부 줄. `nothing`은 8.5절의 "테스트 없음" 줄. `sim_lost`는 8.5절의 `port_lost` 줄(`출력이 닫혔다`).
+- 계약 25의 정적 검사가 더한 경고(S2-N9b, `hbs_plan.md` 4.13.4절의 짝 `plan_<id>_s2()`가 가진 진단): `pass`, `fail_current`, `sim_lost`는 9행 `expect`의 `needs-hold`(9:7, 창 안의 `for` 없는 범위), `fail_teardown`은 둘째 테스트 18행의 `needs-hold`(18:7. 첫 테스트 8행은 `always`라서 없다), `foreign_setpoint`는 4행 `main.on`의 `energize-unset`(4:3, 앞선 `main.set`이 없다). 경고라서 실행을 막지 않고 종료 코드, stdout, 기록은 그대로다. `limit_static`, `nothing`, `no_verdict`, `peer_faults`는 더한 것이 없다(`hbs_plan.md` 4.13.4절: 1단계 `registry_std()`의 `supply@1`은 `pair`를 선언하지 않으므로 `peer_faults` 6행에 `left-held`가 없다).
+- 시험 `scenarios`는 이 줄들과 위의 `hbs:` 줄 밖의 stderr 줄이 없다는 것을 본다. 진단 줄은 경로, 위치, 심각도, 종류와 줄 끝의 데이터로 견주고 메시지 글은 견주지 않는다(7.3절: 그 글은 계약이 아니다).
 
 ## 11. 응답 대응표 (ER-3, FB-2, FB-5, I7, OD-41)
 

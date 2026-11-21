@@ -14,7 +14,7 @@ use super::support::{Declarations, at, binding_of, named, written};
 #[test]
 fn a_role_two_files_bind_to_other_types_is_role_conflict_on_the_second_file() {
     // Without a profile each `uses` line binds its own type (plan OD-70 (a)).
-    let first = written("uses supply main\ntest A\n  main.on\n", 'a');
+    let first = written("uses supply main\ntest A\n  main.off\n", 'a');
     let second = written("uses console main\ntest B\n  main.close\n", 'b');
     let registry = std_registry();
     let input = |files| PlanInput {
@@ -52,7 +52,7 @@ fn a_conflict_names_the_file_that_bound_the_role_first_not_the_one_before_it() {
     // Three files: the first binds `link`, the second `main`, the third binds `main` otherwise.
     // The earlier file of the conflict is the second.
     let first = written("uses raw link\ntest A\n  link.send data=hex\"01\"\n", 'a');
-    let second = written("uses supply main\ntest B\n  main.on\n", 'b');
+    let second = written("uses supply main\ntest B\n  main.off\n", 'b');
     let third = written("uses console main\ntest C\n  main.close\n", 'c');
     let registry = std_registry();
     let input = |files| PlanInput {
@@ -83,7 +83,7 @@ fn a_conflict_names_the_file_that_bound_the_role_first_not_the_one_before_it() {
 
 #[test]
 fn the_diagnostics_of_a_later_test_file_are_of_that_file() {
-    let first = written("uses supply main\ntest A\n  main.on\n", 'a');
+    let first = written("uses supply main\ntest A\n  main.off\n", 'a');
     let second = written("uses supply main\ntest B\n  main.blink\n", 'b');
     let plan = Declarations::ecu_a().build_run(&[&[first.source()], &[second.source()]]);
     assert!(plan.diagnostics().is_empty());
@@ -101,7 +101,7 @@ fn the_diagnostics_of_a_later_test_file_are_of_that_file() {
 
 #[test]
 fn a_script_that_is_not_of_its_document_is_source_mismatch_and_binds_nothing() {
-    let file = written("uses supply main\ntest A\n  main.on\n", 'a');
+    let file = written("uses supply main\ntest A\n  main.off\n", 'a');
     // A document of one line: the script's later lines are not of it.
     let other = TextDocument::parse(b"# one line\n").unwrap_or_else(|error| panic!("{error:?}"));
     let digest = hbs_schema::fixtures::digest('a');

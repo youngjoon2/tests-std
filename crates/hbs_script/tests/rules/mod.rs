@@ -563,6 +563,38 @@ fn a_typed_line_has_one_finding_of_each_kind_that_holds() {
     );
 }
 
+/// Design 6.9 (`fixtures/s2/errors/boot.messages`, S2-C decisions 31 item 3 and 42): the
+/// sentence of `window-not-attached` names the line above the window by its head as written,
+/// from its first token to the end of the name of what it sends, without its arguments or its
+/// comment: an action, a vendor action, a `call` and a `start`.
+/// Catches: a sentence that names no line or another one (the window, the test), a head that
+/// keeps the arguments, the comment or the handle, or one that drops the keyword of `call` and
+/// `start`.
+#[test]
+fn a_window_not_attached_names_the_line_above_it() {
+    let sentence = |above: &str| {
+        format!(
+            "이 `within`은 윗줄 `{above}`가 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `{above}`에서 세려면 한 단계 들여 써라. (빠른 수정)"
+        )
+    };
+    for (line, above) in [
+        ("ign.close", "ign.close"),
+        ("main.set voltage=12V limit=2A  # the setting", "main.set"),
+        ("main.acme.ramp rate=1V", "main.acme.ramp"),
+        ("call power_up psu=main limit=1.5A", "call power_up"),
+        ("start uart.capture as log", "start uart.capture"),
+    ] {
+        let text = format!("test t\n  {line}\n  within 1 s\n    expect main.output == on\n");
+        let (document, script) = read(&text);
+        assert_eq!(
+            findings(&document, &script.diagnostics),
+            [(3, "window-not-attached", "within 1 s")],
+            "{line}"
+        );
+        assert_eq!(script.diagnostics[0].message, sentence(above), "{line}");
+    }
+}
+
 /// Design 6.2: a tab at the head of a line is one finding per file, wherever the lines are.
 #[test]
 fn a_tab_at_the_head_of_lines_is_one_finding_per_file() {

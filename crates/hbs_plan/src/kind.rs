@@ -428,6 +428,29 @@ impl Findings {
         ));
     }
 
+    /// A finding of `kind` on `range` of file `file`, with `data` and the sentence `message`
+    /// in place of the kind's own.
+    pub(crate) fn report_message(
+        &mut self,
+        file: usize,
+        kind: PlanKind,
+        range: ByteRange,
+        data: DiagnosticData,
+        message: String,
+    ) {
+        let mut diagnostic = finding(kind, range, data);
+        diagnostic.message = message;
+        self.found.push((file, diagnostic));
+    }
+
+    /// Replaces the sentence of the finding made at `mark` (a [`Findings::mark`] taken just
+    /// before it was made).
+    pub(crate) fn reword(&mut self, mark: usize, message: String) {
+        if let Some((_, diagnostic)) = self.found.get_mut(mark) {
+            diagnostic.message = message;
+        }
+    }
+
     /// A diagnostic made elsewhere, as it is.
     pub(crate) fn push(&mut self, file: usize, diagnostic: Diagnostic) {
         self.found.push((file, diagnostic));

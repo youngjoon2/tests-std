@@ -17,6 +17,7 @@ use hbs_text::ByteRange;
 use crate::bind::{Binder, Ctx, Named};
 use crate::input::Listed;
 use crate::kind::{PlanKind, finding};
+use crate::message;
 use crate::node::PlanValue;
 
 /// The words that are the two values of a `bool` (design 6.3).
@@ -325,12 +326,44 @@ impl Binder<'_> {
                     known: Known::One(value),
                     range,
                 }),
+                Err(NoValue(PlanKind::UnitMissing, at)) => {
+                    match place {
+                        ValueType::Quantity(dimension) => self.unit_missing(ctx, dimension, at),
+                        _ => self.report(ctx, PlanKind::UnitMissing, at),
+                    }
+                    None
+                }
                 Err(NoValue(kind, at)) => {
                     self.report(ctx, kind, at);
                     None
                 }
             },
         }
+    }
+
+    /// `unit-missing` on the number at `at`, a value of `dimension`, with the words of design
+    /// 6.9: the argument it is written for when it is one ([`Binder::arg_place`]).
+    fn unit_missing(&mut self, ctx: &Ctx, dimension: &Dimension, at: ByteRange) {
+        let written = match ctx.at {
+            None => self.written(ctx.file, at),
+            Some(_) => None,
+        };
+        let Some(written) = written else {
+            self.report(ctx, PlanKind::UnitMissing, at);
+            return;
+        };
+        let place = self
+            .arg_place
+            .as_ref()
+            .map(|(owner, param)| (owner.as_str(), param.as_str()));
+        let message = message::unit_missing(place, dimension, written, self.registry.units());
+        self.findings.report_message(
+            ctx.file,
+            PlanKind::UnitMissing,
+            at,
+            DiagnosticData::None,
+            message,
+        );
     }
 
     /// A duration of a `wait`, a `within` or a `timeout`: a time that is a whole number of
@@ -421,6 +454,9 @@ impl Binder<'_> {
         let answer = self
             .dut
             .map(|profile| (profile, dut_value(profile, &segments, place)));
+        let run = answer
+            .as_ref()
+            .map(|(_, answer)| !matches!(answer, Err(DutFault::Missing)));
         let bound = match answer {
             None => None,
             Some((_, Ok(value))) => Some(Bound {
@@ -431,41 +467,60 @@ impl Binder<'_> {
                 known: Known::One(value),
                 range,
             }),
-            Some((profile, Err(DutFault::Missing))) => {
-                self.missing_value(ctx, profile, range);
-                None
-            }
+            Some((_, Err(DutFault::Missing))) => None,
             Some((_, Err(DutFault::Kind(kind)))) => {
                 self.report(ctx, kind, range);
                 None
             }
         };
-        self.dut_in_listed(ctx, &segments, range);
+        self.dut_missing(ctx, &segments, range, run);
         bound
     }
 
-    /// `dut-value-missing` for `profile` on the `$dut` token at `range`.
-    fn missing_value(&mut self, ctx: &Ctx, profile: &DutProfile, range: ByteRange) {
-        self.report_with(
-            ctx,
-            PlanKind::DutValueMissing,
-            range,
-            DiagnosticData::Profile {
-                profile: profile.name.clone(),
-                limit: None,
-            },
-        );
-    }
-
-    /// `dut-value-missing` for every profile of `ctx.check` that does not hold `path`.
-    pub(crate) fn dut_in_listed(&mut self, ctx: &Ctx, path: &[&str], range: ByteRange) {
+    /// `dut-value-missing` on the `$dut` token at `range` for each profile of the line's check
+    /// that does not hold `path`, with the profile: the run's when `run` is `Some(false)` (the
+    /// run's profile holds no value there), then those of `ctx.check` (section 4.10 item 4).
+    /// `run` is `None` when the run's profile is not checked (a skipped test). The words name
+    /// the profiles of the check that hold the value and the test's `duts` line (design 6.9).
+    pub(crate) fn dut_missing(
+        &mut self,
+        ctx: &Ctx,
+        path: &[&str],
+        range: ByteRange,
+        run: Option<bool>,
+    ) {
         let listed = self.listed;
+        let mut checked: Vec<(&DutProfile, bool)> = Vec::new();
+        if let (Some(profile), Some(holds_it)) = (self.dut, run) {
+            checked.push((profile, holds_it));
+        }
         for index in &ctx.check {
-            if let Some(Listed::Profile(input)) = listed.get(*index)
-                && !holds(input.profile, path)
-            {
-                self.missing_value(ctx, input.profile, range);
+            if let Some(Listed::Profile(input)) = listed.get(*index) {
+                checked.push((input.profile, holds(input.profile, path)));
             }
+        }
+        let holders: Vec<&str> = checked
+            .iter()
+            .filter(|(_, holds_it)| *holds_it)
+            .map(|(profile, _)| profile.name.as_str())
+            .collect();
+        let text = path.join(".");
+        for (profile, holds_it) in &checked {
+            if *holds_it {
+                continue;
+            }
+            let message =
+                message::dut_value_missing(profile.name.as_str(), &text, &holders, ctx.duts);
+            self.findings.report_message(
+                ctx.file,
+                PlanKind::DutValueMissing,
+                ctx.at.unwrap_or(range),
+                DiagnosticData::Profile {
+                    profile: profile.name.clone(),
+                    limit: None,
+                },
+                message,
+            );
         }
     }
 
@@ -502,27 +557,22 @@ impl Binder<'_> {
             }
             ValueExpr::Reference(Reference::Dut { path }) => {
                 let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
-                let answer = match self.dut {
-                    None => None,
-                    Some(profile) => match dut_listed(profile, &segments) {
-                        Some((value, value_type)) => Some((
-                            Bound {
-                                value: PlanValue::Dut {
-                                    path: segments.join("."),
-                                    value: value.clone(),
-                                },
-                                known: Known::One(value),
-                                range,
+                let answer = self.dut.map(|profile| dut_listed(profile, &segments));
+                let run = answer.as_ref().map(Option::is_some);
+                let answer = answer.flatten().map(|(value, value_type)| {
+                    (
+                        Bound {
+                            value: PlanValue::Dut {
+                                path: segments.join("."),
+                                value: value.clone(),
                             },
-                            value_type,
-                        )),
-                        None => {
-                            self.missing_value(ctx, profile, range);
-                            None
-                        }
-                    },
-                };
-                self.dut_in_listed(ctx, &segments, range);
+                            known: Known::One(value),
+                            range,
+                        },
+                        value_type,
+                    )
+                });
+                self.dut_missing(ctx, &segments, range, run);
                 answer
             }
             _ => match listed(written, self.registry.units()) {

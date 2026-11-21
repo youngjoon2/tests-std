@@ -190,7 +190,7 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 | S2-N6 | `decode_type(<타입 파일의 트리>, &<rpm이 든 표>) == Some(demo_fan_v1())`, 진단 없음. std 팩과 데모 팩의 조각에서 `build`가 `registry_demo()`를 낸다(그룹 명령의 유도 포함). 제품 표만으로 복호하면 `unit`의 값들에 `unit-unknown`이다 |
 | S2-N7 | `decode_project`, `decode_manifest(.., Some("demo"))`, `decode_dut_layer`와 `resolve_profile`, `decode_sim_model`이 2절의 파일에서 7절의 값을 낸다(단위 표는 `rpm`을 가진다) |
 | S2-N8 | `load_registry`가 `product_place()`와 `demo_project()`에서 std 팩과 `demo`의 조각을 낸다: 자리 `Project`, 폴더 `demo`, `ManifestPart`(드라이버 없음, 코드 없음), 상태 `NotEnabled`, 다이제스트 `digest_demo_pack()`, 고정 `Fits`, `type_pins` `[(demo.fan, 1)]`, 그룹 파일 하나(`demo.spin_up@1`, 글은 `TEXT_DEMO_SPIN_UP`), `not_read` `[User]`. 그 레지스트리의 내용 다이제스트가 `digest_demo_registry()`다 |
-| S2-N9a, S2-N9b | `demo_fan`과 `demo_fan_limit`의 결합, 정적 검사, 계획: 팩 단위의 양이 팩 차원의 인자에 묶이고, `demo_fan`은 진단 없이 지나고(3.7절), 3500 rpm은 `limit.fan_speed.max`로 거부된다 |
+| S2-N9a, S2-N9b | `demo_fan`과 `demo_fan_limit`의 결합, 정적 검사, 계획: 팩 단위의 양이 팩 차원의 인자에 묶이고, `demo_fan`은 경고 하나(16행 `never`의 `stimulus-unconfirmed`, 3.7절, 꾸러미 S2-C 결정 29절의 3)만 받고 돌 수 있으며, 3500 rpm은 `limit.fan_speed.max`로 거부된다. 닫혔다: S2-N9a가 결합을, S2-N9b가 정적 검사를 `plan_demo_fan()`, `plan_demo_fan_limit()`과 견준다(`hbs_plan.md` 13.4절, 13.5절) |
 | S2-N10 | 데모 쌍둥이의 표(`hbs_sim.md` 13절에 더한다): 돌리기, 읽기(돌 때 `target`, 멈추면 `0 rpm`), 모델의 경보가 정확히 200 ms에, 6000 rpm의 정격 거부(쌍둥이의 거부이지 가드의 것이 아니다) |
 | S2-N14 | `demo_fan`의 계획이 `World` 위에서 프로세스 없이 돌고 행 j1의 사건과 같다(ACC-2.6의 프로세스 없는 부분) |
 | S2-N16b | 데모 프로젝트에서 실제 `hbs-sim.exe`로 `hbs run`, 기록과 대화록이 행 j1, j2의 기준과 같다. `demo_fan_limit`는 자식을 띄우지 않고 종료 코드 2(ACC-2.6) |
@@ -216,4 +216,4 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 | 7 | 라이선스는 `MIT`, 프로필의 레일은 12 V(11~13 V, 2 A), 파일 준비의 전류 제한은 1 A다 | 지은 값이다. 설계 14장의 `acme.relay8`과 같은 라이선스 철자 |
 | 8 | `demo.txt`는 `registry.txt`의 블록 꼴이고, 해시한 글이 없는 블록이 파일의 다이제스트다 | 계획 1.2절: 파일마다 한 줄과, 팩과 레지스트리의 다이제스트를 해시한 글과 함께(부록 B D-6) |
 | 9 | `demo_fan`의 파일 준비가 `main`을 켜고 정리가 끈다 | 부록 B D-5.1은 프로필에 std 역할을 두었고 테스트에는 적지 않았다. 실행이 두 역할을 열어야 `safe_order`(`cooler`, `main`)가 끝 안전화에서 보인다 |
-| 10 | `demo_fan`의 첫 테스트는 속도를 `expect cooler.speed in 1100 rpm .. 1300 rpm for 200 ms`로 본다. 이 시나리오는 진단 없이 정적 검사를 지난다(3.7절) | 부록 B D-5.1: "a window that expects `cooler.speed` in a range". `for`가 없으면 그 줄은 계약 25의 경고 `needs-hold`를 받는다(설계 6.9절, 부록 A 1.2절). 바깥 팩의 증명 시나리오가 제품이 약하다고 경고하는 꼴에 기대지 않게 했다. `suite`의 같은 꼴(`hbs_record.md` 16.2절)과 같은 길이다. 꾸러미 S2-C2 검토 F30 |
+| 10 | `demo_fan`의 첫 테스트는 속도를 `expect cooler.speed in 1100 rpm .. 1300 rpm for 200 ms`로 본다. 이 시나리오가 정적 검사에서 받는 진단은 16행 `never`의 경고 `stimulus-unconfirmed` 하나다(3.7절, 꾸러미 S2-C 결정 29절의 3) | 부록 B D-5.1: "a window that expects `cooler.speed` in a range". `for`가 없으면 그 줄은 계약 25의 경고 `needs-hold`를 받는다(설계 6.9절, 부록 A 1.2절). 바깥 팩의 증명 시나리오가 제품이 약하다고 경고하는 꼴에 기대지 않게 했다. `suite`의 같은 꼴(`hbs_record.md` 16.2절)과 같은 길이다. 꾸러미 S2-C2 검토 F30 |

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{CommandId, DeviceType, Registry};
-use hbs_schema::{Diagnostic, DiagnosticData, Name, ScopeSeg, Spanned, StepRef, ValueType};
+use hbs_schema::{Diagnostic, DiagnosticData, Name, Nanos, ScopeSeg, Spanned, StepRef, ValueType};
 use hbs_script::{Judge, Node, NodeKind, Operand, ValueExpr};
 use hbs_text::{ByteRange, LineId};
 
@@ -20,9 +20,13 @@ use crate::expand::Space;
 use crate::input::{Listed, PlanInput, SourceFile};
 use crate::kind::{Findings, PlanKind};
 use crate::limits::{MAX_EACH_VALUES, MAX_LOOP_DEPTH, MAX_REPEAT};
-use crate::node::{PlanNode, PlanNodeKind, PlanSlot, PlanStep, PlanValue, SlotId, SlotKind};
+use crate::message;
+use crate::node::{
+    ObservedSource, PlanNode, PlanNodeKind, PlanSlot, PlanStep, PlanValue, SlotId, SlotKind,
+};
 use crate::plan::SourceMap;
-use crate::roles::RoleSlot;
+use crate::roles::{RoleSlot, SafeVerb};
+use crate::sequence::{LineWalk, Owner};
 use crate::value::{self, Known, Located};
 
 /// One file of the input: its source, its index in the plan's files, and its line numbers.
@@ -137,6 +141,9 @@ pub(crate) struct Ctx {
     /// Every finding goes to this range: the lines are not of a document (a type's
     /// `safe.confirm`).
     pub(crate) at: Option<ByteRange>,
+    /// The test's `duts` line: how many profiles it names and its line number in the test
+    /// file, for the words of `dut-value-missing`. `None` outside a test with a `duts` line.
+    pub(crate) duts: Option<(usize, u32)>,
 }
 
 impl Ctx {
@@ -165,6 +172,10 @@ pub(crate) struct BoundRole<'a> {
     pub(crate) kind: &'a DeviceType,
     /// The groups the DUT role needs. `None` without a profile: every group is offered.
     pub(crate) needs: Option<&'a [Name]>,
+    /// The safe position the profile's role names (`safe = "<word>"`).
+    pub(crate) position: Option<&'a Name>,
+    /// The verb safing sends for the role.
+    pub(crate) safe: SafeVerb<'a>,
 }
 
 impl BoundRole<'_> {
@@ -204,6 +215,26 @@ pub(crate) struct Binder<'a> {
     /// The findings each group's expansions gave, so that a second expansion does not repeat
     /// them.
     pub(crate) emitted: Vec<(GroupKey, Vec<(usize, Diagnostic)>)>,
+    /// What the lines walked so far hold (the checks in line order, 4.13).
+    pub(crate) seq: LineWalk,
+    /// The group expansions made so far: the number of the next one.
+    pub(crate) expansions: usize,
+    /// The lines a `left-held` was given for: a group line left held by two tests is one
+    /// finding of the group's file.
+    pub(crate) left_reported: Vec<(usize, ByteRange)>,
+    /// The polled level observers of each role among the `watch` lines of the test being
+    /// bound (section 3.5).
+    pub(crate) watch_polls: Vec<(Name, u64)>,
+    /// For the test being bound, the most polled level observers of each role that one line's
+    /// windows (or one `wait until`) hold: what a `watch` of that role is sampled beside.
+    pub(crate) line_polls: Vec<(Name, u64)>,
+    /// The `needs-hold` findings of the windows being bound, by their mark, with the role and
+    /// declared period of the level and the source as written: their words name the effective
+    /// period, known once every window of the line is bound.
+    pub(crate) holds: Vec<(usize, Name, Nanos, String)>,
+    /// The member and the argument whose value is being bound, as `type.member` and the
+    /// argument's name: for the words of `unit-missing`.
+    pub(crate) arg_place: Option<(String, Name)>,
 }
 
 impl<'a> Binder<'a> {
@@ -236,13 +267,55 @@ impl<'a> Binder<'a> {
             mismatched: vec![false; count],
             definitions: Vec::new(),
             emitted: Vec::new(),
+            seq: LineWalk::new(Owner::File),
+            expansions: 0,
+            left_reported: Vec::new(),
+            watch_polls: Vec::new(),
+            line_polls: Vec::new(),
+            holds: Vec::new(),
+            arg_place: None,
         }
     }
 
-    /// A finding of the lines of `ctx` on `range`.
+    /// A finding of the lines of `ctx` on `range`. A kind whose words name what the range
+    /// holds (`unit-unknown`, `path-needs-raw`, `needs-window`) gets them from the document.
     pub(crate) fn report(&mut self, ctx: &Ctx, kind: PlanKind, range: ByteRange) {
-        self.findings
-            .report(ctx.file, kind, ctx.at.unwrap_or(range));
+        let written = match ctx.at {
+            None => self.written(ctx.file, range),
+            Some(_) => None,
+        };
+        let message = written.and_then(|text| match kind {
+            PlanKind::UnitUnknown => Some(message::unit_unknown(text, self.registry.units())),
+            PlanKind::PathNeedsRaw => Some(message::path_needs_raw(text)),
+            PlanKind::NeedsWindow => Some(message::needs_window(text)),
+            _ => None,
+        });
+        let at = ctx.at.unwrap_or(range);
+        match message {
+            Some(message) => {
+                self.findings
+                    .report_message(ctx.file, kind, at, DiagnosticData::None, message);
+            }
+            None => self.findings.report(ctx.file, kind, at),
+        }
+    }
+
+    /// The text at `range` of input file `file`, as written.
+    pub(crate) fn written(&self, file: usize, range: ByteRange) -> Option<&'a str> {
+        let unit = self.units.get(file)?;
+        let document: &'a hbs_text::TextDocument = unit.source.document;
+        document.text(range)
+    }
+
+    /// `left-held` on each line `owner` still holds, once per line (4.13.1).
+    pub(crate) fn report_left(&mut self, owner: Owner) {
+        for (file, range) in self.seq.left(owner) {
+            if self.left_reported.contains(&(file, range)) {
+                continue;
+            }
+            self.left_reported.push((file, range));
+            self.findings.report(file, PlanKind::LeftHeld, range);
+        }
     }
 
     /// A finding of the lines of `ctx` on `range`, with `data`.
@@ -394,6 +467,8 @@ impl<'a> Binder<'a> {
                 name: slot.name,
                 kind,
                 needs: slot.needs,
+                position: slot.position,
+                safe: slot.safe,
             }),
             None => RoleRef::Unbound,
         }
@@ -419,7 +494,10 @@ impl<'a> Binder<'a> {
             NodeKind::Start(start) => self.start(ctx, node, start),
             NodeKind::Within(within) => {
                 let window =
-                    self.window(ctx, node, within, crate::node::WindowAnchor::Block, false)?;
+                    self.window(ctx, node, within, crate::node::WindowAnchor::Block, false);
+                let mut windows: Vec<crate::node::PlanWindow> = window.into_iter().collect();
+                self.estimate(ctx, &mut windows, None);
+                let window = windows.pop()?;
                 self.node(ctx, node, PlanNodeKind::Window(window))
             }
             NodeKind::Wait(written) => {
@@ -436,7 +514,8 @@ impl<'a> Binder<'a> {
                 let observation =
                     self.observation(ctx, condition, node.range, crate::observe::Site::WaitUntil);
                 let timeout = self.duration(ctx, timeout);
-                let (observation, timeout) = (observation?, timeout?);
+                let (mut observation, timeout) = (observation?, timeout?);
+                self.sampled_alone(&mut observation.source);
                 self.node(
                     ctx,
                     node,
@@ -456,11 +535,11 @@ impl<'a> Binder<'a> {
             }
             NodeKind::Let { name, source } => self.let_line(ctx, node, name, source),
             NodeKind::Stop(handle) => {
-                let slot = self.handle(ctx, handle)?;
+                let slot = self.handle(ctx, handle, true)?;
                 self.node(ctx, node, PlanNodeKind::Stop { slot })
             }
             NodeKind::Attach(handle) => {
-                let slot = self.handle(ctx, handle)?;
+                let slot = self.handle(ctx, handle, false)?;
                 self.node(ctx, node, PlanNodeKind::Attach { slot })
             }
             NodeKind::Repeat(count) => self.repeat(ctx, node, count),
@@ -720,8 +799,9 @@ impl<'a> Binder<'a> {
     }
 
     /// The slot of the handle a `stop` or `attach` line names: a `start … as NAME` before it in
-    /// scope, else `stop-without-start` on the name.
-    fn handle(&mut self, ctx: &Ctx, handle: &Spanned<Name>) -> Option<SlotId> {
+    /// scope, else `stop-without-start` on the name (4.13.1). A `stop` needs the handle held
+    /// (not stopped yet, in line order) and lets it go; an `attach` also takes a stopped one.
+    fn handle(&mut self, ctx: &Ctx, handle: &Spanned<Name>, stopping: bool) -> Option<SlotId> {
         let found = match self.lookup(ctx, &handle.value) {
             Some(Named::Slot {
                 id,
@@ -730,9 +810,48 @@ impl<'a> Binder<'a> {
             }) => Some(*id),
             _ => None,
         };
-        if found.is_none() {
-            self.report(ctx, PlanKind::StopWithoutStart, handle.range);
+        let found = found.filter(|slot| !stopping || self.seq.held(*slot));
+        match found {
+            Some(slot) => {
+                if stopping {
+                    self.seq.stop(slot);
+                }
+            }
+            None => self.report(ctx, PlanKind::StopWithoutStart, handle.range),
         }
         found
+    }
+
+    /// The effective period of a level read by one line alone (`wait until`): its declared
+    /// period times the one reader and the test's polled `watch` lines of the role (3.5).
+    fn sampled_alone(&mut self, source: &mut ObservedSource) {
+        let ObservedSource::Reading(reading) = source else {
+            return;
+        };
+        let Some(poll) = reading.poll_period else {
+            return;
+        };
+        let role = reading.role.clone();
+        self.note_line(&[(role.clone(), 1)]);
+        let count = 1 + self.watch_count(&role);
+        reading.effective_period = Some(Nanos(poll.0.saturating_mul(count)));
+    }
+
+    /// The polled `watch` lines of the test being bound that read role `role`.
+    pub(crate) fn watch_count(&self, role: &Name) -> u64 {
+        self.watch_polls
+            .iter()
+            .find(|(name, _)| name == role)
+            .map_or(0, |(_, count)| *count)
+    }
+
+    /// One line's polled level observers, by role: the most of each role in the test so far.
+    pub(crate) fn note_line(&mut self, counts: &[(Name, u64)]) {
+        for (role, count) in counts {
+            match self.line_polls.iter_mut().find(|(name, _)| name == role) {
+                Some((_, most)) => *most = (*most).max(*count),
+                None => self.line_polls.push((role.clone(), *count)),
+            }
+        }
     }
 }

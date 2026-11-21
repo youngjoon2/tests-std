@@ -1,7 +1,7 @@
 //! `build` and `build_run` on the stage-2 scenarios (annex A 4.6 item 1): the plan of each
 //! scenario is its plan fixture and renders to its `.plan` text, from the parsed scripts and
-//! from the hand-built ones, without what the static checks of S2-N9b add (the warnings
-//! `left-held` and `stimulus-unconfirmed`, the estimate `effective_period`).
+//! from the hand-built ones. Since S2-N9b the comparison is whole: the static checks' warnings
+//! (`left-held`, `stimulus-unconfirmed`) and the estimate `effective_period` included.
 
 use hbs_bench::fixtures::{dut_ecu_a, dut_ecu_b};
 use hbs_plan::fixtures::{
@@ -23,7 +23,7 @@ use hbs_script::fixtures::{
     script_suite,
 };
 
-use super::support::{Bound, Declarations, FileOf, spin_up_id, text_without_checks};
+use super::support::{Declarations, FileOf, spin_up_id};
 
 /// How a scenario's scripts are made.
 #[derive(Clone, Copy, Debug)]
@@ -183,50 +183,55 @@ fn scenarios(scripts: Scripts) -> Vec<(&'static str, Plan, Plan, &'static str)> 
 #[test]
 fn every_scenario_binds_to_its_plan_fixture_from_the_parsed_scripts() {
     for (id, plan, fixture, _) in scenarios(Scripts::Parsed) {
-        assert_eq!(Bound::of(&plan), Bound::of(&fixture), "{id}");
+        assert_eq!(plan, fixture, "{id}");
     }
 }
 
 #[test]
 fn every_scenario_binds_to_its_plan_fixture_from_the_hand_built_scripts() {
     for (id, plan, fixture, _) in scenarios(Scripts::HandBuilt) {
-        assert_eq!(Bound::of(&plan), Bound::of(&fixture), "{id}");
+        assert_eq!(plan, fixture, "{id}");
     }
 }
 
 #[test]
 fn every_scenario_renders_to_its_plan_text() {
     for (id, plan, _, text) in scenarios(Scripts::Parsed) {
-        assert_eq!(render(&plan), text_without_checks(text), "{id}");
+        assert_eq!(render(&plan), text, "{id}");
     }
 }
 
+/// The static checks' parts of the fixtures are what the checks give: each scenario's warnings
+/// and its estimates are there, and only the ones the plan fixtures list (12.2).
+/// Catches: a check that adds a warning to a scenario, an estimate left out (`None`).
 #[test]
-fn the_parts_left_to_the_static_checks_are_the_two_warnings_and_the_estimate() {
-    // The comparison above leaves out only what S2-N9b gives: the plans agree in everything
-    // else, and the fixtures differ from the built plans in those parts alone.
-    for (id, plan, fixture, text) in scenarios(Scripts::Parsed) {
-        let checks: Vec<&str> = fixture
+fn the_parts_of_the_static_checks_are_the_warnings_and_estimates_of_the_fixtures() {
+    let mut warned: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (id, plan, _, text) in scenarios(Scripts::Parsed) {
+        let kinds: Vec<&str> = plan
             .diagnostics()
             .iter()
             .map(|diagnostic| diagnostic.kind.0)
-            .filter(|kind| super::support::CHECKS.contains(kind))
+            .filter(|kind| ["left-held", "stimulus-unconfirmed"].contains(kind))
             .collect();
-        let built: Vec<&str> = plan
-            .diagnostics()
-            .iter()
-            .map(|diagnostic| diagnostic.kind.0)
-            .filter(|kind| super::support::CHECKS.contains(kind))
-            .collect();
-        assert!(built.is_empty(), "{id}: {built:?}");
-        let estimates = text.matches(" effective ").count();
-        assert_eq!(render(&plan).matches(" effective ").count(), 0, "{id}");
-        let fixture_text = render(&fixture);
-        assert_eq!(fixture_text, text, "{id}: the fixture renders to its file");
+        warned.push((id, kinds));
         assert_eq!(
-            text_without_checks(text).lines().count() + checks.len(),
-            text.lines().count(),
-            "{id}: {estimates} estimates"
+            render(&plan).matches(" effective ").count(),
+            text.matches(" effective ").count(),
+            "{id}"
         );
     }
+    let expected: Vec<(&str, Vec<&str>)> = vec![
+        ("s1_boot", vec![]),
+        ("s2_flash", vec![]),
+        ("s3_cycle", vec![]),
+        ("suite", vec!["left-held", "stimulus-unconfirmed"]),
+        ("stream_faults", vec!["stimulus-unconfirmed"]),
+        ("demo_fan_limit", vec![]),
+        ("pair", vec![]),
+        ("ex_boot_ecu_a", vec![]),
+        ("ex_boot_ecu_b", vec![]),
+        ("demo_fan", vec!["stimulus-unconfirmed"]),
+    ];
+    assert_eq!(warned, expected);
 }

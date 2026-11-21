@@ -270,7 +270,7 @@ impl PlanRole {
     pub fn reach(&self) -> Option<&PlanSafe> {
         match &self.safe {
             RoleSafe::Reach(safe) => Some(safe),
-            RoleSafe::Nothing | RoleSafe::NoneDeclared => None,
+            RoleSafe::Nothing | RoleSafe::NoneDeclared | RoleSafe::NotKnown => None,
         }
     }
 }
@@ -288,6 +288,10 @@ pub enum RoleSafe {
     Nothing,
     /// The type declares `safe = "none"`.
     NoneDeclared,
+    /// Not known: the type's roles choose their position, the type has no default, and the
+    /// plan was built without a profile (plan OD-70 (a), S2-C decisions 35 item 3). The role
+    /// is in the plan with its type; what safing does for it is the profile's.
+    NotKnown,
 }
 
 /// The safe state lowered for one role: the verb that reaches it, that verb's effect class for

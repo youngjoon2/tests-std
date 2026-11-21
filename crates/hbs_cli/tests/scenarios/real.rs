@@ -78,14 +78,19 @@ pub fn run_scenario(scenario: &Scenario, simulator: Simulator<'_>) -> Ran {
 }
 
 /// The diagnostic lines `hbs_cli.md` 10 names for a scenario, each as its start and its end
-/// (the message between is the planner's and no contract), and its `hbs:` lines in full.
+/// (the message between is the planner's and no contract), and its `hbs:` lines in full. The
+/// warnings of the static checks of contract 25 are those of the scenario's stage-2 twin
+/// (`hbs_plan.md` 4.13.4, `plan_<id>_s2()`): `needs-hold` at the node range of the `expect` in
+/// a window without `for`, `energize-unset` at `main.on` with no `main.set` before it.
 fn expected_stderr(id: &str, test: &Path) -> (Vec<(String, &'static str)>, Vec<String>) {
     let at =
         |line: u32, column: u32, kind: &str| format!("{}:{line}:{column} {kind} ", test.display());
     let window = |line: u32| (at(line, 7, "warning[window-from-send]"), "");
+    let hold = |line: u32| (at(line, 7, "warning[needs-hold]"), "");
     match id {
-        "pass" | "fail_current" => (vec![window(10)], vec![]),
-        "fail_teardown" => (vec![window(8), window(19)], vec![]),
+        "pass" | "fail_current" => (vec![hold(9), window(10)], vec![]),
+        "fail_teardown" => (vec![window(8), hold(18), window(19)], vec![]),
+        "foreign_setpoint" => (vec![(at(4, 3, "warning[energize-unset]"), "")], vec![]),
         "limit_static" => (
             vec![(
                 at(5, 22, "error[limit-exceeded]"),
@@ -98,7 +103,7 @@ fn expected_stderr(id: &str, test: &Path) -> (Vec<(String, &'static str)>, Vec<S
             vec!["hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다".to_owned()],
         ),
         "sim_lost" => (
-            vec![window(10)],
+            vec![hold(9), window(10)],
             vec!["hbs: 시뮬레이터와의 연결을 잃었다: 출력이 닫혔다".to_owned()],
         ),
         _ => (vec![], vec![]),

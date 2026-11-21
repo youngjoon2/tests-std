@@ -2,11 +2,13 @@
 //! stage-2 scenarios against their plan fixtures and plan texts, the expansion of groups and
 //! its map, values, the class rules of design 6.6, `duts` and `needs`, runs of several files,
 //! the import closure, completion against `fixtures::completion_cases()`, the flag of an
-//! unconfirmed stimulus, and properties of `build` on generated files of the full grammar.
+//! unconfirmed stimulus, and properties of `build` on generated files of the full grammar. And
+//! the static checks of S2-N9b beyond the check cases (`checks`).
 //!
 //! A module of `scenarios`, so that the crate keeps its one integration test target and the
 //! module lines of `tests/hbs_plan.rs` stay as the contract rows left them.
 
+mod checks;
 mod classes;
 mod closure;
 mod completion;

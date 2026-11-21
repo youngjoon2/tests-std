@@ -1,5 +1,6 @@
 //! `build` on the scenario test files (section 11): the plan of each scenario is its hand-made
-//! fixture, from the parsed script and from the hand-built one; the same input gives the same
+//! fixture (the stage-2 twin where the static checks of contract 25 change it, 4.13.4), from
+//! the parsed script and from the hand-built one; the same input gives the same
 //! plan; `limit_static` is refused with its note on `20V`; two majors of `supply` make the
 //! `uses` line ambiguous; a profile without `feeds` leaves the limits of `set` and the
 //! precondition of `on` unbound. The binding of contract 25 on the stage-2 scenarios and the
@@ -11,7 +12,7 @@ use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_board_a, dut_no_feeds};
 use hbs_catalog::Registry;
 use hbs_catalog::fixtures::{registry_std, registry_two_majors};
-use hbs_plan::fixtures::{plan_limit_static, plan_pass};
+use hbs_plan::fixtures::{plan_limit_static, plan_pass, plan_pass_s2};
 use hbs_plan::{
     DutInput, Invoke, Plan, PlanInput, PlanKind, PlanNodeKind, SourceFile, WindowEntry, build,
 };
@@ -51,7 +52,7 @@ fn every_scenario_builds_its_plan_fixture_from_the_parsed_script() {
         let document = (scenario.document)();
         let script = parse(&document);
         let plan = built(&document, &script, &scenario, &registry, &(scenario.dut)());
-        assert_eq!(plan, (scenario.plan)(), "{}", scenario.id);
+        assert_eq!(plan, (scenario.built)(), "{}", scenario.id);
     }
 }
 
@@ -67,7 +68,7 @@ fn the_hand_built_script_of_each_scenario_gives_the_same_plan() {
             &registry,
             &(scenario.dut)(),
         );
-        assert_eq!(plan, (scenario.plan)(), "{}", scenario.id);
+        assert_eq!(plan, (scenario.built)(), "{}", scenario.id);
     }
 }
 
@@ -211,6 +212,12 @@ fn a_profile_without_feeds_leaves_the_limits_of_set_and_the_precondition_of_on_u
         // `on` reads `setpoint` first: its fields `voltage` and `limit`.
         unbound(7, "main.on"),
         unbound(7, "main.on"),
+        // S2-N9b: the level held against a range in the window without `for` (4.13.4).
+        binding(
+            PlanKind::NeedsHold,
+            Severity::Warning,
+            token(&document, 9, "expect main.current in 0.1 A .. 0.5 A"),
+        ),
         binding(
             PlanKind::WindowFromSend,
             Severity::Warning,
@@ -293,7 +300,7 @@ fn steps_number_the_lines_of_the_snapshot_and_sources_keep_its_line_ids() {
         .collect();
     assert_eq!(places(&plan), expected);
     let warnings: Vec<ByteRange> = plan.diagnostics().iter().map(|found| found.range).collect();
-    let fixture: Vec<ByteRange> = plan_pass()
+    let fixture: Vec<ByteRange> = plan_pass_s2()
         .diagnostics()
         .iter()
         .map(|found| moved(found.range))

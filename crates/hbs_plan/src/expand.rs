@@ -18,6 +18,7 @@ use crate::input::{ImportTarget, Listed};
 use crate::kind::PlanKind;
 use crate::limits::MAX_PLAN_NODES;
 use crate::node::{CallOrigin, PlanCall, PlanNode, PlanNodeKind, PlanValue, WindowAnchor};
+use crate::sequence::Owner;
 use crate::value::Known;
 
 /// The groups a file sees: its own and those of the files its `import` lines name (design 6.8:
@@ -474,11 +475,18 @@ impl<'a> Binder<'a> {
             frame: mark,
             counter,
             at: None,
+            duts: ctx.duts,
         };
         for (name, named) in names {
             self.declare(&name, named);
         }
         let found_mark = self.findings.mark();
+        // The handles the group starts are the expansion's: it must stop them (design 6.7).
+        // The state pairs it takes are its caller's scope's.
+        self.expansions = self.expansions.saturating_add(1);
+        let expansion = Owner::Group(self.expansions);
+        let starter = self.seq.starter;
+        self.seq.starter = expansion;
         let body: Vec<&'a Node> = target
             .group
             .node
@@ -490,6 +498,8 @@ impl<'a> Binder<'a> {
             .into_iter()
             .filter_map(|child| self.line(&inner, child))
             .collect();
+        self.report_left(expansion);
+        self.seq.starter = starter;
         self.names.truncate(mark);
         if let Some(used) = self.used.get_mut(target.group.file) {
             *used = true;
@@ -504,7 +514,7 @@ impl<'a> Binder<'a> {
         let unconfirmed = nodes
             .iter()
             .any(|expanded| self.holds_unconfirmed(expanded));
-        let windows = self.windows_under(ctx, node, WindowAnchor::Call, unconfirmed);
+        let windows = self.windows_under(ctx, node, WindowAnchor::Call, unconfirmed, None);
         let (step, source) = self.place(ctx.file, node, &inner_path)?;
         Some(PlanNode {
             step,
@@ -588,6 +598,8 @@ impl<'a> Binder<'a> {
                         name: slot.name,
                         kind,
                         needs: slot.needs,
+                        position: slot.position,
+                        safe: slot.safe,
                     },
                     verb,
                 )
@@ -669,7 +681,10 @@ impl<'a> Binder<'a> {
                 }
                 continue;
             }
-            let Some(bound) = self.value(ctx, &argument.value, &param.value_type) else {
+            self.arg_place = Some((call.name.value.as_str().to_owned(), name.clone()));
+            let bound = self.value(ctx, &argument.value, &param.value_type);
+            self.arg_place = None;
+            let Some(bound) = bound else {
                 complete = false;
                 continue;
             };

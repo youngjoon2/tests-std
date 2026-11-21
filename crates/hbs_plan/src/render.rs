@@ -123,6 +123,7 @@ impl Writer<'_> {
             }
             RoleSafe::Nothing => text.push_str(" sends nothing"),
             RoleSafe::NoneDeclared => text.push_str(" safe none"),
+            RoleSafe::NotKnown => text.push_str(" safe unknown"),
         }
         text
     }
