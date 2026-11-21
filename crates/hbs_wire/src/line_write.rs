@@ -968,6 +968,11 @@ impl Writer<'_> {
             if line.op != ResourceOp::Attach {
                 return Err(excluded("path", "with the op attach"));
             }
+            // A member marked `?` is never written empty in place of nothing: the reader
+            // refuses `"path":""` (`hbs_wire.md` 8 "없음은 없다").
+            if path.is_empty() {
+                return Err(unencodable("path: an empty text in place of none"));
+            }
             out.string("path", path);
         }
         if let Some(items) = line.items {

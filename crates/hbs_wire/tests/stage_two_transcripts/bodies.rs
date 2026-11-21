@@ -404,11 +404,53 @@ fn demo_units() -> UnitTable {
     .0
 }
 
+/// A quantity of a `ratings` element as the file spells it: its number text and its symbol.
+type PlainQuantity = (String, String);
+
+/// The ratings of one `ratings` content as the file spells them, read as plain JSON and not by
+/// the codec under test: `(kind, min, max)` of each element of `items`, in file order.
+fn plain_ratings(
+    context: &str,
+    ratings: &serde_json::Value,
+) -> Vec<(String, Option<PlainQuantity>, PlainQuantity)> {
+    let text = |value: &serde_json::Value, key: &str| match value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+    {
+        Some(text) => text.to_owned(),
+        None => panic!("{context}: no text {key} in {value}"),
+    };
+    let quantity = |value: &serde_json::Value| (text(value, "value"), text(value, "unit"));
+    let Some(items) = ratings.get("items") else {
+        return Vec::new();
+    };
+    let Some(items) = items.as_array() else {
+        panic!("{context}: items is no array: {items}");
+    };
+    items
+        .iter()
+        .map(|item| {
+            let Some(max) = item.get("max") else {
+                panic!("{context}: no max in {item}");
+            };
+            (
+                text(item, "kind"),
+                item.get("min").map(quantity),
+                quantity(max),
+            )
+        })
+        .collect()
+}
+
 /// The ratings of every open reply of every session and variant line, read with the unit
-/// table of its run; the variant with members `ratings_from_wire` does not know names them by
-/// their path from `ratings` (line 5: `items.0.quality`, `source`).
-/// Catches: a rating dropped or read in another unit, a pack unit read with the product table,
-/// unknown members of the content dropped or reported with another path.
+/// table of its run, are the elements the file spells, one for one and in file order, each
+/// quantity in the unit the table gives its symbol; the variant with members
+/// `ratings_from_wire` does not know names them by their path from `ratings` (line 5:
+/// `items.0.quality`, `source`).
+/// Catches: a rating dropped, added or read in another order, a kind, a number or a symbol read
+/// as another, `min` and `max` swapped, a missing `min` read as one, a quantity in a unit other
+/// than the table's for its symbol, a pack unit read with the product table, unknown members of
+/// the content dropped or reported with another path.
 #[test]
 fn the_ratings_of_every_open_reply_are_read_with_the_unit_table_of_the_run() {
     let mut read = 0;
@@ -432,7 +474,7 @@ fn the_ratings_of_every_open_reply_are_read_with_the_unit_table_of_the_run() {
                     if last == "device.open" && body.get("result").is_some() =>
                 {
                     let opened: Received<DeviceOpened> = decoded(&file, line.number, "result");
-                    for endpoint in &opened.value.endpoints {
+                    for (index, endpoint) in opened.value.endpoints.iter().enumerate() {
                         let ratings = match ratings_from_wire(&endpoint.ratings, &units) {
                             Ok(ratings) => ratings,
                             Err(error) => panic!("{}: {error:?}", line.context),
@@ -443,6 +485,29 @@ fn the_ratings_of_every_open_reply_are_read_with_the_unit_table_of_the_run() {
                             &[]
                         };
                         assert_eq!(ratings.unknown_fields, expected, "{}", line.context);
+                        let plain = &body["result"]["endpoints"][index]["ratings"];
+                        let spelled = |quantity: &hbs_schema::Quantity| {
+                            assert_eq!(
+                                units.lookup(&quantity.unit.symbol),
+                                Some(&quantity.unit),
+                                "{}: the table's unit of {}",
+                                line.context,
+                                quantity.unit.symbol
+                            );
+                            (quantity.value.to_string(), quantity.unit.symbol.clone())
+                        };
+                        let got: Vec<_> = ratings
+                            .value
+                            .iter()
+                            .map(|rating| {
+                                (
+                                    rating.kind.as_str().to_owned(),
+                                    rating.min.as_ref().map(spelled),
+                                    spelled(&rating.max),
+                                )
+                            })
+                            .collect();
+                        assert_eq!(got, plain_ratings(&line.context, plain), "{}", line.context);
                         read += ratings.value.len();
                     }
                 }

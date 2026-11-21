@@ -297,6 +297,57 @@ fn a_member_contract_29c_added_is_written_in_its_place_and_read_back() {
     }
 }
 
+/// A place of the header's pack list that was not read is `{place, state}` whose state is
+/// `not_read` and nothing else (`hbs_record.md` 4.2, 4.3; `hbs_wire.md` 16 row 51). The writer
+/// always writes `not_read`, so only bytes written by hand show the reader's check.
+/// Catches: a place with another state read as a place that was not read (the state dropped), a
+/// place without its state read, a place outside the table read.
+#[test]
+fn a_place_that_was_not_read_has_the_state_not_read_only() {
+    let header = pass_line(1);
+    assert_eq!(header.matches("\"flags\":[]").count(), 1, "{header}");
+    let with = |items: &str| {
+        header.replacen(
+            "\"flags\":[]",
+            &format!("\"flags\":[],\"packs\":[{items}]"),
+            1,
+        )
+    };
+    let read = match decode_line(
+        &with(r#"{"place":"project","state":"not_read"}"#),
+        &UnitTable::product(),
+    ) {
+        Ok(received) => received.value,
+        Err(error) => panic!("{error:?}"),
+    };
+    assert!(
+        matches!(&read.body, EventBody::Header(line) if line.packs == [PackItem::NotRead { place: PackPlace::Project }]),
+        "{read:?}"
+    );
+    for (items, error) in [
+        (
+            r#"{"place":"user","state":"loaded"}"#,
+            WireError::WrongType { field: "state" },
+        ),
+        (
+            r#"{"place":"user","state":"Not_read"}"#,
+            WireError::WrongType { field: "state" },
+        ),
+        (r#"{"place":"user"}"#, WireError::Missing { field: "state" }),
+        (
+            r#"{"place":"elsewhere","state":"not_read"}"#,
+            WireError::WrongType { field: "place" },
+        ),
+    ] {
+        let line = with(items);
+        assert_eq!(
+            decode_line(&line, &UnitTable::product()).err(),
+            Some(error),
+            "{line}"
+        );
+    }
+}
+
 /// What a line kind, scope, flow or outcome leaves out is not written and not read
 /// (`hbs_record.md` 4.2: `iter` only in an iteration, `reason` only when skipped, `until` and
 /// `late` not together; `hbs_wire.md` 22).
@@ -510,10 +561,11 @@ fn a_line_kind_contract_29c_added_is_written_and_read_back() {
 }
 
 /// What a new line kind leaves out is neither written nor read: `mark_seq` only with `done`,
-/// `reading` only with `start`, `path` only with `attach`, `items` not with `start`, `through`
-/// and `through_raw` not together, a watermark whose clock is no spelling of this version only
-/// as `through_raw` (`hbs_record.md` 4.2, 19.2; `hbs_wire.md` 22).
-/// Catches: a member its line cannot hold written or read, an unknown clock read as a label.
+/// `reading` only with `start`, `path` only with `attach` and never empty, `items` not with
+/// `start`, `through` and `through_raw` not together, a watermark whose clock is no spelling of
+/// this version only as `through_raw` (`hbs_record.md` 4.2, 19.2; `hbs_wire.md` 8, 22).
+/// Catches: a member its line cannot hold written or read, an empty `path` written (a line the
+/// store appends and cannot read back), an unknown clock read as a label.
 #[test]
 fn a_member_a_new_line_kind_leaves_out_is_neither_written_nor_read() {
     let at = step(
@@ -543,10 +595,24 @@ fn a_member_a_new_line_kind_leaves_out_is_neither_written_nor_read() {
             detail: None,
         })
     };
+    // An `attach` whose path is the empty text: read back, `"path":""` is a member written
+    // empty in place of nothing, which the reader refuses (`hbs_wire.md` 8 "없음은 없다").
+    let empty_path = EventBody::Resource(ResourceEvent {
+        step: None,
+        op: ResourceOp::Attach,
+        handle: name("cap"),
+        reading: None,
+        outcome: ResourceOutcome::Done,
+        engine_release: true,
+        path: Some(String::new()),
+        items: Some(6),
+        detail: None,
+    });
     for body in [
         mark,
         stop(Some((name("bus"), name("log"))), None),
         stop(None, Some("attachments/cap.jsonl".to_owned())),
+        empty_path,
     ] {
         let event = Event {
             n: 2,
@@ -592,6 +658,10 @@ fn a_member_a_new_line_kind_leaves_out_is_neither_written_nor_read() {
         (
             r#"{"k":"event","n":2,"stream":"x1","seq":1,"at":0,"clock":"virtual","items":[],"source":"simulated"}"#.to_owned(),
             "stream",
+        ),
+        (
+            r#"{"k":"resource","n":2,"op":"attach","handle":"cap","outcome":"done","release":"engine","path":"","items":6,"source":"simulated"}"#.to_owned(),
+            "path",
         ),
     ] {
         assert_eq!(

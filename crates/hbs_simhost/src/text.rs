@@ -98,11 +98,17 @@ pub fn bounded_detail(detail: String) -> String {
 }
 
 /// Why a received value does not fit its declared type.
+///
+/// [`ValueFault::UnitUnknown`] stands for a quantity whose symbol the session's unit table
+/// does not hold or holds in another dimension, and for a unit value (`as` `unit`) whose symbol
+/// the table does not hold (`hbs_wire.md` 4.1). A unit value has no dimension, and the fault
+/// does not say which of the two was declared, so the text names no dimension: it says what is
+/// true of both.
 pub fn value_fault(fault: &ValueFault) -> String {
     match fault {
         ValueFault::NotOfType { raw } => format!("{raw} is not of the declared type"),
         ValueFault::UnitUnknown { symbol } => {
-            format!("unit {symbol} is not a unit of the declared dimension")
+            format!("unit {symbol} is not one of the session's units for the declared type")
         }
         ValueFault::UnitMissing => "the quantity has no unit".to_owned(),
     }
@@ -206,8 +212,24 @@ mod tests {
     use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, QuantityError, Severity};
     use hbs_sim::SimError;
     use hbs_text::ByteRange;
+    use hbs_wire::device::ValueFault;
 
-    use super::{findings, sim_error};
+    use super::{findings, sim_error, value_fault};
+
+    /// An unknown symbol is a fault of a quantity and of a unit value alike, and a unit value
+    /// has no dimension (S2-C decisions 44 C3). The slip: a text that speaks of the declared
+    /// dimension, which a refused `Unit` argument does not have.
+    #[test]
+    fn an_unknown_unit_names_its_symbol_and_no_dimension() {
+        let text = value_fault(&ValueFault::UnitUnknown {
+            symbol: "rpm".to_owned(),
+        });
+        assert_eq!(
+            text,
+            "unit rpm is not one of the session's units for the declared type"
+        );
+        assert!(!text.contains("dimension"), "{text}");
+    }
 
     /// The errors contract 14 widened adds each say their own cause. The slip: a wildcard that
     /// writes them as their debug form, the text this file had before (S2-C1 review F3).

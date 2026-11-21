@@ -25,15 +25,19 @@ pub(crate) fn from_wire(
         if matches!(&items.kind, Kind::Array(elements) if elements.is_empty()) {
             return Err(WireError::WrongType { field: "items" });
         }
-        let mut read = |fields: &mut Fields<'_, '_>| rating(fields, units);
-        for rating in fields.each(items, "items", &mut read)? {
+        // A kind given twice is found where its second element is read, before the elements
+        // after it (`hbs_wire.md` 16 row 47): no later element's fault stands in its place.
+        let mut read = |fields: &mut Fields<'_, '_>| {
+            let rating = rating(fields, units)?;
             if ratings.iter().any(|known| known.kind == rating.kind) {
                 return Err(WireError::DuplicateKey {
                     key: rating.kind.as_str().to_owned(),
                 });
             }
             ratings.push(rating);
-        }
+            Ok(())
+        };
+        fields.each(items, "items", &mut read)?;
     }
     Ok(Received {
         value: ratings,

@@ -579,7 +579,7 @@ pub fn value_from_wire(
 ///
 /// The raw text of [`ValueFault::NotOfType`] is the argument's string written again with the
 /// standard escapes of this crate's writer, not with the escapes it was received with:
-/// `"1x"` and `"1x"` both give `"1x"`, the answer from before contract 29b kept the
+/// `"\u0031x"` and `"1x"` both give `"1x"`, the answer from before contract 29b kept the
 /// received text (W-1, `hbs_wire.md` 4). A value that is no JSON string is its JSON text as
 /// held.
 pub fn arg_from_wire(

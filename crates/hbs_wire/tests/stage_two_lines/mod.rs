@@ -258,17 +258,37 @@ fn a_unit_the_header_declares_is_read_without_a_registry_and_an_undeclared_one_k
     assert!(encode_line(&alone, &units).is_err());
 }
 
-/// In `variants.lines` (product table) the arguments and the refusal in `rpm` are values kept
-/// as written, in every place a quantity of those lines stands.
-/// Catches: a kept value in one place read as a word or refused.
+/// The variant line `n` of record part B's `variants.lines`, read by the codec with the
+/// product table (each variant line stands alone).
+fn variant(n: u64) -> Event {
+    let Some(text) = TEXT_VARIANTS_B.strip_prefix("hbs-lines 1 record\n") else {
+        panic!("variants.lines: format line");
+    };
+    let lines = record_lines("variants_b", text);
+    let Some(line) = usize::try_from(n).ok().and_then(|index| lines.get(index)) else {
+        panic!("variants.lines has no line n {n}");
+    };
+    let event = read(&format!("variants_b n {n}"), line, &UnitTable::product());
+    assert_eq!(event.n, n, "{line}");
+    event
+}
+
+/// In `variants.lines`, read by the codec with the product table, the arguments and the refusal
+/// in `rpm` are values kept as written, in every place a quantity of those lines stands; the
+/// values with `as` of the same file are known values. The expected values are written by hand
+/// here, not taken from the typed fixture.
+/// Catches: a reader that reads a kept value in one of those places (an argument, a refusal's
+/// bound or got) as a word, as a quantity of another unit or with another number, or refuses it,
+/// and one that keeps a value with `as` as written.
 #[test]
 fn the_pack_unit_quantities_of_the_variants_are_kept_as_written() {
-    let events = line_variants_b();
-    let EventBody::Action(argument) = &events[23].body else {
+    let argument = variant(23);
+    let EventBody::Action(argument) = &argument.body else {
         panic!("variant n 23 is an action");
     };
     assert_eq!(argument.args[0].1, LineValue::UnknownUnit(rpm(1200)));
-    let EventBody::Action(refused) = &events[24].body else {
+    let refused = variant(24);
+    let EventBody::Action(refused) = &refused.body else {
         panic!("variant n 24 is an action");
     };
     let hbs_record::ActionOutcome::Refused(hbs_record::RefusalError::LimitRefused(entries)) =
@@ -283,7 +303,8 @@ fn the_pack_unit_quantities_of_the_variants_are_kept_as_written() {
     assert_eq!(note.got, LineQuantity::UnknownUnit(rpm(3500)));
     assert_eq!(refused.args[0].1, LineValue::UnknownUnit(rpm(3500)));
     // The values with `as` of the same file are known values.
-    let EventBody::Action(text) = &events[19].body else {
+    let text = variant(19);
+    let EventBody::Action(text) = &text.body else {
         panic!("variant n 19 is an action");
     };
     assert_eq!(text.args[0].1, Value::Text("status".to_owned()).into());

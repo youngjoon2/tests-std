@@ -25,8 +25,9 @@ use hbs_schema::{
 use hbs_wire::device::{
     ArgValue, Body, Credit, DataValue, Direction, EVENT_ITEMS_MAX, Event, EventItem, Invoke,
     Invoked, Log, LogLevel, Mark, Marked, MessageClass, MessageKind, Method, Outcome, Subscribe,
-    Subscribed, Through, ValueFault, ValueKind, ValueOut, data_from_wire, data_to_wire,
-    ratings_from_wire, ratings_to_wire,
+    Subscribed, Through, ValueFault, ValueKind, ValueOut, arg_from_wire, data_from_wire,
+    data_to_wire, ratings_from_wire, ratings_to_wire, value_from_wire, value_out_to_wire,
+    value_to_wire,
 };
 use hbs_wire::record::{pack_unit_table, unit_table};
 use hbs_wire::{Known, RawJson, Received, WireError};
@@ -712,7 +713,8 @@ fn the_ratings_of_an_endpoint_are_read_and_written_in_the_element_form() {
 /// What a `ratings` content does not hold is named (`hbs_wire.md` 5, 17.3).
 /// Catches: the stage-1 opaque example read as a rating (`voltage` is no member of the form), an
 /// unknown member dropped or named by another path, an empty `items` taken for none, a kind
-/// twice taken, a missing member or a wrong type read as a default.
+/// twice taken, a kind twice found only after every element is read (a later element's fault
+/// given in its place), a missing member or a wrong type read as a default.
 #[test]
 fn what_a_ratings_content_does_not_hold_is_named() {
     let units = UnitTable::product();
@@ -775,6 +777,14 @@ fn what_a_ratings_content_does_not_hold_is_named() {
             r#"{"items":[{"kind":"voltage","kind":"current","max":{"value":"30","unit":"V"}}]}"#,
             WireError::DuplicateKey {
                 key: "kind".to_owned(),
+            },
+        ),
+        // The kind given twice is found where its second element is read: a fault of an
+        // element after it does not stand in its place (`hbs_wire.md` 16 row 47).
+        (
+            r#"{"items":[{"kind":"voltage","max":{"value":"1","unit":"V"}},{"kind":"voltage","max":{"value":"2","unit":"V"}},{"kind":"current"}]}"#,
+            WireError::DuplicateKey {
+                key: "voltage".to_owned(),
             },
         ),
     ] {
@@ -921,18 +931,81 @@ fn an_argument_value_is_a_json_string_or_a_bool_with_as() {
         );
     }
     // The received text of a string is kept as it was received, escapes included: escapes
-    // this crate's writer never writes (`2` for `2`, `\/`, `é`, the upper-case
-    // `\u001F`) stay, and writing the argument again gives the received bytes.
-    let request = request(r#"{"value":"2\/é\u001F"}"#);
+    // this crate's writer never writes (`\u0032` for `2`, `\/`, `\u00e9` for `é`, the
+    // upper-case `\u001F`) stay, and writing the argument again gives the received bytes.
+    // The request is pure ASCII: no printable character stands for its own escape.
+    let request = request(r#"{"value":"\u0032\/\u00e9\u001F"}"#);
+    assert!(request.is_ascii(), "{request}");
     let received = match Invoke::decode(&raw(&request)) {
         Ok(received) => received,
         Err(error) => panic!("{error:?}"),
     };
-    assert_eq!(received.value.args[0].1.value.get(), r#""2\/é\u001F""#);
+    assert_eq!(
+        received.value.args[0].1.value.get(),
+        r#""\u0032\/\u00e9\u001F""#
+    );
     match received.value.encode() {
         Ok(written) => assert_eq!(written.get(), request),
         Err(error) => panic!("{error:?}"),
     }
+}
+
+/// A unit value (`Value::Unit`, `as` `unit`, S2-C decisions 31 item 10) in the three places of
+/// a body, each written by hand as `{"value":"<symbol>","as":"unit"}`: an argument of
+/// `device.invoke`, a value of its result and a field of a `device.event` item. Each is built by
+/// the function of its side and read back by the declared type `Unit` with a table that holds
+/// the symbol.
+/// Catches: a unit value written with a `unit` member, without `as` or with another kind, its
+/// symbol written as another text, one of the three places spelling it another way, or a unit
+/// value read back as another unit.
+#[test]
+fn a_unit_value_is_spelled_with_as_unit_in_args_values_and_data() {
+    let units = UnitTable::product();
+    let volt = match units.lookup("V") {
+        Some(unit) => unit.clone(),
+        None => panic!("V is a product unit"),
+    };
+    let value = Value::Unit(volt);
+    let arg = match value_to_wire(&value) {
+        Ok(arg) => arg,
+        Err(error) => panic!("{error:?}"),
+    };
+    same(
+        &invoke_with(arg.clone()),
+        &request(r#"{"value":"V","as":"unit"}"#),
+    );
+    assert_eq!(
+        arg_from_wire(&arg, &ValueType::Unit, &units),
+        Ok(value.clone())
+    );
+    let out = match value_out_to_wire(&value, Origin::Measured, virtual_now(), ClockName::Virtual) {
+        Ok(out) => out,
+        Err(error) => panic!("{error:?}"),
+    };
+    same(
+        &invoked_with(out.clone()),
+        r#"{"outcome":"done","values":{"count":{"value":"V","as":"unit","origin":"measured","t":[5,5],"clock":"virtual"}}}"#,
+    );
+    assert_eq!(
+        value_from_wire(&out, &ValueType::Unit, &units),
+        Ok(value.clone())
+    );
+    let field = match data_to_wire(&value) {
+        Ok(field) => field,
+        Err(error) => panic!("{error:?}"),
+    };
+    let mut one = item();
+    one.data = vec![("unit".to_owned(), field.clone())];
+    same(
+        &Event {
+            subscription: "u1".to_owned(),
+            seq: 1,
+            items: vec![one],
+            through: None,
+        },
+        r#"{"subscription":"u1","seq":1,"items":[{"t":[5,5],"clock":"virtual","origin":"measured","data":{"unit":{"value":"V","as":"unit"}}}]}"#,
+    );
+    assert_eq!(data_from_wire(&field, &ValueType::Unit, &units), Ok(value));
 }
 
 fn header_of_pass() -> Header {

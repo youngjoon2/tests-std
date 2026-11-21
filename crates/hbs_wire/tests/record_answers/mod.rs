@@ -20,7 +20,7 @@ use hbs_record::{
     RegionNote, SafeNothing,
 };
 use hbs_schema::fixtures::{decimal, digest, name, type_name};
-use hbs_schema::{AddressRange, Digest, UnitDecl, UnitTable, Value};
+use hbs_schema::{AddressRange, Digest, EffectClass, UnitDecl, UnitTable, Value};
 use hbs_text::{ByteRange, Position};
 use hbs_wire::WireError;
 use hbs_wire::record::{
@@ -113,9 +113,11 @@ fn refused_read(refusal: RefusalError) -> Event {
 const STEP_9: &str = r#""step":{"in":"sha256:c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e","line":9,"path":["file","test:1"]}"#;
 
 /// A read the guard refused is a `read` line with the outcome `refused`, the `error` of an
-/// action line and its member, and no time, values or detail (`hbs_record.md` 18.1).
+/// action line and its member (`detail` {`kind`} for `effect_refused`), and no time, values or
+/// detail of the other side (`hbs_record.md` 18.1).
 /// Catches: a refused read written without its refusal or with a time, read as some outcome of
-/// an exchange, or read with values or a detail of the other side.
+/// an exchange, read with values or a detail of the other side, or an `effect_refused` read
+/// written or read without the class its `detail` carries.
 #[test]
 fn a_refused_read_is_read_and_written_with_its_refusal() {
     let event = refused_read(RefusalError::GroupNotOffered {
@@ -126,6 +128,18 @@ fn a_refused_read_is_read_and_written_with_its_refusal() {
         &event,
         &format!(
             r#"{{"k":"read","n":6,{STEP_9},"reading":"main.current","cause":"window","outcome":"refused","error":"group_not_offered","group":"protection","source":"simulated"}}"#
+        ),
+    );
+    // A read the guard refused by its effect class carries what a refused action carries:
+    // `error` and the class in `detail` {`kind`} (`hbs_record.md` 4.6, 18.1; S2-C decisions 44
+    // C2). It is still no detail of the other side: `ReadEvent::detail` stays `None`.
+    both_ways(
+        "a read refused by its effect class",
+        &refused_read(RefusalError::EffectRefused {
+            effect: EffectClass::Destructive,
+        }),
+        &format!(
+            r#"{{"k":"read","n":6,{STEP_9},"reading":"main.current","cause":"window","outcome":"refused","error":"effect_refused","detail":{{"kind":"destructive"}},"source":"simulated"}}"#
         ),
     );
     let mut timed = event.clone();
@@ -204,7 +218,9 @@ const ARGS: &str =
 /// the addresses of `outside_region` are address values, as the line's `args` spell an address
 /// (F32 of the S2-C3 review).
 /// Catches: a member written in another place, order or spelling, an address written as a bare
-/// number, the optional image name written when absent, a cause of one table read as another.
+/// number, the optional image name written when absent, a cause of one table read as another,
+/// a unit value taken for an address or refused with another field when the table does not
+/// hold its symbol (`V` of the product table and `rpm` outside it give the same answer).
 #[test]
 fn every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back() {
     let line = |members: &str| {
@@ -309,6 +325,16 @@ fn every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back(
         (
             r#""error":"outside_region","region":[{"from":"arg:addr","first":{"value":"5"},"last":{"value":"5","as":"address"}}]"#,
             WireError::Missing { field: "as" },
+        ),
+        // A unit value is no address, whether the table holds its symbol or not
+        // (`hbs_wire.md` 16 row 56): both give the answer of a value of the wrong kind.
+        (
+            r#""error":"outside_region","region":[{"from":"arg:addr","first":{"value":"V","as":"unit"},"last":{"value":"5","as":"address"}}]"#,
+            WireError::WrongType { field: "as" },
+        ),
+        (
+            r#""error":"outside_region","region":[{"from":"arg:addr","first":{"value":"5","as":"address"},"last":{"value":"rpm","as":"unit"}}]"#,
+            WireError::WrongType { field: "as" },
         ),
         (
             r#""error":"outside_region","region":[]"#,
