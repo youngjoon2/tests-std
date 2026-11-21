@@ -87,3 +87,19 @@
 
 1. **S3-N8**(`a04a32c`, gate PASS)을 받아들인다. `kind.rs`의 `unreachable!`은 타입 길(`PlainKind`, `diagnostic(PlainKind, _)`)로 닫혔다: 문장 없는 `window-not-attached`를 청할 값이 없다. `ScriptKind`와 공개 표면(계약 22)은 그대로다. 변이 셋이 잡힌다. 16장 3.5절의 그 행과 계획 9절 17행은 S3-D(3단계 끝 문서)가 닫힘으로 적는다.
    - 보고가 찾은 같은 꼴(제품 코드에서 모르는 갈래에 `unreachable!`): `crates/hbs_cli/src/output.rs` 44, 52, 62행(판정 이유 열거의 모르는 갈래), `crates/hbs_view_settings/src/prepare.rs:68`, `crates/hbs_workspace/src/settings.rs:939`(테마 모드 낱말). 모르는 값은 원문과 함께 보인다(정직성 규칙 2, `이 버전이 모르는 값 {Debug}`). 고치는 곳: `hbs_cli`는 S3-N6(그 파일을 가진다), 두 G 자리는 S3-G5a(조립 3부, `hbs_view_settings`의 넓힘을 가진다)와 S3-GW1(`hbs_workspace` 4부). 각 지시서에 적는다.
+
+## 8. 걸음 2 지시서의 물음 (2026-11-22)
+
+1. **N 차례.** 겹치는 경로(`crates/hbs_cli/src/link.rs`, `text.rs`, `hbs_simhost`의 파일)는 차례로 푼다.
+   - S3-C1 1부(b, c, d): base에 S3-C0, S3-CS.
+   - S3-C2a(a2, r1, a3): base에 S3-C1 1부. a2가 `Method`, `SafeChannel`, `Initialized`, `WireError`, `StoreError`를 넓혀 깨지는 하류 자리(`hbs_simhost`, `hbs_cli`의 `link.rs` 시험 모듈, `why.rs`, `text.rs`)는 S3-C2a의 범위다.
+   - S3-CX: base에 S3-C2a와 S3-C4p. `crates/hbs_cli/src/text.rs`를 정확한 경로로 범위에 둔다(S3-C2a 뒤이므로 겹치지 않는다).
+   - S3-C1 2부(g): base에 S3-CX(저장 함수의 이름을 이름으로 가리킨다), S3-CGa와 S3-CGa1(둘이 `ux.md`를 먼저 고친다).
+   - S3-C4(행 t, d): base에 S3-C0. 곁에 돈다(겹침 없음).
+   - **S3-C4p**(행 p를 따로 자른 꾸러미): base에 S3-C0, S3-CB, S3-CS. 범위에 `hbs_catalog`의 타입 낱말 문법을 공개하는 몫(`crates/hbs_catalog/src/lib.rs`, `src/forms.rs`, `tests/**`, `hbs_catalog.md`의 한 절)을 넣는다. 문법을 옮겨 쓰지 않는다(AGENTS 10절). settings·target 검사의 본문은 S3-N9p이고, 부르는 쪽은 벤치 길의 사전 점검(S3-N6, S3-ON)이다. `resolve_wiring`의 `TargetInvalid`는 배선 수준의 target 오류로 남고, 스키마에 대는 검사는 새 검사가 낸다. S3-CGa1이 쓸 손 값(`벤더 고유`가 참인 폼 값, 길이를 모르는 동작, 풀리지 않은 명령, 반복 회차, 범위와 그 출처)을 `hbs_plan::fixtures`가 공개 표면으로 지닌다.
+2. **G 차례.** S3-CGa는 행 a0만(base S3-C0, S3-Z1). 행 a1은 **S3-CGa1**로 따로 자르고 base에 a0, S3-CS, S3-C4p를 둔다. a0이 `ux.md` 7.1절과 10절의 줄(새 고정 키 넷, §13.7 줄, 세션 밖 `F5`·`F6`·`F11`의 [미정], 10절의 닫힌 두 칸)을 쓰는 것을 받는다(셸 시험이 그 줄을 요구한다). 13.7·12.6절의 이름표 차이는 S3-D(3단계 끝 문서)의 몫이다. S3-CGa1이 `ux.md` 3절에 없는 문구를 만나면 그 행이 더한다(G OD-30 (a), 첫 계약 행).
+3. **S3-C0에 더할 매니페스트 몫**(같은 가지의 둘째 행, S3-C0이 돌아온 뒤): `hbs_files` → `hbs_plan`의 간선(S3-CX의 import 매핑이 `hbs_plan::ImportSource`를 부른다, `@pure_data`), `hbs_workspace`의 `fixtures` 기능이 `hbs_plan/fixtures`를 켜는 줄(S3-CGa1이 S3-C4p의 손 값을 쓴다). 이 둘 말고 걸음 2의 지시서가 든 매니페스트 몫은 없다.
+4. **S3-C1.** 별도 검토는 부마다 하나(`review-1.md`, `review-2.md`). `report.md`는 2부에서 1부 소절을 남기고 다시 쓴다. 행 d는 33b의 철자를 뜻으로만 가리킨다(초안대로). G 크레이트는 병합 뒤 전체 gate가 본다.
+5. **S3-C2a.** 시작 요청의 이미지 대체는 3단계에 들이지 않는다(T-9, ADR 0032 I의 1). `hbs_cli.md` 8.3·8.4절의 새 오류 갈래의 글은 S3-C2b b2(명령줄 계약)가 적는다. 진행 credit을 누가 돌려주는지는 작성자가 OD-49·OD-50에 맞춰 고르고 보고한다. 빈 골격 크레이트의 `crate` 줄은 남긴다.
+6. **S3-C4.** 줄 비교 한도의 글은 `쓸 수 없음(비교 한도를 넘음)` 하나다(N OD-81, G D-15를 이것으로 맞춘다). `hbs_debug`의 실행 중 조작 표는 그 크레이트 자기 어휘로 적는다(엔진의 안전 순서는 S3-N2, 제어 메시지 "안전 상태로"와 무관하다). 끝난 세션의 Stop은 말없이 무시되지 않고 "이미 끝남"의 답이다.
+7. **S3-CX.** `fixtures/README.md` 3단계 절에 S3-CX의 손 기준 파일 줄 하나를 더한다(받는다). `quality-rules.md` ER-6과 설계 11장 `hbs_files` 행의 글은 S3-CX 병합 뒤 주도 세션이 고친다(보고서가 문장을 준다). 기록 폴더 `P`를 고르는 규칙은 작성자가 N OD-51과 G OD-21 (a)에 맞춰 함수 안에 두고 문서에 적는다.

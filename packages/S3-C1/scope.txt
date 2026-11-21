@@ -1,0 +1,33 @@
+# S3-C1 safety base contracts: part 1 = rows b (31 and 33a, hbs_rpc), c (47 widening, hbs_testkit), d (24/44 widening, hbs_sim and hbs_simhost); part 2 = row g (51, hbs_machine_store)
+base BASE
+# row b: contract 31 and unit 33a
+path crates/hbs_rpc/src/**
+path crates/hbs_rpc/tests/**
+path docs/interfaces/hbs_rpc.md
+# row b: DevicePolicy literal fit downstream (step0 1.3 C1). The hbs_simhost sites
+# (src/serve.rs, tests/support/mod.rs, tests/support/sessions.rs) fall under row d's globs.
+path crates/hbs_cli/src/link.rs
+# row c: contract 47 widening (directive spelling constants and text only)
+path crates/hbs_testkit/src/**
+path crates/hbs_testkit/tests/**
+path docs/interfaces/hbs_testkit.md
+# row d: contract 24/44 widening (fault skeletons; src/** includes the test-only executable under src/bin/)
+path crates/hbs_sim/src/**
+path crates/hbs_sim/tests/**
+path crates/hbs_simhost/src/**
+path crates/hbs_simhost/tests/**
+path docs/interfaces/hbs_sim.md
+# row g: contract 51 (and the three fixed phrases of ux.md section 3)
+path crates/hbs_machine_store/src/**
+path crates/hbs_machine_store/tests/**
+path docs/interfaces/hbs_machine_store.md
+path docs/spec/ux.md
+# no protected path: manifests, lock and tools/policy belong to S3-C0 (ADR 0032 A)
+# crates whose clippy and tests core mode runs (owners of changed files are selected anyway)
+crate hbs_rpc
+crate hbs_testkit
+crate hbs_sim
+crate hbs_simhost
+crate hbs_engine
+crate hbs_cli
+crate hbs_machine_store
