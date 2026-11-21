@@ -243,3 +243,14 @@ S2-G8 (`4969df2`, `hbs_workspace` part 2: registry supply, analysis, quick fixes
 1. **A build whose problems change but whose content does not** publishes nothing new (27.30 item 6), so a pack's manifest broken in a new way keeps showing the old problem. Decided: a build whose `problems()` differ publishes a new value (an honesty fix, a small contract-27 change). Given to S2-G11 (its scope holds `hbs_workspace.md` and `src`).
 2. **The import table held per input generation** for completion: S2-G11 decides inside its scope whether the registry layer's closure shares it, and says so in the document.
 3. To S2-G9: the registry layer of TOML documents is also `Unavailable(NotInThisStage)` until S2-G11; the source view shows that reason in the FB-2 form (`이 버전이 모르는 값 {철자}`, plan 10.2), never "no problems".
+
+## 29. S2-CGc2 intake (2026-11-21)
+
+S2-CGc2 (`74ecfb7`, row c2: the part-2 surface of `hbs_view_source` and `hbstudio`) is accepted. It names none of the stage variants S2-G8 and S2-G11 remove, so it compiles whichever merges first. The lead saved its report. Its requests:
+
+1. **The [출발점] texts and values** (9.9's texts, `QUICK_FIX_TITLES`, the `Unresolved` shape, the three layer names, `팩: 알 수 없음`, command and panel ids, the part-2 notice levels) stay [출발점] in the two documents and go onto the owner's screen checklist 1; `ux.md` takes them at the stage-end document pass after the owner has seen them.
+2. **The completion step that inserts a missing `uses` line** needs a DUT profile, which the app crates do not receive in stage 2. Way (b): the step moves to S2-G11 (completion with a profile is its share, 27.33 item 7) at workspace level; S2-G10's joined scenario leaves it out and says so; the app-level step joins the stage-3 G scenario.
+3. The test seam `fixtures::widget::editor_of` is accepted (test-only, behind `fixtures`).
+4. The joined scenario has no `hbstudio.toml` and no project pack: in stage 2 it covers the text layer and profile-less completion; joining the registry and bench layers at app level goes to the stage-3 G contract.
+5. To the stage-end document pass: the `allow(dead_code)` in `hbs_view_explorer/tests/support` (decision 23 item 3).
+6. To the S2-G9 brief: a hand-built analysis emits its event from the analysis entity's update, with the key and line ids of the opened document; the four stage-marker tests are in `tests/part2/`.
