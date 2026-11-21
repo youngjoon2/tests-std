@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::TestAppContext;
-use hbs_files::{ChainError, InputError};
+use hbs_files::InputError;
 use hbs_schema::Digest;
 use hbs_workspace::{
-    AnalysisEvent, AnalysisInput, CheckLayer, DocumentAnalysis, Freshness, LayerReason, LayerState,
-    ProfileProblem, freshness,
+    AnalysisEvent, AnalysisInput, CheckLayer, DocumentAnalysis, Excerpt, Freshness, LayerReason,
+    LayerState, ProcedureProblem, ProfileProblem, freshness,
 };
 
 use super::{
@@ -231,7 +231,8 @@ fn an_input_with_unsaved_edits_is_named_until_it_is_saved(cx: &mut TestAppContex
 
 /// The procedure file a profile names is read beside the file of the layer that names it and is
 /// an input; a `call dut.<name>` of a group in it binds. A procedure file that is not there
-/// makes the profile one that cannot be used (`hbs_workspace.md` 27.40 reading 4).
+/// makes the profile one that cannot be used, for the procedure file's own reason with the
+/// read's error (`hbs_workspace.md` 27.40 reading 4).
 #[gpui::test]
 fn the_procedure_file_of_the_profile_is_read_beside_it(cx: &mut TestAppContext) {
     let scratch = Scratch::new("derived-procedures");
@@ -284,8 +285,8 @@ fn the_procedure_file_of_the_profile_is_read_beside_it(cx: &mut TestAppContext) 
     };
     open_folder(&services, folder, cx);
     let analysis = published(&services, id, cx);
-    let LayerState::Unavailable(LayerReason::DutProfileNotLoaded(ProfileProblem::Chain(
-        ChainError::Input(InputError::Read { path, .. }),
+    let LayerState::Unavailable(LayerReason::DutProfileNotLoaded(ProfileProblem::Procedures(
+        ProcedureProblem::Input(InputError::Read { path, .. }),
     ))) = &analysis.layers[CheckLayer::Bench.index()]
     else {
         panic!(
@@ -294,7 +295,100 @@ fn the_procedure_file_of_the_profile_is_read_beside_it(cx: &mut TestAppContext) 
         );
     };
     assert_eq!(*path, procedures);
+    assert_eq!(
+        analysis.layers[CheckLayer::Registry.index()],
+        LayerState::Done
+    );
     assert!(of_layer(&analysis, CheckLayer::Bench).is_empty());
     assert_eq!(analysis.plan, None);
+    assert_eq!(read(&analysis), [on_disk(profile)]);
+    scratch.finish();
+}
+
+/// A procedure file that cannot be used for the other reasons of `hbs_cli.md` 20.4 A6 is its
+/// own reason too, never an error of the chain (package S2-CG decision 32 item 3): a path the
+/// path rule refuses is `Input(PathForm)` with the text as written, and bytes that are not UTF-8
+/// are `NotText` with the file's path, the first byte that is not and the excerpt at it. Either
+/// way the profile is not used: the registry layer ran, the bench layer has no finding and
+/// there is no plan; the profile's file is read and is an input.
+#[gpui::test]
+fn a_procedure_file_that_cannot_be_used_is_its_own_reason(cx: &mut TestAppContext) {
+    let scratch = Scratch::new("derived-procedures-unusable");
+    let packs = product_place(&scratch);
+    let example = example_project(&scratch);
+    let ecu_a = bytes_of(&example.join("duts").join("ecu_a.dut.toml"));
+    let Ok(ecu_a) = String::from_utf8(ecu_a) else {
+        panic!("ecu_a is UTF-8");
+    };
+    let with_procedures = |written: &str| {
+        let named = ecu_a.replacen(
+            "sim = \"ecu_a.sim.toml\"\n",
+            &format!("sim = \"ecu_a.sim.toml\"\nprocedures = \"{written}\"\n"),
+            1,
+        );
+        assert_ne!(named, ecu_a);
+        named
+    };
+    // A `\` is outside the path rule (`hbs_files::resolve_sibling`); in TOML it is written `\\`.
+    let refused = scratch.write(
+        &["경로", "ecu_a.dut.toml"],
+        with_procedures("절차\\\\a.hbt").as_bytes(),
+    );
+    let not_text = scratch.write(
+        &["글", "ecu_a.dut.toml"],
+        with_procedures("절차.hbt").as_bytes(),
+    );
+    let procedures = scratch.write(&["글", "절차.hbt"], b"group reset_board\n  wait 1 s\xff\n");
+    let test = scratch.write(
+        &["시험", "reset.hbt"],
+        b"uses supply main\ntest Reset\n  call dut.reset_board\n",
+    );
+    let services = Services::new(&packs, cx);
+    cx.run_until_parked();
+    let id = open(&services, &test, cx);
+    let not_used = |analysis: &DocumentAnalysis, profile: &Path| {
+        assert_eq!(
+            analysis.layers[CheckLayer::Registry.index()],
+            LayerState::Done
+        );
+        assert!(of_layer(analysis, CheckLayer::Bench).is_empty());
+        assert_eq!(analysis.plan, None);
+        assert_eq!(read(analysis), [on_disk(profile.to_path_buf())]);
+    };
+    let not_loaded = |problem: ProcedureProblem| {
+        LayerState::Unavailable(LayerReason::DutProfileNotLoaded(
+            ProfileProblem::Procedures(problem),
+        ))
+    };
+    set_profile(&services, Some(&refused), cx);
+    let analysis = published(&services, id, cx);
+    let path_form = ProcedureProblem::Input(InputError::PathForm {
+        text: "절차\\a.hbt".to_owned(),
+    });
+    assert_eq!(
+        analysis.layers[CheckLayer::Bench.index()],
+        not_loaded(path_form)
+    );
+    not_used(&analysis, &refused);
+    set_profile(&services, Some(&not_text), cx);
+    let analysis = published(&services, id, cx);
+    // `group reset_board\n` is 18 bytes and `  wait 1 s` 10: the byte 0xFF is the 29th, column
+    // 11 of line 2.
+    let not_utf8 = ProcedureProblem::NotText {
+        path: std::sync::Arc::from(procedures.as_path()),
+        valid_up_to: 28,
+        excerpt: Some(Box::new(Excerpt {
+            line: 2,
+            column: 11,
+            text: "  wait 1 s\\xFF".to_owned(),
+            cut_head: false,
+            cut_tail: false,
+        })),
+    };
+    assert_eq!(
+        analysis.layers[CheckLayer::Bench.index()],
+        not_loaded(not_utf8)
+    );
+    not_used(&analysis, &not_text);
     scratch.finish();
 }

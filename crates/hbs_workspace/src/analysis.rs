@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_catalog::{Generation, PackState};
-use hbs_files::{ChainError, FileKind, TomlError, kind_of, parse_toml};
+use hbs_files::{ChainError, Excerpt, FileKind, InputError, TomlError, kind_of, parse_toml};
 use hbs_plan::Plan;
 use hbs_schema::{Diagnostic, Digest, Name, TypeName};
 use hbs_script::{FixRefusal, Script};
@@ -100,6 +100,27 @@ pub enum ProfileProblem {
     /// Its layers or their resolution gave findings with an error (`hbs_bench::decode_dut_layer`,
     /// `resolve_profile`), each with the file it is about.
     Findings(Arc<[FileFindings]>),
+    /// The procedure file it names (`procedures`) could not be used, so the profile is not used
+    /// without it (`hbs_workspace.md` 27.40 reading 4; package S2-CG decision 32 item 3).
+    Procedures(ProcedureProblem),
+}
+
+/// Why the procedure file a profile names could not be used: the steps of `hbs_cli.md` 20.4 A6
+/// before the parse, which takes any text (`hbs_files::resolve_sibling`, the read,
+/// `hbs_text::TextDocument::parse`).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProcedureProblem {
+    /// The path rule refused the text written (`InputError::PathForm`), or the file at the
+    /// path it gave could not be read (`InputError::Read`).
+    Input(InputError),
+    /// The bytes of the file at `path` are not UTF-8 from byte `valid_up_to` on; `excerpt` is
+    /// the excerpt at that byte (`hbs_files::excerpt`).
+    NotText {
+        path: Arc<Path>,
+        valid_up_to: usize,
+        excerpt: Option<Box<Excerpt>>,
+    },
 }
 
 /// Why a layer did not run. A consumer shows it as `쓸 수 없음(이유)` and never as "no

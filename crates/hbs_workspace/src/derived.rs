@@ -34,7 +34,8 @@ use hbs_script::{Node, NodeKind, Script};
 use hbs_text::{ByteRange, TextDocument, TextError};
 
 use crate::analysis::{
-    AnalysisInput, CheckLayer, Finding, FixState, LayerReason, LayerState, PackNote, ProfileProblem,
+    AnalysisInput, CheckLayer, Finding, FixState, LayerReason, LayerState, PackNote,
+    ProcedureProblem, ProfileProblem,
 };
 use crate::beside::Reader;
 use crate::registry::{FileFindings, RegistryReady};
@@ -236,9 +237,10 @@ fn not_text_excerpt(bytes: &[u8], valid_up_to: usize) -> Option<Box<hbs_files::E
 
 /// The procedure file of `loaded`, when its profile names one: the path beside the file of the
 /// layer that wrote it (`hbs_files::resolve_sibling`), the saved bytes, the parse. A file that
-/// cannot be used makes the profile one that cannot be used: a path the rule refuses or a file
-/// that cannot be read is `Chain(Input(..))`, bytes that are not UTF-8 `Chain(NotText { .. })`
-/// (`hbs_workspace.md` 27.40 reading 4).
+/// cannot be used makes the profile one that cannot be used, for the procedure file's own
+/// reason (`Procedures`, not an error of the chain): a path the rule refuses or a file that
+/// cannot be read is `Input`, bytes that are not UTF-8 `NotText` (`hbs_workspace.md` 27.40
+/// reading 4).
 fn procedure(
     loaded: &LoadedProfile,
     reader: &mut Reader<'_>,
@@ -248,17 +250,21 @@ fn procedure(
     };
     let layer = loaded.layer_of(loaded.profile.source_of("procedures"));
     let path = resolve_sibling(layer, &written.value)
-        .map_err(|error| ProfileProblem::Chain(ChainError::Input(error)))?;
+        .map_err(|error| ProfileProblem::Procedures(ProcedureProblem::Input(error)))?;
     let file = reader.file(&path);
     let file = match &*file {
         Ok(file) => file,
-        Err(error) => return Err(ProfileProblem::Chain(ChainError::Input(error.clone()))),
+        Err(error) => {
+            return Err(ProfileProblem::Procedures(ProcedureProblem::Input(
+                error.clone(),
+            )));
+        }
     };
     let document = match TextDocument::parse(&file.bytes) {
         Ok(document) => document,
         Err(TextError::InvalidUtf8 { valid_up_to, .. }) => {
-            return Err(ProfileProblem::Chain(ChainError::NotText {
-                path,
+            return Err(ProfileProblem::Procedures(ProcedureProblem::NotText {
+                path: Arc::from(path.as_path()),
                 valid_up_to,
                 excerpt: not_text_excerpt(&file.bytes, valid_up_to),
             }));

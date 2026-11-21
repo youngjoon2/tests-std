@@ -13,7 +13,7 @@ use hbs_text::TextDocument;
 use hbs_workspace::fixtures::{ANALYSIS_TEXT, analysis_example};
 use hbs_workspace::{
     AnalysisEvent, AnalysisKey, CheckLayer, DocumentAnalysis, DocumentEvent, EditMerge, FileKind,
-    FixState, LayerReason, LayerState, OutlineEntry, OutlineKind, SourceToken, TokenClass,
+    Finding, FixState, LayerReason, LayerState, OutlineEntry, OutlineKind, SourceToken, TokenClass,
     TomlError, TomlTokenClass,
 };
 
@@ -95,7 +95,16 @@ fn the_first_analysis_of_the_example_is_its_text_layer(cx: &mut TestAppContext) 
     assert_eq!(analysis.kind, FileKind::Test);
     assert_eq!(analysis.layers[CheckLayer::Text.index()], LayerState::Done);
     assert_eq!(analysis.tokens, done.tokens);
-    assert_eq!(analysis.findings, done.findings);
+    // The findings of the text layer only: `done` holds no other layer's, and the registry and
+    // bench layers are not this test's (S2-CG plan 10.2, G-16; the registry layer has findings
+    // on `main.on`, package S2-G11).
+    let text_layer: Vec<&Finding> = analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.layer == CheckLayer::Text)
+        .collect();
+    let expected: Vec<&Finding> = done.findings.iter().collect();
+    assert_eq!(text_layer, expected);
     assert_eq!(analysis.indent_unit, done.indent_unit);
     assert_eq!(analysis.not_toml, None);
     let outline: Vec<_> = analysis.outline.iter().map(without_line).collect();
@@ -190,7 +199,14 @@ fn a_toml_document_has_the_tokens_and_tables_of_its_tree(cx: &mut TestAppContext
     assert_eq!(analysis.not_toml, None);
     assert_eq!(analysis.script, None);
     assert_eq!(analysis.indent_unit, None);
-    assert!(analysis.findings.is_empty());
+    // The text layer of a TOML document has no finding (27.32 item 2); the findings of its
+    // decoder are the registry layer's and not this test's (G-16, package S2-G11).
+    let text_layer: Vec<&Finding> = analysis
+        .findings
+        .iter()
+        .filter(|finding| finding.layer == CheckLayer::Text)
+        .collect();
+    assert_eq!(text_layer, Vec::<&Finding>::new());
     scratch.finish();
 }
 
