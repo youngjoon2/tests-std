@@ -85,7 +85,8 @@ fn a_saved_pack_file_builds_a_new_generation(cx: &mut TestAppContext) {
         Generation(first.snapshot().generation.0 + 1)
     );
     assert_ne!(second.snapshot().content, first.snapshot().content);
-    // A type file of the product place, found among its files: no test names the staged path.
+    // A type file of the product place, found among its files: no test writes a path inside
+    // the product place (`support::product_place`).
     let Some((relative, _)) = files_under(&packs)
         .into_iter()
         .find(|(path, _)| path.ends_with(".type.toml"))

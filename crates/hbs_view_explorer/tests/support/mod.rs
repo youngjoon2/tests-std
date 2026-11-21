@@ -186,10 +186,6 @@ impl ExplorerHarness {
     /// Sends keystrokes separated by spaces through gpui's test dispatch: bindings and key
     /// listeners first, then the text of a key nobody took to the focused input handler (the
     /// filter field, when it has focus). Draws a frame.
-    #[allow(
-        dead_code,
-        reason = "for package S2-G5's typing cases; the explorer of row c1 does not answer the field yet"
-    )]
     pub fn keys(&mut self, keystrokes: &str) {
         self.cx.simulate_keystrokes(keystrokes);
         self.draw();

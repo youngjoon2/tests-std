@@ -25,8 +25,9 @@ use hbs_view_source::{
 };
 use hbs_workspace::fixtures::{AnalysisExample, analysis_example};
 use hbs_workspace::{
-    AnalysisError, CHECK_LAYERS, CandidateKind, CheckLayer, CompletionItem, Finding, FixState,
-    Freshness, ItemPack, LayerReason, OutlineKind, PackNote,
+    AnalysisError, CHECK_LAYERS, CandidateKind, ChainError, CheckLayer, CompletionItem, Finding,
+    FixState, Freshness, InputError, ItemPack, LayerReason, OutlineKind, PackNote,
+    ProcedureProblem, ProfileProblem,
 };
 
 use crate::support::{ScenarioHarness, SourceHarness};
@@ -233,6 +234,61 @@ fn the_strip_words_are_the_contracts() {
         unsaved_inputs_text(&paths).as_deref(),
         Some("저장된 내용 기준: ecu_b.dut.toml, ecu_a.dut.toml")
     );
+}
+
+/// Catches a procedure file that cannot be used read as the profile's own failure (S2-CG
+/// decisions 32; package S2-GD): the context's profile reads by its cause. Its chain and its
+/// layers are `DUT 프로필을 읽지 못함`; each cause of the procedure file (a read that failed, a
+/// path the rule refuses, bytes that are not UTF-8) is `DUT 절차 파일을 읽지 못함`, in the strip
+/// and in the completion's refusal alike.
+#[test]
+fn a_profile_that_cannot_be_used_reads_by_its_cause() {
+    let path: Arc<Path> = Arc::from(Path::new(r"C:\hbs-fixture\리그\절차.hbt"));
+    let read = InputError::Read {
+        path: path.to_path_buf(),
+        detail: "지정된 파일을 찾을 수 없습니다. (os error 2)".to_owned(),
+    };
+    let profile = LayerReason::DutProfileNotLoaded;
+    let procedures = |problem| profile(ProfileProblem::Procedures(problem));
+    let chain = profile(ProfileProblem::Chain(ChainError::Input(read.clone())));
+    let findings = profile(ProfileProblem::Findings(Arc::from([])));
+    let unreadable = procedures(ProcedureProblem::Input(read));
+    let path_form = procedures(ProcedureProblem::Input(InputError::PathForm {
+        text: "../절차.hbt".to_owned(),
+    }));
+    let not_text = procedures(ProcedureProblem::NotText {
+        path,
+        valid_up_to: 6,
+        excerpt: None,
+    });
+    assert_eq!(layer_reason_text(&chain), "DUT 프로필을 읽지 못함");
+    assert_eq!(layer_reason_text(&findings), "DUT 프로필을 읽지 못함");
+    for reason in [&unreadable, &path_form, &not_text] {
+        assert_eq!(
+            layer_reason_text(reason),
+            "DUT 절차 파일을 읽지 못함",
+            "{reason:?}"
+        );
+    }
+    assert_eq!(
+        unavailable_text(CheckLayer::Bench, &unreadable),
+        "DUT 프로필과 벤치: 쓸 수 없음(DUT 절차 파일을 읽지 못함)"
+    );
+    assert_eq!(
+        unavailable_text(CheckLayer::Bench, &chain),
+        "DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 읽지 못함)"
+    );
+    let refused = |reason| {
+        SourceNotice::CompletionUnavailable(CompletionUnavailable::Refused(
+            AnalysisError::Unavailable(reason),
+        ))
+        .to_string()
+    };
+    assert_eq!(
+        refused(not_text),
+        "완성: 쓸 수 없음(DUT 절차 파일을 읽지 못함)"
+    );
+    assert_eq!(refused(chain), "완성: 쓸 수 없음(DUT 프로필을 읽지 못함)");
 }
 
 /// Catches a strip that says "no problems" before the first analysis, a zero count for a

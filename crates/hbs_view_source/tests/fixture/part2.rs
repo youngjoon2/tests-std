@@ -6,6 +6,8 @@
 //! not code under test (`hbs_workspace.md` 27.36).
 
 use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use hbs_catalog::fixtures::TEXT_STD_MANIFEST;
 use hbs_plan::fixtures::{CaseProfile, CaseRegistry, completion_cases};
@@ -25,7 +27,10 @@ use hbs_view_source::{
     QUICK_FIX_TITLES, SAVED_BYTES, SEVERITY_LABELS, STRIP_PENDING, SourceNotice, UNKNOWN_VALUE,
     layer_reason_text, mark_style, token_kind,
 };
-use hbs_workspace::{AnalysisError, LayerReason, TestKey, TokenClass};
+use hbs_workspace::{
+    AnalysisError, ChainError, InputError, LayerReason, ProcedureProblem, ProfileProblem, TestKey,
+    TokenClass,
+};
 
 use super::{cells, section};
 
@@ -177,6 +182,11 @@ fn the_fix_titles_equal_their_copy_and_cover_the_kinds_with_a_fix() {
 /// The texts of `hbs_view_source.md` 9.9, keyed by the value they are the text of.
 fn texts() -> Vec<(&'static str, String)> {
     let reason = |reason: LayerReason| layer_reason_text(&reason);
+    let profile = |problem| reason(LayerReason::DutProfileNotLoaded(problem));
+    let unreadable = || InputError::Read {
+        path: PathBuf::from(r"C:\hbs-fixture\ecu_a.dut.toml"),
+        detail: "지정된 파일을 찾을 수 없습니다. (os error 2)".to_owned(),
+    };
     vec![
         ("STRIP_PENDING", STRIP_PENDING.to_owned()),
         ("NO_ANALYSIS", NO_ANALYSIS.to_owned()),
@@ -196,6 +206,20 @@ fn texts() -> Vec<(&'static str, String)> {
         (
             "LayerReason::NoDutProfile",
             reason(LayerReason::NoDutProfile),
+        ),
+        (
+            "LayerReason::DutProfileNotLoaded(Chain(_))",
+            profile(ProfileProblem::Chain(ChainError::Input(unreadable()))),
+        ),
+        (
+            "LayerReason::DutProfileNotLoaded(Findings(_))",
+            profile(ProfileProblem::Findings(Arc::from([]))),
+        ),
+        (
+            "LayerReason::DutProfileNotLoaded(Procedures(_))",
+            profile(ProfileProblem::Procedures(ProcedureProblem::Input(
+                unreadable(),
+            ))),
         ),
         ("OUTLINE_TITLE", OUTLINE_TITLE.to_owned()),
         ("OUTLINE_EMPTY", OUTLINE_EMPTY.to_owned()),
