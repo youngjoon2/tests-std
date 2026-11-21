@@ -11,6 +11,7 @@ path crates/hbs_engine/src/fit.rs
 path crates/hbs_engine/src/engine.rs
 path crates/hbs_engine/tests/stage_two/declarations.rs
 path crates/hbs_engine/tests/stage_two/streams.rs
+path crates/hbs_engine/tests/stage_two/guard.rs
 # hbs_cli: engine error text, loader and user place, user-place line, hand types, digest constants, harness
 path crates/hbs_cli/src/text.rs
 path crates/hbs_cli/src/loader.rs

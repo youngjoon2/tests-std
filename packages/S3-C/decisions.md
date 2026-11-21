@@ -160,3 +160,13 @@ S3-CGa 행 a0(`0c31199`, gate PASS, 계약 55)을 받아들인다. 고정 키 �
 4. 읽기 넷을 받는다: 층이 떠 있으면 `set_subview`는 `OverlayOpen`, 활성이 아닌 탭의 `set_subview`는 그 탭을 먼저 활성으로 한다, `activate_panel`은 `UnknownPanel`을 먼저 본다, 대화 상자가 떠 있는 동안 네 키도 아무 일도 하지 않는다.
 5. 보고서의 [출발점]은 소유자 화면 확인표 2차(3단계 끝, ACC-3.14)의 목록에 올린다(S3-END 목록에 적는다).
 6. S3-GS는 `src/subview.rs`의 `#[expect(dead_code)]`를 지우고 표지 자리(`command.rs`, `document_tab.rs`, `shell_tabs.rs`, `shell_subview.rs`, `shell_dialog.rs`, `shell_panel.rs`와 시험 셋)를 채운다. 그 지시서에 적는다.
+
+## 14. S3-CS 행 CS-a의 물음 (2026-11-22)
+
+CS-a(`34ef86b`)는 커밋했지만 gate가 지나지 않는다. 새 규칙이 개정 전 std `debugger@1`을 거부하기 때문이고(`safe-verb-invalid`), std는 CS-b가 개정한다. 그래서 CS-b와 CS-c를 한 행으로 이어 그 행의 끝에서 gate를 통과시킨다. 계약 변경 꾸러미 안에서 행 하나가 홀로 gate를 지나지 못하는 것은 받아들인다(꾸러미의 마지막 커밋이 gate를 지나고 그것을 병합한다).
+
+- R1(막힘): 받는다 (a). `crates/hbs_engine/tests/stage_two/guard.rs`의 두 시험(`a_destructive_release_reads_the_identity_first`, `an_identity_mismatch_before_a_release_stops_the_run`)을 S3-CS 범위에 넣어 "destructive 안전 동작을 단 타입은 `Engine::new`가 거부한다"로 바꾼다. 이제 닿지 않는 갈래(`hbs_plan::needs_identity`의 destructive 안전 동작 갈래, `hbs_engine`의 맞춤과 가드의 같은 몫, `hbs_engine.md` 16.11절 7단계의 그 문장)는 S3-N2(엔진)가 없앤다(`hbs_plan`의 갈래도 S3-N2의 범위에 정확한 경로로). S3-N2의 지시서에 적는다.
+- R3: 놓는 동작의 철자는 `released_by`로 확정한다. 설계 3장의 "가칭"을 지우고 `write8..64` 행에 쓰기 너비 `span`(바이트)을 적는 것은 주도 세션이 S3-CS 병합 뒤에 한다.
+- R4: 너비 선언이 없는 `destructive` 동작은 레지스트리가 받는다(타입은 적재된다). 그 동작의 부름은 가드가 거부한다(fail-closed, OD-33 (a)). 26.7절 8의 읽기를 받는다. 가드의 몫은 S3-N2다.
+- R5: CS-a의 읽기가 맞다. 이미지의 사전 점검은 `hbs run`의 것이다(`hbs_cli.md` 20.5절의 2). 지시서 수용 4의 "`hbs check`가 이미지 거절을 보인다"는 틀린 글이었다.
+- R6: 놓는 동작의 "매개변수 없음", 쪽에 따른 등급, `NotTaken`(26.7절 4~6)의 읽기를 받는다.
