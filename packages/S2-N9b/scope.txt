@@ -1,5 +1,5 @@
 # S2-N9b stage-2 wave 3b: hbs_plan part 2 (static checks, preflight)
-base BASE
+base 1220610735b6286f0bab67338a9d940ef8da14bc
 path crates/hbs_plan/src/*.rs
 path crates/hbs_plan/tests/**
 path docs/interfaces/hbs_plan.md

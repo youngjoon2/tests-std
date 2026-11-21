@@ -1,5 +1,5 @@
 # S2-N11 stage-2 wave 3b: hbs_record
-base BASE
+base 1220610735b6286f0bab67338a9d940ef8da14bc
 path crates/hbs_record/src/*.rs
 path crates/hbs_record/tests/**
 path docs/interfaces/hbs_record.md
