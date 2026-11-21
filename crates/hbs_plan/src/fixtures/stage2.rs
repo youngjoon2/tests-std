@@ -1,7 +1,7 @@
 //! The plans of the stage-2 scenarios (S2-C plan 1.3) as the binding of contract 25 must give
 //! them, and the plan texts of `fixtures/s2/plans/`.
 //!
-//! The example scenarios bind against the staged std pack (`hbs_catalog::fixtures::
+//! The example scenarios bind against the stage-2 std pack (`hbs_catalog::fixtures::
 //! std_registry()`) and the profile `ecu_a` (`ex_boot` also `ecu_b`) of
 //! `hbs_bench::fixtures`; the demo scenarios against `registry_demo()` and `rig_a`. Lines are
 //! the 1-based physical lines of the files; the text after a line number is the line as

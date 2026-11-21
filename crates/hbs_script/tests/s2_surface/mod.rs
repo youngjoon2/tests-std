@@ -1,9 +1,10 @@
 //! The surface contract 22 adds (description document, sections 16 to 26): the traits of the
 //! new types, the spellings of `Keyword` and `CompareOp`, the bound `MAX_DEPTH`, that the
-//! stage stub is gone, the outline of the hand-built scripts, and the token classes (the
-//! submodule `tokens`). The submodules `edits`, `fixes` and `standard` hold the ownership of
-//! comment lines and the structure edits (sections 22 and 23), the quick fixes (24) and the
-//! standard form (25).
+//! markers of the subset are gone, the outline of the hand-built scripts, and the token classes
+//! (the submodule `tokens`). The submodules `edits`, `fixes` and `standard` hold the ownership
+//! of comment lines and the structure edits (sections 22 and 23), the quick fixes (24) and the
+//! standard form (25). That the stage stub is gone (section 16.2) is the stage-end gate's check
+//! over every `.rs` file (`tools/README.md`), not a test here.
 
 pub mod edits;
 pub mod fixes;
@@ -171,46 +172,13 @@ fn the_edit_functions_answer_with_their_bodies() {
     );
 }
 
-/// The stage stub is gone (section 16.2, plan 3.7 item 8): no source file of the crate names
-/// `NotInThisStage`, so no refusal enumeration has it.
-#[test]
-fn the_stage_stub_is_gone_from_the_crate() {
-    const MARKER: &str = "NotInThisStage";
-    let sources = [
-        ("lib.rs", include_str!("../../src/lib.rs")),
-        ("node.rs", include_str!("../../src/node.rs")),
-        ("condition.rs", include_str!("../../src/condition.rs")),
-        ("edit.rs", include_str!("../../src/edit.rs")),
-        ("fix.rs", include_str!("../../src/fix.rs")),
-        ("form.rs", include_str!("../../src/form.rs")),
-        ("kind.rs", include_str!("../../src/kind.rs")),
-        ("lines.rs", include_str!("../../src/lines.rs")),
-        ("parse.rs", include_str!("../../src/parse.rs")),
-        ("scan.rs", include_str!("../../src/scan.rs")),
-        ("standard.rs", include_str!("../../src/standard.rs")),
-        ("value.rs", include_str!("../../src/value.rs")),
-        ("view.rs", include_str!("../../src/view.rs")),
-        ("fixtures/mod.rs", include_str!("../../src/fixtures/mod.rs")),
-        (
-            "fixtures/builder.rs",
-            include_str!("../../src/fixtures/builder.rs"),
-        ),
-        (
-            "fixtures/corpus.rs",
-            include_str!("../../src/fixtures/corpus.rs"),
-        ),
-        (
-            "fixtures/stage2.rs",
-            include_str!("../../src/fixtures/stage2.rs"),
-        ),
-    ];
-    for (file, text) in sources {
-        assert!(!text.contains(MARKER), "{file}");
-    }
-}
-
 /// Section 16.3: the markers of the subset of contract 15 are gone from the crate, and so is
-/// the finding they answered with.
+/// the finding they answered with. `Unsupported` stands in three of the four markers. The
+/// fourth, the variant of `ScriptKind`, has the name of the gate's subset marker, which the
+/// stage-end gate refuses in every `.rs` file of this crate (`tools/policy/names.json`), so it
+/// is not written here and that gate looks for it.
+/// Catches: `NodeKind::Unsupported`, `UnsupportedKind` or `ValueExpr::Unsupported` back in a
+/// module, or the kind `not-supported-yet` spelled again.
 #[test]
 fn the_markers_of_the_subset_are_gone() {
     let sources = [
@@ -228,7 +196,7 @@ fn the_markers_of_the_subset_are_gone() {
         include_str!("../../src/lines.rs"),
         include_str!("../../src/standard.rs"),
     ];
-    for marker in ["Unsupported", "NotSupportedYet", "not-supported-yet"] {
+    for marker in ["Unsupported", "not-supported-yet"] {
         for source in sources {
             assert!(!source.contains(marker), "{marker}");
         }

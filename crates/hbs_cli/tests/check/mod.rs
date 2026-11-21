@@ -5,7 +5,8 @@
 //!
 //! Every file is written into a folder whose name holds Hangul and a space (WU-4). The product
 //! pack place holds the stage-2 std pack, written from the fixture of its owner (`hbs_catalog`)
-//! and not from the path it is staged at (`fixtures/README.md`, addendum 1 of the rules). No
+//! and not from a path in the repository's product place (`fixtures/README.md`, addendum 1 of
+//! the rules). No
 //! simulator is installed: neither command starts one. The user pack place is not read
 //! (OD-62 (a)).
 

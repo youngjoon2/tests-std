@@ -92,7 +92,7 @@ fn on_equal_weight_the_earlier_line_stays() {
 }
 
 #[test]
-fn weightless_lines_give_no_verdict_and_no_check() {
+fn weightless_lines_give_the_first_not_evaluated_verdict_and_no_check() {
     let weightless = [
         Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
         Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),

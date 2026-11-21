@@ -416,7 +416,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 4. `leave`의 `flow`가 `port_lost`이거나 `leave` 없이 끝난 테스트는 판정 후보 `Error`를 준다.
 5. 2~4가 준 후보 가운데 가장 무거운 것이 판정이다. 무게가 같으면 기록에서 먼저 온 것이다(설계 6.7절: 부모는 자식 가운데 가장 무거운 것). 그래서 본문의 `aborted` 판정 줄은 3번과 4번의 `Error`보다 무겁다(14절의 22). 2~4가 아무것도 주지 않으면: 본문에 미평가(`not_evaluated`) 판정 줄이 있으면 그 첫 줄의 판정이다(`미평가(이유)`는 이유를 지닌다, 정직성 규칙 2). 판정 줄이 하나도 없으면 `NoVerdict`다(판정 없음, `ux.md` 3절: "판정 줄이 하나도 없는 테스트"). 판정 없음은 통과가 아니다. 이 규칙은 어느 층에서나 같다: 테스트와 6.5절의 범위(`step`, `call`, 회차)가 같은 규칙으로 접힌다(꾸러미 S2-C 결정 39절의 7, `fix.md`의 C14).
    - **건너뜀 줄.** 미평가 줄이 없으면 첫 건너뜀(`skipped`)의 판정, 그것도 없으면 판정 없음이다: 차례는 미평가, 건너뜀, 판정 없음이다(꾸러미 S2-C 결정 40절의 5, 19.4절의 1에 대한 답). `no_verdict` 판정 줄은 아무것도 주지 않는다. 테스트에서는 본문의 줄(어느 깊이든)만 이 차례에 든다: `setup`과 `teardown`의 줄은 3번대로 준비 실패와 정리 실패만 세운다.
-   - **넘김(S2-N11).** 1단계 시험 둘이 앞의 답(후보가 없으면 미평가 줄이 있어도 `NoVerdict`)을 박아 두었고, S2-N11이 이 규칙으로 둘의 기대만 고쳤다(결정 23절의 11과 같은 꼴): `tests/verdicts/`의 `weightless_lines_give_no_verdict_and_no_check`(미평가 둘, 건너뜀 둘, 판정 없음 하나의 본문이 이제 첫 미평가 줄의 판정 `not_evaluated`(`earlier_failure`)다. `checks`는 그대로 0)와 `tests/properties/`의 `a_well_formed_record_folds_by_the_rules_of_its_lines`(그 판정 모형 `expected`가 후보가 없으면 본문의 첫 미평가 줄, 첫 건너뜀 줄, 판정 없음의 차례를 준다). 기준 기록에는 무게 있는 줄 없이 미평가 줄만 가진 테스트가 없으므로 기준의 결과는 두 답에서 같다(`suite`의 step `Glitch`는 범위이고 16.5절의 읽기 10이 이 규칙대로 적었다).
+   - **넘김(S2-N11).** 1단계 시험 둘이 앞의 답(후보가 없으면 미평가 줄이 있어도 `NoVerdict`)을 박아 두었고, S2-N11이 이 규칙으로 둘의 기대만 고쳤다(결정 23절의 11과 같은 꼴): `tests/verdicts/`의 `weightless_lines_give_no_verdict_and_no_check`(미평가 둘, 건너뜀 둘, 판정 없음 하나의 본문이 이제 첫 미평가 줄의 판정 `not_evaluated`(`earlier_failure`)다. `checks`는 그대로 0. 단계 끝 손질 S2-D3이 이름을 그 기대에 맞춰 `weightless_lines_give_the_first_not_evaluated_verdict_and_no_check`로 바꿨다)와 `tests/properties/`의 `a_well_formed_record_folds_by_the_rules_of_its_lines`(그 판정 모형 `expected`가 후보가 없으면 본문의 첫 미평가 줄, 첫 건너뜀 줄, 판정 없음의 차례를 준다). 기준 기록에는 무게 있는 줄 없이 미평가 줄만 가진 테스트가 없으므로 기준의 결과는 두 답에서 같다(`suite`의 step `Glitch`는 범위이고 16.5절의 읽기 10이 이 규칙대로 적었다).
 6. `checks`: 본문 `verdict` 줄 가운데 무게가 있는 줄의 수. `not_evaluated`, `skipped`, `no_verdict`는 무게가 없다. `setup`과 `teardown`의 판정 줄은 세지 않는다.
 7. `flow`는 판정을 정하지 않는다.
 
@@ -571,7 +571,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `fo
 - 머리가 인용하는 파일 다이제스트는 주인의 fixture에서 온다: `hbs_script::fixtures::digest_<id>()`, `hbs_bench::fixtures::digest_dut_*()`와 `digest_sim_*()`, `hbs_catalog::fixtures::digest_supply_v1()`.
 - 계획 1.4절의 프로세스 없는 사례의 `events_<id>()`와 `result_<id>()`는 이 계약에 없다(가벼운 절차, `decisions.md` 8절). 엔진의 구현 꾸러미가 자기 시험으로 쓴다.
 - 빌더(`header`, `enter`, `leave`, `action_event`, `read_event`, `wait_event`, `verdict_event`, `test_result`, `run_result` 등, S2-C1 행 c)는 계약 29c의 멤버를 "선언 없음"(빈 목록, 빈 선택, `None`, 거짓)으로 채운다. `Option`이 된 `Enter::title`과 `WaitEvent::late`는 인자 그대로이고 빌더가 `Some`으로 싼다. 줄의 값이 `LineValue`가 된 자리(`action_event`의 `args`와 `below_min`, `read_value`의 `value`)도 인자는 전처럼 `Value`와 `LimitNote`이고 빌더가 `Known`으로 싼다(17절). 1단계 fixture의 사건과 결과에서도 그 멤버는 모두 "선언 없음"이고 값은 모두 `Known`이다.
-- 계약 29c의 기준 기록과 fixture(`fixtures/s2/runs/`, `events_<id>()`, `line_variants_b()`, 부록 C 3.3.6)는 S2-C3의 행 j1이 쓴다.
+- 계약 29c의 기준 기록과 fixture(`fixtures/s2/runs/`, `events_<id>()`, `line_variants_b()`, 부록 C 3.3.6)는 S2-C3의 행 j1이 썼다: 파일, 줄 수, 머리, 이름은 16.5절이다. 1단계 시나리오를 2단계로 다시 낸 기록 `a_<id>`와 `fixtures/s2/digests/runs.txt`는 행 j3이 썼다(16.6절).
 
 ## 12. 구현 꾸러미가 닫은 것
 
@@ -600,7 +600,7 @@ S2-C3의 29c 단위가 더한 시험(17절): `tests/line_values/`(`From`과 `kno
 ## 13. 만든 방법
 
 - 기준 기록은 계획 1.3절의 시간표, 3.10절의 꼴, 2.3절의 판정 표에서 줄마다 손으로 썼다. 타입 있는 사건 fixture도 같은 근거에서 따로 썼다. 두 모양은 `hbs_wire`의 시험이 견준다.
-- 파일 다이제스트와 해시한 글의 다이제스트는 `sha256sum fixtures/s1/runs/digest_texts/*.txt packs/std/types/supply.type.toml fixtures/s1/project/tests/*.hbt fixtures/s1/project/duts/*`로 계산하고 `runs.txt`와 다른 다이제스트 파일의 값과 같은지 보았다. 같은 값을 `Get-FileHash -Algorithm SHA256`로도 얻는다.
+- 파일 다이제스트와 해시한 글의 다이제스트는 `sha256sum fixtures/s1/runs/digest_texts/*.txt fixtures/s1/types/supply.type.toml fixtures/s1/project/tests/*.hbt fixtures/s1/project/duts/*`의 값이고, `runs.txt`와 다른 다이제스트 파일의 값과 같다. 같은 값을 `Get-FileHash -Algorithm SHA256`로도 얻는다. 계약 단위는 타입 파일을 그때의 자리 `packs/std/types/supply.type.toml`에서 해시했다. 전환 꾸러미 S2-CX가 그 자리에 2단계 파일을 옮기고 1단계 바이트를 얼린 사본 `fixtures/s1/types/supply.type.toml`로 남겼으므로(`hbs_catalog.md` 12.1절), 옛 경로를 지금 해시하면 2단계 바이트의 값(`std.txt`)이 나온다.
 - 기준 기록은 쓴 뒤 독립된 점검 스크립트로 보았다: 줄마다 JSON이고 공백이 없다, 키 순서가 4.2절의 표다, `n`이 0부터 빈틈없다, 시각과 `clock`이 함께 다닌다, 다이제스트가 다이제스트 파일의 값이다, 단계 참조가 시험 파일에서 맞는 종류의 줄을 가리키고 경로가 그 자리와 맞다.
 - 크레이트의 시험이 손의 모양들을 서로 견준다: 줄 수와 사건 수, 기록이 인용하는 다이제스트가 정확히 그 입력의 것, 타입 있는 머리의 다이제스트, 해시한 글이 다른 단위의 다이제스트로 지은 3.11절의 글, 사건의 단계가 계약 15의 `script_<id>()`에서 맞는 줄을 가리킨다는 것(계획 fixture는 `hbs_plan`의 시험이 같은 스크립트에 견준다), 결과 fixture가 기록에서 옮기는 부분(테스트, 판정 줄, 끝 상태, 고장, 거부, 꼬리)과 `checks`의 수.
 
@@ -661,7 +661,7 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 | 49 | 엔진의 해제(규칙 5): 해제하는 `action`과 단계 있는 `resource`는 자기 단계의 자리에 서고, 그 자리를 둔 테스트나 파일 범위의 것이다(안쪽 범위가 열려 있어도). 그 동작은 본문의 교환이 아니다: `done`이 아니면 정리 실패이고 오류가 아니다. 단계 없는 해제 `resource`는 열린 테스트나 파일 범위의 것이고, 열린 범위가 없으면 해제할 범위가 없으므로 `Misplaced`다. 파일 범위의 해제는 그 파일 `teardown` 범위 안(그 `leave` 앞)에 와야 접힌다. `teardown`이 없는 파일의 해제는 그 파일의 마지막 테스트 뒤, 열린 범위 밖에 온다: 동작 줄은 그 단계가 가리키는 파일 범위의 것이고 단계 없는 `resource`는 마지막으로 나간 파일 범위의 것이다(그런 파일 범위가 없으면 `Misplaced`) | `hbs_engine.md` 16.10절의 H2와 16.5절의 읽기 8("범위의 `leave` 앞"). 해제의 `resource`에는 단계가 없고(4.2절, `variants.lines`의 `n` 53) 해제의 동작 줄은 그 범위의 단계를 지닌다(H2): 기준 기록의 꼴이다. `teardown`이 없는 파일의 자리는 꾸러미 S2-C 결정 47절의 C1이다: 그런 파일에는 테스트 뒤에 열린 파일 범위가 없으므로 해제는 열린 범위 밖에 서고, 결정 41절의 3 (a)("파일 범위 안, 그 `leave` 바로 앞")를 이것으로 고쳤다. 구현 꾸러미 S2-N14 행 r1이 fold를 그 자리에 맞췄다(`tests/part_b/`의 `a_release_after_the_last_test_of_a_file_without_teardown_is_the_files`) |
 | 50 | `attachments`에는 `done`으로 끝난 `attach`의 `path`만 든다 | 6.5절: "`attach`가 결과에 넣은 첨부 파일의 경로". `done`이 아닌 `attach`는 파일을 결과에 넣지 않았다(H3) |
 | 51 | 종료 코드 7절의 4행: 판정이 `Skipped`가 아닌 테스트가 하나도 없으면 3이다(들어간 테스트가 없을 때를 포함한다). 1단계 시험 `no_test_is_3_and_the_weightless_words_are_0`의 `Skipped` 행 둘의 기대를 0에서 3으로 바꿨다 | 6.5절의 규칙 6, 꾸러미 S2-C 결정 23절의 11(넘김). 미평가 행은 그대로 0이다: 미평가는 돈 테스트의 판정이다 |
-| 52 | 6.3절의 규칙 5(C14, 결정 40절의 5)의 넘김: `weightless_lines_give_no_verdict_and_no_check`의 판정 기대(`no_verdict` → 첫 미평가 줄의 `not_evaluated`(`earlier_failure`))와 `a_well_formed_record_folds_by_the_rules_of_its_lines`의 판정 모형(후보가 없으면 본문의 첫 미평가, 첫 건너뜀, 판정 없음) | 6.3절의 "넘김"과 19.3절의 8. 결정 23절의 11과 같은 꼴 |
+| 52 | 6.3절의 규칙 5(C14, 결정 40절의 5)의 넘김: `weightless_lines_give_no_verdict_and_no_check`(지금 이름 `weightless_lines_give_the_first_not_evaluated_verdict_and_no_check`, 6.3절)의 판정 기대(`no_verdict` → 첫 미평가 줄의 `not_evaluated`(`earlier_failure`))와 `a_well_formed_record_folds_by_the_rules_of_its_lines`의 판정 모형(후보가 없으면 본문의 첫 미평가, 첫 건너뜀, 판정 없음) | 6.3절의 "넘김"과 19.3절의 8. 결정 23절의 11과 같은 꼴 |
 | 53 | 골격을 없앤 하류: `hbs_cli`의 `src/text.rs`에서 `FoldError::NotInThisStage`의 갈래 줄과, 그 글을 고정한 단위 시험 `the_fold_errors_of_contract_29c_name_their_line`의 그 사례. `hbs_cli.md` 8.4절의 그 행 | 꾸러미 S2-C 결정 34절의 12 |
 
 ## 15. 계약 29c의 넓힘 (S2-C2 행 d3)
@@ -781,7 +781,7 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 
 **머리(예제 프로젝트, `ecu_a`).** `dut`는 `ecu_a.dut.toml`, `sim_model`은 `ecu_a.sim.toml`, `registry`는 `registry.txt`의 `registry example`이다. `inputs`는 테스트 파일(받은 차례), 프로필, 모델, `duts` 줄이 `ecu_b`를 나열하면(`s3_cycle`, `suite`) 그 사슬의 `listed_dut` 둘(`ecu_b`, 그다음 `ecu_a`, 잎이 먼저), 그다음 프로필의 역할 차례(`main`, `ign`, `probe`, `uart`, `bus`)로 std 타입 파일 다섯이다(`hbs_cli.md` 20.8절의 A11). `roles`는 계획의 역할 차례다(`pair`는 열지 않는 `uart`도 든다, 16.4절의 5). `packs`는 `acme.relay8` 0.1.0(`not_enabled`, 프로젝트 자리), `std` 0.2.0(`product_unverified`), 사용자 자리의 `not_read`이고, 어느 팩도 단위를 선언하지 않아 `units`가 없다. `images`는 프로필의 `[image]` `app`의 해시(`example.txt`의 `build/ecu_a/app.elf`) 하나다: 적재가 모든 실행에서 이미지 사실을 내므로(`hbs_cli.md` 20.4절의 A9) `s2_flash`만이 아니다. `selection`은 `pair`에만 있다(`{"tests":[],"tags":["pair"]}`). `demo_fan`의 머리는 `demo_fan_limit`의 머리(아래)에서 테스트 파일이 `fan.hbt`이고 `roles`가 계획의 `main`, `cooler`인 것이다.
 
-**실행 입력 다이제스트**(`hbs_files.md` 29.3절). 다이제스트는 `tests.txt`, `scenarios.txt`, `example.txt`, `model.txt`, `demo.txt`, `registry.txt`의 값이다. 값은 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다. 행 j3이 `fixtures/s2/digests/runs.txt`에 블록으로 싣는다.
+**실행 입력 다이제스트**(`hbs_files.md` 29.3절). 다이제스트는 `tests.txt`, `scenarios.txt`, `example.txt`, `model.txt`, `demo.txt`, `registry.txt`의 값이다. 값은 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다. 행 j3이 `fixtures/s2/digests/runs.txt`에 블록으로 실었다(16.6절).
 
 | id | 해시한 글의 줄 | 값 |
 |---|---|---|
@@ -889,7 +889,7 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 | `types ecu_a`, `types rig_a`, `types board_a` | 그 프로필로 도는 실행이 시뮬레이터에 주는 타입 파일의 줄 `type <타입 id> <파일 다이제스트>`, 바이트 차례(`hbs_wire.md` 20.3절) | 대화록 `initialize`의 `manifest_sha256`(양쪽): 예제의 여섯과 `sim_streams`, `demo_fan`, `a_<id>` 여덟 |
 
 - 값은 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. `run a_<id>`의 값: `a_pass`, `a_sim_lost` `cc89a893…15`, `a_fail_current` `0254ae1a…f4`, `a_fail_teardown` `ee209622…92`, `a_limit_static` `ad9a950c…1a`, `a_foreign_setpoint` `5c089442…5f`, `a_nothing` `93518ba2…e1`, `a_no_verdict` `ec7daaa9…5a`, `a_peer_faults` `7d0cee7d…10`. `types board_a`는 `2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5`다.
-- 1단계 `fixtures/s1/digests/runs.txt`와 `digest_texts/`는 1단계 기록의 것으로 그대로 남는다(`fixtures/README.md`의 물러나는 기준 표).
+- 1단계 `fixtures/s1/digests/runs.txt`와 `digest_texts/`는 1단계 기록의 것으로 그대로 남는다(`fixtures/README.md` 2단계 절의 덧붙임 5: 얼린 1단계 기준).
 
 **만든 방법.** 1단계 기준은 손으로 쓴 것이다. 그 위에 이 절이 정한 바뀜(머리 멤버 셋과 `packs`, `a_peer_faults`의 해제 한 줄과 `n`)만 꾸러미 worktree의 `target\` 아래 작은 스크립트(커밋하지 않았다)가 줄마다 글로 바꾸어 적었다. 제품 코드를 부르지 않았다. 시험은 다른 길(`serde_json`으로 1단계 줄을 읽어 바꾼 뒤 다시 쓴 바이트)로 같은 줄을 짓고 견준다.
 

@@ -7,10 +7,10 @@
 //! design 11 rule 5): the digest is found as the JSON string of its 64 hex digits.
 //!
 //! Both type files come from the fixtures of `hbs_catalog`, not from a path written here: the
-//! stage-2 file is `TEXT_STD_SUPPLY` (the staged std pack, which the cutover S2-CX moves to
-//! `packs/std/`), the stage-1 file is `TEXT_SUPPLY_V1` (which S2-CX points at the frozen copy of
-//! the stage-1 bytes under `fixtures/s1/`, plan L-8). So the move changes no line of this test
-//! and the stage-1 type set stays the stage-1 bytes' (`fixtures/README.md`, addition 1).
+//! stage-2 file is `TEXT_STD_SUPPLY` (the std pack, which the cutover S2-CX moved to
+//! `packs/std/`), the stage-1 file is `TEXT_SUPPLY_V1` (which S2-CX pointed at the frozen copy
+//! of the stage-1 bytes under `fixtures/s1/`, plan L-8). So the move changed no line of this
+//! test and the stage-1 type set stays the stage-1 bytes' (`fixtures/README.md`, addition 1).
 
 use hbs_catalog::fixtures::{TEXT_STD_SUPPLY, TEXT_SUPPLY_V1};
 use hbs_files::{digest, registry_digest};

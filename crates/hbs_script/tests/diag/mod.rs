@@ -6,8 +6,9 @@
 //! Nothing here parses a script. This corpus is retired from the package S2-N4a on
 //! (description document, section 27.5): the parser of contract 22 reads its later forms as
 //! typed lines, so the module `reference` holds the diagnostics of `parse` against the corpus
-//! of contract 22. The files stay, and so does this check of them as data, until the cutover
-//! package removes both.
+//! of contract 22. The files stay as a frozen stage-1 reference, and so does this check of
+//! them as data: the cutover package S2-CX deleted neither, and no package does
+//! (`fixtures/README.md` addendum 5, S2-C decisions 52).
 
 use hbs_schema::{Layer, Severity};
 use hbs_script::fixtures::{DIAG_CASES, DiagCase, diag_case};

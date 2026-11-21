@@ -850,16 +850,17 @@ pub(crate) fn start(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn frames(writes: &mut Writes) -> Vec<Vec<u8>> {
         std::iter::from_fn(|| writes.pop().map(|item| item.bytes)).collect()
     }
 
-    /// An output whose writes fail, or (`writes`) whose close fails.
-    struct Broken {
-        writes: bool,
+    /// An output whose writes fail, or (`writes`) whose close fails. The writer's tests of
+    /// `server` use it too: the crate has one of each test output.
+    pub(crate) struct Broken {
+        pub(crate) writes: bool,
     }
     impl Write for Broken {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -1002,9 +1003,10 @@ mod tests {
         }
     }
 
-    /// An output that keeps what was written, shared with the test.
+    /// An output that keeps what was written, shared with the test (and with the tests of
+    /// `server`).
     #[derive(Clone, Default)]
-    struct Recorded(Arc<Mutex<Vec<u8>>>);
+    pub(crate) struct Recorded(pub(crate) Arc<Mutex<Vec<u8>>>);
     impl Write for Recorded {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             lock(&self.0).extend_from_slice(bytes);
@@ -1306,7 +1308,8 @@ mod tests {
         normal.push(core.request(&writer, Lane::Flow, "m", None).unwrap());
         drain(&writer);
         // Normal and flow requests took every normal slot: both lanes are
-        // refused by the normal limit, before their send slots.
+        // refused by the normal limit. That it comes before a full flow send
+        // lane is the next test's.
         for lane in [Lane::Flow, Lane::Normal] {
             let full = refusal(core.request(&writer, lane, "m", None));
             assert_eq!(
@@ -1333,6 +1336,67 @@ mod tests {
                 1
             )
         );
+    }
+
+    /// One flow request on a core whose flow send slots are full, of flow
+    /// notifications (they take no id and no pending slot); before it, every
+    /// pending slot is taken by normal requests when `pending_full`, the id
+    /// space is at its end when `ids_out`, and the transport ended when
+    /// `ended`. The kind of the refusal, and whether the registry and the
+    /// lanes are as they were before the request.
+    fn a_flow_request_on_a_full_flow_lane(
+        pending_full: bool,
+        ids_out: bool,
+        ended: bool,
+        method: &str,
+    ) -> (ErrorKind, bool) {
+        let core = unconnected();
+        let writer = Writer::new("stdin");
+        let mut pending = Vec::new();
+        if pending_full {
+            for _ in 0..MAX_PENDING_REQUESTS {
+                pending.push(core.request(&writer, Lane::Normal, "m", None).unwrap());
+                drain(&writer);
+            }
+        }
+        for _ in 0..crate::FLOW_SEND_SLOTS {
+            core.notify(&writer, Lane::Flow, "credit", None).unwrap();
+        }
+        if ids_out {
+            lock(&core.requests).next = u64::MAX;
+        }
+        if ended {
+            core.end(EndReason::StdoutClosed);
+        }
+        let before = (registry(&core), lanes(&writer));
+        let refused = refusal(core.request(&writer, Lane::Flow, method, None));
+        let unchanged = (registry(&core), lanes(&writer)) == before;
+        drop(pending);
+        (refused.kind, unchanged)
+    }
+
+    #[test]
+    fn a_flow_request_meets_the_refusals_of_request_before_its_full_send_slots() {
+        // Contract 29a (`hbs_rpc.md`, "보내는 칸"): the refusal order of
+        // `request_in(Lane::Flow, ..)` is that of `request`, `Closed`, the
+        // pending limit, the id, the frame, and the flow send slots last
+        // (S2-N2 review F3). Each row keeps the state of the row above it and
+        // adds the next earlier refusal, so a check moved after the send
+        // slots, or two checks swapped, gives another kind in some row. No
+        // refusal takes an id, a pending slot or a send slot.
+        let long = "m".repeat(MAX_LINE_BYTES + 1);
+        for (pending_full, ids_out, ended, method, expected) in [
+            (false, false, false, "m", ErrorKind::QueueFull),
+            (false, false, false, long.as_str(), ErrorKind::LineLimit),
+            (false, true, false, long.as_str(), ErrorKind::IdExhausted),
+            (true, true, false, long.as_str(), ErrorKind::PendingLimit),
+            (true, true, true, long.as_str(), ErrorKind::Closed),
+        ] {
+            let (refused, unchanged) =
+                a_flow_request_on_a_full_flow_lane(pending_full, ids_out, ended, method);
+            assert_eq!(refused, expected);
+            assert!(unchanged, "{expected:?}");
+        }
     }
 
     #[test]

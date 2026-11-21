@@ -34,4 +34,6 @@
 - 허용 없는 unguarded 동작. 벤더 고유 동작(힌트).
 - 확인되지 않는 자극 뒤의 부재 판정(경고, [6.7절](06-script-format.md#67-판정과-실패-처리)).
 
+진단의 심각도는 `error`, `warning`, `hint`이고, 풀리지 않은 명령은 따로 `unresolved`다. 힌트는 알아 둘 것을 가리킨다(위의 벤더 고유 동작). 경고와 힌트는 계획을 멈추지 않고, 계획을 멈추는 것은 `error`와 `unresolved`뿐이다. 화면의 낱말은 `ux.md` 3절의 진단 축(`문제`, `경고`, `힌트`)과 `풀리지 않음`이다([hbs_schema.md](../interfaces/hbs_schema.md) 9.2절, [ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 I).
+
 팩이 적지 않은 선택 메타데이터는 "제공 안 됨"으로 남는다.

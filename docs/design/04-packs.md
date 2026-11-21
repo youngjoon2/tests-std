@@ -15,8 +15,11 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 
 - 팩: `id`, `version`(semver), `host_api` 범위, `license`(SPDX), `files`(신뢰 해시에 들어가는 파일 목록).
 - `[[driver]]`: `id`, `implements`(타입 여럿 가능), `groups`, `transports`, 주소 종류, `settings` 스키마(인스턴스 설정), `target` 스키마(DUT 쪽 설정: CPU 이름, 인터페이스, 속도, 보레이트), `open_effects`(열 때 생기는 일: 제어선 변화, 보내는 바이트, 장비 리셋 가능성), `identify`(신원을 묻는 질의 또는 "없음"), `descriptor` 또는 `run`.
-- `[[type]]`, `[[command]]`, `[[unit]]`.
-- `run`은 `{ program = "bin\\adapter.exe" }` 또는 `{ interpreter = "python", args = ["adapter.py"] }`다. 인터프리터 경로는 팩별로 이 PC의 신뢰 기록에 적는다(허용 대화상자에서 고른다). PATH 검색, `.cmd`, `.bat`는 없다. Python은 고정 인자(`-X utf8 -u -B`)로 띄운다. 환경 변수는 호스트가 명시한 것만 넘긴다. 작업 폴더는 팩 폴더다. stdout에는 프로토콜 줄만 온다. 그 밖의 줄은 세고 버리며, 반복되면 그 장비는 "응답 없음"이 된다.
+- `[[type]]`: `file`(타입 파일의 경로).
+- `[[command]]`: 그룹 명령은 `id`(`<팩>.<그룹>@<major>`)와 `file`(그 그룹을 쓴 `.hbt` 파일의 경로)이다. 코드 명령은 `id`, `run`, `params`, `outputs`, `roles`, `effects`, `sim`이다([14장](14-example.md)의 예).
+- `[[unit]]`: 2단계에는 받지 않는다. 그 키는 진단 `unit-in-manifest`를 받고, 팩 단위는 그 단위를 쓰는 타입 파일에 선언한다([3장](03-device-types.md)). 매니페스트의 단위는 아직 열린 결정이다([hbs_bench.md](../interfaces/hbs_bench.md) 24절).
+- 매니페스트의 경로는 모두 팩 폴더에서의 상대 경로이고 `/`로 나눈다. `\`, `..` 조각, 드라이브와 `:`, 앞의 `/`, 빈 조각이 든 경로는 받지 않는다(`path-form`). 경로는 `files`에 나열되어야 한다([hbs_bench.md](../interfaces/hbs_bench.md) 24절).
+- `run`은 `{ program = "bin/adapter.exe" }` 또는 `{ interpreter = "python", args = ["adapter.py"] }`다. 인터프리터 경로는 팩별로 이 PC의 신뢰 기록에 적는다(허용 대화상자에서 고른다). PATH 검색, `.cmd`, `.bat`는 없다. Python은 고정 인자(`-X utf8 -u -B`)로 띄운다. 환경 변수는 호스트가 명시한 것만 넘긴다. 작업 폴더는 팩 폴더다. stdout에는 프로토콜 줄만 온다. 그 밖의 줄은 세고 버리며, 반복되면 그 장비는 "응답 없음"이 된다.
 
 **프로토콜 v1 스케치.** 수는 십진 문자열로 다닌다.
 
@@ -31,7 +34,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
                                                                -> {outcome:"done"|"rejected"|"failed",
                                                                    values:{name:{value,unit,origin,t:[ns,ns],clock}}}
   device.subscribe  {device, endpoint, stream, channel?, credit}  -> {subscription}
-  device.mark       {subscription}                             -> {mark_seq, t:[ns,ns]}   # 장벽: 이 번호 이하의 사건은 "창 이전"
+  device.mark       {subscription}                             -> {mark_seq, t:[ns|null,ns], clock}   # 장벽: 이 번호 이하의 사건은 "창 이전"
   device.credit     {subscription, credit}                     (알림)
   device.cancel     {call}                                     (알림)
   device.kick       {device}                                   (알림. 계측기 워치독)
@@ -41,7 +44,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
   command.run       {command, args, roles, deadline_ms}        -> {outcome, outputs}        # 코드 명령 팩
   sim.advance       {to_ns}                                    -> {delivered_through_ns}    # 시뮬레이터 호스트만
 어댑터 -> 엔진
-  device.event      {subscription, seq, items:[{t:[ns,ns], clock, data}], through_ns?}      # credit 안에서. through_ns는 워터마크
+  device.event      {subscription, seq, items:[{t:[ns|null,ns], clock, origin, data}], through_ns?, clock?}   # credit 안에서. through_ns는 워터마크
   host.invoke / host.wait / host.record                        # command.run 안에서만. 모든 호출이 가드를 지난다
   log               {level, text}                              # 손실 허용. 가득 차면 호스트가 버리고 수를 센다
 오류: not_sent | rejected | outcome_unknown | io | unsupported | out_of_range
@@ -53,6 +56,9 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - 큐에는 우선순위가 있다: safe, kick, cancel과 credit, invoke 순이다. `hbs_rpc`에 예약 칸을 두어 stderr, `log`, 형식 위반 줄이 safe와 cancel을 굶기지 못하게 한다(양방향).
 - `device.mark`는 "지금까지 장비에 쌓인 것을 다 흘려보냈다"는 장벽이다. `through_ns`는 "이 시각까지 봤고 밀린 것이 없다"는 워터마크다. 둘 다 창 판정에 쓴다([6.5절](06-script-format.md#65-창과-시간), [7장](07-engine.md)).
 - 스트림은 credit 안에서만 온다. 원격 측정이 safe를 싣는 연결을 넘치게 하지 못한다.
+- credit은 항목이 아니라 `device.event` 메시지를 센다. 메시지 하나는 항목이 있든 없든 그 구독의 credit 하나를 쓴다.
+- 구독을 끝내는 메시지는 없다. 구독은 실행 끝까지 있고, `device.close`가 그 장치의 구독을 모두 끝낸다.
+- 시각에는 시계 이름이 붙고 값에는 출처가 붙는다. 그래서 `device.event`의 항목마다 `clock`과 `origin`이 있고, `through_ns`를 실은 메시지는 그 시각의 시계를 메시지의 `clock`으로 말하며, 장벽의 답도 `clock`을 적는다. 이른 쪽 경계를 모르는 시각은 `null`이다([hbs_wire.md](../interfaces/hbs_wire.md) 17.1절과 17.2절).
 - 코드 명령은 장비 핸들을 갖지 않는다.
 
 **수명주기.**
@@ -81,6 +87,7 @@ MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, �
 - **2단계의 읽기.** 허용 상태를 적는 신뢰 기록은 3단계에 `hbs_machine_store`, `hbs pack enable`과 함께 생긴다([12장](12-migration.md)). 그 전인 2단계에는 아래처럼 읽는다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)).
   - 매니페스트의 어느 항목도 `run`을 선언하지 않은 팩은 허용 상태와 상관없이 나열한 파일(타입, 단위, 그룹 명령)을 카탈로그, 정적 검사, 시뮬레이션 실행에 낸다. 그 팩의 상태는 실행 기록의 머리에 실리고, 그 팩의 선언을 보이는 화면마다 함께 보인다(낱말은 `ux.md` 3절).
   - 코드가 있는 팩은 아무것도 내지 않는다. 그 팩과 이유를 든 레지스트리 문제 하나가 된다.
+  - 2단계에는 설치 목록이 없다. 그래서 제품 위치의 팩은 아무것도 확인하지 않은 상태(`제품 자리(미검증)`, `ux.md` 3절)이고, 허용이 필요 없는 상태가 아니다. 그 상태와 팩의 다이제스트는 실행 기록의 머리에 실린다. 3단계는 이 상태를 프로세스 시작과 무장에 허용되지 않은 것으로 다룬다. 설치 목록이나 `hbs.exe`에 넣은 기대 id와 다이제스트로 std 팩을 확인하는 일은 3단계 안전 관문의 전제다([hbs_catalog.md](../interfaces/hbs_catalog.md) 23.3절, 꾸러미 S2-C 계획의 OD-46).
   - 이 읽기로 팩의 코드가 돌거나 장비에 바이트가 가는 일은 없다. 시뮬레이션 세션은 팩 프로세스를 띄우지 않고([7장](07-engine.md)), 벤치의 사전 점검은 허용되지 않은 팩의 드라이버를 거부한다.
   - [6.9절](06-script-format.md#69-흔한-실수와-메시지)의 메시지가 말하는 "쓸 수 있는 팩"은 2단계에는 이 읽기의 팩이다.
 

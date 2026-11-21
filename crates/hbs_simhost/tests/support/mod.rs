@@ -217,7 +217,7 @@ pub fn supply() -> Input {
     Input::fixture("type", TEXT_SUPPLY_V1, digest_supply_v1())
 }
 
-/// The stage-2 std type file `supply@1` (`TEXT_STD_SUPPLY`, the staged std pack): groups,
+/// The stage-2 std type file `supply@1` (`TEXT_STD_SUPPLY`, the std pack): groups,
 /// ratings and the event reading `trip` (`hbs_catalog.md` 17.2).
 pub fn std_supply() -> Input {
     Input::fixture("type", TEXT_STD_SUPPLY, digest_std_supply())

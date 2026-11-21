@@ -144,9 +144,10 @@ impl Drop for Server {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Intake, Message, queue::lock, rpc::Sink};
+    // The writer's test outputs are those of `rpc`'s tests: the crate keeps one of each.
+    use crate::rpc::tests::{Broken, Recorded};
+    use crate::{Intake, Message, queue::lock};
     use futures::executor::block_on;
-    use std::{io::Write, sync::Mutex};
 
     fn classify(_: &Message) -> Intake {
         Intake::Normal
@@ -170,40 +171,6 @@ mod tests {
         match RawValue::from_string(text.into()) {
             Ok(value) => value,
             Err(error) => panic!("test JSON {text}: {error}"),
-        }
-    }
-
-    /// An output that keeps what was written, shared with the test.
-    #[derive(Clone, Default)]
-    struct Recorded(Arc<Mutex<Vec<u8>>>);
-    impl Write for Recorded {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            lock(&self.0).extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    impl Sink for Recorded {
-        fn finish(self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
-    /// An output whose every write fails.
-    struct Broken;
-    impl Write for Broken {
-        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::other("broken pipe"))
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    impl Sink for Broken {
-        fn finish(self) -> std::io::Result<()> {
-            Ok(())
         }
     }
 
@@ -276,7 +243,7 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(full.kind, ErrorKind::QueueFull);
-        server.writer.run(Broken, &server.core);
+        server.writer.run(Broken { writes: false }, &server.core);
         let Some(EndReason::Fault(failed)) = server.end_reason() else {
             panic!("expected the write failure as the end reason")
         };

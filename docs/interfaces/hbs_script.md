@@ -17,7 +17,7 @@
 | 파일의 문법, `=` 양옆의 공백, 이름 없는 맨 앞 값, 벤더 동작, 구획 순서, 조건은 비교 하나 | 설계 6.4절 |
 | 진단의 모양: 줄과 칸(칸은 유니코드 스칼라 수), 바이트 범위, 고정된 종류 이름, 층. 깨진 줄 하나에 진단 하나. `orphan-indent`, `tab-in-line`의 철자 | 설계 6.9절. 요구 HBT-10 |
 | 줄마다 `LineId`, 토큰마다 바이트 범위 | 설계 6.10절. `hbs_text.md` |
-| 크레이트의 몫: 명령 지식 없는 구문, 임의 깊이, 조건 문법(시뮬레이션 규칙과 공용) | 설계 11장 |
+| 크레이트의 몫: 명령 지식 없는 구문, 깊이 상한(`MAX_DEPTH`)까지의 깊이, 조건 문법(시뮬레이션 규칙과 공용) | 설계 11장 |
 | 형식이 틀린 줄과 범위 밖의 줄은 원문 그대로 두고 그런 줄이 든 계획은 거부한다 | 설계 1장. `architecture/quality-rules.md` FB-7 |
 | 1단계 부분집합(구문마다의 결과), 조건 문법, 공개 표면, 말뭉치의 목록, `.diag` 형식, "무손실"의 뜻 | 꾸러미 S1-C 계획 2.1절, 2.4절, 계약 15, 5장 |
 | 계약 22의 표면, 규칙, 말뭉치, 편집, 빠른 수정, 표준 표기, 토큰 부류와 개요, 깊이의 상한 | 꾸러미 S2-C 계획 4절의 계약 22와 부록 A 3절, 그 결정. 설계 6.2~6.11절, 11장, 14장. 16절부터 |
@@ -358,6 +358,8 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 
 **진단 말뭉치** `fixtures/s1/script/diag/<사례>.hbt`와 `<사례>.diag`. `.hbt`는 LF이고 BOM이 없다.
 
+이 말뭉치는 계약 15의 `parse`가 내야 했던 진단의 기록이다. 계약 22의 `parse`는 뒤 계약의 꼴을 타입으로 읽어 다른 진단을 내므로, 이 `.diag`는 지금의 `parse`의 답이 아니다(16.2절). 파일은 얼린 1단계 기준으로 남고 `tests/diag/`가 그 꼴과 위치를 데이터로 본다(27.5절). 아래 표의 `not-supported-yet`과 "부분집합 밖"은 계약 15의 말이고, 그 표지는 S2-N4a가 없앴다(16.3절). 계약 22의 진단 말뭉치는 27.3절이다.
+
 `.diag`의 형식: 첫 줄 `hbs-diag 1`. 그다음 기대 진단마다 한 줄, 범위의 시작 순서.
 
 ```
@@ -404,7 +406,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `pa
 | `TEXT_PASS`, `TEXT_FAIL_CURRENT`, `TEXT_FAIL_TEARDOWN`, `TEXT_LIMIT_STATIC`, `TEXT_FOREIGN_SETPOINT`, `TEXT_NOTHING`, `TEXT_NO_VERDICT`, `TEXT_PEER_FAULTS` | 시나리오 테스트 파일의 글(`include_str!`) |
 | `TEXT_DIGESTS_TESTS` | `tests.txt`의 글 |
 | `TEXT_BOM_CRLF`, `TEXT_MIXED_ENDINGS`, `TEXT_NO_FINAL_NEWLINE`, `TEXT_HANGUL_TITLE`, `TEXT_COMMENTS_AND_BLANKS` | 바이트 사례의 글. BOM과 CR이 그대로 들어 있다 |
-| `DIAG_CASES: [DiagCase; 22]`, `diag_case(name)` | 진단 말뭉치. `DiagCase { name, text, diag }` |
+| `DIAG_CASES: [DiagCase; 22]`, `diag_case(name)` | 1단계 진단 말뭉치(얼린 기준, 12.1절과 27.5절). `DiagCase { name, text, diag }` |
 | `document_<id>()` | 그 파일의 문서. 시나리오 여덟, `no_final_newline`, `hangul_title`, `comments_and_blanks`, `primary_value`. `hbs_text::fixtures::document_lf`로 짓는다 |
 | `script_<id>()` | `parse(&document_<id>())`가 내야 하는 `Script`. 위와 같은 열둘 |
 | `script_bom_crlf(document)`, `script_mixed_endings(document)` | 그 파일의 `Script`. 문서를 인자로 받는다(아래) |
@@ -444,7 +446,7 @@ pub fn token(fixture: &str, document: &TextDocument, line: usize, text: &str, oc
 pub fn line_id(fixture: &str, document: &TextDocument, line: usize) -> LineId;
 ```
 
-줄 번호는 1부터 센다. 빌더가 짓는 것은 타입 있는 줄뿐이다. `Unsupported`, `Broken`, `Uninterpreted` 줄이 든 사례의 기준은 `.diag`다.
+줄 번호는 1부터 센다. 빌더가 짓는 것은 타입 있는 줄뿐이다. `Broken`, `Uninterpreted` 줄이 든 사례의 기준은 `.diag`다. 계약 15에서는 `Unsupported` 줄이 든 사례도 그랬다(그 갈래는 S2-N4a가 없앴다, 16.3절).
 
 - **`ScriptBuilder`는 해석기가 아니다.** fixture를 쓰는 사람이 줄마다 토큰을 줄 순서대로 선언한다. 빌더는 그 줄을 한 번 지나가며 선언한 토큰이 그 자리에 있는지 확인하고 범위를 가져온다. 수는 mantissa와 scale로 준다. 글에서 읽지 않는다. `finish`는 노드의 줄이 문서의 노드 줄과 줄 순서까지 같지 않으면 `panic!`한다. 그래서 여기서 지은 스크립트는 줄을 빠뜨리지 않는다. `indent_unit`은 손으로 준다.
 - `condition("output == off", &["output"], compare(CompareOp::Eq, word("off")))`처럼 쓴다. `left`는 이름 하나, 둘, 셋이다. `quantity("9 V", 9, 0, "V")`는 쓴 글, mantissa, scale, 단위다.
@@ -454,6 +456,8 @@ pub fn line_id(fixture: &str, document: &TextDocument, line: usize) -> LineId;
 ## 13. 구현 꾸러미가 닫은 것
 
 구현 꾸러미 S1-4가 ACC-1.4를 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_script.rs`)의 모듈이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다.
+
+이 절은 S1-4 때의 기록이다. S2-N4a 뒤의 시험은 29절이다: `tests/reference/`는 계약 22의 말뭉치(`S2_DIAG_CASES`, 27.3절)와 오류 말뭉치를 보고, 1단계 진단 말뭉치는 `tests/diag/`가 데이터로만 본다(27.5절). 아래의 `Unsupported`는 계약 15의 갈래이고 S2-N4a가 없앴다(16.3절).
 
 - 같음 시험: 1단계 부분집합만 든 말뭉치 파일마다 `parse(&document_<id>()) == script_<id>()`다(`tests/scripts_read/`). `script_bom_crlf`와 `script_mixed_endings`는 그 바이트를 `TextDocument::parse`한 문서로 본다(`tests/lossless/`). `bom_crlf`의 1번 줄 `hbt`의 범위는 `3..6`이다.
 - 기준 진단: `DIAG_CASES`의 사례마다, `parse`가 낸 진단을 12.1절의 형식으로 적은 글이 `.diag`와 바이트로 같다(`tests/reference/`). 말뭉치 자체의 형식과 위치는 `tests/diag/`가 손으로 적은 표와 견준다.
@@ -473,6 +477,8 @@ pub fn line_id(fixture: &str, document: &TextDocument, line: usize) -> LineId;
 ## 15. 계획의 글자보다 더 정한 것
 
 S1-4가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 기준 `.diag`가 이 읽기에 기댄다. 주도 세션이 스물한 읽기를 모두 확인했다(꾸러미 S1-C의 결정 7절 27). 바뀌면 말뭉치가 함께 바뀐다.
+
+3, 4, 12번은 계약 15의 부분집합 표지(`Unsupported`, `not-supported-yet`)의 읽기이고, 19번은 그 부분집합 밖의 줄의 읽기다. S2-N4a가 표지를 없앤 뒤(16.3절) 그 꼴은 17~21절의 타입 있는 값과 줄이고(점 있는 타입 이름의 `uses`는 18.2절), 이 넷은 계약 15의 기록으로만 남는다.
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
@@ -653,7 +659,7 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 깊이 d(4.2절의 4번)가 `MAX_DEPTH`(16) 이상인 줄은 `Broken`, `depth-limit`이고 범위는 `Node::range`다. 그 줄은 묶는 머리가 되므로 그 아래의 줄은 `Uninterpreted`다. 깊이를 모르는 줄은 4.2절대로 놓인다. 그래서 `parse`가 내는 나무의 노드 깊이는 많아야 17이다(깊이 15의 줄, 그 아래의 깨진 줄, 그 아래의 나란한 `Uninterpreted` 줄).
 
 - 이유: 나무를 걷는 이 크레이트의 함수들과 `Node`의 파생 `Clone`, `PartialEq`, `Debug`, `Drop`이 단계마다 한 번 되부른다. 문서는 바깥 입력이므로 그 깊이가 스택의 깊이를 정하면 안 된다(`quality-rules.md` ER-5, RS-5). 테스트가 쓰는 가장 깊은 줄은 깊이 12쯤이다(파일, 테스트, step, 겹친 반복 몇, 명령, 창, 판정 줄). 16은 그 위에 여유를 두고 걷기를 작은 고정 단 수로 묶는다.
-- 설계 11장의 "임의 깊이"는 "이 상한까지의 어떤 깊이"로 읽는다. 설계의 글은 주도 세션이 맞춘다.
+- 설계 11장은 이 상한까지의 깊이를 적는다. 처음에는 "임의 깊이"였고, "이 상한까지의 어떤 깊이"로 읽었다. 단계 끝 문서 손질(꾸러미 S2-D3)이 설계의 글을 맞췄다.
 - `depth-limit` 줄은 사슬에 들지 않는다. 그래서 그 아래의 깊이 모르는 줄도 깊이 17을 넘지 않고, 깊이 17 이상의 줄은 부모가 없어 `indent-jump`(또는 `orphan-indent`)다. `depth-limit`은 깊이가 정확히 16인 줄에만 난다(꾸러미 S2-N4a의 읽기 1).
 
 ## 18. 줄의 꼴
@@ -774,6 +780,8 @@ S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다�
 ## 20. 진단
 
 `Diagnostic::kind`는 `ScriptKind::as_str()`이다. `data`는 언제나 `DiagnosticData::None`이다. `message`는 계약이 아니다. 종류마다 문장 꼴 하나를 코드가 갖고(계획 OD-24 (b)), 설계 6.9절의 열 줄의 글은 계약 25의 `boot.messages`가 고정한다.
+
+`window-not-attached`의 글은 윗줄(창의 바로 앞 형제)을 그 줄의 머리로 이름 짓는다: 첫 토큰부터 보내는 것의 이름 끝까지의 글 그대로다. 동작은 `ROLE.VERB`(벤더 동작은 `ROLE.VENDOR.VERB`), `call`은 `call 이름`, `start`는 `start ROLE.STREAM`이고, 인자, 핸들, 줄 끝 주석은 넣지 않는다. 그 밖의 글은 설계 6.9절의 것이다. `boot.messages`의 줄은 `ign.close` 하나만 보이고, 그 한 줄 밖에서 이 글도 계약이 아니다(`hbs_plan.md` 15절의 95, 구현 꾸러미 S2-N9b, 꾸러미 S2-C 결정 43절).
 
 | 이름 | 층 | 심각도 | 줄 | 범위 |
 |---|---|---|---|---|
@@ -1068,7 +1076,7 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 
 ### 27.4 설계 6.9절의 오류 말뭉치
 
-`fixtures/s2/errors/boot.hbt`와 `cycle.hbt`는 6.9절 목록의 파일 이름마다 하나다. 6.9절의 진단을 모두 내고, 이 크레이트의 층과 결합 층의 줄이 함께 있다. 위치는 이 파일의 위치이고 6.9절의 위치를 따르지 않는다(계획 OD-25 (a)). 6.9절의 목록은 주도 세션이 이 파일에 맞춘다.
+`fixtures/s2/errors/boot.hbt`와 `cycle.hbt`는 6.9절 목록의 파일 이름마다 하나다. 6.9절의 진단을 모두 내고, 이 크레이트의 층과 결합 층의 줄이 함께 있다. 위치는 이 파일의 위치다(계획 OD-25 (a)). 6.9절의 목록은 단계 끝 문서 손질(꾸러미 S2-D3)이 이 파일의 위치와 차례에 맞췄다.
 
 | 6.9절의 줄 | `boot.hbt`의 자리 | 층(주인) |
 |---|---|---|
@@ -1085,9 +1093,9 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 
 이 크레이트의 층의 줄은 `ERRORS_BOOT_SCRIPT_DIAG`(셋)와 `ERRORS_CYCLE_SCRIPT_DIAG`(없음)다. 계약 25의 `boot.diag`와 `cycle.diag`는 이 줄들을 그대로 담고 결합 층의 줄을 더한다. `dut-value-missing`이 나려면 `ecu_a` 프로필에 `var.alive_id`가 있고 `ecu_b`에 없어야 한다(계약 23의 프로필, 30절의 요청).
 
-### 27.5 물러나는 기준
+### 27.5 물러난 기준
 
-`fixtures/s1/script/diag/*`와 `DIAG_CASES`는 S2-N4a부터 거짓이 된다(뒤 계약의 꼴이 타입으로 읽히므로). S2-N4a가 자기 시험을 `S2_DIAG_CASES`로 옮기고, 지우는 일은 전환 꾸러미 S2-CX가 한다(`fixtures/README.md`의 2단계 절). 1단계의 시나리오 파일, 다이제스트, `script_<id>()`, 바이트 사례 다섯은 참으로 남는다.
+`fixtures/s1/script/diag/*`와 `DIAG_CASES`는 S2-N4a부터 지금의 `parse`의 답이 아니다(뒤 계약의 꼴이 타입으로 읽히므로). S2-N4a가 `parse`의 시험(`tests/reference/`)을 `S2_DIAG_CASES`로 옮겼다. 전환 꾸러미 S2-CX는 읽히는 1단계 기준을 지우지 않았고, 이 말뭉치는 얼린 1단계 기준으로 남는다(꾸러미 S2-C 결정 52절, `fixtures/README.md`의 덧붙임 5): `tests/diag/`가 그 꼴과 위치를 데이터로 본다(12.1절). 1단계의 시나리오 파일, 다이제스트, `script_<id>()`, 바이트 사례 다섯은 참으로 남는다.
 
 ## 28. 호출자가 가정하면 안 되는 것 (계약 22)
 
@@ -1113,6 +1121,8 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 | S2-N4a | 17~21절의 `parse`와 `parse_condition`. `parse(&document_<id>()) == script_<id>()`(다섯 파일, 진단 없음). `S2_DIAG_CASES`의 사례마다 `.diag`와 바이트로 같음, 오류 말뭉치의 이 크레이트 층 줄. 생성한 유효 나무가 진단 없이 그 나무로 다시 읽힌다는 속성(해석기와 코드를 나누지 않는 출력기로). 임의 UTF-8 문서의 덮음, 범위, panic 없음, 줄마다의 진단 수, 부분집합 표지가 없음. `tokens`(26.1절의 덮음 속성). 1만 줄 문서가 진단 없이 읽히고 노드 수가 맞음(시간은 재지 않는다). `depth-limit`의 경계와 그 하나 위. 16.3절의 넷과 `TokenClass::NotInThisStage`를 없앴다 | `scripts_read`, `reference`, `lossless`, `properties`, `properties::trees`, `rules`, `conditions_read`, `s2_surface::tokens` |
 | S2-N4b | 22~25절. `FIX_CASES`와 `FMT_CASES`의 쌍. `format`의 멱등과 "같은 스크립트": 생성한 유효 나무를 무작위 공백, 단위, BOM, CRLF로 찍은 글이 표준 표기로 찍은 글과 바이트로 같아지고, 그 글이 같은 나무로 읽히고 다시 패치가 없음. `EditOp`마다 편집 국소성(편집 밖의 줄이 바이트와 id를 지킴)과 편집 뒤 새 진단 없음, 줄 끝 주석이 있는 줄의 `AddArgument`, `for each` 안팎으로 `step`을 옮길 때의 `reindented`와 남는 주석의 `reparented`, 문법이 막는 자리와 깨진 문맥의 거절, BOM과 CRLF가 남음. 생성한 나무의 무작위 편집과 임의 글에서의 panic 없음, 패치가 적용됨. 세 거절 열거의 `NotInThisStage`를 없앴다 | `s2_surface::edits`, `s2_surface::fixes`, `s2_surface::standard`, `properties::trees`, `properties::tools`, `s2_surface`(골격이 없음) |
 | S2-N5 | `hbs fmt`(계약 50의 `fmt` 절). 이 크레이트의 표면만 쓴다 | `hbs_cli` |
+
+단계 끝 손질 S2-D3이 `s2_surface`의 표지 시험 둘을 줄였다. 골격이 없음을 보던 시험(S2-N4b 행의 "골격이 없음")은 지웠다: 단계 골격의 표지는 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 찾고(`tools/README.md`), 그 낱말을 글로 적은 시험이 그 gate에 걸린다. 부분집합 표지가 없음을 보던 시험(S2-N4a 행)은 남고, `Unsupported`(16.3절의 표지 셋)와 종류 `not-supported-yet`을 본다. 넷째 표지 `ScriptKind`의 갈래 이름은 gate의 부분집합 표지와 같아 단계 끝 gate가 이 크레이트에서 거부하므로 시험에 적지 않았다(꾸러미 S2-C 결정 53절).
 
 ## 30. 계획의 글자보다 더 정한 것 (계약 22)
 

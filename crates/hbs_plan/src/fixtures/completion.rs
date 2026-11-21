@@ -1,7 +1,7 @@
 //! The one hand table of completion (S2-C plan, contract 25 "Completion"; section 8, request
 //! N-5): written from design 5 (the order of the categories), design 6.10 (what each place
 //! offers), section 15 items 62 to 65 of the description document (the places beyond design
-//! 6.10), the staged std pack's `supply.type.toml` and `relay.type.toml`, the demo pack's
+//! 6.10), the stage-2 std pack's `supply.type.toml` and `relay.type.toml`, the demo pack's
 //! `fan.type.toml` and `commands/fan.hbt`, and the profile `ecu_a.dut.toml`. The G lane
 //! reuses this table and writes none of its own.
 //!

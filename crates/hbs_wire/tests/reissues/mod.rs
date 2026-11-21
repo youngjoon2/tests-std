@@ -207,12 +207,11 @@ fn runs_value(label: &str) -> String {
 
 /// The digest of the stage-2 `supply.type.toml`: the file the hashed line `type supply@1
 /// <digest>` of the block `types board_a` in `runs.txt` names. The file is found by its type id,
-/// never by a path: the std pack sits at a staged place until the cutover S2-CX moves the same
-/// bytes to `packs/std/`, and no test writes that staged path (`fixtures/README.md`, addition
-/// 1), so the move changes no line of this test. The digest is bound to the bytes elsewhere: the
-/// block's value is the SHA-256 of its text (`hbs_cli/tests/run_digests`), every re-issued
-/// session cites that value (below), and `hbs_simhost/tests/reissues` computes it from the bytes
-/// of the stage-2 type file.
+/// never by a path (`fixtures/README.md`, addition 1), so the cutover S2-CX, which moved the
+/// same bytes to `packs/std/`, changed no line of this test. The digest is bound to the bytes
+/// elsewhere: the block's value is the SHA-256 of its text (`hbs_cli/tests/run_digests`), every
+/// re-issued session cites that value (below), and `hbs_simhost/tests/reissues` computes it
+/// from the bytes of the stage-2 type file.
 fn std_supply() -> String {
     let all = blocks("runs.txt", RUNS_TXT);
     let named: Vec<&str> = block("runs.txt", &all, "types board_a")

@@ -76,8 +76,8 @@ pub enum Simulator<'a> {
 
 /// Copies the product place of the tests into `<folder>\packs`, the product pack place of an
 /// install there (`hbs_cli.md` 4, 20.4): the folder `hbs_files::fixtures::product_place()`
-/// names, the std pack that is staged until the cutover S2-CX (plan W-5). No test writes the
-/// staged path.
+/// names, which holds the std pack since the cutover S2-CX (plan W-5). No test writes a path
+/// inside it.
 pub fn product_packs(folder: &Path) {
     copy_tree(&product_place(), &folder.join("packs"));
 }

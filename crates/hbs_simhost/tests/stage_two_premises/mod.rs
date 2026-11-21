@@ -6,9 +6,9 @@
 //! 5): the digest is found as the JSON string of its 64 hex digits.
 //!
 //! The type files come from the fixtures of `hbs_catalog` (`TEXT_STD_*`, `TEXT_DEMO_FAN_TYPE`),
-//! not from a path written here: the std pack is staged until the cutover S2-CX moves it, and
-//! the moved path is written only in that crate's fixture code (`fixtures/README.md`, addition
-//! 1), so the move changes no line of this test.
+//! not from a path written here: the std pack's path is written in that crate's fixture code
+//! (`fixtures/README.md`, addition 1), so the cutover S2-CX, which moved the pack to the
+//! product place, changed no line of this test.
 
 use hbs_catalog::fixtures::{
     TEXT_DEMO_FAN_TYPE, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_RELAY,

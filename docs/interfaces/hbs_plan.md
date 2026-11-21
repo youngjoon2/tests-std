@@ -578,7 +578,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 - 설계 6.9절에 없는 줄이 넷이다. `box`의 `role-undeclared`: `ecu_a`에 역할 `box`가 없다(4.1절의 규칙은 타입이 풀리지 않아도 역할을 따로 본다. 1단계의 결합도 그렇다). `left-held` 셋: 말뭉치의 `main.on`과 `ign.close`를 놓는 줄이 없다(위 규칙). 10행의 `main.set`은 단위가 없어 노드가 없지만 앞선 설정으로 센다(4.13.7절의 2): 11행에 `energize-unset`은 없다.
 - 14행의 줄(탭)은 스크립트의 `tab-in-line`만 받는다. 결합할 것이 남으면 `main.set voltage=12V limit=2A`이고 진단이 없다.
 - `boot.messages`는 설계 6.9절의 열 줄을 `hbs check`가 쓰는 꼴(`hbs_cli.md` 7.3절)로 담는다. 첫 줄 `hbs-messages 1`, 그다음 줄마다 `<파일 이름>:<줄>:<칸> <심각도>[<종류>] <메시지>`(풀리지 않음은 `unresolved`만), 사이는 공백 하나, LF. 차례는 `boot.hbt`, `cycle.hbt`의 파일 차례이고 파일 안에서는 위치의 차례다. 위치는 말뭉치 파일의 것이다(OD-25 (a)). 메시지는 6.9절의 글이고, 두 줄로 쓴 것은 공백 하나로 잇는다. `(빠른 수정)`도 글의 일부다.
-- 6.9절과 다른 글은 하나다: `dut-value-missing`의 `(12행)`은 말뭉치의 `duts` 줄인 `(6행)`이다. 줄 번호는 위치이고 위치는 말뭉치의 것이다.
+- 위치와 글이 6.9절의 목록 그대로다. `dut-value-missing`의 `(6행)`은 말뭉치의 `duts` 줄이다: 줄 번호는 위치이고 위치는 말뭉치의 것이다. 6.9절의 목록이 처음에는 다른 위치와 `(12행)`을 적었고, 단계 끝 문서 손질(꾸러미 S2-D3)이 그것을 말뭉치에 맞췄다(OD-25 (a)).
 - 열 줄 가운데 셋(`tab-in-line`, `window-not-attached`, `orphan-indent`)은 `hbs_script`의 진단이다. 그 메시지도 이 파일이 고정한다(`hbs_script.md` 20절). `window-not-attached`의 글은 윗줄의 머리(`ign.close`)를 넣는다(15절의 95).
 
 #### 4.13.4 1단계 계획 fixture의 2단계 짝 (OD-20 (b))
@@ -594,7 +594,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 
 - 짝마다 `runnable_<id>_s2()`가 있다. 경고만 더하므로 돌 수 있다.
 - `limit_static`, `nothing`, `no_verdict`, `peer_faults`의 1단계 fixture는 2단계에도 참이다: 창도, 앞선 설정 없는 전원도, 놓지 않은 것도 없다. `peer_faults`의 첫 테스트는 `main.on`(6행)을 놓지 않지만 `registry_std()`의 `supply@1`은 `pair`를 선언하지 않으므로 그 입력에서는 `left-held`가 없다. 2단계 std 팩(`std_registry()`, `on`과 `off`가 쌍 `output`)으로 지으면 6행에 `left-held`가 선다: 2단계 적재기로 다시 낸 `a_peer_faults`(행 j3)의 stderr가 그 경고를 쓴다.
-- S2-N9b의 결합으로 다섯 시나리오의 1단계 fixture(`plan_pass()` 등)는 `build`의 답이 아니다: 1단계 시나리오 시험(`tests/scenarios`)이 짝과 견준다. 옛 다섯과 그 `runnable_…`은 1단계 결합(계약 43)의 답으로 남고, 엔진의 1단계 시험이 그것을 입력으로 쓴다(꾸러미 S2-C 결정 42절의 4). 물러나게 하는 것은 어느 시험도 그것을 읽지 않게 된 뒤 단계 끝의 정리다(12.2절, `fixtures/README.md`의 물러나는 기준, 15절의 84).
+- S2-N9b의 결합으로 다섯 시나리오의 1단계 fixture(`plan_pass()` 등)는 `build`의 답이 아니다: 1단계 시나리오 시험(`tests/scenarios`)이 짝과 견준다. 옛 다섯과 그 `runnable_…`은 1단계 결합(계약 43)의 답으로 남고, 엔진의 1단계 시험이 그것을 입력으로 쓴다(꾸러미 S2-C 결정 42절의 4). 물러나게 하는 것은 어느 시험도 그것을 읽지 않게 된 뒤 단계 끝의 정리였다(12.2절, 15절의 84). 2단계 끝에도 엔진의 1단계 시험이 읽으므로, 옛 다섯과 그 `runnable_…`은 얼린 1단계 기준으로 남는다(꾸러미 S2-C 결정 52절, `fixtures/README.md`의 덧붙임 5).
 - 1단계 시나리오를 도는 `hbs run`의 stderr에도 짝의 경고가 선다(`hbs_cli.md` 10절. S2-N9b가 그 기대를 고쳤다, 13.5절).
 
 #### 4.13.5 사례가 없는 검사
@@ -710,7 +710,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - **층.** 사전 점검의 거절에는 층(`hbs_schema::Layer`)이 없다. `Layer`의 셋(`syntax`, `structure`, `binding`)은 계획을 짓는 검사의 층이고 사전 점검은 그 뒤의 단계다(설계 1장의 규칙 3, 7장). 기록에서는 `refusals`라는 목록이 그 단계다.
 - **원천이 없는 거절.** `Refusal::source`가 `None`인 거절(프로필의 이미지, 역할의 타입에 쌍둥이가 없음처럼 테스트 파일의 줄이 아니라 프로필이나 대상에 대한 것)은 기록에 자리 없이 선다: 입력, 위치, 범위를 적지 않고 `subject`만 그것을 이름 짓는다. 자리를 지어내지 않는다. 원천이 있는 거절은 그 파일(`Plan::files`의 다이제스트)과 범위의 시작 위치와 범위를 싣는다.
 - 주석(`notes`)은 거절이 아니고 `refused` 줄에 들지 않는다.
-- 이 판의 `hbs run`은 사전 점검을 아직 부르지 않는다(1단계 적재 길, `hbs_cli.md` 20.7절). S2-N9b가 골격의 거절 `not-in-this-stage`를 없앴다.
+- `hbs run`은 계획이 돌 수 있으면 사전 점검을 부른다. 거절이 하나라도 있으면 테스트를 돌리지 않고 이 꼴의 `refused` 줄을 쓰고 종료 2다(`hbs_cli.md` 20.7절의 8. 구현 꾸러미 S2-N16b가 1단계 적재 길을 없애고 채웠다). S2-N9b가 골격의 거절 `not-in-this-stage`를 없앴다.
 
 ## 7. 닫힘
 
@@ -773,7 +773,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 
 ## 11. 이 단계에 없는 것
 
-단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 시험 `tests/skeleton/`이 `src/`의 모든 파일(`fixtures/checks.rs` 포함)에서 그 표식이 없다는 것을 본다.
+단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 그 표식이 없다는 것은 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 본다(`tools/README.md`). S2-N9b 뒤 `tests/skeleton/`의 시험 하나가 `src/`의 모든 파일(`fixtures/checks.rs` 포함)을 손으로 나열해 같은 것을 보았고, 단계 끝 손질 S2-D3이 그 시험을 지웠다: 표식의 낱말을 글로 적은 그 시험이 단계 끝 gate에 걸리고, gate가 하는 일의 좁은 사본이었다.
 
 정적 검사(4.12절, 4.13절)도 S2-N9b가 채웠다. 아직 열린 것: 편집 영향(OD-37). 코드 명령은 5단계(계약 39)다.
 
@@ -803,7 +803,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 - 2단계 계획의 진단: `suite`의 `left-held`(17행 `ign.close`)와 `stimulus-unconfirmed`(23행 `never`, 3.6절. 그 관측자의 깃발도 선다), `stream_faults`의 `stimulus-unconfirmed`(38행 `never`), `demo_fan`의 `stimulus-unconfirmed`(16행 `never`), `demo_fan_limit`의 `limit-exceeded`(5행 `3500rpm`, `limit.fan_speed.max`, `speed`, 3000 rpm, 3500 rpm, `arg:speed`). 나머지는 진단이 없다. 스크립트의 진단은 없다.
 - 크레이트 안쪽의 생성자는 `Plan::assemble(PlanParts)`와 `RunnablePlan::assemble(plan)`이다(`pub(crate)`, 기능 `fixtures`일 때만). 받은 부분을 확인 없이 그대로 담는다.
 - 계획 1.4절의 프로세스 없는 사례의 계획은 이 계약에 없다(가벼운 절차). 엔진의 구현 꾸러미가 자기 시험으로 짓는다.
-- OD-20 (b): 1단계 계획 fixture의 2단계 짝(`needs-hold`, `energize-unset`, 실효 주기)과 정적 검사의 fixture(`check_cases()`, `error_corpus()`, 검사 프로필)는 4.13.6절이다. S2-N9b의 결합에서 옛 다섯은 `build`의 답이 아니고(4.13.4절), 엔진의 1단계 시험이 입력으로 쓰는 1단계 결합의 답으로 남는다(꾸러미 S2-C 결정 42절의 4). 물러남은 그것을 읽는 시험이 없어진 뒤 단계 끝의 정리다(15절의 84).
+- OD-20 (b): 1단계 계획 fixture의 2단계 짝(`needs-hold`, `energize-unset`, 실효 주기)과 정적 검사의 fixture(`check_cases()`, `error_corpus()`, 검사 프로필)는 4.13.6절이다. S2-N9b의 결합에서 옛 다섯은 `build`의 답이 아니고(4.13.4절), 엔진의 1단계 시험이 입력으로 쓰는 1단계 결합의 답으로 남는다(꾸러미 S2-C 결정 42절의 4). 물러남은 그것을 읽는 시험이 없어진 뒤 단계 끝의 정리였고(15절의 84), 2단계 끝에도 그 시험이 읽어 얼린 1단계 기준으로 남는다(꾸러미 S2-C 결정 52절, 4.13.4절).
 
 ## 13. 구현 꾸러미와 계약 행이 닫은 것
 
@@ -822,7 +822,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 - `tests/plan_texts/`: 2단계 계획 fixture마다 `render`가 `.plan` 파일과 바이트로 같다. 파일의 꼴(첫 줄, LF, 들여쓰기). `plan_every_form()`이 손으로 쓴 글과 같다(노드 종류, 창의 자리, 판정, 값과 값 타입, 역할의 안전, 진단 데이터의 모든 꼴).
 - `tests/stage2_fixtures/`: `runnable_<id>()`가 `into_runnable`의 답이다. 모든 부분의 단계 참조와 원천이 같은 파일의 같은 줄이다. 모든 슬롯이 번호대로이고 어느 부분이 부른다. 파일 범위가 테스트를 차례로 덮는다. 역할이 프로필의 역할이고 레지스트리의 타입이며 위치가 프로필의 낱말이다. `step`과 `call`의 경로(3.2절).
-- `tests/skeleton/`: 단계 골격의 다섯 자리와 그 답, 소스에서 골격 표식이 선 파일, `listed_profiles`, `with_images`, 계약 25의 종류의 철자와 심각도.
+- `tests/skeleton/`: 단계 골격의 다섯 자리와 그 답, 소스에서 골격 표식이 선 파일, `listed_profiles`, `with_images`, 계약 25의 종류의 철자와 심각도. 표식이 선 파일을 보던 시험은 단계 끝 손질 S2-D3이 지웠다(11절).
 - `tests/completion_table/`: 표의 커서와 패치가 글 안에 있고, 후보가 std 팩의 타입 파일과 `ecu_a`가 선언한 것을 선언 차례로 든다.
 - `src/plan.rs`, `src/render.rs`의 단위 시험: 프로필 없는 계획과 다른 파일의 진단의 거절, 주기와 따옴표 글의 글.
 

@@ -3,8 +3,9 @@
 //! (section 12.1), are the reference texts byte for byte (sections 27.3, 27.4 and 29).
 //!
 //! The corpus of contract 15 (`fixtures/s1/script/diag/`, `DIAG_CASES`) is retired from the
-//! package S2-N4a on (section 27.5): its later forms now read as typed lines. The module `diag`
-//! keeps it as data until the cutover removes it.
+//! package S2-N4a on (section 27.5): its later forms now read as typed lines. It stays as a
+//! frozen stage-1 reference, and the module `diag` keeps checking it as data
+//! (`fixtures/README.md` addendum 5, S2-C decisions 52).
 
 use hbs_schema::{Diagnostic, DiagnosticData};
 use hbs_script::fixtures::{

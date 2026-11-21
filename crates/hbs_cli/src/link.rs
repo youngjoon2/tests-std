@@ -851,14 +851,16 @@ mod tests {
     //! (`hbs_cli.md` 9).
     //!
     //! The sessions are the stage-2 re-issues `a_<id>` (package S2-C3 row j3): from S2-N16b on
-    //! `hbs.exe` runs with the stage-2 std pack, and the stage-1 transcripts are retired
-    //! references (plan W-5, `fixtures/README.md` addendum 5; S2-CX deletes them). The stage-1
+    //! `hbs.exe` runs with the stage-2 std pack, and the stage-1 transcripts are retired from
+    //! this crate's tests: they stay in place as frozen stage-1 references that other crates
+    //! still read (plan W-5, `fixtures/README.md` addendum 5, S2-C decisions 52). The stage-1
     //! `variants.lines` and `peer_faults_results.lines` stay true. A reply is read against the
     //! declaration [`SUPPLY`] written here by hand, or a hand-made reading whose fields are the
     //! ones the line carries. A test under `src/` cannot take the std pack's bytes from their
     //! owner's fixture (the gate's layer rule, `tools/README.md` "Fixture paths"), and the files
-    //! of the product place change their bytes at the cutover S2-CX, so no path of them is
-    //! written here (`fixtures/README.md` addendum 1; S2-C decisions 51 C13 and F10).
+    //! of the product place can change their bytes (the cutover S2-CX changed those of
+    //! `types/supply.type.toml`), so no path of them is written here (`fixtures/README.md`
+    //! addendum 1; S2-C decisions 51 C13 and F10).
     //! [`SUPPLY`] declares what of the stage-2 std pack's `supply@1` these replies are read
     //! against, as that file writes it: the id, the channels, the verbs `set`, `on`, `off` and
     //! the readings `setpoint` and `output` with their fields, values, origin and not-known

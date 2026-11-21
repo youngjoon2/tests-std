@@ -506,8 +506,9 @@ mod tests {
     // The two event readings the stream messages of the reference sessions are read against:
     // `line` of the std pack's `console@1` and `frame` of its `can@1`, declared by hand as
     // `hbs_catalog.md` 16 gives them, in types that declare nothing else. The tests do not name
-    // the place the std pack is staged at (plan W-5, `fixtures/README.md` addendum 1), and a
-    // fixture module serves `tests/` only (the layer rule), so no pack file is read here.
+    // a path in the product place, whose files can change their bytes (plan W-5,
+    // `fixtures/README.md` addendum 1), and a fixture module serves `tests/` only (the layer
+    // rule), so no pack file is read here.
     const CONSOLE: &str = "type = \"console@1\"
 per_channel = false
 safe = \"none\"
