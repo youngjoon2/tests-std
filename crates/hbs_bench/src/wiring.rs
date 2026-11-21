@@ -92,8 +92,9 @@ pub enum WiringProblem {
         target: String,
         with: Name,
     },
-    /// The role's `target` table is refused by the driver's target schema at `key`. The
-    /// schema comes with [`DeviceDecl`] in stage 3; [`resolve_wiring`] gives none before.
+    /// The role's `target` table is refused by the driver's target schema at `key`.
+    /// [`resolve_wiring`] gives none: holding `target` against the driver's schema is the
+    /// plan's check (contract 25 widening, `hbs_bench.md` 31.8).
     TargetInvalid {
         role: Name,
         target: String,
@@ -118,8 +119,8 @@ pub struct Wiring {
 /// target finds exactly one endpoint (and one channel where the endpoint has channels), the
 /// endpoint's type id is the role's, it offers every group the role needs, and no earlier role
 /// resolved to the same device, endpoint and channel. A role that `types` does not name has
-/// no type to look for: it is `TypeNotOffered`. The drivers' `target` schemas are not given
-/// in this stage, so no role's `target` is held against one.
+/// no type to look for: it is `TypeNotOffered`. No role's `target` is held against a driver's
+/// schema here: that check is the plan's (`hbs_bench.md` 31.8).
 pub fn resolve_wiring(
     bench: &Bench,
     profile: &DutProfile,
@@ -362,6 +363,12 @@ pub struct EffectiveLimit {
     /// The profile path of the limit's maximum (`rail.vbat.max`), as in the binding.
     pub origin: String,
     pub min_origin: Option<String>,
+    /// Which of the two set the minimum: `None` exactly when `min` is `None`. Two equal
+    /// minimums name the rating, whose floor is the one a value may not go below.
+    pub min_from: Option<BoundSource>,
+    /// The rating's own minimum, whichever side set `min`: the floor the device cannot go
+    /// below, seen also when the binding's larger minimum set `min` (OD-35 (a)).
+    pub rating_min: Option<Quantity>,
 }
 
 /// Which side of an intersection set a bound.
@@ -394,8 +401,10 @@ pub enum IntersectError {
 /// The effective limit of `binding` under `rating`: the smaller maximum (the limit's when the
 /// two are equal), the larger minimum where both exist or the one that exists, and `Short`
 /// when a `nominal` is given and the rating's maximum is below it (`hbs_bench.md`, the rating
-/// table). `origin` and `min_origin` are the binding's. A comparison without an exact answer
-/// is returned as `Compare`, never taken as an order.
+/// table). `origin` and `min_origin` are the binding's. `min_from` names the side that set
+/// the minimum (the rating when the two are equal; the value keeps the binding's spelling) and
+/// `rating_min` is the rating's minimum (`hbs_bench.md` 31.4). A comparison without an exact
+/// answer is returned as `Compare`, never taken as an order.
 pub fn intersect(
     binding: &LimitBinding,
     nominal: Option<&Quantity>,
@@ -422,16 +431,17 @@ pub fn intersect(
     } else {
         (binding.max.clone(), BoundSource::Limit)
     };
-    let min = match (&binding.min, &rating.min) {
-        (Some(limit), Some(rated)) => {
-            if order(rated, limit)? == Ordering::Greater {
-                Some(rated.clone())
-            } else {
-                Some(limit.clone())
-            }
-        }
-        (Some(only), None) | (None, Some(only)) => Some(only.clone()),
-        (None, None) => None,
+    let (min, min_from) = match (&binding.min, &rating.min) {
+        (Some(limit), Some(rated)) => match order(rated, limit)? {
+            Ordering::Greater => (Some(rated.clone()), Some(BoundSource::Rating)),
+            // Equal values keep the binding's spelling (`hbs_bench.md` 30 #16) and name the
+            // rating, the floor a value may not go below.
+            Ordering::Equal => (Some(limit.clone()), Some(BoundSource::Rating)),
+            Ordering::Less => (Some(limit.clone()), Some(BoundSource::Limit)),
+        },
+        (Some(limit), None) => (Some(limit.clone()), Some(BoundSource::Limit)),
+        (None, Some(rated)) => (Some(rated.clone()), Some(BoundSource::Rating)),
+        (None, None) => (None, None),
     };
     Ok(RatingCheck::Covered(EffectiveLimit {
         kind: binding.kind.clone(),
@@ -440,5 +450,7 @@ pub fn intersect(
         max_from,
         origin: binding.origin.clone(),
         min_origin: binding.min_origin.clone(),
+        min_from,
+        rating_min: rating.min.clone(),
     }))
 }

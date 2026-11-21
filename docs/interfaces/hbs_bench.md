@@ -3,9 +3,9 @@
 계약 16과 계약 23의 설명 문서 가운데 `hbs_bench`의 몫이다. 파일을 읽어 트리로 만들고, 다이제스트를 계산하고, 경로와 팩 자리를 다루는 몫은 [`hbs_files.md`](hbs_files.md)에 있다. 코드와 fixture는 `crates/hbs_bench/`에, 1단계 DUT 파일은 `fixtures/s1/project/duts/`에, 2단계 예제 프로젝트의 파일은 `fixtures/s2/example/`에 있다. 시뮬레이션 모델의 2단계 몫(규칙 효과 `emit`, `put`, 예제 모델 `ecu_a.sim.toml`)은 계약 24(행 e1)의 것이고 5.1~5.3절에 있다.
 
 - 크레이트: `hbs_bench`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 예외로 `hbs_script`에 의존한다(시뮬레이션 모델의 `when`과 프로필의 `[identify]`가 `.hbt`와 같은 조건 문법이다). 시험에서만 `proptest`를 쓴다. `hbs_catalog`에는 의존하지 않는다: 역할의 타입은 여기서 이름일 뿐이고, 레지스트리에 있는지는 계획이 묻는다. 매니페스트의 모델은 이 크레이트에 있고, 레지스트리의 몫(계약 26)으로 옮기는 일은 `hbs_files::load_registry`가 한다(계획 OD-48 (b)).
-- 하는 일: `hbs_files`가 만든 트리(`hbs_schema::Tree`)에서 DUT 프로필, 시뮬레이션 모델, 벤치 파일, 프로젝트 파일(`hbstudio.toml`), 팩 매니페스트(`pack.toml`)를 타입 있는 모델로 복호한다. `extends`의 사슬을 프로필 하나로 푼다. 역할이 어느 한계에 묶이는지, `$dut.<경로>`가 무엇을 읽는지 답한다. 배선을 연 장비에 대어 풀고, 한계와 정격의 교집합을 구하고, 안전 지문의 글을 쓴다. 버전과 버전 범위를 읽는다.
-- 하지 않는 일: 파일을 읽지 않고, 다이제스트를 계산하지 않고, 경로를 풀지 않는다. 기술 파일의 모델(계약 35), 주소의 전송별 꼴(계약 32), 신뢰 기록과 허용(3단계)은 여기에 없다(9절).
-- 상태: 계약 16의 표면(1단계)은 구현되었다(구현 꾸러미 S1-6, ACC-1.9의 DUT와 모델 부분). 계약 23의 표면과 계약 24의 모델 부분은 구현 꾸러미 S2-N7이 구현했다(28절). 단계 골격(`not-in-this-stage`, `NotInThisStage`)과 부분집합의 경계 표시(`not-supported-yet`, `NotSupportedYet`)는 이 크레이트에 없다.
+- 하는 일: `hbs_files`가 만든 트리(`hbs_schema::Tree`)에서 DUT 프로필, 시뮬레이션 모델, 벤치 파일, 프로젝트 파일(`hbstudio.toml`), 팩 매니페스트(`pack.toml`)를 타입 있는 모델로 복호한다. `extends`의 사슬을 프로필 하나로 푼다. 역할이 어느 한계에 묶이는지, `$dut.<경로>`가 무엇을 읽는지 답한다. 배선을 연 장비에 대어 풀고, 한계와 정격의 교집합을 구하고, 안전 지문의 글을 쓴다. 버전과 버전 범위를 읽는다. 3단계에는 장비를 여는 길이 쓰는 순수 규칙(주소의 꼴과 정규형, 장비 신원 상태, 정격 하한의 출처, 이미지 형식의 선언)을 복호기와 따로 부르는 함수로 둔다(31절).
+- 하지 않는 일: 파일을 읽지 않고, 다이제스트를 계산하지 않고, 경로를 풀지 않는다. 기술 파일의 모델(계약 35), 장비를 여는 일과 전송별 설정(계약 32c), 신뢰 기록과 허용(계약 51), 장비의 `settings`와 역할의 `target`을 드라이버의 스키마에 대는 검사(계약 25 넓힘)는 여기에 없다(9절, 31.8절).
+- 상태: 계약 16의 표면(1단계)은 구현되었다(구현 꾸러미 S1-6, ACC-1.9의 DUT와 모델 부분). 계약 23의 표면과 계약 24의 모델 부분은 구현 꾸러미 S2-N7이 구현했다(28절). 계약 변경 S3-CB가 31절의 규칙을 더하고 구현했다. 단계 골격(`not-in-this-stage`, `NotInThisStage`)과 부분집합의 경계 표시(`not-supported-yet`, `NotSupportedYet`)는 이 크레이트에 없다.
 - `decode_dut_profile`은 16~24절의 규칙대로 파일 하나를 복호한다(16.7절). `extends`가 있는 파일은 사슬로 푼다(17절). 계약 23의 행에서 S2-N7까지는 1단계의 답(계약 23의 키에 `not-supported-yet`)을 지켰다(계획 W-1, W-2 (a)).
 
 ## 1. 근거
@@ -30,8 +30,9 @@
 | 예제 프로젝트의 파일, `ecu_a`·`ecu_b`의 `[var]`, 예제 벤치의 `bus` | 설계 14장. S2-C 결정 7절(벤치의 `bus`), 9절 행 b의 5(`dut-value-missing`) |
 | 크레이트의 몫: DUT 프로필, 벤치 파일, 매니페스트의 모델. 역할 해석, 한계, 배선, 정격 교집합, 안전 지문 | 설계 11장 |
 | 계약 24: 모델의 효과 `emit`, `put`, 읽기 인자가 있는 모델 조건, 예제 모델의 규칙 | 꾸러미 S2-C 계획 4절 계약 24, 1.2절, 1.3절, 부록 B D-3.6. 설계 14장의 모델 |
+| 계약 변경 S3-CB: 주소의 꼴과 정규형, 장비 신원 상태, `min_from`, `[image]`의 형식 선언 | 31.1절의 표 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절(계약 16), 29절(계약 23), 5.4절(계약 24)에 모았다. 구현 꾸러미 S2-N7이 계약 23과 24의 본문을 쓰며 고른 읽기는 30절이다. 14절은 주도 세션이 확인했다(꾸러미 S1-C 결정 18절). 29절은 계약 23의 병합 때 확인한다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절(계약 16), 29절(계약 23), 5.4절(계약 24), 31.9절(S3-CB)에 모았다. 구현 꾸러미 S2-N7이 계약 23과 24의 본문을 쓰며 고른 읽기는 30절이다. 14절은 주도 세션이 확인했다(꾸러미 S1-C 결정 18절). 29절은 계약 23의 병합 때 확인한다.
 
 ## 2. 공개 표면
 
@@ -357,8 +358,10 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 | 없는 것 | 어디서 오나 |
 |---|---|
 | 기술 파일의 모델과 그 템플릿 언어 | 계약 35(3단계). 계약 23은 매니페스트가 기술 파일을 가리키는 것만 복호한다 |
-| 주소의 전송별 꼴, 신원 상태, 장비를 열 때 `settings`의 검사 | 계약 32(3단계) |
-| 신뢰 기록과 허용 | 3단계(`hbs_machine_store`) |
+| 장비의 `settings`와 역할의 `target`을 드라이버의 스키마에 대는 검사, 주소의 전송이 드라이버의 `transports`에 있는지 | `hbs_plan`(계약 25 넓힘, S3-C4 p). 31.8절 |
+| USB 식별로 적은 주소와 호스트 이름 주소를 읽는 길 | 4단계(31.2절, 31.8절). 주소의 꼴, 정규형, 장비 신원 상태는 S3-CB가 더했다(31절) |
+| 장비를 여는 일, 전송별 설정 값의 검사 | 계약 32c(`hbs_transport`) |
+| 신뢰 기록과 허용 | 계약 51(`hbs_machine_store`) |
 | 프로필의 AI 허용 목록 | 6단계 |
 | 시뮬레이션 모델의 `emit`과 `put`을 돌리는 것 | `hbs_sim`(S2-N10). 복호는 이 크레이트의 것이다(5.1절) |
 | 폼 편집을 위한 범위 패치 | 계약 23(`hbs_files.md`) |
@@ -369,6 +372,7 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 - 조건 문법과 `parse_condition`은 계약 15(`hbs_script.md` 6절)다. 문맥이 받는 피연산자의 확인은 여기 5절이다.
 - 계획기(계약 43)는 `limit`의 답으로 정적 검사(`limit-exceeded`, `limit-unbound`, 하한 미만 주석)를 하고, 가드(계약 21)는 실행 때 같은 답으로 거부한다. 둘 다 `LimitBinding::origin`과 `min_origin`으로 한계를 부른다.
 - 쌍둥이 세계(계약 44)는 `SimModel`과 타입의 쌍둥이를 잇는다. 이름의 확인은 거기서 한다.
+- 3단계(31절): `hbs_transport`(계약 32c)는 `TransportAddress`를 받아 연다. 장비 잠금(계약 51)은 `normal_form()`의 글이나 보고된 신원을 키로 쓴다(어느 것을 쓰는지는 51이 정한다). 엔진(계약 32a)은 `identity_state`를 부르고 그 상태가 무장에 무엇인지 정한다. 가드(계약 32a)와 계획(계약 25 넓힘)은 `min_from`과 `rating_min`으로 정격 하한을 다룬다. `hbs_files::image_segments`(S3-CS)는 `Image::format`을 읽는다.
 - 계약 23: 프로필 사슬의 파일을 읽고(`read_profile_chain`), 팩을 찾고, 다이제스트를 계산하고, 이미지 구간을 읽는 것은 `hbs_files`(`hbs_files.md`)다. 역할의 타입, 그룹, 안전 낱말이 타입에 있는지, `safe_order`가 빠짐없는지, `$dut.<경로>`의 타입, 이미지 구간과 `flash_regions`의 견줌은 계획(계약 25)이다. 정격과 그룹으로 하는 실행 때의 거부는 엔진의 가드(계약 29d)다. 매니페스트를 레지스트리의 몫으로 옮기는 것은 `hbs_files::load_registry`(계약 26)다.
 
 ## 11. fixture
@@ -491,7 +495,8 @@ S1-6이 구현하며 이 표 밖에서 고른 읽기(S1-6 보고의 a~h)도 결�
 pub struct Limit { pub name: Name, pub min: Option<Quantity>, pub max: Quantity }              // [limit.<name>]
 pub struct RoleLimit { pub kind: Name, pub limit: Name }                                       // [role.<r>.limits]의 항목
 pub struct UnguardedRef { pub role: Name, pub vendor: Option<Name>, pub verb: Name }
-pub struct Image { pub name: Name, pub path: Spanned<String>, pub sha256: Option<Digest>, pub base: Option<u64> }
+pub struct Image { pub name: Name, pub path: Spanned<String>, pub sha256: Option<Digest>, pub base: Option<u64>,
+    pub format: Option<ImageFormat> }                                                          // format: S3-CB(31.5)
 pub struct Var { pub name: Name, pub value: VarValue }
 pub enum VarValue { Quantity(Quantity), Text(String), Int(i128), Bool(bool) }
 pub struct Inherited { pub path: String, pub from: Name }
@@ -530,7 +535,8 @@ pub struct ResolvedRole { pub role: Name, pub device: Name, pub endpoint: Name, 
 pub struct Wiring { pub roles: Vec<ResolvedRole>, pub problems: Vec<WiringProblem> }
 pub fn resolve_wiring(bench: &Bench, profile: &DutProfile, types: &[RoleType], opened: &[DeviceDecl]) -> Wiring;   // S
 pub struct EffectiveLimit { pub kind: Name, pub min: Option<Quantity>, pub max: Quantity, pub max_from: BoundSource,
-    pub origin: String, pub min_origin: Option<String> }
+    pub origin: String, pub min_origin: Option<String>,
+    pub min_from: Option<BoundSource>, pub rating_min: Option<Quantity> }                     // 마지막 둘: S3-CB(31.4)
 pub enum BoundSource { Limit, Rating }
 pub enum RatingCheck { Covered(EffectiveLimit), Short { nominal: Quantity, rating_max: Quantity } }
 pub enum IntersectError { KindMismatch { limit: Name, rating: Name }, Compare(QuantityError) }
@@ -626,7 +632,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `safe` | 글 | `safe`(값의 범위) | 이름이 아니면 `name-invalid`. 타입의 안전 위치인지는 계획이 본다(`safe-word-unknown`, 계약 25) |
 | `flash_regions` | 글의 배열 | `flash_regions` | 원소는 `0x<16진수> .. 0x<16진수>`(사이는 빈칸 하나, `..`, 빈칸 하나. 16진수는 대소문자 아무것이나, 1~16자리). 꼴이 아니면 `address-range-invalid`, 처음이 끝보다 크면 `address-range-order`. 겹친 구간은 받고 합치지 않는다 |
 | `limits` | 표 | `limits`: 항목마다 `RoleLimit`, 키 순서 | 키는 한계 종류(이름, `name-invalid`), 값은 한계 이름의 글(`value-type`, `name-invalid`). 결합: 프로필의 한계가 아니면 `limit-unknown`. 같은 역할에 `feeds`가 있고 키가 `voltage`나 `current`이면 그 항목의 값에 `limit-binding-conflict`(우선이 아니다, FB-8) |
-| `target` | 표 | `target`: 범위 있는 표 그대로 | 표가 아니면 `value-type`. 키는 여기서 보지 않는다. 역할이 배선된 드라이버의 `target` 스키마가 `resolve_wiring`에서 본다. 시뮬레이션 세션은 읽지 않는다 |
+| `target` | 표 | `target`: 범위 있는 표 그대로 | 표가 아니면 `value-type`. 키는 여기서 보지 않는다. 역할이 배선된 드라이버의 `target` 스키마에 대는 검사는 계획(`hbs_plan`, 계약 25 넓힘)의 것이다(31.8절). 시뮬레이션 세션은 읽지 않는다 |
 
 ### 16.3 `[limit.<이름>]`
 
@@ -650,8 +656,8 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 ### 16.5 `[image]` (OD-14)
 
-- 항목마다 `<이름> = "<경로>"` 또는 `<이름> = { path = "<경로>", sha256 = "<다이제스트>", base = <정수> }`. `<이름>`은 이름이다(`name-invalid`).
-- 표의 꼴: `path`는 필수(`key-missing`)이고 글이다. `sha256`은 다이제스트의 꼴(`sha256:`과 소문자 16진수 64자, `hbs_schema.md` 8.2절)이 아니면 `digest-invalid`. `base`는 정수이고 0 이상 `u64` 안이 아니면 `value-out-of-range`. 그 밖의 키는 `key-unknown`.
+- 항목마다 `<이름> = "<경로>"` 또는 `<이름> = { path = "<경로>", sha256 = "<다이제스트>", base = <정수>, format = "<형식>" }`. `<이름>`은 이름이다(`name-invalid`).
+- 표의 꼴: `path`는 필수(`key-missing`)이고 글이다. `sha256`은 다이제스트의 꼴(`sha256:`과 소문자 16진수 64자, `hbs_schema.md` 8.2절)이 아니면 `digest-invalid`. `base`는 정수이고 0 이상 `u64` 안이 아니면 `value-out-of-range`. `format`(S3-CB, 31.5절)은 낱말 `elf`, `ihex`, `binary` 가운데 하나다: 글이 아니면 `value-type`, 다른 낱말이면 `word-unknown`. 없으면 형식을 선언하지 않은 것이고 채우지 않는다. 그 밖의 키는 `key-unknown`.
 - 글도 표도 아니면 `value-type`. 경로의 꼴과 파일이 있는지는 여기서 보지 않는다. 이미지의 구간은 `hbs_files::image_segments`가 읽는다.
 
 ### 16.6 `[var]` (OD-68 (b))
@@ -717,10 +723,10 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 키 | TOML 값 | 필수 | 모델 | 확인 |
 |---|---|---|---|---|
 | `driver` | 글 | 예 | `driver`(값의 범위) | 점으로 한정한 이름(2절)이 아니면 `name-invalid`. 맨 이름(`console`)도 그렇다. 레지스트리에 있는지는 보지 않는다 |
-| `address` | 글 | 예 | `address`(값의 범위) | `<전송>:<나머지>`. 첫 `:` 앞이 전송이고 이름이어야 하며 나머지는 비지 않는다. 아니면 `address-invalid`. 나머지의 꼴은 읽지 않는다(계약 32) |
+| `address` | 글 | 예 | `address`(값의 범위) | `<전송>:<나머지>`. 첫 `:` 앞이 전송이고 이름이어야 하며 나머지는 비지 않는다. 아니면 `address-invalid`. 나머지의 꼴은 복호기가 읽지 않는다: 전송별 꼴과 정규형은 `TransportAddress::read`가 따로 본다(31.2절) |
 | `unit` | 정수 | 아니오 | `unit` | 0 이상 `u32` 안이 아니면 `value-out-of-range` |
 | `expect` | 글의 표 | 아니오 | `expect`: 키 순서 | 키는 이름, 값은 글(`value-type`) |
-| `settings` | 표 | 아니오 | `settings`: 범위 있는 표 그대로 | 키는 여기서 보지 않는다. 장비를 열 때 드라이버의 `settings` 스키마로 본다(계약 32) |
+| `settings` | 표 | 아니오 | `settings`: 범위 있는 표 그대로 | 키는 여기서 보지 않는다. 드라이버의 `settings` 스키마에 대는 검사는 계획(`hbs_plan`, 계약 25 넓힘)의 것이다(31.8절) |
 | 그 밖 | | | | `key-unknown` |
 
 배선 `<역할> = "<대상>"`(`[wiring]`, `[dut.<p>.wiring]`): `<역할>`은 이름이고, `<대상>`은 `<장비>` 뒤에 점으로 나눈 조각이 0~2개다. 조각은 비지 않고 쓴 그대로다(`ch1`, `2`). 장비는 이름이다. 꼴이 아니면 `wire-invalid`. 장비가 벤치에 있는지, 같은 역할이 두 번 배선되었는지는 `resolve_wiring`이 문제로 알린다(복호기는 보지 않는다).
@@ -742,7 +748,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 끝점의 타입 id가 역할의 것과 다르다 | `TypeMismatch`(이름이나 major) |
 | 역할의 `needs`의 그룹이 끝점의 그룹에 없다 | 그룹마다 `GroupMissing`(설계 3: 줄인 실행이 없다) |
 | 두 역할이 같은 장비, 끝점, 채널로 풀린다 | 뒤의 역할에 `ChannelShared` |
-| 역할에 `target`이 있고 드라이버의 `target` 스키마가 거부한다 | `TargetInvalid { key }`. 스키마는 3단계에 `DeviceDecl`과 함께 온다. 2단계의 표 시험에는 손으로 만든 경우만 있다 |
+| 역할에 `target`이 있고 드라이버의 `target` 스키마가 거부한다 | `TargetInvalid { key }`. `resolve_wiring`은 이것을 내지 않는다: 드라이버의 스키마에 대는 검사는 계획(`hbs_plan`, 계약 25 넓힘)의 것이다(31.8절, 꾸러미 S3-C 판정 6절의 4) |
 
 문제의 `target`은 대상의 글(`psu1.ch1`)이다. `Duplicate`의 `targets`는 두 대상의 글을 `wires_for`의 차례로 든다.
 
@@ -752,6 +758,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 - `binding.kind`와 `rating.kind`가 다르면 `Err(KindMismatch)`.
 - 실제 최대는 `binding.max`와 `rating.max` 가운데 작은 것이고 `max_from`이 어느 쪽인지 말한다. 같으면 `Limit`다. 실제 최소는 둘 다 있을 때 큰 것이다. 하나만 있으면 그것이다. `origin`과 `min_origin`은 묶음의 것이다(최소를 정격이 정해도 `min_origin`은 묶음의 것이다).
+- 최소를 정한 쪽은 `min_from`이다(S3-CB, 31.4절): 최소가 없으면 없고, 두 최소가 같으면 `Rating`이다. `rating_min`은 어느 쪽이 이겼든 정격 자신의 최소다. 정격 하한 아래 값의 거부는 쓰는 쪽(가드, 계획)이 이 둘로 한다.
 - `nominal`(레일의 `nominal`, `feeds`가 있는 역할의 `voltage`)이 주어지고 `rating.max`가 그보다 작으면 `Short`다: "레일의 정격 값에 닿지 못하는 장비는 사전 점검 오류다"(설계 3). `nominal`이 없으면 닿는지 보지 않는다.
 - 비교 오류(`Quantity::compare`의 `Err`)는 `Err(Compare)`로 돌려준다. 삼키지 않는다.
 - 가드는 인자를 실제 한계와 견준다(엔진의 몫, 계약 29d). 정격 때문의 거부는 경계의 출처로 `rating`을 든다.
@@ -846,7 +853,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `version-invalid` | error | syntax | 그 값 | 23, 24절 |
 | `key-conflict` | error | structure | 뒤에 쓴 키 | 24절 |
 | `unit-in-manifest` | error | structure | `unit` 키 | 24절 |
-| `word-unknown` | error | structure | 그 값(배열이면 그 원소) | 24절 |
+| `word-unknown` | error | structure | 그 값(배열이면 그 원소) | 24절, 16.5절(`format`, S3-CB) |
 
 - 종류 이름은 이 계약이 정한다(OD-27의 규칙). 계약 22의 오류 말뭉치에 이 이름들을 넘긴다(부록 B F-1).
 - 배선의 문제는 진단이 아니라 `WiringProblem`의 값이다(20절). 문서의 범위가 아니라 대상의 글을 가진다.
@@ -866,7 +873,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 ### 26.2 호출자가 가정하면 안 되는 것
 
 - 역할의 타입, 그룹, 안전 낱말이 레지스트리에 있다(계획이 본다). 배선이 장비를 열기 전에 풀린다: 끝점, 채널, 정격은 `DeviceDecl`로만 안다.
-- `Address::rest`가 꼴을 검사받았다. `target`과 `settings`가 복호기에서 검사받았다.
+- 복호한 `Address::rest`가 꼴을 검사받았다: 복호기는 보지 않는다. 전송별 꼴은 `TransportAddress::read`가 따로 본다(31.2절). `target`과 `settings`가 복호기나 `resolve_wiring`에서 드라이버의 스키마로 검사받았다: 그 검사는 계획의 것이다(31.8절).
 - 복호한 매니페스트가 그 팩이 허용되었거나 그 파일이 있다는 뜻이다. `Project`의 고정이 설치된 것으로 채워진다.
 - 지문이 22절의 목록 밖의 것을 덮는다.
 - `DutValue::Image`가 읽을 수 있는 파일을 준다. `identify`가 비지 않았다.
@@ -993,3 +1000,242 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 22 | `files`가 배열이 아니면 나열(`file-not-listed`)을 보지 않는다. 꼴이 틀린 경로(`path-form`)는 나열을 보지 않는다 | 24절 |
 | 23 | `[identify]`의 조건은 왼쪽(`Operand::Reading`, 인자 포함)과 역할만 본다. 시험과 값의 꼴은 해석기가 받은 그대로 받는다 | 16.4절은 왼쪽과 역할만 말한다. 계약 25가 무엇을 더 볼지 정한다 |
 | 24 | `[var]`의 키가 이름이 아니면 `name-invalid`(키의 범위)다 | 16.6절은 키를 말하지 않는다. `Var::name`이 `Name`이고, `[image]`(16.5절)와 같은 규칙이다 |
+
+## 31. 계약 변경 S3-CB: 3단계의 순수 규칙
+
+계약 16·23의 계약 변경이다(꾸러미 S3-CB. 3단계 계약 계획 S3-C 4절의 "계약 변경 S3-CB", 2절의 2행과 29행). 장비를 여는 길(통신, 장비 잠금, 무장)이 쓰는 순수 규칙 넷을 더하고 구현했다: 주소의 꼴과 정규형, 장비 신원 상태, 정격 하한의 출처(`min_from`), `[image]`의 형식 선언. 모두 진짜 본문이고 단계 표지(`NotInThisStage`, `NotSupportedYet`)가 없다. 주소와 신원의 규칙은 복호기 밖의 함수다: 같은 규칙을 정적인 쪽(계획, 사전 점검)과 실행 쪽(엔진, 잠금)이 부른다(S3-C 계획 T-7). 그래서 `decode_bench`의 진단과 값은 19절 그대로이고 1·2단계의 기준 바이트가 바뀌지 않는다.
+
+### 31.1 근거와 표면
+
+| 이 절의 내용 | 온 곳 |
+|---|---|
+| 주소의 꼴 `tcp:<호스트>:<포트>`와 `serial:COMn`. 정규화는 대소문자와 `\\.\` 앞머리, 앞의 0을 같게. USB 식별 꼴은 4단계 | S3-C 계획 3.2절 "주소의 꼴", OD-38 (a). S3-C 부록 1 1.3절 6, 4절 S3-CS 수용 6. 부록 3 1.3절 3 |
+| 정규화한 주소는 장비 잠금의 키다 | 설계 7장 "장비 소유와 통전 기록부", DUT-8. S3-C 계획 3.2절 "장비 키", OD-5 (a), OD-88 |
+| TCP 주소는 IP 숫자 꼴만 받고 호스트 이름(`localhost` 포함)은 거부한다. 한 장비의 두 철자가 두 키가 되지 않게 한다. 호스트 이름은 4단계의 물음이다 | 꾸러미 S3-C 판정 6절의 4 |
+| 신원 상태 넷(일치 / 선언 없음 / 확인할 수 없음 / 불일치), 불일치는 무장을 막는다 | 설계 4장 수명주기 5, TYP-9. S3-C 계획 3.2절 "장비 신원 상태". 부록 1 1.3절 7 |
+| 신원 비교는 fail-closed: 선언된 `expect`의 키가 모두 보고에 있고 글이 바이트로 같을 때만 일치, 키가 빠지면 불일치, `expect`가 없으면 확인하지 않음(일치가 아니다), `identify = "none"`이면 확인할 수 없음. 그 상태가 무장을 막는지는 계약 32a | 꾸러미 S3-C 판정 6절의 4 |
+| `min_from`, 같은 하한은 정격, 정격 하한은 묶음이 이겨도 호출자가 본다 | OD-35 (a). 부록 1 1.2.4절 "정격", 4절 S3-CS 수용 4. 판정 6절의 4 |
+| 원시 이진은 프로필의 `[image]`가 이진을 선언하고 `base`를 줄 때만 읽는다. 그 키의 주인은 S3-CB | 설계 7장 "가드와 한계", ADR 0032의 U, OD-34 (a). 판정 4절의 4 |
+| `settings`·`target`을 드라이버의 스키마에 대는 검사는 이 크레이트가 아니라 계획의 것 | 판정 6절의 4 |
+
+```rust
+// ---- 주소 (31.2) ----
+pub enum TransportAddress { Tcp { ip: [u8; 4], port: u16 }, Serial { com: u16 } }                   // + Copy, Hash
+pub enum AddressProblem { TransportUnknown, UsbIdentity, SerialForm, ComNumberRange, TcpForm, HostName,
+    Ipv6Host, HostForm, Ipv4Form, PortForm, PortRange }                                             // + Copy
+impl TransportAddress {
+    pub fn read(address: &Address) -> Result<TransportAddress, AddressProblem>;
+    pub fn normal_form(&self) -> String;
+}
+// ---- 장비 신원 (31.3) ----
+pub enum ReportedIdentity { NoQuery, Absent, Unreadable { raw: String }, Fields(Vec<(String, String)>) }
+pub enum IdentityState { Matched, NotDeclared, Unverifiable, Mismatched { gaps: Vec<IdentityGap> } }
+pub enum IdentityGap { Missing { key: Name, expected: String },
+    Repeated { key: Name, expected: String, reported: Vec<String> },
+    Differs { key: Name, expected: String, reported: String } }
+pub fn identity_state(expect: &[(Name, String)], reported: &ReportedIdentity) -> IdentityState;
+// ---- 정격 하한의 출처 (31.4): 15절의 EffectiveLimit에 더한 멤버 ----
+pub struct EffectiveLimit { /* 15절의 멤버 */ pub min_from: Option<BoundSource>, pub rating_min: Option<Quantity> }
+// ---- 이미지 형식 (31.5): 15절의 Image에 더한 멤버 ----
+pub struct Image { /* 15절의 멤버 */ pub format: Option<ImageFormat> }
+pub enum ImageFormat { Elf, IntelHex, Binary }                                                       // + Copy
+impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_str(&self) -> &'static str; }
+```
+
+- 파생 trait은 2절의 규칙(`Clone, Debug, PartialEq, Eq`)에 위 주석의 것을 더한다. `Display`는 없다(사람이 보는 글은 그것을 보이는 계약의 것이다).
+- **모양 바뀜(W-3).** `EffectiveLimit`(멤버 둘)과 `Image`(멤버 하나)다. 두 구조체의 리터럴은 이 크레이트 안에만 있었고(시험 `ratings`, `skeleton`, `chains`, `dut_values`, `profile_keys`와 fixture의 `image_app`), 기대값을 바꾸지 않고 새 멤버만 적었다. `hbs_engine::guard`는 `EffectiveLimit`를, `hbs_cli`의 적재기는 `Image`를 필드로 읽으므로 하류의 고침이 없다.
+- 닫힌 낱말을 읽는 도우미(`word-unknown`)는 매니페스트(24절)와 `format`이 함께 쓴다. 매니페스트의 답은 그대로다.
+
+### 31.2 주소의 꼴과 정규형 (`TransportAddress::read`, `normal_form`)
+
+`TransportAddress::read(&address)`는 복호한 벤치 장비의 주소(19절의 `Address`: 첫 `:` 앞의 전송과 쓴 그대로의 나머지)를 읽는다. 복호기와 따로 부르는 규칙이다. 드라이버를 보지 않는다: 전송이 드라이버의 `transports`에 있는지는 계획의 검사다(31.8절).
+
+**받는 꼴**
+
+| 전송 | 나머지 | 값 | 정규형 |
+|---|---|---|---|
+| `tcp` | `<a>.<b>.<c>.<d>:<포트>`. 네 조각은 0~255의 십진수이고 앞의 0이 없다(`0` 자체는 된다). 포트는 1~65535의 십진수이고 앞의 0은 된다 | `Tcp { ip: [a, b, c, d], port }` | `tcp:<a>.<b>.<c>.<d>:<포트>` |
+| `serial` | `COM<n>`. 앞에 `\\.\`가 있어도 된다. `COM`은 대소문자 아무것이나, `n`은 1~4096의 십진수이고 앞의 0은 된다 | `Serial { com: n }` | `serial:COM<n>` |
+
+- 정규형의 수는 모두 앞의 0 없는 십진수이고 `COM`은 대문자다. 전송 낱말이 정규형의 머리이므로 TCP의 키와 시리얼의 키는 만나지 않는다.
+- 두 값이 같은 것과 두 정규형이 같은 것은 같다. 정규형을 다시 읽으면 같은 값이다. 정규형은 장비 잠금의 키로 쓰는 글이다(어느 키로 잠그는지는 계약 51).
+- TCP 나머지는 마지막 `:`에서 호스트와 포트로 나눈다. 숫자는 ASCII 숫자만이다(다른 문자 체계의 숫자, 부호, `0x`는 숫자가 아니다).
+
+**거부** (`AddressProblem`). 거부는 마지막 답이다: 다른 꼴로 고쳐 읽지 않는다. 둘 이상 틀린 글은 전송, 꼴, 호스트, 포트의 차례로 처음 것을 답한다.
+
+| 갈래 | 언제 | 예 |
+|---|---|---|
+| `TransportUnknown` | 전송이 `tcp`도 `serial`도 아니다. 대소문자가 다른 것도 그렇다 | `udp:192.0.2.10:5555`, `TCP:192.0.2.10:5555`, `Serial:COM3` |
+| `UsbIdentity` | 시리얼 나머지가 `usb=`로 시작한다: USB 식별로 적은 주소다. 그것을 COM 번호로 푸는 장치 열거가 4단계다(OD-38) | `serial:usb=FFFF:0001:EXAMPLE0001` |
+| `SerialForm` | 시리얼 나머지가 (`\\.\` 뒤에) `COM`과 ASCII 숫자 하나 이상이 아니다 | `serial:COM`, `serial:COM 3`, `serial:COM3:`, `serial:\\?\COM3`, `serial:LPT1`, `serial:USB=FFFF:0001:EXAMPLE0001` |
+| `ComNumberRange` | COM 번호가 0이거나 4096보다 크다 | `serial:COM0`, `serial:COM000`, `serial:COM4097` |
+| `TcpForm` | TCP 나머지에 `:`가 없거나, 호스트나 포트가 비었거나, 대괄호 밖의 호스트에 `:`가 또 있다 | `tcp:192.0.2.10`, `tcp::5555`, `tcp:192.0.2.10:`, `tcp:192.0.2.10:5555:1` |
+| `HostName` | 호스트가 이름이다: ASCII 글자, 숫자, `-`, `.`로만 되고 숫자와 점만은 아니다. `localhost`도 그렇다 | `tcp:localhost:20000` |
+| `Ipv6Host` | 호스트가 대괄호 안이다(포트 앞의 IPv6 주소의 꼴, RFC 3986 3.2.2절) | `tcp:[::1]:5555` |
+| `HostForm` | 호스트에 IPv4 글에도 이름에도 없는 문자가 있다 | `tcp:192.0.2.10 :5555`, `tcp://192.0.2.10:5555`, `tcp:192_0_2_10:5555` |
+| `Ipv4Form` | 호스트가 숫자와 점만인데 0~255인 네 조각(앞의 0 없음)이 아니다 | `tcp:192.0.2:5555`, `tcp:192.0.2.256:5555`, `tcp:192.0.2.010:5555`, `tcp:3221225994:5555` |
+| `PortForm` | 포트가 ASCII 숫자만이 아니다 | `tcp:192.0.2.10:+5555`, `tcp:192.0.2.10:0x15b3`, `tcp:192.0.2.10:http` |
+| `PortRange` | 포트가 0이거나 65535보다 크다 | `tcp:192.0.2.10:0`, `tcp:192.0.2.10:65536` |
+
+이 거부들은 단계 골격 표지도 부분집합 표지도 아니다. 거부된 주소의 장비는 3단계에 열리지 않는다.
+
+**같은 장비, 같은 키** (사례 표)
+
+| 글들 | 정규형 |
+|---|---|
+| `serial:COM3`, `serial:com3`, `serial:cOM3`, `serial:\\.\COM3`, `serial:\\.\com3`, `serial:COM03`, `serial:COM0003` | `serial:COM3` |
+| `serial:COM12`, `serial:\\.\COM12`, `serial:com012` | `serial:COM12` |
+| `tcp:192.0.2.10:5555`, `tcp:192.0.2.10:05555`, `tcp:192.0.2.10:0005555` | `tcp:192.0.2.10:5555` |
+
+다른 COM 번호(`COM3`, `COM4`, `COM30`, `COM300`), 다른 호스트 글(`192.0.2.10`, `192.0.2.11`, `192.0.2.1`, `127.0.0.1`, `127.0.0.2`), 다른 포트(`5555`, `5556`)는 다른 정규형이다. 이름과 그 이름이 가리킬 수 있는 수 주소를 한 키로 만들지 않는다: 이름은 거부된다.
+
+**예제 벤치 `desk3`의 다섯 주소.** `decode_bench(<desk3의 트리>, Some("desk3"))`는 지금처럼 진단 없이 `bench_desk3()`이다. 다섯 주소에 규칙을 대면:
+
+| 장비 | 주소 | 답 |
+|---|---|---|
+| `psu1` | `tcp:192.0.2.10:5555` | 읽힌다: `tcp:192.0.2.10:5555` |
+| `relay1` | `serial:usb=FFFF:0001:EXAMPLE0001` | `UsbIdentity` |
+| `t32` | `tcp:localhost:20000` | `HostName` |
+| `con1` | `serial:usb=FFFF:0002:EXAMPLE0002` | `UsbIdentity` |
+| `can1` | `serial:usb=FFFF:0003:EXAMPLE0003` | `UsbIdentity` |
+
+설계 14장의 벤치는 4단계의 꼴(USB 식별, 호스트 이름)을 쓰므로 3단계에는 그 장비 넷이 열리지 않는다. 3단계 관문 시나리오의 벤치(`fixtures\s3\gate\**`, S3-C1b h)는 이 절의 받는 꼴로 쓴다.
+
+### 31.3 장비 신원 상태 (`identity_state`)
+
+`identity_state(expect, reported)`: `expect`는 벤치 장비의 `expect`(19절, 키 순서, 쓴 그대로), `reported`는 열기 답이 알린 신원을 호출자가 이 크레이트의 값으로 지은 것이다. 열기 답의 `identity`는 모양을 정하지 않은 JSON이다(`hbs_wire.md` 12절). 그것과 기술 파일의 신원 응답을 `ReportedIdentity`로 짓는 꼴은 계약 32a(S3-C1b e)가 정한다. 엔진이 이 함수를 부른다(T-7).
+
+| `ReportedIdentity` | 뜻 |
+|---|---|
+| `NoQuery` | 드라이버가 신원 질의가 없다고 선언했다(`identify = "none"`). 아무것도 묻지 않았다 |
+| `Absent` | 열기 답에 신원이 없었다 |
+| `Unreadable { raw }` | 열기 답의 신원을 키와 글의 쌍으로 읽지 못했다. `raw`는 그 원문이다 |
+| `Fields(쌍)` | 보고된 키와 글, 보고된 차례, 받은 그대로 |
+
+규칙(차례대로):
+
+1. `expect`가 비었으면 `NotDeclared`(선언 없음)다. 무엇이 보고되었든, 드라이버가 신원을 물을 수 있든 없든 같다. 일치가 아니다.
+2. `reported`가 `NoQuery`이면 `Unverifiable`(확인할 수 없음)이다.
+3. 선언된 키마다 보고에서 그 키(바이트로 같은 글)의 항목을 찾는다: 없으면 `Missing`, 둘 이상이면 `Repeated`(둘 가운데 고르지 않는다), 하나이고 글이 한 바이트라도 다르면 `Differs`. `Absent`와 `Unreadable`은 키가 하나도 없는 보고다: 선언된 키가 모두 `Missing`이다.
+4. 틈이 없으면 `Matched`(일치), 있으면 `Mismatched { gaps }`(불일치)다. 틈은 `expect`의 차례로, 맞지 않은 선언 키마다 하나다.
+
+- 대소문자, 앞뒤 빈칸, 유니코드의 같은 꼴을 고르지 않는다. 받은 글을 고치지 않는다: 틈은 기대한 글과 받은 글을 그대로 든다.
+- 보고에 있지만 `expect`가 선언하지 않은 키는 보지 않는다.
+- 상태가 무장에 갖는 뜻은 계약 32a가 정한다(설계 4장: 불일치는 무장을 막는다). 기록의 철자는 계약 53, 화면의 낱말은 `ux.md` 3절의 "장비 신원" 줄이다. 이 크레이트는 철자를 두지 않는다.
+
+**사례 표** (`model = "DP832"`, `serial = "EXAMPLE0001"`)
+
+| # | `expect` | 보고 | 답 |
+|---|---|---|---|
+| I1 | 없음 | `Fields(model=DP832)`, `Fields()`, `NoQuery`, `Absent`, `Unreadable` | `NotDeclared` |
+| I2 | `model`, 또는 `model`과 `serial` | `NoQuery` | `Unverifiable` |
+| I3 | `model` | `Fields(model=DP832)` | `Matched` |
+| I4 | `model`, `serial` | `Fields(serial=EXAMPLE0001, firmware=1.0, model=DP832)` | `Matched`(차례와 선언하지 않은 키는 상관없다) |
+| I5 | `model` | `Fields(model=X)`에서 `X`가 `DP811`, `dp832`, `DP832 `, ` DP832`, 줄바꿈이 붙은 글, 전각 숫자가 든 글 | `Mismatched`: `Differs` |
+| I6 | `model`, `serial` | `Fields(model=DP832)` | `Mismatched`: `Missing(serial)` |
+| I7 | `model` | `Fields(Model=DP832)` | `Mismatched`: `Missing(model)`(대소문자가 다른 키는 다른 키다) |
+| I8 | `model` | `Fields(model=DP832, model=DP832)`, `Fields(model=DP832, model=DP811)` | `Mismatched`: `Repeated` |
+| I9 | `model`, `serial` | `Absent`, `Unreadable` | `Mismatched`: `Missing` 둘 |
+| I10 | `model` | `Fields()` | `Mismatched`: `Missing(model)` |
+| I11 | `serial`, `model`, `firmware` | `Fields(model=X, serial=EXAMPLE0001)` | `Mismatched`: `Differs(model)`, `Missing(firmware)`의 차례 |
+
+예제 벤치 `desk3`의 `psu1`은 `expect = { model = "DP832" }`이고 I3, I5의 꼴로 답한다. `relay1`은 `expect`가 없어 I1이다.
+
+### 31.4 정격 하한의 출처 (`intersect`의 `min_from`, `rating_min`)
+
+21절의 `intersect`가 `Covered`에 두 멤버를 더 단다. 다른 멤버(`min`, `max`, `max_from`, `origin`, `min_origin`), `Short`, 오류는 21절 그대로다.
+
+| 묶음의 최소 | 정격의 최소 | `min` | `min_from` | `rating_min` |
+|---|---|---|---|---|
+| 6 V | 없음 | 6 V | `Limit` | 없음 |
+| 없음 | 1 V | 1 V | `Rating` | 1 V |
+| 6 V | 8 V | 8 V | `Rating` | 8 V |
+| 6 V | 5 V | 6 V | `Limit` | 5 V |
+| 6 V | 6000 mV | 6 V(묶음의 철자, 30절의 16) | `Rating` | 6000 mV |
+| 없음 | 없음 | 없음 | 없음 | 없음 |
+
+- `min_from`은 `min`이 없을 때만 없다. 두 최소가 같으면 `Rating`이다: 그 값 아래는 장비가 낼 수 없는 값이다.
+- `rating_min`은 어느 쪽이 이겼든 정격 자신의 최소다. 묶음의 최소가 커서 `min_from`이 `Limit`이어도 호출자는 정격 하한을 본다.
+- 쓰는 쪽(가드는 계약 32a, 계획은 계약 25 넓힘)이 정격 하한(`rating_min`) 아래 값을 거부하고, 묶음의 최소(레일의 `min`) 아래 값은 허용하고 "정격 하한 미만"을 붙인다(OD-35 (a), 설계 7장). 이 크레이트는 아무것도 거부하지 않는다.
+
+### 31.5 `[image]`의 형식 선언 (`format`)
+
+16.5절의 표 꼴에 키 `format`을 더했다.
+
+| `format` | `ImageFormat` | 파일 |
+|---|---|---|
+| `"elf"` | `Elf` | ELF(프로그램 머리로 읽는다) |
+| `"ihex"` | `IntelHex` | Intel HEX 글 |
+| `"binary"` | `Binary` | 원시 이진. 항목의 `base`에 싣는다 |
+
+- 글이 아니면 `value-type`, 이 대소문자의 세 낱말 밖이면 `word-unknown`이다(범위는 그 값). 그 항목에는 값이 없다.
+- 쓰지 않으면 `None`(선언 없음)이고 채우지 않는다. 글 꼴(`app = "<경로>"`)은 언제나 `None`이다.
+- 복호기는 `format`과 `base`를 견주지 않는다(`binary`에 `base`가 없는 것, `elf`에 `base`가 있는 것도 복호한다). 선언과 내용의 대조, 선언이 없는 파일을 내용으로 알아보는 일, 이유 `format_unknown`은 `hbs_files::image_segments`(S3-CS)의 것이다.
+- `extends`: `image`는 통째로 바뀐다(17절). 형식 선언은 항목의 일부라서, 잎이 `[image]`를 쓰면 조상의 선언은 남지 않고, 쓰지 않으면 조상의 항목을 선언과 함께 물려받는다.
+- 안전 지문에 `image`는 들지 않는다(22절): 형식을 선언하거나 바꿔도 글이 그대로다. `value_at("image.<i>")`의 답은 18절 그대로다.
+- 1·2단계와 데모의 프로필은 `format`을 쓰지 않으므로 같은 값(`format: None`)으로 복호된다. 예제 이미지는 ELF다.
+
+### 31.6 보장
+
+1. 새 규칙(`TransportAddress::read`, `normal_form`, `identity_state`, `intersect`의 두 멤버, `format`의 복호)은 어떤 입력에도 panic하지 않고 같은 입력에 같은 답을 준다(7절의 1, 5).
+2. 주소: 받는 글은 31.2절 표의 꼴뿐이다. 받은 값의 정규형을 다시 읽으면 같은 값이고, 두 값이 같은 것과 정규형이 같은 것은 같다. 같은 장비를 다르게 쓴 글(COM의 대소문자, `\\.\`, COM 번호와 포트의 앞의 0)은 같은 정규형이다.
+3. 신원: `Matched`는 `Fields` 보고가 선언된 키를 모두 한 번씩, 바이트로 같은 글로 지닐 때뿐이다. 모르는 신원(`Absent`, `Unreadable`, 빠진 키)도, `NoQuery`도, 선언 없음도 `Matched`가 아니다.
+4. `min_from`은 `min`이 있을 때만 있고, 정격의 최소는 `rating_min`으로 언제나 보인다.
+5. 이 규칙들은 `decode_bench`, `decode_dut_layer`, `decode_dut_profile`, `resolve_profile`, `resolve_wiring`, `safety_fingerprint_text`의 답을 바꾸지 않는다. `format`을 쓰지 않은 파일의 값은 S3-CB 전과 같다(`format: None`).
+6. 값을 고치거나 버리거나 채우지 않는다: 받은 신원의 글과 쓴 주소의 글(`Address`)은 그대로이고, 정규형은 따로 지은 글이다.
+
+### 31.7 호출자가 가정하면 안 되는 것
+
+- 키가 다르면 장비가 다르다. 한 장비가 두 키를 가질 수 있다: 두 IP 주소(망 카드 둘, `127.0.0.1`과 `127.0.0.2`), 포트 넘김, 다시 꽂혀 다른 COM 번호를 받은 USB 장치. 이 크레이트는 이름을 풀지 않고 망과 장치를 보지 않는다.
+- `unit`(19절)이 키에 든다. 들지 않는다: 같은 주소의 국번이 다른 두 장비는 같은 정규형이다. 잠금의 키를 고르는 것(정규화한 주소인지 보고된 신원인지)은 계약 51이다.
+- 읽힌 주소가 열린다. 그 장비나 그 COM 번호가 이 PC에 있다.
+- 전송이 그 드라이버의 `transports`에 있다. 장비의 `settings`와 역할의 `target`이 드라이버의 스키마에 맞는다(31.8절의 계획 검사).
+- `NotDeclared`나 `Unverifiable`이면 무장해도 된다(계약 32a가 정한다). `Matched`가 장비의 안전이나 검증 수준을 말한다.
+- `ReportedIdentity`의 꼴이 열기 답의 JSON 꼴이다.
+- `min_from`이 `Limit`이면 정격 하한이 없다. `rating_min`을 본다.
+- `Image::format`이 파일의 내용과 맞는다. `Binary`에 `base`가 있다.
+
+### 31.8 이 꾸러미가 하지 않은 것과 남은 물음
+
+| 것 | 어디서 |
+|---|---|
+| 장비의 `settings`와 역할의 `target`을 드라이버의 스키마(`ParamSchema`)에 대는 검사, 주소의 전송이 드라이버의 `transports`에 있는지 | `hbs_plan`(계약 25 넓힘, S3-C4 p). 규칙: 스키마의 `default`가 빠진 설정을 채우고, `default`가 없는 키는 꼭 있어야 하며, 전송이 `transports`에 없으면 거부한다(판정 6절의 4). `hbs_bench`는 `hbs_catalog`의 타입 낱말 문법에 닿지 못하고 그 문법을 옮겨 쓰면 중복이다. `resolve_wiring`은 `TargetInvalid`를 내지 않는다 |
+| USB 식별 주소를 COM 번호로 푸는 일 | 4단계(장치 열거, OD-38) |
+| 호스트 이름 주소 | 4단계의 물음(이름 붙은 한계): 이름과 수 주소가 한 장비의 두 키가 되지 않게 하는 규칙이 필요하다 |
+| IPv6 주소 | 3단계 계획은 IPv4다. 받으려면 정규형(RFC 5952의 꼴)이 필요하다 |
+| 적합성 세션의 터널 주소 | 벤치 파일의 꼴이 아니다(계약 33b·32b, OD-69) |
+| `ReportedIdentity`를 짓는 꼴, 신원 상태가 무장에 갖는 뜻 | 계약 32a(S3-C1b e) |
+| 잠금의 키를 고르는 규칙, 키의 타입, 잠금의 수명 | 계약 51(S3-C1 g, S3-N3, OD-88) |
+| 정격 하한 아래 값의 거부 | 가드(계약 32a, S3-N2), 계획(S3-C4 p) |
+| 형식 선언과 내용의 대조, `format_unknown`, 적재기가 형식을 넘기는 일 | `hbs_files::image_segments`, `hbs_cli` 적재기(S3-CS) |
+
+### 31.9 계획의 글자보다 더 정한 것 (S3-CB)
+
+주도 세션이 수락할 때 본다.
+
+| # | 정한 것 | 계획과 설계가 말한 것 |
+|---|---|---|
+| 1 | 이름: `TransportAddress`(`read`, `normal_form`), `AddressProblem`과 갈래 열하나, `ReportedIdentity`, `IdentityState`, `IdentityGap`, `identity_state`, `ImageFormat`(`parse`, `as_str`), `EffectiveLimit::rating_min` | 계획이 정한 이름은 `min_from`뿐이다. 부록 1 1.3절은 주소 타입을 `hbs_bench::TransportAddress`(가칭)로 적었다 |
+| 2 | COM 번호는 1~4096이다 | OD-38은 꼴 `COMn`만 말한다. 4096은 Windows COM 포트 데이터베이스가 중재하는 포트 수의 최대(`COMDB_MAX_PORTS_ARBITRATED`)다. 0번 포트는 없다 |
+| 3 | 포트는 1~65535다 | TCP 포트 0은 연결의 대상이 아니다 |
+| 4 | 정규형의 철자: `tcp:<a>.<b>.<c>.<d>:<포트>`, `serial:COM<n>`. 수는 앞의 0 없는 십진수, `COM`은 대문자, 앞머리 없음, 전송 낱말이 머리 | 계획: "정규화는 대소문자와 `\\.\` 앞머리를 같게". 수용: "앞의 0이 다른 번호" |
+| 5 | 전송 낱말은 `tcp`, `serial`을 이 대소문자로만 받는다 | 계획은 COM 이름의 대소문자만 말한다. 거부 쪽이라 한 장비의 두 키가 생기지 않는다 |
+| 6 | IPv4 조각의 앞의 0(`192.0.2.010`)은 거부한다(`Ipv4Form`). 앞의 0은 COM 번호와 포트에서만 같게 읽는다 | 수용 "앞의 0이 다른 번호"를 COM 번호와 포트의 것으로 읽었다. IPv4 조각의 `010`은 8진수로 읽는 구현이 있어 한 글이 두 주소를 뜻한다. 거부는 키를 짓지 않으므로 두 장비가 한 키가 되지 않는다 |
+| 7 | 거부의 차례: 전송, 꼴, 호스트, 포트. 처음 것 하나를 답한다 | 계획: "이유와 함께 거부" |
+| 8 | 시리얼 나머지가 `usb=`(이 대소문자)로 시작하면 `UsbIdentity`이고, 다른 대소문자(`USB=`)는 `SerialForm`이다 | 설계 14장 `desk3`의 철자. 둘 다 거부다 |
+| 9 | 대괄호 안의 호스트는 `Ipv6Host`, 대괄호 밖의 호스트에 `:`가 또 있으면 `TcpForm`, 이름의 문자(ASCII 글자, 숫자, `-`, `.`) 밖이면 `HostForm` | RFC 3986 3.2.2절: 포트 앞의 IPv6 주소는 대괄호 안에 쓴다 |
+| 10 | 신원: `expect`가 비면 드라이버가 `NoQuery`여도 `NotDeclared`다(규칙 1이 2보다 먼저) | 판정 6절의 4는 "`expect`가 선언되지 않으면 확인하지 않음"과 "`identify = "none"`이면 확인할 수 없음"을 따로 말한다. 견줄 것이 선언되지 않았으면 확인하지 못한 것도 없다 |
+| 11 | 신원: 보고에 한 키가 둘 이상이면 `Repeated`(불일치)다. 두 글이 같아도 그렇다 | 판정 6절의 4: 일치는 키가 모두 있고 바이트로 같을 때만. 둘 가운데 고르지 않는다(FB-8) |
+| 12 | 신원: 보고가 없거나(`Absent`) 읽지 못했으면(`Unreadable`) 선언된 키가 모두 `Missing`이고 불일치다. 원문은 `Unreadable::raw`에 남는다 | 판정 6절의 4: "키가 빠지면 불일치". AGENTS 2절의 2 |
+| 13 | `ReportedIdentity`의 네 갈래 | S3-C 계획 4절 계약 32a의 "더한 것" 7: 꼴은 32a가 정한다. 이 크레이트는 받는 자리만 둔다 |
+| 14 | `EffectiveLimit::rating_min`을 더했다 | 판정 6절의 4: "묶음의 하한이 더 커서 이겨도 정격의 하한은 호출자가 볼 수 있어야 한다". 가드는 교집합 뒤에 정격을 갖고 있지 않다(`hbs_engine::guard`) |
+| 15 | 두 최소가 같으면 `min_from`은 `Rating`이고 `min`의 철자는 묶음의 것이다 | 판정 6절의 4. 30절의 16(같은 최소는 묶음의 철자)과 W-1 |
+| 16 | 형식 키 `format`과 낱말 `elf`, `ihex`, `binary` | OD-34: "이진을 선언". 낱말은 GNU objcopy의 대상 이름(`ihex`, `binary`)을 따랐다. 넷 다 `tools\policy\wire-fields.txt`와 `wire-keys.txt`에 없다 |
+| 17 | 모르는 형식 낱말은 새 종류가 아니라 `word-unknown`이다 | 24절의 닫힌 낱말과 같은 종류다. 종류는 37개 그대로다 |
+
+### 31.10 시험
+
+- `tests/addresses`: 31.2절의 받는 꼴과 거부의 행마다, 거부의 차례, 같은 장비의 글과 다른 장비의 글, `desk3`의 복호와 다섯 주소. 속성: 아무 글에도 panic 없음과 같은 답, 읽힌 값의 정규형을 다시 읽음, 값의 같음과 정규형의 같음, COM 이름의 모든 철자, 포트의 앞의 0. `src/address.rs`의 단위 시험: 십진수 읽기의 포화와 IPv4 조각.
+- `tests/identities`: 31.3절 사례 표의 행마다, `desk3`의 `psu1`과 `relay1`. 속성: panic 없음, 같은 답, `Matched`이면 선언된 키가 모두 한 번 바이트로 같고 `Mismatched`의 틈은 선언된 키 수 이하다.
+- `tests/ratings`: 31.4절의 표와 `min_from`의 불변식(`min`이 없을 때만 없다, `Limit`은 정격의 최소가 작거나 없을 때만). 21절의 기존 시험은 새 멤버를 적은 것 말고 그대로다.
+- `tests/profile_keys`: 31.5절의 세 낱말, 선언 없음, 거부. `tests/chains`: `extends`에서 형식 선언이 `[image]`와 함께 바뀌거나 물려받아진다. `tests/fingerprints`: 형식이 지문에 들지 않는다. `tests/surface`: 새 타입의 trait과 새 멤버가 공개다. `tests/properties`: 생성하는 낱말에 `format`, `elf`, `binary`를 더했다.

@@ -13,12 +13,20 @@
 //! This crate reads no file and computes no digest. A role's type is a name here: whether the
 //! registry has it is the plan's question. Whether the roles, states, inputs and readings a
 //! model names exist is the twin world's question.
+//!
+//! Stage 3 adds pure rules a device's opening uses, each called apart from the decoders
+//! (contract change S3-CB): the form and normal form of an address per transport
+//! ([`TransportAddress`]), a device's identity state ([`identity_state`]), where the minimum
+//! of an intersected limit came from ([`EffectiveLimit::min_from`]) and the declared format of
+//! an image ([`ImageFormat`]).
 
+mod address;
 mod bench;
 mod decode_model;
 mod decode_profile;
 mod dut_file;
 mod fingerprint;
+mod identity;
 mod kind;
 mod layer;
 mod manifest;
@@ -31,10 +39,12 @@ mod wiring;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+pub use address::{AddressProblem, TransportAddress};
 pub use bench::{Address, Bench, Device, DutWiring, Wire, WireTarget, decode_bench, wires_for};
 pub use decode_model::decode_sim_model;
 pub use decode_profile::decode_dut_profile;
 pub use fingerprint::{FingerprintError, IdentityNote, safety_fingerprint_text};
+pub use identity::{IdentityGap, IdentityState, ReportedIdentity, identity_state};
 pub use kind::BenchKind;
 pub use layer::{DutLayer, decode_dut_layer, resolve_profile};
 pub use manifest::{
@@ -43,8 +53,8 @@ pub use manifest::{
 };
 pub use model::{InitialState, Rule, RuleEffect, SimModel};
 pub use profile::{
-    DutProfile, DutValue, Image, Inherited, Limit, LimitBinding, LimitLookup, Rail, Role,
-    RoleLimit, UnguardedRef, Var, VarValue,
+    DutProfile, DutValue, Image, ImageFormat, Inherited, Limit, LimitBinding, LimitLookup, Rail,
+    Role, RoleLimit, UnguardedRef, Var, VarValue,
 };
 pub use project::{PackPin, Project, TypePin, Version, VersionReq, decode_project};
 pub use wiring::{

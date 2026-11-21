@@ -391,6 +391,7 @@ fn image_app(start: usize, path: &str) -> Image {
         path: written(path, start, start + path.len() + 2),
         sha256: None,
         base: None,
+        format: None,
     }
 }
 

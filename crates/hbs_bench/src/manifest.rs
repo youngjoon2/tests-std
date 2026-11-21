@@ -659,7 +659,7 @@ fn outputs(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<O
                 "unit" => {
                     unit = read::text(found, &key.value, &inner).map(|text| Some(text.to_owned()))
                 }
-                "origin" => origin = word(found, &key.value, &inner, Origin::parse),
+                "origin" => origin = read::word(found, &key.value, &inner, Origin::parse),
                 "class" => class = read::spanned_text(found, &key.value, &inner),
                 _ => found.add(BenchKind::KeyUnknown, key.key_range, &inner),
             }
@@ -692,32 +692,14 @@ fn command_roles(
 /// `effects`: words of [`EffectClass`].
 fn effects(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<EffectClass>> {
     let items = read::array(found, value, place)?;
-    every(
-        items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| word(found, item, &element_of(place, index), EffectClass::parse)),
-    )
+    every(items.iter().enumerate().map(|(index, item)| {
+        read::word(found, item, &element_of(place, index), EffectClass::parse)
+    }))
 }
 
 /// `sim`: the one word `host_only`.
 fn host_only(found: &mut Findings, value: &TreeValue, place: &str) -> Option<bool> {
-    word(found, value, place, |text| {
+    read::word(found, value, place, |text| {
         (text == HOST_ONLY).then_some(true)
     })
-}
-
-/// A word of a closed list: `word-unknown` when `parse` does not take it.
-fn word<T>(
-    found: &mut Findings,
-    value: &TreeValue,
-    place: &str,
-    parse: fn(&str) -> Option<T>,
-) -> Option<T> {
-    let text = read::text(found, value, place)?;
-    let read = parse(text);
-    if read.is_none() {
-        found.add(BenchKind::WordUnknown, value.range, place);
-    }
-    read
 }

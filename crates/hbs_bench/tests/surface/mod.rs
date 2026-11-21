@@ -154,3 +154,59 @@ fn the_types_of_contract_23_are_plain_data() {
     copied::<Version>();
     copied::<VersionReq>();
 }
+
+/// The types of contract change S3-CB (`hbs_bench.md` 31.1): plain data; the address, its
+/// problem and the image format are `Copy`, and the address is `Hash` (a lock's key).
+#[test]
+fn the_types_of_s3_cb_are_plain_data() {
+    use hbs_bench::{
+        AddressProblem, IdentityGap, IdentityState, ImageFormat, ReportedIdentity, TransportAddress,
+    };
+    fn hashed<T: std::hash::Hash>() {}
+    plain::<TransportAddress>();
+    plain::<AddressProblem>();
+    plain::<ReportedIdentity>();
+    plain::<IdentityState>();
+    plain::<IdentityGap>();
+    plain::<ImageFormat>();
+    copied::<TransportAddress>();
+    copied::<AddressProblem>();
+    copied::<ImageFormat>();
+    hashed::<TransportAddress>();
+}
+
+/// The members S3-CB adds are public: an effective limit and an image are assembled and taken
+/// apart outside the crate.
+#[test]
+fn the_members_s3_cb_adds_are_public() {
+    use hbs_bench::{BoundSource, EffectiveLimit, Image, ImageFormat};
+    use hbs_schema::Spanned;
+    use hbs_schema::fixtures::volts;
+    let EffectiveLimit {
+        min_from,
+        rating_min,
+        ..
+    } = EffectiveLimit {
+        kind: hbs_schema::fixtures::name("voltage"),
+        min: Some(volts(6, 0)),
+        max: volts(16, 0),
+        max_from: BoundSource::Limit,
+        origin: "rail.vbat.max".to_owned(),
+        min_origin: Some("rail.vbat.min".to_owned()),
+        min_from: Some(BoundSource::Rating),
+        rating_min: Some(volts(6, 0)),
+    };
+    assert_eq!(min_from, Some(BoundSource::Rating));
+    assert_eq!(rating_min, Some(volts(6, 0)));
+    let Image { format, .. } = Image {
+        name: hbs_schema::fixtures::name("app"),
+        path: Spanned {
+            value: "app.bin".to_owned(),
+            range: hbs_text::ByteRange { start: 0, end: 0 },
+        },
+        sha256: None,
+        base: Some(0),
+        format: Some(ImageFormat::Binary),
+    };
+    assert_eq!(format, Some(ImageFormat::Binary));
+}
