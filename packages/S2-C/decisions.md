@@ -467,3 +467,14 @@ The G lane starts on `e0bfce4` (merged locally, the failure unrelated): S2-CGc2 
 S2-N1f (`0b46310`) is accepted: the property test's body is one function shared with a fixed case of the failing input; the distance is checked in the centre's unit (where no legitimate overflow exists), and a base-unit `compare` overflow is accepted only when the tolerance's own base value overflows at that scale; generators stay wide. 200 000 cases pass (the old test fails at case 1518 with the same overflow); mutations M1 to M5 are each caught. Its observation goes to the stage-wide review: the sibling property `the_ends_are_ordered_around_the_centre_in_its_unit` checks order with `prop_assert_ne!(.., Ok(Greater))`, which an `Err` passes; in the centre's unit the order can be checked with `cmp_value`.
 
 S2-N1f merged as `8072add` and S2-N12 (`114d3bd` on `pkg/S2-N12m`) as `5fb4090`, each with its full gate passing; main is pushed (S2-CGb3's `e0bfce4` with them). Wave 3b is closed. S2-N13 starts on `n1` at `5fb4090` (S2-N12's request 4: the two stale comments of `hbs_run_store/src/units.rs` go to it).
+
+## 46. S2-N13 intake (2026-11-21)
+
+S2-N13 (`84839ae`, `hbs_run_store`: the unit table, attachment files, the stage variant removed) is accepted with the readings 17 to 24 of `hbs_run_store.md` 13 (one `LineFile` type for record and attachments; exclusive creation, so a handle differing only in case is `Exists` on NTFS; the table read only up to the first header). The lead saved its report. Its requests:
+
+1. Readings 17 to 24: accepted.
+2. **A handle named like a Windows device** answers `InvalidName`, whose `hbs_cli.md` 8.3 text speaks only of the run folder. Decided: S2-N16b (the caller of attachments) widens that text to name the attachment handle; no static plan check in stage 2.
+3. `read_attachment`'s `Line` and `UnknownFields` carry no path (the line may be the attachment's or the record's up to its first header): accepted as a stage-2 limit; a caller tells them apart by calling `read_run` first. Stated in the document.
+4. Attachment lines before the record's first header: unreachable (the engine captures only after the header); the rule stays written, no new error.
+5. **Nobody checks an attachment's line numbers and source against the record's `attach` line** in stage 2. Goes to the stage-3 results contract (`hbs_runs`, `hbs_view_results`) with the other result-side checks (decision 41 item 2).
+6. The bullet at the end of `hbs_cli.md` 8.4 that names the removed stage variants and test: S2-N16b tidies it when it removes `CliError::NotInThisStage` (it is the last package to touch those rows).
