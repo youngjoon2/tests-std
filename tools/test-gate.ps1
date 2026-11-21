@@ -203,8 +203,9 @@ $script:FixtureLayersJson = @'
 
 # Banned terms (names.json): a name stored hex-encoded and matched in any letter case (the way the
 # repository stores the old runner's name), an identifier, a citation form written as a regex,
-# two Hangul words (U+C2DC U+D5D8, U+B0B1 U+B9D0) and the stage-stub marker. None of them occurs
-# in the copied files.
+# two Hangul words (U+C2DC U+D5D8, U+B0B1 U+B9D0) and the stage-stub marker. Also the subset
+# marker with its stage-end crate, and a proof pack (its id, type, unit and command, written as
+# the repository writes demo's). None of them occurs in the copied files.
 $script:FixtureNames = [pscustomobject]@{
     Name = 'zephyrprobe'
     Identifier = 'ProbeOldKey'
@@ -213,6 +214,12 @@ $script:FixtureNames = [pscustomobject]@{
     Phrase = ([string][char]0xC2DC) + [char]0xD5D8 + ' ' + [char]0xB0B1 + [char]0xB9D0
     PhraseWhy = 'fixture phrase of two words'
     Marker = 'ProbeStageStub'
+    Subset = 'ProbeSubset'
+    SubsetCrate = 'hbs_link'
+    Pack = 'probepack'
+    PackType = 'probepack.gauge'
+    PackUnit = 'zrpm'
+    PackCommand = 'spin_probe'
 }
 
 function Get-FixtureNamesJson {
@@ -230,7 +237,20 @@ function Get-FixtureNamesJson {
     { "regex": "(?<![A-Za-z0-9_])probe ?cite ?0[1-5](?![0-9])", "case": "insensitive", "why": "$($n.CitationWhy)" },
     { "text": "$phrase", "case": "sensitive", "why": "$($n.PhraseWhy)" }
   ],
-  "stageStubMarker": "$($n.Marker)"
+  "stageStubMarker": "$($n.Marker)",
+  "subsetMarker": { "name": "$($n.Subset)", "stageEndCrates": ["$($n.SubsetCrate)"], "why": "fixture subset marker" },
+  "proofPack": {
+    "pack": "$($n.Pack)",
+    "why": "fixture proof pack",
+    "places": ["crates/*/src/**", "packs/**", "fixtures/s2/packs/std/**"],
+    "except": ["crates/*/src/fixtures/**"],
+    "terms": [
+      { "regex": "$($n.Pack)\\.gauge", "case": "sensitive", "why": "fixture pack type" },
+      { "regex": "(?<![A-Za-z0-9_])$($n.Pack)(?![A-Za-z0-9_])", "case": "sensitive", "why": "fixture pack id" },
+      { "regex": "(?<![A-Za-z0-9_])$($n.PackUnit)(?![A-Za-z0-9_])", "case": "sensitive", "why": "fixture pack unit" },
+      { "text": "$($n.PackCommand)", "case": "sensitive", "why": "fixture pack command" }
+    ]
+  }
 }
 "@
 }
@@ -736,6 +756,97 @@ function Test-Scanner {
             Record "fixtures-$index" ($findings.Count -eq 1 -and $text -match $case[0]) "expected one finding '$($case[0])', got: $text"
         }
     }
+
+    # Test code for the proof-pack scan (TestModules): one crate, roots lib.rs, main.rs and
+    # src/bin/tool.rs. Files reached only through #[cfg(test)] or #[cfg(all(.., test, ..))]
+    # module declarations are test code as a whole: by name.rs below a mod-rs file, below a
+    # folder named after a non-mod-rs file (a.rs), below inline modules, by name/mod.rs, by
+    # #[path] (from the file's folder, also in a non-mod-rs file), below a test file, from a bin
+    # root, in other letter case. Not: a file also declared without the attribute (both.rs), a
+    # file both forms name (dup), cfg(any(test, ..)) and cfg(not(test)), a file nothing
+    # declares, the decoy a/side.rs.
+    $crate = [ordered]@{
+        'crates/x/src/lib.rs' = @'
+pub mod a;
+#[cfg(test)]
+mod cases;
+#[cfg(all(test, windows))]
+mod win;
+#[cfg(any(test, feature = "x"))]
+mod any;
+#[cfg(not(test))]
+mod not;
+#[cfg(test)]
+#[path = "extra/helper.rs"]
+mod helper;
+mod both;
+#[cfg(test)]
+mod dup;
+#[cfg(test)]
+mod Upper;
+#[cfg(test)]
+mod tests {
+    // MARK_TESTS
+    mod deep;
+}
+#[cfg(test)]
+pub(crate) mod visible { /* MARK_VISIBLE */ }
+#[cfg(test)]
+mod after {} // MARK_AFTER
+#[cfg(test)]
+fn helper_fn() { /* MARK_FN */ }
+mod plain {
+    // MARK_PLAIN
+    #[cfg(test)]
+    #[allow(dead_code)]
+    mod inner { /* MARK_INNER */ }
+    #[cfg(test)]
+    mod nested;
+}
+macro_rules! m { () => { #[cfg(test)] mod generated { /* MARK_MACRO */ } }; }
+'@
+        'crates/x/src/main.rs' = "#[cfg(test)]`nmod both;`n#[cfg(test)]`nmod only_main;`nfn main() {}`n"
+        'crates/x/src/bin/tool.rs' = "#[cfg(test)]`nmod tool_tests;`nfn main() {}`n"
+        'crates/x/src/bin/tool_tests.rs' = ''
+        'crates/x/src/a.rs' = "#[cfg(test)]`nmod t;`nmod u;`nmod inl {`n    #[cfg(test)]`n    mod z;`n}`n#[cfg(test)]`n#[path = `"side.rs`"]`nmod side;`n"
+        'crates/x/src/a/t.rs' = ''
+        'crates/x/src/a/u.rs' = ''
+        'crates/x/src/a/inl/z.rs' = ''
+        'crates/x/src/a/side.rs' = ''
+        'crates/x/src/side.rs' = ''
+        'crates/x/src/cases.rs' = "mod inner;`n"
+        'crates/x/src/cases/inner.rs' = ''
+        'crates/x/src/win/mod.rs' = ''
+        'crates/x/src/any.rs' = ''
+        'crates/x/src/not.rs' = ''
+        'crates/x/src/extra/helper.rs' = ''
+        'crates/x/src/both.rs' = ''
+        'crates/x/src/only_main.rs' = ''
+        'crates/x/src/dup.rs' = ''
+        'crates/x/src/dup/mod.rs' = ''
+        'crates/x/src/upper.rs' = ''
+        'crates/x/src/tests/deep.rs' = ''
+        'crates/x/src/plain/nested.rs' = ''
+        'crates/x/src/orphan.rs' = ''
+    }
+    $codes = [HbsGate.RustApi]::TestModules([string[]]@($crate.Keys), [string[]]@($crate.Values), [string[]]@('crates/x/src/lib.rs', 'crates/x/src/main.rs', 'crates/x/src/bin/tool.rs'))
+    $whole = @($crate.Keys | Where-Object { $codes[$_].WholeFile } | ForEach-Object { $_.Substring('crates/x/src/'.Length) })
+    $expected = @('bin/tool_tests.rs', 'a/t.rs', 'a/inl/z.rs', 'side.rs', 'cases.rs', 'cases/inner.rs', 'win/mod.rs', 'extra/helper.rs', 'only_main.rs', 'upper.rs', 'tests/deep.rs', 'plain/nested.rs')
+    Record 'test-modules-whole-files' (($whole -join ', ') -ceq ($expected -join ', ')) "expected $($expected -join ', '); got $($whole -join ', ')"
+    $lib = [string]$crate['crates/x/src/lib.rs']
+    $covered = @(foreach ($mark in @('MARK_TESTS', 'MARK_VISIBLE', 'MARK_AFTER', 'MARK_FN', 'MARK_PLAIN', 'MARK_INNER', 'MARK_MACRO')) {
+        if ($codes['crates/x/src/lib.rs'].Covers($lib.IndexOf($mark, [StringComparison]::Ordinal))) { $mark }
+    })
+    Record 'test-modules-inline-ranges' (($covered -join ', ') -ceq 'MARK_TESTS, MARK_VISIBLE, MARK_INNER') "expected MARK_TESTS, MARK_VISIBLE, MARK_INNER covered; got $($covered -join ', ')"
+    # A range runs from the item's first attribute to its closing brace: the attribute line is
+    # inside, the line before it and the text after the brace are not.
+    $start = $lib.IndexOf("#[cfg(test)]`nmod tests", [StringComparison]::Ordinal)
+    $close = $lib.IndexOf("`n}", $start, [StringComparison]::Ordinal) + 1
+    $code = $codes['crates/x/src/lib.rs']
+    $end = $close + 1
+    $got = @(foreach ($range in $code.Ranges) { '{0}..{1}' -f $range[0], $range[1] }) -join ' '
+    Record 'test-modules-range-bounds' ($code.Covers($start) -and $code.Covers($close) -and -not $code.Covers($start - 1) -and -not $code.Covers($end)) (
+        "expected $start..$end covered (end excluded); got $got")
 }
 
 # ---- unit tests: build tokens ---------------------------------------------------------------
@@ -1366,12 +1477,121 @@ pub fn pairs() -> [(&'static str, u8); 1] {
     Record 'scans-ordinal-rs-extension' ($result.Text -notmatch 'docs/notes\.r' -and $result.Text -match "stage-stub marker $($names.Marker) found 0 time") (
         "docs/notes.r<U+00AD>s was read as Rust; $([regex]::Match($result.Text, '\[gate\] Scans: [^\r\n]*').Value)")
 
-    # scans: the stage-stub marker fails at stage end (full-pass shows it passing otherwise)
+    # scans: the stage-stub marker fails at stage end (full-pass shows it passing otherwise), and
+    # so does the subset marker outside its stage-end crates: in another crate and in a .rs file
+    # of no crate, not in the stage-end crate
     $dir = New-Case 'stage-end'
-    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("`n/// Skeleton error.`n#[derive(Debug)]`npub enum Stub {`n    " + $names.Marker + ",`n}`n")
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("`n/// Skeleton error.`n#[derive(Debug)]`npub enum Stub {`n    " + $names.Marker + ",`n}`n" +
+        "`n/// Subset boundary.`n#[derive(Debug)]`npub enum Subset {`n    " + $names.Subset + ",`n}`n")
+    Add-Text (Join-Path $dir "crates\$($names.SubsetCrate)\src\lib.rs") ("`n/// Subset boundary.`n#[derive(Debug)]`npub enum Subset {`n    " + $names.Subset + ",`n}`n")
+    Write-Text (Join-Path $dir 'docs\sample.rs') ("// " + $names.Subset + "`n")
     Format-Case $dir
-    Assert-GateFail 'full-stage-end-marker' (Invoke-FixtureGate 'full-stage-end-marker' $dir @('-Mode', 'full', '-StageEnd')) 'scans' @(
+    $result = Invoke-FixtureGate 'full-stage-end-marker' $dir @('-Mode', 'full', '-StageEnd')
+    Assert-GateFail 'full-stage-end-marker' $result 'scans' @(
         "stage-end: crates/hbs_text/src/lib\.rs:\d+: stage-stub marker $($names.Marker)")
+    $subsetLine = Get-LineOf (Join-Path $dir 'crates\hbs_text\src\lib.rs') $names.Subset
+    Assert-GateFail 'full-stage-end-subset-marker' $result 'scans' @(
+        "stage-end: crates/hbs_text/src/lib\.rs:${subsetLine}: subset marker $($names.Subset) in crate hbs_text; after this stage only $($names.SubsetCrate) may hold it",
+        "stage-end: docs/sample\.rs:1: subset marker $($names.Subset) in no workspace crate",
+        "Subset marker $($names.Subset) found 3 time\(s\), 2 outside \[$($names.SubsetCrate)\] \(refused at stage end\)",
+        "2 subset marker\(s\) outside \[$($names.SubsetCrate)\] at stage end, 1 stage-stub marker\(s\) at stage end")
+    Record 'full-stage-end-subset-marker-allowed-crate' ($result.Text -notmatch "crates/$($names.SubsetCrate)/src/lib\.rs") 'the subset marker of the stage-end crate was refused'
+
+    # scans: the proof pack's names (id, type, unit, command) in product source, in a file under
+    # src/ that is not Rust, in the std pack's two places and in a fixtures folder written in
+    # other letter case fail with file and line; a hit inside a longer one is not reported
+    # twice. Test code (a #[cfg(test)] module, a file declared #[cfg(test)] and the file below
+    # it), src/fixtures/, tests/, docs/ and the pack's own folder pass, and so do the words that
+    # only contain a term. #[cfg(any(test, ..))] and a #[cfg(test)] function are not test code.
+    $dir = New-Case 'proof-pack'
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') "`n/// Reads $($names.PackType) values.`npub const UNIT: &str = `"$($names.PackUnit)`";`n"
+    Write-Text (Join-Path $dir 'crates\hbs_text\src\notes.md') ("Group $($names.PackCommand) here.`nThe $($names.Pack)" + [char]0xD329 + " pack.`n" +
+        "Words: $($names.Pack)s x$($names.PackUnit) $($names.PackUnit)2.`n")
+    Write-Text (Join-Path $dir 'packs\std\types\meter.type.toml') "unit = `"$($names.PackUnit)`"`n"
+    Write-Text (Join-Path $dir 'fixtures\s2\packs\std\pack.toml') "id = `"$($names.Pack)`"`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\src\Fixtures\x.rs') "// $($names.Pack)`n"
+    Write-Text (Join-Path $dir 'crates\hbs_text\src\fixtures\mod.rs') "//! $($names.Pack) fixture values.`n"
+    Write-Text (Join-Path $dir 'crates\hbs_text\tests\pack.rs') "// $($names.Pack) $($names.PackUnit) $($names.PackCommand)`n"
+    Write-Text (Join-Path $dir 'docs\pack.md') "$($names.PackType) in $($names.PackUnit)`n"
+    Write-Text (Join-Path $dir 'fixtures\s2\demo\fan.hbt') "$($names.PackCommand) $($names.PackUnit)`n"
+    Add-Text (Join-Path $dir 'crates\hbs_schema\src\lib.rs') @"
+
+pub mod product_part;
+
+#[cfg(test)]
+mod cases;
+
+#[cfg(any(test, feature = "extra"))]
+pub mod either {
+    // $($names.Pack) where code also builds without test
+}
+
+#[cfg(test)]
+pub fn helper() -> &'static str {
+    "$($names.PackUnit)"
+}
+
+#[cfg(test)]
+mod tests {
+    // $($names.PackType) in a test module
+}
+"@
+    Write-Text (Join-Path $dir 'crates\hbs_schema\src\product_part.rs') "//! Product code that names $($names.Pack).`n"
+    Write-Text (Join-Path $dir 'crates\hbs_schema\src\cases.rs') "//! Test cases may name $($names.Pack) and $($names.PackUnit).`nmod deeper;`n"
+    Write-Text (Join-Path $dir 'crates\hbs_schema\src\cases\deeper.rs') "// $($names.PackCommand) below a test module`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'scans-proof-pack' $dir @('-Mode', 'core', '-Scope', $scope)
+    $text = Join-Path $dir 'crates\hbs_text\src\lib.rs'
+    $schema = Join-Path $dir 'crates\hbs_schema\src\lib.rs'
+    $pack = "names the pack $($names.Pack): "
+    $helperLine = Get-LineOf $schema ('"' + $names.PackUnit + '"')
+    Assert-GateFail 'scans-proof-pack' $result 'scans' @(
+        "pack: crates/hbs_text/src/lib\.rs:$(Get-LineOf $text $names.PackType): $pack'$([regex]::Escape($names.PackType))' \(fixture pack type\); allowed only in test code and crates/\*/src/fixtures/\*\*",
+        "pack: crates/hbs_text/src/lib\.rs:$(Get-LineOf $text 'UNIT'): $pack'$($names.PackUnit)' \(fixture pack unit\)",
+        "pack: crates/hbs_text/src/notes\.md:1: $pack'$($names.PackCommand)' \(fixture pack command\)",
+        "pack: crates/hbs_text/src/notes\.md:2: $pack'$($names.Pack)' \(fixture pack id\)",
+        "pack: packs/std/types/meter\.type\.toml:1: $pack'$($names.PackUnit)'",
+        "pack: fixtures/s2/packs/std/pack\.toml:1: $pack'$($names.Pack)'",
+        "pack: crates/hbs_wire/src/Fixtures/x\.rs:1: $pack'$($names.Pack)'",
+        "pack: crates/hbs_schema/src/product_part\.rs:1: $pack'$($names.Pack)'",
+        "pack: crates/hbs_schema/src/lib\.rs:$(Get-LineOf $schema 'where code also builds'): $pack'$($names.Pack)'",
+        "pack: crates/hbs_schema/src/lib\.rs:${helperLine}: $pack'$($names.PackUnit)'",
+        "Proof pack $($names.Pack): \d+ text file\(s\) read in \[crates/\*/src/\*\*, packs/\*\*, fixtures/s2/packs/std/\*\*\] outside \[crates/\*/src/fixtures/\*\*\]; 4 name\(s\) in test code allowed, 10 line\(s\) refused",
+        "10 line\(s\) naming the pack $($names.Pack) \(listed above\)")
+    $packLines = @($result.Text -split '\r?\n' | Where-Object { $_ -match '^\[gate\]   pack: ' })
+    Record 'scans-proof-pack-allowed-places' ($packLines.Count -eq 10 -and $result.Text -notmatch "'$($names.Pack)' \(fixture pack id\)[^\r\n]*'$([regex]::Escape($names.PackType))'" -and
+        $result.Text -notmatch "$([regex]::Escape($names.PackType))' \(fixture pack type\), '$($names.Pack)'") (
+        "expected the ten refused lines above, each hit once (none from test code, src/fixtures/, tests/, docs/, the pack's folder or notes.md line 3), got: $($packLines -join ' | ')")
+
+    # scans: names.json entries of the subset marker and the proof pack that could never work fail
+    # before any file is read: a marker that is not one identifier, a stage-end crate that is no
+    # workspace crate, a place that is no scope-style glob, a proof pack without terms; and both
+    # entries missing
+    $dir = New-Case 'scan-policy'
+    $policy = Join-Path $dir 'tools\policy\names.json'
+    $original = [IO.File]::ReadAllText($policy)
+    $json = $original.Replace("`"stageEndCrates`": [`"$($names.SubsetCrate)`"]", "`"stageEndCrates`": [`"$($names.SubsetCrate)`", `"hbs_nothing`"]")
+    $json = $json.Replace("`"name`": `"$($names.Subset)`"", "`"name`": `"Probe Subset`"")
+    $json = $json.Replace('"places": ["crates/*/src/**"', '"places": ["/abs/**", "crates/*/src/**"')
+    $json = [regex]::Replace($json, '(?s)"terms": \[\s*\{ "regex": "' + $names.Pack + '.*?"fixture pack command" \}\s*\]', '"terms": []')
+    if ($json.Contains('fixture pack type')) { throw 'the scan-policy case no longer finds the proof pack terms of the fixture names.json' }
+    Write-Text $policy $json
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'scans-names-json-markers' (Invoke-FixtureGate 'scans-names-json-markers' $dir @('-Mode', 'core', '-Scope', $scope)) 'scans' @(
+        'tools/policy/names\.json: subsetMarker\.name must be one identifier',
+        "tools/policy/names\.json: subsetMarker\.stageEndCrates names 'hbs_nothing', which is no workspace crate",
+        "tools/policy/names\.json: proofPack\.places '/abs/\*\*': must be repository-relative",
+        'tools/policy/names\.json: proofPack has no terms',
+        '4 names\.json problem\(s\) \(listed above\)')
+    $data = $original | ConvertFrom-Json
+    [void]$data.PSObject.Properties.Remove('subsetMarker')
+    [void]$data.PSObject.Properties.Remove('proofPack')
+    Write-Text $policy (($data | ConvertTo-Json -Depth 10) + "`n")
+    Assert-GateFail 'scans-names-json-markers-missing' (Invoke-FixtureGate 'scans-names-json-markers-missing' $dir @('-Mode', 'core', '-Scope', $scope)) 'scans' @(
+        "tools/policy/names\.json: no 'subsetMarker' \(name and stageEndCrates\)",
+        "tools/policy/names\.json: no 'proofPack' \(pack, places, except, terms\)",
+        '2 names\.json problem\(s\) \(listed above\)')
 }
 
 function Test-GateCases {
@@ -1645,9 +1865,14 @@ mod tests {
         "expected the five routes above and none from hbs_catalog, got: $($routes -join ' | ')")
 
     # passing core case: a protected entry, owners plus a crate entry, a test module that allows
-    # unwrap (tests may), the pure clippy lists resolving without warnings
+    # unwrap (tests may), the pure clippy lists resolving without warnings; the proof pack's
+    # names in test code (an inline test module and a file declared #[cfg(test)]) and in a
+    # fixtures folder pass
     $dir = New-Case 'core-pass'
-    Add-Text (Join-Path $dir 'crates\hbs_schema\src\lib.rs') "`npub fn twice(text: &str) -> usize {`n    width(text) * 2`n}`n`n#[cfg(test)]`nmod tests {`n    #[test]`n    fn twice_counts() {`n        assert_eq!(super::twice(`"a`"), 4);`n    }`n}`n`n#[cfg(test)]`n#[allow(clippy::unwrap_used)]`nmod helpers {`n    pub fn first(values: &[u8]) -> u8 {`n        *values.first().unwrap()`n    }`n`n    #[test]`n    fn first_value() {`n        assert_eq!(first(&[3]), 3);`n    }`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_schema\src\lib.rs') ("`npub fn twice(text: &str) -> usize {`n    width(text) * 2`n}`n`n#[cfg(test)]`nmod tests {`n    // A pack's unit such as $($names.PackUnit).`n    #[test]`n    fn twice_counts() {`n        assert_eq!(super::twice(`"a`"), 4);`n    }`n}`n`n#[cfg(test)]`n#[allow(clippy::unwrap_used)]`nmod helpers {`n    pub fn first(values: &[u8]) -> u8 {`n        *values.first().unwrap()`n    }`n`n    #[test]`n    fn first_value() {`n        assert_eq!(first(&[3]), 3);`n    }`n}`n" +
+        "`n#[cfg(test)]`nmod pack_cases;`n")
+    Write-Text (Join-Path $dir 'crates\hbs_schema\src\pack_cases.rs') "//! Cases for the pack $($names.Pack).`n#[test]`nfn command_is_named() {`n    assert_eq!(`"$($names.PackCommand)`".len(), 10);`n}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_schema\src\fixtures\pack.txt') "$($names.PackType)`n"
     Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub const OTHER: &str = `"other`";`n"
     Add-Text (Join-Path $dir 'crates\hbs_schema\Cargo.toml') "# reviewed manifest note`n"
     Format-Case $dir
@@ -1659,6 +1884,7 @@ mod tests {
         'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --all-targets .*-F clippy::disallowed_methods .*-D clippy::unwrap_used',
         'Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); none under legacy/',
         'cargo test -j 2 -p hbs_schema -p hbs_wire -p hbs_text',
+        "Proof pack $($names.Pack): \d+ text file\(s\) read in .*; 3 name\(s\) in test code allowed, 0 line\(s\) refused",
         'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests\)')
 
     # compile-time reads: the core selection adds the crates whose source reads a changed file
@@ -1878,17 +2104,20 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
     $scope = Write-Scope $dir @() -Permissive
     Assert-GateFail 'dependencies-license' (Invoke-FixtureGate 'dependencies-license' $dir @('-Mode', 'core', '-Scope', $scope)) 'dependencies' @('(?s)rejected.*GPL-3\.0-only')
 
-    # full mode: the stage-stub marker passes without -StageEnd (Test-ListCases has the stage-end
-    # case). The crates have fixture modules (hbs_text, hbs_schema) and an executable (probe in
-    # hbs_link, through hbs_wire on hbs_text) that builds with default features, with fixtures
-    # off as cargo reports.
+    # full mode: the stage-stub marker and a subset marker outside its stage-end crate pass
+    # without -StageEnd (Test-ListCases has the stage-end cases). The crates have fixture modules
+    # (hbs_text, hbs_schema) and an executable (probe in hbs_link, through hbs_wire on hbs_text)
+    # that builds with default features, with fixtures off as cargo reports.
     $dir = New-Case 'full'
     Add-FixtureModules $dir
-    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("`n/// Skeleton error.`n#[derive(Debug)]`npub enum Stub {`n    " + $names.Marker + ",`n}`n")
+    $outside = "`n/// Skeleton error.`n#[derive(Debug)]`npub enum Stub {`n    " + $names.Marker + ",`n}`n`n/// Subset boundary.`n#[derive(Debug)]`npub enum Subset {`n    " + $names.Subset + ",`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') $outside
+    Add-Text (Join-Path $dir "crates\$($names.SubsetCrate)\src\lib.rs") ("`n/// Subset boundary.`n#[derive(Debug)]`npub enum Subset {`n    " + $names.Subset + ",`n}`n")
     Write-Text (Join-Path $dir 'crates\hbs_link\src\bin\probe.rs') "fn main() {`n    assert_eq!(hbs_link::field_len(), 11);`n}`n"
     Format-Case $dir
     Assert-GatePass 'full-pass' (Invoke-FixtureGate 'full-pass' $dir @('-Mode', 'full')) @(
-        "marker $($names.Marker) found 1 time", 'cargo clippy -j 2 --workspace --lib --bins --examples', 'cargo clippy -j 2 --workspace --all-targets',
+        "marker $($names.Marker) found 1 time", "Subset marker $($names.Subset) found 2 time\(s\), 1 outside \[$($names.SubsetCrate)\]",
+        'cargo clippy -j 2 --workspace --lib --bins --examples', 'cargo clippy -j 2 --workspace --all-targets',
         'Compile-time reads: 0 include_str!/include_bytes! call\(s\) in 0 crate\(s\); 0 unresolved', '(?m)^\[gate\] Selection: whole workspace\r?$',
         '(?m)every \.rs file scanned; 0 compile-time read\(s\) of files outside their crate, each named in its source\r?$',
         'cargo build -j 2 --workspace --bins --all-features --locked',
@@ -1897,6 +2126,15 @@ pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
         'Executables built with default features: probe \(hbs_link\); [1-9]\d* workspace crate\(s\) built, none with fixtures on; that build took [0-9.,]+ s',
         'cargo test -j 2 --workspace',
         '\[gate\] PASS \(full: inputs, toolchain, format, layers, scans, dependencies, clippy, tests\)')
+    # The same tree without the stage-stub marker and the subset marker outside the stage-end
+    # crate passes at stage end: the marker in the stage-end crate stays.
+    $lib = Join-Path $dir 'crates\hbs_text\src\lib.rs'
+    $libText = [IO.File]::ReadAllText($lib)
+    if (-not $libText.Contains($outside)) { throw 'the full case no longer holds the markers it takes out for the stage-end run' }
+    Write-Text $lib $libText.Replace($outside, '')
+    Assert-GatePass 'full-stage-end-pass' (Invoke-FixtureGate 'full-stage-end-pass' $dir @('-Mode', 'full', '-StageEnd')) @(
+        "marker $($names.Marker) found 0 time", "Subset marker $($names.Subset) found 1 time\(s\), 0 outside \[$($names.SubsetCrate)\]",
+        '\[gate\] PASS \(full, stage-end: inputs, toolchain, format, layers, scans, dependencies, clippy, tests\)')
 
     # full mode: an executable that cargo skips in the default-feature build (its
     # required-features are off by default; none of them reaches fixtures, so layers passes)

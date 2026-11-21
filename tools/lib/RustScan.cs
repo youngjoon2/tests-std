@@ -6,7 +6,8 @@
 // rule: forbidden paths, forbidden macro names, forbidden identifiers, FFI constructs and
 // module path attributes. It also checks where a crate takes its module files from
 // (Sources), where fixture code is reached from (FixturePaths) and where wire field names
-// stand (WireFields). It does not resolve types or expand macros; tools/README.md says what
+// stand (WireFields), and finds a crate's test code for the proof-pack scan (TestModules).
+// It does not resolve types or expand macros; tools/README.md says what
 // it can and cannot see, and which clippy lists back it up. Text is compared ordinally
 // (character by character), never by culture.
 using System;
@@ -22,6 +23,8 @@ namespace HbsGate
         public TokKind Kind;
         public string Text;   // identifier (raw prefix removed), punctuation, or string content
         public int Line;
+        public int Start;     // index of the token's first character in the source
+        public int End;       // index just after its last character (closing quotes included)
         public Tok(TokKind kind, string text, int line) { Kind = kind; Text = text; Line = line; }
         public bool Is(string punct) { return Kind == TokKind.Punct && Text == punct; }
         public bool IsIdent(string name) { return Kind == TokKind.Ident && Text == name; }
@@ -69,8 +72,13 @@ namespace HbsGate
         {
             var toks = new List<Tok>();
             int i = 0, n = s.Length, line = 1;
+            // Each round adds at most one token; the next round (or the end) records where it
+            // started and ended.
+            int mark = 0, from = 0;
             while (i < n)
             {
+                if (toks.Count > mark) { toks[mark].Start = from; toks[mark].End = i; mark = toks.Count; }
+                from = i;
                 char c = s[i];
                 char d = i + 1 < n ? s[i + 1] : '\0';
                 if (c == '\n') { line++; i++; continue; }
@@ -195,6 +203,7 @@ namespace HbsGate
                 toks.Add(new Tok(TokKind.Punct, c.ToString(), line));
                 i++;
             }
+            if (toks.Count > mark) { toks[mark].Start = from; toks[mark].End = Math.Min(i, n); }
             return toks;
         }
 
@@ -222,6 +231,31 @@ namespace HbsGate
             }
             return match;
         }
+    }
+
+    // Test code of one .rs file for the proof-pack scan (TestModules).
+    public sealed class TestCode
+    {
+        public string File;
+        // Reached from the crate's roots only through module declarations marked as test code.
+        public bool WholeFile;
+        // [start, end) character ranges of the inline modules marked as test code: from the
+        // item's first outer attribute to its closing brace.
+        public List<int[]> Ranges = new List<int[]>();
+        public bool Covers(int index)
+        {
+            if (WholeFile) return true;
+            foreach (var r in Ranges) if (index >= r[0] && index < r[1]) return true;
+            return false;
+        }
+    }
+
+    sealed class ModDecl
+    {
+        public string Name;
+        public string PathAttr;   // value of its #[path = ".."], or null
+        public bool Test;         // marked #[cfg(test)] or #[cfg(all(.., test, ..))]
+        public List<ModDecl> Chain = new List<ModDecl>();   // enclosing inline modules, outermost first
     }
 
     sealed class Import
@@ -890,6 +924,171 @@ namespace HbsGate
                 }
             }
             return Sorted(findings);
+        }
+
+        // Test code of one crate for the proof-pack scan (tools/README.md, Scans). files[i] is
+        // repository-relative with '/', texts[i] its content; roots are the crate's target source
+        // files (lib, bins, tests, ...). A module item counts as test code when one of its outer
+        // attributes is exactly #[cfg(test)], or #[cfg(all(..))] with `test` as one of its own
+        // arguments (both compile only under test). Then:
+        //   - an inline module (`mod tests { .. }`) is a test range of its file, in every file;
+        //   - a file is test code as a whole (WholeFile) when the walk from the roots reaches it
+        //     only through such declarations (`#[cfg(test)] mod cases;`, and every module
+        //     declared below one), resolving `mod name;` as rustc does: name.rs or name/mod.rs
+        //     beside a mod-rs file (a root, a mod.rs, a #[path] file), in a folder named after
+        //     a non-mod-rs file, below the folders of enclosing inline modules, or the #[path]
+        //     value (taken from the file's folder, or from the inline module's folder). A file
+        //     that both forms or neither name is not reached from that declaration.
+        // Nothing else is test code: a file no root reaches, a #[cfg(test)] function or impl,
+        // #[cfg(any(test, ..))] or a module inside a macro's token tree. Letter case: an exact
+        // path first, then the one file that differs only in letter case (Windows opens it).
+        public static Dictionary<string, TestCode> TestModules(string[] files, string[] texts, string[] roots)
+        {
+            var result = new Dictionary<string, TestCode>(StringComparer.Ordinal);
+            var exact = new Dictionary<string, int>(StringComparer.Ordinal);
+            var folded = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var decls = new List<ModDecl>[files.Length];
+            for (int f = 0; f < files.Length; f++)
+            {
+                exact[files[f]] = f;
+                int other;
+                folded[files[f]] = folded.TryGetValue(files[f], out other) ? -1 : f;
+                var code = new TestCode { File = files[f] };
+                decls[f] = new List<ModDecl>();
+                ModuleItems(texts[f], code.Ranges, decls[f]);
+                result[files[f]] = code;
+            }
+            Func<string, int> find = delegate (string path)
+            {
+                if (path == null) return -1;
+                int at;
+                if (exact.TryGetValue(path, out at)) return at;
+                if (folded.TryGetValue(path, out at)) return at;
+                return -1;
+            };
+            var product = new bool[files.Length];
+            var test = new bool[files.Length];
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            // A visit: file, its module folder, the folder of a non-mod-rs file (or null), test.
+            var queue = new Queue<object[]>();
+            Action<int, string, string, bool> visit = delegate (int f, string dir, string relative, bool isTest)
+            {
+                if (f < 0) return;
+                if (seen.Add(f + "|" + dir + "|" + relative + "|" + isTest)) queue.Enqueue(new object[] { f, dir, relative, isTest });
+            };
+            foreach (var root in roots) visit(find(root), DirOf(root), null, false);
+            while (queue.Count > 0)
+            {
+                object[] v = queue.Dequeue();
+                int f = (int)v[0];
+                bool isTest = (bool)v[3];
+                if (isTest) test[f] = true; else product[f] = true;
+                foreach (var decl in decls[f])
+                {
+                    string dir = (string)v[1];
+                    string relative = (string)v[2];
+                    bool childTest = isTest || decl.Test;
+                    foreach (var inline in decl.Chain)
+                    {
+                        dir = inline.PathAttr != null ? ResolveRelative(dir, inline.PathAttr) : ResolveRelative(dir, (relative == null ? "" : relative + "/") + inline.Name);
+                        relative = null;
+                        childTest = childTest || inline.Test;
+                        if (dir == null) break;
+                    }
+                    if (dir == null) continue;
+                    if (decl.PathAttr != null)
+                    {
+                        int target = find(ResolveRelative(dir, decl.PathAttr));
+                        if (target >= 0) visit(target, DirOf(files[target]), null, childTest);
+                        continue;
+                    }
+                    string prefix = relative == null ? "" : relative + "/";
+                    int single = find(ResolveRelative(dir, prefix + decl.Name + ".rs"));
+                    int nested = find(ResolveRelative(dir, prefix + decl.Name + "/mod.rs"));
+                    if (single >= 0 && nested < 0) visit(single, DirOf(files[single]), decl.Name, childTest);
+                    else if (nested >= 0 && single < 0) visit(nested, DirOf(files[nested]), null, childTest);
+                }
+            }
+            for (int f = 0; f < files.Length; f++) result[files[f]].WholeFile = test[f] && !product[f];
+            return result;
+        }
+
+        static string DirOf(string path)
+        {
+            if (path == null) return "";
+            int slash = path.LastIndexOf('/');
+            return slash < 0 ? "" : path.Substring(0, slash);
+        }
+
+        // The module items of one file: the test ranges of its inline modules, and every
+        // out-of-line declaration (`mod name;`) with the inline modules around it.
+        static void ModuleItems(string text, List<int[]> ranges, List<ModDecl> output)
+        {
+            List<Tok> toks = RustLex.Tokenize(text);
+            int[] match = RustLex.MatchBrackets(toks);
+            bool[] inMacro = MacroTokens(toks, match);
+            ModuleItems(toks, match, inMacro, 0, toks.Count, new List<ModDecl>(), ranges, output);
+        }
+
+        static void ModuleItems(List<Tok> toks, int[] match, bool[] inMacro, int from, int to, List<ModDecl> chain, List<int[]> ranges, List<ModDecl> output)
+        {
+            for (int i = from; i < to; i++)
+            {
+                if (!toks[i].IsIdent("mod") || inMacro[i]) continue;
+                if (i > 0 && (toks[i - 1].Is("::") || toks[i - 1].Is("."))) continue;
+                if (i + 2 >= to || toks[i + 1].Kind != TokKind.Ident) continue;
+                bool inline = toks[i + 2].Is("{") && match[i + 2] > i + 2 && match[i + 2] < to;
+                if (!inline && !toks[i + 2].Is(";")) continue;
+                var decl = new ModDecl { Name = toks[i + 1].Text, Chain = new List<ModDecl>(chain) };
+                int start = i;
+                // Visibility (pub, pub(..)), then the outer attributes, nearest first.
+                int k = i - 1;
+                if (k >= 0 && toks[k].Is(")") && match[k] > 0 && toks[match[k] - 1].IsIdent("pub")) k = match[k] - 2;
+                else if (k >= 0 && toks[k].IsIdent("pub")) k--;
+                while (k >= 1 && toks[k].Is("]") && match[k] > 0 && toks[match[k] - 1].Is("#"))
+                {
+                    int open = match[k];
+                    if (IsCfgTest(toks, match, open, k)) decl.Test = true;
+                    ForEachMetaKey(toks, open, k, delegate (int key)
+                    {
+                        if (toks[key].Text == "path" && toks[key + 1].Is("=") && key + 2 < k && toks[key + 2].Kind == TokKind.Str) decl.PathAttr = toks[key + 2].Text;
+                    });
+                    start = open - 1;
+                    k = open - 2;
+                }
+                if (!inline)
+                {
+                    output.Add(decl);
+                    i += 2;
+                    continue;
+                }
+                int close = match[i + 2];
+                if (decl.Test) ranges.Add(new[] { toks[start].Start, toks[close].End });
+                var inner = new List<ModDecl>(chain);
+                inner.Add(decl);
+                ModuleItems(toks, match, inMacro, i + 3, close, inner, ranges, output);
+                i = close;
+            }
+        }
+
+        // Whether the attribute in toks[open] .. toks[close] (its brackets) is cfg(test), or
+        // cfg(all(..)) with `test` as one of the arguments of all.
+        static bool IsCfgTest(List<Tok> toks, int[] match, int open, int close)
+        {
+            int k = open + 1;
+            if (!(k + 3 < close && toks[k].IsIdent("cfg") && toks[k + 1].Is("(") && match[k + 1] == close - 1)) return false;
+            int inner = k + 2;
+            if (toks[inner].IsIdent("test") && inner + 1 == close - 1) return true;
+            if (!(toks[inner].IsIdent("all") && toks[inner + 1].Is("(") && match[inner + 1] == close - 2)) return false;
+            int end = close - 2;
+            int argStart = inner + 2;
+            for (int a = argStart; a <= end; a++)
+            {
+                if (a < end && !toks[a].Is(",")) { if (match[a] > a) a = match[a]; continue; }
+                if (a - argStart == 1 && toks[argStart].IsIdent("test")) return true;
+                argStart = a + 1;
+            }
+            return false;
         }
     }
 }

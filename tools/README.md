@@ -11,10 +11,10 @@ any command below.
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
 | `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5) |
-| `lib\RustScan.cs` | Rust tokenizer, path checker and module-source checker, loaded by `Add-Type` (C# 5) |
+| `lib\RustScan.cs` | Rust tokenizer, path checker, module-source checker and test-code finder, loaded by `Add-Type` (C# 5) |
 | `policy\layers.json` | Layer policy: every planned crate, its layer and allowed dependencies, reach rules, API rules |
 | `policy\clippy-pure.toml` | The `clippy.toml` every pure crate carries (per-crate clippy lists, design 11 rule 1) |
-| `policy\names.json` | Banned vocabulary for the name scan and the stage-stub marker |
+| `policy\names.json` | Banned vocabulary for the name scan, the stage-stub marker, the subset marker and its stage-end crates, the proof pack's names |
 | `policy\wire-fields.txt` | Wire field names allowed as string literals only in `crates\hbs_wire` |
 | `policy\wire-keys.txt` | Wire field names allowed as JSON keys in string literals only in `crates\hbs_wire` and the crates it excepts (the bare word stays free) |
 
@@ -29,7 +29,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -S
 # Same, checking another tree with the trusted copy of the gate in this tree
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope <scope.txt> -Tree D:\hbstudio-wt\n1
 
-# Whole workspace (lead, at merges); -StageEnd also forbids the stage-stub marker
+# Whole workspace (lead, at merges); -StageEnd also forbids the stage-stub marker, and the subset
+# marker outside its stage-end crates
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -StageEnd
 
@@ -59,8 +60,8 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
 | format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; no links; `cargo fmt --all -- --check` |
-| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan; finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones |
-| scans | whole tree | whole tree | text files the scans cannot read, names, wire fields and wire keys, private paths, stage-stub marker |
+| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan; finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones, and each crate's test code for the proof-pack scan |
+| scans | whole tree | whole tree | text files the scans cannot read, names, the proof pack's names, wire fields and wire keys, private paths, stage-stub marker, subset marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
 | tests | selection | workspace | first builds the executables the tests need (full mode: then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
@@ -436,6 +437,59 @@ no fixture path); for code the executables compile, the build without features (
   stage" error that skeleton code returns. Counted in `.rs` files outside `legacy\` on every run;
   `-Mode full -StageEnd` fails while any remain. Define it as an error variant in the crate that needs it
   and remove the variant with the last stub.
+- **Subset marker** `NotSupportedYet` (`subsetMarker` in `names.json`; S1-C plan C-7 and OD-45, S2-C
+  plan C-7 and L-7): the one identifier of the subset boundary, which outlives a stage only where
+  the plan keeps it. Counted like the stage-stub marker, in `.rs` files outside `legacy\` on every
+  run (`[gate] Subset marker NotSupportedYet found N time(s), M outside [hbs_plan, hbs_cli]
+  (refused at stage end)`). `-Mode full -StageEnd` fails at each one in a `.rs` file that does not
+  belong to a crate of `stageEndCrates` (the crate whose directory holds the file; tests and
+  comments count too), and at each one in a `.rs` file of no crate, with the file, line and crate
+  (`stage-end: crates/x/src/a.rs:12: subset marker NotSupportedYet in crate x; after this stage
+  only hbs_plan, hbs_cli may hold it`). The list is the one for
+  the end of the current stage: after stage 2, `hbs_plan` (code commands, annex A 4.9) and
+  `hbs_cli` (the commands and options of stage 3); the lead changes it for a later stage end, and
+  an empty list refuses the marker everywhere. An entry that names no workspace crate, and a
+  missing `name` or `stageEndCrates`, fail the scans stage on every run. Only the identifier is
+  counted: the diagnostic spelling `not-supported-yet` is a string and is not checked.
+- **Proof pack** (`proofPack` in `names.json`; `docs\interfaces\demo-pack.md` 5, S2-C plan L-7).
+  The outside pack `demo` shows that the product is generic only while nothing in the product
+  knows it: no text file under `crates/*/src/` outside `crates/*/src/fixtures/`, and none under
+  `packs/` or `fixtures/s2/packs/std/` (the std pack's place after and before S2-CX; a place that
+  does not exist is simply empty), writes its id `demo`, its type `demo.fan`, its unit `rpm`, its
+  dimension `demo.rotation` or its command `demo.spin_up` (group `spin_up`). Checked on every run,
+  not only at stage end. The terms are the search of section 5 (`\bdemo\b|spin_up|\brpm\b|
+  demo\.rotation|demo\.fan`), matched case-sensitively, with `\b` read as an ASCII word boundary:
+  no ASCII letter, digit or `_` on that side, so `demo` next to Hangul counts and `demos` or
+  `rpm2` does not; `spin_up` counts inside any word (`acme.spin_up` too). Places and exceptions are
+  globs of the scope-file kind, matched as written (`src/Fixtures/` is not excepted). A finding
+  gives the file, the line and each term on it, a term inside a longer one (`demo` in `demo.fan`)
+  once: `pack: crates/x/src/a.rs:12: names the pack demo: 'demo.fan' (its type demo.fan); allowed
+  only in test code and crates/*/src/fixtures/**`. A missing entry, a place that is not such a
+  glob and a pack without terms fail the scans stage. The line `[gate] Proof pack demo: N text
+  file(s) read in [...] outside [...]; K name(s) in test code allowed, M line(s) refused` gives the
+  counts.
+- **Test code** (where "tests may name it" ends). In a `.rs` file the pack's names may stand in
+  test code, which the layers stage finds per crate on the tokens of `lib\RustScan.cs`
+  (`TestModules`), starting from the crate's targets as `cargo metadata` lists them (lib, bins,
+  tests, examples, benches, build script):
+  - a module item with an outer attribute `#[cfg(test)]`, or `#[cfg(all(..))]` with `test` as one
+    of the arguments of `all` (other attributes and `pub` may stand with it). An inline module is
+    test code from its first attribute to its closing brace; text after the brace is not.
+  - a whole file, when the targets reach it only through such declarations: directly
+    (`#[cfg(test)] mod cases;` in `lib.rs`) or below one (`mod inner;` in `cases.rs`, a
+    `mod deep;` inside `#[cfg(test)] mod tests { .. }`). `mod name;` is resolved as rustc
+    resolves it: `name.rs` or `name/mod.rs` in the module's folder (a root, a `mod.rs` and a
+    `#[path]` file own their folder; any other file `a.rs` owns `a/`), below the folders of the
+    inline modules around the declaration, or the `#[path]` value (from the file's folder, or
+    from the inline module's). A name that both forms find, or neither, reaches nothing. Paths are
+    matched exactly, then without letter case if one file fits (Windows opens it). A file that a
+    declaration without the attribute also reaches is product code.
+  - not test code: a `#[cfg(test)]` function, impl or other item, `#[cfg(any(test, ..))]`,
+    `#[cfg(not(test))]`, an inner `#![cfg(test)]`, a module written inside a macro's token tree,
+    a file that no target reaches, and every file that is not Rust. A name there fails; move it
+    into a test module, a test file or `src/fixtures/`.
+  A crate's `.rs` file is searched in the text the layers stage found its test code in, so the
+  ranges and the hits count the same characters.
 
 ## Build tokens (`cargo.ps1`, `lib\tokens.ps1`)
 
@@ -648,7 +702,25 @@ an odd length, a NUL byte only after 8000 bytes that are not UTF-8, and a NUL by
 file over 8 MB), a term of two Hangul words split by two spaces, a tab and a line break and the
 citation form split by a line break,
 a banned term in a file name (printed as `?`), CRLF and rustfmt failures, a forbidden
-license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, one
+license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, the
+subset marker (at stage end another crate's and one in a `.rs` file of no crate fail with file,
+line and crate, the stage-end crate's is not reported; without `-StageEnd` one outside passes, and
+the same tree without it passes a full stage-end run), the `names.json` entries of the subset
+marker and the proof pack (a marker that is not one identifier, a stage-end crate that is no
+workspace crate, a place with a leading slash, no terms; both entries missing), the proof pack
+(its id, type, unit and command in product source, in a file under
+`src/` that is not Rust, in `packs/std/` and `fixtures/s2/packs/std/`, in `src/Fixtures/`, in a
+`#[cfg(any(test, ..))]` module and a `#[cfg(test)]` function fail with file and line, each hit
+once, a term inside a longer one not again; an inline `#[cfg(test)]` module, a file declared
+`#[cfg(test)]` and a file below it, `src/fixtures/`, `tests/`, `docs/`, the pack's own folder and
+words that only contain a term pass, counted on the line; the core passing run holds names in
+test code), a table of test-code cases (`TestModules`: whole files by `name.rs` below a root and
+below a non-mod-rs file, below inline modules, by `name/mod.rs`, by `#[path]` from the file's
+folder in a non-mod-rs file, below a test file, from a bin root, in other letter case, through
+`cfg(all(test, windows))`; not a file also declared without the attribute, a name both forms
+find, `cfg(any(..))`, `cfg(not(test))`, an undeclared file or a decoy beside the `#[path]`
+target; inline ranges with `pub(crate)` and a second attribute, not a function, a plain module,
+a module in a `macro_rules!` body or the text after the brace; the range bounds), one
 passing run per mode (the core one with an `allow(clippy::unwrap_used)` test module and the
 fixture's pure clippy lists resolving without warnings; the full one with the build with default
 features), the list cases again from a source with other lists (and a check that those lists
@@ -804,3 +876,16 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     guessed folder. Paths are matched without letter case (the file system opens either), and a
     backslash makes a call unresolved because the tokenizer keeps no mark of a raw string. The
     scan is in `gate.ps1` on the public tokenizer of `lib\RustScan.cs`.
+35. Subset marker at stage end (S2-T, plan L-7): counted, like the stage-stub marker, in every
+    `.rs` file of a crate outside `stageEndCrates`, tests and comments included, and in a `.rs`
+    file of no crate. The diagnostic spelling `not-supported-yet` is not checked: the plan names
+    one identifier for the end check, and the spelling is a string in the tests of several
+    crates. A list entry that is no workspace crate fails every run instead of allowing nothing.
+36. Proof pack (S2-T, plan L-7): checked on every run, in `crates/*/src/**`, `packs/**` and
+    `fixtures/s2/packs/std/**` without `crates/*/src/fixtures/**`, the search of
+    `demo-pack.md` 5 with `\b` as an ASCII word boundary (stricter than grep in a UTF-8 locale,
+    where a Hangul letter is a word character) and `spin_up` in any word, as the search has it.
+    "Tests may name it" is read as test code in the narrow sense above: a module or a file that
+    compiles only under test. A `#[cfg(test)]` function, a file under `src/` that only a test
+    target reaches and an inner `#![cfg(test)]` are product code for this scan (none names the
+    pack today); a non-Rust file under `src/` has no test code.
