@@ -301,3 +301,7 @@ Requests:
 2. `ux.md` lines (r1: the notice sources and two notice texts in 1, the composition sentence in 2.1.2, the diagnostics strip line in 4.8; r2: the focus condition in 4.8's "띄우는 때", the outline's first build under `찾는 중` in 3): the lead writes them with the stage-end `ux.md` pass. The three new [출발점] texts go onto the owner's screen checklist 1.
 3. The settings window's font size has no test that it reaches the window: stage 3's G contract (inventory 5).
 4. The N share of e2e-5 (`hbs_cli.md` 20.17 the 4) is in S2-RF-N's brief.
+
+## 35. S2-UX accepted (2026-11-22)
+
+S2-UX (`598588d`, gate PASS, `docs/spec/ux.md` only) writes the lines decision 34's 2 handed over, each copied from the merged contract (the report tables the contract section for each), and fills the owner's screen checklist 1 in 12 with every inventory 3 item marked missing or partial, plus the S2-RF-G and S2-GD texts, the outside-focus `편집기: 완성 보이기` limit and R6. It added only (seven crates' tests read `ux.md` with `contains`). Its requests: the `ux.md` items that wait for the owner's look (decisions 29's 1, 30's 1, 31's 2) stay in inventory 1 until the owner has seen checklist 1; the main checkout path `D:\hbstudio` in 12 is the documented project path (no user name), accepted.
