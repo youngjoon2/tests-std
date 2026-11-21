@@ -148,3 +148,4 @@ S3-C0의 별도 검토(`S3-C0\review.md`, 두 행 `21108c1`, `c0d17f2`)는 PASS,
 - (12) 크레이트 홀로의 빌드에서 빠진 기능을 gate가 보지 못한다(K3). S3-N5a, S3-N4e, S3-N5b의 병합과 S3-R에서 주도 세션이 `.\tools\cargo.ps1 check -p hbs_transport --locked`, `-p hbs_cli`, `-p hbs_adapter`를 따로 돌린다(인수 점검 목록에 둔다).
 - (8) `hbs_files`의 `fixtures`가 `hbs_plan/fixtures`를 켜는 줄은 넣지 않는다. 필요해지면 그 행이 멈추고 보고하고 주도 세션이 정한다(이 꾸러미 뒤로 매니페스트 행이 없는 것의 대가).
 - (9) base의 매니페스트 셋(`hbs_ui`, `hbs_shell`, `hbs_view_source`)의 `[features]` 주석 이름은 그대로 둔다(뜻은 바르고 절 이름만 옛것).
+- 받아들이는 길: S3-C0은 `tools/policy/layers.json`을 고치므로, main의 정책으로 이 꾸러미의 트리를 보는 핵심 gate는 새 계층 줄(`hbs_workspace` → `hbs_machine_store`)을 몰라 실패한다(S2-GD의 거꾸로 꼴). 병합한 뒤의 전체 gate를 받아들임으로 삼는다(S2-CG 결정 33의 뒤 문단과 같은 길).
