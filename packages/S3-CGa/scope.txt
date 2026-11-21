@@ -1,5 +1,5 @@
 # S3-CGa stage-3 G contracts: row a0 (contract 55, hbs_shell) and row a1 (contract 56 and contract 27 part 4)
-base BASE
+base 099050fda8e176fc5b607faa2dd9607b6a00cf5a
 # ---- row a0 (part 1): contract 55 ------------------------------------------------------
 path crates/hbs_shell/src/**
 path crates/hbs_shell/tests/**
