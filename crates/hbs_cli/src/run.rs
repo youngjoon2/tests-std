@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use hbs_record::{
     DutRef, Event, EventBody, ExitCode, Header, InputKind, InputRef, RECORD_VERSION, RefusalStage,
-    Refused, RefusedDiagnostic, RoleRef, RunSelection, Tool, exit_code, fold,
+    Refused, RefusedAbout, RefusedDiagnostic, RoleRef, RunSelection, Tool, exit_code, fold,
 };
 use hbs_run_store::{RunStore, StoreError, create_run, read_run};
 use hbs_schema::{Diagnostic, DiagnosticData, Digest, Severity, Source};
@@ -198,15 +198,33 @@ pub fn run(
     show(&folder, out, err)
 }
 
-/// One diagnostic that refused the plan, as the `refused` line holds it (`hbs_record.md` 4.2):
-/// the file, the place, the severity, the layer, the kind and the limit note. The note comes
-/// from `Limit` and from the limit of `Profile` (a limit of a listed profile, HB-12).
-///
-/// The rest of the data, the profile of `Profile`, the names of `SafeOrder` and the earlier
-/// file of `File` (S2-C decisions 39 item 2, `fix.md` C3), has no member of
-/// `RefusedDiagnostic` yet: `hbs_record.md` 19.2 sets their form, and the row that adds the
-/// field to the record's type fills it here.
+/// One diagnostic that refused the plan, as the `refused` line holds it (`hbs_record.md` 4.2,
+/// 19.2): the file, the place, the severity, the layer, the kind and the diagnostic's data.
+/// The limit note comes from `Limit` and from the limit of `Profile` (a limit of a listed
+/// profile, HB-12); the profile of `Profile`, the profile and the name of `SafeOrder` and the
+/// earlier file of `File` go to `about` (S2-C decisions 39 item 2, `fix.md` C3). Nothing of the
+/// data is dropped: until S2-N12 writes those members, a line that holds them is refused by
+/// the writer (`hbs_wire.md` 8) and the run stops with that store error.
 fn refused(input: &Digest, document: &TextDocument, diagnostic: &Diagnostic) -> RefusedDiagnostic {
+    let (exceeded, about) = match &diagnostic.data {
+        DiagnosticData::None => (None, None),
+        DiagnosticData::Limit(note) => (Some(note.clone().into()), None),
+        DiagnosticData::Profile { profile, limit } => (
+            limit.clone().map(Into::into),
+            Some(RefusedAbout::Profile(profile.clone())),
+        ),
+        DiagnosticData::SafeOrder { profile, role } => (
+            None,
+            Some(RefusedAbout::SafeOrder {
+                profile: profile.clone(),
+                name: role.clone(),
+            }),
+        ),
+        DiagnosticData::File { input } => (None, Some(RefusedAbout::File(input.clone()))),
+        // `DiagnosticData` is `#[non_exhaustive]`. The contract that adds a data arm adds its
+        // `RefusedAbout` arm and this match arm with it (`hbs_record.md` 19.2).
+        _ => (None, None),
+    };
     RefusedDiagnostic {
         input: input.clone(),
         position: place(document, diagnostic.range.start),
@@ -214,13 +232,8 @@ fn refused(input: &Digest, document: &TextDocument, diagnostic: &Diagnostic) -> 
         severity: diagnostic.severity,
         layer: diagnostic.layer,
         kind: diagnostic.kind.0.to_owned(),
-        exceeded: match &diagnostic.data {
-            DiagnosticData::Limit(note)
-            | DiagnosticData::Profile {
-                limit: Some(note), ..
-            } => Some(note.clone().into()),
-            _ => None,
-        },
+        exceeded,
+        about,
     }
 }
 
@@ -326,6 +339,7 @@ mod tests {
 
     use std::fs;
 
+    use hbs_record::RefusedAbout;
     use hbs_run_store::StoreError;
     use hbs_schema::{
         Diagnostic, DiagnosticData, DiagnosticKind, Digest, Layer, LimitNote, Name, Quantity,
@@ -340,9 +354,11 @@ mod tests {
 
     // Slips (`fix.md` C3, HB-12): the limit note of a finding against a listed profile
     // (`Profile` with a limit) dropped from the `refused` line, a note made up for data that
-    // holds none, another place than the start of the range.
+    // holds none, another place than the start of the range; the profile of `Profile`, the
+    // profile or the name of `SafeOrder` (or the two swapped), the file of `File` dropped or
+    // put in another arm, an `about` made up for `None` and `Limit`.
     #[test]
-    fn a_refused_line_keeps_the_limit_note_of_a_listed_profile() {
+    fn a_refused_line_keeps_the_data_of_its_diagnostic() {
         let units = UnitTable::product();
         let note = LimitNote {
             limit: "rail.vbat.max".to_owned(),
@@ -381,31 +397,47 @@ mod tests {
             }
         );
         assert_eq!(listed.kind, "limit-exceeded");
+        assert_eq!(listed.about, Some(RefusedAbout::Profile(ecu_b.clone())));
         let run = refused(
             &input,
             &document,
             &finding(DiagnosticData::Limit(note.clone())),
         );
         assert_eq!(run.exceeded, Some(note.into()));
-        for data in [
-            DiagnosticData::None,
-            DiagnosticData::Profile {
-                profile: ecu_b.clone(),
-                limit: None,
-            },
-            DiagnosticData::SafeOrder {
-                profile: ecu_b,
-                role: Name::new("fan").unwrap(),
-            },
-            DiagnosticData::File {
-                input: input.clone(),
-            },
+        assert_eq!(run.about, None);
+        let earlier = Digest::new(&format!("sha256:{}", "d".repeat(64))).unwrap();
+        let fan = Name::new("fan").unwrap();
+        for (data, about) in [
+            (DiagnosticData::None, None),
+            (
+                DiagnosticData::Profile {
+                    profile: ecu_b.clone(),
+                    limit: None,
+                },
+                Some(RefusedAbout::Profile(ecu_b.clone())),
+            ),
+            (
+                DiagnosticData::SafeOrder {
+                    profile: ecu_b.clone(),
+                    role: fan.clone(),
+                },
+                Some(RefusedAbout::SafeOrder {
+                    profile: ecu_b,
+                    name: fan,
+                }),
+            ),
+            (
+                DiagnosticData::File {
+                    input: earlier.clone(),
+                },
+                Some(RefusedAbout::File(earlier)),
+            ),
         ] {
-            assert_eq!(
-                refused(&input, &document, &finding(data.clone())).exceeded,
-                None,
-                "{data:?}"
-            );
+            let line = refused(&input, &document, &finding(data.clone()));
+            assert_eq!(line.exceeded, None, "{data:?}");
+            assert_eq!(line.about, about, "{data:?}");
+            // The finding's own file stays the line's `in`.
+            assert_eq!(line.input, input, "{data:?}");
         }
     }
 

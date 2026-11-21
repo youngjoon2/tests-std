@@ -6,8 +6,9 @@
 //! - Every step of a line names a place of the plan of the kind that fits the line, once the
 //!   engine's `iter:<i>` segments are taken out of its path (`hbs_plan.md` 3.2: the plan's own
 //!   steps have none). The members both forms hold agree: titles, roles, verbs, arguments,
-//!   readings and their arguments, modes, the `stimulus_unconfirmed` note, slot names, the
-//!   stream a barrier is set on, handles, safe verbs.
+//!   readings and their arguments, modes, the `stimulus_unconfirmed` note (both ways: a note
+//!   only on a line whose stimulus is unconfirmed, and on every passed `never` of such a line,
+//!   E7), slot names, the stream a barrier is set on, handles, safe verbs.
 //! - A file scope's `enter` and `leave` name the first line of that scope.
 //! - The refusal of `demo_fan_limit` is the plan's one error, with its file, range, kind,
 //!   severity, layer and limit note, and that record has no stepped line.
@@ -34,7 +35,7 @@ use hbs_record::{
     Event, EventBody, LineLimitNote, LineValue, Mode, ReadCause, ResourceOp, ScopeKind, StreamRef,
     VerdictNote,
 };
-use hbs_schema::{DiagnosticData, Name, ScopeSeg, Severity, StepRef, Value};
+use hbs_schema::{DiagnosticData, Name, ScopeSeg, Severity, StepRef, Value, Verdict};
 
 /// What a step of a stage-2 plan names.
 enum Place<'p> {
@@ -368,6 +369,17 @@ fn check_line(
                 !noted || unconfirmed,
                 "{id}: verdict {n} has a note its line has not"
             );
+            // And the other way (E7, `hbs_engine.md` 16.4): a `never`, or the absence a watch
+            // keeps, that passed on a line whose stimulus is unconfirmed carries the note.
+            if unconfirmed
+                && verdict.verdict == Verdict::Pass
+                && matches!(verdict.mode, Mode::Never | Mode::WatchNever)
+            {
+                assert!(
+                    noted,
+                    "{id}: verdict {n} passed on an unconfirmed stimulus without the note"
+                );
+            }
         }
         EventBody::Mark(mark) => {
             let Place::Observer(observer, _) = place(id, places, &mark.step, n) else {

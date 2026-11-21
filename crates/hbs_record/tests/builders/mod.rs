@@ -138,6 +138,7 @@ fn a_refusal_and_a_fault_hold_no_limit_no_detail_and_no_time() {
             layer: Layer::Binding,
             kind: "unresolved".to_owned(),
             exceeded: None,
+            about: None,
         }
     );
     assert_eq!(

@@ -196,7 +196,7 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | 5 | `registry_digest`(타입마다 타입 id와 파일 다이제스트), `run_input_digest`(테스트, 프로필, 모델, 레지스트리) | 없다 |
 | 6 | `hbs_plan::build`(문서, 스크립트, 테스트 파일의 다이제스트, 레지스트리, 프로필), 모든 진단을 `err`에(7.3절), `into_runnable` | 없다. 거부는 8번이다 |
 | 7 | 실행 폴더: `started_utc`(지금의 UTC, `YYYYMMDDThhmmssZ`)와 실행 id(`00000001`부터, `Exists`면 하나 큰 수, 많아야 16번)로 `create_run(out, …, RunTarget::Simulated.source())`. 입력을 `store_input`으로 저장한다(테스트, 프로필, 모델, 타입 순서). 머리를 쓴다(6.3절) | `Store` |
-| 8 | 계획이 거부되면(`into_runnable`이 `Err`): `refused` 줄과 꼬리. 자식을 띄우지 않는다. 8.5절의 거부 줄을 `err`에. 14번으로. `refused` 줄의 진단마다 `exceeded`는 데이터 `Limit`의 한계 노트와 `Profile`의 한계 노트다(HB-12, `fix.md`의 C3). 그 밖의 데이터(`Profile`의 프로필, `SafeOrder`, `File`)의 멤버는 `hbs_record.md` 19.2절이 꼴을 정했고, `RefusedDiagnostic`에 그 필드를 더하는 행이 여기서 채운다. 그때까지 기록에는 그것이 없다 | `Store` |
+| 8 | 계획이 거부되면(`into_runnable`이 `Err`): `refused` 줄과 꼬리. 자식을 띄우지 않는다. 8.5절의 거부 줄을 `err`에. 14번으로. `refused` 줄의 진단마다 `exceeded`는 데이터 `Limit`의 한계 노트와 `Profile`의 한계 노트다(HB-12, `fix.md`의 C3). 그 밖의 데이터는 `about`이다(`hbs_record.md` 19.2절): `Profile`의 프로필은 `RefusedAbout::Profile`, `SafeOrder`의 프로필과 이름은 `RefusedAbout::SafeOrder`, `File`의 파일은 `RefusedAbout::File`. 그 멤버의 바이트는 S2-N12이고, 그 전까지 `about`이 있는 `refused` 줄은 쓰이지 않는다: 덧붙임이 `Store`(`StoreError::Line`, 그 `error`는 `WireError::Unencodable`)로 실패하고 아래 실패 칸대로 멈춘다(기록은 미완이다). 데이터를 뺀 줄을 쓰지 않는다. 그 데이터는 2단계의 꼴(`duts` 줄, `$dut`, `call dut.`, `safe_order`, 시험 파일 둘)에서만 난다(수정 회차의 행 r3) | `Store` |
 | 9 | 테스트가 없으면: 꼬리. 자식을 띄우지 않는다. 8.5절의 "테스트 없음" 줄을 `err`에. 14번으로 | `Store` |
 | 10 | `hbs-sim.exe`를 띄운다(6.4절). `connect_device`의 future를 `limits.sim_reply`까지 기다린다(5절) | `fault` `launch_failed`(띄우기 오류 `{kind: launch, text}`, 한도 `{kind: deadline}`), 꼬리, 14번으로 |
 | 11 | `initialize`, 계획의 역할마다 `device.open`(계획의 역할 순서) | `initialize`의 한도: `fault` `launch_failed` `{kind: deadline}`(5절). 그 밖: `fault` `handshake_failed`나 `open_failed`(11.2절). 어느 것이든 13번으로 |
@@ -1225,7 +1225,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 | 16 | `TYPE_INPUTS_MAX` = 32와 그 이유 | 계획 OD-47 (a): "bounded by a code constant with a named error". 값은 정하지 않았다 |
 | 17 | `Install::packs()`가 제품 팩 자리를 짓는다 | 계획 1.1절: 설치 배치는 1단계와 같고 `packs\`가 `hbs.exe` 옆이다. 꾸러미 S2-C4의 `hbs_files::app_places`도 같은 경로(`PRODUCT_PACKS`)를 짓는다. `hbs.exe`는 2단계에 사용자 자리를 읽지 않으므로 알려진 폴더를 묻지 않는다 |
 | 18 | 20.9절의 글 전부 | 계획 계약 48: 새 적재, 복호, 사용법 오류마다 한국어 글 |
-| 19 | 사전 점검의 거절은 `refused`의 `refusals`로 기록하고 자리가 없는 거절은 자리 없이 쓴다(20.7절의 8, 행 j0) | 꾸러미 S2-C 결정 34절의 9. 줄의 꼴은 계약 29c(`hbs_record.md` 18.1절), 철자는 계약 25(`hbs_plan.md` 6.3절) |
+| 19 | 사전 점검의 거절은 `refused`의 `refusals`로 기록하고 자리가 없는 거절은 자리 없이 쓴다(20.7절의 8, 행 j0) | 꾸러미 S2-C 결정 34절의 9. 결정 39절의 8(`fix.md`의 C16)이 행 j0의 꼴(층 없는 목록 `refusals`)로 그 항목을 고쳤다. 줄의 꼴은 계약 29c(`hbs_record.md` 18.1절), 철자는 계약 25(`hbs_plan.md` 6.3절) |
 | 20 | 고른 테스트는 `with_selected`로 엔진에 가고, 여는 역할은 `roles_to_open`이다(20.7절의 9, 11, 행 j0) | 결정 34절의 3, 5. 그 목록이 엔진 크레이트의 함수 하나에서 오는 것은 호스트와 엔진이 같은 목록을 쓰게 하려는 읽기다 |
 | 21 | 머리의 `units`는 `registry.pack_units()`이고, 같은 목록이 시뮬레이터의 `--input units`다. 그 글은 입력 저장소에 두되 `inputs`와 실행 입력 다이제스트에 넣지 않는다(20.8절, 행 j0) | 결정 34절의 6: "the simulator gets the run's pack unit declarations as one input, the same list the record header carries". 저장과 다이제스트의 자리는 정하지 않았다 |
 | 22 | 채널이 없는 타입의 끝점이 알리는 채널 하나는 끝점 id여야 하고, 아니면 알아듣지 못한 열기 답이다(11.2절, 행 j0) | 결정 34절의 1: 그 채널의 이름은 끝점 id다. 호스트가 그것을 보지 않으면 다른 이름이 기록의 채널 글이 된다 |
@@ -1242,7 +1242,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 
 ### 20.16 정하지 않은 것 (주도 세션에 요청)
 
-1. **(답함: 결정 34절의 9, 20.7절의 8) 사전 점검의 거절을 기록에 싣는 꼴.** `refused` 줄(`hbs_record.md` 4.2절)의 진단은 입력, 위치, 범위, 층, 종류를 요구한다. `hbs_plan::Refusal`은 원천이 없을 수 있고(`source: None`, 예: 프로필의 이미지), 층(`Layer`)과 종류의 철자(`PreflightKind`에 `as_str`가 없다)가 없다. 계약 29c(`refused`의 넓힘)와 계약 25(거절의 철자) 가운데 어디가 정하는지. 정해지기까지 S2-N16b는 거절된 실행을 쓸 수 없다.
+1. **(답함: 결정 34절의 9와 그것을 고친 39절의 8, 20.7절의 8) 사전 점검의 거절을 기록에 싣는 꼴.** `refused` 줄(`hbs_record.md` 4.2절)의 진단은 입력, 위치, 범위, 층, 종류를 요구한다. `hbs_plan::Refusal`은 원천이 없을 수 있고(`source: None`, 예: 프로필의 이미지), 층(`Layer`)과 종류의 철자(`PreflightKind`에 `as_str`가 없다)가 없다. 계약 29c(`refused`의 넓힘)와 계약 25(거절의 철자) 가운데 어디가 정하는지. 정해지기까지 S2-N16b는 거절된 실행을 쓸 수 없다.
 2. **(답함: 결정 34절의 5, 20.7절의 9) 선택이 엔진에 가는 길.** `Preflight::selected`를 돌 수 있는 계획에 싣는 표면이 계약 25에 없다(`hbs_engine.md` 16.20절의 3과 같은 요청).
 3. **(답함: 결정 34절의 6, `Registry::pack_units`, 20.8절) 머리의 `units`.** 고른 팩이 선언한 단위를 그 팩과 함께 내주는 표면이 레지스트리(계약 26)에 없다. 길: (a) `Registry`가 `(TypeName, UnitDecl)`의 목록을 낸다, (b) 적재기가 조각의 타입 파일 트리에서 `[unit.<기호>]`를 다시 읽는다(복호를 두 번 하므로 권하지 않는다).
 4. **(답함: 결정 34절의 1, 11.2절) 채널이 없는 역할**(`per_channel = false`: `console`, `can`, `debugger`, `raw`, `demo.fan`). 1단계 호스트는 열기 답의 채널이 정확히 하나여야 받는다(11.2절, 13절의 13). 행 i1의 요청 4, 행 i2의 Q3과 같은 답이 필요하다: (a) 시뮬레이션 열기가 채널 `1`을 알린다, (b) 끝점 id를 채널로 쓴다. 이 계약 행은 11.2절의 그 규칙을 바꾸지 않았다. `s1_boot`의 `uart`가 이것에 막힌다.
@@ -1250,7 +1250,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 6. **`sim.advance`의 알아들은 거부**(11.2절: "계약 50이 다시 정한다"). 이 행은 1단계의 읽기를 그대로 둔다: 오류 `rejected`의 답도 시뮬레이터를 잃은 것이고(시계를 믿을 수 없다) 자세한 것은 `not_understood`와 원문이다. 낱말을 나누려면 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 목록이 바뀌어야 한다.
 7. **목록의 프로필의 절차 파일.** 이 행은 읽지 않는다(20.15절의 8). 목록의 프로필로 `call dut.<이름>`을 검사해야 하면 실행 입력 다이제스트의 `procedure` 줄이 여럿이 되어야 한다.
 8. **(행 j0) 사전 점검 거절의 `err` 글.** 20.7절의 8이 기록의 꼴을 정했으나 사용자가 보는 글(8.5절의 거부 줄은 진단의 수를 센다)은 정하지 않았다: 거절마다 `[사전 점검] <종류의 낱말>: <subject>` 같은 줄인지, 종류마다의 한국어 글인지는 `ux.md`의 낱말과 함께 S2-N16b 전에 정해야 한다.
-9. **(수정 회차) 실행 시계의 순간을 지니지 않은 메시지의 `Stream::at`.** 21.2절은 `sim.advance` 아래의 메시지의 `at`을 그 메시지에서 읽는다: 넘긴 실행 시계의 `through`, 없으면 실행 시계로 알아들은 항목의 `t`. V1, V2를 지키는 시뮬레이터의 메시지는 언제나 둘 가운데 하나를 지닌다. 둘 다 없는 메시지(항목이 모두 `Raw`이거나 실행 시계의 것이 아니고, `through`가 없거나 넘기지 않았다: 메시지 수준의 모르는 멤버, 모르는 시계)는 그 진행이 멈춘 순간을 답보다 먼저 말하지 않는다. 그 순간은 답의 `delivered_through_ns`이지만, credit 하나(21.4절) 아래에서 호스트는 메시지를 넘기고 credit을 돌려준 뒤에야 다음 메시지와 답을 받는다(B8). 길: (a) 그 메시지를 그 진행의 답까지 쥐고 credit만 먼저 돌려준다(B8의 차례가 바뀐다), (b) 그 메시지는 그 포트의 이어짐을 믿을 수 없으므로 포트를 잃은 것이다(`not_understood`), (c) 지금(앞 순간)을 준다: 그 메시지에는 실행 시계의 이른 쪽 경계가 없어 증거 구간 [e, a]의 `e`가 장벽의 엔진 시계 끝이므로 구간은 뒤집히지 않지만, `a`가 실제 순간보다 이르다. 정해지기까지 S2-N16b는 그런 메시지의 기준을 쓸 수 없다. 기준 기록과 대화록에는 그런 메시지가 `sim.advance` 아래에 없다(`stream_faults`의 그런 메시지는 `device.invoke` 아래에 있고 `at`은 지금이다).
+9. **(수정 회차) 실행 시계의 순간을 지니지 않은 메시지의 `Stream::at`.** 21.2절은 `sim.advance` 아래의 메시지의 `at`을 그 메시지에서 읽는다: `Understood`로 넘긴 실행 시계의 `through`, 없으면 실행 시계로 알아들은 항목의 `t`. V1, V2를 지키는 시뮬레이터의 메시지는 언제나 둘 가운데 하나를 지닌다. 둘 다 없는 메시지(항목이 모두 `Raw`이거나 실행 시계의 것이 아니고, `through`가 없거나 `Raw`다: 메시지 수준의 모르는 멤버, 모르는 시계)는 그 진행이 멈춘 순간을 답보다 먼저 말하지 않는다. 그 순간은 답의 `delivered_through_ns`이지만, credit 하나(21.4절) 아래에서 호스트는 메시지를 넘기고 credit을 돌려준 뒤에야 다음 메시지와 답을 받는다(B8). 길: (a) 그 메시지를 그 진행의 답까지 쥐고 credit만 먼저 돌려준다(B8의 차례가 바뀐다), (b) 그 메시지는 그 포트의 이어짐을 믿을 수 없으므로 포트를 잃은 것이다(`not_understood`), (c) 지금(앞 순간)을 준다: 그 메시지에는 실행 시계의 이른 쪽 경계가 없어 증거 구간 [e, a]의 `e`가 장벽의 엔진 시계 끝이므로 구간은 뒤집히지 않지만, `a`가 실제 순간보다 이르다. 정해지기까지 S2-N16b는 그런 메시지의 기준을 쓸 수 없다. 기준 기록과 대화록에는 그런 메시지가 `sim.advance` 아래에 없다(`stream_faults`의 그런 메시지는 `device.invoke` 아래에 있고 `at`은 지금이다).
 
 ## 21. 계약 29f: 스트림을 받는 호스트
 
@@ -1280,7 +1280,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 - 효과는 1단계처럼 목록의 차례로 하고, 걸린 교환은 언제나 하나다(`hbs_engine.md` 4.1절). 구독, 표시, 기다림의 `sim.advance`는 그 교환이다. `device.credit`은 알림이라 답을 기다리지 않는다.
 - `WaitUntil`의 `sim.advance`와 그 이른 멈춤은 V5다(`hbs_wire.md` 6.1절, 11.3절).
 - **`Stream`의 `at`**은 그 메시지가 지닌 순간이고 엔진 시계의 것이다(꾸러미 S2-C 결정 39절의 6, `fix.md`의 C12, `hbs_engine.md` 16.1절, `hbs_wire.md` 20.4절, `hbs_record.md` 16.5절의 읽기 1). 걸린 교환이 `sim.advance`이면 그 진행이 멈춘 순간, 곧 그 답의 `delivered_through_ns`이고(V3), 다른 교환(`device.invoke`, 구독, 장벽 따위) 아래에서는 지금이다. 지금(그 진행 앞의 순간)이 아니다: 그러면 대기 동안 온 항목의 증거 구간 [e, a]가 뒤집힌다(`hbs_engine.md` 16.4절의 E3).
-  - 호스트는 그 순간을 답보다 먼저 메시지에서 읽는다. V2, V3대로 시뮬레이터는 한 `sim.advance` 아래의 메시지를 모두 그 진행이 멈춘 한 순간에 보내고, 그 순간의 마지막 메시지는 `through_ns`(시계 `virtual`)로 그 순간을 말하며(`hbs_sim.md` 27절의 H27), 나뉜 순간의 앞 메시지의 항목은 [그 순간, 그 순간]이다(V1). 그래서 `sim.advance` 아래의 `at`은 21.3절의 5가 넘긴 실행 시계의 `through`가 있으면 그 시각, 없으면 실행 시계로 알아들은 항목의 `t`의 늦은 쪽 경계 가운데 가장 큰 것이다. 둘 다 없는 메시지의 `at`은 정하지 않았다(20.16절의 9).
+  - 호스트는 그 순간을 답보다 먼저 메시지에서 읽는다. V2, V3대로 시뮬레이터는 한 `sim.advance` 아래의 메시지를 모두 그 진행이 멈춘 한 순간에 보내고, 그 순간의 마지막 메시지는 `through_ns`(시계 `virtual`)로 그 순간을 말하며(`hbs_sim.md` 27절의 H27), 나뉜 순간의 앞 메시지의 항목은 [그 순간, 그 순간]이다(V1). 그래서 `sim.advance` 아래의 `at`은 21.3절의 5가 `Understood`로 넘긴 실행 시계의 `through`가 있으면 그 시각, 없으면 실행 시계로 알아들은 항목의 `t`의 늦은 쪽 경계 가운데 가장 큰 것이다. 둘 다 없는 메시지의 `at`은 정하지 않았다(20.16절의 9).
   - `at`은 엔진 시계를 준다(`hbs_engine.md` 16.1절): 그 뒤 호스트의 지금(6.5절)은 그 시각이다. 그 진행의 답 `x`는 V5대로 그 진행의 모든 `Stream` 뒤의 `TimeReached { now: x }`다.
 
 ### 21.3 받기 (OD-71 (a))
@@ -1302,7 +1302,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
   2. `subscription`이 구독 표에 없으면 `PortLost`, `{kind: subscription_unknown, text: <그 subscription>}`(B9).
   3. 그 구독의 남은 credit이 0이면 `PortLost`, `{kind: credit_exceeded, text: <그 subscription>}`(B9). 그 메시지의 어느 것도 엔진에 가지 않고 증거가 아니다. 이 호스트에서는 이 갈래가 서지 않는다: 호스트는 메시지를 하나씩 받고, 다음 메시지를 읽기 전에 그 메시지의 credit을 돌려주므로(7), 메시지를 읽을 때 그 구독의 남은 credit은 언제나 `STREAM_CREDIT`(1)이다. 상대가 credit을 받기 전에 잇달아 보낸 메시지도 호스트가 셈한 credit 안에 든다. 그래서 credit을 넘겨 보낸 어댑터를 호스트는 알아보지 못하고, `credit_exceeded`를 내는 기준 기록과 대화록은 없다(`hbs_record.md` 16.3절의 "일곱째 step을 고친 이유"). 21.4절의 묶음은 credit을 지키는 어댑터에만 선다(꾸러미 S2-C 결정 39절의 5, `fix.md`의 C11).
   4. credit 하나를 쓴다. 항목마다: 항목 안에 모르는 멤버가 없고, `origin`과 `clock`이 이 판이 아는 철자이고, 출처가 그 읽기가 선언한 출처(상한)보다 높지 않고, `data`가 그 읽기가 선언한 필드를 정확히 하나씩 갖고, 값마다 `data_from_wire(값, 필드 타입, registry.units())`가 받으면 `ItemIn::Understood(StreamItem { values, origin, t, clock })`. 아니면 `ItemIn::Raw(<그 항목의 JSON 글 그대로>)`다(11.1절의 "알아듣지 못함"과 같은 규칙, `hbs_wire.md` 17.4절).
-  5. 메시지 수준에 모르는 멤버가 있으면(경로가 `items.`로 시작하지 않는 `unknown_fields`) 그 메시지의 항목은 모두 `Raw`이고 `through`는 넘기지 않는다: 알아듣지 못한 메시지의 워터마크를 믿지 않는다. `through`의 `clock`이 모르는 철자여도 `through`는 넘기지 않는다(B16: 다른 시계의 것처럼 쓰이지 않는다).
+  5. `through`는 `hbs_record::LineThrough`로 넘긴다(`hbs_engine.md` 16.1절). 메시지 수준에 모르는 멤버가 없고 `clock`이 이 판이 아는 철자이면 `Understood { ns, clock }`이다(그 시계가 무엇이든, B15). 메시지 수준에 모르는 멤버가 있으면(경로가 `items.`로 시작하지 않는 `unknown_fields`) 그 메시지의 항목은 모두 `Raw`이고 워터마크는 `Raw { ns, clock: <받은 clock의 글> }`이다: 알아듣지 못한 메시지의 워터마크를 믿지 않는다. `through`의 `clock`이 모르는 철자(`Known::Unrecognized`)여도 `Raw`다(B16: 다른 시계의 것처럼 쓰이지 않는다). 엔진은 `Raw`를 세지 않고 `event` 줄의 `through_raw`로 쓴다: 버리는 워터마크도 기록에 남는다(꾸러미 S2-C 결정 39절, `fix.md`의 C10, `hbs_record.md` 19.2절). `through_ns`가 없는 메시지는 `None`이다.
   6. `Input::Stream { stream, batch: StreamBatch { seq, items, through }, at }`. `at`은 그 메시지가 지닌 순간이다(21.2절). 엔진이 돌려준 효과를 한다(기록 줄을 덧붙인다).
   7. 그다음 그 구독에 `device.credit { subscription, credit: 1 }`을 칸 `Flow`로 보낸다(`Connection::notify_in`). 남은 credit이 하나 는다.
 - **그 밖의 알림.** `log`는 21.5절이다. 그 밖(묶음 A와 B 밖의 메서드, 묶음 A의 이름)은 8.5절의 "받은 `Message`" 줄을 21.5절의 같은 한도 안에서 쓴다. 기록에 들지 않는다.
@@ -1366,7 +1366,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 | # | 정한 것 | 계획과 부록이 말한 것 |
 |---|---|---|
 | 1 | 읽히지 않는 `device.event`는 포트를 잃은 것이다(`not_understood`) | 부록 C 3.6절은 읽힌 메시지의 항목만 적었다. B9처럼 그 구독의 이어짐을 믿을 수 없다 |
-| 2 | 메시지 수준의 모르는 멤버와 모르는 시계의 워터마크는 넘기지 않는다 | `hbs_wire.md` 17.4절: 모르는 멤버가 든 메시지는 그 항목이 알아듣지 못함. 워터마크는 B16 |
+| 2 | 메시지 수준의 모르는 멤버와 모르는 시계의 워터마크는 워터마크로 넘기지 않고 `LineThrough::Raw`로 넘긴다: 엔진은 세지 않고 기록에 `through_raw`로 남긴다(21.3절의 5, 수정 회차의 행 r3) | `hbs_wire.md` 17.4절: 모르는 멤버가 든 메시지는 그 항목이 알아듣지 못함. 워터마크는 B16 "recorded and not used". 결정 39절(`fix.md`의 C10): 버리는 워터마크는 기록에 남는다. 행 i3은 넘기지 않았고 그 워터마크는 기록에 흔적이 없었다(검토의 계약의 문제 10) |
 | 3 | `credit_exceeded`와 `subscription_unknown`의 `text`는 그 `subscription`이다 | 부록 C는 낱말만 적었다 |
 | 4 | `device.credit`의 보내기 전 거절은 포트를 잃은 것이다 | 부록 C에 없다. credit 없는 스트림은 영영 멈춘다 |
 | 5 | `log`와 그 밖의 알림과 어댑터의 요청은 한 한도(`LOG_LINES_MAX`)를 함께 쓰고, 세는 줄은 실행의 끝에 한 번이다. `log`의 줄의 꼴 | 계획: "one stderr line per message up to a per-run code constant, then one line that counts the rest". 부록 C: 모르는 알림은 `log`처럼 센다 |

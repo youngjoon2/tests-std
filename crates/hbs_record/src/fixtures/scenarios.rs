@@ -299,6 +299,7 @@ pub fn events_limit_static() -> Vec<Event> {
                     )
                     .into(),
                 ),
+                about: None,
             }],
             preflight: Vec::new(),
         }),

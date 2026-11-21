@@ -866,5 +866,5 @@ TreeBuilder::new("tree_example", TEXT)
 
 - `DiagnosticData::SafeOrder { profile, role }`: `safe-order-unknown`(차례가 든, 프로필의 역할이 아닌 이름)과 `safe-order-incomplete`(차례가 빠뜨린 역할). 이름마다, 역할마다 진단이 하나이므로 두 진단이 데이터로 갈린다(`hbs_plan.md` 4.12절).
 - `DiagnosticData::File { input }`: `role-conflict`의 앞 파일, 곧 실행의 역할을 묶은 파일의 다이제스트(`hbs_plan.md` 4.11절).
-- 모양 바뀜: 없다. `DiagnosticData`는 `#[non_exhaustive]`이고 갈래가 늘었을 뿐이다. 이 크레이트 밖에서 그 열거를 가리는 `match`는 모두 와일드카드 갈래를 가진다(`hbs_plan` `src/render.rs`, `hbs_cli` `src/run.rs`). G 차선 크레이트는 이 열거를 가리지 않는다.
+- 모양 바뀜: 없다. `DiagnosticData`는 `#[non_exhaustive]`이고 갈래가 늘었을 뿐이다. 이 크레이트 밖에서 그 열거를 가리는 `match`는 모두 와일드카드 갈래를 가진다(`hbs_plan` `src/render.rs`, `hbs_cli` `src/run.rs`와 `src/diagnostic.rs`). `hbs_cli`의 둘은 지금의 갈래를 모두 이름으로 가리고, 와일드카드는 뒤 계약이 더할 갈래의 자리다(`hbs_record::RefusedAbout`, `hbs_cli.md` 7.3절). G 차선 크레이트는 이 열거를 가리지 않는다.
 - 시험: `tests/diagnostic/`의 `the_role_of_a_safe_order_and_an_earlier_file_are_part_of_the_equality`(역할 이름, 프로필, 다이제스트가 같음에 든다. `SafeOrder`는 `Profile`과 다르다).

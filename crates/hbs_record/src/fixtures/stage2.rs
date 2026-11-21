@@ -23,7 +23,7 @@ use hbs_catalog::fixtures::{
     digest_demo_fan_type, digest_demo_pack, digest_demo_registry, digest_std_pack,
     digest_std_supply,
 };
-use hbs_schema::fixtures::{amps, decimal, digest, name, step, type_id, type_name};
+use hbs_schema::fixtures::{amps, decimal, digest, name, step, type_id, type_name, volts};
 use hbs_schema::{
     ClockName, Detail, Digest, Dimension, InconclusiveReason, Layer, Name, Nanos, Origin, Quantity,
     ScopeSeg, Severity, SkipReason, Source, StepRef, TimeInterval, TimeSpan, Unit, UnitDecl, Value,
@@ -38,9 +38,9 @@ use crate::{
     InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LineLimitNote, LineOutcome,
     LineQuantity, LineThrough, LineValue, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit,
     PreconditionCause, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage,
-    Refused, RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunResult,
-    RunSelection, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent, Tool,
-    UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
+    Refused, RefusedAbout, RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef,
+    RunResult, RunSelection, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent,
+    Tool, UnknownUnit, VerdictEvent, VerdictNote, WaitEvent,
 };
 
 /// `fixtures/s2/demo/runs/demo_fan_limit.run.jsonl`.
@@ -184,6 +184,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
                     got: LineQuantity::Known(rpm(3500)),
                     from: "arg:speed".to_owned(),
                 }),
+                about: None,
             }],
             preflight: Vec::new(),
         }),
@@ -1126,6 +1127,60 @@ pub fn line_variants_b() -> Vec<Event> {
             below_min: Vec::new(),
             detail: None,
             engine_release: false,
+        }),
+        // 56: refusing diagnostics with the data besides a limit note (package S2-C3 fix round,
+        // C3): a limit found against a listed profile, a name of the profile's `safe_order`
+        // that is no role of it, a role an earlier file bound otherwise.
+        EventBody::Refused(Refused {
+            stage: RefusalStage::Preflight,
+            diagnostics: vec![
+                RefusedDiagnostic {
+                    input: file(),
+                    position: Position {
+                        line: 12,
+                        column: 18,
+                    },
+                    range: ByteRange {
+                        start: 240,
+                        end: 243,
+                    },
+                    severity: Severity::Error,
+                    layer: Layer::Binding,
+                    kind: "limit-exceeded".to_owned(),
+                    exceeded: Some(LineLimitNote {
+                        limit: "rail.vbat.max".to_owned(),
+                        limit_kind: name("voltage"),
+                        bound: LineQuantity::Known(volts(16, 0)),
+                        got: LineQuantity::Known(volts(20, 0)),
+                        from: "arg:voltage".to_owned(),
+                    }),
+                    about: Some(RefusedAbout::Profile(name("ecu_c"))),
+                },
+                RefusedDiagnostic {
+                    input: file(),
+                    position: Position { line: 1, column: 1 },
+                    range: ByteRange { start: 0, end: 0 },
+                    severity: Severity::Error,
+                    layer: Layer::Binding,
+                    kind: "safe-order-unknown".to_owned(),
+                    exceeded: None,
+                    about: Some(RefusedAbout::SafeOrder {
+                        profile: name("ecu_b"),
+                        name: name("fan"),
+                    }),
+                },
+                RefusedDiagnostic {
+                    input: file(),
+                    position: Position { line: 3, column: 6 },
+                    range: ByteRange { start: 30, end: 34 },
+                    severity: Severity::Error,
+                    layer: Layer::Binding,
+                    kind: "role-conflict".to_owned(),
+                    exceeded: None,
+                    about: Some(RefusedAbout::File(digest('d'))),
+                },
+            ],
+            preflight: Vec::new(),
         }),
     ])
 }

@@ -22,8 +22,8 @@ use hbs_record::fixtures::{
 use hbs_record::{
     ActionEvent, ActionOutcome, Event, EventBody, ExitCode, Flow, InputKind, LimitRefusal,
     LineQuantity, LineThrough, LineValue, Mode, PackItem, PackPlace, PreconditionCause, ReadCause,
-    RefusalError, ResourceOp, ResourceOutcome, ScopeKind, StreamItemLine, VerdictNote, exit_code,
-    fold,
+    RefusalError, RefusedAbout, ResourceOp, ResourceOutcome, ScopeKind, StreamItemLine,
+    VerdictNote, exit_code, fold,
 };
 use hbs_schema::{ClockName, Digest, InconclusiveReason, Source, Value, Verdict};
 use hbs_script::fixtures::{digest_demo_fan_limit, document_demo_fan_limit};
@@ -275,7 +275,7 @@ fn variants_b_has_its_version_line_and_one_line_per_typed_variant() {
     let all = lines(TEXT_VARIANTS_B);
     assert_eq!(all[0], "hbs-lines 1 record");
     assert_kinds_and_places("variants.lines of part B", &all[1..], &line_variants_b());
-    assert_eq!(line_variants_b().len(), 56);
+    assert_eq!(line_variants_b().len(), 57);
 }
 
 /// The kinds of `as` a value of a line can carry, by the value it holds.
@@ -478,6 +478,21 @@ fn variants_b_hold_every_spelling_member_and_value_form_of_part_b() {
                     see("resource release".to_owned());
                 }
             }
+            EventBody::Refused(refused) => {
+                for diagnostic in &refused.diagnostics {
+                    match &diagnostic.about {
+                        Some(RefusedAbout::Profile(_)) if diagnostic.exceeded.is_some() => {
+                            see("refused limit of a profile".to_owned());
+                        }
+                        Some(RefusedAbout::Profile(_)) => see("refused profile".to_owned()),
+                        Some(RefusedAbout::SafeOrder { .. }) => {
+                            see("refused safe_order".to_owned())
+                        }
+                        Some(RefusedAbout::File(_)) => see("refused file".to_owned()),
+                        None => see("refused without data".to_owned()),
+                    }
+                }
+            }
             other => panic!("a variant of part B of another kind: {other:?}"),
         }
     }
@@ -594,6 +609,10 @@ fn variants_b_hold_every_spelling_member_and_value_form_of_part_b() {
         "let evidence without an earlier bound",
         "let without evidence",
         "resource release",
+        // The data of a refusing diagnostic the fix round of package S2-C3 added (C3).
+        "refused limit of a profile",
+        "refused safe_order",
+        "refused file",
     ] {
         expected.push(what.to_owned());
     }

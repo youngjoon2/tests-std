@@ -5,16 +5,17 @@
 //!   written with their spellings, through the closed tables of `hbs_record`;
 //! - a member row j0 added that holds something (a refused read, the refusals of preflight, the
 //!   reason of a safe plan that sends nothing, a refusal of a stage-2 check) is refused by the
-//!   writer, so that nothing it holds is dropped from the bytes;
+//!   writer, so that nothing it holds is dropped from the bytes; so is the data of a refusing
+//!   diagnostic the fix round added (`fix.md` C3), which the reader reports as unknown members;
 //! - the simulator's units input is a stage stub, and its unit table is the record's.
 
-use hbs_record::fixtures::TEXT_RUN_SIM_LOST;
+use hbs_record::fixtures::{TEXT_RUN_LIMIT_STATIC, TEXT_RUN_SIM_LOST};
 use hbs_record::{
     ActionOutcome, Event, EventBody, FaultKind, IdentityCause, PackUnit, PreflightRefusal,
-    ReadCause, RefusalError, SafeNothing,
+    ReadCause, RefusalError, RefusedAbout, SafeNothing,
 };
 use hbs_schema::fixtures::{decimal, name, type_name};
-use hbs_schema::{UnitDecl, UnitTable};
+use hbs_schema::{Digest, UnitDecl, UnitTable};
 use hbs_wire::WireError;
 use hbs_wire::record::{
     decode_line, decode_units, encode_line, encode_units, pack_unit_table, unit_table,
@@ -151,6 +152,72 @@ fn every_member_row_j0_added_is_refused_by_the_writer() {
         line.clock = None;
         line.detail = None;
         assert!(refused_to_write(&event), "{refusal:?}");
+    }
+}
+
+/// The data of a refusing diagnostic besides its limit note (`hbs_record.md` 19.2: `profile`,
+/// `safe_order`, `file`; package S2-C3's fix round, `fix.md` C3) is S2-N12's to write and to
+/// read. The writer refuses a diagnostic that holds some; the reader takes none of the three
+/// members and reports each by its path; a line without them is written back as it was.
+/// Catches: a writer that drops the profile, the name or the file from the bytes (the line
+/// would read back as a diagnostic that names none); a reader that takes one of the members
+/// without reporting it.
+#[test]
+fn the_data_of_a_refusing_diagnostic_is_s2_n12s() {
+    let Some(line) = TEXT_RUN_LIMIT_STATIC.lines().nth(1) else {
+        panic!("limit_static has a refused line");
+    };
+    let received = match decode_line(line, &UnitTable::product()) {
+        Ok(received) => received,
+        Err(error) => panic!("{error:?}: {line}"),
+    };
+    assert!(received.unknown_fields.is_empty());
+    assert_eq!(
+        encode_line(&received.value, &UnitTable::product()).as_deref(),
+        Ok(line)
+    );
+    let earlier = Digest::new(&format!("sha256:{}", "d".repeat(64))).unwrap();
+    for about in [
+        RefusedAbout::Profile(name("ecu_b")),
+        RefusedAbout::SafeOrder {
+            profile: name("ecu_a"),
+            name: name("fan"),
+        },
+        RefusedAbout::File(earlier.clone()),
+    ] {
+        let mut event = received.value.clone();
+        let EventBody::Refused(refused) = &mut event.body else {
+            panic!("line 2 of limit_static is a refused line");
+        };
+        let Some(diagnostic) = refused.diagnostics.first_mut() else {
+            panic!("the refused line of limit_static has a diagnostic");
+        };
+        diagnostic.about = Some(about.clone());
+        assert!(refused_to_write(&event), "{about:?}");
+    }
+
+    let close = "\"from\":\"arg:voltage\"}";
+    assert_eq!(line.matches(close).count(), 1);
+    let with = line.replacen(
+        close,
+        &format!(
+            "{close},\"profile\":\"ecu_b\",\"safe_order\":\"fan\",\"file\":\"{}\"",
+            earlier.as_str()
+        ),
+        1,
+    );
+    let read = match decode_line(&with, &UnitTable::product()) {
+        Ok(read) => read,
+        Err(error) => panic!("{error:?}: {with}"),
+    };
+    assert_eq!(read.value, received.value);
+    assert_eq!(read.unknown_fields.len(), 3, "{:?}", read.unknown_fields);
+    for (path, member) in read
+        .unknown_fields
+        .iter()
+        .zip(["profile", "safe_order", "file"])
+    {
+        assert!(path.ends_with(&format!(".{member}")), "{path}");
     }
 }
 

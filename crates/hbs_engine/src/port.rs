@@ -5,7 +5,7 @@
 //! `now` and `at` of the inputs: the engine never reads time. Which input answers which effect,
 //! and what the engine records for each, is in the description document (sections 4 and 5).
 
-use hbs_record::{EventBody, SafePlanLine, StreamRef};
+use hbs_record::{EventBody, LineThrough, SafePlanLine, StreamRef};
 use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, Rating, TimeInterval, TimeSpan, Value};
 
 use crate::call::CallSerial;
@@ -65,8 +65,13 @@ pub struct StreamBatch {
     /// The adapter's message number on the subscription (B10).
     pub seq: u64,
     pub items: Vec<ItemIn>,
-    /// The watermark the message carried, with its clock, whatever that clock is (B15).
-    pub through: Option<(Nanos, ClockName)>,
+    /// The watermark the message carried, with its clock, as the record's `event` line keeps it
+    /// (contract 29c, `hbs_record.md` 19). `Understood` is one the host read, whatever its
+    /// clock (B15): the engine counts it only when the clock is the run clock (B16).
+    /// `Raw` is one the host did not hand on as a watermark (`hbs_cli.md` 21.3: a clock
+    /// spelling this version does not know, a message with an unknown member): the engine
+    /// records it and never counts it (S2-C decisions 39, `fix.md` C10).
+    pub through: Option<LineThrough>,
 }
 
 /// One value a call returned, as the host saw it.

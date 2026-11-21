@@ -260,8 +260,32 @@ pub struct RefusedDiagnostic {
     pub layer: Layer,
     /// The fixed name of its kind.
     pub kind: String,
-    /// The limit it names, for a diagnostic that carries one.
+    /// The limit it names, for a diagnostic that carries one: the note of `Limit`, and the
+    /// note of `Profile` when the finding is about a limit.
     pub exceeded: Option<LineLimitNote>,
+    /// The rest of the diagnostic's data (contract 25's `DiagnosticData`): what it was found
+    /// against, or what it names (`hbs_record.md` 19.2). `None` for `None` and `Limit`.
+    pub about: Option<RefusedAbout>,
+}
+
+/// The data of a refusing diagnostic besides its limit note (contract 25's `DiagnosticData`),
+/// so that a refused run's record keeps the profile, the name or the file the finding names
+/// (S2-C decisions 39 item 2).
+///
+/// Not `#[non_exhaustive]`: the three arms are what a diagnostic of contract 25 names besides
+/// a limit; a later data arm of `DiagnosticData` adds one here in the same package (C-5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefusedAbout {
+    /// `Profile { profile, .. }`: the DUT profile the finding was found against (member
+    /// `profile`).
+    Profile(Name),
+    /// `SafeOrder { profile, role }`: the profile (member `profile`) and the name its
+    /// `safe_order` holds that is no role of it, or the role it leaves out (member
+    /// `safe_order`).
+    SafeOrder { profile: Name, name: Name },
+    /// `File { input }`: the other file of the input the finding names (member `file`), by
+    /// its digest.
+    File(Digest),
 }
 
 /// A fault of the run, not of a test.
@@ -1014,7 +1038,10 @@ pub struct StreamEvent {
     pub stream: StreamRef,
     /// The adapter's message number on the subscription.
     pub seq: u64,
-    /// The hand-over instant on the run clock.
+    /// The instant the message carries, on the run clock: on a simulated run the answer of the
+    /// `sim.advance` it came under, under any other exchange the engine's now (the `at` of
+    /// `Input::Stream`, `hbs_engine.md` 16.1, S2-C decisions 39 item 6). Not the instant before
+    /// the exchange.
     pub at: Nanos,
     pub clock: ClockName,
     pub items: Vec<StreamItemLine>,
@@ -1028,7 +1055,8 @@ pub enum LineThrough {
     /// The host understood it and handed it to the engine as received, whatever known clock it
     /// is on (B15). Which of them the engine uses is B16's.
     Understood { ns: Nanos, clock: ClockName },
-    /// The host did not hand it to the engine as a watermark (`hbs_cli.md` 21.3, item 5): its
+    /// The host did not hand it to the engine as a watermark but as this value of
+    /// `StreamBatch::through` (`hbs_cli.md` 21.3, item 5; `hbs_engine.md` 16.1): its
     /// clock is a spelling this version does not know, or the message holds a member this
     /// version does not know at message level (every item of such a line is raw). It is
     /// recorded and not used (B16): the nanoseconds and the clock's text as received.

@@ -33,7 +33,7 @@
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `Value`, `EffectClass`, `Origin`, `Source`, `ClockName`, `Nanos`, `TimeSpan`, `TimeInterval`, `StepRef`, `Detail`, `Rating`은 `hbs_schema`의 것, `EventBody`, `SafePlanLine`, `StreamRef`는 `hbs_record`의 것, `RunnablePlan`은 `hbs_plan`의 것, `Registry`는 `hbs_catalog`의 것, `DutProfile`은 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다. `// 29d` 표시는 계약 29d가 더한 것이다(16.1절).
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `Value`, `EffectClass`, `Origin`, `Source`, `ClockName`, `Nanos`, `TimeSpan`, `TimeInterval`, `StepRef`, `Detail`, `Rating`은 `hbs_schema`의 것, `EventBody`, `SafePlanLine`, `StreamRef`, `LineThrough`는 `hbs_record`의 것, `RunnablePlan`은 `hbs_plan`의 것, `Registry`는 `hbs_catalog`의 것, `DutProfile`은 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다. `// 29d` 표시는 계약 29d가 더한 것이다(16.1절).
 
 ```rust
 #[non_exhaustive] pub enum RunTarget { Simulated }                                    // + Copy
@@ -63,7 +63,7 @@ pub struct OpenedRole { pub role: Name, pub channels: Vec<String>,
     pub ratings: Vec<Rating>, pub groups: Vec<Name> }                                  // 29d: 뒤의 둘
 pub struct StreamItem { pub values: Vec<(Name, Value)>, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }   // 29d
 pub enum ItemIn { Understood(StreamItem), Raw(String) }                                // 29d
-pub struct StreamBatch { pub seq: u64, pub items: Vec<ItemIn>, pub through: Option<(Nanos, ClockName)> }   // 29d
+pub struct StreamBatch { pub seq: u64, pub items: Vec<ItemIn>, pub through: Option<LineThrough> }   // 29d. 29d(수정): through가 LineThrough
 pub struct Observed { pub name: Name, pub value: Value, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }
 pub enum UnknownCause { Deadline, ReplyLost, AdapterSaidUnknown, Io, NotUnderstood }   // + Copy
 impl UnknownCause { pub fn as_str(&self) -> &'static str; }
@@ -519,7 +519,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 | `OpenedRole::groups` | 연 끝점이 알린 능력 그룹 | 그 끝점의 `groups`(`Endpoint::groups`)를 받은 차례로. 이름이 아닌 글을 받으면 어떻게 하는지는 계약 29f다. 시뮬레이션 열기의 `groups`와 `ratings`는 쌍둥이가 선언한 것이다(`hbs_sim.md` 2절의 `TwinOpened`) |
 | `StreamItem` | 호스트가 그 구독이 받는 사건 읽기의 선언에 대 읽은 항목 하나 | 그 사건 읽기는 사건 읽기의 구독이면 그 읽기이고, 스트림(`start`)의 구독이면 그 스트림이 `records`하는 읽기다(`Stream::records`, `hbs_catalog.md` 16.1절. `s3_cycle`의 `bus.log`는 `frame`, `hbs_sim.md` 21.2절과 H35·H41). `records`가 없는 스트림의 구독은 항목을 받지 않는다. `values`는 받은 차례의 필드이고 값은 선언된 타입에 맞춘 것이다(`data_from_wire`). `origin`은 항목의 출처이고 그 읽기의 상한 안이다. `t`와 `clock`은 어댑터가 알린 것이다 |
 | `ItemIn::Raw` | 호스트가 선언에 대 읽지 못한 항목 | 받은 JSON 글 그대로다(모르는 멤버, 모르는 `origin`이나 `clock`, 맞지 않는 값, `hbs_wire.md` 17.4절). 증거가 아니다. 기록의 `event` 줄에 `raw`로 남는다 |
-| `StreamBatch` | `device.event` 메시지 하나 | `seq`(B10), 항목(`EVENT_ITEMS_MAX`개까지), `through`(받은 그대로, 그 시계가 무엇이든, B15) |
+| `StreamBatch` | `device.event` 메시지 하나 | `seq`(B10), 항목(`EVENT_ITEMS_MAX`개까지), `through`. `through`는 기록의 `event` 줄과 같은 `hbs_record::LineThrough`다: `Understood { ns, clock }`은 호스트가 읽은 워터마크이고 받은 그대로다, 그 시계가 무엇이든(B15). 엔진은 실행 시계의 것만 센다(B16). `Raw { ns, clock }`은 호스트가 워터마크로 넘기지 않은 것이고(`hbs_cli.md` 21.3절의 5: 이 판이 모르는 시계 철자, 메시지 수준의 모르는 멤버), 엔진은 세지 않고 그 `event` 줄의 `through_raw`로 쓴다(기록되고 쓰이지 않는다, B16. 꾸러미 S2-C 결정 39절, `S2-C3/fix.md`의 C10, 16.24절의 6) |
 | `Input::Subscribed` | `Effect::Subscribe`의 답 | `at`은 [보낸 순간, 답을 안 순간]이다. 호스트가 보내기 전에 거절한 구독(스트림 예산, B8)은 `NotSent`이고 `at`은 [지금, 지금]이다 |
 | `Input::Marked` | `Effect::Mark`의 답 | `mark_seq`는 `Done`일 때만 있다. 엔진은 자기 교환 구간 `at`을 쓰고, 어댑터가 알린 `t`를 쓰지 않는다(B14) |
 | `Input::Stream` | 메시지 하나를 넘긴 것 | 어느 효과의 답도 아닌 유일한 입력이다(16.3절). `at`은 그 메시지가 지닌 순간이고 엔진 시계의 것이다: 시뮬레이션 실행에서는 그 메시지가 선 `sim.advance`의 답(그 사건의 순간)이고, 다른 교환 아래에서는 지금이다(`hbs_wire.md` 20.4절, `hbs_record.md` 16.5절의 읽기 1, 꾸러미 S2-C 결정 39절의 6). "지금"(앞 순간)이 아니다: 그러면 대기 동안 온 항목의 증거 구간 [e, a](16.4절의 E3)가 뒤집힌다 |
@@ -527,7 +527,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 | `Effect::Mark` | 그 스트림에 장벽을 둔다 | 끝 효과 |
 | `Effect::Capture` | 시작한 잡기 `handle`의 첨부에 줄 하나를 덧붙인다 | 끝 효과가 아니다(`Record`처럼). `body`는 그 스트림의 `event` 줄이다(H4) |
 
-- `StreamRef`는 `hbs_record`의 것이다. 부록 C의 `StreamId`는 없다: 엔진과 기록의 스트림 이름은 하나다(계획 2절의 13).
+- `StreamRef`는 `hbs_record`의 것이다. 부록 C의 `StreamId`는 없다: 엔진과 기록의 스트림 이름은 하나다(계획 2절의 13). `StreamBatch::through`의 `LineThrough`도 그렇다: 엔진이 받는 워터마크와 기록이 지니는 워터마크는 한 타입이다(수정 회차).
 - 파생: 새 구조체와 `ItemIn`은 `Clone, Debug, PartialEq, Eq`. `Effect`는 그대로 `Debug, PartialEq, Eq`다.
 - `Engine::new`, `Engine::handle`, `RunConfig`(`Copy`)의 모양은 그대로다. 여러 시험 파일의 실행도 `Engine::new` 하나가 받는 계획 하나다(`hbs_plan::build_run`, OD-66 (a)). `RunnablePlan::images`와 `RunnablePlan::selected`(행 j0)는 계약 25가 더했다(`hbs_plan.md` 6절). `roles_to_open`(행 j0)은 실행이 여는 역할이다(16.9절). 어느 물결 꾸러미도 이 표면을 더하지 않는다(계획 계약 29의 가드 5).
 - W-3(모양이 바뀐 것): `OpenedRole`의 두 필드와 `EngineError`의 갈래 하나다. `EngineError`는 `#[non_exhaustive]`가 아니다(C-5). 하류에서 맞춘 곳은 16.21절이다.
@@ -658,7 +658,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
    - 틀린 조건이 없고 읽기 하나라도 일치를 보이지 못함(`done`이 아님, 가드가 거부한 읽기, 필드 없음, 선언된 "모름" 낱말(L5), 약한 출처(`Origin::is_weak`), 견줄 수 없는 값): "신원 확인 불가"와 파일 차례로 첫 그런 조건의 원인. 그 호출은 거부되고 `destructive`의 무엇도 보내지 않는다. 신원은 확인되지 않은 채로 남아, 뒤의 `destructive` 호출이 다시 읽는다. 실행은 문맥대로 이어진다(5.5절, 거부).
    - `[identify]`가 없는 프로필: 1번에서 `effect_refused`(1단계 그대로).
    - 열기 답의 불투명한 `identity`는 쓰지 않는다(계약 31, 32를 위해 열어 둔다).
-   - 조건의 묶음: `Engine::new`가, 계획에 `destructive` 동작이 있을 때, `[identify]`의 조건마다 왼쪽이 계획의 역할의 레벨 읽기이고 인자가 그 읽기의 매개변수에 맞으며 비교 값이 그 필드의 타입에 묶이는지 본다(3절의 확인 조건처럼). 묶이지 않으면 그 조건의 역할로 `ContextMismatch`다.
+   - 조건의 묶음: `Engine::new`가, 계획에 `destructive` 동작이 있을 때, `[identify]`의 조건마다 왼쪽이 계획의 역할의 레벨 읽기이고 인자가 그 읽기의 매개변수에 맞으며 비교 값이 그 필드의 타입에 묶이는지 본다(3절의 확인 조건처럼). 묶이지 않으면 그 조건의 역할로 `ContextMismatch`다. 묶은 조건의 읽기 인자는 조건이 쓴 인자에, 조건이 쓰지 않은 매개변수마다 그 읽기의 타입이 선언한 기본값을 선언 차례로 더한 것이다. 계획의 결합이 줄의 인자를 채우는 규칙과 같고(`hbs_plan.md` 3.4절, 꾸러미 S2-C 결정 23절의 7), 세계는 채우지 않는다. 신원 읽기의 `read` 줄의 `args`가 그 값을 적는다(`s2_flash`의 `probe.read32`: 조건이 쓴 `addr`, 그 뒤에 기본값 `mask`. `hbs_record.md` 16.5절의 읽기 12, 꾸러미 S2-C 결정 39절이 받아들인 검토의 F35). 기본값이 없는 매개변수를 조건이 쓰지 않으면 인자가 그 읽기의 매개변수에 맞지 않는 것이다(위의 `ContextMismatch`).
 
 - **읽기 호출.** 2단계의 읽기(창의 표본, 창 밖 `expect`, 감시, `let`, `wait until`, 확인 읽기, 사전 조건, 신원)는 등급 `observe`다. 가드는 1단계처럼 그 읽기가 타입의 레벨 읽기인지 보고(3절), 더해 2번의 그룹을 본다. 읽기 인자에 한계가 붙었으면(std 팩에는 없다) 3번과 4번을 본다.
 - **엔진이 낸 호출도 지난다.** 범위의 해제(H2), 감시의 표본, `let`과 `wait until`의 읽기, 신원 읽기는 모두 가드를 지난다(HB-11).
@@ -867,3 +867,5 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | 3 | `Input::Stream`의 `at`은 그 메시지가 지닌 순간이다: 시뮬레이션 실행에서는 그 메시지가 선 `sim.advance`의 답, 다른 교환 아래에서는 지금(16.1절, 16.4절의 E3, 16.14절) | 계약의 문제 12, 결정 39절의 6("`Input::Stream`'s `at` is the message's instant, not 'now'"). `hbs_wire.md` 20.4절과 `hbs_record.md` 16.5절의 읽기 1. 부록 C의 "넘긴 순간"을 "지금"으로 읽으면 대기 동안 온 항목의 [e, a]가 뒤집힌다 |
 | 4 | 사건 줄의 판정 불가에서 `through`는 관측 공백이어도 `je` 이상일 수 있다: 빈틈(B12)이나 `Raw` 항목이 만든 공백(16.13절) | 계약의 문제 13(결정 39절: 기록의 읽기가 맞다) |
 | 5 | `Effect::Subscribe`는 사건 읽기나 `start`의 스트림을 구독하고, `StreamItem`은 그 구독이 받는 사건 읽기(스트림이면 그것이 `records`하는 읽기)의 선언에 대 읽는다(16.1절) | 검토의 F33. 16.14절과 `hbs_sim.md` 21.2절, H35·H41이 이미 스트림의 구독을 받는다(결정 34절의 8) |
+| 6 | `StreamBatch::through`는 `Option<hbs_record::LineThrough>`다. 호스트가 워터마크로 넘기지 않은 것(`Raw`)도 엔진에 오고, 엔진은 세지 않고 `event` 줄의 `through_raw`로 쓴다(16.1절). 이 단계의 엔진은 `Input::Stream`을 받지 않으므로(16.2절의 6) 자리만 섰다 | 계약의 문제 10, 결정 39절(`fix.md`의 C10): "버리는 워터마크는 기록에 남는다(B16 'recorded and not used'): 그 줄의 철자를 29c가 정한다". 기록 줄은 엔진이 쓰므로(5절) 엔진의 입력에 그 자리가 없으면 그 결정이 서지 않는다. 기록의 꼴은 `hbs_record.md` 19.2절, 호스트 쪽은 `hbs_cli.md` 21.3절의 5다(행 r3) |
+| 7 | 신원 조건의 읽기 인자는 조건이 쓴 인자와, 쓰지 않은 매개변수의 선언된 기본값이다(16.11절의 "조건의 묶음") | 검토의 F35(결정 39절이 받아들였다). 결정 23절의 7: 기본값은 호출 앞에서 채우고 세계는 채우지 않는다. `hbs_record.md` 16.5절의 읽기 12가 그 기록을 고정했다(행 r3) |

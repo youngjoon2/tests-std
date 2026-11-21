@@ -128,6 +128,7 @@ pub fn refused_diagnostic(
         layer,
         kind,
         exceeded: None,
+        about: None,
     }
 }
 

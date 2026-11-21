@@ -25,7 +25,7 @@ use hbs_plan::fixtures::{
     runnable_pass, runnable_s1_boot, runnable_s2_flash, runnable_s3_cycle, runnable_stream_faults,
     runnable_suite,
 };
-use hbs_record::{EventBody, StreamRef};
+use hbs_record::{EventBody, LineThrough, StreamRef};
 use hbs_schema::fixtures::{name, type_name, volts};
 use hbs_schema::{ClockName, Nanos, Origin, Rating, TimeInterval, UnitTable, Value};
 
@@ -87,7 +87,10 @@ fn bundle_b(now: Nanos) -> Vec<Input> {
             batch: StreamBatch {
                 seq: 1,
                 items: vec![ItemIn::Understood(item), ItemIn::Raw("{}".to_owned())],
-                through: Some((now, ClockName::Virtual)),
+                through: Some(LineThrough::Understood {
+                    ns: now,
+                    clock: ClockName::Virtual,
+                }),
             },
             at: now,
         },
@@ -329,7 +332,23 @@ fn the_boundary_types_of_contract_29d() {
         panic!("the third input is a stream message");
     };
     assert_eq!(batch.seq, 1);
-    assert_eq!(batch.through, Some((Nanos(7), ClockName::Virtual)));
+    assert_eq!(
+        batch.through,
+        Some(LineThrough::Understood {
+            ns: Nanos(7),
+            clock: ClockName::Virtual
+        })
+    );
+    // A watermark the host does not hand on is a value of its own (`fix.md` C10), not the
+    // same watermark.
+    let raw = StreamBatch {
+        through: Some(LineThrough::Raw {
+            ns: Nanos(7),
+            clock: "virtual".to_owned(),
+        }),
+        ..batch.clone()
+    };
+    assert_ne!(raw, batch);
     assert!(
         matches!(batch.items.as_slice(), [ItemIn::Understood(item), ItemIn::Raw(raw)]
         if item.origin == Origin::Measured && raw == "{}")

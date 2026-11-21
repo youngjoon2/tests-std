@@ -699,7 +699,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 
 ### 6.3 거절의 철자와 기록 (꾸러미 S2-C3 행 j0)
 
-꾸러미 S2-C 결정 34절의 9다. 사전 점검이 거절한 실행은 기록에 머리, `refused`, 꼬리를 쓰고 종료 2다(OD-8). 그 `refused` 줄의 꼴은 계약 29c(`hbs_record.md` 18.1절의 `refusals`)이고, 이 계약은 철자와 자리를 준다.
+꾸러미 S2-C 결정 34절의 9이고, 결정 39절의 8(`S2-C3/fix.md`의 C16)이 그 꼴을 행 j0의 것(층 없는 목록 `refusals`)으로 고쳤다. 사전 점검이 거절한 실행은 기록에 머리, `refused`, 꼬리를 쓰고 종료 2다(OD-8). 그 `refused` 줄의 꼴은 계약 29c(`hbs_record.md` 18.1절의 `refusals`)이고, 이 계약은 철자와 자리를 준다.
 
 | `PreflightKind` | `as_str` |
 |---|---|
@@ -950,7 +950,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 |---|---|---|
 | 1 | 고른 테스트는 `RunnablePlan`의 번호 목록이고 `with_selected`가 싣는다. `into_runnable`은 모두를 고른다. 차례가 아닌 목록은 `Err`다 | 결정 34절의 5: "contract 25 gives `RunnablePlan` the selected tests". 행 i1의 요청 5: "`with_images`와 같은 꼴" |
 | 2 | `Preflight::selected`에 건너뛴 테스트도 든다. 아무 테스트도 돌지 않는 조건은 "건너뛰지 않은 번호가 없다"이다 | 건너뛰지 않은 것만 들면 엔진이 어느 건너뛴 테스트를 골랐는지 몰라 건너뜀의 범위(S4)를 쓸 수 없다. 6.2절의 앞 글은 건너뛰지 않은 것만 들었다 |
-| 3 | 사전 점검의 종류의 철자(6.3절의 표). 거절에는 층이 없고 원천이 없으면 자리가 없다 | 결정 34절의 9: "contracts 25 and 29c give the refused line's diagnostic a layer and kind spelling for preflight and say what stands when a `Refusal` has no source". `hbs_schema::Layer`는 닫힌 셋이고 이 행의 범위 밖이다. 사전 점검의 층을 그 셋의 하나로 쓰면 단계가 섞인다 |
+| 3 | 사전 점검의 종류의 철자(6.3절의 표). 거절에는 층이 없고 원천이 없으면 자리가 없다 | 결정 34절의 9: "contracts 25 and 29c give the refused line's diagnostic a layer and kind spelling for preflight and say what stands when a `Refusal` has no source". 결정 39절의 8이 이 꼴(층 없는 거절)을 받아들여 그 항목을 고쳤다. `hbs_schema::Layer`는 닫힌 셋(`syntax`, `structure`, `binding`)이고, 사전 점검의 층을 그 셋의 하나로 쓰면 단계가 섞인다 |
 
 ## 17. 꾸러미 S2-C3의 수정 회차가 고친 것
 

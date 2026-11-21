@@ -55,7 +55,9 @@ pub struct Refused { pub stage: RefusalStage, pub diagnostics: Vec<RefusedDiagno
 pub struct PreflightRefusal { pub kind: String, pub subject: String, pub place: Option<RefusedPlace> }   // 29c(j0)
 pub struct RefusedPlace { pub input: Digest, pub position: Position, pub range: ByteRange }    // 29c(j0)
 pub struct RefusedDiagnostic { pub input: Digest, pub position: Position, pub range: ByteRange, pub severity: Severity,
-    pub layer: Layer, pub kind: String, pub exceeded: Option<LineLimitNote> }                    // 29c(S2-C3): LineLimitNote
+    pub layer: Layer, pub kind: String, pub exceeded: Option<LineLimitNote>,                     // 29c(S2-C3): LineLimitNote
+    pub about: Option<RefusedAbout> }                                                          // 29c(수정): about
+pub enum RefusedAbout { Profile(Name), SafeOrder { profile: Name, name: Name }, File(Digest) }   // 29c(수정)
 #[non_exhaustive] pub enum FaultKind { LaunchFailed, HandshakeFailed, OpenFailed, PortLost, SimNotExited,
     IdentityMismatch }                                                                         // + Copy. 29c(j0): IdentityMismatch
 pub struct FaultEvent { pub kind: FaultKind, pub detail: Option<Detail>, pub at: Option<Nanos>, pub clock: Option<ClockName> }
@@ -165,7 +167,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 ```
 
 - `FoldError`는 `#[non_exhaustive]`가 아니다(C-5). 29c의 두 변형이 그 `match`를 깨는 자리(`hbs_cli`의 메시지 표)는 행 d3이 맞췄다(W-3).
-- `LineValue`와 `LineQuantity`도 `#[non_exhaustive]`가 아니다(C-5): 두 갈래가 기록 줄의 값이 될 수 있는 것의 전부다(4.5절). `LineThrough`도 그렇다: 두 갈래가 `event` 줄의 워터마크가 설 수 있는 꼴의 전부다(19절).
+- `LineValue`와 `LineQuantity`도 `#[non_exhaustive]`가 아니다(C-5): 두 갈래가 기록 줄의 값이 될 수 있는 것의 전부다(4.5절). `LineThrough`도 그렇다: 두 갈래가 `event` 줄의 워터마크가 설 수 있는 꼴의 전부다(19절). `RefusedAbout`도 그렇다: 세 갈래가 계약 25의 진단이 한계 노트 밖에 싣는 데이터의 전부이고(`hbs_schema::DiagnosticData`의 `Profile`, `SafeOrder`, `File`), 그 열거에 데이터 갈래를 더하는 계약이 여기에도 갈래를 더한다(19.2절).
 
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`FoldError`)에도 없다. 사용자가 보는 글은 `hbs_cli.md`(계약 21)가 가진다.
 
@@ -224,6 +226,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `k` | 바뀐 것 | 타입의 필드와 규칙 |
 |---|---|---|
 | `header` | `flags` 뒤에 `packs`?, `units`?, `selection`?, `images`? | `packs` [항목]: 팩은 {`id`, `version`, `digest`, `state`}, 읽지 않은 팩 자리는 {`place`, `state`}이고 그 `state`는 `not_read`다(`PackItem`, OD-8, OD-62). 팩 항목의 `state`는 레지스트리가 그 팩에 준 상태의 철자(계약 26) 그대로다. `units` [{`pack`, `symbol`, `dimension`, `factor`}]: 실행의 레지스트리가 가진, 제품 단위가 아닌 단위 선언 하나마다 하나이고 `factor`는 십진수의 표준 글이다(`PackUnit`). 2단계 실행의 머리에는 언제나 `packs`가 있다(사용자 자리를 읽지 않은 항목 하나는 있다). `inputs[].kind`는 `import`(import한 명령 파일), `procedure`(프로필의 절차 파일), `listed_dut`(`duts` 줄이 나열한 프로필과 그 사슬의 파일, OD-69)를 더한다. 실행 프로필의 사슬 파일은 모두 `dut`이고 잎이 먼저다. `selection` {`tests` [글], `tags` [이름]}: 실행이 받은 선택을 쓴 그대로다(OD-66 (a), `RunSelection`). `tests`는 `--test`의 글(제목이나 id)을, `tags`는 `--tag`의 이름을 각각 명령줄 차례로 담고, 안의 두 목록은 비어도 `[]`로 있다. 둘 다 비면(선택을 받지 않아 모든 테스트를 고른 실행) `selection`이 없다. 기록은 선택이 무엇을 골랐는지 적지 않는다: 그것은 계획(`hbs_plan::Selection`, 계약 25)과 기록의 테스트 줄이 말한다. `images` [{`name`, `in`}]: 실행을 시작할 때 낸 이미지 해시다(설계 7장, `ImageRef`). `name`은 프로필의 `[image]` 항목 이름, `in`은 그 파일 바이트의 다이제스트다. 해시가 있는 이미지만 든다: 읽지 못한 이미지는 해시가 없다. 실행 입력 다이제스트에는 이미지 줄이 없다(계획 3.5절): 이미지는 이 멤버가 이름 붙인다. 어느 이미지가 어떤 차례로 드는지, 같은 파일이 `dut`와 `listed_dut`에 함께 들 때의 규칙은 머리를 채우는 계약 50(꾸러미 S2-C3 행 i3)이 정한다 |
+| `refused` | `diagnostics`의 항목마다 `exceeded` 뒤에 `profile`?, `safe_order`?, `file`? | 진단의 데이터(계약 25의 `DiagnosticData`)를 지닌다(`RefusedAbout`, 꾸러미 S2-C 결정 39절의 2, 19.2절). `Profile { profile, limit }`은 `profile`(그 프로필의 이름)이고 `limit`이 있으면 `exceeded`도 있다. `SafeOrder { profile, role }`은 `profile`과 `safe_order`(차례가 든, 프로필에 없는 이름이나 차례가 빠뜨린 역할)다. `File { input }`은 `file`(그 파일의 다이제스트 글, `in`과 같은 꼴)이다. `None`과 `Limit`에는 셋 다 없다. 그래서 한 항목에 서는 것은 `profile` 하나, `profile`과 `safe_order`, `file` 하나 가운데 하나다 |
 | `enter` | `scope` +5, `title`?, 끝에 `iter`? | `scope`는 `file_setup`, `file_teardown`, `step`, `call`, `iteration`을 더한다. `title`은 테스트, 제목 있는 `step`, `call`(그룹의 한정 이름)에 있다. `iter` {`index`, `count`?, `vars` {이름: 값}}은 `iteration`에만 있다(S1). `index`는 그 회차의 차례이고 1부터 센다: 첫 회차가 `1`, 둘째가 `2`다(`IterInfo::index`). `count`는 회차가 시작할 때 회차의 수를 알 때만 있다. `vars`는 그 회차의 반복 변수와 값이고, 반복이 변수를 이름 붙인 차례다 |
 | `leave` | `flow` +3, 끝에 `reason`? | `flow`는 `stopped_on_watch`, `skipped`, `file_setup_failed`를 더한다. `reason`은 `skipped`에만 있고 `SkipReason`의 철자다(`not_applicable`, `feature_missing`)(S3, S4) |
 | `action` | `detail` 뒤에 `release`? | `release`는 엔진이 범위 끝에 지닌 것을 풀려고 낸 동작에만 있고 값은 `engine`이다(`engine_release`). 그때 `step`은 그 범위의 단계다(H2) |
@@ -232,13 +235,13 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `verdict` | `mode` +5, `window` 뒤에 `hold`?, `gap` 뒤에 `through`?, `reason` 뒤에 `notes`? | `mode`는 `never`, `watch_always`, `watch_never`, `let`, `wait_until`을 더한다. `hold`는 `for` 길이(ns), `through`는 그 줄을 정할 때의 실행 시계 워터마크(ns, 사건 관찰자만), `notes` [`stimulus_unconfirmed`]. 사건 관찰자의 `samples`는 판정 구간 안에서 거르개를 지난 항목의 수이고 `gap`은 없다 |
 | `subscribe` | 새 줄 | `stream`(엔진의 `s<n>`), `reading`(`<역할>.<이름>`), `t`?, `clock`?, `outcome`, `detail`? (`SubscribeEvent`). 구독마다 하나. `reading`의 이름은 그 구독이 받는 것이다: 사건 읽기의 구독이면 그 사건 읽기, `start`가 시작한 타입 스트림의 구독이면 그 스트림이다(`s3_cycle`의 `start bus.log as trace`는 `bus.log`. `Effect::Subscribe`의 `reading`, `hbs_engine.md` 16.1절). 스트림의 항목은 그 스트림이 `records`하는 읽기(`bus.log`는 `frame`)의 선언에 대 읽는다(`StreamItem`). `outcome`은 `safe_plan`의 철자 |
 | `mark` | 새 줄 | `stream`, `step`(그 표시가 열거나 닫는 판정 줄이나 `watch` 줄), `mark_seq`?, `t`?, `clock`?, `outcome`, `detail`? (`MarkEvent`). `mark_seq`는 `done`에만. `t`는 그 교환의 엔진 시계 구간 |
-| `event` | 새 줄 | `stream`, `seq`, `at`, `clock`, `items` [{`t` [ns \| `null`, ns], `clock`, `origin`, `data` {필드: 값}} \| {`raw`}], `through`? [ns, 시계 이름] 또는 `through_raw`? [ns, 글] (`StreamEvent`, `LineThrough`). 엔진에 넘긴 `device.event` 하나마다 하나(OD-P-7). `at`은 그 메시지가 지닌 순간이다(`Input::Stream`의 `at`, 실행 시계, "지금"이 아니다. `hbs_engine.md` 16.1절, 꾸러미 S2-C 결정 39절의 6, 16.5절의 읽기 1). 항목의 `t`와 `clock`은 어댑터의 것이다. `data`의 필드는 그 구독이 받는 사건 읽기(스트림의 구독이면 그 스트림이 `records`하는 읽기)의 필드다. 호스트가 알아듣지 못한 항목은 `{"raw":"<받은 JSON 글>"}`이고 증거가 아니다. `through`는 호스트가 알아듣고 엔진에 넘긴 워터마크이고 받은 그대로다, 그 시계가 무엇이든(`LineThrough::Understood`). `through_raw`는 호스트가 엔진에 넘기지 않은 워터마크다(`LineThrough::Raw`, `hbs_cli.md` 21.3절의 5: 시계가 이 판이 모르는 철자이거나, 메시지 수준에 모르는 멤버가 있다. 뒤의 경우 그 줄의 항목은 모두 `raw`다): 받은 `through_ns`(JSON 정수)와 받은 `clock`의 글 그대로이고, 기록되고 쓰이지 않는다(B16). 둘은 함께 있지 않다 |
+| `event` | 새 줄 | `stream`, `seq`, `at`, `clock`, `items` [{`t` [ns \| `null`, ns], `clock`, `origin`, `data` {필드: 값}} \| {`raw`}], `through`? [ns, 시계 이름] 또는 `through_raw`? [ns, 글] (`StreamEvent`, `LineThrough`). 엔진에 넘긴 `device.event` 하나마다 하나(OD-P-7). `at`은 그 메시지가 지닌 순간이다(`Input::Stream`의 `at`, 실행 시계, "지금"이 아니다. `hbs_engine.md` 16.1절, 꾸러미 S2-C 결정 39절의 6, 16.5절의 읽기 1). 항목의 `t`와 `clock`은 어댑터의 것이다. `data`의 필드는 그 구독이 받는 사건 읽기(스트림의 구독이면 그 스트림이 `records`하는 읽기)의 필드다. 호스트가 알아듣지 못한 항목은 `{"raw":"<받은 JSON 글>"}`이고 증거가 아니다. `through`는 호스트가 알아듣고 엔진에 넘긴 워터마크이고 받은 그대로다, 그 시계가 무엇이든(`LineThrough::Understood`). `through_raw`는 호스트가 워터마크로 넘기지 않은 것이다(`LineThrough::Raw`. 호스트는 그것을 `StreamBatch::through`의 `Raw`로 엔진에 주고 엔진은 세지 않는다, `hbs_engine.md` 16.1절. `hbs_cli.md` 21.3절의 5: 시계가 이 판이 모르는 철자이거나, 메시지 수준에 모르는 멤버가 있다. 뒤의 경우 그 줄의 항목은 모두 `raw`다): 받은 `through_ns`(JSON 정수)와 받은 `clock`의 글 그대로이고, 기록되고 쓰이지 않는다(B16). 둘은 함께 있지 않다 |
 | `let` | 새 줄 | `step`, `name`, `reading`, `value`, `origin`, `evidence`?, `clock`? (`LetEvent`, X1, X2). `name`은 `let`이 묶는 이름이고 `$`가 없다(`$idle`의 `idle`). `reading`은 `<role>.<reading>`이다: `LetEvent`의 `role`과 `reading`을 점 하나로 잇는다(`main.current`). `read`, `subscribe`, `resource`의 `reading`과 같은 철자다. `evidence`는 그 값의 증거 구간 [ns \| `null`, ns]이고 `clock`은 `evidence`가 있을 때만, 함께 있다 |
 | `resource` | 새 줄 | `step`?(엔진이 풀 때 없다), `op`(`start` \| `stop` \| `attach`), `handle`, `reading`?(`start`에, `<역할>.<스트림>`: 그 `start`가 시작한 스트림, `subscribe`의 `reading`과 같은 이름), `outcome`(`done` \| `not_started` \| `failed`), `release`?(`engine`), `path`?(`attach`에, `attachments/<handle>.jsonl`), `items`?(`stop`과 `attach`에, 잡은 줄의 수), `detail`? (`ResourceEvent`, H1~H4) |
 
 꾸러미 S2-C3 행 j0이 넓힌 줄과 멤버(가드 거부 둘째 묶음, 거부된 읽기, 신원 읽기, 신원 불일치의 고장, 사전 점검의 거절, 보내는 것이 없는 안전 계획, 채널이 없는 장치의 채널)는 18절이다.
 
-이 표의 줄과 멤버를 쓰고 읽는 본문은 S2-N12(`hbs_wire`)다. 그 전까지 `hbs_wire::record::encode_line`은 새 줄 종류와, 무엇을 담은 새 멤버(`packs`, `units`, `selection`, `images`, 제목 없는 `enter`, `iter`, `reason`, `release`, 읽기의 `args`, `late` 없는 `wait`, `until`, `hold`, `through`, `notes`)를 `Unencodable`로 거절한다. 담은 것을 바이트에서 빠뜨리지 않으려는 것이다. `decode_line`은 그런 멤버를 모르는 멤버로 알리고, 새 줄 종류는 `k`의 `WrongType`이다. 넓힌 철자 표(4.3절)와 경로 마디(4.1절)는 지금 쓰고 읽는다.
+이 표의 줄과 멤버를 쓰고 읽는 본문은 S2-N12(`hbs_wire`)다. 그 전까지 `hbs_wire::record::encode_line`은 새 줄 종류와, 무엇을 담은 새 멤버(`packs`, `units`, `selection`, `images`, 제목 없는 `enter`, `iter`, `reason`, `release`, 읽기의 `args`, `late` 없는 `wait`, `until`, `hold`, `through`, `notes`, 진단의 `profile`, `safe_order`, `file`)를 `Unencodable`로 거절한다. 담은 것을 바이트에서 빠뜨리지 않으려는 것이다. `decode_line`은 그런 멤버를 모르는 멤버로 알리고, 새 줄 종류는 `k`의 `WrongType`이다. 넓힌 철자 표(4.3절)와 경로 마디(4.1절)는 지금 쓰고 읽는다.
 
 `detail`이 있는 때: `action`과 `read`는 `outcome`이 `device_rejected`, `adapter_rejected`, `failed`, `not_sent`, `unknown`일 때(`unknown`이면 `kind`가 원인: `deadline`, `reply_lost`, `outcome_unknown`, `io`, `not_understood`). `safe_plan`과 `safe`는 `done`이 아닐 때. 줄이 담는 결과의 철자는 `safe_plan`과 `safe`가 `done`, `adapter_rejected`, `not_sent`, `unknown`, `read`와 `action`이 여섯 모두다.
 
@@ -508,8 +511,8 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 행 j0의 멤버(`refusals`, `nothing`, 둘째 묶음의 거부 멤버, 거부된 읽기)의 바이트 | S2-N12(`hbs_wire`, 18절) |
 | 행 j0의 꼴 가운데 신원 읽기와 거부된 읽기의 fold | S2-N11(6.4절) |
 | 6.3절 규칙 5의 미평가 판정(무게 있는 후보가 없는 범위) | S2-N11. 1단계 시험 둘을 고치는 넘김과 함께(6.3절) |
-| `refused` 줄이 진단의 데이터(`Profile`, `SafeOrder`, `File`)를 지니는 것 | 결정 39절의 2(`fix.md`의 C3). 줄의 꼴은 19.2절이 정했다. `RefusedDiagnostic`의 필드는 `hbs_wire`의 읽기와 쓰기, `hbs_cli`의 `refused` 줄과 한 행에서 더한다: 공개 구조체에 필드를 더하면 두 크레이트의 리터럴이 깨진다(이 회차에는 없다) |
-| 호스트가 넘기지 않은 워터마크(`LineThrough::Raw`)를 엔진에 넘기고 기록에 쓰는 것 | S2-N16b(결정 39절, `fix.md`의 C10). 엔진의 입력이 그것을 지니는 자리(`StreamBatch::through`)는 계약 29d의 것이다(19.2절). 바이트는 S2-N12 |
+| `refused` 줄의 진단 데이터 멤버(`profile`, `safe_order`, `file`)의 바이트 | S2-N12(`hbs_wire`, 19.2절). 타입(`RefusedDiagnostic::about`)과 호스트가 채우는 것(`hbs_cli.md` 6.1절의 8)은 이 판에 있다. 그 전까지 데이터를 지닌 `refused` 줄은 쓰이지 않는다(`Unencodable`): 거부된 실행의 기록이 그 데이터를 소리 없이 잃지 않는다 |
+| 호스트가 워터마크로 넘기지 않은 것(`LineThrough::Raw`)을 엔진에 주는 것과 엔진이 그것을 `event` 줄에 쓰는 것 | S2-N16b와 S2-N14(결정 39절, `fix.md`의 C10). 엔진의 입력 자리(`StreamBatch::through`의 `LineThrough`)는 이 판에 있다(`hbs_engine.md` 16.1절, 19.2절). 바이트는 S2-N12 |
 | 장비 신원과 검증 수준 | 3단계 |
 | JUnit, CSV 내보내기 | 7단계(EXE-6). ADR 0024 C의 `NoVerdict` 규칙은 이미 fold에 있다 |
 | "기록 정리" | 5단계 |
@@ -800,7 +803,7 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 
 - 1단계 fold가 이 기록을 이미 접는다: 머리의 2단계 멤버와 거부의 팩 단위 양은 결과를 바꾸지 않는다(6.4절). 그래서 `fold(&events_demo_fan_limit()) == Ok(result_demo_fan_limit())`가 지금 시험이다.
 
-**`fixtures/s2/runs/variants.lines`**(기록 부분 B의 변형 줄, 부록 C 3.3.6). 첫 줄 `hbs-lines 1 record`, 그다음 56줄. 4.2절의 넓힌 줄과 새 줄, 4.3절의 새 철자, 4.5절의 값 꼴마다 한 줄 이상이다: 머리 둘(사슬, `import`, `procedure`, `listed_dut`, 팩 항목과 읽지 않은 자리 셋, 팩 단위 둘, 선택 둘, 이미지 둘. 그리고 시험만 든 선택), 파일 범위, 제목 있는 `step`과 없는 `step`, `call`, `count`가 있는 회차와 없는 회차, 새 흐름 셋과 건너뜀의 이유 둘, 엔진이 낸 동작, `as`의 일곱 철자, 표에 없는 단위의 인자와 한계 항목, 새 읽기 원인 셋과 읽기 인자, 맞은 `wait until`, 새 모드 다섯과 `hold`, `through`, `notes`, 판정 불가인 `let` 판정, 구독 셋(`done`, `adapter_rejected`, `not_sent`), 표시 둘(`mark_seq` 0, 답 없음), 사건 줄 셋(이른 쪽 경계를 모르는 약한 출처의 항목, `raw` 항목과 다른 시계의 `through`, 워터마크만), `let` 셋(증거, `[null,ns]` 증거, 증거 없음), 자원 여섯(`start`, `stop`, `attach`, `not_started`, `failed`, 엔진의 `stop`). 그 뒤의 둘은 꾸러미 S2-C3의 수정 회차가 더했다(19절): 호스트가 넘기지 않은 워터마크(`through_raw`, 이 판이 모르는 시계 글 `monotonic`)만 든 사건 줄(`n` 54), 가드가 거부한 사전 조건 읽기의 원인 `read_refused`를 든 거부된 동작(`n` 55).
+**`fixtures/s2/runs/variants.lines`**(기록 부분 B의 변형 줄, 부록 C 3.3.6). 첫 줄 `hbs-lines 1 record`, 그다음 57줄. 4.2절의 넓힌 줄과 새 줄, 4.3절의 새 철자, 4.5절의 값 꼴마다 한 줄 이상이다: 머리 둘(사슬, `import`, `procedure`, `listed_dut`, 팩 항목과 읽지 않은 자리 셋, 팩 단위 둘, 선택 둘, 이미지 둘. 그리고 시험만 든 선택), 파일 범위, 제목 있는 `step`과 없는 `step`, `call`, `count`가 있는 회차와 없는 회차, 새 흐름 셋과 건너뜀의 이유 둘, 엔진이 낸 동작, `as`의 일곱 철자, 표에 없는 단위의 인자와 한계 항목, 새 읽기 원인 셋과 읽기 인자, 맞은 `wait until`, 새 모드 다섯과 `hold`, `through`, `notes`, 판정 불가인 `let` 판정, 구독 셋(`done`, `adapter_rejected`, `not_sent`), 표시 둘(`mark_seq` 0, 답 없음), 사건 줄 셋(이른 쪽 경계를 모르는 약한 출처의 항목, `raw` 항목과 다른 시계의 `through`, 워터마크만), `let` 셋(증거, `[null,ns]` 증거, 증거 없음), 자원 여섯(`start`, `stop`, `attach`, `not_started`, `failed`, 엔진의 `stop`). 그 뒤의 셋은 꾸러미 S2-C3의 수정 회차가 더했다(19절): 호스트가 넘기지 않은 워터마크(`through_raw`, 이 판이 모르는 시계 글 `monotonic`)만 든 사건 줄(`n` 54), 가드가 거부한 사전 조건 읽기의 원인 `read_refused`를 든 거부된 동작(`n` 55), 진단 데이터 셋을 든 `refused` 줄(`n` 56: 목록의 프로필 `ecu_c`에서 찾은 `limit-exceeded`의 `exceeded`와 `profile`, `safe-order-unknown`의 `profile`과 `safe_order`, `role-conflict`의 `file`. 4.2절, 19.2절).
 
 - 줄마다 홀로 선다: 기록이 아니고 `n`은 자리(0부터), 다이제스트는 16진 한 자리를 64번 되풀이한 가짜다. 줄은 제품 단위 표로 읽는다: 머리 줄의 `units`는 다른 줄의 표가 아니다. 그래서 `rpm`의 양은 `UnknownUnit`이다(4.5절).
 - `raw` 항목의 글은 `42`다: 멤버가 없는 JSON 글이라 Rust 글자에 전송 필드 이름이 서지 않는다(설계 11장 규칙 5).
@@ -823,7 +826,7 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 | 9 | 사건 관찰자의 `samples`는 판정 구간 안에서 거르개를 지난 알아들은 항목의 수다: 조건에 맞지 않아도 센다(`stream_faults`의 둘째 step: 1). `Raw` 항목은 세지 않는다 | 4.2절: "판정 구간 안에서 거르개를 지난 항목의 수" |
 | 10 | 결과의 범위(`ScopeResult`): `lines`는 그 범위가 가장 안쪽인 판정 줄(6.5절의 규칙 7)이다. 판정은 자식과 그 줄의 판정, 그 범위에서 `done`으로 끝나지 않은 동작과 읽기의 `Error`, `leave` `port_lost`의 `Error` 가운데 가장 무거운 것이다. 무게 있는 후보가 없으면 그 범위의 첫 미평가 줄의 판정이고(`suite`의 step `Glitch`), 그것도 없으면 판정 없음이다(판정 줄이 없는 step과 `call`). 이 읽기는 꾸러미 S2-C 결정 39절의 7(`fix.md`의 C14)이 받아들여 어느 층에서나 같은 규칙이 되었다(6.3절의 규칙 5). `TestResult::lines`는 깊이와 상관없이 그 테스트의 모든 판정 줄이다. `call` 아래 창의 판정 줄은 `call` 줄이 선 범위의 것이다(`hbs_plan.md` 3.2절) | 6.5절의 규칙 1: "범위의 판정은 자식 가운데 가장 무거운 것". 설계 6.7절. 무게 없는 줄만 가진 범위는 말하지 않았다 |
 | 11 | `stream_faults`의 재생 상대는 열기에서 실제 시뮬레이터와 같은 그룹, 정격, 채널을 알린다: 넷째 step의 `main.trip`(그룹 `protection`) 구독은 가드가 아니라 상대가 거절한다 | 16.3절은 "`device.subscribe`가 오류로 답한다"만 적었다 |
-| 12 | 신원 읽기의 인자는 프로필 `[identify]`의 조건이 쓴 인자에, 그 읽기의 타입이 선언한 기본값을 더한 것이다(`s2_flash`의 `probe.read32`: 조건이 쓴 `addr`와 기본값 `mask` = `0xFFFFFFFF`, `n` 9). 인자의 차례는 계획의 결합과 같다: 조건이 쓴 인자, 그 뒤에 쓰지 않은 매개변수의 기본값을 선언 차례로(`hbs_plan.md` 3.4절). 수정 회차가 이 행을 적었다(검토의 F35) | 꾸러미 S2-C 결정 23절의 7: 타입이 선언한 기본값은 호출 앞에서 채우고 세계는 채우지 않는다. `hbs_sim.md` 13.14절의 3: `read32`의 쌍둥이 항목이 `{mask}`를 쓰므로 `mask`가 없는 읽기는 세계가 `Rejected`로 답한다. 그래서 기본값 없이 읽으면 이 실행은 신원 확인 불가(`read_rejected`)가 되어 `load`가 나가지 않는다. 결합이 채운 기본값은 계획에 서지만(`PlanValue::Default`) `[identify]`의 조건은 계획이 아니라 `Engine::new`가 묶는다(`hbs_engine.md` 16.11절의 "조건의 묶음"). 그 묶음이 기본값을 채운다는 글은 계약 29d에 아직 없다(주도 세션에 요청, 19절) |
+| 12 | 신원 읽기의 인자는 프로필 `[identify]`의 조건이 쓴 인자에, 그 읽기의 타입이 선언한 기본값을 더한 것이다(`s2_flash`의 `probe.read32`: 조건이 쓴 `addr`와 기본값 `mask` = `0xFFFFFFFF`, `n` 9). 인자의 차례는 계획의 결합과 같다: 조건이 쓴 인자, 그 뒤에 쓰지 않은 매개변수의 기본값을 선언 차례로(`hbs_plan.md` 3.4절). 수정 회차가 이 행을 적었다(검토의 F35) | 꾸러미 S2-C 결정 23절의 7: 타입이 선언한 기본값은 호출 앞에서 채우고 세계는 채우지 않는다. `hbs_sim.md` 13.14절의 3: `read32`의 쌍둥이 항목이 `{mask}`를 쓰므로 `mask`가 없는 읽기는 세계가 `Rejected`로 답한다. 그래서 기본값 없이 읽으면 이 실행은 신원 확인 불가(`read_rejected`)가 되어 `load`가 나가지 않는다. 결합이 채운 기본값은 계획에 서지만(`PlanValue::Default`) `[identify]`의 조건은 계획이 아니라 `Engine::new`가 묶는다. 그 묶음이 같은 규칙으로 기본값을 채운다는 글은 `hbs_engine.md` 16.11절의 "조건의 묶음"에 있다(수정 회차의 행 r3이 더했다) |
 
 **fixture와 시험.** `hbs_record::fixtures`(`src/fixtures/records_b.rs`, `results_b.rs`, 도움 함수 `build_b.rs`): 기록마다 `TEXT_RUN_<ID>`, `events_<id>()`, `result_<id>()`, `exit_<id>()`, `run_input_digest_<id>()`. 그리고 `TEXT_TRACE_S3_CYCLE`과 `trace_s3_cycle()`(첨부), `TEXT_RAW_ITEMS_STREAM_FAULTS`(셋째 step의 알아듣지 못한 항목 셋의 원문, 첫 줄 `hbs-lines 1 raw item`. 전송 멤버 이름을 담으므로 Rust 글자가 아니라 데이터 파일이다, 설계 11장 규칙 5), 이 크레이트가 의존하지 않는 `hbs_files`의 값 둘(`digest_pack_acme_relay8()`, `digest_image_ecu_a()`). 첫 실행의 `demo_fan_limit`과 변형 줄 fixture는 `src/fixtures/stage2.rs`에 있다.
 
@@ -946,9 +949,10 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 ### 19.1 표면, 기준, 글
 
 - **가드가 거부한 읽기의 원인**(검토의 F8). `PreconditionCause`와 `IdentityCause`에 `ReadRefused`(`read_refused`)를 더했다. 동작의 사전 조건 읽기나 신원 읽기를 가드가 거부하면(능력 그룹, 읽기 인자의 한계, `hbs_engine.md` 16.11절의 "읽기의 거부") 그 동작은 `precondition_unverified`나 `identity_unverified`로 거부되고 원인은 `read_refused`다. 앞의 원인은 모두 장비, 어댑터, 링크, 값의 것이라(`read_rejected`는 장비나 어댑터의 거부) 누가 거부했는지를 틀리게 말했다. 무엇을 거부했는지는 그 앞의 `read` 줄(결과 `refused`)이 지닌다. 엔진 쪽의 글은 `hbs_engine.md` 6.2절의 표와 16.11절이다. 두 표는 닫힌 표이고 `#[non_exhaustive]`가 아니며, 다른 크레이트가 갈래마다 `match`하지 않으므로 하류의 맞춤은 없다.
-- **호스트가 넘기지 않은 워터마크**(`fix.md`의 C10, B16 "recorded and not used"). `StreamEvent::through`가 `Option<LineThrough>`다. `Understood { ns, clock }`은 앞의 `(Nanos, ClockName)`이고 줄의 `through`다(바이트 그대로). `Raw { ns, clock }`은 호스트가 엔진에 워터마크로 넘기지 않은 것(`hbs_cli.md` 21.3절의 5: 이 판이 모르는 시계 철자, 메시지 수준의 모르는 멤버)이고 줄의 `through_raw` [ns, 글]이다(4.2절). 모르는 시계는 라벨이 될 수 없으므로(4.3절) 그 글을 그대로 지닌다. 하류에서 바뀐 곳은 없다: `hbs_wire`의 시험이 짓는 사건 줄은 `through: None`이다. 그 줄을 쓰는 본문은 S2-N16b, 바이트는 S2-N12다(19.2절).
+- **호스트가 넘기지 않은 워터마크**(`fix.md`의 C10, B16 "recorded and not used"). `StreamEvent::through`가 `Option<LineThrough>`다. `Understood { ns, clock }`은 앞의 `(Nanos, ClockName)`이고 줄의 `through`다(바이트 그대로). `Raw { ns, clock }`은 호스트가 엔진에 워터마크로 넘기지 않은 것(`hbs_cli.md` 21.3절의 5: 이 판이 모르는 시계 철자, 메시지 수준의 모르는 멤버)이고 줄의 `through_raw` [ns, 글]이다(4.2절). 모르는 시계는 라벨이 될 수 없으므로(4.3절) 그 글을 그대로 지닌다. 하류에서 바뀐 곳은 없다: `hbs_wire`의 시험이 짓는 사건 줄은 `through: None`이다. 엔진이 그것을 받는 자리는 행 r3이 더했다(19.2절). 그 줄을 쓰는 본문은 S2-N16b와 S2-N14, 바이트는 S2-N12다.
+- **`refused` 줄의 진단 데이터**(`fix.md`의 C3, 결정 39절의 2, 행 r3). `RefusedDiagnostic::about: Option<RefusedAbout>`(19.2절). 하류에서 맞춘 곳: `hbs_wire`의 기록 읽기(`about: None`, 세 멤버는 모르는 멤버로 알린다)와 쓰기(`Some`이면 `Unencodable`, 8절), `hbs_cli`의 `refused` 줄(`src/run.rs`의 `refused`가 데이터마다 채운다, `hbs_cli.md` 6.1절의 8), 이 크레이트의 fixture 빌더 넷과 그 시험. G 차선 크레이트는 이 타입을 쓰지 않는다.
 - **기준 기록 둘의 바이트와 타입 있는 꼴.** `suite.run.jsonl`의 `n` 27(23행 `never`)에 `notes` [`stimulus_unconfirmed`](`fix.md`의 C1, 16.2절). `stream_faults.run.jsonl`의 `n` 34(다섯째 step의 `expect`)에 `through` 3 000 000 000(검토의 F36, 16.5절의 읽기 4). 두 기록의 줄 수, 판정, 결과 fixture, 종료 코드는 그대로다. 실행 입력 다이제스트(`runs.txt`)는 테스트 파일, 프로필, 모델, 레지스트리의 것이라 그대로이고, 기록 파일 자신의 다이제스트를 인용하는 곳은 없다.
-- **변형 줄 둘.** `fixtures/s2/runs/variants.lines`의 `n` 54(`through_raw`)와 `n` 55(`read_refused`), 그리고 `line_variants_b()`의 같은 자리(16.5절).
+- **변형 줄 셋.** `fixtures/s2/runs/variants.lines`의 `n` 54(`through_raw`), `n` 55(`read_refused`), `n` 56(진단 데이터 셋, 행 r3), 그리고 `line_variants_b()`의 같은 자리(16.5절).
 - **글.** 4.5절의 쓰기(F19: 빈 기호), 14절의 29와 38, 17절(F20: `MAX_SCOPE_DEPTH`의 이유 하나), 18.1절의 `region`(F32), 4.2절의 `subscribe`, `event`, `resource`의 `reading`(F33, `hbs_engine.md` 16.1절에 맞춤), `src/fixtures/stage2.rs`의 모듈 주석(F34), 16.5절의 읽기 12(F35), 16.3절의 셋째 step의 한계(F37), 16.3절의 일곱째 step(F38), 6.3절의 규칙 5(C14), 18.5절의 1(C16), 16.4절의 2(C17).
 - **F39.** 16.6절의 `run a_<id>` 줄임 아홉과 `types board_a`, 16.5절의 값 여덟과 `s3_cycle`·`demo_fan_limit`의 해시한 글은 `fixtures/s2/digests/runs.txt`와 같다. 꾸러미 S2-C3m의 `b809c98`이 다이제스트를 다시 내며 맞췄고, 이 회차는 줄마다 다시 견주었다.
 
@@ -957,21 +961,26 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 - `tests/record_answers/`의 `a_read_the_guard_refused_is_a_cause_of_its_own`(사전 조건 원인 여덟이 저마다 한 철자이고 `read_refused`가 두 표에서 같다)과 `the_tables_row_j0_added_are_closed`의 신원 원인 아홉. 잡는 변이: 빠지거나 틀린 `read_refused` 행, 다른 원인과 겹친 철자.
 - `tests/stage_two_runs/`의 `the_notes_of_a_verdict_line_are_in_both_forms`(줄의 바이트가 지닌 `stimulus_unconfirmed`의 수가 타입 있는 꼴의 주석 수와 같고, 주석이 있는 줄은 `suite` 27, `stream_faults` 41, `demo_fan` 19다). 잡는 변이: 한 꼴에만 있는 주석, 다른 줄의 주석.
 - `tests/stage_two_runs/`의 `every_armed_event_observer_carries_the_watermark_of_its_stream`(장벽이 무장한 사건 관찰자의 판정 줄은 `done`이든 아니든 `through`가 있다, 열넷). 잡는 변이: 거부된 장벽의 줄에서 빠진 `through`.
-- `tests/stage_two_records/`의 변형 줄 시험: 줄 수 56, `through_raw`의 시계 글이 어느 라벨의 철자도 아니고, `read_refused`의 원인이 든다.
-- `hbs_engine/tests/steps/stage_two.rs`의 `the_stage_two_records_name_places_of_their_plans`는 주석이 있는 판정 줄의 계획 자리가 미확인인지 본다(`plan_suite()`의 23행 `stimulus_unconfirmed`. 그 시험은 바뀌지 않았다). 한쪽만 본다: 미확인 자리의 통과한 판정 줄에서 주석이 빠진 것은 그 시험이 잡지 않고, 위의 `the_notes_of_a_verdict_line_are_in_both_forms`(손으로 적은 줄 목록)가 잡는다.
+- `tests/stage_two_records/`의 변형 줄 시험: 줄 수 57, `through_raw`의 시계 글이 어느 라벨의 철자도 아니고, `read_refused`의 원인과 진단 데이터 셋(목록의 프로필의 한계, `safe_order`, `file`)이 든다. 잡는 변이: 빠진 변형 줄, 다른 갈래로 바뀐 데이터.
+- `hbs_engine/tests/steps/stage_two.rs`의 `the_stage_two_records_name_places_of_their_plans`는 두 쪽을 본다(행 r3이 둘째 쪽을 더했다): 주석이 있는 판정 줄의 계획 자리가 미확인이고(`plan_suite()`의 23행 `stimulus_unconfirmed`), 미확인 자리에서 통과한 `never`(와 감시의 부재)의 판정 줄은 주석을 지닌다(`hbs_engine.md` 16.4절의 E7). 잡는 변이: 다른 줄의 주석, `events_suite()`의 `n` 27에서 빠진 주석. 손으로 적은 줄 목록인 위의 `the_notes_of_a_verdict_line_are_in_both_forms`는 두 꼴이 같은 줄에 주석을 지니는지 본다.
+- `hbs_wire/tests/record_answers/`의 `the_data_of_a_refusing_diagnostic_is_s2_n12s`(행 r3): 데이터를 지닌 진단은 세 갈래 모두 쓰이지 않고(`Unencodable`), 세 멤버를 붙인 `refused` 줄은 앞과 같은 값으로 읽히며 멤버마다 모르는 멤버의 경로가 하나다. 잡는 변이: 데이터를 바이트에서 빠뜨리고 쓰는 쓰기, 멤버를 알리지 않고 먹는 읽기.
+- `hbs_cli`의 `run::tests::a_refused_line_keeps_the_data_of_its_diagnostic`(행 r3): 데이터의 갈래마다 `exceeded`와 `about`. 잡는 변이: 빠진 프로필이나 이름이나 파일, 바뀐 두 이름, 지어낸 `about`.
 
-### 19.2 정했으나 이 회차의 타입에 없는 것
+### 19.2 `refused`의 진단 데이터와 넘기지 않은 워터마크
 
-- **`refused` 줄의 진단 데이터**(`fix.md`의 C3, 결정 39절의 2). 진단의 데이터(`hbs_schema::DiagnosticData`, 계약 25)를 거부의 항목이 지닌다. 꼴은 이렇다: 항목의 `exceeded`?(지금 그대로) 뒤에 `profile`?, `safe_order`?, `file`?.
+이 둘은 수정 회차의 앞 행(기록 단위)이 꼴을 정했고, 마지막 행 r3이 타입과 하류를 한 커밋에서 더했다(공개 구조체의 필드는 `hbs_wire`와 `hbs_cli`의 리터럴과 함께 더해야 컴파일된다).
+
+- **`refused` 줄의 진단 데이터**(`fix.md`의 C3, 결정 39절의 2). 진단의 데이터(`hbs_schema::DiagnosticData`, 계약 25)를 거부의 항목이 지닌다. 꼴은 이렇다: 항목의 `exceeded`?(지금 그대로) 뒤에 `profile`?, `safe_order`?, `file`?(4.2절의 "계약 29c가 넓힌 줄").
   - `Limit(note)`: `exceeded`(지금 그대로).
   - `Profile { profile, limit }`: `profile`(그 프로필의 이름), 그리고 `limit`이 있으면 `exceeded`(그 한계 노트).
   - `SafeOrder { profile, role }`: `profile`과 `safe_order`(차례가 든, 프로필에 없는 이름이나 차례가 빠뜨린 역할. 계획 글이 쓰는 낱말과 같다, `hbs_plan.md` 5절).
   - `File { input }`: `file`(그 파일의 다이제스트 글, `in`과 같은 꼴).
   - `None`: 넷 다 없다.
-  - 타입: `RefusedDiagnostic`에 `about: Option<RefusedAbout>`, `pub enum RefusedAbout { Profile(Name), SafeOrder { profile: Name, name: Name }, File(Digest) }`(`#[non_exhaustive]`가 아니다). `exceeded`는 그대로 한계 노트이고 `Limit`과 `Profile`의 `limit`에서 온다.
-  - 결정의 글은 `Profile` 데이터만 들지만 이 꼴은 `SafeOrder`와 `File`도 싣는다: 같은 회차의 C5와 C2가 `safe-order-unknown`(오류)과 `role-conflict`(오류)에 그 데이터를 주었고, 그 진단이 거부한 실행의 기록에서 모르는 이름과 앞 파일이 빠지면 정직성 규칙 2를 어긴다(검토의 계약의 문제 3이 든 예가 `safe-order-unknown`이다).
-  - 이 회차가 필드를 더하지 않은 까닭: 공개 구조체에 필드를 더하면 `hbs_wire`의 기록 읽기(`src/line_read.rs`의 `RefusedDiagnostic` 리터럴)와 시험(`tests/generated`), `hbs_cli`의 `refused` 줄(`src/run.rs`)이 컴파일되지 않는다. 그 경로는 같은 회차의 다른 단위의 것이다. 그래서 타입(이 크레이트), 읽기(S2-N12까지는 새 멤버를 모르는 멤버로 알린다)와 쓰기(무엇을 담으면 `Unencodable`), 호스트가 채우는 것이 한 행에서 들어야 한다. 그때까지 거부된 실행의 기록은 앞처럼 한계 노트만 지닌다(10절).
-- **넘기지 않은 워터마크를 엔진에 주는 자리**(C10). 기록 줄은 엔진이 쓴다(3절). 그래서 호스트가 `LineThrough::Raw`를 엔진에 넘겨야 기록에 남는다: 엔진의 입력 `StreamBatch::through`(지금 `Option<(Nanos, ClockName)>`, `hbs_engine.md` 16.1절)가 그것을 지니는 자리(예: `Option<hbs_record::LineThrough>`, 엔진은 `Raw`를 워터마크로 쓰지 않는다, B16)와 `hbs_cli.md` 21.3절의 5("`through`는 넘기지 않는다")는 계약 29d와 29f의 글이다. 이 회차는 고치지 않았다.
+  - 타입: `RefusedDiagnostic`에 `about: Option<RefusedAbout>`, `pub enum RefusedAbout { Profile(Name), SafeOrder { profile: Name, name: Name }, File(Digest) }`(`#[non_exhaustive]`가 아니다, 2절). `exceeded`는 그대로 한계 노트이고 `Limit`과 `Profile`의 `limit`에서 온다.
+  - 결정의 글은 `Profile` 데이터만 들지만 이 꼴은 `SafeOrder`와 `File`도 싣는다: 같은 회차의 C5와 C2가 `safe-order-unknown`(오류)과 `role-conflict`(오류)에 그 데이터를 주었고, 그 진단이 거부한 실행의 기록에서 모르는 이름과 앞 파일이 빠지면 정직성 규칙 2를 어긴다(검토의 계약의 문제 3이 든 예가 `safe-order-unknown`이다). 주도 세션이 확인한다(19.3절의 9).
+  - 채우는 쪽: 호스트(`hbs_cli`의 `refused`, `hbs_cli.md` 6.1절의 8)가 진단마다 데이터를 옮긴다.
+  - 바이트: 세 멤버를 쓰고 읽는 본문은 S2-N12다. 그 전까지 쓰기는 `about`이 `Some`인 항목을 든 줄을 `Unencodable`로 거절하고(`hbs_wire.md` 8절), 읽기는 세 멤버를 모르는 멤버로 알리고 `about`을 `None`으로 둔다. 그래서 이 판에서 그런 진단으로 거부된 실행은 기록을 덧붙이지 못하고 그 저장소 오류로 멈춘다(`hbs_cli.md` 6.1절의 8). 그 데이터를 뺀 줄을 쓰지 않는다. 1단계의 꼴로 쓴 입력에서는 그런 진단이 없다: 그 데이터를 내는 꼴(`duts` 줄, `$dut`, `call dut.`, 프로필의 `safe_order`, 시험 파일 둘)은 모두 2단계의 것이다. 기준은 변형 줄 `n` 56이다.
+- **넘기지 않은 워터마크를 엔진에 주는 자리**(C10). 기록 줄은 엔진이 쓴다(3절). 그래서 호스트가 `LineThrough::Raw`를 엔진에 넘겨야 기록에 남는다. 엔진의 입력 `StreamBatch::through`는 `Option<LineThrough>`다(`hbs_engine.md` 16.1절, 16.24절의 6): `Understood`는 호스트가 읽은 워터마크(그 시계가 무엇이든, B15)이고 엔진은 실행 시계의 것만 센다(B16). `Raw`는 호스트가 워터마크로 넘기지 않은 것이고 엔진은 세지 않고 그 `event` 줄의 `through_raw`로 쓴다. 호스트 쪽 글은 `hbs_cli.md` 21.3절의 5다. 이 단계의 엔진은 `Input::Stream`을 받지 않으므로(`hbs_engine.md` 16.2절의 6) 이 자리는 데이터뿐이고, 그 본문은 S2-N14(엔진)와 S2-N16b(호스트)다.
 
 ### 19.3 정한 것
 
@@ -985,13 +994,14 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 | 4 | `outside_region`의 `first`, `last`는 4.5절의 주소 값이다 | 검토의 F32: 한 줄 안에서 같은 주소가 `args`와 `region`에 다른 철자로 섰다. 바이트는 S2-N12다 |
 | 5 | `subscribe`와 `resource`의 `reading`은 그 구독이 받는 사건 읽기나 `start`의 스트림의 이름이고, 스트림의 항목은 그 스트림이 `records`하는 읽기에 대 읽는다 | 검토의 F33. `hbs_engine.md` 16.1절(앞 단위가 고쳤다), 16.14절, `hbs_sim.md` H35·H41. `s3_cycle`의 `bus.log`가 그 기준이다 |
 | 6 | 장벽만 `done`이 아닌 관찰자의 판정 줄은 그 스트림의 워터마크(`through`)를 지닌다. 구독이 `done`이 아니면 없다 | 검토의 F36. `hbs_engine.md` 16.13절의 "알면 `through`", B16 (c) |
-| 7 | 신원 읽기의 인자는 조건이 쓴 인자와 타입이 선언한 기본값이다(16.5절의 읽기 12) | 검토의 F35. 결정 23절의 7, `hbs_sim.md` 13.14절의 3. 계약 29d의 글은 19.4절의 요청 |
+| 7 | 신원 읽기의 인자는 조건이 쓴 인자와 타입이 선언한 기본값이다(16.5절의 읽기 12) | 검토의 F35. 결정 23절의 7, `hbs_sim.md` 13.14절의 3. 계약 29d의 글은 `hbs_engine.md` 16.11절의 "조건의 묶음"(행 r3) |
 | 8 | 무게 있는 후보가 없고 미평가 줄이 있는 범위는 어느 층에서나 첫 미평가 줄의 판정이다. 판정 없음은 판정 줄이 없는 범위다. 이 판의 `fold`와 1단계 시험 둘은 앞의 답이고 S2-N11의 넘김이다(6.3절) | `fix.md`의 C14, 결정 39절의 7 |
-| 9 | `refused` 줄의 진단 데이터의 꼴(19.2절) | `fix.md`의 C3, 결정 39절의 2 |
+| 9 | `refused` 줄의 진단 데이터의 꼴(19.2절): `Profile`, `SafeOrder`, `File`의 셋을 싣는다. 이 판의 쓰기는 그것을 지닌 줄을 거절하고 호스트는 그 저장소 오류로 멈춘다 | `fix.md`의 C3, 결정 39절의 2(`Profile`만 들었다). 셋으로 넓힌 까닭은 19.2절 |
+| 10 | 엔진은 넘기지 않은 워터마크를 `StreamBatch::through`의 `LineThrough::Raw`로 받는다. 기록의 꼴과 한 타입이다 | `fix.md`의 C10: "버리는 워터마크는 기록에 남는다". 기록 줄은 엔진이 쓰므로 엔진의 입력에 그 자리가 있어야 한다(19.2절, `hbs_engine.md` 16.24절의 6) |
 
 ### 19.4 정하지 않은 것과 다른 계약에 필요한 것
 
 1. 판정 줄이 있으나 모두 `skipped`나 `no_verdict`인 범위(미평가 줄이 없다)의 판정(6.3절). C14는 미평가 줄이 있는 범위와 판정 줄이 없는 범위만 정했다.
-2. `hbs_engine.md` 16.11절의 "조건의 묶음"에 "그 읽기의 타입이 선언한 기본값을 조건이 쓰지 않은 매개변수에 선언 차례로 채운다"(16.5절의 읽기 12)가 서야 한다. 그 문장은 계약 29d의 것이다.
-3. `through_raw`와 19.2절의 멤버가 `hbs_wire.md`의 기록 줄 표와 대화록과 기록의 대응표(20절)에 서야 한다. `through_raw`가 `tools/policy/wire-fields.txt`의 이름인지(묶음 B와 기록 B부의 "distinctive names")는 그 파일의 주인이 정한다.
+2. (닫힘) `hbs_engine.md` 16.11절의 "조건의 묶음"이 기본값을 채우는 규칙을 적는다(행 r3, 16.5절의 읽기 12).
+3. `through_raw`와 19.2절의 멤버는 `hbs_wire.md`의 8절(쓰지 않는 멤버의 목록)과 20.4절(대화록과 기록의 대응)에 섰다(행 r3). 새 기록 키 `through_raw`, `profile`, `safe_order`, `file`이 `tools/policy/wire-fields.txt`나 `wire-keys.txt`의 이름인지(묶음 B와 기록 B부의 "distinctive names")는 그 파일의 주인이 정한다(주도 세션에 요청).
 4. 메시지 수준의 모르는 멤버 자신(이름과 값)은 기록에 남지 않는다: `event` 줄은 항목의 원문과 워터마크만 지닌다. 정직성 규칙 2에 비추어 그것을 남길지는 C10이 말하지 않았다.

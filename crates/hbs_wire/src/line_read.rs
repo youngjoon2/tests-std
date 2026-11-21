@@ -356,6 +356,9 @@ impl Reader<'_> {
                 layer,
                 kind,
                 exceeded,
+                // The data members (`profile`, `safe_order`, `file`, `hbs_record.md` 19.2)
+                // are S2-N12's to read; until then they are unknown members, reported by path.
+                about: None,
             })
         })?;
         Ok(Refused {

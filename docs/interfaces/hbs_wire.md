@@ -238,7 +238,7 @@ pub mod record {
 - **배제된 멤버.** 결과나 오류가 배제하는 멤버가 있는 줄은 읽을 때 그 멤버의 `WrongType`이다: `effect_refused`가 아닌 거부의 `detail`, 발행된 동작(`Issued`)의 `error`·`refusal`·`precondition`, 그 멤버를 갖지 않는 오류의 `refusal`과 `precondition`, `effect_refused`의 `detail.text`, `done`이 아닌 `read`의 `values`. 거부 항목 안에서 다른 규칙의 멤버는 위 "거부 항목"대로 `unknown_fields`다.
 - **멤버 순서.** 읽을 때는 멤버의 순서를 보지 않는다. 쓸 때의 순서는 고정이다.
 - **쓰지 않는 것.** `encode_line`이 `Unencodable`로 거절하는 것은 다시 읽으면 같은 값이 되지 않는 값이다: 시각과 시계의 어긋남, `done`이 아닌 읽기의 값, 거부된 동작의 `detail`, `Int`·`Bool`·`Text` 값, 항목이 없는 `limit_refused`와 `limit_unbound`, 빈 `detail.text`, 이름이 같은 인자나 값 둘, 단위가 받은 단위 표의 그 기호의 단위가 아닌 양(읽을 때 같은 표로 읽기 때문이다). S2-N12 전까지는 `as`가 붙는 값과 `UnknownUnit`도 쓰지 않는다(18절). S2-N12 뒤에도 다시 읽으면 같은 `UnknownUnit`이 되지 않는 둘은 `Unencodable`이다(8.1절): 빈 기호(다시 읽으면 `WrongType { field: "unit" }`)와 쓰는 표가 가진 기호(다시 읽으면 `Known`). 본문의 `encode`도 같은 뜻으로 거절한다: 이 판이 아는 철자를 `Known::Unrecognized`로 든 값, 이름이 같은 인자나 값 둘, 객체가 아닌 `identity`(3절).
-- **계약 29c의 타입(S2-C2 행 d3).** `hbs_record`가 넓힌 철자 표(`InputKind`, `ScopeKind`, `Flow`, `ReadCause`, `Mode`, `hbs_record.md` 4.3절)는 그 표로 쓰고 읽는다. 단계 경로는 `ScopeSeg`의 일곱 마디를 모두 쓰고 읽는다(`hbs_record.md` 4.1절, S2-C 결정 11절과 12절의 1). 계약 29c의 새 줄 종류와, 무엇을 담은 새 멤버(머리의 `packs`, `units`, `selection`, `images`, 제목이 없거나 `iter`가 있는 `enter`, `leave`의 `reason`, 엔진이 푼 동작, 읽기의 `args`, `late`가 없거나 맞은 `wait`, 판정의 `hold`, `through`, `notes`)는 `Unencodable`이다: 담은 것을 바이트에서 빠뜨리지 않는다. 읽을 때 그런 멤버는 모르는 멤버이고, 새 줄 종류는 `k`의 `WrongType`이다. 그 줄과 멤버, `as`가 붙은 값의 본문은 S2-N12다(`hbs_record.md` 4.2절 끝, 4.5절).
+- **계약 29c의 타입(S2-C2 행 d3).** `hbs_record`가 넓힌 철자 표(`InputKind`, `ScopeKind`, `Flow`, `ReadCause`, `Mode`, `hbs_record.md` 4.3절)는 그 표로 쓰고 읽는다. 단계 경로는 `ScopeSeg`의 일곱 마디를 모두 쓰고 읽는다(`hbs_record.md` 4.1절, S2-C 결정 11절과 12절의 1). 계약 29c의 새 줄 종류와, 무엇을 담은 새 멤버(머리의 `packs`, `units`, `selection`, `images`, 제목이 없거나 `iter`가 있는 `enter`, `leave`의 `reason`, 엔진이 푼 동작, 읽기의 `args`, `late`가 없거나 맞은 `wait`, 판정의 `hold`, `through`, `notes`, `refused` 진단의 데이터 `profile`·`safe_order`·`file`(`RefusedDiagnostic::about`, 19.1절))는 `Unencodable`이다: 담은 것을 바이트에서 빠뜨리지 않는다. 읽을 때 그런 멤버는 모르는 멤버이고, 새 줄 종류는 `k`의 `WrongType`이다. 그 줄과 멤버, `as`가 붙은 값의 본문은 S2-N12다(`hbs_record.md` 4.2절 끝, 4.5절).
 - **같은 바이트.** `encode_line(decode_line(줄).value) == 줄`이 기준 기록과 `variants.lines`의 모든 줄에서 성립한다. 기록 줄에 모르는 멤버가 있으면 `unknown_fields`에 적는다(5절). 기록을 읽는 쪽(`hbs_run_store`)이 그것을 받지 않는다.
 - **머리 가림** `mask_header(line)`: `k`가 `header`인 줄에서 `MASKED_HEADER_FIELDS`의 네 자리(`tool.version`, `run`, `started_utc`, 모든 `inputs[].path`)의 값을 글 `"*"`로 바꾸고 다른 바이트는 그대로 둔다. 정한 자리의 값이 문자열이 아니어도 바꾼다. 다른 줄은 그대로 돌려준다. JSON 객체가 아닌 줄은 `NotObject`다. 같은 키가 둘인 줄은 `DuplicateKey`다: 어긋남 없이 읽을 수 없는 줄은 가리지도 그대로 돌려주지도 않는다(그대로 돌려주면 가릴 머리 멤버가 가려지지 않은 채 남을 수 있다). 그 밖의 무엇도 가리지 않는다(TS-15, 계획 5장 규칙 7).
 
@@ -550,6 +550,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 - **라벨 둘(진짜).** `read`의 `cause` `identity`와 `fault`의 `kind` `identity_mismatch`는 `hbs_record`의 닫힌 표로 지금 쓰고 읽는다(15절의 "넓힌 라벨"과 같은 길).
 - **아직 쓰지 않는 것(S2-N12).** `encode_line`은 거부된 읽기(`outcome` `refused`), `refused` 줄의 `refusals`, `safe_plan` 줄의 `nothing`, 둘째 묶음의 거부(`group_not_offered`, `outside_region`, `image_unavailable`, `identity_mismatch`, `identity_unverified`)를 `Unencodable`로 거절한다: 담은 것을 바이트에서 빠뜨리지 않는다. `decode_line`은 `refusals`와 `nothing`을 모르는 멤버로 알리고, `read`의 `outcome` `refused`는 `WrongType { field: "outcome" }`, 둘째 묶음의 `error` 철자는 `WrongType { field: "error" }`다(1단계의 답).
+- **`refused` 진단의 데이터(꾸러미 S2-C3 수정 회차의 행 r3, `fix.md`의 C3).** 진단 항목의 `exceeded` 뒤의 `profile`?, `safe_order`?, `file`?(`hbs_record.md` 4.2절, 19.2절)도 같다: `encode_line`은 `about`이 `Some`인 항목을 든 줄을 `Unencodable`로 거절하고, `decode_line`은 세 멤버를 모르는 멤버로 경로와 함께 알리며 `about`을 `None`으로 둔다. 세 멤버가 없는 줄의 바이트는 그대로다.
 - 읽기 줄의 결과가 `hbs_record::ActionOutcome`이 되어(W-3) `src/line_read.rs`는 읽은 결과를 `ActionOutcome::Issued`로 싸고, `src/line_write.rs`는 거부된 읽기를 위처럼 거절한다.
 
 ### 19.2 시뮬레이터의 단위 입력 (계약 29e, 결정 34절의 6)
@@ -559,11 +560,11 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 ### 19.3 시험
 
-`tests/record_answers/`: 두 라벨이 바이트에서 읽히고 같은 바이트로 쓰인다, 거부된 읽기는 읽히지 않고 쓰이지 않는다, 행 j0의 멤버는 쓰기가 거절한다, `units` 입력의 두 함수는 골격이고 `pack_unit_table`은 같은 선언을 든 머리의 `unit_table`과 같다.
+`tests/record_answers/`: 두 라벨이 바이트에서 읽히고 같은 바이트로 쓰인다, 거부된 읽기는 읽히지 않고 쓰이지 않는다, 행 j0의 멤버는 쓰기가 거절한다, `refused` 진단의 데이터는 쓰기가 거절하고 읽기가 모르는 멤버로 알린다(행 r3), `units` 입력의 두 함수는 골격이고 `pack_unit_table`은 같은 선언을 든 머리의 `unit_table`과 같다.
 
 ### 19.4 S2-N12가 닫는 것
 
-- 19.1절의 멤버와 거부 철자를 쓰고 읽는 것(`hbs_record.md` 18.1절의 표), `encode_units`와 `decode_units`의 본문과 그 시험(머리의 `units` 멤버와 같은 바이트, 쓴 차례, 거절).
+- 19.1절의 멤버와 거부 철자를 쓰고 읽는 것(`hbs_record.md` 18.1절의 표, `refused` 진단의 데이터는 `hbs_record.md` 19.2절과 기록 `variants.lines`의 `n` 56), `encode_units`와 `decode_units`의 본문과 그 시험(머리의 `units` 멤버와 같은 바이트, 쓴 차례, 거절).
 
 ## 20. 계약 29의 기준 대화록 (꾸러미 S2-C3 행 j2)
 
@@ -627,7 +628,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 | 대화록 | 기록 |
 |---|---|
-| 받은 구독의 `device.event` | `event`: 그 구독의 스트림, `seq`, 항목(알아듣지 못한 항목은 그 JSON 글을 지닌 `raw`), `through`(`through_ns`와 `clock`) |
+| 받은 구독의 `device.event` | `event`: 그 구독의 스트림, `seq`, 항목(알아듣지 못한 항목은 그 JSON 글을 지닌 `raw`), `through`(`through_ns`와 `clock`). 호스트가 워터마크로 넘기지 않은 것(이 판이 모르는 `clock`, 메시지 수준의 모르는 멤버)은 `through_raw`(받은 `through_ns`와 `clock`의 글, `hbs_record.md` 4.2절, `hbs_cli.md` 21.3절의 5). 기준 대화록에는 그런 메시지가 없다 |
 | 받은 적 없는 구독의 `device.event` | `fault` `port_lost`, `{kind: subscription_unknown, text: <그 id>}`(B9) |
 | `device.safe_plan` | `safe_plan`: 역할, 판, 끝점을 뺀 항목 |
 | `values`가 `{}`인 `device.invoke` | `action`: `<역할>.<동작>`, 같은 `args`(`{}`이면 없다) |

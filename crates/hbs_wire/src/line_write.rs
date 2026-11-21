@@ -227,6 +227,9 @@ impl Writer<'_> {
                     if let Some(note) = &diagnostic.exceeded {
                         out.object("exceeded", |out| self.limit_note(out, note))?;
                     }
+                    if diagnostic.about.is_some() {
+                        return Err(not_written_yet("the data of a refusing diagnostic"));
+                    }
                     Ok(())
                 })
             })

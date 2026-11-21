@@ -100,6 +100,7 @@ fn diagnostic(
         layer,
         kind: kind.to_owned(),
         exceeded: None,
+        about: None,
     }
 }
 
