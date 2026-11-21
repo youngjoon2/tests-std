@@ -1,8 +1,9 @@
 //! How a session ends and what is not a request (`hbs_sim.md` sections 20, 23 and 24): the
 //! end of stdin, `shutdown`, lines that are not requests, notifications, responses, and a
-//! broken input. The requests are the lines of the reference transcripts, written on stdin at
-//! once (`run_bounded`) or one by one over `hbs_rpc` (notifications and responses, which only
-//! `hbs_rpc` writes).
+//! broken input. The requests are the lines of the re-issued sessions `a_pass` and `a_sim_faults`
+//! (on the stage-2 `supply.type.toml`, `hbs_wire.md` 21), written on stdin at once
+//! (`run_bounded`), or typed requests one by one over `hbs_rpc` (notifications and responses,
+//! which only `hbs_rpc` writes).
 //!
 //! Requests written at once wait in the host's receive queue, which holds
 //! `hbs_rpc::EVENT_CAPACITY` messages: a parent that writes more requests ahead of their
@@ -16,8 +17,8 @@ use hbs_testkit::run_bounded;
 use hbs_wire::device::{Body, DeviceOpened, Method};
 
 use crate::support::{
-    PROGRAM, Simulator, board_a, case_folder, exchanges, masked_lines, opening, program,
-    reply_lines, request_lines, result, store, supervised, transcript,
+    PROGRAM, Simulator, board_a, board_a_stage_two, case_folder, exchanges, masked_lines, opening,
+    program, reply_lines, request_lines, result, store, supervised, transcript,
 };
 
 /// Every request before the end of stdin is answered, in order, and the host exits with 0.
@@ -30,8 +31,8 @@ fn at_the_end_of_stdin_every_request_before_it_is_answered_and_the_code_is_0() {
         return;
     }
     let case = case_folder();
-    let args = store(&case.join("inputs"), &board_a());
-    let all = exchanges("pass", transcript("pass"));
+    let args = store(&case.join("inputs"), &board_a_stage_two());
+    let all = exchanges("a_pass", transcript("a_pass"));
     // The first requests of the session, up to what the receive queue holds; no shutdown.
     let before = &all[..EVENT_CAPACITY];
     assert!(
@@ -49,15 +50,16 @@ fn at_the_end_of_stdin_every_request_before_it_is_answered_and_the_code_is_0() {
 }
 
 /// After `shutdown` is answered the host exits with 0 and reads no later line. The slip: a
-/// host that answers a request after `shutdown`, or that does not end there.
+/// host that answers a request after `shutdown`, or that does not end there. The session is
+/// `a_sim_faults`.
 #[test]
 fn after_shutdown_is_answered_no_later_line_is_read_and_the_code_is_0() {
     if supervised("ends::after_shutdown_is_answered_no_later_line_is_read_and_the_code_is_0") {
         return;
     }
     let case = case_folder();
-    let args = store(&case.join("inputs"), &board_a());
-    let all = exchanges("sim_faults", transcript("sim_faults"));
+    let args = store(&case.join("inputs"), &board_a_stage_two());
+    let all = exchanges("a_sim_faults", transcript("a_sim_faults"));
     assert_eq!(
         Method::parse(&all[all.len() - 1].method),
         Some(Method::Shutdown)
@@ -89,8 +91,8 @@ fn a_line_that_is_not_a_message_gets_no_answer_and_serving_goes_on() {
         return;
     }
     let case = case_folder();
-    let args = store(&case.join("inputs"), &board_a());
-    let all = exchanges("pass", transcript("pass"));
+    let args = store(&case.join("inputs"), &board_a_stage_two());
+    let all = exchanges("a_pass", transcript("a_pass"));
     let mut stdin = b"not a message\n[1]\n\n".to_vec();
     stdin.extend_from_slice(&request_lines(&all[..1]));
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
@@ -108,8 +110,8 @@ fn a_broken_input_ends_serving_with_code_1_after_the_answers_before_it() {
         return;
     }
     let case = case_folder();
-    let args = store(&case.join("inputs"), &board_a());
-    let all = exchanges("pass", transcript("pass"));
+    let args = store(&case.join("inputs"), &board_a_stage_two());
+    let all = exchanges("a_pass", transcript("a_pass"));
     let mut stdin = request_lines(&all[..1]);
     stdin.extend(std::iter::repeat_n(b'a', hbs_rpc::MAX_LINE_BYTES + 1));
     stdin.push(b'\n');
@@ -173,8 +175,8 @@ fn a_received_text_with_line_breaks_stays_on_the_one_stderr_line_of_its_event() 
         return;
     }
     let case = case_folder();
-    let args = store(&case.join("inputs"), &board_a());
-    let all = exchanges("pass", transcript("pass"));
+    let args = store(&case.join("inputs"), &board_a_stage_two());
+    let all = exchanges("a_pass", transcript("a_pass"));
     // `hbs_rpc` writes no such line, so it goes on stdin as bytes.
     let mut stdin = b"not a\rmessage\n".to_vec();
     stdin.extend_from_slice(&request_lines(&all[..1]));

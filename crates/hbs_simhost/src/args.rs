@@ -1,11 +1,9 @@
-//! The argument vector (`hbs_sim.md` section 18): groups of four, `--input`, a kind, a digest
-//! and a path. The types come first (one or more), then exactly one DUT profile, then at most
-//! one simulation model. Anything else is a usage error.
-//!
-//! Contract 29e widens the DUT profile to its chain, one group per file, leaf first (section
-//! 18.1); S2-N15 takes it. Until then a second DUT profile stays a usage error, the answer a
-//! stage-1 test pins (plan W-2 (a)).
+//! The argument vector (`hbs_sim.md` sections 18 and 18.1): groups of four, `--input`, a kind, a
+//! digest and a path. The types come first (one or more), then at most one units input, then
+//! the files of the DUT profile chain (one or more, at most `PROFILE_CHAIN_MAX`, the leaf first),
+//! then at most one simulation model. Anything else is a usage error.
 
+use hbs_files::PROFILE_CHAIN_MAX;
 use hbs_schema::Digest;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -26,7 +24,14 @@ pub struct Input {
 pub struct Inputs {
     /// One or more type files.
     pub types: Vec<Input>,
-    pub dut: Input,
+    /// The run's pack unit declarations (section 18.1); absent when the selected packs
+    /// declare no unit.
+    pub units: Option<Input>,
+    /// The first file of the DUT profile chain: the leaf, the profile the user gave.
+    pub leaf: Input,
+    /// The other files of the chain, each the profile the one before it extends; with the
+    /// leaf at most [`PROFILE_CHAIN_MAX`] files.
+    pub extended: Vec<Input>,
     pub sim: Option<Input>,
 }
 
@@ -34,6 +39,7 @@ pub struct Inputs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Type,
+    Units,
     Dut,
     Sim,
 }
@@ -42,6 +48,7 @@ impl Kind {
     fn parse(text: &str) -> Option<Kind> {
         match text {
             "type" => Some(Kind::Type),
+            "units" => Some(Kind::Units),
             "dut" => Some(Kind::Dut),
             "sim" => Some(Kind::Sim),
             _ => None,
@@ -51,6 +58,7 @@ impl Kind {
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Type => "type",
+            Kind::Units => "units",
             Kind::Dut => "dut",
             Kind::Sim => "sim",
         }
@@ -69,13 +77,17 @@ pub enum UsageError {
     NotInputWord { position: usize },
     /// The group ends before this place: its kind, digest or path is missing.
     Missing { position: usize, place: Place },
-    /// The kind is not `type`, `dut` or `sim`.
+    /// The kind is not `type`, `units`, `dut` or `sim`.
     KindUnknown { position: usize },
     /// The digest is not `sha256:` and 64 lowercase hex digits.
     DigestForm { position: usize },
-    /// A group of this kind is not allowed here: a type after the DUT profile, a DUT profile
-    /// before any type or a second one, a model before the DUT profile or a second one.
+    /// A group of this kind is not allowed here: a type after the units input or a DUT
+    /// profile; a units input before any type, after a DUT profile, or a second one; a DUT
+    /// profile before any type or after the model; a model before any DUT profile, or a second
+    /// one.
     OutOfOrder { position: usize, kind: Kind },
+    /// One DUT profile more than a chain holds (`PROFILE_CHAIN_MAX`).
+    ChainTooLong { position: usize },
     /// The argument vector names types but no DUT profile.
     NoDut,
 }
@@ -88,14 +100,15 @@ pub enum Place {
     Path,
 }
 
-/// Reads the argument vector (`hbs_sim.md` section 18). The first problem, from the front, is
-/// the answer.
+/// Reads the argument vector (`hbs_sim.md` sections 18 and 18.1). The first problem, from the
+/// front, is the answer.
 pub fn parse(args: &[OsString]) -> Result<Inputs, UsageError> {
     if args.is_empty() {
         return Err(UsageError::Empty);
     }
     let mut types = Vec::new();
-    let mut dut = None;
+    let mut units = None;
+    let mut duts = Vec::new();
     let mut sim = None;
     let mut index = 0;
     while index < args.len() {
@@ -128,9 +141,19 @@ pub fn parse(args: &[OsString]) -> Result<Inputs, UsageError> {
             path: PathBuf::from(path),
         };
         match kind {
-            Kind::Type if dut.is_none() => types.push(input),
-            Kind::Dut if !types.is_empty() && dut.is_none() => dut = Some(input),
-            Kind::Sim if dut.is_some() && sim.is_none() => sim = Some(input),
+            Kind::Type if units.is_none() && duts.is_empty() => types.push(input),
+            Kind::Units if !types.is_empty() && units.is_none() && duts.is_empty() => {
+                units = Some(input);
+            }
+            Kind::Dut if !types.is_empty() && sim.is_none() => {
+                if duts.len() == PROFILE_CHAIN_MAX {
+                    return Err(UsageError::ChainTooLong {
+                        position: kind_at + 1,
+                    });
+                }
+                duts.push(input);
+            }
+            Kind::Sim if !duts.is_empty() && sim.is_none() => sim = Some(input),
             _ => {
                 return Err(UsageError::OutOfOrder {
                     position: kind_at + 1,
@@ -142,10 +165,17 @@ pub fn parse(args: &[OsString]) -> Result<Inputs, UsageError> {
     }
     // A DUT profile is only taken after a type, so a vector without a DUT profile is the
     // only way left to have no type.
-    let Some(dut) = dut else {
+    let mut chain = duts.into_iter();
+    let Some(leaf) = chain.next() else {
         return Err(UsageError::NoDut);
     };
-    Ok(Inputs { types, dut, sim })
+    Ok(Inputs {
+        types,
+        units,
+        leaf,
+        extended: chain.collect(),
+        sim,
+    })
 }
 
 /// The argument at `index` as Unicode text.

@@ -1,39 +1,46 @@
-//! The state of one session and the answer to each request (`hbs_sim.md` sections 21 and 22).
+//! The state of one session and the answer to each request (`hbs_sim.md` sections 21, 21.2 and
+//! 22).
 //!
-//! The state is the world (with its clock), the table of open devices (device id to role),
-//! the safe plan stored for each device and the number of the next device. A request is
-//! answered with a result or with an error object; an error answer changes none of these.
+//! The state is the world (with its clock), the table of open devices (device id to role and
+//! the one channel its open answer named), the safe plan stored for each device, the number of
+//! the next device, and the subscriptions with their credit, their last `seq` and the items
+//! the request being answered produced ([`crate::stream`]). A request is answered with a result
+//! or with an error object, after the `device.event` messages it produced (V2); an error answer
+//! changes none of these and has no message before it.
 //!
 //! The checks are made in the order of section 22: the shape of the request and the device
 //! (refused), then the conditions of `unsupported` and `out_of_range`, then the arguments of
-//! `device.invoke` (refused), and the world last. A method outside bundle A is `unsupported`
-//! without its `params` being read. So is a method of bundle B until S2-N15 serves it
-//! (section 21.3: the stage-1 answer, which the reference `sim_faults` pins).
+//! `device.invoke` (refused), and the world last. A method that is not a request from the host
+//! (`Method::kind`, `Method::direction`), in bundle A or B or outside both, is `unsupported`
+//! without its `params` being read (21.2, H26).
 //!
-//! What this version answers a twin of contract 24 (section 21.3). The world is S2-N10's: it
-//! builds and runs the twins of the stage-2 types, with their groups, ratings and events. This
-//! host gives every opened device the stage-1 endpoint (no groups, no ratings, the one channel
-//! `1`), answers the twin's rating refusal `OutsideRating` with the error `rejected`, and does
-//! not take the world's events, so a twin that emits fills the world's event queue until every
-//! call that would add an event is the world's `EventOverflow`, answered `rejected` (an entry
-//! of `device.safe`: `commanded` false). The contract's answers (section 21.2: the open answer
-//! from `World::opened` with `ratings_to_wire`, the endpoint id `twin` as the one channel of a
-//! type without channels, `outcome` `rejected` for `OutsideRating`, the events taken after
-//! every call and change instant) are S2-N15's.
+//! The world's events are taken after the world is built and after every call of the world:
+//! each `device.invoke`, each entry of `device.safe`, each step of `sim.advance` (21.2, H30). So
+//! the world's event queue holds at most what one call or one change instant produces. Each
+//! event becomes an item of every live subscription that receives its reading, or is dropped
+//! when none does (B5). A `sim.advance` with a live subscription goes from change instant to
+//! change instant and stops early at the first one that gave an item (V3).
+//!
+//! The open answer carries what the twin declares (`World::opened`): its groups, its ratings
+//! written by `ratings_to_wire`, and its one channel, `1` for a type with channels and the
+//! endpoint id `twin` for one without (S2-C decisions 34 item 1, H39). A rating refusal of the
+//! twin (`OutsideRating`) is the device's refusal, `outcome` `rejected` (H40).
 
-use hbs_catalog::DeviceType;
+use hbs_catalog::{DeviceType, ReadingClass};
 use hbs_rpc::RawValue;
-use hbs_schema::{ClockName, Name, Nanos, TimeInterval, UnitTable};
-use hbs_sim::{TwinReply, World};
+use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable};
+use hbs_sim::{SimError, TwinReply, World};
 use hbs_wire::device::{
-    Body, Close, DeviceOpen, DeviceOpened, Empty, Endpoint, ErrorData, ErrorKind, ErrorObject,
-    Initialize, Initialized, Invoke, Invoked, Method, OpenMode, Outcome, PeerInfo, Safe,
-    SafeChannel, SafeDone, SafePlan, SafePlanStored, SimAdvance, SimAdvanced, arg_from_wire,
+    Body, Close, Credit, DeviceOpen, DeviceOpened, Direction, Empty, Endpoint, ErrorData,
+    ErrorKind, ErrorObject, Initialize, Initialized, Invoke, Invoked, Mark, Marked, MessageKind,
+    Method, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone, SafePlan, SafePlanStored,
+    SimAdvance, SimAdvanced, Subscribe, Subscribed, arg_from_wire, ratings_to_wire,
     value_out_to_wire,
 };
-use hbs_wire::{Known, PROTOCOL, RawJson, WireError};
+use hbs_wire::{Known, PROTOCOL, RawJson};
 use std::collections::BTreeMap;
 
+use crate::stream::{NewSubscription, Outgoing, Streams};
 use crate::text;
 
 /// `adapter.name` of the answer to `initialize` (OD-40).
@@ -46,11 +53,25 @@ const ADAPTER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The driver every `device.open` of a simulation session names (OD-5).
 const DRIVER: &str = "sim";
 
-/// The one endpoint of every opened device.
+/// The one endpoint of every opened device; also the name of the one channel of a device whose
+/// type has no channels (S2-C decisions 34 item 1).
 const ENDPOINT: &str = "twin";
 
-/// The one channel of that endpoint.
-const CHANNEL: &str = "1";
+/// The most change instants one `sim.advance` with a live subscription passes in its steps
+/// (`hbs_sim.md` 21.2 step 4, H29). One more before `to_ns` is refused `rejected`, and the
+/// world, the time and the subscriptions are as they were before that `sim.advance`.
+///
+/// Why a bound: each step is its own `World::advance` to one change instant, so the world's own
+/// bound on the change instants of one advance (`hbs_sim.md` 6.3) starts again at every step
+/// and does not bound the advance as a whole. Without this one, a model whose rule re-arms
+/// itself every nanosecond would keep the host stepping for hours, and `hbs.exe` waits for the
+/// answer of a `sim.advance` only `sim_reply` (`hbs_cli.md` 5), relying on it to come at once.
+///
+/// Why 10 000: the world's bound on one advance is 10 000 change instants now (`hbs_sim.md`
+/// 10). A step does the work of one change instant of an advance and one `next_event_time`
+/// besides, so an advance in steps is bounded by about the work of one advance the world takes,
+/// and its answer comes as soon as the stage-1 answer that `sim_reply` was set for.
+const MAX_ADVANCE_STEPS: usize = 10_000;
 
 /// One role of the DUT profile and the type its twin is built from.
 pub struct SessionRole {
@@ -58,27 +79,34 @@ pub struct SessionRole {
     pub device_type: DeviceType,
 }
 
-/// An open device: the role it was opened for and its stored safe plan.
+/// An open device: the role it was opened for, the one channel its open answer named, and its
+/// stored safe plan.
 struct OpenDevice {
     /// Index into [`Session::roles`].
     role: usize,
+    /// `1`, or `twin` for a type without channels.
+    channel: String,
     plan: Option<StoredPlan>,
 }
 
 /// A stored safe plan: its revision and, per entry in order, the verb that reaches the safe
-/// state. Every entry is endpoint `twin`, channel `1`, with no delay and no grace.
+/// state. Every entry is endpoint `twin` on the device's channel, with no delay and no grace.
 struct StoredPlan {
     revision: u64,
     targets: Vec<Name>,
 }
 
-/// Why a request gets an error answer instead of its result (`hbs_sim.md` section 22).
+/// Why a request gets an error answer instead of its result (`hbs_sim.md` section 22), or no
+/// answer at all.
 enum Refusal {
     Unsupported,
     OutOfRange,
     /// Every other refusal. The text says what was not taken; it is not part of the contract
     /// and it is never empty.
     Rejected(String),
+    /// The session cannot go on: an item or a message has no wire form after the world has
+    /// changed (H32). No answer is written; serving ends as a broken transport.
+    Broken(String),
 }
 
 /// The answer to one request.
@@ -89,13 +117,20 @@ pub enum Answer {
     Error(Box<RawValue>),
 }
 
-/// The answer to one request and whether the session ends once it is written (`shutdown`).
+/// The answer to one request, the messages to send before it, and whether the session ends
+/// once it is written (`shutdown`).
 pub struct Reply {
+    /// The `device.event` messages the request produced, in their order (V2). Each costs one
+    /// credit of its subscription.
+    pub messages: Vec<Outgoing>,
     pub answer: Answer,
     pub ends_session: bool,
 }
 
-/// The state of one session (`hbs_sim.md` section 21).
+/// The session cannot go on: no answer can be written (section 23, exit code 1).
+pub struct Broken(pub String);
+
+/// The state of one session (`hbs_sim.md` sections 21 and 21.2).
 pub struct Session {
     world: World,
     /// The roles of the DUT profile, in profile order.
@@ -108,15 +143,19 @@ pub struct Session {
     opened: Vec<bool>,
     /// `k` of the next device id `d<k>`.
     next_device: u64,
+    streams: Streams,
 }
 
 impl Session {
+    /// A session on a world just built. The events the world produced while it was built (the
+    /// choice at time 0) are taken and dropped: nothing is subscribed yet (B5, 21.2).
     pub fn new(
-        world: World,
+        mut world: World,
         roles: Vec<SessionRole>,
         units: UnitTable,
         manifest: String,
     ) -> Session {
+        world.take_events(world.pending_events());
         let opened = vec![false; roles.len()];
         Session {
             world,
@@ -126,22 +165,49 @@ impl Session {
             devices: BTreeMap::new(),
             opened,
             next_device: 1,
+            streams: Streams::new(),
         }
     }
 
-    /// The answer to the request `method` with `params`. `Err` only when the error object
-    /// itself cannot be written, which leaves no answer to send.
-    pub fn answer(&mut self, method: &str, params: Option<&RawValue>) -> Result<Reply, WireError> {
-        let Some(method) = Method::parse(method) else {
+    /// The answer to the request `method` with `params`, after the messages it produced. `Err`
+    /// when the session cannot go on: a message or the error object itself cannot be written.
+    pub fn answer(&mut self, method: &str, params: Option<&RawValue>) -> Result<Reply, Broken> {
+        let Some(method) = Method::parse(method).filter(|method| {
+            method.kind() == MessageKind::Request && method.direction() == Direction::HostToAdapter
+        }) else {
             return error_reply(Refusal::Unsupported);
         };
         match self.handle(method, params) {
             Ok(body) => Ok(Reply {
+                messages: self.streams.messages().map_err(Broken)?,
                 answer: Answer::Result(body),
                 ends_session: method == Method::Shutdown,
             }),
+            Err(Refusal::Broken(detail)) => Err(Broken(detail)),
+            // A refused call leaves the world as it was (`hbs_sim.md` 9, guarantee 5), so it
+            // produced no item; one would have to go before the answer (V2), which an error
+            // answer may not have. The session does not hide it.
+            Err(_) if self.streams.has_pending() => Err(Broken(format!(
+                "a refused {} produced events",
+                method.as_str()
+            ))),
             Err(refusal) => error_reply(refusal),
         }
+    }
+
+    /// Takes one credit of the subscription at `index` for a message (B6). False when it has
+    /// none: the message waits for `device.credit` (V4).
+    pub fn take_credit(&mut self, index: usize) -> bool {
+        self.streams.take_credit(index)
+    }
+
+    /// The notification `device.credit` (21.2): adds its credit to its live subscription. `Err`
+    /// says why it was not taken (params that do not read, a member this version does not
+    /// know, a subscription that is not live, a sum above `u64`); then nothing changed (H25).
+    pub fn credit(&mut self, params: Option<&RawValue>) -> Result<(), String> {
+        let request: Credit = read_body(params)?;
+        self.streams
+            .add_credit(&request.subscription, request.credit)
     }
 
     fn handle(
@@ -161,16 +227,10 @@ impl Session {
                 encode(&Empty {})
             }
             Method::SimAdvance => self.advance(read(params)?),
-            // Bundle B (contract 29b). Its service is contract 29e (`hbs_sim.md` 21.2), which
-            // S2-N15 implements on the bodies of `hbs_wire` (S2-N12) and the world of contract
-            // 24 (S2-N10). Until then the answer is the stage-1 one of a method outside bundle
-            // A, with `params` not read (section 21.3): the reference `sim_faults` and the
-            // session tests pin it (plan W-2 (a)).
-            Method::DeviceSubscribe
-            | Method::DeviceMark
-            | Method::DeviceCredit
-            | Method::DeviceEvent
-            | Method::Log => Err(Refusal::Unsupported),
+            Method::DeviceSubscribe => self.subscribe(read(params)?),
+            Method::DeviceMark => self.mark(read(params)?),
+            // Not requests from the host; `answer` refuses them before this.
+            Method::DeviceCredit | Method::DeviceEvent | Method::Log => Err(Refusal::Unsupported),
         }
     }
 
@@ -199,8 +259,9 @@ impl Session {
         })
     }
 
-    /// `device.open`: a role of the profile not opened before, with the values of a stage-1
-    /// simulation session. `deadline_ms` is not looked at.
+    /// `device.open`: a role of the profile not opened before, with the values of a simulation
+    /// session. `deadline_ms` is not looked at. The endpoint carries what the twin declares
+    /// (21.2).
     fn open(&mut self, request: DeviceOpen) -> Result<Box<RawValue>, Refusal> {
         let Some(role) = self
             .roles
@@ -251,36 +312,69 @@ impl Session {
             return Err(rejected("no device number is left"));
         };
         let device = format!("d{}", self.next_device);
-        // Contract 29e (`hbs_sim.md` 21.2) takes `groups` and `ratings` from `World::opened`,
-        // the ratings written by `ratings_to_wire`, and names the one channel of a type
-        // without channels (`per_channel = false`) by the endpoint id `twin` (S2-C decision 34
-        // item 1, H39); S2-N15 writes that answer on the bodies of S2-N10 and S2-N12. Until
-        // then this is the stage-1 answer (section 21.3) for every twin, also for one that
-        // declares groups or ratings or whose type has no channels, which the world of S2-N10
-        // builds and runs: for such a twin the `groups`, `ratings` and `channels` below are
-        // not the contract's answer.
+        let session_role = &self.roles[role];
+        let declared = self.world.opened(&session_role.name).map_err(|error| {
+            rejected(format!(
+                "the world has no open answer for role {}: {}",
+                session_role.name.as_str(),
+                text::sim_error(&error)
+            ))
+        })?;
+        let ratings = ratings_to_wire(&declared.rating).map_err(|error| {
+            rejected(format!(
+                "the ratings the twin of role {} declares cannot be written: {}",
+                session_role.name.as_str(),
+                text::wire_error(&error)
+            ))
+        })?;
+        // The one channel of a type without channels is named by the endpoint id (H39); the
+        // world names none for such a type.
+        let channels = if session_role.device_type.per_channel {
+            declared.channels
+        } else {
+            vec![ENDPOINT.to_owned()]
+        };
+        let [channel] = channels.as_slice() else {
+            return Err(rejected(format!(
+                "the twin of role {} names {} channels; a simulated device has one",
+                session_role.name.as_str(),
+                channels.len()
+            )));
+        };
+        let channel = channel.clone();
         let opened = DeviceOpened {
             device: device.clone(),
             identity: None,
             endpoints: vec![Endpoint {
                 id: ENDPOINT.to_owned(),
-                type_id: self.roles[role].device_type.id.to_string(),
-                groups: Vec::new(),
-                channels: vec![CHANNEL.to_owned()],
-                ratings: RawJson::new(empty_object()?),
+                type_id: session_role.device_type.id.to_string(),
+                groups: declared
+                    .groups
+                    .iter()
+                    .map(|group| group.as_str().to_owned())
+                    .collect(),
+                channels,
+                ratings,
             }],
             sent: Vec::new(),
         };
         let body = encode(&opened)?;
         self.next_device = after;
         self.opened[role] = true;
-        self.devices.insert(device, OpenDevice { role, plan: None });
+        self.devices.insert(
+            device,
+            OpenDevice {
+                role,
+                channel,
+                plan: None,
+            },
+        );
         Ok(body)
     }
 
-    /// `device.safe_plan`: replaces the device's plan. Every entry is endpoint `twin`,
-    /// channel `1`, a verb of the type, no delay and no grace. A stored plan is replaced only
-    /// by a higher revision (`out_of_range` otherwise).
+    /// `device.safe_plan`: replaces the device's plan. Every entry is endpoint `twin`, the
+    /// device's channel, a verb of the type, no delay and no grace. A stored plan is replaced
+    /// only by a higher revision (`out_of_range` otherwise).
     fn safe_plan(&mut self, request: SafePlan) -> Result<Box<RawValue>, Refusal> {
         let Some(device) = self.devices.get_mut(&request.device) else {
             return Err(not_open(&request.device));
@@ -295,10 +389,10 @@ impl Session {
                     entry.endpoint
                 )));
             }
-            if entry.channel != CHANNEL {
+            if entry.channel != device.channel {
                 return Err(rejected(format!(
-                    "plan entry {place}: channel {} is not {CHANNEL}",
-                    entry.channel
+                    "plan entry {place}: channel {} is not {}, the channel of device {}",
+                    entry.channel, device.channel, request.device
                 )));
             }
             let Some(target) =
@@ -331,57 +425,50 @@ impl Session {
         Ok(body)
     }
 
-    /// `device.invoke` (`hbs_sim.md` 21.1). `call` and `deadline_ms` are not looked at.
+    /// `device.invoke` (`hbs_sim.md` 21.1, 21.2). `call` and `deadline_ms` are not looked at.
+    /// The items a verb produced go before its answer (V2).
     fn invoke(&mut self, request: Invoke) -> Result<Box<RawValue>, Refusal> {
-        let role = open_device(&self.devices, &request.device)?.role;
+        let device = open_device(&self.devices, &request.device)?;
         if request.endpoint != ENDPOINT {
             return Err(rejected(format!(
                 "endpoint {} is not {ENDPOINT}",
                 request.endpoint
             )));
         }
-        match request.channel.as_deref() {
-            Some(CHANNEL) => {}
-            Some(channel) => {
-                return Err(rejected(format!("channel {channel} is not {CHANNEL}")));
-            }
-            None => return Err(rejected(format!("no channel is given; it is {CHANNEL}"))),
-        }
+        check_channel(request.channel.as_deref(), device, &request.device)?;
         let Some(member) = Name::new(&request.verb) else {
             return Err(rejected(format!("{} is not a name", request.verb)));
         };
-        let role = &self.roles[role];
+        let role = &self.roles[device.role];
         let device_type = &role.device_type;
-        let args = if let Some(verb) = device_type.verb(&member) {
-            let mut args = Vec::with_capacity(request.args.len());
-            for (name, raw) in &request.args {
-                let Some(param) = verb.params.iter().find(|param| param.name.as_str() == name)
-                else {
-                    return Err(rejected(format!(
-                        "{name} is not a parameter of verb {}",
-                        member.as_str()
-                    )));
-                };
-                let value =
-                    arg_from_wire(raw, &param.value_type, &self.units).map_err(|fault| {
-                        rejected(format!("argument {name}: {}", text::value_fault(&fault)))
-                    })?;
-                args.push((param.name.clone(), value));
-            }
-            args
-        } else if device_type.reading(&member).is_some() {
-            if !request.args.is_empty() {
-                return Err(rejected(format!(
-                    "reading {} takes no argument",
-                    member.as_str()
-                )));
-            }
-            Vec::new()
+        // A verb's arguments and a reading's query arguments are read by one rule (`hbs_sim.md`
+        // 5.5 item 1, contract 24): each is a parameter of the member, read against its type.
+        // A stage-1 reading has no parameter, so an argument to it is refused as before.
+        let (kind, params) = if let Some(verb) = device_type.verb(&member) {
+            ("verb", &verb.params)
+        } else if let Some(reading) = device_type.reading(&member) {
+            ("reading", &reading.params)
         } else {
             return Err(Refusal::Unsupported);
         };
+        let mut args = Vec::with_capacity(request.args.len());
+        for (name, raw) in &request.args {
+            let Some(param) = params.iter().find(|param| param.name.as_str() == name) else {
+                return Err(rejected(format!(
+                    "{name} is not a parameter of {kind} {}",
+                    member.as_str()
+                )));
+            };
+            let value = arg_from_wire(raw, &param.value_type, &self.units).map_err(|fault| {
+                rejected(format!("argument {name}: {}", text::value_fault(&fault)))
+            })?;
+            args.push((param.name.clone(), value));
+        }
+        let role = role.name.clone();
         let now = self.world.now();
-        match self.world.invoke(&role.name, &member, &args) {
+        let reply = self.world.invoke(&role, &member, &args);
+        self.take_events()?;
+        match reply {
             Ok(TwinReply::Done { values }) => {
                 let at = TimeInterval {
                     earliest: Some(now),
@@ -405,14 +492,17 @@ impl Session {
                     values: out,
                 })
             }
+            // The twin refused as the device: the call was taken and not carried out (21.2,
+            // H40). The world did not change.
+            Ok(TwinReply::OutsideRating { .. }) => encode(&Invoked {
+                outcome: Known::Known(Outcome::Rejected),
+                values: Vec::new(),
+            }),
             Ok(TwinReply::Unsupported) => Err(Refusal::Unsupported),
             Ok(TwinReply::Rejected { detail }) => {
                 Err(rejected(format!("the twin refuses the call: {detail}")))
             }
-            // `OutsideRating`, the twin's rating refusal (`hbs_sim.md` 2.2), and any answer a
-            // later contract adds. Contract 29e carries `OutsideRating` as the device's refusal,
-            // `outcome` `rejected` (section 21.2), which S2-N15 writes; this version carries
-            // none of them and answers the error `rejected` (section 21.3).
+            // An answer a later contract adds (`TwinReply` is `#[non_exhaustive]`).
             Ok(_) => Err(rejected(
                 "the twin gave an answer this version of the simulator host cannot carry",
             )),
@@ -424,8 +514,12 @@ impl Session {
     }
 
     /// `device.safe`: every entry of the stored plan, in order, as a call of its verb without
-    /// arguments. `commanded` is true when that call was carried out. The plan stays stored.
-    /// `deadline_ms` is not looked at.
+    /// arguments, each followed by taking the world's events (21.2). `commanded` is true when
+    /// that call was carried out. The plan stays stored. `deadline_ms` is not looked at.
+    ///
+    /// The world's `EventOverflow` refuses the request `rejected` (section 22: "어느 요청이든
+    /// 세계의 `EventOverflow`"). An error answer changes nothing, also not what an earlier entry
+    /// of the plan did, so the world is put back as it was before the request.
     fn safe(&mut self, request: Safe) -> Result<Box<RawValue>, Refusal> {
         let device = open_device(&self.devices, &request.device)?;
         let Some(plan) = &device.plan else {
@@ -434,50 +528,236 @@ impl Session {
                 request.device
             )));
         };
-        let role = &self.roles[device.role].name;
-        let mut channels = Vec::with_capacity(plan.targets.len());
-        for target in &plan.targets {
-            let commanded = matches!(
-                self.world.invoke(role, target, &[]),
-                Ok(TwinReply::Done { .. })
-            );
+        let role = self.roles[device.role].name.clone();
+        let channel = device.channel.clone();
+        let targets = plan.targets.clone();
+        let before = self.world.clone();
+        let mut channels = Vec::with_capacity(targets.len());
+        for target in &targets {
+            let reply = self.world.invoke(&role, target, &[]);
+            if let Err(error @ SimError::EventOverflow { .. }) = &reply {
+                let refusal = rejected(format!(
+                    "safe plan entry {}: {}",
+                    target.as_str(),
+                    text::sim_error(error)
+                ));
+                self.world = before;
+                self.streams.discard_pending();
+                return Err(refusal);
+            }
+            self.take_events()?;
             channels.push(SafeChannel {
                 endpoint: ENDPOINT.to_owned(),
-                channel: CHANNEL.to_owned(),
-                commanded,
+                channel: channel.clone(),
+                commanded: matches!(reply, Ok(TwinReply::Done { .. })),
             });
         }
         encode(&SafeDone { channels })
     }
 
-    /// `device.close`: forgets the device id and its plan. The id is not given again, and the
-    /// twin stays in the world with its rules running.
+    /// `device.close`: forgets the device id and its plan and ends its subscriptions (B3). The
+    /// id is not given again, and the twin stays in the world with its rules running.
     fn close(&mut self, request: Close) -> Result<Box<RawValue>, Refusal> {
         open_device(&self.devices, &request.device)?;
         let body = encode(&Empty {})?;
         self.devices.remove(&request.device);
+        self.streams.end_device(&request.device);
         Ok(body)
     }
 
-    /// `sim.advance`: the world to `to_ns`, which is not before the current time
-    /// (`out_of_range` otherwise). The current time itself is taken.
+    /// `sim.advance` (V3): the world to `to_ns`, which is not before the current time
+    /// (`out_of_range` otherwise). Without a live subscription that is one advance and the
+    /// answer is `to_ns`. With one it goes in steps, change instant by change instant, and
+    /// stops at the first that gave a live subscription an item (21.2).
     fn advance(&mut self, request: SimAdvance) -> Result<Box<RawValue>, Refusal> {
         let now = self.world.now();
         if request.to_ns < now.0 {
             return Err(Refusal::OutOfRange);
         }
-        let body = encode(&SimAdvanced {
-            delivered_through_ns: request.to_ns,
+        let to = Nanos(request.to_ns);
+        let reached = if self.streams.any_live() {
+            self.advance_in_steps(to)?
+        } else {
+            self.world
+                .advance(to)
+                .map_err(|error| advance_refused(to, &error))?;
+            // Nothing is subscribed: the events are dropped (B5).
+            self.take_events()?;
+            to
+        };
+        encode(&SimAdvanced {
+            delivered_through_ns: reached.0,
+        })
+    }
+
+    /// The steps of a `sim.advance` with a live subscription (21.2 steps 3 and 4). A refusal
+    /// (the step bound, an error of the world) leaves the world, the time and the subscriptions
+    /// as they were before the `sim.advance`: the world is put back and the items are
+    /// forgotten, none of which was sent (H29).
+    fn advance_in_steps(&mut self, to: Nanos) -> Result<Nanos, Refusal> {
+        let before = self.world.clone();
+        let reached = self.steps(to);
+        if reached.is_err() {
+            self.world = before;
+            self.streams.discard_pending();
+        }
+        reached
+    }
+
+    fn steps(&mut self, to: Nanos) -> Result<Nanos, Refusal> {
+        let mut passed = 0;
+        loop {
+            let Some(at) = self.world.next_event_time(to) else {
+                // No change up to `to`, so no event either.
+                self.world
+                    .advance(to)
+                    .map_err(|error| advance_refused(to, &error))?;
+                self.take_events()?;
+                return Ok(to);
+            };
+            if passed == MAX_ADVANCE_STEPS {
+                return Err(rejected(format!(
+                    "more than {MAX_ADVANCE_STEPS} change instants come before {} ns while a \
+                     subscription is live; the first beyond the bound is at {} ns, and an \
+                     advance to a time before it is taken",
+                    to.0, at.0
+                )));
+            }
+            passed += 1;
+            self.world
+                .advance(at)
+                .map_err(|error| advance_refused(at, &error))?;
+            self.take_events()?;
+            if self.streams.has_pending() {
+                return Ok(at);
+            }
+        }
+    }
+
+    /// `device.subscribe` (21.2). The checks in the order of section 22: the device, the
+    /// endpoint and the channel (`rejected`), the stream (`unsupported`), a live subscription
+    /// of the same stream (`rejected`, B4). `credit` 0 is taken (H24). Nothing of the world
+    /// changes; nothing produced before reaches the new subscription (B5).
+    fn subscribe(&mut self, request: Subscribe) -> Result<Box<RawValue>, Refusal> {
+        let device = open_device(&self.devices, &request.device)?;
+        if request.endpoint != ENDPOINT {
+            return Err(rejected(format!(
+                "endpoint {} is not {ENDPOINT}",
+                request.endpoint
+            )));
+        }
+        check_channel(request.channel.as_deref(), device, &request.device)?;
+        let role = &self.roles[device.role];
+        let Some((stream, got)) = Name::new(&request.stream)
+            .and_then(|stream| receives(&role.device_type, &stream).map(|got| (stream, got)))
+        else {
+            return Err(Refusal::Unsupported);
+        };
+        if let Some(existing) = self.streams.live_on(&request.device, &stream) {
+            return Err(rejected(format!(
+                "stream {} of {} already has subscription {existing}",
+                stream.as_str(),
+                request.device
+            )));
+        }
+        let Some(id) = self.streams.next_id() else {
+            return Err(rejected("no subscription number is left"));
+        };
+        let body = encode(&Subscribed {
+            subscription: id.clone(),
         })?;
-        self.world.advance(Nanos(request.to_ns)).map_err(|error| {
-            rejected(format!(
-                "the world cannot advance to {} ns: {}",
-                request.to_ns,
-                text::sim_error(&error)
-            ))
-        })?;
+        let role = role.name.clone();
+        self.streams.open(
+            id,
+            NewSubscription {
+                device: request.device,
+                role,
+                stream,
+                receives: got,
+                credit: request.credit,
+            },
+        );
         Ok(body)
     }
+
+    /// `device.mark` (21.2): the barrier of a live subscription. Nothing is pending between
+    /// requests (V2, V4), so it answers at once with the `seq` of the last message sent for it
+    /// (0 when none was) and [now, now] on clock `virtual` (B11, B14).
+    fn mark(&mut self, request: Mark) -> Result<Box<RawValue>, Refusal> {
+        let Some(mark_seq) = self.streams.last_seq(&request.subscription) else {
+            return Err(rejected(format!(
+                "subscription {} is not live",
+                request.subscription
+            )));
+        };
+        let now = self.world.now();
+        encode(&Marked {
+            mark_seq,
+            t: TimeInterval {
+                earliest: Some(now),
+                latest: now,
+            },
+            clock: Known::Known(ClockName::Virtual),
+        })
+    }
+
+    /// Takes every event the world holds and gives each to the live subscriptions that receive
+    /// it (B5, H30). An item that has no wire form breaks the session (H32).
+    fn take_events(&mut self) -> Result<(), Refusal> {
+        let events = self.world.take_events(self.world.pending_events());
+        self.streams.route(events).map_err(Refusal::Broken)
+    }
+}
+
+/// The `channel` of a call or a subscription: the one channel the device's open answer named
+/// (`1`, or `twin` for a type without channels); a missing or another channel is refused (21.2,
+/// H23).
+fn check_channel(channel: Option<&str>, device: &OpenDevice, id: &str) -> Result<(), Refusal> {
+    match channel {
+        Some(channel) if channel == device.channel => Ok(()),
+        Some(channel) => Err(rejected(format!(
+            "channel {channel} is not {}, the channel of device {id}",
+            device.channel
+        ))),
+        None => Err(rejected(format!(
+            "no channel is given; it is {}",
+            device.channel
+        ))),
+    }
+}
+
+/// What a subscription of `stream` on a device of `device_type` receives: an event reading
+/// receives its own events; a stream the twin produces (`twin.streams`) receives the events of
+/// the reading it `records`, or none when it records none (H35, H41). `None` for every other
+/// name, which is `unsupported`: a level reading, a stream the twin does not produce, a name
+/// the type does not have.
+fn receives(device_type: &DeviceType, stream: &Name) -> Option<Option<(Name, Origin)>> {
+    if let Some(reading) = device_type.reading(stream) {
+        return (reading.class == ReadingClass::Event)
+            .then(|| Some((reading.name.clone(), reading.origin)));
+    }
+    let declared = device_type.stream(stream)?;
+    let produced = device_type
+        .twin
+        .as_ref()
+        .is_some_and(|twin| twin.streams.contains(stream));
+    if !produced {
+        return None;
+    }
+    Some(declared.records.as_ref().and_then(|records| {
+        device_type
+            .reading(records)
+            .map(|reading| (reading.name.clone(), reading.origin))
+    }))
+}
+
+/// The refusal of a `sim.advance` the world did not take.
+fn advance_refused(to: Nanos, error: &SimError) -> Refusal {
+    rejected(format!(
+        "the world cannot advance to {} ns: {}",
+        to.0,
+        text::sim_error(error)
+    ))
 }
 
 /// The open device with this id.
@@ -496,20 +776,21 @@ fn not_open(id: &str) -> Refusal {
 /// decode, that holds a member this version does not know, or that holds a spelling it does not
 /// know is refused.
 fn read<T: Body>(params: Option<&RawValue>) -> Result<T, Refusal> {
+    read_body(params).map_err(Refusal::Rejected)
+}
+
+/// [`read`], with the text of what was not taken.
+fn read_body<T: Body>(params: Option<&RawValue>) -> Result<T, String> {
     let Some(params) = params else {
-        return Err(rejected("the request has no params"));
+        return Err("the message has no params".to_owned());
     };
-    let received = T::decode(params).map_err(|error| {
-        rejected(format!(
-            "the params cannot be read: {}",
-            text::wire_error(&error)
-        ))
-    })?;
+    let received = T::decode(params)
+        .map_err(|error| format!("the params cannot be read: {}", text::wire_error(&error)))?;
     if !received.unknown_fields.is_empty() {
-        return Err(rejected(format!(
+        return Err(format!(
             "the params hold members this version does not know: {}",
             received.unknown_fields.join(", ")
-        )));
+        ));
     }
     Ok(received.value)
 }
@@ -528,12 +809,14 @@ fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
 /// The error answer for a refusal: the code and the message of its kind, and a `detail`
 /// only for `rejected` (`hbs_sim.md` section 22). The detail is bounded
 /// ([`text::bounded_detail`]): it may repeat a request text as long as a line, and the answer
-/// must still fit the line limit so that the request gets it (section 25, guarantee 2).
-fn error_reply(refusal: Refusal) -> Result<Reply, WireError> {
+/// must still fit the line limit so that the request gets it (section 25, guarantee 2). No
+/// message comes before an error answer.
+fn error_reply(refusal: Refusal) -> Result<Reply, Broken> {
     let (kind, detail) = match refusal {
         Refusal::Unsupported => (ErrorKind::Unsupported, None),
         Refusal::OutOfRange => (ErrorKind::OutOfRange, None),
         Refusal::Rejected(detail) => (ErrorKind::Rejected, Some(text::bounded_detail(detail))),
+        Refusal::Broken(detail) => return Err(Broken(detail)),
     };
     let body = ErrorObject {
         code: kind.code(),
@@ -543,8 +826,15 @@ fn error_reply(refusal: Refusal) -> Result<Reply, WireError> {
             detail,
         },
     }
-    .encode()?;
+    .encode()
+    .map_err(|error| {
+        Broken(format!(
+            "the error object cannot be written: {}",
+            text::wire_error(&error)
+        ))
+    })?;
     Ok(Reply {
+        messages: Vec::new(),
         answer: Answer::Error(body),
         ends_session: false,
     })
@@ -552,12 +842,6 @@ fn error_reply(refusal: Refusal) -> Result<Reply, WireError> {
 
 fn rejected(detail: impl Into<String>) -> Refusal {
     Refusal::Rejected(detail.into())
-}
-
-/// The empty JSON object.
-fn empty_object() -> Result<Box<RawValue>, Refusal> {
-    RawValue::from_string("{}".to_owned())
-        .map_err(|error| rejected(format!("the empty object cannot be written: {error}")))
 }
 
 /// Whether an opaque member is the empty JSON object (white space between the braces taken).

@@ -1,30 +1,48 @@
-//! Serving protocol bundle A on this process's stdin and stdout (`hbs_sim.md` sections 20 and
-//! 23).
+//! Serving protocol bundles A and B on this process's stdin and stdout (`hbs_sim.md` sections
+//! 20, 20.1 and 23).
 //!
 //! Events are taken one at a time, in the order they arrive. A request gets exactly one answer,
-//! and the next event is taken only after that answer is written (its `Receipt`): so the
-//! answers follow the requests, and when the end of stdin is seen every request before it has
-//! been answered. Events and receipts are awaited without a limit (`block_on`, OD-38): the
-//! twins never wait, and `hbs.exe` bounds the simulator with its own real-time limit.
+//! after the `device.event` messages it produced (V2), and the next request is taken only after
+//! that answer is written (its `Receipt`): so the answers follow the requests, and when the end
+//! of stdin is seen every request before it has been answered. A message is sent only with a
+//! credit of its subscription (B6). When one has none, the host waits for `device.credit` and
+//! keeps taking events meanwhile (V4): a credit is added, a request is held and answered after
+//! the one in progress, in arrival order, and the end of stdin ends the session without the
+//! answers that wait behind the message (section 23). Events and receipts are awaited without a
+//! limit (`block_on`, OD-38): the twins never wait, and `hbs.exe` bounds the simulator with its
+//! own real-time limit.
 
 use futures::StreamExt;
 use futures::executor::block_on;
 use hbs_rpc::{
-    DevicePolicy, EndReason, Event, Events, Intake, Message, MessageKind, Outcome, Server,
+    DevicePolicy, EVENT_CAPACITY, EndReason, Event, Events, Id, Intake, Message, MessageKind,
+    Outcome, RawValue, Server,
 };
 use hbs_wire::device::{MessageClass, Method};
+use std::collections::VecDeque;
 use std::io::Write;
 
-use crate::session::{Answer, Session};
+use crate::session::{Answer, Broken, Session};
+use crate::stream::Outgoing;
 use crate::text;
+
+/// The most requests held while a message waits for credit (`hbs_sim.md` 20.1, H28). One
+/// more ends the session as a broken transport (exit code 1).
+///
+/// Why this number: a held request is a request written ahead of its answer, as one in the
+/// receive queue of `hbs_rpc` is, and that queue holds `EVENT_CAPACITY` (section 20, H14).
+/// Without a bound the memory of the host would grow with what the parent writes (AGENTS 11).
+/// `hbs.exe` keeps one exchange outstanding, so it writes no request while it waits.
+const HELD_MAX: usize = EVENT_CAPACITY;
 
 /// Why serving ended other than cleanly (`hbs_sim.md` section 23, exit code 1).
 #[derive(Debug)]
 pub struct TransportFailure(pub String);
 
-/// The intake class of a received message (`hbs_sim.md` section 20): `device.safe` is urgent,
-/// every other request is normal (also a method outside bundle A, which still gets an
-/// answer), and a notification may be dropped.
+/// The intake class of a received message (`hbs_sim.md` 20, 20.1): the request `device.safe`
+/// is urgent and every other request is normal (also a method outside bundles A and B, which
+/// still gets an answer); the notification `device.credit` is normal, since dropping it would
+/// stall its stream for ever (V4), and every other notification may be dropped.
 fn classify(message: &Message) -> Intake {
     match &message.kind {
         MessageKind::Request { method, .. } => {
@@ -33,7 +51,10 @@ fn classify(message: &Message) -> Intake {
                 _ => Intake::Normal,
             }
         }
-        MessageKind::Notification { .. } => Intake::Lossy,
+        MessageKind::Notification { method } => match Method::parse(method) {
+            Some(Method::DeviceCredit) => Intake::Normal,
+            _ => Intake::Lossy,
+        },
         // The served side sends no request, so a response pairs with nothing; it arrives as
         // an `UnknownId` fault, as the other events about parsed messages, which are normal.
         MessageKind::Response { .. } => Intake::Normal,
@@ -45,6 +66,30 @@ pub fn policy() -> DevicePolicy {
     DevicePolicy { classify }
 }
 
+/// A request taken from the connection, to answer now or after the one in progress.
+struct Request {
+    id: Id,
+    method: String,
+    params: Option<Box<RawValue>>,
+}
+
+/// What one event of the connection is for the loop.
+enum Taken {
+    /// A request, to answer.
+    Request(Request),
+    /// Something that was handled here: a notification, a fault, a count of dropped lines.
+    Handled,
+    /// The end of stdin.
+    InputEnd,
+}
+
+/// How the answer to one request left the session.
+enum After {
+    Serving,
+    /// `shutdown` was answered, or stdin ended while a message waited for credit.
+    Ended,
+}
+
 /// Serves `session` until `shutdown` has been answered or stdin has ended. `Ok` is the clean
 /// end of the session (exit code 0); the output is closed in both cases.
 pub fn serve(
@@ -52,77 +97,162 @@ pub fn serve(
     mut events: Events,
     mut session: Session,
 ) -> Result<(), TransportFailure> {
+    let mut held = VecDeque::new();
     loop {
-        let Some(event) = block_on(events.next()) else {
-            return Err(TransportFailure(
-                "the event stream ended without an end reason (the receive queue overflowed)"
-                    .to_owned(),
-            ));
-        };
-        match event {
-            Event::Message(message) => match &message.kind {
-                MessageKind::Request { id, method } => {
-                    let reply =
-                        session
-                            .answer(method, message.field("params"))
-                            .map_err(|error| {
-                                TransportFailure(format!(
-                                    "no answer to request {id:?} can be written: {}",
-                                    text::wire_error(&error)
-                                ))
-                            })?;
-                    let outcome = match &reply.answer {
-                        Answer::Result(body) => Outcome::Result(body),
-                        Answer::Error(body) => Outcome::Error(body),
-                    };
-                    let receipt = server.respond(id, outcome).map_err(|error| {
-                        TransportFailure(format!("the answer cannot be queued: {error}"))
-                    })?;
-                    block_on(receipt).map_err(|error| {
-                        TransportFailure(format!("the answer cannot be written: {error}"))
-                    })?;
-                    if reply.ends_session {
-                        server.close_output();
-                        return Ok(());
-                    }
-                }
-                MessageKind::Notification { method } => {
-                    // JSON-RPC answers no notification.
-                    note(&format!("a notification {method} is not answered"));
-                }
-                MessageKind::Response { id, .. } => {
-                    note(&format!(
-                        "a response {id:?} pairs with no request of this host"
-                    ));
+        let request = match held.pop_front() {
+            Some(request) => request,
+            None => match take(&mut events, &mut session)? {
+                Taken::Request(request) => request,
+                Taken::Handled => continue,
+                Taken::InputEnd => {
+                    server.close_output();
+                    return Ok(());
                 }
             },
-            Event::Fault(error) => note(&format!("a line is not taken: {error}")),
-            Event::Dropped(count) => note(&format!(
-                "dropped {} notifications and {} malformed lines{}",
-                count.messages,
-                count.faults,
-                if count.overflowed {
-                    " (lower bounds)"
-                } else {
-                    ""
-                }
-            )),
-            // A launched child's stderr; the served side has none.
-            Event::Stderr(_) | Event::StderrDropped(_) => {
-                note("an event of a launched child's stderr is not expected here");
-            }
-            Event::Ended(EndReason::InputClosed) => {
+        };
+        match answer(server, &mut events, &mut session, &mut held, &request)? {
+            After::Serving => {}
+            After::Ended => {
                 server.close_output();
                 return Ok(());
             }
-            Event::Ended(reason) => {
-                return Err(TransportFailure(format!(
-                    "the connection ended: {}",
-                    end_reason(&reason)
-                )));
-            }
         }
     }
+}
+
+/// Answers one request: its messages first, each with a credit of its subscription, waiting
+/// for credit where there is none (V4), then its answer.
+fn answer(
+    server: &Server,
+    events: &mut Events,
+    session: &mut Session,
+    held: &mut VecDeque<Request>,
+    request: &Request,
+) -> Result<After, TransportFailure> {
+    let reply = session
+        .answer(&request.method, request.params.as_deref())
+        .map_err(|Broken(detail)| {
+            TransportFailure(format!(
+                "no answer to request {:?} can be written: {detail}",
+                request.id
+            ))
+        })?;
+    for message in &reply.messages {
+        if !wait_for_credit(events, session, held, message)? {
+            return Ok(After::Ended);
+        }
+        let receipt = server
+            .notify(Method::DeviceEvent.as_str(), Some(&message.params))
+            .map_err(|error| {
+                TransportFailure(format!("a stream message cannot be queued: {error}"))
+            })?;
+        block_on(receipt).map_err(|error| {
+            TransportFailure(format!("a stream message cannot be written: {error}"))
+        })?;
+    }
+    let outcome = match &reply.answer {
+        Answer::Result(body) => Outcome::Result(body),
+        Answer::Error(body) => Outcome::Error(body),
+    };
+    let receipt = server
+        .respond(&request.id, outcome)
+        .map_err(|error| TransportFailure(format!("the answer cannot be queued: {error}")))?;
+    block_on(receipt)
+        .map_err(|error| TransportFailure(format!("the answer cannot be written: {error}")))?;
+    Ok(if reply.ends_session {
+        After::Ended
+    } else {
+        After::Serving
+    })
+}
+
+/// Takes a credit of the message's subscription, waiting for one while there is none (V4):
+/// meanwhile a `device.credit` is added, a request is held, and the rest is handled as
+/// section 20 says. False when stdin ended first: the message and the answers behind it are
+/// not written (section 23).
+fn wait_for_credit(
+    events: &mut Events,
+    session: &mut Session,
+    held: &mut VecDeque<Request>,
+    message: &Outgoing,
+) -> Result<bool, TransportFailure> {
+    while !session.take_credit(message.subscription) {
+        match take(events, session)? {
+            Taken::Request(request) => {
+                if held.len() == HELD_MAX {
+                    return Err(TransportFailure(format!(
+                        "more than {HELD_MAX} requests came while a stream message waited for \
+                         credit; request {:?} is not taken",
+                        request.id
+                    )));
+                }
+                held.push_back(request);
+            }
+            Taken::Handled => {}
+            Taken::InputEnd => return Ok(false),
+        }
+    }
+    Ok(true)
+}
+
+/// Takes the next event of the connection. A request comes back to be answered; a
+/// notification (`device.credit` is taken by the session), a fault and a count of dropped lines
+/// are handled with a line on stderr where section 20 says so.
+fn take(events: &mut Events, session: &mut Session) -> Result<Taken, TransportFailure> {
+    let Some(event) = block_on(events.next()) else {
+        return Err(TransportFailure(
+            "the event stream ended without an end reason (the receive queue overflowed)"
+                .to_owned(),
+        ));
+    };
+    match event {
+        Event::Message(message) => match &message.kind {
+            MessageKind::Request { id, method } => {
+                return Ok(Taken::Request(Request {
+                    id: id.clone(),
+                    method: method.clone(),
+                    params: message.field("params").map(ToOwned::to_owned),
+                }));
+            }
+            MessageKind::Notification { method } => match Method::parse(method) {
+                Some(Method::DeviceCredit) => {
+                    if let Err(why) = session.credit(message.field("params")) {
+                        note(&format!("a device.credit is not taken: {why}"));
+                    }
+                }
+                // JSON-RPC answers no notification.
+                _ => note(&format!("a notification {method} is not answered")),
+            },
+            MessageKind::Response { id, .. } => {
+                note(&format!(
+                    "a response {id:?} pairs with no request of this host"
+                ));
+            }
+        },
+        Event::Fault(error) => note(&format!("a line is not taken: {error}")),
+        Event::Dropped(count) => note(&format!(
+            "dropped {} notifications and {} malformed lines{}",
+            count.messages,
+            count.faults,
+            if count.overflowed {
+                " (lower bounds)"
+            } else {
+                ""
+            }
+        )),
+        // A launched child's stderr; the served side has none.
+        Event::Stderr(_) | Event::StderrDropped(_) => {
+            note("an event of a launched child's stderr is not expected here");
+        }
+        Event::Ended(EndReason::InputClosed) => return Ok(Taken::InputEnd),
+        Event::Ended(reason) => {
+            return Err(TransportFailure(format!(
+                "the connection ended: {}",
+                end_reason(&reason)
+            )));
+        }
+    }
+    Ok(Taken::Handled)
 }
 
 fn end_reason(reason: &EndReason) -> String {
