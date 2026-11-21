@@ -213,7 +213,7 @@
     }
   ],
   "testBins": {
-    "about": "Crates whose integration tests need executables of other workspace crates: { \"crate\": [\"package with the bin\"] }. The gate builds those bins before the tests.",
+    "about": "Crates whose integration tests need executables, mostly of other workspace crates: { \"crate\": [\"package with the bin\"] }. A crate may name its own package for a test-only executable that its tests run (hbs_adapter: hbs-adapter-rig, N plan OD-44 (a)); cargo builds a package's own bins for its integration tests anyway, so such an entry only builds them earlier. The gate builds those bins before the tests.",
     "map": {
       "hbs_cli": ["hbs_simhost", "hbs_testkit", "hbs_driver_std"],
       "hbs_simhost": ["hbs_testkit"],

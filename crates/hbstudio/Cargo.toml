@@ -16,7 +16,8 @@ path = "src/main.rs"
 
 [features]
 # Hand-made test values (src/fixtures/) for the crate's integration tests; never a
-# default and never asked for by a normal dependency (tools/README.md, "Fixture paths").
+# default and never asked for by a normal dependency (tools/README.md, "The `fixtures`
+# feature in the manifests").
 fixtures = []
 
 [dependencies]

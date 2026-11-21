@@ -9,9 +9,9 @@ publish.workspace = true
 # Hand-made test values (src/fixtures/) for the tests of other crates: contract 51's writer of a
 # trust record into a test place (N plan OD-42, S3-C1 g), named by the dev-dependencies of
 # hbs_cli and hbs_workspace. Never a default and never asked for by a normal dependency
-# (tools/README.md, "Fixture paths"). It switches on the fixtures of every normal workspace
-# dependency that has them, because fixture code can name only those and no later row edits
-# this manifest (N plan T-13).
+# (tools/README.md, "The `fixtures` feature in the manifests"). It switches on the fixtures of
+# every normal workspace dependency that has them, because fixture code can name only those and
+# no later row edits this manifest (N plan T-13).
 fixtures = [
     "hbs_schema/fixtures",
     "hbs_catalog/fixtures",

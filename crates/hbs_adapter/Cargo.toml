@@ -24,7 +24,8 @@ hbs_wire.workspace = true
 futures = { workspace = true, features = ["executor"] }
 
 # The system-wide monotonic counter that stamps the moment a reply is read (design 7, time;
-# clock `adapter`): QueryPerformanceCounter and QueryPerformanceFrequency (N plan 6).
+# clock `adapter`): QueryPerformanceCounter and QueryPerformanceFrequency (N plan 6). Both are
+# Win32_System_Performance with no further cfg (windows-0.62.2; the S3-C0 report, third row).
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.62.2", features = ["Win32_System_Performance"] }
 

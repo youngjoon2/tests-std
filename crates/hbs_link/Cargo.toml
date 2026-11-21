@@ -8,10 +8,10 @@ publish.workspace = true
 [features]
 # Dev-only: hand-made test values and the practice-session hosting (ADR 0032 C 3, N plan
 # OD-86 (a); S3-C2b b1, S3-N4l), named by the dev-dependency of hbs_cli (S3-GATE, S3-N6). Never
-# a default and never asked for by a normal dependency (tools/README.md, "Fixture paths"). It
-# switches on the fixtures of every normal workspace dependency that has them: the practice
-# session shape of hbs_engine sits behind hbs_engine's `fixtures`, and no later row edits this
-# manifest (N plan T-13).
+# a default and never asked for by a normal dependency (tools/README.md, "The `fixtures` feature
+# in the manifests"). It switches on the fixtures of every normal workspace dependency that has
+# them: the practice session shape of hbs_engine sits behind hbs_engine's `fixtures`, and no
+# later row edits this manifest (N plan T-13).
 fixtures = [
     "hbs_schema/fixtures",
     "hbs_bench/fixtures",

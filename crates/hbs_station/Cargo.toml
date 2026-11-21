@@ -8,9 +8,9 @@ publish.workspace = true
 [features]
 # Hand-made test values (src/fixtures/) for the crate's integration tests and those of the
 # views and the assembly; never a default and never asked for by a normal dependency
-# (tools/README.md, "Fixture paths"). It switches on the fixtures of every normal workspace
-# dependency that has them, because fixture code can name only those and no later row edits
-# this manifest (G plan G-27).
+# (tools/README.md, "The `fixtures` feature in the manifests"). It switches on the fixtures of
+# every normal workspace dependency that has them, because fixture code can name only those and
+# no later row edits this manifest (G plan G-27).
 fixtures = ["hbs_schema/fixtures"]
 
 # The engine session model (contract 36, S3-CGc c1; body S3-G3). It reaches the engine only

@@ -320,9 +320,14 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
 - **machine-store-app** (`hbs_workspace`, tests included; G plan OD-41 (a), first step): no path of
   `hbs_machine_store`. The one-segment path matches every path of the crate by prefix, as in
   `knowledge`. The edge `hbs_workspace` → `hbs_machine_store` reaches the store's whole surface
-  (permits, device locks, the energize log, trust-record writes) from the GUI process; after
+  (permits, device locks, the energize log, trust-record writes) from the GUI process. After
   contract 51 (S3-C1 g) gives the app its read-only surface, the lead narrows the rule (a policy
-  adjustment) so that it blocks every path outside that surface and the `fixtures` writer.
+  adjustment). The rules have no allow-list form (S3-C Step 0 3.7): the narrowed rule lists the
+  store's writing surface (its modules and types in `paths`, its method names in `idents`) and
+  blocks only what it lists. The read-only surface and the `fixtures` writer pass because they
+  are not listed, and so does a writing item added to the store later until it is added to the
+  list; a method reached through a value, `Deref` or a trait escapes `paths` (see below), and
+  `idents` covers only the names it lists.
 - **Clippy, spawn** (type-resolved, every crate except `@spawn`): the root `clippy.toml` has a
   `# BEGIN spawn-ban` ... `# END spawn-ban` block with `disallowed-methods`
   (`std::process::Command::{new, spawn, output, status}`) and `disallowed-types`
