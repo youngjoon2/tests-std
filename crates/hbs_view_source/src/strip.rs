@@ -1,0 +1,241 @@
+//! The diagnostics strip of the source view and its words (contract 28 view share, row c2;
+//! S2-CG plan 5.3 item 8; `ux.md` 3 and 4.8; `hbs_view_source.md` 9.4, 9.9): which items the
+//! strip shows for an analysis, in which order, with which text. Real and pure: no gpui call.
+//!
+//! Every text here is a message, not a state label (`ux.md` 3: the literal text of the
+//! stage-2 source view's messages is the contract document's). The state words in them are
+//! the fixed words of `ux.md` 3: `찾는 중`, `쓸 수 없음(이유)`, `낡음`, the axis "진단", the
+//! pack states. A value this version does not know is `이 버전이 모르는 값 {철자}` (FB-2).
+
+use std::fmt::Debug;
+use std::path::Path;
+use std::sync::Arc;
+
+use gpui::SharedString;
+use hbs_catalog::PackState;
+use hbs_schema::Severity;
+use hbs_workspace::{
+    CHECK_LAYERS, CheckLayer, DocumentAnalysis, Freshness, ItemPack, LayerReason, LayerState,
+    PackNote,
+};
+
+use crate::tables::{SEVERITY_LABELS, severity_label};
+
+/// The strip while the document has no published analysis yet (`ux.md` 3: the answer has not
+/// come). Never "no problems".
+pub const STRIP_PENDING: &str = "찾는 중";
+
+/// Why a view or a panel built without the analysis service shows no language help
+/// (`SourceServices` without `with_analysis`) [출발점].
+pub const NO_ANALYSIS: &str = "분석이 이어지지 않음";
+
+/// The fixed phrase of a value this version does not know (`ux.md` 3, FB-2). It is followed by
+/// one space and the value's spelling (its `Debug` text for a variant of another crate's
+/// `#[non_exhaustive]` enumeration), without a colon.
+pub const UNKNOWN_VALUE: &str = "이 버전이 모르는 값";
+
+/// The note of a completion item whose pack contract 25 does not name (`ItemPack::NotNamed`):
+/// its pack is not known, and it is never shown as allowed [출발점].
+pub const ITEM_PACK_UNKNOWN: &str = "팩: 알 수 없음";
+
+/// The head of the note on the files the analysis read from their saved bytes while they are
+/// open with unsaved edits (`ux.md` 3, the message `저장된 내용 기준`).
+pub const SAVED_BYTES: &str = "저장된 내용 기준";
+
+/// The names of the three check layers in the strip (`ux.md` 4.8: "텍스트, 레지스트리, DUT
+/// 프로필과 벤치", CHK-1) [출발점], in the order of `CHECK_LAYERS`.
+pub const LAYER_NAMES: [(CheckLayer, &str); 3] = [
+    (CheckLayer::Text, "텍스트"),
+    (CheckLayer::Registry, "레지스트리"),
+    (CheckLayer::Bench, "DUT 프로필과 벤치"),
+];
+
+/// What one item of the strip says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StripKind {
+    /// No analysis of the document is published yet: [`STRIP_PENDING`].
+    Pending,
+    /// How many findings of this severity the layers that ran found.
+    Count(Severity),
+    /// This layer did not run: `{layer}: 쓸 수 없음({이유})`.
+    Unavailable(CheckLayer),
+    /// What this layer shows is stale: `{layer}: 낡음`.
+    Stale(CheckLayer),
+    /// A pack whose declarations the document uses and whose state is neither `Product` nor
+    /// `Enabled`: `{pack}: {state}`.
+    Pack,
+    /// The files the analysis read from their saved bytes while they are open with unsaved
+    /// edits.
+    UnsavedInputs,
+}
+
+/// One item of the strip: what it says and its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StripItem {
+    pub kind: StripKind,
+    pub text: SharedString,
+}
+
+impl StripItem {
+    fn new(kind: StripKind, text: impl Into<SharedString>) -> StripItem {
+        StripItem {
+            kind,
+            text: text.into(),
+        }
+    }
+}
+
+/// The items of the strip, in their order (`hbs_view_source.md` 9.4):
+///
+/// 1. No published analysis (`None`): one item, [`StripKind::Pending`].
+/// 2. The count of each severity, in the order of [`SEVERITY_LABELS`], over the findings of the
+///    layers that ran. A count that is not 0 is always shown; a count of 0 only when all three
+///    layers ran, so that a 0 never speaks for a layer that did not run.
+/// 3. For each layer in the order of `CHECK_LAYERS`: its reason when it did not run, then
+///    `낡음` when its `freshness` is `Stale`.
+/// 4. One item per pack note that has a state word ([`pack_note_text`]), in the analysis'
+///    order.
+/// 5. When `unsaved` is not empty, one item that names those files ([`unsaved_inputs_text`]).
+///
+/// `freshness` is `freshness(&analysis.key, &now)`; a view that cannot ask `now` passes
+/// `Stale` for each layer (it cannot show the analysis as current).
+pub fn strip_items(
+    analysis: Option<&DocumentAnalysis>,
+    freshness: [Freshness; 3],
+    unsaved: &[Arc<Path>],
+) -> Vec<StripItem> {
+    let Some(analysis) = analysis else {
+        return vec![StripItem::new(StripKind::Pending, STRIP_PENDING)];
+    };
+    let mut items = Vec::new();
+    let all_ran = analysis
+        .layers
+        .iter()
+        .all(|state| matches!(state, LayerState::Done));
+    for (severity, _) in SEVERITY_LABELS {
+        let count = analysis
+            .findings
+            .iter()
+            .filter(|finding| finding.diagnostic.severity == severity)
+            .count();
+        if count > 0 || all_ran {
+            items.push(StripItem::new(
+                StripKind::Count(severity),
+                count_text(severity, count),
+            ));
+        }
+    }
+    for layer in CHECK_LAYERS {
+        if let LayerState::Unavailable(reason) = &analysis.layers[layer.index()] {
+            items.push(StripItem::new(
+                StripKind::Unavailable(layer),
+                unavailable_text(layer, reason),
+            ));
+        }
+        if freshness[layer.index()] == Freshness::Stale {
+            items.push(StripItem::new(StripKind::Stale(layer), stale_text(layer)));
+        }
+    }
+    for note in analysis.pack_notes.iter() {
+        if let Some(text) = pack_note_text(note) {
+            items.push(StripItem::new(StripKind::Pack, text));
+        }
+    }
+    if let Some(text) = unsaved_inputs_text(unsaved) {
+        items.push(StripItem::new(StripKind::UnsavedInputs, text));
+    }
+    items
+}
+
+/// The name of `layer` in [`LAYER_NAMES`].
+pub fn layer_name(layer: CheckLayer) -> &'static str {
+    LAYER_NAMES[layer.index()].1
+}
+
+/// The reason of a layer that did not run, the `이유` of `쓸 수 없음(이유)` [출발점]. A reason
+/// this version does not know is `이 버전이 모르는 값 {Debug}`.
+pub fn layer_reason_text(reason: &LayerReason) -> String {
+    match reason {
+        LayerReason::NotThisKind => "이 파일 종류에는 없음".to_owned(),
+        LayerReason::NotToml => "TOML로 읽지 못함".to_owned(),
+        LayerReason::RegistryLoading => "레지스트리를 읽는 중".to_owned(),
+        LayerReason::ProjectFile => "프로젝트 파일에 문제가 있음".to_owned(),
+        LayerReason::NoDutProfile => "DUT 프로필을 고르지 않음".to_owned(),
+        LayerReason::DutProfileNotLoaded(_) => "DUT 프로필을 읽지 못함".to_owned(),
+        LayerReason::ProfileNotLoaded { name, .. } => {
+            format!("프로필을 읽지 못함: {}", name.as_str())
+        }
+        other => unknown_text(other),
+    }
+}
+
+/// `{word} {count}`: the count of findings of `severity` (`ux.md` 3, the axis "진단").
+pub fn count_text(severity: Severity, count: usize) -> String {
+    format!("{} {count}", severity_label(severity))
+}
+
+/// `{layer}: 쓸 수 없음({이유})`: `layer` did not run.
+pub fn unavailable_text(layer: CheckLayer, reason: &LayerReason) -> String {
+    format!(
+        "{}: 쓸 수 없음({})",
+        layer_name(layer),
+        layer_reason_text(reason)
+    )
+}
+
+/// `{layer}: 낡음`: what `layer` shows was made from inputs that changed since.
+pub fn stale_text(layer: CheckLayer) -> String {
+    format!("{}: 낡음", layer_name(layer))
+}
+
+/// The word of a pack state beside a declaration of that pack (`ux.md` 3: `허용 안 됨`,
+/// `제품 자리(미검증)`, `허용 뒤 바뀜`, `개발 중`); `None` for `Product` and `Enabled`, the two
+/// states that need no word (plan 4.3 item 16).
+pub fn pack_state_word(state: PackState) -> Option<&'static str> {
+    match state {
+        PackState::Product | PackState::Enabled => None,
+        PackState::ProductUnverified => Some("제품 자리(미검증)"),
+        PackState::NotEnabled => Some("허용 안 됨"),
+        PackState::Changed => Some("허용 뒤 바뀜"),
+        PackState::Development => Some("개발 중"),
+    }
+}
+
+/// `{pack}: {state}` for a pack whose state has a word ([`pack_state_word`]); `None` otherwise.
+pub fn pack_note_text(note: &PackNote) -> Option<String> {
+    pack_state_word(note.state).map(|word| format!("{}: {word}", note.pack.as_str()))
+}
+
+/// The note of a completion item's pack in its menu row: the pack and its state word for a
+/// pack that is neither `Product` nor `Enabled`, [`ITEM_PACK_UNKNOWN`] when contract 25 does
+/// not name the pack (it is never shown as allowed), nothing for an item of no pack.
+pub fn item_note(pack: &ItemPack) -> Option<String> {
+    match pack {
+        ItemPack::NoPack => None,
+        ItemPack::Pack(note) => pack_note_text(note),
+        ItemPack::NotNamed => Some(ITEM_PACK_UNKNOWN.to_owned()),
+    }
+}
+
+/// `저장된 내용 기준: {이름}, {이름}`: the file names of `paths`, in their order, joined by `, `;
+/// `None` when there are none.
+pub fn unsaved_inputs_text(paths: &[Arc<Path>]) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = paths.iter().map(|path| file_name(path)).collect();
+    Some(format!("{SAVED_BYTES}: {}", names.join(", ")))
+}
+
+/// The last segment of `path` as text, or the whole path when it has none.
+fn file_name(path: &Path) -> String {
+    match path.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => path.display().to_string(),
+    }
+}
+
+/// `이 버전이 모르는 값 {Debug}` (FB-2).
+pub(crate) fn unknown_text(value: &impl Debug) -> String {
+    format!("{UNKNOWN_VALUE} {value:?}")
+}

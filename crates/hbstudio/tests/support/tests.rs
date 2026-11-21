@@ -1,8 +1,8 @@
 //! Tests of the test means: each test names the mistake of the means it would catch.
 //!
-//! `AppHarness::start` is not tested here: in contract row c1 it would only see the stage stub
-//! of `Assembly::start`, and a test that sees a stub lives only in the package that removes it
-//! (S2-CG decisions 9). Package S2-G7's tests start it.
+//! `AppHarness` is tested through its uses: the tests of `start` and `finder` (package S2-G7)
+//! start the assembly with it, and so does the probe of `surface/part2.rs` (contract row c2).
+//! The scenario's files are tested here.
 
 use gpui::{
     AppContext, Bounds, Entity, Focusable, Point, TestAppContext, WindowBounds, WindowOptions, px,
@@ -12,6 +12,47 @@ use hbs_ui::{InputTextStyle, TextInput, TextInputEvent, UiAppearance, install_te
 use hbs_workspace::fixtures::{PROJECT_EMPTY_FOLDERS, PROJECT_FILES};
 
 use super::{ScratchApp, SpecTable, WindowDriver, code_spans, record, section, spec_table};
+
+/// Catches scenario files written with other bytes or into another folder, inputs whose pack
+/// place is not the scratch one, or a product place made before the scenario is written.
+#[test]
+fn write_scenario_puts_the_project_and_the_std_pack_into_their_folders() {
+    use hbs_view_source::fixtures::scenario::{scenario_product_files, scenario_project_files};
+
+    let scratch = ScratchApp::new("hbstudio-support-scenario");
+    let product = scratch.product_place().to_path_buf();
+    assert_eq!(product, scratch.root().join("packs"));
+    assert!(!product.exists());
+    assert_eq!(scratch.inputs().pack_places(), None);
+    let places = scratch.inputs_with_packs();
+    assert_eq!(places.folders(), &Ok(scratch.folders().clone()));
+    let Some(places) = places.pack_places() else {
+        panic!("the inputs carry no pack places");
+    };
+    assert_eq!(&*places.product, product.as_path());
+    scratch.write_scenario();
+    for file in scenario_project_files() {
+        let path = scratch.project_path(file.path);
+        assert_eq!(
+            scratch.read(&path).as_deref(),
+            Some(file.bytes),
+            "{}",
+            file.path
+        );
+    }
+    for file in scenario_product_files() {
+        let mut path = product.clone();
+        path.extend(file.path.split('/'));
+        assert_eq!(
+            scratch.read(&path).as_deref(),
+            Some(file.bytes),
+            "{}",
+            file.path
+        );
+    }
+    assert_eq!(scratch.names(&product), ["std"]);
+    scratch.finish();
+}
 
 /// Catches a scratch folder without its three folders, app folders that are not under it,
 /// inputs over other folders, or a `finish` that leaves the folder.

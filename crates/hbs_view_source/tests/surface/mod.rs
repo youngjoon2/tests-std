@@ -1,6 +1,9 @@
 //! One test per function and value of contract row c1 that works now and keeps working
 //! (`hbs_view_source.md` 2, 4, 7). Nothing here sees a stage stub (S2-CG decisions 9) or
-//! pins an answer that package S2-G2 or S2-G9 changes (plan G-16).
+//! pins an answer that package S2-G2 or S2-G9 changes (plan G-16). Contract row c2's are in
+//! `part2`.
+
+mod part2;
 
 use gpui::{AppContext, EventEmitter, Focusable, Render, SharedString, TestAppContext};
 use hbs_ui::InputError;

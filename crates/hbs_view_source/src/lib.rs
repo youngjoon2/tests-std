@@ -3,15 +3,21 @@
 //! panel. A view crate (plan G-8): it registers nothing and names no shell item and no other
 //! view.
 //!
-//! The description document is `docs/interfaces/hbs_view_source.md`. This is part 1:
+//! The description document is `docs/interfaces/hbs_view_source.md`. Part 1:
 //! [`SourceServices`], [`SourceView`] with its frame record, the notices and errors with their
 //! text, and the three editor options the view gives the widget (surface: contract row c1;
-//! bodies: package S2-G2). Row c2 and package S2-G9 add part 2.
+//! bodies: package S2-G2). Part 2 (surface: contract row c2; bodies: package S2-G9):
+//! [`SourceServices::with_analysis`], the tables from the analysis to the widget
+//! (`tables`), the diagnostics strip and its words (`strip`), the outline panel
+//! [`OutlineView`] (`outline`), and the part-2 records of the frame.
 mod find;
 mod host;
 mod notice;
+mod outline;
 mod services;
 mod source;
+mod strip;
+mod tables;
 mod view;
 
 #[cfg(feature = "fixtures")]
@@ -20,9 +26,23 @@ pub mod fixtures;
 use hbs_ui::editor::LineBreak;
 
 pub use notice::{
-    ERROR_UNKNOWN_DOCUMENT, NOTICE_TARGET_GONE, SourceNotice, SourceViewError, SourceViewEvent,
+    CompletionUnavailable, ERROR_UNKNOWN_DOCUMENT, NOTICE_TARGET_GONE, SourceNotice,
+    SourceViewError, SourceViewEvent,
+};
+pub use outline::{
+    OUTLINE_EMPTY, OUTLINE_NO_ANALYSIS, OUTLINE_NO_DOCUMENT, OUTLINE_PENDING, OUTLINE_STALE,
+    OUTLINE_TITLE, OutlineEvent, OutlineFrame, OutlineRow, OutlineState, OutlineView, outline_rows,
 };
 pub use services::SourceServices;
+pub use strip::{
+    ITEM_PACK_UNKNOWN, LAYER_NAMES, NO_ANALYSIS, SAVED_BYTES, STRIP_PENDING, StripItem, StripKind,
+    UNKNOWN_VALUE, count_text, item_note, layer_name, layer_reason_text, pack_note_text,
+    pack_state_word, stale_text, strip_items, unavailable_text, unsaved_inputs_text,
+};
+pub use tables::{
+    HELP_NOT_GIVEN, QUICK_FIX_TITLES, SEVERITY_LABELS, completion_menu_item, finding_mark,
+    mark_style, offers_fix, quick_fix_menu_item, quick_fix_title, severity_label, token_kind,
+};
 pub use view::{SourceView, SourceViewFrame};
 
 /// The indent width the view gives the widget for every document of part 1, and for TOML

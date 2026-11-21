@@ -4,7 +4,10 @@
 //! explorer rows fixture (`hbstudio.md` 49.16).
 //!
 //! The documents are read with `include_str!`. A value marked [출발점] has no source but this
-//! contract: its evidence is the row of `hbstudio.md` 49.14 that states it.
+//! contract: its evidence is the row of `hbstudio.md` 49.14 that states it. The part-2 command
+//! table of contract row c2 is in `part2`.
+
+mod part2;
 
 use hbs_view_explorer::ExplorerRowKind;
 use hbs_workspace::{EntryKind, fixtures::snapshot_small};

@@ -5,7 +5,7 @@
 - 크레이트: `hbstudio`. 실행 파일 계층이고 창을 연다(`tools/policy/layers.json`: `layer: exe`, `gpui: all`, 의존은 `@pure_data`, `@model`, `@ui`). `[lib]`(시험이 돌리는 조립)과 `[[bin]] hbstudio`(그것을 띄우는 실행 파일)가 있다. 일반 의존은 `gpui`, `gpui_platform`, `hbs_ui`, `hbs_shell`, `hbs_workspace`, 세 뷰, `hbs_text`다. 시험에서만 `gpui`의 `test-support`, `hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_plan`의 `fixtures`, `hbs_testkit`을 쓴다. 자기 `fixtures` 기능이 있다(49.16). 새 외부 크레이트는 없다.
 - 하는 일: 만드는 차례, 등록(패널, 상태 표시줄 항목, 명령, 메뉴), 모델의 사건을 셸의 호출이나 뷰의 메서드로 옮기는 구독, 상태 표시줄 항목 셋. 탭과 문서를 잇고, 저장과 닫기와 창 닫기의 차례를 지키고, 알림을 보이고, 세션을 되살린다.
 - 하지 않는 일: 규칙을 두지 않는다(계획 G-9). 무엇이 저장 안 됨인지(작업공간), 찾기의 순위(셸), 누르면 무엇이 열리는지(탐색), 어느 파일이 찾기에 드는지(작업공간)는 그 주인의 것이고 거기서 시험한다. 예외는 하나다: 메시지 항목의 알림 기록(`NoticeLog`, 49.8). 파일을 직접 읽거나 쓰지 않는다(작업공간이 한다). 프로세스를 띄우지 않는다. 명령줄과 환경 변수를 읽지 않는다(ST-4).
-- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 1부의 표면, 표, 문구와 문구 함수, 상태 줄의 함수, 알림 기록, fixture, 시험 틀, 확인할 것 1과 3을 썼다. 꾸러미 S2-G7이 1부의 본문을 쓰고 단계 표지를 지웠다(49.17). 1부의 표면은 모두 동작한다. S2-G7이 정한 읽기는 49.19 끝에 있다. 2부(개요 패널, 편집기 명령 넷, 레지스트리와 분석)는 행 c2(S2-CGc2)와 꾸러미 S2-G10이 쓴다.
+- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 1부의 표면, 표, 문구와 문구 함수, 상태 줄의 함수, 알림 기록, fixture, 시험 틀, 확인할 것 1과 3을 썼다. 꾸러미 S2-G7이 1부의 본문을 쓰고 단계 표지를 지웠다(49.17). 1부의 표면은 모두 동작한다. S2-G7이 정한 읽기는 49.19 끝에 있다. 2부(개요 패널, 편집기 명령 넷, 레지스트리와 분석)는 행 c2(S2-CGc2)가 표면을 썼고(49.20~49.28) 꾸러미 S2-G10이 본문을 쓴다.
 - 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다. "참고서 §N"은 `zed-reference.md`의 절이다.
 
 ## 49.1 근거와 구현의 자리
@@ -29,12 +29,13 @@
 | 들어오는 것 | `inputs.rs` | `surface/inputs.rs` |
 | 조립, 모델, 사건, 시작의 오류 | `assembly.rs`와 그 자식 모듈(S2-G7): `assembly_register.rs`(창까지 쥐는 등록), `assembly_window.rs`(주 창, 세션, 설정 창, 모양), `assembly_tabs.rs`(문서와 탭, 저장, 디스크에서 바뀐 파일), `assembly_quit.rs`(창 닫기와 끝내는 차례), `assembly_finder.rs`(파일 찾기의 목록), `assembly_commands.rs`(명령과 메뉴가 하는 일) | `start`, `finder`(S2-G7), `scenario`(S2-G10) |
 | 명령, 메뉴, 이유 | `commands.rs` | `fixture`, `start/commands.rs` |
+| 2부의 명령 넷(행 c2) | `commands_part2.rs` | `fixture/part2.rs`, `scenario`(S2-G10) |
 | 상태 항목의 id, 낱말, 줄 | `status.rs` | `surface/status.rs`, `fixture` |
 | 상태 항목의 `Render` 엔티티 | `items.rs`(S2-G7) | `start/status.rs` |
 | 알림 기록 | `notices.rs` | `surface/notices.rs` |
 | 물음의 문구, 실패의 낱말 | `text.rs` | `surface/text.rs`, `fixture` |
 | 실행 파일 | `main.rs` | 없음(빌드만 한다, 49.15) |
-| fixture | `fixtures/part1.rs` | `fixture` |
+| fixture | `fixtures/part1.rs`, `fixtures/part2.rs`(행 c2) | `fixture` |
 | 시험 틀 | | `support`(그 시험은 `support/tests.rs`) |
 
 ## 49.2 표면
@@ -47,7 +48,7 @@ pub struct AppInputs { /* 비공개 */ }
 impl AppInputs {
     pub fn new(folders: Result<AppFolders, FolderError>) -> AppInputs;
     pub fn folders(&self) -> &Result<AppFolders, FolderError>;
-    // 행 c2: pub fn with_pack_places(self, places: PackPlaceInputs) -> AppInputs;
+    // 행 c2: pub fn with_pack_places(self, places: PackPlaceInputs) -> AppInputs;  pub fn pack_places(&self) -> Option<&PackPlaceInputs>;  (49.20)
 }
 
 // 조립(assembly.rs)
@@ -58,7 +59,7 @@ impl Models {
     pub fn documents(&self) -> &Entity<Documents>;  pub fn project(&self) -> &Entity<Project>;
     pub fn context(&self) -> &Entity<WorkspaceContext>;  pub fn navigator(&self) -> &Entity<Navigator>;
     pub fn settings(&self) -> &Entity<Settings>;  pub fn ui_state(&self) -> &Entity<UiStateStore>;
-    // 행 c2: registries(), analysis()
+    // 행 c2: registries(), analysis() -> Option<&Entity<…>>  (49.20)
 }
 pub struct Assembly { /* 비공개 */ }                              // EventEmitter<AssemblyEvent>
 impl Assembly {
@@ -83,6 +84,8 @@ pub const COMMAND_OPEN_FOLDER, COMMAND_RESCAN, COMMAND_NEW_DOCUMENT, COMMAND_OPE
 pub const COMMANDS: [(&str /* id */, &str /* 제목 */); 9];
 pub const MENU: [(&str /* 이름 */, &str /* 돌리는 명령의 id */); 5];
 pub const UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_PENDING: &str;
+// 행 c2(commands_part2.rs): COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_QUICK_FIX, COMMAND_EDITOR_NEXT_DIAGNOSTIC,
+//     COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC: &str;  COMMANDS_PART2: [(&str, &str); 4]  (49.21)
 
 // 상태 항목(status.rs)
 pub const STATUS_DOCUMENT: &str = "hbstudio.status.document";  pub const STATUS_SETTINGS: &str = "hbstudio.status.settings";
@@ -128,13 +131,13 @@ pub fn ui_state_save_failed_text(failure: &UiStateSaveFailure) -> String;
 pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(label: &str, error: &ShellError) -> String;
 ```
 
-- **넓힘의 자리**(계획 G-14). `AppInputs`와 `Models`는 비공개 필드와 생성자, 접근자를 갖는다. 행 c2가 `with_pack_places`, `registries()`, `analysis()`를 더해도 쓰는 쪽의 코드가 깨지지 않는다. `Assembly`의 상태는 비공개이고 접근자로만 읽는다.
+- **넓힘의 자리**(계획 G-14). `AppInputs`와 `Models`는 비공개 필드와 생성자, 접근자를 갖는다. 행 c2가 `with_pack_places`, `pack_places`, `registries()`, `analysis()`를 더해도 쓰는 쪽의 코드가 깨지지 않았다. `Assembly`의 상태는 비공개이고 접근자로만 읽는다.
 - 계획 7.4의 스케치와 다른 곳은 49.19의 1~9다.
 - 문구 함수는 보이는 글만 만든다. 아무도 그 글로 갈래를 나누지 않는다(ER-1): 상태 줄은 글 옆에 `StatusKind`를, 알림은 `NoticeLevel`을 둔다.
 
 ## 49.3 시작의 차례 (계획 7.4의 1)
 
-1. **`start`.** 차례대로: 셸의 `install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap`(앞의 둘 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10). 모델 엔티티 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 등록(패널 `탐색`(`hbs_view_explorer::EXPLORER_TITLE`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
+1. **`start`.** 차례대로: 셸의 `install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap`(앞의 둘 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10). 모델 엔티티 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 행 c2부터 입력에 팩 자리가 있으면 그 뒤에 `Registries`와 `Analysis`(49.20). 등록(패널 `탐색`(`hbs_view_explorer::EXPLORER_TITLE`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
 2. **창.** `UiStateEvent::Loaded`가 오면: 배치 글의 `layout_from_text`, `PreparedLayout::for_app`, 주 창(`window_options`), 쥔 등록으로 `Shell::new`, 그다음 세션 복원(49.10). 창은 작고 한도가 있는 읽기 하나(`UI_STATE_MAX_BYTES`)만 기다린다: 훑기, 레지스트리, 설정 파일, 문서를 기다리지 않고 프로세스를 띄우지 않는다(PF-5, R4).
 3. **시작의 문제는 창에 보인다.** 콘솔이 없기 때문이다(실행 파일은 `windows_subsystem = "windows"`). 앱 폴더를 모름(`AppInputs`가 `Err`), 읽지 못했거나 거절한 UI 상태 파일, 셸이 거절한 배치 글은 각각 기본 배치의 창을 열고 알림 하나가 된다(49.14의 `app_folders_text`, `ui_state_load_text`, `layout_rejected_text`). 앱 폴더를 모르면 설정 항목도 `쓸 수 없음(설정 폴더를 알 수 없음: …)`을 보인다(49.7). 어느 것도 프로세스를 끝내지 않는다.
 4. **조용한 실패는 하나다.** 주 창이 열리지 않으면(`App::open_window`의 `Err`) 보일 곳이 없다. 조립은 `AssemblyEvent::WindowFailed(StartError::Window(gpui의 글))`을 내고 앱을 끝낸다. 실행 파일은 그 사건을 받아 0이 아닌 코드로 끝난다. 이것이 이 앱의 유일한 조용한 실패다.
@@ -229,7 +232,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 | `COMMAND_CLOSE_WINDOW` (`hbstudio.window.close`) | `창: 닫기` | `Shell::request_close_window`(49.6) | 없다 |
 
 - 편집기 명령의 `run`은 `CommandContext::active_tab`으로 탭의 지도에서 뷰를 찾는다(GD-26). 뷰의 `Err`는 알림이다.
-- 2부의 명령 넷(`COMMANDS_PART2`)은 행 c2가 따로 둔다.
+- 2부의 명령 넷(`COMMANDS_PART2`)은 49.21이다(행 c2가 자기 파일에 두었다).
 - `파일: 새 문서`의 `CreateFailed`와 곧바로 돌려준 `Err`는 알림이다(`create_failed_text`, `create_refused_text`). 새 문서는 경로를 먼저 고른다. 이름 없는 문서와 다른 이름으로 저장이 없다(OD-12).
 
 **메뉴**(`MENU`, 이 차례로 등록. `ux.md` 1 [출발점]: 동작하는 항목 다섯의 평평한 목록). 항목은 그 명령을 팔레트처럼 `Shell::run_command`로 돌린다. 그래서 명령이 쓸 수 있을 때만 무엇을 한다. 돌지 못하면(`Err`) 알림 `menu_refused_text`다.
@@ -343,7 +346,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 
 ## 49.16 fixture, 시험 대상, 사례 목록
 
-**fixture**(`src/fixtures/part1.rs`, 행 c1이 썼고 물결 꾸러미는 고치지 않는다. 행 c2는 자기 파일에 `expected_commands_part2()`를 둔다).
+**fixture**(`src/fixtures/part1.rs`, 행 c1이 썼고 물결 꾸러미는 고치지 않는다. 행 c2는 자기 파일 `fixtures/part2.rs`에 `expected_commands_part2()`를 두었다, 49.26).
 
 | 값 | 담은 것 | 읽는 쪽 |
 |---|---|---|
@@ -358,7 +361,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 
 | 모듈 | 내용 | 쓴 쪽 |
 |---|---|---|
-| `support` | 창 없는 시험 틀: `ScratchApp`(스크래치 앱 폴더 둘과 프로젝트 폴더, `write_project`, `project_path`, 설정과 UI 상태 파일의 자리, 읽기와 쓰기, 이름 목록, `finish`), `AppHarness`(시험 앱에서 `Assembly::start`, `settle`, 읽기와 갱신, 상태, 두 창의 운전자, 기록기), `WindowDriver`(창 하나의 그리기, 키 하나, 입력기로 가는 키들, 포커스, `simulate_close`), `record`와 `Recorder`, 문서의 절과 표를 읽는 `section`, `spec_table`, `code_spans`. 다시 시작은 둘째 앱이다: 시험은 `cx_a`와 `cx_b`를 받고 같은 `ScratchApp` 위에 둘째 `AppHarness`를 연다. 그 시험은 `support/tests.rs`(`start`는 단계 표지라 보지 않는다) | 행 c1. 물결 꾸러미는 고치지 않는다 |
+| `support` | 창 없는 시험 틀(행 c2가 넓힌 것은 49.26): `ScratchApp`(스크래치 앱 폴더 둘과 프로젝트 폴더, `write_project`, `project_path`, 설정과 UI 상태 파일의 자리, 읽기와 쓰기, 이름 목록, `finish`), `AppHarness`(시험 앱에서 `Assembly::start`, `settle`, 읽기와 갱신, 상태, 두 창의 운전자, 기록기), `WindowDriver`(창 하나의 그리기, 키 하나, 입력기로 가는 키들, 포커스, `simulate_close`), `record`와 `Recorder`, 문서의 절과 표를 읽는 `section`, `spec_table`, `code_spans`. 다시 시작은 둘째 앱이다: 시험은 `cx_a`와 `cx_b`를 받고 같은 `ScratchApp` 위에 둘째 `AppHarness`를 연다. 그 시험은 `support/tests.rs`(`start`는 단계 표지라 보지 않는다) | 행 c1. 물결 꾸러미는 고치지 않는다 |
 | `fixture` | 사본 시험(명령, 메뉴, 상태 항목, 물음, 낱말), 근거 시험(명령의 제목마다 그 문서의 코드 조각, `ux.md` 1의 메뉴 목록과 항목의 차례, `ux.md` 4.7의 물음 표, `ux.md` 1·2.1.2·3·11의 낱말, 49.14의 표), 탐색의 행이 계약 27의 `snapshot_small()`의 깊이 0 항목과 같음 | 행 c1 |
 | `surface` | 동작하는 것(49.17): `AppInputs`, `StartError`의 글과 `AssemblyEvent`, 알림 기록의 걸음 표와 찬 기록, 문서·설정 항목의 줄과 종류의 아이콘·색조, 문구 함수마다의 표, 두 크레이트의 한 사실(49.9), 확인할 것 3의 탐침(49.18) | 행 c1 |
 | `start`, `finder` | 행 c1: 빈 모듈. S2-G7: 아래 사례 목록과 단계 표지를 보는 시험 | S2-G7 |
@@ -441,7 +444,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 1. **[출발점]의 글을 `ux.md`에 적을지**(문서 꾸러미): 49.14의 문구 함수 전부(열기, 다시 읽기, 새 문서, 저장, 폴더, 앱 폴더, UI 상태, 배치, 메뉴의 글), `외 {n}건`과 `버린 알림 {d}건`의 꼴, 설정 항목의 넷째 낱말과 `: {이름}`, `설정 파일 없음`, 상태 항목의 아이콘과 색조(49.7의 4), `NOTICES_MAX`의 값.
 2. **`ux.md` 1의 상태 항목 문장**: "메시지" 항목에 "메뉴가 돌리지 못한 명령"과 "곧바로 거절된 저장"을 더할지(49.8, 49.19의 9).
 3. **소유자 화면 확인표 1차**에: 상태 항목 셋의 모양과 툴팁, 알림의 활성, 디스크에서 바뀐 파일의 물음, 설정 창(둘째 창)의 열기와 닫기와 활성 전환, 경로 창, 세션 복원, 창이 뜨기까지.
-4. **`COMPLETION_ITEMS_MAX`의 사실 시험**(계획 7.4의 8)은 그 이름이 들어오는 행 b 뒤라 이 행에 없다. 행 c2가 `surface/facts.rs`에 더한다.
+4. **`COMPLETION_ITEMS_MAX`의 사실 시험**(계획 7.4의 8)은 그 이름이 들어오는 행 b 뒤라 이 행에 없다. 행 c2가 `surface/facts.rs`에 더했다(49.24).
 
 **S2-G7의 읽기**(꾸러미 S2-G7이 본문을 쓰며 정한 것. 그 지시: 없앤 골격과 정한 읽기를 이 문서에 적는다. 주도 세션이 받아들이거나 고친다. [출발점]인 것은 소유자 화면 확인표 1차에 오른다).
 
@@ -463,3 +466,142 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 16. **`설정 파일 열기`의 두 길.** 명령은 쓸 수 있을 때만 돈다(49.11의 표). 설정 창의 단추(`OpenFileRequested`)는 쓸 수 없는 파일의 배너에만 있으므로 폴더를 알면 곧바로 연다. 폴더를 모르면 알림 `설정: 설정 파일 열기: 쓸 수 없음(설정 폴더를 알 수 없음)`이다.
 17. **알림의 수준**(49.8): 원문 뷰의 `Rejected`, 탐색의 `FilterRejected`, 셸의 `QueryRejected`, 메뉴의 `Unavailable`, 새로 고침과 창 닫기와 파일 찾기의 거절은 `Warning`이고 그 밖은 `Error`다.
 18. **실행 파일의 글**은 표준 오류에 쓴다(49.3의 5).
+
+## 계약 49 행 c2 추가: 조립 2부의 표면
+
+이 절은 행 c2(꾸러미 S2-CGc2)의 몫이다. 계약 27 행 b의 레지스트리 공급과 분석(`hbs_workspace.md` 27.29~27.37), 원문 뷰 2부의 표면(`hbs_view_source.md` 9절) 위에 선다. 본문은 꾸러미 S2-G10이 쓴다(49.27). 1부의 표면과 동작은 바뀌지 않는다(계획 G-14): 팩 자리가 없는 입력의 조립은 1부의 조립이다.
+
+- **근거.** 계획 7.4절(1의 "from part 2 `개요` left", 2, 7, 8, 10의 `COMMANDS_PART2`, 스케치의 "row c2"), 8.1절, 8.2절, 10.2절의 S2-G10 행, cut-11, cut-25, 결정 13절("To S2-CGc2"), 26절, 27절, `ux.md` 1절, 4.8절.
+- **상태.** 행 c2가 표면(`AppInputs::with_pack_places`, `pack_places`, `Models::registries`, `Models::analysis`, `COMMANDS_PART2`와 그 id 넷), 팩 자리가 있을 때 두 서비스를 짓는 일, fixture(`fixtures/part2.rs`), 시험 틀의 넓힘, 두 크레이트의 한 사실의 시험을 썼다. 등록과 연결은 S2-G10의 몫이고 아직 없다(49.27).
+
+### 49.20 들어오는 것과 모델 (행 c2)
+
+```rust
+impl AppInputs {
+    pub fn with_pack_places(self, places: PackPlaceInputs) -> AppInputs;   // 두 번 부르면 뒤의 것
+    pub fn pack_places(&self) -> Option<&PackPlaceInputs>;                  // 준 그대로. 없으면 None
+}
+impl Models {
+    pub fn registries(&self) -> Option<&Entity<Registries>>;               // 팩 자리가 있을 때만 Some
+    pub fn analysis(&self) -> Option<&Entity<Analysis>>;                   // registries()와 함께 Some
+}
+```
+
+1. **두 서비스.** `start`는 입력에 팩 자리가 있으면 1부의 모델 여섯 뒤에 `Registries::new(자리, Project, Documents)`와 `Analysis::new(Documents, Project, Registries, WorkspaceContext)`를 짓는다(49.3의 1. 서비스가 따르는 것보다 뒤다). 없으면 짓지 않고 두 접근자가 `None`이다: 지어낸 자리로 레지스트리를 짓지 않는다(AGENTS 2.7). 창은 그 둘을 기다리지 않는다: 여전히 UI 상태 읽기 하나만 기다린다(49.3의 2, PF-5).
+2. **실행 파일의 의무**(S2-G10). `main`은 `app_places(실행 파일)`의 `product_packs`로 `PackPlaceInputs::new`를 지어 `with_pack_places`로 준다. 사용자 팩 자리는 2단계에 읽지 않는다(`hbs_workspace.md` 27.30의 2). 시험은 스크래치의 제품 자리를 준다(지시: 실제 사용자 폴더와 사용자 팩 자리를 쓰지 않는다).
+3. **팩 자리가 없는 조립.** 1부의 시험이 그렇다. 원문 뷰는 분석 서비스 없이 짓고(언어 도움이 없는 1부의 뷰, `hbs_view_source.md` 9.2), 개요 패널을 등록하지 않는다(49.22). 그 둘은 조립의 짓는 차례의 일이고 규칙이 아니다(G-9).
+
+### 49.21 2부의 명령 (계획 7.4의 10)
+
+`COMMANDS_PART2`(`commands_part2.rs`, 자기 파일). S2-G10이 `COMMANDS` 뒤에 이 차례로 등록한다.
+
+| id | 제목 | 하는 일 | 쓸 수 없을 때 |
+|---|---|---|---|
+| `COMMAND_EDITOR_COMPLETIONS` (`hbstudio.editor.show_completions`) | `편집기: 완성 보이기` | 활성 탭 뷰의 `perform(EditorAction::ShowCompletions)` | 활성 문서 탭이 없음: `열린 문서 탭 없음`(셸의 `UNAVAILABLE_NO_DOCUMENT_TAB`) |
+| `COMMAND_EDITOR_QUICK_FIX` (`hbstudio.editor.quick_fix`) | `편집기: 빠른 수정` | `perform(EditorAction::ShowQuickFixes)` | 같다 |
+| `COMMAND_EDITOR_NEXT_DIAGNOSTIC` (`hbstudio.editor.next_diagnostic`) | `편집기: 다음 진단` | `perform(EditorAction::NextDiagnostic)` | 같다 |
+| `COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC` (`hbstudio.editor.previous_diagnostic`) | `편집기: 이전 진단` | `perform(EditorAction::PreviousDiagnostic)` | 같다 |
+
+- 제목은 `ux.md` 4.8의 "팔레트의 명령"이다. 키(`ctrl-space`, `ctrl-.`, `f8`, `shift-f8`)는 키트의 `LANGUAGE_KEYMAP`이고(`hbs_ui.md` 28.6) 조립은 키를 묶지 않는다.
+- 편집기 명령은 1부의 것과 같이 `CommandContext::active_tab`으로 탭의 지도에서 뷰를 찾는다(49.11). 뷰의 `Err`(`ShowQuickFixes`의 `Editor(NoFixUnderCaret)` 같은 것)는 알림이다. 명령이 돈 뒤 포커스는 셸이 돌려준 곳이다. 뷰는 명시적 완성 요청에 포커스와 상관없이 답한다(`hbs_view_source.md` 9.5의 1).
+- 분석 서비스가 없는 조립(49.20의 3)에서도 등록한다: `편집기: 완성 보이기`는 뷰의 알림 `완성: 쓸 수 없음(분석이 이어지지 않음)`이 된다. 명령을 빼지 않는다(`ux.md` 2.1.2).
+
+### 49.22 개요 패널 (계획 7.4의 1, OD-7)
+
+1. **등록.** 모델에 분석이 있으면 S2-G10이 패널 `개요`(`hbs_view_source::OUTLINE_TITLE`)를 왼쪽 영역에 `탐색` 다음으로 등록한다. id는 `hbstudio.panel.outline`이다 [출발점](탐색의 `hbstudio.panel.explorer`와 같은 꼴, 49.19의 S2-G7의 읽기 1). 셸이 배치 상태에 그 id를 저장한다. 공장은 `OutlineView::new(원문 뷰와 같은 SourceServices, 그 창의 UiAppearance, 탭 순서, …)`다.
+2. **사건.** `OutlineEvent::Refused(글)`은 알림 `Warning`이다. 패널의 활성은 `Navigator::go_to`이고 조립은 1부의 `Requested`처럼 처리한다(49.4의 2): 문서를 열거나 그 탭을 활성으로 하고 `reveal(Line(id))`.
+3. 패널은 공유 선택을 따른다. 원문 뷰가 캐럿의 줄을 선택으로 알린다(`hbs_view_source.md` 9.8의 2). 조립은 선택을 짓지 않는다.
+
+### 49.23 원문 뷰와 분석의 연결
+
+1. **뷰를 지을 때**(49.4의 2): 모델에 분석이 있으면 `SourceServices::new(Documents, Navigator).with_analysis(분석)`이고, 없으면 `with_analysis` 없이다. 한 실행의 모든 뷰와 개요 패널에 같은 서비스다.
+2. **뷰의 2부 알림**(`SourceNotice`의 `CompletionUnavailable`, `FixRefused`, `FixStale`)은 1부의 알림처럼 그 `Display` 글로 알림 기록에 든다(49.8). 수준은 `FixRefused`가 `Error`(내부의 어긋남, ER-4), 나머지 둘이 `Warning`이다 [출발점](49.19의 S2-G7의 읽기 17의 꼴).
+3. **`Test` 목표**(49.4의 2, 계획 10.2): 2부의 뷰가 푼다(`hbs_view_source.md` 9.8의 1). 문서는 언제나 열리고 뷰는 첫 분석 전에 그 드러내기를 기다린다. 조립은 `reveal`을 한 번 부를 뿐 기다리지 않는다.
+4. 레지스트리의 상태(`Loading`, `Ready`, 프로젝트 파일의 문제)는 2단계 조립의 상태 표시줄에 항목이 없다: 원문 뷰의 진단 띠가 층의 이유로 보인다(`hbs_view_source.md` 9.4). 문제 보기는 3단계다(`ux.md` 1).
+
+### 49.24 두 크레이트의 한 사실 (계획 7.4의 8)
+
+`hbs_workspace::COMPLETION_ITEMS_MAX`(계약 25의 한도를 넘겨준 것, `hbs_workspace.md` 27.29)와 키트의 `MENU_ITEMS_MAX`는 같다(둘 다 200). 원문 뷰가 완성 목록을 그대로 메뉴로 주므로 목록이 길면 키트가 `TooManyItems`로 거절하고, 메뉴의 한도가 작으면 목록을 다시 자르게 된다. `tests/surface/facts.rs`의 `the_completion_bound_is_the_menus`가 본다(결정 13절).
+
+### 49.25 보장, 호출자의 의무, 가정하면 안 되는 것 (2부)
+
+**보장.**
+
+- 팩 자리가 없으면 레지스트리 공급도 분석도 없다(지어낸 자리가 없다). 있으면 둘 다 있고 같은 문서와 폴더를 따른다.
+- 창은 레지스트리와 분석을 기다리지 않는다.
+- 2부의 명령은 활성 문서 탭이 없을 때 빠지지 않고 이유와 함께 꺼진다.
+
+**호출자의 의무.**
+
+- 실행 파일: 실행 중인 설치의 제품 팩 자리를 준다(49.20의 2). 지어낸 자리를 주지 않는다.
+- 시험: 팩 자리에 스크래치 폴더를 준다(`ScratchApp::inputs_with_packs`). N 차선의 자료를 고치지 않는다.
+
+**가정하면 안 되는 것.**
+
+- 팩 자리가 있으면 레지스트리가 `Ready`다(짓는 중이거나 문제가 있을 수 있다).
+- `registries()`가 `Some`이면 분석이 문서를 이미 분석했다(`Analysis::snapshot`이 `None`일 수 있다).
+- 개요 패널의 id나 명령의 id에 뜻이 있다.
+
+### 49.26 fixture, 시험 틀, 사례 목록 (2부)
+
+**fixture**(`src/fixtures/part2.rs`, 행 c2가 썼고 물결 꾸러미는 고치지 않는다. 계획 cut-11: 자기 파일).
+
+| 값 | 담은 것 | 시험(`tests/fixture/part2.rs`) |
+|---|---|---|
+| `expected_commands_part2()` | `COMMANDS_PART2`의 네 줄(id, 제목), 그 차례 | 사본 시험. id가 1부의 것과 겹치지 않음. 제목이 `ux.md` 4.8의 "팔레트의 명령"의 코드 조각, 그 차례 |
+
+- 시나리오의 파일과 사례는 `hbs_view_source::fixtures::scenario`다(`hbs_view_source.md` 9.11. 계획 8.1: 두 크레이트가 읽는 것은 원문 뷰의 fixture 하나).
+
+**시험 틀**(`tests/support/`, 행 c1이 썼고 행 c2가 넓혔다. 물결 꾸러미는 고치지 않는다).
+
+- `ScratchApp::write_scenario()`: 시나리오의 프로젝트 파일을 프로젝트 폴더에, std 팩을 제품 자리(`packs`, `product_place()`)에 쓴다. 제품 자리는 그 전에는 없다.
+- `ScratchApp::inputs_with_packs()`: 앱 폴더와 그 제품 자리의 입력(`with_pack_places`).
+- 행 c1의 `AppHarness`에 붙어 있던 `allow(dead_code)`와 낡은 주석(결정 26절)을 지웠다: S2-G7의 시험과 `surface/part2.rs`가 그것을 쓴다.
+
+**시험 대상**(`tests/hbstudio.rs`의 모듈. 행 c2가 더한 것).
+
+| 모듈 | 내용 | 쓴 쪽 |
+|---|---|---|
+| `surface/part2.rs` | 팩 자리가 없으면 두 서비스가 없고 있으면 둘 다 있음, 그래도 창이 열림 | 행 c2 |
+| `surface/inputs.rs` | `with_pack_places`와 `pack_places` | 행 c1, 행 c2 |
+| `surface/facts.rs` | 49.24 | 행 c1, 행 c2 |
+| `fixture/part2.rs` | 위 표 | 행 c2 |
+| `scenario` | 행 c1과 c2: 빈 모듈. S2-G10: 아래 사례 목록 | S2-G10 |
+
+**사례 목록**(S2-G10이 `tests/scenario/`에 시험으로 쓴다. 계획 1.2 물결 3, 10.2. 앱은 `ScratchApp::write_scenario`와 `inputs_with_packs`로 시작한다).
+
+- **이은 시나리오.** `scenario_cases()`의 두 사례를 조립을 거쳐: 폴더를 열고, 문서를 `open_document(경로, Test(키))`로 열고(분석 전의 드러내기가 그 테스트에 닿는다), 탭의 뷰(`source_view`)에서 걸음을 친다. 개요의 행은 등록한 개요 패널에서 보고 그 `enter`가 조립을 거쳐 캐럿을 옮긴다. 줄 옮기기, 붙여넣은 오류의 표시와 낡음, 빠른 수정(명령 `편집기: 빠른 수정`으로도), 완성(명령 `편집기: 완성 보이기`로도), 저장한 바이트(`ctrl-s`)가 사례의 것이다.
+- **창이 먼저다.** 레지스트리가 `Ready`가 되기 전에 주 창의 틀이 있다(계획 1.2 물결 3).
+- **명령.** `COMMANDS_PART2`의 줄마다 그 제목으로 등록되었다. `COMMANDS`와 둘의 합이 등록된 명령이다(계획 G-16: S2-G10이 합을 본다). 활성 문서 탭이 없으면 넷이 `쓸 수 없음(열린 문서 탭 없음)`이다.
+- **패널.** `탐색`과 `개요`가 왼쪽에 그 차례로 등록되었다. 팩 자리 없는 시작에는 `개요`가 없다.
+- **알림.** 뷰의 2부 알림과 패널의 `Refused`가 알림 기록에 그 수준으로 든다.
+
+### 49.27 이 단계의 자리와 S2-G10의 몫
+
+| 표면 | 행 c2의 본문 | S2-G10 |
+|---|---|---|
+| `AppInputs::with_pack_places`, `pack_places` | 동작한다 | `main`이 준다(49.20의 2) |
+| `Models::registries`, `analysis`와 `start`가 그 둘을 짓는 일 | 동작한다 | - |
+| `COMMANDS_PART2`와 id 넷 | 값이다. 등록되지 않았다 | 등록과 하는 일(49.21) |
+| 개요 패널 | 없다 | 등록, 사건(49.22) |
+| 원문 뷰의 분석 | 뷰는 분석 서비스 없이 지어진다 | 49.23 |
+
+- 이 조립에는 단계 표지가 없다: 행 c2의 표면은 동작하고, 아직 없는 것(등록과 연결)은 없는 것으로 남는다. 그래서 이 행에 단계 표지를 보는 시험이 없다.
+- S2-G10이 고치는 것은 `src/*.rs`, `tests/scenario/**`와 이 문서의 단계 문장과 읽기다(결정 17절). `src/fixtures/**`, `tests/hbstudio.rs`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`는 고치지 않는다.
+- S2-G10은 S2-G7, S2-G9, 행 c2 뒤다. S2-G7의 시험은 `COMMANDS`와 `탐색`이 등록된 전부라고 보지 않는다(계획 G-16).
+
+### 49.28 계획의 글자보다 더 정한 것과 주도 세션에 묻는 것 (행 c2)
+
+**계획의 글자와 다른 곳.**
+
+1. **`Models::registries()`와 `analysis()`는 `Option`이다.** 계획은 접근자만 적었다. 1부의 입력(`AppInputs::new`)에는 팩 자리가 없고, 지어낸 자리로 짓지 않으려면 두 서비스가 없을 수 있어야 한다(49.20의 1).
+2. **`AppInputs::pack_places()`**를 더했다(계획에 없다). 입력을 준 그대로 돌려주는 접근자이고 시험 틀과 시험이 쓴다.
+3. **`start`가 팩 자리로 두 서비스를 짓는 일**을 행 c2가 썼다(계획: 조립 2부는 S2-G10). 접근자가 언제나 `None`인 표지가 되지 않게 하려는 것이다. 등록과 연결은 S2-G10의 몫이다.
+4. **`main`은 아직 팩 자리를 주지 않는다**(49.20의 2): 그 연결과 함께 S2-G10이 한다. 그때까지 실행 파일의 앱은 1부의 앱이다.
+5. **id 넷과 패널 id**(`hbstudio.panel.outline`)를 정했다 [출발점]. 계획은 제목만 적었다.
+6. **N 차선 파일의 목록**(계획 8.2): 이 크레이트는 시나리오의 파일을 `hbs_view_source::fixtures::scenario`에서 받는다(`hbs_view_source.md` 9.13의 10). `include_bytes!`의 목록이 없다.
+
+**주도 세션에 묻는 것.**
+
+1. **[출발점]**: 명령 id 넷, 패널 id, 2부 알림의 수준을 `ux.md`에 적을지.
+2. **`uses` 줄의 걸음**(`hbs_view_source.md` 9.13의 묻는 것 2): 이은 시나리오에도 없다.

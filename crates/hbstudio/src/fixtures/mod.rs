@@ -5,8 +5,12 @@
 //! - `part1` (contract row c1): the second copy of the commands, the menu, the status items,
 //!   the fixed strings, and the first explorer rows after the project of contract 27 opens
 //!   (`hbstudio.md` 49.16).
+//! - `part2` (contract row c2): the second copy of the four editor commands of part 2
+//!   (`hbstudio.md` 49.26).
 //!
-//! Each file is written by one contract row and never edited by a wave package (plan 8.1);
-//! row c2 adds its own file (`expected_commands_part2()`).
+//! The scenario of part 2 is `hbs_view_source::fixtures::scenario` (its files and its cases),
+//! which the joined run reads (plan 8.1). Each file is written by one contract row and never
+//! edited by a wave package (plan 8.1).
 
 pub mod part1;
+pub mod part2;

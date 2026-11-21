@@ -1,13 +1,22 @@
-//! Values two crates hold for one fact (`hbstudio.md` 49.9; S2-CG plan 7.4 item 8). The
-//! assembly applies the workspace's font settings to the kit's appearance, so the two ranges
-//! and defaults must agree. The fact `COMPLETION_ITEMS_MAX == MENU_ITEMS_MAX` joins this test
-//! with contract 27 row b (S2-CGb3), which brings the first of the two names.
+//! Values two crates hold for one fact (`hbstudio.md` 49.9, 49.24; S2-CG plan 7.4 item 8).
+//! The assembly applies the workspace's font settings to the kit's appearance, so the two
+//! ranges and defaults must agree; and the source view gives the kit's menu the completion
+//! list of contract 25, so the list's bound and the menu's bound must be one (contract row c2,
+//! S2-CG decisions 13).
 
+use hbs_ui::editor::MENU_ITEMS_MAX;
 use hbs_ui::metrics::FontSize;
 use hbs_workspace::{
-    CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, THEME_MODE_DEFAULT, ThemeModeSetting,
-    UI_FONT_DEFAULT,
+    COMPLETION_ITEMS_MAX, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, THEME_MODE_DEFAULT,
+    ThemeModeSetting, UI_FONT_DEFAULT,
 };
+
+/// Catches a completion list longer than the kit's menu takes (`set_menu` would refuse it with
+/// `TooManyItems`), or a menu bound that cuts the list again.
+#[test]
+fn the_completion_bound_is_the_menus() {
+    assert_eq!(COMPLETION_ITEMS_MAX, MENU_ITEMS_MAX);
+}
 
 /// Catches a font range or a default that one crate changes and the other does not: a size
 /// the settings accept that the kit refuses, or a default drawn differently by the two.

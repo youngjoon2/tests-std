@@ -8,16 +8,20 @@
 //!   child modules (`assembly_*.rs`).
 //! - `commands`: the palette commands, the app menu and the reasons of a command that cannot
 //!   run now.
+//! - `commands_part2`: the four editor commands of part 2 (contract row c2).
 //! - `status`: the three status items, their words and the lines they show.
 //! - `items`: the three status items as `Render` entities.
 //! - `notices`: the notice log of the message item.
 //! - `text`: the changed-on-disk question and the words of failures.
 //!
 //! Package S2-CGc1 (contract row c1) wrote the surface and package S2-G7 the body of part 1
-//! (`hbstudio.md` 49.17).
+//! (`hbstudio.md` 49.17). Package S2-CGc2 (contract row c2) added the surface of part 2: the
+//! pack places of the inputs, the registry supply and the analysis of the models, the four
+//! editor commands (49.20 to 49.27); package S2-G10 writes its body.
 
 mod assembly;
 mod commands;
+mod commands_part2;
 mod inputs;
 mod items;
 mod notices;
@@ -33,6 +37,10 @@ pub use commands::{
     COMMAND_OPEN_FOLDER, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, COMMANDS, MENU,
     UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_NO_SETTINGS_FOLDER,
     UNAVAILABLE_PENDING,
+};
+pub use commands_part2::{
+    COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_NEXT_DIAGNOSTIC, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC,
+    COMMAND_EDITOR_QUICK_FIX, COMMANDS_PART2,
 };
 pub use inputs::AppInputs;
 pub use notices::{NOTICES_MAX, Notice, NoticeLevel, NoticeLog};

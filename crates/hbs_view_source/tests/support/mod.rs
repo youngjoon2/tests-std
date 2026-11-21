@@ -5,26 +5,35 @@
 //!
 //! Nothing here opens a native window, reads the real clipboard or synthesizes OS input: the
 //! gpui test platform carries every event. Files are written only under the worktree's
-//! `target\testkit\` (`hbs_testkit::scratch_dir`, TS-12). Written by contract row c1; the
-//! wave packages use these means and do not change them. The module `tests` holds the tests
-//! of the means themselves.
+//! `target\testkit\` (`hbs_testkit::scratch_dir`, TS-12). Written by contract row c1;
+//! contract row c2 added the input-method helpers ([`Harness::mark`], [`Harness::commit`],
+//! [`Harness::unmark`], [`SourceHarness::widget`]) and the module `scenario`: the workspace
+//! services of part 2 over the scratch files of the editor scenario, in a window with a source
+//! view and the outline panel (`hbs_view_source.md` 9.11). The wave packages use these means
+//! and do not change them. The module `tests` holds the tests of the means themselves.
 
+pub mod scenario;
 mod tests;
+
+pub use scenario::ScenarioHarness;
 
 use std::cell::RefCell;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AppContext, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    Keystroke, Pixels, Size, Subscription, TestAppContext, VisualTestContext, Window, prelude::*,
-    px, size,
+    App, AppContext, ClipboardItem, Context, Entity, EntityInputHandler, EventEmitter, FocusHandle,
+    Focusable, Keystroke, Pixels, Size, Subscription, TestAppContext, VisualTestContext, Window,
+    prelude::*, px, size,
 };
 use hbs_testkit::scratch_dir;
 use hbs_text::Patch;
+use hbs_ui::editor::DocumentEditor;
 use hbs_ui::{UiAppearance, focus_handle, focus_scope, install_text_input_keymap};
+use hbs_view_source::fixtures::widget::editor_of;
 use hbs_view_source::{SourceServices, SourceView, SourceViewFrame};
 use hbs_workspace::fixtures::FILE_NAMES;
 use hbs_workspace::{DocumentEvent, DocumentId, DocumentSnapshot, Documents, EditMerge, Navigator};
@@ -250,6 +259,46 @@ impl<V: 'static> Harness<V> {
         self.draw();
     }
 
+    /// `replace_and_mark_text_in_range` on `target`: one composing step of an input method, as
+    /// the kit's harness does it (contract row c2, S2-CG decisions 15). Ranges are UTF-16 code
+    /// units, as the platform gives them. Draws no frame and runs no pending work: an input
+    /// method may send several calls between two frames.
+    pub fn mark<T: EntityInputHandler>(
+        &mut self,
+        target: &Entity<T>,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+    ) {
+        self.cx.update(|window, cx| {
+            target.update(cx, |target, cx| {
+                target.replace_and_mark_text_in_range(range, text, selected, window, cx)
+            })
+        });
+    }
+
+    /// `replace_text_in_range` on `target`: an input method's result, or typed text when
+    /// nothing is composing. Draws no frame and runs no pending work.
+    pub fn commit<T: EntityInputHandler>(
+        &mut self,
+        target: &Entity<T>,
+        range: Option<Range<usize>>,
+        text: &str,
+    ) {
+        self.cx.update(|window, cx| {
+            target.update(cx, |target, cx| {
+                target.replace_text_in_range(range, text, window, cx)
+            })
+        });
+    }
+
+    /// `unmark_text` on `target`: the input method ends the composition and keeps its text.
+    /// Draws no frame and runs no pending work.
+    pub fn unmark<T: EntityInputHandler>(&mut self, target: &Entity<T>) {
+        self.cx
+            .update(|window, cx| target.update(cx, |target, cx| target.unmark_text(window, cx)));
+    }
+
     /// Records every `E` that `entity` emits from now on, until the recorder is dropped.
     pub fn record<T, E>(&mut self, entity: &Entity<T>) -> Recorder<E>
     where
@@ -367,6 +416,13 @@ impl SourceHarness {
     /// The view's record of its last frame.
     pub fn frame(&mut self) -> SourceViewFrame {
         self.ui.read(|view, cx| view.frame(cx))
+    }
+
+    /// The view's widget, the target of the input-method helpers ([`Harness::mark`],
+    /// [`Harness::commit`], [`Harness::unmark`]), through the test seam
+    /// `hbs_view_source::fixtures::widget::editor_of` (contract row c2).
+    pub fn widget(&mut self) -> Entity<DocumentEditor> {
+        self.ui.read(|view, _| editor_of(view))
     }
 
     /// The service's current snapshot of the document.

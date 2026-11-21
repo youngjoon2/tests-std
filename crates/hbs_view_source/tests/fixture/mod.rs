@@ -1,6 +1,9 @@
 //! The copy test and the evidence test of the part-1 values and texts (plan G-3;
 //! `hbs_view_source.md` 8). The copy is `hbs_view_source::fixtures::part1`, written by hand;
-//! the evidence is the documents that state each value, read with `include_str!`.
+//! the evidence is the documents that state each value, read with `include_str!`. Contract row
+//! c2's copies, evidence and the properties of the scenario fixture are in `part2`.
+
+mod part2;
 
 use hbs_ui::editor::LineBreak;
 use hbs_view_source::fixtures::part1::{

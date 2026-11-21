@@ -29,8 +29,9 @@ use gpui::{
     PlatformInput, Subscription, TestAppContext, VisualTestContext, Window,
 };
 use hbs_testkit::scratch_dir;
+use hbs_view_source::fixtures::scenario::{scenario_product_files, scenario_project_files};
 use hbs_workspace::{
-    AppFolders, SETTINGS_FILE, UI_STATE_FILE,
+    AppFolders, PackPlaceInputs, SETTINGS_FILE, UI_STATE_FILE,
     fixtures::{PROJECT_EMPTY_FOLDERS, PROJECT_FILES},
 };
 use hbstudio::{AppInputs, Assembly, StartError, StatusFrame};
@@ -43,6 +44,7 @@ pub struct ScratchApp {
     root: PathBuf,
     folders: AppFolders,
     project: PathBuf,
+    product: PathBuf,
 }
 
 impl ScratchApp {
@@ -61,10 +63,13 @@ impl ScratchApp {
             local: Arc::from(folder("local").as_path()),
         };
         let project = folder("project");
+        // Made by the first file `write_scenario` writes into it.
+        let product = root.join("packs");
         ScratchApp {
             root,
             folders,
             project,
+            product,
         }
     }
 
@@ -78,9 +83,38 @@ impl ScratchApp {
         &self.folders
     }
 
-    /// The inputs of a start over the app folders.
+    /// The inputs of a start over the app folders, without pack places: the assembly makes no
+    /// registry supply and no analysis (`hbstudio.md` 49.20).
     pub fn inputs(&self) -> AppInputs {
         AppInputs::new(Ok(self.folders.clone()))
+    }
+
+    /// The inputs of a start over the app folders and the scratch product place
+    /// ([`ScratchApp::product_place`]; contract row c2): the assembly makes the registry
+    /// supply and the analysis. The place does not exist until [`ScratchApp::write_scenario`].
+    pub fn inputs_with_packs(&self) -> AppInputs {
+        self.inputs()
+            .with_pack_places(PackPlaceInputs::new(Arc::from(self.product.as_path())))
+    }
+
+    /// The product pack place (`packs` under [`ScratchApp::root`]); there is no such folder
+    /// until [`ScratchApp::write_scenario`].
+    pub fn product_place(&self) -> &Path {
+        &self.product
+    }
+
+    /// Writes the editor scenario of part 2 (contract row c2;
+    /// `hbs_view_source::fixtures::scenario`, `hbs_view_source.md` 9.11): its project files
+    /// into the project folder and the std pack into the product place.
+    pub fn write_scenario(&self) {
+        for file in scenario_project_files() {
+            self.write(&self.project_path(file.path), file.bytes);
+        }
+        for file in scenario_product_files() {
+            let mut path = self.product.clone();
+            path.extend(file.path.split('/'));
+            self.write(&path, file.bytes);
+        }
     }
 
     /// The project folder (`project` under [`ScratchApp::root`]); empty until
@@ -166,15 +200,8 @@ impl ScratchApp {
     }
 }
 
-/// The assembly of one run, started in one test application.
-///
-/// Contract row c1 has no caller: `Assembly::start` is its stage stub, and a test that sees a
-/// stub lives only in the package that removes it (S2-CG decisions 9). Packages S2-G7 and
-/// S2-G10 call it (`hbstudio.md` 49.16) and cannot edit this file, hence the `allow`.
-#[allow(
-    dead_code,
-    reason = "used by the tests of packages S2-G7 and S2-G10; row c1 cannot start the assembly"
-)]
+/// The assembly of one run, started in one test application (`Assembly::start`, as the
+/// executable starts it).
 pub struct AppHarness {
     /// The test application, for any gpui call the helpers do not wrap.
     pub cx: TestAppContext,
@@ -182,10 +209,6 @@ pub struct AppHarness {
     pub assembly: Entity<Assembly>,
 }
 
-#[allow(
-    dead_code,
-    reason = "used by the tests of packages S2-G7 and S2-G10; row c1 cannot start the assembly"
-)]
 impl AppHarness {
     /// Starts the assembly over `inputs` in the application of `cx`, as the executable does.
     /// No pending work has run yet: the UI-state read has not answered, so the main window is

@@ -44,9 +44,9 @@ use hbs_view_explorer::ExplorerView;
 use hbs_view_settings::SettingsView;
 use hbs_view_source::SourceView;
 use hbs_workspace::{
-    AppFolders, DocumentId, Documents, FolderError, NavTarget, Navigator, NavigatorEvent,
-    OpenRequest, Project, ProjectError, ProjectState, RECENT_FOLDERS_MAX, ScanLimits, Settings,
-    UiStateStore, WorkspaceContext,
+    Analysis, AppFolders, DocumentId, Documents, FolderError, NavTarget, Navigator, NavigatorEvent,
+    OpenRequest, Project, ProjectError, ProjectState, RECENT_FOLDERS_MAX, Registries, ScanLimits,
+    Settings, UiStateStore, WorkspaceContext,
 };
 
 use crate::inputs::AppInputs;
@@ -98,7 +98,8 @@ pub enum AssemblyEvent {
 }
 
 /// The model entities of one run, made by `Assembly::start` before the window (49.3). The
-/// fields are private (plan G-14): contract row c2 adds `registries()` and `analysis()`.
+/// fields are private (plan G-14): contract row c2 added `registries()` and `analysis()`
+/// (49.20).
 #[derive(Clone)]
 pub struct Models {
     documents: Entity<Documents>,
@@ -107,6 +108,15 @@ pub struct Models {
     navigator: Entity<Navigator>,
     settings: Entity<Settings>,
     ui_state: Entity<UiStateStore>,
+    /// The registry supply and the analysis, made when the inputs name pack places (49.20).
+    language: Option<Language>,
+}
+
+/// The two services of part 2 (49.20): made together, over the same documents and project.
+#[derive(Clone)]
+struct Language {
+    registries: Entity<Registries>,
+    analysis: Entity<Analysis>,
 }
 
 impl Models {
@@ -138,6 +148,18 @@ impl Models {
     /// The UI state kept between starts.
     pub fn ui_state(&self) -> &Entity<UiStateStore> {
         &self.ui_state
+    }
+
+    /// The registry supply over the inputs' pack places (contract row c2, 49.20); `None` when
+    /// the inputs named none (`AppInputs::with_pack_places`).
+    pub fn registries(&self) -> Option<&Entity<Registries>> {
+        self.language.as_ref().map(|language| &language.registries)
+    }
+
+    /// The analysis of the open documents (contract row c2, 49.20); `None` exactly when
+    /// [`Models::registries`] is `None`.
+    pub fn analysis(&self) -> Option<&Entity<Analysis>> {
+        self.language.as_ref().map(|language| &language.analysis)
     }
 }
 
@@ -215,6 +237,26 @@ impl Assembly {
         let navigator = cx.new(Navigator::new);
         let settings = cx.new(|cx| Settings::new(folders.clone(), cx));
         let ui_state = cx.new(|cx| UiStateStore::new(folders.clone(), cx));
+        // Part 2 (49.20): the registry supply over the pack places and the analysis, after the
+        // services they follow.
+        let language = inputs.pack_places().map(|places| {
+            let places = places.clone();
+            let registries =
+                cx.new(|cx| Registries::new(places, project.clone(), documents.clone(), cx));
+            let analysis = cx.new(|cx| {
+                Analysis::new(
+                    documents.clone(),
+                    project.clone(),
+                    registries.clone(),
+                    context.clone(),
+                    cx,
+                )
+            });
+            Language {
+                registries,
+                analysis,
+            }
+        });
         let models = Models {
             documents,
             project,
@@ -222,6 +264,7 @@ impl Assembly {
             navigator,
             settings,
             ui_state,
+            language,
         };
         let fixed = Rc::new(Fixed::new().map_err(StartError::Registration)?);
         let parts = Rc::new(WindowParts::new(Look::of(

@@ -24,20 +24,23 @@ use hbs_ui::editor::{
 };
 use hbs_ui::{InputError, UiAppearance};
 use hbs_workspace::{
-    ChangeCause, DocumentEvent, DocumentId, DocumentSnapshot, Documents, NavTarget,
+    AnalysisKey, ChangeCause, DocumentEvent, DocumentId, DocumentSnapshot, Documents, Freshness,
+    NavTarget, TestKey,
 };
 
 use crate::find::matches;
 use crate::host::{DocumentHost, Held, HeldCell};
 use crate::source::{DocumentText, NoText};
+use crate::strip::StripItem;
 use crate::{
     SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK, SOURCE_INDENT_DEFAULT, SourceNotice,
     SourceServices, SourceViewError, SourceViewEvent,
 };
 
-/// What the view showed in its last frame: the widget's record and the text it holds. A
-/// record of submitted values, not a picture of the screen (`hbs_ui.md` 46.1). Fields are
-/// private so that row c2 can add the part-2 records (plan G-14).
+/// What the view showed in its last frame: the widget's record and the text it holds, and
+/// from part 2 the analysis it shows and its diagnostics strip. A record of submitted values,
+/// not a picture of the screen (`hbs_ui.md` 46.1). Fields are private so that a later row can
+/// add records (plan G-14).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceViewFrame {
     document: DocumentId,
@@ -46,6 +49,11 @@ pub struct SourceViewFrame {
     generation: u64,
     selection: Selection,
     editor: EditorFrame,
+    // Part 2 (contract row c2, `hbs_view_source.md` 9.8): what package S2-G9 records.
+    strip: Arc<[StripItem]>,
+    analysis: Option<AnalysisKey>,
+    freshness: Option<[Freshness; 3]>,
+    pending_reveal: Option<TestKey>,
 }
 
 impl SourceViewFrame {
@@ -68,6 +76,10 @@ impl SourceViewFrame {
             generation,
             selection,
             editor,
+            strip: Arc::from([]),
+            analysis: None,
+            freshness: None,
+            pending_reveal: None,
         }
     }
 
@@ -100,6 +112,32 @@ impl SourceViewFrame {
     /// The widget's record of its last paint (`DocumentEditor::frame`).
     pub fn editor(&self) -> &EditorFrame {
         &self.editor
+    }
+
+    /// The items of the diagnostics strip the view drew, in order (`strip_items`,
+    /// `hbs_view_source.md` 9.4). Empty for a view without the analysis service, which draws
+    /// no strip.
+    pub fn strip(&self) -> &[StripItem] {
+        &self.strip
+    }
+
+    /// The key of the analysis whose tokens and marks the view gave the widget last; `None`
+    /// while it gave none (no analysis yet, or no analysis service).
+    pub fn analysis(&self) -> Option<&AnalysisKey> {
+        self.analysis.as_ref()
+    }
+
+    /// The freshness of each layer of that analysis against the current inputs (in the order
+    /// of `CHECK_LAYERS`), as the strip shows it; `None` when [`SourceViewFrame::analysis`] is
+    /// `None`.
+    pub fn freshness(&self) -> Option<[Freshness; 3]> {
+        self.freshness
+    }
+
+    /// The test a reveal asked for that waits for a current analysis of the text layer
+    /// (`hbs_view_source.md` 9.7); `None` when no reveal waits.
+    pub fn pending_reveal(&self) -> Option<&TestKey> {
+        self.pending_reveal.as_ref()
     }
 }
 
@@ -211,6 +249,14 @@ impl SourceView {
     /// The document the view was built for.
     pub fn document(&self) -> DocumentId {
         self.document
+    }
+
+    /// The widget, for the test seam `fixtures::widget::editor_of` only: the harness's
+    /// input-method helpers call the input handler of this entity (`hbs_view_source.md` 8).
+    /// Product code cannot name it: the feature `fixtures` is never on in a product build.
+    #[cfg(feature = "fixtures")]
+    pub(crate) fn widget(&self) -> &Entity<DocumentEditor> {
+        &self.editor
     }
 
     /// Does what the key of `action` does, without the key (`DocumentEditor::perform`;
