@@ -1,8 +1,94 @@
 # S2-N16b 보고
 - rev: 14 | package: S2-N16b | status: done
-- branch: pkg/S2-N16b | commit: 9bfb6fa6a71955ba0a9eeaab8b573fd4013f51b3 | gate: PASS
+- branch: pkg/S2-N16b | commit: 653d34e82aada40c123fae8b264838b89a46e350 | gate: PASS
 
 ## 변경 요약
+
+### 수정 회차(결정 51)
+
+- 이 회차의 자리는 `D:\hbstudio-wt\n1`의 가지 `pkg/S2-N16b`다. `9bfb6fa` 위에 커밋 둘을 더했고, 보고한 커밋은 다시 쓰지 않았다.
+  - 행 r1 연결과 안전: `95c3e294f81abf67901a1caeaddb93d26532f40b`
+  - 행 r2 마무리: `653d34e82aada40c123fae8b264838b89a46e350`(이 보고의 머리)
+- 바꾼 경로는 모두 `scope.txt`의 path 줄 안이다(행 r2는 `fixtures/README.md` 한 줄을 더했다). 보호 경로(`crates/hbs_cli/Cargo.toml`)와 `Cargo.lock`은 이 회차에 바뀌지 않았다.
+- 계약 문서의 자리: 행 r1은 `hbs_cli.md` 6.4절, 21.1~21.3절, 21.9절(3~8, 13과 시험 소절)과 8.5절의 새 행 둘에 적었다. 행 r2는 21.11절(새 절)과 아래 각 항목의 자리에 적었다.
+
+#### 결함과 계약의 문제마다 한 일
+
+| 번호 | 한 일 | 행 | 자리 |
+|---|---|---|---|
+| F1 | 고침. 받는 메시지에 상한을 두었다: 응답과 한도를 마지막으로 본 뒤 받은 사건(넘긴 `device.event`, `unsupported`로 답한 요청 포함)을 교환에 붙여 세고, `EVENTS_AT_ONCE`가 되면 다음 사건을 받기 전에 응답을 보고, 응답이 없으면 한도를 본다(`Exchange::step`) | r1 | `src/link.rs`, 6.4절, 21.9절의 8 |
+| F2 | 고침. `run`으로 중단한 실행의 재생 상대 일지로 `device.safe`의 차례를 보는 시험 둘(`tests/streams/safe_order`): 연 차례 `main`, `ign`, `uart`에 대해 프로필 그대로(`["ign","main"]`)면 `ign`, `main`, `uart`, 프로필을 `["uart","main"]`으로 바꾸면 `uart`, `main`, `ign`. 행 r1의 `tests/streams/lost` (a)도 같은 차례를 본다 | r2 | 20.7절 끝 글머리, 21.10절, 21.11절 |
+| F3 | 고침(C8과 함께). `sim.advance { to_ns }` 아래에서 `to_ns`보다 늦은 순간의 메시지는 엔진에 넘기기 전에 포트를 잃는다 | r1 | `src/session.rs`, 21.9절의 4 |
+| F4 | 고침(C9 (b)와 함께). 받은 메시지로 포트를 잃으면 걸린 교환과 돌려받지 못한 credit을 쥐고, 엔진이 끝나기 전에 실행이 실패하면 중단 길이 그것을 받아 credit, 걸린 답, 안전화의 차례로 한다 | r1 | `src/session.rs`, 21.3절, 21.9절의 13 |
+| F5 | 고침(C3). 검사를 지난 계획에서 프로필 역할의 타입이 `Missing`이나 `Ambiguous`이면 A11이 적재 오류 `RoleTypeMissing`/`RoleTypeAmbiguous`로 멈춘다(종료 2, 실행 폴더 없음, 역할과 타입을 이름 짓는 글). 20.19절의 2를 사실로 고쳤다 | r2 | `src/run_inputs.rs`, `src/error.rs`, `src/load_text.rs`, `src/run.rs`, 2절, 20.2절, 20.4절 A11, 20.9절, 20.12절의 7, 20.19절의 2, 21.11절의 1 |
+| F6 | 고침. 괄호(`detail`)는 프로필 이미지의 `image-unreadable` 거절에만 붙는다. 종류와 자리를 보지 않던 조건을 고쳤다 | r2 | `src/run.rs::refusal_line`, 20.9절, 21.11절의 2 |
+| F7 | 고침. 둘째 테스트 파일의 오류로만 거부된 계획의 `refused` 줄이 그 진단을 둘째 파일의 다이제스트와 자리로 지니는 것을 보는 시험 | r2 | `tests/headers/refusals` |
+| F8 | (a) 고침: 지금보다 이른 순간의 메시지 시험. (c) 고침: 중단 길에서 걸린 답 대신 연결이 끝나는 시험(끝내기 줄, 그 뒤 요청 없음, `알 수 없음`). (b) 부분: `Link::credit`이 끝난 연결에서 거절되고 그 까닭이 끝 이유인 것을 단위 시험으로 본다. `Drive::stream`이 그 거절을 포트를 잃은 것으로 넘기는 갈래와 중단 길의 첫 credit 거절 갈래는 시험이 닿지 않는다(아래 "리드에게 요청"의 4) | r2 | `tests/streams`, `tests/streams/aborted`, `src/session.rs`의 `budget`, 21.11절의 5 |
+| F9 | 고침. 낡은 문장 셋: 20.7절 8행(거절의 글은 20.9절이다), `tests/load/mod.rs`의 모듈 글(멈추지 않는 한 사례를 적었다), 16절의 `Registry(DuplicateType)` 글머리 | r2 | `hbs_cli.md`, `tests/load/mod.rs` |
+| F10 | 고침. 표 시험은 `packs/std/types/supply.type.toml`을 읽지 않고 손으로 쓴 `supply@1`의 최소 선언을 읽는다(C13). 상태 줄, 16절, 21.10절 머리와 1의 주장을 사실로 고쳤다. 두 판의 선언이 같다는 주장은 틀렸다고 적었다 | r2 | `src/link.rs`, `hbs_cli.md` 상태 줄, 16절, 21.10절, 21.11절의 3 |
+| F11 | 고침(C11). 21.7절에 두 항목이 재생 상대가 아니라 단위 시험으로 덮였다는 것과 그 까닭(기준 없음, 결정 40절의 6)을 적었다. 21.10절의 3("모두 덮는다")을 고쳤다 | r2 | 21.7절, 21.10절의 3 |
+| F12 | 고침. 시험의 줄 나누기를 LF에서만 하고 CR을 남긴다(`tests/support`의 `lf_lines`와 그것을 쓰는 `record_lines`, `assert_record`, `lines_of`, `src/session.rs`의 `aborted` 일지). 기준도 같은 함수로 나눈다 | r2 | `tests/support/mod.rs`, `src/session.rs`, 21.11절의 4 |
+| C1 | 고침(문서). 20.14절의 "그 밖의 1단계 시험은 기대가 그대로다"를 사실로 고치고 목록 밖에서 바뀐 시험을 까닭마다 적었다 | r2 | 20.14절 |
+| C2 | 고침(문서). 20.9절 "이미지의 사실"의 머리글: subject는 이미지 이름이고 detail은 줄 끝 괄호다 | r2 | 20.9절 |
+| C3 | 고침. F5 | r2 | F5 |
+| C4 | 결정대로 받아들여졌다. 할 일 없음(`CliError::Registry`는 없다) | | |
+| C5 | 고침. 거절 줄은 `hbs: [사전 점검] <종류의 철자>: <subject>`(이미지 사실이 `Unreadable`이면 ` (<detail>)`)이다. 7.3절의 심각도 자리를 쓰지 않는다. 20.9절의 머리말과 표를 고쳤다(종류마다의 글 표는 없어졌다). 결정 40절의 3은 조율 worktree의 `decisions.md`라 손대지 않았다 | r2 | `src/load_text.rs::refusal`, `src/run.rs`, 20.7절 8행, 20.9절, 20.16절의 8, 21.11절의 2 |
+| C6 | 결정대로 바꾸지 않았다(3단계 기록 계약의 항목) | | |
+| C7 | 고침. 엔진이 돌지 않는 동안 검사 1~3을 지나지 못한 `device.event`를 검사마다 세어 세션 끝에 한 줄로 쓴다. 기록에는 쓰지 않는다 | r1 | `src/intake.rs`, `src/link.rs`, 8.5절, 21.9절의 5 |
+| C8 | 고침(F3) | r1 | 21.9절의 4 |
+| C9 | (a) 바꾸지 않고 보고: 맞는 기존 낱말이 없다(엔진은 쓴 요청의 원인으로 `ReplyLost`와 `Deadline`만 받는다). 21.9절의 3에 적었다. (b) 고침(F4) | r1 | 21.9절의 3, 13 |
+| C10 | 고침(F1). 6.4절, 21.1절, 21.2절, 21.9절의 8에 상한을 적었다. `hbs_rpc.md` 29a 본문은 범위 밖이라 고치지 않았다 | r1 | 6.4절, 21.1절, 21.2절, 21.9절의 8 |
+| C11 | 고침(F11) | r2 | 21.7절 |
+| C12 | 고침. 살아 있는 연결이 쓰기 전에 거절한 `unsupported` 답을 세어 세션 끝에 한 줄로 쓴다. `Closed`는 세지 않는다 | r1 | `src/link.rs`, 8.5절, 21.9절의 6 |
+| C13 | 고침. `fixtures/README.md` 덧붙임 1에 `src/` 단위 시험의 예외를 한 줄로 적었고, `src/link.rs`가 그대로 한다(F10) | r2 | `fixtures/README.md`, `src/link.rs` |
+| C14 | 결정대로 바꾸지 않았다(단계 끝 손질의 몫) | | |
+
+#### 새 시험과 잡는 변이(행 r2)
+
+넣어 본 변이 열하나를 되돌렸고 모두 잡혔다. 도구와 로그는 `D:\hbstudio-wt\n1\target\r2\`(`mut.ps1`, `mut.log`, `m1.log`~`m11.log`)에 있다.
+
+| 변이 | 잡은 시험 |
+|---|---|
+| m1 `run`의 중단 길에 `safe_order` 대신 빈 목록(F2) | `streams::safe_order`의 둘 |
+| m2 `safing_order`에 `["ign","main"]`을 박음(F2) | `streams::safe_order::the_safing_of_a_stopped_run_follows_the_order_the_profile_declares` |
+| m3 `refusal_line`이 종류를 보지 않고 괄호를 붙임(F6) | `run::tests::only_the_refusal_of_an_unreadable_image_says_what_its_fact_says` |
+| m4 `refusing`이 첫 파일의 진단만 셈(F7) | `headers::refusals::a_plan_the_checks_of_its_second_file_refuse_holds_that_file_s_diagnostic` |
+| m5 A11이 `Missing`을 건너뜀(F5, 행 r1의 판) | `loader_cases::a_role_no_line_names_whose_type_the_registry_does_not_find_stops_a11`, `load::a_role_no_line_names_whose_type_no_pack_gives_stops_the_load` |
+| m6 계획의 검사와 상관없이 A11이 멈춤(C3) | `load::a_type_file_of_the_product_place_that_does_not_decode_is_a_registry_problem` |
+| m7 `sim.advance` 아래 지금보다 이른 순간의 검사 없음(F8 (a)) | `streams::a_message_under_an_advance_at_an_instant_before_now_loses_the_port` |
+| m8 중단 길에서 연결이 끝날 때 끝내기 줄을 쓰지 않음(F8 (c)) | `streams::aborted::an_outstanding_request_whose_connection_ends_stops_the_safing` |
+| m9 `Link::credit`이 보내기 전 거절을 쓴 것으로 봄(F8 (b)) | `session::budget::a_credit_refused_on_an_ended_connection_is_the_end_s_reason` |
+| m10 `lf_lines`가 `str::lines`로 나눔(F12) | `support::a_cr_before_a_line_feed_stays_in_its_line` |
+| m11 호스트가 `err`의 줄을 CRLF로 씀(F12: 행 r3까지의 나누기로는 통과했을 변이) | `streams::stream_faults_with_the_replay_peer` |
+
+- 바꾼 시험: `load_text::tests::the_refusals_of_preflight_have_the_words_of_20_9`와 `tests/headers/refusals`의 셋(C5의 꼴), `tests/exit`(새 갈래 둘), `tests/streams/lost`(도우미를 `safe_order`와 나눔, 기대는 그대로), `link::tests`의 셋(손으로 쓴 선언, 기대는 그대로).
+- 행 r1의 새 시험과 변이(열 가운데 열이 잡혔다)는 `hbs_cli.md` 21.9절의 수정 회차 시험 소절에 있다: `link::waiting`의 셋, `streams::a_message_under_an_advance_at_an_instant_past_the_advance_loses_the_port`, `streams::lost`의 둘, `streams::unserved`, `intake::tests`와 `text::tests`의 넓힌 것.
+
+#### 대조(fix.md의 F1~F12, C1~C14를 worktree에 대어 봄)
+
+- 행 r1의 항목(F1, F3, F4, C7, C8, C9, C10, C12)은 코드에 있다: `Exchange`의 `unlooked`, `Link::unserved`와 `unanswered`, `Drive::abandoned`, `Under::Advance { to }`의 두 쪽 검사, 8.5절의 새 행 둘, 21.9절의 3~8과 13.
+- 행 r2의 항목은 위 표의 자리에 있다. 핵심 gate(아래)가 이 크레이트와 범위의 하류 크레이트(`hbs_simhost`, `hbs_run_store`, `hbs_wire`)의 시험을 돌렸다.
+- 빠진 것: F8 (b)의 세션 갈래와 중단 길의 credit 거절 갈래(시험이 닿지 않음), C10의 `hbs_rpc.md` 29a 본문(범위 밖), C5의 결정 40절의 3 본문(조율 worktree). 셋 다 아래 요청에 적었다.
+
+#### 주도 세션에 넘길 요청(수정 회차)
+
+행 r1이 넘긴 것(그 행의 보고 그대로 줄였다):
+
+1. **C9 (a).** 받은 메시지로 포트를 잃어 버린 쓴 요청에 맞는 기록 낱말이 없다. 새 `UnknownCause`(`hbs_engine`, `hbs_record` 5.4절)나 6.5절, 11.1절의 `reply_lost` 풀이를 넓힐지 정해야 한다(3단계 기록 계약 목록의 항목).
+2. **빈 구독 글은 기록할 수 없다.** 21.6절은 `subscription_unknown`의 text를 그 subscription으로 정했는데, 빈 글이면 `fault` 줄이 `Store(Line, Unencodable)`가 되어 종료 4다. 이미 있던 동작이고 `tests/streams/lost`와 `tests/streams/safe_order`가 그것을 중단의 방아쇠로 쓴다. 규칙을 바꾸면 그 시험들은 다른 방아쇠가 필요하다.
+3. **시험이 닿지 않는 갈래.** 중단 길에 넘기는 "돌려받지 못한 credit"(advance 아래 순간 때문에 넘기지 않은 메시지, credit이 거절된 메시지) 뒤에 저장 실패가 오는 길. 그 포트 손실의 자세한 것은 기록할 수 있는 글이라 IO 고장 주입이 필요하다.
+4. **C12의 연결 부분.** `Link::next` 안의 `unanswered` 연결은 프로세스 시험이 닿지 않는다(보내기 칸을 사건으로 채울 길이 없다). 단위 시험은 `served`와 `answer_unsupported`까지다.
+5. **F2와 겹침.** 행 r2가 `tests/streams/safe_order`를 따로 두었다(위 F2). `tests/streams/lost` (a)도 같은 차례를 그대로 본다.
+6. `hbs_rpc.md`의 29a 본문은 범위 밖이라 고치지 않았다. 상한은 `hbs_cli.md`의 21.1절, 21.2절, 6.4절, 21.9절의 8에 있다.
+
+행 r2가 넘기는 것:
+
+7. **C5의 꼴과 자리.** 결정이 준 꼴(`hbs: [사전 점검] <종류의 철자>: <subject>`)에는 거절이 가리키는 줄의 자리와 종류마다의 글이 없다. 그대로 따랐고, 자리는 기록의 `refused` 줄에만 있다. `quality-rules.md` ER-2("사용자에게 보이는 오류는 파일, 줄, 칸")와 맞추려면 자리 있는 거절에 자리를 붙일지(예: 줄 끝 괄호) 정해 달라. 결정 40절의 3의 본문(`S2-C\decisions.md`)은 조율 worktree라 고치지 않았다.
+8. **새 글 둘**(20.9절의 `RoleTypeMissing`, `RoleTypeAmbiguous` 행)을 봐 달라. 계획의 진단 글과 8.5절의 "시뮬레이터를 띄우지 않았다"에서 지었다(21.11절의 6). 오류는 프로필 차례로 첫 역할 하나만 이름 짓는다(적재 오류는 처음 실패한 곳에서 멈춘다).
+9. **C3의 조건.** "uses 줄이 부르지 않는 역할"을 "검사를 지난 계획에서 `Missing`이나 `Ambiguous`인 역할"로 읽었다(21.11절의 1: 둘은 같다). 검사를 지나지 못한 계획은 역할을 보지 않고 1단계 그대로 거부를 기록한다. 그래서 그런 역할이 있으면서 계획도 거부되는 실행은 종료 2이되 실행 폴더와 기록이 있다.
+10. **F8 (b)의 남은 갈래.** `Drive::stream`이 `device.credit`의 거절을 포트를 잃은 것으로 넘기는 갈래와 중단 길의 첫 credit 거절 갈래는 시험이 닿지 않는다: 연결이 끝났으면 걸린 답의 끝이 같은 기록을 주고, 살아 있는 연결의 `Flow` 칸을 사건으로 채울 수 없다(21.11절의 5). 3단계 `hbs_link`의 시험 이음새(칸을 채우는 가짜 연결)가 필요하다.
+11. **`fixtures/README.md`의 표.** 9행(`packs/std/types/supply.type.toml`)의 "읽는 크레이트"에 `hbs_cli`가 있으나 이 회차부터 읽지 않는다. 지시가 덧붙임 1의 한 줄만 정해 고치지 않았다.
+12. **21.7절의 두 항목.** 단위 시험은 받기가 워터마크를 `LineThrough::Raw`로 넘기는 것까지 본다. 그것이 `hbs.exe`를 거쳐 기록의 `through_raw`에 이르는 것은 이 크레이트의 시험이 보지 않는다. 재생 상대로 보려면 그런 메시지의 기준 기록과 대본이 계약에 먼저 있어야 한다.
 
 (행 r1의 소절은 이 파일에 없었다. 행 r1이 고른 읽기는 `hbs_cli.md` 20.19절에 있고, 행 r2는 그 절과 커밋 `4264a9f`를 이어받았다.)
 
@@ -241,6 +327,8 @@ D:\hbstudio-wt\coord\packages\S2-N16b\report.md에 쓰려 했으나 도구가 �
 
 ## 수용 기준별 근거
 
+수정 회차(결정 51): 3의 "중단 길의 차례(20.7절)"는 `tests/streams/safe_order`의 둘이 `run`으로 중단한 실행의 재생 상대 일지로 본다(F2, 프로필의 `safe_order`가 연 차례와 다른 두 경우). 4의 핵심 gate는 행 r2의 커밋에서 PASS다(아래 "gate 출력"). 1의 기록과 일지의 견줌은 LF에서만 나눈 줄이다(F12).
+
 1. 부록 C 3.6절: `tests/streams`의 `s1_boot`, `s3_cycle`, `suite`, `demo_fan`(실제 시뮬레이터와 재생 상대)과 `stream_faults`(재생 상대)가 기록을 `mask_header` 뒤에 기준과 같게 쓰고(`assert_record`), `s3_cycle`의 첨부가 `s3_cycle.trace.jsonl`과 바이트로 같고, 종료 코드가 `exit_<id>()`이며 결과 줄이 `result_<id>()`의 fold다. 재생 상대의 일지가 대화록의 `> ` 줄과 같다(credit 줄 포함). `s2_flash`도 둘 다로 돈다.
 2. `pair`(`--tag pair`, 파일 둘): 두 쪽으로. `demo_fan_limit`: 기록과 종료 코드, 자식을 띄우지 않음(재생 상대의 일지가 없다). 1단계 시나리오 아홉의 `a_<id>`: 행 r1의 `tests/scenarios`가 그대로 통과한다.
 3. `runs.txt`와 다이제스트 함수의 견줌, 중단 길의 차례: 행 r1(`tests/headers`, `tests/run_digests`, `session::aborted`). 걸린 교환이 있는 중단 길: `tests/streams/aborted`의 셋.
@@ -257,6 +345,35 @@ D:\hbstudio-wt\coord\packages\S2-N16b\report.md에 쓰려 했으나 도구가 �
 행 r3: `hbs_cli.md` 21.10절의 셋. (1) 표 시험의 세션을 `a_peer_faults`로, 선언 파일은 그대로(두 판의 `supply@1`로 다 통과), (2) `src/intake.rs`의 시험은 사건 읽기 둘을 손으로 쓴 타입에 선언(옮겨 둔 경로도 fixture 모듈도 쓰지 않음), (3) 20.14절의 행의 대조.
 
 ## gate 출력
+
+수정 회차 행 r2의 커밋 `653d34e82aada40c123fae8b264838b89a46e350`(통과한 작업 트리 그대로 커밋했다)의 핵심 gate. 요약부 원문(로그 `D:\hbstudio-wt\n1\target\r2\gate.log`, `test result` 합은 통과 545, 실패 0):
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n1 scope=D:\hbstudio-wt\coord\packages\S2-N16b\scope.txt base=94d86c468695c5da37f09d16c716f06eb366548c; 45 changed path(s)
+[gate] policy from D:\hbstudio-wt\n1\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 45 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 332 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 652 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1496 files outside legacy/ (1494 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 8 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli]; crate entries [hbs_simhost, hbs_run_store, hbs_wire]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 752 file(s) from 26 dep-info file(s); none under legacy/, every .rs file scanned; 343 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+수정 회차 행 r1의 커밋 `95c3e29`의 gate 요약부는 그 행의 보고(`D:\hbstudio-wt\n1\target\r1\gate.log`)에 있다: 같은 단계를 지나 PASS였다.
 
 행 r3의 커밋 `9bfb6fa6a71955ba0a9eeaab8b573fd4013f51b3`(통과한 작업 트리 그대로 커밋했다)의 핵심 gate. 요약부 원문:
 
@@ -325,6 +442,8 @@ D:\hbstudio-wt\coord\packages\S2-N16b\report.md에 쓰려 했으나 도구가 �
 없음(행 r1이 결정 50절의 dev 의존 한 줄을 더했다).
 
 ## 리드에게 요청
+
+수정 회차(결정 51)의 요청 1~12는 변경 요약의 `### 수정 회차(결정 51)` 끝("주도 세션에 넘길 요청(수정 회차)")에 있다. 아래는 그 앞 판의 요청이다.
 
 1. `hbs_cli.md` 21.9절의 읽기 1~12의 확인. 특히 3(포트를 잃을 때 걸린 교환의 `Outstanding`), 4(결정 40절의 4를 지금보다 이른 순간으로 넓힘), 5(엔진이 받지 않는 때의 메시지).
 2. **원문 항목의 글.** `hbs_wire`의 `device::Event`는 항목을 타입 있는 꼴로만 주어, 21.3절의 4가 요구하는 "그 항목의 JSON 글 그대로"를 호스트가 받은 `params`의 `items` 멤버에서 자른다. 그래서 그 멤버 이름이 `src/intake.rs`에 한 번 있다(21.3절의 5가 `items.`로 이미 이름 짓는 것과 같은 이름). 설계 11장 규칙 5를 지키려면 계약 29b가 항목마다 받은 글을 내주는 표면(예: 복호한 `Event`가 항목의 원문을 함께 지님)을 더할 수 있다. 묶음 B 동결 전에 볼 후보다.
