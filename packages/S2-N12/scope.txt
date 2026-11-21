@@ -9,3 +9,11 @@ path docs/interfaces/hbs_cli.md
 crate hbs_run_store
 crate hbs_simhost
 crate hbs_cli
+path crates/hbs_cli/src/why.rs
+path crates/hbs_simhost/src/text.rs
+path crates/hbs_run_store/tests/append/**
+path crates/hbs_record/src/value.rs
+path crates/hbs_record/tests/**
+path docs/interfaces/hbs_record.md
+crate hbs_record
+crate hbs_engine

@@ -10,3 +10,7 @@ path crates/hbs_engine/tests/compare/**
 crate hbs_script
 crate hbs_engine
 crate hbs_cli
+path crates/hbs_cli/tests/scenarios/**
+path crates/hbs_engine/tests/guard/**
+path crates/hbs_script/src/parse.rs
+path docs/interfaces/hbs_cli.md

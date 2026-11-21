@@ -32,6 +32,7 @@
 - 시험은 실제 장비나 포트를 열지 않는다. 프로세스 시험은 testkit의 한도 있는 감독기 아래이고, 디스크는 이 worktree의 `target\` 아래 임시 폴더(한글과 공백이 든 이름)만 쓴다. 사용자 팩 자리(`%LOCALAPPDATA%`)를 읽지 않는다(OD-62).
 - 같은 main에서 S2-N15(`hbs_simhost`)가 다른 worktree에서 돈다. 이 꾸러미는 `hbs_simhost`를 고치지 않는다.
 
+- **S2-N9b에서 넘어온 것**(결정 42절의 6): `hbs check`의 말뭉치 글은 `Diagnostic::message` 그대로다(`boot.messages`와 같다). `hbs plan`의 `.plan` 대조는 파일 통째다.
 ## 범위 밖
 
 - `hbs run`의 넓힘과 스트림(S2-N16b), 데이터 경로의 전환(S2-CX).
