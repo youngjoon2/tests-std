@@ -3,6 +3,7 @@
 
 use gpui::SharedString;
 use hbs_ui::icons::Icon;
+use hbs_ui::theme::Theme;
 use hbs_workspace::SettingKey;
 
 use crate::items::{SettingsCategory, SettingsControl};
@@ -23,6 +24,9 @@ pub struct SettingsFrame {
     pub empty: Option<SharedString>,
     /// The list `이 버전이 모르는 설정`, when the snapshot has such keys.
     pub unknown: Option<UnknownListFrame>,
+    /// The theme the render drew with: the appearance's mode resolved against the window's
+    /// appearance (`hbs_view_settings.md` 49.17); `None` until a render records it.
+    pub theme: Option<Theme>,
 }
 
 /// A category of the left column as drawn.

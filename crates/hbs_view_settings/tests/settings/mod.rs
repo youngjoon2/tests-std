@@ -17,7 +17,8 @@
 //! - `files`: the frame of each fixture snapshot, of a missing file and before the first read.
 //! - `unusable`: a file that cannot be used (unreadable, too large, no folder).
 //! - `writes`: every write case through a control, `저장 중`, a failed write and its second
-//!   cause, refused values, the ends of `-` and `+`, the window's appearance.
+//!   cause, refused values, the ends of `-` and `+`, the window's appearance and the theme the
+//!   frame records (49.17, package S2-RF-G).
 //! - `disk`: a file changed on disk and `다시 읽기`, the read when the window opens.
 //! - `search`, `keys`, `unknown`, `cost`: 49.8, 49.9, 49.7 and 49.3 item 5.
 //! - `kit`: the kit's refusals and failed paints in the fields as events for a notice (49.16,

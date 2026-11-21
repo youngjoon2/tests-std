@@ -6,7 +6,8 @@
 //! Row c2 wrote the surface, the strings and the rows of an outline ([`outline_rows`]);
 //! package S2-G9 wrote the panel: it follows the shared selection and the analysis of the
 //! document it names, gives the kit tree a source of the rows, marks the row of the caret, and
-//! turns an activated row into a navigation request.
+//! turns an activated row into a navigation request. Package S2-RF-G moved the making of the
+//! source to the background executor and releases the previous one there (9.7 item 4, 9.16).
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -151,13 +152,15 @@ pub enum OutlineEvent {
 
 /// The rows of one analysis as the kit tree's source (`hbs_ui.md` 46.18): every row a leaf,
 /// its id the analysis' revision and the entry's index (never its text), the parents found
-/// once when the source is made.
+/// once when the source is made. Its parts are shared: a clone copies handles, so the tree's
+/// copy can be dropped on the foreground while the panel's is released in the background.
+#[derive(Clone)]
 struct OutlineSource {
     /// The id of every row starts with this: the revision of the analysis.
-    prefix: String,
+    prefix: Arc<str>,
     rows: Arc<[OutlineRow]>,
-    ids: Vec<SharedString>,
-    parents: Vec<Option<usize>>,
+    ids: Arc<[SharedString]>,
+    parents: Arc<[Option<usize>]>,
 }
 
 impl OutlineSource {
@@ -182,10 +185,10 @@ impl OutlineSource {
             open.push((row.depth, index));
         }
         OutlineSource {
-            prefix,
+            prefix: prefix.into(),
             rows,
             ids,
-            parents,
+            parents: parents.into(),
         }
     }
 
@@ -216,12 +219,40 @@ impl TreeSource for OutlineSource {
     }
 
     fn position(&self, id: &str) -> Option<usize> {
-        let index: usize = id.strip_prefix(self.prefix.as_str())?.parse().ok()?;
+        let index: usize = id.strip_prefix(&*self.prefix)?.parse().ok()?;
         (self.ids.get(index)?.as_ref() == id).then_some(index)
     }
 
     fn parent(&self, index: usize) -> Option<usize> {
         self.parents.get(index).copied().flatten()
+    }
+}
+
+/// One analysis' outline as the panel shows it: the analysis, the tree's source of its rows
+/// and the first entry of each line. Made on the background executor and released there (9.7
+/// item 4); the tree holds a copy of the source's handles, never the last one.
+struct Shown {
+    analysis: Arc<DocumentAnalysis>,
+    source: OutlineSource,
+    /// The first outline entry of each line, for a caret measured in another revision.
+    lines: Arc<HashMap<LineId, usize>>,
+}
+
+impl Shown {
+    /// The rows, their ids, their parents and the line table of `analysis`: work proportional
+    /// to the outline's entries, done off the foreground.
+    fn new(analysis: Arc<DocumentAnalysis>) -> Shown {
+        let rows: Arc<[OutlineRow]> = outline_rows(&analysis.outline).into();
+        let source = OutlineSource::new(analysis.key.revision, rows);
+        let mut lines = HashMap::with_capacity(analysis.outline.len());
+        for (index, entry) in analysis.outline.iter().enumerate() {
+            lines.entry(entry.line).or_insert(index);
+        }
+        Shown {
+            analysis,
+            source,
+            lines: Arc::new(lines),
+        }
     }
 }
 
@@ -232,12 +263,12 @@ pub struct OutlineView {
     tree: Entity<Tree>,
     /// The shared selection the panel follows, as last received.
     selection: Option<Arc<SelectionSnapshot>>,
-    /// The analysis of the selection's document the panel shows; `None` before one came.
-    analysis: Option<Arc<DocumentAnalysis>>,
-    /// The tree's source for that analysis' outline.
-    source: Option<Rc<OutlineSource>>,
-    /// The first outline entry of each line, for a caret measured in another revision.
-    lines: HashMap<LineId, usize>,
+    /// The outline of the selection's document the panel shows; `None` before the first one
+    /// was made.
+    shown: Option<Shown>,
+    /// The number of the last build started: a build that ends with another number (a later
+    /// build started, or what it was made for is no longer followed) is dropped.
+    builds: u64,
     state: OutlineState,
     stale: bool,
     caret_row: Option<usize>,
@@ -354,9 +385,8 @@ impl OutlineView {
             appearance,
             tree,
             selection: None,
-            analysis: None,
-            source: None,
-            lines: HashMap::new(),
+            shown: None,
+            builds: 0,
             state: OutlineState::NoDocument,
             stale: false,
             caret_row: None,
@@ -369,8 +399,8 @@ impl OutlineView {
 
     /// The record of the panel's state and its last paint.
     pub fn frame(&self, cx: &App) -> OutlineFrame {
-        let rows = match (&self.source, self.state) {
-            (Some(source), OutlineState::Rows) => Arc::clone(&source.rows),
+        let rows = match (&self.shown, self.state) {
+            (Some(shown), OutlineState::Rows) => Arc::clone(&shown.source.rows),
             _ => Arc::from([]),
         };
         OutlineFrame {
@@ -413,8 +443,10 @@ impl OutlineView {
         let followed = self.document();
         match event {
             AnalysisEvent::Updated { id, analysis } if Some(*id) == followed => {
-                self.show(Some(Arc::clone(analysis)), cx);
-                self.refresh(CaretRow::Reselect, cx);
+                // Until the build ends the panel shows what it showed (`낡음` when its text
+                // layer is stale) or `찾는 중`.
+                self.build(Arc::clone(analysis), cx);
+                self.refresh(CaretRow::Keep, cx);
             }
             AnalysisEvent::Stale { id } if Some(*id) == followed => {
                 self.refresh(CaretRow::Keep, cx)
@@ -437,7 +469,7 @@ impl OutlineView {
         let followed = self.document();
         match event {
             DocumentEvent::Closed { id } if Some(*id) == followed => {
-                self.show(None, cx);
+                self.clear(cx);
                 self.refresh(CaretRow::Reselect, cx);
             }
             DocumentEvent::Opened { id, .. } | DocumentEvent::Created { id, .. }
@@ -463,11 +495,15 @@ impl OutlineView {
         let moved = document != self.document() || self.selection.is_none();
         self.selection = selection;
         if moved {
+            // The rows of another document are not this one's: cleared at once.
+            self.clear(cx);
             let published = match (self.services.analysis(), document) {
                 (Some(analysis), Some(id)) => analysis.read(cx).snapshot(id),
                 _ => None,
             };
-            self.show(published, cx);
+            if let Some(published) = published {
+                self.build(published, cx);
+            }
         }
         self.refresh(
             if moved {
@@ -479,27 +515,57 @@ impl OutlineView {
         );
     }
 
-    /// Shows the rows of `analysis` (9.7 items 3 and 4): the rows and the tree's source are
-    /// made once here, small and not proportional to the document's bytes.
-    fn show(&mut self, analysis: Option<Arc<DocumentAnalysis>>, cx: &mut Context<Self>) {
-        let source = analysis.as_ref().map(|analysis| {
-            let rows: Arc<[OutlineRow]> = outline_rows(&analysis.outline).into();
-            Rc::new(OutlineSource::new(analysis.key.revision, rows))
-        });
-        self.lines = analysis.as_ref().map_or_else(HashMap::new, |analysis| {
-            let mut lines = HashMap::with_capacity(analysis.outline.len());
-            for (index, entry) in analysis.outline.iter().enumerate() {
-                lines.entry(entry.line).or_insert(index);
+    /// Starts making the outline of `analysis` (9.7 items 3 and 4): the rows, their ids, the
+    /// parents and the line table are made on the background executor, as many as the
+    /// outline's entries, and only the finished outline is given to the tree. A build started
+    /// later replaces this one.
+    fn build(&mut self, analysis: Arc<DocumentAnalysis>, cx: &mut Context<Self>) {
+        self.builds += 1;
+        let number = self.builds;
+        let building = cx.background_spawn(async move { Shown::new(analysis) });
+        cx.spawn(async move |panel, cx| {
+            let mut built = Some(building.await);
+            // `update` fails when the panel was released; the outline is then released here.
+            panel
+                .update(cx, |panel, cx| {
+                    if let Some(built) = built.take() {
+                        panel.finish(number, built, cx);
+                    }
+                })
+                .ok();
+            if let Some(built) = built {
+                cx.background_spawn(async move { drop(built) }).detach();
             }
-            lines
-        });
-        self.analysis = analysis;
-        self.source = source.clone();
-        let given: Rc<dyn TreeSource> = match source {
-            Some(source) => source,
-            None => Rc::new(OutlineSource::new_empty()),
-        };
+        })
+        .detach();
+    }
+
+    /// Gives the tree the outline of the build `number` when it is the last one started, and
+    /// releases the outline it replaces off the foreground: the tree drops only its own copy
+    /// of the handles (`hbs_ui.md` 46.18, "앞 원천의 메모리"). An earlier build is dropped (I3).
+    fn finish(&mut self, number: u64, built: Shown, cx: &mut Context<Self>) {
+        if number != self.builds {
+            release(built, cx);
+            return;
+        }
+        let given: Rc<dyn TreeSource> = Rc::new(built.source.clone());
         self.tree.update(cx, |tree, cx| tree.set_source(given, cx));
+        if let Some(previous) = self.shown.replace(built) {
+            release(previous, cx);
+        }
+        self.refresh(CaretRow::Reselect, cx);
+    }
+
+    /// Shows no outline at once (the selection moved to another document, or its document
+    /// closed) and drops the builds that have not ended; what was shown is released off the
+    /// foreground.
+    fn clear(&mut self, cx: &mut Context<Self>) {
+        self.builds += 1;
+        if let Some(previous) = self.shown.take() {
+            let given: Rc<dyn TreeSource> = Rc::new(OutlineSource::new_empty());
+            self.tree.update(cx, |tree, cx| tree.set_source(given, cx));
+            release(previous, cx);
+        }
     }
 
     /// The state, the stale label and the caret's row (9.7 items 2 and 6). The caret's row is
@@ -508,26 +574,27 @@ impl OutlineView {
         let document = self.document();
         let open =
             document.is_some_and(|id| self.services.documents().read(cx).snapshot(id).is_some());
-        self.state = match (self.services.analysis(), &self.analysis) {
+        self.state = match (self.services.analysis(), &self.shown) {
             (None, _) => OutlineState::NoAnalysis,
             (Some(_), _) if !open => OutlineState::NoDocument,
+            // No published analysis yet, or the first outline of this document is being made.
             (Some(_), None) => OutlineState::Pending,
-            (Some(_), Some(analysis)) if analysis.outline.is_empty() => OutlineState::Empty,
+            (Some(_), Some(shown)) if shown.analysis.outline.is_empty() => OutlineState::Empty,
             (Some(_), Some(_)) => OutlineState::Rows,
         };
-        self.stale = match (self.services.analysis(), &self.analysis, document) {
-            (Some(service), Some(analysis), Some(id))
+        self.stale = match (self.services.analysis(), &self.shown, document) {
+            (Some(service), Some(shown), Some(id))
                 if matches!(self.state, OutlineState::Rows | OutlineState::Empty) =>
             {
                 let now = service.read(cx).now(id);
-                !text_current(&analysis.key, now.as_ref())
+                !text_current(&shown.analysis.key, now.as_ref())
             }
             _ => false,
         };
-        let caret_row = match (&self.selection, &self.analysis) {
+        let caret_row = match (&self.selection, &self.shown) {
             _ if self.state != OutlineState::Rows => None,
             _ if caret == CaretRow::Keep => self.caret_row,
-            (Some(selection), Some(analysis)) => caret_entry(selection, analysis, &self.lines),
+            (Some(selection), Some(shown)) => caret_entry(selection, &shown.analysis, &shown.lines),
             _ => None,
         };
         let changed = caret_row != self.caret_row;
@@ -542,7 +609,7 @@ impl OutlineView {
     fn select_caret_row(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self
             .caret_row
-            .and_then(|row| self.source.as_ref()?.id(row).cloned())
+            .and_then(|row| self.shown.as_ref()?.source.id(row).cloned())
         else {
             return;
         };
@@ -554,7 +621,7 @@ impl OutlineView {
 
     /// An activated row: a request to go to its line (9.7 item 5). The panel opens nothing.
     fn activate(&mut self, id: &SharedString, cx: &mut Context<Self>) {
-        let Some(source) = &self.source else {
+        let Some(source) = self.shown.as_ref().map(|shown| &shown.source) else {
             return;
         };
         // A row of an older source has no position in this one.
@@ -586,12 +653,18 @@ impl OutlineSource {
     /// A source without rows.
     fn new_empty() -> OutlineSource {
         OutlineSource {
-            prefix: String::new(),
+            prefix: Arc::from(""),
             rows: Arc::from([]),
-            ids: Vec::new(),
-            parents: Vec::new(),
+            ids: Arc::from([]),
+            parents: Arc::from([]),
         }
     }
+}
+
+/// Drops `value` on the background executor, so that freeing what it holds last (the rows of
+/// an outline, its tables, the analysis) costs the foreground nothing.
+fn release<T: Send + 'static>(value: T, cx: &mut Context<OutlineView>) {
+    cx.background_spawn(async move { drop(value) }).detach();
 }
 
 /// What a refresh of the panel does with the caret's row.

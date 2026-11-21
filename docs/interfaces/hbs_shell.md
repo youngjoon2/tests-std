@@ -23,7 +23,7 @@ T055에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `Shell::state`, `LayoutChanged` | 현재 값의 복사와 바뀜 알림 |
 | `Shell::set_open`, `set_preferred` | 영역 열림과 선호 크기 변경. 잘못된 크기는 오류 |
 | `Shell::set_title` | 선택적 두 이름을 표시. 둘 다 없으면 빈 제목 자리 |
-| `Shell::layout`, `frame` | 계산한 배치와 실제 paint 경계·토큰·활성 패널 관측 |
+| `Shell::layout`, `frame` | 계산한 배치와 실제 paint 경계·토큰·활성 패널 관측. 그린 테마(48.20의 4) |
 | `install_keymap`, `KEYMAP`, `RESERVED_KEYS` | 고정 키 등록과 예약 목록. 키는 열두 개다(계약 46이 일곱, 계약 48이 둘을 더함) |
 | `Registry::add_command`, `Command`, `CommandContext`, `Availability`, `OneLine` | 계약 46. 명령 팔레트의 명령 등록. 빈 ID(`EmptyName`), 한 줄이 아니거나 빈 제목(`InvalidTitle`), 이미 있는 ID(셸의 명령 넷 포함, `DuplicateId`)는 오류. 쓸 수 없는 이유와 명령의 설명은 검사한 한 줄 글(`OneLine`)이다 |
 | `TabId`, `DocumentTab`, `TabInfo`, `TabEvent`, `TabError` | 계약 46. 문서 탭의 값과 사건 |
@@ -320,6 +320,7 @@ impl Shell {
     pub fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), ShellError>;
 }
 // ShellFrame에 더한 필드: pub tabs: Arc<[TabInfo]>, pub active_tab: Option<TabId>, pub overlay: Option<Rect>
+// S2-RF-G(48.20의 4): pub theme: Option<Theme>  (render가 그린 테마. 첫 render 전은 None)
 ```
 
 값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. 닫힘을 담는 `Command`와 보기를 담는
@@ -1360,7 +1361,7 @@ Zed의 동작을 확인하지 못해 우리가 정한 것 [출발점]: 맞추기
 
 ### 48.20 단계 전체 검토의 수정 (꾸러미 S2-RF-G)
 
-2단계 단계 전체 검토(S2-R)의 ui-5, tests-2와 계약의 문제 17을 고쳤다(주도 세션의 판정: S2-R 결정). 표면, fixture, 시험 틀은 그대로다.
+2단계 단계 전체 검토(S2-R)의 ui-5, tests-2와 계약의 문제 17을 고쳤다(주도 세션의 판정: S2-R 결정). 1~3은 표면, fixture, 시험 틀을 바꾸지 않았다. 4는 tests-1과 계약의 문제 16의 몫으로 `ShellFrame`에 필드 하나를 더했다.
 
 1. **조합이 검색어를 바꾸지 않고 끝날 때.** 지난 목록의 줄을 보이던 찾기의 목록이 다시 `pending`이 되면
    picker를 바꾼다(48.19의 S2-G4 읽기 1). 검색 칸이 조합 중이면 바꾸지 않는다: 새 칸은 `value()`만 받으므로
@@ -1378,3 +1379,15 @@ Zed의 동작을 확인하지 못해 우리가 정한 것 [출발점]: 맞추기
    검색어를 바꾸는 확정은 같은 picker에서 `찾는 중`이다.
 3. **`ux.md`.** `ux.md` 2.1.2의 "조합이 확정되어 검색어가 바뀌면 그때 `찾는 중`이 된다"에 "검색어를 바꾸지
    않고 끝나도 그때 `찾는 중`이 된다"를 더하는 일은 이 꾸러미의 범위 밖이라 주도 세션에 넘긴다.
+4. **그린 테마의 기록**(검토의 tests-1, 계약의 문제 16). 테마 모드가 창에 닿는지 볼 곳이 없었다: 셸의 기록
+   (`Layout`, `ShellFrame`)에도 키트의 기록에도 모드가 없고, 조립은 모양 엔티티를 내보이지 않는다. 그래서
+   조립의 모드 대응을 바꾸거나 지워도 아무 시험도 실패하지 않았다. 가장 작은 계약 변경으로 `ShellFrame`에
+   `pub theme: Option<Theme>`(`Theme`은 `hbs_ui::theme`의 것)를 더했다: render가 그린 테마, 곧 모양 엔티티의
+   모드를 창의 모양(`WindowAppearance`)에 맞춰 푼 것이다. 첫 render 전에는 `None`이다(그리지 않은 것을 기본값으로
+   보이지 않는다). 기록이고 화면을 읽은 것이 아니다. 모드(`ThemeMode`)가 아니라 푼 테마를 싣는 것은 창이 실제로
+   그린 색이 그 테마의 것이기 때문이다. `System`은 창의 모양에 따라 `Light`나 `Dark`가 된다. 설정 창은 셸이
+   없으므로 그 뷰의 기록이 같은 필드를 싣는다(`hbs_view_settings.md` 49.17). 조립의 시험은 `hbstudio.md`
+   49.30의 4다.
+5. **시험**(`src/shell_tests.rs`). `the_frame_records_the_theme_the_render_drew_with`: 시험 플랫폼의 밝은 창에서
+   기본 모드는 `Light`이고, 모드를 `Dark`, `Light`, `Dark`로 바꿀 때마다 다음 render의 기록이 그 테마이며 창의
+   바탕(`Token::Background`)이 그 테마의 색으로 칠해졌다. 기록하지 않는 변이(`None`)가 잡혔다.

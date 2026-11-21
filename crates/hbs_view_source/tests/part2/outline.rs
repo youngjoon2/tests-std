@@ -1,9 +1,11 @@
 //! The outline panel (`hbs_view_source.md` 9.7, 9.11 "개요"): each state, the rows, the
-//! caret's row, staleness, and the selection moving to another document. The rows and their
-//! activation in the boot case are also a step of the scenario (`scenario`).
+//! caret's row, staleness, the selection moving to another document, and the outline made off
+//! the foreground (package S2-RF-G, 9.16). The rows and their activation in the boot case are
+//! also a step of the scenario (`scenario`).
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{AppContext, TestAppContext};
 use hbs_text::ByteRange;
@@ -14,9 +16,9 @@ use hbs_view_source::{
     OUTLINE_EMPTY, OUTLINE_NO_ANALYSIS, OUTLINE_NO_DOCUMENT, OutlineState, OutlineView,
     SourceServices,
 };
-use hbs_workspace::{Documents, NavTarget, Navigator};
+use hbs_workspace::{DocumentAnalysis, DocumentId, Documents, NavTarget, Navigator};
 
-use super::given::{caret_at, line_end, line_start, open_file};
+use super::given::{caret_at, line_end, line_start, open_file, paint, publish};
 use crate::support::{Harness, ScenarioHarness};
 
 /// A reveal of the start of the second line of `bytes`: the caret leaves the first line, so
@@ -251,5 +253,110 @@ fn a_closed_document_leaves_the_panel_without_a_document(cx: &mut TestAppContext
     assert_eq!(frame.message.as_deref(), Some(OUTLINE_NO_DOCUMENT));
     assert!(frame.rows.is_empty());
     assert_eq!(frame.tree, None);
+    harness.finish();
+}
+
+/// The analysis the service published of `id`, with only the first `entries` entries of its
+/// outline: a hand-built analysis of the same revision, so its text layer is current.
+fn with_entries(
+    harness: &mut ScenarioHarness,
+    id: DocumentId,
+    entries: usize,
+) -> Arc<DocumentAnalysis> {
+    let analysis = harness.services.analysis.clone();
+    let Some(published) = harness.ui.cx.update(|_, cx| analysis.read(cx).snapshot(id)) else {
+        panic!("no analysis of the document was published");
+    };
+    let mut fewer = (*published).clone();
+    fewer.outline = published.outline[..entries].to_vec().into();
+    Arc::new(fewer)
+}
+
+/// Catches an outline made on the foreground when its analysis comes (the stage-wide review's
+/// ui-3, package S2-RF-G; 9.7 item 4), or a previous outline freed on the foreground: an
+/// analysis with a shorter outline, published for the followed document, changes nothing before
+/// the executor runs (the record's rows and the tree's painted rows are the earlier ones, not
+/// `낡음`). Run one task at a time, the step that gives the tree the new rows leaves the
+/// earlier rows held by a release that has not run yet; once everything ran, nothing but this
+/// test holds them.
+#[gpui::test]
+fn a_new_outline_is_made_off_the_foreground_and_the_one_it_replaces_is_released(
+    cx: &mut TestAppContext,
+) {
+    let mut harness = ScenarioHarness::new(cx, "vs-p2-outline-background");
+    let id = harness.open(BOOT_PATH, second_line(boot()));
+    harness.ui.draw();
+    let before = harness.outline_frame();
+    assert_eq!(before.rows.len(), 5);
+    let painted =
+        |frame: &hbs_view_source::OutlineFrame| frame.tree.as_ref().map(|tree| tree.rows.len());
+    assert_eq!(painted(&before), Some(5));
+    let fewer = with_entries(&mut harness, id, 2);
+    publish(&mut harness, id, &fewer);
+    paint(&mut harness);
+    let waiting = harness.outline_frame();
+    assert_eq!(waiting.state, OutlineState::Rows);
+    assert!(!waiting.stale);
+    assert!(Arc::ptr_eq(&waiting.rows, &before.rows));
+    assert_eq!(painted(&waiting), Some(5));
+    drop(waiting);
+    // One task at a time until the panel holds the new rows.
+    let mut steps = 0;
+    while Arc::ptr_eq(&harness.outline_frame().rows, &before.rows) {
+        assert!(
+            harness.ui.cx.executor().tick(),
+            "nothing runs and the rows did not change"
+        );
+        steps += 1;
+        assert!(steps < 10_000, "the rows did not change");
+    }
+    assert_eq!(
+        Arc::strong_count(&before.rows),
+        2,
+        "this test and the release that has not run yet"
+    );
+    harness.ui.draw();
+    let after = harness.outline_frame();
+    assert_eq!(labels(&mut harness), vec!["setup", "teardown"]);
+    assert_eq!(painted(&after), Some(2));
+    assert_eq!(
+        Arc::strong_count(&before.rows),
+        1,
+        "the earlier rows are held by this test only"
+    );
+    harness.finish();
+}
+
+/// Catches a build that ends after a later one started and is shown anyway (`hbs_ui.md` 46.18:
+/// a source of an earlier generation that ends later is dropped): two analyses published
+/// before the executor runs show only the second one's rows, never the first one's.
+#[gpui::test]
+fn of_two_outlines_published_before_the_executor_runs_only_the_last_is_shown(
+    cx: &mut TestAppContext,
+) {
+    let mut harness = ScenarioHarness::new(cx, "vs-p2-outline-two");
+    let id = harness.open(BOOT_PATH, second_line(boot()));
+    harness.ui.draw();
+    let first = with_entries(&mut harness, id, 2);
+    let second = with_entries(&mut harness, id, 3);
+    let outline = harness.outline();
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&shown);
+    let _observed = harness.ui.cx.update(|_, cx| {
+        cx.observe(&outline, move |outline, cx| {
+            sink.borrow_mut()
+                .push(outline.read(cx).frame(cx).rows.len());
+        })
+    });
+    publish(&mut harness, id, &first);
+    publish(&mut harness, id, &second);
+    harness.ui.draw();
+    let shown = shown.take();
+    assert!(!shown.contains(&2), "{shown:?}");
+    assert_eq!(shown.last(), Some(&3), "{shown:?}");
+    assert_eq!(
+        labels(&mut harness),
+        vec!["setup", "teardown", "Boot banner and current"]
+    );
     harness.finish();
 }

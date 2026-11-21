@@ -33,7 +33,7 @@
 
 ## 49.2 표면
 
-값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `SettingKey`, `SettingFault`, `PathReason`, `PathUse`, `WriteRefusal`, `IoFailure`, `FolderError`, `Settings`는 `hbs_workspace`의 것이고 `Icon`, `UiAppearance`는 `hbs_ui`의 것이다.
+값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `SettingKey`, `SettingFault`, `PathReason`, `PathUse`, `WriteRefusal`, `IoFailure`, `FolderError`, `Settings`는 `hbs_workspace`의 것이고 `Icon`, `UiAppearance`, `Theme`은 `hbs_ui`의 것이다.
 
 ```rust
 // 범주와 항목(items.rs)
@@ -68,7 +68,8 @@ pub fn invalid_banner_text(keys: &[SettingKey]) -> String;  pub fn unknown_row_t
 
 // 기록(frame.rs)
 pub struct SettingsFrame { pub categories: Vec<CategoryFrame>, pub query: SharedString, pub banners: Vec<BannerFrame>,
-    pub items: Vec<ItemFrame>, pub empty: Option<SharedString>, pub unknown: Option<UnknownListFrame> }   // + Default
+    pub items: Vec<ItemFrame>, pub empty: Option<SharedString>, pub unknown: Option<UnknownListFrame>,
+    pub theme: Option<Theme> }                                                     // + Default. theme: S2-RF-G(49.17)
 pub struct CategoryFrame { pub category: SettingsCategory, pub label: SharedString, pub chosen: bool }
 pub enum BannerKind { NotRead, FileNotUsable, ChangedOnDisk, InvalidValues }       // + Copy, Hash; const fn icon(self) -> Icon
 pub enum BannerButton { OpenFile, Reload }                                         // + Copy, Hash
@@ -271,7 +272,7 @@ impl SettingsView {
 - 상태와 메시지의 글은 49.4의 것뿐이고, 상태 라벨에는 아이콘이 붙는다(`ux.md` 3).
 - 뷰는 설정 파일을 읽거나 쓰지 않고, 모양을 바꾸지 않고, 프로세스를 띄우지 않고, PATH를 찾지 않는다. 쓰기는 모두 `Settings::set`과 `reset`이다.
 - render 안에서 계산하지 않는다(PF-1). 100개를 넘을 수 있는 목록(모르는 키)은 가상화한다(PF-2).
-- 기록(`frame`)은 마지막 render가 그린 것이다. render가 기록하기 전에는 비었다(범주가 없다).
+- 기록(`frame`)은 마지막 render가 그린 것이다. render가 기록하기 전에는 비었다(범주가 없고 `theme`이 `None`이다).
 
 **호출자(조립)의 의무.**
 
@@ -387,3 +388,10 @@ impl SettingsView {
 4. **조립.** `FieldRejected`는 `Warning`(사용자가 고칠 수 있는 거절), `RenderFailed`는 `Error`다(`hbstudio.md` 49.8, 49.19의 17, 49.30).
 5. **시험.** `tests/settings/kit.rs`: 세 종류의 칸에 줄바꿈이 든 글을 붙여 넣으면 칸의 이름과 키트의 글로 사건 하나이고 아무것도 보내지 않고 쓰지 않는다. 세 종류의 칸의 `RenderFailed`(키트의 칸에서 낸 사건)가 사건 하나다. 칸이 받지 못하는 값은 첫 스냅샷에도 다음 스냅샷에도 사건이 아니고, 그 뒤의 사용자의 거절은 사건이다. `tests/surface/text.rs`(문구 함수), `tests/surface/view.rs`(사건의 값). 변이 셋(거절을 버림, 뷰 자신의 거절을 세지 않음, 갈래를 바꿈)이 각각 잡혔다.
 6. **`ux.md`.** `ux.md` 1의 메시지 항목은 알림의 출처로 설정 창을 들지 않는다. 그 줄과 "알림의 글" 표에 이 알림을 더하는 일은 이 꾸러미의 범위 밖이라 주도 세션에 넘긴다.
+
+## 49.17 그린 테마의 기록 (꾸러미 S2-RF-G)
+
+2단계 단계 전체 검토(S2-R)의 tests-1과 계약의 문제 16의 설정 창 몫이다(주도 세션의 판정: S2-R 결정). 테마 모드가 창에 닿는지 볼 곳이 없어서, 조립이 설정 창을 만들 때 모드를 잘못 주거나 설정의 바뀜을 그 창에 적용하지 않아도 아무 시험도 실패하지 않았다. 계약 변경은 `SettingsFrame`의 필드 하나다.
+
+1. **`theme`.** render가 그린 테마: 창의 `UiAppearance`의 모드를 그 창의 모양(`WindowAppearance`)에 맞춰 푼 것(`UiStyle::theme`)이다. render가 기록하기 전에는 `None`이다(그리지 않은 것을 기본값으로 보이지 않는다). 셸의 `ShellFrame::theme`과 같은 값이다(`hbs_shell.md` 48.20의 4). 뷰는 여전히 모양을 바꾸지 않는다(49.10): 기록만 한다.
+2. **시험.** `tests/settings/writes.rs`의 `the_frame_records_the_theme_the_render_drew_with`: render 뒤의 기록이 모양의 테마이고, 창의 모양 엔티티에 모드를 `Dark`, `Light`, `Dark`로 줄 때마다 다음 render의 기록이 그 테마다. 고정된 테마를 기록하는 변이가 잡혔다. render 전의 `None`은 `tests/surface/view.rs`의 빈 기록(`SettingsFrame::default()`)이 본다. 조립의 시험은 `hbstudio.md` 49.30의 4다.

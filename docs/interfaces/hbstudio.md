@@ -402,7 +402,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 | `main.rs` | 표지: 0이 아닌 코드로 곧바로 끝났다 | 49.3의 5 |
 
 - S2-G7이 고친 것은 `src/*.rs`, `tests/start/**`, `tests/finder/**`, 그리고 지시가 범위에 더한 이 문서와 `ux.md`다(결정 17절: 없앤 골격과 정한 읽기를 이 문서에 적는다). `src/fixtures/**`, `tests/hbstudio.rs`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`는 고치지 않았다.
-- S2-G7이 시험하지 않은 것: 잘린 훑기의 파일 찾기(`incomplete`의 줄. 훑기의 상한이 `ScanLimits::PRODUCT`의 50 000개라 시험이 그만큼 쓰지 않는다. 줄의 꼴은 셸의 시험이 본다), 테마 모드가 창에 드는 것(시험 플랫폼에서 키트의 모양 엔티티를 공개 표면으로 읽을 길이 없다. 글꼴 크기는 본다), 제목 표시줄의 글(셸의 기록에 없다), 실행 파일(빌드만 한다). 셋째까지는 소유자 화면 확인표에 오른다.
+- S2-G7이 시험하지 않은 것: 잘린 훑기의 파일 찾기(`incomplete`의 줄. 훑기의 상한이 `ScanLimits::PRODUCT`의 50 000개라 시험이 그만큼 쓰지 않는다. 줄의 꼴은 셸의 시험이 본다), 테마 모드가 창에 드는 것(시험 플랫폼에서 키트의 모양 엔티티를 공개 표면으로 읽을 길이 없다. 글꼴 크기는 본다. S2-RF-G가 그린 테마의 기록과 시험을 더했다, 49.30의 4), 제목 표시줄의 글(셸의 기록에 없다), 실행 파일(빌드만 한다). 셋째까지는 소유자 화면 확인표에 오른다.
 - S2-G7은 세 뷰의 본문(S2-G2, S2-G5, S2-G6)과 셸의 본문(S2-G4)과 작업공간 1b(S2-G3b) 뒤에 시작한다(계획 3.2). S2-G10은 행 c2(S2-CGc2)와 S2-G9 뒤다. S2-G7 → S2-G10의 쌍에서 S2-G7의 시험은 `COMMANDS`와 패널 `탐색`이 등록된 전부라고 보지 않고, `Test` 대상에 대해 "문서가 열린다" 밖을 보지 않는다(계획 G-16, 10.2).
 
 ## 49.18 확인할 것 1과 3 (계획 9절의 탐침)
@@ -506,7 +506,7 @@ impl Models {
 | `COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC` (`hbstudio.editor.previous_diagnostic`) | `편집기: 이전 진단` | `perform(EditorAction::PreviousDiagnostic)` | 같다 |
 
 - 제목은 `ux.md` 4.8의 "팔레트의 명령"이다. 키(`ctrl-space`, `ctrl-.`, `f8`, `shift-f8`)는 키트의 `LANGUAGE_KEYMAP`이고(`hbs_ui.md` 28.6) 조립은 키를 묶지 않는다.
-- 편집기 명령은 1부의 것과 같이 `CommandContext::active_tab`으로 탭의 지도에서 뷰를 찾는다(49.11). 뷰의 `Err`(`ShowQuickFixes`의 `Editor(NoFixUnderCaret)` 같은 것)는 알림이다. 명령이 돈 뒤 포커스는 셸이 돌려준 곳이다. 뷰는 명시적 완성 요청에 포커스와 상관없이 답한다(`hbs_view_source.md` 9.5의 1).
+- 편집기 명령은 1부의 것과 같이 `CommandContext::active_tab`으로 탭의 지도에서 뷰를 찾는다(49.11). 뷰의 `Err`(`ShowQuickFixes`의 `Editor(NoFixUnderCaret)` 같은 것)는 알림이다. 명령이 돈 뒤 포커스는 셸이 돌려준 곳이다. 뷰는 명시적 완성 요청을 포커스와 상관없이 묻고, 그 목록은 답이 올 때 편집기에 포커스가 있을 때만 메뉴가 된다(`hbs_view_source.md` 9.5의 1과 2, S2-RF-G가 고쳤다. 49.30의 5).
 - 분석 서비스가 없는 조립(49.20의 3)에서도 등록한다: `편집기: 완성 보이기`는 뷰의 알림 `완성: 쓸 수 없음(분석이 이어지지 않음)`이 된다. 명령을 빼지 않는다(`ux.md` 2.1.2).
 
 ### 49.22 개요 패널 (계획 7.4의 1, OD-7)
@@ -664,3 +664,5 @@ impl Models {
 1. **설정 창의 키트 사건**(검토의 honesty-3, 계약의 문제 12). 설정 창의 칸이 받지 않은 편집(`FieldRejected`)은 `Warning`, 그리지 못한 글(`RenderFailed`)은 `Error` 알림이다. 글은 뷰가 준 `{칸의 이름}: {키트의 글}` 그대로다. 탐색의 `FilterRejected`·`RenderFailed`, 셸의 `QueryRejected`·`RenderFailed`와 같은 수준이다(49.19의 17). 시험: `tests/start/settings.rs`의 `a_refused_edit_and_a_failed_paint_in_the_settings_window_are_notices`(설정 창의 검색 칸에 줄바꿈이 든 경로를 붙여 넣으면 `Warning` 알림 `설정 찾기: 줄바꿈은 넣을 수 없음`, 뷰의 `RenderFailed`는 `Error` 알림).
 2. **탭이 닫힌 뒤 실패한 저장**(검토의 ui-4, 계약의 문제 19). `ctrl-s` 뒤 곧 `ctrl-w`와 `저장 안 함`으로 탭을 닫으면 문서는 저장이 끝난 뒤 닫힌다(49.19의 읽기 8). 그 저장이 실패하면 전에는 알림이 없었고(탭이 없어 `report`를 건너뛰고, 원인이 실린 스냅샷도 문서와 함께 사라짐) 사용자는 자기 `ctrl-s`가 디스크에 닿지 않은 것을 알 길이 없었다(ER-4, ER-7). 이제 문서를 닫기 전에 알림 `closed_save_failed_text`(`Error`)를 낸다: `저장하지 못함: {경로}: {원인}`, 원인은 `save_cause_text`(남은 임시 파일 포함). 끝내는 차례(49.6의 2.1~2.4, 읽기 12)는 바꾸지 않았다. 시험: `tests/start/close.rs`의 `a_save_that_fails_after_its_tab_closed_is_a_notice_with_the_file_and_its_cause`(폴더를 지워 저장이 임시 파일에서 실패), `tests/surface/text.rs`(문구 함수).
 3. **`ux.md`.** 두 알림의 출처와 글(`ux.md` 1의 메시지 항목과 "알림의 글" 표)을 적는 일은 이 꾸러미의 범위 밖이라 주도 세션에 넘긴다. 새 글 둘(`closed_save_failed_text`의 꼴, `{칸의 이름}: {키트의 글}`)은 [출발점]이고 소유자 화면 확인표 1차에 오른다.
+4. **테마 모드가 창에 닿는 것**(검토의 tests-1, 계약의 문제 16; 행 r2). 모양 설정 셋 가운데 테마 모드만 창에 닿는지 보는 시험이 없었다: `Look::of`에서 `light`와 `dark`의 대응을 맞바꾸거나, `settings_event`의 `set_mode`를 지우거나, 창을 만들 때 설정의 모드 대신 기본값을 주어도 모든 시험이 통과했다. 관찰할 수단은 셸과 설정 창의 기록에 render가 그린 테마를 싣는 가장 작은 계약 변경이다(`hbs_shell.md` 48.20의 4의 `ShellFrame::theme`, `hbs_view_settings.md` 49.17의 `SettingsFrame::theme`). 조립의 표면과 동작은 그대로다(모양 엔티티를 내보이지 않는다: 그것은 창이 그린 것이 아니라 조립이 쥔 것이다). 시험: `tests/start/settings.rs`의 `the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_default`(`theme_mode = "dark"`로 시작하면 주 창이 `Dark`, 그때 연 설정 창도 `Dark`, 설정 서비스로 `light`와 `dark`를 주면 두 창이 그 테마, 맞지 않는 값은 기본 `system`이 시험 플랫폼의 밝은 창에서 푼 `Light`). 변이 다섯(대응을 맞바꿈, `set_mode`를 지움, 주 창을 기본 모드로 만듦, 설정 창을 기본 모드로 만듦, 바뀜을 주 창에만 적용)이 각각 잡혔다. 49.17의 "테마 모드가 창에 드는 것"은 이제 시험이 보고, 실제 창의 색은 소유자 화면 확인표에 그대로 남는다.
+5. **명시적 완성 요청의 메뉴**(검토의 ui-2와 계약의 문제 18의 조립 쪽; 행 r2). 뷰는 답이 올 때 편집기에 포커스가 없으면 목록을 버린다(`hbs_view_source.md` 9.5의 2, 9.16의 2). 조립의 `편집기: 완성 보이기`는 그대로 활성 탭의 뷰에 `perform(ShowCompletions)`를 부른다: 편집기에서 연 팔레트는 닫힐 때 포커스를 편집기로 돌려주므로 메뉴가 서고(이은 시나리오의 `complete` 걸음이 본다), 다른 영역에서 연 팔레트는 포커스를 그 영역으로 돌려주므로 메뉴가 서지 않는다. 그때 알림은 없다(49.21). 명령이 편집기에 포커스를 줄지는 이 꾸러미가 정하지 않고 주도 세션에 묻는다.

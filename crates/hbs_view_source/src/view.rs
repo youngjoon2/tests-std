@@ -908,7 +908,7 @@ impl SourceView {
 
     /// A completion list (9.5 item 2): used when it answers the request the view waits for,
     /// for the revision the widget holds, the current registry generation and the widget's
-    /// generation of the request; else dropped.
+    /// generation of the request, while the widget has focus; else dropped.
     fn completions(
         &mut self,
         list: &Arc<CompletionList>,
@@ -931,6 +931,12 @@ impl SourceView {
             && registry == Some(list.registry)
             && generation == asked.generation;
         if !current {
+            return;
+        }
+        // A list that comes after focus left the widget gets no menu (S2-CG decisions 17 (c),
+        // 9.5 item 2): the keys would go elsewhere and the menu would stay until the next
+        // selection change. Nothing is shown and nothing is said; the request is forgotten.
+        if !self.editor.read(cx).focus_handle(cx).is_focused(window) {
             return;
         }
         if list.items.is_empty() {

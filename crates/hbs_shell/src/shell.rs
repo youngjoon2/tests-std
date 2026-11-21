@@ -31,7 +31,7 @@ use hbs_ui::{
     restore_hidden_focus,
     split::{SplitAxis, SplitChanged, SplitExtent, Splitter},
     tabs::{TabBar, TabSelected},
-    theme::Token,
+    theme::{Theme, Token},
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -86,6 +86,9 @@ pub struct ShellFrame {
     /// the finder, the window-close confirmation or a question of contract 48); `None` when
     /// none was shown.
     pub overlay: Option<Rect>,
+    /// The theme the render drew with: the appearance's mode resolved against the window's
+    /// appearance (`hbs_shell.md` 48.20 item 4); `None` before the first render.
+    pub theme: Option<Theme>,
 }
 impl Default for ShellFrame {
     fn default() -> Self {
@@ -101,6 +104,7 @@ impl Default for ShellFrame {
             tabs: Arc::new([]),
             active_tab: None,
             overlay: None,
+            theme: None,
         }
     }
 }
@@ -927,6 +931,7 @@ impl Render for Shell {
             }),
             tabs: self.document_tabs.clone(),
             active_tab: self.active_tab.clone(),
+            theme: Some(style.theme),
             ..ShellFrame::default()
         };
         let mut root = focus_scope("shell", &self.root, style)
