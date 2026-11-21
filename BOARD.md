@@ -1,7 +1,7 @@
 # BOARD
-updated: 2026-11-22 | main@f1484c7 (origin과 같음) | 2단계 끝: S2-GD, S2-D3, S2-RF-G, S2-N3f merged. S2-RF-N(n2), S2-UX(n3) running. 3~7단계 문서 초안 running. 그다음 StageEnd gate, s1_boot, 묶음 B 동결, ACC 확인표, 소유자 확인표 1차
+updated: 2026-11-22 | main@7154982 | 2단계 끝(27628b4): 단계 끝 gate, 묶음 B 동결, ACC-2.x, 확인표 1차 페이지, 설계 16장(3~7단계 문서). 다음 3단계 계약 계획
 
-**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
+**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). **2단계가 끝났다**(2026-11-22, main 27628b4): 언어 전체, `hbs fmt`·`check`·`plan`·`run --simulated`, 시뮬레이터와 묶음 B, 첫 실행 가능한 앱(폴더 열기, 탐색, 문서 탭과 편집·저장, 언어 도움과 진단, 개요, 파일 찾기, 설정 창, 세션 복원). 단계 전체 검토(S2-R)와 수정, `-StageEnd` gate, release 실행(`s1_boot`, 설계 14장 `boot.hbt`가 종료 0), 묶음 B 동결(S2-BF, 한계 열은 `hbs_wire.md` 14.1), ACC-2.x(2.9만 소유자). 소유자 화면 확인표 1차는 페이지로 냈다(https://claude.ai/artifact/3KMj4qcXkBAooecBMVmqsV, 답은 그 페이지에 남고 주도 세션이 읽는다). 소유자 요청의 3~7단계 문서는 설계 16장이다. 다음은 3단계 계약 계획(ADR 0030: 장비 없이 가상 환경으로 검증).
 
 **소유자 지시(2026-11-19 밤, 말 그대로).** "그대로 계속 진행해줘. 멈추지말고 구현까지 진행", "끝가지 진행", "완료될때까지 진행". 주도 세션은 묻지 않고 단계를 이어간다. 소유자에게 남기는 것은 문서가 소유자 몫으로 정한 것뿐이다.
 
@@ -28,8 +28,8 @@ updated: 2026-11-22 | main@f1484c7 (origin과 같음) | 2단계 끝: S2-GD, S2-D
 |---|---|---|
 | 0 | 재설정: 저장소 재편, 새 문서와 규칙, gate와 도구 | 끝(2026-11-19, main b42631e. ACC-0.1~0.5 닫힘) |
 | 1 | 창 없는 최소 줄기(`hbs run --simulated`, supply 한 타입) | 끝(2026-11-21, f75f328). ACC-1.1~1.10 자동 시험으로 확인, 묶음 A 동결 |
-| 2 | 언어 전체와 첫 실행 가능한 앱 | 계약 계획 확정(S2-C, S2-CG), 계약 앞 문서 꾸러미 |
-| 3 | 엔진 완성과 안전 관문, 시뮬레이션 실행 화면 | - |
+| 2 | 언어 전체와 첫 실행 가능한 앱 | 끝(2026-11-22, main 27628b4). 묶음 B 동결. 확인표 1차는 소유자 몫 |
+| 3 | 엔진 완성과 안전 관문, 시뮬레이션 실행 화면 | 다음: 계약 계획(설계 16장 3절, ADR 0030) |
 | 4 | 벤치 화면과 실장비 도달 | - |
 | 5 | 디버그, 모니터, 팩, 디버거 | - |
 | 6 | AI | - |
@@ -71,7 +71,7 @@ updated: 2026-11-22 | main@f1484c7 (origin과 같음) | 2단계 끝: S2-GD, S2-D
 | S2-N16a, S2-N9c | 물결 4: `hbs_cli` 적재기와 `check`·`plan`. 후속: 사건 읽기의 `always` 정적 거부 | N | merged(94d86c4, 7bfcc7d) | 판정은 `S2-C\decisions.md` 49, 50절 |
 | S2-N16b, S2-G11 | 물결 5: `hbs run`과 스트림(행 셋, 별도 검토, 수정 회차). G 물결 4: `hbs_workspace` 3부 | N, G | merged(f4f5eae, 8ad5922) | 판정은 `S2-C\decisions.md` 51절, `S2-CG\decisions.md` 32절 |
 | S2-CX, S2-T | 전환: std 팩을 `packs/std`로(별도 검토 PASS). gate 변경 L-7 | N | merged(1b1b651, df7c2fc) | 판정은 `S2-C\decisions.md` 52, 53절 |
-| S2-R, S2-D3, S2-GD, S2-RF-G, S2-RF-N, S2-N3f, S2-UX | 단계 전체 검토. 단계 끝 손질(N과 문서, G). 검토의 수정(G, N). `hbs_text` 속성 시험. `ux.md`와 소유자 확인표 1차 | N n2·n3·n1, G g1·g2 | S2-R done(차단 0, 주요 10). merged: S2-GD(9d1faa3), S2-D3(d1965d5), S2-RF-G(f0cf176), S2-N3f(f1484c7). S2-RF-N, S2-UX running | 목록 `S2-END\inventory.md`, 판정 `S2-R\decisions.md`, `S2-C\decisions.md` 54절, `S2-CG\decisions.md` 33, 34절 |
+| S2-R, S2-D3, S2-GD, S2-RF-G, S2-RF-N, S2-N3f, S2-UX, S2-AN, S2-AG, S2-BF | 단계 전체 검토와 그 수정, 단계 끝 손질, ACC 시험 틈, 묶음 B 동결 | N, G | 모두 merged(마지막 S2-BF a3503a5). 단계 끝 gate 27628b4 | 판정 `S2-R\decisions.md`, `S2-C\decisions.md` 54~57절, `S2-CG\decisions.md` 33~36절 |
 | S2-N1f, S2-N13, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험. 물결 4 `hbs_run_store`. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N, G | merged: S2-N1f(8072add), S2-G8(4adfffc), S2-N13(d33de66). S2-CGc2(62dd804) | 판정은 `S2-C\decisions.md` 45, 46절, `S2-CG\decisions.md` 28, 29절 |
 | S2-G9, S2-G10 | G 물결 3: `hbs_view_source` 2부, `hbstudio` 조립 2부 | G | merged(c2b6662, c56bf87) | 판정은 `S2-CG\decisions.md` 30, 31절. 그다음 S2-G11(S2-N16a 뒤) |
 | S2-N15, S2-N15f | 물결 4: `hbs_simhost`(행 둘, 별도 검토 PASS). 후속: 사건 꺼내기, `device.safe`의 넘침, 경미 여섯 | N n1 | S2-N15 merged(adb6b5e). S2-N15f merged(7779a3b) | 판정은 `S2-C\decisions.md` 48절 |
