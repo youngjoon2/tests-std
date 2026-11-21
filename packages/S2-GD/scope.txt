@@ -1,0 +1,10 @@
+# S2-GD stage-2 end tidy (G lane)
+base 1b1b651476855814a31bc20d4e252f6344329e30
+path crates/hbstudio/tests/start/**
+path crates/hbs_view_explorer/tests/**
+path crates/hbs_view_source/src/*.rs
+path crates/hbs_view_source/tests/**
+path crates/hbs_workspace/tests/**
+path docs/interfaces/hbs_view_source.md
+path docs/interfaces/hbs_workspace.md
+crate hbstudio
