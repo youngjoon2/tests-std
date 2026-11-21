@@ -4,7 +4,7 @@
 
 - 크레이트: `hbs_text`. 순수 계층의 첫 층이다. 의존하는 크레이트가 없고, 시험에서만 `proptest`를 쓴다.
 - 하는 일: 엔진이 실행하는 `.hbt`와 작업공간이 편집하는 문서의 바이트를 가진다. 물리 줄마다 안정된 id를 준다. 스크립트 노드, 계획의 원문 대응, 편집기가 그 id와 바이트 범위를 쓴다. 3단계부터는 두 스냅샷의 줄을 내용으로 잇는 줄 비교도 가진다(10절).
-- 상태: 줄 비교(10절)를 뺀 표면 전체가 구현되었고 3절부터의 보장대로 동작한다. 1단계의 표면은 구현 꾸러미 S1-1이 구현했다(ACC-1.1). 2단계 계약 꾸러미 S2-C1의 행 a3이 계약을 넓혀 줄을 옮기며 id를 지키는 `TextBuffer::move_lines`(4.8절)와 `EditError::InvalidLines`를 더했다. 행 a3은 `move_lines`를 골격으로 넣었고, 2단계 물결 1a의 구현 꾸러미 S2-N3이 본문을 넣고 골격을 없앴다(4.8절 11번). 3단계 계약 꾸러미 S3-C4의 행 t가 계약을 넓혀 줄 비교 `compare_lines`와 그 답의 타입, 한도 상수를 더했다. 행 t는 `compare_lines`를 골격으로 넣었고, 3단계 물결 1의 구현 꾸러미 S3-N8t가 본문을 넣고 골격을 없앤다(10.9절).
+- 상태: 표면 전체가 구현되었고 3절부터의 보장대로 동작한다. 1단계의 표면은 구현 꾸러미 S1-1이 구현했다(ACC-1.1). 2단계 계약 꾸러미 S2-C1의 행 a3이 계약을 넓혀 줄을 옮기며 id를 지키는 `TextBuffer::move_lines`(4.8절)와 `EditError::InvalidLines`를 더했다. 행 a3은 `move_lines`를 골격으로 넣었고, 2단계 물결 1a의 구현 꾸러미 S2-N3이 본문을 넣고 골격을 없앴다(4.8절 11번). 3단계 계약 꾸러미 S3-C4의 행 t가 계약을 넓혀 줄 비교 `compare_lines`와 그 답의 타입, 한도 상수를 더했다. 행 t는 `compare_lines`를 골격으로 넣었고, 3단계 물결 1의 구현 꾸러미 S3-N8t가 본문을 넣고 골격을 없앴다(10.9절).
 
 ## 1. 근거
 
@@ -94,7 +94,7 @@ impl TextBuffer {
 
 2단계에 더한 것은 `move_lines`와 `EditError::InvalidLines`다. `EditError`는 `#[non_exhaustive]`가 아니므로 갈래를 더하거나 빼면 열거의 모양이 바뀐다(꾸러미 S2-C 계획 W-3). 계약 행 a3은 `InvalidLines`와 함께 골격의 갈래 `NotInThisStage`를 더했고, 구현 꾸러미 S2-N3이 골격과 함께 그 갈래를 없앴다(4.8절 11번). 행 a3의 base(main `a2540ec`)에는 `EditError`를 빠짐없이 가르는 `match`가 없었다: 이 크레이트 밖에서 `hbs_workspace`는 값을 `EditFailure::Text`로 감싸기만 했고, `hbs_plan`의 시험은 오류를 `Debug`로 보이기만 했다. 부르는 쪽은 `NotInThisStage`의 이름을 쓰지 않았으므로, 그 갈래를 없애며 고친 부르는 쪽은 없다.
 
-3단계에 더한 것은 줄 비교의 표면(`compare_lines`, `LineLink`, `CompareError`, `COMPARE_CELLS`)이고 10.2절에 있다. 이 절의 표면과 파생 trait은 그대로다. `CompareError`에도 `Display`가 없다. 그 값 가운데 `OverLimit`은 G의 결과 뷰가 고정 꼴 `쓸 수 없음(비교 한도를 넘음)`으로 보인다(10.3절). 앞 문단의 "그 밖의 어디도"는 `TextError`와 `EditError`의 것이다. `CompareError`의 골격 갈래 `NotInThisStage`는 구현 꾸러미 S3-N8t가 없앤다(10.9절).
+3단계에 더한 것은 줄 비교의 표면(`compare_lines`, `LineLink`, `CompareError`, `COMPARE_CELLS`)이고 10.2절에 있다. 이 절의 표면과 파생 trait은 그대로다. `CompareError`에도 `Display`가 없다. 그 값 가운데 `OverLimit`은 G의 결과 뷰가 고정 꼴 `쓸 수 없음(비교 한도를 넘음)`으로 보인다(10.3절). 앞 문단의 "그 밖의 어디도"는 `TextError`와 `EditError`의 것이다. 계약 행 t는 `CompareError`에 골격의 갈래 `NotInThisStage`를 두었고, 구현 꾸러미 S3-N8t가 본문을 넣으며 그 갈래를 없앴다(10.9절). `CompareError`의 갈래는 `OverLimit` 하나다. 그 갈래의 이름을 쓴 부르는 쪽은 없었으므로 그 갈래를 없애며 고친 부르는 쪽은 없다.
 
 ## 3. 줄과 범위
 
@@ -315,7 +315,6 @@ impl TextBuffer {
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 줄 비교의 본문(설계 11장이 이 크레이트에 둔 것) | 3단계의 계약 13 넓힘이다. 표면, 뜻, 사례와 골격은 계약 행 S3-C4 t가 10절에 넣었다. 본문은 3단계 물결 1의 구현 꾸러미 S3-N8t가 넣고 골격을 없앤다(10.9절, [ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B와 U). 앞 판은 "계약 27과 함께 온다"(꾸러미 S1-C의 결정 OD-19, OD-42)였지만 계약 27은 그것 없이 병합되었다(설계 16장 3.9 #29) |
 | 조각별 반영(설계 11장이 이 크레이트에 둔 것) | 6단계다(설계 16장 3.4절) |
 | 주석과 빈 줄의 소속 | 스크립트의 일이다. 계약 22 |
 | 오류 열거(`TextError`, `EditError`, `CompareError`)의 `Display`와 `std::error::Error` 구현 | 오지 않는다(2절). 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다. `CompareError::OverLimit`의 화면 글은 10.3절이 적고 G의 결과 뷰가 싣는다 |
@@ -355,9 +354,11 @@ impl TextBuffer {
 - `edit::a_call_whose_patches_together_keep_the_bytes_keeps_every_id`는 둘째 예외의 예와 줄인 입력을 `apply`와 `apply_merged`로 보고, 같은 패치를 뒤에서부터 따로 부르면 줄이 새 id를 받는 것도 본다.
 - 같은 꼴의 다른 속성 시험에는 이 틈이 없다. `tests/history/`의 속성 시험은 패치 하나의 호출만 짓고, 바이트를 바꾸지 않은 호출 뒤에 스냅샷(id 포함)과 판을 모형과 견준다. `tests/line_move/`의 속성 시험은 4.8절 5번의 패치와 바이트만 견주고, 바이트가 그대로인 옮기기는 4.8절 9번대로 바꾼 것이다.
 
+3단계의 계약 행 S3-C4 t는 10절의 표면과 골격만 넣었고, 골격의 답은 시험 모듈 `tests/skeleton/`이 보았다. 3단계 물결 1의 구현 꾸러미 S3-N8t가 10절의 본문을 넣고 골격과 그 모듈을 없앴다. 시험은 10.9절의 "S3-N8t의 시험"이고, 구현이 정한 것은 10.11절이다.
+
 ## 10. 줄 비교 (3단계, 계약 13 넓힘)
 
-옛 글(기록이 품은 실행한 바이트, 다시 읽기 전의 스냅샷)의 물리 줄마다 새 글(지금 문서의 스냅샷)의 어느 줄에 이어지는지를 `같음 / 옮겨짐 / 사라짐`으로 답하는 순수 함수다. 결과 뷰가 기록의 줄을 지금 문서의 줄에 잇고(EXE-9, ACC-3.10), 파일을 다시 읽은 뒤 중단점을 다시 붙이는 쪽이 이 답에서 줄 대응을 짓는다(DEB-1). 3단계 계약 행 S3-C4 t가 이 절, 표면, 골격을 넣었다. 본문은 3단계 물결 1의 구현 꾸러미 S3-N8t가 넣는다(10.9절). 그때까지 `compare_lines`는 어떤 입력에도 단계 표지를 돌려준다.
+옛 글(기록이 품은 실행한 바이트, 다시 읽기 전의 스냅샷)의 물리 줄마다 새 글(지금 문서의 스냅샷)의 어느 줄에 이어지는지를 `같음 / 옮겨짐 / 사라짐`으로 답하는 순수 함수다. 결과 뷰가 기록의 줄을 지금 문서의 줄에 잇고(EXE-9, ACC-3.10), 파일을 다시 읽은 뒤 중단점을 다시 붙이는 쪽이 이 답에서 줄 대응을 짓는다(DEB-1). 3단계 계약 행 S3-C4 t가 이 절, 표면, 골격을 넣었다. 본문은 3단계 물결 1의 구현 꾸러미 S3-N8t가 넣었다(10.9절).
 
 ### 10.1 근거
 
@@ -381,7 +382,6 @@ pub const COMPARE_CELLS: usize = 2048 * 2048;                              // 10
 pub enum LineLink { Same(LineId), Moved(LineId), Gone }                    // + Copy
 pub enum CompareError {                                                     // + Copy
     OverLimit { old_lines: usize, new_lines: usize },
-    NotInThisStage,                                                         // 골격만. S3-N8t가 없앤다(10.9)
 }
 pub fn compare_lines(old: &TextDocument, new: &TextDocument) -> Result<Vec<LineLink>, CompareError>;
 ```
@@ -393,7 +393,6 @@ pub fn compare_lines(old: &TextDocument, new: &TextDocument) -> Result<Vec<LineL
 | `LineLink::Moved(id)` | 옮겨짐. `id`는 이은 새 줄의 `LineId`다 |
 | `LineLink::Gone` | 사라짐 |
 | `CompareError::OverLimit { old_lines, new_lines }` | 한도를 넘었다는 값(10.5절). 두 수는 센 가운데의 옛 줄 수와 새 줄 수다 |
-| `CompareError::NotInThisStage` | 이 단계에 본문이 아직 없다는 골격의 답(10.9절) |
 | `COMPARE_CELLS` | 한 비교가 다루는 가장 많은 칸(10.5절). 코드 상수이고 설정이 아니다 |
 
 - 두 타입의 파생 trait은 `Clone, Copy, Debug, PartialEq, Eq`다. `Display`와 `std::error::Error` 구현이 없다(2절). 사용자가 보는 글은 그것을 보이는 층이 싣는다.
@@ -410,7 +409,6 @@ pub fn compare_lines(old: &TextDocument, new: &TextDocument) -> Result<Vec<LineL
 
 - `id`는 `new.lines()`에 있는 그 줄의 `id`다. 번호는 각 스냅샷 안의 `Line::number`(1부터)다.
 - 화면 글은 이 크레이트가 짓지 않는다. 고정 꼴 `쓸 수 없음(이유)`의 이유 글 `비교 한도를 넘음`을 이 문서가 적는다. 이것은 새 상태 낱말이 아니고 `ux.md` 3절 가용성의 꼴 안의 글이다. G 차선 계획의 `쓸 수 없음(비교 한도)`(S3-CG 계획 D-15)는 이 글로 맞춘다(S3-C 판정 8절의 6).
-- `NotInThisStage`에는 낱말이 없다. 화면에 오지 않는 골격의 답이다.
 
 ### 10.4 견주는 단위와 이음
 
@@ -516,9 +514,12 @@ pub fn compare_lines(old: &TextDocument, new: &TextDocument) -> Result<Vec<LineL
 
 ### 10.9 이 단계의 자리
 
-- **골격.** 계약 행 S3-C4 t는 10.2절의 표면, 이 절, 골격을 넣었다. 골격의 `compare_lines`는 어떤 입력에도 `Err(CompareError::NotInThisStage)`다. `tests/skeleton/`이 그 답을 본다: 사례 표의 작은 쌍, 빈 글, 한도 둘레의 두 쌍(T25, T26). `COMPARE_CELLS`는 골격에서도 진짜 값이다. `tests/surface/`가 그 값과 10.2절의 표면(파생 trait, 함수의 시그니처, `OverLimit`의 필드 이름과 타입, `LineLink`의 세 갈래)을 본다. 이 시험은 본문 뒤에도 남는다.
-- **본문.** 3단계 물결 1의 구현 꾸러미 S3-N8t가 10.4~10.6절을 채우고 `CompareError::NotInThisStage`와 `tests/skeleton/`을 없앤다. 부르는 쪽(G 행 c2, S3-G4)은 그 갈래의 이름을 쓰지 않는다. 그래서 그 갈래를 없애며 고칠 부르는 쪽이 없다(2절의 `move_lines` 전례). 표면의 나머지는 그대로다.
-- **S3-N8t의 시험.** 3단계 계약 계획 부록 2의 4.1절 초안 1~5는 이 절에서 이렇게 선다. 초안 1은 T1과 10.6절의 8. 초안 2(고정 씨앗의 임의 UTF-8 글에 넣기, 지우기, `move_lines`)는 10.6절의 2, 4, 5. 초안 3은 10.6절의 7과 T2, T4, T9, T10(같은 내용의 줄이면 지운 줄과 넣은 줄을 가릴 수 없다). 초안 4는 10.6절의 10과 T25~T29, T31. 초안 5는 10.6절의 11. 이 밖에 사례 표의 모든 행과 I1, I2, 그리고 10.4절의 차례(가장 긺과 (가)~(다))를 작은 글에서 모든 공통 부분열을 늘어놓아 고르는 독립 읽기와 견주는 속성 시험이 10.6절의 6과 9를 본다. 그 독립 읽기는 시험의 것이고 제품 코드가 쓰지 않는다.
+- **골격.** 계약 행 S3-C4 t는 10.2절의 표면, 이 절, 골격을 넣었다. 골격의 `compare_lines`는 어떤 입력에도 단계 표지 `Err(CompareError::NotInThisStage)`였고, `tests/skeleton/`이 그 답을 보았다. `COMPARE_CELLS`는 골격에서도 진짜 값이었다. `tests/surface/`가 그 값과 10.2절의 표면(파생 trait, 함수의 시그니처, `OverLimit`의 필드 이름과 타입, `LineLink`의 세 갈래)을 본다. 이 시험은 본문 뒤에도 남았다. 줄 비교의 본문은 앞 판에서 "계약 27과 함께 온다"(꾸러미 S1-C의 결정 OD-19, OD-42)였지만 계약 27은 그것 없이 병합되었고(설계 16장 3.9 #29), 3단계의 계약 13 넓힘이 되었다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B와 U).
+- **본문.** 3단계 물결 1의 구현 꾸러미 S3-N8t가 10.4~10.6절을 채우고 `CompareError::NotInThisStage`와 `tests/skeleton/`을 없앴다. 부르는 쪽(G 행 c2, S3-G4)은 그 갈래의 이름을 쓰지 않았다. 그래서 그 갈래를 없애며 고친 부르는 쪽이 없다(2절의 `move_lines` 전례). 표면의 나머지는 그대로다. 구현이 정한 것(비용을 지키는 방법, 고름을 결정적으로 정한 방법)은 10.11절이다.
+- **S3-N8t의 시험.** 3단계 계약 계획 부록 2의 4.1절 초안 1~5는 이 절에서 이렇게 선다. 초안 1은 T1과 10.6절의 8. 초안 2(고정 씨앗의 임의 UTF-8 글에 넣기, 지우기, `move_lines`)는 10.6절의 2, 4, 5. 초안 3은 10.6절의 7과 T2, T4, T9, T10(같은 내용의 줄이면 지운 줄과 넣은 줄을 가릴 수 없다). 초안 4는 10.6절의 10과 T25~T29, T31. 초안 5는 10.6절의 11. 이 밖에 사례 표의 모든 행과 I1, I2, 그리고 10.4절의 차례(가장 긺과 (가)~(다))를 작은 글에서 모든 공통 부분열을 늘어놓아 고르는 독립 읽기와 견주는 속성 시험이 10.6절의 6과 9를 본다. 그 독립 읽기는 시험의 것이고 제품 코드가 쓰지 않는다. 시험은 `tests/compare/`에 있다.
+  - `cases`: `the_comparisons_of_the_contract_table`이 T1~T24를 행마다 견주고 T19는 두 글을 바꾸어서도 견준다. `the_limit_rows_that_are_answered_line_by_line`이 T25, T28, T30을, `the_limit_rows_that_are_over_the_limit`이 T26, T27, T29, T31을 본다. I1은 `the_same_bytes_with_other_ids_link_to_the_ids_of_the_new_text`(어느 쪽을 옛 글로 두어도), I2는 `a_line_edited_inside_keeps_its_id_and_is_gone`이 본다. `lines_moved_in_a_buffer_are_linked_by_content_and_not_by_id`는 한 버퍼에서 `move_lines`로 T7과 T8의 글을 짓고 옮긴 줄이 id를 지켰는데도 답이 두 글의 것임을 본다. `a_comparison_changes_neither_text_nor_the_buffer`는 걸음이 양쪽에 있는 버퍼의 두 스냅샷을 견준 뒤 두 글, 버퍼(스냅샷, 판, 되돌리기와 다시 하기 쪽 걸음)가 그대로인지 본다(10.6절의 11).
+  - `properties`: 고정 씨앗(`RngSeed::Fixed`, 알고리즘도 이름으로 고정)의 속성 시험 셋. `a_text_compared_with_itself_links_each_line_to_its_own_place`는 임의의 글을 자기, 자기의 복제, 같은 바이트에 다른 id인 글과 견준다(10.6절의 8, I1). `a_text_and_its_edits_link_only_lines_of_the_same_content_in_order`는 임의의 UTF-8 글과 그 버퍼에서 넣기, 지우기, `move_lines`로 지은 글을 견주어 10.6절의 1~5와 7, 이은 줄 수가 가장 긴 공통 부분열의 길이인 것(6), 두 번 불러도 같은 답(9), 두 글과 버퍼가 그대로인 것(11)을 본다. `small_texts_link_as_the_independent_reading_chooses`는 줄이 되풀이되는 작은 글(일곱 줄까지)을 줄바꿈, BOM, id를 달리해 두 번씩 짓고, 옛 글과 새 글의 네 짝마다 답이 독립 읽기의 답(그 새 글의 id)과 같은지 본다(6, 9). 같은 글의 두 지음은 서로 모두 같음이다(8).
+  - `reading`: 독립 읽기. 줄 내용의 두 열에서 모든 공통 부분열을 늘어놓고 10.4절의 글대로 앞부분, 뒷부분, 가운데의 (가)~(다)를 고른다.
 - **하류.** G 행 c2는 결과 뷰의 `LinkState`를 이 답에서 짓는다(`Same`, `Moved`, `Gone`은 같은 이름의 갈래로, `OverLimit`은 `쓸 수 없음(비교 한도를 넘음)`의 갈래로). 계약 54(`hbs_debug`)의 다시 붙이기를 부르는 쪽은 옛 줄 자리 `k`의 `old.lines()[k].id`를 `links[k]`의 `id`(같음이나 옮겨짐) 또는 없음(사라짐)에 대는 대응을 짓는다. `OverLimit`을 그 대응으로 어떻게 옮길지는 그 쪽이 정한다.
 - **손 값.** 따로 두지 않는다. 답은 공개 갈래로 짓는 `Vec<LineLink>`이고, 그 안의 `LineId`는 `fixtures::document_lf`의 문서에서 얻는다. 크레이트를 넘는 기준은 10.8절의 사례 표다(S2-C 계획 W-6).
 
@@ -528,9 +529,9 @@ pub fn compare_lines(old: &TextDocument, new: &TextDocument) -> Result<Vec<LineL
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
-| 1 | 이름: `compare_lines`, `LineLink`(`Same`, `Moved`, `Gone`), `CompareError`(`OverLimit { old_lines, new_lines }`, `NotInThisStage`), `COMPARE_CELLS` | 계획이 준 이름은 낱말 `같음`, `옮겨짐`, `사라짐`뿐이다. 갈래 이름은 G의 `LinkState { Searching, Same, Moved, Gone }`(S3-CG 부록 1.5절)에 맞췄다. 열거 이름은 `TextError`, `EditError`의 꼴, 상수 이름은 `HISTORY_LIMIT`, `HISTORY_BYTES`의 꼴이다 |
+| 1 | 이름: `compare_lines`, `LineLink`(`Same`, `Moved`, `Gone`), `CompareError`(`OverLimit { old_lines, new_lines }`, 골격의 `NotInThisStage`. 뒤의 것은 S3-N8t가 없앴다), `COMPARE_CELLS` | 계획이 준 이름은 낱말 `같음`, `옮겨짐`, `사라짐`뿐이다. 갈래 이름은 G의 `LinkState { Searching, Same, Moved, Gone }`(S3-CG 부록 1.5절)에 맞췄다. 열거 이름은 `TextError`, `EditError`의 꼴, 상수 이름은 `HISTORY_LIMIT`, `HISTORY_BYTES`의 꼴이다 |
 | 2 | 옛 글은 `&TextDocument`로 받고, 옛 줄은 `old.lines()`의 자리로 가리킨다(답의 `k`째가 옛 `k + 1`번 줄) | 지시의 추측 금지 8. 결과 뷰는 실행한 바이트를 `parse`해 `StepRef`의 줄 번호(1부터, `hbs_schema.md` 8.3절)에서 1을 뺀 자리로 찾고, 다시 붙이는 쪽은 옛 스냅샷에서 중단점의 `LineId`가 있는 자리로 찾는다. 한 꼴로 두 소비자가 받는다. 바이트로 받으면 함수가 3절의 줄 규칙을 다시 읽어야 하고 옛 줄에 `LineId`가 없다 |
-| 3 | 답은 `Result<Vec<LineLink>, CompareError>`이다. 한도를 넘은 값은 오류 열거의 갈래이고 가운데의 두 줄 수를 지닌다. 일부만 이은 답을 내지 않는다 | 지시의 수용 기준 4: "한도를 넘었다는 값이고 어느 줄도 `사라짐`이 아니다". `quality-rules.md` HB-12의 "한계와 그 출처를 이름으로 든다"를 따랐다. 단계 표지가 같은 열거에 있어 S3-N8t가 갈래 하나만 없애고 시그니처는 그대로다 |
+| 3 | 답은 `Result<Vec<LineLink>, CompareError>`이다. 한도를 넘은 값은 오류 열거의 갈래이고 가운데의 두 줄 수를 지닌다. 일부만 이은 답을 내지 않는다 | 지시의 수용 기준 4: "한도를 넘었다는 값이고 어느 줄도 `사라짐`이 아니다". `quality-rules.md` HB-12의 "한계와 그 출처를 이름으로 든다"를 따랐다. 단계 표지가 같은 열거에 있어 S3-N8t가 갈래 하나만 없앴고 시그니처는 그대로다 |
 | 4 | 한도가 세는 것은 앞뒤 공통 줄을 뺀 가운데의 칸 수 `n' × m'`이고, 값은 2048 × 2048이며, 같으면 넘지 않는다 | T-14의 "비교 한도". 문서의 줄 수를 세면 고친 곳이 없는 큰 문서도 답하지 못한다. 칸 수는 가운데의 일을 그대로 센다. 값의 까닭은 10.5절의 6 |
 | 5 | 고름: 앞부분, 뒷부분, 그리고 가운데의 (가) 가장 긺, (나) 같음이 가장 많음, (다) 늘어놓은 번호가 가장 앞섬 | 지시의 추측 금지 8: 결정적이어야 하고 규칙과 경계 사례를 적는다. OD-81은 "가장 긴 공통 부분열"만 말한다. 앞뒤를 먼저 잇는 것은 옛 핵의 꼴이고(6절) 가장 긴 공통 부분열을 바꾸지 않는다(10.4절). (나)는 이 계약이 더한 것이다. 까닭은 10.4절 |
 | 6 | 비교는 `LineId`를 보지 않는다 | OD-81: 단위는 내용 바이트. 기록의 실행한 바이트는 따로 `parse`한 문서라 지금 문서와 id가 이어지지 않는다. 한 버퍼의 두 스냅샷에서만 id를 쓰면 같은 두 글에 부르는 자리마다 다른 답이 생긴다 |
@@ -540,3 +541,15 @@ pub fn compare_lines(old: &TextDocument, new: &TextDocument) -> Result<Vec<LineL
 | 10 | 비용의 꼴: 칸 하나의 일이 줄의 길이에 기대지 않는다 | RS-9. 줄의 길이는 이 크레이트가 묶지 않는다(`hbs_workspace`의 64 KiB는 열기의 규칙이다) |
 | 11 | 화면 글 `쓸 수 없음(비교 한도를 넘음)`의 이유 글 `비교 한도를 넘음` | OD-81 (a), S3-C 판정 8절의 6. 고정 꼴 `쓸 수 없음(이유)`의 이유이고 새 상태 낱말이 아니다 |
 | 12 | 같은 내용의 줄이 여럿이어도 "충돌"로 답하지 않고 10.4절의 차례가 고른다 | `quality-rules.md` FB-8은 가리키는 것이 둘 이상에 맞으면 첫 일치를 고르지 말고 그 사실을 보이라고 한다. 이 비교는 줄 하나를 내용으로 찾는 일이 아니라 두 글 전체에서 공통 부분열 하나를 고르는 일이고, 계획이 결정적인 고름을 요구했다(추측 금지 8). 고름을 이 문서에 적고, 이음이 사람의 뜻과 다를 수 있다는 것을 10.7절에 적었다 |
+
+### 10.11 구현이 정한 것 (S3-N8t)
+
+10.5절의 5가 구현에 남긴 자리와, 10.4절의 고름을 결정적으로 지키는 방법이다. 규칙은 바꾸지 않는다. 주도 세션이 수락할 때 본다.
+
+| # | 정한 것 | 까닭 |
+|---|---|---|
+| 1 | 앞부분과 뒷부분은 두 줄의 내용 바이트를 견주어 잇는다. 줄마다 앞에서 한 번, 뒤에서 한 번까지만 견주므로 두 글의 바이트 수에 비례한다. 한도는 그 뒤에 세고, 넘으면 가운데의 일을 하지 않고 답한다 | 10.4절의 1, 2, 4와 10.5절의 4, 5 |
+| 2 | 한도 안의 가운데에서 줄 내용마다 번호를 한 번 준다(내용 바이트를 열쇠로 하는 해시 표, 처음 만난 차례로 번호). 칸은 번호를 견주고 바이트를 다시 읽지 않는다 | 10.5절의 5: 칸 하나의 일이 줄의 길이에 기대지 않는다. 번호는 같은 내용끼리만 같으므로 답은 번호를 매긴 차례와 해시의 씨앗에 기대지 않는다(10.6절의 9) |
+| 3 | 칸마다 `u32` 점수 하나를 두는 표 하나(가운데의 칸 수만큼, 많아야 16 MiB). 칸의 점수는 그 칸부터 뒤의 줄들에서 고를 수 있는 공통 부분열의 가장 좋은 점수이고, 점수는 쌍의 수에 2¹⁶을 곱하고 같음인 쌍의 수를 더한 것이다. 그래서 점수의 크기 견줌이 (가) 다음 (나)의 견줌이다. 두 수는 짧은 쪽 가운데의 줄 수를 넘지 않고, 한도 안에서 그 줄 수는 2048 이하라 넘치지 않는다 | 10.4절의 3 (가), (나). 10.5절의 6의 "칸마다 4바이트를 쓰는 표" |
+| 4 | (다)는 표를 앞에서부터 한 번 걸으며 정한다. 지금 칸에서 가장 좋은 점수를 이루는 쌍이 있는 첫 옛 줄을 고르고, 그 줄에서 그런 새 줄 가운데 첫 것을 고른 뒤 두 줄 다음의 칸으로 간다. 그런 쌍이 없는 옛 줄은 건너뛴다. 옛 줄마다 한 번만 보므로 걸음의 일은 칸 수를 넘지 않는다 | 10.4절의 3 (다): 늘어놓은 번호의 열에서 첫 쌍의 옛 번호, 그다음 새 번호가 가장 작은 것이 먼저다. 같은 점수의 나머지 중에서 다시 같은 차례로 고른다 |
+| 5 | 비교는 시계와 스레드를 쓰지 않는다. 2의 해시 표는 표준 라이브러리의 기본 해시이고 그 씨앗은 실행마다 다르지만, 표를 훑지 않고 같은 내용을 찾는 데만 쓰므로 씨앗은 답에 닿지 않는다 | 10.6절의 9, `quality-rules.md` TS-13 |

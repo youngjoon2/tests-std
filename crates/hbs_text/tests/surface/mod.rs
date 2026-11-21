@@ -97,9 +97,8 @@ fn the_line_comparison_has_its_listed_signature() {
     let _: fn(&TextDocument, &TextDocument) -> Result<Vec<LineLink>, CompareError> = compare_lines;
 }
 
-/// The limit of 10.5 is a real value in the skeleton already: a middle of 2048 old lines by
-/// 2048 new lines. A changed value fails here; the description document and its case table
-/// change with it.
+/// The limit of 10.5: a middle of 2048 old lines by 2048 new lines. A changed value fails
+/// here; the description document and its case table change with it.
 #[test]
 fn the_comparison_limit_is_2048_lines_by_2048_lines() {
     assert_eq!(COMPARE_CELLS, 4_194_304);
@@ -107,7 +106,9 @@ fn the_comparison_limit_is_2048_lines_by_2048_lines() {
 }
 
 /// An over-limit answer carries the two counts of the middle, with their listed names and
-/// types (10.2, 10.5). This fails to compile when a field is renamed or retyped.
+/// types (10.2, 10.5). This fails to compile when a field is renamed or retyped, and, as the
+/// over-limit answer is the only comparison error (10.9: the stage marker of the skeleton is
+/// gone), also when a second variant makes the pattern refutable.
 #[test]
 fn an_over_limit_answer_carries_the_two_middle_counts() {
     let refused = CompareError::OverLimit {
@@ -117,10 +118,7 @@ fn an_over_limit_answer_carries_the_two_middle_counts() {
     let CompareError::OverLimit {
         old_lines,
         new_lines,
-    } = refused
-    else {
-        panic!("the value was built as OverLimit: {refused:?}");
-    };
+    } = refused;
     assert_eq!((old_lines, new_lines), (2049, 2048));
 }
 
