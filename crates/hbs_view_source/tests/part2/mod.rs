@@ -1,69 +1,30 @@
-//! Part 2 of the source view (package S2-G9; `hbs_view_source.md` 9 and its case list in
-//! 9.11).
+//! Part 2 of the source view and the outline panel (package S2-G9; `hbs_view_source.md` 9 and
+//! its case list in 9.11).
 //!
-//! Until package S2-G9 this folder holds the tests that see the stage stubs left after
-//! package S2-G2 and the stub of the outline panel (S2-CG decisions 9 and 13: a test that sees
-//! a stub lives in the test folder of the package that removes it). Package S2-G9 replaces
-//! them with the tests of the bodies.
+//! The analyses are the real service's (the scenario's files over the real workspace
+//! services, `support::scenario`) or the hand-built ones of
+//! `hbs_workspace::fixtures::analysis_example()`, moved onto an opened document of the same
+//! text and emitted from the analysis entity's update (`given`). Nothing here asserts the
+//! state of the registry and bench layers of a real analysis (plan 10.2: package S2-G11
+//! changes them), and nothing names the stage variant of `LayerReason`.
+//!
+//! - `scenario`: the two cases of `scenario_cases()`, step by step.
+//! - `strip`: the strip of each variant of the example, before the first analysis, after
+//!   typing, and for an analysis whose registry generation is not the current one.
+//! - `decorations`: token colours, mark styles and words, marks with one start, decorations
+//!   for a text the widget no longer holds, the indent unit.
+//! - `completion`, `quick_fix`, `outline`, `reveal`, `caret`: the rest of the case list.
+//! - `carried`: the cases carried over from package S2-G2 (S2-CG decisions 15): the two
+//!   branches of a reload, a composition started over several lines, a reveal while
+//!   composing.
 
-use gpui::TestAppContext;
-use hbs_ui::editor::EditorAction;
-use hbs_view_source::fixtures::scenario::BOOT_PATH;
-use hbs_view_source::{OutlineState, SourceNotice, SourceView, SourceViewError, SourceViewEvent};
-use hbs_workspace::{NavTarget, TestKey};
-
-use crate::support::{ScenarioHarness, SourceHarness};
-
-#[gpui::test]
-fn show_completions_is_the_stage_stub(cx: &mut TestAppContext) {
-    let mut harness = SourceHarness::open(cx, "vs-p2-stub-complete", b"uses supply main\n");
-    let answer = harness
-        .ui
-        .update(|view, window, cx| view.perform(EditorAction::ShowCompletions, window, cx));
-    assert_eq!(answer, Err(SourceViewError::NotInThisStage));
-    harness.finish();
-}
-
-#[gpui::test]
-fn the_completion_key_gives_the_stage_stub_notice(cx: &mut TestAppContext) {
-    let mut harness = SourceHarness::open(cx, "vs-p2-stub-key", b"uses supply main\n");
-    harness.ui.focus_part();
-    let view = harness.ui.part.clone();
-    let recorder = harness.ui.record::<SourceView, SourceViewEvent>(&view);
-    harness.ui.keys("ctrl-space");
-    assert_eq!(
-        recorder.take(),
-        vec![SourceViewEvent::Notice(SourceNotice::NotInThisStage)]
-    );
-    harness.finish();
-}
-
-#[gpui::test]
-fn revealing_a_test_shows_the_start_and_the_stage_stub_notice(cx: &mut TestAppContext) {
-    let mut harness = SourceHarness::open(cx, "vs-p2-stub-test", b"uses supply main\ntest A\n");
-    let view = harness.ui.part.clone();
-    let recorder = harness.ui.record::<SourceView, SourceViewEvent>(&view);
-    let target = NavTarget::Test(TestKey::Title("A".into()));
-    let answer = harness
-        .ui
-        .update(|view, window, cx| view.reveal(&target, window, cx));
-    harness.ui.draw();
-    assert_eq!(answer, Ok(()));
-    assert_eq!(harness.frame().selection().head, 0);
-    assert_eq!(
-        recorder.take(),
-        vec![SourceViewEvent::Notice(SourceNotice::NotInThisStage)]
-    );
-    harness.finish();
-}
-
-#[gpui::test]
-fn the_outline_panel_is_the_stage_stub(cx: &mut TestAppContext) {
-    let mut harness = ScenarioHarness::new(cx, "vs-p2-stub-outline");
-    harness.open(BOOT_PATH, NavTarget::Start);
-    let frame = harness.outline_frame();
-    assert_eq!(frame.state, OutlineState::NotInThisStage);
-    assert_eq!(frame.document, None);
-    assert!(frame.rows.is_empty());
-    harness.finish();
-}
+mod caret;
+mod carried;
+mod completion;
+mod decorations;
+mod given;
+mod outline;
+mod quick_fix;
+mod reveal;
+mod scenario;
+mod strip;

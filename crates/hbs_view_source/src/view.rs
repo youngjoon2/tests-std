@@ -1,11 +1,14 @@
-//! The source view of one document and its frame record (S2-CG plan 5.3, part 1;
-//! `hbs_view_source.md` 2 and 3): the kit's document editor over the text of the documents
+//! The source view of one document and its frame record (S2-CG plan 5.3;
+//! `hbs_view_source.md` 2, 3 and 9): the kit's document editor over the text of the documents
 //! service.
 //!
 //! The view owns no text (3.1). The widget's host (`host.rs`) turns the widget's requests into
 //! edits of the service; the view gives the widget the changes made elsewhere (3.3), answers
 //! its searches from the background executor and turns its replace requests into edits (3.4),
-//! and passes its refusals on as notices (3.5).
+//! and passes its refusals on as notices (3.5). With the analysis service (part 2, 9.4 to
+//! 9.8) it gives the widget the decorations of each analysis, draws the diagnostics strip,
+//! answers completion and quick-fix requests with menus and their edits, and resolves a test
+//! target against a current analysis. It reports the caret's line to the shared selection.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -13,28 +16,36 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Window, div,
-    prelude::*,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription, Window,
+    div, prelude::*, px,
 };
-use hbs_text::{ByteRange, Revision, TextDocument};
+use hbs_text::{ByteRange, LineId, Revision, TextDocument};
 use hbs_ui::editor::{
-    DocumentEditor, EditKind, EditorAction, EditorError, EditorEvent, EditorFrame, EditorHost,
-    EditorOptions, EditorSource, FIND_MATCHES_MAX, FindMatches, FindRequest, ReplaceRequest,
-    ReplaceScope, Selection, SourceChange, TextEdit,
+    Decorations, DocumentEditor, EditKind, EditorAction, EditorError, EditorEvent, EditorFrame,
+    EditorHost, EditorMenu, EditorOptions, EditorSource, FIND_MATCHES_MAX, FindMatches,
+    FindRequest, MenuPurpose, ReplaceRequest, ReplaceScope, Selection, SourceChange, TextEdit,
 };
-use hbs_ui::{InputError, UiAppearance};
+use hbs_ui::metrics::FONT_FAMILY;
+use hbs_ui::theme::Token;
+use hbs_ui::{InputError, StatusLabel, UiAppearance};
 use hbs_workspace::{
-    AnalysisKey, ChangeCause, DocumentEvent, DocumentId, DocumentSnapshot, Documents, Freshness,
-    NavTarget, TestKey,
+    Analysis, AnalysisError, AnalysisEvent, AnalysisKey, ChangeCause, CompletionList,
+    DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents, FixState, Freshness,
+    NavTarget, SelectionSnapshot, TestKey, ViewTag,
 };
 
 use crate::find::matches;
 use crate::host::{DocumentHost, Held, HeldCell};
+use crate::language::{
+    Asked, Decorated, Language, MenuShown, decorations_of, line_at, line_place, patch_edits,
+    test_line, text_current,
+};
 use crate::source::{DocumentText, NoText};
-use crate::strip::StripItem;
+use crate::strip::{StripItem, strip_items};
+use crate::tables::{completion_menu_item, quick_fix_menu_item};
 use crate::{
-    SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK, SOURCE_INDENT_DEFAULT, SourceNotice,
-    SourceServices, SourceViewError, SourceViewEvent,
+    CompletionUnavailable, SOURCE_COMMENT_PREFIX, SOURCE_DEFAULT_LINE_BREAK, SOURCE_INDENT_DEFAULT,
+    SourceNotice, SourceServices, SourceViewError, SourceViewEvent,
 };
 
 /// What the view showed in its last frame: the widget's record and the text it holds, and
@@ -49,7 +60,6 @@ pub struct SourceViewFrame {
     generation: u64,
     selection: Selection,
     editor: EditorFrame,
-    // Part 2 (contract row c2, `hbs_view_source.md` 9.8): what package S2-G9 records.
     strip: Arc<[StripItem]>,
     analysis: Option<AnalysisKey>,
     freshness: Option<[Freshness; 3]>,
@@ -57,32 +67,6 @@ pub struct SourceViewFrame {
 }
 
 impl SourceViewFrame {
-    /// A record from its parts; only the view makes one.
-    pub(crate) fn new(
-        document: DocumentId,
-        shown: Option<(Revision, Arc<TextDocument>)>,
-        generation: u64,
-        selection: Selection,
-        editor: EditorFrame,
-    ) -> SourceViewFrame {
-        let (revision, text) = match shown {
-            Some((revision, text)) => (Some(revision), Some(text)),
-            None => (None, None),
-        };
-        SourceViewFrame {
-            document,
-            revision,
-            text,
-            generation,
-            selection,
-            editor,
-            strip: Arc::from([]),
-            analysis: None,
-            freshness: None,
-            pending_reveal: None,
-        }
-    }
-
     /// The document the view was built for.
     pub fn document(&self) -> DocumentId {
         self.document
@@ -135,7 +119,7 @@ impl SourceViewFrame {
     }
 
     /// The test a reveal asked for that waits for a current analysis of the text layer
-    /// (`hbs_view_source.md` 9.7); `None` when no reveal waits.
+    /// (`hbs_view_source.md` 9.8); `None` when no reveal waits.
     pub fn pending_reveal(&self) -> Option<&TestKey> {
         self.pending_reveal.as_ref()
     }
@@ -146,10 +130,17 @@ impl SourceViewFrame {
 pub struct SourceView {
     services: SourceServices,
     document: DocumentId,
+    appearance: Entity<UiAppearance>,
     editor: Entity<DocumentEditor>,
     /// The revision and text the widget holds, shared with its host (3.2 item 4).
     held: HeldCell,
-    _events: [Subscription; 2],
+    /// The view's own tag in the shared selection (9.8 item 2).
+    tag: ViewTag,
+    /// The line of the caret the view reported last to the shared selection.
+    reported: Option<LineId>,
+    /// Part 2: what the view holds of the analysis service; `None` without it.
+    language: Option<Language>,
+    _events: Vec<Subscription>,
 }
 
 impl EventEmitter<SourceViewEvent> for SourceView {}
@@ -163,24 +154,73 @@ impl Focusable for SourceView {
 }
 
 impl Render for SourceView {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        // One widget; the view computes nothing here (3.8 item 1).
-        div().size_full().child(self.editor.clone())
+    /// The widget, and with the analysis service the diagnostics strip above it. The view
+    /// computes nothing here: the strip's items and badges were made from the events (3.8
+    /// item 1, 9.4 item 5).
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(language) = &self.language else {
+            return div().size_full().child(self.editor.clone());
+        };
+        let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let theme = style.theme;
+        // The kit's mark message is the widget's bottom row, inside the widget; the strip of
+        // the view is above the widget, so above that message (9.4 item 4) [출발점].
+        let labels: Vec<AnyElement> = language
+            .strip
+            .iter()
+            .zip(language.badges.iter())
+            .map(|(item, &(icon, tone))| {
+                match StatusLabel::new(item.text.clone(), icon, tone, self.appearance.clone()) {
+                    Ok(label) => label.into_any_element(),
+                    // Not reached: every strip text holds a fixed word. The text is shown
+                    // without its badge rather than left out.
+                    Err(_) => div().child(item.text.clone()).into_any_element(),
+                }
+            })
+            .collect();
+        let strip = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(metrics.space()))
+            .px(px(metrics.padding()))
+            .py(px(metrics.space()))
+            .bg(theme.color(Token::ToolbarBackground))
+            .border_b(px(metrics.line()))
+            .border_color(theme.color(Token::Border))
+            .font_family(FONT_FAMILY)
+            .text_size(px(metrics.ui_font_size()))
+            .children(labels);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(strip)
+            .child(div().flex_1().min_h_0().child(self.editor.clone()))
     }
 }
 
-/// The options the view gives the widget for every document (3.1 item 3).
+/// The options the view gives the widget before the first analysis, and for a file whose
+/// analysis has no indent unit (3.1 item 3, 9.4 item 3).
 fn source_options() -> EditorOptions {
-    match EditorOptions::new(
-        SOURCE_INDENT_DEFAULT,
-        Some(SOURCE_COMMENT_PREFIX.into()),
-        SOURCE_DEFAULT_LINE_BREAK,
-    ) {
+    match indent_options(SOURCE_INDENT_DEFAULT) {
         Ok(options) => options,
         // Three constants of this crate, which the kit accepts (the surface test
         // `the_three_options_are_values_the_kit_accepts` holds it).
         Err(error) => panic!("the kit refused the source view's fixed options: {error}"),
     }
+}
+
+/// The options with the indent width `width` and the two other fixed values.
+fn indent_options(width: u8) -> Result<EditorOptions, EditorError> {
+    EditorOptions::new(
+        width,
+        Some(SOURCE_COMMENT_PREFIX.into()),
+        SOURCE_DEFAULT_LINE_BREAK,
+    )
 }
 
 /// The first caret place of `text`: after a byte order mark (`hbs_ui.md` 46.5).
@@ -201,6 +241,16 @@ fn byte_range(range: ByteRange) -> Range<usize> {
     range.start..range.end
 }
 
+/// Where a reveal goes.
+enum Place {
+    /// This range, chosen forward.
+    At(Range<usize>),
+    /// Not in the text: `TargetGone`.
+    Gone,
+    /// A test without a current analysis: held, nothing moves.
+    Wait,
+}
+
 impl SourceView {
     /// The view of the document `id`. Does not fail: a view for a document the service does
     /// not hold shows no text, and every edit of it is refused (`hbs_view_source.md` 3.1).
@@ -219,11 +269,15 @@ impl SourceView {
             None => Rc::new(NoText),
         };
         let held: HeldCell = Rc::new(RefCell::new(snapshot.as_deref().map(Held::of)));
+        // The caret starts on the first line: a move within it is no move to another line.
+        let reported = snapshot
+            .as_deref()
+            .and_then(|snapshot| line_at(&snapshot.text, first_offset(&snapshot.text)));
         let host: Rc<dyn EditorHost> =
             Rc::new(DocumentHost::new(documents.clone(), id, Rc::clone(&held)));
         let editor = cx.new(|cx| {
             DocumentEditor::new(
-                appearance,
+                appearance.clone(),
                 source_options(),
                 source,
                 host,
@@ -232,17 +286,50 @@ impl SourceView {
                 cx,
             )
         });
-        // Events, not `observe` (3.3 item 1, OD-15).
-        let events = [
+        let tag = services
+            .navigator()
+            .update(cx, |navigator, _| navigator.new_tag());
+        // Events, not `observe` (3.3 item 1, OD-15; 9.2).
+        let mut events = vec![
             cx.subscribe_in(&editor, window, Self::on_editor_event),
             cx.subscribe_in(&documents, window, Self::on_document_event),
         ];
-        SourceView {
+        let language = services.analysis().cloned().map(|service| {
+            events.push(cx.subscribe_in(&service, window, Self::on_analysis_event));
+            Language::new(service)
+        });
+        let mut view = SourceView {
             services,
             document: id,
+            appearance,
             editor,
             held,
+            tag,
+            reported,
+            language,
             _events: events,
+        };
+        view.start_language(window, cx);
+        view
+    }
+
+    /// Asks the analysis service once for what it holds of the document (9.4 item 1): the
+    /// strip follows at once; a published analysis is taken after this update, so that a
+    /// notice it causes reaches the subscribers the creator adds now.
+    fn start_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.document;
+        let Some(language) = &mut self.language else {
+            return;
+        };
+        let service = language.service.read(cx);
+        let published = service.snapshot(id);
+        language.unsaved = service.unsaved_inputs(id);
+        // The strip asks `now` itself.
+        self.refresh_strip(cx);
+        if let Some(analysis) = published {
+            cx.defer_in(window, move |view, window, cx| {
+                view.take(analysis, window, cx)
+            });
         }
     }
 
@@ -261,7 +348,8 @@ impl SourceView {
 
     /// Does what the key of `action` does, without the key (`DocumentEditor::perform`;
     /// `hbs_view_source.md` 3.6). A request the service refuses is reported as
-    /// `Notice(Rejected(Refused))` and the call is `Ok(())`.
+    /// `Notice(Rejected(Refused))` and the call is `Ok(())`. `ShowCompletions` makes the
+    /// widget ask for completions, which the view answers (9.5).
     pub fn perform(
         &mut self,
         action: EditorAction,
@@ -271,18 +359,16 @@ impl SourceView {
         if !self.in_service(cx) {
             return Err(SourceViewError::UnknownDocument);
         }
-        if action == EditorAction::ShowCompletions {
-            // Part 1 has no completions (the stage stub, plan G-1; package S2-G9 removes it).
-            return Err(SourceViewError::NotInThisStage);
-        }
         self.editor
             .update(cx, |editor, cx| editor.perform(action, window, cx))
             .map_err(SourceViewError::Editor)
     }
 
     /// Moves the caret (or the selection) to `target` and scrolls it into view
-    /// (`hbs_view_source.md` 3.7). Focus does not move. A line or range that is not in the
-    /// text the view shows is the notice `TargetGone` and the call is `Ok(())`.
+    /// (`hbs_view_source.md` 3.7, 9.8 item 1). Focus does not move. A line, range or test that
+    /// is not in the text the view shows is the notice `TargetGone` and the call is `Ok(())`.
+    /// A test without a current analysis of the text layer waits, and the next current
+    /// analysis resolves it; a new reveal replaces a waiting one.
     pub fn reveal(
         &mut self,
         target: &NavTarget,
@@ -298,67 +384,123 @@ impl SourceView {
         };
         let text = held.text.as_ref();
         let start = first_offset(text);
+        // Without the analysis service no analysis comes to resolve a test: the start, and
+        // the test is gone (9.8 item 1).
+        let no_test = matches!(target, NavTarget::Test(_)) && self.language.is_none();
         let place = match target {
-            NavTarget::Start | NavTarget::Test(_) => Some(start..start),
-            NavTarget::Line(id) => text.line(*id).map(|line| {
-                // The first column after the leading spaces and tabs, or the content's end
-                // (`hbs_ui.md` 46.5). A line's content lies inside its text.
-                let content = &text.as_bytes()[line.content.start..line.content.end];
-                let blank = content
-                    .iter()
-                    .take_while(|&&byte| byte == b' ' || byte == b'\t')
-                    .count();
-                let at = line.content.start + blank;
-                at..at
-            }),
+            NavTarget::Start => Place::At(start..start),
+            NavTarget::Line(id) => {
+                line_place(text, *id).map_or(Place::Gone, |at| Place::At(at..at))
+            }
             NavTarget::Range { range, revision } => {
-                // A range of another revision cannot be moved to this text in part 1.
+                // A range of another revision cannot be moved to this text.
                 let current = revision.is_none_or(|revision| revision == held.revision);
-                (current
+                if current
                     && range.start <= range.end
                     && is_caret_place(text, range.start)
-                    && is_caret_place(text, range.end))
-                .then(|| byte_range(*range))
+                    && is_caret_place(text, range.end)
+                {
+                    Place::At(byte_range(*range))
+                } else {
+                    Place::Gone
+                }
             }
+            NavTarget::Test(_) if no_test => Place::At(start..start),
+            NavTarget::Test(key) => self.test_place(key, &held, cx),
         };
-        let Some(place) = place else {
-            self.notice(SourceNotice::TargetGone, cx);
-            return Ok(());
+        match place {
+            Place::Wait => {
+                if let (Some(language), NavTarget::Test(key)) = (&mut self.language, target) {
+                    language.pending = Some(key.clone());
+                }
+                Ok(())
+            }
+            Place::Gone => {
+                self.forget_pending();
+                self.notice(SourceNotice::TargetGone, cx);
+                Ok(())
+            }
+            Place::At(place) => {
+                self.select_and_reveal(place, window, cx)
+                    .map_err(SourceViewError::Editor)?;
+                self.forget_pending();
+                if no_test {
+                    self.notice(SourceNotice::TargetGone, cx);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Where the test `key` is: the line of its first outline entry in the analysis held when
+    /// that analysis is of the held revision and its text layer is current; else it waits.
+    fn test_place(&self, key: &TestKey, held: &Held, cx: &App) -> Place {
+        let Some(language) = &self.language else {
+            return Place::Wait;
         };
-        // Forward: the anchor at the start, the caret at the end.
+        let now = language.service.read(cx).now(self.document);
+        let current = language.analysis.as_ref().filter(|analysis| {
+            analysis.key.revision == held.revision && text_current(&analysis.key, now.as_ref())
+        });
+        let Some(analysis) = current else {
+            return Place::Wait;
+        };
+        match test_line(analysis, key).and_then(|line| line_place(&held.text, line)) {
+            Some(at) => Place::At(at..at),
+            None => Place::Gone,
+        }
+    }
+
+    /// Selects `place` forward (the anchor at the start, the caret at the end) and reveals
+    /// it.
+    fn select_and_reveal(
+        &mut self,
+        place: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), EditorError> {
         let selection = Selection {
             anchor: place.start,
             head: place.end,
         };
-        self.editor
-            .update(cx, |editor, cx| {
-                editor.set_selection(selection, window, cx)?;
-                editor.reveal(place, window, cx)
-            })
-            .map_err(SourceViewError::Editor)?;
-        if matches!(target, NavTarget::Test(_)) {
-            // A test needs the analysis of part 2: the start, and the stage stub shown (plan
-            // 5.3 item 7, G-1; package S2-G9 replaces it).
-            self.notice(SourceNotice::NotInThisStage, cx);
+        self.editor.update(cx, |editor, cx| {
+            editor.set_selection(selection, window, cx)?;
+            editor.reveal(place, window, cx)
+        })
+    }
+
+    /// Drops a waiting test reveal: a newer reveal replaced it.
+    fn forget_pending(&mut self) {
+        if let Some(language) = &mut self.language {
+            language.pending = None;
         }
-        Ok(())
     }
 
     /// The record of the last frame.
     pub fn frame(&self, cx: &App) -> SourceViewFrame {
         let editor = self.editor.read(cx);
-        let shown = self
-            .held
-            .borrow()
-            .as_ref()
-            .map(|held| (held.revision, Arc::clone(&held.text)));
-        SourceViewFrame::new(
-            self.document,
-            shown,
-            editor.generation(),
-            editor.selection(),
-            editor.frame().clone(),
-        )
+        let (revision, text) = match self.held.borrow().as_ref() {
+            Some(held) => (Some(held.revision), Some(Arc::clone(&held.text))),
+            None => (None, None),
+        };
+        let language = self.language.as_ref();
+        let decorated = language.and_then(|language| {
+            let decorated = language.decorated.as_ref()?;
+            let key = decorated.analysis.key;
+            Some((key, language.freshness_of(&key)))
+        });
+        SourceViewFrame {
+            document: self.document,
+            revision,
+            text,
+            generation: editor.generation(),
+            selection: editor.selection(),
+            editor: editor.frame().clone(),
+            strip: language.map_or_else(|| Arc::from([]), |language| language.strip.clone()),
+            analysis: decorated.map(|(key, _)| key),
+            freshness: decorated.map(|(_, freshness)| freshness),
+            pending_reveal: language.and_then(|language| language.pending.clone()),
+        }
     }
 
     /// Whether the documents service holds the view's document.
@@ -390,18 +532,26 @@ impl SourceView {
             }
             EditorEvent::FindRequested(request) => self.find(request, cx),
             EditorEvent::ReplaceRequested(request) => self.replace(request, window, cx),
-            // The key that shows completions shows the stage stub in part 1 (3.5 item 3).
-            EditorEvent::CompletionRequested { typed: false, .. } => {
-                self.notice(SourceNotice::NotInThisStage, cx)
+            EditorEvent::SelectionChanged(selection) => self.report_caret(*selection, cx),
+            EditorEvent::CompletionRequested {
+                generation,
+                offset,
+                typed,
+            } => self.complete(*generation, *offset, *typed, window, cx),
+            EditorEvent::QuickFixRequested { generation, mark } => {
+                self.quick_fix(*generation, *mark, window, cx)
             }
-            // A typed trigger stays silent; part 1 gives no marks and no menu, so the other
-            // three do not come.
-            EditorEvent::CompletionRequested { typed: true, .. }
-            | EditorEvent::SelectionChanged(_)
-            | EditorEvent::FindClosed
-            | EditorEvent::QuickFixRequested { .. }
-            | EditorEvent::MenuAccepted { .. }
-            | EditorEvent::MenuDismissed => {}
+            EditorEvent::MenuAccepted {
+                generation,
+                purpose,
+                index,
+            } => self.accept(*generation, *purpose, *index, window, cx),
+            EditorEvent::MenuDismissed => {
+                if let Some(language) = &mut self.language {
+                    language.menu = None;
+                }
+            }
+            EditorEvent::FindClosed => {}
         }
     }
 
@@ -429,6 +579,33 @@ impl SourceView {
             | DocumentEvent::CreateFailed { .. }
             | DocumentEvent::Reloaded { .. }
             | DocumentEvent::ReloadFailed { .. } => {}
+        }
+    }
+
+    /// The analysis service's events for this document (9.4 item 1): a new analysis, a stale
+    /// one, the files read from their saved bytes, and completion lists (9.5 item 2).
+    fn on_analysis_event(
+        &mut self,
+        _: &Entity<Analysis>,
+        event: &AnalysisEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            AnalysisEvent::Updated { id, analysis } if *id == self.document => {
+                self.take(Arc::clone(analysis), window, cx)
+            }
+            AnalysisEvent::Stale { id } if *id == self.document => self.refresh_strip(cx),
+            AnalysisEvent::UnsavedInputs { id, paths } if *id == self.document => {
+                if let Some(language) = &mut self.language {
+                    language.unsaved = Arc::clone(paths);
+                }
+                self.refresh_strip(cx)
+            }
+            AnalysisEvent::Completions(list) => self.completions(list, window, cx),
+            AnalysisEvent::Updated { .. }
+            | AnalysisEvent::Stale { .. }
+            | AnalysisEvent::UnsavedInputs { .. } => {}
         }
     }
 
@@ -484,6 +661,420 @@ impl SourceView {
             Ok(()) => *self.held.borrow_mut() = Some(Held::of(snapshot)),
             Err(error) => self.notice(SourceNotice::Rejected(error), cx),
         }
+    }
+
+    /// Reports the caret's line to the shared selection when it moved to another line (9.8
+    /// item 2): one binary search over the line table, nothing on a move within the line.
+    fn report_caret(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        let Some(held) = self.held.borrow().clone() else {
+            return;
+        };
+        // The end row of a text that ends with a line break has no line: nothing to report.
+        let Some(line) = line_at(&held.text, selection.head) else {
+            return;
+        };
+        if self.reported == Some(line) {
+            return;
+        }
+        self.reported = Some(line);
+        let shared = SelectionSnapshot {
+            document: self.document,
+            line,
+            range: Some(ByteRange {
+                start: selection.head,
+                end: selection.head,
+            }),
+            revision: held.revision,
+            by: self.tag,
+        };
+        self.services
+            .navigator()
+            .update(cx, |navigator, cx| navigator.select(shared, cx));
+    }
+
+    /// Takes `analysis` when it is of the revision the widget holds (9.4 item 1): its indent
+    /// unit, the strip, the decorations (built in the background), and a waiting test reveal.
+    /// An analysis of another revision is late and dropped (9.10, G-10).
+    fn take(
+        &mut self,
+        analysis: Arc<DocumentAnalysis>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(held) = self.held.borrow().clone() else {
+            return;
+        };
+        let Some(language) = &mut self.language else {
+            return;
+        };
+        if analysis.key.revision != held.revision {
+            return;
+        }
+        language.analysis = Some(Arc::clone(&analysis));
+        self.give_indent(&analysis, cx);
+        self.refresh_strip(cx);
+        self.decorate(analysis, held, cx);
+        self.resolve_pending(window, cx);
+    }
+
+    /// Gives the widget the indent unit of `analysis` when it is the first or another one
+    /// (9.4 item 3): `SOURCE_INDENT_DEFAULT` without a unit. A unit the kit refuses is the
+    /// notice `Rejected(Options)` and the options stay.
+    fn give_indent(&mut self, analysis: &DocumentAnalysis, cx: &mut Context<Self>) {
+        let unit = analysis
+            .indent_unit
+            .unwrap_or(usize::from(SOURCE_INDENT_DEFAULT));
+        let Some(language) = &mut self.language else {
+            return;
+        };
+        if language.indent_unit == Some(unit) {
+            return;
+        }
+        language.indent_unit = Some(unit);
+        let options = u8::try_from(unit)
+            .map_err(|_| EditorError::Options)
+            .and_then(indent_options);
+        match options {
+            Ok(options) => self
+                .editor
+                .update(cx, |editor, cx| editor.set_options(options, cx)),
+            Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+        }
+    }
+
+    /// Asks `now` again and makes the strip (9.4 item 4).
+    fn refresh_strip(&mut self, cx: &mut Context<Self>) {
+        let id = self.document;
+        let Some(language) = &mut self.language else {
+            return;
+        };
+        language.now = language.service.read(cx).now(id);
+        let freshness = match &language.analysis {
+            Some(analysis) => language.freshness_of(&analysis.key),
+            None => [Freshness::Stale; 3],
+        };
+        let items = strip_items(language.analysis.as_deref(), freshness, &language.unsaved);
+        language.set_strip(items);
+        cx.notify();
+    }
+
+    /// Builds the decorations of `analysis` over the held text on the background executor and
+    /// gives them to the widget if it still holds that text (9.4 item 2).
+    fn decorate(&mut self, analysis: Arc<DocumentAnalysis>, held: Held, cx: &mut Context<Self>) {
+        let generation = self.editor.read(cx).generation();
+        let Some(language) = &mut self.language else {
+            return;
+        };
+        let stale = !text_current(&analysis.key, language.now.as_ref());
+        language.builds += 1;
+        let build = language.builds;
+        let made = {
+            let analysis = Arc::clone(&analysis);
+            cx.background_spawn(async move { decorations_of(&analysis, &held.text, stale) })
+        };
+        // `None` when the view was released before the build ended: nobody is left to draw.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let made = made.await;
+            this.update(cx, |view, cx| {
+                view.decorated(build, generation, analysis, made, cx)
+            })
+            .ok()
+        })
+        .detach();
+    }
+
+    /// The end of a decoration build: given to the widget for `generation` when no later build
+    /// started; the widget refuses it (`Ok(false)`) when it took another source since.
+    fn decorated(
+        &mut self,
+        build: u64,
+        generation: u64,
+        analysis: Arc<DocumentAnalysis>,
+        made: Result<(Decorations, Arc<[usize]>), EditorError>,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .language
+            .as_ref()
+            .is_none_or(|language| language.builds != build)
+        {
+            return;
+        }
+        let (decorations, findings) = match made {
+            Ok(made) => made,
+            Err(error) => {
+                self.notice(SourceNotice::Rejected(error), cx);
+                return;
+            }
+        };
+        let given = self.editor.update(cx, |editor, cx| {
+            editor.set_decorations(generation, decorations, cx)
+        });
+        match given {
+            Ok(true) => {
+                if let Some(language) = &mut self.language {
+                    language.decorated = Some(Decorated { analysis, findings });
+                }
+                cx.notify();
+            }
+            Ok(false) => {}
+            Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+        }
+    }
+
+    /// Reveals the waiting test against the analysis held when it is current (9.8 item 1). A
+    /// reveal the widget refuses while composing waits for the next current analysis.
+    fn resolve_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.held.borrow().clone() else {
+            return;
+        };
+        let Some(key) = self
+            .language
+            .as_ref()
+            .and_then(|language| language.pending.clone())
+        else {
+            return;
+        };
+        let place = match self.test_place(&key, &held, cx) {
+            Place::Wait => return,
+            Place::Gone => {
+                self.forget_pending();
+                self.notice(SourceNotice::TargetGone, cx);
+                return;
+            }
+            Place::At(place) => place,
+        };
+        match self.select_and_reveal(place, window, cx) {
+            Ok(()) => self.forget_pending(),
+            Err(EditorError::Input(InputError::Composing)) => {}
+            Err(error) => {
+                self.forget_pending();
+                self.notice(SourceNotice::Rejected(error), cx);
+            }
+        }
+    }
+
+    /// The widget's completion request (9.5 item 1).
+    fn complete(
+        &mut self,
+        generation: u64,
+        offset: usize,
+        typed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(service) = self
+            .language
+            .as_ref()
+            .map(|language| language.service.clone())
+        else {
+            if !typed {
+                self.notice(
+                    SourceNotice::CompletionUnavailable(CompletionUnavailable::NoAnalysis),
+                    cx,
+                );
+            }
+            return;
+        };
+        // A typed request of an editor without focus gets no menu (S2-CG decisions 17 (c)).
+        if typed && !self.editor.read(cx).focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let base = self.held.borrow().as_ref().map(|held| held.revision);
+        let id = self.document;
+        let asked = match base {
+            Some(base) => {
+                service.update(cx, |analysis, cx| analysis.complete(id, base, offset, cx))
+            }
+            None => Err(AnalysisError::UnknownDocument),
+        };
+        match asked {
+            Ok(request) => {
+                if let Some(language) = &mut self.language {
+                    language.asked = Some(Asked {
+                        request,
+                        generation,
+                    });
+                }
+            }
+            // A typed request that cannot be answered stays silent (`ux.md` 4.8).
+            Err(_) if typed => {}
+            Err(error) => self.notice(
+                SourceNotice::CompletionUnavailable(CompletionUnavailable::Refused(error)),
+                cx,
+            ),
+        }
+    }
+
+    /// A completion list (9.5 item 2): used when it answers the request the view waits for,
+    /// for the revision the widget holds, the current registry generation and the widget's
+    /// generation of the request; else dropped.
+    fn completions(
+        &mut self,
+        list: &Arc<CompletionList>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.document;
+        let held = self.held.borrow().as_ref().map(|held| held.revision);
+        let generation = self.editor.read(cx).generation();
+        let Some(language) = &mut self.language else {
+            return;
+        };
+        let Some(asked) = language.asked.filter(|asked| asked.request == list.request) else {
+            return;
+        };
+        language.asked = None;
+        let registry = language.service.read(cx).now(id).map(|now| now.registry);
+        let current = list.document == id
+            && Some(list.revision) == held
+            && registry == Some(list.registry)
+            && generation == asked.generation;
+        if !current {
+            return;
+        }
+        if list.items.is_empty() {
+            // Nothing to choose from: no menu and no notice; a completion menu still shown
+            // holds the items of an earlier text and closes [출발점].
+            if matches!(language.menu, Some(MenuShown::Completion { .. })) {
+                language.menu = None;
+                let closed = self.editor.update(cx, |editor, cx| {
+                    editor.set_menu(asked.generation, None, window, cx)
+                });
+                if let Err(error) = closed {
+                    self.notice(SourceNotice::Rejected(error), cx);
+                }
+            }
+            return;
+        }
+        let menu = EditorMenu {
+            purpose: MenuPurpose::Completion,
+            anchor: list.offset,
+            items: list.items.iter().map(completion_menu_item).collect(),
+            left_out: list.left_out,
+        };
+        let shown = self.editor.update(cx, |editor, cx| {
+            editor.set_menu(asked.generation, Some(menu), window, cx)
+        });
+        match shown {
+            Ok(true) => {
+                if let Some(language) = &mut self.language {
+                    language.menu = Some(MenuShown::Completion {
+                        generation: asked.generation,
+                        list: Arc::clone(list),
+                    });
+                }
+            }
+            Ok(false) => {}
+            Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+        }
+    }
+
+    /// The widget's quick-fix request for the mark `mark` of the decorations it holds (9.6
+    /// item 1).
+    fn quick_fix(
+        &mut self,
+        generation: u64,
+        mark: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.document;
+        let Some(language) = &self.language else {
+            return;
+        };
+        let Some(decorated) = language.decorated.clone() else {
+            return;
+        };
+        let Some(finding) = decorated
+            .findings
+            .get(mark)
+            .and_then(|&index| decorated.analysis.findings.get(index))
+        else {
+            return;
+        };
+        let key = decorated.analysis.key;
+        let now = language.service.read(cx).now(id);
+        if !text_current(&key, now.as_ref()) {
+            // The fix belongs to the revision of its analysis (`ux.md` 4.8).
+            self.notice(SourceNotice::FixStale, cx);
+            return;
+        }
+        match &finding.fix {
+            FixState::Fix(patches) => {
+                let menu = EditorMenu {
+                    purpose: MenuPurpose::QuickFix,
+                    anchor: finding.diagnostic.range.start,
+                    items: Arc::from([quick_fix_menu_item(finding.diagnostic.kind.0)]),
+                    left_out: 0,
+                };
+                let shown = self.editor.update(cx, |editor, cx| {
+                    editor.set_menu(generation, Some(menu), window, cx)
+                });
+                match shown {
+                    Ok(true) => {
+                        if let Some(language) = &mut self.language {
+                            language.menu = Some(MenuShown::QuickFix {
+                                generation,
+                                key,
+                                patches: Arc::clone(patches),
+                            });
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+                }
+            }
+            FixState::Refused(refusal) => self.notice(SourceNotice::FixRefused(*refusal), cx),
+            // The widget does not ask for these (`offers_fix` is false).
+            FixState::NoFix | FixState::NoFixFunction => {}
+        }
+    }
+
+    /// An accepted menu item: the completion item's patches, or the fix's, as one edit (9.5
+    /// item 3, 9.6 item 2). A fix whose text layer went stale since is not applied.
+    fn accept(
+        &mut self,
+        generation: u64,
+        purpose: MenuPurpose,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.document;
+        let Some(language) = &mut self.language else {
+            return;
+        };
+        let edits = match (purpose, language.menu.take()) {
+            (
+                MenuPurpose::Completion,
+                Some(MenuShown::Completion {
+                    generation: shown,
+                    list,
+                }),
+            ) if shown == generation => match list.items.get(index) {
+                Some(item) => patch_edits(&item.patches),
+                None => return,
+            },
+            (
+                MenuPurpose::QuickFix,
+                Some(MenuShown::QuickFix {
+                    generation: shown,
+                    key,
+                    patches,
+                }),
+            ) if shown == generation => {
+                let now = language.service.read(cx).now(id);
+                if !text_current(&key, now.as_ref()) {
+                    self.notice(SourceNotice::FixStale, cx);
+                    return;
+                }
+                patch_edits(&patches)
+            }
+            // A menu the view did not give.
+            _ => return,
+        };
+        self.edit_widget(generation, edits, EditKind::Program, window, cx);
     }
 
     /// Searches the text of the request's generation on the background executor and answers
@@ -577,7 +1168,7 @@ impl SourceView {
 
     /// `DocumentEditor::edit`. A refusal of the service comes as the widget's
     /// `Rejected(Refused)`; an `Err` of the widget is not sent again, so the view reports it
-    /// (3.4 item 3, 3.5 item 2).
+    /// (3.4 item 3, 3.5 item 2, 9.5 item 3).
     fn edit_widget(
         &mut self,
         generation: u64,

@@ -65,8 +65,9 @@ impl DocumentHost {
 
 impl EditorHost for DocumentHost {
     /// `Documents::edit` on the held revision with the request's edits as they are; the step
-    /// joins the one before exactly when the request continues it (3.2 item 1). A line move
-    /// is applied as its byte edits in part 1 (3.2 item 3).
+    /// joins the one before exactly when the request continues it (3.2 item 1). A request
+    /// that names the rows it moves goes to `Documents::move_lines`, so the moved lines keep
+    /// their ids; its bytes are those of its edits (9.8 item 3, OD-9 (a)).
     fn edit(
         &self,
         request: &EditRequest,
@@ -74,6 +75,16 @@ impl EditorHost for DocumentHost {
         cx: &mut App,
     ) -> Option<Rc<dyn EditorSource>> {
         let base = self.held.borrow().as_ref()?.revision;
+        if let Some(line_move) = &request.line_move {
+            // A refusal of the service is a refusal of the widget, as for an edit.
+            let snapshot = self
+                .documents
+                .update(cx, |documents, cx| {
+                    documents.move_lines(self.id, base, line_move.rows.clone(), line_move.by, cx)
+                })
+                .ok()?;
+            return Some(self.take(&snapshot));
+        }
         let patches: Vec<Patch> = request
             .edits
             .iter()

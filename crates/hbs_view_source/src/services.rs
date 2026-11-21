@@ -10,13 +10,12 @@ use hbs_workspace::{Analysis, Documents, Navigator};
 #[derive(Clone)]
 pub struct SourceServices {
     documents: Entity<Documents>,
-    // Part 2 (plan 5.3 items 11 and 13): the view reports the caret's line to the shared
-    // selection and the outline follows it. The view of part 1 does not use it.
-    _navigator: Entity<Navigator>,
-    // Part 2 (plan 5.3 items 8 to 12): the analysis whose tokens, findings, completions and
-    // outline the views show; `None`: views without language help (`hbs_view_source.md` 9.2).
-    // The bodies of part 2 (package S2-G9) read it.
-    _analysis: Option<Entity<Analysis>>,
+    /// The shared selection: the view reports its caret's line to it and the outline follows
+    /// it (`hbs_view_source.md` 9.7, 9.8).
+    navigator: Entity<Navigator>,
+    /// The analysis whose tokens, findings, completions and outline the views show; `None`:
+    /// views without language help (`hbs_view_source.md` 9.2).
+    analysis: Option<Entity<Analysis>>,
 }
 
 impl SourceServices {
@@ -25,8 +24,8 @@ impl SourceServices {
     pub fn new(documents: Entity<Documents>, navigator: Entity<Navigator>) -> Self {
         SourceServices {
             documents,
-            _navigator: navigator,
-            _analysis: None,
+            navigator,
+            analysis: None,
         }
     }
 
@@ -35,7 +34,7 @@ impl SourceServices {
     /// completions and outline. A second call replaces the service of the first.
     pub fn with_analysis(self, analysis: Entity<Analysis>) -> Self {
         SourceServices {
-            _analysis: Some(analysis),
+            analysis: Some(analysis),
             ..self
         }
     }
@@ -43,5 +42,15 @@ impl SourceServices {
     /// The documents service the view edits through.
     pub(crate) fn documents(&self) -> &Entity<Documents> {
         &self.documents
+    }
+
+    /// The shared selection and navigation requests.
+    pub(crate) fn navigator(&self) -> &Entity<Navigator> {
+        &self.navigator
+    }
+
+    /// The analysis service; `None` for views without language help.
+    pub(crate) fn analysis(&self) -> Option<&Entity<Analysis>> {
+        self.analysis.as_ref()
     }
 }
