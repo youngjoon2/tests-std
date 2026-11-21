@@ -124,6 +124,47 @@ fn a_condition_outside_a_window_offers_the_levels() {
     assert_eq!(labels("levels_in_a_condition"), levels);
 }
 
+/// `always` holds its condition through the span (design 6.6) and an event is an instant, so
+/// an `always` in a window offers the levels only (package S2-N9c, section 8), although the
+/// role needs the group of the type's one event: an `expect` in that window would offer it.
+#[test]
+fn an_always_in_a_window_offers_the_levels_only() {
+    let supply = std_supply_v1();
+    let levels: Vec<String> = supply
+        .readings
+        .iter()
+        .filter(|reading| reading.class == ReadingClass::Level)
+        .map(|reading| reading.name.as_str().to_owned())
+        .collect();
+    assert_eq!(labels("levels_in_an_always_of_a_window"), levels);
+    let case = case_named("levels_in_an_always_of_a_window");
+    assert_eq!(case.profile, CaseProfile::EcuA);
+    assert!(
+        case.text.ends_with("\n    within 1 s\n      always main."),
+        "{}",
+        case.text
+    );
+    let events: Vec<(&str, Option<&str>)> = supply
+        .readings
+        .iter()
+        .filter(|reading| reading.class == ReadingClass::Event)
+        .map(|reading| {
+            (
+                reading.name.as_str(),
+                reading.group.as_ref().map(|group| group.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(events, [("trip", Some("protection"))]);
+    let needs: Vec<String> = dut_ecu_a()
+        .roles
+        .iter()
+        .filter(|role| role.name.as_str() == "main")
+        .flat_map(|role| role.needs.iter().map(|need| need.as_str().to_owned()))
+        .collect();
+    assert_eq!(needs, ["protection"]);
+}
+
 #[test]
 fn the_arguments_words_units_and_values_are_the_declared_ones_in_order() {
     let supply = std_supply_v1();

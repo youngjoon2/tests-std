@@ -84,13 +84,14 @@ pub struct Completion {
 /// The place is read from the text of the caret's line before the caret: at the head of a
 /// line the keywords the place takes (in the order of design 6.2) and then the roles, where
 /// the place takes a command line; after `ROLE.` the verbs of its type (after `start`, its
-/// streams; in a condition, its readings: levels only outside a window); after a member the
-/// required arguments the line does not write yet; after `NAME=` or a comparison the words of
-/// the enumeration, the units of the dimension after a number, the `$dut.` values of the
-/// profile whose type fits and then the `$name`s in scope whose type fits; after `call` the
-/// groups the file can call; after `uses` the types. Each category in declaration order,
-/// never sorted again; a typed prefix keeps the candidates that start with it and the patch
-/// replaces it.
+/// streams; in a condition, its readings: levels only outside a window and in an `always` or
+/// a `watch always`, which hold their condition through a span while an event is an instant);
+/// after a member the required arguments the line does not write yet; after `NAME=` or a
+/// comparison the words of the enumeration, the units of the dimension after a number, the
+/// `$dut.` values of the profile whose type fits and then the `$name`s in scope whose type
+/// fits; after `call` the groups the file can call; after `uses` the types. Each category in
+/// declaration order, never sorted again; a typed prefix keeps the candidates that start with
+/// it and the patch replaces it.
 pub fn complete(input: &CompletionInput<'_>) -> Completion {
     let candidates = match input.files.get(input.file) {
         Some(file) => Completer { input, file }.candidates(),
@@ -107,9 +108,6 @@ pub fn complete(input: &CompletionInput<'_>) -> Completion {
 const TESTS: [&str; 9] = [
     "==", "!=", "<", "<=", ">", ">=", "in", "contains", "matches",
 ];
-
-/// The keywords after which a condition starts.
-const CONDITION_HEADS: [&str; 3] = ["expect", "always", "never"];
 
 /// The caret of a completion in its file.
 struct Completer<'i, 'a> {
@@ -173,21 +171,26 @@ impl<'a> Completer<'_, 'a> {
                 },
                 _ => Vec::new(),
             },
+            // The readings each condition offers (design 6.6; the second argument is "levels
+            // only"): an event is read in a window (`expect`, `never`, `let`) and by `watch
+            // never`. `always` and `watch always` hold their condition through a span and an
+            // event is an instant (`always-on-event`), so they offer levels only, as `wait
+            // until` and every condition outside a window do.
             "let" => match more {
-                [_, "=", source @ ..] => self.condition(source, in_window, group),
+                [_, "=", source @ ..] => self.condition(source, !in_window, group),
                 _ => Vec::new(),
             },
             "wait" => match more {
-                ["until", condition @ ..] => self.condition(condition, false, group),
+                ["until", condition @ ..] => self.condition(condition, true, group),
                 _ => Vec::new(),
             },
             "watch" => match more {
-                [_, condition @ ..] => self.condition(condition, true, group),
+                [mode, condition @ ..] => self.condition(condition, *mode == "always", group),
                 _ => Vec::new(),
             },
-            keyword if CONDITION_HEADS.contains(&keyword) => {
-                self.condition(more, in_window || keyword != "expect", group)
-            }
+            "expect" => self.condition(more, !in_window, group),
+            "always" => self.condition(more, true, group),
+            "never" => self.condition(more, false, group),
             member => match member.split_once('.') {
                 Some((role, verb)) => self.after_member(role, verb, more, group),
                 None => Vec::new(),
@@ -479,8 +482,9 @@ impl<'a> Completer<'_, 'a> {
     }
 
     /// A condition written as `words`, the last being typed: the role or reading of its
-    /// source, the reading's arguments, or a value of the read field after its test word.
-    fn condition(&self, words: &[&str], in_window: bool, group: Option<&Node>) -> Vec<Candidate> {
+    /// source (the levels only when `levels_only`), the reading's arguments, or a value of the
+    /// read field after its test word.
+    fn condition(&self, words: &[&str], levels_only: bool, group: Option<&Node>) -> Vec<Candidate> {
         let Some((source, after)) = words.split_first() else {
             return Vec::new();
         };
@@ -494,10 +498,7 @@ impl<'a> Completer<'_, 'a> {
             if reading.contains('.') {
                 return Vec::new();
             }
-            let member = Member::Reading {
-                levels_only: !in_window,
-            };
-            return self.members(role, reading, member, group);
+            return self.members(role, reading, Member::Reading { levels_only }, group);
         }
         let Some(kind) = self.role_type(role, group) else {
             return Vec::new();

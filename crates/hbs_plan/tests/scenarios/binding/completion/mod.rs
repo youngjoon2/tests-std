@@ -1,7 +1,8 @@
 //! Completion (description document, section 8) against the one hand table
 //! `fixtures::completion_cases()` (its groups after `call` from every source, its types after
 //! `uses` and its cut at `COMPLETION_ITEMS_MAX` included), and what the table does not hold:
-//! the streams after `start`, the readings of a window, a role of a group.
+//! the streams after `start`, the readings of a window and of each condition line, a role of a
+//! group.
 
 use hbs_bench::fixtures::dut_ecu_a;
 use hbs_catalog::fixtures::{registry_demo, std_registry};
@@ -116,6 +117,38 @@ fn the_places_beyond_the_table_offer_what_their_declarations_name() {
     // A role of a group is one of its role parameters.
     let group = completion_at_end("uses supply main\ngroup g\n  param psu supply\n  ps", true);
     assert_eq!(labels(&group), [("psu", CandidateKind::Role)]);
+}
+
+/// The readings a condition offers are those its line may read (design 6.6): the event `trip`
+/// in a window's `expect`, `never` and `let` and in a `watch never`; the levels only in an
+/// `always` in a window and a `watch always` (an event there is `always-on-event`, package
+/// S2-N9c), as outside a window. Catches: an event offered where the binding always refuses
+/// it, an event withheld from a `never` or a `watch never`, the rule keyed on the window
+/// instead of the line.
+#[test]
+fn a_condition_offers_the_readings_its_line_may_read() {
+    let levels = ["voltage", "current", "setpoint", "output"];
+    let all = ["voltage", "current", "setpoint", "output", "trip"];
+    let window = "uses supply main\ntest T\n  main.on\n    within 1 s\n      ";
+    let test = "uses supply main\ntest T\n  ";
+    for (head, line, expected) in [
+        (window, "expect main.", all.as_slice()),
+        (window, "never main.", all.as_slice()),
+        (window, "let v = main.", all.as_slice()),
+        (window, "always main.", levels.as_slice()),
+        (test, "watch never main.", all.as_slice()),
+        (test, "watch always main.", levels.as_slice()),
+        (test, "expect main.", levels.as_slice()),
+        (test, "wait until main.", levels.as_slice()),
+    ] {
+        let text = format!("{head}{line}");
+        let completion = completion_at_end(&text, true);
+        let readings: Vec<&str> = labels(&completion)
+            .iter()
+            .map(|(label, _)| *label)
+            .collect();
+        assert_eq!(readings, expected, "{line}");
+    }
 }
 
 #[test]

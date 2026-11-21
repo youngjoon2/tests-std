@@ -35,7 +35,7 @@ use hbs_plan::fixtures::{
     runnable_pair, runnable_s1_boot, runnable_s2_flash, runnable_s3_cycle, runnable_stream_faults,
     runnable_suite,
 };
-use hbs_plan::{DutInput, ImageFact, PlanInput, RunnablePlan, SourceFile};
+use hbs_plan::{DutInput, ImageFact, Plan, PlanInput, RunnablePlan, SourceFile};
 use hbs_record::{ActionOutcome, EventBody, LineThrough, LineValue, StreamItemLine, StreamRef};
 use hbs_schema::fixtures::{digest, name};
 use hbs_schema::{
@@ -65,6 +65,19 @@ pub fn file(index: usize) -> Digest {
 /// The runnable plan of these test files, in this order, one file scope each, built against
 /// these declarations. A case the planner refuses stops the test.
 pub fn runnable(texts: &[&str], registry: &Registry, dut: &DutProfile) -> RunnablePlan {
+    match planned(texts, registry, dut).into_runnable() {
+        Ok(plan) => plan,
+        Err(plan) => panic!(
+            "the planner refuses the case: {:?} {:?}",
+            plan.diagnostics(),
+            plan.foreign_diagnostics()
+        ),
+    }
+}
+
+/// The plan of these test files, in this order, one file scope each, built against these
+/// declarations, as the planner gives it, runnable or not.
+pub fn planned(texts: &[&str], registry: &Registry, dut: &DutProfile) -> Plan {
     let documents: Vec<TextDocument> = texts
         .iter()
         .map(|text| match TextDocument::parse(text.as_bytes()) {
@@ -93,14 +106,7 @@ pub fn runnable(texts: &[&str], registry: &Registry, dut: &DutProfile) -> Runnab
             listed: &[],
         })
         .collect();
-    match hbs_plan::build_run(&inputs).into_runnable() {
-        Ok(plan) => plan,
-        Err(plan) => panic!(
-            "the planner refuses the case: {:?} {:?}",
-            plan.diagnostics(),
-            plan.foreign_diagnostics()
-        ),
-    }
+    hbs_plan::build_run(&inputs)
 }
 
 /// The roles a run of `plan` with these declarations opens, as the twins report them: channel

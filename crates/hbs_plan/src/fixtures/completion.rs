@@ -11,6 +11,9 @@
 //! values, in the order of the lines that declare them), and renamed the roles of the case past
 //! the bound so that no keyword starts with their prefix.
 //!
+//! Package S2-N9c added the levels of an `always` in a window: an event there is always
+//! refused (`always-on-event`), so completion does not offer one (section 8).
+//!
 //! Every case's text is a whole test file with the caret at its end. The registry is
 //! `hbs_catalog::fixtures::std_registry()` or `registry_demo()` ([`CaseRegistry`]); the
 //! profile, when the case has one, is `hbs_bench::fixtures::dut_ecu_a()`. Nothing here calls
@@ -113,6 +116,13 @@ const VERBS_TYPED: &str = "uses supply main\ntest Verbs\n  main.se";
 /// The levels of `supply@1` in a condition outside a window: an `expect` there reads levels
 /// only (design 6.6), so the group event `trip` is not offered.
 const READINGS: &str = "uses supply main\ntest Readings\n  expect main.";
+
+/// The levels of `supply@1` in an `always` in a window: `always` holds its condition through
+/// the span (design 6.6) and an event is an instant, so an event there is always refused
+/// (`always-on-event`, package S2-N9c) and the group event `trip`, which an `expect` in the
+/// same window is offered, is not.
+const ALWAYS_IN_A_WINDOW: &str =
+    "uses supply main\ntest Always\n  main.on\n    within 1 s\n      always main.";
 
 /// The required parameters the line does not write yet, in declared order.
 const ARGUMENTS: &str = "uses supply main\ntest Arguments\n  main.set ";
@@ -285,6 +295,17 @@ pub fn completion_cases() -> Vec<CompletionCase> {
             replacing(
                 member,
                 READINGS.len(),
+                0,
+                &["voltage", "current", "setpoint", "output"],
+            ),
+        ),
+        case(
+            "levels_in_an_always_of_a_window",
+            ALWAYS_IN_A_WINDOW,
+            CaseProfile::EcuA,
+            replacing(
+                member,
+                ALWAYS_IN_A_WINDOW.len(),
                 0,
                 &["voltage", "current", "setpoint", "output"],
             ),

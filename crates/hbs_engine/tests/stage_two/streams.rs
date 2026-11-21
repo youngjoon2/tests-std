@@ -15,9 +15,11 @@ use hbs_engine::{
 };
 use hbs_record::{EventBody, LineThrough, StreamRef};
 use hbs_schema::fixtures::name;
-use hbs_schema::{ClockName, Nanos, Origin, TimeInterval, TimeSpan, Value, ValueType};
+use hbs_schema::{
+    ClockName, Layer, Nanos, Origin, Severity, TimeInterval, TimeSpan, Value, ValueType,
+};
 
-use super::{Case, MS, answer, assert_lines, between, describe, runnable};
+use super::{Case, MS, answer, assert_lines, between, describe, planned, runnable};
 use crate::harness::{Asked, Feed, Hooked, detail, point};
 
 /// What a cue of a stream script waits for.
@@ -1409,13 +1411,15 @@ fn not_run(role: &str, reading: &str) -> Result<(), EngineError> {
 /// line does (a window's `expect` and `never`, a `let` in a window, a `watch never`) with the
 /// branch that names the role and the reading, `Unsupported` with `DerivedReading`, and
 /// `roles_to_open` gives the same answer before anything is opened (section 3). `always` on an
-/// event reading is a form the design does not let a plan hold (E9): the plan does not fit at
-/// that role. Catches: a derived reading judged with an invented extractor, a derived reading
-/// answered as a mismatch of the declarations (the answer before the fix round, an "internal
-/// defect" in `hbs_cli.md` 8.4), the extractor's inputs held as filters, `always` on an event
-/// judged.
+/// event reading is a form the design does not let a plan hold (E9): the planner refuses it on
+/// the line, one `always-on-event` on the source token (package S2-N9c, S2-C decisions 49
+/// item 1), so no runnable plan holds it and it never reaches `Engine::new`. Catches: a derived
+/// reading judged with an invented extractor, a derived reading answered as a mismatch of the
+/// declarations (the answer before the fix round, an "internal defect" in `hbs_cli.md` 8.4),
+/// the extractor's inputs held as filters, `always` on an event let through to the engine
+/// (whose E9 guard answers `ContextMismatch`, shown as an internal defect).
 #[test]
-fn a_derived_reading_is_not_run_and_always_on_an_event_does_not_fit() {
+fn a_derived_reading_is_not_run_and_always_on_an_event_is_refused_by_the_planner() {
     let registry = std_registry();
     let watched = "uses console uart\n\ntest Stream\n  watch never uart.number pattern=\"V=*\" unit=V > 20 V\n  uart.send_line text=\"go\"\n".to_owned();
     for text in [
@@ -1437,14 +1441,36 @@ fn a_derived_reading_is_not_run_and_always_on_an_event_does_not_fit() {
         );
     }
     let always = expect_within("1 s", "always uart.line contains \"OK\"");
+    let Some(line) = always.find("always uart.line") else {
+        panic!("the case holds its line: {always}");
+    };
+    let source = line + "always ".len();
+    let plan = planned(&[&always], &registry, &dut_ecu_a());
+    let found: Vec<(Severity, Layer, &str, usize, usize)> = plan
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| {
+            (
+                diagnostic.severity,
+                diagnostic.layer,
+                diagnostic.kind.0,
+                diagnostic.range.start,
+                diagnostic.range.end,
+            )
+        })
+        .collect();
     assert_eq!(
-        answer(
-            runnable(&[&always], &registry, &dut_ecu_a()),
-            std_registry(),
-            dut_ecu_a()
-        ),
-        Err(EngineError::ContextMismatch { role: name("uart") })
+        found,
+        [(
+            Severity::Error,
+            Layer::Binding,
+            "always-on-event",
+            source,
+            source + "uart.line".len()
+        )]
     );
+    assert!(plan.foreign_diagnostics().is_empty());
+    assert!(plan.into_runnable().is_err());
 }
 
 /// A derived reading is not run even when the type the engine is given declares it with a field
