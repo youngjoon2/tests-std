@@ -214,3 +214,6 @@
 
 ### 참고: 4단계로 적힌 것
 - 설정 창과 시스템 경로 창에는 "안전 상태로" 키가 닿지 않음(`hbstudio.md` 49.13), 4단계 계약의 메모 — S2-CG 결정 13절
+
+## 6. 단계 끝 일의 기록 (주도 세션)
+- 2026-11-22: `hbstudio`와 `hbs_view_source`의 창 없는 시험을 `ITERATIONS=40`으로 한 번 돌림(main `fc0c851`, `tools\cargo.ps1 test -p hbstudio -p hbs_view_source --all-features --locked`). 106개, 114개, 시나리오 2개 모두 통과. 씨앗에 기대는 실패 없음. 출력은 `D:\hbstudio\target\lead\iter40.txt`.
