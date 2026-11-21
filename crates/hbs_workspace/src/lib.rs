@@ -18,7 +18,10 @@
 //! Contract 27 row b adds the registry supply ([`Registries`]) and the analysis of open
 //! documents ([`Analysis`]): tokens, outline, findings by check layer with their fixes, the
 //! completion of contract 25, and the derived plan, each keyed by what it was made from, with
-//! the pure function [`freshness`] (`hbs_workspace.md` 27.28 onward).
+//! the pure function [`freshness`] (`hbs_workspace.md` 27.28 onward). Package S2-G8 wrote the
+//! registry supply and, of the analysis, the text layer, the key, the schedule, the fixes and
+//! the completion without a profile (27.39); the registry and bench layers, the derived plan and
+//! the files beside a document are package S2-G11's.
 
 mod analysis;
 mod change;
@@ -34,9 +37,11 @@ mod navigator;
 mod project;
 mod registry;
 mod scan;
+mod schedule;
 mod settings;
 mod snapshot;
 mod span;
+mod text_layer;
 mod ui_state;
 mod version;
 

@@ -81,13 +81,7 @@ pub(crate) fn tests_of(document: &TextDocument) -> Arc<[TestEntry]> {
 /// line below it could not be typed (B-1 a: that line may be a `tags` line).
 fn test_entry(title: &str, children: &[Node]) -> TestEntry {
     let title: Arc<str> = Arc::from(title);
-    let key = children
-        .iter()
-        .find_map(|child| match &child.kind {
-            NodeKind::Id(name) => Some(TestKey::Id(Arc::from(name.value.as_str()))),
-            _ => None,
-        })
-        .unwrap_or_else(|| TestKey::Title(Arc::clone(&title)));
+    let key = test_key(&title, children);
     let tags = if untyped_below(children) {
         Tags::Unknown
     } else {
@@ -104,6 +98,19 @@ fn test_entry(title: &str, children: &[Node]) -> TestEntry {
         )
     };
     TestEntry { key, title, tags }
+}
+
+/// The name design 6.7 gives the test whose `test` line has the title `title` and the lines
+/// `children` below it (27.16 item 5): the name of its first typed `id` line, else its title as
+/// written. The test index and the outline of an analysis (27.32 item 1) both name a test by it.
+pub(crate) fn test_key(title: &Arc<str>, children: &[Node]) -> TestKey {
+    children
+        .iter()
+        .find_map(|child| match &child.kind {
+            NodeKind::Id(name) => Some(TestKey::Id(Arc::from(name.value.as_str()))),
+            _ => None,
+        })
+        .unwrap_or_else(|| TestKey::Title(Arc::clone(title)))
 }
 
 /// A line among `nodes` or at any depth below them is one the parser could not type
