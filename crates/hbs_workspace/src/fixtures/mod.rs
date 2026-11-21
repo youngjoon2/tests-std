@@ -14,7 +14,10 @@
 //! - Contract 27 row a2: the settings writes with the bytes after each, and the excerpts of the
 //!   two broken settings texts (`settings_write.rs`). The workspace tests and the settings
 //!   view read them.
+//! - Contract 27 row b: hand-built analyses of one small test in the variants a view draws
+//!   (`analysis.rs`). The workspace tests and the source view read them.
 
+mod analysis;
 mod cases;
 mod documents;
 mod project;
@@ -22,6 +25,7 @@ mod settings;
 mod settings_write;
 mod snapshot;
 
+pub use analysis::{ANALYSIS_TEXT, AnalysisExample, analysis_example};
 pub use cases::{EditCase, edit_cases};
 pub use documents::{
     DOC_CRLF_BOM, DOC_LF, DOC_MIXED_NO_FINAL_NEWLINE, DOC_ODDITIES, FILE_NAMES, NOT_UTF8,

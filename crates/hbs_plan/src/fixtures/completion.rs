@@ -5,11 +5,19 @@
 //! `fan.type.toml` and `commands/fan.hbt`, and the profile `ecu_a.dut.toml`. The G lane
 //! reuses this table and writes none of its own.
 //!
+//! Contract 27 row b (package S2-CGb3) added the line-head keywords (the lines `hbs_script.md`
+//! 19.1 lets stand at the place, in the order of design 6.2, before the roles, each with the
+//! help of `hbs_catalog::KEYWORD_ENTRIES`; section 8) and the `$name`s (after the `$dut.`
+//! values, in the order of the lines that declare them), and renamed the roles of the case past
+//! the bound so that no keyword starts with their prefix.
+//!
 //! Every case's text is a whole test file with the caret at its end. The registry is
 //! `hbs_catalog::fixtures::std_registry()` or `registry_demo()` ([`CaseRegistry`]); the
 //! profile, when the case has one, is `hbs_bench::fixtures::dut_ecu_a()`. Nothing here calls
 //! `complete`.
 
+use hbs_catalog::keyword_entry;
+use hbs_script::Keyword;
 use hbs_text::{ByteRange, Patch};
 
 use crate::{COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion};
@@ -153,11 +161,82 @@ const SPIN_UP_HELP: &str = "팬을 정한 속도로 돌린다";
 /// [`COMPLETION_ITEMS_MAX`].
 const PAST_THE_BOUND: usize = COMPLETION_ITEMS_MAX + 5;
 
+/// An empty line of a test: the keywords a test takes there (its header lines, `setup`,
+/// `teardown` and its body lines without `always` and `never`, which need a window), in the
+/// order of design 6.2, then the roles of the `uses` lines.
+const KEYWORDS_IN_A_TEST: &str = "uses supply main\ntest Keywords\n  ";
+
+/// The same place with `s` typed: the keywords and roles that start with it (no role of
+/// `ecu_a` does).
+const KEYWORDS_TYPED: &str = "uses supply main\ntest Keywords\n  s";
+
+/// The file's depth with `te` typed: `test` and `teardown`, and no role (a command line does
+/// not stand at the file's depth).
+const KEYWORDS_OF_THE_FILE: &str = "uses supply main\nte";
+
+/// An empty line in a window: the four lines a window takes, and no role.
+const KEYWORDS_IN_A_WINDOW: &str =
+    "uses supply main\ntest Window\n  main.on\n    within 1 s\n      ";
+
+/// The keywords of [`KEYWORDS_IN_A_TEST`], in the order of design 6.2.
+const TEST_KEYWORDS: [Keyword; 20] = [
+    Keyword::About,
+    Keyword::Id,
+    Keyword::Tags,
+    Keyword::Duts,
+    Keyword::Needs,
+    Keyword::On,
+    Keyword::Watch,
+    Keyword::Setup,
+    Keyword::Teardown,
+    Keyword::Step,
+    Keyword::Within,
+    Keyword::Expect,
+    Keyword::Wait,
+    Keyword::Let,
+    Keyword::Call,
+    Keyword::Start,
+    Keyword::Stop,
+    Keyword::Attach,
+    Keyword::Repeat,
+    Keyword::For,
+];
+
+/// A value place in a group: the `$dut.` values of the profile whose type fits, then the
+/// group's value parameters whose type fits (`psu` is a role parameter, so no value).
+const REFERENCES_IN_A_GROUP: &str =
+    "uses supply main\ngroup warm\n  param psu supply\n  param level voltage\n  psu.set voltage=$";
+
+/// A value place in a loop of a test, without a profile: the `let` above it and the loop
+/// variable, in line order, whose type fits; the `let` of a current does not fit a voltage.
+const REFERENCES_IN_A_TEST: &str = "uses supply main\ntest References\n  let v = main.voltage\n  for each level in 11 V, 12 V\n    let i = main.current\n    main.set voltage=$";
+
+/// The keyword candidates of `keywords`, each inserted at the caret `end` in place of the
+/// `typed` bytes before it, with the help of its catalogue entry.
+fn keywords(end: usize, typed: usize, keywords: &[Keyword]) -> Vec<Candidate> {
+    keywords
+        .iter()
+        .map(|keyword| Candidate {
+            label: keyword.as_str().to_owned(),
+            kind: CandidateKind::Keyword,
+            patches: vec![Patch {
+                range: ByteRange {
+                    start: end - typed,
+                    end,
+                },
+                text: keyword.as_str().to_owned(),
+            }],
+            help: Some(keyword_entry(*keyword).help.to_owned()),
+        })
+        .collect()
+}
+
 /// The first line of every case: where `InsertUses` puts a new `uses` line.
 const FIRST_LINE: &str = "uses supply main\n";
 
 /// The completion cases, one per category of design 5 and per place of design 6.10 and of
-/// section 15 items 62 to 65, and one past [`COMPLETION_ITEMS_MAX`].
+/// section 15 items 62 to 65, one past [`COMPLETION_ITEMS_MAX`], and the line-head keywords
+/// and the `$name`s of contract 27 row b (section 8).
 pub fn completion_cases() -> Vec<CompletionCase> {
     let member = CandidateKind::Member;
     let role_ign = Candidate {
@@ -287,6 +366,89 @@ pub fn completion_cases() -> Vec<CompletionCase> {
         groups_after_call(),
         types_after_uses(),
         roles_past_the_bound(),
+        case(
+            "keywords_and_roles_at_a_line_head",
+            KEYWORDS_IN_A_TEST,
+            CaseProfile::None,
+            keywords(KEYWORDS_IN_A_TEST.len(), 0, &TEST_KEYWORDS)
+                .into_iter()
+                .chain(replacing(
+                    CandidateKind::Role,
+                    KEYWORDS_IN_A_TEST.len(),
+                    0,
+                    &["main"],
+                ))
+                .collect(),
+        ),
+        case(
+            "keywords_with_a_prefix",
+            KEYWORDS_TYPED,
+            CaseProfile::EcuA,
+            keywords(
+                KEYWORDS_TYPED.len(),
+                1,
+                &[Keyword::Setup, Keyword::Step, Keyword::Start, Keyword::Stop],
+            ),
+        ),
+        case(
+            "keywords_of_the_file_depth",
+            KEYWORDS_OF_THE_FILE,
+            CaseProfile::None,
+            keywords(
+                KEYWORDS_OF_THE_FILE.len(),
+                2,
+                &[Keyword::Test, Keyword::Teardown],
+            ),
+        ),
+        case(
+            "keywords_in_a_window",
+            KEYWORDS_IN_A_WINDOW,
+            CaseProfile::None,
+            keywords(
+                KEYWORDS_IN_A_WINDOW.len(),
+                0,
+                &[
+                    Keyword::Expect,
+                    Keyword::Always,
+                    Keyword::Never,
+                    Keyword::Let,
+                ],
+            ),
+        ),
+        case(
+            "references_in_a_group",
+            REFERENCES_IN_A_GROUP,
+            CaseProfile::EcuA,
+            replacing(
+                CandidateKind::DutValue,
+                REFERENCES_IN_A_GROUP.len(),
+                1,
+                &[
+                    "$dut.rail.vbat.nominal",
+                    "$dut.rail.vbat.min",
+                    "$dut.rail.vbat.max",
+                ],
+            )
+            .into_iter()
+            .chain(replacing(
+                CandidateKind::Reference,
+                REFERENCES_IN_A_GROUP.len(),
+                1,
+                &["$level"],
+            ))
+            .collect(),
+        ),
+        case(
+            "references_in_a_test",
+            REFERENCES_IN_A_TEST,
+            CaseProfile::None,
+            replacing(
+                CandidateKind::Reference,
+                REFERENCES_IN_A_TEST.len(),
+                1,
+                &["$v", "$level"],
+            ),
+        ),
     ]
 }
 
@@ -337,15 +499,16 @@ fn types_after_uses() -> CompletionCase {
     }
 }
 
-/// More roles than [`COMPLETION_ITEMS_MAX`] without a profile, `r` typed: the first ones in
-/// the order of the `uses` lines, and the number past the bound in `omitted`.
+/// More roles than [`COMPLETION_ITEMS_MAX`] without a profile, `q` typed (no keyword starts
+/// with it): the first ones in the order of the `uses` lines, and the number past the bound in
+/// `omitted`.
 fn roles_past_the_bound() -> CompletionCase {
     let mut text = String::new();
     for k in 0..PAST_THE_BOUND {
-        text.push_str(&format!("uses supply r{k}\n"));
+        text.push_str(&format!("uses supply q{k}\n"));
     }
-    text.push_str("test Roles\n  r");
-    let labels: Vec<String> = (0..COMPLETION_ITEMS_MAX).map(|k| format!("r{k}")).collect();
+    text.push_str("test Roles\n  q");
+    let labels: Vec<String> = (0..COMPLETION_ITEMS_MAX).map(|k| format!("q{k}")).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let candidates = replacing(CandidateKind::Role, text.len(), 1, &labels);
     CompletionCase {

@@ -7,6 +7,10 @@
 //! of any entity's events, the invented project of the fixtures written into a scratch
 //! folder, and scratch app folders.
 //!
+//! Contract 27 row b adds (`hbs_workspace.md` 27.36): copies of the N lane's folders (the
+//! example project, the demo project, the product pack place) in a scratch folder, the files
+//! under a folder with their bytes, and the five services an analysis needs.
+//!
 //! Only public API is used. The implementation packages use these means and do not change
 //! them.
 
@@ -23,7 +27,10 @@ use std::sync::Arc;
 use gpui::{AppContext, Entity, EventEmitter, Subscription, TestAppContext};
 use hbs_testkit::scratch_dir;
 use hbs_workspace::fixtures::{PROJECT_EMPTY_FOLDERS, PROJECT_FILES};
-use hbs_workspace::{AppFolders, DocumentEvent, Documents};
+use hbs_workspace::{
+    Analysis, AppFolders, DocumentEvent, Documents, PackPlaceInputs, Project, Registries,
+    ScanLimits, WorkspaceContext,
+};
 
 /// A new, empty folder under `target\testkit\` (TS-12). [`Scratch::finish`] removes it at the
 /// end of a test that passed; a test that fails leaves it for diagnosis.
@@ -224,5 +231,139 @@ pub fn hold_target_open(target: &Path) -> HeldTarget {
     {
         Ok(file) => HeldTarget { _file: file },
         Err(error) => panic!("opening {} failed: {error}", target.display()),
+    }
+}
+
+/// Copies the folder `from`, with every folder and file under it, into the scratch folder as
+/// `name`, and returns the copy's path (contract 27 row b). The N lane's folders are read only
+/// (`fixtures/README.md` rule 3): a test that loads or writes them uses a copy. A link under
+/// `from` is a failure, not followed.
+pub fn copy_folder(scratch: &Scratch, from: &Path, name: &str) -> PathBuf {
+    let to = scratch.root().join(name);
+    let mut folders = vec![(from.to_path_buf(), to.clone())];
+    while let Some((source, target)) = folders.pop() {
+        if let Err(error) = fs::create_dir(&target) {
+            panic!("creating {} failed: {error}", target.display());
+        }
+        let entries = match fs::read_dir(&source) {
+            Ok(entries) => entries,
+            Err(error) => panic!("listing {} failed: {error}", source.display()),
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => panic!("listing {} failed: {error}", source.display()),
+            };
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(error) => panic!("reading {} failed: {error}", entry.path().display()),
+            };
+            let target = target.join(entry.file_name());
+            if kind.is_symlink() {
+                panic!("{} is a link", entry.path().display());
+            } else if kind.is_dir() {
+                folders.push((entry.path(), target));
+            } else if let Err(error) = fs::copy(entry.path(), &target) {
+                panic!("copying {} failed: {error}", entry.path().display());
+            }
+        }
+    }
+    to
+}
+
+/// The example project of the N lane (`hbs_files::fixtures::example_project()`, design 14)
+/// copied into the scratch folder as `example`: `hbstudio.toml`, the tests, the command file,
+/// the profiles, the bench and the project pack `acme.relay8` under `.hbstudio\packs`.
+pub fn example_project(scratch: &Scratch) -> PathBuf {
+    copy_folder(scratch, &hbs_files::fixtures::example_project(), "example")
+}
+
+/// The demo project of the N lane (`hbs_files::fixtures::demo_project()`, contract 30) copied
+/// into the scratch folder as `demo`: its project place holds the pack `demo`, which declares a
+/// type and a group command and is `NotEnabled` in stage 2.
+pub fn demo_project(scratch: &Scratch) -> PathBuf {
+    copy_folder(scratch, &hbs_files::fixtures::demo_project(), "demo")
+}
+
+/// The product pack place of the tests (`hbs_files::fixtures::product_place()`, the staged std
+/// pack until package S2-CX) copied into the scratch folder as `packs`. No test names the
+/// staged path.
+pub fn product_place(scratch: &Scratch) -> PathBuf {
+    copy_folder(scratch, &hbs_files::fixtures::product_place(), "packs")
+}
+
+/// Every file under `folder`: its path relative to `folder` with `/` between the segments, and
+/// its bytes, sorted by path.
+pub fn files_under(folder: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut folders = vec![(folder.to_path_buf(), String::new())];
+    while let Some((path, relative)) = folders.pop() {
+        let entries = match fs::read_dir(&path) {
+            Ok(entries) => entries,
+            Err(error) => panic!("listing {} failed: {error}", path.display()),
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => panic!("listing {} failed: {error}", path.display()),
+            };
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                panic!("{} is not a Unicode name", entry.path().display());
+            };
+            let inner = if relative.is_empty() {
+                name
+            } else {
+                format!("{relative}/{name}")
+            };
+            if entry.path().is_dir() {
+                folders.push((entry.path(), inner));
+            } else {
+                match fs::read(entry.path()) {
+                    Ok(bytes) => files.push((inner, bytes)),
+                    Err(error) => panic!("reading {} failed: {error}", entry.path().display()),
+                }
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// The services of an analysis, built in the order they need each other (contract 27 row b):
+/// documents, the project with `ScanLimits::PRODUCT`, the context, the registry supply over the
+/// product place `product`, and the analysis.
+pub struct Services {
+    pub documents: Entity<Documents>,
+    pub project: Entity<Project>,
+    pub context: Entity<WorkspaceContext>,
+    pub registries: Entity<Registries>,
+    pub analysis: Entity<Analysis>,
+}
+
+impl Services {
+    /// The services over the product place `product`.
+    pub fn new(product: &Path, cx: &mut TestAppContext) -> Services {
+        let documents = cx.new(Documents::new);
+        let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
+        let context = cx.new(WorkspaceContext::new);
+        let places = PackPlaceInputs::new(Arc::from(product));
+        let registries =
+            cx.new(|cx| Registries::new(places, project.clone(), documents.clone(), cx));
+        let analysis = cx.new(|cx| {
+            Analysis::new(
+                documents.clone(),
+                project.clone(),
+                registries.clone(),
+                context.clone(),
+                cx,
+            )
+        });
+        Services {
+            documents,
+            project,
+            context,
+            registries,
+            analysis,
+        }
     }
 }

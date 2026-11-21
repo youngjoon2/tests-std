@@ -120,14 +120,94 @@ fn the_places_beyond_the_table_offer_what_their_declarations_name() {
 
 #[test]
 fn candidates_past_the_bound_are_counted_and_not_given() {
-    // A role of every name `r0` … : more roles than the bound, with their `uses` lines.
+    // A role of every name `q0` … : more roles than the bound, with their `uses` lines. No
+    // keyword starts with `q` (contract 27 row b).
     let mut text = String::new();
     for k in 0..(COMPLETION_ITEMS_MAX + 5) {
-        text.push_str(&format!("uses supply r{k}\n"));
+        text.push_str(&format!("uses supply q{k}\n"));
     }
-    text.push_str("test T\n  r");
+    text.push_str("test T\n  q");
     let completion = completion_at_end(&text, false);
     assert_eq!(completion.candidates.len(), COMPLETION_ITEMS_MAX);
     assert_eq!(completion.omitted, 5);
-    assert_eq!(completion.candidates[0].label, "r0");
+    assert_eq!(completion.candidates[0].label, "q0");
+}
+
+/// Contract 27 row b: a `$name` is offered where its scope reaches (section 8, 4.10 item 15):
+/// the file `setup`'s `let`s in a test and in the file `teardown`, a name of a loop only inside
+/// it, nothing from the lines after the caret's line; a typed prefix keeps the names that start
+/// with it.
+#[test]
+fn a_name_is_offered_where_its_scope_reaches() {
+    let names = |text: &str| -> Vec<(String, CandidateKind)> {
+        completion_at_end(text, false)
+            .candidates
+            .iter()
+            .map(|candidate| (candidate.label.clone(), candidate.kind))
+            .collect()
+    };
+    let reference = |label: &str| (label.to_owned(), CandidateKind::Reference);
+    assert_eq!(
+        names(
+            "uses supply main\nsetup\n  let base = main.voltage\ntest T\n  for each x in 1 V, 2 V\n    let inner = main.voltage\n  main.set voltage=$"
+        ),
+        [reference("$base")]
+    );
+    assert_eq!(
+        names(
+            "uses supply main\nsetup\n  let base = main.voltage\nteardown\n  let own = main.voltage\n  main.set voltage=$"
+        ),
+        [reference("$base"), reference("$own")]
+    );
+    assert_eq!(
+        names(
+            "uses supply main\ntest T\n  repeat 2\n    let r = main.voltage\n    main.set voltage=$"
+        ),
+        [reference("$r")]
+    );
+    assert_eq!(
+        names(
+            "uses supply main\ntest T\n  let bb = main.voltage\n  let ab = main.voltage\n  main.set voltage=$b"
+        ),
+        [reference("$bb")]
+    );
+}
+
+/// Contract 27 row b: the keywords of a line head follow the place its indentation gives
+/// (`hbs_script.md` 4.2, 19.1): under a command only `within`, under a `for each` its `in` line
+/// too, inside a `step` no second `step`, and nothing where the indentation gives no place.
+#[test]
+fn the_keywords_of_a_line_head_follow_its_place() {
+    let keywords = |text: &str| -> Vec<String> {
+        completion_at_end(text, false)
+            .candidates
+            .iter()
+            .filter(|candidate| candidate.kind == CandidateKind::Keyword)
+            .map(|candidate| candidate.label.clone())
+            .collect()
+    };
+    assert_eq!(
+        keywords("uses supply main\ntest T\n  main.on\n    "),
+        ["within"]
+    );
+    assert!(
+        keywords("uses supply main\ntest T\n  for each v in 1 V\n    ").contains(&"in".to_owned())
+    );
+    assert!(
+        !keywords("uses supply main\ntest T\n  step S\n    main.on\n    ")
+            .contains(&"step".to_owned())
+    );
+    assert!(
+        keywords("uses supply main\ntest T\n  step S\n    main.on\n  ")
+            .contains(&"step".to_owned())
+    );
+    // Three spaces in a file of two-space indentation, and a tab.
+    assert_eq!(
+        completion_at_end("uses supply main\ntest T\n  main.on\n   ", false).candidates,
+        []
+    );
+    assert_eq!(
+        completion_at_end("uses supply main\ntest T\n\t", false).candidates,
+        []
+    );
 }

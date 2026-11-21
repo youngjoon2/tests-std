@@ -1,0 +1,214 @@
+//! The engine keywords as catalogue entries (contract 27 row b, package S2-CGb3; S2-C plan
+//! annex B OD-D-39 (a), S2-C decisions 23 item 14 and 37): one Korean title and one line of
+//! help for each of the 29 line-head keywords of `hbs_script` (design 6.2), keyed by the
+//! keyword.
+//!
+//! The words are written from what design 6.2, 6.4, 6.6, 6.7 and 6.8 say each keyword does;
+//! no meaning is made up. The table is written again in `hbs_catalog.md` 25, and a test
+//! compares the two. Keywords take no parameters here: their grammar is contract 22's.
+
+use hbs_script::Keyword;
+
+/// One engine keyword with its title and its help (design 5: a command of the kind keyword).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeywordEntry {
+    pub keyword: Keyword,
+    /// A short Korean name of what the keyword does.
+    pub title: &'static str,
+    /// One line of Korean help.
+    pub help: &'static str,
+}
+
+/// The 29 line-head keywords in the order of design 6.2 (the order of `hbs_script::Keyword`),
+/// each once.
+pub const KEYWORD_ENTRIES: [KeywordEntry; 29] = [
+    entry(
+        Keyword::Hbt,
+        "형식 판",
+        "파일의 첫 줄에 HBT 형식의 판을 적는다. 없으면 1이다",
+    ),
+    entry(
+        Keyword::Uses,
+        "역할 선언",
+        "이 파일이 쓰는 역할의 타입과 이름을 적는다",
+    ),
+    entry(
+        Keyword::Import,
+        "그룹 들여오기",
+        "다른 파일의 그룹만 들여온다. 테스트는 들여오지 않는다",
+    ),
+    entry(
+        Keyword::Group,
+        "그룹",
+        "인자를 받는 줄 묶음을 정의한다. call로 부르면 그 자리에 펼친다",
+    ),
+    entry(
+        Keyword::Param,
+        "그룹 인자",
+        "그룹이 받는 인자의 이름과 타입을 적는다",
+    ),
+    entry(
+        Keyword::Test,
+        "테스트",
+        "테스트 하나를 시작한다. 뒤는 줄 끝까지 그대로 제목이다",
+    ),
+    entry(
+        Keyword::About,
+        "설명",
+        "뒤는 줄 끝까지 그대로 설명이다. 여러 줄로 반복해 쓸 수 있다",
+    ),
+    entry(
+        Keyword::Id,
+        "테스트 id",
+        "제목을 바꿔도 이력을 잇는 테스트의 이름이다",
+    ),
+    entry(
+        Keyword::Tags,
+        "태그",
+        "실행 선택과 탐색기 거르기에 쓰는 이름들이다",
+    ),
+    entry(
+        Keyword::Duts,
+        "해당 DUT 프로필",
+        "이 테스트가 해당하는 DUT 프로필의 목록이다. 실행의 프로필이 목록에 없으면 건너뛴다",
+    ),
+    entry(
+        Keyword::Needs,
+        "필요한 기능",
+        "이 테스트에 필요한 기능 표지다. 없으면 건너뛴다",
+    ),
+    entry(
+        Keyword::On,
+        "실패 뒤",
+        "on fail stop이나 on fail continue로 실패 뒤에 다음 step을 돌지 정한다",
+    ),
+    entry(
+        Keyword::Watch,
+        "감시",
+        "setup 뒤부터 teardown 전까지 배경에서 조건을 본다",
+    ),
+    entry(
+        Keyword::Setup,
+        "준비",
+        "준비 줄들이다. 여기서 실패하면 오류(준비 실패)다",
+    ),
+    entry(
+        Keyword::Teardown,
+        "정리",
+        "정리 줄들이다. 앞이 실패해도 돈다",
+    ),
+    entry(
+        Keyword::Step,
+        "단계",
+        "본문의 줄을 묶는다. step 안에 step은 쓰지 않는다",
+    ),
+    entry(Keyword::Within, "창", "붙은 줄에서 세는 판정 구간을 연다"),
+    entry(
+        Keyword::Expect,
+        "기대",
+        "조건을 판정한다. 창 안에서는 구간 안에 한 번이라도 참이어야 한다",
+    ),
+    entry(
+        Keyword::Always,
+        "늘 참",
+        "창의 구간 내내 조건이 참이어야 한다",
+    ),
+    entry(
+        Keyword::Never,
+        "한 번도 아님",
+        "창의 구간에서 조건이 한 번도 참이 아니어야 한다",
+    ),
+    entry(
+        Keyword::Wait,
+        "기다림",
+        "정한 시간 이상 기다린다. wait until은 조건이 참이 될 때까지 읽는다",
+    ),
+    entry(Keyword::Let, "값 이름", "읽은 값에 이름을 붙이고 기록한다"),
+    entry(
+        Keyword::Call,
+        "부르기",
+        "그룹을 그 자리에 펼친다. 코드 명령이면 실행한다",
+    ),
+    entry(
+        Keyword::Start,
+        "자원 시작",
+        "자원을 잡고 as 뒤의 핸들 이름을 붙인다",
+    ),
+    entry(Keyword::Stop, "자원 놓기", "start로 잡은 자원을 놓는다"),
+    entry(
+        Keyword::Attach,
+        "산출물 붙이기",
+        "핸들의 산출물을 결과에 붙인다",
+    ),
+    entry(Keyword::Repeat, "반복", "본문을 정한 횟수만큼 반복한다"),
+    entry(
+        Keyword::For,
+        "값마다 반복",
+        "for each로 나열한 값마다 본문을 반복한다",
+    ),
+    entry(Keyword::In, "값 줄", "for each의 값을 나눠 쓰는 줄이다"),
+];
+
+const fn entry(keyword: Keyword, title: &'static str, help: &'static str) -> KeywordEntry {
+    KeywordEntry {
+        keyword,
+        title,
+        help,
+    }
+}
+
+/// The entry of `keyword` in [`KEYWORD_ENTRIES`].
+pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry {
+    &KEYWORD_ENTRIES[index(keyword)]
+}
+
+/// The place of `keyword` in [`KEYWORD_ENTRIES`]: the order of design 6.2. Every keyword has
+/// one (the `match` has no other arm), so the lookup cannot miss.
+const fn index(keyword: Keyword) -> usize {
+    match keyword {
+        Keyword::Hbt => 0,
+        Keyword::Uses => 1,
+        Keyword::Import => 2,
+        Keyword::Group => 3,
+        Keyword::Param => 4,
+        Keyword::Test => 5,
+        Keyword::About => 6,
+        Keyword::Id => 7,
+        Keyword::Tags => 8,
+        Keyword::Duts => 9,
+        Keyword::Needs => 10,
+        Keyword::On => 11,
+        Keyword::Watch => 12,
+        Keyword::Setup => 13,
+        Keyword::Teardown => 14,
+        Keyword::Step => 15,
+        Keyword::Within => 16,
+        Keyword::Expect => 17,
+        Keyword::Always => 18,
+        Keyword::Never => 19,
+        Keyword::Wait => 20,
+        Keyword::Let => 21,
+        Keyword::Call => 22,
+        Keyword::Start => 23,
+        Keyword::Stop => 24,
+        Keyword::Attach => 25,
+        Keyword::Repeat => 26,
+        Keyword::For => 27,
+        Keyword::In => 28,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KEYWORD_ENTRIES, index, keyword_entry};
+
+    /// Every entry stands at the place of its keyword, so `keyword_entry` gives each keyword
+    /// its own row.
+    #[test]
+    fn every_entry_is_at_the_place_of_its_keyword() {
+        for (at, entry) in KEYWORD_ENTRIES.iter().enumerate() {
+            assert_eq!(index(entry.keyword), at, "{}", entry.keyword.as_str());
+            assert_eq!(keyword_entry(entry.keyword), entry);
+        }
+    }
+}

@@ -179,8 +179,9 @@ fn close_imports_reads_the_import_of_the_root_with_the_reader() {
 
 #[test]
 fn complete_answers_with_candidates_not_a_stub() {
-    // The caret at the head of the first line of `suite.hbt`, without a profile: the roles of
-    // the `uses` lines, in line order.
+    // The caret at the head of the first line of `suite.hbt`, without a profile: the keywords
+    // of the file's depth, in the order of design 6.2 (contract 27 row b, section 8). A
+    // command line does not stand there, so no role is offered.
     let document = document_suite();
     let script = script_suite();
     let file = digest_suite();
@@ -206,10 +207,13 @@ fn complete_answers_with_candidates_not_a_stub() {
     assert_eq!(
         labels,
         [
-            ("main", CandidateKind::Role),
-            ("ign", CandidateKind::Role),
-            ("uart", CandidateKind::Role),
-            ("bus", CandidateKind::Role)
+            ("hbt", CandidateKind::Keyword),
+            ("uses", CandidateKind::Keyword),
+            ("import", CandidateKind::Keyword),
+            ("group", CandidateKind::Keyword),
+            ("test", CandidateKind::Keyword),
+            ("setup", CandidateKind::Keyword),
+            ("teardown", CandidateKind::Keyword)
         ]
     );
 }

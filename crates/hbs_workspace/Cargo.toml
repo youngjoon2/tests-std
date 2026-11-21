@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-fixtures = ["hbs_text/fixtures"]
+fixtures = ["hbs_text/fixtures", "hbs_schema/fixtures", "hbs_script/fixtures"]
 
 [dependencies]
 gpui.workspace = true
@@ -19,6 +19,12 @@ hbs_schema.workspace = true
 # saved bytes of each test file with (plan 4.3 item 12). No `windows`: the known-folder call is
 # not this crate's (OD-43 (a)).
 hbs_script.workspace = true
+# Contract 27 row b (S2-CG plan 9): the registry snapshot, the pack states and the group
+# commands (hbs_catalog), the project file's decoder (hbs_bench), and the binding and
+# completion of contract 25 (hbs_plan). hbs_schema came with row a (27.13 item 1).
+hbs_catalog.workspace = true
+hbs_bench.workspace = true
+hbs_plan.workspace = true
 # The UI state file (S2-CG plan 4.3 item 35): typed structs decoded with `deny_unknown_fields`,
 # which needs the derive macros.
 serde = { workspace = true, features = ["derive"] }
@@ -27,6 +33,15 @@ serde_json.workspace = true
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 hbs_text = { workspace = true, features = ["fixtures"] }
+# Contract 27 row b: the tests of the registry supply and the analysis name the N lane's
+# folders (hbs_files::fixtures::product_place, example_project, demo_project), the hand-made
+# registries and profiles, and the completion table of contract 25.
+hbs_schema = { workspace = true, features = ["fixtures"] }
+hbs_script = { workspace = true, features = ["fixtures"] }
+hbs_catalog = { workspace = true, features = ["fixtures"] }
+hbs_bench = { workspace = true, features = ["fixtures"] }
+hbs_plan = { workspace = true, features = ["fixtures"] }
+hbs_files = { workspace = true, features = ["fixtures"] }
 hbs_testkit.workspace = true
 
 [lints]

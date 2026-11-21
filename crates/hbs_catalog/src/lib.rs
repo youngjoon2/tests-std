@@ -14,6 +14,10 @@
 //! loader found ([`RegistryParts`]), with the packs ([`PackEntry`]), the type pins, one shape of
 //! command definition ([`CommandDef`], with the groups of [`group_command`]) and the problems
 //! as content; [`RegistrySnapshot`] is the value handed around with its [`Generation`].
+//!
+//! Contract 27 row b adds the engine keywords as catalogue entries: the command kind
+//! [`CommandKind::Keyword`] and the constant table [`KEYWORD_ENTRIES`] of a Korean title and
+//! one line of help per line-head keyword of `hbs_script`.
 
 mod build;
 mod command;
@@ -22,6 +26,7 @@ mod decode;
 mod findings;
 mod forms;
 mod group;
+mod keyword;
 mod kind;
 mod members;
 mod model;
@@ -41,6 +46,7 @@ pub use command::{
     MAX_CALL_DEPTH, Output, group_command, member_commands,
 };
 pub use decode::decode_type;
+pub use keyword::{KEYWORD_ENTRIES, KeywordEntry, keyword_entry};
 pub use kind::CatalogKind;
 pub use model::{
     Derived, DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl,

@@ -1,11 +1,11 @@
 # 접점 45와 27: 작업공간 서비스 (`hbs_workspace`)
 
-계약 45(문서 부분)와 계약 27(작업공간 서비스 전체)의 설명 문서다. 1절부터 10절까지가 계약 45이고, 계약 27은 끝의 "계약 27 행 a 추가" 절부터다. 구현, fixture, 시험은 `crates/hbs_workspace/`에 있다.
+계약 45(문서 부분)와 계약 27(작업공간 서비스 전체)의 설명 문서다. 1절부터 10절까지가 계약 45이고, 계약 27은 끝의 "계약 27 행 a 추가" 절부터다(행 a2는 27.14절부터, 행 b는 27.28절부터). 구현, fixture, 시험은 `crates/hbs_workspace/`에 있다.
 
-- 크레이트: `hbs_workspace`. 모델 계층이다: gpui를 쓰되 그리지 않는다. 일반 의존은 `gpui`(`gpui_platform` 없이), `hbs_text`, 그리고 계약 27 행 a부터 `hbs_files`, `hbs_schema`, `serde`(기능 `derive`), `serde_json`(27.1), 행 a2부터 `hbs_script`다(27.14). 시험에서만 `gpui`의 `test-support`, `hbs_text`의 `fixtures`, `hbs_testkit`을 쓴다. 새 외부 크레이트는 없다. `windows` 크레이트는 쓰지 않는다(아는 폴더의 호출은 `hbs_files`의 것이다, S2-CG 계획 OD-43).
+- 크레이트: `hbs_workspace`. 모델 계층이다: gpui를 쓰되 그리지 않는다. 일반 의존은 `gpui`(`gpui_platform` 없이), `hbs_text`, 그리고 계약 27 행 a부터 `hbs_files`, `hbs_schema`, `serde`(기능 `derive`), `serde_json`(27.1), 행 a2부터 `hbs_script`(27.14), 행 b부터 `hbs_catalog`, `hbs_bench`, `hbs_plan`이다(27.28). 시험에서만 `gpui`의 `test-support`, `hbs_text`의 `fixtures`, `hbs_testkit`, 그리고 행 b부터 순수 크레이트와 `hbs_files`의 `fixtures`를 쓴다. 새 외부 크레이트는 없다. `windows` 크레이트는 쓰지 않는다(아는 폴더의 호출은 `hbs_files`의 것이다, S2-CG 계획 OD-43).
 - 하는 일: 문서 파일을 열고, `hbs_text::TextBuffer`로 고치고 되돌리고 다시 하고, 저장하고, 닫는다. 문서마다 불변 스냅샷을 주고 바뀐 것을 사건으로 알린다. 파일은 `std::fs`로 gpui의 배경 실행기에서 읽고 쓰고, 결과는 전경에서 적용한다. 계약 27이 더하는 것: 새 문서, 덮어쓰기, 다시 읽기, 연 폴더와 그 훑기, 작업공간 상태(DUT 프로필, 벤치, 대상), 공유 선택과 이동, 설정, 시작 사이에 남기는 UI 상태, 그리고 뒤의 행에서 레지스트리 공급과 분석.
 - 하지 않는 일: 언어를 해석하지 않는다(해석은 순수 크레이트가 하고 이 크레이트는 배경 실행기에서 부른다, 계약 27 행 b). 묻지 않는다(닫기 확인은 셸과 등록한 쪽의 일이다). 파일을 지켜보지 않고 스스로 다시 읽지 않는다. `hbs_ui`와 `hbs_shell`에 의존하지 않는다.
-- 상태: 계약 45는 꾸러미 S1-G3이 본문을 채웠고 main에 병합되었다. 2절의 표면은 모두 동작한다. 구현의 자리와 시험은 9절에 있다. 계약 27은 세 행으로 들어온다(꾸러미 S2-CGb1 = 행 a, S2-CGb2 = 행 a2, S2-CGb3 = 행 b). 행 a의 표면은 27.2절에, 행 a2의 것은 27.15절에 있다. 행 a의 본문은 꾸러미 S2-G3이 썼고(27.11절), 행 a2의 본문은 꾸러미 S2-G3b가 썼다(27.25절). S2-G3b는 계약 변경으로 앱 자리, 앱 폴더 만들기, 설정 쓰기의 둘째 원인을 더했다(27.27절). 이 크레이트의 소스에는 단계 표지(`NotInThisStage`)가 없다. 행 b의 표면은 아직 없다.
+- 상태: 계약 45는 꾸러미 S1-G3이 본문을 채웠고 main에 병합되었다. 2절의 표면은 모두 동작한다. 구현의 자리와 시험은 9절에 있다. 계약 27은 세 행으로 들어온다(꾸러미 S2-CGb1 = 행 a, S2-CGb2 = 행 a2, S2-CGb3 = 행 b). 행 a의 표면은 27.2절에, 행 a2의 것은 27.15절에 있다. 행 a의 본문은 꾸러미 S2-G3이 썼고(27.11절), 행 a2의 본문은 꾸러미 S2-G3b가 썼다(27.25절). S2-G3b는 계약 변경으로 앱 자리, 앱 폴더 만들기, 설정 쓰기의 둘째 원인을 더했다(27.27절). 행 b의 표면은 27.29절에 있고, 그 두 서비스(레지스트리 공급, 분석)는 단계 표지(`NotInThisStage`)다: 꾸러미 S2-G8과 S2-G11이 본문을 쓴다(27.37절).
 
 ## 1. 근거
 
@@ -260,7 +260,7 @@ impl Documents {
 
 | 없는 것 | 어디서 오나 | 계약 27에서(S2-CG 계획 13절) |
 |---|---|---|
-| 파생한 스크립트, 계획, 검사. 레지스트리 공급 | 계약 27(작업공간 서비스 전체, 이 문서를 넓힌다) | 행 b와 그 물결 꾸러미 S2-G8, S2-G11 |
+| 파생한 스크립트, 계획, 검사. 레지스트리 공급 | 계약 27(작업공간 서비스 전체, 이 문서를 넓힌다) | 행 b: `Registries`, `Analysis`(27.29~27.34). 본문은 물결 꾸러미 S2-G8, S2-G11 |
 | 선택과 "위치로 이동" | 계약 27 | 행 a: `Navigator`(27.6) |
 | 작업공간 상태(DUT 프로필, 벤치, 대상)와 설정 | 계약 27 | 행 a: `WorkspaceContext`(27.5), 설정 읽기(27.7). 설정 쓰기는 행 a2(27.20) |
 | 프로젝트 폴더 훑기 | 계약 27 | 행 a: `Project`(27.4). 파일 종류와 테스트 색인은 행 a2(27.16) |
@@ -307,6 +307,7 @@ impl Documents {
 | `documents` | 서비스의 동작 시험(9절): `cases`, `open`, `edit`, `save`, `close` | S1-G3이 썼다. 계약 27 행 a가 `save`의 두 곳을 넓힌 오류에 맞췄다(27.1) |
 | `documents2`, `project`, `settings`, `ui_state`, `navigate` | 계약 27 1부의 동작 시험(27.10의 사례 목록) | S2-G3이 썼다(27.11) |
 | `index`, `settings_write`, `lines`, `places` | 계약 27 1b부의 동작 시험(27.24와 27.27의 사례 목록). 행 a2의 `surface/contract27a2/`, `fixture/contract27a2.rs`는 위의 `surface`, `fixture` 줄과 같다 | S2-G3b가 썼다(27.25, 27.27) |
+| `registry`, `analysis`, `derived` | 계약 27 2부와 3부의 동작 시험(27.36의 사례 목록). 행 b의 `surface/contract27b/`, `fixture/contract27b.rs`는 위의 `surface`, `fixture` 줄과 같다 | 행 b: 단계 표지의 시험과 빈 모듈. S2-G8(`registry`, `analysis`), S2-G11(`derived`) |
 
 저장을 실패시키는 두 도우미. 시험은 오류의 `SaveStep`을 확인한다.
 
@@ -1158,3 +1159,335 @@ impl Settings { pub fn write_failure(&self, key: SettingKey) -> Option<&Settings
 12. 테스트 파일이 아닌 항목이 저장되어도 색인은 바뀌지 않고 새 스냅샷이 없다. 저장된 테스트 파일이 이미 `NotIndexed`이면 그 스냅샷을 다시 놓지 않는다.
 
 **시험하지 않은 것.** 다시 읽기의 버퍼 거절(27.19의 4), `leftover: Some`(27.3의 5), `FolderError::NoCall`이 실제로 나오는 시스템(이 PC는 Windows다. 옮김은 `folders.rs`의 단위 시험이 본다), 읽기 9(창 없는 시험이 걷기와 저장의 차례를 맞출 수 없다).
+
+## 계약 27 행 b 추가: 레지스트리 공급, 분석, 빠른 수정, 완성
+
+이 절은 행 b(꾸러미 S2-CGb3)의 몫이다. N 차선 계약의 3부(계약 25: 결합, 완성, 검사)와 2부(계약 23, 24, 26: 적재기, 복호기, 레지스트리)와 행 a2의 본문(꾸러미 S2-G3b) 위에 선다. 원문 뷰의 2부(꾸러미 S2-G9), 조립의 2부(S2-G10)가 기대는 표면이다. 본문은 꾸러미 S2-G8(작업공간 2부: 레지스트리 공급, 분석의 텍스트 층, 키와 일정, 빠른 수정, 완성)과 S2-G11(작업공간 3부: 레지스트리 층과 벤치 층, 파생 계획, 문서 옆의 파일, 팩의 표시)이 쓴다(27.37).
+
+- **근거.** 꾸러미 S2-CG의 계획(0절의 G-1~G-16, 2.2절, 2.3절, 3.1절의 B-1, B-3, B-4, B-5, 4.2~4.7절, 8절, 9절, 10.1~10.2절, 11절의 OD-3, OD-32, OD-34, OD-35, OD-39, OD-41, OD-45)과 결정(2026-11-21: 1절, 2절, 9절, 21절의 8), 부록 `part-g.md`의 G3절, 꾸러미 S2-C의 결정 23절의 12와 14, 28~32절, 35절의 4, 37절, `hbs_catalog.md` 23절과 25절, `hbs_files.md` 16절, 18절, 19절, 24절, 29절, `hbs_plan.md` 2절, 4.10절, 7절, 8절, `hbs_script.md` 16.1절, 19절, 24절, 26절, 설계 4장, 5장, 6.2절, 6.6절, 6.9절, 6.10절, `ux.md` 3절. 이 절에서 "계획"과 "결정"은 27절의 머리와 같다.
+- **상태.** 행 b가 표면, 값 타입, 상수, `freshness`, fixture, 시험 틀, 문서를 썼다. 두 서비스(`Registries`, `Analysis`)는 단계 표지(계획 G-1)다: `Registries::state`는 `RegistryState::NotInThisStage`, `Analysis::snapshot`과 `now`는 `None`, `complete`는 `Err(AnalysisError::NotInThisStage)`이고 사건이 없다(27.37).
+- **행 b가 함께 닫은 것**(지시의 1~5). (1) 엔진 키워드의 정의: `hbs_catalog`의 `CommandKind::Keyword`와 상수 표 `KEYWORD_ENTRIES`(`hbs_catalog.md` 25절). (2) 완성의 차례: 줄 머리 키워드와 `$name`의 자리와 차례(`hbs_plan.md` 8절, 15절의 96~100, `completion_cases()`의 여섯 경우). (3) `PackState::ProductUnverified`의 낱말 `제품 자리(미검증)`(`ux.md` 3절의 팩 관리자 줄과 10절의 닫은 칸). (4) 이름 무늬 없는 TOML 파일은 `FileKind::Other`이고 분석이 하는 일이 없다(27.32의 4). `kind_of`는 바꾸지 않았다. (5) 넘어온 N 차선의 표면: `group_command`의 문서 인자와 두 갈래(27.33의 3), `PlanInput::pack_groups`(27.30의 9), 프로젝트 팩 자리는 그 폴더가 있을 때만(27.30의 2), 링크를 따라가지 않는 발견과 `TooMany`인 자리(27.30의 5).
+- **앞 절에서 고친 문장.** 머리의 크레이트와 상태, 6절의 표 첫 줄, 8.1절의 표.
+
+### 27.28 구현과 시험
+
+| 무엇 | 소스(`crates/hbs_workspace/src/`) | 시험(`tests/hbs_workspace.rs`의 모듈) |
+|---|---|---|
+| 레지스트리 공급: 팩 자리, 프로젝트 파일, 발행한 레지스트리, 팩 그룹의 파일, 서비스 | `registry.rs` | `surface/contract27b`, `registry` |
+| 분석: 키, 층, 이유, 신선도, 토큰, 개요, 발견과 수정, 문서 옆의 파일, 팩의 표시, 서비스 | `analysis.rs` | `surface/contract27b`, `analysis`, `derived` |
+| 완성의 목록 | `completion.rs` | `surface/contract27b`, `analysis` |
+| `hbs_files`, `hbs_plan`의 값을 넘겨줌 | `lib.rs` | `surface/contract27b` |
+| fixture | `fixtures/analysis.rs` | `fixture/contract27b.rs` |
+| 시험 틀 | | `support`(27.36) |
+
+- **매니페스트.** `crates/hbs_workspace/Cargo.toml`의 일반 의존에 `hbs_catalog`, `hbs_bench`, `hbs_plan`을 더했다(계획 9절의 행 b 줄. `hbs_schema`는 행 a가 앞당겼다, 27.13의 1). 기능 `fixtures`는 fixture가 값을 짓는 순수 크레이트 `hbs_text`, `hbs_schema`, `hbs_script`의 `fixtures`를 켠다. 시험에서만 `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_files`의 `fixtures`를 쓴다(S2-G8과 S2-G11의 시험이 이름 부르는 N 차선의 fixture: `product_place()`, `example_project()`, `demo_project()`, `std_registry()`, `registry_demo()`, `dut_ecu_a()`, `completion_cases()`). `Cargo.lock`은 `hbs_workspace` 항목의 의존 셋만 바뀌었다(`cargo update` 없이).
+- **바뀐 기존 시험.** `hbs_workspace`에는 없다. 행 a, S2-G3, 행 a2, S2-G3b의 시험은 고치지 않은 채 통과한다. 고친 것은 `tests/hbs_workspace.rs`(모듈 `registry`, `analysis`, `derived`와 머리 주석), `tests/surface/mod.rs`, `tests/fixture/mod.rs`(모듈 하나씩)와 `tests/support/`(더한 것, 27.36)다. 다른 크레이트에서 바뀐 시험은 `hbs_plan`의 둘이다(27.38의 "다른 크레이트에서 고친 것" 2).
+
+### 27.29 표면
+
+값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Generation`, `PackState`, `RegistrySnapshot`, `CommandId`는 `hbs_catalog`의 것, `Diagnostic`, `Digest`, `Name`, `TypeName`은 `hbs_schema`의 것, `Script`, `FixRefusal`, `hbs_script::TokenClass`, `hbs_script::OutlineKind`는 `hbs_script`의 것(뒤의 둘은 이 크레이트의 같은 이름의 감싸개 `TokenClass`, `OutlineKind`와 다르다), `Plan`은 `hbs_plan`의 것, `ByteRange`, `LineId`, `Patch`, `Revision`, `TextDocument`는 `hbs_text`의 것이다. 뷰는 `hbs_files`에 의존할 수 없으므로(`layers.json`) 그 값은 넘겨준다. 원문 뷰의 일반 의존에는 `hbs_plan`이 없으므로(`hbs_view_source.md` 1절) 후보의 종류와 완성의 한도도 넘겨준다.
+
+```rust
+// 넘겨준 값
+pub use hbs_files::{ChainError, FindProjectError, InputError, TomlError, excerpt};   // Excerpt, FileKind는 27.15
+pub use hbs_plan::{CandidateKind, COMPLETION_ITEMS_MAX};                             // + Copy. 한도는 200
+
+// 레지스트리 공급(27.30)
+#[non_exhaustive] pub struct PackPlaceInputs { pub product: Arc<Path> }
+impl PackPlaceInputs { pub fn new(product: Arc<Path>) -> PackPlaceInputs; }
+pub struct FileFindings { pub path: Arc<Path>, pub diagnostics: Arc<[Diagnostic]>, pub text: Arc<str> }
+#[non_exhaustive] pub enum ProjectFileProblem { Unreadable(IoFailure), NotToml(TomlError), Decode(FileFindings) }
+#[non_exhaustive] pub enum ProjectFileState { NoFolder, NotFound, SearchFailed(FindProjectError), Read(FileFindings),
+    Problem { path: Arc<Path>, problem: ProjectFileProblem } }
+pub struct PackGroupFile { pub id: CommandId, pub file: Arc<str>, pub document: Arc<TextDocument>, pub script: Arc<Script>, pub digest: Digest }
+pub struct RegistryReady { /* 비공개 */ }
+impl RegistryReady {
+    pub fn new(snapshot: RegistrySnapshot, project_file: ProjectFileState, pack_groups: Arc<[PackGroupFile]>) -> RegistryReady;
+    pub fn snapshot(&self) -> &RegistrySnapshot;  pub fn project_file(&self) -> &ProjectFileState;
+    pub fn pack_groups(&self) -> &Arc<[PackGroupFile]>;
+}
+#[non_exhaustive] pub enum RegistryState { Loading { previous: Option<RegistryReady> }, Ready(RegistryReady), NotInThisStage }   // + Send, Sync
+pub enum RegistryEvent { Changed(Arc<RegistryState>) }
+pub struct Registries { /* 비공개 */ }                                // impl EventEmitter<RegistryEvent>
+impl Registries {
+    pub fn new(places: PackPlaceInputs, project: Entity<Project>, documents: Entity<Documents>, cx: &mut Context<Self>) -> Self;
+    pub fn state(&self) -> Arc<RegistryState>;  pub fn reload(&mut self, cx: &mut Context<Self>);
+}
+
+// 분석(27.31, 27.32)
+pub const ANALYSES_RUNNING_MAX: usize = 2;                            // [출발점]
+pub struct AnalysisKey { pub document: DocumentId, pub revision: Revision, pub registry: Option<Generation>,
+    pub inputs: u64, pub context: u64 }                               // + Copy, Hash
+pub struct Now { pub revision: Revision, pub registry: Option<Generation>, pub inputs: u64, pub context: u64 }   // + Copy, Hash
+pub enum CheckLayer { Text, Registry, Bench }                         // + Copy, Hash
+impl CheckLayer { pub const fn index(self) -> usize; }
+pub const CHECK_LAYERS: [CheckLayer; 3];                              // Text, Registry, Bench
+#[non_exhaustive] pub enum ProfileProblem { Chain(ChainError), Findings(Arc<[FileFindings]>) }
+#[non_exhaustive] pub enum LayerReason { NotThisKind, NotToml, RegistryLoading, ProjectFile, NoDutProfile,
+    DutProfileNotLoaded(ProfileProblem), ProfileNotLoaded { name: Name, problem: ProfileProblem }, NotInThisStage }
+pub enum LayerState { Done, Unavailable(LayerReason) }
+pub enum Freshness { Current, Stale }                                 // + Copy, Hash. 현재 / 낡음
+pub fn freshness(of: &AnalysisKey, now: &Now) -> [Freshness; 3];      // 진짜
+pub enum TomlTokenClass { TableKey, Key, Text, Integer, Bool, Other } // + Copy, Hash
+pub enum TokenClass { Script(hbs_script::TokenClass), Toml(TomlTokenClass) }   // + Copy
+pub struct SourceToken { pub range: ByteRange, pub class: TokenClass }          // + Copy
+pub enum OutlineKind { Script(hbs_script::OutlineKind), Table }       // + Copy
+pub struct OutlineEntry { pub kind: OutlineKind, pub title: Option<Arc<str>>, pub line: LineId, pub range: ByteRange,
+    pub depth: u32, pub test: Option<TestKey> }
+pub enum FixState { Fix(Arc<[Patch]>), NoFix, Refused(FixRefusal), NoFixFunction }
+pub struct Finding { pub diagnostic: Diagnostic, pub layer: CheckLayer, pub fix: FixState }
+pub struct AnalysisInput { pub path: Arc<Path>, pub digest: Digest }
+pub struct PackNote { pub pack: TypeName, pub state: PackState }
+pub struct DocumentAnalysis { pub key: AnalysisKey, pub kind: FileKind, pub script: Option<Arc<Script>>,
+    pub not_toml: Option<TomlError>, pub tokens: Arc<[SourceToken]>, pub outline: Arc<[OutlineEntry]>,
+    pub indent_unit: Option<usize>, pub findings: Arc<[Finding]>, pub layers: [LayerState; 3],
+    pub inputs: Arc<[AnalysisInput]>, pub pack_notes: Arc<[PackNote]>, pub plan: Option<Arc<Plan>> }   // + Send, Sync
+#[non_exhaustive] pub enum AnalysisError { UnknownDocument, StaleBase { base: Revision, current: Revision },
+    Unavailable(LayerReason), NotInThisStage }
+pub enum AnalysisEvent { Updated { id: DocumentId, analysis: Arc<DocumentAnalysis> }, Stale { id: DocumentId },
+    UnsavedInputs { id: DocumentId, paths: Arc<[Arc<Path>]> }, Completions(Arc<CompletionList>) }
+pub struct Analysis { /* 비공개 */ }                                  // impl EventEmitter<AnalysisEvent>
+impl Analysis {
+    pub fn new(documents: Entity<Documents>, project: Entity<Project>, registries: Entity<Registries>,
+        context: Entity<WorkspaceContext>, cx: &mut Context<Self>) -> Self;
+    pub fn snapshot(&self, id: DocumentId) -> Option<Arc<DocumentAnalysis>>;
+    pub fn now(&self, id: DocumentId) -> Option<Now>;
+    pub fn unsaved_inputs(&self, id: DocumentId) -> Arc<[Arc<Path>]>;
+    pub fn complete(&mut self, id: DocumentId, base: Revision, offset: usize, cx: &mut Context<Self>) -> Result<CompletionRequest, AnalysisError>;
+}
+
+// 완성(27.33)
+pub struct CompletionRequest(/* 비공개 */);                           // + Copy, Hash. 공개 생성자 없음
+pub enum ItemPack { NoPack, Pack(PackNote), NotNamed }
+pub struct CompletionItem { pub label: Arc<str>, pub kind: CandidateKind, pub help: Option<Arc<str>>, pub pack: ItemPack,
+    pub patches: Arc<[Patch]> }
+pub struct CompletionList { pub request: CompletionRequest, pub document: DocumentId, pub revision: Revision,
+    pub registry: Option<Generation>, pub offset: usize, pub items: Arc<[CompletionItem]>, pub left_out: usize }   // + Send, Sync
+```
+
+| 타입 | 뜻 | 불변식 |
+|---|---|---|
+| `PackPlaceInputs` | 폴더 없이도 아는 팩 자리 | 2단계에는 제품 자리 하나다. 사용자 자리는 읽지 않는다(OD-62 (a)) |
+| `FileFindings` | 한 파일에 대한 복호기의 지적과 그 파일의 글 | 지적의 범위는 `text`의 범위다. 발췌는 `excerpt(text.as_bytes(), range)`다 |
+| `ProjectFileState` | 연 폴더의 프로젝트 파일에 대해 찾은 것 | 27.30의 3 |
+| `PackGroupFile` | 고른 팩의 그룹 명령 하나의 명령 파일, 해석한 것 | 레지스트리에 그 id의 그룹 명령이 있다 |
+| `RegistryReady` | 발행한 레지스트리 하나 | 세대는 이 서비스 안에서만 견준다 |
+| `AnalysisKey` | 발행한 분석 하나가 무엇으로 지어졌나 | 네 수(판, 레지스트리, 입력, 문맥)를 서로 견주지 않는다(27.9) |
+| `CheckLayer` | 설계 6.10절의 검사 층 셋 | `hbs_schema::Layer`와 다르다(계획 2.3절) |
+| `LayerState`, `LayerReason` | 층이 돌았나, 돌지 않았으면 왜 | `Unavailable`이면 그 층의 발견이 하나도 없다 |
+| `Freshness` | 파생 값이 지금 입력의 것인가 | `ux.md` 3절의 `현재` / `낡음` |
+| `SourceToken` | 언어의 토큰 하나 | 부류이고 색이 아니다(계획 2.3절). 문서 차례이고 겹치지 않는다 |
+| `OutlineEntry` | 개요의 항목 하나 | `range`가 오르는 차례다 |
+| `Finding` | 진단 하나와 그 층과 그 수정 | 수정의 패치는 `key.revision`의 범위다 |
+| `DocumentAnalysis` | 문서 하나의 판 하나의 분석 | 27.31, 27.32 |
+| `CompletionList` | 완성 요청 하나의 답 | 27.33 |
+
+- 오류와 값의 열거에는 `Display`가 없다(10절 1번). 사용자가 보는 글은 그것을 보이는 층(원문 뷰, 조립)이 갖는다.
+- 넓힐 수 있는 열거는 `#[non_exhaustive]`다(`ProjectFileProblem`, `ProjectFileState`, `RegistryState`, `ProfileProblem`, `LayerReason`, `AnalysisError`). 쓰는 쪽은 모르는 갈래를 FB-2의 꼴로 보인다. `PackPlaceInputs`도 `#[non_exhaustive]`이고 `new`로 짓는다: 3단계가 사용자 자리를 더해도 쓰는 쪽이 깨지지 않는다(계획 G-14). 사건의 열거(`RegistryEvent`, `AnalysisEvent`)와 값의 구조체는 넓히지 않는다: 쓰는 쪽(원문 뷰의 시험, S2-G9)이 손으로 분석을 짓는다(OD-45).
+- `DocumentAnalysis`, `CompletionList`, `RegistryState`는 `Send + Sync`다. 원문 뷰가 장식을 배경 실행기에서 짓는다(계획 2.2절의 5).
+
+### 27.30 레지스트리 공급 (`Registries`)
+
+[계획 4.3의 15~17, B-4] 이 크레이트는 팩이나 타입이 무엇인지에 대해 자기 규칙을 더하지 않는다. 발견, 읽기, 다이제스트, 적재는 `hbs_files::load_registry`, 고르기, 단위, 복호, 명령은 `hbs_catalog::Registry::build`다. 모두 배경 실행기에서 한다. 프로세스를 띄우지 않고 팩의 코드를 돌리지 않는다(PF-5).
+
+1. **뿌리와 프로젝트 폴더.** 연 폴더의 뿌리는 `Project`의 상태(`Scanning`, `Ready`, `Failed`)가 가진 뿌리다. `NoFolder`이면 프로젝트 파일은 `NoFolder`이고 프로젝트 자리가 없다. 뿌리가 있으면 `P = hbs_files::find_project(뿌리)`다: 뿌리이거나 그 조상이다(`hbs_files.md` 18절). `Ok(None)`은 `NotFound`, `Err(e)`는 `SearchFailed(e)`다.
+2. **자리.** 적재기의 `PackPlaces`는 제품 자리 `PackPlaceInputs::product`와, `P`가 있을 때 `hbs_files::project_pack_place(P)`(`<P>\.hbstudio\packs`)다. 프로젝트 자리는 **그 폴더가 있을 때만** 준다(꾸러미 S2-C 결정 32절의 2): 없는 폴더는 문제가 아니다. 없는 제품 자리는 레지스트리의 문제(`Place(Unreadable { .. })`)로 남는다. 사용자 자리는 주지 않는다: 레지스트리의 문제 `PlaceNotRead { User }` 하나가 그렇게 말한다(`hbs_catalog.md` 23.3절).
+3. **프로젝트 파일.** `<P>\hbstudio.toml`을 `std::fs`로 통째로 읽는다(크기의 한도는 계획과 계약 50이 정하지 않았다, 27.38의 묻는 것 3). 읽지 못하면 `Problem { path, problem: Unreadable(IoFailure) }`, TOML이 아니면 `NotToml(TomlError)`(`hbs_files::parse_toml`, 발췌가 든다), `hbs_bench::decode_project`의 값이 `None`이면(오류인 지적이 있다) `Decode(FileFindings)`다. 값이 있으면 `Read(FileFindings)`이고 그 지적은 오류가 아닌 것들이다(없으면 빈 목록). `SearchFailed`와 `Problem`이면 레지스트리는 프로젝트 없이(프로젝트 자리 없이, 고정 없이) 짓고, **그 폴더의 어느 문서도 그것에 결합하지 않는다**: 분석의 레지스트리 층과 벤치 층은 `Unavailable(ProjectFile)`이고 완성은 `Unavailable(ProjectFile)`이다(설계 4장, I6: 고정하지 않은 판에 결합하면 테스트가 찾은 것에 묶인다).
+4. **짓기.** `load_registry(&자리, 프로젝트, &[])`, 그다음 `Registry::build(조각, UnitTable::product())`다(B-4 (a)의 답: 제품 단위 표는 `hbs_schema::UnitTable::product()`이고 이 크레이트는 표를 베끼지 않는다). `states`는 비었다: 2단계에는 신뢰 기록이 없다(`hbs_machine_store`는 3단계). 그래서 제품 자리의 팩은 `ProductUnverified`, 프로젝트 자리의 팩은 `NotEnabled`이고 `Enabled`는 생기지 않는다(B-4 (b), `hbs_files.md` 29.1절의 4). 코드 없는 팩은 상태와 상관없이 선언을 내고, 코드 있는 팩은 아무것도 내지 않고 문제로만 보인다(결정 2절의 OD-35와 OD-39, ADR 0028).
+5. **발견의 한계.** 발견은 링크를 따라가지 않고, 팩 수의 한도를 넘은 자리(`TooMany`)는 팩을 하나도 주지 않는다(꾸러미 S2-C 결정 32절의 6, `hbs_files.md` 19절). 이 크레이트는 그 자리를 다시 훑지 않는다: 문제가 레지스트리에 있다.
+6. **스냅샷과 세대.** `RegistrySnapshot { generation, content, registry }`의 `content`는 `hbs_files::registry_content_digest`(고른 팩마다 `(id, version, digest)`와 `pins()`)다. `generation`은 이 서비스가 준다: 처음 발행하는 레지스트리가 1이고, 짓기가 끝났을 때 `content`가 발행한 것과 다르거나 `project_file`이 다르면(`==`) 하나 오른 새 `RegistryReady`를 발행한다. 둘 다 같으면 새 세대도 새 값도 없다(다시 훑기가 같은 팩을 찾으면 분석은 낡지 않는다). 세대는 이 서비스 안에서만 견준다.
+7. **상태와 사건.** 짓기가 시작하면 `Loading { previous }`(발행한 것이 있으면 그것)가 되고 `Changed`가 나온다. 끝나면 `Ready(발행한 것)`이 되고 `Changed`가 나온다. 한 번에 짓기 하나가 돌고, 도는 동안 온 요청은 끝난 뒤의 짓기 하나로 합쳐진다. 늦게 온 결과는 계획 G-10의 규칙(그 사이에 폴더가 바뀌었으면 놓지 않는다)을 따른다.
+8. **다시 짓는 때.** `new`(첫 짓기), `reload`, `Project`가 폴더를 열거나 닫거나 훑기를 끝냈을 때(`ProjectEvent::Changed`가 `NoFolder`, `Failed`, 또는 놓인 것과 다른 세대(`ProjectSnapshot::generation`)의 `Ready`를 실을 때. 색인과 저장 안 된 항목만 바뀐 같은 세대의 새 스냅샷(27.16의 9)으로는 다시 짓지 않는다), `Documents`가 `Saved`를 알린 문서가 `<P>\hbstudio.toml`이거나 팩 자리(제품 자리, 있으면 프로젝트 자리) 아래의 파일일 때다. 파일을 지켜보지 않는다(27.4의 14).
+9. **팩 그룹의 줄**(꾸러미 S2-C 결정 29절의 2). 계획은 레지스트리가 아니라 팩의 명령 파일에서 그룹의 줄을 펼친다(`PlanInput::pack_groups`). 그래서 서비스는 짓기 전에 조각의 `GroupFilePart`들을 남겨 두고, 레지스트리에 그 id의 그룹 명령(`CommandKind::Group`, 출처 `CommandOrigin::Pack`)이 있는 것만 `hbs_text::TextDocument::parse`와 `hbs_script::parse`로 배경에서 읽어 `PackGroupFile`로 낸다. 차례는 레지스트리의 명령 차례다. 레지스트리가 그 파일에서 명령을 만들지 않았으면(오류가 든 파일, 그룹 줄이 정확히 하나가 아닌 파일) 그 파일은 없다.
+
+### 27.31 분석: 일정, 키, 발행, 신선도 (`Analysis`)
+
+[계획 4.3의 18, 19, G-10, G-11]
+
+1. **따르는 것.** `Documents`의 사건(열린 문서마다 분석을 잡고, `Changed`이면 `Stale`을 내고 새 판을 잡고, `Closed`이면 그 문서의 것을 모두 버린다), `Project`의 `InputsChanged`(입력 세대), `Registries`의 `Changed`(레지스트리 세대), `WorkspaceContext`의 `Changed`(문맥 세대)다.
+2. **일정과 한도.** 문서마다 발행한 분석은 많아야 하나, 도는 분석이 하나, 기다리는 것이 하나다. 새 키가 기다리던 것을 바꾼다. 모든 문서를 합쳐 `ANALYSES_RUNNING_MAX`개까지 돈다. 나머지는 기다리고, 마지막으로 바뀐 문서가 먼저다. gpui는 도는 닫힘을 멈추지 않으므로 한도는 시작하는 것에 건다.
+3. **키.** 분석은 그 판의 글, 레지스트리(`Ready`나 `Loading { previous: Some }`의 것. 그 세대가 `key.registry`이고, 결합하지 않았으면 `None`), 입력 세대(`Project::inputs`), 문맥 세대로 짓고 그 넷을 `AnalysisKey`에 싣는다.
+4. **발행.** 결과는 그 순간의 문서 판이 `key.revision`과 같을 때만 발행하고 `Updated`를 낸다. 아니면 버리고 기다리던 분석을 시작한다. `snapshot(id)`은 첫 분석이 발행되기 전에는 `None`이다: "아직 분석하지 않음"이고 쓰는 쪽은 `찾는 중`으로 보인다(빈 개요나 "문제 없음"이 아니다).
+5. **낡음.** 발행한 키가 기대는 것(판, 레지스트리 세대, 입력 세대, 문맥 세대)이 바뀌면 곧바로, 다시 짓기 전에, 그리고 다시 짓기가 뒤에 실패해도 `Stale { id }`를 낸다. `now(id)`가 견줄 값이다: 지금 판, 지금 레지스트리 세대(3의 규칙), `Project::inputs()`, 문맥 세대. 서비스가 그 문서의 상태를 쥐지 않으면(열려 있지 않음) `None`이다.
+6. **`freshness(key, now)`**(진짜). 층마다다(`CHECK_LAYERS`의 차례): 텍스트 층은 판이 같으면 `Current`, 레지스트리 층은 그에 더해 레지스트리 세대와 입력 세대가 같으면, 벤치 층은 그에 더해 문맥 세대가 같으면 `Current`다. 그래서 다시 훑기나 문맥의 바뀜은 텍스트 층의 표시를 흐리지 않는다.
+7. **문서 옆의 파일**(3부, OD-34 (a)). 계획 입력의 파일(들여온 파일의 닫힘, DUT 프로필의 사슬, 목록의 프로필, 절차 파일)은 디스크에 저장된 바이트다. 입력 세대가 바뀔 때 읽고, 글자를 칠 때마다 읽지 않는다: 글자 하나는 이미 쥔 바이트로 다시 해석하고 다시 결합한다. `inputs`가 읽은 파일마다 다이제스트를 싣는다. 그 가운데 저장 안 된 편집이 있는 열린 문서가 있으면 분석은 사용자가 지금 보지 않는 바이트로 지은 것이다: `unsaved_inputs(id)`가 그 파일들이고, 그 집합이 바뀌면 `UnsavedInputs`를 낸다. 쓰는 쪽은 그것을 보인다(`ux.md` 4.8절 원문 뷰의 진단 띠).
+
+### 27.32 분석: 종류마다 하는 일
+
+종류는 문서의 경로의 `hbs_files::kind_of`다(27.16의 1과 같은 규칙. 이름의 무늬는 이 크레이트에 없다).
+
+1. **`Test`(`.hbt`).**
+   - **텍스트 층**(S2-G8): `hbs_script::parse`가 `script`, 진단(구문과 구조), `indent_unit`을 준다. 진단마다 `Finding { layer: Text }`다. 토큰은 `hbs_script::tokens`(`TokenClass::Script`), 개요는 `hbs_script::outline`에 줄마다의 범위(그 줄의 `Line::content`. `LineId`에서 찾는 표 하나로 배경에서)와 테스트 항목의 `TestKey`(27.16의 5의 규칙: 그 테스트의 첫 타입 있는 `id` 줄의 이름, 없으면 쓴 그대로의 제목)를 더한 것이다. 이 층은 언제나 돈다(`Done`).
+   - **수정**(S2-G8, 27.34): 텍스트 층의 진단마다 `hbs_script::quick_fix`에 묻는다.
+   - **레지스트리 층**(S2-G11): `hbs_plan::build`(계약 25)를 레지스트리와 함께, **프로필 없이** 부른다(OD-45 (a), N OD-70 (a)). 입력은 문서(그 판의 바이트), 그 `import`의 닫힘(`hbs_plan::close_imports`, 읽기는 `hbs_files::read_import`: 저장된 바이트), 레지스트리의 팩 그룹 파일(27.30의 9의 `PackGroupFile`을 `pack_groups`로)이다. 계획의 진단 가운데 스크립트의 것(이미 텍스트 층에 있다)이 아닌 것이 이 층의 발견이다(`Finding { layer: Registry, fix: NoFixFunction }`). 레지스트리가 없으면(`Loading { previous: None }`) `Unavailable(RegistryLoading)`, 프로젝트 파일이 쓸 수 없으면(27.30의 3) `Unavailable(ProjectFile)`이다.
+   - **벤치 층**(S2-G11): 문맥의 DUT 프로필(`ContextSnapshot::dut`)이 없으면 `Unavailable(NoDutProfile)`이다(2단계에는 고르는 화면이 없으므로 앱에서는 늘 이것이다. 시험이 문맥을 정한다). 있으면 `hbs_files::read_profile_chain`과 `hbs_bench::decode_dut_layer`, `resolve_profile`로 읽고, 읽지 못하거나 오류가 있으면 `Unavailable(DutProfileNotLoaded(이유))`다. `duts` 줄이 이름 짓는 프로필 모두(`hbs_plan::listed_profiles`)는 실행의 프로필의 폴더의 `<이름>.dut.toml`을 사슬과 함께 읽는다(결정 2절의 OD-41 = N OD-69 (a)). 찾지 못하거나 읽지 못한 것이 하나라도 있으면 `Unavailable(ProfileNotLoaded { name, problem })`이고, 사용자의 테스트에 `dut-profile-unknown` 같은 발견을 내지 않는다. 모두 읽으면 `build`를 그 프로필(`PlanInput::dut`, 절차 파일과 함께)과 목록(`listed`)으로 부르고, 그 진단 가운데 프로필 없는 결합(레지스트리 층)에 없는 것이 이 층의 발견이다(`layer: Bench, fix: NoFixFunction`). 레지스트리 층이 돌지 않았으면 벤치 층도 같은 이유로 돌지 않는다.
+   - **계획.** `plan`은 세 층이 모두 `Done`일 때만 `Some`(벤치 층의 `build`가 낸 계획)이다. 풀리지 않은 줄이 든 계획을 돌 수 있는 것으로 발행하지 않는 일은 계약 25의 것이다(`Plan`과 `RunnablePlan`).
+   - **팩의 표시**(S2-G11, 계획 4.3의 16, OD-39): `pack_notes`는 레지스트리 층이 돌았을 때, 이 문서의 `uses` 줄이 묶는 타입의 팩(`Registry::lookup`과 `pack_of_type`)과 `call` 줄이 부르는 팩 그룹 명령의 팩(`CommandOrigin::Pack`) 가운데 상태가 `Product`도 `Enabled`도 아닌 것이다. 레지스트리의 팩 차례, 팩마다 한 번이다. 2단계에는 std 팩이 `ProductUnverified`(`제품 자리(미검증)`)이고 프로젝트 팩이 `NotEnabled`(`허용 안 됨`)라서 std 타입을 쓰는 문서에는 늘 표시가 있다. 레지스트리 층이 돌지 않았으면 비었다.
+2. **TOML 종류**(`DutProfile`, `SimModel`, `Bench`, `Project`, `PackManifest`, `TypeFile`).
+   - **텍스트 층**(S2-G8): `hbs_files::parse_toml`의 나무다. 토큰은 나무의 범위에서: 값이 표이거나 표의 배열인 키는 `TableKey`, 다른 키는 `Key`, 값은 `Text`, `Integer`, `Bool`, `Other`(배열은 원소마다). 나무에 주석의 범위가 없어서 주석의 부류는 없다(B-3 (a)). 개요는 값이 표인 항목과 표 배열의 원소마다 하나다(`OutlineKind::Table`, `title`은 뿌리부터의 키를 `.`으로 이은 것, `line`과 `range`는 그 키가 있는 줄, `depth`는 품은 표의 수, `test`는 `None`). 범위의 차례다. 해석기가 거절하면 `not_toml`이 그 오류(`TomlError::Syntax`, 발췌가 든다)이고 토큰과 개요는 비었다. 어느 쪽이든 이 층은 `Done`이다. `script`와 `indent_unit`은 `None`이다. 발견은 없다: 해석기의 거절은 진단이 아니라 `not_toml`이다(진단 종류를 짓지 않는다).
+   - **레지스트리 층**(S2-G11): 그 종류의 복호기(계약 23과 24: `decode_dut_layer`, `decode_sim_model`, `decode_bench`, `decode_project`, `decode_manifest`, `hbs_catalog::decode_type`)를 레지스트리의 단위 표(`Registry::units`)로 부른다. 복호기가 기대하는 이름을 받는 곳에서는 명령줄의 적재기(계약 50)가 주는 이름을 주고, 그것이 정하지 않은 곳은 `None`이다. 지적마다 `Finding { layer: Registry, fix: NoFixFunction }`이다. 나무가 없으면(`not_toml`) 복호기가 읽을 것이 없어 이 층은 `Unavailable(NotToml)`이다("발견 없음"이 아니다). 레지스트리가 없거나 프로젝트 파일이 쓸 수 없으면 `.hbt`와 같은 이유다.
+   - **벤치 층**: `Unavailable(NotThisKind)`.
+3. **`Other`**: 토큰도 개요도 발견도 없고, 세 층이 모두 `Unavailable(NotThisKind)`이며, `key.registry`는 `None`이다.
+4. **이름 무늬가 없는 TOML 파일**(B-3 (b), 결정 21절의 8, 지시의 4). `settings.toml`처럼 `hbs_files.md` 24절의 이름이 아닌 `.toml` 파일은 `FileKind::Other`다. 분석은 3의 `Other`가 하는 일만 한다: 확장자 `.toml`에서 TOML임을 읽지 않는다(AGENTS 2.1: 이름에서 뜻을 추론하지 않는다. 종류는 `kind_of` 하나다, 27.16의 1). 그래서 그 파일은 색 없이 그려지고 개요가 없으며, 원문 뷰는 세 층이 돌지 않았음을 그 이유(`NotThisKind`)와 함께 보인다(보이는 글은 원문 뷰의 것이다). 그 파일에 색을 입히려면 N 차선이 `FileKind`에 갈래를 더해야 한다(27.38의 묻는 것 1). `kind_of`는 바꾸지 않았다. 설정 파일을 읽는 것은 분석이 아니라 `Settings`다(27.7).
+5. 분석은 문서의 바이트를 바꾸지 않고, 프로세스를 띄우지 않고, 파일을 쓰지 않는다.
+
+### 27.33 완성 (`Analysis::complete`)
+
+[계획 4.3의 23, OD-3, B-5]
+
+1. **거절**(곧바로, 차례대로). 없는 id는 `UnknownDocument`, `base`가 지금 판이 아니면 `StaleBase { base, current }`, 문서의 종류가 `Test`가 아니면 `Unavailable(NotThisKind)`, 쓸 레지스트리가 없으면 `Unavailable(RegistryLoading)`, 프로젝트 파일을 쓸 수 없으면 `Unavailable(ProjectFile)`이다. 거절한 호출은 아무것도 바꾸지 않고 사건이 없다.
+2. **답.** 받은 호출은 `Ok(요청 번호)`이고 그 번호의 `Completions(목록)`이 꼭 하나 뒤따른다. 그 사이에 문서가 바뀌어도 답은 `base`의 것이다: 쓰는 쪽이 판과 레지스트리 세대를 견주어 지금 것이 아닌 목록을 버린다. 계산은 배경 실행기에서 하고, `base` 판의 해석은 발행했거나 돌고 있는 것을 쓴다(같은 판을 두 번 해석하지 않는다).
+3. **후보.** `hbs_plan::complete`(계약 25)다. 입력은 문서(그 판), 그 `import`의 닫힘(27.32의 1의 레지스트리 층과 같은 읽기), 팩 그룹 파일(`pack_groups`), 레지스트리, 그리고 문맥의 DUT 프로필을 풀었으면 그 프로필과 절차 파일이다(풀지 못했거나 없으면 `None`: 그때는 `uses` 줄의 역할만 나온다). **후보와 차례는 그 함수의 것 그대로다**: 이 크레이트는 다시 정렬하지 않고 거르지 않는다. 그래서 역할이 어디서 오는지, 줄 머리의 키워드와 역할의 차례, `$name`의 자리와 차례도 계약 25의 규칙이다(`hbs_plan.md` 8절, 15절의 96~100. 지시의 2). 그룹의 정의는 `hbs_catalog::group_command`이고 그 함수는 마디를 읽은 문서(`&TextDocument`)를 받으며 `Param`과 `NotInDocument`로 거절한다(꾸러미 S2-C 결정 30절): 계약 25가 그것을 부르고 이 크레이트는 부르지 않는다.
+4. **항목.** 후보마다 `CompletionItem` 하나: `label`, `kind`, `help`(없으면 "제공 안 됨"), `patches`(`base` 판의 범위, 오르는 차례. `uses` 줄이 없는 역할은 그 줄을 넣는 패치를 함께 지닌다. 쓰는 쪽은 패치를 모두 한 이력 걸음으로 적용한다), `pack`이다.
+5. **항목의 팩**(`ItemPack`, 계획 4.3의 16, OD-39). 후보의 종류에서 레지스트리의 선언을 찾을 수 있는 것만 이름 짓는다.
+
+   | 후보의 종류 | `pack` |
+   |---|---|
+   | `Type` | 그 이름의 타입(`Registry::lookup`이 `Found`)의 팩(`pack_of_type`)이면 `Pack(팩, 상태)`, 아니면 `NoPack` |
+   | `Group` | 그 이름의 명령(`Registry::command`가 `Found`)의 출처가 `CommandOrigin::Pack(id)`이면 그 팩의 `Pack`, 아니면(파일의 그룹, 절차) `NoPack` |
+   | `Unit` | 그 기호를 `Registry::pack_units()`의 팩이 선언했으면 그 팩의 `Pack`, 아니면(제품 단위) `NoPack` |
+   | `Member`, `Argument`, `Word` | `NotNamed`: 타입의 선언이지만 계약 25의 후보가 그 타입을 이름 짓지 않는다(B-5 (b)가 열려 있다, 27.38의 묻는 것 2) |
+   | `Keyword`, `Role`, `DutValue`, `Reference`와 그 밖 | `NoPack` |
+
+   쓰는 쪽은 상태가 `Product`도 `Enabled`도 아닌 `Pack`을 항목 옆에 보이고(`ux.md` 3절의 `허용 안 됨`, `제품 자리(미검증)` 같은 낱말), `NotNamed`를 허용된 것으로 보이지 않는다.
+6. **목록.** `request`, `document`, `revision`(= `base`), `registry`(결합한 레지스트리의 세대), `offset`(물은 캐럿), `items`(계약 25가 자른 대로 `COMPLETION_ITEMS_MAX`개까지), `left_out`(계약 25의 `omitted`)이다. 한도는 계약 25의 것 하나이고 이 크레이트는 다시 자르지 않는다(키트의 메뉴 한도 `MENU_ITEMS_MAX`도 200이다: 행 c2의 사실 시험).
+7. **S2-G8과 S2-G11.** 프로필을 읽는 것은 3부(S2-G11)다. 그래서 S2-G8의 완성은 문맥에 프로필이 있어도 `dut: None`으로 묻고, S2-G8의 시험은 문맥에 프로필을 두지 않는다(계획 G-16). S2-G11이 3의 프로필을 잇는다.
+
+### 27.34 빠른 수정
+
+[OD-32 (a), 계획 4.3의 21] 수정은 분석과 함께 배경에서 짓고 발견에 붙는다(`Finding::fix`). 메뉴의 제목은 원문 뷰의 표가 진단의 종류로 정한다(행 c2).
+
+1. 텍스트 층의 진단마다 `hbs_script::quick_fix(그 판의 문서, script, 진단)`에 묻는다: `Ok(패치)`는 `Fix(패치)`(수정 하나, `key.revision`의 범위), `Err(NoFix)`는 `NoFix`, 다른 거절(`NotOfThisDocument`)은 `Refused(그 값)`이다. `Refused`는 내부의 어긋남이고 "수정 없음"이 아니다: 쓰는 쪽이 알림으로 보인다(ER-4).
+2. 다른 층(레지스트리, 벤치)의 발견과 TOML 복호기의 지적은 2단계에 수정 함수가 없다: `NoFixFunction`이다. `NoFix`와 가른다(묻지 않은 것을 "수정 없음"이라 하지 않는다).
+3. 적용은 쓰는 쪽의 일이다: `Documents::edit(id, key.revision, 패치, NewStep)` 한 번이 한 이력 걸음이다. 그 사이에 판이 바뀌었으면 `StaleBase`이고 아무것도 바뀌지 않는다(3.3절 2번).
+
+### 27.35 보장, 호출자의 의무, 가정하면 안 되는 것 (행 b)
+
+**보장.**
+
+- 두 서비스는 gpui 엔티티이고, 불변 `Arc` 값을 주고, 바뀐 것을 사건으로만 알리고, `cx.notify()`를 부르지 않는다(OD-15). IO와 해석과 결합은 배경 실행기에서, 상태 변경은 전경에서만 한다(PF-3). 늦게 온 결과가 지금 것과 맞지 않으면 버린다(계획 G-10, I3).
+- 파생한 값은 무엇으로 지었는지를 싣는다(`AnalysisKey`, `CompletionList::revision`과 `registry`). "아직 분석하지 않음", "층이 돌지 않음", "레지스트리를 짓는 중"은 이유가 있는 값이다. 빈 목록, "문제 없음", 0으로 바꾸지 않는다(G-11, FB-5).
+- 낡음은 사건으로 곧바로 알린다(`Stale`). 쓰는 쪽은 물어볼 필요가 없다.
+- 이 크레이트는 진단 종류, 키워드의 철자, 단위, 타입의 멤버, 파일 이름의 무늬, 팩 자리, 완성 후보의 차례를 짓지 않는다. 보이는 것은 N 차선의 값의 글 그대로다(계획 3.3절).
+- 허용되지 않은 팩의 선언을 결코 허용된 것으로 보이지 않는다: 상태를 싣고(`PackNote`, `ItemPack::Pack`), 모를 때는 모른다고 싣는다(`ItemPack::NotNamed`).
+- 프로젝트 파일에 문제가 있으면 그 폴더의 문서를 아무것에도 결합하지 않는다.
+- 한도는 코드 상수다: `ANALYSES_RUNNING_MAX`, 그리고 계약 25의 `COMPLETION_ITEMS_MAX`.
+- 프로세스를 띄우지 않고, 팩의 코드를 돌리지 않고, 파일을 쓰지 않는다.
+
+**호출자의 의무.**
+
+- 사건을 구독해 바뀜을 안다(`cx.observe`를 쓰지 않는다).
+- 발행한 분석을 그릴 때 `freshness(key, now)`로 층마다 견주고, `Stale`인 층에 `낡음`을 보인다. `Stale` 사건을 받으면 `now`를 다시 묻는다.
+- `layers`가 `Unavailable(이유)`인 층에 "문제 없음"이나 0을 보이지 않고 `쓸 수 없음(이유)`를 보인다. 이 판이 모르는 이유는 FB-2의 꼴로 보인다(`LayerReason`은 `#[non_exhaustive]`).
+- `snapshot`이 `None`이면 `찾는 중`을 보인다.
+- 완성 목록은 판과 레지스트리 세대가 지금 것일 때만 쓰고, 항목의 패치를 한 이력 걸음으로 적용한다. `ItemPack::Pack`의 상태가 `Product`도 `Enabled`도 아니면 그 상태를 항목에 보인다.
+- `FixState::Refused`를 알림으로 보인다. 수정은 `key.revision`에 대해서만 적용한다.
+- `unsaved_inputs`와 `UnsavedInputs`의 파일을 보인다(분석이 저장된 바이트로 지은 것이다).
+- `FileFindings`와 `TomlError`의 발췌는 `excerpt`로 짓는다(뷰는 `hbs_files`에 의존하지 않는다).
+- 서비스는 전경에서 부른다. 서비스의 update 안에서 같은 서비스를 다시 읽거나 update하지 않는다(5절 9번).
+
+**호출자가 가정하면 안 되는 것.**
+
+- 빈 `findings`가 깨끗한 문서다(`layers`를 본다). `snapshot`의 `None`이 "찾은 것 없음"이다.
+- 완성 목록, 분석 사건이 지금 판의 것이다(견준다). `Updated`가 오지 않았으니 분석이 지금 것이다(`Stale`을 듣는다).
+- 레지스트리의 팩이 허용되었다. 프로젝트 파일에 문제가 있을 때 지은 레지스트리에 결합해도 된다.
+- 세대(레지스트리, 입력, 문맥, 스냅샷)를 서로 견줄 수 있다. 세대가 서비스나 프로세스를 넘어 뜻이 있다.
+- 분석이 열린 문서의 글을 따라 문서 옆의 파일을 읽었다(디스크의 바이트다, OD-34 (a)).
+- 이름 무늬가 없는 `.toml` 파일을 TOML로 분석한다(`Other`다, 27.32의 4).
+- `NotNamed`인 항목의 팩이 허용되었다. `NoPack`이 아닌 항목만 팩의 선언이다.
+- 이 크레이트가 후보를 거르거나 다시 정렬했다. 계약 25의 차례 그대로다.
+- `ProjectFileState::Read`에 지적이 없다(오류가 아닌 지적이 들 수 있다).
+- `TomlError`의 글(`detail`)과 `Diagnostic::message`가 판마다 같다.
+- stub이 무엇을 답한다(27.37). 그 답에 기대지 않는다.
+
+### 27.36 fixture, 시험 대상, 사례 목록
+
+**fixture**(`src/fixtures/analysis.rs`, 7절의 규칙 그대로. 행 b가 썼고 물결 꾸러미는 고치지 않는다, 계획 8.1, G-15).
+
+| 값 | 담은 것 | 읽는 쪽 | 성질의 시험(`fixture/contract27b.rs`) |
+|---|---|---|---|
+| `ANALYSIS_TEXT` | 작은 테스트 하나(LF, 끝 줄바꿈, 한글 제목): `uses supply main`, `test 전원 켜기`, `id power_on`, `main.on`, 그 바로 뒤 블록 자리의 `within 1 s`와 그 안의 `expect main.output == on`, 줄이 없는 `step 끝` | `hbs_workspace`(S2-G8), `hbs_view_source`(S2-G9) | 바이트의 성질 |
+| `analysis_example() -> AnalysisExample` | `snapshot`(= `snapshot_lf(ANALYSIS_TEXT)`)과 그 분석의 변형 넷. `done`: 세 층 `Done`, 레지스트리 세대 1, 토큰 스물하나, 개요 둘(테스트: 키 `Id(power_on)`, step: 깊이 1), 텍스트 층의 발견 둘(`window-not-attached`: 경고, 수정이 있다. `empty-block`: 오류, `NoFix`). `unavailable`: 레지스트리 층과 벤치 층이 돌지 않은 다섯(`RegistryLoading`, `ProjectFile`, `NoDutProfile`, 읽지 못한 문맥 프로필의 `DutProfileNotLoaded`, 읽지 못한 `ecu_b`의 `ProfileNotLoaded`. 앞의 둘은 결합한 레지스트리가 없다). `pack_note`: std 팩의 `ProductUnverified` 표시. `with_inputs`: 문서 옆에서 읽은 프로필 사슬 둘(자리표시 다이제스트). 해석과 계획은 없다(`script`, `plan`이 `None`: 이 글에 맞는 손으로 지은 값이 없고 2단계의 뷰는 읽지 않는다) | 같다 | 토큰, 발견(글 밖), 수정, 개요, 들여쓰기 단위가 계약 22의 병합된 함수(`parse`, `tokens`, `outline`, `quick_fix`)가 같은 문서에 주는 것과 같음. 변형마다 그 층과 이유, 키, 표시, 읽은 파일 |
+
+- fixture는 해석기를 부르지 않는다: 범위는 `hbs_script::fixtures::token`과 `line_id`로 줄 번호와 글에서 찾는다. 해석기는 성질의 시험이 견주는 데만 쓴다(N 차선의 병합된 본문. 시험 대상 코드가 아니다).
+- 레지스트리의 fixture는 없다: 레지스트리 시험은 N 차선의 팩 파일과 `hbs_catalog::fixtures`를 읽는다(계획 4.5절). 완성의 표도 없다: 계약 25의 `completion_cases()`가 하나뿐인 표다.
+- 경로는 지어낸 것(`C:\hbs-fixture\…`)이다.
+
+**시험 대상**(`tests/hbs_workspace.rs`의 모듈).
+
+| 모듈 | 내용 | 쓴 쪽 |
+|---|---|---|
+| `surface/contract27b/` | 동작하는 것(27.37): 값 타입과 trait, `Send + Sync`, 두 서비스의 사건, 상수(`ANALYSES_RUNNING_MAX`, 계약 25의 `COMPLETION_ITEMS_MAX`), `CHECK_LAYERS`와 `index`, 손으로 쓴 `freshness`의 표(입력 하나와 둘이 바뀐 아홉 줄), `PackPlaceInputs::new`, `RegistryReady`의 접근자, 넘겨준 값, 호출의 시그니처 | 행 b |
+| `fixture/contract27b.rs` | fixture의 성질(위 표) | 행 b |
+| `support` | 더한 것: N 차선의 폴더를 스크래치에 베끼는 `copy_folder`, `example_project`, `demo_project`, `product_place`(`hbs_files::fixtures`의 경로. 시험은 옮겨 둔 자리의 경로를 글로 쓰지 않는다), 폴더 아래의 파일과 바이트 `files_under`, 분석의 서비스 다섯을 차례로 짓는 `Services::new(제품 자리, cx)`. 그 시험은 `support/checks.rs` | 행 b. 물결 꾸러미는 고치지 않는다 |
+| `registry`, `analysis` | 행 b: 단계 표지를 보는 시험 하나씩. S2-G8: 아래 사례 목록 | S2-G8 |
+| `derived` | 행 b: 빈 모듈. S2-G11: 아래 사례 목록 | S2-G11 |
+
+**사례 목록.** 물결 꾸러미가 시험으로 쓴다(계획 G-15). 파일은 `hbs_testkit::scratch_dir` 아래에 쓰고, N 차선의 폴더는 `support`가 베낀 것을 쓴다.
+
+- **레지스트리 공급**(`registry`, S2-G8): 제품 자리(std 팩)만: `Ready`, 세대 1, `content`가 `hbs_catalog::fixtures::std_snapshot()`의 것, 레지스트리가 `std_registry()`와 같음, 프로젝트 파일 `NoFolder`. 예제 프로젝트를 연 폴더: `Read`, 고정, `acme.relay8`이 프로젝트 자리의 `NotEnabled`. 데모 프로젝트: 팩 그룹 파일 `demo.spin_up`(`PackGroupFile`), `demo` 팩의 `NotEnabled`. 프로젝트 폴더 아래의 폴더를 연 뿌리(`P`가 조상). `.hbstudio\packs`가 없는 프로젝트(프로젝트 자리를 주지 않음, 문제 없음). 매니페스트가 깨진 팩(그 팩만 빠지고 문제가 발췌와 함께. 다른 팩은 남음). 해석되지 않는 `hbstudio.toml`(`NotToml`)과 복호되지 않는 것(`Decode`), 읽지 못하는 것(`Unreadable`): 프로젝트 없이 지은 레지스트리. 바뀌지 않은 다시 훑기(세대가 그대로이고 새 값이 없음). 팩 파일의 `Saved`와 `hbstudio.toml`의 `Saved`(다시 짓고 바뀐 내용이면 새 세대), 그 밖의 `Saved`(다시 짓지 않음). 폴더를 닫음(`NoFolder`). 짓는 동안의 둘째 요청(하나로 합쳐짐). `Loading`의 `previous`.
+- **분석**(`analysis`, S2-G8): `ANALYSIS_TEXT`를 연 문서의 첫 발행이 `analysis_example().done`의 텍스트 층과 같음: 토큰, 발견, 수정, 들여쓰기 단위, 그리고 개요는 줄 id 밖에서(연 문서의 줄 id는 그 문서의 것이다). 레지스트리 층과 벤치 층의 상태는 보지 않는다(계획 10.2). 발행 전의 `None`과 `찾는 중`. 글자를 친 뒤의 `Stale`과 새 판의 `Updated`, 옛 판의 결과를 버림(결과가 오기 전에 다시 친다). 문서마다 하나가 돌고 하나가 기다림, 모든 문서를 합쳐 `ANALYSES_RUNNING_MAX`. 입력 세대, 레지스트리 세대, 문맥 세대의 바뀜마다 `Stale`과 `now`(그리고 `freshness`의 층: 텍스트 층은 `Current`로 남음). 닫은 문서(아무것도 남지 않음). TOML 문서(토큰과 표의 개요)와 해석되지 않는 TOML(`not_toml`). `Other`와 이름 무늬 없는 `settings.toml`(세 층 `NotThisKind`, 토큰 없음). 줄 머리의 탭, 전각 빈칸, 둥근 따옴표, 병합 충돌 표식(TS-3)의 발견과 수정. `Refused`를 만들 수단이 없으면 시험하지 않았다고 적는다. 완성: `completion_cases()`의 경우마다(프로필이 없는 경우. 레지스트리는 그 경우의 것을 짓는 제품 자리나 데모 프로젝트) 항목이 그 표의 후보와 같은 차례, 같은 패치, `left_out`; 항목의 팩(`Type`의 `demo.fan`은 `Pack(demo, NotEnabled)`, `Group`의 `demo.spin_up`도, std 타입은 `Pack(std, ProductUnverified)`, 멤버는 `NotNamed`, 키워드는 `NoPack`); 거절(`StaleBase`, `UnknownDocument`, TOML 문서의 `NotThisKind`, 레지스트리 없음, 프로젝트 파일의 문제); 답이 요청마다 하나이고 그 사이에 바뀐 판의 목록도 옴.
+- **파생**(`derived`, S2-G11): 레지스트리 층의 발견(`hbs_plan`의 오류 말뭉치 `fixtures/s2/errors/boot.hbt`의 결합 줄 가운데 프로필 없는 결합의 것), 벤치 층의 발견(문맥에 `ecu_a`를 둔 예제 테스트), `NoDutProfile`, 읽지 못하는 문맥 프로필, 목록의 프로필이 없음(`ProfileNotLoaded`, `dut-profile-unknown`이 없음), 세 층이 `Done`일 때만 `plan`. 문서 옆의 파일(`inputs`와 다이제스트), 그 파일을 열어 고침(`unsaved_inputs`, `UnsavedInputs`), 그 파일의 `Saved`(입력 세대, 레지스트리 층과 벤치 층의 `Stale`). 팩의 표시(std의 `ProductUnverified`, 데모 팩의 `NotEnabled`, 쓰지 않은 팩은 없음). 프로젝트 파일의 문제(`ProjectFile`). TOML 복호기의 발견(깨진 DUT 프로필), 해석되지 않는 TOML의 레지스트리 층(`NotToml`), 벤치 층의 `NotThisKind`. 완성에 문맥의 프로필(그 표의 `EcuA` 경우들).
+- 바이트 성질(BOM, CRLF, UTF-8 아님)의 시험은 따로 둔다(TS-8).
+
+### 27.37 이 단계의 자리와 S2-G8, S2-G11의 몫
+
+행 b의 자리는 계획 G-1의 단계 표지다. 단계 표지를 보는 시험은 그것을 지우는 꾸러미의 시험 폴더에만 있다(결정 9절): `registry`와 `analysis`.
+
+| 표면 | 행 b의 본문 | 물결 꾸러미 |
+|---|---|---|
+| 값 타입, 상수, `CheckLayer::index`, `freshness`, `PackPlaceInputs::new`, `RegistryReady`, 넘겨준 값 | 동작한다 | - |
+| `Registries::new`, `state` | 받은 것을 쥐고 상태는 `RegistryState::NotInThisStage`. 아무것도 읽지 않고 사건이 없다 | S2-G8: 27.30. `RegistryState::NotInThisStage`를 지운다 |
+| `Registries::reload` | 아무것도 하지 않고 사건이 없다 | S2-G8 |
+| `Analysis::new` | 받은 것을 쥔다. 구독하지 않는다 | S2-G8: 27.31 |
+| `snapshot`, `now` | `None` | S2-G8: 텍스트 층과 키. 레지스트리 층과 벤치 층은 `Unavailable(NotInThisStage)`(27.32의 1, 2) |
+| `unsaved_inputs` | 빈 목록(발행한 분석이 없다) | S2-G11: 27.31의 7 |
+| `complete` | `Err(AnalysisError::NotInThisStage)`. 아무것도 바뀌지 않는다 | S2-G8: 27.33(프로필 없이). `AnalysisError::NotInThisStage`를 지운다. S2-G11: 프로필 |
+| 레지스트리 층, 벤치 층, `plan`, `inputs`, `pack_notes` | - | S2-G11: 27.32. `LayerReason::NotInThisStage`를 지운다. 이 크레이트의 마지막 단계 표지다 |
+
+- S2-G8이 고치는 것은 `src/*.rs`와 `tests/registry/**`, `tests/analysis/**`, 그리고 이 문서의 단계 문장과 읽기다(꾸러미 S2-C의 결정 17절). S2-G11은 `src/*.rs`와 `tests/derived/**`와 이 문서의 단계 문장과 읽기다. 앞 꾸러미의 시험 폴더, `src/fixtures/**`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`, `tests/hbs_workspace.rs`는 고치지 않는다(계획 10.2).
+- S2-G8의 시험은 `plan`, `inputs`, `unsaved_inputs`, `pack_notes`, 레지스트리 층과 벤치 층의 상태를 보지 않는다(계획 10.2의 표). 원문 뷰(S2-G9)는 `LayerReason::NotInThisStage`를 이름 부르지 않는다: 표에 없는 이유는 `이 버전이 모르는 값`과 그 철자다(계획 10.2).
+
+### 27.38 계획의 글자보다 더 정한 것과 주도 세션에 묻는 것
+
+**계획의 글자와 다른 곳**(행 b가 정했다).
+
+1. **`RegistryState`에 `Unavailable { cause }`가 없고 `NotInThisStage` 갈래가 있다.** 계획은 `Unavailable { cause: RegistryUnavailable { Io, NotInThisStage } }`였다. 적재기는 실패하지 않고(문제는 내용이다, `hbs_files.md` 29.1절), 프로젝트 파일의 문제는 `ProjectFileState`가 말하므로 레지스트리 전체를 쓸 수 없는 IO 실패가 없다. 그래서 S2-G8이 stub을 지우면 그 열거가 비게 된다. stub은 상태의 갈래 하나로 두었다.
+2. **`PackPlaceInputs`에 `user`가 없다.** 2단계에는 사용자 자리를 읽지 않는다(OD-62 (a), N 계획 8절 N-4: "`PackPlaceInputs.user` of the G plan is absent"). `#[non_exhaustive]`와 `new`로 3단계가 더할 자리를 남겼다. 조립은 `AppPlaces::product_packs`로 짓는다.
+3. **`RegistryReady`**(비공개 필드와 접근자)에 스냅샷, 프로젝트 파일, **팩 그룹 파일**을 함께 둔다. 계획의 `Ready { snapshot, project_file }`에 팩 그룹 파일을 더했다: 계약 25가 그룹의 줄을 레지스트리가 아니라 명령 파일에서 펼치기 때문이다(꾸러미 S2-C 결정 29절의 2). `Loading { previous }`도 그 값이다.
+4. **`ProjectFileState`에 `SearchFailed`, `ProjectFileProblem`에 `Unreadable`, `NotToml`, `Decode(FileFindings)`**: 계획은 `Problem { Io, Decode }`만 적었다. `find_project`가 실패할 수 있고(`Read`, `ParentSegment`), 해석과 복호의 실패는 다른 값이다. `Read(FileFindings)`는 오류가 아닌 지적을 버리지 않으려고 지적과 글을 싣는다.
+5. **`LayerReason`**: 계획의 `NoRegistry`와 `Failed(값)`을 두지 않았다. `NotToml`을 더했다: TOML이 아닌 문서의 복호기 층은 돌 것이 없다. 레지스트리가 없는 때는 첫 짓기의 동안뿐이고(`RegistryLoading`), 결합과 복호는 실패하지 않는다(문제는 진단이다). `DutProfileNotLoaded(ProfileProblem)`을 더했다: 문맥의 프로필을 읽지 못한 것은 "프로필 없음"이 아니다. `ProfileNotLoaded`의 원인은 `ProfileProblem`(사슬의 오류나 복호의 지적)이다.
+6. **`Finding`**: 계획의 `fixes: Arc<[Fix]>`와 `refusal`은 계약 22의 실제 표면(`quick_fix -> Result<Vec<Patch>, FixRefusal>`: 진단 하나에 수정 하나)에 맞춰 `fix: FixState`가 되었고, `NoFixFunction`을 `NoFix`와 갈랐다. 어느 층의 발견인지(`layer`)를 더했다: `hbs_schema::Layer`는 층(검사의 단계)을 말하지 않는다.
+7. **`DocumentAnalysis::not_toml`**을 더했다: TOML 해석기의 거절은 진단이 아니고(계약 23에 그 진단 종류가 없다) 이 크레이트가 진단 종류를 지을 수 없다(계획 3.3절).
+8. **`CompletionItem`에 `detail`이 없고 `pack`은 `ItemPack`이다.** 계약 25의 후보에 그 글이 없다(짓지 않는다). `pack: Option<PackNote>`는 B-5 (b)가 답해지지 않아(후보가 팩을 이름 짓지 않는다) `None`이 "허용됨"으로 읽힐 수 있어서, 모르는 것을 `NotNamed`로 가르는 열거로 했다. `CompletionList`에 `replace` 대신 `offset`(물은 캐럿)과 `document`를 두었다: 바꿀 범위는 항목의 패치가 지닌다.
+9. **`COMPLETION_ITEMS_MAX`는 계약 25의 것을 넘겨준다.** 계획 4.2절은 이 크레이트의 상수 200을 적었지만, 계약 25가 같은 한도로 자르고 `omitted`를 세며 "G 차선은 이 상수를 이름 부르고 자기 것을 짓지 않는다"(`hbs_plan` 소스의 주석, N 계획 8절)고 했다. 그래서 `left_out`은 계약 25의 `omitted` 하나다.
+10. **`OutlineEntry::depth`는 `u32`**(계약 22의 `OutlineItem::depth`)이고, `range`는 그 줄의 `Line::content`다(계획: "of that line").
+11. **`AnalysisInput`, `PackNote`, `unsaved_inputs`, 파생 계획**(3부의 표면)도 이 행에 넣었다: 행 b는 이 크레이트의 마지막 계약 행이고, S2-G11이 계약을 고치지 않고 끝내야 한다(지시의 수용 기준 3).
+12. **시험 틀의 N 차선 목록.** 계획 8.2절은 `include_bytes!`의 목록(`EXAMPLE_PROJECT_FILES`, `STD_PACK_FILES`)을 적었다. N 계획의 W-5와 `fixtures/README.md`가 시험이 경로를 `hbs_files::fixtures`에서 받고 글로 쓰지 않게 했으므로(옮겨 둔 std 팩을 S2-CX가 옮겨도 G 크레이트를 고치지 않는다), 시험 틀은 그 폴더를 실행 때 스크래치로 베낀다(`copy_folder`). 목록은 없다.
+13. **`Services`**(분석의 서비스 다섯을 짓는 시험 틀)와 빈 모듈 `derived`를 더했다: S2-G8과 S2-G11이 공유 파일(`tests/hbs_workspace.rs`, `tests/support/**`)을 고칠 수 없다.
+
+**읽기**(주도 세션이 받아들이거나 고친다).
+
+1. 프로젝트 파일이 쓸 수 없으면 레지스트리 층과 벤치 층과 완성이 모두 `ProjectFile`이다. 계획은 "그 폴더의 문서"라고 했다: 2단계의 레지스트리는 열린 폴더 하나의 것이라 열린 모든 문서에 같다.
+2. 세대는 `content`나 `project_file`이 다를 때만 오른다(계획 4.3의 17). 다시 훑기가 같은 팩을 찾으면 `Loading`과 `Ready(같은 값)`의 사건 둘이 나오지만 세대와 분석의 신선도는 그대로다.
+3. 프로젝트 자리 아래나 제품 자리 아래의 파일의 `Saved`가 다시 짓는다. 문서 옆의 파일(테스트, 프로필)의 `Saved`는 레지스트리를 다시 짓지 않고 입력 세대만 올린다(27.4의 12).
+4. TOML 문서의 텍스트 층은 나무만이고, 그 종류의 복호기는 레지스트리의 단위 표가 필요하므로 레지스트리 층이다(DUT 프로필, 모델, 타입 파일. 나머지도 같은 층에 두었다). 계획은 "TOML 파일에는 레지스트리 층이 없다"(`NotThisKind`)고 했다: 복호기가 단위를 받는 지금의 표면과 맞지 않는다.
+5. 레지스트리 층의 발견은 프로필 없는 결합의 진단 가운데 스크립트의 것이 아닌 것, 벤치 층의 발견은 프로필 있는 결합의 진단 가운데 프로필 없는 결합에 없는 것이다(OD-45 (a)). 진단에 층을 적는 칸이 없어 두 번의 결합으로 가른다.
+6. 팩의 표시는 `uses` 줄의 타입과 `call` 줄의 팩 그룹에서 본다. 단위와 인자 값으로 쓴 팩 단위는 보지 않는다.
+7. 완성의 항목의 팩은 표(27.33의 5)대로 후보의 종류와 글로 레지스트리에서 찾는다. 같은 이름의 파일 그룹과 팩 그룹은 없다(팩 그룹은 점으로 한정한 이름이다, 설계 6.2절).
+8. S2-G8의 완성은 프로필 없이 묻는다(27.33의 7).
+
+**다른 크레이트에서 고친 것**(지시가 범위에 둔 곳).
+
+1. `hbs_catalog`: `CommandKind::Keyword`, `KeywordEntry`, `KEYWORD_ENTRIES`, `keyword_entry`와 그 문서(`hbs_catalog.md` 25절)와 시험(`tests/keywords`).
+2. `hbs_plan`: 완성의 줄 머리 키워드, 줄 머리의 역할이 서는 자리, `$name`(`src/complete.rs`), 완성 표의 여섯 경우와 자름 경우의 이름(`src/fixtures/completion.rs`), 그 문서(`hbs_plan.md` 8절, 15절의 62, 64, 67, 96~100)와 시험. 1단계 계약의 시험 하나(`tests/skeleton`: 파일 첫 줄의 머리가 이제 키워드 일곱이다)와 S2-N9a의 시험 하나(`tests/scenarios/binding/completion`: 자름의 역할 이름 `r…`이 키워드 `repeat`과 겹쳐 `q…`로 바꿨다)를 고쳤다.
+3. `ux.md`: 3절의 팩 관리자 줄에 `제품 자리(미검증)`, 10절의 미정 칸을 닫은 칸으로.
+
+**주도 세션에 묻는 것.**
+
+1. **이름 무늬 없는 TOML 파일의 색**(B-3 (b)). `FileKind`에 갈래가 없어 `settings.toml`은 `Other`이고 색이 없다(27.32의 4). 색을 원하면 N 차선의 계약 23 변경(`FileKind`의 갈래 하나, `kind_of`의 규칙)이다.
+2. **완성 후보의 팩**(B-5 (b)). 계약 25의 `Candidate`가 멤버, 인자, 열거 낱말의 타입이나 팩을 이름 짓지 않아 그 항목은 `NotNamed`다. 허용되지 않은 팩(예: 데모 팩의 타입)의 멤버를 완성에서 그 상태와 함께 보이려면 계약 25가 후보에 선언의 팩(또는 타입 id)을 실어야 한다.
+3. **프로젝트 파일의 크기 한도.** `hbstudio.toml`을 읽는 한도가 계획과 계약 50에 없다. 설정 파일(`SETTINGS_MAX_BYTES`)처럼 둘지.
+4. **목록의 프로필을 찾는 함수**(OD-41 = N OD-69 (a)): "명령줄과 작업공간이 함께 부르는 `hbs_files` 함수 하나"가 아직 `hbs_files`에 없다(`resolve_sibling`, `profile_name_of`만 있다). S2-G11 앞에 그 함수가 있어야 두 적재기가 한 규칙을 쓴다.
+5. **TOML 복호기의 기대 이름**(27.32의 2). 복호기 둘(`decode_bench`, `decode_dut_layer`)이 기대하는 이름을 받는다. 명령줄의 적재기(계약 50)가 그 이름을 어디서 얻는지가 정해지면 S2-G11이 같은 것을 준다. 정해지지 않으면 `None`이다.
+6. **`hbs_plan.md` 15절의 73**은 "파일의 그룹과 절차의 `help`(그 `about`)는 정해지지 않았다"이고 꾸러미 S2-C의 결정 40절은 "73 includes: a file group's and a procedure's completion `help` is its `about` when present"다. 지금의 본문은 파일의 그룹에 도움말을 주지 않는다(`None`). 이 행은 고치지 않았다(지시의 범위는 키워드와 `$name`의 차례다).

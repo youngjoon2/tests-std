@@ -1,6 +1,6 @@
 # 접점 17, 24, 26: 타입 파일, 쌍둥이 데이터, std 팩, 레지스트리 (`hbs_catalog`)
 
-계약 17, 24, 26의 설명 문서 가운데 `hbs_catalog`의 몫이다. 코드와 fixture는 `crates/hbs_catalog/`에 있다. 1단계 타입 파일은 `packs/std/types/supply.type.toml`에, 그 다이제스트는 `fixtures/s1/digests/types.txt`에 있다. 2단계 std 팩(매니페스트와 타입 파일 여섯)은 단계적으로 `fixtures/s2/packs/std/`에, 그 다이제스트는 `fixtures/s2/digests/std.txt`에 있다(꾸러미 S2-C 계획 W-5, 17절). 쌍둥이 데이터를 돌리는 뜻은 `hbs_sim.md`(계약 44, 그 2단계 몫은 계약 24의 행 e1), 레지스트리 스냅샷과 명령은 계약 26(23절)이고 팩 적재는 `hbs_files.md` 29절이다.
+계약 17, 24, 26의 설명 문서 가운데 `hbs_catalog`의 몫이다. 계약 27 행 b가 엔진 키워드의 정의를 더했다(25절). 코드와 fixture는 `crates/hbs_catalog/`에 있다. 1단계 타입 파일은 `packs/std/types/supply.type.toml`에, 그 다이제스트는 `fixtures/s1/digests/types.txt`에 있다. 2단계 std 팩(매니페스트와 타입 파일 여섯)은 단계적으로 `fixtures/s2/packs/std/`에, 그 다이제스트는 `fixtures/s2/digests/std.txt`에 있다(꾸러미 S2-C 계획 W-5, 17절). 쌍둥이 데이터를 돌리는 뜻은 `hbs_sim.md`(계약 44, 그 2단계 몫은 계약 24의 행 e1), 레지스트리 스냅샷과 명령은 계약 26(23절)이고 팩 적재는 `hbs_files.md` 29절이다.
 
 - 크레이트: `hbs_catalog`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 의존으로 `hbs_script`를 쓴다(타입 파일의 조건을 같은 조건 문법으로 읽는다). 시험에서만 `proptest`를 쓴다.
 - 하는 일: 타입 파일 하나를 읽은 트리를 타입 있는 모델 `DeviceType`으로 복호한다. 타입들을 변하지 않는 레지스트리로 묶고, 맨 타입 이름으로 찾는다. 계약 26: 적재기가 준 조각에서 팩을 고르고 단위를 모아 레지스트리를 짓고, 명령 정의의 모양 하나(`CommandDef`)와 검색, 세대가 붙은 스냅샷을 준다.
@@ -1064,7 +1064,8 @@ pub enum PlaceProblem { Unreadable { place: PackPlace, path: String, detail: Str
 // 명령
 pub struct CommandId { pub name: TypeName, pub major: Option<u32> }                 // + Ord, Hash
 impl CommandId { pub fn as_text(&self) -> String; }
-#[non_exhaustive] pub enum CommandKind { Member { type_id: TypeId, member: Name, reading: bool }, Group }
+#[non_exhaustive] pub enum CommandKind { Member { type_id: TypeId, member: Name, reading: bool }, Group,
+    Keyword(hbs_script::Keyword) }                                                  // Keyword는 계약 27 행 b(25절)
 pub enum CommandOrigin { Type(TypeId), Pack(TypeName), ProjectFile, DutProcedure }
 pub enum Effects { Declared(Vec<EffectClass>), Derived(Vec<EffectClass>), NotDerivable { lines: Vec<u32> } }
 pub struct Output { pub name: Name, pub value_type: ValueType, pub unit: Option<Unit>, pub origin: Option<Origin>,
@@ -1156,7 +1157,7 @@ impl Registry {
 
 - 상태는 적재기가 정한다: `states`가 그 id에 준 상태, 없으면 제품 자리는 `ProductUnverified`, 프로젝트 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_files.md` 29.1절). 레지스트리는 상태를 싣기만 하고 해석하지 않는다.
 - 2단계에 코드 없는 팩은 상태와 상관없이 선언을 낸다(OD-4 (b), ADR 0028 A). 상태는 기록 머리와 그 선언을 보이는 화면에 함께 보인다.
-- 화면 낱말: `NotEnabled`는 `ux.md` 3절의 `허용 안 됨`, `Changed`는 `허용 뒤 바뀜`, `Development`는 `개발 중`이다. `ProductUnverified`의 낱말은 `ux.md` 3절에 아직 없다(`ux.md` 10절의 미정 칸). 이 행은 낱말을 짓지 않았다(꾸러미 S2-C2 보고의 요청).
+- 화면 낱말: `NotEnabled`는 `ux.md` 3절의 `허용 안 됨`, `Changed`는 `허용 뒤 바뀜`, `Development`는 `개발 중`, `ProductUnverified`는 `제품 자리(미검증)`이다(꾸러미 S2-C 결정 23절의 12. 계약 27 행 b가 `ux.md` 3절과 10절에 적었다).
 
 ### 23.4 `build`의 동작 (S2-N6)
 
@@ -1284,11 +1285,10 @@ impl Registry {
 
 **가정하면 안 되는 것.** 레지스트리에 문제가 없다. `packs()`의 팩이 무언가를 냈다. `packs()`가 찾은 팩을 모두 든다(매니페스트가 복호되지 않은 팩, 나열된 파일을 다 읽지 못한 팩, 코드가 있는 팩은 문제로만 보인다). 그룹 명령 파일의 첫 `group` 줄이 그 명령이다(이름이 맞는 줄이 정확히 하나여야 한다). 목록에 있는 드라이버를 띄워도 된다. 그룹의 `Derived`가 계획이 보낼 것과 같다(계획은 호출마다 인자로 펼친다. 유도한 목록은 줄들의 합이다). 세대가 공급자나 프로세스를 넘어 견줄 수 있다. `search`가 뜻으로 순위를 매긴다. `Member` 명령이 장비에 있다(연 끝점의 그룹이 정한다). `new`의 레지스트리에 팩, 고정, 문제가 있다. `build`, `search`, 찾기의 비용(그리는 길에 두지 않는다: 뷰는 스냅샷을 가진다, PF-1). `PackState`가 2단계에 `Enabled`일 수 있다.
 
-**이 단계에 없는 것.**
+**이 단계에 없는 것.** 엔진 키워드의 정의(`CommandKind`의 키워드 갈래와 한국어 제목·도움말의 상수 표, OD-50)는 계약 27 행 b가 더했다(25절).
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 엔진 키워드의 정의(`CommandKind`의 키워드 갈래와 한국어 제목·도움말의 상수 표, OD-50) | 글이 정해지지 않았다. 주도 세션이 글을 주면 계약 변경으로 더한다(꾸러미 S2-C2 보고의 요청) |
 | 코드 명령(`CommandKind`의 갈래, `sim = "host_only"`, 역할 인자) | 계약 39. 2단계에 코드가 있는 팩은 아무것도 내지 않는다(OD-4 (b)) |
 | 벤더 동작의 표시 | OD-44 (c): 계약 34나 35 |
 | 명령의 예(`examples`)와 DUT 기능 표지(`needs_features`) | 타입 파일과 그룹에 그 키가 없다. 쓰는 원천이 생기면 계약 변경으로 더한다 |
@@ -1342,7 +1342,7 @@ S2-N6이 닫았다. 시험의 자리: 두 손 조각 fixture의 `build`는 `test
 | 4 | `PackEntry`에 `places`(자리 여럿), `selected`, `types`를 두고 `has_code`는 두지 않았다. `DriverSummary`에 `has_code`가 없다 | 부록 B: `place`, `has_code`. 같은 바이트의 두 자리는 팩 하나다(설계 4). 코드가 있는 팩은 레지스트리에 없다(OD-4 (b)) |
 | 5 | 상태 `ProductUnverified`(`product_unverified`)를 더했다. 2단계의 적재기는 `Enabled`를 주지 않는다 | 계획 계약 26 "States": 이름은 저자가 정한다(OD-46). G 계획 B-4 (b): 상태를 주지 않은 팩은 결코 `Enabled`가 아니다 |
 | 6 | 인자는 `CommandParam` 대신 계약 24의 `Param`을 그대로 쓴다. `ParamKind`가 없다 | 부록 B: `CommandParam`, `ParamKind::Role`. `ValueType::Role`이 계약 14에 생겨서 같은 것이 둘이 된다(AGENTS 10) |
-| 7 | `CommandDef`에 `typical`, `poll_period`, `pair`를 더했고 `examples`, `needs_features`, `sim`을 두지 않았다. `CommandKind`에 `Keyword`, `Code`가 없고 `Member`에 `vendor`가 없다. `CommandOrigin`에 `Product`가 없다 | 부록 B D-4.1. 설계 5장의 "전형 지연과 주기", "보유와 해제". 빠진 것은 원천이 없거나 열린 결정이다(23.9절) |
+| 7 | `CommandDef`에 `typical`, `poll_period`, `pair`를 더했고 `examples`, `needs_features`, `sim`을 두지 않았다. `CommandKind`에 `Keyword`(계약 27 행 b가 더했다, 25절), `Code`가 없고 `Member`에 `vendor`가 없다. `CommandOrigin`에 `Product`가 없다 | 부록 B D-4.1. 설계 5장의 "전형 지연과 주기", "보유와 해제". 빠진 것은 원천이 없거나 열린 결정이다(23.9절) |
 | 8 | `RegistryProblem`: `Place`, `Pack`, `PackHasCode`, `PackPinUnsatisfied`, `TypePinUnsatisfied`, `Unit(UnitProblem)`, `CallTooDeep`, `PlaceNotRead`를 더했고 `UnitConflict`, `PackAmbiguous`, `PinUnsatisfied`, `PackInvalid`가 없다 | 부록 B의 여덟 갈래. 단위의 문제는 `hbs_schema`의 `UnitProblem` 하나로 적는다. 계획: "depth as its own problem" |
 | 9 | 멤버 명령은 `new`의 레지스트리에도 있고, 레지스트리가 만들 때 타입에서 만든다(`member_commands`는 진짜다) | 부록 B: `build` 때 만든다, 골격. 순수한 사상이고 골격 통로가 없으며(`Vec`), 1단계 fixture 레지스트리도 같은 명령을 가져야 계획과 엔진의 시험이 한 모양을 본다 |
 | 10 | `search`는 진짜다. id 필드는 이름만 보고 major는 보지 않는다. "마디 시작"은 `.`이나 `_` 바로 뒤에서 질의가 이어 나오는 것이다 | 부록 B: 골격(OD-D-38). 규칙이 다 적혀 있고 `Vec`에는 골격 통로가 없다 |
@@ -1399,3 +1399,55 @@ S2-N6이 닫았다. 시험의 자리: 두 손 조각 fixture의 `build`는 `test
 | 18 | 깊이: 그룹의 깊이는 그룹을 부르지 않으면 0, 아니면 1 더하기 부른 그룹의 가장 큰 깊이다. 깊이가 `MAX_CALL_DEPTH`를 넘는 첫 그룹이 `CallTooDeep`이고, 그것을 부르는 그룹은 풀리지 않는 줄로 `NotDerivable`이다(지적을 되풀이하지 않는다). 되부름은 순환마다 한 번, 먼저 유도하는 그룹부터 적는다. `group_command`의 `call`은 레지스트리 명령의 효과를 한 번 쓴다(그 명령의 깊이는 레지스트리가 이미 보았다) | 23.6절 |
 | 19 | `build`: 같은 id의 팩 항목은 판을 수로 견준 차례(`major.minor.patch`가 아니면 바이트), 같은 판이면 자리 차례다. `DuplicateType`과 `DuplicateCommand`의 `packs`는 입력 차례이고 겹치지 않는다. 그룹과 id가 같은 멤버 명령도 빠진다. 꼴이 맞는 단위 선언은 키가 정확히 둘인 표다 | 23.2절, 23.4절 |
 | 20 | `unit-foreign`의 "제품 단위"는 `UnitTable::product()`의 철자다. 뿌리의 `unit`이 표가 아니면 보지 않는다. 필드의 `unit`과 모든 양(시간, 리터럴, 기본값과 범위, 정격)에서 본다 | 16.7절 |
+
+## 25. 계약 27 행 b: 엔진 키워드의 정의 (꾸러미 S2-CGb3)
+
+계약 27 행 b(꾸러미 S2-CGb3)가 이 크레이트에 더한 것이다. 근거: 꾸러미 S2-C 결정 23절의 14와 37절(글은 계약 행이 설계에서 옮겨 쓰고 주도 세션이 받을 때 본다), 부록 B(`part-data.md`)의 OD-D-39 (a)(이 크레이트의 상수 표, `hbs_script::Keyword`가 열쇠, 제목과 도움말만, 인자는 모형하지 않는다), 설계 5장(키워드도 명령의 한 종류다), 6.2절(키워드와 그 차례), 6.4절, 6.6절, 6.7절, 6.8절(키워드마다의 뜻), 결정 O7(한국어 도움말, 영어 키워드).
+
+```rust
+#[non_exhaustive] pub enum CommandKind { Member { .. }, Group, Keyword(hbs_script::Keyword) }   // Keyword를 더했다
+pub struct KeywordEntry { pub keyword: Keyword, pub title: &'static str, pub help: &'static str }   // + Copy
+pub const KEYWORD_ENTRIES: [KeywordEntry; 29];                                     // 진짜. 아래 표
+pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                   // 진짜
+```
+
+- `KEYWORD_ENTRIES`는 줄 머리 키워드 29개마다 한 줄이고, 설계 6.2절의 차례(`hbs_script::Keyword`의 차례)다. `keyword_entry(k)`는 그 키워드의 줄이다. 모든 키워드에 줄이 있다(빠짐없는 `match`).
+- 제목과 도움말은 아래 표의 글 그대로다. 글은 설계의 문장에서 옮겼고 새 뜻을 짓지 않았다. 도움말에 든 다른 키워드의 철자(`call`, `for each`, `on fail stop` 같은 것)는 그 키워드 그대로다(O7).
+- 키워드는 레지스트리의 내용이 아니다(OD-D-39 (a)): `Registry::commands()`, `command`, `search`에 키워드는 없고, `build`와 `new`는 `CommandKind::Keyword`인 명령을 짓지 않는다. 2단계에 이 갈래로 짓는 `CommandDef`는 없다: 키워드에는 인자 표가 없고(문법은 계약 22) 효과와 출처를 설계가 적지 않았다. 표를 쓰는 곳은 완성의 키워드 후보다(`hbs_plan.md` 8절: 후보의 도움말).
+- 줄 안의 정해진 자리에 오는 낱말(`until`, `timeout`, `each`, `as`, `full`, `fail` 같은 것, 설계 6.2절)은 줄 머리 키워드가 아니고 이 표에 없다.
+
+| 키워드 | 제목 | 도움말 | 설계 |
+|---|---|---|---|
+| `hbt` | 형식 판 | 파일의 첫 줄에 HBT 형식의 판을 적는다. 없으면 1이다 | 6.2 |
+| `uses` | 역할 선언 | 이 파일이 쓰는 역할의 타입과 이름을 적는다 | 6.1, 6.4 |
+| `import` | 그룹 들여오기 | 다른 파일의 그룹만 들여온다. 테스트는 들여오지 않는다 | 6.8 |
+| `group` | 그룹 | 인자를 받는 줄 묶음을 정의한다. call로 부르면 그 자리에 펼친다 | 6.4, 6.6, 6.8 |
+| `param` | 그룹 인자 | 그룹이 받는 인자의 이름과 타입을 적는다 | 6.4, 6.8 |
+| `test` | 테스트 | 테스트 하나를 시작한다. 뒤는 줄 끝까지 그대로 제목이다 | 6.2, 6.4 |
+| `about` | 설명 | 뒤는 줄 끝까지 그대로 설명이다. 여러 줄로 반복해 쓸 수 있다 | 6.2 |
+| `id` | 테스트 id | 제목을 바꿔도 이력을 잇는 테스트의 이름이다 | 6.7 |
+| `tags` | 태그 | 실행 선택과 탐색기 거르기에 쓰는 이름들이다 | 6.7 |
+| `duts` | 해당 DUT 프로필 | 이 테스트가 해당하는 DUT 프로필의 목록이다. 실행의 프로필이 목록에 없으면 건너뛴다 | 6.7 |
+| `needs` | 필요한 기능 | 이 테스트에 필요한 기능 표지다. 없으면 건너뛴다 | 6.7 |
+| `on` | 실패 뒤 | on fail stop이나 on fail continue로 실패 뒤에 다음 step을 돌지 정한다 | 6.4, 6.7 |
+| `watch` | 감시 | setup 뒤부터 teardown 전까지 배경에서 조건을 본다 | 6.6 |
+| `setup` | 준비 | 준비 줄들이다. 여기서 실패하면 오류(준비 실패)다 | 6.1, 6.6 |
+| `teardown` | 정리 | 정리 줄들이다. 앞이 실패해도 돈다 | 6.1, 6.7 |
+| `step` | 단계 | 본문의 줄을 묶는다. step 안에 step은 쓰지 않는다 | 6.4 |
+| `within` | 창 | 붙은 줄에서 세는 판정 구간을 연다 | 6.5, 6.6 |
+| `expect` | 기대 | 조건을 판정한다. 창 안에서는 구간 안에 한 번이라도 참이어야 한다 | 6.6 |
+| `always` | 늘 참 | 창의 구간 내내 조건이 참이어야 한다 | 6.6 |
+| `never` | 한 번도 아님 | 창의 구간에서 조건이 한 번도 참이 아니어야 한다 | 6.6 |
+| `wait` | 기다림 | 정한 시간 이상 기다린다. wait until은 조건이 참이 될 때까지 읽는다 | 6.5, 6.6 |
+| `let` | 값 이름 | 읽은 값에 이름을 붙이고 기록한다 | 6.4, 6.6 |
+| `call` | 부르기 | 그룹을 그 자리에 펼친다. 코드 명령이면 실행한다 | 6.6 |
+| `start` | 자원 시작 | 자원을 잡고 as 뒤의 핸들 이름을 붙인다 | 6.4, 6.6, 6.7 |
+| `stop` | 자원 놓기 | start로 잡은 자원을 놓는다 | 6.6, 6.7 |
+| `attach` | 산출물 붙이기 | 핸들의 산출물을 결과에 붙인다 | 6.6, 6.7 |
+| `repeat` | 반복 | 본문을 정한 횟수만큼 반복한다 | 6.6, 6.8 |
+| `for` | 값마다 반복 | for each로 나열한 값마다 본문을 반복한다 | 6.6, 6.8 |
+| `in` | 값 줄 | for each의 값을 나눠 쓰는 줄이다 | 6.8 |
+
+**시험**(`tests/keywords`). 근거 시험: 위 표의 줄을 이 문서에서 `include_str!`로 읽어 상수와 줄마다 견주고(철자, 제목, 도움말, 차례), 키워드의 철자와 차례를 설계 6.2절의 "줄 머리 키워드" 줄과 견준다. 사본 시험: 시험에 손으로 쓴 키워드의 차례와 `keyword_entry`가 그 키워드의 줄을 주는 것. 글의 꼴: 제목과 도움말이 비지 않고 한 줄이며 표의 칸 구분자(`|`)가 없고, 제목이 겹치지 않는다. `CommandKind::Keyword`의 같음. 크레이트 안의 단위 시험은 상수의 자리와 `match`가 맞는지 본다.
+
+**주도 세션이 볼 것.** 위 표의 제목과 도움말 58개(결정 37절). 제목은 설계가 이름을 주지 않은 곳에서 이 행이 지은 짧은 이름이다(`늘 참`, `한 번도 아님`, `값 줄` 같은 것). 고치면 이 표와 상수가 함께 바뀐다.

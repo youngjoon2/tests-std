@@ -2,12 +2,16 @@
 //! description document, section 8).
 
 use hbs_bench::DutValue;
-use hbs_catalog::{CommandId, CommandKind, DeviceType, Param, ReadingClass, Registry, TypeLookup};
-use hbs_schema::{Name, TypeName, ValueType};
-use hbs_script::{EditOp, Node, NodeKind, ParamType, edit};
+use hbs_catalog::{
+    CommandId, CommandKind, CommandOrigin, DeviceType, KEYWORD_ENTRIES, Param, ReadingClass,
+    Registry, TypeLookup, group_command,
+};
+use hbs_schema::{Name, Spanned, TypeName, ValueType};
+use hbs_script::{EditOp, Keyword, Node, NodeKind, Operand, ParamType, Reference, ValueExpr, edit};
 use hbs_text::{ByteRange, LineId, Patch};
 
 use crate::input::{DutInput, ImportTarget, SourceFile};
+use crate::value::{fits, listed, unify};
 
 /// The most candidates one completion gives. The candidates past it are counted in
 /// [`Completion::omitted`], never dropped silently and never stood in for by a marker element.
@@ -78,13 +82,15 @@ pub struct Completion {
 /// document, section 8).
 ///
 /// The place is read from the text of the caret's line before the caret: at the head of a
-/// line the roles; after `ROLE.` the verbs of its type (after `start`, its streams; in a
-/// condition, its readings: levels only outside a window); after a member the required
-/// arguments the line does not write yet; after `NAME=` or a comparison the words of the
-/// enumeration, the units of the dimension after a number and the `$dut.` values of the
-/// profile whose type fits; after `call` the groups the file can call; after `uses` the types.
-/// Each category in declaration order, never sorted again; a typed prefix keeps the
-/// candidates that start with it and the patch replaces it.
+/// line the keywords the place takes (in the order of design 6.2) and then the roles, where
+/// the place takes a command line; after `ROLE.` the verbs of its type (after `start`, its
+/// streams; in a condition, its readings: levels only outside a window); after a member the
+/// required arguments the line does not write yet; after `NAME=` or a comparison the words of
+/// the enumeration, the units of the dimension after a number, the `$dut.` values of the
+/// profile whose type fits and then the `$name`s in scope whose type fits; after `call` the
+/// groups the file can call; after `uses` the types. Each category in declaration order,
+/// never sorted again; a typed prefix keeps the candidates that start with it and the patch
+/// replaces it.
 pub fn complete(input: &CompletionInput<'_>) -> Completion {
     let candidates = match input.files.get(input.file) {
         Some(file) => Completer { input, file }.candidates(),
@@ -148,7 +154,7 @@ impl<'a> Completer<'_, 'a> {
                     self.members(role, typed, Member::Verb, group)
                 }
                 Some(_) => Vec::new(),
-                None => self.roles(head, group),
+                None => self.line_head(head, line.content.start, before),
             };
         }
         match *head {
@@ -187,6 +193,75 @@ impl<'a> Completer<'_, 'a> {
                 None => Vec::new(),
             },
         }
+    }
+
+    /// The head of a line (contract 27 row b, package S2-CGb3): the keywords the place of the
+    /// line takes, in the order of design 6.2, then the roles when the place takes a command
+    /// line. The place is the line the caret's line would stand under by its indentation
+    /// (`hbs_script.md` 4.2); a place the indentation does not give (a tab, not a multiple
+    /// of the unit, two levels deeper than the line above) offers nothing.
+    fn line_head(&self, typed: &str, start: usize, before: &str) -> Vec<Candidate> {
+        let Some(place) = self.place_of(start, before) else {
+            return Vec::new();
+        };
+        let at = self.typed_range(typed);
+        let mut candidates: Vec<Candidate> = KEYWORD_ENTRIES
+            .iter()
+            .filter(|entry| place.takes(entry.keyword))
+            .filter(|entry| entry.keyword.as_str().starts_with(typed))
+            .map(|entry| {
+                replace(
+                    entry.keyword.as_str(),
+                    CandidateKind::Keyword,
+                    at,
+                    Some(entry.help.to_owned()),
+                )
+            })
+            .collect();
+        if place.takes_commands() {
+            candidates.extend(self.roles(typed, place.group));
+        }
+        candidates
+    }
+
+    /// Where a line whose content starts at `start` and whose text before the caret is
+    /// `before` stands: the lines above it that are open at its indentation, the chain of
+    /// `hbs_script.md` 4.2. `None` when the indentation gives no place.
+    fn place_of(&self, start: usize, before: &str) -> Option<Place<'a>> {
+        let indent = before.len() - before.trim_start_matches([' ', '\t']).len();
+        let indentation = before.get(..indent)?;
+        if indentation.contains('\t') {
+            return None;
+        }
+        let depth = match (indent, self.file.script.indent_unit) {
+            (0, _) => 0,
+            // No indented line yet: this one would set the unit.
+            (_, None) => 1,
+            (spaces, Some(unit)) if unit > 0 && spaces % unit == 0 => spaces / unit,
+            _ => return None,
+        };
+        let mut chain: Vec<&'a Node> = Vec::new();
+        let mut level: &'a [Node] = &self.file.script.nodes;
+        while chain.len() < depth {
+            let Some(last) = level.iter().rev().find(|node| node.range.start < start) else {
+                break;
+            };
+            chain.push(last);
+            level = &last.children;
+        }
+        if chain.len() < depth {
+            return None;
+        }
+        Some(Place {
+            parent: chain.last().copied(),
+            in_step: chain
+                .iter()
+                .any(|node| matches!(node.kind, NodeKind::Step(_))),
+            group: chain
+                .iter()
+                .find(|node| matches!(node.kind, NodeKind::Group(_)))
+                .copied(),
+        })
     }
 
     /// The type of the role a line names: a role parameter of the enclosing group, or a role
@@ -498,17 +573,211 @@ impl<'a> Completer<'_, 'a> {
             .filter(|word| word.starts_with(typed))
             .map(|word| replace(word, CandidateKind::Word, at, None))
             .collect();
-        if typed.starts_with('$')
-            && let Some(dut) = self.input.dut
-        {
-            for (path, value) in dut.profile.values() {
-                let label = format!("$dut.{path}");
-                if label.starts_with(typed) && dut_fits(&value, value_type) {
-                    candidates.push(replace(&label, CandidateKind::DutValue, at, None));
+        if typed.starts_with('$') {
+            if let Some(dut) = self.input.dut {
+                for (path, value) in dut.profile.values() {
+                    let label = format!("$dut.{path}");
+                    if label.starts_with(typed) && dut_fits(&value, value_type) {
+                        candidates.push(replace(&label, CandidateKind::DutValue, at, None));
+                    }
+                }
+            }
+            for (name, of_type) in self.names() {
+                let label = format!("${}", name.as_str());
+                if label.starts_with(typed) && fits(&of_type, value_type) {
+                    candidates.push(replace(&label, CandidateKind::Reference, at, None));
                 }
             }
         }
         candidates
+    }
+
+    /// The `$name`s the caret's line can read, each with its value type, in the order of the
+    /// lines that declare them (contract 27 row b, package S2-CGb3; the scope rule of section
+    /// 4.10 item 15): in a group its value parameters (their types from `group_command`), its
+    /// loop variables around the line and the `let`s above the line in the group; in a test
+    /// the `let`s of the file `setup`, then the loop variables around the line and the `let`s
+    /// above it in the test; in the file `setup` its `let`s above the line; in the file
+    /// `teardown` the `let`s of the file `setup` and its own above the line. A name declared
+    /// inside a `repeat` or a `for each` is in scope only inside it. A name whose type is not
+    /// known here (a `let` of a `call`, a loop over a value that is no literal) is left out:
+    /// no type fits it (`ref-type`).
+    fn names(&self) -> Vec<(Name, ValueType)> {
+        let document = self.file.document;
+        let offset = self.input.offset;
+        let Some(line) = document
+            .lines()
+            .iter()
+            .find(|line| line.content.start <= offset && offset <= line.content.end)
+        else {
+            return Vec::new();
+        };
+        let nodes = &self.file.script.nodes;
+        let Some(parents) = parents_of(nodes, line.id) else {
+            return Vec::new();
+        };
+        let Some(top) = parents.first().copied() else {
+            return Vec::new();
+        };
+        let mut scope = Scope {
+            line: line.id,
+            start: line.content.start,
+            parents: &parents,
+            group: None,
+            names: Vec::new(),
+        };
+        match &top.kind {
+            NodeKind::Group(name) => {
+                scope.group = Some(top);
+                self.group_params(top, name, &mut scope.names);
+                self.walk(&top.children, &mut scope);
+            }
+            NodeKind::Test(_) | NodeKind::Teardown => {
+                self.file_setup(&mut scope);
+                self.walk(&top.children, &mut scope);
+            }
+            NodeKind::Setup => {
+                self.walk(&top.children, &mut scope);
+            }
+            _ => {}
+        }
+        scope.names
+    }
+
+    /// The value parameters of the group `group` with their types, as `group_command` defines
+    /// them; none when it refuses the group.
+    fn group_params(&self, group: &Node, name: &Spanned<Name>, names: &mut Vec<(Name, ValueType)>) {
+        let Some(id) = TypeName::new(name.value.as_str()) else {
+            return;
+        };
+        let Ok(def) = group_command(
+            CommandId {
+                name: id,
+                major: None,
+            },
+            group,
+            self.file.document,
+            CommandOrigin::ProjectFile,
+            self.input.registry,
+        ) else {
+            return;
+        };
+        for param in def.params {
+            if !matches!(param.value_type, ValueType::Role(_)) {
+                names.push((param.name, param.value_type));
+            }
+        }
+    }
+
+    /// The `let`s of the file `setup`, which every test and the file `teardown` see.
+    fn file_setup(&self, scope: &mut Scope<'_, 'a>) {
+        for node in &self.file.script.nodes {
+            if matches!(node.kind, NodeKind::Setup) {
+                self.walk(&node.children, scope);
+            }
+        }
+    }
+
+    /// Adds the names `nodes` declare above the caret's line to `scope`. `true` when the walk
+    /// reached the caret's line, so that nothing after it counts.
+    fn walk(&self, nodes: &'a [Node], scope: &mut Scope<'_, 'a>) -> bool {
+        for node in nodes {
+            if node.line == scope.line || node.range.start >= scope.start {
+                return true;
+            }
+            let around = scope.parents.iter().any(|parent| parent.line == node.line);
+            match &node.kind {
+                NodeKind::Let { name, source } => {
+                    if let Some(of_type) = self.let_type(source, scope) {
+                        scope.names.push((name.value.clone(), of_type));
+                    }
+                }
+                NodeKind::ForEach { variable, values } => {
+                    if around {
+                        if let Some(of_type) = self.loop_type(node, values) {
+                            scope.names.push((variable.value.clone(), of_type));
+                        }
+                        return self.walk(&node.children, scope);
+                    }
+                }
+                NodeKind::Repeat(_) => {
+                    if around {
+                        return self.walk(&node.children, scope);
+                    }
+                }
+                _ => {
+                    if self.walk(&node.children, scope) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// The type of the value a `let` reads: the field of a reading of a role (the field it
+    /// names, else the reading's default field, else its one field), or the type of a
+    /// `$name` above it. `None` for another source.
+    fn let_type(&self, source: &Operand, scope: &Scope<'_, 'a>) -> Option<ValueType> {
+        match source {
+            Operand::Reading {
+                role,
+                reading,
+                field,
+                ..
+            } => {
+                let kind = self.role_type(role.value.as_str(), scope.group)?;
+                let declared = kind.reading(&reading.value)?;
+                let found = match field {
+                    Some(field) => declared
+                        .fields
+                        .iter()
+                        .find(|candidate| candidate.name == field.value),
+                    None => match (&declared.default_field, declared.fields.as_slice()) {
+                        (Some(default), _) => declared
+                            .fields
+                            .iter()
+                            .find(|candidate| candidate.name == *default),
+                        (None, [single]) => Some(single),
+                        _ => None,
+                    },
+                }?;
+                Some(found.value_type.clone())
+            }
+            Operand::Reference(reference) => match &reference.value {
+                Reference::Name { name, field: None } => scope
+                    .names
+                    .iter()
+                    .rev()
+                    .find(|(declared, _)| declared == name)
+                    .map(|(_, of_type)| of_type.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The type of the values of a `for each` line and of its `in` lines, joined as the
+    /// binder joins them; `None` when one is no literal or the types do not join.
+    fn loop_type(&self, node: &Node, values: &[Spanned<ValueExpr>]) -> Option<ValueType> {
+        let units = self.input.registry.units();
+        let mut joined: Option<ValueType> = None;
+        let more = node.children.iter().filter_map(|child| match &child.kind {
+            NodeKind::In(more) => Some(more.as_slice()),
+            _ => None,
+        });
+        for value in values.iter().chain(more.flatten()) {
+            let (_, of_type) = listed(value, units).ok()?;
+            match &mut joined {
+                None => joined = Some(of_type),
+                Some(first) => {
+                    if !unify(first, &of_type) {
+                        return None;
+                    }
+                }
+            }
+        }
+        joined
     }
 
     /// The groups a `call` can name: the file's own groups and those of its imports, the
@@ -571,6 +840,114 @@ impl<'a> Completer<'_, 'a> {
             end: self.input.offset,
         }
     }
+}
+
+/// The place of a line head: the line it stands under (`None`: the file), whether a `step`
+/// holds it, and the group that holds it.
+struct Place<'n> {
+    parent: Option<&'n Node>,
+    in_step: bool,
+    group: Option<&'n Node>,
+}
+
+/// The item lines that are keywords (`hbs_script.md` 19.1), without `always` and `never`,
+/// which need a window (19.3).
+const ITEMS: [Keyword; 10] = [
+    Keyword::Call,
+    Keyword::Start,
+    Keyword::Within,
+    Keyword::Wait,
+    Keyword::Expect,
+    Keyword::Let,
+    Keyword::Stop,
+    Keyword::Attach,
+    Keyword::Repeat,
+    Keyword::For,
+];
+
+/// The header lines of a test (`hbs_script.md` 19.1).
+const HEADERS: [Keyword; 7] = [
+    Keyword::About,
+    Keyword::Id,
+    Keyword::Tags,
+    Keyword::Duts,
+    Keyword::Needs,
+    Keyword::On,
+    Keyword::Watch,
+];
+
+/// The lines of the file's depth (`hbs_script.md` 19.1).
+const FILE_LINES: [Keyword; 7] = [
+    Keyword::Hbt,
+    Keyword::Uses,
+    Keyword::Import,
+    Keyword::Setup,
+    Keyword::Teardown,
+    Keyword::Group,
+    Keyword::Test,
+];
+
+impl Place<'_> {
+    /// Whether a line of `keyword` can stand here: the parent takes it (`hbs_script.md` 19.1)
+    /// and the place alone does not refuse it (19.3: `always` and `never` outside a window,
+    /// `step` inside a `step`).
+    fn takes(&self, keyword: Keyword) -> bool {
+        let body = ITEMS.contains(&keyword) || (keyword == Keyword::Step && !self.in_step);
+        let Some(parent) = self.parent else {
+            return FILE_LINES.contains(&keyword);
+        };
+        match &parent.kind {
+            NodeKind::Group(_) => matches!(keyword, Keyword::About | Keyword::Param) || body,
+            NodeKind::Param(_) => keyword == Keyword::About,
+            NodeKind::Test(_) => {
+                HEADERS.contains(&keyword)
+                    || matches!(keyword, Keyword::Setup | Keyword::Teardown)
+                    || body
+            }
+            NodeKind::Step(_) | NodeKind::Repeat(_) => body,
+            NodeKind::ForEach { .. } => keyword == Keyword::In || body,
+            NodeKind::Setup | NodeKind::Teardown => {
+                ITEMS.contains(&keyword) && !matches!(keyword, Keyword::Repeat | Keyword::For)
+            }
+            NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => {
+                keyword == Keyword::Within
+            }
+            NodeKind::Within(_) => matches!(
+                keyword,
+                Keyword::Expect | Keyword::Always | Keyword::Never | Keyword::Let
+            ),
+            _ => false,
+        }
+    }
+
+    /// Whether a command line (`ROLE.VERB`) can stand here: the parent takes item lines
+    /// (`hbs_script.md` 19.1).
+    fn takes_commands(&self) -> bool {
+        self.parent.is_some_and(|parent| {
+            matches!(
+                parent.kind,
+                NodeKind::Group(_)
+                    | NodeKind::Test(_)
+                    | NodeKind::Step(_)
+                    | NodeKind::Repeat(_)
+                    | NodeKind::ForEach { .. }
+                    | NodeKind::Setup
+                    | NodeKind::Teardown
+            )
+        })
+    }
+}
+
+/// The names a `$name` of one line can read, gathered from the lines above it.
+struct Scope<'p, 'n> {
+    /// The caret's line, and the start of its content.
+    line: LineId,
+    start: usize,
+    /// The lines around the caret's line, outermost first.
+    parents: &'p [&'n Node],
+    /// The group the line is in.
+    group: Option<&'n Node>,
+    names: Vec<(Name, ValueType)>,
 }
 
 /// Which members of a type a place offers.
