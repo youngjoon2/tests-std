@@ -1,4 +1,4 @@
-//! The staged std pack of contract 24 (`fixtures/s2/packs/std/`, `hbs_catalog.md` 17): the
+//! The std pack of contract 24 (`packs/std/`, `hbs_catalog.md` 17): the
 //! digest of the exact bytes of each of the seven files equals its line in
 //! `fixtures/s2/digests/std.txt` and the digest fixture of `hbs_catalog`; each file is TOML that
 //! `parse_toml` reads; and the files sit in the product place of the fixtures, in the folder
@@ -49,7 +49,7 @@ fn every_file_of_the_std_pack_has_the_digest_of_std_txt() {
         let Some((written, listed_path)) = line.split_once("  ") else {
             panic!("no two spaces in `{line}`");
         };
-        assert_eq!(listed_path, format!("fixtures/s2/packs/std/{path}"));
+        assert_eq!(listed_path, format!("packs/std/{path}"));
         let written = Digest::new(written).unwrap_or_else(|| panic!("not a digest: `{line}`"));
         assert_eq!(digest(text.as_bytes()), written, "{path}");
         assert_eq!(fixture, written, "{path}");

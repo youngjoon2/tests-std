@@ -3,7 +3,7 @@
 //! contracts (S2-C plan W-5); and contract 23: excerpts, the project root, file kinds, pack
 //! digests, the data files of the example project and their decoding, profile chains, pack
 //! discovery, range patches with their locality property, image segments, imports, and the
-//! functions that were stage stubs; and contract 24: the digests and the place of the staged
+//! functions that were stage stubs; and contract 24: the digests and the place of the
 //! std pack's files, and the digest of the example's simulation model. Contract 26: the
 //! registry content digest, the stage-2 lines of the run input digest, the blocks of
 //! `fixtures/s2/digests/registry.txt`, and the loader over the repository and its cases.

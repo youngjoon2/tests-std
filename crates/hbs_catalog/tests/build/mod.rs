@@ -82,7 +82,7 @@ fn parts(packs: Vec<PackPart>) -> RegistryParts {
     }
 }
 
-/// The std pack in the product place as the loader reads `fixtures/s2/packs/std/`: the six
+/// The std pack in the product place as the loader reads `packs/std/`: the six
 /// type files in the order of its manifest.
 fn std_part() -> PackPart {
     PackPart {

@@ -14,8 +14,10 @@ use crate::{
     TwinExpr, TwinReading, TwinVar, TwinVerb, Verb,
 };
 
-/// The type file `packs/std/types/supply.type.toml`.
-pub const TEXT_SUPPLY_V1: &str = include_str!("../../../../packs/std/types/supply.type.toml");
+/// The stage-1 type file `supply.type.toml`, embedded from its frozen copy under
+/// `fixtures/s1/types/` (S2-C plan L-8): the bytes `packs/std/types/supply.type.toml` had in
+/// stage 1.
+pub const TEXT_SUPPLY_V1: &str = include_str!("../../../../fixtures/s1/types/supply.type.toml");
 
 /// The digest file of the type files: `fixtures/s1/digests/types.txt`.
 pub const TEXT_DIGESTS_TYPES: &str = include_str!("../../../../fixtures/s1/digests/types.txt");

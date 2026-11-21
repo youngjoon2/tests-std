@@ -1,5 +1,5 @@
 //! Helpers of the tests: the lines of a text, walks over a hand-built tree, the stage-1
-//! shapes of three members contract 24 widened, and the trees of the staged type files
+//! shapes of three members contract 24 widened, and the trees of the stage-2 type files
 //! declared line by line. Nothing here is the code under test.
 
 use hbs_catalog::{DeviceType, EffectDecl, SafeDecl, SafeState, Twin, Verb};
@@ -151,7 +151,7 @@ pub fn all_leaves(table: &TreeTable) -> Vec<&TreeValue> {
 }
 
 /// The tree of a type file of the narrow form, declared to `TreeBuilder` line by line from its
-/// text (`hbs_catalog.md` 19.1: the trees of the staged files are the tests'). The staged files
+/// text (`hbs_catalog.md` 19.1: the trees of the stage-2 files are the tests'). The stage-2 files
 /// hold the form this allows: one `key = value` per line with a string, a boolean, a decimal
 /// integer, a one-line array or a one-line inline table, `[a.b]` and `[[a.b]]` headers, empty lines, no comment, no
 /// escape and no dotted key. A line of another form stops the test.

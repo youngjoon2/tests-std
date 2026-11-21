@@ -1,6 +1,6 @@
 # 접점 17, 24, 26: 타입 파일, 쌍둥이 데이터, std 팩, 레지스트리 (`hbs_catalog`)
 
-계약 17, 24, 26의 설명 문서 가운데 `hbs_catalog`의 몫이다. 계약 27 행 b가 엔진 키워드의 정의를 더했다(25절). 코드와 fixture는 `crates/hbs_catalog/`에 있다. 1단계 타입 파일은 `packs/std/types/supply.type.toml`에, 그 다이제스트는 `fixtures/s1/digests/types.txt`에 있다. 2단계 std 팩(매니페스트와 타입 파일 여섯)은 단계적으로 `fixtures/s2/packs/std/`에, 그 다이제스트는 `fixtures/s2/digests/std.txt`에 있다(꾸러미 S2-C 계획 W-5, 17절). 쌍둥이 데이터를 돌리는 뜻은 `hbs_sim.md`(계약 44, 그 2단계 몫은 계약 24의 행 e1), 레지스트리 스냅샷과 명령은 계약 26(23절)이고 팩 적재는 `hbs_files.md` 29절이다.
+계약 17, 24, 26의 설명 문서 가운데 `hbs_catalog`의 몫이다. 계약 27 행 b가 엔진 키워드의 정의를 더했다(25절). 코드와 fixture는 `crates/hbs_catalog/`에 있다. 1단계 타입 파일은 얼린 사본 `fixtures/s1/types/supply.type.toml`에, 그 다이제스트는 `fixtures/s1/digests/types.txt`에 있다. 2단계 std 팩(매니페스트와 타입 파일 여섯)은 제품 자리 `packs/std/`에, 그 다이제스트는 `fixtures/s2/digests/std.txt`에 있다(꾸러미 S2-C 계획 W-5, L-8, 17절). 전환 꾸러미 S2-CX 전까지는 2단계 std 팩이 `fixtures/s2/packs/std/`에 옮겨 두어져 있었고 `packs/std/types/supply.type.toml`이 1단계 바이트였다. 쌍둥이 데이터를 돌리는 뜻은 `hbs_sim.md`(계약 44, 그 2단계 몫은 계약 24의 행 e1), 레지스트리 스냅샷과 명령은 계약 26(23절)이고 팩 적재는 `hbs_files.md` 29절이다.
 
 - 크레이트: `hbs_catalog`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 의존으로 `hbs_script`를 쓴다(타입 파일의 조건을 같은 조건 문법으로 읽는다). 시험에서만 `proptest`를 쓴다.
 - 하는 일: 타입 파일 하나를 읽은 트리를 타입 있는 모델 `DeviceType`으로 복호한다. 타입들을 변하지 않는 레지스트리로 묶고, 맨 타입 이름으로 찾는다. 계약 26: 적재기가 준 조각에서 팩을 고르고 단위를 모아 레지스트리를 짓고, 명령 정의의 모양 하나(`CommandDef`)와 검색, 세대가 붙은 스냅샷을 준다.
@@ -28,7 +28,7 @@
 | 공개 표면, 타입 파일의 내용, 부분집합, 복호 종류, fixture의 목록 | 꾸러미 S1-C 계획 1.2절, 3.3절, 계약 17, 5장 |
 | 동작과 읽기는 이름공간 하나(OD-2), 설계 14장이 보이지 않는 키(OD-3), std 팩의 자리와 고정 목록(OD-7), `output`의 출처는 설정값 되읽기(OD-15), 형식 판 `schema = 1`(OD-21), 두 major의 맨 이름은 모호함(OD-25), 종류 이름은 계약 저자가 정한다(OD-27), `unknown` 낱말에 뜻이 없다(OD-44) | 꾸러미 S1-C의 결정 |
 | 조건 문법과 문맥마다 받는 피연산자 | `hbs_script.md` 6절. 계획 2.4절 |
-| 계약 24: 타입 집합(다섯과 `raw`), 타입 모델과 타입 파일 전체, 쌍둥이 데이터, std 팩의 단계적 자리, 하류의 모양 바뀜 | 꾸러미 S2-C 계획 0절(W-1~W-5), 2절, 3절, 4절 계약 24, 7.1절 행 d2. 부록 B(`part-data.md`) D-3. 결정 3절(O1), 9절(행 a의 4, 행 c의 1). 계획 OD-39, OD-40, OD-41, OD-43, OD-45, OD-63, OD-64 |
+| 계약 24: 타입 집합(다섯과 `raw`), 타입 모델과 타입 파일 전체, 쌍둥이 데이터, std 팩의 단계적 자리와 그 전환(S2-CX), 하류의 모양 바뀜 | 꾸러미 S2-C 계획 0절(W-1~W-5), 11절(L-8), 2절, 3절, 4절 계약 24, 7.1절 행 d2. 부록 B(`part-data.md`) D-3. 결정 3절(O1), 9절(행 a의 4, 행 c의 1). 계획 OD-39, OD-40, OD-41, OD-43, OD-45, OD-63, OD-64 |
 | 안전 상태가 역할마다(릴레이, 디버거), "없음"의 명시, 그룹, 사건, 시작형, 팩 단위, 쌍둥이도 데이터 | 설계 3장 |
 | 명령의 정의: 인자의 기본값과 주 인자, 시간 성질과 전형 지연, (역할, 채널)의 보유와 해제, 제공 안 됨 | 설계 5장 |
 | 계약 26: 레지스트리 스냅샷과 세대, 팩의 자리와 상태, 팩 고르기와 고정, 단위를 모으는 차례, 명령의 모양 하나, 검색 | 꾸러미 S2-C 계획 4절 계약 26, 3.2절, 3.5절, 7.1절 행 f. 부록 B D-4. 결정 OD-4 (b), OD-46 (a), OD-48 (b), OD-49 (a), OD-50, OD-62 (a). 설계 4장, 5장. ADR 0028 A, B |
@@ -408,7 +408,7 @@ impl Registry {
 
 - 저장소의 `packs/std/`이고, 설치되면 `hbs.exe` 옆의 `packs\std\`다(설계 4장의 `<설치>\packs\`, OD-7).
 - 1단계에는 `pack.toml`이 없다. 적재하는 타입 파일은 고정 목록 `types\supply.type.toml` 하나다. 그 목록은 파일을 읽는 쪽(계약 21의 `hbs_cli`)의 상수이고, 이 크레이트에는 경로가 없다. 계약 23과 24가 매니페스트를 더하고 목록을 그것으로 바꾼다.
-- 계약 24의 std 팩(매니페스트와 타입 파일 여섯)은 S2-CX까지 `fixtures/s2/packs/std/`에 있다(계획 W-5, OD-1 (a)). `packs/std/types/supply.type.toml`은 그때까지 1단계의 바이트를 지킨다. 시험은 그 자리를 `hbs_files::fixtures::product_place()`로 얻고, 경로를 글로 적지 않는다. S2-CX가 파일을 같은 바이트로 `packs/std/`에 옮긴다(다이제스트는 그대로다). 17절.
+- 계약 24의 std 팩(매니페스트와 타입 파일 여섯)은 S2-CX까지 `fixtures/s2/packs/std/`에 있었다(계획 W-5, OD-1 (a)). `packs/std/types/supply.type.toml`은 그때까지 1단계의 바이트를 지켰다. 전환 꾸러미 S2-CX가 파일을 같은 바이트로 `packs/std/`에 옮겼고(다이제스트는 그대로다), 1단계 바이트는 얼린 사본 `fixtures/s1/types/supply.type.toml`로 남았다(12.1절, 계획 L-8). 시험은 제품 자리를 `hbs_files::fixtures::product_place()`로 얻고, 경로를 글로 적지 않는다. 17절.
 - 시뮬레이터는 호스트가 넘긴 사본을 다이제스트와 함께 읽는다(계약 44, OD-6). 두 프로세스가 같은 크레이트로 같은 바이트를 복호한다.
 - 제품에 실린 타입 파일도 사용자 팩의 타입과 같은 형식이고 같은 복호기를 지난다(설계 1장 원칙 3, I14). 내장된 대체 경로는 없다.
 
@@ -454,13 +454,13 @@ impl Registry {
 
 `.gitattributes`의 `* -text` 아래에서 바이트 그대로다.
 
-**타입 파일** `packs/std/types/supply.type.toml`. 제품 데이터이고 기준으로도 쓴다.
+**타입 파일** `fixtures/s1/types/supply.type.toml`. 1단계에 제품 데이터 `packs/std/types/supply.type.toml`이던 바이트의 얼린 사본이고 기준으로만 쓴다. 전환 꾸러미 S2-CX가 그 자리에 2단계 파일을 옮기면서 1단계 바이트를 이 사본으로 남겼다(꾸러미 S2-C 계획 L-8, 8절).
 
 - 1411바이트, 71줄. UTF-8이고 모두 ASCII다. LF이고 BOM이 없고 끝 줄바꿈이 하나다. 탭, 들여쓰기, 줄 끝 공백, 주석이 없다.
 - 내용은 계획 1.2절 그대로다. 줄 순서는 설계 14장의 발췌를 따르고, 그 발췌에 없는 키(`poll_period`, 읽기 `current`·`setpoint`·`output`, 필드 표, `values`, `input`, `[twin.verb.off]`, 쌍둥이 읽기 셋)를 계획이 적은 자리에 넣었다. 머리 표 사이의 빈 줄은 동작 하나, 읽기 하나의 묶음을 가른다.
 - `schema` 줄이 없다(형식 1). 그룹, 사건, 정격이 없다.
 
-**다이제스트** `fixtures/s1/digests/types.txt`. 첫 줄 `hbs-digests 1`. 그다음 줄 하나: `sha256:<소문자 16진수 64자>`, U+0020 둘, 저장소 뿌리에서의 경로 `packs/std/types/supply.type.toml`. LF이고 끝 줄바꿈이 있다. 꼴은 `tests.txt`와 같다(`hbs_script.md` 12.1절).
+**다이제스트** `fixtures/s1/digests/types.txt`. 첫 줄 `hbs-digests 1`. 그다음 줄 하나: `sha256:<소문자 16진수 64자>`, U+0020 둘, 저장소 뿌리에서의 경로 `fixtures/s1/types/supply.type.toml`(S2-CX 전까지 `packs/std/types/supply.type.toml`. 경로 칸만 바뀌었고 값은 그대로다). LF이고 끝 줄바꿈이 있다. 꼴은 `tests.txt`와 같다(`hbs_script.md` 12.1절).
 
 ### 12.2 코드 (`hbs_catalog::fixtures`)
 
@@ -497,7 +497,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `de
 ## 14. 만든 방법
 
 - 타입 파일은 계획 1.2절에서 손으로 썼다. 바이트(LF, BOM 없음, 끝 줄바꿈 하나)는 쓴 뒤에 다시 셌다.
-- 다이제스트는 `Get-FileHash -Algorithm SHA256 packs\std\types\supply.type.toml`로 계산했고 `sha256sum packs/std/types/supply.type.toml`의 값과 같았다.
+- 다이제스트는 `Get-FileHash -Algorithm SHA256 packs\std\types\supply.type.toml`로 계산했고 `sha256sum packs/std/types/supply.type.toml`의 값과 같았다(1단계의 자리). 전환 꾸러미 S2-CX는 얼린 사본 `fixtures/s1/types/supply.type.toml`에서 두 도구로 같은 값을 다시 얻었다.
 - 트리 fixture는 키와 값을 파일 순서대로 선언하고 `TreeBuilder`가 글과 대조했다. 모델 fixture는 계획 1.2절과 이 문서의 4절에서 구조체 리터럴로 썼다. `tests/forms/`가 두 모양을 손으로 쓴 표와 조각마다 견준다(키의 순서, 효과 등급과 출처의 철자, 단위, 쌍둥이의 식, 조건의 범위).
 
 ## 15. 계획의 글자보다 더 정한 것
@@ -885,11 +885,11 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 | `can` | 인자 타입 `bytes`, 사건 `frame`, 그룹(`not-supported-yet`). `confirmed_by`, `stream`, 쌍둥이의 `streams`(`key-unknown`) |
 | `raw` | `safe = "none"`과 `twin = "none"`(`value-type`). 인자 타입 `bytes`(`not-supported-yet`). 출력 `output`(`key-unknown`). 그룹은 없다 |
 
-## 17. std 팩 (계약 24, 단계적 자리)
+## 17. std 팩 (계약 24, 제품 자리)
 
 ### 17.1 자리와 매니페스트
 
-- `fixtures/s2/packs/std/pack.toml`과 `types/` 아래의 타입 파일 여섯이다. 매니페스트의 꼴은 `hbs_bench.md` 24절이다: `id = "std"`, `version = "0.2.0"`, `host_api = "^1"`, `license = "LicenseRef-hbstudio"`, `files`(자신과 타입 파일 여섯, 그 차례), `[[type]]` 여섯(`file`, 같은 차례). 드라이버, 명령, 단위는 없다. std 팩은 맨 이름을 선언한다(id 규칙의 예외).
+- `packs/std/pack.toml`과 `types/` 아래의 타입 파일 여섯이다. 전환 꾸러미 S2-CX 전까지는 같은 바이트가 옮겨 둔 자리 `fixtures/s2/packs/std/`에 있었다(꾸러미 S2-C 계획 W-5, L-8, 8절). 매니페스트의 꼴은 `hbs_bench.md` 24절이다: `id = "std"`, `version = "0.2.0"`, `host_api = "^1"`, `license = "LicenseRef-hbstudio"`, `files`(자신과 타입 파일 여섯, 그 차례), `[[type]]` 여섯(`file`, 같은 차례). 드라이버, 명령, 단위는 없다. std 팩은 맨 이름을 선언한다(id 규칙의 예외).
 - 버전 `0.2.0`과 라이선스 `LicenseRef-hbstudio`는 이 계약이 정한 자리표다. 제품의 라이선스는 소유자가 정한다(꾸러미 S2-C2 보고의 요청).
 - 이 팩이 제품 자리에서 검증되지 않은 상태로 쓰이는 것(OD-46 (a))과 그 상태의 이름은 계약 26의 것이다.
 
@@ -924,7 +924,7 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 | `types/can.type.toml` | 958 | 55 | `b018203fc994b3510f395db05c1da7060b2c09219e6c3d50e834be0741d95345` |
 | `types/raw.type.toml` | 250 | 16 | `7f114c55eb7f3ee2795ff49bff651bdcf4b6f9cd8d08aac7af5c7dd4dfd0d37d` |
 
-- `fixtures/s2/digests/std.txt`: 첫 줄 `hbs-digests 1`, 그다음 이 표의 차례로 일곱 줄 `sha256:<16진수>  fixtures/s2/packs/std/<경로>`. 꼴은 `tests.txt`, `example.txt`와 같다.
+- `fixtures/s2/digests/std.txt`: 첫 줄 `hbs-digests 1`, 그다음 이 표의 차례로 일곱 줄 `sha256:<16진수>  packs/std/<경로>`. 꼴은 `tests.txt`, `example.txt`와 같다. S2-CX 전까지 경로 칸은 `fixtures/s2/packs/std/<경로>`였다. S2-CX는 경로 칸과 그것을 견주는 시험 셋(`hbs_catalog`의 `tests/std_files`, `hbs_files`의 `tests/std_pack_files`, `tests/registry_digests`)의 경로만 바꿨고 값은 그대로다(꾸러미 S2-C 결정 24절의 3).
 - `supply.type.toml`은 1단계 파일의 모든 줄을 그 차례로 지킨다. 예외는 쌍둥이의 `state` 한 줄이다: 인라인 표는 TOML에서 뒤에 늘릴 수 없어서, 1단계의 줄 끝에 새 변수를 이어 쓴 줄이 되었다(부록 B D-3.3의 "앞부분으로 읽힌다"를 이 한 줄이 어긴다).
 - 팩 다이제스트와 레지스트리 내용 다이제스트의 손 계산 표본은 계약 26의 `digests/registry.txt`(행 f)다.
 

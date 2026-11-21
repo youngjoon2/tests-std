@@ -1,4 +1,4 @@
-//! The stage-2 std pack (`fixtures/s2/packs/std/`, contract 24, S2-C plan W-5): the manifest
+//! The stage-2 std pack (`packs/std/`, contract 24, S2-C plan W-5): the manifest
 //! and the six type files, embedded, their digests, and the types the full decoder of the wave
 //! package must give for the six files, written by hand from `hbs_catalog.md` 16 and 17.
 //!
@@ -16,26 +16,20 @@ use crate::{
     TwinRule, TwinTable, TwinVar, TwinVerb, Verb,
 };
 
-/// `fixtures/s2/packs/std/pack.toml`: the manifest of the staged std pack.
-pub const TEXT_STD_MANIFEST: &str = include_str!("../../../../fixtures/s2/packs/std/pack.toml");
-/// `fixtures/s2/packs/std/types/supply.type.toml`.
-pub const TEXT_STD_SUPPLY: &str =
-    include_str!("../../../../fixtures/s2/packs/std/types/supply.type.toml");
-/// `fixtures/s2/packs/std/types/relay.type.toml`.
-pub const TEXT_STD_RELAY: &str =
-    include_str!("../../../../fixtures/s2/packs/std/types/relay.type.toml");
-/// `fixtures/s2/packs/std/types/debugger.type.toml`.
-pub const TEXT_STD_DEBUGGER: &str =
-    include_str!("../../../../fixtures/s2/packs/std/types/debugger.type.toml");
-/// `fixtures/s2/packs/std/types/console.type.toml`.
-pub const TEXT_STD_CONSOLE: &str =
-    include_str!("../../../../fixtures/s2/packs/std/types/console.type.toml");
-/// `fixtures/s2/packs/std/types/can.type.toml`.
-pub const TEXT_STD_CAN: &str =
-    include_str!("../../../../fixtures/s2/packs/std/types/can.type.toml");
-/// `fixtures/s2/packs/std/types/raw.type.toml`.
-pub const TEXT_STD_RAW: &str =
-    include_str!("../../../../fixtures/s2/packs/std/types/raw.type.toml");
+/// `packs/std/pack.toml`: the manifest of the std pack.
+pub const TEXT_STD_MANIFEST: &str = include_str!("../../../../packs/std/pack.toml");
+/// `packs/std/types/supply.type.toml`.
+pub const TEXT_STD_SUPPLY: &str = include_str!("../../../../packs/std/types/supply.type.toml");
+/// `packs/std/types/relay.type.toml`.
+pub const TEXT_STD_RELAY: &str = include_str!("../../../../packs/std/types/relay.type.toml");
+/// `packs/std/types/debugger.type.toml`.
+pub const TEXT_STD_DEBUGGER: &str = include_str!("../../../../packs/std/types/debugger.type.toml");
+/// `packs/std/types/console.type.toml`.
+pub const TEXT_STD_CONSOLE: &str = include_str!("../../../../packs/std/types/console.type.toml");
+/// `packs/std/types/can.type.toml`.
+pub const TEXT_STD_CAN: &str = include_str!("../../../../packs/std/types/can.type.toml");
+/// `packs/std/types/raw.type.toml`.
+pub const TEXT_STD_RAW: &str = include_str!("../../../../packs/std/types/raw.type.toml");
 /// `fixtures/s2/digests/std.txt`: the digests of the seven files.
 pub const TEXT_DIGESTS_STD: &str = include_str!("../../../../fixtures/s2/digests/std.txt");
 

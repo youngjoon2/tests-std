@@ -1,4 +1,4 @@
-//! The staged std pack of contract 24 (`fixtures/s2/packs/std/`, `hbs_catalog.md` 17): the
+//! The std pack of contract 24 (`packs/std/`, `hbs_catalog.md` 17): the
 //! byte properties of the seven files, the manifest's lists, the stage-1 lines the supply file
 //! keeps, the table structure of every type file against the hand-made type of the fixtures
 //! with every value of the twin (start values, expressions, reading values, ratings, rule
@@ -34,49 +34,49 @@ use crate::support::lines;
 fn files() -> [(&'static str, &'static str, usize, usize, Digest); 7] {
     [
         (
-            "fixtures/s2/packs/std/pack.toml",
+            "packs/std/pack.toml",
             TEXT_STD_MANIFEST,
             530,
             31,
             digest_std_manifest(),
         ),
         (
-            "fixtures/s2/packs/std/types/supply.type.toml",
+            "packs/std/types/supply.type.toml",
             TEXT_STD_SUPPLY,
             3217,
             143,
             digest_std_supply(),
         ),
         (
-            "fixtures/s2/packs/std/types/relay.type.toml",
+            "packs/std/types/relay.type.toml",
             TEXT_STD_RELAY,
             1125,
             55,
             digest_std_relay(),
         ),
         (
-            "fixtures/s2/packs/std/types/debugger.type.toml",
+            "packs/std/types/debugger.type.toml",
             TEXT_STD_DEBUGGER,
             4801,
             243,
             digest_std_debugger(),
         ),
         (
-            "fixtures/s2/packs/std/types/console.type.toml",
+            "packs/std/types/console.type.toml",
             TEXT_STD_CONSOLE,
             1326,
             72,
             digest_std_console(),
         ),
         (
-            "fixtures/s2/packs/std/types/can.type.toml",
+            "packs/std/types/can.type.toml",
             TEXT_STD_CAN,
             958,
             55,
             digest_std_can(),
         ),
         (
-            "fixtures/s2/packs/std/types/raw.type.toml",
+            "packs/std/types/raw.type.toml",
             TEXT_STD_RAW,
             250,
             16,

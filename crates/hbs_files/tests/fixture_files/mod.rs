@@ -110,7 +110,7 @@ fn the_type_file_has_the_digest_of_types_txt() {
     check(
         TEXT_DIGESTS_TYPES,
         &[(
-            "packs/std/types/supply.type.toml",
+            "fixtures/s1/types/supply.type.toml",
             TEXT_SUPPLY_V1,
             digest_supply_v1(),
         )],

@@ -240,7 +240,7 @@ fn a_manifest_over_the_byte_bound_is_too_large() {
     remove(&root);
 }
 
-/// The places of the repository: the staged std pack in the product place and `acme.relay8`
+/// The places of the repository: the std pack in the product place and `acme.relay8`
 /// in the example project's place.
 #[test]
 fn the_repository_s_places_hold_the_std_pack_and_the_example_s_pack() {
