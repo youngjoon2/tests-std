@@ -6,7 +6,7 @@
 //! port's call log, and its action line has no time.
 
 use hbs_bench::fixtures::{dut_board_a, dut_no_feeds};
-use hbs_bench::{DutProfile, Rail};
+use hbs_bench::{DutProfile, Rail, UnguardedRef};
 use hbs_catalog::Registry;
 use hbs_catalog::fixtures::{registry_std, registry_with_destructive, supply_v1, verb};
 use hbs_engine::{CallParts, CallReply, Input, UnknownCause};
@@ -411,7 +411,10 @@ fn unbound_runtime_refuses_before_any_read() {
 }
 
 /// `effect_refused`: a `destructive` verb, and an `unguarded` one, are refused on the simulated
-/// target before anything else; no call.
+/// target before anything else; no call. The `unguarded` plan is built against `board_a` with
+/// `allow_unguarded = ["main.erase"]`, so the planner's `unguarded-not-allowed` (`hbs_plan.md`
+/// 4.13.1) does not stop it from running; the engine runs it against `board_a` as it is, whose
+/// `allow_unguarded` is empty, and refuses the call by its effect class.
 #[test]
 fn effect_refused_names_the_effect_class() {
     let ran = run(
@@ -440,7 +443,13 @@ fn effect_refused_names_the_effect_class() {
         Vec::new(),
     ));
     let unguarded = Registry::new(vec![kind], UnitTable::product()).unwrap();
-    let ran = run(ERASE, &unguarded, &dut_board_a(), &dut_board_a(), None);
+    let mut allowed = dut_board_a();
+    allowed.allow_unguarded.push(UnguardedRef {
+        role: name("main"),
+        vendor: None,
+        verb: name("erase"),
+    });
+    let ran = run(ERASE, &unguarded, &allowed, &dut_board_a(), None);
     let error = RefusalError::EffectRefused {
         effect: EffectClass::Unguarded,
     };

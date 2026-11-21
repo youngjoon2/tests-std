@@ -299,14 +299,12 @@ fn every_corpus_file_binds_to_its_diag() {
 }
 
 /// The words of the ten lines of design 6.9 are the messages of the corpus's findings, as
-/// `boot.messages` holds them (S2-C decisions 31 item 3): the seven of the binding, and two of
-/// the three of the script (`tab-in-line`, `orphan-indent`, `hbs_script`'s fixed sentences).
-/// The third (`window-not-attached`) names the line above it, which the script's sentence of
-/// one form cannot (`hbs_script` writes the finding where its kinds file does not see the line;
-/// a request of S2-N9b's report): its words are the norm's with "윗줄" for the name.
+/// `boot.messages` holds them (S2-C decisions 31 item 3 and 42): the seven of the binding, and
+/// the three of the script (`tab-in-line`, `orphan-indent`, and `window-not-attached`, which
+/// names the line above the window, `ign.close`).
 /// Catches: a sentence of another form, a name or value of the line left out or wrong (the
 /// type and argument, the unit and its name, the hold of two effective periods, the escape,
-/// the profiles that hold a value and the `duts` line).
+/// the profiles that hold a value and the `duts` line, the line above the window).
 #[test]
 fn the_corpus_findings_say_the_words_of_boot_messages() {
     let registry = std_registry();
@@ -352,14 +350,7 @@ fn the_corpus_findings_say_the_words_of_boot_messages() {
         let [finding] = found.as_slice() else {
             panic!("`{line}`: {} findings stand there", found.len());
         };
-        if finding.kind.0 == "window-not-attached" {
-            let general = message
-                .replace("윗줄 `ign.close`가", "윗줄이")
-                .replace("`ign.close`에서", "윗줄에서");
-            assert_eq!(finding.message, general, "{line}");
-        } else {
-            assert_eq!(finding.message, message, "{line}");
-        }
+        assert_eq!(finding.message, message, "{line}");
         checked.push(finding.kind.0);
     }
     assert_eq!(checked, MESSAGED);

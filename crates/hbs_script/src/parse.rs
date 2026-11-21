@@ -12,7 +12,7 @@ use hbs_schema::Diagnostic;
 use hbs_text::{ByteRange, Line, LineId, TextDocument};
 
 use crate::form::{self, Broken, Head, LineForm, TitleWord, Typed};
-use crate::kind::{ScriptKind, diagnostic};
+use crate::kind::{ScriptKind, diagnostic, window_not_attached};
 use crate::node::{Keyword, MAX_DEPTH, Node, NodeKind, Script};
 use crate::scan::{Pieces, Scan};
 
@@ -35,6 +35,35 @@ struct Pending {
     children: Vec<usize>,
     /// The section order among the children (section 19.2).
     order: Order,
+}
+
+/// A finding before the diagnostics are put in order (section 20).
+enum Finding<'d> {
+    /// A finding that says the sentence of its kind.
+    Kind(ScriptKind, ByteRange),
+    /// `window-not-attached`, whose sentence names the line above the window by its head as
+    /// written (`ign.close`, `call power_up`, `start uart.capture`): the line of design 6.9
+    /// that `fixtures/s2/errors/boot.messages` fixes (S2-C decisions 31 item 3, 42).
+    NotAttached { range: ByteRange, above: &'d str },
+}
+
+impl Finding<'_> {
+    /// The start of the range, then the place of the kind in the table of section 20.
+    fn order(&self) -> (usize, u8) {
+        match self {
+            Finding::Kind(kind, range) => (range.start, kind.order()),
+            Finding::NotAttached { range, .. } => {
+                (range.start, ScriptKind::WindowNotAttached.order())
+            }
+        }
+    }
+
+    fn diagnostic(self) -> Diagnostic {
+        match self {
+            Finding::Kind(kind, range) => diagnostic(kind, range),
+            Finding::NotAttached { range, above } => window_not_attached(range, above),
+        }
+    }
 }
 
 /// The binding head (section 4.2): the last `Broken` line, and its indentation.
@@ -117,7 +146,7 @@ struct Reader<'d> {
     chain: Vec<usize>,
     binder: Option<Binder<'d>>,
     /// The findings so far, with their kind for the order of section 20.
-    findings: Vec<(ScriptKind, ByteRange)>,
+    findings: Vec<Finding<'d>>,
     /// Whether a line broken by a tab in its indentation has had the one finding of the file.
     tab_reported: bool,
     /// How many node lines came before this one.
@@ -356,23 +385,24 @@ impl<'d> Reader<'d> {
         if !self.in_section_order(parent, kind) {
             self.report(ScriptKind::SectionOrder, range);
         }
+        let source = self.source;
         let parent_kind = parent.map(|node| &self.pending[node].kind);
         let in_window = matches!(parent_kind, Some(NodeKind::Within(_)));
         let mut found = Vec::new();
         match kind {
             NodeKind::Version(number) if number.value != 1 => {
-                found.push((ScriptKind::VersionUnknown, number.range));
+                found.push(Finding::Kind(ScriptKind::VersionUnknown, number.range));
             }
             NodeKind::Test(title) => {
-                let text = &self.source[title.range.start..title.range.end];
+                let text = &source[title.range.start..title.range.end];
                 if !self.titles.insert(text) {
-                    found.push((ScriptKind::TitleDuplicate, title.range));
+                    found.push(Finding::Kind(ScriptKind::TitleDuplicate, title.range));
                 }
             }
             NodeKind::Id(name) => {
-                let text = &self.source[name.range.start..name.range.end];
+                let text = &source[name.range.start..name.range.end];
                 if !self.ids.insert(text) {
-                    found.push((ScriptKind::IdDuplicate, name.range));
+                    found.push(Finding::Kind(ScriptKind::IdDuplicate, name.range));
                 }
             }
             NodeKind::Step(_) => {
@@ -381,12 +411,12 @@ impl<'d> Reader<'d> {
                     .iter()
                     .any(|&node| matches!(self.pending[node].kind, NodeKind::Step(_)));
                 if in_step {
-                    found.push((ScriptKind::StepInStep, range));
+                    found.push(Finding::Kind(ScriptKind::StepInStep, range));
                 }
             }
             NodeKind::Expect(_) => {
                 if let Some(hold) = typed.hold.filter(|_| !in_window) {
-                    found.push((ScriptKind::HoldNeedsWindow, hold));
+                    found.push(Finding::Kind(ScriptKind::HoldNeedsWindow, hold));
                 }
             }
             NodeKind::Always(_) | NodeKind::Never(_) => {
@@ -396,10 +426,10 @@ impl<'d> Reader<'d> {
                     } else {
                         ScriptKind::NeverNeedsWindow
                     };
-                    found.push((needs, range));
+                    found.push(Finding::Kind(needs, range));
                 }
                 if let Some(hold) = typed.hold {
-                    found.push((ScriptKind::HoldNotAllowed, hold));
+                    found.push(Finding::Kind(ScriptKind::HoldNotAllowed, hold));
                 }
             }
             NodeKind::Within(_) => {
@@ -411,14 +441,20 @@ impl<'d> Reader<'d> {
                     Some(node) => self.pending[node].children.last(),
                     None => self.roots.last(),
                 };
-                let after_a_send = before.is_some_and(|&node| {
-                    matches!(
-                        self.pending[node].kind,
-                        NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_)
-                    )
+                // The line above is a send: its head runs from its first token to the end of
+                // the name of what it sends.
+                let above = before.and_then(|&node| {
+                    let line = &self.pending[node];
+                    let end = match &line.kind {
+                        NodeKind::Action(action) => action.verb.range.end,
+                        NodeKind::Call(call) => call.name.range.end,
+                        NodeKind::Start(start) => start.member.range.end,
+                        _ => return None,
+                    };
+                    Some(&source[line.range.start..end])
                 });
-                if !attached && after_a_send {
-                    found.push((ScriptKind::WindowNotAttached, range));
+                if let Some(above) = above.filter(|_| !attached) {
+                    found.push(Finding::NotAttached { range, above });
                 }
             }
             _ => {}
@@ -467,7 +503,7 @@ impl<'d> Reader<'d> {
     }
 
     fn report(&mut self, kind: ScriptKind, range: ByteRange) {
-        self.findings.push((kind, range));
+        self.findings.push(Finding::Kind(kind, range));
     }
 
     fn push(
@@ -505,17 +541,17 @@ impl<'d> Reader<'d> {
                 .all(|&child| matches!(pending[child].kind, NodeKind::In(_)));
             match node.kind {
                 NodeKind::Within(_) if node.children.is_empty() => {
-                    Some((ScriptKind::EmptyWindow, node.range))
+                    Some(Finding::Kind(ScriptKind::EmptyWindow, node.range))
                 }
                 NodeKind::Step(_) | NodeKind::Repeat(_) | NodeKind::ForEach { .. }
                     if only_in_lines =>
                 {
-                    Some((ScriptKind::EmptyBlock, node.range))
+                    Some(Finding::Kind(ScriptKind::EmptyBlock, node.range))
                 }
                 _ => None,
             }
         });
-        let empty: Vec<(ScriptKind, ByteRange)> = empty.collect();
+        let empty: Vec<Finding<'_>> = empty.collect();
         self.findings.extend(empty);
     }
 
@@ -545,11 +581,8 @@ impl<'d> Reader<'d> {
             .collect();
         // Section 20: by the start of the range, then by the order of the table.
         let mut findings = self.findings;
-        findings.sort_by_key(|(kind, range)| (range.start, kind.order()));
-        let diagnostics: Vec<Diagnostic> = findings
-            .into_iter()
-            .map(|(kind, range)| diagnostic(kind, range))
-            .collect();
+        findings.sort_by_key(Finding::order);
+        let diagnostics: Vec<Diagnostic> = findings.into_iter().map(Finding::diagnostic).collect();
         Script {
             nodes,
             diagnostics,

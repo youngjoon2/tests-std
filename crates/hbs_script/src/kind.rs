@@ -160,8 +160,8 @@ impl ScriptKind {
     }
 
     /// The sentence a person reads. It is not part of the contract, but for the lines of design
-    /// 6.9 that `fixtures/s2/errors/boot.messages` fixes (`tab-in-line`, `orphan-indent`,
-    /// `window-not-attached`; S2-C decisions 31 item 3).
+    /// 6.9 that `fixtures/s2/errors/boot.messages` fixes (`tab-in-line`, `orphan-indent`, and
+    /// `window-not-attached` as [`window_not_attached`] says it; S2-C decisions 31 item 3).
     fn message(self) -> &'static str {
         match self {
             ScriptKind::VersionUnknown => "이 판이 모르는 HBT 판 번호다. 아는 판은 1이다",
@@ -187,8 +187,8 @@ impl ScriptKind {
             ScriptKind::UnitOnRadix => "`0x`나 `0b`로 쓴 수에는 단위를 붙이지 않는다",
             ScriptKind::EscapeInvalid => "글의 탈출이 형식에 없다",
             ScriptKind::ThenReserved => "`then`은 순서 있는 기대를 위해 예약된 낱말이다",
-            // Design 6.9's line names the line above (`ign.close`); this sentence of one form is
-            // made where the line is not seen, so it says "윗줄" for the name.
+            // The kind alone, without the line above. The parser's finding names that line
+            // ([`window_not_attached`]), as design 6.9's line does.
             ScriptKind::WindowNotAttached => {
                 "이 `within`은 윗줄이 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. 윗줄에서 세려면 한 단계 들여 써라. (빠른 수정)"
             }
@@ -211,6 +211,23 @@ pub(crate) fn diagnostic(kind: ScriptKind, range: ByteRange) -> Diagnostic {
         kind: DiagnosticKind(kind.as_str()),
         range,
         message: kind.message().to_owned(),
+        data: DiagnosticData::None,
+    }
+}
+
+/// `window-not-attached` with the sentence of design 6.9, which names the line above the
+/// window by `above`, its head as written (`ign.close`): the line that
+/// `fixtures/s2/errors/boot.messages` fixes (S2-C decisions 31 item 3, 42). It carries no data.
+pub(crate) fn window_not_attached(range: ByteRange, above: &str) -> Diagnostic {
+    let kind = ScriptKind::WindowNotAttached;
+    Diagnostic {
+        severity: kind.severity(),
+        layer: kind.layer(),
+        kind: DiagnosticKind(kind.as_str()),
+        range,
+        message: format!(
+            "이 `within`은 윗줄 `{above}`가 끝난 뒤에 열린다. 그 사이에 온 줄은 세지 않는다. `{above}`에서 세려면 한 단계 들여 써라. (빠른 수정)"
+        ),
         data: DiagnosticData::None,
     }
 }
