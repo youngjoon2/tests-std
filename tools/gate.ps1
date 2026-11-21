@@ -844,6 +844,10 @@ function New-ApiRule($Spec) {
 $script:ScannedFiles = @{}
 # Compile-time reads per workspace crate (Get-CompileReads), filled in the layers stage.
 $script:CompileReads = New-OrdinalTable
+# Test code per scanned .rs file (Code = HbsGate.TestCode, Text = the text it was found in),
+# filled in the layers stage; the proof-pack scan searches that text and allows the pack's names
+# in that code.
+$script:TestCode = New-OrdinalTable
 
 # ---- compile-time reads ---------------------------------------------------------------------
 # The files a crate reads at compile time besides its code: the include_str! and include_bytes!
@@ -974,6 +978,14 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
         # Every crate: the files it reads at compile time, for the core selection and the
         # compiled-sources check.
         $script:CompileReads[$member.Name] = @(Get-CompileReads ([string[]]$own) $texts)
+        # Every crate: its test code for the proof-pack scan (inline #[cfg(test)] modules, and
+        # the files its targets reach only through #[cfg(test)] module declarations).
+        $roots = @(foreach ($target in @($member.Package.targets)) {
+            $full = [IO.Path]::GetFullPath([string]$target.src_path)
+            if ($full.StartsWith($script:TreeRoot + [IO.Path]::DirectorySeparatorChar, $script:OrdinalIgnoreCase)) { $full.Substring($script:TreeRoot.Length + 1).Replace('\', '/') }
+        })
+        $testCode = [HbsGate.RustApi]::TestModules([string[]]$own, $texts, [string[]]$roots)
+        for ($k = 0; $k -lt $own.Count; $k++) { $script:TestCode[$own[$k]] = [pscustomobject]@{ Code = $testCode[$own[$k]]; Text = $texts[$k] } }
         # Every crate: module files come from .rs files inside the crate (design 12 S0-2: legacy
         # is outside the workspace; the scans must see all code a crate compiles).
         foreach ($finding in [HbsGate.RustApi]::Sources([string[]]$own, $texts, $member.Rel)) { $errors += "$($member.Name): $($finding.ToString())" }
@@ -1003,9 +1015,10 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
 
 # ---- scans ----------------------------------------------------------------------------------
 
-function Get-NameMatchers($NamesPolicy) {
+function Get-NameMatchers($Terms) {
+    # One matcher per term of names.json ("text", "hex" or "regex"; "case"; "why").
     $matchers = @()
-    foreach ($term in $NamesPolicy.terms) {
+    foreach ($term in @($Terms)) {
         $ignore = ([string]$term.case -eq 'insensitive')
         $options = [Text.RegularExpressions.RegexOptions]::CultureInvariant
         if ($ignore) { $options = $options -bor [Text.RegularExpressions.RegexOptions]::IgnoreCase }
@@ -1128,11 +1141,75 @@ function Test-WorkspaceWide([string]$Path) {
         $Path.StartsWith('.cargo/', $script:OrdinalIgnoreCase))
 }
 
+function Read-ScanPolicy($Names, $Model) {
+    # The subset marker and the proof pack of names.json (tools\README.md, Scans). Errors name
+    # each entry that is missing or could never work: a stage-end crate that is no workspace
+    # crate, a place that is not a scope-style glob, a pack without terms.
+    $errors = @()
+    $where = 'tools/policy/names.json'
+    $memberNames = @($Model.Members | ForEach-Object { [string]$_.Name })
+    $subset = [pscustomobject]@{ Name = ''; Crates = @() }
+    $entry = $Names.PSObject.Properties['subsetMarker']
+    if ($null -eq $entry -or $null -eq $entry.Value) { $errors += "${where}: no 'subsetMarker' (name and stageEndCrates)" }
+    else {
+        $value = $entry.Value
+        if (-not $value.PSObject.Properties['name'] -or ([string]$value.name) -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { $errors += "${where}: subsetMarker.name must be one identifier" }
+        else { $subset.Name = [string]$value.name }
+        if (-not $value.PSObject.Properties['stageEndCrates']) { $errors += "${where}: subsetMarker has no stageEndCrates (an empty list refuses the marker everywhere at stage end)" }
+        else {
+            foreach ($crate in @($value.stageEndCrates)) {
+                if (Test-In ([string]$crate) $memberNames) { $subset.Crates += [string]$crate }
+                else { $errors += "${where}: subsetMarker.stageEndCrates names '$crate', which is no workspace crate" }
+            }
+        }
+    }
+    $proof = [pscustomobject]@{ Pack = ''; Places = @(); Except = @(); Matchers = @() }
+    $entry = $Names.PSObject.Properties['proofPack']
+    if ($null -eq $entry -or $null -eq $entry.Value) { $errors += "${where}: no 'proofPack' (pack, places, except, terms)" }
+    else {
+        $value = $entry.Value
+        $proof.Pack = [string]$value.pack
+        if ($proof.Pack.Length -eq 0) { $errors += "${where}: proofPack.pack is empty" }
+        foreach ($key in @('places', 'except')) {
+            if (-not $value.PSObject.Properties[$key]) { $errors += "${where}: proofPack has no '$key'"; continue }
+            foreach ($glob in @($value.$key)) {
+                $problem = Test-ScopeGlob ([string]$glob)
+                if ($problem -or ([string]$glob).Length -eq 0) { $errors += "${where}: proofPack.$key '$glob': $(if ($problem) { $problem } else { 'empty' })"; continue }
+                if ($key -eq 'places') { $proof.Places += [string]$glob } else { $proof.Except += [string]$glob }
+            }
+        }
+        if ($proof.Places.Count -eq 0) { $errors += "${where}: proofPack.places names no place" }
+        if (-not $value.PSObject.Properties['terms'] -or @($value.terms).Count -eq 0) { $errors += "${where}: proofPack has no terms" }
+        else { $proof.Matchers = @(Get-NameMatchers $value.terms) }
+    }
+    if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) names.json problem(s) (listed above)" }
+    return [pscustomobject]@{ Subset = $subset; Proof = $proof }
+}
+
+function Find-ProofPackNames($Matchers, [string]$Text) {
+    # Every hit of the proof pack's terms as (Index, End, Value, Why), in text order; a hit
+    # inside a longer one is dropped (the id inside the type name).
+    $hits = @(foreach ($matcher in $Matchers) {
+        foreach ($match in $matcher.Regex.Matches($Text)) { [pscustomobject]@{ Index = $match.Index; End = $match.Index + $match.Length; Value = $match.Value; Why = $matcher.Why } }
+    })
+    if ($hits.Count -eq 0) { return @() }
+    $kept = @()
+    foreach ($hit in @($hits | Sort-Object -Property @{ Expression = { $_.Index } }, @{ Expression = { $_.Index - $_.End } })) {
+        $inside = $false
+        foreach ($other in $kept) { if ($hit.Index -ge $other.Index -and $hit.End -le $other.End) { $inside = $true; break } }
+        if (-not $inside) { $kept += $hit }
+    }
+    return $kept
+}
+
 function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
     $names = $script:NamesPolicy
     $exempt = @($names.exempt)
     $matchers = $script:NameMatchers
     $marker = [string]$names.stageStubMarker
+    $scanPolicy = Read-ScanPolicy $names $Model
+    $subset = $scanPolicy.Subset
+    $proof = $scanPolicy.Proof
     # Wire field names (design 11 rule 5): wire-fields.txt names are refused in any string
     # literal they equal or hold quoted; wire-keys.txt names only as JSON keys, and not in the
     # crates it excepts.
@@ -1151,7 +1228,8 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
             '(?:\\\\|\\|/)AppData(?:\\\\|\\|/)', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
     )
     $nameErrors = @(); $wireErrors = @(); $privateErrors = @(); $stubHits = @(); $unreadable = @()
-    $textCount = 0; $binaryCount = 0
+    $proofErrors = @(); $subsetHits = @()
+    $textCount = 0; $binaryCount = 0; $proofFiles = 0; $proofAllowed = 0; $subsetCount = 0
     foreach ($path in $Files) {
         # Findings never print a banned term, also when it is part of the file's path.
         $shown = Hide-BannedTerms $path
@@ -1174,6 +1252,33 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
                 $privateErrors += "${shown}:$(Get-LineNumber $text $match.Index): $($rule.Why)"
             }
         }
+        # Proof pack (docs\interfaces\demo-pack.md 5): its names are refused in the places,
+        # except in the excepted folders and in the test code the layers stage found.
+        if ((Test-Glob $path $proof.Places $false) -and -not (Test-Glob $path $proof.Except $false)) {
+            $proofFiles++
+            # A crate's .rs file is searched in the text the layers stage found its test code
+            # in, so that the ranges and the hits count the same characters.
+            $proofText = $text
+            $code = $null
+            if ((Test-RustFile $path) -and $script:TestCode.ContainsKey($path)) {
+                $entry = $script:TestCode[$path]
+                $proofText = [string]$entry.Text
+                $code = $entry.Code
+            }
+            $hits = @(Find-ProofPackNames $proof.Matchers $proofText)
+            if ($hits.Count -gt 0) {
+                $byLine = New-Object 'Collections.Generic.SortedDictionary[int,string]'
+                foreach ($hit in $hits) {
+                    if ($null -ne $code -and $code.Covers($hit.Index)) { $proofAllowed++; continue }
+                    $line = Get-LineNumber $proofText $hit.Index
+                    $word = "'$($hit.Value)' ($($hit.Why))"
+                    if ($byLine.ContainsKey($line)) { $byLine[$line] = $byLine[$line] + ", $word" } else { $byLine[$line] = $word }
+                }
+                foreach ($pair in $byLine.GetEnumerator()) {
+                    $proofErrors += "${shown}:$($pair.Key): names the pack $($proof.Pack): $($pair.Value); allowed only in test code and $($proof.Except -join ', ')"
+                }
+            }
+        }
         if (Test-RustFile $path) {
             if (($wire.Count + $wireKeys.Count) -gt 0 -and -not $path.StartsWith('crates/hbs_wire/', $script:Ordinal)) {
                 $keysHere = $wireKeys
@@ -1185,23 +1290,43 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
                 $stubHits += "${shown}:$(Get-LineNumber $text $at): stage-stub marker $marker"
                 $at = $text.IndexOf($marker, $at + $marker.Length, [StringComparison]::Ordinal)
             }
+            # Subset marker: counted everywhere, refused at stage end outside stageEndCrates.
+            $at = $text.IndexOf($subset.Name, [StringComparison]::Ordinal)
+            if ($at -ge 0) {
+                $owner = Get-OwnerCrate $Model $path
+                $allowed = $owner -and (Test-In $owner $subset.Crates)
+                while ($at -ge 0) {
+                    $subsetCount++
+                    if (-not $allowed) {
+                        $crate = $(if ($owner) { "crate $owner" } else { 'no workspace crate' })
+                        $subsetHits += "${shown}:$(Get-LineNumber $text $at): subset marker $($subset.Name) in $crate; after this stage only $(if ($subset.Crates.Count) { $subset.Crates -join ', ' } else { 'no crate' }) may hold it"
+                    }
+                    $at = $text.IndexOf($subset.Name, $at + $subset.Name.Length, [StringComparison]::Ordinal)
+                }
+            }
         }
     }
     $keyNote = ''
     if ($keyExcepts.Count -gt 0) { $keyNote = " (as keys also allowed in $($keyExcepts -join ', '))" }
     Write-Host "[gate] Scans: $(@($Files).Count) files outside legacy/ ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names and $($wireKeys.Count) wire key names$keyNote; stage-stub marker $marker found $($stubHits.Count) time(s)"
+    Write-Host "[gate] Subset marker $($subset.Name) found $subsetCount time(s), $($subsetHits.Count) outside [$($subset.Crates -join ', ')] (refused at stage end)"
+    Write-Host "[gate] Proof pack $($proof.Pack): $proofFiles text file(s) read in [$($proof.Places -join ', ')] outside [$($proof.Except -join ', ')]; $proofAllowed name(s) in test code allowed, $($proofErrors.Count) line(s) refused"
     $errors = @()
     if ($unreadable.Count -gt 0) { $errors += @($unreadable | ForEach-Object { "text: $_" }) }
     if ($nameErrors.Count -gt 0) { $errors += @($nameErrors | ForEach-Object { "names: $_" }) }
+    if ($proofErrors.Count -gt 0) { $errors += @($proofErrors | ForEach-Object { "pack: $_" }) }
     if ($wireErrors.Count -gt 0) { $errors += @($wireErrors | ForEach-Object { "wire: $_" }) }
     if ($privateErrors.Count -gt 0) { $errors += @($privateErrors | ForEach-Object { "private: $_" }) }
+    if ($ForbidStub -and $subsetHits.Count -gt 0) { $errors += @($subsetHits | ForEach-Object { "stage-end: $_" }) }
     if ($ForbidStub -and $stubHits.Count -gt 0) { $errors += @($stubHits | ForEach-Object { "stage-end: $_" }) }
     if ($errors.Count -gt 0) {
         $parts = @()
         if ($unreadable.Count) { $parts += "$($unreadable.Count) text file(s) the scans cannot read" }
         if ($nameErrors.Count) { $parts += "$($nameErrors.Count) banned name(s)" }
+        if ($proofErrors.Count) { $parts += "$($proofErrors.Count) line(s) naming the pack $($proof.Pack)" }
         if ($wireErrors.Count) { $parts += "$($wireErrors.Count) wire field(s) outside hbs_wire" }
         if ($privateErrors.Count) { $parts += "$($privateErrors.Count) private path(s)" }
+        if ($ForbidStub -and $subsetHits.Count) { $parts += "$($subsetHits.Count) subset marker(s) outside [$($subset.Crates -join ', ')] at stage end" }
         if ($ForbidStub -and $stubHits.Count) { $parts += "$($stubHits.Count) stage-stub marker(s) at stage end" }
         Stop-Gate $errors (($parts -join ', ') + ' (listed above)')
     }
@@ -1433,7 +1558,7 @@ try {
     $policy = Read-Json (Join-Path $script:ToolsRoot 'policy\layers.json')
     # Read here, not in scans: every stage's failure details hide banned terms in file names.
     $script:NamesPolicy = Read-Json (Join-Path $script:ToolsRoot 'policy\names.json')
-    $script:NameMatchers = @(Get-NameMatchers $script:NamesPolicy)
+    $script:NameMatchers = @(Get-NameMatchers $script:NamesPolicy.terms)
     $scopeInfo = $null
     $changed = @()
     if ($Mode -eq 'core') {

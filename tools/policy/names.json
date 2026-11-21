@@ -5,7 +5,9 @@
     "This file is the only file that may contain the terms, so the scan skips exactly this path ('exempt').",
     "A term is 'text' (exact string), 'hex' (exact string written as UTF-8 hex, used for the old runner's name so that the name itself is written nowhere in the tree) or 'regex' (.NET syntax).",
     "'case' is 'sensitive' or 'insensitive'.",
-    "'stageStubMarker' is the identifier of the typed 'not in this stage' error that skeleton code returns. 'gate.ps1 -Mode full -StageEnd' fails while it appears in any .rs file outside legacy/."
+    "'stageStubMarker' is the identifier of the typed 'not in this stage' error that skeleton code returns. 'gate.ps1 -Mode full -StageEnd' fails while it appears in any .rs file outside legacy/.",
+    "'subsetMarker' is the identifier of the subset boundary ('name'). It is counted in every .rs file outside legacy/ on every run; 'gate.ps1 -Mode full -StageEnd' fails while it appears in a .rs file of a crate other than 'stageEndCrates' (workspace crates; an empty list refuses it everywhere). The list is the one for the end of the current stage.",
+    "'proofPack' is the outside pack whose names product source and the std pack never write ('pack'). On every run, every text file whose path matches a 'places' glob and no 'except' glob is searched for its 'terms' (as above: 'text', 'hex' or 'regex', 'case', 'why'). A hit fails the scans stage unless it lies in test code of a .rs file: an inline module marked #[cfg(test)] or #[cfg(all(.., test, ..))], or a file that the crate's targets reach only through module declarations so marked (tools/README.md, Scans)."
   ],
   "exempt": ["tools/policy/names.json"],
   "terms": [
@@ -26,5 +28,23 @@
     { "text": "HW 결과", "case": "sensitive", "why": "old source label (design 12, stage 0)" },
     { "text": "live 위치", "case": "sensitive", "why": "old source label (design 12, stage 0)" }
   ],
-  "stageStubMarker": "NotInThisStage"
+  "stageStubMarker": "NotInThisStage",
+  "subsetMarker": {
+    "name": "NotSupportedYet",
+    "stageEndCrates": ["hbs_plan", "hbs_cli"],
+    "why": "the subset boundary (S1-C plan C-7, OD-45). After stage 2 it stays only in hbs_plan (code commands) and hbs_cli (the commands and options of stage 3): S2-C plan 0 C-7 and 11 L-7"
+  },
+  "proofPack": {
+    "pack": "demo",
+    "why": "proof rule of the outside pack demo (docs/interfaces/demo-pack.md 5, S2-C plan 11 L-7): product source and the std pack never name the pack, so that it passing shows the product is generic. Tests and fixtures may. The terms are the search of section 5, with \\b as an ASCII word boundary",
+    "places": ["crates/*/src/**", "packs/**", "fixtures/s2/packs/std/**"],
+    "except": ["crates/*/src/fixtures/**"],
+    "terms": [
+      { "regex": "demo\\.fan", "case": "sensitive", "why": "its type demo.fan" },
+      { "regex": "demo\\.rotation", "case": "sensitive", "why": "its dimension demo.rotation" },
+      { "regex": "(?<![A-Za-z0-9_])demo(?![A-Za-z0-9_])", "case": "sensitive", "why": "its id demo" },
+      { "regex": "(?<![A-Za-z0-9_])rpm(?![A-Za-z0-9_])", "case": "sensitive", "why": "its unit rpm" },
+      { "text": "spin_up", "case": "sensitive", "why": "its command demo.spin_up, group spin_up" }
+    ]
+  }
 }
