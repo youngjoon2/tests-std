@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@c56bf87 (origin과 같음) | 2단계: G 물결 3 끝(S2-G10 merged). S2-N14 수정 회차(n2), S2-N15f(n1) running. 남은 것: S2-N16a, S2-G11, S2-N16b, S2-CX, 단계 끝
+updated: 2026-11-21 | main@7779a3b (origin과 같음) | 2단계: S2-N15f merged. S2-N14 수정 회차(n2) running. 남은 것: S2-N16a, S2-G11, S2-N16b, S2-CX, 단계 끝(목록 정리 중)
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -68,7 +68,7 @@ updated: 2026-11-21 | main@c56bf87 (origin과 같음) | 2단계: G 물결 3 끝(
 | S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토). G 계약 27 행 b | N n2, G | S2-N14 53aaa6f: 검토 수정 필요(차단 1, 주요 5, 경미 11) → 수정 회차 running(pkg/S2-N14m, base c2b6662). S2-CGb3 merged(e0bfce4) | 판정은 `S2-C\decisions.md` 47절 |
 | S2-N1f, S2-N13, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험. 물결 4 `hbs_run_store`. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N, G | merged: S2-N1f(8072add), S2-G8(4adfffc), S2-N13(d33de66). S2-CGc2(62dd804) | 판정은 `S2-C\decisions.md` 45, 46절, `S2-CG\decisions.md` 28, 29절 |
 | S2-G9, S2-G10 | G 물결 3: `hbs_view_source` 2부, `hbstudio` 조립 2부 | G | merged(c2b6662, c56bf87) | 판정은 `S2-CG\decisions.md` 30, 31절. 그다음 S2-G11(S2-N16a 뒤) |
-| S2-N15, S2-N15f | 물결 4: `hbs_simhost`(행 둘, 별도 검토 PASS). 후속: 사건 꺼내기, `device.safe`의 넘침, 경미 여섯 | N n1 | S2-N15 merged(adb6b5e). S2-N15f running(base adb6b5e) | 판정은 `S2-C\decisions.md` 48절 |
+| S2-N15, S2-N15f | 물결 4: `hbs_simhost`(행 둘, 별도 검토 PASS). 후속: 사건 꺼내기, `device.safe`의 넘침, 경미 여섯 | N n1 | S2-N15 merged(adb6b5e). S2-N15f merged(7779a3b) | 판정은 `S2-C\decisions.md` 48절 |
 | S2-N10 | 물결 3a: `hbs_sim`(계약 24의 쌍둥이 해석기와 모델 효과) | N | merged(1e94772) | 판정은 `S2-C\decisions.md` 33절. 그다음 S2-N14, S2-N15(3b 뒤) |
 | S2-G5, S2-G6 | G 물결 2: 탐색 화면, 설정 창 | G | merged(1e8491f, a1b3841) | 판정은 `S2-CG\decisions.md` 23, 25절 |
 | S2-G7 | G 물결 2(마지막): `hbstudio` 조립 1부, 첫 실행 가능한 앱 | G | merged(0acdb2d) | 판정은 `S2-CG\decisions.md` 26절. 다음 G는 S2-CGb3(S2-C3과 S2-N9b 뒤) |
