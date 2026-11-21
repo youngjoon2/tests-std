@@ -33,6 +33,7 @@
 - 같은 main에서 S2-N15(`hbs_simhost`)가 다른 worktree에서 돈다. 이 꾸러미는 `hbs_simhost`를 고치지 않는다.
 
 - **S2-N9b에서 넘어온 것**(결정 42절의 6): `hbs check`의 말뭉치 글은 `Diagnostic::message` 그대로다(`boot.messages`와 같다). `hbs plan`의 `.plan` 대조는 파일 통째다.
+- **S2-CGb3에서 넘어온 것**(S2-CG 결정 27절의 6, 7): 목록의 프로필(`duts` 줄이 부르는 이름)을 프로필 파일로 찾는 규칙은 `hbs_files`의 공개 함수 하나로 쓴다. 명령줄과 G 차선의 작업공간(S2-G11)이 같은 함수를 쓴다. 그 함수와 그 시험, `hbs_files.md`의 그 절만 고친다. TOML 복호기(`decode_bench`, `decode_dut_layer`)에 주는 이름은 그 파일의 이름이다(프로필은 `hbs_files::profile_name_of`, 벤치 파일도 같은 규칙). `hbs_cli.md` 20.4절에 적는다.
 ## 범위 밖
 
 - `hbs run`의 넓힘과 스트림(S2-N16b), 데이터 경로의 전환(S2-CX).

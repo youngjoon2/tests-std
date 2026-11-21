@@ -221,3 +221,17 @@ S2-G7 (`2c521f0`, `hbstudio` assembly part 1; 83 tests in `tests\hbstudio.rs`) i
 - Stale comments in `crates/hbstudio/tests/support/mod.rs` and `tests/support/tests.rs` (and the `allow(dead_code)` on `AppHarness`) go to S2-CGc2.
 - A way to test the theme mode (the mode carried in a kit or shell record) is a contract change; the stage-wide review takes it up with the kit-level failures of section 25 item 4.
 - The owner screen checklist 1 can now be done on a real window: every part-1 item of `ux.md` 12 (stage 1's editor, caret, IME, find bar, tabs, close confirmation, palette; stage 2's explorer, file finder, settings window, status items, notices, the changed-on-disk question, session restore) plus sections 23 item 4 and 25 item 5. Part 2 (language help in the editor, outline) comes with S2-G9 and S2-G10.
+
+## 27. S2-CGb3 intake (2026-11-21)
+
+S2-CGb3 (`115bd71`, contract 27 row b: the `hbs_workspace` part-2 surface) is accepted. The agent could not write `report.md`; the lead saved it from the run's last message. Its requests:
+
+1. **The 58 engine keyword texts** (`hbs_catalog.md` 25, S2-C decision 37): read against design 6.1 to 6.8 and accepted as written. Titles the design does not name (`늘 참`, `한 번도 아님`, `값 줄`, `값마다 반복`) say the design's meaning (`in` is the continuation line of `for each` values, design 6.8).
+2. **Completion readings 96 to 100 of `hbs_plan.md` 15** (keywords before roles; keywords chosen by 19.1 and 19.3; roles only where a command line can stand, with the two `hbs_plan` tests changed in scope; `$name` after `$dut.` values; `$name` only in value positions): accepted.
+3. **A TOML file without a name pattern** stays `FileKind::Other` without colour in stage 2; colour would be a contract-23 change.
+4. **Completion items without their declaring pack** (B-5 (b)): `ItemPack::NotNamed` stays in stage 2 (honest: an item is not shown as allowed when its pack is not known); a later contract-25 widening may carry the pack.
+5. **A size limit for `hbstudio.toml`**: none in the plan or contract 50; the stage-wide review takes it with the other input limits.
+6. **The `hbs_files` function that finds the listed profiles** (OD-41 = N OD-69 (a)): written by S2-N16a in `hbs_files` (its scope gains that crate for the one function), so that the command line and S2-G11 use one rule. S2-G11 starts after S2-N16a.
+7. **The name a TOML decoder expects** (`decode_bench`, `decode_dut_layer`): the file's name by the existing rule (`hbs_files::profile_name_of` for profiles, the same rule for bench files); S2-N16a writes it into `hbs_cli.md` 20.4.
+8. **Completion `help` of file groups and procedures**: corrects S2-C decision 40 (which misread `hbs_plan.md` 15 item 73): in stage 2 they have no help (the body's `None`, shown as `제공 안 됨`).
+9. To the stage-end document pass: `ux.md` 4.8 lines for a TOML file without a name pattern and for a completion item whose pack is `NotNamed`.

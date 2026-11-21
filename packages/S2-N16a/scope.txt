@@ -3,3 +3,7 @@ base BASE
 path crates/hbs_cli/src/*.rs
 path crates/hbs_cli/tests/**
 path docs/interfaces/hbs_cli.md
+path crates/hbs_files/src/*.rs
+path crates/hbs_files/tests/**
+path docs/interfaces/hbs_files.md
+crate hbs_workspace

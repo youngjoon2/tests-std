@@ -1,8 +1,77 @@
 # S2-N12 보고
 - rev: 14 | package: S2-N12 | status: done
-- branch: pkg/S2-N12 | commit: 39e943d88b40587c7a58a63bd51071cc1f7a059a | gate: PASS
+- branch: pkg/S2-N12m | commit: 114d3bd777872522423879ed8f7d06b6744ee49e | gate: PASS
 
 ## 변경 요약
+
+### 수정 회차(결정 44)
+
+- **자리**: worktree `D:\hbstudio-wt\n3`, 가지 `pkg/S2-N12m`(main `41d55e6`에서 시작). 범위 파일은 `D:\hbstudio-wt\coord\packages\S2-N12\scope.txt`(base `41d55e6`).
+- **병합 커밋** `0e189e8838c5f62cc8a805a2a75b0a00f546415a`: `git merge --no-ff 39e943d88b40587c7a58a63bd51071cc1f7a059a`. 부모는 `41d55e6`과 `39e943d`. 메시지는 `S2-N12: S2-N12(39e943d)를 main(41d55e6)과 합침`과 귀속 줄이다.
+  - 충돌은 `docs/interfaces/hbs_record.md` 한 파일, 두 자리였다. 두 쪽의 뜻을 모두 지켜 풀었다. 한쪽을 버린 곳은 없다.
+    - 2절 끝: main(S2-N11)의 `FoldError` 항목(골격을 없앤 글)과 이 가지의 `LineValue`·`LineQuantity` 항목("세 갈래와 두 갈래")을 둘 다 두었다.
+    - 4.5절: main의 `Value::Unit` 줄(`as: "unit"`의 철자)과 이 가지의 "기록 쪽 값" 줄(갈래 셋)을 둘 다 두었다.
+  - 나머지(`hbs_cli/src/text.rs`, `hbs_cli.md` 포함)는 git이 충돌 없이 합쳤다.
+- **수정 커밋** `114d3bd777872522423879ed8f7d06b6744ee49e`: 아래 전부. 핵심 gate PASS인 트리 그대로다. 작업 트리는 깨끗하다.
+- **실수 하나와 되돌림(보고한다)**. 충돌을 풀려고 처음 쓴 PowerShell 한 줄이 .NET의 `[System.IO.File]`에 상대 경로를 주었다. 그 프로세스의 현재 폴더가 주 체크아웃 `D:\hbstudio`여서, 주 체크아웃의 `docs/interfaces/hbs_record.md`를 읽어 고쳐 썼다(AGENTS.md 7절 위반).
+  - 곧바로 `git diff`로 그 변경이 그 한 줄이 낸 것뿐임을 보았다. 그 파일 하나를 `git restore`로 커밋된 내용으로 되돌렸다.
+  - 주 체크아웃은 다시 깨끗하다: `git status`가 비었고 HEAD는 `41d55e6` 그대로다. 커밋, 가지, 색인은 건드리지 않았다.
+  - 그 뒤의 모든 쓰기는 worktree 안의 절대 경로로 했다.
+
+**결함과 계약의 문제마다 한 일**
+
+- **F1(주요) 고침**: `hbs_wire.md`의 "이 판" 글.
+  - 4절 "받은 인자"를 이 판의 `arg_from_wire`로 다시 썼다. `as`를 먼저 보고, 인자의 `value`는 JSON 문자열이거나 `as`가 있는 인자의 JSON 참거짓이다. `Bool` 인자는 `{"value":true,"as":"bool"}`을 받고, `as` 없는 인자는 `NotOfType`이다. S2-N12 전의 답은 지난 판의 것으로 적었다. 받은 이스케이프와 `raw`의 글(`\u0031x`의 예)은 그대로다.
+  - 16절의 9, 10, 25, 36, 37행: 그 행이 정한 지난 판의 읽기와 지금의 읽기를 함께 적었다.
+  - 근거 칸 두 곳: 43행은 "12절의 표가 … 두었다(S2-N12가 채워 그 행은 표에서 빠졌다)", 37행은 "그때의 8절 '계약 29c의 타입'. 지금의 항목 이름은 '계약 29c의 줄과 멤버'"다.
+  - 18.1~18.3절: `ValueKind`의 일곱 철자, "아직 쓰지 않음", 일곱이 된 표를 그때의 글로 적고 지금(여덟, 쓴다)을 덧붙였다.
+- **F2(주요) 고침**: `crates/hbs_wire/src/line_write.rs`의 `resource`. `path`가 빈 글이면 `Unencodable`(`path: an empty text in place of none`)이다. 읽기는 그 줄을 빈 값으로 쓴 `?` 멤버의 `WrongType { field: "path" }`로 거절하므로, 쓴 줄이 다시 읽히지 않았다. `hbs_wire.md` 8절 "쓰지 않는 것"에 더했다.
+- **F3(경미) 고침**: `crates/hbs_wire/src/ratings.rs`. 같은 `kind`를 원소를 하나 읽을 때마다 본다. 그래서 둘째 원소를 읽은 자리에서, 그 뒤의 원소를 읽기 전에 `DuplicateKey`다. 16절의 47을 그렇게 적었다.
+- **F4(경미) 고침**: `tests/bundle_b`의 `an_argument_value_is_a_json_string_or_a_bool_with_as`와 `src/device.rs`의 `arg_from_wire` 주석.
+  - 요청은 다시 base의 바이트 `"\u0032\/\u00e9\u001F"`다. 시험은 받은 글이 그 바이트 그대로이고 다시 쓰면 받은 요청인지를 본다.
+  - 주석은 다시 `"\u0031x"`와 `"1x"`를 견준다.
+  - **원인(보이는 것)**: 도구 호출의 매개변수에 쓴 `\uXXXX`(인쇄되는 글자의 것)가 파일에 쓰이는 길에서 그 글자로 풀리는 일이 이 회차에서도 두 번 났다(`device.rs`와 `bundle_b`를 Edit 도구로 고칠 때. 이 보고의 몇 줄은 풀리지 않았다). 첫 실행의 네 줄도 같은 길로 풀린 것으로 보인다. 그래서 이 회차는 그 줄들을 PowerShell에서 역빗금을 문자 코드(`[char]92`)로 지어 썼고, 쓴 뒤 `git diff`로 base의 바이트와 같은지 보았다.
+  - 같은 일이 다시 나면 시험이 잡도록 요청이 ASCII인지 먼저 본다(`assert!(request.is_ascii())`).
+  - base와 견주어 diff 전체에서 `\uXXXX`를 지닌 채 지워진 줄은 이 넷뿐이었고, 넷 다 되돌렸다. 22.2절의 "바꾼 것은 이것뿐이다"가 다시 선다.
+- **F5(경미) 고침**: `hbs_record.md` 19.2절의 "바이트"와 19.3절의 9가 이 판의 바이트를 말한다: 이 판은 진단 데이터를 지닌 `refused` 줄을 쓰고 읽고, 그런 실행의 기록은 덧붙는다. 지난 판의 거절은 지난 판의 것으로 적었다.
+- **F6(경미) 고침**: 시험이 없던 읽기 둘.
+  - (a) 16절의 51: 새 시험 `widened::a_place_that_was_not_read_has_the_state_not_read_only`.
+  - (b) 16절의 56의 끝 문장: `record_answers::every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back`에 영역의 사례 둘(`first`에 제품 표가 가진 `V`, `last`에 표에 없는 `rpm`의 단위 값, 둘 다 `WrongType { field: "as" }`).
+- **F7(경미) 고침**: 시험이 하지 않는 일을 적은 글 셋.
+  - `stage_two_transcripts::bodies::the_ratings_of_every_open_reply_are_read_with_the_unit_table_of_the_run`: 주석이 말한 변이를 잡게 시험을 넓혔다. 읽은 정격을 파일의 원소(일반 JSON으로 읽은 `kind`, `min`, `max`의 글과 기호)와 하나씩, 같은 차례로 견주고, 양마다 표가 그 기호에 준 단위인지 본다. 주석은 잡는 변이를 그대로 적는다.
+  - `stage_two_lines::the_pack_unit_quantities_of_the_variants_are_kept_as_written`: fixture가 아니라 `TEXT_VARIANTS_B`의 줄을 코덱으로(제품 표로) 읽어 손으로 쓴 값과 견준다. 주석은 코덱의 변이를 적는다.
+  - `hbs_wire.md` 20.7절: 본문의 `as: "unit"` 바이트를 손으로 쓰는 자리가 실제로 있게 새 시험 `bundle_b::a_unit_value_is_spelled_with_as_unit_in_args_values_and_data`를 더했고, 20.7절이 그 이름과 `tests/line_values/`(기록 줄)를 적는다.
+- **C1 고침**: `hbs_wire.md` 17.5절과 8.1절의 W-1 문장이 예외(W-2 (a)의 넘김)를 22.2절의 목록으로 가리킨다. 1단계 기준 파일에는 그런 값이 없어 동결 바이트가 그대로라는 것도 적었다. 22.2절 머리와 18.1절도 같은 말을 한다.
+- **C2 고침**(본문대로): `hbs_record.md` 18.1절의 `read` 행, 4.6절, 18.5절의 3행, `hbs_wire.md` 16절의 48(행과 근거), 8절 "동작 줄의 결과". 거부된 읽기는 거부된 동작과 같은 `error`와 그 멤버를 지니고, `effect_refused`이면 `detail` {`kind`}다. `ReadEvent::detail`은 `None`이다. 코드는 바꾸지 않았다. 손으로 쓴 바이트의 시험을 더했다(아래).
+- **C3 고침**: `crates/hbs_simhost/src/text.rs`의 `ValueFault::UnitUnknown` 갈래의 글만 바꿨다: `unit {symbol} is not one of the session's units for the declared type`. 차원을 말하지 않는다.
+  - `value_fault`는 오류만 받고 선언된 타입을 모른다. 그것을 넘기는 `src/session.rs`는 범위 밖이다. 그래서 양과 단위 값의 두 경우에 함께 참인 글 하나로 했다. 그 사정을 함수 주석에 적었다.
+  - 새 단위 시험 `an_unknown_unit_names_its_symbol_and_no_dimension`.
+- **C4 고침**: 범위 밖 문서의 "이 판" 글.
+  - `hbs_record.md`: 4.2절 끝(244행 근처), 12절(584행 근처), 15절의 "이 단계에 없는 것"(649행 근처), 17절의 "이 단계에 없는 것"(893행 근처), 18.3절(922행 근처).
+  - `hbs_run_store.md` 14.1절의 셋째 항목: 이 판은 `units`가 있는 머리를 쓰고 읽고, 표에 없는 기호의 값은 쓴 그대로 지닌다(`UnknownUnit`, `UnknownUnitValue`). 지난 판은 지난 판의 것으로 적었다.
+  - `hbs_cli.md` 6.1절의 8: 이 판에서 데이터를 지닌 `refused` 줄은 덧붙는다. 지난 판의 `Store` 실패는 지난 판의 것으로 적었다.
+- **같은 꼴로 더 고친 곳**(목록 밖, 확인을 바란다). 같은 문서에서 이 판을 거짓으로 말하던 글이다.
+  - `hbs_record.md`: 4.5절의 `Value::Unit` 줄(병합 뒤 "그 전까지 … 쓰지 않는다"가 바로 아래 "단위 값" 항목과 어긋났다. 검토의 "확인하지 못한 것"이 짚은 줄이다), 10절 표의 진단 데이터 행, 19.1절의 둘(그 회차의 하류 맞춤, 바뀐 시험 이름 `the_data_of_a_refusing_diagnostic_is_s2_n12s`).
+  - `hbs_run_store.md` 13절의 13행: 지난 판에는 보이지 않던 규칙이 이제 공개 표면으로 보이고, 옛 시험 이름이 바뀌었다는 것.
+  - `hbs_wire.md`에 22.5절을 새로 두어 이 회차가 한 것을 적었다(결정 17절).
+
+**새 시험과 잡는 변이**
+
+| 시험 | 잡는 변이 |
+|---|---|
+| `bundle_b::what_a_ratings_content_does_not_hold_is_named`의 새 사례(같은 `kind` 둘 뒤에 `max`가 없는 원소) | 같은 `kind`를 원소를 모두 읽은 뒤에 보는 읽기(뒤 원소의 `Missing { field: "max" }`가 먼저 난다) |
+| `bundle_b::an_argument_value_is_a_json_string_or_a_bool_with_as`(되돌린 바이트와 ASCII 단언) | 인쇄되는 글자의 `\uXXXX`를 그 글자로 풀어 지니는 `ArgValue` 읽기, 그 바이트를 잃은 시험 글 |
+| `bundle_b::a_unit_value_is_spelled_with_as_unit_in_args_values_and_data`(새) | 단위 값을 `unit` 멤버로, `as` 없이, 다른 종류로, 다른 글로 쓰는 쓰기, 세 자리 가운데 하나가 다른 철자, 다른 단위로 읽는 읽기 |
+| `widened::a_member_a_new_line_kind_leaves_out_is_neither_written_nor_read`의 새 사례(빈 `path`의 쓰기와 손으로 쓴 `"path":""`의 읽기) | 빈 `path`를 쓰는 쓰기(저장소가 덧붙이고 다시 읽지 못하는 줄) |
+| `widened::a_place_that_was_not_read_has_the_state_not_read_only`(새) | `not_read`가 아닌 `state`의 자리를 `PackItem::NotRead`로 읽는 읽기(16절 51의 검사를 뺀 변이), `state` 없는 자리, 표 밖의 `place` |
+| `record_answers::every_refusal_of_the_stage_two_guard_is_written_in_its_members_and_read_back`의 새 사례 둘 | 영역의 단위 값을 표에 있으면 `as`, 없으면 `value`로 거절하는 읽기(첫 실행의 답), 그 반대 |
+| `record_answers::a_refused_read_is_read_and_written_with_its_refusal`의 새 사례(`effect_refused` 읽기 줄) | 거부된 읽기에서 효과 등급의 `detail`을 빼고 쓰거나 받지 않는 코덱 |
+| `stage_two_transcripts::bodies::the_ratings_of_every_open_reply_are_read_with_the_unit_table_of_the_run`(넓힘) | 정격 하나를 버리거나, 수·기호·`kind`를 다르게 읽거나, `min`과 `max`를 바꾸거나, 그 기호의 표 단위가 아닌 단위로 읽는 `ratings_from_wire` |
+| `stage_two_lines::the_pack_unit_quantities_of_the_variants_are_kept_as_written`(코덱으로 읽음) | 쓴 그대로 지닌 양을 인자나 거부 항목의 자리에서 낱말, 다른 기호, 다른 수로 읽거나 거절하는 읽기 |
+| `hbs_simhost` `text::tests::an_unknown_unit_names_its_symbol_and_no_dimension`(새) | 차원을 말하는 `UnitUnknown`의 글(차원이 없는 `Unit` 인자의 거부) |
+
+- **변이 시험**: 변이 아홉을 넣고 저마다 그 시험이 실패하는 것을 보고 되돌렸다(모두 잡혔다). 같은 `kind`를 늦게 봄, 빈 `path`의 쓰기, 자리의 `state` 검사 뺌, 영역의 단위 값 두 갈래(표에 없는 기호, 표에 있는 기호), 거부된 읽기의 효과 `detail` 뺌, 정격 하나 버림, 정격의 수 바꿈(`30` → `30.0`), 쓴 그대로의 기호 바꿈(`rpm` → `RPM`). 도구, 백업, 로그는 `D:\hbstudio-wt\n3\target\mut44\`에 있고 커밋하지 않았다. 도구의 요약 칸은 `cargo.ps1`이 출력을 호스트에 써서 잘못 읽었다. 판정은 실행마다의 출력(`FAILED`와 기대한 단언)으로 했다.
+- **돌린 것**: `cargo test -p hbs_wire` 172 통과. 핵심 gate의 `tests` 단계가 범위의 하류(`hbs_run_store`, `hbs_simhost`, `hbs_cli`, `hbs_record`, `hbs_engine`)를 모두 돌렸고 통과했다.
 
 ### 본문
 
@@ -222,6 +291,38 @@
 - **읽기 차례**: 1단계의 오류 차례를 지켰다. 인자는 `value`를 먼저 보고, 읽기 줄은 `t`와 `clock`을 `outcome`보다 먼저 읽는다.
 
 ## gate 출력
+
+**수정 회차(결정 44)**(`114d3bd`, 커밋 전 같은 트리에서 돌렸고 그 트리 그대로 커밋했다). 전체 로그는 `D:\hbstudio-wt\n3\target\gate44-3.log`에 있다.
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n3 scope=D:\hbstudio-wt\coord\packages\S2-N12\scope.txt base=41d55e6bcf1ffcfd3c2e9627f0dfbd72975d50ac; 36 changed path(s)
+[gate] policy from D:\hbstudio-wt\n3\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 36 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 313 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 597 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1418 files outside legacy/ (1416 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 84 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_record, hbs_run_store, hbs_simhost, hbs_wire]; crate entries [hbs_run_store, hbs_simhost, hbs_cli, hbs_record, hbs_engine]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 929 file(s) from 30 dep-info file(s); none under legacy/, every .rs file scanned; 449 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+이 회차에서 gate는 세 번 돌았다:
+- 첫째(`gate44-1.log`): `toolchain`에서 FAIL. 그 셸에서 `.\ops\env.ps1`을 먼저 돌리지 않았다. 빌드는 시작하지 않았다.
+- 둘째(`gate44-2.log`): `format`에서 FAIL. 새 시험의 줄바꿈 둘(`tests/widened/mod.rs`, `tests/stage_two_transcripts/bodies.rs`)이었고 `cargo fmt -p hbs_wire -p hbs_simhost`(토큰 스크립트)로 고쳤다.
+- 셋째(`gate44-3.log`): 위의 PASS. 커밋한 트리가 이것이다.
 
 **본문 2**(`39e943d`, 커밋 전 같은 트리에서 돌렸고 그 트리 그대로 커밋했다). 전체 로그는 `D:\hbstudio-wt\n3\target\n12\gate4.log`에 있다.
 
