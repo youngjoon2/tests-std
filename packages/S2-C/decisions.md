@@ -396,3 +396,20 @@ Answers to the contract problems are in `S2-C3/fix.md` (C1 to C20). Those that c
 7. C14: a scope with no weighted candidate and some not-evaluated line takes the first not-evaluated verdict; `판정 없음` is only a scope with no verdict line. A stage-1 test pinning the old answer is named as a handover to S2-N11.
 8. C16: row j0's form (the layerless list `refusals`) replaces section 34 item 9.
 9. C7: the S2-N14 and S2-N15 briefs state that the host empties ratings and groups until S2-N16b.
+
+## 40. S2-C3 fix round intake, merge, open questions (2026-11-21)
+
+The fix round closed in three rows on `pkg/S2-C3m` (r1 `7cde77e`, r2 `6ccdb51`, r3 `fc29ce2`, each core gate PASS; r3 ran twice because the first attempt stopped at the weekly usage limit; its two uncommitted lines were correct and kept). Merged into main as `c5db1cd`; the lead added the twenty new record and bundle-B keys to `tools/policy/wire-keys.txt` (`1220610`, the request of `hbs_record.md` 19.4 item 3 and j0 request 4). No re-review (ADR 0026).
+
+Readings confirmed as written: `hbs_engine.md` 16.23 and 16.24, `hbs_sim.md` H36 to H41, `hbs_record.md` 19.3, `hbs_cli.md` 21.8 (fix-round rows), `hbs_plan.md` 15 rows 68 to 73 (73 includes: a file group's and a procedure's completion `help` is its `about` when present). C3 widened to all three data variants (`Profile`, `SafeOrder`, `File`) is accepted. The stage-wide review checks these tables again.
+
+Open questions answered:
+1. `hbs_cli.md` 20.16 item 6 (`sim.advance` answered with a known refusal): the stage-1 reading stays for stage 2 (the simulator is lost; `not_understood` with the text). Contract 32 may split the word for bench runs.
+2. 20.16 item 7 (procedure files of listed profiles): not read in stage 2. `call dut.<name>` is checked against the run profile only; the document states it as a limit.
+3. 20.16 item 8 (`err` text of a preflight refusal): one line per refusal in the 7.3 shape with the stage label `사전 점검`, the kind's spelling (`PreflightKind::as_str`) and the subject; the Korean message per kind is drafted by S2-N16b from the design's words into the 20.9 message table (no new meaning) and checked by the lead at intake (as decision 37).
+4. 20.16 item 9 (`Stream::at` of a message under `sim.advance` that carries neither a run-clock watermark nor a run-clock item time): way (b). Such a message breaks V1/V2 of the simulator, so the port is lost (`not_understood` with the raw text); B8's order is not changed and no instant is invented. Bench runs get their rule with contract 32.
+5. `hbs_record.md` 19.4 item 1 (a scope whose verdict lines are all weightless): precedence not-evaluated, then skipped, then no verdict. The first not-evaluated line's verdict if any (C14), else the first skipped line's verdict (건너뜀 with its reason), else 판정 없음. S2-N11 writes it with C14.
+6. 19.4 item 4 (message-level unknown members of `device.event` are not recorded): unreachable in stage 2 (only `hbs-sim.exe` speaks bundle B and sends none). Named as a third limit at the bundle-B freeze (beside L-9's two) and given to the stage-3 adapter contract, to close before external pack drivers run.
+7. Row r1 request 9 (a) (a type key relating a confirm reading's origin to a capability group, which could narrow C1): not in stage 2; C1 stays as decided (the stricter reading). A candidate for the stage-3 or stage-4 type contract.
+
+Handovers (the fix round's request 5) are written into the briefs of S2-N9b, S2-N11, S2-N12, S2-N14, S2-N15 and S2-N16b.

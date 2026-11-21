@@ -32,6 +32,10 @@
 - 하류(`hbs_run_store`, `hbs_simhost`, `hbs_cli`)가 그대로 컴파일되고 시험을 통과해야 한다(W-1). 동결 묶음 A의 바이트는 그대로다.
 - 같은 main에서 S2-N9b, S2-N11이 다른 worktree에서 돈다. S2-N11도 `hbs_cli/src/text.rs`의 다른 갈래 줄을 고친다: 이 꾸러미는 `WireError`의 줄 밖을 다시 쓰지 않는다.
 
+- **S2-C3 수정 회차에서 넘어온 것**(결정 39·40절, `S2-C3\report.md`의 "리드에게 요청" 중 수정 회차의 5):
+  - 새 기록 키 `through_raw`(C10), `refused` 진단 항목의 데이터 셋 `profile`·`safe_order`·`file`(C3, `hbs_record.md` 19.2절)의 읽기와 쓰기. 이 판의 쓰기가 그 줄을 `Unencodable`로 거절하는 것은 이 꾸러미에서 사라진다.
+  - F19: 다시 읽어 같은 값이 되지 않는 `UnknownUnit`(쓰는 표가 가진 기호, 빈 기호)은 쓰지 않는다. F32: `outside_region`의 `first`, `last`는 주소 값의 철자다. `read_refused`의 바이트.
+
 ## 범위 밖
 
 - 시뮬레이터 호스트(S2-N15), 저장소(S2-N13), 엔진(S2-N14), 명령줄의 `run`(S2-N16b).

@@ -29,6 +29,9 @@
   - **계약 변경**(결정 35절의 3): 프로필 없는 계획에서 위치를 모르는 역할은 빠지지 않고 "모름"으로 남는다. `RoleSafe`에 그 갈래를 더하고 문서와 시험을 쓴다. 하류가 깨지면 그 자리만 가장 작게 맞추고 보고한다.
 - 하류(`hbs_engine`, `hbs_cli`)가 그대로 컴파일되고 시험을 통과해야 한다(W-1). G 차선의 `hbs_view_source`와 `hbstudio`가 `hbs_plan`을 읽는다: 표면의 다른 변경은 하지 않는다.
 
+- **S2-C3 수정 회차에서 넘어온 것**(결정 39·40절, `S2-C3\report.md`의 "리드에게 요청" 중 수정 회차의 5):
+  - `hbs_plan.md` 17절의 넘김: `safe-order-unknown`·`safe-order-incomplete`의 `SafeOrder { profile, role }` 데이터(15절의 71), `suite` 23행의 `stimulus-unconfirmed` 경고(C1, 15절의 68), 프로필 없는 결합의 `left-held`(15절의 69). `role-conflict`의 `File` 데이터(15절의 70).
+
 ## 범위 밖
 
 - 엔진, 명령줄(S2-N16a), G 차선의 분석. 결합의 규칙(S2-N9a가 정했다).
