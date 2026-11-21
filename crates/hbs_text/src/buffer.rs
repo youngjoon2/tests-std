@@ -261,6 +261,11 @@ struct Edited {
 }
 
 /// Applies the patches to a copy of `document`. `None` when the bytes do not change.
+///
+/// The bytes of the whole call are compared, not those of each patch: a call whose patches
+/// together leave the bytes as they were changes nothing, the line ids included, also where
+/// the patches made one at a time would each change bytes and ids (guarantee 4.2 number 5, the
+/// second exception of 4.3 number 8).
 fn edit_document(
     document: &TextDocument,
     patches: &[Patch],
@@ -419,9 +424,10 @@ struct Touched {
 /// to `document`, with their ids.
 ///
 /// Guarantee 4.3 number 8: the ids are those of applying the patches one at a time from the
-/// back of the document. So the patches go from the last to the first. The lines that start
-/// before the current patch are still the lines of `document` (`head`); the lines after it
-/// are kept on a stack, nearest on top, with offsets from the end of the intermediate text.
+/// back of the document. So the patches go from the last to the first. It is called only for a
+/// call that changes the bytes (`edit_document`). The lines that start before the current
+/// patch are still the lines of `document` (`head`); the lines after it are kept on a stack,
+/// nearest on top, with offsets from the end of the intermediate text.
 /// A patch touches only lines at the top of the stack. New ids are handed out at the end, in
 /// line order.
 fn edited_lines(
