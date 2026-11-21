@@ -7,7 +7,7 @@
 use hbs_bench::decode_sim_model;
 use hbs_bench::fixtures::{TEXT_DUT_BOARD_A, digest_dut_board_a};
 use hbs_catalog::decode_type;
-use hbs_catalog::fixtures::TEXT_SUPPLY_V1;
+use hbs_catalog::fixtures::{TEXT_SUPPLY_V1, std_supply_v1};
 use hbs_files::parse_toml;
 use hbs_rpc::{MAX_LINE_BYTES, Message, RawValue};
 use hbs_schema::{ClockName, Nanos, Origin, TimeInterval, UnitTable};
@@ -15,14 +15,15 @@ use hbs_testkit::run_bounded;
 use hbs_wire::device::{
     Body, Close, DeviceOpen, DeviceOpened, Empty, Endpoint, ErrorKind, Initialize, Initialized,
     Invoked, Method, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone, SafePlanStored,
-    SimAdvance, SimAdvanced,
+    SimAdvance, SimAdvanced, ratings_to_wire,
 };
 use hbs_wire::{Known, PROTOCOL};
 
 use crate::support::{
     DEADLINE_MS, Input, PROGRAM, SIM_REPLY, Simulator, assert_error, assert_rejected, board_a,
-    call, case_folder, changed, error, exchanges, manifest, masked_lines, opening, plan, program,
-    raw_json, reply_lines, request_lines, result, store, supervised, supply, transcript,
+    board_a_stage_two, call, case_folder, changed, error, exchanges, manifest, masked_lines,
+    opening, plan, program, raw_json, reply_lines, request_lines, result, store, supervised,
+    supply, transcript,
 };
 
 /// `body` with one more member this version does not know.
@@ -118,6 +119,12 @@ fn quoted(text: &str) -> String {
     format!("\"{text}\"")
 }
 
+/// `initialize` takes only protocol 1 and the session's type set, `device.open` only the values
+/// of a simulation session, and their refusals change nothing: the first open after them is
+/// `d1`. The session is on the stage-2 `supply@1` (the inputs of the re-issued sessions), so the
+/// open answer carries what its twin declares (21.2): its groups and its ratings written by
+/// `ratings_to_wire`, and channel `1`. The slips: a refusal that takes a device number, an
+/// endpoint without the twin's groups or ratings, or with another channel.
 #[test]
 fn initialize_and_open_take_only_the_stage_1_session_and_refusals_change_nothing() {
     if supervised(
@@ -126,7 +133,7 @@ fn initialize_and_open_take_only_the_stage_1_session_and_refusals_change_nothing
         return;
     }
     let case = case_folder();
-    let mut simulator = Simulator::on(&case, &board_a());
+    let mut simulator = Simulator::on(&case, &board_a_stage_two());
     let manifest = manifest();
     let reply = simulator.send(Method::Initialize, &host(PROTOCOL + 1, &manifest));
     assert_rejected(&reply, "another protocol");
@@ -235,9 +242,14 @@ fn initialize_and_open_take_only_the_stage_1_session_and_refusals_change_nothing
             endpoints: vec![Endpoint {
                 id: "twin".to_owned(),
                 type_id: "supply@1".to_owned(),
-                groups: Vec::new(),
+                groups: vec![
+                    "protection".to_owned(),
+                    "watchdog".to_owned(),
+                    "remote_sense".to_owned(),
+                ],
                 channels: vec!["1".to_owned()],
-                ratings: raw_json("{}"),
+                // The hand-made type's `max` 30 V and 5 A, as `ratings_to_wire` writes them.
+                ratings: ratings_to_wire(&std_supply_v1().twin.unwrap().rating).unwrap(),
             }],
             sent: Vec::new(),
         }
@@ -754,7 +766,7 @@ fn with_zs(line: &str, from: &str, length: Option<usize>) -> (Vec<u8>, usize) {
 
 /// A refusal whose `detail` repeats a text of the request as long as a line is still one
 /// `rejected` answer inside the line limit, and serving goes on (`hbs_sim.md` sections 22 and
-/// 25, guarantee 2; review F2 of S1-14). The requests are lines of `pass` with one text made
+/// 25, guarantee 2; review F2 of S1-14). The requests are lines of `a_pass` with one text made
 /// as long as the line limit takes: the registry digest of `initialize` (its answer line
 /// would be about 100 bytes longer than the request line if the digest were repeated whole),
 /// the instance and the address of `device.open`. Such a detail says that it is shortened and
@@ -773,8 +785,8 @@ fn a_refusal_that_repeats_a_request_text_as_long_as_a_line_is_one_answer_inside_
         return;
     }
     let case = case_folder();
-    let args = store(&case.join("inputs"), &board_a());
-    let all = exchanges("pass", transcript("pass"));
+    let args = store(&case.join("inputs"), &board_a_stage_two());
+    let all = exchanges("a_pass", transcript("a_pass"));
     assert_eq!(Method::parse(&all[0].method), Some(Method::Initialize));
     assert_eq!(Method::parse(&all[1].method), Some(Method::DeviceOpen));
     let initialize = all[0].request.raw();

@@ -33,41 +33,37 @@ use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-/// The format line of a session (`hbs_wire.md` 9.1).
-const FORMAT: &str = "hbs-transcript 1 bundle A";
-
-/// `a_sim_faults`, the re-issue of `sim_faults` (`hbs_wire.md` 21): the stage-2 `supply@1`, and
-/// in the place of the stage-1 `device.subscribe` a method of no bundle. Its format line is
-/// bundle B's and its lines pair as a stage-1 session's.
-pub const A_SIM_FAULTS: &str =
-    include_str!("../../../../fixtures/s2/transcripts/a_sim_faults.transcript");
-
-/// The sessions `hbs-sim.exe` itself answers (`hbs_wire.md` 9.1): the five real-simulator
-/// sessions and `sim_faults`. `peer_faults` and `sim_lost` are answered by the replay peer.
+/// The sessions `hbs-sim.exe` itself answers among the re-issued stage-1 scenarios
+/// (`hbs_wire.md` 21.1, 21.3): the five real-simulator sessions and `a_sim_faults`, on the
+/// stage-2 `supply.type.toml` and the stage-1 profiles. `a_peer_faults` and `a_sim_lost` are
+/// answered by the replay peer. They replace the stage-1 references of `fixtures/s1/transcripts/`
+/// in this crate's tests (plan W-5): the stage-1 `sim_faults` holds a `device.subscribe` that
+/// is a method of bundle B now, and the type set of the stage-1 handshakes is not the product's
+/// once the std pack grows (R-6).
 pub const SIMULATOR: [(&str, &str); 6] = [
     (
-        "pass",
-        include_str!("../../../../fixtures/s1/transcripts/pass.transcript"),
+        "a_pass",
+        include_str!("../../../../fixtures/s2/transcripts/a_pass.transcript"),
     ),
     (
-        "fail_current",
-        include_str!("../../../../fixtures/s1/transcripts/fail_current.transcript"),
+        "a_fail_current",
+        include_str!("../../../../fixtures/s2/transcripts/a_fail_current.transcript"),
     ),
     (
-        "fail_teardown",
-        include_str!("../../../../fixtures/s1/transcripts/fail_teardown.transcript"),
+        "a_fail_teardown",
+        include_str!("../../../../fixtures/s2/transcripts/a_fail_teardown.transcript"),
     ),
     (
-        "foreign_setpoint",
-        include_str!("../../../../fixtures/s1/transcripts/foreign_setpoint.transcript"),
+        "a_foreign_setpoint",
+        include_str!("../../../../fixtures/s2/transcripts/a_foreign_setpoint.transcript"),
     ),
     (
-        "no_verdict",
-        include_str!("../../../../fixtures/s1/transcripts/no_verdict.transcript"),
+        "a_no_verdict",
+        include_str!("../../../../fixtures/s2/transcripts/a_no_verdict.transcript"),
     ),
     (
-        "sim_faults",
-        include_str!("../../../../fixtures/s1/transcripts/sim_faults.transcript"),
+        "a_sim_faults",
+        include_str!("../../../../fixtures/s2/transcripts/a_sim_faults.transcript"),
     ),
 ];
 
@@ -105,16 +101,13 @@ impl Exchange {
     }
 }
 
-/// The exchanges of one session, in order. Every request has exactly one reply under it in
-/// the sessions the simulator answers. The format line is bundle A's, or bundle B's for a
-/// re-issued session that has no message of bundle B (`hbs_wire.md` 21).
+/// The exchanges of one re-issued session, in order. Every request has exactly one reply
+/// under it in the sessions the simulator answers. The format line is bundle B's, and the
+/// session has no message of bundle B (`hbs_wire.md` 21.1 item 1).
 pub fn exchanges(name: &str, text: &str) -> Vec<Exchange> {
     let mut lines = text.lines().enumerate();
     let format = lines.next().map(|(_, line)| line);
-    assert!(
-        format == Some(FORMAT) || format == Some(sessions::FORMAT_B),
-        "{name}: {format:?}"
-    );
+    assert_eq!(format, Some(sessions::FORMAT_B), "{name}");
     let mut all = Vec::new();
     while let Some((index, line)) = lines.next() {
         let context = format!("{name}:{}", index + 1);
@@ -217,12 +210,20 @@ impl Input {
     }
 }
 
-/// The type file of the standard pack, `supply@1`.
+/// The stage-1 type file `supply@1` (`TEXT_SUPPLY_V1`): no group, rating or event. The
+/// hand-built cases of sections 21 and 22 run on it; its open answer is the stage-1 bytes
+/// (section 21.2).
 pub fn supply() -> Input {
     Input::fixture("type", TEXT_SUPPLY_V1, digest_supply_v1())
 }
 
-/// The inputs of the scenarios run on `board_a`: the type, the DUT profile and its model.
+/// The stage-2 std type file `supply@1` (`TEXT_STD_SUPPLY`, the staged std pack): groups,
+/// ratings and the event reading `trip` (`hbs_catalog.md` 17.2).
+pub fn std_supply() -> Input {
+    Input::fixture("type", TEXT_STD_SUPPLY, digest_std_supply())
+}
+
+/// The hand-built cases on `board_a`: the stage-1 type, the DUT profile and its model.
 pub fn board_a() -> Vec<Input> {
     vec![
         supply(),
@@ -235,14 +236,15 @@ pub fn board_a() -> Vec<Input> {
 /// `supply.type.toml`, the DUT profile and its model.
 pub fn board_a_stage_two() -> Vec<Input> {
     let mut inputs = board_a();
-    inputs[0] = Input::fixture("type", TEXT_STD_SUPPLY, digest_std_supply());
+    inputs[0] = std_supply();
     inputs
 }
 
-/// The inputs of `foreign_setpoint`: the type, `board_a_foreign` and its model.
-pub fn board_a_foreign() -> Vec<Input> {
+/// The inputs of `a_foreign_setpoint` (`hbs_wire.md` 21.1): the stage-2 `supply.type.toml`,
+/// `board_a_foreign` and its model.
+pub fn board_a_foreign_stage_two() -> Vec<Input> {
     vec![
-        supply(),
+        std_supply(),
         Input::fixture(
             "dut",
             TEXT_DUT_BOARD_A_FOREIGN,
@@ -505,9 +507,10 @@ pub fn raw_json(text: &str) -> RawJson {
     RawJson::new(RawValue::from_string(text.to_owned()).unwrap())
 }
 
-/// The registry digest the sessions on `supply@1` cite: the one in the reference transcripts.
+/// The registry digest the re-issued sessions cite: the type set of the stage-2
+/// `supply.type.toml` (`hbs_wire.md` 21.1 item 2), as `a_pass` writes it.
 pub fn manifest() -> String {
-    let first = &exchanges("pass", transcript("pass"))[0];
+    let first = &exchanges("a_pass", transcript("a_pass"))[0];
     let request: Initialize = Initialize::decode(first.params().unwrap()).unwrap().value;
     request.manifest_sha256
 }

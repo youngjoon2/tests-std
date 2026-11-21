@@ -9,10 +9,14 @@
 
 use futures::executor::block_on;
 use futures::{FutureExt, StreamExt};
-use hbs_bench::fixtures::{TEXT_DUT_ECU_A, TEXT_SIM_ECU_A, digest_dut_ecu_a, digest_sim_ecu_a};
+use hbs_bench::fixtures::{
+    TEXT_DUT_ECU_A, TEXT_DUT_RIG_A, TEXT_SIM_ECU_A, TEXT_SIM_RIG_A, digest_dut_ecu_a,
+    digest_dut_rig_a, digest_sim_ecu_a, digest_sim_rig_a,
+};
 use hbs_catalog::fixtures::{
-    TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_RELAY, TEXT_STD_SUPPLY,
-    digest_std_can, digest_std_console, digest_std_debugger, digest_std_relay, digest_std_supply,
+    TEXT_DEMO_FAN_TYPE, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_RELAY,
+    TEXT_STD_SUPPLY, digest_demo_fan_type, digest_std_can, digest_std_console, digest_std_debugger,
+    digest_std_relay, digest_std_supply,
 };
 use hbs_rpc::{
     Connection, DevicePolicy, Environment, Event, Events, Id, Intake, Lane, LaunchSpec, Message,
@@ -30,9 +34,8 @@ use crate::support::{Input, program, store};
 /// The format line of a session of contract 29 (`hbs_wire.md` 20).
 pub const FORMAT_B: &str = "hbs-transcript 1 bundle B";
 
-/// The stage-2 sessions the simulator answers, on the example project's `ecu_a`
-/// (`hbs_wire.md` 20.1). `demo_fan` is not here: its run gives the simulator a unit input,
-/// which is the launch argument of 18.1.
+/// The stage-2 sessions the simulator answers on the example project's `ecu_a`
+/// (`hbs_wire.md` 20.1).
 pub const ECU_A_SESSIONS: [(&str, &str); 6] = [
     (
         "sim_streams",
@@ -60,13 +63,57 @@ pub const ECU_A_SESSIONS: [(&str, &str); 6] = [
     ),
 ];
 
-/// The text of one of the [`ECU_A_SESSIONS`].
+/// `demo_fan`, the session of the demo project (`hbs_wire.md` 20.1): a pack type with a pack
+/// unit, so its run gives the simulator a units input (`hbs_sim.md` 18.1).
+pub const DEMO_FAN: &str =
+    include_str!("../../../../fixtures/s2/demo/transcripts/demo_fan.transcript");
+
+/// The text of one of the [`ECU_A_SESSIONS`] or of [`DEMO_FAN`].
 pub fn session(name: &str) -> &'static str {
+    if name == "demo_fan" {
+        return DEMO_FAN;
+    }
     ECU_A_SESSIONS
         .iter()
         .find(|(id, _)| *id == name)
         .map(|(_, text)| *text)
         .unwrap_or_else(|| panic!("no stage-2 session {name}"))
+}
+
+/// The inputs of the run of a stage-2 session: [`rig_a`] for `demo_fan`, [`ecu_a`] for the
+/// others (`hbs_wire.md` 20.1).
+pub fn inputs_of(name: &str) -> Vec<Input> {
+    if name == "demo_fan" { rig_a() } else { ecu_a() }
+}
+
+/// The units input of a run of the demo project (`hbs_wire.md` 20.1, 19.2): the one pack unit
+/// declaration of the selected packs, `rpm` of pack `demo`, written by hand in the spelling of
+/// the record header's `units`, as `encode_units` writes it, with its one line end.
+pub const DEMO_UNITS: &str =
+    "[{\"pack\":\"demo\",\"symbol\":\"rpm\",\"dimension\":\"demo.rotation\",\"factor\":\"1\"}]\n";
+
+/// [`DEMO_UNITS`] as an input of kind `units`.
+pub fn demo_units() -> Input {
+    Input::made("units", DEMO_UNITS)
+}
+
+/// The inputs of a run on the demo project's `rig_a` (`hbs_wire.md` 20.1): one type file per
+/// type its roles use (the pack type `demo.fan` and std `supply`, in the order of the roles),
+/// the units input, the profile and its model.
+pub fn rig_a() -> Vec<Input> {
+    rig_a_with_units(Some(demo_units()))
+}
+
+/// [`rig_a`] with another units input, or none.
+pub fn rig_a_with_units(units: Option<Input>) -> Vec<Input> {
+    let mut inputs = vec![
+        Input::fixture("type", TEXT_DEMO_FAN_TYPE, digest_demo_fan_type()),
+        Input::fixture("type", TEXT_STD_SUPPLY, digest_std_supply()),
+    ];
+    inputs.extend(units);
+    inputs.push(Input::fixture("dut", TEXT_DUT_RIG_A, digest_dut_rig_a()));
+    inputs.push(Input::fixture("sim", TEXT_SIM_RIG_A, digest_sim_rig_a()));
+    inputs
 }
 
 /// The inputs of a run on `ecu_a` (`hbs_wire.md` 20.1): one type file per type its roles use
