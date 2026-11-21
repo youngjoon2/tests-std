@@ -480,3 +480,20 @@ S2-N13 (`84839ae`, `hbs_run_store`: the unit table, attachment files, the stage 
 6. The bullet at the end of `hbs_cli.md` 8.4 that names the removed stage variants and test: S2-N16b tidies it when it removes `CliError::NotInThisStage` (it is the last package to touch those rows).
 
 S2-N13 merged as `d33de66` (full gate PASS). Correction to section 43's order: S2-N15 needs only S2-N2, N8, N10, N12 and shares no path with S2-N14, so it starts now on `n1` at `d33de66` (two rows: bundle-B serving, then the contract-24 twins and the finish). S2-N16a still waits for S2-N14 (both touch `hbs_cli`).
+
+## 47. S2-N14 review judged; fix round on a merged tree (2026-11-21)
+
+S2-N14's separate review (`review.md`, reviewed `53aaa6f`) says 수정 필요 with one blocker: F1, the guard's region check has an open arm, so an `address` or `image` argument whose value does not have the declared type passes a `destructive` call without its region being checked (safety, AGENTS 3). Majors F2 (an error or watch violation at the same instant as a held `on fail continue` failure does not stop the body), F3 (a slot of a `let` that never ran reads as an error, not as not-evaluated, X3), F4 (`repeat $n` clamps a slot value to 0 or `u32::MAX`), F5 (the interleaving property judges by the engine's own `through`), F6 (a derived reading gives `ContextMismatch` and an "internal fault" text); minors F7 to F17. All accepted; the blocker is fixed, not waived.
+
+Contract problems answered in `S2-N14/fix.md` (C1 to C11). Those that change a rule:
+1. C9 (safety): the guard checks an argument that comes from a slot against its parameter's declared type and range at run time and refuses it outside (never clips); an out-of-range `repeat` count or a negative time slot is that node's error with its cause.
+2. C4: when the running part has a `destructive` action, the roles the run profile's `[identify]` conditions read are opened (`roles_to_open` widens; its `hbs_cli` caller follows).
+3. C5: a subscription passes the guard's group check like a call.
+4. C6: position before filter; items outside the judging interval are recorded and do not judge, and their filter failures do not make the line an error.
+5. C2: no watermark above the barrier's own means no `through` on the verdict line (판정 불가(표본 없음)).
+6. C3: after a lost port no verdict lines are invented; the flow `port_lost` says it (5.8 wins over the annex row).
+7. C8 and C10: stage 2's engine does not read derived readings, and does not take a type whose safe action has required parameters; `Engine::new` refuses either with an honest variant that names the declaration (`쓸 수 없음(<역할>.<읽기>: ...)` in `hbs_cli.md` 8.4), a stated limit for the stage-3 engine, not a stage stub.
+8. C1: row r1's reading of the release place of a file without `teardown` (outside any open scope) replaces section 41 item 3 (a).
+9. C11: the stale sentences of `hbs_cli.md` 8.4, 20.11 and 21.7 go to S2-N16b.
+
+The round runs on `n2`, branch `pkg/S2-N14m` from main `c2b6662` (merge `53aaa6f` first; the one `hbs_record.md` conflict keeps both sides), in three rows (guard and safety; judging and flow; finish). The scope gains `crates/hbs_cli/src/*.rs` (the `roles_to_open` call site), and `hbs_record`/`hbs_wire` sources and tests and `hbs_wire.md` for at most one refusal word. No re-review (ADR 0026).

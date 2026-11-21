@@ -1,5 +1,5 @@
 # S2-N14 stage-2 wave 4: hbs_engine
-base 41d55e6bcf1ffcfd3c2e9627f0dfbd72975d50ac
+base c2b666265d236c667d9cfb1a9830b23f9500f94c
 path crates/hbs_engine/src/*.rs
 path crates/hbs_engine/tests/**
 path docs/interfaces/hbs_engine.md
@@ -10,3 +10,12 @@ crate hbs_cli
 path crates/hbs_record/src/fold.rs
 path crates/hbs_record/tests/**
 path docs/interfaces/hbs_record.md
+path crates/hbs_cli/src/*.rs
+path crates/hbs_record/src/*.rs
+path crates/hbs_wire/src/*.rs
+path crates/hbs_wire/tests/**
+path docs/interfaces/hbs_wire.md
+crate hbs_record
+crate hbs_wire
+crate hbs_run_store
+crate hbs_simhost
