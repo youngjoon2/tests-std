@@ -4,9 +4,9 @@
 //! stage-1 record of one test.
 
 use hbs_record::{
-    ActionOutcome, EventBody, Flow, FoldError, IterInfo, LetEvent, LineOutcome, MarkEvent, Mode,
-    ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind, StreamEvent, StreamItemLine,
-    StreamRef, SubscribeEvent, VerdictNote, fold,
+    ActionOutcome, EventBody, Flow, FoldError, IterInfo, LetEvent, LineOutcome, LineThrough,
+    MarkEvent, Mode, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind, StreamEvent,
+    StreamItemLine, StreamRef, SubscribeEvent, VerdictNote, fold,
 };
 use hbs_schema::fixtures::{name, step, volts};
 use hbs_schema::{
@@ -110,18 +110,21 @@ fn new_kinds() -> Vec<EventBody> {
                     t: instant,
                     clock: ClockName::Virtual,
                     origin: Origin::Measured,
-                    data: vec![(name("text"), Value::Text("BOOT OK".to_owned()))],
+                    data: vec![(name("text"), Value::Text("BOOT OK".to_owned()).into())],
                 },
                 StreamItemLine::Raw("[7]".to_owned()),
             ],
-            through: Some((Nanos(5), ClockName::Virtual)),
+            through: Some(LineThrough::Understood {
+                ns: Nanos(5),
+                clock: ClockName::Virtual,
+            }),
         }),
         EventBody::Let(LetEvent {
             step: in_body(1, 6),
             name: name("v"),
             role: name("main"),
             reading: name("voltage"),
-            value: Value::Quantity(volts(12, 0)),
+            value: Value::Quantity(volts(12, 0)).into(),
             origin: Origin::Measured,
             evidence: Some(instant),
             clock: Some(ClockName::Virtual),
@@ -189,7 +192,7 @@ fn later_lines_in_a_test() -> Vec<(String, EventBody)> {
     }
     cases.push((
         "read with arguments".to_owned(),
-        read_with(|line| line.args = vec![(name("mask"), Value::Int(255))]),
+        read_with(|line| line.args = vec![(name("mask"), Value::Int(255).into())]),
     ));
     cases.push((
         "wait without lateness".to_owned(),

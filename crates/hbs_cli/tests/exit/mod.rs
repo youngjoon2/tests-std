@@ -6,11 +6,12 @@ use std::path::PathBuf;
 use hbs_catalog::RegistryError;
 use hbs_cli::CliError;
 use hbs_engine::EngineError;
-use hbs_files::{InputError, TomlError};
+use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
 use hbs_schema::{TypeId, TypeName};
 use hbs_text::TextError;
+use hbs_wire::WireError;
 
 fn supply() -> TypeId {
     TypeId {
@@ -47,8 +48,32 @@ fn errors_before_a_record_exists_exit_with_2() {
             path: path.clone(),
             error: TomlError::InvalidUtf8 { valid_up_to: 0 },
         },
-        CliError::Decode { path },
+        CliError::Decode { path: path.clone() },
         CliError::Registry(RegistryError::DuplicateType(supply())),
+        // Contract 50 (`hbs_cli.md` 20.9): load errors and the stage stub, before any run
+        // folder.
+        CliError::AbsolutePath {
+            path: PathBuf::new(),
+            detail: "cannot make an empty path absolute".to_owned(),
+        },
+        CliError::Project {
+            path: path.clone(),
+            error: FindProjectError::NotAbsolute,
+        },
+        CliError::ProjectsDiffer {
+            first: path.clone(),
+            other: PathBuf::from(r"elsewhere\pair_b.hbt"),
+        },
+        CliError::Chain(ChainError::LengthMismatch {
+            expected: 1,
+            read: 2,
+        }),
+        CliError::TooManyTypes { count: 33 },
+        // The units input of A11 that could not be written (the fix round of S2-C3).
+        CliError::Units(WireError::Unencodable {
+            detail: "a unit factor".to_owned(),
+        }),
+        CliError::NotInThisStage { what: "check" },
     ];
     for error in errors {
         assert_eq!(error.exit_code(), ExitCode::Errored, "{error:?}");

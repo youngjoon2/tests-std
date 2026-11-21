@@ -273,11 +273,13 @@ pub fn demo_pack_entry() -> PackEntry {
 
 /// The registry `build` makes of the demo project: the std pack in the product place and the
 /// pack `demo` in the project place, both selected; the six std types and `demo.fan@1` in type
-/// id order; the unit table [`units_demo`]; the pin `demo.fan = 1`; the group command
-/// [`demo_spin_up`] beside the member commands; and the one problem that says the user place
-/// was not read (plan OD-62 (a)).
+/// id order; the unit table [`units_demo`] and its one declaration `rpm` with the pack `demo`
+/// as the pack unit declarations (`hbs_catalog.md` 23.13: the std files declare none); the pin
+/// `demo.fan = 1`; the group command [`demo_spin_up`] beside the member commands; and the one
+/// problem that says the user place was not read (plan OD-62 (a)).
 pub fn registry_demo() -> Registry {
     Registry::assemble_with(Content {
+        pack_units: vec![(type_name("demo"), rpm_declaration())],
         packs: vec![demo_pack_entry(), std_pack_entry()],
         pins: vec![(type_name("demo.fan"), 1)],
         groups: vec![demo_spin_up()],

@@ -1,0 +1,6 @@
+# 정적 검사 `left-held`의 통과 파일
+uses relay ign
+
+test Ignition closed and opened
+  ign.close
+  ign.open

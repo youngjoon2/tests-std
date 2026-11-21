@@ -1,0 +1,5 @@
+# 정적 검사 `unguarded-not-allowed`의 실패 파일
+uses raw link
+
+test Unguarded verb not allowed
+  link.query data=hex"01"

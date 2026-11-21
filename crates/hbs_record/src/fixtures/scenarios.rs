@@ -289,14 +289,19 @@ pub fn events_limit_static() -> Vec<Event> {
                 severity: Severity::Error,
                 layer: Layer::Binding,
                 kind: "limit-exceeded".to_owned(),
-                exceeded: Some(limit_note(
-                    "rail.vbat.max",
-                    "voltage",
-                    volts(16, 0),
-                    volts(20, 0),
-                    "arg:voltage",
-                )),
+                exceeded: Some(
+                    limit_note(
+                        "rail.vbat.max",
+                        "voltage",
+                        volts(16, 0),
+                        volts(20, 0),
+                        "arg:voltage",
+                    )
+                    .into(),
+                ),
+                about: None,
             }],
+            preflight: Vec::new(),
         }),
         EventBody::Tail,
     ])
@@ -331,20 +336,26 @@ pub fn events_foreign_setpoint() -> Vec<Event> {
             args: Vec::new(),
             t: None,
             outcome: ActionOutcome::Refused(RefusalError::LimitRefused(vec![
-                LimitRefusal::AboveMax(limit_note(
-                    "rail.vbat.max",
-                    "voltage",
-                    volts(16, 0),
-                    volts(30, 0),
-                    "main.setpoint.voltage",
-                )),
-                LimitRefusal::AboveMax(limit_note(
-                    "rail.vbat.max_current",
-                    "current",
-                    hbs_schema::fixtures::amps(3, 0),
-                    hbs_schema::fixtures::amps(5, 0),
-                    "main.setpoint.limit",
-                )),
+                LimitRefusal::AboveMax(
+                    limit_note(
+                        "rail.vbat.max",
+                        "voltage",
+                        volts(16, 0),
+                        volts(30, 0),
+                        "main.setpoint.voltage",
+                    )
+                    .into(),
+                ),
+                LimitRefusal::AboveMax(
+                    limit_note(
+                        "rail.vbat.max_current",
+                        "current",
+                        hbs_schema::fixtures::amps(3, 0),
+                        hbs_schema::fixtures::amps(5, 0),
+                        "main.setpoint.limit",
+                    )
+                    .into(),
+                ),
             ])),
             below_min: Vec::new(),
             detail: None,

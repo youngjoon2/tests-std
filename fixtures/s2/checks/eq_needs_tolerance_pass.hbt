@@ -1,0 +1,5 @@
+# 정적 검사 `eq-needs-tolerance`의 통과 파일
+uses supply main
+
+test Voltage within a tolerance
+  expect main.voltage == 12 V +- 0.5 V

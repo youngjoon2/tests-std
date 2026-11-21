@@ -5,6 +5,7 @@ use hbs_text::ByteRange;
 use crate::label::spellings;
 use crate::name::Name;
 use crate::note::LimitNote;
+use crate::step::Digest;
 
 /// How much a finding weighs. `Unresolved` is a severity of its own: the line stays as it is
 /// and the plan that holds it is refused. A `Hint` points at something worth knowing (a
@@ -55,6 +56,17 @@ pub enum DiagnosticData {
     Profile {
         profile: Name,
         limit: Option<LimitNote>,
+    },
+    /// The finding is about the `safe_order` of this DUT profile and one role name: the name
+    /// the order holds that is no role of the profile, or the role the order leaves out.
+    SafeOrder {
+        profile: Name,
+        role: Name,
+    },
+    /// The finding names another file of the same input by its digest: the file whose
+    /// declaration stands where the finding's own file declares otherwise.
+    File {
+        input: Digest,
     },
 }
 

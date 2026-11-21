@@ -1,0 +1,7 @@
+# 정적 검사 `start-duplicate`의 실패 파일
+uses console uart
+
+test Capture started twice at once
+  start uart.capture as log
+  start uart.capture as log
+  stop log

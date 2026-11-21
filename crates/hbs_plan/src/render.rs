@@ -6,7 +6,8 @@ use std::fmt::Write as _;
 
 use hbs_catalog::ReadingClass;
 use hbs_schema::{
-    Diagnostic, DiagnosticData, Dimension, LimitNote, Nanos, ScopeSeg, StepRef, Value, ValueType,
+    Diagnostic, DiagnosticData, Digest, Dimension, LimitNote, Nanos, ScopeSeg, StepRef, Value,
+    ValueType,
 };
 use hbs_script::OnFail;
 
@@ -77,8 +78,18 @@ impl Writer<'_> {
                 self.line(1, "setup");
                 self.nodes(2, &scope.setup);
             }
-            for test in plan.tests().get(scope.tests.clone()).unwrap_or_default() {
-                self.test(1, test);
+            match plan.tests().get(scope.tests.clone()) {
+                Some(tests) => {
+                    for test in tests {
+                        self.test(1, test);
+                    }
+                }
+                // A scope whose range is not in the plan's tests: shown, not written as a
+                // scope without tests (section 5).
+                None => self.line(
+                    1,
+                    &format!("tests ? {}..{}", scope.tests.start, scope.tests.end),
+                ),
             }
             if !scope.teardown.is_empty() {
                 self.line(1, "teardown");
@@ -86,11 +97,11 @@ impl Writer<'_> {
             }
         }
         for diagnostic in plan.diagnostics() {
-            let text = diagnostic_text(0, diagnostic);
+            let text = self.diagnostic(0, diagnostic);
             self.line(0, &text);
         }
         for (file, diagnostic) in plan.foreign_diagnostics() {
-            let text = diagnostic_text(*file, diagnostic);
+            let text = self.diagnostic(*file, diagnostic);
             self.line(0, &text);
         }
     }
@@ -402,41 +413,58 @@ impl Writer<'_> {
     /// ` at <file>:<line> <path>`: the file by its index in the plan's files, or by its digest
     /// when the plan does not list it.
     fn at(&self, step: &StepRef) -> String {
-        let file = self
-            .plan
-            .files()
-            .iter()
-            .position(|digest| *digest == step.input)
-            .map_or_else(|| step.input.as_str().to_owned(), |index| index.to_string());
+        let file = self.file(&step.input);
         let path: Vec<String> = step.path.iter().map(ScopeSeg::as_text).collect();
         format!(" at {file}:{} {}", step.line, path.join("/"))
     }
-}
 
-/// `diagnostic <file> <start>..<end> <severity> <layer> <kind>[ <data>]`.
-fn diagnostic_text(file: u32, diagnostic: &Diagnostic) -> String {
-    let mut text = format!(
-        "diagnostic {file} {}..{} {} {} {}",
-        diagnostic.range.start,
-        diagnostic.range.end,
-        diagnostic.severity.as_str(),
-        diagnostic.layer.as_str(),
-        diagnostic.kind.0
-    );
-    match &diagnostic.data {
-        DiagnosticData::None => {}
-        DiagnosticData::Limit(note) => {
-            let _ = write!(text, " limit {}", note_text(note));
-        }
-        DiagnosticData::Profile { profile, limit } => {
-            let _ = write!(text, " profile {}", profile.as_str());
-            if let Some(note) = limit {
+    /// A file by its index in the plan's files, or by its digest when the plan does not list
+    /// it.
+    fn file(&self, input: &Digest) -> String {
+        self.plan
+            .files()
+            .iter()
+            .position(|digest| digest == input)
+            .map_or_else(|| input.as_str().to_owned(), |index| index.to_string())
+    }
+
+    /// `diagnostic <file> <start>..<end> <severity> <layer> <kind>[ <data>]`.
+    fn diagnostic(&self, file: u32, diagnostic: &Diagnostic) -> String {
+        let mut text = format!(
+            "diagnostic {file} {}..{} {} {} {}",
+            diagnostic.range.start,
+            diagnostic.range.end,
+            diagnostic.severity.as_str(),
+            diagnostic.layer.as_str(),
+            diagnostic.kind.0
+        );
+        match &diagnostic.data {
+            DiagnosticData::None => {}
+            DiagnosticData::Limit(note) => {
                 let _ = write!(text, " limit {}", note_text(note));
             }
+            DiagnosticData::Profile { profile, limit } => {
+                let _ = write!(text, " profile {}", profile.as_str());
+                if let Some(note) = limit {
+                    let _ = write!(text, " limit {}", note_text(note));
+                }
+            }
+            DiagnosticData::SafeOrder { profile, role } => {
+                let _ = write!(
+                    text,
+                    " profile {} safe_order {}",
+                    profile.as_str(),
+                    role.as_str()
+                );
+            }
+            DiagnosticData::File { input } => {
+                let _ = write!(text, " file {}", self.file(input));
+            }
+            // A kind of data this version does not know (`DiagnosticData` is non-exhaustive).
+            _ => text.push_str(" ?"),
         }
-        _ => text.push_str(" ?"),
+        text
     }
-    text
 }
 
 /// `<limit> <limit kind> bound <bound> got <value> from <from>`.
@@ -550,9 +578,78 @@ fn dimension_text(dimension: &Dimension) -> String {
 
 #[cfg(test)]
 mod tests {
-    use hbs_schema::Nanos;
+    use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Digest, Layer, Nanos, Severity};
+    use hbs_text::ByteRange;
 
-    use super::{nanos_text, quoted};
+    use super::{nanos_text, quoted, render};
+    use crate::plan::{FileScope, Plan, PlanParts};
+
+    fn digest(fill: char) -> Digest {
+        let text = format!("sha256:{}", String::from(fill).repeat(64));
+        Digest::new(&text).unwrap_or_else(|| panic!("{text} is a digest"))
+    }
+
+    /// A plan of one file and no test, with `scopes` and `diagnostics` as given: the parts are
+    /// not checked, as a fixture's are not.
+    fn plan_of(scopes: Vec<FileScope>, diagnostics: Vec<Diagnostic>) -> Plan {
+        Plan::new(PlanParts {
+            files: vec![digest('a')],
+            profile: None,
+            roles: Vec::new(),
+            scopes,
+            tests: Vec::new(),
+            slots: Vec::new(),
+            diagnostics,
+            foreign: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn a_scope_whose_tests_are_not_in_the_plan_is_shown_as_such() {
+        // `tests: 0..2` of a plan without tests: the broken range is written, not a scope
+        // without tests.
+        let plan = plan_of(
+            vec![FileScope {
+                file: 0,
+                setup: Vec::new(),
+                teardown: Vec::new(),
+                tests: 0..2,
+            }],
+            Vec::new(),
+        );
+        assert!(render(&plan).ends_with("scope 0\n  tests ? 0..2\n"));
+        // An empty range of a plan without tests is a scope without tests.
+        let empty = plan_of(
+            vec![FileScope {
+                file: 0,
+                setup: Vec::new(),
+                teardown: Vec::new(),
+                tests: 0..0,
+            }],
+            Vec::new(),
+        );
+        assert!(render(&empty).ends_with("scope 0\n"));
+    }
+
+    #[test]
+    fn an_earlier_file_the_plan_does_not_list_is_written_by_its_digest() {
+        let conflict = |input: Digest| Diagnostic {
+            severity: Severity::Error,
+            layer: Layer::Binding,
+            kind: DiagnosticKind("role-conflict"),
+            range: ByteRange { start: 4, end: 8 },
+            message: String::new(),
+            data: DiagnosticData::File { input },
+        };
+        let listed = render(&plan_of(Vec::new(), vec![conflict(digest('a'))]));
+        assert!(listed.ends_with("diagnostic 0 4..8 error binding role-conflict file 0\n"));
+        let other = render(&plan_of(Vec::new(), vec![conflict(digest('b'))]));
+        let expected = format!(
+            "diagnostic 0 4..8 error binding role-conflict file {}\n",
+            digest('b').as_str()
+        );
+        assert!(other.ends_with(&expected), "{other}");
+    }
 
     #[test]
     fn a_period_is_written_in_the_largest_whole_unit() {

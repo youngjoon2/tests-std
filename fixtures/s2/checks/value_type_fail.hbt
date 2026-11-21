@@ -1,0 +1,5 @@
+# 정적 검사 `value-type`의 실패 파일
+uses supply main
+
+test Word where a quantity is declared
+  main.set voltage=high limit=2A

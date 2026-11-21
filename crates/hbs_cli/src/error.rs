@@ -1,17 +1,20 @@
-//! Why `hbs run` stopped before it had a folded result (`hbs_cli.md` section 8).
+//! Why `hbs run`, `hbs check` or `hbs plan` stopped before it had a result (`hbs_cli.md`
+//! sections 8 and 20.9).
 
 use std::path::PathBuf;
 
 use hbs_catalog::RegistryError;
 use hbs_engine::EngineError;
-use hbs_files::{InputError, TomlError};
+use hbs_files::{ChainError, FindProjectError, InputError, TomlError};
 use hbs_record::{ExitCode, FoldError};
 use hbs_run_store::StoreError;
 use hbs_text::TextError;
+use hbs_wire::WireError;
 
-/// Why [`run`](crate::run) stopped. `run` has already written the message of the error to
-/// its `err` writer (the table of `hbs_cli.md` 8.2 to 8.5) when it returns one; the caller
-/// only turns it into the exit code with [`CliError::exit_code`].
+/// Why [`run`](crate::run), [`check`](crate::check) or [`plan`](crate::plan) stopped. The
+/// function has already written the message of the error to its `err` writer (the tables of
+/// `hbs_cli.md` 8.2 to 8.5 and 20.9) when it returns one; the caller only turns it into the
+/// exit code with [`CliError::exit_code`].
 ///
 /// There is no `Display`: the text a user sees is the table of the description document.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +50,32 @@ pub enum CliError {
     /// The result lines could not be written to the output. The record is whole and was
     /// folded: `code` is the exit code of that fold, the one `run` would have returned.
     Output { detail: String, code: ExitCode },
+    /// A test file's path cannot be made absolute (`std::path::absolute`) for the project
+    /// search (contract 50, `hbs_cli.md` 20.4). A load error: no run folder.
+    AbsolutePath { path: PathBuf, detail: String },
+    /// `hbs_files::find_project` refused the absolute path of the test file at `path`, or
+    /// could not look (`hbs_cli.md` 20.4).
+    Project {
+        path: PathBuf,
+        error: FindProjectError,
+    },
+    /// Two test files of one request are in different projects (or one is in a project and
+    /// the other is not): `first` is the first test file, `other` the first that differs.
+    /// No project wins (`hbs_cli.md` 20.4).
+    ProjectsDiffer { first: PathBuf, other: PathBuf },
+    /// The DUT profile chain could not be read (`hbs_files::read_profile_chain`).
+    Chain(ChainError),
+    /// The roles of the run's profile use more types than the simulator is given
+    /// ([`TYPE_INPUTS_MAX`](crate::TYPE_INPUTS_MAX), `hbs_cli.md` 20.10).
+    TooManyTypes { count: usize },
+    /// The simulator's units input could not be written (`hbs_wire::record::encode_units`
+    /// refused the run's pack unit declarations, `hbs_cli.md` 20.4 A11). A load error: the
+    /// simulator is not launched without it, since it would then decode with another unit
+    /// table than the one the record header names.
+    Units(WireError),
+    /// The stage stub of contract 50 (plan C-1): a command or a request this build does not do
+    /// yet. `what` is its spelling (`check`, `plan`, `--test`, `--tag`). Nothing was read.
+    NotInThisStage { what: &'static str },
 }
 
 impl CliError {
@@ -65,7 +94,14 @@ impl CliError {
             | CliError::Text { .. }
             | CliError::Toml { .. }
             | CliError::Decode { .. }
-            | CliError::Registry(_) => ExitCode::Errored,
+            | CliError::Registry(_)
+            | CliError::AbsolutePath { .. }
+            | CliError::Project { .. }
+            | CliError::ProjectsDiffer { .. }
+            | CliError::Chain(_)
+            | CliError::TooManyTypes { .. }
+            | CliError::Units(_)
+            | CliError::NotInThisStage { .. } => ExitCode::Errored,
         }
     }
 }

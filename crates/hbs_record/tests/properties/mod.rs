@@ -139,6 +139,7 @@ fn any_line() -> impl Strategy<Value = EventBody> {
         1 => Just(EventBody::Refused(Refused {
             stage: RefusalStage::Preflight,
             diagnostics: Vec::new(),
+            preflight: Vec::new(),
         })),
         1 => prop::sample::select(FAULTS.to_vec()).prop_map(fault),
         3 => any_step().prop_map(|at| with_step(enter(1), at)),

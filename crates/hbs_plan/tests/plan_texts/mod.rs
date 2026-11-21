@@ -155,10 +155,12 @@ const EVERY_FORM: &str = concat!(
     "    needs turbo\n",
     "    on fail stop\n",
     "    skip feature_missing\n",
+    "diagnostic 0 0..0 error binding safe-order-unknown profile check_order safe_order fan\n",
     "diagnostic 0 4..9 error binding limit-exceeded profile ecu_b limit rail.vbat.max voltage bound 32 V got 40 V from arg:voltage\n",
     "diagnostic 0 10..20 error binding dut-value-missing profile ecu_b\n",
     "diagnostic 0 21..35 hint binding vendor-action\n",
     "diagnostic 1 0..3 unresolved binding unresolved\n",
+    "diagnostic 1 4..8 error binding role-conflict file 0\n",
 );
 
 #[test]

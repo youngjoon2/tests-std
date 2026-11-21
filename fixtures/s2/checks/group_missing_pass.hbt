@@ -1,0 +1,5 @@
+# 정적 검사 `group-missing`의 통과 파일
+uses supply main
+
+test Member of a group the role needs
+  main.set_ovp voltage=14V

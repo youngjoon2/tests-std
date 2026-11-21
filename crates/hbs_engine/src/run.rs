@@ -14,8 +14,8 @@ use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Registry};
 use hbs_record::{
     ActionEvent, ActionOutcome, EndState, EndStateEvent, Enter, EventBody, FaultEvent, FaultKind,
-    Flow, Leave, LineOutcome, Mode, ReadCause, ReadEvent, ReadValue, RefusalError, SafeChannelLine,
-    SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, WaitEvent,
+    Flow, Leave, LineOutcome, LineValue, Mode, ReadCause, ReadEvent, ReadValue, RefusalError,
+    SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, WaitEvent,
 };
 use hbs_schema::{
     ClockName, Detail, EffectClass, LimitNote, Name, Nanos, NotEvaluatedReason, StepRef, TimeSpan,
@@ -343,6 +343,14 @@ fn exchange_of(outcome: ExchangeOutcome) -> (LineOutcome, Option<Detail>) {
     }
 }
 
+/// The arguments of a call as an `action` line holds them: every value is one the engine holds
+/// (`hbs_record.md` 4.5).
+fn line_args(args: Vec<(Name, Value)>) -> Vec<(Name, LineValue)> {
+    args.into_iter()
+        .map(|(name, value)| (name, value.into()))
+        .collect()
+}
+
 impl CallLine {
     /// The line of a call whose answer came.
     fn answered(self, reply: &CallReply, at: TimeSpan, clock: ClockName) -> EventBody {
@@ -352,7 +360,7 @@ impl CallLine {
                 .iter()
                 .map(|value| ReadValue {
                     field: value.name.clone(),
-                    value: value.value.clone(),
+                    value: value.value.clone().into(),
                     origin: value.origin,
                     t: value.t,
                     clock: value.clock,
@@ -394,11 +402,11 @@ impl CallLine {
                 step,
                 role,
                 verb,
-                args,
+                args: line_args(args),
                 t,
                 clock,
                 outcome: ActionOutcome::Issued(outcome),
-                below_min,
+                below_min: below_min.into_iter().map(Into::into).collect(),
                 detail,
                 engine_release: false,
             }),
@@ -414,7 +422,7 @@ impl CallLine {
                 cause,
                 t,
                 clock,
-                outcome,
+                outcome: ActionOutcome::Issued(outcome),
                 values,
                 detail,
                 args: Vec::new(),
@@ -490,13 +498,21 @@ impl Run {
         }
         let mut out = Vec::new();
         if matches!(self.stage, Stage::Unstarted) {
-            let Input::Started { now, opened } = input else {
-                return Err(unexpected("the first input of a run is Started"));
+            let (now, opened) = match input {
+                Input::Started { now, opened } => (now, opened),
+                Input::Subscribed { .. } | Input::Marked { .. } | Input::Stream { .. } => {
+                    return Err(EngineError::NotInThisStage);
+                }
+                _ => return Err(unexpected("the first input of a run is Started")),
             };
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
+                // The inputs of bundle B (contract 29d): this stage's engine runs no stream.
+                Input::Subscribed { .. } | Input::Marked { .. } | Input::Stream { .. } => {
+                    return Err(EngineError::NotInThisStage);
+                }
                 Input::Reply { serial, reply, at } => {
                     self.reply(cx, serial, reply, at, &mut out)?
                 }
@@ -527,7 +543,9 @@ impl Run {
     }
 
     /// `Started`: the opened roles are the plan's, each once, with one channel each (sections
-    /// 4.4 and 15, 6). A plan without tests ends at once.
+    /// 4.4 and 15, 6). A role whose endpoint reported ratings or groups is not in this stage:
+    /// this engine's guard has no rating and no group check (section 16.2). A plan without
+    /// tests ends at once.
     fn start(
         &mut self,
         cx: &Context,
@@ -548,6 +566,12 @@ impl Run {
             return Err(unexpected(
                 "Started opens every role of the plan exactly once, with one channel",
             ));
+        }
+        let reported = opened
+            .iter()
+            .any(|role| !role.ratings.is_empty() || !role.groups.is_empty());
+        if reported {
+            return Err(EngineError::NotInThisStage);
         }
         self.now = now;
         self.opened = opened;
@@ -712,6 +736,8 @@ impl Run {
                 plan: entries,
                 outcome,
                 detail,
+                // The stage-1 engine runs no role whose safe state sends nothing (`fit.rs`).
+                nothing: None,
             }),
         );
         // The run goes on whatever the result (section 15, 9).
@@ -945,7 +971,7 @@ impl Run {
                 step: node.step.clone(),
                 role: invoke.role.clone(),
                 verb: invoke.verb.clone(),
-                args: invoke.args.clone(),
+                args: line_args(invoke.args.clone()),
                 t: None,
                 clock: None,
                 outcome: ActionOutcome::Refused(error),
@@ -1432,6 +1458,7 @@ impl Run {
                         plan: entries.clone(),
                         outcome,
                         detail: Some(lost_detail),
+                        nothing: None,
                     }),
                 );
             }

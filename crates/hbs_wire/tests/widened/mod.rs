@@ -226,7 +226,7 @@ fn a_member_contract_29c_added_that_holds_something_is_not_written() {
             "a read with arguments",
             pass_event(24, |body| {
                 if let EventBody::Read(line) = body {
-                    line.args = vec![(name("mask"), Value::Quantity(volts(1, 0)))];
+                    line.args = vec![(name("mask"), Value::Quantity(volts(1, 0)).into())];
                 }
             }),
             "args",
@@ -326,7 +326,7 @@ fn a_line_kind_contract_29c_added_is_not_written() {
             name: name("v"),
             role: name("main"),
             reading: name("voltage"),
-            value: Value::Quantity(volts(12, 0)),
+            value: Value::Quantity(volts(12, 0)).into(),
             origin: Origin::Measured,
             evidence: None,
             clock: None,

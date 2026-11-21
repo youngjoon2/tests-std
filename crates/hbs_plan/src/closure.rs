@@ -4,6 +4,8 @@
 //! `close_imports` is pure: the caller passes the reader, so an editor can answer the open
 //! document from its buffer and the command line from the disk (`hbs_files::read_import`).
 
+use std::collections::VecDeque;
+
 use hbs_schema::{Digest, Name};
 use hbs_script::{Node, NodeKind, Script};
 use hbs_text::{LineId, TextDocument};
@@ -53,9 +55,18 @@ pub struct RootFile<'a> {
     pub digest: &'a Digest,
 }
 
-/// One file the closure read.
+/// One file the closure read, with its import lines resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ReadFile {
+    path: String,
+    document: TextDocument,
+    script: Script,
+    digest: Digest,
+    imports: Vec<(LineId, ImportTarget)>,
+}
+
+/// A file read and parsed whose import lines are not resolved yet.
+struct Waiting {
     path: String,
     document: TextDocument,
     script: Script,
@@ -72,12 +83,16 @@ pub struct ClosureLimit {
 }
 
 /// The root file and the files its imports reach, with every import line resolved.
+///
+/// Every file holds its own resolved import lines, so there is no lookup that could find
+/// none for a file.
 #[derive(Clone, Debug)]
 pub struct Closure<'a> {
     root: RootFile<'a>,
+    /// The resolved import lines of the root.
+    root_imports: Vec<(LineId, ImportTarget)>,
+    /// The files read, in the order they were read.
     read: Vec<ReadFile>,
-    /// The resolved import lines of each file: the root first, then the read files in order.
-    imports: Vec<Vec<(LineId, ImportTarget)>>,
     limit: Option<ClosureLimit>,
 }
 
@@ -90,13 +105,13 @@ impl<'a> Closure<'a> {
             document: self.root.document,
             script: self.root.script,
             digest: self.root.digest,
-            imports: self.imports_of(0),
+            imports: self.root_imports.clone(),
         };
-        let read = self.read.iter().enumerate().map(|(at, file)| SourceFile {
+        let read = self.read.iter().map(|file| SourceFile {
             document: &file.document,
             script: &file.script,
             digest: &file.digest,
-            imports: self.imports_of(at + 1),
+            imports: file.imports.clone(),
         });
         std::iter::once(root).chain(read).collect()
     }
@@ -112,10 +127,6 @@ impl<'a> Closure<'a> {
     /// Where the closure was cut, when it was.
     pub fn limit(&self) -> Option<ClosureLimit> {
         self.limit
-    }
-
-    fn imports_of(&self, file: usize) -> Vec<(LineId, ImportTarget)> {
-        self.imports.get(file).cloned().unwrap_or_default()
     }
 }
 
@@ -135,43 +146,79 @@ pub fn close_imports<'a>(
     root: RootFile<'a>,
     read: &mut dyn FnMut(&str, &str) -> ImportSource,
 ) -> Closure<'a> {
-    let mut read_files: Vec<ReadFile> = Vec::new();
-    let mut imports: Vec<Vec<(LineId, ImportTarget)>> = Vec::new();
-    let mut limit: Option<ClosureLimit> = None;
-    let cut = || ImportTarget::Unreadable {
-        detail: format!("가져온 파일이 {MAX_CLOSURE_FILES}개를 넘어 읽지 않았다"),
+    let mut walk = Walk {
+        reader: read,
+        root_path: root.path,
+        paths: Vec::new(),
+        waiting: VecDeque::new(),
+        limit: None,
     };
-    let mut file = 0;
-    loop {
-        let (importing, lines) = match file {
-            0 => (root.path.to_owned(), import_lines(root.script)),
-            _ => match read_files.get(file - 1) {
-                Some(found) => (found.path.clone(), import_lines(&found.script)),
-                None => break,
-            },
+    let root_imports = walk.resolve(0, root.path, import_lines(root.script));
+    // The files are resolved in the order they were read, so the place of a file in `done`
+    // is the index its import targets give it.
+    let mut done: Vec<ReadFile> = Vec::new();
+    while let Some(next) = walk.waiting.pop_front() {
+        let imports = walk.resolve(done.len() + 1, &next.path, import_lines(&next.script));
+        done.push(ReadFile {
+            path: next.path,
+            document: next.document,
+            script: next.script,
+            digest: next.digest,
+            imports,
+        });
+    }
+    Closure {
+        root,
+        root_imports,
+        read: done,
+        limit: walk.limit,
+    }
+}
+
+/// The walk of a closure: the reader, the paths of the files read so far (index `k` is file
+/// `k + 1`), the files read whose imports are not resolved yet, and the cut.
+struct Walk<'r, 'p> {
+    reader: &'r mut dyn FnMut(&str, &str) -> ImportSource,
+    root_path: &'p str,
+    paths: Vec<String>,
+    waiting: VecDeque<Waiting>,
+    limit: Option<ClosureLimit>,
+}
+
+impl Walk<'_, '_> {
+    /// The import lines `lines` of file `file` (whose path is `importing`), resolved in line
+    /// order. A file read for the first time joins the files waiting to be resolved.
+    fn resolve(
+        &mut self,
+        file: usize,
+        importing: &str,
+        lines: Vec<(LineId, String)>,
+    ) -> Vec<(LineId, ImportTarget)> {
+        let cut = || ImportTarget::Unreadable {
+            detail: format!("가져온 파일이 {MAX_CLOSURE_FILES}개를 넘어 읽지 않았다"),
         };
         let mut resolved = Vec::new();
         for (line, written) in lines {
-            if limit.is_some() {
+            if self.limit.is_some() {
                 resolved.push((line, cut()));
                 continue;
             }
-            let target = match read(&importing, &written) {
+            let target = match (self.reader)(importing, &written) {
                 ImportSource::File {
                     path,
                     bytes,
                     digest,
                 } => {
-                    let known = (path == root.path).then_some(0).or_else(|| {
-                        read_files
+                    let known = (path == self.root_path).then_some(0).or_else(|| {
+                        self.paths
                             .iter()
-                            .position(|found| found.path == path)
+                            .position(|found| *found == path)
                             .map(|at| at + 1)
                     });
                     match known {
                         Some(index) => ImportTarget::File(index),
-                        None if read_files.len() + 1 >= MAX_CLOSURE_FILES => {
-                            limit = Some(ClosureLimit {
+                        None if self.paths.len() + 1 >= MAX_CLOSURE_FILES => {
+                            self.limit = Some(ClosureLimit {
                                 limit: MAX_CLOSURE_FILES,
                                 file,
                                 line,
@@ -181,13 +228,14 @@ pub fn close_imports<'a>(
                         None => match TextDocument::parse(&bytes) {
                             Ok(document) => {
                                 let script = hbs_script::parse(&document);
-                                read_files.push(ReadFile {
+                                self.paths.push(path.clone());
+                                self.waiting.push_back(Waiting {
                                     path,
                                     document,
                                     script,
                                     digest,
                                 });
-                                ImportTarget::File(read_files.len())
+                                ImportTarget::File(self.paths.len())
                             }
                             Err(_) => ImportTarget::NotText,
                         },
@@ -201,14 +249,7 @@ pub fn close_imports<'a>(
             };
             resolved.push((line, target));
         }
-        imports.push(resolved);
-        file += 1;
-    }
-    Closure {
-        root,
-        read: read_files,
-        imports,
-        limit,
+        resolved
     }
 }
 

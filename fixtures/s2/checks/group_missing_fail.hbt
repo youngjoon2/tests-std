@@ -1,0 +1,5 @@
+# 정적 검사 `group-missing`의 실패 파일
+uses supply main
+
+test Member of a group the role does not need
+  main.arm period=1s

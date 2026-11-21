@@ -1,0 +1,13 @@
+schema = 1
+name = "check_order"                            # safe_order가 없는 역할을 든다: safe-order-unknown
+safe_order = ["main", "fan"]
+
+[rail.vbat]
+nominal = "12 V"
+min = "6 V"
+max = "16 V"
+max_current = "3 A"
+
+[role.main]
+type = "supply"
+feeds = "vbat"

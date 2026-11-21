@@ -76,7 +76,10 @@ fn the_record_fixtures_name_unknown_causes_with_these_spellings() {
                 ActionOutcome::Issued(outcome) => (*outcome, &action.detail),
                 _ => continue,
             },
-            EventBody::Read(read) => (read.outcome, &read.detail),
+            EventBody::Read(read) => match &read.outcome {
+                ActionOutcome::Issued(outcome) => (*outcome, &read.detail),
+                _ => continue,
+            },
             EventBody::Safe(safe) => (safe.outcome, &safe.detail),
             EventBody::SafePlan(safe_plan) => (safe_plan.outcome, &safe_plan.detail),
             _ => continue,
@@ -137,6 +140,8 @@ fn the_boundary_types_are_plain_data() {
             opened: vec![OpenedRole {
                 role: main.clone(),
                 channels: vec!["1".to_owned()],
+                ratings: Vec::new(),
+                groups: Vec::new(),
             }],
         },
         Input::Reply {

@@ -11,6 +11,10 @@
 //!   `TEXT_PLAN_<ID>`, the hand-written plan text of `fixtures/s2/plans/<id>.plan`.
 //! - [`completion_cases`]: the one hand table of completion.
 //! - [`plan_every_form`]: a plan with every form of the plan text, for the test of `render`.
+//! - [`check_cases`], [`error_corpus`]: the static checks of contract 25 as files with their
+//!   findings, and the error corpus of design 6.9 with every finding it gives and its ten
+//!   messages; `plan_<id>_s2()` and `runnable_<id>_s2()`: the stage-2 twins of the stage-1
+//!   plans that those checks change (S2-C OD-20 (b)).
 //!
 //! Nothing here calls [`build`](crate::build), [`build_run`](crate::build_run),
 //! [`into_runnable`](crate::Plan::into_runnable), [`render`](crate::render) or
@@ -18,6 +22,7 @@
 //! through `hbs_script::fixtures::token` and `line_id`; step references cite the digests of
 //! `hbs_script::fixtures`.
 
+mod checks;
 mod completion;
 mod forms;
 mod parts;
@@ -25,7 +30,15 @@ mod scenarios;
 mod shapes;
 mod stage2;
 
-pub use completion::{CaseProfile, CompletionCase, completion_cases};
+pub use checks::{
+    At, CheckCase, CheckProfile, CorpusFile, Expected, TEXT_DUT_CHECK_ORDER, TEXT_DUT_CHECK_ROLES,
+    TEXT_ERRORS_BOOT_DIAG, TEXT_ERRORS_BOOT_MESSAGES, TEXT_ERRORS_CYCLE_DIAG, check_cases,
+    dut_check_order, dut_check_roles, error_corpus, plan_fail_current_s2, plan_fail_teardown_s2,
+    plan_foreign_setpoint_s2, plan_pass_s2, plan_sim_lost_s2, runnable_fail_current_s2,
+    runnable_fail_teardown_s2, runnable_foreign_setpoint_s2, runnable_pass_s2,
+    runnable_sim_lost_s2,
+};
+pub use completion::{CaseProfile, CaseRegistry, CompletionCase, completion_cases};
 pub use forms::plan_every_form;
 pub use scenarios::{
     plan_fail_current, plan_fail_teardown, plan_foreign_setpoint, plan_limit_static,

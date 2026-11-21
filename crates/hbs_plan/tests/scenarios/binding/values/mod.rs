@@ -1,15 +1,17 @@
 //! Values (description document, sections 3.3, 3.4 and 4.10 items 3 and 4): `$dut.` values of
 //! the run's and of the listed profiles, the names of a file (`param`, loop variables, `let`),
 //! declared defaults, paths, ranges, the values of a `for each` against the limits, the bounds
-//! of loops, tolerances and units.
+//! of loops, tolerances and units, and the temperature rule of a limit.
 
-use hbs_bench::fixtures::{dut_ecu_a, dut_ecu_b};
+use hbs_bench::fixtures::{dut_ecu_a, dut_ecu_b, dut_rig_a};
+use hbs_catalog::Registry;
+use hbs_catalog::fixtures::demo_fan_v1;
 use hbs_plan::{
     MAX_EACH_VALUES, MAX_REPEAT, ObservedSource, PlanNodeKind, PlanTestExpr, PlanValue, SlotKind,
     WindowEntry,
 };
-use hbs_schema::fixtures::{name, volts};
-use hbs_schema::{DiagnosticData, Dimension, Value, ValueType};
+use hbs_schema::fixtures::{decimal, name, unit, volts};
+use hbs_schema::{DiagnosticData, Dimension, Quantity, UnitTable, Value, ValueType};
 use hbs_script::fixtures::TEXT_ERRORS_CYCLE;
 
 use super::support::{Declarations, at, binding_of, written};
@@ -322,4 +324,65 @@ fn a_unit_argument_binds_to_a_unit_of_the_table_and_types_the_derived_reading() 
         (slot.name.as_str(), slot.value_type.clone()),
         ("v_fw", Some(ValueType::Quantity(Dimension::Voltage)))
     );
+}
+
+/// `demo.fan@1` whose `set_speed` takes a temperature, still bound to the limit kind `speed`,
+/// in a registry of that one type: a hand-made type for the temperature rule of a limit.
+fn registry_heated_fan() -> Registry {
+    let mut fan = demo_fan_v1();
+    let Some(set_speed) = fan
+        .verbs
+        .iter_mut()
+        .find(|verb| verb.name.as_str() == "set_speed")
+    else {
+        panic!("demo.fan@1 has `set_speed`");
+    };
+    let Some(speed) = set_speed.params.first_mut() else {
+        panic!("`set_speed` has a parameter");
+    };
+    speed.value_type = ValueType::Quantity(Dimension::Temperature);
+    Registry::new(vec![fan], UnitTable::product())
+        .unwrap_or_else(|error| panic!("one type is a registry: {error:?}"))
+}
+
+#[test]
+fn a_temperature_held_against_a_limit_of_another_scale_is_temperature_scales() {
+    // `rig_a`'s limit `fan_speed`, which binds `cooler`'s `speed`, set in kelvin.
+    let mut rig = dut_rig_a();
+    let Some(limit) = rig
+        .limits
+        .iter_mut()
+        .find(|limit| limit.name.as_str() == "fan_speed")
+    else {
+        panic!("rig_a has the limit fan_speed");
+    };
+    limit.max = Quantity {
+        value: decimal(350, 0),
+        unit: unit("K"),
+    };
+    let declarations = Declarations {
+        registry: registry_heated_fan(),
+        run: rig,
+        listed: Vec::new(),
+    };
+    let file = written(
+        "uses demo.fan cooler\ntest T\n  cooler.set_speed speed=20degC\n  cooler.set_speed speed=300K\n  cooler.set_speed speed=400K\n",
+        'a',
+    );
+    let plan = declarations.build(&[file.source()], &[]);
+    // `degC` against `K`: the two scales meet in no comparison (S2-C decisions 14 and 15), so
+    // the value is `temperature-scales` and its line has no node. One scale is compared.
+    assert_eq!(
+        binding_of(&plan, &file.document),
+        [
+            at(3, "20degC", "temperature-scales"),
+            at(5, "400K", "limit-exceeded"),
+        ]
+    );
+    let lines: Vec<u32> = plan.tests()[0]
+        .body
+        .iter()
+        .map(|node| node.step.line)
+        .collect();
+    assert_eq!(lines, [4, 5]);
 }

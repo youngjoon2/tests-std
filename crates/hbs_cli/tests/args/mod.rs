@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use hbs_cli::{Command, FmtRequest, InputRef, RunRequest, UsageError, parse_args};
 use hbs_engine::RunTarget;
+use hbs_plan::Selection;
 
 fn words(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
@@ -36,6 +37,7 @@ fn run_of(test: &str, dut: &str, out: &str) -> Command {
         },
         target: RunTarget::Simulated,
         out: PathBuf::from(out),
+        selection: Selection::default(),
     })
 }
 

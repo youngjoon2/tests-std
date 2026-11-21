@@ -13,7 +13,7 @@ use hbs_schema::{Nanos, Quantity, Value};
 use hbs_sim::World;
 
 use crate::support_s2::{
-    MS, advance, build, built, done, event, int, pending, read_one, rejected, text, word,
+    MS, advance, build, built, done, event, int, outside_rating, pending, read_one, text, word,
 };
 
 /// `<value> rpm` of the demo unit table.
@@ -132,15 +132,16 @@ fn the_alarm_takes_2800_rpm_and_a_slower_speed_removes_the_wait() {
     assert_eq!(pending(&world), [alarm(1_200 * MS)]);
 }
 
-/// The twin's rating: 6000 rpm is above its 5000 rpm and is refused by the twin; the target and
-/// the speed stay. 5000 rpm (the end) is taken, and so is 3500 rpm: the profile's limit of
-/// 3000 rpm is held by the guard before the twin, never by the twin.
+/// The twin's rating: 6000 rpm is above its 5000 rpm and is refused by the twin with its own
+/// answer `OutsideRating` (`hbs_sim.md` 2.2); the target and the speed stay. 5000 rpm (the end)
+/// is taken, and so is 3500 rpm: the profile's limit of 3000 rpm is held by the guard before
+/// the twin, never by the twin.
 #[test]
 fn the_twin_refuses_6000_rpm_by_its_own_rating_and_not_by_the_profile_limit() {
     let mut world = rig();
     set_speed(&mut world, 1200);
     done(&mut world, "cooler", "start", &[]);
-    rejected(&mut world, "cooler", "set_speed", &[("speed", rpm(6000))]);
+    outside_rating(&mut world, "cooler", "set_speed", &[("speed", rpm(6000))]);
     assert_eq!(speed(&mut world), rpm(1200));
     set_speed(&mut world, 5000);
     assert_eq!(speed(&mut world), rpm(5000));

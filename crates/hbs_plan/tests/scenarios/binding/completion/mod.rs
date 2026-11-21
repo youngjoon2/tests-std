@@ -1,16 +1,18 @@
 //! Completion (description document, section 8) against the one hand table
-//! `fixtures::completion_cases()`, and what the table does not hold: the cut at
-//! `COMPLETION_ITEMS_MAX`, the groups after `call`, the types after `uses`, the streams after
-//! `start`, the readings of a window.
+//! `fixtures::completion_cases()` (its groups after `call` from every source, its types after
+//! `uses` and its cut at `COMPLETION_ITEMS_MAX` included), and what the table does not hold:
+//! the streams after `start`, the readings of a window, a role of a group.
 
 use hbs_bench::fixtures::dut_ecu_a;
-use hbs_catalog::fixtures::std_registry;
-use hbs_plan::fixtures::{CaseProfile, completion_cases};
+use hbs_catalog::fixtures::{registry_demo, std_registry};
+use hbs_plan::fixtures::{CaseProfile, CaseRegistry, completion_cases};
 use hbs_plan::{
-    COMPLETION_ITEMS_MAX, CandidateKind, Completion, CompletionInput, DutInput, complete,
+    COMPLETION_ITEMS_MAX, CandidateKind, Completion, CompletionInput, DutInput, ImportTarget,
+    complete,
 };
+use hbs_script::NodeKind;
 
-use super::support::written;
+use super::support::{FileOf, written};
 
 /// The completion at the end of `text` with `std_registry()` and `ecu_a` when `profile`.
 fn completion_at_end(text: &str, profile: bool) -> Completion {
@@ -35,18 +37,43 @@ fn every_case_of_the_hand_table_is_what_complete_gives() {
     let cases = completion_cases();
     assert!(!cases.is_empty());
     for case in cases {
-        let file = written(case.text, 'a');
-        let registry = std_registry();
+        // The case's file, then its imports in line order, then the profile's procedures.
+        let test = written(&case.text, 'a');
+        let imported: Vec<FileOf> = case.imports.iter().map(|text| written(text, 'b')).collect();
+        let procedures = case.procedures.map(|text| written(text, 'c'));
+        let mut root = test.source();
+        root.imports = test
+            .script
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.kind, NodeKind::Import(_)))
+            .zip(1..)
+            .map(|(node, index)| (node.line, ImportTarget::File(index)))
+            .collect();
+        assert_eq!(root.imports.len(), imported.len(), "{}", case.name);
+        let mut files = vec![root];
+        files.extend(imported.iter().map(FileOf::source));
+        let procedures_at = procedures.as_ref().map(|file| {
+            files.push(file.source());
+            files.len() - 1
+        });
+        let registry = match case.registry {
+            CaseRegistry::Std => std_registry(),
+            CaseRegistry::Demo => registry_demo(),
+        };
         let run = dut_ecu_a();
         let dut = match case.profile {
-            CaseProfile::None => None,
+            CaseProfile::None => {
+                assert!(procedures_at.is_none(), "{}", case.name);
+                None
+            }
             CaseProfile::EcuA => Some(DutInput {
                 profile: &run,
-                procedures: None,
+                procedures: procedures_at,
             }),
         };
         let completion = complete(&CompletionInput {
-            files: &[file.source()],
+            files: &files,
             file: 0,
             offset: case.offset,
             pack_groups: &[],

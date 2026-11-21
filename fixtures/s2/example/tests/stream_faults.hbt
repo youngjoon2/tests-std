@@ -32,13 +32,13 @@ test Stream faults
       within 1 s
         expect uart.line contains "AGAIN"
 
-  step Window end without a watermark
+  step Matching item of a weak origin
     uart.send_line text="quiet"
       within 0 s .. 500 ms
         never uart.line contains "PANIC"
         expect uart.line contains "QUIET"
 
-  step Event without credit
+  step Unknown subscription
     ign.open
       within 1 s
         expect uart.line contains "BYE"

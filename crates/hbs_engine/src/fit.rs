@@ -12,8 +12,12 @@
 //!
 //! The plan IR is contract 25's; this engine runs the forms of contract 21 only. [`fit`] lowers
 //! a plan into the program's own shapes below, which are the forms of stage 1: a plan that
-//! holds a form of contract 25 beyond them does not fit, as a node of a later contract did not
-//! before (S2-C plan section 2 item 1; contract 29d gives the engine those forms).
+//! holds a form of contract 25 beyond them, and declarations this engine would leave out (a
+//! declared safe order, a member of a capability group, a verb of a state pair, a "not known"
+//! word, `[identify]` with a `destructive` call, `allow_unguarded` naming a call), are not in
+//! this stage (`NotInThisStage`, description document section 16.2; S2-C plan section 2 item
+//! 1, S2-C decisions 29 item 1 and 39). The wave package of contract 29d (S2-N14) runs those
+//! forms.
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, Registry, SafeDecl};
@@ -142,7 +146,9 @@ impl Use<'_> {
     }
 }
 
-/// The program of `plan` when it fits the declarations; else `ContextMismatch` for the first
+/// The program of `plan` when it fits the declarations. First the stage: `NotInThisStage` for
+/// a plan that holds a form beyond stage 1, then for a declaration this engine does not honour
+/// yet (description document, section 16.2). Then the fit: `ContextMismatch` for the first
 /// role, in plan order, with a problem, then for the first node, in plan order, that names a
 /// role the plan does not bind.
 pub(crate) fn fit(
@@ -150,8 +156,11 @@ pub(crate) fn fit(
     registry: &Registry,
     dut: &DutProfile,
 ) -> Result<Program, EngineError> {
-    let program = program(plan, dut)?;
+    let program = program(plan)?;
     let uses = uses(&program);
+    if !declarations_in_this_stage(&program, &uses, registry, dut) {
+        return Err(EngineError::NotInThisStage);
+    }
     for role in &program.roles {
         if !role_fits(role, &uses, registry, dut) {
             return Err(mismatch(&role.role));
@@ -170,15 +179,118 @@ fn mismatch(role: &Name) -> EngineError {
     EngineError::ContextMismatch { role: role.clone() }
 }
 
-/// The program of the plan. Every node of stage 1 is an action, a wait or a check, in one file
-/// scope without file `setup` and `teardown`. A form of a later contract (contract 25 widens the
-/// plan) is not run by this engine: the plan does not fit, and the role named is the plan's
-/// first role, or the profile's name when the plan binds none.
-fn program(plan: &Plan, dut: &DutProfile) -> Result<Program, EngineError> {
-    let later = || {
-        let role = plan.roles().first().map(|role| &role.role);
-        mismatch(role.unwrap_or(&dut.name))
-    };
+/// Whether the declarations hold nothing the guard, the scope ends and the end safing of this
+/// stage's engine leave out (description document, section 16.2 item 3). The profile declares
+/// no safe order (this engine safes in the stage-1 order only), and for every role the
+/// [`Declared`] checks hold for its safe state and every call and observation of its lines. A
+/// role whose type the registry does not hold is left to the fit, which names it; so is a
+/// member the type does not have.
+fn declarations_in_this_stage(
+    program: &Program,
+    uses: &[Use<'_>],
+    registry: &Registry,
+    dut: &DutProfile,
+) -> bool {
+    if dut.safe_order.is_some() {
+        return false;
+    }
+    program.roles.iter().all(|role| {
+        let Some(kind) = registry.types().iter().find(|kind| kind.id == role.type_id) else {
+            return true;
+        };
+        let declared = Declared { role, kind, dut };
+        declared.safe()
+            && uses
+                .iter()
+                .filter(|used| *used.role() == role.role)
+                .all(|used| match used {
+                    Use::Invoke(invoke) => declared.invoke(invoke),
+                    Use::Observe(observation) => declared.observe(observation),
+                })
+    })
+}
+
+/// One role's type and the profile, as the stage check of [`declarations_in_this_stage`] reads
+/// them.
+struct Declared<'d> {
+    role: &'d Role,
+    kind: &'d DeviceType,
+    dut: &'d DutProfile,
+}
+
+impl Declared<'_> {
+    /// The safe verb is a base verb, and the confirm reading is one [`Declared::observe`]
+    /// takes (the end safing sends the one and reads the other).
+    fn safe(&self) -> bool {
+        self.kind
+            .verb(&self.role.safe.verb)
+            .is_none_or(|verb| verb.group.is_none())
+            && self.observe(&self.role.safe.confirm)
+    }
+
+    /// A call of a line that this engine's guard and scope ends treat as the stage-2 engine
+    /// does:
+    /// - a base verb whose readings before the call are base readings (no group check,
+    ///   section 16.11 item 2);
+    /// - not a verb of a state pair other than the role's safe verb (it takes a holding that
+    ///   this engine does not release at the end of its scope, section 16.10 H1 and H2);
+    /// - not `destructive` while the profile declares `[identify]` (this engine refuses it
+    ///   `effect_refused` and reads no identity, section 16.11 items 1 and 7);
+    /// - not an `unguarded` verb that the profile's `allow_unguarded` names (this engine
+    ///   refuses it `effect_refused`, section 16.11 item 1).
+    ///
+    /// A verb whose effect depends on the role's position counts with either of its classes.
+    fn invoke(&self, invoke: &Invoke) -> bool {
+        let Some(verb) = self.kind.verb(&invoke.verb) else {
+            return true;
+        };
+        let effects = match verb.effect {
+            EffectDecl::Always(effect) => [effect, effect],
+            EffectDecl::BySafeSide {
+                toward_safe,
+                otherwise,
+            } => [toward_safe, otherwise],
+        };
+        let base = verb.group.is_none()
+            && verb.requires_fresh.iter().all(|reading| {
+                self.kind
+                    .reading(reading)
+                    .is_none_or(|found| found.group.is_none())
+            });
+        let holds = verb.pair.is_some() && verb.name != self.role.safe.verb;
+        let identified =
+            !self.dut.identify.is_empty() && effects.contains(&EffectClass::Destructive);
+        let allowed = effects.contains(&EffectClass::Unguarded)
+            && self.dut.allow_unguarded.iter().any(|entry| {
+                entry.role == invoke.role && entry.vendor.is_none() && entry.verb == invoke.verb
+            });
+        base && !holds && !identified && !allowed
+    }
+
+    /// A reading a condition is held against: a base reading (section 16.11 item 2) whose
+    /// field declares no "not known" word (this engine compares such a word as a plain word,
+    /// section 16.5 L5 and the end-state row of section 16.12).
+    fn observe(&self, observation: &Observation) -> bool {
+        self.kind
+            .reading(&observation.reading)
+            .is_none_or(|reading| {
+                reading.group.is_none()
+                    && reading
+                        .fields
+                        .iter()
+                        .filter(|field| field.name == observation.field)
+                        .all(|field| field.not_known.is_empty())
+            })
+    }
+}
+
+/// The program of the plan: the plan lowered to the engine's own shapes, which are the forms of
+/// stage 1. Every node is an action, a wait or a check, in one file scope without file `setup`
+/// and `teardown`. A form of contract 25 beyond them is not run by this stage's engine: the
+/// answer is `NotInThisStage` (S2-C plan W-2 (b), S2-C decisions 29 item 1), whatever the
+/// roles; the wave package of contract 29d (S2-N14) runs those forms.
+fn program(plan: &Plan) -> Result<Program, EngineError> {
+    let later = || EngineError::NotInThisStage;
     let one_scope = plan.scopes().len() <= 1
         && plan
             .scopes()
@@ -400,7 +512,10 @@ fn role_fits(role: &Role, uses: &[Use<'_>], registry: &Registry, dut: &DutProfil
 ///
 /// A safe state the role chooses, a type without one, and a safe verb whose effect depends on
 /// the role (contract 24) are forms this engine does not run yet: such a role does not fit
-/// (S2-C plan W-2; contract 29d gives the engine the role's safe position).
+/// (S2-C plan W-2; contract 29d gives the engine the role's safe position). The answer stays
+/// `ContextMismatch`, as row d2 pinned it (`tests/fitting/`); a plan that names a position or
+/// holds no safe state already answered `NotInThisStage` in its lowering. S2-N14 removes the
+/// case (description document, section 16.2).
 fn safe_fits(role: &Role, kind: &DeviceType, units: &UnitTable) -> bool {
     let SafeDecl::Fixed(declared) = &kind.safe else {
         return false;
@@ -500,7 +615,9 @@ fn value_fits(
 /// parameters and every required parameter is there, and every reading the verb reads before
 /// it is called is a level reading of the type. A verb whose effect depends on the role's safe
 /// position (contract 24) does not fit: the guard of this engine takes the effect class from
-/// the verb alone (S2-C plan W-2).
+/// the verb alone (S2-C plan W-2). The answer stays `ContextMismatch`, as row d2 pinned it
+/// (`tests/fitting/`); S2-N14 removes the case with the effect of the role's position
+/// (description document, sections 16.2 and 16.11).
 fn invoke_fits(invoke: &Invoke, kind: &DeviceType) -> bool {
     let Some(verb) = kind.verb(&invoke.verb) else {
         return false;

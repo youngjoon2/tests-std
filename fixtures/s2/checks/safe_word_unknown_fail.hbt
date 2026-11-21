@@ -1,0 +1,5 @@
+# 정적 검사 `safe-word-unknown`의 실패 파일
+uses relay k1
+
+test Relay with a position its type lacks
+  k1.open

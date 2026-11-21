@@ -159,19 +159,26 @@ pub enum ValueKind {
     Bool,
     Bytes,
     Address,
+    /// A path as written (`Value::Path`), an image value too: the declared type, not the
+    /// value, says that a path names an image (contract 29c, S2-C decisions 23 item 5).
+    Path,
+    /// The name of a role (`Value::Role`, contract 29c).
+    Role,
 }
 
 impl ValueKind {
     /// Every kind, in the order of the spelling table.
-    pub const ALL: [ValueKind; 5] = [
+    pub const ALL: [ValueKind; 7] = [
         ValueKind::Text,
         ValueKind::Int,
         ValueKind::Bool,
         ValueKind::Bytes,
         ValueKind::Address,
+        ValueKind::Path,
+        ValueKind::Role,
     ];
 
-    /// The spelling: `text`, `int`, `bool`, `bytes`, `address`.
+    /// The spelling: `text`, `int`, `bool`, `bytes`, `address`, `path`, `role`.
     pub fn as_str(&self) -> &'static str {
         match self {
             ValueKind::Text => "text",
@@ -179,6 +186,8 @@ impl ValueKind {
             ValueKind::Bool => "bool",
             ValueKind::Bytes => "bytes",
             ValueKind::Address => "address",
+            ValueKind::Path => "path",
+            ValueKind::Role => "role",
         }
     }
 

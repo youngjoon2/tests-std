@@ -17,16 +17,31 @@
 //!   [`line_result`], [`test_result`], [`end_state_result`], [`run_result`]): the value with
 //!   every member a later contract adds "nothing declared" (S2-C plan W-3).
 //!
+//! - Stage 2 (S2-C3 row j1, `docs/interfaces/hbs_record.md` 16.5): the record of
+//!   `demo_fan_limit` (`fixtures/s2/demo/runs/`) with [`events_demo_fan_limit`],
+//!   [`result_demo_fan_limit`], [`exit_demo_fan_limit`] and the run input digest it cites, and
+//!   the variants of record part B (`fixtures/s2/runs/variants.lines`, [`line_variants_b`]).
+//! - Stage 2, the other seven reference records of contract 29 (`hbs_record.md` 16.5):
+//!   `events_<id>()`, `result_<id>()`, `exit_<id>()` and `run_input_digest_<id>()` for
+//!   `s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair` and `demo_fan`, the
+//!   attachment of `s3_cycle` ([`trace_s3_cycle`]) and the two digests of the example project
+//!   the headers cite that no dependency of this crate holds ([`digest_pack_acme_relay8`],
+//!   [`digest_image_ecu_a`]).
+//!
 //! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
 //! reads the embedded records: the typed and the byte forms were each written by hand, and
 //! the codec's tests compare them. A helper that is given something it cannot build stops
 //! with a `panic!` that names the fixture.
 
 mod build;
+mod build_b;
 mod builders;
 mod files;
+mod records_b;
 mod results;
+mod results_b;
 mod scenarios;
+mod stage2;
 mod variants;
 
 pub use builders::{
@@ -44,6 +59,15 @@ pub use files::{
     run_input_digest_nothing, run_input_digest_pass, run_input_digest_peer_faults,
     run_input_digest_sim_lost,
 };
+pub use records_b::{
+    TEXT_RAW_ITEMS_STREAM_FAULTS, TEXT_RUN_DEMO_FAN, TEXT_RUN_PAIR, TEXT_RUN_S1_BOOT,
+    TEXT_RUN_S2_FLASH, TEXT_RUN_S3_CYCLE, TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE,
+    TEXT_TRACE_S3_CYCLE, digest_image_ecu_a, digest_pack_acme_relay8, events_demo_fan, events_pair,
+    events_s1_boot, events_s2_flash, events_s3_cycle, events_stream_faults, events_suite,
+    run_input_digest_demo_fan, run_input_digest_pair, run_input_digest_s1_boot,
+    run_input_digest_s2_flash, run_input_digest_s3_cycle, run_input_digest_stream_faults,
+    run_input_digest_suite, trace_s3_cycle,
+};
 pub use results::{
     exit_fail_current, exit_fail_teardown, exit_foreign_setpoint, exit_limit_static,
     exit_no_verdict, exit_nothing, exit_pass, exit_peer_faults, exit_sim_lost, exit_truncated,
@@ -51,9 +75,18 @@ pub use results::{
     result_no_verdict, result_nothing, result_pass, result_peer_faults, result_sim_lost,
     result_truncated,
 };
+pub use results_b::{
+    exit_demo_fan, exit_pair, exit_s1_boot, exit_s2_flash, exit_s3_cycle, exit_stream_faults,
+    exit_suite, result_demo_fan, result_pair, result_s1_boot, result_s2_flash, result_s3_cycle,
+    result_stream_faults, result_suite,
+};
 pub use scenarios::{
     events_fail_current, events_fail_teardown, events_foreign_setpoint, events_limit_static,
     events_no_verdict, events_nothing, events_pass, events_peer_faults, events_sim_lost,
     events_truncated,
+};
+pub use stage2::{
+    TEXT_RUN_DEMO_FAN_LIMIT, TEXT_VARIANTS_B, events_demo_fan_limit, exit_demo_fan_limit,
+    line_variants_b, result_demo_fan_limit, run_input_digest_demo_fan_limit,
 };
 pub use variants::line_variants;

@@ -1,0 +1,25 @@
+hbs-transcript 1 bundle B
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-sim","version":"*"},"manifest_sha256":"2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"main","driver":"sim","address":"sim:main","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":null,"endpoints":[{"id":"twin","type":"supply@1","groups":["protection","watchdog","remote_sense"],"channels":["1"],"ratings":{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d1","revision":1,"plan":[{"endpoint":"twin","channel":"1","target":"off","delay_ms":0,"grace_ms":0}]}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"stored":1}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c1","verb":"set","channel":"1","args":{"voltage":{"value":"5","unit":"V"},"limit":{"value":"2","unit":"A"}},"deadline_ms":5000}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c2","verb":"setpoint","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"5","unit":"V","origin":"setpoint_readback","t":[0,0],"clock":"virtual"},"limit":{"value":"2","unit":"A","origin":"setpoint_readback","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c3","verb":"on","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"sim.advance","params":{"to_ns":100000000}}
+< {"id":"rpc:7","jsonrpc":"2.0","result":{"delivered_through_ns":100000000}}
+> {"id":"rpc:8","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c4","verb":"off","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:8","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:9","jsonrpc":"2.0","method":"device.safe","params":{"device":"d1","deadline_ms":5000}}
+< {"id":"rpc:9","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":true}]}}
+> {"id":"rpc:10","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c5","verb":"output","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:10","jsonrpc":"2.0","result":{"outcome":"done","values":{"output":{"value":"off","origin":"setpoint_readback","t":[100000000,100000000],"clock":"virtual"}}}}
+> {"id":"rpc:11","jsonrpc":"2.0","method":"device.close","params":{"device":"d1"}}
+< {"id":"rpc:11","jsonrpc":"2.0","result":{}}
+> {"id":"rpc:12","jsonrpc":"2.0","method":"shutdown","params":{}}
+< {"id":"rpc:12","jsonrpc":"2.0","result":{}}

@@ -1,6 +1,6 @@
 //! `Severity`, `Layer`, `Diagnostic` and the two carriers.
 
-use hbs_schema::fixtures::{limit_note, name, volts};
+use hbs_schema::fixtures::{digest, limit_note, name, volts};
 use hbs_schema::{
     Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Layer, LimitNote, Severity, Spanned,
 };
@@ -236,6 +236,48 @@ fn the_profile_a_finding_was_found_in_is_part_of_the_equality() {
     assert_ne!(found, finding());
     assert_ne!(
         in_profile("ecu_a", None),
+        Diagnostic {
+            data: DiagnosticData::None,
+            ..finding()
+        }
+    );
+}
+
+#[test]
+fn the_role_of_a_safe_order_and_an_earlier_file_are_part_of_the_equality() {
+    let order = |profile: &str, role: &str| Diagnostic {
+        data: DiagnosticData::SafeOrder {
+            profile: name(profile),
+            role: name(role),
+        },
+        ..finding()
+    };
+    let found = order("check_order", "fan");
+    assert_eq!(found, order("check_order", "fan"));
+    // Two names of one order are two findings, and the profile is part of each.
+    assert_ne!(found, order("check_order", "pump"));
+    assert_ne!(found, order("ecu_a", "fan"));
+    // A role of an order is not a profile alone.
+    assert_ne!(
+        found,
+        Diagnostic {
+            data: DiagnosticData::Profile {
+                profile: name("check_order"),
+                limit: None,
+            },
+            ..finding()
+        }
+    );
+    let earlier = |fill: char| Diagnostic {
+        data: DiagnosticData::File {
+            input: digest(fill),
+        },
+        ..finding()
+    };
+    assert_eq!(earlier('a'), earlier('a'));
+    assert_ne!(earlier('a'), earlier('b'));
+    assert_ne!(
+        earlier('a'),
         Diagnostic {
             data: DiagnosticData::None,
             ..finding()

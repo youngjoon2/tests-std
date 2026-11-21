@@ -183,7 +183,7 @@ pub fn refusals() -> Vec<RefusalError> {
     vec![
         RefusalError::LimitRefused(vec![LimitRefusal::Negative {
             limit_kind: name("voltage"),
-            got: volts(-5, 0),
+            got: volts(-5, 0).into(),
             from: "arg:voltage".to_owned(),
         }]),
         RefusalError::LimitUnbound(vec![UnboundNote {
@@ -237,7 +237,7 @@ pub fn read(step: StepRef, cause: ReadCause, outcome: LineOutcome) -> EventBody 
         cause,
         clock: t.map(|_| ClockName::Virtual),
         t,
-        outcome,
+        outcome: ActionOutcome::Issued(outcome),
         values: Vec::new(),
         detail: detail_of(outcome),
         args: Vec::new(),

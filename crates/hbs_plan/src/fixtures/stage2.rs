@@ -583,7 +583,9 @@ pub fn runnable_s3_cycle() -> RunnablePlan {
 
 /// `suite` with `ecu_a`: the file setup and teardown, three tests. The first holds two `let`
 /// lines, two windows on one action, a `wait until`, a block window, a check against a `let`
-/// and a `repeat`, and leaves the ignition closed (`left-held`); the second watches the
+/// and a `repeat`, and leaves the ignition closed (`left-held`); its `never` follows
+/// `ign.close`, which the declarations do not confirm, because `ign` does not need
+/// `readback` (`stimulus-unconfirmed`, S2-C decisions 39 item 1). The second watches the
 /// banner and continues after a failure; the third applies to `ecu_b` only and is skipped.
 pub fn plan_suite() -> Plan {
     let file = File::new("plan_suite", document_suite(), digest_suite());
@@ -689,7 +691,9 @@ pub fn plan_suite() -> Plan {
                                         PlanTestExpr::Occurs,
                                     ),
                                     None,
-                                    false,
+                                    // `ign.close` is confirmed by `state`, whose origin rests
+                                    // on `readback`, which `ecu_a`'s `ign` does not need.
+                                    true,
                                 )),
                             ],
                         ),
@@ -891,11 +895,14 @@ pub fn plan_suite() -> Plan {
             teardown: vec![plain(&file, 11, &file_down, "main", "off")],
             tests: vec![boot, glitch, other_profile],
         }],
-        vec![binding(
-            PlanKind::LeftHeld,
-            file.token(17, "ign.close", 1),
-            NO_DATA,
-        )],
+        vec![
+            binding(PlanKind::LeftHeld, file.token(17, "ign.close", 1), NO_DATA),
+            binding(
+                PlanKind::StimulusUnconfirmed,
+                file.token(23, "never", 1),
+                NO_DATA,
+            ),
+        ],
     )
 }
 
@@ -1059,7 +1066,7 @@ pub fn plan_stream_faults() -> Plan {
             ),
         },
         FaultStep {
-            title: "Window end without a watermark",
+            title: "Matching item of a weak origin",
             action: send_line(
                 36,
                 6,
@@ -1087,7 +1094,7 @@ pub fn plan_stream_faults() -> Plan {
             ),
         },
         FaultStep {
-            title: "Event without credit",
+            title: "Unknown subscription",
             action: invoke(
                 &file,
                 42,

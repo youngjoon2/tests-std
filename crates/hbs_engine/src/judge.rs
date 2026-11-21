@@ -63,7 +63,7 @@ impl Judgement {
             window: self.window,
             evidence: self.evidence,
             clock: timed.then_some(clock),
-            value: self.value,
+            value: self.value.map(Into::into),
             origin: self.origin,
             samples: self.samples,
             gap: self.gap,

@@ -12,6 +12,10 @@
 //!
 //! The crate has no fixture module: the cargo feature `fixtures` only switches on the fixtures
 //! of the crates below, for the tests (description document, section 12).
+//!
+//! Contract 29d widens the boundary for bundle B and the plan IR of contract 25 (section 16).
+//! In this stage's skeleton the engine still runs the forms of stage 1 only: everything beyond
+//! them is [`EngineError::NotInThisStage`] (section 16.2).
 
 mod call;
 mod engine;
@@ -23,10 +27,10 @@ mod run;
 mod target;
 
 pub use call::{CallCause, CallKind, CallParts, CallSerial};
-pub use engine::{Engine, EngineError};
+pub use engine::{Engine, EngineError, roles_to_open};
 pub use guard::CheckedCall;
 pub use port::{
-    CallReply, Effect, ExchangeOutcome, Input, Observed, OpenedRole, Outstanding, RunEnd,
-    SafeChannelResult, UnknownCause,
+    CallReply, Effect, ExchangeOutcome, Input, ItemIn, Observed, OpenedRole, Outstanding, RunEnd,
+    SafeChannelResult, StreamBatch, StreamItem, UnknownCause,
 };
 pub use target::{RunConfig, RunTarget};

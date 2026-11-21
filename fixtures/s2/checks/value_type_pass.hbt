@@ -1,0 +1,5 @@
+# 정적 검사 `value-type`의 통과 파일
+uses supply main
+
+test Quantity where a quantity is declared
+  main.set voltage=12V limit=2A

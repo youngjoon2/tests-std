@@ -1,0 +1,8 @@
+# 정적 검사 `energize-unset`의 통과 파일
+uses supply main
+
+test Switch on after a setting
+  main.set voltage=12V limit=2A
+  main.on
+  teardown
+    main.off

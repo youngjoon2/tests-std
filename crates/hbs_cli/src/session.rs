@@ -461,12 +461,23 @@ fn drive(
     registry: &Registry,
 ) -> Result<RunEnd, CliError> {
     let mut now = Nanos(0);
+    // Contract 29d: `ratings` and `groups` are what the endpoint reported. This host reads
+    // neither from the open reply (`reply::opened` keeps the device, the endpoint and the
+    // channel) and always gives both empty, whatever the simulator answers: so until S2-N16b
+    // types them from the reply with `hbs_wire::device::ratings_from_wire` and
+    // `Endpoint::groups` (`hbs_engine.md` 16.1), no rating and no group of an endpoint reaches
+    // the engine, also after wave 4 (S2-N14's guard, S2-N15's open answer) has merged. An
+    // empty list here says "this host passed none", not "the endpoint offered none"
+    // (`hbs_cli.md` 6.5, S2-C decisions 39 item 9). The runs of this host load the stage-1
+    // type list (`Install::type_files`), whose type declares neither.
     let opened = link
         .opened()
         .iter()
         .map(|(role, device)| OpenedRole {
             role: role.clone(),
             channels: vec![device.channel.clone()],
+            ratings: Vec::new(),
+            groups: Vec::new(),
         })
         .collect();
     let mut input = Input::Started { now, opened };
@@ -645,6 +656,7 @@ mod aborted {
 
     use hbs_catalog::Registry;
     use hbs_engine::{EngineError, RunTarget};
+    use hbs_plan::Selection;
     use hbs_record::ExitCode;
     use hbs_rpc::Message;
     use hbs_run_store::{create_run, read_run};
@@ -739,6 +751,7 @@ mod aborted {
             dut: given(project.join("duts").join("board_a.dut.toml")),
             target: RunTarget::Simulated,
             out: case.join("기록 폴더"),
+            selection: Selection::default(),
         };
         let mut said = Vec::new();
         let Ok(loaded) = load(

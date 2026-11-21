@@ -94,6 +94,18 @@ pub fn rejected(world: &mut World, role: &str, member: &str, args: &[(&str, Valu
     assert_eq!(*world, before, "{role}.{member} {args:?} changed the world");
 }
 
+/// A call that must answer `OutsideRating` (the twin's own rating refuses it, section 2.2) with
+/// a text, and change nothing.
+pub fn outside_rating(world: &mut World, role: &str, member: &str, args: &[(&str, Value)]) {
+    let before = world.clone();
+    let answer = call(world, role, member, args);
+    assert!(
+        matches!(&answer, Ok(TwinReply::OutsideRating { detail }) if !detail.is_empty()),
+        "{role}.{member} {args:?} answered {answer:?}"
+    );
+    assert_eq!(*world, before, "{role}.{member} {args:?} changed the world");
+}
+
 /// A call that must answer `Unsupported` and change nothing.
 pub fn unsupported(world: &mut World, role: &str, member: &str, args: &[(&str, Value)]) {
     let before = world.clone();

@@ -572,6 +572,14 @@ pub fn plan_every_form() -> Plan {
         tests: vec![full_head, skipped],
         slots,
         diagnostics: vec![
+            binding(
+                PlanKind::SafeOrderUnknown,
+                ByteRange { start: 0, end: 0 },
+                DiagnosticData::SafeOrder {
+                    profile: name("check_order"),
+                    role: name("fan"),
+                },
+            ),
             profile_note,
             binding(
                 PlanKind::DutValueMissing,
@@ -587,13 +595,23 @@ pub fn plan_every_form() -> Plan {
                 DiagnosticData::None,
             ),
         ],
-        foreign: vec![(
-            1,
-            binding(
-                PlanKind::Unresolved,
-                ByteRange { start: 0, end: 3 },
-                DiagnosticData::None,
+        foreign: vec![
+            (
+                1,
+                binding(
+                    PlanKind::Unresolved,
+                    ByteRange { start: 0, end: 3 },
+                    DiagnosticData::None,
+                ),
             ),
-        )],
+            (
+                1,
+                binding(
+                    PlanKind::RoleConflict,
+                    ByteRange { start: 4, end: 8 },
+                    DiagnosticData::File { input: digest('a') },
+                ),
+            ),
+        ],
     })
 }

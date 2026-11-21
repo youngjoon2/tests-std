@@ -1,0 +1,5 @@
+# 정적 검사 `limit-exceeded`의 실패 파일
+uses supply main
+
+test Setting above the rail
+  main.set voltage=20V limit=2A

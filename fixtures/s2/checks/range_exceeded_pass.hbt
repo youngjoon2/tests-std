@@ -1,0 +1,10 @@
+# 정적 검사 `range-exceeded`의 통과 파일
+uses supply main
+
+group limit_set
+  param psu supply
+  param limit current in 0.1 A .. 1 A
+  psu.set voltage=12V limit=$limit
+
+test Limit inside the declared range
+  call limit_set psu=main limit=0.5A

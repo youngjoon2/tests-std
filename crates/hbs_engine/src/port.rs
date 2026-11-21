@@ -5,8 +5,8 @@
 //! `now` and `at` of the inputs: the engine never reads time. Which input answers which effect,
 //! and what the engine records for each, is in the description document (sections 4 and 5).
 
-use hbs_record::{EventBody, SafePlanLine};
-use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, TimeInterval, TimeSpan, Value};
+use hbs_record::{EventBody, LineThrough, SafePlanLine, StreamRef};
+use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, Rating, TimeInterval, TimeSpan, Value};
 
 use crate::call::CallSerial;
 use crate::guard::CheckedCall;
@@ -17,10 +17,61 @@ use crate::guard::CheckedCall;
 /// plan and the end states. Stage 1 has exactly one channel per role: the host takes an open
 /// whose answer has another number of channels as the fault `open_failed`, so a `Started` with
 /// another number is a host defect.
+///
+/// Contract 29d adds what the opened endpoint reported: its ratings, typed from the open
+/// reply's `ratings` (`hbs_wire::device::ratings_from_wire`), and its capability groups
+/// (`Endpoint::groups`). Both are empty when the endpoint reported none. The guard of this
+/// stage's skeleton does not use them, so a `Started` in which any role holds one is
+/// [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage) (description document,
+/// section 16.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedRole {
     pub role: Name,
     pub channels: Vec<String>,
+    /// The ratings the endpoint reported, one per limit kind, in the order received.
+    pub ratings: Vec<Rating>,
+    /// The capability groups the endpoint reported, in the order received.
+    pub groups: Vec<Name>,
+}
+
+/// One item of a stream message that the host read against the declarations of the event
+/// reading the subscription receives (the subscribed event reading, or the one a subscribed
+/// stream `records`): its fields, the origin and the time the adapter reported, and that time's
+/// clock.
+/// The reported time is evidence only on a simulated run (section 16.4, E3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamItem {
+    /// The fields the item carries, in the order received.
+    pub values: Vec<(Name, Value)>,
+    pub origin: Origin,
+    pub t: TimeInterval,
+    pub clock: ClockName,
+}
+
+/// One item of a stream message as the host handed it over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ItemIn {
+    /// The host read the item against the declarations.
+    Understood(StreamItem),
+    /// The host could not read the item against the declarations: the JSON text it received,
+    /// as received. It is no evidence and makes the coverage of the observers armed on the
+    /// stream incomplete (section 16.4, E5).
+    Raw(String),
+}
+
+/// One `device.event` message of a subscription, as the host handed it over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamBatch {
+    /// The adapter's message number on the subscription (B10).
+    pub seq: u64,
+    pub items: Vec<ItemIn>,
+    /// The watermark the message carried, with its clock, as the record's `event` line keeps it
+    /// (contract 29c, `hbs_record.md` 19). `Understood` is one the host read, whatever its
+    /// clock (B15): the engine counts it only when the clock is the run clock (B16).
+    /// `Raw` is one the host did not hand on as a watermark (`hbs_cli.md` 21.3: a clock
+    /// spelling this version does not know, a message with an unknown member): the engine
+    /// records it and never counts it (S2-C decisions 39, `fix.md` C10).
+    pub through: Option<LineThrough>,
 }
 
 /// One value a call returned, as the host saw it.
@@ -126,8 +177,8 @@ pub enum RunEnd {
 
 /// What the host reports to the engine.
 ///
-/// Contract 32 (stage 3) adds inputs (control, events, parallel safing), so a downstream
-/// `match` keeps a wildcard arm.
+/// Contract 29d adds the inputs of bundle B (`Subscribed`, `Marked`, `Stream`); contract 32
+/// (stage 3) adds control and parallel safing, so a downstream `match` keeps a wildcard arm.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
@@ -164,14 +215,47 @@ pub enum Input {
         now: Nanos,
         outstanding: Outstanding,
     },
+    /// The answer to [`Effect::Subscribe`] (contract 29d). `at` is [now, now] when the host
+    /// refused it before sending (`NotSent`, the stream budget of contract 29f).
+    ///
+    /// Stage stub: [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
+    Subscribed {
+        stream: StreamRef,
+        outcome: ExchangeOutcome,
+        at: TimeSpan,
+    },
+    /// The answer to [`Effect::Mark`] (contract 29d): the barrier on the stream. `mark_seq` is
+    /// the adapter's number of the last message it sent before the barrier, only with
+    /// [`ExchangeOutcome::Done`]. `at` as in `Reply`.
+    ///
+    /// Stage stub: [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
+    Marked {
+        stream: StreamRef,
+        outcome: ExchangeOutcome,
+        mark_seq: Option<u64>,
+        at: TimeSpan,
+    },
+    /// One `device.event` message of a subscription (contract 29d). The one input that answers
+    /// no effect: it comes between an effect and its answer, and the outstanding exchange stays
+    /// outstanding. `at` is the instant the message carries, on the engine clock: on a
+    /// simulated run the answer of the `sim.advance` it came under, under any other exchange
+    /// the engine's now (description document, section 16.1; S2-C decisions 39 item 6).
+    ///
+    /// Stage stub: [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
+    Stream {
+        stream: StreamRef,
+        batch: StreamBatch,
+        at: Nanos,
+    },
 }
 
 /// What the engine asks the host to do next.
 ///
 /// The effects of one step are performed in order. In stage 1 at most one `Call`,
-/// `StoreSafePlan`, `Safe` or `WaitUntil` is outstanding at a time. Contract 32 adds effects, so
-/// a downstream `match` keeps a wildcard arm. Not `Clone`: an effect that holds a checked call is
-/// one request.
+/// `StoreSafePlan`, `Safe` or `WaitUntil` is outstanding at a time; contract 29d adds the
+/// terminal effects `Subscribe` and `Mark`, and one exchange stays outstanding at a time.
+/// Contract 32 adds effects, so a downstream `match` keeps a wildcard arm. Not `Clone`: an
+/// effect that holds a checked call is one request.
 ///
 /// ```compile_fail,E0277
 /// fn copy(effect: &hbs_engine::Effect) -> hbs_engine::Effect {
@@ -180,10 +264,6 @@ pub enum Input {
 /// ```
 #[non_exhaustive]
 #[derive(Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "`Record` holds one record line by value, the header the largest (contract 29c added its pack list and unit declarations); an effect lives only until the host takes it, and boxing the line would change the surface of contract 21"
-)]
 pub enum Effect {
     /// Send this call once, with this deadline.
     Call { call: CheckedCall, deadline_ms: u64 },
@@ -201,4 +281,18 @@ pub enum Effect {
     Record(EventBody),
     /// The run is over. Nothing follows.
     Finished(RunEnd),
+    /// Subscribe the event reading or the stream (`start`) `reading` of `role` as the stream
+    /// `stream` (contract 29d, B3). A terminal effect, answered by [`Input::Subscribed`]. This
+    /// stage's skeleton never gives it.
+    Subscribe {
+        stream: StreamRef,
+        role: Name,
+        reading: Name,
+    },
+    /// Put a barrier on the stream (contract 29d, B11). A terminal effect, answered by
+    /// [`Input::Marked`]. This stage's skeleton never gives it.
+    Mark { stream: StreamRef },
+    /// Append this line to the attachment of the started capture `handle` (contract 29d, H4).
+    /// Not terminal, like `Record`. This stage's skeleton never gives it.
+    Capture { handle: Name, body: EventBody },
 }

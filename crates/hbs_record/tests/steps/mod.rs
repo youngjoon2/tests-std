@@ -75,7 +75,8 @@ fn check(id: &str, lines: &[ScriptLine], event: &Event) {
                 ReadCause::SafeConfirm
                 | ReadCause::Watch
                 | ReadCause::Let
-                | ReadCause::WaitUntil => false,
+                | ReadCause::WaitUntil
+                | ReadCause::Identity => false,
             };
             assert!(fits, "{id}: read {n} ({:?}) is on {kind:?}", read.cause);
         }

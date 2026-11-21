@@ -14,10 +14,10 @@ use hbs_record::fixtures::{
 };
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, EndStateResult, Enter, Event,
-    EventBody, FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LineOutcome,
-    LineResult, Mode, ReadCause, ReadEvent, ReadValue, RefusalStage, Refused, RefusedDiagnostic,
-    RoleRef, RunResult, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind,
-    TestResult, Tool, UnboundNote, VerdictEvent, WaitEvent,
+    EventBody, FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LineLimitNote,
+    LineOutcome, LineResult, LineValue, Mode, ReadCause, ReadEvent, ReadValue, RefusalStage,
+    Refused, RefusedDiagnostic, RoleRef, RunResult, RunSelection, SafeChannelLine, SafeEvent,
+    SafePlanEvent, SafePlanLine, ScopeKind, TestResult, Tool, UnboundNote, VerdictEvent, WaitEvent,
 };
 use hbs_schema::fixtures::{digest, limit_note, name, step, type_id, volts};
 use hbs_schema::{
@@ -110,6 +110,8 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
             flags: vec!["flag".to_owned()],
             packs: Vec::new(),
             units: Vec::new(),
+            selection: RunSelection::default(),
+            images: Vec::new(),
         }
     );
 }
@@ -136,6 +138,7 @@ fn a_refusal_and_a_fault_hold_no_limit_no_detail_and_no_time() {
             layer: Layer::Binding,
             kind: "unresolved".to_owned(),
             exceeded: None,
+            about: None,
         }
     );
     assert_eq!(
@@ -143,6 +146,7 @@ fn a_refusal_and_a_fault_hold_no_limit_no_detail_and_no_time() {
         Refused {
             stage: RefusalStage::Preflight,
             diagnostics: vec![diagnostic()],
+            preflight: Vec::new(),
         }
     );
     assert_eq!(
@@ -176,6 +180,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             plan: vec![line()],
             outcome: LineOutcome::Done,
             detail: None,
+            nothing: None,
         }
     );
     assert_eq!(
@@ -242,11 +247,14 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             step: at(3),
             role: name("main"),
             verb: name("set"),
-            args: args(),
+            args: args()
+                .into_iter()
+                .map(|(name, value)| (name, LineValue::Known(value)))
+                .collect(),
             t: None,
             clock: None,
             outcome: ActionOutcome::Issued(LineOutcome::Done),
-            below_min: below(),
+            below_min: below().into_iter().map(LineLimitNote::from).collect(),
             detail: None,
             engine_release: false,
         }
@@ -268,7 +276,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
         value(),
         ReadValue {
             field: name("voltage"),
-            value: Value::Quantity(volts(12, 0)),
+            value: LineValue::Known(Value::Quantity(volts(12, 0))),
             origin: Origin::Measured,
             t: interval(),
             clock: ClockName::Virtual,
@@ -289,7 +297,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             cause: ReadCause::Window,
             t: None,
             clock: None,
-            outcome: LineOutcome::Done,
+            outcome: ActionOutcome::Issued(LineOutcome::Done),
             values: vec![value()],
             detail: None,
             args: Vec::new(),

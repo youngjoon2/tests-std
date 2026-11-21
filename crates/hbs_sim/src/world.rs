@@ -131,8 +131,10 @@ impl World {
     }
 
     /// Calls the verb or reading `member` of the twin of `role` with `args`, at the current
-    /// virtual time (sections 5 and 5.5). It does not move the time. A reading, an
-    /// `Unsupported` or `Rejected` answer and an error leave the world as it was.
+    /// virtual time (sections 5 and 5.5). It does not move the time. A rated argument outside
+    /// the twin's own rating is `OutsideRating`, after the argument checks (section 2.2). A
+    /// reading, an `Unsupported`, `Rejected` or `OutsideRating` answer and an error leave the
+    /// world as it was.
     pub fn invoke(
         &mut self,
         role: &Name,
@@ -155,7 +157,7 @@ impl World {
                 return Ok(TwinReply::Rejected { detail });
             }
             if let Some(detail) = rating_refusal(&twin.data.rating, &verb.params, args)? {
-                return Ok(TwinReply::Rejected { detail });
+                return Ok(TwinReply::OutsideRating { detail });
             }
             return transact(live, events, |live, events| {
                 setup.carry_out(live, events, twin, entry, args)

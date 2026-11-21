@@ -357,8 +357,9 @@ pub fn parts_two_dimensions() -> RegistryParts {
 }
 
 /// What `build` makes of [`parts_two_dimensions`] with the product units: both packs, both
-/// types, and the product table with `rpm` (`alpha.speed`) and then `bpm` (`beta.rate`)
-/// appended. No problem.
+/// types, the product table with `rpm` (`alpha.speed`) and then `bpm` (`beta.rate`) appended,
+/// and the two declarations with their packs as the pack unit declarations (`hbs_catalog.md`
+/// 23.13). No problem.
 ///
 /// The table is the one `UnitTable::with_units` gives for the two declarations (`hbs_schema.md`
 /// 4.6, the first row of its table): the only constructor of a table with pack units. A
@@ -374,6 +375,10 @@ pub fn registry_two_dimensions() -> Registry {
         panic!("registry_two_dimensions: `with_units` refused a declaration: {problems:?}");
     }
     Registry::assemble_with(Content {
+        pack_units: vec![
+            (alpha, declaration("rpm", "alpha.speed")),
+            (beta, declaration("bpm", "beta.rate")),
+        ],
         packs: vec![
             unit_pack_entry("alpha", 'a', vec![type_id("alpha.fan", 1)]),
             unit_pack_entry("beta", 'b', vec![type_id("beta.pump", 1)]),
@@ -400,7 +405,9 @@ pub fn parts_unit_conflict() -> RegistryParts {
 /// What `build` makes of [`parts_unit_conflict`]: neither declaration of `rpm` is in the table
 /// (one problem names both packs), so neither type decodes: each type file has the one finding
 /// `unit-unknown` on the value of its reading's `unit`. Both packs stay selected and
-/// contribute no type. The table is the product table.
+/// contribute no type. The table is the product table. The pack unit declarations are the two
+/// refused ones, with their packs (`hbs_catalog.md` 23.13: a declaration `with_units` did not
+/// take is in the list too).
 pub fn registry_unit_conflict() -> Registry {
     let finding = |folder: &str, tree: &Tree, text: &str| RegistryProblem::Pack {
         place: PackPlace::Project,
@@ -419,6 +426,10 @@ pub fn registry_unit_conflict() -> Registry {
         },
     };
     Registry::assemble_with(Content {
+        pack_units: vec![
+            (type_name("alpha"), declaration("rpm", "alpha.speed")),
+            (type_name("beta"), declaration("rpm", "beta.speed")),
+        ],
         packs: vec![
             unit_pack_entry("alpha", 'a', Vec::new()),
             unit_pack_entry("beta", 'b', Vec::new()),

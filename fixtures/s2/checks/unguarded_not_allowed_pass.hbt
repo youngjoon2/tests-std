@@ -1,0 +1,5 @@
+# 정적 검사 `unguarded-not-allowed`의 통과 파일
+uses raw link
+
+test Allowed unguarded verb
+  link.send data=hex"01"

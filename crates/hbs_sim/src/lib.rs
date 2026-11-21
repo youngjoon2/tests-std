@@ -5,7 +5,8 @@
 //! model use against the types, starts the state the model names and settles the rules at time
 //! 0. [`World::invoke`] calls a verb or a reading of a twin at the current virtual time, with
 //! the arguments the member declares; a verb may write the twin's tables, produce events and
-//! schedule `later` blocks, and a rated argument outside the twin's own rating is refused.
+//! schedule `later` blocks, and a rated argument outside the twin's own rating is refused
+//! with its own answer, the device's refusal.
 //! [`World::advance`] moves the virtual time and applies, in time order, every block, rule
 //! activation and removal on the way; one advance passes a bounded number of change instants.
 //! The model's rules and the twins' own rules settle together at every instant, and a rule's

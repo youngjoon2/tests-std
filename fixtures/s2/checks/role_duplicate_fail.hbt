@@ -1,0 +1,6 @@
+# 정적 검사 `role-duplicate`의 실패 파일
+uses supply main
+uses supply main
+
+test Role declared twice
+  main.off

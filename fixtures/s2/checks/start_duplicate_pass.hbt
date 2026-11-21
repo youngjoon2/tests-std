@@ -1,0 +1,8 @@
+# 정적 검사 `start-duplicate`의 통과 파일
+uses console uart
+
+test Capture started twice in turn
+  start uart.capture as log
+  stop log
+  start uart.capture as log
+  stop log

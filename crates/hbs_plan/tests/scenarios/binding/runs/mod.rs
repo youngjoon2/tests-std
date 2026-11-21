@@ -1,10 +1,12 @@
 //! Runs of several test files and files that are not of their document (description document,
 //! sections 4.10 item 11 and 4.11): one role bound two ways by two files is `role-conflict` on
-//! the second, a test file's diagnostics after the first are of that file, and a script whose
+//! the second, naming the file that bound it first, a test file's diagnostics after the first
+//! are of that file, and a script whose
 //! line ids are not of its document is `source-mismatch` on that file's `0..0`.
 
 use hbs_catalog::fixtures::std_registry;
 use hbs_plan::{PlanInput, SourceFile, build, build_run};
+use hbs_schema::DiagnosticData;
 use hbs_text::{ByteRange, TextDocument};
 
 use super::support::{Declarations, at, binding_of, named, written};
@@ -33,9 +35,50 @@ fn a_role_two_files_bind_to_other_types_is_role_conflict_on_the_second_file() {
         named(&second.document, &[foreign[0].1.clone()]),
         [at(1, "main", "role-conflict")]
     );
-    // The first file's binding is the run's.
+    // The first file's binding is the run's, and the finding names that file as a value (S2-C
+    // decisions 39 item 2), not in its message alone.
     assert_eq!(plan.roles().len(), 1);
     assert_eq!(plan.roles()[0].type_id.name.as_str(), "supply");
+    assert_eq!(
+        foreign[0].1.data,
+        DiagnosticData::File {
+            input: first.digest.clone(),
+        }
+    );
+}
+
+#[test]
+fn a_conflict_names_the_file_that_bound_the_role_first_not_the_one_before_it() {
+    // Three files: the first binds `link`, the second `main`, the third binds `main` otherwise.
+    // The earlier file of the conflict is the second.
+    let first = written("uses raw link\ntest A\n  link.send data=hex\"01\"\n", 'a');
+    let second = written("uses supply main\ntest B\n  main.on\n", 'b');
+    let third = written("uses console main\ntest C\n  main.close\n", 'c');
+    let registry = std_registry();
+    let input = |files| PlanInput {
+        files,
+        pack_groups: &[],
+        registry: &registry,
+        dut: None,
+        listed: &[],
+    };
+    let (one, two, three) = ([first.source()], [second.source()], [third.source()]);
+    let plan = build_run(&[input(&one), input(&two), input(&three)]);
+    let conflicts: Vec<(u32, DiagnosticData)> = plan
+        .foreign_diagnostics()
+        .iter()
+        .filter(|(_, diagnostic)| diagnostic.kind.0 == "role-conflict")
+        .map(|(file, diagnostic)| (*file, diagnostic.data.clone()))
+        .collect();
+    assert_eq!(
+        conflicts,
+        [(
+            2,
+            DiagnosticData::File {
+                input: second.digest.clone(),
+            }
+        )]
+    );
 }
 
 #[test]

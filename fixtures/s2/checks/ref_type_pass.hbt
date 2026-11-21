@@ -1,0 +1,6 @@
+# 정적 검사 `ref-type`의 통과 파일
+uses supply main
+
+test Voltage from a voltage
+  let volts = main.setpoint.voltage
+  main.set voltage=$volts limit=2A

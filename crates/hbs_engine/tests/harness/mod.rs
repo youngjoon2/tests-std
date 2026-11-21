@@ -55,6 +55,8 @@ pub fn started(roles: &[&str]) -> Input {
             .map(|role| OpenedRole {
                 role: name(role),
                 channels: vec!["1".to_owned()],
+                ratings: Vec::new(),
+                groups: Vec::new(),
             })
             .collect(),
     }

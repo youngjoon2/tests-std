@@ -240,6 +240,8 @@ fn started_opens_every_role_once_with_one_channel() {
             .map(|(role, channels)| OpenedRole {
                 role: name(role),
                 channels: channels.into_iter().map(str::to_owned).collect(),
+                ratings: Vec::new(),
+                groups: Vec::new(),
             })
             .collect(),
     };

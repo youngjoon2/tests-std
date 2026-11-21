@@ -1,0 +1,7 @@
+# 정적 검사 `stimulus-unconfirmed`의 실패 파일
+uses console uart
+
+test No error after a command
+  uart.send_line text="ping"
+    within 0 s .. 1 s
+      never uart.line contains "ERR"
