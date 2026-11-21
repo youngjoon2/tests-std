@@ -1,6 +1,8 @@
 //! The fixed registrations of the assembly, made in `Assembly::start` and held until the main
-//! window (`hbstudio.md` 49.3 item 1, 49.11): the panel `탐색` on the left, the three status
-//! items in the order of `STATUS_ITEMS`, the commands of `COMMANDS` and the entries of `MENU`.
+//! window (`hbstudio.md` 49.3 item 1, 49.11, 49.21, 49.22): the panel `탐색` on the left and,
+//! when the models hold the analysis, the panel `개요` after it; the three status items in the
+//! order of `STATUS_ITEMS`; the commands of `COMMANDS`, then those of `COMMANDS_PART2`; the
+//! entries of `MENU`.
 //!
 //! The factories run inside `Shell::new`, in the main window's builder, while the assembly may
 //! be updating: they never touch the assembly. They take the window's appearance from
@@ -22,6 +24,7 @@ use hbs_view_explorer::{
     EXPLORER_TITLE, EXPLORER_TRUNCATED, EXPLORER_UNREADABLE, ExplorerServices, ExplorerView,
     create_explorer,
 };
+use hbs_view_source::{OUTLINE_TITLE, OutlineView, SourceServices};
 use hbs_workspace::{
     ProjectState, SettingKey, SettingState, SettingValue, SettingsFile, SettingsSnapshot,
     THEME_MODE_DEFAULT, ThemeModeSetting,
@@ -33,12 +36,20 @@ use crate::commands::{
     COMMANDS, MENU, UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE,
     UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_PENDING,
 };
+use crate::commands_part2::{
+    COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_NEXT_DIAGNOSTIC, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC,
+    COMMAND_EDITOR_QUICK_FIX, COMMANDS_PART2,
+};
 use crate::items::{Item, StatusItemView};
 use crate::status::STATUS_ITEMS;
 
 /// The id of the panel `탐색` (49.3 item 1). The shell keeps it in the layout state as the
 /// left region's active panel; it is not a word anyone reads [출발점].
 pub(super) const EXPLORER_PANEL: &str = "hbstudio.panel.explorer";
+
+/// The id of the panel `개요` (49.22 item 1), in the form of [`EXPLORER_PANEL`]; not a word
+/// anyone reads [출발점].
+pub(super) const OUTLINE_PANEL: &str = "hbstudio.panel.outline";
 
 /// The placeholder of the file finder's query field [출발점]: the second half of the command
 /// title `파일: 파일 찾기`, as the settings window's search field says `설정 찾기`.
@@ -90,6 +101,8 @@ pub(super) struct WindowParts {
     /// The main window's appearance: made by the first that asks for it in the builder.
     appearance: RefCell<Option<Entity<UiAppearance>>>,
     pub(super) explorer: RefCell<Option<Entity<ExplorerView>>>,
+    /// The outline panel's view; made only when the panel is registered (49.22).
+    pub(super) outline: RefCell<Option<Entity<OutlineView>>>,
     pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
 }
 
@@ -99,6 +112,7 @@ impl WindowParts {
             look: Cell::new(look),
             appearance: RefCell::new(None),
             explorer: RefCell::new(None),
+            outline: RefCell::new(None),
             items: RefCell::new(Vec::new()),
         }
     }
@@ -166,15 +180,17 @@ impl Fixed {
     }
 }
 
-/// The registrations of part 1 (49.3 item 1, 49.11).
+/// The registrations (49.3 item 1, 49.11, 49.21, 49.22). `services` are the source services
+/// of the run, the ones every source view gets (49.23 item 1); the outline panel gets them too.
 pub(super) fn registry(
     models: &Models,
+    services: &SourceServices,
     parts: &Rc<WindowParts>,
     fixed: &Rc<Fixed>,
     assembly: WeakEntity<Assembly>,
 ) -> Result<Registry, RegistrationError> {
     let mut registry = Registry::default();
-    let services = ExplorerServices {
+    let explorer_services = ExplorerServices {
         project: models.project.clone(),
         navigator: models.navigator.clone(),
     };
@@ -185,11 +201,28 @@ pub(super) fn registry(
         Region::Left,
         move |window, cx| {
             let appearance = explorer_parts.appearance(window, cx);
-            let view = create_explorer(services, appearance, 0, window, cx);
+            let view = create_explorer(explorer_services, appearance, 0, window, cx);
             *explorer_parts.explorer.borrow_mut() = Some(view.clone());
             view
         },
     ))?;
+    // The outline follows the analysis; without it there is no panel (49.20 item 3, 49.22).
+    if models.analysis().is_some() {
+        let outline_parts = Rc::clone(parts);
+        let outline_services = services.clone();
+        registry.add_panel(Panel::new(
+            OUTLINE_PANEL,
+            OUTLINE_TITLE,
+            Region::Left,
+            move |window, cx| {
+                let appearance = outline_parts.appearance(window, cx);
+                let view =
+                    cx.new(|cx| OutlineView::new(outline_services, appearance, 0, window, cx));
+                *outline_parts.outline.borrow_mut() = Some(view.clone());
+                view
+            },
+        ))?;
+    }
     for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
         let parts = Rc::clone(parts);
         registry.add_status(StatusItem::new(id, move |window, cx| {
@@ -199,7 +232,7 @@ pub(super) fn registry(
             view
         }))?;
     }
-    for (id, title) in COMMANDS {
+    for (id, title) in COMMANDS.into_iter().chain(COMMANDS_PART2) {
         let run_assembly = assembly.clone();
         let check_models = models.clone();
         let check_fixed = Rc::clone(fixed);
@@ -258,7 +291,12 @@ fn availability(
             | SettingsFile::Unreadable(_)
             | SettingsFile::TooLarge { .. } => Availability::Available,
         },
-        COMMAND_EDITOR_FIND | COMMAND_EDITOR_REPLACE => match context.active_tab {
+        COMMAND_EDITOR_FIND
+        | COMMAND_EDITOR_REPLACE
+        | COMMAND_EDITOR_COMPLETIONS
+        | COMMAND_EDITOR_QUICK_FIX
+        | COMMAND_EDITOR_NEXT_DIAGNOSTIC
+        | COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC => match context.active_tab {
             Some(_) => Availability::Available,
             None => Availability::Unavailable(fixed.no_document_tab.clone()),
         },

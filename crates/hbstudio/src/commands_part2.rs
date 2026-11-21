@@ -1,8 +1,9 @@
 //! The four palette commands of part 2 (`hbstudio.md` 49.21; S2-CG plan 7.4 item 10, cut-11:
 //! in their own file, apart from the part-1 table).
 //!
-//! Written by contract row c2: the ids and the titles. Package S2-G10 registers them after
-//! `COMMANDS` and makes them call `SourceView::perform` on the active tab's view.
+//! Written by contract row c2: the ids and the titles. The assembly registers them after
+//! `COMMANDS` (`assembly_register.rs`) and runs `SourceView::perform` on the active tab's view
+//! (`assembly_commands.rs`; package S2-G10).
 
 /// `편집기: 완성 보이기`: `perform(EditorAction::ShowCompletions)` (`ux.md` 4.8, key
 /// `ctrl-space`).

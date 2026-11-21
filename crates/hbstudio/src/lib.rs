@@ -8,7 +8,7 @@
 //!   child modules (`assembly_*.rs`).
 //! - `commands`: the palette commands, the app menu and the reasons of a command that cannot
 //!   run now.
-//! - `commands_part2`: the four editor commands of part 2 (contract row c2).
+//! - `commands_part2`: the four editor commands of part 2.
 //! - `status`: the three status items, their words and the lines they show.
 //! - `items`: the three status items as `Render` entities.
 //! - `notices`: the notice log of the message item.
@@ -17,7 +17,9 @@
 //! Package S2-CGc1 (contract row c1) wrote the surface and package S2-G7 the body of part 1
 //! (`hbstudio.md` 49.17). Package S2-CGc2 (contract row c2) added the surface of part 2: the
 //! pack places of the inputs, the registry supply and the analysis of the models, the four
-//! editor commands (49.20 to 49.27); package S2-G10 writes its body.
+//! editor commands (49.20 to 49.27). Package S2-G10 wrote its body: the outline panel, the
+//! four commands, the analysis given to every source view and to the panel, and the product
+//! pack place the executable gives (49.29).
 
 mod assembly;
 mod commands;

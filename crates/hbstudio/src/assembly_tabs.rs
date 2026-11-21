@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Context, Entity, SharedString, Subscription};
 use hbs_shell::{DocumentTab, PromptEvent, TabError, TabEvent, TabId};
-use hbs_view_source::{SourceNotice, SourceServices, SourceView, SourceViewEvent};
+use hbs_view_source::{SourceNotice, SourceView, SourceViewEvent};
 use hbs_workspace::{
     CloseError, DiskVersion, DocumentEvent, DocumentId, NavTarget, OpenError, OpenRequest,
     SaveError, SaveMode,
@@ -166,8 +166,8 @@ impl Assembly {
         let Some(tab) = TabId::new(format!("hbstudio.document.{id:?}")) else {
             return;
         };
-        let services =
-            SourceServices::new(self.models.documents.clone(), self.models.navigator.clone());
+        // The run's one set of services, with the analysis when there is one (49.23 item 1).
+        let services = self.services.clone();
         let Some(view) = self.in_main_window(cx, |_, window, cx| {
             cx.new(|cx| SourceView::new(services, id, appearance, 0, window, cx))
         }) else {
@@ -216,12 +216,16 @@ impl Assembly {
         self.refresh_title(cx);
     }
 
-    /// The view's notice, with its text (49.4 item 7): a refused input is a warning, the rest
-    /// are failures.
+    /// The view's notice, with its text (49.4 item 7, 49.23 item 2). A refusal the user can
+    /// act on is a warning: a refused input, a completion that cannot be shown now, a fix of a
+    /// stale analysis. The rest are failures, a refused fix among them (an internal mismatch,
+    /// ER-4).
     fn source_notice(&mut self, event: &SourceViewEvent, cx: &mut Context<Self>) {
         let SourceViewEvent::Notice(notice) = event;
         let level = match notice {
-            SourceNotice::Rejected(_) => NoticeLevel::Warning,
+            SourceNotice::Rejected(_)
+            | SourceNotice::CompletionUnavailable(_)
+            | SourceNotice::FixStale => NoticeLevel::Warning,
             _ => NoticeLevel::Error,
         };
         self.notice(level, notice.to_string(), cx);
