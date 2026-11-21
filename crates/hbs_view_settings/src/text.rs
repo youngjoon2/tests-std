@@ -56,6 +56,14 @@ pub fn unavailable(reason: &str) -> String {
     format!("쓸 수 없음({reason})")
 }
 
+/// The notice of a field of the window that did not take an edit or could not draw its text
+/// [ours]: `{field}: {kit}`, the field's name (the item's name, or
+/// [`SETTINGS_SEARCH_PLACEHOLDER`] for the search field) and the kit's text as given
+/// (`hbs_view_settings.md` 49.16; package S2-RF-G).
+pub fn field_failure_text(field: &str, kit: &str) -> String {
+    format!("{field}: {kit}")
+}
+
 /// Why a value is not a value of its setting [ours]: `값의 종류가 맞지 않음`,
 /// `{min}~{max} 밖`, `system, light, dark 가운데 하나가 아님` (the words of
 /// `THEME_MODE_WORDS`), `절대 경로가 아님`.

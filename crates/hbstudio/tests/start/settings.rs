@@ -1,16 +1,18 @@
 //! The settings window and the look (`hbstudio.md` 49.5 item 6, 49.9, 49.13, 49.16 "설정 창",
 //! "모양"): `ctrl-,` opens the second window, its `escape` closes it alone, closing the main
 //! window closes both; `설정 파일 열기` opens `settings.toml` in the main window and its save
-//! reads the settings again; the settings' font sizes reach the window, and a value that is
-//! not set or not valid is drawn with the default.
+//! reads the settings again; the settings' font sizes and theme mode reach the windows, and a
+//! value that is not set or not valid is drawn with the default.
 
-use gpui::{Focusable, Keystroke, TestAppContext};
+use gpui::{ClipboardItem, Focusable, Keystroke, TestAppContext};
 use hbs_shell::ShellError;
 use hbs_ui::metrics::FontSize;
-use hbs_workspace::{SettingKey, SettingState, SettingValue};
-use hbstudio::COMMAND_OPEN_SETTINGS_FILE;
+use hbs_ui::theme::{Theme, ThemeMode};
+use hbs_view_settings::SettingsViewEvent;
+use hbs_workspace::{SettingKey, SettingState, SettingValue, ThemeModeSetting};
+use hbstudio::{COMMAND_OPEN_SETTINGS_FILE, NoticeLevel};
 
-use super::{Log, launch, open, open_project, shell, titles, view_frame};
+use super::{Log, launch, notices, open, open_project, shell, titles, view_frame};
 use crate::support::{AppHarness, ScratchApp};
 
 /// The state of `key` in the settings snapshot.
@@ -23,6 +25,39 @@ fn setting(h: &AppHarness, key: SettingKey) -> SettingState {
 /// The height of the shell's title bar: 2.25 rem of the UI font (`hbs_shell.md`).
 fn title_height(h: &AppHarness) -> f32 {
     h.cx.read(|cx| shell(h).read(cx).layout().title.height)
+}
+
+/// The themes the two windows last drew with: the main window's shell and the settings
+/// window's view, from their frame records (`hbs_shell.md` 48.20 item 4,
+/// `hbs_view_settings.md` 49.17); `None` for a window that is not open or not drawn.
+fn themes(h: &AppHarness) -> (Option<Theme>, Option<Theme>) {
+    let main = h.cx.read(|cx| shell(h).read(cx).frame().theme);
+    let settings = h.read(|assembly, cx| {
+        assembly
+            .settings_view()
+            .and_then(|view| view.read(cx).frame(cx).theme)
+    });
+    (main, settings)
+}
+
+/// Draws both windows after the pending work.
+fn draw_both(h: &mut AppHarness) {
+    h.settle();
+    h.main_window().draw();
+    h.settings_window().draw();
+}
+
+/// Sets the theme mode through the settings service, as the settings window does.
+fn set_mode(h: &mut AppHarness, mode: ThemeModeSetting) {
+    let settings = h.read(|assembly, _| assembly.models().settings().clone());
+    h.cx.update(|cx| {
+        settings.update(cx, |settings, cx| {
+            settings
+                .set(SettingKey::ThemeMode, SettingValue::Mode(mode), cx)
+                .unwrap()
+        })
+    });
+    draw_both(h);
 }
 
 fn settings_windows(h: &AppHarness) -> usize {
@@ -72,6 +107,55 @@ fn ctrl_comma_opens_the_settings_window_its_escape_closes_it_alone_and_the_main_
     h.settle();
     assert_eq!(log.take(), ["ui state saved", "quit"]);
     assert_eq!(settings_windows(&h), 0);
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches a field of the settings window whose refused edit or failed paint is shown nowhere
+/// (the review's honesty-3), and a level other than 49.19 reading 17's: a refusal the user can
+/// act on is a warning, a failed paint an error (package S2-RF-G).
+#[gpui::test]
+fn a_refused_edit_and_a_failed_paint_in_the_settings_window_are_notices(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-start-settings-kit");
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    main.key("ctrl-,");
+    let mut settings = h.settings_window();
+    settings.draw();
+    assert!(notices(&h).is_empty());
+    // A path copied with its line break, pasted into the search field that has focus.
+    h.cx.write_to_clipboard(ClipboardItem::new_string(
+        "C:\\hbs-fixture\\a.exe\n".to_owned(),
+    ));
+    settings.key("ctrl-v");
+    h.settle();
+    assert_eq!(
+        notices(&h),
+        [(
+            NoticeLevel::Warning,
+            "설정 찾기: 줄바꿈은 넣을 수 없음".to_owned()
+        )]
+    );
+    // A field that could not draw its text.
+    let view = h.read(|assembly, _| assembly.settings_view()).unwrap();
+    settings.update(|_, cx| {
+        view.update(cx, |_, cx| {
+            cx.emit(SettingsViewEvent::RenderFailed(
+                "설정 찾기: EXAMPLE 글꼴 오류".into(),
+            ))
+        })
+    });
+    h.settle();
+    assert_eq!(
+        notices(&h).last(),
+        Some(&(
+            NoticeLevel::Error,
+            "설정 찾기: EXAMPLE 글꼴 오류".to_owned()
+        ))
+    );
+    drop(settings);
+    drop(main);
     drop(h);
     scratch.finish();
 }
@@ -161,6 +245,51 @@ fn the_settings_font_sizes_reach_the_window_and_invalid_ones_draw_the_default(
         view_frame(&h, id).editor().font_size,
         FontSize::CONTENT_DEFAULT.px()
     );
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches a theme mode of the settings that does not reach a window (the stage-wide review's
+/// tests-1, package S2-RF-G): `light` and `dark` swapped, a window made with the default mode
+/// instead of the settings' (the main window at the start, the settings window when it opens),
+/// a change the assembly does not apply to both windows, and a value that is not valid drawn
+/// with anything but the default `system`.
+#[gpui::test]
+fn the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_default(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchApp::new("hbstudio-start-theme");
+    scratch.write(&scratch.settings_file(), b"theme_mode = \"dark\"\n");
+    let mut h = launch(cx, &scratch);
+    let mut main = h.main_window();
+    main.draw();
+    // The default `system` draws the test platform's light window light, so every dark
+    // theme below comes from the settings.
+    let system = main.update(|window, _| Theme::resolve(ThemeMode::System, window.appearance()));
+    assert_eq!(system, Theme::Light, "the test platform's window is light");
+    assert_eq!(themes(&h), (Some(Theme::Dark), None));
+    // The settings window opened while the mode is dark.
+    main.key("ctrl-,");
+    draw_both(&mut h);
+    assert_eq!(themes(&h), (Some(Theme::Dark), Some(Theme::Dark)));
+
+    // A change reaches both windows, each way.
+    set_mode(&mut h, ThemeModeSetting::Light);
+    assert_eq!(themes(&h), (Some(Theme::Light), Some(Theme::Light)));
+    set_mode(&mut h, ThemeModeSetting::Dark);
+    assert_eq!(themes(&h), (Some(Theme::Dark), Some(Theme::Dark)));
+
+    // Not valid: the default of `quality-rules.md` 2.
+    scratch.write(&scratch.settings_file(), b"theme_mode = \"EXAMPLE\"\n");
+    let settings = h.read(|assembly, _| assembly.models().settings().clone());
+    h.cx.update(|cx| settings.update(cx, |settings, cx| settings.reload(cx)));
+    draw_both(&mut h);
+    assert!(matches!(
+        setting(&h, SettingKey::ThemeMode),
+        SettingState::Invalid { .. }
+    ));
+    assert_eq!(themes(&h), (Some(system), Some(system)));
     drop(main);
     drop(h);
     scratch.finish();

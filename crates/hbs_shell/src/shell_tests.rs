@@ -6,6 +6,7 @@ use gpui::{
     App, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, size, solid_background,
 };
 use hbs_ui::metrics::FontSize;
+use hbs_ui::theme::ThemeMode;
 use std::cell::Cell;
 
 struct FakePanel {
@@ -179,6 +180,38 @@ fn painted_geometry_title_activation_and_native_hit_areas(cx: &mut TestAppContex
             let style = f.view.read(cx).appearance.read(cx).snapshot();
             assert!(w.painted_quads().iter().any(|q| q.background
                 == solid_background(style.theme.color(Token::TitleBarInactiveBackground))));
+        });
+    }
+}
+
+/// Catches a frame that does not record the theme its render drew with, or records another
+/// one (`hbs_shell.md` 48.20 item 4, package S2-RF-G): the default mode on the test platform's
+/// light window is the light theme, and each mode set afterwards is the theme of the next
+/// render, the one the window's background was painted with.
+#[gpui::test]
+fn the_frame_records_the_theme_the_render_drew_with(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, false, None);
+    let system =
+        f.cx.update(|w, _| Theme::resolve(ThemeMode::System, w.appearance()));
+    assert_eq!(system, Theme::Light, "the test platform's window is light");
+    assert_eq!(f.frame().theme, Some(Theme::Light));
+    for (mode, theme) in [
+        (ThemeMode::Dark, Theme::Dark),
+        (ThemeMode::Light, Theme::Light),
+        (ThemeMode::Dark, Theme::Dark),
+    ] {
+        f.cx.update(|_, cx| {
+            let a = f.view.read(cx).appearance.clone();
+            a.update(cx, |a, cx| a.set_mode(mode, cx));
+        });
+        f.draw();
+        assert_eq!(f.frame().theme, Some(theme), "{mode:?}");
+        f.cx.update(|w, _| {
+            let background = solid_background(theme.color(Token::Background));
+            assert!(
+                w.painted_quads().iter().any(|q| q.background == background),
+                "{mode:?}"
+            );
         });
     }
 }

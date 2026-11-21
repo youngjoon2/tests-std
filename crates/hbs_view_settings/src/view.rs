@@ -20,8 +20,8 @@ use hbs_ui::icons::Icon;
 use hbs_ui::list::VirtualList;
 use hbs_ui::theme::Token;
 use hbs_ui::{
-    Button, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, Tooltip,
-    TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
+    Button, InputError, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent,
+    Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
 };
 use hbs_workspace::{
     FONT_PX_MAX, FONT_PX_MIN, SettingKey, SettingState, SettingValue, Settings, SettingsEvent,
@@ -43,7 +43,7 @@ use crate::prepare::{
 use crate::text::{
     SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE, SETTINGS_RELOAD, SETTINGS_RESET,
     SETTINGS_SEARCH_PLACEHOLDER, SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_UNKNOWN_HEADING,
-    unknown_row_text,
+    field_failure_text, unknown_row_text,
 };
 
 /// The model entities the view reads and asks.
@@ -53,12 +53,20 @@ pub struct SettingsServices {
 }
 
 /// What the view asks of the assembly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SettingsViewEvent {
     /// `escape` or `ctrl-w` in the settings window: close the window.
     CloseRequested,
     /// The button `설정 파일 열기`: open the settings file as a document in the main window.
     OpenFileRequested,
+    /// A field of the window (the search field, a text field, the theme mode's combo box) did
+    /// not take an edit of the user (the kit's `Rejected`; the field is as it was). The text
+    /// says which field and why: [`field_failure_text`] of the field's name and the kit's text
+    /// (`hbs_view_settings.md` 49.16; package S2-RF-G). The assembly shows it as a notice.
+    FieldRejected(SharedString),
+    /// A field of the window could not draw its text (the kit's `RenderFailed`), in the same
+    /// form. The assembly shows it as a notice.
+    RenderFailed(SharedString),
 }
 
 // The Tab order of the window (49.3 item 4) [ours]: the search field, the two categories,
@@ -93,6 +101,10 @@ struct Control {
     /// another text is the user's.
     placed: SharedString,
     state: ItemState,
+    /// Refusals of the field's text the view's own calls got and handled from their `Result`
+    /// (a value the one-line field cannot hold): the kit also emits each as `Rejected`, which
+    /// is then not the user's and is no notice (`hbs_ui.md` 277: the `Result` or the event).
+    own_refusals: usize,
 }
 
 /// The content of the settings window: the categories on the left, the items of the chosen
@@ -240,6 +252,7 @@ impl SettingsView {
                 reset: focus_handle(tab + 3, cx),
                 placed: SharedString::default(),
                 state: ItemState::default(),
+                own_refusals: 0,
             });
         }
         let unknown_source: Rc<RefCell<Arc<[UnknownSetting]>>> =
@@ -412,12 +425,15 @@ impl SettingsView {
                 Ok(()) => control.placed = text,
                 Err(error) => {
                     // The kit's single-line field cannot hold the value (a path with a line
-                    // break): the field is emptied and the control says why it is off.
+                    // break): the field is emptied and the control says why it is off. The
+                    // kit's `Rejected` of this call is the view's, not the user's.
+                    control.own_refusals += 1;
                     control.state.unshowable = Some(SharedString::from(error.to_string()));
                     control.placed = SharedString::default();
                     if let Err(error) =
                         input.update(cx, |field, cx| field.set_value("", window, cx))
                     {
+                        control.own_refusals += 1;
                         control.state.unshowable = Some(SharedString::from(error.to_string()));
                     }
                 }
@@ -483,6 +499,7 @@ impl SettingsView {
             items,
             empty,
             unknown,
+            theme: None,
         };
         cx.notify();
     }
@@ -501,13 +518,37 @@ impl SettingsView {
                 self.prepare(window, cx);
             }
             TextInputEvent::Cancelled => cx.emit(SettingsViewEvent::CloseRequested),
-            // `Enter` searches nothing more; a refused edit and a failed paint are the kit's
-            // (`on_input_event`).
-            TextInputEvent::Changed(_)
-            | TextInputEvent::Confirmed(_)
-            | TextInputEvent::Rejected(_)
-            | TextInputEvent::RenderFailed(_) => {}
+            // A refused edit of the user, or the refused emptying of a category chosen while the
+            // field composes (`choose`): a notice (49.16).
+            TextInputEvent::Rejected(error) => {
+                let text = field_failure_text(SETTINGS_SEARCH_PLACEHOLDER, &error.to_string());
+                cx.emit(SettingsViewEvent::FieldRejected(text.into()));
+            }
+            TextInputEvent::RenderFailed(message) => {
+                let text = field_failure_text(SETTINGS_SEARCH_PLACEHOLDER, message);
+                cx.emit(SettingsViewEvent::RenderFailed(text.into()));
+            }
+            // `Enter` searches nothing more.
+            TextInputEvent::Changed(_) | TextInputEvent::Confirmed(_) => {}
         }
+    }
+
+    /// The kit refused an edit of the field of item `index` (49.16): a refusal the view's own
+    /// call got and handled is not the user's; any other is a notice with the item's name.
+    fn field_rejected(&mut self, index: usize, error: InputError, cx: &mut Context<Self>) {
+        let control = &mut self.controls[index];
+        if control.own_refusals > 0 {
+            control.own_refusals -= 1;
+            return;
+        }
+        let text = field_failure_text(control.item.label, &error.to_string());
+        cx.emit(SettingsViewEvent::FieldRejected(text.into()));
+    }
+
+    /// The field of item `index` could not draw its text (49.16): a notice with the item's name.
+    fn field_render_failed(&mut self, index: usize, message: &str, cx: &mut Context<Self>) {
+        let text = field_failure_text(self.controls[index].item.label, message);
+        cx.emit(SettingsViewEvent::RenderFailed(text.into()));
     }
 
     /// The user's change of a field's text: it is the user's edit unless it is what the view
@@ -542,9 +583,10 @@ impl SettingsView {
             // `install_text_input_keymap`): the field says so and the view asks for the
             // window to close, as the binding does elsewhere (49.9).
             TextInputEvent::Cancelled => cx.emit(SettingsViewEvent::CloseRequested),
-            // A refused edit leaves the field as it was, and a failed paint is drawn by the
-            // kit in the field itself: neither sends anything.
-            TextInputEvent::Rejected(_) | TextInputEvent::RenderFailed(_) => {}
+            // A refused edit leaves the field as it was and sends nothing; it and a failed paint
+            // are notices (49.16).
+            TextInputEvent::Rejected(error) => self.field_rejected(index, *error, cx),
+            TextInputEvent::RenderFailed(message) => self.field_render_failed(index, message, cx),
         }
     }
 
@@ -581,10 +623,10 @@ impl SettingsView {
             // no event ("Escape, 열림: 목록만 닫음"); with the list closed it is the field's
             // `escape` (`on_input_event`).
             ComboBoxEvent::Cancelled => cx.emit(SettingsViewEvent::CloseRequested),
-            // As for the other fields (`on_input_event`).
-            ComboBoxEvent::OpenChanged(_)
-            | ComboBoxEvent::Rejected(_)
-            | ComboBoxEvent::RenderFailed(_) => {}
+            // As for the other fields (`on_input_event`): the combo box passes on its field's.
+            ComboBoxEvent::Rejected(error) => self.field_rejected(index, *error, cx),
+            ComboBoxEvent::RenderFailed(message) => self.field_render_failed(index, message, cx),
+            ComboBoxEvent::OpenChanged(_) => {}
         }
     }
 
@@ -729,7 +771,8 @@ impl SettingsView {
     fn choose(&mut self, category: SettingsCategory, window: &mut Window, cx: &mut Context<Self>) {
         self.category = category;
         // A composition in the search field refuses the change and keeps its query; the
-        // record shows the query in effect.
+        // record shows the query in effect, and the kit's `Rejected` of the change is a notice
+        // that says why the query stayed (49.16).
         if self
             .search
             .update(cx, |input, cx| input.set_value("", window, cx))
@@ -969,6 +1012,7 @@ impl Render for SettingsView {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
+        self.frame.theme = Some(theme);
         let mut left = div()
             .flex()
             .flex_col()

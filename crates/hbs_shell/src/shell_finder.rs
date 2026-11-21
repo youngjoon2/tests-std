@@ -16,7 +16,9 @@ use crate::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
     FinderItem, FinderSpec, OneLine, ShellError, ShellNotice,
 };
-use gpui::{AppContext, Context, Entity, EventEmitter, Focusable, SharedString, Task, Window};
+use gpui::{
+    AppContext, Context, Entity, EventEmitter, Focusable, SharedString, Subscription, Task, Window,
+};
 use hbs_ui::picker::{MatchRank, Picker, PickerContent, PickerEvent, PickerItem, match_label};
 use std::{ops::Range, sync::Arc};
 
@@ -45,6 +47,9 @@ pub(super) struct FinderLayer {
     running: Option<Task<()>>,
     /// The newest query that came while a run was in flight; it runs next.
     waiting: Option<SharedString>,
+    /// The watch on the query field while a reset waits for its composition to end (48.4 item
+    /// 2, 48.20 item 1): dropped when it ended or the picker was replaced.
+    composing: Option<Subscription>,
 }
 
 /// How a matched item sorts (48.4, 3): its group (a match of `label` before a match of
@@ -200,6 +205,7 @@ impl Shell {
             list: 0,
             running: None,
             waiting: None,
+            composing: None,
         };
         self.open_layer(LayerKind::Finder(finder), events, focus, window, cx);
         self.answer_finder(SharedString::default(), cx);
@@ -401,9 +407,11 @@ impl Shell {
 
     /// Replaces the picker of a finder whose list became pending while it showed rows, so the
     /// list says `찾는 중` (48.4, 2). The new picker holds the same query and takes focus if
-    /// the old one had it. Nothing is done when a list came since, when the picker says
-    /// `찾는 중` already, or while the query composes: the commit of the composition changes
-    /// the query, and the list says `찾는 중` then.
+    /// the old one had it. Nothing is done when a list came since or when the picker says
+    /// `찾는 중` already. While the query composes the picker is kept (a new field would lose
+    /// the composition) and the end of the composition is watched for: a commit that changes the
+    /// query makes the list say `찾는 중` itself, and one that ends without a change (cancelled,
+    /// the syllable deleted) replaces the picker then (48.20 item 1).
     fn reset_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(finder) = self.shown_finder() else {
             return;
@@ -418,7 +426,19 @@ impl Shell {
                 picker.frame().content,
             )
         };
-        if !finder.pending || composing || content == PickerContent::Searching {
+        if !finder.pending || content == PickerContent::Searching {
+            return;
+        }
+        if composing {
+            if finder.composing.is_none() {
+                let input = old.read(cx).input();
+                finder.composing =
+                    Some(cx.observe_in(&input, window, |shell, input, window, cx| {
+                        if input.read(cx).composition().is_none() {
+                            shell.composition_ended(window, cx);
+                        }
+                    }));
+            }
             return;
         }
         let (placeholder, empty) = (finder.placeholder.clone(), finder.empty.clone());
@@ -436,12 +456,23 @@ impl Shell {
             && let LayerKind::Finder(finder) = &mut layer.kind
         {
             finder.picker = picker;
+            finder.composing = None;
             layer._events = events;
         }
         if focused {
             window.focus(&focus, cx);
         }
         cx.notify();
+    }
+
+    /// The composition a reset waited for ended (`reset_finder`): the watch ends and the reset
+    /// runs now, which does nothing when the commit changed the query (the list says `찾는 중`)
+    /// or a list came since.
+    fn composition_ended(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(finder) = self.shown_finder() {
+            finder.composing = None;
+        }
+        self.reset_finder(window, cx);
     }
 }
 

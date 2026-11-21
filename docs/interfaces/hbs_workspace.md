@@ -182,7 +182,7 @@ impl Documents {
 3. 쓰는 바이트는 그 판의 `text.as_bytes()` 그대로다. 끝 줄바꿈을 더하지 않고, 줄 끝의 공백을 지우지 않고, 줄바꿈의 종류와 BOM을 바꾸지 않는다(`ux.md` 4.7절. Zed의 기본과 다르다, 참고서 §8.11).
 4. 걸음은 셋이고 배경 실행기에서 돈다.
    1. 비교(`SaveStep::Compare`): 파일이 있고 그 바이트가 이 서비스가 마지막으로 읽었거나 쓴 바이트가 아니면 `ChangedOnDisk { disk }`이고 아무것도 쓰지 않는다(GD-14). `disk`는 그때 찾은 파일 전체의 판이다(계약 27, 27.3절). 파일이 없으면 새로 쓴다. 파일을 읽지 못하면 이 걸음의 `Io`다.
-   2. 임시 파일(`SaveStep::WriteTemporary`): 대상과 같은 폴더에 새 파일을 배타적으로 만들고, 바이트를 쓰고, flush한다. 이름은 `.hbs-save-<프로세스 번호>-<서비스 안의 번호>.tmp`다. 그래서 남은 임시 파일을 알아볼 수 있다.
+   2. 임시 파일(`SaveStep::WriteTemporary`): 대상과 같은 폴더에 새 파일을 배타적으로 만들고, 바이트를 쓰고, flush한다. 이름은 `.hbs-save-<프로세스 번호>-<앱 안의 번호>.tmp`다. 번호는 이 크레이트의 세 쓰기(문서 저장, 설정 쓰기, UI 상태 쓰기)가 한 차례로 받는다(27.42의 1). 그래서 남은 임시 파일을 알아볼 수 있다.
    3. 바꾸기(`SaveStep::Replace`): 그 파일이 대상을 바꾼다.
 5. 실패하면: 임시 파일을 만들었으면 지운다. 대상의 바이트는 그대로다. 문서는 저장 안 됨으로 남고, `save_error`가 원인과 그 걸음을 가지며, `saving`은 비워진다(ER-7). `SaveFailed`의 `error`도 같은 값이다.
    - 오류는 실패한 걸음의 것이다. 임시 파일을 지우는 것마저 실패하면 그 임시 파일이 남고, 오류의 `leftover`가 그 파일의 경로와 둘째 원인을 갖는다(계약 27, S2-CG 계획 OD-14). 임시 파일을 지웠거나 만든 적이 없으면 `leftover`는 `None`이다. 1단계의 표면에는 둘째 원인이 없었다(결정 11절 1번). 남은 파일은 위의 이름으로도 알아본다.
@@ -1227,7 +1227,8 @@ pub const CHECK_LAYERS: [CheckLayer; 3];                              // Text, R
 #[non_exhaustive] pub enum ProcedureProblem { Input(InputError),
     NotText { path: Arc<Path>, valid_up_to: usize, excerpt: Option<Box<Excerpt>> } }   // S2-G11(27.40)
 #[non_exhaustive] pub enum LayerReason { NotThisKind, NotToml, RegistryLoading, ProjectFile, NoDutProfile,
-    DutProfileNotLoaded(ProfileProblem), ProfileNotLoaded { name: Name, problem: ProfileProblem }, NotInThisStage }
+    DutProfileNotLoaded(ProfileProblem), ProfileNotLoaded { name: Name, problem: ProfileProblem }, PathNotUnicode }
+                                                                      // PathNotUnicode: S2-RF-G(27.42)
 pub enum LayerState { Done, Unavailable(LayerReason) }
 pub enum Freshness { Current, Stale }                                 // + Copy, Hash. 현재 / 낡음
 pub fn freshness(of: &AnalysisKey, now: &Now) -> [Freshness; 3];      // 진짜
@@ -1530,7 +1531,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 8. **낡음의 사건.** 열린 문서마다 마지막으로 요청한 키를 쥐고, 판, 입력 세대, 레지스트리 세대, 문맥 세대 가운데 하나가 그 키를 바꾸면 발행한 분석이 있는 문서에 `Stale`을 한 번 내고 새 키를 요청한다. 발행한 분석이 없는 문서에는 `Stale`이 없다. 발행한 결과의 키가 판 밖에서 `now`와 다르면(그 뒤의 분석이 기다린다) `Stale`을 따로 내지 않는다: `freshness`가 그 층을 `Stale`로 답한다.
 9. **같은 판의 다시 분석.** 판이 같고 다른 세대가 바뀐 분석은 발행한 분석의 텍스트 층을 그대로 쓴다(해석하지 않는다).
 10. **완성이 쓰는 해석.** `base`의 해석이 발행되었으면 그것, 돌고 있으면 그 결과(발행되지 않아도), 기다리면 그것이 돌았을 때의 결과다. 기다리던 분석이 다른 판으로 바뀌거나 문서가 닫혀 `base`가 분석되지 않게 되면 그 답이 `base`를 한 번 해석한다. 답은 문서가 닫힌 뒤에도 온다(27.33의 2: 요청마다 하나).
-11. **완성의 import.** 닫힘은 `hbs_plan::close_imports`와 `hbs_files::read_import`(저장된 바이트, OD-34 (a))다. 읽기 함수의 답은 입력 세대 하나 동안 이 서비스가 쥔다: 같은 입력 세대의 다음 완성은 다시 읽지 않고, `InputsChanged`가 비운다. 경로가 유니코드가 아닌 문서는 import를 읽지 않는다(`close_imports`의 읽기 함수가 파일을 글로 이름 짓는다). 팩 그룹 파일은 레지스트리의 `pack_groups`를 닫힘 뒤에 붙여 `PlanInput::pack_groups`의 꼴로 준다.
+11. **완성의 import.** 닫힘은 `hbs_plan::close_imports`와 `hbs_files::read_import`(저장된 바이트, OD-34 (a))다. 읽기 함수의 답은 입력 세대 하나 동안 이 서비스가 쥔다: 같은 입력 세대의 다음 완성은 다시 읽지 않고, `InputsChanged`가 비운다. 경로가 유니코드가 아닌 문서는 import를 읽지 않는다(`close_imports`의 읽기 함수가 파일을 글로 이름 짓는다). 그런 문서에 `import` 줄이 있으면 레지스트리 층과 벤치 층은 돌지 않고 `PathNotUnicode`다(27.42의 2). 완성은 그 문서 자신의 그룹만 내놓는다: 완성 목록에는 이유의 자리가 없고, 원문 뷰의 띠가 그 이유를 보인다. 팩 그룹 파일은 레지스트리의 `pack_groups`를 닫힘 뒤에 붙여 `PlanInput::pack_groups`의 꼴로 준다.
 12. **완성 항목의 팩.** 표(27.33의 5)대로 찾은 팩 id의 고른 팩(`selected`)을 `Registry::packs()`에서 찾아 그 상태를 싣는다. 찾지 못하면(생기지 않는다) 상태를 모르므로 `NotNamed`다.
 13. **한도.** `ANALYSES_RUNNING_MAX`는 분석만 센다. 완성의 답은 따로 배경에서 돈다.
 14. **TOML의 토큰.** 값이 표이거나, 비지 않았고 원소가 모두 표인 배열이면 `TableKey`다. 나무에 범위가 있는 것만 토큰이다(B-3 (a)): 다시 쓴 머리(둘째 `[[name]]`, `[a.x]` 뒤 `[a.y]`의 `a`)는 키 범위가 없어 토큰이 없다. 한 나무의 범위는 겹치지 않는다(`hbs_schema.md` 10절). 겹치면 문서 차례로 앞의 것을 둔다(`SourceToken`의 약속).
@@ -1575,7 +1576,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 3. **프로필의 읽기.** 문맥의 프로필은 `read_profile_chain(잎, 빈 목록)`, 사슬의 파일마다 그 파일 이름의 이름(`profile_name_of`)으로 `decode_dut_layer`(단위는 레지스트리의 표), 그다음 `resolve_profile`이다(`hbs_cli.md` 20.4절의 A4와 같다). 층이나 풀이의 값이 없으면(오류가 있으면) `Findings`이고 진단이 있는 파일마다 `FileFindings` 하나다(풀이의 진단은 잎의 것). 경고뿐인 프로필은 쓴다. 목록의 프로필은 `listed_profiles`의 이름에서 문맥 프로필의 이름을 뺀 것, 그 차례로 `profile_beside(문맥 프로필의 잎, 이름)`을 같은 규칙으로 읽고(A8), 처음 실패한 이름이 `ProfileNotLoaded`다. 목록의 프로필의 절차 파일은 읽지 않는다.
 4. **절차 파일.** 프로필의 `procedures`가 있으면 그 값을 쓴 층의 파일(`source_of("procedures")`) 옆에서 `resolve_sibling`, `read_input`, `TextDocument::parse`, `hbs_script::parse`다(A6). 쓸 수 없으면 그 프로필을 쓸 수 없고, 그 이유는 절차 파일의 것이다(결정 32절의 3: 사슬의 오류를 빌리지 않는다). 경로 규칙의 거절(`InputError::PathForm`, 쓴 글 그대로)과 읽지 못한 파일(`InputError::Read`)은 `DutProfileNotLoaded(Procedures(Input(..)))`다. UTF-8이 아닌 바이트는 `Procedures(NotText { path, valid_up_to, excerpt })`다. `InputError`에 그 갈래가 없어 `ProcedureProblem`이 둘을 가른다. `NotText`의 값은 `ChainError::NotText`와 같고(발췌는 `hbs_files::excerpt`), 경로는 이 크레이트의 꼴 `Arc<Path>`다. 그 프로필의 사슬은 읽었으므로 `inputs`에 있다. UTF-8이 아닌 절차 파일은 읽었어도 쓰지 않은 파일이라 `inputs`에 없다(읽기 8). 절차 파일을 빼고 그 프로필로 결합하지 않는다(AGENTS 2절의 7: 대신 세우지 않는다). 목록의 프로필은 절차 파일을 읽지 않으므로(3) 이 이유는 `DutProfileNotLoaded`에만 나온다.
 5. **나무가 없는 TOML 문서.** 레지스트리가 무엇이든 레지스트리 층은 `NotToml`이다: 복호기가 읽을 것이 없다는 것은 그 파일의 사실이다. 나무가 있을 때만 `RegistryLoading`과 `ProjectFile`이 그 층의 이유다.
-6. **TOML 복호기에 주는 이름**(27.32의 2, 결정 27절의 7). DUT 프로필은 그 파일 이름의 이름(`profile_name_of`), 팩 매니페스트는 그 폴더의 이름(적재기 `hbs_files::load_registry`가 `decode_manifest`에 주는 이름)이다. 벤치 파일은 `None`이다: 계약 50의 글은 `<이름>.bench.toml`의 `<이름>`이지만(`hbs_cli.md` 20.17절의 4) 그 이름을 짓는 `hbs_files`의 함수가 없고, 이 크레이트는 파일 이름의 무늬를 갖지 않는다(27.35). 그래서 이름이 다른 벤치 파일의 `name-mismatch`는 아직 나오지 않는다(물은 것 3). 모델, 프로젝트 파일, 타입 파일의 복호기는 이름을 받지 않는다.
+6. **TOML 복호기에 주는 이름**(27.32의 2, 결정 27절의 7). DUT 프로필은 그 파일 이름의 이름(`profile_name_of`), 팩 매니페스트는 그 폴더의 이름(적재기 `hbs_files::load_registry`가 `decode_manifest`에 주는 이름)이다. 벤치 파일은 `None`이다: 계약 50의 글은 `<이름>.bench.toml`의 `<이름>`이지만(`hbs_cli.md` 20.17절의 4) 그 이름을 짓는 `hbs_files`의 함수가 없고, 이 크레이트는 파일 이름의 무늬를 갖지 않는다(27.35). 그래서 이름이 다른 벤치 파일의 `name-mismatch`는 아직 나오지 않는다(물은 것 3). 모델, 프로젝트 파일, 타입 파일의 복호기는 이름을 받지 않는다. **2단계의 한계**(꾸러미 S2-RF-G, 단계 전체 검토의 e2e-5): 2단계 명령줄은 벤치 파일을 복호하지 않는다. 그래서 `hbs_cli.md` 20.17의 4가 적은 이름을 따르는 코드가 어느 쪽에도 없고, 두 계약은 같은 답을 낸다: 2단계에는 벤치 파일의 복호기에 이름을 주지 않는다. 명령줄이 벤치 파일을 복호하게 되면 두 쪽이 한 함수로 이름을 준다.
 7. **문서 옆의 파일의 표**(결정 28절의 2의 답). 완성과 분석은 표 하나를 나눠 쓴다(`beside.rs`): import 하나의 답(`read_import`), 프로필 사슬(`read_profile_chain`), 통째로 읽은 파일(절차 파일), 읽은 파일의 정규 경로(`std::fs::canonicalize`). 표는 입력 세대 하나의 것이고 `InputsChanged`가 비운다. 배경에서 표에 없는 것만 읽고, 읽은 것은 그 일이 끝날 때 전경에서 표에 더한다. 다른 입력 세대의 표로 읽은 것은 더하지 않는다. 그래서 글자 하나는 이미 쥔 바이트로 다시 해석하고 결합하며, 디스크에서 바뀐 파일도 입력 세대가 오르기 전에는 다시 읽지 않는다(시험).
 8. **`inputs`.** 닫힘의 파일(읽은 차례), 문맥 프로필의 사슬(잎 먼저), 절차 파일, 목록의 프로필의 사슬(목록의 차례)이고, 경로마다 한 번이다(경로의 글로 견준다: `ecu_b`가 물려받는 `ecu_a`는 문맥의 `ecu_a`와 한 항목이다). import의 경로는 `read_import`가 지은 꼴 그대로다(`..` 조각이 남는다). 읽지 못한 파일은 다이제스트가 없어 없다. 레지스트리 층이 돌지 않으면 아무것도 읽지 않는다.
 9. **저장 안 된 입력.** 발행한 분석의 입력 가운데, 그 정규 경로가 저장 안 된 편집이 있는 열린 문서의 파일(`Documents`의 정규 경로)과 같은 것이다. 차례는 `inputs`의 차례다. 문서의 저장 안 됨이 바뀔 때(편집, 저장, 다시 읽기, 닫기)와 새 분석을 발행할 때 다시 세고, 바뀌었으면 `UnsavedInputs`를 한 번 낸다. 발행할 때는 `Updated` 다음이고, 그 사건을 받은 쪽이 `unsaved_inputs`를 물으면 이미 새 집합이다. 정규 경로를 짓지 못한 입력은 열린 문서와 맞지 않는다.
@@ -1585,16 +1586,16 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 13. **완성의 프로필.** 요청한 때의 문맥의 프로필을 3과 4의 규칙으로 풀고 그 절차 파일을 읽을 수 있으면 `CompletionInput::dut`로 준다(절차 파일은 닫힘 뒤, 팩 그룹 파일 앞). 풀지 못하면 `None`이고 `uses` 줄의 역할만 나온다(27.33의 3). 목록의 프로필은 완성에 들지 않는다(계약 25의 입력에 없다).
 14. **계획.** 세 층이 모두 `Done`일 때만 벤치 층의 `build`가 낸 계획이다. 그 계획이 돌 수 있는지는 계약 25의 `into_runnable`이 정한다.
 
-**시험하지 않은 것.** 경로가 유니코드가 아닌 문서의 import(27.39의 읽기 11의 규칙 그대로 읽지 않는다. 그래서 레지스트리 층에서 그 `import` 줄은 `import-missing`이고, 이것은 파일이 없다는 사실과 다른 발견이다: 물은 것 6. 시험 틀로 그런 이름을 만들 수단이 없다). 사슬의 파일을 `parse_toml`이 거절하는 경우(`read_profile_chain`이 같은 바이트를 먼저 해석해 거절하므로 생기지 않는다). 정규 경로를 짓지 못한 입력. (절차 파일의 세 이유, 곧 경로 규칙의 거절과 없는 파일과 UTF-8이 아닌 바이트는 시험했다: `derived`의 `beside`.)
+**시험하지 않은 것.** (경로가 유니코드가 아닌 문서의 import는 이 꾸러미에서 `import-missing`이 되었고 시험하지 않았다. 꾸러미 S2-RF-G가 고치고 시험했다: 27.42의 2.) 사슬의 파일을 `parse_toml`이 거절하는 경우(`read_profile_chain`이 같은 바이트를 먼저 해석해 거절하므로 생기지 않는다). 정규 경로를 짓지 못한 입력. (절차 파일의 세 이유, 곧 경로 규칙의 거절과 없는 파일과 UTF-8이 아닌 바이트는 시험했다: `derived`의 `beside`.)
 
 **주도 세션에 물은 것과 그 답**(꾸러미 S2-CG 결정 32절).
 
 1. **계획 입력의 팩 그룹 파일**(읽기 2). 계약(27.32의 1)은 레지스트리의 팩 그룹 파일 모두, 명령줄은 닿는 것만이다. 한 테스트의 계획 글이 두 곳에서 같으려면 닿는 팩 그룹을 고르는 규칙이 한 함수(N 차선의 `hbs_plan`이나 `hbs_files`)여야 한다. 답(32절의 2): 2단계의 한계로 둔다. 그 함수 하나를 두 쪽이 쓰는 일은 3단계 G 계약(계획 보기가 그 줄을 처음 보일 때)의 것이다.
 2. **절차 파일을 쓸 수 없는 이유**(읽기 4). 첫 실행은 `ChainError`의 갈래를 빌려 사슬의 오류처럼 보였다. 답(32절의 3): 자기 이유를 갖는다. 이 꾸러미의 이어짐이 `ProfileProblem::Procedures(ProcedureProblem)`으로 했다.
-3. **벤치 파일의 이름**(읽기 6). `hbs_files`에 `profile_name_of`와 같은 벤치 파일의 이름 함수가 생기면 이 크레이트가 그것을 준다. 답(32절의 4): 단계 전체 검토로 간다.
+3. **벤치 파일의 이름**(읽기 6). `hbs_files`에 `profile_name_of`와 같은 벤치 파일의 이름 함수가 생기면 이 크레이트가 그것을 준다. 답(32절의 4): 단계 전체 검토로 간다. 검토의 판정(S2-R 결정, e2e-5): 2단계에는 주지 않는다는 한계를 두 계약에 적는다(읽기 6).
 4. **이유만 바뀐 키**(읽기 10). `AnalysisKey`에 결합하지 않은 이유가 없어서, 이유만 바뀌는 동안 `freshness`가 `Current`로 답한다. 답(32절의 5): `AnalysisKey`는 꼴을 지킨다. 이유는 키 옆에 쥔다.
 5. **앞 꾸러미의 시험 셋**(위 "바뀐 기존 시험"). 답(32절의 머리): 두 파일이 이 꾸러미의 범위에 들었고, 이 꾸러미가 텍스트 층만 견주게 바꿨다.
-6. **경로가 유니코드가 아닌 문서의 import**(시험하지 않은 것). `close_imports`의 읽기 함수가 파일을 글로 이름 짓기 때문에 그 문서의 import를 읽지 않고, 결합은 그 줄을 `import-missing`으로 본다. 읽지 못했다는 이유를 값으로 보이려면 계약 25의 읽기 함수가 경로를 받거나, 이 크레이트가 그 줄에 `ImportSource::Unreadable`을 줄 글을 정해야 한다. 답(32절의 4): 단계 전체 검토로 간다.
+6. **경로가 유니코드가 아닌 문서의 import**(시험하지 않은 것). `close_imports`의 읽기 함수가 파일을 글로 이름 짓기 때문에 그 문서의 import를 읽지 않고, 결합은 그 줄을 `import-missing`으로 본다. 읽지 못했다는 이유를 값으로 보이려면 계약 25의 읽기 함수가 경로를 받거나, 이 크레이트가 그 줄에 `ImportSource::Unreadable`을 줄 글을 정해야 한다. 답(32절의 4): 단계 전체 검토로 간다. 검토의 판정(S2-R 결정, honesty-2): 지어낸 발견을 내지 않고 이유를 보인다. 꾸러미 S2-RF-G가 그런 문서의 두 층을 돌리지 않고 `PathNotUnicode`로 했다(27.42의 2).
 
 ## 2단계 끝 손질 (꾸러미 S2-GD)
 
@@ -1605,3 +1606,13 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 1. **`ProcedureProblem`의 trait 시험**(`tests/surface/contract27b/`). 값 타입의 trait 목록(`Clone`, `Debug`, `PartialEq`, `Eq`)에 들었고, `a_procedure_problem_is_its_own_comparable_value`가 두 갈래의 값을 지어 본다: 넘겨준 `InputError`와 `Excerpt`를 싣는다, 같은 실패의 사슬의 오류(`ProfileProblem::Chain`)와 같지 않다, 필드(`path`, `valid_up_to`, `excerpt`)가 하나라도 다르면 같지 않다, `Debug`가 갈래와 값을 적는다.
 2. **낡은 글.** 27.18의 6(줄 길이의 글은 조립과 탐색이 보인다), 27.36의 `support` 행과 27.38의 12(std 팩은 S2-CX 뒤 저장소의 `packs/std/`에 있다), 시험 주석 둘(`tests/registry/rebuild.rs`, `tests/support/mod.rs`의 `product_place`).
 3. 원문 뷰가 `DutProfileNotLoaded(Procedures(_))`를 사슬의 오류와 다른 글로 보인다(`hbs_view_source.md` 9.15).
+
+## 단계 전체 검토의 수정 (꾸러미 S2-RF-G)
+
+### 27.42 임시 파일의 이름, 유니코드가 아닌 경로의 import
+
+2단계 단계 전체 검토(S2-R)의 G 차선 결함 가운데 이 크레이트의 둘을 고쳤다(주도 세션의 판정: S2-R 결정). 계약 변경은 `LayerReason`의 갈래 하나(`PathNotUnicode`, 27.29의 블록)다. 다른 표면, fixture, 매니페스트, lock은 그대로다.
+
+1. **임시 파일의 이름**(검토의 arch-6). 문서 저장(3.7절 4번의 2), 설정 쓰기(27.20), UI 상태 쓰기(27.8의 5)는 임시 파일의 이름 `.hbs-save-<프로세스 번호>-<n>.tmp`(ER-7)의 `n`을 한 곳에서 받는다(`temporary.rs`, 앱 하나에 하나인 gpui global). `n`은 앱의 첫 쓰기에 1이고 세 쓰기를 통틀어 하나씩 오른다. 그래서 한 실행의 두 쓰기는 어느 서비스의 것이든 같은 이름을 만들지 않고, 실패한 쓰기가 남긴 임시 파일의 이름은 같은 실행의 뒤 쓰기의 이름이 아니다. 전에는 서비스마다 1부터 셌다. 설정 파일을 문서로 열어 저장하면(`설정: 설정 파일 열기`) 두 서비스가 한 폴더에 쓰므로, 한쪽이 다른 쪽의 이름을 배타적으로 만들려다 실패할 수 있었다(서비스마다 이름이 다르다는 주석은 사실이 아니었다). 시험: `temporary`(첫 이름을 남은 파일이 잡은 폴더에서 문서 저장은 그 이름에서 실패하고, 같은 폴더의 설정 쓰기와 UI 상태 쓰기는 쓰며, 그 밖의 파일이 남지 않는다).
+2. **경로가 유니코드가 아닌 문서의 import**(검토의 honesty-2, 27.40의 물은 것 6). 경로가 유니코드가 아니고 파일 수준의 `import` 줄이 있는 `.hbt` 문서는 import를 읽을 수 없다(`close_imports`의 읽기 함수가 파일을 글로 이름 짓는다, 27.39의 읽기 11). 그 문서의 레지스트리 층과 벤치 층은 돌지 않고 둘 다 `Unavailable(LayerReason::PathNotUnicode)`다. 두 층의 발견, 문서 옆에서 읽은 파일(`inputs`), 계획이 없다. 팩의 표시(`pack_notes`)는 이 문서의 줄로 정해지므로 그대로다(27.40의 읽기 12). 전에는 import 없이 결합해 층을 `Done`이라 하면서 있는 파일의 `import` 줄에 `import-missing`을 냈다(지어낸 발견, AGENTS 2절의 1). `import` 줄이 없는 문서는 경로와 상관없이 그대로 결합한다: 옆에서 읽을 것이 없다. 원문 뷰의 글은 `들여올 파일을 읽지 못함: 경로가 유니코드가 아님`이다(`hbs_view_source.md` 9.9, 9.16) [출발점]. 완성은 27.39의 읽기 11 그대로 그 문서 자신의 그룹만 내놓는다: `CompletionList`에는 이유의 자리가 없고, 띠가 이유를 보인다. 시험: `derived`의 `unicode`(짝 없는 서로게이트가 든 폴더의 예제 `tests/boot.hbt`와 그것이 들여오는 `commands/power.hbt`, 같은 두 파일의 유니코드 폴더, `import` 줄이 없는 `power.hbt`).
+3. **벤치 파일의 이름**(검토의 e2e-5): 27.40의 읽기 6에 2단계의 한계를 적었다. 동작은 그대로다.

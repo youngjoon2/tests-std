@@ -41,11 +41,25 @@ use crate::beside::Reader;
 use crate::registry::{FileFindings, RegistryReady};
 use crate::text_layer::Decoder;
 
+/// Whether the imports of the document at `path` cannot be read: its path is not Unicode and
+/// `script` has an `import` line (the lines `close_imports` follows, at file level). The reader
+/// of `close_imports` names files by text, so such a path cannot be the importing file; a
+/// document without an `import` line reads nothing beside it and binds as it is
+/// (`hbs_workspace.md` 27.42 item 2).
+pub(crate) fn imports_unreadable(path: &Path, script: &Script) -> bool {
+    path.to_str().is_none()
+        && script
+            .nodes
+            .iter()
+            .any(|node| matches!(node.kind, NodeKind::Import(_)))
+}
+
 /// The closure of the imports of the document at `path` (27.32 item 1, 27.33 item 3): each
 /// import read by `reader` from the saved bytes (`hbs_files::read_import`, OD-34 (a)). A path
 /// that is not Unicode cannot be the importing file of `close_imports` (its reader names files
 /// by text): such a document's imports are not read (`None`), and its own groups are the only
-/// file groups.
+/// file groups. The layers of such a document with an `import` line do not run
+/// ([`imports_unreadable`]); the completion offers its own groups.
 pub(crate) fn closure<'a>(
     path: &'a Path,
     document: &'a TextDocument,
@@ -337,6 +351,12 @@ pub(crate) struct ScriptLayers {
 /// findings are the diagnostics that binding has and the one without a profile has not. A
 /// listed profile that cannot be found or used makes the bench layer `ProfileNotLoaded` and no
 /// finding of the user's test.
+///
+/// A document whose imports cannot be read ([`imports_unreadable`]) is bound by neither layer:
+/// both are `PathNotUnicode`, with no finding, nothing read and no plan. Binding it without its
+/// imports would make findings that are not facts (an `import-missing` for a file that is
+/// there, every call of a group it imports unresolved; AGENTS 2.1). Its pack notes are those
+/// of its own lines.
 pub(crate) fn script_layers(
     path: &Path,
     document: &TextDocument,
@@ -346,6 +366,17 @@ pub(crate) fn script_layers(
     reader: &mut Reader<'_>,
 ) -> ScriptLayers {
     let registry: &Registry = &ready.snapshot().registry;
+    if imports_unreadable(path, script) {
+        let not_read = || LayerState::Unavailable(LayerReason::PathNotUnicode);
+        return ScriptLayers {
+            registry: not_read(),
+            bench: not_read(),
+            findings: Vec::new(),
+            inputs: Vec::new(),
+            pack_notes: pack_notes(script, registry),
+            plan: None,
+        };
+    }
     let digest = hbs_files::digest(document.as_bytes());
     let closure = closure(path, document, script, &digest, reader);
     let closed = files_of(closure.as_ref(), document, script, &digest);

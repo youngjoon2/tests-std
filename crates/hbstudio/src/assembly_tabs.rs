@@ -16,8 +16,9 @@ use hbs_workspace::{
 use super::{Assembly, name_of};
 use crate::notices::NoticeLevel;
 use crate::text::{
-    CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, changed_on_disk_prompt, create_failed_text,
-    open_failed_text, reload_failed_text, reload_refused_text, save_error_text, tab_refused_text,
+    CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, changed_on_disk_prompt,
+    closed_save_failed_text, create_failed_text, open_failed_text, reload_failed_text,
+    reload_refused_text, save_error_text, tab_refused_text,
 };
 
 /// One document's tab: the shell's id, the view it holds, and the subscription to the view's
@@ -333,7 +334,9 @@ impl Assembly {
 
     /// `SaveFailed` (49.5 items 3 and 4): first the failed save for the shell; the cause stays
     /// in the snapshot for the document item. Only then, for a file changed on disk whose tab
-    /// is open, the question.
+    /// is open, the question. A document whose tab was closed while it was written has no item
+    /// to show the cause and no tab to ask in: its failure is a notice with its path, and then
+    /// it closes (49.5 item 7; package S2-RF-G).
     fn save_failed(&mut self, id: DocumentId, error: &SaveError, cx: &mut Context<Self>) {
         let tab = self.tab_of(id);
         if let Some(tab) = &tab {
@@ -342,6 +345,13 @@ impl Assembly {
         self.mark_dirty(id, cx);
         self.then_close.remove(&id);
         if self.close_after_save.remove(&id) {
+            // `Closed` is the last event of a document, so it is still open here and its path is
+            // known; were it not, the cause is shown without one.
+            let text = match self.models.documents.read(cx).snapshot(id) {
+                Some(snapshot) => closed_save_failed_text(&snapshot.path, error),
+                None => save_error_text(error),
+            };
+            self.notice(NoticeLevel::Error, text, cx);
             self.close_document(id, cx);
             return;
         }

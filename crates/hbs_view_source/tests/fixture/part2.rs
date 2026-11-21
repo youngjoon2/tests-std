@@ -221,6 +221,10 @@ fn texts() -> Vec<(&'static str, String)> {
                 unreadable(),
             ))),
         ),
+        (
+            "LayerReason::PathNotUnicode",
+            reason(LayerReason::PathNotUnicode),
+        ),
         ("OUTLINE_TITLE", OUTLINE_TITLE.to_owned()),
         ("OUTLINE_EMPTY", OUTLINE_EMPTY.to_owned()),
         ("OUTLINE_NO_DOCUMENT", OUTLINE_NO_DOCUMENT.to_owned()),

@@ -130,6 +130,45 @@ fn a_refused_typed_request_is_silent(cx: &mut TestAppContext) {
     harness.finish();
 }
 
+/// Catches a list that comes after focus left the editor shown as a menu there (the
+/// stage-wide review's ui-2, package S2-RF-G; S2-CG decisions 17 (c), 9.5 item 2): a character
+/// typed while the editor has focus asks, focus moves to the outline before the list comes, and
+/// no menu comes; an explicit request, asked whatever has focus, gets none either when its list
+/// comes after focus left. Back in the editor, the next character is answered.
+#[gpui::test]
+fn a_list_that_comes_after_the_focus_left_gets_no_menu(cx: &mut TestAppContext) {
+    let mut harness = ScenarioHarness::new(cx, "vs-p2-complete-late");
+    let id = open_complete(&mut harness);
+    // Asked while focused; the list is made on the background executor and has not come.
+    harness.ui.press("m");
+    harness.focus_outline();
+    harness.ui.draw();
+    assert_eq!(
+        harness.snapshot(id).text.as_str(),
+        format!("{COMPLETE_INITIAL}m")
+    );
+    assert_eq!(menu(&mut harness), None);
+    // The explicit request, asked from the editor, answered after focus left.
+    harness.focus_view();
+    let view = harness.view();
+    let answer = harness.ui.cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.perform(EditorAction::ShowCompletions, window, cx)
+        })
+    });
+    assert_eq!(answer, Ok(()));
+    harness.focus_outline();
+    harness.ui.draw();
+    assert_eq!(menu(&mut harness), None);
+    assert_eq!(harness.notices(), Vec::new());
+    // The dropped lists do not come back with focus; a new request is answered.
+    harness.focus_view();
+    assert_eq!(menu(&mut harness), None);
+    harness.ui.type_text("a");
+    assert_eq!(menu_labels(&mut harness), vec!["main".to_owned()]);
+    harness.finish();
+}
+
 /// Catches a menu on an editor without focus (S2-CG decisions 17 (c)): a composition the
 /// focus move commits asks for completions, and the view does not answer; typed while
 /// focused, the next character is answered.

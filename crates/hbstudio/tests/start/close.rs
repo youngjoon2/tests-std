@@ -186,6 +186,51 @@ fn a_tab_closes_after_its_save_and_a_tab_closed_while_writing_closes_its_documen
     scratch.finish();
 }
 
+/// Catches a save that fails after its tab was closed with `저장 안 함` while it ran and is
+/// shown nowhere (no tab, no document item: the review's ui-4), a notice without the file or
+/// the cause, and a document left open after it (package S2-RF-G, 49.5 item 7).
+#[gpui::test]
+fn a_save_that_fails_after_its_tab_closed_is_a_notice_with_the_file_and_its_cause(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchApp::new("hbstudio-start-close-tab-failed");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    let boot = scratch.project_path("tests/boot.hbt");
+    open(&mut h, &boot);
+    let mut main = h.main_window();
+    main.draw();
+    main.keys("y");
+    // The folder goes away: the save cannot make its temporary file there.
+    std::fs::remove_dir_all(scratch.project_path("tests")).unwrap();
+    press(&mut h, "ctrl-s");
+    main.draw_now();
+    press(&mut h, "ctrl-w");
+    main.draw_now();
+    press(&mut h, "left");
+    main.draw_now();
+    press(&mut h, "enter");
+    assert!(titles(&h).is_empty());
+    assert!(document_at(&h, &boot).is_some());
+    assert!(notices(&h).is_empty());
+    h.settle();
+    assert_eq!(document_at(&h, &boot), None);
+    let failed: Vec<(NoticeLevel, String)> = notices(&h)
+        .into_iter()
+        .filter(|(_, text)| text.starts_with("저장하지 못함"))
+        .collect();
+    let [(level, text)] = failed.as_slice() else {
+        panic!("not one notice of the failed save: {failed:?}");
+    };
+    assert_eq!(*level, NoticeLevel::Error);
+    let head = format!("저장하지 못함: {}: 임시 파일을 쓰지 못함: ", boot.display());
+    assert!(text.starts_with(&head), "{text}");
+    assert!(text.len() > head.len(), "the system's cause: {text}");
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
 /// Catches `모두 저장` with a file changed on disk that closes the window, asks before the
 /// pending close ended, or loses the edit, whichever answer the question gets.
 #[gpui::test]

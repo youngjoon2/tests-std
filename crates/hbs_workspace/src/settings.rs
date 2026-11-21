@@ -26,6 +26,7 @@ use hbs_schema::{TreeKind, TreeValue};
 use hbs_text::ByteRange;
 
 use crate::disk::{self, io_failure};
+use crate::temporary::temporary_beside;
 use crate::{AppFolders, FolderError, IoFailure, Leftover, SaveStep};
 
 /// The name of the settings file in the roaming folder (OD-16).
@@ -383,8 +384,6 @@ pub struct Settings {
     asked: [u64; 8],
     /// The token of the next question.
     next_token: u64,
-    /// The number in the name of the next temporary file a write makes.
-    next_write: u64,
     /// The failed write of each key whose `stored` is `No(WriteRefusal::Io(..))` (ER-4).
     write_failures: [Option<SettingsWriteFailure>; 8],
 }
@@ -462,7 +461,6 @@ impl Settings {
             running: false,
             asked: [0; 8],
             next_token: 1,
-            next_write: 1,
             write_failures: SETTING_KEYS.map(|_| None),
         };
         settings.reload(cx);
@@ -712,13 +710,9 @@ impl Settings {
             return;
         };
         let target = target.clone();
-        // The name of a document save's temporary file, with this service's own number.
-        let temporary = target.with_file_name(format!(
-            ".hbs-save-{}-{}.tmp",
-            std::process::id(),
-            self.next_write
-        ));
-        self.next_write += 1;
+        // The name of a document save's temporary file, numbered with the other writers of this
+        // crate (`temporary.rs`).
+        let temporary = temporary_beside(&target, cx);
         let job = WriteJob {
             target,
             temporary,

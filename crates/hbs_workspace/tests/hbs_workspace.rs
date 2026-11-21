@@ -19,6 +19,8 @@
 //!   (`hbs_workspace.md` 27.36); until then each holds the one test that sees its stage stub.
 //! - `derived`: part 3 of contract 27, the behaviour package S2-G11 writes (27.36); empty until
 //!   then.
+//! - `temporary`: the one sequence of temporary file names of the three writers (package
+//!   S2-RF-G, `hbs_workspace.md` 27.42 item 1).
 //!
 //! A wave package writes only the part modules of its contract.
 
@@ -57,5 +59,7 @@ mod settings_write;
 mod support;
 #[cfg(feature = "fixtures")]
 mod surface;
+#[cfg(feature = "fixtures")]
+mod temporary;
 #[cfg(feature = "fixtures")]
 mod ui_state;

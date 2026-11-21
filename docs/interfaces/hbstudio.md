@@ -167,6 +167,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
    - `취소`(`CHANGED_ON_DISK_CANCEL`, 처음 포커스와 `escape`): 아무것도 하지 않는다. 문서는 `저장 안 됨`으로 남는다.
 5. 걸린 닫기는 3에서 이미 끝났으므로 어느 답도 창을 닫지 않는다. `다시 읽기` 뒤에도 문서는 이력과 함께 열려 있어 물음의 글이 한 약속(닫기 전까지 되돌리기로 되찾음)이 선다. 다른 층이 떠 있어 물음이 `OverlayOpen`이면 알림 `save_error_text`가 남고 다음 저장에서 다시 묻는다 [출발점].
 6. 설정 파일을 문서로 열어 저장하면(`Saved`의 경로가 `settings.toml`) `Settings::reload`를 부른다(OD-38). 견줌은 문서 서비스가 정한 경로로 한다: 조립은 `설정: 설정 파일 열기`로 연 문서의 id를 기억하고 그 id의 `Saved`를 본다.
+7. **쓰는 중에 닫힌 탭의 실패한 저장**(꾸러미 S2-RF-G, 49.30의 2). 저장이 도는 동안 탭을 닫으면 그 문서는 저장이 끝난 뒤 닫힌다(49.19의 읽기 8). 그 저장이 `SaveFailed`이면 원인을 보일 탭도 문서 항목도 없으므로, 문서를 닫기 전에 알림 `closed_save_failed_text(경로, error)`(`Error`)를 낸다. 물음(4)은 열지 않는다: 물을 탭이 없다.
 
 ## 49.6 닫기, 창 닫기, 끝내는 차례 (계획 7.4의 5, 6)
 
@@ -197,7 +198,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 
 ## 49.8 알림 기록 (계획 7.4의 7, G-9, OD-44)
 
-알림은 상태가 아니지만 보여야 하는 것이다: 셸의 알림(`ShellNotice`), 원문 뷰의 알림, 탐색의 사건, 열기·다시 읽기·새 문서의 실패, UI 상태의 결과, 메뉴가 돌리지 못한 명령, 시작의 문제(`ux.md` 1, 2.3의 "notice"). 모두 `NoticeLog` 하나에 든다. 수준은 내는 쪽의 뜻으로 조립이 정한다: 실패는 `Error`, 사용자가 고칠 수 있는 거절(칸이 받지 않은 입력, 지금 쓸 수 없는 명령)은 `Warning`.
+알림은 상태가 아니지만 보여야 하는 것이다: 셸의 알림(`ShellNotice`), 원문 뷰의 알림, 탐색의 사건, 설정 창의 칸의 사건(`FieldRejected`, `RenderFailed`, 꾸러미 S2-RF-G), 열기·다시 읽기·새 문서의 실패, 탭이 닫힌 뒤 실패한 저장(49.5의 7), UI 상태의 결과, 메뉴가 돌리지 못한 명령, 시작의 문제(`ux.md` 1, 2.3의 "notice"). 모두 `NoticeLog` 하나에 든다. 수준은 내는 쪽의 뜻으로 조립이 정한다: 실패는 `Error`, 사용자가 고칠 수 있는 거절(칸이 받지 않은 입력, 지금 쓸 수 없는 명령)은 `Warning`.
 
 1. 기록은 오래된 것부터 `NOTICES_MAX`개까지 알림과 그것을 보았는지를 쥔다.
 2. 항목은 아직 보지 않은 가장 새 알림을 보인다(`shown`). 보지 않은 것이 더 있으면 ` 외 {n}건`, 기록이 버린 것이 있으면 ` · 버린 알림 {d}건`이 붙는다. 툴팁은 그 알림의 전체 글이다.
@@ -254,7 +255,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 
 ## 49.13 둘째 창과 안전 키 (계획 7.4의 15, OD-17)
 
-설정 화면은 둘째 창이다(OD-17 (a). 확인할 것 3이 그렇다고 답했다, 49.18). 조립이 연다: 그 창의 `UiAppearance`로 `SettingsView`를 짓고 뷰의 handle에 포커스를 준다. `SettingsViewEvent::CloseRequested`에 그 창을 닫고, `OpenFileRequested`에 `설정: 설정 파일 열기`와 같은 일을 한다(`hbs_view_settings.md` 49.10).
+설정 화면은 둘째 창이다(OD-17 (a). 확인할 것 3이 그렇다고 답했다, 49.18). 조립이 연다: 그 창의 `UiAppearance`로 `SettingsView`를 짓고 뷰의 handle에 포커스를 준다. `SettingsViewEvent::CloseRequested`에 그 창을 닫고, `OpenFileRequested`에 `설정: 설정 파일 열기`와 같은 일을 한다(`hbs_view_settings.md` 49.10). `FieldRejected(글)`은 `Warning`, `RenderFailed(글)`은 `Error` 알림이고 글은 뷰가 준 그대로다(`hbs_view_settings.md` 49.16, 꾸러미 S2-RF-G).
 
 설정 창의 글 칸은 주 창의 뿌리 바인딩이 닿지 않는 곳이다. 2단계에는 `ux.md` 2.2의 키가 없다. **4단계의 계약은 "안전 상태로" 키가 모든 창과 시스템 대화상자에서 동작하게 하거나 설정의 자리를 바꿔야 한다.** 시스템 경로 창(49.11)도 같은 기록이다(`ux.md` 2.1.1 "새 문서와 경로 창").
 
@@ -300,6 +301,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 | `create_refused_text(p, e)` | `만들지 못함: {p}: 절대 경로가 아님` |
 | `save_cause_text` | `UnknownDocument` → `열려 있지 않은 문서`, `InProgress` → `저장이 이미 도는 중`, `ChangedOnDisk` → `디스크의 파일이 바뀜`, `Io { step, failure, leftover }` → 걸음(`Compare` → `파일을 견주지 못함`, `WriteTemporary` → `임시 파일을 쓰지 못함`, `Replace` → `파일을 바꾸지 못함`)`: {io_text}`, 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {io_text}`(`ux.md` 1, 4.7) |
 | `save_error_text` | `저장하지 못함: {save_cause_text}` |
+| `closed_save_failed_text(p, e)` | `저장하지 못함: {p}: {save_cause_text(e)}`. 쓰는 중에 닫힌 탭의 실패한 저장의 알림이다(49.5의 7, 꾸러미 S2-RF-G). 문서 항목이 보일 수 없으므로 `열지 못함: {p}: {원인}`의 꼴로 파일을 든다 [출발점] |
 | `folder_refused_text(p, e)` | `폴더를 열지 못함: {p}: {원인}`. `NotAbsolute` → `절대 경로가 아님`, `NoFolder` → `연 폴더 없음` |
 | `folder_failed_text(p, f)` | `폴더를 열지 못함: {p}: {io_text(f)}`(뿌리를 나열하지 못함) |
 | `app_folders_text` | `Unavailable` → `앱 폴더를 알 수 없음: 시스템 오류 {code}`, `NoCall` → `앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G7) |
@@ -400,7 +402,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 | `main.rs` | 표지: 0이 아닌 코드로 곧바로 끝났다 | 49.3의 5 |
 
 - S2-G7이 고친 것은 `src/*.rs`, `tests/start/**`, `tests/finder/**`, 그리고 지시가 범위에 더한 이 문서와 `ux.md`다(결정 17절: 없앤 골격과 정한 읽기를 이 문서에 적는다). `src/fixtures/**`, `tests/hbstudio.rs`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`는 고치지 않았다.
-- S2-G7이 시험하지 않은 것: 잘린 훑기의 파일 찾기(`incomplete`의 줄. 훑기의 상한이 `ScanLimits::PRODUCT`의 50 000개라 시험이 그만큼 쓰지 않는다. 줄의 꼴은 셸의 시험이 본다), 테마 모드가 창에 드는 것(시험 플랫폼에서 키트의 모양 엔티티를 공개 표면으로 읽을 길이 없다. 글꼴 크기는 본다), 제목 표시줄의 글(셸의 기록에 없다), 실행 파일(빌드만 한다). 셋째까지는 소유자 화면 확인표에 오른다.
+- S2-G7이 시험하지 않은 것: 잘린 훑기의 파일 찾기(`incomplete`의 줄. 훑기의 상한이 `ScanLimits::PRODUCT`의 50 000개라 시험이 그만큼 쓰지 않는다. 줄의 꼴은 셸의 시험이 본다), 테마 모드가 창에 드는 것(시험 플랫폼에서 키트의 모양 엔티티를 공개 표면으로 읽을 길이 없다. 글꼴 크기는 본다. S2-RF-G가 그린 테마의 기록과 시험을 더했다, 49.30의 4), 제목 표시줄의 글(셸의 기록에 없다), 실행 파일(빌드만 한다). 셋째까지는 소유자 화면 확인표에 오른다.
 - S2-G7은 세 뷰의 본문(S2-G2, S2-G5, S2-G6)과 셸의 본문(S2-G4)과 작업공간 1b(S2-G3b) 뒤에 시작한다(계획 3.2). S2-G10은 행 c2(S2-CGc2)와 S2-G9 뒤다. S2-G7 → S2-G10의 쌍에서 S2-G7의 시험은 `COMMANDS`와 패널 `탐색`이 등록된 전부라고 보지 않고, `Test` 대상에 대해 "문서가 열린다" 밖을 보지 않는다(계획 G-16, 10.2).
 
 ## 49.18 확인할 것 1과 3 (계획 9절의 탐침)
@@ -456,7 +458,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 5. **둘째 원인**(ER-4)은 49.14의 꼴로 같은 알림에 든다: 앱 폴더의 폴더와 시스템의 글(결정 25절의 3), UI 상태 저장소의 `kept_aside_failure`와 `write_failure`(`hbs_workspace.md` 27.23의 호출자의 의무). `app_folders_text`, `ui_state_load_text`, `ui_state_save_failed_text`의 글은 그대로다(그 표 시험이 `surface`에 있다). 앱 폴더의 둘째 원인을 공개 글 함수로 두지 않았다(결정 25절의 3).
 6. **화면이 없는 배치.** `PreparedLayout::for_app`이 `NoUsableDisplay`이면 창을 열 수 없다: `WindowFailed(StartError::Window(셸의 글))`이고 앱이 끝난다(49.3의 4와 같은 길).
 7. **상태 항목.** 줄마다 키트의 `StatusLabel`(아이콘, 색조, 글)이고 줄의 폭은 키트의 툴팁 최대 폭에서 잘린다. 줄 위의 툴팁은 키트의 `Tooltip`으로 그 줄의 전체 글이다 [출발점]. 항목은 줄이 있을 때 누르기와, 포커스가 있을 때 `enter`와 `space`(키트 단추의 키)로 활성이 된다. 문서 항목의 활성은 아무것도 하지 않는다(계약이 정하지 않았다). 시험은 항목의 `debug_selector`(`hbstudio-status-document`, `-settings`, `-message`)로 자리를 찾아 누른다.
-8. **쓰는 중에 닫힌 탭.** `Documents::close`는 저장이 도는 문서를 거절한다(`CloseError::Saving`). 조립은 탭을 먼저 지우고, 그 저장이 끝나면(`Saved`든 `SaveFailed`든) 문서를 닫는다. 그사이 같은 문서를 다시 열면 닫지 않는다.
+8. **쓰는 중에 닫힌 탭.** `Documents::close`는 저장이 도는 문서를 거절한다(`CloseError::Saving`). 조립은 탭을 먼저 지우고, 그 저장이 끝나면(`Saved`든 `SaveFailed`든) 문서를 닫는다. 그사이 같은 문서를 다시 열면 닫지 않는다. `SaveFailed`이면 닫기 전에 그 실패가 알림이다(49.5의 7, 꾸러미 S2-RF-G).
 9. **창보다 먼저 열린 문서**(`open_document`가 UI 상태의 답 전에 불림)는 창이 열린 뒤 탭이 된다.
 10. **세션의 문서는 하나씩** 연다: 앞 문서의 답(`Opened`나 `OpenFailed`) 뒤에 다음을 연다. 배경의 읽기가 끝나는 차례와 상관없이 탭이 세션의 차례이도록 하려는 것이다. 활성 문서는 세션이 저장한 경로로 그 세션의 문서 가운데에서 찾는다(조립이 서로 다른 철자를 견주는 일은 없다).
 11. **`layout_rejected`.** 이번 시작에서 셸이 거절한 글이 있으면 그 글이고, 없으면 불러온 파일의 `layout_rejected`를 그대로 다시 쓴다. 두 시작이 잇달아 거절하면 앞 글은 뒤 글로 바뀐다(칸이 하나다).
@@ -465,7 +467,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 14. **새 문서의 경로 창**은 연 폴더에서 열린다. 폴더가 없으면 빈 경로를 주어 시스템이 처음 자리를 고른다.
 15. **설정 창의 창 옵션**은 gpui의 기본이다(자리, 크기, 제목 없음) [출발점]. 계약이 정하지 않았다. 열지 못하면 알림 `창을 열지 못함: {gpui의 글}`이다.
 16. **`설정 파일 열기`의 두 길.** 명령은 쓸 수 있을 때만 돈다(49.11의 표). 설정 창의 단추(`OpenFileRequested`)는 쓸 수 없는 파일의 배너에만 있으므로 폴더를 알면 곧바로 연다. 폴더를 모르면 알림 `설정: 설정 파일 열기: 쓸 수 없음(설정 폴더를 알 수 없음)`이다.
-17. **알림의 수준**(49.8): 원문 뷰의 `Rejected`, 탐색의 `FilterRejected`, 셸의 `QueryRejected`, 메뉴의 `Unavailable`, 새로 고침과 창 닫기와 파일 찾기의 거절은 `Warning`이고 그 밖은 `Error`다.
+17. **알림의 수준**(49.8): 원문 뷰의 `Rejected`, 탐색의 `FilterRejected`, 셸의 `QueryRejected`, 설정 창의 `FieldRejected`(꾸러미 S2-RF-G), 메뉴의 `Unavailable`, 새로 고침과 창 닫기와 파일 찾기의 거절은 `Warning`이고 그 밖은 `Error`다.
 18. **실행 파일의 글**은 표준 오류에 쓴다(49.3의 5).
 
 ## 계약 49 행 c2 추가: 조립 2부의 표면
@@ -504,7 +506,7 @@ impl Models {
 | `COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC` (`hbstudio.editor.previous_diagnostic`) | `편집기: 이전 진단` | `perform(EditorAction::PreviousDiagnostic)` | 같다 |
 
 - 제목은 `ux.md` 4.8의 "팔레트의 명령"이다. 키(`ctrl-space`, `ctrl-.`, `f8`, `shift-f8`)는 키트의 `LANGUAGE_KEYMAP`이고(`hbs_ui.md` 28.6) 조립은 키를 묶지 않는다.
-- 편집기 명령은 1부의 것과 같이 `CommandContext::active_tab`으로 탭의 지도에서 뷰를 찾는다(49.11). 뷰의 `Err`(`ShowQuickFixes`의 `Editor(NoFixUnderCaret)` 같은 것)는 알림이다. 명령이 돈 뒤 포커스는 셸이 돌려준 곳이다. 뷰는 명시적 완성 요청에 포커스와 상관없이 답한다(`hbs_view_source.md` 9.5의 1).
+- 편집기 명령은 1부의 것과 같이 `CommandContext::active_tab`으로 탭의 지도에서 뷰를 찾는다(49.11). 뷰의 `Err`(`ShowQuickFixes`의 `Editor(NoFixUnderCaret)` 같은 것)는 알림이다. 명령이 돈 뒤 포커스는 셸이 돌려준 곳이다. 뷰는 명시적 완성 요청을 포커스와 상관없이 묻고, 그 목록은 답이 올 때 편집기에 포커스가 있을 때만 메뉴가 된다(`hbs_view_source.md` 9.5의 1과 2, S2-RF-G가 고쳤다. 49.30의 5).
 - 분석 서비스가 없는 조립(49.20의 3)에서도 등록한다: `편집기: 완성 보이기`는 뷰의 알림 `완성: 쓸 수 없음(분석이 이어지지 않음)`이 된다. 명령을 빼지 않는다(`ux.md` 2.1.2).
 
 ### 49.22 개요 패널 (계획 7.4의 1, OD-7)
@@ -652,3 +654,15 @@ impl Models {
 1. 읽기 1의 접근자 `outline()`을 계약의 표면으로 받아들일지.
 2. 1부의 편집기 명령(`편집기: 찾기`, `편집기: 바꾸기`)의 위젯 거절도 `Warning`으로 맞출지(S2-G7의 읽기 17을 고치는 일이라 이 꾸러미는 하지 않았다).
 3. [출발점]: 패널 id `hbstudio.panel.outline`, 2부 알림과 2부 명령 거절의 수준을 `ux.md`에 적을지(49.28의 묻는 것 1과 같다).
+
+## 단계 전체 검토의 수정 (꾸러미 S2-RF-G)
+
+### 49.30 설정 창의 키트 사건, 탭이 닫힌 뒤 실패한 저장
+
+2단계 단계 전체 검토(S2-R)의 G 차선 결함 가운데 조립에 닿는 것을 고쳤다(주도 세션의 판정: S2-R 결정). 계약 변경은 문구 함수 하나(`closed_save_failed_text`)와 받는 사건 둘(`hbs_view_settings.md` 49.16의 `SettingsViewEvent`의 새 갈래)이다. 다른 표면, fixture, 시험 틀은 그대로다.
+
+1. **설정 창의 키트 사건**(검토의 honesty-3, 계약의 문제 12). 설정 창의 칸이 받지 않은 편집(`FieldRejected`)은 `Warning`, 그리지 못한 글(`RenderFailed`)은 `Error` 알림이다. 글은 뷰가 준 `{칸의 이름}: {키트의 글}` 그대로다. 탐색의 `FilterRejected`·`RenderFailed`, 셸의 `QueryRejected`·`RenderFailed`와 같은 수준이다(49.19의 17). 시험: `tests/start/settings.rs`의 `a_refused_edit_and_a_failed_paint_in_the_settings_window_are_notices`(설정 창의 검색 칸에 줄바꿈이 든 경로를 붙여 넣으면 `Warning` 알림 `설정 찾기: 줄바꿈은 넣을 수 없음`, 뷰의 `RenderFailed`는 `Error` 알림).
+2. **탭이 닫힌 뒤 실패한 저장**(검토의 ui-4, 계약의 문제 19). `ctrl-s` 뒤 곧 `ctrl-w`와 `저장 안 함`으로 탭을 닫으면 문서는 저장이 끝난 뒤 닫힌다(49.19의 읽기 8). 그 저장이 실패하면 전에는 알림이 없었고(탭이 없어 `report`를 건너뛰고, 원인이 실린 스냅샷도 문서와 함께 사라짐) 사용자는 자기 `ctrl-s`가 디스크에 닿지 않은 것을 알 길이 없었다(ER-4, ER-7). 이제 문서를 닫기 전에 알림 `closed_save_failed_text`(`Error`)를 낸다: `저장하지 못함: {경로}: {원인}`, 원인은 `save_cause_text`(남은 임시 파일 포함). 끝내는 차례(49.6의 2.1~2.4, 읽기 12)는 바꾸지 않았다. 시험: `tests/start/close.rs`의 `a_save_that_fails_after_its_tab_closed_is_a_notice_with_the_file_and_its_cause`(폴더를 지워 저장이 임시 파일에서 실패), `tests/surface/text.rs`(문구 함수).
+3. **`ux.md`.** 두 알림의 출처와 글(`ux.md` 1의 메시지 항목과 "알림의 글" 표)을 적는 일은 이 꾸러미의 범위 밖이라 주도 세션에 넘긴다. 새 글 둘(`closed_save_failed_text`의 꼴, `{칸의 이름}: {키트의 글}`)은 [출발점]이고 소유자 화면 확인표 1차에 오른다.
+4. **테마 모드가 창에 닿는 것**(검토의 tests-1, 계약의 문제 16; 행 r2). 모양 설정 셋 가운데 테마 모드만 창에 닿는지 보는 시험이 없었다: `Look::of`에서 `light`와 `dark`의 대응을 맞바꾸거나, `settings_event`의 `set_mode`를 지우거나, 창을 만들 때 설정의 모드 대신 기본값을 주어도 모든 시험이 통과했다. 관찰할 수단은 셸과 설정 창의 기록에 render가 그린 테마를 싣는 가장 작은 계약 변경이다(`hbs_shell.md` 48.20의 4의 `ShellFrame::theme`, `hbs_view_settings.md` 49.17의 `SettingsFrame::theme`). 조립의 표면과 동작은 그대로다(모양 엔티티를 내보이지 않는다: 그것은 창이 그린 것이 아니라 조립이 쥔 것이다). 시험: `tests/start/settings.rs`의 `the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_default`(`theme_mode = "dark"`로 시작하면 주 창이 `Dark`, 그때 연 설정 창도 `Dark`, 설정 서비스로 `light`와 `dark`를 주면 두 창이 그 테마, 맞지 않는 값은 기본 `system`이 시험 플랫폼의 밝은 창에서 푼 `Light`). 변이 다섯(대응을 맞바꿈, `set_mode`를 지움, 주 창을 기본 모드로 만듦, 설정 창을 기본 모드로 만듦, 바뀜을 주 창에만 적용)이 각각 잡혔다. 49.17의 "테마 모드가 창에 드는 것"은 이제 시험이 보고, 실제 창의 색은 소유자 화면 확인표에 그대로 남는다.
+5. **명시적 완성 요청의 메뉴**(검토의 ui-2와 계약의 문제 18의 조립 쪽; 행 r2). 뷰는 답이 올 때 편집기에 포커스가 없으면 목록을 버린다(`hbs_view_source.md` 9.5의 2, 9.16의 2). 조립의 `편집기: 완성 보이기`는 그대로 활성 탭의 뷰에 `perform(ShowCompletions)`를 부른다: 편집기에서 연 팔레트는 닫힐 때 포커스를 편집기로 돌려주므로 메뉴가 서고(이은 시나리오의 `complete` 걸음이 본다), 다른 영역에서 연 팔레트는 포커스를 그 영역으로 돌려주므로 메뉴가 서지 않는다. 그때 알림은 없다(49.21). 명령이 편집기에 포커스를 줄지는 이 꾸러미가 정하지 않고 주도 세션에 묻는다.

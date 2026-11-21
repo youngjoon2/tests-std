@@ -33,7 +33,7 @@
 
 ## 49.2 표면
 
-값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `SettingKey`, `SettingFault`, `PathReason`, `PathUse`, `WriteRefusal`, `IoFailure`, `FolderError`, `Settings`는 `hbs_workspace`의 것이고 `Icon`, `UiAppearance`는 `hbs_ui`의 것이다.
+값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `SettingKey`, `SettingFault`, `PathReason`, `PathUse`, `WriteRefusal`, `IoFailure`, `FolderError`, `Settings`는 `hbs_workspace`의 것이고 `Icon`, `UiAppearance`, `Theme`은 `hbs_ui`의 것이다.
 
 ```rust
 // 범주와 항목(items.rs)
@@ -55,6 +55,7 @@ pub fn install_keymap(cx: &mut App);
 // 문구(text.rs). 상수 열여섯은 49.4의 표
 pub enum FieldRefusal { Invalid(SettingFault), FileNotUsable, Other(SharedString) }
 pub fn unavailable(reason: &str) -> String;                                        // 쓸 수 없음(reason)
+pub fn field_failure_text(field: &str, kit: &str) -> String;                        // S2-RF-G(49.16)
 pub fn fault_text(fault: &SettingFault) -> String;
 pub fn invalid_text(raw: &str, fault: &SettingFault) -> String;
 pub fn refused_text(refusal: &FieldRefusal) -> String;
@@ -67,7 +68,8 @@ pub fn invalid_banner_text(keys: &[SettingKey]) -> String;  pub fn unknown_row_t
 
 // 기록(frame.rs)
 pub struct SettingsFrame { pub categories: Vec<CategoryFrame>, pub query: SharedString, pub banners: Vec<BannerFrame>,
-    pub items: Vec<ItemFrame>, pub empty: Option<SharedString>, pub unknown: Option<UnknownListFrame> }   // + Default
+    pub items: Vec<ItemFrame>, pub empty: Option<SharedString>, pub unknown: Option<UnknownListFrame>,
+    pub theme: Option<Theme> }                                                     // + Default. theme: S2-RF-G(49.17)
 pub struct CategoryFrame { pub category: SettingsCategory, pub label: SharedString, pub chosen: bool }
 pub enum BannerKind { NotRead, FileNotUsable, ChangedOnDisk, InvalidValues }       // + Copy, Hash; const fn icon(self) -> Icon
 pub enum BannerButton { OpenFile, Reload }                                         // + Copy, Hash
@@ -86,7 +88,8 @@ pub struct UnknownRowFrame { pub index: usize, pub key: SharedString, pub raw: S
 
 // 뷰(view.rs)
 pub struct SettingsServices { pub settings: Entity<Settings> }                     // Clone
-pub enum SettingsViewEvent { CloseRequested, OpenFileRequested }                   // + Copy, Hash
+pub enum SettingsViewEvent { CloseRequested, OpenFileRequested,
+    FieldRejected(SharedString), RenderFailed(SharedString) }                      // + Hash. 뒤의 둘: S2-RF-G(49.16)
 pub struct SettingsView { /* 비공개 */ }                                            // Render + Focusable + EventEmitter<SettingsViewEvent>
 impl SettingsView {
     pub fn new(services: SettingsServices, appearance: Entity<UiAppearance>, window: &mut Window, cx: &mut Context<Self>) -> Self;
@@ -145,6 +148,7 @@ impl SettingsView {
 | 함수 | 글 |
 |---|---|
 | `unavailable(r)` | `쓸 수 없음({r})` (`ux.md` 3) |
+| `field_failure_text(field, kit)` | `{field}: {kit}`. `field`는 항목의 이름(`label`)이고 검색 칸은 `SETTINGS_SEARCH_PLACEHOLDER`다. `kit`은 키트의 글 그대로다(49.16, 꾸러미 S2-RF-G) |
 | `fault_text` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `NotAbsolutePath` → `절대 경로가 아님` |
 | `invalid_text(raw, f)` | `잘못된 값 {raw}: {fault_text(f)}`. `raw`는 파일에 쓴 그대로다(따옴표 포함, `hbs_workspace.md` 27.7의 7) |
 | `refused_text` | `받지 않는 값: {이유}`. 이유는 `fault_text`, `설정 파일 오류`, 또는 `이 버전이 모르는 값 {철자}`(FB-2) |
@@ -268,13 +272,14 @@ impl SettingsView {
 - 상태와 메시지의 글은 49.4의 것뿐이고, 상태 라벨에는 아이콘이 붙는다(`ux.md` 3).
 - 뷰는 설정 파일을 읽거나 쓰지 않고, 모양을 바꾸지 않고, 프로세스를 띄우지 않고, PATH를 찾지 않는다. 쓰기는 모두 `Settings::set`과 `reset`이다.
 - render 안에서 계산하지 않는다(PF-1). 100개를 넘을 수 있는 목록(모르는 키)은 가상화한다(PF-2).
-- 기록(`frame`)은 마지막 render가 그린 것이다. render가 기록하기 전에는 비었다(범주가 없다).
+- 기록(`frame`)은 마지막 render가 그린 것이다. render가 기록하기 전에는 비었다(범주가 없고 `theme`이 `None`이다).
 
 **호출자(조립)의 의무.**
 
 - `install_keymap(cx)`를 한 번, 셸의 `install_keymap` 뒤와 `hbs_ui::install_text_input_keymap` 앞에 부른다. 계획 7.4의 1은 둘만 적었다(49.14의 7).
 - 설정 창을 열 때 그 창의 `UiAppearance`로 뷰를 만들고 뷰의 handle로 포커스를 준다. 설정의 사건으로 모양을 그 창에도 적용한다(계획 7.4의 8).
 - `CloseRequested`에 창을 닫는다. `OpenFileRequested`에 설정 파일을 주 창에 문서로 열고 그 문서가 저장되면 `Settings::reload`를 부른다(OD-38). 주 창이 닫히면 설정 창도 닫는다(계획 7.4의 6).
+- `FieldRejected(글)`과 `RenderFailed(글)`을 그 글 그대로 알림으로 보인다(49.16): 키트가 받지 않은 편집과 키트가 그리지 못한 글이다. 뷰는 그것을 스스로 그리지 않는다.
 
 **가정하면 안 되는 것.**
 
@@ -371,4 +376,22 @@ impl SettingsView {
 13. **모르는 키의 기록.** `UnknownListFrame::rows`는 그 render에서 목록이 만든 줄 전부이고, 키트의 목록이 크기를 재려고 만드는 대표 줄도 든다. `constructed`는 그 수다.
 14. **범주와 조합.** 검색 칸이 조합 중이면 범주를 눌러도 키트가 칸을 비우기를 거절하므로 검색어가 남는다. 기록의 `query`가 그것을 보인다.
 15. **그리기** [출발점]: 왼쪽 열은 UI 글꼴의 14rem, 오른쪽 열은 세로로 굴린다, 모르는 키의 목록은 줄 여덟의 높이. 컨트롤과 단추가 꺼진 까닭은 컨트롤 줄 아래에 흐린 글로 까닭마다 한 번 보인다. 상태 라벨의 색조는 아이콘을 따른다(`Error` → 오류, `Warning` → 경고, 그 밖은 정보). 줄과 배너의 상태 라벨은 자리에서 잘리고 툴팁에 전체 글이 있다.
-16. **키트의 거절.** 글 칸이 낸 `Rejected`(키트가 받지 않은 편집. 칸은 그대로다)와 `RenderFailed`(키트가 칸에 스스로 그린다)는 뷰가 보이지 않는다. 이 뷰에는 알림 사건과 그 줄의 종류가 없다.
+16. **키트의 거절.** 글 칸이 낸 `Rejected`(키트가 받지 않은 편집. 칸은 그대로다)와 `RenderFailed`는 뷰가 보이지 않는다. 이 뷰에는 알림 사건과 그 줄의 종류가 없다. (단계 전체 검토가 이 읽기의 전제가 거짓임을 찾았다: 키트는 `RenderFailed`를 칸에 그리지 않는다(`hbs_ui.md` 274). 꾸러미 S2-RF-G가 두 사건을 알림 사건으로 넘기게 고쳤다: 49.16.)
+
+## 49.16 키트의 거절과 그리기 실패 (꾸러미 S2-RF-G)
+
+2단계 단계 전체 검토(S2-R)의 honesty-3과 계약의 문제 12를 고쳤다(주도 세션의 판정: S2-R 결정). 49.15의 16의 전제("`RenderFailed`는 키트가 칸에 스스로 그린다")는 거짓이었다: 키트는 같은 사건이 두 번 나가지 않게 막을 뿐 칸에 그리지 않는다(`hbs_ui.md` 274). 그래서 터미널에서 줄바꿈과 함께 복사한 경로를 경로 칸에 붙여 넣으면 키트가 거절해도 까닭이 어디에도 보이지 않았다. 계약 변경은 `SettingsViewEvent`의 갈래 둘과 문구 함수 하나다. `SettingsViewEvent`는 글을 실으므로 `Copy`가 아니다.
+
+1. **사건.** 검색 칸, 글 칸(글꼴 크기와 경로), 테마 모드의 콤보 상자(그 칸의 사건을 넘긴다)가 낸 키트의 `Rejected`는 `SettingsViewEvent::FieldRejected(글)`, `RenderFailed`는 `SettingsViewEvent::RenderFailed(글)`이다. 글은 `field_failure_text(칸의 이름, 키트의 글)`: `{칸의 이름}: {키트의 글}`. 칸의 이름은 항목의 이름(`SettingsItem::label`)이고 검색 칸은 자리 문구 `설정 찾기`다. 예: `Claude의 실행 파일 경로: 줄바꿈은 넣을 수 없음` [출발점]. 설정 창의 칸이 여럿이고 알림은 주 창의 메시지 항목에 보이므로 칸을 이름으로 든다.
+2. **뷰 자신의 호출이 받은 거절은 사건이 아니다.** 키트는 거절된 `set_value`의 `Err`를 돌려주면서 `Rejected`도 낸다(`hbs_ui.md` 277: 호출자는 사건이나 `Result` 가운데 하나로 처리한다). 스냅샷의 값을 칸이 받지 못하면(줄바꿈이 든 경로, 49.15의 6) 뷰는 `Result`로 그 까닭을 컨트롤에 보이므로(`쓸 수 없음({키트의 글})`), 그 호출이 낸 `Rejected`는 알림으로 넘기지 않는다. 뷰는 칸마다 그런 거절의 수를 세고, 사건이 올 때 하나씩 지운다. 그래서 새 스냅샷마다 같은 알림이 되풀이되지 않는다.
+3. **범주를 누를 때의 검색 칸.** 검색 칸이 조합 중이면 범주를 눌러도 키트가 칸을 비우기를 거절한다(49.15의 14). 그 거절은 사용자의 누르기의 결과이므로 알림이다: 검색어가 왜 남았는지 보인다.
+4. **조립.** `FieldRejected`는 `Warning`(사용자가 고칠 수 있는 거절), `RenderFailed`는 `Error`다(`hbstudio.md` 49.8, 49.19의 17, 49.30).
+5. **시험.** `tests/settings/kit.rs`: 세 종류의 칸에 줄바꿈이 든 글을 붙여 넣으면 칸의 이름과 키트의 글로 사건 하나이고 아무것도 보내지 않고 쓰지 않는다. 세 종류의 칸의 `RenderFailed`(키트의 칸에서 낸 사건)가 사건 하나다. 칸이 받지 못하는 값은 첫 스냅샷에도 다음 스냅샷에도 사건이 아니고, 그 뒤의 사용자의 거절은 사건이다. `tests/surface/text.rs`(문구 함수), `tests/surface/view.rs`(사건의 값). 변이 셋(거절을 버림, 뷰 자신의 거절을 세지 않음, 갈래를 바꿈)이 각각 잡혔다.
+6. **`ux.md`.** `ux.md` 1의 메시지 항목은 알림의 출처로 설정 창을 들지 않는다. 그 줄과 "알림의 글" 표에 이 알림을 더하는 일은 이 꾸러미의 범위 밖이라 주도 세션에 넘긴다.
+
+## 49.17 그린 테마의 기록 (꾸러미 S2-RF-G)
+
+2단계 단계 전체 검토(S2-R)의 tests-1과 계약의 문제 16의 설정 창 몫이다(주도 세션의 판정: S2-R 결정). 테마 모드가 창에 닿는지 볼 곳이 없어서, 조립이 설정 창을 만들 때 모드를 잘못 주거나 설정의 바뀜을 그 창에 적용하지 않아도 아무 시험도 실패하지 않았다. 계약 변경은 `SettingsFrame`의 필드 하나다.
+
+1. **`theme`.** render가 그린 테마: 창의 `UiAppearance`의 모드를 그 창의 모양(`WindowAppearance`)에 맞춰 푼 것(`UiStyle::theme`)이다. render가 기록하기 전에는 `None`이다(그리지 않은 것을 기본값으로 보이지 않는다). 셸의 `ShellFrame::theme`과 같은 값이다(`hbs_shell.md` 48.20의 4). 뷰는 여전히 모양을 바꾸지 않는다(49.10): 기록만 한다.
+2. **시험.** `tests/settings/writes.rs`의 `the_frame_records_the_theme_the_render_drew_with`: render 뒤의 기록이 모양의 테마이고, 창의 모양 엔티티에 모드를 `Dark`, `Light`, `Dark`로 줄 때마다 다음 render의 기록이 그 테마다. 고정된 테마를 기록하는 변이가 잡혔다. render 전의 `None`은 `tests/surface/view.rs`의 빈 기록(`SettingsFrame::default()`)이 본다. 조립의 시험은 `hbstudio.md` 49.30의 4다.

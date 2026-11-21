@@ -1,10 +1,11 @@
 //! Writing through the controls (49.5 "보내기", "거부"; `ux.md` 11 "바로 반영과 저장"): the
 //! write cases of contract 27 against a real `Settings` over scratch folders, `저장 중`, a
 //! write that fails and its second cause, the values the view or the workspace does not take,
-//! the ends of `-` and `+`, and the window's appearance left alone.
+//! the ends of `-` and `+`, the window's appearance left alone, and the theme the frame records.
 
 use super::*;
 use gpui::TestAppContext;
+use hbs_ui::theme::{Theme, ThemeMode};
 use hbs_view_settings::{FieldFrame, ItemLineKind, SettingsCategory};
 use hbs_workspace::fixtures::{SetChange, set_cases};
 use hbs_workspace::{SettingKey, SettingValue, ThemeModeSetting};
@@ -502,6 +503,29 @@ fn the_window_appearance_is_not_changed_by_the_view(cx: &mut TestAppContext) {
             before.metrics.content_font_size()
         )
     );
+    h.finish();
+}
+
+/// Catches a frame that does not record the theme its render drew with, or records another
+/// one (49.17, package S2-RF-G: the assembly's test of the theme mode reads it): after a render
+/// it is the appearance's theme, and each mode set on the window's appearance is the theme of
+/// the next render.
+#[gpui::test]
+fn the_frame_records_the_theme_the_render_drew_with(cx: &mut TestAppContext) {
+    let mut h = SettingsHarness::new(cx, None);
+    h.draw();
+    let drawn = h.style().theme;
+    assert_eq!(h.frame().theme, Some(drawn));
+    let appearance = h.appearance.clone();
+    for (mode, theme) in [
+        (ThemeMode::Dark, Theme::Dark),
+        (ThemeMode::Light, Theme::Light),
+        (ThemeMode::Dark, Theme::Dark),
+    ] {
+        h.cx.update(|_, cx| appearance.update(cx, |appearance, cx| appearance.set_mode(mode, cx)));
+        h.draw();
+        assert_eq!(h.frame().theme, Some(theme), "{mode:?}");
+    }
     h.finish();
 }
 

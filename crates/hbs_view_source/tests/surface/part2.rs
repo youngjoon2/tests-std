@@ -215,6 +215,11 @@ fn the_strip_words_are_the_contracts() {
         "이 파일 종류에는 없음"
     );
     assert_eq!(layer_reason_text(&LayerReason::NotToml), "TOML로 읽지 못함");
+    // Package S2-RF-G: a document whose path is not Unicode and that imports.
+    assert_eq!(
+        unavailable_text(CheckLayer::Registry, &LayerReason::PathNotUnicode),
+        "레지스트리: 쓸 수 없음(들여올 파일을 읽지 못함: 경로가 유니코드가 아님)"
+    );
     let names: Vec<&str> = CHECK_LAYERS.into_iter().map(layer_name).collect();
     assert_eq!(names, ["텍스트", "레지스트리", "DUT 프로필과 벤치"]);
     assert_eq!(count_text(Severity::Unresolved, 3), "풀리지 않음 3");

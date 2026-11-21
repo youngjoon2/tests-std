@@ -554,6 +554,107 @@ fn a_pending_list_says_searching_whatever_the_query_until_the_list_comes(cx: &mu
     assert_eq!(listed(&mut h, &again), [(0, false), (1, false), (2, false)]);
 }
 
+/// Starts a Hangul composition `text` at the caret of `picker`'s query field and draws.
+fn compose(h: &mut ShellHarness, picker: &Entity<Picker>, text: &str) {
+    let input = h.cx.update(|_, cx| picker.read(cx).input());
+    h.cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            input.replace_and_mark_text_in_range(None, text, Some(1..1), window, cx)
+        })
+    });
+    h.draw();
+}
+
+/// What the query field of `picker` composes.
+fn composition(h: &mut ShellHarness, picker: &Entity<Picker>) -> Option<String> {
+    h.read(|_, cx| {
+        picker
+            .read(cx)
+            .input()
+            .read(cx)
+            .composition()
+            .map(str::to_owned)
+    })
+}
+
+/// Ends the composition of `picker`'s query field with `text` in its place, as an input method
+/// does (an empty text cancels it), and draws.
+fn end_composition(h: &mut ShellHarness, picker: &Entity<Picker>, text: &str) {
+    let input = h.cx.update(|_, cx| picker.read(cx).input());
+    h.cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            input.replace_text_in_range(None, text, window, cx)
+        })
+    });
+    h.draw();
+}
+
+/// Catches a pending list that replaces the picker while its query composes (the new field
+/// would lose the composition: the review's tests-2), and earlier rows that stay, choosable and
+/// without `찾는 중`, after a composition that ends without changing the query (ui-5; package
+/// S2-RF-G, `hbs_shell.md` 48.20 item 1).
+#[gpui::test]
+fn a_pending_list_waits_for_the_composition_and_says_searching_when_it_ends_unchanged(
+    cx: &mut TestAppContext,
+) {
+    let mut h = ShellHarness::new(cx, None, |_, _| {});
+    let picker = show(&mut h, spec("test.finder", many(3)));
+    type_text(&mut h, "boot");
+    assert_eq!(content(&mut h, &picker), PickerContent::Items);
+    compose(&mut h, &picker, "ㅂ");
+    let id = finder_id("test.finder");
+    assert_eq!(
+        h.update(|shell, _, cx| shell.set_finder_items(&id, Arc::new([]), true, None, cx)),
+        Ok(())
+    );
+    h.draw();
+    // While it composes: the same picker, its composition and its query.
+    assert_eq!(finder(&mut h), picker);
+    assert_eq!(composition(&mut h, &picker), Some("ㅂ".to_owned()));
+    assert_eq!(query(&mut h, &picker), "boot");
+    // The input method cancels: the query did not change, and the list says `찾는 중` now,
+    // with the query kept and focus in the field.
+    end_composition(&mut h, &picker, "");
+    let again = finder(&mut h);
+    assert_ne!(again, picker);
+    assert_eq!(content(&mut h, &again), PickerContent::Searching);
+    assert_eq!(listed(&mut h, &again), []);
+    assert_eq!(query(&mut h, &again), "boot");
+    let focus = focus_of(&mut h, &again);
+    assert!(h.is_focused(&focus));
+    // The next list answers the query.
+    assert_eq!(
+        h.update(|shell, _, cx| shell.set_finder_items(&id, many(3).into(), false, None, cx)),
+        Ok(())
+    );
+    h.draw();
+    assert_eq!(listed(&mut h, &again), [(0, false), (1, false), (2, false)]);
+}
+
+/// Catches a composition whose commit changes the query that leaves the earlier rows, or that
+/// replaces the picker as well (package S2-RF-G, 48.20 item 1).
+#[gpui::test]
+fn a_composition_committed_while_the_list_is_pending_says_searching_in_the_same_picker(
+    cx: &mut TestAppContext,
+) {
+    let mut h = ShellHarness::new(cx, None, |_, _| {});
+    let picker = show(&mut h, spec("test.finder", many(3)));
+    type_text(&mut h, "boot");
+    compose(&mut h, &picker, "ㅂ");
+    let id = finder_id("test.finder");
+    assert_eq!(
+        h.update(|shell, _, cx| shell.set_finder_items(&id, Arc::new([]), true, None, cx)),
+        Ok(())
+    );
+    h.draw();
+    end_composition(&mut h, &picker, "부");
+    assert_eq!(finder(&mut h), picker);
+    assert_eq!(composition(&mut h, &picker), None);
+    assert_eq!(query(&mut h, &picker), "boot부");
+    assert_eq!(content(&mut h, &picker), PickerContent::Searching);
+    assert_eq!(listed(&mut h, &picker), []);
+}
+
 #[gpui::test]
 fn new_items_for_a_finder_that_is_not_shown_change_nothing(cx: &mut TestAppContext) {
     let mut h = ShellHarness::new(cx, None, |_, _| {});

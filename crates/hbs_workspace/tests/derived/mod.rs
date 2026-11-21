@@ -15,6 +15,8 @@
 //! - `complete`: the cases of contract 25's table with the profile `ecu_a`, and the item that
 //!   inserts the missing `uses` line in the same history step.
 //! - `problems`: a build whose registry problems changed publishes a new value.
+//! - `unicode`: a document whose path is not Unicode and that imports binds by neither layer,
+//!   with the reason (package S2-RF-G, `hbs_workspace.md` 27.42 item 2).
 
 mod beside;
 mod complete;
@@ -22,6 +24,7 @@ mod layers;
 mod packs;
 mod problems;
 mod toml;
+mod unicode;
 
 use std::path::Path;
 use std::sync::Arc;
