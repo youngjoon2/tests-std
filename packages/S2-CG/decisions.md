@@ -254,3 +254,12 @@ S2-CGc2 (`74ecfb7`, row c2: the part-2 surface of `hbs_view_source` and `hbstudi
 4. The joined scenario has no `hbstudio.toml` and no project pack: in stage 2 it covers the text layer and profile-less completion; joining the registry and bench layers at app level goes to the stage-3 G contract.
 5. To the stage-end document pass: the `allow(dead_code)` in `hbs_view_explorer/tests/support` (decision 23 item 3).
 6. To the S2-G9 brief: a hand-built analysis emits its event from the analysis entity's update, with the key and line ids of the opened document; the four stage-marker tests are in `tests/part2/`.
+
+## 30. S2-G9 intake (2026-11-21)
+
+S2-G9 (`dab2312`, `hbs_view_source` part 2: the analysis strip and decorations, completion menu, quick fixes, outline, test reveal) is accepted with the readings of `hbs_view_source.md` 9.14 (5: an empty completion list closes the earlier menu; 9: the caret's row is shown as the tree's selection). It names no `LayerReason::NotInThisStage` (G-16). The lead saved its report. Its requests:
+
+1. **The strip sits at the top of the view** (reading 1) and **the [출발점] icons and tones** of the strip items, the `Hint` tone of zero counts and the outline's `낡음` and `쓸 수 없음` labels (readings 2, 9): onto the owner's screen checklist 1; `ux.md` 4.8 and 3 take them at the stage-end document pass after the owner has seen them.
+2. Readings 5 and 9: accepted.
+3. To S2-G10: the source view and the outline panel get the same analysis service through `with_analysis`; the outline's `Requested` is handled as in part 1 (open the document and reveal, 9.10); notice levels follow `hbstudio.md` 49's part-2 reading (`CompletionUnavailable` and `FixStale` are `Warning`, `FixRefused` is `Error`), where `source_notice` now shows every non-`Rejected` notice as `Error`.
+4. A test means to order a registry build against a completion (to test the registry-generation check of completion lists): to the stage-3 G contract (a harness helper or a service seam).

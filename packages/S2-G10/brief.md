@@ -26,6 +26,7 @@
 - 시험이 디스크를 쓰면 이 worktree의 `target\` 아래 scratch에서만 쓴다. N 차선의 자료 파일(`fixtures\s2\`)은 scratch에 복사해 쓰고 고치지 않는다.
 
 - **S2-CGc2에서 넘어온 것**(S2-CG 결정 29절의 2, 4): 빠진 `uses` 줄을 함께 넣는 완성 걸음은 DUT 프로필이 있어야 해서 S2-G11(작업공간 수준)로 옮겼다. 이 꾸러미의 이은 시나리오는 그 걸음을 빼고 그렇다고 적는다. 시나리오는 텍스트 층과 프로필 없는 완성까지다(레지스트리·벤치 층까지 이은 앱 시나리오는 3단계 G 계약).
+- **S2-G9에서 넘어온 것**(S2-CG 결정 30절의 3): 원문 뷰와 개요 패널에 `with_analysis`로 같은 분석 서비스를 준다. 개요가 낸 `Requested`는 1부처럼 처리한다(문서를 열고 드러낸다, `hbs_view_source.md` 9.10). 알림 수준은 `hbstudio.md` 49절 2부의 읽기대로 맞춘다: `CompletionUnavailable`과 `FixStale`은 `Warning`, `FixRefused`는 `Error`(지금의 `source_notice`는 `Rejected`가 아닌 알림을 모두 `Error`로 보인다).
 ## 범위 밖
 
 - 작업공간 3부(S2-G11), 키트, 셸, 뷰, 작업공간의 본문. 고칠 것이 보이면 보고서에 요청한다.
