@@ -1,0 +1,5 @@
+# S2-T stage-2 end gate changes (plan L-7): NotSupportedYet stage-end allow list, demo pack name scan
+base f4f5eae5b36c6a6ee29dde1efdad618244ed8441
+protected tools/**
+path crates/hbs_schema/src/unit.rs
+crate hbs_schema

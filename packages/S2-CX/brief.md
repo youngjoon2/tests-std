@@ -16,7 +16,7 @@
 
 ## 손댈 파일 (주도 세션의 조사, S2-N16b 병합 뒤 다시 확인한다)
 
-옮긴 경로를 글로 적은 파일(main `8ad5922` 기준):
+옮긴 경로를 글로 적은 파일(main `f4f5eae` 기준, S2-N16b 병합 뒤 다시 확인함):
 - `crates/hbs_catalog/src/fixtures/mod.rs`, `src/fixtures/std_pack.rs`, `tests/build/mod.rs`, `tests/std_files/mod.rs`
 - `crates/hbs_files/tests/registry_digests/mod.rs`, `tests/registry_load/mod.rs`, `tests/std_pack_files/mod.rs`
 - `crates/hbs_files/src/fixtures/mod.rs`(`product_place()`)

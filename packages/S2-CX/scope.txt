@@ -1,5 +1,5 @@
 # S2-CX stage-2 cutover: staged std pack to packs/std, retired stage-1 references
-base BASE
+base f4f5eae5b36c6a6ee29dde1efdad618244ed8441
 path packs/std/**
 path fixtures/s2/packs/std/**
 path fixtures/s1/**
