@@ -1,0 +1,5 @@
+# S3-N8 stage-3 wave 1: hbs_script kind.rs message() unreachable! arm (no contract)
+base b1900ccaa95510b8e3559306bef7637da701c7f5
+path crates/hbs_script/src/*.rs
+path crates/hbs_script/tests/**
+crate hbs_plan
