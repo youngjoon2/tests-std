@@ -497,3 +497,14 @@ Contract problems answered in `S2-N14/fix.md` (C1 to C11). Those that change a r
 9. C11: the stale sentences of `hbs_cli.md` 8.4, 20.11 and 21.7 go to S2-N16b.
 
 The round runs on `n2`, branch `pkg/S2-N14m` from main `c2b6662` (merge `53aaa6f` first; the one `hbs_record.md` conflict keeps both sides), in three rows (guard and safety; judging and flow; finish). The scope gains `crates/hbs_cli/src/*.rs` (the `roles_to_open` call site), and `hbs_record`/`hbs_wire` sources and tests and `hbs_wire.md` for at most one refusal word. No re-review (ADR 0026).
+
+## 48. S2-N15 review PASS; follow-up S2-N15f (2026-11-21)
+
+S2-N15's separate review (`review.md`, reviewed `7de53a8`) says PASS: no blocker or major, minors F1 to F6 (an untested event drain after `device.safe`'s items; the `bundle_b` replay cannot catch a host that ignores credit or answers before its messages; the profile-chain test cannot catch a host that reads only the root file; no case for the H33 refusal; `sim.advance` builds its answer after moving the world; stale stage sentences in `hbs_sim.md`). It merges now; the minors and the contract answers below go to the follow-up **S2-N15f** (`hbs_simhost` and `hbs_sim.md` only), so nothing blocks wave 5.
+
+Contract problems answered:
+1. **Where events are drained**: section 33 item 5 stands. The host drains the world's events at every change instant of a `sim.advance`, whether or not a subscription is live; whether time can pass must not depend on who listens (B5, 25). `hbs_sim.md` 21.2's two-stage text and the test that pins the present answer change.
+2. **H42**: 21.1 item 3's stage-1 sentence ("a reading with any argument is refused") is widened to the contract's present reading arguments (5.5 item 1, the `s2_flash` reference), a contract-text change owned by S2-N15f.
+3. **H43 (safety)**: an `EventOverflow` inside `device.safe` does not reject the whole request and does not undo items already commanded. Each item answers for itself (21's table: an item that is not `Ok(Done)` is `commanded: false` with its reason); safing that was done stays done. `device.safe` never answers `rejected` for a world event overflow.
+4. **H46**: a subscription to a derived event reading, which no twin emits, answers `unsupported` with its reason in stage 2 (the engine refuses derived readings too, decision 47 item 7); it is not accepted to deliver nothing.
+5. The stale "awaiting confirmation" heads of `hbs_sim.md` 17 and 27 (H36 to H41 were confirmed in section 40) are fixed by S2-N15f.

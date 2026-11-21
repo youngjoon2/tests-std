@@ -1,0 +1,6 @@
+# S2-N15f stage-2 follow-up: hbs_simhost (event drain, device.safe overflow, derived event subscriptions, review minors)
+base BASE
+path crates/hbs_simhost/src/*.rs
+path crates/hbs_simhost/tests/**
+path docs/interfaces/hbs_sim.md
+crate hbs_cli
