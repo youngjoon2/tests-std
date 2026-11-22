@@ -1,12 +1,15 @@
 //! The check of a bench device's `settings` and a DUT role's `target` against the parameter
 //! schema of the driver (contract 25 widening, description document 18.6; S3-C decisions 6
 //! item 4, 8 item 1). The type words, ranges and values are read with the grammar of
-//! `hbs_catalog` (`read_type_word`, `read_typed_value`, `read_typed_range`), not with a copy
+//! `hbs_catalog` (`read_type_word`, `read_setting_value`, `read_typed_range`), not with a copy
 //! of it. Nothing is corrected, clipped or dropped (HB-12, `spec/ux.md` 5).
 
 use hbs_bench::{Device, ParamSchema, Role};
-use hbs_catalog::CatalogKind;
-use hbs_schema::{Name, TreeValue, UnitTable, Value};
+use std::cmp::Ordering;
+use std::collections::HashSet;
+
+use hbs_catalog::{CatalogKind, read_setting_value, read_type_word, read_typed_range};
+use hbs_schema::{Name, TreeKind, TreeTable, TreeValue, UnitTable, Value};
 use hbs_text::ByteRange;
 
 /// What a driver declares for its devices: the transports it opens and the schemas of the
@@ -81,7 +84,7 @@ pub enum KeyState {
 /// Why the schema does not take a written value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ValueRefusal {
-    /// The type does not take it: the kind `read_typed_value` gives.
+    /// The type does not take it: the kind `read_setting_value` gives.
     Type(CatalogKind),
     /// It is outside the schema's range `(low, high)`, both ends inside. Boxed: two values are
     /// some hundred bytes and the other variant a kind.
@@ -108,36 +111,167 @@ pub struct UnknownKey {
 pub enum SettingsError {
     /// Two entries of one schema list have this name: which one holds is not chosen (FB-8).
     NameTwice { name: Name },
-    /// The body is not in this stage yet (18.7).
-    NotInThisStage,
 }
 
 /// The check of `device` against `schema`, the schema of the driver its `driver` names, or
 /// `None` when the caller has no schema for it (description document 18.6). `units` is the
 /// table the values are read with (the registry's).
 ///
-/// Skeleton: every call answers [`SettingsError::NotInThisStage`] until the implementation
-/// package writes the body (18.7).
+/// Nothing is opened; the answer preserves every written value that was refused.
 pub fn check_device(
     device: &Device,
     schema: Option<&DriverSchema<'_>>,
     units: &UnitTable,
 ) -> Result<DeviceCheck, SettingsError> {
-    let _ = (device, schema, units);
-    Err(SettingsError::NotInThisStage)
+    let Some(schema) = schema else {
+        return Ok(DeviceCheck {
+            transport: TransportCheck::NotChecked,
+            settings: TableCheck::SchemaNotGiven,
+        });
+    };
+    let transport = &device.address.value.transport;
+    Ok(DeviceCheck {
+        transport: if schema.transports.contains(transport) {
+            TransportCheck::Offered
+        } else {
+            TransportCheck::NotOffered {
+                transport: transport.clone(),
+                offered: schema.transports.to_vec(),
+            }
+        },
+        settings: check_table(device.settings.as_ref(), schema.settings, units)?,
+    })
 }
 
 /// The check of the `target` of `role` against the target schema of the driver of the device
 /// the role is wired to, or `None` when the caller has no schema for it (description document
 /// 18.6).
 ///
-/// Skeleton: every call answers [`SettingsError::NotInThisStage`] until the implementation
-/// package writes the body (18.7).
+/// It uses exactly the same schema and value rules as [`check_device`].
 pub fn check_target(
     role: &Role,
     schema: Option<&DriverSchema<'_>>,
     units: &UnitTable,
 ) -> Result<TableCheck, SettingsError> {
-    let _ = (role, schema, units);
-    Err(SettingsError::NotInThisStage)
+    match schema {
+        Some(schema) => check_table(role.target.as_ref(), schema.target, units),
+        None => Ok(TableCheck::SchemaNotGiven),
+    }
+}
+
+fn check_table(
+    table: Option<&TreeTable>,
+    schema: &[ParamSchema],
+    units: &UnitTable,
+) -> Result<TableCheck, SettingsError> {
+    let mut names = HashSet::new();
+    for param in schema {
+        if !names.insert(&param.name) {
+            return Err(SettingsError::NameTwice {
+                name: param.name.clone(),
+            });
+        }
+    }
+    let keys = schema
+        .iter()
+        .map(|param| KeyCheck {
+            name: param.name.clone(),
+            state: check_key(
+                param,
+                table
+                    .and_then(|table| table.get(param.name.as_str()))
+                    .map(|entry| &entry.value),
+                units,
+            ),
+        })
+        .collect();
+    let unknown = table
+        .into_iter()
+        .flat_map(|table| &table.entries)
+        .filter(|entry| !schema.iter().any(|param| param.name.as_str() == entry.key))
+        .map(|entry| UnknownKey {
+            key: entry.key.clone(),
+            key_range: entry.key_range,
+        })
+        .collect();
+    Ok(TableCheck::Checked { keys, unknown })
+}
+
+fn check_key(param: &ParamSchema, written: Option<&TreeValue>, units: &UnitTable) -> KeyState {
+    let value_type = match read_type_word(&param.type_word.value, units) {
+        Ok(value_type) => value_type,
+        Err(kind) => {
+            return KeyState::SchemaFault {
+                part: SchemaPart::Type,
+                kind,
+            };
+        }
+    };
+    let range = match param
+        .range
+        .as_ref()
+        .map(|range| read_typed_range(&range.value, &value_type, units))
+        .transpose()
+    {
+        Ok(range) => range,
+        Err(kind) => {
+            return KeyState::SchemaFault {
+                part: SchemaPart::Range,
+                kind,
+            };
+        }
+    };
+    let default = match param
+        .default
+        .as_ref()
+        .map(|value| read_setting_value(&TreeKind::Text(value.value.clone()), &value_type, units))
+        .transpose()
+    {
+        Ok(value) => value,
+        Err(kind) => {
+            return KeyState::SchemaFault {
+                part: SchemaPart::Default,
+                kind,
+            };
+        }
+    };
+    let Some(written) = written else {
+        return match default {
+            Some(value) => KeyState::Filled { value },
+            None => KeyState::Missing,
+        };
+    };
+    let value = match read_setting_value(&written.kind, &value_type, units) {
+        Ok(value) => value,
+        Err(kind) => {
+            return KeyState::Refused {
+                written: written.clone(),
+                refusal: ValueRefusal::Type(kind),
+            };
+        }
+    };
+    if let Some((low, high)) = range
+        && (!matches!(order(&low, &value), Some(Ordering::Less | Ordering::Equal))
+            || !matches!(order(&value, &high), Some(Ordering::Less | Ordering::Equal)))
+    {
+        return KeyState::Refused {
+            written: written.clone(),
+            refusal: ValueRefusal::OutOfRange {
+                range: Box::new((low, high)),
+            },
+        };
+    }
+    KeyState::Written {
+        value,
+        range: written.range,
+    }
+}
+
+fn order(left: &Value, right: &Value) -> Option<Ordering> {
+    match (left, right) {
+        (Value::Quantity(left), Value::Quantity(right)) => left.compare(right).ok(),
+        (Value::Int(left), Value::Int(right)) => Some(left.cmp(right)),
+        (Value::Address(left), Value::Address(right)) => Some(left.cmp(right)),
+        _ => None,
+    }
 }

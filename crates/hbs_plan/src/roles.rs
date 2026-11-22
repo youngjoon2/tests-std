@@ -60,7 +60,7 @@ impl<'a> Binder<'a> {
     /// to its type, and its `PlanRole` says that its safe state is not known
     /// (`RoleSafe::NotKnown`, description document, section 4.10 items 10 and 18).
     pub(crate) fn bind_roles(&mut self) -> Vec<(PlanRole, ByteRange)> {
-        let Some(unit) = self.units.first() else {
+        let Some(unit) = self.units.get(self.role_file) else {
             return Vec::new();
         };
         let script = unit.source.script;
@@ -71,7 +71,7 @@ impl<'a> Binder<'a> {
             };
             if self.roles.iter().any(|slot| *slot.name == uses.role.value) {
                 self.findings
-                    .report(0, PlanKind::RoleDuplicate, uses.role.range);
+                    .report(self.role_file, PlanKind::RoleDuplicate, uses.role.range);
                 continue;
             }
             let (bound, role) = self.bind_uses(uses);
@@ -109,12 +109,15 @@ impl<'a> Binder<'a> {
             match declared {
                 None => {
                     self.findings
-                        .report(0, PlanKind::RoleUndeclared, uses.role.range);
+                        .report(self.role_file, PlanKind::RoleUndeclared, uses.role.range);
                     bound = false;
                 }
                 Some(role) if role.type_name.as_str() != uses.type_name.value.as_str() => {
-                    self.findings
-                        .report(0, PlanKind::RoleTypeMismatch, uses.type_name.range);
+                    self.findings.report(
+                        self.role_file,
+                        PlanKind::RoleTypeMismatch,
+                        uses.type_name.range,
+                    );
                     bound = false;
                 }
                 Some(_) => {}
@@ -127,7 +130,8 @@ impl<'a> Binder<'a> {
             let offered = kind.groups.contains(&group.value)
                 && declared.is_none_or(|role| role.needs.contains(&group.value));
             if !offered {
-                self.findings.report(0, PlanKind::GroupMissing, group.range);
+                self.findings
+                    .report(self.role_file, PlanKind::GroupMissing, group.range);
                 bound = false;
             }
         }
@@ -157,12 +161,13 @@ impl<'a> Binder<'a> {
         match registry.lookup(&uses.type_name.value) {
             TypeLookup::Found(kind) => Some(kind),
             TypeLookup::Ambiguous(_) => {
-                self.findings.report(0, PlanKind::TypeAmbiguous, range);
+                self.findings
+                    .report(self.role_file, PlanKind::TypeAmbiguous, range);
                 None
             }
             TypeLookup::Missing => {
                 self.findings.report_message(
-                    0,
+                    self.role_file,
                     PlanKind::Unresolved,
                     range,
                     DiagnosticData::None,
@@ -196,19 +201,22 @@ impl<'a> Binder<'a> {
         match kind.safe_for(word) {
             SafeLookup::Reach(state) => {
                 let Some(verb) = kind.verb(&state.verb) else {
-                    self.findings.report(0, PlanKind::Unresolved, at);
+                    self.findings
+                        .report(self.role_file, PlanKind::Unresolved, at);
                     return SafeAnswer::Refused;
                 };
                 let Some(effect) = kind.effect_of(&state.verb, word) else {
-                    self.findings.report(0, PlanKind::Unresolved, at);
+                    self.findings
+                        .report(self.role_file, PlanKind::Unresolved, at);
                     return SafeAnswer::Refused;
                 };
                 let Operand::Bare(reading) = &state.confirm.left else {
-                    self.findings.report(0, PlanKind::OperandNotAllowed, at);
+                    self.findings
+                        .report(self.role_file, PlanKind::OperandNotAllowed, at);
                     return SafeAnswer::Refused;
                 };
                 let ctx = Ctx {
-                    file: 0,
+                    file: self.role_file,
                     path: Vec::new(),
                     roles: Roles::File,
                     check: Vec::new(),
@@ -234,7 +242,8 @@ impl<'a> Binder<'a> {
                     return SafeAnswer::Refused;
                 };
                 if source.event {
-                    self.findings.report(0, PlanKind::NeedsWindow, at);
+                    self.findings
+                        .report(self.role_file, PlanKind::NeedsWindow, at);
                     return SafeAnswer::Refused;
                 }
                 let Some(test) = self.test(&ctx, &source, &state.confirm.test) else {
@@ -253,15 +262,21 @@ impl<'a> Binder<'a> {
             SafeLookup::NoneDeclared => SafeAnswer::Known(Box::new(RoleSafe::NoneDeclared)),
             SafeLookup::WordUnknown => {
                 if self.dut.is_some() && bound {
-                    self.findings
-                        .report(0, PlanKind::SafeWordUnknown, uses.role.range);
+                    self.findings.report(
+                        self.role_file,
+                        PlanKind::SafeWordUnknown,
+                        uses.role.range,
+                    );
                 }
                 SafeAnswer::Refused
             }
             SafeLookup::WordMissing => {
                 if self.dut.is_some() && bound {
-                    self.findings
-                        .report(0, PlanKind::SafeWordMissing, uses.role.range);
+                    self.findings.report(
+                        self.role_file,
+                        PlanKind::SafeWordMissing,
+                        uses.role.range,
+                    );
                     SafeAnswer::Refused
                 } else {
                     SafeAnswer::NotKnown

@@ -3,10 +3,14 @@
 //! the registry holds and narrowed by the DUT profile's limits with the rule of the static limit
 //! check (S3-C plan T-7). The view shows it as it is and holds no limit itself.
 
-use hbs_bench::EffectiveLimit;
+use hbs_bench::{BoundSource, EffectiveLimit, LimitLookup};
+use hbs_catalog::{CommandId, CommandOrigin, DeviceType, Param, TypeLookup, group_command};
 use hbs_schema::{Name, Spanned, TypeId, TypeName, Unit, Value, ValueType};
+use hbs_script::{Node, NodeKind};
 use hbs_text::LineId;
 
+use crate::action::written_arguments;
+use crate::bind::{Binder, Ctx, Roles};
 use crate::input::PlanInput;
 use crate::node::CallOrigin;
 
@@ -126,16 +130,247 @@ pub enum FormError {
     FileUnknown { file: usize },
     /// The line is no line of that file's document snapshot (an id of another snapshot, I3).
     LineUnknown { line: LineId },
-    /// The body is not in this stage yet: S3-N9p writes it (18.7).
-    NotInThisStage,
+    /// An argument token's range is not in the given document snapshot.
+    SourceMismatch { line: LineId },
 }
 
 /// The form of line `line` of file `file` of `input`, as the binding resolves that line in
 /// that file (description document 18.3).
 ///
-/// Skeleton: every call answers [`FormError::NotInThisStage`] until the implementation package
-/// S3-N9p writes the body.
+/// Written values remain text, including values the static checker refuses.
 pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnswer, FormError> {
-    let _ = (input, file, line);
-    Err(FormError::NotInThisStage)
+    let source = input
+        .files
+        .get(file)
+        .ok_or(FormError::FileUnknown { file })?;
+    if !source.document.lines().iter().any(|found| found.id == line) {
+        return Err(FormError::LineUnknown { line });
+    }
+    let Some((node, group)) = locate(&source.script.nodes, line, None) else {
+        return Ok(FormAnswer::NotACommand);
+    };
+    let (primary, args) = match &node.kind {
+        NodeKind::Action(action) => (&action.primary, &action.args),
+        NodeKind::Call(call) => (&call.primary, &call.args),
+        NodeKind::Start(start) => (&start.primary, &start.args),
+        _ => return Ok(FormAnswer::NotACommand),
+    };
+    let mut arguments = Vec::new();
+    for (name, value) in primary.iter().map(|value| (None, value)).chain(
+        written_arguments(args, node)
+            .into_iter()
+            .map(|arg| (Some(arg.name.clone()), &arg.value)),
+    ) {
+        let text = source
+            .document
+            .text(value.range)
+            .ok_or(FormError::SourceMismatch { line })?;
+        arguments.push(WrittenArgument {
+            name,
+            value: Spanned {
+                value: text.to_owned(),
+                range: value.range,
+            },
+        });
+    }
+    let map: Vec<u32> = (0..input.files.len())
+        .map(u32::try_from)
+        .collect::<Result<_, _>>()
+        .map_err(|_| FormError::FileUnknown { file })?;
+    let mut binder = Binder::new(input, &map, 0);
+    binder.role_file = file;
+    binder.bind_roles();
+    let Some((command, params)) = declaration(input, &mut binder, file, node, group) else {
+        return Ok(FormAnswer::Unresolved { line, arguments });
+    };
+    let role = match &command {
+        FormCommand::Action { role, .. } | FormCommand::Start { role, .. } => Some(role),
+        FormCommand::Call { .. } => None,
+    };
+    let mut fields: Vec<_> = params
+        .iter()
+        .map(|param| FormField {
+            name: param.name.clone(),
+            value_type: param.value_type.clone(),
+            units: match &param.value_type {
+                ValueType::Quantity(dimension) => input
+                    .registry
+                    .units_of(dimension)
+                    .into_iter()
+                    .cloned()
+                    .collect(),
+                _ => Vec::new(),
+            },
+            required: param.required,
+            primary: param.primary,
+            default: param.default.clone(),
+            range: param.range.clone(),
+            limit: param
+                .limit
+                .as_ref()
+                .map(|kind| limit(input, role, group.is_some(), kind)),
+            written: None,
+        })
+        .collect();
+    let mut extra = Vec::new();
+    for argument in arguments {
+        let field = fields.iter_mut().find(|field| match &argument.name {
+            Some(name) => name.value == field.name,
+            None => field.primary,
+        });
+        match field {
+            Some(field) if field.written.is_none() => field.written = Some(argument),
+            _ => extra.push(argument),
+        }
+    }
+    Ok(FormAnswer::Resolved(Form {
+        line,
+        command,
+        vendor_specific: false,
+        fields,
+        extra,
+    }))
+}
+
+fn locate<'a>(
+    nodes: &'a [Node],
+    line: LineId,
+    group: Option<&'a Node>,
+) -> Option<(&'a Node, Option<&'a Node>)> {
+    for node in nodes {
+        if node.line == line {
+            return Some((node, group));
+        }
+        let inside = if matches!(node.kind, NodeKind::Group(_)) {
+            Some(node)
+        } else {
+            group
+        };
+        if let Some(found) = locate(&node.children, line, inside) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn declaration<'a>(
+    input: &PlanInput<'a>,
+    binder: &mut Binder<'a>,
+    file: usize,
+    node: &'a Node,
+    group: Option<&Node>,
+) -> Option<(FormCommand, Vec<Param>)> {
+    match &node.kind {
+        NodeKind::Action(action) if action.vendor.is_none() => {
+            let kind = role_type(input, binder, file, &action.role.value, group)?;
+            let verb = kind.verb(&action.verb.value)?;
+            Some((
+                FormCommand::Action {
+                    role: action.role.value.clone(),
+                    type_id: kind.id.clone(),
+                    verb: verb.name.clone(),
+                    vendor: None,
+                },
+                verb.params.clone(),
+            ))
+        }
+        NodeKind::Start(start) => {
+            let kind = role_type(input, binder, file, &start.role.value, group)?;
+            let stream = kind.stream(&start.member.value)?;
+            Some((
+                FormCommand::Start {
+                    role: start.role.value.clone(),
+                    type_id: kind.id.clone(),
+                    stream: stream.name.clone(),
+                },
+                stream.params.clone(),
+            ))
+        }
+        NodeKind::Call(call) => {
+            let ctx = Ctx {
+                file,
+                path: Vec::new(),
+                roles: Roles::File,
+                check: Vec::new(),
+                in_step: false,
+                loops: 0,
+                calls: Vec::new(),
+                floor: 0,
+                frame: 0,
+                counter: 0,
+                at: None,
+                duts: None,
+            };
+            let (origin, definition) = binder.form_definition(&ctx, call)?;
+            Some((
+                FormCommand::Call {
+                    name: call.name.value.clone(),
+                    origin,
+                },
+                definition.params,
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn role_type<'a>(
+    input: &PlanInput<'a>,
+    binder: &Binder<'a>,
+    file: usize,
+    role: &Name,
+    group: Option<&Node>,
+) -> Option<&'a DeviceType> {
+    let Some(group) = group else {
+        return binder.roles.iter().find(|slot| slot.name == role)?.bound;
+    };
+    let NodeKind::Group(name) = &group.kind else {
+        return None;
+    };
+    let def = group_command(
+        CommandId {
+            name: TypeName::new(name.value.as_str())?,
+            major: None,
+        },
+        group,
+        input.files.get(file)?.document,
+        CommandOrigin::ProjectFile,
+        input.registry,
+    )
+    .ok()?;
+    let param = def.params.iter().find(|param| param.name == *role)?;
+    let ValueType::Role(type_name) = &param.value_type else {
+        return None;
+    };
+    match input.registry.lookup(type_name) {
+        TypeLookup::Found(kind) => Some(kind),
+        _ => None,
+    }
+}
+
+fn limit(input: &PlanInput<'_>, role: Option<&Name>, at_call: bool, kind: &Name) -> FieldLimit {
+    if at_call {
+        return FieldLimit::AtCall { kind: kind.clone() };
+    }
+    let Some(dut) = input.dut else {
+        return FieldLimit::NoProfile { kind: kind.clone() };
+    };
+    let Some(role) = role else {
+        return FieldLimit::Unbound { kind: kind.clone() };
+    };
+    match dut.profile.limit(role, kind) {
+        LimitLookup::Bound(bound) => FieldLimit::Bound(Box::new(EffectiveLimit {
+            kind: bound.kind,
+            min_from: bound.min.as_ref().map(|_| BoundSource::Limit),
+            min: bound.min,
+            max: bound.max,
+            max_from: BoundSource::Limit,
+            origin: bound.origin,
+            min_origin: bound.min_origin,
+            rating_min: None,
+        })),
+        LimitLookup::Unbound | LimitLookup::NoSuchRole => {
+            FieldLimit::Unbound { kind: kind.clone() }
+        }
+    }
 }

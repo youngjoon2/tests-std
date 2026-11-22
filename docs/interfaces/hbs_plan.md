@@ -810,7 +810,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> 
 
 ## 11. 이 단계에 없는 것
 
-2단계의 단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). 3단계의 계약 25 넓힘이 새로 둔 자리(함수 다섯의 오류 열거)는 18.7절이 적고 S3-N9p가 없앤다. S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 그 표식이 없다는 것은 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 본다(`tools/README.md`). S2-N9b 뒤 `tests/skeleton/`의 시험 하나가 `src/`의 모든 파일(`fixtures/checks.rs` 포함)을 손으로 나열해 같은 것을 보았고, 단계 끝 손질 S2-D3이 그 시험을 지웠다: 표식의 낱말을 글로 적은 그 시험이 단계 끝 gate에 걸리고, gate가 하는 일의 좁은 사본이었다.
+2단계의 단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). 3단계 계약 25 넓힘의 함수 다섯도 S3-N9p가 구현하여 단계 갈래가 없다(18.7절). S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 그 표식이 없다는 것은 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 본다(`tools/README.md`). S2-N9b 뒤 `tests/skeleton/`의 시험 하나가 `src/`의 모든 파일(`fixtures/checks.rs` 포함)을 손으로 나열해 같은 것을 보았고, 단계 끝 손질 S2-D3이 그 시험을 지웠다: 표식의 낱말을 글로 적은 그 시험이 단계 끝 gate에 걸리고, gate가 하는 일의 좁은 사본이었다.
 
 정적 검사(4.12절, 4.13절)도 S2-N9b가 채웠다. 아직 열린 것: 편집 영향(OD-37). 코드 명령은 5단계(계약 39)다.
 
@@ -818,7 +818,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> 
 |---|---|
 | 편집 영향 | 아직 열려 있다(OD-37) |
 | 코드 명령의 실행 | 5단계(계약 39). 결합은 줄의 `not-supported-yet`이고 사전 점검은 `NotSupportedYet`이다 |
-| 폼 값, 투영, 닿는 팩 그룹 파일, `settings`·`target` 검사의 본문 | 3단계 물결 1의 S3-N9p(18.7절) |
+| 폼·투영의 앱 소비, 닿는 그룹·설정 검사의 CLI 소비 | 본문은 S3-N9p 완료, 소비는 S3-GW1·S3-GW2·S3-N6·S3-ON |
 | 폼 값의 `벤더 고유` 칸을 채우기, 기술 파일을 타입에 대는 검사, 벤더 동작의 결합 | 3단계의 계약 35(S3-C3a d)와 S3-N9d(18.3절의 규칙 7) |
 
 ## 12. fixture
@@ -917,6 +917,10 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 - **이 크레이트 밖**(본문 2. 꾸러미 S2-C 결정 49절 뒤의 S2-N9c 문단이 범위를 넓혔다). `hbs_engine`의 시험 `tests/stage_two/streams.rs`의 `a_derived_reading_is_not_run_and_always_on_an_event_is_refused_by_the_planner`(옛 이름 `…_does_not_fit`)는 창 안 `always uart.line contains "OK"`에 계획기의 거부를 기대한다: `uart.line`의 범위에 선 `always-on-event` 하나이고 계획은 실행할 수 없다. 같은 시험의 파생 읽기 넷은 그대로다. 엔진의 맞춤(E9의 `ContextMismatch`, `hbs_engine.md` 3절의 4번)은 그대로 엔진의 방어로 남는다: `build`를 거친 계획은 그 꼴을 들지 않는다. `hbs_engine.md`의 16.27절의 16, 16.28절의 요청 2, 16.33절의 3과 그 시험 줄과 요청 1을 이 거부에 맞췄다.
 - **완성**(본문 2). 창 안 `always`와 `watch always`의 조건에서 `complete`는 레벨 읽기만 낸다(8절의 "조건의 읽기", 15절의 102). 표에 `levels_in_an_always_of_a_window`를 더했다. `completion_table`의 `an_always_in_a_window_offers_the_levels_only`가 그 경우를 선언과 대 보고, `binding::completion`의 `a_condition_offers_the_readings_its_line_may_read`가 조건의 줄마다(창 안의 `expect`, `never`, `let`, `always`, 테스트의 `watch never`, `watch always`, `expect`, `wait until`) 낸 읽기를 본다.
+
+### 13.7 S3-N9p가 닫은 것
+
+계약 25 넓힘의 다섯 함수 본문을 구현했다. 기존 결합·한계 규칙과 타입 문법을 공유하고, 손 폼 9개와 손 투영 2개에 공개 함수의 답을 견준다. 설정 자리 글 문법은 판정 23절의 3을 따른다. 단계 갈래를 제거했으며 본문과 남은 소비자는 18.7절, 시험은 18.11절, 작은 계약 보강은 18.12절에 적었다.
 
 ## 14. 만든 방법
 
@@ -1091,7 +1095,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 ```rust
 // 폼 값 (form.rs, 18.3)
-pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnswer, FormError>;   // 골격
+pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnswer, FormError>;   // 본문
 pub enum FormAnswer { NotACommand, Unresolved { line: LineId, arguments: Vec<WrittenArgument> }, Resolved(Form) }
 pub struct Form { pub line: LineId, pub command: FormCommand, pub vendor_specific: bool,
     pub fields: Vec<FormField>, pub extra: Vec<WrittenArgument> }
@@ -1102,10 +1106,10 @@ pub struct FormField { pub name: Name, pub value_type: ValueType, pub units: Vec
     pub written: Option<WrittenArgument> }
 pub enum FieldLimit { Bound(Box<EffectiveLimit>), Unbound { kind: Name }, NoProfile { kind: Name }, AtCall { kind: Name } }
 pub struct WrittenArgument { pub name: Option<Spanned<Name>>, pub value: Spanned<String> }
-pub enum FormError { FileUnknown { file: usize }, LineUnknown { line: LineId }, NotInThisStage }
+pub enum FormError { FileUnknown { file: usize }, LineUnknown { line: LineId }, SourceMismatch { line: LineId } }
 
 // 투영 (projection.rs, 18.4)
-pub fn project(plan: &Plan, file: u32) -> Result<Projection, ProjectionError>;                     // 골격
+pub fn project(plan: &Plan, file: u32) -> Result<Projection, ProjectionError>;                     // 본문
 pub struct Projection { pub file: u32, pub setup: Vec<Projected>, pub teardown: Vec<Projected>, pub tests: Vec<TestProjection> }
 pub struct TestProjection { pub test: usize, pub step: StepRef, pub source: SourceMap, pub title: String,
     pub skip: Option<SkipReason>, pub watches: Vec<ProjectedMark>,
@@ -1127,18 +1131,18 @@ pub enum MarkMode { Expect { hold: Option<Length> }, Always, Never, Let { slot: 
 pub enum Length { Known(Nanos), Unknown(LengthUnknown) }
 pub enum LengthUnknown { Action, Until, Slot(SlotId) }
 pub enum Count { Known(u32), Slot(SlotId) }
-pub enum ProjectionError { FileUnknown { file: u32 }, NotInThisStage }
+pub enum ProjectionError { FileUnknown { file: u32 }, InvalidValue { source: SourceMap } }
 
 // 닿는 팩 그룹 파일 (reach.rs, 18.5)
 pub fn reached_pack_groups(scripts: &[&Script], registry: &Registry, offered: &[OfferedGroup<'_>])
-    -> Result<ReachedGroups, ReachError>;                                                          // 골격
+    -> Result<ReachedGroups, ReachError>;                                                          // 본문
 pub struct OfferedGroup<'a> { pub script: &'a Script, pub ids: &'a [CommandId] }
 pub struct ReachedGroups { pub files: Vec<usize>, pub groups: Vec<(CommandId, usize)> }
-pub enum ReachError { OfferedTwice { id: CommandId }, NotInThisStage }
+pub enum ReachError { OfferedTwice { id: CommandId } }
 
 // settings·target 검사 (settings.rs, 18.6)
-pub fn check_device(device: &Device, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<DeviceCheck, SettingsError>;   // 골격
-pub fn check_target(role: &Role, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<TableCheck, SettingsError>;        // 골격
+pub fn check_device(device: &Device, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<DeviceCheck, SettingsError>;   // 본문
+pub fn check_target(role: &Role, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<TableCheck, SettingsError>;        // 본문
 pub struct DriverSchema<'a> { pub transports: &'a [Name], pub settings: &'a [ParamSchema], pub target: &'a [ParamSchema] }
 pub struct DeviceCheck { pub transport: TransportCheck, pub settings: TableCheck }
 pub enum TransportCheck { Offered, NotOffered { transport: Name, offered: Vec<Name> }, NotChecked }
@@ -1149,7 +1153,7 @@ pub enum KeyState { Written { value: Value, range: ByteRange }, Filled { value: 
 pub enum ValueRefusal { Type(CatalogKind), OutOfRange { range: Box<(Value, Value)> } }
 pub enum SchemaPart { Type, Range, Default }
 pub struct UnknownKey { pub key: String, pub key_range: ByteRange }
-pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
+pub enum SettingsError { NameTwice { name: Name } }
 ```
 
 - 네 몫은 저마다 순수 함수 하나(검사는 둘)이고 파일을 읽지 않는다. 입력은 모두 값이다: 문서 스냅샷, 스크립트, 레지스트리, 프로필, 계획, 벤치 장비, 스키마. 시계, 주소, 맵의 차례에 기대지 않는다.
@@ -1302,8 +1306,8 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 1. **스키마를 받지 못함.** `schema`가 `None`이면 전송은 `NotChecked`, 표는 `SchemaNotGiven`이다. 통과가 아니다(AGENTS 2절의 6): 부르는 쪽은 거부한다.
 2. **전송.** 장비 주소의 전송 낱말(`Device::address`의 `Address::transport`)이 `schema.transports`에 있으면(이름이 같으면) `Offered`, 없으면 `NotOffered { transport, offered }`(드라이버가 선언한 목록 그대로)다. `transports`가 비었으면 모든 주소가 `NotOffered`다(판정의 글자대로, 18.10절의 4). 주소의 꼴과 정규형은 `hbs_bench::TransportAddress::read`(`hbs_bench.md` 31.2절)가 따로 본다.
 3. **스키마 목록.** 한 목록(`settings`나 `target`)에 같은 이름이 둘이면 `SettingsError::NameTwice { name }`이다(고르지 않는다, FB-8). 목록의 항목마다 키 하나를 목록의 차례로 본다(`KeyCheck`).
-4. **스키마의 글.** 항목의 `type`, `range`, `default`는 `hbs_catalog`의 문법으로 읽는다(`hbs_catalog.md` 27절): `read_type_word(type, 단위 표)`, `read_typed_range(range, 타입, 단위 표)`, `read_typed_value(글로 쓴 default, 타입, 단위 표)`. 이 차례로 처음 읽히지 않는 것이 그 키의 `SchemaFault { part, kind }`이고 그 키는 보지 않는다. 같은 문법을 이 크레이트에 다시 쓰지 않는다(AGENTS 10절).
-5. **값.** 표에 그 키가 있으면 그 값을 `read_typed_value(값, 타입, 단위 표)`로 읽는다. 읽히지 않으면 `Refused { written: 쓴 값 그대로, refusal: Type(kind) }`다. 읽혔고 범위가 있는데 그 밖이면(두 끝은 안. 견주는 규칙은 4.13.1절 `range-exceeded`의 것이고, 끝과 견줄 수 없는 값도 범위 안이라 말할 수 없어 밖이다) `Refused { …, OutOfRange { low, high } }`다. 아니면 `Written { value, range: 쓴 값의 범위 }`다. (`OutOfRange`의 `range`는 스키마의 범위 `(아래, 위)`다.) 값을 고치거나 깎거나 버리지 않는다(HB-12, `ux.md` 5절).
+4. **스키마의 글.** 항목의 `type`, `range`, `default`는 `hbs_catalog`의 문법으로 읽는다(`hbs_catalog.md` 27절): `read_type_word(type, 단위 표)`, `read_typed_range(range, 타입, 단위 표)`, `read_setting_value(글로 쓴 default, 타입, 단위 표)`. 이 차례로 처음 읽히지 않는 것이 그 키의 `SchemaFault { part, kind }`이고 그 키는 보지 않는다. 같은 문법을 이 크레이트에 다시 쓰지 않는다(AGENTS 10절).
+5. **값.** 표에 그 키가 있으면 그 값을 `read_setting_value(값, 타입, 단위 표)`로 읽는다. 읽히지 않으면 `Refused { written: 쓴 값 그대로, refusal: Type(kind) }`다. 읽혔고 범위가 있는데 그 밖이면(두 끝은 안. 견주는 규칙은 4.13.1절 `range-exceeded`의 것이고, 끝과 견줄 수 없는 값도 범위 안이라 말할 수 없어 밖이다) `Refused { …, OutOfRange { low, high } }`다. 아니면 `Written { value, range: 쓴 값의 범위 }`다. (`OutOfRange`의 `range`는 스키마의 범위 `(아래, 위)`다.) 값을 고치거나 깎거나 버리지 않는다(HB-12, `ux.md` 5절).
 6. **빠진 키.** 표에 그 키가 없으면(표가 없는 것도 같다) `default`가 있으면 `Filled { value }`(채운 값, 쓴 값이 아니다), 없으면 `Missing`(그 키는 꼭 있어야 한다). 채운 기본값을 범위에 대 보지 않는다(`hbs_catalog`의 문법도 기본값을 범위에 대 보지 않는다, `hbs_catalog.md` 27.3절).
 7. **모르는 키.** 표의 키 가운데 스키마에 없는 것은 `UnknownKey`(표의 차례, 키와 그 범위)다.
 8. **통과.** 이 검사는 통과의 깃발을 따로 짓지 않는다. 받아들일 수 있는 것은 전송이 `Offered`이고 모든 키가 `Written`이나 `Filled`이며 모르는 키가 없을 때뿐이다. 그 밖은 모두 이유를 지닌 값이다.
@@ -1311,7 +1315,7 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 
 **보장.** panic하지 않고 같은 입력에 같은 답이다. 입력을 바꾸지 않는다. 스키마의 모든 키와 표의 모든 키가 답에 정확히 한 번 든다(`keys`나 `unknown`). 거부된 값은 쓴 그대로 남는다. 채운 값과 쓴 값은 다른 갈래다.
 
-**호출자가 가정하면 안 되는 것.** `Checked`가 통과다(규칙 8). `Filled`가 범위 안이다(규칙 6). 문법이 TOML 문자열을 그대로 글로 읽는다: `text` 타입의 값은 `.hbt`의 글 꼴 `"…"`이다(`hbs_catalog.md` 27.3절, 18.10절의 3). 검사를 지나면 장비가 열린다(전송별 설정 값과 여는 일은 계약 32c다). 시뮬레이션 세션이 `target`을 읽는다(읽지 않는다, `hbs_bench.md` 16.2절).
+**호출자가 가정하면 안 되는 것.** `Checked`가 통과다(규칙 8). `Filled`가 범위 안이다(규칙 6). 설정 문법이 타입 파일의 글 꼴을 요구한다: 설정 자리의 `text`는 TOML 문자열 내용 그대로다(`hbs_catalog.md` 27절, 판정 23절의 3). 검사를 지나면 장비가 열린다(전송별 설정 값과 여는 일은 계약 32c다). 시뮬레이션 세션이 `target`을 읽는다(읽지 않는다, `hbs_bench.md` 16.2절).
 
 **사례 표.** 스키마는 `이름 = { type, range, default }`로 적는다.
 
@@ -1331,20 +1335,20 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 | S12 | `level = { type = "volts" }` | `level = "3 V"` | `SchemaFault { Type, value-type }` |
 | S13 | `baud = { type = "int", default = "fast" }` | (없음) | `SchemaFault { Default, value-type }` |
 | S14 | `baud`가 둘인 목록(손으로 지은 값) | | `Err(NameTwice { baud })` |
-| S15 | `cpu = { type = "text" }`(target) | `cpu = '"EXAMPLE-MCU"'` / `cpu = "EXAMPLE-MCU"` | `Written { Text("EXAMPLE-MCU") }` / `Refused { Type(value-type) }`(18.10절의 3) |
+| S15 | `cpu = { type = "text" }`(target) | `cpu = '"EXAMPLE-MCU"'` / `cpu = "EXAMPLE-MCU"` | `Written { Text("\"EXAMPLE-MCU\"") }` / `Written { Text("EXAMPLE-MCU") }`(판정 23절의 3: 내용 그대로) |
 | S16 | `dtr`, `rts`가 기본값 있는 스키마 | 표 자체가 없음 | 둘 다 `Filled` |
 | S17 | 설계 14장 `desk3`의 `relay1`(`settings = { baud = 9600, dtr = false, rts = false }`)과 `acme.relay8` | | 이 표는 맞다 틀리다로 단언하지 않는다: `relay8`의 기술 파일이 `settings` 스키마를 선언하는지는 S3-C3a d가 정한다(꾸러미 S3-C 판정 4절의 7, Step 0 2.9절) |
 
-### 18.7 단계 표지와 본문을 쓸 꾸러미
+### 18.7 본문과 남은 소비자
 
 | 자리 | 지금의 답 | 본문, 표지를 없애는 꾸러미 |
 |---|---|---|
-| `form` | `FormError::NotInThisStage` | S3-N9p(물결 1). `vendor_specific`을 채우는 것은 S3-N9d(물결 3b, 계약 35의 벤더 동작 결합 뒤) |
-| `project` | `ProjectionError::NotInThisStage` | S3-N9p |
-| `reached_pack_groups` | `ReachError::NotInThisStage` | S3-N9p. `hbs_cli`의 고르기를 이 함수로 바꾸는 것은 S3-N6, 앱의 채택은 S3-CGd d1과 S3-GW2 |
-| `check_device`, `check_target` | `SettingsError::NotInThisStage` | S3-N9p(꾸러미 S3-C 판정 8절의 1). 부르는 쪽은 벤치 길의 사전 점검(S3-N6, S3-ON) |
+| `form` | 본문 | S3-N9p 완료. `vendor_specific`을 채우는 것은 S3-N9d(계약 35의 벤더 동작 결합 뒤) |
+| `project` | 본문 | S3-N9p 완료 |
+| `reached_pack_groups` | 본문 | S3-N9p 완료. CLI의 채택은 S3-N6, 앱의 채택은 S3-CGd d1과 S3-GW2 |
+| `check_device`, `check_target` | 본문 | S3-N9p 완료. 부르는 쪽은 벤치 길의 사전 점검(S3-N6, S3-ON) |
 
-- 표지는 오류 열거마다 갈래 하나이고, 각 열거에는 본문 뒤에도 남는 진짜 갈래가 있다(`FileUnknown`, `LineUnknown`, `OfferedTwice`, `NameTwice`). 본문을 쓰는 꾸러미가 표지의 갈래와 `tests/stage3/skeleton.rs`를 없앤다.
+- S3-N9p가 네 오류 열거의 단계 갈래와 `tests/stage3/skeleton.rs`를 없앴다. 순수 값 검사와 기존 결합기의 이름 해석을 쓰며 IO는 없다.
 - 계약 35의 행(S3-C3a d)이 이 문서에 기술 파일을 타입에 대는 검사와 벤더 동작의 결합의 절을 더한다(S3-C 계획 7.2절 표 아래 첫 글머리). 그 본문은 S3-N9d이고 `hbs_plan`의 마지막 꾸러미다.
 
 ### 18.8 손 값 (`hbs_plan::fixtures`)
@@ -1396,11 +1400,11 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 | 18 | 손 값의 입력: 2단계 예제와 검사 사례의 줄, 그리고 이 모듈이 적은 글 둘(벤더 동작, 큰 반복). 큰 반복의 회차는 `MAX_REPEAT`다 | 지시서 "손 값": 입력은 작성자가 고른다. 판정 15절의 5 |
 | 19 | 벤더 고유가 참인 손 값(F10)을 둔다. 매개변수가 없다 | 판정 8절의 1(추측 금지 6에 앞선다) |
 
-### 18.10 열린 것 (주도 세션에 넘김)
+### 18.10 판정과 남은 것
 
 1. **폼의 정격**(추측 금지 5). 편집기의 폼에 어느 정격이 드는지 정해지지 않았다: (a) 정격 없음(지금의 읽기: 정적 한계 검사와 같다), (b) 시뮬레이션 대상이면 쌍둥이의 정격(`Twin::rating`), (c) 벤치 대상이면 끝점의 정격(장비를 연 뒤에만 안다: 정적이 아니다). (b)나 (c)면 `form`의 입력에 정격이 더해지고(모양 바뀜) `Bound`의 값이 `intersect`의 답이 된다. 답의 꼴은 그대로다.
 2. **투영의 `timing`·`typical`**(추측 금지 7). 지금은 싣지 않는다. 화면이 전형 지연을 보이려면 (a) 동작 부분에 선언 그대로(`Option<Timing>`, `Option<Nanos>`)를 더하거나(모양 바뀜) (b) 도움말 패널처럼 레지스트리에서 읽는다. 어느 쪽도 길이로 바꾸지 않는다. `blocks`의 시간 인자(`timed_by`)를 길이의 위 끝으로 읽을지도 정해지지 않았다.
-3. **설정 값의 글 꼴.** `hbs_catalog`의 문법으로 읽으면 `text` 타입의 값은 `"…"`(TOML에서는 `'"…"'`)이다. 설계 14장의 `ecu_a`가 쓴 `cpu = "EXAMPLE-MCU"`는 그 드라이버의 `target` 스키마가 `cpu`를 `text`로 선언하면 `Refused`다. 길: (a) 그대로 두고 설계 14장의 예를 고친다, (b) 이 검사의 자리에서는 TOML 문자열을 글로 읽는 규칙을 문법에 더한다(`hbs_catalog`의 계약 변경. 타입 파일의 `default`와 갈린다). 이 절은 (a)의 읽기로 적었다.
+3. **설정 값의 글 꼴.** `hbs_catalog`의 문법으로 읽으면 `text` 타입의 값은 `"…"`(TOML에서는 `'"…"'`)이다. 설계 14장의 `ecu_a`가 쓴 `cpu = "EXAMPLE-MCU"`는 그 드라이버의 `target` 스키마가 `cpu`를 `text`로 선언하면 `Refused`다. 길: (a) 그대로 두고 설계 14장의 예를 고친다, (b) 이 검사의 자리에서는 TOML 문자열을 글로 읽는 규칙을 문법에 더한다(`hbs_catalog`의 계약 변경. 타입 파일의 `default`와 갈린다). 판정 23절의 3이 (b)를 정했고 S3-N9p가 `hbs_catalog::read_setting_value`로 구현했다. 앞의 Refused 설명은 변경 전 계약의 문제이며 현재 답은 S15다.
 4. **비어 있는 `transports`**(추측 금지 3). 판정의 글자대로 `transports`를 선언하지 않은 드라이버의 모든 주소를 거부한다(`transports`는 필수 키가 아니다, `hbs_bench.md` 24절). 다른 읽기(선언 없음은 검사하지 않음)는 짓지 않았다.
 5. **`desk3`의 `relay1`**: S17. S3-C3a d가 정한다.
 6. **그룹 안 줄의 폼**: `AtCall`(18.3절 규칙 4)로 적었다. 부르는 자리를 아는 화면(호출 줄에서 펼친 줄로 가기)이 그 자리의 묶음을 보이려면 입력이 더 든다.
@@ -1408,8 +1412,16 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 
 ### 18.11 시험
 
-- `tests/stage3/skeleton.rs`: 함수 다섯이 단계 표지를 답한다(S3-N9p가 없앤다).
+- `tests/stage3/behavior.rs`, `settings.rs`, `reach.rs`: F1~F21(F10은 미래 화면 손 값, 실제 답은 F21), P1~P7, R1~R10, S1~S16의 공개 함수 답. S17은 기술 파일의 스키마가 아직 없으므로 단언하지 않는다. 다섯 함수의 결정성, 반복 수와 무관한 투영 크기, 닿는 파일·id의 유일성과 닿음, 원문 보존은 속성 시험도 본다.
 - `tests/stage3/forms.rs`: 손 값마다 줄 id가 그 줄의 것이고 모든 토큰이 그 줄 안에서 이름과 값을 덮는다. 칸이 std 팩 0.3.0의 선언(`std_registry()`의 동작과 스트림)과 시험 파일의 그룹 정의(`hbs_catalog::group_command`)와 같다(이름, 타입, 필수, 맨 앞, 기본값, 범위, 한계 종류, 단위). 한계가 프로필의 묶음(`DutProfile::limit`)과 같다. 값들이 폼의 모든 칸을 지닌다. 지금의 결합이 F10의 줄을 `unresolved`(범위 `acme.blink`)로 두고 노드를 짓지 않는다(F21). 적은 글이 LF 글이다(TS-8).
 - `tests/stage3/projections.rs`: 부분마다 그 줄을 가리킨다. 두 투영이 같은 파일의 손 계획(`plan_suite()`, `plan_s3_cycle()`)과 줄마다 차례와 값(종류, 길이, 회차, 값, 닻, 지연, `full`, 표식)이 같다. 레인이 `stop` 줄에서 끝난다. 건너뛴 테스트에 부분이 없다. 값들이 모든 부분, 표식, 닻, 모름의 이유를 지닌다.
 - `tests/stage3/cycles.rs`: `plan_many_cycles()`가 그 글을 `std_registry()`와 `ecu_a`로 `build`한 계획과 같고 진단이 없으며 돌 수 있다. 반복이 노드 하나이고 회차가 `MAX_REPEAT`다. 글이 LF 글이다.
 - `hbs_catalog`의 `tests/grammar`(`hbs_catalog.md` 27.4절): 검사가 쓰는 문법이 복호기의 것과 같다.
+
+### 18.12 S3-N9p의 구현과 작은 계약 보강
+
+- 폼은 결합기의 `uses` 결합과 그룹 이름 공간·정의를 재사용한다. 조회한 파일의 역할 범위를 쓰고, 그룹 안에서는 선언한 역할 매개변수만 쓴다. 인자 값의 잘못은 폼에서 고치지 않는다. 동작의 선언을 찾았다면 인자·멤버 능력의 진단과 별개로 그 선언의 폼이다.
+- 설정 `text`의 별도 읽기는 판정 23절의 3, 24절의 15에 따른다. 다른 타입과 범위 문법을 복제하지 않았다. S15의 손 기대를 새 규칙에 맞췄고 기존 타입 파일 기본값 기대는 유지했다.
+- S3-X 판정 24절의 5에 따른 작은 오류 계약: 폼 토큰 범위가 문서에서 읽히지 않으면 `SourceMismatch { line }`이다(F22). 투영의 시간·횟수가 내부 계획 불변식을 어기면 `InvalidValue { source }`다(P8). 둘 다 원천을 보존하고 빈 글·0으로 바꾸지 않는다. 정상 계획의 답은 바뀌지 않는다. F22는 공개 함수 시험, P8은 내부 값 변환의 손 입력 시험이다.
+- 선언된 기본값 `Default`의 시간·정수도 주어진 값 그대로 Known으로 투영한다. 슬롯은 슬롯으로 남는다. 파일 범위와 테스트마다 정적 노드를 역순으로 한 번 걸어 start 뒤의 첫 stop을 찾으며 반복을 펼치지 않는다.
+- `tests/stage3/forms.rs`와 `projections.rs`는 기존 손 기준에 함수 답을 통째로 견준다. `projection::tests`는 먼저 나온 stop을 사용하거나 뒤의 두 stop 중 마지막 것을 고르는 변이, 잘못된 시간·회차를 0으로 채우는 변이를 잡는다.

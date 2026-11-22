@@ -1672,6 +1672,7 @@ pub enum CatalogKind { /* 16.11절의 종류 */ SafeVerbInvalid }               
 ```rust
 pub fn read_type_word(text: &str, units: &UnitTable) -> Result<ValueType, CatalogKind>;
 pub fn read_typed_value(value: &TreeKind, value_type: &ValueType, units: &UnitTable) -> Result<Value, CatalogKind>;
+pub fn read_setting_value(value: &TreeKind, value_type: &ValueType, units: &UnitTable) -> Result<Value, CatalogKind>;
 pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -> Result<(Value, Value), CatalogKind>;
 ```
 
@@ -1681,17 +1682,20 @@ pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -
 | `read_typed_value(value, value_type, units)` | 선언된 타입으로 읽는 값(16.6절의 리터럴 5): TOML 참거짓은 `bool`, TOML 정수는 `int`나 `address`, 문자열은 그 타입의 꼴(`"true"`, `0xFF`, 그 차원의 양 `12 V`, 글은 `"…"`, 바이트는 `hex"…"`, 경로와 이미지는 `'…'`, 열거의 낱말) | 양의 꼴은 `unit-missing`, `unit-unknown`, `value-type`(4.3절 "시간"의 표). 그 밖에 꼴이나 차원을 타입이 받지 않는 값은 `value-type` |
 | `read_typed_range(text, value_type, units)` | `"<아래> .. <위>"`: 순서가 있는 타입(양, `int`, `address`), 두 끝은 그 타입의 값(끝마다 글로 `read_typed_value`), 아래 끝이 위 끝보다 크지 않다. 두 끝은 범위 안이다 | 순서 없는 타입과 견줄 수 없는 두 끝은 `value-type`, 꼴이 다르면 `range-invalid`, 아래가 위보다 크면 `range-order`, 그 밖은 처음 실패한 끝의 종류 |
 
-- 셋 다 순수하고 어떤 입력에도 panic하지 않으며 같은 입력에 같은 답이다. 오류는 종류뿐이고 글이 없다: 사용자가 보는 글은 그 값을 보이는 쪽이 싣는다(2절의 규칙).
+- 넷 다 순수하고 어떤 입력에도 panic하지 않으며 같은 입력에 같은 답이다. 오류는 종류뿐이고 글이 없다: 사용자가 보는 글은 그 값을 보이는 쪽이 싣는다(2절의 규칙).
+- `read_setting_value`는 장비의 `settings`와 역할의 `target` 자리다. `text` 타입의 TOML 문자열은 내용 그대로 `Value::Text`이고, 그 밖의 타입은 `read_typed_value`와 같다. 문자열의 공백·따옴표·개행을 제거하거나 다시 해석하지 않는다. 스키마의 글 기본값에도 같은 규칙이다. 타입 파일의 기본값 문법은 바뀌지 않는다(꾸러미 S3-C 판정 23절의 3, 24절의 15; S3-X/S3-N9p 계약 변경).
 - 복호기는 매개변수의 `type`, `default`, `range`를 이 함수들의 본문으로 읽는다(`src/forms.rs`). 복호기에는 이 문법 위에 타입 파일만의 규칙 하나가 더 있다: 양의 단위는 제품 단위이거나 그 파일이 선언한 단위여야 한다(`unit-foreign`, 16.7절). 그것은 타입 파일의 규칙이고 문법의 규칙이 아니라서 공개한 함수에는 없다. 공개한 함수는 `units`의 모든 단위를 받는다.
 - 읽기, 필드, 출력의 `type`(양과 열거를 받지 않는 자리, 16.4절)은 복호기만의 좁은 자리다. `read_type_word`는 매개변수 자리(모든 낱말)로 읽는다.
 - 1·2단계의 답은 그대로다: 복호기의 진단, 값, 글이 바뀌지 않는다(같은 본문을 옮겨 공개했을 뿐이다).
 
 ### 27.3 호출자가 가정하면 안 되는 것
 
-- 글의 타입 값이 TOML 문자열 그대로다. 아니다: 이 문법의 글 값은 `.hbt`의 글 꼴(`"…"`)이고, 따옴표 없는 문자열 `COM`은 `text`의 값이 아니다(16.6절의 리터럴 3, 5). 벤치 파일이나 DUT 프로필에 쓴 설정 값도 같은 문법으로 읽힌다(`hbs_plan.md` 18.6절).
+- 두 값 읽기의 글 규칙이 같다. `read_typed_value`는 타입 파일 자리의 `.hbt` 글 꼴(`"…"`)을 읽고, 설정 자리의 `read_setting_value`는 TOML 문자열 내용을 그대로 읽는다. 그 밖의 타입의 문법은 같다.
 - 범위를 읽은 것이 기본값이 그 범위 안이라는 뜻이다. 아니다: 복호기도 이 함수들도 기본값을 범위에 대 보지 않는다(16.1절).
 - `units`에 없는 단위를 다른 표에서 찾는다. 찾지 않는다: `unit-unknown`이다.
 
 ### 27.4 시험
+
+- `setting_text_is_the_exact_toml_contents_and_other_types_keep_the_grammar`: 빈 글, 공백, 따옴표, 개행, 한글과 다른 타입의 값을 손 기대에 견준다. 기존 타입 파일의 글 문법도 함께 보존한다.
 
 - `tests/grammar`: 4.3절과 16.4절의 낱말마다 값 타입, 표가 아는 팩 차원과 모르는 표, 낱말이 아닌 글과 열거의 세 실패, 16.6절의 타입마다 받는 꼴과 받지 않는 꼴, 다른 팩이 선언한 단위도 표의 단위로 받음, 범위의 받는 꼴과 네 실패. 그리고 같은 `type`, `default`, `range`를 쓴 매개변수 하나의 타입 파일을 사례 서른둘로 복호해, 복호기가 공개 함수의 값을 내거나 공개 함수가 거부한 값마다 같은 종류의 지적 하나를 낸다는 것(복호기가 공개한 문법을 쓰지 않게 되거나 공개 함수가 다른 자리로 읽는 변이를 잡는다).

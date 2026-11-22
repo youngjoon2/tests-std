@@ -187,6 +187,9 @@ impl BoundRole<'_> {
 
 /// The state of the binding of one input.
 pub(crate) struct Binder<'a> {
+    /// The file whose `uses` lines supply the role scope (zero for a plan input; the
+    /// selected document for a form query).
+    pub(crate) role_file: usize,
     pub(crate) registry: &'a Registry,
     /// The profile of the run.
     pub(crate) dut: Option<&'a DutProfile>,
@@ -249,6 +252,7 @@ impl<'a> Binder<'a> {
             .collect();
         let count = units.len();
         Binder {
+            role_file: 0,
             registry: input.registry,
             dut: input.dut.map(|dut| dut.profile),
             procedures: input.dut.and_then(|dut| dut.procedures),

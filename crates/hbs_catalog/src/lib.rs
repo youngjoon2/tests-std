@@ -60,7 +60,7 @@ pub use command::{
     MAX_CALL_DEPTH, Output, group_command, member_commands,
 };
 pub use decode::decode_type;
-pub use forms::{read_type_word, read_typed_range, read_typed_value};
+pub use forms::{read_setting_value, read_type_word, read_typed_range, read_typed_value};
 pub use keyword::{KEYWORD_ENTRIES, KeywordEntry, keyword_entry};
 pub use kind::CatalogKind;
 pub use model::{

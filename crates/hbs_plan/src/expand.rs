@@ -80,6 +80,18 @@ fn subtree_end(node: &Node) -> usize {
 }
 
 impl<'a> Binder<'a> {
+    /// A form uses the same name space and parameter declaration as call expansion,
+    /// without binding arguments or expanding the group's body.
+    pub(crate) fn form_definition(
+        &mut self,
+        ctx: &Ctx,
+        call: &'a Call,
+    ) -> Option<(CallOrigin, CommandDef)> {
+        let target = self.resolve(ctx, call)?;
+        let definition = self.definition(&target)?;
+        Some((target.origin, definition))
+    }
+
     /// The input file each `import` line of file `file` names, by the line's index among the
     /// file's `import` lines.
     fn imported(&self, file: usize) -> Vec<Option<usize>> {

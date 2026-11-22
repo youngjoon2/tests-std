@@ -16,6 +16,20 @@ use hbs_text::TextDocument;
 
 type Line = (StepRef, SourceMap);
 
+#[test]
+fn the_projection_function_matches_both_complete_hand_answers() {
+    for (plan, expected) in [
+        (plan_suite(), projection_suite()),
+        (plan_s3_cycle(), projection_s3_cycle()),
+    ] {
+        assert_eq!(hbs_plan::project(&plan, 0), Ok(expected));
+        assert_eq!(
+            hbs_plan::project(&plan, 99),
+            Err(hbs_plan::ProjectionError::FileUnknown { file: 99 })
+        );
+    }
+}
+
 fn window_lines(window: &PlanWindow, out: &mut Vec<Line>) {
     out.push((window.step.clone(), window.source));
     for entry in &window.entries {

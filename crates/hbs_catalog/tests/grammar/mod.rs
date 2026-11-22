@@ -16,6 +16,54 @@ fn product() -> UnitTable {
     UnitTable::product()
 }
 
+#[test]
+fn setting_text_is_the_exact_toml_contents_and_other_types_keep_the_grammar() {
+    use hbs_catalog::read_setting_value;
+    for text in [
+        "",
+        "EXAMPLE-MCU",
+        "  text  ",
+        "\"quoted\"",
+        "line\nnext",
+        "경계",
+    ] {
+        assert_eq!(
+            read_setting_value(&TreeKind::Text(text.into()), &ValueType::Text, &product()),
+            Ok(Value::Text(text.into()))
+        );
+    }
+    assert_eq!(
+        read_typed_value(
+            &TreeKind::Text("EXAMPLE-MCU".into()),
+            &ValueType::Text,
+            &product()
+        ),
+        Err(CatalogKind::ValueType)
+    );
+    assert_eq!(
+        read_typed_value(
+            &TreeKind::Text("\"EXAMPLE-MCU\"".into()),
+            &ValueType::Text,
+            &product()
+        ),
+        Ok(Value::Text("EXAMPLE-MCU".into()))
+    );
+    for (kind, value_type) in [
+        (TreeKind::Integer(3), ValueType::Int),
+        (TreeKind::Text("false".into()), ValueType::Bool),
+        (
+            TreeKind::Text("3 V".into()),
+            ValueType::Quantity(Dimension::Voltage),
+        ),
+        (TreeKind::Bool(false), ValueType::Text),
+    ] {
+        assert_eq!(
+            read_setting_value(&kind, &value_type, &product()),
+            read_typed_value(&kind, &value_type, &product())
+        );
+    }
+}
+
 fn words(texts: &[&str]) -> Vec<Name> {
     texts.iter().map(|text| name(text)).collect()
 }
