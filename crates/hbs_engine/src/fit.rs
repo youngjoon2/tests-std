@@ -21,10 +21,13 @@
 //! planner refuses the other places, and a plan that holds one does not fit. A derived reading
 //! (`console.number`) is computed by an extractor the description document does not define: a
 //! plan that observes one fits when its line names the declared reading, and this engine does
-//! not run it (`Unsupported` with `DerivedReading`, section 3 and decision 47's C8).
+//! not run it (`Unsupported` with `DerivedReading`, section 3 and decision 47's C8). Nor does it
+//! run a role whose type breaks the rule of safe verbs (`hbs_catalog::safe_verb_faults`, the
+//! decoder's rule, `SafeVerbRule`), or a `start` with arguments (`StartArguments`, bundle B's
+//! named limit 7).
 
 use hbs_bench::DutProfile;
-use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup};
+use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup, safe_verb_faults};
 use hbs_plan::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind,
     PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
@@ -101,8 +104,8 @@ impl Use<'_> {
 /// first role, in plan order, with a problem, then for the first line, in plan order, that
 /// names a role the plan does not bind, then for the first `[identify]` condition that does not
 /// bind. Last what this engine does not run: `Unsupported` for the first role, in plan order,
-/// that a line observes a derived reading of (the first such line's reading) or whose safe verb
-/// declares a required parameter (the derived reading first).
+/// that a line observes a derived reading of (the first such line's reading), whose type breaks
+/// the rule of safe verbs, or that a `start` with arguments names (in that order).
 pub(crate) fn fit(
     runnable: &RunnablePlan,
     registry: &Registry,
@@ -146,7 +149,7 @@ pub(crate) fn fit(
     if let Some((role, member, cause)) = unsupported(&roles, &uses, registry) {
         return Err(EngineError::Unsupported {
             role: role.clone(),
-            member: member.clone(),
+            member,
             cause,
         });
     }
@@ -159,15 +162,18 @@ pub(crate) fn fit(
 }
 
 /// What this engine does not run, for the first role, in plan order, that has one (decision
-/// 47's C8 and C10): the derived reading the first line, in plan order, that observes one of
-/// the role's derived readings names (the engine has no extractor), else the role's safe verb
-/// when it declares a required parameter (the engine calls a safe verb without arguments, in
-/// the releases of H2 and the safe plan it stores, so it has no value for that parameter).
+/// 47's C8, stage 3's gate item I3 and bundle B's named limit 7): the derived reading the first
+/// line, in plan order, that observes one of the role's derived readings names (the engine has
+/// no extractor); else the verb of the first safe state of the role's type, in declared order,
+/// that breaks the rule of safe verbs (`hbs_catalog::safe_verb_faults`: the type, every
+/// position, not the role's position only, so that a hand-built type the decoder would refuse
+/// is refused here whatever position the role names); else the stream of the first `start`, in
+/// plan order, that gives the stream arguments (the engine sends none).
 fn unsupported<'r>(
     roles: &'r [RoleFit],
     uses: &[Use<'r>],
     registry: &Registry,
-) -> Option<(&'r Name, &'r Name, UnsupportedCause)> {
+) -> Option<(&'r Name, Name, UnsupportedCause)> {
     roles.iter().find_map(|role| {
         let kind = registry.types().get(role.kind)?;
         let derived = uses.iter().find_map(|used| match used {
@@ -178,16 +184,23 @@ fn unsupported<'r>(
             _ => None,
         });
         if let Some(reading) = derived {
-            return Some((&role.role, reading, UnsupportedCause::DerivedReading));
+            return Some((
+                &role.role,
+                reading.clone(),
+                UnsupportedCause::DerivedReading,
+            ));
         }
-        let SafeFit::Reach { verb, .. } = &role.safe else {
-            return None;
-        };
-        kind.verb(verb)?
-            .params
-            .iter()
-            .any(|param| param.required)
-            .then_some((&role.role, verb, UnsupportedCause::SafeVerbParams))
+        if let Some(fault) = safe_verb_faults(&kind.safe, &kind.verbs).into_iter().next() {
+            return Some((&role.role, fault.verb, UnsupportedCause::SafeVerbRule));
+        }
+        uses.iter().find_map(|used| match used {
+            Use::Start(start) if start.role == role.role && !start.args.is_empty() => Some((
+                &role.role,
+                start.stream.clone(),
+                UnsupportedCause::StartArguments,
+            )),
+            _ => None,
+        })
     })
 }
 

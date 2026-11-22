@@ -4,7 +4,8 @@
 //! step: parts without a manifest, code, one id in two places (same bytes, other bytes, bytes
 //! not all read, code on one side), a lone part without a digest, the pack pins, the unit
 //! declarations, `twin = "none"`, the type pins, one type id twice, the command files and one
-//! command id twice, and the order of the problems.
+//! command id twice, and the order of the problems. Stage 3: the rule of the release verb
+//! (`hbs_catalog.md` 26.2) where a pack place's type is taken.
 
 use hbs_catalog::fixtures::{
     TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, TEXT_DIGESTS_REGISTRY, TEXT_STD_CAN, TEXT_STD_CONSOLE,
@@ -14,9 +15,10 @@ use hbs_catalog::fixtures::{
 };
 use hbs_catalog::{
     CommandId, CommandLookup, Effects, GroupFilePart, ManifestPart, PackPart, PackPlace, PackState,
-    PartProblem, PinFit, PlaceProblem, Registry, RegistryParts, RegistryProblem, TypeFilePart,
+    PartProblem, PinFit, PlaceProblem, Registry, RegistryParts, RegistryProblem, ReleaseCause,
+    ReleaseFault, TypeFilePart,
 };
-use hbs_schema::fixtures::{digest as fake, type_id, type_name};
+use hbs_schema::fixtures::{digest as fake, name, type_id, type_name};
 use hbs_schema::{Digest, TypeId, UnitProblem, UnitTable};
 use hbs_script::fixtures::{TEXT_DEMO_SPIN_UP, digest_demo_spin_up};
 
@@ -83,13 +85,14 @@ fn parts(packs: Vec<PackPart>) -> RegistryParts {
 }
 
 /// The std pack in the product place as the loader reads `packs/std/`: the six
-/// type files in the order of its manifest.
+/// type files in the order of its manifest, `Product` (the bytes of the product pack table of
+/// `hbs_files`, contract change S3-CS).
 fn std_part() -> PackPart {
     PackPart {
         place: PackPlace::Product,
         folder: "std".to_owned(),
-        manifest: Some(manifest("std", "0.2.0", "LicenseRef-hbstudio")),
-        state: PackState::ProductUnverified,
+        manifest: Some(manifest("std", "0.3.0", "LicenseRef-hbstudio")),
+        state: PackState::Product,
         digest: Some(digest_std_pack()),
         pin: PinFit::NotPinned,
         types: vec![
@@ -245,13 +248,15 @@ fn the_built_registries_select_what_the_hand_computed_content_digests_hash() {
     );
 }
 
-/// A small type of a pack, without a safe state and with an empty twin.
+/// A small type of a pack, without a safe state and with an empty twin. Its one verb is
+/// `stimulate`: an `energize` verb in no state pair would need a release verb (`hbs_catalog.md`
+/// 26.2), which is not what these cases are about.
 const FAN: &str = "type = \"acme.fan@1\"
 per_channel = false
 safe = \"none\"
 
 [verb.spin]
-effect = \"energize\"
+effect = \"stimulate\"
 
 [twin]
 ";
@@ -668,6 +673,196 @@ fn the_pack_pins_select_or_leave_a_pack_and_a_pin_of_no_pack_is_a_problem() {
     );
 }
 
+/// Step 2 in the user place (contract change S3-CS, S3-C plan OD-12 (a)): the pin chooses the
+/// version. The one user version it fits is selected with its types and the other is an
+/// unselected entry with nothing decoded; a project part with the bytes of the chosen version is
+/// one pack in both places; a pin two user versions fit is one `PackPinAmbiguous` with the
+/// versions in the parts' order and no part of the id selected. Slips: the first or the highest
+/// version chosen, the other version said to conflict, a problem per version.
+#[test]
+fn in_the_user_place_the_pin_chooses_the_version() {
+    let files = [("types/fan.type.toml", FAN)];
+    let user = |version: &str, pin: PinFit, digest: char| PackPart {
+        folder: format!("acme\\{version}"),
+        manifest: Some(manifest("acme", version, "MIT")),
+        pin,
+        ..with_types(part(PackPlace::User, "acme", Some(fake(digest))), &files)
+    };
+    let unfit = || PinFit::Unfit {
+        wanted: "=1.0.0".to_owned(),
+    };
+    let summary = |built: &Registry| -> Vec<(String, Vec<PackPlace>, bool)> {
+        built
+            .packs()
+            .iter()
+            .map(|pack| (pack.version.clone(), pack.places.clone(), pack.selected))
+            .collect()
+    };
+    let built = Registry::build(
+        parts(vec![
+            user("1.0.0", PinFit::Fits, 'a'),
+            user("2.0.0", unfit(), 'b'),
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.problems(), []);
+    assert_eq!(
+        summary(&built),
+        [
+            ("1.0.0".to_owned(), vec![PackPlace::User], true),
+            ("2.0.0".to_owned(), vec![PackPlace::User], false),
+        ]
+    );
+    assert_eq!(type_ids(&built), [type_id("acme.fan", 1)]);
+
+    let project = PackPart {
+        manifest: Some(manifest("acme", "1.0.0", "MIT")),
+        pin: PinFit::Fits,
+        ..with_types(part(PackPlace::Project, "acme", Some(fake('a'))), &files)
+    };
+    let built = Registry::build(
+        parts(vec![
+            user("1.0.0", PinFit::Fits, 'a'),
+            user("2.0.0", unfit(), 'b'),
+            project,
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.problems(), []);
+    assert_eq!(
+        summary(&built),
+        [
+            (
+                "1.0.0".to_owned(),
+                vec![PackPlace::User, PackPlace::Project],
+                true
+            ),
+            ("2.0.0".to_owned(), vec![PackPlace::User], false),
+        ]
+    );
+
+    let built = Registry::build(
+        parts(vec![
+            user("1.0.0", PinFit::Fits, 'a'),
+            user("2.0.0", PinFit::Fits, 'b'),
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::PackPinAmbiguous {
+            id: type_name("acme"),
+            versions: vec!["1.0.0".to_owned(), "2.0.0".to_owned()],
+        }]
+    );
+    assert!(built.packs().iter().all(|pack| !pack.selected));
+    assert_eq!(type_ids(&built), []);
+}
+
+/// Step 2 with a pin whose fit is not known (contract change S3-CS, fix round, review C4): the
+/// loader says that the user place holds a version of the pinned id whose manifest did not
+/// read (`PlaceProblem::PinFitUnknown`). The pin then selects no part of the id, the user
+/// version it fits and a project part with the same bytes alike; the place problem is shown
+/// once among the place's, the id has no other pin problem, the entries stay, unselected, and no
+/// type is decoded. A pin of an id with only such a folder is that one problem, not also
+/// `PackPinUnsatisfied`. Slips: the version that could be read chosen silently (the folder that
+/// could not be read left out of the candidates), the id's other place chosen, the unknown pin
+/// said unsatisfied or ambiguous.
+#[test]
+fn a_pin_whose_fit_is_not_known_selects_no_part_of_its_id() {
+    let files = [("types/fan.type.toml", FAN)];
+    let fits = PackPart {
+        folder: "acme\\1.0.0".to_owned(),
+        manifest: Some(manifest("acme", "1.0.0", "MIT")),
+        pin: PinFit::Fits,
+        ..with_types(part(PackPlace::User, "acme", Some(fake('a'))), &files)
+    };
+    let broken = PackPart {
+        folder: "acme\\2.0.0".to_owned(),
+        manifest: None,
+        problems: vec![PartProblem::Missing {
+            file: "pack.toml".to_owned(),
+        }],
+        ..part(PackPlace::User, "acme", None)
+    };
+    let project = PackPart {
+        pin: PinFit::Fits,
+        ..with_types(part(PackPlace::Project, "acme", Some(fake('a'))), &files)
+    };
+    let unknown = |id: &str, folder: &str| PlaceProblem::PinFitUnknown {
+        place: PackPlace::User,
+        id: type_name(id),
+        folders: vec![folder.to_owned()],
+    };
+    let built = Registry::build(
+        RegistryParts {
+            problems: vec![unknown("acme", "acme\\2.0.0")],
+            ..parts(vec![fits, broken, project])
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [
+            RegistryProblem::Place(unknown("acme", "acme\\2.0.0")),
+            RegistryProblem::Pack {
+                place: PackPlace::User,
+                folder: "acme\\2.0.0".to_owned(),
+                problem: PartProblem::Missing {
+                    file: "pack.toml".to_owned(),
+                },
+            },
+        ]
+    );
+    let entries: Vec<(Vec<PackPlace>, bool)> = built
+        .packs()
+        .iter()
+        .map(|pack| (pack.places.clone(), pack.selected))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (vec![PackPlace::User], false),
+            (vec![PackPlace::Project], false)
+        ]
+    );
+    assert_eq!(type_ids(&built), []);
+
+    let built = Registry::build(
+        RegistryParts {
+            unmatched_pins: vec![(type_name("zeta"), "=1.0.0".to_owned())],
+            problems: vec![unknown("zeta", "zeta")],
+            ..parts(Vec::new())
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::Place(unknown("zeta", "zeta"))]
+    );
+    assert_eq!(built.packs(), []);
+
+    // Two user versions the pin fits, and one whose fit is not known: not ambiguous either.
+    let user = |version: &str, digest: char| PackPart {
+        folder: format!("acme\\{version}"),
+        manifest: Some(manifest("acme", version, "MIT")),
+        pin: PinFit::Fits,
+        ..part(PackPlace::User, "acme", Some(fake(digest)))
+    };
+    let built = Registry::build(
+        RegistryParts {
+            problems: vec![unknown("acme", "acme\\3.0.0")],
+            ..parts(vec![user("1.0.0", 'a'), user("2.0.0", 'b')])
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::Place(unknown("acme", "acme\\3.0.0"))]
+    );
+    assert!(built.packs().iter().all(|pack| !pack.selected));
+}
+
 /// Step 5: a declaration of the form that `with_units` refuses is one `Unit` problem, and the
 /// type that writes its symbol does not decode (`unit-unknown`); a declaration not of the form
 /// is a finding of the decoder only, and is not given to `with_units`.
@@ -1067,4 +1262,104 @@ fn calls_nest_at_most_max_call_depth_and_a_group_is_derived_once() {
         effects(&registry, "acme.top"),
         Effects::NotDerivable { .. }
     ));
+}
+
+/// A debugger-like type of a pack: `power_on` turns the target's power on outside every state
+/// pair and names its release verb `power_off` in the same group.
+const PROBE: &str = "type = \"acme.probe@1\"
+per_channel = false
+safe = \"none\"
+
+[group.target_power.verb.power_on]
+effect = \"energize\"
+released_by = \"power_off\"
+[group.target_power.verb.power_off]
+effect = \"de_energize\"
+
+[twin]
+";
+
+/// [`PROBE`] without `released_by`.
+const PROBE_UNRELEASED: &str = "type = \"acme.probe@1\"
+per_channel = false
+safe = \"none\"
+
+[group.target_power.verb.power_on]
+effect = \"energize\"
+[group.target_power.verb.power_off]
+effect = \"de_energize\"
+
+[twin]
+";
+
+/// Step 6, the rule of the release verb (26.2): a pack's type whose unpaired `energize` verb
+/// names a release verb is taken, and the pair is read from the registry; the same type
+/// without the declaration is a problem per fault and not in the registry, though it decodes
+/// without a finding (the rule is the registry's, not the decoder's). Catches: the rule left
+/// out of `build`, held in the decoder, or a refused type kept.
+#[test]
+fn an_unpaired_energize_verb_is_taken_only_with_its_release_verb() {
+    let taken = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "acme", Some(fake('a'))),
+            &[("types/probe.type.toml", PROBE)],
+        )]),
+        UnitTable::product(),
+    );
+    assert_eq!(taken.problems(), []);
+    let probe = taken
+        .type_by_id(&type_id("acme.probe", 1))
+        .unwrap_or_else(|| panic!("the probe is not in the registry"));
+    let power_on = probe
+        .verb(&name("power_on"))
+        .unwrap_or_else(|| panic!("no power_on"));
+    assert_eq!(power_on.released_by, Some(name("power_off")));
+    assert_eq!(
+        probe
+            .verb(&name("power_off"))
+            .map(|verb| verb.released_by.clone()),
+        Some(None)
+    );
+
+    let refused = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "acme", Some(fake('a'))),
+            &[("types/probe.type.toml", PROBE_UNRELEASED)],
+        )]),
+        UnitTable::product(),
+    );
+    assert!(refused.types().is_empty());
+    assert!(refused.packs()[0].types.is_empty());
+    assert_eq!(
+        refused.problems(),
+        [RegistryProblem::ReleaseUnfit {
+            id: type_id("acme.probe", 1),
+            pack: type_name("acme"),
+            file: "types/probe.type.toml".to_owned(),
+            fault: ReleaseFault {
+                verb: name("power_on"),
+                cause: ReleaseCause::Undeclared,
+            },
+        }]
+    );
+    // Not the decoder's rule: the text decodes as it did.
+    let decoded =
+        hbs_catalog::decode_type(&tree_of("probe", PROBE_UNRELEASED), &UnitTable::product());
+    assert_eq!(decoded.diagnostics, []);
+    assert!(decoded.value.is_some());
+}
+
+/// The rule of the release verb is held only where a pack place's type is taken: a registry of
+/// hand-given types (`Registry::new`, the stage-1 file's `supply@1` whose `on` is in no pair)
+/// holds it not. Catches: the rule moved into `new`.
+#[test]
+fn a_registry_of_given_types_does_not_hold_the_release_rule() {
+    let stage_one = hbs_catalog::fixtures::supply_v1();
+    let on = stage_one
+        .verb(&name("on"))
+        .unwrap_or_else(|| panic!("no on"));
+    assert_eq!((on.pair.clone(), on.released_by.clone()), (None, None));
+    let registry = Registry::new(vec![stage_one], UnitTable::product())
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(type_ids(&registry), [type_id("supply", 1)]);
 }

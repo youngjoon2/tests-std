@@ -24,10 +24,10 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hbs_testkit::{Bounded, run_bounded};
+use hbs_testkit::Bounded;
 
-use super::{USER_NOT_READ, copy_tree, std_pack};
-use crate::support::{PROGRAM, case_folder, in_repository, lines_of, supervised};
+use super::{PLACE_LINE, copy_tree, std_pack};
+use crate::support::{case_folder, in_repository, lines_of, run_hbs, supervised};
 
 const BOOT_DIAG: &str = include_str!("../../../../fixtures/s2/errors/boot.diag");
 const CYCLE_DIAG: &str = include_str!("../../../../fixtures/s2/errors/cycle.diag");
@@ -155,7 +155,7 @@ impl Layout {
 
     /// Runs the installed `hbs.exe` with `args` in `cwd`.
     fn hbs(&self, args: &[OsString], cwd: &Path) -> Bounded {
-        run_bounded(&self.hbs, args, cwd, b"", PROGRAM)
+        run_hbs(&self.hbs, args, cwd)
     }
 
     /// `hbs <command> <test> --dut <dut>` in `cwd`.
@@ -220,10 +220,10 @@ fn check_shows_the_corpus_findings_in_the_words_of_boot_messages() {
         assert!(ran.stdout.is_empty(), "{file}: stdout {:?}", ran.stdout);
         let lines = lines_of(&ran.stderr);
         let heads = heads(file, diag);
-        // The findings of the file, then the one registry problem line; the profiles and the
-        // model of the example project have no finding.
-        assert_eq!(lines.len(), heads.len() + 1, "{file}: {lines:#?}");
-        assert_eq!(lines.last().map(String::as_str), Some(USER_NOT_READ));
+        // The findings of the file and nothing more: the profiles and the model of the example
+        // project have no finding, and no place has a problem (the stage-2 line of the unread
+        // user place is gone, contract change S3-CS).
+        assert_eq!(lines.len(), heads.len(), "{file}: {lines:#?}");
         for (line, head) in lines.iter().zip(&heads) {
             assert!(
                 line.starts_with(&format!("{head} ")),
@@ -263,10 +263,9 @@ fn plan_shows_the_reference_plan_of_every_scenario_of_one_test_file() {
             "{id}: the plan text differs:\n{written}"
         );
         let lines = lines_of(&ran.stderr);
-        assert_eq!(
-            lines.last().map(String::as_str),
-            Some(USER_NOT_READ),
-            "{id}"
+        assert!(
+            lines.iter().all(|line| !line.starts_with(PLACE_LINE)),
+            "{id}: {lines:?}"
         );
     }
 }
@@ -300,7 +299,7 @@ fn check_names_the_test_a_scenario_skips_with_its_profile() {
     );
     assert_eq!(ran.exit_code, Some(0));
     assert!(ran.stdout.is_empty(), "stdout {:?}", ran.stdout);
-    assert_eq!(lines_of(&ran.stderr), [USER_NOT_READ]);
+    assert_eq!(lines_of(&ran.stderr), Vec::<String>::new());
 }
 
 /// A load error of either command ends with its message and code 2, and nothing on stdout.

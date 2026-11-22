@@ -96,7 +96,7 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 ### 2.1 실행 파일 (`src/main.rs`)
 
 1. 인자는 `std::env::args_os()`에서 프로그램 이름을 뺀 것이다. `parse_args`가 `Err(e)`면 8.1절의 메시지와 사용법 줄을 stderr에 쓰고 종료 코드 2다. `Ok(Command::Fmt(request))`면 설치를 찾지 않고 `fmt(&request, stdout, stderr)`를 부르고 그 코드의 수로 끝난다(19.3절). 아래 2~4는 `run`, `check`, `plan`의 것이다.
-2. `std::env::current_exe()`로 자기 경로를 얻어 `Install::beside`에 준다. 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다. 다른 길로 배치를 찾지 않는다.
+2. `std::env::current_exe()`로 자기 경로를 얻어 `Install::beside`에 준다. 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다. 다른 길로 배치를 찾지 않는다. 그다음 `hbs_files::app_places(경로)`의 `folders`에서 사용자 팩 자리(`AppFolders::user_packs`)를 얻어 `Install::with_user_packs`로 준다(계약 변경 S3-CS, 4절). known-folder 호출이 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다: 다른 폴더를 세우지 않고, 사용자 자리 없이 돌지도 않는다.
 3. `run(&request, &install, &HostLimits::PRODUCT, <빌드의 판>, stdout, stderr)`. `<빌드의 판>`은 `hbs_cli` 패키지의 판(`CARGO_PKG_VERSION`, 컴파일할 때 정해진다)이다. `check`와 `plan`은 `check(&request, &install, stdout, stderr)`, `plan(&request, &install, stdout, stderr)`이다(20.5절, 20.6절).
 4. `Ok(code)`면 `code`의 수(`run`은 0~4, `check`와 `plan`은 0과 1)로, `Err(e)`면 `e.exit_code()`의 수로 끝난다. `Err(e)`의 메시지는 그 함수가 이미 썼으므로 다시 쓰지 않는다.
 5. 콘솔 제어 처리기, 신호 처리, 재시도는 없다(콘솔 제어는 계약 32).
@@ -164,9 +164,11 @@ hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <
 |---|---|
 | `sim_host()` | `<폴더>\hbs-sim.exe` |
 | `packs()` | `<폴더>\packs`: 계약 50의 제품 팩 자리(20.4절). 계약 행 i3이 더했다. 폴더 이름은 `hbs_files::PRODUCT_PACKS`이고 `hbs_files::app_places`의 제품 팩 자리와 같은 경로다(S2-N16a가 합쳤다, 행 i3의 요청 11) |
+| `user_packs()` | 사용자 팩 자리(`Option<&Path>`). `beside`는 `None`이고 `with_user_packs(place)`가 `Some(place)`로 바꾼다(계약 변경 S3-CS). `hbs.exe`는 `hbs_files::AppFolders::user_packs`(`<로컬 앱 데이터>\hbstudio\packs`)를 준다(2.1절의 2). 라이브러리를 부르는 쪽(시험)은 자기 자리를 값으로 준다: 시험은 이 PC의 자리가 아니라 스크래치 폴더를 준다 |
 
 - `<폴더>`는 `executable`의 부모다. 경로를 지을 뿐이고 있는지 보지 않는다. 없는 것은 그것을 읽거나 띄우는 자리(20.4절의 A3, 6.1절의 10)가 알린다.
 - PATH 탐색, 선택, 환경 변수, 다른 폴더는 없다. 시험은 한글과 공백이 든 임시 폴더에 이 배치를 짓는다(ACC-1.6).
+- 사용자 팩 자리가 없는 배치(`beside`만)의 적재는 그 자리를 읽지 않고, 레지스트리가 `PlaceNotRead { User }`로 그렇게 말한다(20.9절의 줄 `hbs: 팩 자리 user: 쓸 수 없음(읽지 않음)`, 기록 머리의 `not_read` 항목). `hbs.exe`는 그 배치로 돌지 않는다.
 - 1단계의 고정된 타입 파일 목록(`type_files()`, `STD_TYPE_FILES`, OD-7)은 S2-N16b가 없앴다. 실행이 적재하는 타입 파일은 제품 팩 자리와 프로젝트 팩 자리의 팩 매니페스트가 정하고(20.4절의 A3), 시뮬레이터에 주는 것은 프로필의 역할이 쓰는 타입이다(A11).
 - 시험은 `hbs_files::fixtures::product_place()`의 자리(저장소의 `packs/`. 전환 꾸러미 S2-CX 전에는 옮겨 둔 std 팩의 자리 `fixtures/s2/packs/`였다)를 설치의 `packs`로 옮겨 쓴다(계획 W-5, L-8, 시험 `install`).
 
@@ -452,7 +454,8 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|
 | `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` |
 | `Engine(Unsupported { role, member, cause: DerivedReading })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 파생 읽기를 읽지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진에는 파생 읽기의 추출기가 없다, `hbs_engine.md` 3절) |
-| `Engine(Unsupported { role, member, cause: SafeVerbParams })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C10. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진이 그것을 돌리지 않는다, `hbs_engine.md` 3절) |
+| `Engine(Unsupported { role, member, cause: SafeVerbRule })` | `hbs: 쓸 수 없음(<role>.<member>: 안전 동작은 안전 쪽으로 de_energize이고 매개변수가 없어야 한다)` (계약 변경 S3-CS 행 CS-a, 2단계의 `SafeVerbParams`와 그 글 `이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다`를 대신한다. 역할의 타입이 안전 동작의 규칙(`hbs_catalog.md` 26.1절, 관문 I3)을 어긴다: 팩 자리의 타입은 복호기가 이미 거부하므로 이 줄은 손으로 지은 타입에만 선다, `hbs_engine.md` 3절) |
+| `Engine(Unsupported { role, member, cause: StartArguments })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 start의 인자를 보내지 않는다)` (계약 변경 S3-CS 행 CS-a, 묶음 B의 이름 붙은 한계 7, 꾸러미 S2-C 결정 57절의 3. `<member>`는 그 `start`의 스트림이다. 계획기가 채운 기본값도 인자다, `hbs_engine.md` 3절) |
 | `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` |
 | `Engine(AlreadyFinished)` | `hbs: 내부 결함: 끝난 엔진에 입력을 넣었다` |
 | `Fold(NoHeader)` | `hbs: <기록>: 기록이 아니다: 머리가 없다` |
@@ -495,6 +498,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `Event::Dropped(count)` | `hbs: 시뮬레이터의 메시지 <messages>개와 형식 위반 <faults>개를 버렸다` |
 | `Event::StderrDropped(loss)` | `hbs: 시뮬레이터의 stderr <bytes>바이트를 버렸다` |
 | 실행 파일 경로를 모름(2.1절의 2) | `hbs: 실행 파일의 경로를 알 수 없다: <오류의 글>` |
+| 사용자 팩 자리를 모름(2.1절의 2, known-folder 호출의 실패. 계약 변경 S3-CS) | `hbs: 사용자 팩 자리를 알 수 없다: <폴더> 폴더를 얻지 못했다(<코드>): <글>`. `<폴더>`는 물은 known folder(`RoamingAppData`, `LocalAppData`), `<코드>`는 `HRESULT`의 16진(`0x`와 8자리), `<글>`은 시스템의 글(계약이 아니다). 호출이 없는 시스템은 `hbs: 사용자 팩 자리를 알 수 없다: 이 시스템에는 <폴더> 폴더를 묻는 호출이 없다`. 종료 코드 2, 아무것도 읽지 않았다 |
 | `Output { detail, code }` | `hbs: 결과를 쓰지 못했다: <detail>`. 종료 코드는 `code`(기록의 fold)다(6.2절) |
 
 고장 줄의 `<까닭>`은 그 `fault` 줄의 자세한 것(`kind`와 `text`)에서 짓는다. `<text>`는 자세한 것의 `text` 그대로다.
@@ -547,7 +551,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 - stderr에 있어야 하는 줄: `pass`, `fail_current`, `fail_teardown`(둘), `sim_lost`(`pass.hbt`를 돈다)는 `always` 줄의 경고 `window-from-send`(7.3절). `limit_static`은 `limit-exceeded` 진단과 8.5절의 거부 줄. `nothing`은 8.5절의 "테스트 없음" 줄. `sim_lost`는 8.5절의 `port_lost` 줄(`출력이 닫혔다`).
 - 계약 25의 정적 검사가 더한 경고(S2-N9b, `hbs_plan.md` 4.13.4절의 짝 `plan_<id>_s2()`가 가진 진단): `pass`, `fail_current`, `sim_lost`는 9행 `expect`의 `needs-hold`(9:7, 창 안의 `for` 없는 범위), `fail_teardown`은 둘째 테스트 18행의 `needs-hold`(18:7. 첫 테스트 8행은 `always`라서 없다), `foreign_setpoint`는 4행 `main.on`의 `energize-unset`(4:3, 앞선 `main.set`이 없다). 경고라서 실행을 막지 않고 종료 코드, stdout, 기록은 그대로다. `limit_static`, `nothing`, `no_verdict`, `peer_faults`는 더한 것이 없다(`hbs_plan.md` 4.13.4절: 1단계 `registry_std()`의 `supply@1`은 `pair`를 선언하지 않으므로 `peer_faults` 6행에 `left-held`가 없다).
 - 시험 `scenarios`는 이 줄들과 위의 `hbs:` 줄 밖의 stderr 줄이 없다는 것을 본다. 진단 줄은 경로, 위치, 심각도, 종류와 줄 끝의 데이터로 견주고 메시지 글은 견주지 않는다(7.3절: 그 글은 계약이 아니다).
-- S2-N16b부터(20.4절의 적재기와 2단계 std 팩): 기준 기록과 대화록은 2단계의 다시 낸 기준 `a_<id>`(`fixtures/s2/runs/`, `fixtures/s2/transcripts/`)이고 종료 코드와 stdout의 줄은 위 표 그대로다. stderr의 첫 `hbs:` 줄은 모든 시나리오에서 사용자 팩 자리의 줄 `hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)`(20.9절)이다. `peer_faults`에는 6행 `main.on`의 `left-held`(6:3) 경고가 더해진다: 2단계 std 팩의 `supply`는 `on`의 상태 쌍을 선언한다(꾸러미 S2-C 결정 31절의 5와 6). 위 글머리의 "1단계 `registry_std()`"는 1단계 std 팩을 말한다.
+- S2-N16b부터(20.4절의 적재기와 2단계 std 팩): 기준 기록과 대화록은 2단계의 다시 낸 기준 `a_<id>`(`fixtures/s2/runs/`, `fixtures/s2/transcripts/`)이고 종료 코드와 stdout의 줄은 위 표 그대로다. 2단계에는 stderr의 첫 `hbs:` 줄이 모든 시나리오에서 사용자 팩 자리의 줄 `hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)`(20.9절)이었다. 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 읽고, 사용자 팩이 없는 PC(기준의 PC)에서는 그 줄이 없다(4절, 20.9절). `peer_faults`에는 6행 `main.on`의 `left-held`(6:3) 경고가 더해진다: 2단계 std 팩의 `supply`는 `on`의 상태 쌍을 선언한다(꾸러미 S2-C 결정 31절의 5와 6). 위 글머리의 "1단계 `registry_std()`"는 1단계 std 팩을 말한다.
 
 ## 11. 응답 대응표 (ER-3, FB-2, FB-5, I7, OD-41)
 
@@ -884,7 +888,7 @@ S2-N5가 이 절을 구현했다. 별도 검토 뒤 수정 회차가 하나 있�
 | 명령 `check`, `plan`, `run`의 꼴과 종료 코드, 단계 낱말 `정적 검사`, `check`가 건너뛴 테스트를 이유와 함께 보인다 | 꾸러미 S2-C 계획 1.1절, 4절의 계약 48, 부록 A 5절. 설계 7장 "명령줄". `requirements.md` CHK-5. `ux.md` 3절 |
 | 테스트 파일 여럿은 실행 하나다. 선택이 뺀 테스트는 기록에 없고 머리가 선택을 쓴 그대로 싣는다 | 계획 OD-66 (a). `hbs_engine.md` 16.9절. `hbs_record.md` 4.2절 |
 | 아무것도 고르지 않았거나 고른 것이 모두 건너뛰면 거부가 아니라 종료 3 | 계획 2절의 19. `hbs_plan.md` 6.2절 |
-| 적재: `find_project`, 제품 자리와 프로젝트 자리, 사용자 자리는 읽지 않음, `load_registry`, `Registry::build`, 세대 1, 사슬, import의 닫힘, 목록의 프로필, 절차 파일, 이미지의 사실 | 계획 4절의 계약 48, 3.2절, 3.5절, OD-11 (a), OD-62 (a), OD-69 (a). `hbs_files.md` 17~23절, 29절. `hbs_plan.md` 2절, 4.10절, 6절, 7절. `hbs_catalog.md` 23절 |
+| 적재: `find_project`, 제품 자리와 프로젝트 자리, 사용자 자리는 읽지 않음(계약 변경 S3-CS 뒤로 읽는다: 프로젝트가 고정한 팩만, `hbs_files.md` 29.1절), `load_registry`, `Registry::build`, 세대 1, 사슬, import의 닫힘, 목록의 프로필, 절차 파일, 이미지의 사실 | 계획 4절의 계약 48, 3.2절, 3.5절, OD-11 (a), OD-62 (a), OD-69 (a). `hbs_files.md` 17~23절, 29절. `hbs_plan.md` 2절, 4.10절, 6절, 7절. `hbs_catalog.md` 23절 |
 | 시뮬레이터의 인자: `dut`는 사슬의 파일마다, `type`은 프로필의 역할이 쓰는 타입마다, 그 수는 코드 상수가 묶고 넘으면 이름 붙은 오류 | 계획 OD-47 (a), 계약 48. `hbs_sim.md` 18.1절, 27절의 H20 |
 | `find_project`에는 `..`가 없는 절대 경로를 준다. `NotAbsolute`의 글은 "절대 경로가 아님"이다. 사슬 오류는 발췌와 함께 보인다 | 꾸러미 S2-C 결정 24절(F33), 25절(F1, F33). `hbs_files.md` 16.1절, 18절 |
 | 머리의 선택과 이미지 해시를 채우는 규칙, 같은 파일이 `dut`와 `listed_dut`에 함께 들 때의 규칙, 두 `PackPlace`를 옮김 | 결정 23절의 6, 13. `hbs_record.md` 4.2절, 14절의 36. `hbs_files.md` 29.3절 |
@@ -974,13 +978,13 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 | A0 | 요청: 테스트 파일이 하나 이상(`check`, `run`). 경로가 유니코드인지(테스트 파일, `dut`, 설치의 `packs()`, 그리고 `run`은 `out`과 설치의 `sim_host()`, 그 차례). `run`의 `out`을 절대 경로로(6.1절의 0) | `TestCount { count: 0 }`, `NotUnicode`, `OutPath` |
 | A1 | 테스트 파일마다(받은 차례) `read_input(경로, 기대)`, `TextDocument::parse`, `hbs_script::parse`(6.1절의 1) | `Input`, `Text` |
 | A2 | 프로젝트: 테스트 파일마다 `std::path::absolute(경로)`를 `find_project`에 준다. 모든 테스트 파일의 답이 같아야 한다(같은 폴더, 또는 모두 프로젝트 없음). 있으면 `<프로젝트>\hbstudio.toml`을 `read_input`, `parse_toml`, `hbs_bench::decode_project` | `AbsolutePath`, `Project`, `ProjectsDiffer`(첫 파일과 다른 첫 파일), `Input`, `Toml`, `Decode` |
-| A3 | 레지스트리: `load_registry(&PackPlaces { product: Some(install.packs()), project: 프로젝트 폴더의 project_pack_place }, 프로젝트 값, &[])`, 그 조각으로 `Registry::build(조각, UnitTable::product())`. 스냅숏은 세대 `Generation(1)`이고 내용 다이제스트는 `registry_content_digest`(고른 팩과 `[type]` 고정, `hbs_files.md` 29.2절)다. 레지스트리의 문제는 20.9절의 줄로 보이고 멈추지 않는다 | 없다(문제는 레지스트리의 내용이다) |
+| A3 | 레지스트리: `load_registry(&PackPlaces { product: Some(install.packs()), user: install.user_packs(), project: 프로젝트 폴더의 project_pack_place }, 프로젝트 값, &[])`(`user`는 계약 변경 S3-CS. `hbs.exe`의 배치는 언제나 준다, 4절), 그 조각으로 `Registry::build(조각, UnitTable::product())`. 스냅숏은 세대 `Generation(1)`이고 내용 다이제스트는 `registry_content_digest`(고른 팩과 `[type]` 고정, `hbs_files.md` 29.2절)다. 레지스트리의 문제는 20.9절의 줄로 보이고 멈추지 않는다 | 없다(문제는 레지스트리의 내용이다) |
 | A4 | 프로필 사슬: `profile_name_of(dut)`, `read_profile_chain(dut, 기대)`. `기대`는 `dut.expected`가 있으면 그것 하나, 없으면 빈 목록이다. `InputRef`는 다이제스트 하나만 지니므로, `expected`를 준 요청은 파일 하나인 프로필(`extends` 없음)만 돌 수 있다: 사슬이 파일 `n`개(`n` ≥ 2)면 `read_profile_chain`이 사슬을 끝까지 읽은 뒤 `Chain(LengthMismatch { expected: 1, read: n })`이고 종료 2다(`hbs_files.md` 17절, 20.13절). 사슬의 파일마다(잎이 먼저) `parse_toml`, `decode_dut_layer(트리, registry.units(), Some(그 파일 이름의 이름))`. 그다음 `resolve_profile(층들)` | `Input`(이름 규칙, 8.2절), `Chain`, `Toml`, `Decode`(층의 값이 없으면 그 층의 파일, 풀이의 값이 없으면 잎 파일) |
 | A5 | 모델: 풀린 프로필의 `sim`이 있으면 그 값을 쓴 층의 파일(`source_of("sim")`이 이름 짓는 조상의 파일, 없으면 잎) 옆에서 `resolve_sibling`, 그다음 6.1절의 3(복호의 단위 표는 `registry.units()`) | 6.1절의 3과 같다. 경로 규칙의 글은 8.2절의 모델 경로 행이고 위치는 그 층의 파일에서 `sim` 값의 시작이다 |
 | A6 | 절차 파일: `procedures`가 있으면 그 값을 쓴 층의 파일 옆에서 `resolve_sibling`, `read_input`, `TextDocument::parse`, `hbs_script::parse` | `Input`(경로 규칙의 글은 20.9절의 절차 파일 행), `Text` |
 | A7 | import: 테스트 파일마다 `close_imports(뿌리, 읽개)`. 읽개는 `read_import(가져오는 파일, 쓴 글)`의 답을 `ImportSource`로 옮긴다: `File { path, file }`은 경로의 글과 바이트와 다이제스트, 나머지는 같은 이름의 갈래다. 닫힘의 한도와 읽지 못한 import는 계획의 진단이다(`hbs_plan.md` 4.10절, 7절) | 없다(진단이다) |
 | A8 | 목록의 프로필(OD-69 (a)): 모든 테스트 파일의 `listed_profiles`를 처음 이름 지은 차례로 한 번씩, 실행 프로필의 이름은 빼고. 이름마다 실행 프로필 잎 파일의 폴더에서 `<이름>.dut.toml`로 A4를 한다. 그 절차 파일은 읽지 않는다(`procedures: None`). 실패는 멈추지 않는다: `Listed::NotLoaded { name, reason }`이고, `reason`은 그 실패가 실행 프로필의 것이었으면 쓴 메시지(8.2절, 20.9절)의 첫 줄에서 앞의 `hbs: `를 뺀 글이다. 그 진단(`duts` 줄)은 계획이 내고 오류로 센다 | 없다 |
-| A9 | 이미지: 풀린 프로필의 `[image]` 항목마다(프로필의 차례) 그 값을 쓴 층의 파일(`source_of("image")`) 옆에서 `resolve_sibling`, `read_input(경로, None)`, `image_segments(바이트, base)`. 사실은 `Present { digest, segments }`이고, 파일이 없으면 `Missing`, 그 밖의 읽기 실패, 경로 규칙의 실패, `image_segments`의 거절은 `Unreadable { detail }`(20.9절의 이미지 글)이다. 없음은 시스템의 글로 가르지 않는다(`InputError::Read`의 `detail`은 로캘마다 다르고 계약이 아니다, 8.2절): `read_input`이 `Read`로 실패하면 그 경로에 `std::path::Path::try_exists`를 한 번 묻고, `Ok(false)`면 `Missing`, `Ok(true)`나 `Err`면 그 `Read`의 `detail`로 `Unreadable`이다 | 없다(사전 점검이 본다, `hbs_plan.md` 6.2절) |
+| A9 | 이미지: 풀린 프로필의 `[image]` 항목마다(프로필의 차례) 그 값을 쓴 층의 파일(`source_of("image")`) 옆에서 `resolve_sibling`, `read_input(경로, None)`, `image_segments(바이트, format, base)`(항목이 선언한 형식과 기준 주소, `hbs_bench::Image`의 `format`과 `base`. 원시 이진은 `format = "binary"`가 선언할 때만 읽는다, 계약 변경 S3-CS 행 CS-a, `hbs_files.md` 22절). 사실은 `Present { digest, segments }`이고, 파일이 없으면 `Missing`, 그 밖의 읽기 실패, 경로 규칙의 실패, `image_segments`의 거절은 `Unreadable { detail }`(20.9절의 이미지 글)이다. 없음은 시스템의 글로 가르지 않는다(`InputError::Read`의 `detail`은 로캘마다 다르고 계약이 아니다, 8.2절): `read_input`이 `Read`로 실패하면 그 경로에 `std::path::Path::try_exists`를 한 번 묻고, `Ok(false)`면 `Missing`, `Ok(true)`나 `Err`면 그 `Read`의 `detail`로 `Unreadable`이다 | 없다(사전 점검이 본다, `hbs_plan.md` 6.2절) |
 | A10 | 계획: 테스트 파일마다 `PlanInput { files, pack_groups, registry, dut: Some(DutInput { profile, procedures }), listed }`. `files`는 그 파일의 닫힘(`Closure::files`), 그다음 절차 파일(있으면, `procedures`가 그 자리), 그다음 팩 그룹의 명령 파일이다. 팩 그룹의 명령 파일은 레지스트리 조각의 글(`GroupFilePart::text`)을 `TextDocument::parse`, `hbs_script::parse`한 것이고 `pack_groups`가 그 자리를 가리킨다(결정 29절의 2). `listed`는 그 테스트 파일의 `hbs_plan::listed_profiles(스크립트)`(그 파일의 `duts` 줄이 이름 지은 차례로 한 번씩)에서 실행 프로필의 이름을 뺀 이름마다, 그 차례로, A8이 그 이름에 지은 항목(`Listed::Profile` 또는 `Listed::NotLoaded`)이다: `PlanInput::listed`는 `files[0]`의 `duts` 줄이 이름 짓는 프로필이다. 다른 테스트 파일만 이름 지은 프로필은 그 파일의 입력에 들지 않고, 그 프로필의 진단(`NotLoaded`의 `duts` 줄 진단 포함)은 그 이름을 쓴 파일의 `duts` 줄에 선다. `run`과 `check`는 `build_run(입력들)`(테스트 파일의 차례), `plan`은 `build(입력)` | 없다(진단이다) |
 | A11 | 시뮬레이터의 타입(`run`만): 프로필의 역할마다(프로필 차례) `registry.lookup(역할의 타입 이름)`이 `Found`인 타입, 처음 쓴 차례로 한 번씩. 그 파일은 `pack_of_type`의 팩이 있는 자리와 폴더와 조각의 `TypeFilePart::file`이고, 바이트는 적재가 읽은 그 바이트다(조각의 글, 다시 읽지 않는다). 시뮬레이터의 단위 입력(행 j0): `registry.pack_units()`가 비지 않았으면 그 목록을 `PackUnit`으로 옮긴 것의 `hbs_wire::record::encode_units` 글(20.8절) | 계획이 검사를 지났는데(심각도 `error`나 `unresolved`인 진단이 없다) 프로필의 역할의 타입을 레지스트리가 찾지 못하거나(`Missing`) 둘 이상의 major로 찾으면(`Ambiguous`), 프로필 차례로 첫 그 역할에서 `RoleTypeMissing { role, type_name }`나 `RoleTypeAmbiguous { role, type_name }`다(S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C3, 20.19절의 2): 그런 역할은 어느 `uses` 줄도 부르지 않는 역할이다(부르는 줄은 자기 타입 이름을 묶고, 레지스트리가 주지 않는 타입은 계획의 진단이다). 시뮬레이터는 프로필의 모든 역할의 타입을 받으므로(`hbs_sim.md` 19절의 7) 그 타입 없이 띄우지 않는다. 계획이 검사를 지나지 못했으면 역할을 보지 않는다: 그 계획은 거부되어 시뮬레이터를 띄우지 않고(6.1절의 8) 진단이 까닭을 말한다. `TooManyTypes { count }`(`TYPE_INPUTS_MAX`보다 많으면). `encode_units`가 거절하면 `Units(그 오류)`다: 단위 입력을 빼고 띄우지 않는다. 그 목록은 머리의 `units`와 같은 값이고 같은 철자로 쓰이므로(`hbs_wire.md` 19절), 빼고 띄우면 시뮬레이터가 제품 표로 복호해 머리가 말하는 표와 다른 표를 쓰고, 그 머리도 쓰이지 않는다. 레지스트리가 받은 선언이라 S2-N12의 쓰기가 거절할 값은 없어야 하지만, 거절이 오면 말없이 넘기지 않고 이름 붙은 적재 오류로 멈춘다(종료 2, 실행 폴더 없음, 20.9절의 글) |
 | A12 | 다이제스트(`run`만): `run_inputs_digest(RunInputs { tests, dut, sim, imports, procedure, listed, registry })`. 목록은 20.8절의 `inputs`와 같은 파일, 같은 차례이고 `registry`는 A3의 내용 다이제스트다 | 없다 |
@@ -988,11 +992,11 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 - **`find_project`에 주는 경로.** `std::path::absolute`의 답이다(Windows에서 `GetFullPathNameW`: 현재 폴더를 붙이고 `.`과 `..`을 글로 푼다). 적재기는 그 밖에 경로를 고치지 않는다. 그 답이 절대 경로가 아니거나 `..` 조각을 지니면(`\\?\`로 시작하는 경로는 `absolute`가 풀지 않는다) `find_project`의 거절(`NotAbsolute`, `ParentSegment`)이 그대로 `Project` 오류다. 경로 글과 기록의 경로는 받은 글 그대로이고, 절대 경로는 프로젝트를 찾을 때만 쓴다.
 - **프로젝트는 실행에 하나다.** 테스트 파일들이 서로 다른 프로젝트에 있으면(한쪽만 프로젝트에 있어도) 어느 프로젝트도 고르지 않고 멈춘다: 팩 자리와 고정이 다르면 같은 줄이 다른 타입으로 풀린다(설계 4: 같은 id를 두 쪽이 내면 말없이 이기지 않는다).
 - **프로젝트 파일은 실행의 입력이 아니다.** `inputs`와 실행 입력 다이제스트에 줄이 없다(`hbs_files.md` 29.3절의 줄 목록). 그것이 실행에 주는 것(프로젝트 팩 자리의 팩, `[type]` 고정, `[pack]` 고정이 고른 것)은 레지스트리 내용 다이제스트와 머리의 `packs`가 덮는다.
-- **레지스트리의 문제는 멈추지 않는다**(`hbs_catalog.md` 23.4절: 문제는 내용이다). 그 문제가 테스트에 닿으면(쓰는 타입이 없다, 충돌로 고르지 않은 팩의 타입) 그 줄의 계획 진단이 말한다. 사용자 자리를 읽지 않았다는 문제(`PlaceNotRead { place: User }`)도 줄 하나로 보인다(정직성 규칙 6).
+- **레지스트리의 문제는 멈추지 않는다**(`hbs_catalog.md` 23.4절: 문제는 내용이다). 그 문제가 테스트에 닿으면(쓰는 타입이 없다, 충돌로 고르지 않은 팩의 타입) 그 줄의 계획 진단이 말한다. 사용자 자리를 읽지 않았다는 문제(`PlaceNotRead { place: User }`, 사용자 자리가 없는 배치)도 줄 하나로 보인다(정직성 규칙 6). 사용자 자리의 고정하지 않은 팩과 자리 안의 링크도 줄 하나씩이다(계약 변경 S3-CS, 20.9절).
 - **TOML 복호기에 주는 이름.** `decode_dut_layer`(A4, A8)에 주는 이름은 그 층의 파일의 이름이다: `hbs_files::profile_name_of(그 파일)`. 벤치 파일의 복호기(`decode_bench`)도 같은 규칙으로 그 파일의 이름을 준다(꾸러미 S2-CG 결정 27절의 7, 20.17절의 4). 다만 **2단계 명령줄은 벤치 파일을 복호하지 않는다**: 시뮬레이션 실행에는 벤치 파일이 필요 없고(설계 14장의 2) `check`, `plan`, `run` 어느 것도 벤치 파일을 읽지 않는다(아래 "읽는 것"). 그래서 2단계에는 이 규칙을 따르는 명령줄 코드가 없고, 벤치 파일의 이름(`<이름>.bench.toml`의 `<이름>`)을 복호기에 주는 것은 벤치 파일을 읽는 3단계의 명령줄이다. 같은 한계의 편집기 쪽(작업공간의 레지스트리 층도 2단계에는 벤치 파일에 그 이름을 주지 않는다)은 G 차선의 계약이 적는다(단계 전체 검토의 e2e-5). 목록의 프로필의 파일은 `hbs_files::profile_beside(실행 프로필의 잎, 이름)`이다(같은 결정의 6, `hbs_files.md` 32절).
 - **조상이 쓴 경로.** 모델, 절차 파일, 이미지의 상대 경로는 그 값을 쓴 층의 파일 폴더에서 푼다: 풀린 프로필의 값과 범위는 그 파일의 것이고(`hbs_bench.md`의 `inherited`, `source_of`), 조상의 경로를 잎의 폴더에서 풀면 다른 파일을 읽는다.
 - **적재가 읽은 바이트.** 타입 파일과 팩 그룹 파일의 바이트는 `load_registry`가 읽은 바이트(조각의 글, 꾸러미 S2-C4가 조각에 실었다)를 쓴다. 다시 읽으면 레지스트리가 복호한 바이트와 시뮬레이터가 받는 바이트가 다를 수 있다.
-- **읽는 것.** 테스트 파일, 프로젝트 파일, 두 팩 자리(사용자 자리는 아니다), 실행 프로필과 목록의 프로필의 사슬, 모델, 절차 파일, import한 파일, 이미지. 그 밖은 읽지 않고, 환경 변수와 설정을 읽지 않으며, `run`의 실행 폴더 밖에 쓰지 않는다.
+- **읽는 것.** 테스트 파일, 프로젝트 파일, 팩 자리(제품, 배치가 준 사용자 자리, 프로젝트. 사용자 자리는 계약 변경 S3-CS부터이고 프로젝트가 고정한 팩만 읽는다), 실행 프로필과 목록의 프로필의 사슬, 모델, 절차 파일, import한 파일, 이미지. 그 밖은 읽지 않고, 환경 변수와 설정을 읽지 않으며, `run`의 실행 폴더 밖에 쓰지 않는다.
 
 ### 20.5 `hbs check`
 
@@ -1042,7 +1046,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 | `registry` | 레지스트리 내용 다이제스트(A3, `hbs_files.md` 29.2절). 1단계의 타입 집합 다이제스트는 머리에 없고 `initialize`의 `manifest_sha256`이다(아래) |
 | `input_digest` | A12의 실행 입력 다이제스트 |
 | `inputs` | 아래 표의 차례 |
-| `packs` | `Registry::packs()`에서 고른(`selected`) 팩마다 `PackItem::Pack(PackRef { id, version, digest, state: state.as_str() })`, 그 차례(id, 판). 그다음 레지스트리 문제 `PlaceNotRead { place }`마다 `PackItem::NotRead { place }`, 문제의 차례. 2단계 실행에는 사용자 자리의 항목이 언제나 하나 있다(OD-62 (a)). 고르지 않은 팩(충돌, 맞지 않는 고정, 코드)은 들지 않는다: 쓰이지 않았고, 레지스트리 문제의 줄이 말한다 |
+| `packs` | `Registry::packs()`에서 고른(`selected`) 팩마다 `PackItem::Pack(PackRef { id, version, digest, state: state.as_str() })`, 그 차례(id, 판). 그다음 레지스트리 문제 `PlaceNotRead { place }`마다 `PackItem::NotRead { place }`, 문제의 차례. 2단계 실행에는 사용자 자리의 항목이 언제나 하나 있었다(OD-62 (a)). 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 주므로 그 항목이 없다: 사용자 자리의 고정하지 않은 팩, 링크, 비거나 없는 사용자 자리는 항목이 아니다(Step 0 2.6절: 머리 `packs`는 고른 팩과 `NotRead`뿐이다). 고르지 않은 팩(충돌, 맞지 않는 고정, 코드)은 들지 않는다: 쓰이지 않았고, 레지스트리 문제의 줄이 말한다 |
 | `units` | `registry.pack_units()`의 선언마다 `PackUnit { pack, unit }`, 그 차례(행 j0, `hbs_catalog.md` 23.13절). 고른 팩이 선언한 단위 선언 전부이고, 레지스트리가 받지 않은 선언도 든다(머리의 `unit_table`이 같은 문제를 다시 낸다, `hbs_record.md` 4.5절) |
 | `selection` | `RunSelection { tests: selection.tests, tags: selection.tags }`, 쓴 그대로. 둘 다 비면 없다 |
 | `images` | A9의 사실 가운데 `Present`인 것마다 `ImageRef { name, input: digest }`, 프로필의 `[image]` 차례. `Missing`과 `Unreadable`은 해시가 없어 들지 않는다(사전 점검의 거절이 말한다) |
@@ -1127,19 +1131,26 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 
 | 문제 | 줄 |
 |---|---|
-| `PlaceNotRead { place }` | `hbs: 팩 자리 <자리>: 쓸 수 없음(이 단계에서 읽지 않음)`(`ux.md` 3절의 고정 어휘 `쓸 수 없음(<이유>)`, 꾸러미 S2-C 결정 39절의 4, `fix.md`의 C9) |
+| `PlaceNotRead { place }` | `hbs: 팩 자리 <자리>: 쓸 수 없음(읽지 않음)`(`ux.md` 3절의 고정 어휘 `쓸 수 없음(<이유>)`, 꾸러미 S2-C 결정 39절의 4, `fix.md`의 C9). 2단계의 글은 `쓸 수 없음(이 단계에서 읽지 않음)`이었다. 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 언제나 읽으므로 이 줄은 사용자 자리가 없는 배치(`Install::beside`, 4절)를 받은 라이브러리 호출에만 서고, "이 단계에서"는 맞지 않아 뺐다 |
 | `Place(Unreadable { place, path, detail })` | `hbs: 팩 자리 <자리>: <path>: 읽지 못했다: <detail>` |
 | `Place(ManifestMissing { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 없다` |
 | `Place(TooMany { place, limit })` | `hbs: 팩 자리 <자리>: 팩 폴더가 <limit>개보다 많다. 어느 것도 읽지 않았다` |
 | `Place(TooLarge { place, folder, limit })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 <limit>바이트보다 크다` |
+| `Place(Linked { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(링크는 따라가지 않음)`(계약 변경 S3-CS, 꾸러미 S2-C 결정 55절의 2. `<folder>`는 그 자리 안의 이름: `<id>`, `<id>\pack.toml`, 사용자 자리는 `<id>\<판>`과 `<id>\<판>\pack.toml`도). 글은 링크의 종류를 말하지 않는다: 파일을 가리키는 링크도 있고, 따라가지 않으므로 무엇을 가리키는지 읽지 않는다(수정 회차, 검토 F7. 처음의 글은 `링크한 폴더는 따라가지 않음`이었다) |
+| `Place(Linked { place, folder: "" })` | `hbs: 팩 자리 <자리>: 쓸 수 없음(링크는 따라가지 않음)`: 자리의 폴더 자체가 링크다(수정 회차, 검토 F2) |
+| `Place(NotPinned { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(프로젝트가 고정하지 않은 팩)`(계약 변경 S3-CS, ADR 0032 H. `<folder>`는 `<id>\<판>`. 그 팩은 레지스트리에 없다) |
+| `Place(NotPinnedTooMany { place, limit })` | `hbs: 팩 자리 <자리>: 프로젝트가 고정하지 않은 항목이 <limit>개보다 많다. 하나씩 적지 않았다`(수정 회차, 검토 F3·F4. 고정한 팩은 그대로 쓰인다) |
+| `Place(PinFitUnknown { place, id, folders })` | `hbs: 팩 자리 <자리>: <folders>: 판을 읽지 못해 고정 <id>에 맞는지 모른다. 어느 판도 쓰지 않는다`. `<folders>`는 자리 안 이름(`<id>\<판>`이나 `<id>`)을 `, `로 이은 것(수정 회차, 검토 C4, 꾸러미 S3-C 결정 20절. 그 폴더 자체의 문제는 다른 줄이 말한다) |
 | `Pack { problem: Manifest { diagnostics, .. }, .. }`, `Pack { problem: Findings { file, diagnostics, .. }, .. }` | 진단마다 7.3절의 줄. 경로는 `<팩 폴더 경로>\<file의 /를 \로>`(`Manifest`는 `pack.toml`), 위치는 조각이 실은 그 파일의 글에서 |
 | `Pack { problem: NotToml { file, range, detail, .. }, .. }` | 8.2절의 `Syntax` 행의 꼴(같은 경로, 조각이 실은 글에서 위치와 발췌) |
 | `Pack { problem: NotText { file, valid_up_to, .. }, .. }` | 8.2절의 UTF-8 행의 꼴(같은 경로, 조각이 실은 바이트에서) |
 | `Pack { problem: Missing { file }, .. }` | `hbs: <경로>: 팩이 나열한 파일이 없다` |
 | `Pack { problem: Unreadable { file, detail }, .. }` | `hbs: <경로>: 파일을 읽지 못했다: <detail>` |
+| `Pack { problem: Linked { file }, .. }` | `hbs: <경로>: 쓸 수 없음(링크는 따라가지 않음)`: 나열된 파일이나 그 경로의 폴더가 링크다(수정 회차, 검토 F2. 그 파일은 읽지 않았다) |
 | `PackHasCode { id, place }` | `hbs: 팩 <id>(<자리>): 코드를 선언한 팩이다. 이 단계에는 쓰지 않는다` |
 | `PackConflict { id, places }` | `hbs: 팩 <id>: 자리 <places>의 바이트가 같지 않다. 어느 쪽도 쓰지 않는다` |
 | `PackPinUnsatisfied { id, wanted }` | `hbs: 팩 <id>: 고정 <wanted>에 맞는 팩이 없다` |
+| `PackPinAmbiguous { id, versions }` | `hbs: 팩 <id>: 고정에 맞는 사용자 자리의 판이 둘 이상이다(<versions>). 어느 쪽도 쓰지 않는다`. `<versions>`는 판을 `, `로 이은 것(계약 변경 S3-CS, FB-8) |
 | `TypePinUnsatisfied { name, major }` | `hbs: 타입 <name>: 고정한 major <major>를 낸 팩이 없다` |
 | `Unit(SymbolInvalid { pack, symbol })` | `hbs: 팩 <pack>: 단위 <symbol>: 기호가 이름이 아니다` |
 | `Unit(FactorNotPositive { pack, symbol })` | `hbs: 팩 <pack>: 단위 <symbol>: 배율이 0보다 크지 않다` |
@@ -1148,6 +1159,9 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 | `Unit(DimensionTaken { dimension, packs })` | `hbs: 차원 <dimension>: 이미 있거나 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
 | `Unit(BaseMissing { pack, dimension })` | `hbs: 팩 <pack>: 차원 <dimension>에 배율이 1인 단위가 없다` |
 | `TwinNoneOutsideProduct { id, pack, file }` | `hbs: 팩 <pack>: <file>: 타입 <id>에 쌍둥이가 없다. 그것은 제품 팩만 할 수 있다` |
+| `ReleaseUnfit { id, pack, file, fault: { verb, cause: Undeclared } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a, `hbs_catalog.md` 26.2절. 아래 두 행도) |
+| `ReleaseUnfit { .., fault: { verb, cause: NotTaken { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 <release>를 선언하지 않는다` |
+| `ReleaseUnfit { .., fault: { verb, cause: Unfit { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>의 놓는 동작 <release>는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다` |
 | `DuplicateType { id, packs }` | `hbs: 타입 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
 | `GroupNotDefinedOnce { id, pack, file, lines }` | `hbs: 팩 <pack>: <file>: 그룹 <id>의 group 줄이 하나가 아니다(<lines>행)`. `lines`가 비면 `(없음)` |
 | `DuplicateCommand { id, packs }` | `hbs: 명령 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
@@ -1167,8 +1181,10 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 | 경로 규칙(`resolve_sibling`의 `PathForm`) | `경로 <text>를 쓸 수 없다` |
 | `ImageError::Empty` | `빈 파일` |
 | `ImageError::Malformed { format, at, detail, .. }` | `<형식> 형식이 아니다(바이트 <at>): <detail>`. `<형식>`은 `ELF`, `Intel HEX`, `이진` |
-| `ImageError::BaseMissing` | `이진 파일에 base가 없다` |
+| `ImageError::BaseMissing` | `이진 파일에 base가 없다`(이진을 선언하고 `base`가 없다) |
 | `ImageError::TooLarge { limit }` | `<limit>바이트보다 크다` |
+| `ImageError::FormatUnknown` | `형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a. 설계 7장의 이유 `format_unknown`) |
+| `ImageError::FormatMismatch { declared, found }` | `선언한 형식과 내용이 다르다(선언: <형식>, 내용: <형식>)`. `<형식>`은 `ELF`, `Intel HEX`, `이진`이고, 내용이 ELF도 Intel HEX도 아니면(`found`가 `None`) 내용 칸은 `ELF도 Intel HEX도 아님`이다(계약 변경 S3-CS 행 CS-a) |
 
 ### 20.10 상한 (ST-3, RS-5)
 
@@ -1236,7 +1252,7 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
   - `tests/load`의 `a_path_that_is_not_unicode_is_refused_not_written_as_another_text`: A0은 설치의 `packs()`를 `sim_host()`보다 먼저 보므로, 유니코드가 아닌 설치 폴더의 첫 경로가 `packs()`다.
   - `tests/load`의 `a_type_file_of_the_install_that_does_not_decode_stops_the_run`: `Install::type_files`가 없어지고(1단계 적재 길의 끝), 복호하지 못한 팩의 타입 파일은 실행을 멈추지 않는 레지스트리 문제다(A3, 20.9절의 `Pack { problem: Findings }` 행).
 - **목록 밖에서 바뀐 것(넘김, 결정 51절의 C1).** 바꾼 것은 기대의 그 부분뿐이다.
-  - 사용자 자리의 줄(20.12절의 5, 20.17절의 9: 모든 2단계 `run`이 `hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)`을 쓴다): `tests/load`의 셋(`the_file_name_of_a_dut_profile_gives_its_name`, `a_model_path_that_leaves_the_rule_names_its_place_in_the_profile`, `a_profile_that_does_not_decode_follows_its_diagnostics`), `tests/scenarios/real.rs`의 stderr 기대, `tests/scenarios/peer.rs`의 `host_lines`(20.19절의 14).
+  - 사용자 자리의 줄(20.12절의 5, 20.17절의 9: 모든 2단계 `run`이 `hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)`을 썼다. 계약 변경 S3-CS가 이 줄을 없앴고 그 시험들의 기대에서 뺐다, 20.21절): `tests/load`의 셋(`the_file_name_of_a_dut_profile_gives_its_name`, `a_model_path_that_leaves_the_rule_names_its_place_in_the_profile`, `a_profile_that_does_not_decode_follows_its_diagnostics`), `tests/scenarios/real.rs`의 stderr 기대, `tests/scenarios/peer.rs`의 `host_lines`(20.19절의 14).
   - 계획 W-5의 `a_<id>` 옮김: `scenarios`의 `peer_faults`에 2단계 std 팩의 `left-held`(결정 31절의 5, 6)와 `a_peer_faults`의 `device.safe` 답 번호 `rpc:17`(20.19절의 14), `src/link.rs`의 표 시험(`every_reply_of_the_peer_faults_session_maps_as_the_table_says`: 인사의 다이제스트, 열기 답의 그룹 셋과 정격 둘, 엔진이 놓는 `off`, 교환 스물, 21.10절의 1).
   - 21.3절의 받기: `tests/scenarios/peer.rs`의 `aborted`가 쓰는 시험 셋(상대의 요청에 `unsupported` 답), `src/peer.rs`의 시험(한도 뒤에 센 수)(21.9절의 12).
   - 20.7절의 11(`roles_to_open`이 열기 전에 답한다): `session::aborted`의 엔진 오류 시험은 역할을 열기 전의 길이다(20.19절의 14).
@@ -1277,7 +1293,7 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 | 23 | 파일마다의 `PlanInput::listed`는 그 파일의 `listed_profiles`에서 실행 프로필을 뺀 이름마다, 그 차례로, A8이 지은 항목이다(A10) | 검토 F27: A8은 모든 테스트 파일의 이름을 한 목록으로 모으는데 A10은 파일마다 그 가운데 무엇을 주는지 적지 않았다. `PlanInput::listed`: "Every other profile a `duts` line of `files[0]` names, in the order of the lines" |
 | 24 | `expected`를 준 요청은 사슬이 있는 프로필을 돌 수 없고 `Chain(LengthMismatch)`로 멈춘다. 한계로 적는다(A4, 20.13절) | 검토 F26. `hbs_files.md` 17절: 다이제스트는 사슬의 파일마다이고 수가 다르면 `LengthMismatch`. `InputRef`는 다이제스트 하나다 |
 | 25 | `encode_units`의 거절은 적재 오류 `CliError::Units`이고 단위 입력 없이 띄우지 않는다(A11, 20.9절) | 검토 F31: "적재 오류가 아니다"만 적어 단위 입력을 빼고 이어 가는 길이 열려 있었다(AGENTS 4절: 실패는 원인이 보이는 오류로) |
-| 26 | `PlaceNotRead`의 글은 `쓸 수 없음(이 단계에서 읽지 않음)`이다(20.9절) | 결정 39절의 4(`fix.md`의 C9): 고정 어휘(`ux.md` 3절). 행 i3은 `읽지 않음(이 단계에 없음)`이었다 |
+| 26 | `PlaceNotRead`의 글은 `쓸 수 없음(이 단계에서 읽지 않음)`이다(20.9절. 계약 변경 S3-CS가 `쓸 수 없음(읽지 않음)`으로 바꿨다) | 결정 39절의 4(`fix.md`의 C9): 고정 어휘(`ux.md` 3절). 행 i3은 `읽지 않음(이 단계에 없음)`이었다 |
 | 27 | 진단 줄은 데이터 갈래마다 줄 끝에 덧붙임이 있고(`Profile`의 한계, `SafeOrder`, `File`), 설계 6.9절의 열 줄의 글은 `boot.messages`가 기준이다(7.3절) | 결정 39절의 2(`fix.md`의 C2, C5: 이름과 앞 파일은 데이터다)와 31절의 3(`fix.md`의 C4). 7.3절은 `Limit`만 붙였고 메시지 글을 모두 "계약이 아니다"라 했다 |
 
 ### 20.16 정하지 않은 것 (주도 세션에 요청)
@@ -1399,6 +1415,17 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 - `tests/streams/example`: 설계 14장의 실행(위 5), 파일 `teardown`이 실패하는 실행(종료 0, 파일 줄)과 파일 `setup`이 실패하는 실행(종료 2, 테스트마다 `파일 준비 실패`, 파일 줄), 아무것도 고르지 않는 `--test`(종료 3, 선택 줄).
 - `src/diagnostic.rs`, `src/load_text.rs`, `src/text.rs`의 단위 시험: 위 7, 8, 6의 글.
 - 넣어 본 변이(파일 범위의 줄을 버림, 파일 준비 실패의 낱말을 버림, 선택 줄을 쓰지 않음, 엔진의 파일 범위 단계를 첫 노드의 단계로 되돌림)는 모두 잡혔다(꾸러미 보고).
+
+### 20.21 계약 변경 S3-CS가 바꾼 것 (사용자 팩 자리, 제품 팩 확인, 다시 낸 기준)
+
+근거: ADR 0032 H, N 계획 OD-12 (a), OD-36 (a), T-6 (i), 꾸러미 S3-C 결정 6절의 3과 14절. 바뀐 표면은 4절(`Install::with_user_packs`, `user_packs`), 2.1절의 2와 8.5절(사용자 팩 자리를 알 수 없을 때), 20.4절의 A3(사용자 자리를 준다), 20.8절의 `packs`, 20.9절의 글(`PlaceNotRead`, `Linked`, `NotPinned`, `PackPinAmbiguous`. 수정 회차가 `Linked`의 글을 고치고 자리 자체의 `Linked`, `NotPinnedTooMany`, `PinFitUnknown`, 팩 파일의 `Linked`를 더했다)이다. 구현 포함이고 골격은 없다.
+
+- **std 팩의 상태.** 같은 적재기(`hbs_files::load_registry`)가 제품 팩 확인(`hbs_files.md` 33절)으로 std에 `Product`를 준다. 그래서 기록 머리의 std 항목은 `{"id":"std","version":"0.3.0","digest":"sha256:c3af…dbe3c","state":"product"}`이고, 앱(`hbs_workspace`)의 레지스트리도 같은 std에 `Product`다(같은 함수).
+- **사용자 팩 자리.** `hbs.exe`는 `hbs_files::AppFolders::user_packs`를 적재기에 준다. 그 자리의 팩 가운데 프로젝트가 `[pack]`으로 고정한 것만 레지스트리에 들고, 고정하지 않은 팩과 자리 안의 링크는 20.9절의 줄 하나씩이다. 그 자리가 없으면(사용자 팩을 놓지 않은 PC) 줄도 머리 항목도 없다: 1·2단계 기준은 그 PC의 답으로 다시 냈다(`fixtures/README.md` 2단계 절의 덧붙임 7).
+- **남는 기계 의존**(N 계획 5.3절 끝의 (2)). 실제 `hbs.exe`를 띄우는 프로세스 시험은 이 PC의 사용자 팩 자리를 읽는다: 그 자리를 고르는 선택, 환경 변수, 설정은 없다(T-5). 시험 틀 `tests/support`의 `run_hbs`가 띄우기 전에 그 자리(`hbs_files::app_places`가 주는 것, 읽기만 한다)를 보고, 항목이 하나라도 있으면 그 시험을 실패시키며 실패 글이 자리를 `%LOCALAPPDATA%\hbstudio\packs`라는 이름으로 든다. 숨기거나 거르지 않는다. 이 PC의 경로는 글에 넣지 않는다(AGENTS 4). gate를 도는 PC에는 그 자리가 없어야 한다(Step 0 3.6절).
+- **라이브러리 시험의 자리.** 적재를 라이브러리로 부르는 시험은 사용자 자리를 값으로 준다: 한글과 빈칸이 든 스크래치 폴더(`target\` 아래, 없는 폴더)다. 이 PC의 `%LOCALAPPDATA%\hbstudio\` 아래에는 쓰지 않는다. 예외 하나: `tests/streams/lost.rs`의 틀은 `Install::beside`(사용자 자리 없음)를 그대로 쓴다. 그 틀을 쓰는 `tests/streams/safe_order.rs`(이 꾸러미의 범위 밖)가 stderr의 줄 수에 사용자 자리의 줄을 넣어 세기 때문이다. 그 줄의 글만 `쓸 수 없음(읽지 않음)`으로 바뀌었다.
+
+**기대를 바꾼 시험**(지시서 수용 12의 칸마다, 그리고 "계약과 접점"의 예외). 다이제스트(타입 집합 다이제스트 상수 `src/link.rs`, `src/session.rs`, `tests/scenarios/peer.rs`), std의 판·다이제스트·상태(기준 기록을 읽는 시험), 사용자 자리의 줄과 항목: `src/load_text.rs`(`PlaceNotRead`의 글과 새 줄 셋), `src/loader_cases.rs`(사용자 자리의 줄을 뺐다. `the_user_place_gives_the_packs_the_project_pins`를 더했다), `tests/check`(`mod.rs`, `acceptance.rs`, `calls.rs`), `tests/load/mod.rs`, `tests/scenarios/peer.rs`, `tests/scenarios/real.rs`, `tests/streams`(`aborted.rs`, `example.rs`, `lost.rs`, `messages.rs`, `mod.rs`, `watermark.rs`), `tests/headers/mod.rs`(배치에 스크래치 사용자 자리). 예외(이 꾸러미가 바꾸는 규칙 자체를 고정한 시험, 행 CS-a): `src/loader_cases.rs`의 `each_image_of_the_profile_has_its_fact`(원시 이진의 옛 규칙: 원시 이진은 `format = "binary"`를 선언한 이미지만이므로 `present`와 `nobase`가 그 선언을 단다. 새 규칙의 사례 `unknown`(형식을 알 수 없음), `mismatch`(선언과 내용이 다름)를 더해 여섯에서 여덟이 되었다. 앞의 여섯의 기대는 그대로다), 레지스트리를 거치는 손 타입 네 자리(`the_registry_comes_from_the_product_and_the_project_place`, `unit_type`, `cli-problem-duptype`, `a_role_no_line_names_whose_type_the_registry_does_not_find_stops_a11`의 `beta.y@1`·`@2`: `effect = "energize"`를 `"stimulate"`로. 놓는 동작의 규칙(`hbs_catalog.md` 26.2절)이 상태 쌍에 들지 않는 `energize` 동작에 `released_by`를 요구하고, 그 시험들은 효과를 보지 않는다. Step 0 2.7절, 꾸러미 S3-C 결정 4절의 3), `src/text.rs`의 엔진 거부 글(2단계의 `SafeVerbParams` 글이 안전 동작의 규칙 `SafeVerbRule`의 글로 바뀌었다). 그 밖의 기대는 바뀌지 않았다. 새 시험: `src/main.rs`의 `an_unknown_user_place_has_the_words_of_8_5`. 수정 회차(꾸러미 S3-C 결정 20절): `src/load_text.rs`의 `Linked` 글(F7), `NotPinned` 사례의 폴더 글(F5: Rust 글의 `\0`이 NUL이라 폴더 글에 역슬래시가 없었다. 역슬래시로 고쳤다), 새 글 넷의 사례.
 
 ## 21. 계약 29f: 스트림을 받는 호스트
 

@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem};
+use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem, ReleaseCause};
 use hbs_files::{ChainError, Excerpt, FindProjectError, ImageError, ImageFormat, TomlError};
 use hbs_plan::PreflightKind;
 use hbs_schema::{Diagnostic, Name, TypeName, UnitProblem};
@@ -224,15 +224,33 @@ pub(crate) fn image(error: &ImageError) -> String {
         ImageError::Malformed {
             format, at, detail, ..
         } => {
-            let format = match format {
-                ImageFormat::Elf => "ELF",
-                ImageFormat::IntelHex => "Intel HEX",
-                ImageFormat::Binary => "이진",
-            };
+            let format = format_word(*format);
             format!("{format} 형식이 아니다(바이트 {at}): {detail}")
         }
         ImageError::BaseMissing => "이진 파일에 base가 없다".to_owned(),
         ImageError::TooLarge { limit } => format!("{limit}바이트보다 크다"),
+        ImageError::FormatUnknown => {
+            "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다".to_owned()
+        }
+        ImageError::FormatMismatch { declared, found } => {
+            let found = match found {
+                Some(found) => format_word(*found),
+                None => "ELF도 Intel HEX도 아님",
+            };
+            format!(
+                "선언한 형식과 내용이 다르다(선언: {}, 내용: {found})",
+                format_word(*declared)
+            )
+        }
+    }
+}
+
+/// The word of an image format in the image's facts.
+fn format_word(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Elf => "ELF",
+        ImageFormat::IntelHex => "Intel HEX",
+        ImageFormat::Binary => "이진",
     }
 }
 
@@ -279,10 +297,12 @@ pub(crate) fn registry_problem<'a>(
     folder_of: &dyn Fn(PackPlace, &str) -> PathBuf,
 ) -> ProblemLines<'a> {
     let line = match problem {
-        RegistryProblem::PlaceNotRead { place } => format!(
-            "hbs: 팩 자리 {}: 쓸 수 없음(이 단계에서 읽지 않음)",
-            place.as_str()
-        ),
+        // A library caller that gives no user place (`Install::beside`); `hbs.exe` always gives
+        // it or stops (`hbs_cli.md` 8.5). Contract change S3-CS: stage 2's reason "이 단계에서"
+        // is no longer true.
+        RegistryProblem::PlaceNotRead { place } => {
+            format!("hbs: 팩 자리 {}: 쓸 수 없음(읽지 않음)", place.as_str())
+        }
         RegistryProblem::Place(problem) => place_problem(problem),
         RegistryProblem::Pack {
             place,
@@ -305,6 +325,11 @@ pub(crate) fn registry_problem<'a>(
         RegistryProblem::PackPinUnsatisfied { id, wanted } => {
             format!("hbs: 팩 {}: 고정 {wanted}에 맞는 팩이 없다", id.as_str())
         }
+        RegistryProblem::PackPinAmbiguous { id, versions } => format!(
+            "hbs: 팩 {}: 고정에 맞는 사용자 자리의 판이 둘 이상이다({}). 어느 쪽도 쓰지 않는다",
+            id.as_str(),
+            versions.join(", ")
+        ),
         RegistryProblem::TypePinUnsatisfied { name, major } => format!(
             "hbs: 타입 {}: 고정한 major {major}를 낸 팩이 없다",
             name.as_str()
@@ -314,6 +339,28 @@ pub(crate) fn registry_problem<'a>(
             "hbs: 팩 {}: {file}: 타입 {id}에 쌍둥이가 없다. 그것은 제품 팩만 할 수 있다",
             pack.as_str()
         ),
+        RegistryProblem::ReleaseUnfit {
+            id,
+            pack,
+            file,
+            fault,
+        } => {
+            let verb = fault.verb.as_str();
+            let why = match &fault.cause {
+                ReleaseCause::Undeclared => format!(
+                    "동작 {verb}는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다"
+                ),
+                ReleaseCause::NotTaken { release } => format!(
+                    "동작 {verb}는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 {}를 선언하지 않는다",
+                    release.as_str()
+                ),
+                ReleaseCause::Unfit { release } => format!(
+                    "동작 {verb}의 놓는 동작 {}는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
+                    release.as_str()
+                ),
+            };
+            format!("hbs: 팩 {}: {file}: 타입 {id}: {why}", pack.as_str())
+        }
         RegistryProblem::DuplicateType { id, packs } => format!(
             "hbs: 타입 {id}: 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
             names(packs)
@@ -383,6 +430,30 @@ fn place_problem(problem: &PlaceProblem) -> String {
             "hbs: 팩 자리 {}: {folder}: pack.toml이 {limit}바이트보다 크다",
             place.as_str()
         ),
+        // The words name no kind of link (it is not followed, so what it names is not read):
+        // a link to a file is no folder (review F7). The place's own folder has no name in it.
+        PlaceProblem::Linked { place, folder } if folder.is_empty() => format!(
+            "hbs: 팩 자리 {}: 쓸 수 없음(링크는 따라가지 않음)",
+            place.as_str()
+        ),
+        PlaceProblem::Linked { place, folder } => format!(
+            "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(링크는 따라가지 않음)",
+            place.as_str()
+        ),
+        PlaceProblem::NotPinned { place, folder } => format!(
+            "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(프로젝트가 고정하지 않은 팩)",
+            place.as_str()
+        ),
+        PlaceProblem::NotPinnedTooMany { place, limit } => format!(
+            "hbs: 팩 자리 {}: 프로젝트가 고정하지 않은 항목이 {limit}개보다 많다. 하나씩 적지 않았다",
+            place.as_str()
+        ),
+        PlaceProblem::PinFitUnknown { place, id, folders } => format!(
+            "hbs: 팩 자리 {}: {}: 판을 읽지 못해 고정 {}에 맞는지 모른다. 어느 판도 쓰지 않는다",
+            place.as_str(),
+            folders.join(", "),
+            id.as_str()
+        ),
     }
 }
 
@@ -439,6 +510,10 @@ fn pack_problem<'a>(folder: &Path, problem: &'a PartProblem) -> ProblemLines<'a>
         ),
         PartProblem::Unreadable { file, detail } => format!(
             "hbs: {}: 파일을 읽지 못했다: {detail}",
+            pack_file(folder, file).display()
+        ),
+        PartProblem::Linked { file } => format!(
+            "hbs: {}: 쓸 수 없음(링크는 따라가지 않음)",
             pack_file(folder, file).display()
         ),
     };
@@ -515,12 +590,16 @@ mod tests {
 
     use std::path::{Path, PathBuf};
 
-    use hbs_catalog::{CommandId, PackPlace, PartProblem, PlaceProblem, RegistryProblem};
+    use hbs_catalog::{
+        CommandId, PackPlace, PartProblem, PlaceProblem, RegistryProblem, ReleaseCause,
+        ReleaseFault,
+    };
     use hbs_files::{
         ChainError, Excerpt, FindProjectError, ImageError, ImageFormat, InputError, TomlError,
     };
     use hbs_schema::{
-        Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, TypeId, TypeName, UnitProblem,
+        Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity, TypeId, TypeName,
+        UnitProblem,
     };
     use hbs_text::{ByteRange, Position};
 
@@ -555,6 +634,10 @@ mod tests {
 
     fn type_name(text: &str) -> TypeName {
         TypeName::new(text).unwrap()
+    }
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
     }
 
     fn command(text: &str) -> CommandId {
@@ -886,6 +969,31 @@ mod tests {
             image(&ImageError::TooLarge { limit: 67_108_864 }),
             "67108864바이트보다 크다"
         );
+        assert_eq!(
+            image(&ImageError::FormatUnknown),
+            "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다"
+        );
+        assert_eq!(
+            image(&ImageError::FormatMismatch {
+                declared: ImageFormat::Binary,
+                found: Some(ImageFormat::Elf),
+            }),
+            "선언한 형식과 내용이 다르다(선언: 이진, 내용: ELF)"
+        );
+        assert_eq!(
+            image(&ImageError::FormatMismatch {
+                declared: ImageFormat::Elf,
+                found: Some(ImageFormat::IntelHex),
+            }),
+            "선언한 형식과 내용이 다르다(선언: ELF, 내용: Intel HEX)"
+        );
+        assert_eq!(
+            image(&ImageError::FormatMismatch {
+                declared: ImageFormat::IntelHex,
+                found: None,
+            }),
+            "선언한 형식과 내용이 다르다(선언: Intel HEX, 내용: ELF도 Intel HEX도 아님)"
+        );
     }
 
     fn folder_of(place: PackPlace, folder: &str) -> PathBuf {
@@ -920,7 +1028,7 @@ mod tests {
             line_of(RegistryProblem::PlaceNotRead {
                 place: PackPlace::User
             }),
-            "hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)"
+            "hbs: 팩 자리 user: 쓸 수 없음(읽지 않음)"
         );
         assert_eq!(
             line_of(RegistryProblem::Place(PlaceProblem::Unreadable {
@@ -951,6 +1059,60 @@ mod tests {
                 limit: 1_048_576,
             })),
             "hbs: 팩 자리 project: acme.x: pack.toml이 1048576바이트보다 크다"
+        );
+        // Contract change S3-CS: a link in a place (an entry, a file in a pack folder, the
+        // place's own folder: the words name no kind of link, review F7), a user pack the
+        // project does not pin (its folder `<id>\<version>` with the backslash, review F5), more
+        // of them than the bound, a pin two user versions fit, a pin whose fit is not known.
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::Linked {
+                place: PackPlace::User,
+                folder: "demo".to_owned(),
+            })),
+            "hbs: 팩 자리 user: demo: 쓸 수 없음(링크는 따라가지 않음)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::Linked {
+                place: PackPlace::Project,
+                folder: r"acme\pack.toml".to_owned(),
+            })),
+            r"hbs: 팩 자리 project: acme\pack.toml: 쓸 수 없음(링크는 따라가지 않음)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::Linked {
+                place: PackPlace::User,
+                folder: String::new(),
+            })),
+            "hbs: 팩 자리 user: 쓸 수 없음(링크는 따라가지 않음)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::NotPinned {
+                place: PackPlace::User,
+                folder: r"demo\0.2.0".to_owned(),
+            })),
+            r"hbs: 팩 자리 user: demo\0.2.0: 쓸 수 없음(프로젝트가 고정하지 않은 팩)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::NotPinnedTooMany {
+                place: PackPlace::User,
+                limit: 256,
+            })),
+            "hbs: 팩 자리 user: 프로젝트가 고정하지 않은 항목이 256개보다 많다. 하나씩 적지 않았다"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::PackPinAmbiguous {
+                id: type_name("demo"),
+                versions: vec!["0.1.0".to_owned(), "0.2.0".to_owned()],
+            }),
+            "hbs: 팩 demo: 고정에 맞는 사용자 자리의 판이 둘 이상이다(0.1.0, 0.2.0). 어느 쪽도 쓰지 않는다"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::PinFitUnknown {
+                place: PackPlace::User,
+                id: type_name("demo"),
+                folders: vec![r"demo\0.2.0".to_owned(), r"demo\0.3.0".to_owned()],
+            })),
+            r"hbs: 팩 자리 user: demo\0.2.0, demo\0.3.0: 판을 읽지 못해 고정 demo에 맞는지 모른다. 어느 판도 쓰지 않는다"
         );
     }
 
@@ -1030,6 +1192,12 @@ mod tests {
                 detail: "access denied".to_owned(),
             })),
             format!(r"hbs: {PACK}\types\x.type.toml: 파일을 읽지 못했다: access denied")
+        );
+        assert_eq!(
+            line_of(pack(PartProblem::Linked {
+                file: "types/x.type.toml".to_owned(),
+            })),
+            format!(r"hbs: {PACK}\types\x.type.toml: 쓸 수 없음(링크는 따라가지 않음)")
         );
         assert_eq!(
             pack_file(Path::new(PACK), "a/b c/d.hbt").as_os_str(),
@@ -1134,6 +1302,38 @@ mod tests {
         ];
         for (problem, words) in cases {
             assert_eq!(line_of(problem), words);
+        }
+        let release = |cause: ReleaseCause| RegistryProblem::ReleaseUnfit {
+            id: TypeId {
+                name: type_name("acme.fan"),
+                major: 1,
+            },
+            pack: acme.clone(),
+            file: "types/fan.type.toml".to_owned(),
+            fault: ReleaseFault {
+                verb: name("spin"),
+                cause,
+            },
+        };
+        for (cause, words) in [
+            (
+                ReleaseCause::Undeclared,
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다",
+            ),
+            (
+                ReleaseCause::NotTaken {
+                    release: name("stop"),
+                },
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 stop를 선언하지 않는다",
+            ),
+            (
+                ReleaseCause::Unfit {
+                    release: name("stop"),
+                },
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin의 놓는 동작 stop는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
+            ),
+        ] {
+            assert_eq!(line_of(release(cause)), words);
         }
     }
 

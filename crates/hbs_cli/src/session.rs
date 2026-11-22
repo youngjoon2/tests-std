@@ -1237,10 +1237,10 @@ mod aborted {
 
     /// The type-set digest the `initialize` reply of `a_pass` names: the host is given it, so
     /// the greeting matches.
-    const MANIFEST: &str = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
+    const MANIFEST: &str = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
 
     /// The type-set digest the `initialize` reply of `pair` names.
-    const PAIR_MANIFEST: &str = "701a1e6faff6ae19f43c9b60370e603b9fcfeef375797546f6bcb05dea832a47";
+    const PAIR_MANIFEST: &str = "ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821";
 
     /// A type that declares only what an open reply is read against: its id and whether it has
     /// channels (`reply::opened`). Written by hand, as the loader's cases write their types.
@@ -1716,7 +1716,7 @@ mod budget {
     const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
 
     /// The type-set digest the `initialize` reply of `a_pass` names.
-    const MANIFEST: &str = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
+    const MANIFEST: &str = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
 
     #[test]
     fn a_subscription_past_the_budget_is_not_sent() {

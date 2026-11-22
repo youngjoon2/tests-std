@@ -21,12 +21,10 @@ use std::path::{Path, PathBuf};
 use hbs_record::{ActionOutcome, Event, EventBody, ExitCode, LineOutcome, exit_code, fold};
 use hbs_run_store::read_run;
 use hbs_schema::{ClockName, Source};
-use hbs_testkit::run_bounded;
 
 use super::{Project, copy_project, host_lines};
-use crate::load::USER_NOT_READ;
 use crate::support::{
-    PROGRAM, Simulator, case_folder, install, lines_of, result_lines, run_folder, supervised,
+    Simulator, case_folder, install, lines_of, result_lines, run_folder, run_hbs, supervised,
 };
 
 /// One run of `hbs.exe` from the folder of a copy of the example project.
@@ -50,7 +48,7 @@ fn run_example(args: &[&str], edit: &dyn Fn(&Path)) -> Ran {
     let mut arguments = vec![OsString::from("run")];
     arguments.extend(args.iter().map(OsString::from));
     arguments.extend(["--simulated", "--out", r"runs\"].map(OsString::from));
-    let ran = run_bounded(&hbs, &arguments, &project, b"", PROGRAM);
+    let ran = run_hbs(&hbs, &arguments, &project);
     Ran {
         code: ran.exit_code,
         stdout: lines_of(&ran.stdout),
@@ -90,7 +88,7 @@ fn the_boot_test_of_design_14_runs_with_exit_code_0() {
             &ran.folder
         )
     );
-    assert_eq!(host_lines(&ran.stderr), [USER_NOT_READ]);
+    assert_eq!(host_lines(&ran.stderr), Vec::<&str>::new());
     let read = read_run(&ran.folder).unwrap();
     let Some(Event {
         body: EventBody::Header(header),
@@ -242,10 +240,7 @@ fn a_selection_that_chooses_no_test_says_so() {
     assert_eq!(ran.stdout, result_lines(&[], &ran.folder));
     assert_eq!(
         host_lines(&ran.stderr),
-        [
-            USER_NOT_READ,
-            "hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다",
-        ]
+        ["hbs: 선택(--test, --tag)이 아무 테스트도 고르지 않았다"]
     );
     assert_eq!(folded_code(&ran.folder), ExitCode::NothingRan);
 }

@@ -24,7 +24,6 @@ use hbs_cli::{HostLimits, Install, run};
 use hbs_record::ExitCode;
 
 use super::{journal, sent};
-use crate::load::USER_NOT_READ;
 use crate::scenarios::RUN_PASS;
 use crate::support::{
     Simulator, assert_record, case_folder, install, lines_of, project, request, run_folder,
@@ -142,7 +141,7 @@ fn logs_are_said_up_to_the_bound_and_a_request_of_the_adapter_is_answered() {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let result = run(
         &given,
-        &Install::beside(&hbs),
+        &Install::beside(&hbs).with_user_packs(hbs.with_file_name("사용자 자리")),
         &HostLimits::PRODUCT,
         "9.8.7-test",
         &mut stdout,
@@ -157,10 +156,7 @@ fn logs_are_said_up_to_the_bound_and_a_request_of_the_adapter_is_answered() {
         .into_iter()
         .filter(|line| line.starts_with("hbs: "))
         .collect();
-    let mut expected = vec![
-        USER_NOT_READ.to_owned(),
-        "hbs: 시뮬레이터 log warn: two\u{240D}\u{240A}lines".to_owned(),
-    ];
+    let mut expected = vec!["hbs: 시뮬레이터 log warn: two\u{240D}\u{240A}lines".to_owned()];
     expected.extend(std::iter::repeat_n(
         "hbs: 시뮬레이터 log warn: u1: 1 message dropped".to_owned(),
         BOUND - 1,

@@ -61,9 +61,13 @@ pub enum StripKind {
     Unavailable(CheckLayer),
     /// What this layer shows is stale: `{layer}: 낡음`.
     Stale(CheckLayer),
-    /// A pack whose declarations the document uses and whose state is neither `Product` nor
-    /// `Enabled`: `{pack}: {state}`.
+    /// A pack whose declarations the document uses and whose state is neither `Enabled` nor
+    /// `Product`: `{pack}: {state}`, a state that needs admission or is not verified.
     Pack,
+    /// A verified product pack the document uses (`Product`, contract change S3-CS):
+    /// `{pack}: 제품 자리(확인됨)`. It needs no admission, so the strip does not draw it as a
+    /// warning (S3-C decisions 20, review C2).
+    VerifiedPack,
     /// The files the analysis read from their saved bytes while they are open with unsaved
     /// edits.
     UnsavedInputs,
@@ -94,7 +98,7 @@ impl StripItem {
 /// 3. For each layer in the order of `CHECK_LAYERS`: its reason when it did not run, then
 ///    `낡음` when its `freshness` is `Stale`.
 /// 4. One item per pack note that has a state word ([`pack_note_text`]), in the analysis'
-///    order.
+///    order: [`StripKind::VerifiedPack`] for a `Product` note, [`StripKind::Pack`] for another.
 /// 5. When `unsaved` is not empty, one item that names those files ([`unsaved_inputs_text`]).
 ///
 /// `freshness` is `freshness(&analysis.key, &now)`; a view that cannot ask `now` passes
@@ -138,7 +142,11 @@ pub fn strip_items(
     }
     for note in analysis.pack_notes.iter() {
         if let Some(text) = pack_note_text(note) {
-            items.push(StripItem::new(StripKind::Pack, text));
+            let kind = match note.state {
+                PackState::Product => StripKind::VerifiedPack,
+                _ => StripKind::Pack,
+            };
+            items.push(StripItem::new(kind, text));
         }
     }
     if let Some(text) = unsaved_inputs_text(unsaved) {
@@ -200,11 +208,14 @@ pub fn stale_text(layer: CheckLayer) -> String {
 }
 
 /// The word of a pack state beside a declaration of that pack (`ux.md` 3: `허용 안 됨`,
-/// `제품 자리(미검증)`, `허용 뒤 바뀜`, `개발 중`); `None` for `Product` and `Enabled`, the two
-/// states that need no word (plan 4.3 item 16).
+/// `제품 자리(미검증)`, `제품 자리(확인됨)`, `허용 뒤 바뀜`, `개발 중`); `None` for `Enabled`,
+/// the one state that needs no word (plan 4.3 item 16). `제품 자리(확인됨)` is the word of the
+/// verified product pack (contract change S3-CS, S3-C decisions 6.3): the strip shows it where it
+/// showed `제품 자리(미검증)`, and a completion item shows none ([`item_note`]).
 pub fn pack_state_word(state: PackState) -> Option<&'static str> {
     match state {
-        PackState::Product | PackState::Enabled => None,
+        PackState::Enabled => None,
+        PackState::Product => Some("제품 자리(확인됨)"),
         PackState::ProductUnverified => Some("제품 자리(미검증)"),
         PackState::NotEnabled => Some("허용 안 됨"),
         PackState::Changed => Some("허용 뒤 바뀜"),
@@ -218,11 +229,13 @@ pub fn pack_note_text(note: &PackNote) -> Option<String> {
 }
 
 /// The note of a completion item's pack in its menu row: the pack and its state word for a
-/// pack that is neither `Product` nor `Enabled`, [`ITEM_PACK_UNKNOWN`] when contract 25 does
+/// pack that is neither `Product` nor `Enabled` (the two states that need no admission: `ux.md`
+/// 3 puts no word on a completion item for them), [`ITEM_PACK_UNKNOWN`] when contract 25 does
 /// not name the pack (it is never shown as allowed), nothing for an item of no pack.
 pub fn item_note(pack: &ItemPack) -> Option<String> {
     match pack {
         ItemPack::NoPack => None,
+        ItemPack::Pack(note) if note.state == PackState::Product => None,
         ItemPack::Pack(note) => pack_note_text(note),
         ItemPack::NotNamed => Some(ITEM_PACK_UNKNOWN.to_owned()),
     }

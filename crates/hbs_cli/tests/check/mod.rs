@@ -25,9 +25,10 @@ use hbs_catalog::fixtures::{
 pub const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.toml>";
 pub const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml>";
 
-/// The registry problem line of the user pack place, which every stage-2 load writes
-/// (`hbs_cli.md` 20.9, OD-62 (a)).
-pub const USER_NOT_READ: &str = "hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)";
+/// The start of every registry problem line about a pack place (`hbs_cli.md` 20.9). Since the
+/// contract change S3-CS a load reads the user place it is given and writes no line for a place
+/// that holds nothing: the stage-2 line of the unread user place is gone.
+pub const PLACE_LINE: &str = "hbs: 팩 자리";
 
 /// Writes the stage-2 std pack into the product pack place `packs` (created): its manifest and
 /// its six type files, at the places the manifest lists.

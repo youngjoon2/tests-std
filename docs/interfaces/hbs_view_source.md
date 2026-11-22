@@ -291,7 +291,8 @@ pub fn quick_fix_menu_item(kind: &str) -> MenuItem;
 // 진단 띠와 그 글(strip.rs, 9.4, 9.9). 모두 진짜이고 순수하다
 pub const STRIP_PENDING, NO_ANALYSIS, UNKNOWN_VALUE, ITEM_PACK_UNKNOWN, SAVED_BYTES: &str;
 pub const LAYER_NAMES: [(CheckLayer, &str); 3];
-pub enum StripKind { Pending, Count(Severity), Unavailable(CheckLayer), Stale(CheckLayer), Pack, UnsavedInputs }   // + Copy
+pub enum StripKind { Pending, Count(Severity), Unavailable(CheckLayer), Stale(CheckLayer), Pack, VerifiedPack,
+    UnsavedInputs }   // + Copy. VerifiedPack: 계약 변경 S3-CS 수정 회차
 pub struct StripItem { pub kind: StripKind, pub text: SharedString }
 pub fn strip_items(analysis: Option<&DocumentAnalysis>, freshness: [Freshness; 3], unsaved: &[Arc<Path>]) -> Vec<StripItem>;
 pub fn layer_name(layer: CheckLayer) -> &'static str;  pub fn layer_reason_text(reason: &LayerReason) -> String;
@@ -380,7 +381,7 @@ impl OutlineView {
 - `finding_mark(finding)`: 진단의 범위, 심각도의 모양과 낱말, 진단의 메시지 그대로(줄바꿈이 들 수 있다. 키트가 줄마다 보인다), `has_fix = offers_fix(finding)`.
 - `offers_fix(finding)`: `FixState::Fix(_)`와 `FixState::Refused(_)`에 참이다. 거절된 수정도 위젯이 `QuickFixRequested`를 내게 해서 뷰가 그 거절을 알림으로 보인다(5.3의 10, ER-4). `NoFix`와 `NoFixFunction`에는 거짓이다: 위젯이 `Rejected(NoFixUnderCaret)`로 거절한다(`hbs_ui.md` 28.7).
 - `completion_menu_item(item)`: 이름표는 `label`, 둘째 글은 없다(계약 25의 후보에 그 글이 없다), 도움말은 `help`이고 없으면 `HELP_NOT_GIVEN`(`제공 안 됨`, `ux.md` 4.8), 메모는 `item_note(&item.pack)`이다.
-- `item_note(pack)`: `NoPack`은 없음, `Pack(팩, 상태)`는 상태에 낱말이 있으면 `{팩}: {낱말}`(9.9), `NotNamed`는 `ITEM_PACK_UNKNOWN`(`팩: 알 수 없음`). 팩을 모르는 항목을 허용된 것으로 보이지 않는다(`hbs_workspace.md` 27.33의 5, 결정 27절의 4).
+- `item_note(pack)`: `NoPack`은 없음, `Pack(팩, 상태)`는 상태가 `Product`면 없음(확인된 제품 팩은 허용이 필요 없고 `ux.md` 3절이 완성 항목에 낱말을 붙이지 않는다, 계약 변경 S3-CS), 그 밖에 상태에 낱말이 있으면 `{팩}: {낱말}`(9.9), `NotNamed`는 `ITEM_PACK_UNKNOWN`(`팩: 알 수 없음`). 팩을 모르는 항목을 허용된 것으로 보이지 않는다(`hbs_workspace.md` 27.33의 5, 결정 27절의 4).
 - `quick_fix_menu_item(kind)`: 이름표는 `quick_fix_title(kind)`이고 나머지는 없다.
 
 ### 9.4 장식과 진단 띠 (계획 5.3의 8)
@@ -475,7 +476,7 @@ impl OutlineView {
 | `count_text` | `{낱말} {수}` | 9.3의 낱말 |
 | `unavailable_text` | `{층}: 쓸 수 없음({이유})` | `ux.md` 3 |
 | `stale_text` | `{층}: 낡음` | `ux.md` 3 |
-| `pack_note_text` | `{팩}: {낱말}`. 낱말은 `제품 자리(미검증)`, `허용 안 됨`, `허용 뒤 바뀜`, `개발 중`. `Product`와 `Enabled`에는 없음 | `ux.md` 3 |
+| `pack_note_text` | `{팩}: {낱말}`. 낱말은 `제품 자리(확인됨)`(`Product`, 계약 변경 S3-CS), `제품 자리(미검증)`, `허용 안 됨`, `허용 뒤 바뀜`, `개발 중`. `Enabled`에는 없음. 진단 띠의 항목이다(`Product`는 `StripKind::VerifiedPack`, 다른 상태는 `StripKind::Pack`). 완성 항목의 `item_note`는 `Product`와 `Enabled`에 낱말을 붙이지 않는다 | `ux.md` 3 |
 | `OUTLINE_TITLE` | `개요` | `ux.md` 1, 계획 5.3 |
 | `OUTLINE_EMPTY` | `개요 없음` | 계획 5.3 |
 | `OUTLINE_NO_DOCUMENT` | `열린 문서 없음` | 계획 5.3 |
@@ -631,7 +632,7 @@ impl OutlineView {
 **읽기.**
 
 1. **띠의 자리** [출발점]. 키트의 메시지 띠는 위젯 안의 맨 아래 줄이다(`hbs_ui.md` 28.4). 뷰는 위젯 안에 그리지 않으므로 "메시지 띠의 위"(`ux.md` 4.8)에 뷰가 그릴 수 있는 자리는 위젯의 위다. 그래서 띠는 뷰의 맨 위 줄이다: 바탕 `toolbar.background`, 아래쪽에 1 DIP의 `border` 선, 항목은 키트의 `StatusLabel`이고 폭이 모자라면 다음 줄로 넘긴다. 분석 서비스가 없는 뷰는 띠가 없고 그리는 요소가 1부와 같다.
-2. **띠의 아이콘과 색조** [출발점](키트의 아이콘 스물에서). `찾는 중`은 `Refresh`와 `Info`. 수는 그 심각도의 모양의 아이콘(`Error`, `Warning`, `Info`)과 그 모양의 색조(`Error`, `Warning`, `Hint`). 0인 수는 같은 아이콘에 색조 `Hint`다(0은 통과가 아니다). 돌지 않은 층은 `Info`와 `Info`, `{층}: 낡음`은 `Refresh`와 `Hint`(키트의 `낡음`과 같다), 팩의 표시는 `Warning`과 `Warning`(메뉴 항목의 메모와 같다), `저장된 내용 기준`은 `File`과 `Info`(상태 표시줄의 `저장 안 됨`과 같다).
+2. **띠의 아이콘과 색조** [출발점](키트의 아이콘 스물에서). `찾는 중`은 `Refresh`와 `Info`. 수는 그 심각도의 모양의 아이콘(`Error`, `Warning`, `Info`)과 그 모양의 색조(`Error`, `Warning`, `Hint`). 0인 수는 같은 아이콘에 색조 `Hint`다(0은 통과가 아니다). 돌지 않은 층은 `Info`와 `Info`, `{층}: 낡음`은 `Refresh`와 `Hint`(키트의 `낡음`과 같다), 팩의 표시(`StripKind::Pack`: 허용이 필요하거나 확인되지 않은 상태)는 `Warning`과 `Warning`(메뉴 항목의 메모와 같다), 확인된 제품 팩(`StripKind::VerifiedPack`, `제품 자리(확인됨)`)은 `Info`와 `Info`(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절의 C2: 확인된 상태는 경고 모양이 아니다. 성공의 모양도 아니다: 확인된 팩은 통과한 시험이 아니다, 정직성 규칙 8. 화면 확인표 2차에 오른다), `저장된 내용 기준`은 `File`과 `Info`(상태 표시줄의 `저장 안 됨`과 같다).
 3. **분석을 쥐는 때.** `Updated`의 분석은 그 판이 위젯이 쥔 판일 때만 쥔다. 아니면 늦은 분석이라 버린다(G-10). 쥔 분석이 띠, 들여쓰기 단위, 테스트 목표의 기준이다. 장식은 그 분석으로 배경에서 짓고, 위젯이 지을 때의 세대를 아직 쥐면 준다. 짓기마다 번호가 있어서, 뒤에 시작한 짓기가 있으면 앞의 짓기는 끝나도 버린다. `analysis()`는 위젯에 장식을 준 분석의 키이고, `freshness()`는 그 키를 마지막으로 물은 `now`와 견준 것이다(그래서 장식을 짓는 동안에는 `analysis()`가 앞 분석일 수 있다). 뷰를 만들 때 서비스가 이미 발행한 분석은 만드는 갱신이 끝난 뒤에 쥔다: 그 분석이 내는 알림이 뷰를 만든 쪽의 구독에 닿는다.
 4. **들여쓰기 단위.** 단위가 앞의 것과 다를 때만 준다(첫 분석에는 언제나). 키트가 거절한 단위(0, `EDITOR_INDENT_MAX`보다 큰 것, `u8`에 들지 않는 것)는 그 단위마다 한 번 `Rejected(Options)`이고 옵션은 그대로다.
 5. **완성.** 위젯에 포커스가 없을 때 글자로 띄운 요청은 `Analysis::complete`를 부르지 않는다. 쓸 목록에 항목이 없으면, 보이던 완성 메뉴(앞 글의 항목)를 닫는다(`set_menu(세대, None)`, 사건 없음) [출발점]. 뷰가 글을 보이지 않을 때(3.1의 2)의 명시적 요청은 `CompletionUnavailable(Refused(UnknownDocument))`다. `MenuAccepted`는 뷰가 그 세대에 준 메뉴에만 답한다.

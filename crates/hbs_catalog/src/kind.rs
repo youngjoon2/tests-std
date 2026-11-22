@@ -77,6 +77,10 @@ pub enum CatalogKind {
     /// A type with a twin lacks a twin entry for a safe verb, a safe-confirm reading, or a
     /// reading a verb names in `requires_fresh` or `confirmed_by`.
     TwinIncomplete,
+    // The kind stage 3's safety gate adds (`hbs_catalog.md` 26).
+    /// A safe state sends a verb that is not `de_energize` toward safe, or that declares a
+    /// parameter (the rule of safe verbs, `crate::safe_verb_faults`).
+    SafeVerbInvalid,
 }
 
 impl CatalogKind {
@@ -114,6 +118,7 @@ impl CatalogKind {
             CatalogKind::PairIncomplete => "pair-incomplete",
             CatalogKind::EffectSideUnknown => "effect-side-unknown",
             CatalogKind::TwinIncomplete => "twin-incomplete",
+            CatalogKind::SafeVerbInvalid => "safe-verb-invalid",
         }
     }
 
@@ -153,7 +158,8 @@ impl CatalogKind {
             | CatalogKind::PrimaryConflict
             | CatalogKind::PairIncomplete
             | CatalogKind::EffectSideUnknown
-            | CatalogKind::TwinIncomplete => Layer::Binding,
+            | CatalogKind::TwinIncomplete
+            | CatalogKind::SafeVerbInvalid => Layer::Binding,
         }
     }
 

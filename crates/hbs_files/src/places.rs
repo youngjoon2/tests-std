@@ -1,7 +1,8 @@
 //! The places of the app (`hbs_files.md` 30, plan OD-43 (a)): the roaming and the local
-//! `hbstudio\` folder, from the Windows known-folder call, and the product pack place beside
-//! the executable. One function for both executables (`hbs.exe`, `hbstudio.exe`), so the two
-//! read the same places.
+//! `hbstudio\` folder, from the Windows known-folder call, the user pack place in the local one
+//! (contract change S3-CS, S3-C plan OD-12 (a)), and the product pack place beside the
+//! executable. One function for both executables (`hbs.exe`, `hbstudio.exe`), so the two read
+//! the same places.
 //!
 //! Nothing is created: the writer that needs a folder makes it. No environment variable is
 //! read and no other folder stands in when the call fails: the failure is the answer, with the
@@ -14,6 +15,10 @@ pub const APP_FOLDER: &str = "hbstudio";
 
 /// The product pack place, beside the executable (`<install>\packs\`, design 4).
 pub const PRODUCT_PACKS: &str = "packs";
+
+/// The user pack place, in the local `hbstudio\` folder (`%LOCALAPPDATA%\hbstudio\packs\`,
+/// design 4; ADR 0032 H).
+pub const USER_PACKS: &str = "packs";
 
 /// A known folder of Windows the app asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -30,6 +35,8 @@ pub enum KnownFolder {
 pub struct AppFolders {
     pub roaming: PathBuf,
     pub local: PathBuf,
+    /// `<local>\packs`: the user pack place (`PackPlaces::user`). Formed, not looked at.
+    pub user_packs: PathBuf,
 }
 
 /// Why the app folders are not known.
@@ -57,8 +64,8 @@ pub struct AppPlaces {
 }
 
 /// The places of the app for `executable`, the path of the running executable
-/// (`std::env::current_exe`): the two `hbstudio\` folders from the known-folder call, and the
-/// product pack place beside it. Nothing is created or read on disk besides what the call
+/// (`std::env::current_exe`): the two `hbstudio\` folders from the known-folder call with the
+/// user pack place in the local one, and the product pack place beside it. Nothing is created or read on disk besides what the call
 /// itself does.
 pub fn app_places(executable: &Path) -> AppPlaces {
     places_with(executable, &known_folder)
@@ -70,10 +77,11 @@ fn places_with(
     known: &dyn Fn(KnownFolder) -> Result<PathBuf, AppFolderError>,
 ) -> AppPlaces {
     let folders = known(KnownFolder::RoamingAppData).and_then(|roaming| {
-        let local = known(KnownFolder::LocalAppData)?;
+        let local = known(KnownFolder::LocalAppData)?.join(APP_FOLDER);
         Ok(AppFolders {
             roaming: roaming.join(APP_FOLDER),
-            local: local.join(APP_FOLDER),
+            user_packs: local.join(USER_PACKS),
+            local,
         })
     });
     AppPlaces {
@@ -170,6 +178,7 @@ mod tests {
                 folders: Ok(AppFolders {
                     roaming: PathBuf::from(r"C:\EXAMPLE\Roaming\hbstudio"),
                     local: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio"),
+                    user_packs: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio\packs"),
                 }),
                 product_packs: PathBuf::from(r"C:\EXAMPLE\install\packs"),
             }

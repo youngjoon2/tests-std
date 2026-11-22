@@ -104,7 +104,7 @@ fn the_pack_and_registry_digests_of_the_demo_project_are_their_functions_over_th
     let content = registry_content_digest(
         &[
             (type_name("demo"), "0.1.0".to_owned(), digest_demo_pack()),
-            (type_name("std"), "0.2.0".to_owned(), digest_std_pack()),
+            (type_name("std"), "0.3.0".to_owned(), digest_std_pack()),
         ],
         &[(type_name("demo.fan"), 1)],
     );

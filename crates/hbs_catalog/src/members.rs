@@ -2,7 +2,9 @@
 //! outputs, `[reading.<r>]` with its fields and parameters, and `[stream.<s>]`, at the root
 //! and in the groups.
 
-use hbs_schema::{Name, Origin, TreeEntry, TreeKind, TreeTable, TreeValue, Unit, ValueType};
+use hbs_schema::{
+    EffectClass, Name, Origin, TreeEntry, TreeKind, TreeTable, TreeValue, Unit, ValueType,
+};
 use hbs_text::ByteRange;
 
 use crate::declared::{Class, Lookup, SafeForm, Shape, Written};
@@ -12,14 +14,16 @@ use crate::forms::TypePlace;
 use crate::kind::CatalogKind;
 use crate::model::{
     Derived, EffectDecl, Param, Reading, ReadingClass, ReadingField, Stream, Timing, Verb,
+    WriteSpan,
 };
 
 /// The keys of a verb table, in the order of the table of keys.
-const VERB_KEYS: [&str; 11] = [
+const VERB_KEYS: [&str; 12] = [
     "effect",
     "requires_fresh",
     "confirmed_by",
     "pair",
+    "released_by",
     "timing",
     "timed_by",
     "typical",
@@ -30,11 +34,11 @@ const VERB_KEYS: [&str; 11] = [
 ];
 
 /// The place of `timed_by` among the keys of a verb table.
-const TIMED_BY_PLACE: u8 = 5;
+const TIMED_BY_PLACE: u8 = 6;
 
 /// The keys of a parameter table.
-const PARAM_KEYS: [&str; 7] = [
-    "type", "limit", "default", "primary", "range", "filter", "help",
+const PARAM_KEYS: [&str; 8] = [
+    "type", "limit", "default", "primary", "range", "filter", "span", "help",
 ];
 
 /// The keys of a reading table, in the order of the table of keys. `unit`, `values`, `type`
@@ -76,17 +80,29 @@ enum TimingWord {
     Uninterruptible,
 }
 
-/// Whose parameters a `param` table holds, for what `filter` may say.
+/// Whose parameters a `param` table holds, for what `filter` and `span` may say.
 #[derive(Clone, Copy)]
 enum Owner<'d> {
-    /// A verb or a stream: no filter.
+    /// A stream: no filter, no write width.
     Plain,
-    /// A reading: its name, class and shape.
+    /// A verb: no filter. `destructive` is whether its effect is `destructive` on some role,
+    /// `None` when the effect has a finding: an `address` parameter of a verb that may be
+    /// `destructive` takes a write width (`span`, `hbs_catalog.md` 26.3).
+    Verb { destructive: Option<bool> },
+    /// A reading: its name, class and shape. No write width.
     Reading {
         name: &'d str,
         class: Class,
         shape: &'d Shape<'d>,
     },
+}
+
+/// The parameters of a `param` table and the write widths its `address` parameters declare,
+/// each in file order.
+#[derive(Default)]
+struct Params {
+    params: Vec<Param>,
+    spans: Vec<WriteSpan>,
 }
 
 /// The values a field or a single-valued reading declares, by the kept key of its group.
@@ -122,6 +138,7 @@ impl Decoder<'_, '_> {
             requires_fresh,
             confirmed_by,
             pair,
+            released_by,
             timing,
             timed_by,
             typical,
@@ -158,6 +175,24 @@ impl Decoder<'_, '_> {
             Some(reading)
         });
         let pair = self.optional(pair, |decoder, value| decoder.findings.value_name(value));
+        // `released_by` names a verb of the type (`member-unknown`). Whether that verb may
+        // release, and whether this verb takes one, is the registry's rule (`release_faults`,
+        // `hbs_catalog.md` 26.2), not the decoder's: a type that no pack place gives is
+        // decoded as before.
+        let released_by = self.optional(released_by, |decoder, value| {
+            let release = decoder.findings.value_name(value)?;
+            if decoder.declared.verbs.lookup(release.as_str()) == Lookup::Undeclared {
+                decoder.findings.report(
+                    CatalogKind::MemberUnknown,
+                    value.range,
+                    format!(
+                        "`released_by`의 `{}`는 이 타입의 동작이 아니다",
+                        release.as_str()
+                    ),
+                );
+            }
+            Some(release)
+        });
         let timing_word = self.optional(timing, |decoder, value| decoder.timing_word(value));
         let by = self.timed_by(table, entry, timing_word, timed_by);
         let timing = match (timing_word, by) {
@@ -173,9 +208,16 @@ impl Decoder<'_, '_> {
             _ => None,
         };
         let typical = self.optional(typical, |decoder, value| decoder.duration(value));
+        let destructive = effect.map(|effect| match effect {
+            EffectDecl::Always(class) => class == EffectClass::Destructive,
+            EffectDecl::BySafeSide {
+                toward_safe,
+                otherwise,
+            } => toward_safe == EffectClass::Destructive || otherwise == EffectClass::Destructive,
+        });
         let params = match param {
-            None => Some(Vec::new()),
-            Some(entry) => self.params(&entry.value, Owner::Plain),
+            None => Some(Params::default()),
+            Some(entry) => self.params(&entry.value, Owner::Verb { destructive }),
         };
         let outputs = match output {
             None => Some(Vec::new()),
@@ -183,20 +225,26 @@ impl Decoder<'_, '_> {
         };
         let title = self.optional(title, |decoder, value| decoder.string(value));
         let help = self.optional(help, |decoder, value| decoder.string(value));
-        Some(Verb {
+        let Params { params, spans } = params?;
+        let verb = Verb {
             name: name?,
             group: group.cloned(),
             effect: effect?,
-            params: params?,
+            params,
             outputs: outputs?,
             requires_fresh: requires_fresh?,
             confirmed_by: confirmed_by?,
             pair: pair?,
+            released_by: released_by?,
+            spans,
             timing: timing?,
             typical: typical?,
             title: title?,
             help: help?,
-        })
+        };
+        // The rule of safe verbs holds every verb that decoded (`hbs_catalog.md` 26.1).
+        self.decoded_verbs.push(verb.clone());
+        Some(verb)
     }
 
     /// `effect`: a class, or `{ toward_safe, otherwise }` by the role's safe side. A type
@@ -320,15 +368,18 @@ impl Decoder<'_, '_> {
         Some(Some(param))
     }
 
-    /// A `param` table: one parameter per key, in file order, at most one primary.
-    fn params(&mut self, value: &TreeValue, owner: Owner<'_>) -> Option<Vec<Param>> {
+    /// A `param` table: one parameter per key, in file order, at most one primary, and the
+    /// write widths its `address` parameters declare.
+    fn params(&mut self, value: &TreeValue, owner: Owner<'_>) -> Option<Params> {
         let table = self.findings.table(value)?;
         let mut params = Vec::with_capacity(table.entries.len());
+        let mut spans: Vec<Option<Option<u64>>> = Vec::with_capacity(table.entries.len());
         let mut primaries: Vec<(usize, ByteRange)> = Vec::new();
         let mut types: Vec<Option<ValueType>> = Vec::with_capacity(table.entries.len());
         for (index, entry) in table.entries.iter().enumerate() {
-            let (param, value_type, primary) = self.param(entry, owner);
+            let (param, value_type, primary, span) = self.param(entry, owner);
             params.push(param);
+            spans.push(span);
             types.push(value_type);
             if let Some(primary) = primary {
                 primaries.push((index, primary));
@@ -350,26 +401,53 @@ impl Decoder<'_, '_> {
                 );
             }
         }
-        all(params)
+        let params = all(params)?;
+        let spans = all(spans)?
+            .into_iter()
+            .zip(&params)
+            .filter_map(|(span, param)| {
+                span.map(|bytes| WriteSpan {
+                    param: param.name.clone(),
+                    bytes,
+                })
+            })
+            .collect();
+        Some(Params { params, spans })
     }
 
-    /// One parameter, its value type when that decoded, and the range of `primary = true`.
+    /// One parameter, its value type when that decoded, the range of `primary = true`, and
+    /// the write width `span` (`Some(None)` when the parameter declares none).
     fn param(
         &mut self,
         entry: &TreeEntry,
         owner: Owner<'_>,
-    ) -> (Option<Param>, Option<ValueType>, Option<ByteRange>) {
+    ) -> (
+        Option<Param>,
+        Option<ValueType>,
+        Option<ByteRange>,
+        Option<Option<u64>>,
+    ) {
         let name = self.findings.key_name(entry);
         let Some(table) = self.findings.table(&entry.value) else {
-            return (None, None, None);
+            return (None, None, None, None);
         };
         let keys = slots(table, PARAM_KEYS);
-        let [value_type, limit, default, primary, range, filter, help] = keys.found;
+        let [
+            value_type,
+            limit,
+            default,
+            primary,
+            range,
+            filter,
+            span,
+            help,
+        ] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
         let value_type = self
             .findings
             .required(table, value_type, 0, "type")
             .and_then(|entry| self.type_word(&entry.value, TypePlace::Any));
+        let span = self.span(span, owner, value_type.as_ref());
         let limit = self.optional_limit(limit);
         // A default and a range are read with the parameter's type; without a type there is
         // nothing to read them with (principle 3).
@@ -422,7 +500,57 @@ impl Decoder<'_, '_> {
                 help: help?,
             })
         })();
-        (param, value_type, primary_range)
+        (param, value_type, primary_range, span)
+    }
+
+    /// `span` (`hbs_catalog.md` 26.3): the fixed number of bytes a call writes from the
+    /// argument's address, an integer of one or more. The key is taken only on an `address`
+    /// parameter of a verb that is `destructive` on some role; on any other parameter the
+    /// table does not take it (`key-unknown`). Where the verb's effect or the parameter's type
+    /// has its finding, the key is not held against it (principle 3) and only its value is
+    /// read. `Some(None)` when it is absent: no width is filled in.
+    fn span(
+        &mut self,
+        span: Option<&TreeEntry>,
+        owner: Owner<'_>,
+        value_type: Option<&ValueType>,
+    ) -> Option<Option<u64>> {
+        let Some(entry) = span else {
+            return Some(None);
+        };
+        let destructive = match owner {
+            Owner::Verb { destructive } => destructive,
+            Owner::Plain | Owner::Reading { .. } => Some(false),
+        };
+        let address = value_type.map(|value_type| *value_type == ValueType::Address);
+        if destructive == Some(false) || address == Some(false) {
+            self.findings.unknown_keys(&[entry]);
+            return None;
+        }
+        match &entry.value.kind {
+            TreeKind::Integer(bytes) if *bytes >= 1 => match u64::try_from(*bytes) {
+                Ok(bytes) => Some(Some(bytes)),
+                Err(_) => {
+                    self.findings.report(
+                        CatalogKind::ValueType,
+                        entry.value.range,
+                        format!("쓰기 너비가 너무 크다: `{bytes}`"),
+                    );
+                    None
+                }
+            },
+            other => {
+                self.findings.report(
+                    CatalogKind::ValueType,
+                    entry.value.range,
+                    format!(
+                        "이 자리는 1 이상의 정수(바이트 수)를 받는다. 쓴 값: {}",
+                        crate::findings::written(other)
+                    ),
+                );
+                None
+            }
+        }
     }
 
     /// `filter`: on a parameter of an event reading that is not derived, a field of that
@@ -433,7 +561,7 @@ impl Decoder<'_, '_> {
             return Some(None);
         };
         let (reading, class, shape) = match owner {
-            Owner::Plain => {
+            Owner::Plain | Owner::Verb { .. } => {
                 self.findings.unknown_keys(&[entry]);
                 return None;
             }
@@ -579,14 +707,16 @@ impl Decoder<'_, '_> {
         };
         let params = match param {
             None => Some(Vec::new()),
-            Some(entry) => self.params(
-                &entry.value,
-                Owner::Reading {
-                    name: reading_name,
-                    class: owner_class,
-                    shape,
-                },
-            ),
+            Some(entry) => self
+                .params(
+                    &entry.value,
+                    Owner::Reading {
+                        name: reading_name,
+                        class: owner_class,
+                        shape,
+                    },
+                )
+                .map(|params| params.params),
         };
         let title = self.optional(title, |decoder, value| decoder.string(value));
         let help = self.optional(help, |decoder, value| decoder.string(value));
@@ -859,7 +989,9 @@ impl Decoder<'_, '_> {
         });
         let params = match param {
             None => Some(Vec::new()),
-            Some(entry) => self.params(&entry.value, Owner::Plain),
+            Some(entry) => self
+                .params(&entry.value, Owner::Plain)
+                .map(|params| params.params),
         };
         let title = self.optional(title, |decoder, value| decoder.string(value));
         let help = self.optional(help, |decoder, value| decoder.string(value));

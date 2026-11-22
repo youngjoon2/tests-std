@@ -12,7 +12,9 @@
 //! - every record header cites the registry content digest of the std registry (`registry std`
 //!   of `registry.txt`), the run input digest `run a_<id>` of `runs.txt`, the stage-2
 //!   `supply.type.toml` (the file the type-set block `types board_a` of `runs.txt` names), and
-//!   lists the packs (`std` 0.2.0 and the unread user place);
+//!   lists the packs (`std` 0.3.0 `product` since the contract change S3-CS reissued the
+//!   stage-2 references in place; no item of the user place, which the run read and found
+//!   empty);
 //! - `a_peer_faults` holds the engine's release of the `main.on` its first test leaves held (H2
 //!   of `hbs_engine.md` 16.10: the stage-2 `supply@1` declares the pair `output`), as one record
 //!   line before that test's `leave` and as one exchange after the `on` exchange;
@@ -37,7 +39,7 @@ use hbs_record::fixtures::{
     events_fail_current, events_fail_teardown, events_foreign_setpoint, events_limit_static,
     events_no_verdict, events_nothing, events_pass, events_peer_faults, events_sim_lost,
 };
-use hbs_record::{Event, EventBody, PackItem, PackPlace};
+use hbs_record::{Event, EventBody, PackItem};
 use hbs_schema::UnitTable;
 use hbs_wire::device::Method;
 use hbs_wire::record::{decode_line, encode_line};
@@ -286,9 +288,8 @@ fn expected_header(id: &str, stage_one: &str) -> String {
     }
     assert_eq!(types, 1, "{context}: one type file (`supply@1`)");
     let packs = json!([
-        {"id": "std", "version": "0.2.0", "digest": registry_value("pack std 0.2.0"),
-         "state": "product_unverified"},
-        {"place": "user", "state": "not_read"}
+        {"id": "std", "version": "0.3.0", "digest": registry_value("pack std 0.3.0"),
+         "state": "product"}
     ]);
     let mut out = Map::new();
     for (key, member) in std::mem::take(map) {
@@ -840,8 +841,8 @@ fn stage_one_events(id: &str) -> Vec<Event> {
 
 /// Every line of every re-issued record is read by the codec (`hbs_wire.md` 21.3, S2-N12) and
 /// written back as its bytes. Its header is the stage-1 header with the four members the
-/// re-issue changes (`registry`, `input_digest`, the supply file of `inputs`, the stage-2
-/// `packs`: `std` 0.2.0 and the unread user place), and every body line is the stage-1 typed
+/// re-issue changes (`registry`, `input_digest`, the supply file of `inputs`, the `packs`:
+/// `std` 0.3.0 `product`, contract change S3-CS), and every body line is the stage-1 typed
 /// event of its place (`a_peer_faults`: the release `n` 6, the later lines one down).
 /// Catches: a pack list read into the wrong items or not read, a header written back without
 /// it, a re-issued body line that the codec reads other than stage 1 did.
@@ -872,14 +873,13 @@ fn every_reissued_record_line_is_read_and_written_back_by_the_codec() {
         else {
             panic!("{name}: both start with their header");
         };
-        let [PackItem::Pack(std), PackItem::NotRead { place }] = header.packs.as_slice() else {
+        let [PackItem::Pack(std)] = header.packs.as_slice() else {
             panic!("{name}: packs {:?}", header.packs);
         };
         assert_eq!(
             (std.id.as_str(), std.version.as_str(), std.state.as_str()),
-            ("std", "0.2.0", "product_unverified")
+            ("std", "0.3.0", "product")
         );
-        assert_eq!(*place, PackPlace::User);
         let mut expected = old.clone();
         expected.registry = header.registry.clone();
         expected.input_digest = header.input_digest.clone();

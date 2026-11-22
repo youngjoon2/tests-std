@@ -550,10 +550,11 @@ fn difference(of: &[Diagnostic], minus: &[Diagnostic]) -> Vec<Diagnostic> {
     kept
 }
 
-/// The packs whose state is neither `Product` nor `Enabled` among the packs of the types the
-/// `uses` lines of `script` bind (`Registry::lookup`, `pack_of_type`) and of the pack group
-/// commands its `call` lines name (`CommandOrigin::Pack`): in the registry's pack order, each
-/// once (27.32 item 1, OD-39).
+/// The packs whose state is not `Enabled` among the packs of the types the `uses` lines of
+/// `script` bind (`Registry::lookup`, `pack_of_type`) and of the pack group commands its `call`
+/// lines name (`CommandOrigin::Pack`): in the registry's pack order, each once (27.32 item 1,
+/// OD-39). A verified product pack (`Product`) is noted since the contract change S3-CS: the
+/// strip shows its word `제품 자리(확인됨)` where it showed `제품 자리(미검증)` (`ux.md` 3).
 pub(crate) fn pack_notes(script: &Script, registry: &Registry) -> Vec<PackNote> {
     let mut used: Vec<TypeName> = Vec::new();
     let mut nodes: Vec<&Node> = script.nodes.iter().collect();
@@ -580,11 +581,7 @@ pub(crate) fn pack_notes(script: &Script, registry: &Registry) -> Vec<PackNote> 
     registry
         .packs()
         .iter()
-        .filter(|pack| {
-            pack.selected
-                && used.contains(&pack.id)
-                && !matches!(pack.state, PackState::Product | PackState::Enabled)
-        })
+        .filter(|pack| pack.selected && used.contains(&pack.id) && pack.state != PackState::Enabled)
         .map(|pack| PackNote {
             pack: pack.id.clone(),
             state: pack.state,

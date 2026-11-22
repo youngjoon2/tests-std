@@ -1,5 +1,6 @@
 //! `app_places` (`hbs_files.md` 30): the two `hbstudio\` folders from the known-folder call on
-//! this system, and the product pack place beside the executable. The real folders are only
+//! this system, the user pack place in the local one (contract change S3-CS), and the product
+//! pack place beside the executable. The real folders are only
 //! looked at for their form; no path of this PC is written into a value or a message here
 //! (AGENTS 4): every assertion that sees one has a fixed message and prints no value, also when
 //! it fails (the stage-wide review's private-1). The answer for a failed call is tested inside
@@ -7,7 +8,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use hbs_files::{APP_FOLDER, AppFolders, PRODUCT_PACKS, app_places};
+use hbs_files::{APP_FOLDER, AppFolders, PRODUCT_PACKS, USER_PACKS, app_places};
 
 /// The known folders of the user running the test, read once. The failure of the call names
 /// its folder and code and the system's text, never a path.
@@ -19,10 +20,19 @@ fn folders() -> AppFolders {
 }
 
 /// The two are not one folder, and each is `hbstudio` in an absolute folder that is there,
-/// written without `.` or `..`. Each check has a fixed message and prints no value.
+/// written without `.` or `..`; the user pack place is `packs` in the local one. Each check has
+/// a fixed message and prints no value.
 fn assert_form(folders: &AppFolders) {
-    let AppFolders { roaming, local } = folders;
+    let AppFolders {
+        roaming,
+        local,
+        user_packs,
+    } = folders;
     assert!(roaming != local, "two folders");
+    assert!(
+        *user_packs == local.join(USER_PACKS),
+        "the user pack place is packs in the local folder"
+    );
     for folder in [roaming, local] {
         assert!(folder.is_absolute(), "an absolute folder");
         assert!(
@@ -46,6 +56,7 @@ fn assert_form(folders: &AppFolders) {
 fn the_app_folders_are_hbstudio_in_the_roaming_and_the_local_known_folder() {
     assert_form(&folders());
     assert_eq!(APP_FOLDER, "hbstudio");
+    assert_eq!(USER_PACKS, "packs");
 }
 
 /// The checks of the real folders print no path when they fail (AGENTS 4; the stage-wide
@@ -57,6 +68,7 @@ fn a_failed_check_of_the_app_folders_prints_no_path() {
     let invented = |roaming: &str, local: &str| AppFolders {
         roaming: PathBuf::from(roaming),
         local: PathBuf::from(local),
+        user_packs: PathBuf::from(local).join("packs"),
     };
     let cases = [
         (
@@ -81,6 +93,13 @@ fn a_failed_check_of_the_app_folders_prints_no_path() {
         (
             invented(r"C:\EXAMPLE0001\a\hbstudio", r"C:\EXAMPLE0001\b\hbstudio"),
             "the known folder is there",
+        ),
+        (
+            AppFolders {
+                user_packs: PathBuf::from(r"C:\EXAMPLE0001\b\packs"),
+                ..invented(r"C:\EXAMPLE0001\a\hbstudio", r"C:\EXAMPLE0001\b\hbstudio")
+            },
+            "the user pack place is packs in the local folder",
         ),
     ];
     for (folders, check) in cases {
@@ -164,6 +183,7 @@ fn the_places_have_their_listed_shape() {
         Ok(AppFolders {
             roaming: _,
             local: _,
+            user_packs: _,
         }) => panic!("made as an error"),
         Err(AppFolderError::Call {
             folder,

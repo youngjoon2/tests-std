@@ -25,14 +25,12 @@ use std::path::{Path, PathBuf};
 use hbs_record::fixtures::tool;
 use hbs_record::{Event, EventBody, Header, InputKind};
 use hbs_schema::UnitTable;
-use hbs_testkit::run_bounded;
 use hbs_wire::record::decode_line;
 
 use super::{Scenario, scenario};
-use crate::load::USER_NOT_READ;
 use crate::support::{
-    PROGRAM, Simulator, arguments, assert_record, assert_run_names, case_folder, input_paths,
-    install, lines_of, project, record_lines, result_lines, run_folder, runs_block, supervised,
+    Simulator, arguments, assert_record, assert_run_names, case_folder, input_paths, install,
+    lines_of, project, record_lines, result_lines, run_folder, run_hbs, runs_block, supervised,
     text_of,
 };
 
@@ -65,7 +63,7 @@ pub fn run_scenario(scenario: &Scenario, simulator: Simulator<'_>) -> Ran {
     let dut = given
         .join("duts")
         .join(format!("{}.dut.toml", scenario.dut));
-    let ran = run_bounded(&hbs, &arguments(&test, &dut, &out), &case, b"", PROGRAM);
+    let ran = run_hbs(&hbs, &arguments(&test, &dut, &out), &case);
     Ran {
         code: ran.exit_code,
         stdout: lines_of(&ran.stdout),
@@ -85,19 +83,14 @@ pub fn run_scenario(scenario: &Scenario, simulator: Simulator<'_>) -> Ran {
 /// a window without `for`, `energize-unset` at `main.on` with no `main.set` before it; and with
 /// the stage-2 std pack, whose `supply` declares the state pair of `on` (`hbs_catalog.md`
 /// 16.3), `left-held` at the `main.on` that `peer_faults` leaves on (S2-C decisions 31 items 5
-/// and 6). The first `hbs:` line of every run is the line of the user place, which no stage-2
-/// run reads (`hbs_cli.md` 20.9, 20.12 item 5): the loader writes it after the diagnostics.
+/// and 6). No `hbs:` line of a pack place: the user place of this PC holds nothing (the machine
+/// dependency `run_hbs` holds, contract change S3-CS; stage 2 said the unread user place first).
 fn expected_stderr(id: &str, test: &Path) -> (Vec<(String, &'static str)>, Vec<String>) {
     let at =
         |line: u32, column: u32, kind: &str| format!("{}:{line}:{column} {kind} ", test.display());
     let window = |line: u32| (at(line, 7, "warning[window-from-send]"), "");
     let hold = |line: u32| (at(line, 7, "warning[needs-hold]"), "");
-    let said = |more: &[&str]| {
-        std::iter::once(USER_NOT_READ)
-            .chain(more.iter().copied())
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
+    let said = |more: &[&str]| more.iter().copied().map(str::to_owned).collect::<Vec<_>>();
     match id {
         "pass" | "fail_current" => (vec![hold(9), window(10)], said(&[])),
         "fail_teardown" => (vec![window(8), hold(18), window(19)], said(&[])),

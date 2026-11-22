@@ -26,7 +26,7 @@ limit_kinds = ["level"]
 [safe]
 default = "keep"
 [safe.position.low]
-verb = "lower"
+verb = "rest"
 confirm = "state == low"
 [safe.position.keep]
 
@@ -61,6 +61,8 @@ limit = "level"
 effect = "observe"
 [verb.ask.output.answer]
 type = "bytes"
+[verb.rest]
+effect = "de_energize"
 
 [reading.state]
 class = "level"
@@ -121,6 +123,8 @@ set = { state = "{to}" }
 put = [{ table = "mem", key = "0x20", value = "count & 0x0F" }]
 emit = { note = { code = 7 } }
 later = [{ after = "5 ms", set = { state = "low" } }]
+[twin.verb.rest]
+set = { state = "low" }
 [twin.reading.state]
 value = "state"
 [twin.reading.peek]
@@ -216,7 +220,7 @@ fn a_file_with_every_key_decodes_to_what_it_declares() {
             )
         })
         .collect();
-    assert_eq!(reached, [("low", Some("lower")), ("keep", None)]);
+    assert_eq!(reached, [("low", Some("rest")), ("keep", None)]);
     assert_eq!(
         kind.units,
         [UnitDecl {
@@ -237,6 +241,7 @@ fn a_file_with_every_key_decodes_to_what_it_declares() {
             ("lower", None),
             ("wait", None),
             ("ask", None),
+            ("rest", None),
             ("raise", Some("extra"))
         ]
     );
@@ -437,7 +442,7 @@ fn the_safe_positions_take_their_keys_and_words() {
 fn a_verb_takes_its_keys_and_references() {
     check(
         &[(
-            "[safe]\ndefault = \"keep\"\n[safe.position.low]\nverb = \"lower\"\nconfirm = \"state == low\"\n[safe.position.keep]\n",
+            "[safe]\ndefault = \"keep\"\n[safe.position.low]\nverb = \"rest\"\nconfirm = \"state == low\"\n[safe.position.keep]\n",
             "safe = \"none\"\n",
         )],
         &[(

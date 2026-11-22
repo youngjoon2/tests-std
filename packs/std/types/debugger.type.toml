@@ -17,7 +17,7 @@ effect = "stimulate"
 confirmed_by = "state"
 
 [verb.disconnect]
-effect = "stimulate"
+effect = { toward_safe = "de_energize", otherwise = "stimulate" }
 confirmed_by = "state"
 
 [verb.reset]
@@ -27,7 +27,7 @@ confirmed_by = "state"
 type = "(halt|run)"
 
 [verb.halt]
-effect = "stimulate"
+effect = { toward_safe = "de_energize", otherwise = "stimulate" }
 confirmed_by = "state"
 
 [verb.go]
@@ -48,6 +48,7 @@ type = "duration"
 effect = "destructive"
 [verb.write8.param.addr]
 type = "address"
+span = 1
 [verb.write8.param.value]
 type = "int"
 
@@ -55,6 +56,7 @@ type = "int"
 effect = "destructive"
 [verb.write16.param.addr]
 type = "address"
+span = 2
 [verb.write16.param.value]
 type = "int"
 
@@ -62,6 +64,7 @@ type = "int"
 effect = "destructive"
 [verb.write32.param.addr]
 type = "address"
+span = 4
 [verb.write32.param.value]
 type = "int"
 
@@ -69,6 +72,7 @@ type = "int"
 effect = "destructive"
 [verb.write64.param.addr]
 type = "address"
+span = 8
 [verb.write64.param.value]
 type = "int"
 
@@ -193,6 +197,7 @@ type = "text"
 
 [group.target_power.verb.power_on]
 effect = "energize"
+released_by = "power_off"
 [group.target_power.verb.power_on.param.voltage]
 type = "voltage"
 limit = "voltage"

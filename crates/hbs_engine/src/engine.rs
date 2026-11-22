@@ -52,10 +52,17 @@ pub enum UnsupportedCause {
     /// the description document does not give, so this engine reads no derived reading and
     /// invents none (decision 47's C8).
     DerivedReading,
-    /// The role's safe verb declares a required parameter. The engine calls it without
-    /// arguments: to release what a scope holds (H2) and from the safe plan it stores (section
-    /// 16.12), so it has no value to give that parameter and gives none (decision 47's C10).
-    SafeVerbParams,
+    /// The role's type breaks the rule of safe verbs (`hbs_catalog::safe_verb_faults`, the one
+    /// function the type decoder holds too, `hbs_catalog.md` 26.1, ADR 0032 F): a safe state of
+    /// the type sends `member`, which is not `de_energize` toward safe or declares a parameter.
+    /// The engine calls a safe verb without arguments, to release what a scope holds (H2) and
+    /// from the safe plan it stores (section 16.12), and fills in no default. A type a pack
+    /// place gives never reaches here: the decoder refuses it (stage 3, gate item I3).
+    SafeVerbRule,
+    /// A `start` line of the role gives the stream `member` arguments. The engine sends none:
+    /// `Effect::Subscribe` carries no argument (bundle B's named limit 7, S2-C decisions 57,
+    /// item 3), so a run of that line would not be the run the line asks for.
+    StartArguments,
 }
 
 /// One run of one runnable plan.

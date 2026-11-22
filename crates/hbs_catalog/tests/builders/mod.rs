@@ -66,6 +66,8 @@ fn a_verb_and_its_parameter_hold_their_arguments_and_no_limit() {
             requires_fresh: vec![name("setpoint")],
             confirmed_by: None,
             pair: None,
+            released_by: None,
+            spans: Vec::new(),
             timing: None,
             typical: None,
             title: None,

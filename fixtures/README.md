@@ -79,6 +79,7 @@
   - `demo.txt`: `pack demo 0.1.0`, `registry demo`.
   - `runs.txt`: `run <id>`(기준 실행 열일곱의 실행 입력 다이제스트: 행 j1의 여덟과 `a_<id>` 아홉. 그 기록 머리의 `input_digest`), `types ecu_a`, `types rig_a`, `types board_a`(그 프로필로 도는 실행이 시뮬레이터에 주는 타입 파일의 타입 집합 다이제스트. 대화록 `initialize`의 `manifest_sha256`). 2단계 기록 머리의 `registry`는 레지스트리 내용 다이제스트이고(`hbs_cli.md` 20.15절의 12), 타입 집합 다이제스트는 `initialize`에만 있다(1단계 머리의 `registry`와 다르다). 표와 값은 `hbs_record.md` 16.6절이다.
 - 값은 해시한 글을 임시 파일에 써서 두 도구(`sha256sum`, `Get-FileHash -Algorithm SHA256`)로 따로 계산한다(규칙 2). 시험은 `hbs_files`로 다시 해시하고 인용하는 쪽과 견준다.
+- **재발행(계약 변경 S3-CS 행 CS-c).** std 팩 개정 0.3.0(`std.txt`의 `pack.toml`, `supply.type.toml`, `debugger.type.toml` 줄)으로 `registry.txt`의 `pack std` 블록(이름표 `pack std 0.3.0`), `registry std`, `registry example`, `demo.txt`의 `registry demo`, `runs.txt`의 모든 `run` 블록과 `types ecu_a`, `types rig_a`, `types board_a`의 값을 제자리에서 다시 냈다. 판 줄(`hbs-digests 1`)은 그대로다. 아래 덧붙임 7.
 
 ### Rust fixture (2단계)
 
@@ -123,4 +124,49 @@
    | `fixtures/s1/digests/runs.txt`, `fixtures/s1/runs/digest_texts/*`(열) | `hbs_record`의 `src/fixtures/files.rs`(`TEXT_DIGESTS_RUNS`)와 `tests/files`. `digest_texts/registry.txt`는 `hbs_wire`의 `tests/transcripts`도 |
    | 1단계 계획 fixture | 파일이 아니라 `hbs_plan`의 `src/fixtures/`의 값이다. `hbs_plan`과 `hbs_engine`의 시험이 쓴다(`hbs_plan.md` 4.13.4) |
 
-6. **2단계로 다시 낸 1단계 실행의 `err`.** `a_<id>`는 기록과 대화록이다. 2단계 적재로 돈 그 실행의 `err`(S2-N16b가 고정한다)에는 1단계의 기대(`hbs_cli.md` 10절)에 2단계 검사의 경고(`hbs_plan.md` 4.13.4: `needs-hold`, `energize-unset`, 그리고 2단계 std 팩의 쌍 `output` 때문에 `peer_faults` 6행 `main.on`의 `left-held`)와 레지스트리 문제의 줄(사용자 자리를 읽지 않음, `hbs_cli.md` 20.9절)이 더해진다.
+6. **2단계로 다시 낸 1단계 실행의 `err`.** `a_<id>`는 기록과 대화록이다. 2단계 적재로 돈 그 실행의 `err`(S2-N16b가 고정한다)에는 1단계의 기대(`hbs_cli.md` 10절)에 2단계 검사의 경고(`hbs_plan.md` 4.13.4: `needs-hold`, `energize-unset`, 그리고 2단계 std 팩의 쌍 `output` 때문에 `peer_faults` 6행 `main.on`의 `left-held`)와 레지스트리 문제의 줄(사용자 자리를 읽지 않음, `hbs_cli.md` 20.9절)이 더해졌다. 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 읽고, 사용자 팩이 없는 PC에서는 그 줄이 없다(덧붙임 7).
+7. **3단계 전의 재발행(계약 변경 S3-CS 행 CS-c, N 계획 T-6 (i), ADR 0032 S).** 3단계가 2단계 기준의 바이트를 바꾸는 까닭 셋(std 팩 개정 0.3.0, 제품 팩 확인으로 std의 상태가 `product`, 명령줄이 사용자 팩 자리를 읽음)을 한 꾸러미가 모아 1·2단계 기준을 제자리에서 한 번 다시 냈다. 옆에 옛 std를 얼려 두지 않았다(ADR 0032 S): 제품 길의 시험이 std 둘을 다루게 된다.
+   - **다시 낸 파일 서른일곱.** 기록 열다섯(`fixtures/s2/runs/`의 `a_fail_current`, `a_fail_teardown`, `a_foreign_setpoint`, `a_limit_static`, `a_no_verdict`, `a_nothing`, `a_pass`, `a_peer_faults`, `a_sim_lost`, `pair`, `s1_boot`, `s2_flash`, `s3_cycle`, `stream_faults`, `suite`의 `.run.jsonl`), 데모 기록 둘(`fixtures/s2/demo/runs/demo_fan.run.jsonl`, `demo_fan_limit.run.jsonl`), 대화록 열다섯(`fixtures/s2/transcripts/`의 `a_fail_current`, `a_fail_teardown`, `a_foreign_setpoint`, `a_no_verdict`, `a_pass`, `a_peer_faults`, `a_sim_faults`, `a_sim_lost`, `pair`, `s1_boot`, `s2_flash`, `s3_cycle`, `sim_streams`, `stream_faults`, `suite`의 `.transcript`), 데모 대화록 하나(`fixtures/s2/demo/transcripts/demo_fan.transcript`), 다이제스트 넷(`registry.txt`, `std.txt`, `runs.txt`, `demo.txt`).
+   - **바뀐 것.** 기록은 머리 줄 하나만: `registry`, `input_digest`, 타입 입력의 `in`(std `supply.type.toml`, `debugger.type.toml`), std 팩 항목(`0.3.0`, 새 팩 다이제스트, `state` `product`), 그리고 사용자 자리의 항목 `{"place":"user","state":"not_read"}`이 빠졌다(사용자 팩이 없는 PC의 답). 대화록은 `initialize` 두 줄의 `manifest_sha256`만. 다이제스트 파일은 위 "다이제스트 파일의 두 꼴"의 재발행 글머리의 블록과 `std.txt`의 세 줄만. 판 줄(`record`, `hbs-transcript 1 bundle B`, `hbs-digests 1`)은 오르지 않았다(등록부 5절: 내용만 바뀌었다). 묶음 A·B의 메시지와 기록 줄의 꼴은 그대로다.
+   - **그대로인 것.** `fixtures/s1/**` 전부(1단계 기록 머리에는 `packs`가 없고, 덧붙임 1과 5의 얼린 1단계 기준이다), `fixtures/s2/plans/*.plan`, `checks/**`, `errors/**`, `script/**`, `example/**`, `digests/example.txt`, `model.txt`, `scenarios.txt`, `tests.txt`, `runs/s3_cycle.trace.jsonl`, `runs/stream_faults_raw.lines`, 두 `variants.lines`(꼴의 손 견본이라 사용자 자리의 `not_read` 항목이 그대로 남는다). std의 `relay`, `console`, `can`, `raw` 타입 파일과 `std.txt`의 그 줄도 그대로다.
+   - **만든 방법.** 새 파일 다이제스트를 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다. 블록마다 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`으로 세고, 같은 글을 PowerShell이 따로 지은 바이트로 `Get-FileHash`가 세어 스물일곱 블록이 모두 같았다. 기록과 대화록은 그 값으로 옛 값만 글로 바꾸었다(커밋하지 않은 작은 스크립트, 제품 코드를 부르지 않았다): 머리 밖의 기록 줄에 옛 값이 없음도 그 스크립트가 보았다. 시험의 기대는 다이제스트, std의 판·다이제스트·상태, 사용자 자리의 항목과 줄 밖에서 바뀌지 않았다.
+
+## 3단계 (`fixtures/s3/`)
+
+3단계 계약 꾸러미가 만든다. 경로와 주인은 꾸러미 S3-C 계획 5.1절이다. 위의 규칙 1~8과 2단계 절의 덧붙임은 `fixtures/s3/`에도 그대로다. 3단계 손 기준은 레지스트리, 팩, 실행 입력 다이제스트를 담으면 계약 변경 S3-CS 뒤의 바이트로 쓴다(N 계획 T-6, 2단계 절의 덧붙임 7). 동결 한계 4와 8을 닫아 바뀌는 바이트는 1·2단계 파일을 고치지 않고 이 절에 옆으로 쓴다(T-6 (ii)). 제품 데이터 자리 `templates\`, `conformance\`는 규칙 1의 덧붙임이 다룬다(S3-C3b 행 e). 소절마다 그 소절을 쓰는 행이 본문을 채우고, 같은 때 여러 꾸러미가 이 파일을 고치므로 저마다 자기 소절의 자리 줄만 바꾼다(T-11).
+
+### control
+
+이 소절은 S3-C2f 행 a4가 쓴다.
+
+### transcripts
+
+이 소절은 S3-C2f 행 a4가 쓴다.
+
+### runs
+
+이 소절은 S3-C2f 행 r2가 쓴다.
+
+### gate
+
+이 소절은 S3-C1b 행 h가 쓴다.
+
+### descriptors
+
+이 소절은 S3-C3a 행 d가 쓴다.
+
+### conformance
+
+이 소절은 S3-C3b 행 e가 쓴다.
+
+### templates
+
+이 소절은 S3-C3b 행 e가 쓴다.
+
+### demo
+
+이 소절은 S3-C3b 행 f가 쓴다.
+
+### user
+
+이 소절은 S3-C3b 행 f가 쓴다.

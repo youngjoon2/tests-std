@@ -42,7 +42,6 @@ use hbs_record::fixtures::TEXT_RUN_S3_CYCLE;
 use hbs_run_store::StoreError;
 
 use super::{Project, S3_CYCLE, S3_CYCLE_RUN, copy_project, journal, run_reference, sent};
-use crate::load::USER_NOT_READ;
 use crate::support::{
     Simulator, case_folder, install, lines_of, record_lines, run_folder, supervised,
 };
@@ -128,7 +127,6 @@ fn a_capture_that_cannot_be_made_stops_the_run_and_the_simulator_is_safed() {
     assert_eq!(
         said,
         [
-            USER_NOT_READ.to_owned(),
             attachment_line(),
             format!("hbs: 기록이 미완이다: {}", ran.folder.display()),
         ]
@@ -233,7 +231,7 @@ fn aborted(script: &str, limits: &HostLimits) -> Aborted {
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let result = run(
         &request,
-        &Install::beside(&hbs),
+        &Install::beside(&hbs).with_user_packs(hbs.with_file_name("사용자 자리")),
         limits,
         "9.8.7-test",
         &mut stdout,
@@ -303,7 +301,6 @@ fn the_credit_is_given_back_and_the_outstanding_answer_awaited_before_the_safing
     assert_eq!(
         ran.said,
         [
-            USER_NOT_READ.to_owned(),
             attachment_line(),
             format!("hbs: 기록이 미완이다: {}", ran.folder.display()),
         ]
@@ -332,7 +329,6 @@ fn an_outstanding_request_whose_connection_ends_stops_the_safing() {
     assert_eq!(
         ran.said,
         [
-            USER_NOT_READ.to_owned(),
             "hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: 출력이 닫혔다".to_owned(),
             "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
             "hbs: 끝 상태 bus 채널 twin: 알 수 없음".to_owned(),

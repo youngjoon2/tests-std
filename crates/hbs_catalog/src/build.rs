@@ -17,8 +17,9 @@ use crate::decode::decode_type;
 use crate::group::{Callee, DefineError, Defined, define, derive, line_number};
 use crate::model::DeviceType;
 use crate::pack::{PackEntry, PackPlace};
-use crate::parts::{PackPart, PartProblem, PinFit, RegistryParts};
+use crate::parts::{PackPart, PartProblem, PinFit, PlaceProblem, RegistryParts};
 use crate::registry::{Content, Registry, RegistryProblem};
+use crate::rules::release_faults;
 
 /// A pack that has an entry in the registry: its entry and the part whose files it gives.
 struct Chosen<'p> {
@@ -35,6 +36,15 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
         not_read,
         problems: place_problems,
     } = parts;
+    // The pins whose fit the loader could not judge (`PlaceProblem::PinFitUnknown`): step 2
+    // selects no part of their ids. The problems themselves are shown as the place's.
+    let fit_unknown: BTreeSet<TypeName> = place_problems
+        .iter()
+        .filter_map(|problem| match problem {
+            PlaceProblem::PinFitUnknown { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
     let mut problems: Vec<RegistryProblem> = not_read
         .into_iter()
         .map(|place| RegistryProblem::PlaceNotRead { place })
@@ -63,7 +73,8 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
             })
             .collect();
         parts.sort_by_key(|part| part.place);
-        chosen.extend(choose(id, &parts, &unmatched_pins, &mut problems));
+        let unknown = fit_unknown.contains(id);
+        chosen.extend(choose(id, &parts, &unmatched_pins, unknown, &mut problems));
     }
     chosen.sort_by(|left, right| {
         left.entry
@@ -127,6 +138,22 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
                     pack: pack.entry.id.clone(),
                     file: file.file.clone(),
                 });
+                continue;
+            }
+            // The rule of the release verb (`hbs_catalog.md` 26.2), held where a pack place's
+            // type is taken, not by the decoder (S3-C decisions 4, item 3).
+            let faults = release_faults(&kind);
+            if !faults.is_empty() {
+                problems.extend(
+                    faults
+                        .into_iter()
+                        .map(|fault| RegistryProblem::ReleaseUnfit {
+                            id: kind.id.clone(),
+                            pack: pack.entry.id.clone(),
+                            file: file.file.clone(),
+                            fault,
+                        }),
+                );
                 continue;
             }
             decoded.push((kind, pack.entry.id.clone()));
@@ -265,48 +292,64 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
 
 /// The packs of one id (2 to 4): one pack for parts of equal digests, else a conflict and no
 /// selection; parts with code and parts without a digest have no entry; a pin the version
-/// does not fit leaves the pack unselected. The problems of the id come in the order of
-/// `hbs_catalog.md` 23.4.
+/// does not fit leaves the pack unselected. In the user place the pin chooses the version
+/// (stage 3, `hbs_catalog.md` 23.4 step 2): only a user part the pin fits is considered with
+/// the parts of the other places, the other versions are unselected entries, and a pin two
+/// user versions fit selects no part of the id. A pin whose fit is not known (`fit_unknown`:
+/// the loader's `PlaceProblem::PinFitUnknown` names the id) selects no part of the id either,
+/// and the id has no other pin problem: that place problem says it. The problems of the id come
+/// in the order of `hbs_catalog.md` 23.4.
 fn choose<'p>(
     id: &TypeName,
     parts: &[&'p PackPart],
     unmatched_pins: &[(TypeName, String)],
+    fit_unknown: bool,
     problems: &mut Vec<RegistryProblem>,
 ) -> Vec<Chosen<'p>> {
-    let one_bytes = parts
+    let user_fits = |part: &PackPart| part.place == PackPlace::User && part.pin == PinFit::Fits;
+    let fitting: Vec<&PackPart> = parts
+        .iter()
+        .copied()
+        .filter(|part| user_fits(part))
+        .collect();
+    let ambiguous = fitting.len() > 1;
+    let blocked = ambiguous || fit_unknown;
+    let (considered, left): (Vec<&'p PackPart>, Vec<&'p PackPart>) = parts
+        .iter()
+        .copied()
+        .partition(|part| !blocked && (part.place != PackPlace::User || part.pin == PinFit::Fits));
+    let one_bytes = considered
         .windows(2)
         .all(|pair| pair[0].digest.is_some() && pair[0].digest == pair[1].digest);
-    let conflict = parts.len() > 1 && !one_bytes;
+    let conflict = considered.len() > 1 && !one_bytes;
     if conflict {
         problems.push(RegistryProblem::PackConflict {
             id: id.clone(),
-            places: parts.iter().map(|part| part.place).collect(),
+            places: considered.iter().map(|part| part.place).collect(),
         });
     }
-    let mut code = false;
-    for part in parts {
-        if part
-            .manifest
+    let has_code = |part: &PackPart| {
+        part.manifest
             .as_ref()
             .is_some_and(|manifest| manifest.has_code)
-        {
-            code = true;
-            problems.push(RegistryProblem::PackHasCode {
-                id: id.clone(),
-                place: part.place,
-            });
-        }
+    };
+    for part in parts.iter().filter(|part| has_code(part)) {
+        problems.push(RegistryProblem::PackHasCode {
+            id: id.clone(),
+            place: part.place,
+        });
     }
+    let code = considered.iter().any(|part| has_code(part));
     let mut chosen = Vec::new();
     if conflict {
-        for part in parts {
+        for part in &considered {
             if let Some(entry) = entry_of(&[part], false) {
                 chosen.push(Chosen { entry, part });
             }
         }
     } else if !code
-        && let Some(first) = parts.first()
-        && let Some(mut entry) = entry_of(parts, true)
+        && let Some(first) = considered.first()
+        && let Some(mut entry) = entry_of(&considered, true)
     {
         if let PinFit::Unfit { wanted } = &first.pin {
             entry.selected = false;
@@ -317,8 +360,35 @@ fn choose<'p>(
         }
         chosen.push(Chosen { entry, part: first });
     }
+    // A pin whose fit is not known has no pin problem here: the place problem `PinFitUnknown`
+    // says it once.
+    if ambiguous && !fit_unknown {
+        problems.push(RegistryProblem::PackPinAmbiguous {
+            id: id.clone(),
+            versions: fitting
+                .iter()
+                .filter_map(|part| part.manifest.as_ref())
+                .map(|manifest| manifest.version.clone())
+                .collect(),
+        });
+    } else if !blocked
+        && considered.is_empty()
+        && let Some(PinFit::Unfit { wanted }) = left.first().map(|part| &part.pin)
+    {
+        problems.push(RegistryProblem::PackPinUnsatisfied {
+            id: id.clone(),
+            wanted: wanted.clone(),
+        });
+    }
+    for part in left {
+        if let Some(entry) = entry_of(&[part], false) {
+            chosen.push(Chosen { entry, part });
+        }
+    }
     for (pinned, wanted) in unmatched_pins {
-        if pinned == id {
+        // A pin whose fit is not known says so once (`PinFitUnknown`), not also that no pack
+        // fits it: that is not known.
+        if pinned == id && !fit_unknown {
             problems.push(RegistryProblem::PackPinUnsatisfied {
                 id: id.clone(),
                 wanted: wanted.clone(),

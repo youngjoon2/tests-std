@@ -31,7 +31,6 @@ use hbs_schema::{Nanos, UnitTable, Verdict};
 use hbs_wire::record::{decode_line, encode_line};
 
 use super::{STREAM_FAULTS, STREAM_FAULTS_RUN, host_lines, journal, run_reference, sent};
-use crate::load::USER_NOT_READ;
 use crate::scenarios::lines_of as fold_lines;
 use crate::support::{Simulator, record_lines, result_lines, supervised};
 
@@ -195,7 +194,6 @@ fn run_with_the_late_raw_watermark(clock: &str) {
     assert_eq!(
         host_lines(&ran.stderr),
         [
-            USER_NOT_READ,
             "hbs: 시뮬레이터 log warn: u1: 1 message dropped",
             "hbs: 시뮬레이터와의 연결을 잃었다: 모르는 구독의 메시지: u3",
         ],

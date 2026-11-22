@@ -10,6 +10,7 @@ use crate::command::{CommandDef, CommandId, CommandKind, CommandLookup, member_c
 use crate::model::DeviceType;
 use crate::pack::{PackEntry, PackPlace};
 use crate::parts::{PartProblem, PlaceProblem, RegistryParts};
+use crate::rules::ReleaseFault;
 use crate::search::{self, Hit};
 
 /// An immutable set of types and the unit table, with the packs, the type pins, the commands
@@ -53,7 +54,8 @@ pub enum TypeLookup<'a> {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistryProblem {
-    /// A place that was not read in this stage (the user place, plan OD-62 (a)).
+    /// A place that was not read: the user place when the loader was given none (the app
+    /// before S3-GW2, S3-C decisions 6.3; in stage 2 always, plan OD-62 (a)).
     PlaceNotRead { place: PackPlace },
     /// A problem of a place, as the loader found it.
     Place(PlaceProblem),
@@ -75,6 +77,10 @@ pub enum RegistryProblem {
     /// A `[pack]` pin that the found version of the id does not fit, or that names no found
     /// pack.
     PackPinUnsatisfied { id: TypeName, wanted: String },
+    /// A `[pack]` pin that two or more versions of the id in the user place fit: their
+    /// versions in the parts' order. No part of the id is selected: neither the first nor the
+    /// highest is chosen (FB-8, S3-C plan OD-12 (a), contract change S3-CS).
+    PackPinAmbiguous { id: TypeName, versions: Vec<String> },
     /// A `[type]` pin whose major no selected pack declares.
     TypePinUnsatisfied { name: TypeName, major: u32 },
     /// A unit declaration of a selected pack that is not in the table.
@@ -86,6 +92,16 @@ pub enum RegistryProblem {
         id: TypeId,
         pack: TypeName,
         file: String,
+    },
+    /// A verb of the type breaks the rule of the release verb (stage 3, gate item I1,
+    /// `hbs_catalog.md` 26.2): an `energize` verb in no state pair declares no fitting release
+    /// verb, or another verb declares one. One per fault, in the order of the type's verbs.
+    /// The type is not in the registry.
+    ReleaseUnfit {
+        id: TypeId,
+        pack: TypeName,
+        file: String,
+        fault: ReleaseFault,
     },
     /// Two selected packs declare this type id. Neither type is in the registry.
     DuplicateType { id: TypeId, packs: Vec<TypeName> },

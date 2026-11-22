@@ -40,7 +40,7 @@ use crate::fixtures::build_b::{
 };
 use crate::{
     DutRef, EndState, Event, EventBody, Flow, Header, ImageRef, InputKind, InputRef, LineOutcome,
-    Mode, PackItem, PackPlace, PackRef, PackUnit, RECORD_VERSION, ReadCause, ResourceOp, RoleRef,
+    Mode, PackItem, PackRef, PackUnit, RECORD_VERSION, ReadCause, ResourceOp, RoleRef,
     RunSelection, ScopeKind, StreamItemLine, Tool, VerdictNote,
 };
 
@@ -101,7 +101,7 @@ pub fn digest_image_ecu_a() -> Digest {
 pub fn run_input_digest_s1_boot() -> Digest {
     known(
         "run_input_digest_s1_boot",
-        "sha256:b8f5900ad8220250c5a61a447f017eced0cacdf2353a4eaa546533eb271fe470",
+        "sha256:cbab5797cbcb4a03160c885bd5d9177be200b6e7bb04c7c7785e9451b2b3a013",
     )
 }
 
@@ -109,7 +109,7 @@ pub fn run_input_digest_s1_boot() -> Digest {
 pub fn run_input_digest_s2_flash() -> Digest {
     known(
         "run_input_digest_s2_flash",
-        "sha256:cdb66f615252a68b5e5c7a734b67e45f78a353ec40c4bfd284ff46a970390807",
+        "sha256:e7738a2204ca6794b6b2f7583684a2ac6080101f5d5afbe75b0040f22a03b1ab",
     )
 }
 
@@ -118,7 +118,7 @@ pub fn run_input_digest_s2_flash() -> Digest {
 pub fn run_input_digest_s3_cycle() -> Digest {
     known(
         "run_input_digest_s3_cycle",
-        "sha256:6574bd820b4def79c89c715b17af790174889c6ea2f0e6352543e341447587c7",
+        "sha256:ae0af4b745377e46511fac0a1b4bd437717c3a0886b69642a38fe5d8eb01b36c",
     )
 }
 
@@ -126,7 +126,7 @@ pub fn run_input_digest_s3_cycle() -> Digest {
 pub fn run_input_digest_suite() -> Digest {
     known(
         "run_input_digest_suite",
-        "sha256:d6e0479226c2931b3d78eabb3d0ebdcb2945f4aed56184ef9dc501ce064ab34b",
+        "sha256:f58af0f40f542b3e13e563d26eac261a16db10d11d07b09894bf091693306749",
     )
 }
 
@@ -134,7 +134,7 @@ pub fn run_input_digest_suite() -> Digest {
 pub fn run_input_digest_stream_faults() -> Digest {
     known(
         "run_input_digest_stream_faults",
-        "sha256:0011dc5a14569a7bf6a5624f46c11fbcadcbd13f46f635ec9bbe8b3c18a03cdc",
+        "sha256:a0b13e1e96bbef76b216c0a27a879646cecf1fa43478108b12819a608d5995eb",
     )
 }
 
@@ -143,7 +143,7 @@ pub fn run_input_digest_stream_faults() -> Digest {
 pub fn run_input_digest_pair() -> Digest {
     known(
         "run_input_digest_pair",
-        "sha256:4066a524ec0c9fef97f39f2818888dc3a61927462787126bb57776f3a3bc9f4f",
+        "sha256:24c40f0fee41c47036030b9152ba632dc1bfcc7913f8e715aa38ac457457cd25",
     )
 }
 
@@ -152,7 +152,7 @@ pub fn run_input_digest_pair() -> Digest {
 pub fn run_input_digest_demo_fan() -> Digest {
     known(
         "run_input_digest_demo_fan",
-        "sha256:ec8408fb1b2600d0dc9c37e06128483e70b8d0a8985ef16040957a6f01c3cb34",
+        "sha256:93e091d06fd0fc2bbb528ffbad0d10b5586d368bf996882332a923d869447ee3",
     )
 }
 
@@ -251,10 +251,7 @@ fn example_header(
                 digest_pack_acme_relay8(),
                 "not_enabled",
             ),
-            pack("std", "0.2.0", digest_std_pack(), "product_unverified"),
-            PackItem::NotRead {
-                place: PackPlace::User,
-            },
+            pack("std", "0.3.0", digest_std_pack(), "product"),
         ],
         units: Vec::new(),
         selection,
@@ -298,10 +295,7 @@ fn demo_header() -> EventBody {
         flags: Vec::new(),
         packs: vec![
             pack("demo", "0.1.0", digest_demo_pack(), "not_enabled"),
-            pack("std", "0.2.0", digest_std_pack(), "product_unverified"),
-            PackItem::NotRead {
-                place: PackPlace::User,
-            },
+            pack("std", "0.3.0", digest_std_pack(), "product"),
         ],
         units: vec![PackUnit {
             pack: type_name("demo"),

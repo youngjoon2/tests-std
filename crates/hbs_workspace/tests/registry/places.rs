@@ -100,11 +100,7 @@ fn the_example_project_reads_its_project_file_and_its_pack(cx: &mut TestAppConte
                 &[PackPlace::Project][..],
                 PackState::NotEnabled
             ),
-            (
-                "std",
-                &[PackPlace::Product][..],
-                PackState::ProductUnverified
-            ),
+            ("std", &[PackPlace::Product][..], PackState::Product),
         ]
     );
     assert!(ready.pack_groups().is_empty());

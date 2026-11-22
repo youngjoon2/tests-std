@@ -1,7 +1,9 @@
 //! Where `hbs.exe` finds the simulator host and the product pack place: beside its own
-//! executable (decision OD-7, `hbs_cli.md` section 4). No PATH search, no option, no
-//! environment variable. Which type files a run loads is the registry's (the pack manifests
-//! the loader of 20.4 reads), not a list of the install.
+//! executable (decision OD-7, `hbs_cli.md` section 4); and the user pack place it is given
+//! (contract change S3-CS: `main` gives the one `hbs_files::app_places` forms in the local
+//! `hbstudio\` folder). No PATH search, no option, no environment variable. Which type files a
+//! run loads is the registry's (the pack manifests the loader of 20.4 reads), not a list of the
+//! install.
 
 use std::path::{Path, PathBuf};
 
@@ -10,23 +12,37 @@ use hbs_files::PRODUCT_PACKS;
 /// The file name of the simulator host beside `hbs.exe`.
 const SIM_HOST: &str = "hbs-sim.exe";
 
-/// The install layout of one `hbs.exe`: the simulator host and the product pack place.
+/// The install layout of one `hbs.exe`: the simulator host, the product pack place, and the
+/// user pack place when one is given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Install {
     sim_host: PathBuf,
     packs: PathBuf,
+    user_packs: Option<PathBuf>,
 }
 
 impl Install {
     /// The layout beside `executable`, the path of the running `hbs.exe`
-    /// (`std::env::current_exe`). The paths are formed, not checked: a missing file is
-    /// reported where it is read or launched.
+    /// (`std::env::current_exe`), without a user pack place: the loader then reads none and the
+    /// registry says so (`PlaceNotRead { User }`, `hbs_files.md` 29.1). The paths are formed,
+    /// not checked: a missing file is reported where it is read or launched.
     pub fn beside(executable: &Path) -> Install {
         // The product pack place is `hbs_files`' (`PRODUCT_PACKS`, the place `app_places`
         // forms too), so the two executables read one place (package S2-C3 row i3, request 11).
         Install {
             sim_host: executable.with_file_name(SIM_HOST),
             packs: executable.with_file_name(PRODUCT_PACKS),
+            user_packs: None,
+        }
+    }
+
+    /// The same layout with the user pack place `place` (contract change S3-CS, `hbs_cli.md`
+    /// 4): `hbs.exe` gives `hbs_files::AppFolders::user_packs`; a library caller gives a place
+    /// of its own (a test gives a scratch folder, never this PC's). Formed, not looked at.
+    pub fn with_user_packs(self, place: PathBuf) -> Install {
+        Install {
+            user_packs: Some(place),
+            ..self
         }
     }
 
@@ -40,5 +56,11 @@ impl Install {
     /// `hbs_files::PRODUCT_PACKS`. Formed, not looked at.
     pub fn packs(&self) -> &Path {
         &self.packs
+    }
+
+    /// The user pack place the loader gives `hbs_files::load_registry`, `None` when none was
+    /// given.
+    pub fn user_packs(&self) -> Option<&Path> {
+        self.user_packs.as_deref()
     }
 }

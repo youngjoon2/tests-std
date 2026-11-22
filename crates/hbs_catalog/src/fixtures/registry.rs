@@ -66,6 +66,8 @@ pub fn registry_with_destructive() -> Registry {
         requires_fresh: Vec::new(),
         confirmed_by: None,
         pair: None,
+        released_by: None,
+        spans: Vec::new(),
         timing: None,
         typical: None,
         title: None,
@@ -88,22 +90,21 @@ pub fn registry_pinned() -> Registry {
     })
 }
 
-/// The pack digest of the stage-2 std pack: the line `file <path> <digest>` of each of the
-/// seven listed files with the digests of `std.txt`, sorted (`registry.txt`, `pack std
-/// 0.2.0`).
+/// The pack digest of the std pack: the line `file <path> <digest>` of each of the seven
+/// listed files with the digests of `std.txt`, sorted (`registry.txt`, `pack std 0.3.0`).
 pub fn digest_std_pack() -> Digest {
     known(
         "digest_std_pack",
-        "sha256:cda20240ff301cd798ec25d42fc816d967193d7d4dcec3fed88bd955aacad17f",
+        "sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c",
     )
 }
 
-/// The registry content digest of [`std_registry`]: the one line `pack std 0.2.0 <pack
+/// The registry content digest of [`std_registry`]: the one line `pack std 0.3.0 <pack
 /// digest>` (`registry.txt`, `registry std`).
 pub fn digest_std_registry() -> Digest {
     known(
         "digest_std_registry",
-        "sha256:666839687b3ee182418b49f4f44f6c477f0f1ade4ad8ad7c19f43d28b6c0cdb9",
+        "sha256:99db3013cc4bb33142fe3743ebc5c224dc3a791ab935691367edbd0663bc7e30",
     )
 }
 
@@ -113,18 +114,19 @@ pub fn digest_std_registry() -> Digest {
 pub fn digest_example_registry() -> Digest {
     known(
         "digest_example_registry",
-        "sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e",
+        "sha256:a77867f0717d0f8d796ee350730ec47d901a941c4024b82a68a8a05ab5047b1e",
     )
 }
 
-/// The std pack as the registry lists it when it is found in the product place and nothing
-/// verified it (plan OD-46 (a)).
+/// The std pack as the registry lists it when it is found in the product place with the bytes
+/// of the expected product pack table of `hbs_files` (`Product`, S3-C plan OD-36 (a),
+/// `hbs_files.md` 33).
 pub fn std_pack_entry() -> PackEntry {
     PackEntry {
         id: type_name("std"),
-        version: "0.2.0".to_owned(),
+        version: "0.3.0".to_owned(),
         places: vec![PackPlace::Product],
-        state: PackState::ProductUnverified,
+        state: PackState::Product,
         digest: digest_std_pack(),
         license: "LicenseRef-hbstudio".to_owned(),
         selected: true,
@@ -133,10 +135,10 @@ pub fn std_pack_entry() -> PackEntry {
     }
 }
 
-/// The registry `build` makes from the stage-2 std pack in the product place, without a
-/// project file: the pack `std` (`ProductUnverified`), its six types in type id order, the
-/// product units (the std files declare none), no pin, and the one problem that says the user
-/// place was not read (plan OD-62 (a)).
+/// The registry `build` makes from the std pack in the product place, without a project file
+/// and without a user place given to the loader (the app before S3-GW2, S3-C decisions 6.3):
+/// the pack `std` (`Product`), its six types in type id order, the product units (the std files
+/// declare none), no pin, and the one problem that says the user place was not read.
 pub fn std_registry() -> Registry {
     Registry::assemble_with(Content {
         packs: vec![std_pack_entry()],
@@ -530,6 +532,8 @@ fn unit_type(
                 requires_fresh: Vec::new(),
                 confirmed_by: None,
                 pair: None,
+                released_by: None,
+                spans: Vec::new(),
                 timing: None,
                 typical: None,
                 title: None,

@@ -11,7 +11,7 @@
 //! - [`digest_supply_v1`]: the digest of the file, the value of `types.txt`.
 //! - [`registry_std`], [`registry_two_majors`], [`registry_with_destructive`]: registries for
 //!   the plan and engine fixtures, built from parts, not through `Registry::new`.
-//! - Contract 26 (`hbs_catalog.md` 23.10): [`registry_pinned`]; the stage-2 std pack as a
+//! - Contract 26 (`hbs_catalog.md` 23.10): [`registry_pinned`]; the std pack as a
 //!   registry ([`std_pack_entry`], [`std_registry`], [`std_snapshot`]) with the hand-hashed
 //!   digests of `fixtures/s2/digests/registry.txt` ([`TEXT_DIGESTS_REGISTRY`],
 //!   [`digest_std_pack`], [`digest_std_registry`], [`digest_example_registry`]); and two packs
@@ -22,7 +22,7 @@
 //!   [`safe_state`], [`verb`], [`param`], [`reading`], [`reading_field`], [`twin`],
 //!   [`twin_var`], [`twin_verb`], [`twin_reading`]): the value with every member a later
 //!   contract adds "nothing declared" (S2-C plan W-3).
-//! - The stage-2 std pack of contract 24 (`packs/std/`, S2-C plan W-5 and L-8):
+//! - The std pack of contract 24 (`packs/std/`, S2-C plan W-5 and L-8; 0.3.0 since S3-CS):
 //!   [`TEXT_STD_MANIFEST`] and the six type files, [`TEXT_DIGESTS_STD`], a digest per file,
 //!   and the types the full decoder must give for the six files ([`std_supply_v1`],
 //!   [`std_relay_v1`], [`std_debugger_v1`], [`std_console_v1`], [`std_can_v1`],
@@ -33,6 +33,10 @@
 //!   pack and of the demo project's registry content, the type [`demo_fan_v1`], the unit
 //!   table [`units_demo`], the group command [`demo_spin_up`], and the registry of the demo
 //!   project ([`demo_pack_entry`], [`registry_demo`], [`demo_snapshot`]).
+//! - Stage 3's rule of safe verbs (`hbs_catalog.md` 26.1): the cases [`safe_verb_cases`], each
+//!   a small type as a type file and as the same type built by hand, the role's safe position
+//!   word and the faults the rule finds. The decoder's tests and `hbs_engine`'s tests read the
+//!   one table.
 //!
 //! Nothing here calls [`decode_type`](crate::decode_type), [`Registry::new`](crate::Registry::new),
 //! [`Registry::build`](crate::Registry::build), a TOML reader, `parse_condition`, or a parser of
@@ -45,6 +49,7 @@
 mod builders;
 mod demo;
 mod registry;
+mod rules;
 mod std_pack;
 mod supply;
 
@@ -66,6 +71,7 @@ pub use registry::{
     registry_with_destructive, std_pack_entry, std_registry, std_snapshot, tree_alpha_fan,
     tree_alpha_fan_rpm, tree_beta_pump, tree_beta_pump_rpm,
 };
+pub use rules::{SafeVerbCase, safe_verb_cases};
 pub use std_pack::{
     TEXT_DIGESTS_STD, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_MANIFEST,
     TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_std_can, digest_std_console,

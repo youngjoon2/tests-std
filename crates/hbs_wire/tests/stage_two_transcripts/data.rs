@@ -34,10 +34,10 @@ const VARIANTS: &str = include_str!("../../../../fixtures/s2/transcripts/variant
 /// `type can@1 <can>`, `type console@1 <console>`, `type debugger@1 <debugger>`,
 /// `type relay@1 <relay>`, `type supply@1 <supply>` with the digests of
 /// `fixtures/s2/digests/std.txt`.
-pub const TYPES_ECU_A: &str = "701a1e6faff6ae19f43c9b60370e603b9fcfeef375797546f6bcb05dea832a47";
+pub const TYPES_ECU_A: &str = "ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821";
 /// The same for a run on `rig_a` (demo project): `type demo.fan@1 <fan>`, `type supply@1
 /// <supply>` with the digests of `demo.txt` and `std.txt`.
-pub const TYPES_RIG_A: &str = "16e4ce58ba6e3048d77c794dde35707902d2d750ea1dfe8cd34d6764576541cf";
+pub const TYPES_RIG_A: &str = "d5438008baf3e4426c9bafbcbb549d3d5c207a0ad66de31e05c18e37c2b116e9";
 
 /// The type file digests each hashed text above names, in the order of its lines.
 pub const TYPE_FILES_ECU_A: [(&str, &str); 5] = [
@@ -51,7 +51,7 @@ pub const TYPE_FILES_ECU_A: [(&str, &str); 5] = [
     ),
     (
         "debugger@1",
-        "sha256:bc5426d7dd8b5c96f12225cb8e0bd6e9ac4861c01a81dc27381c59c1247eb0df",
+        "sha256:18129ff230e233531de59cc8fb45dcdbbafc013988f218e0008c3185556f4c83",
     ),
     (
         "relay@1",
@@ -59,7 +59,7 @@ pub const TYPE_FILES_ECU_A: [(&str, &str); 5] = [
     ),
     (
         "supply@1",
-        "sha256:a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb",
+        "sha256:9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b",
     ),
 ];
 pub const TYPE_FILES_RIG_A: [(&str, &str); 2] = [
@@ -69,7 +69,7 @@ pub const TYPE_FILES_RIG_A: [(&str, &str); 2] = [
     ),
     (
         "supply@1",
-        "sha256:a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb",
+        "sha256:9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b",
     ),
 ];
 

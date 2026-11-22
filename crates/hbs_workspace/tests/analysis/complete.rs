@@ -155,8 +155,9 @@ fn the_completion_is_the_table_of_contract_25(cx: &mut TestAppContext) {
 }
 
 /// The pack of each item (27.33 item 5) in the demo project: the demo pack's type, group and
-/// unit carry the pack with its state `NotEnabled`, a std type the std pack with
-/// `ProductUnverified`; a member is `NotNamed`; a keyword and a role name no pack.
+/// unit carry the pack with its state `NotEnabled`, a std type the std pack with `Product` (the
+/// product pack table's bytes, contract change S3-CS); a member is `NotNamed`; a keyword and a
+/// role name no pack.
 #[gpui::test]
 fn each_item_carries_the_pack_of_its_declaration(cx: &mut TestAppContext) {
     let scratch = Scratch::new("analysis-packs");
@@ -176,7 +177,7 @@ fn each_item_carries_the_pack_of_its_declaration(cx: &mut TestAppContext) {
     });
     let std_pack = ItemPack::Pack(PackNote {
         pack: type_name("std"),
-        state: PackState::ProductUnverified,
+        state: PackState::Product,
     });
     let pack_of = |list: &CompletionList, label: &str, kind: CandidateKind| match list
         .items

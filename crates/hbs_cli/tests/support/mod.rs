@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use hbs_engine::RunTarget;
 use hbs_files::fixtures::product_place;
 use hbs_plan::Selection;
 use hbs_record::{Header, InputKind};
-use hbs_testkit::{Limits, Role, supervise};
+use hbs_testkit::{Bounded, Limits, Role, run_bounded, supervise};
 use hbs_wire::record::mask_header;
 
 /// The repository root: two levels above this crate's manifest folder.
@@ -45,6 +46,41 @@ pub const PROGRAM: Limits = Limits {
 /// True on the supervising side: the test returns at once.
 pub fn supervised(name: &str) -> bool {
     supervise(name, LIMITS) == Role::Supervisor
+}
+
+/// Runs the real `hbs.exe` at `hbs` with `args` in `cwd` (`run_bounded`, the limits of
+/// [`PROGRAM`]), after holding the machine dependency of the process tests (contract change
+/// S3-CS, ADR 0032 H, N plan 5.3 "남는 기계 의존" (2)): a real `hbs.exe` reads this PC's user
+/// pack place, which no test can choose. The references are the answers of a PC whose place
+/// holds nothing, so on a PC where it holds an entry every process test fails here, before the
+/// run, with the place named; it is never hidden or skipped. The message names the place by its
+/// form `%LOCALAPPDATA%\hbstudio\packs` and prints no path of this PC (AGENTS 4).
+pub fn run_hbs(hbs: &Path, args: &[OsString], cwd: &Path) -> Bounded {
+    assert_user_place_holds_nothing();
+    run_bounded(hbs, args, cwd, b"", PROGRAM)
+}
+
+/// The user pack place of this PC (`hbs_files::app_places`, the one `hbs.exe` reads) holds no
+/// entry, or is not there. Read only: nothing is written there.
+fn assert_user_place_holds_nothing() {
+    let place = match hbs_files::app_places(Path::new(r"C:\EXAMPLE\hbs.exe")).folders {
+        Ok(folders) => folders.user_packs,
+        Err(_) => panic!(
+            "the user pack place %LOCALAPPDATA%\\hbstudio\\packs is not known: the known-folder \
+             call failed, and a real hbs.exe stops without it (machine dependency of the process \
+             tests)"
+        ),
+    };
+    let holds = match fs::read_dir(&place) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(error) => error.kind() != ErrorKind::NotFound,
+    };
+    assert!(
+        !holds,
+        "this PC's user pack place %LOCALAPPDATA%\\hbstudio\\packs holds an entry (or cannot be \
+         listed): a real hbs.exe reads it, and the process tests expect it to hold nothing \
+         (machine dependency of the process tests, contract change S3-CS)"
+    );
 }
 
 /// The worker's working folder: its case folder, removed by the supervisor when the case

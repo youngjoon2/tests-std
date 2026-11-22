@@ -176,8 +176,9 @@ fn the_demo_fan_limit_record_cites_exactly_its_inputs_its_registry_and_its_packs
             (InputKind::Type, digest_std_supply()),
         ]
     );
-    // The selected packs by (id, version), then the user place that stage 2 does not read
-    // (OD-62 (a)); the states of `demo-pack.md` 3.7.
+    // The selected packs by (id, version); the states of `demo-pack.md` 3.7 (the std pack
+    // verified since the contract change S3-CS, and no item of the user place, which the run
+    // read and found empty).
     let packs: Vec<String> = header
         .packs
         .iter()
@@ -196,11 +197,7 @@ fn the_demo_fan_limit_record_cites_exactly_its_inputs_its_registry_and_its_packs
         packs,
         [
             format!("demo 0.1.0 {} not_enabled", digest_demo_pack().as_str()),
-            format!(
-                "std 0.2.0 {} product_unverified",
-                digest_std_pack().as_str()
-            ),
-            "user not_read".to_owned(),
+            format!("std 0.3.0 {} product", digest_std_pack().as_str()),
         ]
     );
     let units: Vec<(&str, &str, &str)> = header

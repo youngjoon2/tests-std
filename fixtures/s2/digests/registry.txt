@@ -1,20 +1,20 @@
 hbs-digests 1
-sha256:cda20240ff301cd798ec25d42fc816d967193d7d4dcec3fed88bd955aacad17f  pack std 0.2.0
-  file pack.toml sha256:ebf09bb4f69b6b1967261f5de2bd9e323ac3183cfce801571865142026be3bcd
+sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c  pack std 0.3.0
+  file pack.toml sha256:71b2e2e915c2a3f94692e15c7da0fb5688e50fdd3c9876af87e8d0a49af09e01
   file types/can.type.toml sha256:b018203fc994b3510f395db05c1da7060b2c09219e6c3d50e834be0741d95345
   file types/console.type.toml sha256:8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931
-  file types/debugger.type.toml sha256:bc5426d7dd8b5c96f12225cb8e0bd6e9ac4861c01a81dc27381c59c1247eb0df
+  file types/debugger.type.toml sha256:18129ff230e233531de59cc8fb45dcdbbafc013988f218e0008c3185556f4c83
   file types/raw.type.toml sha256:7f114c55eb7f3ee2795ff49bff651bdcf4b6f9cd8d08aac7af5c7dd4dfd0d37d
   file types/relay.type.toml sha256:eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be
-  file types/supply.type.toml sha256:a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb
+  file types/supply.type.toml sha256:9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b
 sha256:fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05  pack acme.relay8 0.1.0
   file pack.toml sha256:e851b10fd881c0a3edde23ef993e36b16077de1cf6f2fd350dd2172d036ee31d
   file relay8.driver.toml sha256:80751903da63037dcf71674330f16525619341103d269bd51a7938f81d6ff09f
-sha256:666839687b3ee182418b49f4f44f6c477f0f1ade4ad8ad7c19f43d28b6c0cdb9  registry std
-  pack std 0.2.0 sha256:cda20240ff301cd798ec25d42fc816d967193d7d4dcec3fed88bd955aacad17f
-sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e  registry example
+sha256:99db3013cc4bb33142fe3743ebc5c224dc3a791ab935691367edbd0663bc7e30  registry std
+  pack std 0.3.0 sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c
+sha256:a77867f0717d0f8d796ee350730ec47d901a941c4024b82a68a8a05ab5047b1e  registry example
   pack acme.relay8 0.1.0 sha256:fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05
-  pack std 0.2.0 sha256:cda20240ff301cd798ec25d42fc816d967193d7d4dcec3fed88bd955aacad17f
+  pack std 0.3.0 sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c
   pin can 1
   pin console 1
   pin debugger 1

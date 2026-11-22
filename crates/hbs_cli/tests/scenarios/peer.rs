@@ -57,7 +57,7 @@ use hbs_wire::record::{decode_line, mask_header};
 
 use super::real::{assert_scenario, run_scenario};
 use super::scenario;
-use crate::load::USER_NOT_READ;
+use crate::load::PLACE_LINE;
 use crate::support::{
     Simulator, case_folder, install, lines_of, project, record_lines, request, result_lines,
     run_folder, supervised,
@@ -82,7 +82,7 @@ const SIM_FAULTS: &str =
 
 /// The type-set digest every re-issued session cites in `initialize`: the one type file a run on
 /// `board_a` gives the simulator, the stage-2 `supply.type.toml` (`hbs_cli.md` 20.8).
-const CITED: &str = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
+const CITED: &str = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
 
 /// The `> ` lines of a transcript: what the host writes, in order.
 fn requests(transcript: &str) -> Vec<&str> {
@@ -271,7 +271,7 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
     let mut stderr = Vec::new();
     let result = run(
         &request,
-        &Install::beside(&installed.join("hbs.exe")),
+        &Install::beside(&installed.join("hbs.exe")).with_user_packs(installed.join("사용자 자리")),
         &limits,
         "0.0.0",
         &mut stdout,
@@ -378,7 +378,7 @@ fn session(script: &str, limits: &HostLimits, err: &mut dyn Write) -> Session {
     let mut stdout = Vec::new();
     let result = run(
         &request,
-        &Install::beside(&installed.join("hbs.exe")),
+        &Install::beside(&installed.join("hbs.exe")).with_user_packs(installed.join("사용자 자리")),
         limits,
         TOOL_VERSION,
         &mut stdout,
@@ -461,17 +461,21 @@ const SHORT: HostLimits = HostLimits {
     reap: Duration::from_secs(10),
 };
 
-/// The lines of the error stream that are the session's (`hbs:`), without the diagnostics and
-/// without the loader's line of the user place, which every stage-2 run says first (`hbs_cli.md`
-/// 20.9, 20.12 item 5): it is asserted here, once, and the session's lines follow it.
+/// The lines of the error stream that are the session's (`hbs:`), without the diagnostics. The
+/// loader writes no line of a pack place here (the install's user place is a scratch folder that
+/// holds nothing, contract change S3-CS; stage 2 said the unread user place first): that is
+/// asserted here, once.
 fn host_lines(said: &[String]) -> Vec<String> {
-    let mut lines = said.iter().filter(|line| line.starts_with("hbs: "));
-    assert_eq!(
-        lines.next().map(String::as_str),
-        Some(USER_NOT_READ),
+    let lines: Vec<String> = said
+        .iter()
+        .filter(|line| line.starts_with("hbs: "))
+        .cloned()
+        .collect();
+    assert!(
+        lines.iter().all(|line| !line.starts_with(PLACE_LINE)),
         "{said:?}"
     );
-    lines.cloned().collect()
+    lines
 }
 
 /// The events of the reference record of `pass` after its header.

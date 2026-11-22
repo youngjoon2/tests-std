@@ -56,9 +56,10 @@ fn the_chain_reader_reads_ecu_b_and_then_ecu_a() {
 fn discovery_finds_the_std_pack_and_the_example_s_project_pack() {
     let places = PackPlaces {
         product: Some(product_place()),
+        user: None,
         project: Some(example_project().join(".hbstudio").join("packs")),
     };
-    let found = discover_packs(&places);
+    let found = discover_packs(&places, &[]);
     assert_eq!(found.problems, []);
     let folders = |packs: &[FoundPack]| -> Vec<PathBuf> {
         packs.iter().map(|pack| pack.folder.clone()).collect()
@@ -106,9 +107,16 @@ fn the_four_patches_patch() {
 
 #[test]
 fn the_image_reader_reads_the_example_elf_and_a_raw_binary() {
-    assert_eq!(image_segments(ELF_ECU_A, None), Ok(segments_elf_ecu()));
     assert_eq!(
-        image_segments(b"\x00\x01", Some(0x0800_0000)),
+        image_segments(ELF_ECU_A, None, None),
+        Ok(segments_elf_ecu())
+    );
+    assert_eq!(
+        image_segments(
+            b"\x00\x01",
+            Some(hbs_bench::ImageFormat::Binary),
+            Some(0x0800_0000)
+        ),
         Ok(ImageSegments {
             format: ImageFormat::Binary,
             segments: vec![AddressRange {
@@ -147,6 +155,7 @@ fn the_loader_loads_the_std_pack_into_the_std_registry() {
     let parts = load_registry(
         &PackPlaces {
             product: Some(product_place()),
+            user: None,
             project: None,
         },
         None,

@@ -2,15 +2,20 @@
 //! document, sections 16.5 L5, 16.11 step 1 and 16.12), on the twins of `ecu_a`: the "not
 //! known" word of a field (a window line, a check, the confirm read: `confirm_not_known`), the
 //! declared `safe_order` (`safe_order_declared`, `safe_order_partial`), a position that sends
-//! nothing (`position_sends_nothing`), the effect of a verb by the role's safe side, and a safe
-//! verb with a required parameter, which this engine does not run (decision 47's C10). The
-//! state pairs are `release_*` (`scopes`), `[identify]` and `allow_unguarded` are in `guard`.
+//! nothing (`position_sends_nothing`), the effect of a verb by the role's safe side, and the
+//! rule of safe verbs (stage 3 gate item I3, which replaced decision 47's C10): a type whose
+//! safe verb is not `de_energize` toward safe or declares a parameter is not run, on the case
+//! table the decoder's tests read. The state pairs are `release_*` (`scopes`), `[identify]` and
+//! `allow_unguarded` are in `guard`.
 
-use hbs_bench::fixtures::dut_ecu_a;
-use hbs_catalog::Param;
+use hbs_bench::fixtures::{dut_ecu_a, dut_profile, role};
+use hbs_catalog::{Param, Registry};
 use hbs_engine::{CallReply, EngineError, Input, UnsupportedCause, roles_to_open};
-use hbs_schema::fixtures::{name, seconds};
-use hbs_schema::{Dimension, EffectClass, Nanos, Origin, TimeSpan, Value, ValueType};
+use hbs_schema::fixtures::{name, seconds, type_name};
+use hbs_schema::{
+    Dimension, EffectClass, Nanos, Origin, Spanned, TimeSpan, UnitTable, Value, ValueType,
+};
+use hbs_text::ByteRange;
 
 use super::{Case, answer, assert_lines, between, runnable};
 use crate::harness::{Hooked, observed};
@@ -215,15 +220,16 @@ fn the_effect_of_a_verb_by_safe_side_is_the_roles() {
     assert_eq!(part.len(), 2, "{lines:#?}");
 }
 
-/// C10 of decision 47 (section 3): the engine calls a role's safe verb without arguments (the
-/// releases of H2, the safe plan it stores), so a type whose safe verb declares a required
-/// parameter is one it does not run: `Engine::new` and `roles_to_open` answer `Unsupported` with
-/// the role and the verb, before anything is opened. A parameter with a default is not
-/// required, and such a plan runs. Catches: a safe verb left to be called without its required
-/// argument, an answer that names no declaration (`ContextMismatch`, an internal fault), a
-/// parameter with a default taken for a required one.
+/// The rule of safe verbs (stage 3 gate item I3, `hbs_catalog.md` 26.1, replacing decision
+/// 47's C10): the engine calls a role's safe verb without arguments (the releases of H2, the
+/// safe plan it stores) and fills in no default, so a type whose safe verb declares a
+/// parameter, required or with a default, is one it does not run: `Engine::new` and
+/// `roles_to_open` answer `Unsupported` with the role, the verb and `SafeVerbRule`, before
+/// anything is opened. Catches: a safe verb left to be called without its argument, a default
+/// filled in (the parameter with a default let through, as stage 2 did), an answer that names
+/// no declaration (`ContextMismatch`, an internal fault).
 #[test]
-fn a_safe_verb_with_a_required_parameter_is_not_run() {
+fn a_safe_verb_with_a_parameter_is_not_run() {
     let text = "uses supply main\n\ntest Plain\n  expect main.output == off\n";
     let off_with = |required: bool| {
         super::guard::std_with(|types| {
@@ -251,16 +257,63 @@ fn a_safe_verb_with_a_required_parameter_is_not_run() {
     let unsupported = EngineError::Unsupported {
         role: name("main"),
         member: name("off"),
-        cause: UnsupportedCause::SafeVerbParams,
+        cause: UnsupportedCause::SafeVerbRule,
     };
-    let registry = off_with(true);
-    let plan = runnable(&[text], &registry, &dut_ecu_a());
-    assert_eq!(
-        roles_to_open(&plan, &registry, &dut_ecu_a()),
-        Err(unsupported.clone())
-    );
-    assert_eq!(answer(plan, registry, dut_ecu_a()), Err(unsupported));
-    let registry = off_with(false);
-    let plan = runnable(&[text], &registry, &dut_ecu_a());
-    assert_eq!(answer(plan, registry, dut_ecu_a()), Ok(()));
+    for required in [true, false] {
+        let registry = off_with(required);
+        let plan = runnable(&[text], &registry, &dut_ecu_a());
+        assert_eq!(
+            roles_to_open(&plan, &registry, &dut_ecu_a()),
+            Err(unsupported.clone()),
+            "required: {required}"
+        );
+        assert_eq!(
+            answer(plan, registry, dut_ecu_a()),
+            Err(unsupported.clone()),
+            "required: {required}"
+        );
+    }
+}
+
+/// The one table of the rule of safe verbs (`hbs_catalog::fixtures::safe_verb_cases`, which the
+/// decoder's tests decode): each case's hand-built type, given to a run whose one role `dev`
+/// names the case's position, is refused by `Engine::new` with the verb of the first fault
+/// exactly when the decoder refuses the case's text, and taken when the decoder takes it. A
+/// type with positions is refused for a faulty position the role does not name too. Catches:
+/// an engine that holds another rule than the decoder's, the role's own position only, or
+/// lets a hand-built type through that a pack place could not give.
+#[test]
+fn the_engine_refuses_each_case_of_the_safe_verb_rule_the_decoder_refuses() {
+    let text = "uses t dev\n\ntest Case\n  expect dev.state == off\n";
+    let cases = hbs_catalog::fixtures::safe_verb_cases();
+    assert!(cases.iter().any(|case| case.faults.is_empty()));
+    assert!(cases.iter().any(|case| !case.faults.is_empty()));
+    for case in cases {
+        let mut dev = role(name("dev"), type_name("t"), Vec::new());
+        dev.safe = case.position.clone().map(|word| Spanned {
+            value: word,
+            range: ByteRange { start: 0, end: 0 },
+        });
+        let dut = dut_profile(name("case"), Vec::new(), vec![dev]);
+        let registry = match Registry::new(vec![case.kind.clone()], UnitTable::product()) {
+            Ok(registry) => registry,
+            Err(error) => panic!("{}: {error:?}", case.name),
+        };
+        let plan = runnable(&[text], &registry, &dut);
+        let expected = match case.faults.first() {
+            None => Ok(()),
+            Some(fault) => Err(EngineError::Unsupported {
+                role: name("dev"),
+                member: fault.verb.clone(),
+                cause: UnsupportedCause::SafeVerbRule,
+            }),
+        };
+        assert_eq!(
+            roles_to_open(&plan, &registry, &dut).map(|_| ()),
+            expected,
+            "{}",
+            case.name
+        );
+        assert_eq!(answer(plan, registry, dut), expected, "{}", case.name);
+    }
 }

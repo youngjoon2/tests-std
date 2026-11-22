@@ -2,8 +2,10 @@
 //!
 //! The arguments after the program name are read by `parse_args`; a usage error is written
 //! with its message and the usage line of its command (`hbs_cli.md` 8.1, 3.1, 19.1, 20.3) and
-//! ends with code 2. The install layout is the one beside this executable's own path (OD-7); no
-//! other route finds it. `run`, `check` and `plan` write their own messages; the exit code is
+//! ends with code 2. The install layout is the one beside this executable's own path (OD-7), and
+//! the user pack place is the one `hbs_files::app_places` forms (contract change S3-CS); no other
+//! route finds them, and when either is not known the command ends with code 2 before it reads
+//! anything. `run`, `check` and `plan` write their own messages; the exit code is
 //! the one they return or the code of their error. `fmt` needs no install; its exit code is the
 //! one it returns (19.3). There is no console control handler, no signal handling and no retry.
 
@@ -12,6 +14,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use hbs_cli::{Command, HostLimits, Install, UsageError, check, fmt, parse_args, plan, run};
+use hbs_files::{AppFolderError, KnownFolder};
 
 /// The usage line of `run` (`hbs_cli.md` 3.1, widened by 20.3), written after a usage error
 /// whose first argument is `run`, none, or no command of `check`, `plan` and `fmt`.
@@ -86,6 +89,30 @@ fn no_executable(text: &str) -> String {
     format!("hbs: 실행 파일의 경로를 알 수 없다: {text}")
 }
 
+/// The message when the user pack place is not known (`hbs_cli.md` 8.5, contract change
+/// S3-CS): the known folder asked for and the system's code and text, or that this system has
+/// no known-folder call.
+fn no_user_place(error: &AppFolderError) -> String {
+    let name = |folder: &KnownFolder| match folder {
+        KnownFolder::RoamingAppData => "RoamingAppData",
+        KnownFolder::LocalAppData => "LocalAppData",
+    };
+    match error {
+        AppFolderError::Call {
+            folder,
+            code,
+            detail,
+        } => format!(
+            "hbs: 사용자 팩 자리를 알 수 없다: {} 폴더를 얻지 못했다({code:#010x}): {detail}",
+            name(folder)
+        ),
+        AppFolderError::NoCall { folder } => format!(
+            "hbs: 사용자 팩 자리를 알 수 없다: 이 시스템에는 {} 폴더를 묻는 호출이 없다",
+            name(folder)
+        ),
+    }
+}
+
 /// Writes lines to stderr. When stderr cannot be written either, nothing else can carry the
 /// text; the exit code still says what happened.
 fn tell(lines: &[&str]) {
@@ -116,7 +143,16 @@ fn main() -> ExitCode {
             return ExitCode::from(USAGE_ERROR);
         }
     };
-    let install = Install::beside(&executable);
+    // The user pack place is the one `hbs_files::app_places` forms (contract change S3-CS,
+    // `hbs_cli.md` 4). When the known-folder call fails, no other folder stands in and the run
+    // does not go on without the place: the packs the project pins there would be missing.
+    let install = match hbs_files::app_places(&executable).folders {
+        Ok(folders) => Install::beside(&executable).with_user_packs(folders.user_packs),
+        Err(error) => {
+            tell(&[&no_user_place(&error)]);
+            return ExitCode::from(USAGE_ERROR);
+        }
+    };
     let mut stdout = std::io::stdout().lock();
     let mut stderr = std::io::stderr().lock();
     let code = match command {
@@ -155,13 +191,38 @@ mod tests {
 
     use hbs_cli::UsageError;
 
-    use super::{CHECK_USAGE, FMT_USAGE, PLAN_USAGE, USAGE, no_executable, usage, usage_line};
+    use hbs_files::{AppFolderError, KnownFolder};
+
+    use super::{
+        CHECK_USAGE, FMT_USAGE, PLAN_USAGE, USAGE, no_executable, no_user_place, usage, usage_line,
+    };
 
     #[test]
     fn an_unknown_own_path_has_the_words_of_8_5() {
         assert_eq!(
             no_executable("access denied"),
             "hbs: 실행 파일의 경로를 알 수 없다: access denied"
+        );
+    }
+
+    /// The user pack place not known (contract change S3-CS): the folder asked for, the code in
+    /// hexadecimal and the system's text; a system without the call says so. Slips: the folder
+    /// or the code left out, another folder named.
+    #[test]
+    fn an_unknown_user_place_has_the_words_of_8_5() {
+        assert_eq!(
+            no_user_place(&AppFolderError::Call {
+                folder: KnownFolder::LocalAppData,
+                code: -2_147_467_259,
+                detail: "EXAMPLE 실패".to_owned(),
+            }),
+            "hbs: 사용자 팩 자리를 알 수 없다: LocalAppData 폴더를 얻지 못했다(0x80004005): EXAMPLE 실패"
+        );
+        assert_eq!(
+            no_user_place(&AppFolderError::NoCall {
+                folder: KnownFolder::RoamingAppData,
+            }),
+            "hbs: 사용자 팩 자리를 알 수 없다: 이 시스템에는 RoamingAppData 폴더를 묻는 호출이 없다"
         );
     }
 

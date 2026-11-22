@@ -2,16 +2,16 @@
 //! file work of the full TOML schemas (contract 23): excerpts, profile chains, the project
 //! root, pack discovery, pack digests, range patches, image segments, imports and file kinds;
 //! and the loader of the registry parts with the registry content digest and the stage-2 lines
-//! of the run input digest (contract 26); and the places of the app (contract 23, changed by
-//! S2-C4).
+//! of the run input digest (contract 26); the places of the app (contract 23, changed by S2-C4
+//! and S3-CS); and the check of the product packs (contract change S3-CS).
 //!
 //! The description document is `docs/interfaces/hbs_files.md`. The crate reads a TOML
 //! document into a ranged tree, reads the input files of a run as exact bytes with their
 //! digest, applies the path rules (a path relative to the file it is written in, the name a
 //! DUT profile file gives, the project folder of a file) and computes the digests. It writes no
 //! file and reads no environment variable or setting; the app's folders come from the Windows
-//! known-folder call. It reads the chain of a DUT profile file, finds the packs of the product
-//! and the project place, reads the files their manifests list into the parts of a registry,
+//! known-folder call. It reads the chain of a DUT profile file, finds the packs of the product,
+//! the user and the project place, reads the files their manifests list into the parts of a registry,
 //! reads the segments of an image and the file one import names, and makes range patches of a
 //! TOML document; every refusal is a value that names its file, its place and the excerpt
 //! there.
@@ -31,6 +31,7 @@ mod kind;
 mod load;
 mod patch;
 mod places;
+mod product;
 mod project;
 
 #[cfg(feature = "fixtures")]
@@ -57,6 +58,8 @@ pub use patch::{
     PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
 };
 pub use places::{
-    APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, app_places,
+    APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, USER_PACKS,
+    app_places,
 };
+pub use product::{ExpectedPack, PRODUCT_PACK_TABLE, product_state};
 pub use project::{FindProjectError, PROJECT_FILE, find_project, project_pack_place};

@@ -35,6 +35,9 @@ pub(crate) const GROUP_GO: &str = "group go\n  param dev acme.x\n  dev.off\n";
 
 /// The product place, the project folder, relative to the root of a case.
 pub(crate) const PRODUCT: &str = "설치 폴더/packs";
+/// The user pack place of the cases: a scratch folder given as a value (contract change S3-CS),
+/// never this PC's. It is not there unless a case writes into it.
+pub(crate) const USER: &str = "사용자 자리/packs";
 pub(crate) const PROJECT: &str = "프로젝트 폴더";
 pub(crate) const PROJECT_PACKS: &str = "프로젝트 폴더/.hbstudio/packs";
 pub(crate) const TEST: &str = "프로젝트 폴더/tests/t 1.hbt";
@@ -86,7 +89,10 @@ impl Load {
 impl Case {
     pub(crate) fn new(prefix: &str) -> Case {
         let root = scratch_dir(prefix).join("적재 시험");
-        let install = Install::beside(&root.join("설치 폴더").join("hbs.exe"));
+        let install = Install::beside(&root.join("설치 폴더").join("hbs.exe")).with_user_packs(
+            USER.split('/')
+                .fold(root.clone(), |path, part| path.join(part)),
+        );
         fs::create_dir_all(install.packs()).unwrap();
         Case { root, install }
     }
@@ -188,8 +194,6 @@ impl Case {
     }
 }
 
-const USER_NOT_READ: &str = "hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)";
-
 /// The places the registry was loaded from, each once in the order of its first pack folder:
 /// the place and the folder its pack folders are in.
 fn places(inputs: &Inputs) -> Vec<(PackPlace, PathBuf)> {
@@ -215,13 +219,13 @@ fn type_name(text: &str) -> TypeName {
 
 /// The registry is built from the product place and the project place, generation 1, with the
 /// content digest of the selected packs (not of a pack the project's pin leaves out) and the
-/// type pins; the user place is a problem line. Slips: the project place not given, a pack of a
-/// place left out, another generation, a content digest of every pack or without the pins, the
-/// user place read.
+/// type pins; the user place that is not there is no line (contract change S3-CS). Slips: the
+/// project place not given, a pack of a place left out, another generation, a content digest of
+/// every pack or without the pins, an absent user place said unreadable.
 #[test]
 fn the_registry_comes_from_the_product_and_the_project_place() {
     let case = Case::standard("cli-loader-places");
-    let beta = "type = \"beta.y@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n\n[twin]\n";
+    let beta = "type = \"beta.y@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n";
     case.pack(
         PROJECT_PACKS,
         "beta",
@@ -285,10 +289,74 @@ fn the_registry_comes_from_the_product_and_the_project_place() {
             &[(type_name("acme.x"), 1)]
         )
     );
-    assert_eq!(load.lines_at("hbs: 팩 자리"), [USER_NOT_READ]);
+    assert_eq!(load.lines_at("hbs: 팩 자리"), Vec::<&str>::new());
     assert_eq!(
         load.err.last().map(String::as_str),
         Some("hbs: 팩 gamma: 고정 =9.0.0에 맞는 팩이 없다")
+    );
+}
+
+/// The user place of the install is read (contract change S3-CS, `hbs_cli.md` 20.4 A3): a pack
+/// the project pins with `[pack]` is in the registry from its `<id>\<version>` folder, the pin
+/// chooses its version, and a pack it does not pin is one line and no part of the content
+/// digest; without a user place given (`Install::beside`) the registry says it was not read.
+/// Slips: the user place not given to the loader, an unpinned user pack loaded or left unsaid,
+/// the version folder read as a version, the content digest over the unpinned pack.
+#[test]
+fn the_user_place_gives_the_packs_the_project_pins() {
+    let case = Case::standard("cli-loader-user");
+    let beta = "type = \"beta.y@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n";
+    case.write(&format!("{USER}/beta/판 하나/types/y.type.toml"), beta);
+    case.write(
+        &format!("{USER}/beta/판 하나/pack.toml"),
+        "id = \"beta\"\nversion = \"1.0.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [\"pack.toml\", \"types/y.type.toml\"]\n\n[[type]]\nfile = \"types/y.type.toml\"\n",
+    );
+    case.write(
+        &format!("{USER}/gamma/2.0.0/pack.toml"),
+        "id = \"gamma\"\nversion = \"2.0.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [\"pack.toml\"]\n",
+    );
+    case.write(
+        &format!("{PROJECT}/hbstudio.toml"),
+        "schema = 1\n\n[pack]\nbeta = \"=1.0.0\"\n",
+    );
+    let load = case.load(&[TEST], DUT);
+    let inputs = &load.loaded().inputs;
+    let user: Vec<(PackPlace, PathBuf)> = inputs
+        .packs
+        .iter()
+        .filter(|pack| pack.place == PackPlace::User)
+        .map(|pack| (pack.place, pack.folder.clone()))
+        .collect();
+    assert_eq!(
+        user,
+        [(PackPlace::User, case.path(&format!("{USER}/beta/판 하나")))]
+    );
+    let ids: Vec<(&str, bool)> = inputs
+        .snapshot
+        .registry
+        .packs()
+        .iter()
+        .map(|pack| (pack.id.as_str(), pack.selected))
+        .collect();
+    assert_eq!(ids, [("acme", true), ("beta", true)]);
+    assert_eq!(
+        load.lines_at("hbs: 팩 자리"),
+        ["hbs: 팩 자리 user: gamma\\2.0.0: 쓸 수 없음(프로젝트가 고정하지 않은 팩)"]
+    );
+    let with_gamma = inputs.snapshot.content.clone();
+    fs::remove_dir_all(case.path(&format!("{USER}/gamma"))).unwrap();
+    let load = case.load(&[TEST], DUT);
+    assert_eq!(load.loaded().inputs.snapshot.content, with_gamma);
+    assert_eq!(load.lines_at("hbs: 팩 자리"), Vec::<&str>::new());
+
+    let unread = Case {
+        root: case.root.clone(),
+        install: Install::beside(&case.path("설치 폴더").join("hbs.exe")),
+    };
+    let load = unread.load(&[TEST], DUT);
+    assert_eq!(
+        load.lines_at("hbs: 팩 자리"),
+        ["hbs: 팩 자리 user: 쓸 수 없음(읽지 않음)"]
     );
 }
 
@@ -303,7 +371,7 @@ fn a_project_without_its_pack_folder_and_no_project_give_the_product_place_only(
         places(&load.loaded().inputs),
         [(PackPlace::Product, case.path(PRODUCT))]
     );
-    assert_eq!(load.lines_at("hbs: 팩 자리"), [USER_NOT_READ]);
+    assert_eq!(load.lines_at("hbs: 팩 자리"), Vec::<&str>::new());
 
     case.write("밖 폴더/t 2.hbt", TEST_TEXT);
     case.write("밖 폴더/board.dut.toml", DUT_TEXT);
@@ -728,15 +796,18 @@ fn a_finding_of_a_command_file_is_written_once() {
 // A9: the images.
 
 /// The fact of each image, in the profile's order: read with its segments, not there, there
-/// and not readable, a path the rule refuses, and bytes `image_segments` refuses. Slips: a
-/// missing file told as unreadable or the other way round, an image left out, the words of
-/// another fact.
+/// and not readable, a path the rule refuses, and bytes `image_segments` refuses, with the
+/// format the entry declares (a raw binary only where `format = "binary"` declares it, stage 3
+/// OD-34 (a)): a declared binary without its base, bytes of no declared format that are neither
+/// ELF nor Intel HEX, and a declared format the content is not. Slips: a missing file told as
+/// unreadable or the other way round, an image left out, the words of another fact, the
+/// declared format not given to `image_segments`.
 #[test]
 fn each_image_of_the_profile_has_its_fact() {
     let case = Case::standard("cli-loader-images");
     case.write(
         DUT,
-        "schema = 1\nname = \"board\"\n\n[role.dev]\ntype = \"acme.x\"\n\n[image]\npresent = { path = \"이미지/app 1.bin\", base = 0x08000000 }\nmissing = \"이미지/없음.bin\"\nfolder = \"이미지/폴더\"\nform = \"이미지\\\\a.bin\"\nempty = { path = \"이미지/빈.bin\", base = 0 }\nnobase = \"이미지/app 1.bin\"\n",
+        "schema = 1\nname = \"board\"\n\n[role.dev]\ntype = \"acme.x\"\n\n[image]\npresent = { path = \"이미지/app 1.bin\", base = 0x08000000, format = \"binary\" }\nmissing = \"이미지/없음.bin\"\nfolder = \"이미지/폴더\"\nform = \"이미지\\\\a.bin\"\nempty = { path = \"이미지/빈.bin\", base = 0 }\nnobase = { path = \"이미지/app 1.bin\", format = \"binary\" }\nunknown = { path = \"이미지/app 1.bin\", base = 0x08000000 }\nmismatch = { path = \"이미지/app 1.bin\", format = \"elf\" }\n",
     );
     let bytes = b"\x00\x80\x00\x20\x41\x00\x00\x08\x45\x43\x55\x5F\x41\x00\x00\x00";
     case.write("프로젝트 폴더/duts/이미지/app 1.bin", bytes);
@@ -748,7 +819,7 @@ fn each_image_of_the_profile_has_its_fact() {
         name: name(image),
         state,
     };
-    assert_eq!(images.len(), 6);
+    assert_eq!(images.len(), 8);
     assert_eq!(
         images[0],
         fact(
@@ -796,6 +867,27 @@ fn each_image_of_the_profile_has_its_fact() {
             }
         )
     );
+    assert_eq!(
+        images[6],
+        fact(
+            "unknown",
+            ImageState::Unreadable {
+                detail:
+                    "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다"
+                        .to_owned()
+            }
+        )
+    );
+    assert_eq!(
+        images[7],
+        fact(
+            "mismatch",
+            ImageState::Unreadable {
+                detail: "선언한 형식과 내용이 다르다(선언: ELF, 내용: ELF도 Intel HEX도 아님)"
+                    .to_owned()
+            }
+        )
+    );
 }
 
 // A3: one case of each registry problem row of 20.9, made in the pack places.
@@ -825,7 +917,7 @@ fn problem_lines(case: &Case) -> Vec<String> {
 /// that uses them.
 fn unit_type(pack: &str, units: &str) -> String {
     format!(
-        "type = \"{pack}.m@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n{units}\n[twin]\n"
+        "type = \"{pack}.m@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n{units}\n[twin]\n"
     )
 }
 
@@ -852,13 +944,17 @@ fn group_pack(case: &Case, id: &str, groups: &[(&str, &str, &str)]) {
     case.pack(PRODUCT, id, &files, &tables);
 }
 
-/// Every registry problem row of 20.9 that a load can meet, one case each, in scratch folders
-/// with Hangul and spaces: the line follows the user place's line, which is always first. Not
-/// made here, because no pack place gives them: `DimensionTaken` (`Registry::build` gives
-/// `with_units` one entry per selected pack, and two selected packs never share an id,
-/// `hbs_schema.md` 4.6 item 3) and a problem this build does not know (`RegistryProblem` is
-/// `#[non_exhaustive]`); their words are held by `load_text`'s tests. Slips: a row's words, the
-/// path of a pack file, a problem dropped or stopping the load, the user place's line missing.
+/// The registry problem rows of 20.9 of stage 2 that a load of the product and the project
+/// place can meet, one case each, in scratch folders with Hangul and spaces: each case's lines
+/// are the problem lines of its load, the given user place (absent) adding none. Not made here:
+/// `DimensionTaken`, because no pack place gives it (`Registry::build` gives `with_units` one
+/// entry per selected pack, and two selected packs never share an id, `hbs_schema.md` 4.6 item
+/// 3), a problem this build does not know (`RegistryProblem` is `#[non_exhaustive]`), and the
+/// rows contract change S3-CS added: `ReleaseUnfit`, `Linked` (a link is not made by these
+/// tests), `NotPinnedTooMany`, `PinFitUnknown`, `PackPinAmbiguous` and the file's `Linked`.
+/// Their words are held by `load_text`'s tests; `NotPinned` is also shown by a load in
+/// `the_user_place_gives_the_packs_the_project_pins`. Slips: a row's words, the path of a pack
+/// file, a problem dropped or stopping the load.
 #[test]
 fn each_registry_problem_row_shows_its_line() {
     let project_packs = |case: &Case| case.shown(PROJECT_PACKS);
@@ -1139,7 +1235,7 @@ fn each_registry_problem_row_shows_its_line() {
         (
             "cli-problem-duptype",
             Box::new(|case: &Case| {
-                let fan = "type = \"dup.t@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n\n[twin]\n";
+                let fan = "type = \"dup.t@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n";
                 typed_pack(case, PRODUCT, "dup1", fan);
                 typed_pack(case, PRODUCT, "dup2", fan);
                 vec![Want::Is(
@@ -1220,12 +1316,7 @@ fn each_registry_problem_row_shows_its_line() {
         let case = Case::standard(prefix);
         let wanted = make(&case);
         let lines = problem_lines(&case);
-        assert_eq!(
-            lines.first().map(String::as_str),
-            Some(USER_NOT_READ),
-            "{prefix}: {lines:?}"
-        );
-        let rest = &lines[1..];
+        let rest = &lines[..];
         match wanted.as_slice() {
             [Want::Excerpt { head, last }] => {
                 assert!(rest.len() >= 2, "{prefix}: {lines:?}");
@@ -1401,11 +1492,10 @@ fn a_finished_load_writes_its_lines_in_the_order_of_20_5() {
         .iter()
         .filter(|line| place(line) == "registry")
         .collect();
-    assert_eq!(registry.len(), 3, "{:?}", load.err);
-    assert_eq!(registry[0], USER_NOT_READ);
-    assert_eq!(registry[1], "hbs: 팩 자리 product: 빈 팩: pack.toml이 없다");
+    assert_eq!(registry.len(), 2, "{:?}", load.err);
+    assert_eq!(registry[0], "hbs: 팩 자리 product: 빈 팩: pack.toml이 없다");
     assert!(
-        registry[2].starts_with(&format!(
+        registry[1].starts_with(&format!(
             "{}:4:1 error[key-unknown] ",
             case.shown(&format!("{PRODUCT}/fx/types/t.type.toml"))
         )),
@@ -1453,14 +1543,13 @@ fn a_load_that_stops_writes_what_it_read_then_its_message() {
         }
     );
     let n = load.err.len();
-    assert!(n >= 4, "{:?}", load.err);
+    assert!(n >= 3, "{:?}", load.err);
     assert!(load.err[0].starts_with(&case.shown(TEST)), "{:?}", load.err);
     assert!(
-        load.err[n - 3].starts_with(&format!("{}:1:1 error[", model.display())),
+        load.err[n - 2].starts_with(&format!("{}:1:1 error[", model.display())),
         "{:?}",
         load.err
     );
-    assert_eq!(load.err[n - 2], USER_NOT_READ);
     assert_eq!(
         load.err[n - 1],
         format!(
@@ -1613,7 +1702,7 @@ fn a_role_no_line_names_whose_type_the_registry_does_not_find_stops_a11() {
     let case = Case::standard("cli-loader-role-type");
     let beta = |major: u32| {
         format!(
-            "type = \"beta.y@{major}\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n\n[twin]\n"
+            "type = \"beta.y@{major}\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n"
         )
     };
     let (first, second) = (beta(1), beta(2));

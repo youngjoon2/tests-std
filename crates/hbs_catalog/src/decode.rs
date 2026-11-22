@@ -13,7 +13,8 @@ use hbs_text::ByteRange;
 use crate::declared::{Class, Declared, Lookup, SafeForm, Written, members};
 use crate::findings::{Findings, slots, written};
 use crate::kind::CatalogKind;
-use crate::model::{DeviceType, Reading, Stream, Verb};
+use crate::model::{DeviceType, Reading, SafeDecl, Stream, Verb};
+use crate::rules::safe_verb_faults;
 
 /// Decodes the tree of one type file with the unit table of its registry. `value` is `None`
 /// when any diagnostic is reported: a file is never decoded with a part ignored. Every
@@ -26,6 +27,7 @@ pub fn decode_type(tree: &Tree, units: &UnitTable) -> Decoded<DeviceType> {
         product: &product,
         declared: &declared,
         findings: Findings::default(),
+        decoded_verbs: Vec::new(),
     };
     let value = decoder.root(&tree.root);
     let diagnostics = decoder.findings.into_diagnostics();
@@ -44,6 +46,9 @@ pub(crate) struct Decoder<'d, 't> {
     pub(crate) product: &'d UnitTable,
     pub(crate) declared: &'d Declared<'t>,
     pub(crate) findings: Findings,
+    /// Every verb that decoded without a finding, root and groups, in decoding order: what the
+    /// rule of safe verbs is held against (`hbs_catalog.md` 26.1).
+    pub(crate) decoded_verbs: Vec<Verb>,
 }
 
 /// The keys of the root table, in the order of the table of keys.
@@ -151,6 +156,9 @@ impl Decoder<'_, '_> {
         self.pairs();
         if let Some(entry) = twin_entry(root) {
             self.twin_complete(entry);
+        }
+        if let Some(safe) = &safe {
+            self.safe_rule(root, safe);
         }
 
         let Groups {
@@ -411,6 +419,41 @@ impl Decoder<'_, '_> {
         }
     }
 
+    /// The rule of safe verbs (`hbs_catalog.md` 26.1), held with [`safe_verb_faults`], the one
+    /// function `hbs_engine`'s `Engine::new` holds too: every safe state sends a verb that is
+    /// `de_energize` toward safe and declares no parameter. Only the verbs that decoded are
+    /// looked at (principle 3); the finding is on the `verb` value of the safe state. A fault
+    /// is never dropped: the safe state was decoded from that value, and were it not found the
+    /// finding would stand on the `safe` value, or on the root table.
+    fn safe_rule(&mut self, root: &TreeTable, safe: &SafeDecl) {
+        for fault in safe_verb_faults(safe, &self.decoded_verbs) {
+            let range = safe_verb_range(root, fault.position.as_ref())
+                .or_else(|| root.get("safe").map(|entry| entry.value.range))
+                .unwrap_or(root.range);
+            let mut why = Vec::new();
+            if let Some(effect) = fault.effect {
+                why.push(format!("안전 쪽 효과가 `{}`다", effect.as_str()));
+            }
+            if !fault.params.is_empty() {
+                let params: Vec<String> = fault
+                    .params
+                    .iter()
+                    .map(|param| format!("`{}`", param.as_str()))
+                    .collect();
+                why.push(format!("매개변수 {}를 받는다", params.join(", ")));
+            }
+            self.findings.report(
+                CatalogKind::SafeVerbInvalid,
+                range,
+                format!(
+                    "안전 동작 `{}`는 안전 쪽으로 `de_energize`이고 매개변수가 없어야 한다: {}",
+                    fault.verb.as_str(),
+                    why.join(", ")
+                ),
+            );
+        }
+    }
+
     /// 16.9: a twin has an entry for every safe verb, for the reading each safe state confirms
     /// with, and for every reading a verb names in `requires_fresh` or `confirmed_by`. Only
     /// names that resolve are looked at; the finding is on the `twin` key.
@@ -510,6 +553,24 @@ impl Decoder<'_, '_> {
 /// The `twin` entry of the root.
 fn twin_entry(root: &TreeTable) -> Option<&TreeEntry> {
     root.get("twin")
+}
+
+/// The range of the `verb` value of a safe state: of the fixed state (`position` is `None`),
+/// or of the position `position`.
+fn safe_verb_range(root: &TreeTable, position: Option<&Name>) -> Option<ByteRange> {
+    let mut state = table_of(root.get("safe"))?;
+    if let Some(word) = position {
+        state = table_of(table_of(state.get("position"))?.get(word.as_str()))?;
+    }
+    state.get("verb").map(|entry| entry.value.range)
+}
+
+/// The table an entry holds, when it holds one.
+fn table_of(entry: Option<&TreeEntry>) -> Option<&TreeTable> {
+    match entry.map(|entry| &entry.value.kind) {
+        Some(TreeKind::Table(table)) => Some(table),
+        _ => None,
+    }
 }
 
 /// Every item, or nothing when one item is missing. Each item is decoded before this is

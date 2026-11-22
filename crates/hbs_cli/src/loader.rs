@@ -448,24 +448,32 @@ impl Loader<'_, '_> {
         }
     }
 
-    /// A3: the registry of the product place and of the project place when it is there, its
+    /// A3: the registry of the product place, of the user place the install names (contract
+    /// change S3-CS: its packs the project pins), and of the project place when it is there, its
     /// problems as the stream shows them, its snapshot (generation 1, the content digest of
     /// the selected packs and the type pins), and the command files of its pack groups.
     fn registry(&mut self, install: &Install, project: Option<&(PathBuf, Project)>) -> Registered {
         let mut places = vec![(PackPlace::Product, install.packs().to_path_buf())];
+        if let Some(user) = install.user_packs() {
+            places.push((PackPlace::User, user.to_path_buf()));
+        }
         if let Some(place) = project
             .map(|(folder, _)| project_pack_place(folder))
             .filter(|place| is_given(place))
         {
             places.push((PackPlace::Project, place));
         }
+        let given = |wanted: PackPlace| {
+            places
+                .iter()
+                .find(|(place, _)| *place == wanted)
+                .map(|(_, folder)| folder.clone())
+        };
         let parts = load_registry(
             &PackPlaces {
-                product: Some(install.packs().to_path_buf()),
-                project: places
-                    .iter()
-                    .find(|(place, _)| *place == PackPlace::Project)
-                    .map(|(_, folder)| folder.clone()),
+                product: given(PackPlace::Product),
+                user: given(PackPlace::User),
+                project: given(PackPlace::Project),
             },
             project.map(|(_, project)| project),
             &[],
@@ -1229,9 +1237,10 @@ fn chain_profile(
     }
 }
 
-/// A9: the fact of one image, its path relative to the file of the layer that wrote it. The
-/// absence of a file is told by the file system, not by the words of the read's error
-/// (`hbs_cli.md` 8.2: those are the system's).
+/// A9: the fact of one image, its path relative to the file of the layer that wrote it, read
+/// with the format and the base its entry declares (a raw binary only where it is declared,
+/// `hbs_files.md` 22). The absence of a file is told by the file system, not by the words of
+/// the read's error (`hbs_cli.md` 8.2: those are the system's).
 fn image_state(layer: &Path, image: &Image) -> ImageState {
     let Ok(path) = resolve_sibling(layer, &image.path.value) else {
         return ImageState::Unreadable {
@@ -1239,7 +1248,7 @@ fn image_state(layer: &Path, image: &Image) -> ImageState {
         };
     };
     match read_input(&path, None) {
-        Ok(file) => match image_segments(&file.bytes, image.base) {
+        Ok(file) => match image_segments(&file.bytes, image.format, image.base) {
             Ok(segments) => ImageState::Present {
                 digest: file.digest,
                 segments: segments.segments,
