@@ -33,6 +33,11 @@
 //!   row j2) cite, against the type files their runs give the simulator.
 //! - `reissues`: the type-set digest the re-issued stage-1 sessions (`a_<id>`, package S2-C3
 //!   row j3) cite, against the stage-2 `supply.type.toml` their runs give the simulator.
+//! - `faults`: contracts 24 and 44 widened in this stage (sections 28 and 29): the test-only
+//!   fault simulator placed as `hbs-sim.exe` ends with the stage stub, without its plan or with
+//!   a refused argument vector it ends for that reason, the product host reads no fault plan,
+//!   its end of stdin after a stored plan is the pinned answer, and the names of the files
+//!   beside the fault simulator.
 
 #![expect(
     clippy::unwrap_used,
@@ -41,6 +46,7 @@
 
 mod bundle_b;
 mod ends;
+mod faults;
 mod premises;
 mod reissues;
 mod session;

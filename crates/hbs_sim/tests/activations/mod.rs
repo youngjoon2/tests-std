@@ -1,5 +1,6 @@
 //! The bound on the activation times one advance passes (package S1-F3, review finding
-//! arch-1): `World::advance` passes at most 10 000 activation times, a constant of the crate.
+//! arch-1): `World::advance` passes at most 10 000 activation times, a constant of the crate
+//! (public as `MAX_ACTIVATIONS` since contracts 24 and 44 widened, `hbs_sim.md` 30.5).
 //! When one more comes before the time asked for, the answer is `TooManyActivations { at }`
 //! with the first activation time beyond the bound, and the world is as it was, the clock
 //! included (section 8). The bound counts the activations of one advance, not those since the
@@ -106,4 +107,21 @@ fn the_bound_counts_the_activations_of_one_advance() {
     );
     assert_eq!(world, before);
     assert_eq!(world.now(), Nanos(2 * BOUND));
+}
+
+/// The exported constant `MAX_ACTIVATIONS` (contracts 24 and 44 widened, `hbs_sim.md` 30.5) is
+/// the bound the tests above find a world applying, so a simulator host that ties its own step
+/// bound to it ties it to that bound. The slip it catches: an exported constant that is not the
+/// bound one advance passes.
+#[test]
+fn the_exported_bound_is_the_bound_one_advance_passes() {
+    assert_eq!(u64::from(hbs_sim::MAX_ACTIVATIONS), BOUND);
+    let mut world = world();
+    advance(&mut world, u64::from(hbs_sim::MAX_ACTIVATIONS));
+    assert_eq!(
+        world.advance(Nanos(2 * u64::from(hbs_sim::MAX_ACTIVATIONS) + 1)),
+        Err(SimError::TooManyActivations {
+            at: Nanos(2 * BOUND + 1)
+        })
+    );
 }

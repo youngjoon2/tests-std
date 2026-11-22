@@ -2,6 +2,8 @@
 
 use hbs_schema::{Name, Nanos, QuantityError};
 
+use crate::fault::FaultAt;
+
 /// Why [`World::new`](crate::World::new) refuses its inputs, or why a call of a world has no
 /// answer. The description document (section 8) says, for each variant, where it comes from
 /// and what the world is after it: a call that answers with an error leaves the world as it
@@ -41,4 +43,12 @@ pub enum SimError {
     /// A call would leave more events waiting to be taken than the world keeps (`limit` is the
     /// bound, a constant of the crate). The call changes nothing: no event is dropped.
     EventOverflow { limit: usize },
+    /// Two faults of a fault plan are at this one call
+    /// ([`World::with_faults`](crate::World::with_faults), description document 28.7). The
+    /// world does not pick one of them.
+    DuplicateFault(FaultAt),
+    /// Stage stub of contracts 24 and 44 widened: building a world with a fault plan
+    /// ([`World::with_faults`](crate::World::with_faults)) is not in this stage. Package S3-F1
+    /// writes it and removes this variant (description document 28.1).
+    NotInThisStage,
 }

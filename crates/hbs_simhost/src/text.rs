@@ -159,6 +159,17 @@ pub fn sim_error(error: &SimError) -> String {
         SimError::EventOverflow { limit } => {
             format!("more than {limit} events would wait to be taken; the call is not taken")
         }
+        // Contracts 24 and 44 widened (`hbs_sim.md` 28.2, plan W-3): only a world built with a
+        // fault plan gives these, and only the fault simulator builds one.
+        SimError::DuplicateFault(at) => format!(
+            "two faults of the fault plan are at call {} of {} of role {}",
+            at.occurrence,
+            at.member.as_str(),
+            at.role.as_str()
+        ),
+        SimError::NotInThisStage => {
+            "building a world with a fault plan is not in this stage".to_owned()
+        }
     }
 }
 

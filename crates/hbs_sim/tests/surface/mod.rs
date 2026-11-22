@@ -3,11 +3,12 @@
 //! without the description document, stops this module from compiling.
 
 use std::fmt::Debug;
+use std::num::NonZeroU32;
 
 use hbs_catalog::fixtures::supply_v1;
 use hbs_schema::fixtures::{name, volts};
 use hbs_schema::{DecimalError, Nanos, Origin, QuantityError, Value};
-use hbs_sim::{SimError, SimRole, TwinReply, TwinValue, World};
+use hbs_sim::{FaultAt, SimError, SimRole, TwinReply, TwinValue, World};
 
 fn value<T: Clone + Debug + PartialEq + Eq>() {}
 fn copied<T: Copy>() {}
@@ -87,8 +88,10 @@ fn the_answers_are_told_apart() {
 
 /// The variants are exactly those of the description document (section 8), with the two
 /// contract 24 added (`NoTwin` for `twin = "none"`, `EventOverflow` for the bound of the event
-/// queue); the stage stub of contract 24 is gone (section 14.1). The match has no wildcard
-/// arm, so a variant added or taken away is a compile error here.
+/// queue); the stage stub of contract 24 is gone (section 14.1). Contracts 24 and 44 widened
+/// add two (section 28.2): `DuplicateFault` and the stage stub `NotInThisStage`, which package
+/// S3-F1 removes (this list is the exhaustive `match` the widening adapts, plan W-3). The match
+/// has no wildcard arm, so a variant added or taken away is a compile error here.
 #[test]
 fn the_error_variants_are_those_of_the_document() {
     let all = [
@@ -111,6 +114,12 @@ fn the_error_variants_are_those_of_the_document() {
         SimError::Value(QuantityError::Number(DecimalError::Overflow)),
         SimError::NoTwin(name("link")),
         SimError::EventOverflow { limit: 1 },
+        SimError::DuplicateFault(FaultAt {
+            role: name("main"),
+            member: name("on"),
+            occurrence: NonZeroU32::MIN,
+        }),
+        SimError::NotInThisStage,
     ];
     let spellings: Vec<&str> = all
         .iter()
@@ -125,6 +134,8 @@ fn the_error_variants_are_those_of_the_document() {
             SimError::Value(_) => "value",
             SimError::NoTwin(_) => "no twin",
             SimError::EventOverflow { .. } => "event overflow",
+            SimError::DuplicateFault(_) => "duplicate fault",
+            SimError::NotInThisStage => "not in this stage",
         })
         .collect();
     assert_eq!(
@@ -140,6 +151,8 @@ fn the_error_variants_are_those_of_the_document() {
             "value",
             "no twin",
             "event overflow",
+            "duplicate fault",
+            "not in this stage",
         ]
     );
 }

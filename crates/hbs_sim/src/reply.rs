@@ -45,4 +45,10 @@ pub enum TwinReply {
     /// `device_rejected`). `detail` is a text for people; its wording is not part of the
     /// contract.
     OutsideRating { detail: String },
+    /// The twin, as the device, refused the call because a fault of the world's fault plan is
+    /// at it ([`FaultKind::Reject`](crate::FaultKind::Reject), description document 28.4): the
+    /// call was not carried out. A host carries it as the device's refusal, as it carries
+    /// `OutsideRating`. A world without a fault plan never gives it. `detail` is the fault's
+    /// text, for people.
+    Refused { detail: String },
 }
