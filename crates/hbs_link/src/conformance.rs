@@ -17,6 +17,21 @@ use hbs_schema::{Detail, Digest, Name, TypeId, TypeName, Value};
 
 use crate::LinkError;
 
+mod connection;
+mod declarations;
+mod observations;
+mod peer;
+mod peer_frame;
+#[cfg(all(test, feature = "fixtures"))]
+#[path = "../tests/conformance_peer/mod.rs"]
+mod peer_tests;
+mod peer_text;
+mod preparation;
+mod runner;
+pub use declarations::{
+    Declarations, Parameter, Reading, SafePosition, Selection, Stream, TwinInput, TwinInputKind,
+    TwinSource, TypeCase, Verb, select_parameters,
+};
 mod vectors;
 pub use vectors::{
     MAX_VECTOR_BYTES, MAX_VECTOR_STEPS, MAX_VECTORS, builtin_vectors, decode_vectors,
@@ -109,6 +124,8 @@ pub struct ConformanceKey {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepFailure {
     pub vector: Name,
+    pub kind: TypeId,
+    pub capability: Capability,
     pub step: usize,
     pub detail: Detail,
     pub sent: Vec<u8>,
@@ -121,6 +138,25 @@ pub struct ConformanceReport {
     pub verdict: Verdict,
     pub capabilities: Vec<CapabilityVerification>,
     pub failures: Vec<StepFailure>,
+    pub notes: Vec<StepNote>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepNote {
+    pub vector: Name,
+    pub kind: TypeId,
+    pub step: usize,
+    pub text: String,
+}
+
+/// Exact vector bytes/steps and the executed prefix. An absent or partial result never
+/// counts as success. The runner alone supplies observations, not the subprocess.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VectorResult {
+    pub vector: Vector,
+    pub completed_steps: usize,
+    pub failure: Option<StepFailure>,
+    pub notes: Vec<StepNote>,
 }
 
 /// No transport address or device settings. The runner installs a tunnel internally.
@@ -128,35 +164,38 @@ pub struct ConformanceReport {
 pub struct ConformanceRequest {
     pub executable: PathBuf,
     pub pack_dir: PathBuf,
+    /// Manifest-relative descriptor file, with the same spelling the selected driver lists.
+    pub descriptor_file: String,
     pub key: ConformanceKey,
     pub descriptor: Descriptor,
     pub vectors: Vec<Vector>,
+    pub declarations: Declarations,
 }
 
 #[derive(Debug)]
 struct TunnelCall {
-    _member: Name,
+    invoke: hbs_wire::device::Invoke,
 }
 
 #[derive(Debug)]
 pub struct ConformanceSession {
+    request: ConformanceRequest,
     _authority: PhantomData<TunnelCall>,
 }
 
 impl ConformanceSession {
-    pub fn open(_request: ConformanceRequest) -> Result<Self, LinkError> {
-        Err(LinkError::pending("S3-N6c tunnel-only conformance session"))
+    pub fn open(request: ConformanceRequest) -> Result<Self, LinkError> {
+        preparation::validate(&request)?;
+        Ok(Self {
+            request,
+            _authority: PhantomData,
+        })
     }
 
     pub fn run(self) -> Result<ConformanceReport, LinkError> {
-        Err(LinkError::pending("S3-N6c conformance runner"))
+        runner::run(self.request)
     }
 }
 
-pub fn judge(
-    _key: ConformanceKey,
-    _vectors: &[Vector],
-    _failures: Vec<StepFailure>,
-) -> Result<ConformanceReport, LinkError> {
-    Err(LinkError::pending("S3-N6c capability verdict"))
-}
+mod judgment;
+pub use judgment::{judge, required_vectors};

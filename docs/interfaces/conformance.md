@@ -1,6 +1,6 @@
 # 적합성 벡터와 판정 (계약 34c)
 
-소유 크레이트는 hbs_link다. 런타임은 hbs_adapter(34r), 기술 파일 구조/템플릿은 hbs_bench(35), 바이트 드라이버는 hbs_driver_std다. hbs_link와 CLI는 adapter나 driver_std를 링크하지 않는다. S3-C2b b1은 표면과 판정 계약, C3b e는 벡터 데이터·복호와 표준 바이트 기대, C3b f는 데모, N6c는 실행 본문이다. 현재 실행·판정 함수는 NotInThisStage이며 통과나 수준을 만들어내지 않는다.
+소유 크레이트는 hbs_link다. 런타임은 hbs_adapter(34r), 기술 파일 구조/템플릿은 hbs_bench(35), 바이트 드라이버는 hbs_driver_std다. hbs_link와 CLI는 adapter나 driver_std를 링크하지 않는다. S3-C2b b1은 표면과 판정 계약, C3b e는 벡터 데이터·복호와 표준 바이트 기대, C3b f는 데모, N6c는 실행과 판정 본문이다.
 
 ## 1. 표면과 격리
 
@@ -16,7 +16,7 @@ ConformanceKey는 pack id, version, 현재 pack_digest, driver id다. 팩 digest
 
 Capability는 기존 기록의 Base, Group(Name), SafetyEof다. CapabilityLevel은 기존 VerificationLevel을 재사용하며 Declared / SelfSimulated 두 값뿐이다. 고정 문구는 `선언됨` / `자기 시뮬레이션과 일치`다. 실장비 읽기/동작·안전 검증이나 `--require verified` 충족을 뜻하지 않는다. 저장소의 SelfSimulation과 기록의 SelfSimulated는 같은 두 번째 수준으로 호스트가 명시적으로 대응한다.
 
-judge(key, vectors, failures)는 ConformanceReport를 준다. 보고에는 key, Verdict(Passed=`passed`, Failed=`failed`), 능력별 수준, 실패한 vector id/0부터 세는 step/원인/송신·수신 원문 바이트가 있다. 필수 벡터 하나라도 실패하거나 누락되면 그 능력은 Declared다. 빈 벡터·실행하지 않은 단계·알 수 없는 결과는 통과가 아니다. 해당 능력의 모든 필수 벡터를 실행해 통과했을 때만 SelfSimulated다. 전체 판정은 하나라도 실패하면 Failed다. C3b e가 SafetyEof 필수 벡터를 명시한다. 현재 해시로 이 능력이 통과하지 않으면 엔진은 observe를 넘는 무장을 거부한다(HB-27).
+judge(key, vectors, results)는 ConformanceReport를 준다. VectorResult는 정확한 벡터, 실행을 끝낸 단계 수, 실패와 주석이다. 실패 목록만으로 실행을 입증하지 않는다. 보고에는 key, Verdict(Passed=`passed`, Failed=`failed`), 능력별 수준, 실패한 타입/능력/vector id/0부터 세는 step/원인/송신·수신 원문 바이트와 단계별 주석이 있다. 필수 벡터 하나라도 실패하거나 누락되면 그 능력은 Declared다. 빈 벡터·실행하지 않은 단계·알 수 없는 결과는 통과가 아니다. 해당 능력의 모든 필수 벡터를 실행해 통과했을 때만 SelfSimulated다. 전체 판정은 하나라도 실패하면 Failed다. C3b e가 SafetyEof 필수 벡터를 명시한다. 현재 해시로 이 능력이 통과하지 않으면 엔진은 observe를 넘는 무장을 거부한다(HB-27).
 
 ## 3. 독립성과 이름 붙은 한계
 
@@ -71,3 +71,17 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 바이트 기대 줄마다 규격과 절 또는 `Invented`를 적는다. RTU의 선택 unit/coil이 포함된 전체 프레임은 그 선택을 전제로 규격 인코딩을 검사하는 값이며 해당 주소 대응이 규격이라는 뜻이 아니다. 템플릿의 통과는 실장비 검증 수준을 높이지 않는다.
 
 거부 팩은 `fixtures/s3/conformance/malformed`(기술 파일 template-syntax, 프로세스 시작 전 거부), `wrong_sim`(문법/타입은 맞지만 close 뒤 state가 독립 쌍둥이와 어긋남)이다. `refusals.cases`가 기대 단계·원인을 고정한다. C3b e는 자료와 복호/타입 검사를 확인하고 실제 실패 벡터/원문 보고는 N6c/N6가 확인한다.
+
+## 7. 실행 준비와 관찰 (N6c)
+
+ConformanceRequest의 `descriptor_file`은 팩 매니페스트 기준 상대 파일이며 `declarations`는 검사된 선언의 투영이다. TypeCase는 타입, 채널 여부, 드라이버가 제공하는 그룹, 동작·읽기·스트림·안전 위치와 채널별 독립 쌍둥이 역할을 가진다. Parameter는 이름·타입·required·default·range의 스키마다. 실제 벤치의 설정이나 주소를 담지 않는다. settings/target도 이 스키마로 주며 선택기는 default, 포함 범위의 아래 끝, 선언 enum의 첫 낱말, bool 도메인의 false 순으로 고른다. 선택할 수 없는 선택 매개변수는 생략하고 필수 매개변수는 실패한다. 선택 출처와 값을 단계 주석에 적는다. RTU의 국번 1은 메모리 시험에서 명시한 대표값이며 장비 기본값이 아니다.
+
+TwinSource는 설치된 simulator의 절대 경로, 해시를 붙인 Type/Units/Dut/Sim 입력의 절대 경로와 registry_digest다. 기존 `hbs-sim.exe --input`과 묶음 C를 사용한다. 타입마다 제공 그룹에 해당하는 required_vectors를 짓고 모든 필수 벡터의 정확한 내용을 검사한 뒤 프로세스를 연다. 선언하지 않은 타입·그룹이나 중복 결과로 수준을 만들 수 없다. 여러 타입이 같은 능력을 제공하면 모두 통과해야 그 능력이 SelfSimulated다.
+
+바이트 상대는 채널마다 분리한 상태와 전체 요청의 유일한 매치를 사용한다. set과 capture는 답의 가지와 map까지 확인한 뒤 한 번에 반영한다. 응답에는 선언 상태만 쓰고 이름에서 값을 만들지 않는다. 프레이밍과 sum8/xor8/Modbus CRC는 드라이버 구현을 부르지 않고 계산한다. 한 프레임 64 KiB, 채널 1024개, 템플릿 매치 작업 131072회·동시 후보 512개가 상한이며 넘으면 실패한다. 한 자식의 실제 송수신·알림·보류 일지는 1 MiB/4096항목이고 요청·종료의 호스트 상한은 각각 5 s다. 호출 deadline은 4 s로 하여 타입 있는 실패를 받을 여유를 둔다. 이들은 설정이 아닌 코드 상수다.
+
+각 안전 위치를 새 프로세스에서 확인한다. 안전 verb 이외의 제공 동작으로 상태를 바꾼 뒤 명시한 안전화 및 EOF를 시험한다. EOF 직전 마지막 계획을 다시 저장하고 채널 순서를 뒤집어 앞 판을 잘못 쓰는 구현을 잡는다. EOF 뒤에는 stdin에 답을 넣을 수 없으므로 stdout의 실제 안전 명령과 순서·종료를 관찰하고, 그 명령이 바꾼 메모리 상대의 상태를 독립 쌍둥이 읽기와 견준다. 이 마지막 상태 질의는 모델 관찰이며 실제 EOF 뒤 송수신 일지에 넣지 않는다. 명시적 안전화는 채널별 commanded도 확인한다. 스트림은 선언한 [sim] 표본으로 필드·타입·출처·시계·credit·mark·stop을 검사하고 `형식만 본다`를 남긴다.
+
+이름 붙은 한계: L-CONF-EOF-REPLY — stdin을 닫은 뒤 터널에 질의 답을 줄 수 없다. OPC/echo 확인을 받았다고 주장하지 않으며, 안전 명령 전에 error_drain 답을 요구하는 기술 파일은 EOF 안전 바이트를 입증하지 못해 SafetyEof가 Declared에 머문다. L-CONF-BLOCKING-READ — 제공된 level 읽기가 없는 타입은 응답을 보류할 선언된 호출을 선택할 수 없으므로 해당 기한·취소·EOF 막힘 벡터가 실패한다. L-CONF-STREAM-PARAM — device.subscribe에 인자 필드가 없어 필수 스트림 인자의 default가 없으면 시험할 수 없음으로 실패한다. 어느 한계도 필수 벡터를 생략하거나 통과로 바꾸지 않는다.
+
+N6c 회귀 시험은 손으로 쓴 replay-driver/replay-twin 대화록과 replay.cases 판 1을 사용한다. 실제 프로세스의 요청 일지를 전체 대조하며, 같은 잘못된 상태를 바이트 상대와 드라이버 답에 넣어도 독립 쌍둥이에서 실패하는지, 정상 종료해도 안전 바이트가 없으면 실패하는지, 드라이버 응답 시계가 다르면 실패하는지 확인한다. 실리는 템플릿과 데모의 제품 실행 파일 전체 시험은 N6가 수행한다.

@@ -1,0 +1,422 @@
+use super::super::{connection::LIMIT, peer_frame as frame, select_parameters};
+use super::{Run, observe};
+use hbs_engine::CallKind;
+use hbs_schema::{ClockName, Name, Value};
+use hbs_wire::device::{self, Method};
+use std::time::Duration;
+
+impl Run<'_> {
+    pub(super) fn store_plan(
+        &mut self,
+        revision: u64,
+        plan: Vec<device::SafePlanEntry>,
+    ) -> Result<(), String> {
+        let device = self
+            .opened
+            .as_ref()
+            .ok_or("safe plan before open")?
+            .device
+            .clone();
+        let writes = self.driver.writes.len();
+        let reads = self.driver.reads.len();
+        let reply = self.exchange(
+            Method::DeviceSafePlan,
+            &device::SafePlan {
+                device,
+                revision,
+                plan: plan.clone(),
+            },
+        )?;
+        let stored: device::SafePlanStored = observe::result(&reply)?;
+        self.remember(reply, writes, reads);
+        if stored.stored != revision {
+            return Err("stored safety revision differs".into());
+        }
+        self.revision = revision;
+        self.plan = plan;
+        Ok(())
+    }
+
+    pub(super) fn declared_plan(&mut self, revision: u64, grace_ms: u64) -> Result<(), String> {
+        let opened = self
+            .opened
+            .as_ref()
+            .ok_or("declared safe plan before open")?;
+        let mut plan = Vec::new();
+        for endpoint in &opened.endpoints {
+            let kind = self
+                .request
+                .declarations
+                .types
+                .iter()
+                .find(|kind| kind.id.to_string() == endpoint.type_id)
+                .ok_or("safe plan type absent")?;
+            let position = if kind.id == self.kind.id {
+                self.position
+            } else {
+                0
+            };
+            if let Some(safe) = kind.safe.get(position) {
+                for channel in &endpoint.channels {
+                    plan.push(device::SafePlanEntry {
+                        endpoint: endpoint.id.clone(),
+                        channel: channel.clone(),
+                        target: safe.verb.as_str().into(),
+                        delay_ms: (plan.len() * 2) as u64,
+                        grace_ms,
+                    });
+                }
+            }
+        }
+        if self.kind.safe.is_empty() {
+            self.note(
+                "type declares no safe action; explicit empty contribution to the device plan",
+            );
+        }
+        self.store_plan(revision, plan)
+    }
+
+    pub(super) fn prime_safety(&mut self) -> Result<(), String> {
+        let target = self
+            .kind
+            .safe
+            .get(self.position)
+            .map(|safe| safe.verb.clone());
+        if target.is_none() {
+            return Ok(());
+        }
+        let verbs = self
+            .kind
+            .verbs
+            .iter()
+            .filter(|verb| {
+                verb.group
+                    .as_ref()
+                    .is_none_or(|group| self.kind.groups.contains(group))
+                    && Some(&verb.name) != target.as_ref()
+            })
+            .map(|verb| verb.name.clone())
+            .collect::<Vec<_>>();
+        for channel in 0..self.channels.len() {
+            for verb in &verbs {
+                self.invoke(CallKind::Verb, verb, &[], channel)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn twin_safe(&mut self) -> Result<(), String> {
+        let Some(safe) = self.kind.safe.get(self.position).cloned() else {
+            return Ok(());
+        };
+        let verb = self
+            .kind
+            .verbs
+            .iter()
+            .find(|verb| verb.name == safe.verb)
+            .ok_or("safe verb declaration absent")?
+            .clone();
+        let args = self.parameters(&verb.params, &[])?;
+        for channel in 0..self.twins.len() {
+            let reply = self.twin_invoke(&safe.verb, &args, channel)?;
+            observe::values(
+                &reply,
+                &verb.output,
+                ClockName::Virtual,
+                &self.request.declarations.units,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn safe(&mut self) -> Result<(), String> {
+        let device = self
+            .opened
+            .as_ref()
+            .ok_or("safe before open")?
+            .device
+            .clone();
+        let writes = self.driver.writes.len();
+        let reads = self.driver.reads.len();
+        let reply = self.exchange(
+            Method::DeviceSafe,
+            &device::Safe {
+                device,
+                deadline_ms: LIMIT.as_millis() as u64,
+            },
+        )?;
+        let done: device::SafeDone = observe::result(&reply)?;
+        if done.channels.len() != self.plan.len()
+            || done
+                .channels
+                .iter()
+                .zip(&self.plan)
+                .any(|(item, expected)| {
+                    item.endpoint != expected.endpoint
+                        || item.channel != expected.channel
+                        || !item.commanded
+                        || item.reason.is_some()
+                })
+        {
+            return Err(format!(
+                "explicit safety did not command the exact stored plan: {}",
+                reply.raw()
+            ));
+        }
+        self.check_safe_bytes(writes)?;
+        self.remember(reply, writes, reads);
+        let safety_observation = self.last.take();
+        self.twin_safe()?;
+        self.confirm_safe(false)?;
+        self.last = safety_observation;
+        self.safety_checked = true;
+        Ok(())
+    }
+
+    pub(super) fn inputs(&self, channel: &str) -> Result<Vec<(Name, Value)>, String> {
+        let mut values = select_parameters(
+            &self.request.declarations.target,
+            &self.request.declarations.units,
+        )?
+        .into_iter()
+        .map(|selection| (selection.name, selection.value))
+        .collect::<Vec<_>>();
+        if self.request.descriptor.channels.is_some() {
+            values.push((
+                Name::new("channel").ok_or("invalid product channel name")?,
+                Value::Int(
+                    channel
+                        .parse()
+                        .map_err(|_| "opened channel is not an integer")?,
+                ),
+            ));
+        }
+        Ok(values)
+    }
+
+    fn check_safe_bytes(&self, start: usize) -> Result<(), String> {
+        let framing = &self.request.descriptor.framing;
+        let frames = &self.driver.writes[start..];
+        let mut at = 0;
+        for item in &self.plan {
+            let verb = self
+                .request
+                .descriptor
+                .verbs
+                .iter()
+                .find(|verb| verb.name.value.as_str() == item.target)
+                .ok_or("safe verb has no byte template")?;
+            let endpoint = self
+                .opened
+                .as_ref()
+                .and_then(|opened| {
+                    opened
+                        .endpoints
+                        .iter()
+                        .find(|endpoint| endpoint.id == item.endpoint)
+                })
+                .ok_or("safe endpoint absent")?;
+            let kind = self
+                .request
+                .declarations
+                .types
+                .iter()
+                .find(|kind| kind.id.to_string() == endpoint.type_id)
+                .ok_or("safe type absent")?;
+            let member = kind
+                .verbs
+                .iter()
+                .find(|verb| verb.name.as_str() == item.target)
+                .ok_or("safe member absent")?;
+            let mut inputs = self.inputs(&item.channel)?;
+            inputs.extend(
+                select_parameters(&member.params, &self.request.declarations.units)?
+                    .into_iter()
+                    .map(|selection| (selection.name, selection.value)),
+            );
+            if let Some(drain) = &framing.error_drain {
+                let expected = frame::pack(
+                    &observe::template(&drain.query, &inputs, frame::binary(framing))?,
+                    framing,
+                )?;
+                if frames.get(at).is_some_and(|frame| frame.bytes == expected) {
+                    at += 1;
+                }
+            }
+            let expected = frame::pack(
+                &observe::template(&verb.send, &inputs, frame::binary(framing))?,
+                framing,
+            )?;
+            if frames.get(at).is_none_or(|frame| frame.bytes != expected) {
+                return Err(format!(
+                    "saved safe bytes/order differ at {}/{}: expected {}",
+                    item.endpoint,
+                    item.channel,
+                    frame::hex(&expected)
+                ));
+            }
+            at += 1;
+            if framing.opc {
+                let opc = frame::pack("*OPC?", framing)?;
+                // EOF prevents tunnel replies. Only the first pending OPC may be written;
+                // subsequent safety writes must not trust an unassociated late answer.
+                if frames.get(at).is_some_and(|frame| frame.bytes == opc) {
+                    at += 1;
+                }
+            }
+        }
+        if at != frames.len() {
+            return Err("extra bytes outside the saved safety plan".into());
+        }
+        Ok(())
+    }
+
+    fn confirm_safe(&mut self, after_eof: bool) -> Result<(), String> {
+        let readings = self
+            .kind
+            .readings
+            .iter()
+            .filter(|reading| {
+                !reading.event
+                    && reading
+                        .group
+                        .as_ref()
+                        .is_none_or(|group| self.kind.groups.contains(group))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        if readings.is_empty() {
+            self.note("형식만 본다: no provided level reading can confirm the declared safe verbs; byte/order proof retained");
+        }
+        for channel in 0..self.channels.len() {
+            for reading in &readings {
+                if !after_eof {
+                    self.invoke(CallKind::Reading, &reading.name, &[], channel)?;
+                    self.compare_twin()?;
+                    continue;
+                }
+                let args = self.parameters(&reading.params, &[])?;
+                let twin = self.twin_invoke(&reading.name, &args, channel)?;
+                if observe::error(&twin) == Ok(device::ErrorKind::Unsupported) {
+                    self.note(format!(
+                        "형식만 본다: EOF state reading {} has no independent twin value",
+                        reading.name.as_str()
+                    ));
+                    continue;
+                }
+                let values = observe::values(
+                    &twin,
+                    &reading.output,
+                    ClockName::Virtual,
+                    &self.request.declarations.units,
+                )?;
+                let template = self
+                    .request
+                    .descriptor
+                    .readings
+                    .iter()
+                    .find(|template| template.name.value == reading.name)
+                    .ok_or("safe confirmation template absent")?;
+                let mut inputs = self.inputs(&self.channels[channel].channel)?;
+                inputs.extend(args);
+                let query = frame::pack(
+                    &observe::template(
+                        &template.exchange.query,
+                        &inputs,
+                        frame::binary(&self.request.descriptor.framing),
+                    )?,
+                    &self.request.descriptor.framing,
+                )?;
+                let actual = self
+                    .driver
+                    .inspect_peer(&query)?
+                    .ok_or("EOF byte peer has no confirmation response")?;
+                let mut expected_values = values;
+                for (_, value) in &mut expected_values {
+                    if let Value::Word(word) = value
+                        && !template.exchange.map.is_empty()
+                    {
+                        let entry = template
+                            .exchange
+                            .map
+                            .iter()
+                            .find(|entry| entry.value.value == word.as_str())
+                            .ok_or("twin word has no declared response spelling")?;
+                        *value = Value::Text(entry.written.value.clone());
+                    }
+                }
+                let expected = frame::pack(
+                    &observe::template(
+                        &template.exchange.reply,
+                        &expected_values,
+                        frame::binary(&self.request.descriptor.framing),
+                    )?,
+                    &self.request.descriptor.framing,
+                )?;
+                if actual != expected {
+                    return Err(format!(
+                        "EOF state differs from independent twin at {}: expected {}, byte peer {}",
+                        reading.name.as_str(),
+                        frame::hex(&expected),
+                        frame::hex(&actual)
+                    ));
+                }
+                self.note(format!("EOF {}: independent twin value agrees with byte-peer state; no post-EOF device reply claimed", reading.name.as_str()));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn eof_case(&mut self, blocked: bool, grace: bool) -> Result<(), String> {
+        let limit = self.eof_limit.ok_or("EOF deadline is not declared")?;
+        if limit.is_zero() || limit > LIMIT {
+            return Err("declared EOF deadline exceeds the conformance host bound".into());
+        }
+        let grace_ms = if grace {
+            ((self.request.descriptor.framing.reply_timeout.value.0 / 1_000_000) / 2).clamp(1, 100)
+        } else {
+            0
+        };
+        let mut plan = self.plan.clone();
+        plan.reverse();
+        for (index, item) in plan.iter_mut().enumerate() {
+            item.delay_ms = (index * 2) as u64;
+            item.grace_ms = grace_ms;
+        }
+        self.store_plan(
+            self.revision
+                .checked_add(1)
+                .ok_or("safe revision overflow")?,
+            plan,
+        )?;
+        let pending = if blocked {
+            let reading = self.blocking_read()?;
+            let args = self.parameters(&reading.params, &[])?;
+            let start = self.driver.writes.len();
+            let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
+            self.driver.until_write(&mut pending, start)?;
+            Some(pending)
+        } else {
+            None
+        };
+        let start = self.driver.writes.len();
+        let eof_at = self.driver.eof(limit)?;
+        self.eof = true;
+        self.check_safe_bytes(start)?;
+        if grace
+            && !self.plan.is_empty()
+            && self.driver.writes.get(start).is_some_and(|first| {
+                first.at.duration_since(eof_at) + Duration::from_millis(1)
+                    < Duration::from_millis(grace_ms)
+            })
+        {
+            return Err("safety started before the pending call's explicit grace".into());
+        }
+        // EOF itself ends the request; dropping it cannot resend or cancel anything.
+        drop(pending);
+        self.twin_safe()?;
+        self.confirm_safe(true)?;
+        self.safety_checked = true;
+        Ok(())
+    }
+}

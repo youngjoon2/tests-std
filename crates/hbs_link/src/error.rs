@@ -3,7 +3,6 @@ use std::fmt;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkErrorKind {
-    NotInThisStage,
     EndpointLimit,
     DuplicateEndpoint,
     UnknownEndpoint,
@@ -22,15 +21,6 @@ pub enum LinkErrorKind {
 pub struct LinkError {
     pub kind: LinkErrorKind,
     pub detail: String,
-}
-
-impl LinkError {
-    pub(crate) fn pending(part: &str) -> Self {
-        Self {
-            kind: LinkErrorKind::NotInThisStage,
-            detail: part.to_owned(),
-        }
-    }
 }
 
 impl fmt::Display for LinkError {

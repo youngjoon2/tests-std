@@ -57,8 +57,10 @@ fn only_the_two_stage_three_levels_and_verdict_words_are_exposed() {
 
 #[cfg(feature = "fixtures")]
 #[test]
-fn conformance_still_cannot_grant_a_level_and_empty_practice_has_no_peer() {
-    use hbs_link::conformance::{ConformanceKey, ConformanceRequest, ConformanceSession, judge};
+fn empty_conformance_cannot_grant_a_level_and_empty_practice_has_no_peer() {
+    use hbs_link::conformance::{
+        ConformanceKey, ConformanceRequest, ConformanceSession, Declarations, TwinSource, judge,
+    };
     let manifest = hbs_bench::fixtures::manifest_relay8();
     let key = ConformanceKey {
         pack: manifest.id,
@@ -71,18 +73,30 @@ fn conformance_still_cannot_grant_a_level_and_empty_practice_has_no_peer() {
     };
     assert_eq!(
         judge(key.clone(), &[], Vec::new()).unwrap_err().kind,
-        LinkErrorKind::NotInThisStage
+        LinkErrorKind::InvalidVector
     );
     let request = ConformanceRequest {
         executable: PathBuf::from("unopened-driver.exe"),
         pack_dir: PathBuf::from("unopened-pack"),
+        descriptor_file: "relay.driver.toml".into(),
+        declarations: Declarations {
+            types: Vec::new(),
+            settings: Vec::new(),
+            target: Vec::new(),
+            units: hbs_schema::UnitTable::product(),
+            twin: TwinSource {
+                executable: PathBuf::from("unopened-sim.exe"),
+                inputs: Vec::new(),
+                registry_digest: key.pack_digest.clone(),
+            },
+        },
         key,
         descriptor: hbs_bench::fixtures::descriptor_relay8(),
         vectors: Vec::new(),
     };
     assert_eq!(
         ConformanceSession::open(request).unwrap_err().kind,
-        LinkErrorKind::NotInThisStage
+        LinkErrorKind::InvalidVector
     );
     let mut host = hbs_link::fixtures::practice(Vec::new()).unwrap();
     assert!(host.next(Duration::ZERO).unwrap().is_none());

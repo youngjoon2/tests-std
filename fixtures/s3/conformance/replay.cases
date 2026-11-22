@@ -1,0 +1,5 @@
+hbs-conformance-replay-cases 1
+closed-value|"value":"closed"
+open-value|"value":"open"
+adapter-clock|"clock":"adapter"
+device-clock|"clock":"device"

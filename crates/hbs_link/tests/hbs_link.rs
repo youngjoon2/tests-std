@@ -2,6 +2,7 @@
 //! Its contract row adds the modules; a second `.rs` file directly under `tests\` would be a
 //! second target.
 
+mod conformance_judgment;
 mod hosting;
 mod surface;
 mod vectors;
