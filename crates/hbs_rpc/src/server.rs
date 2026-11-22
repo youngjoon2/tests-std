@@ -26,8 +26,10 @@ pub struct Server {
 }
 
 /// Serve this process's stdin and stdout. Succeeds once per process; every
-/// later call is `AlreadyServing`.
+/// later call is `AlreadyServing`. The policy is refused before stdio is
+/// taken (`DevicePolicy::admit`), so a later call may still serve.
 pub fn serve_stdio(policy: DevicePolicy) -> Result<(Server, Events), Error> {
+    policy.admit("serve_stdio")?;
     if SERVING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -162,7 +164,10 @@ mod tests {
         let core = Arc::new(Core::new(
             events,
             Weak::new(),
-            Some(DevicePolicy { classify }),
+            Some(DevicePolicy {
+                classify,
+                reserve: 0,
+            }),
         ));
         (Server { core, writer }, receive)
     }
@@ -220,6 +225,29 @@ mod tests {
         );
         for receipt in receipts {
             block_on(receipt.unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_reserve_above_zero_is_refused_before_this_process_s_stdio_is_taken() {
+        // Contract 31: a reserve not below EVENT_CAPACITY is refused for good;
+        // any other reserve above zero is the stage stub (S3-N1). Neither
+        // takes this process's stdio, so a later call may still serve. No
+        // other test of this crate's library calls `serve_stdio`.
+        for (reserve, kind) in [
+            (1, ErrorKind::NotInThisStage),
+            (crate::EVENT_CAPACITY - 1, ErrorKind::NotInThisStage),
+            (crate::EVENT_CAPACITY, ErrorKind::InvalidReserve),
+            (usize::MAX, ErrorKind::InvalidReserve),
+        ] {
+            let refused = serve_stdio(DevicePolicy { classify, reserve })
+                .err()
+                .unwrap();
+            assert_eq!(
+                (refused.kind, refused.operation.as_str()),
+                (kind, "serve_stdio")
+            );
+            assert!(!SERVING.load(Ordering::SeqCst));
         }
     }
 

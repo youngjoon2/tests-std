@@ -311,6 +311,7 @@ impl Live {
         // Nothing the simulator writes is dropped here: the test sees all of it.
         let policy = DevicePolicy {
             classify: |_| Intake::Normal,
+            reserve: 0,
         };
         let (connection, events) = block_on(connect_device(spec, policy)).unwrap();
         Live {

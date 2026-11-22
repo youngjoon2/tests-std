@@ -63,7 +63,10 @@ fn classify(message: &Message) -> Intake {
 
 /// The receive classes of this host's connection.
 pub fn policy() -> DevicePolicy {
-    DevicePolicy { classify }
+    DevicePolicy {
+        classify,
+        reserve: 0,
+    }
 }
 
 /// A request taken from the connection, to answer now or after the one in progress.

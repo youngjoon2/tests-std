@@ -204,7 +204,11 @@ fn next_event(events: &mut Events) -> Option<Event> {
 /// closes its output, after which a notification is refused, and exits when
 /// its input ends.
 fn serve_notes() {
-    let (server, mut events) = serve_stdio(DevicePolicy { classify }).unwrap();
+    let (server, mut events) = serve_stdio(DevicePolicy {
+        classify,
+        reserve: 0,
+    })
+    .unwrap();
     let mut requests = Vec::new();
     for expected in ["first", "second"] {
         let Some(Event::Message(message)) = next_event(&mut events) else {
@@ -253,7 +257,10 @@ fn serve_notes() {
 /// IO), then answers a request received before that end, closes its output
 /// and holds until the test has seen that close.
 fn serve_eof() {
-    let policy = DevicePolicy { classify };
+    let policy = DevicePolicy {
+        classify,
+        reserve: 0,
+    };
     let (server, mut events) = serve_stdio(policy).unwrap();
     let watcher = {
         let input_end = server.termination();
@@ -313,7 +320,11 @@ fn serve_eof() {
 /// ones after them are dropped and counted, the urgent request takes the
 /// reserved slot.
 fn serve_intake() {
-    let (server, mut events) = serve_stdio(DevicePolicy { classify }).unwrap();
+    let (server, mut events) = serve_stdio(DevicePolicy {
+        classify,
+        reserve: 0,
+    })
+    .unwrap();
     assert_eq!(block_on(server.termination()), EndReason::InputClosed);
     for index in 0..EVENT_CAPACITY {
         let Some(Event::Message(message)) = next_event(&mut events) else {

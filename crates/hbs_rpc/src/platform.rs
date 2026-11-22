@@ -4,7 +4,7 @@ mod implementation;
 
 #[cfg(not(windows))]
 mod implementation {
-    use crate::{Error, ErrorKind, Termination, rpc::Sink};
+    use crate::{Error, ErrorKind, rpc::Sink};
     use std::{
         io::{self, Write},
         process::{Child, Command},
@@ -22,11 +22,10 @@ mod implementation {
             || Ok(())
         }
     }
-    pub(crate) fn spawn(
-        command: &mut Command,
-        policy: Termination,
-    ) -> Result<(Child, Owner), Error> {
-        if policy == Termination::OwnedTree {
+    /// Launch `command`; `owned_tree` is the policy `OwnedTree`, otherwise
+    /// `Cooperative` (`LaunchSpec::spawn` refuses `SafeOnEof` before this).
+    pub(crate) fn spawn(command: &mut Command, owned_tree: bool) -> Result<(Child, Owner), Error> {
+        if owned_tree {
             return Err(Error::new(
                 ErrorKind::UnsupportedTreeTermination,
                 "spawn",

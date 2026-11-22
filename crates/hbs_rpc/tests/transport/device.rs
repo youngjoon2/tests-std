@@ -163,9 +163,15 @@ fn each_receive_class_meets_its_own_limit_in_an_unread_queue() {
             env(&mut launch, "RPC_FIXTURE_START", &start.name);
             env(&mut launch, "RPC_FIXTURE_EOF", &written.name);
             env(&mut launch, "RPC_FIXTURE_RELEASE", &release.name);
-            let (connection, mut events) = connect_device(launch, DevicePolicy { classify })
-                .await
-                .unwrap();
+            let (connection, mut events) = connect_device(
+                launch,
+                DevicePolicy {
+                    classify,
+                    reserve: 0,
+                },
+            )
+            .await
+            .unwrap();
             let process = handle(connection.pid());
             // The libtest prelude and the ready message, consumed before the
             // flood starts, so the flood meets an empty queue.
@@ -417,5 +423,46 @@ fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lan
                 RequestError::NoResponse(EndReason::StdoutClosed)
             );
         }
+    });
+}
+
+#[test]
+fn contract_31_stubs_on_a_live_connection_write_nothing_and_end_nothing() {
+    if supervised("device::contract_31_stubs_on_a_live_connection_write_nothing_and_end_nothing") {
+        return;
+    }
+    test(async {
+        // Contract 31 and unit 33a stage stubs (S3-N1) on a live child. The
+        // peer answers every request and journals every line it reads.
+        let mut peer = Fixture::device("reply", Termination::Cooperative).await;
+        let stamp = peer.conn().stamp().err().unwrap();
+        assert_eq!(stamp.kind, ErrorKind::NotInThisStage);
+        // A stamp that names the live child by its identifier: the stub ends
+        // nothing.
+        let named = ProcessStamp {
+            pid: peer.conn().pid(),
+            created: 0,
+        };
+        let ended = end_recorded(named).await.err().unwrap();
+        assert_eq!(ended.kind, ErrorKind::NotInThisStage);
+        assert!(alive(&peer.processes[0]));
+        // Both sends on the kick lane are refused before anything is queued.
+        let notified = peer.conn().notify_in(Lane::Kick, "kick", None).err();
+        assert_eq!(notified.map(|e| e.kind), Some(ErrorKind::NotInThisStage));
+        let requested = peer.conn().request_in(Lane::Kick, "kick", None).err();
+        assert_eq!(requested.map(|e| e.kind), Some(ErrorKind::NotInThisStage));
+        // The child still answers, and the refused request took no id.
+        let after = peer.conn().request("after", None).unwrap();
+        assert_eq!(after.id, Id::String("rpc:1".into()));
+        after.await.unwrap();
+        peer.conn().close_stdin();
+        peer.exited_cleanly().await;
+        // No frame of the kick lane reached the child.
+        let methods: Vec<_> = peer
+            .journal()
+            .iter()
+            .map(|m| method(m).to_owned())
+            .collect();
+        assert_eq!(methods, ["after"]);
     });
 }

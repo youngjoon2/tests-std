@@ -278,6 +278,7 @@ impl Link {
         };
         let policy = DevicePolicy {
             classify: intake::classify,
+            reserve: 0,
         };
         let mut launching = Box::pin(connect_device(spec, policy));
         match wait_until(&mut launching, sim_reply) {
