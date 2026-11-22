@@ -470,8 +470,9 @@ no fixture path); for code the executables compile, the build without features (
 - **Proof pack** (`proofPack` in `names.json`; `docs\interfaces\demo-pack.md` 5, S2-C plan L-7).
   The outside pack `demo` shows that the product is generic only while nothing in the product
   knows it: no text file under `crates/*/src/` outside `crates/*/src/fixtures/`, and none under
-  `packs/` or `fixtures/s2/packs/std/` (the std pack's place after and before S2-CX; a place that
-  does not exist is simply empty), writes its id `demo`, its type `demo.fan`, its unit `rpm`, its
+  `packs/` or `fixtures/s2/packs/std/` (the std pack's place after and before S2-CX), `templates/`
+  or `conformance/` (the stage-3 data places of the descriptor templates and conformance vectors,
+  S3-C decisions 4.8; a place that does not exist is simply empty), writes its id `demo`, its type `demo.fan`, its unit `rpm`, its
   dimension `demo.rotation` or its command `demo.spin_up` (group `spin_up`). Checked on every run,
   not only at stage end. The terms are the search of section 5 (`\bdemo\b|spin_up|\brpm\b|
   demo\.rotation|demo\.fan`), matched case-sensitively, with `\b` read as an ASCII word boundary:

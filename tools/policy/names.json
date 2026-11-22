@@ -37,7 +37,7 @@
   "proofPack": {
     "pack": "demo",
     "why": "proof rule of the outside pack demo (docs/interfaces/demo-pack.md 5, S2-C plan 11 L-7): product source and the std pack never name the pack, so that it passing shows the product is generic. Tests and fixtures may. The terms are the search of section 5, with \\b as an ASCII word boundary",
-    "places": ["crates/*/src/**", "packs/**", "fixtures/s2/packs/std/**"],
+    "places": ["crates/*/src/**", "packs/**", "fixtures/s2/packs/std/**", "templates/**", "conformance/**"],
     "except": ["crates/*/src/fixtures/**"],
     "terms": [
       { "regex": "demo\\.fan", "case": "sensitive", "why": "its type demo.fan" },
