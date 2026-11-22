@@ -1,5 +1,5 @@
 # S3-C4p stage-3 contract 25 widening (row p of S3-C4, cut apart: decisions 8.1): form values, projection, reached pack group files, settings/target check against the driver parameter schema, public type-word grammar of hbs_catalog
-base BASE
+base 9f8b5dccfdee9df215699027d73c713c639a03de
 path crates/hbs_plan/src/**
 path crates/hbs_plan/tests/**
 path docs/interfaces/hbs_plan.md

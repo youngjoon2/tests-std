@@ -164,3 +164,5 @@
    - **S3-C4p**(행 p를 따로 자른 꾸러미): base에 S3-C0, S3-CB, S3-CS. 범위에 `hbs_catalog`의 타입 낱말 문법을 공개하는 몫(`crates/hbs_catalog/src/lib.rs`, `src/forms.rs`, `tests/**`, `hbs_catalog.md`의 한 절)을 넣는다. 문법을 옮겨 쓰지 않는다(AGENTS 10절). settings·target 검사의 본문은 S3-N9p이고, 부르는 쪽은 벤치 길의 사전 점검(S3-N6, S3-ON)이다. `resolve_wiring`의 `TargetInvalid`는 배선 수준의 target 오류로 남고, 스키마에 대는 검사는 새 검사가 낸다. S3-CGa1이 쓸 손 값(`벤더 고유`가 참인 폼 값, 길이를 모르는 동작, 풀리지 않은 명령, 반복 회차, 범위와 그 출처)을 `hbs_plan::fixtures`가 공개 표면으로 지닌다.
 3. **S3-C0에 더할 매니페스트 몫**(같은 가지의 둘째 행, S3-C0이 돌아온 뒤): `hbs_files` → `hbs_plan`의 간선(S3-CX의 import 매핑이 `hbs_plan::ImportSource`를 부른다, `@pure_data`), `hbs_workspace`의 `fixtures` 기능이 `hbs_plan/fixtures`를 켜는 줄(S3-CGa1이 S3-C4p의 손 값을 쓴다). 이 둘 말고 걸음 2의 지시서가 든 매니페스트 몫은 없다.
 4. **S3-C1.** 별도 검토는 부마다 하나(`review-1.md`, `review-2.md`). `report.md`는 2부에서 1부 소절을 남기고 다시 쓴다. 행 d는 33b의 철자를 뜻으로만 가리킨다(초안대로). G 크레이트는 병합 뒤 전체 gate가 본다.
+
+**판정 22절(띄우기 전).** 이번 실행은 1부(행 b, c, d)만 한다. 범위 파일에서 행 g의 경로를 뺐다(`hbs_machine_store`, `docs/spec/ux.md`). 행 g(2부)는 S3-CX와 S3-CGa1이 병합된 뒤 주도 세션이 따로 띄운다. 1부의 별도 검토는 `review-1.md`다.
