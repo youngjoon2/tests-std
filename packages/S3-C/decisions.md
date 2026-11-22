@@ -215,3 +215,13 @@ S3-GS(`0fb08e4`, gate PASS)를 받아들인다. `hbs_shell`의 3단계 본문(�
 - (2) `hbs_shell.md` 55.13의 읽기 1~5, 7~10을 받는다.
 - (3) `tests/surface/contract55.rs` 8~10행과 103~104행의 낡은 주석은 S3-D(3단계 끝 문서)가 고친다.
 - (4) [출발점](하위 보기의 띠, 실행 설정 화면의 대화 상자, 대화 상자가 떠 있을 때의 네 키)은 소유자 화면 확인표 2차의 "하위 보기", "실행 설정 화면", "키" 칸에 올린다(S3-END 목록).
+
+## 19. S3-CS의 물음 (2026-11-22, 별도 검토 중)
+
+S3-CS(CS-a `34ef86b`, CS-b·c `3752af1`, 마지막 커밋에서 핵심 gate PASS). 요청의 답:
+1. **링크한 팩 폴더의 실제 시험(수용 9).** 범위 안에 junction을 만드는 수단이 없다: `hbs_files`에 `windows`의 그 기능이 없고, FFI는 정책이 막고, `std::os::windows::fs::junction_point`는 1.98.1에서 불안정하다. 매니페스트는 S3-C0 뒤로 고칠 수 없다(T-13). 그래서 지금은 항목 종류 규칙의 단위 시험만 있고, 실제 junction 사례는 이름 붙은 틈이다. `hbs_testkit`(FFI와 프로세스가 허용된 개발 전용 크레이트)이 지금의 매니페스트로 `target\` 아래에 junction을 만드는 도우미를 줄 수 있으면 S3-F1이 그것을 더하고(계약 47 넓힘의 글은 S3-C1 c), 그 뒤의 `hbs_files` 꾸러미가 실제 사례를 `tests/discovery`에 더한다. 줄 수 없으면 S3-END의 틈으로 남는다. 말없이 통과하는 시험은 없다(보고).
+2. `PlaceNotRead { User }`를 앱의 길로 남기고, 명령줄 글을 `쓸 수 없음(읽지 않음)`으로 바꾼 것을 받는다(판정 6절 3).
+3. 사용자 팩 자리를 알 수 없으면(known-folder 실패) `hbs.exe`가 읽기 전에 종료 2와 `hbs: 사용자 팩 자리를 알 수 없다: …`(`hbs_cli.md` 8.5)를 낸다. 받는다. 폴더가 없는 것은 문제가 아니다.
+4. 새 글(`Linked`, `NotPinned`, `PackPinAmbiguous`의 줄, `PlaceNotRead`의 새 글, 8.5의 줄)은 [출발점]이고 3단계 끝의 화면 확인표 2차와 S3-R이 본다.
+5. **소유자에게 알릴 것(ADR 0032 H):** 명령줄이 이제 사용자 팩 자리(`%LOCALAPPDATA%\hbstudio\packs`)를 읽는다. 그 자리에 무엇이 있는 PC에서는 프로세스 시험이 돌기 전에 그 자리를 이름 대고 실패한다(PC의 경로는 찍지 않는다). 이 PC는 Step 0 때 비어 있었다. 기계 의존 (2)로 단계 끝 점검에 둔다.
+6. 범위 밖의 낡은 글: `crates/hbs_workspace/src/analysis.rs:305`와 `src/completion.rs:53`의 문서 주석("neither Product nor Enabled")은 S3-GW1(`hbs_workspace` 4부)이 고친다. 그 지시서에 적는다.
