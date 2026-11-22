@@ -137,6 +137,7 @@ fn the_product_place_alone_gives_the_std_registry() {
         parts,
         RegistryParts {
             packs: vec![std_part()],
+            vendor: Vec::new(),
             type_pins: Vec::new(),
             unmatched_pins: Vec::new(),
             not_read: vec![PackPlace::User],
@@ -188,6 +189,7 @@ fn the_example_project_gives_the_std_pack_and_acme_relay8() {
         parts,
         RegistryParts {
             packs: vec![std_part(), relay8],
+            vendor: Vec::new(),
             type_pins: pins,
             unmatched_pins: Vec::new(),
             not_read: vec![PackPlace::User],
@@ -247,6 +249,7 @@ fn the_demo_project_gives_the_demo_pack_in_the_project_place() {
         parts,
         RegistryParts {
             packs: vec![std_part(), demo],
+            vendor: Vec::new(),
             type_pins: vec![(type_name("demo.fan"), 1)],
             unmatched_pins: Vec::new(),
             not_read: vec![PackPlace::User],

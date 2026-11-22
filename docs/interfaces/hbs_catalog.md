@@ -1070,7 +1070,7 @@ pub struct PackEntry { pub id: TypeName, pub version: String, pub places: Vec<Pa
     pub digest: Digest, pub license: String, pub selected: bool, pub drivers: Vec<DriverSummary>, pub types: Vec<TypeId> }
 pub struct DriverSummary { pub id: TypeName, pub implements: Vec<TypeId>, pub groups: Vec<Name>, pub transports: Vec<Name> }
 // 적재기가 주는 조각
-pub struct RegistryParts { pub packs: Vec<PackPart>, pub type_pins: Vec<(TypeName, u32)>,
+pub struct RegistryParts { pub packs: Vec<PackPart>, pub type_pins: Vec<(TypeName, u32)>, pub vendor: Vec<VendorDeclaration>,
     pub unmatched_pins: Vec<(TypeName, String)>, pub not_read: Vec<PackPlace>, pub problems: Vec<PlaceProblem> }
 pub struct PackPart { pub place: PackPlace, pub folder: String, pub manifest: Option<ManifestPart>, pub state: PackState,
     pub digest: Option<Digest>, pub pin: PinFit, pub types: Vec<TypeFilePart>, pub groups: Vec<GroupFilePart>,
@@ -1712,11 +1712,11 @@ pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -
 
 S3-N9r에서 선택·충돌·정렬을 구현했다. 기존 Registry::new/build/commands/search의 답은 그대로다. N9d가 기술 파일의 적재·타입 검사 뒤 이 색인을 정적 결합/벤더 고유 칸에 연결한다. 일반 Registry를 빈 vendor 결과로 덮어 성공을 가장하지 않는다. 두 팩 충돌, 미선택 팩, namespace 불일치, 미선언 driver/type, params 불일치, 선언 순서가 달라도 같은 결과를 시험한다.
 
-S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet을 폼·완성이 같은 불변 레지스트리에서 읽을 자리가 없었으므로 `Registry::with_vendor(self, &[VendorDeclaration]) -> Result<Self, VendorError>`와 `vendors(&self) -> &VendorSet`을 더했다. with_vendor는 bind_vendor를 통과한 완전한 색인으로 교체하며 기본 타입·twin·명령·단위·팩 선택·허가 상태를 바꾸지 않는다. new/build의 확장 색인은 비어 있으며, descriptor 적재와 검사 뒤 호스트가 정확한 선언 목록으로 with_vendor를 부른다. 직접 만든 빈 목록은 선언 없는 색인이고 파일 읽기 실패를 대신하지 않는다. 손 기준은 `fixtures/s3/catalog/vendor-index.lines`의 판 1과 정렬된 제공자 셋이다.
+S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet을 폼·완성이 같은 불변 레지스트리에서 읽을 자리가 없었으므로 `Registry::with_vendor(self, &[VendorDeclaration]) -> Result<Self, VendorError>`와 `vendors(&self) -> &VendorSet`을 더했다. with_vendor는 bind_vendor를 통과한 완전한 색인으로 교체하며 기본 타입·twin·명령·단위·팩 선택·허가 상태를 바꾸지 않는다. new의 확장 색인은 비었다. S3-N9d는 RegistryParts.vendor를 추가했으며 build가 이 목록을 같은 bind_vendor로 검사해 보관한다. 실패하면 확장 색인은 비우고 RegistryProblem::Vendor(VendorError)를 남긴다. 호스트가 이미 만든 불변 레지스트리에 목록을 붙일 때는 with_vendor를 쓴다. 직접 만든 빈 목록은 선언 없는 색인이고 파일 읽기 실패를 대신하지 않는다. 손 기준은 `fixtures/s3/catalog/vendor-index.lines`의 판 1과 정렬된 제공자 셋이다.
 
 선언을 type/vendor/action/pack/driver 순으로 검사하므로 잘못된 입력의 첫 오류도 입력 순서에 따라 바뀌지 않는다. params 스키마는 Param의 모든 선언 필드를 통째로 비교한다. 충돌의 packs는 중복 없는 팩 id 순이며 같은 팩 안의 충돌이면 하나다. 충돌 키 밖의 다른 동작은 남는다. 실패한 with_vendor는 일부를 채운 레지스트리를 반환하지 않는다. 선택된 NotEnabled 팩의 정적 선언을 읽은 것이 실행 허가가 되는 것은 아니다.
 
-드라이버 요약의 open_effects/identify/settings/target은 descriptor 드라이버이면 기술 파일의 선언이 원천이다. 매니페스트에도 같은 키가 있으면 key-conflict다. 요약을 채우는 적재기 몫은 S3-N9d와 같은 물결이며, 원본 파일 digest/범위를 함께 보존하여 진단·검사 입력에 제공한다(판정 24.10). 이 행의 DriverSummary 기존 네 멤버를 기본값으로 채우거나 모양을 바꾸지 않는다. 불러오지 못한 기술 파일은 원인이 있는 문제로 남고 미검사/미제공을 성공으로 바꾸지 않는다.
+드라이버 요약의 open_effects/identify/settings/target은 descriptor 드라이버이면 기술 파일의 선언이 원천이다. 매니페스트에도 같은 키가 있으면 key-conflict다. S3-N9d의 hbs_files::load_registry_with_drivers가 LoadedDescriptor에 선언과 검사 결과를 담고, 원본 파일 digest/범위를 보존하여 진단·검사 입력에 제공한다(판정 24.10, hbs_files.md 40절). 이 입구와 RegistryParts.vendor는 작은 계약 보완이며 손 vendor.driver.toml로 검사한다. 이 행의 DriverSummary 기존 네 멤버를 기본값으로 채우거나 모양을 바꾸지 않는다. 불러오지 못한 기술 파일은 원인이 있는 문제로 남고 미검사/미제공을 성공으로 바꾸지 않는다.
 
 시뮬레이터는 이 색인에 실행 능력을 추가하지 않는다. 벤더 동작이 정적으로 결합되어도 `시뮬레이션할 수 없음`이며, 무장 등급은 engine 계약을 따른다. N9r의 시험은 색인의 거부·충돌·제공자 보존과 기존 레지스트리 불변을 확인한다.
 

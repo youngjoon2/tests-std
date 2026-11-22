@@ -1,13 +1,18 @@
 //! Contract 35: one host-side type check for descriptor declarations and vendor calls.
-//! S3-N9d fills both boundaries. The driver process has no registry and never guesses types.
+//! The driver process has no registry and never guesses types.
 
 use hbs_bench::{descriptor::Descriptor, template::TemplateContext};
 use hbs_catalog::{DeviceType, VendorDeclaration, VendorSet};
-use hbs_schema::{
-    Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity, TypeId, TypeName,
-    Value, ValueType,
-};
+use hbs_schema::{Decoded, Name, TypeId, TypeName, UnitTable, Value, ValueType};
 use hbs_text::ByteRange;
+
+mod check;
+mod parameters;
+mod simulation;
+mod templates;
+mod vendor;
+
+pub(crate) use vendor::providers;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DescriptorValidation {
@@ -32,30 +37,20 @@ pub fn validate_descriptor(
     groups: &[Name],
     pack: &TypeName,
     driver: &TypeName,
+    units: &UnitTable,
 ) -> Decoded<DescriptorValidation> {
-    let _ = (types, groups, pack, driver);
-    Decoded {
-        value: None,
-        diagnostics: vec![Diagnostic {
-            severity: Severity::Error,
-            layer: Layer::Binding,
-            kind: DiagnosticKind("not-in-this-stage"),
-            range: descriptor.range,
-            message: "NotInThisStage: descriptor type validation is filled by S3-N9d".into(),
-            data: DiagnosticData::None,
-        }],
-    }
+    check::validate(descriptor, types, groups, pack, driver, units)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundVendor {
-    pub declaration: VendorDeclaration,
+    /// All compatible providers. Selecting a bench driver belongs to preflight.
+    pub declarations: Vec<VendorDeclaration>,
     pub arguments: Vec<(Name, Value)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VendorBindingError {
-    NotInThisStage,
     Missing,
     Conflict,
     Arguments { key: Name, detail: String },
@@ -68,6 +63,5 @@ pub fn bind_vendor_call(
     action: &Name,
     arguments: &[(Name, Value)],
 ) -> Result<BoundVendor, VendorBindingError> {
-    let _ = (vendors, device_type, vendor, action, arguments);
-    Err(VendorBindingError::NotInThisStage)
+    vendor::bind(vendors, device_type, vendor, action, arguments)
 }

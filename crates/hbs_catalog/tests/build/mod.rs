@@ -77,6 +77,7 @@ fn group_file(id: &str, major: u32, text: &str) -> GroupFilePart {
 fn parts(packs: Vec<PackPart>) -> RegistryParts {
     RegistryParts {
         packs,
+        vendor: Vec::new(),
         type_pins: Vec::new(),
         unmatched_pins: Vec::new(),
         not_read: Vec::new(),
@@ -159,6 +160,7 @@ fn demo_parts() -> RegistryParts {
                 problems: Vec::new(),
             },
         ],
+        vendor: Vec::new(),
         type_pins: vec![(type_name("demo.fan"), 1)],
         unmatched_pins: Vec::new(),
         not_read: vec![PackPlace::User],
@@ -964,6 +966,7 @@ fn twin_none_is_for_a_pack_of_the_product_place_only() {
 fn one_type_id_twice_is_neither_and_a_pin_of_no_type_is_a_problem() {
     let built = Registry::build(
         RegistryParts {
+            vendor: Vec::new(),
             type_pins: vec![(type_name("acme.fan"), 1), (type_name("acme.fan"), 2)],
             ..parts(vec![
                 with_types(

@@ -31,7 +31,7 @@ const TEXT_LIMIT_UNBOUND_FAIL: &str =
     include_str!("../../../../fixtures/s2/checks/limit_unbound_fail.hbt");
 
 /// The test file of the vendor action form (F10), written here: no file of `fixtures\` has a
-/// vendor action line, and no stage-3 input resolves one (18.3, rule 6).
+/// vendor action line, and the plain std registry does not declare it (18.3, rule 6).
 pub const TEXT_FORM_VENDOR: &str = "uses relay ign\n\ntest Vendor action\n  ign.acme.blink\n";
 
 /// The document of [`TEXT_FORM_VENDOR`].
@@ -155,6 +155,7 @@ fn set_form(
         line,
         command: action("main", "supply", "set"),
         vendor_specific: false,
+        vendor_sources: Vec::new(),
         fields: vec![
             required(
                 "voltage",
@@ -265,6 +266,7 @@ pub fn form_flash_load() -> FormAnswer {
         line: line_id(fixture, &document, 14),
         command: action("probe", "debugger", "load"),
         vendor_specific: false,
+        vendor_sources: Vec::new(),
         fields: vec![
             required(
                 "image",
@@ -297,6 +299,7 @@ pub fn form_boot_reset() -> FormAnswer {
         line: line_id(fixture, &document, 22),
         command: action("probe", "debugger", "reset"),
         vendor_specific: false,
+        vendor_sources: Vec::new(),
         fields: vec![required(
             "mode",
             ValueType::Enum(vec![name("halt"), name("run")]),
@@ -320,6 +323,7 @@ pub fn form_cycle_call() -> FormAnswer {
             origin: CallOrigin::File { file: 0 },
         },
         vendor_specific: false,
+        vendor_sources: Vec::new(),
         fields: vec![
             required(
                 "psu",
@@ -357,6 +361,7 @@ pub fn form_cycle_start() -> FormAnswer {
             stream: name("log"),
         },
         vendor_specific: false,
+        vendor_sources: Vec::new(),
         fields: Vec::new(),
         extra: Vec::new(),
     })
@@ -376,11 +381,8 @@ pub fn form_unresolved_verb() -> FormAnswer {
     }
 }
 
-/// F10: line 4 of [`TEXT_FORM_VENDOR`], `ign.acme.blink`, as the screen draws a vendor
-/// action the registry declares: `vendor_specific` true. No stage-3 input gives this value: a
-/// vendor action line does not resolve until S3-N9d binds the declarations of contract 35
-/// (S3-C3a d), so this value has no parameters and names no declaration form (18.3, rule 6;
-/// S3-C decisions 8 item 1).
+/// F10: a declared ign.acme.blink action with no parameters, supplied by acme.relay8.
+/// The same line against a registry without that declaration remains unresolved.
 pub fn form_vendor_action() -> FormAnswer {
     let document = document_form_vendor();
     FormAnswer::Resolved(Form {
@@ -392,6 +394,7 @@ pub fn form_vendor_action() -> FormAnswer {
             vendor: Some(name("acme")),
         },
         vendor_specific: true,
+        vendor_sources: vec![(type_name("acme.relay8"), type_name("acme.relay8"))],
         fields: Vec::new(),
         extra: Vec::new(),
     })

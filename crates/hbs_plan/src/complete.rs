@@ -148,10 +148,7 @@ impl<'a> Completer<'_, 'a> {
         };
         if more.is_empty() {
             return match head.split_once('.') {
-                Some((role, typed)) if !typed.contains('.') => {
-                    self.members(role, typed, Member::Verb, group)
-                }
-                Some(_) => Vec::new(),
+                Some((role, typed)) => self.members(role, typed, Member::Verb, group),
                 None => self.line_head(head, line.content.start, before),
             };
         }
@@ -423,11 +420,34 @@ impl<'a> Completer<'_, 'a> {
                 .map(|stream| (&stream.name, stream.help.as_ref()))
                 .collect(),
         };
-        listed
+        let mut candidates: Vec<_> = listed
             .into_iter()
             .filter(|(name, _)| name.as_str().starts_with(typed))
             .map(|(name, help)| replace(name.as_str(), CandidateKind::Member, at, help.cloned()))
-            .collect()
+            .collect();
+        if matches!(member, Member::Verb) {
+            let mut labels = Vec::new();
+            for entry in &self.input.registry.vendors().actions {
+                if entry.device_type != kind.id {
+                    continue;
+                }
+                let label = format!("{}.{}", entry.vendor.as_str(), entry.action.as_str());
+                if label.starts_with(typed)
+                    && !labels.contains(&label)
+                    && crate::descriptor::providers(
+                        self.input.registry.vendors(),
+                        &kind.id,
+                        &entry.vendor,
+                        &entry.action,
+                    )
+                    .is_ok()
+                {
+                    candidates.push(replace(&label, CandidateKind::Member, at, None));
+                    labels.push(label);
+                }
+            }
+        }
+        candidates
     }
 
     /// After `ROLE.VERB` and its arguments.
@@ -441,6 +461,22 @@ impl<'a> Completer<'_, 'a> {
         let Some(kind) = self.role_type(role, group) else {
             return Vec::new();
         };
+        if let Some((vendor, action)) = verb.split_once('.') {
+            let Some((vendor, action)) = Name::new(vendor).zip(Name::new(action)) else {
+                return Vec::new();
+            };
+            return match crate::descriptor::providers(
+                self.input.registry.vendors(),
+                &kind.id,
+                &vendor,
+                &action,
+            ) {
+                Ok(providers) => providers
+                    .first()
+                    .map_or_else(Vec::new, |entry| self.arguments(&entry.params, more)),
+                Err(_) => Vec::new(),
+            };
+        }
         let Some(verb) = Name::new(verb).and_then(|verb| kind.verb(&verb)) else {
             return Vec::new();
         };

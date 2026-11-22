@@ -1,0 +1,172 @@
+use hbs_bench::{
+    descriptor::WordMap,
+    template::{Template, TemplateContext, TemplatePart, ValueFormat},
+};
+use hbs_catalog::{Param, ReadingField};
+use hbs_schema::{Name, ValueType};
+
+use super::{TypedPlaceholder, check::Check};
+
+pub(super) type Fields = Vec<(Name, ValueType)>;
+
+pub(super) fn params(params: &[Param]) -> Fields {
+    params
+        .iter()
+        .map(|param| (param.name.clone(), param.value_type.clone()))
+        .collect()
+}
+
+pub(super) fn outputs(fields: &[ReadingField]) -> Fields {
+    fields
+        .iter()
+        .map(|field| (field.name.clone(), field.value_type.clone()))
+        .collect()
+}
+
+pub(super) fn names(template: &Template) -> Vec<&Name> {
+    template
+        .parts
+        .iter()
+        .filter_map(|part| match &part.value {
+            TemplatePart::Placeholder { name, .. } => Some(name),
+            TemplatePart::Literal(_) => None,
+        })
+        .collect()
+}
+
+impl Check {
+    pub(super) fn send(&mut self, template: &Template, common: &Fields, parameters: &[Param]) {
+        let mut fields = common.clone();
+        fields.extend(params(parameters));
+        self.template(template, TemplateContext::Send, &fields);
+        let names = names(template);
+        for param in parameters.iter().filter(|param| param.required) {
+            if !names.contains(&&param.name) {
+                self.bad(
+                    template.range,
+                    &format!("required argument {} is not sent", param.name.as_str()),
+                );
+            }
+        }
+    }
+
+    pub(super) fn reply(&mut self, template: &Template, fields: &Fields, map: &[WordMap]) {
+        self.template(template, TemplateContext::Reply, fields);
+        let names = names(template);
+        for (name, _) in fields {
+            if !names.contains(&name) {
+                self.bad(
+                    template.range,
+                    &format!("output {} is not captured", name.as_str()),
+                );
+            }
+        }
+        self.map(template, fields, map, false);
+    }
+
+    pub(super) fn map(
+        &mut self,
+        template: &Template,
+        fields: &Fields,
+        map: &[WordMap],
+        reverse: bool,
+    ) {
+        if map.is_empty() {
+            return;
+        }
+        let mut captures = names(template);
+        captures.sort();
+        captures.dedup();
+        let words = if captures.len() == 1 {
+            fields
+                .iter()
+                .find(|(name, _)| name == captures[0])
+                .and_then(|(_, kind)| {
+                    if let ValueType::Enum(words) = kind {
+                        Some(words)
+                    } else {
+                        None
+                    }
+                })
+        } else {
+            None
+        };
+        let Some(words) = words else {
+            self.bad(
+                template.range,
+                "map requires one declared enumeration capture",
+            );
+            return;
+        };
+        for entry in map {
+            let mapped = if reverse {
+                &entry.written
+            } else {
+                &entry.value
+            };
+            if !words.iter().any(|word| word.as_str() == mapped.value) {
+                self.bad(
+                    template.range,
+                    "map names a word outside the declared enumeration",
+                );
+            }
+        }
+    }
+
+    pub(super) fn template(
+        &mut self,
+        template: &Template,
+        context: TemplateContext,
+        fields: &Fields,
+    ) {
+        for (index, (name, _)) in fields.iter().enumerate() {
+            if fields[..index].iter().any(|(earlier, _)| earlier == name) {
+                self.bad(
+                    template.range,
+                    &format!("ambiguous source for {}", name.as_str()),
+                );
+            }
+        }
+        for part in &template.parts {
+            let TemplatePart::Placeholder { name, format } = &part.value else {
+                continue;
+            };
+            let Some((_, value_type)) = fields.iter().find(|(field, _)| field == name) else {
+                self.bad(
+                    template.range,
+                    &format!("undeclared placeholder {}", name.as_str()),
+                );
+                continue;
+            };
+            let compatible = match (format, value_type) {
+                (ValueFormat::Decimal { unit, .. }, ValueType::Quantity(dimension)) => {
+                    unit.dimension == *dimension
+                }
+                (
+                    ValueFormat::Natural,
+                    ValueType::Int | ValueType::Bool | ValueType::Text | ValueType::Enum(_),
+                )
+                | (ValueFormat::Word, ValueType::Text | ValueType::Enum(_))
+                | (
+                    ValueFormat::Hex { .. },
+                    ValueType::Int | ValueType::Bytes | ValueType::Address,
+                ) => true,
+                _ => false,
+            };
+            if !compatible {
+                self.bad(
+                    template.range,
+                    &format!("format does not accept {}", name.as_str()),
+                );
+                continue;
+            }
+            self.result.placeholders.push(TypedPlaceholder {
+                template_range: template.range,
+                local_range: part.range,
+                context,
+                name: name.clone(),
+                value_type: value_type.clone(),
+            });
+        }
+    }
+}

@@ -247,6 +247,12 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 `s3/catalog/vendor-index.lines`는 `hbs-catalog-vendor-index 1` 뒤에 type/vendor/action/pack/driver를 한 칸씩 띄운 손 기대다. S3-N9r의 불변 레지스트리 확장 API 보완과 함께 두었다. hbs_catalog의 vendor_contract 시험은 같은 스키마의 두 드라이버와 별개 동작 하나를 역순으로 주고 정렬된 제공자 셋을 이 파일과 정확히 비교한다. 기본 타입·명령·단위·팩 상태 불변, 미선택/미선언 거부, 충돌 키 승자 없음은 별도의 손 모델 시험이다.
 
+### 기술 파일 타입과 벤더 결합
+
+`s3/descriptors/vendor.driver.toml`은 S3-N9d의 작은 계약 보완을 위한 손 입력이며 `# hbs-descriptor 1` 판, UTF-8, LF다. relay@1의 안전 동작 둘과 acme.blink, 명시한 settings/target, level의 범위와 기본값을 선언한다. 파일 시험이 정확한 text·digest·선언 출처를 보존해 적재하고, 선택 레지스트리의 벤더 색인 → 계획의 힌트/인자 → 폼의 제공자 출처를 확인한다. 기존 relay8과 12쌍 말뭉치의 바이트·다이제스트는 바꾸지 않았다. 그 가운데 세 binding .diag도 실제 타입 검사와 그대로 대조한다.
+
+`hbs_plan`과 `hbs_workspace`의 F10 손 폼은 vendor_sources에 (acme.relay8, acme.relay8)을 명시한다. 일반 폼의 출처 목록은 비었다. 벤더가 선언되지 않은 기존 std 레지스트리에서 같은 줄은 계속 풀리지 않는다.
+
 ### templates
 
 이 소절은 S3-C3b 행 e가 쓴다.

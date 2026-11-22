@@ -53,6 +53,7 @@ pub(super) fn registry() -> Registry {
                     })
                     .collect(),
             }],
+            vendor: Vec::new(),
             type_pins: vec![],
             unmatched_pins: vec![],
             not_read: vec![],

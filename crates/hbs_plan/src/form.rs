@@ -21,7 +21,7 @@ pub enum FormAnswer {
     /// it has no form.
     NotACommand,
     /// A command line whose command the registry does not resolve (an unknown type, role, verb
-    /// or group, and in stage 3 every vendor action): its argument tokens as written, in line
+    /// or group, or an undeclared/conflicting vendor action): its argument tokens as written, in line
     /// order, as text. No type, unit, range or field is made (description document 18.3, rule
     /// 2).
     Unresolved {
@@ -37,11 +37,10 @@ pub enum FormAnswer {
 pub struct Form {
     pub line: LineId,
     pub command: FormCommand,
-    /// Whether the registry declares the command a vendor action (TYP-11, `벤더 고유`). The
-    /// source is the declaration of vendor actions of contract 35 (S3-C3a d); S3-N9d fills it.
-    /// Before that a vendor action line does not resolve, so no form has it true (18.3, rule
-    /// 6).
+    /// Whether the registry declares the command a vendor action (TYP-11, `벤더 고유`).
     pub vendor_specific: bool,
+    /// Every compatible provider (pack, driver); empty for ordinary commands.
+    pub vendor_sources: Vec<(TypeName, TypeName)>,
     /// One per declared parameter, in declared order.
     pub fields: Vec<FormField>,
     /// The written arguments that fill no field, in line order: a name the declaration does
@@ -223,10 +222,29 @@ pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnsw
             _ => extra.push(argument),
         }
     }
+    let vendor_sources = match &command {
+        FormCommand::Action {
+            type_id,
+            vendor: Some(vendor),
+            verb,
+            ..
+        } => input
+            .registry
+            .vendors()
+            .actions
+            .iter()
+            .filter(|entry| {
+                entry.device_type == *type_id && entry.vendor == *vendor && entry.action == *verb
+            })
+            .map(|entry| (entry.pack.clone(), entry.driver.clone()))
+            .collect(),
+        _ => Vec::new(),
+    };
     Ok(FormAnswer::Resolved(Form {
         line,
         command,
-        vendor_specific: false,
+        vendor_specific: !vendor_sources.is_empty(),
+        vendor_sources,
         fields,
         extra,
     }))
@@ -261,8 +279,26 @@ fn declaration<'a>(
     group: Option<&Node>,
 ) -> Option<(FormCommand, Vec<Param>)> {
     match &node.kind {
-        NodeKind::Action(action) if action.vendor.is_none() => {
+        NodeKind::Action(action) => {
             let kind = role_type(input, binder, file, &action.role.value, group)?;
+            if let Some(vendor) = &action.vendor {
+                let providers = crate::descriptor::providers(
+                    input.registry.vendors(),
+                    &kind.id,
+                    &vendor.value,
+                    &action.verb.value,
+                )
+                .ok()?;
+                return Some((
+                    FormCommand::Action {
+                        role: action.role.value.clone(),
+                        type_id: kind.id.clone(),
+                        verb: action.verb.value.clone(),
+                        vendor: Some(vendor.value.clone()),
+                    },
+                    providers.first()?.params.clone(),
+                ));
+            }
             let verb = kind.verb(&action.verb.value)?;
             Some((
                 FormCommand::Action {

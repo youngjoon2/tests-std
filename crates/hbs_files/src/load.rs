@@ -12,7 +12,7 @@ use hbs_catalog::{
     CommandId, DriverSummary, GroupFilePart, ManifestPart, PackPart, PackPlace, PackState,
     PartProblem, PinFit, PlaceProblem, RegistryParts, TypeFilePart,
 };
-use hbs_schema::{Decoded, Digest, TypeId, TypeName};
+use hbs_schema::{Decoded, Digest, Tree, TypeId, TypeName};
 
 use crate::codec::{TomlError, parse_toml};
 use crate::digests::pack_digest;
@@ -51,6 +51,16 @@ pub fn load_registry(
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
 ) -> RegistryParts {
+    load_registry_with_drivers(places, project, states).parts
+}
+
+/// The same single read, retaining successfully validated descriptor models for hosts.
+pub fn load_registry_with_drivers(
+    places: &PackPlaces,
+    project: Option<&Project>,
+    states: &[(TypeName, PackState)],
+) -> crate::LoadedRegistry {
+    let mut descriptors = Vec::new();
     let pinned: Vec<TypeName> = project.map_or_else(Vec::new, |project| {
         project.packs.iter().map(|pin| pin.id.clone()).collect()
     });
@@ -70,6 +80,7 @@ pub fn load_registry(
             &name_of(&pack.folder),
             project,
             states,
+            &mut descriptors,
         ));
     }
     let mut unknown: Vec<(TypeName, String)> = discovery
@@ -89,7 +100,15 @@ pub fn load_registry(
             )
         };
         let folder = folder_label(PackPlace::User, &pack.folder, places);
-        let part = pack_part(PackPlace::User, pack, &folder, &id_folder, project, states);
+        let part = pack_part(
+            PackPlace::User,
+            pack,
+            &folder,
+            &id_folder,
+            project,
+            states,
+            &mut descriptors,
+        );
         if part.manifest.is_none() {
             unknown.push((id.clone(), folder));
         }
@@ -105,6 +124,7 @@ pub fn load_registry(
             &name_of(&pack.folder),
             project,
             states,
+            &mut descriptors,
         ));
     }
     let (type_pins, unmatched_pins) = match project {
@@ -130,16 +150,18 @@ pub fn load_registry(
         }
         None => (Vec::new(), Vec::new()),
     };
-    RegistryParts {
+    let parts = RegistryParts {
         packs,
         type_pins,
+        vendor: Vec::new(),
         unmatched_pins,
         not_read: match places.user {
             Some(_) => Vec::new(),
             None => vec![PackPlace::User],
         },
         problems,
-    }
+    };
+    crate::driver_descriptors::finish(parts, descriptors)
 }
 
 /// One `PinFitUnknown` per pinned id of `unknown` (the id and a user folder of it whose version
@@ -262,6 +284,7 @@ fn pack_part(
     id: &str,
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
+    descriptors: &mut Vec<crate::driver_descriptors::Pending>,
 ) -> PackPart {
     let mut part = PackPart {
         place,
@@ -274,7 +297,8 @@ fn pack_part(
         groups: Vec::new(),
         problems: Vec::new(),
     };
-    let Some(manifest) = decoded_manifest(&found.manifest, id, &mut part.problems) else {
+    let Some((manifest, manifest_tree)) = decoded_manifest(&found.manifest, id, &mut part.problems)
+    else {
         return part;
     };
     if let Some(pin) =
@@ -328,6 +352,14 @@ fn pack_part(
             group_file(&id.value, &declared.value, file, &mut part);
         }
     }
+    crate::driver_descriptors::gather(
+        &mut part,
+        &manifest,
+        &manifest_tree,
+        &found.manifest,
+        &listed,
+        descriptors,
+    );
     part.manifest = Some(manifest_part(manifest));
     part
 }
@@ -338,7 +370,7 @@ fn decoded_manifest(
     manifest: &InputFile,
     folder: &str,
     problems: &mut Vec<PartProblem>,
-) -> Option<PackManifest> {
+) -> Option<(PackManifest, Tree)> {
     let bytes = &manifest.bytes;
     let tree = match parse_toml(bytes) {
         Ok(tree) => tree,
@@ -364,7 +396,7 @@ fn decoded_manifest(
         Decoded {
             value: Some(manifest),
             diagnostics,
-        } if diagnostics.is_empty() => Some(manifest),
+        } if diagnostics.is_empty() => Some((manifest, tree)),
         Decoded { diagnostics, .. } => {
             problems.push(PartProblem::Manifest {
                 diagnostics,
@@ -408,16 +440,21 @@ fn read_listed<'m>(
         let on_disk = written
             .split('/')
             .fold(found.folder.clone(), |at, segment| at.join(segment));
-        let limits =
-            if manifest.types.iter().any(|file| file.value == written) {
-                InputClass::TypeFile.limits()
-            } else if manifest.commands.iter().any(
-                |entry| matches!(entry, CommandEntry::Group { file, .. } if file.value == written),
-            ) {
-                InputClass::CommandFile.limits()
-            } else {
-                PACK_PAYLOAD_LIMITS
-            };
+        let limits = if manifest.types.iter().any(|file| file.value == written) {
+            InputClass::TypeFile.limits()
+        } else if manifest
+            .commands
+            .iter()
+            .any(|entry| matches!(entry, CommandEntry::Group { file, .. } if file.value == written))
+        {
+            InputClass::CommandFile.limits()
+        } else if manifest.drivers.iter().any(
+            |driver| matches!(&driver.body, DriverBody::Descriptor(file) if file.value == written),
+        ) {
+            InputClass::DriverDescriptor.limits()
+        } else {
+            PACK_PAYLOAD_LIMITS
+        };
         match read_limited_exact(&on_disk, limits) {
             Ok(file) => listed.push((written, file)),
             Err(error) if error.kind() == ErrorKind::NotFound => {

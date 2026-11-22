@@ -1094,6 +1094,12 @@ FileKind::DriverDescriptor는 S3-N5d에서 kind_of의 .driver.toml 분류에 연
 
 35절 InputClass의 마지막 세 행 DriverDescriptor/ConformanceVector/DriverTemplate은 각 파일 바이트/물리 줄 예산이다. template의 개수·자리 수는 bench의 별도 상수로, 같은 한도의 다른 읽기가 아니다. 바이트 한도는 읽기 전에 이 크레이트가, 구조의 개수 한도는 복호기가 검사한다. 모든 열다섯 행의 경계 시험이 손 표에 대고 돈다.
 
-팩 적재기는 나열된 descriptor의 정확한 바이트/digest를 읽고 parse_toml → bench::descriptor::decode_descriptor → plan::validate_descriptor를 잇는다. 같은 파일을 다른 해석기로 다시 해석하지 않는다. 타입 검사와 기술 파일의 요약을 채우는 구현은 S3-N9d와 같은 물결이다. 설정/target/신원/열기 효과를 파일 둘에서 합쳐 우선시키지 않고 중복 선언을 key-conflict로 보고한다. 파일 오류나 타입 오류는 그 파일의 범위/발췌와 함께 레지스트리에 남는다.
+팩 적재기는 나열된 descriptor의 정확한 바이트/digest를 읽고 parse_toml → bench::descriptor::decode_descriptor → plan::validate_descriptor를 잇는다(S3-N9d 구현). 같은 팩에서 여러 driver가 한 파일을 가리켜도 한 번 읽고 한 번 TOML 해석한 값을 공유한다. catalog의 선택·단위·타입 검사가 먼저며 선택된 팩의 기술 파일을 그 단위 표와 구현 타입 전부에 댄다. descriptor에는 InputClass::DriverDescriptor 한도를 적용한다. 설정/target/신원/열기 효과를 파일 둘에서 합쳐 우선시키지 않고 중복 선언을 key-conflict로 보고한다. 빈 표를 명시한 것도 선언이며 manifest의 키 범위와 descriptor의 키 범위(그 키가 없으면 파일 전체)를 각각 보존한다. 파일 오류나 타입 오류는 그 파일의 범위/발췌와 함께 레지스트리에 남는다.
+
+S3-N9d 작은 계약 보완(판정 24.5): `load_registry_with_drivers(&PackPlaces, Option<&Project>, &[(TypeName, PackState)]) -> LoadedRegistry`를 추가했다. LoadedRegistry는 `parts: RegistryParts`, `drivers: Vec<LoadedDescriptor>`다. 기존 load_registry는 이 한 구현의 parts를 돌려준다. RegistryParts.vendor는 성공한 선택 팩의 선언이며 Registry::build가 같은 bind_vendor를 통과시켜 보관한다. 같은 바이트의 팩이 두 자리에 있으면 제공자를 중복 등록하지 않는다.
+
+LoadedDescriptor는 `pack`, `driver: DriverDecl`, `file: Arc<TypeFilePart>`(파일 이름·digest·원본 text·Tree를 같은 파일의 제공자들이 공유), `descriptor`, `validation: DescriptorValidation`을 가진다. `schema(&self) -> DriverSchema`는 매니페스트의 허용 transports와 기술 파일의 settings/target을 빌려준다. 신원과 열기 효과는 descriptor의 명시한 값 그대로다. 기존 catalog::DriverSummary 네 멤버의 모양은 바꾸지 않는다. 이 목록에는 선택되고 검사를 통과한 드라이버만 있으며 실패한 드라이버는 parts의 manifest 요약에서도 제외한다. 호출자는 해당 드라이버를 찾지 못하면 스키마를 얻지 못한 것으로 처리한다. 빈 스키마를 대신 세우지 않는다. 선택되지 않은 팩은 실행 제공자가 아니고 그 이유는 기존 registry 문제에 남는다.
+
+손 vendor.driver.toml은 이 표면의 기준이다. 시험은 기존 relay8과 세 binding .diag, 네 manifest 중복 키의 양쪽 파일 위치, 복호 실패의 드라이버 제외, 실제 settings/target의 Written/Filled/Refused/UnknownKey, 적재한 벤더의 계획·폼 출처를 확인한다. 이 결과는 장비 연결이나 무장 허가가 아니다.
 
 벡터/제품 템플릿 적재는 N6c/N6의 계약을 따른다. N5d는 파일 발견/실장비 연결을 더하지 않는다. tests/descriptors는 손 말뭉치의 판·쌍·정확 바이트 해시, TOML 오류와 구조 복호 진단을 대조한다. 실제 TOML 파서로 읽은 기존 relay8도 독립 bench 손 모델과 통째로 같아야 한다. 추가 손 파일 complete.driver.toml과 경계 입력은 모든 구조 선언, 프레이밍 제약, 정확한 시간, 선언 개수 한도와 독립 오류를 검사한다.

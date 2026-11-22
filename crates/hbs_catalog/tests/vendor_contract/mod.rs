@@ -54,6 +54,18 @@ mod selected {
     fn registry() -> Registry {
         Registry::build(parts(), UnitTable::product())
     }
+    #[test]
+    fn building_loader_parts_admits_the_index_or_keeps_its_admission_error() {
+        let mut parts = parts();
+        parts.vendor = vec![declaration("acme.one", "io1", "calibrate", 3)];
+        let registry = Registry::build(parts.clone(), UnitTable::product());
+        assert_eq!(registry.vendors().actions, parts.vendor);
+        parts.vendor[0].pack = type_name("absent.pack");
+        let refused = Registry::build(parts, UnitTable::product());
+        assert!(refused.vendors().actions.is_empty());
+        assert!(refused.problems().iter().any(|problem| matches!(problem, RegistryProblem::Vendor(VendorError::UndeclaredPack(pack)) if pack == &type_name("absent.pack"))));
+        assert_eq!(refused.types(), registry.types());
+    }
     fn declaration(pack: &str, driver: &str, action: &str, maximum: i128) -> VendorDeclaration {
         VendorDeclaration {
             pack: type_name(pack),

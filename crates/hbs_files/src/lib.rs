@@ -25,6 +25,7 @@ mod codec;
 mod decode_chain;
 mod digests;
 mod discover;
+mod driver_descriptors;
 mod excerpt;
 mod image;
 mod import;
@@ -55,6 +56,7 @@ pub use discover::{
     Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,
     discover_packs,
 };
+pub use driver_descriptors::{LoadedDescriptor, LoadedRegistry};
 pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt, excerpt_at};
 pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
 pub use import::{ImportRead, import_source, read_import};
@@ -66,7 +68,7 @@ pub use limits::{
     INPUT_LIMITS, InputClass, InputLimitExceeded, InputLimits, PACK_PAYLOAD_LIMITS,
     TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
 };
-pub use load::load_registry;
+pub use load::{load_registry, load_registry_with_drivers};
 pub use patch::{
     PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
 };

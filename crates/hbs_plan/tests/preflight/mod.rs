@@ -373,6 +373,7 @@ fn bench_registry() -> Registry {
                     ],
                 ),
             ],
+            vendor: Vec::new(),
             type_pins: Vec::new(),
             unmatched_pins: Vec::new(),
             not_read: Vec::new(),

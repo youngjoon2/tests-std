@@ -614,6 +614,7 @@ fn nothing_given_reads_nothing_and_says_the_user_place_was_not_read() {
         load_registry(&places(None, None), None, &[]),
         RegistryParts {
             packs: Vec::new(),
+            vendor: Vec::new(),
             type_pins: Vec::new(),
             unmatched_pins: Vec::new(),
             not_read: vec![PackPlace::User],

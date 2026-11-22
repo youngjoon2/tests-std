@@ -297,6 +297,7 @@ pub(crate) fn registry_problem<'a>(
     folder_of: &dyn Fn(PackPlace, &str) -> PathBuf,
 ) -> ProblemLines<'a> {
     let line = match problem {
+        RegistryProblem::Vendor(error) => format!("hbs: 벤더 선언 색인: 쓸 수 없음({error:?})"),
         // A library caller that gives no user place (`Install::beside`); `hbs.exe` always gives
         // it or stops (`hbs_cli.md` 8.5). Contract change S3-CS: stage 2's reason "이 단계에서"
         // is no longer true.
