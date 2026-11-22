@@ -374,6 +374,40 @@ fn the_strip_shows_its_items_in_order() {
     );
 }
 
+/// The note of a verified product pack (`Product`, contract change S3-CS) is the strip item
+/// `StripKind::VerifiedPack` with its word, every other state with a word `StripKind::Pack`, so
+/// the strip draws the verified pack as no warning (S3-C decisions 20, review C2). Catches the
+/// verified pack given the warning's kind, or another state given the verified one's.
+#[test]
+fn the_verified_product_pack_has_its_own_strip_kind() {
+    let example = example();
+    let note = &example.pack_note.pack_notes[0];
+    let counts_only = strip_items(Some(&example.done), CURRENT, &[]);
+    for (state, kind) in [
+        (PackState::Product, StripKind::VerifiedPack),
+        (PackState::ProductUnverified, StripKind::Pack),
+        (PackState::NotEnabled, StripKind::Pack),
+        (PackState::Changed, StripKind::Pack),
+        (PackState::Development, StripKind::Pack),
+    ] {
+        let mut analysis = (*example.pack_note).clone();
+        analysis.pack_notes = Arc::from([PackNote {
+            pack: note.pack.clone(),
+            state,
+        }]);
+        let mut expected = counts_only.clone();
+        expected.push(StripItem {
+            kind,
+            text: format!("std: {}", pack_state_word(state).unwrap_or("")).into(),
+        });
+        assert_eq!(
+            strip_items(Some(&analysis), CURRENT, &[]),
+            expected,
+            "{state:?}"
+        );
+    }
+}
+
 /// Catches outline rows out of order, with another label, depth or line, or an untitled
 /// entry shown with an empty label.
 #[test]

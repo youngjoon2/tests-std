@@ -59,7 +59,7 @@ fn discovery_finds_the_std_pack_and_the_example_s_project_pack() {
         user: None,
         project: Some(example_project().join(".hbstudio").join("packs")),
     };
-    let found = discover_packs(&places);
+    let found = discover_packs(&places, &[]);
     assert_eq!(found.problems, []);
     let folders = |packs: &[FoundPack]| -> Vec<PathBuf> {
         packs.iter().map(|pack| pack.folder.clone()).collect()

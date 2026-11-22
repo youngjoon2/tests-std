@@ -759,6 +759,110 @@ fn in_the_user_place_the_pin_chooses_the_version() {
     assert_eq!(type_ids(&built), []);
 }
 
+/// Step 2 with a pin whose fit is not known (contract change S3-CS, fix round, review C4): the
+/// loader says that the user place holds a version of the pinned id whose manifest did not
+/// read (`PlaceProblem::PinFitUnknown`). The pin then selects no part of the id, the user
+/// version it fits and a project part with the same bytes alike; the place problem is shown
+/// once among the place's, the id has no other pin problem, the entries stay, unselected, and no
+/// type is decoded. A pin of an id with only such a folder is that one problem, not also
+/// `PackPinUnsatisfied`. Slips: the version that could be read chosen silently (the folder that
+/// could not be read left out of the candidates), the id's other place chosen, the unknown pin
+/// said unsatisfied or ambiguous.
+#[test]
+fn a_pin_whose_fit_is_not_known_selects_no_part_of_its_id() {
+    let files = [("types/fan.type.toml", FAN)];
+    let fits = PackPart {
+        folder: "acme\\1.0.0".to_owned(),
+        manifest: Some(manifest("acme", "1.0.0", "MIT")),
+        pin: PinFit::Fits,
+        ..with_types(part(PackPlace::User, "acme", Some(fake('a'))), &files)
+    };
+    let broken = PackPart {
+        folder: "acme\\2.0.0".to_owned(),
+        manifest: None,
+        problems: vec![PartProblem::Missing {
+            file: "pack.toml".to_owned(),
+        }],
+        ..part(PackPlace::User, "acme", None)
+    };
+    let project = PackPart {
+        pin: PinFit::Fits,
+        ..with_types(part(PackPlace::Project, "acme", Some(fake('a'))), &files)
+    };
+    let unknown = |id: &str, folder: &str| PlaceProblem::PinFitUnknown {
+        place: PackPlace::User,
+        id: type_name(id),
+        folders: vec![folder.to_owned()],
+    };
+    let built = Registry::build(
+        RegistryParts {
+            problems: vec![unknown("acme", "acme\\2.0.0")],
+            ..parts(vec![fits, broken, project])
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [
+            RegistryProblem::Place(unknown("acme", "acme\\2.0.0")),
+            RegistryProblem::Pack {
+                place: PackPlace::User,
+                folder: "acme\\2.0.0".to_owned(),
+                problem: PartProblem::Missing {
+                    file: "pack.toml".to_owned(),
+                },
+            },
+        ]
+    );
+    let entries: Vec<(Vec<PackPlace>, bool)> = built
+        .packs()
+        .iter()
+        .map(|pack| (pack.places.clone(), pack.selected))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (vec![PackPlace::User], false),
+            (vec![PackPlace::Project], false)
+        ]
+    );
+    assert_eq!(type_ids(&built), []);
+
+    let built = Registry::build(
+        RegistryParts {
+            unmatched_pins: vec![(type_name("zeta"), "=1.0.0".to_owned())],
+            problems: vec![unknown("zeta", "zeta")],
+            ..parts(Vec::new())
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::Place(unknown("zeta", "zeta"))]
+    );
+    assert_eq!(built.packs(), []);
+
+    // Two user versions the pin fits, and one whose fit is not known: not ambiguous either.
+    let user = |version: &str, digest: char| PackPart {
+        folder: format!("acme\\{version}"),
+        manifest: Some(manifest("acme", version, "MIT")),
+        pin: PinFit::Fits,
+        ..part(PackPlace::User, "acme", Some(fake(digest)))
+    };
+    let built = Registry::build(
+        RegistryParts {
+            problems: vec![unknown("acme", "acme\\3.0.0")],
+            ..parts(vec![user("1.0.0", 'a'), user("2.0.0", 'b')])
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::Place(unknown("acme", "acme\\3.0.0"))]
+    );
+    assert!(built.packs().iter().all(|pack| !pack.selected));
+}
+
 /// Step 5: a declaration of the form that `with_units` refuses is one `Unit` problem, and the
 /// type that writes its symbol does not decode (`unit-unknown`); a declaration not of the form
 /// is a finding of the decoder only, and is not given to `with_units`.

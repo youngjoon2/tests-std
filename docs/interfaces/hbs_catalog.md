@@ -1083,10 +1083,13 @@ pub struct GroupFilePart { pub id: CommandId, pub file: String, pub digest: Dige
 pub enum PartProblem { Manifest { diagnostics: Vec<Diagnostic>, text: String },
     NotToml { file: String, range: Option<ByteRange>, detail: String, text: String },
     NotText { file: String, valid_up_to: usize, bytes: Vec<u8> }, Missing { file: String }, Unreadable { file: String, detail: String },
+    Linked { file: String },                                                        // S3-CS 수정 회차, 23.14절
     Findings { file: String, diagnostics: Vec<Diagnostic>, text: String } }
 pub enum PlaceProblem { Unreadable { place: PackPlace, path: String, detail: String }, ManifestMissing { place: PackPlace, folder: String },
     TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 },   // 적재기의 골격 답 갈래는 S2-N8이 없앴다
-    Linked { place: PackPlace, folder: String }, NotPinned { place: PackPlace, folder: String } }   // 뒤의 둘: S3-CS CS-b, 23.14절
+    Linked { place: PackPlace, folder: String }, NotPinned { place: PackPlace, folder: String },   // 둘: S3-CS CS-b, 23.14절
+    NotPinnedTooMany { place: PackPlace, limit: usize },
+    PinFitUnknown { place: PackPlace, id: TypeName, folders: Vec<String> } }          // 둘: S3-CS 수정 회차, 23.14절
 // 명령
 pub struct CommandId { pub name: TypeName, pub major: Option<u32> }                 // + Ord, Hash
 impl CommandId { pub fn as_text(&self) -> String; }
@@ -1183,7 +1186,7 @@ impl Registry {
 | `Changed` | `changed` | 다른 다이제스트로 허용됨(허용 뒤 바뀜) | 부르는 쪽이 줄 때만 |
 | `Development` | `development` | 사람이 "개발 중"으로 둔 프로젝트 팩 | 부르는 쪽이 줄 때만 |
 
-- 상태는 적재기가 정한다: `states`가 그 id에 준 상태, 없으면 제품 자리는 기대 표의 답(`Product`나 `ProductUnverified`, `hbs_files.md` 33절), 사용자 자리와 프로젝트 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_files.md` 29.1절). 레지스트리는 상태를 싣기만 하고 해석하지 않는다.
+- 상태는 적재기가 정한다: 제품 자리는 기대 표의 답(`Product`나 `ProductUnverified`, `hbs_files.md` 33절)이고 `states`가 무엇을 말하든 그렇다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절: 허용 기록이 확인을 대신하지 않는다, fail-closed). 사용자 자리와 프로젝트 자리는 `states`가 그 id에 준 상태, 없으면 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_files.md` 29.1절). 레지스트리는 상태를 싣기만 하고 해석하지 않는다.
 - 2단계에 코드 없는 팩은 상태와 상관없이 선언을 낸다(OD-4 (b), ADR 0028 A). 상태는 기록 머리와 그 선언을 보이는 화면에 함께 보인다.
 - 화면 낱말: `NotEnabled`는 `ux.md` 3절의 `허용 안 됨`, `Changed`는 `허용 뒤 바뀜`, `Development`는 `개발 중`, `ProductUnverified`는 `제품 자리(미검증)`이다(꾸러미 S2-C 결정 23절의 12. 계약 27 행 b가 `ux.md` 3절과 10절에 적었다). `Product`는 `제품 자리(확인됨)`이다(주도 세션이 `ux.md` 3절에 더했다, N 계획 OD-84 (a). 원문 뷰의 진단 띠와 `pack list`에 보이고 완성 항목에는 붙지 않는다).
 
@@ -1192,7 +1195,7 @@ impl Registry {
 `build(parts, product_units)`는 실패하지 않는다. 문제는 내용이다. 단계마다:
 
 1. **조각.** `manifest`가 `None`인 조각은 id가 없다. 아무것도 내지 않고 `packs()`에 없다. 그 `problems`가 레지스트리 문제가 된다(`Pack { place, folder, problem }`).
-2. **같은 id.** 매니페스트가 있는 조각을 모두 id로 묶는다. 코드가 있는 조각과 다이제스트가 없는 조각도 묶는다: 3에서 빠질 쪽이 있어도 같은 id의 다른 쪽이 말없이 이기지 않는다(설계 4장). 사용자 자리의 조각(3단계, 23.14절)은 고정이 판을 고른다: 고정이 맞는(`Fits`) 사용자 조각 하나만 다른 자리의 조각과 함께 아래 규칙에 들고, 맞지 않는 사용자 조각은 `selected: false`인 항목이며 충돌에 들지 않는다. 고정이 맞는 사용자 조각이 둘 이상이면 `PackPinAmbiguous { id, versions }`이고 그 id의 어느 조각도 고르지 않는다(모두 `selected: false`인 항목). 고정이 맞는 조각이 없고 맞지 않는 사용자 조각만 있으면 `PackPinUnsatisfied { id, wanted }` 하나다. 두 자리의 같은 id는 두 `digest`가 모두 있고 같으면 팩 하나(`places`는 둘, 항목의 나머지는 `PackPlace` 차례로 앞 자리의 것)다. 아니면(다르거나, 한쪽이라도 `None`) `PackConflict { id, places }`이고 어느 쪽도 고르지 않는다. 충돌한 조각 가운데 3에서 빠지지 않는 것은 `selected: false`로 `packs()`에 든다.
+2. **같은 id.** 매니페스트가 있는 조각을 모두 id로 묶는다. 코드가 있는 조각과 다이제스트가 없는 조각도 묶는다: 3에서 빠질 쪽이 있어도 같은 id의 다른 쪽이 말없이 이기지 않는다(설계 4장). 사용자 자리의 조각(3단계, 23.14절)은 고정이 판을 고른다: 고정이 맞는(`Fits`) 사용자 조각 하나만 다른 자리의 조각과 함께 아래 규칙에 들고, 맞지 않는 사용자 조각은 `selected: false`인 항목이며 충돌에 들지 않는다. 고정이 맞는 사용자 조각이 둘 이상이면 `PackPinAmbiguous { id, versions }`이고 그 id의 어느 조각도 고르지 않는다(모두 `selected: false`인 항목). 적재기의 `problems`에 그 id의 `PlaceProblem::PinFitUnknown { place, id, folders }`가 있으면(사용자 자리에 판을 읽지 못한 그 id의 폴더가 있다, 계약 변경 S3-CS 수정 회차) 고정이 맞는지 모르므로 그 id의 어느 자리의 어느 조각도 고르지 않는다(모두 `selected: false`인 항목). 그 id에는 `PackPinAmbiguous`도 `PackPinUnsatisfied`(`unmatched_pins`의 것도)도 없다: 그 장소 문제(차례 1의 `Place`)가 한 번 말한다. 판을 읽지 못한 폴더를 후보에서 말없이 빼지 않는다(FB-8). 고정이 맞는 조각이 없고 맞지 않는 사용자 조각만 있으면 `PackPinUnsatisfied { id, wanted }` 하나다. 두 자리의 같은 id는 두 `digest`가 모두 있고 같으면 팩 하나(`places`는 둘, 항목의 나머지는 `PackPlace` 차례로 앞 자리의 것)다. 아니면(다르거나, 한쪽이라도 `None`) `PackConflict { id, places }`이고 어느 쪽도 고르지 않는다. 충돌한 조각 가운데 3에서 빠지지 않는 것은 `selected: false`로 `packs()`에 든다.
 3. **내지 않는 조각.** 다음 조각은 아무것도 내지 않고 `packs()`에 없다.
    - 코드: `manifest.has_code`인 조각. 조각마다 `PackHasCode { id, place }`다(OD-4 (b)).
    - 다이제스트 없음: `digest`가 `None`인 조각(나열된 파일 가운데 읽지 못한 것이 있다). 그 바이트를 이름 붙일 다이제스트가 없어서 `PackEntry`도, 내용 다이제스트의 줄(23.8절)도 지을 수 없다. 다이제스트를 지어내지 않는다. 따로 된 문제는 없다: 적재기는 `None`과 함께 읽지 못한 파일의 `Missing`이나 `Unreadable`을 그 조각의 `problems`에 준다(`hbs_files.md` 29.1절의 3).
@@ -1207,7 +1210,7 @@ impl Registry {
 
 1. `PlaceNotRead`(9), 그다음 `Place`(`RegistryParts::problems`의 차례).
 2. id가 없는 조각(1)마다 그 조각의 `problems`. 적재기가 준 조각의 차례다(자리, 그 안에서 폴더 이름의 바이트).
-3. id마다, id의 바이트 차례로. 조각이 없는 `unmatched_pins`의 id도 이 차례에 든다. 한 id 안에서는 `PackConflict`(2), 조각마다(자리 차례) `PackHasCode`(3), `PackPinUnsatisfied`(4), 그다음 조각마다(자리 차례) 그 조각의 `problems`.
+3. id마다, id의 바이트 차례로. 조각이 없는 `unmatched_pins`의 id도 이 차례에 든다. 한 id 안에서는 `PackConflict`(2), 조각마다(자리 차례) `PackHasCode`(3), `PackPinAmbiguous`(2)나 `PackPinUnsatisfied`(4), 그다음 조각마다(자리 차례) 그 조각의 `problems`.
 4. 단위(5): `Unit`, `hbs_schema.md` 4.6절의 차례.
 5. 복호(6): 고른 팩의 id 차례, 그 안에서 매니페스트의 차례로 파일마다 `Findings`나 `TwinNoneOutsideProduct`나 `ReleaseUnfit`들. 그다음 `DuplicateType`.
 6. 명령(7): 고른 팩의 id 차례, 그 안에서 매니페스트의 차례로 그룹마다 `Findings`와 `GroupNotDefinedOnce`. 그다음 `DuplicateCommand`, `GroupRecursion`, `CallTooDeep`.
@@ -1405,18 +1408,19 @@ S2-N6이 닫았다. 시험의 자리: 두 손 조각 fixture의 `build`는 `test
 
 3단계에 사용자 자리 `%LOCALAPPDATA%\hbstudio\packs\<id>\<version>\`가 레지스트리에 든다(ADR 0032 H, N 계획 OD-12 (a), 설계 4장 "위치"). 자리를 찾고 읽는 것은 적재기다(`hbs_files.md` 19절, 29.1절). 이 절은 조각과 문제와 `build`의 몫이다.
 
-- **조각.** 사용자 자리의 조각은 프로젝트가 `[pack]`으로 고정한 id의 팩뿐이다. `folder`는 그 자리 안의 두 폴더 `<id>\<version>`이다. 판은 매니페스트의 `version`이고 판 폴더의 이름에서 읽지 않는다(AGENTS 2의 1). `pin`은 그 고정이 매니페스트의 판에 맞는지다(`Fits`, `Unfit`).
-- **고정하지 않은 사용자 팩.** 조각이 아니고 `PlaceProblem::NotPinned { place: User, folder: "<id>\<version>" }` 하나다. 레지스트리에도 그 내용 다이제스트에도 들지 않는다: 레지스트리는 이 PC에 놓인 고정하지 않은 사용자 팩에 기대지 않는다. 그 팩의 매니페스트는 복호하지 않고 나열된 파일도 읽지 않는다.
+- **조각.** 사용자 자리의 조각은 프로젝트가 `[pack]`으로 고정한 id의 팩뿐이다: 적재기는 그 id의 폴더를 id로 찾는다(`hbs_files.md` 19절, 수정 회차). `folder`는 그 자리 안의 두 폴더 `<id>\<version>`이다. 판은 매니페스트의 `version`이고 판 폴더의 이름에서 읽지 않는다(AGENTS 2의 1). `pin`은 그 고정이 매니페스트의 판에 맞는지다(`Fits`, `Unfit`).
+- **고정하지 않은 사용자 팩.** 조각이 아니고 판 폴더마다 `PlaceProblem::NotPinned { place: User, folder: "<id>\<version>" }` 하나다(고정하지 않은 자리의 링크는 `Linked`, 읽지 못한 항목은 `Unreadable`). 레지스트리에도 그 내용 다이제스트에도 들지 않는다: 레지스트리는 이 PC에 놓인 고정하지 않은 사용자 팩에 기대지 않는다. 그 폴더는 들여다보지 않는다: 매니페스트도 나열된 파일도 읽지 않는다. 그런 항목이 적재기의 한도보다 많으면 하나씩 들지 않고 `PlaceProblem::NotPinnedTooMany { place: User, limit }` 하나다(수정 회차, 검토 F3·F4). 고정한 팩은 그것에 상관없이 그대로다.
 - **판 고르기**(23.4절 2). 고정이 맞는 판 하나를 고르고, 둘 이상이 맞으면(`^0` 같은 요구) 고르지 않는다: `PackPinAmbiguous { id, versions }`(조각의 차례로 판). 첫 일치도, 가장 높은 판도 고르지 않는다(FB-8). 같은 id가 사용자 자리와 다른 자리에 같은 바이트로 있으면 팩 하나이고 `places`가 둘이다. 다른 바이트면 `PackConflict`이고 어느 쪽도 고르지 않는다.
-- **링크.** 자리 안의 링크(junction, 심볼릭 링크)는 따라가지 않고 `PlaceProblem::Linked { place, folder }` 하나다(꾸러미 S2-C 결정 55절의 2). `folder`는 그 자리 안의 이름이다(사용자 자리에서는 `<id>`이거나 `<id>\<version>`).
+- **판을 알 수 없는 고정**(수정 회차, 검토 C4, 꾸러미 S3-C 결정 20절, fail-closed). 적재기는 고정한 id마다 사용자 자리에서 판을 읽지 못한 폴더가 있으면 `PlaceProblem::PinFitUnknown { place: User, id, folders }`(그 폴더의 자리 안 이름, 이름 차례) 하나를 `RegistryParts::problems`에 준다(발견의 문제 다음, id 차례). 판을 읽지 못한 폴더는: 매니페스트를 읽지 못하거나 복호하지 못한 판(조각의 `manifest`가 `None`), 매니페스트가 없거나 링크이거나 너무 큰 판 폴더, 링크이거나 읽지 못한 항목, 링크이거나 나열하지 못한 id 폴더(`<id>`), 그리고 자리 자체가 링크이거나 한도를 넘었을 때의 모든 고정한 id(`hbs_files.md` 19절, 29.1절의 5). 그 고정은 그 폴더에 맞는지 모르는 값이다. 그래서 `build`는 그 id의 어느 조각도 고르지 않고 그 id의 다른 고정 문제를 내지 않는다(23.4절 2): 그 장소 문제가 줄 하나로 말한다. 깨진 판을 후보에서 말없이 빼면, 고치기 전에는 어느 판이 쓰일지 사용자가 보지 못한 채 정해진다(예: 고정 `^0`, `demo\0.1.0`은 정상이고 `demo\0.2.0`의 매니페스트가 TOML이 아니면 0.1.0을 고르지 않는다. 고치면 답은 `PackPinAmbiguous`다).
+- **링크.** 자리 안의 링크(junction, 심볼릭 링크)는 따라가지 않고 `PlaceProblem::Linked { place, folder }` 하나다(꾸러미 S2-C 결정 55절의 2). `folder`는 그 자리 안의 이름이다(`<id>`, `<id>\pack.toml`, 사용자 자리에서는 `<id>\<version>`과 `<id>\<version>\pack.toml`도. 자리의 폴더 자체가 링크이면 빈 글). 팩 폴더 안에서 나열된 파일의 경로에 놓인 링크는 그 팩의 `PartProblem::Linked { file }`이고 그 파일은 읽지 않는다(그 팩은 다이제스트가 없다, 23.4절 3). 수정 회차(검토 F2)가 자리의 폴더 자체, `pack.toml`, 나열된 파일의 경로를 더했다.
 - **안 읽은 자리.** 적재기가 사용자 자리를 받지 않으면(`PackPlaces::user`가 `None`) `not_read`가 `[User]`이고 `PlaceNotRead { User }` 하나다. S3-GW2 전의 앱이 그렇다(꾸러미 S3-C 결정 6절의 3). 명령줄(`hbs.exe`)은 언제나 그 자리를 받는다(`hbs_cli.md` 4절): 그 자리를 알 수 없으면 아무것도 읽기 전에 종료 2로 멈춘다(8.5절). 그래서 1·2단계 기준(사용자 팩이 없는 PC의 답)에는 이 문제와 기록 머리의 `not_read` 항목이 없다.
-- **차례.** `NotPinned`는 `Place`의 하나이고 적재기가 준 차례(발견의 문제 다음, 사용자 자리의 폴더 차례)다. `PackPinAmbiguous`는 그 id의 자리에서 `PackPinUnsatisfied`의 자리에 든다(23.4절의 차례 3).
+- **차례.** `NotPinned`, `NotPinnedTooMany`, `PinFitUnknown`은 `Place`의 하나이고 적재기가 준 차례(발견의 차례: 사용자 자리의 고정한 쪽의 문제 다음, 경로 차례. `PinFitUnknown`은 발견의 문제 다음, id 차례)다. `PackPinAmbiguous`는 그 id의 자리에서 `PackPinUnsatisfied`의 자리에 든다(23.4절의 차례 3).
 
-**표면의 바뀜(W-3, 이름으로).** `PlaceProblem`에 `Linked`, `NotPinned`(`#[non_exhaustive]`가 아니다. 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 `hbs_cli`의 `src/load_text.rs` 하나이고 같은 꾸러미가 맞췄다), `RegistryProblem`에 `PackPinAmbiguous`(`#[non_exhaustive]`). 명령줄의 글은 `hbs_cli.md` 20.9절이다. 앱의 글은 G 행 b1, b2의 것이다(지금은 `hbs_workspace`가 이 문제를 받지 않는다: 앱은 사용자 자리를 읽지 않는다).
+**표면의 바뀜(W-3, 이름으로).** `PlaceProblem`에 `Linked`, `NotPinned`(`#[non_exhaustive]`가 아니다. 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 `hbs_cli`의 `src/load_text.rs` 하나이고 같은 꾸러미가 맞췄다), `RegistryProblem`에 `PackPinAmbiguous`(`#[non_exhaustive]`). 수정 회차: `PlaceProblem::{NotPinnedTooMany, PinFitUnknown}`, `PartProblem::Linked`(`#[non_exhaustive]`가 아닌 열거. 빠짐없이 `match`하는 곳은 `hbs_cli`의 `src/load_text.rs`와 `hbs_files`의 시험 `tests/registry_load`이고 같은 회차가 맞췄다). `RegistryParts`와 `PackPart`의 필드는 바꾸지 않았다: 범위 밖의 `hbs_plan` 시험(`tests/preflight`)이 두 리터럴을 짓는다. 그래서 판을 알 수 없는 고정은 새 필드가 아니라 장소 문제로 `build`에 닿는다. 명령줄의 글은 `hbs_cli.md` 20.9절이다. 앱의 글은 G 행 b1, b2의 것이다(지금은 `hbs_workspace`가 이 문제를 받지 않는다: 앱은 사용자 자리를 읽지 않는다).
 
-**시험.** `tests/build`의 `in_the_user_place_the_pin_chooses_the_version`(고른 판, 고르지 않은 판의 항목, 다른 자리의 같은 바이트, 둘이 맞는 고정). 적재기와 함께 보는 사례는 `hbs_files`의 `tests/user_place`다.
+**시험.** `tests/build`의 `in_the_user_place_the_pin_chooses_the_version`(고른 판, 고르지 않은 판의 항목, 다른 자리의 같은 바이트, 둘이 맞는 고정), `a_pin_whose_fit_is_not_known_selects_no_part_of_its_id`(수정 회차: `PinFitUnknown`이 이름 지은 id는 맞는 사용자 판도 다른 자리의 같은 바이트도 고르지 않고 그 장소 문제 하나만 보인다, 판을 알 수 없는 폴더만 있는 고정은 `PackPinUnsatisfied`가 아니고 두 판이 맞아도 `PackPinAmbiguous`가 아니다). 적재기와 함께 보는 사례는 `hbs_files`의 `tests/user_place`와 `tests/discovery`다.
 
-**보장.** 고르기는 고정과 바이트로만 한다: 판의 높낮이, 폴더 이름, 자리의 차례로 고르지 않는다. 고정하지 않은 사용자 팩은 레지스트리의 어떤 값(팩, 타입, 명령, 내용 다이제스트)에도 들지 않고 문제로만 보인다.
+**보장.** 고르기는 고정과 바이트로만 한다: 판의 높낮이, 폴더 이름, 자리의 차례로 고르지 않는다. 고정하지 않은 사용자 팩은 레지스트리의 어떤 값(팩, 타입, 명령, 내용 다이제스트)에도 들지 않고 문제로만 보인다. 몇 개가 있든 그렇다. 판을 읽지 못한 고정한 폴더가 있는 id는 아무것도 고르지 않는다.
 
 **호출자가 가정하면 안 되는 것.** 사용자 자리의 팩이 허용되었다(상태는 부르는 쪽이 `states`로 준다. 지금은 `NotEnabled`다). `PlaceNotRead { User }`가 없으면 사용자 팩이 있다. 판 폴더의 이름이 그 판이다.
 

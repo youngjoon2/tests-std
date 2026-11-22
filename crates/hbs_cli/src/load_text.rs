@@ -430,13 +430,29 @@ fn place_problem(problem: &PlaceProblem) -> String {
             "hbs: 팩 자리 {}: {folder}: pack.toml이 {limit}바이트보다 크다",
             place.as_str()
         ),
+        // The words name no kind of link (it is not followed, so what it names is not read):
+        // a link to a file is no folder (review F7). The place's own folder has no name in it.
+        PlaceProblem::Linked { place, folder } if folder.is_empty() => format!(
+            "hbs: 팩 자리 {}: 쓸 수 없음(링크는 따라가지 않음)",
+            place.as_str()
+        ),
         PlaceProblem::Linked { place, folder } => format!(
-            "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(링크한 폴더는 따라가지 않음)",
+            "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(링크는 따라가지 않음)",
             place.as_str()
         ),
         PlaceProblem::NotPinned { place, folder } => format!(
             "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(프로젝트가 고정하지 않은 팩)",
             place.as_str()
+        ),
+        PlaceProblem::NotPinnedTooMany { place, limit } => format!(
+            "hbs: 팩 자리 {}: 프로젝트가 고정하지 않은 항목이 {limit}개보다 많다. 하나씩 적지 않았다",
+            place.as_str()
+        ),
+        PlaceProblem::PinFitUnknown { place, id, folders } => format!(
+            "hbs: 팩 자리 {}: {}: 판을 읽지 못해 고정 {}에 맞는지 모른다. 어느 판도 쓰지 않는다",
+            place.as_str(),
+            folders.join(", "),
+            id.as_str()
         ),
     }
 }
@@ -494,6 +510,10 @@ fn pack_problem<'a>(folder: &Path, problem: &'a PartProblem) -> ProblemLines<'a>
         ),
         PartProblem::Unreadable { file, detail } => format!(
             "hbs: {}: 파일을 읽지 못했다: {detail}",
+            pack_file(folder, file).display()
+        ),
+        PartProblem::Linked { file } => format!(
+            "hbs: {}: 쓸 수 없음(링크는 따라가지 않음)",
             pack_file(folder, file).display()
         ),
     };
@@ -1040,21 +1060,44 @@ mod tests {
             })),
             "hbs: 팩 자리 project: acme.x: pack.toml이 1048576바이트보다 크다"
         );
-        // Contract change S3-CS: a link in a place, a user pack the project does not pin, a
-        // pin two user versions fit.
+        // Contract change S3-CS: a link in a place (an entry, a file in a pack folder, the
+        // place's own folder: the words name no kind of link, review F7), a user pack the
+        // project does not pin (its folder `<id>\<version>` with the backslash, review F5), more
+        // of them than the bound, a pin two user versions fit, a pin whose fit is not known.
         assert_eq!(
             line_of(RegistryProblem::Place(PlaceProblem::Linked {
                 place: PackPlace::User,
                 folder: "demo".to_owned(),
             })),
-            "hbs: 팩 자리 user: demo: 쓸 수 없음(링크한 폴더는 따라가지 않음)"
+            "hbs: 팩 자리 user: demo: 쓸 수 없음(링크는 따라가지 않음)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::Linked {
+                place: PackPlace::Project,
+                folder: r"acme\pack.toml".to_owned(),
+            })),
+            r"hbs: 팩 자리 project: acme\pack.toml: 쓸 수 없음(링크는 따라가지 않음)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::Linked {
+                place: PackPlace::User,
+                folder: String::new(),
+            })),
+            "hbs: 팩 자리 user: 쓸 수 없음(링크는 따라가지 않음)"
         );
         assert_eq!(
             line_of(RegistryProblem::Place(PlaceProblem::NotPinned {
                 place: PackPlace::User,
-                folder: "demo\0.2.0".to_owned(),
+                folder: r"demo\0.2.0".to_owned(),
             })),
-            "hbs: 팩 자리 user: demo\0.2.0: 쓸 수 없음(프로젝트가 고정하지 않은 팩)"
+            r"hbs: 팩 자리 user: demo\0.2.0: 쓸 수 없음(프로젝트가 고정하지 않은 팩)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::NotPinnedTooMany {
+                place: PackPlace::User,
+                limit: 256,
+            })),
+            "hbs: 팩 자리 user: 프로젝트가 고정하지 않은 항목이 256개보다 많다. 하나씩 적지 않았다"
         );
         assert_eq!(
             line_of(RegistryProblem::PackPinAmbiguous {
@@ -1062,6 +1105,14 @@ mod tests {
                 versions: vec!["0.1.0".to_owned(), "0.2.0".to_owned()],
             }),
             "hbs: 팩 demo: 고정에 맞는 사용자 자리의 판이 둘 이상이다(0.1.0, 0.2.0). 어느 쪽도 쓰지 않는다"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::PinFitUnknown {
+                place: PackPlace::User,
+                id: type_name("demo"),
+                folders: vec![r"demo\0.2.0".to_owned(), r"demo\0.3.0".to_owned()],
+            })),
+            r"hbs: 팩 자리 user: demo\0.2.0, demo\0.3.0: 판을 읽지 못해 고정 demo에 맞는지 모른다. 어느 판도 쓰지 않는다"
         );
     }
 
@@ -1141,6 +1192,12 @@ mod tests {
                 detail: "access denied".to_owned(),
             })),
             format!(r"hbs: {PACK}\types\x.type.toml: 파일을 읽지 못했다: access denied")
+        );
+        assert_eq!(
+            line_of(pack(PartProblem::Linked {
+                file: "types/x.type.toml".to_owned(),
+            })),
+            format!(r"hbs: {PACK}\types\x.type.toml: 쓸 수 없음(링크는 따라가지 않음)")
         );
         assert_eq!(
             pack_file(Path::new(PACK), "a/b c/d.hbt").as_os_str(),

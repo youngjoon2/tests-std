@@ -347,3 +347,143 @@ fn a_user_pack_s_id_is_held_against_its_id_folder() {
     assert!(good.manifest.is_some() && good.problems.is_empty());
     remove(&root);
 }
+
+/// The registry and its content digest are the same whether the user place holds no pack the
+/// project does not pin or more of them than the bound (review F3, ADR 0032 H): the pinned pack
+/// is chosen either way; past the bound the unpinned ones are one problem, not one each, and are
+/// not read. Slips: the bound counting unpinned folders (the pinned pack dropped, `TooMany`),
+/// a line per unpinned folder past the bound (review F4).
+#[test]
+fn many_unpinned_user_packs_change_neither_the_registry_nor_its_digest() {
+    let (root, folder) = scratch("files-user-many");
+    let user = folder.join("사용자 자리");
+    pack_at(&user.join("beta").join("1.0.0"), "beta", "1.0.0", "MIT");
+    let pins = project(&[("beta", "=1.0.0")]);
+    let build = || {
+        Registry::build(
+            load_registry(&places(Some(&user), None), Some(&pins), &[]),
+            UnitTable::product(),
+        )
+    };
+    let alone = build();
+    assert_eq!(alone.problems(), []);
+    let chosen = [(
+        "beta".to_owned(),
+        "1.0.0".to_owned(),
+        vec![PackPlace::User],
+        true,
+    )];
+    assert_eq!(entries(&alone), chosen);
+    for index in 0..hbs_files::PLACE_PACKS_MAX {
+        let id = format!("u{index:03}");
+        pack_at(&user.join(&id).join("1.0.0"), &id, "1.0.0", "MIT");
+    }
+    let crowded = build();
+    assert_eq!(entries(&crowded), chosen);
+    assert_eq!(content(&crowded), content(&alone));
+    assert_eq!(
+        crowded.problems(),
+        [RegistryProblem::Place(PlaceProblem::NotPinnedTooMany {
+            place: PackPlace::User,
+            limit: hbs_files::PLACE_PACKS_MAX,
+        })]
+    );
+    remove(&root);
+}
+
+/// A pinned id with a version folder whose version cannot be read (review C4, S3-C decisions
+/// 20, fail-closed): with the pin `^0`, `demo\0.1.0` and a `demo\0.2.0` whose manifest is not
+/// TOML, the pin does not choose 0.1.0: whether 0.2.0 fits is not known. The parts say so with
+/// one `PinFitUnknown` naming the folder; the registry selects no part of the id, in no place (a
+/// project copy of 0.1.0 neither), and shows that line first, then the folder's own problem,
+/// and no other pin problem. A version folder without `pack.toml` is the same. With the
+/// manifest mended the answer is the one that was hidden: two versions fit. Slips: the folder
+/// that could not be read left out of the candidates silently (0.1.0 chosen), the other place's
+/// copy chosen, the unknown fit said also as ambiguous or unsatisfied.
+#[test]
+fn a_pinned_version_that_cannot_be_read_leaves_the_pin_choosing_nothing() {
+    let (root, folder) = scratch("files-user-unknown");
+    let user = folder.join("사용자 자리");
+    let project_place = folder.join("프로젝트 자리");
+    pack_at(&user.join("demo").join("0.1.0"), "demo", "0.1.0", "MIT");
+    pack_at(&project_place.join("demo"), "demo", "0.1.0", "MIT");
+    write(
+        &user.join("demo").join("0.2.0").join("pack.toml"),
+        "id = \n",
+    );
+    let pins = project(&[("demo", "^0")]);
+    let load = || load_registry(&places(Some(&user), Some(&project_place)), Some(&pins), &[]);
+    let unknown = PlaceProblem::PinFitUnknown {
+        place: PackPlace::User,
+        id: type_name("demo"),
+        folders: vec!["demo\\0.2.0".to_owned()],
+    };
+    let parts = load();
+    assert_eq!(parts.problems, std::slice::from_ref(&unknown));
+    let registry = Registry::build(parts, UnitTable::product());
+    assert!(registry.packs().iter().all(|pack| !pack.selected));
+    assert_eq!(registry.packs().len(), 2);
+    let [first, second] = registry.problems() else {
+        panic!("two problems: {:?}", registry.problems());
+    };
+    assert_eq!(first, &RegistryProblem::Place(unknown.clone()));
+    assert!(
+        matches!(
+            second,
+            RegistryProblem::Pack { place: PackPlace::User, folder, problem: PartProblem::NotToml { .. } }
+                if folder == "demo\\0.2.0"
+        ),
+        "{second:?}"
+    );
+
+    remove_file(&user.join("demo").join("0.2.0").join("pack.toml"));
+    let parts = load();
+    assert_eq!(
+        parts.problems,
+        [
+            PlaceProblem::ManifestMissing {
+                place: PackPlace::User,
+                folder: "demo\\0.2.0".to_owned(),
+            },
+            unknown,
+        ]
+    );
+    let registry = Registry::build(parts, UnitTable::product());
+    assert!(registry.packs().iter().all(|pack| !pack.selected));
+
+    pack_at(&user.join("demo").join("0.2.0"), "demo", "0.2.0", "MIT");
+    let registry = Registry::build(load(), UnitTable::product());
+    assert_eq!(
+        registry.problems(),
+        [RegistryProblem::PackPinAmbiguous {
+            id: type_name("demo"),
+            versions: vec!["0.1.0".to_owned(), "0.2.0".to_owned()],
+        }]
+    );
+    remove(&root);
+}
+
+/// The trust record's states reach a pinned user pack by its id (`Enabled` here), never the
+/// default of the place. Slip: the states applied to the product place only, or to no place.
+#[test]
+fn the_states_name_a_pinned_user_pack() {
+    let (root, folder) = scratch("files-user-states");
+    let user = folder.join("사용자 자리");
+    pack_at(&user.join("demo").join("0.1.0"), "demo", "0.1.0", "MIT");
+    let pins = project(&[("demo", "=0.1.0")]);
+    let parts = load_registry(
+        &places(Some(&user), None),
+        Some(&pins),
+        &[(type_name("demo"), PackState::Enabled)],
+    );
+    let states: Vec<PackState> = parts.packs.iter().map(|part| part.state).collect();
+    assert_eq!(states, [PackState::Enabled]);
+    remove(&root);
+}
+
+/// Removes the file at `path`.
+fn remove_file(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        panic!("removing {} failed: {error}", path.display());
+    }
+}

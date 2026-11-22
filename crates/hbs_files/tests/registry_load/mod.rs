@@ -277,7 +277,9 @@ pub fn excerpts_of(problem: &PartProblem) -> Vec<Option<Excerpt>> {
         PartProblem::NotText {
             valid_up_to, bytes, ..
         } => vec![excerpt(bytes, at(*valid_up_to))],
-        PartProblem::Missing { .. } | PartProblem::Unreadable { .. } => Vec::new(),
+        PartProblem::Missing { .. }
+        | PartProblem::Unreadable { .. }
+        | PartProblem::Linked { .. } => Vec::new(),
     }
 }
 

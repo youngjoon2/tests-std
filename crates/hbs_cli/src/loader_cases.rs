@@ -944,13 +944,17 @@ fn group_pack(case: &Case, id: &str, groups: &[(&str, &str, &str)]) {
     case.pack(PRODUCT, id, &files, &tables);
 }
 
-/// Every registry problem row of 20.9 that a load can meet, one case each, in scratch folders
-/// with Hangul and spaces: the line follows the user place's line, which is always first. Not
-/// made here, because no pack place gives them: `DimensionTaken` (`Registry::build` gives
-/// `with_units` one entry per selected pack, and two selected packs never share an id,
-/// `hbs_schema.md` 4.6 item 3) and a problem this build does not know (`RegistryProblem` is
-/// `#[non_exhaustive]`); their words are held by `load_text`'s tests. Slips: a row's words, the
-/// path of a pack file, a problem dropped or stopping the load, the user place's line missing.
+/// The registry problem rows of 20.9 of stage 2 that a load of the product and the project
+/// place can meet, one case each, in scratch folders with Hangul and spaces: each case's lines
+/// are the problem lines of its load, the given user place (absent) adding none. Not made here:
+/// `DimensionTaken`, because no pack place gives it (`Registry::build` gives `with_units` one
+/// entry per selected pack, and two selected packs never share an id, `hbs_schema.md` 4.6 item
+/// 3), a problem this build does not know (`RegistryProblem` is `#[non_exhaustive]`), and the
+/// rows contract change S3-CS added: `ReleaseUnfit`, `Linked` (a link is not made by these
+/// tests), `NotPinnedTooMany`, `PinFitUnknown`, `PackPinAmbiguous` and the file's `Linked`.
+/// Their words are held by `load_text`'s tests; `NotPinned` is also shown by a load in
+/// `the_user_place_gives_the_packs_the_project_pins`. Slips: a row's words, the path of a pack
+/// file, a problem dropped or stopping the load.
 #[test]
 fn each_registry_problem_row_shows_its_line() {
     let project_packs = |case: &Case| case.shown(PROJECT_PACKS);

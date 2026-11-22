@@ -173,6 +173,45 @@ fn a_copy_of_the_std_pack_is_product_until_a_listed_byte_the_version_or_the_id_d
     remove(&root);
 }
 
+/// The check is the product place's only answer (contract change S3-CS, fix round, review F1,
+/// S3-C decisions 20, fail-closed): a copy of std with one listed byte changed is
+/// `ProductUnverified` even when the states (a trust record) name `std` as `Product` or as
+/// `Enabled`, and the unchanged copy is `Product` even when they name it `NotEnabled`. Slips: a
+/// state of the trust record standing in for the check (a changed std armed as verified or as
+/// admitted, hbs_plan's preflight takes both), the check run only when the states are silent.
+#[test]
+fn no_state_given_stands_in_for_the_check_of_a_product_pack() {
+    let (root, folder) = scratch("files-product-states");
+    let place = folder.join("제품 자리");
+    copy_std(&place, "std");
+    let state_with = |states: &[(hbs_schema::TypeName, PackState)]| {
+        let parts = load_registry(&product_only(&place), None, states);
+        assert_eq!(parts.packs.len(), 1, "{parts:?}");
+        parts.packs[0].state
+    };
+    assert_eq!(
+        state_with(&[(type_name("std"), PackState::NotEnabled)]),
+        PackState::Product
+    );
+    let raw = place.join("std").join("types").join("raw.type.toml");
+    let mut bytes = read(&raw);
+    bytes.push(b'\n');
+    write(&raw, &bytes);
+    for named in [
+        PackState::Product,
+        PackState::Enabled,
+        PackState::Changed,
+        PackState::Development,
+    ] {
+        assert_eq!(
+            state_with(&[(type_name("std"), named)]),
+            PackState::ProductUnverified,
+            "{named:?}"
+        );
+    }
+    remove(&root);
+}
+
 /// Empties `place`: the scratch place of the next copy.
 fn remove_tree(place: &Path) {
     if let Err(error) = fs::remove_dir_all(place) {

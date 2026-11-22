@@ -172,8 +172,10 @@ pub(crate) fn decorations_of(
 /// The icon and tone of one strip item [출발점] (`hbs_view_source.md` 9.4 item 4): a count in
 /// the icon of its severity's mark style (`hbs_ui.md` 28.4) and that style's tone, a count of
 /// 0 in the muted tone (a 0 is no success); `찾는 중` and `낡음` as the kit's `Refresh`; a layer
-/// that did not run `Info`; a pack's state `Warning`, as a menu item's note; the files read
-/// from their saved bytes `File`, as the status item `저장 안 됨`.
+/// that did not run `Info`; a pack's state that needs admission or is not verified `Warning`,
+/// as a menu item's note; the verified product pack (`제품 자리(확인됨)`) `Info`, no warning
+/// and no success (S3-C decisions 20, review C2: a checked pack is not a passed test); the
+/// files read from their saved bytes `File`, as the status item `저장 안 됨`.
 pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (Icon, StatusTone) {
     match item.kind {
         StripKind::Pending => (Icon::Refresh, StatusTone::Info),
@@ -188,6 +190,7 @@ pub(crate) fn badge(item: &StripItem, analysis: Option<&DocumentAnalysis>) -> (I
         StripKind::Unavailable(_) => (Icon::Info, StatusTone::Info),
         StripKind::Stale(_) => (Icon::Refresh, StatusTone::Hint),
         StripKind::Pack => (Icon::Warning, StatusTone::Warning),
+        StripKind::VerifiedPack => (Icon::Info, StatusTone::Info),
         StripKind::UnsavedInputs => (Icon::File, StatusTone::Info),
     }
 }
@@ -258,4 +261,35 @@ pub(crate) fn test_line(analysis: &DocumentAnalysis, key: &TestKey) -> Option<Li
         .iter()
         .find(|entry| entry.test.as_ref() == Some(key))
         .map(|entry| entry.line)
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_ui::StatusTone;
+    use hbs_ui::icons::Icon;
+
+    use super::badge;
+    use crate::strip::{StripItem, StripKind};
+
+    /// The verified product pack (`제품 자리(확인됨)`) is drawn with `Info` and `Info`, a pack
+    /// state that needs admission or is not verified with `Warning` and `Warning` [출발점]
+    /// (`hbs_view_source.md` 9.4 item 2). Mutations caught (review C2): the verified pack drawn
+    /// as a warning (one shape for every pack state), or as a success (a checked pack shown as
+    /// a passed test), the unverified pack no longer a warning.
+    #[test]
+    fn the_verified_product_pack_is_no_warning_and_the_others_are() {
+        let item = |kind, text: &str| StripItem {
+            kind,
+            text: text.to_owned().into(),
+        };
+        let (icon, tone) = badge(
+            &item(StripKind::VerifiedPack, "std: 제품 자리(확인됨)"),
+            None,
+        );
+        assert_eq!(icon, Icon::Info);
+        assert!(matches!(tone, StatusTone::Info), "{tone:?}");
+        let (icon, tone) = badge(&item(StripKind::Pack, "std: 제품 자리(미검증)"), None);
+        assert_eq!(icon, Icon::Warning);
+        assert!(matches!(tone, StatusTone::Warning), "{tone:?}");
+    }
 }

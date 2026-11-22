@@ -929,8 +929,9 @@ fn destructive_safe_verb() -> EngineError {
 /// whether or not a test the selection left out uses another role, so nothing of the plan is
 /// run and no identity is read. Mutations caught: the type let through because no line of the
 /// plan is `destructive` (the release then called), the refusal only for a selected test.
+/// (Named for what it holds since the fix round of S3-CS, review F8.)
 #[test]
-fn a_destructive_release_reads_the_identity_first() {
+fn a_type_with_a_destructive_safe_verb_is_refused_by_engine_new() {
     let case = power(POWER);
     assert_eq!(
         super::answer(case.plan(), case.registry.clone(), case.dut.clone()),
@@ -953,9 +954,10 @@ fn a_destructive_release_reads_the_identity_first() {
 /// decisions 14 R1) the type is refused before anything is opened: `roles_to_open` gives the
 /// same refusal as `Engine::new`, so the host opens no role, reads no identity and calls no safe
 /// verb. Mutations caught: `roles_to_open` answering roles to open for a type `Engine::new`
-/// refuses (the host would open the device and then stop as an internal fault).
+/// refuses (the host would open the device and then stop as an internal fault). (Named for
+/// what it holds since the fix round of S3-CS, review F8.)
 #[test]
-fn an_identity_mismatch_before_a_release_stops_the_run() {
+fn roles_to_open_refuses_a_destructive_safe_verb_before_opening_a_role() {
     let case = power(POWER);
     assert_eq!(
         roles_to_open(&case.plan(), &case.registry, &case.dut),

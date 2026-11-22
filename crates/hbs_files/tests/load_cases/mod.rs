@@ -414,9 +414,12 @@ fn pin(id: &str, wanted: &str) -> PackPin {
     }
 }
 
-/// The states name a pack by its id; the default of each place is never `Enabled`. A pin is
-/// held against the manifest's version: it fits or is unfit with the requirement as written;
-/// a pin of no pack and the `[type]` pins are kept in file order.
+/// The states name a pack of the user or the project place by its id; the default of each place
+/// is never `Enabled`. A pack of the product place has the check's answer whatever the states
+/// name (contract change S3-CS, fix round, review F1: here `acme.x` is in no product pack table,
+/// so `ProductUnverified` even when the states say `Changed`). A pin is held against the
+/// manifest's version: it fits or is unfit with the requirement as written; a pin of no pack and
+/// the `[type]` pins are kept in file order.
 #[test]
 fn the_states_and_the_pins_are_the_given_ones() {
     let (root, folder) = scratch("files-load-pins");
@@ -438,7 +441,7 @@ fn the_states_and_the_pins_are_the_given_ones() {
     ];
     let parts = load_registry(&places(Some(&product), Some(&project)), None, &given);
     let states: Vec<PackState> = parts.packs.iter().map(|part| part.state).collect();
-    assert_eq!(states, [PackState::Changed, PackState::Changed]);
+    assert_eq!(states, [PackState::ProductUnverified, PackState::Changed]);
 
     for (wanted, fit) in [
         ("=1.2.3", PinFit::Fits),

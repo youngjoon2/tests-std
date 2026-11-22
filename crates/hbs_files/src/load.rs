@@ -3,6 +3,7 @@
 //! `hbs_bench` to the plain parts of `hbs_catalog` (plan OD-48 (b)). Selection, the unit table
 //! and decoding are `hbs_catalog::Registry::build`.
 
+use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path};
 
@@ -24,80 +25,83 @@ const MANIFEST_FILE: &str = "pack.toml";
 
 /// The parts of a registry from the given places (`hbs_files.md` 29.1). `project` is the
 /// decoded project file of the project the places belong to, `None` without one. `states`
-/// names the state of a pack by its id (the trust record of this PC from stage 3 on): a pack it
-/// does not name is, in the product place, what the check of the product packs gives
-/// ([`product_state`](crate::product_state): `Product` or `ProductUnverified`), and
-/// `NotEnabled` in the user and the project place, never `Enabled`. The user place is read when
-/// it is given; when it is not, the parts say so (`not_read`). It never fails: problems are
-/// values of the parts.
+/// names the state of a pack of the user or the project place by its id (the trust record of
+/// this PC from stage 3 on); a pack it does not name there is `NotEnabled`, never `Enabled`.
+/// A pack of the product place has the answer of the check of the product packs
+/// ([`product_state`](crate::product_state): `Product` or `ProductUnverified`) whatever
+/// `states` says: no trust record stands in for that check (contract change S3-CS, fix round,
+/// fail-closed). The user place is read when it is given; when it is not, the parts say so
+/// (`not_read`). It never fails: problems are values of the parts.
 ///
 /// One part per pack folder discovery found, product place first, then the user place, then
 /// the project place, each place in the byte order of its folder names. Of the user place only
-/// the packs whose id folder the project pins with `[pack]` are parts (S3-C plan OD-12 (a),
-/// ADR 0032 H); each other one is the problem `NotPinned`, after the problems of discovery, and
-/// nothing of it is read beyond the manifest discovery read. A manifest is parsed and decoded
-/// with its (id) folder name as the expected id; a pack whose manifest has a finding has no
-/// manifest and nothing else is read for it. The files a decoded manifest lists are read once
-/// each (`pack.toml` is the manifest discovery read); its type and group command files are
-/// those bytes.
+/// the version folders of the ids the project pins with `[pack]` are found (S3-C plan OD-12
+/// (a), ADR 0032 H); each other entry is a problem of discovery (`NotPinned`) and nothing of it
+/// is read. A manifest is parsed and decoded with its (id) folder name as the expected id; a
+/// pack whose manifest has a finding has no manifest and nothing else is read for it. The
+/// files a decoded manifest lists are read once each (`pack.toml` is the manifest discovery
+/// read); a listed file on whose path below the pack folder a link lies is not read
+/// (`PartProblem::Linked`). Its type and group command files are those bytes. Each pinned id
+/// with a user folder whose version could not be read is one `PlaceProblem::PinFitUnknown`,
+/// after the problems of discovery, in the order of the id (contract change S3-CS, fix round,
+/// review C4).
 pub fn load_registry(
     places: &PackPlaces,
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
 ) -> RegistryParts {
-    let discovery = discover_packs(places);
-    let user_root = places.user.as_deref();
+    let pinned: Vec<TypeName> = project.map_or_else(Vec::new, |project| {
+        project.packs.iter().map(|pin| pin.id.clone()).collect()
+    });
+    let discovery = discover_packs(places, &pinned);
     let mut problems: Vec<PlaceProblem> = discovery
         .problems
         .iter()
-        .map(|problem| place_problem(problem, user_root))
+        .map(|problem| place_problem(problem, places))
         .collect();
-    let pinned = |id: &str| {
-        project.is_some_and(|project| project.packs.iter().any(|pin| pin.id.as_str() == id))
-    };
     let mut packs: Vec<PackPart> = Vec::new();
     for pack in &discovery.product {
-        let folder = name_of(&pack.folder);
+        let folder = folder_label(PackPlace::Product, &pack.folder, places);
         packs.push(pack_part(
             PackPlace::Product,
             pack,
             &folder,
-            &folder,
+            &name_of(&pack.folder),
             project,
             states,
         ));
     }
-    let mut not_pinned = Vec::new();
+    let mut unknown: Vec<(TypeName, String)> = discovery
+        .user_unknown
+        .iter()
+        .map(|(id, path)| (id.clone(), folder_label(PackPlace::User, path, places)))
+        .collect();
     for pack in &discovery.user {
-        let id = pack
+        let id_folder = pack
             .folder
             .parent()
             .map_or_else(|| name_of(&pack.folder), name_of);
-        let folder = folder_label(PackPlace::User, &pack.folder, user_root);
-        if pinned(&id) {
-            packs.push(pack_part(
-                PackPlace::User,
-                pack,
-                &folder,
-                &id,
-                project,
-                states,
-            ));
-        } else {
-            not_pinned.push(PlaceProblem::NotPinned {
-                place: PackPlace::User,
-                folder,
-            });
+        let Some(id) = pinned.iter().find(|pin| pin.as_str() == id_folder) else {
+            unreachable!(
+                "hbs_files::load_registry: discovery gave the user pack {} of no pinned id",
+                pack.folder.display()
+            )
+        };
+        let folder = folder_label(PackPlace::User, &pack.folder, places);
+        let part = pack_part(PackPlace::User, pack, &folder, &id_folder, project, states);
+        if part.manifest.is_none() {
+            unknown.push((id.clone(), folder));
         }
+        packs.push(part);
     }
-    problems.extend(not_pinned);
+    problems.extend(fit_unknown(unknown));
     for pack in &discovery.project {
-        let folder = name_of(&pack.folder);
+        let folder = folder_label(PackPlace::Project, &pack.folder, places);
         packs.push(pack_part(
             PackPlace::Project,
             pack,
             &folder,
-            &folder,
+            &name_of(&pack.folder),
             project,
             states,
         ));
@@ -137,10 +141,34 @@ pub fn load_registry(
     }
 }
 
+/// One `PinFitUnknown` per pinned id of `unknown` (the id and a user folder of it whose version
+/// could not be read), in the order of the id, its folders in the order of their names.
+fn fit_unknown(mut unknown: Vec<(TypeName, String)>) -> Vec<PlaceProblem> {
+    unknown.sort();
+    unknown.dedup();
+    let mut problems: Vec<PlaceProblem> = Vec::new();
+    for (id, folder) in unknown {
+        if let Some(PlaceProblem::PinFitUnknown {
+            id: last, folders, ..
+        }) = problems.last_mut()
+            && *last == id
+        {
+            folders.push(folder);
+            continue;
+        }
+        problems.push(PlaceProblem::PinFitUnknown {
+            place: PackPlace::User,
+            id,
+            folders: vec![folder],
+        });
+    }
+    problems
+}
+
 /// A discovery problem as a problem of the registry's place, in the place it was met in. A path
-/// is its text, the parts that are not Unicode U+FFFD. A folder is its name in the place: in
-/// the user place (`user_root`) its path below the place, `<id>` or `<id>\<version>`.
-fn place_problem(problem: &DiscoveryProblem, user_root: Option<&Path>) -> PlaceProblem {
+/// is its text, the parts that are not Unicode U+FFFD. A folder or a link is its name in the
+/// place ([`folder_label`]).
+fn place_problem(problem: &DiscoveryProblem, places: &PackPlaces) -> PlaceProblem {
     match problem {
         DiscoveryProblem::Unreadable {
             place,
@@ -153,7 +181,7 @@ fn place_problem(problem: &DiscoveryProblem, user_root: Option<&Path>) -> PlaceP
         },
         DiscoveryProblem::ManifestMissing { place, folder } => PlaceProblem::ManifestMissing {
             place: *place,
-            folder: folder_label(*place, folder, user_root),
+            folder: folder_label(*place, folder, places),
         },
         DiscoveryProblem::TooMany { place, limit } => PlaceProblem::TooMany {
             place: *place,
@@ -162,27 +190,37 @@ fn place_problem(problem: &DiscoveryProblem, user_root: Option<&Path>) -> PlaceP
         DiscoveryProblem::TooLarge { place, path, limit } => PlaceProblem::TooLarge {
             place: *place,
             folder: match path.parent() {
-                Some(folder) => folder_label(*place, folder, user_root),
+                Some(folder) => folder_label(*place, folder, places),
                 None => name_of(path),
             },
             limit: *limit,
         },
         DiscoveryProblem::Linked { place, path } => PlaceProblem::Linked {
             place: *place,
-            folder: folder_label(*place, path, user_root),
+            folder: folder_label(*place, path, places),
+        },
+        DiscoveryProblem::NotPinned { place, path } => PlaceProblem::NotPinned {
+            place: *place,
+            folder: folder_label(*place, path, places),
+        },
+        DiscoveryProblem::NotPinnedTooMany { place, limit } => PlaceProblem::NotPinnedTooMany {
+            place: *place,
+            limit: *limit,
         },
     }
 }
 
-/// The name of a folder in its place: the last component of `path`; in the user place its
-/// components below `user_root` joined by `\` (`<id>\<version>`, or `<id>` for an entry of the
-/// place itself). A path not below the root (never one discovery gives) is its last component.
-fn folder_label(place: PackPlace, path: &Path, user_root: Option<&Path>) -> String {
-    let below = match (place, user_root) {
-        (PackPlace::User, Some(root)) => path.strip_prefix(root).ok(),
-        _ => None,
+/// The name of `path` in its place: its components below the place's folder, joined by `\`
+/// (`<id>`, `<id>\pack.toml`, in the user place `<id>\<version>`); the empty text for the
+/// place's own folder. A path not below the place's folder (never one discovery gives) is its
+/// last component.
+fn folder_label(place: PackPlace, path: &Path, places: &PackPlaces) -> String {
+    let root = match place {
+        PackPlace::Product => places.product.as_deref(),
+        PackPlace::User => places.user.as_deref(),
+        PackPlace::Project => places.project.as_deref(),
     };
-    match below {
+    match root.and_then(|root| path.strip_prefix(root).ok()) {
         Some(below) => {
             let names: Vec<String> = below
                 .components()
@@ -191,11 +229,7 @@ fn folder_label(place: PackPlace, path: &Path, user_root: Option<&Path>) -> Stri
                     _ => None,
                 })
                 .collect();
-            if names.is_empty() {
-                name_of(path)
-            } else {
-                names.join("\\")
-            }
+            names.join("\\")
         }
         None => name_of(path),
     }
@@ -261,14 +295,18 @@ fn pack_part(
             .collect();
         part.digest = Some(pack_digest(&lines));
     }
-    part.state = match states.iter().find(|(named, _)| *named == manifest.id) {
-        Some((_, state)) => *state,
-        None if place == PackPlace::Product => {
+    // The product place has the check's answer and nothing else: the states (a trust record)
+    // never stand in for it (contract change S3-CS, fix round, `hbs_files.md` 33).
+    part.state = match place {
+        PackPlace::Product => {
             let version = manifest.version;
             let version = format!("{}.{}.{}", version.major, version.minor, version.patch);
             product_state(&manifest.id, &version, part.digest.as_ref())
         }
-        None => place_state(place),
+        PackPlace::User | PackPlace::Project => states
+            .iter()
+            .find(|(named, _)| *named == manifest.id)
+            .map_or(place_state(place), |(_, state)| *state),
     };
     let bytes_of = |path: &str| {
         listed
@@ -355,6 +393,17 @@ fn read_listed<'m>(
             listed.push((written, found.manifest.clone()));
             continue;
         }
+        let is_link = |path: &Path| {
+            fs::symlink_metadata(path)
+                .ok()
+                .map(|meta| meta.file_type().is_symlink())
+        };
+        if passes_link(&found.folder, written, &is_link) {
+            problems.push(PartProblem::Linked {
+                file: written.to_owned(),
+            });
+            continue;
+        }
         let on_disk = written
             .split('/')
             .fold(found.folder.clone(), |at, segment| at.join(segment));
@@ -372,6 +421,24 @@ fn read_listed<'m>(
         }
     }
     listed
+}
+
+/// Whether a link lies on the path of the listed file `written` (segments joined by `/`) below
+/// the pack folder `folder`: each segment's path is asked in turn, from the first folder to the
+/// file itself. `is_link` answers for one path without following it; `None` when it cannot say
+/// (not there, not readable), and then no later segment is asked: the read that follows reports
+/// why (`Missing`, `Unreadable`).
+fn passes_link(folder: &Path, written: &str, is_link: &dyn Fn(&Path) -> Option<bool>) -> bool {
+    let mut at = folder.to_path_buf();
+    for segment in written.split('/') {
+        at.push(segment);
+        match is_link(&at) {
+            Some(true) => return true,
+            Some(false) => {}
+            None => return false,
+        }
+    }
+    false
 }
 
 /// One `[[type]]` file: parsed into its part, or the problem that says why not.
@@ -478,5 +545,146 @@ fn spelling(requirement: &VersionReq) -> String {
             minor: Some(minor),
             patch: Some(patch),
         } => format!("^{major}.{minor}.{patch}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use hbs_catalog::{PackPlace, PlaceProblem};
+
+    use super::{folder_label, passes_link, place_problem};
+    use crate::discover::{DiscoveryProblem, PackPlaces};
+
+    fn root(name: &str) -> PathBuf {
+        PathBuf::from("드라이브").join(name)
+    }
+
+    fn places() -> PackPlaces {
+        PackPlaces {
+            product: Some(root("제품")),
+            user: Some(root("사용자")),
+            project: Some(root("프로젝트")),
+        }
+    }
+
+    /// A link met in a place is `Linked` with its name below that place: `<id>` in the product
+    /// place, `<id>\<version>` and `<id>\<version>\pack.toml` in the user place, `<id>\pack.toml`
+    /// in the project place, the empty text for the place's own folder; a version folder the
+    /// project does not pin is `NotPinned` with `<id>\<version>`. Mutations caught (review: the
+    /// `Linked` branch and its user-place label passed by no test): a link moved to another
+    /// place, its label cut to the last component, the place's own folder named by its last
+    /// component (`packs`) as if it were an entry of it.
+    #[test]
+    fn a_link_and_an_unpinned_folder_are_named_below_their_place() {
+        let places = places();
+        let linked = |place: PackPlace, path: PathBuf| {
+            place_problem(&DiscoveryProblem::Linked { place, path }, &places)
+        };
+        let cases = [
+            (PackPlace::Product, root("제품").join("std"), "std"),
+            (
+                PackPlace::User,
+                root("사용자").join("demo").join("0.1.0"),
+                "demo\\0.1.0",
+            ),
+            (
+                PackPlace::User,
+                root("사용자").join("demo").join("0.1.0").join("pack.toml"),
+                "demo\\0.1.0\\pack.toml",
+            ),
+            (
+                PackPlace::Project,
+                root("프로젝트").join("acme").join("pack.toml"),
+                "acme\\pack.toml",
+            ),
+            (PackPlace::User, root("사용자"), ""),
+        ];
+        for (place, path, folder) in cases {
+            assert_eq!(
+                linked(place, path.clone()),
+                PlaceProblem::Linked {
+                    place,
+                    folder: folder.to_owned()
+                },
+                "{}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            place_problem(
+                &DiscoveryProblem::NotPinned {
+                    place: PackPlace::User,
+                    path: root("사용자").join("gamma").join("2.0.0"),
+                },
+                &places
+            ),
+            PlaceProblem::NotPinned {
+                place: PackPlace::User,
+                folder: "gamma\\2.0.0".to_owned()
+            }
+        );
+        assert_eq!(
+            place_problem(
+                &DiscoveryProblem::NotPinnedTooMany {
+                    place: PackPlace::User,
+                    limit: 256,
+                },
+                &places
+            ),
+            PlaceProblem::NotPinnedTooMany {
+                place: PackPlace::User,
+                limit: 256
+            }
+        );
+        // A path of another place's folder is not named below this one.
+        assert_eq!(
+            folder_label(PackPlace::Product, &root("사용자").join("x"), &places),
+            "x"
+        );
+    }
+
+    /// Every segment of a listed path is asked, from the first folder to the file, and a link at
+    /// any of them is found; a segment that cannot be asked stops the asking (the read reports
+    /// why). Mutations caught (review F2): only the file asked (a linked folder on its path
+    /// followed), only the first folder asked, a link after an unanswerable segment reported.
+    #[test]
+    fn a_link_anywhere_on_a_listed_path_is_found() {
+        let folder = root("팩");
+        let asked = std::cell::RefCell::new(Vec::new());
+        let links = |linked: &'static [&'static str]| {
+            let folder = folder.clone();
+            let asked = &asked;
+            move |path: &Path| {
+                asked.borrow_mut().push(path.to_path_buf());
+                let below = path.strip_prefix(&folder).ok()?;
+                let text = below.to_string_lossy().replace('\\', "/");
+                if text == "gone" {
+                    return None;
+                }
+                Some(linked.contains(&text.as_str()))
+            }
+        };
+        assert!(!passes_link(&folder, "types/x.type.toml", &links(&[])));
+        assert_eq!(
+            asked.take(),
+            [
+                folder.join("types"),
+                folder.join("types").join("x.type.toml")
+            ]
+        );
+        assert!(passes_link(
+            &folder,
+            "types/x.type.toml",
+            &links(&["types"])
+        ));
+        assert!(passes_link(
+            &folder,
+            "types/x.type.toml",
+            &links(&["types/x.type.toml"])
+        ));
+        assert!(passes_link(&folder, "a/b/c.hbt", &links(&["a/b"])));
+        assert!(!passes_link(&folder, "gone/x", &links(&["gone/x"])));
     }
 }

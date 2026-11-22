@@ -1136,13 +1136,17 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 | `Place(ManifestMissing { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 없다` |
 | `Place(TooMany { place, limit })` | `hbs: 팩 자리 <자리>: 팩 폴더가 <limit>개보다 많다. 어느 것도 읽지 않았다` |
 | `Place(TooLarge { place, folder, limit })` | `hbs: 팩 자리 <자리>: <folder>: pack.toml이 <limit>바이트보다 크다` |
-| `Place(Linked { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(링크한 폴더는 따라가지 않음)`(계약 변경 S3-CS, 꾸러미 S2-C 결정 55절의 2. `<folder>`는 그 자리 안의 이름, 사용자 자리는 `<id>`나 `<id>\<판>`) |
+| `Place(Linked { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(링크는 따라가지 않음)`(계약 변경 S3-CS, 꾸러미 S2-C 결정 55절의 2. `<folder>`는 그 자리 안의 이름: `<id>`, `<id>\pack.toml`, 사용자 자리는 `<id>\<판>`과 `<id>\<판>\pack.toml`도). 글은 링크의 종류를 말하지 않는다: 파일을 가리키는 링크도 있고, 따라가지 않으므로 무엇을 가리키는지 읽지 않는다(수정 회차, 검토 F7. 처음의 글은 `링크한 폴더는 따라가지 않음`이었다) |
+| `Place(Linked { place, folder: "" })` | `hbs: 팩 자리 <자리>: 쓸 수 없음(링크는 따라가지 않음)`: 자리의 폴더 자체가 링크다(수정 회차, 검토 F2) |
 | `Place(NotPinned { place, folder })` | `hbs: 팩 자리 <자리>: <folder>: 쓸 수 없음(프로젝트가 고정하지 않은 팩)`(계약 변경 S3-CS, ADR 0032 H. `<folder>`는 `<id>\<판>`. 그 팩은 레지스트리에 없다) |
+| `Place(NotPinnedTooMany { place, limit })` | `hbs: 팩 자리 <자리>: 프로젝트가 고정하지 않은 항목이 <limit>개보다 많다. 하나씩 적지 않았다`(수정 회차, 검토 F3·F4. 고정한 팩은 그대로 쓰인다) |
+| `Place(PinFitUnknown { place, id, folders })` | `hbs: 팩 자리 <자리>: <folders>: 판을 읽지 못해 고정 <id>에 맞는지 모른다. 어느 판도 쓰지 않는다`. `<folders>`는 자리 안 이름(`<id>\<판>`이나 `<id>`)을 `, `로 이은 것(수정 회차, 검토 C4, 꾸러미 S3-C 결정 20절. 그 폴더 자체의 문제는 다른 줄이 말한다) |
 | `Pack { problem: Manifest { diagnostics, .. }, .. }`, `Pack { problem: Findings { file, diagnostics, .. }, .. }` | 진단마다 7.3절의 줄. 경로는 `<팩 폴더 경로>\<file의 /를 \로>`(`Manifest`는 `pack.toml`), 위치는 조각이 실은 그 파일의 글에서 |
 | `Pack { problem: NotToml { file, range, detail, .. }, .. }` | 8.2절의 `Syntax` 행의 꼴(같은 경로, 조각이 실은 글에서 위치와 발췌) |
 | `Pack { problem: NotText { file, valid_up_to, .. }, .. }` | 8.2절의 UTF-8 행의 꼴(같은 경로, 조각이 실은 바이트에서) |
 | `Pack { problem: Missing { file }, .. }` | `hbs: <경로>: 팩이 나열한 파일이 없다` |
 | `Pack { problem: Unreadable { file, detail }, .. }` | `hbs: <경로>: 파일을 읽지 못했다: <detail>` |
+| `Pack { problem: Linked { file }, .. }` | `hbs: <경로>: 쓸 수 없음(링크는 따라가지 않음)`: 나열된 파일이나 그 경로의 폴더가 링크다(수정 회차, 검토 F2. 그 파일은 읽지 않았다) |
 | `PackHasCode { id, place }` | `hbs: 팩 <id>(<자리>): 코드를 선언한 팩이다. 이 단계에는 쓰지 않는다` |
 | `PackConflict { id, places }` | `hbs: 팩 <id>: 자리 <places>의 바이트가 같지 않다. 어느 쪽도 쓰지 않는다` |
 | `PackPinUnsatisfied { id, wanted }` | `hbs: 팩 <id>: 고정 <wanted>에 맞는 팩이 없다` |
@@ -1414,14 +1418,14 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 
 ### 20.21 계약 변경 S3-CS가 바꾼 것 (사용자 팩 자리, 제품 팩 확인, 다시 낸 기준)
 
-근거: ADR 0032 H, N 계획 OD-12 (a), OD-36 (a), T-6 (i), 꾸러미 S3-C 결정 6절의 3과 14절. 바뀐 표면은 4절(`Install::with_user_packs`, `user_packs`), 2.1절의 2와 8.5절(사용자 팩 자리를 알 수 없을 때), 20.4절의 A3(사용자 자리를 준다), 20.8절의 `packs`, 20.9절의 글(`PlaceNotRead`, `Linked`, `NotPinned`, `PackPinAmbiguous`)이다. 구현 포함이고 골격은 없다.
+근거: ADR 0032 H, N 계획 OD-12 (a), OD-36 (a), T-6 (i), 꾸러미 S3-C 결정 6절의 3과 14절. 바뀐 표면은 4절(`Install::with_user_packs`, `user_packs`), 2.1절의 2와 8.5절(사용자 팩 자리를 알 수 없을 때), 20.4절의 A3(사용자 자리를 준다), 20.8절의 `packs`, 20.9절의 글(`PlaceNotRead`, `Linked`, `NotPinned`, `PackPinAmbiguous`. 수정 회차가 `Linked`의 글을 고치고 자리 자체의 `Linked`, `NotPinnedTooMany`, `PinFitUnknown`, 팩 파일의 `Linked`를 더했다)이다. 구현 포함이고 골격은 없다.
 
 - **std 팩의 상태.** 같은 적재기(`hbs_files::load_registry`)가 제품 팩 확인(`hbs_files.md` 33절)으로 std에 `Product`를 준다. 그래서 기록 머리의 std 항목은 `{"id":"std","version":"0.3.0","digest":"sha256:c3af…dbe3c","state":"product"}`이고, 앱(`hbs_workspace`)의 레지스트리도 같은 std에 `Product`다(같은 함수).
 - **사용자 팩 자리.** `hbs.exe`는 `hbs_files::AppFolders::user_packs`를 적재기에 준다. 그 자리의 팩 가운데 프로젝트가 `[pack]`으로 고정한 것만 레지스트리에 들고, 고정하지 않은 팩과 자리 안의 링크는 20.9절의 줄 하나씩이다. 그 자리가 없으면(사용자 팩을 놓지 않은 PC) 줄도 머리 항목도 없다: 1·2단계 기준은 그 PC의 답으로 다시 냈다(`fixtures/README.md` 2단계 절의 덧붙임 7).
 - **남는 기계 의존**(N 계획 5.3절 끝의 (2)). 실제 `hbs.exe`를 띄우는 프로세스 시험은 이 PC의 사용자 팩 자리를 읽는다: 그 자리를 고르는 선택, 환경 변수, 설정은 없다(T-5). 시험 틀 `tests/support`의 `run_hbs`가 띄우기 전에 그 자리(`hbs_files::app_places`가 주는 것, 읽기만 한다)를 보고, 항목이 하나라도 있으면 그 시험을 실패시키며 실패 글이 자리를 `%LOCALAPPDATA%\hbstudio\packs`라는 이름으로 든다. 숨기거나 거르지 않는다. 이 PC의 경로는 글에 넣지 않는다(AGENTS 4). gate를 도는 PC에는 그 자리가 없어야 한다(Step 0 3.6절).
 - **라이브러리 시험의 자리.** 적재를 라이브러리로 부르는 시험은 사용자 자리를 값으로 준다: 한글과 빈칸이 든 스크래치 폴더(`target\` 아래, 없는 폴더)다. 이 PC의 `%LOCALAPPDATA%\hbstudio\` 아래에는 쓰지 않는다. 예외 하나: `tests/streams/lost.rs`의 틀은 `Install::beside`(사용자 자리 없음)를 그대로 쓴다. 그 틀을 쓰는 `tests/streams/safe_order.rs`(이 꾸러미의 범위 밖)가 stderr의 줄 수에 사용자 자리의 줄을 넣어 세기 때문이다. 그 줄의 글만 `쓸 수 없음(읽지 않음)`으로 바뀌었다.
 
-**기대를 바꾼 시험**(지시서 수용 12의 칸마다). 다이제스트(타입 집합 다이제스트 상수 `src/link.rs`, `src/session.rs`, `tests/scenarios/peer.rs`), std의 판·다이제스트·상태(기준 기록을 읽는 시험), 사용자 자리의 줄과 항목: `src/load_text.rs`(`PlaceNotRead`의 글과 새 줄 셋), `src/loader_cases.rs`(사용자 자리의 줄을 뺐다. `the_user_place_gives_the_packs_the_project_pins`를 더했다), `tests/check`(`mod.rs`, `acceptance.rs`, `calls.rs`), `tests/load/mod.rs`, `tests/scenarios/peer.rs`, `tests/scenarios/real.rs`, `tests/streams`(`aborted.rs`, `example.rs`, `lost.rs`, `messages.rs`, `mod.rs`, `watermark.rs`), `tests/headers/mod.rs`(배치에 스크래치 사용자 자리). 그 밖의 기대는 바뀌지 않았다. 새 시험: `src/main.rs`의 `an_unknown_user_place_has_the_words_of_8_5`.
+**기대를 바꾼 시험**(지시서 수용 12의 칸마다, 그리고 "계약과 접점"의 예외). 다이제스트(타입 집합 다이제스트 상수 `src/link.rs`, `src/session.rs`, `tests/scenarios/peer.rs`), std의 판·다이제스트·상태(기준 기록을 읽는 시험), 사용자 자리의 줄과 항목: `src/load_text.rs`(`PlaceNotRead`의 글과 새 줄 셋), `src/loader_cases.rs`(사용자 자리의 줄을 뺐다. `the_user_place_gives_the_packs_the_project_pins`를 더했다), `tests/check`(`mod.rs`, `acceptance.rs`, `calls.rs`), `tests/load/mod.rs`, `tests/scenarios/peer.rs`, `tests/scenarios/real.rs`, `tests/streams`(`aborted.rs`, `example.rs`, `lost.rs`, `messages.rs`, `mod.rs`, `watermark.rs`), `tests/headers/mod.rs`(배치에 스크래치 사용자 자리). 예외(이 꾸러미가 바꾸는 규칙 자체를 고정한 시험, 행 CS-a): `src/loader_cases.rs`의 `each_image_of_the_profile_has_its_fact`(원시 이진의 옛 규칙: 원시 이진은 `format = "binary"`를 선언한 이미지만이므로 `present`와 `nobase`가 그 선언을 단다. 새 규칙의 사례 `unknown`(형식을 알 수 없음), `mismatch`(선언과 내용이 다름)를 더해 여섯에서 여덟이 되었다. 앞의 여섯의 기대는 그대로다), 레지스트리를 거치는 손 타입 네 자리(`the_registry_comes_from_the_product_and_the_project_place`, `unit_type`, `cli-problem-duptype`, `a_role_no_line_names_whose_type_the_registry_does_not_find_stops_a11`의 `beta.y@1`·`@2`: `effect = "energize"`를 `"stimulate"`로. 놓는 동작의 규칙(`hbs_catalog.md` 26.2절)이 상태 쌍에 들지 않는 `energize` 동작에 `released_by`를 요구하고, 그 시험들은 효과를 보지 않는다. Step 0 2.7절, 꾸러미 S3-C 결정 4절의 3), `src/text.rs`의 엔진 거부 글(2단계의 `SafeVerbParams` 글이 안전 동작의 규칙 `SafeVerbRule`의 글로 바뀌었다). 그 밖의 기대는 바뀌지 않았다. 새 시험: `src/main.rs`의 `an_unknown_user_place_has_the_words_of_8_5`. 수정 회차(꾸러미 S3-C 결정 20절): `src/load_text.rs`의 `Linked` 글(F7), `NotPinned` 사례의 폴더 글(F5: Rust 글의 `\0`이 NUL이라 폴더 글에 역슬래시가 없었다. 역슬래시로 고쳤다), 새 글 넷의 사례.
 
 ## 21. 계약 29f: 스트림을 받는 호스트
 
