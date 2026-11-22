@@ -1,0 +1,5 @@
+hbs-transcript 1 control
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{}}

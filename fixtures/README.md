@@ -133,6 +133,8 @@
 
 ## 3단계 (`fixtures/s3/`)
 
+이 절의 "읽는 크레이트"는 파일 바이트를 직접 읽는 크레이트와 그 손 Rust fixture를 소비하는 크레이트를 함께 뜻하며, 후자는 "fixture 소비"로 구별한다.
+
 3단계 계약 꾸러미가 만든다. 경로와 주인은 꾸러미 S3-C 계획 5.1절이다. 위의 규칙 1~8과 2단계 절의 덧붙임은 `fixtures/s3/`에도 그대로다. 3단계 손 기준은 레지스트리, 팩, 실행 입력 다이제스트를 담으면 계약 변경 S3-CS 뒤의 바이트로 쓴다(N 계획 T-6, 2단계 절의 덧붙임 7). 동결 한계 4와 8을 닫아 바뀌는 바이트는 1·2단계 파일을 고치지 않고 이 절에 옆으로 쓴다(T-6 (ii)). 제품 데이터 자리 `templates\`, `conformance\`는 규칙 1의 덧붙임이 다룬다(S3-C3b 행 e). 소절마다 그 소절을 쓰는 행이 본문을 채우고, 같은 때 여러 꾸러미가 이 파일을 고치므로 저마다 자기 소절의 자리 줄만 바꾼다(T-11).
 
 | 손 기준 | 계약·판 | 내용·소비자 |
@@ -142,11 +144,32 @@
 
 ### control
 
-이 소절은 S3-C2f 행 a4가 쓴다.
+주인은 모두 **계약 33e, S3-C2f 행 a4**다. [hbs_wire.md](../docs/interfaces/hbs_wire.md) 25.4·25.4.1절의 손 교환이다. 파일은 UTF-8 LF, BOM·빈 줄·탭·끝 공백 없음이다. 줄 수는 판 줄을 포함한다.
+
+| 파일 (`s3/control/` 아래) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
+|---|---|---|---|
+| `c_handshake.transcript` | `hbs-transcript 1 control`, 5 | 악수·끝내기의 순서·봉투·몸 멤버 차례 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_s1_boot.transcript` | 같은 판, 10 | s1_boot의 입력·실행 다이제스트와 첫 테스트 위치; 원시 제어 상대는 finished 뒤 credit 반환 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_digest.transcript` | 같은 판, 7 | s1_boot의 테스트 기대 해시 하나만 다름, 두 값·경로·CLI 8.2절 오류 글 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_refused.transcript` | 같은 판, 8 | a_limit_static의 입력, started 뒤 종료 2·완전한 기록; 진행 없음 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_stop.transcript` | 같은 판, 12 | a_sim_lost 입력·첫 진행, credit, 정지 접수와 종료 2를 구별 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `held_sim.script` | `hbs-transcript 1 bundle B`, 15 | a_sim_lost 대화록의 교환 바이트 그대로, 마지막 exit만 hold로 바뀜 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_cli |
+| `c_engine_lost.script` | `hbs-transcript 1 control engine lost after progress`, 7 | s1_boot의 started·첫 진행 뒤 exit 1 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
+| `c_outcome_unknown.script` | `hbs-transcript 1 control lost start answer`, 5 | s1_boot의 start를 읽고 답 없이 exit 1 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
+| `c_heartbeat.script` | `hbs-transcript 1 control heartbeat aside`, 13 | 판정 26절의 aside 접두·진행 credit·Stop·끝내기; 지시 실행은 S3-F1 뒤 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
+| `variants.lines` | `hbs-lines 1 control`, 30 | 25절 메시지·거부·오류 철자와 코드·몸 차례를 별도 손 표와 대조 | hbs_wire |
+
+변형 줄의 알 수 없는 값은 파일 줄 10(status), 11(거부 kind와 원문 data), 27(오류 kind), 29(target·프레임 kind), 30(상대 판 2·대상)이다. 모르는 멤버는 28줄의 `example_extra`다. 원문 status/kind의 payload도 그대로 남겨야 한다. frame의 test/group/step·실제 회차 목록은 15줄이다. 첫 테스트 위치는 기록의 `enter`와 견주고 제어 메시지에는 판정이 없다.
+
+손 값은 기존 손 기록과 문서에서 옮겼다. 자기 시험은 일반 JSON 읽기로 봉투·몸·순서·가림 자리·해시·예시 신원을 확인하며 제품 코덱을 부르지 않는다. N4w가 바이트 왕복, N4c가 실제 클라이언트·재생 상대, N4e가 실제 엔진을 닫는다. 첫 진행을 받았다는 것만으로 `held_sim`의 current 요청까지 읽혔다고 세지 않는다. 걸린 호출 도중 Stop의 사건 장벽은 소비자 시험과 관문 몫이다. aside가 든 대본은 현재 testkit에서 단계의 대본 오류이며 실행 통과로 세지 않는다. 다른 대본에는 새 지시가 없다.
 
 ### transcripts
 
-이 소절은 S3-C2f 행 a4가 쓴다.
+| 파일 | 주인(계약) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
+|---|---|---|---|---|
+| `s3/transcripts/variants.lines` | 33e, S3-C2f a4 | `hbs-lines 1 bundle C`, 23 | hbs_wire 24절의 메서드·칸·몸 순서·철자와 별도 손 표 대조. 실제 코덱 왕복은 N4w | hbs_wire, 후속 hbs_adapter |
+
+cancel·kick은 답 없는 알림, health의 네 철자는 5~8줄, 터널 양방향·주소는 9~11줄이다. 선언 기한 둘은 12줄, 없음과 0의 구별은 16~18줄, COM 제어선은 13·23줄이다. 안전 이유 다섯과 모르는 `example_reason`은 15줄, 모르는 health 철자는 8줄이다. 모르는 멤버는 21줄의 health, 22줄의 reason, 23줄의 control_lines에 각각 있다. 이유 없는 false와 true는 19·20줄이다. 모든 바이트는 손 값이며 실제 COM·드라이버·포트를 확인한 결과가 아니다.
 
 ### runs
 

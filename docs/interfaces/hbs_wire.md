@@ -1019,15 +1019,30 @@ S3-C2f a4가 다음 손 기준을 쓴다. 이 행은 기준 파일을 만들지 
 | 기준 | 교환과 확인 |
 |---|---|
 | `c_handshake` | initialize 요청·답, shutdown 요청·답, EOF |
-| `c_s1_boot` | initialize, 저장 파일과 사슬의 start, started, 진행·credit, finished, shutdown. 단계·target·입력 다이제스트가 기록과 일치 |
+| `c_s1_boot` | initialize, 저장 파일과 사슬의 start, started, 첫 테스트의 진행, finished, credit, shutdown. 단계·target·입력 다이제스트가 기록과 일치 |
 | `c_digest` | initialize, 다른 파일 다이제스트의 start, digest_mismatch not_started(경로·두 값), shutdown. 실행 폴더 없음 |
-| `c_refused` | initialize, start, started, 사전 점검 거절 기록을 가진 finished(종료 2), shutdown |
-| `c_stop` | initialize, start, started, 진행·credit, stop·requested, 중단 뒤 finished, shutdown |
-| `held_sim.script` | 시작한 실행을 사건 장벽에 잡아 두고 진행/정지를 시험. aside로 heartbeat 허용 |
-| `c_engine_lost.script` | started 뒤 제어 EOF. 엔진 끝과 실행 기록의 불완전성을 보임 |
+| `c_refused` | initialize, start, started, 정적 검사 거절 기록을 가진 finished(종료 2), shutdown |
+| `c_stop` | initialize, start, started, 첫 테스트의 진행·credit, stop·requested, 중단 뒤 finished, shutdown |
+| `held_sim.script` | `a_sim_lost`의 current 요청까지 같은 장비 교환, 답 없이 `! hold`. 장비 상대에는 제어 heartbeat가 오지 않음 |
+| `c_engine_lost.script` | started와 첫 테스트 진행 뒤 제어 EOF. 엔진 끝과 실행 기록의 불완전성을 보임 |
 | `c_outcome_unknown.script` | start를 받은 뒤 답 없이 종료. 시작을 두 번 보내지 않았고 결과 불명임을 확인 |
+| `c_heartbeat.script` | initialize·start·started·진행, stop·requested·finished, shutdown의 재생 세션. 머리의 `! aside`는 heartbeat 접두만 소비하고 일지에 남김(판정 26절) |
 
-진행의 특정 중간 스택 수를 판정하지 않는다(합쳐질 수 있음). start/refused/stop의 사용자 글과 구체적인 입력은 52·32a가 정한 뒤 a4에서 손으로 쓴다. `c_safe`는 없다. 바이트 상한은 `hbs_rpc::MAX_LINE_BYTES` 하나이며 이 크레이트에 별도 줄 한도를 만들지 않는다.
+진행의 특정 중간 스택 수를 판정하지 않는다(합쳐질 수 있음). `c_safe`는 없다. 바이트 상한은 `hbs_rpc::MAX_LINE_BYTES` 하나이며 이 크레이트에 별도 줄 한도를 만들지 않는다.
+
+#### 25.4.1 손 기준의 결정적인 교환 (S3-C2f a4의 작은 계약 보완)
+
+진행을 합치는 규칙만으로는 손 대화록의 진행 위치를 하나로 정할 수 없었다. 판정 24절의 5에 따라 다음 경계와 입력을 문서·손 기준에 함께 고정한다. 메시지 필드와 일반 credit 규칙은 바꾸지 않는다.
+
+- 실행의 첫 테스트를 열 때 테스트 프레임 하나를 첫 진행으로 발행한다. 그 첫 진행은 초기 credit 하나를 소비하고 출력에 넣은 뒤에는 최신 스택으로 바꾸지 않는다. 그 뒤 credit이 없을 때만 최신 스택 하나를 합친다. 사전 점검/정적 검사에서 거절되어 테스트를 열지 않으면 진행이 없다. 첫 프레임은 해당 `enter(test)` 기록의 title·StepRef이고 iteration은 `[]`다. 위치가 생기기 전에 가짜 단계나 빈 테스트를 만들지 않는다.
+- `c_s1_boot`의 **원시 제어 상대**는 첫 진행을 읽은 뒤 finished를 받을 때까지 credit 반환을 보류한다. 그래서 중간 프레임의 수·스케줄에 기대지 않는다. finished 이후의 그 실행 credit은 무시하며 진행을 다시 내지 않는다. 자동 credit을 내는 실제 엔진 클라이언트의 시험은 독립 재생 상대에 이 대화록을 준다. 재생 상대는 먼저 써 둔 finished 뒤 요청 줄을 읽으므로 즉시 반환되는 credit도 정확히 한 번 일지로 확인할 수 있다. 실제 엔진과 실제 클라이언트를 함께 쓰는 화면 시험은 중간 진행 개수와 이 기준을 같다고 단언하지 않는다. `c_stop`은 첫 진행 뒤 credit을 즉시 돌려준다. 이 입력에는 중첩 단계·그룹이 없어 테스트 프레임이 바뀌지 않는다. 같은 스택을 되풀이해 보내지 않고, 실행 종료 때의 스택 비움은 finished가 알리므로 별도 진행을 더하지 않는다.
+- `c_s1_boot`는 2단계 `s1_boot.run.jsonl`의 테스트·ecu_a 프로필과 실행 입력 다이제스트를 쓴다. 종료 0, complete=true다. `c_digest`는 같은 입력에서 테스트 파일의 기대 다이제스트만 64개의 `a`로 바꾼다. 실제 시험 요청은 작업 폴더에 대한 상대 경로 `tests/s1_boot.hbt`를 주므로 오류 글은 CLI 8.2절 그대로 `hbs: tests/s1_boot.hbt: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>`다. 구조화된 경로만 `*`로 가리고 message 안의 고정 상대 경로는 가리지 않는다. 실제 사용자 절대 경로를 손 파일에 쓰지 않는다.
+- `c_refused`는 `a_limit_static.run.jsonl`의 입력이고, 3단계 기록은 r2의 `s3_limit_static.run.jsonl`이다. R8에 따라 정적 검사 거절이며 실행 폴더가 생긴 뒤의 started → finished(2, true)다. 진행이 없다.
+- `c_stop`은 `a_sim_lost.run.jsonl`의 입력을 쓰고 어댑터 자리에 `held_sim.script`를 둔다. 첫 테스트 진행을 받은 뒤 Stop을 보낸다. 들어간 테스트의 중단과 확인 못 한 끝 채널은 시뮬레이션 기록 7절에 따라 종료 2이며 기록 꼬리를 썼으므로 complete=true다. 이 대화록은 Stop의 접수와 끝남을 구별한다. **current 요청까지 상대가 이미 읽었다는 증거는 아니다.** 걸린 호출 도중 정지의 증거는 소비자 시험이 수신 기록·사건 장벽으로 따로 확인하며 G1·G5도 그 경우를 다룬다.
+- `held_sim.script`는 묶음 B `a_sim_lost.transcript`의 첫 줄부터 마지막 current 요청까지 바이트를 그대로 옮기고 `! exit 1`만 `! hold`로 바꾼다. 새로운 장비 응답을 만들지 않는다. 제어를 재생하는 두 종료 대본은 s1_boot 시작과 첫 진행을 쓰되 엔진 유실은 진행 뒤 `! exit 1`, 결과 불명은 시작 요청 뒤 답 없이 `! exit 1`이다.
+- `c_heartbeat.script`만 `! aside {"jsonrpc":"2.0","method":"engine.heartbeat",` 머리를 가진다. 실제 heartbeat 줄을 기준에 섞지 않는다. 나머지 제어 대본은 기존 지시만 쓰며, 이 접두 대본의 실행은 S3-F1 뒤다. `c_heartbeat`의 start·진행은 s1_boot와 같고 Stop의 끝은 중단 2, true다. 경로·run은 25.4절의 자리만 가린다.
+
+JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,params`, 알림 `jsonrpc,method,params`, 정상 답 `id,jsonrpc,result`, 오류 답 `error,id,jsonrpc`. params/result 내부는 24·25절 표의 차례다. 변형 줄의 원문 알 수 없음과 잘못된 꼴은 이름 붙은 시험 사례이며 실제 세션에 붙이지 않는다. 3단계 손 기준 파일과 줄 수·모르는 줄의 번호는 fixture README와 자기 시험에 고정한다.
 
 ### 25.5 시험과 남긴 것
 

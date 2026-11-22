@@ -36,6 +36,7 @@ mod records;
 mod reissues;
 mod shapes;
 mod stage_three_record;
+mod stage_three_transcripts;
 mod stage_two_lines;
 mod stage_two_transcripts;
 mod support;
