@@ -201,5 +201,8 @@ fn the_first_lines_of_s3_cycle_written_at_once_come_out_in_the_order_of_the_sess
         .flat_map(|block| block.adapter.iter().map(|(_, line)| line.raw().to_owned()))
         .collect();
     assert_eq!(masked_lines(&run.stdout), expected);
-    assert!(stderr.is_empty(), "{stderr}");
+    assert_eq!(
+        stderr,
+        "hbs-sim: eof-safe d1 1 off commanded; output: output=off\nhbs-sim: eof-safe d2 1 bus_off commanded; state: state=off\nhbs-sim: eof-safe end\n"
+    );
 }

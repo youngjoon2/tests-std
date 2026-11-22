@@ -20,7 +20,7 @@
 //! - `serve`: the event loop, the wait for credit and the end of the session (sections 20,
 //!   20.1, 23).
 //! - `faults`: the fault simulator's files beside its executable and the application of its
-//!   fault plan (sections 28.5 to 28.8). Applying a plan is not in this stage (package S3-F1).
+//!   fault plan (sections 28.5 to 28.8).
 //!
 //! The product host opens no device, port or network, writes no file, reads no environment
 //! variable or setting, starts no process and never waits in real time. It sends no request and
@@ -32,13 +32,12 @@
 //!
 //! When serving ends without `shutdown`, by the end of stdin or by a broken transport, the
 //! stored safe plans of the session are due, the same on both ways (section 29.1): losing the
-//! engine shows as either, after the moment it died. Commanding them is package S3-F1's; until
-//! then both ways keep their pinned answer of section 23 (plan W-2 (a)): nothing is commanded,
-//! the end of stdin ends with code 0 and writes nothing more, and a broken transport ends with
-//! its one stderr line and code 1.
+//! engine shows as either, after the moment it died. Both command the saved plans and record
+//! their results before ending with code 0 (EOF) or code 1 (transport failure).
 
 mod args;
 mod faults;
+mod safety;
 mod serve;
 mod session;
 mod start;
@@ -85,16 +84,14 @@ pub fn host(args: &[OsString]) -> ExitCode {
 
 /// The test-only fault simulator `hbs-sim-faults.exe` on the argument vector `args`: the start
 /// of the product host, then the fault plan beside this executable (sections 28.5 and 28.6),
-/// then serving with its faults (28.8). Applying the plan is not in this stage: after the start
-/// and the read of the plan file it ends with code 2 and the stage stub on stderr, and writes
-/// nothing on stdout (section 28.1).
+/// then serving with its faults (28.8) and a newly created journal (29.2).
 pub fn fault_host(args: &[OsString]) -> ExitCode {
     finish(serve_with_faults(args))
 }
 
-fn finish(served: Result<(), HostError>) -> ExitCode {
+fn finish(served: Result<u8, HostError>) -> ExitCode {
     match served {
-        Ok(()) => ExitCode::from(EXIT_CLEAN),
+        Ok(code) => ExitCode::from(code),
         Err(error) => {
             report(&error);
             ExitCode::from(exit_code(&error))
@@ -104,15 +101,15 @@ fn finish(served: Result<(), HostError>) -> ExitCode {
 
 /// Starts from the argument vector (sections 18 and 19) and serves until `shutdown` or the
 /// end of stdin (sections 20 to 23). `Ok` is the clean end of the session.
-fn serve_product(args: &[OsString]) -> Result<(), HostError> {
+fn serve_product(args: &[OsString]) -> Result<u8, HostError> {
     let session = start::session(args).map_err(HostError::NotStarted)?;
-    serve_session(session)
+    serve_session(session, None)
 }
 
 /// The fault simulator's order (section 28.6): the product's start steps 1 to 9, the plan file
 /// beside this executable, the plan applied to the session, then step 10 and serving. Nothing
 /// is written on stdout before serving.
-fn serve_with_faults(args: &[OsString]) -> Result<(), HostError> {
+fn serve_with_faults(args: &[OsString]) -> Result<u8, HostError> {
     let session = start::session(args).map_err(HostError::NotStarted)?;
     // Step 9a: the plan beside this executable, whose path the operating system gives.
     let program = std::env::current_exe().map_err(|error| {
@@ -121,23 +118,36 @@ fn serve_with_faults(args: &[OsString]) -> Result<(), HostError> {
         })
     })?;
     let plan = faults::read_plan(&program).map_err(HostError::Faults)?;
-    let session = faults::apply(&plan, session).map_err(HostError::Faults)?;
-    serve_session(session)
+    let session = faults::apply(&plan, session, &program).map_err(HostError::Faults)?;
+    serve_session(session, Some(&faults::journal_path(&program)))
 }
 
 /// Step 10 of the start, then serving: nothing has been written on stdout before this.
-fn serve_session(session: session::Session) -> Result<(), HostError> {
+fn serve_session(
+    mut session: session::Session,
+    journal: Option<&std::path::Path>,
+) -> Result<u8, HostError> {
     let (server, events) = hbs_rpc::serve_stdio(serve::policy())
         .map_err(|error| HostError::NotStarted(start::StartError::Serve(error)))?;
-    match serve::serve(&server, events, session) {
-        Ok(serve::Ended::Shutdown) => Ok(()),
+    let mut journal = safety::Journal::open(journal).map_err(HostError::Faults)?;
+    let ended = serve::serve(&server, events, &mut session, &mut journal);
+    let result = match ended {
+        Ok(serve::Ended::Shutdown) => Ok(EXIT_CLEAN),
+        Ok(serve::Ended::FaultExit(code)) => Ok(code),
         // The two ways serving ends without `shutdown` (section 29.1): the stored safe plans
         // are due on both, the same, before the end of each (code 0, or the one line of the
-        // broken transport and code 1). Package S3-F1 commands them here; until then both keep
-        // the pinned answer of section 23 and command nothing.
-        Ok(serve::Ended::InputEnd) => Ok(()),
-        Err(failure) => Err(HostError::Transport(failure)),
-    }
+        // broken transport and code 1).
+        Ok(serve::Ended::InputEnd) => {
+            session.eof_safe(&mut journal);
+            Ok(EXIT_CLEAN)
+        }
+        Err(failure) => {
+            session.eof_safe(&mut journal);
+            Err(HostError::Transport(failure))
+        }
+    };
+    server.close_output();
+    result
 }
 
 /// The exit code of each way the host ends (section 24).

@@ -25,8 +25,8 @@
 //!
 //! Stage 3 widens contracts 24 and 44 with the faults of the safety gate (description document
 //! section 28): a [`FaultPlan`] names, per call of a member of a role, a [`FaultKind`].
-//! [`World::with_faults`] builds a world that carries a plan out; it is not in this stage
-//! ([`SimError::NotInThisStage`], package S3-F1). A world [`World::new`] builds has no fault
+//! [`World::with_faults`] validates a plan and applies each fault at its counted call.
+//! A world [`World::new`] builds has no fault
 //! plan, and nothing it does changes with this widening.
 
 mod arguments;

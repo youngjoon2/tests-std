@@ -300,9 +300,13 @@ pub struct Ended {
 impl Live {
     /// Launches a simulator on the inputs, stored in a new folder `<cwd>\inputs`.
     pub fn on(cwd: &Path, inputs: &[Input]) -> Live {
+        Self::on_program(cwd, inputs, program())
+    }
+
+    pub fn on_program(cwd: &Path, inputs: &[Input], executable: &Path) -> Live {
         let args = store(&cwd.join("inputs"), inputs);
         let spec = LaunchSpec {
-            executable: program().to_path_buf(),
+            executable: executable.to_path_buf(),
             args,
             cwd: cwd.to_path_buf(),
             environment: Environment::ExplicitOnly(Vec::new()),

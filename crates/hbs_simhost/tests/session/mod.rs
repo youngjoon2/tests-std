@@ -451,8 +451,6 @@ fn a_safe_plan_takes_only_the_stage_1_shape_and_safe_runs_the_stored_plan() {
         ("a target the type does not have", plan("d1", 1, &["trip"])),
         ("a target that is a reading", plan("d1", 1, &["output"])),
         ("a target that is not a name", plan("d1", 1, &["1x"])),
-        ("a delay", entry(|e| e.delay_ms = 1)),
-        ("a grace", entry(|e| e.grace_ms = 1)),
     ];
     for (name, request) in &refused {
         let reply = simulator.send(Method::DeviceSafePlan, request);

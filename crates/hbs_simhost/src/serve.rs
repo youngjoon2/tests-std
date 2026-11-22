@@ -10,7 +10,8 @@
 //! the one in progress, in arrival order, and the end of stdin ends the session without the
 //! answers that wait behind the message (section 23). Events and receipts are awaited without a
 //! limit (`block_on`, OD-38): the twins never wait, and `hbs.exe` bounds the simulator with its
-//! own real-time limit.
+//! own real-time limit. The fault executable changes answer delivery only as declared in
+//! section 28.8: a reply may be dropped, held for the next request, or superseded by exit.
 
 use futures::StreamExt;
 use futures::executor::block_on;
@@ -22,7 +23,8 @@ use hbs_wire::device::{MessageClass, Method};
 use std::collections::VecDeque;
 use std::io::Write;
 
-use crate::session::{Answer, Broken, Session};
+use crate::safety::Journal;
+use crate::session::{Answer, Broken, HostFault, Reply, Session};
 use crate::stream::Outgoing;
 use crate::text;
 
@@ -52,7 +54,7 @@ fn classify(message: &Message) -> Intake {
             }
         }
         MessageKind::Notification { method } => match Method::parse(method) {
-            Some(Method::DeviceCredit) => Intake::Normal,
+            Some(Method::DeviceCredit | Method::DeviceCancel) => Intake::Normal,
             _ => Intake::Lossy,
         },
         // The served side sends no request, so a response pairs with nothing; it arrives as
@@ -102,6 +104,8 @@ enum After {
 /// Losing the engine shows as either, after the moment it died: the end of stdin when it died
 /// after reading an answer, a failed write when it died right after writing a request.
 pub enum Ended {
+    /// An injected exit: no EOF safety is due.
+    FaultExit(u8),
     /// `shutdown` was answered: no safe plan is due (29.1).
     Shutdown,
     /// Stdin ended, also while a message waited for credit, after the answers before it
@@ -114,29 +118,53 @@ pub enum Ended {
 pub fn serve(
     server: &Server,
     mut events: Events,
-    mut session: Session,
+    session: &mut Session,
+    journal: &mut Journal,
 ) -> Result<Ended, TransportFailure> {
     let mut held = VecDeque::new();
+    let mut late: Option<(Id, Reply)> = None;
     loop {
         let request = match held.pop_front() {
             Some(request) => request,
-            None => match take(&mut events, &mut session)? {
+            None => match take(&mut events, session)? {
                 Taken::Request(request) => request,
                 Taken::Handled => continue,
                 Taken::InputEnd => {
-                    server.close_output();
                     return Ok(Ended::InputEnd);
                 }
             },
         };
-        match answer(server, &mut events, &mut session, &mut held, &request)? {
+        if let Some((id, reply)) = late.take() {
+            match send_reply(server, &mut events, session, &mut held, &id, reply)? {
+                After::Serving => {}
+                After::InputEnd => return Ok(Ended::InputEnd),
+                After::Shutdown => return Ok(Ended::Shutdown),
+            }
+        }
+        let reply = session
+            .answer(&request.method, request.params.as_deref())
+            .map_err(|Broken(detail)| {
+                TransportFailure(format!(
+                    "no answer to request {:?} can be written: {detail}",
+                    request.id
+                ))
+            })?;
+        journal.fault(&request.id, &request.method, reply.fault);
+        match reply.fault {
+            HostFault::Exit(code) => return Ok(Ended::FaultExit(code)),
+            HostFault::NoReply => continue,
+            HostFault::LateReply => {
+                late = Some((request.id, reply));
+                continue;
+            }
+            HostFault::None => {}
+        }
+        match send_reply(server, &mut events, session, &mut held, &request.id, reply)? {
             After::Serving => {}
             After::Shutdown => {
-                server.close_output();
                 return Ok(Ended::Shutdown);
             }
             After::InputEnd => {
-                server.close_output();
                 return Ok(Ended::InputEnd);
             }
         }
@@ -145,26 +173,14 @@ pub fn serve(
 
 /// Answers one request: its messages first, each with a credit of its subscription, waiting
 /// for credit where there is none (V4), then its answer.
-fn answer(
+fn send_reply(
     server: &Server,
     events: &mut Events,
     session: &mut Session,
     held: &mut VecDeque<Request>,
-    request: &Request,
+    id: &Id,
+    reply: Reply,
 ) -> Result<After, TransportFailure> {
-    let reply = session
-        .answer(&request.method, request.params.as_deref())
-        .map_err(|Broken(detail)| {
-            TransportFailure(format!(
-                "no answer to request {:?} can be written: {detail}",
-                request.id
-            ))
-        })?;
-    // The reasons of the `device.safe` entries that were not commanded (H49). Stderr is not
-    // ordered with stdout, so they go first.
-    for line in &reply.notes {
-        note(line);
-    }
     for message in &reply.messages {
         if !wait_for_credit(events, session, held, message)? {
             return Ok(After::InputEnd);
@@ -183,7 +199,7 @@ fn answer(
         Answer::Error(body) => Outcome::Error(body),
     };
     let receipt = server
-        .respond(&request.id, outcome)
+        .respond(id, outcome)
         .map_err(|error| TransportFailure(format!("the answer cannot be queued: {error}")))?;
     block_on(receipt)
         .map_err(|error| TransportFailure(format!("the answer cannot be written: {error}")))?;
@@ -246,6 +262,11 @@ fn take(events: &mut Events, session: &mut Session) -> Result<Taken, TransportFa
                 Some(Method::DeviceCredit) => {
                     if let Err(why) = session.credit(message.field("params")) {
                         note(&format!("a device.credit is not taken: {why}"));
+                    }
+                }
+                Some(Method::DeviceCancel) => {
+                    if let Err(why) = session.cancel(message.field("params")) {
+                        note(&format!("a device.cancel is not taken: {why}"));
                     }
                 }
                 // JSON-RPC answers no notification.

@@ -5,7 +5,7 @@
 - 크레이트: `hbs_testkit`. 개발 전용 계층이다. 다른 크레이트는 dev 의존으로만 쓴다. `hbs_` 크레이트에도 외부 크레이트에도 의존하지 않는다. 정책의 `spawn` 집합에 있어 프로세스를 띄우고, 외부 함수(kernel32)를 선언한다. 3단계 넓힘의 루프백 상대와 `! grip port`는 `std::net`으로 127.0.0.1에만 묶는다(정책 `device` 규칙의 이 크레이트 예외, TS-6. 12절).
 - 대상: 라이브러리 하나와 실행 파일 `hbs-peer`(`hbs-peer.exe`) 하나.
 - 하는 일: 자식 프로세스를 기다리는 시험을 한도 안에 가두고, 시험이 띄운 프로세스를 남기지 않는다(TS-11). 시험 폴더를 배타적으로 만든다(TS-12). 기준 대화록을 코덱 없이 원문 줄로 되돌려주는 상대가 있다(설계 11장 규칙 5). 3단계에는 그 상대의 결함 지시, 127.0.0.1 루프백 상대, 뿌리만 끝내는 도우미가 더해진다(12절).
-- 상태: 동작한다. 계약을 병합할 때 동작하는 코드와 그 시험이 함께 들어갔다(꾸러미 S1-C 결정 2절 8번). 1단계의 프로세스 시험이 이 감독기 아래에서 돈다. 이 문서에는 "이 단계에 없음"을 돌려주는 자리가 없다. 3단계 넓힘(12절)은 글과 지시 철자의 공개 상수만 있고 본문은 결함 장치 꾸러미 S3-F1이 쓴다. 그때까지 새 지시가 든 대본은 대본 오류다(12.1절).
+- 상태: 동작한다. 계약을 병합할 때 동작하는 코드와 그 시험이 함께 들어갔다(꾸러미 S1-C 결정 2절 8번). 1단계의 프로세스 시험이 이 감독기 아래에서 돈다. 이 문서에는 "이 단계에 없음"을 돌려주는 자리가 없다. 3단계 넓힘(12절)도 S3-F1이 구현했다: 새 지시 일곱, 루프백 상대, 뿌리만 끝내는 도우미가 계약대로 동작한다(12.1절).
 - 제품에 관한 지식이 없다. 메서드 이름, JSON, 필드, 종료 코드의 뜻을 모른다. 재생 상대의 대본 형식 줄(`hbs-transcript 1`)만 안다.
 
 ## 1. 근거
@@ -53,7 +53,7 @@ pub mod peer {
     pub fn script_path(program: &Path) -> PathBuf;
     pub fn journal_path(program: &Path) -> PathBuf;
 
-    // 3단계 넓힘(12.2절): 지시 철자. S3-F1 전에는 대본 오류다(12.1절)
+    // 3단계 넓힘(12.2절): 실행되는 지시의 철자
     pub const DIRECTIVE_STALL: &str = "! stall";
     pub const DIRECTIVE_LINGER: &str = "! linger";
     pub const DIRECTIVE_LATE: &str = "! late";
@@ -66,7 +66,7 @@ pub mod peer {
 
 계획의 표면에 `Bounded`의 파생 trait과 `peer` 모듈을 더했다. 실행 파일과 시험이 파일 이름 규칙과 종료 코드를 한 곳에서 읽게 하려는 것이다. 주도 세션이 받아들였다(꾸러미 S1-C 결정 6절 14번).
 
-S3-F1이 더할 표면(루프백 상대, 뿌리만 끝내는 도우미)은 12.4절과 12.5절이 적는다. 지금은 코드가 없다.
+S3-F1이 구현한 루프백 상대와 뿌리만 끝내는 도우미의 공개 표면은 12.4절과 12.5절 그대로다.
 
 모든 실패는 panic이다. 시험 도구이고, 실패한 감독은 시험의 실패이기 때문이다. panic 문구는 아래 각 절이 적는 것을 담는다.
 
@@ -181,7 +181,7 @@ panic 문구는 첫 줄에 `run_bounded(<프로그램>): <문제>`를 적고, �
 - 그 밖의 줄(빈 줄, 공백 없는 `>`, 첫 요청 앞의 `< `, 지시 뒤의 줄, 범위 밖의 코드)은 대본 오류다. 오류 문구는 줄 번호(1부터)를 적는다.
 - 계약 18의 기준 대화록(`fixtures/s1/transcripts/*.transcript`)은 그대로 대본이 된다. `variants.lines`는 형식 줄이 달라서 대본이 아니다.
 - 묶음 B의 대화록(계약 29, `hbs-transcript 1 bundle B`)도 같은 꼴이다: `> ` 줄은 호스트가 쓴 요청이나 알림(`device.credit`)이고 알림 뒤에는 `< ` 줄이 없을 수 있으며, `< ` 줄은 응답이나 알림(`device.event`, `log`)이다. 상대는 내용을 읽지 않으므로 코드는 그대로다(꾸러미 S2-C 부록 C 3.2.4절, `hbs_cli.md` 21.4절).
-- 3단계의 지시 일곱과 그 자리(머리, 요청, 끝)는 12.2절이다. S3-F1 전에는 이 절의 문법이 상대가 읽는 전부이고, 새 지시의 줄은 위 "그 밖의 줄"이다.
+- 3단계의 지시 일곱과 그 자리(머리, 요청, 끝)는 12.2절이다. S3-F1부터 상대는 12.2절의 넓힌 문법도 읽는다.
 
 ### 6.3 동작
 
@@ -272,14 +272,14 @@ panic 문구는 첫 줄에 `run_bounded(<프로그램>): <문제>`를 적고, �
 | 무엇 | 시험 |
 |---|---|
 | 지시 철자 일곱이 12.2절의 철자이고, 1단계의 두 지시와 함께 어느 철자도 다른 철자로 시작하지 않는다 | `cases::directives::the_stage_3_directive_spellings_are_the_contract_s` |
-| 단계의 답: 새 지시를 넓힌 문법의 제자리(머리, 요청, 끝)에 둔 대본은 그 지시의 줄 번호를 든 대본 오류(`EXIT_SETUP`)다. stdout은 비고, 일지에는 인자 줄뿐이며(stdin을 한 바이트도 읽지 않았다), `! grip file`의 파일은 생기지 않고 `! grip port`의 번호 줄은 없다. 지시마다 감독기 아래의 시험 하나 | `cases::directives::a_stall_end_directive_is_a_script_error_on_its_line`, `a_linger_end_directive_is_a_script_error_on_its_line`, `a_late_request_directive_is_a_script_error_on_its_line`, `a_cut_end_directive_is_a_script_error_on_its_line`, `an_aside_head_directive_is_a_script_error_on_its_line`, `a_grip_file_head_directive_is_a_script_error_on_its_line`, `a_grip_port_head_directive_is_a_script_error_on_its_line` |
+| 새 지시의 실행·문법 오류·쥔 자원의 수명 | `cases::directives`의 아홉 시험. 늦은 답·cut·aside, stall·linger, 파일·포트, 전체 문법 검사와 자원 실패를 본다 |
 | breakaway를 청한 띄우기는 감독 Job 안의 작업자에서도, `run_bounded`의 Job 안의 프로그램에서도 접근 거부다(12.6절) | `cases::breakaway::a_worker_cannot_start_a_process_outside_the_supervisor_s_job`, `cases::breakaway::a_program_run_bounded_starts_cannot_start_a_process_outside_its_job` |
 
-기존 지시(`! exit`, `! hold`)와 계약 18, 29의 대화록을 대본으로 쓴 동작은 위 6절의 시험과, 그 대화록을 `hbs-sim.exe` 자리의 재생 상대에 주는 하류의 프로세스 시험(`hbs_cli`의 `tests/scenarios/peer.rs`, `tests/streams/`)이 바뀌지 않은 채 본다. S3-F1이 단계의 답 시험을 동작의 시험으로 바꾼다(12.8절).
+기존 지시(`! exit`, `! hold`)와 계약 18, 29의 대화록을 대본으로 쓴 동작은 위 6절의 시험과, 그 대화록을 `hbs-sim.exe` 자리의 재생 상대에 주는 하류의 프로세스 시험(`hbs_cli`의 `tests/scenarios/peer.rs`, `tests/streams/`)이 바뀌지 않은 채 본다. S3-F1이 단계의 답 시험을 동작의 시험으로 바꿨다(12.8절).
 
 ## 12. 3단계의 넓힘 (계약 47 넓힘)
 
-계약 47을 넓힌다. 3단계 안전 관문(설계 12장 "안전 관문"의 G4, G7, I13)의 시험, 기술 파일 드라이버의 TCP 시험(ACC-3.9의 "TCP는 루프백"), 엔진 역할의 재생 상대(G의 S3-G3, N의 S3-N4c)가 쓸 수단이다. 이 절은 꾸러미 S3-C1의 행 c가 쓴 글이다. 코드는 지시 철자의 공개 상수(`peer::DIRECTIVE_*`)뿐이고 본문은 결함 장치 꾸러미 S3-F1이 쓴다. S3-F1의 에이전트는 엔진(S3-N2)과 호스팅(S3-N4l)을 쓴 에이전트가 아니고 계약 글만 보고 쓴다(N 계획 T-4, TS-19). 근거는 1절의 3단계 행이다.
+계약 47을 넓힌다. 3단계 안전 관문(설계 12장 "안전 관문"의 G4, G7, I13)의 시험, 기술 파일 드라이버의 TCP 시험(ACC-3.9의 "TCP는 루프백"), 엔진 역할의 재생 상대(G의 S3-G3, N의 S3-N4c)가 쓸 수단이다. 이 절은 꾸러미 S3-C1의 행 c가 쓴 글이다. 본문은 S3-F1이 구현했다. 소유자 판정 25와 ADR 0034에 따라 S3-X의 한 세션이 맡았고, 결함 장치는 엔진의 내부가 아닌 계약 글에 맞춰 썼다. 근거는 1절의 3단계 행이다.
 
 변하지 않는 것: 상대는 받은 것을 해석하지 않고 대본의 원문 줄이나 원문 바이트로 답한다. 시험 대상의 코덱, 인코더, 응답 파서로 답을 짓지 않는다(설계 11장 규칙 5, TS-7, FX-3). 이 크레이트는 `hbs_wire`에 닿지 못한다(`tools/policy/layers.json`의 reach). 새 지시가 견주는 것은 바이트뿐이고, 정하는 차례는 받은 줄과 바이트 수뿐이다.
 
@@ -287,13 +287,13 @@ panic 문구는 첫 줄에 `run_bounded(<프로그램>): <문제>`를 적고, �
 
 | 자리 | 지금 | 채우는 꾸러미 |
 |---|---|---|
-| 재생 상대의 새 지시 일곱(12.2절, 12.3절) | 철자는 `peer`의 공개 상수다. `hbs-peer.exe`의 대본 해석기는 그 줄을 6.2절의 대본 오류로 거절한다: 그 줄 번호를 든 설정 실패(`EXIT_SETUP`)이고, stdin을 읽지도, 답하지도, 무엇을 쥐지도 않는다. 박아 둔 답이다(꾸러미 S2-C 계획의 W-2 (a)) | S3-F1 |
-| 루프백 상대(12.4절) | 글만 있다 | S3-F1 |
-| 뿌리만 끝내는 도우미(12.5절) | 글만 있다 | S3-F1 |
-| 포트를 쥔 가짜 | 재생 상대의 머리 지시 `! grip`(12.2절, 위 첫 행) | S3-F1 |
+| 재생 상대의 새 지시 일곱(12.2절, 12.3절) | 전체 대본 검사 뒤 머리·요청·끝 지시를 실행한다 | S3-F1 완료 |
+| 루프백 상대(12.4절) | `Exchange`, `loopback_peer`, `LoopbackPeer::port/finish` 구현 | S3-F1 완료 |
+| 뿌리만 끝내는 도우미(12.5절) | `start_bounded`, `Started::end_root_after/finish` 구현 | S3-F1 완료 |
+| 포트를 쥔 가짜 | `! grip file`의 배타 파일과 `! grip port`의 루프백 listener | S3-F1 완료 |
 | breakaway를 허용하지 않는 Job(12.6절) | 지금 참이다. 시험이 있다(11절) | |
 
-이 크레이트는 실패를 panic으로 알리므로 단계 표지(`NotInThisStage`)가 없다. 새 지시의 대본 오류는 표지가 아니라 6.2절 문법의 답이다. 기존 지시(`! exit`, `! hold`)와 계약 18, 29의 기준 대화록을 대본으로 쓴 동작과 일지는 이 넓힘으로 바뀌지 않는다: 그 대본에는 새 지시가 없고, S3-F1 뒤에도 새 지시가 없는 대본의 동작은 6.3절 그대로다.
+이 크레이트는 실패를 panic으로 알리므로 단계 골격이 없다. 잘못 놓인 새 지시의 오류도 전체 대본 검사에서 줄 번호로 보인다. 기존 지시(`! exit`, `! hold`)와 계약 18, 29의 기준 대화록을 대본으로 쓴 동작과 일지는 이 넓힘으로 바뀌지 않는다: 그 대본에는 새 지시가 없고, S3-F1 뒤에도 새 지시가 없는 대본의 동작은 6.3절 그대로다.
 
 ### 12.2 넓힌 대본 문법
 
@@ -433,7 +433,7 @@ impl Started {
 
 ### 12.7 호출자가 가정하면 안 되는 것 (넓힘)
 
-- S3-F1 전에 새 지시가 든 대본으로 상대를 돌릴 수 있다. 지금은 대본 오류다.
+- 전체 대본 검사가 끝나기 전에 자원을 쥐거나 stdin을 읽는다.
 - 상대가 지시의 뜻(심장박동, 포트, 고아)을 안다. 바이트를 견주고 정해진 차례를 따를 뿐이다. `! aside`는 줄의 머리만 보고 줄 가운데를 보지 않는다.
 - `! stall`이나 `! linger`의 상대가 스스로 끝난다. `! stall`이 정해진 바이트 수에서 호스트의 쓰기를 막는다.
 - 늦은 답이 시간에 맞춰 쓰인다. 다음 요청이 오지 않으면 쓰이지 않는다.
@@ -453,3 +453,20 @@ impl Started {
 4. 뿌리만 끝내는 도우미는 뿌리만 끝내고, 그 자손은 살아 있다가 스스로 끝나거나 Job이 거둔다. 표지가 없으면 정해진 문구로 panic한다.
 5. 11절의 단계의 답 시험(`cases::directives`)을 동작의 시험으로 바꾸고 12.1절의 표를 고친다. 지시 철자 시험과 breakaway 시험은 남는다.
 6. 상대의 답은 시험 대상의 코덱이나 파서로 짓지 않는다(검토).
+
+### 12.9 S3-F1의 구현 읽기와 시험
+
+- 파일을 쥐기 전에 자기 실행 파일 폴더를 Windows 확장 절대 경로로 정규화한다. 선언한 이름을 그 폴더의 파일 이름으로 열며 DOS 장치 이름이나 끝의 점·공백을 Win32가 다른 이름으로 해석하지 않게 한다. 이름의 문법은 12.2절 그대로다.
+- `Started`의 stdout 표지는 시작한 뿌리의 stdout 파이프에서 찾는다. 파이프를 자손이 상속한 경우 OS는 쓰는 프로세스의 신원을 붙이지 않는다. 시험의 뿌리는 자손의 준비를 읽어 자기 표지를 직접 쓴다. 뿌리 종료 확인은 프로세스 핸들의 신호로 한다.
+- 루프백 상대의 worker는 한 연결의 바이트 수를 누적한다. 시작부터 잰 기한은 `finish`에서만 기다림의 한도로 쓰며, 메시지 차례나 분할을 벽시계로 고르지 않는다.
+
+| 동작 | 시험 |
+|---|---|
+| 늦은 답과 EOF의 버림, 연속 늦은 답, cut과 late의 조합 | `cases::directives::late_replies_wait_for_the_next_request_and_eof_discards_them_and_the_end`, `cut_omits_only_the_last_lf_even_when_the_request_is_late` |
+| 접두 바이트, 전체 문법·줄 번호, 자원 실패 | `aside_matches_only_initial_raw_bytes_and_never_releases_a_pending_reply`, `each_extended_grammar_error_names_its_line_before_reading_or_gripping`, `grip_setup_failure_answers_nothing_and_names_the_resource` |
+| 막힌 쓰기, EOF 뒤 파일을 쥠, 포트의 해제 | `stall_stops_the_journal_and_the_writer_until_the_process_is_ended`, `linger_keeps_the_orphan_file_after_eof_until_reaped_with_99`, `gripped_port_is_named_after_arguments_and_is_released_only_after_exit` |
+| 루프백 합계·0 교환·원문·나눔·둘째 연결·조기 종료·새 일지·기한·작업자 경계 | `cases::loopback`의 네 시험 |
+| 뿌리만 99, 자손의 자체 종료, stdin 유지, 표지 오류와 기한 뒤 거두기 | `cases::started`의 다섯 동작 시험과 두 프로그램 도우미 |
+| 먼저 스스로 끝난 뿌리의 코드 보존 | `started::tests::an_already_exited_root_keeps_its_own_code_after_the_marker` |
+
+감독 Job의 breakaway 허용 길은 12.6절대로 닿지 않는다. junction 도우미는 계약 표면이 없어 만들지 않았다(판정 25, S3-END의 이름 붙은 틈).

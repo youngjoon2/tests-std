@@ -9,10 +9,9 @@
 //! `<layout>\hbs-sim.exe.faults` and the journal of the safe plan (section 29) is
 //! `<layout>\hbs-sim.exe.journal`.
 //!
-//! Applying a plan (decoding the file, building the world with it, the host's share of the
-//! faults, the journal) is not in this stage: the fault simulator reads the plan file and then
-//! ends before it serves, with code 2 and the stage stub on stderr. Package S3-F1 writes it
-//! (`hbs_sim.md` 28.1).
+//! The plan is decoded and validated before serving; the journal is created after stdio setup.
+
+mod decode;
 
 use hbs_files::{InputError, read_input};
 use std::ffi::OsString;
@@ -52,9 +51,8 @@ pub enum FaultStartError {
     Program { detail: String },
     /// The fault plan beside this executable cannot be read.
     Read(InputError),
-    /// Stage stub: applying a fault plan is not in this stage. Package S3-F1 writes it and
-    /// removes this variant (`hbs_sim.md` 28.1).
-    NotInThisStage,
+    /// A decoded plan, its application, or creation of the new journal failed.
+    Invalid { path: PathBuf, detail: String },
 }
 
 /// The bytes of the fault plan beside `program`, read as exact bytes (`hbs_sim.md` 28.6).
@@ -68,16 +66,21 @@ pub fn read_plan(program: &Path) -> Result<Vec<u8>, FaultStartError> {
 /// the world built with it (`World::with_faults`), the host's share of its faults and the
 /// journal set up.
 ///
-/// Not in this stage: the answer is [`FaultStartError::NotInThisStage`] for every plan, before
-/// anything of it is read, and the session is dropped unserved. Package S3-F1 writes it.
-pub fn apply(bytes: &[u8], session: Session) -> Result<Session, FaultStartError> {
-    let _ = (bytes, session);
-    Err(FaultStartError::NotInThisStage)
+pub fn apply(bytes: &[u8], session: Session, program: &Path) -> Result<Session, FaultStartError> {
+    decode::plan(bytes)
+        .and_then(|plan| {
+            session
+                .with_faults(plan)
+                .map_err(|error| crate::text::sim_error(&error))
+        })
+        .map_err(|detail| FaultStartError::Invalid {
+            path: faults_path(program),
+            detail,
+        })
 }
 
 /// The stderr text of a failure of the fault simulator's start: the file and what is wrong
-/// there (ER-2). The text is not part of the contract; the stage stub says "not in this
-/// stage", which the process test of this stage looks for (`hbs_sim.md` 28.1).
+/// there (ER-2). The detail text is not part of the contract.
 pub fn describe(error: &FaultStartError) -> String {
     match error {
         FaultStartError::Program { detail } => format!(
@@ -100,9 +103,6 @@ pub fn describe(error: &FaultStartError) -> String {
         FaultStartError::Read(InputError::PathForm { text }) => {
             format!("{text}: the fault plan's path is not a path this host reads")
         }
-        FaultStartError::NotInThisStage => "the fault plan is not applied: applying a fault \
-             plan is not in this stage (contracts 24 and 44 widened, hbs_sim.md section 28; \
-             package S3-F1 writes it), so the session is not served"
-            .to_owned(),
+        FaultStartError::Invalid { path, detail } => format!("{}: {detail}", path.display()),
     }
 }

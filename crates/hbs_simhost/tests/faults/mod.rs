@@ -1,25 +1,6 @@
-//! The fault simulator and the product host in this stage (contracts 24 and 44 widened,
-//! `hbs_sim.md` sections 28 and 29, contract row S3-C1 d and its fix round).
-//!
-//! The fault simulator `hbs-sim-faults.exe` is placed as a test places it (28.5): copied into an
-//! install layout under the file name `hbs-sim.exe`, with its fault plan beside it as
-//! `hbs-sim.exe.faults`, both names written here by hand. It starts as the product host does,
-//! then reads its plan, and applying the plan is the stage stub (28.1): code 2, nothing on
-//! stdout, one stderr line that says the plan is not applied and that this is not in this
-//! stage. Without its plan, or with an argument vector the product refuses, it fails before the
-//! stub with that other reason. The product host placed the same way with a plan beside it
-//! serves byte for byte as without one.
-//!
-//! Serving that ends without `shutdown`, by the end of stdin or by a broken transport, owes the
-//! stored safe plans, the same on both ways (29.1). Until package S3-F1 both keep their pinned
-//! answer (section 23, plan W-2 (a)): nothing of the safe plan is written. The tests of the end
-//! assert what holds before and after S3-F1 (the lines of the safe plan are the same on every
-//! way, a broken transport adds its one line last) and pin the rest; `hbs_sim.md` 31.3 says what
-//! S3-F1 asserts in place of each pin.
-//!
-//! The sessions are the first requests of `a_pass` on the inputs of the re-issued sessions
-//! (`hbs_wire.md` 21.1). Every run is `run_bounded` inside a supervised worker and is driven by
-//! the end of stdin and the exit, not by time.
+//! Real fault-host start, product isolation and common EOF/transport-failure safety.
+mod execution;
+mod safety;
 
 use hbs_rpc::{Id, MAX_LINE_BYTES, MessageKind};
 use hbs_testkit::{Bounded, run_bounded};
@@ -42,7 +23,7 @@ fn fault_program() -> &'static Path {
 }
 
 /// A fault plan of every kind on the roles and members of `board_a`, as the description
-/// document writes one (28.6). In this stage nothing reads past the bytes of the file.
+/// document writes one (28.6).
 const PLAN: &str = "schema = 1
 
 [[fault]]
@@ -147,14 +128,10 @@ fn assert_not_served(run: &Bounded, case: &str) -> String {
     text
 }
 
-/// The fault simulator placed as `hbs-sim.exe` with its plan beside it starts, reads the plan,
-/// and ends before serving with the stage stub (28.1): code 2, no answer to the requests on
-/// stdin, the one stderr line of the stub, and no journal beside it. The slips it catches: a
-/// fault simulator that serves without carrying its plan out (a gate test would take its
-/// answers for faulted ones), and one that ends for another reason.
+/// A valid fault plan serves and EOF writes the exact commanded and confirmed safety lines.
 #[test]
-fn the_fault_simulator_ends_before_serving_with_the_stage_stub() {
-    if supervised("faults::the_fault_simulator_ends_before_serving_with_the_stage_stub") {
+fn the_fault_simulator_serves_and_journals_its_eof_safety() {
+    if supervised("faults::the_fault_simulator_serves_and_journals_its_eof_safety") {
         return;
     }
     let case = case_folder();
@@ -162,17 +139,19 @@ fn the_fault_simulator_ends_before_serving_with_the_stage_stub() {
     let copy = placed(&case, "layout", fault_program(), Some(PLAN));
     let (stdin, _) = first_of_a_pass(3);
     let run = run_bounded(&copy, &args, &case, &stdin, PROGRAM);
-    let line = assert_not_served(&run, "with its plan");
-    assert!(line.contains("not in this stage"), "{line:?}");
-    assert!(line.contains("fault plan"), "{line:?}");
-    assert!(
-        !case.join("layout").join("hbs-sim.exe.journal").exists(),
-        "no journal in this stage"
+    assert_eq!(run.exit_code, Some(0), "{}", stderr(&run));
+    assert_eq!(masked_lines(&run.stdout), first_of_a_pass(3).1);
+    let expected =
+        b"hbs-sim: eof-safe d1 1 off commanded; output: output=off\nhbs-sim: eof-safe end\n";
+    assert_eq!(run.stderr, expected);
+    assert_eq!(
+        fs::read(case.join("layout/hbs-sim.exe.journal")).unwrap(),
+        expected
     );
 }
 
 /// Without a plan beside it the fault simulator does not serve either, and its line names the
-/// plan file it looked for and is not the stage stub (28.6). The slips it catches: a fault
+/// plan file it looked for (28.6). The slips it catches: a fault
 /// simulator that, missing its plan, serves as the product host (a gate test would run without
 /// its faults), and a stub that is answered before the plan is read.
 #[test]
@@ -189,13 +168,12 @@ fn without_its_plan_the_fault_simulator_names_the_plan_file_and_does_not_serve()
     let run = run_bounded(&copy, &args, &case, &stdin, PROGRAM);
     let line = assert_not_served(&run, "without its plan");
     assert!(line.contains("hbs-sim.exe.faults"), "{line:?}");
-    assert!(!line.contains("not in this stage"), "{line:?}");
 }
 
 /// The fault simulator's start is the product's first (28.6): an empty argument vector is the
 /// product's usage error, with its line, before the plan is looked at. The slip it catches: a
 /// fault simulator whose start differs from the product's, so that a gate test with a wrong
-/// argument vector would see the stub instead of the usage error.
+/// argument vector would see a plan error instead of the usage error.
 #[test]
 fn the_fault_simulator_starts_as_the_product_host_before_its_plan() {
     if supervised("faults::the_fault_simulator_starts_as_the_product_host_before_its_plan") {
@@ -208,7 +186,6 @@ fn the_fault_simulator_starts_as_the_product_host_before_its_plan() {
     let product_line = assert_not_served(&product, "product, no argument");
     let fault_line = assert_not_served(&faulty, "fault simulator, no argument");
     assert_eq!(fault_line, product_line);
-    assert!(!fault_line.contains("not in this stage"), "{fault_line:?}");
 }
 
 /// The product host placed as a test places the fault simulator, with a fault plan beside it,
@@ -251,13 +228,7 @@ fn the_product_host_reads_no_fault_plan_beside_it() {
 /// stderr line (the unreadable input has the fault line of section 20 before them); the end of
 /// stdin ends with code 0 and writes no other line.
 ///
-/// Pinned until package S3-F1 (section 23, plan W-2 (a)): no session writes a line of the safe
-/// plan. S3-F1 asserts in its place the lines of `d1`'s entry `off` and `end`, the same in the
-/// three (`hbs_sim.md` 31.3, 5); the rest stays.
-///
-/// The slips it catches: a host whose end of stdin and broken transport differ in what of the
-/// safe plan they write (once S3-F1 writes it); a broken transport that ends with code 0, writes
-/// a line after its own, or loses an answer before it; an end of stdin that writes a line.
+/// EOF and both transport failures run the same safety plan, before any final failure line.
 #[test]
 fn the_end_of_stdin_and_a_broken_transport_end_alike_for_the_safe_plan() {
     if supervised("faults::the_end_of_stdin_and_a_broken_transport_end_alike_for_the_safe_plan") {
@@ -294,11 +265,13 @@ fn the_end_of_stdin_and_a_broken_transport_end_alike_for_the_safe_plan() {
         Vec::<String>::new(),
         "the end of stdin writes no line of its own"
     );
-    // Pinned until S3-F1: no line of the safe plan.
+    // The exact safety command and its declared confirming read.
     assert_eq!(
         safe_plan,
-        Vec::<String>::new(),
-        "the pinned answer of section 23"
+        [
+            "hbs-sim: eof-safe d1 1 off commanded; output: output=off",
+            "hbs-sim: eof-safe end"
+        ]
     );
 
     // (case, stdin, its lines that are not the safe plan's: the lines of section 20 serving
@@ -345,13 +318,7 @@ fn the_end_of_stdin_and_a_broken_transport_end_alike_for_the_safe_plan() {
 /// `initialize` only; then `device.open` of `main` as `d1` and no safe plan; then also a safe
 /// plan without entries for `d1`, which is stored (21: an empty plan is taken).
 ///
-/// Pinned until package S3-F1 (section 23, plan W-2 (a)): nothing is written on stderr. S3-F1
-/// asserts in its place that `d1` is named, apart from the session without devices
-/// (`hbs_sim.md` 31.3, 5): `hbs-sim: eof-safe end` alone; `hbs-sim: eof-safe d1 no plan` and
-/// `end`; `hbs-sim: eof-safe d1 empty plan` and `end`.
-///
-/// The slips it catches: a host that refuses the empty plan or answers these sessions otherwise
-/// than the transcript; an end of stdin of these sessions that changes before S3-F1.
+/// No devices, an open device without a plan, and an empty plan remain distinguishable.
 #[test]
 fn open_devices_with_nothing_to_command_at_the_end_of_stdin() {
     if supervised("faults::open_devices_with_nothing_to_command_at_the_end_of_stdin") {
@@ -389,8 +356,13 @@ fn open_devices_with_nothing_to_command_at_the_end_of_stdin() {
             let stored: SafePlanStored = result(&written(&run.stdout)[*transcribed]);
             assert_eq!(stored.stored, 1, "{name}: the empty plan is stored");
         }
-        // Pinned until S3-F1: nothing on stderr.
-        assert!(run.stderr.is_empty(), "{name}: {}", stderr(&run));
+        // Every open device without commands is named.
+        let expected = match *transcribed {
+            1 => "hbs-sim: eof-safe end\n",
+            _ if *empty_plan => "hbs-sim: eof-safe d1 empty plan\nhbs-sim: eof-safe end\n",
+            _ => "hbs-sim: eof-safe d1 no plan\nhbs-sim: eof-safe end\n",
+        };
+        assert_eq!(stderr(&run), expected, "{name}");
     }
 }
 

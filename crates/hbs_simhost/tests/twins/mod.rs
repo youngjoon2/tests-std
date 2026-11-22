@@ -130,7 +130,13 @@ fn the_open_answer_carries_what_each_twin_declares_and_its_one_channel() {
         assert_eq!(endpoints(&mut simulator, &roles), expected, "{folder}");
         let finished = simulator.finish();
         assert_eq!(finished.code, Some(0), "{folder}");
-        assert!(finished.stderr().is_empty(), "{folder}");
+        let ids: Vec<String> = (1..=roles.len()).map(|index| format!("d{index}")).collect();
+        assert_eq!(
+            finished.stderr(),
+            crate::support::eof_without_plans(&ids.iter().map(String::as_str).collect::<Vec<_>>())
+                .as_bytes(),
+            "{folder}"
+        );
         assert!(finished.unexpected().is_empty(), "{folder}");
     }
 }
@@ -505,7 +511,10 @@ fn the_host_takes_the_events_of_every_change_instant_so_time_passes_whoever_list
     let finished = simulator.finish();
     assert_eq!(finished.code, Some(0));
     assert!(finished.unexpected().is_empty());
-    assert!(finished.stderr().is_empty());
+    assert_eq!(
+        finished.stderr(),
+        crate::support::eof_without_plans(&["d1", "d2"]).as_bytes()
+    );
 }
 
 /// The bound on the events a world keeps waiting (`hbs_sim.md` 3.1, `MAX_PENDING_EVENTS`,
@@ -653,7 +662,10 @@ fn a_change_instant_whose_events_pass_the_bound_alone_is_refused_whoever_listens
         "{:?}",
         finished.unexpected()
     );
-    assert!(finished.stderr().is_empty());
+    assert_eq!(
+        finished.stderr(),
+        crate::support::eof_without_plans(&["d1", "d2", "d3", "d4"]).as_bytes()
+    );
 }
 
 /// An entry of `device.safe` that the world does not carry out, here because its call alone
@@ -765,11 +777,28 @@ fn a_safe_entry_that_overflows_is_not_commanded_and_the_entries_before_it_stay_d
         channel: "twin".to_owned(),
         commanded,
     };
-    assert_eq!(done_safe.channels, vec![entry(true), entry(false)]);
+    assert_eq!(done_safe.channels[0], entry(true));
+    let mut failed = done_safe.channels[1].clone();
+    let reason = failed.reason.take().unwrap();
+    assert_eq!(failed, entry(false));
+    assert_eq!(
+        reason.kind,
+        Known::Known(hbs_wire::device::SafeReasonKind::WorldError)
+    );
+    assert!(reason.detail.unwrap().contains("65536 events"));
     assert_read(&lines[5], "halted", "the first entry stays done");
     assert_rejected(&lines[6], "probe.go, whose events pass the bound");
     assert_read(&lines[7], "halted", "the refused call changed nothing");
-    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert_eq!(stderr.lines().count(), 3, "{stderr}");
+    assert!(
+        stderr.starts_with("hbs-sim: eof-safe d1 1 halt commanded; state: state=halted\n"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("eof-safe d1 2 go not commanded (world_error):"),
+        "{stderr}"
+    );
+    assert!(stderr.ends_with("hbs-sim: eof-safe end\n"));
 }
 
 /// One argument of a call: its name, its value's text and its `as`.
@@ -839,5 +868,8 @@ fn a_reading_takes_the_arguments_its_parameters_declare() {
     }
     let finished = simulator.finish();
     assert_eq!(finished.code, Some(0));
-    assert!(finished.stderr().is_empty());
+    assert_eq!(
+        finished.stderr(),
+        crate::support::eof_without_plans(&["d1"]).as_bytes()
+    );
 }

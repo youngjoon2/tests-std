@@ -755,7 +755,7 @@ fn same_key(known: &Value, key: &Value) -> Result<bool, SimError> {
 
 /// The fields given for a reading or an event, each in the type of its field (section 5.4,
 /// item 3), in the order the type declares them, with the origin the type declares.
-fn placed(
+pub(crate) fn placed(
     role: &Name,
     declared: &Reading,
     given: Vec<(&Name, Value)>,

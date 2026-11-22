@@ -10,8 +10,7 @@
 //! twins and of the model nor what the call it is at does to the twin; the world knows no limit,
 //! so it does not look at whether a value is outside one.
 //!
-//! Building a world with a fault plan ([`World::with_faults`](crate::World::with_faults)) is not
-//! in this stage: package S3-F1 writes it.
+//! [`World::with_faults`](crate::World::with_faults) validates the plan before any call.
 
 use std::num::NonZeroU32;
 

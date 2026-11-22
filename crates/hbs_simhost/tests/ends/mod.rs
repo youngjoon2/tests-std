@@ -148,7 +148,12 @@ fn a_notification_and_a_response_get_no_answer_and_change_nothing() {
     let finished = simulator.finish();
     assert_eq!(finished.code, Some(0));
     let stderr = String::from_utf8_lossy(&finished.stderr()).into_owned();
-    assert_eq!(stderr.lines().count(), 2, "one line for each: {stderr}");
+    assert_eq!(
+        stderr.lines().count(),
+        4,
+        "two diagnostic lines and EOF safety: {stderr}"
+    );
+    assert!(stderr.ends_with(&crate::support::eof_without_plans(&["d1"])));
     assert!(finished.unexpected().is_empty());
 }
 
@@ -183,7 +188,8 @@ fn a_received_text_with_line_breaks_stays_on_the_one_stderr_line_of_its_event() 
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
     assert_eq!(run.exit_code, Some(0));
     assert_eq!(masked_lines(&run.stdout), reply_lines(&all[..1]));
-    let stderr = stderr_lines(&run.stderr, 1);
+    let stderr = stderr_lines(&run.stderr, 2);
+    assert!(stderr.ends_with(&crate::support::eof_without_plans(&[])));
     assert!(stderr.contains("not a\u{240D}message"), "{stderr:?}");
 
     let folder = case.join("notification");
@@ -195,6 +201,7 @@ fn a_received_text_with_line_breaks_stays_on_the_one_stderr_line_of_its_event() 
     assert_eq!(opened.device, "d1");
     let finished = simulator.finish();
     assert_eq!(finished.code, Some(0));
-    let stderr = stderr_lines(&finished.stderr(), 1);
+    let stderr = stderr_lines(&finished.stderr(), 3);
+    assert!(stderr.ends_with(&crate::support::eof_without_plans(&["d1"])));
     assert!(stderr.contains("a\u{240D}\u{240A}b"), "{stderr:?}");
 }

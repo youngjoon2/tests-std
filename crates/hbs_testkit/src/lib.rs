@@ -8,10 +8,14 @@
 
 mod bounded;
 mod job;
+mod loopback;
 pub mod peer;
 mod scratch;
+mod started;
 mod supervisor;
 
 pub use bounded::{Bounded, run_bounded};
+pub use loopback::{Exchange, LoopbackPeer, loopback_peer};
 pub use scratch::scratch_dir;
+pub use started::{Started, start_bounded};
 pub use supervisor::{Limits, Role, supervise};

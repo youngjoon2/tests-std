@@ -170,6 +170,16 @@ pub fn case_folder() -> PathBuf {
     std::env::current_dir().unwrap()
 }
 
+/// Hand-written 29.2 expectation for open devices that have no saved plan.
+pub fn eof_without_plans(devices: &[&str]) -> String {
+    let mut lines = String::new();
+    for device in devices {
+        lines.push_str(&format!("hbs-sim: eof-safe {device} no plan\n"));
+    }
+    lines.push_str("hbs-sim: eof-safe end\n");
+    lines
+}
+
 /// One input file of a run: the kind word of its argument group, its bytes, and the digest
 /// the argument gives.
 #[derive(Clone)]

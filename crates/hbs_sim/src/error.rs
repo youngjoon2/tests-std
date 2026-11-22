@@ -47,8 +47,4 @@ pub enum SimError {
     /// ([`World::with_faults`](crate::World::with_faults), description document 28.7). The
     /// world does not pick one of them.
     DuplicateFault(FaultAt),
-    /// Stage stub of contracts 24 and 44 widened: building a world with a fault plan
-    /// ([`World::with_faults`](crate::World::with_faults)) is not in this stage. Package S3-F1
-    /// writes it and removes this variant (description document 28.1).
-    NotInThisStage,
 }
