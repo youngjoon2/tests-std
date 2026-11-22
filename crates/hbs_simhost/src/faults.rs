@@ -6,7 +6,7 @@
 //! `hbs-sim.exe` never reads a fault plan (`hbs_sim.md` 28.5). A test places the fault simulator
 //! in an install layout under the file name `hbs-sim.exe`, with the plan file beside it, the way
 //! the replay peer is placed (`hbs_testkit.md` 6.1): for a copy `<layout>\hbs-sim.exe` the plan is
-//! `<layout>\hbs-sim.exe.faults` and the journal of the end of stdin is
+//! `<layout>\hbs-sim.exe.faults` and the journal of the safe plan (section 29) is
 //! `<layout>\hbs-sim.exe.journal`.
 //!
 //! Applying a plan (decoding the file, building the world with it, the host's share of the
@@ -24,7 +24,8 @@ use crate::session::Session;
 pub const FAULTS_SUFFIX: &str = ".faults";
 
 /// Appended to the fault simulator's own file name to name the journal it writes the lines of
-/// the end of stdin to (`hbs_sim.md` 29.2).
+/// the safe plan of a serving that ends without `shutdown` to (`hbs_sim.md` 29.2): made new at
+/// the end of its start, never over a file already there.
 pub const JOURNAL_SUFFIX: &str = ".journal";
 
 /// `<program>` + [`FAULTS_SUFFIX`]: the fault plan a fault simulator placed at `program` reads.

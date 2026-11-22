@@ -26,7 +26,16 @@
 //! variable or setting, starts no process and never waits in real time. It sends no request and
 //! no notification but `device.event`, and no `log`. Limits are not looked at: the guard is in
 //! the engine of `hbs.exe`. It reads no fault plan: the only way to faults is the test-only
-//! executable (section 28.5).
+//! executable (section 28.5). The fault simulator differs from it in two files only: it reads
+//! its fault plan beside its own executable (28.6) and writes its journal there (29.2); the rest
+//! of this paragraph holds for it too (sections 17 and 25, guarantee 6).
+//!
+//! When serving ends without `shutdown`, by the end of stdin or by a broken transport, the
+//! stored safe plans of the session are due, the same on both ways (section 29.1): losing the
+//! engine shows as either, after the moment it died. Commanding them is package S3-F1's; until
+//! then both ways keep their pinned answer of section 23 (plan W-2 (a)): nothing is commanded,
+//! the end of stdin ends with code 0 and writes nothing more, and a broken transport ends with
+//! its one stderr line and code 1.
 
 mod args;
 mod faults;
@@ -120,7 +129,15 @@ fn serve_with_faults(args: &[OsString]) -> Result<(), HostError> {
 fn serve_session(session: session::Session) -> Result<(), HostError> {
     let (server, events) = hbs_rpc::serve_stdio(serve::policy())
         .map_err(|error| HostError::NotStarted(start::StartError::Serve(error)))?;
-    serve::serve(&server, events, session).map_err(HostError::Transport)
+    match serve::serve(&server, events, session) {
+        Ok(serve::Ended::Shutdown) => Ok(()),
+        // The two ways serving ends without `shutdown` (section 29.1): the stored safe plans
+        // are due on both, the same, before the end of each (code 0, or the one line of the
+        // broken transport and code 1). Package S3-F1 commands them here; until then both keep
+        // the pinned answer of section 23 and command nothing.
+        Ok(serve::Ended::InputEnd) => Ok(()),
+        Err(failure) => Err(HostError::Transport(failure)),
+    }
 }
 
 /// The exit code of each way the host ends (section 24).

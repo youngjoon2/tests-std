@@ -36,8 +36,9 @@
 //! - `faults`: contracts 24 and 44 widened in this stage (sections 28 and 29): the test-only
 //!   fault simulator placed as `hbs-sim.exe` ends with the stage stub, without its plan or with
 //!   a refused argument vector it ends for that reason, the product host reads no fault plan,
-//!   its end of stdin after a stored plan is the pinned answer, and the names of the files
-//!   beside the fault simulator.
+//!   the end of stdin and a broken transport end alike for the safe plan, open devices with
+//!   nothing to command at the end of stdin (both with the pinned answer until package S3-F1),
+//!   and the names of the files beside the fault simulator.
 
 #![expect(
     clippy::unwrap_used,
