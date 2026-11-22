@@ -233,3 +233,12 @@ S3-CS의 별도 검토(`S3-CS\review.md`)는 수정 필요, 주요 1(F1), 경미
 - C2: `제품 자리(확인됨)`은 진단 띠에서 경고 모양이 아니다(범위에 `hbs_view_source/src/language.rs`를 더했다).
 - C3: 받아들인다(계약대로).
 - C4: 고정에 맞는 판 가운데 매니페스트가 깨진 것이 있으면 그 고정은 아무것도 고르지 않고 문제 줄이 이름 댄다(fail-closed).
+
+## 21. S3-CS 수정 회차의 수락 (2026-11-22)
+
+수정 회차(`38c3ff7`, 핵심 gate PASS)를 받아들인다. 재검토는 없고 주도 세션이 차이를 읽었다(ADR 0026).
+- **F1(안전).** `crates/hbs_files/src/load.rs`의 `pack_part`: 제품 자리의 상태는 `product_state`(기대 표와 id·판·다이제스트)의 답뿐이고 `states`는 사용자와 프로젝트 자리에만 쓰인다. 고쳐졌다.
+- 요청의 답: (1) 새 표면(`discover_packs`의 `pinned`, `DiscoveryProblem::{NotPinned, NotPinnedTooMany}`, `Discovery::user_unknown`, `PlaceProblem::{NotPinnedTooMany, PinFitUnknown}`, `PartProblem::Linked`, `StripKind::VerifiedPack`)을 받는다. 새 글은 [출발점]이다. (2) C4의 넓힘(판을 알 수 없는 고정한 폴더 전부)과 그것을 장소 문제 `PinFitUnknown`으로 둔 것을 받는다. (3) 고정하지 않은 판 폴더를 들여다보지 않는 것과 고정한 id 폴더를 이름으로 찾고 `fs::canonicalize`의 마지막 이름으로 철자를 견주는 것을 받는다. (4) 띠의 확인된 팩 모양(`Info`)은 화면 확인표 2차에 올린다. (5) 소유자에게 알렸다(2026-11-22).
+- **S3-R의 렌즈에 둔다.** (가) 신뢰 기록의 `states`가 사용자·프로젝트 자리의 팩에 `Product`를 줄 수 있는가(상태 값의 출처가 제품 확인이 아닌데 `Product`가 보이면 정직성 위반). (나) `load.rs:85`의 새 `unreachable!`(발견이 고정하지 않은 사용자 팩을 주지 않는다는 불변식)은 크레이트의 기존 꼴(`codec.rs:366`, `digests.rs:27`, `load.rs:484`)과 같다. 단계 끝에 `hbs_files`의 `unreachable!`을 타입 길로 바꿀지 본다. (다) `passes_link`는 `symlink_metadata`를 읽지 못한 마디에서 멈추고 링크가 아니라고 본다(그 뒤 읽기가 실패해 문제가 된다).
+- 실제 junction 사례는 판정 19절의 1의 틈 그대로다.
+- 주도 세션의 일: 설계 3장의 "가칭 `released_by`"와 `write8..64`의 `span`(판정 14절 R3).
