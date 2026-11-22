@@ -25,6 +25,12 @@
 //! verb ([`release_faults`], held where [`Registry::build`] takes a pack place's type); and two
 //! keys of a verb, `released_by` ([`Verb::released_by`]) and the write width `span` of an
 //! `address` parameter ([`Verb::spans`]).
+//!
+//! The contract 25 widening of stage 3 (`hbs_catalog.md` 27) makes the grammar the decoder
+//! reads a parameter's `type`, `default` and `range` with public, so that a schema written
+//! elsewhere (a driver's `settings` and `target`, held against by `hbs_plan`) is read by the
+//! same functions and not by a copy: [`read_type_word`], [`read_typed_value`],
+//! [`read_typed_range`].
 
 mod build;
 mod command;
@@ -54,6 +60,7 @@ pub use command::{
     MAX_CALL_DEPTH, Output, group_command, member_commands,
 };
 pub use decode::decode_type;
+pub use forms::{read_type_word, read_typed_range, read_typed_value};
 pub use keyword::{KEYWORD_ENTRIES, KeywordEntry, keyword_entry};
 pub use kind::CatalogKind;
 pub use model::{
