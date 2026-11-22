@@ -1,0 +1,12 @@
+hbs-lines 1 adapter-intake
+{"id":"r1","jsonrpc":"2.0","method":"device.safe","params":{}}
+{"jsonrpc":"2.0","method":"device.safe","params":{}}
+{"jsonrpc":"2.0","method":"device.kick","params":{}}
+{"jsonrpc":"2.0","method":"device.credit","params":{}}
+{"jsonrpc":"2.0","method":"device.cancel","params":{}}
+{"jsonrpc":"2.0","method":"tunnel.read","params":{}}
+{"jsonrpc":"2.0","method":"log","params":{}}
+{"id":"r2","jsonrpc":"2.0","method":"log","params":{}}
+{"jsonrpc":"2.0","method":"example_unknown","params":{}}
+{"id":"r3","jsonrpc":"2.0","method":"example_unknown","params":{}}
+{"id":"r4","jsonrpc":"2.0","result":{}}

@@ -1,0 +1,157 @@
+# hbs_adapter: 제품 어댑터 런타임 (계약 34r)
+
+S3-C3a c의 계약이다. 받는 분류, 처리 우선순위, 오류 철자와 상수는 본문이다. 서빙, EOF 감시, 저장 안전 계획과 실행, 공통 단조 시각은 S3-N5b가 채운다. 지금은 드라이버 콜백도 부르지 않고 표지 오류로 끝난다.
+
+## 1. 책임과 공개 표면
+
+이 크레이트는 `hbs_rpc::serve_stdio` 위에서 장비용 묶음 A·B·C를 받는다. 전송 필드와 철자는 [hbs_wire.md](hbs_wire.md) 3·17·24절의 것이다. 장비 통신은 transport를 링크한 드라이버 실행 파일이 한다. 이 크레이트는 transport·bench에 닿지 않는다. 시뮬레이터 호스트는 옮겨 오지 않는다(OD-47). 적합성 벡터·판정·수준·보고서·세션은 hbs_link의 34c이며 C2b b1/N6c가 채운다.
+
+| 표면 | 뜻 |
+|---|---|
+| `Device: Send` | IO 작업자가 소유한다. control, attach, open, invoke, safe_item, subscribe, close |
+| `DeviceControl: Send + Sync` | IO 작업자와 독립인 Arc 핸들. cancel, kick, health, tunnel_read |
+| `AdapterIdentity` | 프로토콜의 PeerInfo와 매니페스트 다이제스트. 장비 신원이나 신뢰의 증거가 아니다 |
+| `AdapterLimits`, `PRODUCT_LIMITS` | EOF 종료 기한·안전 계획 시작 지연의 선언. 실행 파일의 코드 값이며 새 사용자 설정이 아니다 |
+| `serve(device, identity, limits)` | stdio를 서빙하고 AdapterExit 또는 AdapterError |
+| `Stamp`, `stamp()` | 시스템 공통 단조 ns. 값의 구성자는 비공개이며 clock은 언제나 Adapter |
+| `watch_eof(future)` | 독립 종료 신호를 기다리는 경계. serve는 IO 작업자와 별도 감시자에서 Server::termination을 준다 |
+| `SavedPlans::new/store/execute` | 장치별 마지막 판과 같은 안전 실행기. `SafeScope::Device`는 명시적 safe, AllOpened는 EOF/전송 상실 |
+| `intake(Method)`, `priority(Method)`, `policy()` | 아래 받는 칸과 실행 차례. 정책을 모든 수신 메시지에 쓴다 |
+
+Device를 쥔 mutex에서 막힌 invoke와 EOF 감시·취소·kick·터널 수신을 함께 잠그지 않는다. 그래서 제어 동작을 DeviceControl로 갈랐다. 호출자는 control 핸들을 서빙 전에 받고, 장비 IO와 별도의 bounded 경로에서 쓴다. 이 분리는 막힌 드라이버를 안전하게 만든다는 보장이 아니다. 드라이버도 제어 핸들 안에서 같은 잠금을 기다리지 않아야 하며, 지키지 않으면 런타임의 종료 기한이 마지막 경계다.
+
+Device는 open에서 DeviceOpened를, invoke에서 CallOutput을 준다. CallOutput은 Outcome과 이름·ArgValue·Origin인 ReturnedValue만 가진다. 런타임이 호출 앞뒤를 stamp로 감싸 wire의 시각과 clock을 붙인다. safe_item은 Commanded 또는 이유를 가진 NotCommanded다. Commanded는 안전 상태에 도달했다는 뜻이 아니다(HB-17).
+
+attach로 주는 SyncSender는 DRIVER_OUTPUT_SLOTS만큼만 담는다. DriverOutput은 Sample, Tunnel, Log다. Sample은 구독 id, 읽은 범위의 Stamp(이른 경계는 Option), 도착 Stamp, 출처와 자료를 가진다. 드라이버가 시간을 모르면 earliest=None이고 도착 시각만 찍는다. 손실 없는 Sample/Tunnel의 과부하를 버리고 계속 성공하지 않는다. 드라이버와 런타임은 그 실패로 연결을 끝내고 저장 계획을 실행한다. Log만 손실 허용이다. 출력 때문에 EOF 감시자가 막히지 않는다.
+
+## 2. 받는 분류와 차례
+
+RPC의 받는 칸은 Urgent/Normal/Lossy 셋이다. 보내는 Lane::Kick/Flow와 다른 개념이다. 킥용 받는 칸을 새로 만들지 않는다. 수신 뒤 런타임의 DispatchPriority가 Safe < Kick < Flow < Normal < Log 순서를 지킨다(HB-18). 같은 우선순위는 받은 차례다. 이미 쓰는 프레임을 자르거나 한 장비에 동시에 두 명령을 쓰는 의미가 아니다.
+
+| Method | 받는 칸 | 처리 칸 | 제품 런타임의 소비 |
+|---|---|---|---|
+| Initialize | Normal | Normal | 악수·다이제스트·두 기한 선언 |
+| DeviceOpen | Normal | Normal | 주소/설정은 드라이버, 열린 순서와 모드는 런타임 |
+| DeviceSafePlan | Normal | Normal | 마지막 판 저장 |
+| DeviceInvoke | Normal | Normal | 하나의 일반 장비 호출 |
+| DeviceSafe | Urgent | Safe | 저장한 계획 실행 |
+| DeviceClose | Normal | Normal | 닫고 그 장치의 계획·구독 제거 |
+| Shutdown | Normal | Normal | 정상 끝내기 |
+| SimAdvance | Normal | Normal | 제품 어댑터는 unsupported |
+| DeviceSubscribe | Normal | Normal | 스트림 구독 |
+| DeviceMark | Normal | Normal | credit 안에서 앞 항목을 비운 뒤 장벽 답 |
+| DeviceCredit | Normal | Flow | 구독의 메시지 credit |
+| DeviceEvent | Normal | Normal | 반대 방향 메시지이므로 장치에 넘기지 않음 |
+| Log | Lossy | Log | 반대 방향 메시지, 손실 허용 진단 |
+| DeviceCancel | Normal | Flow | 원 호출을 이름으로 취소 |
+| DeviceKick | Normal | Kick | 선언한 watchdog 경로 |
+| DeviceHealth | Normal | Normal | 건강 보고, 무장 승인 아님 |
+| TunnelWrite | Normal | Normal | 드라이버→호스트의 손실 없는 바이트 |
+| TunnelRead | Normal | Normal | 호스트→드라이버 메모리 끝의 바이트 |
+
+표는 Method::ALL 18개를 빠짐없이 덮는다. 모르는 요청과 응답, 알려진 알림 메서드를 잘못 요청으로 보낸 메시지는 Normal이다. 모르는 알림은 Lossy다. safe를 알림으로 보내면 Normal이며 긴급 예약 칸을 차지하지 않는다. 분류가 잘못된 방향·봉투를 유효하게 만들지는 않는다. 본문·방향·종류를 검사한 뒤 잘못된 요청에 오류를 답하고, 잘못된 알림에는 답을 만들어 보내지 않는다.
+
+`RECEIVE_RESERVE=4`로 로그·stderr가 일반/긴급 마지막 네 칸을 차지하지 못한다. rpc의 추가 긴급 예약 칸도 그대로다. 일반 요청을 작업자에서 하나씩 끝낼 때까지 수신을 멈추면 안 된다. 별도 수신자는 bounded 분류 큐를 계속 채우고, 다음 작업을 고를 때 위 차례를 적용한다. 큐가 넘치면 손실 없이 연결 실패로 드러내고 EOF와 같은 안전 실행으로 간다. 로그 홍수 때문에 safe/cancel이 장비 IO 뒤에 묻히면 계약 위반이다.
+
+## 3. 안전 계획, 종료와 기한
+
+### 3.1 저장과 명시적 안전화
+
+- 장치가 열려 있어야 저장한다. 장치별 revision은 이전보다 커야 한다. 같거나 작은 판은 wire의 out_of_range다. 한 판 전체가 검사되어 저장되기 전에는 stored를 답하지 않는다. 실패하면 이전 판이 남고 성공한 것처럼 답하지 않는다. 알지 못하는 장치/끝점/채널/안전 항목을 바꾸어 보내지 않는다.
+- 빈 계획도 저장할 수 있다. 미저장(None)과 저장된 빈 계획을 구분한다. 역할의 안전 위치와 어떤 동작이 안전인지는 호스트의 타입/계획 계약이 정한다. 런타임이 이름에서 안전 동작을 추론하지 않는다.
+- 실행은 마지막 저장 판의 항목만 쓴다. 시작 지연이 작은 항목부터, 같으면 장치를 연 차례, 그다음 그 장치 계획 안의 차례다. 지연은 실행 시작에서 잰 절대 기준이다. 같은 장치의 진행 중 호출에 저장 유예가 있으면 실행 시작부터 그 유예까지 먼저 기다린다. 유휴 채널에 유예를 붙이지 않는다. 시작 가능 시각은 실행 시작 + max(시작 지연, 적용되는 유예)이며 앞 항목이 늦으면 가능한 다음 시각으로 미뤄진다. 이미 명령 중인 IO와 안전 명령을 겹치지 않는다.
+- 유예 0의 진행 중 호출은 독립 control.cancel을 먼저 요청한다. 유예가 있는 호출은 완료 또는 유예 끝 뒤 취소를 요청한다. 취소 뒤에도 IO 작업자가 돌아오지 않으면 같은 장비에 새 명령을 동시에 보내지 않는다. 종료 기한에 끝내고 미지령/미완료로 드러낸다. Rust 작업 스레드를 임의로 강제 종료하지 않는다.
+- 항목 하나의 거절은 뒤 항목의 시도를 막지 않는다. safe_item에 주는 기한은 전체 안전 요청/EOF 기한의 남은 구간을 넘지 않는다. 전체 기한 뒤에는 새 장비 IO를 시작하지 않는다. 아직 못 한 항목도 성공으로 생략하지 않는다.
+- device.safe와 EOF는 SavedPlans의 같은 실행기를 쓴다. safe의 답은 채널별 commanded와 선택 이유다. 장비 상태 확인은 엔진의 몫이다. 응답을 쓴 뒤에도 장치가 안전하다고 단정하지 않는다.
+
+### 3.2 독립 EOF 경로
+
+serve는 RPC 종료 신호를 IO 작업자와 별도 감시자에서 기다린다. stdin EOF뿐 아니라 읽기 실패, 손실 없는 큐 넘침, stdout/Receipt 실패, 사건 흐름의 비정상 끝에도 같은 저장 계획을 실행한다. 부모가 어느 순간 죽었는지에 따라 안전 동작이 달라지지 않는다(판정 27절, HB-16). stdout이 죽은 뒤 답을 쓰려고 안전화를 기다리게 하지 않는다.
+
+정상 shutdown은 새 일반 호출을 막고 열린 장치의 안전 처리를 끝낸 뒤 닫고 응답·종료한다. 장치가 이미 닫혀 있으면 그 장치를 다시 열어 안전화하지 않는다. 안전 도중의 EOF는 같은 실행을 한 번만 이어 가며 항목을 다시 보내지 않는다. 닫힘을 두 번 관찰했다고 두 안전 계획을 병렬로 실행하지 않는다.
+
+열린 장치에 저장한 계획이 없으면 그 장치에는 아무것도 보내지 않는다. 타입의 고정 안전 상태를 대신 만들지 않는다. 다른 장치의 저장 계획은 계속한다. 미저장과 빈 계획은 각각 이름을 붙인다. EOF/전송 실패에서는 아래 stderr 줄을 LF로 쓴다. CR/LF가 값 안에 있으면 U+240D/U+240A로 보인다. 실패한 stderr도 안전화를 중지시키지 않는다.
+
+```text
+hbs-adapter: eof-safe <장치> no plan
+hbs-adapter: eof-safe <장치> empty plan
+hbs-adapter: eof-safe <장치> <차례> <동작> commanded
+hbs-adapter: eof-safe <장치> <차례> <동작> not commanded (<이유>): <상세>
+hbs-adapter: eof-safe end
+```
+
+차례는 계획 안에서 1부터 센다. 이유는 wire SafeReasonKind의 철자이며 새 이유 목록이 아니다. 미저장/빈 계획 줄은 열린 순서로 항목 줄 앞에 온다. end는 계획 처리를 끝까지 한 경우만 쓰며 기한 강제 종료나 중간 실패를 숨기지 않는다. 이는 장비의 확인 읽기를 했다는 줄이 아니다. 시뮬레이터의 확인 읽기 표를 그대로 가져오지 않는다.
+
+| AdapterExit | 코드 | 뜻 |
+|---|---|---|
+| Done | 0 | 정상 종료, 또는 EOF 안전 계획의 모든 항목을 지령함. 물리적 도달 판정 아님 |
+| NoSafePlan | 70 | 열린 장치 중 하나 이상에 계획이 미저장 |
+| SafetyIncomplete | 71 | 항목 미지령 등 안전 실행이 온전히 끝나지 않음 |
+| Deadline | 72 | 선언한 EOF 종료 기한에 끝남. 완료했다고 주장하지 않음 |
+| Protocol | 73 | 복구할 수 없는 서빙/프로토콜 실패 |
+| Io | 74 | 전송·장치 제어 실패로 연결을 끝냄 |
+
+여러 원인이면 Deadline > SafetyIncomplete > NoSafePlan > Io > Protocol > Done 순서로 종료 코드를 정하고 개별 근거를 지우지 않는다. 빈 계획은 미저장이 아니다. 열린 장치가 없으면 end 줄 하나이며 미저장 장치가 있다고 지어내지 않는다. 70 이상은 이 어댑터 프로세스의 코드이지 hbs 실행 기록의 종료 코드가 아니다.
+
+### 3.3 선언한 한도
+
+제품 기본은 EOF_DEADLINE_MS=5,000, LATENCY_BOUND_MS=100이다. 전자는 EOF 관찰부터 프로세스 끝까지, 후자는 신호를 받아 저장 계획을 시작하는 런타임 지연의 상한이다. 시작 지연·유예·장비 응답 시간 자체를 100ms 안으로 줄인다는 뜻이 아니다. 5초는 끝없이 붙잡힌 어댑터를 남기지 않는 기본 코드 상한이고, 100ms는 이벤트 기반 dispatch의 선언이다. 둘 다 물리적 안전 도달 보장이 아니며 적합성에서 실제 프로세스 끝을 검증한다.
+
+각 실행 파일은 코드로 AdapterLimits를 제공하고 initialized의 기존 선택 멤버 둘로 선언한다. 0, 지연 한도가 EOF 기한보다 큼, 시각 덧셈 오버플로는 InvalidLimits로 서빙 전에 거부한다. 값을 올리는 환경 변수나 사용자 옵션은 없다. 엔진의 T1/T2·최악 시간 계산은 [hbs_engine.md](hbs_engine.md) 17절의 것이며 이 상수가 대신 정하지 않는다. 계획의 지연 때문에 기한 안 실행을 약속할 수 없다면 저장을 거부하고 이유를 보인다. 이미 저장한 계획 중 기한에 못 한 것은 미완료다.
+
+상한: 장치 16, 장치당 안전 항목 128, 구독 8, 드라이버 출력 큐 16, 한 원문 응답 65,536바이트다. 큐/항목이 무한히 쌓이지 않게 한 코드 상수다. 초과를 묵살·잘라 성공시키지 않는다. 원문 응답 상한은 transport의 한 부름 상한과 같고, 최대 16진 표현도 RPC 256 KiB 줄 안에 든다. 나머지 설명 때문에 줄 상한을 넘으면 직렬화 실패가 연결 실패로 보인다.
+
+## 4. 취소, kick, health와 safe_only
+
+- cancel은 호출 글을 DeviceControl로 넘긴다. 이미 끝난/모르는 호출은 장치에 새 바이트를 보내지 않는다. 알림이므로 성공 답·취소 완료를 지어내지 않는다. 원래 호출의 답이 결과를 말한다. 기한이 지나면 그 호출은 outcome_unknown이고 재전송하지 않는다.
+- kick은 선언된 watchdog 경로만 부른다. 알림이라 답이 없고, 정상 kick마다 stderr를 쌓지 않는다. 지원 안 함·거절·IO 실패가 확인되면 실패 근거를 적고 서빙을 실패로 끝내 저장 계획으로 간다. 거절을 성공으로 숨긴 채 무장된 연결을 유지하지 않는다. 호스트는 연결 상실을 보고 해제한다. 이것은 호스트의 매번 kick 성공 확인을 만들어 내지는 않는다.
+- health는 드라이버가 확인한 상태를 Healthy/Unhealthy/Unknown으로 옮긴다. 질의/근거가 없으면 Unknown과 그 이유이며 Healthy로 채우지 않는다. 드라이버가 Unsupported를 내도 Unknown 보고에 이유를 남긴다. 읽기 실패는 원인 있는 오류다. 상태가 좋은 것은 무장 허가가 아니다.
+- SafeOnly로 연 뒤에는 safe_plan, safe, close, shutdown만 장비 동작을 만들 수 있다. invoke·subscribe·health 같은 요청은 장비에 아무것도 쓰지 않고 Rejected다. cancel/kick/credit 같은 알림도 일반 동작이나 재무장을 만들지 않는다. 허용되지 않은 알림에는 답이 없고 그 사실을 진단한다. 터널 수신은 이미 허용된 안전 IO를 완성하는 바이트 전달만 하며 명령으로 해석하지 않는다.
+- safe_only에서 확인 읽기를 일반 invoke 예외로 열지 않는다. 따라서 safe 응답은 지령 여부만 확인하고 물리적 끝 상태는 확인 불가로 남을 수 있다. engine 17절의 “safe-only는 저장 계획과 안전 확인만”이라는 문장은 이 제한을 넘는 별도 invoke 허가로 읽지 않는다. 일반 모드로 복귀하는 길이 없다.
+
+## 5. 시각, 출처, 실패의 원문
+
+stamp는 Windows 시스템 공통 QueryPerformanceCounter/QueryPerformanceFrequency만 쓴다(OD-26). 정수 u128로 counter × 1,000,000,000 / frequency를 계산하고 u64 범위를 검사한다. 실패·음수·주파수 0·오버플로는 원인 있는 Clock 오류이며 Instant 상대값이나 0으로 대신하지 않는다. 공통 카운터 원점이므로 서로 다른 프로세스 시작 시각을 빼지 않는다. 사용 기능은 S3-C0이 둔 Win32_System_Performance 하나다.
+
+Stamp의 clock은 Adapter다. 호출의 값은 실행 앞뒤 범위, 장치 시각이 없는 사건은 earliest=None과 도착 시각이다. 시간 구간은 역전되지 않고 각 구독의 관찰 시각도 뒤로 가지 않는다. 호스트의 엔진 시계로 옮길 수 있는지는 호스트가 실제 설치 실행 파일을 알아야 한다. peer 이름이나 드라이버가 말한 기한만으로 공통 시계를 믿지 않는다. 코드 팩·결함 상대의 임의 시각은 원문 기록이지 부재 판정 증거가 아니다.
+
+출처 상한은 타입 정의다. 드라이버는 그보다 낮출 수만 있고 되읽지 못한 값은 Commanded다. CallOutput/StreamSample의 출처가 호스트가 아는 원천을 바꾸지 않는다. 장비 응답의 Rejected와 접촉 전 ErrorKind::Rejected를 구분한다.
+
+DeviceError는 wire의 여섯 ErrorKind와 선택 설명·받은 원문 바이트를 가진다. spelling은 wire의 as_str을 호출한다. 런타임은 원문을 기존 data.detail의 자유 글에 `received_hex=<소문자 16진>`으로 덧붙인다(설명이 있으면 `; ` 뒤). 새 묶음 A 멤버나 오류 종류를 만들지 않는다. None과 빈 원문은 다르다. 틀린 바이트를 값/0/성공으로 바꾸지 않는다. 기한 뒤의 결과는 outcome_unknown이고 같은 요청을 다시 쓰지 않는다.
+
+## 6. 스트림과 터널
+
+구독·credit·seq·mark·watermark의 뜻은 wire 17절 B1~B17 그대로다. credit은 항목 수가 아닌 event 메시지 수다. 메시지를 보내기 전에 차감하고, 부족하면 bounded 대기한다. 0을 기본 credit으로 바꾸지 않는다. 구독 id는 연결에서 재사용하지 않는다. mark는 그 스트림에 쌓인 앞 항목을 credit 안에서 모두 보낸 뒤 마지막 seq로 답하고, credit 대기 중에도 수신·취소·EOF는 계속 진행된다. 처리한 앞 항목이 없는 경우만 seq 0이다.
+
+through는 그 시각까지 보지 못한/잡고 있는 항목이 없다는 증거가 있을 때만 낸다. 벽시각이 흘렀거나 큐가 비었다는 이유만으로 지어내지 않는다. 모르는 시각은 없음으로 보인다. 3단계 기술 파일 스트림은 줄 프레이밍에 한한다(C3a d/N5c).
+
+메시지 수준 모르는 멤버는 수신 호스트가 받은 순서의 경로·원문 JSON으로 기록한다(wire 23·26절, record 20절, N4l/N4r). 항목 해석에 모르는 필드가 없다고 메시지의 추가 멤버를 지우지 않는다. 어댑터의 로그로 대신 기록하지 않는다. 제품 런타임이 알지 못하는 뜻을 해석하거나 송신 값에 기본값을 끼우지 않는다.
+
+터널 주소는 적합성 전용이고 실제 벤치 주소가 아니다. 드라이버 실행 파일이 transport 메모리 쌍과 wire의 TunnelRead/Write를 잇는다. adapter는 수신 바이트를 독립 DeviceControl::tunnel_read로 전달하고 드라이버가 보낸 DriverOutput::Tunnel을 알림으로 쓴다. 바이트는 손실 없는 Normal이며 스트림 credit에 묶지 않는다. 장비 IO가 답을 기다리는 동안에도 터널 수신을 넘길 수 있어야 한다. 어댑터에 transport 간선을 더하지 않는다([hbs_transport.md](hbs_transport.md) 4절).
+
+## 7. 시험 전용 실행 파일과 단계 경계
+
+hbs-adapter-rig는 제품 배치에 들지 않는 testBins 실행 파일이다. 현재 인자와 관계없이 stdout을 쓰지 않고 `hbs-adapter: NotInThisStage` 한 줄과 코드 2로 끝난다. 감독기 아래 시험이 그 세 가지를 확인한다. 실제 장치·포트·네트워크를 열지 않는다.
+
+N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `--case <idle|blocked|grace|safe-failure|stream> --journal <절대 경로>`다. 일지는 target 아래 scratch의 새 파일로만 만들며, 기존 파일·쓰기 실패면 서빙 전에 실패한다. 환경 변수·숨은 옵션이 없다. 호출 읽음, 취소 수신, 안전 항목·유예 완료, 마지막 end를 일지에 순서대로 flush한다. 시작 판은 `hbs-adapter-journal 1`이다. 각 항목은 한 LF 줄이며 장치·호출 식별은 EXAMPLE 같은 손 값이다. N5b가 이 꼴의 상세 항목 표와 시험을 채운다. 기다림은 요청 수신·EOF·취소·프로세스 끝 사건으로 풀며 sleep하지 않는다. 실제 런타임을 복제한 가짜 서버나 `#[path]` 소스 재사용은 없다.
+
+단계 오류는 serve, watch_eof, SavedPlans::store/execute, stamp 다섯 자리다. 모두 AdapterError::NotInThisStage에 작업 이름을 싣는다. rig의 임시 종료와 함께 N5b가 없앤다. SavedPlans::new는 빈 껍질의 생성자일 뿐 저장 성공을 뜻하지 않는다. 테스트는 각 표지가 IO/콜백 전에 나오는지 확인한다.
+
+| 사례 | 기대 | 구현/검증 |
+|---|---|---|
+| 모든 A·B·C Method | 하나의 받는 칸과 처리 차례, 새 Method가 빠지면 시험 실패 | C3a c |
+| 모르는 요청/알림·잘못된 log 요청/safe 알림 | 요청은 손실 없음, 가짜 긴급 승격 없음 | C3a c |
+| 한가함·막힌 호출·유예 있는 진행 중 호출의 EOF | 저장한 마지막 계획의 같은 순서, 일지·끝 사건으로 기한 내 종료 | N5b |
+| 장치 둘의 시작 지연·동률·유휴 유예 | 지연/열린 순서/항목 순서, 유휴 채널 유예 없음 | N5b |
+| 미저장·빈 계획·아무 장치도 없음 | 서로 다른 줄·코드, 안전 계획을 지어내지 않음 | N5b |
+| explicit safe와 EOF, 앞 항목 실패 | 같은 지령 순서·이유, 뒤 항목 계속 | N5b |
+| 일반 큐 포화·로그 홍수 | safe, kick, cancel/credit 우선; EOF가 IO와 독립 | N5b |
+| 호출 기한 초과 | outcome_unknown, 장치 일지에 원 요청 한 번 | N5b |
+| 값/사건의 시계·구간·기한 선언 | Adapter만, 역전 없음, 두 실제 선언값 | N5b |
+| safe_only의 invoke/health/구독 | 접촉 전 Rejected, 일반 모드 복귀 없음 | N5b |
+| 모르는 메서드·겹친 키 | Unsupported/형식 오류, 유효한 다음 요청은 처리 | N5b |
+| credit 부족·mark 대기·EOF | event가 credit 초과하지 않음, mark 전에 쌓인 것 송신, EOF 안전 실행 | N5b |
+| 닫힌 stdout·출력 큐 실패 | stdin EOF와 같은 안전 계획, 실패를 성공으로 표시하지 않음 | N5b |
+| 터널 수신과 장비 응답 대기 | 같은 바이트, IO 작업자 뒤에서 교착하지 않음 | N5b/N5c |
+
+적합성 통과는 실장비 검증이 아니다. safe 응답은 도달이 아니고, EOF 뒤 모든 외부 코드 어댑터가 반드시 끝난다고 가정하지 않는다. 프로세스 끝은 엔진의 사다리·생존자 기록이 따로 확인한다. 어댑터의 시각을 엔진 시각으로 섞지 않고 kick 알림을 성공 응답으로 읽지 않는다. `[sim]` 상대가 실제 장비를 닮았다는 것도 이 런타임의 보장이 아니다.
