@@ -1,0 +1,112 @@
+//! Hand-made contract 51 values. Writers are explicit S3-N3 boundaries and never touch a
+//! real app-data place. The caller must supply its test root under target/.
+
+#[cfg(test)]
+mod host_tests;
+
+use hbs_bench::{IdentityState, ReportedIdentity, Version};
+use hbs_catalog::PackPlace;
+use hbs_schema::fixtures::{digest, name, type_name};
+
+use crate::read::{StoreError, StoreRoot, TrustEntry, TrustRecord};
+use crate::write::{
+    AdapterOwner, CapabilityLevel, ChannelKey, ConformanceKey, ConformanceLevel, ConformanceResult,
+    DeviceKey, Owner, Permit, PermitBinding, PermitIdentity, ProcessIdentity,
+};
+
+pub fn trust_record() -> TrustRecord {
+    TrustRecord {
+        entries: vec![TrustEntry {
+            pack: type_name("example.device"),
+            version: Version {
+                major: 1,
+                minor: 0,
+                patch: 0,
+            },
+            place: PackPlace::Project,
+            digest: digest('a'),
+            interpreter: None,
+        }],
+    }
+}
+
+pub fn conformance() -> ConformanceResult {
+    ConformanceResult {
+        key: ConformanceKey {
+            pack: type_name("example.device"),
+            version: Version {
+                major: 1,
+                minor: 0,
+                patch: 0,
+            },
+            pack_digest: digest('a'),
+            driver: type_name("example.driver"),
+        },
+        capabilities: vec![CapabilityLevel {
+            capability: name("output"),
+            level: ConformanceLevel::SelfSimulation,
+        }],
+    }
+}
+
+pub fn permit() -> Permit {
+    Permit {
+        id: name("example_permit"),
+        binding: PermitBinding {
+            safety_digest: digest('b'),
+            bench: name("example_bench"),
+            profile: name("example_profile"),
+            identities: vec![PermitIdentity {
+                device: name("supply"),
+                state: IdentityState::Matched,
+                reported: ReportedIdentity::Fields(vec![("serial".into(), "EXAMPLE0001".into())]),
+            }],
+            test_bundle: None,
+        },
+        expires_utc: 2_000_000_000,
+        without_watchdog: false,
+    }
+}
+
+pub fn owner() -> Owner {
+    Owner {
+        session: "EXAMPLE_SESSION".into(),
+        engine: ProcessIdentity {
+            pid: 100,
+            created: 1000,
+        },
+        adapters: vec![AdapterOwner {
+            process: ProcessIdentity {
+                pid: 101,
+                created: 1001,
+            },
+            eof_finish_millis: Some(5000),
+        }],
+    }
+}
+
+pub fn device_key() -> DeviceKey {
+    DeviceKey("tcp:192.0.2.1:1234".into())
+}
+
+pub fn channel() -> ChannelKey {
+    ChannelKey {
+        bench: name("example_bench"),
+        device: name("supply"),
+        endpoint: name("output"),
+        channel: "1".into(),
+        role: name("main"),
+    }
+}
+
+pub fn write_trust(_root: &StoreRoot, _record: &TrustRecord) -> Result<(), StoreError> {
+    Err(StoreError::NotInThisStage {
+        operation: "fixture_write_trust",
+    })
+}
+
+pub fn write_permit(_root: &StoreRoot, _permit: &Permit) -> Result<(), StoreError> {
+    Err(StoreError::NotInThisStage {
+        operation: "fixture_write_permit",
+    })
+}
