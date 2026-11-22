@@ -1,11 +1,11 @@
-use std::{ffi::OsString, path::PathBuf, time::Duration};
+use std::{ffi::OsString, path::PathBuf};
 
-use hbs_engine::{CheckedCall, ConnectionFailure, Input, SafetyEffect};
+use hbs_engine::{CallParts, ConnectionFailure, Input, SafetyEffect};
 use hbs_rpc::Message;
 use hbs_schema::{Detail, Name, TypeName};
 use hbs_wire::device;
 
-use crate::LinkError;
+use crate::session::Answer;
 
 pub const ENDPOINTS_MAX: usize = 16;
 pub const STREAM_BUDGET: usize = 8;
@@ -51,7 +51,7 @@ pub struct EndpointLaunch {
 
 /// A request correlation value, not device-call authority. Only the host creates it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ticket(u64);
+pub struct Ticket(pub(crate) u64);
 
 /// Protocol control contains no invoke or raw method/body escape hatch.
 #[derive(Debug)]
@@ -73,11 +73,7 @@ pub enum ControlRequest {
 
 #[derive(Debug)]
 pub enum LinkEvent {
-    Reply {
-        endpoint: Name,
-        ticket: Ticket,
-        message: Message,
-    },
+    Engine(Input),
     Device {
         endpoint: Name,
         input: Input,
@@ -87,48 +83,22 @@ pub enum LinkEvent {
         failure: ConnectionFailure,
         detail: Detail,
     },
+    Answer {
+        endpoint: Name,
+        ticket: Ticket,
+        answer: Answer,
+        call: Option<CallParts>,
+    },
+    Stream {
+        endpoint: Name,
+        message: Message,
+    },
+    Diagnostic {
+        endpoint: Name,
+        bytes: Vec<u8>,
+    },
     /// Journal/lock work belongs to the CLI host. The link never writes machine storage.
     Host(SafetyEffect),
 }
 
-/// Owns the bounded endpoint set, each with its own worker and call queue (S3-N4l).
-#[derive(Debug, Default)]
-pub struct EndpointHost {
-    _private: (),
-}
-
-impl EndpointHost {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn launch(&mut self, _launch: EndpointLaunch) -> Result<(), LinkError> {
-        Err(LinkError::pending("S3-N4l endpoint launch"))
-    }
-
-    pub fn invoke(
-        &mut self,
-        _endpoint: &Name,
-        _call: CheckedCall,
-        _deadline_ms: u64,
-    ) -> Result<Ticket, LinkError> {
-        Err(LinkError::pending("S3-N4l checked invocation"))
-    }
-
-    pub fn control(
-        &mut self,
-        _endpoint: &Name,
-        _request: ControlRequest,
-    ) -> Result<Option<Ticket>, LinkError> {
-        Err(LinkError::pending("S3-N4l protocol control"))
-    }
-
-    /// The only process termination/restart route is the engine's safety ladder.
-    pub fn safety(&mut self, _effect: SafetyEffect) -> Result<(), LinkError> {
-        Err(LinkError::pending("S3-N4l safety ladder"))
-    }
-
-    pub fn next(&mut self, _limit: Duration) -> Result<Option<LinkEvent>, LinkError> {
-        Err(LinkError::pending("S3-N4l endpoint receive"))
-    }
-}
+pub use crate::host::EndpointHost;

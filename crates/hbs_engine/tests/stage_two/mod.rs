@@ -636,6 +636,7 @@ fn barrier_and_stream(now: Nanos) -> Vec<Input> {
         Input::Stream {
             stream,
             batch: StreamBatch {
+                unknown_fields: Vec::new(),
                 seq: 1,
                 items: vec![ItemIn::Understood(item), ItemIn::Raw("{}".to_owned())],
                 through: Some(LineThrough::Understood {

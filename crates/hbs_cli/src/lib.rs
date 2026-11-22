@@ -25,6 +25,7 @@ mod install;
 mod intake;
 mod limits;
 mod link;
+mod link_schema;
 mod load_text;
 mod loader;
 #[cfg(test)]

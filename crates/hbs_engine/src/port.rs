@@ -61,6 +61,8 @@ pub enum ItemIn {
 /// One `device.event` message of a subscription, as the host handed it over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamBatch {
+    /// Message-level unknown members, in received order, preserved for contract 53.
+    pub unknown_fields: Vec<hbs_record::UnknownMember>,
     /// The adapter's message number on the subscription (B10).
     pub seq: u64,
     pub items: Vec<ItemIn>,

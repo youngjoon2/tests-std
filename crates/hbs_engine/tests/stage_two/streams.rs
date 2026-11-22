@@ -130,6 +130,7 @@ pub fn message(
     Input::Stream {
         stream: StreamRef(stream),
         batch: StreamBatch {
+            unknown_fields: Vec::new(),
             seq,
             items,
             through,
@@ -1336,6 +1337,7 @@ fn stream_inputs_out_of_place_are_unexpected_and_change_nothing() {
                 wrong.push(Input::Stream {
                     stream: StreamRef(1),
                     batch: StreamBatch {
+                        unknown_fields: Vec::new(),
                         seq: 1,
                         items: Vec::new(),
                         through: None,

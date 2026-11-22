@@ -1,0 +1,6 @@
+hbs-transcript 1 link initial opening
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"fixture"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"main","driver":"relay","address":"tunnel:example","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"relay","type":"relay@1","groups":[],"channels":["1"],"ratings":{}}],"sent":[]}}
+! hold

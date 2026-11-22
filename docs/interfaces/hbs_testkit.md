@@ -470,3 +470,9 @@ impl Started {
 | 먼저 스스로 끝난 뿌리의 코드 보존 | `started::tests::an_already_exited_root_keeps_its_own_code_after_the_marker` |
 
 감독 Job의 breakaway 허용 길은 12.6절대로 닿지 않는다. junction 도우미는 계약 표면이 없어 만들지 않았다(판정 25, S3-END의 이름 붙은 틈).
+
+## 13. 프로세스 시험의 사건 장벽 (S3-N4l 작은 계약 변경)
+
+TestSignal은 프로세스 사이의 수동 해제 사건이다. new는 PID·순번으로 새 이름을 만들며 이미 있는 사건이면 실패한다. name으로 받은 이름을 argv로 전달하고, 자식은 open으로 같은 사건을 연다. set이 사건을 알리며 wait(Duration)은 신호 여부를 유한한 시간 안에 돌려준다(0도 허용). 무한 대기·sleep·환경 변수·실장비 포트가 없다. 허용 접두 밖 이름과 너무 긴 대기는 오류다.
+
+이 도우미는 자식을 띄우거나 끝내지 않는다. 호출자는 supervise의 감독 아래에 있어야 한다. N4l의 argv/cwd/명시 환경과 drop→EOF 시험은 준비, EOF, 해제, 자체 작업 완료의 네 사건으로 차례를 정한다. EOF 뒤 해제 전에도 자식이 살아서 자기 작업을 끝낼 수 있어야 한다. TestSignal의 소유 핸들은 Drop에서 한 번 닫힌다.

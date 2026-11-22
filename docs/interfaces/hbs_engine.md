@@ -66,7 +66,7 @@ pub struct OpenedRole { pub role: Name, pub channels: Vec<String>,
     pub ratings: Vec<Rating>, pub groups: Vec<Name> }                                  // 29d: 뒤의 둘
 pub struct StreamItem { pub values: Vec<(Name, Value)>, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }   // 29d
 pub enum ItemIn { Understood(StreamItem), Raw(String) }                                // 29d
-pub struct StreamBatch { pub seq: u64, pub items: Vec<ItemIn>, pub through: Option<LineThrough> }   // 29d. 29d(수정): through가 LineThrough
+pub struct StreamBatch { pub seq: u64, pub items: Vec<ItemIn>, pub through: Option<LineThrough>, pub unknown_fields: Vec<hbs_record::UnknownMember> }   // 29d. 29d(수정): through가 LineThrough
 pub struct Observed { pub name: Name, pub value: Value, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }
 pub enum UnknownCause { Deadline, ReplyLost, AdapterSaidUnknown, Io, NotUnderstood }   // + Copy
 impl UnknownCause { pub fn as_str(&self) -> &'static str; }
@@ -538,6 +538,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 | `Effect::Mark` | 그 스트림에 장벽을 둔다 | 끝 효과 |
 | `Effect::Capture` | 시작한 잡기 `handle`의 첨부에 줄 하나를 덧붙인다 | 끝 효과가 아니다(`Record`처럼). `body`는 그 스트림의 `event` 줄이다(H4) |
 
+- S3-N4l 작은 계약 변경: StreamBatch의 unknown_fields는 받은 메시지 수준 멤버의 이름과 JSON 원문을 받은 차례로 지닌다. 엔진은 이를 StreamEvent.unknown_fields에 그대로 옮겨 쓴다. 메타데이터가 있는 메시지의 항목과 워터마크는 여전히 Raw이며 증거로 세지 않는다. 기준은 wire의 손으로 쓴 중첩·이스케이프 시험과 CLI watermark 프로세스 시험이다.
 - `StreamRef`는 `hbs_record`의 것이다. 부록 C의 `StreamId`는 없다: 엔진과 기록의 스트림 이름은 하나다(계획 2절의 13). `StreamBatch::through`의 `LineThrough`도 그렇다: 엔진이 받는 워터마크와 기록이 지니는 워터마크는 한 타입이다(수정 회차).
 - 파생: 새 구조체와 `ItemIn`은 `Clone, Debug, PartialEq, Eq`. `Effect`는 그대로 `Debug, PartialEq, Eq`다.
 - `Engine::new`와 `Engine::handle`의 호출 모양은 그대로다. 계약 32a는 `RunConfig`에 `session`을 더했으며 `Copy`는 유지한다(17.1절). 여러 시험 파일의 실행도 `Engine::new` 하나가 받는 계획 하나다(`hbs_plan::build_run`, OD-66 (a)). `RunnablePlan::images`와 `RunnablePlan::selected`(행 j0)는 계약 25가 더했다(`hbs_plan.md` 6절). `roles_to_open`(행 j0)은 실행이 여는 역할이다(16.9절). 어느 물결 꾸러미도 이 표면을 더하지 않는다(계획 계약 29의 가드 5).

@@ -1223,7 +1223,7 @@ impl Run {
         }
         let clock = cx.clock();
         let line = EventBody::Stream(StreamEvent {
-            unknown_fields: Vec::new(),
+            unknown_fields: batch.unknown_fields.clone(),
 
             stream,
             seq: batch.seq,

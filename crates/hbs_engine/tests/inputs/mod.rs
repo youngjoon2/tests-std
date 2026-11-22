@@ -175,6 +175,7 @@ pub fn wrong_inputs(asked: &Asked, now: Nanos) -> Vec<Input> {
         wrong.push(Input::Stream {
             stream: StreamRef(1),
             batch: StreamBatch {
+                unknown_fields: Vec::new(),
                 seq: 1,
                 items: Vec::new(),
                 through: None,

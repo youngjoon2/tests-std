@@ -421,6 +421,7 @@ fn only_a_verified_common_counter_can_narrow_event_evidence() {
                     stream: StreamRef(1),
                     at: Nanos(300_000_000),
                     batch: StreamBatch {
+                        unknown_fields: Vec::new(),
                         seq: 1,
                         through: Some(hbs_record::LineThrough::Understood {
                             ns: Nanos(300_000_000),

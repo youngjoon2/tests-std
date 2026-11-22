@@ -6,7 +6,7 @@ use hbs_link::{EndpointHost, EndpointLaunch, EndpointRole, LinkErrorKind};
 use hbs_schema::Name;
 
 #[test]
-fn hosting_contract_has_no_executable_body_before_the_wave() {
+fn invalid_launch_and_unknown_endpoint_are_explicit_errors() {
     let mut host = EndpointHost::new();
     let name = Name::new("fixture").unwrap();
     let launch = EndpointLaunch {
@@ -17,26 +17,20 @@ fn hosting_contract_has_no_executable_body_before_the_wave() {
         environment: Vec::new(),
         role: EndpointRole::Simulator,
     };
-    assert_eq!(
-        host.launch(launch).unwrap_err().kind,
-        LinkErrorKind::NotInThisStage
-    );
+    assert_eq!(host.launch(launch).unwrap_err().kind, LinkErrorKind::Launch);
     assert_eq!(
         host.control(&name, hbs_link::ControlRequest::Shutdown)
             .unwrap_err()
             .kind,
-        LinkErrorKind::NotInThisStage
+        LinkErrorKind::UnknownEndpoint
     );
     assert_eq!(
         host.safety(hbs_engine::SafetyEffect::EndAdapter { connection: name })
             .unwrap_err()
             .kind,
-        LinkErrorKind::NotInThisStage
+        LinkErrorKind::UnknownEndpoint
     );
-    assert_eq!(
-        host.next(Duration::ZERO).unwrap_err().kind,
-        LinkErrorKind::NotInThisStage
-    );
+    assert!(host.next(Duration::ZERO).unwrap().is_none());
 }
 
 #[test]
@@ -63,7 +57,7 @@ fn only_the_two_stage_three_levels_and_verdict_words_are_exposed() {
 
 #[cfg(feature = "fixtures")]
 #[test]
-fn conformance_and_practice_stubs_cannot_launch_or_grant_a_level() {
+fn conformance_still_cannot_grant_a_level_and_empty_practice_has_no_peer() {
     use hbs_link::conformance::{ConformanceKey, ConformanceRequest, ConformanceSession, judge};
     let manifest = hbs_bench::fixtures::manifest_relay8();
     let key = ConformanceKey {
@@ -90,8 +84,6 @@ fn conformance_and_practice_stubs_cannot_launch_or_grant_a_level() {
         ConformanceSession::open(request).unwrap_err().kind,
         LinkErrorKind::NotInThisStage
     );
-    assert_eq!(
-        hbs_link::fixtures::practice(Vec::new()).unwrap_err().kind,
-        LinkErrorKind::NotInThisStage
-    );
+    let mut host = hbs_link::fixtures::practice(Vec::new()).unwrap();
+    assert!(host.next(Duration::ZERO).unwrap().is_none());
 }

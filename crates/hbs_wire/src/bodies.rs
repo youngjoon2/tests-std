@@ -896,12 +896,24 @@ pub(crate) fn event_received(raw: &RawValue) -> Result<ReceivedEvent, WireError>
             unknown_fields: kept.found.paths(),
         })
         .collect();
+    // All known message fields are scalars or the items read apart above. Unknown
+    // message members therefore belong to this root, even when a key contains dots.
+    let unknown = fields.finish();
+    let unknown_fields = node
+        .entries("params")?
+        .iter()
+        .filter(|member| unknown.contains(&member.key))
+        .map(|member| hbs_record::UnknownMember {
+            path: member.key.clone(),
+            raw: member.value.raw_json().get().to_owned(),
+        })
+        .collect();
     Ok(ReceivedEvent {
         subscription,
         seq,
         items,
         through,
-        unknown_fields: fields.finish(),
+        unknown_fields,
     })
 }
 

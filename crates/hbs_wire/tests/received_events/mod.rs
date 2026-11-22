@@ -23,6 +23,51 @@ fn received(params: &str) -> ReceivedEvent {
     }
 }
 
+/// Catches normalization, reordered metadata and prefix-based item classification.
+#[test]
+fn unknown_message_metadata_keeps_order_escapes_and_nested_bytes() {
+    let event = received(
+        r#"{"subscription":"s1","seq":1,"items":[],"vendor": { "text":"\u0041", "items":[1, 2] },"items.0.note":"\u0042"}"#,
+    );
+    assert_eq!(
+        event.unknown_fields,
+        [
+            hbs_record::UnknownMember {
+                path: "vendor".to_owned(),
+                raw: r#"{ "text":"\u0041", "items":[1, 2] }"#.to_owned()
+            },
+            hbs_record::UnknownMember {
+                path: "items.0.note".to_owned(),
+                raw: r#""\u0042""#.to_owned()
+            },
+        ]
+    );
+}
+
+/// Catches identity inference from non-string values and lost declaration order/escapes.
+#[test]
+fn identity_is_an_ordered_string_object_or_an_explicit_error() {
+    let identity = RawJson::new(raw(r#"{"serial":"EXAMPLE0001","model":"\u0041"}"#));
+    assert_eq!(
+        hbs_wire::device::identity_from_wire(&identity).unwrap(),
+        [
+            ("serial".to_owned(), "EXAMPLE0001".to_owned()),
+            ("model".to_owned(), "A".to_owned())
+        ]
+    );
+    for text in [
+        r#"{"serial":1}"#,
+        r#"{"serial":{"value":"EXAMPLE0001"}}"#,
+        "[]",
+        r#"{"serial":"A","serial":"B"}"#,
+    ] {
+        assert!(
+            hbs_wire::device::identity_from_wire(&RawJson::new(raw(text))).is_err(),
+            "{text}"
+        );
+    }
+}
+
 /// The texts of the items, in their order.
 fn texts(event: &ReceivedEvent) -> Vec<&str> {
     event.items.iter().map(|item| item.text.get()).collect()
@@ -127,7 +172,13 @@ fn an_unknown_member_is_an_item_s_or_the_message_s_by_where_it_stands() {
     assert!(line34.unknown_fields.is_empty());
     let line35 = received(&params_of(variants[34]));
     assert_eq!(unknown_of_items(&line35), [["items.0.data.text.lang"]]);
-    assert_eq!(line35.unknown_fields, ["dropped"]);
+    assert_eq!(
+        line35.unknown_fields,
+        [hbs_record::UnknownMember {
+            path: "dropped".to_owned(),
+            raw: "2".to_owned()
+        }]
+    );
 
     let item = r#"{"t":[1,1],"clock":"virtual","origin":"measured","data":{}"#;
     let named = format!(
@@ -135,7 +186,13 @@ fn an_unknown_member_is_an_item_s_or_the_message_s_by_where_it_stands() {
     );
     let event = received(&named);
     assert_eq!(unknown_of_items(&event), [vec!["items.0.note"], Vec::new()]);
-    assert_eq!(event.unknown_fields, ["items.1.note"]);
+    assert_eq!(
+        event.unknown_fields,
+        [hbs_record::UnknownMember {
+            path: "items.1.note".to_owned(),
+            raw: "2".to_owned()
+        }]
+    );
     assert_eq!(
         Event::decode(&raw(&named)).unwrap().unknown_fields,
         ["items.0.note", "items.1.note"]
@@ -251,7 +308,12 @@ fn every_event_of_the_references_reads_as_its_body_with_its_items_texts() {
                 .items
                 .iter()
                 .flat_map(|item| item.unknown_fields.clone())
-                .chain(event.unknown_fields.clone())
+                .chain(
+                    event
+                        .unknown_fields
+                        .iter()
+                        .map(|member| member.path.clone()),
+                )
                 .collect();
             let mut theirs = decoded.unknown_fields.clone();
             mine.sort();

@@ -114,7 +114,7 @@ pub mod device {
     // S2-RF-N: 호스트가 받은 `device.event`(23절)
     pub struct ReceivedItem { pub item: EventItem, pub text: RawJson, pub unknown_fields: Vec<String> }
     pub struct ReceivedEvent { pub subscription: String, pub seq: u64, pub items: Vec<ReceivedItem>,
-        pub through: Option<Through>, pub unknown_fields: Vec<String> }
+        pub through: Option<Through>, pub unknown_fields: Vec<hbs_record::UnknownMember> }
     pub fn event_from_wire(params: &RawValue) -> Result<ReceivedEvent, WireError>;               // 호스트(23절)
 }
 pub mod record {
@@ -885,6 +885,7 @@ S2-N12의 별도 검토(`39e943d`)가 낸 결함 F1~F7과 계약의 문제 C1~C4
 - **범위 밖 문서의 "이 판" 글**(F5, C4). `hbs_record.md`의 4.2절 끝, 4.5절의 단위 값 줄, 10절의 표, 12절, 15절, 17절, 18.3절, 19.1절, 19.2절의 "바이트", 19.3절의 9. `hbs_run_store.md`의 13절의 13행과 14.1절의 셋째 항목. `hbs_cli.md` 6.1절의 8. 모두 이 판의 바이트를 말하고 지난 판의 것은 지난 판의 것으로 적는다.
 
 ## 23. 받은 `device.event`의 항목 글 (꾸러미 S2-RF-N)
+S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니라 UnknownMember { path, raw }를 받은 차례로 준다. raw는 값 앞뒤 공백만 뺀 JSON 원문이며 중첩 객체, 안쪽 공백, 이스케이프를 바꾸지 않는다. ReceivedItem.unknown_fields와 Event::decode의 이름 표는 그대로다. 호스트가 StreamBatch에 넘기고 기록의 StreamEvent.unknown_fields까지 보존하므로 14.1절의 한계 3을 닫았다. 새 전송 키나 묶음 B 기준 바이트 변경은 없다. identity_from_wire는 보고된 신원을 받은 차례의 문자열 쌍으로만 읽고 문자열 아닌 값·겹친 키는 오류로 돌린다. 신원 이름에서 식별 뜻을 추측하지 않는다.
 
 단계 전체 검토의 arch-1과 계약의 문제 14를 주도 세션이 판정했다(`S2-R` 결정: 원문 항목을 나누는 표면을 `hbs_wire`가 주고, `hbs_cli`의 받기는 전송 필드 이름을 글로 쓰지 않는다).
 

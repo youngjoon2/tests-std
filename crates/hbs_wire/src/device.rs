@@ -336,6 +336,15 @@ pub struct DeviceOpened {
     pub control_lines: Option<ControlLines>,
 }
 
+/// Reported identity is an ordered object of text pairs, without guessed field meanings.
+pub fn identity_from_wire(identity: &RawJson) -> Result<Vec<(String, String)>, crate::WireError> {
+    let node = crate::json::read(identity.get())?;
+    node.entries("identity")?
+        .iter()
+        .map(|member| Ok((member.key.clone(), member.value.string("identity")?)))
+        .collect()
+}
+
 /// One entry of the safe plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SafePlanEntry {
@@ -895,7 +904,7 @@ pub struct ReceivedEvent {
     pub seq: u64,
     pub items: Vec<ReceivedItem>,
     pub through: Option<Through>,
-    pub unknown_fields: Vec<String>,
+    pub unknown_fields: Vec<hbs_record::UnknownMember>,
 }
 
 /// Reads `device.event` params on the host side (`hbs_wire.md` 23): the rules and errors of

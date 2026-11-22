@@ -991,7 +991,8 @@ impl Drive<'_, '_, '_> {
                         at,
                     }
                 } else {
-                    let items = items_reading(self.roles, self.registry, &role, &reading).cloned();
+                    let items = items_reading(self.roles, self.registry, &role, &reading)
+                        .map(crate::link_schema::reading);
                     let started = self.link.subscribe(&role, &reading);
                     match self.wait(started, &mut Under::Other)? {
                         Waited::Answer(answer) => {

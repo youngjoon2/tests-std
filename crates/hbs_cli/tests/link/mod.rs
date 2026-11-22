@@ -1,15 +1,14 @@
-//! One module owns the connection to the simulator (`hbs_cli.md` 9, I12, HB-11): outside
-//! `src/link.rs` no source of this crate names the launch of the simulator, the connection,
-//! the invoke method or its body, sends a request on a connection, or opens a checked call.
-//! A second way to send a device call (an `Invoke` body sent with `request_in` on a connection
-//! that `src/link.rs` handed out) names one of them.
+//! The CLI has no raw connection or invoke path; every source is checked.
+
+mod replies;
+mod restart;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use hbs_wire::device::Method;
 
-/// Identifiers that only `src/link.rs` may write: the launch of the simulator and its spec,
+/// Identifiers owned by hbs_link, absent from every CLI source: the launch of the simulator and its spec,
 /// the connection, the invoke method of the `hbs_wire` method table, the `hbs_wire` body of an
 /// invoke request, and the opening of a checked call.
 const LINK_ONLY: [&str; 6] = [
@@ -21,7 +20,7 @@ const LINK_ONLY: [&str; 6] = [
     "into_parts",
 ];
 
-/// The methods that send a request on a connection: only `src/link.rs` may call them. A
+/// The methods that send a request on a connection: only hbs_link may call them. A
 /// variable or a field of the same name is no call.
 const LINK_ONLY_CALLS: [&str; 2] = ["request", "request_in"];
 
@@ -55,7 +54,7 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// What only `src/link.rs` may write, as `source` holds it outside line comments: the
+/// What only hbs_link may write, as `source` holds it outside line comments: the
 /// identifiers of [`LINK_ONLY`], the method calls of [`LINK_ONLY_CALLS`] (after a `.`, before
 /// a `(` or a turbofish) and the name of the invoke method on the wire.
 fn findings(source: &str) -> Vec<String> {
@@ -124,7 +123,7 @@ fn a_variable_or_a_field_named_request_is_no_call() {
 }
 
 #[test]
-fn only_the_link_module_names_the_connection_and_the_invoke_path() {
+fn cli_sources_have_no_connection_or_invoke_path() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let link = src.join("link.rs");
     assert!(link.is_file(), "{} is missing", link.display());
@@ -135,13 +134,13 @@ fn only_the_link_module_names_the_connection_and_the_invoke_path() {
         "the scan did not find {}",
         link.display()
     );
-    for path in found.iter().filter(|path| **path != link) {
+    for path in &found {
         let source = fs::read_to_string(path)
             .unwrap_or_else(|error| panic!("{} cannot be read: {error}", path.display()));
         let named = findings(&source);
         assert!(
             named.is_empty(),
-            "{} writes {}; only src/link.rs may (hbs_cli.md 9)",
+            "{} writes {}; only hbs_link may (contract 32b)",
             path.display(),
             named.join(", ")
         );
