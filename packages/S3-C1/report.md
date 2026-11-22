@@ -1,10 +1,127 @@
 # S3-C1 보고
 - rev: 15 | package: S3-C1 | status: done
-- branch: pkg/S3-C1 | commit: ca34f24dc9733c77c21bda061308418d9dd14b98 | gate: PASS
+- branch: pkg/S3-C1 | commit: 22249b74a1842153e9179ce67b39aa934e9e26fb | gate: PASS
 
-1부(행 b, c, d)의 보고다. 커밋은 행 b `d74481b35ecd52b521c03c808aaec33c5ab2124d`, 행 c `3a220c67f67045419faa64d16bb6d8de0c2c4038`, 행 d `ca34f24dc9733c77c21bda061308418d9dd14b98`다. report.md가 없어서 행 d가 처음 만든다. 행 b와 c의 소절은 그 행의 보고에 있다. 2부(행 g)는 이 실행에 없다(판정 22절).
+1부(행 b, c, d)와 그 수정 회차(판정 27절, `fix.md`)의 보고다. 커밋은 행 b `d74481b35ecd52b521c03c808aaec33c5ab2124d`, 행 c `3a220c67f67045419faa64d16bb6d8de0c2c4038`, 행 d `ca34f24dc9733c77c21bda061308418d9dd14b98`, 수정 회차 `22249b74a1842153e9179ce67b39aa934e9e26fb`다. 머리의 commit과 gate는 수정 회차의 것이다. 행 d가 이 파일을 처음 만들었고 수정 회차가 그 자리에서 고쳐 썼다: 각 절의 맨 앞에 수정 회차의 소절을 두고, 앞 행의 소절(행 d, 그리고 아래 행 b와 c의 보고)은 지우지 않았다. 앞 소절의 글 가운데 수정 회차가 바꾼 것에는 그렇다고 적었다. 2부(행 g)는 이 실행에 없다(판정 22절).
 
 ## 변경 요약
+
+### 수정 회차(판정 27절)
+
+**커밋.** `22249b74a1842153e9179ce67b39aa934e9e26fb`(가지 `pkg/S3-C1`, 부모는 행 d의 `ca34f24dc9733c77c21bda061308418d9dd14b98`)
+- 메시지: "S3-C1: 1부 수정 회차(판정 27절): 부모를 잃으면 EOF든 쓰기 실패든 안전 계획, 빈 계획의 장치도 이름으로, 일지의 거짓 통과 없음, 문서 맞춤". 귀속 줄로 끝난다.
+- 이 커밋의 트리에서 핵심 gate가 PASS다. 작업 트리는 깨끗하다. 보고한 커밋은 다시 쓰지 않았다.
+
+**고친 파일(크레이트마다).**
+- `hbs_simhost`
+  - `src/serve.rs`: 끝의 갈래 `Ended`.
+  - `src/lib.rs`: 그 갈래의 `match`, 머리 글.
+  - `src/faults.rs`: 문서 줄 둘.
+  - `tests/faults/mod.rs`: 시험 둘을 더하고, 하나를 고치고, 하나를 지웠다.
+  - `tests/hbs_simhost.rs`: 모듈 목록의 글.
+- `hbs_rpc`의 `src/server.rs`: `serve_stdio`의 문서 주석. 단위 시험 하나에 단언을 더했다.
+- 문서: `docs/interfaces/hbs_sim.md`, `docs/interfaces/hbs_rpc.md`.
+- 매니페스트, `Cargo.lock`, `tools/`, `fixtures/`, 다른 계약 문서는 그대로다. 범위 밖 경로는 없다(gate의 paths 단계).
+
+**결함마다 한 일.**
+
+- **F1 [주요, 안전]: 고침.**
+  - **규칙(`hbs_sim.md` 29.1절).** 서빙이 `shutdown` 없이 끝나면 같은 안전 계획을 지령하고, 같은 줄(29.2절)과 일지를 쓴다. 그런 끝은 두 길이다.
+    - stdin이 끝남(credit을 기다리던 중 포함).
+    - 전송이 끊김: 답이나 스트림 메시지의 쓰기 실패, H51, stdin 읽기 실패, 받는 큐의 넘침, H28의 넘침, `Ended` 없는 끝.
+    - 전송 실패는 그 뒤에 24절의 자기 한 줄과 코드 1로 끝난다.
+    - 그래서 결과가 엔진이 죽은 순간(요청을 쓴 직후, 답을 읽은 뒤, credit을 기다리던 스트림 중)에 갈리지 않는다.
+  - **전송 실패를 모두 넣은 까닭.** 전송 실패 가운데 "부모를 잃은 것"만 골라내지 않았다. 어느 실패든 그 뒤로는 그 연결로 안전화 요청을 받을 수 없다. 그러니 안전 계획을 하는 쪽이 fail-closed다(HB-16: 모든 종료 경로가 안전 계획을 실행한다).
+  - **같은 뜻으로 고친 자리(`hbs_sim.md`).**
+    - 29절: 제목과 머리. 29.1절의 언제, 까닭, 그 앞의 요청, 하지 않을 때, 끝의 코드.
+    - 29.2절: 두 길의 줄이 바이트로 같음, `end`와 전송 실패 줄의 차례, `eof-safe` 철자를 두 길에 그대로 쓰는 까닭.
+    - 29.3절, 30.1절, 31.1절 보장 4, 31.2절 두 줄, 31.4절 F7(근거를 고쳐 적음).
+    - 앞 절: 머리, 17절 상태 줄, 23절의 "전송 실패"와 "끝날 때의 안전 계획", 25절 가정 금지, 27절 표, 28.1절 표, 28.4절 표.
+  - **골격도 같은 규칙을 말한다.**
+    - `serve::serve`가 `Result<Ended, TransportFailure>`를 돌려주고 `Ended::{Shutdown, InputEnd}`를 가른다. 전에는 `shutdown`과 stdin의 끝이 같은 `Ok(())`였다.
+    - `lib.rs`의 `serve_session`이 `shutdown`과 "`shutdown` 없는 끝" 둘(stdin의 끝, 전송 실패)을 한 `match`에서 가른다. 주석이 그 두 갈래를 S3-F1이 안전 계획을 넣을 자리로 적는다. 머리 글도 같은 규칙과 박아 둔 답을 적는다.
+    - 동작(종료 코드, stdout, stderr)은 바뀌지 않았다. 두 길 모두 23절의 박아 둔 답이다(W-2 (a)).
+  - **새 시험** `faults::the_end_of_stdin_and_a_broken_transport_end_alike_for_the_safe_plan`.
+    - 세 세션 모두 `a_pass`의 첫 요청 여섯으로 시작한다(`d1`에 계획 `off`를 저장하고 `on`). 그 뒤가 갈린다.
+      - (가) stdin이 끝난다.
+      - (나) `id`가 줄을 줄 한도까지 채운 `setpoint` 읽기. 답이 줄 한도를 넘어 쓸 수 없다(전송 실패).
+      - (다) 전송이 받는 줄보다 긴 줄. stdin을 읽을 수 없다(전송 실패).
+    - 단언:
+      - 세 세션의 stdout은 첫 답 여섯이다. 29.2절의 줄은 셋이 같다.
+      - (가)는 코드 0이고 그 밖의 줄이 없다.
+      - (나)와 (다)는 코드 1이다. stderr의 마지막 줄이 전송 실패의 한 줄이고 29.2절의 줄은 그 바로 앞이다.
+      - 그 밖의 줄의 수는 (나)가 1, (다)가 2다(20절의 `Fault` 줄과 전송 실패의 줄).
+      - 박아 둔 단언: 이 단계에는 29.2절의 줄이 없다.
+    - S3-F1 뒤에 보는 것은 31.3절 S3-F1 목록 5에 적었다. 세 세션 모두 `d1`의 항목 `off`의 줄과 `end`이고 서로 바이트로 같다. 나머지 단언은 그대로다. 같은 목록 5에 전송 실패의 두 사례(답을 쓰지 못함, stdin을 읽지 못함)를 S3-F1의 몫으로 더했다.
+  - **이 시험이 보지 못하는 길.**
+    - 시험이 일으키는 쓰기 실패는 `hbs_rpc`가 줄 한도를 넘는 답을 큐에 넣지 않는 것(`respond`의 오류)이다.
+    - 엔진이 죽어 생기는 쓰기 실패(`Receipt`의 오류, 읽을 쪽이 없는 파이프)는 이 단계의 시험 수단으로 일으킬 수 없다. `run_bounded`는 stdout을 끝까지 읽고, `hbs_rpc`의 연결에는 읽는 쪽만 닫는 표면이 없다.
+    - 두 오류는 `serve.rs`의 `answer`에서 같은 `TransportFailure`가 되고 같은 갈래로 간다(아래 "리드에게 요청"의 수정 회차 2).
+  - **지운 시험.** 행 d의 `faults::until_s3_f1_the_end_of_stdin_after_a_stored_plan_ends_with_0_and_writes_nothing_more`. 같은 세션과 단언이 위 시험의 (가)다.
+- **F2 [주요]: 고침.**
+  - 29.2절에 줄 `hbs-sim: eof-safe <장치> empty plan`을 더했다.
+    - `no plan`(계획을 저장하지 않은 장치)과 함께, 열려 있고 지령할 항목이 없는 장치마다 한 줄이다. 장치를 연 차례로 항목 줄 앞에 온다.
+    - 그래서 그 장치가 이름으로 불리고, 장치를 하나도 열지 않은 세션(`end` 한 줄)과 갈린다(정직성 6, 관문 G1, I12).
+    - 29.1절의 "무엇을"과 31.4절 F6을 같이 고쳤다.
+  - 새 시험 `faults::open_devices_with_nothing_to_command_at_the_end_of_stdin`.
+    - stdin이 끝나는 세 세션: `initialize`만, `d1`을 열고 계획 없음, `d1`에 빈 계획(답 `stored` 1).
+    - 셋 다 코드 0이고 답이 대화록대로다. 박아 둔 단언: stderr가 빈다.
+    - S3-F1 뒤의 줄은 31.3절 S3-F1 목록 5에 적었다. 차례로 `end` 한 줄, `d1 no plan`과 `end`, `d1 empty plan`과 `end`다.
+- **F3: 고침.** 일지의 규칙을 fail-closed로 다시 썼다. 고친 자리는 29.2절의 "옆 일지", 28.6절의 새 걸음 10a, 31.1절 보장 5, 31.2절, 31.3절 S3-F1 목록 4와 5, 31.4절 F12다.
+  - **만들기.**
+    - 시작의 10a(19절의 10 다음, 서빙 전)에서 새 파일로 만든다.
+    - 그 자리에 파일이 이미 있으면 만들지 않는다. 그 파일을 비우거나 그 뒤에 쓰지 않고, 서빙하지 않는다. 만들지 못해도 같다(시작 실패, 코드 2, 일지의 경로와 까닭을 적은 stderr 한 줄).
+    - 그래서 시작 때 일지를 만들지 못하면 서빙하지 않는다. 이것이 F3의 물음에 대한 문서의 답이다.
+  - **쓰기.** 줄마다 쓰고 비운다. 한 번 실패하면 stderr에 한 줄을 쓰고 그 뒤로는 일지에 쓰지 않는다. 안전 계획은 끝까지 한다. 그래서 `end`가 있으면 그 앞의 줄도 모두 있다.
+  - **읽기.** 시험은 띄우기 전에 그 자리에 일지가 없게 한다(다시 띄우면 지우고, 지워졌는지 본다). 그 전제에서 일지만 읽는 시험이 읽는 것은 둘뿐이다.
+    - 일지가 없으면 서빙하지 않았다.
+    - 마지막 줄이 `end`이면 끝까지 했고 줄이 모두 있다.
+    - 빈 일지나 `end` 없는 일지는 "모른다"이다. "안전 계획을 하지 않았다"는 일지로 읽지 않고 stderr와 종료 코드로 본다.
+  - **본문과 시험은 S3-F1이다.** 이 단계의 결함 시뮬레이터는 9b의 표지에서 끝나 10a에 닿지 않는다. 31.3절 목록 5에 그 시험을 적었다: 자리에 파일이 있으면 코드 2이고 그 파일의 바이트가 그대로다. 기존 시험 `the_fault_simulator_ends_before_serving_with_the_stage_stub`이 이 단계에 일지가 없음을 본다.
+- **F4: 고침.** `faults::the_product_host_reads_no_fault_plan_beside_it`를 바꿨다.
+  - 계획 옆에 놓은 제품과 계획 없이 놓은 같은 제품의 `Bounded`(종료 코드, stdout, stderr)가 바이트로 같고, 답이 `a_pass`의 첫 여섯이다.
+  - stderr가 빈다는 단언을 뺐다. 그래서 S3-F1이 29절을 채운 뒤에도 고치지 않고 선다. 31.3절의 이 행 시험 설명과 S3-F1 목록 6을 그렇게 고쳤다.
+  - 같은 목록 5에 한 줄을 더했다: 1·2단계 시험 가운데 stdin의 끝이나 전송 실패로 끝나는 세션의 stderr를 단언하는 것은 S3-F1이 29.2절의 줄을 받게 고친다(W-2 (a)). `shutdown`으로 끝나는 세션의 시험은 그대로다.
+- **F5: 고침.**
+  - 17절의 "하지 않는 일"과 25절 보장 6에, 그것이 제품 `hbs-sim.exe`의 말이라고 적었다.
+  - 결함 시뮬레이터는 파일 둘만 다르다고 적었다: 옆 계획을 읽고, 옆 일지 하나를 쓴다.
+  - `crates/hbs_simhost/src/lib.rs` 머리에 같은 예외를 더했다.
+- **F6: 고침.**
+  - `hbs_rpc.md` 계약 31 절에 단락 "`end_recorded`의 대상 (HB-1)"을 더했다.
+    - 대상은 `SafeOnEof`로 띄운 프로세스(어댑터, 시뮬레이터 호스트)의 기록된 신원뿐이다.
+    - `Cooperative`로 띄운 엔진의 신원을 주지 않는 것이 호출자의 의무다. 엔진 자신의 `own_stamp()`와 계약 51 잠금 소유자의 엔진 신원도 그렇다.
+    - 이 함수는 띄울 때의 정책을 모르므로 막지 못한다.
+  - `interfaces.md` 4.10절의 문장은 이 함수 앞에서 그 의무로 선다고 적었다. 그 절의 고침과 `api` 규칙은 병합 때 주도 세션의 몫으로 가리켰다(판정 27절).
+  - 공개 표면 표의 `pid()` 줄, 부르는 자리의 줄, 가정 금지에 한 줄씩 더했다.
+- **F7: 고침.**
+  - 종료 정책 표의 `SafeOnEof` "자식의 정상 종료" 칸과 "종료 정책 `SafeOnEof`"의 줄에 조건을 적었다: 연결을 쥔 엔진이 살아 연결을 쥐고 있는 동안이다.
+  - 연결을 놓았거나 엔진이 죽은 뒤에 자식이 끝나면 남은 자손을 아무것도 끝내지 않는다. 그 Job은 kill-on-close가 없고 핸들을 쥔 쪽이 없으며, `end_recorded`도 기록된 프로세스 하나만 끝낸다.
+  - 이것을 가정 금지에 이름 붙은 한계로 적었다. 받을지는 S3-N6, S3-GATE(G7), 32b가 판단한다고 가리켰다(판정 26절 행 b (5)).
+- **F8: 고침.**
+  - 계약 20의 "받는 쪽 연결" 첫 줄이 코드의 차례를 적는다.
+    - 정책의 `reserve`를 먼저 본다. 받아들이지 않으면 한 번만 성공하는 표시를 보지도 쓰지도 않고 거절한다.
+    - 그다음 표시를 본다. 받아들이는 정책만 `AlreadyServing`이다.
+    - 그래서 이미 서빙하는 프로세스에서도 받아들이지 않는 `reserve`에는 그 거절이 온다.
+  - 계약 31의 거절 규칙 줄도 그 차례를 적는다. `server.rs`의 `serve_stdio` 문서 주석도 같은 차례로 고쳤다(코드는 그대로).
+  - 그 차례를 보는 단언을 행 b의 단위 시험 `server::tests::a_reserve_above_zero_is_refused_before_this_process_s_stdio_is_taken`에 더했다. 표시를 손으로 세운 프로세스에서 `reserve` 1은 `NotInThisStage`, 16은 `InvalidReserve`, 0은 `AlreadyServing`이다. 문서의 "시험"에도 적었다.
+- **F9: 보고로 닫음(되돌리지 않음).** 행 b는 기존 시험 `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`에서 W-3 리터럴 `reserve: 0`(행 b의 W-3 표에 있음) 말고도 두 곳을 고쳤다.
+  - 그 시험 안의 지역 함수 `classify`를 같은 본문 그대로 모듈 수준(같은 파일 65행)으로 옮겼다.
+  - 그 자리의 주석에 "A reserve of zero is the receive rule of contract 20 (contract 31)"을 더했다.
+  - 까닭: 같은 파일의 새 계약 31 시험 `a_device_reserve_is_refused_before_any_launch_step_and_zero_launches_as_before`(121행, 151행)가 같은 분류표를 쓴다. 되돌리면 같은 함수가 둘이 된다(AGENTS 10절의 중복).
+  - 그 시험의 단언, 입력, 동작은 바뀌지 않았다. W-3 맞춤(`DevicePolicy` 리터럴)과 함께 한 옮김이다.
+
+**새 시험과 고친 시험이 잡는 변이.**
+- 변이마다 넣어 보고 되돌렸다. 되돌린 파일의 해시가 백업과 같은지 보고 수정 시각을 새로 한 뒤 시험과 gate를 다시 돌렸다.
+- 백업과 로그는 `D:\hbstudio-wt\n1\target\s3c1fix\mut\`에 있다.
+
+| 변이 | 실패한 시험 |
+|---|---|
+| M1: `lib.rs`가 전송 실패를 깨끗한 끝(코드 0)으로 | `the_end_of_stdin_and_a_broken_transport_end_alike_for_the_safe_plan`(코드) |
+| M2: stdin의 끝에서만 `hbs-sim: eof-safe end`를 씀 | 위 시험(박아 둔 단언), `open_devices_with_nothing_to_command_at_the_end_of_stdin` |
+| M2b: M2에 더해 위 시험의 박아 둔 단언을 뺌(S3-F1이 EOF 길만 채운 경우) | 위 시험의 "the same safe plan as at the end of stdin"(전송 실패의 줄이 stdin의 끝과 다름) |
+| M3: `session.rs`가 항목이 없는 계획을 거부 | `open_devices_with_nothing_to_command_at_the_end_of_stdin` |
+| M4: 제품 `host`가 옆에 계획이 있으면 stderr에 한 줄 | `the_product_host_reads_no_fault_plan_beside_it`(계획 없는 같은 배치와 다름) |
+| M5: `serve_stdio`가 `admit`를 한 번만 성공하는 표시 뒤에 봄 | `a_reserve_above_zero_is_refused_before_this_process_s_stdio_is_taken`의 더한 단언(`AlreadyServing`이 옴). 앞의 단언은 이 변이에서 통과했다 |
 
 ### d
 
@@ -62,7 +179,7 @@
 | `hbs_simhost` `faults::apply` | `FaultStartError::NotInThisStage`(코드 2, stderr "not in this stage") | `faults::the_fault_simulator_ends_before_serving_with_the_stage_stub`(감독기 아래 프로세스 시험) | S3-F1 |
 
 박아 둔 답(W-2 (a), 표지 아님, 모두 S3-F1):
-- EOF에 0으로 끝남. 시험은 `faults::until_s3_f1_the_end_of_stdin_after_a_stored_plan_ends_with_0_and_writes_nothing_more`다.
+- EOF에 0으로 끝남. 시험은 `faults::until_s3_f1_the_end_of_stdin_after_a_stored_plan_ends_with_0_and_writes_nothing_more`다. 수정 회차가 그 시험을 지우고, 전송 실패의 길까지 보는 `faults::the_end_of_stdin_and_a_broken_transport_end_alike_for_the_safe_plan`과 `faults::open_devices_with_nothing_to_command_at_the_end_of_stdin`으로 바꿨다(위 수정 회차의 F1, F2).
 - 0이 아닌 `delay_ms`·`grace_ms`의 `rejected`.
 - `device.cancel`의 알림 줄.
 - H49의 stderr 줄.
@@ -87,12 +204,12 @@
   - `… commanded; <읽기>: not read (<까닭>)`
   - `… not commanded (<까닭 낱말>): <까닭>`
   - `hbs-sim: eof-safe end`
-- **옆 일지**(`<경로>.journal`): stderr와 같은 줄을 같은 차례로 쓴다. 서빙을 시작할 때 비운 채로 만든다.
+- **옆 일지**(`<경로>.journal`): stderr와 같은 줄을 같은 차례로 쓴다. 서빙을 시작할 때 비운 채로 만든다. 수정 회차가 바꿨다: 시작의 10a에서 새 파일로 만들고 이미 있으면 서빙하지 않는다. 줄 `empty plan`도 더했다(위 수정 회차의 F2, F3).
 
 **계획과 달라진 곳과 이유.** 문서 31.4절 F1~F11에 있다. 요지:
 - F2: `fault_ahead`와 `Refused`를 더했다. 이것이 없으면 S3-F1이 공개 표면을 넓혀야 한다.
 - F8: 지연과 유예가 있는 안전 계획을 받는다(30.2절). 계획의 "시작 지연의 차례"가 이것을 전제한다.
-- F7: 전송 실패(코드 1) 때는 EOF의 안전 계획을 하지 않는다.
+- F7: 전송 실패(코드 1) 때는 EOF의 안전 계획을 하지 않는다. 수정 회차가 바꿨다: 전송 실패에도 같은 안전 계획을 한다(위 수정 회차의 F1).
 - F11: 결함 시뮬레이터는 제품의 시작 뒤에 자기 경로와 계획을 본다.
 - `device.kick`과 `device.health`는 정하지 않았다(요청 2).
 - 벡터 시험은 자리만 적었다(요청 3).
@@ -113,6 +230,22 @@
 - 그 뒤 `fault_host`의 순서를 문서 28.6절의 9a에 맞췄다: `current_exe`를 제품 시작 뒤로 옮기고 문서 한 줄을 고쳤다. gate를 다시 돌려 통과했고, 그 트리 그대로 커밋했다.
 
 ## 수용 기준별 근거
+
+### 수정 회차(판정 27절)
+
+수정 회차가 바꾼 것만 적는다. 그 밖의 대조는 아래 행 d의 소절 그대로다.
+- **1.** 수정 회차의 커밋에서 핵심 gate가 PASS다. 이 회차는 1·2단계 시험을 고치지 않았다. 고친 시험은 이 꾸러미의 것뿐이다.
+  - 행 d의 `the_product_host_reads_no_fault_plan_beside_it`(F4).
+  - 지운 `until_s3_f1_the_end_of_stdin_after_a_stored_plan_ends_with_0_and_writes_nothing_more`. F1의 새 시험의 (가)가 같은 세션과 단언이다.
+  - 행 b의 단위 시험에 더한 단언(F8).
+  - 행 b의 `classify` 옮김은 위 F9에 맞춤과 함께 적었다.
+- **2.** 더한 `NotInThisStage`는 없다(gate가 센 수는 54에서 55다. 늘어난 하나는 F8 단언의 `ErrorKind::NotInThisStage`로, 시험 안의 기대값이다). 박아 둔 답의 시험은 하나에서 둘이 되었다. 둘 다 31.3절에 S3-F1의 본문 단언이 적혀 있다.
+- **6.** `hbs_rpc.md`가 HB-1의 `end_recorded` 대상(F6), `SafeOnEof`의 조건과 이름 붙은 한계(F7), `admit`와 `AlreadyServing`의 차례(F8)를 적는다.
+- **10.** 제품 `hbs-sim.exe`의 동작(종료 코드, stdout, stderr)은 바뀌지 않았다. `serve`의 반환 꼴만 바뀌었다. 제품이 옆 계획을 읽지 않는다는 것은 이제 계획 없는 같은 배치와의 바이트 비교로 본다(F4).
+- **11.** 29절이 두 길(stdin의 끝, 전송 실패), `empty plan`, 일지의 fail-closed 규칙을 적는다(F1, F2, F3). 일지의 키와 줄 철자는 `wire-fields.txt`와 겹치지 않는다(gate의 scans 단계).
+- **12.** 17절과 25절 보장 6이 제품 호스트의 말임과 결함 시뮬레이터의 예외를 적는다(F5).
+
+### d
 
 1부의 수용 대조(1~12)다.
 
@@ -190,6 +323,19 @@
 
 ## 설계 결정과 이유
 
+### 수정 회차(판정 27절)
+
+- **전송 실패 모두에 안전 계획(31.4절 F7).** 부모를 잃은 실패만 골라내지 않는다. 어느 전송 실패든 그 뒤로 안전화 요청을 받을 수 없으므로 fail-closed다(HB-16). 1·2단계 전송 실패 길의 코드 1과 한 줄은 그대로이고, 그 앞에 29.2절의 줄이 더해진다(W-2 (a)).
+- **줄의 차례.** 29.2절의 줄을 쓰고 `end`, 그다음 24절의 끝날 때의 한 줄이다. 그래서 "끝날 때의 한 줄"이 여전히 stderr의 마지막이고, `end`가 일지의 마지막이다. 코드에서는 `finish`가 그 한 줄을 쓰는 자리 그대로다: S3-F1이 `serve_session`의 두 갈래에서 안전 계획을 하면 그 차례가 된다.
+- **`eof-safe` 철자를 두 길에 그대로 쓴다.** 두 길의 줄이 바이트로 같아야 하기 때문이다. 어느 길로 끝났는지는 종료 코드와 전송 실패의 한 줄이 말한다.
+- **일지(31.4절 F12).** 있는 파일을 비우는 대신 서빙하지 않는다: 비우기가 실패해도 앞 실행의 `end`가 이번 실행의 것으로 읽히지 않는다. 쓰기가 실패하면 그 뒤로 쓰지 않는다: 빠진 줄 뒤의 `end`가 거짓 통과가 되지 않는다. "하지 않았다"는 일지로 읽지 않는다. 쓰기가 실패한 실행의 일지도 비거나 `end` 없이 끝날 수 있기 때문이다.
+- **쓰기 실패를 일으키는 법.** 줄 한도를 넘는 답으로 일으킨다. 결정적이고, 엔진이 죽은 때의 `Receipt` 오류와 같은 갈래(`TransportFailure`)다. 읽기 실패의 사례(긴 줄)도 함께 둔다.
+- **골격.** `Ended` 갈래를 두어, S3-F1이 채울 자리를 `serve_session`의 `match` 하나에 모았다. 안전 계획의 상태(세션)를 이 단계에 그 갈래로 넘기지 않은 까닭: 이 단계에는 읽는 쪽이 없어 쓰지 않는 필드가 된다(AGENTS 10절).
+- **F9를 되돌리지 않은 까닭.** 되돌리면 같은 `classify`가 둘이 된다(중복). 맞춤으로 보고한다.
+- **F8에 단언을 더한 까닭.** 문서가 이제 "이미 서빙하는 프로세스에서도 `reserve`의 거절이 먼저"라고 말한다. 그것을 직접 보는 단언이 없었다: 앞의 단언은 M5에서 통과했다.
+
+### d
+
 `hbs_sim.md` 31.4절의 F1~F11이다.
 - F1: 두 실행 파일이 라이브러리 하나를 쓴다. OD-44 (a)의 "같은 코드"를 따르고, 같은 꼴이 `hbs_cli`에 있다.
 - F2: 호출 수는 세계 한 곳에서 세고, 호스트는 `fault_ahead`로 묻는다. 규칙이 두 곳에 생기지 않고 `invoke`의 시그니처가 그대로다.
@@ -197,13 +343,39 @@
 - F4: 호스트 몫의 결함이 있는 호출도 쌍둥이에는 한다. 결과를 모르는 경우를 만들기 위해서다.
 - F5: `occurrence`는 `NonZeroU32`다.
 - F6: EOF 줄에 확인 값과 `no plan`·`end` 줄이 있다.
-- F7: 전송 실패 때는 EOF 안전 계획이 없다.
+- F7: 전송 실패 때는 EOF 안전 계획이 없다. 수정 회차가 바꿨다: 전송 실패에도 같은 안전 계획을 한다.
 - F8: 지연과 유예가 있는 안전 계획을 받는다.
 - F9: 결함 계획은 TOML이다.
 - F10: 계획이 없으면 서빙하지 않는다.
 - F11: 제품의 시작이 먼저다.
 
 ## gate 출력
+
+### 수정 회차 (커밋 `22249b74a1842153e9179ce67b39aa934e9e26fb`의 트리)
+
+`START` 줄을 뺀 요약부 원문이다. 이 트리 그대로 커밋했다.
+
+```
+[gate] mode=core tree=D:\hbstudio-wt\n1 scope=D:\hbstudio-wt\coord\packages\S3-C1\scope.txt base=9f8b5dccfdee9df215699027d73c713c639a03de; 41 changed path(s)
+[gate] policy from D:\hbstudio-wt\n1\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] Paths: 41 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] Layers: 38 workspace crate(s) checked against the policy; API rules applied to 38 crate(s); fixture paths checked in 375 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 608 include_str!/include_bytes! call(s) in 18 crate(s); 0 unresolved (the source does not name the file)
+[gate] Scans: 1617 files outside legacy/ (1615 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 55 time(s)
+[gate] Subset marker NotSupportedYet found 28 time(s), 0 outside [hbs_plan, hbs_cli] (refused at stage end)
+[gate] Proof pack demo: 367 text file(s) read in [crates/*/src/**, packs/**, fixtures/s2/packs/std/**] outside [crates/*/src/fixtures/**]; 30 name(s) in test code allowed, 0 line(s) refused
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_rpc, hbs_sim, hbs_simhost, hbs_testkit]; crate entries [hbs_rpc, hbs_testkit, hbs_sim, hbs_simhost, hbs_engine, hbs_cli]; readers of changed files []; unresolved readers []
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 970 file(s) from 40 dep-info file(s); none under legacy/, every .rs file scanned; 425 compile-time read(s) of files outside their crate, each named in its source
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+전체 로그는 `D:\hbstudio-wt\n1\target\s3c1fix\gate2.log`에 있다. 그 앞의 gate(F8의 단언 전 트리, `gate.log`)도 PASS였다.
+
+### d
 
 ```
 [gate] mode=core tree=D:\hbstudio-wt\n1 scope=D:\hbstudio-wt\coord\packages\S3-C1\scope.txt base=9f8b5dccfdee9df215699027d73c713c639a03de; 41 changed path(s)
@@ -227,6 +399,15 @@
 
 ## 계약과 다른 점, 남은 것
 
+### 수정 회차(판정 27절)
+
+- 29절의 본문은 S3-F1이다: 두 길의 안전 계획, `empty plan`, 일지의 10a와 쓰기 규칙. 이 회차는 글, 끝의 갈래 `Ended`, 박아 둔 답의 시험 둘만 더했다.
+- 엔진이 죽어 생기는 stdout 쓰기 실패 자체(읽을 쪽이 없는 파이프의 `Receipt` 오류)는 이 단계의 시험이 일으키지 못했다. 같은 갈래를 줄 한도의 `respond` 오류로 본다.
+- `fix.md`의 "계약의 문제에 대한 결정"대로 다음은 고치지 않았다(판정 26절, S3-X의 몫): 중첩 Job의 `containment()`, `KICK_SEND_SLOTS`의 까닭, 33b의 철자, `fault_ahead`, 시뮬레이터의 `initialize` 선언.
+- `docs/architecture/interfaces.md` 4.10절과 `end_recorded`의 `api` 규칙은 범위 밖이라 고치지 않았다. 문서가 그 둘을 병합 때 주도 세션의 몫으로 가리킨다(판정 27절).
+
+### d
+
 - 29.2절의 `<까닭 낱말>`과 세계 답을 그 낱말로 옮기는 표가 비어 있다. 33b가 이 가지에 없기 때문이다. 33b 뒤에 S3-F1이 채운다.
 - `device.kick`과 `device.health`를 시뮬레이터가 어떻게 받는지 정해지지 않았다.
 - 벡터 시험은 자리만 적었다.
@@ -239,6 +420,23 @@
 
 ## 리드에게 요청
 
+### 수정 회차(판정 27절)
+
+1. **S3-F1 지시서.** `hbs_sim.md`의 새 글을 계약으로 받게 해 달라.
+   - 29.1절의 두 길(stdin의 끝, 모든 전송 실패)과 그 줄의 차례.
+   - 29.2절의 `empty plan`.
+   - 일지의 fail-closed 규칙: 28.6절의 10a, 쓰기 실패 뒤 멈춤, 읽기의 전제.
+   - 31.3절 목록 5: 이 회차의 두 시험의 박아 둔 단언을 본문 단언으로 바꾸기, 1·2단계 시험 가운데 `shutdown` 없이 끝나는 세션의 stderr 단언을 고치기(W-2 (a)).
+   - 목록 6: `the_product_host_reads_no_fault_plan_beside_it`는 고치지 않는다.
+2. **관문 G4(S3-GATE, S3-C1b h).**
+   - 엔진을 끝내는 순간을 둘 다 시나리오에 두기를 권한다: 시뮬레이터가 쉬고 있을 때, 그리고 엔진이 요청을 쓴 직후(시뮬레이터가 그 답을 쓰다 실패한다).
+   - 이 단계의 시험은 읽을 쪽이 없는 stdout의 쓰기 실패를 일으키지 못해, 같은 갈래를 줄 한도의 거절로 보았다.
+   - 그 순간을 만드는 수단은 S3-F1과 S3-GATE가 고른다.
+3. **`hbs_cli`의 1·2단계 시험(확인하지 않았다).** 행 d의 요청 2대로 `hbs.exe`가 시뮬레이터의 stderr 바이트를 옮긴다면, `shutdown` 없이 시뮬레이터 세션을 끝내는 `hbs_cli` 시험의 stderr 단언도 S3-F1 뒤에 바뀔 수 있다. `hbs.exe`가 보통의 끝에 보내는 `shutdown` 길은 바뀌지 않는다. 범위를 정해 달라.
+4. **병합 때의 주도 세션 몫(판정 27절).** `interfaces.md` 4.10절과 `end_recorded`의 `api` 규칙이다. `hbs_rpc.md`의 "`end_recorded`의 대상 (HB-1)"이 그 둘을 가리킨다.
+
+### d
+
 1. **33b의 까닭 낱말.** S3-C2a a2가 `device.safe` 답의 까닭 멤버 `kind`를 정할 때 함께 정해 달라. 세계 답(쌍둥이에 항목이 없음, `Rejected`, `OutsideRating`, `Refused`, 세계의 `Err`)을 그 `kind`로 옮기는 표다. 아니면 S3-F1 지시서에 맡겨 달라. EOF 줄도 같은 낱말을 쓴다. `device.cancel`의 멤버도 33b의 것이다.
 2. **시뮬레이터 세션의 `device.kick`과 `device.health`.** 쌍둥이가 그룹 `watchdog`을 알린다. 그래서 엔진이 kick을 내면 지금은 kick마다 stderr에 알림 한 줄이 생기고, `hbs.exe`가 그 바이트를 옮긴다. 32a·32b·33b 쪽에서 정해 달라. 정한 뒤 `hbs_sim.md` 30.3절에 한 줄을 더하는 작은 계약 변경이 필요하다.
 3. **바이트 없는 벡터를 `hbs-sim.exe`에 대는 시험의 꾸러미를 정해 달라(30.6절).** S3-F1의 base에는 벡터(S3-C3b e)와 그 꼴(34c)이 없다.
@@ -247,7 +445,7 @@
 6. **S3-C1b h와 S3-GATE.** 결함 계획은 28.6절의 꼴로 쓴다. `hbs_cli`의 시험은 `hbs_simhost`의 라이브러리에 닿지 못한다. 그래서 옆 파일 이름은 문서 28.5절대로 손으로 쓴다(`testBins`의 `hbs_cli` 항목에 `hbs_simhost`가 있어 `hbs-sim-faults.exe`도 지어진다).
 7. **규칙 6의 `api` 규칙(ADR 0032 O).** S3-C3a d 병합 때 주도 세션이 넣는다. 이 행은 정책을 고치지 않았다.
 
-REPORT S3-C1 ca34f24dc9733c77c21bda061308418d9dd14b98 gate=PASS
+REPORT S3-C1 22249b74a1842153e9179ce67b39aa934e9e26fb gate=PASS
 
 ---
 
