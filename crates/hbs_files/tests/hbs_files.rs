@@ -56,6 +56,7 @@ mod registry_digests;
 mod registry_load;
 mod robustness;
 mod rules;
+mod run_inputs;
 mod saves;
 mod shared_decode;
 #[cfg(feature = "fixtures")]

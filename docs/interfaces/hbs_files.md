@@ -698,6 +698,8 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 
 ### 29.3 실행 입력 다이제스트의 줄 (`run_inputs_digest`, 진짜)
 
+S3-CX d부터 읽은 파일을 이 입력 묶음으로 모으는 함수는 `collect_run_inputs` 한 곳이다(39절). 계약 50의 순서를 구현하며 CLI A12가 부른다. RunInputs와 해시할 줄의 꼴은 그대로다.
+
 줄은 이 차례다. 줄마다 `<낱말> <다이제스트>`와 LF이고, 목록은 준 차례다.
 
 | 줄 | 몇 번 | 무엇 |
@@ -791,6 +793,8 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 - 어느 파일이 어느 줄에 몇 번 드는지를 `run_inputs_digest`가 정한다. 그것은 실행의 머리를 쓰는 규칙이고 계약 50이 정한다(29.3절).
 
 ## 30. 앱 자리 (`app_places`, 계약 변경 S2-C4)
+
+S3-CX d는 별도 `engine_path(executable)`와 `run_folder_place(opened_folder, project)`를 더했다(38절). 경로를 짓기만 하며 AppPlaces의 모양과 known-folder 호출은 그대로다. 엔진 경로는 folders의 실패와 독립이다.
 
 앱의 자리를 주는 함수 하나다(G 계획 OD-43 (a), 꾸러미 S2-CG 결정 21절의 1). `hbs.exe`와 `hbstudio.exe`가 같은 함수로 같은 자리를 얻는다: 규칙이 두 곳에 있으면 두 실행 파일의 입력 다이제스트는 두 사본이 같을 때만 같다(HB-20). 진짜 본문이다. 표면은 14절의 "앱 자리"다.
 
@@ -1019,3 +1023,61 @@ NotText의 위치·발췌와 Unreadable의 OS 경로를 ImportSource가 갖는�
 CLI는 옛 import match와 층 복호/풀이 본문을 제거하고 두 함수를 쓴다. 깨진 실행 프로필의 마지막 Decode 줄은 잎부터 처음 error가 있는 파일과 그 파일의 error 수를 쓴다. 기존 처음 오류 파일을 가리키는 의미를 보존하면서, 앞의 진단 목록은 빠짐없이 쓸 수 있기 때문이다. A8의 목록 프로필도 같은 함수를 쓰고 기존 NotLoaded/진단 차례를 유지한다. G의 beside.rs·derived.rs는 이 행에서 바꾸지 않으며 GW2에서 채택한다.
 
 시험: shared_decode의 여섯 import 갈래와 손 사슬 사례, 임의 입력 오류, 실제 hbs check의 가운데/조상 오류 두 줄·종료 2·출력/기록 없음. 기존 CLI의 진단·기록 머리·실행 다이제스트 시험과 G 시험도 핵심 gate에서 확인한다. 1·2단계 기준 바이트는 바꾸지 않는다.
+
+## 38. 엔진과 기록 폴더의 자리 (S3-CX d)
+
+근거: 계약 50 4절의 설치 배치, N OD-51·OD-53, G D-7·D-8·OD-21 (a), S3-C 판정 8절의 7. 자리 규칙을 한 곳에 두되 기존 AppPlaces 리터럴을 깨지 않도록 별도 함수 두 개다. 모두 경로를 짓기만 한다. IO·known-folder 호출·환경 변수·설정 읽기·폴더 생성·링크 해석·프로세스 시작은 없다.
+
+- `engine_path(executable: &Path) -> PathBuf`: 실행 파일의 이름을 `hbs.exe`로 바꾼 형제 경로. 호출자가 current_exe로 얻은 전체 실행 파일 경로를 준다. 예: `C:\EXAMPLE\설치 폴더\hbstudio.exe` → `C:\EXAMPLE\설치 폴더\hbs.exe`. 파일이 없거나 앱 폴더를 얻지 못해도 같은 경로다. 엔진의 존재/실행 가능성과 `쓸 수 없음(이유)`는 실행을 요청하는 쪽이 확인한다.
+- `run_folder_place(opened_folder: &Path, project: Option<&Path>) -> PathBuf`: project가 Some이면 그 폴더를 P로, 프로젝트가 없음을 뜻하는 None이면 연 폴더를 P로 골라 `<P>\.hbstudio\runs`를 준다. 선택도 이 함수 안에 있다. 입력 둘은 절대 폴더 경로이며 project는 프로젝트 파일의 경로가 아니다. find_project는 파일의 경로를 받으므로 연 폴더부터 찾는 호출자는 `find_project(opened_folder.join(PROJECT_FILE))`의 성공 결과를 준다. 이때 PROJECT_FILE은 탐색을 시작할 부모를 정하는 이름일 뿐 파일을 만들지 않는다. 이미 분석이 같은 연 폴더의 프로젝트를 찾았다면 그 성공 결과를 재사용한다. 발견 오류를 None으로 바꿔서는 안 된다.
+
+| 호출 | 지은 자리 |
+|---|---|
+| 연 폴더 O, 찾은 프로젝트 P | `P\.hbstudio\runs` |
+| 연 폴더 O, 프로젝트 없음 | `O\.hbstudio\runs` |
+| 설치 실행 파일 E | `E`와 같은 폴더의 `hbs.exe` |
+
+이 함수들은 입력 경로의 절대성·존재·권한을 확인하지 않는다. 폴더가 생겼거나 파일이 실행 가능하다고 가정하지 않는다. 실제 실행 폴더는 엔진의 기록 저장소가 만들며(계약 34 3절), `.gitignore` 쓰기는 4단계다. G의 채택과 엔진이 없을 때의 표시/조립은 GW2·G5b다. 시험은 예시 경로와 target 아래 없는 한글/공백 경로로 정확한 꼴·선택·생성 없음을 확인한다.
+
+## 39. 읽은 파일에서 실행 입력 짓기 (S3-CX d)
+
+근거: N OD-83, 계약 50 A12·20.8절, 이 문서 29.3절. `collect_run_inputs`라는 이름은 읽은 파일의 digest를 모으며 다시 읽거나 해시하지 않는 동작을 뜻한다.
+
+```rust
+pub struct RunTestFiles<'a> { pub test: &'a InputFile, pub imports: &'a [InputFile] }
+pub struct RunInputFiles<'a> {
+    pub tests: &'a [RunTestFiles<'a>],
+    pub dut: &'a [InputFile],
+    pub sim: Option<&'a InputFile>,
+    pub procedure: Option<&'a InputFile>,
+    pub listed: &'a [&'a [InputFile]],
+    pub registry: &'a Digest,
+}
+pub fn collect_run_inputs(files: RunInputFiles<'_>) -> RunInputDigests;
+impl RunInputDigests { pub fn as_inputs(&self) -> RunInputs<'_>; }
+```
+
+RunTestFiles/RunInputFiles는 빌리는 입력이고 Clone/Copy/Debug다. RunInputDigests는 모은 digest만 소유하는 Clone/Debug/Eq 값이며 내부 목록을 감춘다. 기존 RunInputs는 바꾸지 않았고 as_inputs가 그것을 빌려 준다. CLI와 앱은 파일 바이트를 복사하지 않고 참조 목록만 지을 수 있다.
+
+1. tests는 받은 테스트 차례, dut는 실행 프로필의 잎 먼저 차례다.
+2. imports는 tests 차례로 각 테스트의 닫힘 파일을 이어 붙인다. 각 목록은 뿌리 파일을 제외하고 닫힘의 차례다.
+3. sim/procedure는 있으면 그 파일의 digest, 없으면 None이다. listed는 A8의 프로필 차례로 각 사슬의 잎 먼저 목록을 이어 붙인다.
+4. registry는 제공한 레지스트리 내용 digest다. 타입 집합 digest로 바꾸지 않는다. 순서를 정렬하거나 같은 경로/바이트/digest를 중복 제거하지 않는다. 같은 파일이 서로 다른 목록 또는 두 테스트의 닫힘에 있으면 모두 남는다.
+5. 제공된 InputFile.digest를 쓴다. 바이트와 digest가 맞는지는 적재기의 계약이며 이 함수가 다시 읽거나 재해시한다고 가정하지 않는다. 입력 유효성/프로필/계획/실행 대상의 검사는 별도 단계다. 한도가 넘는 목록을 여기서 자르지 않는다. 빈 목록은 그대로이며 성공한 계획을 뜻하지 않는다.
+
+CLI A12의 독립 digest 목록 구성은 제거했다. 기록의 inputs 순서 및 기존 `fixtures/s2/digests/runs.txt`의 열일곱 run 블록은 그대로다. 새 기준 `fixtures/s3/digests/run-import.txt`는 판 `hbs-digests 1`, LF/BOM 없음/마지막 LF, `run shared_import` 한 블록이다. 프로필·모델은 `fixtures/s2/example/duts/ecu_a.dut.toml`, `ecu_a.sim.toml`이고 registry는 S3-CS 뒤 `registry example`이다. 새 두 파일의 정확한 글(UTF-8, LF, 마지막 LF):
+
+```hbt
+import "commands.hbt"
+test Shared
+  wait 1 ms
+```
+
+```hbt
+group pause
+  wait 1 ms
+```
+
+첫 파일 digest는 `a733138834b28986ba9d93febae9b4d4dc18f280ffaa0bc36083ac5466acc628`, import는 `610e36bd05a7b921eee1210064ea99a73850137ddc24777baee2bb85ffc7dd7e`. 순서 test/dut/sim/import/registry의 해시한 글은 기준 파일에 있으며 블록 값은 `90ee8f3e40824b870e522ba6d9224aea77377e230bb4f9a1bf61329387e42b31`이다.
+
+만든 방법: 두 새 글과 해시할 다섯 줄을 손으로 target/s3-x/cx-d-test.bin, cx-d-import.bin, cx-d-run-text.bin에 UTF-8/LF로 썼다. 각 파일을 `Get-FileHash -Algorithm SHA256`과 Git 배포본의 네이티브 `usr/bin/sha256sum.exe`로 각각 계산해 세 값이 모두 같았다. Git Bash·셸 스크립트·제품 코드는 쓰지 않았다. 새 기준의 자기 시험은 판·블록 이름·줄 수·LF와 해시한 글을 검증하고, CLI 시험은 읽은 실제 예제 바이트 및 새 두 글로 모은 값이 기준과 같은지 본다. 기존 열일곱 실행도 공통 수집 함수로 별도 대조한다. 순서/중복/없음은 별도의 손 digest 표가 검증한다.

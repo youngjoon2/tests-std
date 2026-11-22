@@ -73,3 +73,15 @@ pub fn project_pack_place(project: &Path) -> PathBuf {
         .iter()
         .fold(project.to_path_buf(), |path, segment| path.join(segment))
 }
+
+/// The run store's parent folder: `<P>/.hbstudio/runs`, where P is the found project folder,
+/// or the opened folder when project discovery succeeded with no project. Both inputs are
+/// absolute folders. Discovery errors must be reported by the caller, not passed as None.
+/// No path is inspected or created here (`hbs_files.md` 38).
+pub fn run_folder_place(opened_folder: &Path, project: Option<&Path>) -> PathBuf {
+    let parent = match project {
+        Some(project) => project,
+        None => opened_folder,
+    };
+    parent.join(".hbstudio").join("runs")
+}

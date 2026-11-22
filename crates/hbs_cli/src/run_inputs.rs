@@ -8,7 +8,10 @@
 //! for the caller to write after the diagnostics the loader wrote (no run folder exists yet).
 
 use hbs_catalog::{PackPlace as CatalogPlace, Registry, RegistryProblem, TypeLookup};
-use hbs_files::{InputFile, RunInputs, digest, registry_digest, run_inputs_digest};
+use hbs_files::{
+    InputFile, RunInputFiles, RunTestFiles, collect_run_inputs, digest, registry_digest,
+    run_inputs_digest,
+};
 use hbs_plan::{ImageFact, ImageState, Selection};
 use hbs_record::{ImageRef, InputKind, PackItem, PackPlace, PackRef, PackUnit, RunSelection};
 use hbs_schema::{Digest, TypeId};
@@ -236,31 +239,21 @@ pub(crate) fn run_files<'a>(
 /// A12: the run input digest (`hbs_files.md` 29.3) of the files of [`run_files`] but the type
 /// files, in that order, and the registry content digest.
 pub(crate) fn input_digest(inputs: &Inputs) -> Digest {
-    let tests: Vec<Digest> = inputs
+    let tests: Vec<RunTestFiles<'_>> = inputs
         .tests
         .iter()
-        .map(|(test, _)| test.digest.clone())
+        .map(|(test, imports)| RunTestFiles { test, imports })
         .collect();
-    let dut: Vec<Digest> = inputs.dut.iter().map(|file| file.digest.clone()).collect();
-    let imports: Vec<Digest> = inputs
-        .tests
-        .iter()
-        .flat_map(|(_, imports)| imports.iter().map(|file| file.digest.clone()))
-        .collect();
-    let listed: Vec<Digest> = inputs
-        .listed
-        .iter()
-        .flat_map(|chain| chain.iter().map(|file| file.digest.clone()))
-        .collect();
-    run_inputs_digest(&RunInputs {
+    let listed: Vec<&[InputFile]> = inputs.listed.iter().map(Vec::as_slice).collect();
+    let digests = collect_run_inputs(RunInputFiles {
         tests: &tests,
-        dut: &dut,
-        sim: inputs.model.as_ref().map(|(file, _)| &file.digest),
-        imports: &imports,
-        procedure: inputs.procedure.as_ref().map(|file| &file.digest),
+        dut: &inputs.dut,
+        sim: inputs.model.as_ref().map(|(file, _)| file),
+        procedure: inputs.procedure.as_ref(),
         listed: &listed,
         registry: &inputs.snapshot.content,
-    })
+    });
+    run_inputs_digest(&digests.as_inputs())
 }
 
 /// The header's `packs` (20.8): every selected pack of the registry, in its order, with the

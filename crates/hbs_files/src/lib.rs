@@ -36,6 +36,7 @@ mod patch;
 mod places;
 mod product;
 mod project;
+mod run_inputs;
 mod save;
 mod save_version;
 
@@ -71,10 +72,13 @@ pub use patch::{
 };
 pub use places::{
     APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, USER_PACKS,
-    app_places,
+    app_places, engine_path,
 };
 pub use product::{ExpectedPack, PRODUCT_PACK_TABLE, product_state};
-pub use project::{FindProjectError, PROJECT_FILE, find_project, project_pack_place};
+pub use project::{
+    FindProjectError, PROJECT_FILE, find_project, project_pack_place, run_folder_place,
+};
+pub use run_inputs::{RunInputDigests, RunInputFiles, RunTestFiles, collect_run_inputs};
 pub use save::{
     MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
     prepare_save, save_file,

@@ -9,7 +9,10 @@
 use hbs_catalog::fixtures::{
     TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_RELAY, TEXT_STD_SUPPLY,
 };
-use hbs_files::{RunInputs, digest, registry_digest, run_inputs_digest};
+use hbs_files::{
+    InputFile, RunInputFiles, RunInputs, RunTestFiles, collect_run_inputs, digest, registry_digest,
+    run_inputs_digest,
+};
 use hbs_record::fixtures::{
     run_input_digest_demo_fan, run_input_digest_demo_fan_limit, run_input_digest_pair,
     run_input_digest_s1_boot, run_input_digest_s2_flash, run_input_digest_s3_cycle,
@@ -377,6 +380,85 @@ fn every_run_block_hashes_the_files_its_run_reads() {
             assert_eq!(value, cited, "{}: the record fixture", run.label);
         }
     }
+}
+
+fn input_file(bytes: &[u8]) -> InputFile {
+    InputFile {
+        path: std::path::PathBuf::from("EXAMPLE/읽은 파일"),
+        bytes: bytes.to_vec(),
+        digest: digest(bytes),
+    }
+}
+
+// CX-d: catches collection order changes in any of the seventeen frozen reference runs.
+#[test]
+fn the_common_collector_preserves_all_seventeen_run_blocks() {
+    let all = blocks("runs.txt", RUNS);
+    let runs = runs();
+    assert_eq!(runs.len(), 17);
+    for run in runs {
+        let tests: Vec<_> = run.tests.iter().map(|bytes| input_file(bytes)).collect();
+        let tests: Vec<_> = tests
+            .iter()
+            .map(|test| RunTestFiles { test, imports: &[] })
+            .collect();
+        let dut = [input_file(run.dut)];
+        let sim = input_file(run.sim);
+        let listed: Vec<_> = run.listed.iter().map(|bytes| input_file(bytes)).collect();
+        let registry = run.registry.digest();
+        let collected = collect_run_inputs(RunInputFiles {
+            tests: &tests,
+            dut: &dut,
+            sim: Some(&sim),
+            procedure: None,
+            listed: &[&listed],
+            registry: &registry,
+        });
+        assert_eq!(
+            run_inputs_digest(&collected.as_inputs()),
+            value_of("runs.txt", &all, run.label),
+            "{}",
+            run.label
+        );
+    }
+}
+
+// CX-d: the additional shared fixture includes an import, absent from those seventeen runs.
+#[test]
+fn the_common_collector_matches_the_hand_hashed_import_run() {
+    const SHARED: &str = include_str!("../../../../fixtures/s3/digests/run-import.txt");
+    let all = blocks("run-import.txt", SHARED);
+    assert_eq!(all.len(), 1);
+    let test = input_file(b"import \"commands.hbt\"\ntest Shared\n  wait 1 ms\n");
+    let imports = [input_file(b"group pause\n  wait 1 ms\n")];
+    let dut = [input_file(ECU_A)];
+    let sim = input_file(ECU_A_SIM);
+    let registry = Registry::Example.digest();
+    let collected = collect_run_inputs(RunInputFiles {
+        tests: &[RunTestFiles {
+            test: &test,
+            imports: &imports,
+        }],
+        dut: &dut,
+        sim: Some(&sim),
+        procedure: None,
+        listed: &[],
+        registry: &registry,
+    });
+    assert_eq!(
+        run_inputs_digest(&collected.as_inputs()),
+        value_of("run-import.txt", &all, "run shared_import")
+    );
+    assert_eq!(
+        all[0].lines,
+        [
+            format!("test {}", test.digest.as_str()),
+            format!("dut {}", dut[0].digest.as_str()),
+            format!("sim {}", sim.digest.as_str()),
+            format!("import {}", imports[0].digest.as_str()),
+            format!("registry {}", registry.as_str()),
+        ]
+    );
 }
 
 // Slips: a type set that names a type file the run does not give the simulator (the stage-1
