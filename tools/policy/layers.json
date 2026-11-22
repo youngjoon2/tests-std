@@ -227,6 +227,17 @@
         "FindWindowA", "FindWindowW", "FindWindowExA", "FindWindowExW",
         "PostMessageA", "PostMessageW", "SendMessageA", "SendMessageW"
       ]
+    },
+    {
+      "name": "end-recorded-cli-only",
+      "about": "HB-1 and contract 31 (hbs_rpc.md, 'end_recorded' target, S3-C decisions 27): the only way this layer ends a process it did not launch is hbs_rpc::end_recorded, and its only caller is the next start in hbs_cli, which gives it the recorded identity of an orphan launched with SafeOnEof (adapter, simulator), never of a Cooperative engine. No other crate, tests included, names it.",
+      "appliesTo": ["*"],
+      "except": ["hbs_rpc", "hbs_cli"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": ["hbs_rpc::end_recorded"],
+      "macros": [],
+      "idents": []
     }
   ],
   "testBins": {
