@@ -1,0 +1,299 @@
+use crate::{CommandError, CommandView, FieldState};
+use gpui::{
+    AnyElement, AppContext, Context, Entity, FocusHandle, SharedString, Subscription, Window, div,
+    prelude::*,
+};
+use hbs_text::Patch;
+use hbs_ui::{Button, InputTextStyle, TextInput, TextInputEvent, UiStyle, focus_handle};
+use hbs_workspace::{EditMerge, Freshness, freshness};
+use std::sync::Arc;
+
+pub(crate) enum Change {
+    Field(usize, Arc<str>),
+    Findings,
+}
+type PreviewResult = Option<(usize, Result<Arc<[Patch]>, String>)>;
+pub(crate) struct Mounted {
+    pub(crate) input: Entity<TextInput>,
+    apply: FocusHandle,
+    _subscription: Subscription,
+}
+impl CommandView {
+    pub fn set_field(
+        &mut self,
+        index: usize,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), CommandError> {
+        let Some(field) = self.frame.fields.get(index) else {
+            return self.refuse("인자 칸이 없음", cx);
+        };
+        if field.text.as_ref() == text
+            && field.preview.is_some()
+            && !self.busy
+            && self.pending.is_empty()
+        {
+            return Ok(());
+        }
+        if let Some(input) = self.input(index) {
+            if input.read(cx).composition().is_some() {
+                return self.refuse("입력 조합 중", cx);
+            }
+            if input.read(cx).value() != text
+                && let Err(error) = input.update(cx, |input, cx| input.set_value(text, window, cx))
+            {
+                // The kit emits Rejected; its subscription supplies the single notice.
+                return Err(CommandError::Unavailable(format!("입력: {error:?}").into()));
+            }
+        }
+        self.patches.remove(&index);
+        if !self.pending.iter().any(|change| matches!(change, Change::Field(found, value) if *found == index && value.as_ref() == text)) {
+            self.pending.push_back(Change::Field(index, Arc::from(text)));
+        }
+        self.start_change(cx);
+        Ok(())
+    }
+    pub(crate) fn start_change(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(change) = self.pending.pop_front() else {
+            return;
+        };
+        let Some(answer) = self.answer.clone() else {
+            return;
+        };
+        let Some(snapshot) = self
+            .services
+            .documents()
+            .read(cx)
+            .snapshot(answer.key.document)
+        else {
+            return;
+        };
+        let mut fields = self.frame.fields.clone();
+        let analysis = self
+            .analysis
+            .clone()
+            .filter(|analysis| analysis.key == answer.key);
+        let generation = self.generation;
+        self.busy = true;
+        let task = cx.background_spawn(async move {
+            let result: PreviewResult = match change {
+                Change::Field(index, text) => (index < fields.len()).then(|| {
+                    let field = &mut Arc::make_mut(&mut fields)[index];
+                    (
+                        index,
+                        crate::editing::preview(
+                            field,
+                            &text,
+                            &snapshot.text,
+                            answer.line,
+                            &answer.units,
+                        ),
+                    )
+                }),
+                Change::Findings => {
+                    crate::rows::diagnose(Arc::make_mut(&mut fields), analysis.as_deref());
+                    None
+                }
+            };
+            let rows = crate::rows::build(&answer, &fields, analysis.as_deref());
+            (fields, rows, result)
+        });
+        cx.spawn(async move |view, cx| {
+            let (fields, rows, result) = task.await;
+            view.update(cx, |view, cx| {
+                if generation != view.generation {
+                    cx.background_spawn(async move {
+                        drop((fields, rows, result));
+                    })
+                    .detach();
+                    return;
+                }
+                view.replace_fields(fields, rows, cx);
+                if let Some((index, result)) = result {
+                    match result {
+                        Ok(patches) => {
+                            view.patches.insert(index, patches);
+                        }
+                        Err(_) => {
+                            view.patches.remove(&index);
+                        }
+                    }
+                }
+                view.busy = false;
+                view.start_change(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+    pub fn apply_field(
+        &mut self,
+        index: usize,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), CommandError> {
+        if self
+            .input(index)
+            .is_some_and(|input| input.read(cx).composition().is_some())
+        {
+            return self.refuse("입력 조합 중", cx);
+        }
+        let Some(answer) = self.answer.clone() else {
+            return self.refuse("현재 텍스트 분석이 필요함", cx);
+        };
+        let current =
+            self.analysis
+                .as_ref()
+                .zip(self.now.as_ref())
+                .is_some_and(|(analysis, now)| {
+                    analysis.key == answer.key
+                        && !freshness(&answer.key, now).contains(&Freshness::Stale)
+                })
+                && self
+                    .services
+                    .documents()
+                    .read(cx)
+                    .snapshot(answer.key.document)
+                    .is_some_and(|snapshot| snapshot.revision == answer.key.revision)
+                && self.expected == Some((answer.request, answer.key, answer.line));
+        if !current {
+            return self.refuse("현재 텍스트 분석이 필요함", cx);
+        }
+        if self.busy || !self.pending.is_empty() {
+            return self.refuse("미리보기 준비 중", cx);
+        }
+        let Some(field) = self.frame.fields.get(index) else {
+            return self.refuse("인자 칸이 없음", cx);
+        };
+        if let FieldState::Refused(reason) = &field.state {
+            let reason = reason.clone();
+            return self.refuse(&reason, cx);
+        }
+        let Some(patches) = self.patches.get(&index).cloned() else {
+            return self.refuse("미리보기 없음", cx);
+        };
+        match self.services.documents().update(cx, |documents, cx| {
+            documents.edit(
+                answer.key.document,
+                answer.key.revision,
+                &patches,
+                EditMerge::NewStep,
+                cx,
+            )
+        }) {
+            Ok(_) => {
+                self.patches.clear();
+                self.frame.state = hbs_workspace::DerivedState::Stale;
+                self.frame.message = Some("낡음".into());
+                cx.notify();
+                Ok(())
+            }
+            Err(error) => self.refuse(&format!("문서 편집: {error:?}"), cx),
+        }
+    }
+    pub(crate) fn row(
+        &mut self,
+        index: usize,
+        style: UiStyle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !self.cleanup_scheduled {
+            self.cleanup_scheduled = true;
+            cx.defer_in(window, |view, _, cx| {
+                let painted = view.list.read(cx).frame().painted;
+                let fields: std::collections::HashSet<_> = painted
+                    .iter()
+                    .filter_map(|(index, _)| match view.rows.get(*index) {
+                        Some(crate::rows::Row::Input(field)) => Some(*field),
+                        _ => None,
+                    })
+                    .collect();
+                view.mounted.retain(|index, _| fields.contains(index));
+                view.cleanup_scheduled = false;
+            });
+        }
+        match self.rows.get(index).cloned() {
+            Some(crate::rows::Row::Text(text)) => div()
+                .size_full()
+                .overflow_hidden()
+                .child(text)
+                .into_any_element(),
+            Some(crate::rows::Row::Input(field)) => {
+                if !self.mounted.contains_key(&field) {
+                    let Some(record) = self.frame.fields.get(field) else {
+                        return div().into_any_element();
+                    };
+                    let text = record.text.clone();
+                    let appearance = self.appearance.clone();
+                    let tab_index = self.tab_index + 1 + field as isize * 2;
+                    let input = cx.new(|cx| {
+                        TextInput::new(appearance, InputTextStyle::Content, tab_index, window, cx)
+                    });
+                    let subscription =
+                        cx.subscribe_in(&input, window, move |view, input, event, window, cx| {
+                            match event {
+                                TextInputEvent::Changed(text) => {
+                                    if input.read(cx).composition().is_none()
+                                        && view.frame.fields.get(field).is_some_and(|record| {
+                                            record.text.as_ref() != text.as_ref()
+                                        })
+                                    {
+                                        let _ = view.set_field(field, text, window, cx);
+                                    }
+                                }
+                                TextInputEvent::Confirmed(_) => {
+                                    let _ = view.apply_field(field, window, cx);
+                                }
+                                TextInputEvent::Rejected(error) => view.notice(
+                                    CommandError::Unavailable(format!("입력: {error:?}").into()),
+                                    cx,
+                                ),
+                                TextInputEvent::RenderFailed(error) => {
+                                    view.notice(CommandError::Unavailable(error.clone()), cx)
+                                }
+                                TextInputEvent::Cancelled => {}
+                            }
+                        });
+                    // Rejected is observed by the subscription, including initial values.
+                    let _ = input.update(cx, |input, cx| input.set_value(&text, window, cx));
+                    self.mounted.insert(
+                        field,
+                        Mounted {
+                            input,
+                            apply: focus_handle(tab_index + 1, cx),
+                            _subscription: subscription,
+                        },
+                    );
+                }
+                let Some(mounted) = self.mounted.get(&field) else {
+                    return div().into_any_element();
+                };
+                let input = mounted.input.clone();
+                let weak = cx.entity().downgrade();
+                let button = Button::new(
+                    SharedString::from(format!("apply-{field}")),
+                    "적용",
+                    &mounted.apply,
+                    self.appearance.clone(),
+                )
+                .on_activate(move |window, cx| {
+                    let _ = weak.update(cx, |view, cx| view.apply_field(field, window, cx));
+                });
+                div()
+                    .size_full()
+                    .flex()
+                    .gap(gpui::px(style.metrics.space()))
+                    .child(div().flex_1().min_w_0().child(input))
+                    .child(button)
+                    .into_any_element()
+            }
+            None => div().into_any_element(),
+        }
+    }
+}

@@ -1,63 +1,158 @@
+mod editing;
+mod ime;
+mod state;
+mod values;
+
 use crate::support::Harness;
 use gpui::TestAppContext;
-use hbs_view_command::{CommandError, CommandServices, create_command};
-use hbs_workspace::Now;
-use hbs_workspace::fixtures::projection::{
-    form_reply, form_request, form_vendor_action, projected_analysis, projection_suite,
-};
+use hbs_plan::{FormAnswer as PlanAnswer, WrittenArgument};
+use hbs_schema::Spanned;
+use hbs_text::{ByteRange, LineId, TextDocument};
+use hbs_view_command::{CommandServices, CommandView, create_command};
+use hbs_workspace::fixtures::projection as given;
+use hbs_workspace::{AnalysisKey, DocumentAnalysis, FormAnswer, Now};
+use std::sync::Arc;
 
-#[gpui::test]
-fn skeleton_draws_its_error_and_does_not_edit(cx: &mut TestAppContext) {
-    let mut harness = Harness::open(
-        cx,
-        b"test Example\n  wait 1 s\n",
-        |_, services, appearance, window, cx| {
-            create_command(
-                CommandServices::new(services.documents, services.navigator, services.analysis),
-                appearance,
-                1,
-                window,
-                cx,
-            )
-        },
-    );
-    let before = harness.snapshot();
-    let line = before.text.lines()[1].id;
-    let analysis = projected_analysis(&before, projection_suite());
-    let key = analysis.key;
-    let request = form_request(1);
-    let answer = form_reply(request, key, line, form_vendor_action());
-    let now = Now {
+fn open(cx: &mut TestAppContext, bytes: &[u8]) -> Harness<CommandView> {
+    Harness::open(cx, bytes, |_, services, appearance, window, cx| {
+        create_command(
+            CommandServices::new(services.documents, services.navigator, services.analysis),
+            appearance,
+            0,
+            window,
+            cx,
+        )
+    })
+}
+fn now(key: AnalysisKey) -> Now {
+    Now {
         revision: key.revision,
         registry: key.registry,
         inputs: key.inputs,
         context: key.context,
+    }
+}
+fn analysis(harness: &mut Harness<CommandView>) -> Arc<DocumentAnalysis> {
+    let snapshot = harness.snapshot();
+    let mut analysis = (*given::projected_analysis(
+        &snapshot,
+        hbs_plan::Projection {
+            file: 0,
+            setup: vec![],
+            tests: vec![],
+            teardown: vec![],
+        },
+    ))
+    .clone();
+    analysis.script = Some(Arc::new(hbs_script::parse(&snapshot.text)));
+    Arc::new(analysis)
+}
+fn publish(harness: &mut Harness<CommandView>, value: PlanAnswer) -> Arc<FormAnswer> {
+    let analysis = analysis(harness);
+    let line = match &value {
+        PlanAnswer::Resolved(form) => form.line,
+        PlanAnswer::Unresolved { line, .. } => *line,
+        PlanAnswer::NotACommand => harness.snapshot().text.lines()[0].id,
     };
-    assert_eq!(
-        harness.frame(|view, cx| view.frame(cx).message.unwrap().to_string()),
-        CommandError::NotInThisStage.to_string()
+    let reply = given::form_reply(given::form_request(1), analysis.key, line, value);
+    publish_reply(harness, analysis, reply.clone());
+    reply
+}
+fn publish_reply(
+    harness: &mut Harness<CommandView>,
+    analysis: Arc<DocumentAnalysis>,
+    reply: Arc<FormAnswer>,
+) {
+    let current = now(reply.key);
+    assert!(
+        harness
+            .update(|view, window, cx| view.set_analysis(Some(analysis), Some(current), window, cx))
+            .is_ok()
     );
-    assert_eq!(
-        harness.update(|view, _, cx| view.expect_form(request, key, line, cx)),
-        Err(CommandError::NotInThisStage)
+    assert!(
+        harness
+            .update(|view, _, cx| view.expect_form(reply.request, reply.key, reply.line, cx))
+            .is_ok()
     );
-    assert_eq!(
-        harness.update(|view, window, cx| view.set_form(answer, now, window, cx)),
-        Err(CommandError::NotInThisStage)
+    assert!(
+        harness
+            .update(|view, window, cx| view.set_form(reply, current, window, cx))
+            .is_ok()
     );
-    assert_eq!(
-        harness.update(|view, window, cx| view.set_analysis(Some(analysis), Some(now), window, cx)),
-        Err(CommandError::NotInThisStage)
-    );
-    assert_eq!(
-        harness.update(|view, window, cx| view.set_field(0, "12 V", window, cx)),
-        Err(CommandError::NotInThisStage)
-    );
-    assert_eq!(
-        harness.update(|view, window, cx| view.apply_field(0, window, cx)),
-        Err(CommandError::NotInThisStage)
-    );
-    assert!(harness.frame(|view, _| view.input(0)).is_none());
-    assert_eq!(harness.snapshot(), before);
-    harness.finish();
+    harness.draw();
+}
+fn span(document: &TextDocument, text: &str) -> ByteRange {
+    let start = match document.as_str().find(text) {
+        Some(start) => start,
+        None => panic!("missing token {text}"),
+    };
+    ByteRange {
+        start,
+        end: start + text.len(),
+    }
+}
+fn form_at(
+    mut value: PlanAnswer,
+    document: &TextDocument,
+    line: LineId,
+    arguments: &[(&str, &str)],
+) -> PlanAnswer {
+    let argument = |name: &str| {
+        arguments
+            .iter()
+            .find(|(candidate, _)| *candidate == name)
+            .map(|(_, value)| {
+                let token = format!("{name}={value}");
+                let range = span(document, &token);
+                WrittenArgument {
+                    name: Some(Spanned {
+                        value: hbs_schema::fixtures::name(name),
+                        range: ByteRange {
+                            start: range.start,
+                            end: range.start + name.len(),
+                        },
+                    }),
+                    value: Spanned {
+                        value: (*value).to_owned(),
+                        range: ByteRange {
+                            start: range.start + name.len() + 1,
+                            end: range.end,
+                        },
+                    },
+                }
+            })
+    };
+    match &mut value {
+        PlanAnswer::Resolved(form) => {
+            form.line = line;
+            for field in &mut form.fields {
+                field.written = argument(field.name.as_str());
+            }
+            for extra in &mut form.extra {
+                let name = match &extra.name {
+                    Some(name) => name.value.as_str(),
+                    None => panic!("named fixture extra"),
+                };
+                *extra = match argument(name) {
+                    Some(argument) => argument,
+                    None => panic!("missing extra"),
+                };
+            }
+        }
+        PlanAnswer::Unresolved {
+            line: target,
+            arguments: raw,
+        } => {
+            *target = line;
+            *raw = arguments
+                .iter()
+                .map(|(name, _)| match argument(name) {
+                    Some(argument) => argument,
+                    None => panic!("missing raw"),
+                })
+                .collect();
+        }
+        PlanAnswer::NotACommand => {}
+    }
+    value
 }

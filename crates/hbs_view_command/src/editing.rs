@@ -1,0 +1,107 @@
+//! Token grammar belongs to catalog/script; previews are the structural editor's patches.
+use crate::{FieldKind, FieldRecord, FieldState};
+use hbs_schema::{Name, TreeKind, UnitTable, ValueType};
+use hbs_script::{EditOp, NodeKind, ValueExpr};
+use hbs_text::{LineId, Patch, TextDocument};
+use std::sync::Arc;
+
+pub(crate) fn preview(
+    field: &mut FieldRecord,
+    text: &str,
+    document: &TextDocument,
+    line: LineId,
+    units: &UnitTable,
+) -> Result<Arc<[Patch]>, String> {
+    field.text = Arc::from(text);
+    field.preview = None;
+    let result = prepare(field, text, document, line, units);
+    match result {
+        Ok(patches) => {
+            let patch = &patches[0];
+            field.preview = Some(Arc::from(patch.text.as_str()));
+            field.state = FieldState::Set;
+            Ok(patches.into())
+        }
+        Err(reason) => {
+            field.state = FieldState::Refused(Arc::from(reason.as_str()));
+            Err(reason)
+        }
+    }
+}
+fn prepare(
+    field: &FieldRecord,
+    text: &str,
+    document: &TextDocument,
+    line: LineId,
+    units: &UnitTable,
+) -> Result<Vec<Patch>, String> {
+    let expression = expression(text)?;
+    if let FieldKind::Typed { value_type, .. } = &field.kind
+        && !matches!(expression, ValueExpr::Reference(_))
+    {
+        match value_type {
+            ValueType::Role(_) if matches!(expression, ValueExpr::Word(_)) => {}
+            ValueType::Unit if units.lookup(text).is_some() => {}
+            _ => {
+                hbs_catalog::read_typed_value(&TreeKind::Text(text.to_owned()), value_type, units)
+                    .map_err(|kind| match kind {
+                        hbs_catalog::CatalogKind::UnitMissing => "단위가 없는 양".to_owned(),
+                        hbs_catalog::CatalogKind::UnitUnknown => "단위 표에 없는 철자".to_owned(),
+                        hbs_catalog::CatalogKind::ValueType => "선언된 타입의 값이 아님".to_owned(),
+                        other => format!("이 버전이 모르는 값 {other:?}"),
+                    })?;
+            }
+        }
+    }
+    let operation = if let Some(written) = &field.written {
+        if document.text(written.value.range) != Some(written.value.value.as_str()) {
+            return Err("현재 텍스트 분석이 필요함".to_owned());
+        }
+        EditOp::ReplaceToken {
+            range: written.value.range,
+            text: text.to_owned(),
+        }
+    } else {
+        let name = field
+            .name
+            .as_deref()
+            .and_then(Name::new)
+            .ok_or_else(|| "인자 이름이 없음".to_owned())?;
+        EditOp::AddArgument {
+            line,
+            name,
+            value: text.to_owned(),
+        }
+    };
+    let script = hbs_script::parse(document);
+    let plan = hbs_script::edit(document, &script, &operation)
+        .map_err(|error| format!("구조 편집: {error:?}"))?;
+    if plan.patches.len() != 1 {
+        return Err("구조 편집: 한 토큰의 패치가 아님".to_owned());
+    }
+    Ok(plan.patches)
+}
+fn expression(text: &str) -> Result<ValueExpr, String> {
+    const PREFIX: &str = "test Form\n  role.command value=";
+    let input = format!("{PREFIX}{text}\n");
+    let document =
+        TextDocument::parse(input.as_bytes()).map_err(|error| format!("원문 토큰: {error:?}"))?;
+    let script = hbs_script::parse(&document);
+    let expression = script
+        .nodes
+        .first()
+        .and_then(|test| test.children.first())
+        .and_then(|node| match &node.kind {
+            NodeKind::Action(action) if action.primary.is_none() && action.args.len() == 1 => {
+                Some(&action.args[0].value)
+            }
+            _ => None,
+        })
+        .filter(|value| {
+            value.range.start == PREFIX.len() && value.range.end == PREFIX.len() + text.len()
+        });
+    match expression {
+        Some(value) if script.diagnostics.is_empty() => Ok(value.value.clone()),
+        _ => Err("선언된 타입의 값이 아님".to_owned()),
+    }
+}
