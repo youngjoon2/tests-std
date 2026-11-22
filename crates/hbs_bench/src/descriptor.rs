@@ -157,8 +157,18 @@ pub struct SimTable {
 pub struct SimRule {
     pub request: Template,
     pub set: Vec<(Spanned<Name>, Spanned<SettingAtom>)>,
+    /// Explicit request captures assigned atomically with the literal assignments.
+    pub captures: Vec<(Spanned<Name>, Spanned<Name>)>,
     pub reply: Option<Template>,
+    /// Exact text-state dispatch. No expression evaluation or default branch.
+    pub reply_cases: Option<SimReplies>,
     pub map: Vec<WordMap>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SimReplies {
+    pub state: Spanned<Name>,
+    pub cases: Vec<(Spanned<String>, Template)>,
 }
 
 /// Closed diagnostic vocabulary for the descriptor decoder, template parser and the host's

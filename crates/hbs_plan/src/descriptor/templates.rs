@@ -52,6 +52,7 @@ impl Check {
 
     pub(super) fn reply(&mut self, template: &Template, fields: &Fields, map: &[WordMap]) {
         self.template(template, TemplateContext::Reply, fields);
+        self.hex_map(template, fields, map, false);
         let names = names(template);
         for (name, _) in fields {
             if !names.contains(&name) {
@@ -62,6 +63,53 @@ impl Check {
             }
         }
         self.map(template, fields, map, false);
+    }
+
+    /// A binary enum has no numeric meaning until an explicit map supplies it.
+    pub(super) fn hex_map(
+        &mut self,
+        template: &Template,
+        fields: &Fields,
+        map: &[WordMap],
+        reverse: bool,
+    ) {
+        for part in &template.parts {
+            let TemplatePart::Placeholder {
+                name,
+                format: ValueFormat::Hex { width },
+            } = &part.value
+            else {
+                continue;
+            };
+            if !fields.iter().any(|(key, kind)| {
+                key == name && matches!(kind, ValueType::Enum(_) | ValueType::Text)
+            }) {
+                continue;
+            }
+            if map.is_empty() {
+                self.bad(template.range, "hex word requires an explicit map");
+                continue;
+            }
+            let mut seen = Vec::new();
+            for entry in map {
+                let token = if reverse {
+                    &entry.value
+                } else {
+                    &entry.written
+                };
+                let normalized = token.value.to_ascii_lowercase();
+                if token.value.len() != usize::from(*width)
+                    || !token.value.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    || seen.contains(&normalized)
+                {
+                    self.bad(
+                        token.range,
+                        "hex map needs distinct fixed-width byte spellings",
+                    );
+                }
+                seen.push(normalized);
+            }
+        }
     }
 
     pub(super) fn map(
@@ -139,6 +187,16 @@ impl Check {
                 continue;
             };
             let compatible = match (format, value_type) {
+                (ValueFormat::Hex { .. }, ValueType::Enum(_))
+                    if context == TemplateContext::Reply =>
+                {
+                    true
+                }
+                (ValueFormat::Hex { .. }, ValueType::Text)
+                    if context == TemplateContext::SimReply =>
+                {
+                    true
+                }
                 (ValueFormat::Decimal { unit, .. }, ValueType::Quantity(dimension)) => {
                     unit.dimension == *dimension
                 }

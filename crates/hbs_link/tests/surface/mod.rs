@@ -51,7 +51,7 @@ fn only_the_two_stage_three_levels_and_verdict_words_are_exposed() {
         hbs_link::conformance::decode_vectors("hbs-vectors 1\n")
             .unwrap_err()
             .kind,
-        LinkErrorKind::NotInThisStage
+        LinkErrorKind::InvalidVector
     );
 }
 

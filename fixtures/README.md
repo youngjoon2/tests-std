@@ -229,7 +229,15 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 ### conformance
 
-이 소절은 S3-C3b 행 e가 쓴다.
+| 자리 | 주인 | 판 | 비교 | 읽는 쪽 |
+|---|---|---|---|---|
+| 제품 `conformance/common.vectors`, `conformance/supply@1.vectors`, `conformance/relay@1.vectors` | 계약 34c | `hbs-vectors 1` | 순서·값·필수 EOF·표준 근거·선언 멤버, 실제 바이트는 N6c | hbs_link, hbs_cli 시험 |
+| 제품 `templates/<이름>/{pack.toml,*.driver.toml}` 네 팩 | 계약 34c/35 | 매니페스트 version, `# hbs-descriptor 1` | 복호·타입·digest·선언한 표준 바이트, 모두 템플릿(미검증) | 적합성/CLI, 드라이버 |
+| `s3/conformance/{malformed,wrong_sim}/` | 계약 34c | 각 pack version | 문법 거부 / 독립 쌍둥이와 값 불일치 | hbs_cli 시험, N6c/N6 |
+| `s3/conformance/refusals.cases` | 계약 34c | `hbs-conformance-refusals 1` | 거부 단계와 원인 | 같은 쪽 |
+| `s3/digests/conformance.txt` | 계약 34c | `hbs-conformance-digests 1` | 파일 SHA-256와 정렬된 pack 내용 해시 | hbs_cli 시험 |
+
+`templates`는 설치 팩 발견 자리 밖의 제품 데이터이며 `packs/std`/레지스트리 digest에 넣지 않는다. 표준과 지은 값의 경계, 독립 상대의 한계는 `docs/interfaces/conformance.md`다. 이 행은 s2 자료를 고치지 않는다.
 
 ### adapter
 
@@ -255,7 +263,7 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 ### templates
 
-이 소절은 S3-C3b 행 e가 쓴다.
+위 conformance 표의 네 제품 팩이다. 설치 templates/<이름>/은 발견 자리 밖이다. 규칙 1의 제품 데이터 덧붙임은 packs/std/뿐 아니라 templates/와 conformance/에도 적용한다. std와 기존 레지스트리 다이제스트에 섞지 않으며 파일 머리와 표의 근거·지은 값·템플릿(미검증) 표시를 보존한다.
 
 ### demo
 

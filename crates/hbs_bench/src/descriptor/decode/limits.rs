@@ -56,6 +56,15 @@ pub(super) fn excess(root: &TreeTable) -> Option<ByteRange> {
                         add(entry.key_range);
                         if let TreeKind::Table(table) = &entry.value.kind {
                             fields(table, &["reply"], &mut add);
+                            if let Some(entry) = table.get("reply_cases")
+                                && let TreeKind::Table(table) = &entry.value.kind
+                                && let Some(entry) = table.get("values")
+                                && let TreeKind::Table(table) = &entry.value.kind
+                            {
+                                for entry in &table.entries {
+                                    add(entry.value.range);
+                                }
+                            }
                         }
                     }
                 }

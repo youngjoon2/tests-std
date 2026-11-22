@@ -200,7 +200,10 @@ impl Reader<'_> {
                     if !names.contains(name) {
                         names.push(name.clone());
                     }
-                    word_formats &= matches!(format, ValueFormat::Natural | ValueFormat::Word);
+                    word_formats &= matches!(
+                        format,
+                        ValueFormat::Natural | ValueFormat::Word | ValueFormat::Hex { .. }
+                    );
                 }
             }
             if names.len() != 1 || !word_formats {

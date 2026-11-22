@@ -1,0 +1,21 @@
+# hbs-descriptor 1 - 템플릿(미검증)
+# Entire frame invented: aa command channel, ab state reply; channels 0..7.
+# sum8 is the low 8 bits of the preceding byte sum. No device standard.
+framing = { kind = "hex", checksum = "sum8", reply_timeout = "200 ms" }
+channels = { first = 0, count = 8 }
+transport = { kind = "tcp" }
+identify = "none"
+[verb.close]
+send = "aa 01 {channel:hex(2)}"
+[verb.open]
+send = "aa 00 {channel:hex(2)}"
+[reading.state]
+query = "aa 03 {channel:hex(2)}"
+reply = "ab {state:hex(2)}"
+map = { "00" = "open", "01" = "closed" }
+[sim]
+per_channel = true
+state = { contact = "open" }
+"aa 01 {channel:hex(2)}" = { set = { contact = "closed" } }
+"aa 00 {channel:hex(2)}" = { set = { contact = "open" } }
+"aa 03 {channel:hex(2)}" = { reply = "ab {contact:hex(2)}", map = { open = "00", closed = "01" } }

@@ -84,12 +84,39 @@ pub(super) fn check(check: &mut Check, descriptor: &Descriptor) {
             None => Vec::new(),
         };
         check.template(&rule.request, TemplateContext::SimRequest, &fields);
+        for (target, capture) in &rule.captures {
+            let destination = state
+                .iter()
+                .find(|(name, _)| name == &target.value)
+                .map(|(_, kind)| kind);
+            let source = fields
+                .iter()
+                .find(|(name, _)| name == &capture.value)
+                .map(|(_, kind)| kind);
+            // Text stores the exact captured token; no unit or enum meaning is inferred.
+            if destination.is_none()
+                || source.is_none()
+                || (!matches!((destination, source), (Some(ValueType::Text), Some(_)))
+                    && destination != source)
+            {
+                check.bad(capture.range, "capture changes the declared sim state kind");
+            }
+        }
         if let Some(reply) = &rule.reply {
-            let mut fields = fields;
+            let mut fields = fields.clone();
             fields.extend(state.clone());
             check.template(reply, TemplateContext::SimReply, &fields);
+            check.hex_map(reply, &fields, &rule.map, true);
             // The structural decoder checks the reverse word map and state names. Text
             // state is an explicitly open text domain, not an invented enumeration.
+        }
+        if let Some(choices) = &rule.reply_cases {
+            let mut reply_fields = fields.clone();
+            reply_fields.extend(state.clone());
+            for (_, reply) in &choices.cases {
+                check.template(reply, TemplateContext::SimReply, &reply_fields);
+                check.hex_map(reply, &reply_fields, &[], true);
+            }
         }
     }
 }

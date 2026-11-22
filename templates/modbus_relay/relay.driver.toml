@@ -1,0 +1,30 @@
+# hbs-descriptor 1 - 템플릿(미검증)
+# Standard: MODBUS Application V1.1b3 6.1 (01 Read Coils), 6.5 (05 Write Single Coil);
+# MODBUS over Serial Line V1.02 2.5.1 (RTU), 2.5.1.2 and 6.2.2 (CRC).
+# https://www.modbus.org/file/secure/modbusprotocolspecification.pdf
+# https://www.modbus.org/file/secure/modbusoverserial.pdf
+# Invented: a single relay channel 0 mapped to coil 0, slave/unit default 1,
+# 9600 8E1, no flow control, DTR/RTS false, timeout and ideal contact model.
+# These choices are not prescribed by the protocol and identify no real device.
+framing = { kind = "modbus_rtu", reply_timeout = "250 ms" }
+channels = { first = 0, count = 1 }
+transport = { kind = "serial", baud = 9600, data_bits = 8, parity = "even", stop_bits = "one", flow = "none", dtr = false, rts = false }
+target = { unit = { type = "int", range = "1 .. 247", default = "1" } }
+open_effects = ["control_lines"]
+identify = "none"
+[verb.close]
+send = "05 00 00 ff 00"
+reply = "05 00 00 ff 00"
+[verb.open]
+send = "05 00 00 00 00"
+reply = "05 00 00 00 00"
+[reading.state]
+query = "01 00 00 00 01"
+reply = "01 01 {state:hex(2)}"
+map = { "00" = "open", "01" = "closed" }
+[sim]
+per_channel = true
+state = { contact = "open" }
+"05 00 00 ff 00" = { set = { contact = "closed" }, reply = "05 00 00 ff 00" }
+"05 00 00 00 00" = { set = { contact = "open" }, reply = "05 00 00 00 00" }
+"01 00 00 00 01" = { reply = "01 01 {contact:hex(2)}", map = { open = "00", closed = "01" } }

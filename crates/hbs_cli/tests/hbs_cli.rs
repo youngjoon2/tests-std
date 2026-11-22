@@ -19,6 +19,7 @@
 mod args;
 mod binary;
 mod check;
+mod conformance_data;
 mod control;
 mod exit;
 mod fmt;

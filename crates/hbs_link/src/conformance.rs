@@ -17,19 +17,31 @@ use hbs_schema::{Detail, Digest, Name, TypeId, TypeName, Value};
 
 use crate::LinkError;
 
+mod vectors;
+pub use vectors::{
+    MAX_VECTOR_BYTES, MAX_VECTOR_STEPS, MAX_VECTORS, builtin_vectors, decode_vectors,
+};
+
 /// A vector's concrete command names are declarations, never inferred from a type id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vector {
     pub id: Name,
     pub kind: TypeId,
     pub capability: Capability,
+    /// Hand byte checks apply only to the explicitly named template driver.
+    pub template: Option<TypeName>,
     pub steps: Vec<VectorStep>,
 }
 
 /// Contract C3b e fixes the data grammar and hand-written vectors for these operations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VectorStep {
+    /// Expand only the selected type/capability's declarations, with the independent twin
+    /// providing values. A reading with no twin value is explicitly format-only.
+    Declarations,
+    Handshake(u32),
     Open,
+    CheckOpen,
     Invoke {
         kind: CallKind,
         member: Name,
@@ -39,6 +51,8 @@ pub enum VectorStep {
         revision: u64,
         entries: Vec<hbs_record::SafePlanLine>,
     },
+    /// Expand the type's declared safe verbs over the opened channels; no name inference.
+    DeclaredSafePlan(u64),
     Safe,
     Cancel,
     Kick,
@@ -51,8 +65,14 @@ pub enum VectorStep {
     EofIdle,
     EofBlocked,
     EofNonInterruptible,
-    ExpectBytes(Vec<u8>),
+    ExpectBytes {
+        bytes: Vec<u8>,
+        source: String,
+    },
     ExpectReply(String),
+    ExpectTwin,
+    ExpectFormat(String),
+    ExpectError(String),
     Close,
 }
 
@@ -131,10 +151,6 @@ impl ConformanceSession {
     pub fn run(self) -> Result<ConformanceReport, LinkError> {
         Err(LinkError::pending("S3-N6c conformance runner"))
     }
-}
-
-pub fn decode_vectors(_text: &str) -> Result<Vec<Vector>, LinkError> {
-    Err(LinkError::pending("S3-N6c vector decoding"))
 }
 
 pub fn judge(

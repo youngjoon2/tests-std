@@ -1310,7 +1310,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 | `verb.<벤더>.<동작>` | 일반 verb의 키와 선택 `params.<키>`(`ParamSchema`). 벤더 이름은 선언한 팩 id의 첫 조각과 같아야 한다 |
 | `sim` | 선택 `per_channel`(없으면 false), 필수 `state`, 그 밖의 키는 인용한 요청 템플릿 |
 | `sim.state` | 이름 → 글/정수/bool 초기 값. 선언하지 않은 변수를 만들지 않는다 |
-| `sim."<요청>"` | 선택 `set`, `reply`, `map`; set은 선언된 상태 이름 → 같은 종류의 값. 최소 set 또는 reply 하나 |
+| `sim."<요청>"` | 선택 `set`, `reply`, `reply_cases`, `map`; set은 선언된 상태 이름 → 같은 종류의 값 또는 명시한 `{ capture = "요청 자리 이름" }`. 최소 set/reply/reply_cases 하나. reply_cases는 reply/map과 함께 쓸 수 없음 |
 
 `transport`가 없는 것은 전송을 선택하지 않았다는 뜻이다. 매니페스트의 `transports`가 허용 집합이고 열린 주소가 실제 전송을 정한다. transport.kind를 썼다면 둘과 맞아야 한다. 전송 상수와 settings 스키마에서 같은 키를 중복 공급하지 않는다. 모든 serial 설정은 상수 또는 명시한 설정/기본값으로 갖춰진 뒤 `hbs_transport`의 표에 검사한다. 숨은 속도·패리티·DTR·RTS 기본값은 없다.
 
@@ -1326,6 +1326,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 - `hex(4)`는 부호 없는 값의 16진 숫자 넷이다. 소문자로 보내고 응답의 양쪽 대소문자를 받는다. 폭을 넘는 값은 거부한다. hex 프레임에서는 숫자 둘당 바이트 하나, 높은 바이트부터다.
 - Natural은 int의 부호 있는 십진수, bool의 `true`/`false`, enum의 선언 낱말, text의 그대로 글이다. 양은 명시한 단위를 가진 decimal 형식을 요구한다. bytes/address는 고정 폭 hex를 요구한다. 경로·이미지·role·unit 값은 바이트 템플릿 인자가 아니다.
 - word의 `map`은 원시 응답 낱말 → 선언 낱말이다. 한 개의 word/enum 자리에서만 허용하고 양쪽 값이 각각 유일해야 한다. 역방향인 sim reply map은 상태 낱말 → 원시 응답 낱말이다. 없는 낱말은 원문을 가진 실패이며 그대로 통과시키지 않는다.
+- C3b e의 바이너리 템플릿 보완: reply의 enum은 `hex(폭)`과 명시한 map을 함께 쓸 수 있다. map의 원시 값은 그 폭의 16진 숫자이며 대소문자를 접은 뒤에도 유일해야 한다. map 없이 enum을 정수 순서로 바꾸지 않는다. sim reply의 글 상태도 hex와 역 map으로 명시한 바이트를 낼 수 있다. 이때 map의 출력 값이 같은 폭의 hex여야 한다. 숫자/bytes/address의 기존 hex 규칙은 그대로다.
 - Send 자리: 채널 있는 장비의 `channel`, 명시한 target 스키마의 키, 해당 동작/질의의 타입 인자만 받는다. 같은 이름이 두 출처에 있으면 진단이며 우선순위로 선택하지 않는다. 설정은 템플릿으로 끼우지 않고 전송 설정에만 쓴다. kick에는 channel/target만 있다.
 - Reply 자리: 해당 동작의 출력이나 읽기의 필드만 받는다. 한 값인 읽기는 읽기 이름을 필드 이름으로 쓴다(relay의 `{state}`). identify는 선언한 신원 필드 이름을 캡처하고 값은 원문 글이다. health는 위 표의 status다. sim 요청은 채널/target/요청 인자, sim reply는 선언한 상태와 그 요청이 캡처한 값만 받는다.
 - 응답은 전체가 맞아야 한다. 앞뒤 고정 글, 필드의 타입과 map을 모두 검사한다. 가변 길이 두 캡처는 사이에 비어 있지 않은 고정 구분자가 있어야 하며, 그 구분자가 캡처 안에 다시 나타나 둘 이상으로 해석되면 실패다. 동일 이름의 반복은 같은 값이어야 한다. 맞지 않은 바이트를 버려 다음 응답을 맞추지 않는다.
@@ -1355,6 +1356,13 @@ hex는 공백으로 나눈 16진 바이트와 고정 폭 hex 자리만 받는다
 modbus_rtu는 target의 명시한 `unit`(1~247)을 주소 바이트로, send의 hex 본문을 PDU로 두고 CRC를 붙인다. 주소 0과 예약 주소는 보내기 전에 거부한다. CRC 변형은 **MODBUS over Serial Line V1.02, 2.5.1.2 및 6.2.2**다: 초기 FFFF, 오른쪽 이동 다항식 A001, 최종 XOR 없음, 낮은 CRC 바이트 먼저. 요청/응답의 주소·기능·CRC를 검사하며 예외 응답은 장비의 거부다. 다른 checksum/terminator/stream 선언은 key-conflict다. [공개 규격](https://www.modbus.org/file/secure/modbusoverserial.pdf)만 근거로 썼고 드라이버 코드는 가져오지 않았다. RTU의 간격도 같은 규격 2.5.1.1이며 실제 장비의 시간 보장은 아직 미검증이다.
 
 sim은 적합성 바이트 상대의 유일한 상태 선언이다. per_channel이면 선언한 채널마다 초기 상태를 복사하고 다른 채널 상태를 섞지 않는다. 요청 템플릿을 전체로 맞춘 뒤 set을 동시에 반영하고 반영된 상태로 reply를 만든다. 여러 규칙에 맞으면 모호성 실패이며 첫 규칙을 고르지 않는다. 없는 상태나 map 낱말, 맞지 않는 요청은 원문과 함께 실패다. 상태와 동작의 이름에서 뜻을 읽지 않는다. 이것은 DUT 쌍둥이가 아니며 벤더 동작의 시뮬레이션을 가능하다고 만들지 않는다.
+
+C3b e의 작은 계약 보완: SCPI 전원의 `[sim]`이 요청 값을 기억하고 출력 상태에 따른 읽기 값을 낼 수 있도록 다음 두 선언을 더한다. 임의 표현식이나 명령 실행은 없다.
+
+- `set = { v = { capture = "requested_v" } }`: 이 요청에 선언한 캡처를 명시한 상태에 저장한다. `SimRule.captures`가 literal set과 구별하여 보존한다. 글 상태에는 **받은 토큰 그대로**(단위/의미 변환 없음), 정수/bool 상태에는 같은 선언 타입의 값만 저장한다. 없는 캡처/상태, 종류가 다른 대입은 진단이다. `set = { v = "{requested_v}" }`는 이전처럼 중괄호를 포함한 글 리터럴이다. literal set과 capture는 모두 맞춘 뒤 동시에 반영한다.
+- `reply_cases = { state = "output_state", values = { on = "{v}", off = "0.000" } }`: `SimReplies`가 선언된 글 상태 이름과 각 글 값의 답 템플릿을 보존한다. set 뒤의 상태와 **정확히 일치하는** 가지 하나를 고른다. 현재 값의 가지가 없으면 상대 실패이며 기본 답을 만들지 않는다. reply/map과 함께 쓰지 못하고 각 가지는 기존 SimReply 문법·자리·한도를 따른다. 모든 가지를 템플릿 256개 상한에 포함한다. 가지 이름의 on/off에서 뜻을 읽지 않는다.
+
+이 보완은 `templates/scpi_supply`, `templates/hex_relay`, `templates/modbus_relay`와 `hbs_cli/tests/conformance_data`가 데이터·진단·타입으로 확인한다. 실제 바이트 실행/독립 상대의 대입·분기는 N5c/N6c이며 기존 S2 기술 파일 바이트는 그대로다.
 
 ### 32.6 진단, 말뭉치와 시험
 

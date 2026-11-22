@@ -89,6 +89,9 @@ fn templates(descriptor: &Descriptor) -> Vec<&Template> {
         for rule in &sim.rules {
             result.push(&rule.request);
             result.extend(rule.reply.iter());
+            if let Some(choices) = &rule.reply_cases {
+                result.extend(choices.cases.iter().map(|(_, template)| template));
+            }
         }
     }
     if let Some(drain) = &descriptor.framing.error_drain {

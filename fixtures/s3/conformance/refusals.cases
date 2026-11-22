@@ -1,0 +1,3 @@
+hbs-conformance-refusals 1
+malformed|load|template-syntax|driver must not start
+wrong_sim|declared_base|state mismatch|after close the independent relay twin is closed but bytes parse as open

@@ -1,0 +1,19 @@
+# hbs-descriptor 1 - Deliberately wrong simulation, valid descriptor syntax.
+framing = { kind = "ascii", terminator = "\r\n", reply_timeout = "200 ms" }
+channels = { first = 1, count = 1 }
+transport = { kind = "tcp" }
+identify = "none"
+[verb.close]
+send = "relay on {channel}"
+[verb.open]
+send = "relay off {channel}"
+[reading.state]
+query = "relay read {channel}"
+reply = "{state:word}"
+map = { on = "closed", off = "open" }
+[sim]
+per_channel = true
+state = { contact = "open" }
+"relay on {channel}" = { set = { contact = "open" } }
+"relay off {channel}" = { set = { contact = "open" } }
+"relay read {channel}" = { reply = "{contact:word}", map = { closed = "on", open = "off" } }

@@ -1,0 +1,12 @@
+# hbs-conformance-refusal 1
+id = "example.bad_sim"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "relay.driver.toml"]
+[[driver]]
+id = "example.bad_sim"
+implements = ["relay@1"]
+groups = ["readback"]
+transports = ["tcp"]
+descriptor = "relay.driver.toml"

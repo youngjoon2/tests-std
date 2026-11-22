@@ -135,6 +135,8 @@ pub fn descriptor_relay8() -> Descriptor {
             rules: vec![
                 SimRule {
                     request: template("relay on ", "channel", 1),
+                    captures: Vec::new(),
+                    reply_cases: None,
                     set: vec![(
                         named("relay", 797, 802),
                         span(SettingAtom::Text("closed".into()), 805, 813),
@@ -144,6 +146,8 @@ pub fn descriptor_relay8() -> Descriptor {
                 },
                 SimRule {
                     request: template("relay off ", "channel", 2),
+                    captures: Vec::new(),
+                    reply_cases: None,
                     set: vec![(
                         named("relay", 853, 858),
                         span(SettingAtom::Text("open".into()), 861, 867),
@@ -153,6 +157,8 @@ pub fn descriptor_relay8() -> Descriptor {
                 },
                 SimRule {
                     request: template("relay read ", "channel", 1),
+                    captures: Vec::new(),
+                    reply_cases: None,
                     set: Vec::new(),
                     reply: Some(template("", "relay", 0)),
                     map: vec![
