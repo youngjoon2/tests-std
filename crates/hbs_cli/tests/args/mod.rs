@@ -42,6 +42,9 @@ fn run_of(test: &str, dut: &str, out: &str) -> Command {
         target: RunTarget::Simulated,
         out: PathBuf::from(out),
         selection: Selection::default(),
+        images: Vec::new(),
+        require: None,
+        expected: None,
     })
 }
 

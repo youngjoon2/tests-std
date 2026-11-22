@@ -17,6 +17,8 @@ const SIM_HOST: &str = "hbs-sim.exe";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Install {
     sim_host: PathBuf,
+    driver_std: PathBuf,
+    templates: PathBuf,
     packs: PathBuf,
     user_packs: Option<PathBuf>,
 }
@@ -31,6 +33,8 @@ impl Install {
         // forms too), so the two executables read one place (package S2-C3 row i3, request 11).
         Install {
             sim_host: executable.with_file_name(SIM_HOST),
+            driver_std: executable.with_file_name("hbs-driver-std.exe"),
+            templates: executable.with_file_name("templates"),
             packs: executable.with_file_name(PRODUCT_PACKS),
             user_packs: None,
         }
@@ -49,6 +53,16 @@ impl Install {
     /// The simulator host `hbs-sim.exe` beside `hbs.exe`.
     pub fn sim_host(&self) -> &Path {
         &self.sim_host
+    }
+
+    /// The installed descriptor driver; no search or fallback.
+    pub fn driver_std(&self) -> &Path {
+        &self.driver_std
+    }
+
+    /// Product templates beside the executable. Missing data remains a load error.
+    pub fn templates(&self) -> &Path {
+        &self.templates
     }
 
     /// The product pack place beside `hbs.exe`, `<folder>\packs` (design 4, `hbs_cli.md`

@@ -36,6 +36,7 @@ mod reply;
 mod run;
 mod run_inputs;
 mod session;
+mod stage_three;
 mod text;
 mod utc;
 mod why;
@@ -51,3 +52,9 @@ pub use limits::{
     CALL_DEADLINE_MS, HostLimits, LOG_LINES_MAX, STREAM_BUDGET, STREAM_CREDIT, TYPE_INPUTS_MAX,
 };
 pub use run::run;
+pub use stage_three::{
+    ConsoleSignal, EngineCode, ExpectedInput, ImageOverride, PackEnableCode, PackEnableRequest,
+    PackListCode, PackListRequest, PackTestCode, PackTestRequest, ProbeCode, ProbeRequest,
+    RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, pack_enable,
+    pack_list, pack_test, probe, safe, safety_gate_text,
+};

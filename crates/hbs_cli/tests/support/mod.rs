@@ -194,6 +194,9 @@ pub fn request(test: &Path, dut: &Path, out: &Path) -> RunRequest {
         target: RunTarget::Simulated,
         out: out.to_path_buf(),
         selection: Selection::default(),
+        images: Vec::new(),
+        require: None,
+        expected: None,
     }
 }
 

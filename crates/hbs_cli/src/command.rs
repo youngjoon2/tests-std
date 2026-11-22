@@ -32,6 +32,10 @@ pub struct RunRequest {
     pub target: RunTarget,
     pub out: PathBuf,
     pub selection: Selection,
+    pub images: Vec<crate::ImageOverride>,
+    pub require: Option<crate::RunRequirement>,
+    /// Engine-mode saved-input expectations; None for the ordinary command line.
+    pub expected: Option<crate::RunExpectations>,
 }
 
 /// What `hbs check` is asked to do (`hbs_cli.md` 20.2, 20.5): the test files in the order
@@ -67,6 +71,12 @@ pub enum Command {
     Fmt(FmtRequest),
     Check(CheckRequest),
     Plan(PlanRequest),
+    Engine,
+    PackTest(crate::PackTestRequest),
+    PackEnable(crate::PackEnableRequest),
+    PackList(crate::PackListRequest),
+    Probe(crate::ProbeRequest),
+    Safe(crate::SafeRequest),
 }
 
 /// Why the arguments are not a command of this stage. The spellings in `option` are the
@@ -75,17 +85,44 @@ pub enum Command {
 pub enum UsageError {
     /// An argument that is not Unicode (on Windows, an unpaired surrogate), as given. A path
     /// becomes a text of the record exactly as it was received, so it must be one.
-    NotUnicode { argument: OsString },
+    NotUnicode {
+        argument: OsString,
+    },
     /// An argument that is no command, option or value of this stage, as given.
-    Unknown { argument: OsString },
+    Unknown {
+        argument: OsString,
+    },
     /// A required argument, or the value of an option, is missing or empty.
-    Missing { option: &'static str },
+    Missing {
+        option: &'static str,
+    },
     /// An option given twice, or a second test file of `plan` (`<test.hbt>`, `hbs_cli.md` 20.3).
-    Repeated { option: &'static str },
+    Repeated {
+        option: &'static str,
+    },
     /// A command or option of design 7 that a later contract adds.
-    NotSupportedYet { option: &'static str },
+    NotSupportedYet {
+        option: &'static str,
+    },
+    /// A known operation which may open equipment; only S3-ON removes this refusal.
+    SafetyGate {
+        option: &'static str,
+    },
+    Conflict {
+        first: &'static str,
+        second: &'static str,
+    },
+    InvalidValue {
+        option: &'static str,
+        argument: OsString,
+    },
+    RepeatedImage {
+        name: Name,
+    },
     /// A file given to `hbs fmt` whose file name is not `<name>.hbt`, as given.
-    NotHbt { argument: OsString },
+    NotHbt {
+        argument: OsString,
+    },
     /// The value of `option` must be a name and is not, as given: `--tag` of contract 50
     /// (`hbs_cli.md` 20.3). The message is 8.1's.
     NotAName {
@@ -241,6 +278,9 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
         target: RunTarget::Simulated,
         out: PathBuf::from(out),
         selection,
+        images: Vec::new(),
+        require: None,
+        expected: None,
     }))
 }
 

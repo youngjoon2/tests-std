@@ -2,6 +2,8 @@
 //! stage-1 list of type files, went with the stage-1 load path in S2-N16b (20.4).
 
 use std::ffi::OsString;
+
+mod stage_three;
 use std::io::Write;
 use std::path::Path;
 

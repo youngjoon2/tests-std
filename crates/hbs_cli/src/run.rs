@@ -62,6 +62,12 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitCode, CliError> {
+    if request.expected.is_some() {
+        return Err(crate::stage_three::pending("engine inputs", err));
+    }
+    if !request.images.is_empty() || request.require.is_some() {
+        return Err(crate::stage_three::pending("run options", err));
+    }
     // 0 to 6: A0 to A10.
     let Loaded {
         plan,

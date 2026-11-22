@@ -60,6 +60,17 @@ fn usage(error: &UsageError) -> String {
         UsageError::NotSupportedYet { option } => {
             format!("hbs: {option}: 쓸 수 없음(이 단계에 없음)")
         }
+        UsageError::SafetyGate { option } => hbs_cli::safety_gate_text(option),
+        UsageError::Conflict { first, second } => {
+            format!("hbs: 함께 쓸 수 없는 인자: {first}, {second}")
+        }
+        UsageError::InvalidValue { option, argument } => {
+            format!(
+                "hbs: {option}의 값이 올바르지 않다: {}",
+                argument.to_string_lossy()
+            )
+        }
+        UsageError::RepeatedImage { name } => format!("hbs: 두 번 쓴 이미지: {}", name.as_str()),
         UsageError::NotHbt { argument } => {
             format!("hbs: .hbt 파일이 아니다: {}", argument.to_string_lossy())
         }
@@ -287,5 +298,33 @@ mod tests {
         ] {
             assert_eq!(line(args), USAGE, "{args:?}");
         }
+    }
+
+    #[test]
+    fn stage_three_usage_words_do_not_turn_the_safety_gate_into_a_stage_stub() {
+        assert_eq!(
+            usage(&UsageError::SafetyGate { option: "--bench" }),
+            "hbs: --bench: 쓸 수 없음(안전 관문 전)"
+        );
+        assert_eq!(
+            usage(&UsageError::Conflict {
+                first: "--simulated",
+                second: "--bench"
+            }),
+            "hbs: 함께 쓸 수 없는 인자: --simulated, --bench"
+        );
+        assert_eq!(
+            usage(&UsageError::InvalidValue {
+                option: "--require",
+                argument: "anything".into()
+            }),
+            "hbs: --require의 값이 올바르지 않다: anything"
+        );
+        assert_eq!(
+            usage(&UsageError::RepeatedImage {
+                name: hbs_schema::Name::new("app").unwrap()
+            }),
+            "hbs: 두 번 쓴 이미지: app"
+        );
     }
 }

@@ -1672,3 +1672,111 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 S3-CX a의 채택: 8.2·19.8·20.9절의 읽기 실패 글은 공통 한도 원인을 보존한다. import-unreadable 진단은 쓴 경로와 detail을 보인다(`hbs_plan.md` 4.10절의 작은 계약 변경). 한도 이하 성공 입력의 20.8절 inputs 및 다이제스트 순서는 바뀌지 않는다. 입력 한도를 넘는 파일은 저장·엔진 실행 앞에 거절되며 이미지/레지스트리/목록 프로필/import는 기존 사실·문제 경로에 남는다.
 
 S3-CX b: 저장 비교/쓰기/교체의 주인은 hbs_files.md 36절이다. fmt는 같은/바뀐/없는/공유 없이 잠긴/읽기 전용 대상에서 공통 함수와 같은 결과와 걸음으로 끝난다. 임시 이름이 호출마다 1로 돌아가던 구현을 프로세스 전체 배정으로 바꿨고, 기존 충돌 시험은 독립 작업자로 격리한 뒤 같은 기대를 검사하며 두 번째 fmt 호출의 성공도 검사한다. 설정과 환경 변수는 더하지 않았다.
+
+## 22. 3단계 명령줄 (계약 52, S3-C2b b2)
+
+이 절은 새 표면과 구현 뒤의 동작을 고정한다. b2에서 parse_args의 박아 둔 답은 그대로다: engine/pack/probe/safe, --bench/--arm/--image/--require는 NotSupportedYet다. 새 함수는 CliError::NotInThisStage이고 실제 입력·저장·프로세스에 닿지 않는다. 기존 명령의 기본값과 결과, 1·2단계 시험 기대는 같다. engine은 N4e, 나머지는 N6가 본문과 박아 둔 답을 함께 바꾼다. S3-ON 전의 장비 길은 아래 별도의 안전 관문 거부다.
+
+### 22.1 요청과 공개 표면
+
+Command에 Engine, PackTest(PackTestRequest), PackEnable(PackEnableRequest), PackList(PackListRequest), Probe(ProbeRequest), Safe(SafeRequest)를 더한다. #[non_exhaustive]를 유지한다. RunRequest는 images: Vec<ImageOverride>, require: Option<RunRequirement>, expected: Option<RunExpectations>를 더한다. 기존 리터럴은 각각 빈 목록/None/None이다. images는 Name과 경로, require는 Verified 하나다. RunTarget::Bench나 벤치 세션 생성자는 이 행에서 더하지 않는다.
+
+ExpectedInput은 PathBuf와 필수 Digest다. RunExpectations는 profile_chain: Vec<ExpectedInput>(선택한 leaf부터 extends 순서)과 input_digest다. 제어 모드가 준 모든 테스트의 InputRef.expected도 필수로 검사한다. 파일의 바이트뿐 아니라 사슬의 파일 수·경로·순서를 확인한다. 합친 실행 입력 digest도 시작 폴더를 만들기 전에 확인한다. leaf 해시만 확인하거나 다이제스트 없는 파일을 최신값으로 채우지 않는다. b2의 기존 run에 새 입력/옵션을 직접 주면 단계 오류로 거부하며 무시하지 않는다.
+
+| 함수 | 입력과 결과 |
+|---|---|
+| engine | &Install, (hbs_rpc::Server, Events), tool_version, err → Result<EngineCode, CliError> |
+| pack_test | &PackTestRequest { folder }, &Install, &StoreRoot, out, err → PackTestCode |
+| pack_enable | &PackEnableRequest { folder, interpreter: Option<PathBuf> }, &Install, &StoreRoot, BufRead 입력, out, err → PackEnableCode |
+| pack_list | &PackListRequest { project: Option<PathBuf> }, &Install, &StoreRoot, out, err → PackListCode |
+| probe | &ProbeRequest { bench }, &Install, &StoreRoot, out, err → ProbeCode |
+| safe | &SafeRequest { bench }, &Install, &StoreRoot, out, err → SafeCode |
+| console_input | ConsoleSignal, Nanos → Result<hbs_engine::Input, CliError> |
+
+명령 결과는 모두 Result<위 코드, CliError>다. 저장소를 쓰는 함수는 호스트가 준 StoreRoot만 쓰며 시험은 자기 target 아래 뿌리를 준다. 제품 뿌리의 규칙은 machine_store::read::product_root 한 자리다. 새 설정/환경 변수/시험용 제품 스위치가 없다. Install::driver_std와 templates는 hbs.exe 곁의 hbs-driver-std.exe와 templates 폴더를 빌려준다. 존재를 추정하지 않고 사용하는 곳에서 오류를 보인다.
+
+### 22.2 구현 뒤 인자 해석
+
+기존처럼 왼쪽부터 읽고 첫 오류에서 멈춘다. 유니코드 아닌 인자/빠진 값/중복 선택/모르는 인자의 기존 우선순위를 유지한다. 명령별 허용 선택만 읽는다.
+
+| 명령/선택 | 꼴과 규칙 |
+|---|---|
+| engine | 추가 인자 없음 |
+| pack test <폴더> | 폴더 하나, 다른 선택 없음 |
+| pack enable <폴더> [--interpreter <절대 경로>] | 인터프리터 선언이 있으면 경로 필수. PATH를 찾지 않음 |
+| pack list [<프로젝트 폴더>] | 폴더 0 또는 1. 준 폴더에서 find_project로 프로젝트 자리 확인 |
+| probe --bench <파일> | 벤치 파일 필수. 자동 탐색/전체 포트 열기 없음 |
+| safe --bench <파일> | 벤치 파일 필수 |
+| run … --simulated 또는 --bench <파일> --arm <허가 id> | 두 대상은 동시 사용 불가. arm은 bench 없이 불가. 관문 전 bench/arm은 아래 거부 |
+| run … --image <이름>=<경로> | 첫 =에서 나눔, 이름은 Name, 경로는 비어 있지 않음. 같은 이름 두 번은 거부. 경로 안 =는 보존 |
+| run … --require verified | verified 하나만 허용. 반복 선택은 기존 Repeated |
+| check/plan의 bench/arm/image/require | Unknown. 이 명령의 선택으로 확장하지 않음 |
+
+두 대상의 충돌은 두 번째 대상 선택에서 Conflict다. arm이 있고 bench가 없는 것은 다 읽은 뒤 Missing { option: --bench }다. image의 =/빈 경로 오류와 다른 require 값은 InvalidValue, image의 잘못된 이름은 NotAName, 같은 이미지 이름은 RepeatedImage다. 인자 해석만으로 장비를 열거나 무장하지 않는다. N6는 관문 전 장비 거부를 실행 폴더 생성 전에 적용한다.
+
+### 22.3 관문 전 거부와 새 오류 글
+
+P-1은 UsageError::SafetyGate 또는 라이브러리의 CliError::SafetyGate다. 선택/동작 자리는 --bench, --arm, safe, probe다. 글은 언제나 `hbs: <선택>: 쓸 수 없음(안전 관문 전)`, 종료 2, 실행 폴더 없음이다. safety_gate_text가 이 글 하나를 만든다. 단계 표지와 다르며 S3-ON만 거둔다. b2의 실제 parser가 이 갈래를 만들지는 않는다. N6가 박아 둔 답을 이 거부로 바꾼다.
+
+| 오류 | 글 / 코드 |
+|---|---|
+| NotInThisStage { operation } | hbs: <동작>: 쓸 수 없음(이 단계에 없음), 2. 구현 물결이 제거 |
+| Conflict | hbs: 함께 쓸 수 없는 인자: <먼저>, <나중>, 2 |
+| InvalidValue | hbs: <선택>의 값이 올바르지 않다: <원문>, 2 |
+| RepeatedImage | hbs: 두 번 쓴 이미지: <이름>, 2 |
+| Machine | hbs: PC 저장소: 쓸 수 없음(<저장 오류의 파일·작업·이유>), 2 |
+| Link | hbs: 장비 연결: 쓸 수 없음(<링크 종류·이유>), 2 |
+| Control | hbs: 엔진 제어: 쓸 수 없음(<이유>), 2 |
+| Pack { path, detail } | hbs: 팩 <경로>: 쓸 수 없음(<이유>), 2 |
+| CodePackUnsupported | hbs: 팩 <id>: 쓸 수 없음(3단계 적합성은 기술 파일 드라이버만 지원), 2 |
+| ExpectedChain | hbs: 프로필 사슬: 쓸 수 없음(<경로·개수·순서 차이>), 2 |
+| InputDigest | hbs: 실행 입력 다이제스트가 다르다: 기대 <digest>, 실제 <digest>, 2 |
+
+오류의 원문/OS 코드/경로를 지우지 않는다. 제어 통로에는 한국어 진단 대신 계약 33c의 구조화한 거부와 원인 글을 싣고, 사람이 읽는 진단은 stderr만 쓴다. 실행 기록 쓰기/접기 실패의 기존 우선순위와 종료 4는 이 표가 바꾸지 않는다.
+
+### 22.4 명령별 종료 코드
+
+| 명령 | 0 | 1 | 2 | 4 |
+|---|---|---|---|---|
+| engine | 정상 제어 종료(Closed) | 없음 | 제어/호스트 오류(Errored) | 없음: 개별 실행 결과는 기록과 finished에 있음 |
+| pack test | 모든 벡터 통과(Passed) | 벡터 실패(Failed) | 오류 | 없음 |
+| pack enable | 허용함(Enabled) | 입력 id 불일치(IdMismatch), 쓰기 없음 | 오류 | 없음 |
+| pack list | 표시함(Listed) | 없음 | 오류 | 없음 |
+| probe | 모든 질의 답함(Answered) | 답하지 않은 질의(Unanswered) | 오류 | 없음 |
+| safe | 모든 채널 확인됨(Confirmed) | 없음 | 오류 | 확인되지 않은 채널(Unconfirmed) |
+
+각 코드의 repr은 u8이며 Errored=2다. run의 0~4 표는 그대로다. safe가 지령만 한 것을 확인됨으로 바꾸지 않는다. 출력 쓰기가 실패하면 성공을 표시했다고 주장하지 않고 원인과 오류를 돌려준다.
+
+### 22.5 엔진 제어와 콘솔
+
+engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. stdin/프로토콜 stdout을 다른 코드가 읽거나 쓰지 않는다. 동시에 실행 하나만 받는다. 시작 전 확인에 실패하면 NotStarted와 이유이며 폴더 없음, 폴더를 만든 뒤 Started이며 사전 점검/실행 성공을 뜻하지 않는다. 시작을 자동 재전송하지 않는다. 바쁜 동안 다른 start는 busy다. 프로토콜 판 불일치 뒤 실행 요청을 처리하지 않는다.
+
+| 제어 메시지/사건 | 호스트/엔진 입력 |
+|---|---|
+| engine.initialize | 제어 판 확인, 지원 대상은 관문 전 simulated 하나 |
+| run.start | 저장 파일/사슬/해시 검사 → 기존 실행 경로 하나, Started/NotStarted |
+| run.stop | SessionControl::Stop |
+| engine.heartbeat | 제어 소유자의 생존 갱신 |
+| run.credit | 전송할 진행의 credit, 장비 credit과 별개 |
+| engine.shutdown | 한가할 때만 종료. 실행 중이면 busy이며 정지나 kill의 대신이 아님 |
+| 제어 EOF/심장박동 끊김/출력 칸 넘침 | 같은 ControlLost 중단 길, 성공으로 끝내지 않음 |
+
+진행은 최신 위치로 합칠 수 있으며 판정이 아니다. run.finished는 실행 기록의 접힌 결과이며 GUI가 성공을 다시 판정하지 않는다. 제어 대화록과 가린 s1_boot 기록은 기존 run 기준과 같아야 한다(P-6). 제어 메시지 "안전 상태로"와 c_safe 대화록은 3단계에 없다(판정 5절, S3-C2a a2, wire 25절). 엔진 내부의 SessionControl::Safety를 제품 제어 프로토콜에 추가하지 않는다.
+
+ConsoleSignal의 Interrupt(Ctrl+C), Break(Ctrl+Break)는 ConsoleEvent를 거쳐 정지다. Close, Logoff, Shutdown은 Windows가 준 시간 안의 안전 순서만, Suspend는 무장 중 안전 순서다. console_input 하나가 실제 OS 사건과 시험의 주입 사건을 같은 엔진 입력으로 옮긴다. 설치는 실행 파일의 run/engine/safe 길이고 N4e가 맡는다. 무장 중 절전 막기와 절전 알림 전달도 N4e/GATE가 연습 세션으로 본다(OD-90). 실제 OS 사건을 합성하지 않는다. USB 재부착은 3단계에 엔진 입력 주입까지만이며 제품 알림 연결은 4단계다.
+
+### 22.6 팩 명령과 탐침
+
+pack test는 기술 파일을 읽어 공통 구조·타입 검사를 통과시킨 값과 제품 벡터를 hbs_link의 적합성 세션에 준다. 실제 포트는 열지 않는다. 허용되지 않은 기술 파일 팩도 시험할 수 있다. 매니페스트 run인 코드 어댑터 팩은 허용 상태와 관계없이 위의 CodePackUnsupported로 거부하고 아무것도 띄우지 않는다(OD-55). 그 거부는 5단계 계약 39와 관문 뒤에만 바뀐다.
+
+능력마다 `선언됨` 또는 `자기 시뮬레이션과 일치`를 출력하고, 실패는 vector id/단계/원인/송신·수신 원문 바이트를 보인다. 결과는 팩 id·판·digest·driver별 PC 저장소에 적는다. run.jsonl은 없다. 다른 digest의 증거는 Declared다. --require verified는 모든 사용 능력의 실장비 검증을 요구하므로 3단계의 시뮬레이션 및 S3-ON 뒤 벤치도 사전 점검 거부(종료 2)다.
+
+pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 통신 수단, 라이선스, 해시와 해시가 덮지 못하는 외부 코드/장비를 먼저 보인다. stdin 한 줄의 팩 id가 정확히 일치할 때만 그 현재 digest를 기록한다. 다른 id나 EOF는 허용을 기록하지 않는다. 인터프리터 선언에는 명시한 절대 경로가 필수이며 PATH 검색은 없다. 개발 중 상태를 만드는 CLI 선택은 없다.
+
+pack list는 제품·사용자·프로젝트 자리와 상태를 보인다. 고정 문구는 ux 3절을 그대로 쓴다. 제품 확인됨을 미검증으로 보이거나 읽지 않은 자리를 빈 성공으로 바꾸지 않는다. 링크한 팩 폴더의 거부와 레지스트리 문제도 이유를 남긴다.
+
+probe는 벤치의 명시한 장비를 잠근 뒤 관문 전에는 장비 열기를 거부한다. S3-ON이 COM 열기·제어선 보고·신원 질의 길을 더한다. TRACE32는 5단계 몫이다. 탐침은 보낸 바이트, 받은 원문, 신원 상태를 보여도 검증 수준을 올리거나 저장하지 않는다. 글은 `hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)`이다. 소유자의 실제 실행은 소유자 확인 필요다.
+
+### 22.7 b2 검증과 다음 행
+
+새 표 시험은 종료 코드, P-1의 독립 문구, 읽지 않는 골격, 직접 주어진 새 run 옵션의 거부, 설치 옆 경로를 확인한다. 기존 args와 프로세스 시험의 기대는 유지한다. N4l은 링크 본문을 옮기고 N4e는 engine/콘솔/사슬 입력을, N6는 팩/탐침/안전/새 run 옵션을 구현한다. S3-ON은 관문 통과 후에만 Bench 대상·벤치 세션 생성·관문 거부 제거를 더한다. 단계 끝에 이 CLI의 명령/선택에는 NotSupportedYet와 NotInThisStage가 없어야 하며, 5단계 코드 명령의 기존 사전 점검 거부만 그 별도 계약대로 남는다.
