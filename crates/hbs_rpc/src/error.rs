@@ -37,12 +37,6 @@ pub enum ErrorKind {
     /// Contract 31: a `DevicePolicy::reserve` not below `EVENT_CAPACITY`,
     /// refused before anything is launched or served.
     InvalidReserve,
-    /// Stage stub of the contract-31 skeleton (unit 33a included): a
-    /// `SafeOnEof` launch, `containment`, `own_stamp`, `Connection::stamp`,
-    /// `end_recorded`, a device connection whose `reserve` is above zero and
-    /// a send on `Lane::Kick`. The wave package S3-N1 fills these bodies and
-    /// removes it (`tools/README.md`, stage-stub marker).
-    NotInThisStage,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -64,14 +58,6 @@ impl Error {
             path: None,
             excerpt: Vec::new(),
         }
-    }
-    /// The contract-31 stage stub of `operation`: `what` is not in this stage.
-    pub(crate) fn not_in_this_stage(operation: &str, what: &str) -> Self {
-        Self::new(
-            ErrorKind::NotInThisStage,
-            operation,
-            format!("contract 31 skeleton: {what} is not in this stage"),
-        )
     }
     pub(crate) fn bytes(mut self, bytes: &[u8]) -> Self {
         self.excerpt

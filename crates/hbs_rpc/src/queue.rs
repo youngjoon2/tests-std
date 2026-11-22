@@ -48,6 +48,7 @@ struct Item {
     event: Event,
 }
 struct State {
+    reserve: usize,
     items: VecDeque<Item>,
     pending_loss: StderrLoss,
     total_loss: StderrLoss,
@@ -90,8 +91,9 @@ impl Clone for Sender {
         Self(self.0.clone())
     }
 }
-pub(crate) fn channel() -> (Sender, Receiver) {
+pub(crate) fn channel(reserve: usize) -> (Sender, Receiver) {
     let state = Arc::new(Mutex::new(State {
+        reserve,
         items: VecDeque::new(),
         pending_loss: StderrLoss::default(),
         total_loss: StderrLoss::default(),
@@ -134,7 +136,8 @@ impl Sender {
                 state.push(value);
             }
             Intake::LossyMessage | Intake::LossyFault => {
-                if open && crate::EVENT_CAPACITY.saturating_sub(queued) >= LOSSY_HEADROOM {
+                let free = crate::EVENT_CAPACITY.saturating_sub(queued);
+                if open && free >= LOSSY_HEADROOM && free > state.reserve {
                     state.push(value);
                 } else {
                     state.drop_item(intake == Intake::LossyFault);
@@ -148,7 +151,10 @@ impl Sender {
         let mut state = lock(&self.0);
         // Leave one slot for a following Message/Fault even when stderr is
         // unread. Strict events still have the original EVENT_CAPACITY limit.
-        if state.closed || !state.receiver || state.items.len() >= crate::EVENT_CAPACITY - 1 {
+        if state.closed
+            || !state.receiver
+            || state.items.len() >= crate::EVENT_CAPACITY - state.reserve.max(1)
+        {
             state.discard(bytes.len());
         } else {
             state.push(Event::Stderr(bytes.to_vec()));
@@ -298,7 +304,7 @@ mod tests {
 
     #[test]
     fn loss_precedes_later_stderr_without_using_strict_event_slots() {
-        let (send, mut receive) = channel();
+        let (send, mut receive) = channel(0);
         for i in 0..EVENT_CAPACITY - 1 {
             send.stderr(&[i as u8]);
         }
@@ -326,7 +332,7 @@ mod tests {
             Event::Ended(EndReason::StdoutClosed),
             Event::Fault(Error::new(ErrorKind::QueueFull, "test", "full")),
         ] {
-            let (send, mut receive) = channel();
+            let (send, mut receive) = channel(0);
             for _ in 0..EVENT_CAPACITY - 1 {
                 send.stderr(b"kept");
             }
@@ -351,7 +357,7 @@ mod tests {
 
     #[test]
     fn receiver_drop_counts_unconsumed_payload_once_and_keeps_no_data() {
-        let (send, receive) = channel();
+        let (send, receive) = channel(0);
         for _ in 0..EVENT_CAPACITY - 1 {
             send.stderr(b"kept");
         }
@@ -367,7 +373,7 @@ mod tests {
 
     #[test]
     fn dropped_payload_storage_is_constant_for_a_sustained_burst() {
-        let (send, mut receive) = channel();
+        let (send, mut receive) = channel(0);
         let chunk = [0xff; 4096];
         for _ in 0..EVENT_CAPACITY - 1 {
             send.stderr(&chunk);
@@ -391,7 +397,7 @@ mod tests {
 
     #[test]
     fn counter_overflow_is_explicit_and_delta_can_be_exact_again() {
-        let (send, mut receive) = channel();
+        let (send, mut receive) = channel(0);
         for _ in 0..EVENT_CAPACITY - 1 {
             send.stderr(b"x");
         }
@@ -428,10 +434,43 @@ mod tests {
     }
 
     #[test]
+    fn every_reserve_preserves_normal_slots_under_all_lossy_kinds_and_stderr() {
+        for reserve in 0..crate::EVENT_CAPACITY {
+            let (send, mut receive) = channel(reserve);
+            // Stderr fills exactly the permitted nonreserved slots first.
+            for _ in 0..32 {
+                send.stderr(b"x");
+            }
+            for _ in 0..32 {
+                assert!(put(&send, fault(), Intake::LossyMessage));
+                assert!(put(&send, fault(), Intake::LossyFault));
+            }
+            let normal = reserve.max(1);
+            for i in 0..normal {
+                assert!(put(&send, tagged(i), Intake::Normal));
+            }
+            assert!(!put(&send, tagged(99), Intake::Normal));
+            assert!(put(&send, tagged(100), Intake::Urgent));
+            assert!(!put(&send, tagged(101), Intake::Urgent));
+            let stderr = crate::EVENT_CAPACITY - normal;
+            for _ in 0..stderr {
+                assert!(matches!(next(&mut receive), Event::Stderr(bytes) if bytes == b"x"));
+            }
+            loss(&mut receive, (32 - stderr) as u64, false);
+            dropped(&mut receive, 32, 32);
+            for i in 0..normal {
+                assert_eq!(tag(&mut receive), i);
+            }
+            assert_eq!(tag(&mut receive), 100);
+            assert_pending(&mut receive);
+        }
+    }
+
+    #[test]
     fn one_urgent_event_takes_the_reserved_slot_of_a_full_queue_in_arrival_order() {
         // Contract 20: Normal keeps the contract-10 limit; Urgent may use one
         // more slot; with that slot taken too, Urgent overflows like Normal.
-        let (send, mut receive) = channel();
+        let (send, mut receive) = channel(0);
         for i in 0..EVENT_CAPACITY {
             assert!(put(&send, tagged(i), Intake::Normal));
         }
@@ -457,7 +496,7 @@ mod tests {
 
     #[test]
     fn lossy_items_need_the_headroom_and_drops_are_reported_before_the_next_event() {
-        let (send, mut receive) = channel();
+        let (send, mut receive) = channel(0);
         // An empty queue takes lossy items while LOSSY_HEADROOM slots are free.
         let accepted = EVENT_CAPACITY - LOSSY_HEADROOM + 1;
         for i in 0..accepted {
@@ -520,7 +559,7 @@ mod tests {
 
     #[test]
     fn drops_after_the_stream_ends_are_counted_in_the_total_only() {
-        let (send, receive) = channel();
+        let (send, receive) = channel(0);
         assert!(put(&send, tagged(1), Intake::LossyMessage));
         drop(receive);
         // No receiver: lossy items are dropped and counted, strict ones
@@ -544,7 +583,7 @@ mod tests {
 
     #[test]
     fn drop_counts_saturate_at_the_maximum_and_overflow_stays_set() {
-        let (send, mut receive) = channel();
+        let (send, mut receive) = channel(0);
         for i in 0..EVENT_CAPACITY {
             assert!(put(&send, tagged(i), Intake::Normal));
         }

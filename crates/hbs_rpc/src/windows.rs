@@ -1,5 +1,8 @@
 //! Windows lifecycle only. No process-name search or window inspection.
-use crate::{Error, ErrorKind, rpc::Sink};
+use crate::{Error, ErrorKind, Termination, rpc::Sink};
+#[path = "windows/identity.rs"]
+mod identity;
+pub(crate) use identity::{child_stamp, containment, end_recorded, own_stamp};
 use std::{
     ffi::c_void,
     io::{self, Write},
@@ -27,8 +30,8 @@ use windows::Win32::{
             JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
         },
         Threading::{
-            CREATE_NO_WINDOW, CREATE_SUSPENDED, INFINITE, OpenProcess, OpenThread,
-            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+            CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CREATE_SUSPENDED, INFINITE, OpenProcess,
+            OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
             ResumeThread, THREAD_SUSPEND_RESUME, TerminateProcess, WaitForSingleObject,
         },
     },
@@ -108,12 +111,14 @@ fn listing(
 }
 
 impl Job {
-    fn new() -> Result<Self, Error> {
+    fn new(kill_on_close: bool) -> Result<Self, Error> {
         // SAFETY: unnamed non-inheritable handles; structures match the bindings.
         unsafe {
             let handle = owned(CreateJobObjectW(None, None).map_err(|e| os("create job", e))?);
             let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if kill_on_close {
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            }
             SetInformationJobObject(
                 raw(&handle),
                 JobObjectExtendedLimitInformation,
@@ -324,7 +329,7 @@ fn end_process(process: &OwnedHandle) -> Result<(), Error> {
     Ok(())
 }
 
-/// Only this owner holds the non-inheritable kill-on-close job. IO workers do not.
+/// Only this owner holds the non-inheritable job. IO workers hold a weak reference only.
 pub(crate) struct Owner {
     job: Option<Arc<Job>>,
 }
@@ -380,19 +385,28 @@ fn resume_initial_thread(pid: u32) -> Result<(), Error> {
     }
 }
 
-/// Launch `command`; `owned_tree` is the policy `OwnedTree`, otherwise
-/// `Cooperative` (`LaunchSpec::spawn` refuses `SafeOnEof` before this).
-pub(crate) fn spawn(command: &mut Command, owned_tree: bool) -> Result<(Child, Owner), Error> {
-    if !owned_tree {
+/// Launch once under the selected lifetime policy; no retry after a failed breakaway.
+pub(crate) fn spawn(
+    command: &mut Command,
+    termination: Termination,
+) -> Result<(Child, Owner), Error> {
+    if termination == Termination::Cooperative {
         let child = command
             .creation_flags(CREATE_NO_WINDOW.0)
             .spawn()
             .map_err(|e| Error::new(ErrorKind::Spawn, "spawn", e))?;
         return Ok((child, Owner { job: None }));
     }
-    let job = Arc::new(Job::new()?);
+    let mut flags = CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0;
+    if termination == Termination::SafeOnEof {
+        let observed = containment();
+        if observed.in_job? && observed.kill_on_close? && observed.breakaway? {
+            flags |= CREATE_BREAKAWAY_FROM_JOB.0;
+        }
+    }
+    let job = Arc::new(Job::new(termination == Termination::OwnedTree)?);
     let mut child = command
-        .creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0)
+        .creation_flags(flags)
         .spawn()
         .map_err(|e| Error::new(ErrorKind::Spawn, "spawn suspended", e))?;
     // SAFETY: child cannot create descendants before it is assigned to the job.
@@ -401,7 +415,7 @@ pub(crate) fn spawn(command: &mut Command, owned_tree: bool) -> Result<(Child, O
             .map_err(|e| os("assign owned tree", e))
             .and_then(|()| resume_initial_thread(child.id()));
     if let Err(error) = start {
-        // This branch is reachable only for OwnedTree, and this PID has never
+        // This branch is reachable only for a managed job, and this PID has never
         // executed user code. Include cleanup failures instead of hiding them.
         let cleanup = child.kill().and_then(|()| child.wait().map(|_| ()));
         return Err(match cleanup {
@@ -533,7 +547,7 @@ mod tests {
     #[test]
     fn empty_job_finishes_without_any_completion_notification() -> Result<(), Error> {
         // F1: no completion port exists, including for repeated completion calls.
-        let job = Job::new()?;
+        let job = Job::new(true)?;
         job.terminate_and_wait()?;
         job.terminate_and_wait()
     }
@@ -547,7 +561,7 @@ mod tests {
         // as hbs_testkit). Neither an error nor a repeated question: a drain
         // that waits for the count to reach 0 asks a third time, one that
         // calls it an error fails here.
-        let job = Job::new()?;
+        let job = Job::new(true)?;
         let mut rooms = Vec::new();
         job.drain_members(|room| {
             rooms.push(room);
@@ -689,7 +703,7 @@ mod tests {
         // it holds both, then an empty answer. Both must have been pinned in
         // that round and waited for. A drain that ends one member per list,
         // or that ends members of a partial list, leaves `second` running.
-        let job = Job::new()?;
+        let job = Job::new(true)?;
         let (first, second) = (TestChild::start(), TestChild::start());
         first.join(&job)?;
         second.join(&job)?;
@@ -726,11 +740,11 @@ mod tests {
         // pinned one member, ended it and asked the list again could return
         // while `inner` is still ending; pinning every listed member first
         // waits for it. The real lists only: no injected answer.
-        let job = Job::new()?;
+        let job = Job::new(true)?;
         let (holder, inner) = (TestChild::start(), TestChild::start());
         holder.join(&job)?;
         inner.join(&job)?;
-        let nested = Job::new()?;
+        let nested = Job::new(true)?;
         inner.join(&nested)?;
         let mut copy = HANDLE::default();
         unsafe {

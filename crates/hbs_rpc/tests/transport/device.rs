@@ -336,11 +336,8 @@ fn params(message: &Message) -> Option<&str> {
 }
 
 #[test]
-fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lane_refuses_before_sending()
- {
-    if supervised(
-        "device::a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lane_refuses_before_sending",
-    ) {
+fn kick_and_flow_have_independent_slots_and_urgent_overtakes_both() {
+    if supervised("device::kick_and_flow_have_independent_slots_and_urgent_overtakes_both") {
         return;
     }
     test(async {
@@ -377,6 +374,25 @@ fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lan
         let refused = raw("[\"refused\"]");
         let full = peer.conn().notify_in(Lane::Flow, "flow", Some(&refused));
         assert_eq!(full.err().unwrap().kind, ErrorKind::QueueFull);
+        let mut kicks = Vec::new();
+        for index in 0..KICK_SEND_SLOTS {
+            let params = raw(&format!("[{index}]"));
+            kicks.push(
+                peer.conn()
+                    .notify_in(Lane::Kick, "kick", Some(&params))
+                    .unwrap(),
+            );
+        }
+        for full in [
+            peer.conn()
+                .notify_in(Lane::Kick, "kick", Some(&refused))
+                .err(),
+            peer.conn()
+                .request_in(Lane::Kick, "kick", Some(&refused))
+                .err(),
+        ] {
+            assert_eq!(full.unwrap().kind, ErrorKind::QueueFull);
+        }
         let full = peer.conn().request_in(Lane::Flow, "flow", Some(&refused));
         assert_eq!(full.err().unwrap().kind, ErrorKind::QueueFull);
         // Queued last, the urgent request is written first.
@@ -386,7 +402,7 @@ fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lan
             .unwrap();
         assert_eq!(urgent.id, Id::String(format!("rpc:{}", EVENT_CAPACITY + 2)));
         peer.release.set();
-        for receipt in flow {
+        for receipt in kicks.into_iter().chain(flow) {
             receipt.await.unwrap();
         }
         peer.conn().close_stdin();
@@ -407,6 +423,11 @@ fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lan
             .collect();
         let mut expected = vec![("urgent", None)];
         expected.extend(
+            numbered[..KICK_SEND_SLOTS]
+                .iter()
+                .map(|params| ("kick", Some(params.as_str()))),
+        );
+        expected.extend(
             numbered[..FLOW_SEND_SLOTS]
                 .iter()
                 .map(|params| ("flow", Some(params.as_str()))),
@@ -417,6 +438,22 @@ fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lan
                 .map(|params| ("normal", Some(params.as_str()))),
         );
         assert_eq!(rest, expected);
+        assert_eq!(
+            peer.conn()
+                .notify_in(Lane::Kick, "late", None)
+                .err()
+                .unwrap()
+                .kind,
+            ErrorKind::Closed
+        );
+        assert_eq!(
+            peer.conn()
+                .request_in(Lane::Kick, "late", None)
+                .err()
+                .unwrap()
+                .kind,
+            ErrorKind::Closed
+        );
         for pending in pending.into_iter().chain([urgent]) {
             assert_eq!(
                 pending.await.unwrap_err(),
@@ -427,42 +464,55 @@ fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lan
 }
 
 #[test]
-fn contract_31_stubs_on_a_live_connection_write_nothing_and_end_nothing() {
-    if supervised("device::contract_31_stubs_on_a_live_connection_write_nothing_and_end_nothing") {
+fn a_process_stamp_names_the_same_child_and_rejects_a_different_creation_time() {
+    if supervised(
+        "device::a_process_stamp_names_the_same_child_and_rejects_a_different_creation_time",
+    ) {
         return;
     }
     test(async {
-        // Contract 31 and unit 33a stage stubs (S3-N1) on a live child. The
-        // peer answers every request and journals every line it reads.
-        let mut peer = Fixture::device("reply", Termination::Cooperative).await;
-        let stamp = peer.conn().stamp().err().unwrap();
-        assert_eq!(stamp.kind, ErrorKind::NotInThisStage);
-        // A stamp that names the live child by its identifier: the stub ends
-        // nothing.
-        let named = ProcessStamp {
-            pid: peer.conn().pid(),
-            created: 0,
-        };
-        let ended = end_recorded(named).await.err().unwrap();
-        assert_eq!(ended.kind, ErrorKind::NotInThisStage);
+        let contained = containment();
+        assert_eq!(contained.in_job, Ok(true));
+        assert_eq!(contained.kill_on_close, Ok(true));
+        assert_eq!(contained.breakaway, Ok(false));
+        let mut peer = Fixture::device("identity", Termination::SafeOnEof).await;
+        let stamp = peer.conn().stamp().unwrap();
+        let message = peer.message().await;
+        let reported: serde_json::Value =
+            serde_json::from_str(message.field("params").unwrap().get()).unwrap();
+        assert_eq!(reported["pid"], stamp.pid);
+        assert_eq!(reported["created"], stamp.created);
+        assert_eq!(reported["in_job"], true);
+        assert_eq!(reported["kill_on_close"], false);
+        assert_eq!(reported["breakaway_ok"], false);
+        assert_eq!(
+            end_recorded(ProcessStamp {
+                created: stamp.created ^ 1,
+                ..stamp
+            })
+            .await
+            .unwrap(),
+            Recorded::NotThatProcess
+        );
         assert!(alive(&peer.processes[0]));
-        // Both sends on the kick lane are refused before anything is queued.
-        let notified = peer.conn().notify_in(Lane::Kick, "kick", None).err();
-        assert_eq!(notified.map(|e| e.kind), Some(ErrorKind::NotInThisStage));
-        let requested = peer.conn().request_in(Lane::Kick, "kick", None).err();
-        assert_eq!(requested.map(|e| e.kind), Some(ErrorKind::NotInThisStage));
-        // The child still answers, and the refused request took no id.
-        let after = peer.conn().request("after", None).unwrap();
-        assert_eq!(after.id, Id::String("rpc:1".into()));
-        after.await.unwrap();
-        peer.conn().close_stdin();
-        peer.exited_cleanly().await;
-        // No frame of the kick lane reached the child.
-        let methods: Vec<_> = peer
-            .journal()
-            .iter()
-            .map(|m| method(m).to_owned())
-            .collect();
-        assert_eq!(methods, ["after"]);
+        peer.conn()
+            .request_in(Lane::Kick, "kick", None)
+            .unwrap()
+            .await
+            .unwrap();
+        assert_eq!(end_recorded(stamp).await.unwrap(), Recorded::Ended);
+        assert!(!alive(&peer.processes[0]));
+        peer.conn().wait().await.unwrap();
+        assert_eq!(peer.conn().stamp().unwrap(), stamp);
+        assert_eq!(end_recorded(stamp).await.unwrap(), Recorded::Gone);
+        assert_eq!(
+            end_recorded(ProcessStamp {
+                pid: u32::MAX,
+                created: 1
+            })
+            .await
+            .unwrap(),
+            Recorded::Gone
+        );
     });
 }

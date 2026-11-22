@@ -10,7 +10,7 @@ T로 시작하는 번호(T014 등)는 피벗 전의 작업 번호다. 이 표면
 |---|---|
 | `LaunchSpec` | `executable: PathBuf`, `args: Vec<OsString>`, `cwd: PathBuf`, `environment: Environment`, `termination: Termination`을 모두 명시한다. 기본 정책이 없다 |
 | `Environment` | `InheritAndOverride(Vec<(OsString, OsString)>)` 또는 `ExplicitOnly(...)` |
-| `Termination` | `Cooperative`, `OwnedTree` 또는 `SafeOnEof`(계약 31, 이 단계에는 골격). 실행 뒤 변경할 수 없다 |
+| `Termination` | `Cooperative`, `OwnedTree` 또는 `SafeOnEof`(계약 31). 실행 뒤 변경할 수 없다 |
 | `run(spec).await` | stdin을 닫고 프로세스 종료까지 기다린다. 성공은 기존 `Output { stdout: Vec<u8>, stderr: Vec<u8>, exit: Exit }`, 실패는 `RunError { error: Box<Error>, observed: ObservedOutput }` |
 | `ObservedOutput` | `stdout`, `stderr`는 각각 `Option<Vec<u8>>`, `exit`는 `Option<Exit>`. 관측하지 못한 것은 `None`. 읽기로 EOF를 관측한 빈 스트림은 `Some(vec![])` |
 | `object_fields(&RawValue)` | 바로 그 객체의 키만 읽어 `BTreeMap<String, &RawValue>`를 반환. 비객체는 `ObjectError::ExpectedObject`, 중복은 `DuplicateKey { key }`. 키는 escape를 푼 문자열이고 값 내부는 원문 그대로 빌림. 프로토콜과 도메인 클라이언트가 공유 |
@@ -86,9 +86,9 @@ Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달
 | 애플리케이션 정상·비정상 종료 | OS가 부모 핸들을 닫을 뿐, 트리 종료 정책 없음 | OS가 Job 핸들을 닫아 트리 종료. Drop을 생략한 시험 상대의 process exit로 검증 | OS가 Job 핸들을 닫아도 아무것도 끝나지 않는다. 자식은 EOF를 본다 |
 | 깨진 입력/IO 오류/호출자 panic | 프로세스를 강제 종료하지 않음 | 전송 오류는 별도이며, 소유 핸들을 놓으면 위 정리 정책 적용 | 강제 종료하지 않는다. 소유 핸들을 놓아도 위 해제와 같다 |
 
-`SafeOnEof` 열은 계약 31이고 이 단계에는 골격이다. 그 정책의 실행은 지금 `NotInThisStage`이고, 물결 꾸러미 S3-N1이 이 열과 아래 "SafeOnEof와 장비 연결의 넓힘 (계약 31과 단위 33a)" 절대로 채운다. 이 절의 나머지 글(Job의 보유, 최초 스레드 재개, 정리의 순회, 상한 없음, OS 오류)은 `SafeOnEof`의 Job에도 그대로다. 다른 것은 그 Job에 kill-on-close가 없다는 것 하나다: 그래서 핸들을 놓아도 아무것도 끝나지 않고, 정리 오류 뒤 마지막 Job 핸들이 닫힐 때 kill-on-close가 남은 트리를 끝낸다는 문장은 `SafeOnEof`에 맞지 않는다.
+`SafeOnEof` 열은 S3-N1에서 구현했다. 이 절의 나머지 글(Job의 보유, 최초 스레드 재개, 정리의 순회, 상한 없음, OS 오류)은 `SafeOnEof`의 Job에도 그대로다. 다른 것은 그 Job에 kill-on-close가 없다는 것 하나다: 그래서 핸들을 놓아도 아무것도 끝나지 않고, 정리 오류 뒤 마지막 Job 핸들이 닫힐 때 kill-on-close가 남은 트리를 끝낸다는 문장은 `SafeOnEof`에 맞지 않는다.
 
-Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
+Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 또는 SafeOnEof 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
 
 명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. 회차마다 `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 구성원 목록 전체를 읽는다. 목록에서 이 정리가 아직 끝남을 보지 않은 PID마다 핸들을 열고 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 소유 Job 밖에 있으면 그 프로세스에는 종료·대기를 하지 않는다. 그 회차의 구성원을 모두 핸들로 고정한 뒤에야 어느 것이든 끝낸다. 한 구성원의 끝이 다른 구성원을 끝낼 수 있고(그 구성원이 kill-on-close인 중첩 Job의 마지막 핸들을 쥔 경우), 그렇게 끝난 구성원은 Windows가 그 핸들을 닫기 전에 목록에서 빠지므로(꾸러미 S1-F1) 미리 고정해야 기다릴 수 있다. 고정한 핸들마다 `TerminateProcess`를 한 번 요청하고, 그다음 각각 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 다시 목록을 읽어 남은 구성원(그 사이 생긴 자손 포함)을 처리한다. 목록의 PID가 모두 이 정리가 끝남을 본 구성원이면(빈 목록 포함) 완료로 표시한다. 스스로 끝나기 시작해 고정되기 전에 목록에서 빠진 구성원은 기다리지 않는다.
 
@@ -110,7 +110,7 @@ T026의 직접 관측(2026-11-17): 자기 시험 실행 파일만 Job에 넣고 
 
 `Cooperative`의 자식이 EOF를 무시하거나 자손이 파이프를 계속 가지고 있으면 `wait`/`run`은 계속 대기할 수 있다. 타임아웃이나 강제 종료로 바꾸지 않는다. stdin 닫기/해제는 현재 진행 중인 쓰기 시스템 호출을 강제 중단하지 않는다. 자식이 읽지 않는 경우 그 쓰기와 IO worker도 자식의 읽기/종료까지 남을 수 있다. 호출 스레드는 이를 기다리며 막히지 않는다. 이 경우에도 큐와 프레임 메모리는 아래 한도 안이다.
 
-Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표준 프로세스/파이프 동작을 쓴다. 콘솔 창 플래그는 적용하지 않는다. `OwnedTree`는 **실행 전에** `UnsupportedTreeTermination`을 반환한다. 단일 자식 kill로 대체하지 않는다. `SafeOnEof`도 같다(계약 31. 이 단계에는 그보다 먼저 `NotInThisStage`다). 다른 OS 실행 검증은 다음 작업이다.
+Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표준 프로세스/파이프 동작을 쓴다. 콘솔 창 플래그는 적용하지 않는다. `OwnedTree`는 **실행 전에** `UnsupportedTreeTermination`을 반환한다. 단일 자식 kill로 대체하지 않는다. `SafeOnEof`도 같다(계약 31). 다른 OS 실행 검증은 다음 작업이다.
 
 ## 줄, 오류, 메모리와 한 번만 전송
 
@@ -222,7 +222,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `Connection::dropped()` | 동작한다. `connect`로 만든 연결에서는 늘 0이다 |
 | `connect_device`, `Connection::request_in`, `Connection::reap_within`, `serve_stdio`, `Server`(`respond`, `close_output`, `end_reason`, `termination`) | 동작한다. 1단계 물결 1의 `hbs_rpc` 꾸러미(S1-3)가 이 절의 규칙대로 채웠다 |
 
-시험은 아래 "시험"에 있다. 계약 20의 표면에는 "이 단계에 없음" 오류 갈래가 없다. 계약 29a의 골격이 그 갈래(`ErrorKind::NotInThisStage`)를 다시 들였고, 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 본문을 채우며 지웠다(아래 "묶음 B의 추가 (계약 29a)"). 계약 31의 골격이 그 갈래를 다시 들였다: `reserve`가 0보다 큰 `DevicePolicy`와 `Lane::Kick`으로 보내기가 그 갈래다(아래 "SafeOnEof와 장비 연결의 넓힘 (계약 31과 단위 33a)"의 "이 단계의 상태").
+시험은 아래 "시험"에 있다. 계약 20의 표면에는 "이 단계에 없음" 오류 갈래가 없다. 계약 29a의 골격이 그 갈래(`ErrorKind::NotInThisStage`)를 다시 들였고, 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 본문을 채우며 지웠다(아래 "묶음 B의 추가 (계약 29a)"). 계약 31의 골격이 그 갈래를 다시 들였고 S3-N1이 본문을 채우며 지웠다(아래 "SafeOnEof와 장비 연결의 넓힘 (계약 31과 단위 33a)"의 "이 단계의 상태").
 
 ### 공개 표면
 
@@ -244,7 +244,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 받는 쪽 연결 (서버 루프)
 
-- `serve_stdio`는 프로세스마다 한 번 성공한다. 프로세스의 stdin과 stdout은 하나뿐이다. 호출마다 먼저 정책의 `reserve`를 본다(계약 31): 받아들이지 않는 `reserve`(`EVENT_CAPACITY` 이상은 `InvalidReserve`. 이 단계에는 1부터 15도 골격의 `NotInThisStage`다)는 한 번만 성공하게 하는 표시를 보지도 쓰지도 않고 거절한다. 그다음 그 표시를 본다: 받아들이는 정책의 호출은 이미 한 번 성공한 프로세스에서 첫 `Server`를 놓은 뒤에도 `AlreadyServing`이다. 그래서 이미 서빙하는 프로세스에서도 받아들이지 않는 `reserve`의 호출에는 `AlreadyServing`이 아니라 그 `reserve`의 거절이 온다.
+- `serve_stdio`는 프로세스마다 한 번 성공한다. 프로세스의 stdin과 stdout은 하나뿐이다. 호출마다 먼저 정책의 `reserve`를 본다(계약 31): 받아들이지 않는 `reserve`(`EVENT_CAPACITY` 이상은 `InvalidReserve`. 0부터 15까지 받아들인다)는 한 번만 성공하게 하는 표시를 보지도 쓰지도 않고 거절한다. 그다음 그 표시를 본다: 받아들이는 정책의 호출은 이미 한 번 성공한 프로세스에서 첫 `Server`를 놓은 뒤에도 `AlreadyServing`이다. 그래서 이미 서빙하는 프로세스에서도 받아들이지 않는 `reserve`의 호출에는 `AlreadyServing`이 아니라 그 `reserve`의 거절이 온다.
 - 이 프로세스에 표준 입력이나 표준 출력 핸들이 없으면 `serve_stdio`는 `OperatingSystem`으로 거절한다. 그대로 두면 읽기는 EOF가 되고 쓰기는 조용히 버려지기 때문이다. stdin 읽기 스레드를 띄우기 전에 실패한 호출(핸들 없음, 읽기 스레드를 만들지 못함)은 한 번만 성공하게 하는 표시를 풀어 둔다. 그래서 다음 호출이 다시 시도할 수 있다. 읽기 스레드를 띄운 뒤에 실패하면(stdout 쓰기 스레드를 만들지 못함) stdin은 이미 쓰였으므로 표시는 그대로이고 그 뒤의 호출은 `AlreadyServing`이다.
 - 부모의 요청과 알림은 도착 순서대로 `Event::Message`로 온다. 호출자는 요청의 `id`로 `respond`한다. 답은 `respond`를 부른 순서로 쓴다. 송신 대기열은 계약 10의 16칸과 그 한도, 거절 규칙 그대로다.
 - 받는 줄의 규칙(줄 한도, CRLF, 형식 위반 표, 읽기를 끝내는 사건)은 계약 10과 같다. 큐에 넣는 규칙은 아래 "받는 쪽 분류"를 따른다. 이 단계의 받는 쪽은 요청을 보내지 않으므로 받은 응답은 짝지을 요청이 없는 `UnknownId`다.
@@ -336,7 +336,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 이 단계에 없는 것과 넓히는 계약
 
-- `SafeOnEof` 종료 정책: 계약 31(3단계). 아래 절에 있고 이 단계에는 골격이다.
+- `SafeOnEof` 종료 정책: 계약 31(3단계). 아래 절에 있고 S3-N1에서 구현했다.
 - 원격 측정이 safe를 싣는 연결을 넘치게 하지 못한다는 보장(묶음 B의 B8): 3단계 안전 관문이 이 크레이트의 몫(손실 허용 여유, stderr의 규칙)과 함께 다시 본다. 묶음 B 동결의 이름 붙인 한계 6이다(`hbs_wire.md` 14.1절, 아래 "호출자가 가정하면 안 되는 것 (계약 29a)"). 이 크레이트의 몫은 계약 31의 `reserve`다(아래 절).
 - 받는 쪽에서 알림 보내기와 `Flow` 칸: 계약 29a가 더했다(아래 절. 물결 1a의 S2-N2가 본문을 채웠다).
 - 받는 쪽에서 요청 보내기: 묶음 D(계약 39). 칸 더하기(kick): 계약 33의 단위 33a가 계약 31 절에서 더한다.
@@ -421,7 +421,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
   - `close_output()` 뒤의 `Server::notify`는 `Closed`다.
   - 받는 차례: 받는 쪽 자식이 알림 여럿을 쓰고 나서 답을 쓴다. 부모는 future가 준비된 때 그 알림을 모두 `Events`에서 찾는다.
   - 그리고 `NotInThisStage`를 지운다.
-  - 꾸러미 S2-N2가 닫았다. `tests/transport/served.rs`의 `a_served_child_s_notifications_between_its_answers_arrive_in_write_order`가 첫째, 넷째, 다섯째 항목이다: 자식이 알림 다섯과 첫 답을 쓰고 장벽에서 멈춘다. 부모는 사건을 비우지 않고 첫 답을 기다린 뒤, 기다리지 않고 꺼낸 사건이 그 알림 다섯뿐임을 본다. 장벽이 열리면 자식은 알림, 둘째 답, 알림을 쓴다. 부모는 둘째 답이 준비된 때 두 답 사이의 알림이 `Events`에 있음을 보고, 마지막 알림은 끝에 받는다. 자식이 `close_output()` 뒤에 부른 `notify`는 `Closed`이며 부모에게 아무것도 오지 않는다. 이 프로세스 시험은 마지막 알림이 둘째 답을 앞지르는지 가리지 못한다: 자식이 그 알림을 멈추지 않고 쓰므로, 답 뒤에 왔어도 답이 준비된 때 이미 `Events`에 있을 수 있다. 답과 알림이 부른 차례대로 쓰이는 것은 `src/server.rs`의 단위 시험 `notifications_and_answers_are_written_in_call_order_and_refused_after_close_output`이 본다(S2-N2 검토 F1, 단계 끝 손질 S2-D3이 이 글을 고쳤다, 꾸러미 S2-C 결정 54절의 1). `tests/transport/device.rs`의 `a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lane_refuses_before_sending`가 둘째와 셋째 항목이다: 쓰는 스레드가 큰 프레임 안에 있는 동안 `Normal` 요청 16개, `Flow` 알림 8개, 마지막으로 `Urgent` 요청을 넣는다. 아홉째 `Flow` 알림과 `Flow` 요청은 `QueueFull`이고 요청은 id를 쓰지 않는다. 상대의 수신 기록은 큰 프레임, `Urgent`, `Flow` 8개, `Normal` 16개의 차례이고 거절한 프레임은 없다. `NotInThisStage`는 크레이트에서 지웠다.
+  - 꾸러미 S2-N2가 닫았다. `tests/transport/served.rs`의 `a_served_child_s_notifications_between_its_answers_arrive_in_write_order`가 첫째, 넷째, 다섯째 항목이다: 자식이 알림 다섯과 첫 답을 쓰고 장벽에서 멈춘다. 부모는 사건을 비우지 않고 첫 답을 기다린 뒤, 기다리지 않고 꺼낸 사건이 그 알림 다섯뿐임을 본다. 장벽이 열리면 자식은 알림, 둘째 답, 알림을 쓴다. 부모는 둘째 답이 준비된 때 두 답 사이의 알림이 `Events`에 있음을 보고, 마지막 알림은 끝에 받는다. 자식이 `close_output()` 뒤에 부른 `notify`는 `Closed`이며 부모에게 아무것도 오지 않는다. 이 프로세스 시험은 마지막 알림이 둘째 답을 앞지르는지 가리지 못한다: 자식이 그 알림을 멈추지 않고 쓰므로, 답 뒤에 왔어도 답이 준비된 때 이미 `Events`에 있을 수 있다. 답과 알림이 부른 차례대로 쓰이는 것은 `src/server.rs`의 단위 시험 `notifications_and_answers_are_written_in_call_order_and_refused_after_close_output`이 본다(S2-N2 검토 F1, 단계 끝 손질 S2-D3이 이 글을 고쳤다, 꾸러미 S2-C 결정 54절의 1). `tests/transport/device.rs`의 `kick_and_flow_have_independent_slots_and_urgent_overtakes_both`가 둘째와 셋째 항목이다: 쓰는 스레드가 큰 프레임 안에 있는 동안 `Normal` 요청 16개, `Flow` 알림 8개, 마지막으로 `Urgent` 요청을 넣는다. 아홉째 `Flow` 알림과 `Flow` 요청은 `QueueFull`이고 요청은 id를 쓰지 않는다. 상대의 수신 기록은 큰 프레임, `Urgent`, `Flow` 8개, `Normal` 16개의 차례이고 거절한 프레임은 없다. `NotInThisStage`는 크레이트에서 지웠다.
   - `request_in(Lane::Flow, ..)`의 거절 차례(위 "보내는 칸")는 `src/rpc.rs`의 단위 시험 `a_flow_request_meets_the_refusals_of_request_before_its_full_send_slots`가 `Flow` 송신 칸이 찬 상태에서 본다: 그 칸만 찼으면 `QueueFull`이고, 프레임, id, 대기 한도, 끝난 전송을 하나씩 더하면 `LineLimit`, `IdExhausted`, `PendingLimit`, `Closed`이며, 어느 거절도 id, 대기 칸, 송신 칸을 쓰지 않는다(S2-N2 검토 F3, 단계 끝 손질 S2-D3이 더했다, 꾸러미 S2-C 결정 54절의 1).
 
 ## SafeOnEof와 장비 연결의 넓힘 (계약 31과 단위 33a)
@@ -432,20 +432,19 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 이 단계의 상태
 
-| 표면 | 지금 | 채우는 꾸러미 |
+| 표면 | 지금 | 구현 꾸러미 |
 |---|---|---|
-| `Termination::SafeOnEof` | 값. 그것으로 띄우는 `run`, `connect`, `connect_device`는 실행 파일, CWD, 환경의 검사보다 먼저 `NotInThisStage`로 거절한다(`operation`은 `spawn`). 아무것도 띄우지 않으므로 끝낼 것도 없다 | S3-N1 |
-| `containment()` | 골격. 세 답이 모두 `Err`이고 그 종류가 `NotInThisStage`다. 확인할 수 없는 답(종류 `OperatingSystem`, 아래 "감싼 Job의 확인")과 종류로 갈린다 | S3-N1 |
-| `own_stamp()`, `Connection::stamp()` | 골격. `NotInThisStage`. OS에 아무것도 묻지 않는다 | S3-N1 |
-| `end_recorded(stamp)` | 골격. `NotInThisStage`. 어떤 프로세스도 열거나 끝내지 않는다 | S3-N1 |
-| `DevicePolicy::reserve` | 0은 동작한다(계약 20의 받는 규칙 그대로). `EVENT_CAPACITY` 이상은 `InvalidReserve`로 거절한다(동작한다). 그 사이(1부터 15까지)는 `connect_device`가 띄우기 전에, `serve_stdio`가 표준 입출력을 쥐기 전에 `NotInThisStage`로 거절한다. 두 거절의 `operation`은 그 함수의 이름이다 | S3-N1 |
-| `Lane::Kick`, `KICK_SEND_SLOTS` | 값. `Lane::Kick`으로 보내기(`request_in`, `notify_in`)는 아래 "kick 칸"의 거절 차례에서 앞의 거절을 지난 뒤, 칸에 넣을 자리에서 `NotInThisStage`로 거절한다(`operation`은 `queue write`). 아무것도 쓰지 않고 id와 대기 칸을 쓰지 않는다 | S3-N1 |
+| `Termination::SafeOnEof` | 공통 실행 검사를 거쳐 kill-on-close 없는 Job으로 실행한다 | S3-N1 |
+| `containment()` | 바로 위 Job을 조회한다. 모르는 답은 OS 오류를 보존한다 | S3-N1 |
+| `own_stamp()`, `Connection::stamp()` | OS 생성 FILETIME과 PID를 보존한다. 연결은 실행 때 읽은 결과를 보유한다 | S3-N1 |
+| `end_recorded(stamp)` | 한 핸들로 생성 시각을 비교하고 종료·대기한다 | S3-N1 |
+| `DevicePolicy::reserve` | 0부터 15까지 동작한다. 16 이상은 실행 검사와 서빙 표시보다 먼저 `InvalidReserve`로 거절한다 | S3-N1 |
+| `Lane::Kick`, `KICK_SEND_SLOTS` | 독립된 8칸 FIFO. `Urgent` 뒤, `Flow` 앞이다 | S3-N1 |
 | `ProcessStamp`, `Recorded`, `Containment`, `ErrorKind::InvalidReserve` | 값. 그대로 쓴다 | |
-| `ErrorKind::NotInThisStage` | 위 골격의 갈래(계약 29a의 전례로 다시 들였다). 본문을 채우는 꾸러미가 지운다 | S3-N1 |
 
-`reserve`가 0인 장비 연결, `Cooperative`와 `OwnedTree`, `Urgent`·`Flow`·`Normal` 칸은 이 계약으로 바뀌지 않는다(꾸러미 S2-C 계획의 W-1). 1·2단계의 호출자는 `DevicePolicy`의 리터럴에 `reserve: 0`을 더한 것 말고 바뀌지 않았다(W-3). `Termination`의 새 갈래, `Lane::Kick`, 두 `ErrorKind`는 하류를 깨지 않는다: `Termination`을 가르는 `match`가 작업공간에 없고, `Lane`은 `#[non_exhaustive]`이며, `hbs_rpc::ErrorKind`를 가르는 하류의 `match`(`hbs_cli`의 `why.rs`)는 `_`를 갖는다.
+`reserve`가 0인 장비 연결, `Cooperative`와 `OwnedTree`, `Urgent`·`Flow`·`Normal` 칸은 이 계약으로 바뀌지 않는다(꾸러미 S2-C 계획의 W-1). 1·2단계의 호출자는 `DevicePolicy`의 리터럴에 `reserve: 0`을 더한 것 말고 바뀌지 않았다(W-3). `Termination`의 새 갈래, `Lane::Kick`, `InvalidReserve`는 하류를 깨지 않는다: `Termination`을 가르는 `match`가 작업공간에 없고, `Lane`은 `#[non_exhaustive]`이며, `hbs_rpc::ErrorKind`를 가르는 하류의 `match`(`hbs_cli`의 `why.rs`)는 `_`를 갖는다.
 
-`crates/hbs_rpc/Cargo.toml`은 이 계약에서 바뀌지 않는다. 본문은 지금 켠 `windows` 기능(`Win32_Foundation`, `Win32_Security`, `Win32_System_Diagnostics_ToolHelp`, `Win32_System_JobObjects`, `Win32_System_Threading`)으로 쓴다. 감싼 Job의 확인, 생성 시각, 신원으로 끝내기, 벗어나 짓기에 쓸 함수와 상수가 그 기능 안에 있다는 것은 바인딩 소스를 읽은 추론이다(꾸러미 S3-C Step 0의 3.1절). 모자라면 S3-N1은 멈추고 보고한다.
+`crates/hbs_rpc/Cargo.toml`은 이 계약에서 바뀌지 않는다. 본문은 지금 켠 `windows` 기능(`Win32_Foundation`, `Win32_Security`, `Win32_System_Diagnostics_ToolHelp`, `Win32_System_JobObjects`, `Win32_System_Threading`)으로 쓴다. S3-N1은 이 기능만으로 감싼 Job 확인, 생성 시각, 신원으로 끝내기, breakaway 실행 분기를 컴파일했다. 감독 Job은 breakaway를 허용하지 않으므로 그 허용 분기의 실행은 자동 시험이 닿지 않는다.
 
 ### 공개 표면
 
@@ -461,7 +460,6 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `Lane::Kick` | `Urgent`와 `Flow` 사이의 칸. 변형의 순서 `Urgent < Kick < Flow < Normal`이 보내는 순서다 |
 | `KICK_SEND_SLOTS` | kick 칸의 송신 칸 수(8). 공개 코드 상수다 |
 | `ErrorKind::InvalidReserve` | `reserve`가 `EVENT_CAPACITY` 이상인 정책의 거절 |
-| `ErrorKind::NotInThisStage` | 이 단계의 골격 갈래 |
 
 `end_recorded`는 `terminate`처럼 future를 준다. 끝을 기다리는 데 상한이 없어서(아래), 부르는 쪽이 막혀 기다릴지(`block_on`, `architecture/dependencies.md`의 예외) 한도를 둘지(`wait_until`, `Box::pin`으로 고정한 future)를 고른다.
 
@@ -497,7 +495,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `in_job`: 이 프로세스가 어떤 Job에 들어 있다(`IsProcessInJob`, Job 인자 없음).
 - `kill_on_close`: 이 프로세스의 Job(중첩이면 바로 위 Job)이 마지막 핸들이 닫힐 때 구성원을 끝낸다(`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`). Job 밖이면 `Ok(false)`다.
 - `breakaway`: 그 Job이 자식이 벗어나 지어지는 것을 허용한다(`JOB_OBJECT_LIMIT_BREAKAWAY_OK`나 `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`). Job 밖이면 `Ok(false)`다: 벗어날 Job이 없고, 자식은 어느 감싼 Job에도 들지 않는다.
-- 확인할 수 없는 답은 `Err`이고 OS가 준 이유를 싣는다(종류 `OperatingSystem`). `false`나 기본값으로 바꾸지 않는다(정직성 규칙 2, 6). `in_job`을 확인할 수 없으면 다른 둘도 무엇에 대한 답인지 모르므로 `Err`이다. 그 밖에는 한 답을 확인하지 못해도 다른 답은 확인한 대로다. 이 단계의 골격 갈래 `NotInThisStage`는 확인할 수 없음과 다른 종류다.
+- 확인할 수 없는 답은 `Err`이고 OS가 준 이유를 싣는다(종류 `OperatingSystem`). `false`나 기본값으로 바꾸지 않는다(정직성 규칙 2, 6). `in_job`을 확인할 수 없으면 다른 둘도 무엇에 대한 답인지 모르므로 `Err`이다. 그 밖에는 한 답을 확인하지 못해도 다른 답은 확인한 대로다. S3-N1에서 단계 표지 갈래를 지웠다.
 - Windows 밖에서는 세 답이 모두 확인할 수 없음(`Err`)이다. 다른 OS는 검증하지 않는다.
 - 화면과 기록의 낱말(Job 안인지, kill-on-close인지, 벗어날 수 있는지, 확인할 수 없음)은 `docs/spec/ux.md` 3절이 꾸러미 S3-C1의 행 g에서 받는다. 이 크레이트는 낱말을 모른다.
 
@@ -580,13 +578,13 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 - 계약 단위(프로세스 없음). `tests/contract.rs`:
   - `contract_31_surface_keeps_its_signatures_and_the_kick_lane_s_place`: 시그니처, `Urgent < Kick < Flow < Normal`, `KICK_SEND_SLOTS`의 값, 생성 시각이 신원의 일부다.
-  - `a_safe_on_eof_launch_is_the_stage_marker_before_any_launch_step`: `run`, `connect`, `connect_device`가 없는 폴더의 없는 실행 파일을 든 `SafeOnEof`를 검사보다 먼저 `NotInThisStage`로 거절한다. 같은 입력의 다른 두 정책은 `MissingExecutable`이다. 그래서 표지를 돌려준 부름은 띄우지도 끝내지도 않는다.
-  - `a_device_reserve_is_refused_before_any_launch_step_and_zero_launches_as_before`: 같은 입력에서 `reserve`가 1과 15면 `NotInThisStage`, 16과 `usize::MAX`면 `InvalidReserve`이고 둘 다 `operation`이 `connect_device`다. 0은 실행 파일 검사로 간다.
-  - `the_job_check_and_this_process_s_stamp_are_the_stage_marker_not_an_unknown_answer`: `containment()`의 세 답과 `own_stamp()`가 종류 `NotInThisStage`의 `Err`다.
-- `src/server.rs`의 단위 시험 `a_reserve_above_zero_is_refused_before_this_process_s_stdio_is_taken`: `serve_stdio`가 같은 값을 같은 종류로 거절하고, 한 번만 성공하는 표시를 쓰지 않는다. 이미 서빙하는 프로세스(시험이 그 표시를 손으로 세운다)에서도 그 거절이 먼저이고, 받아들이는 정책(`reserve` 0)만 `AlreadyServing`이다(이 계약의 수정 회차가 더했다, 꾸러미 S3-C1 검토 F8).
-- 프로세스 시험(`hbs_testkit::supervise` 아래, TS-11). `tests/transport/device.rs`의 `contract_31_stubs_on_a_live_connection_write_nothing_and_end_nothing`: 살아 있는 자식의 연결에서 `stamp()`, 그 자식의 PID를 든 `end_recorded`, kick 칸의 알림과 요청이 `NotInThisStage`다. 자식은 산 채 다음 요청에 답하고(그 id는 `rpc:1`), stdin을 닫으면 0으로 끝나며, 그 수신 기록에 kick 프레임이 없다.
-- 1·2단계의 시험은 `DevicePolicy` 리터럴에 `reserve: 0`을 더한 것 말고 바뀌지 않는다(W-3).
-- 물결 1의 `hbs_rpc` 꾸러미(S3-N1)가 닫는 것(사건으로 촉발하는 프로세스 시험, TS-11, TS-14):
+  - `a_safe_on_eof_launch_validates_the_executable_like_the_other_policies`: 세 정책 모두 없는 실행 파일을 `MissingExecutable`로 거절한다.
+  - `only_a_reserve_at_or_above_capacity_is_refused_before_the_launch_checks`: 0부터 15까지 실행 검사로 가고, 16과 `usize::MAX`는 실행 검사보다 먼저 `InvalidReserve`다.
+- `src/server.rs`의 `an_invalid_reserve_is_refused_before_this_process_s_stdio_is_taken`: 16 이상은 서빙 표시를 보거나 쓰기 전에 거절한다. 이미 서빙할 때 허용된 정책은 `AlreadyServing`이다.
+- `src/queue.rs`의 `every_reserve_preserves_normal_slots_under_all_lossy_kinds_and_stderr`: 모든 허용 값에서 stderr, 손실 허용 메시지와 오류의 합계, Normal 경계와 추가 Urgent 칸을 확인한다.
+- 프로세스 시험은 모두 `hbs_testkit::supervise` 아래에 있다(TS-11). `tests/transport/safe_eof.rs`는 EOF, 소유권 해제, 사건 스트림 해제, 기한 대기, 명시적 트리 종료, 부모의 Drop 없는 종료를 본다. `device.rs`의 `a_process_stamp_names_the_same_child_and_rejects_a_different_creation_time`은 자식이 보고한 신원과 연결의 신원, 생성 시각 불일치, 종료 후 같은 신원, 없는 PID와 바로 위 Job을 본다. `reserve.rs`는 양 끝에서 reserve 8과 15, n개와 넘치는 n+1개를 본다. 기존 루트 종료·캡처 취소 시험에도 SafeOnEof를 더했다.
+- `kick_and_flow_have_independent_slots_and_urgent_overtakes_both`는 큰 프레임을 쓰는 중에 Normal 16, Flow 8, Kick 8, Urgent 1을 채운다. 각 큐 초과 거부, 거부한 요청의 id 보존, 실제 수신 순서와 종료 뒤 거절을 확인한다.
+- S3-N1의 검증 항목(사건으로 촉발하는 프로세스 시험, TS-11, TS-14):
   1. `SafeOnEof`로 띄운 자식은 연결을 놓으면 stdin의 EOF를 보고 스스로 끝난다. 그 사이 어떤 경로도 그것을 강제로 끝내지 않는다(상대의 일지와 종료 코드).
   2. `SafeOnEof`의 `terminate`는 자식과 그 자손을 모두 끝내고 기다린다. 같은 자리의 `Cooperative`는 `ForceForbidden`이다.
   3. 부모 역할의 시험 프로세스가 갑자기 끝나도 `SafeOnEof`의 자식은 그 때문에 끝나지 않고 EOF를 보고 스스로 끝난다. 같은 시나리오의 `OwnedTree` 자식은 부모와 함께 끝난다.
@@ -601,8 +599,8 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - 프로세스 다루기는 이 크레이트 하나에 있다(OD-19 (a)). 저장(계약 51)은 `hbs_rpc`에 닿지 못하고, 고아를 끝내는 규칙이 두 크레이트로 갈리지 않는다. 생성 시각만 견주고 실행 파일 경로를 더하지 않는다.
 - `reserve`(OD-18 (a)): 고정 상수를 단언하는 안(OD-18 (b))은 지금 수로 서지 않는다. 손실 허용 항목만 9개, stderr 조각은 15개까지 큐를 채울 수 있어 `STREAM_BUDGET` 8의 `Normal` 메시지와 합하면 16을 넘는다(Step 0 1.1절의 F-3). 다른 큐를 두는 안(OD-18 (c))은 받는 차례(계약 29a)를 흔든다.
 - `InvalidReserve`는 이 단계부터 동작한다. 그 거절은 큐의 본문 없이 값만 보므로 골격으로 둘 까닭이 없고, 물결 꾸러미가 거절의 갈래를 지을 일이 없게 한다.
-- `SafeOnEof`의 표지를 실행 파일 검사보다 먼저 둔 것: 표지를 돌려준 부름이 아무것도 띄우지 않았다는 것을 시험이 프로세스 없이 본다. 본문은 다른 정책과 같은 검사를 먼저 한다.
-- `containment()`의 답을 `Result<bool, Error>`로 둔 것(계획의 요지는 `Option<bool>`이었다): 확인할 수 없는 답이 그 이유를 원문으로 싣고(정직성 규칙 2), 이 단계의 표지가 확인할 수 없음과 종류로 갈린다. 표지가 `None`이나 `false`처럼 보이지 않는다.
+- `SafeOnEof`는 다른 정책과 같은 실행 검사를 먼저 한다. 없는 실행 파일은 `MissingExecutable`이며 실행하지 않는다.
+- `containment()`의 답을 `Result<bool, Error>`로 둔 것(계획의 요지는 `Option<bool>`이었다): 확인할 수 없는 답이 OS 이유를 원문으로 싣는다(정직성 규칙 2). 알 수 없음을 `None`이나 `false`로 바꾸지 않는다.
 - `own_stamp()`와 `Connection::stamp()`가 `Result`인 것: 생성 시각은 OS 호출로 읽고 그 호출은 실패할 수 있다. 읽지 못한 신원을 0이나 PID만으로 채우지 않는다.
 - `end_recorded`가 future인 것(계획의 요지는 동기 함수였다): 끝의 기다림에 상한이 없으므로 부르는 쪽이 한도를 둘 수 있어야 한다. `terminate`와 같은 꼴이다.
 - kick 칸의 요청: 이 크레이트는 메서드를 모르므로 칸의 규칙은 요청과 알림에 같다(계약 29a의 원칙). 요청을 거절하는 갈래를 따로 두지 않는다.
