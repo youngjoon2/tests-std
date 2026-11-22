@@ -375,3 +375,13 @@ S3-C1 1부(행 b `d74481b`, c `3a220c6`, d `ca34f24`, 각 핵심 gate PASS). 별
 1. 근거: 설계 2장의 장비 인스턴스 행("한 접속점에 여러 인스턴스가 있을 수 있다(RS-485의 국번)")과 4장 `device.open`의 `unit?`. 국번은 벤치에 놓인 장비가 어느 것인지를 가르는 벤치의 값이다. `target`은 DUT 프로필의 역할이 주는 DUT 쪽 장비 설정이다(설계 2장 DUT 프로필 행). 같은 장비의 주소가 DUT 프로필에서 오면 같은 벤치의 다른 DUT가 다른 장비를 부르게 된다.
 2. modbus_rtu의 주소 바이트는 `device.open`의 `unit`이다(1~247, 0과 예약 주소는 보내기 전에 거부). `unit`이 없으면 열기를 거부한다(기본값 없음). `target`에 `unit`이 있으면 두 곳이 주소를 말하는 것이라 거부한다. 거부의 글은 벤치 파일의 그 장비에 `unit`을 적으라고 알린다.
 3. `hbs_bench.md` 32절의 그 글은 이 절대로 고치는 작은 계약 변경이다(문서, 말뭉치의 기대 진단, 시험을 함께). 28절의 잠금 키와 맞는다: 키는 포트의 정규형이고 `unit`은 키에 들지 않는다. 같은 버스의 국번들이 잠금 하나를 나눈다.
+
+## 35. S3-X의 물음: 기술 파일의 건강 답을 `device.health`의 낱말로 옮기는 규칙 (2026-11-23, S3-N5c, 계약 35)
+
+**물음.** 기술 파일의 `[health]`는 `status`를 `local`, `remote`, `tripped`, `unknown`으로 읽는데 `device.health`는 `healthy`, `unhealthy`, `unknown`만 돌려준다. `remote` → `healthy`, `local`·`tripped` → `unhealthy`, `unknown` → `unknown`으로 대응시키고 원문을 `detail`에 남길까, 모두 `unknown`으로 두고 원문만 적을까.
+
+**답: 둘 다 아니다. 건강은 템플릿이 선언한 대로만 안다.**
+1. 드라이버가 낱말에서 건강을 읽지 않는다(정직성 1). `remote`는 원격 제어 중이라는 말이지 장비가 건강하다는 말이 아니다. `hbs_wire.md`의 "`healthy`를 확인되지 않은 다른 값의 대신으로 쓰지 않는다"에 걸린다. 모두 `unknown`이면 건강 점검을 선언한 장비는 늘 무장을 거부당해(`health_unconfirmed`) 선언이 쓸모없다.
+2. 계약 35를 작게 바꾼다. `[health]`의 `map`은 필수이고, 장비가 답하는 글을 `healthy`나 `unhealthy`로 옮긴다. 가운데 낱말 표(`local`, `remote`, `tripped`)는 없앤다. 템플릿을 쓴 사람이 그 장비에서 무엇이 건강인지 선언한다. `map`에 없는 답, 읽지 못한 답, 기한 넘김은 `unknown`이고 `detail`에 응답 원문을 남긴다. `healthy`나 `unhealthy`일 때도 `detail`에 원문을 남긴다.
+3. `map`이 비었거나 `healthy`로 가는 글이 하나도 없으면 복호 진단이다(통과할 수 없는 건강 점검). 같은 글이 두 낱말로 가면 진단이다.
+4. 문서(`hbs_bench.md`의 기술 파일 절, `hbs_driver_std.md`), 말뭉치의 기대 진단, `[health]`를 선언한 템플릿과 fixture(`fixtures/s3/descriptors/complete.driver.toml`)를 함께 고친다. 템플릿의 `map`은 그 장비의 공개 설명서가 말하는 글만 쓰고, 근거가 없으면 그 템플릿에서 `[health]`를 빼고 보고서에 적는다(지어내지 않는다).
