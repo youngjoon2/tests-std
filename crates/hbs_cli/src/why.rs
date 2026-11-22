@@ -83,7 +83,6 @@ impl Why {
         Why::Unencodable(match error {
             WireError::Unencodable { detail } => detail.clone(),
             WireError::NotObject => "not one JSON object".to_owned(),
-            WireError::NotInThisStage => "codec is not implemented in this stage".to_owned(),
             WireError::DuplicateKey { key } => format!("a member {key} twice"),
             WireError::Missing { field } => format!("no member {field}"),
             WireError::WrongType { field } => format!("a member {field} of the wrong type"),

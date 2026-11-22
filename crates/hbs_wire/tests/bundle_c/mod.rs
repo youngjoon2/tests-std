@@ -1,8 +1,8 @@
 //! Contract 33b pins. Each test identifies the behavior that it protects.
 
 use crate::support::raw;
+use hbs_wire::Known;
 use hbs_wire::device::*;
-use hbs_wire::{Known, WireError};
 
 /// Catches wrong direction, a request replacing a notification, or priority inversion.
 #[test]
@@ -102,31 +102,36 @@ fn tunnel_addresses_never_name_a_device_or_a_port() {
     }
 }
 
-fn pending<T: Body>(body: T, text: &str) {
-    assert_eq!(body.encode().map(|_| ()), Err(WireError::NotInThisStage));
-    assert_eq!(
-        T::decode(&raw(text)).map(|_| ()),
-        Err(WireError::NotInThisStage)
-    );
+fn check<T: Body + PartialEq + std::fmt::Debug>(body: T, text: &str) {
+    let written = match body.encode() {
+        Ok(value) => value,
+        Err(error) => panic!("encode: {error:?}"),
+    };
+    assert_eq!(written.get(), text);
+    let read = match T::decode(&raw(text)) {
+        Ok(value) => value,
+        Err(error) => panic!("decode: {error:?}"),
+    };
+    assert_eq!(read.value, body);
+    assert!(read.unknown_fields.is_empty());
 }
-
-/// Catches any new body claiming to have encoded/decoded before the implementation row.
+/// Catches a new body changing its declared fields, order, or decoded value.
 #[test]
-fn new_device_bodies_are_explicit_codec_boundaries() {
-    pending(Cancel { call: "c1".into() }, r#"{"call":"c1"}"#);
-    pending(
+fn new_device_bodies_are_match_independent_hand_bytes() {
+    check(Cancel { call: "c1".into() }, r#"{"call":"c1"}"#);
+    check(
         Kick {
             device: "d1".into(),
         },
         r#"{"device":"d1"}"#,
     );
-    pending(
+    check(
         Health {
             device: "d1".into(),
         },
         r#"{"device":"d1"}"#,
     );
-    pending(
+    check(
         HealthDone {
             status: Known::Unrecognized("future".into()),
             detail: None,
@@ -134,14 +139,14 @@ fn new_device_bodies_are_explicit_codec_boundaries() {
         r#"{"status":"future"}"#,
     );
     let tunnel = TunnelAddress::parse("tunnel:test").unwrap();
-    pending(
+    check(
         TunnelWrite {
             tunnel: tunnel.clone(),
             bytes: vec![0, 255],
         },
         r#"{"tunnel":"tunnel:test","bytes":"00ff"}"#,
     );
-    pending(
+    check(
         TunnelRead {
             tunnel,
             bytes: vec![10],
@@ -152,7 +157,7 @@ fn new_device_bodies_are_explicit_codec_boundaries() {
 
 /// Catches swallowing a new optional field while pretending old-byte support is enough.
 #[test]
-fn each_optional_member_selects_the_new_codec_boundary() {
+fn each_optional_member_keeps_its_declared_value() {
     let initialized = Initialized {
         protocol: 1,
         adapter: PeerInfo {
@@ -164,10 +169,18 @@ fn each_optional_member_selects_the_new_codec_boundary() {
         latency_bound_ms: None,
     };
     for (eof, latency, text) in [
-        (Some(1000), None, r#"{"eof_deadline_ms":1000}"#),
-        (None, Some(10), r#"{"latency_bound_ms":10}"#),
+        (
+            Some(1000),
+            None,
+            r#"{"protocol":1,"adapter":{"name":"example","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000","eof_deadline_ms":1000}"#,
+        ),
+        (
+            None,
+            Some(10),
+            r#"{"protocol":1,"adapter":{"name":"example","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000","latency_bound_ms":10}"#,
+        ),
     ] {
-        pending(
+        check(
             Initialized {
                 eof_deadline_ms: eof,
                 latency_bound_ms: latency,
@@ -176,7 +189,7 @@ fn each_optional_member_selects_the_new_codec_boundary() {
             text,
         );
     }
-    pending(
+    check(
         DeviceOpened {
             device: "d1".into(),
             identity: None,
@@ -189,9 +202,9 @@ fn each_optional_member_selects_the_new_codec_boundary() {
                 carrier: true,
             }),
         },
-        r#"{"control_lines":{"cts":true,"dsr":false,"ring":false,"carrier":true}}"#,
+        r#"{"device":"d1","identity":null,"endpoints":[],"sent":[],"control_lines":{"cts":true,"dsr":false,"ring":false,"carrier":true}}"#,
     );
-    pending(
+    check(
         SafeDone {
             channels: vec![SafeChannel {
                 endpoint: "out".into(),
@@ -203,6 +216,6 @@ fn each_optional_member_selects_the_new_codec_boundary() {
                 }),
             }],
         },
-        r#"{"channels":[{"reason":{"kind":"io","detail":"example"}}]}"#,
+        r#"{"channels":[{"endpoint":"out","channel":"1","commanded":false,"reason":{"kind":"io","detail":"example"}}]}"#,
     );
 }

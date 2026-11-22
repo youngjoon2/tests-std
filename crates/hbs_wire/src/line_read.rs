@@ -26,6 +26,8 @@ use crate::line_write::{ENGINE, MET, NOT_READ};
 use crate::time::{read_interval, read_span};
 use crate::value::{self, Grammar, KindFault, Scalar};
 
+mod stage_three;
+
 /// The spelling of the outcome of a refused action or read.
 const REFUSED: &str = "refused";
 
@@ -56,7 +58,7 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
         "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
-        | "node_error" => return Err(WireError::NotInThisStage),
+        | "node_error" => stage_three::body(&r, &kind, f)?,
         _ => return Err(WireError::WrongType { field: "k" }),
     };
     let source = fields.parsed("source", Source::parse)?;
@@ -76,13 +78,6 @@ fn opt<'n, 'a>(
         Some(node) if node.is_empty() => Err(WireError::WrongType { field: key }),
         other => Ok(other),
     }
-}
-
-fn stage_three_members(fields: &mut Fields<'_, '_>, keys: &[&str]) -> Result<(), WireError> {
-    if keys.iter().any(|key| fields.opt(key).is_some()) {
-        return Err(WireError::NotInThisStage);
-    }
-    Ok(())
 }
 
 fn name(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<Name, WireError> {
@@ -139,7 +134,7 @@ fn opt_step(fields: &mut Fields<'_, '_>) -> Result<Option<StepRef>, WireError> {
     }
 }
 
-fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
+pub(crate) fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
     let input = digest(fields, "in")?;
     let line = fields.u32("line")?;
     let path = fields
@@ -155,9 +150,6 @@ fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
 
 fn detail_members(fields: &mut Fields<'_, '_>) -> Result<Detail, WireError> {
     let kind = fields.string("kind")?;
-    if hbs_record::StageThreeDetail::parse(&kind).is_some() {
-        return Err(WireError::NotInThisStage);
-    }
     let text = opt(fields, "text")?
         .map(|node| node.string("text"))
         .transpose()?;
@@ -245,7 +237,6 @@ pub(crate) fn unit_decl(fields: &mut Fields<'_, '_>) -> Result<PackUnit, WireErr
 }
 
 fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
-    stage_three_members(fields, &["arming", "bench"])?;
     let record = fields.u32("record")?;
     let protocol = fields.u32("protocol")?;
     let tool = fields.object("tool", |fields| {
@@ -282,7 +273,6 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         })
     })?;
     let roles = fields.objects("roles", |fields| {
-        stage_three_members(fields, &["verification"])?;
         let role = name(fields, "role")?;
         let type_id = fields.parsed("type", TypeId::parse)?;
         let source = fields.parsed("source", Source::parse)?;
@@ -293,7 +283,7 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
             Some(driver.string("driver")?)
         };
         Ok(RoleRef {
-            verification: Vec::new(),
+            verification: stage_three::verification(fields)?,
 
             role,
             type_id,
@@ -302,12 +292,6 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         })
     })?;
     let flags = fields.strings("flags")?;
-    if flags
-        .iter()
-        .any(|flag| hbs_record::RunFlag::parse(flag).is_some())
-    {
-        return Err(WireError::NotInThisStage);
-    }
     let packs = match opt(fields, "packs")? {
         Some(node) => fields.each(node, "packs", &mut pack_item)?,
         None => Vec::new(),
@@ -343,8 +327,8 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         None => Vec::new(),
     };
     Ok(Header {
-        arming: None,
-        bench: None,
+        arming: stage_three::optional(fields, "arming", stage_three::arming)?.map(Box::new),
+        bench: stage_three::optional(fields, "bench", stage_three::bench)?.map(Box::new),
 
         record,
         protocol,
@@ -387,9 +371,6 @@ fn pack_item(fields: &mut Fields<'_, '_>) -> Result<PackItem, WireError> {
 
 fn fault(fields: &mut Fields<'_, '_>) -> Result<FaultEvent, WireError> {
     let kind = fields.parsed("kind", FaultKind::parse)?;
-    if kind == FaultKind::JournalWriteFailed {
-        return Err(WireError::NotInThisStage);
-    }
     let detail = detail(fields)?;
     let at = fields.opt("at").map(|node| node.u64("at")).transpose()?;
     let clock = clock(fields, at.is_some())?;
@@ -489,7 +470,6 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
     let clock = clock(fields, t.is_some())?;
     let outcome = fields.parsed("outcome", LineOutcome::parse)?;
     let channels = fields.objects("channels", |fields| {
-        stage_three_members(fields, &["reason"])?;
         let channel = fields.string("channel")?;
         let commanded = fields.req("commanded")?;
         let commanded = if commanded.is_null() {
@@ -498,7 +478,7 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
             Some(commanded.bool("commanded")?)
         };
         Ok(SafeChannelLine {
-            reason: None,
+            reason: stage_three::reason(fields)?,
             channel,
             commanded,
         })
@@ -514,9 +494,8 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
 }
 
 fn end_state(fields: &mut Fields<'_, '_>) -> Result<EndStateEvent, WireError> {
-    stage_three_members(fields, &["reason"])?;
     Ok(EndStateEvent {
-        reason: None,
+        reason: stage_three::reason(fields)?,
 
         role: name(fields, "role")?,
         channel: fields.string("channel")?,
@@ -613,9 +592,6 @@ struct Reader<'u> {
 impl Reader<'_> {
     fn refused(&self, fields: &mut Fields<'_, '_>) -> Result<Refused, WireError> {
         let stage = fields.parsed("stage", RefusalStage::parse)?;
-        if stage == RefusalStage::StaticCheck {
-            return Err(WireError::NotInThisStage);
-        }
         let diagnostics = fields.objects("diagnostics", |fields| self.diagnostic(fields))?;
         let preflight = match opt(fields, "refusals")? {
             Some(node) => fields.each(node, "refusals", &mut |fields| {
@@ -1147,7 +1123,6 @@ impl Reader<'_> {
     }
 
     fn stream(&self, fields: &mut Fields<'_, '_>) -> Result<StreamEvent, WireError> {
-        stage_three_members(fields, &["unknown_fields"])?;
         let stream = stream_ref(fields)?;
         let seq = fields.u64("seq")?;
         let at = Nanos(fields.u64("at")?);
@@ -1185,7 +1160,15 @@ impl Reader<'_> {
             (None, None) => None,
         };
         Ok(StreamEvent {
-            unknown_fields: Vec::new(),
+            unknown_fields: match opt(fields, "unknown_fields")? {
+                Some(node) => fields.each(node, "unknown_fields", &mut |fields| {
+                    Ok(hbs_record::UnknownMember {
+                        path: fields.string("path")?,
+                        raw: fields.string("raw")?,
+                    })
+                })?,
+                None => Vec::new(),
+            },
 
             stream,
             seq,

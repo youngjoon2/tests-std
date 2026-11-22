@@ -1,0 +1,466 @@
+//! Independent control protocol bodies; only JSON mechanics are shared with device bodies.
+
+use super::*;
+use crate::control as c;
+
+bodies!(
+    c::Initialize,
+    c::Initialized,
+    c::Start,
+    c::Stop,
+    c::StopRequested,
+    c::Heartbeat,
+    c::Progress,
+    c::Credit,
+    c::Finished,
+    c::Shutdown,
+    c::ShutdownAccepted,
+    c::ErrorObject
+);
+
+fn bad(detail: &str) -> WireError {
+    WireError::Unencodable {
+        detail: detail.to_owned(),
+    }
+}
+fn is_digest(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+fn read_digest(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<String, WireError> {
+    let text = fields.string(key)?;
+    if !is_digest(&text) {
+        return Err(WireError::WrongType { field: key });
+    }
+    Ok(text)
+}
+fn write_digest(out: &mut Object<'_>, key: &str, text: &str) -> Result<(), WireError> {
+    if !is_digest(text) {
+        return Err(bad(&format!("{key}: expected 64 lowercase hex digits")));
+    }
+    out.string(key, text);
+    Ok(())
+}
+fn target(out: &mut Object<'_>, value: &Known<c::Target>) -> Result<(), WireError> {
+    out.string(
+        "target",
+        spelling("target", value, c::Target::as_str, c::Target::parse)?,
+    );
+    Ok(())
+}
+
+impl Shape for c::Initialize {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.number("protocol", self.protocol);
+        out.object("client", |out| self.client.write(out))
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            protocol: fields.u32("protocol")?,
+            client: fields.object("client", PeerInfo::read)?,
+        })
+    }
+}
+impl Shape for c::Initialized {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.number("protocol", self.protocol);
+        out.object("engine", |out| self.engine.write(out))?;
+        out.array("targets", |items| {
+            for value in &self.targets {
+                items.string(spelling(
+                    "targets",
+                    value,
+                    c::Target::as_str,
+                    c::Target::parse,
+                )?);
+            }
+            Ok(())
+        })
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            protocol: fields.u32("protocol")?,
+            engine: fields.object("engine", PeerInfo::read)?,
+            targets: fields
+                .req("targets")?
+                .items("targets")?
+                .iter()
+                .map(|node| known_of(node, "targets", c::Target::parse))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+impl Shape for c::InputFile {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("path", &self.path);
+        write_digest(out, "sha256", &self.sha256)
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            path: fields.string("path")?,
+            sha256: read_digest(fields, "sha256")?,
+        })
+    }
+}
+impl Shape for c::Selection {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.strings("tests", &self.tests);
+        out.strings("tags", &self.tags);
+        Ok(())
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            tests: fields.strings("tests")?,
+            tags: fields.strings("tags")?,
+        })
+    }
+}
+impl Shape for c::Start {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        for (key, files) in [
+            ("tests", &self.tests),
+            ("profile_chain", &self.profile_chain),
+        ] {
+            if files.is_empty() {
+                return Err(bad(&format!("{key}: empty input list")));
+            }
+            out.array(key, |items| {
+                files
+                    .iter()
+                    .try_for_each(|file| items.object(|out| file.write(out)))
+            })?;
+        }
+        write_digest(out, "input_sha256", &self.input_sha256)?;
+        target(out, &self.target)?;
+        out.object("selection", |out| self.selection.write(out))?;
+        out.string("output_parent", &self.output_parent);
+        Ok(())
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let tests = fields.objects("tests", c::InputFile::read)?;
+        if tests.is_empty() {
+            return Err(WireError::WrongType { field: "tests" });
+        }
+        let profile_chain = fields.objects("profile_chain", c::InputFile::read)?;
+        if profile_chain.is_empty() {
+            return Err(WireError::WrongType {
+                field: "profile_chain",
+            });
+        }
+        Ok(Self {
+            tests,
+            profile_chain,
+            input_sha256: read_digest(fields, "input_sha256")?,
+            target: known(fields, "target", c::Target::parse)?,
+            selection: fields.object("selection", c::Selection::read)?,
+            output_parent: fields.string("output_parent")?,
+        })
+    }
+}
+
+fn write_refusal(out: &mut Object<'_>, reason: &c::RefusalData) -> Result<(), WireError> {
+    let kind = reason.kind();
+    out.string(
+        "kind",
+        spelling("kind", &kind, c::RefusalKind::as_str, c::RefusalKind::parse)?,
+    );
+    if let c::RefusalData::Unrecognized { data, .. } = reason {
+        json::read(data.get())?;
+        out.raw("data", data.get());
+        return Ok(());
+    }
+    out.object("data", |out| {
+        match reason {
+            c::RefusalData::DigestMismatch {
+                path,
+                expected,
+                actual,
+            } => {
+                if let Some(path) = path {
+                    out.string("path", path);
+                }
+                write_digest(out, "expected", expected)?;
+                write_digest(out, "actual", actual)?;
+            }
+            c::RefusalData::Usage { detail } => out.string("detail", detail),
+            c::RefusalData::Load { path, detail } => {
+                if let Some(path) = path {
+                    out.string("path", path);
+                }
+                out.string("detail", detail);
+            }
+            c::RefusalData::Busy { run } => out.string("run", run),
+            c::RefusalData::Unrecognized { .. } => {
+                return Err(bad("unrecognized refusal requires its raw object"));
+            }
+        }
+        Ok(())
+    })
+}
+fn read_refusal(fields: &mut Fields<'_, '_>) -> Result<c::RefusalData, WireError> {
+    let kind = fields.string("kind")?;
+    if c::RefusalKind::parse(&kind).is_none() {
+        let data = fields.req("data")?;
+        data.entries("data")?;
+        return Ok(c::RefusalData::Unrecognized {
+            kind,
+            data: data.raw_json(),
+        });
+    }
+    fields.object("data", |fields| {
+        Ok(match kind.as_str() {
+            "digest_mismatch" => c::RefusalData::DigestMismatch {
+                path: fields.opt_string("path")?,
+                expected: read_digest(fields, "expected")?,
+                actual: read_digest(fields, "actual")?,
+            },
+            "usage" => c::RefusalData::Usage {
+                detail: fields.string("detail")?,
+            },
+            "load" => c::RefusalData::Load {
+                path: fields.opt_string("path")?,
+                detail: fields.string("detail")?,
+            },
+            "busy" => c::RefusalData::Busy {
+                run: fields.string("run")?,
+            },
+            _ => return Err(WireError::WrongType { field: "kind" }),
+        })
+    })
+}
+impl Body for c::StartReply {
+    fn encode(&self) -> Result<Box<RawValue>, WireError> {
+        if let Self::Unrecognized { status, body } = self {
+            if c::StartKind::parse(status).is_some() {
+                return Err(bad("status: known spelling held as unrecognized"));
+            }
+            let node = json::read(body.get())?;
+            let mut fields = Fields::root(&node)?;
+            if fields.string("status")? != *status {
+                return Err(bad("status does not match raw start reply"));
+            }
+            return json::raw_value(body.get().to_owned());
+        }
+        json::raw_value(json::object(|out| {
+            match self {
+                Self::Started(started) => {
+                    out.string("status", "started");
+                    target(out, &started.target)?;
+                    out.string("run", &started.run);
+                    out.string("directory", &started.directory);
+                    out.string("started_utc", &started.started_utc);
+                }
+                Self::NotStarted(refusal) => {
+                    out.string("status", "not_started");
+                    target(out, &refusal.target)?;
+                    write_refusal(out, &refusal.reason)?;
+                    out.string("message", &refusal.message);
+                }
+                Self::Unrecognized { .. } => {
+                    return Err(bad("unrecognized start status requires its raw object"));
+                }
+            }
+            Ok(())
+        })?)
+    }
+    fn decode(raw: &RawValue) -> Result<Received<Self>, WireError> {
+        let node = json::read(raw.get())?;
+        let mut fields = Fields::root(&node)?;
+        let status = fields.string("status")?;
+        let value = match status.as_str() {
+            "started" => Self::Started(c::Started {
+                target: known(&mut fields, "target", c::Target::parse)?,
+                run: fields.string("run")?,
+                directory: fields.string("directory")?,
+                started_utc: fields.string("started_utc")?,
+            }),
+            "not_started" => Self::NotStarted(c::NotStarted {
+                target: known(&mut fields, "target", c::Target::parse)?,
+                reason: read_refusal(&mut fields)?,
+                message: fields.string("message")?,
+            }),
+            _ => {
+                return Ok(Received {
+                    value: Self::Unrecognized {
+                        status,
+                        body: node.raw_json(),
+                    },
+                    unknown_fields: Vec::new(),
+                });
+            }
+        };
+        Ok(Received {
+            value,
+            unknown_fields: fields.finish(),
+        })
+    }
+}
+
+macro_rules! run_body {
+    ($body:ty) => {
+        impl Shape for $body {
+            fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+                out.string("run", &self.run);
+                Ok(())
+            }
+            fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+                Ok(Self {
+                    run: fields.string("run")?,
+                })
+            }
+        }
+    };
+}
+run_body!(c::Stop);
+run_body!(c::Credit);
+
+impl Shape for c::StopRequested {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string("status", "requested");
+        Ok(())
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        if fields.string("status")? != "requested" {
+            return Err(WireError::WrongType { field: "status" });
+        }
+        Ok(Self {})
+    }
+}
+macro_rules! empty_body {
+    ($body:ty) => {
+        impl Shape for $body {
+            fn write(&self, _out: &mut Object<'_>) -> Result<(), WireError> {
+                Ok(())
+            }
+            fn read(_fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+                Ok(Self {})
+            }
+        }
+    };
+}
+empty_body!(c::Heartbeat);
+empty_body!(c::Shutdown);
+empty_body!(c::ShutdownAccepted);
+
+impl Shape for c::Frame {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string(
+            "kind",
+            spelling(
+                "kind",
+                &self.kind,
+                c::FrameKind::as_str,
+                c::FrameKind::parse,
+            )?,
+        );
+        out.string("title", &self.title);
+        out.object("step", |out| {
+            crate::line_write::step_members(out, &self.step)
+        })?;
+        out.array("iteration", |items| {
+            for iteration in &self.iteration {
+                if *iteration == 0 {
+                    return Err(bad("iteration: zero is not a repetition number"));
+                }
+                items.number(iteration);
+            }
+            Ok(())
+        })
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            kind: known(fields, "kind", c::FrameKind::parse)?,
+            title: fields.string("title")?,
+            step: fields.object("step", crate::line_read::step_members)?,
+            iteration: fields
+                .req("iteration")?
+                .items("iteration")?
+                .iter()
+                .map(|node| {
+                    let value = node.u32("iteration")?;
+                    if value == 0 {
+                        return Err(WireError::WrongType { field: "iteration" });
+                    }
+                    Ok(value)
+                })
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+impl Shape for c::Progress {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        target(out, &self.target)?;
+        out.string("run", &self.run);
+        out.array("frames", |items| {
+            self.frames
+                .iter()
+                .try_for_each(|frame| items.object(|out| frame.write(out)))
+        })
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            target: known(fields, "target", c::Target::parse)?,
+            run: fields.string("run")?,
+            frames: fields.objects("frames", c::Frame::read)?,
+        })
+    }
+}
+impl Shape for c::Finished {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        target(out, &self.target)?;
+        out.string("run", &self.run);
+        out.number("exit_code", self.exit_code);
+        out.bool("complete", self.complete);
+        out.string("directory", &self.directory);
+        Ok(())
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            target: known(fields, "target", c::Target::parse)?,
+            run: fields.string("run")?,
+            exit_code: u8::try_from(fields.u64("exit_code")?)
+                .map_err(|_| WireError::WrongType { field: "exit_code" })?,
+            complete: fields.bool("complete")?,
+            directory: fields.string("directory")?,
+        })
+    }
+}
+impl Shape for c::ErrorData {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.string(
+            "kind",
+            spelling(
+                "kind",
+                &self.kind,
+                c::ErrorKind::as_str,
+                c::ErrorKind::parse,
+            )?,
+        );
+        if let Some(detail) = &self.detail {
+            out.string("detail", detail);
+        }
+        Ok(())
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            kind: known(fields, "kind", c::ErrorKind::parse)?,
+            detail: fields.opt_string("detail")?,
+        })
+    }
+}
+impl Shape for c::ErrorObject {
+    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        out.number("code", self.code);
+        out.string("message", &self.message);
+        out.object("data", |out| self.data.write(out))
+    }
+    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        Ok(Self {
+            code: fields.req("code")?.i64("code")?,
+            message: fields.string("message")?,
+            data: fields.object("data", c::ErrorData::read)?,
+        })
+    }
+}

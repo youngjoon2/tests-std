@@ -1,5 +1,6 @@
 //! Contract 33e hand references. These tests use generic JSON, never the product codec.
 
+mod codecs;
 mod data;
 mod shapes;
 

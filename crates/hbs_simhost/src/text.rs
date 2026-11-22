@@ -118,7 +118,6 @@ pub fn value_fault(fault: &ValueFault) -> String {
 pub fn wire_error(error: &WireError) -> String {
     match error {
         WireError::NotObject => "not one JSON object".to_owned(),
-        WireError::NotInThisStage => "codec is not implemented in this stage".to_owned(),
         WireError::DuplicateKey { key } => format!("the key {key} is given twice"),
         WireError::Missing { field } => format!("member {field} is missing"),
         WireError::WrongType { field } => format!("member {field} has the wrong type"),

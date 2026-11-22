@@ -5,7 +5,7 @@ mod masks;
 use crate::support::raw;
 use hbs_wire::control::*;
 use hbs_wire::device::{Body, MessageClass, MessageKind, PeerInfo};
-use hbs_wire::{Known, RawJson, WireError};
+use hbs_wire::{Known, RawJson};
 
 /// Catches an unsupported target or control operation entering the stage-3 surface.
 #[test]
@@ -128,19 +128,24 @@ fn response_and_frame_tables_preserve_their_distinctions() {
     );
 }
 
-fn pending<T: Body>(body: T, text: &str) {
-    assert_eq!(body.encode().map(|_| ()), Err(WireError::NotInThisStage));
-    assert_eq!(
-        T::decode(&raw(text)).map(|_| ()),
-        Err(WireError::NotInThisStage)
-    );
+fn check<T: Body + PartialEq + std::fmt::Debug>(body: T, text: &str) {
+    let written = match body.encode() {
+        Ok(value) => value,
+        Err(error) => panic!("encode: {error:?}"),
+    };
+    assert_eq!(written.get(), text);
+    let read = match T::decode(&raw(text)) {
+        Ok(value) => value,
+        Err(error) => panic!("decode: {error:?}"),
+    };
+    assert_eq!(read.value, body);
+    assert!(read.unknown_fields.is_empty());
 }
-
-/// Catches accidental success from a new body stub; no process or timer is involved.
+/// Catches incorrect control fields, byte order, and typed values; no process or timer is involved.
 #[test]
-fn all_control_bodies_expose_the_pending_codec_boundary() {
+fn all_control_bodies_match_independent_hand_bytes() {
     let simulated = || Known::Known(Target::Simulated);
-    pending(
+    check(
         Initialize {
             protocol: 1,
             client: PeerInfo {
@@ -150,7 +155,7 @@ fn all_control_bodies_expose_the_pending_codec_boundary() {
         },
         r#"{"protocol":1,"client":{"name":"example","version":"1"}}"#,
     );
-    pending(
+    check(
         Initialized {
             protocol: 1,
             engine: PeerInfo {
@@ -161,7 +166,7 @@ fn all_control_bodies_expose_the_pending_codec_boundary() {
         },
         r#"{"protocol":1,"engine":{"name":"hbs","version":"1"},"targets":["simulated"]}"#,
     );
-    pending(
+    check(
         Start {
             tests: vec![InputFile {
                 path: "tests/example.hbt".into(),
@@ -179,9 +184,9 @@ fn all_control_bodies_expose_the_pending_codec_boundary() {
             },
             output_parent: "runs".into(),
         },
-        r#"{"tests":[],"profile_chain":[],"input_sha256":"example","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs"}"#,
+        r#"{"tests":[{"path":"tests/example.hbt","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}],"profile_chain":[{"path":"dut/example.toml","sha256":"1111111111111111111111111111111111111111111111111111111111111111"}],"input_sha256":"2222222222222222222222222222222222222222222222222222222222222222","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs"}"#,
     );
-    pending(
+    check(
         StartReply::Started(Started {
             target: simulated(),
             run: "r1".into(),
@@ -190,7 +195,7 @@ fn all_control_bodies_expose_the_pending_codec_boundary() {
         }),
         r#"{"status":"started","target":"simulated","run":"r1","directory":"runs/r1","started_utc":"2026-01-01T00:00:00Z"}"#,
     );
-    pending(
+    check(
         StartReply::NotStarted(NotStarted {
             target: simulated(),
             reason: RefusalData::Busy { run: "r1".into() },
@@ -198,10 +203,10 @@ fn all_control_bodies_expose_the_pending_codec_boundary() {
         }),
         r#"{"status":"not_started","target":"simulated","kind":"busy","data":{"run":"r1"},"message":"실행 중"}"#,
     );
-    pending(Stop { run: "r1".into() }, r#"{"run":"r1"}"#);
-    pending(StopRequested {}, r#"{"status":"requested"}"#);
-    pending(Heartbeat {}, "{}");
-    pending(
+    check(Stop { run: "r1".into() }, r#"{"run":"r1"}"#);
+    check(StopRequested {}, r#"{"status":"requested"}"#);
+    check(Heartbeat {}, "{}");
+    check(
         Progress {
             target: simulated(),
             run: "r1".into(),
@@ -209,8 +214,8 @@ fn all_control_bodies_expose_the_pending_codec_boundary() {
         },
         r#"{"target":"simulated","run":"r1","frames":[]}"#,
     );
-    pending(Credit { run: "r1".into() }, r#"{"run":"r1"}"#);
-    pending(
+    check(Credit { run: "r1".into() }, r#"{"run":"r1"}"#);
+    check(
         Finished {
             target: simulated(),
             run: "r1".into(),
@@ -220,9 +225,9 @@ fn all_control_bodies_expose_the_pending_codec_boundary() {
         },
         r#"{"target":"simulated","run":"r1","exit_code":2,"complete":true,"directory":"runs/r1"}"#,
     );
-    pending(Shutdown {}, "{}");
-    pending(ShutdownAccepted {}, "{}");
-    pending(
+    check(Shutdown {}, "{}");
+    check(ShutdownAccepted {}, "{}");
+    check(
         ErrorObject {
             code: 107,
             message: "example".into(),

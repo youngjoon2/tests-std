@@ -506,7 +506,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 계약 53의 새 줄·멤버의 바이트 | 타입과 철자는 20절(S3-C2a r1). S3-N4w가 코덱을 구현한다 |
+| 계약 53의 새 줄·멤버의 바이트 | S3-N4w가 구현했다. wire 27절 |
 | 계약 53의 흐르는 fold·파일 범위·벤치 종료 4 | 표면과 규칙은 20절. S3-N4r가 구현한다 |
 | 무장·일시 정지·안전 사다리 사건의 발생, 벤치 머리 채움 | 뜻은 계약 32a(S3-C1b e), 실행은 S3-N2와 관문 뒤 S3-ON. 기록 타입은 무장을 허가하지 않는다 |
 | JUnit, CSV 내보내기 | 7단계(EXE-6). ADR 0024 C의 `NoVerdict` 규칙은 이미 fold에 있다 |
@@ -1101,7 +1101,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 
 ### 20.4 단계 경계, 기준, 맞춤
 
-r1은 위 타입·철자와 상수를 제공한다. 새 종류/새 선택 멤버/새 flag·stage·fault·detail 철자의 encode_line/decode_line은 WireError::NotInThisStage다. 새 상태 메타데이터/종류를 받은 통째 fold와 흐르는 fold의 입구는 FoldError::NotInThisStage다. 기존 A·B 사건만 받은 fold/exit_code/코덱은 그대로다. N4w는 바이트, N4r는 접기와 저장 구현을 닫는다.
+r1은 위 타입·철자와 상수를 제공한다. S3-N4w가 새 종류·선택 멤버·flag·stage·fault·detail 철자의 encode_line/decode_line을 구현했다(wire 27절). 새 상태 메타데이터/종류를 받은 통째 fold와 흐르는 fold의 입구는 아직 FoldError::NotInThisStage이며 N4r가 접기와 저장 구현을 닫는다. 기존 A·B 사건만 받은 fold/exit_code/코덱은 그대로다. N4w는 variants.lines의 첫 세 머리에 누락된 필수 sim_model:null을 보정했다. 독립 값과 기존 머리 계약은 바뀌지 않는다.
 
 S3-C2f r2가 `fixtures/s3/runs/variants.lines`를 손으로 쓴다. 첫 줄 `hbs-lines 1 record`, UTF-8/LF/BOM 없음, 빈 줄 없음, 마지막 LF 하나. 이후 한 줄당 사건 하나, n은 0부터 위치, source는 마지막이다. 위 새 종류와 각 선택 멤버·모든 닫힌 철자에 적어도 한 사례, 신원 네 상태와 원문/중복 값, Job 성공/실패, 무장 해당 없음/연습 표시, 미지 멤버와 지령되지 않은 이유를 담는다. 같은 자리의 타입 있는 사건은 fixtures 기능 뒤에 따로 손으로 쓴다. R8 정적 거부의 재발행과 R6 해당 사례 목록은 Step 0/부록 2를 따른다. 벤치 온전한 실행 기록은 S3-ON 소유다.
 

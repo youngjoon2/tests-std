@@ -39,10 +39,8 @@ pub fn compare(json: &Value, header: &Header) {
         "clock",
         "checked",
         "dut",
+        "sim_model",
     ];
-    if header.sim_model.is_some() {
-        expected.push("sim_model");
-    }
     expected.extend(["registry", "input_digest", "inputs", "roles", "flags"]);
     if !header.packs.is_empty() {
         expected.push("packs");
@@ -77,6 +75,8 @@ pub fn compare(json: &Value, header: &Header) {
     assert_eq!(json["dut"]["in"], header.dut.input.as_str());
     if let Some(model) = &header.sim_model {
         assert_eq!(json["sim_model"]["in"], model.as_str());
+    } else {
+        assert!(json["sim_model"].is_null());
     }
     assert_eq!(json["registry"], header.registry.as_str());
     assert_eq!(json["input_digest"], header.input_digest.as_str());

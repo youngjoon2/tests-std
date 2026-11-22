@@ -1,4 +1,4 @@
-//! The codec of the bodies of bundles A and B: each body is one JSON object whose members are
+//! The codec of device and control bodies: each body is one JSON object whose members are
 //! written in the order of the protocol table (`hbs_wire.md` 3, 17.1), and read back with every
 //! member this version does not know reported by its path (`hbs_wire.md` 5).
 
@@ -51,6 +51,9 @@ macro_rules! bodies {
         )+
     };
 }
+
+mod bundle_c;
+mod control;
 
 bodies!(
     Initialize,
@@ -150,25 +153,31 @@ impl Shape for Initialize {
 
 impl Shape for Initialized {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        if self.eof_deadline_ms.is_some() || self.latency_bound_ms.is_some() {
-            return Err(WireError::NotInThisStage);
-        }
         out.number("protocol", self.protocol);
         out.object("adapter", |out| self.adapter.write(out))?;
         out.string("manifest_sha256", &self.manifest_sha256);
+        if let Some(value) = self.eof_deadline_ms {
+            out.number("eof_deadline_ms", value);
+        }
+        if let Some(value) = self.latency_bound_ms {
+            out.number("latency_bound_ms", value);
+        }
         Ok(())
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        if fields.opt("eof_deadline_ms").is_some() || fields.opt("latency_bound_ms").is_some() {
-            return Err(WireError::NotInThisStage);
-        }
         Ok(Initialized {
             protocol: fields.u32("protocol")?,
             adapter: fields.object("adapter", PeerInfo::read)?,
             manifest_sha256: fields.string("manifest_sha256")?,
-            eof_deadline_ms: None,
-            latency_bound_ms: None,
+            eof_deadline_ms: fields
+                .opt("eof_deadline_ms")
+                .map(|node| node.u64("eof_deadline_ms"))
+                .transpose()?,
+            latency_bound_ms: fields
+                .opt("latency_bound_ms")
+                .map(|node| node.u64("latency_bound_ms"))
+                .transpose()?,
         })
     }
 }
@@ -228,9 +237,6 @@ impl Shape for Endpoint {
 
 impl Shape for DeviceOpened {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        if self.control_lines.is_some() {
-            return Err(WireError::NotInThisStage);
-        }
         out.string("device", &self.device);
         match &self.identity {
             // `null` is the identity that is not there; an object is one that is.
@@ -250,13 +256,13 @@ impl Shape for DeviceOpened {
                 .try_for_each(|endpoint| items.object(|out| endpoint.write(out)))
         })?;
         out.strings("sent", &self.sent);
+        if let Some(lines) = &self.control_lines {
+            out.object("control_lines", |out| lines.write(out))?;
+        }
         Ok(())
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        if fields.opt("control_lines").is_some() {
-            return Err(WireError::NotInThisStage);
-        }
         let device = fields.string("device")?;
         let identity = fields.req("identity")?;
         let identity = match identity.kind {
@@ -269,7 +275,11 @@ impl Shape for DeviceOpened {
             identity,
             endpoints: fields.objects("endpoints", Endpoint::read)?,
             sent: fields.strings("sent")?,
-            control_lines: None,
+            control_lines: if fields.opt("control_lines").is_some() {
+                Some(fields.object("control_lines", crate::device::ControlLines::read)?)
+            } else {
+                None
+            },
         })
     }
 }
@@ -502,24 +512,35 @@ impl Shape for Safe {
 
 impl Shape for SafeChannel {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        if self.reason.is_some() {
-            return Err(WireError::NotInThisStage);
+        if self.commanded && self.reason.is_some() {
+            return Err(WireError::Unencodable {
+                detail: "reason: only on an uncommanded safe channel".into(),
+            });
         }
         out.string("endpoint", &self.endpoint);
         out.string("channel", &self.channel);
         out.bool("commanded", self.commanded);
+        if let Some(reason) = &self.reason {
+            out.object("reason", |out| reason.write(out))?;
+        }
         Ok(())
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        if fields.opt("reason").is_some() {
-            return Err(WireError::NotInThisStage);
-        }
+        let commanded = fields.bool("commanded")?;
+        let reason = if fields.opt("reason").is_some() {
+            if commanded {
+                return Err(WireError::WrongType { field: "reason" });
+            }
+            Some(fields.object("reason", crate::device::SafeReason::read)?)
+        } else {
+            None
+        };
         Ok(SafeChannel {
             endpoint: fields.string("endpoint")?,
             channel: fields.string("channel")?,
-            commanded: fields.bool("commanded")?,
-            reason: None,
+            commanded,
+            reason,
         })
     }
 }

@@ -1,8 +1,6 @@
-//! Contract 33b. Spellings and shapes are live; codecs belong to S3-N4w.
+//! Contract 33b device shapes; their codecs share the body reader and writer.
 
-use super::Body;
-use crate::{Known, Received, WireError};
-use serde_json::value::RawValue;
+use crate::Known;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cancel {
@@ -133,19 +131,3 @@ pub struct TunnelRead {
     pub tunnel: TunnelAddress,
     pub bytes: Vec<u8>,
 }
-
-macro_rules! pending_bodies {
-    ($($body:ty),+ $(,)?) => {$ (
-        impl Body for $body {
-            fn encode(&self) -> Result<Box<RawValue>, WireError> {
-                Err(WireError::NotInThisStage)
-            }
-
-            fn decode(_raw: &RawValue) -> Result<Received<Self>, WireError> {
-                Err(WireError::NotInThisStage)
-            }
-        }
-    )+};
-}
-
-pending_bodies!(Cancel, Kick, Health, HealthDone, TunnelWrite, TunnelRead);

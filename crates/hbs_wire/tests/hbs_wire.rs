@@ -23,6 +23,7 @@ mod arming_checks;
 mod bodies;
 mod bundle_b;
 mod bundle_c;
+mod codec_c;
 mod control;
 mod generated;
 mod line_values;

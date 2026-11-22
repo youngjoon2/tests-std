@@ -327,7 +327,6 @@ pub mod record {
 | `driver.discover`, 벤치 세션의 제어, 제어 메시지 "안전 상태로" | 4단계에 묶음 C의 자라는 규칙으로 더한다(ADR 0032 I). 시뮬레이션 제어는 25절(33c) |
 | 디버그 메시지 | 5단계에 묶음 C의 자라는 규칙으로 더한다 |
 | `command.run`, `host.*` | 묶음 D |
-| 묶음 C의 새 몸의 코덱 | 타입과 철자는 24·25절(33b·33c), 본문은 S3-N4w |
 | 메서드 이름 `fixture.no_such_method` | 어느 묶음에도 오지 않는다: 기준 파일이 "어느 묶음에도 없는 메서드"에 쓰는 예약한 이름이다(21.1절) |
 | `settings`, `target`, `identity`의 내용, `unit`·`sent`·`mode: safe_only`를 만드는 쪽 | 계약 23, 31, 32. 묶음 B의 동결은 그 셋의 JSON 타입만 덮는다(14.1절의 (d)). `ratings`의 내용은 17.3절, 시뮬레이션의 `groups`와 `ratings`는 계약 24(`hbs_sim.md`) |
 | 지식 스냅샷의 모양, 적합성 벡터 | 그 묶음의 계약, 적합성은 계약 34c |
@@ -903,7 +902,7 @@ S2-N12의 별도 검토(`39e943d`)가 낸 결함 F1~F7과 계약의 문제 C1~C4
 
 ## 24. 장비 쪽 묶음 C (계약 33b, S3-C2a a2)
 
-근거: ADR 0032 I·N, N 계획 4절 계약 33과 OD-24·52·67·69, 부록 2 1.1절, S3-C 판정 26절. 묶음 A·B에 메서드와 선택 멤버를 더한다. `PROTOCOL = 1`과 기준 판 줄, 기존 멤버의 바이트는 그대로다. 철자 표와 주소 읽기는 동작한다. 이 절의 새 `Body` 본문은 S3-N4w 전까지 `WireError::NotInThisStage`다.
+근거: ADR 0032 I·N, N 계획 4절 계약 33과 OD-24·52·67·69, 부록 2 1.1절, S3-C 판정 26절. 묶음 A·B에 메서드와 선택 멤버를 더한다. `PROTOCOL = 1`과 기준 판 줄, 기존 멤버의 바이트는 그대로다. S3-N4w가 이 절의 모든 `Body`와 선택 멤버의 코덱을 구현했다(27절).
 
 ### 24.1 메서드와 몸
 
@@ -947,16 +946,16 @@ S2-N12의 별도 검토(`39e943d`)가 낸 결함 F1~F7과 계약의 문제 C1~C4
 
 ### 24.3 계약 경계와 시험
 
-- 새 선택 멤버를 **하나라도 가진** 몸의 쓰기·읽기는 a2에서 단계 표지다. 멤버가 없는 기존 몸은 `None`으로 읽고 기존 바이트로 쓴다. 새 몸 `Cancel`, `Kick`, `Health`, `HealthDone`, `TunnelWrite`, `TunnelRead`의 모든 encode/decode도 단계 표지다. S3-N4w가 없앤다.
-- `tests/bundle_c/`는 다섯 메서드의 칸·방향·종류, 두 닫힌 표, 터널 주소 경계, 모든 새 몸과 선택 멤버의 단계 경계를 고정한다. 1·2단계 대화록·변형 줄·생성 왕복 시험을 계속 돌린다. `tests/pin/`, `tests/bundle_b/`의 동결 집합은 각각 A 0..8, B 8..13으로 한정했다. 새 멤버를 옛 부재 목록에서 뺐고 기존 철자와 바이트 기대는 바꾸지 않았다.
-- W-3 맞춤: `hbs_simhost/src/session.rs`와 `tests/session/`, `tests/twins/`의 새 선택 자리는 `None`; 메서드 match는 새 요청에 기존 `unsupported`다. session 시험은 세 가지 params 모양마다 C 메서드를 요청으로 보내 같은 거부를 본다. `hbs_cli/src/link.rs` 시험의 빠짐없는 match도 C의 부재를 적었다. `hbs_cli/src/text.rs`, `why.rs`, `hbs_simhost/src/text.rs`는 단계 오류를 구분한다. 새 CLI 글은 `이 단계에 메시지 코덱이 없다`이며 52의 글 표에 넘긴다.
+- S3-N4w는 새 선택 멤버와 `Cancel`, `Kick`, `Health`, `HealthDone`, `TunnelWrite`, `TunnelRead`를 쓰고 읽는다. 멤버가 없는 기존 몸은 `None`으로 읽고 기존 바이트로 쓴다.
+- `tests/bundle_c/`는 다섯 메서드의 칸·방향·종류, 두 닫힌 표, 터널 주소 경계, 모든 새 몸과 선택 멤버를 손 바이트와 대조한다. 1·2단계 대화록·변형 줄·생성 왕복 시험을 계속 돌린다. `tests/pin/`, `tests/bundle_b/`의 동결 집합은 각각 A 0..8, B 8..13으로 한정했다. 새 멤버를 옛 부재 목록에서 뺐고 기존 철자와 바이트 기대는 바꾸지 않았다.
+- a2의 W-3 맞춤은 시뮬레이터와 CLI의 C 호출 부재를 명시했다. S3-N4w는 `WireError`의 단계 오류를 없애면서 `hbs_cli/src/text.rs`, `why.rs`, `hbs_simhost/src/text.rs`의 해당 갈래와 그 글 시험을 함께 지웠다. 프로세스의 C 요청 처리는 S3-F1·S3-N4l 이후의 몫이다.
 - 시뮬레이터의 kick·health 본문은 S3-F1의 30.3절에서 쌍둥이의 watchdog 선언에 대어 만든다. kick마다 stderr를 쌓지 않는다. 건강 판단과 주기는 32a·32b가 정하며 이 행이 먼저 구현하지 않는다.
 - 추가 접점 맞춤: 메서드 표만 넓히면 `hbs_cli/src/intake.rs`의 일반 방향·칸 조건이 터널도 Normal로 받아 기존 분류 시험이 실패한다. S3-X 범위와 판정 24절의 5로 이 연결이 `DeviceEvent`만 받는 경계를 명시했다(`hbs_cli.md` 21.3절). 터널을 아직 지원하지 않는 연결은 이전과 같이 Lossy이고, 시험의 기존 기대와 기준 바이트는 그대로다. 적합성 분류는 32b가 따로 만든다.
 - 프로세스를 지나지 못할 수 있는 멤버: COM 제어선 보고(실장비 미검증), 선언한 템플릿이 없을 때 kick·health. 묶음 C 동결 때 이름 붙은 한계로 기록한다. `driver.discover`, 디버그, 벤치 제어는 이 표에 없다.
 
 ## 25. 엔진 제어 프로토콜 (계약 33c, S3-C2a a2)
 
-`hbs_wire::control`은 부모 stdio로 `hbs.exe engine`에 닿는 제어 표면이다. 장비 프로토콜과 독립인 `CONTROL_PROTOCOL = 1`을 악수로 맞춘다. JSON-RPC 봉투는 RPC의 것이고 몸은 이 모듈의 `Body`다. 근거는 설계 7장 제어 통로, ADR 0032 I·J, N OD-48~51, 부록 2 1.1절이다. 이 절의 모든 새 몸 코덱은 a2에서 `WireError::NotInThisStage`, 철자와 가림은 실제 구현이다.
+`hbs_wire::control`은 부모 stdio로 `hbs.exe engine`에 닿는 제어 표면이다. 장비 프로토콜과 독립인 `CONTROL_PROTOCOL = 1`을 악수로 맞춘다. JSON-RPC 봉투는 RPC의 것이고 몸은 이 모듈의 `Body`다. 근거는 설계 7장 제어 통로, ADR 0032 I·J, N OD-48~51, 부록 2 1.1절이다. S3-N4w가 이 절의 모든 몸 코덱을 구현했다.
 
 ### 25.1 메서드 표
 
@@ -1046,13 +1045,13 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 
 ### 25.5 시험과 남긴 것
 
-`tests/control/`의 고정 표 시험은 메서드 방향·종류·칸, 대상, 프레임·시작·거부·오류 철자와 코드를 본다. 단계 시험은 모든 공개 몸의 encode/decode를 본다. `tests/control/masks.rs`는 손으로 쓴 줄의 실제 값과 가린 값을 직접 견주고, UTF-8 경로·바뀌지 않는 다이제스트/공백/원문·모르는 멤버·중복 키를 본다. 새 시험이 잡는 변이는 각 시험의 주석과 S3-X 보고서에 적는다.
+`tests/control/`의 고정 표 시험은 메서드 방향·종류·칸, 대상, 프레임·시작·거부·오류 철자와 코드를 본다. 몸 시험은 모든 공개 몸의 encode/decode를 손 바이트와 대조한다. `tests/control/masks.rs`는 손으로 쓴 줄의 실제 값과 가린 값을 직접 견주고, UTF-8 경로·바뀌지 않는 다이제스트/공백/원문·모르는 멤버·중복 키를 본다. 새 시험이 잡는 변이는 각 시험의 주석과 S3-X 보고서에 적는다.
 
 전송 필드 정책 등록은 S3-X가 수정할 수 없는 보호 경로다. 주도 세션에 넘길 특유 이름: `device.cancel`, `device.kick`, `device.health`, `tunnel.write`, `tunnel.read`, `eof_deadline_ms`, `latency_bound_ms`, `control_lines`, `engine.initialize`, `run.start`, `run.stop`, `engine.heartbeat`, `run.progress`, `run.credit`, `run.finished`, `engine.shutdown`, `profile_chain`, `input_sha256`, `output_parent`, `started_utc`, `exit_code`. 흔한 키(`tunnel`, `bytes`, `cts`, `dsr`, `ring`, `carrier`, `reason`, `kind`, `detail`, `protocol`, `client`, `engine`, `targets`, `tests`, `path`, `sha256`, `target`, `selection`, `tags`, `status`, `run`, `directory`, `data`, `message`, `expected`, `actual`, `frames`, `title`, `step`, `iteration`, `complete`, `code`)는 주도 세션이 wire-keys 표에 중복 없이 등록한다. 정책 등록 전에는 그 몫을 닫았다고 세지 않는다.
 
 ## 26. 계약 53 기록 바이트 (S3-C2a r1)
 
-`hbs_record.md` 20절의 타입·뜻과 함께 읽는다. 바이트 구현은 S3-N4w다. r1의 새 입력은 `NotInThisStage`, 기존 줄은 종전 결과/바이트다. `RECORD_VERSION`은 1이다. 줄은 기존처럼 공백 없이 `k`, `n`, 아래의 본문 순서, `source`다. 선택 멤버 `?`는 없을 때 생략한다. 값이 없다는 뜻으로 빈 문자열/객체를 쓰지 않는다. 필수 목록의 빈 배열은 목록 자체가 없다는 뜻과 다르다.
+`hbs_record.md` 20절의 타입·뜻과 함께 읽는다. S3-N4w가 새 입력의 바이트 구현을 마쳤고 기존 줄의 바이트도 보존한다. `RECORD_VERSION`은 1이다. 줄은 기존처럼 공백 없이 `k`, `n`, 아래의 본문 순서, `source`다. 선택 멤버 `?`는 없을 때 생략한다. 값이 없다는 뜻으로 빈 문자열/객체를 쓰지 않는다. 필수 목록의 빈 배열은 목록 자체가 없다는 뜻과 다르다.
 
 ### 26.1 기존 줄의 새 멤버
 
@@ -1080,7 +1079,7 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 
 철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. arm의 refused/disarmed는 reason이 있다. armed는 실제 검사 상세가 있으면 reason의 kind=arming_checks와 text를 보존한다(S3-C1b e의 작은 계약 변경, engine 17.11절). 상세가 없으면 생략한다. 손 기준은 `fixtures/s3/runs/arming_checks.lines`와 record fixture `arming_checks()`다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
 
-신원/Job 원문은 이미 해석된 호스트 입력을 기록하는 값이다. wire는 신원을 비교하거나 Job을 질의하지 않는다. record 단계 표지는 새 종류·선택 멤버·철자마다 encode/decode에서 확인한다. 기존 줄에서 새 멤버가 null/빈 객체더라도 무시하여 성공 처리하지 않는다.
+신원/Job 원문은 이미 해석된 호스트 입력을 기록하는 값이다. wire는 신원을 비교하거나 Job을 질의하지 않는다. 새 종류·선택 멤버·철자는 encode/decode에서 검증한다. 기존 줄에서 새 멤버가 null/빈 객체더라도 무시하여 성공 처리하지 않는다.
 
 ### 26.3 기준과 경계
 
@@ -1091,3 +1090,18 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 ### 26.5 가드 거부의 좁은 넓힘 (S3-N2)
 
 계약 53의 `below_rating_min` 항목은 `above_max`와 같은 필드 순서 `rule, limit, limit_kind, bound, got, from`이다. `span_unavailable`은 `error` 바로 다음 `span` 객체에 `from, got, cause`를 순서대로 쓴다. 값은 기존 값 규칙이며 cause는 `missing / zero / overflow`만 읽는다. 다른 거부나 발행 결과에 `span`이 있으면 배제된 멤버 오류다. `hbs_record.md` 20.8절의 손 기준과 독립 값에 대한 양방향 바이트 일치 시험이 이 넓힘의 근거다.
+
+## 27. S3-N4w 구현과 검증
+
+묶음 C와 제어 몸은 기존 JSON 객체 읽기·쓰기 핵을 공유한다. 새 기록 종류는 기존 기록 Reader/Writer와 단위 표를 쓰며 제어 프레임의 step도 기록의 StepRef 코덱 하나를 쓴다. 새 설정이나 의존성은 없다. `WireError::NotInThisStage`를 없앴다.
+
+모르는 일반 멤버는 받은 순서와 경로로 알린다. 모르는 시작 상태는 몸 전체, 모르는 거부 종류는 data 객체를 RawJson으로 보존하며 그 안의 멤버를 알려진 구조로 읽지 않는다. 공백·정수 원문을 보존하되 중첩 중복 키는 기존 JSON 핵이 거부한다. 알려진 철자를 Unrecognized에 넣어 쓰는 것은 오류다. 필수 목록, 다이제스트, 반복 번호와 종료 코드의 정수 범위, 기한, 배제된 멤버를 읽기·쓰기에서 검사한다.
+
+- `tests/stage_three_transcripts/codecs.rs`: 제어 대화록·대본·변형의 메시지 85개와 장비 C 변형 22개를 각 Body로 읽고 손 바이트와 대조한다. 모르는 멤버 사례는 받은 경로를 단언한다. 미지 상태·거부 자료의 원문 보존과 중복 키 거부도 본다.
+- `tests/stage_three_record/`: 모든 새 기록 줄과 독립 타입 값을 양방향 대조하고 재발행한 정적 거부와 옛 preflight 철자를 함께 보존한다. 잘못된 메타데이터·기한·선택 멤버는 명시적인 오류다.
+- `tests/codec_c/`: 잘못된 터널 바이트·주소·선택 필드, 모순된 안전 이유, 제어 요청의 빈 필수 목록·잘못된 다이제스트·정수 범위와 알 수 없는 멤버를 검사한다.
+- `tests/generated/stage_three.rs`: 기존 고정 씨앗 생성기로 터널 바이트, 유니코드 문자열, 프레임 반복, 종료 코드, 64비트 시각·기한, Job 실패와 중복 신원 필드의 왕복을 본다. A·B의 기존 기준과 생성 시험도 계속 통과해야 한다.
+
+손 기준 보정: `fixtures/s3/runs/variants.lines`의 첫 세 header에 빠져 있던 필수 `sim_model`을 `null`로 명시했다. 독립 Rust 값은 이미 None이었다. 기존 머리 계약 4.2절의 필수 객체-or-null 규칙을 바꾸거나 누락을 허용하지 않는다. 이 세 줄만 고쳤고 1·2단계 바이트와 기록 판은 그대로다. 일반 JSON으로 손 기준을 대조하는 시험도 이 필수 키를 검사한다.
+
+이 꾸러미는 바이트 경계를 닫는다. 흐르는 집계·저장은 N4r, 제어 클라이언트·엔진 프로세스는 N4c·N4e, 장비 C의 프로세스 처리는 F1·N4l 이후에 각각 닫는다.

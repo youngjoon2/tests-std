@@ -1,10 +1,9 @@
-//! Typed control bodies. New codecs are the explicit S3-N4w boundary.
+//! Typed control bodies with lossless opaque values for unknown reply variants.
 
 use super::{ErrorKind, FrameKind, RefusalKind, Target};
-use crate::device::{Body, PeerInfo};
-use crate::{Known, RawJson, Received, WireError};
+use crate::device::PeerInfo;
+use crate::{Known, RawJson};
 use hbs_schema::StepRef;
-use serde_json::value::RawValue;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Initialize {
@@ -168,33 +167,3 @@ pub struct ErrorObject {
     pub message: String,
     pub data: ErrorData,
 }
-
-macro_rules! pending_bodies {
-    ($($body:ty),+ $(,)?) => {$ (
-        impl Body for $body {
-            fn encode(&self) -> Result<Box<RawValue>, WireError> {
-                Err(WireError::NotInThisStage)
-            }
-
-            fn decode(_raw: &RawValue) -> Result<Received<Self>, WireError> {
-                Err(WireError::NotInThisStage)
-            }
-        }
-    )+};
-}
-
-pending_bodies!(
-    Initialize,
-    Initialized,
-    Start,
-    StartReply,
-    Stop,
-    StopRequested,
-    Heartbeat,
-    Progress,
-    Credit,
-    Finished,
-    Shutdown,
-    ShutdownAccepted,
-    ErrorObject,
-);

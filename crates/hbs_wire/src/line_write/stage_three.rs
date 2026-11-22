@@ -1,0 +1,225 @@
+//! Contract 53 record bodies. These are observations and never grant permission to arm.
+
+use super::*;
+use hbs_record::{
+    ArmState, ArmingHeader, BenchHeader, Capability, CapabilityVerification, IdentityReport,
+    LadderStep, PauseAction,
+};
+
+pub(super) fn detail_at(out: &mut Object<'_>, key: &str, value: &Detail) -> Result<(), WireError> {
+    out.object(key, |out| {
+        out.string("kind", &value.kind);
+        if let Some(text) = &value.text {
+            if text.is_empty() {
+                return Err(unencodable("detail: an empty text in place of none"));
+            }
+            out.string("text", text);
+        }
+        Ok(())
+    })
+}
+pub(super) fn reason(out: &mut Object<'_>, value: Option<&Detail>) -> Result<(), WireError> {
+    if let Some(value) = value {
+        detail_at(out, "reason", value)?;
+    }
+    Ok(())
+}
+pub(super) fn verification(
+    out: &mut Object<'_>,
+    values: &[CapabilityVerification],
+) -> Result<(), WireError> {
+    if values.is_empty() {
+        return Ok(());
+    }
+    out.array("verification", |items| {
+        values.iter().try_for_each(|value| {
+            items.object(|out| {
+                out.object("capability", |out| {
+                    match &value.capability {
+                        Capability::Base => out.string("kind", "base"),
+                        Capability::Group(group) => {
+                            out.string("kind", "group");
+                            out.string("group", group.as_str());
+                        }
+                        Capability::SafetyEof => out.string("kind", "safety_eof"),
+                    }
+                    Ok(())
+                })?;
+                out.string("level", value.level.as_str());
+                Ok(())
+            })
+        })
+    })
+}
+fn job_result(
+    out: &mut Object<'_>,
+    key: &str,
+    value: &Result<bool, String>,
+) -> Result<(), WireError> {
+    match value {
+        Ok(value) => {
+            out.bool(key, *value);
+            Ok(())
+        }
+        Err(error) => out.object(key, |out| {
+            out.string("error", error);
+            Ok(())
+        }),
+    }
+}
+pub(super) fn arming(out: &mut Object<'_>, value: &ArmingHeader) -> Result<(), WireError> {
+    out.bool("rehearsal", value.rehearsal);
+    if let Some(permit) = &value.permit {
+        if permit.is_empty() {
+            return Err(unencodable("permit: an empty name in place of none"));
+        }
+        out.string("permit", permit);
+    }
+    out.string("fingerprint", value.fingerprint.as_str());
+    out.array("jobs", |items| {
+        value.jobs.iter().try_for_each(|job| {
+            items.object(|out| {
+                out.string("connection", &job.connection);
+                job_result(out, "in_job", &job.in_job)?;
+                job_result(out, "kill_on_close", &job.kill_on_close)?;
+                job_result(out, "breakaway", &job.breakaway)
+            })
+        })
+    })
+}
+pub(super) fn bench(out: &mut Object<'_>, value: &BenchHeader) -> Result<(), WireError> {
+    out.array("devices", |items| {
+        value.devices.iter().try_for_each(|device| {
+            items.object(|out| {
+                out.string("device", &device.device);
+                out.string("state", device.state.as_str());
+                out.array("expected", |items| {
+                    device.expected.iter().try_for_each(|(key, value)| {
+                        items.object(|out| {
+                            out.string("key", key.as_str());
+                            out.string("value", value);
+                            Ok(())
+                        })
+                    })
+                })?;
+                out.object("reported", |out| {
+                    match &device.reported {
+                        IdentityReport::NoQuery => out.string("kind", "no_query"),
+                        IdentityReport::Absent => out.string("kind", "absent"),
+                        IdentityReport::Unreadable { raw } => {
+                            out.string("kind", "unreadable");
+                            out.string("raw", raw);
+                        }
+                        IdentityReport::Fields(fields) => {
+                            out.string("kind", "fields");
+                            out.array("fields", |items| {
+                                fields.iter().try_for_each(|(key, value)| {
+                                    items.object(|out| {
+                                        out.string("key", key);
+                                        out.string("value", value);
+                                        Ok(())
+                                    })
+                                })
+                            })?;
+                        }
+                    }
+                    Ok(())
+                })
+            })
+        })
+    })
+}
+fn timestamp(out: &mut Object<'_>, at: hbs_schema::Nanos, clock: ClockName) {
+    out.number("at", at.0);
+    out.string("clock", clock.as_str());
+}
+fn deadline(
+    out: &mut Object<'_>,
+    key: &str,
+    value: Option<hbs_schema::Nanos>,
+    at: hbs_schema::Nanos,
+    required: bool,
+) -> Result<(), WireError> {
+    if required && value.is_none() {
+        return Err(unencodable(&format!("{key}: a deadline is required")));
+    }
+    if let Some(value) = value {
+        if value < at {
+            return Err(unencodable(&format!("{key}: before the recorded time")));
+        }
+        out.number(key, value.0);
+    }
+    Ok(())
+}
+pub(super) fn body(
+    w: &Writer<'_>,
+    out: &mut Object<'_>,
+    body: &EventBody,
+) -> Result<(), WireError> {
+    match body {
+        EventBody::Arm(value) => {
+            out.string("state", value.state.as_str());
+            if matches!(value.state, ArmState::Refused | ArmState::Disarmed)
+                && value.reason.is_none()
+            {
+                return Err(unencodable("reason: required on refused or disarmed"));
+            }
+            reason(out, value.reason.as_ref())?;
+            timestamp(out, value.at, value.clock);
+        }
+        EventBody::Pause(value) => {
+            out.string("action", value.action.as_str());
+            out.number("at", value.at.0);
+            if value.action == PauseAction::Resumed && value.until.is_some() {
+                return Err(excluded("until", "on paused or kept"));
+            }
+            deadline(
+                out,
+                "until",
+                value.until,
+                value.at,
+                value.action != PauseAction::Resumed,
+            )?;
+            out.string("clock", value.clock.as_str());
+        }
+        EventBody::Ladder(value) => {
+            out.string("connection", &value.connection);
+            out.string("step", value.step.as_str());
+            out.number("at", value.at.0);
+            deadline(
+                out,
+                "deadline",
+                value.deadline,
+                value.at,
+                matches!(value.step, LadderStep::WaitT1 | LadderStep::WaitT2),
+            )?;
+            out.string("clock", value.clock.as_str());
+            detail(out, value.detail.as_ref())?;
+        }
+        EventBody::Connection(value) => {
+            out.string("connection", &value.connection);
+            out.string("action", value.action.as_str());
+            timestamp(out, value.at, value.clock);
+            detail(out, value.detail.as_ref())?;
+        }
+        EventBody::ControlLost(value) => {
+            out.string("reason", value.reason.as_str());
+            timestamp(out, value.at, value.clock);
+        }
+        EventBody::JournalFailure(value) => {
+            out.string("device", &value.device);
+            detail_at(out, "detail", &value.detail)?;
+            timestamp(out, value.at, value.clock);
+        }
+        EventBody::NodeError(value) => {
+            step(out, &value.step)?;
+            out.string("phase", value.phase.as_str());
+            detail_at(out, "cause", &value.cause)?;
+            if let Some(value) = &value.value {
+                out.object("value", |out| w.line_value(out, value))?;
+            }
+        }
+        _ => return Err(unencodable("a line kind this version does not know")),
+    }
+    Ok(())
+}
