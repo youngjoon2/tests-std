@@ -1,2 +1,211 @@
-//! Device communication: the thin communication trait over TCP, an opened serial port and the
-//! memory pair (design 11; contract 32c, part 1). The contract row S3-C3a b adds the surface.
+//! Contract 32c: bounded byte channels. Only driver executables link this crate.
+//! Platform IO is filled by S3-N5a; the memory pair and settings table are real.
+
+pub mod memory;
+mod platform;
+mod serial;
+
+use std::time::Instant;
+
+use hbs_bench::TransportAddress;
+pub use platform::open;
+pub use serial::{DcbSettings, FlowControl, Parity, SerialSettings, SettingsProblem, StopBits};
+
+/// One byte operation and each memory direction are bounded at 64 KiB. A caller streams
+/// larger input in explicit chunks; the channel never grows an unbounded queue.
+pub const MAX_TRANSFER_BYTES: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelSettings {
+    Tcp,
+    Serial(SerialSettings),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressRefusal {
+    Unspecified,
+    Broadcast,
+    Multicast,
+    PortRange,
+    ComRange,
+}
+
+/// A failure retains progress. For reads the first `transferred` buffer bytes are still
+/// valid; for writes they may already have reached the peer. Never resend that prefix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransportError {
+    pub kind: TransportErrorKind,
+    pub operation: &'static str,
+    pub transferred: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TransportErrorKind {
+    AddressUnavailable { code: Option<i32>, detail: String },
+    Busy { code: Option<i32>, detail: String },
+    Timeout,
+    Closed,
+    Io { code: Option<i32>, detail: String },
+    Settings(SettingsProblem),
+    Address(AddressRefusal),
+    Limit { limit: usize },
+    EmptyTerminator,
+    Unsupported,
+    Poisoned,
+    NotInThisStage,
+}
+
+impl TransportError {
+    pub(crate) fn new(kind: TransportErrorKind, operation: &'static str) -> Self {
+        Self {
+            kind,
+            operation,
+            transferred: 0,
+        }
+    }
+
+    fn after(mut self, count: usize) -> Self {
+        self.transferred += count;
+        self
+    }
+}
+
+/// Read-only modem inputs. These are never invented for a TCP or memory channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ControlLines {
+    pub cts: bool,
+    pub dsr: bool,
+    pub ring: bool,
+    pub carrier: bool,
+}
+
+/// Blocking operations use the same absolute deadline throughout one call. There is no
+/// reconnect or retry of a failed operation. A successful write is not a device response.
+pub trait Channel: Send {
+    fn write_all(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), TransportError>;
+    /// Wait for at least one byte. EOF is Closed, never an empty successful read.
+    fn read(&mut self, buffer: &mut [u8], deadline: Instant) -> Result<usize, TransportError>;
+    /// Read only bytes already present, without waiting for a first byte. Empty is Ok(0).
+    fn read_available(
+        &mut self,
+        buffer: &mut [u8],
+        deadline: Instant,
+    ) -> Result<usize, TransportError>;
+    /// Discard received bytes only. This is not a write flush or a device command.
+    fn purge(&mut self, deadline: Instant) -> Result<(), TransportError>;
+    fn close(&mut self) -> Result<(), TransportError>;
+    fn control_lines(&mut self, deadline: Instant) -> Result<ControlLines, TransportError>;
+
+    fn read_exact(&mut self, buffer: &mut [u8], deadline: Instant) -> Result<(), TransportError> {
+        check_size(buffer.len(), "read exact")?;
+        check_deadline(deadline, "read exact")?;
+        let mut count = 0;
+        while count < buffer.len() {
+            let read = self
+                .read(&mut buffer[count..], deadline)
+                .map_err(|e| e.after(count))?;
+            if read == 0 {
+                return Err(
+                    TransportError::new(TransportErrorKind::Closed, "read exact").after(count),
+                );
+            }
+            count += read;
+        }
+        Ok(())
+    }
+
+    /// Includes the terminator and never consumes bytes after it. On Limit or another
+    /// failure the consumed prefix remains in `buffer`, counted by the error.
+    fn read_until(
+        &mut self,
+        buffer: &mut [u8],
+        terminator: &[u8],
+        deadline: Instant,
+    ) -> Result<usize, TransportError> {
+        check_size(buffer.len(), "read until")?;
+        if terminator.is_empty() {
+            return Err(TransportError::new(
+                TransportErrorKind::EmptyTerminator,
+                "read until",
+            ));
+        }
+        check_deadline(deadline, "read until")?;
+        for count in 0..buffer.len() {
+            self.read_exact(&mut buffer[count..count + 1], deadline)
+                .map_err(|e| e.after(count))?;
+            if buffer[..=count].ends_with(terminator) {
+                return Ok(count + 1);
+            }
+        }
+        Err(TransportError::new(
+            TransportErrorKind::Limit {
+                limit: buffer.len(),
+            },
+            "read until",
+        )
+        .after(buffer.len()))
+    }
+}
+
+pub(crate) fn check_size(size: usize, operation: &'static str) -> Result<(), TransportError> {
+    if size > MAX_TRANSFER_BYTES {
+        return Err(TransportError::new(
+            TransportErrorKind::Limit {
+                limit: MAX_TRANSFER_BYTES,
+            },
+            operation,
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_deadline(
+    deadline: Instant,
+    operation: &'static str,
+) -> Result<(), TransportError> {
+    if Instant::now() >= deadline {
+        return Err(TransportError::new(TransportErrorKind::Timeout, operation));
+    }
+    Ok(())
+}
+
+/// Pure validation, also used before the platform open. No text is reparsed and no
+/// interface, route, port or device is queried. Publicly constructed enum values are checked.
+pub fn validate_open(
+    address: TransportAddress,
+    settings: ChannelSettings,
+) -> Result<(), TransportError> {
+    let refusal = match address {
+        TransportAddress::Tcp {
+            ip: [0, 0, 0, 0], ..
+        } => Some(AddressRefusal::Unspecified),
+        TransportAddress::Tcp {
+            ip: [255, 255, 255, 255],
+            ..
+        } => Some(AddressRefusal::Broadcast),
+        TransportAddress::Tcp {
+            ip: [224..=239, ..],
+            ..
+        } => Some(AddressRefusal::Multicast),
+        TransportAddress::Tcp { port: 0, .. } => Some(AddressRefusal::PortRange),
+        TransportAddress::Serial { com: 0 | 4097.. } => Some(AddressRefusal::ComRange),
+        _ => None,
+    };
+    if let Some(reason) = refusal {
+        return Err(TransportError::new(
+            TransportErrorKind::Address(reason),
+            "open",
+        ));
+    }
+    match (address, settings) {
+        (TransportAddress::Tcp { .. }, ChannelSettings::Tcp) => Ok(()),
+        (TransportAddress::Serial { .. }, ChannelSettings::Serial(serial)) => serial
+            .to_dcb()
+            .map(|_| ())
+            .map_err(|reason| TransportError::new(TransportErrorKind::Settings(reason), "open")),
+        _ => Err(TransportError::new(
+            TransportErrorKind::Settings(SettingsProblem::TransportMismatch),
+            "open",
+        )),
+    }
+}
