@@ -3,8 +3,8 @@
 
 use crate::{RunConfig, RunTarget, SessionShape};
 
-/// Pass this configuration to Engine::new. S3-C1b's skeleton returns NotInThisStage there;
-/// S3-N2 supplies the same safety machine that S3-ON later uses for bench sessions.
+/// Pass this configuration to Engine::new to exercise the safety machine with host facts.
+/// S3-ON uses the same machine for bench sessions after the safety gate passes.
 pub fn rehearsal_config(call_deadline_ms: u64) -> RunConfig {
     RunConfig {
         target: RunTarget::Simulated,

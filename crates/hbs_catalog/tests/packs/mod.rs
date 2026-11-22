@@ -75,7 +75,7 @@ fn the_commands_are_the_members_of_every_type_in_id_order() {
     );
     assert_eq!(
         found.last().map(CommandId::as_text).as_deref(),
-        Some("supply.voltage@1")
+        Some("supply.watchdog_state@1")
     );
 }
 

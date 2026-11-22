@@ -112,7 +112,14 @@ fn the_places_beyond_the_table_offer_what_their_declarations_name() {
     let readings: Vec<&str> = labels(&window).iter().map(|(label, _)| *label).collect();
     assert_eq!(
         readings,
-        ["voltage", "current", "setpoint", "output", "trip"]
+        [
+            "voltage",
+            "current",
+            "setpoint",
+            "output",
+            "trip",
+            "protection_state"
+        ]
     );
     // A role of a group is one of its role parameters.
     let group = completion_at_end("uses supply main\ngroup g\n  param psu supply\n  ps", true);
@@ -127,8 +134,21 @@ fn the_places_beyond_the_table_offer_what_their_declarations_name() {
 /// instead of the line.
 #[test]
 fn a_condition_offers_the_readings_its_line_may_read() {
-    let levels = ["voltage", "current", "setpoint", "output"];
-    let all = ["voltage", "current", "setpoint", "output", "trip"];
+    let levels = [
+        "voltage",
+        "current",
+        "setpoint",
+        "output",
+        "protection_state",
+    ];
+    let all = [
+        "voltage",
+        "current",
+        "setpoint",
+        "output",
+        "trip",
+        "protection_state",
+    ];
     let window = "uses supply main\ntest T\n  main.on\n    within 1 s\n      ";
     let test = "uses supply main\ntest T\n  ";
     for (head, line, expected) in [

@@ -728,10 +728,10 @@ S3-CX d부터 읽은 파일을 이 입력 묶음으로 모으는 함수는 `coll
 
 | 이름표 | 해시한 글 | 값 |
 |---|---|---|
-| `pack std 0.3.0` | std 팩의 나열된 파일 일곱의 `file` 줄(`std.txt`의 다이제스트), 정렬 | `c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c` |
+| `pack std 0.3.0` | std 팩의 나열된 파일 일곱의 `file` 줄(`std.txt`의 다이제스트), 정렬 | `6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a` |
 | `pack acme.relay8 0.1.0` | 예제 프로젝트 팩의 두 `file` 줄(`example.txt`의 다이제스트). 20절의 표와 같은 값 | `fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05` |
-| `registry std` | `pack std 0.3.0 <위의 값>`: 프로젝트 파일 없이 std 팩만 고른 레지스트리 | `99db3013cc4bb33142fe3743ebc5c224dc3a791ab935691367edbd0663bc7e30` |
-| `registry example` | 두 `pack` 줄과 예제의 `hbstudio.toml`의 `[type]` 고정 다섯(`pin can 1` … `pin supply 1`) | `a77867f0717d0f8d796ee350730ec47d901a941c4024b82a68a8a05ab5047b1e` |
+| `registry std` | `pack std 0.3.0 <위의 값>`: 프로젝트 파일 없이 std 팩만 고른 레지스트리 | `3ae433b51efabb30cb6c602f2eeead83ba81ba83721e5ab1fba316b59e0d5779` |
+| `registry example` | 두 `pack` 줄과 예제의 `hbstudio.toml`의 `[type]` 고정 다섯(`pin can 1` … `pin supply 1`) | `e4e0192f7e8175625f42a9ecdaac7780a71bc9af95810ec669d98513918961d3` |
 | `run sample` | 29.3절의 견본 | `a91d180c98c566ff1964d149606c5f69ed7acb19c762d8c02b5069308458d0fc` |
 
 - 만든 방법: 해시한 글을 `printf`로 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다. 29.2절의 표도 같다. 견본의 1단계 꼴(`test` 둘, `dut` 하나, `sim`, `registry`)이 12절의 `6767e96b…a870`과 같은 것도 그렇게 확인했다.
@@ -859,7 +859,7 @@ pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf;                  
 
 3단계 안전 관문의 I4다(N 계획 OD-36 (a), 부록 1 1.7절 CS-b의 2, 설계 4장 "신뢰와 안전"). 2단계에는 제품 자리의 팩을 확인하는 길이 없어 std가 언제나 `ProductUnverified`였다(`hbs_catalog.md` 23.3절). 이 절이 그 길이다. 표면은 14절의 "제품 팩 확인"이다. 진짜 본문이다.
 
-- **기대 표.** `PRODUCT_PACK_TABLE`은 이 판의 제품이 제품 자리에 싣는 팩마다 `ExpectedPack { id, version, digest }`이고 코드 상수다(설치 목록 파일이 아니다: 3단계에는 그 파일을 쓸 설치 프로그램이 없다, OD-36 (b)). 지금 한 줄이다: `std`, `0.3.0`, `sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c`. 다이제스트는 20절의 팩 다이제스트이고 `fixtures/s2/digests/registry.txt`의 `pack std 0.3.0` 블록이 손으로 센 값이다(29.4절: `sha256sum`과 `Get-FileHash -Algorithm SHA256`). 나열된 std 파일이 바뀌면 이 값이 바뀌고, 표는 그 파일과 같은 커밋에서 바뀐다.
+- **기대 표.** `PRODUCT_PACK_TABLE`은 이 판의 제품이 제품 자리에 싣는 팩마다 `ExpectedPack { id, version, digest }`이고 코드 상수다(설치 목록 파일이 아니다: 3단계에는 그 파일을 쓸 설치 프로그램이 없다, OD-36 (b)). 지금 한 줄이다: `std`, `0.3.0`, `sha256:6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a`. 다이제스트는 20절의 팩 다이제스트이고 `fixtures/s2/digests/registry.txt`의 `pack std 0.3.0` 블록이 손으로 센 값이다(29.4절: `sha256sum`과 `Get-FileHash -Algorithm SHA256`). 나열된 std 파일이 바뀌면 이 값이 바뀌고, 표는 그 파일과 같은 커밋에서 바뀐다.
 - **함수 하나.** `product_state(id, version, digest)`는 표의 한 줄이 그 id, 판(`major.minor.patch`), 팩 다이제스트를 바이트로 모두 가질 때만 `Product`이고, 그 밖은 `ProductUnverified`다. `digest`가 `None`(나열된 파일 가운데 읽지 못한 것이 있다)이면 `ProductUnverified`다. 자리의 경로, 폴더와 파일의 이름, 서명은 보지 않는다.
 - **부르는 곳.** `load_registry`가 제품 자리의 팩마다 부르고, 그 답이 그 팩의 상태다(29.1절의 4). `states`는 제품 자리의 팩에 쓰지 않는다: 허용 기록이 확인을 대신하지 않는다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절, 검토 F1, fail-closed. 제품 팩은 허용이 필요 없다). 명령줄(`hbs_cli`의 적재)과 앱(`hbs_workspace`의 레지스트리 공급)이 그 적재기로 레지스트리를 지으므로 같은 std에 같은 상태다(HB-20, views R-8, T-7). 둘째 구현은 없다. 사용자 자리와 프로젝트 자리의 팩에는 부르지 않는다: 그 팩은 제품이 아니다.
 - **상태가 뜻하는 것.** `Product`는 허용이 필요 없는 상태다(`hbs_catalog.md` 23.3절). `ProductUnverified`를 프로세스 시작(그 팩의 드라이버)과 무장에서 받지 않는 것은 엔진과 호스트의 몫이다(S3-N2, S3-N4l. N 계획 OD-36 (a)): 시뮬레이션 실행은 2단계처럼 받는다(팩 프로세스가 없다).
@@ -1081,7 +1081,7 @@ group pause
   wait 1 ms
 ```
 
-첫 파일 digest는 `a733138834b28986ba9d93febae9b4d4dc18f280ffaa0bc36083ac5466acc628`, import는 `610e36bd05a7b921eee1210064ea99a73850137ddc24777baee2bb85ffc7dd7e`. 순서 test/dut/sim/import/registry의 해시한 글은 기준 파일에 있으며 블록 값은 `90ee8f3e40824b870e522ba6d9224aea77377e230bb4f9a1bf61329387e42b31`이다.
+첫 파일 digest는 `a733138834b28986ba9d93febae9b4d4dc18f280ffaa0bc36083ac5466acc628`, import는 `610e36bd05a7b921eee1210064ea99a73850137ddc24777baee2bb85ffc7dd7e`. 순서 test/dut/sim/import/registry의 해시한 글은 기준 파일에 있으며 블록 값은 `e04b689b118ea92a10059ec980b0a01feed365137e9c139ad143879e1545d5f6`이다.
 
 만든 방법: 두 새 글과 해시할 다섯 줄을 손으로 target/s3-x/cx-d-test.bin, cx-d-import.bin, cx-d-run-text.bin에 UTF-8/LF로 썼다. 각 파일을 `Get-FileHash -Algorithm SHA256`과 Git 배포본의 네이티브 `usr/bin/sha256sum.exe`로 각각 계산해 세 값이 모두 같았다. Git Bash·셸 스크립트·제품 코드는 쓰지 않았다. 새 기준의 자기 시험은 판·블록 이름·줄 수·LF와 해시한 글을 검증하고, CLI 시험은 읽은 실제 예제 바이트 및 새 두 글로 모은 값이 기준과 같은지 본다. 기존 열일곱 실행도 공통 수집 함수로 별도 대조한다. 순서/중복/없음은 별도의 손 digest 표가 검증한다.
 

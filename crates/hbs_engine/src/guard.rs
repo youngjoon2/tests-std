@@ -24,7 +24,7 @@ use hbs_catalog::{DeviceType, Param, ReadingClass, Verb};
 use hbs_plan::{ImageFact, ImageState};
 use hbs_record::{
     IdentityCause, IdentityNote, ImageCause, LimitRefusal, PreconditionCause, RefusalError,
-    RegionNote, UnboundNote, UnfitArg,
+    RegionNote, UnboundNote, UnfitArg, WriteSpanCause,
 };
 use hbs_schema::{
     AddressRange, EffectClass, LimitNote, Name, Origin, Quantity, StepRef, Value, ValueType,
@@ -93,7 +93,7 @@ impl CheckedCall {
 
 /// A call that passed every check: it becomes a checked call once it has its serial. So a
 /// call the guard refuses never takes a serial (description document, section 4.3).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Cleared {
     role: Name,
     member: Name,
@@ -105,6 +105,16 @@ pub(crate) struct Cleared {
 }
 
 impl Cleared {
+    pub(crate) fn role(&self) -> &Name {
+        &self.role
+    }
+    pub(crate) fn member(&self) -> &Name {
+        &self.member
+    }
+    pub(crate) fn effect(&self) -> EffectClass {
+        self.effect
+    }
+
     /// The checked call, numbered.
     pub(crate) fn call(self, serial: CallSerial) -> CheckedCall {
         CheckedCall {
@@ -144,6 +154,17 @@ pub(crate) struct Ask<'a> {
     pub(crate) position: Option<&'a Name>,
     pub(crate) opened: &'a OpenedRole,
     pub(crate) images: &'a [ImageFact],
+    pub(crate) access: Access,
+    pub(crate) generation: u64,
+}
+
+/// Set only from the private session state; no public request can assert authority.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Access {
+    pub(crate) requires_arming: bool,
+    pub(crate) armed: bool,
+    pub(crate) product_type: bool,
+    pub(crate) safe_verified: bool,
 }
 
 /// A verb call that passed the checks before its reads (section 16.11, steps 1 to 5). Its
@@ -165,6 +186,7 @@ pub(crate) struct Admitted {
     /// The identity of the run is still to be read before this call (a `destructive` call of a
     /// run whose identity is not verified yet).
     identify: bool,
+    generation: u64,
 }
 
 /// A verb call whose precondition read of `reading` is outstanding.
@@ -200,6 +222,7 @@ enum Held {
 struct Effective {
     max: Quantity,
     min: Option<Quantity>,
+    rating_min: Option<Quantity>,
     /// The `limit` an `above_max` entry names: the binding's origin, or `rating` when the
     /// rating set the maximum.
     max_label: String,
@@ -231,6 +254,7 @@ fn limit_of(ask: &Ask<'_>, limit_kind: &Name) -> Limit {
         return Limit::Bound(Box::new(Effective {
             max: binding.max,
             min: binding.min,
+            rating_min: None,
             max_label: binding.origin,
             min_origin: binding.min_origin,
         }));
@@ -243,6 +267,7 @@ fn limit_of(ask: &Ask<'_>, limit_kind: &Name) -> Limit {
             },
             max: effective.max,
             min: effective.min,
+            rating_min: effective.rating_min,
             min_origin: effective.min_origin,
         })),
         // No nominal is given, so `Short` cannot come; a kind that differs cannot either.
@@ -255,6 +280,19 @@ fn limit_of(ask: &Ask<'_>, limit_kind: &Name) -> Limit {
 /// the profile's `allow_unguarded` names the verb of the role, `destructive` when the profile
 /// declares `[identify]` (steps 5 and 7 look further).
 fn allowed(ask: &Ask<'_>, effect: EffectClass, vendor: Option<&Name>, verb: &Name) -> bool {
+    if ask.access.requires_arming
+        && !ask.access.armed
+        && !ask.access.safe_verified
+        && effect != EffectClass::Observe
+    {
+        return false;
+    }
+    if ask.access.requires_arming
+        && !ask.access.armed
+        && !matches!(effect, EffectClass::Observe | EffectClass::DeEnergize)
+    {
+        return false;
+    }
     match ask.target {
         RunTarget::Simulated => match effect {
             EffectClass::Unguarded => ask.dut.allow_unguarded.iter().any(|entry| {
@@ -288,6 +326,7 @@ enum Target<'a> {
 
 /// One argument of a call that writes to an address range, with where it comes from.
 struct Write<'a> {
+    param: &'a Name,
     from: String,
     to: Target<'a>,
 }
@@ -376,7 +415,11 @@ fn declared_values<'a>(
         match of_type(ask.dut, &param.value_type, value) {
             Ok(target) if within(value, param.range.as_ref()) => {
                 if let Some(to) = target {
-                    writes.push(Write { from, to });
+                    writes.push(Write {
+                        param: name,
+                        from,
+                        to,
+                    });
                 }
             }
             _ => unfit.push(UnfitArg {
@@ -408,10 +451,19 @@ pub(crate) fn admit(
     step: &StepRef,
     verified: bool,
 ) -> Result<Admitted, Refusal> {
-    let effect = ask
+    let mut effect = ask
         .kind
         .effect_of(&verb.name, ask.position)
         .ok_or(Refusal::Undeclared)?;
+    if ask.access.requires_arming
+        && (!ask.access.product_type || vendor.is_some())
+        && !matches!(
+            effect,
+            EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded
+        )
+    {
+        effect = EffectClass::Energize;
+    }
     if !allowed(ask, effect, vendor, &verb.name) {
         return Err(Refusal::Refused(RefusalError::EffectRefused { effect }));
     }
@@ -467,9 +519,10 @@ pub(crate) fn admit(
         return Err(Refusal::Refused(RefusalError::LimitRefused(refusals)));
     }
     if effect == EffectClass::Destructive {
-        regions(ask, &writes)?;
+        regions(ask, verb, &writes)?;
     }
     Ok(Admitted {
+        generation: ask.generation,
         role: ask.role.clone(),
         verb: verb.name.clone(),
         effect,
@@ -490,7 +543,7 @@ pub(crate) fn admit(
 /// address and no segment, so every such argument is refused. `writes` are what the address
 /// and image arguments write to, their values of their declared types ([`declared_values`]):
 /// an argument of another type writes nothing a region bounds.
-fn regions(ask: &Ask<'_>, writes: &[Write<'_>]) -> Result<(), Refusal> {
+fn regions(ask: &Ask<'_>, verb: &Verb, writes: &[Write<'_>]) -> Result<(), Refusal> {
     let regions: &[AddressRange] = ask
         .dut
         .roles
@@ -503,12 +556,31 @@ fn regions(ask: &Ask<'_>, writes: &[Write<'_>]) -> Result<(), Refusal> {
             .any(|region| region.first <= range.first && range.last <= region.last)
     };
     let mut outside = Vec::new();
-    for Write { from, to } in writes {
+    for Write { param, from, to } in writes {
         match to {
             Target::Address(address) => {
+                let unknown = |cause| {
+                    Refusal::Refused(RefusalError::SpanUnavailable {
+                        from: from.clone(),
+                        got: Box::new(Value::Address(*address).into()),
+                        cause,
+                    })
+                };
+                let span = verb
+                    .spans
+                    .iter()
+                    .find(|span| span.param == **param)
+                    .ok_or_else(|| unknown(WriteSpanCause::Missing))?;
+                let tail = span
+                    .bytes
+                    .checked_sub(1)
+                    .ok_or_else(|| unknown(WriteSpanCause::Zero))?;
+                let last = address
+                    .checked_add(tail)
+                    .ok_or_else(|| unknown(WriteSpanCause::Overflow))?;
                 let range = AddressRange {
                     first: *address,
-                    last: *address,
+                    last,
                 };
                 if !inside(&range) {
                     outside.push(RegionNote {
@@ -638,6 +710,62 @@ pub(crate) fn subscription(ask: &Ask<'_>, member: &Name) -> Result<(), Refusal> 
     offered(ask, group)
 }
 
+/// Only the private arming sequencer uses this entry, with parameters it selected from
+/// declarations and limits. It grants no exception to a user-authored action.
+pub(crate) fn arming(
+    ask: &Ask<'_>,
+    verb: &Verb,
+    args: &[(Name, Value)],
+) -> Result<Cleared, Refusal> {
+    if !matches!(
+        verb.group.as_ref().map(Name::as_str),
+        Some("protection" | "watchdog")
+    ) || ask.kind.effect_of(&verb.name, ask.position) != Some(EffectClass::Setpoint)
+        || !verb.requires_fresh.is_empty()
+        || args.len() != verb.params.len()
+        || verb
+            .params
+            .iter()
+            .any(|p| args.iter().filter(|(name, _)| *name == p.name).count() != 1)
+    {
+        return Err(Refusal::Undeclared);
+    }
+    offered(ask, verb.group.as_ref())?;
+    declared_values(ask, &verb.params, args)?;
+    for (name, value) in args {
+        let param = verb
+            .params
+            .iter()
+            .find(|p| p.name == *name)
+            .ok_or(Refusal::Undeclared)?;
+        if let Some(kind) = &param.limit {
+            let limit = limit_of(ask, kind);
+            if matches!(limit, Limit::Unbound) {
+                return Err(Refusal::Refused(RefusalError::LimitUnbound(vec![
+                    UnboundNote {
+                        limit_kind: kind.clone(),
+                        from: format!("arg:{}", name.as_str()),
+                    },
+                ])));
+            }
+            if let Held::Refused(error) =
+                hold(value, kind, &limit, format!("arg:{}", name.as_str()))
+            {
+                return Err(Refusal::Refused(RefusalError::LimitRefused(vec![error])));
+            }
+        }
+    }
+    Ok(Cleared {
+        role: ask.role.clone(),
+        member: verb.name.clone(),
+        kind: CallKind::Verb,
+        args: args.to_vec(),
+        effect: EffectClass::Setpoint,
+        cause: CallCause::Arming,
+        step: None,
+    })
+}
+
 impl Admitted {
     /// The identity was verified: the call needs it no more.
     pub(crate) fn verified(mut self) -> Admitted {
@@ -647,7 +775,17 @@ impl Admitted {
 
     /// The next call of this verb call: the read of the next `requires_fresh` reading, the
     /// identity of the run, or the verb call once every earlier step passed.
-    pub(crate) fn next(self, ask: &Ask<'_>) -> Result<Next, Refusal> {
+    pub(crate) fn next(mut self, ask: &Ask<'_>) -> Result<Next, Refusal> {
+        if !allowed(ask, self.effect, None, &self.verb) {
+            return Err(Refusal::Refused(RefusalError::EffectRefused {
+                effect: self.effect,
+            }));
+        }
+        if self.generation != ask.generation {
+            self.generation = ask.generation;
+            self.passed = 0;
+            self.identify = self.effect == EffectClass::Destructive;
+        }
         if let Some(reading) = self.fresh.get(self.passed).cloned() {
             let step = Some(self.step.clone());
             return match read(ask, &reading, &[], CallCause::Precondition, step) {
@@ -696,6 +834,13 @@ impl Awaiting {
     /// held against the role's effective limit as an argument is: every refused field is
     /// listed, and a field below its minimum is noted for the action line.
     pub(crate) fn judge(self, ask: &Ask<'_>, reply: &CallReply) -> Result<Admitted, Refusal> {
+        if self.admitted.generation != ask.generation {
+            let mut admitted = self.admitted;
+            admitted.generation = ask.generation;
+            admitted.passed = 0;
+            admitted.identify = admitted.effect == EffectClass::Destructive;
+            return Ok(admitted);
+        }
         let unverified = |cause| {
             Err(Refusal::Refused(RefusalError::PreconditionUnverified {
                 reading: self.reading.clone(),
@@ -907,7 +1052,12 @@ fn hold(value: &Value, limit_kind: &Name, limit: &Limit, from: String) -> Held {
     };
     let to_max = got.compare(&limit.max);
     let to_min = limit.min.as_ref().map(|min| got.compare(min)).transpose();
-    let (Ok(to_max), Ok(to_min)) = (to_max, to_min) else {
+    let to_rating = limit
+        .rating_min
+        .as_ref()
+        .map(|min| got.compare(min))
+        .transpose();
+    let (Ok(to_max), Ok(to_min), Ok(to_rating)) = (to_max, to_min, to_rating) else {
         return incomparable(from);
     };
     if got.value.mantissa() < 0 {
@@ -923,6 +1073,18 @@ fn hold(value: &Value, limit_kind: &Name, limit: &Limit, from: String) -> Held {
                 limit: limit.max_label.clone(),
                 limit_kind: limit_kind.clone(),
                 bound: limit.max.clone(),
+                got: got.clone(),
+                from,
+            }
+            .into(),
+        ));
+    }
+    if let (Some(Ordering::Less), Some(bound)) = (to_rating, &limit.rating_min) {
+        return Held::Refused(LimitRefusal::BelowRatingMin(
+            LimitNote {
+                limit: RATING.to_owned(),
+                limit_kind: limit_kind.clone(),
+                bound: bound.clone(),
                 got: got.clone(),
                 from,
             }

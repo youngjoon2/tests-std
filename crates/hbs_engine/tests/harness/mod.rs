@@ -202,7 +202,10 @@ pub fn drive_probed(
         };
         let this = match waiting {
             Effect::Call { call, deadline_ms } => {
-                assert_eq!(deadline_ms, DEADLINE_MS, "the deadline of a call");
+                assert!(
+                    deadline_ms > 0 && deadline_ms <= DEADLINE_MS,
+                    "call deadline may only be shortened by its teardown budget"
+                );
                 let parts = call.into_parts();
                 let serial = calls.len() as u64 + 1;
                 assert_eq!(

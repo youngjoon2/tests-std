@@ -922,7 +922,7 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 | 파일 | 바이트 | 줄 | sha256 |
 |---|---|---|---|
 | `pack.toml` | 530 | 31 | `71b2e2e915c2a3f94692e15c7da0fb5688e50fdd3c9876af87e8d0a49af09e01` |
-| `types/supply.type.toml` | 3247 | 144 | `9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b` |
+| `types/supply.type.toml` | 3247 | 144 | `7bab472fe7684813d5b2d46039ce1b77cc6c780e1f5214ad511666eb5528cc37` |
 | `types/relay.type.toml` | 1125 | 55 | `eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be` |
 | `types/debugger.type.toml` | 4953 | 248 | `18129ff230e233531de59cc8fb45dcdbbafc013988f218e0008c3185556f4c83` |
 | `types/console.type.toml` | 1326 | 72 | `8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931` |
@@ -1253,6 +1253,8 @@ impl Registry {
 | `supply.setpoint@1` | 읽기 | observe | | | | | 100 ms | voltage와 limit, setpoint_readback, level |
 | `supply.output@1` | 읽기 | observe | | | | | 100 ms | output, setpoint_readback, level |
 | `supply.trip@1` | 읽기 | observe | protection | | | | | cause, measured, event |
+| `supply.protection_state@1` | 읽기 | observe | protection | | | | 100 ms | voltage와 current, setpoint_readback, level |
+| `supply.watchdog_state@1` | 읽기 | observe | watchdog | | | | 100 ms | state와 period, setpoint_readback, level |
 
 `relay@1`:
 
@@ -1713,3 +1715,9 @@ pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -
 드라이버 요약의 open_effects/identify/settings/target은 descriptor 드라이버이면 기술 파일의 선언이 원천이다. 매니페스트에도 같은 키가 있으면 key-conflict다. 요약을 채우는 적재기 몫은 S3-N9d와 같은 물결이며, 원본 파일 digest/범위를 함께 보존하여 진단·검사 입력에 제공한다(판정 24.10). 이 행의 DriverSummary 기존 네 멤버를 기본값으로 채우거나 모양을 바꾸지 않는다. 불러오지 못한 기술 파일은 원인이 있는 문제로 남고 미검사/미제공을 성공으로 바꾸지 않는다.
 
 시뮬레이터는 이 색인에 실행 능력을 추가하지 않는다. 벤더 동작이 정적으로 결합되어도 `시뮬레이션할 수 없음`이며, 무장 등급은 engine 계약을 따른다. 이 행의 자기 시험은 단계 결과와 기존 레지스트리 불변을 확인한다.
+
+## 29. std supply의 보호 되읽기 (S3-N2 작은 계약 변경, 판정 30)
+
+`protection` 그룹의 level 읽기 `protection_state`는 `voltage`(V, voltage 한계)와 `current`(A, current 한계)를 `setpoint_readback`으로 보고한다. `set_ovp`와 `set_ocp`의 `confirmed_by`는 이 읽기다. `watchdog` 그룹의 level 읽기 `watchdog_state`는 `state`(armed/disarmed/unknown, unknown은 미확인)와 `period`(s)를 같은 출처로 보고하며 `arm.confirmed_by`가 가리킨다. 둘 다 poll_period는 100 ms다. 쌍둥이는 기존 ovp/ocp/watchdog/period 상태에서 읽는다. 새로운 물리 의미나 실장비 검증을 만들지 않는다.
+
+현재 std 팩 파일과 독립 손 타입, 명령 표, 공급 팩 기대 다이제스트, 연결된 레지스트리/실행 입력 다이제스트와 기준 기록·대화록을 함께 다시 냈다. 바이트 해시는 PowerShell의 SHA-256으로 계산했고 제품 코덱으로 기준을 만들지 않았다. 앞 단계의 실행 사건 기대는 같고 새 입력을 가리키는 해시만 바뀐다. 1·2단계 명령 목록의 마지막 항목과 supply 읽기 수를 고친 이유도 이 두 선언이다(판정 24.13).

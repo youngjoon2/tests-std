@@ -795,6 +795,7 @@ impl Reader<'_> {
             "effect_refused" => &["detail"],
             "group_not_offered" => &["group"],
             "outside_region" => &["region"],
+            "span_unavailable" => &["span"],
             "image_unavailable" => &["image"],
             "identity_mismatch" | "identity_unverified" => &["identity"],
             _ => return Err(WireError::WrongType { field: "error" }),
@@ -866,6 +867,13 @@ impl Reader<'_> {
                 })?;
                 Ok(RefusalError::OutsideRegion(notes))
             }
+            "span_unavailable" => fields.object("span", |fields| {
+                Ok(RefusalError::SpanUnavailable {
+                    from: fields.string("from")?,
+                    got: Box::new(fields.object("got", |fields| self.line_value(fields))?),
+                    cause: fields.parsed("cause", hbs_record::WriteSpanCause::parse)?,
+                })
+            }),
             "image_unavailable" => fields.object("image", |fields| {
                 let from = fields.string("from")?;
                 let image = fields
@@ -915,6 +923,7 @@ impl Reader<'_> {
         let rule = fields.parsed("rule", LimitRule::parse)?;
         Ok(match rule {
             LimitRule::AboveMax => LimitRefusal::AboveMax(self.limit_note(fields)?),
+            LimitRule::BelowRatingMin => LimitRefusal::BelowRatingMin(self.limit_note(fields)?),
             LimitRule::Negative => LimitRefusal::Negative {
                 limit_kind: name(fields, "limit_kind")?,
                 got: fields.object("got", |fields| self.line_quantity(fields))?,
@@ -1211,7 +1220,8 @@ impl Reader<'_> {
 }
 
 /// The members an error carries in a refused action or read (`hbs_record.md` 4.2, 18.1).
-const REFUSAL_MEMBERS: [&str; 7] = [
+const REFUSAL_MEMBERS: [&str; 8] = [
+    "span",
     "refusal",
     "precondition",
     "detail",

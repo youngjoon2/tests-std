@@ -432,6 +432,16 @@ impl Line {
         self.decided
     }
 
+    pub(crate) fn pause(&mut self) -> Option<Judgement> {
+        (!self.decided).then(|| {
+            self.judged(
+                None,
+                None,
+                Verdict::Inconclusive(InconclusiveReason::PausedInWindow),
+            )
+        })
+    }
+
     /// The judging interval.
     pub(crate) fn span(&self) -> Span {
         self.span

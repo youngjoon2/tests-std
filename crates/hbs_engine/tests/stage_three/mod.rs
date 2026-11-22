@@ -1,4 +1,12 @@
-//! Contract 32a's stage boundaries; S3-N2 replaces these with behavior cases.
+//! Contract 32a's session behavior and public boundaries.
+
+mod arming;
+mod control;
+mod durability;
+mod fault_positions;
+mod images;
+mod interruption;
+mod releases;
 
 use std::sync::Arc;
 
@@ -143,24 +151,36 @@ fn inputs() -> Vec<SafetyInput> {
 }
 
 #[test]
-fn every_new_input_returns_the_stage_error_and_preserves_the_next_simulator_answer() {
+fn session_only_inputs_are_unexpected_and_preserve_the_next_simulator_answer() {
     let registry = registry_std();
     let dut = dut_board_a();
-    for input in inputs() {
+    for input in inputs().into_iter().filter(|input| {
+        matches!(
+            input,
+            SafetyInput::SessionOpened { .. }
+                | SafetyInput::Arm { .. }
+                | SafetyInput::PlanStored { .. }
+                | SafetyInput::HealthResult { .. }
+        )
+    }) {
         let mut probed = engine(runnable_pass(), &registry, &dut);
         let mut baseline = engine(runnable_pass(), &registry, &dut);
-        assert_eq!(
-            probed.handle(Input::Safety(Box::new(input.clone()))),
-            Err(EngineError::NotInThisStage),
+        assert!(
+            matches!(
+                probed.handle(Input::Safety(Box::new(input.clone()))),
+                Err(EngineError::UnexpectedInput { .. })
+            ),
             "before start: {input:?}"
         );
         assert_eq!(
             probed.handle(started(&["main"])),
             baseline.handle(started(&["main"]))
         );
-        assert_eq!(
-            probed.handle(Input::Safety(Box::new(input.clone()))),
-            Err(EngineError::NotInThisStage),
+        assert!(
+            matches!(
+                probed.handle(Input::Safety(Box::new(input.clone()))),
+                Err(EngineError::UnexpectedInput { .. })
+            ),
             "running: {input:?}"
         );
         let answer = Input::SafePlanResult {
@@ -176,7 +196,7 @@ fn every_new_input_returns_the_stage_error_and_preserves_the_next_simulator_answ
 }
 
 #[test]
-fn only_the_fixture_shape_requests_arming_and_it_still_returns_the_stage_error() {
+fn only_the_fixture_shape_requests_arming_and_constructs_an_engine() {
     let simulator = config();
     let rehearsal = hbs_engine::fixtures::rehearsal_config(1234);
     assert!(!simulator.session.requires_arming());
@@ -185,15 +205,14 @@ fn only_the_fixture_shape_requests_arming_and_it_still_returns_the_stage_error()
     assert_eq!(rehearsal.clock(), ClockName::Engine);
     assert_eq!(rehearsal.target.source(), Source::Simulated);
     assert_eq!(rehearsal.call_deadline_ms, 1234);
-    assert_eq!(
+    assert!(
         Engine::new(
             runnable_pass(),
             Arc::new(registry_std()),
             Arc::new(dut_board_a()),
             rehearsal
         )
-        .unwrap_err(),
-        EngineError::NotInThisStage
+        .is_ok()
     );
 }
 

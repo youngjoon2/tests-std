@@ -62,14 +62,37 @@ pub(crate) struct Held {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Holding {
-    Pair { role: Name, pair: Name },
+    Pair {
+        role: Name,
+        pair: Name,
+        release: Name,
+    },
+    ReleasedBy {
+        role: Name,
+        verb: Name,
+    },
     Handle(SlotId),
 }
 
 impl Held {
     /// Whether this is a holding of a state pair of `role`.
-    pub(crate) fn is_holding_of(&self, role: &Name) -> bool {
-        matches!(&self.what, Holding::Pair { role: held, .. } if held == role)
+    pub(crate) fn ended_by(&self, role: &Name, verb: &Name, safe: bool) -> bool {
+        match &self.what {
+            Holding::Pair { role: held, .. } => safe && held == role,
+            Holding::ReleasedBy {
+                role: held,
+                verb: release,
+            } => held == role && release == verb,
+            Holding::Handle(_) => false,
+        }
+    }
+
+    pub(crate) fn safe_entry(&self) -> Option<(&Name, &Name)> {
+        match &self.what {
+            Holding::Pair { role, release, .. } => Some((role, release)),
+            Holding::ReleasedBy { role, verb } => Some((role, verb)),
+            Holding::Handle(_) => None,
+        }
     }
 }
 
@@ -192,6 +215,7 @@ enum Stop {
 #[derive(Clone, Debug)]
 struct Section {
     part: Part,
+    deadline: Option<Nanos>,
     frames: Vec<Frame>,
     /// A stop that waits for the reads of the instant it came at.
     stopping: Option<(Stop, Nanos)>,
@@ -441,6 +465,7 @@ struct Releasing {
     /// The step of the action lines of the releases: the scope's.
     step: StepRef,
     action: Option<Box<Action>>,
+    attempted: Vec<Holding>,
 }
 
 /// What a step of the walk did.
@@ -465,6 +490,7 @@ impl Section {
     fn new(part: Part, root: Root) -> Section {
         Section {
             part,
+            deadline: None,
             frames: vec![Frame {
                 path: BlockPath {
                     root,
@@ -724,7 +750,64 @@ pub(crate) fn step(
     walk: &mut Walk,
     out: &mut Vec<Effect>,
 ) -> Result<Stepped, EngineError> {
+    if run.control.stops != 0 {
+        if matches!(walk.at, FileAt::Begin) {
+            return Ok(Stepped::Over);
+        }
+        if let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
+            && !section.part.goes_on()
+            && !section.frames.is_empty()
+        {
+            run_stop(run, cx, section, ctx, Stop::Error, None, out)?;
+        }
+        if let FileAt::Tests(tests) = &mut walk.at {
+            if tests.test.is_none() {
+                tests.next = tests.chosen.len();
+            }
+            if let Some(test) = &mut tests.test
+                && matches!(test.at, TestAt::Arm | TestAt::Arming(_))
+            {
+                test.stop = Some(Stop::Error);
+                test.at = TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
+            }
+        }
+    }
+    if let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
+        && section.deadline.is_some_and(|deadline| run.now >= deadline)
+        && !section.frames.is_empty()
+    {
+        let frame = &section.frames[0];
+        if let Some(node) = block(cx, &frame.path)?.get(frame.next) {
+            record(
+                out,
+                EventBody::NodeError(hbs_record::NodeErrorEvent {
+                    step: node.step.clone(),
+                    phase: hbs_record::NodePhase::Teardown,
+                    cause: Detail {
+                        kind: "teardown_expired".to_owned(),
+                        text: None,
+                    },
+                    value: None,
+                }),
+            );
+        }
+        run_stop(run, cx, section, ctx, Stop::Error, None, out)?;
+        run.teardown_at = None;
+        walk.sampling = None;
+        return Ok(Stepped::On);
+    }
     if serve(run, cx, walk, out)? {
+        if section_of(&mut walk.at, walk.file, cx).is_some_and(|(s, _)| s.stopped.is_some()) {
+            run.control.paused = false;
+            run.control.pause_requested = false;
+        }
+        return Ok(Stepped::On);
+    }
+    if run.control.paused {
+        let found = candidates(&walk.watches, None);
+        if !found.is_empty() {
+            wait_for(run, &found, None, out)?;
+        }
         return Ok(Stepped::On);
     }
     let file = walk.file;
@@ -837,6 +920,7 @@ pub(crate) fn step(
                                     owner: Owner::File(file),
                                     step,
                                     action: None,
+                                    attempted: Vec::new(),
                                 },
                                 false,
                             );
@@ -888,6 +972,7 @@ pub(crate) fn step(
                     owner: Owner::File(file),
                     step,
                     action: None,
+                    attempted: Vec::new(),
                 },
                 true,
             );
@@ -1115,6 +1200,7 @@ fn test_step(
                     owner: Owner::Test(test.test),
                     step: planned.step.clone(),
                     action: None,
+                    attempted: Vec::new(),
                 });
             }
         }
@@ -1549,20 +1635,21 @@ fn subscribe(
     reading: &Name,
     out: &mut Vec<Effect>,
 ) -> Result<bool, EngineError> {
-    let refused = match guard::subscription(&cx.ask(&run.opened, role)?, reading) {
-        Ok(()) => None,
-        Err(Refusal::Refused(error)) => {
-            let text = match &error {
-                RefusalError::GroupNotOffered { group } => Some(group.as_str().to_owned()),
-                _ => None,
-            };
-            Some(Detail {
-                kind: error.as_str().to_owned(),
-                text,
-            })
-        }
-        Err(Refusal::Undeclared) => return Err(mismatch(role)),
-    };
+    let refused =
+        match guard::subscription(&cx.ask(&run.opened, run.session.as_ref(), role)?, reading) {
+            Ok(()) => None,
+            Err(Refusal::Refused(error)) => {
+                let text = match &error {
+                    RefusalError::GroupNotOffered { group } => Some(group.as_str().to_owned()),
+                    _ => None,
+                };
+                Some(Detail {
+                    kind: error.as_str().to_owned(),
+                    text,
+                })
+            }
+            Err(Refusal::Undeclared) => return Err(mismatch(role)),
+        };
     let mut subscription = Subscription::new(role.clone(), reading.clone());
     if let Some(detail) = &refused {
         subscription.answer(false, Some(detail.clone()));
@@ -1971,7 +2058,7 @@ fn read_call(
         cause,
         args: args.to_vec(),
     };
-    let ask = cx.ask(&run.opened, role)?;
+    let ask = cx.ask(&run.opened, run.session.as_ref(), role)?;
     match guard::read(&ask, reading, args, call_cause, step) {
         Ok(cleared) => {
             run.emit(cx, cleared, line, out)?;
@@ -2116,6 +2203,7 @@ fn wait_for(
         .iter()
         .map(|(_, next)| *next)
         .chain(target)
+        .chain(run.teardown_at)
         .min()
         .ok_or_else(lost_place)?;
     if next <= run.now {
@@ -2395,7 +2483,21 @@ fn part_step(
     handles: &mut Vec<(SlotId, HandleState)>,
     out: &mut Vec<Effect>,
 ) -> Result<bool, EngineError> {
+    if matches!(section.part, Part::Teardown | Part::FileTeardown) {
+        let deadline = match section.deadline {
+            Some(deadline) => deadline,
+            None => {
+                let deadline = crate::session::after(run.now, crate::TEARDOWN_LIMIT_MS)?;
+                section.deadline = Some(deadline);
+                deadline
+            }
+        };
+        run.teardown_at = Some(deadline);
+    } else {
+        run.teardown_at = None;
+    }
     let Some(frame) = section.frames.last_mut() else {
+        run.teardown_at = None;
         return Ok(false);
     };
     let nodes = block(cx, &frame.path)?;
@@ -2890,7 +2992,7 @@ fn begin(
             if let Err(why) = times_of_windows(&invoke.windows, &run.slots) {
                 return unfilled(run, cx, section, ctx, node, iters, why, out);
             }
-            let ask = cx.ask(&run.opened, &invoke.role)?;
+            let ask = cx.ask(&run.opened, run.session.as_ref(), &invoke.role)?;
             let verb = ask
                 .kind
                 .verb(&invoke.verb)
@@ -3607,7 +3709,7 @@ fn action_step(
     let state = std::mem::replace(&mut action.state, Acting::Sent);
     match state {
         Acting::Admitted(admitted) => {
-            let ask = cx.ask(&run.opened, &action.line.role)?;
+            let ask = cx.ask(&run.opened, run.session.as_ref(), &action.line.role)?;
             match admitted
                 .next(&ask)
                 .map_err(|_| mismatch(&action.line.role))?
@@ -3756,19 +3858,27 @@ fn take_holding(
     line: &ActionLine,
     owner: Owner,
 ) -> Result<(), EngineError> {
-    let SafeFit::Reach { verb: safe, .. } = &cx.role(&line.role)?.safe else {
-        return Ok(());
-    };
     let kind = cx.kind(&line.role)?;
-    let Some(pair) = kind.verb(&line.verb).and_then(|verb| verb.pair.clone()) else {
+    let verb = kind.verb(&line.verb).ok_or_else(|| mismatch(&line.role))?;
+    let what = if let Some(release) = &verb.released_by {
+        Holding::ReleasedBy {
+            role: line.role.clone(),
+            verb: release.clone(),
+        }
+    } else if let Some(pair) = &verb.pair {
+        let SafeFit::Reach { verb: safe, .. } = &cx.role(&line.role)?.safe else {
+            return Ok(());
+        };
+        if *safe == line.verb {
+            return Ok(());
+        }
+        Holding::Pair {
+            role: line.role.clone(),
+            pair: pair.clone(),
+            release: safe.clone(),
+        }
+    } else {
         return Ok(());
-    };
-    if *safe == line.verb {
-        return Ok(());
-    }
-    let what = Holding::Pair {
-        role: line.role.clone(),
-        pair,
     };
     run.held.retain(|held| held.what != what);
     run.held.push(Held { owner, what });
@@ -3793,7 +3903,7 @@ fn action_reply(
 ) -> Result<Replied, EngineError> {
     match std::mem::replace(&mut action.state, Acting::Sent) {
         Acting::Preconditioning(awaiting) => {
-            let ask = cx.ask(&run.opened, &action.line.role)?;
+            let ask = cx.ask(&run.opened, run.session.as_ref(), &action.line.role)?;
             match awaiting.judge(&ask, reply) {
                 Ok(admitted) => {
                     action.state = Acting::Admitted(admitted);
@@ -4256,13 +4366,28 @@ fn judge_message(
         .streams
         .get(message.index)
         .and_then(|subscription| subscription.watermark);
-    let run_clock = cx.simulated().then(|| cx.clock());
+    let trusted_clock = cx.simulated()
+        || run.session.as_ref().is_some_and(|session| {
+            run.streams
+                .get(message.index)
+                .and_then(|stream| session.device(&stream.role))
+                .is_some_and(|device| {
+                    session.description.connections.iter().any(|connection| {
+                        connection.name == device.description.connection
+                            && connection.common_counter
+                    })
+                })
+        });
+    let run_clock = trusted_clock.then(|| cx.clock());
     let mut stops = Vec::new();
     for item in &batch.items {
         let ItemIn::Understood(item) = item else {
             continue;
         };
         for (line, watch) in lines.iter_mut() {
+            if run.control.paused && !*watch {
+                continue;
+            }
             let Some(outcome) = line.item(batch.seq, message.at, item, watermark, run_clock) else {
                 continue;
             };
@@ -4274,7 +4399,40 @@ fn judge_message(
     Ok(stops)
 }
 
-// ----- releases (H2) -----
+/// Pausing permanently disqualifies windows already open; later stream data stays recorded
+/// but cannot turn those windows into passes. Watch lines are deliberately untouched.
+pub(crate) fn pause_windows(
+    cx: &Context,
+    walk: &mut Walk,
+    slots: &mut value::Slots,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let Some((section, _)) = section_of(&mut walk.at, walk.file, cx) else {
+        return Ok(());
+    };
+    for frame in &mut section.frames {
+        if let Work::Windows(windows) = &mut frame.work {
+            for window in windows {
+                for watcher in &mut window.lines {
+                    let outcome = match watcher {
+                        Watcher::Polled(polled) => polled.line.pause(),
+                        Watcher::Event(line) => line.pause(now),
+                    };
+                    if let Some(outcome) = outcome {
+                        verdict(out, cx, watcher.step().clone(), watcher.mode(), outcome);
+                        if let Some(slot) = watcher.slot() {
+                            slots.set(slot, Slot::Missing(Unfilled::Failed));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+
+    // ----- releases (H2) -----
+}
 
 /// What a step of a scope's releases did.
 enum Released {
@@ -4305,21 +4463,22 @@ fn release_step(
         }
         return Ok(Released::On);
     }
-    let Some(index) = run
-        .held
-        .iter()
-        .rposition(|held| held.owner == releasing.owner)
-    else {
+    let Some(index) = run.held.iter().rposition(|held| {
+        held.owner == releasing.owner && !releasing.attempted.contains(&held.what)
+    }) else {
         return Ok(Released::Over);
     };
-    let held = run.held.remove(index);
+    let held = run.held[index].clone();
+    releasing.attempted.push(held.what.clone());
     match held.what {
-        Holding::Pair { role, .. } => {
-            let SafeFit::Reach { verb, .. } = &cx.role(&role)?.safe else {
-                return Ok(Released::On);
-            };
-            let ask = cx.ask(&run.opened, &role)?;
-            let declared = ask.kind.verb(verb).ok_or_else(|| mismatch(&role))?;
+        Holding::Pair {
+            role,
+            release: verb,
+            ..
+        }
+        | Holding::ReleasedBy { role, verb } => {
+            let ask = cx.ask(&run.opened, run.session.as_ref(), &role)?;
+            let declared = ask.kind.verb(&verb).ok_or_else(|| mismatch(&role))?;
             let line = ActionLine {
                 step: releasing.step.clone(),
                 role: role.clone(),
@@ -4339,6 +4498,7 @@ fn release_step(
             }
         }
         Holding::Handle(slot) => {
+            run.held.remove(index);
             if let Some((_, state)) = handles.iter_mut().find(|(candidate, _)| *candidate == slot)
                 && let HandleState::Started(_, items) = *state
             {

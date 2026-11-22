@@ -82,7 +82,7 @@ const SIM_FAULTS: &str =
 
 /// The type-set digest every re-issued session cites in `initialize`: the one type file a run on
 /// `board_a` gives the simulator, the stage-2 `supply.type.toml` (`hbs_cli.md` 20.8).
-const CITED: &str = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
+const CITED: &str = "b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91";
 
 /// The `> ` lines of a transcript: what the host writes, in order.
 fn requests(transcript: &str) -> Vec<&str> {

@@ -24,6 +24,10 @@ pub const T2_MS: u64 = 5_000;
 pub const TEARDOWN_LIMIT_MS: u64 = 10_000;
 /// Kick four times per second; a stalled engine stops producing these effects.
 pub const KICK_PERIOD_MS: u64 = 250;
+/// Requested device watchdog duration (decision 30). Not a user setting.
+pub const WATCHDOG_PERIOD: Nanos = Nanos(2_000_000_000);
+/// Accepted device watchdog duration is between four kicks and the requested duration.
+pub const WATCHDOG_MIN_PERIOD: Nanos = Nanos(1_000_000_000);
 
 /// A connection already opened by the host. No executable, port, address or transport is
 /// accepted here. The runtime's timing declarations are optional, never replaced by zero.
@@ -176,8 +180,8 @@ pub struct SessionSafeResult {
     pub reason: Option<Detail>,
 }
 
-/// The contract's new inputs. All return NotInThisStage until S3-N2, without changing the
-/// engine, including on a simulator session. This enum has no feature-dependent variant.
+/// Session facts and control requests. Session-only facts cannot turn a simulator into an
+/// armed session. This enum has no feature-dependent variant.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SafetyInput {
@@ -283,9 +287,15 @@ pub enum SafetyEffect {
     },
     Safe {
         device: Name,
+        /// Remaining round delay/grace plus the bounded safety exchange interval.
+        deadline_ms: u64,
     },
     Cancel {
         connection: Name,
+        serial: CallSerial,
+    },
+    /// The simulator has one port and no arming-session connection name.
+    CancelSimulator {
         serial: CallSerial,
     },
     WakeAt {

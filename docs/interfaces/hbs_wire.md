@@ -156,7 +156,7 @@ pub mod record {
 - **값의 `t`**는 `[ns, ns]` 또는 `[null, ns]`다. `null`은 이른 쪽 경계를 모른다는 것(`TimeInterval::earliest`의 `None`)이다. 다른 모양은 `WrongType`이다. 두 끝의 크기 순서는 보지 않는다. 받은 대로 옮긴다.
 - **읽기**는 `device.invoke`다. `verb`가 읽기의 이름이고 `args`는 `{}`이며, 응답의 `values`가 필드마다 하나를 가진다(OD-2). 동작의 응답은 `values`가 `{}`다.
 - **오류 객체**(OD-16). `kind`는 `not_sent rejected outcome_unknown io unsupported out_of_range` 가운데 하나다(설계 4장). `code`는 종류마다 정해져 있고(그 순서로 1~6, `ErrorKind::code`), `message`는 종류의 철자다. 그래서 오류 줄도 바이트로 정확하고 아무도 자유 글에서 뜻을 읽지 않는다. 자유 글은 `detail`에 있다. 읽을 때 `code`와 `message`는 받은 그대로 두고 뜻은 `data.kind`만 가진다. 오류 `rejected`는 장비에 닿기 전에 거절했다는 것이고, 응답 `outcome`의 `rejected`는 장비가 거절로 답했다는 것이다.
-- **안전 계획의 뜻**(OD-33). `target`은 그 타입(뒤에는 역할)이 선언한, 안전 상태에 이르는 동작의 이름이다. `delay_ms`는 계획을 실행하기 시작한 때부터 센다. `grace_ms`는 끊을 수 없는 동작이 진행 중일 때 먼저 계속하게 둘 시간이다. `revision`은 장치마다 저장할 때 하나씩 오르고, 저장된 것보다 크지 않은 판은 오류 `out_of_range`다.
+- **안전 계획의 뜻**(OD-33, S3 판정 32). `target`은 그 타입(뒤에는 역할)이 선언한, 안전 상태에 이르는 동작의 이름이다. `delay_ms`는 접속점의 안전화 회차 시작부터 센다. 열린 회차가 없을 때의 첫 `device.safe` 또는 stdin EOF/전송 실패가 회차를 연다. 같은 회차의 다른 장비와 사다리의 둘째 `device.safe`는 시작 시각을 다시 잡지 않는다. 이미 지난 지연은 즉시 실행하며 값을 바꾸지 않는다. `device.safe` 이외의 장비 요청(`device.close`와 확인 읽기 포함) 또는 연결의 끝이 회차를 닫고, `device.kick`, `device.cancel`, credit은 닫지 않는다. `grace_ms`는 끊을 수 없는 동작이 진행 중일 때 먼저 계속하게 둘 시간이다. `revision`은 장치마다 저장할 때 하나씩 오르고, 저장된 것보다 크지 않은 판은 오류 `out_of_range`다. wire 멤버는 늘지 않는다. 손 기준은 `fixtures/s3/adapter/safety-round.cases`다.
 - **`device.safe`의 응답**은 채널마다 그 계획의 동작을 보냈는지(`commanded`)만 말한다. 도달은 엔진이 확인 읽기로 본다(설계 4장).
 - **칸.** `Method::class`: `device.safe`는 긴급, 묶음 A의 나머지는 일반이다(계약 20의 `Lane`). 묶음 B의 칸은 17.1절이다.
 - **envelope.** 키와 그 순서는 `hbs_rpc`가 쓰는 대로다. `hbs_rpc`는 envelope 키를 바이트 순서로 정렬해 쓴다. 요청은 `id`, `jsonrpc`, `method`, `params`, 정상 응답은 `id`, `jsonrpc`, `result`, 오류 응답은 `error`, `id`, `jsonrpc`다(16절 3). 요청 id는 연결마다 `rpc:1`, `rpc:2`, ...다(`hbs_rpc.md`).
@@ -673,8 +673,8 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 | 프로필 | 해시한 글의 줄(타입 id) | 값 |
 |---|---|---|
-| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821` |
-| `rig_a`(`demo_fan`) | `demo.fan@1`, `supply@1` | `d5438008baf3e4426c9bafbcbb549d3d5c207a0ad66de31e05c18e37c2b116e9` |
+| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `bf010071fe082abc02fb7e62ed304091a378bcce309ee114bed18009b3dee4fd` |
+| `rig_a`(`demo_fan`) | `demo.fan@1`, `supply@1` | `1f711e6b41ac9cf75fca037c7086d0bcd0b9725ea8b2de23d54d3ea118282bd8` |
 
 두 값과 아래 `board_a`의 값은 계약 변경 S3-CS가 std 개정(`supply.type.toml`, `debugger.type.toml`의 바이트)으로 제자리에서 다시 낸 것이다. 대화록에서 바뀐 것은 `initialize` 두 줄의 `manifest_sha256`뿐이다(`fixtures/README.md` 2단계 절의 덧붙임 7).
 
@@ -793,7 +793,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 1단계 대화록(`fixtures/s1/transcripts/<id>.transcript`)에서 아래만 다르다. 그 밖의 줄은 바이트로 같다.
 
 1. **형식 줄** `hbs-transcript 1 bundle B`(20.11절의 4와 같은 규칙: 열기 답의 `groups`와 `ratings`가 2단계의 것이다). 묶음 B의 메시지는 없다.
-2. **악수.** `initialize`의 `manifest_sha256`(양쪽)은 2단계 `supply.type.toml` 하나의 타입 집합 다이제스트 `d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064`다(해시한 글은 `type supply@1 sha256:9325d513…`와 LF, `runs.txt`의 `types board_a`). `board_a`의 역할은 `main` 하나다(`hbs_cli.md` 20.4절의 A11).
+2. **악수.** `initialize`의 `manifest_sha256`(양쪽)은 2단계 `supply.type.toml` 하나의 타입 집합 다이제스트 `b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91`다(해시한 글은 `type supply@1 sha256:9325d513…`와 LF, `runs.txt`의 `types board_a`). `board_a`의 역할은 `main` 하나다(`hbs_cli.md` 20.4절의 A11).
 3. **열기 답.** `main`의 끝점은 20.2절의 표 그대로다: `groups` `["protection","watchdog","remote_sense"]`, `channels` `["1"]`, `ratings` `{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}`.
 4. **`a_peer_faults`의 해제.** `on`의 교환(`rpc:6`) 바로 뒤에 엔진이 첫 테스트 끝에 놓는 `main.off`(`hbs_record.md` 16.6절)의 교환이 하나 선다: `device.invoke` `{"device":"d1","endpoint":"twin","call":"c4","verb":"off","channel":"1","args":{},"deadline_ms":5000}`(`rpc:7`), 답 `{"outcome":"done","values":{}}`. 그 뒤의 요청 id와 호출 번호는 하나씩 밀린다(`rpc:8`부터, `c5`부터). 상대의 다른 답은 1단계 그대로다.
 5. **`a_sim_faults`의 묶음 밖 메서드.** 1단계의 `device.subscribe`(`params` `{}`)는 2단계 시뮬레이터에서 묶음 B의 메서드이고 `params`를 먼저 읽어 `rejected`(계약이 아닌 `detail`)가 된다(`hbs_sim.md` 21.2절, 22절의 29e 표). 그 자리에 어느 묶음도 쓰지 않는 이름 `fixture.no_such_method`(`params` `{}`, 아래 "예약한 이름")를 둔다: 묶음 A와 B 밖의 메서드라 `params`를 읽지 않고 `unsupported`(`detail` 없음)이고, 답의 바이트는 1단계 그대로다(꾸러미 S2-C3 행 i2의 요청 6. 꾸러미 S2-C 결정 39절의 C19가 닫았다). 뒤 묶음이 계획한 이름(묶음 C의 `device.cancel`, `device.kick`, `device.health`, 12절)은 쓰지 않는다: 그 묶음이 서면 기준이 거짓이 된다. 1단계가 고른 `device.subscribe`가 묶음 B로 거짓이 된 것과 같다.
@@ -1087,3 +1087,7 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 20.4절). 기존 1·2단계 fixture의 바이트는 r1에서 변하지 않는다. r1 시험의 새 줄은 직접 쓴 JSON이며 시험 대상 코덱으로 만들지 않았다. `tests/stage_three_record/`가 일곱 새 종류, 머리/역할/플래그, 안전 이유/미지 멤버, static_check와 새 fault/detail을 각각 확인한다. 기존 기준 왕복과 생성 속성 시험은 기존 의미를 그대로 검증한다.
 
 정책 등록 요청: 두드러진 새 전송 이름 `in_job`, `kill_on_close`, `breakaway`, `verification`, `unknown_fields`, `rehearsal`은 보호 파일 wire-fields.txt에 주도 세션이 등록한다. 흔한 키 arming, bench, jobs, capability, level, expected, reported, fields, key, value, connection, reason, action, until, deadline, phase, cause, permit, fingerprint는 일반 키 목록의 판단을 요청한다. 기록 타입의 Rust 필드 이름과 wire 문자열 리터럴은 같은 책임이 아니다. JSON 키 리터럴은 hbs_wire 안에 둔다.
+
+### 26.5 가드 거부의 좁은 넓힘 (S3-N2)
+
+계약 53의 `below_rating_min` 항목은 `above_max`와 같은 필드 순서 `rule, limit, limit_kind, bound, got, from`이다. `span_unavailable`은 `error` 바로 다음 `span` 객체에 `from, got, cause`를 순서대로 쓴다. 값은 기존 값 규칙이며 cause는 `missing / zero / overflow`만 읽는다. 다른 거부나 발행 결과에 `span`이 있으면 배제된 멤버 오류다. `hbs_record.md` 20.8절의 손 기준과 독립 값에 대한 양방향 바이트 일치 시험이 이 넓힘의 근거다.

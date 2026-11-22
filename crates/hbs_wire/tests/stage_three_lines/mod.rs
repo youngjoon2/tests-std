@@ -133,7 +133,8 @@ fn each_new_record_body_has_the_ordered_members_and_the_independent_typed_facts(
                 detail(&json["cause"], &error.cause);
                 assert_eq!(json["step"]["in"], error.step.input.as_str());
                 assert_eq!(json["step"]["line"], error.step.line);
-                assert_eq!(json["step"]["path"], serde_json::json!(["file", "test:1"]));
+                let path: Vec<_> = error.step.path.iter().map(|part| part.as_text()).collect();
+                assert_eq!(json["step"]["path"], serde_json::json!(path));
                 match &error.value {
                     None => assert!(json.get("value").is_none()),
                     Some(LineValue::Known(DataValue::Int(n))) => {
@@ -306,7 +307,7 @@ fn all_stage_three_spellings_have_a_hand_row_and_unknown_data_is_not_normalized(
     );
     assert_eq!(
         select("node_error", "phase"),
-        ["wait", "repeat", "for_each"]
+        ["wait", "repeat", "for_each", "teardown"]
     );
     assert_eq!(values[40]["detail"]["kind"], "received_message_lost");
     assert_eq!(values[41]["detail"]["kind"], "empty_subscription");

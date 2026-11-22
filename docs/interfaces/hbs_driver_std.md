@@ -26,6 +26,8 @@ manifest와 descriptor는 `hbs_files`의 용도별 한도로 읽고, descriptor�
 
 따라서 s2 relay8은 기존 바이트 그대로 두 안전 위치에 유효하고 설계 14장의 안전 관련 수정 후보는 없다. safe_plan의 저장/원자 교체/누락/빈 계획, delay·grace·EOF 기한, stderr, 취소와 중복 방지는 adapter 계약을 따른다. 안전 지령 완료를 물리적 안전 상태 확인으로 기록하지 않는다.
 
+판정 32의 안전화 회차도 adapter 계약 3.1절을 따른다. 같은 접속점의 연속 device.safe와 사다리의 둘째 요청은 첫 요청의 공통 시작 시각을 쓴다. 회차 없는 EOF는 새 기준이고 열린 회차의 EOF는 같은 기준이다. device.safe 이외의 장비 요청이나 연결 끝은 회차를 닫되 kick/cancel/credit은 닫지 않는다. 드라이버가 항목마다 별도 상대 지연을 더하지 않는다. 기준은 `fixtures/s3/adapter/safety-round.cases`다.
+
 ## 4. 교환과 실패
 
 `hbs_bench.md` 32절이 키·자리표시·프레이밍·체크섬·sim의 유일한 문법이다. 절대 호출 기한과 선언한 reply_timeout 중 더 이른 것을 사용한다. 보조 OPC/오류 확인, 간격 기다림, 읽기의 부분 진행이 기한을 늘리지 않는다. 호출마다 장비 IO 하나만 진행하고 안전/취소의 독립 제어 길을 adapter에 제공한다.

@@ -1,7 +1,7 @@
 hbs-transcript 1 control engine lost after progress
 > {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
 < {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
-> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc"}],"profile_chain":[{"path":"*","sha256":"6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7"}],"input_sha256":"cbab5797cbcb4a03160c885bd5d9177be200b6e7bb04c7c7785e9451b2b3a013","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc"}],"profile_chain":[{"path":"*","sha256":"6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7"}],"input_sha256":"1bfc09da25479a04bdbdb88da72502417e5bca36bdcf94a59e5f64a983005e6d","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
 < {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*"}}
 < {"jsonrpc":"2.0","method":"run.progress","params":{"target":"simulated","run":"*","frames":[{"kind":"test","title":"Power-on boot check","step":{"in":"sha256:5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc","line":6,"path":["file","test:1"]},"iteration":[]}]}}
 ! exit 1

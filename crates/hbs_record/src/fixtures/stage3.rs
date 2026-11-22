@@ -422,6 +422,16 @@ pub fn line_variants_c() -> Vec<Event> {
             2,
         ),
         fault(FaultKind::PortLost, detail("empty_subscription", None), 3),
+        EventBody::NodeError(NodeErrorEvent {
+            step: step(
+                &digest('a'),
+                9,
+                &[ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Teardown],
+            ),
+            phase: NodePhase::Teardown,
+            cause: detail("teardown_expired", None),
+            value: None,
+        }),
     ];
     bodies
         .into_iter()
@@ -452,10 +462,10 @@ pub fn events_s3_limit_static() -> Vec<Event> {
         match &mut event.body {
             EventBody::Header(value) => {
                 value.registry = exact_digest(
-                    "sha256:99db3013cc4bb33142fe3743ebc5c224dc3a791ab935691367edbd0663bc7e30",
+                    "sha256:3ae433b51efabb30cb6c602f2eeead83ba81ba83721e5ab1fba316b59e0d5779",
                 );
                 value.input_digest = exact_digest(
-                    "sha256:80e060150a6199973f9300a95cad61121b2ccca53d90b6fc463767438c299937",
+                    "sha256:93320466931d9b0a960d7a463670d19a9ed5478a2feda7c5605cae777cc4fcca",
                 );
                 for input in &mut value.inputs {
                     if input.kind == crate::InputKind::Type {

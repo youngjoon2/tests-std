@@ -260,6 +260,19 @@ impl EventLine {
         self.decided
     }
 
+    pub(crate) fn pause(&mut self, now: Nanos) -> Option<Judgement> {
+        (!self.decided).then(|| {
+            self.judged(
+                Verdict::Inconclusive(InconclusiveReason::PausedInWindow),
+                None,
+                None,
+                None,
+                None,
+                now,
+            )
+        })
+    }
+
     /// The end of the judging interval, once the window is open.
     pub(crate) fn end(&self) -> Option<Nanos> {
         self.span.map(|span| span.end)

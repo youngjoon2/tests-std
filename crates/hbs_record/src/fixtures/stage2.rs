@@ -57,7 +57,7 @@ pub const TEXT_VARIANTS_B: &str = include_str!("../../../../fixtures/s2/runs/var
 /// `rig_a.sim.toml` and the registry content digest of the demo project. The hashed text is
 /// written out in `hbs_record.md` 16.5; row j3 lists it in `fixtures/s2/digests/runs.txt`.
 pub fn run_input_digest_demo_fan_limit() -> Digest {
-    let text = "sha256:2e8d3cfedd97e3dd33a4317ea6ba8a43b14eec872abc6cad6453fcab4492dc7e";
+    let text = "sha256:3053828d8d6a2028f142887a505ac69fb76fe7b7c1c6275f3a48330a066206a8";
     match Digest::new(text) {
         Some(digest) => digest,
         None => panic!("hbs_record::fixtures::run_input_digest_demo_fan_limit: `{text}`"),

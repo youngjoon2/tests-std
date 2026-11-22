@@ -543,6 +543,8 @@ pub struct UnboundNote {
 pub enum LimitRule {
     /// Above the maximum of the role's binding.
     AboveMax,
+    /// Below the instrument's declared lower rating; distinct from an allowed DUT minimum.
+    BelowRatingMin,
     /// Below zero (design 7: a negative value is refused). No limit of the role was broken.
     Negative,
     /// Not comparable with the role's binding of its kind: another dimension, or not a quantity.
@@ -551,19 +553,22 @@ pub enum LimitRule {
 
 spellings!(LimitRule {
     AboveMax => "above_max",
+    BelowRatingMin => "below_rating_min",
     Negative => "negative",
     Incomparable => "incomparable",
 });
 
 /// One limit-bound value the guard refused, with the rule it broke.
 ///
-/// Each variant holds what that rule is about and nothing else: only a value above the maximum
-/// names a limit and its bound, because only there a bound of the role was broken.
+/// Each variant holds what that rule is about: an upper bound or an instrument's lower
+/// bound names that limit; negative and incomparable values do not invent a broken bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LimitRefusal {
     /// The value is above the maximum: the note names the limit, its bound, the value and where
     /// it came from.
     AboveMax(LineLimitNote),
+    /// The instrument cannot provide this value. The note names `rating` and its lower bound.
+    BelowRatingMin(LineLimitNote),
     /// The value is below zero.
     Negative {
         limit_kind: Name,
@@ -586,6 +591,7 @@ impl LimitRefusal {
     pub fn rule(&self) -> LimitRule {
         match self {
             LimitRefusal::AboveMax(_) => LimitRule::AboveMax,
+            LimitRefusal::BelowRatingMin(_) => LimitRule::BelowRatingMin,
             LimitRefusal::Negative { .. } => LimitRule::Negative,
             LimitRefusal::Incomparable { .. } => LimitRule::Incomparable,
         }
@@ -614,6 +620,12 @@ pub enum RefusalError {
     /// (step 5): one note per address argument and per image segment outside, in argument
     /// order and then segment order.
     OutsideRegion(Vec<RegionNote>),
+    /// The declaration cannot establish the complete span of an address write.
+    SpanUnavailable {
+        from: String,
+        got: Box<LineValue>,
+        cause: WriteSpanCause,
+    },
     /// An image argument of a `destructive` verb has no image fact that can be checked
     /// (step 5).
     ImageUnavailable {
@@ -664,6 +676,7 @@ impl RefusalError {
             RefusalError::EffectRefused { .. } => "effect_refused",
             RefusalError::GroupNotOffered { .. } => "group_not_offered",
             RefusalError::OutsideRegion(_) => "outside_region",
+            RefusalError::SpanUnavailable { .. } => "span_unavailable",
             RefusalError::ImageUnavailable { .. } => "image_unavailable",
             RefusalError::IdentityMismatch(_) => "identity_mismatch",
             RefusalError::IdentityUnverified { .. } => "identity_unverified",
@@ -677,11 +690,24 @@ impl RefusalError {
 pub struct RegionNote {
     /// `arg:<name>`: the address argument, or the image argument the segment belongs to.
     pub from: String,
-    /// The address of an address argument (first and last are that address), or the segment
+    /// The complete declared span of an address argument, or the segment
     /// of the image. Both ends are written as address values, the spelling of an address in
     /// the line's `args` (`hbs_record.md` 4.5, 18.1).
     pub range: AddressRange,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteSpanCause {
+    Missing,
+    Zero,
+    Overflow,
+}
+
+spellings!(WriteSpanCause {
+    Missing => "missing",
+    Zero => "zero",
+    Overflow => "overflow",
+});
 
 /// Why an image argument has no image fact the guard can check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

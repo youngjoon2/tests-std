@@ -257,9 +257,10 @@ pub enum NodePhase {
     Wait,
     Repeat,
     ForEach,
+    Teardown,
 }
 
-spellings!(NodePhase { Wait => "wait", Repeat => "repeat", ForEach => "for_each" });
+spellings!(NodePhase { Wait => "wait", Repeat => "repeat", ForEach => "for_each", Teardown => "teardown" });
 
 /// An error of a node without a verdict line. The step is the failing node itself.
 #[derive(Clone, Debug, PartialEq, Eq)]

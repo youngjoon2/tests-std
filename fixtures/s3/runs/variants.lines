@@ -41,3 +41,4 @@ hbs-lines 1 record
 {"k":"fault","n":39,"kind":"journal_write_failed","detail":{"kind":"io","text":"example journal write refused"},"at":1,"clock":"engine","source":"simulated"}
 {"k":"fault","n":40,"kind":"port_lost","detail":{"kind":"received_message_lost","text":"example invalid reply"},"at":2,"clock":"engine","source":"simulated"}
 {"k":"fault","n":41,"kind":"port_lost","detail":{"kind":"empty_subscription"},"at":3,"clock":"engine","source":"simulated"}
+{"k":"node_error","n":42,"step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":9,"path":["file","test:1","teardown"]},"phase":"teardown","cause":{"kind":"teardown_expired"},"source":"simulated"}

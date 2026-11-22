@@ -1,6 +1,6 @@
 hbs-transcript 1 bundle B
-> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821"}}
-< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-sim","version":"*"},"manifest_sha256":"ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821"}}
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"bf010071fe082abc02fb7e62ed304091a378bcce309ee114bed18009b3dee4fd"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-sim","version":"*"},"manifest_sha256":"bf010071fe082abc02fb7e62ed304091a378bcce309ee114bed18009b3dee4fd"}}
 > {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"main","driver":"sim","address":"sim:main","settings":{},"mode":"normal","deadline_ms":5000}}
 < {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":null,"endpoints":[{"id":"twin","type":"supply@1","groups":["protection","watchdog","remote_sense"],"channels":["1"],"ratings":{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}}],"sent":[]}}
 > {"id":"rpc:3","jsonrpc":"2.0","method":"device.open","params":{"instance":"bus","driver":"sim","address":"sim:bus","settings":{},"mode":"normal","deadline_ms":5000}}

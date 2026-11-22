@@ -48,7 +48,7 @@ pub fn digest_std_manifest() -> Digest {
 pub fn digest_std_supply() -> Digest {
     known(
         "digest_std_supply",
-        "sha256:9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b",
+        "sha256:7bab472fe7684813d5b2d46039ce1b77cc6c780e1f5214ad511666eb5528cc37",
     )
 }
 
@@ -146,17 +146,25 @@ pub fn std_supply_v1() -> DeviceType {
                 "output",
                 Some("output"),
             ),
-            verb(
-                Some("protection"),
-                "set_ovp",
-                EffectClass::Setpoint,
-                vec![limited("voltage", Dimension::Voltage, "voltage")],
+            set_confirmed(
+                verb(
+                    Some("protection"),
+                    "set_ovp",
+                    EffectClass::Setpoint,
+                    vec![limited("voltage", Dimension::Voltage, "voltage")],
+                ),
+                "protection_state",
+                None,
             ),
-            verb(
-                Some("protection"),
-                "set_ocp",
-                EffectClass::Setpoint,
-                vec![limited("current", Dimension::Current, "current")],
+            set_confirmed(
+                verb(
+                    Some("protection"),
+                    "set_ocp",
+                    EffectClass::Setpoint,
+                    vec![limited("current", Dimension::Current, "current")],
+                ),
+                "protection_state",
+                None,
             ),
             Verb {
                 requires_fresh: vec![name("setpoint")],
@@ -171,11 +179,15 @@ pub fn std_supply_v1() -> DeviceType {
                     Some("output"),
                 )
             },
-            verb(
-                Some("watchdog"),
-                "arm",
-                EffectClass::Setpoint,
-                vec![param("period", quantity(Dimension::Duration))],
+            set_confirmed(
+                verb(
+                    Some("watchdog"),
+                    "arm",
+                    EffectClass::Setpoint,
+                    vec![param("period", quantity(Dimension::Duration))],
+                ),
+                "watchdog_state",
+                None,
             ),
             verb(Some("watchdog"), "kick", EffectClass::Stimulate, Vec::new()),
             verb(
@@ -239,6 +251,24 @@ pub fn std_supply_v1() -> DeviceType {
                     &["ovp", "ocp", "unknown"],
                     &["unknown"],
                 )],
+            ),
+            level(
+                Some("protection"),
+                "protection_state",
+                Origin::SetpointReadback,
+                vec![
+                    quantity_field("voltage", Dimension::Voltage, "V", Some("voltage")),
+                    quantity_field("current", Dimension::Current, "A", Some("current")),
+                ],
+            ),
+            level(
+                Some("watchdog"),
+                "watchdog_state",
+                Origin::SetpointReadback,
+                vec![
+                    word_field("state", &["armed", "disarmed", "unknown"], &["unknown"]),
+                    quantity_field("period", Dimension::Duration, "s", None),
+                ],
             ),
         ],
         streams: vec![stream(Some("telemetry"), "telemetry", None)],
@@ -314,6 +344,17 @@ pub fn std_supply_v1() -> DeviceType {
                     ],
                 ),
                 twin_reading("output", vec![("output", from_var("output"))]),
+                twin_reading(
+                    "protection_state",
+                    vec![("voltage", from_var("ovp")), ("current", from_var("ocp"))],
+                ),
+                twin_reading(
+                    "watchdog_state",
+                    vec![
+                        ("state", from_var("watchdog")),
+                        ("period", from_var("period")),
+                    ],
+                ),
             ],
             rules: vec![TwinRule {
                 when: vec![

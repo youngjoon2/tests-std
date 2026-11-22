@@ -1,7 +1,7 @@
 hbs-transcript 1 control
 > {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
 < {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
-> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"32c87acebc5c31a8520e33ddc70800e8a895794a7fda15b256d2fdefaa5d5a8b"}],"profile_chain":[{"path":"*","sha256":"3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"}],"input_sha256":"80e060150a6199973f9300a95cad61121b2ccca53d90b6fc463767438c299937","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"32c87acebc5c31a8520e33ddc70800e8a895794a7fda15b256d2fdefaa5d5a8b"}],"profile_chain":[{"path":"*","sha256":"3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"}],"input_sha256":"93320466931d9b0a960d7a463670d19a9ed5478a2feda7c5605cae777cc4fcca","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
 < {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*"}}
 < {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":2,"complete":true,"directory":"*"}}
 > {"id":"rpc:3","jsonrpc":"2.0","method":"engine.shutdown","params":{}}

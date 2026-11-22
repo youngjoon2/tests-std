@@ -617,6 +617,22 @@ pub(crate) fn run(
     // Contract 29d: `ratings` and `groups` are what the endpoint reported, typed from the open
     // reply (`hbs_cli.md` 11.3, `reply::opened`): an empty list is an endpoint that reported
     // none (S2-C decisions 39 item 9).
+    let routing: Vec<_> = link
+        .opened()
+        .iter()
+        .map(|(role, device)| hbs_engine::SafeOrderBinding {
+            role: role.clone(),
+            device: device.device.clone(),
+            connection: "simulator".to_owned(),
+        })
+        .collect();
+    let ordered: Vec<_> = safing_order(link.opened(), &safe_order)
+        .into_iter()
+        .map(|(role, _)| role)
+        .collect();
+    if let Err(error) = hbs_engine::validate_safe_order(&ordered, &routing) {
+        return Err(host.abort(link, Failure::engine(error).into(), &safe_order));
+    }
     let opened = link
         .opened()
         .iter()
@@ -1238,10 +1254,10 @@ mod aborted {
 
     /// The type-set digest the `initialize` reply of `a_pass` names: the host is given it, so
     /// the greeting matches.
-    const MANIFEST: &str = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
+    const MANIFEST: &str = "b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91";
 
     /// The type-set digest the `initialize` reply of `pair` names.
-    const PAIR_MANIFEST: &str = "ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821";
+    const PAIR_MANIFEST: &str = "bf010071fe082abc02fb7e62ed304091a378bcce309ee114bed18009b3dee4fd";
 
     /// A type that declares only what an open reply is read against: its id and whether it has
     /// channels (`reply::opened`). Written by hand, as the loader's cases write their types.
@@ -1717,7 +1733,7 @@ mod budget {
     const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
 
     /// The type-set digest the `initialize` reply of `a_pass` names.
-    const MANIFEST: &str = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
+    const MANIFEST: &str = "b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91";
 
     #[test]
     fn a_subscription_past_the_budget_is_not_sent() {

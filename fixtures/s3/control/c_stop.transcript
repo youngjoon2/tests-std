@@ -1,7 +1,7 @@
 hbs-transcript 1 control
 > {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
 < {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
-> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e"}],"profile_chain":[{"path":"*","sha256":"3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"}],"input_sha256":"132c1434af18542d7d2b0ad4ee6457c0353198d0250210fd6be5ddfd773a34d8","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e"}],"profile_chain":[{"path":"*","sha256":"3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c"}],"input_sha256":"819d9885f5121711493f988b062f245b65e86b1239a1ad880c095f632b7815d2","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
 < {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*"}}
 < {"jsonrpc":"2.0","method":"run.progress","params":{"target":"simulated","run":"*","frames":[{"kind":"test","title":"Power on draws nominal current","step":{"in":"sha256:c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e","line":3,"path":["file","test:1"]},"iteration":[]}]}}
 > {"jsonrpc":"2.0","method":"run.credit","params":{"run":"*"}}

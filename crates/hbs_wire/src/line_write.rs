@@ -566,6 +566,12 @@ impl Writer<'_> {
                     })
                 })
             }
+            RefusalError::SpanUnavailable { from, got, cause } => out.object("span", |out| {
+                out.string("from", from);
+                out.object("got", |out| self.line_value(out, got))?;
+                out.string("cause", cause.as_str());
+                Ok(())
+            }),
             RefusalError::ImageUnavailable { from, image, cause } => out.object("image", |out| {
                 out.string("from", from);
                 if let Some(image) = image {
@@ -625,7 +631,9 @@ impl Writer<'_> {
     fn limit_refusal(&self, out: &mut Object<'_>, entry: &LimitRefusal) -> Result<(), WireError> {
         out.string("rule", entry.rule().as_str());
         match entry {
-            LimitRefusal::AboveMax(note) => self.limit_note(out, note),
+            LimitRefusal::AboveMax(note) | LimitRefusal::BelowRatingMin(note) => {
+                self.limit_note(out, note)
+            }
             LimitRefusal::Negative {
                 limit_kind,
                 got,

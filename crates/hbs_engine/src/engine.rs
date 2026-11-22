@@ -15,8 +15,6 @@ use crate::target::RunConfig;
 /// Why the engine did not take a plan or an input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
-    /// Contract 32a's new boundary; S3-N2 supplies the state machine.
-    NotInThisStage,
     /// The plan does not fit the declarations at this role: the profile has no such role, its
     /// type name differs or names another safe position, the registry has no such type, the
     /// type lacks a member a line names or a side for a verb that depends on it, the arguments
@@ -95,9 +93,6 @@ impl Engine {
         dut: Arc<DutProfile>,
         config: RunConfig,
     ) -> Result<Engine, EngineError> {
-        if config.session.requires_arming() {
-            return Err(EngineError::NotInThisStage);
-        }
         let fitted = fit::fit(&plan, &registry, &dut)?;
         let slots = plan.plan().slots().len();
         Ok(Engine {
@@ -116,11 +111,11 @@ impl Engine {
     /// and 5). An error leaves the engine as it was: the input is taken on a copy of the run,
     /// which replaces the run only when the input was taken.
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
-        if matches!(input, Input::Safety(_)) {
-            return Err(EngineError::NotInThisStage);
-        }
         let mut next = self.run.clone();
-        let effects = next.handle(&self.context, input)?;
+        let mut effects = next.handle(&self.context, input)?;
+        if next.record_failed {
+            effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
+        }
         self.run = next;
         Ok(effects)
     }

@@ -33,7 +33,7 @@ fn stage_three_spelling_tables_keep_their_distinctions() {
     table!(ConnectionAction, [Unresponsive => "unresponsive", Lost => "lost", Restarted => "restarted", RestartFailed => "restart_failed"]);
     table!(ControlLoss, [Eof => "eof", HeartbeatExpired => "heartbeat_expired", OutputFailed => "output_failed"]);
     table!(StageThreeDetail, [ReceivedMessageLost => "received_message_lost", EmptySubscription => "empty_subscription"]);
-    table!(NodePhase, [Wait => "wait", Repeat => "repeat", ForEach => "for_each"]);
+    table!(NodePhase, [Wait => "wait", Repeat => "repeat", ForEach => "for_each", Teardown => "teardown"]);
     assert_eq!(RefusalStage::StaticCheck.as_str(), "static_check");
     assert_eq!(
         RefusalStage::parse("static_check"),

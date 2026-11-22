@@ -62,7 +62,7 @@ pub fn digest_demo_pack() -> Digest {
 pub fn digest_demo_registry() -> Digest {
     known(
         "digest_demo_registry",
-        "sha256:6c2e83c6650781d2bed48935abc6a0b7f095fab9dafe107e0ab3b7da20fb56d7",
+        "sha256:c385be2e275956c9531ca70567026fd07ccf96ecb0600ddfa7aceb6c8a327461",
     )
 }
 

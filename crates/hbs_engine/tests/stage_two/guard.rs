@@ -400,7 +400,7 @@ fn a_region_that_cannot_be_shown_refuses_the_call() {
             from: "arg:addr".to_owned(),
             range: AddressRange {
                 first: 0x2000_0000,
-                last: 0x2000_0000,
+                last: 0x2000_0003,
             },
         }]))
     );
@@ -478,6 +478,145 @@ fn a_value_above_the_rating_is_refused() {
     // Under the rating's maximum the profile's limit holds: 15 V of a 30 V twin passes.
     let run = Case::ecu(&[text]).run();
     assert_eq!(refusal(&run.lines), None);
+}
+
+/// F2: catches treating the instrument's minimum as an allowed DUT-minimum warning.
+#[test]
+fn instrument_minimum_refuses_but_dut_minimum_is_only_noted() {
+    let text = "uses supply main\n\ntest Rated\n  main.set voltage=4V limit=2A\n";
+    for (minimum, refused) in [(5, true), (4, false), (3, false)] {
+        let run = Case::ecu(&[text])
+            .opened(move |opened| {
+                if opened.role.as_str() == "main" {
+                    opened.ratings = vec![Rating {
+                        kind: name("voltage"),
+                        min: Some(volts(minimum, 0)),
+                        max: volts(30, 0),
+                    }];
+                }
+            })
+            .run();
+        if refused {
+            assert_eq!(
+                refusal(&run.lines),
+                Some(RefusalError::LimitRefused(vec![
+                    LimitRefusal::BelowRatingMin(
+                        hbs_schema::LimitNote {
+                            limit: "rating".to_owned(),
+                            limit_kind: name("voltage"),
+                            bound: volts(5, 0),
+                            got: volts(4, 0),
+                            from: "arg:voltage".to_owned(),
+                        }
+                        .into()
+                    ),
+                ]))
+            );
+            assert!(!called(&run, "set"));
+        } else {
+            assert_eq!(refusal(&run.lines), None);
+            assert!(called(&run, "set"));
+            assert!(
+                run.lines
+                    .iter()
+                    .any(|body| matches!(body, EventBody::Action(action)
+                if action.verb == name("set") && !action.below_min.is_empty()))
+            );
+        }
+    }
+}
+
+/// F3: catches checking the first address alone, treating absent width as one byte, and
+/// saturating overflow. Adjacent regions cannot be joined into a larger permitted write.
+#[test]
+fn address_writes_require_a_known_whole_span_inside_one_region() {
+    use hbs_record::WriteSpanCause;
+    for (address, width, expected) in [
+        (0x0800_0000, Some(4), None),
+        (0x0800_0001, Some(4), None),
+        (0x0800_0000, None, Some(WriteSpanCause::Missing)),
+        (0x0800_0000, Some(0), Some(WriteSpanCause::Zero)),
+        (u64::MAX, Some(4), Some(WriteSpanCause::Overflow)),
+    ] {
+        let text = FLASH.replace(
+            "probe.load image=$dut.image.app",
+            &format!("probe.write32 addr=0x{address:x} value=1"),
+        );
+        let mut case = Case::ecu(&[&text]).engine_dut(|dut| {
+            for role in &mut dut.roles {
+                if role.name == name("probe") {
+                    role.flash_regions = vec![
+                        AddressRange {
+                            first: 0x0800_0000,
+                            last: 0x0800_0003,
+                        },
+                        AddressRange {
+                            first: 0x0800_0004,
+                            last: 0x0800_0007,
+                        },
+                    ];
+                }
+            }
+        });
+        case.registry = std_with(|types| {
+            for kind in types {
+                for verb in &mut kind.verbs {
+                    if kind.id.name.as_str() == "debugger" && verb.name == name("write32") {
+                        verb.spans = width
+                            .map(|bytes| hbs_catalog::WriteSpan {
+                                param: name("addr"),
+                                bytes,
+                            })
+                            .into_iter()
+                            .collect();
+                    }
+                }
+            }
+        });
+        let run = case
+            .hook(|call, now| {
+                if call.member == name("write32") {
+                    Hooked::Instead(Input::Reply {
+                        serial: call.serial,
+                        reply: CallReply::Done { values: Vec::new() },
+                        at: TimeSpan {
+                            start: now,
+                            end: now,
+                        },
+                    })
+                } else {
+                    Hooked::Twin
+                }
+            })
+            .run();
+        if let Some(cause) = expected {
+            assert_eq!(
+                refusal(&run.lines),
+                Some(RefusalError::SpanUnavailable {
+                    from: "arg:addr".to_owned(),
+                    got: Box::new(Value::Address(address).into()),
+                    cause
+                })
+            );
+        } else if address == 0x0800_0001 {
+            assert_eq!(
+                refusal(&run.lines),
+                Some(RefusalError::OutsideRegion(vec![RegionNote {
+                    from: "arg:addr".to_owned(),
+                    range: AddressRange {
+                        first: address,
+                        last: address + 3
+                    }
+                }]))
+            );
+        } else {
+            assert_eq!(refusal(&run.lines), None);
+        }
+        assert_eq!(
+            called(&run, "write32"),
+            expected.is_none() && address == 0x0800_0000
+        );
+    }
 }
 
 /// `ecu_a`'s probe needs the group `script` as well (the planner sees the group a line uses).

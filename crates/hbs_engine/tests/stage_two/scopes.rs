@@ -9,6 +9,45 @@ use hbs_schema::{Nanos, TimeSpan, Verdict};
 use super::{Case, assert_lines, between};
 use crate::harness::{Hooked, detail, point};
 
+/// T4: catches refreshing cleanup time after each successful command, and applying one
+/// shared deadline to distinct test/file scopes. The simulator uses the same absolute cap.
+#[test]
+fn every_teardown_has_one_absolute_deadline_and_end_safing_still_runs() {
+    let text = "uses supply main\n\nteardown\n  wait 11s\n  main.set voltage=14V limit=2A\n\ntest Cleanup\n  expect main.output == off\n  teardown\n    wait 6s\n    main.set voltage=12V limit=2A\n    wait 6s\n    main.set voltage=13V limit=2A\n";
+    let run = Case::ecu(&[text]).run();
+    let settings: Vec<_> = run
+        .calls
+        .iter()
+        .filter(|call| call.member.as_str() == "set")
+        .collect();
+    assert_eq!(settings.len(), 1);
+    assert_eq!(
+        settings[0].args[0].1,
+        hbs_schema::Value::Quantity(hbs_schema::fixtures::volts(12, 0))
+    );
+    let errors: Vec<_> = run
+        .lines
+        .iter()
+        .filter_map(|body| match body {
+            EventBody::NodeError(error) => Some(error),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors.len(), 2);
+    assert!(
+        errors
+            .iter()
+            .all(|error| error.phase == hbs_record::NodePhase::Teardown
+                && error.cause.kind == "teardown_expired")
+    );
+    assert!(
+        run.lines
+            .iter()
+            .any(|body| matches!(body, EventBody::Safe(_)))
+    );
+    assert!(run.lines.iter().any(|body| matches!(body, EventBody::Leave(leave) if leave.scope == ScopeKind::FileTeardown && leave.at == Nanos(20_000_000_000))));
+}
+
 /// `scope_*` (S1, S2, design 6.7), `on fail continue`: a fail stops its `step` (the step's
 /// other lines are not evaluated, the step leaves `stopped_on_fail`) and the next step runs;
 /// the body ran to its end. Catches: a continue that stops the body, a continue that goes on

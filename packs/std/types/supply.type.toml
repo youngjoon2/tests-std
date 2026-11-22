@@ -56,11 +56,13 @@ poll_period = "100 ms"
 
 [group.protection.verb.set_ovp]
 effect = "setpoint"
+confirmed_by = "protection_state"
 [group.protection.verb.set_ovp.param.voltage]
 type = "voltage"
 limit = "voltage"
 [group.protection.verb.set_ocp]
 effect = "setpoint"
+confirmed_by = "protection_state"
 [group.protection.verb.set_ocp.param.current]
 type = "current"
 limit = "current"
@@ -76,12 +78,34 @@ origin = "measured"
 values = ["ovp", "ocp", "unknown"]
 not_known = ["unknown"]
 
+[group.protection.reading.protection_state]
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[group.protection.reading.protection_state.field.voltage]
+unit = "V"
+limit = "voltage"
+[group.protection.reading.protection_state.field.current]
+unit = "A"
+limit = "current"
+
 [group.watchdog.verb.arm]
 effect = "setpoint"
+confirmed_by = "watchdog_state"
 [group.watchdog.verb.arm.param.period]
 type = "duration"
 [group.watchdog.verb.kick]
 effect = "stimulate"
+
+[group.watchdog.reading.watchdog_state]
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[group.watchdog.reading.watchdog_state.field.state]
+values = ["armed", "disarmed", "unknown"]
+not_known = ["unknown"]
+[group.watchdog.reading.watchdog_state.field.period]
+unit = "s"
 
 [group.remote_sense.verb.sense]
 effect = "setpoint"
@@ -122,6 +146,10 @@ otherwise = "0 A"
 fields = { voltage = "voltage", limit = "limit" }
 [twin.reading.output]
 value = "output"
+[twin.reading.protection_state]
+fields = { voltage = "ovp", current = "ocp" }
+[twin.reading.watchdog_state]
+fields = { state = "watchdog", period = "period" }
 [twin.verb.set_ovp]
 set = { ovp = "{voltage}" }
 [twin.verb.set_ocp]

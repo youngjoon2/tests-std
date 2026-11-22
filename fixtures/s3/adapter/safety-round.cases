@@ -1,0 +1,32 @@
+hbs-safety-round 1
+# Hand reference. Times and delays are milliseconds. No IO or physical device facts.
+# receive <time> <operation> <device> <delay>; expect <round-origin> <earliest-item>
+case two_devices
+receive 100 safe device_a 0
+expect 100 100
+receive 400 safe device_b 1000
+expect 100 1100
+case second_request
+receive 100 safe device_a 1000
+expect 100 1100
+receive 1500 safe device_a 1000
+expect 100 1500
+case new_round
+receive 100 safe device_a 0
+expect 100 100
+receive 200 kick device_a
+receive 250 cancel device_a
+receive 300 credit device_a
+receive 400 safe device_b 1000
+expect 100 1100
+receive 1200 invoke device_a
+receive 1300 safe device_b 1000
+expect 1300 2300
+case eof
+receive 100 eof
+expect 100 100
+case eof_in_open_round
+receive 100 safe device_a 0
+expect 100 100
+receive 400 eof device_b 1000
+expect 100 1100

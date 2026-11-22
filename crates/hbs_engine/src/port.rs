@@ -172,6 +172,8 @@ pub enum RunEnd {
     Completed,
     /// The port was lost; the run stopped where it was.
     PortLost,
+    /// Control or session safety interrupted execution; no successful run is implied.
+    Interrupted,
 }
 
 /// What the host reports to the engine.

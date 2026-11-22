@@ -296,7 +296,13 @@ pub fn completion_cases() -> Vec<CompletionCase> {
                 member,
                 READINGS.len(),
                 0,
-                &["voltage", "current", "setpoint", "output"],
+                &[
+                    "voltage",
+                    "current",
+                    "setpoint",
+                    "output",
+                    "protection_state",
+                ],
             ),
         ),
         case(
@@ -307,7 +313,13 @@ pub fn completion_cases() -> Vec<CompletionCase> {
                 member,
                 ALWAYS_IN_A_WINDOW.len(),
                 0,
-                &["voltage", "current", "setpoint", "output"],
+                &[
+                    "voltage",
+                    "current",
+                    "setpoint",
+                    "output",
+                    "protection_state",
+                ],
             ),
         ),
         case(

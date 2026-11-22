@@ -15,14 +15,22 @@
 //! Contract 32a's address-free rehearsal constructor is confined to `fixtures` when the
 //! development feature is enabled. Product code cannot construct a rehearsal session.
 
+mod arming;
 mod call;
+mod control;
 mod engine;
 mod fit;
 mod guard;
+mod journal;
 mod judge;
+mod ladder;
 mod port;
 mod run;
+mod safe_order;
 mod safety;
+mod session;
+mod session_run;
+mod sim_safety;
 mod stream;
 mod target;
 mod value;
@@ -38,6 +46,7 @@ pub use port::{
     CallReply, Effect, ExchangeOutcome, Input, ItemIn, Observed, OpenedRole, Outstanding, RunEnd,
     SafeChannelResult, StreamBatch, StreamItem, UnknownCause,
 };
+pub use safe_order::{SafeOrderBinding, validate_safe_order};
 pub use safety::*;
 pub use target::{RunConfig, RunTarget, SessionShape};
 

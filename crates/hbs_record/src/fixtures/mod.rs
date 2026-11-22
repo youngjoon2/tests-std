@@ -38,6 +38,7 @@ mod build;
 mod build_b;
 mod builders;
 mod files;
+mod guard;
 mod records_b;
 mod results;
 mod results_b;
@@ -62,6 +63,7 @@ pub use files::{
     run_input_digest_nothing, run_input_digest_pass, run_input_digest_peer_faults,
     run_input_digest_sim_lost,
 };
+pub use guard::{TEXT_GUARD_REFUSALS, guard_refusals};
 pub use records_b::{
     TEXT_RAW_ITEMS_STREAM_FAULTS, TEXT_RUN_DEMO_FAN, TEXT_RUN_PAIR, TEXT_RUN_S1_BOOT,
     TEXT_RUN_S2_FLASH, TEXT_RUN_S3_CYCLE, TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE,

@@ -1700,6 +1700,8 @@ hbs-sim: eof-safe end
 - `device.safe`는 항목을 시작 지연의 차례(같으면 계획의 차례)로 부르고, 답의 `channels`는 계획의 차례다. 기다리지 않는다(29.1절과 같다).
 - 그때까지(S3-F1 전) 0이 아닌 `delay_ms`나 `grace_ms`는 21절대로 `rejected`다. 그래서 엔진(S3-N2)이 0이 아닌 지연을 시뮬레이터에 보내는 것은 S3-F1 뒤라야 한다. 3단계 N 계획 7.4절의 차례(S3-F1은 S3-N2보다 먼저 병합된다)가 그것을 지킨다.
 
+**안전화 회차(판정 32, S3-N2 작은 계약 변경, S3-F1 구현).** 접속점마다 첫 device.safe 또는 stdin EOF/전송 실패에서 회차를 연다. 잇따른 device.safe와 사다리의 둘째 요청은 같은 기준이며 EOF도 열린 회차를 다시 시작하지 않는다. device.safe 이외의 장비 요청(device.close 포함)이나 연결 끝에서 닫고, kick/cancel/credit은 닫지 않는다. 시뮬레이터는 가상 시간에서 기다리지 않으므로 이 기준은 항목의 차례만 정한다. 다른 안전 요청 때문에 가상 시계를 움직이지 않는다. `fixtures/s3/adapter/safety-round.cases`의 기준을 가상 시계 규칙에 맞춰 확인한다.
+
 ### 30.3 `device.cancel` (OD-47 (a))
 
 - `device.cancel`은 묶음 C(계약 33의 단위 33b, 꾸러미 S3-C2a 행 a2)의 알림이다. 멤버와 바이트는 33b의 것이다. 사다리의 첫 걸음 "취소"는 모든 접속점에 가고 시뮬레이터도 접속점이다(3단계 N 계획 2절 20행).
@@ -1723,6 +1725,10 @@ hbs-sim: eof-safe end
 - 적합성 벡터(계약 34, `conformance/<타입>@<major>.vectors`, 꾸러미 S3-C3b 행 e)는 벡터마다 바이트가 없는 몫(호출과 기대하는 답)을 적는다. 그 몫을 실제 `hbs-sim.exe`에 프로토콜로 대는 시험의 자리는 이 패키지의 통합 시험 모듈 하나(`crates/hbs_simhost/tests/vectors/`)다. 요청은 `hbs_wire`의 코덱으로 짓고 답을 벡터의 기대와 견준다(26절의 방법).
 - `hbs_simhost`는 `hbs_adapter`로 옮겨 가지 않는다(OD-47 (a)): 시뮬레이터는 제품 어댑터 런타임이 아니고, 동결한 묶음 B의 서빙을 다시 쓰지 않는다.
 - 그 시험은 벡터 데이터와 그 꼴(34c, 꾸러미 S3-C2b 행 b1)이 병합된 뒤 `hbs_simhost`의 시험을 가지는 꾸러미가 쓴다. S3-F1의 base에 벡터가 없으면(3단계 N 계획 7.3절의 차례로는 없다) 주도 세션이 그 꾸러미를 정한다.
+
+### 30.7 보호와 워치독의 되읽기 (판정 30)
+
+S3-N2의 판정 30 계약 변경으로 std supply 쌍둥이의 읽기에 protection_state(voltage=ovp, current=ocp)와 watchdog_state(state=watchdog, period=period)를 더했다. 두 읽기는 선언대로 setpoint_readback이며 기존 출력 설정과 독립인 받아들인 보호·워치독 상태를 돌려준다. tests/ratings의 protection_and_watchdog_readbacks_follow_their_own_accepted_state가 초기 값과 설정 뒤 값을 손 기대값으로 확인한다.
 
 ## 31. 3단계 넓힘의 보장, 가정 금지, 시험, 근거
 
