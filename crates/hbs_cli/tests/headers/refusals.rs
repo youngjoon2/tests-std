@@ -239,7 +239,7 @@ fn a_plan_the_checks_of_its_second_file_refuse_holds_that_file_s_diagnostic() {
     let [EventBody::Refused(refused), EventBody::Tail] = events.as_slice() else {
         panic!("{events:?}");
     };
-    assert_eq!(refused.stage, RefusalStage::Preflight);
+    assert_eq!(refused.stage, RefusalStage::StaticCheck);
     assert!(refused.preflight.is_empty(), "{refused:?}");
     let [diagnostic] = refused.diagnostics.as_slice() else {
         panic!("one diagnostic of the second file: {refused:?}");

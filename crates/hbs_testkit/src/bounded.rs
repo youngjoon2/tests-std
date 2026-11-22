@@ -61,13 +61,59 @@ pub fn run_bounded(
     stdin: &[u8],
     limits: Limits,
 ) -> Bounded {
+    run_io(program, args, cwd, stdin, limits, false)
+}
+
+/// Run with stdout deliberately unread until the root exits, and stdin held open after
+/// the supplied bytes. This models a stopped control reader without synthesizing EOF.
+/// The same case/reap bounds and owned process tree as `run_bounded` apply.
+pub fn run_unread_stdout(
+    program: &Path,
+    args: &[OsString],
+    cwd: &Path,
+    stdin: &[u8],
+    limits: Limits,
+) -> Bounded {
+    run_io(program, args, cwd, stdin, limits, true)
+}
+
+fn run_io(
+    program: &Path,
+    args: &[OsString],
+    cwd: &Path,
+    stdin: &[u8],
+    limits: Limits,
+    unread: bool,
+) -> Bounded {
     let (job, mut child, start) = spawn_owned("run_bounded", program, args, cwd);
+    let (release, released) = mpsc::channel::<()>();
     let input = match child.stdin.take() {
+        Some(mut pipe) if unread => {
+            let bytes = stdin.to_vec();
+            let (send, receive) = mpsc::channel();
+            thread::Builder::new()
+                .name("unread stdout input".to_owned())
+                .spawn(move || {
+                    let result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
+                    if result.is_ok() {
+                        let _released = released.recv();
+                    }
+                    drop(pipe);
+                    let _collected = send.send(result);
+                })
+                .unwrap_or_else(|error| panic!("starting held input writer: {error}"));
+            receive
+        }
         Some(pipe) => feed(pipe, stdin.to_vec()),
         None => panic!("run_bounded({}): no stdin pipe", program.display()),
     };
+    let mut held_stdout = None;
     let stdout = match child.stdout.take() {
-        Some(pipe) => drain(pipe, "stdout"),
+        Some(pipe) if unread => {
+            held_stdout = Some(pipe);
+            None
+        }
+        Some(pipe) => Some(drain(pipe, "stdout")),
         None => panic!("run_bounded({}): no stdout pipe", program.display()),
     };
     let stderr = match child.stderr.take() {
@@ -82,6 +128,12 @@ pub fn run_bounded(
     let reap_start = Instant::now();
     let reap_deadline = job::deadline_after(reap_start, limits.reap);
     let reaped = job.reap_by(reap_deadline);
+    drop(release);
+    let stdout = match (stdout, held_stdout) {
+        (Some(stdout), None) => stdout,
+        (None, Some(pipe)) => drain(pipe, "stdout"),
+        _ => unreachable!("exactly one stdout owner"),
+    };
     let run = Run {
         program,
         args,

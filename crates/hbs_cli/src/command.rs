@@ -153,7 +153,7 @@ const FMT_FILE: &str = "<file.hbt>";
 const HBT_SUFFIX: &str = ".hbt";
 
 /// The commands of design 7 that a later contract adds (OD-42), known by name.
-const LATER_COMMANDS: [&str; 4] = ["pack", "probe", "safe", "engine"];
+const LATER_COMMANDS: [&str; 3] = ["pack", "probe", "safe"];
 
 /// The options of design 7 that stage 3 adds (OD-42, `hbs_cli.md` 20.3): known by name, their
 /// values not read. `run`, `check` and `plan` read them alike.
@@ -181,6 +181,15 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         return Err(UsageError::Missing { option: COMMAND });
     };
     let word = text(command)?;
+    if word == "engine" {
+        if let Some(argument) = rest.next() {
+            text(argument)?;
+            return Err(UsageError::Unknown {
+                argument: argument.clone(),
+            });
+        }
+        return Ok(Command::Engine);
+    }
     if word == FMT {
         return fmt_args(rest);
     }

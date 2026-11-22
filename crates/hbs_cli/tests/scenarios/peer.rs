@@ -993,10 +993,12 @@ fn aborted(safe: &str) -> (String, Vec<String>) {
     script.extend([
         request(35, 4),
         safe.to_owned(),
-        request(37, 5),
-        reply(37, 5),
-        request(38, 6),
-        reply(38, 6),
+        request(36, 5).replace("\"c21\"", "\"c2\""),
+        reply(36, 5).replace("1100000000", "0"),
+        request(37, 6),
+        reply(37, 6),
+        request(38, 7),
+        reply(38, 7),
     ]);
     let sent = script
         .iter()

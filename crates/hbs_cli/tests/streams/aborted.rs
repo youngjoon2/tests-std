@@ -49,6 +49,11 @@ use crate::support::{
 /// The capture's name in the edited `s3_cycle.hbt`.
 const DEVICE_NAME: &str = "con";
 
+fn cancel_capture() -> String {
+    let text = include_str!("../../../../fixtures/s3/control/cancel_capture.transcript");
+    format!("{}\n", text.lines().nth(1).unwrap())
+}
+
 /// The lines of the reference record before the first message of the capture fails: the header
 /// and the lines up to and including the first `event` line of `bus.log` (16 lines).
 const BEFORE: usize = 16;
@@ -282,20 +287,25 @@ fn the_credit_is_given_back_and_the_outstanding_answer_awaited_before_the_safing
     let on_reply = renumbered("< ", 13, 13);
     let script = [
         start,
+        cancel_capture(),
         credit.clone(),
         next,
         credit,
         on_reply,
         renumbered("> ", 30, 14),
         renumbered("< ", 30, 14),
-        renumbered("> ", 32, 15),
-        renumbered("< ", 32, 15),
-        renumbered("> ", 34, 16),
-        renumbered("< ", 34, 16),
-        renumbered("> ", 35, 17),
-        renumbered("< ", 35, 17),
-        renumbered("> ", 36, 18),
-        renumbered("< ", 36, 18),
+        renumbered("> ", 31, 15).replace("\"c14\"", "\"c7\""),
+        renumbered("< ", 31, 15).replace("6400000000", "100000000"),
+        renumbered("> ", 32, 16),
+        renumbered("< ", 32, 16),
+        renumbered("> ", 33, 17).replace("\"c15\"", "\"c8\""),
+        renumbered("< ", 33, 17).replace("6400000000", "100000000"),
+        renumbered("> ", 34, 18),
+        renumbered("< ", 34, 18),
+        renumbered("> ", 35, 19),
+        renumbered("< ", 35, 19),
+        renumbered("> ", 36, 20),
+        renumbered("< ", 36, 20),
     ]
     .concat();
     let ran = aborted(&script, &HostLimits::PRODUCT);
@@ -324,7 +334,7 @@ fn an_outstanding_request_whose_connection_ends_stops_the_safing() {
         return;
     }
     let (start, credit) = until_the_message();
-    let script = [start, credit, "! exit 0\n".to_owned()].concat();
+    let script = [start, cancel_capture(), credit, "! exit 0\n".to_owned()].concat();
     let ran = aborted(&script, &HostLimits::PRODUCT);
     assert_stopped(&ran);
     // The credit, then nothing: no `device.safe`.
@@ -332,7 +342,7 @@ fn an_outstanding_request_whose_connection_ends_stops_the_safing() {
     assert_eq!(
         ran.said,
         [
-            "hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: 출력이 닫혔다".to_owned(),
+            "hbs: 시뮬레이터와의 연결을 잃었다: 출력이 닫혔다".to_owned(),
             "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
             "hbs: 끝 상태 bus 채널 twin: 알 수 없음".to_owned(),
             attachment_line(),

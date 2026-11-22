@@ -85,3 +85,9 @@ ENDPOINTS_MAX=16, STREAM_BUDGET=8, STREAM_CREDIT=1, RECEIVE_RESERVE=8이다. res
 b1의 호스팅 단계 표지 시험은 N4l에서 실제 거부·실행 시험으로 바뀌었다. 적합성 표지는 N6c까지 남는다. N4l은 s1_boot, s3_cycle, s2_flash, suite, stream_faults, pair, demo_fan, 아홉 a_<id>의 기존 프로세스 기대를 바꾸지 않고 통과한다. 새 제어·재시작 손 대화록은 fixtures/s3/link에 있다.
 
 N4l의 추가 시험은 argv/cwd/명시 환경, 17번째 접속점의 사전 거부, 허가 사전 거부, cancel/kick/health의 한번 송신과 칸, drop 뒤 EOF, reserve, credit 거절 두 갈래, 보내는 것이 없는 역할, 사다리의 단일 종료 자리를 닫는다. 관문은 결함 장치/시뮬레이터 위에서만 증명한다. 실장비 검증은 아니다. 적합성은 `conformance.md`를 따른다.
+
+## 6. N4e의 순차 제어 이음 (작은 계약 보완)
+
+session::Link::cancel은 CallSerial의 device.cancel 알림 하나를 보낸다. next_or는 미결 Exchange의 원래 기한을 보존하며 장비 사건, 호출자의 제어 future, 호출자의 wake 기한을 함께 기다린다. 호출자 기한만 지난 것은 Ok(None)이고 장비 응답 기한이 지난 것과 구별한다. 기한을 다시 시작하거나 호출을 재전송하지 않는다.
+
+Link::discard(CheckedCall)는 권한 토큰을 소비해 CallParts만 돌리며 아무 바이트도 보내지 않는다. 기록 실패 전에 엔진이 이미 발행했지만 호스트가 아직 제출하지 않은 호출에 NotSent를 돌려주는 자리다. 해체한 메타데이터로 호출 권한을 다시 만들 수 없다. invoke와 이 거부는 같은 해체 함수를 사용하고 CLI에는 토큰 해체나 원시 invoke 표면이 없다.

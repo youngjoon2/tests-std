@@ -15,7 +15,7 @@ mod signal;
 mod started;
 mod supervisor;
 
-pub use bounded::{Bounded, run_bounded};
+pub use bounded::{Bounded, run_bounded, run_unread_stdout};
 pub use loopback::{Exchange, LoopbackPeer, loopback_peer};
 pub use scratch::scratch_dir;
 pub use signal::TestSignal;

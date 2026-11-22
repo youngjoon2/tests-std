@@ -7,7 +7,7 @@ use std::{
 
 use hbs_cli::*;
 use hbs_machine_store::read::StoreRoot;
-use hbs_schema::{Digest, Name, Nanos};
+use hbs_schema::{Name, Nanos};
 
 type EngineFn = fn(
     &Install,
@@ -141,12 +141,10 @@ fn new_command_bodies_stop_before_reading_paths_or_confirmation() {
         ConsoleSignal::Shutdown,
         ConsoleSignal::Suspend,
     ] {
-        assert_eq!(
+        assert!(matches!(
             console_input(signal, Nanos(17)),
-            Err(CliError::NotInThisStage {
-                operation: "console control"
-            })
-        );
+            Ok(hbs_engine::Input::Safety(_))
+        ));
     }
 }
 
@@ -170,31 +168,14 @@ fn direct_run_options_cannot_be_silently_ignored_by_the_old_host() {
         require: None,
         expected: None,
     };
-    let digest =
-        Digest::new("sha256:0000000000000000000000000000000000000000000000000000000000000000")
-            .unwrap();
-    for phase in 0..3 {
+    for phase in 0..2 {
         if phase == 1 {
             request.images.clear();
             request.require = Some(RunRequirement::Verified);
         }
-        if phase == 2 {
-            request.require = None;
-            request.expected = Some(RunExpectations {
-                profile_chain: vec![ExpectedInput {
-                    path: PathBuf::from("unopened.dut.toml"),
-                    digest: digest.clone(),
-                }],
-                input_digest: digest.clone(),
-            });
-        }
         let mut out = Vec::new();
         let mut err = Vec::new();
-        let operation = if phase == 2 {
-            "engine inputs"
-        } else {
-            "run options"
-        };
+        let operation = "run options";
         assert_eq!(
             run(
                 &request,

@@ -3,6 +3,7 @@
 #![cfg(test)]
 
 mod protocol;
+mod real;
 mod replay;
 mod support;
 

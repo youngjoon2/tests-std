@@ -483,12 +483,18 @@ impl Link {
         (parts, exchange)
     }
 
+    /// Consume an authorized call without writing it. The host reports `NotSent` when a
+    /// record failure occurred before submission. The consumed token cannot be replayed.
+    pub fn discard(call: CheckedCall) -> CallParts {
+        call.into_parts()
+    }
+
     pub(crate) fn prepare(
         &self,
         call: CheckedCall,
         deadline_ms: u64,
     ) -> (CallParts, Result<Box<RawValue>, WireError>) {
-        let parts = call.into_parts();
+        let parts = Self::discard(call);
         let Some((_, device)) = self.opened.iter().find(|(role, _)| *role == parts.role) else {
             let body = Err(WireError::Unencodable {
                 detail: format!("role {} was not opened", parts.role.as_str()),
@@ -580,6 +586,18 @@ impl Link {
         }
     }
 
+    /// A control notification, never a second invocation or a retry.
+    pub fn cancel(&self, serial: hbs_engine::CallSerial) -> Result<(), Why> {
+        let body = hbs_wire::device::Cancel {
+            call: serial.as_text(),
+        };
+        let raw = body
+            .encode()
+            .map_err(|error| Why::Unencodable(format!("{error:?}")))?;
+        self.notify(Method::DeviceCancel, &raw)
+            .map_err(|error| Why::Transport(error.to_string()))
+    }
+
     /// `device.close` of the device of `role`.
     pub fn close(&mut self, role: &Name) -> Result<Exchange, Answer> {
         let device = self.device(role);
@@ -669,6 +687,37 @@ impl Link {
         }
     }
 
+    /// Wait for the next typed device event or the caller's control input. `Ok(None)` is
+    /// the caller's wake deadline; the exchange retains its own original reply deadline.
+    pub fn next_or<F: Future + Unpin>(
+        &mut self,
+        exchange: &mut Exchange,
+        err: &mut dyn Write,
+        control: &mut F,
+        wake_after: Duration,
+    ) -> Result<Option<Next>, F::Output> {
+        let limit = exchange.remaining(self.sim_reply).min(wake_after);
+        let reply_limit = self.sim_reply;
+        let mut waiting = futures::future::poll_fn(|cx| {
+            if let Poll::Ready(input) = Pin::new(&mut *control).poll(cx) {
+                return Poll::Ready(Err(input));
+            }
+            self.poll_next(exchange, reply_limit, err, cx)
+                .map(|next| Ok(Some(next)))
+        });
+        match hbs_rpc::wait_until(&mut waiting, limit) {
+            Ok(result) => result,
+            Err(_) => {
+                drop(waiting);
+                let mut cx = Context::from_waker(Waker::noop());
+                match self.poll_next(exchange, reply_limit, err, &mut cx) {
+                    Poll::Ready(next) => Ok(Some(next)),
+                    Poll::Pending => Ok(None),
+                }
+            }
+        }
+    }
+
     pub(crate) fn poll_next(
         &mut self,
         exchange: &mut Exchange,
@@ -690,7 +739,10 @@ impl Link {
             Poll::Ready(Step::Reply(Err(RequestError::NoResponse(reason)))) => {
                 Poll::Ready(Next::Answer(Answer::Lost(Why::ended(&reason))))
             }
-            Poll::Ready(Step::Elapsed) => Poll::Ready(Next::Answer(Answer::Elapsed)),
+            Poll::Ready(Step::Elapsed) => {
+                self.stalled = true;
+                Poll::Ready(Next::Answer(Answer::Elapsed))
+            }
             Poll::Pending => Poll::Pending,
         }
     }

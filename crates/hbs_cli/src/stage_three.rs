@@ -120,10 +120,21 @@ pub enum ConsoleSignal {
     Suspend,
 }
 
-pub fn console_input(_signal: ConsoleSignal, _now: Nanos) -> Result<Input, CliError> {
-    Err(CliError::NotInThisStage {
-        operation: "console control",
-    })
+pub fn console_input(signal: ConsoleSignal, now: Nanos) -> Result<Input, CliError> {
+    Ok(console_event(signal, now))
+}
+
+pub(crate) fn console_event(signal: ConsoleSignal, now: Nanos) -> Input {
+    use hbs_engine::{ConsoleEvent, SafetyInput};
+    let event = match signal {
+        ConsoleSignal::Interrupt => ConsoleEvent::Interrupt,
+        ConsoleSignal::Break => ConsoleEvent::Break,
+        ConsoleSignal::Close => ConsoleEvent::Close,
+        ConsoleSignal::Logoff => ConsoleEvent::Logoff,
+        ConsoleSignal::Shutdown => ConsoleEvent::Shutdown,
+        ConsoleSignal::Suspend => return Input::Safety(Box::new(SafetyInput::Suspend { now })),
+    };
+    Input::Safety(Box::new(SafetyInput::Console { now, event }))
 }
 
 pub fn safety_gate_text(option: &str) -> String {
@@ -139,13 +150,46 @@ pub(crate) fn pending(operation: &'static str, err: &mut dyn Write) -> CliError 
 }
 
 /// Already owned stdio from rpc; no second reader or protocol writer is created.
+pub fn engine_stdio() -> Result<(Server, Events), CliError> {
+    hbs_rpc::serve_stdio(hbs_rpc::DevicePolicy {
+        classify: crate::engine_control::classify,
+        reserve: 1,
+    })
+    .map_err(|error| crate::engine_control::failure(error.to_string()))
+}
+
 pub fn engine(
-    _install: &Install,
-    _stdio: (Server, Events),
-    _tool_version: &str,
+    install: &Install,
+    stdio: (Server, Events),
+    tool_version: &str,
     err: &mut dyn Write,
 ) -> Result<EngineCode, CliError> {
-    Err(pending("engine", err))
+    crate::engine_control::engine(install, stdio, tool_version, err)
+}
+
+/// Console entry point; library `run` keeps OS ownership with its caller.
+pub fn run_console(
+    request: &crate::RunRequest,
+    install: &Install,
+    limits: &crate::HostLimits,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<hbs_record::ExitCode, CliError> {
+    let bridge = std::sync::Arc::new(crate::run_bridge::RunBridge::default());
+    let mut guard = crate::console::ConsoleGuard::install(bridge.clone())?;
+    let result = crate::run::run_observed(
+        request,
+        install,
+        limits,
+        tool_version,
+        out,
+        err,
+        Some(bridge.clone()),
+    );
+    bridge.complete();
+    guard.close()?;
+    result
 }
 
 pub fn pack_test(

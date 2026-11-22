@@ -43,7 +43,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
         ),
         (
             words(&[]),
-            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다",
+            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다",
             USAGE,
         ),
         (

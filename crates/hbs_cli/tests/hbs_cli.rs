@@ -19,6 +19,7 @@
 mod args;
 mod binary;
 mod check;
+mod control;
 mod exit;
 mod fmt;
 mod headers;

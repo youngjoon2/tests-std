@@ -7,13 +7,16 @@
 //! route finds them, and when either is not known the command ends with code 2 before it reads
 //! anything. `run`, `check` and `plan` write their own messages; the exit code is
 //! the one they return or the code of their error. `fmt` needs no install; its exit code is the
-//! one it returns (19.3). There is no console control handler, no signal handling and no retry.
+//! one it returns (19.3). The run and engine workers install native console and power
+//! notifications; every signal enters the same engine safety input used by injected tests.
 
 use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
-use hbs_cli::{Command, HostLimits, Install, UsageError, check, fmt, parse_args, plan, run};
+use hbs_cli::{
+    Command, HostLimits, Install, UsageError, check, fmt, parse_args, plan, run_console,
+};
 use hbs_files::{AppFolderError, KnownFolder};
 
 /// The usage line of `run` (`hbs_cli.md` 3.1, widened by 20.3), written after a usage error
@@ -29,6 +32,8 @@ const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.to
 
 /// The usage line of `hbs_cli.md` 20.3 after a usage error whose first argument is `plan`.
 const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml>";
+
+const ENGINE_USAGE: &str = "사용법: hbs engine";
 
 /// The exit code of a usage error and of an executable whose own path is not known.
 const USAGE_ERROR: u8 = 2;
@@ -46,7 +51,7 @@ fn usage(error: &UsageError) -> String {
         // merge).
         UsageError::Missing {
             option: "<command>",
-        } => "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다".to_owned(),
+        } => "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다".to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => "hbs: 빠진 인자: 테스트 파일".to_owned(),
@@ -91,6 +96,7 @@ fn usage_line(args: &[OsString]) -> &'static str {
         Some("fmt") => FMT_USAGE,
         Some("check") => CHECK_USAGE,
         Some("plan") => PLAN_USAGE,
+        Some("engine") => ENGINE_USAGE,
         _ => USAGE,
     }
 }
@@ -164,10 +170,32 @@ fn main() -> ExitCode {
             return ExitCode::from(USAGE_ERROR);
         }
     };
+    if command == Command::Engine {
+        let mut stderr = match hbs_cli::EngineDiagnostics::open() {
+            Ok(stderr) => stderr,
+            Err(error) => {
+                tell(&[&format!("hbs: 엔진 제어: 쓸 수 없음({error:?})")]);
+                return ExitCode::from(USAGE_ERROR);
+            }
+        };
+        let code = match hbs_cli::engine_stdio().and_then(|stdio| {
+            hbs_cli::engine(&install, stdio, env!("CARGO_PKG_VERSION"), &mut stderr)
+        }) {
+            Ok(code) => code as u8,
+            Err(error) => {
+                let _unreported = writeln!(stderr, "hbs: 엔진 제어: 쓸 수 없음({error:?})");
+                error.exit_code() as u8
+            }
+        };
+        if stderr.finish().is_err() {
+            return ExitCode::from(USAGE_ERROR);
+        }
+        return ExitCode::from(code);
+    }
     let mut stdout = std::io::stdout().lock();
     let mut stderr = std::io::stderr().lock();
     let code = match command {
-        Command::Run(request) => match run(
+        Command::Run(request) => match run_console(
             &request,
             &install,
             &HostLimits::PRODUCT,
@@ -263,7 +291,7 @@ mod tests {
             usage(&UsageError::Missing {
                 option: "<command>"
             }),
-            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다"
+            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다"
         );
     }
 

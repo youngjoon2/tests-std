@@ -53,6 +53,8 @@ pub(crate) struct Host<'a, 'b> {
     pub store: RunStore,
     pub err: &'a mut (dyn Write + 'b),
     pub limits: HostLimits,
+    pub bridge: Option<Arc<crate::run_bridge::RunBridge>>,
+    pub power: crate::console::Power<crate::console::SystemPower>,
 }
 
 /// Why a session stopped while the simulator runs, and the message that says it (`hbs_cli.md`
@@ -113,7 +115,11 @@ enum Phase {
 impl Host<'_, '_> {
     /// Appends a line to the record.
     pub(crate) fn append(&mut self, body: &EventBody) -> Result<(), StoreError> {
-        self.store.append(body).map(drop)
+        self.store.append(body)?;
+        if let Some(bridge) = &self.bridge {
+            bridge.recorded(body);
+        }
+        Ok(())
     }
 
     /// The tail.
@@ -479,6 +485,9 @@ impl Host<'_, '_> {
     /// closed and the bounded wait, writing nothing more to the record; then the failure's
     /// message and the line that says the record is incomplete (`hbs_cli.md` 6.1).
     fn give_up(&mut self, link: Link, failure: Failure) -> CliError {
+        if let Err(error) = self.power.changed(false) {
+            say(self.err, &format!("hbs: 엔진 제어: 쓸 수 없음({error:?})"));
+        }
         // Nothing more is recorded, so the end of the wait has nothing to add to the record.
         let _nothing = self.finish(link, false);
         let folder = self.store.folder().to_path_buf();
@@ -652,16 +661,24 @@ pub(crate) fn run(
         clock: launch.target.clock(),
         now: Nanos(0),
         abandoned: None,
+        wake: None,
+        record_failure: None,
+        unconfirmed: Vec::new(),
+        interrupted: None,
     }
     .run(opened);
-    let end = match driven {
+    let (end, record_failure) = match driven {
         Ok(end) => end,
         Err(stop) => return Err(host.abort(link, stop, &safe_order)),
     };
 
     // 13: end the session, then the tail.
-    if end == RunEnd::Completed {
+    if end != RunEnd::PortLost && !link.stalled() {
         host.close_all(&mut link, Phase::NotRunning);
+    }
+    host.power.changed(false)?;
+    if let Some(failure) = record_failure {
+        return Err(host.give_up(link, failure));
     }
     host.finish(link, true)
         .map_err(|error| host.store_failed(error))?;
@@ -770,6 +787,7 @@ struct Abandoned {
 /// How an exchange of the engine ended.
 enum Waited {
     Answer(Answer),
+    Interrupted(Box<Effect>),
     /// A stream message lost the port before the answer, for `why`.
     Lost {
         why: Why,
@@ -792,30 +810,74 @@ struct Drive<'s, 'a, 'b> {
     /// The exchange a received message left outstanding when it lost the port, until the engine
     /// finished: a failure meanwhile takes it to the abort path ([`Drive::stop`]).
     abandoned: Option<Abandoned>,
+    wake: Option<(Nanos, std::time::Instant)>,
+    record_failure: Option<Failure>,
+    unconfirmed: Vec<Name>,
+    interrupted: Option<Effect>,
+}
+
+enum Driven {
+    Input(Input),
+    Effect(Box<Effect>),
 }
 
 impl Drive<'_, '_, '_> {
     /// Feeds the engine until it finishes.
-    fn run(&mut self, opened: Vec<OpenedRole>) -> Result<RunEnd, Stop> {
-        let mut input = Input::Started {
+    fn run(&mut self, opened: Vec<OpenedRole>) -> Result<(RunEnd, Option<Failure>), Stop> {
+        let input = Input::Started {
             now: self.now,
             opened,
         };
+        let effects = self
+            .engine
+            .handle(input)
+            .map_err(|error| self.stop(Failure::engine(error)))?;
+        let mut terminal = match self.perform(effects) {
+            Ok(Some(terminal)) => terminal,
+            Ok(None) => unreachable!(
+                "every list of effects ends with an exchange or the end (hbs_engine.md 4.1)"
+            ),
+            Err(failure) => return Err(self.stop(failure)),
+        };
         loop {
-            let effects = match self.engine.handle(input) {
-                Ok(effects) => effects,
-                Err(error) => return Err(self.stop(Failure::engine(error))),
-            };
-            let terminal = match self.perform(effects) {
-                Ok(Some(terminal)) => terminal,
-                Ok(None) => unreachable!(
-                    "every list of effects ends with an exchange or the end (hbs_engine.md 4.1)"
-                ),
-                Err(failure) => return Err(self.stop(failure)),
-            };
-            input = match terminal {
-                Effect::Finished(end) => return Ok(end),
+            let driven = match terminal {
+                Effect::Finished(end) => {
+                    if self.abandoned.is_some()
+                        && let Some(failure) = self.record_failure.take()
+                    {
+                        return Err(self.stop(failure));
+                    }
+                    for role in &self.unconfirmed {
+                        if let Some((_, device)) =
+                            self.link.opened().iter().find(|(name, _)| name == role)
+                        {
+                            say(
+                                self.host.err,
+                                &text::safe_unconfirmed(role.as_str(), &device.channel),
+                            );
+                        }
+                    }
+                    return Ok((end, self.record_failure.take()));
+                }
                 other => self.exchange(other)?,
+            };
+            terminal = match driven {
+                Driven::Effect(effect) => *effect,
+                Driven::Input(input) => {
+                    let effects = self
+                        .engine
+                        .handle(input)
+                        .map_err(|error| self.stop(Failure::engine(error)))?;
+                    match self.perform(effects) {
+                        Ok(Some(effect)) => effect,
+                        Ok(None) => {
+                            return Err(self.stop(Failure::engine(EngineError::UnexpectedInput {
+                                detail: "no device exchange after its reply".to_owned(),
+                            })));
+                        }
+                        Err(failure) => return Err(self.stop(failure)),
+                    }
+                }
             };
         }
     }
@@ -826,6 +888,7 @@ impl Drive<'_, '_, '_> {
     /// `device.safe`, so the connection never holds two requests and the safing of the stored
     /// plan still goes out though the record failed (S2-C decisions 51, C9 (b) and F4).
     fn stop(&mut self, failure: Failure) -> Stop {
+        let failure = self.record_failure.take().unwrap_or(failure);
         let (credit, pending) = match self.abandoned.take() {
             Some(Abandoned { exchange, credit }) => (credit, Some(exchange)),
             None => (None, None),
@@ -857,24 +920,124 @@ impl Drive<'_, '_, '_> {
     /// terminal effect among them.
     fn perform(&mut self, effects: Vec<Effect>) -> Result<Option<Effect>, Failure> {
         let mut terminal = None;
+        let was_failed = self.record_failure.is_some();
         for effect in effects {
             match effect {
                 Effect::Record(body) => {
+                    if self.record_failure.is_some() {
+                        continue;
+                    }
+                    self.host.power.recorded(&body).map_err(|error| Failure {
+                        said: format!("hbs: 엔진 제어: 쓸 수 없음({error:?})"),
+                        error,
+                    })?;
                     if let Err(error) = self.host.append(&body) {
-                        return Err(self.host.record_failure(error));
+                        self.record_failure = Some(self.host.record_failure(error));
                     }
                 }
-                Effect::Capture { handle, body } => self.host.capture(&handle, &body)?,
+                Effect::Capture { handle, body } => {
+                    if self.record_failure.is_none()
+                        && let Err(failure) = self.host.capture(&handle, &body)
+                    {
+                        self.record_failure = Some(failure);
+                    }
+                }
+                Effect::Safety(hbs_engine::SafetyEffect::CancelSimulator { serial }) => {
+                    if let Err(why) = self.link.cancel(serial) {
+                        say(
+                            self.host.err,
+                            &text::port_lost(&why.reason(self.host.limits.sim_reply)),
+                        );
+                    }
+                }
+                Effect::Safety(hbs_engine::SafetyEffect::WakeAt { at }) => {
+                    let delay = std::time::Duration::from_nanos(at.0.saturating_sub(self.now.0));
+                    let due = std::time::Instant::now()
+                        .checked_add(delay)
+                        .ok_or_else(|| {
+                            Failure::engine(EngineError::UnexpectedInput {
+                                detail: "host wake deadline overflows".to_owned(),
+                            })
+                        })?;
+                    if self.wake.as_ref().is_none_or(|(_, before)| due < *before) {
+                        self.wake = Some((at, due));
+                    }
+                }
                 other => terminal = Some(other),
             }
+        }
+        if !was_failed && self.record_failure.is_some() && !self.engine.is_finished() {
+            self.host.power.changed(false).map_err(|error| Failure {
+                said: format!("hbs: 엔진 제어: 쓸 수 없음({error:?})"),
+                error,
+            })?;
+            self.unconfirmed = self
+                .link
+                .opened()
+                .iter()
+                .map(|(role, _)| role.clone())
+                .collect();
+            let detail = Detail {
+                kind: "record_failed".to_owned(),
+                text: self
+                    .record_failure
+                    .as_ref()
+                    .map(|failure| failure.said.clone()),
+            };
+            let mut effects = self
+                .engine
+                .handle(Input::Safety(Box::new(
+                    hbs_engine::SafetyInput::RecordFailed {
+                        now: self.now,
+                        detail: detail.clone(),
+                    },
+                )))
+                .map_err(Failure::engine)?;
+            if matches!(terminal, Some(Effect::Call { .. })) {
+                effects.retain(|effect| {
+                    !matches!(
+                        effect,
+                        Effect::Safety(hbs_engine::SafetyEffect::CancelSimulator { .. })
+                    )
+                });
+            }
+            if let Some(safety) = self.perform(effects)? {
+                return Ok(Some(safety));
+            }
+            // The engine already issued the terminal effect, but the host has not sent it.
+            // Resolve that exact pending operation as not sent; never energize after failure.
+            let input = match terminal {
+                Some(Effect::Call { call, .. }) => Input::Reply {
+                    serial: Link::discard(call).serial,
+                    reply: hbs_engine::CallReply::NotSent { detail },
+                    at: self.at(),
+                },
+                Some(Effect::Subscribe { stream, .. }) => Input::Subscribed {
+                    stream,
+                    outcome: ExchangeOutcome::NotSent { detail },
+                    at: self.at(),
+                },
+                Some(Effect::Mark { stream }) => Input::Marked {
+                    stream,
+                    outcome: ExchangeOutcome::NotSent { detail },
+                    mark_seq: None,
+                    at: self.at(),
+                },
+                other => {
+                    return Ok(other);
+                }
+            };
+            let effects = self.engine.handle(input).map_err(Failure::engine)?;
+            return self.perform(effects);
         }
         Ok(terminal)
     }
 
     /// The exchange of a terminal effect and the input that answers it.
-    fn exchange(&mut self, effect: Effect) -> Result<Input, Stop> {
+    fn exchange(&mut self, effect: Effect) -> Result<Driven, Stop> {
+        self.wake = None;
         let written = Outstanding::Written(UnknownCause::ReplyLost);
-        Ok(match effect {
+        Ok(Driven::Input(match effect {
             Effect::Call { call, deadline_ms } => {
                 let (parts, started) = self.link.invoke(call, deadline_ms);
                 let registry = self.registry;
@@ -883,6 +1046,7 @@ impl Drive<'_, '_, '_> {
                     CallKind::Verb => None,
                 };
                 match self.wait(started, &mut Under::Other)? {
+                    Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         let at = self.at();
                         self.host
@@ -907,6 +1071,7 @@ impl Drive<'_, '_, '_> {
             } => {
                 let started = self.link.safe_plan(&role, revision, &entries);
                 match self.wait(started, &mut Under::Other)? {
+                    Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         self.host
                             .answered(answer, self.now, |_, message| Input::SafePlanResult {
@@ -921,7 +1086,14 @@ impl Drive<'_, '_, '_> {
             Effect::Safe { role } => {
                 let (device, started) = self.link.safe(&role);
                 match self.wait(started, &mut Under::Other)? {
+                    Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
+                        if self.record_failure.is_some()
+                            && let Answer::Reply(message) = &answer
+                            && self.host.safed(&role, &device, message)
+                        {
+                            self.unconfirmed.retain(|unknown| *unknown != role);
+                        }
                         let at = self.at();
                         self.host.answered(answer, self.now, |_, message| {
                             let (outcome, channels) =
@@ -942,6 +1114,7 @@ impl Drive<'_, '_, '_> {
                 let started = self.link.advance(to.0);
                 let mut under = Under::Advance { streams: 0, to };
                 match self.wait(started, &mut under)? {
+                    Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         let streams = match under {
                             Under::Advance { streams, .. } => streams,
@@ -995,6 +1168,7 @@ impl Drive<'_, '_, '_> {
                         .map(crate::link_schema::reading);
                     let started = self.link.subscribe(&role, &reading);
                     match self.wait(started, &mut Under::Other)? {
+                        Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                         Waited::Answer(answer) => {
                             let streams = &mut self.link.streams;
                             self.host.answered(answer, self.now, |_, message| {
@@ -1022,6 +1196,7 @@ impl Drive<'_, '_, '_> {
                 };
                 let started = self.link.mark(&subscription);
                 match self.wait(started, &mut Under::Other)? {
+                    Waited::Interrupted(effect) => return Ok(Driven::Effect(effect)),
                     Waited::Answer(answer) => {
                         let at = self.at();
                         self.host.answered(answer, self.now, |_, message| {
@@ -1038,7 +1213,7 @@ impl Drive<'_, '_, '_> {
                 }
             }
             other => unreachable!("an effect this host does not know: {other:?}"),
-        })
+        }))
     }
 
     /// The answer of the outstanding exchange `started`, the stream messages that come before
@@ -1056,10 +1231,94 @@ impl Drive<'_, '_, '_> {
             Err(answer) => return Ok(Waited::Answer(answer)),
         };
         loop {
-            match self.link.next(&mut exchange, self.host.err) {
-                Next::Answer(answer) => return Ok(Waited::Answer(answer)),
+            let next = if self.host.bridge.is_some() || self.wake.is_some() {
+                let bridge = self.host.bridge.clone();
+                let wait = self.wake.map_or(self.host.limits.sim_reply, |(_, due)| {
+                    due.saturating_duration_since(std::time::Instant::now())
+                });
+                let mut signal = futures::future::poll_fn(|cx| {
+                    bridge
+                        .as_ref()
+                        .map_or(std::task::Poll::Pending, |bridge| bridge.poll_signal(cx))
+                });
+                let interrupted =
+                    match self
+                        .link
+                        .next_or(&mut exchange, self.host.err, &mut signal, wait)
+                    {
+                        Ok(Some(next)) => Some(next),
+                        Err(signal) => {
+                            let effects = self
+                                .engine
+                                .handle(signal.input(self.now))
+                                .map_err(|error| self.stop(Failure::engine(error)))?;
+                            if let Some(effect) = self
+                                .perform(effects)
+                                .map_err(|failure| self.stop(failure))?
+                            {
+                                return Ok(Waited::Interrupted(Box::new(effect)));
+                            }
+                            None
+                        }
+                        Ok(None) => {
+                            if let Some((at, due)) = self.wake
+                                && due <= std::time::Instant::now()
+                            {
+                                self.wake = None;
+                                self.now = self.now.max(at);
+                                let effects = self
+                                    .engine
+                                    .handle(Input::Safety(Box::new(
+                                        hbs_engine::SafetyInput::Wake { now: self.now },
+                                    )))
+                                    .map_err(|error| self.stop(Failure::engine(error)))?;
+                                if let Some(effect) = self
+                                    .perform(effects)
+                                    .map_err(|failure| self.stop(failure))?
+                                {
+                                    return Ok(Waited::Interrupted(Box::new(effect)));
+                                }
+                            }
+                            None
+                        }
+                    };
+                let Some(next) = interrupted else {
+                    continue;
+                };
+                next
+            } else {
+                self.link.next(&mut exchange, self.host.err)
+            };
+            match next {
+                Next::Answer(answer) => {
+                    // Reading diagnostics can deliver a console/control fact while Link is
+                    // taking this reply. Apply that fact before the reply advances the plan.
+                    if let Some(bridge) = self.host.bridge.clone() {
+                        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+                        for _ in 0..=crate::run_bridge::SIGNALS_MAX {
+                            let std::task::Poll::Ready(signal) = bridge.poll_signal(&mut cx) else {
+                                break;
+                            };
+                            let effects = self
+                                .engine
+                                .handle(signal.input(self.now))
+                                .map_err(|error| self.stop(Failure::engine(error)))?;
+                            if let Some(effect) = self
+                                .perform(effects)
+                                .map_err(|failure| self.stop(failure))?
+                            {
+                                return Ok(Waited::Interrupted(Box::new(effect)));
+                            }
+                        }
+                    }
+                    return Ok(Waited::Answer(answer));
+                }
                 Next::Stream(message) => match self.stream(&message, under) {
-                    Ok(()) => {}
+                    Ok(()) => {
+                        if let Some(effect) = self.interrupted.take() {
+                            return Ok(Waited::Interrupted(Box::new(effect)));
+                        }
+                    }
                     Err(Halt::Lost(why, credit)) => {
                         return Ok(Waited::Lost {
                             why,
@@ -1117,11 +1376,15 @@ impl Drive<'_, '_, '_> {
                 return Err(Halt::Stop(Box::new(Failure::engine(error)), subscription));
             }
         };
+        if matches!(under, Under::Advance { .. }) {
+            self.now = at;
+        }
         match self.perform(effects) {
             Ok(None) => {}
-            Ok(Some(other)) => unreachable!(
-                "a stream message gives records and captures only (hbs_engine.md 16.3): {other:?}"
-            ),
+            Ok(Some(other)) if self.record_failure.is_some() => self.interrupted = Some(other),
+            Ok(Some(other)) => {
+                unreachable!("a stream message gives records and captures only: {other:?}")
+            }
             Err(failure) => return Err(Halt::Stop(Box::new(failure), subscription)),
         }
         if let Under::Advance { streams, .. } = under {
@@ -1172,6 +1435,8 @@ mod tests {
             let folder = store.folder().to_path_buf();
             let mut err = Vec::new();
             let mut host = Host {
+                bridge: None,
+                power: crate::console::Power::default(),
                 store,
                 err: &mut err,
                 limits,
@@ -1383,6 +1648,8 @@ effect = \"energize\"
         let folder = store.folder().to_path_buf();
         let mut err = Vec::new();
         let mut host = Host {
+            bridge: None,
+            power: crate::console::Power::default(),
             store,
             err: &mut err,
             limits: limits(),
@@ -1461,6 +1728,8 @@ effect = \"energize\"
         let folder = store.folder().to_path_buf();
         let mut err = Vec::new();
         let mut host = Host {
+            bridge: None,
+            power: crate::console::Power::default(),
             store,
             err: &mut err,
             limits: limits(),
@@ -1546,6 +1815,8 @@ effect = \"energize\"
             reap: Duration::from_secs(30),
         };
         let mut host = Host {
+            bridge: None,
+            power: crate::console::Power::default(),
             store,
             err: &mut err,
             limits: stalled,
@@ -1638,6 +1909,8 @@ effect = \"energize\"
         let folder = store.folder().to_path_buf();
         let mut err = Vec::new();
         let mut host = Host {
+            bridge: None,
+            power: crate::console::Power::default(),
             store,
             err: &mut err,
             limits: limits(),
@@ -1724,7 +1997,7 @@ mod budget {
     use hbs_schema::{ClockName, Detail, Name, Nanos, Source, TimeSpan};
     use hbs_testkit::peer::{journal_path, script_path};
 
-    use super::{Drive, Host, Phase};
+    use super::{Drive, Driven, Host, Phase};
     use crate::limits::{CALL_DEADLINE_MS, HostLimits, STREAM_BUDGET};
     use crate::link::{Answer, Link};
     use crate::loader_cases::{Case, DUT, TEST};
@@ -1779,6 +2052,8 @@ mod budget {
         };
         let mut err = Vec::new();
         let mut host = Host {
+            bridge: None,
+            power: crate::console::Power::default(),
             store,
             err: &mut err,
             limits,
@@ -1804,13 +2079,17 @@ mod budget {
             clock: ClockName::Virtual,
             now,
             abandoned: None,
+            wake: None,
+            record_failure: None,
+            unconfirmed: Vec::new(),
+            interrupted: None,
         }
         .exchange(Effect::Subscribe {
             stream: StreamRef(9),
             role: Name::new("dev").unwrap(),
             reading: Name::new("tick").unwrap(),
         });
-        let Ok(input) = input else {
+        let Ok(Driven::Input(input)) = input else {
             panic!("the subscription stopped the run");
         };
         assert_eq!(
@@ -1867,6 +2146,8 @@ mod budget {
         };
         let mut err = Vec::new();
         let mut host = Host {
+            bridge: None,
+            power: crate::console::Power::default(),
             store,
             err: &mut err,
             limits,

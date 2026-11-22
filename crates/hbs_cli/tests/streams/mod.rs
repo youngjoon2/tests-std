@@ -51,8 +51,8 @@ use std::path::{Path, PathBuf};
 
 use hbs_files::fixtures::{demo_project, example_project};
 use hbs_record::fixtures::{
-    TEXT_RUN_DEMO_FAN, TEXT_RUN_DEMO_FAN_LIMIT, TEXT_RUN_PAIR, TEXT_RUN_S1_BOOT, TEXT_RUN_S2_FLASH,
-    TEXT_RUN_S3_CYCLE, TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE, TEXT_TRACE_S3_CYCLE, exit_demo_fan,
+    TEXT_RUN_DEMO_FAN, TEXT_RUN_PAIR, TEXT_RUN_S1_BOOT, TEXT_RUN_S2_FLASH, TEXT_RUN_S3_CYCLE,
+    TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE, TEXT_TRACE_S3_CYCLE, exit_demo_fan,
     exit_demo_fan_limit, exit_pair, exit_s1_boot, exit_s2_flash, exit_s3_cycle, exit_stream_faults,
     exit_suite, result_demo_fan, result_demo_fan_limit, result_pair, result_s1_boot,
     result_s2_flash, result_s3_cycle, result_stream_faults, result_suite,
@@ -192,7 +192,7 @@ const DEMO_FAN_LIMIT_RUN: Reference = Reference {
     tests: &["fan_limit.hbt"],
     dut: "rig_a.dut.toml",
     tags: &[],
-    record: TEXT_RUN_DEMO_FAN_LIMIT,
+    record: include_str!("../../../../fixtures/s3/runs/s3_demo_fan_limit.run.jsonl"),
     transcript: None,
     exit: exit_demo_fan_limit,
     result: result_demo_fan_limit,

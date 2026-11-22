@@ -108,13 +108,20 @@ fn the_first_argument_is_the_command() {
     );
     // The later commands of design 7 (OD-42); `check` and `plan` are commands since S2-N16a
     // (20.3) and no longer answer this.
-    for command in ["pack", "probe", "safe", "engine"] {
+    for command in ["pack", "probe", "safe"] {
         assert_eq!(
             parse_args(&words(&[command, "x"])),
             Err(UsageError::NotSupportedYet { option: command }),
             "{command}"
         );
     }
+    assert_eq!(parse_args(&words(&["engine"])), Ok(Command::Engine));
+    assert_eq!(
+        parse_args(&words(&["engine", "x"])),
+        Err(UsageError::Unknown {
+            argument: "x".into()
+        })
+    );
     // `check` and `plan` are the commands of 20.3: what follows them is read by its table.
     assert_eq!(
         parse_args(&words(&["check", "x.hbt", "--dut", "d.dut.toml"])),

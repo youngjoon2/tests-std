@@ -6,7 +6,7 @@
 - 하는 일: 명령줄을 읽고, 저장된 입력 파일을 경로로 받아 바이트를 스스로 읽고 다이제스트를 계산하고(입력을 넘기는 규칙, 설계 7장, I9, HB-20), 계획을 짓고, 실행 폴더에 입력과 기록을 쓰고, `hbs-sim.exe`를 띄워 엔진을 몰고, 기록을 다시 읽어 접은 결과를 보이고, 그 결과의 종료 코드로 끝난다.
 - 하지 않는 일: 판정하지 않는다(엔진). 기록을 접는 규칙을 갖지 않는다(`hbs_record::fold`, `exit_code`). 전송 필드 이름을 모른다(`hbs_wire`). 환경 변수와 설정을 읽지 않는다. 옆의 `hbs-sim.exe` 말고는 아무것도 띄우지 않고, 띄운 것을 죽이지 않는다.
 - 사용자가 보는 글: `hbs run`이 보일 수 있는 모든 사용법, 적재, 복호, 저장 오류의 한국어 글은 이 문서의 8절이 가진다(꾸러미 S1-C 결정 6절 5번과 23번). `hbs fmt`의 글은 8.1절과 19.8절, `hbs check`, `hbs plan`과 2단계 적재의 글은 20.9절, 스트림을 받는 호스트의 글은 21.5절과 21.6절이 가진다. 아래 크레이트의 오류 열거에는 `Display`가 없고, CLI가 오류 값을 8절의 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
-- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-15, ACC-1.6. 별도 검토 뒤 수정 회차 하나). 3~11절과 19절은 그대로 동작한다. 계약 50의 적재기와 `hbs check`, `hbs plan`(20.3절의 `check`와 `plan`, 20.4절의 A0~A10, 20.5절, 20.6절, 20.9절)은 구현되었다(구현 꾸러미 S2-N16a, 20.17절과 20.18절). 계약 50의 `run`(20.3절의 `run`, 20.4절의 A11·A12, 20.7절, 20.8절)과 11.3절의 2단계 열기는 구현되었다(구현 꾸러미 S2-N16b 행 r1, 20.19절): `run`은 그 적재기로 읽고 1단계의 적재 길(6.1절의 1~6, `Install::type_files`)은 없다. 단위 29f의 스트림을 받는 호스트(21절, 11.3절의 묶음 B 행)는 구현되었다(구현 꾸러미 S2-N16b 행 r2, 21.9절): `src/intake.rs`가 받기(받는 분류, 구독 표, `device.event`의 읽기)를, `src/link.rs`가 교환과 사건의 차례와 credit을, `src/session.rs`가 효과와 중단 길을 맡는다. 부록 C 3.6절의 프로세스 시나리오와 20.14절의 S2-N16b 행은 닫혔다(구현 꾸러미 S2-N16b 행 r3, 21.10절). 별도 검토 뒤 수정 회차 하나가 있었다(꾸러미 S2-C 결정 51절, 21.9절의 행 r1 소절과 21.11절): 그 회차부터 이 크레이트의 시험은 물러난 1단계 기준(`fixtures/README.md` 덧붙임 5)도, 제품 팩 자리의 파일 경로(`packs/std/`와 옮겨 둔 자리, 덧붙임 1)도 읽지 않는다. 행 r3까지는 `src/link.rs`의 표 시험이 1단계 바이트의 `packs/std/types/supply.type.toml`을 읽었다(21.10절의 1). 이 크레이트에 단계 골격(`NotInThisStage`)은 없다.
+- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-15, ACC-1.6. 별도 검토 뒤 수정 회차 하나). 3~11절과 19절은 그대로 동작한다. 계약 50의 적재기와 `hbs check`, `hbs plan`(20.3절의 `check`와 `plan`, 20.4절의 A0~A10, 20.5절, 20.6절, 20.9절)은 구현되었다(구현 꾸러미 S2-N16a, 20.17절과 20.18절). 계약 50의 `run`(20.3절의 `run`, 20.4절의 A11·A12, 20.7절, 20.8절)과 11.3절의 2단계 열기는 구현되었다(구현 꾸러미 S2-N16b 행 r1, 20.19절): `run`은 그 적재기로 읽고 1단계의 적재 길(6.1절의 1~6, `Install::type_files`)은 없다. 단위 29f의 스트림을 받는 호스트(21절, 11.3절의 묶음 B 행)는 구현되었다(구현 꾸러미 S2-N16b 행 r2, 21.9절): `src/intake.rs`가 받기(받는 분류, 구독 표, `device.event`의 읽기)를, `src/link.rs`가 교환과 사건의 차례와 credit을, `src/session.rs`가 효과와 중단 길을 맡는다. 부록 C 3.6절의 프로세스 시나리오와 20.14절의 S2-N16b 행은 닫혔다(구현 꾸러미 S2-N16b 행 r3, 21.10절). 별도 검토 뒤 수정 회차 하나가 있었다(꾸러미 S2-C 결정 51절, 21.9절의 행 r1 소절과 21.11절): 그 회차부터 이 크레이트의 시험은 물러난 1단계 기준(`fixtures/README.md` 덧붙임 5)도, 제품 팩 자리의 파일 경로(`packs/std/`와 옮겨 둔 자리, 덧붙임 1)도 읽지 않는다. 행 r3까지는 `src/link.rs`의 표 시험이 1단계 바이트의 `packs/std/types/supply.type.toml`을 읽었다(21.10절의 1). 22절의 미구현 팩·벤치 명령에만 단계 골격이 남으며 각 구현 물결이 없앤다.
 - 계약 50: 2단계의 명령줄과 적재의 계약이다(꾸러미 S2-C 결정 2절, 계획의 "contract 48"). `hbs fmt`는 19절이고 구현 꾸러미 S2-N5가 구현했다(19.6절). 나머지(`check`, `plan`, 테스트 파일 여럿, `--test`, `--tag`, 팩 자리에서 짓는 적재, 기록 머리의 2단계 멤버, 새 오류의 글)는 20절이다(계약 행 i3, 꾸러미 S2-C3. 구현은 S2-N16a, S2-N16b). 계약 29의 단위 29f(스트림을 받는 호스트)는 21절과 11.3절이다.
 
 ## 1. 근거
@@ -99,7 +99,7 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 2. `std::env::current_exe()`로 자기 경로를 얻어 `Install::beside`에 준다. 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다. 다른 길로 배치를 찾지 않는다. 그다음 `hbs_files::app_places(경로)`의 `folders`에서 사용자 팩 자리(`AppFolders::user_packs`)를 얻어 `Install::with_user_packs`로 준다(계약 변경 S3-CS, 4절). known-folder 호출이 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다: 다른 폴더를 세우지 않고, 사용자 자리 없이 돌지도 않는다.
 3. `run(&request, &install, &HostLimits::PRODUCT, <빌드의 판>, stdout, stderr)`. `<빌드의 판>`은 `hbs_cli` 패키지의 판(`CARGO_PKG_VERSION`, 컴파일할 때 정해진다)이다. `check`와 `plan`은 `check(&request, &install, stdout, stderr)`, `plan(&request, &install, stdout, stderr)`이다(20.5절, 20.6절).
 4. `Ok(code)`면 `code`의 수(`run`은 0~4, `check`와 `plan`은 0과 1)로, `Err(e)`면 `e.exit_code()`의 수로 끝난다. `Err(e)`의 메시지는 그 함수가 이미 썼으므로 다시 쓰지 않는다.
-5. 콘솔 제어 처리기, 신호 처리, 재시도는 없다(콘솔 제어는 계약 32).
+5. run과 engine의 실행 작업자는 22.5절의 콘솔·절전 알림을 설치한다(S3-N4e). 재시도는 없다. safe 길의 설치는 그 명령을 구현할 때 잇는다.
 
 ## 3. 명령줄
 
@@ -109,7 +109,7 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...
 ```
 
-첫 인자가 `fmt`, `check`, `plan`이 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(S2-N16b부터. 1단계와 그 뒤 S2-N16b까지는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`였다). `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절이다.
+첫 인자가 `fmt`, `check`, `plan`, `engine`이 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다(S2-N16b부터. 1단계와 그 뒤 S2-N16b까지는 `사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`였다). `fmt`의 줄은 19.1절, `check`와 `plan`의 줄은 20.3절이다.
 
 ```
 사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...
@@ -120,7 +120,7 @@ hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <
 - `run`: 테스트 파일 하나 이상, `--dut`, `--simulated`, `--out`, 그리고 있으면 `--test`와 `--tag`(20.3절, S2-N16b부터). 앞의 넷은 있어야 한다. 순서는 자유다.
 - `fmt`: 19절(구현 꾸러미 S2-N5).
 - `check`, `plan`: 20.3절(구현 꾸러미 S2-N16a).
-- 설계 7장의 다른 명령(`pack`, `probe`, `safe`, `engine`)과 선택(`--bench`, `--arm`, `--image`, `--require`)은 뒤 계약의 것이다(OD-42). 이름으로 알아보고 `NotSupportedYet`으로 거부한다. 모르는 인자로 다루지 않는다. `run`의 `--test`, `--tag`는 계약 50(20.3절)이고 S2-N16b까지 이 답이었다(계획 W-2 (a)). `check`와 `plan`도 S2-N16a까지 이 답이었다.
+- 설계 7장의 다른 명령(`pack`, `probe`, `safe`)과 선택(`--bench`, `--arm`, `--image`, `--require`)은 뒤 계약의 것이다(OD-42). 이름으로 알아보고 `NotSupportedYet`으로 거부한다. 모르는 인자로 다루지 않는다. `run`의 `--test`, `--tag`는 계약 50(20.3절)이고 S2-N16b까지 이 답이었다(계획 W-2 (a)). `check`와 `plan`도 S2-N16a까지 이 답이었다.
 - 테스트 파일 여럿은 계약 50(20.3절)이 S2-N16b부터 받는다. 1단계와 그 뒤 S2-N16b까지 둘째 테스트 파일은 `NotSupportedYet { option: "<test.hbt>" }`였다.
 
 ### 3.3 `parse_args`의 규칙
@@ -135,7 +135,7 @@ hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <
 | `run` | 아래 표로 나머지를 읽는다 |
 | `fmt` | 19.1절의 표로 나머지를 읽는다(구현 꾸러미 S2-N5, 19.6절) |
 | `check`, `plan` | 20.3절의 표로 나머지를 읽는다(구현 꾸러미 S2-N16a, 20.18절) |
-| `pack`, `probe`, `safe`, `engine` | `NotSupportedYet { option: <그 글> }` |
+| `pack`, `probe`, `safe` | `NotSupportedYet { option: <그 글> }` |
 | 그 밖 | `Unknown { argument: <그 인자> }` |
 
 `run` 뒤의 인자는 왼쪽부터 읽고 첫 오류에서 멈춘다.
@@ -208,7 +208,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | 11 | `initialize`, 계획의 역할마다 `device.open`(계획의 역할 순서) | `initialize`의 한도: `fault` `launch_failed` `{kind: deadline}`(5절). 그 밖: `fault` `handshake_failed`나 `open_failed`(11.2절). 어느 것이든 13번으로 |
 | 12 | `Engine::new(돌 수 있는 계획, 레지스트리, 프로필, RunConfig { target, session: SessionShape::SIMULATOR, call_deadline_ms: CALL_DEADLINE_MS })`, `Input::Started { now: 0, opened }`, 그다음 효과를 차례로 한다(6.5절). `Record`마다 `append` | `Engine`, `Store` |
 | 13 | 끝내기(6.6절). 그다음 꼬리 | `Store` |
-| 14 | `read_run(실행 폴더)`, `fold`, 결과 줄을 `out`에(7.1절). `exit_code(결과)`를 돌려준다 | `Store`, `Fold`, `Output` |
+| 14 | `fold_run(실행 폴더)`의 흐르는 접기, 결과 줄을 `out`에(7.1절). `exit_code(결과)`를 돌려준다 | `Store`, `Fold`, `Output` |
 
 - 0~6의 실패는 실행 폴더를 만들지 않는다. 그때까지 읽은 파일의 진단(7.3절. 0번에서는 없다)을 쓰고, 그 뒤에 8절의 메시지 한 줄(또는 발췌 줄과 함께 두 줄)을 쓴다.
 - 7번에서 `create_run`이 실패하면 8.3절의 저장 오류 줄만 쓴다. 호스트는 실행 폴더를 받지 못했으므로 "기록이 미완이다" 줄이 없다. `run.jsonl`을 만들지 못한 실패는 빈 실행 폴더를 남기고(`hbs_run_store.md` 3절), 같은 `out`에서 같은 초에 시작한 다음 실행은 다음 id를 쓴다.
@@ -393,7 +393,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|
 | `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` |
 | `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` |
-| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다`(20.9절. S2-N16a가 `check`와 `plan`을 명령으로 만들며 `run과 fmt다`의 글을 바꿨다) |
+| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다`(20.9절. S2-N16a가 `check`와 `plan`을 명령으로 만들며 `run과 fmt다`의 글을 바꿨다) |
 | `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` |
 | `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) |
 | `Repeated { option: "<test.hbt>" }` (`hbs plan`의 둘째 테스트 파일, 20.3절) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` |
@@ -863,7 +863,7 @@ S2-N5가 이 절을 구현했다. 별도 검토 뒤 수정 회차가 하나 있�
 | 14 | `--check`의 경로 줄을 stdout에 쓰지 못하면 8.5절의 `Output` 줄을 한 번 쓰고 코드는 그대로다 | 6.2절: 결과 줄을 쓰지 못해도 코드는 결과의 것이다. 같은 실패를 줄마다 되풀이하지 않는다 |
 | 15 | 바뀌는지는 `format`의 패치가 있는지로 본다. 적용한 바이트를 읽은 바이트와 다시 견주지 않는다 | 이 절의 계약 글 "패치가 없는 파일은 쓰지 않는다"와 꾸러미 S2-N5의 지시 "바이트 그대로 둘 파일은 쓰지 않는다". `format`은 바뀌는 들여쓰기와 바뀌는 코드에만 패치를 주고 이미 표준인 문서에는 패치가 없으므로(`hbs_script.md` 25절) 둘은 같다. 처음 보고는 바이트를 다시 견주는 갈래를 두었으나 어떤 입력에서도 돌지 않았다(검토 F3, AGENTS 10) |
 | 16 | 저장의 비교에서 대상이 없어졌으면 바뀐 것이다: 다시 만들지 않는다. 비교는 대상을 읽은 바이트의 길이보다 한 바이트 더 읽어 견준다. 대상을 열거나 읽지 못하면(다른 프로그램이 공유 없이 잡은 파일 같은 것) 걸음 `비교`의 저장 실패다 | 꾸러미 S2-N5의 `fix.md` F4: "읽은 뒤에 디스크의 파일이 바뀌었으면 그 파일을 쓰지 않는다". 지운 파일은 사용자가 지운 것이다. 편집기는 없어진 파일을 새로 쓰지만(`hbs_workspace.md` 3.7절 4의 1) 그것은 사용자가 편집한 문서의 저장이고, `fmt`가 쓸 바이트는 없어진 파일에서 지은 것이다. 한 바이트 더 읽으면 더 긴 파일을 알아본다 |
-| 17 | 명령이 없으면 `Missing { option: "<command>" }`이고 그 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다`다. 그 뒤의 사용법 줄은 3.1절의 줄이다(위의 9) | 1단계의 `Missing { option: "run" }`과 글 "이 단계의 명령은 run 하나다"는 `fmt`가 생겨 사실이 아니다(정직성 규칙, 검토의 계약 문제 4, 결정 21절, `fix.md`의 F5). 철자는 `<test.hbt>`, `<file.hbt>`처럼 자리를 대는 글이다. 이 단계에 명령을 더하는 꾸러미(`check`, `plan`)가 이 글과 그것을 고정한 시험을 다시 맞춘다. S2-N16a가 맞췄다: 글은 `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다`다(20.9절, 20.18절) |
+| 17 | 명령이 없으면 `Missing { option: "<command>" }`이고 그 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다`다. 그 뒤의 사용법 줄은 3.1절의 줄이다(위의 9) | 1단계의 `Missing { option: "run" }`과 글 "이 단계의 명령은 run 하나다"는 `fmt`가 생겨 사실이 아니다(정직성 규칙, 검토의 계약 문제 4, 결정 21절, `fix.md`의 F5). 철자는 `<test.hbt>`, `<file.hbt>`처럼 자리를 대는 글이다. 이 단계에 명령을 더하는 꾸러미(`check`, `plan`)가 이 글과 그것을 고정한 시험을 다시 맞춘다. S2-N16a가 맞췄다: 글은 `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다`다(20.9절, 20.18절) |
 
 ### 19.8 메시지
 
@@ -967,7 +967,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 
 - 빠진 것을 보는 차례: `check`와 `plan`은 테스트 파일(`Missing { option: "<test.hbt>" }`), `--dut`. `run`은 3.3절 그대로다.
 - 사용법 줄은 첫 인자로 고른다(19.7절의 9를 넓힌다): `check`면 `사용법: hbs check <test.hbt>... --dut <file.dut.toml>`, `plan`이면 `사용법: hbs plan <test.hbt> --dut <file.dut.toml>`, `fmt`면 19.1절의 줄, 그 밖(첫 인자가 없음 포함)은 `run`의 줄이다. `run`의 줄은 S2-N16b부터 `사용법: hbs run <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test <제목>]... [--tag <태그>]...`(3.1절)이고 그때까지는 1단계의 줄이었다.
-- **명령 없음의 글**(결정 22절: 병합 때마다 사실이어야 한다). 계약 행은 `parse_args`에 명령을 더하지 않았으므로 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다` 그대로였다. `check`와 `plan`을 명령으로 만든 S2-N16a가 그 글을 `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다`로, 그것을 고정한 시험(`tests/args`의 첫 인자 표, `tests/binary`의 8.1절 행)과 함께 바꿨다(8.1절, `src/main.rs`의 단위 시험).
+- **명령 없음의 글**(결정 22절: 병합 때마다 사실이어야 한다). 계약 행은 `parse_args`에 명령을 더하지 않았으므로 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다` 그대로였다. `check`와 `plan`을 명령으로 만든 S2-N16a가 그 글을 `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다`로, 그것을 고정한 시험(`tests/args`의 첫 인자 표, `tests/binary`의 8.1절 행)과 함께 바꿨다(8.1절, `src/main.rs`의 단위 시험).
 - `run`이 받는 테스트 파일이 하나 이상이 되어(S2-N16b) 1단계의 `TestCount { count: 2 }`와 그 글을 고정한 시험(`tests/load`의 `a_request_without_exactly_one_test_file_stops_at_once`, `src/text.rs`의 `the_load_errors_have_the_words_of_8_2`)이 바뀌었다: `TestCount`는 0개일 때만이고 글은 20.9절이다. 종료 코드(2)는 그대로다. 적재 길이 바뀌어 기대가 바뀐 다른 1단계 시험은 20.14절의 넘김 목록과 20.19절의 14에 있다.
 
 ### 20.4 적재 (세 명령이 같이 쓴다)
@@ -1088,7 +1088,7 @@ S3-CX d: A12의 공통 collect_run_inputs는 아래 차례대로 digest를 모�
 |---|---|
 | `Repeated { option: "<test.hbt>" }`(`plan`의 둘째 테스트 파일) | `hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다` |
 | `NotAName { option, argument }` | `hbs: <option>의 값이 이름이 아니다: <인자>` |
-| `Missing { option: "<command>" }`(S2-N16a부터) | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan이다` |
+| `Missing { option: "<command>" }`(S2-N16a부터) | `hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다` |
 
 **적재 오류(종료 2, 실행 폴더 없음)**
 
@@ -1677,7 +1677,7 @@ S3-CX b: 저장 비교/쓰기/교체의 주인은 hbs_files.md 36절이다. fmt�
 
 ## 22. 3단계 명령줄 (계약 52, S3-C2b b2)
 
-이 절은 새 표면과 구현 뒤의 동작을 고정한다. b2에서 parse_args의 박아 둔 답은 그대로다: engine/pack/probe/safe, --bench/--arm/--image/--require는 NotSupportedYet다. 새 함수는 CliError::NotInThisStage이고 실제 입력·저장·프로세스에 닿지 않는다. 기존 명령의 기본값과 결과, 1·2단계 시험 기대는 같다. engine은 N4e, 나머지는 N6가 본문과 박아 둔 답을 함께 바꾼다. S3-ON 전의 장비 길은 아래 별도의 안전 관문 거부다.
+이 절은 3단계 표면과 동작을 고정한다. N4e에서 engine·console_input·사슬 입력 검사가 구현되었다. pack/probe/safe와 --bench/--arm/--image/--require의 본문과 단계 답은 N6의 몫이다. engine은 추가 인자를 거부하고 사용법 줄은 `사용법: hbs engine`이다. 기존 시뮬레이션 기록은 정적 검사 거부의 stage를 static_check로 나누는 동결 예외 외에는 보존한다. S3-ON 전의 장비 길은 아래 별도의 안전 관문 거부다.
 
 ### 22.1 요청과 공개 표면
 
@@ -1782,3 +1782,14 @@ probe는 벤치의 명시한 장비를 잠근 뒤 관문 전에는 장비 열기
 ### 22.7 b2 검증과 다음 행
 
 새 표 시험은 종료 코드, P-1의 독립 문구, 읽지 않는 골격, 직접 주어진 새 run 옵션의 거부, 설치 옆 경로를 확인한다. 기존 args와 프로세스 시험의 기대는 유지한다. N4l은 링크 본문을 옮기고 N4e는 engine/콘솔/사슬 입력을, N6는 팩/탐침/안전/새 run 옵션을 구현한다. S3-ON은 관문 통과 후에만 Bench 대상·벤치 세션 생성·관문 거부 제거를 더한다. 단계 끝에 이 CLI의 명령/선택에는 NotSupportedYet와 NotInThisStage가 없어야 하며, 5단계 코드 명령의 기존 사전 점검 거부만 그 별도 계약대로 남는다.
+
+### 22.8 N4e 구현과 작은 계약 보완
+
+- 제어 소유자와 실행 작업자는 별도 스레드다. stdio는 rpc의 Server 하나가 소유하며, 실행 작업자는 기존 run 경로를 공유한다. 시작 폴더를 배타로 만든 직후 Started를 게시한다. 그 뒤 기록 파일 열기·입력 저장·머리 쓰기 실패도 NotStarted로 바꾸지 않는다. 테스트 해시, leaf부터의 프로필 경로·해시·개수·순서, 합친 input digest를 모두 검사한 뒤에만 폴더를 만든다.
+- 첫 test 진행 하나와 최신 진행 하나만 보관하고, credit은 1까지다. 끝남은 credit을 기다리지 않으며 기록의 fold만 전한다. show도 fold_run을 써서 기록 전체를 메모리에 적재하지 않는다. busy인 shutdown은 실행을 끝내지 않는다. 잘못된 대상의 거부는 요청의 대상 값을 보존한다.
+- 심장박동 한도는 3000 ms다. 제어 EOF·심장박동 만료·출력 실패는 ControlLost 입력이다. 기록과 장비 IO가 제어를 막지 않고, 출력 칸이 찼을 때도 실행 작업자의 안전화는 계속된다. 실행 파일의 EngineDiagnostics는 16개 × 최대 rpc 줄 크기의 유한 큐와 별도 stderr 작성자를 사용한다. 라이브러리 engine의 err는 메모리 작성자나 이 비차단 작성자를 받는다. 완료 때 출력 쓰기를 기다리는 상한은 5 s이며 OS가 보장하는 안전 시간이 아니다.
+- console_input은 OS와 시험의 공통 변환이다. run_console은 라이브러리 run 위에 알림 소유권을 더하며, main의 run과 engine 작업자가 SetConsoleCtrlHandler와 PowerRegisterSuspendResumeNotification을 설치·해제한다. close/logoff/shutdown callback은 실행 작업 완료를 최대 5 s 기다린다. 무장 상태에만 SetThreadExecutionState의 ES_SYSTEM_REQUIRED를 요청하며 무장 해제·종료에서 해제한다. 실제 콘솔 닫기·절전 사건은 소유자 확인 필요다.
+- 기록 또는 첨부 실패는 최초 오류를 보존하고 RecordFailed를 엔진에 전달한다. 아직 보내지 않은 일반 호출은 NotSent로 끝내며 새 통전을 보내지 않는다. 진행 중 호출은 취소와 기한을 거쳐 안전화·선언된 안전 되읽기를 계속한다. 더는 기록을 덧붙이지 않고 종료 4를 보존한다. 이미 PortLost로 끝난 엔진의 기록 실패는 기존 미결 교환 정리와 저장된 안전 계획의 중단 경로를 따른다. 안전 사다리의 다중 접속점·PC 일지 통합은 GATE의 연습 호스트에서 함께 닫는다.
+- 제어와 콘솔 입력은 장비 답을 받으며 진단을 쓰는 동안 들어올 수도 있다. 답으로 다음 계획 동작을 만들기 전에 그 입력을 적용한다. 주입한 Interrupt/Break는 stop과 같은 기록, Close는 teardown 없이 안전화만의 기록이다.
+
+검증: CLI control 시험은 다섯 기준 제어 대화록, 실제 s1_boot 기록, 시작 직후 EOF, 통전 중 EOF, 심장박동 만료, 실제 미독 stdout 파이프를 검사한다. console 시험은 정지와 콘솔 주입의 기록 비교 및 무장된 연습 엔진의 Suspend→무장 해제→절전 방지 해제를 검사한다. expected_inputs 시험은 부모 파일의 해시·사슬 순서·개수·묶음 해시 누락을 잡는다. engine_client의 real 시험은 실제 클라이언트와 실제 엔진·시뮬레이터를 잇는다. 기준 대본 cancel_safe_sim.script와 stop_safe_sim.script는 손으로 적은 요청·응답이며 실제 OS 사건이나 장비 검증을 뜻하지 않는다.

@@ -18,9 +18,14 @@
 
 mod check;
 mod command;
+mod console;
 mod diagnostic;
+mod engine_control;
+mod engine_output;
 mod error;
 mod fmt;
+
+pub use engine_output::EngineDiagnostics;
 mod install;
 mod intake;
 mod limits;
@@ -35,6 +40,7 @@ mod output;
 mod peer;
 mod reply;
 mod run;
+mod run_bridge;
 mod run_inputs;
 mod session;
 mod stage_three;
@@ -56,6 +62,6 @@ pub use run::run;
 pub use stage_three::{
     ConsoleSignal, EngineCode, ExpectedInput, ImageOverride, PackEnableCode, PackEnableRequest,
     PackListCode, PackListRequest, PackTestCode, PackTestRequest, ProbeCode, ProbeRequest,
-    RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, pack_enable,
-    pack_list, pack_test, probe, safe, safety_gate_text,
+    RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, engine_stdio,
+    pack_enable, pack_list, pack_test, probe, run_console, safe, safety_gate_text,
 };
