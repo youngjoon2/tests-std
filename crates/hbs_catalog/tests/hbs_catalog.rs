@@ -86,3 +86,4 @@ mod surface;
 mod twin_complete;
 #[cfg(feature = "fixtures")]
 mod type_file;
+mod vendor_contract;

@@ -496,7 +496,7 @@ ELF와 Intel HEX는 내용으로 알아본다. 파일 이름은 보지 않는다
 - 빈 바이트는 `Empty`다: 범위로 이름 지을 바이트가 없다. `IMAGE_BYTES_MAX`(64 MiB)를 넘으면 `TooLarge`. 둘 다 형식보다 먼저다.
 - **내용의 형식.** `7F 45 4C 46`으로 시작하면 ELF, 첫 공백 아닌 바이트가 `:`이면 Intel HEX, 둘 다 아니면 "알아본 형식 없음"이다.
 - **선언과 내용.** 선언이 없으면(`None`) ELF와 Intel HEX는 그 형식으로 읽고, 알아본 형식이 없으면 `FormatUnknown`이다(`base`가 있어도. 설계 7장의 이유 `format_unknown`): 깨진 ELF(마법 수가 없는 것)를 원시 이진으로 읽는 길이 없다. 선언이 `elf`나 `ihex`면 내용이 그 형식일 때만 그 형식으로 읽는다. 선언이 `binary`면 알아본 형식이 없을 때만 원시 이진으로 읽는다(`base`가 없으면 `BaseMissing`). 그 밖은 모두 `FormatMismatch { declared, found }`이고 `found`는 내용의 형식(알아본 것이 없으면 `None`)이다. 어느 거부에도 구간은 없다.
-- 선언한 형식의 값은 이 크레이트의 `ImageFormat`으로 옮겨 싣는다(`hbs_bench::ImageFormat`의 `Elf`, `IntelHex`, `Binary`가 이 크레이트의 같은 이름이다). 두 타입이 둘인 까닭과 정리는 `hbs_bench`를 다음에 가지는 행의 몫이다(꾸러미 S3-C 결정 10절의 F1).
+- 선언한 형식의 값은 이 크레이트의 `ImageFormat`으로 옮겨 싣는다(`hbs_bench::ImageFormat`의 `Elf`, `IntelHex`, `Binary`가 이 크레이트의 같은 이름이다). bench의 타입은 프로필에 선언한 형식, 이 크레이트의 타입은 관찰한 형식과 파일 오류의 값이다. 닫힌 세 형식은 `hbs_bench.md` 31.5절과 같은 목록이며 경계 `image_segments`에서 일대일로 옮긴다. 목록을 넓히면 양쪽을 함께 넓힌다. 두 타입을 합치지 않아 선언/관찰의 구별과 기존 공개 호출을 유지한다(S3-CB F1).
 - `7F 45 4C 46`으로 시작하면 ELF다: 32비트와 64비트, 두 바이트 순서. 형식이 `load`이고 파일 크기가 0보다 큰 프로그램 머리마다 구간 하나: 처음은 물리 주소, 끝은 `처음 + 파일 크기 - 1`이다. 머리가 짧거나 표가 파일 밖이거나 끝이 `u64`를 넘으면 `Malformed`.
 - 첫 공백 아닌 바이트가 `:`인 글은 Intel HEX다: 레코드 형식 00, 01, 02, 04를 읽고 03과 05는 읽고 버린다. 체크섬은 모두 본다. 이어진 데이터는 구간 하나로 합친다. 끝 레코드가 없으면 `Malformed`.
 - 이진으로 읽는 파일(위의 규칙대로 선언된 것)은 `base`가 필요하다(없으면 `BaseMissing`): 구간 하나 `base ..= base + 길이 - 1`. 끝이 `u64`를 넘으면 `Malformed`. ELF와 HEX에 준 `base`는 쓰지 않는다.
@@ -909,8 +909,11 @@ S2-R arch-4, N 계획 OD-4, ER-6, RS-5·RS-9·ST-3의 공통 읽기다. `InputCl
 | CommandFile | 2097152 | 65536 | 팩이 선언한 `.hbt` 명령 파일 |
 | Image | 67108864 | 해당 없음(None) | 기존 IMAGE_BYTES_MAX; 이진 바이트 |
 | MachineStore | 2097152 | 65536 | 한 파일 메모리와 한 기록 줄을 제한; 파일 형식에 기대지 않음 |
+| DriverDescriptor | 2097152 | 65536 | 편집하는 기술 파일, 디코더에 앞선 바이트 예산 |
+| ConformanceVector | 2097152 | 65536 | 텍스트 적합성 벡터 파일, 바이트 표도 같은 한도 |
+| DriverTemplate | 2097152 | 65536 | 제품 템플릿 파일 한 개, 기술 파일과 같은 편집 한도 |
 
-`TEXT_INPUT_BYTES_MAX`와 `TEXT_INPUT_LINE_MAX`는 2097152, 65536이다. 매니페스트와 이미지는 기존 상수를 인용한다. 나열되었지만 타입/그룹 파일로 선언되지 않은 팩 파일은 내용이 불투명하다(실행 파일도 있을 수 있다). `PACK_PAYLOAD_LIMITS = InputLimits { bytes: 67108864, line: None }`로 읽는다. 이는 열셋째 문서 종류가 아니라 불투명 페이로드의 읽기 예산이다. 이미지와 같은 64 MiB로 한 파일의 메모리를 묶고 확장자에서 텍스트 여부를 추정하지 않는다. 기술 파일·템플릿 등의 선언별 한도는 C3a d가 더한다.
+`TEXT_INPUT_BYTES_MAX`와 `TEXT_INPUT_LINE_MAX`는 2097152, 65536이다. 매니페스트와 이미지는 기존 상수를 인용한다. 나열되었지만 용도가 선언되지 않은 팩 파일은 내용이 불투명하다(실행 파일도 있을 수 있다). `PACK_PAYLOAD_LIMITS = InputLimits { bytes: 67108864, line: None }`로 읽는다. 이는 문서 종류가 아니라 불투명 페이로드의 읽기 예산이다. 이미지와 같은 64 MiB로 한 파일의 메모리를 묶고 확장자에서 텍스트 여부를 추정하지 않는다. 기술 파일·벡터·템플릿은 선언된 용도의 위 세 행으로 읽는다(S3-C3a d). 템플릿 파일 한도와 템플릿 내부 개수 한도는 별개이며 내부 상수는 bench 32.3절에 있다.
 
 ```rust
 pub struct InputLimits { pub bytes: u64, pub line: Option<usize> }
@@ -1081,3 +1084,13 @@ group pause
 첫 파일 digest는 `a733138834b28986ba9d93febae9b4d4dc18f280ffaa0bc36083ac5466acc628`, import는 `610e36bd05a7b921eee1210064ea99a73850137ddc24777baee2bb85ffc7dd7e`. 순서 test/dut/sim/import/registry의 해시한 글은 기준 파일에 있으며 블록 값은 `90ee8f3e40824b870e522ba6d9224aea77377e230bb4f9a1bf61329387e42b31`이다.
 
 만든 방법: 두 새 글과 해시할 다섯 줄을 손으로 target/s3-x/cx-d-test.bin, cx-d-import.bin, cx-d-run-text.bin에 UTF-8/LF로 썼다. 각 파일을 `Get-FileHash -Algorithm SHA256`과 Git 배포본의 네이티브 `usr/bin/sha256sum.exe`로 각각 계산해 세 값이 모두 같았다. Git Bash·셸 스크립트·제품 코드는 쓰지 않았다. 새 기준의 자기 시험은 판·블록 이름·줄 수·LF와 해시한 글을 검증하고, CLI 시험은 읽은 실제 예제 바이트 및 새 두 글로 모은 값이 기준과 같은지 본다. 기존 열일곱 실행도 공통 수집 함수로 별도 대조한다. 순서/중복/없음은 별도의 손 digest 표가 검증한다.
+
+## 40. 기술 파일의 종류와 적재 경계 (계약 35, S3-C3a d)
+
+FileKind::DriverDescriptor를 선언했다. 현재 kind_of의 .driver.toml → Other는 기존 시험 그대로이며 S3-N5d가 가장 긴 알려진 접미사 .driver.toml로 분류를 채운다. 단순 .toml은 계속 Other다. 새 갈래는 non_exhaustive인 FileKind의 일부이며 범용 확장자 추론으로 다른 입력을 읽지 않는다.
+
+35절 InputClass의 마지막 세 행 DriverDescriptor/ConformanceVector/DriverTemplate은 각 파일 바이트/물리 줄 예산이다. template의 개수·자리 수는 bench의 별도 상수로, 같은 한도의 다른 읽기가 아니다. 바이트 한도는 읽기 전에 이 크레이트가, 구조의 개수 한도는 복호기가 검사한다. 모든 열다섯 행의 경계 시험이 손 표에 대고 돈다.
+
+팩 적재기는 나열된 descriptor의 정확한 바이트/digest를 읽고 parse_toml → bench::descriptor::decode_descriptor → plan::validate_descriptor를 잇는다. 같은 파일을 다른 해석기로 다시 해석하지 않는다. 타입 검사와 기술 파일의 요약을 채우는 구현은 S3-N9d와 같은 물결이다. 설정/target/신원/열기 효과를 파일 둘에서 합쳐 우선시키지 않고 중복 선언을 key-conflict로 보고한다. 파일 오류나 타입 오류는 그 파일의 범위/발췌와 함께 레지스트리에 남는다.
+
+kind_of의 실제 답은 N5d, 벡터/제품 템플릿 적재는 N6c/N6의 계약을 따른다. 이 행은 파일 발견/실장비 연결을 더하지 않는다. hand corpus의 판·쌍·정확 바이트 해시와 TOML 오류 한 개는 tests/descriptors에서 검증하고 구조 복호의 기대 진단은 N5d가 닫는다.

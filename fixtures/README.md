@@ -220,7 +220,11 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 ### descriptors
 
-이 소절은 S3-C3a 행 d가 쓴다.
+계약 35(S3-C3a d)의 손 기준이다. `s3/descriptors/corpus/`의 `.driver.toml` 12개마다 같은 이름의 `.diag`가 있다. source의 판 주석은 `# hbs-descriptor 1`, diag의 첫 줄은 `hbs-diag 1`이며 나머지는 `행:열 심각도 층 종류 시작..끝`이다. 범위는 원본 UTF-8 바이트, 행/문자 열은 1부터다. source/diag 모두 UTF-8, BOM 없음, LF, 마지막 LF다. 비교는 메시지 문장이 아닌 다섯 칸과 원문 위치로 한다.
+
+모르는/빠진 키, 값 종류, 미지원 프레이밍, 범위, 충돌, 템플릿 문법/한도, 타입 불일치, 안전 동작 누락, safe.send 불일치, TOML 키 중복이 각각 하나다. 마지막 TOML 오류는 기존 parser가 준 범위의 첫 바이트를 유지한다. 타입/안전의 세 사례만 relay@1·acme.relay8·그룹 없음으로 호스트 타입 검사하고 나머지는 구조 복호까지만 한다. 판정 29절에 따라 safe는 바이트를 고르지 않으며 기존 s2 relay8의 open/closed 동작은 둘 다 유효하다.
+
+읽는 쪽은 bench(복호/템플릿), files(형식/해시), plan(타입·안전)이다. `hbs_bench::fixtures::DESCRIPTOR_CORPUS`와 `descriptor_relay8()`, `tree_descriptor_relay8()`가 크레이트 사이의 손 값이다. `s3/digests/descriptors.txt`는 `hbs-digests 1` 뒤에 `sha256:<hex>  descriptors/corpus/<파일>`을 파일명 순으로 적고 두 종류 파일 24개를 빠짐없이 덮는다. 해시는 제품 코드가 아닌 Get-FileHash로 계산했다. C3a d의 자기 시험은 판·짝·범위·해시·손 relay8 값을 확인하고, 실제 해석 진단의 대조는 N5d/N9d가 닫는다. s1/s2 파일 바이트는 바꾸지 않는다.
 
 ### conformance
 

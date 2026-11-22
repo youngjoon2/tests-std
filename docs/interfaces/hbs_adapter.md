@@ -155,3 +155,11 @@ N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `-
 | 터널 수신과 장비 응답 대기 | 같은 바이트, IO 작업자 뒤에서 교착하지 않음 | N5b/N5c |
 
 적합성 통과는 실장비 검증이 아니다. safe 응답은 도달이 아니고, EOF 뒤 모든 외부 코드 어댑터가 반드시 끝난다고 가정하지 않는다. 프로세스 끝은 엔진의 사다리·생존자 기록이 따로 확인한다. 어댑터의 시각을 엔진 시각으로 섞지 않고 kick 알림을 성공 응답으로 읽지 않는다. `[sim]` 상대가 실제 장비를 닮았다는 것도 이 런타임의 보장이 아니다.
+
+## 8. 초기화 전에 실패한 실행 파일의 답 (S3-C3a d의 작은 계약 보강)
+
+`reject_initialize(error: &hbs_wire::device::ErrorObject, deadline: Instant) -> Result<(), AdapterError>`는 장치 생성 전에 초기화 실패를 답하는 공통 경계다. driver_std에 rpc 간선을 더하지 않고 봉투/stdio를 이 크레이트에 둔다. 단계 전용 대체 서버가 아니라 descriptor 읽기 실패에도 쓰는 제품 경로다.
+
+이 함수는 wire로 오류 본문을 인코딩하고 rpc::serve_stdio를 한 번 부른다. 첫 메시지가 initialize 요청이어야 하며 그 id로 주어진 오류를 한 번 응답한다. 같은 절대 기한으로 입력과 쓰기 receipt를 기다리고 flush가 끝나면 output을 닫고 Ok를 준다. 입력 EOF/잘못된 첫 메시지/기한은 Protocol, stdio·쓰기 실패는 Io다. 장비/안전 계획/시각/Device hook은 만들거나 부르지 않으며 재시도하지 않는다. 반환 Ok는 오류 응답이 전송되었다는 뜻이다.
+
+이 함수 자체는 단계 표지가 아니다. C3a d의 driver_std 골격이 unsupported와 NotInThisStage detail을 전달하고 N5c에서 실제 초기화 실패의 원인으로 바꾼다. 감독기 아래 driver_std의 손 initialize/EOF/잘못된 첫 메시지 시험이 답·flush·종료를 관찰한다. 기존 serve/stamp/계획의 단계 경계는 N5b까지 그대로다.

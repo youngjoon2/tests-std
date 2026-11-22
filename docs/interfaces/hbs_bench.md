@@ -531,7 +531,7 @@ pub struct ResolvedRole { pub role: Name, pub device: Name, pub endpoint: Name, 
 #[non_exhaustive] pub enum WiringProblem { Unwired { role }, Duplicate { role, targets }, DeviceUnknown { role, target },
     NotOpened { role, target }, TypeNotOffered { role, target }, Ambiguous { role, target }, ChannelMissing { role, target },
     EndpointUnknown { role, target }, ChannelUnknown { role, target }, TypeMismatch { role, target, wanted, offered },
-    GroupMissing { role, target, group }, ChannelShared { role, target, with }, TargetInvalid { role, target, key } }
+    GroupMissing { role, target, group }, ChannelShared { role, target, with } }
 pub struct Wiring { pub roles: Vec<ResolvedRole>, pub problems: Vec<WiringProblem> }
 pub fn resolve_wiring(bench: &Bench, profile: &DutProfile, types: &[RoleType], opened: &[DeviceDecl]) -> Wiring;   // S
 pub struct EffectiveLimit { pub kind: Name, pub min: Option<Quantity>, pub max: Quantity, pub max_from: BoundSource,
@@ -748,7 +748,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 끝점의 타입 id가 역할의 것과 다르다 | `TypeMismatch`(이름이나 major) |
 | 역할의 `needs`의 그룹이 끝점의 그룹에 없다 | 그룹마다 `GroupMissing`(설계 3: 줄인 실행이 없다) |
 | 두 역할이 같은 장비, 끝점, 채널로 풀린다 | 뒤의 역할에 `ChannelShared` |
-| 역할에 `target`이 있고 드라이버의 `target` 스키마가 거부한다 | `TargetInvalid { key }`. `resolve_wiring`은 이것을 내지 않는다: 드라이버의 스키마에 대는 검사는 계획(`hbs_plan`, 계약 25 넓힘)의 것이다(31.8절, 꾸러미 S3-C 판정 6절의 4) |
+| 역할에 `target`이 있고 드라이버의 `target` 스키마가 거부한다 | 배선의 문제가 아니다. 계획(`hbs_plan`, 계약 25 넓힘)의 키별 상태 투영이 이유와 쓴 값을 지닌다(31.8절, 꾸러미 S3-C 판정 6절의 4) |
 
 문제의 `target`은 대상의 글(`psu1.ch1`)이다. `Duplicate`의 `targets`는 두 대상의 글을 `wires_for`의 차례로 든다.
 
@@ -989,7 +989,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 11 | `[dut.<p>]`에 `wiring`이 없으면 그 프로필의 배선은 빈 목록이다 | 19절은 `wiring` 하나만 받는다고만 말한다 |
 | 12 | 배선 대상의 조각은 비지 않은 글이면 무엇이든 쓴 그대로다(이름이 아니어도 된다: `2`) | 19절 |
 | 13 | `resolve_wiring`에서 `types`가 이름 짓지 않은 역할은 `TypeNotOffered`다(찾을 타입이 없다). `types`에 한 역할이 둘 있으면 앞의 것이다 | 20절: `types`는 호출자가 레지스트리로 푼 역할의 타입 id다 |
-| 14 | `resolve_wiring`은 역할마다 끝점과 채널을 찾는 문제(배선 없음, 겹침, 장비, 열림, 끝점, 채널, `ChannelMissing`) 가운데 처음 것 하나에서 멈추고, 찾았으면 `TypeMismatch`, 그룹마다 `GroupMissing`, `ChannelShared`를 모두 낸다. `ChannelShared`는 앞의 역할이 다른 문제로 풀리지 않았어도 같은 자리를 찾았으면 낸다. 문제가 하나라도 있는 역할은 `roles`에 없다. 2단계의 `DeviceDecl`에는 `target` 스키마가 없으므로 `TargetInvalid`는 나지 않는다 | 20절의 표 |
+| 14 | `resolve_wiring`은 역할마다 끝점과 채널을 찾는 문제(배선 없음, 겹침, 장비, 열림, 끝점, 채널, `ChannelMissing`) 가운데 처음 것 하나에서 멈추고, 찾았으면 `TypeMismatch`, 그룹마다 `GroupMissing`, `ChannelShared`를 모두 낸다. `ChannelShared`는 앞의 역할이 다른 문제로 풀리지 않았어도 같은 자리를 찾았으면 낸다. 문제가 하나라도 있는 역할은 `roles`에 없다. `target` 스키마 검사는 `hbs_plan`의 키별 검사다 | 20절의 표 |
 | 15 | 한 조각이 끝점 id이고 그 끝점에 채널이 있으면 `ChannelMissing`이다 | 20절: 조각 없는 경우의 "첫 채널은 없다"(설계 1 원칙 2)를 같은 뜻으로 넓혔다 |
 | 16 | 정격의 교집합에서 두 최소가 같으면 묶음의 것(철자)이다. `Short`는 최대와 최소를 구하기 전에 본다 | 21절: 같은 최대는 `Limit` |
 | 17 | 안전 지문에서 풀린 역할의 채널 글에 제어 문자가 있으면 `Err(ControlCharacter { item: <역할 이름> })`이다. 쓰는 레일과 한계의 줄은 프로필에 그 이름의 레일·한계가 있을 때만 쓴다 | 22절은 신원 메모의 글만 말한다. 채널 이름도 장비가 알린 글이다(`DeviceDecl`): 줄바꿈이 있으면 줄이 위조된다(29절의 6) |
@@ -1162,6 +1162,8 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 
 16.5절의 표 꼴에 키 `format`을 더했다.
 
+닫힌 목록은 아래 세 형식이다. 이 크레이트의 `ImageFormat`은 프로필에 **선언한** 형식이고, `hbs_files::ImageFormat`은 파일에서 **관찰한** 형식과 파일 오류의 값이다. `image_segments`가 선언을 받는 경계에서 `Elf` ↔ `Elf`, `IntelHex` ↔ `IntelHex`, `Binary` ↔ `Binary`를 일대일로 옮긴다. 두 타입의 목록은 함께 넓혀야 하며 선언으로 관찰을 대신하지 않는다(`hbs_files.md` 22절). 공개 타입을 합쳐 호출자의 관찰/선언 구별을 잃게 하지 않는다(S3-CB F1).
+
 | `format` | `ImageFormat` | 파일 |
 |---|---|---|
 | `"elf"` | `Elf` | ELF(프로그램 머리로 읽는다) |
@@ -1181,7 +1183,7 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 2. 주소: 받는 글은 31.2절 표의 꼴뿐이다. 받은 값의 정규형을 다시 읽으면 같은 값이고, 두 값이 같은 것과 정규형이 같은 것은 같다. 같은 장비를 다르게 쓴 글(COM의 대소문자, `\\.\`, COM 번호와 포트의 앞의 0)은 같은 정규형이다.
 3. 신원: `Matched`는 `Fields` 보고가 선언된 키를 모두 한 번씩, 바이트로 같은 글로 지닐 때뿐이다. 모르는 신원(`Absent`, `Unreadable`, 빠진 키)도, `NoQuery`도, 선언 없음도 `Matched`가 아니다.
 4. `min_from`은 `min`이 있을 때만 있고, 정격의 최소는 `rating_min`으로 언제나 보인다.
-5. 이 규칙들은 `decode_bench`, `decode_dut_layer`, `decode_dut_profile`, `resolve_profile`, `resolve_wiring`, `safety_fingerprint_text`의 답을 바꾸지 않는다. `format`을 쓰지 않은 파일의 값은 S3-CB 전과 같다(`format: None`).
+5. 주소·신원·정격의 새 규칙은 `decode_bench`, `decode_dut_layer`, `decode_dut_profile`, `resolve_profile`, `resolve_wiring`, `safety_fingerprint_text`를 대신 실행하지 않는다. `format`을 쓴 프로필은 그 키를 읽고 물려받으므로 S3-CB 전의 답과 다르다. `format`을 쓰지 않은 파일의 값은 S3-CB 전과 같다(`format: None`).
 6. 값을 고치거나 버리거나 채우지 않는다: 받은 신원의 글과 쓴 주소의 글(`Address`)은 그대로이고, 정규형은 따로 지은 글이다.
 
 ### 31.7 호출자가 가정하면 안 되는 것
@@ -1199,7 +1201,7 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 
 | 것 | 어디서 |
 |---|---|
-| 장비의 `settings`와 역할의 `target`을 드라이버의 스키마(`ParamSchema`)에 대는 검사, 주소의 전송이 드라이버의 `transports`에 있는지 | `hbs_plan`(계약 25 넓힘, S3-C4 p). 규칙: 스키마의 `default`가 빠진 설정을 채우고, `default`가 없는 키는 꼭 있어야 하며, 전송이 `transports`에 없으면 거부한다(판정 6절의 4). `hbs_bench`는 `hbs_catalog`의 타입 낱말 문법에 닿지 못하고 그 문법을 옮겨 쓰면 중복이다. `resolve_wiring`은 `TargetInvalid`를 내지 않는다 |
+| 장비의 `settings`와 역할의 `target`을 드라이버의 스키마(`ParamSchema`)에 대는 검사, 주소의 전송이 드라이버의 `transports`에 있는지 | `hbs_plan`(계약 25 넓힘, S3-C4 p). 규칙: 스키마의 `default`가 빠진 설정을 채우고, `default`가 없는 키는 꼭 있어야 하며, 전송이 `transports`에 없으면 거부한다(판정 6절의 4). `hbs_bench`는 `hbs_catalog`의 타입 낱말 문법에 닿지 못하고 그 문법을 옮겨 쓰면 중복이다. 거부는 `hbs_plan`의 키별 상태로 보인다 |
 | USB 식별 주소를 COM 번호로 푸는 일 | 4단계(장치 열거, OD-38) |
 | 호스트 이름 주소 | 4단계의 물음(이름 붙은 한계): 이름과 수 주소가 한 장비의 두 키가 되지 않게 하는 규칙이 필요하다 |
 | IPv6 주소 | 3단계 계획은 IPv4다. 받으려면 정규형(RFC 5952의 꼴)이 필요하다 |
@@ -1216,7 +1218,7 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
 | 1 | 이름: `TransportAddress`(`read`, `normal_form`), `AddressProblem`과 갈래 열하나, `ReportedIdentity`, `IdentityState`, `IdentityGap`, `identity_state`, `ImageFormat`(`parse`, `as_str`), `EffectiveLimit::rating_min` | 계획이 정한 이름은 `min_from`뿐이다. 부록 1 1.3절은 주소 타입을 `hbs_bench::TransportAddress`(가칭)로 적었다 |
-| 2 | COM 번호는 1~4096이다 | OD-38은 꼴 `COMn`만 말한다. 4096은 Windows COM 포트 데이터베이스가 중재하는 포트 수의 최대(`COMDB_MAX_PORTS_ARBITRATED`)다. 0번 포트는 없다 |
+| 2 | COM 번호는 1~4096이다 | OD-38은 꼴 `COMn`만 말한다. 4096은 Windows SDK 10.0.22621.0 `um/msports.h:101`의 `COMDB_MAX_PORTS_ARBITRATED`다(판정 9절에서 확인). 0번 포트는 없다 |
 | 3 | 포트는 1~65535다 | TCP 포트 0은 연결의 대상이 아니다 |
 | 4 | 정규형의 철자: `tcp:<a>.<b>.<c>.<d>:<포트>`, `serial:COM<n>`. 수는 앞의 0 없는 십진수, `COM`은 대문자, 앞머리 없음, 전송 낱말이 머리 | 계획: "정규화는 대소문자와 `\\.\` 앞머리를 같게". 수용: "앞의 0이 다른 번호" |
 | 5 | 전송 낱말은 `tcp`, `serial`을 이 대소문자로만 받는다 | 계획은 COM 이름의 대소문자만 말한다. 거부 쪽이라 한 장비의 두 키가 생기지 않는다 |
@@ -1228,7 +1230,7 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 | 11 | 신원: 보고에 한 키가 둘 이상이면 `Repeated`(불일치)다. 두 글이 같아도 그렇다 | 판정 6절의 4: 일치는 키가 모두 있고 바이트로 같을 때만. 둘 가운데 고르지 않는다(FB-8) |
 | 12 | 신원: 보고가 없거나(`Absent`) 읽지 못했으면(`Unreadable`) 선언된 키가 모두 `Missing`이고 불일치다. 원문은 `Unreadable::raw`에 남는다 | 판정 6절의 4: "키가 빠지면 불일치". AGENTS 2절의 2 |
 | 13 | `ReportedIdentity`의 네 갈래 | S3-C 계획 4절 계약 32a의 "더한 것" 7: 꼴은 32a가 정한다. 이 크레이트는 받는 자리만 둔다 |
-| 14 | `EffectiveLimit::rating_min`을 더했다 | 판정 6절의 4: "묶음의 하한이 더 커서 이겨도 정격의 하한은 호출자가 볼 수 있어야 한다". 가드는 교집합 뒤에 정격을 갖고 있지 않다(`hbs_engine::guard`) |
+| 14 | `EffectiveLimit::rating_min`을 더했다 | 판정 6절의 4: "묶음의 하한이 더 커서 이겨도 정격의 하한은 호출자가 볼 수 있어야 한다". `hbs_engine::guard::limit_of`는 intersect를 부를 때 정격을 가지고 있다. 교집합을 받는 Effective 값에서 정격의 원래 하한을 버리지 않도록 별도로 보존한다. 하한 아래 거부는 S3-N2 몫이다 |
 | 15 | 두 최소가 같으면 `min_from`은 `Rating`이고 `min`의 철자는 묶음의 것이다 | 판정 6절의 4. 30절의 16(같은 최소는 묶음의 철자)과 W-1 |
 | 16 | 형식 키 `format`과 낱말 `elf`, `ihex`, `binary` | OD-34: "이진을 선언". 낱말은 GNU objcopy의 대상 이름(`ihex`, `binary`)을 따랐다. 넷 다 `tools\policy\wire-fields.txt`와 `wire-keys.txt`에 없다 |
 | 17 | 모르는 형식 낱말은 새 종류가 아니라 `word-unknown`이다 | 24절의 닫힌 낱말과 같은 종류다. 종류는 37개 그대로다 |
@@ -1239,3 +1241,150 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 - `tests/identities`: 31.3절 사례 표의 행마다, `desk3`의 `psu1`과 `relay1`. 속성: panic 없음, 같은 답, `Matched`이면 선언된 키가 모두 한 번 바이트로 같고 `Mismatched`의 틈은 선언된 키 수 이하다.
 - `tests/ratings`: 31.4절의 표와 `min_from`의 불변식(`min`이 없을 때만 없다, `Limit`은 정격의 최소가 작거나 없을 때만). 21절의 기존 시험은 새 멤버를 적은 것 말고 그대로다.
 - `tests/profile_keys`: 31.5절의 세 낱말, 선언 없음, 거부. `tests/chains`: `extends`에서 형식 선언이 `[image]`와 함께 바뀌거나 물려받아진다. `tests/fingerprints`: 형식이 지문에 들지 않는다. `tests/surface`: 새 타입의 trait과 새 멤버가 공개다. `tests/properties`: 생성하는 낱말에 `format`, `elf`, `binary`를 더했다.
+
+## 32. 기술 파일과 템플릿 언어 (계약 35, S3-C3a d)
+
+설계 4장·14장, ADR 0032 O·P, S3-C 판정 4.7·24.9·24.10·29의 읽기다. 모델과 TOML 복호, 템플릿 문법은 이 순수 크레이트에 있다. 파일 읽기는 `hbs_files`, 타입 검사는 `hbs_plan`, 바이트 실행·프레이밍은 `hbs_driver_std`다. `hbs_sim`과 `hbs_simhost`는 아래 두 모듈의 타입·함수·fixture를 부르지 않는다. 적합성 상대가 템플릿을 공유하는 한계는 `conformance.md`가 정한다.
+
+### 32.1 공개 표면과 현재 단계
+
+`hbs_bench::descriptor`는 다음 공개 plain-data 타입을 가진다. 모두 `Clone, Debug, PartialEq, Eq`다. 범위는 `hbs_text::ByteRange`, 이름은 `hbs_schema::Name`, 시간은 `Nanos`다.
+
+| 타입 | 멤버/갈래 |
+|---|---|
+| `Descriptor` | `range`, `framing`, 선택 `channels`, 선택 `transport`, `settings`, `target`, `open_effects`, `identify`, `verbs`, `readings`, 선택 `safe`, 선택 `kick`, 선택 `health`, `streams`, `vendor`, 선택 `sim` |
+| `Framing` | `range`, `kind`, 선택 `terminator`, `reply_timeout`, 선택 `command_interval`, `opc`, 선택 `error_drain`, 선택 `checksum` |
+| `FramingKind` | `Ascii`, `Scpi`, `HexFrame`, `ModbusRtu` |
+| `Checksum` | `Sum8`, `Xor8`, `Crc16Modbus` |
+| `Channels` | `first`, `count`: 범위를 가진 u32 |
+| `TransportSettings` | 범위를 가진 `kind`, `(Name, SettingAtom)` 값 목록 |
+| `SettingAtom` | `Text`, `Integer(i128)`, `Bool` |
+| `OpenEffect` | `ControlLines`, `Bytes`, `Reset` |
+| `IdentifyDecl` | `None { range }`, `Query(Exchange)` |
+| `Exchange` | `query`, `reply`, `map: Vec<WordMap>` |
+| `WordMap` | 범위를 가진 `written`, `value`: 글 |
+| `VerbTemplate` | 범위를 가진 `name`, `send`, 선택 `reply`, `map` |
+| `ReadingTemplate` | 범위를 가진 `name`, `exchange` |
+| `SafeTemplate` | `send`: 일치 검사에만 쓰는 템플릿 |
+| `HealthTemplate` | `exchange` |
+| `StreamTemplate` | 범위를 가진 `name`, `start`, `stop`, `reply`, `map` |
+| `VendorVerb` | 범위를 가진 `vendor`, `action: VerbTemplate`, `params: Vec<ParamSchema>` |
+| `SimTable` | `per_channel`, 범위를 가진 `state` 이름/값 목록, `rules` |
+| `SimRule` | `request`, 범위를 가진 `set` 이름/값 목록, 선택 `reply`, `map` |
+
+`descriptor::decode_descriptor(&Tree, &UnitTable) -> Decoded<Descriptor>`는 현재 오류 하나(`not-in-this-stage`, error/structure, root 범위), `value: None`이다. S3-N5d가 채운다. `Descriptor`를 손으로 만든 것이 유효함을 보장하지 않는다.
+
+`hbs_bench::template`의 공개 표면:
+
+```rust
+pub struct Template { pub text: String, pub range: ByteRange,
+    pub parts: Vec<Spanned<TemplatePart>> }
+pub enum TemplatePart { Literal(String), Placeholder { name: Name, format: ValueFormat } }
+pub enum ValueFormat { Natural, Decimal { precision: u8, unit: Unit }, Hex { width: u8 }, Word }
+pub enum TemplateContext { Send, Reply, SimRequest, SimReply }
+pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, units: &UnitTable)
+    -> Decoded<Template>;
+```
+
+`parse_template`도 현재 같은 단계 진단 하나(받은 `range`)이고 S3-N5d가 채운다. 실행 함수는 이 크레이트에 없다. 두 모듈의 경로가 ADR 0032 O의 api 금지 대상이다.
+
+### 32.2 키 표
+
+기술 파일은 TOML 1.0이다. 별도의 `schema` 키는 없다. 파일 형식의 판은 계약 35이고, 말뭉치는 주석 `# hbs-descriptor 1`로 판을 이름 짓는다. 설계 14장의 기존 주석도 유효하다. 모르는 키는 모든 표에서 진단이다. 같은 TOML 키가 두 번이면 `hbs_files::TomlError::Syntax`이며 이 복호기를 부르지 않는다. 서로 다른 키의 선언도 임의로 덮어쓰지 않는다.
+
+| 자리 | 받는 키와 뜻 |
+|---|---|
+| 루트 | 필수 `framing`, `identify`; 선택 `channels`, `transport`, `settings`, `target`, `open_effects`, `verb`, `reading`, `safe`, `kick`, `health`, `stream`, `sim` |
+| `framing` | 필수 `kind`, `reply_timeout`; 줄 종류에는 필수 `terminator`; 선택 `command_interval`, `opc`, `error_drain`, `checksum` |
+| `channels` | 필수 정수 `first`, `count`; first ≥ 0, count ≥ 1, 끝 `first + count - 1`은 u32 안. 없으면 채널 수를 채우지 않는다 |
+| `transport` | 필수 `kind`(`tcp` 또는 `serial`); serial의 명시한 상수 `baud`, `data_bits`, `parity`, `stop_bits`, `flow`, `dtr`, `rts`. tcp에는 상수가 없다 |
+| `settings.<키>`, `target.<키>` | `type` 필수, `range`·`default` 선택: 기존 `ParamSchema`와 같은 글 문법. 타입 낱말 해석은 catalog 한 벌을 plan이 부른다 |
+| `open_effects` | `control_lines`, `bytes`, `reset`의 중복 없는 배열. 생략은 빈 선언 목록이며 물리적으로 부작용이 없다는 보증이 아니다 |
+| `identify` | 글 `"none"` 또는 `query`, `reply`, 선택 `map` 표. 생략은 오류. 질의가 없음을 임의로 채우지 않는다 |
+| `verb.<동작>` | 필수 `send`, 선택 `reply`, `map`. `map`은 reply가 있을 때만 허용 |
+| `reading.<읽기>` | 필수 `query`, `reply`, 선택 `map` |
+| `safe` | `send` 하나만 허용, 선택 표. 동작을 고르는 `target` 키는 없다(32.4) |
+| `kick` | `send` 하나. watchdog의 유지 동작만 선언한다. 답을 기다리지 않는다 |
+| `health` | `query`, `reply`, 선택 `map`. reply의 `status` 하나를 `local`, `remote`, `tripped`, `unknown` 중 하나로 해석하며 unknown에는 응답 원문을 이유로 남긴다 |
+| `stream.<이름>` | 필수 `start`, `stop`, `reply`, 선택 `map`. ASCII/SCPI 줄 프레이밍만 허용 |
+| `verb.<벤더>.<동작>` | 일반 verb의 키와 선택 `params.<키>`(`ParamSchema`). 벤더 이름은 선언한 팩 id의 첫 조각과 같아야 한다 |
+| `sim` | 선택 `per_channel`(없으면 false), 필수 `state`, 그 밖의 키는 인용한 요청 템플릿 |
+| `sim.state` | 이름 → 글/정수/bool 초기 값. 선언하지 않은 변수를 만들지 않는다 |
+| `sim."<요청>"` | 선택 `set`, `reply`, `map`; set은 선언된 상태 이름 → 같은 종류의 값. 최소 set 또는 reply 하나 |
+
+`transport`가 없는 것은 전송을 선택하지 않았다는 뜻이다. 매니페스트의 `transports`가 허용 집합이고 열린 주소가 실제 전송을 정한다. transport.kind를 썼다면 둘과 맞아야 한다. 전송 상수와 settings 스키마에서 같은 키를 중복 공급하지 않는다. 모든 serial 설정은 상수 또는 명시한 설정/기본값으로 갖춰진 뒤 `hbs_transport`의 표에 검사한다. 숨은 속도·패리티·DTR·RTS 기본값은 없다.
+
+기술 파일 드라이버의 `open_effects`, `identify`, `settings`, `target` 선언 주인은 기술 파일이다. 매니페스트에도 해당 키가 있으면 어느 쪽도 우선하지 않고 `key-conflict`다. 기술 파일에서 스키마를 선언하지 않은 키를 bench가 주면 plan의 `UnknownKey`다. 레지스트리의 요약을 채우는 적재기는 S3-N9d와 같은 물결이다(판정 24.10).
+
+전송 필드 이름인 `ratings`, `endpoints`, `stored`를 기술 파일 키로 쓰지 않는다. 원문은 모델의 범위와 읽은 파일에 남긴다. 묶음과 겹치는 일반 낱말(`kind`, `query`, `reply`, `send`, `map`, `state`, `status`, `channel`, `params`, `target`, `settings`, `identify`, `open_effects`, `name`, `type`, `default`, `range`, `count`, `first`)은 별도 파일 형식의 키이며 wire 코덱을 이곳으로 옮기지 않는다.
+
+### 32.3 템플릿 문법과 위치
+
+고정 글과 `{이름}`이 이어진다. 이름은 `Name` 문법이고 점 경로·표현식·코드는 없다. `{{`와 `}}`는 고정 중괄호 한 개, 홀로 열린/닫힌 괄호는 `template-syntax`다. 정규식 엔진은 없다. 형식 지정은 `{이름:dec(자릿수,단위)}`, `{이름:hex(폭)}`, `{이름:word}`다. 자릿수는 0~9, 폭은 짝수 2~16이며 앞의 0 없는 십진수다. 단위는 주어진 `UnitTable`에서 찾는다. 명시한 형식이 없으면 Natural로 남겨 타입 검사에 넘긴다.
+
+- `dec(3,V)`는 선언된 양을 V로 정확히 환산하고 소수 셋으로 적는다. 단위 표의 배율만 쓰며 새로운 배율을 만들지 않는다. 정확히 표현할 수 없으면 보내기 전에 거부한다(반올림·잘라내기 없음). 응답은 그 단위의 양이다.
+- `hex(4)`는 부호 없는 값의 16진 숫자 넷이다. 소문자로 보내고 응답의 양쪽 대소문자를 받는다. 폭을 넘는 값은 거부한다. hex 프레임에서는 숫자 둘당 바이트 하나, 높은 바이트부터다.
+- Natural은 int의 부호 있는 십진수, bool의 `true`/`false`, enum의 선언 낱말, text의 그대로 글이다. 양은 명시한 단위를 가진 decimal 형식을 요구한다. bytes/address는 고정 폭 hex를 요구한다. 경로·이미지·role·unit 값은 바이트 템플릿 인자가 아니다.
+- word의 `map`은 원시 응답 낱말 → 선언 낱말이다. 한 개의 word/enum 자리에서만 허용하고 양쪽 값이 각각 유일해야 한다. 역방향인 sim reply map은 상태 낱말 → 원시 응답 낱말이다. 없는 낱말은 원문을 가진 실패이며 그대로 통과시키지 않는다.
+- Send 자리: 채널 있는 장비의 `channel`, 명시한 target 스키마의 키, 해당 동작/질의의 타입 인자만 받는다. 같은 이름이 두 출처에 있으면 진단이며 우선순위로 선택하지 않는다. 설정은 템플릿으로 끼우지 않고 전송 설정에만 쓴다. kick에는 channel/target만 있다.
+- Reply 자리: 해당 동작의 출력이나 읽기의 필드만 받는다. 한 값인 읽기는 읽기 이름을 필드 이름으로 쓴다(relay의 `{state}`). identify는 선언한 신원 필드 이름을 캡처하고 값은 원문 글이다. health는 위 표의 status다. sim 요청은 채널/target/요청 인자, sim reply는 선언한 상태와 그 요청이 캡처한 값만 받는다.
+- 응답은 전체가 맞아야 한다. 앞뒤 고정 글, 필드의 타입과 map을 모두 검사한다. 가변 길이 두 캡처는 사이에 비어 있지 않은 고정 구분자가 있어야 하며, 그 구분자가 캡처 안에 다시 나타나 둘 이상으로 해석되면 실패다. 동일 이름의 반복은 같은 값이어야 한다. 맞지 않은 바이트를 버려 다음 응답을 맞추지 않는다.
+
+`Template::range`는 원본 TOML 값 토큰 전체(따옴표 포함)다. `text`는 TOML 탈출을 해석한 글, parts의 범위는 이 글의 UTF-8 바이트 오프셋이다. 원본에 `\n` 같은 탈출이 있으므로 지역 범위를 원본 범위에 단순 덧셈하지 않는다. 진단은 토큰 전체를 가리키고 지역 위치는 설명에 덧붙일 수 있다. 빠른 수정은 원본 토큰을 다시 읽어야 한다. sim의 요청 키 템플릿은 그 인용 키 전체가 원본 범위다.
+
+상수 `MAX_TEMPLATES = 256`, `MAX_PLACEHOLDERS = 64`, `MAX_TEMPLATE_BYTES = 4096`: 파일의 모든 query/send/reply/start/stop와 sim 요청을 합쳐 세며, safe의 일치 선언도 하나다. 각 템플릿의 해석한 글 바이트와 자리 수를 먼저 제한한다. 과도한 할당/맞춤 경우를 제한하면서 수십 채널의 명령 집합을 담는 코드 상수다. 파일 바이트 한도와 별개이며 `hbs_files.md` 35·40절을 따른다.
+
+### 32.4 안전 요청: 타입이 동작을 정한다
+
+S3-C 판정 29의 확정 규칙이다. 위치가 있는 타입은 역할의 안전 위치에 있는 `[safe.position.<낱말>].verb`, 고정 상태 타입은 safe의 verb를 고른다. 그 동작의 **`[verb.<동작>].send`**가 안전 요청의 바이트다. relay@1의 open 위치는 verb.open, closed 위치는 verb.close를 사용한다. `reach: None` 위치에는 요청 바이트가 없다. 기술 파일의 safe 표로 이를 대신하지 않는다.
+
+기술 파일은 역할의 위치 선택을 모르므로 타입이 선언한 **모든 위치의 안전 동작**을 제공해야 한다. 하나라도 없으면 호스트의 복호 파이프라인에서 `safe-verb-missing` 진단으로 거부한다. 순수 descriptor 복호기는 타입을 모르며, 타입을 함께 가진 `hbs_plan::validate_descriptor`가 이 binding 진단을 낸다. 화면의 검사 단계와 진단의 Layer는 별개다.
+
+`[safe]`는 생략할 수 있다. 있으면 send의 TOML 해석 후 UTF-8 바이트가 위 안전 동작 중 하나의 send 글과 정확히 같아야 한다. 공백·탈출 해석 뒤 글을 더 정규화하지 않고 템플릿의 의미상 동치로 넓히지 않는다. 어느 것과도 같지 않으면 `safe-send-mismatch`다. 안전 동작이 없는 타입에 safe를 쓰는 것도 불일치다. 여러 구현 타입을 가진 기술 파일에서는 모든 타입의 안전 동작의 합집합에 대고 검사한다. 빠진 안전 동작이 있는 경우에는 누락 진단을 먼저 내며 그에 따른 불일치를 중복 보고하지 않는다.
+
+설계 14장과 s2 relay8의 safe send는 verb.open의 send와 같다. 따라서 두 안전 위치를 모두 제공하면서 기존 바이트 그대로 진단 없이 읽힌다. target 키나 설계 14장의 안전 관련 수정 후보는 없다. 새 s3 기술 파일에는 safe를 생략할 수 있다.
+
+### 32.5 프레이밍과 sim
+
+`kind`는 `ascii`, `scpi`, `hex`, `modbus_rtu`다. HID/SLCAN은 4단계이며 이 판에서는 `word-unknown`이다. `reply_timeout`은 양수 duration, `command_interval`은 0 이상 duration이다. 줄의 terminator는 빈 글이 아닌 ASCII 1~8바이트다. 줄 본문과 끼울 text에 terminator/CR/LF가 있으면 보내기 전에 거부해 명령을 추가할 수 없게 한다. 명령 간격은 선언한 최소 간격이며 호출의 절대 기한을 늘리지 않는다.
+
+ASCII/SCPI는 템플릿 본문 뒤에 terminator를 정확히 한 번 붙인다. 응답에서는 끝 terminator 한 번만 벗긴다. SCPI의 선택 `opc = true`는 동작의 응답 뒤 `*OPC?` 질의와 `1` 답을 요구한다. 없음은 false이며 ASCII에서 opc를 쓰면 key-conflict다. 선택 `error_drain = { query, reply }`는 동작 전 한 번 하는 명시한 오류 확인 질의다. reply는 오류가 없음을 뜻하는 고정 글이어야 하고, 다른 응답이면 원문과 함께 그 호출을 거부한다. 반복해서 비우거나 초기화 명령을 만들지 않는다. 이 두 보조 교환도 같은 절대 기한 안이며 열기 때에는 수행하지 않는다.
+
+hex는 공백으로 나눈 16진 바이트와 고정 폭 hex 자리만 받는다. terminator/opc/error_drain은 허용하지 않는다. checksum은 선택 `sum8`(합의 하위 8비트), `xor8`(모든 바이트 XOR), `crc16_modbus`다. 마지막에 붙이고 응답에서도 검증한다. 앞선 페이로드 전체를 계산하며 checksum 자체는 빼고, 길이는 reply 템플릿으로 결정한다. 틀리거나 짧거나 긴 응답은 원문과 함께 실패다.
+
+modbus_rtu는 target의 명시한 `unit`(1~247)을 주소 바이트로, send의 hex 본문을 PDU로 두고 CRC를 붙인다. 주소 0과 예약 주소는 보내기 전에 거부한다. CRC 변형은 **MODBUS over Serial Line V1.02, 2.5.1.2 및 6.2.2**다: 초기 FFFF, 오른쪽 이동 다항식 A001, 최종 XOR 없음, 낮은 CRC 바이트 먼저. 요청/응답의 주소·기능·CRC를 검사하며 예외 응답은 장비의 거부다. 다른 checksum/terminator/stream 선언은 key-conflict다. [공개 규격](https://www.modbus.org/file/secure/modbusoverserial.pdf)만 근거로 썼고 드라이버 코드는 가져오지 않았다. RTU의 간격도 같은 규격 2.5.1.1이며 실제 장비의 시간 보장은 아직 미검증이다.
+
+sim은 적합성 바이트 상대의 유일한 상태 선언이다. per_channel이면 선언한 채널마다 초기 상태를 복사하고 다른 채널 상태를 섞지 않는다. 요청 템플릿을 전체로 맞춘 뒤 set을 동시에 반영하고 반영된 상태로 reply를 만든다. 여러 규칙에 맞으면 모호성 실패이며 첫 규칙을 고르지 않는다. 없는 상태나 map 낱말, 맞지 않는 요청은 원문과 함께 실패다. 상태와 동작의 이름에서 뜻을 읽지 않는다. 이것은 DUT 쌍둥이가 아니며 벤더 동작의 시뮬레이션을 가능하다고 만들지 않는다.
+
+### 32.6 진단, 말뭉치와 시험
+
+모든 아래 진단은 error이고 값은 None이다. 오류가 난 토큰을 원본 범위로 남긴다. 다른 키의 독립 오류를 모으고 범위 시작/끝, 종류 순으로 정렬한다. 부모 표가 읽히지 않으면 그 안의 필수 키 오류를 덧붙이지 않는다. 템플릿 한도는 문법보다 먼저 검사한다.
+
+| `DescriptorKind` / 철자 | Layer | 범위 |
+|---|---|---|
+| KeyUnknown / key-unknown | structure | 모르는 키 |
+| KeyMissing / key-missing | structure | 필수 키가 없는 표; 루트이면 파일 전체 |
+| ValueType / value-type | structure | 값 |
+| WordUnknown / word-unknown | structure | 알 수 없는 낱말/형식/단위의 값 |
+| ValueOutOfRange / value-out-of-range | structure | 범위 밖 수/시간 값 |
+| KeyConflict / key-conflict | structure | 허용되지 않는 조합의 키; 매니페스트 중복이면 그 키의 원본 파일 |
+| TemplateSyntax / template-syntax | syntax | 템플릿 토큰 전체 |
+| TemplateLimit / template-limit | structure | 한도를 넘긴 템플릿 토큰; 파일 개수 한도이면 처음 넘긴 토큰 |
+| TemplateType / template-type | binding | 맞지 않는 템플릿 토큰 또는 미제공 동작/필드 이름 |
+| SafeVerbMissing / safe-verb-missing | binding | 기술 파일 전체; 설명에 빠진 타입/동작 |
+| SafeSendMismatch / safe-send-mismatch | binding | safe.send 토큰 전체 |
+| NotInThisStage / not-in-this-stage | structure | 골격에 준 전체 범위, S3-N5d까지 |
+
+TOML의 겹친 키는 기존 TomlError::Syntax다. `.diag`에는 `toml-syntax`로 옮기되 parser가 준 범위를 보존한다(이 말뭉치에서는 두 번째 키의 첫 바이트). 템플릿 자체의 원문은 Template.text, 파일의 인용/탈출 원문은 range가 가리킨 입력 바이트다. 타입에 맞지 않는 값도 원문 없이 버리지 않는다.
+
+`fixtures/s3/descriptors/corpus/`의 12쌍은 각 이름의 진단 한 개가 기대값이다. template-type/safe-verb-missing/safe-send-mismatch만 std relay@1, pack/driver acme.relay8, 그룹 없음으로 타입 검사한다. 그 밖은 구조 복호까지만 한다. `hbs-diag 1` 다음 줄은 `행:열 심각도 층 종류 시작..끝`이고 UTF-8 범위, 1부터 행/문자 열이다. 다이제스트는 `fixtures/s3/digests/descriptors.txt`, 판은 `hbs-digests 1`이며 source와 diag 양쪽을 덮는다.
+
+현재 시험은 단계 결과, 손으로 읽은 relay8 전체 키/값/범위, 양쪽 안전 동작, 모든 진단 종류의 짝·위치·판·해시를 본다. S3-N5d는 구조 진단과 parse/형식 왕복·탈출·한도·채널 끝·모호 응답을 구현한다. S3-N9d는 타입/안전 세 말뭉치와 매니페스트 중복, 두 팩의 벤더 충돌, 실제 설정/target 적재를 닫는다. S3-N5c는 프레이밍·실제 호출 바이트를 독립 기준에 대고 검사한다. 이 행의 시험 통과는 아직 그 본문이나 실장비가 검증되었다는 뜻이 아니다.
+
+### 32.7 기존 예제와 이름 붙은 한계
+
+relay8의 네 철자 `ascii`, 글 identify=none, 생략한 transport, control_lines는 모두 위 표의 정상 입력이다. `descriptor_relay8()`와 `tree_descriptor_relay8()`는 기존 958바이트를 손으로 읽은 값이며 복호기를 부르지 않는다. 신원 none을 열기 답으로 옮기는 규칙과 무장 효과는 엔진 계약의 것이다.
+
+desk3 relay1의 settings `{ baud = 9600, dtr = false, rts = false }`는 relay8이 settings 스키마를 선언하지 않아 실제 장비 사전 점검에서 모르는 키다. 설계 14장 수정 후보는 **relay8에 settings 스키마와 필요한 직렬 설정을 명시하여 desk3의 키를 설명하는 것**이다. 나머지 data_bits/parity/stop_bits/flow의 물리 값은 선언이 없으므로 이 행이 정하지 않는다. 설계와 s2 바이트를 고치지 않았고 리드에게 이 미결정을 보고한다. 이것은 안전 표의 의미와 별개다.
+
+복호 성공은 장비와의 일치, 신뢰 승인, 응답 완전성, 실장비 검증을 뜻하지 않는다. 호스트만 타입을 검사하며 드라이버는 타입 레지스트리를 다시 갖지 않는다(판정 24.9). `[sim]`과 템플릿이 같은 오류를 공유할 수 있다는 적합성의 한계도 남는다.

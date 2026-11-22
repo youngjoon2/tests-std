@@ -4,6 +4,7 @@
 mod classification;
 mod device;
 mod runtime;
+mod startup;
 
 pub use classification::{DispatchPriority, intake, policy, priority};
 pub use device::{
@@ -14,6 +15,7 @@ pub use runtime::{
     AdapterError, AdapterExit, AdapterIdentity, AdapterLimits, SafeScope, SavedPlans, Stamp, serve,
     stamp, watch_eof,
 };
+pub use startup::reject_initialize;
 
 /// Product defaults, not environment or user settings. These bounds are declared in the
 /// initialized reply; the host independently checks its computed safety plan against them.

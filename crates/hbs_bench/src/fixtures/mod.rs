@@ -31,11 +31,15 @@
 
 mod builders;
 mod demo;
+mod descriptor;
+mod descriptor_corpus;
 mod example;
 mod files;
 mod models;
 
 pub use builders::{dut_profile, initial_state, limit_binding, rail, role, rule, sim_model};
+pub use descriptor::{descriptor_relay8, tree_descriptor_relay8};
+pub use descriptor_corpus::{DESCRIPTOR_CORPUS, DescriptorCase, TEXT_DIGESTS_DESCRIPTORS};
 
 pub use demo::{
     TEXT_DUT_RIG_A, TEXT_MANIFEST_DEMO, TEXT_PROJECT_DEMO, TEXT_SIM_RIG_A, digest_dut_rig_a,

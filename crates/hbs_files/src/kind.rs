@@ -21,6 +21,8 @@ pub enum FileKind {
     PackManifest,
     /// `*.type.toml`
     TypeFile,
+    /// A driver descriptor. The name classifier adopts this variant in S3-N5d.
+    DriverDescriptor,
     /// Any other name.
     Other,
 }

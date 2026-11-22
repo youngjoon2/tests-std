@@ -1311,7 +1311,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 6. **빠진 키.** 표에 그 키가 없으면(표가 없는 것도 같다) `default`가 있으면 `Filled { value }`(채운 값, 쓴 값이 아니다), 없으면 `Missing`(그 키는 꼭 있어야 한다). 채운 기본값을 범위에 대 보지 않는다(`hbs_catalog`의 문법도 기본값을 범위에 대 보지 않는다, `hbs_catalog.md` 27.3절).
 7. **모르는 키.** 표의 키 가운데 스키마에 없는 것은 `UnknownKey`(표의 차례, 키와 그 범위)다.
 8. **통과.** 이 검사는 통과의 깃발을 따로 짓지 않는다. 받아들일 수 있는 것은 전송이 `Offered`이고 모든 키가 `Written`이나 `Filled`이며 모르는 키가 없을 때뿐이다. 그 밖은 모두 이유를 지닌 값이다.
-9. **`TargetInvalid`.** 이 검사는 `hbs_bench::WiringProblem::TargetInvalid`를 쓰지 않는다. 키마다 이유와 쓴 값을 지닌 이 검사의 답이 그 거부이고, `resolve_wiring`은 스키마를 보지 않는다(`hbs_bench.md` 20절). 같은 거부를 두 곳에서 내지 않으려고 그 갈래는 다음에 `hbs_bench`를 가지는 S3-C3a 행 d가 없앤다(꾸러미 S3-C 판정 9절의 R5, 10절의 K4, 15절의 6).
+9. **배선과 스키마 검사의 경계.** 키마다 이유와 쓴 값을 지닌 이 검사의 답이 스키마의 거부이고, `resolve_wiring`은 스키마를 보지 않는다(`hbs_bench.md` 20절). 같은 거부를 두 곳에서 내지 않는다. 쓰이지 않던 배선 오류 갈래는 S3-C3a d가 없앴다(꾸러미 S3-C 판정 9절의 R5, 10절의 K4, 15절의 6).
 
 **보장.** panic하지 않고 같은 입력에 같은 답이다. 입력을 바꾸지 않는다. 스키마의 모든 키와 표의 모든 키가 답에 정확히 한 번 든다(`keys`나 `unknown`). 거부된 값은 쓴 그대로 남는다. 채운 값과 쓴 값은 다른 갈래다.
 
@@ -1395,8 +1395,8 @@ pub enum SettingsError { NameTwice { name: Name } }
 | 13 | 상자와 테스트에는 합친 길이가 없다 | 합이 모르는 길이를 숨긴다 |
 | 14 | 레인의 끝: 범위의 차례에서 그 `start` 뒤 그 핸들을 닫는 첫 `stop` 줄, 없으면 `Held` | 4.13절의 차례가 있는 검사와 같은 차례 |
 | 15 | 닿는 그룹의 입력은 스크립트들과 제공된 파일(스크립트와 id들)이고, 두 파일이 한 id를 주면 `OfferedTwice`다 | FB-8. 명령줄의 입력에서는 생기지 않는다 |
-| 16 | 검사의 답은 키마다의 상태다(`Written`, `Filled`, `Refused`, `Missing`, `SchemaFault`). 스키마의 글은 `type`, `range`, `default`의 차례로 읽고 처음 실패가 그 키의 답이다. 채운 기본값은 범위에 대 보지 않는다. 끝과 견줄 수 없는 값은 범위 밖이다. 통과의 깃발이 없다 | 판정 6절의 4의 규칙 셋과 `TargetInvalid`의 뜻(스키마에 없는 키, 받지 않는 값) |
-| 17 | `TargetInvalid`를 쓰지 않는다(S3-C3a d가 없앤다) | 판정 9절의 R5, 15절의 6 |
+| 16 | 검사의 답은 키마다의 상태다(`Written`, `Filled`, `Refused`, `Missing`, `SchemaFault`). 스키마의 글은 `type`, `range`, `default`의 차례로 읽고 처음 실패가 그 키의 답이다. 채운 기본값은 범위에 대 보지 않는다. 끝과 견줄 수 없는 값은 범위 밖이다. 통과의 깃발이 없다 | 판정 6절의 4의 규칙 셋과 스키마에 없는 키/받지 않는 값의 보존 |
+| 17 | 배선 오류에 스키마 오류를 중복하지 않는다. 쓰이지 않던 갈래는 S3-C3a d에서 제거했다 | 판정 9절의 R5, 15절의 6 |
 | 18 | 손 값의 입력: 2단계 예제와 검사 사례의 줄, 그리고 이 모듈이 적은 글 둘(벤더 동작, 큰 반복). 큰 반복의 회차는 `MAX_REPEAT`다 | 지시서 "손 값": 입력은 작성자가 고른다. 판정 15절의 5 |
 | 19 | 벤더 고유가 참인 손 값(F10)을 둔다. 매개변수가 없다 | 판정 8절의 1(추측 금지 6에 앞선다) |
 
@@ -1425,3 +1425,45 @@ pub enum SettingsError { NameTwice { name: Name } }
 - S3-X 판정 24절의 5에 따른 작은 오류 계약: 폼 토큰 범위가 문서에서 읽히지 않으면 `SourceMismatch { line }`이다(F22). 투영의 시간·횟수가 내부 계획 불변식을 어기면 `InvalidValue { source }`다(P8). 둘 다 원천을 보존하고 빈 글·0으로 바꾸지 않는다. 정상 계획의 답은 바뀌지 않는다. F22는 공개 함수 시험, P8은 내부 값 변환의 손 입력 시험이다.
 - 선언된 기본값 `Default`의 시간·정수도 주어진 값 그대로 Known으로 투영한다. 슬롯은 슬롯으로 남는다. 파일 범위와 테스트마다 정적 노드를 역순으로 한 번 걸어 start 뒤의 첫 stop을 찾으며 반복을 펼치지 않는다.
 - `tests/stage3/forms.rs`와 `projections.rs`는 기존 손 기준에 함수 답을 통째로 견준다. `projection::tests`는 먼저 나온 stop을 사용하거나 뒤의 두 stop 중 마지막 것을 고르는 변이, 잘못된 시간·회차를 0으로 채우는 변이를 잡는다.
+
+## 19. 기술 파일 타입 검사와 벤더 동작 (계약 35, S3-C3a d)
+
+호스트에서 타입과 기술 파일을 함께 보는 순수 경계다. `hbs_bench::descriptor`는 타입을 모르므로 복호 다음에 이 검사를 부른다. 모든 호출자는 같은 함수에 선택된 타입과 그룹을 주며, 검증 실패를 빈 기술 파일로 바꾸지 않는다. driver_std에는 plan 의존을 더하지 않는다(S3-C 판정 24.9).
+
+### 19.1 표면
+
+`validate_descriptor(descriptor: &Descriptor, types: &[DeviceType], groups: &[Name], pack: &TypeName, driver: &TypeName) -> Decoded<DescriptorValidation>`.
+
+`DescriptorValidation`은 `placeholders: Vec<TypedPlaceholder>`, `safety: Vec<(TypeId, Name)>`, `vendor: Vec<VendorDeclaration>`을 가진다. TypedPlaceholder는 template_range(원본 값 전체), local_range(해석한 템플릿 안), context, name, value_type이다. 검사를 마친 safety 목록은 모든 구현 타입의 모든 안전 동작이고 타입·동작 순, 중복 없음이다. 이 값은 무장 허가가 아니다.
+
+`bind_vendor_call(&VendorSet, &TypeId, vendor: &Name, action: &Name, arguments: &[(Name, Value)]) -> Result<BoundVendor, VendorBindingError>`다. BoundVendor는 선택 선언과 검사한 인자 순서를 가진다. 오류는 NotInThisStage, Missing, Conflict, Arguments { key, detail }이다. raw script는 기존 문서에 그대로 있고 결합 실패를 사라진 줄로 만들지 않는다.
+
+### 19.2 검사 규칙
+
+1. 구현하는 타입 전부와 매니페스트가 선언한 제공 그룹에 대어 템플릿이 부르는 동작·읽기·스트림을 찾는다. 없는 멤버, 제공하지 않은 그룹, 한 이름에 호환되지 않는 여러 스키마는 template-type이다. 제공한다고 선언한 멤버의 필수 매개변수를 템플릿이 쓰지 않아도 된다고 추정하지 않는다. 필수 인자는 send/query에서 참조되어야 하고 출력/읽기 필드는 reply에서 받아야 한다. 타입 파일의 선택 기본값은 기존 인자 결합 규칙을 따른다.
+2. channel은 채널 선언이 있는 곳에서만, target은 그 스키마에서만, 그 밖의 인자/출력은 해당 타입에서만 온다. 같은 이름의 출처가 겹치면 진단이다. 단위 차원과 decimal/hex/word 형식을 견준다. 템플릿 인자의 단위·폭·값 제약을 장비 정격이나 DUT 한계의 대신으로 쓰지 않는다.
+3. 벤더 이름은 팩 id 첫 조각이다. `[verb.<벤더>.<동작>]`의 params를 catalog의 공통 타입/범위/기본값 문법으로 읽고 VendorDeclaration을 만든다. 벤더 동작은 기본 타입에 추가하지 않고 vendor 색인에 넣는다. 이름/매개변수 검사를 통과해도 DUT 쌍둥이가 생기지 않는다. 무장의 energize 이상 취급은 engine 계약의 몫이다.
+4. 타입의 고정 safe verb와 **모든 위치의 safe verb**가 기술 파일 verbs에 있는지 검사한다. reach=None은 요청할 동작이 없다. 누락은 safe-verb-missing(파일 전체 범위)이다. `[safe]`가 있으면 send의 해석한 UTF-8 바이트가 위 동작 중 하나의 send와 같아야 한다. 아니면 safe-send-mismatch(safe.send 전체 토큰)다. 누락이 먼저면 그 때문에 생긴 불일치는 중복하지 않는다. safety 동작 선택에 `[safe]`를 사용하지 않는다(판정 29, bench 32.4).
+5. settings/target의 실제 값 검사는 기존 check_device/check_target이다. descriptor/manifest 양쪽 선언은 key-conflict이며 한 쪽이 우선하지 않는다. 적재기가 원본 파일/범위를 붙여 진단을 보존한다. 기술 파일을 얻지 못했으면 미검사 이유를 드러내며 빈 스키마를 성공으로 사용하지 않는다.
+6. vendor 색인에서 정확히 타입/vendor/action을 찾는다. 충돌은 호출을 거부한다. params의 필수/기본값/중복/알 수 없는 키/값 타입을 기존 인자 결합과 같이 검사한다. 유효한 vendor 호출은 `벤더 고유` 칸에 선언한 팩·드라이버를 출처로 담는다. 해당 벤치 드라이버에서 제공되는지 별도로 확인한다. 다른 드라이버의 같은 이름을 대신 실행하지 않는다.
+
+### 19.3 단계와 사례
+
+현재 validate_descriptor는 error/binding/not-in-this-stage 한 개(입력 descriptor 전체 범위), value=None이다. bind_vendor_call은 VendorBindingError::NotInThisStage다. 둘은 S3-N9d가 채운다. 기존 벤더 스크립트의 unresolved 답과 시험은 이 행에서 바꾸지 않는다.
+
+| 사례 | 기대 |
+|---|---|
+| 기존 relay8 + std relay@1 | 모든 verb/reading/channel/map의 타입이 맞음, open과 close 모두 safety 목록, safe 일치 |
+| 없는 동작/인자, 전압을 relay.open에 참조 | template-type, 원본 토큰 유지 |
+| decimal의 차원이 다름, word와 int의 충돌, 출력 누락 | template-type |
+| 위치 한 개의 안전 동작이 빠짐 | safe-verb-missing, 역할의 현재 선택과 관계없이 거부 |
+| safe.send가 어떤 안전 verb와도 다름 | safe-send-mismatch |
+| 같은 문자열을 다른 중괄호/공백으로 쓴 safe | 의미가 같아 보여도 바이트가 다르면 불일치 |
+| reach=None/타입 safe=none | 바이트를 지어내지 않음, 선언된 safe.send가 유효할 안전 동작도 없으면 불일치 |
+| 선택 두 팩의 같은 type/vendor/action | 충돌, 승자 없음 |
+| vendor 동작에 선언되지 않은/빠진 인자 | 원문과 키별 이유, runnable 아님 |
+| 미제공 벤더 동작/시뮬레이션 | 미제공/시뮬레이션할 수 없음, 대신 실행 없음 |
+| descriptor와 manifest 양쪽 설정 선언 | key-conflict, 각 파일 범위 |
+| desk3의 미선언 settings | UnknownKey, bench 32.7의 설계 후보 |
+
+이 행의 시험은 단계 결과를 본다. S3-N9d가 위 표와 말뭉치 세 binding 사례를 실제 함수에 대고, 적재→검사→폼/계획의 연결을 닫는다. 진단은 bench 32.6의 같은 종류를 쓰며 사람용 문장을 기대값으로 고정하지 않는다.

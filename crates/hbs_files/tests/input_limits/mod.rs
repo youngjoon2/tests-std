@@ -11,7 +11,7 @@ use hbs_files::{
 use crate::support::{remove, scratch, write};
 
 #[test]
-fn all_twelve_budgets_match_the_hand_table() {
+fn all_fifteen_budgets_match_the_hand_table() {
     use InputClass::*;
     let classes = [
         Test,
@@ -26,6 +26,9 @@ fn all_twelve_budgets_match_the_hand_table() {
         CommandFile,
         Image,
         MachineStore,
+        DriverDescriptor,
+        ConformanceVector,
+        DriverTemplate,
     ];
     let expected = classes.map(|class| {
         (

@@ -51,6 +51,7 @@ mod safe;
 mod search;
 mod snapshot;
 mod twin;
+mod vendor;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
@@ -77,3 +78,4 @@ pub use registry::{Registry, RegistryError, RegistryProblem, TypeLookup};
 pub use rules::{ReleaseCause, ReleaseFault, SafeVerbFault, release_faults, safe_verb_faults};
 pub use search::{Hit, HitField};
 pub use snapshot::{Generation, RegistrySnapshot};
+pub use vendor::{VendorConflict, VendorDeclaration, VendorError, VendorSet, bind_vendor};

@@ -21,6 +21,8 @@ mod chains;
 mod data_files;
 #[cfg(feature = "fixtures")]
 mod demo_files;
+#[cfg(feature = "fixtures")]
+mod descriptors;
 mod digests;
 #[cfg(feature = "fixtures")]
 mod discovery;

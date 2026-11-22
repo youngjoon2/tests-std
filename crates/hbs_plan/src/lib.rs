@@ -24,6 +24,7 @@ mod bind;
 mod build;
 mod closure;
 mod complete;
+mod descriptor;
 mod expand;
 mod form;
 mod head;
@@ -54,6 +55,10 @@ pub use closure::{
 };
 pub use complete::{
     COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion, CompletionInput, complete,
+};
+pub use descriptor::{
+    BoundVendor, DescriptorValidation, TypedPlaceholder, VendorBindingError, bind_vendor_call,
+    validate_descriptor,
 };
 pub use form::{
     FieldLimit, Form, FormAnswer, FormCommand, FormError, FormField, WrittenArgument, form,

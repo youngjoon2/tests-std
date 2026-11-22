@@ -33,6 +33,9 @@ pub enum InputClass {
     CommandFile,
     Image,
     MachineStore,
+    DriverDescriptor,
+    ConformanceVector,
+    DriverTemplate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +51,7 @@ const TEXT: InputLimits = InputLimits {
     line: Some(TEXT_INPUT_LINE_MAX),
 };
 
-pub const INPUT_LIMITS: [(InputClass, InputLimits); 12] = [
+pub const INPUT_LIMITS: [(InputClass, InputLimits); 15] = [
     (InputClass::Test, TEXT),
     (InputClass::Import, TEXT),
     (InputClass::Procedure, TEXT),
@@ -73,6 +76,9 @@ pub const INPUT_LIMITS: [(InputClass, InputLimits); 12] = [
         },
     ),
     (InputClass::MachineStore, TEXT),
+    (InputClass::DriverDescriptor, TEXT),
+    (InputClass::ConformanceVector, TEXT),
+    (InputClass::DriverTemplate, TEXT),
 ];
 
 impl InputClass {

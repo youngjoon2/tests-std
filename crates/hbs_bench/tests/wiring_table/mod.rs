@@ -507,10 +507,9 @@ fn a_shared_channel_is_a_problem_of_the_later_role() {
     );
 }
 
-/// The drivers' `target` schemas come with `DeviceDecl` in stage 3: in stage 2 a role's
-/// `target` is held against none, so a role with one resolves (`probe` of `ecu_a` has one),
-/// and `TargetInvalid` is not given. A role the caller gave no type is `TypeNotOffered`: there
-/// is no type to find an endpoint of.
+/// Wiring does not validate driver schemas; the plan's field-status projection does that.
+/// A target-bearing role still resolves (`probe` of `ecu_a`). A role the caller gave no
+/// type is `TypeNotOffered`: there is no type to find an endpoint of.
 #[test]
 fn a_target_is_held_against_no_schema_and_a_role_without_a_type_is_not_offered() {
     let profile = dut_ecu_a();

@@ -24,7 +24,8 @@ const USB_IDENTITY: &str = "usb=";
 /// The letters of a COM name, in any case.
 const COM: &str = "COM";
 
-/// The largest COM number: `COMDB_MAX_PORTS_ARBITRATED` of the Windows COM port database.
+/// The largest COM number: `COMDB_MAX_PORTS_ARBITRATED`, Windows SDK 10.0.22621.0,
+/// um/msports.h:101 (confirmed in S3-C decision 9).
 const COM_NUMBER_MAX: u64 = 4096;
 
 /// The digits of one IPv4 part at most (`255`).
@@ -173,10 +174,10 @@ fn ipv4(host: &str) -> Option<[u8; 4]> {
 /// One part of an IPv4 address. A leading zero is refused: some readers take `010` as octal,
 /// so the text would name two addresses.
 fn octet(part: &str) -> Option<u8> {
-    if part.len() > OCTET_DIGITS_MAX || (part.len() > 1 && part.starts_with('0')) {
+    if part.len() > OCTET_DIGITS_MAX {
         return None;
     }
-    u8::try_from(decimal(part)?).ok()
+    u8::try_from(crate::read::plain_number(part)?).ok()
 }
 
 /// The value of a non-empty run of ASCII decimal digits, leading zeros allowed. `None` for an

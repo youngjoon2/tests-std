@@ -1699,3 +1699,17 @@ pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -
 - `setting_text_is_the_exact_toml_contents_and_other_types_keep_the_grammar`: 빈 글, 공백, 따옴표, 개행, 한글과 다른 타입의 값을 손 기대에 견준다. 기존 타입 파일의 글 문법도 함께 보존한다.
 
 - `tests/grammar`: 4.3절과 16.4절의 낱말마다 값 타입, 표가 아는 팩 차원과 모르는 표, 낱말이 아닌 글과 열거의 세 실패, 16.6절의 타입마다 받는 꼴과 받지 않는 꼴, 다른 팩이 선언한 단위도 표의 단위로 받음, 범위의 받는 꼴과 네 실패. 그리고 같은 `type`, `default`, `range`를 쓴 매개변수 하나의 타입 파일을 사례 서른둘로 복호해, 복호기가 공개 함수의 값을 내거나 공개 함수가 거부한 값마다 같은 종류의 지적 하나를 낸다는 것(복호기가 공개한 문법을 쓰지 않게 되거나 공개 함수가 다른 자리로 읽는 변이를 잡는다).
+
+## 28. 벤더 선언의 색인 (계약 35, S3-C3a d)
+
+`VendorDeclaration`은 pack/driver(TypeName), device_type(TypeId), vendor/action(Name), params(Vec<Param>)를 가진다. descriptor의 `[verb.<벤더>.<동작>]`를 호스트 plan 검사로 읽은 선언이다. catalog는 bench 기술 파일을 읽지 않는다. 기본 DeviceType이나 twin에 동작을 몰래 더하지 않는다.
+
+`bind_vendor(&Registry, &[VendorDeclaration]) -> Result<VendorSet, VendorError>`가 선택된 레지스트리와 선언을 함께 받는다. VendorSet은 actions와 conflicts, VendorConflict는 device_type/vendor/action/packs다. actions의 순서는 type/vendor/action/pack/driver, 충돌 키에는 action 승자가 없다. VendorError는 NotInThisStage, UndeclaredPack, Namespace { pack, vendor }, UndeclaredDriver { pack, driver }, UndeclaredType이다.
+
+선언한 팩은 레지스트리에 selected로 있어야 하고 driver가 그 팩에 있어야 하며 해당 type을 implements해야 한다. vendor는 pack id의 첫 조각이다. 코드 팩의 허가 여부는 기존 팩 상태/적재 규칙을 지키고 이 색인이 승인하지 않는다. 동일 타입/vendor/action을 두 선택 팩이 제공하면 충돌이다. 같은 팩의 여러 드라이버가 같은 동작을 제공할 때도 params 스키마가 다르면 충돌이며, 같으면 각 드라이버의 제공 사실을 보존하고 실제 호출은 벤치가 선택한 드라이버로 한정한다. 같은 driver의 중복 선언은 충돌이다.
+
+지금 함수는 VendorError::NotInThisStage다. 기존 Registry::new/build/commands/search의 답은 그대로다. S3-N9r가 선택·충돌·정렬을 채우고, N9d가 그 색인을 정적 결합/벤더 고유 칸에 연결한다. 일반 Registry를 빈 vendor 결과로 덮어 성공을 가장하지 않는다. 두 팩 충돌, 미선택 팩, namespace 불일치, 미선언 driver/type, params 불일치, 선언 순서가 달라도 같은 결과가 사례다.
+
+드라이버 요약의 open_effects/identify/settings/target은 descriptor 드라이버이면 기술 파일의 선언이 원천이다. 매니페스트에도 같은 키가 있으면 key-conflict다. 요약을 채우는 적재기 몫은 S3-N9d와 같은 물결이며, 원본 파일 digest/범위를 함께 보존하여 진단·검사 입력에 제공한다(판정 24.10). 이 행의 DriverSummary 기존 네 멤버를 기본값으로 채우거나 모양을 바꾸지 않는다. 불러오지 못한 기술 파일은 원인이 있는 문제로 남고 미검사/미제공을 성공으로 바꾸지 않는다.
+
+시뮬레이터는 이 색인에 실행 능력을 추가하지 않는다. 벤더 동작이 정적으로 결합되어도 `시뮬레이션할 수 없음`이며, 무장 등급은 engine 계약을 따른다. 이 행의 자기 시험은 단계 결과와 기존 레지스트리 불변을 확인한다.
