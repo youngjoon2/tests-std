@@ -1,0 +1,4 @@
+hbs-lines 1 record
+{"k":"tail","n":999999,"source":"simulated"}
+{"k":"tail","n":7,"source":"simulated"}
+{"k":"tail","n":1,"extra":null,"source":"simulated"}

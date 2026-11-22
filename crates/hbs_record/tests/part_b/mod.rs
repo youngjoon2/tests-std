@@ -53,6 +53,23 @@ fn line_in(scope: &StepRef, line: u32) -> StepRef {
     }
 }
 
+fn file_root(
+    step: StepRef,
+    scope: ScopeKind,
+    verdict: Verdict,
+    lines: Vec<LineResult>,
+) -> Option<Box<ScopeResult>> {
+    Some(Box::new(ScopeResult {
+        step,
+        scope,
+        title: None,
+        iter: None,
+        verdict,
+        children: Vec::new(),
+        lines,
+    }))
+}
+
 /// The file of a group a call expands.
 fn group_file() -> hbs_schema::Digest {
     digest('9')
@@ -795,8 +812,24 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
         result.files,
         vec![
             FileResult {
-                setup: None,
-                teardown: None,
+                setup: file_root(
+                    setup_a.clone(),
+                    ScopeKind::FileSetup,
+                    Verdict::Pass,
+                    vec![LineResult {
+                        step: line_in(&setup_a, 3),
+                        verdict: Verdict::Pass
+                    }]
+                ),
+                teardown: file_root(
+                    teardown_a.clone(),
+                    ScopeKind::FileTeardown,
+                    Verdict::Fail,
+                    vec![LineResult {
+                        step: line_in(&teardown_a, 7),
+                        verdict: Verdict::Fail
+                    }]
+                ),
 
                 input: a.clone(),
                 setup_failed: false,
@@ -804,8 +837,18 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 engine_released: true,
             },
             FileResult {
-                setup: None,
-                teardown: None,
+                setup: file_root(
+                    setup_b.clone(),
+                    ScopeKind::FileSetup,
+                    Verdict::Error,
+                    Vec::new()
+                ),
+                teardown: file_root(
+                    teardown_b.clone(),
+                    ScopeKind::FileTeardown,
+                    Verdict::NoVerdict,
+                    Vec::new()
+                ),
 
                 input: b.clone(),
                 setup_failed: true,
@@ -841,8 +884,21 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
     assert_eq!(
         result.files,
         vec![FileResult {
-            setup: None,
-            teardown: None,
+            setup: file_root(
+                file_part(&c, 2, ScopeSeg::Setup),
+                ScopeKind::FileSetup,
+                Verdict::Fail,
+                vec![LineResult {
+                    step: file_part(&c, 2, ScopeSeg::Setup),
+                    verdict: Verdict::Fail
+                }]
+            ),
+            teardown: file_root(
+                file_part(&c, 6, ScopeSeg::Teardown),
+                ScopeKind::FileTeardown,
+                Verdict::NoVerdict,
+                Vec::new()
+            ),
 
             input: c,
             setup_failed: true,
@@ -885,7 +941,12 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
         result.files,
         vec![
             FileResult {
-                setup: None,
+                setup: file_root(
+                    setup(&a),
+                    ScopeKind::FileSetup,
+                    Verdict::NoVerdict,
+                    Vec::new()
+                ),
                 teardown: None,
 
                 input: a.clone(),
@@ -894,7 +955,12 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
                 engine_released: true,
             },
             FileResult {
-                setup: None,
+                setup: file_root(
+                    setup(&b),
+                    ScopeKind::FileSetup,
+                    Verdict::NoVerdict,
+                    Vec::new()
+                ),
                 teardown: None,
 
                 input: b.clone(),

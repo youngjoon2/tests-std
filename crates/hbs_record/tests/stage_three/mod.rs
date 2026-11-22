@@ -55,12 +55,13 @@ fn stage_three_spelling_tables_keep_their_distinctions() {
 }
 
 #[test]
-fn streaming_fold_is_explicitly_unavailable_and_file_scopes_are_absent() {
+fn streaming_fold_shares_results_and_file_scopes_preserve_their_roots() {
     let events = fixtures::events_pass();
-    assert!(matches!(
-        RecordFold::new(&events[0]),
-        Err(FoldError::NotInThisStage)
-    ));
+    let mut stream = RecordFold::new(&events[0]).unwrap();
+    for event in &events[1..] {
+        stream.push(event).unwrap();
+    }
+    assert_eq!(stream.finish(), fold(&events));
     let _: fn(&mut RecordFold, &Event) -> Result<(), FoldError> = RecordFold::push;
     let _: fn(RecordFold) -> Result<RunResult, FoldError> = RecordFold::finish;
     assert_eq!(RECORD_VERSION, 1);
@@ -71,7 +72,7 @@ fn streaming_fold_is_explicitly_unavailable_and_file_scopes_are_absent() {
         result
             .files
             .iter()
-            .all(|file| file.setup.is_none() && file.teardown.is_none())
+            .all(|file| file.setup.is_some() && file.teardown.is_some())
     );
     assert_eq!(result, fixtures::result_suite());
     assert_eq!(exit_code(&result), fixtures::exit_suite());

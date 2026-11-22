@@ -199,7 +199,6 @@ pub(crate) fn decode(path: &Path, errors: usize) -> String {
 /// A store error. `record` is the record file of the run folder the error is about (`<기록>`).
 pub(crate) fn store(error: &StoreError, record: &Path) -> String {
     match error {
-        StoreError::NotInThisStage => "쓸 수 없음(이 단계에 없음)".to_owned(),
         StoreError::Fold { error } => fold(error, record),
         StoreError::TooManyLines { path, limit } => {
             format!(
@@ -304,7 +303,6 @@ pub(crate) fn engine(error: &EngineError) -> String {
 pub(crate) fn fold(error: &FoldError, record: &Path) -> String {
     let record = record.display();
     match error {
-        FoldError::NotInThisStage => "쓸 수 없음(이 단계에 없음)".to_owned(),
         FoldError::TooManyLines { n, limit } => {
             format!("hbs: {record}: 쓸 수 없음(기록 줄 상한 {limit} 초과, n {n})")
         }
@@ -700,10 +698,6 @@ mod tests {
         let folder = PathBuf::from(r"C:\기록 폴더\20261120T010203Z-00000001");
         let cases = [
             (
-                StoreError::NotInThisStage,
-                "쓸 수 없음(이 단계에 없음)".to_owned(),
-            ),
-            (
                 StoreError::Fold {
                     error: FoldError::NoHeader,
                 },
@@ -891,10 +885,6 @@ mod tests {
     #[test]
     fn the_fold_errors_of_contract_29c_name_their_line() {
         let record = Path::new(RECORD);
-        assert_eq!(
-            fold(&FoldError::NotInThisStage, record),
-            "쓸 수 없음(이 단계에 없음)"
-        );
         assert_eq!(
             fold(&FoldError::TooManyLines { n: 10, limit: 10 }, record),
             format!("hbs: {RECORD}: 쓸 수 없음(기록 줄 상한 10 초과, n 10)")

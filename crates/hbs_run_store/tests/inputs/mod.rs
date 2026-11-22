@@ -153,7 +153,9 @@ fn an_input_that_cannot_be_written_is_write_with_its_path() {
     let digest = digest(AWKWARD);
     match store.store_input(AWKWARD, &digest) {
         Err(StoreError::Write { path, detail }) => {
-            assert_eq!(path, inputs.join(digest.hex()));
+            assert_eq!(path.parent(), Some(inputs.as_path()));
+            let temporary = path.file_name().unwrap().to_str().unwrap();
+            assert!(temporary.starts_with(".hbs-input-") && temporary.ends_with(".tmp"));
             assert!(!detail.is_empty());
         }
         other => panic!("{other:?}"),

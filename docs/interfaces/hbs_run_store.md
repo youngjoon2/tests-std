@@ -74,7 +74,7 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 1. `hbs_files::digest(bytes)`가 `digest`가 아니면 아무것도 쓰지 않고 `DigestMismatch { expected: digest, actual }`이다. 내용 주소가 틀린 파일은 만들지 않는다.
 2. 경로는 `<out>\inputs\<digest의 16진 64자>`다. 다이제스트의 글은 경로에 들어가기 전에 `hbs_schema::Digest`가 꼴을 보증한다.
 3. 그 파일이 이미 있으면 읽어 바이트를 견준다. 같으면 아무것도 쓰지 않고 그 경로를 돌려준다. 다르면 `Exists { path }`이고 덮지 않는다. 읽지 못하면 `Read { path, detail }`이다.
-4. 없으면 배타적으로 만들어 바이트를 다 쓰고 디스크에 내린 뒤(`sync_data`) 경로를 돌려준다. 만들기, 쓰기, 내리기 가운데 무엇이 실패해도 `Write { path, detail }`이다(만들지 못한 것도 `Create`가 아니다). 쓰다 만 파일이 남으면 다음 저장은 그것을 다른 내용으로 보고 `Exists`다. 저장소는 그것을 고치거나 지우지 않는다: 경로가 오류에 보인다.
+4. 없으면 고유 임시 파일에 다 쓰고 `sync_all`한 뒤 최종 이름을 원자적으로 공개한다(15.1·16절, S3-N4r). 만들기·쓰기·내리기·공개 실패는 실제 실패한 경로의 `Write`이며 기존 입력은 바뀌지 않는다. 자기 임시 파일의 정리 실패도 원인과 경로를 보인다.
 5. 돌려준 경로는 그 실행의 입력을 읽는 다른 프로세스(시뮬레이터 호스트, 결정 OD-6)에 넘길 수 있다.
 
 ## 5. 줄 덧붙이기 (`append`)
@@ -88,7 +88,7 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 
 ## 6. 기록 읽기 (`read_run`)
 
-1. `<folder>\run.jsonl`을 다 읽는다. 읽지 못하면 `Read { path, detail }`이다. 기록 길이에는 상한이 없고 기록 전체가 메모리에 든다(arch-3): 묶음 B 동결의 이름 붙인 한계 10이고 3단계가 닫는다(꾸러미 S2-C 결정 34절의 11, `hbs_wire.md` 14.1절).
+1. `<folder>\run.jsonl`을 줄 단위로 읽어 사건 목록을 만든다. 읽지 못하면 `Read { path, detail }`이다. S3-N4r부터 백만 줄 상한을 적용한다. 전체 사건 목록이 필요 없는 호출자는 같은 줄 읽기를 쓰는 `fold_run`으로 흐르게 접는다(15·16절).
 2. LF로 끝나는 줄마다 하나의 사건이다. 줄 번호는 1부터다. 줄은 LF로만 나눈다: LF 앞의 CR은 줄의 일부이고 그대로 코덱에 간다. 그런 줄을 받는지는 코덱이 정한다(`hbs_wire.md` 5절). 저장소가 쓰는 줄에는 CR이 없다. UTF-8이 아닌 줄은 `Line { number, error: WireError::NotObject }`, 코덱이 거절한 줄은 `Line { number, error }`, 모르는 멤버가 든 줄은 `UnknownFields { number, fields }`다. 첫 문제에서 멈춘다. 받은 것을 버리거나 건너뛰지 않는다(FB-2).
 3. 마지막 LF 뒤의 바이트는 `trailing`에 그대로 둔다(읽거나 고치지 않는다). 파일이 LF로 끝나거나 비어 있으면 `None`이다. 비어 있지 않은 `trailing`은 쓰다 찢긴 줄이고, 그런 기록은 꼬리가 없으므로 미완이다.
 4. 순서, `n`, 원천은 보지 않는다. `fold`가 본다(`OutOfOrder`, `MixedSource`, `NoHeader`).
@@ -129,7 +129,7 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 - 머리의 가릴 필드가 실행마다 같다.
 - 저장소가 줄의 순서나 판정을 본다. 보지 않는다.
 - 저장소가 다음 id를 골라 준다. `Exists`를 받은 호출자가 고른다.
-- 같은 `out`을 두 실행이 동시에 쓸 때 입력 저장이 서로를 기다린다. 이 단계에서 보장하지 않는다: 한쪽이 쓰는 중인 입력을 다른 쪽이 다른 내용(`Exists`)으로 볼 수 있다.
+- 같은 `out`의 입력 저장이 쓰는 중인 최종 파일을 노출한다. S3-N4r부터 완전한 임시 파일만 원자적으로 공개하므로 그렇지 않다. 같은 바이트의 동시 공개는 모두 성공한다(15.1절).
 - 디스크에 내린 줄이 전원이 꺼진 저장 장치에서도 남는다. 저장소는 운영체제에 내리기를 요청할 뿐이다.
 - 찢긴 마지막 줄을 저장소가 고친다. 그대로 둔다.
 - 기록을 읽을 때 오늘의 레지스트리가 쓰인다. 기록 자기 머리의 단위 선언이 쓰인다(14절).
@@ -157,7 +157,6 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 |---|---|
 | 프로젝트 안의 `.hbstudio\runs\`(설계 7장), 그것을 git에서 빼는 줄 | 15.3절: 앱의 기본 경로는 계약 36(S3-CX), 저장소는 주어진 out을 받는다. git 제외 줄은 프로젝트 생성의 4단계 |
 | "기록 정리"(크기를 보이고 사람이 고른다) | 5단계 |
-| 같은 `out`을 쓰는 여러 실행의 입력 저장 조정 | 15.1절에서 임시 파일의 원자적 공개/완전한 바이트 비교 계약을 정했다. 구현은 S3-N4r |
 
 ## 12. 만든 방법
 
@@ -228,7 +227,7 @@ S1-13과 계약 21이 이 문서만 읽고 구현하므로 계약 단위가 1~9�
 
 ## 15. 계약 53의 저장 부분 (S3-C2a r1)
 
-기록 타입과 상한은 `hbs_record.md` 20절, 바이트는 `hbs_wire.md` 26절이다. 본문은 S3-N4r에서 구현한다. r1은 다음 공개 입구와 오류를 제공하며 파일 시스템을 건드리기 전에 NotInThisStage를 돌려준다.
+기록 타입과 상한은 `hbs_record.md` 20절, 바이트는 `hbs_wire.md` 26절이다. S3-N4r가 다음 공개 입구와 상한·동시 입력 공개를 구현하고 StoreError의 단계 오류를 없앴다(16절).
 
 ```rust
 pub struct RunEntry { pub folder: PathBuf, pub started_utc: String, pub run: String }
@@ -237,7 +236,6 @@ pub fn list_runs(out: &Path) -> Result<Vec<RunEntry>, StoreError>;
 pub fn read_input(out: &Path, digest: &Digest) -> Result<Vec<u8>, StoreError>;
 pub fn fold_run(folder: &Path) -> Result<FoldedRun, StoreError>;
 // StoreError의 추가 갈래
-// NotInThisStage
 // Fold { error: hbs_record::FoldError }
 // TooManyLines { path: PathBuf, limit: u64 }
 ```
@@ -262,4 +260,16 @@ read_input은 out/inputs 안에서 지정 digest의 파일을 읽고 SHA-256을 
 
 ### 15.4 구현 경계와 시험
 
-새 입구 셋은 r1에서 단계 표지다. surface 시험은 testkit이 만든 이 worktree의 target 아래에서 없는 하위 경로를 넘겨 셋 모두 같은 단계 오류와 파일 부작용 없음을 확인한다. N4r는 원자적 공개 경쟁, 같은/다른 바이트, 줄 상한 경계, 기록 머리의 단위, 찢긴 줄, 폴더 순서와 입력 digest를 실제 IO 시험으로 닫는다. 1·2단계의 모든 저장/읽기/바이트/접기 시험은 r1에서도 그대로다.
+새 입구 셋은 S3-N4r에서 동작한다. surface 시험은 testkit의 target 아래 없는 경로를 넘겨 각각 Read 오류와 파일 부작용 없음을 확인한다. 원자적 공개 경쟁, 같은/다른 바이트, 줄 상한 경계, 기록 머리의 단위, 찢긴 줄, 폴더 순서와 입력 digest는 16절의 실제 IO 시험이 확인한다. 기존 저장/읽기/바이트·판정·종료 코드는 유지한다.
+
+## 16. S3-N4r 구현과 검증
+
+- read_run/read_attachment/fold_run은 공통 Lines 읽기를 쓴다. 한 줄을 복호하고 다음으로 가며, fold_run은 실제 머리와 집계 상태만 보관한다. 완전한 나쁜 줄은 즉시 Line/UnknownFields/Fold 오류다. 꼬리 뒤 찢긴 바이트가 있어도 결과의 complete는 false다. 빈 파일이나 머리 없이 찢긴 파일은 Fold(NoHeader)다.
+- 파일마다 줄 수를 따로 센다. 쓰기·읽기의 백만 번째 줄은 허용하고 다음 완전한 줄은 복호·쓰기 전에 TooManyLines다. 상한 이후 쓰기는 계속 거부되며 기존 바이트가 변하지 않는다. 상한 시험은 이미 성공한 접두의 개수를 주입하고 실제 마지막 줄 쓰기와 그 뒤 파일 바이트를 검사한다. 순수 집계 시험은 백만 줄을 실제 push한다.
+- 입력 저장은 digest를 먼저 확인하고 완전한 기존 파일을 비교한다. 없으면 같은 디렉터리의 `.hbs-input-<pid>-<번호>.tmp`를 create_new로 만든다. 프로세스 전역 원자 번호는 실패해도 재사용하지 않는다. 충돌이면 실패하며 다른 프로세스의 파일을 지우지 않는다. 바이트를 모두 쓰고 sync_all한 뒤 hard_link로 최종 이름을 배타적으로 공개한다. 같은 파일 시스템 안의 원자 이름 추가이며 덮어쓰지 않는다. 지원하지 않는 파일 시스템의 오류는 그대로 Write이고 다른 방식으로 돌리지 않는다.
+- 공개 경쟁에서 이미 최종 이름이 있으면 완전한 바이트를 다시 비교한다. 같으면 성공, 다르면 Exists다. 자기 임시 파일만 지운다. 지우기 실패는 Write로 임시 경로와 원인을 보이며, 앞 실패의 전체 원인 또는 이미 공개된 경로를 detail에 함께 보존한다. 성공 뒤 임시 파일을 남기고 조용히 성공하지 않는다. 파일을 만들지 못한 입력 시험은 이제 실제 실패한 임시 경로를 기대한다.
+- list_runs는 바로 아래 실제 디렉터리의 이름만 읽고 inputs와 일반 파일은 제외한다. 이름의 오름차순이며 개별 기록은 열지 않는다. 디렉터리 심볼릭 링크를 따라가지 않는다. read_input은 주어진 out/inputs의 바이트만 읽고 digest를 다시 검사한다.
+- `tests/stage_three/`: 동결된 기록 26개와 재발행한 정적 거부 둘을 읽어 통째/흐르는 결과·머리를 대조하고 각각의 뒤에 찢긴 바이트를 붙여 미완을 확인한다. 새 벤치 머리와 상태 사건도 저장하고 독립 타입 값과 대조한다. 첫 잘못된 줄, 폴더 정렬·기록 없는 폴더 나열, 입력 무결성, 두 감독된 자식 프로세스의 같은 32 MiB 입력 공개를 검사한다. 최종 입력은 하나이고 임시 파일은 없다. 기존 다른 바이트 Exists·같은 바이트 재사용·단위·첨부·찢긴 접두 시험도 유지한다.
+- `src/store.rs`와 `src/read.rs`의 상한 시험, `src/input.rs`의 정리 실패 시험은 각각 쓰기 뒤 상한 검사, 상한 초과 줄 복호, 앞 오류를 삼키는 정리를 잡는다. 손 기준 `fixtures/s3/runs/storage-errors.lines`(판 `hbs-lines 1 record`)에 마지막 허용 번호·잘못된 번호·미지 멤버를 독립적으로 적었다. 전송 키 리터럴을 저장소 소스에 복제하지 않는다. 새 환경 변수·설정·의존성과 lock 변경은 없다. 실제 포트나 네트워크를 열지 않는다.
+
+기록 파일의 한 줄 바이트 상한이 앞 계약에서 정의되지 않은 점은 record 21절의 보완 요청이다. N4r의 정의된 상한은 줄 개수이며 임의 줄 바이트 한도를 만들어 거절하지 않는다.

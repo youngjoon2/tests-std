@@ -320,9 +320,7 @@ fn named(error: &FoldError) -> Option<usize> {
         | FoldError::Misplaced { n }
         | FoldError::TooDeep { n }
         | FoldError::TooManyLines { n, .. } => usize::try_from(*n).ok(),
-        FoldError::NoHeader
-        | FoldError::UnknownRecordVersion { .. }
-        | FoldError::NotInThisStage => None,
+        FoldError::NoHeader | FoldError::UnknownRecordVersion { .. } => None,
     }
 }
 

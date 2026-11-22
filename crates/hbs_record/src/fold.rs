@@ -8,7 +8,7 @@ use hbs_schema::{Digest, Name, ScopeSeg, Source, StepRef, Verdict};
 
 use crate::event::{
     ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, Leave,
-    LineOutcome, RECORD_VERSION, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
+    LineOutcome, ReadCause, ResourceEvent, ResourceOp, ResourceOutcome, ScopeKind,
 };
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
@@ -88,9 +88,9 @@ pub struct FileResult {
     pub cleanup_failed: bool,
     /// The engine released a holding the file scope still held at its end.
     pub engine_released: bool,
-    /// File setup root, with its verdict lines and nested scopes. Not computed before N4r.
+    /// File setup root, with its verdict lines and nested scopes.
     pub setup: Option<Box<ScopeResult>>,
-    /// File teardown root, with its verdict lines and nested scopes. Not computed before N4r.
+    /// File teardown root, with its verdict lines and nested scopes.
     pub teardown: Option<Box<ScopeResult>>,
 }
 
@@ -143,8 +143,6 @@ pub enum ExitCode {
 /// Why a sequence of events is not a record that folds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FoldError {
-    /// Incremental or stage-3 folding awaits S3-N4r.
-    NotInThisStage,
     /// The next event would exceed the record line bound (header and tail included).
     TooManyLines { n: u64, limit: u64 },
     /// The first event is not a header, or there is no event.
@@ -185,56 +183,16 @@ pub enum FoldError {
 /// teardown only set `cleanup_failed`; a release by the engine sets `engine_released` and,
 /// when it did not end `done`, `cleanup_failed`; the other flows decide nothing.
 pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
-    let Some(EventBody::Header(header)) = events.first().map(|event| &event.body) else {
-        return Err(FoldError::NoHeader);
-    };
-    if header.record != RECORD_VERSION {
-        return Err(FoldError::UnknownRecordVersion {
-            record: header.record,
-        });
+    let (header, rest) = events.split_first().ok_or(FoldError::NoHeader)?;
+    let mut folder = crate::RecordFold::new(header)?;
+    for event in rest {
+        folder.push(event)?;
     }
-    if header.arming.is_some()
-        || header.bench.is_some()
-        || header
-            .roles
-            .iter()
-            .any(|role| !role.verification.is_empty())
-        || header
-            .flags
-            .iter()
-            .any(|flag| crate::RunFlag::parse(flag).is_some())
-    {
-        return Err(FoldError::NotInThisStage);
-    }
-    let mut folder = Folder::new(header.target);
-    for (place, event) in (0u64..).zip(events) {
-        let n = event.n;
-        if n != place {
-            return Err(FoldError::OutOfOrder { n });
-        }
-        if event.source != folder.source {
-            return Err(FoldError::MixedSource { n });
-        }
-        if folder.complete {
-            return Err(FoldError::AfterTail { n });
-        }
-        // The header at place 0 was read above; every later line must find its place.
-        if place > 0 {
-            folder
-                .take(n, &event.body)
-                .map_err(|refusal| match refusal {
-                    Refusal::Misplaced => FoldError::Misplaced { n },
-                    Refusal::TooDeep => FoldError::TooDeep { n },
-                    Refusal::NotInThisStage => FoldError::NotInThisStage,
-                })?;
-        }
-    }
-    Ok(folder.finish())
+    folder.finish()
 }
 
 /// Why the fold does not take a line.
-enum Refusal {
-    NotInThisStage,
+pub(crate) enum Refusal {
     /// The line has no place in the record where it stands.
     Misplaced,
     /// The line opens a scope deeper than [`MAX_SCOPE_DEPTH`].
@@ -326,11 +284,11 @@ fn given_by(leave: &Leave) -> Option<Verdict> {
 }
 
 /// The fold so far.
-struct Folder {
+pub(crate) struct Folder {
     /// The header's target: every line must carry it.
-    source: Source,
+    pub(crate) source: Source,
     /// The tail was read.
-    complete: bool,
+    pub(crate) complete: bool,
     refused: bool,
     faults: Vec<FaultKind>,
     /// The tests that were left, in record order.
@@ -344,7 +302,7 @@ struct Folder {
 }
 
 impl Folder {
-    fn new(source: Source) -> Folder {
+    pub(crate) fn new(source: Source) -> Folder {
         Folder {
             source,
             complete: false,
@@ -364,35 +322,19 @@ impl Folder {
     }
 
     /// Takes the line numbered `n`, after the header.
-    fn take(&mut self, n: u64, body: &EventBody) -> Result<(), Refusal> {
-        match body {
-            EventBody::Refused(line) if line.stage == crate::RefusalStage::StaticCheck => {
-                return Err(Refusal::NotInThisStage);
-            }
-            EventBody::Fault(line) if line.kind == FaultKind::JournalWriteFailed => {
-                return Err(Refusal::NotInThisStage);
-            }
-            EventBody::Safe(line)
-                if line.channels.iter().any(|channel| channel.reason.is_some()) =>
-            {
-                return Err(Refusal::NotInThisStage);
-            }
-            EventBody::EndState(line) if line.reason.is_some() => {
-                return Err(Refusal::NotInThisStage);
-            }
-            EventBody::Stream(line) if !line.unknown_fields.is_empty() => {
-                return Err(Refusal::NotInThisStage);
-            }
-            _ => {}
-        }
+    pub(crate) fn take(&mut self, n: u64, body: &EventBody) -> Result<(), Refusal> {
         match body {
             EventBody::Arm(_)
             | EventBody::Pause(_)
             | EventBody::Ladder(_)
             | EventBody::Connection(_)
             | EventBody::ControlLost(_)
-            | EventBody::JournalFailure(_)
-            | EventBody::NodeError(_) => return Err(Refusal::NotInThisStage),
+            | EventBody::JournalFailure(_) => {}
+            EventBody::NodeError(error) => {
+                let open = self.open()?;
+                let place = open.place(&error.step)?;
+                open.exchange(n, place, false);
+            }
             // A second header.
             EventBody::Header(_) => return Err(Refusal::Misplaced),
             EventBody::Refused(_) => self.refused = true,
@@ -481,6 +423,16 @@ impl Folder {
                 if enter.title.is_some() || enter.iter.is_some() {
                     return Err(Refusal::Misplaced);
                 }
+                if self.files.iter().any(|file| {
+                    file.input == enter.step.input
+                        && if enter.scope == ScopeKind::FileSetup {
+                            file.setup.is_some()
+                        } else {
+                            file.teardown.is_some()
+                        }
+                }) {
+                    return Err(Refusal::Misplaced);
+                }
                 Outer::File(OpenFile::new(enter))
             }
         };
@@ -521,8 +473,12 @@ impl Folder {
                 test.file_setup_failed = leave.flow == Flow::FileSetupFailed;
                 self.tests.push(test.close());
             }
-            // A file scope has no verdict: its flow decides nothing.
-            Outer::File(file) => self.file_left(file.result),
+            Outer::File(mut file) => {
+                if let Some(verdict) = given {
+                    file.root.weighing.give(n, verdict);
+                }
+                self.file_left(file.close());
+            }
         }
         Ok(())
     }
@@ -575,13 +531,19 @@ impl Folder {
                 file.setup_failed |= left.setup_failed;
                 file.cleanup_failed |= left.cleanup_failed;
                 file.engine_released |= left.engine_released;
+                if left.setup.is_some() {
+                    file.setup = left.setup;
+                }
+                if left.teardown.is_some() {
+                    file.teardown = left.teardown;
+                }
             }
             None => self.files.push(left),
         }
     }
 
     /// The result. A scope still open at the end of the record was never left.
-    fn finish(mut self) -> RunResult {
+    pub(crate) fn finish(mut self) -> RunResult {
         if let Some(mut open) = self.open.take() {
             while let Some(scope) = open.inner.pop() {
                 open.close_scope(scope, NEVER_LEFT, Some(Verdict::Error));
@@ -591,7 +553,10 @@ impl Folder {
                     test.weighing.give(NEVER_LEFT, Verdict::Error);
                     self.tests.push(test.close());
                 }
-                Outer::File(file) => self.file_left(file.result),
+                Outer::File(mut file) => {
+                    file.root.weighing.give(NEVER_LEFT, Verdict::Error);
+                    self.file_left(file.close());
+                }
             }
         }
         RunResult {
@@ -734,7 +699,7 @@ impl Open {
     /// Leaves a step, call or iteration that `given` (from its leaving) may still decide: its
     /// result joins its parent, and its candidates reach the parent (design 6.7). A scope of a
     /// test's setup or teardown gives the test nothing through its verdict: its lines already
-    /// set the test's flags. A file scope's result holds no scope.
+    /// set the test's flags. A file root retains the child and its weighing.
     fn close_scope(&mut self, mut scope: OpenScope, at: u64, given: Option<Verdict>) {
         if let Some(verdict) = given {
             scope.weighing.give(at, verdict);
@@ -753,7 +718,10 @@ impl Open {
                     }
                     test.scopes.push(result);
                 }
-                Outer::File(_) => {}
+                Outer::File(file) => {
+                    file.root.weighing.take_in(&weighing);
+                    file.root.children.push(result);
+                }
             },
         }
     }
@@ -775,7 +743,12 @@ impl Open {
         }
         match &mut self.outer {
             Outer::Test(test) => test.given(at, place, Verdict::Error),
-            Outer::File(file) => file.went_wrong(),
+            Outer::File(file) => {
+                if place.scope.is_none() {
+                    file.root.weighing.give(at, Verdict::Error);
+                }
+                file.went_wrong();
+            }
         }
     }
 
@@ -804,6 +777,10 @@ impl Open {
                 }
             }
             Outer::File(file) => {
+                if place.scope.is_none() {
+                    file.root.lines.push(line);
+                    file.root.weighing.give(at, verdict);
+                }
                 if verdict != Verdict::Pass {
                     file.went_wrong();
                 }
@@ -901,11 +878,20 @@ struct OpenFile {
     /// [`Context::Setup`] for the file's setup, [`Context::Teardown`] for its teardown.
     part: Context,
     result: FileResult,
+    root: OpenScope,
 }
 
 impl OpenFile {
     fn new(enter: &Enter) -> OpenFile {
         OpenFile {
+            root: OpenScope::new(
+                enter,
+                if enter.scope == ScopeKind::FileSetup {
+                    Context::Setup
+                } else {
+                    Context::Teardown
+                },
+            ),
             step: enter.step.clone(),
             kind: enter.scope,
             part: if enter.scope == ScopeKind::FileSetup {
@@ -922,6 +908,16 @@ impl OpenFile {
                 engine_released: false,
             },
         }
+    }
+
+    fn close(mut self) -> FileResult {
+        let scope = Some(Box::new(self.root.result()));
+        if self.kind == ScopeKind::FileSetup {
+            self.result.setup = scope;
+        } else {
+            self.result.teardown = scope;
+        }
+        self.result
     }
 
     /// An exchange that did not end `done` or a verdict line that is not `pass`: the file's
@@ -994,7 +990,13 @@ impl OpenScope {
 pub fn exit_code(result: &RunResult) -> ExitCode {
     let any_verdict =
         |wanted: fn(&Verdict) -> bool| result.tests.iter().any(|test| wanted(&test.verdict));
-    if !result.complete {
+    if !result.complete
+        || (result.source == Source::Bench
+            && result
+                .end_states
+                .iter()
+                .any(|end| end.state != EndState::Confirmed))
+    {
         return ExitCode::Unconfirmed;
     }
     let errored = result.refused

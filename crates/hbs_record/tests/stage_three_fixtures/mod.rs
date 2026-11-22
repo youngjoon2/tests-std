@@ -100,8 +100,7 @@ fn reissued_records_change_only_the_refusal_stage_and_keep_hand_results() {
         assert!(result.refused && result.complete);
         assert_eq!(exit_code(&result), expected);
     }
-    // Whole fold of StaticCheck is still an explicit N4r boundary (fold.rs). Do not pin
-    // that temporary error as the expected result of these new references.
+    // Incremental and whole fold now consume StaticCheck; incremental tests compare both.
 }
 
 #[test]

@@ -3,7 +3,7 @@
 
 use crate::units::LineUnits;
 use crate::{ATTACHMENTS_FOLDER, INPUTS_FOLDER, RECORD_FILE, StoreError, attachment_path};
-use hbs_record::{Event, EventBody};
+use hbs_record::{Event, EventBody, MAX_RECORD_LINES};
 use hbs_schema::{Digest, Name, Source};
 use hbs_wire::record::encode_line;
 use std::collections::BTreeMap;
@@ -67,6 +67,10 @@ impl LineFile {
             Some(detail) => Err(StoreError::Write {
                 path: self.path.clone(),
                 detail: detail.clone(),
+            }),
+            None if self.written >= MAX_RECORD_LINES => Err(StoreError::TooManyLines {
+                path: self.path.clone(),
+                limit: MAX_RECORD_LINES,
             }),
             None => Ok(self.written),
         }
@@ -152,32 +156,10 @@ impl RunStore {
     /// path. Equal bytes already there: nothing is written.
     ///
     /// Bytes whose digest is not `digest` are [`StoreError::DigestMismatch`] and nothing is
-    /// written. A file of that name with other bytes (another run's input written halfway, for
-    /// one) is [`StoreError::Exists`] and stays as it is.
+    /// written. A file of that name with other bytes is [`StoreError::Exists`] and stays as
+    /// it is. Publication exposes only a complete, flushed temporary file.
     pub fn store_input(&mut self, bytes: &[u8], digest: &Digest) -> Result<PathBuf, StoreError> {
-        let actual = hbs_files::digest(bytes);
-        if actual != *digest {
-            return Err(StoreError::DigestMismatch {
-                expected: digest.clone(),
-                actual,
-            });
-        }
-        let path = self.inputs.join(digest.hex());
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => match file.write_all(bytes).and_then(|()| file.sync_data()) {
-                Ok(()) => Ok(path),
-                Err(error) => Err(write_error(path, &error)),
-            },
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => match fs::read(&path) {
-                Ok(held) if held == bytes => Ok(path),
-                Ok(_) => Err(StoreError::Exists { path }),
-                Err(error) => Err(StoreError::Read {
-                    detail: error.to_string(),
-                    path,
-                }),
-            },
-            Err(error) => Err(write_error(path, &error)),
-        }
+        crate::input::store(&self.inputs, bytes, digest)
     }
 
     /// Writes one record line: assigns the next `n` (from 0), stamps the store's source,
@@ -287,7 +269,7 @@ fn create_attachment(folder: &Path, path: PathBuf) -> Result<LineFile, StoreErro
 }
 
 /// `<started_utc>-<run>`, or [`StoreError::InvalidName`] when either is not of its form.
-fn folder_name(started_utc: &str, run: &str) -> Result<String, StoreError> {
+pub(crate) fn folder_name(started_utc: &str, run: &str) -> Result<String, StoreError> {
     let name = format!("{started_utc}-{run}");
     let utc = started_utc.len() == STARTED_UTC_FORM.len()
         && started_utc
@@ -315,9 +297,49 @@ fn create_error(path: &Path, error: &io::Error) -> StoreError {
     }
 }
 
-fn write_error(path: PathBuf, error: &io::Error) -> StoreError {
-    StoreError::Write {
-        path,
-        detail: error.to_string(),
+#[cfg(test)]
+mod limits {
+    use super::*;
+
+    /// Catches checking the ceiling after write, rejecting the last slot, or sharing counts.
+    #[test]
+    fn each_file_accepts_its_last_slot_and_never_writes_after_the_ceiling() {
+        let root = hbs_testkit::scratch_dir("record-ceiling");
+        let mut store =
+            create_run(&root, "20261120T010203Z", "00000001", Source::Simulated).unwrap();
+        // Inject the existing prefix's count; a million sync_data calls would test the disk.
+        store.record.written = MAX_RECORD_LINES - 1;
+        assert_eq!(store.append(&EventBody::Tail), Ok(MAX_RECORD_LINES - 1));
+        let record_path = store.folder().join(RECORD_FILE);
+        let before = fs::read(&record_path).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                store.append(&EventBody::Tail),
+                Err(StoreError::TooManyLines {
+                    path: record_path.clone(),
+                    limit: MAX_RECORD_LINES
+                })
+            );
+            assert_eq!(fs::read(&record_path).unwrap(), before);
+        }
+        let handle = Name::new("example").unwrap();
+        assert_eq!(store.append_attachment(&handle, &EventBody::Tail), Ok(0));
+        store.attachments.get_mut(&handle).unwrap().written = MAX_RECORD_LINES - 1;
+        assert_eq!(
+            store.append_attachment(&handle, &EventBody::Tail),
+            Ok(MAX_RECORD_LINES - 1)
+        );
+        let path = attachment_path(store.folder(), &handle).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert_eq!(
+            store.append_attachment(&handle, &EventBody::Tail),
+            Err(StoreError::TooManyLines {
+                path: path.clone(),
+                limit: MAX_RECORD_LINES
+            })
+        );
+        assert_eq!(fs::read(path).unwrap(), before);
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
     }
 }

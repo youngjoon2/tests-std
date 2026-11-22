@@ -30,6 +30,8 @@ mod files;
 #[cfg(feature = "fixtures")]
 mod fold;
 #[cfg(feature = "fixtures")]
+mod incremental;
+#[cfg(feature = "fixtures")]
 mod line_values;
 #[cfg(feature = "fixtures")]
 mod part_b;

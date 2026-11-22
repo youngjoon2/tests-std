@@ -19,6 +19,7 @@
 //! never rewrites or deletes a run folder, an attachment or an input, and does not choose the
 //! run id or the start time (the caller does).
 
+mod input;
 mod read;
 mod stage_three;
 mod store;
@@ -36,8 +37,6 @@ pub use store::{RunStore, create_run};
 /// Why the store could not create, write or read. Every variant names the path or the line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
-    /// Contract-53 entry point whose implementation belongs to S3-N4r.
-    NotInThisStage,
     /// Reading/folding a complete record line failed; no later line was skipped over it.
     Fold { error: hbs_record::FoldError },
     /// Writing or reading another line would exceed the per-file record limit.

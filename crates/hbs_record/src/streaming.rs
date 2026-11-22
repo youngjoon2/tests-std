@@ -1,25 +1,85 @@
-//! Incremental fold surface (contract 53). Implementation belongs to S3-N4r.
+//! One bounded fold shared by streaming and slice callers.
 
-use crate::{Event, FoldError, RunResult};
+use crate::fold::{Folder, Refusal};
+use crate::{Event, EventBody, FoldError, MAX_RECORD_LINES, RECORD_VERSION, RunResult};
 
-/// A fold that keeps its open scopes and result, never a second copy of the event log.
+/// Keeps only open scopes and accumulated results, never the event log or its header.
 pub struct RecordFold {
-    _private: (),
+    folder: Folder,
+    next: u64,
+    failed: Option<FoldError>,
 }
 
 impl RecordFold {
-    /// Starts with the header event. The header counts toward MAX_RECORD_LINES.
-    pub fn new(_header: &Event) -> Result<Self, FoldError> {
-        Err(FoldError::NotInThisStage)
+    pub fn new(event: &Event) -> Result<Self, FoldError> {
+        let EventBody::Header(header) = &event.body else {
+            return Err(FoldError::NoHeader);
+        };
+        if header.record != RECORD_VERSION {
+            return Err(FoldError::UnknownRecordVersion {
+                record: header.record,
+            });
+        }
+        if event.n != 0 {
+            return Err(FoldError::OutOfOrder { n: event.n });
+        }
+        if event.source != header.target {
+            return Err(FoldError::MixedSource { n: event.n });
+        }
+        Ok(Self {
+            folder: Folder::new(header.target),
+            next: 1,
+            failed: None,
+        })
     }
 
-    /// Consumes the next numbered event. An error terminates this fold; the caller stops.
-    pub fn push(&mut self, _event: &Event) -> Result<(), FoldError> {
-        Err(FoldError::NotInThisStage)
+    /// Any error is terminal: later push/finish calls return that same error.
+    pub fn push(&mut self, event: &Event) -> Result<(), FoldError> {
+        if let Some(error) = &self.failed {
+            return Err(error.clone());
+        }
+        match self.take(event) {
+            Ok(()) => {
+                self.next += 1;
+                Ok(())
+            }
+            Err(error) => {
+                self.failed = Some(error.clone());
+                Err(error)
+            }
+        }
     }
 
-    /// Finishes at EOF; a missing tail stays incomplete rather than becoming a clean run.
+    fn take(&mut self, event: &Event) -> Result<(), FoldError> {
+        let n = event.n;
+        if self.next >= MAX_RECORD_LINES {
+            return Err(FoldError::TooManyLines {
+                n,
+                limit: MAX_RECORD_LINES,
+            });
+        }
+        if n != self.next {
+            return Err(FoldError::OutOfOrder { n });
+        }
+        if event.source != self.folder.source {
+            return Err(FoldError::MixedSource { n });
+        }
+        if self.folder.complete {
+            return Err(FoldError::AfterTail { n });
+        }
+        self.folder
+            .take(n, &event.body)
+            .map_err(|error| match error {
+                Refusal::Misplaced => FoldError::Misplaced { n },
+                Refusal::TooDeep => FoldError::TooDeep { n },
+            })
+    }
+
+    /// EOF without a tail stays incomplete. A failed fold never becomes a partial result.
     pub fn finish(self) -> Result<RunResult, FoldError> {
-        Err(FoldError::NotInThisStage)
+        match self.failed {
+            Some(error) => Err(error),
+            None => Ok(self.folder.finish()),
+        }
     }
 }

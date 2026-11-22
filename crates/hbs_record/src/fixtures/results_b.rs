@@ -28,10 +28,25 @@ fn end(role: &str, channel: &str, state: EndState) -> EndStateResult {
     }
 }
 
-fn file_scope(input: Digest) -> FileResult {
+fn file_scope(input: Digest, setup_line: u32, teardown_line: u32) -> FileResult {
+    let root = |line, segment, scope| {
+        Box::new(scope_result(
+            st(&input, line, &[File, segment]),
+            scope,
+            None,
+            None,
+            Verdict::NoVerdict,
+            Vec::new(),
+            Vec::new(),
+        ))
+    };
     FileResult {
-        setup: None,
-        teardown: None,
+        setup: Some(root(setup_line, ScopeSeg::Setup, ScopeKind::FileSetup)),
+        teardown: Some(root(
+            teardown_line,
+            ScopeSeg::Teardown,
+            ScopeKind::FileTeardown,
+        )),
 
         input,
         setup_failed: false,
@@ -324,7 +339,7 @@ pub fn result_suite() -> RunResult {
             end("uart", "twin", EndState::Confirmed),
             end("bus", "twin", EndState::Confirmed),
         ],
-        vec![file_scope(f.clone())],
+        vec![file_scope(f.clone(), 7, 11)],
         Vec::new(),
     )
 }
@@ -462,7 +477,7 @@ pub fn result_pair() -> RunResult {
             end("ign", "1", EndState::Confirmed),
             end("main", "1", EndState::Confirmed),
         ],
-        vec![file_scope(a.clone()), file_scope(b.clone())],
+        vec![file_scope(a.clone(), 4, 8), file_scope(b.clone(), 5, 8)],
         Vec::new(),
     )
 }
@@ -516,7 +531,7 @@ pub fn result_demo_fan() -> RunResult {
             end("cooler", "twin", EndState::Confirmed),
             end("main", "1", EndState::Confirmed),
         ],
-        vec![file_scope(f.clone())],
+        vec![file_scope(f.clone(), 5, 9)],
         Vec::new(),
     )
 }
