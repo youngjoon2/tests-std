@@ -1,5 +1,5 @@
 # S3-X the rest of stage 3, one Codex session (owner instruction, ADR 0033, decisions 24). One run to the end, S3-F1 included (ADR 0034).
-base BASE
+base b0ba87854ef6f0a20b41498067fd3f1070df40d3
 # all crates: sources, tests, src/fixtures (manifests are protected and not listed: ADR 0032 A, T-13)
 path crates/hbs_adapter/src/**
 path crates/hbs_adapter/tests/**
