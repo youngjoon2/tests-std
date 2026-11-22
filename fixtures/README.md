@@ -173,7 +173,20 @@ cancel·kick은 답 없는 알림, health의 네 철자는 5~8줄, 터널 양방
 
 ### runs
 
-이 소절은 S3-C2f 행 r2가 쓴다.
+| 파일 (`s3/runs/` 아래) | 주인(계약) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
+|---|---|---|---|---|
+| `variants.lines` | 53, S3-C2f r2 | `hbs-lines 1 record`, 43 | 42개 독립 사건의 종류·자리·원천과 새 멤버·철자·필드 차례를 손 Rust 값과 대조. 제품 코덱은 N4w | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_runs·결과 뷰는 fixture 소비 |
+| `s3_limit_static.run.jsonl` | 53, S3-C2f r2 | 머리 `record:1`, 3 | s2 a_limit_static에서 refused의 stage만 static_check로 다름. 손 사건·결과·종료 2 | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_cli |
+| `s3_demo_fan_limit.run.jsonl` | 53, S3-C2f r2 | 머리 `record:1`, 3 | s2 demo_fan_limit에서 같은 한 자리만 다름. 팩 단위와 모든 다이제스트 보존 | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_cli |
+| `arming_checks.lines` | 32a·53, S3-C1b e | `hbs-lines 1 record`, 2 | 성공한 무장의 실제 검사 상세와 검사 안 함. r2 변형의 n=4가 같은 사건 본문 | hbs_record, hbs_wire |
+
+Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_c()`, `TEXT_RUN_S3_LIMIT_STATIC`·`TEXT_RUN_S3_DEMO_FAN_LIMIT`, `events_s3_limit_static()`·`events_s3_demo_fan_limit()`, `result_s3_limit_static()`·`result_s3_demo_fan_limit()`, `exit_s3_limit_static()`·`exit_s3_demo_fan_limit()`다. 이전 `TEXT_ARMING_CHECKS`·`arming_checks()`도 유지한다. 손 타입은 박아 둔 바이트를 읽지 않으며 코덱·엔진·fold·exit_code를 호출해 만들지 않는다. 결과의 종료 코드만 자기 시험에서 비교한다.
+
+변형은 n=0의 벤치 머리(신원 네 상태·질의 없음/응답 없음/원문 해석 실패/필드 목록·중복/빈 값, Job의 true/false/오류, 능력별 두 검증 수준), n=1의 연습 머리, n=2의 무장 해당 없음, n=3~13 무장·해제 이유, n=14~16 일시 정지, n=17~23 사다리, n=24~27 연결, n=28~30 제어 유실, n=31 기록부 실패, n=32~34 노드 오류, n=35~36 안전 이유, n=37 메시지 미지 멤버, n=38 정적 거부, n=39~41 고장·한계 4·5의 원문이다. 각 줄은 홀로 선 변형이며 연결된 벤치 실행 기록이 아니다. 검증 수준은 declared/self_simulated 둘뿐이다. 원문 JSON의 공백·필드 순서·중복 경로는 정규화하지 않는다.
+
+한계 8의 **얼린 기준**은 `s1/runs/limit_static.run.jsonl`, `s1/runs/variants.lines`의 해당 변형, `s2/runs/a_limit_static.run.jsonl`, `s2/demo/runs/demo_fan_limit.run.jsonl`, `s2/runs/variants.lines`의 해당 변형이다. 앞의 파일을 고쳐 새 출력에 맞추지 않는다. 실제 새 출력의 비교는 위 s3 두 실행 기록과 새 변형으로 옮긴다. 담당은 N4w(바이트), N4r(접기·저장), N6(stderr의 정적 검사 라벨)이며 엔진의 새 거부 줄은 N2가 낸다.
+
+현재 통째 fold는 `StaticCheck`에 단계 오류를 내므로 새 두 기록의 결과 접기를 통과로 세지 않는다. 그 임시 오류를 새 기대 결과로 고정하지 않았고 N4r가 손 결과와 대조해야 한다. 바이트와 모든 타입 값의 제품 코덱 왕복은 N4w 몫이다. 한계 4의 옛 `s1/runs/sim_lost.run.jsonl`·`s2/runs/a_sim_lost.run.jsonl`은 상대 EOF라 reply_lost가 여전히 맞다. 받은 잘못된 메시지 때문에 포트를 잃는 received_message_lost의 새 온전한 기록은 만들지 않고 n=40 변형으로 고정했다.
 
 ### gate
 

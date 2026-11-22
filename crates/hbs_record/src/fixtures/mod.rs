@@ -43,6 +43,7 @@ mod results;
 mod results_b;
 mod scenarios;
 mod stage2;
+mod stage3;
 mod variants;
 
 pub use arming::{TEXT_ARMING_CHECKS, arming_checks};
@@ -90,5 +91,10 @@ pub use scenarios::{
 pub use stage2::{
     TEXT_RUN_DEMO_FAN_LIMIT, TEXT_VARIANTS_B, events_demo_fan_limit, exit_demo_fan_limit,
     line_variants_b, result_demo_fan_limit, run_input_digest_demo_fan_limit,
+};
+pub use stage3::{
+    TEXT_RUN_S3_DEMO_FAN_LIMIT, TEXT_RUN_S3_LIMIT_STATIC, TEXT_VARIANTS_C,
+    events_s3_demo_fan_limit, events_s3_limit_static, exit_s3_demo_fan_limit, exit_s3_limit_static,
+    line_variants_c, result_s3_demo_fan_limit, result_s3_limit_static,
 };
 pub use variants::line_variants;

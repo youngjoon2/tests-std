@@ -44,6 +44,8 @@ mod spelling;
 #[cfg(feature = "fixtures")]
 mod stage_three;
 #[cfg(feature = "fixtures")]
+mod stage_three_fixtures;
+#[cfg(feature = "fixtures")]
 mod stage_two_records;
 #[cfg(feature = "fixtures")]
 mod stage_two_runs;
