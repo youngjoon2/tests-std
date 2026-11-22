@@ -2,7 +2,7 @@ use hbs_bench::{
     descriptor::{Descriptor, DescriptorKind, IdentifyDecl},
     template::TemplateContext,
 };
-use hbs_catalog::{DeviceType, Param, ReadingField, SafeDecl, VendorDeclaration};
+use hbs_catalog::{DeviceType, Param, ReadingClass, ReadingField, SafeDecl, VendorDeclaration};
 use hbs_schema::{
     Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Name, Severity, TypeName, UnitTable,
     ValueType,
@@ -141,6 +141,15 @@ pub(super) fn validate(
     for stream in &descriptor.streams {
         let mut members = Vec::new();
         for kind in types {
+            if let Some(reading) = kind.reading(&stream.name.value)
+                && reading.class == ReadingClass::Event
+            {
+                members.push(Member {
+                    group: reading.group.as_ref(),
+                    params: &reading.params,
+                    fields: &reading.fields,
+                });
+            }
             if let Some(member) = kind.stream(&stream.name.value) {
                 let fields = member.records.as_ref().and_then(|name| kind.reading(name));
                 if let Some(fields) = fields {

@@ -1306,7 +1306,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 | `safe` | `send` 하나만 허용, 선택 표. 동작을 고르는 `target` 키는 없다(32.4) |
 | `kick` | `send` 하나. watchdog의 유지 동작만 선언한다. 답을 기다리지 않는다 |
 | `health` | `query`, `reply`, 선택 `map`. reply의 `status` 하나를 `local`, `remote`, `tripped`, `unknown` 중 하나로 해석하며 unknown에는 응답 원문을 이유로 남긴다 |
-| `stream.<이름>` | 필수 `start`, `stop`, `reply`, 선택 `map`. ASCII/SCPI 줄 프레이밍만 허용 |
+| `stream.<이름>` | 필수 `start`, `stop`, `reply`, 선택 `map`. ASCII/SCPI 줄 프레이밍만 허용. 이름은 선언된 스트림 또는 `class = "event"`인 읽기다. 사건 읽기는 그 읽기의 인자·필드·그룹으로 검사한다. 레벨 읽기는 구독으로 바꾸지 않는다 |
 | `verb.<벤더>.<동작>` | 일반 verb의 키와 선택 `params.<키>`(`ParamSchema`). 벤더 이름은 선언한 팩 id의 첫 조각과 같아야 한다 |
 | `sim` | 선택 `per_channel`(없으면 false), 필수 `state`, 그 밖의 키는 인용한 요청 템플릿 |
 | `sim.state` | 이름 → 글/정수/bool 초기 값. 선언하지 않은 변수를 만들지 않는다 |

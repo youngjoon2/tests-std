@@ -267,8 +267,10 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 
 ### demo
 
-이 소절은 S3-C3b 행 f가 쓴다.
+`s3/demo/`는 demo 0.2.0이다. 타입·명령·DUT·모델·테스트는 s2의 같은 바이트이고 프로젝트 고정은 =0.2.0이다. 기술 파일은 지은 ASCII fan 명령, serial/tcp 선언, 안전 stop, 명시 sim, 벤더 indicator와 사건 alarm 구독을 가진다. 실장비 검증은 없다. `demo-pack.md` 12절이 뜻과 한계를 정한다.
+
+`s3/digests/demo.txt`는 hbs-digests 1의 파일 아홉·팩·레지스트리·실행 입력 블록이다. `s3/demo/store/trust.json`은 store_revision 1의 프로젝트 자리 한 건 허용이다. `runs/demo_fan.run.jsonl`은 record 1이고 머리의 새 판/해시 외 본문은 s2 그대로다. `transcripts/pack_test.transcript`는 hbs-transcript 1 bundle C의 손 세션이며 식별·설정·시작·안전 stop의 정확한 터널 바이트와 답을 적는다. C3b f는 구조/바이트/해시를, N5c/N6c/N6는 실제 실행을 확인한다.
 
 ### user
 
-이 소절은 S3-C3b 행 f가 쓴다.
+`s3/user/packs/demo/0.1.0/`은 s2 팩의 세 파일 그대로, `0.2.0/`은 s3 팩의 네 파일 그대로다. 정확한 고정이 두 판 가운데 하나를 고르고, 프로젝트와 같은 바이트는 두 자리의 하나인 팩이며, 다른 바이트는 어느 쪽도 고르지 않는 충돌이다. 사용자 자리 복사본의 존재는 신뢰 허용을 뜻하지 않는다.

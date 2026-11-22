@@ -1,0 +1,19 @@
+id = "demo"
+version = "0.2.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "types/fan.type.toml", "commands/fan.hbt", "fan.driver.toml"]
+
+[[type]]
+file = "types/fan.type.toml"
+
+[[command]]
+id = "demo.spin_up@1"
+file = "commands/fan.hbt"
+
+[[driver]]
+id = "demo.fan_ascii"
+implements = ["demo.fan@1"]
+groups = []
+transports = ["serial", "tcp"]
+descriptor = "fan.driver.toml"

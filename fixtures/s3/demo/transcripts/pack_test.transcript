@@ -1,0 +1,22 @@
+hbs-transcript 1 bundle C
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"af8f0d56880cf731fc209d50dea50db96a6d910ff1eb2d4b9eddd9d2bcc14f9d"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-driver-std","version":"*"},"manifest_sha256":"af8f0d56880cf731fc209d50dea50db96a6d910ff1eb2d4b9eddd9d2bcc14f9d","eof_deadline_ms":5000,"latency_bound_ms":100}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"cooler","driver":"demo.fan_ascii","address":"tunnel:EXAMPLE0001","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:EXAMPLE0001","bytes":"49443f0a"}}
+> {"jsonrpc":"2.0","method":"tunnel.read","params":{"tunnel":"tunnel:EXAMPLE0001","bytes":"44454d4f2c4558414d504c45303030310a"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"ep1","type":"demo.fan@1","groups":[],"channels":["ep1"],"ratings":{"items":[]}}],"sent":["49443f0a"]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d1","revision":1,"plan":[{"endpoint":"ep1","channel":"ep1","target":"stop","delay_ms":0,"grace_ms":0}]}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"stored":1}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"ep1","call":"c1","verb":"set_speed","channel":"ep1","args":{"speed":{"value":"1200","unit":"rpm"}},"deadline_ms":5000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:EXAMPLE0001","bytes":"535045454420313230300a"}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"ep1","call":"c2","verb":"start","channel":"ep1","args":{},"deadline_ms":5000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:EXAMPLE0001","bytes":"53544152540a"}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"device.safe","params":{"device":"d1","deadline_ms":5000}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:EXAMPLE0001","bytes":"53544f500a"}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"channels":[{"endpoint":"ep1","channel":"ep1","commanded":true}]}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"device.close","params":{"device":"d1"}}
+< {"id":"rpc:7","jsonrpc":"2.0","result":{}}
+> {"id":"rpc:8","jsonrpc":"2.0","method":"shutdown","params":{}}
+< {"id":"rpc:8","jsonrpc":"2.0","result":{}}

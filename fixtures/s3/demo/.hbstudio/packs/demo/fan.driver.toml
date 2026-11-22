@@ -1,0 +1,50 @@
+# hbs-descriptor 1
+# Demo only: invented ASCII commands, ideal immediate fan, no hardware claim.
+# Serial constants are invented; TCP has no serial control lines.
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "200 ms" }
+transport = { kind = "serial", baud = 9600, data_bits = 8, parity = "none", stop_bits = "one", flow = "none", dtr = false, rts = false }
+open_effects = ["control_lines"]
+identify = { query = "ID?", reply = "DEMO,{serial}" }
+
+[verb.set_speed]
+send = "SPEED {speed:dec(0,rpm)}"
+
+[verb.start]
+send = "START"
+
+[verb.stop]
+send = "STOP"
+
+[reading.speed]
+query = "SPEED?"
+reply = "{speed:dec(0,rpm)}"
+
+[reading.state]
+query = "STATE?"
+reply = "{state:word}"
+map = { STOPPED = "stopped", RUNNING = "running" }
+
+[safe]
+send = "STOP"
+
+[verb.demo.indicator]
+send = "LED {level}"
+params = { level = { type = "int", range = "0 .. 3", default = "1" } }
+
+[stream.alarm]
+start = "ALARM ON"
+stop = "ALARM OFF"
+reply = "ALARM {code} {text}"
+
+[sim]
+state = { target = "0", mode = "stopped", lamp = 0, subscribed = false }
+"ID?" = { reply = "DEMO,EXAMPLE0001" }
+"SPEED {requested:dec(0,rpm)}" = { set = { target = { capture = "requested" } } }
+"START" = { set = { mode = "running" } }
+"STOP" = { set = { mode = "stopped" } }
+"SPEED?" = { reply_cases = { state = "mode", values = { stopped = "0", running = "{target}" } } }
+"STATE?" = { reply = "{mode:word}", map = { stopped = "STOPPED", running = "RUNNING" } }
+"LED {requested}" = { set = { lamp = { capture = "requested" } } }
+# One explicit format-only event on subscription, not the DUT model's timed alarm.
+"ALARM ON" = { set = { subscribed = true }, reply = "ALARM 7 overspeed" }
+"ALARM OFF" = { set = { subscribed = false } }

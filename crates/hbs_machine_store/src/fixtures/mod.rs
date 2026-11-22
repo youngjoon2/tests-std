@@ -27,6 +27,23 @@ pub fn trust_record() -> TrustRecord {
     }
 }
 
+/// One exact project admission. User-place copies need their own admission.
+pub fn trust_demo_v2() -> TrustRecord {
+    TrustRecord {
+        entries: vec![TrustEntry {
+            pack: type_name("demo"),
+            version: Version {
+                major: 0,
+                minor: 2,
+                patch: 0,
+            },
+            place: PackPlace::Project,
+            digest: hbs_catalog::fixtures::digest_demo_pack_v2(),
+            interpreter: None,
+        }],
+    }
+}
+
 pub fn conformance() -> ConformanceResult {
     ConformanceResult {
         key: ConformanceKey {

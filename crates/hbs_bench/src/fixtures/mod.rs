@@ -31,6 +31,8 @@
 
 mod builders;
 mod demo;
+mod demo_descriptor;
+mod demo_v2;
 mod descriptor;
 mod descriptor_corpus;
 mod example;
@@ -38,6 +40,11 @@ mod files;
 mod models;
 
 pub use builders::{dut_profile, initial_state, limit_binding, rail, role, rule, sim_model};
+pub use demo_descriptor::descriptor_demo_fan;
+pub use demo_v2::{
+    TEXT_DESCRIPTOR_DEMO_FAN, TEXT_MANIFEST_DEMO_V2, TEXT_PROJECT_DEMO_V2, manifest_demo_v2,
+    project_demo_v2,
+};
 pub use descriptor::{descriptor_relay8, tree_descriptor_relay8};
 pub use descriptor_corpus::{DESCRIPTOR_CORPUS, DescriptorCase, TEXT_DIGESTS_DESCRIPTORS};
 

@@ -21,6 +21,7 @@ mod binary;
 mod check;
 mod conformance_data;
 mod control;
+mod demo_v2;
 mod exit;
 mod fmt;
 mod headers;
