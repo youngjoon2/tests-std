@@ -15,6 +15,13 @@
 //!
 //! Journal: one line `# arg <argument>` per argument, in order, then every byte received on
 //! stdin, as received.
+//!
+//! Stage 3 directives (contract 47 widening, `docs/interfaces/hbs_testkit.md` section 12): the
+//! `DIRECTIVE_*` constants below fix their spellings. A head directive stands between the format
+//! line and the first request line, a request directive after the reply lines of its request
+//! line, an end directive is the last line of the script. Until the fault-device package (S3-F1)
+//! carries them out, the peer refuses every such line as a script error naming its line number
+//! (setup failure, nothing answered); the grammar above is the one it reads now.
 
 use std::{
     ffi::OsString,
@@ -37,6 +44,34 @@ pub const EXIT_SETUP: u8 = 90;
 pub const EXIT_BEYOND_SCRIPT: u8 = 91;
 /// Exit code: reading stdin, writing stdout or writing the journal failed while serving.
 pub const EXIT_IO: u8 = 92;
+
+/// End directive `! stall`: once the request above is answered, the peer reads stdin no more
+/// and stays, writing nothing (the host's writes back up, gate item I13). Only something else
+/// ends it.
+pub const DIRECTIVE_STALL: &str = "! stall";
+/// End directive `! linger`: once the request above is answered, the peer answers nothing more
+/// but keeps reading and journaling, and the end of stdin does not end it (an orphan that ignores
+/// EOF, gate item G7). Only something else ends it.
+pub const DIRECTIVE_LINGER: &str = "! linger";
+/// Request directive `! late`, after the reply lines of its request line: those replies are
+/// written only after the next request line has been received, just before that request is
+/// answered (a late reply defined by an event, not by time).
+pub const DIRECTIVE_LATE: &str = "! late";
+/// End directive `! cut <code>`, the code decimal from 0 to 255: the peer writes the reply lines
+/// of the request above, the last one without its LF, and ends with that code (output that ends
+/// in the middle of a line).
+pub const DIRECTIVE_CUT: &str = "! cut";
+/// Head directive `! aside <prefix>`, the prefix being the bytes after the space: a received line
+/// that starts with those bytes is journaled as received and not counted as a request (decision
+/// OD-89: a client's heartbeat lines). The comparison is of bytes; there is no codec.
+pub const DIRECTIVE_ASIDE: &str = "! aside";
+/// Head directive `! grip file <name>`: before serving, the peer opens the file of that name in
+/// the folder of its executable exclusively and holds it until it ends (an orphan that holds a
+/// port, gate item G7; no COM port is opened).
+pub const DIRECTIVE_GRIP_FILE: &str = "! grip file";
+/// Head directive `! grip port`: before serving, the peer binds a listening socket to a free
+/// 127.0.0.1 port, journals the port number, and holds the port until it ends.
+pub const DIRECTIVE_GRIP_PORT: &str = "! grip port";
 
 /// `<program>` + [`SCRIPT_SUFFIX`]: the script a peer placed at `program` reads.
 pub fn script_path(program: &Path) -> PathBuf {

@@ -1,3 +1,5 @@
+mod breakaway;
+mod directives;
 mod peer;
 mod run_bounded;
 mod scratch;
