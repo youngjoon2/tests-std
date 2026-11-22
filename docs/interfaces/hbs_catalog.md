@@ -87,7 +87,7 @@ impl Registry {
 ```
 
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`RegistryError`)에도 없다: 순수 크레이트는 오류 열거에 `Display`를 주지 않고, 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다(`hbs_schema.md` 2절).
-- `ReadingClass`와 인자 타입 낱말에는 공개 철자 함수가 없다. 철자는 이 문서의 표(4.3절)이고 복호기 안에 있다.
+- `ReadingClass`에는 공개 철자 함수가 없다. 철자는 이 문서의 표(4.3절)이고 복호기 안에 있다. 인자 타입 낱말과 선언된 타입으로 읽는 값과 범위의 문법은 3단계에 공개되었다(27절, 계약 25 넓힘의 몫): 복호기가 쓰는 함수 그대로다.
 
 ## 3. 타입 모델
 
@@ -1651,3 +1651,47 @@ pub enum CatalogKind { /* 16.11절의 종류 */ SafeVerbInvalid }               
 | 6 | 쌍에 든 동작이나 `energize`가 아닌 동작의 `released_by`는 문제다(`NotTaken`) | 규칙은 "쌍에 들지 않는 energize 동작"의 선언만 적는다. 다른 동작의 선언은 무엇이 놓는지를 둘로 만든다(쌍의 안전 동작과 그 선언) |
 | 7 | `span`은 `destructive`일 수 있는 동작의 `address` 인자에서만 받고, 값은 `Verb::spans`에 둔다 | OD-33 (a): "`address` 매개변수의 고정 너비 키". 둔 자리의 까닭은 26.3절 |
 | 8 | 너비가 없는 `destructive` 동작을 레지스트리가 거부하지 않는다 | OD-33 (a): "그 동작은 거부된다(fail-closed)"는 가드의 문장이다(부록 1 1.7절 끝, S3-N2). 지시서 수용 3: "선언이 없으면 없음으로 읽힌다" |
+
+## 27. 타입 낱말 문법의 공개 (3단계, 꾸러미 S3-C4p)
+
+계약 25 넓힘(`hbs_plan.md` 18절)의 `settings`·`target` 검사가 드라이버의 매개변수 스키마(`hbs_bench::ParamSchema`: 타입 낱말, 범위, 기본값의 글)를 이 크레이트의 문법으로 읽는다. 그 문법은 복호기 안에만 있었다(2절). `hbs_bench`는 같은 층이라 이 크레이트에 닿지 못하고(S3-C 계획 V-e), 문법을 옮겨 쓰면 같은 규칙의 둘째 구현이다(AGENTS 10절). 그래서 복호기가 매개변수의 `type`, `default`, `range`를 읽는 함수를 공개한다(꾸러미 S3-C 판정 6절의 4, 8절의 1, 15절의 6). 진짜 본문이고 단계 표지가 없다.
+
+### 27.1 근거
+
+| 이 절의 내용 | 온 곳 |
+|---|---|
+| `settings`·`target` 검사의 타입 낱말, 범위, 값의 글은 `hbs_catalog`의 문법으로 읽는다. 문법을 `hbs_plan`에 다시 쓰지 않는다 | 꾸러미 S3-C 판정 6절의 4, 8절의 1. S3-C4p 지시서 "계약과 접점"의 "규칙 하나(T-7)" |
+| 공개한 문법은 본문이고 표지를 남기지 않는다 | 꾸러미 S3-C 판정 15절의 6 |
+| 규칙 하나, 부르는 곳 둘 | S3-C 계획 T-7 |
+| 문법의 표: 타입 낱말(4.3절, 16.4절), 선언된 타입으로 읽는 리터럴(16.6절의 리터럴 5), 범위(16.1절의 `Param::range`, 16.5절) | 이 문서 |
+
+### 27.2 표면
+
+`TreeKind`, `UnitTable`, `Value`, `ValueType`는 `hbs_schema`의 것이고 `CatalogKind`는 2절의 종류 열거다.
+
+```rust
+pub fn read_type_word(text: &str, units: &UnitTable) -> Result<ValueType, CatalogKind>;
+pub fn read_typed_value(value: &TreeKind, value_type: &ValueType, units: &UnitTable) -> Result<Value, CatalogKind>;
+pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -> Result<(Value, Value), CatalogKind>;
+```
+
+| 함수 | 읽는 것 | `Err`의 종류 |
+|---|---|---|
+| `read_type_word(text, units)` | 매개변수 자리의 타입 낱말: 4.3절의 열 낱말, 16.4절의 낱말, 열거 `(a\|b\|…)`, `units`가 아는 차원 이름(`UnitTable::dimension_named`, 팩 차원 포함) | 낱말이 아닌 글과 빈 열거는 `value-type`, 이름이 아닌 열거 낱말은 `name-invalid`, 두 번 쓴 열거 낱말은 `member-duplicate` |
+| `read_typed_value(value, value_type, units)` | 선언된 타입으로 읽는 값(16.6절의 리터럴 5): TOML 참거짓은 `bool`, TOML 정수는 `int`나 `address`, 문자열은 그 타입의 꼴(`"true"`, `0xFF`, 그 차원의 양 `12 V`, 글은 `"…"`, 바이트는 `hex"…"`, 경로와 이미지는 `'…'`, 열거의 낱말) | 양의 꼴은 `unit-missing`, `unit-unknown`, `value-type`(4.3절 "시간"의 표). 그 밖에 꼴이나 차원을 타입이 받지 않는 값은 `value-type` |
+| `read_typed_range(text, value_type, units)` | `"<아래> .. <위>"`: 순서가 있는 타입(양, `int`, `address`), 두 끝은 그 타입의 값(끝마다 글로 `read_typed_value`), 아래 끝이 위 끝보다 크지 않다. 두 끝은 범위 안이다 | 순서 없는 타입과 견줄 수 없는 두 끝은 `value-type`, 꼴이 다르면 `range-invalid`, 아래가 위보다 크면 `range-order`, 그 밖은 처음 실패한 끝의 종류 |
+
+- 셋 다 순수하고 어떤 입력에도 panic하지 않으며 같은 입력에 같은 답이다. 오류는 종류뿐이고 글이 없다: 사용자가 보는 글은 그 값을 보이는 쪽이 싣는다(2절의 규칙).
+- 복호기는 매개변수의 `type`, `default`, `range`를 이 함수들의 본문으로 읽는다(`src/forms.rs`). 복호기에는 이 문법 위에 타입 파일만의 규칙 하나가 더 있다: 양의 단위는 제품 단위이거나 그 파일이 선언한 단위여야 한다(`unit-foreign`, 16.7절). 그것은 타입 파일의 규칙이고 문법의 규칙이 아니라서 공개한 함수에는 없다. 공개한 함수는 `units`의 모든 단위를 받는다.
+- 읽기, 필드, 출력의 `type`(양과 열거를 받지 않는 자리, 16.4절)은 복호기만의 좁은 자리다. `read_type_word`는 매개변수 자리(모든 낱말)로 읽는다.
+- 1·2단계의 답은 그대로다: 복호기의 진단, 값, 글이 바뀌지 않는다(같은 본문을 옮겨 공개했을 뿐이다).
+
+### 27.3 호출자가 가정하면 안 되는 것
+
+- 글의 타입 값이 TOML 문자열 그대로다. 아니다: 이 문법의 글 값은 `.hbt`의 글 꼴(`"…"`)이고, 따옴표 없는 문자열 `COM`은 `text`의 값이 아니다(16.6절의 리터럴 3, 5). 벤치 파일이나 DUT 프로필에 쓴 설정 값도 같은 문법으로 읽힌다(`hbs_plan.md` 18.6절).
+- 범위를 읽은 것이 기본값이 그 범위 안이라는 뜻이다. 아니다: 복호기도 이 함수들도 기본값을 범위에 대 보지 않는다(16.1절).
+- `units`에 없는 단위를 다른 표에서 찾는다. 찾지 않는다: `unit-unknown`이다.
+
+### 27.4 시험
+
+- `tests/grammar`: 4.3절과 16.4절의 낱말마다 값 타입, 표가 아는 팩 차원과 모르는 표, 낱말이 아닌 글과 열거의 세 실패, 16.6절의 타입마다 받는 꼴과 받지 않는 꼴, 다른 팩이 선언한 단위도 표의 단위로 받음, 범위의 받는 꼴과 네 실패. 그리고 같은 `type`, `default`, `range`를 쓴 매개변수 하나의 타입 파일을 사례 서른둘로 복호해, 복호기가 공개 함수의 값을 내거나 공개 함수가 거부한 값마다 같은 종류의 지적 하나를 낸다는 것(복호기가 공개한 문법을 쓰지 않게 되거나 공개 함수가 다른 자리로 읽는 변이를 잡는다).

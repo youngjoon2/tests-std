@@ -10,6 +10,14 @@
 //!
 //! A plan is a name for what will run, not a permission: the engine's guard reads the
 //! declarations of the registry and the DUT profile for every call.
+//!
+//! The contract 25 widening of stage 3 (description document 18) adds what the screens and the
+//! bench path draw from a plan and its inputs, each one function that every place holding the
+//! rule calls: the form value of one command line ([`form`]), the projection of a test file
+//! for cards and timelines ([`project`]), the pack group files a plan input reaches
+//! ([`reached_pack_groups`]), and the check of a device's `settings` and a role's `target`
+//! against the driver's schema ([`check_device`], [`check_target`]). Their bodies are the
+//! wave package's: until then they answer the stage stub of their error enum.
 
 mod action;
 mod bind;
@@ -17,6 +25,7 @@ mod build;
 mod closure;
 mod complete;
 mod expand;
+mod form;
 mod head;
 mod identity;
 mod input;
@@ -27,9 +36,12 @@ mod node;
 mod observe;
 mod plan;
 mod preflight;
+mod projection;
+mod reach;
 mod render;
 mod roles;
 mod sequence;
+mod settings;
 mod value;
 
 #[cfg(feature = "fixtures")]
@@ -42,6 +54,9 @@ pub use closure::{
 };
 pub use complete::{
     COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion, CompletionInput, complete,
+};
+pub use form::{
+    FieldLimit, Form, FormAnswer, FormCommand, FormError, FormField, WrittenArgument, form,
 };
 pub use identity::{IdentityCheck, identity_check, needs_identity};
 pub use input::{DutInput, ImportTarget, Listed, PlanInput, SourceFile};
@@ -57,4 +72,14 @@ pub use preflight::{
     ImageFact, ImageState, Preflight, PreflightInput, PreflightKind, PreflightTarget, Refusal,
     Selection, identity_refusals, preflight,
 };
+pub use projection::{
+    Count, Lane, Length, LengthUnknown, MarkMode, Projected, ProjectedAction, ProjectedCall,
+    ProjectedKind, ProjectedMark, ProjectedStart, ProjectedWindow, Projection, ProjectionError,
+    TestProjection, project,
+};
+pub use reach::{OfferedGroup, ReachError, ReachedGroups, reached_pack_groups};
 pub use render::render;
+pub use settings::{
+    DeviceCheck, DriverSchema, KeyCheck, KeyState, SchemaPart, SettingsError, TableCheck,
+    TransportCheck, UnknownKey, ValueRefusal, check_device, check_target,
+};

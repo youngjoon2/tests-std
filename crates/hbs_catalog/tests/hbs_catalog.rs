@@ -14,7 +14,9 @@
 //! engine keywords as catalogue entries against their table and design 6.2. Contract 30: the demo pack's
 //! type file, its digest file, its group command, its unit table and the registry of the demo
 //! project. Stage 3's safety gate: the rule of safe verbs on its case table, the rule of the
-//! release verb, and the keys `released_by` and `span`.
+//! release verb, and the keys `released_by` and `span`. The contract 25 widening: the public
+//! grammar of type words, typed values and ranges, against its tables and against the decoder
+//! (`grammar`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -44,6 +46,8 @@ mod diagnostics;
 mod forms;
 #[cfg(feature = "fixtures")]
 mod gate_rules;
+#[cfg(feature = "fixtures")]
+mod grammar;
 #[cfg(feature = "fixtures")]
 mod keywords;
 #[cfg(feature = "fixtures")]

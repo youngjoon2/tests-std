@@ -16,7 +16,9 @@
 //! runnable plan carries to the engine and the spellings of the kinds of preflight
 //! (`selection`). And of S2-N9b: `preflight` with every kind of refusal (`preflight`). And of
 //! package S2-AN: the "프로필" column of the checks and the vendor action put off to stage 3
-//! (`profile_column`).
+//! (`profile_column`). And of the contract 25 widening of stage 3: the stage stubs of the form,
+//! the projection, the reached pack groups and the settings and target checks, and the hand
+//! values of the widening against their files, declarations and plans (`stage3`).
 //!
 //! The record fixtures of contract 19 are checked against the same scripts by the
 //! `hbs_record` tests, so a plan and a record that disagree on a step fail one of the two.
@@ -61,5 +63,7 @@ mod selection;
 mod skeleton;
 #[cfg(feature = "fixtures")]
 mod stage2_fixtures;
+#[cfg(feature = "fixtures")]
+mod stage3;
 #[cfg(feature = "fixtures")]
 mod support;

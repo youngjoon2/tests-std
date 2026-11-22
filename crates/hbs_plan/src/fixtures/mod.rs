@@ -15,6 +15,9 @@
 //!   findings, and the error corpus of design 6.9 with every finding it gives and its ten
 //!   messages; `plan_<id>_s2()` and `runnable_<id>_s2()`: the stage-2 twins of the stage-1
 //!   plans that those checks change (S2-C OD-20 (b)).
+//! - The hand values of the contract 25 widening (description document 18.8): the form values
+//!   `form_<case>()` of command lines, the projections [`projection_suite`] and
+//!   [`projection_s3_cycle`], and [`plan_many_cycles`], a loop of a million cycles.
 //!
 //! Nothing here calls [`build`](crate::build), [`build_run`](crate::build_run),
 //! [`into_runnable`](crate::Plan::into_runnable), [`render`](crate::render) or
@@ -29,6 +32,7 @@ mod parts;
 mod scenarios;
 mod shapes;
 mod stage2;
+mod stage3;
 
 pub use checks::{
     At, CheckCase, CheckProfile, CorpusFile, Expected, TEXT_DUT_CHECK_ORDER, TEXT_DUT_CHECK_ROLES,
@@ -54,4 +58,11 @@ pub use stage2::{
     plan_stream_faults, plan_suite, runnable_demo_fan, runnable_ex_boot_ecu_a,
     runnable_ex_boot_ecu_b, runnable_pair, runnable_s1_boot, runnable_s2_flash, runnable_s3_cycle,
     runnable_stream_faults, runnable_suite,
+};
+pub use stage3::{
+    TEXT_FORM_VENDOR, TEXT_MANY_CYCLES, digest_many_cycles, document_form_vendor,
+    document_many_cycles, form_boot_reset, form_cycle_call, form_cycle_start, form_flash_load,
+    form_suite_set, form_suite_set_without_profile, form_unbound_set, form_unknown_argument,
+    form_unresolved_verb, form_vendor_action, plan_many_cycles, projection_s3_cycle,
+    projection_suite, runnable_many_cycles,
 };

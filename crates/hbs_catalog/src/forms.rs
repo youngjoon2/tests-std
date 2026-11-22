@@ -1,12 +1,18 @@
 //! The words and the value forms of a type file (sections 4.3, 4.4, 16.4 and 16.6): type ids,
 //! effect classes, type words, durations, quantities, literals (with and without a declared
 //! type), twin expressions, and conditions.
+//!
+//! The grammar of a parameter's type word, of a value read with a declared type and of a range
+//! is public as well (section 27): [`read_type_word`], [`read_typed_value`] and
+//! [`read_typed_range`] are the functions the decoder reads `type`, `default` and `range` of a
+//! parameter with, without the rule of the type file's own units (`unit-foreign`, 16.7), which
+//! is a rule of a type file and not of the grammar.
 
 use std::cmp::Ordering;
 
 use hbs_schema::{
     Decimal, Dimension, EffectClass, Name, Nanos, Quantity, QuantityParseError, TreeKind,
-    TreeValue, TypeId, Unit, Value, ValueType,
+    TreeValue, TypeId, Unit, UnitTable, Value, ValueType,
 };
 use hbs_script::{Condition, ConditionTest, Operand, Reference, ValueExpr, parse_condition};
 use hbs_text::ByteRange;
@@ -99,52 +105,8 @@ impl Decoder<'_, '_> {
     /// A type word (sections 4.3 and 16.4) at `place`.
     pub(crate) fn type_word(&mut self, value: &TreeValue, place: TypePlace) -> Option<ValueType> {
         let text = self.findings.text(value)?;
-        let result = self.type_word_text(text, place);
+        let result = type_word_text(text, place, self.units);
         self.findings.kept(value.range, result)
-    }
-
-    fn type_word_text(&self, text: &str, place: TypePlace) -> Result<ValueType, Fail> {
-        let other_only = || {
-            Fail::new(
-                CatalogKind::ValueType,
-                format!(
-                    "이 자리의 `type`은 양과 열거가 아닌 타입이다(양은 `unit`, 열거는 `values`로 쓴다): `{text}`"
-                ),
-            )
-        };
-        let fixed = match text {
-            "int" => Some(ValueType::Int),
-            "bool" => Some(ValueType::Bool),
-            "text" => Some(ValueType::Text),
-            "bytes" => Some(ValueType::Bytes),
-            "address" => Some(ValueType::Address),
-            "path" => Some(ValueType::Path),
-            "image" => Some(ValueType::Image),
-            "unit" => Some(ValueType::Unit),
-            _ => None,
-        };
-        if let Some(value_type) = fixed {
-            return Ok(value_type);
-        }
-        if let Some(inner) = text
-            .strip_prefix('(')
-            .and_then(|rest| rest.strip_suffix(')'))
-        {
-            if place == TypePlace::Other {
-                return Err(other_only());
-            }
-            return enumeration(inner).map(ValueType::Enum);
-        }
-        if let Some(dimension) = self.units.dimension_named(text) {
-            if place == TypePlace::Other {
-                return Err(other_only());
-            }
-            return Ok(ValueType::Quantity(dimension));
-        }
-        Err(Fail::new(
-            CatalogKind::ValueType,
-            format!("타입 낱말이 아니다: `{text}`"),
-        ))
     }
 
     /// A duration above zero in whole nanoseconds (the time of section 4.3).
@@ -155,7 +117,7 @@ impl Decoder<'_, '_> {
     }
 
     fn duration_text(&self, text: &str) -> Result<Nanos, Fail> {
-        let quantity = self.quantity_text(text)?;
+        let quantity = quantity_text(text, self.units)?;
         if quantity.unit.dimension != Dimension::Duration {
             return Err(Fail::new(
                 CatalogKind::DimensionMismatch,
@@ -181,28 +143,9 @@ impl Decoder<'_, '_> {
         Ok(nanos)
     }
 
-    /// A quantity of the unit table, with the findings of its three failures. The unit is
-    /// not yet held against the file's own declarations ([`Decoder::foreign`]).
-    fn quantity_text(&self, text: &str) -> Result<Quantity, Fail> {
-        match Quantity::parse(text, self.units) {
-            Ok(quantity) => Ok(quantity),
-            Err(QuantityParseError::UnitMissing) => Err(Fail::new(
-                CatalogKind::UnitMissing,
-                format!("단위가 없는 양이다: `{text}`"),
-            )),
-            Err(QuantityParseError::UnitUnknown { symbol }) => Err(Fail::new(
-                CatalogKind::UnitUnknown,
-                format!("단위 표에 없는 철자다: `{symbol}`"),
-            )),
-            Err(QuantityParseError::Number(_) | QuantityParseError::Trailing { .. }) => Err(
-                Fail::new(CatalogKind::ValueType, format!("양이 아니다: `{text}`")),
-            ),
-        }
-    }
-
     /// A quantity, held against the file's own declarations.
     fn quantity_here(&self, text: &str) -> Result<Quantity, Fail> {
-        let quantity = self.quantity_text(text)?;
+        let quantity = quantity_text(text, self.units)?;
         self.foreign(&quantity.unit)?;
         Ok(quantity)
     }
@@ -269,79 +212,15 @@ impl Decoder<'_, '_> {
     }
 
     /// A literal read with a declared type (section 16.6, rule 5): `default` and the ends of
-    /// `range`.
+    /// `range`, with the unit of a quantity held against the file's own declarations.
     pub(crate) fn typed_literal(
         &self,
         value: &TreeValue,
         value_type: &ValueType,
     ) -> Result<Value, Fail> {
-        let mismatch = || {
-            Fail::new(
-                CatalogKind::ValueType,
-                format!("선언된 타입의 값이 아니다: {}", written(&value.kind)),
-            )
-        };
-        match &value.kind {
-            TreeKind::Bool(flag) if *value_type == ValueType::Bool => Ok(Value::Bool(*flag)),
-            TreeKind::Integer(number) => match value_type {
-                ValueType::Int => Ok(Value::Int(*number)),
-                ValueType::Address => address(*number).ok_or_else(mismatch),
-                _ => Err(mismatch()),
-            },
-            TreeKind::Text(text) => match self.typed_text(text, value_type) {
-                Some(result) => result,
-                None => Err(mismatch()),
-            },
-            _ => Err(mismatch()),
-        }
-    }
-
-    /// A string read with a declared type. `None` when its form does not fit the type; a
-    /// quantity's own failure is the inner error.
-    fn typed_text(&self, text: &str, value_type: &ValueType) -> Option<Result<Value, Fail>> {
-        let value = match value_type {
-            ValueType::Quantity(dimension) => {
-                let quantity = match self.quantity_text(text) {
-                    Ok(quantity) => quantity,
-                    Err(fail) => return Some(Err(fail)),
-                };
-                if quantity.unit.dimension != *dimension {
-                    return None;
-                }
-                if let Err(fail) = self.foreign(&quantity.unit) {
-                    return Some(Err(fail));
-                }
-                Value::Quantity(quantity)
-            }
-            ValueType::Bool => match text {
-                "true" => Value::Bool(true),
-                "false" => Value::Bool(false),
-                _ => return None,
-            },
-            ValueType::Int => Value::Int(integer(text)?),
-            ValueType::Address => address(integer(text)?)?,
-            ValueType::Text => match hbt_value(text)? {
-                ValueExpr::Text(text) => Value::Text(text),
-                _ => return None,
-            },
-            ValueType::Bytes => match hbt_value(text)? {
-                ValueExpr::Bytes(bytes) => Value::Bytes(bytes),
-                _ => return None,
-            },
-            ValueType::Path | ValueType::Image => match hbt_value(text)? {
-                ValueExpr::Raw(path) => Value::Path(path),
-                _ => return None,
-            },
-            ValueType::Enum(words) => {
-                let word = Name::new(text)?;
-                if !words.contains(&word) {
-                    return None;
-                }
-                Value::Word(word)
-            }
-            _ => return None,
-        };
-        Some(Ok(value))
+        typed_literal(&value.kind, value_type, self.units, &|unit| {
+            self.foreign(unit)
+        })
     }
 
     /// `range = "<low> .. <high>"`: both ends read with the parameter's type, which must have
@@ -352,65 +231,8 @@ impl Decoder<'_, '_> {
         value_type: &ValueType,
     ) -> Option<(Value, Value)> {
         let text = self.findings.text(value)?;
-        let result = self.range_text(value, text, value_type);
+        let result = range_text(text, value_type, self.units, &|unit| self.foreign(unit));
         self.findings.kept(value.range, result)
-    }
-
-    fn range_text(
-        &self,
-        value: &TreeValue,
-        text: &str,
-        value_type: &ValueType,
-    ) -> Result<(Value, Value), Fail> {
-        let ordered = matches!(
-            value_type,
-            ValueType::Quantity(_) | ValueType::Int | ValueType::Address
-        );
-        if !ordered {
-            return Err(Fail::new(
-                CatalogKind::ValueType,
-                "순서가 없는 타입의 인자에는 범위를 쓸 수 없다".to_owned(),
-            ));
-        }
-        let invalid = || {
-            Fail::new(
-                CatalogKind::RangeInvalid,
-                format!("범위 `\"<아래> .. <위>\"`가 아니다: `{text}`"),
-            )
-        };
-        let mut ends = text.split(" .. ");
-        let (Some(low), Some(high), None) = (ends.next(), ends.next(), ends.next()) else {
-            return Err(invalid());
-        };
-        let (low, high) = (low.trim_matches(' '), high.trim_matches(' '));
-        if low.is_empty() || high.is_empty() {
-            return Err(invalid());
-        }
-        let end = |end: &str| {
-            let item = TreeValue {
-                range: value.range,
-                kind: TreeKind::Text(end.to_owned()),
-            };
-            self.typed_literal(&item, value_type)
-        };
-        let (low, high) = match (end(low), end(high)) {
-            (Ok(low), Ok(high)) => (low, high),
-            (low, high) => {
-                return Err(Fail::first([low.err(), high.err()].into_iter().flatten())
-                    .unwrap_or_else(invalid));
-            }
-        };
-        match order(&low, &high) {
-            Some(Ordering::Greater) => Err(Fail::new(
-                CatalogKind::RangeOrder,
-                format!("범위의 아래 끝이 위 끝보다 크다: `{text}`"),
-            )),
-            Some(_) => Ok((low, high)),
-            None => Err(Fail::new(
-                CatalogKind::ValueType,
-                format!("범위의 두 끝을 견줄 수 없다: `{text}`"),
-            )),
-        }
     }
 
     /// A twin expression (section 16.6), the first form that fits: `<e> & <e>`, `<table>[<e>]`,
@@ -591,6 +413,258 @@ impl Decoder<'_, '_> {
             }
         }
         Ok(condition)
+    }
+}
+
+/// What a quantity's unit is held against besides the unit table: in a type file the rule of
+/// its own units ([`Decoder::foreign`]), in the public grammar nothing.
+type UnitRule<'r> = &'r dyn Fn(&Unit) -> Result<(), Fail>;
+
+/// The type word `text` of a parameter (sections 4.3 and 16.4), with the unit table of the
+/// registry: one of the ten words of 4.3, one of the words of 16.4, an enumeration
+/// `(a|b|…)` or the name of a dimension `units` knows (`UnitTable::dimension_named`). The
+/// decoder reads `type` of a parameter, a field and a twin table with it (section 27).
+///
+/// The word is read as at a parameter, which takes every type word; the narrower place of a
+/// reading's, a field's or an output's `type` is the decoder's own.
+///
+/// The kinds of `Err`: `value-type` for a text that is no type word and for an empty
+/// enumeration; `name-invalid` for a word of an enumeration that is no name;
+/// `member-duplicate` for a word of an enumeration written twice.
+pub fn read_type_word(text: &str, units: &UnitTable) -> Result<ValueType, CatalogKind> {
+    type_word_text(text, TypePlace::Any, units).map_err(|fail| fail.kind)
+}
+
+/// A value read with a declared type (section 16.6, rule 5), as the decoder reads `default`
+/// and the ends of `range` of a parameter (section 27): a TOML boolean is a `bool`, a TOML
+/// integer an `int` or an `address`, a string the value of the type's form (`"true"`, `0xFF`,
+/// `12 V` of the type's dimension, `"…"` for a text, `hex"…"` for bytes, `'…'` for a path or
+/// an image, a word of the enumeration). The unit of a quantity is a unit of `units`; the rule
+/// of a type file's own units (`unit-foreign`, 16.7) is not held here.
+///
+/// The kinds of `Err`: `unit-missing`, `unit-unknown` and `value-type` of the quantity's form
+/// (4.3, "시간"), and `value-type` for a value whose form or dimension the type does not take.
+pub fn read_typed_value(
+    value: &TreeKind,
+    value_type: &ValueType,
+    units: &UnitTable,
+) -> Result<Value, CatalogKind> {
+    typed_literal(value, value_type, units, &|_| Ok(())).map_err(|fail| fail.kind)
+}
+
+/// A range `"<low> .. <high>"` read with a declared type (16.5, 16.6), as the decoder reads
+/// `range` of a parameter (section 27): the type has an order (a quantity, an integer, an
+/// address), both ends are values of it ([`read_typed_value`] of the end as a string), and
+/// the low end is not above the high end. Both ends are in the range.
+///
+/// The kinds of `Err`: `value-type` for a type without an order and for two ends that do not
+/// compare, `range-invalid` for a text of another form, `range-order` for a low end above the
+/// high end, and the kind of the first failing end ([`read_typed_value`]).
+pub fn read_typed_range(
+    text: &str,
+    value_type: &ValueType,
+    units: &UnitTable,
+) -> Result<(Value, Value), CatalogKind> {
+    range_text(text, value_type, units, &|_| Ok(())).map_err(|fail| fail.kind)
+}
+
+/// A type word at `place` with `units`.
+fn type_word_text(text: &str, place: TypePlace, units: &UnitTable) -> Result<ValueType, Fail> {
+    let other_only = || {
+        Fail::new(
+            CatalogKind::ValueType,
+            format!(
+                "이 자리의 `type`은 양과 열거가 아닌 타입이다(양은 `unit`, 열거는 `values`로 쓴다): `{text}`"
+            ),
+        )
+    };
+    let fixed = match text {
+        "int" => Some(ValueType::Int),
+        "bool" => Some(ValueType::Bool),
+        "text" => Some(ValueType::Text),
+        "bytes" => Some(ValueType::Bytes),
+        "address" => Some(ValueType::Address),
+        "path" => Some(ValueType::Path),
+        "image" => Some(ValueType::Image),
+        "unit" => Some(ValueType::Unit),
+        _ => None,
+    };
+    if let Some(value_type) = fixed {
+        return Ok(value_type);
+    }
+    if let Some(inner) = text
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        if place == TypePlace::Other {
+            return Err(other_only());
+        }
+        return enumeration(inner).map(ValueType::Enum);
+    }
+    if let Some(dimension) = units.dimension_named(text) {
+        if place == TypePlace::Other {
+            return Err(other_only());
+        }
+        return Ok(ValueType::Quantity(dimension));
+    }
+    Err(Fail::new(
+        CatalogKind::ValueType,
+        format!("타입 낱말이 아니다: `{text}`"),
+    ))
+}
+
+/// A quantity of the unit table, with the findings of its three failures. The unit is not
+/// held against a file's own declarations here.
+fn quantity_text(text: &str, units: &UnitTable) -> Result<Quantity, Fail> {
+    match Quantity::parse(text, units) {
+        Ok(quantity) => Ok(quantity),
+        Err(QuantityParseError::UnitMissing) => Err(Fail::new(
+            CatalogKind::UnitMissing,
+            format!("단위가 없는 양이다: `{text}`"),
+        )),
+        Err(QuantityParseError::UnitUnknown { symbol }) => Err(Fail::new(
+            CatalogKind::UnitUnknown,
+            format!("단위 표에 없는 철자다: `{symbol}`"),
+        )),
+        Err(QuantityParseError::Number(_) | QuantityParseError::Trailing { .. }) => Err(Fail::new(
+            CatalogKind::ValueType,
+            format!("양이 아니다: `{text}`"),
+        )),
+    }
+}
+
+/// A literal read with a declared type (section 16.6, rule 5), its quantity's unit held
+/// against `rule`.
+fn typed_literal(
+    value: &TreeKind,
+    value_type: &ValueType,
+    units: &UnitTable,
+    rule: UnitRule<'_>,
+) -> Result<Value, Fail> {
+    let mismatch = || {
+        Fail::new(
+            CatalogKind::ValueType,
+            format!("선언된 타입의 값이 아니다: {}", written(value)),
+        )
+    };
+    match value {
+        TreeKind::Bool(flag) if *value_type == ValueType::Bool => Ok(Value::Bool(*flag)),
+        TreeKind::Integer(number) => match value_type {
+            ValueType::Int => Ok(Value::Int(*number)),
+            ValueType::Address => address(*number).ok_or_else(mismatch),
+            _ => Err(mismatch()),
+        },
+        TreeKind::Text(text) => match typed_text(text, value_type, units, rule) {
+            Some(result) => result,
+            None => Err(mismatch()),
+        },
+        _ => Err(mismatch()),
+    }
+}
+
+/// A string read with a declared type. `None` when its form does not fit the type; a
+/// quantity's own failure is the inner error.
+fn typed_text(
+    text: &str,
+    value_type: &ValueType,
+    units: &UnitTable,
+    rule: UnitRule<'_>,
+) -> Option<Result<Value, Fail>> {
+    let value = match value_type {
+        ValueType::Quantity(dimension) => {
+            let quantity = match quantity_text(text, units) {
+                Ok(quantity) => quantity,
+                Err(fail) => return Some(Err(fail)),
+            };
+            if quantity.unit.dimension != *dimension {
+                return None;
+            }
+            if let Err(fail) = rule(&quantity.unit) {
+                return Some(Err(fail));
+            }
+            Value::Quantity(quantity)
+        }
+        ValueType::Bool => match text {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ => return None,
+        },
+        ValueType::Int => Value::Int(integer(text)?),
+        ValueType::Address => address(integer(text)?)?,
+        ValueType::Text => match hbt_value(text)? {
+            ValueExpr::Text(text) => Value::Text(text),
+            _ => return None,
+        },
+        ValueType::Bytes => match hbt_value(text)? {
+            ValueExpr::Bytes(bytes) => Value::Bytes(bytes),
+            _ => return None,
+        },
+        ValueType::Path | ValueType::Image => match hbt_value(text)? {
+            ValueExpr::Raw(path) => Value::Path(path),
+            _ => return None,
+        },
+        ValueType::Enum(words) => {
+            let word = Name::new(text)?;
+            if !words.contains(&word) {
+                return None;
+            }
+            Value::Word(word)
+        }
+        _ => return None,
+    };
+    Some(Ok(value))
+}
+
+/// A range read with a declared type, the units of its ends held against `rule`.
+fn range_text(
+    text: &str,
+    value_type: &ValueType,
+    units: &UnitTable,
+    rule: UnitRule<'_>,
+) -> Result<(Value, Value), Fail> {
+    let ordered = matches!(
+        value_type,
+        ValueType::Quantity(_) | ValueType::Int | ValueType::Address
+    );
+    if !ordered {
+        return Err(Fail::new(
+            CatalogKind::ValueType,
+            "순서가 없는 타입의 인자에는 범위를 쓸 수 없다".to_owned(),
+        ));
+    }
+    let invalid = || {
+        Fail::new(
+            CatalogKind::RangeInvalid,
+            format!("범위 `\"<아래> .. <위>\"`가 아니다: `{text}`"),
+        )
+    };
+    let mut ends = text.split(" .. ");
+    let (Some(low), Some(high), None) = (ends.next(), ends.next(), ends.next()) else {
+        return Err(invalid());
+    };
+    let (low, high) = (low.trim_matches(' '), high.trim_matches(' '));
+    if low.is_empty() || high.is_empty() {
+        return Err(invalid());
+    }
+    let end = |end: &str| typed_literal(&TreeKind::Text(end.to_owned()), value_type, units, rule);
+    let (low, high) = match (end(low), end(high)) {
+        (Ok(low), Ok(high)) => (low, high),
+        (low, high) => {
+            return Err(
+                Fail::first([low.err(), high.err()].into_iter().flatten()).unwrap_or_else(invalid)
+            );
+        }
+    };
+    match order(&low, &high) {
+        Some(Ordering::Greater) => Err(Fail::new(
+            CatalogKind::RangeOrder,
+            format!("범위의 아래 끝이 위 끝보다 크다: `{text}`"),
+        )),
+        Some(_) => Ok((low, high)),
+        None => Err(Fail::new(
+            CatalogKind::ValueType,
+            format!("범위의 두 끝을 견줄 수 없다: `{text}`"),
+        )),
     }
 }
 
