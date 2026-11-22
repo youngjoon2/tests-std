@@ -63,7 +63,10 @@ fn classify(message: &Message) -> Intake {
 
 /// The receive classes of this host's connection.
 pub fn policy() -> DevicePolicy {
-    DevicePolicy { classify }
+    DevicePolicy {
+        classify,
+        reserve: 0,
+    }
 }
 
 /// A request taken from the connection, to answer now or after the one in progress.
@@ -86,17 +89,33 @@ enum Taken {
 /// How the answer to one request left the session.
 enum After {
     Serving,
-    /// `shutdown` was answered, or stdin ended while a message waited for credit.
-    Ended,
+    /// `shutdown` was answered.
+    Shutdown,
+    /// Stdin ended while a message waited for credit.
+    InputEnd,
 }
 
-/// Serves `session` until `shutdown` has been answered or stdin has ended. `Ok` is the clean
-/// end of the session (exit code 0); the output is closed in both cases.
+/// How serving ended cleanly (exit code 0); the output is closed in both cases.
+///
+/// Serving ends without `shutdown` on two ways, and the stored safe plans of the session are
+/// due on both, the same (`hbs_sim.md` 29.1): [`Ended::InputEnd`] and a [`TransportFailure`].
+/// Losing the engine shows as either, after the moment it died: the end of stdin when it died
+/// after reading an answer, a failed write when it died right after writing a request.
+pub enum Ended {
+    /// `shutdown` was answered: no safe plan is due (29.1).
+    Shutdown,
+    /// Stdin ended, also while a message waited for credit, after the answers before it
+    /// (section 23).
+    InputEnd,
+}
+
+/// Serves `session` until `shutdown` has been answered or stdin has ended (`Ok`, the clean
+/// end of the session), or until the transport breaks (`Err`, exit code 1).
 pub fn serve(
     server: &Server,
     mut events: Events,
     mut session: Session,
-) -> Result<(), TransportFailure> {
+) -> Result<Ended, TransportFailure> {
     let mut held = VecDeque::new();
     loop {
         let request = match held.pop_front() {
@@ -106,15 +125,19 @@ pub fn serve(
                 Taken::Handled => continue,
                 Taken::InputEnd => {
                     server.close_output();
-                    return Ok(());
+                    return Ok(Ended::InputEnd);
                 }
             },
         };
         match answer(server, &mut events, &mut session, &mut held, &request)? {
             After::Serving => {}
-            After::Ended => {
+            After::Shutdown => {
                 server.close_output();
-                return Ok(());
+                return Ok(Ended::Shutdown);
+            }
+            After::InputEnd => {
+                server.close_output();
+                return Ok(Ended::InputEnd);
             }
         }
     }
@@ -144,7 +167,7 @@ fn answer(
     }
     for message in &reply.messages {
         if !wait_for_credit(events, session, held, message)? {
-            return Ok(After::Ended);
+            return Ok(After::InputEnd);
         }
         let receipt = server
             .notify(Method::DeviceEvent.as_str(), Some(&message.params))
@@ -165,7 +188,7 @@ fn answer(
     block_on(receipt)
         .map_err(|error| TransportFailure(format!("the answer cannot be written: {error}")))?;
     Ok(if reply.ends_session {
-        After::Ended
+        After::Shutdown
     } else {
         After::Serving
     })

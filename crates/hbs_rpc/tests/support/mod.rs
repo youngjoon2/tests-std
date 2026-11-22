@@ -142,7 +142,15 @@ impl Fixture {
     }
     /// A peer on a `connect_device` connection with the tests' classes.
     pub async fn device(mode: &str, policy: Termination) -> Self {
-        Self::launch(mode, policy, Some(DevicePolicy { classify })).await
+        Self::launch(
+            mode,
+            policy,
+            Some(DevicePolicy {
+                classify,
+                reserve: 0,
+            }),
+        )
+        .await
     }
     async fn launch(mode: &str, policy: Termination, device: Option<DevicePolicy>) -> Self {
         let release = Signal::new();

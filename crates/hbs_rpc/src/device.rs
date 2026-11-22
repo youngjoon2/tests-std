@@ -1,16 +1,27 @@
 //! Device-side additions of contract 20: send lanes, receive classes and the
 //! launching entry for adapters and simulators. The rules are in
 //! `docs/interfaces/hbs_rpc.md`, section "장비용 추가 (계약 20)"; the `Flow`
-//! lane of contract 29a is in its section "묶음 B의 추가 (계약 29a)".
-use crate::{Connection, Error, Events, Exit, LaunchSpec, Message, rpc, task};
+//! lane of contract 29a is in its section "묶음 B의 추가 (계약 29a)"; the
+//! `Kick` lane (unit 33a) and the receive `reserve` of contract 31 are in its
+//! section "SafeOnEof와 장비 연결의 넓힘 (계약 31과 단위 33a)".
+use crate::{
+    Connection, EVENT_CAPACITY, Error, ErrorKind, Events, Exit, LaunchSpec, Message, rpc, task,
+};
 
 /// Send lane of an outgoing frame. The order of the variants is the send
-/// order: the writer takes `Urgent`, then `Flow`, then `Normal`; a frame
-/// being written is never cut. Contract-10 sends are `Normal`.
+/// order: the writer takes `Urgent`, then `Kick`, then `Flow`, then
+/// `Normal`; a frame being written is never cut. Contract-10 sends are
+/// `Normal`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lane {
     Urgent,
+    /// Unit 33a of contract 33: instrument watchdog kicks with their own
+    /// `KICK_SEND_SLOTS` outside the send queue, written after the urgent
+    /// frames and before every flow and normal frame. A request on this lane
+    /// counts against `MAX_PENDING_REQUESTS`. Stage stub: every send on it is
+    /// refused with `NotInThisStage` before anything is queued (S3-N1).
+    Kick,
     /// Contract 29a: flow-control frames (stream credit) with their own
     /// `FLOW_SEND_SLOTS` outside the send queue, so that they do not wait
     /// behind queued normal frames. A request on this lane counts against
@@ -35,6 +46,35 @@ pub enum Intake {
 #[derive(Clone, Copy)]
 pub struct DevicePolicy {
     pub classify: fn(&Message) -> Intake,
+    /// Contract 31 (B8): the last receive slots that lossy items and stderr
+    /// chunks never take, kept for the normal and urgent events. Zero is the
+    /// rule of contract 20. It must be below `EVENT_CAPACITY`. Stage stub: a
+    /// value above zero is refused with `NotInThisStage` (S3-N1).
+    pub reserve: usize,
+}
+impl DevicePolicy {
+    /// Refuse this policy before anything is launched or served (`operation`
+    /// names the entry): a `reserve` not below `EVENT_CAPACITY` for good
+    /// (`InvalidReserve`), and in this stage any other `reserve` above zero.
+    pub(crate) fn admit(&self, operation: &str) -> Result<(), Error> {
+        if self.reserve >= EVENT_CAPACITY {
+            return Err(Error::new(
+                ErrorKind::InvalidReserve,
+                operation,
+                format!(
+                    "reserve {} is not below the {EVENT_CAPACITY} receive slots",
+                    self.reserve
+                ),
+            ));
+        }
+        if self.reserve > 0 {
+            return Err(Error::not_in_this_stage(
+                operation,
+                "a device connection with a reserve above zero",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Items a device connection dropped instead of delivering. With
@@ -79,10 +119,12 @@ pub enum Reaped {
 }
 
 /// Launch a device adapter or simulator: the rules of `connect` plus the
-/// lanes and the receive classes of `policy`.
+/// lanes and the receive classes of `policy`. The policy is refused before
+/// the launch (`DevicePolicy::admit`).
 pub async fn connect_device(
     spec: LaunchSpec,
     policy: DevicePolicy,
 ) -> Result<(Connection, Events), Error> {
+    policy.admit("connect_device")?;
     task::background("rpc-connect", move || rpc::start(spec, Some(policy))).await
 }

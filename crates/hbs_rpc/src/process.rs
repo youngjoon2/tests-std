@@ -12,6 +12,12 @@ pub enum Termination {
     Cooperative,
     /// Windows job membership begins before the first child instruction runs.
     OwnedTree,
+    /// Contract 31: a job of the connection's own that does not kill on
+    /// close. Dropping the connection or the end of this process only gives
+    /// the child EOF on its stdin; `terminate` ends the job's members. Stage
+    /// stub: every launch with it is refused with `NotInThisStage` before the
+    /// launch is checked, so nothing is launched (S3-N1 fills it).
+    SafeOnEof,
 }
 #[derive(Clone, Debug)]
 pub enum Environment {
@@ -157,9 +163,18 @@ impl LaunchSpec {
         Ok(command)
     }
     pub(crate) fn spawn(&self) -> Result<Spawned, Error> {
+        let owned_tree = match self.termination {
+            Termination::Cooperative => false,
+            Termination::OwnedTree => true,
+            // Contract 31 stage stub (S3-N1): refused before any check or
+            // launch step, so nothing is launched and nothing is ended.
+            Termination::SafeOnEof => {
+                return Err(Error::not_in_this_stage("spawn", "a SafeOnEof launch"));
+            }
+        };
         let mut command = self.command()?;
-        let (mut child, owner) = platform::spawn(&mut command, self.termination)
-            .map_err(|e| e.path(&self.executable))?;
+        let (mut child, owner) =
+            platform::spawn(&mut command, owned_tree).map_err(|e| e.path(&self.executable))?;
         let stdin = child
             .stdin
             .take()

@@ -231,9 +231,10 @@ impl Core {
                 URGENT_PENDING_REQUESTS,
                 "an urgent request is outstanding or its response unconsumed",
             ),
-            // Contract 29a: a request on the flow lane counts against the
-            // normal pending limit; only its send slot differs.
-            Lane::Flow | Lane::Normal => (
+            // Contract 29a and unit 33a: a request on the flow lane or the
+            // kick lane counts against the normal pending limit; only its
+            // send slot differs.
+            Lane::Kick | Lane::Flow | Lane::Normal => (
                 requests.slots.clone(),
                 MAX_PENDING_REQUESTS,
                 "outstanding or unconsumed response limit reached",
@@ -483,6 +484,9 @@ impl Writer {
                 URGENT_SEND_SLOTS,
                 "urgent send slot is full",
             ),
+            // Unit 33a stage stub (S3-N1): the kick lane's send slots.
+            // Refused before anything is queued.
+            Lane::Kick => return Err(Error::not_in_this_stage("queue write", "the kick lane")),
             Lane::Flow => (
                 &mut state.flow,
                 crate::FLOW_SEND_SLOTS,
@@ -568,6 +572,14 @@ impl Connection {
     pub fn pid(&self) -> u32 {
         self.pid
     }
+    /// Contract 31: the stamp of the child this connection launched, read
+    /// when it was launched (the same value after the child ended).
+    pub fn stamp(&self) -> Result<crate::ProcessStamp, Error> {
+        Err(Error::not_in_this_stage(
+            "stamp",
+            "the stamp of a launched child",
+        ))
+    }
     pub fn end_reason(&self) -> Option<EndReason> {
         self.core.end_reason()
     }
@@ -590,7 +602,9 @@ impl Connection {
     /// Queue a request in `lane`. `Lane::Normal` is `request`; `Lane::Urgent`
     /// has its own pending slot and reserved send slot and is written first;
     /// `Lane::Flow` (contract 29a) counts against the normal pending limit
-    /// and uses the flow lane's send slots.
+    /// and uses the flow lane's send slots; `Lane::Kick` (unit 33a) is a
+    /// stage stub, refused with `NotInThisStage` where its send slots would
+    /// be taken, after the other refusals and before anything is queued.
     pub fn request_in(
         &mut self,
         lane: Lane,
@@ -625,7 +639,8 @@ impl Connection {
     /// `notify`; `Lane::Flow` has its own `FLOW_SEND_SLOTS` and is written
     /// after any urgent frame and before every queued normal frame;
     /// `Lane::Urgent` uses the urgent send slot. A full lane refuses with
-    /// `QueueFull` before anything is queued.
+    /// `QueueFull` before anything is queued. `Lane::Kick` (unit 33a) is a
+    /// stage stub, refused with `NotInThisStage` in the same place.
     pub fn notify_in(
         &self,
         lane: Lane,

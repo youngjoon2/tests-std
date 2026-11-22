@@ -22,12 +22,19 @@
 //! A twin does only what its type file and the DUT simulation model say. Nothing here reads a
 //! wall clock, draws a random number or reads a meaning from a name or from an enumeration
 //! word. A simulated pass proves the test, the plan and the engine, not a driver.
+//!
+//! Stage 3 widens contracts 24 and 44 with the faults of the safety gate (description document
+//! section 28): a [`FaultPlan`] names, per call of a member of a role, a [`FaultKind`].
+//! [`World::with_faults`] builds a world that carries a plan out; it is not in this stage
+//! ([`SimError::NotInThisStage`], package S3-F1). A world [`World::new`] builds has no fault
+//! plan, and nothing it does changes with this widening.
 
 mod arguments;
 mod condition;
 mod error;
 mod event;
 mod expr;
+mod fault;
 mod reply;
 mod run;
 mod setup;
@@ -35,5 +42,6 @@ mod world;
 
 pub use error::SimError;
 pub use event::{TwinEvent, TwinOpened};
+pub use fault::{Fault, FaultAt, FaultKind, FaultPlan};
 pub use reply::{TwinReply, TwinValue};
-pub use world::{SimRole, World};
+pub use world::{MAX_ACTIVATIONS, SimRole, World};

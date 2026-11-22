@@ -10,6 +10,7 @@ use hbs_schema::{Name, Nanos, UnitTable, Value};
 use crate::arguments::{rating_refusal, refusal};
 use crate::error::SimError;
 use crate::event::{MAX_PENDING_EVENTS, TwinEvent, TwinOpened};
+use crate::fault::{FaultKind, FaultPlan};
 use crate::reply::TwinReply;
 use crate::run::Live;
 use crate::setup::{Setup, build};
@@ -37,7 +38,10 @@ use crate::setup::{Setup, build};
 /// settles of a model of a few rules take a fraction of a second, far below the 10 s `hbs.exe`
 /// waits for one reply (`sim_reply`), so the host answers with this error and is not taken for
 /// lost.
-const MAX_ACTIVATIONS: u32 = 10_000;
+///
+/// Public so that the simulator host ties its own step bound to it at compile time
+/// (`hbs_sim.md` 30.5, H44). The value is not part of the contract (section 10).
+pub const MAX_ACTIVATIONS: u32 = 10_000;
 
 /// One role of a world and the type its twin is built from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +96,36 @@ impl World {
             live,
             events,
         })
+    }
+
+    /// This world with the fault plan `plan` (description document 28.7): every fault's role
+    /// is in the world and its member is a verb or a reading of that role's type, an
+    /// `OutOfLimit` is at a reading that is not an event reading and names a field of it whose
+    /// type reads its value, and no two faults are at one call. The first fault that fails, in
+    /// plan order, is the answer (`UnknownRole`, `UnknownName`, `Mismatch`, `DuplicateFault`).
+    /// From then on [`World::invoke`] counts the calls of each member and carries out the
+    /// twin's share of the fault at a call, and [`World::fault_ahead`] tells a host the fault
+    /// at the next call.
+    ///
+    /// Not in this stage: the answer is `Err(SimError::NotInThisStage)` for every plan, the
+    /// empty one included. Package S3-F1 writes it (description document 28.1).
+    pub fn with_faults(self, plan: FaultPlan) -> Result<World, SimError> {
+        let _ = plan;
+        Err(SimError::NotInThisStage)
+    }
+
+    /// The fault at the next call of `member` of `role` (description document 28.7): the
+    /// fault of the world's fault plan whose occurrence is one more than the calls of that
+    /// member [`World::invoke`] got so far. A host asks before it calls the world and carries
+    /// out the host's share (`NoReply`, `LateReply`, `Exit`); the world carries out the
+    /// twin's share itself. It changes nothing.
+    ///
+    /// A world [`World::new`] builds has no fault plan, so the answer is `None` for every role
+    /// and member. Since [`World::with_faults`] is not in this stage, that is every world of
+    /// this stage; package S3-F1 writes the answer of a world with a plan.
+    pub fn fault_ahead(&self, role: &Name, member: &Name) -> Option<&FaultKind> {
+        let _ = (role, member);
+        None
     }
 
     /// The current virtual time.

@@ -374,6 +374,7 @@ impl Simulator {
         // The simulator sends no request and no notification in bundle A.
         let policy = DevicePolicy {
             classify: |_| Intake::Normal,
+            reserve: 0,
         };
         let (connection, events) = block_on(connect_device(spec, policy)).unwrap();
         let events = thread::spawn(move || block_on(events.collect::<Vec<Event>>()));

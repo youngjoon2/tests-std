@@ -1,5 +1,5 @@
 //! Windows lifecycle only. No process-name search or window inspection.
-use crate::{Error, ErrorKind, Termination, rpc::Sink};
+use crate::{Error, ErrorKind, rpc::Sink};
 use std::{
     ffi::c_void,
     io::{self, Write},
@@ -380,8 +380,10 @@ fn resume_initial_thread(pid: u32) -> Result<(), Error> {
     }
 }
 
-pub(crate) fn spawn(command: &mut Command, policy: Termination) -> Result<(Child, Owner), Error> {
-    if policy == Termination::Cooperative {
+/// Launch `command`; `owned_tree` is the policy `OwnedTree`, otherwise
+/// `Cooperative` (`LaunchSpec::spawn` refuses `SafeOnEof` before this).
+pub(crate) fn spawn(command: &mut Command, owned_tree: bool) -> Result<(Child, Owner), Error> {
+    if !owned_tree {
         let child = command
             .creation_flags(CREATE_NO_WINDOW.0)
             .spawn()
