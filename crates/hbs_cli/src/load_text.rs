@@ -297,10 +297,12 @@ pub(crate) fn registry_problem<'a>(
     folder_of: &dyn Fn(PackPlace, &str) -> PathBuf,
 ) -> ProblemLines<'a> {
     let line = match problem {
-        RegistryProblem::PlaceNotRead { place } => format!(
-            "hbs: 팩 자리 {}: 쓸 수 없음(이 단계에서 읽지 않음)",
-            place.as_str()
-        ),
+        // A library caller that gives no user place (`Install::beside`); `hbs.exe` always gives
+        // it or stops (`hbs_cli.md` 8.5). Contract change S3-CS: stage 2's reason "이 단계에서"
+        // is no longer true.
+        RegistryProblem::PlaceNotRead { place } => {
+            format!("hbs: 팩 자리 {}: 쓸 수 없음(읽지 않음)", place.as_str())
+        }
         RegistryProblem::Place(problem) => place_problem(problem),
         RegistryProblem::Pack {
             place,
@@ -323,6 +325,11 @@ pub(crate) fn registry_problem<'a>(
         RegistryProblem::PackPinUnsatisfied { id, wanted } => {
             format!("hbs: 팩 {}: 고정 {wanted}에 맞는 팩이 없다", id.as_str())
         }
+        RegistryProblem::PackPinAmbiguous { id, versions } => format!(
+            "hbs: 팩 {}: 고정에 맞는 사용자 자리의 판이 둘 이상이다({}). 어느 쪽도 쓰지 않는다",
+            id.as_str(),
+            versions.join(", ")
+        ),
         RegistryProblem::TypePinUnsatisfied { name, major } => format!(
             "hbs: 타입 {}: 고정한 major {major}를 낸 팩이 없다",
             name.as_str()
@@ -421,6 +428,14 @@ fn place_problem(problem: &PlaceProblem) -> String {
             limit,
         } => format!(
             "hbs: 팩 자리 {}: {folder}: pack.toml이 {limit}바이트보다 크다",
+            place.as_str()
+        ),
+        PlaceProblem::Linked { place, folder } => format!(
+            "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(링크한 폴더는 따라가지 않음)",
+            place.as_str()
+        ),
+        PlaceProblem::NotPinned { place, folder } => format!(
+            "hbs: 팩 자리 {}: {folder}: 쓸 수 없음(프로젝트가 고정하지 않은 팩)",
             place.as_str()
         ),
     }
@@ -993,7 +1008,7 @@ mod tests {
             line_of(RegistryProblem::PlaceNotRead {
                 place: PackPlace::User
             }),
-            "hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)"
+            "hbs: 팩 자리 user: 쓸 수 없음(읽지 않음)"
         );
         assert_eq!(
             line_of(RegistryProblem::Place(PlaceProblem::Unreadable {
@@ -1024,6 +1039,29 @@ mod tests {
                 limit: 1_048_576,
             })),
             "hbs: 팩 자리 project: acme.x: pack.toml이 1048576바이트보다 크다"
+        );
+        // Contract change S3-CS: a link in a place, a user pack the project does not pin, a
+        // pin two user versions fit.
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::Linked {
+                place: PackPlace::User,
+                folder: "demo".to_owned(),
+            })),
+            "hbs: 팩 자리 user: demo: 쓸 수 없음(링크한 폴더는 따라가지 않음)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::Place(PlaceProblem::NotPinned {
+                place: PackPlace::User,
+                folder: "demo\0.2.0".to_owned(),
+            })),
+            "hbs: 팩 자리 user: demo\0.2.0: 쓸 수 없음(프로젝트가 고정하지 않은 팩)"
+        );
+        assert_eq!(
+            line_of(RegistryProblem::PackPinAmbiguous {
+                id: type_name("demo"),
+                versions: vec!["0.1.0".to_owned(), "0.2.0".to_owned()],
+            }),
+            "hbs: 팩 demo: 고정에 맞는 사용자 자리의 판이 둘 이상이다(0.1.0, 0.2.0). 어느 쪽도 쓰지 않는다"
         );
     }
 

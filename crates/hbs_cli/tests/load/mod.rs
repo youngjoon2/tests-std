@@ -31,12 +31,14 @@ use hbs_text::{ByteRange, TextError};
 
 use crate::support::{in_repository, lines_of, product_packs, project, request, run_folder};
 
-/// The line of the user place, which no stage-2 run reads (`hbs_cli.md` 20.9, OD-62 (a)): the
-/// one registry problem of a case's install.
-pub const USER_NOT_READ: &str = "hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)";
+/// The start of every registry problem line about a pack place (`hbs_cli.md` 20.9). A case's
+/// install has none: its user place is a scratch folder that holds nothing (contract change
+/// S3-CS; the stage-2 line of the unread user place is gone).
+pub const PLACE_LINE: &str = "hbs: 팩 자리";
 
-/// A folder for one case: the product pack place beside a `hbs.exe` that need not exist, and a
-/// copy of the scenario project.
+/// A folder for one case: the product pack place beside a `hbs.exe` that need not exist, the
+/// user pack place given as a scratch folder that is not there, and a copy of the scenario
+/// project.
 pub struct Case {
     pub root: PathBuf,
     pub install: Install,
@@ -50,7 +52,8 @@ impl Case {
         let installed = root.join("설치 폴더");
         product_packs(&installed);
         Case {
-            install: Install::beside(&installed.join("hbs.exe")),
+            install: Install::beside(&installed.join("hbs.exe"))
+                .with_user_packs(root.join("사용자 자리").join("packs")),
             project: project(&root.join("프로젝트 폴더")),
             out: root.join("기록 폴더"),
             root,
@@ -263,9 +266,9 @@ fn a_test_file_that_is_not_utf8_names_the_place_and_the_bytes() {
     case.remove();
 }
 
-// The registry is loaded (A3) before the profile (A4): the user place's line comes before the
-// message (20.17 item 9). Not on the handover list of 20.14; the request to the lead is in the
-// report of S2-N16b (row r1).
+// The registry is loaded (A3) before the profile (A4): a line of the registry would come before
+// the message (20.17 item 9); the case's registry has none. Not on the handover list of 20.14;
+// the request to the lead is in the report of S2-N16b (row r1).
 #[test]
 fn the_file_name_of_a_dut_profile_gives_its_name() {
     let case = Case::new("cli-load-name");
@@ -275,10 +278,9 @@ fn the_file_name_of_a_dut_profile_gives_its_name() {
     case.stops(
         &request(&case.test("pass.hbt"), &dut, &case.out),
         &CliError::Input(InputError::PathForm { text: text.clone() }),
-        &[
-            USER_NOT_READ.to_owned(),
-            format!("hbs: {text}: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다"),
-        ],
+        &[format!(
+            "hbs: {text}: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다"
+        )],
     );
     case.remove();
 }
@@ -307,14 +309,12 @@ fn a_model_path_that_leaves_the_rule_names_its_place_in_the_profile() {
         &CliError::Input(InputError::PathForm {
             text: value.to_owned(),
         }),
-        // After the registry's line (A3 before A5, 20.17 item 9; not on the handover list).
-        &[
-            USER_NOT_READ.to_owned(),
-            format!(
-                "hbs: {}:3:7: 모델 경로 {value}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
-                dut.display()
-            ),
-        ],
+        // After the registry's lines, none here (A3 before A5, 20.17 item 9; not on the
+        // handover list).
+        &[format!(
+            "hbs: {}:3:7: 모델 경로 {value}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
+            dut.display()
+        )],
     );
     case.remove();
 }
@@ -343,7 +343,6 @@ fn a_toml_file_that_is_not_utf8_names_the_place_and_up_to_four_bytes() {
             })),
         }),
         &[
-            USER_NOT_READ.to_owned(),
             format!("hbs: {}:1:9: UTF-8이 아니다", dut.display()),
             "  1 | name = \"\\xFF\"".to_owned(),
         ],
@@ -376,7 +375,7 @@ fn a_file_that_is_not_toml_names_the_place_and_shows_the_line() {
     assert_eq!(
         err,
         format!(
-            "{USER_NOT_READ}\nhbs: {}:3:1: TOML이 아니다: {detail}\n  3 | a = 3\n",
+            "hbs: {}:3:1: TOML이 아니다: {detail}\n  3 | a = 3\n",
             dut.display()
         )
     );
@@ -395,10 +394,8 @@ fn a_profile_that_does_not_decode_follows_its_diagnostics() {
     assert!(out.is_empty());
     let lines = lines_of(err.as_bytes());
     let (message, above) = lines.split_last().unwrap();
-    // The registry's line after the diagnostics of the files read, before the message (A3
-    // before A4, 20.17 item 9; not on the handover list).
-    let (registry, above) = above.split_last().unwrap();
-    assert_eq!(registry, USER_NOT_READ);
+    // The registry's lines would come after the diagnostics of the files read, before the
+    // message (A3 before A4, 20.17 item 9; not on the handover list); the case has none.
     let start = format!("{}:", dut.display());
     assert!(!above.is_empty(), "the profile's diagnostics come first");
     assert!(
@@ -454,7 +451,10 @@ fn a_type_file_of_the_product_place_that_does_not_decode_is_a_registry_problem()
         .filter(|line| line.starts_with(&start) && line.contains(" error["))
         .count();
     assert!(errors > 0, "{lines:?}");
-    assert!(lines.contains(&USER_NOT_READ.to_owned()), "{lines:?}");
+    assert!(
+        lines.iter().all(|line| !line.starts_with(PLACE_LINE)),
+        "{lines:?}"
+    );
     let refused = lines.last().unwrap();
     assert!(
         refused.starts_with("hbs: 사전 점검이 계획을 거부했다(진단 "),
@@ -492,11 +492,8 @@ fn a_role_no_line_names_whose_type_no_pack_gives_stops_the_load() {
             role: hbs_schema::Name::new("spare").unwrap(),
             type_name: hbs_schema::TypeName::new("nosuch").unwrap(),
         },
-        &[
-            USER_NOT_READ.to_owned(),
-            "hbs: 프로필의 역할 spare의 타입 nosuch: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다"
-                .to_owned(),
-        ],
+        &["hbs: 프로필의 역할 spare의 타입 nosuch: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다"
+            .to_owned()],
     );
     case.remove();
 }

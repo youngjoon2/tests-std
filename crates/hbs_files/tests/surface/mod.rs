@@ -235,6 +235,10 @@ fn the_content_errors_carry_their_place_and_excerpt() {
             path: PathBuf::from("demo").join("pack.toml"),
             limit: hbs_files::MANIFEST_BYTES_MAX,
         },
+        DiscoveryProblem::Linked {
+            place: PackPlace::User,
+            path: PathBuf::from("demo"),
+        },
     ];
     for (index, problem) in problems.iter().enumerate() {
         for other in &problems[index + 1..] {
@@ -248,7 +252,8 @@ fn the_content_errors_carry_their_place_and_excerpt() {
             DiscoveryProblem::Unreadable { place, .. }
             | DiscoveryProblem::ManifestMissing { place, .. }
             | DiscoveryProblem::TooMany { place, .. }
-            | DiscoveryProblem::TooLarge { place, .. } => *place,
+            | DiscoveryProblem::TooLarge { place, .. }
+            | DiscoveryProblem::Linked { place, .. } => *place,
         })
         .collect();
     assert_eq!(
@@ -257,7 +262,8 @@ fn the_content_errors_carry_their_place_and_excerpt() {
             PackPlace::Product,
             PackPlace::Product,
             PackPlace::Project,
-            PackPlace::Project
+            PackPlace::Project,
+            PackPlace::User
         ]
     );
 
@@ -297,11 +303,17 @@ fn the_fields_of_contract_23_are_public() {
         (line, column, text.as_str(), cut_head, cut_tail),
         (1, 2, "x", false, true)
     );
-    let hbs_files::PackPlaces { product, project } = hbs_files::PackPlaces {
+    let hbs_files::PackPlaces {
+        product,
+        user,
+        project,
+    } = hbs_files::PackPlaces {
         product: None,
+        user: Some(PathBuf::from("u")),
         project: Some(PathBuf::from("p")),
     };
     assert_eq!(product, None);
+    assert_eq!(user, Some(PathBuf::from("u")));
     assert_eq!(project, Some(PathBuf::from("p")));
     let file = InputFile {
         path: PathBuf::from("pack.toml"),

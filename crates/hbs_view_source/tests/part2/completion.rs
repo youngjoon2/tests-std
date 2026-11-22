@@ -248,8 +248,11 @@ fn an_empty_list_shows_no_menu_and_no_notice(cx: &mut TestAppContext) {
     harness.finish();
 }
 
-/// Catches an item of a pack shown as allowed: the types after `uses` carry the std pack's
-/// state, and the members of a role, whose pack contract 25 does not name, `팩: 알 수 없음`.
+/// Catches an item of a pack shown with a word it does not need, or an item whose pack is not
+/// named shown as allowed: the types after `uses` are the verified std pack's (`Product` since
+/// the contract change S3-CS), which needs no admission, so they carry no note (`ux.md` 3: no
+/// word on a completion item); the members of a role, whose pack contract 25 does not name,
+/// `팩: 알 수 없음`.
 #[gpui::test]
 fn the_items_carry_their_pack_notes(cx: &mut TestAppContext) {
     let mut harness = ScenarioHarness::new(cx, "vs-p2-complete-notes");
@@ -264,12 +267,7 @@ fn the_items_carry_their_pack_notes(cx: &mut TestAppContext) {
     assert_eq!(types.purpose, MenuPurpose::Completion);
     assert!(!types.items.is_empty());
     for item in types.items.iter() {
-        assert_eq!(
-            item.note.as_deref(),
-            Some("std: 제품 자리(미검증)"),
-            "{}",
-            item.label
-        );
+        assert_eq!(item.note.as_deref(), None, "{}", item.label);
     }
     let bytes = b"uses supply main\ntest Members\n  main.";
     open_file(&mut harness, "tests/members.hbt", bytes, NavTarget::Start);

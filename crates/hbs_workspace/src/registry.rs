@@ -30,9 +30,10 @@ use hbs_text::TextDocument;
 use crate::disk::io_failure;
 use crate::{DocumentEvent, Documents, IoFailure, Project, ProjectEvent, ProjectState};
 
-/// The pack places the app knows without a folder. Stage 2 reads the product place only: the
-/// user place is not read (S2-C plan OD-62 (a)) and the registry says so with its problem
-/// `PlaceNotRead { User }`. The project place comes from the open folder.
+/// The pack places the app knows without a folder. The app reads the product place only: the
+/// user place is not read until S3-GW2 (S2-C plan OD-62 (a), S3-C decisions 6.3; the command
+/// line reads it since S3-CS) and the registry says so with its problem `PlaceNotRead { User }`.
+/// The project place comes from the open folder.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackPlaceInputs {
@@ -439,8 +440,11 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
         }
         _ => None,
     };
+    // No user place: the app does not read it before S3-GW2 (S3-C decisions 6.3), and the
+    // loader says so (`PlaceNotRead { User }`, `hbs_files.md` 29.1).
     let places = PackPlaces {
         product: Some(product.to_path_buf()),
+        user: None,
         project: project_place.clone(),
     };
     let parts = load_registry(&places, project.as_ref(), &[]);

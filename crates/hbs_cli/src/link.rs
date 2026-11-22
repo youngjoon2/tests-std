@@ -1075,7 +1075,7 @@ value = \"output\"
         let registry = Registry::new(vec![supply.clone()], UnitTable::product()).unwrap();
         let units = registry.units();
         // The type-set digest of `board_a` (`fixtures/s2/digests/runs.txt`, `types board_a`).
-        let manifest = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
+        let manifest = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
         let raw: Vec<&str> = RAW_RESULTS.lines().skip(1).collect();
         let readback = |field: &str, value: &str| Observed {
             name: name(field),
@@ -1289,7 +1289,7 @@ value = \"output\"
         // The session's reply against another registry: another digest, by its text; and the
         // same reply with an empty digest, which no record can hold as a text.
         let (_, session) = first_reply(SESSION, Method::Initialize);
-        let cited = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
+        let cited = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
         assert_eq!(
             initialized(&session, &manifest),
             Err(Why::Manifest(cited.to_owned()))

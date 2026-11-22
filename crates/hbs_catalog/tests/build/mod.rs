@@ -85,13 +85,14 @@ fn parts(packs: Vec<PackPart>) -> RegistryParts {
 }
 
 /// The std pack in the product place as the loader reads `packs/std/`: the six
-/// type files in the order of its manifest.
+/// type files in the order of its manifest, `Product` (the bytes of the product pack table of
+/// `hbs_files`, contract change S3-CS).
 fn std_part() -> PackPart {
     PackPart {
         place: PackPlace::Product,
         folder: "std".to_owned(),
-        manifest: Some(manifest("std", "0.2.0", "LicenseRef-hbstudio")),
-        state: PackState::ProductUnverified,
+        manifest: Some(manifest("std", "0.3.0", "LicenseRef-hbstudio")),
+        state: PackState::Product,
         digest: Some(digest_std_pack()),
         pin: PinFit::NotPinned,
         types: vec![
@@ -670,6 +671,92 @@ fn the_pack_pins_select_or_leave_a_pack_and_a_pin_of_no_pack_is_a_problem() {
             },
         ]
     );
+}
+
+/// Step 2 in the user place (contract change S3-CS, S3-C plan OD-12 (a)): the pin chooses the
+/// version. The one user version it fits is selected with its types and the other is an
+/// unselected entry with nothing decoded; a project part with the bytes of the chosen version is
+/// one pack in both places; a pin two user versions fit is one `PackPinAmbiguous` with the
+/// versions in the parts' order and no part of the id selected. Slips: the first or the highest
+/// version chosen, the other version said to conflict, a problem per version.
+#[test]
+fn in_the_user_place_the_pin_chooses_the_version() {
+    let files = [("types/fan.type.toml", FAN)];
+    let user = |version: &str, pin: PinFit, digest: char| PackPart {
+        folder: format!("acme\\{version}"),
+        manifest: Some(manifest("acme", version, "MIT")),
+        pin,
+        ..with_types(part(PackPlace::User, "acme", Some(fake(digest))), &files)
+    };
+    let unfit = || PinFit::Unfit {
+        wanted: "=1.0.0".to_owned(),
+    };
+    let summary = |built: &Registry| -> Vec<(String, Vec<PackPlace>, bool)> {
+        built
+            .packs()
+            .iter()
+            .map(|pack| (pack.version.clone(), pack.places.clone(), pack.selected))
+            .collect()
+    };
+    let built = Registry::build(
+        parts(vec![
+            user("1.0.0", PinFit::Fits, 'a'),
+            user("2.0.0", unfit(), 'b'),
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.problems(), []);
+    assert_eq!(
+        summary(&built),
+        [
+            ("1.0.0".to_owned(), vec![PackPlace::User], true),
+            ("2.0.0".to_owned(), vec![PackPlace::User], false),
+        ]
+    );
+    assert_eq!(type_ids(&built), [type_id("acme.fan", 1)]);
+
+    let project = PackPart {
+        manifest: Some(manifest("acme", "1.0.0", "MIT")),
+        pin: PinFit::Fits,
+        ..with_types(part(PackPlace::Project, "acme", Some(fake('a'))), &files)
+    };
+    let built = Registry::build(
+        parts(vec![
+            user("1.0.0", PinFit::Fits, 'a'),
+            user("2.0.0", unfit(), 'b'),
+            project,
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.problems(), []);
+    assert_eq!(
+        summary(&built),
+        [
+            (
+                "1.0.0".to_owned(),
+                vec![PackPlace::User, PackPlace::Project],
+                true
+            ),
+            ("2.0.0".to_owned(), vec![PackPlace::User], false),
+        ]
+    );
+
+    let built = Registry::build(
+        parts(vec![
+            user("1.0.0", PinFit::Fits, 'a'),
+            user("2.0.0", PinFit::Fits, 'b'),
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::PackPinAmbiguous {
+            id: type_name("acme"),
+            versions: vec!["1.0.0".to_owned(), "2.0.0".to_owned()],
+        }]
+    );
+    assert!(built.packs().iter().all(|pack| !pack.selected));
+    assert_eq!(type_ids(&built), []);
 }
 
 /// Step 5: a declaration of the form that `with_units` refuses is one `Unit` problem, and the

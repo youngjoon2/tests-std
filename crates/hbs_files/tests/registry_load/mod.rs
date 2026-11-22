@@ -60,19 +60,20 @@ fn type_file(file: &str, text: &str, digest: Digest) -> TypeFilePart {
     }
 }
 
-/// The std pack in the product place as `packs/std/` holds it.
+/// The std pack in the product place as `packs/std/` holds it: the bytes of the product pack
+/// table, so `Product` (contract change S3-CS).
 fn std_part() -> PackPart {
     PackPart {
         place: PackPlace::Product,
         folder: "std".to_owned(),
         manifest: Some(ManifestPart {
             id: type_name("std"),
-            version: "0.2.0".to_owned(),
+            version: "0.3.0".to_owned(),
             license: "LicenseRef-hbstudio".to_owned(),
             has_code: false,
             drivers: Vec::new(),
         }),
-        state: PackState::ProductUnverified,
+        state: PackState::Product,
         digest: Some(digest_std_pack()),
         pin: PinFit::NotPinned,
         types: vec![
@@ -121,13 +122,14 @@ fn content(registry: &Registry) -> Digest {
     registry_content_digest(&packs, registry.pins())
 }
 
-/// The product place alone, without a project: the std pack's part, the user place not read,
-/// no problem; built, the registry of `std_registry()` with the content digest of
-/// `registry std`.
+/// The product place alone, without a project and without a user place: the std pack's part,
+/// the user place not read, no problem; built, the registry of `std_registry()` with the
+/// content digest of `registry std`.
 #[test]
 fn the_product_place_alone_gives_the_std_registry() {
     let places = PackPlaces {
         product: Some(product_place()),
+        user: None,
         project: None,
     };
     let parts = load_registry(&places, None, &[]);
@@ -153,6 +155,7 @@ fn the_product_place_alone_gives_the_std_registry() {
 fn the_example_project_gives_the_std_pack_and_acme_relay8() {
     let places = PackPlaces {
         product: Some(product_place()),
+        user: None,
         project: Some(project_pack_place(&example_project())),
     };
     let parts = load_registry(&places, Some(&project_example()), &[]);
@@ -191,7 +194,7 @@ fn the_example_project_gives_the_std_pack_and_acme_relay8() {
             problems: Vec::new(),
         }
     );
-    assert_eq!(registry_block("pack std 0.2.0"), digest_std_pack());
+    assert_eq!(registry_block("pack std 0.3.0"), digest_std_pack());
     let registry = Registry::build(parts, UnitTable::product());
     assert_eq!(content(&registry), digest_example_registry());
     assert_eq!(
@@ -207,6 +210,7 @@ fn the_example_project_gives_the_std_pack_and_acme_relay8() {
 fn the_demo_project_gives_the_demo_pack_in_the_project_place() {
     let places = PackPlaces {
         product: Some(product_place()),
+        user: None,
         project: Some(project_pack_place(&demo_project())),
     };
     let parts = load_registry(&places, Some(&project_demo()), &[]);

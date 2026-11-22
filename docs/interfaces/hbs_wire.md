@@ -672,8 +672,10 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 | 프로필 | 해시한 글의 줄(타입 id) | 값 |
 |---|---|---|
-| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `701a1e6faff6ae19f43c9b60370e603b9fcfeef375797546f6bcb05dea832a47` |
-| `rig_a`(`demo_fan`) | `demo.fan@1`, `supply@1` | `16e4ce58ba6e3048d77c794dde35707902d2d750ea1dfe8cd34d6764576541cf` |
+| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821` |
+| `rig_a`(`demo_fan`) | `demo.fan@1`, `supply@1` | `d5438008baf3e4426c9bafbcbb549d3d5c207a0ad66de31e05c18e37c2b116e9` |
+
+두 값과 아래 `board_a`의 값은 계약 변경 S3-CS가 std 개정(`supply.type.toml`, `debugger.type.toml`의 바이트)으로 제자리에서 다시 낸 것이다. 대화록에서 바뀐 것은 `initialize` 두 줄의 `manifest_sha256`뿐이다(`fixtures/README.md` 2단계 절의 덧붙임 7).
 
 단위 입력(`--input units`)은 이 다이제스트에 들지 않는다(`hbs_sim.md` 18.1절).
 
@@ -790,7 +792,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 1단계 대화록(`fixtures/s1/transcripts/<id>.transcript`)에서 아래만 다르다. 그 밖의 줄은 바이트로 같다.
 
 1. **형식 줄** `hbs-transcript 1 bundle B`(20.11절의 4와 같은 규칙: 열기 답의 `groups`와 `ratings`가 2단계의 것이다). 묶음 B의 메시지는 없다.
-2. **악수.** `initialize`의 `manifest_sha256`(양쪽)은 2단계 `supply.type.toml` 하나의 타입 집합 다이제스트 `2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5`다(해시한 글은 `type supply@1 sha256:a77b8fb4…`와 LF, `runs.txt`의 `types board_a`). `board_a`의 역할은 `main` 하나다(`hbs_cli.md` 20.4절의 A11).
+2. **악수.** `initialize`의 `manifest_sha256`(양쪽)은 2단계 `supply.type.toml` 하나의 타입 집합 다이제스트 `d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064`다(해시한 글은 `type supply@1 sha256:9325d513…`와 LF, `runs.txt`의 `types board_a`). `board_a`의 역할은 `main` 하나다(`hbs_cli.md` 20.4절의 A11).
 3. **열기 답.** `main`의 끝점은 20.2절의 표 그대로다: `groups` `["protection","watchdog","remote_sense"]`, `channels` `["1"]`, `ratings` `{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}`.
 4. **`a_peer_faults`의 해제.** `on`의 교환(`rpc:6`) 바로 뒤에 엔진이 첫 테스트 끝에 놓는 `main.off`(`hbs_record.md` 16.6절)의 교환이 하나 선다: `device.invoke` `{"device":"d1","endpoint":"twin","call":"c4","verb":"off","channel":"1","args":{},"deadline_ms":5000}`(`rpc:7`), 답 `{"outcome":"done","values":{}}`. 그 뒤의 요청 id와 호출 번호는 하나씩 밀린다(`rpc:8`부터, `c5`부터). 상대의 다른 답은 1단계 그대로다.
 5. **`a_sim_faults`의 묶음 밖 메서드.** 1단계의 `device.subscribe`(`params` `{}`)는 2단계 시뮬레이터에서 묶음 B의 메서드이고 `params`를 먼저 읽어 `rejected`(계약이 아닌 `detail`)가 된다(`hbs_sim.md` 21.2절, 22절의 29e 표). 그 자리에 어느 묶음도 쓰지 않는 이름 `fixture.no_such_method`(`params` `{}`, 아래 "예약한 이름")를 둔다: 묶음 A와 B 밖의 메서드라 `params`를 읽지 않고 `unsupported`(`detail` 없음)이고, 답의 바이트는 1단계 그대로다(꾸러미 S2-C3 행 i2의 요청 6. 꾸러미 S2-C 결정 39절의 C19가 닫았다). 뒤 묶음이 계획한 이름(묶음 C의 `device.cancel`, `device.kick`, `device.health`, 12절)은 쓰지 않는다: 그 묶음이 서면 기준이 거짓이 된다. 1단계가 고른 `device.subscribe`가 묶음 B로 거짓이 된 것과 같다.

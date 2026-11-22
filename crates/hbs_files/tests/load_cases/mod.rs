@@ -61,6 +61,7 @@ fn whole_pack(folder: &Path) {
 fn places(product: Option<&Path>, project: Option<&Path>) -> PackPlaces {
     PackPlaces {
         product: product.map(Path::to_path_buf),
+        user: None,
         project: project.map(Path::to_path_buf),
     }
 }

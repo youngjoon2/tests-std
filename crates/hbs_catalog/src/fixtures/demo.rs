@@ -62,7 +62,7 @@ pub fn digest_demo_pack() -> Digest {
 pub fn digest_demo_registry() -> Digest {
     known(
         "digest_demo_registry",
-        "sha256:c934b114643ddaabfb62f63289f8c19602cb9e19dd784dd002b9c1b5c8ada52a",
+        "sha256:6c2e83c6650781d2bed48935abc6a0b7f095fab9dafe107e0ab3b7da20fb56d7",
     )
 }
 
@@ -276,7 +276,8 @@ pub fn demo_pack_entry() -> PackEntry {
 /// id order; the unit table [`units_demo`] and its one declaration `rpm` with the pack `demo`
 /// as the pack unit declarations (`hbs_catalog.md` 23.13: the std files declare none); the pin
 /// `demo.fan = 1`; the group command [`demo_spin_up`] beside the member commands; and the one
-/// problem that says the user place was not read (plan OD-62 (a)).
+/// problem that says the user place was not read (no user place given to the loader, as the app
+/// before S3-GW2 loads, S3-C decisions 6.3).
 pub fn registry_demo() -> Registry {
     Registry::assemble_with(Content {
         pack_units: vec![(type_name("demo"), rpm_declaration())],

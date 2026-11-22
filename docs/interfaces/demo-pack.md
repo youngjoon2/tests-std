@@ -16,7 +16,7 @@
 | 타입 파일의 꼴, 쌍둥이의 글, 단위 선언 | 계약 24(`hbs_catalog.md` 16절) |
 | 레지스트리의 자리, 상태, 고정, 내용 다이제스트, 그룹 명령 | 계약 26(`hbs_catalog.md` 23절, `hbs_files.md` 20절, 29절) |
 | 코드가 없는 팩은 상태와 상관없이 선언을 낸다 | 결정 OD-4 (b), [ADR 0028](../adr/0028-stage-2-contract-decisions.md) A |
-| 사용자 자리는 2단계에 읽지 않는다 | 결정 OD-62 (a) |
+| 사용자 자리는 2단계에 읽지 않는다. 3단계의 명령줄은 프로젝트가 고정한 팩만 읽는다(계약 변경 S3-CS): 이 프로젝트는 사용자 자리의 팩을 고정하지 않는다 | 결정 OD-62 (a), ADR 0032 H |
 | 시나리오가 피하는 정적 경고(`needs-hold`, `window-from-send`)와 창의 시작 | 설계 6.5절, 6.9절. 꾸러미 S2-C 계획 부록 A(`part-lang.md`) 1.2절 |
 
 계획과 부록의 글자가 정하지 않아 이 문서가 정한 것은 11절에 모았다. 주도 세션의 확인을 기다린다.
@@ -109,7 +109,7 @@ group spin_up
 
 `hbs_script/tests/s2_scenarios`가 첫째를 스크립트에서 잡는다(`demo.fan`의 레벨 `speed`, `state`를 3.3절대로 이름으로 든다). 계약 25의 다른 검사까지 든 답은 그 계약의 계획 fixture(행 h1의 `plan_demo_fan()`, `fixtures/s2/plans/demo_fan.plan`의 `diagnostic` 줄)다.
 
-실행의 끝 안전화는 선언한 `safe_order`(`cooler`, `main`)를 따른다. 기록 머리의 팩 목록에 `demo`(`not_enabled`)와 `std`(`product_unverified`), 사용자 자리의 `not_read` 항목이 들고, 단위 선언 `rpm`이 든다(`hbs_record.md` 4.2절). 기대하는 종료 코드는 0이다. 기록과 대화록은 행 j1, j2가 손으로 쓴다(`runs/demo_fan.run.jsonl`, `transcripts/demo_fan.transcript`). 행 j1이 기록을 썼다(`hbs_record.md` 16.5절): 42줄이고 종료 코드는 0이다. 안전 계획은 `cooler`(채널이 없는 타입이라 채널은 끝점 id `twin`, 목표 `stop`), 그다음 `main`(채널 `1`, `off`)의 차례로 저장된다. 파일 준비가 `main.set`(12 V, 1 A), 사전 조건 읽기, `main.on`이다. 테스트마다 `call demo.spin_up`의 범위 안에 팩 명령 파일 `commands/fan.hbt`의 5행 `set_speed`와 6행 `start`가 오고, 호출이 끝난 순간 창이 열린다. 첫 테스트는 `cooler.alarm`을 구독하고(`s1`) 16행에 장벽을 친 뒤, 속도 표본 0, 100, 200 ms(1200 rpm)로 15행의 `for 200 ms`가 통과하고, 1 s에 16행의 `never`가 주석 `stimulus_unconfirmed`과 함께 통과한다. 둘째 테스트는 장벽만 치고(`mark_seq` 0), 1.2 s의 경보 `{code 7, text "overspeed"}`(`s1`의 `seq` 1)로 24행이 통과한다. 정리마다 `cooler.stop`, 파일 정리가 `main.off`이고, 끝 안전화가 `cooler`, `main`의 차례로 둘 다 `confirmed`다. 실행 입력 다이제스트는 `test`, `dut`, `sim`, `registry` 네 줄의 `sha256:ec8408fb1b2600d0dc9c37e06128483e70b8d0a8985ef16040957a6f01c3cb34`다. 행 j2가 대화록을 썼다(`hbs_wire.md` 20절): 67줄이다. 시뮬레이터의 입력은 `rig_a.dut.toml`, `rig_a.sim.toml`, 타입 파일 둘(`fan.type.toml`, std `supply.type.toml`)과 `rpm`의 단위 입력이고, `initialize`는 그 두 타입 파일의 타입 집합 다이제스트 `16e4ce58ba6e3048d77c794dde35707902d2d750ea1dfe8cd34d6764576541cf`를 적는다. `cooler`의 열기 답은 `groups` `[]`, `channels` `["twin"]`, `ratings` `{"items":[{"kind":"speed","max":{"value":"5000","unit":"rpm"}}]}`다. 둘째 테스트의 `sim.advance`는 창 끝 2 s를 물어 1.2 s의 경보 메시지에서 일찍 멈춘다.
+실행의 끝 안전화는 선언한 `safe_order`(`cooler`, `main`)를 따른다. 기록 머리의 팩 목록에 `demo`(`not_enabled`)와 `std`(`product`. 계약 변경 S3-CS의 재발행 전에는 `product_unverified`와 사용자 자리의 `not_read` 항목)가 들고, 단위 선언 `rpm`이 든다(`hbs_record.md` 4.2절). 기대하는 종료 코드는 0이다. 기록과 대화록은 행 j1, j2가 손으로 쓴다(`runs/demo_fan.run.jsonl`, `transcripts/demo_fan.transcript`). 행 j1이 기록을 썼다(`hbs_record.md` 16.5절): 42줄이고 종료 코드는 0이다. 안전 계획은 `cooler`(채널이 없는 타입이라 채널은 끝점 id `twin`, 목표 `stop`), 그다음 `main`(채널 `1`, `off`)의 차례로 저장된다. 파일 준비가 `main.set`(12 V, 1 A), 사전 조건 읽기, `main.on`이다. 테스트마다 `call demo.spin_up`의 범위 안에 팩 명령 파일 `commands/fan.hbt`의 5행 `set_speed`와 6행 `start`가 오고, 호출이 끝난 순간 창이 열린다. 첫 테스트는 `cooler.alarm`을 구독하고(`s1`) 16행에 장벽을 친 뒤, 속도 표본 0, 100, 200 ms(1200 rpm)로 15행의 `for 200 ms`가 통과하고, 1 s에 16행의 `never`가 주석 `stimulus_unconfirmed`과 함께 통과한다. 둘째 테스트는 장벽만 치고(`mark_seq` 0), 1.2 s의 경보 `{code 7, text "overspeed"}`(`s1`의 `seq` 1)로 24행이 통과한다. 정리마다 `cooler.stop`, 파일 정리가 `main.off`이고, 끝 안전화가 `cooler`, `main`의 차례로 둘 다 `confirmed`다. 실행 입력 다이제스트는 `test`, `dut`, `sim`, `registry` 네 줄의 `sha256:93e091d06fd0fc2bbb528ffbad0d10b5586d368bf996882332a923d869447ee3`다. 행 j2가 대화록을 썼다(`hbs_wire.md` 20절): 67줄이다. 시뮬레이터의 입력은 `rig_a.dut.toml`, `rig_a.sim.toml`, 타입 파일 둘(`fan.type.toml`, std `supply.type.toml`)과 `rpm`의 단위 입력이고, `initialize`는 그 두 타입 파일의 타입 집합 다이제스트 `d5438008baf3e4426c9bafbcbb549d3d5c207a0ad66de31e05c18e37c2b116e9`를 적는다. `cooler`의 열기 답은 `groups` `[]`, `channels` `["twin"]`, `ratings` `{"items":[{"kind":"speed","max":{"value":"5000","unit":"rpm"}}]}`다. 둘째 테스트의 `sim.advance`는 창 끝 2 s를 물어 1.2 s의 경보 메시지에서 일찍 멈춘다.
 
 **`tests/fan_limit.hbt`(시나리오 `demo_fan_limit`, `hbs.exe`, 자식을 띄우지 않는다).** 테스트 하나의 동작 `cooler.set_speed speed=3500rpm` 하나. 3500 rpm은 묶인 한계 3000 rpm을 넘으므로 무엇도 돌기 전에(정적 검사, 계약 25) 거부되고, 그 거부는 `limit.fan_speed.max`를 출처로 든다. 기록은 행 j1이 썼다(`runs/demo_fan_limit.run.jsonl`, `hbs_record.md` 16.5절): 머리, `refused`, 꼬리의 세 줄이고 종료 코드는 2다. 머리에 팩 목록(`demo` `not_enabled`, `std` `product_unverified`, 사용자 자리 `not_read`)과 단위 선언 `rpm`이 들고, 거부의 `exceeded`는 한계 항목 `limit.fan_speed.max`, 한계 종류 `speed`, 3000 rpm, 3500 rpm, `arg:speed`다. 기대하는 진단은 이 오류 하나다(`fixtures/s2/plans/demo_fan_limit.plan`).
 
@@ -121,10 +121,10 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 |---|---|---|
 | 2절의 표의 차례로 파일 여덟 | 그 파일의 바이트 | 2절의 표 |
 | `pack demo 0.1.0` | 나열된 파일 셋의 `file <경로> <다이제스트>` 줄, 정렬(`hbs_files.md` 20절) | `bb9672f60ff1c97c36b7ae7bb7d6835a048615d862b34261346b5448fa97d024` |
-| `registry demo` | `pack demo 0.1.0 <위의 값>`, `pack std 0.2.0 <std 팩의 값>`, `pin demo.fan 1`, 정렬(`hbs_files.md` 29.2절) | `c934b114643ddaabfb62f63289f8c19602cb9e19dd784dd002b9c1b5c8ada52a` |
+| `registry demo` | `pack demo 0.1.0 <위의 값>`, `pack std 0.3.0 <std 팩의 값>`, `pin demo.fan 1`, 정렬(`hbs_files.md` 29.2절) | `6c2e83c6650781d2bed48935abc6a0b7f095fab9dafe107e0ab3b7da20fb56d7` |
 
 - `registry demo`는 데모 프로젝트에서 `load_registry`와 `Registry::build`가 낼 레지스트리(제품 자리의 std 팩과 프로젝트 자리의 `demo`, 둘 다 고름)의 내용 다이제스트다. 실행 입력 다이제스트의 `registry` 줄이 된다.
-- std 팩의 값은 `registry.txt`의 `pack std 0.2.0` 블록의 값이다(지금 `cda20240ff301cd798ec25d42fc816d967193d7d4dcec3fed88bd955aacad17f`). std 팩의 파일이 바뀌면 이 블록의 둘째 줄과 값이 함께 바뀐다(꾸러미 S2-C2 수정 회차에서 std 타입 파일 셋이 바뀌어 다시 냈고, 계약 변경 S2-C4에서 `debugger.type.toml`의 `reset` 항목으로 다시 냈다).
+- std 팩의 값은 `registry.txt`의 `pack std 0.3.0` 블록의 값이다(지금 `c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c`). std 팩의 파일이 바뀌면 이 블록의 둘째 줄과 값이 함께 바뀐다(꾸러미 S2-C2 수정 회차에서 std 타입 파일 셋이 바뀌어 다시 냈고, 계약 변경 S2-C4에서 `debugger.type.toml`의 `reset` 항목으로, 계약 변경 S3-CS에서 std 개정 0.3.0으로 다시 냈다).
 - 만든 방법: 해시한 글을 `printf`로 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다.
 
 ## 5. 증명 규칙
@@ -164,7 +164,7 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 | | `units_demo()` | 제품 단위 표와 `rpm`: `UnitTable::with_units`가 팩의 선언 하나로 주는 표. `with_units`의 본문(S2-N1)이 없는 가지에서는 제품 표뿐이다 |
 | | `demo_spin_up()` | 3.4절의 그룹 명령 |
 | | `demo_pack_entry()` | 레지스트리가 적는 팩 `demo`: 0.1.0, 자리 `Project`, `NotEnabled`, `digest_demo_pack()`, `MIT`, 고름, 드라이버 없음, 타입 `demo.fan@1` |
-| | `registry_demo()` | 데모 프로젝트에서 `build`가 낼 레지스트리: 팩 `demo`와 `std`(id 차례), std 타입 여섯과 `demo.fan@1`(타입 id 차례), 단위 표 `units_demo()`, 팩 단위 선언 `(demo, rpm)`(`hbs_catalog.md` 23.13절), 고정 `demo.fan = 1`, 멤버 명령과 `demo_spin_up()`, 문제 `PlaceNotRead { User }` 하나 |
+| | `registry_demo()` | 데모 프로젝트에서 `build`가 낼 레지스트리: 팩 `demo`와 `std`(id 차례), std 타입 여섯과 `demo.fan@1`(타입 id 차례), 단위 표 `units_demo()`, 팩 단위 선언 `(demo, rpm)`(`hbs_catalog.md` 23.13절), 고정 `demo.fan = 1`, 멤버 명령과 `demo_spin_up()`, 문제 `PlaceNotRead { User }` 하나(적재기에 사용자 자리를 주지 않은 레지스트리: S3-GW2 전의 앱. 명령줄은 사용자 자리를 읽어 이 문제가 없다, 계약 변경 S3-CS). std 팩은 `Product`다 |
 | | `demo_snapshot()` | `registry_demo()`의 세대 1, `content`는 `digest_demo_registry()` |
 | `hbs_script` | `TEXT_DEMO_FAN`, `TEXT_DEMO_FAN_LIMIT`, `TEXT_DEMO_SPIN_UP` | 시나리오 둘의 테스트 파일과 명령 파일의 글 |
 | | `document_demo_fan()`, `document_demo_fan_limit()`, `document_demo_spin_up()`, `script_demo_fan()`, `script_demo_fan_limit()`, `script_demo_spin_up()` | 문서와, 문법 전체를 읽는 `parse`(S2-N4a)가 낼 스크립트 |
@@ -189,7 +189,7 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 | S2-N4a 뒤의 `hbs_script` 꾸러미 | `parse(&document_<id>()) == script_<id>()`(`demo_fan`, `demo_fan_limit`, `demo_spin_up`) |
 | S2-N6 | `decode_type(<타입 파일의 트리>, &<rpm이 든 표>) == Some(demo_fan_v1())`, 진단 없음. std 팩과 데모 팩의 조각에서 `build`가 `registry_demo()`를 낸다(그룹 명령의 유도 포함). 제품 표만으로 복호하면 `unit`의 값들에 `unit-unknown`이다 |
 | S2-N7 | `decode_project`, `decode_manifest(.., Some("demo"))`, `decode_dut_layer`와 `resolve_profile`, `decode_sim_model`이 2절의 파일에서 7절의 값을 낸다(단위 표는 `rpm`을 가진다) |
-| S2-N8 | `load_registry`가 `product_place()`와 `demo_project()`에서 std 팩과 `demo`의 조각을 낸다: 자리 `Project`, 폴더 `demo`, `ManifestPart`(드라이버 없음, 코드 없음), 상태 `NotEnabled`, 다이제스트 `digest_demo_pack()`, 고정 `Fits`, `type_pins` `[(demo.fan, 1)]`, 그룹 파일 하나(`demo.spin_up@1`, 글은 `TEXT_DEMO_SPIN_UP`), `not_read` `[User]`. 그 레지스트리의 내용 다이제스트가 `digest_demo_registry()`다 |
+| S2-N8 | `load_registry`가 `product_place()`와 `demo_project()`에서 std 팩과 `demo`의 조각을 낸다: 자리 `Project`, 폴더 `demo`, `ManifestPart`(드라이버 없음, 코드 없음), 상태 `NotEnabled`, 다이제스트 `digest_demo_pack()`, 고정 `Fits`, `type_pins` `[(demo.fan, 1)]`, 그룹 파일 하나(`demo.spin_up@1`, 글은 `TEXT_DEMO_SPIN_UP`), `not_read` `[User]`(사용자 자리를 주지 않았다). 그 레지스트리의 내용 다이제스트가 `digest_demo_registry()`다 |
 | S2-N9a, S2-N9b | `demo_fan`과 `demo_fan_limit`의 결합, 정적 검사, 계획: 팩 단위의 양이 팩 차원의 인자에 묶이고, `demo_fan`은 경고 하나(16행 `never`의 `stimulus-unconfirmed`, 3.7절, 꾸러미 S2-C 결정 29절의 3)만 받고 돌 수 있으며, 3500 rpm은 `limit.fan_speed.max`로 거부된다. 닫혔다: S2-N9a가 결합을, S2-N9b가 정적 검사를 `plan_demo_fan()`, `plan_demo_fan_limit()`과 견준다(`hbs_plan.md` 13.4절, 13.5절) |
 | S2-N10 | 데모 쌍둥이의 표(`hbs_sim.md` 13절에 더한다): 돌리기, 읽기(돌 때 `target`, 멈추면 `0 rpm`), 모델의 경보가 정확히 200 ms에, 6000 rpm의 정격 거부(쌍둥이의 거부이지 가드의 것이 아니다) |
 | S2-N14 | `demo_fan`의 계획이 `World` 위에서 프로세스 없이 돌고 행 j1의 사건과 같다(ACC-2.6의 프로세스 없는 부분) |

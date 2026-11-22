@@ -59,14 +59,12 @@ use hbs_record::fixtures::{
 };
 use hbs_record::{ExitCode, RunResult};
 use hbs_testkit::peer::journal_path;
-use hbs_testkit::run_bounded;
 use hbs_wire::device::mask_transcript_line;
 
-use crate::load::USER_NOT_READ;
 use crate::scenarios::lines_of as fold_lines;
 use crate::support::{
-    PROGRAM, Simulator, assert_record, case_folder, copy_tree, install, lines_of, result_lines,
-    run_folder, supervised,
+    Simulator, assert_record, case_folder, copy_tree, install, lines_of, result_lines, run_folder,
+    run_hbs, supervised,
 };
 
 const S1_BOOT: &str = include_str!("../../../../fixtures/s2/transcripts/s1_boot.transcript");
@@ -250,13 +248,7 @@ pub fn run_reference(reference: &Reference, simulator: Simulator<'_>, edit: &dyn
     copy_project(reference.project, &project);
     edit(&project);
     let out = case.join("기록 폴더");
-    let ran = run_bounded(
-        &hbs,
-        &arguments(reference, &project, &out),
-        &case,
-        b"",
-        PROGRAM,
-    );
+    let ran = run_hbs(&hbs, &arguments(reference, &project, &out), &case);
     Ran {
         code: ran.exit_code,
         stdout: lines_of(&ran.stdout),
@@ -287,8 +279,8 @@ pub fn journal(install: &Path) -> Vec<String> {
 }
 
 /// The `hbs:` lines of a stage-2 run on the example or the demo project that ran as its
-/// reference: the line of the user place every stage-2 run says (`hbs_cli.md` 20.9, 20.12
-/// item 5), then the run's own.
+/// reference: the run's own (no line of a pack place: this PC's user place holds nothing, the
+/// machine dependency `run_hbs` holds; stage 2 said the unread user place first).
 fn host_lines(stderr: &[String]) -> Vec<&str> {
     stderr
         .iter()
@@ -300,7 +292,7 @@ fn host_lines(stderr: &[String]) -> Vec<&str> {
 /// Everything 20.14 asks of one reference run: the exit code of the reference's fold, the record
 /// against the reference after `mask_header` (and the attachment of `s3_cycle` against its
 /// reference), the result lines of the fold with the folder line last, and the `hbs:` lines
-/// `said` after the line of the user place.
+/// `said`.
 fn assert_reference(reference: &Reference, ran: &Ran, said: &[String]) {
     let id = reference.id;
     assert_eq!(
@@ -332,8 +324,7 @@ fn assert_reference(reference: &Reference, ran: &Ran, said: &[String]) {
         result_lines(&lines, &ran.folder),
         "{id}: stdout"
     );
-    let mut expected = vec![USER_NOT_READ];
-    expected.extend(said.iter().map(String::as_str));
+    let expected: Vec<&str> = said.iter().map(String::as_str).collect();
     assert_eq!(host_lines(&ran.stderr), expected, "{id}: the hbs lines");
 }
 

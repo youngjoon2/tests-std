@@ -4,8 +4,11 @@
 //! the byte order of the folder names, the bounds on folders and manifest bytes, places that
 //! cannot be read, and one folder given as both places, each problem with the place it was met
 //! in. A folder name other than the manifest's `id` is not discovery's: the manifest is not
-//! read as TOML here (the loader's case, `registry_load`). The user place has no member: it is
-//! not read in stage 2.
+//! read as TOML here (the loader's case, `registry_load`). The user place (contract change
+//! S3-CS): its two levels `<id>\<version>\`, a version folder without a manifest (a problem),
+//! a user place that is not there (no problem), and the bound over its version folders. A link
+//! is not made here: a junction needs a Win32 call this crate's tests do not have (the unit test
+//! of `discover.rs` holds the rule of the entry kinds; the package report says what is open).
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +24,17 @@ use crate::support::{make, remove, scratch, write};
 fn places(product: Option<&Path>, project: Option<&Path>) -> PackPlaces {
     PackPlaces {
         product: product.map(Path::to_path_buf),
+        user: None,
         project: project.map(Path::to_path_buf),
+    }
+}
+
+/// The user place alone.
+fn user_place(user: &Path) -> PackPlaces {
+    PackPlaces {
+        product: None,
+        user: Some(user.to_path_buf()),
+        project: None,
     }
 }
 
@@ -63,6 +76,7 @@ fn the_folders_of_each_place_with_a_manifest_are_its_packs() {
                 found(product.join("std"), b"id = \"other\"\n"),
                 found(product.join("깨진 팩"), b"\xFF not toml"),
             ],
+            user: Vec::new(),
             project: vec![found(project.join("acme"), b"id = \"acme\"\n")],
             problems: vec![DiscoveryProblem::ManifestMissing {
                 place: PackPlace::Product,
@@ -154,6 +168,7 @@ fn no_place_given_is_no_problem() {
         discover_packs(&places(None, None)),
         Discovery {
             product: Vec::new(),
+            user: Vec::new(),
             project: Vec::new(),
             problems: Vec::new(),
         }
@@ -199,6 +214,7 @@ fn a_place_with_more_folders_than_the_bound_is_a_problem() {
         over,
         Discovery {
             product: Vec::new(),
+            user: Vec::new(),
             project: Vec::new(),
             problems: vec![
                 DiscoveryProblem::TooMany {
@@ -267,4 +283,107 @@ fn the_repository_s_places_hold_the_std_pack_and_the_example_s_pack() {
         discovery.project[0].manifest.bytes,
         hbs_bench::fixtures::TEXT_MANIFEST_RELAY8.as_bytes()
     );
+}
+
+/// The user place holds `<id>\<version>\` (contract change S3-CS, design 4): each version
+/// folder with a manifest is a pack, in the byte order of the id folder and then of the version
+/// folder; a version folder without one is `ManifestMissing` (an install says so, as in the
+/// product place); a file in the place or in an id folder, and an empty id folder, are no pack
+/// and no problem; a manifest in an id folder itself is not read (it is not `<id>\<version>`).
+/// Slips: one level read (the id folder taken as a pack), the version folder name read as a
+/// version (here a name that is no version), a missing manifest dropped.
+#[test]
+fn the_user_place_holds_a_version_folder_per_pack() {
+    let (root, folder) = scratch("files-discover-user");
+    let user = folder.join("사용자 자리");
+    write(&user.join("demo").join("0.2.0").join("pack.toml"), "b");
+    write(&user.join("demo").join("0.1.0").join("pack.toml"), "a");
+    write(&user.join("demo").join("pack.toml"), "no pack");
+    write(&user.join("demo").join("notes.txt"), "no pack");
+    write(&user.join("acme.x").join("판 하나").join("pack.toml"), "c");
+    make(&user.join("acme.x").join("빈 판"));
+    make(&user.join("empty"));
+    write(&user.join("readme.txt"), "no pack");
+    let discovery = discover_packs(&user_place(&user));
+    assert_eq!(
+        discovery,
+        Discovery {
+            product: Vec::new(),
+            user: vec![
+                found(user.join("acme.x").join("판 하나"), b"c"),
+                found(user.join("demo").join("0.1.0"), b"a"),
+                found(user.join("demo").join("0.2.0"), b"b"),
+            ],
+            project: Vec::new(),
+            problems: vec![DiscoveryProblem::ManifestMissing {
+                place: PackPlace::User,
+                folder: user.join("acme.x").join("빈 판"),
+            }],
+        }
+    );
+    remove(&root);
+}
+
+/// A user place that is not there holds no pack and is no problem: it is the place of a PC
+/// where no user pack was installed (the references of stages 1 and 2 are that PC's answer).
+/// A product place that is not there stays `Unreadable`. Slips: the absent user place said
+/// unreadable (a line on every PC without user packs), or an absent product place said empty.
+#[test]
+fn an_absent_user_place_is_empty_and_an_absent_product_place_is_unreadable() {
+    let (root, folder) = scratch("files-discover-user-absent");
+    let gone = folder.join("없는 사용자 자리");
+    assert_eq!(
+        discover_packs(&user_place(&gone)),
+        Discovery {
+            product: Vec::new(),
+            user: Vec::new(),
+            project: Vec::new(),
+            problems: Vec::new(),
+        }
+    );
+    let discovery = discover_packs(&PackPlaces {
+        product: Some(gone.clone()),
+        user: Some(gone.clone()),
+        project: None,
+    });
+    assert!(
+        matches!(
+            discovery.problems.as_slice(),
+            [DiscoveryProblem::Unreadable { place: PackPlace::Product, path, .. }] if *path == gone
+        ),
+        "{:?}",
+        discovery.problems
+    );
+    remove(&root);
+}
+
+/// The bound of a place counts the user place's version folders, all ids together: at the
+/// bound every pack is found, one more is `TooMany` and no pack of the place.
+#[test]
+fn the_bound_of_the_user_place_counts_its_version_folders() {
+    let (root, folder) = scratch("files-discover-user-many");
+    for index in 0..PLACE_PACKS_MAX {
+        let id = if index % 2 == 0 { "a" } else { "b" };
+        write(
+            &folder
+                .join(id)
+                .join(format!("0.{index}.0"))
+                .join("pack.toml"),
+            "",
+        );
+    }
+    let at_bound = discover_packs(&user_place(&folder));
+    assert_eq!(at_bound.user.len(), PLACE_PACKS_MAX);
+    assert_eq!(at_bound.problems, []);
+    make(&folder.join("c").join("1.0.0"));
+    let over = discover_packs(&user_place(&folder));
+    assert_eq!(over.user, []);
+    assert_eq!(
+        over.problems,
+        [DiscoveryProblem::TooMany {
+            place: PackPlace::User,
+            limit: PLACE_PACKS_MAX
+        }]
+    );
+    remove(&root);
 }

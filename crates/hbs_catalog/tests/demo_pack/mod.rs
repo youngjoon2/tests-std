@@ -217,7 +217,7 @@ fn the_digest_file_lists_the_eight_files_then_the_pack_and_the_registry() {
         blocks[9].hashed,
         [
             format!("pack demo 0.1.0 {}", digest_demo_pack().as_str()),
-            format!("pack std 0.2.0 {}", digest_std_pack().as_str()),
+            format!("pack std 0.3.0 {}", digest_std_pack().as_str()),
             "pin demo.fan 1".to_owned(),
         ]
     );

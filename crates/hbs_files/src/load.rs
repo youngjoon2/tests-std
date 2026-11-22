@@ -4,7 +4,7 @@
 //! and decoding are `hbs_catalog::Registry::build`.
 
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use hbs_bench::{CommandEntry, DriverBody, PackManifest, Project, VersionReq, decode_manifest};
 use hbs_catalog::{
@@ -17,42 +17,91 @@ use crate::codec::{TomlError, parse_toml};
 use crate::digests::pack_digest;
 use crate::discover::{DiscoveryProblem, FoundPack, PackPlaces, discover_packs};
 use crate::input::{InputFile, read_exact};
+use crate::product::product_state;
 
 /// The manifest's own path among the listed files.
 const MANIFEST_FILE: &str = "pack.toml";
 
 /// The parts of a registry from the given places (`hbs_files.md` 29.1). `project` is the
 /// decoded project file of the project the places belong to, `None` without one. `states`
-/// names the state of a pack by its id (the trust record of this PC from stage 3 on; empty in
-/// stage 2): a pack it does not name is `ProductUnverified` in the product place and
-/// `NotEnabled` in the project place, never `Enabled`. The user place is not read in stage 2;
-/// the parts say so (`not_read`). It never fails: problems are values of the parts.
+/// names the state of a pack by its id (the trust record of this PC from stage 3 on): a pack it
+/// does not name is, in the product place, what the check of the product packs gives
+/// ([`product_state`](crate::product_state): `Product` or `ProductUnverified`), and
+/// `NotEnabled` in the user and the project place, never `Enabled`. The user place is read when
+/// it is given; when it is not, the parts say so (`not_read`). It never fails: problems are
+/// values of the parts.
 ///
-/// One part per pack folder discovery found, product place first, each place in the byte order
-/// of its folder names. A manifest is parsed and decoded with its folder name as the expected
-/// id; a pack whose manifest has a finding has no manifest and nothing else is read for it.
-/// The files a decoded manifest lists are read once each (`pack.toml` is the manifest discovery
-/// read); its type and group command files are those bytes.
+/// One part per pack folder discovery found, product place first, then the user place, then
+/// the project place, each place in the byte order of its folder names. Of the user place only
+/// the packs whose id folder the project pins with `[pack]` are parts (S3-C plan OD-12 (a),
+/// ADR 0032 H); each other one is the problem `NotPinned`, after the problems of discovery, and
+/// nothing of it is read beyond the manifest discovery read. A manifest is parsed and decoded
+/// with its (id) folder name as the expected id; a pack whose manifest has a finding has no
+/// manifest and nothing else is read for it. The files a decoded manifest lists are read once
+/// each (`pack.toml` is the manifest discovery read); its type and group command files are
+/// those bytes.
 pub fn load_registry(
     places: &PackPlaces,
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
 ) -> RegistryParts {
     let discovery = discover_packs(places);
-    let problems = discovery.problems.iter().map(place_problem).collect();
-    let found = discovery
-        .product
+    let user_root = places.user.as_deref();
+    let mut problems: Vec<PlaceProblem> = discovery
+        .problems
         .iter()
-        .map(|pack| (PackPlace::Product, pack))
-        .chain(
-            discovery
-                .project
-                .iter()
-                .map(|pack| (PackPlace::Project, pack)),
-        );
-    let packs: Vec<PackPart> = found
-        .map(|(place, pack)| pack_part(place, pack, project, states))
+        .map(|problem| place_problem(problem, user_root))
         .collect();
+    let pinned = |id: &str| {
+        project.is_some_and(|project| project.packs.iter().any(|pin| pin.id.as_str() == id))
+    };
+    let mut packs: Vec<PackPart> = Vec::new();
+    for pack in &discovery.product {
+        let folder = name_of(&pack.folder);
+        packs.push(pack_part(
+            PackPlace::Product,
+            pack,
+            &folder,
+            &folder,
+            project,
+            states,
+        ));
+    }
+    let mut not_pinned = Vec::new();
+    for pack in &discovery.user {
+        let id = pack
+            .folder
+            .parent()
+            .map_or_else(|| name_of(&pack.folder), name_of);
+        let folder = folder_label(PackPlace::User, &pack.folder, user_root);
+        if pinned(&id) {
+            packs.push(pack_part(
+                PackPlace::User,
+                pack,
+                &folder,
+                &id,
+                project,
+                states,
+            ));
+        } else {
+            not_pinned.push(PlaceProblem::NotPinned {
+                place: PackPlace::User,
+                folder,
+            });
+        }
+    }
+    problems.extend(not_pinned);
+    for pack in &discovery.project {
+        let folder = name_of(&pack.folder);
+        packs.push(pack_part(
+            PackPlace::Project,
+            pack,
+            &folder,
+            &folder,
+            project,
+            states,
+        ));
+    }
     let (type_pins, unmatched_pins) = match project {
         Some(project) => {
             let type_pins = project
@@ -80,14 +129,18 @@ pub fn load_registry(
         packs,
         type_pins,
         unmatched_pins,
-        not_read: vec![PackPlace::User],
+        not_read: match places.user {
+            Some(_) => Vec::new(),
+            None => vec![PackPlace::User],
+        },
         problems,
     }
 }
 
 /// A discovery problem as a problem of the registry's place, in the place it was met in. A path
-/// is its text, the parts that are not Unicode U+FFFD.
-fn place_problem(problem: &DiscoveryProblem) -> PlaceProblem {
+/// is its text, the parts that are not Unicode U+FFFD. A folder is its name in the place: in
+/// the user place (`user_root`) its path below the place, `<id>` or `<id>\<version>`.
+fn place_problem(problem: &DiscoveryProblem, user_root: Option<&Path>) -> PlaceProblem {
     match problem {
         DiscoveryProblem::Unreadable {
             place,
@@ -100,7 +153,7 @@ fn place_problem(problem: &DiscoveryProblem) -> PlaceProblem {
         },
         DiscoveryProblem::ManifestMissing { place, folder } => PlaceProblem::ManifestMissing {
             place: *place,
-            folder: name_of(folder),
+            folder: folder_label(*place, folder, user_root),
         },
         DiscoveryProblem::TooMany { place, limit } => PlaceProblem::TooMany {
             place: *place,
@@ -108,9 +161,43 @@ fn place_problem(problem: &DiscoveryProblem) -> PlaceProblem {
         },
         DiscoveryProblem::TooLarge { place, path, limit } => PlaceProblem::TooLarge {
             place: *place,
-            folder: path.parent().map_or_else(|| name_of(path), name_of),
+            folder: match path.parent() {
+                Some(folder) => folder_label(*place, folder, user_root),
+                None => name_of(path),
+            },
             limit: *limit,
         },
+        DiscoveryProblem::Linked { place, path } => PlaceProblem::Linked {
+            place: *place,
+            folder: folder_label(*place, path, user_root),
+        },
+    }
+}
+
+/// The name of a folder in its place: the last component of `path`; in the user place its
+/// components below `user_root` joined by `\` (`<id>\<version>`, or `<id>` for an entry of the
+/// place itself). A path not below the root (never one discovery gives) is its last component.
+fn folder_label(place: PackPlace, path: &Path, user_root: Option<&Path>) -> String {
+    let below = match (place, user_root) {
+        (PackPlace::User, Some(root)) => path.strip_prefix(root).ok(),
+        _ => None,
+    };
+    match below {
+        Some(below) => {
+            let names: Vec<String> = below
+                .components()
+                .filter_map(|component| match component {
+                    Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                    _ => None,
+                })
+                .collect();
+            if names.is_empty() {
+                name_of(path)
+            } else {
+                names.join("\\")
+            }
+        }
+        None => name_of(path),
     }
 }
 
@@ -122,7 +209,8 @@ fn name_of(path: &Path) -> String {
     }
 }
 
-/// The state of a pack the states do not name, or of a pack without a manifest.
+/// The state of a pack without a manifest, and of a pack of the user or the project place the
+/// states do not name. (The product place's pack with a manifest has the check's state.)
 fn place_state(place: PackPlace) -> PackState {
     match place {
         PackPlace::Product => PackState::ProductUnverified,
@@ -130,17 +218,19 @@ fn place_state(place: PackPlace) -> PackState {
     }
 }
 
-/// The part of one found pack.
+/// The part of one found pack: `folder` is its name in the place, `id` the id its manifest
+/// must have (the name of its (id) folder).
 fn pack_part(
     place: PackPlace,
     found: &FoundPack,
+    folder: &str,
+    id: &str,
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
 ) -> PackPart {
-    let folder = name_of(&found.folder);
     let mut part = PackPart {
         place,
-        folder: folder.clone(),
+        folder: folder.to_owned(),
         manifest: None,
         state: place_state(place),
         digest: None,
@@ -149,12 +239,9 @@ fn pack_part(
         groups: Vec::new(),
         problems: Vec::new(),
     };
-    let Some(manifest) = decoded_manifest(&found.manifest, &folder, &mut part.problems) else {
+    let Some(manifest) = decoded_manifest(&found.manifest, id, &mut part.problems) else {
         return part;
     };
-    if let Some((_, state)) = states.iter().find(|(id, _)| *id == manifest.id) {
-        part.state = *state;
-    }
     if let Some(pin) =
         project.and_then(|project| project.packs.iter().find(|pin| pin.id == manifest.id))
     {
@@ -174,6 +261,15 @@ fn pack_part(
             .collect();
         part.digest = Some(pack_digest(&lines));
     }
+    part.state = match states.iter().find(|(named, _)| *named == manifest.id) {
+        Some((_, state)) => *state,
+        None if place == PackPlace::Product => {
+            let version = manifest.version;
+            let version = format!("{}.{}.{}", version.major, version.minor, version.patch);
+            product_state(&manifest.id, &version, part.digest.as_ref())
+        }
+        None => place_state(place),
+    };
     let bytes_of = |path: &str| {
         listed
             .iter()

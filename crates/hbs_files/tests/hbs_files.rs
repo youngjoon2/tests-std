@@ -10,6 +10,8 @@
 //! Contract 30: the files of the demo project, their digests, its pack and registry digests,
 //! and its project root; and the digests of the scenario texts of contract 29. Contract change
 //! S2-C4: the places of the app, and the excerpts of the load problems from their own bytes.
+//! Contract change S3-CS: the user pack place (discovery, the pins, the selection of a version)
+//! and the check of the product packs.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -41,6 +43,8 @@ mod patches;
 mod path_rules;
 mod places;
 #[cfg(feature = "fixtures")]
+mod product_check;
+#[cfg(feature = "fixtures")]
 mod product_place;
 #[cfg(feature = "fixtures")]
 mod project_root;
@@ -58,4 +62,6 @@ mod std_pack_files;
 mod support;
 mod surface;
 mod trees;
+#[cfg(feature = "fixtures")]
+mod user_place;
 mod values;

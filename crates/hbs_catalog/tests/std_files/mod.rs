@@ -43,8 +43,8 @@ fn files() -> [(&'static str, &'static str, usize, usize, Digest); 7] {
         (
             "packs/std/types/supply.type.toml",
             TEXT_STD_SUPPLY,
-            3217,
-            143,
+            3247,
+            144,
             digest_std_supply(),
         ),
         (
@@ -57,8 +57,8 @@ fn files() -> [(&'static str, &'static str, usize, usize, Digest); 7] {
         (
             "packs/std/types/debugger.type.toml",
             TEXT_STD_DEBUGGER,
-            4801,
-            243,
+            4953,
+            248,
             digest_std_debugger(),
         ),
         (
@@ -143,7 +143,7 @@ fn the_manifest_lists_itself_and_the_six_type_files() {
         &manifest[..5],
         [
             "id = \"std\"",
-            "version = \"0.2.0\"",
+            "version = \"0.3.0\"",
             "host_api = \"^1\"",
             "license = \"LicenseRef-hbstudio\"",
             "files = [",

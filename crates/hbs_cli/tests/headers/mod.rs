@@ -8,15 +8,15 @@
 //! in `fixtures/s2/digests/runs.txt`, and the block's hashed lines are the header's inputs but
 //! the type files, then the registry content digest (`hbs_files.md` 29.3); the type files'
 //! paths are the pack folders' files the registry was built from (20.8 `type`). The projects
-//! are copied into folders whose names hold Hangul and a space (WU-4); no user pack place is
-//! read (OD-62 (a)).
+//! are copied into folders whose names hold Hangul and a space (WU-4); the user pack place is a
+//! scratch folder that holds nothing (contract change S3-CS: the header has no item of it).
 //!
 //! The slips these catch: an input left out, given twice where it is in one list, or in
 //! another order (the several test files, the chain, the model, the imports, the listed
 //! profiles and their chains, the type files of the profile's roles in profile order); a type
 //! file of a type no role uses, or the bytes of another file; the type-set digest written as
-//! the header's `registry`; a pack that was not selected in `packs`, the unread user place left
-//! out, a place in another spelling; the pack units left out; the selection not written as
+//! the header's `registry`; a pack that was not selected in `packs`, an item of a user place
+//! that was read and holds nothing, a place in another spelling; the pack units left out; the selection not written as
 //! given (or written when none was given); an image hash of an image that was not present; and
 //! a run input digest of other lines.
 
@@ -229,7 +229,10 @@ fn ran_with(reference: &Reference, edit: &dyn Fn(&Path)) -> Ran {
     let root = scratch_dir(&format!("cli-headers-{}", reference.id)).join("머리 시험");
     let installed = root.join("설치 폴더");
     product_packs(&installed);
-    let install = Install::beside(&installed.join("hbs.exe"));
+    // The user pack place: a scratch folder that is not there (contract change S3-CS), the
+    // answer of the references (a PC without user packs).
+    let install = Install::beside(&installed.join("hbs.exe"))
+        .with_user_packs(root.join("사용자 자리").join("packs"));
     let project_folder = root.join("프로젝트 폴더");
     match reference.project {
         Project::Example => copy_tree(&example_project(), &project_folder),

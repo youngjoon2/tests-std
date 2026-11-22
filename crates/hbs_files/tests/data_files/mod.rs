@@ -115,7 +115,7 @@ fn the_files_of_the_std_pack_decode_to_their_fixtures() {
             manifest.version.minor,
             manifest.version.patch
         ),
-        (0, 2, 0)
+        (0, 3, 0)
     );
     assert_eq!(manifest.license, "LicenseRef-hbstudio");
     assert_eq!((manifest.files.len(), manifest.types.len()), (7, 6));

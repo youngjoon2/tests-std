@@ -154,15 +154,15 @@ fn group_calls_nest_eight_deep_at_most() {
     assert_eq!(MAX_CALL_DEPTH, 8);
 }
 
-/// The std pack entry: the hand-hashed pack digest, the product place, not verified, every
-/// std type.
+/// The std pack entry: the hand-hashed pack digest, the product place, verified (`Product`,
+/// contract change S3-CS), every std type.
 #[test]
 fn the_std_pack_entry_is_the_document_s() {
     let entry = std_pack_entry();
     assert_eq!(entry.id, type_name("std"));
-    assert_eq!(entry.version, "0.2.0");
+    assert_eq!(entry.version, "0.3.0");
     assert_eq!(entry.places, [PackPlace::Product]);
-    assert_eq!(entry.state, PackState::ProductUnverified);
+    assert_eq!(entry.state, PackState::Product);
     assert_eq!(entry.digest, digest_std_pack());
     assert_eq!(entry.license, "LicenseRef-hbstudio");
     assert!(entry.selected);
@@ -189,7 +189,7 @@ fn the_digest_fixtures_are_the_lines_of_registry_txt() {
     assert_eq!(lines.next(), Some("hbs-digests 1"));
     let labelled: Vec<&str> = lines.filter(|line| line.starts_with("sha256:")).collect();
     for (digest, label) in [
-        (digest_std_pack(), "pack std 0.2.0"),
+        (digest_std_pack(), "pack std 0.3.0"),
         (digest_std_registry(), "registry std"),
         (digest_example_registry(), "registry example"),
     ] {

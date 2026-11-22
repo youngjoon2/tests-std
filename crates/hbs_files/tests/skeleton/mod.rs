@@ -56,6 +56,7 @@ fn the_chain_reader_reads_ecu_b_and_then_ecu_a() {
 fn discovery_finds_the_std_pack_and_the_example_s_project_pack() {
     let places = PackPlaces {
         product: Some(product_place()),
+        user: None,
         project: Some(example_project().join(".hbstudio").join("packs")),
     };
     let found = discover_packs(&places);
@@ -154,6 +155,7 @@ fn the_loader_loads_the_std_pack_into_the_std_registry() {
     let parts = load_registry(
         &PackPlaces {
             product: Some(product_place()),
+            user: None,
             project: None,
         },
         None,

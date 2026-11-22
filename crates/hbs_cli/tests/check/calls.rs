@@ -16,7 +16,7 @@ use hbs_cli::{CheckCode, CheckRequest, CliError, InputRef, Install, PlanRequest,
 use hbs_record::ExitCode;
 use hbs_testkit::scratch_dir;
 
-use super::{USER_NOT_READ, std_pack};
+use super::{PLACE_LINE, std_pack};
 
 /// A test file with a test the profile `board` checks, one only the profile `other` applies to
 /// (`duts`), and one that needs a feature `board` does not declare.
@@ -77,7 +77,10 @@ impl Called {
 impl Case {
     fn new(prefix: &str) -> Case {
         let root = scratch_dir(prefix).join("검사 시험");
-        let install = Install::beside(&root.join("설치 폴더").join("hbs.exe"));
+        // The user pack place is a scratch folder given as a value (contract change S3-CS),
+        // never this PC's; nothing is written into it.
+        let install = Install::beside(&root.join("설치 폴더").join("hbs.exe"))
+            .with_user_packs(root.join("사용자 자리").join("packs"));
         std_pack(install.packs());
         let case = Case { root, install };
         case.write(DUT, &profile("board"));
@@ -182,7 +185,7 @@ fn every_test_the_plan_skips_has_its_line_on_the_output_in_plan_order() {
         .concat()
     );
     assert!(called.holding("건너뜀").is_empty(), "{:?}", called.err);
-    assert_eq!(called.err.last().map(String::as_str), Some(USER_NOT_READ));
+    assert!(called.holding(PLACE_LINE).is_empty(), "{:?}", called.err);
 }
 
 /// A check whose every test is checked writes nothing on the output; warnings alone (here the
@@ -361,7 +364,7 @@ fn registry_problem_lines_are_written_and_not_counted() {
         bad.join("types").join("t.type.toml").display()
     );
     assert_eq!(called.holding(&pack_file).len(), 1, "{:?}", called.err);
-    assert_eq!(called.holding(USER_NOT_READ).len(), 1, "{:?}", called.err);
+    assert_eq!(called.holding(PLACE_LINE).len(), 1, "{:?}", called.err);
 }
 
 /// A load that stops is the command's error, exit code 2, its message the last line, and the

@@ -894,9 +894,9 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 
 ### 17.1 자리와 매니페스트
 
-- `packs/std/pack.toml`과 `types/` 아래의 타입 파일 여섯이다. 전환 꾸러미 S2-CX 전까지는 같은 바이트가 옮겨 둔 자리 `fixtures/s2/packs/std/`에 있었다(꾸러미 S2-C 계획 W-5, L-8, 8절). 매니페스트의 꼴은 `hbs_bench.md` 24절이다: `id = "std"`, `version = "0.2.0"`, `host_api = "^1"`, `license = "LicenseRef-hbstudio"`, `files`(자신과 타입 파일 여섯, 그 차례), `[[type]]` 여섯(`file`, 같은 차례). 드라이버, 명령, 단위는 없다. std 팩은 맨 이름을 선언한다(id 규칙의 예외).
-- 버전 `0.2.0`과 라이선스 `LicenseRef-hbstudio`는 이 계약이 정한 자리표다. 제품의 라이선스는 소유자가 정한다(꾸러미 S2-C2 보고의 요청).
-- 이 팩이 제품 자리에서 검증되지 않은 상태로 쓰이는 것(OD-46 (a))과 그 상태의 이름은 계약 26의 것이다.
+- `packs/std/pack.toml`과 `types/` 아래의 타입 파일 여섯이다. 전환 꾸러미 S2-CX 전까지는 같은 바이트가 옮겨 둔 자리 `fixtures/s2/packs/std/`에 있었다(꾸러미 S2-C 계획 W-5, L-8, 8절). 매니페스트의 꼴은 `hbs_bench.md` 24절이다: `id = "std"`, `version = "0.3.0"`(계약 변경 S3-CS가 0.2.0에서 올렸다, 17.4절), `host_api = "^1"`, `license = "LicenseRef-hbstudio"`, `files`(자신과 타입 파일 여섯, 그 차례), `[[type]]` 여섯(`file`, 같은 차례). 드라이버, 명령, 단위는 없다. std 팩은 맨 이름을 선언한다(id 규칙의 예외).
+- 라이선스 `LicenseRef-hbstudio`는 이 계약이 정한 자리표다. 제품의 라이선스는 소유자가 정한다(꾸러미 S2-C2 보고의 요청. ADR 0032 S: 답이 오기 전에는 자리표시 그대로다). 2단계의 버전 `0.2.0`도 자리표였고, 3단계 개정의 판은 `0.3.0`이다(ADR 0032 S).
+- 2단계에는 이 팩이 제품 자리에서 검증되지 않은 상태(`ProductUnverified`, OD-46 (a))로 쓰였다. 3단계에는 `hbs_files`의 제품 팩 기대 표(id, 판, 팩 다이제스트)가 확인하고, 같으면 `Product`다(계약 변경 S3-CS, `hbs_files.md` 33절, 23.3절). 상태의 이름은 계약 26의 것이다.
 
 ### 17.2 여섯 파일의 내용
 
@@ -904,9 +904,9 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 
 | 타입 | 기본 멤버 | 그룹 | 안전 | 쌍둥이 |
 |---|---|---|---|---|
-| `supply@1`(채널별) | 1단계의 `set`, `on`, `off`와 읽기 넷. 더한 것: `set`은 `setpoint`로, `on`·`off`는 `output`으로 확인한다. `on`과 `off`는 쌍 `output`. `output`의 `not_known = ["unknown"]` | `protection`: `set_ovp(voltage)`·`set_ocp(current)` setpoint, 한계 대상. `clear_trip` energize, `output`으로 확인, 쌍 `output`(16.3절). 사건 `trip{cause}`(`ovp ocp unknown`, `not_known = ["unknown"]`). `watchdog`: `arm(period)` setpoint, `kick` stimulate. `remote_sense`: `sense(mode)`, `mode`는 `(local\|remote)`, setpoint. `ramp`: `ramp(voltage, time)` setpoint, `device_timed`, `timed_by = "time"`. `telemetry`: 스트림 `telemetry` | 고정: `off`, `output == off` | 1단계의 항목에 더해 상태 `ovp`(30 V), `ocp`(5 A), `sense`(`local`), `watchdog`(`disarmed`), `period`(0 s). 그룹 `protection`, `watchdog`, `remote_sense`. 정격 `voltage` 30 V, `current` 5 A. `set_ovp`, `set_ocp`, `clear_trip`(`output = on`), `arm`, `kick`, `sense`의 항목. 규칙 하나: `output == on`이고 `current > $ocp`면 `output = tripped`, 사건 `trip{cause = ocp}`. `ramp`와 `telemetry`에는 항목이 없다 |
+| `supply@1`(채널별) | 1단계의 `set`, `on`, `off`와 읽기 넷. 더한 것: `set`은 `setpoint`로, `on`·`off`는 `output`으로 확인한다. `on`과 `off`는 쌍 `output`. `output`의 `not_known = ["unknown"]` | `protection`: `set_ovp(voltage)`·`set_ocp(current)` setpoint, 한계 대상. `clear_trip` energize, `requires_fresh = ["setpoint"]`(3단계, 17.4절), `output`으로 확인, 쌍 `output`(16.3절). 사건 `trip{cause}`(`ovp ocp unknown`, `not_known = ["unknown"]`). `watchdog`: `arm(period)` setpoint, `kick` stimulate. `remote_sense`: `sense(mode)`, `mode`는 `(local\|remote)`, setpoint. `ramp`: `ramp(voltage, time)` setpoint, `device_timed`, `timed_by = "time"`. `telemetry`: 스트림 `telemetry` | 고정: `off`, `output == off` | 1단계의 항목에 더해 상태 `ovp`(30 V), `ocp`(5 A), `sense`(`local`), `watchdog`(`disarmed`), `period`(0 s). 그룹 `protection`, `watchdog`, `remote_sense`. 정격 `voltage` 30 V, `current` 5 A. `set_ovp`, `set_ocp`, `clear_trip`(`output = on`), `arm`, `kick`, `sense`의 항목. 규칙 하나: `output == on`이고 `current > $ocp`면 `output = tripped`, 사건 `trip{cause = ocp}`. `ramp`와 `telemetry`에는 항목이 없다 |
 | `relay@1`(채널별) | `close`, `open`: `effect = { toward_safe = de_energize, otherwise = energize }`, `state`로 확인, 쌍 `contact`. 레벨 `state`(`closed open unknown`, `not_known = ["unknown"]`), 출처의 상한 `setpoint_readback` | `readback`(멤버 없음). `pulse`: `pulse(width)` energize, 쌍 `contact`(16.3절), `device_timed`, `timed_by = "width"`. `metering`: 레벨 `current`(A, measured) | 역할이 고른다: 위치 `open`(`open`, `state == open`), `closed`(`close`, `state == closed`). 기본 위치 없음 | 상태 `state`(`open`). 그룹 `readback`, `pulse`. `close`, `open`, 그리고 `pulse`: `state = closed`, `{width}` 뒤에 `state = open`. `metering`에는 항목이 없다 |
-| `debugger@1` | 한계 종류 `voltage`(`target_power`의 검사, 16.3절). `connect`, `disconnect`, `reset(mode)`(`(halt\|run)`), `halt`, `go`: stimulate, `state`로 확인. `step` stimulate. `wait_halt(timeout)` stimulate, `blocks`, `timed_by = "timeout"`. `write8`, `write16`, `write32`, `write64`(`addr` address, `value` int), `write_reg(name, value)`: destructive. `break_set(addr)`, `break_clear(addr)`: stimulate. 레벨 `state`(`running halted disconnected unknown`, `not_known`), `read8..64(addr, mask)`(값 int, `mask`의 기본값은 그 폭의 모든 비트), `reg(name, mask)`. 사건 `halted{reason, pc}`(`reason`은 `request breakpoint step fault unknown`, 기본 필드 `reason`; `pc`는 address) | `flash`: `load(image, verify)` destructive, `uninterruptible`, `verify`의 기본값 `true`; 레벨 `image`(`none loaded unknown`, 출처 `commanded`). `symbols`: 레벨 `var(name)`(int). `script`: `run(text)` unguarded. `trace`: 스트림 `trace`. `target_power`: `power_on(voltage)` energize, `voltage`는 한계 `voltage`(역할의 `feeds` 레일이 묶는다), 쌍 없음; `power_off` de_energize. 안전 위치가 `power_off`를 보내지 않는다(16.3절) | 역할이 고른다: `leave`(기본, 아무것도 보내지 않는다), `halt`(`halt`, `state == halted`), `disconnect`(`disconnect`, `state == disconnected`) | 상태 `state`(`disconnected`), `image`(`none`), `reset_mode`(`none`). 표 `memory`(address → int), `symbol`(text → int). 그룹 `flash`, `symbols`. `connect`·`halt`는 `state = halted`(`halt`는 사건 `halted{reason = request}`도 낸다), `disconnect`는 `disconnected`, `go`는 `running`, `load`는 `image = loaded`. `reset`은 `reset_mode = {mode}`이고, 규칙 둘이 그 순간에 그 모드를 상태로 옮긴다: `reset_mode == halt`면 `state = halted`, `reset_mode == run`이면 `state = running`, 둘 다 `reset_mode = none`(사건은 내지 않는다, 22절 25행). 읽기 `state`, `image`, `read8..64` = `memory[{addr}] & {mask}`, `var` = `symbol[{name}]`. 표는 DUT 모델이 채운다(행 e1). `step`, `wait_halt`, 쓰기, 레지스터, 중단점, `script`, `trace`, `target_power`에는 항목이 없다 |
+| `debugger@1` | 한계 종류 `voltage`(`target_power`의 검사, 16.3절). `connect`, `reset(mode)`(`(halt\|run)`), `go`: stimulate, `state`로 확인. `disconnect`, `halt`: `{ toward_safe = de_energize, otherwise = stimulate }`(3단계, 17.4절: 안전 위치로 고른 역할에서 `de_energize`), `state`로 확인. `step` stimulate. `wait_halt(timeout)` stimulate, `blocks`, `timed_by = "timeout"`. `write8`, `write16`, `write32`, `write64`(`addr` address, `value` int. `addr`의 쓰기 너비 `span` 1, 2, 4, 8바이트, 3단계, 17.4절), `write_reg(name, value)`: destructive. `break_set(addr)`, `break_clear(addr)`: stimulate. 레벨 `state`(`running halted disconnected unknown`, `not_known`), `read8..64(addr, mask)`(값 int, `mask`의 기본값은 그 폭의 모든 비트), `reg(name, mask)`. 사건 `halted{reason, pc}`(`reason`은 `request breakpoint step fault unknown`, 기본 필드 `reason`; `pc`는 address) | `flash`: `load(image, verify)` destructive, `uninterruptible`, `verify`의 기본값 `true`; 레벨 `image`(`none loaded unknown`, 출처 `commanded`). `symbols`: 레벨 `var(name)`(int). `script`: `run(text)` unguarded. `trace`: 스트림 `trace`. `target_power`: `power_on(voltage)` energize, `voltage`는 한계 `voltage`(역할의 `feeds` 레일이 묶는다), 쌍 없음, 놓는 동작 `power_off`(`released_by`, 3단계, 17.4절); `power_off` de_energize. 안전 위치가 `power_off`를 보내지 않는다(16.3절) | 역할이 고른다: `leave`(기본, 아무것도 보내지 않는다), `halt`(`halt`, `state == halted`), `disconnect`(`disconnect`, `state == disconnected`) | 상태 `state`(`disconnected`), `image`(`none`), `reset_mode`(`none`). 표 `memory`(address → int), `symbol`(text → int). 그룹 `flash`, `symbols`. `connect`·`halt`는 `state = halted`(`halt`는 사건 `halted{reason = request}`도 낸다), `disconnect`는 `disconnected`, `go`는 `running`, `load`는 `image = loaded`. `reset`은 `reset_mode = {mode}`이고, 규칙 둘이 그 순간에 그 모드를 상태로 옮긴다: `reset_mode == halt`면 `state = halted`, `reset_mode == run`이면 `state = running`, 둘 다 `reset_mode = none`(사건은 내지 않는다, 22절 25행). 읽기 `state`, `image`, `read8..64` = `memory[{addr}] & {mask}`, `var` = `symbol[{name}]`. 표는 DUT 모델이 채운다(행 e1). `step`, `wait_halt`, 쓰기, 레지스터, 중단점, `script`, `trace`, `target_power`에는 항목이 없다 |
 | `console@1` | `send(text)`, `send_line(text)`, `send_bytes(data)`: stimulate, 확인 없음. 안전 동작 `close` de_energize, `state`로 확인. 레벨 `state`(`open closed`, 출처 `setpoint_readback`). 사건 `line{text}`. 파생 사건 `number(pattern, unit)`: `from = "line"`, `extract = "number"`. 스트림 `capture`(`records = "line"`) | `control_lines`: `set_dtr(level)`, `set_rts(level)`(bool), `send_break`: stimulate | 고정: `close`, `state == closed` | 상태 `state`(`open`). 스트림 `capture`. 보내기 셋은 아무것도 바꾸지 않는다(`set = {}`). `close`는 `state = closed`. `line` 사건은 DUT 모델의 `emit`이 낸다(행 e1) |
 | `can@1` | `send(id, data)` stimulate. 안전 동작 `bus_off` de_energize, `state`로 확인. 레벨 `state`(`on off`). 사건 `frame{id, data, dlc}`(int, bytes, int), 기본 필드 `data`, 필터 인자 `id`(`filter = "id"`). 스트림 `log`(`records = "frame"`) | `fd`(멤버 없음). `error_frames`: 사건 `error_frame{kind}`(text) | 고정: `bus_off`, `state == off` | 상태 `state`(`on`). 스트림 `log`. `send`는 아무것도 바꾸지 않는다. `bus_off`는 `state = off`. `frame`은 DUT 모델의 `emit`이 낸다 |
 | `raw@1`(끝점) | `send(data)`, `query(data)`: unguarded. `query`의 출력 `reply`(bytes). 읽기 없음 | 없음 | `safe = "none"` | `twin = "none"` |
@@ -921,10 +921,10 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 
 | 파일 | 바이트 | 줄 | sha256 |
 |---|---|---|---|
-| `pack.toml` | 530 | 31 | `ebf09bb4f69b6b1967261f5de2bd9e323ac3183cfce801571865142026be3bcd` |
-| `types/supply.type.toml` | 3217 | 143 | `a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb` |
+| `pack.toml` | 530 | 31 | `71b2e2e915c2a3f94692e15c7da0fb5688e50fdd3c9876af87e8d0a49af09e01` |
+| `types/supply.type.toml` | 3247 | 144 | `9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b` |
 | `types/relay.type.toml` | 1125 | 55 | `eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be` |
-| `types/debugger.type.toml` | 4801 | 243 | `bc5426d7dd8b5c96f12225cb8e0bd6e9ac4861c01a81dc27381c59c1247eb0df` |
+| `types/debugger.type.toml` | 4953 | 248 | `18129ff230e233531de59cc8fb45dcdbbafc013988f218e0008c3185556f4c83` |
 | `types/console.type.toml` | 1326 | 72 | `8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931` |
 | `types/can.type.toml` | 958 | 55 | `b018203fc994b3510f395db05c1da7060b2c09219e6c3d50e834be0741d95345` |
 | `types/raw.type.toml` | 250 | 16 | `7f114c55eb7f3ee2795ff49bff651bdcf4b6f9cd8d08aac7af5c7dd4dfd0d37d` |
@@ -932,6 +932,24 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 - `fixtures/s2/digests/std.txt`: 첫 줄 `hbs-digests 1`, 그다음 이 표의 차례로 일곱 줄 `sha256:<16진수>  packs/std/<경로>`. 꼴은 `tests.txt`, `example.txt`와 같다. S2-CX 전까지 경로 칸은 `fixtures/s2/packs/std/<경로>`였다. S2-CX는 경로 칸과 그것을 견주는 시험 셋(`hbs_catalog`의 `tests/std_files`, `hbs_files`의 `tests/std_pack_files`, `tests/registry_digests`)의 경로만 바꿨고 값은 그대로다(꾸러미 S2-C 결정 24절의 3).
 - `supply.type.toml`은 1단계 파일의 모든 줄을 그 차례로 지킨다. 예외는 쌍둥이의 `state` 한 줄이다: 인라인 표는 TOML에서 뒤에 늘릴 수 없어서, 1단계의 줄 끝에 새 변수를 이어 쓴 줄이 되었다(부록 B D-3.3의 "앞부분으로 읽힌다"를 이 한 줄이 어긴다).
 - 팩 다이제스트와 레지스트리 내용 다이제스트의 손 계산 표본은 계약 26의 `digests/registry.txt`(행 f)다.
+- 표의 값은 17.4절의 개정 뒤의 바이트다(계약 변경 S3-CS가 `pack.toml`, `supply.type.toml`, `debugger.type.toml`의 줄을 제자리에서 고쳤다).
+
+### 17.4 3단계 개정 0.3.0 (계약 변경 S3-CS 행 CS-b)
+
+3단계 안전 관문(설계 12장, 16장 3.6절)이 std에 거는 규칙(26절)과 항목을 std가 지나도록 고친 판이다. 근거: ADR 0032 F, G, S, N 계획 OD-10, OD-11, OD-33 (a), OD-37 (a), 부록 1 0.2절의 F-4~F-6, 관문 I1, I3, I9, I11.
+
+| 파일 | 바뀐 줄 | 관문, 규칙 |
+|---|---|---|
+| `pack.toml` | `version = "0.3.0"`(2단계 `0.2.0`). `license`는 자리표시 `LicenseRef-hbstudio` 그대로 | ADR 0032 S, OD-37 (a) |
+| `types/supply.type.toml` | `[group.protection.verb.clear_trip]`에 `requires_fresh = ["setpoint"]`(`effect` 다음 줄, `on`과 같은 꼴) | I11: 트립을 지우기 전에도 설정값을 읽어 역할의 한계에 댄다 |
+| `types/debugger.type.toml` | `[verb.disconnect]`, `[verb.halt]`의 `effect = { toward_safe = "de_energize", otherwise = "stimulate" }`(릴레이의 꼴) | I3, 26.1절의 규칙. 설계 3장의 표 |
+| 같은 파일 | `[verb.write8.param.addr]`~`[verb.write64.param.addr]`에 `span = 1`, `2`, `4`, `8`(`type` 다음 줄) | I9, 26.3절. 값은 바이트의 수다 |
+| 같은 파일 | `[group.target_power.verb.power_on]`에 `released_by = "power_off"`(`effect` 다음 줄) | I1, 26.2절 |
+
+- `relay`, `console`, `can`, `raw`의 바이트는 그대로다(17.3절의 표, `std.txt`의 그 줄).
+- **`clear_trip`의 쌍둥이**(부록 1 1.7절 CS-b의 1). 16.9절의 완전성은 `requires_fresh`가 이름 붙인 읽기에 쌍둥이 항목을 요구한다. `setpoint`의 항목 `[twin.reading.setpoint]`은 `on`의 `requires_fresh` 때문에 이미 있다. 그래서 쌍둥이 쪽에 더할 것이 없다: `[twin.verb.clear_trip]`(`output = on`)도 그대로다. 그 읽기로 실행 때 무엇을 하는지(무효화 사건 뒤의 다시 읽기)는 엔진의 몫이다(S3-N2).
+- 여섯 타입은 진단 없이 복호되고 `hbs_catalog::fixtures`의 `std_supply_v1()`, `std_debugger_v1()`(손으로 지은 값, 이 개정을 실었다)과 같다(`tests/std_decode`, `hbs_files`의 `tests/data_files`). 안전 동작의 규칙과 놓는 동작의 규칙에 걸리지 않는다(`tests/std_types`, 레지스트리 시험).
+- 바이트와 줄 수는 `wc -lc`, 다이제스트는 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. 팩 다이제스트 `c3af9032…dbe3c`(`registry.txt`의 `pack std 0.3.0`)와 그것을 담은 1·2단계 기준은 같은 꾸러미의 행 CS-c가 제자리에서 다시 냈다(`fixtures/README.md` 2단계 절의 덧붙임 7).
 
 ## 18. 하류에 둔 적응 (계약 24의 W-3)
 
@@ -1067,7 +1085,8 @@ pub enum PartProblem { Manifest { diagnostics: Vec<Diagnostic>, text: String },
     NotText { file: String, valid_up_to: usize, bytes: Vec<u8> }, Missing { file: String }, Unreadable { file: String, detail: String },
     Findings { file: String, diagnostics: Vec<Diagnostic>, text: String } }
 pub enum PlaceProblem { Unreadable { place: PackPlace, path: String, detail: String }, ManifestMissing { place: PackPlace, folder: String },
-    TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 } }   // 적재기의 골격 답 갈래는 S2-N8이 없앴다
+    TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 },   // 적재기의 골격 답 갈래는 S2-N8이 없앴다
+    Linked { place: PackPlace, folder: String }, NotPinned { place: PackPlace, folder: String } }   // 뒤의 둘: S3-CS CS-b, 23.14절
 // 명령
 pub struct CommandId { pub name: TypeName, pub major: Option<u32> }                 // + Ord, Hash
 impl CommandId { pub fn as_text(&self) -> String; }
@@ -1093,6 +1112,7 @@ pub enum HitField { Id, Title, Help }                                           
 #[non_exhaustive] pub enum RegistryProblem { PlaceNotRead { place: PackPlace }, Place(PlaceProblem),
     Pack { place: PackPlace, folder: String, problem: PartProblem }, PackHasCode { id: TypeName, place: PackPlace },
     PackConflict { id: TypeName, places: Vec<PackPlace> }, PackPinUnsatisfied { id: TypeName, wanted: String },
+    PackPinAmbiguous { id: TypeName, versions: Vec<String> },                       // S3-CS CS-b, 23.14절
     TypePinUnsatisfied { name: TypeName, major: u32 }, Unit(UnitProblem),
     TwinNoneOutsideProduct { id: TypeId, pack: TypeName, file: String },
     ReleaseUnfit { id: TypeId, pack: TypeName, file: String, fault: ReleaseFault },   // S3-CS CS-a, 26.2절
@@ -1149,30 +1169,30 @@ impl Registry {
 | `PackPlace` | 철자 | 자리 |
 |---|---|---|
 | `Product` | `product` | `<설치>\packs\` |
-| `User` | `user` | `%LOCALAPPDATA%\hbstudio\packs\`. 2단계에 읽지 않는다: `RegistryProblem::PlaceNotRead { place: User }` 하나가 그렇게 말한다(OD-62 (a)) |
+| `User` | `user` | `%LOCALAPPDATA%\hbstudio\packs\<id>\<version>\`. 2단계에는 읽지 않았다(OD-62 (a)). 3단계에는 적재기가 그 자리를 받으면 읽고, 프로젝트가 `[pack]`으로 고정한 팩만 조각이 된다(계약 변경 S3-CS, 23.14절). 자리를 받지 않은 적재(S3-GW2 전의 앱)는 `RegistryProblem::PlaceNotRead { place: User }` 하나가 그렇게 말한다 |
 | `Project` | `project` | `<프로젝트>\.hbstudio\packs\` |
 
 철자는 기록 머리의 `PackPlace`(`hbs_record.md` 4.3절)와 같다. 두 크레이트는 서로 의존하지 않아서 타입이 둘이다. 머리를 쓰는 쪽(계약 50)이 옮긴다.
 
 | `PackState` | 철자(기록 머리의 팩 항목 `state`) | 뜻 | 2단계에 생기는가 |
 |---|---|---|---|
-| `Product` | `product` | 설치 목록이 확인한 제품 팩. 허용이 필요 없다 | 아니다: 설치 목록이 없다(OD-46 (a)) |
-| `ProductUnverified` | `product_unverified` | 제품 자리에 있지만 아무것도 확인하지 않은 팩. 허용이 필요 없는 상태가 아니다 | 예: 제품 자리의 모든 팩 |
+| `Product` | `product` | 확인된 제품 팩: 제품 자리의 팩이 이 판의 제품 팩 기대 표(id, 판, 팩 다이제스트)와 같다(`hbs_files.md` 33절). 허용이 필요 없다 | 아니다: 설치 목록이 없었다(OD-46 (a)). 3단계에는 적재기가 기대 표로 준다(계약 변경 S3-CS, N 계획 OD-36 (a)) |
+| `ProductUnverified` | `product_unverified` | 제품 자리에 있지만 기대 표와 같지 않은 팩(그 표에 없는 id, 다른 판, 다른 바이트, 읽지 못한 나열 파일). 허용이 필요 없는 상태가 아니다 | 예: 제품 자리의 모든 팩. 3단계에는 기대 표와 같지 않은 제품 자리의 팩 |
 | `Enabled` | `enabled` | 이 PC에서 지금의 다이제스트로 허용됨 | 부르는 쪽이 `states`로 줄 때만(3단계의 신뢰 기록) |
 | `NotEnabled` | `not_enabled` | 이 PC에서 허용되지 않음 | 예: 프로젝트 자리의 모든 팩 |
 | `Changed` | `changed` | 다른 다이제스트로 허용됨(허용 뒤 바뀜) | 부르는 쪽이 줄 때만 |
 | `Development` | `development` | 사람이 "개발 중"으로 둔 프로젝트 팩 | 부르는 쪽이 줄 때만 |
 
-- 상태는 적재기가 정한다: `states`가 그 id에 준 상태, 없으면 제품 자리는 `ProductUnverified`, 프로젝트 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_files.md` 29.1절). 레지스트리는 상태를 싣기만 하고 해석하지 않는다.
+- 상태는 적재기가 정한다: `states`가 그 id에 준 상태, 없으면 제품 자리는 기대 표의 답(`Product`나 `ProductUnverified`, `hbs_files.md` 33절), 사용자 자리와 프로젝트 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_files.md` 29.1절). 레지스트리는 상태를 싣기만 하고 해석하지 않는다.
 - 2단계에 코드 없는 팩은 상태와 상관없이 선언을 낸다(OD-4 (b), ADR 0028 A). 상태는 기록 머리와 그 선언을 보이는 화면에 함께 보인다.
-- 화면 낱말: `NotEnabled`는 `ux.md` 3절의 `허용 안 됨`, `Changed`는 `허용 뒤 바뀜`, `Development`는 `개발 중`, `ProductUnverified`는 `제품 자리(미검증)`이다(꾸러미 S2-C 결정 23절의 12. 계약 27 행 b가 `ux.md` 3절과 10절에 적었다).
+- 화면 낱말: `NotEnabled`는 `ux.md` 3절의 `허용 안 됨`, `Changed`는 `허용 뒤 바뀜`, `Development`는 `개발 중`, `ProductUnverified`는 `제품 자리(미검증)`이다(꾸러미 S2-C 결정 23절의 12. 계약 27 행 b가 `ux.md` 3절과 10절에 적었다). `Product`는 `제품 자리(확인됨)`이다(주도 세션이 `ux.md` 3절에 더했다, N 계획 OD-84 (a). 원문 뷰의 진단 띠와 `pack list`에 보이고 완성 항목에는 붙지 않는다).
 
 ### 23.4 `build`의 동작 (S2-N6)
 
 `build(parts, product_units)`는 실패하지 않는다. 문제는 내용이다. 단계마다:
 
 1. **조각.** `manifest`가 `None`인 조각은 id가 없다. 아무것도 내지 않고 `packs()`에 없다. 그 `problems`가 레지스트리 문제가 된다(`Pack { place, folder, problem }`).
-2. **같은 id.** 매니페스트가 있는 조각을 모두 id로 묶는다. 코드가 있는 조각과 다이제스트가 없는 조각도 묶는다: 3에서 빠질 쪽이 있어도 같은 id의 다른 쪽이 말없이 이기지 않는다(설계 4장). 두 자리의 같은 id는 두 `digest`가 모두 있고 같으면 팩 하나(`places`는 둘, 항목의 나머지는 `PackPlace` 차례로 앞 자리의 것)다. 아니면(다르거나, 한쪽이라도 `None`) `PackConflict { id, places }`이고 어느 쪽도 고르지 않는다. 충돌한 조각 가운데 3에서 빠지지 않는 것은 `selected: false`로 `packs()`에 든다.
+2. **같은 id.** 매니페스트가 있는 조각을 모두 id로 묶는다. 코드가 있는 조각과 다이제스트가 없는 조각도 묶는다: 3에서 빠질 쪽이 있어도 같은 id의 다른 쪽이 말없이 이기지 않는다(설계 4장). 사용자 자리의 조각(3단계, 23.14절)은 고정이 판을 고른다: 고정이 맞는(`Fits`) 사용자 조각 하나만 다른 자리의 조각과 함께 아래 규칙에 들고, 맞지 않는 사용자 조각은 `selected: false`인 항목이며 충돌에 들지 않는다. 고정이 맞는 사용자 조각이 둘 이상이면 `PackPinAmbiguous { id, versions }`이고 그 id의 어느 조각도 고르지 않는다(모두 `selected: false`인 항목). 고정이 맞는 조각이 없고 맞지 않는 사용자 조각만 있으면 `PackPinUnsatisfied { id, wanted }` 하나다. 두 자리의 같은 id는 두 `digest`가 모두 있고 같으면 팩 하나(`places`는 둘, 항목의 나머지는 `PackPlace` 차례로 앞 자리의 것)다. 아니면(다르거나, 한쪽이라도 `None`) `PackConflict { id, places }`이고 어느 쪽도 고르지 않는다. 충돌한 조각 가운데 3에서 빠지지 않는 것은 `selected: false`로 `packs()`에 든다.
 3. **내지 않는 조각.** 다음 조각은 아무것도 내지 않고 `packs()`에 없다.
    - 코드: `manifest.has_code`인 조각. 조각마다 `PackHasCode { id, place }`다(OD-4 (b)).
    - 다이제스트 없음: `digest`가 `None`인 조각(나열된 파일 가운데 읽지 못한 것이 있다). 그 바이트를 이름 붙일 다이제스트가 없어서 `PackEntry`도, 내용 다이제스트의 줄(23.8절)도 지을 수 없다. 다이제스트를 지어내지 않는다. 따로 된 문제는 없다: 적재기는 `None`과 함께 읽지 못한 파일의 `Missing`이나 `Unreadable`을 그 조각의 `problems`에 준다(`hbs_files.md` 29.1절의 3).
@@ -1181,7 +1201,7 @@ impl Registry {
 6. **복호.** 고른 팩의 타입 파일마다 5의 표로 `decode_type`. 진단이 있으면 그 타입은 없고 `Pack { place, folder, problem: Findings { file, diagnostics, text } }`다. `text`는 그 조각의 `TypeFilePart::text`이고 진단의 범위는 그 글 안이다(계약 변경 S2-C4, `hbs_files.md` 16.1절의 적재의 문제). 꼴이 맞는 선언 표 `[unit.<기호>]`에는 복호가 지적을 더하지 않는다: `with_units`가 받지 않은 선언의 문제는 5의 `Unit` 하나다. 그 기호를 쓰는 양은 단위 표에 그 기호가 없으므로 `unit-unknown`을 받는다. 복호한 타입의 `twin`이 `None`이고 그 팩의 `places`에 `Product`가 없으면 그 타입은 없고 `TwinNoneOutsideProduct { id, pack, file }`다(16.11절, 부록 B D-3.2). 그다음 놓는 동작의 규칙(3단계, 26.2절): `release_faults(타입)`이 비지 않으면 그 타입은 없고 잘못마다 `ReleaseUnfit { id, pack, file, fault }`다(동작의 차례). 남은 타입 가운데 다른 팩이 같은 타입 id를 내면 둘 다 빠지고 `DuplicateType { id, packs }`다.
 7. **명령.** 남은 타입마다 멤버 명령(23.5절). 고른 팩의 그룹(`groups`)마다 글을 `hbs_script::parse`로 읽는다. 진단이 있으면 모두 `Pack { place, folder, problem: Findings { file, diagnostics, text } }` 하나이고(`text`는 `GroupFilePart::text`), 심각도 `error`인 것이 있으면 그 파일에서 명령을 만들지 않는다. 아니면 그 파일의 `group` 줄 가운데 이름이 id의 마지막 조각인 것을 찾는다. 정확히 하나면 그 정의를 23.6절로 만든다(출처 `Pack(팩 id)`). 없거나 둘 이상이면 명령은 없고 `GroupNotDefinedOnce { id, pack, file, lines }`다(`lines`는 그런 줄의 1부터 센 번호, 오름차순, 없으면 빈 목록). 첫 줄을 고르지 않는다. 같은 id의 명령이 둘이면 둘 다 빠지고 `DuplicateCommand`다.
 8. **타입 고정.** `type_pins`의 `(이름, major)`마다 그 id의 타입이 없으면 `TypePinUnsatisfied`다. 고정은 `pins()`에 그대로 남는다.
-9. **안 읽은 자리.** `not_read`의 자리마다 `PlaceNotRead`.
+9. **안 읽은 자리.** `not_read`의 자리마다 `PlaceNotRead`(3단계에는 적재기가 사용자 자리를 받지 않았을 때만이다, 23.3절).
 
 `problems()`의 차례:
 
@@ -1311,8 +1331,8 @@ impl Registry {
 | 이름 | 돌려주는 것 |
 |---|---|
 | `registry_pinned()` | `registry_two_majors()`의 타입에 고정 `supply = 1` |
-| `std_pack_entry()` | 제품 자리의 std 팩: `std` 0.2.0, `ProductUnverified`, 팩 다이제스트 `digest_std_pack()`, 라이선스 `LicenseRef-hbstudio`, 고름, 드라이버 없음, 여섯 타입 |
-| `std_registry()` | 프로젝트 파일 없이 제품 자리의 std 팩에서 `build`가 낼 레지스트리: 그 팩, 여섯 타입(타입 id 차례), 제품 단위, 고정 없음, 문제 `PlaceNotRead { User }` 하나 |
+| `std_pack_entry()` | 제품 자리의 std 팩: `std` 0.3.0, `Product`(계약 변경 S3-CS: 기대 표의 바이트), 팩 다이제스트 `digest_std_pack()`, 라이선스 `LicenseRef-hbstudio`, 고름, 드라이버 없음, 여섯 타입 |
+| `std_registry()` | 프로젝트 파일과 사용자 자리 없이 제품 자리의 std 팩에서 `build`가 낼 레지스트리(S3-GW2 전의 앱이 짓는 꼴): 그 팩, 여섯 타입(타입 id 차례), 제품 단위, 고정 없음, 문제 `PlaceNotRead { User }` 하나 |
 | `std_snapshot()` | `std_registry()`의 세대 1, `content`는 `digest_std_registry()` |
 | `digest_std_pack()`, `digest_std_registry()`, `digest_example_registry()` | `registry.txt`의 값 |
 | `TEXT_DIGESTS_REGISTRY` | `registry.txt`의 글 |
@@ -1380,6 +1400,25 @@ S2-N6이 닫았다. 시험의 자리: 두 손 조각 fixture의 `build`는 `test
 - **같은 표.** 제품 표에 이 목록을 팩마다 한 항목(목록이 처음 든 차례)으로 `with_units`에 한 번 주면 `units()`와 같은 표다: 23.4절 5가 같은 선언을 같은 차례로 넘겼기 때문이다(한 팩의 선언은 목록에서 이어져 있다). 그것을 짓는 함수는 `hbs_wire::record::pack_unit_table`이고, 기록 머리(`unit_table`)와 시뮬레이터(`hbs_sim.md` 19.1절의 3)가 그것으로 짓는다(`hbs_wire.md` 19.2절).
 - **본문.** `build`(S2-N6의 본문)는 23.4절 5에서 `with_units`에 넘긴 팩마다의 선언 목록을 그 차례로 펼쳐 싣는다(꾸러미 S2-C3m, 3b 병합). 선언이 없는 고른 팩은 목록에 아무것도 더하지 않는다. 23.10절의 손으로 지은 레지스트리는 `build`가 같은 조각에서 낼 목록을 싣는다: `registry_two_dimensions()`는 `(alpha, rpm)`, `(beta, bpm)`, `registry_unit_conflict()`는 받지 않은 두 선언 `(alpha, rpm)`, `(beta, rpm)`, `registry_demo()`는 `(demo, rpm)`이다. 그 밖의 fixture 레지스트리(`std_registry()`: std 파일은 단위를 선언하지 않는다, 1단계의 레지스트리)는 빈 목록이다.
 - 시험: `src/registry.rs`의 단위 시험(지은 레지스트리가 준 선언을 팩과 함께 그 차례로 준다, `new`의 레지스트리와 조각이 없는 `build`는 빈 목록). `tests/packs/`와 `tests/build/`는 `build`의 레지스트리를 fixture와 `==`로 견주므로 이 목록도 견준다. `tests/packs/`의 `the_pack_units_are_the_declarations_given_to_with_units`: 세 fixture의 목록이 손으로 적은 선언과 같고, 그 목록을 팩마다 한 항목으로 제품 표의 `with_units`에 주면 `units()`와 같은 표와 `RegistryProblem::Unit`과 같은 문제가 나온다. 이 크레이트는 `hbs_wire`를 모르므로 시험이 `pack_unit_table`의 묶음(팩마다 한 항목, 처음 든 차례)을 손으로 한다.
+
+### 23.14 사용자 팩 자리와 링크한 폴더 (계약 변경 S3-CS 행 CS-b)
+
+3단계에 사용자 자리 `%LOCALAPPDATA%\hbstudio\packs\<id>\<version>\`가 레지스트리에 든다(ADR 0032 H, N 계획 OD-12 (a), 설계 4장 "위치"). 자리를 찾고 읽는 것은 적재기다(`hbs_files.md` 19절, 29.1절). 이 절은 조각과 문제와 `build`의 몫이다.
+
+- **조각.** 사용자 자리의 조각은 프로젝트가 `[pack]`으로 고정한 id의 팩뿐이다. `folder`는 그 자리 안의 두 폴더 `<id>\<version>`이다. 판은 매니페스트의 `version`이고 판 폴더의 이름에서 읽지 않는다(AGENTS 2의 1). `pin`은 그 고정이 매니페스트의 판에 맞는지다(`Fits`, `Unfit`).
+- **고정하지 않은 사용자 팩.** 조각이 아니고 `PlaceProblem::NotPinned { place: User, folder: "<id>\<version>" }` 하나다. 레지스트리에도 그 내용 다이제스트에도 들지 않는다: 레지스트리는 이 PC에 놓인 고정하지 않은 사용자 팩에 기대지 않는다. 그 팩의 매니페스트는 복호하지 않고 나열된 파일도 읽지 않는다.
+- **판 고르기**(23.4절 2). 고정이 맞는 판 하나를 고르고, 둘 이상이 맞으면(`^0` 같은 요구) 고르지 않는다: `PackPinAmbiguous { id, versions }`(조각의 차례로 판). 첫 일치도, 가장 높은 판도 고르지 않는다(FB-8). 같은 id가 사용자 자리와 다른 자리에 같은 바이트로 있으면 팩 하나이고 `places`가 둘이다. 다른 바이트면 `PackConflict`이고 어느 쪽도 고르지 않는다.
+- **링크.** 자리 안의 링크(junction, 심볼릭 링크)는 따라가지 않고 `PlaceProblem::Linked { place, folder }` 하나다(꾸러미 S2-C 결정 55절의 2). `folder`는 그 자리 안의 이름이다(사용자 자리에서는 `<id>`이거나 `<id>\<version>`).
+- **안 읽은 자리.** 적재기가 사용자 자리를 받지 않으면(`PackPlaces::user`가 `None`) `not_read`가 `[User]`이고 `PlaceNotRead { User }` 하나다. S3-GW2 전의 앱이 그렇다(꾸러미 S3-C 결정 6절의 3). 명령줄(`hbs.exe`)은 언제나 그 자리를 받는다(`hbs_cli.md` 4절): 그 자리를 알 수 없으면 아무것도 읽기 전에 종료 2로 멈춘다(8.5절). 그래서 1·2단계 기준(사용자 팩이 없는 PC의 답)에는 이 문제와 기록 머리의 `not_read` 항목이 없다.
+- **차례.** `NotPinned`는 `Place`의 하나이고 적재기가 준 차례(발견의 문제 다음, 사용자 자리의 폴더 차례)다. `PackPinAmbiguous`는 그 id의 자리에서 `PackPinUnsatisfied`의 자리에 든다(23.4절의 차례 3).
+
+**표면의 바뀜(W-3, 이름으로).** `PlaceProblem`에 `Linked`, `NotPinned`(`#[non_exhaustive]`가 아니다. 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 `hbs_cli`의 `src/load_text.rs` 하나이고 같은 꾸러미가 맞췄다), `RegistryProblem`에 `PackPinAmbiguous`(`#[non_exhaustive]`). 명령줄의 글은 `hbs_cli.md` 20.9절이다. 앱의 글은 G 행 b1, b2의 것이다(지금은 `hbs_workspace`가 이 문제를 받지 않는다: 앱은 사용자 자리를 읽지 않는다).
+
+**시험.** `tests/build`의 `in_the_user_place_the_pin_chooses_the_version`(고른 판, 고르지 않은 판의 항목, 다른 자리의 같은 바이트, 둘이 맞는 고정). 적재기와 함께 보는 사례는 `hbs_files`의 `tests/user_place`다.
+
+**보장.** 고르기는 고정과 바이트로만 한다: 판의 높낮이, 폴더 이름, 자리의 차례로 고르지 않는다. 고정하지 않은 사용자 팩은 레지스트리의 어떤 값(팩, 타입, 명령, 내용 다이제스트)에도 들지 않고 문제로만 보인다.
+
+**호출자가 가정하면 안 되는 것.** 사용자 자리의 팩이 허용되었다(상태는 부르는 쪽이 `states`로 준다. 지금은 `NotEnabled`다). `PlaceNotRead { User }`가 없으면 사용자 팩이 있다. 판 폴더의 이름이 그 판이다.
 
 ## 24. 구현 꾸러미 S2-N6이 정한 읽기
 
@@ -1464,7 +1503,7 @@ pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                
 
 3단계 안전 관문(설계 12장, 16장 3.6절, req 4장의 관문 I1, I3, I9)의 몫 가운데 타입 파일과 레지스트리가 지는 것이다. 근거: 설계 3장("안전 동작의 규칙", "놓는 동작"), 7장("가드와 한계", 놓는 동작), ADR 0032 F와 G, N 계획 OD-10, OD-11, OD-33 (a), T-7(규칙 하나, 부르는 곳 둘), T-14(작성자가 정하는 철자), 판정 파일 4절의 3(놓는 동작의 규칙은 레지스트리에), 부록 1 0.2절의 F-4~F-6.
 
-- 이 행은 std 팩의 바이트를 바꾸지 않는다. 2단계 std의 `debugger@1`은 안전 동작의 규칙(26.1절)과 놓는 동작의 규칙(26.2절)에 걸린다. 같은 꾸러미의 행 CS-b가 std를 개정한다(17절). 세 행은 한 번에 병합된다.
+- 이 행은 std 팩의 바이트를 바꾸지 않는다. 2단계 std의 `debugger@1`은 안전 동작의 규칙(26.1절)과 놓는 동작의 규칙(26.2절)에 걸린다. 같은 꾸러미의 행 CS-b가 std를 개정했다(17.4절, 0.3.0). 세 행은 한 번에 병합된다.
 - 골격은 없다. 새 함수 둘은 진짜 본문이고 `NotInThisStage`가 없다.
 
 ```rust
@@ -1516,7 +1555,7 @@ pub enum CatalogKind { /* 16.11절의 종류 */ SafeVerbInvalid }               
 | `safe-verb-invalid` | `binding` | 안전 상태가 보내는 동작이 안전 쪽으로 `de_energize`가 아니거나 매개변수를 선언한다 | 그 안전 상태의 `verb` 값(고정 상태는 `safe`의 `verb`, 위치는 `[safe.position.<낱말>]`의 `verb`) |
 
 - 순서는 5.4절 그대로이고 이 종류는 `CatalogKind`의 끝이다. 문장에는 동작의 이름과, 등급이나 매개변수의 이름이 든다(문장은 계약이 아니다).
-- 2단계 std의 `debugger@1`(`halt`, `disconnect`가 `stimulate`, 부록 1 F-4)은 이 규칙에 걸린다. 행 CS-b가 두 동작을 `{ toward_safe = "de_energize", otherwise = "stimulate" }`(릴레이의 꼴)로 개정한다(설계 3장의 표).
+- 2단계 std의 `debugger@1`(`halt`, `disconnect`가 `stimulate`, 부록 1 F-4)은 이 규칙에 걸린다. 행 CS-b가 두 동작을 `{ toward_safe = "de_energize", otherwise = "stimulate" }`(릴레이의 꼴)로 개정했다(설계 3장의 표, 17.4절).
 - 2단계 엔진의 갈래 `SafeVerbParams`(필수 매개변수만, 역할의 위치만, 결정 47절의 C10)를 이 규칙이 대신한다(N 계획 9절 둘째 표의 4행).
 
 **사례 표.** `fixtures::safe_verb_cases()`가 사례 열셋을 준다(19.2절의 규칙: 손으로 지은 값이고 복호기와 규칙 함수를 부르지 않는다). 사례마다 작은 타입 `t@1`의 타입 파일 글, 그 글과 같은 선언을 손으로 지은 `DeviceType`, 실행의 역할이 고르는 위치 낱말, 규칙이 찾는 잘못이다. 이 크레이트의 시험이 글을 복호하고 `hbs_engine`의 시험이 손으로 지은 타입을 엔진에 준다: 한 표를 두 길이 읽는다.
@@ -1554,7 +1593,7 @@ pub enum CatalogKind { /* 16.11절의 종류 */ SafeVerbInvalid }               
 
 - 선언한 타입은 그 짝을 레지스트리에서 읽는다: `registry.type_by_id(id)`의 `verb(동작)`의 `released_by`.
 - 그 동작으로 범위 끝과 실행 끝에 놓고 저장하는 안전 계획에 싣는 것은 엔진이다(설계 7장, S3-N2). 이 행은 선언과 그 규칙까지다.
-- 2단계 std의 `debugger.power_on`(그룹 `target_power`, 쌍 없음, 16.3절의 예외)은 이 규칙에 걸린다. 행 CS-b가 `released_by = "power_off"`를 단다.
+- 2단계 std의 `debugger.power_on`(그룹 `target_power`, 쌍 없음, 16.3절의 예외)은 이 규칙에 걸린다. 행 CS-b가 `released_by = "power_off"`를 달았다(17.4절).
 
 ### 26.3 쓰기 너비 (관문 I9, OD-33 (a))
 
@@ -1567,7 +1606,7 @@ pub enum CatalogKind { /* 16.11절의 종류 */ SafeVerbInvalid }               
 
 - 인자(`Param`)가 아니라 동작에 둔 까닭: `Param`의 구조체 리터럴이 이 크레이트 밖(`hbs_engine`의 `tests/stage_two/forms.rs`)에 있어 멤버를 더하면 그 크레이트가 깨진다(W-3). 인자마다 한 항목을 동작에 두면 같은 사실을 그 리터럴을 깨지 않고 싣는다.
 - 레지스트리는 너비가 없는 `destructive` 동작을 거부하지 않는다: 없음으로 읽힐 뿐이다. 그런 호출을 거부하는 것(OD-33 (a)의 fail-closed)과 `[addr, addr + span - 1]`이 영역 하나에 통째로 드는지 보는 것은 가드의 몫이다(S3-N2).
-- std의 `write8`~`write64`가 1, 2, 4, 8을 선언하는 것은 행 CS-b다. `write_reg`에는 `address` 인자가 없다.
+- std의 `write8`~`write64`가 1, 2, 4, 8을 선언하는 것은 행 CS-b다(17.4절). `write_reg`에는 `address` 인자가 없다.
 
 ### 26.4 고른 철자와 그 이유 (N 계획 T-14)
 

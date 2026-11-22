@@ -35,6 +35,9 @@ pub(crate) const GROUP_GO: &str = "group go\n  param dev acme.x\n  dev.off\n";
 
 /// The product place, the project folder, relative to the root of a case.
 pub(crate) const PRODUCT: &str = "설치 폴더/packs";
+/// The user pack place of the cases: a scratch folder given as a value (contract change S3-CS),
+/// never this PC's. It is not there unless a case writes into it.
+pub(crate) const USER: &str = "사용자 자리/packs";
 pub(crate) const PROJECT: &str = "프로젝트 폴더";
 pub(crate) const PROJECT_PACKS: &str = "프로젝트 폴더/.hbstudio/packs";
 pub(crate) const TEST: &str = "프로젝트 폴더/tests/t 1.hbt";
@@ -86,7 +89,10 @@ impl Load {
 impl Case {
     pub(crate) fn new(prefix: &str) -> Case {
         let root = scratch_dir(prefix).join("적재 시험");
-        let install = Install::beside(&root.join("설치 폴더").join("hbs.exe"));
+        let install = Install::beside(&root.join("설치 폴더").join("hbs.exe")).with_user_packs(
+            USER.split('/')
+                .fold(root.clone(), |path, part| path.join(part)),
+        );
         fs::create_dir_all(install.packs()).unwrap();
         Case { root, install }
     }
@@ -188,8 +194,6 @@ impl Case {
     }
 }
 
-const USER_NOT_READ: &str = "hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)";
-
 /// The places the registry was loaded from, each once in the order of its first pack folder:
 /// the place and the folder its pack folders are in.
 fn places(inputs: &Inputs) -> Vec<(PackPlace, PathBuf)> {
@@ -215,9 +219,9 @@ fn type_name(text: &str) -> TypeName {
 
 /// The registry is built from the product place and the project place, generation 1, with the
 /// content digest of the selected packs (not of a pack the project's pin leaves out) and the
-/// type pins; the user place is a problem line. Slips: the project place not given, a pack of a
-/// place left out, another generation, a content digest of every pack or without the pins, the
-/// user place read.
+/// type pins; the user place that is not there is no line (contract change S3-CS). Slips: the
+/// project place not given, a pack of a place left out, another generation, a content digest of
+/// every pack or without the pins, an absent user place said unreadable.
 #[test]
 fn the_registry_comes_from_the_product_and_the_project_place() {
     let case = Case::standard("cli-loader-places");
@@ -285,10 +289,74 @@ fn the_registry_comes_from_the_product_and_the_project_place() {
             &[(type_name("acme.x"), 1)]
         )
     );
-    assert_eq!(load.lines_at("hbs: 팩 자리"), [USER_NOT_READ]);
+    assert_eq!(load.lines_at("hbs: 팩 자리"), Vec::<&str>::new());
     assert_eq!(
         load.err.last().map(String::as_str),
         Some("hbs: 팩 gamma: 고정 =9.0.0에 맞는 팩이 없다")
+    );
+}
+
+/// The user place of the install is read (contract change S3-CS, `hbs_cli.md` 20.4 A3): a pack
+/// the project pins with `[pack]` is in the registry from its `<id>\<version>` folder, the pin
+/// chooses its version, and a pack it does not pin is one line and no part of the content
+/// digest; without a user place given (`Install::beside`) the registry says it was not read.
+/// Slips: the user place not given to the loader, an unpinned user pack loaded or left unsaid,
+/// the version folder read as a version, the content digest over the unpinned pack.
+#[test]
+fn the_user_place_gives_the_packs_the_project_pins() {
+    let case = Case::standard("cli-loader-user");
+    let beta = "type = \"beta.y@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n";
+    case.write(&format!("{USER}/beta/판 하나/types/y.type.toml"), beta);
+    case.write(
+        &format!("{USER}/beta/판 하나/pack.toml"),
+        "id = \"beta\"\nversion = \"1.0.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [\"pack.toml\", \"types/y.type.toml\"]\n\n[[type]]\nfile = \"types/y.type.toml\"\n",
+    );
+    case.write(
+        &format!("{USER}/gamma/2.0.0/pack.toml"),
+        "id = \"gamma\"\nversion = \"2.0.0\"\nhost_api = \"^1\"\nlicense = \"MIT\"\nfiles = [\"pack.toml\"]\n",
+    );
+    case.write(
+        &format!("{PROJECT}/hbstudio.toml"),
+        "schema = 1\n\n[pack]\nbeta = \"=1.0.0\"\n",
+    );
+    let load = case.load(&[TEST], DUT);
+    let inputs = &load.loaded().inputs;
+    let user: Vec<(PackPlace, PathBuf)> = inputs
+        .packs
+        .iter()
+        .filter(|pack| pack.place == PackPlace::User)
+        .map(|pack| (pack.place, pack.folder.clone()))
+        .collect();
+    assert_eq!(
+        user,
+        [(PackPlace::User, case.path(&format!("{USER}/beta/판 하나")))]
+    );
+    let ids: Vec<(&str, bool)> = inputs
+        .snapshot
+        .registry
+        .packs()
+        .iter()
+        .map(|pack| (pack.id.as_str(), pack.selected))
+        .collect();
+    assert_eq!(ids, [("acme", true), ("beta", true)]);
+    assert_eq!(
+        load.lines_at("hbs: 팩 자리"),
+        ["hbs: 팩 자리 user: gamma\\2.0.0: 쓸 수 없음(프로젝트가 고정하지 않은 팩)"]
+    );
+    let with_gamma = inputs.snapshot.content.clone();
+    fs::remove_dir_all(case.path(&format!("{USER}/gamma"))).unwrap();
+    let load = case.load(&[TEST], DUT);
+    assert_eq!(load.loaded().inputs.snapshot.content, with_gamma);
+    assert_eq!(load.lines_at("hbs: 팩 자리"), Vec::<&str>::new());
+
+    let unread = Case {
+        root: case.root.clone(),
+        install: Install::beside(&case.path("설치 폴더").join("hbs.exe")),
+    };
+    let load = unread.load(&[TEST], DUT);
+    assert_eq!(
+        load.lines_at("hbs: 팩 자리"),
+        ["hbs: 팩 자리 user: 쓸 수 없음(읽지 않음)"]
     );
 }
 
@@ -303,7 +371,7 @@ fn a_project_without_its_pack_folder_and_no_project_give_the_product_place_only(
         places(&load.loaded().inputs),
         [(PackPlace::Product, case.path(PRODUCT))]
     );
-    assert_eq!(load.lines_at("hbs: 팩 자리"), [USER_NOT_READ]);
+    assert_eq!(load.lines_at("hbs: 팩 자리"), Vec::<&str>::new());
 
     case.write("밖 폴더/t 2.hbt", TEST_TEXT);
     case.write("밖 폴더/board.dut.toml", DUT_TEXT);
@@ -1244,12 +1312,7 @@ fn each_registry_problem_row_shows_its_line() {
         let case = Case::standard(prefix);
         let wanted = make(&case);
         let lines = problem_lines(&case);
-        assert_eq!(
-            lines.first().map(String::as_str),
-            Some(USER_NOT_READ),
-            "{prefix}: {lines:?}"
-        );
-        let rest = &lines[1..];
+        let rest = &lines[..];
         match wanted.as_slice() {
             [Want::Excerpt { head, last }] => {
                 assert!(rest.len() >= 2, "{prefix}: {lines:?}");
@@ -1425,11 +1488,10 @@ fn a_finished_load_writes_its_lines_in_the_order_of_20_5() {
         .iter()
         .filter(|line| place(line) == "registry")
         .collect();
-    assert_eq!(registry.len(), 3, "{:?}", load.err);
-    assert_eq!(registry[0], USER_NOT_READ);
-    assert_eq!(registry[1], "hbs: 팩 자리 product: 빈 팩: pack.toml이 없다");
+    assert_eq!(registry.len(), 2, "{:?}", load.err);
+    assert_eq!(registry[0], "hbs: 팩 자리 product: 빈 팩: pack.toml이 없다");
     assert!(
-        registry[2].starts_with(&format!(
+        registry[1].starts_with(&format!(
             "{}:4:1 error[key-unknown] ",
             case.shown(&format!("{PRODUCT}/fx/types/t.type.toml"))
         )),
@@ -1477,14 +1539,13 @@ fn a_load_that_stops_writes_what_it_read_then_its_message() {
         }
     );
     let n = load.err.len();
-    assert!(n >= 4, "{:?}", load.err);
+    assert!(n >= 3, "{:?}", load.err);
     assert!(load.err[0].starts_with(&case.shown(TEST)), "{:?}", load.err);
     assert!(
-        load.err[n - 3].starts_with(&format!("{}:1:1 error[", model.display())),
+        load.err[n - 2].starts_with(&format!("{}:1:1 error[", model.display())),
         "{:?}",
         load.err
     );
-    assert_eq!(load.err[n - 2], USER_NOT_READ);
     assert_eq!(
         load.err[n - 1],
         format!(

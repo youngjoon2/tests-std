@@ -54,7 +54,8 @@ pub enum TypeLookup<'a> {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistryProblem {
-    /// A place that was not read in this stage (the user place, plan OD-62 (a)).
+    /// A place that was not read: the user place when the loader was given none (the app
+    /// before S3-GW2, S3-C decisions 6.3; in stage 2 always, plan OD-62 (a)).
     PlaceNotRead { place: PackPlace },
     /// A problem of a place, as the loader found it.
     Place(PlaceProblem),
@@ -76,6 +77,10 @@ pub enum RegistryProblem {
     /// A `[pack]` pin that the found version of the id does not fit, or that names no found
     /// pack.
     PackPinUnsatisfied { id: TypeName, wanted: String },
+    /// A `[pack]` pin that two or more versions of the id in the user place fit: their
+    /// versions in the parts' order. No part of the id is selected: neither the first nor the
+    /// highest is chosen (FB-8, S3-C plan OD-12 (a), contract change S3-CS).
+    PackPinAmbiguous { id: TypeName, versions: Vec<String> },
     /// A `[type]` pin whose major no selected pack declares.
     TypePinUnsatisfied { name: TypeName, major: u32 },
     /// A unit declaration of a selected pack that is not in the table.

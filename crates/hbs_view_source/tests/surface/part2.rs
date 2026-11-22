@@ -168,7 +168,7 @@ fn a_completion_item_gives_its_menu_row() {
 #[test]
 fn each_pack_state_has_its_word_or_none() {
     let words = [
-        (PackState::Product, None),
+        (PackState::Product, Some("제품 자리(확인됨)")),
         (PackState::ProductUnverified, Some("제품 자리(미검증)")),
         (PackState::Enabled, None),
         (PackState::NotEnabled, Some("허용 안 됨")),

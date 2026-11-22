@@ -282,7 +282,10 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
 
 /// The packs of one id (2 to 4): one pack for parts of equal digests, else a conflict and no
 /// selection; parts with code and parts without a digest have no entry; a pin the version
-/// does not fit leaves the pack unselected. The problems of the id come in the order of
+/// does not fit leaves the pack unselected. In the user place the pin chooses the version
+/// (stage 3, `hbs_catalog.md` 23.4 step 2): only a user part the pin fits is considered with
+/// the parts of the other places, the other versions are unselected entries, and a pin two
+/// user versions fit selects no part of the id. The problems of the id come in the order of
 /// `hbs_catalog.md` 23.4.
 fn choose<'p>(
     id: &TypeName,
@@ -290,40 +293,49 @@ fn choose<'p>(
     unmatched_pins: &[(TypeName, String)],
     problems: &mut Vec<RegistryProblem>,
 ) -> Vec<Chosen<'p>> {
-    let one_bytes = parts
+    let user_fits = |part: &PackPart| part.place == PackPlace::User && part.pin == PinFit::Fits;
+    let fitting: Vec<&PackPart> = parts
+        .iter()
+        .copied()
+        .filter(|part| user_fits(part))
+        .collect();
+    let ambiguous = fitting.len() > 1;
+    let (considered, left): (Vec<&'p PackPart>, Vec<&'p PackPart>) =
+        parts.iter().copied().partition(|part| {
+            !ambiguous && (part.place != PackPlace::User || part.pin == PinFit::Fits)
+        });
+    let one_bytes = considered
         .windows(2)
         .all(|pair| pair[0].digest.is_some() && pair[0].digest == pair[1].digest);
-    let conflict = parts.len() > 1 && !one_bytes;
+    let conflict = considered.len() > 1 && !one_bytes;
     if conflict {
         problems.push(RegistryProblem::PackConflict {
             id: id.clone(),
-            places: parts.iter().map(|part| part.place).collect(),
+            places: considered.iter().map(|part| part.place).collect(),
         });
     }
-    let mut code = false;
-    for part in parts {
-        if part
-            .manifest
+    let has_code = |part: &PackPart| {
+        part.manifest
             .as_ref()
             .is_some_and(|manifest| manifest.has_code)
-        {
-            code = true;
-            problems.push(RegistryProblem::PackHasCode {
-                id: id.clone(),
-                place: part.place,
-            });
-        }
+    };
+    for part in parts.iter().filter(|part| has_code(part)) {
+        problems.push(RegistryProblem::PackHasCode {
+            id: id.clone(),
+            place: part.place,
+        });
     }
+    let code = considered.iter().any(|part| has_code(part));
     let mut chosen = Vec::new();
     if conflict {
-        for part in parts {
+        for part in &considered {
             if let Some(entry) = entry_of(&[part], false) {
                 chosen.push(Chosen { entry, part });
             }
         }
     } else if !code
-        && let Some(first) = parts.first()
-        && let Some(mut entry) = entry_of(parts, true)
+        && let Some(first) = considered.first()
+        && let Some(mut entry) = entry_of(&considered, true)
     {
         if let PinFit::Unfit { wanted } = &first.pin {
             entry.selected = false;
@@ -333,6 +345,28 @@ fn choose<'p>(
             });
         }
         chosen.push(Chosen { entry, part: first });
+    }
+    if ambiguous {
+        problems.push(RegistryProblem::PackPinAmbiguous {
+            id: id.clone(),
+            versions: fitting
+                .iter()
+                .filter_map(|part| part.manifest.as_ref())
+                .map(|manifest| manifest.version.clone())
+                .collect(),
+        });
+    } else if considered.is_empty()
+        && let Some(PinFit::Unfit { wanted }) = left.first().map(|part| &part.pin)
+    {
+        problems.push(RegistryProblem::PackPinUnsatisfied {
+            id: id.clone(),
+            wanted: wanted.clone(),
+        });
+    }
+    for part in left {
+        if let Some(entry) = entry_of(&[part], false) {
+            chosen.push(Chosen { entry, part });
+        }
     }
     for (pinned, wanted) in unmatched_pins {
         if pinned == id {

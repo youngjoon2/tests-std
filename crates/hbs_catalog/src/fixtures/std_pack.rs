@@ -1,6 +1,6 @@
-//! The stage-2 std pack (`packs/std/`, contract 24, S2-C plan W-5): the manifest
-//! and the six type files, embedded, their digests, and the types the full decoder of the wave
-//! package must give for the six files, written by hand from `hbs_catalog.md` 16 and 17.
+//! The std pack (`packs/std/`, contract 24, S2-C plan W-5; version 0.3.0 since the contract
+//! change S3-CS): the manifest and the six type files, embedded, their digests, and the types
+//! the decoder gives for the six files, written by hand from `hbs_catalog.md` 16, 17 and 26.
 //!
 //! The values are struct literals; nothing is read from the text. No tree is declared here
 //! (annex B OD-D-16 (a)): the wave package declares the trees it needs in its tests.
@@ -13,7 +13,7 @@ use hbs_script::{CompareOp, Condition};
 use crate::{
     Derived, DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl,
     SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr, TwinLater, TwinReading,
-    TwinRule, TwinTable, TwinVar, TwinVerb, Verb,
+    TwinRule, TwinTable, TwinVar, TwinVerb, Verb, WriteSpan,
 };
 
 /// `packs/std/pack.toml`: the manifest of the std pack.
@@ -40,7 +40,7 @@ const POLL_PERIOD: Nanos = Nanos(100_000_000);
 pub fn digest_std_manifest() -> Digest {
     known(
         "digest_std_manifest",
-        "sha256:ebf09bb4f69b6b1967261f5de2bd9e323ac3183cfce801571865142026be3bcd",
+        "sha256:71b2e2e915c2a3f94692e15c7da0fb5688e50fdd3c9876af87e8d0a49af09e01",
     )
 }
 
@@ -48,7 +48,7 @@ pub fn digest_std_manifest() -> Digest {
 pub fn digest_std_supply() -> Digest {
     known(
         "digest_std_supply",
-        "sha256:a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb",
+        "sha256:9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b",
     )
 }
 
@@ -64,7 +64,7 @@ pub fn digest_std_relay() -> Digest {
 pub fn digest_std_debugger() -> Digest {
     known(
         "digest_std_debugger",
-        "sha256:bc5426d7dd8b5c96f12225cb8e0bd6e9ac4861c01a81dc27381c59c1247eb0df",
+        "sha256:18129ff230e233531de59cc8fb45dcdbbafc013988f218e0008c3185556f4c83",
     )
 }
 
@@ -92,9 +92,10 @@ pub fn digest_std_raw() -> Digest {
     )
 }
 
-/// `supply@1` of the stage-2 file: the stage-1 type with confirming readings and the state
-/// pair `output` (`on`, `off` and `clear_trip`), the not-known word of `output`, the five
-/// groups, and a twin with the protection, watchdog and sense state, ratings and the trip rule.
+/// `supply@1` of the std file: the stage-1 type with confirming readings and the state pair
+/// `output` (`on`, `off` and `clear_trip`, both energizing verbs reading `setpoint` fresh first,
+/// gate item I11), the not-known word of `output`, the five groups, and a twin with the
+/// protection, watchdog and sense state, ratings and the trip rule.
 pub fn std_supply_v1() -> DeviceType {
     let set_confirmed = |verb: Verb, confirmed_by: &str, pair: Option<&str>| Verb {
         confirmed_by: Some(name(confirmed_by)),
@@ -157,16 +158,19 @@ pub fn std_supply_v1() -> DeviceType {
                 EffectClass::Setpoint,
                 vec![limited("current", Dimension::Current, "current")],
             ),
-            set_confirmed(
-                verb(
-                    Some("protection"),
-                    "clear_trip",
-                    EffectClass::Energize,
-                    Vec::new(),
-                ),
-                "output",
-                Some("output"),
-            ),
+            Verb {
+                requires_fresh: vec![name("setpoint")],
+                ..set_confirmed(
+                    verb(
+                        Some("protection"),
+                        "clear_trip",
+                        EffectClass::Energize,
+                        Vec::new(),
+                    ),
+                    "output",
+                    Some("output"),
+                )
+            },
             verb(
                 Some("watchdog"),
                 "arm",
@@ -421,10 +425,13 @@ pub fn std_relay_v1() -> DeviceType {
 
 /// `debugger@1`: the base verbs and readings of design 3 with the event `halted`, the groups
 /// `flash`, `symbols`, `script`, `trace` and `target_power` (whose `power_on` takes the
-/// voltage held against the limit kind `voltage`, which the role's `feeds` rail binds), safe
-/// positions `leave` (the default, nothing sent), `halt` and `disconnect`, and a twin with the
-/// state machine of `state` (`reset` keeps its mode in `reset_mode`, and one rule per mode
-/// turns it into the state at that instant), the memory and symbol tables, and the image state.
+/// voltage held against the limit kind `voltage`, which the role's `feeds` rail binds, and is
+/// released by `power_off`, gate item I1), safe positions `leave` (the default, nothing sent),
+/// `halt` and `disconnect` (their verbs `de_energize` toward the safe side, else `stimulate`,
+/// gate item I3), the write widths of `write8` to `write64` (1, 2, 4, 8 bytes, I9), and a twin
+/// with the state machine of `state` (`reset` keeps its mode in `reset_mode`, and one rule per
+/// mode turns it into the state at that instant), the memory and symbol tables, and the image
+/// state.
 pub fn std_debugger_v1() -> DeviceType {
     let confirmed = |verb: Verb| Verb {
         confirmed_by: Some(name("state")),
@@ -439,6 +446,22 @@ pub fn std_debugger_v1() -> DeviceType {
             EffectClass::Destructive,
             vec![first, param("value", ValueType::Int)],
         )
+    };
+    // The write width of `addr` (`span`, `hbs_catalog.md` 26.3): bytes, not bits.
+    let write_wide = |verb_name: &str, bytes: u64| Verb {
+        spans: vec![WriteSpan {
+            param: name("addr"),
+            bytes,
+        }],
+        ..write(verb_name, param("addr", ValueType::Address))
+    };
+    // A safe position's verb: `de_energize` toward the safe side, else `stimulate` (26.1).
+    let toward_safe = |verb_name: &str| Verb {
+        effect: EffectDecl::BySafeSide {
+            toward_safe: EffectClass::DeEnergize,
+            otherwise: EffectClass::Stimulate,
+        },
+        ..confirmed(stimulate(verb_name, Vec::new()))
     };
     let memory_read = |reading_name: &str, all_ones: i128| Reading {
         params: vec![
@@ -479,12 +502,12 @@ pub fn std_debugger_v1() -> DeviceType {
         groups: names(&["flash", "symbols", "script", "trace", "target_power"]),
         verbs: vec![
             confirmed(stimulate("connect", Vec::new())),
-            confirmed(stimulate("disconnect", Vec::new())),
+            toward_safe("disconnect"),
             confirmed(stimulate(
                 "reset",
                 vec![param("mode", words(&["halt", "run"]))],
             )),
-            confirmed(stimulate("halt", Vec::new())),
+            toward_safe("halt"),
             confirmed(stimulate("go", Vec::new())),
             stimulate("step", Vec::new()),
             Verb {
@@ -496,10 +519,10 @@ pub fn std_debugger_v1() -> DeviceType {
                     vec![param("timeout", quantity(Dimension::Duration))],
                 )
             },
-            write("write8", param("addr", ValueType::Address)),
-            write("write16", param("addr", ValueType::Address)),
-            write("write32", param("addr", ValueType::Address)),
-            write("write64", param("addr", ValueType::Address)),
+            write_wide("write8", 1),
+            write_wide("write16", 2),
+            write_wide("write32", 4),
+            write_wide("write64", 8),
             write("write_reg", param("name", ValueType::Text)),
             stimulate("break_set", vec![param("addr", ValueType::Address)]),
             stimulate("break_clear", vec![param("addr", ValueType::Address)]),
@@ -521,12 +544,15 @@ pub fn std_debugger_v1() -> DeviceType {
                 EffectClass::Unguarded,
                 vec![param("text", ValueType::Text)],
             ),
-            verb(
-                Some("target_power"),
-                "power_on",
-                EffectClass::Energize,
-                vec![limited("voltage", Dimension::Voltage, "voltage")],
-            ),
+            Verb {
+                released_by: Some(name("power_off")),
+                ..verb(
+                    Some("target_power"),
+                    "power_on",
+                    EffectClass::Energize,
+                    vec![limited("voltage", Dimension::Voltage, "voltage")],
+                )
+            },
             verb(
                 Some("target_power"),
                 "power_off",

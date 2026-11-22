@@ -40,7 +40,6 @@ use hbs_run_store::StoreError;
 use hbs_wire::WireError;
 
 use super::{Project, S1_BOOT, S1_BOOT_RUN, copy_project, journal, sent};
-use crate::load::USER_NOT_READ;
 use crate::support::{
     Simulator, case_folder, install, lines_of, record_lines, run_folder, supervised,
 };
@@ -97,6 +96,10 @@ pub(super) struct Lost {
     pub(super) install: PathBuf,
 }
 
+/// The line of the user place an install without one gives (`Install::beside`, `hbs_cli.md` 20.9;
+/// since the contract change S3-CS no longer "in this stage").
+const USER_UNREAD: &str = "hbs: 팩 자리 user: 쓸 수 없음(읽지 않음)";
+
 fn lost(script: &str, limits: &HostLimits) -> Lost {
     lost_edited(script, limits, &|_| {})
 }
@@ -126,6 +129,8 @@ pub(super) fn lost_edited(script: &str, limits: &HostLimits, edit: &dyn Fn(&Path
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let result = run(
         &request,
+        // No user pack place: `safe_order` counts the lines of this harness, the line of the
+        // unread user place among them (`Install::beside`, contract change S3-CS).
         &Install::beside(&hbs),
         limits,
         "9.8.7-test",
@@ -233,6 +238,6 @@ fn the_outstanding_answer_is_awaited_and_the_stored_plan_is_safed_though_the_rec
     assert_eq!(journal(&ran.install), sent(&script));
     // Every channel the safing commanded is confirmed: no line of an unknown end state.
     assert_eq!(ran.said.len(), 4, "{:?}", ran.said);
-    assert_eq!(ran.said[..2], [USER_NOT_READ.to_owned(), port_lost()]);
+    assert_eq!(ran.said[..2], [USER_UNREAD.to_owned(), port_lost()]);
     assert_store_error_last(&ran.said, &ran.folder);
 }

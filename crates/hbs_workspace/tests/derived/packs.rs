@@ -1,7 +1,8 @@
 //! The notes of the packs a document uses (27.32 item 1, OD-39): the packs of the types its
-//! `uses` lines bind and of the pack group commands its `call` lines name, whose state is
-//! neither `Product` nor `Enabled`, in the registry's pack order, each once; a pack the
-//! document does not use is not noted.
+//! `uses` lines bind and of the pack group commands its `call` lines name, whose state is not
+//! `Enabled` (a verified product pack `Product` is noted too since the contract change S3-CS,
+//! `ux.md` 3: the strip shows `제품 자리(확인됨)` where it showed `제품 자리(미검증)`), in the
+//! registry's pack order, each once; a pack the document does not use is not noted.
 
 use gpui::TestAppContext;
 use hbs_catalog::PackState;
@@ -11,10 +12,10 @@ use hbs_workspace::PackNote;
 use super::{open, open_folder, published};
 use crate::support::{Scratch, Services, demo_project, product_place};
 
-/// In the demo project, whose pack `demo` is `NotEnabled` and whose std pack is
-/// `ProductUnverified`: a document that uses a type of each has both notes in the registry's
-/// order; one that calls the demo pack's group only, the demo note; one that uses a std type
-/// only, the std note; one that uses no pack, none.
+/// In the demo project, whose pack `demo` is `NotEnabled` and whose std pack is `Product` (the
+/// bytes of the product pack table, S3-CS): a document that uses a type of each has both notes
+/// in the registry's order; one that calls the demo pack's group only, the demo note; one that
+/// uses a std type only, the std note; one that uses no pack, none.
 #[gpui::test]
 fn the_packs_a_document_uses_are_noted_with_their_state(cx: &mut TestAppContext) {
     let scratch = Scratch::new("derived-packs");
@@ -29,7 +30,7 @@ fn the_packs_a_document_uses_are_noted_with_their_state(cx: &mut TestAppContext)
     };
     let std_note = PackNote {
         pack: type_name("std"),
-        state: PackState::ProductUnverified,
+        state: PackState::Product,
     };
     let cases: [(&str, &str, Vec<PackNote>); 5] = [
         (

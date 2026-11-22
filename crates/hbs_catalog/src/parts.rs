@@ -16,15 +16,19 @@ use crate::pack::{DriverSummary, PackPlace, PackState};
 /// Everything the loader found and read, as plain data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegistryParts {
-    /// One part per pack folder found, in the order product place, project place, and inside a
-    /// place by the bytes of the folder name.
+    /// One part per pack folder found, in the order product place, user place, project place,
+    /// and inside a place by the bytes of the folder name (in the user place `<id>\<version>`:
+    /// by the bytes of the id folder, then of the version folder). The user place gives a part
+    /// only for an id the project pins with `[pack]` (S3-C plan OD-12 (a), ADR 0032 H); the
+    /// loader names each other pack of it in `problems` (`PlaceProblem::NotPinned`).
     pub packs: Vec<PackPart>,
     /// `[type]` of the project file: the type name and the major it pins, in file order.
     pub type_pins: Vec<(TypeName, u32)>,
     /// `[pack]` pins of the project file that name no found pack: the id and the requirement
     /// as written, in file order.
     pub unmatched_pins: Vec<(TypeName, String)>,
-    /// The places that were not read, each once (in stage 2 the user place, plan OD-62 (a)).
+    /// The places that were not read, each once: the user place when the caller gave none (the
+    /// app before S3-GW2, S3-C decisions 6.3; stage 2 never read it, plan OD-62 (a)).
     pub not_read: Vec<PackPlace>,
     /// Problems of a place, not of one pack.
     pub problems: Vec<PlaceProblem>,
@@ -34,7 +38,8 @@ pub struct RegistryParts {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackPart {
     pub place: PackPlace,
-    /// The name of the pack folder as found.
+    /// The name of the pack folder as found; in the user place the two folders
+    /// `<id>\<version>`.
     pub folder: String,
     /// The manifest's declarations. `None` when the manifest did not read or decode; its
     /// problems are in `problems`.
@@ -160,7 +165,8 @@ pub enum PlaceProblem {
         path: String,
         detail: String,
     },
-    /// A folder of the product place without `pack.toml`.
+    /// A folder of the product place, or a version folder of the user place, without
+    /// `pack.toml`.
     ManifestMissing { place: PackPlace, folder: String },
     /// The place holds more pack folders than the loader's bound. Nothing is cut silently.
     TooMany { place: PackPlace, limit: usize },
@@ -170,4 +176,12 @@ pub enum PlaceProblem {
         folder: String,
         limit: u64,
     },
+    /// An entry of the place that is a link (a junction or a symbolic link), where a pack
+    /// folder would be: not followed, since it leads out of the place (S2-C decisions 55 item
+    /// 2, contract change S3-CS). `folder` is its name in the place (in the user place also
+    /// `<id>\<version>`).
+    Linked { place: PackPlace, folder: String },
+    /// A pack of the user place (`<id>\<version>`) whose id the project does not pin with
+    /// `[pack]`: it is not considered and is not a part (S3-C plan OD-12 (a), ADR 0032 H).
+    NotPinned { place: PackPlace, folder: String },
 }

@@ -380,7 +380,7 @@ impl OutlineView {
 - `finding_mark(finding)`: 진단의 범위, 심각도의 모양과 낱말, 진단의 메시지 그대로(줄바꿈이 들 수 있다. 키트가 줄마다 보인다), `has_fix = offers_fix(finding)`.
 - `offers_fix(finding)`: `FixState::Fix(_)`와 `FixState::Refused(_)`에 참이다. 거절된 수정도 위젯이 `QuickFixRequested`를 내게 해서 뷰가 그 거절을 알림으로 보인다(5.3의 10, ER-4). `NoFix`와 `NoFixFunction`에는 거짓이다: 위젯이 `Rejected(NoFixUnderCaret)`로 거절한다(`hbs_ui.md` 28.7).
 - `completion_menu_item(item)`: 이름표는 `label`, 둘째 글은 없다(계약 25의 후보에 그 글이 없다), 도움말은 `help`이고 없으면 `HELP_NOT_GIVEN`(`제공 안 됨`, `ux.md` 4.8), 메모는 `item_note(&item.pack)`이다.
-- `item_note(pack)`: `NoPack`은 없음, `Pack(팩, 상태)`는 상태에 낱말이 있으면 `{팩}: {낱말}`(9.9), `NotNamed`는 `ITEM_PACK_UNKNOWN`(`팩: 알 수 없음`). 팩을 모르는 항목을 허용된 것으로 보이지 않는다(`hbs_workspace.md` 27.33의 5, 결정 27절의 4).
+- `item_note(pack)`: `NoPack`은 없음, `Pack(팩, 상태)`는 상태가 `Product`면 없음(확인된 제품 팩은 허용이 필요 없고 `ux.md` 3절이 완성 항목에 낱말을 붙이지 않는다, 계약 변경 S3-CS), 그 밖에 상태에 낱말이 있으면 `{팩}: {낱말}`(9.9), `NotNamed`는 `ITEM_PACK_UNKNOWN`(`팩: 알 수 없음`). 팩을 모르는 항목을 허용된 것으로 보이지 않는다(`hbs_workspace.md` 27.33의 5, 결정 27절의 4).
 - `quick_fix_menu_item(kind)`: 이름표는 `quick_fix_title(kind)`이고 나머지는 없다.
 
 ### 9.4 장식과 진단 띠 (계획 5.3의 8)
@@ -475,7 +475,7 @@ impl OutlineView {
 | `count_text` | `{낱말} {수}` | 9.3의 낱말 |
 | `unavailable_text` | `{층}: 쓸 수 없음({이유})` | `ux.md` 3 |
 | `stale_text` | `{층}: 낡음` | `ux.md` 3 |
-| `pack_note_text` | `{팩}: {낱말}`. 낱말은 `제품 자리(미검증)`, `허용 안 됨`, `허용 뒤 바뀜`, `개발 중`. `Product`와 `Enabled`에는 없음 | `ux.md` 3 |
+| `pack_note_text` | `{팩}: {낱말}`. 낱말은 `제품 자리(확인됨)`(`Product`, 계약 변경 S3-CS), `제품 자리(미검증)`, `허용 안 됨`, `허용 뒤 바뀜`, `개발 중`. `Enabled`에는 없음. 진단 띠의 항목이다. 완성 항목의 `item_note`는 `Product`와 `Enabled`에 낱말을 붙이지 않는다 | `ux.md` 3 |
 | `OUTLINE_TITLE` | `개요` | `ux.md` 1, 계획 5.3 |
 | `OUTLINE_EMPTY` | `개요 없음` | 계획 5.3 |
 | `OUTLINE_NO_DOCUMENT` | `열린 문서 없음` | 계획 5.3 |

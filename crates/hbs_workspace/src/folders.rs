@@ -107,6 +107,7 @@ mod tests {
         let given = places(Ok(hbs_files::AppFolders {
             roaming: PathBuf::from(r"C:\EXAMPLE\Roaming\hbstudio"),
             local: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio"),
+            user_packs: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio\packs"),
         }));
         let passed = places_of(given);
         assert_eq!(

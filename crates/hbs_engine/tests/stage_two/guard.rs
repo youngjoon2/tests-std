@@ -10,7 +10,7 @@
 use hbs_bench::UnguardedRef;
 use hbs_catalog::fixtures::std_registry;
 use hbs_catalog::{DeviceType, EffectDecl, Param, Registry};
-use hbs_engine::{CallReply, Input, roles_to_open};
+use hbs_engine::{CallReply, EngineError, Input, UnsupportedCause, roles_to_open};
 use hbs_plan::{ImageFact, ImageState};
 use hbs_record::{
     ActionOutcome, EventBody, IdentityCause, IdentityNote, ImageCause, LimitRefusal, LineLimitNote,
@@ -874,8 +874,9 @@ fn an_image_without_a_segment_is_refused_whatever_the_regions() {
     assert!(!called(&run, "load"), "{:?}", run.members());
 }
 
-/// The std registry with `supply@1`'s safe verb `off` made `destructive`: a pack may declare
-/// that (the decoder does not hold a safe verb's class), and the std pack does not.
+/// The std registry with `supply@1`'s safe verb `off` made `destructive`, built by hand: since
+/// the rule of the safe verb (contract change S3-CS, `hbs_catalog.md` 26.1, gate item I3) no
+/// type of a pack place may declare that, and the std pack does not.
 fn destructive_off() -> Registry {
     std_with(|types| {
         for kind in types
@@ -893,8 +894,8 @@ fn destructive_off() -> Registry {
     })
 }
 
-/// A test whose only call the identity is read before is the release of the holding `main.on`
-/// takes: no line of the plan is `destructive`.
+/// A test whose only `destructive` call would be the release of the holding `main.on` takes:
+/// no line of the plan is `destructive`.
 const POWER: &str = "\
 uses supply main
 uses debugger probe
@@ -911,64 +912,55 @@ fn power(text: &str) -> Case {
     case
 }
 
-/// The place of the first line that starts with `start`.
-fn place(lines: &[String], start: &str) -> Option<usize> {
-    lines.iter().position(|line| line.starts_with(start))
+/// The refusal of a type whose safe verb is `destructive` (S3-C decisions 14, R1): it breaks
+/// the rule of the safe verb (`hbs_catalog.md` 26.1), so the engine runs no plan with it.
+fn destructive_safe_verb() -> EngineError {
+    EngineError::Unsupported {
+        role: name("main"),
+        member: name("off"),
+        cause: UnsupportedCause::SafeVerbRule,
+    }
 }
 
-/// Safety-2 of the stage-wide review (section 16.11 step 7, H2, HB-21): a release whose safe
-/// verb is `destructive` reads the identity before it, though no line of the plan is
-/// destructive; the fit binds the conditions for it, and the roles they read are opened when
-/// only a test the selection left out uses them. Mutations caught: the conditions bound only
-/// for a destructive line (no identity read before the release, the guard then answering on no
-/// condition), the identity roles opened only for a destructive line.
+/// Safety-2 of the stage-wide review asked a release whose safe verb is `destructive` to read
+/// the identity first (section 16.11 step 7, H2, HB-21). Since the rule of the safe verb
+/// (contract change S3-CS, gate item I3, S3-C decisions 14 R1) such a type is not run at all:
+/// `Engine::new` refuses it `Unsupported` with the role, the safe verb and `SafeVerbRule`,
+/// whether or not a test the selection left out uses another role, so nothing of the plan is
+/// run and no identity is read. Mutations caught: the type let through because no line of the
+/// plan is `destructive` (the release then called), the refusal only for a selected test.
 #[test]
 fn a_destructive_release_reads_the_identity_first() {
-    let lines = power(POWER).lines();
-    let read = place(
-        &lines,
-        "read probe.read32(addr=0x1FFF0000,mask=4294967295) identity ",
-    );
-    let off = place(&lines, "action main.off file/test:1 done");
-    assert!(
-        matches!((read, off), (Some(read), Some(off)) if read < off),
-        "{lines:#?}"
-    );
-    assert!(
-        lines.contains(&"action main.off file/test:1 done @0 release".to_owned()),
-        "{lines:#?}"
+    let case = power(POWER);
+    assert_eq!(
+        super::answer(case.plan(), case.registry.clone(), case.dut.clone()),
+        Err(destructive_safe_verb())
     );
     let text = format!("{POWER}\ntest Halt\n  probe.halt\n");
-    let selected = power(&text).selected(vec![0]);
+    let selected = power(&text).selected(vec![1]);
     assert_eq!(
-        roles_to_open(&selected.plan(), &selected.registry, &selected.dut),
-        Ok(vec![name("main"), name("probe")])
+        super::answer(
+            selected.plan(),
+            selected.registry.clone(),
+            selected.dut.clone()
+        ),
+        Err(destructive_safe_verb())
     );
 }
 
-/// Safety-2 of the stage-wide review (section 16.11 step 7): an identity mismatch read before
-/// a `destructive` release stops the run as any mismatch does: the release is refused
-/// `identity_mismatch`, the fault follows, the test is left `stopped_on_error`, and the end
-/// safing comes next; the safe verb is not called. Mutations caught: the mismatch of a release
-/// dropped (the run going on as after a refused release: the test `ran_to_end`, no stop).
+/// Safety-2 of the stage-wide review asked an identity mismatch read before a `destructive`
+/// release to stop the run (section 16.11 step 7). Since the rule of the safe verb (S3-C
+/// decisions 14 R1) the type is refused before anything is opened: `roles_to_open` gives the
+/// same refusal as `Engine::new`, so the host opens no role, reads no identity and calls no safe
+/// verb. Mutations caught: `roles_to_open` answering roles to open for a type `Engine::new`
+/// refuses (the host would open the device and then stop as an internal fault).
 #[test]
 fn an_identity_mismatch_before_a_release_stops_the_run() {
-    let run = power(POWER)
-        .hook(answer_read(
-            "read32",
-            int("read32", 0xDEAD, Origin::Measured),
-        ))
-        .run();
-    let lines: Vec<String> = run.lines.iter().map(super::describe).collect();
-    let part = between(&lines, "action main.off", "safe main");
-    let expected = [
-        "action main.off file/test:1 refused:identity_mismatch release",
-        "fault identity_mismatch",
-        "leave test file/test:1 stopped_on_error @0",
-        "safe main done",
-    ];
-    assert_lines(&part, &expected);
-    assert!(!called(&run, "off"), "{:?}", run.members());
+    let case = power(POWER);
+    assert_eq!(
+        roles_to_open(&case.plan(), &case.registry, &case.dut),
+        Err(destructive_safe_verb())
+    );
 }
 
 /// E2e-1 of the stage-wide review (section 16.11 "조건의 묶음"): `Engine::new` binds the

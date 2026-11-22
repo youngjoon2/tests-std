@@ -153,7 +153,7 @@ fn registry_txt_is_lf_text_whose_every_value_is_the_digest_of_its_text() {
     assert_eq!(
         labels,
         [
-            "pack std 0.2.0",
+            "pack std 0.3.0",
             "pack acme.relay8 0.1.0",
             "registry std",
             "registry example",
@@ -199,7 +199,7 @@ fn the_std_pack_digest_is_pack_digest_over_the_seven_listed_files() {
         );
     }
     let value = pack_digest(&files);
-    assert_eq!(value, block("pack std 0.2.0").digest);
+    assert_eq!(value, block("pack std 0.3.0").digest);
     assert_eq!(value, digest_std_pack());
     assert_eq!(std_pack_entry().digest, value);
 }
@@ -217,7 +217,7 @@ fn the_example_pack_digest_is_pack_digest_over_its_two_files() {
 /// selected, the five `[type]` pins of its `hbstudio.toml`).
 #[test]
 fn the_registry_content_digests_are_registry_content_digest_of_their_packs_and_pins() {
-    let std_pack = pack("std", "0.2.0", digest_std_pack());
+    let std_pack = pack("std", "0.3.0", digest_std_pack());
     let only_std = registry_content_digest(std::slice::from_ref(&std_pack), &[]);
     assert_eq!(only_std, block("registry std").digest);
     assert_eq!(only_std, digest_std_registry());
