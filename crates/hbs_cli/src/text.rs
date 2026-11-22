@@ -19,7 +19,7 @@ use hbs_text::{Position, TextDocument};
 use hbs_wire::WireError;
 
 use crate::diagnostic::utf8_place;
-use crate::save::SaveStep;
+use hbs_files::SaveStep;
 
 /// The file name of the record in a run folder (`hbs_run_store.md` 3): `<기록>` of 8.3 and 8.4.
 pub(crate) const RECORD_FILE: &str = "run.jsonl";

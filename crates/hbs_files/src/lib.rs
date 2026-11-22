@@ -8,8 +8,9 @@
 //! The description document is `docs/interfaces/hbs_files.md`. The crate reads a TOML
 //! document into a ranged tree, reads the input files of a run as exact bytes with their
 //! digest, applies the path rules (a path relative to the file it is written in, the name a
-//! DUT profile file gives, the project folder of a file) and computes the digests. It writes no
-//! file and reads no environment variable or setting; the app's folders come from the Windows
+//! DUT profile file gives, the project folder of a file) and computes the digests. It saves a
+//! file through the shared compare, temporary-file and replace operation (S3-CX b), and reads
+//! no environment variable or setting; the app's folders come from the Windows
 //! known-folder call. It reads the chain of a DUT profile file, finds the packs of the product,
 //! the user and the project place, reads the files their manifests list into the parts of a registry,
 //! reads the segments of an image and the file one import names, and makes range patches of a
@@ -34,6 +35,8 @@ mod patch;
 mod places;
 mod product;
 mod project;
+mod save;
+mod save_version;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
@@ -68,3 +71,8 @@ pub use places::{
 };
 pub use product::{ExpectedPack, PRODUCT_PACK_TABLE, product_state};
 pub use project::{FindProjectError, PROJECT_FILE, find_project, project_pack_place};
+pub use save::{
+    MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
+    prepare_save, save_file,
+};
+pub use save_version::SaveVersion;

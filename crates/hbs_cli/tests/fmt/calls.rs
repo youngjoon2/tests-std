@@ -26,7 +26,7 @@ fn case_of(name: &str) -> (&'static str, &'static str) {
     (case.text, case.formatted.unwrap())
 }
 
-/// The temporary file of the `number`-th save of a call in this process, beside `target`, as
+/// The temporary file of the `number`-th prepared save in this process, beside `target`, as
 /// 19.2 item 2 names it.
 fn temporary_of(target: &Path, number: u64) -> PathBuf {
     target.with_file_name(format!(".hbs-save-{}-{number}.tmp", std::process::id()))
@@ -61,16 +61,22 @@ impl io::Write for Broken {
 
 #[test]
 fn a_save_whose_temporary_name_is_taken_fails_its_first_step_and_the_next_file_is_saved() {
+    // A worker has its own process counter, independent of concurrent fmt tests.
+    if crate::support::supervised(
+        "fmt::calls::a_save_whose_temporary_name_is_taken_fails_its_first_step_and_the_next_file_is_saved",
+    ) {
+        return;
+    }
     let root = scratch_dir("cli-fmt-taken");
     let folder = root.join("정리 폴더");
     fs::create_dir(&folder).unwrap();
-    let (spacing, _) = case_of("spacing");
+    let (spacing, spacing_formatted) = case_of("spacing");
     let (indent4, indent4_formatted) = case_of("indent4");
     let first = folder.join("a b.hbt");
     let second = folder.join("c.hbt");
     fs::write(&first, spacing).unwrap();
     fs::write(&second, indent4).unwrap();
-    // The first save of the call would make the name with number 1: it is taken.
+    // The first save of this worker process would make number 1: it is taken.
     let taken = temporary_of(&first, 1);
     fs::write(&taken, b"not this call's").unwrap();
     let mut out = Vec::new();
@@ -92,6 +98,12 @@ fn a_save_whose_temporary_name_is_taken_fails_its_first_step_and_the_next_file_i
     // The second file is saved, through the next number.
     assert_eq!(fs::read_to_string(&second).unwrap(), indent4_formatted);
     assert!(!temporary_of(&second, 2).exists());
+    // A later fmt call must not restart at 1 and collide with the untouched old name.
+    let (code, err) = called(&[&first], false, &mut out);
+    assert_eq!(code, FmtCode::Clean, "{err}");
+    assert_eq!(fs::read_to_string(&first).unwrap(), spacing_formatted);
+    assert_eq!(fs::read(&taken).unwrap(), b"not this call's");
+    assert!(!temporary_of(&first, 3).exists());
     fs::remove_dir_all(&root).unwrap();
 }
 

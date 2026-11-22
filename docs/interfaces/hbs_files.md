@@ -4,7 +4,7 @@
 
 - 크레이트: `hbs_files`. IO 계층이다. 순수 데이터 크레이트 가운데 `hbs_text`, `hbs_schema`, `hbs_catalog`, `hbs_bench`에 의존한다(`hbs_catalog`과 `hbs_bench`는 계약 23과 26의 적재를 위해 S2-C1 행 c가 매니페스트에 더했다. 계약 26의 적재기 `load_registry`가 둘을 쓴다). `.hbt`를 해석하지 않으므로 `hbs_script`에는 일반 의존이 없다(계획 4절 계약 23). 외부 크레이트는 `toml_edit` 0.22.27(기능 `parse`만, TOML 1.0)과 `sha2` 0.10.9다(꾸러미 S1-C 결정 OD-39). 계약 변경 S2-C4가 Windows 대상에 `windows` =0.62.2(기능 `Win32_System_Com`, `Win32_UI_Shell`: known-folder 호출 하나)를 더했다(30절).
 - 하는 일: TOML 문서를 범위 있는 트리(`hbs_schema::Tree`)로 읽는다. 실행의 입력 파일을 정확한 바이트와 그 다이제스트로 읽는다. 상대 경로와 프로필 이름의 경로 규칙을 적용한다. 다이제스트를 계산한다: 제품에서 다이제스트를 계산하는 크레이트는 이것 하나다(`architecture/quality-rules.md` RS-8). 계약 23: 오류에 붙는 원문 발췌, 프로필 사슬, 프로젝트 뿌리, 팩 발견, 팩 다이제스트, 범위 패치, 이미지 구간, import 하나의 읽기, 파일 이름의 종류, 앱 자리(30절).
-- 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). `.hbt`를 해석하지 않는다(import의 닫힘은 `hbs_plan::close_imports`). 파일을 쓰지 않는다. 편집기 문서의 읽기와 쓰기는 `hbs_workspace`의 일이다(설계 11, 계약 45).
+- 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). `.hbt`를 해석하지 않는다(import의 닫힘은 `hbs_plan::close_imports`). 편집기 문서의 상태·판·사건은 `hbs_workspace`의 일이다(계약 45). S3-CX b부터 파일 하나의 비교·임시 쓰기·교체는 이 크레이트의 `save_file`(36절)이 맡는다.
 - 상태: 계약 16의 표면은 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. 11절의 `runs.txt` 항목은 S1-15의 시험이 닫았다. 계약 23의 표면은 구현되었다: 골격이던 함수(14.1절의 표)는 구현 꾸러미 S2-N8이 채웠고(27절) 이 크레이트에 `NotInThisStage`가 없다. 계약 26의 표면(29절)도 모두 진짜 본문이다(`load_registry`는 S2-N8). 계약 변경 S2-C4의 앱 자리(`app_places`, 30절)는 진짜 본문이다. S2-N8이 계약의 글이 고르지 않은 자리에서 고른 읽기는 31절이다. 계약 변경 S3-CS(행 CS-a, CS-b)가 이미지 형식의 규칙(22절), 사용자 팩 자리와 링크(19절, 29.1절, 30절), 제품 팩 확인(33절)을 진짜 본문으로 더했다. 골격은 없다.
 
 ## 1. 근거
@@ -150,7 +150,7 @@ pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest;
 3. 겹친 키가 든 문서는 거부된다. 값 하나를 골라 읽지 않는다.
 4. `read_input`은 정확한 바이트와 그 다이제스트를 돌려주고, 기대한 다이제스트가 다르면 실패한다.
 5. 다이제스트는 6절의 바이트에서만 나온다. 같은 입력은 같은 다이제스트다.
-6. 어떤 함수도 환경 변수나 설정을 읽지 않고, 파일을 쓰지 않는다.
+6. 어떤 함수도 환경 변수나 설정을 읽지 않는다. S3-CX b의 `save_file`만 요청한 대상 옆 임시 파일을 쓰고 대상을 교체한다(36절). 읽기·해석·경로·다이제스트 함수는 파일을 쓰지 않는다.
 
 ## 8. 호출자가 가정하면 안 되는 것
 
@@ -537,7 +537,7 @@ ELF와 Intel HEX는 내용으로 알아본다. 파일 이름은 보지 않는다
 
 ### 25.1 보장
 
-1. 7절의 보장이 그대로다. 어떤 함수도 환경 변수, 설정, 레지스트리 키를 읽지 않고, 아무것도 쓰지 않는다. 앱 자리(30절)는 Windows의 known-folder 호출 하나를 부르고, 그 호출이 OS 안에서 무엇을 읽는지는 OS의 일이다.
+1. 7절의 보장이 그대로다. 어떤 함수도 환경 변수, 설정, 레지스트리 키를 읽지 않는다. 쓰기는 S3-CX b의 `save_file`(36절)뿐이고 다른 함수는 아무것도 쓰지 않는다. 앱 자리(30절)는 Windows의 known-folder 호출 하나를 부르고, 그 호출이 OS 안에서 무엇을 읽는지는 OS의 일이다.
 2. 발견과 적재는 준 자리와 나열된 파일만 읽는다. 문제는 결과 안의 값이고 건너뛴 팩이 아니다.
 3. `excerpt`의 줄과 칸은 `hbs_text`의 위치 규칙과 같다. 자리가 아닌 바이트에 칸을 지어내지 않는다.
 4. `find_project`는 준 경로만 걷는다. 절대 경로가 아니거나 `..` 조각이 있는 경로는 아무것도 보지 않고 거절한다(`NotAbsolute`, `ParentSegment`): 답이 현재 폴더나 경로를 쓴 꼴에 기대지 않는다. `Ok(None)`은 "프로젝트 없음"이라는 값이다.
@@ -935,3 +935,51 @@ pub fn read_input_limited(path: &Path, expected: Option<&Digest>, limits: InputL
 보장: 한도 안의 입력은 바이트를 바꾸지 않는다. 한도 초과는 이름 있는 실패이고 부분 입력을 발행하지 않는다. 새 설정·환경 변수·프로세스·장비 IO는 없다. 읽기와 메타데이터 조회는 원자적 스냅샷이 아니며, 임의의 동시 쓰기를 막는다고 가정하지 않는다. 한도 안이라는 것이 UTF-8·TOML·스키마·검사를 통과했다는 뜻도 아니다.
 
 시험: `tests/input_limits`의 손 표 열둘, 바이트 같은 값/한 바이트 초과, UTF-8 순서, BOM·세 줄바꿈·한글 바이트·첫 초과 줄, import/조상 층, 다이제스트·원본 보존. CLI `tests/check/limits`는 네 명령, 직접 입력 다섯, import/목록 프로필, 선언된 타입/명령과 불투명 팩 파일을 실제 적재기로 본다. `loader_cases`는 64 MiB 이미지의 같은 값/한 바이트 초과가 Present/Unreadable인 것을 본다.
+
+## 36. 파일 저장 하나 (S3-CX b)
+
+S2-R arch-5·arch-6, ER-7·WU-10과 계약 50의 fmt 저장을 합친다. 몸은 `save_file` 하나다. CLI의 별도 save 모듈은 삭제했고, G의 문서/설정/UI 상태 저장은 GW2가 이 표면으로 옮긴다. `prepare_save`는 IO 없이 한 번 쓸 이름을 배정한다.
+
+```rust
+pub fn prepare_save(target: &Path) -> Result<SaveTarget, SaveFailure>;
+pub fn save_file(target: SaveTarget, bytes: &[u8], baseline: SaveBaseline<'_>)
+    -> Result<(), SaveFailure>;
+pub struct SaveTarget { /* 비공개: target, temporary. Clone 아님 */ }
+impl SaveTarget { pub fn path(&self) -> &Path; pub fn temporary(&self) -> &Path; }
+pub enum MissingFile { Create, Refuse }
+pub enum SaveBaseline<'a> {
+    Unchanged { bytes: &'a [u8], missing: MissingFile },
+    Absent,
+    Seen(&'a SaveVersion),
+    Replace,
+}
+pub enum SaveStep { Compare, WriteTemporary, Replace }
+pub struct SaveIoFailure { pub kind: std::io::ErrorKind, pub os_code: Option<i32>, pub detail: String }
+pub struct SaveLeftover { pub path: PathBuf, pub failure: SaveIoFailure }
+pub enum SaveFailure {
+    ChangedOnDisk { disk: SaveVersion },
+    Step { step: SaveStep, failure: SaveIoFailure, leftover: Option<SaveLeftover> },
+}
+```
+
+`SaveTarget`은 이동해서 한 번만 소비한다. 실패해도 같은 이름을 다시 쓸 수 없다. 배정은 프로세스 전체의 AtomicU64 하나이며 스레드/호출자/폴더와 상관없이 1부터 증가한다. 이름은 대상 옆 `.hbs-save-<프로세스 번호>-<n>.tmp`다. 배정한 뒤 쓰지 않았어도 번호는 돌아오지 않는다. u64 번호를 모두 썼으면 WriteTemporary의 오류 `임시 파일 번호를 모두 사용했다`이고 0으로 돌리지 않는다. 파일이 이미 있는 이름이면 배타 생성이 실패하며, 그 파일을 지우거나 다른 이름으로 재시도하지 않는다.
+
+| 부르는 쪽/사례 | baseline | 없을 때 | 있을 때 |
+|---|---|---|---|
+| fmt | Unchanged { 읽은 바이트, Refuse } | ChangedOnDisk(missing), 다시 만들지 않음 | 바이트가 같을 때만 저장 |
+| 편집기 IfUnchanged | Unchanged { 마지막 읽거나 쓴 바이트, Create } | 새로 저장 | 바이트가 같을 때만 저장 |
+| 새 문서 첫 저장 | Absent | 새로 저장 | ChangedOnDisk(그 판) |
+| 편집기 덮어쓰기 | Seen(사용자가 본 판) | 본 판도 missing일 때만 저장 | 전체 판이 같을 때만 저장 |
+| PC 저장, 설정·UI 상태의 명시적인 전체 쓰기 | Replace | 새로 저장 | 비교 없이 의도한 전체 바이트 교체 |
+
+Replace는 자동 선택/실패 대체가 아니다. 호출자가 전체 교체를 의도하거나 자기 잠금으로 읽기·수정을 보호하는 경우에 명시한다. PC 저장의 잠금·파일 형식·폴더 생성 규칙은 계약 51이다. `save_file`은 폴더를 만들지 않고 저장 길/부모 폴더를 고르지 않는다.
+
+비교는 한 번 연 파일을 64 KiB씩 읽고, Unchanged는 바이트를 직접 견준다(길이까지 같아야 한다). Absent는 파일이 있으면 거부한다. Seen은 전체 판을 견준다. 비교 실패에는 그때 읽은 전체 판을 실으며 파일이 없으면 missing이다. 읽기 실패는 Compare의 Io이고 임시 파일을 만들지 않는다. 비교를 마치면 핸들을 닫는다. Replace는 비교를 생략한다.
+
+`SaveVersion`은 Clone/Eq/Hash인 불투명한 판이다. `of(bytes)`, `missing()`, `is_missing()`을 제공한다. 판의 알고리즘은 기존 작업공간 DiskVersion과 같다: 빈 바이트의 digest로 시작해 앞 digest의 글과 64 KiB 조각을 이은 바이트를 차례로 digest한다. 마지막 조각만 짧을 수 있다. 읽기 조각의 경계에 기대지 않고 전체 파일을 메모리에 올리지 않는다. 파일 없음과 빈 파일은 다르다. 실행 입력 digest와 이 판은 다른 값이다. GW2에서 G의 판 구현도 이 표면을 채택한다.
+
+비교 뒤에는 임시 파일을 create_new로 만들고 모든 바이트를 쓰고 sync_all한 뒤 닫아 rename으로 대상을 바꾼다. 부분 바이트를 대상에 쓰지 않는다. 실패하면 자신이 만든 임시 파일을 지우며, 지우기도 실패하면 primary step/failure와 남은 경로·둘째 failure를 함께 돌려준다. 만든 적 없는 파일은 지우지 않는다. 새 파일의 권한·속성으로 교체하며 원래 속성을 옮기지 않는다(기존 계약 그대로).
+
+보장과 한계: 쓰는 것은 요청한 바이트 그대로이고 BOM·줄바꿈을 바꾸지 않는다. 실패는 대상의 옛 바이트를 남긴다(동시에 다른 작성자가 바꾼 바이트까지 되돌리는 보장이 아니다). 비교와 교체 사이를 잠그지 않으므로 그 사이의 바깥 변경을 막는다고 가정하지 않는다. 호출은 동기 IO이며 UI 호출자는 배경 실행기로 보낸다. 부모 폴더·쓰기 권한·교체 권한이 있다고 가정하지 않는다. 새 설정·환경 변수·네트워크·장비 호출은 없다.
+
+시험은 실제 Windows 공유 모드로 비교 불가/교체 불가, 읽기 전용 속성, 같은 바이트·바뀜·없어짐·다른 판, 선점된 임시 파일, 스레드별 이름을 검사한다. 실패한 교체의 cleanup도 실패하도록 완성된 임시 파일을 공유 모드로 잡아, 두 원인과 남은 바이트 및 다음 저장의 다른 이름을 본다. 이 경우는 저장의 공통 마지막 걸음 `replace`를 직접 부른다. 임시 쓰기 도중의 장치 오류는 실제 디스크로 강제하지 않았다. CLI는 같은 다섯 대상 상태를 공통 함수와 대조하고 기존 fmt 시나리오를 유지한다. 번호 1의 충돌 시험은 다른 fmt 시험의 프로세스 번호 흐름과 섞이지 않게 한도 있는 감독기 안의 독립 작업자에서 돈다.

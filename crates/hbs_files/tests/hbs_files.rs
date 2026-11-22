@@ -56,6 +56,7 @@ mod registry_digests;
 mod registry_load;
 mod robustness;
 mod rules;
+mod saves;
 #[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]

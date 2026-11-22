@@ -10,14 +10,15 @@
 use std::io::Write;
 use std::path::Path;
 
-use hbs_files::{InputClass, read_input_limited};
+use hbs_files::{
+    InputClass, MissingFile, SaveBaseline, SaveFailure, prepare_save, read_input_limited, save_file,
+};
 use hbs_schema::{Layer, Severity};
 use hbs_script::FormatRefusal;
 use hbs_text::{Patch, TextBuffer, TextDocument, TextError};
 
 use crate::command::FmtRequest;
 use crate::diagnostic::{line, utf8_place};
-use crate::save::{SaveFailure, save, temporary_beside};
 use crate::text::{self, say};
 
 /// The exit code of `hbs fmt` (`hbs_cli.md` 19.3). The variants are in the order of their
@@ -43,7 +44,6 @@ pub enum FmtCode {
 pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> FmtCode {
     let mut files = Files {
         check: request.check,
-        saves: 0,
         out_broken: false,
     };
     let mut code = FmtCode::Clean;
@@ -56,8 +56,6 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 /// The state of one call across its files.
 struct Files {
     check: bool,
-    /// How many saves this call began: the number in the name of the next temporary file.
-    saves: u64,
     /// The output failed once: its message was written, and no later line is tried.
     out_broken: bool,
 }
@@ -129,21 +127,33 @@ impl Files {
         formatted: &[u8],
         err: &mut dyn Write,
     ) -> FmtCode {
-        self.saves += 1;
-        match save(formatted, read, path, &temporary_beside(path, self.saves)) {
+        let saved = prepare_save(path).and_then(|target| {
+            save_file(
+                target,
+                formatted,
+                SaveBaseline::Unchanged {
+                    bytes: read,
+                    missing: MissingFile::Refuse,
+                },
+            )
+        });
+        match saved {
             Ok(()) => FmtCode::Clean,
-            Err(SaveFailure::ChangedOnDisk) => {
+            Err(SaveFailure::ChangedOnDisk { .. }) => {
                 say(err, &text::changed_on_disk(path));
                 FmtCode::Errored
             }
             Err(SaveFailure::Step {
                 step,
-                detail,
+                failure,
                 leftover,
             }) => {
-                say(err, &text::save_failed(path, step, &detail));
+                say(err, &text::save_failed(path, step, &failure.detail));
                 if let Some(leftover) = &leftover {
-                    say(err, &text::leftover(&leftover.path, &leftover.detail));
+                    say(
+                        err,
+                        &text::leftover(&leftover.path, &leftover.failure.detail),
+                    );
                 }
                 FmtCode::Errored
             }
@@ -190,7 +200,6 @@ mod tests {
     fn files() -> Files {
         Files {
             check: false,
-            saves: 0,
             out_broken: false,
         }
     }
@@ -243,6 +252,90 @@ mod tests {
         );
         assert!(err.is_empty());
         assert_eq!(fs::read(&path).unwrap(), formatted);
+        fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn fmt_and_the_shared_save_agree_on_unchanged_changed_missing_locked_and_readonly() {
+        use hbs_files::{MissingFile, SaveBaseline, SaveFailure, prepare_save, save_file};
+        use std::fs::OpenOptions;
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let folder = scratch_dir("cli-fmt-common-save").join("공통 저장");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("a.hbt");
+        for state in ["unchanged", "changed", "missing", "locked", "readonly"] {
+            fs::write(&path, if state == "changed" { b"bad" } else { b"old" }).unwrap();
+            let permissions = fs::metadata(&path).unwrap().permissions();
+            if state == "missing" {
+                fs::remove_file(&path).unwrap();
+            }
+            if state == "readonly" {
+                let mut readonly = permissions.clone();
+                readonly.set_readonly(true);
+                fs::set_permissions(&path, readonly).unwrap();
+            }
+            let held = if state == "locked" {
+                Some(
+                    OpenOptions::new()
+                        .read(true)
+                        .share_mode(0)
+                        .open(&path)
+                        .unwrap(),
+                )
+            } else {
+                None
+            };
+            let shared = save_file(
+                prepare_save(&path).unwrap(),
+                b"new",
+                SaveBaseline::Unchanged {
+                    bytes: b"old",
+                    missing: MissingFile::Refuse,
+                },
+            );
+            if shared.is_ok() {
+                fs::write(&path, b"old").unwrap();
+            }
+            let mut err = Vec::new();
+            let code = files().store(&path, b"old", b"new", &mut err);
+            drop(held);
+            if state == "readonly" {
+                fs::set_permissions(&path, permissions).unwrap();
+            }
+            let said = String::from_utf8(err).unwrap();
+            match shared {
+                Ok(()) => {
+                    assert_eq!(code, FmtCode::Clean);
+                    assert!(said.is_empty());
+                }
+                Err(SaveFailure::ChangedOnDisk { .. }) => {
+                    assert_eq!(code, FmtCode::Errored);
+                    assert_eq!(said, format!("{}\n", crate::text::changed_on_disk(&path)));
+                }
+                Err(SaveFailure::Step { step, leftover, .. }) => {
+                    assert_eq!(code, FmtCode::Errored);
+                    assert!(leftover.is_none());
+                    assert!(
+                        said.starts_with(&crate::text::save_failed(&path, step, "")),
+                        "{said}"
+                    );
+                }
+            }
+            if state == "missing" {
+                assert!(!path.exists());
+            } else {
+                assert_eq!(
+                    fs::read(&path).unwrap(),
+                    match state {
+                        "unchanged" => b"new",
+                        "changed" => b"bad",
+                        _ => b"old",
+                    }
+                );
+            }
+            assert!(names_in(&folder).iter().all(|name| name == "a.hbt"));
+        }
         fs::remove_dir_all(folder.parent().unwrap()).unwrap();
     }
 }
