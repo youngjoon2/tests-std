@@ -19,6 +19,8 @@ mod context;
 #[cfg(feature = "fixtures")]
 mod fitting;
 #[cfg(feature = "fixtures")]
+mod gate_inputs;
+#[cfg(feature = "fixtures")]
 mod guard;
 #[cfg(feature = "fixtures")]
 mod harness;

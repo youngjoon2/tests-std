@@ -154,7 +154,33 @@
 
 ### gate
 
-이 소절은 S3-C1b 행 h가 쓴다.
+주인은 모두 **계약 32a, S3-C1b 행 h**다. [안전 관문 목록](../docs/interfaces/safety-gate.md) 4절이 G1~G7·ACC-3.17·I 항목과 입력을 대응시킨다. 모든 파일은 손으로 쓴 LF·BOM 없는 입력이며 기준 실행 기록이 아니다. 주소는 선언 자료일 뿐 열지 않는다. `COM99`·`EXAMPLE0001`·`EXAMPLE0002`는 지은 값이다.
+
+| 파일 (`s3/gate/` 아래) | 판 필드 | 비교 방법·근거 | 읽는 크레이트 |
+|---|---|---|---|
+| `power.hbt` | 언어에 판 줄 없음 | 언어 해석과 정적 계획의 실행 가능 여부; 기본 전원 순서 | hbs_engine; 후속 hbs_cli·hbs_link 관문 |
+| `parallel.hbt` | 언어에 판 줄 없음 | 두 역할의 실행 가능 계획; 병렬 안전 순서 입력 | hbs_engine; 후속 hbs_cli·hbs_link 관문 |
+| `limit.hbt` | 언어에 판 줄 없음 | 레일 최대 16 V에 20 V를 설정하는 정적 거부 | hbs_engine; 후속 hbs_cli·hbs_link 관문 |
+| `gate.dut.toml` | `schema = 1` | 별도 손 토큰의 전체 문서 대조, 프로필 해석·두 역할·레일 | hbs_engine의 hbs_bench 호출; 후속 hbs_files |
+| `gate.sim.toml` | `schema = 1` | 별도 손 토큰 대조, 모델 해석·쌍둥이 구성 | hbs_engine의 hbs_bench·hbs_sim 호출; 후속 hbs_files |
+| `gate.bench.toml` | `schema = 1` | 별도 손 토큰 대조, 벤치 해석·정규 주소·unit·신원 선언 | hbs_engine의 hbs_bench 호출; 후속 hbs_files |
+| `empty.faults.toml` | `schema = 1` | 판만 있는 빈 계획; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `reject.faults.toml` | `schema = 1` | `on` 첫 호출의 거부·detail; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `no_reply.faults.toml` | `schema = 1` | `on` 첫 호출의 무응답; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `late_reply.faults.toml` | `schema = 1` | `on` 첫 호출의 늦은 답; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `exit.faults.toml` | `schema = 1` | `on` 첫 호출의 종료 코드 70; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `out_of_limit.faults.toml` | `schema = 1` | `voltage` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `foreign_setpoint.faults.toml` | `schema = 1` | `setpoint` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `safe_exit.faults.toml` | `schema = 1` | 안전 `off` 첫 호출의 종료 코드 71; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `stalled.script` | `hbs-transcript 1 gate stalled adapter` | invoke 답 뒤 `! stall`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
+| `safe_ok.script` | `hbs-transcript 1 gate safe peer` | safe 지령 성공 답 뒤 `! hold`; 판·교환·지시 위치 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
+| `safe_failure.script` | `hbs-transcript 1 gate failed safety` | safe 실패 이유 뒤 `! linger`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
+| `orphan_file.script` | `hbs-transcript 1 gate orphan holding a file` | 파일 점유·health 답·`! linger`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_cli |
+| `orphan_port.script` | `hbs-transcript 1 gate orphan holding a loopback port` | 루프백 포트 점유·health 답·`! linger`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_cli |
+
+프로필·모델·벤치는 [hbs_bench.md](../docs/interfaces/hbs_bench.md) 19~21·31.2절, 언어는 [hbs_script.md](../docs/interfaces/hbs_script.md)의 문법을 따른다. 결함 계획은 [hbs_sim.md](../docs/interfaces/hbs_sim.md) 28절, 대본의 손 JSON은 [hbs_wire.md](../docs/interfaces/hbs_wire.md) 24절, 지시는 [hbs_testkit.md](../docs/interfaces/hbs_testkit.md) 6·12절에서 썼다.
+
+다섯 대본은 완전한 인사·열기 세션이 아니라 교환 하나의 단계 조각이다. testkit은 요청 내용을 비교하지 않으므로 소비자가 별도 수신 기록을 단언한다. 현재 순수 hbs_engine 시험은 JSON 코덱을 호출하지 않는다. 제품 JSON 의미 검증은 S3-N4w, 새 지시·결함 계획의 실행과 GATE 연결은 S3-F1·S3-GATE 몫이다. 판·모양 시험 통과를 결함 실행이나 안전 관문 통과로 세지 않는다.
 
 ### descriptors
 
