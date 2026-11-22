@@ -454,7 +454,8 @@ impl OutlineView {
             AnalysisEvent::Updated { .. }
             | AnalysisEvent::Stale { .. }
             | AnalysisEvent::UnsavedInputs { .. }
-            | AnalysisEvent::Completions(_) => {}
+            | AnalysisEvent::Completions(_)
+            | AnalysisEvent::Form(_) => {}
         }
     }
 

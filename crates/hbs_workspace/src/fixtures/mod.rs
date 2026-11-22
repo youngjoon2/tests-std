@@ -21,6 +21,7 @@ mod analysis;
 mod cases;
 mod documents;
 mod project;
+pub mod projection;
 mod settings;
 mod settings_write;
 mod snapshot;

@@ -605,7 +605,8 @@ impl SourceView {
             AnalysisEvent::Completions(list) => self.completions(list, window, cx),
             AnalysisEvent::Updated { .. }
             | AnalysisEvent::Stale { .. }
-            | AnalysisEvent::UnsavedInputs { .. } => {}
+            | AnalysisEvent::UnsavedInputs { .. }
+            | AnalysisEvent::Form(_) => {}
         }
     }
 

@@ -307,12 +307,19 @@ pub struct DocumentAnalysis {
     pub pack_notes: Arc<[PackNote]>,
     /// The plan of contract 25; only when all three layers are `Done`.
     pub plan: Option<Arc<Plan>>,
+    /// The static card/timeline projection of this key (contract 27 part 4).
+    /// `None` is unavailable, never an empty successful projection.
+    pub projection: Option<Arc<hbs_plan::Projection>>,
+    /// A projection refusal, including its source. Mutually exclusive with `projection`.
+    pub projection_error: Option<hbs_plan::ProjectionError>,
 }
 
 /// Why `Analysis::complete` asked for nothing.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnalysisError {
+    /// Contract 27 part 4 is declared; S3-GW1 supplies its body.
+    NotInThisStage,
     UnknownDocument,
     /// `base` is not the document's current revision.
     StaleBase {
@@ -340,6 +347,8 @@ pub enum AnalysisEvent {
     },
     /// The answer to one `complete` request.
     Completions(Arc<CompletionList>),
+    /// The answer to a keyed, single-line form request (contract 27 part 4).
+    Form(Arc<crate::FormAnswer>),
 }
 
 /// The analysis service as a gpui entity (S2-CG plan G-10).
@@ -560,6 +569,8 @@ impl Job {
             inputs: beyond.inputs.into(),
             pack_notes: beyond.pack_notes.into(),
             plan,
+            projection: None,
+            projection_error: None,
         };
         let read = reader.learned();
         Made {
@@ -775,6 +786,18 @@ impl Analysis {
             self.answer(asked, None, cx);
         }
         Ok(request)
+    }
+
+    /// Asks for the form of `line` at `base`. A refusal emits no event.
+    /// S3-GW1 replaces this contract stub.
+    pub fn form(
+        &mut self,
+        _id: DocumentId,
+        _base: Revision,
+        _line: hbs_text::LineId,
+        _cx: &mut Context<Self>,
+    ) -> Result<crate::FormRequest, AnalysisError> {
+        Err(AnalysisError::NotInThisStage)
     }
 
     fn find(&self, id: DocumentId) -> Option<&Open> {

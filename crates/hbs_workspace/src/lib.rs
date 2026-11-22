@@ -34,6 +34,7 @@ mod disk;
 mod documents;
 mod errors;
 mod folders;
+mod form;
 mod ids;
 mod index;
 mod navigator;
@@ -67,6 +68,7 @@ pub use errors::{
     ReloadError, SaveError, SaveStep,
 };
 pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
+pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
 /// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file
 /// (`ProjectSnapshot::kind`), the excerpt of a broken settings file (`BrokenFile::excerpt`)

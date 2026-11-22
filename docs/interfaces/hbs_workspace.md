@@ -1616,3 +1616,84 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 1. **임시 파일의 이름**(검토의 arch-6). 문서 저장(3.7절 4번의 2), 설정 쓰기(27.20), UI 상태 쓰기(27.8의 5)는 임시 파일의 이름 `.hbs-save-<프로세스 번호>-<n>.tmp`(ER-7)의 `n`을 한 곳에서 받는다(`temporary.rs`, 앱 하나에 하나인 gpui global). `n`은 앱의 첫 쓰기에 1이고 세 쓰기를 통틀어 하나씩 오른다. 그래서 한 실행의 두 쓰기는 어느 서비스의 것이든 같은 이름을 만들지 않고, 실패한 쓰기가 남긴 임시 파일의 이름은 같은 실행의 뒤 쓰기의 이름이 아니다. 전에는 서비스마다 1부터 셌다. 설정 파일을 문서로 열어 저장하면(`설정: 설정 파일 열기`) 두 서비스가 한 폴더에 쓰므로, 한쪽이 다른 쪽의 이름을 배타적으로 만들려다 실패할 수 있었다(서비스마다 이름이 다르다는 주석은 사실이 아니었다). 시험: `temporary`(첫 이름을 남은 파일이 잡은 폴더에서 문서 저장은 그 이름에서 실패하고, 같은 폴더의 설정 쓰기와 UI 상태 쓰기는 쓰며, 그 밖의 파일이 남지 않는다).
 2. **경로가 유니코드가 아닌 문서의 import**(검토의 honesty-2, 27.40의 물은 것 6). 경로가 유니코드가 아니고 파일 수준의 `import` 줄이 있는 `.hbt` 문서는 import를 읽을 수 없다(`close_imports`의 읽기 함수가 파일을 글로 이름 짓는다, 27.39의 읽기 11). 그 문서의 레지스트리 층과 벤치 층은 돌지 않고 둘 다 `Unavailable(LayerReason::PathNotUnicode)`다. 두 층의 발견, 문서 옆에서 읽은 파일(`inputs`), 계획이 없다. 팩의 표시(`pack_notes`)는 이 문서의 줄로 정해지므로 그대로다(27.40의 읽기 12). 전에는 import 없이 결합해 층을 `Done`이라 하면서 있는 파일의 `import` 줄에 `import-missing`을 냈다(지어낸 발견, AGENTS 2절의 1). `import` 줄이 없는 문서는 경로와 상관없이 그대로 결합한다: 옆에서 읽을 것이 없다. 원문 뷰의 글은 `들여올 파일을 읽지 못함: 경로가 유니코드가 아님`이다(`hbs_view_source.md` 9.9, 9.16) [출발점]. 완성은 27.39의 읽기 11 그대로 그 문서 자신의 그룹만 내놓는다: `CompletionList`에는 이유의 자리가 없고, 띠가 이유를 보인다. 시험: `derived`의 `unicode`(짝 없는 서로게이트가 든 폴더의 예제 `tests/boot.hbt`와 그것이 들여오는 `commands/power.hbt`, 같은 두 파일의 유니코드 폴더, `import` 줄이 없는 `power.hbt`).
 3. **벤치 파일의 이름**(검토의 e2e-5): 27.40의 읽기 6에 2단계의 한계를 적었다. 동작은 그대로다.
+## 계약 27 4부 — 투영과 폼 답 (S3-CGa1)
+
+### 27.43 표면과 책임
+
+계약 56의 단계 카드·명령 패널과 다이어그램에 같은 원천을 공급한다. 설계 6.10절,
+10장, `ux.md` 5·6절, EDT-2·3·4·9·10, CMD-7, TYP-11, ACC-3.11 앞부분이 근거다.
+원천 규칙은 `hbs_plan.md` 18절이다. 모델과 뷰는 계획·결합·범위를 다시 구현하지 않는다.
+
+`DocumentAnalysis`에 `projection: Option<Arc<hbs_plan::Projection>>`와
+`projection_error: Option<hbs_plan::ProjectionError>`가 더해진다. 둘은 동시에 Some이
+아니다. 전자는 이 분석의 파일 0에 대한 `project`의 값, 후자는 실패 이유와 원문 위치다.
+투영이 없음은 빈 계획이라는 뜻이 아니다. 계획 생성에 필요한 층이 돌지 않았으면 기존
+`layers`의 이유가 있으며, 투영까지 도달해 실패하면 `projection_error`에 남는다.
+파일이 테스트 종류가 아니면 투영을 만들지 않는다. 기존 `plan`의 공개 조건은 그대로다.
+
+`Analysis::form(id, base, line, cx) -> Result<FormRequest, AnalysisError>`가 더해진다.
+거절은 상태와 사건을 바꾸지 않는다. 열린 문서·현재 판·현재 줄·쓸 수 있는 입력을
+확인한 요청만 받아들인다. 수락한 요청 번호는 한 서비스에서 다시 쓰지 않는다.
+`AnalysisEvent::Form(Arc<FormAnswer>)`가 답이다. `FormAnswer`는 요청, `AnalysisKey`,
+줄, `Result<hbs_plan::FormAnswer, hbs_plan::FormError>`, `units`, `help`를 가진다.
+`units: Arc<UnitTable>`은 같은 레지스트리 세대의 단위 표 그대로다. 소비자가 필드의
+단위 목록에서 표를 다시 지으면 팩 선언의 문법을 잃으므로 답이 표를 함께 운반한다.
+알 수 없는 줄/원천 불일치 등 함수의 오류도 원래 갈래 그대로 답에 남긴다.
+
+`FormHelp`는 제목·설명(`Option<Arc<str>>`), 선언 순서의 매개변수(`Arc<[Param]>`),
+효과(`Option<Effects>`)다. 폼과 같은 입력의 레지스트리/그룹 선언에서 복사한다.
+멤버는 카탈로그 명령, pack 그룹은 그 명령, 파일/DUT 그룹은 그 원천의 `group_command`,
+스트림은 타입의 `Stream` 선언이다. 스트림은 효과 선언이 없으므로 None이다.
+원천이 주지 않은 항목은 None으로 보존한다. 이름에서 설명이나 효과를 만들지 않는다.
+해결하지 못한 명령이나 명령 아닌 줄은 help가 None이다. 이 추가 표면은 도움말과 폼이
+다른 세대의 선언을 읽는 일을 막기 위한 것이다. `FormHelp`는 그리기를 하지 않는다.
+
+`DerivedState`는 소비자가 함께 쓰는 값이다: Searching, Current, Stale,
+Unavailable(Arc<str>). 문자열은 원인을 보존하기 위한 것이며 상태의 어휘는 `ux.md`
+3절이다. 각 뷰가 소유한 이유 표는 `hbs_view_source.md` 9.9절과 같은 알려진 글을 쓴다.
+
+### 27.44 발행·비용·짝
+
+1. 투영은 분석 작업의 백그라운드에서 만든다. 같은 분석 키의 계획만 사용한다.
+   현재 프로필이 없으면 레지스트리 층의 프로필 없는 계획에서 만들 수 있다. 이 경우
+   bench 층의 NoDutProfile은 그대로다. **지정한 프로필을 읽지 못한 경우**에는
+   프로필 없는 투영으로 대신하지 않는다. 층의 실패와 투영 없음을 그대로 드러낸다.
+2. 분석의 기존 교체·취소·폐기 규칙(27.31)을 그대로 쓴다. 투영도 같은 분석과 한 번에
+   발행하며 분석을 바꾸지 않은 별도 현재 투영을 끼워 넣지 않는다. 큰 값은 Arc다.
+3. 폼은 요청 시점의 문서 판, registry, inputs, context를 묶는다. 그 판의 공개/진행 중
+   구문을 재사용하고 무거운 읽기·묻기는 백그라운드다. import·프로필·DUT 절차·pack 그룹의
+   원천과 오류 처리는 분석과 같고 `hbs_plan::form`이 필드/범위를 정한다.
+4. `AnalysisKey`의 다섯 필드 모두와 줄을 답에 실어 돌린다. 서로 다른 요청은 순서가
+   뒤집혀 올 수 있다. 서비스가 일을 마칠 때 닫힌 문서나 현재가 아닌 전체 키의 답은
+   발행하지 않는다. 같은 키의 요청 둘은 각자 답할 수 있다. 소비자는 **최신 요청 번호와
+   현재 선택**까지 확인해서 이전 요청 답을 버린다. 시간이나 응답 도착 순서로 짝짓지 않는다.
+5. 작업공간은 선택을 소유하지 않는다. Navigator 선택이 바뀌어도 실행 중인 다른 소비자의
+   요청을 취소하지 않는다. 각 소비자가 자기 기다리는 요청을 바꾼다.
+6. 폼을 묻고 답하는 일은 문서 편집·저장·이력을 만들지 않는다. 편집은 계약 56이 구조
+   편집의 패치를 `Documents::edit(NewStep)`로 보내는 한 경로다.
+7. 모델은 이 값을 실제 장비의 확인, 측정, 실행 중 회차로 부르지 않는다. Projection에는
+   실제 회차가 없다. `LengthUnknown`, 미결합/프로필 없음/호출 때 한계, vendor 비트와
+   원문 extra 인자를 생략하거나 0·기본값·추정으로 바꾸지 않는다.
+
+### 27.45 손 기준·시험·이 단계의 상태
+
+`fixtures/projection.rs`는 `hbs_plan::fixtures`의 F1–F10과 P1–P2를 독립 리터럴로
+옮겼다. 각 사본의 전체 필드 동등 시험이 `tests/fixture/projection.rs`에 있다.
+문서·줄·토큰은 지정한 손 문서의 위치로 만든다. form/project/build/파서로 기대값을
+생성하지 않는다. `projected_analysis(snapshot, projection)`와
+`form_reply(request, key, line, value)`는 소비자가 고른 손 값을 싸기만 한다.
+F1–F10 wrapper의 단위 표는 원천 std의 제품 표다. 팩 단위 사례는 공개 FormAnswer의
+units에 그 손 표를 명시한다. `form_request(raw)`는 fixture에서만 요청 번호를 지을 수 있는 길이다.
+
+이 계약 행은 DocumentAnalysis의 투영과 오류를 항상 None으로 발행하고,
+`Analysis::form`은 `AnalysisError::NotInThisStage`로 거절하며 사건을 내지 않는다.
+본문은 S3-GW1이다. 표지는 `src/analysis.rs`와 `tests/projection/mod.rs`에만 있다.
+두 뷰의 시험과 공용 시험 틀은 그 갈래를 이름으로 부르거나 실제 서비스가 아직 값을
+주지 않는다는 사실을 고정하지 않는다. 기존 소비자의 빠짐없는 사건 match는 Form을
+무시하는 갈래만 더한다. 기존 분석 값의 새 필드는 None이다.
+
+S3-GW1의 사례: P1/P2 순수 함수와 발행 값 일치, 모든 층과 NoDutProfile/실패한 지정
+프로필의 구별, 투영 오류 원문 보존, F1–F9 폼과 도움말 선언 일치, NotACommand,
+닫힌 문서·낡은 base의 거절, 판/레지스트리/입력/문맥 교체 중 늦은 답 폐기, 같은 키의
+서로 다른 요청 번호, 폼 요청이 문서와 이력을 바꾸지 않음. 본문 시험 자리는
+`tests/projection`이며 fixture/support/surface/시험 대상/매니페스트는 바꾸지 않는다.

@@ -50,6 +50,8 @@ mod places;
 #[cfg(feature = "fixtures")]
 mod project;
 #[cfg(feature = "fixtures")]
+mod projection;
+#[cfg(feature = "fixtures")]
 mod registry;
 #[cfg(feature = "fixtures")]
 mod settings;
