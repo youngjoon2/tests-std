@@ -1,0 +1,33 @@
+hbs-adapter-rig-cases 1
+case idle
+expect open EXAMPLE1 normal
+expect safe EXAMPLE1 a off
+expect safe EXAMPLE1 b off
+expect close EXAMPLE1
+expect end 0
+case blocked_or_grace
+expect invoke EXAMPLE1 c1 wait
+expect cancel c1
+expect released c1
+expect safe EXAMPLE1 a off
+expect safe EXAMPLE1 b off
+expect close EXAMPLE1
+expect end 0
+case safe_failure
+expect safe EXAMPLE1 a fail
+expect safe EXAMPLE1 b off
+expect end 71
+case uncancellable
+expect invoke EXAMPLE1 c1 uncancellable
+expect cancel c1
+expect_exit 72
+forbid safe
+forbid eof-safe end
+case raw_error
+expect_detail unparsed reply; received_hex=00ff0d0a
+case stream
+expect_items one two three
+expect_seq 1 2 3
+expect_credit_per_message 1
+expect_clock adapter
+expect_through absent

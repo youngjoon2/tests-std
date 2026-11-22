@@ -1,0 +1,14 @@
+hbs-adapter-plan-validation 1
+# Hand cases for runtime metadata and the driver's declaration-only validation hook.
+case unknown_device expect rejected
+case unknown_endpoint expect rejected
+case unknown_channel expect rejected
+case undeclared_safe_verb expect unsupported old_revision_preserved
+case equal_revision expect out_of_range old_revision_preserved
+case lower_revision expect out_of_range old_revision_preserved
+case item_limit_plus_one expect out_of_range
+case delay_plus_latency_equals_eof expect out_of_range
+case grace_plus_latency_equals_eof expect out_of_range
+case delay_overflow expect out_of_range
+case empty_plan expect stored distinct_from_no_plan
+case valid_revision expect stored after_all_validation

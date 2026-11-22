@@ -1,0 +1,23 @@
+hbs-adapter-stream-barrier 1
+case sample_before_mark
+send sample one
+receive mark
+expect event one before mark_reply
+case sample_after_mark_boundary
+receive mark
+send sample two
+expect mark_reply excludes two
+case no_credit
+send sample one
+receive mark
+expect no_event no_mark_reply
+receive credit one
+expect event one then mark_reply
+case lossless_overflow
+fill output_queue
+send sample one
+expect send_error connection_lost stored_safety
+case log_overflow
+fill output_queue
+send log one
+expect diagnostic_loss connection_kept

@@ -1,17 +1,17 @@
-use hbs_adapter::{CallOutput, Device, DeviceControl, DeviceError, DriverOutput, SafeItemOutcome};
+use hbs_adapter::{CallOutput, Device, DeviceControl, DeviceError, OutputSender, SafeItemOutcome};
 use hbs_wire::device;
-use std::{
-    sync::{Arc, mpsc::SyncSender},
-    time::Instant,
-};
+use std::{sync::Arc, time::Instant};
 
 pub(super) struct UnusedDevice;
 
 impl Device for UnusedDevice {
+    fn validate_safe_plan(&self, _: &device::SafePlan) -> Result<(), DeviceError> {
+        panic!("unused device validated a plan")
+    }
     fn control(&self) -> Arc<dyn DeviceControl> {
         panic!("stage called control")
     }
-    fn attach(&mut self, _: SyncSender<DriverOutput>) {
+    fn attach(&mut self, _: OutputSender) {
         panic!("stage attached outputs")
     }
     fn open(

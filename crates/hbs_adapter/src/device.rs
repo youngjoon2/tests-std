@@ -1,7 +1,4 @@
-use std::{
-    sync::{Arc, mpsc::SyncSender},
-    time::Instant,
-};
+use std::{sync::Arc, time::Instant};
 
 use crate::Stamp;
 use hbs_schema::Origin;
@@ -58,6 +55,27 @@ pub enum DriverOutput {
     Log(device::Log),
 }
 
+/// A bounded, nonblocking handoff to the runtime. Successful send means the item is
+/// already in its dispatch queue, so a later mark includes it without a forwarding race.
+/// Lossless overflow is returned and also ends the runtime even if a driver ignores it.
+#[derive(Clone)]
+pub struct OutputSender {
+    send: Arc<dyn Fn(DriverOutput) -> Result<(), DeviceError> + Send + Sync>,
+}
+
+impl OutputSender {
+    pub(crate) fn new(
+        send: impl Fn(DriverOutput) -> Result<(), DeviceError> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            send: Arc::new(send),
+        }
+    }
+    pub fn try_send(&self, output: DriverOutput) -> Result<(), DeviceError> {
+        (self.send)(output)
+    }
+}
+
 /// Independent control handle: no method may wait on the mutex held by a blocking invoke.
 /// Cancellation identifies a call; it does not declare the device safe or retry the call.
 pub trait DeviceControl: Send + Sync {
@@ -76,7 +94,7 @@ pub trait Device: Send + 'static {
     fn control(&self) -> Arc<dyn DeviceControl>;
     /// Called once before requests. The sender is bounded by DRIVER_OUTPUT_SLOTS. Overflow
     /// of samples/tunnel bytes is an error; they must not silently disappear.
-    fn attach(&mut self, output: SyncSender<DriverOutput>);
+    fn attach(&mut self, output: OutputSender);
     fn open(
         &mut self,
         request: &device::DeviceOpen,
@@ -87,6 +105,10 @@ pub trait Device: Send + 'static {
         call: &device::Invoke,
         deadline: Instant,
     ) -> Result<CallOutput, DeviceError>;
+    /// Validate the entire declared safety plan without IO or state changes. The runtime
+    /// knows the opened endpoints/channels, but must not infer safe verbs from their names.
+    /// There is no permissive default: every driver supplies its own declaration check.
+    fn validate_safe_plan(&self, plan: &device::SafePlan) -> Result<(), DeviceError>;
     fn safe_item(
         &mut self,
         device: &str,

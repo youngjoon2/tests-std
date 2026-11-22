@@ -124,61 +124,58 @@ fn constants_error_spellings_and_exit_codes_are_the_contract_values() {
 }
 
 #[test]
-fn every_runtime_stage_boundary_returns_before_io_or_a_driver_callback() {
-    // Mutation: a stage boundary silently succeeds, polls stdin, or calls the dummy device.
-    assert!(matches!(
-        stamp(),
-        Err(AdapterError::NotInThisStage { operation: "stamp" })
-    ));
-    let not_polled = std::future::poll_fn(|_| -> std::task::Poll<EndReason> {
-        panic!("stage watcher polled its input")
-    });
-    assert!(matches!(
-        watch_eof(not_polled),
-        Err(AdapterError::NotInThisStage {
-            operation: "EOF watch"
-        })
-    ));
-    let mut plans = SavedPlans::new();
-    let plan = SafePlan {
-        device: "example_device".into(),
-        revision: 1,
-        plan: Vec::new(),
-    };
-    assert!(matches!(
-        plans.store(&plan),
-        Err(AdapterError::NotInThisStage {
-            operation: "store safety plan"
-        })
-    ));
-    assert!(matches!(
-        plans.execute(SafeScope::AllOpened, &mut UnusedDevice, Instant::now()),
-        Err(AdapterError::NotInThisStage {
-            operation: "execute safety plan"
-        })
-    ));
+fn invalid_limits_fail_before_stdio_or_device_callbacks_and_eof_watch_observes_its_signal() {
+    assert_eq!(
+        watch_eof(std::future::ready(EndReason::InputClosed)),
+        Ok(EndReason::InputClosed)
+    );
     let identity = AdapterIdentity {
         peer: PeerInfo {
-            name: "example_adapter".into(),
+            name: "EXAMPLE".into(),
             version: "1".into(),
         },
         manifest_digest: "a".repeat(64),
     };
+    assert_eq!(
+        serve(
+            UnusedDevice,
+            identity,
+            AdapterLimits {
+                eof_deadline_ms: 0,
+                latency_bound_ms: 1
+            }
+        ),
+        Err(AdapterError::InvalidLimits)
+    );
+    let mut plans = SavedPlans::new();
     assert!(matches!(
-        serve(UnusedDevice, identity, PRODUCT_LIMITS),
-        Err(AdapterError::NotInThisStage { operation: "serve" })
+        plans.store(
+            &SafePlan {
+                device: "EXAMPLE".into(),
+                revision: 1,
+                plan: Vec::new()
+            },
+            &UnusedDevice
+        ),
+        Err(AdapterError::Device(DeviceError {
+            kind: ErrorKind::Rejected,
+            ..
+        }))
     ));
+    assert_eq!(
+        plans.execute(SafeScope::AllOpened, &mut UnusedDevice, Instant::now()),
+        Ok(Vec::new())
+    );
 }
 
 #[test]
-fn the_test_rig_exits_with_the_explicit_stage_diagnostic_without_serving() {
-    // Mutation: rig serves, exits successfully, writes protocol output, or hides its reason.
+fn rig_setup_failure_does_not_take_stdio_or_create_a_device() {
     let limits = hbs_testkit::Limits {
         case: Duration::from_secs(30),
         reap: Duration::from_secs(10),
     };
     if hbs_testkit::supervise(
-        "contract::the_test_rig_exits_with_the_explicit_stage_diagnostic_without_serving",
+        "contract::rig_setup_failure_does_not_take_stdio_or_create_a_device",
         limits,
     ) == hbs_testkit::Role::Supervisor
     {
@@ -192,7 +189,7 @@ fn the_test_rig_exits_with_the_explicit_stage_diagnostic_without_serving() {
         &[],
         limits,
     );
-    assert_eq!(result.exit_code, Some(2));
+    assert_eq!(result.exit_code, Some(74));
     assert!(result.stdout.is_empty());
-    assert_eq!(result.stderr, b"hbs-adapter: NotInThisStage\n");
+    assert!(String::from_utf8(result.stderr).unwrap().contains("usage:"));
 }

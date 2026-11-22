@@ -111,19 +111,38 @@ fn no_plan_lines_follow_numeric_open_order_beyond_nine_devices() {
         .collect::<String>();
     let profile = format!("schema = 1\nname = \"many_roles\"\n{roles}");
     let inputs = vec![crate::support::std_supply(), Input::made("dut", profile)];
-    let mut live = Live::on(&case, &inputs);
+    let args = store(&case.join("inputs"), &inputs);
+    let mut stdin = Vec::new();
     for index in 1..=12 {
-        let opened: DeviceOpened = result(&ask(
-            &mut live,
-            Method::DeviceOpen,
-            &opening(&format!("r{index}")),
-        ));
+        let line = request_line(Method::DeviceOpen, &opening(&format!("r{index}")));
+        let message = hbs_rpc::Message::parse(line.strip_suffix(b"\n").unwrap()).unwrap();
+        let MessageKind::Request {
+            id: Id::String(id), ..
+        } = &message.kind
+        else {
+            panic!("hand open request has a string id");
+        };
+        let line = changed(
+            message.raw(),
+            &format!("\"{id}\""),
+            &format!("\"open:{index}\""),
+        );
+        stdin.extend_from_slice(line.as_bytes());
+        stdin.push(b'\n');
+    }
+    // This checks every diagnostic byte, so use the supervisor's raw pipe capture.
+    // RPC stderr is intentionally lossy and twelve lines can arrive before a waiter runs.
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    let replies = written(&run.stdout);
+    assert_eq!(replies.len(), 12);
+    for (index, reply) in replies.iter().enumerate() {
+        let opened: DeviceOpened = result(reply);
+        let index = index + 1;
         assert_eq!(opened.device, format!("d{index}"));
     }
-    let end = live.finish();
-    assert_eq!(end.code, Some(0));
+    assert_eq!(run.exit_code, Some(0));
     assert_eq!(
-        end.stderr,
+        stderr(&run),
         crate::support::eof_without_plans(&[
             "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12"
         ])

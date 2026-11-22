@@ -1,15 +1,22 @@
-//! Contract 34r: product adapter runtime. Classifications, spellings and constants are live;
-//! serving, EOF safety and the common monotonic clock are filled by S3-N5b.
+//! Contract 34r: bounded product adapter runtime, stored safety and independent EOF control.
 
 mod classification;
+mod clock;
+mod codec;
 mod device;
+mod dispatch;
+mod plans;
 mod runtime;
+mod safety;
+mod service;
 mod startup;
+mod streams;
+mod workers;
 
 pub use classification::{DispatchPriority, intake, policy, priority};
 pub use device::{
-    CallOutput, Device, DeviceControl, DeviceError, DriverOutput, ReturnedValue, SafeItemOutcome,
-    StreamSample,
+    CallOutput, Device, DeviceControl, DeviceError, DriverOutput, OutputSender, ReturnedValue,
+    SafeItemOutcome, StreamSample,
 };
 pub use runtime::{
     AdapterError, AdapterExit, AdapterIdentity, AdapterLimits, SafeScope, SavedPlans, Stamp, serve,
@@ -32,6 +39,3 @@ pub const MAX_STREAMS: usize = 8;
 pub const DRIVER_OUTPUT_SLOTS: usize = 16;
 pub const RECEIVE_RESERVE: usize = 4;
 pub const MAX_REPLY_BYTES: usize = 65_536;
-
-/// Test-only executable diagnostic; never a new protocol error kind.
-pub const STAGE_DIAGNOSTIC: &str = "hbs-adapter: NotInThisStage";

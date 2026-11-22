@@ -1,6 +1,6 @@
 # hbs_adapter: 제품 어댑터 런타임 (계약 34r)
 
-S3-C3a c의 계약이다. 받는 분류, 처리 우선순위, 오류 철자와 상수는 본문이다. 서빙, EOF 감시, 저장 안전 계획과 실행, 공통 단조 시각은 S3-N5b가 채운다. 지금은 드라이버 콜백도 부르지 않고 표지 오류로 끝난다.
+S3-C3a c의 계약과 S3-N5b의 본문이다. 제품 stdio 서빙, 독립 EOF 감시, 저장 안전 계획과 실행, 공통 단조 시각을 구현한다. 실장비를 여는 것은 이 크레이트가 아니라 드라이버다.
 
 ## 1. 책임과 공개 표면
 
@@ -8,21 +8,23 @@ S3-C3a c의 계약이다. 받는 분류, 처리 우선순위, 오류 철자와 �
 
 | 표면 | 뜻 |
 |---|---|
-| `Device: Send` | IO 작업자가 소유한다. control, attach, open, invoke, safe_item, subscribe, close |
+| `Device: Send` | IO 작업자가 소유한다. control, attach, open, invoke, validate_safe_plan, safe_item, subscribe, close |
 | `DeviceControl: Send + Sync` | IO 작업자와 독립인 Arc 핸들. cancel, kick, health, tunnel_read |
 | `AdapterIdentity` | 프로토콜의 PeerInfo와 매니페스트 다이제스트. 장비 신원이나 신뢰의 증거가 아니다 |
 | `AdapterLimits`, `PRODUCT_LIMITS` | EOF 종료 기한·안전 계획 시작 지연의 선언. 실행 파일의 코드 값이며 새 사용자 설정이 아니다 |
 | `serve(device, identity, limits)` | stdio를 서빙하고 AdapterExit 또는 AdapterError |
 | `Stamp`, `stamp()` | 시스템 공통 단조 ns. 값의 구성자는 비공개이며 clock은 언제나 Adapter |
 | `watch_eof(future)` | 독립 종료 신호를 기다리는 경계. serve는 IO 작업자와 별도 감시자에서 Server::termination을 준다 |
-| `SavedPlans::new/store/execute` | 장치별 마지막 판과 같은 안전 실행기. `SafeScope::Device`는 명시적 safe, AllOpened는 EOF/전송 상실 |
+| `SavedPlans::new/with_limits/opened/closed/store/close_round/execute` | 성공한 열기의 선언과 장치별 마지막 판, 같은 안전 실행기. `SafeScope::Device`는 명시적 safe, AllOpened는 EOF/전송 상실 |
 | `intake(Method)`, `priority(Method)`, `policy()` | 아래 받는 칸과 실행 차례. 정책을 모든 수신 메시지에 쓴다 |
 
 Device를 쥔 mutex에서 막힌 invoke와 EOF 감시·취소·kick·터널 수신을 함께 잠그지 않는다. 그래서 제어 동작을 DeviceControl로 갈랐다. 호출자는 control 핸들을 서빙 전에 받고, 장비 IO와 별도의 bounded 경로에서 쓴다. 이 분리는 막힌 드라이버를 안전하게 만든다는 보장이 아니다. 드라이버도 제어 핸들 안에서 같은 잠금을 기다리지 않아야 하며, 지키지 않으면 런타임의 종료 기한이 마지막 경계다.
 
 Device는 open에서 DeviceOpened를, invoke에서 CallOutput을 준다. CallOutput은 Outcome과 이름·ArgValue·Origin인 ReturnedValue만 가진다. 런타임이 호출 앞뒤를 stamp로 감싸 wire의 시각과 clock을 붙인다. safe_item은 Commanded 또는 이유를 가진 NotCommanded다. Commanded는 안전 상태에 도달했다는 뜻이 아니다(HB-17).
 
-attach로 주는 SyncSender는 DRIVER_OUTPUT_SLOTS만큼만 담는다. DriverOutput은 Sample, Tunnel, Log다. Sample은 구독 id, 읽은 범위의 Stamp(이른 경계는 Option), 도착 Stamp, 출처와 자료를 가진다. 드라이버가 시간을 모르면 earliest=None이고 도착 시각만 찍는다. 손실 없는 Sample/Tunnel의 과부하를 버리고 계속 성공하지 않는다. 드라이버와 런타임은 그 실패로 연결을 끝내고 저장 계획을 실행한다. Log만 손실 허용이다. 출력 때문에 EOF 감시자가 막히지 않는다.
+attach로 주는 OutputSender는 DRIVER_OUTPUT_SLOTS만큼만 담는다. `try_send(DriverOutput) -> Result<(), DeviceError>`는 기다리지 않는다. DriverOutput은 Sample, Tunnel, Log다. Sample은 구독 id, 읽은 범위의 Stamp(이른 경계는 Option), 도착 Stamp, 출처와 자료를 가진다. 드라이버가 시간을 모르면 earliest=None이고 도착 시각만 찍는다. 손실 없는 Sample/Tunnel의 과부하를 버리고 계속 성공하지 않는다. 드라이버와 런타임은 그 실패로 연결을 끝내고 저장 계획을 실행한다. Log만 손실 허용이다. 출력 때문에 EOF 감시자가 막히지 않는다.
+
+S3-N5b의 작은 계약 보완: 골격의 std SyncSender는 중간 전달 스레드에 쌓인 항목과 mark의 수신 사이에 장벽을 세울 수 없었다. OutputSender의 성공은 런타임 dispatch 큐에 이미 넣었다는 뜻이다. mark는 같은 큐의 잠금 안에서 앞 항목을 떼어 장벽 앞 자료로 삼는다. 중간 전달 큐·스레드·폴링은 없다. 손실 없는 과부하는 드라이버가 반환 오류를 무시해도 런타임 자체가 연결 상실로 기록한다. 손 기준 `fixtures/s3/adapter/stream-barrier.cases`가 앞 항목·뒤 항목·credit 대기·과부하를 구분한다.
 
 ## 2. 받는 분류와 차례
 
@@ -56,6 +58,10 @@ RPC의 받는 칸은 Urgent/Normal/Lossy 셋이다. 보내는 Lane::Kick/Flow와
 ## 3. 안전 계획, 종료와 기한
 
 ### 3.1 저장과 명시적 안전화
+
+S3-N5b의 작은 계약 보완: 기존 `DeviceOpened`에는 끝점과 채널만 있고 안전 동작 목록은 없다. 런타임이 target의 이름을 보고 안전함을 추측하지 않도록 `Device::validate_safe_plan(&self, &SafePlan) -> Result<(), DeviceError>`를 필수 콜백으로 둔다. 기본 통과 구현은 없다. 이 콜백은 드라이버가 가진 선언으로 판 전체의 안전 동작을 확인하며 장비 IO나 상태 변경을 하지 않는다. `SavedPlans::store`는 `(&SafePlan, &dyn Device)`를 받고 구조·끝점·채널·한도를 검사한 뒤 이 콜백을 통과해야 판을 바꾼다. 실패 종류와 원문은 `AdapterError::Device(DeviceError)`로 보존한다. 제품 런타임도 같은 입구를 쓴다. 손 기준은 `fixtures/s3/adapter/plan-validation.cases`다.
+
+`opened(&DeviceOpened)`는 성공한 열기를 순서대로 등록하고 `closed(&str)`는 그 선언·계획을 없앤다. 같은 id의 중복 열기는 거부하며 다시 열면 새로운 열린 순서다. `new`의 한도는 PRODUCT_LIMITS이고 다른 코드 한도의 실행 파일은 `with_limits`를 쓴다. 지연 또는 유예의 최댓값에 선언한 latency_bound를 더한 값이 EOF 기한 이상이거나 넘치면 저장을 거절한다. 이는 시작할 남은 시간이 없다는 검사이며 장비의 응답 시간을 보장하지 않는다. 회차를 닫는 요청은 `close_round`를 부르고 execute는 같은 회차 시작을 유지한다.
 
 - 장치가 열려 있어야 저장한다. 장치별 revision은 이전보다 커야 한다. 같거나 작은 판은 wire의 out_of_range다. 한 판 전체가 검사되어 저장되기 전에는 stored를 답하지 않는다. 실패하면 이전 판이 남고 성공한 것처럼 답하지 않는다. 알지 못하는 장치/끝점/채널/안전 항목을 바꾸어 보내지 않는다.
 - 빈 계획도 저장할 수 있다. 미저장(None)과 저장된 빈 계획을 구분한다. 역할의 안전 위치와 어떤 동작이 안전인지는 호스트의 타입/계획 계약이 정한다. 런타임이 이름에서 안전 동작을 추론하지 않는다.
@@ -132,11 +138,26 @@ through는 그 시각까지 보지 못한/잡고 있는 항목이 없다는 증�
 
 ## 7. 시험 전용 실행 파일과 단계 경계
 
-hbs-adapter-rig는 제품 배치에 들지 않는 testBins 실행 파일이다. 현재 인자와 관계없이 stdout을 쓰지 않고 `hbs-adapter: NotInThisStage` 한 줄과 코드 2로 끝난다. 감독기 아래 시험이 그 세 가지를 확인한다. 실제 장치·포트·네트워크를 열지 않는다.
+hbs-adapter-rig는 제품 배치에 들지 않는 testBins 실행 파일이다. 실제 장치·포트·네트워크를 열지 않는다. 설치 전 인자·일지 실패는 코드 74이며 stdout을 열지 않는다.
 
-N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `--case <idle|blocked|grace|safe-failure|stream> --journal <절대 경로>`다. 일지는 target 아래 scratch의 새 파일로만 만들며, 기존 파일·쓰기 실패면 서빙 전에 실패한다. 환경 변수·숨은 옵션이 없다. 호출 읽음, 취소 수신, 안전 항목·유예 완료, 마지막 end를 일지에 순서대로 flush한다. 시작 판은 `hbs-adapter-journal 1`이다. 각 항목은 한 LF 줄이며 장치·호출 식별은 EXAMPLE 같은 손 값이다. N5b가 이 꼴의 상세 항목 표와 시험을 채운다. 기다림은 요청 수신·EOF·취소·프로세스 끝 사건으로 풀며 sleep하지 않는다. 실제 런타임을 복제한 가짜 서버나 `#[path]` 소스 재사용은 없다.
+N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `--case <idle|blocked|grace|safe-failure|stream> --journal <절대 경로>`다. 일지는 target 아래 scratch의 새 파일로만 만들며, 기존 파일·쓰기 실패면 서빙 전에 실패한다. 환경 변수·숨은 옵션이 없다. 호출 읽음, 취소 수신, 안전 항목·유예 완료, 마지막 end를 일지에 순서대로 flush한다. 시작 판은 `hbs-adapter-journal 1`이다. 각 항목은 한 LF 줄이며 장치·호출 식별은 EXAMPLE 같은 손 값이다. 기다림은 요청 수신·EOF·취소·프로세스 끝 사건으로 풀며 sleep하지 않는다. 실제 런타임을 복제한 가짜 서버나 소스 재사용은 없다.
 
-단계 오류는 serve, watch_eof, SavedPlans::store/execute, stamp 다섯 자리다. 모두 AdapterError::NotInThisStage에 작업 이름을 싣는다. rig의 임시 종료와 함께 N5b가 없앤다. SavedPlans::new는 빈 껍질의 생성자일 뿐 저장 성공을 뜻하지 않는다. 테스트는 각 표지가 IO/콜백 전에 나오는지 확인한다.
+| 일지 줄 | 뜻 |
+|---|---|
+| `open <장치> <모드>` | 시험 장치 열기 |
+| `invoke <장치> <호출> <동작>` | 콜백 진입, 재전송 횟수의 근거 |
+| `cancel <호출>`, `released <호출>` | 독립 제어 수신과 IO 작업자 복귀 |
+| `safe <장치> <채널> <동작>` | 안전 항목 시도, 성공 선언과 다름 |
+| `kick <장치>`, `health <장치>` | 독립 제어 콜백; 이 시험 장치는 두 능력을 unsupported로 선언 |
+| `subscribe <장치> <구독>` | 스트림 콜백 |
+| `tunnel-read <터널> <바이트 수>` | IO 작업자와 독립인 메모리 입력 |
+| `close <장치>`, `end <코드>` | 장치 닫기와 런타임 반환 |
+
+idle은 즉시 반환한다. blocked/grace의 invoke는 cancel을 기다리며, `tunnel`은 터널 입력으로 풀리고 `uncancellable`은 풀리지 않는다. `raw_error`는 원문 `00ff0d0a`를 오류로 돌려준다. 안전 동작 선언은 off/fail이고 safe-failure에서 fail만 장치 거절이다. stream은 구독할 때 손 자료 one/two/three를 낸다. `invoke-entered <호출>` log는 시험이 콜백 진입을 기다리는 사건이다. 종료 기한에 걸리면 마지막 일지 쓰기로 다시 막히지 않고 곧 코드 72로 끝나며 end 줄을 지어내지 않는다. 일지의 손 기준은 `fixtures/s3/adapter/rig-journal.cases`다.
+
+기존 단계 표지 다섯 자리와 rig의 임시 종료는 없어졌다. InvalidLimits는 여전히 stdio·스레드·드라이버 콜백 전에 거부된다. 스레드 가운데 IO는 장치 하나를 소유하고, 제어는 별도의 우선순위 큐를 쓴다. 수신, EOF 감시, stdout receipt 감시, stderr 쓰기도 별도다. 모든 큐는 코드 상한이며 로그·진단의 손실은 개수를 드러낸다. stderr 실패는 안전 항목을 막지 않는다. 서빙의 반환값을 받은 제품 실행 파일은 그 코드로 끝내야 하며, 반환 후 장비 작업을 계속하는 확장은 없다.
+
+wire가 별도 기한을 싣지 않는 store/subscribe/close/health/kick/tunnel 콜백에는 받은 때부터 해당 실행 파일의 EOF 기한을 내부 한도로 준다. invoke/open/safe는 받은 때부터 wire의 기한이다. 알 수 없는 메서드와 본문 멤버는 unsupported, 본문 모양 오류는 rejected이며 재시도하지 않는다. recoverable RPC 형식 오류는 null id 오류를 쓰고 다음 메시지를 받는다. 정상 shutdown의 안전 처리에도 같은 실행기를 쓰되 EOF가 관찰되기 전에는 eof-safe 진단을 쓰지 않는다.
 
 | 사례 | 기대 | 구현/검증 |
 |---|---|---|
@@ -163,4 +184,4 @@ N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `-
 
 이 함수는 wire로 오류 본문을 인코딩하고 rpc::serve_stdio를 한 번 부른다. 첫 메시지가 initialize 요청이어야 하며 그 id로 주어진 오류를 한 번 응답한다. 같은 절대 기한으로 입력과 쓰기 receipt를 기다리고 flush가 끝나면 output을 닫고 Ok를 준다. 입력 EOF/잘못된 첫 메시지/기한은 Protocol, stdio·쓰기 실패는 Io다. 장비/안전 계획/시각/Device hook은 만들거나 부르지 않으며 재시도하지 않는다. 반환 Ok는 오류 응답이 전송되었다는 뜻이다.
 
-이 함수 자체는 단계 표지가 아니다. C3a d의 driver_std 골격이 unsupported와 NotInThisStage detail을 전달하고 N5c에서 실제 초기화 실패의 원인으로 바꾼다. 감독기 아래 driver_std의 손 initialize/EOF/잘못된 첫 메시지 시험이 답·flush·종료를 관찰한다. 기존 serve/stamp/계획의 단계 경계는 N5b까지 그대로다.
+이 함수 자체는 단계 표지가 아니다. C3a d의 driver_std 골격이 전달하는 임시 unsupported 설명은 N5c에서 실제 초기화 실패의 원인으로 바뀐다. 감독기 아래 driver_std의 손 initialize/EOF/잘못된 첫 메시지 시험이 답·flush·종료를 관찰한다.
