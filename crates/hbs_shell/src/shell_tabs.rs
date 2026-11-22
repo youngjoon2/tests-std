@@ -8,10 +8,11 @@
 // gpui calls are the subscription, focus and defer API of the Apache-2.0 sources listed in
 // ../NOTICE.md. The tab rules are original.
 
-use super::{CENTER, CenterItem, Layer, LayerKind, OpenTab, Shell, ShellOverlay};
+use super::subview::TabSubviews;
+use super::{CENTER, CenterItem, Layer, LayerKind, OpenBody, OpenTab, Shell, ShellOverlay};
 use crate::{
     DocumentTab, OneLine, TabError, TabEvent, TabId, TabInfo, UNSAVED_CONFIRM_CANCEL,
-    UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE,
+    UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE, document_tab::TabBody,
     unsaved_confirm_message,
 };
 use gpui::{
@@ -21,7 +22,6 @@ use gpui::{
 use hbs_ui::{
     modal::{Modal, ModalChosen, ModalSpec},
     picker::Picker,
-    restore_hidden_focus,
     tabs::{TabCloseRequested, TabItem, TabSelectCause, TabSelected},
 };
 use std::sync::Arc;
@@ -63,6 +63,7 @@ impl Shell {
             },
             LayerKind::CloseWindow { .. } => ShellOverlay::CloseWindowConfirm,
             LayerKind::Prompt { id, .. } => ShellOverlay::Prompt { id: id.clone() },
+            LayerKind::Dialog { id, .. } => ShellOverlay::Dialog { id: id.clone() },
         })
     }
 
@@ -93,11 +94,12 @@ impl Shell {
     }
 
     /// Appends `tab` to the center strip, activates it, focuses its view (not while the
-    /// overlay is shown), and emits `Opened` then `Activated`. A title, or a tooltip line given
-    /// with `DocumentTab::tooltip`, that is empty, only white space or holds a line break is
+    /// overlay is shown), and emits `Opened` then `Activated`; a tab with subviews shows and
+    /// focuses its first one (contract 55). A title, or a tooltip line given with
+    /// `DocumentTab::tooltip`, that is empty, only white space or holds a line break is
     /// `InvalidTitle` (the tooltip line: the lead's answer f to row 3); then an id that is open
-    /// already is `DuplicateId`. A tab with subviews (contract 55) is `NotInThisStage` in this
-    /// stage. Nothing changes on an error.
+    /// already is `DuplicateId`; then two subviews with one id are `DuplicateSubview`. Nothing
+    /// changes on an error.
     pub fn open_tab(
         &mut self,
         tab: DocumentTab,
@@ -109,9 +111,7 @@ impl Shell {
             title,
             tooltip,
             dirty,
-            view,
-            focus,
-            subviews,
+            body,
         } = tab;
         if !one_line(&title) || tooltip.as_ref().is_some_and(|line| !one_line(line)) {
             return Err(TabError::InvalidTitle);
@@ -119,10 +119,10 @@ impl Shell {
         if self.position(&id).is_some() {
             return Err(TabError::DuplicateId(id));
         }
-        // A tab with subviews opens from package S3-GS (`hbs_shell.md` 55.4, 55.9).
-        if !subviews.is_empty() {
-            return Err(TabError::NotInThisStage);
-        }
+        let body = match body {
+            TabBody::View { view, focus } => OpenBody::View { view, focus },
+            TabBody::Subviews(subviews) => OpenBody::Subviews(TabSubviews::new(subviews, cx)?),
+        };
         self.documents.push(OpenTab {
             info: TabInfo {
                 id: id.clone(),
@@ -130,8 +130,7 @@ impl Shell {
                 dirty,
             },
             tooltip,
-            view,
-            focus,
+            body,
         });
         self.prepare_tabs();
         self.sync_strip(window, cx);
@@ -331,7 +330,7 @@ impl Shell {
     }
 
     /// Moves the center strip's selection to the active entry, without focus or event.
-    fn select_in_strip(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn select_in_strip(&mut self, cx: &mut Context<Self>) {
         if let Some(index) = self.active_item().and_then(|item| self.strip_index(&item)) {
             self.center_strip.update(cx, |strip, cx| {
                 if let Err(error) = strip.set_selected(index, cx) {
@@ -391,6 +390,16 @@ impl Shell {
     /// Makes `item` the active center entry: the layout state follows a registered panel
     /// (and reports the change), a document tab emits `Activated`, and the history records it.
     fn make_active(&mut self, item: CenterItem, cx: &mut Context<Self>) {
+        if self.enter_item(item, cx) {
+            self.changed(cx);
+        }
+    }
+
+    /// `make_active` without the report of the layout state: whether the state's active
+    /// center panel changed is the answer, for a caller that reports one change for more
+    /// (`activate_panel`, 55.6).
+    pub(super) fn enter_item(&mut self, item: CenterItem, cx: &mut Context<Self>) -> bool {
+        let mut changed = false;
         match &item {
             CenterItem::Panel(index) => {
                 self.active[CENTER] = Some(*index);
@@ -398,7 +407,7 @@ impl Shell {
                 let id = self.panels[CENTER][*index].id.to_string();
                 if self.state.regions[CENTER].active_panel.as_ref() != Some(&id) {
                     self.state.regions[CENTER].active_panel = Some(id);
-                    self.changed(cx);
+                    changed = true;
                 }
             }
             CenterItem::Tab(id) => {
@@ -409,11 +418,17 @@ impl Shell {
         self.history.retain(|entry| *entry != item);
         self.history.push(item);
         cx.notify();
+        changed
     }
 
     /// Activates `item` as `open_tab`, `activate_tab`, the next and previous keys do: the
     /// strip follows, and focus goes to the entry unless the overlay is shown (46.4, 46.6).
-    fn activate(&mut self, item: CenterItem, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn activate(
+        &mut self,
+        item: CenterItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.make_active(item, cx);
         self.select_in_strip(cx);
         if self.layer.is_none() {
@@ -439,19 +454,20 @@ impl Shell {
         }
     }
 
-    /// Where focus goes for the active entry: the view of a document tab, the center region
-    /// for a registered panel or an empty center, the status bar while the center is hidden.
-    fn focus_target(&self) -> FocusHandle {
+    /// Where focus goes for the active entry: the view of a document tab (the shown subview of
+    /// a tab with subviews), the center region for a registered panel or an empty center, the
+    /// status bar while the center is hidden.
+    pub(super) fn focus_target(&self) -> FocusHandle {
         if self.layout.regions[CENTER].is_none() {
             self.status_focus.focus_handle()
         } else if let Some(tab) = self.active_document() {
-            tab.focus.clone()
+            tab.shown_focus().clone()
         } else {
             self.regions[CENTER].focus_handle()
         }
     }
 
-    fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.focus_target();
         window.focus(&target, cx);
     }
@@ -508,7 +524,7 @@ impl Shell {
                 self.focus_active(window, cx);
             } else {
                 let target = self.focus_target();
-                restore_hidden_focus(&closed.focus, &target, window, cx);
+                closed.release_focus(&target, window, cx);
             }
         }
         cx.emit(TabEvent::Closed { id: id.clone() });
@@ -521,11 +537,11 @@ impl Shell {
 
     /// Shows the overlay layer with `kind`: closes the app menu (its popup is drawn above
     /// every layer), remembers where focus is and which center entry is active, and moves
-    /// focus to `focus`.
+    /// focus to `focus`. `events` is the subscription to the layer's part, if it has one.
     pub(super) fn open_layer(
         &mut self,
         kind: LayerKind,
-        events: Subscription,
+        events: Option<Subscription>,
         focus: FocusHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -579,7 +595,7 @@ impl Shell {
         let focus = modal.focus_handle(cx);
         self.open_layer(
             LayerKind::Confirm { tab: id, modal },
-            events,
+            Some(events),
             focus,
             window,
             cx,

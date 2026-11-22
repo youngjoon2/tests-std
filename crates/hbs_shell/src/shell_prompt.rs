@@ -35,7 +35,13 @@ impl Shell {
         let modal = cx.new(|cx| Modal::new(spec, appearance, window, cx));
         let events = cx.subscribe_in(&modal, window, Self::prompt_chosen);
         let focus = modal.focus_handle(cx);
-        self.open_layer(LayerKind::Prompt { id, modal }, events, focus, window, cx);
+        self.open_layer(
+            LayerKind::Prompt { id, modal },
+            Some(events),
+            focus,
+            window,
+            cx,
+        );
         Ok(())
     }
 

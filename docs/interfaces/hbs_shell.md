@@ -1426,7 +1426,8 @@ B). 3단계 G 차선의 화면이 셸에 바라는 것이다: 문서 탭의 하�
 - **표기.** 46절과 같다. **[출발점]**은 참고서가 확인하지 못했거나 계획과 `ux.md`가 정하지 않아 이
   계약이 정한 값이고 소유자 화면 확인표 2차에 오른다(부록 V 4.11절, 55.13).
 - **상태.** 꾸러미 S3-CGa 행 a0이 표면, 값 타입, 고정 키 넷과 그 디스패치, 명령 id, fixture, 탐침 셋을
-  썼다. 하위 보기, 대화 상자, 패널 보이기, 그린 치수의 기록은 꾸러미 S3-GS가 본문을 쓴다(55.9).
+  썼다. 하위 보기, 대화 상자, 패널 보이기, 그린 치수의 기록은 꾸러미 S3-GS가 본문을 썼고 단계 표지 둘을
+  지웠다(55.9). 이 절의 표면은 모두 동작한다.
 - **앞 절에서 고친 문장.** 머리 문단, 표면 표의 세 줄과 새 네 줄, 고정 키 표와 그 아래 글, 4.4 대조표의
   키 줄과 그 아래 "가정하면 안 되는 것", 46.3의 하위 보기, 46.6의 층 목록, 46.13의 하위 보기와 키, 46.14의
   키 줄, 48.3의 층 목록, 48.14의 키맵, 48.15의 키 줄과 `fixture/contract48.rs` 줄. 바뀐 기존 시험은 55.1에
@@ -1436,13 +1437,13 @@ B). 3단계 G 차선의 화면이 셸에 바라는 것이다: 문서 탭의 하�
 
 | 무엇 | 소스(`crates/hbs_shell/src/`) | 시험(`tests/hbs_shell.rs`의 모듈, 또는 소스 안) |
 |---|---|---|
-| 네 키와 그 동작, 예약 키 | `keymap.rs`, `shell.rs`(키를 받는 곳), `shell_palette.rs`의 `command_key`(48.5와 같은 길) | `fixture`, `fixture/contract55.rs`, `surface/contract55.rs`, `palette`, 소스 안 `tests.rs` |
+| 네 키와 그 동작, 예약 키 | `keymap.rs`, `shell.rs`(키를 받는 곳), `shell_palette.rs`의 `command_key`(48.5와 같은 길) | `fixture`, `fixture/contract55.rs`, `surface/contract55.rs`, `keys3`, `palette`, 소스 안 `tests.rs` |
 | 명령 id, 오류의 갈래와 글 | `command.rs`, `document_tab.rs` | `fixture/contract55.rs`, `surface/contract55.rs` |
 | 하위 보기의 값, 하위 보기를 단 탭 | `subview.rs`, `document_tab.rs`, `shell_tabs.rs`(`open_tab`) | `surface/contract55.rs`, `subviews` |
-| 하위 보기 고르기와 읽기 | `shell_subview.rs`(`shell`의 자식 모듈) | `subviews`, `surface/contract55.rs`(하위 보기 없는 탭) |
-| 대화 상자의 값과 메서드 | `dialog.rs`, `shell_dialog.rs` | `surface/contract55.rs`, `dialog` |
+| 하위 보기 고르기와 읽기, 전환 띠 | `shell_subview.rs`(`shell`의 자식 모듈), `shell.rs`(가운데의 본문) | `subviews`, `surface/contract55.rs`(하위 보기 없는 탭) |
+| 대화 상자의 값과 메서드 | `dialog.rs`, `shell_dialog.rs`, `shell.rs`(층의 그리기와 바깥 누르기) | `surface/contract55.rs`, `dialog`, `keys3` |
 | 패널 보이기 | `shell_panel.rs` | `panels` |
-| 기록의 새 필드 | `shell.rs`(`ShellFrame`) | `subviews`, `dialog`, `panels`(기록이 바뀌지 않음), S3-GS |
+| 기록의 새 필드 | `shell.rs`(`ShellFrame`, render와 그 탐침) | `subviews`(`subview`), 소스 안 `shell_tests.rs`의 `the_frame_records_the_dimensions_the_render_drew_with`(`metrics`) |
 | 탐침 V-3, V-4 | - | `surface/contract55.rs` |
 
 - **바뀐 기존 시험**(G 계획 G-13, W-3. 지시서의 "기존 줄의 모양 바뀜"):
@@ -1493,8 +1494,7 @@ impl DocumentTab {
 }
 pub struct SubviewFrame { pub tab: TabId, pub subview: SubviewId, pub body: Option<Rect>, pub strip: Option<Rect> }   // Clone, Debug, PartialEq
 // TabEvent에 새 갈래: SubviewChanged { id: TabId, subview: SubviewId }
-// TabError에 새 갈래: UnknownSubview { tab: TabId, subview: SubviewId }, DuplicateSubview(SubviewId),
-//                     NotInThisStage(행 a0의 단계 표지, 55.9)
+// TabError에 새 갈래: UnknownSubview { tab: TabId, subview: SubviewId }, DuplicateSubview(SubviewId)
 impl Shell {
     pub fn set_subview(&mut self, tab: &TabId, subview: &SubviewId, window: &mut Window, cx: &mut Context<Self>) -> Result<(), TabError>;
     pub fn subview(&self, tab: &TabId) -> Option<SubviewId>;
@@ -1504,7 +1504,7 @@ impl Shell {
 pub struct DialogId(/* 비공개: SharedString */);        // + Hash, Display
 impl DialogId { pub fn new(text: impl Into<SharedString>) -> Option<DialogId>; pub fn as_str(&self) -> &str; }
 // ShellOverlay에 새 갈래: Dialog { id: DialogId }
-// ShellError에 새 갈래: DialogNotShown(DialogId), UnknownPanel(SharedString), NotInThisStage(행 a0의 단계 표지, 55.9)
+// ShellError에 새 갈래: DialogNotShown(DialogId), UnknownPanel(SharedString)
 impl Shell {
     pub fn open_dialog<V: Render + Focusable>(&mut self, id: DialogId, view: Entity<V>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), ShellError>;
     pub fn close_dialog(&mut self, id: &DialogId, window: &mut Window, cx: &mut Context<Self>) -> Result<(), ShellError>;
@@ -1682,13 +1682,12 @@ impl Shell {
 **호출자가 가정하면 안 되는 것:** 셸이 하위 보기나 대화 상자의 뜻을 안다. 키가 부를 명령이 언제나 있다. 셸이
 세션의 유무로 키를 가른다. 대화 상자가 스스로 닫힌다(바깥 누르기, `escape`). `activate_panel`이 등록하지 않은
 패널을 만든다. `SubviewChanged`가 포커스가 옮겨진 뒤가 아닌 때 온다. 보이지 않는 하위 보기가 그려진다.
-그리지 않는 동안 gpui의 element 상태(entity 밖의 상태)가 지켜진다(V-4는 entity의 상태만 보았다). 행 a0의
-기록 필드(`metrics`, `subview`)가 지금의 값을 담는다(55.9).
+그리지 않는 동안 gpui의 element 상태(entity 밖의 상태)가 지켜진다(V-4는 entity의 상태만 보았다).
 
 ### 55.9 이 단계의 자리와 S3-GS의 몫
 
-행 a0의 자리는 단계 표지 `ShellError::NotInThisStage`와 `TabError::NotInThisStage`다(G 계획 4.2, 부록 V
-1.1절의 "골격"). 꾸러미 S3-GS가 본문을 쓰고 두 갈래를 지운다. 아래 표는 두 몫의 기록이다.
+행 a0의 자리는 단계 표지 `ShellError::NotInThisStage`와 `TabError::NotInThisStage`(글 `이 단계에 없음`)였다(G
+계획 4.2, 부록 V 1.1절의 "골격"). 꾸러미 S3-GS가 본문을 쓰고 두 갈래를 지웠다. 아래 표는 두 몫의 기록이다.
 
 | 표면 | 행 a0의 본문 | S3-GS |
 |---|---|---|
@@ -1703,18 +1702,15 @@ impl Shell {
 | `ShellFrame::subview` | 언제나 `None` | 55.4의 9 |
 | `overlay()`, `toggle_palette`, 바깥 누르기, 층이 닫힐 때의 포커스 | 2단계 그대로(여섯째 층이 아직 없다) | 55.5 |
 
-- **표지를 이름으로 부르는 곳**(행 a0): 소스 `src/command.rs`와 `src/document_tab.rs`(갈래와 글),
+- **표지를 이름으로 부르던 곳**(행 a0): 소스 `src/command.rs`와 `src/document_tab.rs`(갈래와 글),
   `src/shell_tabs.rs`(`open_tab`), `src/shell_subview.rs`, `src/shell_dialog.rs`, `src/shell_panel.rs`, 그리고
-  시험 `tests/subviews/mod.rs`, `tests/dialog/mod.rs`, `tests/panels/mod.rs`. 모두 S3-GS의 범위(부록 V 4.1절)다.
-  S3-GS의 범위 밖(`src/fixtures/**`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`,
-  `tests/hbs_shell.rs`, 매니페스트)의 어느 파일도 표지를 이름으로 부르거나 그 글을 고정하지 않는다. 이 문서는
-  행 a0의 기록으로 55.2와 이 절에서만 표지를 적는다.
+  시험 `tests/subviews/mod.rs`, `tests/dialog/mod.rs`, `tests/panels/mod.rs`. S3-GS가 모두 고쳤다: 크레이트의 어느
+  `.rs` 파일에도(주석 포함) 표지가 없다. 이 문서는 행 a0의 기록으로 이 절에서만 표지를 적는다.
 - **S3-GS의 시험 폴더.** `tests/subviews`, `tests/dialog`, `tests/keys3`, `tests/panels`가 `tests/hbs_shell.rs`에
-  이어져 있다. 앞의 셋에는 행 a0의 표지 시험이 있고 S3-GS가 55.10의 사례로 다시 쓴다. `keys3`는 비어 있다(네
-  키의 시험은 동작하는 것이라 `surface/contract55.rs`에 있다).
-- 소스 `src/subview.rs`의 `Subview`에는 `#[expect(dead_code)]`가 이유와 함께 있다: 행 a0에서는 하위 보기의 id와
-  단추 글을 읽는 본문이 없다. S3-GS가 그 필드를 읽으면 그 기대가 채워지지 않아 경고가 되므로 그 줄도 함께
-  지운다.
+  이어져 있다. 행 a0의 표지 시험 셋(앞의 셋)을 S3-GS가 55.10의 사례로 다시 썼고, `keys3`에 대화 상자에 기대는
+  키의 사례를 썼다(대화 상자 없는 네 키의 시험은 `surface/contract55.rs`에 있다).
+- 소스 `src/subview.rs`의 `Subview`에 있던 `#[expect(dead_code)]`(행 a0에서는 하위 보기의 id와 단추 글을 읽는
+  본문이 없었다)는 S3-GS가 그 필드를 읽게 되어 지웠다.
 
 ### 55.10 fixture, 시험 대상, 사례 목록
 
@@ -1731,10 +1727,12 @@ impl Shell {
 |---|---|---|
 | `fixture/contract55.rs` | fixture의 성질(2단계 열두 줄 그대로, 끝의 네 줄, 새 동작마다 키 하나), 사본 시험(명령 id), 근거 시험(§2.11의 키 표, 참고서와 `ux.md`의 표의 칸, 새 키의 표가 `ux.md` 12절의 참고서의 표임, `ux.md` 7.1의 "열여섯 줄", 예약의 글, 가져오지 않는 키의 표에 셸의 키가 없음), 명령 id가 `shell.`의 이름이고 겹치지 않음 | 행 a0 |
 | `surface/contract55.rs` | 동작하는 것: 값 타입과 새 오류의 글, 하위 보기 없는 탭의 `subview`와 기록, 네 키(명령이 한 번 돎, 쓸 수 없음, 명령 없음, 팔레트가 떠 있음), 예약 키, 탐침 V-3과 V-4 | 행 a0 |
-| `subviews`, `dialog`, `panels` | 행 a0의 표지 시험(돌려줌, 기록·배치 상태·포커스가 그대로, 사건 없음) | 행 a0. S3-GS가 다시 쓴다 |
-| `keys3` | 비어 있다 | S3-GS |
+| `subviews`, `dialog`, `panels` | 아래 사례 목록(S3-GS가 행 a0의 표지 시험을 이것으로 다시 썼다) | S3-GS |
+| `keys3` | 아래 사례 목록의 키 | S3-GS |
+| 소스 안 `shell_tests.rs` | 그린 치수(`the_frame_records_the_dimensions_the_render_drew_with`) | S3-GS |
 
-**사례 목록.** S3-GS가 시험으로 쓴다(G-15: 한 크레이트 안에서 닫히는 사례는 물결이 쓴다).
+**사례 목록.** S3-GS가 시험으로 썼다(G-15: 한 크레이트 안에서 닫히는 사례는 물결이 쓴다). 시험의 이름은 이 목록
+뒤의 "S3-GS의 시험"에 있다.
 
 - 키(`keys3`): 대화 상자가 떠 있을 때 네 키가 아무 일도 하지 않음, 명령의 검사가 쓸 수 있음으로 바뀐 뒤의 키가
   돎, 대화 상자 안의 키트 입력 칸에 포커스가 있을 때 앱의 뿌리 수준 키 묶음이 닿음.
@@ -1759,6 +1757,46 @@ impl Shell {
   그대로), 모르는 id(`UnknownPanel`), 층이 떠 있을 때(`OverlayOpen`), 검사 차례.
 - 그린 치수(`ShellFrame::metrics`): 첫 render 뒤 기본 치수, 글꼴을 바꾸면 다음 기록이 그 크기와 rem, 그리기
   전은 `None`.
+
+**S3-GS의 시험.**
+
+- `keys3`: `the_four_keys_do_nothing_under_a_dialog_though_their_commands_can_run`,
+  `a_key_runs_its_command_once_after_its_check_turns_available`,
+  `the_apps_root_keys_reach_from_a_kit_input_in_a_dialog`,
+  `the_unmodified_reserved_keys_run_nothing_beside_a_dialog_or_a_subview`.
+- `subviews`: `a_tab_of_three_subviews_opens_with_the_first_drawn_alone_and_focused`,
+  `a_button_of_the_strip_pressed_shows_its_subview_alone_and_focuses_it`,
+  `the_keyboard_goes_to_a_button_and_enter_or_space_chooses_it`,
+  `set_subview_shows_the_subview_moves_focus_then_says_so`,
+  `a_hidden_subview_keeps_its_text_and_its_scroll_offset`,
+  `choosing_the_shown_subview_again_moves_focus_only`,
+  `set_subview_on_a_tab_that_is_not_active_activates_it_first`,
+  `while_a_layer_is_shown_set_subview_is_overlay_open_and_changes_nothing`,
+  `the_refusals_of_set_subview_come_in_their_order_and_change_nothing`,
+  `open_tab_checks_the_title_then_the_tab_id_then_the_subview_ids`,
+  `a_tab_of_one_subview_draws_a_strip_of_one_button`,
+  `the_title_the_dirty_flag_and_the_close_confirmation_leave_the_subview_alone`,
+  `a_closed_tab_lets_go_of_every_subview`, `another_tab_and_back_shows_the_same_subview`,
+  `no_subview_is_recorded_while_a_registered_panel_is_active`,
+  `set_subview_while_the_center_is_closed_focuses_no_hidden_view`,
+  `no_subview_is_recorded_while_the_center_is_not_drawn`. 하위 보기가 없는 탭의 1·2단계 시험(`tabs`,
+  `palette`, `finder`, `window`, `prompt`, `surface`)은 고치지 않은 채 통과한다.
+- `dialog`: `open_dialog_shows_the_view_in_the_kits_box_with_focus_in_it`,
+  `the_shells_keys_do_nothing_under_a_dialog_and_the_apps_root_key_reaches`,
+  `the_methods_that_open_a_layer_are_overlay_open_under_a_dialog`,
+  `a_press_outside_the_dialog_does_nothing_and_reaches_nothing_beneath`,
+  `the_shell_takes_no_escape_and_never_closes_the_dialog_itself`,
+  `open_dialog_while_another_layer_is_shown_is_overlay_open`,
+  `close_dialog_gives_focus_back_where_it_was_or_to_the_entry_active_now`,
+  `close_dialog_of_a_dialog_not_shown_is_dialog_not_shown`, `closing_the_window_under_a_dialog_follows_48_6`.
+- `panels`: `a_panel_of_a_closed_region_opens_it_becomes_active_and_takes_focus`,
+  `another_panel_of_an_open_region_becomes_active_and_its_strip_follows`,
+  `the_active_panel_again_changes_nothing_and_moves_focus_only`,
+  `without_focus_the_panel_shows_and_focus_stays`,
+  `a_center_panel_over_a_document_tab_becomes_the_entry_and_the_end_of_the_history`,
+  `a_region_without_room_opens_hidden_and_focus_stays`,
+  `an_unknown_id_and_a_shown_layer_are_refused_in_that_order`.
+- 소스 안 `shell_tests.rs`: `the_frame_records_the_dimensions_the_render_drew_with`.
 
 ### 55.11 확인할 것 V-3, V-4, V-6 (꾸러미 S3-CGa 행 a0의 탐침)
 
@@ -1839,7 +1877,8 @@ hbstudio의 `activate_panel`은 키가 아니라 조립이 명령에서 부르�
    화면 글은 등록한 쪽(행 b2, d2)의 것이다.
 5. `SubviewFrame { tab, subview, body, strip }`: 스케치의 "활성 하위 보기와 그 그린 경계"에 탭과 전환 띠의
    경계를 더했다. S3-GS의 시험이 띠의 단추를 누를 자리를 기록에서 얻는다.
-6. `ShellFrame`이 `PartialEq`를 얻었다. 표지 시험이 "기록을 바꾸지 않는다"를 기록 전체로 본다.
+6. `ShellFrame`이 `PartialEq`를 얻었다. 시험이 "기록을 바꾸지 않는다"를 기록 전체로 본다(행 a0의 표지 시험,
+   S3-GS의 거절 시험).
 7. 근거의 새 갈래 `Evidence::ZedDebuggerTable`(55.3의 6). fixture는 `expected_keymap_stage3()` 하나를 새 파일
    `contract55.rs`에 두고 2단계의 `expected_keymap()`에 네 줄을 손으로 잇는다. 2단계 열두 줄의 사본과 그 성질
    시험(`fixture/contract48.rs`)을 고치지 않으려고. 명령 id의 손 사본 `expected_contract55_strings()`도 같은 파일에
@@ -1865,5 +1904,31 @@ hbstudio의 `activate_panel`은 키가 아니라 조립이 명령에서 부르�
 4. 대화 상자가 떠 있는 동안 네 키는 아무 일도 하지 않는다(G-24의 "다른 층이 떠 있으면"). 실행 설정 화면 안에서
    `F4`를 다시 눌러도 시작은 그 화면의 단추로만 된다.
 
+**S3-GS의 읽기**(계약이 고를 자리를 남긴 곳. 주도 세션이 받아들이거나 고친다).
+
+1. `DuplicateSubview`가 드는 id(55.4의 2의 "차례에서 처음 겹친 것"): 띠의 차례에서 앞의 하위 보기와 id가 같은
+   첫 하위 보기의 id다. `[a, b, b, a]`이면 `b`다.
+2. 기록의 `subview`는 가운데를 그린 render에만 있다(55.8의 "그린 것만 적는다"): 창이 너무 작거나 가운데가 닫혀
+   가운데를 그리지 않으면 `None`이고, 탭이 보이는 하위 보기(`subview()`)는 그대로다. `body`와 `strip`은 그
+   render의 paint가 적는다.
+3. 가운데가 숨은 동안의 `set_subview`: 하위 보기가 바뀌고, 포커스는 46.4대로 상태 표시줄로 가고, 그 뒤에
+   `SubviewChanged`가 온다. 55.4의 4의 "그 하위 보기의 보기로"는 가운데가 보일 때다(46.4의 표 아래 글).
+4. 전환 띠의 꼴 [출발점](55.4의 3): 높이는 키트의 `tab_height`(2 rem), 단추 사이는 키트의 `space`, 양끝은
+   `padding`, 바탕은 `toolbar.background`다. 단추는 띠의 차례로 탭 정지점이고 가운데 띠와 하위 보기 사이에
+   있다: 하위 보기에서 `Shift+Tab`이 마지막 단추로 간다.
+5. 띠의 단추를 그린 뒤에 그 탭이 닫히거나 층이 떠서 `set_subview`가 거절하면 그 누름은 아무 일도 하지 않는다.
+   알릴 것이 없다. 층은 아래의 누름을 막으므로 보통은 닿지 않는다.
+6. `activate_panel`로 가운데의 패널이 활성이 되어 그리지 않게 된 문서 탭에 포커스가 있었고 `focus`가 거짓이면,
+   포커스는 그 탭에 남지 않고 가운데 영역으로 간다(46.4의 "더 이상 그리지 않는 보기에 포커스를 남기지 않는다",
+   키트 `restore_hidden_focus`). 55.6의 3의 "포커스는 그대로다"를 그려지는 곳에 있는 포커스로 읽었다.
+7. 배치 상태의 `active_panel`인 가운데의 패널을 문서 탭이 활성일 때 `activate_panel`하면 그 패널 항목이 활성이
+   되고 이력의 끝으로 가지만 배치 상태는 바뀌지 않으므로 `LayoutChanged`가 없다(55.6의 2의 "바뀌었으면").
+8. 다른 영역의 `activate_panel`에서 그 영역의 띠는 사건 없이 고른다(키트 `TabBar::set_selected`). 그래서
+   `LayoutChanged`는 `activate_panel`의 것 하나다.
+9. 대화 상자의 층은 등록한 쪽의 보기에서 아무것도 듣지 않는다(구독이 없다). 대화 상자 안의 `enter`, `space`,
+   `escape`는 셸이 받지 않고 번진다(55.5의 2).
+10. 그린 치수의 기록은 render가 읽은 모양의 `UiMetrics` 그대로이고 그 render의 창 rem(`window.rem_size()`)과
+    같다(55.7).
+
 **주도 세션에 묻는 것**은 꾸러미 S3-CGa의 보고에 있다(13.7·12.6절의 이름표 차이, `ux.md` 2.1.1의 하위 보기
-문장, 설계 10장의 "참고서의 표", `interfaces.md` 4.4의 키 줄).
+문장, 설계 10장의 "참고서의 표", `interfaces.md` 4.4의 키 줄). S3-GS가 묻는 것은 꾸러미 S3-GS의 보고에 있다.
