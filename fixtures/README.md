@@ -144,7 +144,7 @@
 
 ### control
 
-주인은 모두 **계약 33e, S3-C2f 행 a4**다. [hbs_wire.md](../docs/interfaces/hbs_wire.md) 25.4·25.4.1절의 손 교환이다. 파일은 UTF-8 LF, BOM·빈 줄·탭·끝 공백 없음이다. 줄 수는 판 줄을 포함한다.
+대화록의 주인은 **계약 33e, S3-C2f 행 a4**이며 클라이언트 결함 줄은 S3-N4c의 손 시험 자료다. [hbs_wire.md](../docs/interfaces/hbs_wire.md) 25.4·25.4.1절의 손 교환이다. 파일은 UTF-8 LF, BOM·빈 줄·탭·끝 공백 없음이다. 줄 수는 판 줄을 포함한다.
 
 | 파일 (`s3/control/` 아래) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
 |---|---|---|---|
@@ -158,10 +158,11 @@
 | `c_outcome_unknown.script` | `hbs-transcript 1 control lost start answer`, 5 | s1_boot의 start를 읽고 답 없이 exit 1 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
 | `c_heartbeat.script` | `hbs-transcript 1 control heartbeat aside`, 13 | 판정 26절의 aside 접두·진행 credit·Stop·끝내기; 지시 실행은 S3-F1 뒤 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
 | `variants.lines` | `hbs-lines 1 control`, 30 | 25절 메시지·거부·오류 철자와 코드·몸 차례를 별도 손 표와 대조 | hbs_wire |
+| `client_faults.lines` | `hbs-lines 1 control client faults`, 21 | `사례 이름 = 원문 줄`; 판·대상·미지 멤버·잘못된 실행·오류·중복 끝의 제어 경계, 비JSON 한 줄 포함 | hbs_engine_client |
 
 변형 줄의 알 수 없는 값은 파일 줄 10(status), 11(거부 kind와 원문 data), 27(오류 kind), 29(target·프레임 kind), 30(상대 판 2·대상)이다. 모르는 멤버는 28줄의 `example_extra`다. 원문 status/kind의 payload도 그대로 남겨야 한다. frame의 test/group/step·실제 회차 목록은 15줄이다. 첫 테스트 위치는 기록의 `enter`와 견주고 제어 메시지에는 판정이 없다.
 
-손 값은 기존 손 기록과 문서에서 옮겼다. 자기 시험은 일반 JSON 읽기로 봉투·몸·순서·가림 자리·해시·예시 신원을 확인하며 제품 코덱을 부르지 않는다. N4w가 바이트 왕복, N4c가 실제 클라이언트·재생 상대, N4e가 실제 엔진을 닫는다. 첫 진행을 받았다는 것만으로 `held_sim`의 current 요청까지 읽혔다고 세지 않는다. 걸린 호출 도중 Stop의 사건 장벽은 소비자 시험과 관문 몫이다. aside가 든 대본은 현재 testkit에서 단계의 대본 오류이며 실행 통과로 세지 않는다. 다른 대본에는 새 지시가 없다.
+손 값은 기존 손 기록과 문서에서 옮겼다. 자기 시험은 일반 JSON 읽기로 봉투·몸·순서·가림 자리·해시·예시 신원을 확인하며 제품 코덱을 부르지 않는다. N4w가 바이트 왕복, N4c가 실제 클라이언트·재생 상대를 닫았고 N4e가 실제 엔진을 닫는다. 첫 진행을 받았다는 것만으로 `held_sim`의 current 요청까지 읽혔다고 세지 않는다. 걸린 호출 도중 Stop의 사건 장벽은 소비자 시험과 관문 몫이다. aside 대본은 F1 구현 뒤 N4c에서 실제로 실행하며 부른 횟수만큼의 심장박동과 그 밖의 대화록 줄을 비교한다. 다른 대본에는 새 지시가 없다.
 
 ### transcripts
 

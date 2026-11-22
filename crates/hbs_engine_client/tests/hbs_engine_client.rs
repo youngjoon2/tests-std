@@ -1,4 +1,10 @@
-//! Contract 33d public surface and the no-launch boundary of row a3.
+//! Contract 33d public surface and independently scripted engine behavior.
+
+#![cfg(test)]
+
+mod protocol;
+mod replay;
+mod support;
 
 use futures::{executor::block_on, future::BoxFuture};
 use hbs_engine_client::*;
@@ -21,16 +27,29 @@ fn the_public_surface_keeps_the_model_independent_of_rpc_io() {
 }
 
 #[test]
-fn launch_is_unavailable_before_any_path_or_process_operation() {
+fn invalid_paths_fail_without_a_fallback_executable() {
     let scratch = hbs_testkit::scratch_dir("engine-client-contract");
     let missing = scratch.join("no-engine.exe");
     assert!(matches!(
         block_on(launch(&missing)),
-        Err(ClientError::NotInThisStage)
+        Err(ClientError::Launch(hbs_rpc::Error {
+            kind: hbs_rpc::ErrorKind::MissingExecutable,
+            ..
+        }))
     ));
     assert!(matches!(
         block_on(launch(Path::new(""))),
-        Err(ClientError::NotInThisStage)
+        Err(ClientError::Launch(hbs_rpc::Error {
+            kind: hbs_rpc::ErrorKind::RelativeExecutable,
+            ..
+        }))
+    ));
+    assert!(matches!(
+        block_on(launch(Path::new("hbs.exe"))),
+        Err(ClientError::Launch(hbs_rpc::Error {
+            kind: hbs_rpc::ErrorKind::RelativeExecutable,
+            ..
+        }))
     ));
     assert!(!missing.exists());
     assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0);

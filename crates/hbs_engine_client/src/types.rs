@@ -31,7 +31,6 @@ pub enum StartOutcome {
 /// No Display: views choose fixed UX state words and show the retained cause/data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientError {
-    NotInThisStage,
     Launch(hbs_rpc::Error),
     Transport(hbs_rpc::Error),
     Protocol(ProtocolFault),

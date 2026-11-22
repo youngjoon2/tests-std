@@ -1,6 +1,6 @@
 # hbs_engine_client — 엔진 제어 클라이언트
 
-계약 33d, S3-C2a a3. 모델 계층이 엔진에 닿는 유일한 길이다. 구현은 S3-N4c, 실제 엔진과의 통합은 S3-N4e다. 근거는 설계 7장 프로세스 모델, 설계 11장 규칙 4, N 계획 3.1·8절과 OD-48·49·50·53, 부록 2의 33d, ADR 0032 I다. 바이트는 `hbs_wire.md` 25절이 소유한다.
+계약 33d, S3-C2a a3. 모델 계층이 엔진에 닿는 유일한 길이다. S3-N4c가 본문과 독립 재생 시험을 구현했다. 실제 엔진과의 통합은 S3-N4e다. 근거는 설계 7장 프로세스 모델, 설계 11장 규칙 4, N 계획 3.1·8절과 OD-48·49·50·53, 부록 2의 33d, ADR 0032 I다. 바이트는 `hbs_wire.md` 25절이 소유한다.
 
 ## 1. 표면
 
@@ -35,7 +35,7 @@ pub enum ProtocolFault {
     UnknownMembers { fields: Vec<String>, raw: String }, Unexpected { raw: String }
 }
 pub enum ClientError {
-    NotInThisStage, Launch(hbs_rpc::Error), Transport(hbs_rpc::Error),
+    Launch(hbs_rpc::Error), Transport(hbs_rpc::Error),
     Protocol(ProtocolFault), Remote(hbs_wire::control::ErrorObject),
     Ended(EngineEnd), NotReady
 }
@@ -72,10 +72,29 @@ launch는 받은 실행 파일 경로 그대로 argv의 한 항목 `engine`을 �
 - 신뢰 기록 없는 팩이 허용됐다는 것, 고정 없는 사용자 팩이 고려됐다는 것, std가 언제나 product라는 것. 기대 바이트가 다르면 product_unverified다. 클라이언트는 이런 결정을 대신하지 않는다(N 계획 8절).
 - 렌더에서 이 입구들을 호출해도 된다는 것. 모델은 실행기에서 기다리고 불변 Arc 스냅샷을 뷰에 준다.
 
-## 5. 이 행의 상태와 검증
+## 5. 구현에서 정한 읽기와 검증
 
-a3에서 launch/handshake/start/stop/heartbeat/shutdown/next_event는 **모두** ClientError::NotInThisStage다. launch는 경로 검사나 프로세스 생성 전부터 거부한다. close를 부를 실제 공개 세션도 아직 만들 수 없다. 오류 없는 가짜 악수/빈 사건/시작 거부 응답으로 대신하지 않는다. N4c가 본문과 단계 표지를 닫는다.
+S3-N4c가 모든 입구의 본문을 채우고 단계 오류 갈래를 지웠다. 요청은 메서드를 부를 때 RPC 쓰기 대기에 넣는다. 반환한 future만 기다릴 때까지 송신을 미루지 않는다. 악수·시작의 답 처리는 공유 future 하나이며, 호출자가 그 future를 버렸어도 사건을 꺼내는 경로에서 같은 답을 처리한다. 두 실행기가 동시에 기다려도 답을 두 번 적용하지 않는다. 이 공유는 새 사건 펌프나 스레드를 만들지 않는다. 소유자를 놓으면 EOF를 주고 내부 공유 future의 보유를 풀어 순환 소유를 남기지 않는다.
 
-표면 시험은 모든 시그니처, 세 시작 갈래의 자료 타입과 exhaustiveness, 주기 500을 고정한다. 내부의 단계 시험은 private 골격 손잡이만 만들어 여섯 요청과 next_event를 확인하고, stop 응답을 기다리는 동안 heartbeat/close를 부를 수 있는지 컴파일한다. launch 시험은 target 아래 없는 경로와 빈 경로 모두 같은 단계 오류이며 파일 부작용 없음을 본다. 어떤 프로세스나 GUI도 띄우지 않는다.
+악수 전, 같은 악수의 재요청, 동시 두 시작, 알지 못하는 실행의 stop, 명시적으로 닫은 뒤 요청은 쓰기 전 NotReady다. 악수의 모르는 대상과 받은 몸의 미지 멤버는 원문을 둔 프로토콜 끝이다. 시작 뒤의 모르는 status·target·추가 멤버도 결과 불명이다. 유효한 제어 오류 답은 Remote 그대로이며, 모르는 not_started의 거부 kind·data도 원문 그대로다. 이들은 오류 글을 분석해 다른 시작 결과로 바뀌지 않는다. 로컬 부호화 거부는 아직 JSON이 없으므로 Body 오류의 raw가 빈 문자열이며, 받은 몸 오류의 raw는 받은 봉투 전체다.
 
-N4c는 C2f의 대화록/독립 재생 상대와 정확한 송신 줄, 세 시작 결과, 한 번의 Ended, 호출된 만큼의 heartbeat, 판 거절을 검증한다. N4e는 실제 hbs.exe engine과 c_s1_boot 및 동일 기록 바이트를 확인한다. 지금 표면 시험의 PASS를 그 동작이나 실장비 안전의 검증이라고 하지 않는다. 의존성과 크레이트 등록은 S3-C0이 이미 제공했으며 a3는 매니페스트/lock/정책을 바꾸지 않는다.
+활성 실행은 Started의 run·target·directory로 확인한다. Finished의 폴더도 시작과 같아야 하고 Finished를 받은 뒤 같은 실행의 추가 알림은 거부한다. credit의 쓰기 거부·실패는 Ended의 전송 원인이다. 진단 바이트와 손실량은 RPC 값을 그대로 전달한다. 상태 잠금의 poison은 원인을 가진 전송 끝으로 드러내며 정상 상태로 재사용하지 않는다.
+
+시험은 통합 대상 하나 아래 있다. 프로세스 시험은 testkit 감독기 안에서만 돈다. `replay::every_hand_transcript_matches_the_actual_client_journal`은 손 대화록 다섯의 송신 줄을 가린 뒤 전부 비교한다. 대화록은 마지막 shutdown 답 뒤 EOF를 기대하므로 시험 재생 배치에는 끝 지시 `! exit 0`을 붙인다. 원래 손 대화록 바이트는 바꾸지 않는다.
+
+| 시험 | 확인 |
+|---|---|
+| invalid_paths_fail_without_a_fallback_executable | 빈·상대·없는 경로의 실제 띄우기 오류, 파일 부작용 없음 |
+| every_hand_transcript_matches_the_actual_client_journal | 악수, 시작됨, 거부 원문, 정적 거절 종료, 정지 접수와 끝, 정확한 credit와 송신 바이트 |
+| lost_start_is_unknown_and_lost_engine_is_one_event_without_retry | 결과 불명과 엔진 끝 하나, 자동 재시작·시작 재송신 없음 |
+| heartbeat_is_only_explicit_and_does_not_borrow_an_outstanding_reply | 세 번 부르면 세 줄, 정지 답과 독립된 future, 숨은 심장박동 없음 |
+| abandoned_reply_is_processed_by_events_and_progress_credit_is_not_automatic | 버린 시작 future의 처리, 사건 소비 전 credit 없음, 소비마다 하나 |
+| close_and_owner_drop_deliver_eof_and_never_kill_or_restart | 반복 close·drop의 EOF, 부분 poll 뒤 소유 순환 없음 |
+| failed_handshakes_keep_the_cause_and_write_no_later_request | 판·대상·몸·미지 멤버 거절, 그 뒤 송신 없음 |
+| unknown_start_answers_are_unknown_but_remote_and_unknown_refusal_data_are_retained | 모르는 시작 답과 유효한 오류·거부 자료를 구분 |
+| mismatched_and_out_of_order_events_end_once_with_the_original_line | run·target·폴더 불일치, 중복 Finished, 잘못된 방향, 요청·미지 id·비JSON 원문 |
+| a_protocol_fault_wakes_an_outstanding_start_as_unknown | 사건 경로의 오류가 대기 중 시작 future에도 같은 끝을 전달 |
+| local_encoding_refusal_sends_nothing_and_dropped_events_do_not_kill_the_engine | 로컬 거절의 송신 없음, Events를 놓은 뒤에도 shutdown 답 수신 |
+| diagnostic_bytes_are_separate_from_protocol_and_the_terminal_event | stderr 바이트는 프로토콜 답과 별도이며 끝 원인은 보존 |
+
+잘못된 상대의 손 줄은 `fixtures/s3/control/client_faults.lines`다. 실제 hbs.exe engine·기록 바이트 통합은 N4e이고, 이 시험은 실장비 안전 검증이 아니다. 의존성·매니페스트·lock·정책 변경은 없다.
