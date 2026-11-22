@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-22 | main@40973f9 | 3단계 걸음 2: merged S3-C0, S3-CB, S3-N8, S3-CGa a0, S3-C4, S3-N8t, S3-GS, S3-CS(9f8b5dc). running: S3-C1 1부(n1, 행 b→c→d, 별도 검토 있음), S3-C4p(n2, 행 p). 다음: S3-C4p 뒤 S3-N9p, S3-CGa1(g1), S3-N7. S3-C1 1부 뒤 S3-C2a, S3-N1. 그 뒤 S3-CX, S3-C1 2부(행 g). 걸음 3 지시서 초안 넷은 써 둠(물음 `S3-C\step3-brief-questions.md`)
+updated: 2026-11-22 | main@b0ba878 (origin과 같음) | 3단계: 걸음 1과 걸음 2의 앞 merged(마지막 S3-C1 1부 ed33cd2). **running: S3-X**(3단계의 나머지 전부, S3-F1 포함, Codex 세션 하나 w1:p2 이름 `s3x`, GPT-6-Astra ultra, `g1` 가지 `pkg/S3-X`, base b0ba878. 소유자 지시, ADR 0033·0034, 판정 24~27절). 진행은 `packages\S3-Xeport.md`의 진행 표. Codex 주간 한도 18% 남음(11-24 02:07 다시 참). 끝나면 단계 전체 검토(결함 장치 렌즈 포함) → fix.md → 병합 → -StageEnd
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). **2단계가 끝났다**(2026-11-22, main 27628b4): 언어 전체, `hbs fmt`·`check`·`plan`·`run --simulated`, 시뮬레이터와 묶음 B, 첫 실행 가능한 앱(폴더 열기, 탐색, 문서 탭과 편집·저장, 언어 도움과 진단, 개요, 파일 찾기, 설정 창, 세션 복원). 단계 전체 검토(S2-R)와 수정, `-StageEnd` gate, release 실행(`s1_boot`, 설계 14장 `boot.hbt`가 종료 0), 묶음 B 동결(S2-BF, 한계 열은 `hbs_wire.md` 14.1), ACC-2.x(2.9만 소유자). 소유자 화면 확인표 1차는 페이지로 냈다(https://claude.ai/artifact/3KMj4qcXkBAooecBMVmqsV, 답은 그 페이지에 남고 주도 세션이 읽는다). 소유자 요청의 3~7단계 문서는 설계 16장이다. 다음은 3단계 계약 계획(ADR 0030: 장비 없이 가상 환경으로 검증).
 
@@ -29,7 +29,7 @@ updated: 2026-11-22 | main@40973f9 | 3단계 걸음 2: merged S3-C0, S3-CB, S3-N
 | 0 | 재설정: 저장소 재편, 새 문서와 규칙, gate와 도구 | 끝(2026-11-19, main b42631e. ACC-0.1~0.5 닫힘) |
 | 1 | 창 없는 최소 줄기(`hbs run --simulated`, supply 한 타입) | 끝(2026-11-21, f75f328). ACC-1.1~1.10 자동 시험으로 확인, 묶음 A 동결 |
 | 2 | 언어 전체와 첫 실행 가능한 앱 | 끝(2026-11-22, main 27628b4). 묶음 B 동결. 확인표 1차는 소유자 몫 |
-| 3 | 엔진 완성과 안전 관문, 시뮬레이션 실행 화면 | 계약 계획 수락(S3-C, S3-CG, 2026-11-22). 걸음 2 진행 |
+| 3 | 엔진 완성과 안전 관문, 시뮬레이션 실행 화면 | 나머지는 S3-X(Codex 세션 하나, ADR 0033·0034) 진행 중 |
 | 4 | 벤치 화면과 실장비 도달 | - |
 | 5 | 디버그, 모니터, 팩, 디버거 | - |
 | 6 | AI | - |
@@ -71,7 +71,7 @@ updated: 2026-11-22 | main@40973f9 | 3단계 걸음 2: merged S3-C0, S3-CB, S3-N
 | S2-N16a, S2-N9c | 물결 4: `hbs_cli` 적재기와 `check`·`plan`. 후속: 사건 읽기의 `always` 정적 거부 | N | merged(94d86c4, 7bfcc7d) | 판정은 `S2-C\decisions.md` 49, 50절 |
 | S2-N16b, S2-G11 | 물결 5: `hbs run`과 스트림(행 셋, 별도 검토, 수정 회차). G 물결 4: `hbs_workspace` 3부 | N, G | merged(f4f5eae, 8ad5922) | 판정은 `S2-C\decisions.md` 51절, `S2-CG\decisions.md` 32절 |
 | S2-CX, S2-T | 전환: std 팩을 `packs/std`로(별도 검토 PASS). gate 변경 L-7 | N | merged(1b1b651, df7c2fc) | 판정은 `S2-C\decisions.md` 52, 53절 |
-| S3-D0, S3-Z1, S3-C0, S3-CB, S3-N8, S3-CGa, S3-C4, S3-N8t, S3-GS, S3-CS | 3단계 0걸음, 걸음 1, 걸음 2의 앞: 문서, Zed 참고서, 비계(별도 검토 PASS), hbs_bench 규칙(별도 검토 PASS), unreachable!, 셸 계약(a0), 순수 모델 계약(t, d), 줄 비교 본문, 셸 본문, std 개정(0.3.0, 사용자 팩 자리, 재발행) | N, G g1·g2 | merged: S3-D0, S3-Z1, S3-C0(25df6b5), S3-CB(cb70307), S3-N8(3a26238), S3-CGa a0(877cc8d), S3-C4(dd35e93), S3-N8t(a3878cf), S3-GS(b2f3c86). S3-CS(9f8b5dc, 별도 검토 수정 필요 → 수정 회차, 판정 20·21절). running: S3-C1 1부(n1), S3-C4p(n2) | 계획 `S3-C\plan.md`, `S3-CG\plan.md`, 판정 `S3-C\decisions.md` 1~22절. 3단계 끝 목록: S3-D(문서 손질), 화면 확인표 2차의 [출발점], S3-R 렌즈 |
+| S3-D0, S3-Z1, S3-C0, S3-CB, S3-N8, S3-CGa, S3-C4, S3-N8t, S3-GS, S3-CS | 3단계 0걸음, 걸음 1, 걸음 2의 앞: 문서, Zed 참고서, 비계(별도 검토 PASS), hbs_bench 규칙(별도 검토 PASS), unreachable!, 셸 계약(a0), 순수 모델 계약(t, d), 줄 비교 본문, 셸 본문, std 개정(0.3.0, 사용자 팩 자리, 재발행) | N, G g1·g2 | merged: S3-D0, S3-Z1, S3-C0(25df6b5), S3-CB(cb70307), S3-N8(3a26238), S3-CGa a0(877cc8d), S3-C4(dd35e93), S3-N8t(a3878cf), S3-GS(b2f3c86). S3-CS(9f8b5dc, 수정 회차, 판정 20·21절), S3-C4p(420037c), S3-C1 1부(ed33cd2, 별도 검토 수정 필요 → 수정 회차, 판정 27절). 그 뒤 전부 S3-X(Codex) | 계획 `S3-C\plan.md`, `S3-CG\plan.md`, 판정 `S3-C\decisions.md` 1~27절. 3단계 끝 목록: S3-D(문서 손질), 화면 확인표 2차의 [출발점], S3-R 렌즈 |
 | S2-R, S2-D3, S2-GD, S2-RF-G, S2-RF-N, S2-N3f, S2-UX, S2-AN, S2-AG, S2-BF | 단계 전체 검토와 그 수정, 단계 끝 손질, ACC 시험 틈, 묶음 B 동결 | N, G | 모두 merged(마지막 S2-BF a3503a5). 단계 끝 gate 27628b4 | 판정 `S2-R\decisions.md`, `S2-C\decisions.md` 54~57절, `S2-CG\decisions.md` 33~36절 |
 | S2-N1f, S2-N13, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험. 물결 4 `hbs_run_store`. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N, G | merged: S2-N1f(8072add), S2-G8(4adfffc), S2-N13(d33de66). S2-CGc2(62dd804) | 판정은 `S2-C\decisions.md` 45, 46절, `S2-CG\decisions.md` 28, 29절 |
 | S2-G9, S2-G10 | G 물결 3: `hbs_view_source` 2부, `hbstudio` 조립 2부 | G | merged(c2b6662, c56bf87) | 판정은 `S2-CG\decisions.md` 30, 31절. 그다음 S2-G11(S2-N16a 뒤) |
@@ -93,12 +93,12 @@ updated: 2026-11-22 | main@40973f9 | 3단계 걸음 2: merged S3-C0, S3-CB, S3-N
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio).
-- Codex 둘(w1:p2, w1:p4)과 리뷰어 둘(w1:p3, w1:p9)은 대기. 새 작업을 보내지 않는다. 세션을 닫는 것은 사용자가 정한다. 그 세션들이 열린 옛 worktree에는 빌드 산출물이 없다(소스는 그대로).
+- Codex w1:p2(이름 `s3x`)는 S3-X를 한다(소유자 지시, ADR 0033). Codex w1:p4와 리뷰어 둘(w1:p3, w1:p9)은 대기. 새 작업을 보내지 않는다. Codex 업데이트 안내(0.167 → 0.171)는 건너뛰었다(설치는 소유자 몫). 세션을 닫는 것은 사용자가 정한다. 그 세션들이 열린 옛 worktree에는 빌드 산출물이 없다(소스는 그대로).
 
 ## 운영 메모
 - 2026-11-21: 수정 회차의 행 r3이 주간 사용 한도로 끊겼다. 소유자가 계정을 바꾼 뒤 같은 실행을 이어 돌린다(r1, r2는 캐시). 끊긴 시도가 남긴 커밋 안 된 문서 두 줄은 맞아서 r3이 이어 쓴다.
 - 2026-11-20 01시쯤 Fable 사용 한도에 걸렸다(17시에 풀림). 소유자가 세션 모델을 Opus 5.5로 바꿨다. 그동안 설계 판단도 이 세션(Opus)이 하고, 모델을 지정하지 않은 에이전트도 Opus로 돈다.
-- cargo는 `tools\cargo.ps1`과 gate로만 돌린다(빌드 자리 둘, 작업 수 2). D: 여유 562 GB, 여유 commit 메모리 40 GiB(2026-11-22). 따뜻한 G worktree: g1(비었음), g2(비었음). N worktree: n1(S3-C1), n2(S3-C4p).
+- cargo는 `tools\cargo.ps1`과 gate로만 돌린다(빌드 자리 둘, 작업 수 2). D: 여유 562 GB, 여유 commit 메모리 40 GiB(2026-11-22). G worktree: g1(S3-X, Codex), g2(비었음). N worktree 없음.
 - 이 PC의 `%LOCALAPPDATA%\hbstudio\packs`: S3-CS 뒤 `hbs.exe`가 읽는다. 비어 있어야 프로세스 시험이 선다(판정 19절의 5). 단계 끝에 읽기로 본다.
 - 2026-11-21: S2-G3 병합 뒤 전체 gate가 tests에서 한 번 실패했고(다른 gate와 동시에 돌던 때), 같은 트리의 작업공간 시험과 다시 돌린 전체 gate는 통과했다. 실패한 시험은 남기지 못했다. 그 뒤로 전체 gate의 출력은 `D:\hbstudio\target\lead\`에 파일로 남긴다.
 - 하위 에이전트가 조율 폴더에 보고서를 쓰지 못하는 때가 있다(실행 환경이 막는다). 그때는 에이전트의 마지막 메시지에 든 보고 본문을 주도 세션이 그대로 `report.md`로 저장한다.
