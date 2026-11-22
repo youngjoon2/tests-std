@@ -12,6 +12,7 @@
 
 mod acceptance;
 mod calls;
+mod chain;
 mod limits;
 
 use std::fs;

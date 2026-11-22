@@ -68,8 +68,8 @@ pub enum ChainError {
 /// Reads the chain that starts at the profile file `leaf`: the leaf, then for each file whose
 /// root holds `extends = "<name>"` the file `<name>.dut.toml` beside it ([`profile_beside`]),
 /// until a file without `extends`. Each file is read as exact bytes ([`read_input`]) and
-/// parsed only to read its root `extends`; decoding the layers is the caller's
-/// (`hbs_bench::decode_dut_layer`, `resolve_profile`). The names of the chain are the leaf's
+/// parsed only to read its root `extends`; [`decode_profile_chain`](crate::decode_profile_chain)
+/// decodes the already read layers and resolves them. The names of the chain are the leaf's
 /// name by its file name ([`profile_name_of`]) and then each name an `extends` gave. A name
 /// already in the chain is [`ChainError::Cycle`] before the length is looked at
 /// ([`ChainError::TooDeep`]). `expected`, when not empty, gives the digest of each file, leaf
@@ -128,28 +128,7 @@ pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileCha
 /// The name the root `extends` of `file` gives, with the range of its value; `None` when the
 /// root has no `extends`.
 fn extends_of(file: &InputFile) -> Result<Option<(Name, ByteRange)>, ChainError> {
-    let tree = match parse_toml(&file.bytes) {
-        Ok(tree) => tree,
-        Err(TomlError::InvalidUtf8 { valid_up_to }) => {
-            return Err(ChainError::NotText {
-                path: file.path.clone(),
-                valid_up_to,
-                excerpt: boxed(excerpt(
-                    &file.bytes,
-                    ByteRange {
-                        start: valid_up_to,
-                        end: valid_up_to,
-                    },
-                )),
-            });
-        }
-        Err(error) => {
-            return Err(ChainError::Toml {
-                path: file.path.clone(),
-                error,
-            });
-        }
-    };
+    let tree = tree_of(file)?;
     let Some(entry) = tree
         .root
         .entries
@@ -169,6 +148,27 @@ fn extends_of(file: &InputFile) -> Result<Option<(Name, ByteRange)>, ChainError>
             path: file.path.clone(),
             range,
             excerpt: boxed(excerpt(&file.bytes, range)),
+        }),
+    }
+}
+
+pub(crate) fn tree_of(file: &InputFile) -> Result<hbs_schema::Tree, ChainError> {
+    match parse_toml(&file.bytes) {
+        Ok(tree) => Ok(tree),
+        Err(TomlError::InvalidUtf8 { valid_up_to }) => Err(ChainError::NotText {
+            path: file.path.clone(),
+            valid_up_to,
+            excerpt: boxed(excerpt(
+                &file.bytes,
+                ByteRange {
+                    start: valid_up_to,
+                    end: valid_up_to,
+                },
+            )),
+        }),
+        Err(error) => Err(ChainError::Toml {
+            path: file.path.clone(),
+            error,
         }),
     }
 }

@@ -22,6 +22,7 @@
 
 mod chain;
 mod codec;
+mod decode_chain;
 mod digests;
 mod discover;
 mod excerpt;
@@ -43,6 +44,9 @@ pub mod fixtures;
 
 pub use chain::{ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain};
 pub use codec::{TomlError, parse_toml};
+pub use decode_chain::{
+    DecodedProfileChain, ProfileDecodeError, ProfileLayerFindings, decode_profile_chain,
+};
 pub use digests::{
     RunInputs, digest, pack_digest, registry_content_digest, registry_digest, run_inputs_digest,
 };
@@ -52,7 +56,7 @@ pub use discover::{
 };
 pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt};
 pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
-pub use import::{ImportRead, read_import};
+pub use import::{ImportRead, import_source, read_import};
 pub use input::{
     InputError, InputFile, profile_beside, profile_name_of, read_input, resolve_sibling,
 };

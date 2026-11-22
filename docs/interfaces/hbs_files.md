@@ -983,3 +983,39 @@ Replace는 자동 선택/실패 대체가 아니다. 호출자가 전체 교체�
 보장과 한계: 쓰는 것은 요청한 바이트 그대로이고 BOM·줄바꿈을 바꾸지 않는다. 실패는 대상의 옛 바이트를 남긴다(동시에 다른 작성자가 바꾼 바이트까지 되돌리는 보장이 아니다). 비교와 교체 사이를 잠그지 않으므로 그 사이의 바깥 변경을 막는다고 가정하지 않는다. 호출은 동기 IO이며 UI 호출자는 배경 실행기로 보낸다. 부모 폴더·쓰기 권한·교체 권한이 있다고 가정하지 않는다. 새 설정·환경 변수·네트워크·장비 호출은 없다.
 
 시험은 실제 Windows 공유 모드로 비교 불가/교체 불가, 읽기 전용 속성, 같은 바이트·바뀜·없어짐·다른 판, 선점된 임시 파일, 스레드별 이름을 검사한다. 실패한 교체의 cleanup도 실패하도록 완성된 임시 파일을 공유 모드로 잡아, 두 원인과 남은 바이트 및 다음 저장의 다른 이름을 본다. 이 경우는 저장의 공통 마지막 걸음 `replace`를 직접 부른다. 임시 쓰기 도중의 장치 오류는 실제 디스크로 강제하지 않았다. CLI는 같은 다섯 대상 상태를 공통 함수와 대조하고 기존 fmt 시나리오를 유지한다. 번호 1의 충돌 시험은 다른 fmt 시험의 프로세스 번호 흐름과 섞이지 않게 한도 있는 감독기 안의 독립 작업자에서 돈다.
+
+## 37. 공통 import 매핑과 프로필 사슬 복호 (S3-CX c)
+
+근거: S3-CX 수용 6·7, 계약 50 A4·A7, `hbs_workspace.md` 27.40절의 3. 이름은 읽은 결과를 계획의 source로 옮기는 `import_source`, 읽은 사슬을 복호하는 `decode_profile_chain`으로 정한다. 둘 다 IO 없이 받은 바이트만 쓰며 환경 변수·설정·자리를 읽지 않는다. 기존 ImportRead·ChainError·ProfileChain의 모양은 그대로다.
+
+`import_source(&ImportRead) -> hbs_plan::ImportSource`는 다음 한 표를 구현한다. 빌리는 입력이므로 CLI는 같은 InputFile을 기록 입력/진단용으로 보관할 수 있다. File의 바이트와 digest를 복사하며 다시 해시하거나 정규화하지 않는다. 경로 글은 기존 CLI/G의 to_string_lossy 규칙이다. 정상 호출은 Unicode 경로를 이미 검사했으며, 임의로 만든 비 Unicode 경로가 무손실이라고 가정하지 않는다.
+
+| ImportRead | ImportSource |
+|---|---|
+| File { path, file } | File { path: path의 글 그대로, bytes: file.bytes, digest: file.digest } |
+| Missing | Missing |
+| CaseMismatch { on_disk } | CaseMismatch { on_disk } |
+| NotText { .. } | NotText |
+| PathForm { text } | PathForm { text } |
+| Unreadable { detail, .. } | Unreadable { detail } |
+
+NotText의 위치·발췌와 Unreadable의 OS 경로를 ImportSource가 갖는다고 가정하지 않는다. 이 매핑은 기존 답과 같고, import 선언의 원문·위치는 계획 닫힘이 가진다. CLI A7의 닫힘/inputs/실행 digest 순서는 바뀌지 않는다.
+
+`decode_profile_chain(&ProfileChain, &UnitTable) -> Result<DecodedProfileChain, ProfileDecodeError>`:
+
+- DecodedProfileChain은 `profile: Option<DutProfile>`, `layers: Vec<ProfileLayerFindings>`를 지닌다. 각 층은 `path: PathBuf`, `name: String`, `diagnostics: Vec<Diagnostic>`이고 입력의 잎 먼저 차례 그대로다. 진단 없는 파일도 남겨 호출자가 입력 파일과 일대일로 대응할 수 있다.
+- 각 파일 이름의 profile_name_of를 expected_name으로 decode_dut_layer에 준다. 한 층이 값을 주지 않아도 뒤 층을 모두 복호한다. 모든 층이 값을 주었을 때만 resolve_profile을 부르고 그 진단을 잎 진단 뒤에 붙인다. 경고뿐이면 profile을 유지하고, 오류가 있으면 None이다. 해석 못한 값을 기본값으로 바꾸거나 깨진 층을 뺀 사슬을 풀이하지 않는다.
+- ProfileDecodeError는 `EmptyChain` 또는 `File(ChainError)`다. read_profile_chain의 성공 결과는 비어 있지 않고 이름/UTF-8/TOML이 이미 유효하지만, 호출자가 직접 만든 잘못된 사슬도 panic 없이 거부한다. 파일 오류는 원래 경로·UTF-8 위치·발췌/TOML 이유를 보존한다. 이 오류는 층 스키마의 진단과 다르며 층 복호 결과를 뜻하지 않는다.
+- 이 함수는 extends의 파일을 찾아 읽지 않는다. 끊긴 연결은 resolve_profile의 extends-needs-chain 진단이다. 바이트, 경로, digest를 고치거나 다시 계산하지 않는다. 읽개 한도/사슬 한도/사이클 검사는 read_profile_chain의 몫이며 이 함수가 IO로 검증한다고 가정하지 않는다.
+
+| 손 사례 | 답 |
+|---|---|
+| 가운데 층 깨짐 / 잎 깨짐 / 두 층 깨짐 | 모든 파일별 층 진단, profile 없음, 풀이하지 않음 |
+| 모든 층은 복호되나 풀이 오류 | 풀이 진단은 잎, profile 없음 |
+| 경고뿐 | 경고는 잎, profile 있음 |
+| 이름 불일치 | 해당 층의 name-mismatch, profile 없음 |
+| 임의의 빈 사슬·잘못된 UTF-8/TOML | EmptyChain 또는 경로와 원인을 든 File 오류 |
+
+CLI는 옛 import match와 층 복호/풀이 본문을 제거하고 두 함수를 쓴다. 깨진 실행 프로필의 마지막 Decode 줄은 잎부터 처음 error가 있는 파일과 그 파일의 error 수를 쓴다. 기존 처음 오류 파일을 가리키는 의미를 보존하면서, 앞의 진단 목록은 빠짐없이 쓸 수 있기 때문이다. A8의 목록 프로필도 같은 함수를 쓰고 기존 NotLoaded/진단 차례를 유지한다. G의 beside.rs·derived.rs는 이 행에서 바꾸지 않으며 GW2에서 채택한다.
+
+시험: shared_decode의 여섯 import 갈래와 손 사슬 사례, 임의 입력 오류, 실제 hbs check의 가운데/조상 오류 두 줄·종료 2·출력/기록 없음. 기존 CLI의 진단·기록 머리·실행 다이제스트 시험과 G 시험도 핵심 gate에서 확인한다. 1·2단계 기준 바이트는 바꾸지 않는다.

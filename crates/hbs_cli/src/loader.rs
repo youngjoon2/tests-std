@@ -17,23 +17,20 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbs_bench::{
-    DutLayer, DutProfile, Image, Project, SimModel, decode_dut_layer, decode_project,
-    decode_sim_model, resolve_profile,
-};
+use hbs_bench::{DutProfile, Image, Project, SimModel, decode_project, decode_sim_model};
 use hbs_catalog::{
     CommandId, CommandKind, CommandLookup, CommandOrigin, Generation, PackPlace, Registry,
     RegistrySnapshot,
 };
 use hbs_files::{
-    ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, TomlError,
-    find_project, image_segments, load_registry, parse_toml, profile_beside, profile_name_of,
-    project_pack_place, read_import, read_input_limited, read_profile_chain,
-    registry_content_digest, resolve_sibling,
+    ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
+    TomlError, decode_profile_chain, find_project, image_segments, import_source, load_registry,
+    parse_toml, profile_beside, profile_name_of, project_pack_place, read_import,
+    read_input_limited, read_profile_chain, registry_content_digest, resolve_sibling,
 };
 use hbs_plan::{
-    DutInput, ImageFact, ImageState, ImportSource, ImportTarget, Listed, Plan, PlanInput, RootFile,
-    SourceFile, close_imports, listed_profiles,
+    DutInput, ImageFact, ImageState, ImportTarget, Listed, Plan, PlanInput, RootFile, SourceFile,
+    close_imports, listed_profiles,
 };
 use hbs_schema::{Diagnostic, Digest, Name, Severity, Tree, TreeKind, TypeName, UnitTable};
 use hbs_script::{Node, NodeKind, Script};
@@ -1127,25 +1124,14 @@ fn plan_shown(plan: &Plan, files: Files<'_>) -> Vec<Shown> {
 /// A7: the closure of one test file's imports, read from the disk (`read_import`).
 fn close(test: &Test) -> Closed {
     let mut read: Vec<InputFile> = Vec::new();
-    let mut reader =
-        |importing: &str, written: &str| match read_import(Path::new(importing), written) {
-            ImportRead::File { path, file } => {
-                // `path` is the importing file's path (a text) with the written text (a text)
-                // appended, so it is Unicode and the text is lossless.
-                let source = ImportSource::File {
-                    path: path.to_string_lossy().into_owned(),
-                    bytes: file.bytes.clone(),
-                    digest: file.digest.clone(),
-                };
-                read.push(file);
-                source
-            }
-            ImportRead::Missing => ImportSource::Missing,
-            ImportRead::CaseMismatch { on_disk } => ImportSource::CaseMismatch { on_disk },
-            ImportRead::NotText { .. } => ImportSource::NotText,
-            ImportRead::PathForm { text } => ImportSource::PathForm { text },
-            ImportRead::Unreadable { detail, .. } => ImportSource::Unreadable { detail },
-        };
+    let mut reader = |importing: &str, written: &str| {
+        let result = read_import(Path::new(importing), written);
+        let source = import_source(&result);
+        if let ImportRead::File { file, .. } = result {
+            read.push(file);
+        }
+        source
+    };
     let closure = close_imports(
         RootFile {
             path: &test.text,
@@ -1206,42 +1192,37 @@ fn chain_profile(
     profile_name_of(leaf).map_err(Stop::input)?;
     let chain = read_profile_chain(leaf, expected)
         .map_err(|error| Stop::new(load_text::chain(&error, leaf), CliError::Chain(error)))?;
-    let mut decoded: Vec<DutLayer> = Vec::new();
-    for file in chain.files {
-        let name = profile_name_of(&file.path).map_err(Stop::input)?;
-        let (tree, document) = toml(&file)?;
-        let layer = decode_dut_layer(&tree, units, Some(&name));
-        let errors = count_errors(&layer.diagnostics);
-        let path = file.path.clone();
+    let decoded = decode_profile_chain(&chain, units).map_err(|error| match error {
+        ProfileDecodeError::File(error) => {
+            Stop::new(load_text::chain(&error, leaf), CliError::Chain(error))
+        }
+        ProfileDecodeError::EmptyChain => unreachable!("a chain read has its leaf"),
+    })?;
+    for (file, findings) in chain.files.into_iter().zip(decoded.layers) {
+        let document = text_of(&file.path, &file)?;
         layers.push(Layer {
             file,
             document,
-            name,
-            diagnostics: layer.diagnostics,
+            name: findings.name,
+            diagnostics: findings.diagnostics,
         });
-        match layer.value {
-            Some(layer) => decoded.push(layer),
-            None => {
-                return Err(Stop::new(
-                    text::decode(&path, errors),
-                    CliError::Decode { path },
-                ));
-            }
-        }
     }
-    let resolved = resolve_profile(&decoded);
-    let Some(leaf) = layers.first_mut() else {
-        unreachable!("a chain read has its leaf")
-    };
-    leaf.diagnostics.extend(resolved.diagnostics);
-    match resolved.value {
+    match decoded.profile {
         Some(profile) => Ok(profile),
-        None => Err(Stop::new(
-            text::decode(&leaf.file.path, count_errors(&leaf.diagnostics)),
-            CliError::Decode {
-                path: leaf.file.path.clone(),
-            },
-        )),
+        None => {
+            let Some(first) = layers
+                .iter()
+                .find(|layer| count_errors(&layer.diagnostics) != 0)
+            else {
+                unreachable!("a refused decoded chain has an error finding")
+            };
+            Err(Stop::new(
+                text::decode(&first.file.path, count_errors(&first.diagnostics)),
+                CliError::Decode {
+                    path: first.file.path.clone(),
+                },
+            ))
+        }
     }
 }
 
