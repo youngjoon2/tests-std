@@ -1,0 +1,141 @@
+use super::structure::decode;
+use hbs_bench::descriptor::{Checksum, FramingKind};
+use hbs_schema::Nanos;
+
+#[test]
+fn framing_constraints_and_exact_duration_conversion_are_enforced_before_execution() {
+    // Mutation: a framing-specific key is accepted, times are rounded, or line framing invents a terminator.
+    for (framing, expected) in [
+        (
+            "{ kind = \"ascii\", reply_timeout = \"1 ms\" }",
+            "key-missing",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"\", reply_timeout = \"1 ms\" }",
+            "value-out-of-range",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"가\", reply_timeout = \"1 ms\" }",
+            "value-out-of-range",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"123456789\", reply_timeout = \"1 ms\" }",
+            "value-out-of-range",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"\\n\", reply_timeout = \"0 ns\" }",
+            "value-out-of-range",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"\\n\", reply_timeout = \"0.1 ns\" }",
+            "value-out-of-range",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"\\n\", reply_timeout = \"-1 ms\" }",
+            "value-out-of-range",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"\\n\", reply_timeout = \"1 V\" }",
+            "value-type",
+        ),
+        (
+            "{ kind = \"ascii\", terminator = \"\\n\", reply_timeout = \"1 ms\", opc = false }",
+            "key-conflict",
+        ),
+        (
+            "{ kind = \"hex\", reply_timeout = \"1 ms\", terminator = \"\\n\" }",
+            "key-conflict",
+        ),
+        (
+            "{ kind = \"hex\", reply_timeout = \"1 ms\", opc = false }",
+            "key-conflict",
+        ),
+        (
+            "{ kind = \"modbus_rtu\", reply_timeout = \"1 ms\", checksum = \"xor8\" }",
+            "key-conflict",
+        ),
+        (
+            "{ kind = \"scpi\", terminator = \"\\n\", reply_timeout = \"1 ms\", error_drain = { query = \"Q\", reply = \"{x}\" } }",
+            "template-type",
+        ),
+    ] {
+        let result = decode(&format!(
+            "# hbs-descriptor 1\nframing = {framing}\nidentify = \"none\"\n"
+        ));
+        assert!(result.value.is_none(), "{framing}");
+        assert_eq!(
+            result
+                .diagnostics
+                .iter()
+                .map(|d| d.kind.0)
+                .collect::<Vec<_>>(),
+            [expected],
+            "{framing}: {:?}",
+            result.diagnostics
+        );
+    }
+    let result = decode(
+        "# hbs-descriptor 1\nframing = { kind = \"ascii\", terminator = \"12345678\", reply_timeout = \"0.001 us\", command_interval = \"0 ns\", error_drain = { query = \"Q\", reply = \"OK\" } }\nidentify = \"none\"\n",
+    );
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    let framing = result.value.unwrap().framing;
+    assert_eq!(framing.reply_timeout.value, Nanos(1));
+    assert_eq!(framing.command_interval.unwrap().value, Nanos(0));
+    assert!(!framing.opc);
+}
+
+#[test]
+fn hex_and_modbus_templates_allow_only_byte_literals_and_fixed_width_fields() {
+    // Mutation: invalid literal bytes/natural fields escape structural validation or checksum variants collapse.
+    for (kind, checksum, expected_kind, expected_checksum) in [
+        ("hex", "sum8", FramingKind::HexFrame, Checksum::Sum8),
+        ("hex", "xor8", FramingKind::HexFrame, Checksum::Xor8),
+        (
+            "hex",
+            "crc16_modbus",
+            FramingKind::HexFrame,
+            Checksum::Crc16Modbus,
+        ),
+        (
+            "modbus_rtu",
+            "crc16_modbus",
+            FramingKind::ModbusRtu,
+            Checksum::Crc16Modbus,
+        ),
+    ] {
+        let head = format!(
+            "# hbs-descriptor 1\nframing = {{ kind = \"{kind}\", reply_timeout = \"1 ms\", checksum = \"{checksum}\" }}\nidentify = \"none\"\n"
+        );
+        let valid = decode(&format!(
+            "{head}[verb.read]\nsend = \"01 {{arg:hex(2)}} ff\"\nreply = \"02 {{answer:hex(4)}}\"\n"
+        ));
+        assert!(valid.diagnostics.is_empty(), "{:?}", valid.diagnostics);
+        let framing = valid.value.unwrap().framing;
+        assert_eq!(framing.kind, expected_kind);
+        assert_eq!(framing.checksum, Some(expected_checksum));
+        for bad in ["0", "gg", "{arg}", "{arg:word}", "{arg:dec(2,V)}", "가"] {
+            let result = decode(&format!("{head}[verb.read]\nsend = \"{bad}\"\n"));
+            assert!(result.value.is_none());
+            assert_eq!(
+                result
+                    .diagnostics
+                    .iter()
+                    .map(|d| d.kind.0)
+                    .collect::<Vec<_>>(),
+                ["template-syntax"],
+                "{bad}"
+            );
+        }
+        let stream = decode(&format!(
+            "{head}[stream.input]\nstart = \"01\"\nstop = \"00\"\nreply = \"{{value:hex(2)}}\"\n"
+        ));
+        assert_eq!(
+            stream
+                .diagnostics
+                .iter()
+                .map(|d| d.kind.0)
+                .collect::<Vec<_>>(),
+            ["key-conflict"]
+        );
+    }
+}

@@ -1090,10 +1090,10 @@ group pause
 
 ## 40. 기술 파일의 종류와 적재 경계 (계약 35, S3-C3a d)
 
-FileKind::DriverDescriptor를 선언했다. 현재 kind_of의 .driver.toml → Other는 기존 시험 그대로이며 S3-N5d가 가장 긴 알려진 접미사 .driver.toml로 분류를 채운다. 단순 .toml은 계속 Other다. 새 갈래는 non_exhaustive인 FileKind의 일부이며 범용 확장자 추론으로 다른 입력을 읽지 않는다.
+FileKind::DriverDescriptor는 S3-N5d에서 kind_of의 .driver.toml 분류에 연결됐다. 비어 있지 않은 이름과 정확한 대소문자·접미사를 요구하며 단순 .toml은 계속 Other다. 갈래는 non_exhaustive인 FileKind의 일부이며 범용 확장자 추론으로 다른 입력을 읽지 않는다.
 
 35절 InputClass의 마지막 세 행 DriverDescriptor/ConformanceVector/DriverTemplate은 각 파일 바이트/물리 줄 예산이다. template의 개수·자리 수는 bench의 별도 상수로, 같은 한도의 다른 읽기가 아니다. 바이트 한도는 읽기 전에 이 크레이트가, 구조의 개수 한도는 복호기가 검사한다. 모든 열다섯 행의 경계 시험이 손 표에 대고 돈다.
 
 팩 적재기는 나열된 descriptor의 정확한 바이트/digest를 읽고 parse_toml → bench::descriptor::decode_descriptor → plan::validate_descriptor를 잇는다. 같은 파일을 다른 해석기로 다시 해석하지 않는다. 타입 검사와 기술 파일의 요약을 채우는 구현은 S3-N9d와 같은 물결이다. 설정/target/신원/열기 효과를 파일 둘에서 합쳐 우선시키지 않고 중복 선언을 key-conflict로 보고한다. 파일 오류나 타입 오류는 그 파일의 범위/발췌와 함께 레지스트리에 남는다.
 
-kind_of의 실제 답은 N5d, 벡터/제품 템플릿 적재는 N6c/N6의 계약을 따른다. 이 행은 파일 발견/실장비 연결을 더하지 않는다. hand corpus의 판·쌍·정확 바이트 해시와 TOML 오류 한 개는 tests/descriptors에서 검증하고 구조 복호의 기대 진단은 N5d가 닫는다.
+벡터/제품 템플릿 적재는 N6c/N6의 계약을 따른다. N5d는 파일 발견/실장비 연결을 더하지 않는다. tests/descriptors는 손 말뭉치의 판·쌍·정확 바이트 해시, TOML 오류와 구조 복호 진단을 대조한다. 실제 TOML 파서로 읽은 기존 relay8도 독립 bench 손 모델과 통째로 같아야 한다. 추가 손 파일 complete.driver.toml과 경계 입력은 모든 구조 선언, 프레이밍 제약, 정확한 시간, 선언 개수 한도와 독립 오류를 검사한다.

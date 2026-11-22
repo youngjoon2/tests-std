@@ -1,9 +1,11 @@
-//! Contract 35's template syntax. Parsing is filled by S3-N5d; execution belongs to the
+//! Contract 35's template syntax. Execution belongs to the
 //! descriptor driver. Ranges in parts are UTF-8 offsets into `Template::text`, not offsets
 //! into an escaped TOML token. `Template::range` locates that whole token in its file.
 
 use hbs_schema::{Decoded, Name, Spanned, Unit, UnitTable};
 use hbs_text::ByteRange;
+
+mod parser;
 
 /// Bounds inside a descriptor, independent of the file byte budget in `hbs_files`.
 pub const MAX_TEMPLATES: usize = 256;
@@ -50,6 +52,5 @@ pub fn parse_template(
     context: TemplateContext,
     units: &UnitTable,
 ) -> Decoded<Template> {
-    let _ = (text, context, units);
-    super::descriptor::stage(range)
+    parser::parse(text, range, context, units)
 }

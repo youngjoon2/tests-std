@@ -1,0 +1,49 @@
+# hbs-descriptor 1
+framing = { kind = "scpi", terminator = "\n", reply_timeout = "250 ms", command_interval = "10 ms", opc = true, error_drain = { query = "SYST:ERR?", reply = "0" } }
+channels = { first = 0, count = 2 }
+transport = { kind = "serial", data_bits = 8, parity = "none", stop_bits = "one", flow = "none", dtr = false, rts = true }
+settings = { baud = { type = "int", default = "9600" } }
+target = { unit = { type = "int", range = "1..247", default = "1" } }
+open_effects = ["control_lines", "bytes", "reset"]
+identify = { query = "ID?", reply = "id {serial}" }
+
+[verb.set]
+send = "V {voltage:dec(3,V)}"
+reply = "accepted {accepted:dec(3,V)}"
+
+[verb.open]
+send = "OFF"
+
+[verb.close]
+send = "ON"
+
+[verb.acme.boost]
+send = "BOOST {level}"
+params = { level = { type = "int", range = "0..3", default = "1" } }
+
+[reading.state]
+query = "STATE?"
+reply = "{state:word}"
+map = { ON = "on", OFF = "off" }
+
+[safe]
+send = "OFF"
+
+[kick]
+send = "KICK {unit:hex(2)}"
+
+[health]
+query = "HEALTH?"
+reply = "{status:word}"
+map = { L = "local", R = "remote", T = "tripped", U = "unknown" }
+
+[stream.sample]
+start = "STREAM 1"
+stop = "STREAM 0"
+reply = "value {voltage:dec(3,V)}"
+
+[sim]
+per_channel = true
+state = { level = 0, flag = false, mode = "off" }
+"SET {requested}" = { set = { level = 1, flag = true, mode = "on" }, reply = "{mode:word}", map = { on = "ON", off = "OFF" } }
+"GET" = { reply = "level {level}" }

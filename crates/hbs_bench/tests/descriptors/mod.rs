@@ -7,15 +7,18 @@ use hbs_bench::{
     },
     template::{self, TemplateContext, TemplatePart},
 };
-use hbs_schema::{DiagnosticData, Layer, Nanos, Severity, UnitTable};
+use hbs_schema::{Nanos, UnitTable};
 use hbs_text::ByteRange;
 
+mod templates;
+
 #[test]
-fn descriptor_and_template_parsing_refuse_at_the_documented_boundaries() {
-    // Mutation: a skeleton silently yields an empty or successful descriptor/template.
+fn descriptor_and_template_parsing_match_the_hand_relay8_value() {
+    // Mutation: any descriptor member, source range, or local template part differs from the hand value.
     let tree = tree_descriptor_relay8();
     let decoded = decode_descriptor(&tree, &UnitTable::product());
-    assert!(decoded.value.is_none());
+    assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
+    assert_eq!(decoded.value, Some(descriptor_relay8()));
     let local = ByteRange { start: 11, end: 30 };
     for context in [
         TemplateContext::Send,
@@ -25,19 +28,10 @@ fn descriptor_and_template_parsing_refuse_at_the_documented_boundaries() {
     ] {
         let parsed =
             template::parse_template("relay on {channel}", local, context, &UnitTable::product());
-        assert!(parsed.value.is_none());
-        for (diagnostics, range) in [
-            (&decoded.diagnostics, tree.root.range),
-            (&parsed.diagnostics, local),
-        ] {
-            assert_eq!(diagnostics.len(), 1);
-            let diagnostic = &diagnostics[0];
-            assert_eq!(diagnostic.kind.0, "not-in-this-stage");
-            assert_eq!(diagnostic.severity, Severity::Error);
-            assert_eq!(diagnostic.layer, Layer::Structure);
-            assert_eq!(diagnostic.range, range);
-            assert_eq!(diagnostic.data, DiagnosticData::None);
-        }
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let mut expected = descriptor_relay8().verbs.remove(0).send;
+        expected.range = local;
+        assert_eq!(parsed.value, Some(expected));
     }
 }
 

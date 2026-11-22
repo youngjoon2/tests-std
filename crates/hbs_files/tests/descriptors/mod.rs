@@ -1,5 +1,83 @@
 use hbs_bench::fixtures::{DESCRIPTOR_CORPUS, TEXT_DIGESTS_DESCRIPTORS};
 
+mod framing;
+mod structure;
+
+#[test]
+fn every_structural_descriptor_diagnostic_matches_the_independent_hand_line() {
+    // Mutation: wrong kind/layer/range, a missing error, or an extra cascading diagnosis.
+    for case in DESCRIPTOR_CORPUS {
+        if case.check_types {
+            let tree = hbs_files::parse_toml(case.text.as_bytes()).unwrap();
+            let decoded =
+                hbs_bench::descriptor::decode_descriptor(&tree, &hbs_schema::UnitTable::product());
+            assert!(
+                decoded.value.is_some() && decoded.diagnostics.is_empty(),
+                "{}: {:?}",
+                case.name,
+                decoded.diagnostics
+            );
+            continue;
+        }
+        let mut expected = case.diagnostics.lines();
+        assert_eq!(expected.next(), Some("hbs-diag 1"));
+        let expected = expected.collect::<Vec<_>>();
+        let actual = match hbs_files::parse_toml(case.text.as_bytes()) {
+            Ok(tree) => {
+                let decoded = hbs_bench::descriptor::decode_descriptor(
+                    &tree,
+                    &hbs_schema::UnitTable::product(),
+                );
+                assert!(decoded.value.is_none(), "{}", case.name);
+                decoded
+                    .diagnostics
+                    .iter()
+                    .map(|diagnostic| {
+                        let before = &case.text[..diagnostic.range.start];
+                        let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+                        let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
+                        format!(
+                            "{line}:{column} {} {} {} {}..{}",
+                            diagnostic.severity.as_str(),
+                            diagnostic.layer.as_str(),
+                            diagnostic.kind.0,
+                            diagnostic.range.start,
+                            diagnostic.range.end
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            }
+            Err(hbs_files::TomlError::Syntax {
+                range: Some(range), ..
+            }) => {
+                let before = &case.text[..range.start];
+                let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+                let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
+                vec![format!(
+                    "{line}:{column} error syntax toml-syntax {}..{}",
+                    range.start, range.end
+                )]
+            }
+            Err(error) => panic!("{}: {error:?}", case.name),
+        };
+        assert_eq!(actual, expected, "{}", case.name);
+    }
+}
+
+#[test]
+fn the_unchanged_design_example_decodes_to_the_hand_descriptor_after_real_toml_parsing() {
+    // Mutation: escaped strings, implicit table ranges, or root source ranges differ at the real IO/pure boundary.
+    let tree =
+        hbs_files::parse_toml(hbs_bench::fixtures::TEXT_DESCRIPTOR_RELAY8.as_bytes()).unwrap();
+    let decoded =
+        hbs_bench::descriptor::decode_descriptor(&tree, &hbs_schema::UnitTable::product());
+    assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
+    assert_eq!(
+        decoded.value,
+        Some(hbs_bench::fixtures::descriptor_relay8())
+    );
+}
+
 #[test]
 fn descriptor_corpus_hashes_cover_every_exact_source_and_expected_diagnostic() {
     // Mutation: stale SHA, missing/extra file, edited expected diagnostic, or changed LF.

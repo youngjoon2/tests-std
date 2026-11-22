@@ -21,24 +21,25 @@ pub enum FileKind {
     PackManifest,
     /// `*.type.toml`
     TypeFile,
-    /// A driver descriptor. The name classifier adopts this variant in S3-N5d.
+    /// `*.driver.toml`
     DriverDescriptor,
     /// Any other name.
     Other,
 }
 
 /// The suffixes of the kinds a file name ends with, each with a name in front of it.
-const SUFFIXES: [(&str, FileKind); 5] = [
+const SUFFIXES: [(&str, FileKind); 6] = [
     (".hbt", FileKind::Test),
     (".dut.toml", FileKind::DutProfile),
     (".sim.toml", FileKind::SimModel),
     (".bench.toml", FileKind::Bench),
     (".type.toml", FileKind::TypeFile),
+    (".driver.toml", FileKind::DriverDescriptor),
 ];
 
 /// The kind of the document at `path`, from the last path component only. The two whole
 /// names `hbstudio.toml` and `pack.toml` and the suffixes `.hbt`, `.dut.toml`, `.sim.toml`,
-/// `.bench.toml` and `.type.toml` (with a non-empty name in front) are matched exactly, letter
+/// `.bench.toml`, `.type.toml` and `.driver.toml` (with a non-empty name in front) match exactly, letter
 /// case included. Every other name, a path without a file name and a name that is not Unicode
 /// are `Other`. Nothing is read from the disk.
 pub fn kind_of(path: &Path) -> FileKind {

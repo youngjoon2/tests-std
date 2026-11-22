@@ -1272,7 +1272,7 @@ impl ImageFormat { pub fn parse(word: &str) -> Option<ImageFormat>; pub fn as_st
 | `SimTable` | `per_channel`, 범위를 가진 `state` 이름/값 목록, `rules` |
 | `SimRule` | `request`, 범위를 가진 `set` 이름/값 목록, 선택 `reply`, `map` |
 
-`descriptor::decode_descriptor(&Tree, &UnitTable) -> Decoded<Descriptor>`는 현재 오류 하나(`not-in-this-stage`, error/structure, root 범위), `value: None`이다. S3-N5d가 채운다. `Descriptor`를 손으로 만든 것이 유효함을 보장하지 않는다.
+`descriptor::decode_descriptor(&Tree, &UnitTable) -> Decoded<Descriptor>`는 S3-N5d에서 구현됐다. 아래 구조·템플릿 규칙을 검사하고 오류가 하나라도 있으면 `value: None`이다. `Descriptor`를 손으로 만든 것이 유효함을 보장하지 않는다.
 
 `hbs_bench::template`의 공개 표면:
 
@@ -1286,7 +1286,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
     -> Decoded<Template>;
 ```
 
-`parse_template`도 현재 같은 단계 진단 하나(받은 `range`)이고 S3-N5d가 채운다. 실행 함수는 이 크레이트에 없다. 두 모듈의 경로가 ADR 0032 O의 api 금지 대상이다.
+`parse_template`도 S3-N5d에서 구현됐다. 해석한 글·지역 범위·형식을 보존하며 오류는 받은 원본 `range` 전체에 붙인다. 실행 함수는 이 크레이트에 없다. 두 모듈과 그 하위 모듈의 경로가 ADR 0032 O의 api 금지 대상이다.
 
 ### 32.2 키 표
 
@@ -1373,13 +1373,12 @@ sim은 적합성 바이트 상대의 유일한 상태 선언이다. per_channel�
 | TemplateType / template-type | binding | 맞지 않는 템플릿 토큰 또는 미제공 동작/필드 이름 |
 | SafeVerbMissing / safe-verb-missing | binding | 기술 파일 전체; 설명에 빠진 타입/동작 |
 | SafeSendMismatch / safe-send-mismatch | binding | safe.send 토큰 전체 |
-| NotInThisStage / not-in-this-stage | structure | 골격에 준 전체 범위, S3-N5d까지 |
 
 TOML의 겹친 키는 기존 TomlError::Syntax다. `.diag`에는 `toml-syntax`로 옮기되 parser가 준 범위를 보존한다(이 말뭉치에서는 두 번째 키의 첫 바이트). 템플릿 자체의 원문은 Template.text, 파일의 인용/탈출 원문은 range가 가리킨 입력 바이트다. 타입에 맞지 않는 값도 원문 없이 버리지 않는다.
 
 `fixtures/s3/descriptors/corpus/`의 12쌍은 각 이름의 진단 한 개가 기대값이다. template-type/safe-verb-missing/safe-send-mismatch만 std relay@1, pack/driver acme.relay8, 그룹 없음으로 타입 검사한다. 그 밖은 구조 복호까지만 한다. `hbs-diag 1` 다음 줄은 `행:열 심각도 층 종류 시작..끝`이고 UTF-8 범위, 1부터 행/문자 열이다. 다이제스트는 `fixtures/s3/digests/descriptors.txt`, 판은 `hbs-digests 1`이며 source와 diag 양쪽을 덮는다.
 
-현재 시험은 단계 결과, 손으로 읽은 relay8 전체 키/값/범위, 양쪽 안전 동작, 모든 진단 종류의 짝·위치·판·해시를 본다. S3-N5d는 구조 진단과 parse/형식 왕복·탈출·한도·채널 끝·모호 응답을 구현한다. S3-N9d는 타입/안전 세 말뭉치와 매니페스트 중복, 두 팩의 벤더 충돌, 실제 설정/target 적재를 닫는다. S3-N5c는 프레이밍·실제 호출 바이트를 독립 기준에 대고 검사한다. 이 행의 시험 통과는 아직 그 본문이나 실장비가 검증되었다는 뜻이 아니다.
+N5d의 시험은 구조 진단을 손 말뭉치의 위치·층·종류에 대조하고, relay8 전체 키/값/범위를 손 모델과 견준다. 고정 씨앗 속성 시험은 템플릿 부품을 독립 문법으로 다시 써 바이트를 비교하며, 탈출·UTF-8·한도·채널 끝·인접한 가변 캡처의 모호성을 본다. S3-N9d는 타입/안전 세 말뭉치와 매니페스트 중복, 벤더 이름공간과 두 팩의 벤더 충돌, 실제 설정/target 적재를 닫는다. S3-N5c는 응답 값의 실제 모호성·프레이밍·호출 바이트를 독립 기준에 대고 검사한다. 구조 복호 통과는 그 실행이나 실장비가 검증되었다는 뜻이 아니다.
 
 ### 32.7 기존 예제와 이름 붙은 한계
 
@@ -1388,3 +1387,13 @@ relay8의 네 철자 `ascii`, 글 identify=none, 생략한 transport, control_li
 desk3 relay1의 settings `{ baud = 9600, dtr = false, rts = false }`는 relay8이 settings 스키마를 선언하지 않아 실제 장비 사전 점검에서 모르는 키다. 설계 14장 수정 후보는 **relay8에 settings 스키마와 필요한 직렬 설정을 명시하여 desk3의 키를 설명하는 것**이다. 나머지 data_bits/parity/stop_bits/flow의 물리 값은 선언이 없으므로 이 행이 정하지 않는다. 설계와 s2 바이트를 고치지 않았고 리드에게 이 미결정을 보고한다. 이것은 안전 표의 의미와 별개다.
 
 복호 성공은 장비와의 일치, 신뢰 승인, 응답 완전성, 실장비 검증을 뜻하지 않는다. 호스트만 타입을 검사하며 드라이버는 타입 레지스트리를 다시 갖지 않는다(판정 24.9). `[sim]`과 템플릿이 같은 오류를 공유할 수 있다는 적합성의 한계도 남는다.
+
+### 32.8 S3-N5d의 구현과 읽기
+
+- 템플릿 개수는 구조를 먼저 훑고 원본 위치 순으로 세어 257번째 토큰에 TemplateLimit 하나를 낸다. 이 검사는 템플릿 문법 전에 끝난다. 훑기는 앞 257개 범위만 유지한다. 템플릿별 4,096바이트·64자리 제한도 문법 전에 검사하며 이중 중괄호는 자리가 아니다.
+- 숫자 형식의 기호·앞 0·빠진 문법은 TemplateSyntax, 수치 범위 초과는 ValueOutOfRange, 모르는 형식/단위는 WordUnknown이다. 정확한 duration 환산은 schema의 Quantity::to_nanos를 공유하고 소수 나노초를 반올림하지 않는다.
+- 매칭하는 Reply·SimRequest는 인접한 가변 길이 캡처 둘을 거부한다. Hex는 폭이 고정되어 이 경우에서 제외한다. Send·SimReply는 값을 쓰는 쪽이라 같은 인접 모양을 문법 오류로 만들지 않는다. 응답에서 구분자가 실제 값 안에 나타나 여러 답이 되는 경우는 N5c 실행기가 거부한다.
+- map은 하나의 Natural/Word 캡처 이름에만 붙는다. 같은 이름의 반복은 같은 한 값이고 실제 반복값 일치는 실행 때 검사한다. map 양쪽 낱말의 중복, reply 선언 없는 map은 KeyConflict다. 잘못된 reply 토큰에는 그 진단만 두고 없는 reply라고 덧붙이지 않는다. 상태 set의 미선언 이름은 KeyUnknown, 종류 변경은 ValueType, sim reply의 없는/두 출처 이름은 TemplateType이다. 신원·건강·동작의 이름에서 상태 동작을 추론하지 않는다.
+- hex/RTU의 템플릿은 두 자리 바이트 고정 글과 고정 폭 hex 자리만 허용하고 어기면 토큰 전체의 TemplateSyntax다. 줄 프레이밍의 error_drain은 명시한 질의/고정 답을 받으며, ASCII에서 배제한 보조 키는 opc다. hex/RTU는 error_drain을 받지 않는다. health reply는 status 자리 하나와 네 선언 낱말만 받는다.
+- serial 상수의 구조 종류는 baud/data_bits 정수, parity/stop_bits/flow 글, dtr/rts bool이다. 값의 지원 목록과 병합한 완전성은 transport/driver 검사이며 이 복호기가 암묵적인 직렬 설정을 넣지 않는다. 벤더 선언의 구조는 보존하되 팩 신원을 받지 않는 이 함수가 이름공간을 추측하지 않는다. N5d 수용 5의 팩 대조는 pack 인자를 받는 plan 19.2절의 같은 검사로 N9d에서 닫는다.
+- 새 손 파일 `fixtures/s3/descriptors/complete.driver.toml`은 모든 구조 가지를 읽는 시험의 입력이다. 실제 장비 설정이나 타입 유효성의 기준이 아니다. 기존 relay8·말뭉치·해시 바이트는 변경하지 않았다. 두 순수 모듈의 단계 오류는 제거됐다.

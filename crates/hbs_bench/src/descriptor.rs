@@ -9,6 +9,8 @@ use hbs_text::ByteRange;
 
 use crate::{ParamSchema, template::Template};
 
+mod decode;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Descriptor {
     pub range: ByteRange,
@@ -174,7 +176,6 @@ pub enum DescriptorKind {
     TemplateType,
     SafeVerbMissing,
     SafeSendMismatch,
-    NotInThisStage,
 }
 
 impl DescriptorKind {
@@ -191,7 +192,6 @@ impl DescriptorKind {
             Self::TemplateType => "template-type",
             Self::SafeVerbMissing => "safe-verb-missing",
             Self::SafeSendMismatch => "safe-send-mismatch",
-            Self::NotInThisStage => "not-in-this-stage",
         }
     }
 
@@ -204,22 +204,18 @@ impl DescriptorKind {
     }
 }
 
-/// No type lookup and no file read. S3-N5d implements tree and template decoding.
+/// No type lookup and no file read. Type and pack binding is a separate host check.
 pub fn decode_descriptor(tree: &Tree, units: &UnitTable) -> Decoded<Descriptor> {
-    let _ = units;
-    stage(tree.root.range)
+    decode::decode(tree, units)
 }
 
-pub(crate) fn stage<T>(range: ByteRange) -> Decoded<T> {
-    Decoded {
-        value: None,
-        diagnostics: vec![Diagnostic {
-            severity: Severity::Error,
-            layer: Layer::Structure,
-            kind: DiagnosticKind(DescriptorKind::NotInThisStage.as_str()),
-            range,
-            message: "NotInThisStage: descriptor contract body is filled by S3-N5d".into(),
-            data: DiagnosticData::None,
-        }],
+pub(crate) fn diagnostic(kind: DescriptorKind, range: ByteRange, message: &str) -> Diagnostic {
+    Diagnostic {
+        severity: Severity::Error,
+        layer: kind.layer(),
+        kind: DiagnosticKind(kind.as_str()),
+        range,
+        message: message.into(),
+        data: DiagnosticData::None,
     }
 }
