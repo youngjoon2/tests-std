@@ -17,7 +17,8 @@ use hbs_schema::{Decoded, Digest, TypeId, TypeName};
 use crate::codec::{TomlError, parse_toml};
 use crate::digests::pack_digest;
 use crate::discover::{DiscoveryProblem, FoundPack, PackPlaces, discover_packs};
-use crate::input::{InputFile, read_exact};
+use crate::input::InputFile;
+use crate::limits::{InputClass, PACK_PAYLOAD_LIMITS, read_limited_exact};
 use crate::product::product_state;
 
 /// The manifest's own path among the listed files.
@@ -407,7 +408,17 @@ fn read_listed<'m>(
         let on_disk = written
             .split('/')
             .fold(found.folder.clone(), |at, segment| at.join(segment));
-        match read_exact(&on_disk) {
+        let limits =
+            if manifest.types.iter().any(|file| file.value == written) {
+                InputClass::TypeFile.limits()
+            } else if manifest.commands.iter().any(
+                |entry| matches!(entry, CommandEntry::Group { file, .. } if file.value == written),
+            ) {
+                InputClass::CommandFile.limits()
+            } else {
+                PACK_PAYLOAD_LIMITS
+            };
+        match read_limited_exact(&on_disk, limits) {
             Ok(file) => listed.push((written, file)),
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 problems.push(PartProblem::Missing {

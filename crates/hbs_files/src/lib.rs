@@ -28,6 +28,7 @@ mod image;
 mod import;
 mod input;
 mod kind;
+mod limits;
 mod load;
 mod patch;
 mod places;
@@ -53,6 +54,10 @@ pub use input::{
     InputError, InputFile, profile_beside, profile_name_of, read_input, resolve_sibling,
 };
 pub use kind::{FileKind, kind_of};
+pub use limits::{
+    INPUT_LIMITS, InputClass, InputLimitExceeded, InputLimits, PACK_PAYLOAD_LIMITS,
+    TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
+};
 pub use load::load_registry;
 pub use patch::{
     PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,

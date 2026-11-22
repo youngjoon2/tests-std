@@ -12,6 +12,7 @@
 
 mod acceptance;
 mod calls;
+mod limits;
 
 use std::fs;
 use std::path::Path;

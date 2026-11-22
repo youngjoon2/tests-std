@@ -8,7 +8,8 @@ use hbs_text::ByteRange;
 
 use crate::codec::{TomlError, parse_toml};
 use crate::excerpt::{Excerpt, excerpt};
-use crate::input::{InputError, InputFile, profile_beside, profile_name_of, read_input};
+use crate::input::{InputError, InputFile, profile_beside, profile_name_of};
+use crate::{InputClass, read_input_limited};
 
 /// The most files a chain holds: the leaf and seven ancestors (S2-C plan OD-15 (a)).
 pub const PROFILE_CHAIN_MAX: usize = 8;
@@ -82,7 +83,12 @@ pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileCha
     let mut files: Vec<InputFile> = Vec::new();
     let mut path = leaf.to_path_buf();
     loop {
-        let file = read_input(&path, expected.get(files.len())).map_err(ChainError::Input)?;
+        let file = read_input_limited(
+            &path,
+            expected.get(files.len()),
+            InputClass::DutLayer.limits(),
+        )
+        .map_err(ChainError::Input)?;
         let next = extends_of(&file)?;
         let Some((name, range)) = next else {
             files.push(file);

@@ -412,7 +412,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `TestCount { count }`(S2-N16b 앞. 그 뒤는 `count`가 0일 때만이고 글은 20.9절) | `hbs: 테스트 파일은 하나여야 한다(받은 것 <count>개)` |
 | `NotUnicode { path }` | `hbs: <path>: 경로가 유니코드가 아니다` |
 | `OutPath { path, detail }` | `hbs: --out <path>: 절대 경로로 만들지 못했다: <detail>` |
-| `Input(Read { path, detail })` | `hbs: <path>: 파일을 읽지 못했다: <detail>` |
+| `Input(Read { path, detail })` | `hbs: <path>: 파일을 읽지 못했다: <detail>`. S3-CX a의 입력 한도 초과는 `<detail>`이 `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트` 또는 `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`다 |
 | `Input(PathForm { text })`, 프로필의 파일 이름(`profile_name_of`) | `hbs: <text>: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다`. `<이름>.dut.toml`은 글자 그대로다: 이름을 얻지 못한 오류이므로 채울 이름이 없다 |
 | `Input(PathForm { text })`, 모델 경로(`resolve_sibling`) | `hbs: <프로필 경로>:<줄>:<칸>: 모델 경로 <text>를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다`. 위치는 프로필에서 `sim` 값의 범위 시작이다 |
 | `Input(DigestMismatch { path, expected, actual })` | `hbs: <path>: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>` |
@@ -778,7 +778,7 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 
 ### 19.2 동작
 
-1. 파일마다 따로, 받은 차례대로 처리한다. 한 파일이 실패해도 다음 파일을 처리한다(19.7절의 3). 파일마다 바이트를 읽고(`read_input`), 글로 읽고(`TextDocument::parse`), 해석하고(`hbs_script::parse`), `format`의 패치를 그 글에 적용한다.
+1. 파일마다 따로, 받은 차례대로 처리한다. 한 파일이 실패해도 다음 파일을 처리한다(19.7절의 3). 파일마다 바이트를 읽고(`read_input_limited`, Test 한도), 글로 읽고(`TextDocument::parse`), 해석하고(`hbs_script::parse`), `format`의 패치를 그 글에 적용한다.
 2. `--check`가 없으면 바뀌는 파일을 다시 쓴다. 저장은 ER-7의 규칙이고 걸음은 셋이다(19.7절의 13).
    1. 비교: 대상을 다시 열어 그 바이트가 이 파일에서 읽은 바이트와 같은지 본다. 다르거나 파일이 없어졌으면 읽은 뒤 디스크에서 바뀐 것이다: 아무것도 만들거나 쓰지 않고 19.8절의 "디스크에서 바뀜" 줄을 쓴다(19.7절의 16). 대상을 열거나 읽지 못하면 이 걸음의 저장 실패다.
    2. 임시 파일 쓰기: 대상과 같은 폴더에 임시 파일 `.hbs-save-<프로세스 번호>-<n>.tmp`(`n`은 그 호출이 시작한 저장의 차례, 1부터)를 배타적으로 만들어 바이트를 쓰고 flush한다.
@@ -788,7 +788,7 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 3. `--check`가 있으면 아무것도 쓰지 않는다. 바뀔 파일마다 그 경로(받은 그대로의 `Path::display` 글) 한 줄을 stdout에 쓴다(19.7절의 5). 줄 끝은 LF다. stdout에 쓰지 못하면 8.5절의 `Output` 줄을 stderr에 한 번 쓰고 그 뒤의 경로 줄은 쓰지 않는다. 종료 코드는 바뀌지 않는다(19.7절의 14).
 4. 바뀌는 파일은 `format`이 패치를 준 파일이다. `format`은 바뀌는 곳에만 패치를 주므로(`hbs_script.md` 25절) 그 패치를 적용한 바이트는 읽은 바이트와 다르다. 패치가 없는 파일은 쓰지 않고 이름도 대지 않는다(19.7절의 15).
 5. `format`이 `FormatRefusal::HasErrors`로 거절한 파일은 건드리지 않는다. 그 파일의 진단 가운데 층 `syntax`와 `structure`의 것을 심각도와 상관없이 진단 목록의 순서로 7.3절의 진단 줄로 stderr에 쓰고(19.7절의 12), 그 뒤에 19.8절의 거절 줄을 쓴다(19.7절의 11).
-6. 읽지 못한 파일과 UTF-8이 아닌 파일은 건드리지 않고, 8.2절의 `Input(Read)` 행과 `Text { error: InvalidUtf8 }` 행의 글을 stderr에 쓴다.
+6. 입력 한도를 넘은 파일(S3-CX a), 읽지 못한 파일과 UTF-8이 아닌 파일은 건드리지 않고, 8.2절의 `Input(Read)` 행과 `Text { error: InvalidUtf8 }` 행의 글을 stderr에 쓴다.
 7. 거절되지 않은 파일의 진단(경고 포함)은 쓰지 않는다. 단계 라벨도 쓰지 않는다(19.7절의 7). 정리는 검사가 아니고 경고는 `hbs check`가 보인다.
 8. 표준 표기가 바꾸는 것과 바꾸지 않는 것(BOM, 줄바꿈, 마지막 줄바꿈의 유무, 따옴표 안의 글, 수의 철자, 주석의 글)은 `hbs_script.md` 25절이다. 이 명령은 그 패치 밖의 바이트를 바꾸지 않는다.
 
@@ -869,6 +869,7 @@ S2-N5가 이 절을 구현했다. 별도 검토 뒤 수정 회차가 하나 있�
 
 | 때 | 메시지 |
 |---|---|
+| 입력 한도 초과(S3-CX a) | 8.2절 Input(Read)의 고정 한도 글. 종료 2이고 바이트를 쓰지 않는다 |
 | 읽지 못한 파일 | 8.2절의 `Input(Read { path, detail })` 행: `hbs: <경로>: 파일을 읽지 못했다: <detail>` |
 | UTF-8이 아닌 파일 | 8.2절의 `Text { path, error: InvalidUtf8 { .. } }` 행: `hbs: <경로>:<줄>:<칸>: UTF-8이 아니다: <바이트>` |
 | `format`이 거절한 파일(진단 줄 뒤) | `hbs: <경로>: 정리하지 않았다(문제 진단 <n>개, 위에 적었다)`. `<n>`은 위에 쓴 진단 가운데 심각도 `error`인 것의 수 |
@@ -970,6 +971,8 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 ### 20.4 적재 (세 명령이 같이 쓴다)
 
 `check`, `plan`, `run`은 한 적재기로 입력을 읽는다. S2-N16a가 쓰고(`check`, `plan`), S2-N16b가 `run`을 그것으로 바꾸며 1단계의 적재 길(6.1절의 1~6, `Install::type_files`와 `STD_TYPE_FILES`, 머리의 타입 집합 다이제스트, `run_input_digest`를 부르는 것)을 없앴다(계획 2절의 12, 20.19절). 길은 하나다.
+
+S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(35절)를 쓴다. A1 Test, A2 Project, A4/A8 사슬의 각 파일 DutLayer, A5 SimModel, A6 Procedure, A7 Import, A9 Image다. A3의 팩 발견/적재도 Manifest·TypeFile·CommandFile 및 불투명 페이로드 한도를 쓴다. 크기를 먼저 보고 UTF-8이 맞는 파일의 첫 초과 줄을 본다. 한도 초과는 입력·사슬의 읽기 실패, import의 진단, 목록 프로필의 NotLoaded, 레지스트리 문제, 이미지의 Unreadable로 보인다. 세 명령이 같은 적재기로 이 표를 적용한다.
 
 차례는 아래와 같고 처음 실패한 곳에서 멈춘다. 실패는 그때까지 읽은 파일의 진단(7.3절)을 쓰고, 그다음 8.2절이나 20.9절의 글을 쓰고, `CliError`를 돌려준다(종료 2). 실행 폴더를 만들지 않는다(OD-26).
 
@@ -1177,7 +1180,7 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 
 | 까닭 | `detail` |
 |---|---|
-| 읽기 실패(없음 밖) | `읽지 못했다: <시스템의 글>` |
+| 읽기 실패(없음 밖) | `읽지 못했다: <파일 경로>: <시스템의 글 또는 고정 한도 글>`(S3-CX a). 같은 이미지 이름만으로 원본 파일을 숨기지 않는다 |
 | 경로 규칙(`resolve_sibling`의 `PathForm`) | `경로 <text>를 쓸 수 없다` |
 | `ImageError::Empty` | `빈 파일` |
 | `ImageError::Malformed { format, at, detail, .. }` | `<형식> 형식이 아니다(바이트 <at>): <detail>`. `<형식>`은 `ELF`, `Intel HEX`, `이진` |
@@ -1190,6 +1193,7 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 
 | 상수 | 값 | 이유 |
 |---|---|---|
+| 입력 파일·줄 한도 | `hbs_files::INPUT_LIMITS` | S3-CX a, `hbs_files.md` 35절. 테스트는 2097152바이트/줄 65536바이트, 매니페스트 1048576바이트, 이미지 67108864바이트. 다른 종류와 불투명 팩 파일도 그 절의 한 표를 따른다 |
 | `TYPE_INPUTS_MAX` | 32 | 시뮬레이터에 주는 `--input type`의 수(OD-47 (a), `hbs_sim.md` 27절의 H20: 그 상한과 오류는 인자를 짓는 쪽의 것). Windows의 명령줄(32 767 UTF-16 단위)이 인자 벡터를 묶는다. `--input type <다이제스트> <경로>` 하나는 고전 길이의 경로에서 약 350 단위이므로 32개, `PROFILE_CHAIN_MAX`(8)개의 사슬 파일, 모델이 넉넉히 든다. 설계 14장의 예는 타입 다섯을 쓴다. 넘으면 `TooManyTypes`이고 아무것도 자르지 않는다 |
 | `STREAM_CREDIT`, `STREAM_BUDGET`, `LOG_LINES_MAX` | 21.4절, 21.5절 | |
 
@@ -1662,3 +1666,5 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 - 단언(두 꼴 모두): 기록은 기준 기록과 같고 그 메시지의 `event` 줄만 `through` 대신 `through_raw` [9 s, 받은 시계의 글]이다(항목은 모두 원문, 순간은 그대로). 워터마크는 세어지지 않는다: `bus.frame`을 보는 셋째 step의 `expect`(창 [2 s, 3 s])는 판정 불가(관측 공백) 그대로이고 그 `through`는 실행 시계가 닿은 3 s다(9 s가 아니다). 그래서 그 워터마크로 통과하지도 않는다. 모르는 멤버의 이름과 값은 기록 어디에도 없다(`hbs_record.md` 19.4절의 4가 적은 꼴 그대로). 종료 코드, 결과 줄, `hbs:` 줄은 기준의 것이고, 상대가 받은 줄은 대본의 `> ` 줄이다.
 - 잡는 변이: 엔진이 `Raw` 워터마크를 셈(판정 줄의 `through`가 9 s가 된다, 두 꼴 모두), 호스트가 메시지 수준의 모르는 멤버가 있는 메시지의 아는 시계 워터마크를 `Understood`로 넘김(`adapter` 꼴의 기록이 `through`가 된다). 둘 다 넣어 실패를 보고 되돌렸다.
 - 시뮬레이션 실행에서는 엔진이 시뮬레이터가 닿은 시각(`sim.advance`의 답)을 모든 구독의 워터마크로 센다(`hbs_wire.md` 17.2절의 B16 (c), V3). 창은 그 끝에 닿은 뒤에만 판정되므로, 메시지의 워터마크 하나가 판정을 통과로 바꾸는 사례는 이 길에서 서지 않는다. 그래서 "통과하지 않는다"는 그 메시지를 보는 줄이 통과가 아니고 그 워터마크를 지니지 않는다는 단언이다.
+
+S3-CX a의 채택: 8.2·19.8·20.9절의 읽기 실패 글은 공통 한도 원인을 보존한다. import-unreadable 진단은 쓴 경로와 detail을 보인다(`hbs_plan.md` 4.10절의 작은 계약 변경). 한도 이하 성공 입력의 20.8절 inputs 및 다이제스트 순서는 바뀌지 않는다. 입력 한도를 넘는 파일은 저장·엔진 실행 앞에 거절되며 이미지/레지스트리/목록 프로필/import는 기존 사실·문제 경로에 남는다.

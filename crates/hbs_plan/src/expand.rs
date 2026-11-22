@@ -207,7 +207,16 @@ impl<'a> Binder<'a> {
                     Some(ImportTarget::File(_)) => None,
                 };
                 if let Some(kind) = kind {
-                    self.findings.report(file, kind, path.range);
+                    if let Some(ImportTarget::Unreadable { detail }) = target {
+                        let mut diagnostic =
+                            crate::kind::finding(kind, path.range, DiagnosticData::None);
+                        diagnostic
+                            .message
+                            .push_str(&format!(": {}: {detail}", path.value));
+                        self.findings.push(file, diagnostic);
+                    } else {
+                        self.findings.report(file, kind, path.range);
+                    }
                     continue;
                 }
                 let Some(ImportTarget::File(imported)) = target else {

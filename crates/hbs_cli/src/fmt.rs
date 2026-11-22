@@ -10,7 +10,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use hbs_files::read_input;
+use hbs_files::{InputClass, read_input_limited};
 use hbs_schema::{Layer, Severity};
 use hbs_script::FormatRefusal;
 use hbs_text::{Patch, TextBuffer, TextDocument, TextError};
@@ -65,7 +65,7 @@ struct Files {
 impl Files {
     /// One file: read, read as text, parse, format, and check or save.
     fn one(&mut self, path: &Path, out: &mut dyn Write, err: &mut dyn Write) -> FmtCode {
-        let bytes = match read_input(path, None) {
+        let bytes = match read_input_limited(path, None, InputClass::Test.limits()) {
             Ok(file) => file.bytes,
             Err(error) => {
                 say(err, &text::input(&error));

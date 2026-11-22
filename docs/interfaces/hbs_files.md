@@ -886,3 +886,52 @@ pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf;                  
 | 12 | 링크는 자리의 폴더 자체, `pack.toml`, 나열된 파일의 경로에서도 따라가지 않는다(29.7절 보장 2를 좁히지 않고 코드를 넓혔다). 자리의 폴더보다 위는 부르는 쪽의 경로다 | 검토 F2. 꾸러미 S3-C 결정 20절: 따라가는 링크가 말없이 남지 않는다 |
 
 **링크 시험의 수단.** 꾸러미 S3-C 결정 6절의 3은 링크한 팩 폴더의 시험을 junction으로, 시험 코드가 worktree의 `target\` 아래에 Win32로 만들라고 했다. 이 크레이트의 시험에는 그 Win32 호출이 없다: junction을 짓는 `DeviceIoControl`(`FSCTL_SET_REPARSE_POINT`)은 `windows`의 기능 `Win32_System_IO`(와 `Win32_Storage_FileSystem`)에 있고 이 크레이트의 매니페스트는 `Win32_System_Com`, `Win32_UI_Shell`만 켠다(매니페스트는 이 꾸러미의 범위 밖이다). FFI 선언은 정책이 막는다(`layers.json`의 `ffi`). 툴체인 1.98.1의 `std::os::windows::fs::junction_point`는 안정판이 아니다(`E0658`, 꾸러미 worktree에서 확인). 그래서 실제 링크를 만든 시험은 없고, 항목의 종류(링크, 폴더, 그 밖)를 가르는 규칙, 링크도 세는 한도, 나열 속 링크의 `Linked`는 `src/discover.rs`의 단위 시험이, 링크의 자리 안 이름과 나열된 경로의 조각마다의 물음은 `src/load.rs`의 단위 시험이 손으로 지은 값으로 본다(수정 회차). 자리의 폴더 자체와 `pack.toml`이 링크일 때의 갈래는 실제 링크가 있어야 지나므로 시험이 없다. 실제 junction 시험은 그 수단(이 크레이트의 dev 매니페스트에 기능, 또는 `hbs_testkit`의 junction 함수)이 생기는 꾸러미가 더한다(꾸러미 S3-CS 보고의 요청). 말없이 통과하는 시험은 없다: 링크를 만들지 못하고 넘기는 시험을 두지 않았다.
+
+## 35. 입력 한도 표 (S3-CX a)
+
+S2-R arch-4, N 계획 OD-4, ER-6, RS-5·RS-9·ST-3의 공통 읽기다. `InputClass`는 파일 이름에서 추정한 종류가 아니라 호출자가 아는 용도다. `INPUT_LIMITS`가 표 하나이고 `InputClass::limits()`가 그 행을 준다. `FileKind`와 기존 타입의 모양은 바꾸지 않았다.
+
+| InputClass | 바이트 상한 | 줄 내용 바이트 상한 | 이유 |
+|---|---:|---:|---|
+| Test | 2097152 | 65536 | 편집기와 같은 테스트 |
+| Import | 2097152 | 65536 | 같은 `.hbt` 문법과 편집 한도 |
+| Procedure | 2097152 | 65536 | 같은 `.hbt` 문법과 편집 한도 |
+| DutLayer | 2097152 | 65536 | 층마다 편집 가능한 선언 문서 |
+| SimModel | 2097152 | 65536 | 편집 가능한 모델 선언 |
+| Bench | 2097152 | 65536 | 편집 가능한 배선 선언 |
+| Project | 2097152 | 65536 | 편집 가능한 고정 선언 |
+| Manifest | 1048576 | 1048576 | 기존 MANIFEST_BYTES_MAX; 긴 한 줄 파일 목록도 기존 발견 한도까지 받음 |
+| TypeFile | 2097152 | 65536 | 편집 가능한 타입 선언 |
+| CommandFile | 2097152 | 65536 | 팩이 선언한 `.hbt` 명령 파일 |
+| Image | 67108864 | 해당 없음(None) | 기존 IMAGE_BYTES_MAX; 이진 바이트 |
+| MachineStore | 2097152 | 65536 | 한 파일 메모리와 한 기록 줄을 제한; 파일 형식에 기대지 않음 |
+
+`TEXT_INPUT_BYTES_MAX`와 `TEXT_INPUT_LINE_MAX`는 2097152, 65536이다. 매니페스트와 이미지는 기존 상수를 인용한다. 나열되었지만 타입/그룹 파일로 선언되지 않은 팩 파일은 내용이 불투명하다(실행 파일도 있을 수 있다). `PACK_PAYLOAD_LIMITS = InputLimits { bytes: 67108864, line: None }`로 읽는다. 이는 열셋째 문서 종류가 아니라 불투명 페이로드의 읽기 예산이다. 이미지와 같은 64 MiB로 한 파일의 메모리를 묶고 확장자에서 텍스트 여부를 추정하지 않는다. 기술 파일·템플릿 등의 선언별 한도는 C3a d가 더한다.
+
+```rust
+pub struct InputLimits { pub bytes: u64, pub line: Option<usize> }
+pub enum InputLimitExceeded {
+    Bytes { size: u64, limit: u64 },
+    Line { line: usize, size: usize, limit: usize },
+}
+pub fn check_input_limits(bytes: &[u8], limits: InputLimits) -> Result<(), InputLimitExceeded>;
+pub fn read_input_limited(path: &Path, expected: Option<&Digest>, limits: InputLimits)
+    -> Result<InputFile, InputError>;
+```
+
+읽기는 파일을 열고 메타데이터 크기를 먼저 본다. 한도보다 크면 본문을 할당·읽기 전에 거절한다. 아니면 최대 한도+1바이트를 읽고 실제 읽은 길이도 검사한다. 늘어난 파일의 관찰 길이는 그 한도 있는 읽기의 길이다. 초과 바이트를 잘라 성공으로 돌려주지 않는다. 크기가 맞으면 UTF-8 여부를 확인하고, 올바른 UTF-8에만 줄 한도를 적용한다. UTF-8이 아니면 바이트를 그대로 돌려 기존 해석기가 같은 위치·발췌 오류를 낸다. 크기도 넘고 UTF-8도 아닌 입력은 크기 오류이며, 크기는 맞지만 UTF-8이 아니면 줄 오류로 대신하지 않는다.
+
+줄은 CRLF·LF·CR로 나뉜 물리 줄이다. 줄바꿈과 첫 줄의 UTF-8 BOM만 빼고 내용의 바이트를 센다. 두 번째 줄의 BOM은 내용이다. 같은 길이는 허용하고 처음 넘은 줄의 번호(1부터)·길이·한도를 낸다. 성공하면 경로·원본 바이트·BOM·줄바꿈·다이제스트가 그대로이고 `expected`를 기존과 같이 견준다.
+
+한도 초과는 `InputError::Read { path, detail }`의 글에 싣는다. 기존 빠짐없는 match를 깨지 않고 같은 읽기 실패 길로 전달하기 위해서다. 글은 아래 두 꼴이고 시스템 오류와 달리 고정이다.
+
+- `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트`
+- `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`
+
+채택: CLI A1 Test, A2 Project, A4/A8의 `read_profile_chain`은 층마다 DutLayer, A5 SimModel, A6 Procedure, A7 `read_import`는 Import, A9 Image, fmt Test다. 팩 발견은 Manifest, 적재기는 선언된 타입/그룹에 TypeFile/CommandFile을 쓴다. `read_import`의 초과는 Unreadable, 사슬은 ChainError::Input, 나열 파일은 PartProblem::Unreadable이다. 발견의 기존 TooLarge는 유지한다: 그 값이 가진 크기 정보는 `limit`보다 크다는 하한이고 정확한 크기를 지어내지 않는다. CLI도 그 기존 관계를 보인다.
+
+기존 `read_input`의 표면과 동작은 그대로다. 아직 표를 채택하지 않은 소비자(시뮬레이터의 입력 저장소 읽기 등)까지 이 행에서 바꾸지 않는다. 작업공간의 문서 읽기는 GW2에서 공통 표를 채택한다. 다만 작업공간도 쓰는 `read_import`, `read_profile_chain`, `load_registry`의 디스크 읽기에는 이 한도가 이미 적용된다. 메모리에서 받은 바이트를 확인할 때는 `check_input_limits`를 쓸 수 있다.
+
+보장: 한도 안의 입력은 바이트를 바꾸지 않는다. 한도 초과는 이름 있는 실패이고 부분 입력을 발행하지 않는다. 새 설정·환경 변수·프로세스·장비 IO는 없다. 읽기와 메타데이터 조회는 원자적 스냅샷이 아니며, 임의의 동시 쓰기를 막는다고 가정하지 않는다. 한도 안이라는 것이 UTF-8·TOML·스키마·검사를 통과했다는 뜻도 아니다.
+
+시험: `tests/input_limits`의 손 표 열둘, 바이트 같은 값/한 바이트 초과, UTF-8 순서, BOM·세 줄바꿈·한글 바이트·첫 초과 줄, import/조상 층, 다이제스트·원본 보존. CLI `tests/check/limits`는 네 명령, 직접 입력 다섯, import/목록 프로필, 선언된 타입/명령과 불투명 팩 파일을 실제 적재기로 본다. `loader_cases`는 64 MiB 이미지의 같은 값/한 바이트 초과가 Present/Unreadable인 것을 본다.

@@ -7,7 +7,7 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, ErrorKind, Read as _};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use hbs_catalog::PackPlace;
@@ -15,6 +15,7 @@ use hbs_schema::TypeName;
 
 use crate::digests::digest;
 use crate::input::InputFile;
+use crate::limits::{InputClass, InputLimitExceeded, read_limited_exact};
 
 /// The most entries that count (folders, links, entries that could not be read) one place
 /// may hold: in the user place, among the version folders of the pinned ids, and apart from
@@ -599,11 +600,20 @@ fn missing(place: PackPlace, folder: PathBuf, problems: &mut Vec<DiscoveryProble
 /// The exact bytes of the manifest at `path`, or `None` when it has more than
 /// [`MANIFEST_BYTES_MAX`] bytes. At most one byte more than the bound is read.
 fn read_bounded(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    let file = fs::File::open(path)?;
-    let mut bytes = Vec::new();
-    file.take(MANIFEST_BYTES_MAX + 1).read_to_end(&mut bytes)?;
-    let over = u64::try_from(bytes.len()).map_or(true, |length| length > MANIFEST_BYTES_MAX);
-    Ok((!over).then_some(bytes))
+    match read_limited_exact(path, InputClass::Manifest.limits()) {
+        Ok(file) => Ok(Some(file.bytes)),
+        Err(error)
+            if matches!(
+                error
+                    .get_ref()
+                    .and_then(|error| error.downcast_ref::<InputLimitExceeded>()),
+                Some(InputLimitExceeded::Bytes { .. })
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

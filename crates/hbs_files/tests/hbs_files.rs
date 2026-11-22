@@ -33,6 +33,7 @@ mod fixture_files;
 mod images;
 mod imports;
 mod input_files;
+mod input_limits;
 #[cfg(feature = "fixtures")]
 mod load_cases;
 mod locality;

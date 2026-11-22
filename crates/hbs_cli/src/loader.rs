@@ -26,9 +26,10 @@ use hbs_catalog::{
     RegistrySnapshot,
 };
 use hbs_files::{
-    ImportRead, InputError, InputFile, PROJECT_FILE, PackPlaces, TomlError, find_project,
-    image_segments, load_registry, parse_toml, profile_beside, profile_name_of, project_pack_place,
-    read_import, read_input, read_profile_chain, registry_content_digest, resolve_sibling,
+    ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, TomlError,
+    find_project, image_segments, load_registry, parse_toml, profile_beside, profile_name_of,
+    project_pack_place, read_import, read_input_limited, read_profile_chain,
+    registry_content_digest, resolve_sibling,
 };
 use hbs_plan::{
     DutInput, ImageFact, ImageState, ImportSource, ImportTarget, Listed, Plan, PlanInput, RootFile,
@@ -402,8 +403,12 @@ impl Loader<'_, '_> {
 
     /// A1: one test file, read, as text and as a script.
     fn test(&mut self, test: &InputRef, text: String) -> Result<Test, CliError> {
-        let file = read_input(&test.path, test.expected.as_ref())
-            .map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(
+            &test.path,
+            test.expected.as_ref(),
+            InputClass::Test.limits(),
+        )
+        .map_err(|error| self.stop(Stop::input(error)))?;
         let document = text_of(&test.path, &file).map_err(|stop| self.stop(stop))?;
         let script = hbs_script::parse(&document);
         self.read.tests.push((
@@ -430,7 +435,8 @@ impl Loader<'_, '_> {
             return Ok(None);
         };
         let path = folder.join(PROJECT_FILE);
-        let file = read_input(&path, None).map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(&path, None, InputClass::Project.limits())
+            .map_err(|error| self.stop(Stop::input(error)))?;
         let (tree, document) = toml(&file).map_err(|stop| self.stop(stop))?;
         let decoded = decode_project(&tree);
         let errors = count_errors(&decoded.diagnostics);
@@ -620,7 +626,8 @@ impl Loader<'_, '_> {
             };
             self.stop(Stop::new(message, CliError::Input(error)))
         })?;
-        let file = read_input(&path, None).map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(&path, None, InputClass::SimModel.limits())
+            .map_err(|error| self.stop(Stop::input(error)))?;
         let (tree, document) = toml(&file).map_err(|stop| self.stop(stop))?;
         let decoded = decode_sim_model(&tree, units);
         let errors = count_errors(&decoded.diagnostics);
@@ -659,7 +666,8 @@ impl Loader<'_, '_> {
             };
             self.stop(Stop::new(message, CliError::Input(error)))
         })?;
-        let file = read_input(&path, None).map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(&path, None, InputClass::Procedure.limits())
+            .map_err(|error| self.stop(Stop::input(error)))?;
         let document = text_of(&path, &file).map_err(|stop| self.stop(stop))?;
         let script = hbs_script::parse(&document);
         Ok(Some(PlanFile {
@@ -1247,7 +1255,7 @@ fn image_state(layer: &Path, image: &Image) -> ImageState {
             detail: load_text::image_path(&image.path.value),
         };
     };
-    match read_input(&path, None) {
+    match read_input_limited(&path, None, InputClass::Image.limits()) {
         Ok(file) => match image_segments(&file.bytes, image.format, image.base) {
             Ok(segments) => ImageState::Present {
                 digest: file.digest,
@@ -1260,7 +1268,7 @@ fn image_state(layer: &Path, image: &Image) -> ImageState {
         Err(InputError::Read { detail, .. }) => match path.try_exists() {
             Ok(false) => ImageState::Missing,
             Ok(true) | Err(_) => ImageState::Unreadable {
-                detail: load_text::image_unread(&detail),
+                detail: load_text::image_unread(&format!("{}: {detail}", path.display())),
             },
         },
         Err(InputError::DigestMismatch { .. } | InputError::PathForm { .. }) => unreachable!(

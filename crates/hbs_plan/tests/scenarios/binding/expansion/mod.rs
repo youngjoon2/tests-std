@@ -239,6 +239,14 @@ fn every_answer_of_an_import_line_has_its_kind() {
     ];
     let plan = Declarations::ecu_a().build(&[importing(&root, targets)], &[]);
     assert_eq!(
+        plan.diagnostics()
+            .iter()
+            .find(|found| found.kind.0 == "import-unreadable")
+            .unwrap()
+            .message,
+        "들여올 파일을 읽지 못했다: locked.hbt: denied"
+    );
+    assert_eq!(
         binding_of(&plan, &root.document),
         [
             at(1, "'missing.hbt'", "import-missing"),

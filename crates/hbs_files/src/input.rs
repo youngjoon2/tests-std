@@ -45,6 +45,13 @@ pub fn read_input(path: &Path, expected: Option<&Digest>) -> Result<InputFile, I
         path: path.to_path_buf(),
         detail: error.to_string(),
     })?;
+    check_digest(file, expected)
+}
+
+pub(crate) fn check_digest(
+    file: InputFile,
+    expected: Option<&Digest>,
+) -> Result<InputFile, InputError> {
     if let Some(expected) = expected
         && *expected != file.digest
     {

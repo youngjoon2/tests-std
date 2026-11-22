@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use hbs_text::ByteRange;
 
 use crate::excerpt::{Excerpt, excerpt};
-use crate::input::{InputFile, read_exact, resolve_sibling};
+use crate::input::{InputFile, resolve_sibling};
+use crate::limits::{InputClass, read_limited_exact};
 
 /// What reading one written import gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,7 +86,7 @@ pub fn read_import(importing_file: &Path, written: &str) -> ImportRead {
             on_disk: on_disk.join("/"),
         };
     }
-    let file = match read_exact(&formed) {
+    let file = match read_limited_exact(&formed, InputClass::Import.limits()) {
         Ok(file) => file,
         Err(error) => {
             return ImportRead::Unreadable {
