@@ -40,8 +40,9 @@ const PARAMS: &str = "params";
 
 /// The receive classification of a device connection (`hbs_cli.md` 21.3, "받는 분류"; it
 /// replaces the stage-1 table of 6.4). A notification of the adapter whose method's class is
-/// `Normal` is `Normal`: that is `device.event` (`hbs_wire.md` 17.1, "credit 안에서, B8"), which
-/// must not be dropped without a word. Everything else is `Lossy`: `log` (its class), a name
+/// `Normal` is `Normal` only when it is `device.event` (`hbs_wire.md` 17.1, "credit 안에서,
+/// B8"). This simulation connection is not a conformance tunnel. Everything else is `Lossy`:
+/// `log` (its class), a name
 /// `Method::parse` does not know, a name of the host's side (whatever its class: `device.safe`
 /// is urgent to send, not to receive), and every request of the adapter. No message is
 /// received as `Urgent`: bundles A and B have none from the adapter.
@@ -49,7 +50,8 @@ pub(crate) fn classify(message: &Message) -> Intake {
     match &message.kind {
         MessageKind::Notification { method } => match Method::parse(method) {
             Some(method)
-                if method.direction() == Direction::AdapterToHost
+                if method == Method::DeviceEvent
+                    && method.direction() == Direction::AdapterToHost
                     && method.class() == MessageClass::Normal =>
             {
                 Intake::Normal

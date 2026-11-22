@@ -237,6 +237,7 @@ fn initialize_and_open_take_only_the_stage_1_session_and_refusals_change_nothing
     assert_eq!(
         opened,
         DeviceOpened {
+            control_lines: None,
             device: "d1".to_owned(),
             identity: None,
             endpoints: vec![Endpoint {
@@ -492,6 +493,7 @@ fn a_safe_plan_takes_only_the_stage_1_shape_and_safe_runs_the_stored_plan() {
         "on",
     );
     let channel = SafeChannel {
+        reason: None,
         endpoint: "twin".to_owned(),
         channel: "1".to_owned(),
         commanded: true,
@@ -564,6 +566,11 @@ fn advance_close_shutdown_and_methods_that_are_not_requests_of_the_host() {
         Method::DeviceCredit.as_str(),
         Method::DeviceEvent.as_str(),
         Method::Log.as_str(),
+        Method::DeviceCancel.as_str(),
+        Method::DeviceKick.as_str(),
+        Method::DeviceHealth.as_str(),
+        Method::TunnelWrite.as_str(),
+        Method::TunnelRead.as_str(),
     ] {
         for params in [None, Some(raw("[1]")), Some(raw("{}"))] {
             let reply = simulator.request(method, params.as_deref());

@@ -56,6 +56,8 @@ impl Eq for RawJson {}
 /// wrong; no value is chosen or guessed in its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WireError {
+    /// A bundle-C codec body whose implementation belongs to S3-N4w.
+    NotInThisStage,
     /// The text is not one JSON object (not JSON, another JSON type, bytes after it, or
     /// objects and arrays nested deeper than this crate reads).
     NotObject,

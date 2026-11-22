@@ -253,6 +253,8 @@ fn the_variants_decode_into_the_values_they_spell() {
     assert_eq!(
         variant::<Initialized>(3).value,
         Initialized {
+            eof_deadline_ms: None,
+            latency_bound_ms: None,
             protocol: 2,
             adapter: PeerInfo {
                 name: s("example-adapter"),
@@ -277,6 +279,7 @@ fn the_variants_decode_into_the_values_they_spell() {
     assert_eq!(
         variant::<DeviceOpened>(6).value,
         DeviceOpened {
+            control_lines: None,
             device: s("d2"),
             identity: Some(json(r#"{"model":"EXAMPLE","serial":"EXAMPLE0001"}"#)),
             endpoints: vec![Endpoint {
@@ -500,11 +503,13 @@ fn the_safe_replies_keep_every_channel_and_no_channel() {
         variant::<SafeDone>(29).value.channels,
         [
             SafeChannel {
+                reason: None,
                 endpoint: s("out1"),
                 channel: s("1"),
                 commanded: true,
             },
             SafeChannel {
+                reason: None,
                 endpoint: s("out1"),
                 channel: s("2"),
                 commanded: false,

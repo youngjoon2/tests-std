@@ -256,7 +256,14 @@ impl Session {
             Method::DeviceSubscribe => self.subscribe(read(params)?),
             Method::DeviceMark => self.mark(read(params)?),
             // Not requests from the host; `answer` refuses them before this.
-            Method::DeviceCredit | Method::DeviceEvent | Method::Log => Err(Refusal::Unsupported),
+            Method::DeviceCredit
+            | Method::DeviceEvent
+            | Method::Log
+            | Method::DeviceCancel
+            | Method::DeviceKick
+            | Method::DeviceHealth
+            | Method::TunnelWrite
+            | Method::TunnelRead => Err(Refusal::Unsupported),
         }
     }
 
@@ -276,6 +283,8 @@ impl Session {
             )));
         }
         encode(&Initialized {
+            eof_deadline_ms: None,
+            latency_bound_ms: None,
             protocol: PROTOCOL,
             adapter: PeerInfo {
                 name: ADAPTER_NAME.to_owned(),
@@ -369,6 +378,7 @@ impl Session {
         };
         let channel = channel.clone();
         let opened = DeviceOpened {
+            control_lines: None,
             device: device.clone(),
             identity: None,
             endpoints: vec![Endpoint {
@@ -574,6 +584,7 @@ impl Session {
                 ));
             }
             channels.push(SafeChannel {
+                reason: None,
                 endpoint: ENDPOINT.to_owned(),
                 channel: channel.clone(),
                 commanded,

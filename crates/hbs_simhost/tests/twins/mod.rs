@@ -232,6 +232,7 @@ fn a_device_without_channels_is_called_on_the_channel_its_endpoint_names() {
     assert_eq!(
         done_safe.channels,
         vec![SafeChannel {
+            reason: None,
             endpoint: "twin".to_owned(),
             channel: "twin".to_owned(),
             commanded: true,
@@ -759,6 +760,7 @@ fn a_safe_entry_that_overflows_is_not_commanded_and_the_entries_before_it_stay_d
     assert_eq!(event.through.map(|through| through.ns), Some(0));
     let done_safe: SafeDone = result(&lines[4]);
     let entry = |commanded: bool| SafeChannel {
+        reason: None,
         endpoint: "twin".to_owned(),
         channel: "twin".to_owned(),
         commanded,

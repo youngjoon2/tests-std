@@ -150,6 +150,9 @@ impl Shape for Initialize {
 
 impl Shape for Initialized {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        if self.eof_deadline_ms.is_some() || self.latency_bound_ms.is_some() {
+            return Err(WireError::NotInThisStage);
+        }
         out.number("protocol", self.protocol);
         out.object("adapter", |out| self.adapter.write(out))?;
         out.string("manifest_sha256", &self.manifest_sha256);
@@ -157,10 +160,15 @@ impl Shape for Initialized {
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        if fields.opt("eof_deadline_ms").is_some() || fields.opt("latency_bound_ms").is_some() {
+            return Err(WireError::NotInThisStage);
+        }
         Ok(Initialized {
             protocol: fields.u32("protocol")?,
             adapter: fields.object("adapter", PeerInfo::read)?,
             manifest_sha256: fields.string("manifest_sha256")?,
+            eof_deadline_ms: None,
+            latency_bound_ms: None,
         })
     }
 }
@@ -220,6 +228,9 @@ impl Shape for Endpoint {
 
 impl Shape for DeviceOpened {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        if self.control_lines.is_some() {
+            return Err(WireError::NotInThisStage);
+        }
         out.string("device", &self.device);
         match &self.identity {
             // `null` is the identity that is not there; an object is one that is.
@@ -243,6 +254,9 @@ impl Shape for DeviceOpened {
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        if fields.opt("control_lines").is_some() {
+            return Err(WireError::NotInThisStage);
+        }
         let device = fields.string("device")?;
         let identity = fields.req("identity")?;
         let identity = match identity.kind {
@@ -255,6 +269,7 @@ impl Shape for DeviceOpened {
             identity,
             endpoints: fields.objects("endpoints", Endpoint::read)?,
             sent: fields.strings("sent")?,
+            control_lines: None,
         })
     }
 }
@@ -487,6 +502,9 @@ impl Shape for Safe {
 
 impl Shape for SafeChannel {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        if self.reason.is_some() {
+            return Err(WireError::NotInThisStage);
+        }
         out.string("endpoint", &self.endpoint);
         out.string("channel", &self.channel);
         out.bool("commanded", self.commanded);
@@ -494,10 +512,14 @@ impl Shape for SafeChannel {
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        if fields.opt("reason").is_some() {
+            return Err(WireError::NotInThisStage);
+        }
         Ok(SafeChannel {
             endpoint: fields.string("endpoint")?,
             channel: fields.string("channel")?,
             commanded: fields.bool("commanded")?,
+            reason: None,
         })
     }
 }

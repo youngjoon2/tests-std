@@ -240,6 +240,7 @@ pub(crate) fn store(error: &StoreError, record: &Path) -> String {
 pub(crate) fn line_fault(error: &WireError) -> String {
     match error {
         WireError::NotObject => "JSON 객체가 아니다".to_owned(),
+        WireError::NotInThisStage => "이 단계에 메시지 코덱이 없다".to_owned(),
         WireError::DuplicateKey { key } => format!("같은 키가 둘이다: {key}"),
         WireError::Missing { field } => format!("멤버가 없다: {field}"),
         WireError::WrongType { field } => format!("멤버의 꼴이 다르다: {field}"),
@@ -762,6 +763,7 @@ mod tests {
         let record = Path::new(RECORD);
         let cases = [
             (WireError::NotObject, "JSON 객체가 아니다"),
+            (WireError::NotInThisStage, "이 단계에 메시지 코덱이 없다"),
             (
                 WireError::DuplicateKey {
                     key: "n".to_owned(),

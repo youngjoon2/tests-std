@@ -1218,6 +1218,11 @@ value = \"output\"
                 | Method::DeviceCredit
                 | Method::DeviceEvent
                 | Method::Log => panic!("a session without a stream has no bundle-B method"),
+                Method::DeviceCancel
+                | Method::DeviceKick
+                | Method::DeviceHealth
+                | Method::TunnelWrite
+                | Method::TunnelRead => panic!("a stage-1 session has no bundle-C method"),
             }
         }
         assert!(calls.next().is_none(), "every invoke reply was seen");

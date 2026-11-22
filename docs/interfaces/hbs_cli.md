@@ -1464,6 +1464,8 @@ S2-N16b가 이 행의 골격을 모두 없앴다(20.19절). 아래 표는 계약
 
 - **받는 분류**(`DevicePolicy::classify`. 6.4절의 1단계 분류를 대신한다). 표는 `hbs_wire::device::Method`의 `parse`와 `class()`에서 온다(부록 C 3.2.2절: "hosts build their `DevicePolicy::classify` from `Method::parse` and `class()`"). `hbs_rpc`는 응답을 분류하지 않으므로(응답은 그 요청의 future로 간다) 아래는 받은 알림과 요청이다.
 
+  S3-C2a a2의 접점 맞춤: 이 표는 시뮬레이션 실행 연결의 표다. 묶음 C의 `tunnel.write`가 어댑터 → 호스트 Normal 알림이어도 이 연결에서는 기존 "그 밖"처럼 Lossy다. 적합성 세션은 별도 분류를 갖는다(32b). `classify`는 `DeviceEvent`인지도 명시적으로 확인하여 메서드 표의 확장이 이 세션의 큐 계약을 바꾸지 않게 한다. 기존 분류 시험의 기대와 기준 바이트는 그대로다. S3-X 범위와 판정 24절의 5에 따라 경계를 명시했다.
+
   | 받은 메시지 | `Intake` | 이유 |
   |---|---|---|
   | `device.event`(알림) | `Normal` | `hbs_wire.md` 17.1절의 칸("credit 안에서, B8"). 버리면 증거를 말없이 잃는다. 넘치면 `hbs_rpc`가 연결을 끝낸다(21.4절) |
