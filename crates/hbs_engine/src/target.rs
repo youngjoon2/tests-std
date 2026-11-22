@@ -44,7 +44,42 @@ impl RunTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunConfig {
     pub target: RunTarget,
+    pub session: SessionShape,
     /// The `deadline_ms` the engine puts on every call. The host owns the value
     /// (`hbs_cli::CALL_DEADLINE_MS`); the engine only carries it.
     pub call_deadline_ms: u64,
+}
+
+/// The session's safety machinery, distinct from the origin of its values.
+/// Only the simulator shape is constructible by product callers before S3-ON.
+///
+/// ```compile_fail,E0451
+/// let shape = hbs_engine::SessionShape { arming: true };
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionShape {
+    arming: bool,
+}
+
+impl SessionShape {
+    pub const SIMULATOR: Self = Self { arming: false };
+
+    #[cfg(feature = "fixtures")]
+    pub(crate) const REHEARSAL: Self = Self { arming: true };
+
+    /// Whether this session needs the arming state machine. This grants no permission.
+    pub fn requires_arming(self) -> bool {
+        self.arming
+    }
+}
+
+impl RunConfig {
+    /// The single mapping from a session and target to its engine clock.
+    pub fn clock(self) -> ClockName {
+        if self.session.requires_arming() {
+            ClockName::Engine
+        } else {
+            self.target.clock()
+        }
+    }
 }

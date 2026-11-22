@@ -12,8 +12,8 @@
 //! the declarations of the registry and the DUT profile and what the opened endpoints reported,
 //! not the plan; only the guard makes a [`CheckedCall`], and a refused call makes none.
 //!
-//! The crate has no fixture module: the cargo feature `fixtures` only switches on the fixtures
-//! of the crates below, for the tests (description document, section 12).
+//! Contract 32a's address-free rehearsal constructor is confined to `fixtures` when the
+//! development feature is enabled. Product code cannot construct a rehearsal session.
 
 mod call;
 mod engine;
@@ -22,10 +22,14 @@ mod guard;
 mod judge;
 mod port;
 mod run;
+mod safety;
 mod stream;
 mod target;
 mod value;
 mod walk;
+
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
 
 pub use call::{CallCause, CallKind, CallParts, CallSerial};
 pub use engine::{Engine, EngineError, UnsupportedCause, roles_to_open};
@@ -34,7 +38,8 @@ pub use port::{
     CallReply, Effect, ExchangeOutcome, Input, ItemIn, Observed, OpenedRole, Outstanding, RunEnd,
     SafeChannelResult, StreamBatch, StreamItem, UnknownCause,
 };
-pub use target::{RunConfig, RunTarget};
+pub use safety::*;
+pub use target::{RunConfig, RunTarget, SessionShape};
 
 // The record holds every scope a run opens (S2-C decisions 31 item 9 and 35 item 7): the file
 // scope part or the test, then a `call` per call level and a round per loop level (each counted

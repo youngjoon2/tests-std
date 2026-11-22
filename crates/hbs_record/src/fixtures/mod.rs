@@ -33,6 +33,7 @@
 //! the codec's tests compare them. A helper that is given something it cannot build stops
 //! with a `panic!` that names the fixture.
 
+mod arming;
 mod build;
 mod build_b;
 mod builders;
@@ -44,6 +45,7 @@ mod scenarios;
 mod stage2;
 mod variants;
 
+pub use arming::{TEXT_ARMING_CHECKS, arming_checks};
 pub use builders::{
     action_event, dut_ref, end_state_event, end_state_result, enter, event, fault_event, header,
     input_ref, leave, line_result, read_event, read_value, refused, refused_diagnostic, role_ref,

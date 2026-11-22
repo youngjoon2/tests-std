@@ -273,6 +273,7 @@ pub(crate) fn incomplete(folder: &Path) -> String {
 
 pub(crate) fn engine(error: &EngineError) -> String {
     match error {
+        EngineError::NotInThisStage => "hbs: 쓸 수 없음(이 단계에 없음)".to_owned(),
         EngineError::ContextMismatch { role } => format!(
             "hbs: 내부 결함: 계획의 역할 {}이 선언과 맞지 않는다",
             role.as_str()
@@ -822,6 +823,10 @@ mod tests {
     #[test]
     fn the_engine_and_fold_errors_have_the_words_of_8_4() {
         let record = Path::new(RECORD);
+        assert_eq!(
+            engine(&EngineError::NotInThisStage),
+            "hbs: 쓸 수 없음(이 단계에 없음)"
+        );
         assert_eq!(
             engine(&EngineError::ContextMismatch {
                 role: Name::new("main").unwrap()

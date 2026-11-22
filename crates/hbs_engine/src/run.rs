@@ -56,7 +56,7 @@ pub(crate) struct Context {
 
 impl Context {
     pub(crate) fn clock(&self) -> ClockName {
-        self.config.target.clock()
+        self.config.clock()
     }
 
     /// Whether the run is simulated: then the engine clock is the simulator's virtual time, and
@@ -442,6 +442,7 @@ impl Run {
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
+                Input::Safety(_) => return Err(EngineError::NotInThisStage),
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
                 Input::Marked {
                     stream,

@@ -181,6 +181,8 @@ pub enum RunEnd {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
+    /// Session safety and control inputs (contract 32a, section 17).
+    Safety(Box<crate::SafetyInput>),
     /// The host opened the plan's roles. The first input of every run.
     Started { now: Nanos, opened: Vec<OpenedRole> },
     /// The answer to [`Effect::Call`]. `at` is [send instant, the instant the host learned the
@@ -261,6 +263,8 @@ pub enum Input {
 #[non_exhaustive]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect {
+    /// Host work for session safety. Device calls still use `Call` and `CheckedCall`.
+    Safety(crate::SafetyEffect),
     /// Send this call once, with this deadline.
     Call { call: CheckedCall, deadline_ms: u64 },
     /// Store the safe plan of the role's device.

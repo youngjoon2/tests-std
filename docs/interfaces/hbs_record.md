@@ -1064,7 +1064,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 
 | EventBody | 본문 타입과 순서 | 접기에서의 뜻 |
 |---|---|---|
-| Arm | ArmEvent: state, reason?, at, clock | armed/refused/disarmed/kept. armed는 없는 이유를 만들지 않고 refused/disarmed는 이유를 가진다. 거부/풀림의 논리는 32a |
+| Arm | ArmEvent: state, reason?, at, clock | armed/refused/disarmed/kept. armed는 없는 이유를 만들지 않는다. 실제 무장 검사 상세가 있으면 reason의 kind=arming_checks와 text에 장비별 예산·검사 안 함·승인·without_watchdog 사실을 남긴다(32a 17.11, S3-C1b e의 작은 계약 변경). text는 상태를 해석하는 프로토콜이 아니다. refused/disarmed는 이유를 가진다. 거부/풀림의 논리는 32a |
 | Pause | PauseEvent: action, at, until?, clock | paused/resumed/kept. paused/kept는 기한을 지니고 resumed는 기한 없음. 창 안 정지의 판정 이유는 기존 PausedInWindow |
 | Ladder | LadderEvent: connection, step, at, deadline?, clock, detail? | 안전 사다리의 실제 걸음. wait_t1/wait_t2는 기한을 적고, 모르는 결과는 unknown 그대로 |
 | Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분 |

@@ -206,7 +206,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | 9 | 테스트가 없으면: 꼬리. 자식을 띄우지 않는다. 8.5절의 "테스트 없음" 줄을 `err`에. 14번으로 | `Store` |
 | 10 | `hbs-sim.exe`를 띄운다(6.4절). `connect_device`의 future를 `limits.sim_reply`까지 기다린다(5절) | `fault` `launch_failed`(띄우기 오류 `{kind: launch, text}`, 한도 `{kind: deadline}`), 꼬리, 14번으로 |
 | 11 | `initialize`, 계획의 역할마다 `device.open`(계획의 역할 순서) | `initialize`의 한도: `fault` `launch_failed` `{kind: deadline}`(5절). 그 밖: `fault` `handshake_failed`나 `open_failed`(11.2절). 어느 것이든 13번으로 |
-| 12 | `Engine::new(돌 수 있는 계획, 레지스트리, 프로필, RunConfig { target, call_deadline_ms: CALL_DEADLINE_MS })`, `Input::Started { now: 0, opened }`, 그다음 효과를 차례로 한다(6.5절). `Record`마다 `append` | `Engine`, `Store` |
+| 12 | `Engine::new(돌 수 있는 계획, 레지스트리, 프로필, RunConfig { target, session: SessionShape::SIMULATOR, call_deadline_ms: CALL_DEADLINE_MS })`, `Input::Started { now: 0, opened }`, 그다음 효과를 차례로 한다(6.5절). `Record`마다 `append` | `Engine`, `Store` |
 | 13 | 끝내기(6.6절). 그다음 꼬리 | `Store` |
 | 14 | `read_run(실행 폴더)`, `fold`, 결과 줄을 `out`에(7.1절). `exit_code(결과)`를 돌려준다 | `Store`, `Fold`, `Output` |
 

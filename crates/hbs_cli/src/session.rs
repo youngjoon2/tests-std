@@ -605,6 +605,7 @@ pub(crate) fn run(
     // 12: the engine, driven to its end.
     let config = RunConfig {
         target: launch.target,
+        session: hbs_engine::SessionShape::SIMULATOR,
         call_deadline_ms: CALL_DEADLINE_MS,
     };
     let mut engine = match Engine::new(plan, registry.clone(), profile, config) {
@@ -1740,6 +1741,7 @@ mod budget {
         let registry = Arc::clone(&loaded.inputs.snapshot.registry);
         let config = RunConfig {
             target: RunTarget::Simulated,
+            session: hbs_engine::SessionShape::SIMULATOR,
             call_deadline_ms: CALL_DEADLINE_MS,
         };
         let mut engine = Engine::new(

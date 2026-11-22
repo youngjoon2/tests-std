@@ -1063,7 +1063,7 @@ S3-C2f a4가 다음 손 기준을 쓴다. 이 행은 기준 파일을 만들지 
 | journal_failure | device, detail, at, clock |
 | node_error | step, phase, cause, value? |
 
-철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. arm의 refused/disarmed는 reason이 있으며 armed에는 없다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
+철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. arm의 refused/disarmed는 reason이 있다. armed는 실제 검사 상세가 있으면 reason의 kind=arming_checks와 text를 보존한다(S3-C1b e의 작은 계약 변경, engine 17.11절). 상세가 없으면 생략한다. 손 기준은 `fixtures/s3/runs/arming_checks.lines`와 record fixture `arming_checks()`다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
 
 신원/Job 원문은 이미 해석된 호스트 입력을 기록하는 값이다. wire는 신원을 비교하거나 Job을 질의하지 않는다. record 단계 표지는 새 종류·선택 멤버·철자마다 encode/decode에서 확인한다. 기존 줄에서 새 멤버가 null/빈 객체더라도 무시하여 성공 처리하지 않는다.
 

@@ -31,6 +31,7 @@ const MOST_INPUTS: usize = 10_000;
 pub fn config() -> RunConfig {
     RunConfig {
         target: RunTarget::Simulated,
+        session: hbs_engine::SessionShape::SIMULATOR,
         call_deadline_ms: DEADLINE_MS,
     }
 }

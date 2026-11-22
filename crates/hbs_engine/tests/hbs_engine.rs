@@ -39,6 +39,8 @@ mod safing;
 #[cfg(feature = "fixtures")]
 mod scenarios;
 #[cfg(feature = "fixtures")]
+mod stage_three;
+#[cfg(feature = "fixtures")]
 mod stage_two;
 #[cfg(feature = "fixtures")]
 mod steps;
