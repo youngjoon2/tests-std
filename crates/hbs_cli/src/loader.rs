@@ -19,8 +19,7 @@ use std::sync::Arc;
 
 use hbs_bench::{DutProfile, Image, Project, SimModel, decode_project, decode_sim_model};
 use hbs_catalog::{
-    CommandId, CommandKind, CommandLookup, CommandOrigin, Generation, PackPlace, Registry,
-    RegistrySnapshot,
+    CommandId, CommandKind, CommandOrigin, Generation, PackPlace, Registry, RegistrySnapshot,
 };
 use hbs_files::{
     ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
@@ -33,7 +32,7 @@ use hbs_plan::{
     close_imports, listed_profiles,
 };
 use hbs_schema::{Diagnostic, Digest, Name, Severity, Tree, TreeKind, TypeName, UnitTable};
-use hbs_script::{Node, NodeKind, Script};
+use hbs_script::Script;
 use hbs_text::{LineId, TextDocument, TextError};
 
 use crate::command::InputRef;
@@ -798,9 +797,26 @@ pub(crate) fn load(
             let mut scripts: Vec<&Script> = vec![&test.script];
             scripts.extend(closed.files.iter().map(|file| &file.script));
             scripts.extend(procedure.iter().map(|file| &file.script));
-            reach(&scripts, &registry, &groups)
+            let offered = groups
+                .iter()
+                .map(|group| hbs_plan::OfferedGroup {
+                    script: &group.file.script,
+                    ids: &group.ids,
+                })
+                .collect::<Vec<_>>();
+            hbs_plan::reached_pack_groups(&scripts, &registry, &offered).map(|reach| Reach {
+                files: reach.files,
+                ids: reach.groups,
+            })
         })
-        .collect();
+        .collect::<Result<_, _>>()
+        .map_err(|error| {
+            let detail = format!("{error:?}");
+            loader.stop(Stop::new(
+                format!("hbs: 팩 명령 도달: 쓸 수 없음({detail})"),
+                CliError::GroupReach { detail },
+            ))
+        })?;
     let files = Files {
         tests: &tests,
         closed: &closed,
@@ -893,62 +909,6 @@ impl<'a> Files<'a> {
             .into_iter()
             .chain((0..self.tests.len()).flat_map(move |index| self.reached(index)))
     }
-}
-
-/// The pack groups a test file's input reaches (A10): those a `call` line of its files names
-/// (the test file, its closure, the procedure file), then those a `call` line of a command file
-/// reached names, each once, in the order first named. A name of one segment is a group of the
-/// file's name space and `dut.<name>` one of the procedure file (`hbs_plan.md` 4.10 item 20);
-/// a name the registry holds no group command of reaches nothing (the plan says `unresolved`).
-fn reach(scripts: &[&Script], registry: &Registry, groups: &[GroupFile]) -> Reach {
-    let mut reach = Reach {
-        files: Vec::new(),
-        ids: Vec::new(),
-    };
-    let mut pending: Vec<&Script> = scripts.to_vec();
-    let mut next = 0;
-    while let Some(script) = pending.get(next).copied() {
-        next += 1;
-        for name in called(&script.nodes) {
-            let mut segments = name.as_str().split('.');
-            if segments.next() == Some("dut") || segments.next().is_none() {
-                continue;
-            }
-            let CommandLookup::Found(command) = registry.command(name) else {
-                continue;
-            };
-            if command.kind != CommandKind::Group
-                || reach.ids.iter().any(|(id, _)| *id == command.id)
-            {
-                continue;
-            }
-            let Some(file) = groups
-                .iter()
-                .position(|group| group.ids.contains(&command.id))
-            else {
-                continue;
-            };
-            reach.ids.push((command.id.clone(), file));
-            if !reach.files.contains(&file) {
-                reach.files.push(file);
-                pending.push(&groups[file].file.script);
-            }
-        }
-    }
-    reach
-}
-
-/// The names of the `call` lines at and under `nodes`, in line order.
-fn called(nodes: &[Node]) -> Vec<&TypeName> {
-    let mut names = Vec::new();
-    let mut stack: Vec<&Node> = nodes.iter().rev().collect();
-    while let Some(node) = stack.pop() {
-        if let NodeKind::Call(call) = &node.kind {
-            names.push(&call.name.value);
-        }
-        stack.extend(node.children.iter().rev());
-    }
-    names
 }
 
 /// A2: the project folder of the test files at `paths`: `find_project` of each path made
@@ -1236,7 +1196,11 @@ fn image_state(layer: &Path, image: &Image) -> ImageState {
             detail: load_text::image_path(&image.path.value),
         };
     };
-    match read_input_limited(&path, None, InputClass::Image.limits()) {
+    image_at(&path, image)
+}
+
+pub(crate) fn image_at(path: &Path, image: &Image) -> ImageState {
+    match read_input_limited(path, None, InputClass::Image.limits()) {
         Ok(file) => match image_segments(&file.bytes, image.format, image.base) {
             Ok(segments) => ImageState::Present {
                 digest: file.digest,

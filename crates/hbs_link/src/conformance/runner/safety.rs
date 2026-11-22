@@ -56,12 +56,12 @@ impl Run<'_> {
             } else {
                 0
             };
-            if let Some(safe) = kind.safe.get(position) {
+            if let Some(verb) = kind.safe.get(position).and_then(|safe| safe.verb.as_ref()) {
                 for channel in &endpoint.channels {
                     plan.push(device::SafePlanEntry {
                         endpoint: endpoint.id.clone(),
                         channel: channel.clone(),
-                        target: safe.verb.as_str().into(),
+                        target: verb.as_str().into(),
                         delay_ms: (plan.len() * 2) as u64,
                         grace_ms,
                     });
@@ -81,7 +81,7 @@ impl Run<'_> {
             .kind
             .safe
             .get(self.position)
-            .map(|safe| safe.verb.clone());
+            .and_then(|safe| safe.verb.clone());
         if target.is_none() {
             return Ok(());
         }
@@ -106,19 +106,24 @@ impl Run<'_> {
     }
 
     fn twin_safe(&mut self) -> Result<(), String> {
-        let Some(safe) = self.kind.safe.get(self.position).cloned() else {
+        let Some(safe_verb) = self
+            .kind
+            .safe
+            .get(self.position)
+            .and_then(|safe| safe.verb.clone())
+        else {
             return Ok(());
         };
         let verb = self
             .kind
             .verbs
             .iter()
-            .find(|verb| verb.name == safe.verb)
+            .find(|verb| verb.name == safe_verb)
             .ok_or("safe verb declaration absent")?
             .clone();
         let args = self.parameters(&verb.params, &[])?;
         for channel in 0..self.twins.len() {
-            let reply = self.twin_invoke(&safe.verb, &args, channel)?;
+            let reply = self.twin_invoke(&safe_verb, &args, channel)?;
             observe::values(
                 &reply,
                 &verb.output,
@@ -400,9 +405,24 @@ impl Run<'_> {
             None
         };
         let start = self.driver.writes.len();
-        let eof_at = self.driver.eof(limit)?;
+        let (eof_at, exit) = self.driver.eof(limit)?;
         self.eof = true;
         self.check_safe_bytes(start)?;
+        let needs_reply =
+            !self.plan.is_empty()
+                && (self.request.descriptor.framing.opc
+                    || self.plan.iter().any(|item| {
+                        self.request.descriptor.verbs.iter().any(|verb| {
+                            verb.name.value.as_str() == item.target && verb.reply.is_some()
+                        })
+                    }));
+        if exit != 0 && !(exit == 71 && needs_reply) {
+            return Err(format!("EOF exit code: {exit}"));
+        }
+        if exit == 71 {
+            self.note(format!("L-CONF-EOF-REPLY: exit 71; saved-plan bytes checked, reply confirmation unavailable after stdin EOF; diagnostics={}",
+                String::from_utf8_lossy(&self.driver.diagnostics)));
+        }
         if grace
             && !self.plan.is_empty()
             && self.driver.writes.get(start).is_some_and(|first| {

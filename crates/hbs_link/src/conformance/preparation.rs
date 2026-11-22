@@ -77,8 +77,11 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
             }
         }
         for safe in &kind.safe {
+            let Some(safe_verb) = &safe.verb else {
+                continue;
+            };
             if !kind.verbs.iter().any(|verb| {
-                verb.name == safe.verb
+                &verb.name == safe_verb
                     && verb
                         .group
                         .as_ref()

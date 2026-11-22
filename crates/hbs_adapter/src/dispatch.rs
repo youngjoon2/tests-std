@@ -41,6 +41,20 @@ mod tests {
     }
 
     #[test]
+    fn completed_io_does_not_hide_its_final_tunnel_output_from_shutdown() {
+        let dispatch = Dispatch::<()>::new();
+        dispatch.output_sender().try_send(tunnel()).unwrap();
+        dispatch.complete(());
+        assert!(matches!(
+            block_on(dispatch.next(false)),
+            Signal::Complete(())
+        ));
+        assert!(!dispatch.output_drained());
+        assert!(matches!(block_on(dispatch.next(false)), Signal::Output(_)));
+        assert!(dispatch.output_drained());
+    }
+
+    #[test]
     fn output_handoff_has_an_atomic_mark_boundary_and_lossless_overflow_is_independent_of_ignored_errors()
      {
         let dispatch = Dispatch::<()>::new();
@@ -398,6 +412,12 @@ impl<C: Send + 'static> Dispatch<C> {
     /// later sends are left for the next dispatch and cannot extend this barrier forever.
     pub(crate) fn mark_outputs(&self) -> Vec<DriverOutput> {
         self.lock().output.drain(..).map(|(_, item)| item).collect()
+    }
+
+    /// IO completion can precede delivery of the output it queued. A drained stdout
+    /// alone therefore cannot authorize process exit.
+    pub(crate) fn output_drained(&self) -> bool {
+        self.lock().output.is_empty()
     }
 
     pub(crate) fn stop(&self) {

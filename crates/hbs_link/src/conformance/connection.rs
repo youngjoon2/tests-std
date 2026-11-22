@@ -294,7 +294,7 @@ impl Child {
         Ok(())
     }
 
-    pub(super) fn eof(&mut self, limit: Duration) -> Result<Instant, String> {
+    pub(super) fn eof(&mut self, limit: Duration) -> Result<(Instant, i64), String> {
         let started = Instant::now();
         self.closed = true;
         self.connection.close_stdin();
@@ -313,14 +313,19 @@ impl Child {
             .connection
             .reap_within(limit.saturating_sub(started.elapsed()))
         {
-            Reaped::Exited(exit) if exit.code == Some(0) => Ok(started),
+            Reaped::Exited(exit) => exit
+                .code
+                .map(|code| (started, code))
+                .ok_or_else(|| "EOF process has no exit code".into()),
             other => Err(format!("EOF process result: {other:?}")),
         }
     }
 
     pub(super) fn cleanup(&mut self) -> Result<(), String> {
+        let previously_closed = self.closed;
         match self.eof(LIMIT) {
-            Ok(_) => Ok(()),
+            Ok((_, code)) if previously_closed || code == 0 => Ok(()),
+            Ok((_, code)) => Err(format!("cleanup exit code: {code}")),
             Err(original) => {
                 let mut end = Box::pin(self.connection.terminate());
                 let result = wait_until(&mut end, LIMIT);

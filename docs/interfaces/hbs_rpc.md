@@ -730,3 +730,7 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 | 19 | 이 절의 표면·규격·검증 경계·권고와 한계 |
 | 20 | 위 OwnedTree 설명과 호출자가 가정하면 안 되는 것. 구성원별 종료·중간 오류 뒤 상태 설명 |
 | 21 (추가 1) | `a_list_shorter_than_its_count_in_room_enough_completes_the_drain`(꾸러미 S1-3에서 변동 상태가 완료로 바뀌어 이전의 `changing_membership_is_neither_an_error_nor_completion`을 대신한다), `partial_membership_and_real_query_errors_stay_distinct`. 정상 종료 관측, 기존 transport 파일 순차 반복 결과와 최종 gate는 T020 작업 기록에 있다 |
+
+### N6 호스트의 읽기 전용 프로세스 생존 관찰
+
+recorded_life(ProcessStamp)는 RecordedLife의 Alive, Gone, NotThatProcess를 돌려준다. PID와 생성 표식을 같은 읽기 전용 프로세스 핸들에서 확인하고 종료 상태를 기다림 없이 조회한다. PID 재사용은 NotThatProcess이며 접근 실패는 OperatingSystem 오류다. 어떤 프로세스도 종료하지 않고 이름이나 목록으로 찾지 않는다. 호스트는 Gone/NotThatProcess만 저장소의 Gone으로 옮기고 오류는 원인 있는 Unknown으로 준다. end_recorded의 뜻은 그대로다. N6/GATE의 호스트만 고아의 첫 관찰과 EOF 기한을 확인한 뒤 그 종료 함수를 호출한다.

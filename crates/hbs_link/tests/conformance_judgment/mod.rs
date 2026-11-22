@@ -144,9 +144,16 @@ fn selected_inputs_have_declared_sources_and_missing_required_values_are_errors(
         required: true,
         default: None,
         range: None,
+        test_value: None,
     };
     let units = UnitTable::product();
     assert!(select_parameters(&[parameter.clone()], &units).is_err());
+    parameter.test_value = Some(Value::Text("1".into()));
+    assert!(select_parameters(&[parameter.clone()], &units).is_err());
+    parameter.test_value = Some(Value::Int(1));
+    let explicit = select_parameters(&[parameter.clone()], &units).unwrap();
+    assert_eq!(explicit[0].value, Value::Int(1));
+    assert_eq!(explicit[0].source, "explicit host conformance stimulus");
     parameter.range = Some((Value::Int(2), Value::Int(7)));
     assert_eq!(
         select_parameters(&[parameter.clone()], &units).unwrap()[0].value,
@@ -164,6 +171,7 @@ fn selected_inputs_have_declared_sources_and_missing_required_values_are_errors(
         required: true,
         default: None,
         range: None,
+        test_value: None,
     };
     assert_eq!(
         select_parameters(&[words], &units).unwrap()[0].value,
@@ -175,6 +183,7 @@ fn selected_inputs_have_declared_sources_and_missing_required_values_are_errors(
         required: false,
         default: None,
         range: None,
+        test_value: None,
     };
     assert!(
         select_parameters(std::slice::from_ref(&omitted), &units)

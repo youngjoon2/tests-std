@@ -73,9 +73,6 @@ pub(crate) fn run_observed(
     err: &mut dyn Write,
     bridge: Option<Arc<crate::run_bridge::RunBridge>>,
 ) -> Result<ExitCode, CliError> {
-    if !request.images.is_empty() || request.require.is_some() {
-        return Err(crate::stage_three::pending("run options", err));
-    }
     // Engine mode compares the complete chain below, after one read of each file. A leaf-only
     // expected list would incorrectly reject every extending profile as a length mismatch.
     let mut dut = request.dut.clone();
@@ -86,7 +83,7 @@ pub(crate) fn run_observed(
     let Loaded {
         plan,
         out: parent,
-        inputs,
+        mut inputs,
         ..
     } = loader::load(
         &Request {
@@ -100,6 +97,11 @@ pub(crate) fn run_observed(
     let Some(parent) = parent else {
         unreachable!("the loader makes the `out` it is given absolute")
     };
+    apply_images(request, &mut inputs).inspect_err(|error| {
+        if let CliError::RunOption { option, detail } = error {
+            say(err, &format!("hbs: {option}: 쓸 수 없음({detail})"));
+        }
+    })?;
     // A11, A12 and the paths of the header: load errors, written after the diagnostics the
     // loader wrote; no folder exists yet.
     let said = |err: &mut dyn Write, stopped: Stopped| {
@@ -226,7 +228,7 @@ pub(crate) fn run_observed(
         }
         Ok(runnable) => {
             // 8: preflight (20.7). It opens nothing and reads no file.
-            let checked = preflight(
+            let mut checked = preflight(
                 &runnable,
                 &PreflightInput {
                     target: PreflightTarget::Simulated {
@@ -238,6 +240,13 @@ pub(crate) fn run_observed(
                     selection: &request.selection,
                 },
             );
+            if request.require == Some(crate::RunRequirement::Verified) {
+                checked.refusals.push(Refusal {
+                    kind: PreflightKind::VerificationUnavailable,
+                    source: None,
+                    subject: "--require verified: 3단계에는 실장비 검증 증거가 없음".into(),
+                });
+            }
             if !checked.refusals.is_empty() {
                 let refusals = checked
                     .refusals
@@ -287,6 +296,39 @@ pub(crate) fn run_observed(
     drop(store);
     // 14.
     show(&folder, out, err)
+}
+
+fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliError> {
+    for (index, image) in request.images.iter().enumerate() {
+        if request.images[..index]
+            .iter()
+            .any(|earlier| earlier.name == image.name)
+        {
+            return Err(CliError::RunOption {
+                option: "--image",
+                detail: format!("두 번 쓴 이미지: {}", image.name.as_str()),
+            });
+        }
+        let declaration = inputs
+            .profile
+            .images
+            .iter()
+            .find(|declared| declared.name == image.name)
+            .ok_or_else(|| CliError::RunOption {
+                option: "--image",
+                detail: format!("프로필에 없는 이미지: {}", image.name.as_str()),
+            })?;
+        let fact = inputs
+            .images
+            .iter_mut()
+            .find(|fact| fact.name == image.name)
+            .ok_or_else(|| CliError::RunOption {
+                option: "--image",
+                detail: format!("이미지 읽기 상태 없음: {}", image.name.as_str()),
+            })?;
+        fact.state = loader::image_at(&image.path, declaration);
+    }
+    Ok(())
 }
 
 fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Result<(), CliError> {

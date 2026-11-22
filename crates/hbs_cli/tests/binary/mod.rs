@@ -43,7 +43,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
         ),
         (
             words(&[]),
-            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다",
+            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine, pack, probe, safe이다",
             USAGE,
         ),
         (
@@ -98,13 +98,13 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
         ),
         (
             words(&["run", "t.hbt", "--bench", "bench.toml", "--out", out_text]),
-            "hbs: --bench: 쓸 수 없음(이 단계에 없음)",
+            "hbs: --bench: 쓸 수 없음(안전 관문 전)",
             USAGE,
         ),
         (
             words(&["pack", "t.hbt"]),
-            "hbs: pack: 쓸 수 없음(이 단계에 없음)",
-            USAGE,
+            "hbs: 알 수 없는 인자: t.hbt",
+            "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]",
         ),
         (
             words(&["check", "t.hbt"]),
@@ -123,7 +123,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
         ),
         (
             words(&["check", "t.hbt", "--image", "a.elf"]),
-            "hbs: --image: 쓸 수 없음(이 단계에 없음)",
+            "hbs: 알 수 없는 인자: --image",
             CHECK_USAGE,
         ),
         (

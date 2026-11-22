@@ -125,3 +125,33 @@ pub(crate) fn end_recorded(expected: ProcessStamp) -> Result<Recorded, Error> {
     }
     Ok(Recorded::Ended)
 }
+
+pub(crate) fn recorded_life(expected: ProcessStamp) -> Result<crate::RecordedLife, Error> {
+    use crate::RecordedLife;
+    // SAFETY: the read-only query handle is uniquely owned until the last observation.
+    let process = unsafe {
+        match OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            false,
+            expected.pid,
+        ) {
+            Ok(handle) => owned(handle),
+            Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => {
+                return Ok(RecordedLife::Gone);
+            }
+            Err(error) => return Err(os("observe recorded process", error)),
+        }
+    };
+    if stamp(raw(&process), expected.pid)? != expected {
+        return Ok(RecordedLife::NotThatProcess);
+    }
+    // SAFETY: SYNCHRONIZE rights, no waiting, same handle that supplied the creation marker.
+    match unsafe { WaitForSingleObject(raw(&process), 0) } {
+        WAIT_OBJECT_0 => Ok(RecordedLife::Gone),
+        WAIT_TIMEOUT => Ok(RecordedLife::Alive),
+        _ => Err(os(
+            "observe recorded process exit",
+            std::io::Error::last_os_error(),
+        )),
+    }
+}

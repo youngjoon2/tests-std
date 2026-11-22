@@ -208,7 +208,6 @@ pub fn decode_vectors(text: &str) -> Result<Vec<Vector>, LinkError> {
                         | "io"
                         | "unsupported"
                         | "out_of_range"
-                        | "protocol_mismatch"
                 ) =>
             {
                 VectorStep::ExpectError((*kind).into())

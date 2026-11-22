@@ -34,6 +34,9 @@ const CHECK_USAGE: &str = "사용법: hbs check <test.hbt>... --dut <file.dut.to
 const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml>";
 
 const ENGINE_USAGE: &str = "사용법: hbs engine";
+const PACK_USAGE: &str = "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]";
+const PROBE_USAGE: &str = "사용법: hbs probe --bench <파일>";
+const SAFE_USAGE: &str = "사용법: hbs safe --bench <파일>";
 
 /// The exit code of a usage error and of an executable whose own path is not known.
 const USAGE_ERROR: u8 = 2;
@@ -51,7 +54,7 @@ fn usage(error: &UsageError) -> String {
         // merge).
         UsageError::Missing {
             option: "<command>",
-        } => "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다".to_owned(),
+        } => "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine, pack, probe, safe이다".to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => "hbs: 빠진 인자: 테스트 파일".to_owned(),
@@ -62,9 +65,6 @@ fn usage(error: &UsageError) -> String {
             option: "<test.hbt>",
         } => "hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다".to_owned(),
         UsageError::Repeated { option } => format!("hbs: 두 번 쓴 인자: {option}"),
-        UsageError::NotSupportedYet { option } => {
-            format!("hbs: {option}: 쓸 수 없음(이 단계에 없음)")
-        }
         UsageError::SafetyGate { option } => hbs_cli::safety_gate_text(option),
         UsageError::Conflict { first, second } => {
             format!("hbs: 함께 쓸 수 없는 인자: {first}, {second}")
@@ -97,6 +97,9 @@ fn usage_line(args: &[OsString]) -> &'static str {
         Some("check") => CHECK_USAGE,
         Some("plan") => PLAN_USAGE,
         Some("engine") => ENGINE_USAGE,
+        Some("pack") => PACK_USAGE,
+        Some("probe") => PROBE_USAGE,
+        Some("safe") => SAFE_USAGE,
         _ => USAGE,
     }
 }
@@ -163,13 +166,14 @@ fn main() -> ExitCode {
     // The user pack place is the one `hbs_files::app_places` forms (contract change S3-CS,
     // `hbs_cli.md` 4). When the known-folder call fails, no other folder stands in and the run
     // does not go on without the place: the packs the project pins there would be missing.
-    let install = match hbs_files::app_places(&executable).folders {
-        Ok(folders) => Install::beside(&executable).with_user_packs(folders.user_packs),
+    let folders = match hbs_files::app_places(&executable).folders {
+        Ok(folders) => folders,
         Err(error) => {
             tell(&[&no_user_place(&error)]);
             return ExitCode::from(USAGE_ERROR);
         }
     };
+    let install = Install::beside(&executable).with_user_packs(folders.user_packs.clone());
     if command == Command::Engine {
         let mut stderr = match hbs_cli::EngineDiagnostics::open() {
             Ok(stderr) => stderr,
@@ -194,6 +198,18 @@ fn main() -> ExitCode {
     }
     let mut stdout = std::io::stdout().lock();
     let mut stderr = std::io::stderr().lock();
+    let mut machine_root = || {
+        hbs_machine_store::read::product_root(Ok(&folders)).map_err(|error| {
+            let _unreported = writeln!(stderr, "hbs: PC 저장소: 쓸 수 없음({error:?})");
+            hbs_cli::CliError::Machine(Box::new(error))
+        })
+    };
+    // Constructing this path does not create or read the store. Error-only command paths
+    // remain write-free, including a code adapter's pack-test refusal.
+    let root = match machine_root() {
+        Ok(root) => root,
+        Err(error) => return ExitCode::from(error.exit_code() as u8),
+    };
     let code = match command {
         Command::Run(request) => match run_console(
             &request,
@@ -214,6 +230,41 @@ fn main() -> ExitCode {
             Ok(code) => code as u8,
             Err(error) => error.exit_code() as u8,
         },
+        Command::PackTest(request) => {
+            match hbs_cli::pack_test(&request, &install, &root, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
+        Command::PackEnable(request) => match hbs_cli::pack_enable(
+            &request,
+            &install,
+            &root,
+            &mut std::io::stdin().lock(),
+            &mut stdout,
+            &mut stderr,
+        ) {
+            Ok(code) => code as u8,
+            Err(error) => error.exit_code() as u8,
+        },
+        Command::PackList(request) => {
+            match hbs_cli::pack_list(&request, &install, &root, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
+        Command::Probe(request) => {
+            match hbs_cli::probe(&request, &install, &root, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
+        Command::Safe(request) => {
+            match hbs_cli::safe(&request, &install, &root, &mut stdout, &mut stderr) {
+                Ok(code) => code as u8,
+                Err(error) => error.exit_code() as u8,
+            }
+        }
         other => unreachable!("parse_args gives run, fmt, check and plan only: {other:?}"),
     };
     ExitCode::from(code)
@@ -291,7 +342,7 @@ mod tests {
             usage(&UsageError::Missing {
                 option: "<command>"
             }),
-            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine이다"
+            "hbs: 명령이 없다. 이 단계의 명령은 run, fmt, check, plan, engine, pack, probe, safe이다"
         );
     }
 
@@ -317,13 +368,10 @@ mod tests {
         assert_eq!(line(&["check", "a.hbt"]), CHECK_USAGE);
         assert_eq!(line(&["plan"]), PLAN_USAGE);
         assert_eq!(line(&["fmt", "--x"]), FMT_USAGE);
-        for args in [
-            &[][..],
-            &["run"][..],
-            &["Check"][..],
-            &["go", "check"][..],
-            &["pack"][..],
-        ] {
+        assert_eq!(line(&["pack"]), super::PACK_USAGE);
+        assert_eq!(line(&["probe"]), super::PROBE_USAGE);
+        assert_eq!(line(&["safe"]), super::SAFE_USAGE);
+        for args in [&[][..], &["run"][..], &["Check"][..], &["go", "check"][..]] {
             assert_eq!(line(args), USAGE, "{args:?}");
         }
     }

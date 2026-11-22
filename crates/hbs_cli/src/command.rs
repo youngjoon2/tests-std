@@ -10,6 +10,8 @@ use hbs_engine::RunTarget;
 use hbs_plan::Selection;
 use hbs_schema::{Digest, Name};
 
+mod stage_args;
+
 /// One saved input file of a run: its path and, when the caller knows it, the digest its
 /// bytes must have (design 7: a run is given saved files by path and digest; the engine
 /// process reads the bytes itself).
@@ -62,8 +64,7 @@ pub struct FmtRequest {
     pub check: bool,
 }
 
-/// A command of `hbs.exe`: `run`, `fmt`, and the `check` and `plan` of contract 50
-/// (`hbs_cli.md` 20.2, 20.3). The other commands of design 7 are later contracts (OD-42).
+/// The implemented command surface of `hbs.exe` (contracts 50 and 52).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -98,10 +99,6 @@ pub enum UsageError {
     },
     /// An option given twice, or a second test file of `plan` (`<test.hbt>`, `hbs_cli.md` 20.3).
     Repeated {
-        option: &'static str,
-    },
-    /// A command or option of design 7 that a later contract adds.
-    NotSupportedYet {
         option: &'static str,
     },
     /// A known operation which may open equipment; only S3-ON removes this refusal.
@@ -152,13 +149,6 @@ const FMT_FILE: &str = "<file.hbt>";
 /// The suffix of a file name `fmt` takes, letter case included.
 const HBT_SUFFIX: &str = ".hbt";
 
-/// The commands of design 7 that a later contract adds (OD-42), known by name.
-const LATER_COMMANDS: [&str; 3] = ["pack", "probe", "safe"];
-
-/// The options of design 7 that stage 3 adds (OD-42, `hbs_cli.md` 20.3): known by name, their
-/// values not read. `run`, `check` and `plan` read them alike.
-const STAGE_THREE_OPTIONS: [&str; 4] = ["--bench", "--arm", "--image", "--require"];
-
 /// The options of `run` that select tests (`hbs_cli.md` 20.3): each may be given again, and
 /// every value goes to the selection in command-line order. They are no options of `check` and
 /// `plan`.
@@ -193,6 +183,12 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     if word == FMT {
         return fmt_args(rest);
     }
+    if word == "pack" {
+        return stage_args::pack(rest);
+    }
+    if word == "probe" || word == "safe" {
+        return stage_args::bench_command(word, rest);
+    }
     if word == CHECK {
         let (tests, dut) = checked_args(rest, Files::Many)?;
         return Ok(Command::Check(CheckRequest {
@@ -212,11 +208,8 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         }));
     }
     if word != RUN {
-        return Err(match known(&LATER_COMMANDS, word) {
-            Some(option) => UsageError::NotSupportedYet { option },
-            None => UsageError::Unknown {
-                argument: command.clone(),
-            },
+        return Err(UsageError::Unknown {
+            argument: command.clone(),
         });
     }
     run_args(rest)
@@ -224,8 +217,8 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
 
 /// The arguments after `run` (`hbs_cli.md` 3.3, 20.3): any order; `--dut` and `--out` with the
 /// value rule of 3.3 and once each; `--simulated` once; `--test` and `--tag` with the value
-/// rule and as often as given, a `--tag` value a name; the options of stage 3 named and their
-/// values not read; any other argument that starts with `-` and the empty one unknown; every
+/// rule and as often as given, a `--tag` value a name; stage-three values follow contract 52;
+/// any other argument that starts with `-` and the empty one unknown; every
 /// other argument a test file, in the order given.
 fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageError> {
     let mut tests = Vec::new();
@@ -233,6 +226,10 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
     let mut simulated = false;
     let mut out = None;
     let mut selection = Selection::default();
+    let mut bench = None;
+    let mut arm = None;
+    let mut images = Vec::new();
+    let mut require = None;
     while let Some(argument) = rest.next() {
         let word = text(argument)?;
         match word {
@@ -241,7 +238,46 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
             SIMULATED if simulated => {
                 return Err(UsageError::Repeated { option: SIMULATED });
             }
-            SIMULATED => simulated = true,
+            SIMULATED => {
+                if bench.is_some() {
+                    return Err(UsageError::Conflict {
+                        first: "--bench",
+                        second: SIMULATED,
+                    });
+                }
+                simulated = true;
+            }
+            "--bench" => {
+                if simulated {
+                    return Err(UsageError::Conflict {
+                        first: SIMULATED,
+                        second: "--bench",
+                    });
+                }
+                bench = Some(value("--bench", bench.is_some(), rest.next())?);
+            }
+            "--arm" => arm = Some(value("--arm", arm.is_some(), rest.next())?),
+            "--image" => {
+                let argument = value("--image", false, rest.next())?;
+                let image = stage_args::image(argument)?;
+                if images
+                    .iter()
+                    .any(|prior: &crate::ImageOverride| prior.name == image.name)
+                {
+                    return Err(UsageError::RepeatedImage { name: image.name });
+                }
+                images.push(image);
+            }
+            "--require" => {
+                let argument = value("--require", require.is_some(), rest.next())?;
+                if text(&argument)? != "verified" {
+                    return Err(UsageError::InvalidValue {
+                        option: "--require",
+                        argument,
+                    });
+                }
+                require = Some(crate::RunRequirement::Verified);
+            }
             TEST => {
                 let given = value(TEST, false, rest.next())?;
                 selection.tests.push(text(&given)?.to_owned());
@@ -257,9 +293,6 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                 selection.tags.push(tag);
             }
             _ => {
-                if let Some(option) = known(&STAGE_THREE_OPTIONS, word) {
-                    return Err(UsageError::NotSupportedYet { option });
-                }
                 if word.is_empty() || word.starts_with('-') {
                     return Err(UsageError::Unknown {
                         argument: argument.clone(),
@@ -268,6 +301,12 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
                 tests.push(argument.clone());
             }
         }
+    }
+    if arm.is_some() && bench.is_none() {
+        return Err(UsageError::Missing { option: "--bench" });
+    }
+    if bench.is_some() {
+        return Err(UsageError::SafetyGate { option: "--bench" });
     }
     if tests.is_empty() {
         return Err(UsageError::Missing { option: TEST_FILE });
@@ -287,8 +326,8 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
         target: RunTarget::Simulated,
         out: PathBuf::from(out),
         selection,
-        images: Vec::new(),
-        require: None,
+        images,
+        require,
         expected: None,
     }))
 }
@@ -351,9 +390,6 @@ fn checked_args(
             dut = Some(value(DUT, dut.is_some(), rest.next())?);
             continue;
         }
-        if let Some(option) = known(&STAGE_THREE_OPTIONS, word) {
-            return Err(UsageError::NotSupportedYet { option });
-        }
         if word.is_empty() || word.starts_with('-') {
             return Err(UsageError::Unknown {
                 argument: argument.clone(),
@@ -396,11 +432,6 @@ fn text(argument: &OsStr) -> Result<&str, UsageError> {
     argument.to_str().ok_or_else(|| UsageError::NotUnicode {
         argument: argument.to_os_string(),
     })
-}
-
-/// The spelling of `word` in `table`, with the lifetime of the table.
-fn known(table: &[&'static str], word: &str) -> Option<&'static str> {
-    table.iter().copied().find(|spelling| *spelling == word)
 }
 
 /// The value of `option`: the next argument, whatever it is (`-x` too). A second `option` is

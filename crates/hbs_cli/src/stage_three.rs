@@ -1,4 +1,4 @@
-//! Contract 52 surface. Parsers stay pinned until S3-N4e / S3-N6; no bench target here.
+//! Contract 52 host entry points. Equipment opening remains gated until S3-ON.
 
 use std::{
     io::{BufRead, Write},
@@ -141,14 +141,6 @@ pub fn safety_gate_text(option: &str) -> String {
     format!("hbs: {option}: 쓸 수 없음(안전 관문 전)")
 }
 
-pub(crate) fn pending(operation: &'static str, err: &mut dyn Write) -> CliError {
-    crate::text::say(
-        err,
-        &format!("hbs: {operation}: 쓸 수 없음(이 단계에 없음)"),
-    );
-    CliError::NotInThisStage { operation }
-}
-
 /// Already owned stdio from rpc; no second reader or protocol writer is created.
 pub fn engine_stdio() -> Result<(Server, Events), CliError> {
     hbs_rpc::serve_stdio(hbs_rpc::DevicePolicy {
@@ -193,44 +185,44 @@ pub fn run_console(
 }
 
 pub fn pack_test(
-    _request: &PackTestRequest,
-    _install: &Install,
-    _root: &StoreRoot,
-    _out: &mut dyn Write,
+    request: &PackTestRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<PackTestCode, CliError> {
-    Err(pending("pack test", err))
+    crate::packs::test(request, install, root, out, err)
 }
 
 pub fn pack_enable(
-    _request: &PackEnableRequest,
-    _install: &Install,
-    _root: &StoreRoot,
-    _input: &mut dyn BufRead,
-    _out: &mut dyn Write,
+    request: &PackEnableRequest,
+    install: &Install,
+    root: &StoreRoot,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<PackEnableCode, CliError> {
-    Err(pending("pack enable", err))
+    crate::packs::enable(request, install, root, input, out, err)
 }
 
 pub fn pack_list(
-    _request: &PackListRequest,
-    _install: &Install,
-    _root: &StoreRoot,
-    _out: &mut dyn Write,
+    request: &PackListRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<PackListCode, CliError> {
-    Err(pending("pack list", err))
+    crate::packs::list(request, install, root, out, err)
 }
 
 pub fn probe(
-    _request: &ProbeRequest,
+    request: &ProbeRequest,
     _install: &Install,
-    _root: &StoreRoot,
+    root: &StoreRoot,
     _out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ProbeCode, CliError> {
-    Err(pending("probe", err))
+    crate::machine::probe(request, root, err)
 }
 
 pub fn safe(
@@ -240,5 +232,6 @@ pub fn safe(
     _out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<SafeCode, CliError> {
-    Err(pending("safe", err))
+    crate::text::say(err, &safety_gate_text("safe"));
+    Err(CliError::SafetyGate { operation: "safe" })
 }

@@ -19,9 +19,11 @@ use hbs_wire::WireError;
 /// There is no `Display`: the text a user sees is the table of the description document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CliError {
-    /// Contract 52 skeleton, removed by the implementation wave.
-    NotInThisStage {
-        operation: &'static str,
+    GroupReach {
+        detail: String,
+    },
+    MachineHost {
+        detail: String,
     },
     /// Known equipment operation; only S3-ON removes this rejection.
     SafetyGate {
@@ -45,6 +47,10 @@ pub enum CliError {
     InputDigest {
         expected: hbs_schema::Digest,
         actual: hbs_schema::Digest,
+    },
+    RunOption {
+        option: &'static str,
+        detail: String,
     },
     /// The request holds no test file (`hbs_cli.md` 20.4 A0): `count` is 0. A request of the
     /// command line always holds one or more.
@@ -150,7 +156,8 @@ impl CliError {
         match self {
             CliError::Store(_) | CliError::Engine(_) | CliError::Fold(_) => ExitCode::Unconfirmed,
             CliError::Output { code, .. } => *code,
-            CliError::NotInThisStage { .. }
+            CliError::MachineHost { .. }
+            | CliError::GroupReach { .. }
             | CliError::SafetyGate { .. }
             | CliError::Machine(_)
             | CliError::Link(_)
@@ -159,6 +166,7 @@ impl CliError {
             | CliError::CodePackUnsupported { .. }
             | CliError::ExpectedChain { .. }
             | CliError::InputDigest { .. }
+            | CliError::RunOption { .. }
             | CliError::TestCount { .. }
             | CliError::NotUnicode { .. }
             | CliError::OutPath { .. }

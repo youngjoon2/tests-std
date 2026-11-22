@@ -9,7 +9,7 @@ close
 end
 vector|protocol_refusal|@TYPE@|base|*
 handshake|999
-error|protocol_mismatch
+error|rejected
 end
 vector|safe_explicit|@TYPE@|safety_eof|*
 handshake|1

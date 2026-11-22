@@ -1,13 +1,9 @@
 #![cfg(test)]
 
-use std::{
-    io::{Cursor, Write},
-    path::PathBuf,
-};
+use std::{io::Write, path::PathBuf};
 
 use hbs_cli::*;
-use hbs_machine_store::read::StoreRoot;
-use hbs_schema::{Name, Nanos};
+use hbs_schema::Nanos;
 
 type EngineFn = fn(
     &Install,
@@ -69,70 +65,7 @@ fn stage_three_exit_codes_and_gate_refusals_keep_the_table() {
 }
 
 #[test]
-fn new_command_bodies_stop_before_reading_paths_or_confirmation() {
-    let folder = PathBuf::from("unopened-pack");
-    let bench = PathBuf::from("unopened.bench.toml");
-    let install = Install::beside(&PathBuf::from("unopened-install/hbs.exe"));
-    let root = StoreRoot::new(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/unopened-store"),
-    )
-    .unwrap();
-    let mut out = Vec::new();
-    let mut err = Vec::new();
-    let mut input = Cursor::new(b"EXAMPLE0001\n");
-    let results = [
-        pack_test(
-            &PackTestRequest {
-                folder: folder.clone(),
-            },
-            &install,
-            &root,
-            &mut out,
-            &mut err,
-        )
-        .map(|_| ()),
-        pack_enable(
-            &PackEnableRequest {
-                folder,
-                interpreter: None,
-            },
-            &install,
-            &root,
-            &mut input,
-            &mut out,
-            &mut err,
-        )
-        .map(|_| ()),
-        pack_list(
-            &PackListRequest { project: None },
-            &install,
-            &root,
-            &mut out,
-            &mut err,
-        )
-        .map(|_| ()),
-        probe(
-            &ProbeRequest {
-                bench: bench.clone(),
-            },
-            &install,
-            &root,
-            &mut out,
-            &mut err,
-        )
-        .map(|_| ()),
-        safe(&SafeRequest { bench }, &install, &root, &mut out, &mut err).map(|_| ()),
-    ];
-    let operations = ["pack test", "pack enable", "pack list", "probe", "safe"];
-    for (result, operation) in results.into_iter().zip(operations) {
-        assert_eq!(result, Err(CliError::NotInThisStage { operation }));
-    }
-    assert!(out.is_empty());
-    assert_eq!(input.position(), 0);
-    assert_eq!(
-        String::from_utf8(err).unwrap(),
-        "hbs: pack test: 쓸 수 없음(이 단계에 없음)\nhbs: pack enable: 쓸 수 없음(이 단계에 없음)\nhbs: pack list: 쓸 수 없음(이 단계에 없음)\nhbs: probe: 쓸 수 없음(이 단계에 없음)\nhbs: safe: 쓸 수 없음(이 단계에 없음)\n"
-    );
+fn console_signals_share_the_safety_input_path() {
     for signal in [
         ConsoleSignal::Interrupt,
         ConsoleSignal::Break,
@@ -145,53 +78,6 @@ fn new_command_bodies_stop_before_reading_paths_or_confirmation() {
             console_input(signal, Nanos(17)),
             Ok(hbs_engine::Input::Safety(_))
         ));
-    }
-}
-
-#[test]
-fn direct_run_options_cannot_be_silently_ignored_by_the_old_host() {
-    let install = Install::beside(&PathBuf::from("unopened-install/hbs.exe"));
-    let input = InputRef {
-        path: PathBuf::from("unopened.hbt"),
-        expected: None,
-    };
-    let mut request = RunRequest {
-        tests: vec![input.clone()],
-        dut: input,
-        target: hbs_engine::RunTarget::Simulated,
-        out: PathBuf::from("unopened-output"),
-        selection: hbs_plan::Selection::default(),
-        images: vec![ImageOverride {
-            name: Name::new("app").unwrap(),
-            path: PathBuf::from("unopened.bin"),
-        }],
-        require: None,
-        expected: None,
-    };
-    for phase in 0..2 {
-        if phase == 1 {
-            request.images.clear();
-            request.require = Some(RunRequirement::Verified);
-        }
-        let mut out = Vec::new();
-        let mut err = Vec::new();
-        let operation = "run options";
-        assert_eq!(
-            run(
-                &request,
-                &install,
-                &HostLimits::PRODUCT,
-                "fixture",
-                &mut out,
-                &mut err
-            ),
-            Err(CliError::NotInThisStage { operation })
-        );
-        assert!(out.is_empty());
-        assert_eq!(
-            String::from_utf8(err).unwrap(),
-            format!("hbs: {operation}: 쓸 수 없음(이 단계에 없음)\n")
-        );
     }
 }
 

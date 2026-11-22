@@ -29,6 +29,21 @@ pub enum Recorded {
     Gone,
 }
 
+/// Read-only observation of a PID and creation marker through one retained handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordedLife {
+    Alive,
+    NotThatProcess,
+    Gone,
+}
+
+pub async fn recorded_life(stamp: ProcessStamp) -> Result<RecordedLife, Error> {
+    crate::task::background("rpc-recorded-life", move || {
+        crate::platform::recorded_life(stamp)
+    })
+    .await
+}
+
 /// The stamp of this process.
 pub fn own_stamp() -> Result<ProcessStamp, Error> {
     crate::platform::own_stamp()

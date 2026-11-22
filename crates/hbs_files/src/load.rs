@@ -54,6 +54,35 @@ pub fn load_registry(
     load_registry_with_drivers(places, project, states).parts
 }
 
+/// Inspect one explicitly selected pack with the installed product declarations. This
+/// is the preparation path for pack test, not a discovery fallback or an admission.
+/// `id` is the id already decoded from these exact manifest bytes; the folder may be
+/// a template folder rather than an installed id folder. No user/project place is searched.
+pub fn load_pack_test(product: &Path, found: &FoundPack, id: &TypeName) -> crate::LoadedRegistry {
+    let mut base = load_registry_with_drivers(
+        &PackPlaces {
+            product: Some(product.to_path_buf()),
+            user: None,
+            project: None,
+        },
+        None,
+        &[],
+    );
+    let mut pending = Vec::new();
+    base.parts.packs.push(pack_part(
+        PackPlace::Project,
+        found,
+        id.as_str(),
+        id.as_str(),
+        None,
+        &[],
+        &mut pending,
+    ));
+    let mut loaded = crate::driver_descriptors::finish(base.parts, pending);
+    loaded.drivers.extend(base.drivers);
+    loaded
+}
+
 /// The same single read, retaining successfully validated descriptor models for hosts.
 pub fn load_registry_with_drivers(
     places: &PackPlaces,

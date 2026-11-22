@@ -1473,3 +1473,7 @@ sim 요청의 캡처 타입은 같은 고정 글/자리 모양의 선언된 send
 | desk3의 미선언 settings | UnknownKey, bench 32.7의 설계 후보 |
 
 S3-N9d의 시험은 위 표와 말뭉치 세 binding 사례를 실제 함수에 대고 적재→검사→색인→폼/계획의 연결을 확인한다. 진단은 bench 32.6의 같은 종류를 쓰며 사람용 문장을 기대값으로 고정하지 않는다. 실리는 제품 템플릿과 데모 2부의 파일은 C3b f/N6의 몫이다.
+
+### N6의 실장비 검증 요구
+
+PreflightKind::VerificationUnavailable의 철자는 verification-unavailable이다. 3단계에는 실장비 검증 수준을 만드는 증거가 없으므로 CLI의 --require verified가 이 거부를 기록한다. 시뮬레이션 일치나 팩 허용을 실장비 검증으로 읽지 않는다. 이미지 교체는 프로필의 해시 고정을 지우지 않고 교체 파일의 ImageFact를 기존 사전 점검에 준다. CLI의 그룹 파일 도달은 reached_pack_groups 한 함수를 쓰며 별도 탐색 구현을 남기지 않는다.

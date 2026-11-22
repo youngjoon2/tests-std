@@ -94,7 +94,7 @@ fn request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
         streams: Vec::new(),
         safe: vec![SafePosition {
             position: Some(name("open")),
-            verb: name("open"),
+            verb: Some(name("open")),
         }],
         twin_roles: vec![name("relay_role")],
     };
@@ -189,7 +189,7 @@ fn replayed_driver_and_independent_twin_match_typed_values_safety_and_exact_jour
     run.compare_twin().unwrap();
     run.close().unwrap();
     run.driver.cleanup().unwrap();
-    run.twin.as_mut().unwrap().cleanup().unwrap();
+    assert!(run.twin.is_none(), "close must reap the independent twin");
     journal(&request.executable, DRIVER);
     journal(&request.declarations.twin.executable, TWIN);
 }

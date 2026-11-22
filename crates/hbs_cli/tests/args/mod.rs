@@ -111,7 +111,9 @@ fn the_first_argument_is_the_command() {
     for command in ["pack", "probe", "safe"] {
         assert_eq!(
             parse_args(&words(&[command, "x"])),
-            Err(UsageError::NotSupportedYet { option: command }),
+            Err(UsageError::Unknown {
+                argument: "x".into()
+            }),
             "{command}"
         );
     }
@@ -191,13 +193,11 @@ fn every_row_after_run_has_its_answer() {
             option: "--simulated"
         })
     );
-    // The options of stage 3, named; their values are not read. `--test` and `--tag` are
-    // options of `run` from S2-N16b on (`hbs_cli.md` 20.3; until then they were named here
-    // with `NotSupportedYet`): their rows are the test below.
+    // Stage-three options require values.
     for option in ["--bench", "--arm", "--image", "--require"] {
         assert_eq!(
             row(&["run", option]),
-            Err(UsageError::NotSupportedYet { option }),
+            Err(UsageError::Missing { option }),
             "{option}"
         );
     }
@@ -212,7 +212,7 @@ fn every_row_after_run_has_its_answer() {
         );
     }
     // Several test files, in the order given, a file given twice standing twice (20.3, OD-66
-    // (a); until S2-N16b the second one was `NotSupportedYet { option: "<test.hbt>" }`).
+    // (a); both files participate in selection).
     let Ok(Command::Run(request)) = row(&[
         "run",
         "b.hbt",
@@ -438,7 +438,9 @@ fn every_row_after_check_and_plan_has_its_answer() {
         for option in ["--bench", "--arm", "--image", "--require"] {
             assert_eq!(
                 row(&[command, "t.hbt", option, "x"]),
-                Err(UsageError::NotSupportedYet { option }),
+                Err(UsageError::Unknown {
+                    argument: option.into()
+                }),
                 "{command} {option}"
             );
         }

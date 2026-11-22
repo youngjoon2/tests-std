@@ -1,0 +1,206 @@
+#![cfg(test)]
+use super::support;
+use hbs_cli::{
+    Command, HostLimits, ImageOverride, Install, RunRequirement, UsageError, parse_args, run,
+};
+use hbs_record::{EventBody, ExitCode, RefusalStage};
+use hbs_schema::{Name, UnitTable};
+use std::{ffi::OsString, fs};
+
+fn args(words: &[&str]) -> Vec<OsString> {
+    words.iter().map(OsString::from).collect()
+}
+
+#[test]
+fn stage_options_validate_declarations_conflicts_and_preserve_equal_signs() {
+    let base = [
+        "run",
+        "test.hbt",
+        "--dut",
+        "dut.toml",
+        "--simulated",
+        "--out",
+        "out",
+    ];
+    let mut given = args(&base);
+    given.extend(args(&[
+        "--image",
+        "app=folder/a=b.bin",
+        "--require",
+        "verified",
+    ]));
+    let Command::Run(request) = parse_args(&given).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        request.images,
+        [ImageOverride {
+            name: Name::new("app").unwrap(),
+            path: "folder/a=b.bin".into()
+        }]
+    );
+    assert_eq!(request.require, Some(RunRequirement::Verified));
+    for (extra, expected) in [
+        (vec!["--bench", "x"], "conflict"),
+        (vec!["--require", "declared"], "invalid"),
+        (vec!["--image", "app="], "invalid"),
+        (
+            vec!["--image", "app=a", "--image", "app=b"],
+            "duplicate-image",
+        ),
+    ] {
+        let mut given = args(&base);
+        given.extend(args(&extra));
+        let actual = match parse_args(&given).unwrap_err() {
+            UsageError::Conflict { .. } => "conflict",
+            UsageError::InvalidValue { .. } => "invalid",
+            UsageError::RepeatedImage { .. } => "duplicate-image",
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(actual, expected);
+    }
+    assert_eq!(
+        parse_args(&args(&["run", "--arm", "permit"])),
+        Err(UsageError::Missing { option: "--bench" })
+    );
+    assert_eq!(
+        parse_args(&args(&["run", "--bench", "file"])),
+        Err(UsageError::SafetyGate { option: "--bench" })
+    );
+    for command in ["check", "plan"] {
+        for option in ["--image", "--require", "--arm", "--bench"] {
+            assert_eq!(
+                parse_args(&args(&[command, option])),
+                Err(UsageError::Unknown {
+                    argument: option.into()
+                })
+            );
+        }
+    }
+    assert!(matches!(
+        parse_args(&args(&["pack", "test", "folder"])).unwrap(),
+        Command::PackTest(_)
+    ));
+    assert!(matches!(
+        parse_args(&args(&["pack", "list"])).unwrap(),
+        Command::PackList(_)
+    ));
+    assert!(matches!(
+        parse_args(&args(&["safe", "--bench", "bench"])).unwrap(),
+        Command::Safe(_)
+    ));
+    assert!(matches!(
+        parse_args(&args(&["probe", "--bench", "bench"])).unwrap(),
+        Command::Probe(_)
+    ));
+}
+
+#[test]
+fn verified_requirement_is_a_recorded_preflight_refusal_without_a_simulator() {
+    let root = hbs_testkit::scratch_dir("n6-verified");
+    let project = root.join("project");
+    support::copy_tree(&hbs_files::fixtures::example_project(), &project);
+    let installed = root.join("installed");
+    support::product_packs(&installed);
+    let install = Install::beside(&installed.join("hbs.exe"));
+    let out = root.join("runs");
+    let mut request = support::request(
+        &project.join("tests/s1_boot.hbt"),
+        &project.join("duts/ecu_a.dut.toml"),
+        &out,
+    );
+    request.require = Some(RunRequirement::Verified);
+    let (mut said, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(
+        run(
+            &request,
+            &install,
+            &HostLimits::PRODUCT,
+            "1",
+            &mut said,
+            &mut err
+        )
+        .unwrap(),
+        ExitCode::Errored
+    );
+    let events = support::record_lines(&support::run_folder(&out))
+        .iter()
+        .map(|line| {
+            hbs_wire::record::decode_line(line, &UnitTable::product())
+                .unwrap()
+                .value
+                .body
+        })
+        .collect::<Vec<_>>();
+    assert!(events.iter().any(|event| matches!(event, EventBody::Refused(refused) if refused.stage == RefusalStage::Preflight && refused.preflight.iter().any(|reason| reason.kind == "verification-unavailable" && reason.place.is_none()))));
+    assert!(matches!(
+        events.as_slice(),
+        [EventBody::Header(_), EventBody::Refused(_), EventBody::Tail]
+    ));
+    assert!(
+        String::from_utf8(err)
+            .unwrap()
+            .contains("실장비 검증 증거가 없음")
+    );
+}
+
+#[test]
+fn image_override_hash_is_recorded_and_a_profile_pin_still_refuses_it() {
+    let root = hbs_testkit::scratch_dir("n6-image");
+    let project = root.join("project");
+    support::copy_tree(&hbs_files::fixtures::example_project(), &project);
+    let installed = root.join("installed");
+    support::product_packs(&installed);
+    let install = Install::beside(&installed.join("hbs.exe"));
+    let path = project.join("build/ecu_a/app.elf");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.push(0);
+    let replacement = root.join("replacement.elf");
+    fs::write(&replacement, &bytes).unwrap();
+    let expected = hbs_files::digest(&bytes);
+    let dut = project.join("duts/ecu_a.dut.toml");
+    let profile = fs::read_to_string(&dut).unwrap();
+    let profile = profile.replace("app = \"../build/ecu_a/app.elf\"", "app = { path = \"../build/ecu_a/app.elf\", sha256 = \"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" }");
+    assert!(profile.contains("aaaaaaaa"));
+    fs::write(&dut, profile).unwrap();
+    let out = root.join("runs");
+    let mut request = support::request(&project.join("tests/s2_flash.hbt"), &dut, &out);
+    request.images.push(ImageOverride {
+        name: Name::new("app").unwrap(),
+        path: replacement,
+    });
+    let (mut said, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(
+        run(
+            &request,
+            &install,
+            &HostLimits::PRODUCT,
+            "1",
+            &mut said,
+            &mut err
+        )
+        .unwrap(),
+        ExitCode::Errored,
+        "{}",
+        String::from_utf8_lossy(&err)
+    );
+    let events = support::record_lines(&support::run_folder(&out))
+        .iter()
+        .map(|line| {
+            hbs_wire::record::decode_line(line, &UnitTable::product())
+                .unwrap()
+                .value
+                .body
+        })
+        .collect::<Vec<_>>();
+    let EventBody::Header(header) = &events[0] else {
+        panic!()
+    };
+    assert!(
+        header
+            .images
+            .iter()
+            .any(|image| image.name.as_str() == "app" && image.input == expected)
+    );
+    assert!(events.iter().any(|event| matches!(event, EventBody::Refused(refused) if refused.preflight.iter().any(|reason| reason.kind == "image-digest-mismatch"))));
+}

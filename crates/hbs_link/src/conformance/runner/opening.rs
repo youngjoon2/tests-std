@@ -182,7 +182,14 @@ impl Run<'_> {
         self.check_open()?;
         let open_observation = self.last.take();
         self.start_twin()?;
-        for role in &self.kind.twin_roles {
+        for role in self
+            .kind
+            .twin_roles
+            .iter()
+            .filter(|_| self.twins.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+        {
             let reply = self.twin_exchange(
                 Method::DeviceOpen,
                 &device::DeviceOpen {
@@ -276,6 +283,24 @@ impl Run<'_> {
     }
 
     pub(super) fn close(&mut self) -> Result<(), String> {
+        self.close_driver()?;
+        for channel in self.twins.clone() {
+            let reply = self.twin_exchange(
+                Method::DeviceClose,
+                &device::Close {
+                    device: channel.device,
+                },
+            )?;
+            let _: device::Empty = observe::result(&reply)?;
+        }
+        self.twins.clear();
+        if let Some(mut twin) = self.twin.take() {
+            twin.cleanup()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn close_driver(&mut self) -> Result<(), String> {
         if self.eof {
             return Err("close after EOF".into());
         }
@@ -300,18 +325,8 @@ impl Run<'_> {
                 self.observe_stream()?;
             }
         }
-        for channel in self.twins.clone() {
-            let reply = self.twin_exchange(
-                Method::DeviceClose,
-                &device::Close {
-                    device: channel.device,
-                },
-            )?;
-            let _: device::Empty = observe::result(&reply)?;
-        }
         self.opened = None;
         self.channels.clear();
-        self.twins.clear();
         self.subscription = None;
         Ok(())
     }

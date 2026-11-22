@@ -1107,3 +1107,7 @@ LoadedDescriptor는 `pack`, `driver: DriverDecl`, `file: Arc<TypeFilePart>`(파�
 ### 40.1 드라이버의 나열된 바이트 읽기 (N5c)
 
 `read_pack_files(&FoundPack, &PackManifest) -> Result<Vec<(String, InputFile)>, Vec<PartProblem>>`는 이미 복호한 매니페스트의 files만 기존 용도별 한도와 링크 경계로 읽는다. 받은 manifest 바이트를 재사용하며 하나라도 실패하면 전체 문제가 반환된다. 타입·기술 파일 의미를 검사하는 또 다른 적재기가 아니다. driver_std가 정확한 팩 digest를 계산하고 필요한 선언을 읽는 데 사용한다. 제품 팩 출처는 실행 파일 옆의 기존 PRODUCT_PACK_TABLE뿐이다.
+
+### N6의 명시한 팩 시험 입력
+
+load_pack_test(product, found, id)는 설치된 제품 자리와 이미 읽은 FoundPack 하나를 함께 검사하고 LoadedRegistry를 돌려준다. id는 그 매니페스트에서 복호한 값이다. 템플릿 폴더 이름을 팩 id로 추측하지 않으며 사용자·프로젝트 자리를 자동 검색하지 않는다. 타입·기술 파일 검사는 기존 레지스트리와 기술 파일 검사 한 경로를 쓰고, 이 함수는 실행 허가나 실장비 주소를 만들지 않는다.

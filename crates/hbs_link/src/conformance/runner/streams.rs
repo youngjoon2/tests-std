@@ -224,11 +224,10 @@ impl Run<'_> {
             .ok_or("credit without subscription")?;
         let sample = stream.sample.clone();
         let id = stream.id.clone();
-        // Repeat the explicitly declared sample, not an invented measurement. More samples
-        // than credits make a credit-ignoring implementation observably fail.
-        self.driver.input(sample.clone())?;
+        // Repeat the explicitly declared sample, not an invented measurement. Supply
+        // exactly one message credit before the next mark: a mark may wait for queued
+        // samples and cannot manufacture credit to deliver them.
         self.driver.input(sample)?;
-        self.mark()?;
         let before = self.driver.notifications.len();
         self.driver.notify(
             Method::DeviceCredit,

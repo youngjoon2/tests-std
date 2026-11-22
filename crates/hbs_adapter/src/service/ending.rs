@@ -352,7 +352,14 @@ impl Session {
                     }
                 }
             }
-            Completion::Io(done) => self.io_done(done),
+            Completion::Io(done) => {
+                // Successful output handoffs precede the IO completion. Publish them
+                // before its reply, including commands that do not wait for a reply.
+                for output in self.dispatch.mark_outputs() {
+                    self.output(output);
+                }
+                self.io_done(done);
+            }
         }
     }
     fn io_done(&mut self, mut done: workers::IoDone) {

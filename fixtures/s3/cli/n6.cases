@@ -1,0 +1,13 @@
+hbs-cli-n6-cases 1
+image|app|override ELF hash in header; pinned mismatch refused
+require|verified|verification-unavailable; exit 2; no simulator
+enable|exact id with LF or CRLF|current listed-file digest only
+enable|wrong id or EOF|no machine-store write
+list|user id pinned to 0.2.0 and project 0.2.0|all discovered versions shown; listing is not registry selection
+protocol|999|device rejected, not control protocol_mismatch
+health|absent|unknown with reason; no IO
+eof|reply template or OPC|exact saved bytes and independent twin; 0 or 71; no reply confirmation claim
+eof|no reply template and no OPC|exact saved bytes and independent twin; exit 0
+input|required numeric without range/default|explicit host stimulus 1; not a device default
+orphan|first seen 20 s; EOF bound 5 s|no termination before 25 s
+lock|engine gone; adapter alive|busy

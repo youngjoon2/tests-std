@@ -129,6 +129,8 @@ pub enum PreflightKind {
     GroupNotOffered,
     /// Bench: the wired driver belongs to a pack that is not enabled on this machine.
     DriverNotEnabled,
+    /// Host requirement: no stage-three evidence is real-device verification.
+    VerificationUnavailable,
     /// A code command (stage 5). The plan of this stage holds no code command: a line that
     /// calls one has the binding's `not-supported-yet`, so its plan does not reach preflight.
     NotSupportedYet,
@@ -155,6 +157,7 @@ impl PreflightKind {
             PreflightKind::DriverTypeMismatch => "driver-type-mismatch",
             PreflightKind::GroupNotOffered => "group-not-offered",
             PreflightKind::DriverNotEnabled => "driver-not-enabled",
+            PreflightKind::VerificationUnavailable => "verification-unavailable",
             PreflightKind::NotSupportedYet => "not-supported-yet",
         }
     }

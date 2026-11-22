@@ -1793,3 +1793,25 @@ probe는 벤치의 명시한 장비를 잠근 뒤 관문 전에는 장비 열기
 - 제어와 콘솔 입력은 장비 답을 받으며 진단을 쓰는 동안 들어올 수도 있다. 답으로 다음 계획 동작을 만들기 전에 그 입력을 적용한다. 주입한 Interrupt/Break는 stop과 같은 기록, Close는 teardown 없이 안전화만의 기록이다.
 
 검증: CLI control 시험은 다섯 기준 제어 대화록, 실제 s1_boot 기록, 시작 직후 EOF, 통전 중 EOF, 심장박동 만료, 실제 미독 stdout 파이프를 검사한다. console 시험은 정지와 콘솔 주입의 기록 비교 및 무장된 연습 엔진의 Suspend→무장 해제→절전 방지 해제를 검사한다. expected_inputs 시험은 부모 파일의 해시·사슬 순서·개수·묶음 해시 누락을 잡는다. engine_client의 real 시험은 실제 클라이언트와 실제 엔진·시뮬레이터를 잇는다. 기준 대본 cancel_safe_sim.script와 stop_safe_sim.script는 손으로 적은 요청·응답이며 실제 OS 사건이나 장비 검증을 뜻하지 않는다.
+
+### 22.9 N6 구현과 작은 계약 보완
+
+N6는 pack test/enable/list, probe의 잠금과 P-1 거부, safe의 P-1 거부, image/require 선택을 구현한다. run의 image 교체는 프로필이 선언한 이미지에만 적용하고 원래 format/base/sha256 고정을 유지한다. 머리와 사전 점검은 교체 파일의 실제 해시를 쓴다. 이름 중복이나 미선언 이미지는 RunOption 오류이며 실행 폴더를 만들지 않는다. verified는 verification-unavailable 사전 점검 거부와 tail을 기록하고 simulator를 시작하지 않는다. 3단계 벤치도 같은 요구를 만족할 수 없다.
+
+| 추가 오류 | 글 / 코드 |
+|---|---|
+| RunOption { option, detail } | hbs: <선택>: 쓸 수 없음(<이유>), 2 |
+| GroupReach { detail } | hbs: 팩 명령 도달: 쓸 수 없음(<이유>), 2 |
+| MachineHost { detail } | hbs: PC 저장소: 쓸 수 없음(<이유>), 2. Busy는 세션 <이름>가 사용 중을 포함 |
+
+팩 허용은 사용자 `<id>/<version>` 또는 프로젝트 `.hbstudio/packs/<id>`의 설치된 폴더에만 기록한다. 제품 팩은 설치 확인 표의 몫이다. 매니페스트가 인터프리터를 선언하면 명시한 절대 경로를 표시·기록하고 실행하지 않는다. id 확인은 최대 4096바이트의 LF 또는 CRLF 한 줄이며 공백을 자르지 않는다. EOF와 다른 id는 쓰기 없음이다. 확인 뒤 파일을 다시 읽어 digest가 바뀌면 거부한다. list는 세 자리의 항목과 레지스트리 문제를 표시하며 읽기 실패는 종료 2다. 선택하지 않은 자리의 PlaceNotRead도 이유를 표시하고, 그 사실 자체는 오류 종료로 만들지 않는다. Enabled의 표시 `허용 기록`은 검증 수준이 아닌 저장 사실이다.
+
+pack test는 설치된 제품 선언과 명시한 팩 한 개로만 레지스트리를 짓는다. 코드 어댑터는 나열된 실행 파일을 읽기 전 매니페스트에서 거부한다. 독립 쌍둥이에 주는 타입 원문은 레지스트리가 선택한 제공 팩의 id·판·digest와 일치해야 한다. 임시 입력은 명시한 PC 저장 뿌리의 conformance-work/<pid>-<serial>에 create_new로 만들고 자기 파일만 지운다. 결과는 기존 적합성 표에 저장한다. 필수 수치 매개변수에 default/range가 없을 때 CLI가 명시적 메모리 시험 입력 1(해당 차원의 factor=1 단위)을 투영하고 선택 출처를 출력한다. 실제 장비 값이나 기본값으로 쓰지 않는다. 그 밖의 필수 입력을 선택할 근거가 없으면 실패한다.
+
+저장 능력 이름은 base, safety_eof, group_<그룹 이름>으로 대응한다. Group(base)와 Base는 다르다. session_evidence는 세션의 각 장비와 현재 ConformanceKey를 받아 저장된 유효 수준을 엔진의 CapabilityVerification으로 옮긴다. 빠진 능력·기록·다른 digest는 Declared다. 전달받은 수준을 보존하지 않는다. 허가는 id로 읽고 모든 결합값·만료·watchdog 예외를 그대로 SessionPermit에 옮긴다. 승인 판단은 엔진이 한다. permit을 만드는 제품 API는 없다.
+
+MachineLocks는 정규 주소 키를 중복 없이 취득하고, 실패하면 이미 얻은 잠금의 해제를 시도하며 실패 원인도 남긴다. 호스트는 rpc의 PID·생성 표식 관찰을 저장소에 값으로 준다. 엔진이나 어댑터 중 하나라도 살아 있거나 생존이 불명이면 잠금을 빼앗지 않는다. probe는 이 경로로 잠금을 확인한 뒤 P-1에서 해제하고 종료 2다.
+
+OrphanRecovery는 다음 호스트의 첫 관찰 시각을 주입한 단조 시계로 기억한다. 같은 어댑터를 기록한 모든 엔진의 종료가 확인되어야 하며, 첫 관찰부터 기록된 EOF 기한 중 가장 긴 값이 지난 뒤에만 rpc::end_recorded를 부른다. 기한 없음·0·넘침·생존 불명은 종료 권한이 아니다. 살아 있는 엔진이 다시 관찰되면 첫 관찰을 버린다. 검사에는 기다림·폴링·자동 재시도가 없고 호스트의 다음 사건에서 다시 호출한다. GATE는 이 호스트 함수와 실제 감독 프로세스를 이어 시험하고 ON이 벤치 세션 조립에서 사용한다.
+
+손 기준 fixtures/s3/cli/n6.cases와 conformance/refusals.cases의 입력을 CLI 시험이 사용한다. 새 시험은 선택값 무시, 변경된 digest의 승격 유지, 잘못된 id의 기록, 사용자 자리 누락, 살아 있는 어댑터의 잠금 탈취, EOF 기한 전 종료, 코드 어댑터 시작, 잘못된 바이트 상대의 통과를 각각 잡는다. 실장비·COM·GUI 확인은 포함하지 않는다.

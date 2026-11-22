@@ -11,6 +11,8 @@ pub struct Parameter {
     pub required: bool,
     pub default: Option<Value>,
     pub range: Option<(Value, Value)>,
+    /// A host-selected, type-checked test stimulus, never an equipment reading/default.
+    pub test_value: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +45,8 @@ pub struct Stream {
 pub struct SafePosition {
     /// None is a fixed safe declaration; Some is the written role-side name.
     pub position: Option<Name>,
-    pub verb: Name,
+    /// None is an explicitly declared position that sends nothing.
+    pub verb: Option<Name>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,6 +141,8 @@ pub fn select_parameters(
             )
         } else if !param.required {
             continue;
+        } else if let Some(value) = &param.test_value {
+            (value.clone(), "explicit host conformance stimulus")
         } else {
             return Err(format!(
                 "no declared test value for {}",

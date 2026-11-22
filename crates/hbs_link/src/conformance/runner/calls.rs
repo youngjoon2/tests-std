@@ -297,7 +297,7 @@ impl Run<'_> {
                 self.mark()?;
                 self.credit()?;
                 self.mark()?;
-                self.close()?;
+                self.close_driver()?;
                 self.open()?;
             }
         }
@@ -362,8 +362,15 @@ impl Run<'_> {
         let reply = self.exchange(Method::DeviceHealth, &device::Health { device })?;
         self.remember(reply.clone(), writes, reads);
         let Some(health) = &self.request.descriptor.health else {
-            if observe::error(&reply)? != device::ErrorKind::Unsupported {
-                return Err("absent health was not unsupported".into());
+            let body: device::HealthDone = observe::result(&reply)?;
+            if body.status != Known::Known(device::HealthStatus::Unknown)
+                || body.detail.as_ref().is_none_or(|detail| detail.is_empty())
+                || self.driver.writes.len() != writes
+                || self.driver.reads.len() != reads
+            {
+                return Err(
+                    "absent health must report unknown with a reason and no device IO".into(),
+                );
             }
             self.note("제공 안 됨: 기술 파일에 health 선언 없음");
             return Ok(());
@@ -464,7 +471,7 @@ impl Run<'_> {
             if self.driver.writes.len() != start + 1 {
                 return Err(format!("{fault} resent the byte request"));
             }
-            self.close()?;
+            self.close_driver()?;
             self.open()?;
         }
         Ok(())

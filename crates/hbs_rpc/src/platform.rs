@@ -61,6 +61,9 @@ mod implementation {
     pub(crate) fn end_recorded(_: ProcessStamp) -> Result<Recorded, Error> {
         Err(unsupported("end_recorded"))
     }
+    pub(crate) fn recorded_life(_: ProcessStamp) -> Result<crate::RecordedLife, Error> {
+        Err(unsupported("recorded_life"))
+    }
     /// Not verified on other operating systems (contract 10): std's handles
     /// are used as they are.
     pub(crate) fn check_served_stdio() -> Result<(), Error> {
@@ -92,5 +95,5 @@ mod implementation {
 }
 pub(crate) use implementation::{
     Owner, ServedOutput, check_served_stdio, child_stamp, containment, end_recorded, own_stamp,
-    spawn,
+    recorded_life, spawn,
 };

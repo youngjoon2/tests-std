@@ -33,9 +33,15 @@ mod link;
 mod link_schema;
 mod load_text;
 mod loader;
+mod machine;
+pub use machine::{
+    DeviceEvidence, MachineLocks, MachineProcesses, OrphanFinding, OrphanRecovery, SystemProcesses,
+    machine_owner, session_evidence,
+};
 #[cfg(test)]
 mod loader_cases;
 mod output;
+mod packs;
 #[cfg(test)]
 mod peer;
 mod reply;

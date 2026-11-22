@@ -363,6 +363,7 @@ impl Session {
             if let Some(ending) = &self.ending
                 && ending.phase == Phase::Drain
                 && self.active.is_none()
+                && self.dispatch.output_drained()
                 && self.writes == 0
                 && (self.diagnostic_failed || self.diagnostic_writes == 0)
             {

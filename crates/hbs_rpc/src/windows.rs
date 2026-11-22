@@ -2,7 +2,7 @@
 use crate::{Error, ErrorKind, Termination, rpc::Sink};
 #[path = "windows/identity.rs"]
 mod identity;
-pub(crate) use identity::{child_stamp, containment, end_recorded, own_stamp};
+pub(crate) use identity::{child_stamp, containment, end_recorded, own_stamp, recorded_life};
 use std::{
     ffi::c_void,
     io::{self, Write},

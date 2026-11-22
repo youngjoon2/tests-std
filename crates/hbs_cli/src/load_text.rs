@@ -268,7 +268,11 @@ const PREFLIGHT: &str = "사전 점검";
 /// the fact of an unreadable image of the profile says (`ImageState::Unreadable`), at the end in
 /// one bracket; the caller gives it only to a refusal `image-unreadable` of that image.
 pub(crate) fn refusal(kind: PreflightKind, subject: &str, detail: Option<&str>) -> String {
-    let mut line = format!("hbs: [{PREFLIGHT}] {}: {subject}", kind.as_str());
+    refusal_spelling(kind.as_str(), subject, detail)
+}
+
+fn refusal_spelling(spelling: &str, subject: &str, detail: Option<&str>) -> String {
+    let mut line = format!("hbs: [{PREFLIGHT}] {spelling}: {subject}");
     if let Some(detail) = detail {
         line.push_str(&format!(" ({detail})"));
     }
@@ -610,8 +614,8 @@ mod tests {
     use super::{
         ProblemLines, absolute_path, chain, excerpt_line, image, image_path, image_unread,
         no_test_files, pack_file, procedure_path, project, projects_differ, refusal,
-        registry_problem, role_type_ambiguous, role_type_missing, too_many_types, units,
-        unknown_problem,
+        refusal_spelling, registry_problem, role_type_ambiguous, role_type_missing, too_many_types,
+        units, unknown_problem,
     };
 
     const TEST: &str = r"C:\프로젝트 폴더\tests\boot test.hbt";
@@ -768,17 +772,16 @@ mod tests {
                 "driver-not-enabled",
                 "acme.psu",
             ),
-            (
-                PreflightKind::NotSupportedYet,
-                "not-supported-yet",
-                "main.x",
-            ),
         ] {
             assert_eq!(
                 refusal(kind, subject, None),
                 format!("hbs: [사전 점검] {spelling}: {subject}")
             );
         }
+        assert_eq!(
+            refusal_spelling("not-supported-yet", "main.x", None),
+            "hbs: [사전 점검] not-supported-yet: main.x"
+        );
         assert_eq!(
             refusal(
                 PreflightKind::ImageUnreadable,
