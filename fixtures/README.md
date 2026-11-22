@@ -243,6 +243,10 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `invalid-bodies.lines` | `hbs-adapter-invalid-bodies 1` | 같은 키 두 개의 손 원문을 실제 프로세스에 보내고 거부 뒤 다음 요청 처리 |
 | `rig-journal.cases` | `hbs-adapter-rig-cases 1` | 실제 serve를 쓰는 rig의 일지 순서·출처·오류 바이트·종료 코드 |
 
+### catalog 벤더 색인
+
+`s3/catalog/vendor-index.lines`는 `hbs-catalog-vendor-index 1` 뒤에 type/vendor/action/pack/driver를 한 칸씩 띄운 손 기대다. S3-N9r의 불변 레지스트리 확장 API 보완과 함께 두었다. hbs_catalog의 vendor_contract 시험은 같은 스키마의 두 드라이버와 별개 동작 하나를 역순으로 주고 정렬된 제공자 셋을 이 파일과 정확히 비교한다. 기본 타입·명령·단위·팩 상태 불변, 미선택/미선언 거부, 충돌 키 승자 없음은 별도의 손 모델 시험이다.
+
 ### templates
 
 이 소절은 S3-C3b 행 e가 쓴다.

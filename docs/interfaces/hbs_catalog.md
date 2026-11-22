@@ -1706,15 +1706,19 @@ pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -
 
 `VendorDeclaration`은 pack/driver(TypeName), device_type(TypeId), vendor/action(Name), params(Vec<Param>)를 가진다. descriptor의 `[verb.<벤더>.<동작>]`를 호스트 plan 검사로 읽은 선언이다. catalog는 bench 기술 파일을 읽지 않는다. 기본 DeviceType이나 twin에 동작을 몰래 더하지 않는다.
 
-`bind_vendor(&Registry, &[VendorDeclaration]) -> Result<VendorSet, VendorError>`가 선택된 레지스트리와 선언을 함께 받는다. VendorSet은 actions와 conflicts, VendorConflict는 device_type/vendor/action/packs다. actions의 순서는 type/vendor/action/pack/driver, 충돌 키에는 action 승자가 없다. VendorError는 NotInThisStage, UndeclaredPack, Namespace { pack, vendor }, UndeclaredDriver { pack, driver }, UndeclaredType이다.
+`bind_vendor(&Registry, &[VendorDeclaration]) -> Result<VendorSet, VendorError>`가 선택된 레지스트리와 선언을 함께 받는다. VendorSet은 actions와 conflicts, VendorConflict는 device_type/vendor/action/packs다. actions의 순서는 type/vendor/action/pack/driver, 충돌 키에는 action 승자가 없다. VendorError는 UndeclaredPack, Namespace { pack, vendor }, UndeclaredDriver { pack, driver }, UndeclaredType이다. 마지막 오류는 레지스트리에 없거나 해당 드라이버가 implements하지 않은 타입이다.
 
 선언한 팩은 레지스트리에 selected로 있어야 하고 driver가 그 팩에 있어야 하며 해당 type을 implements해야 한다. vendor는 pack id의 첫 조각이다. 코드 팩의 허가 여부는 기존 팩 상태/적재 규칙을 지키고 이 색인이 승인하지 않는다. 동일 타입/vendor/action을 두 선택 팩이 제공하면 충돌이다. 같은 팩의 여러 드라이버가 같은 동작을 제공할 때도 params 스키마가 다르면 충돌이며, 같으면 각 드라이버의 제공 사실을 보존하고 실제 호출은 벤치가 선택한 드라이버로 한정한다. 같은 driver의 중복 선언은 충돌이다.
 
-지금 함수는 VendorError::NotInThisStage다. 기존 Registry::new/build/commands/search의 답은 그대로다. S3-N9r가 선택·충돌·정렬을 채우고, N9d가 그 색인을 정적 결합/벤더 고유 칸에 연결한다. 일반 Registry를 빈 vendor 결과로 덮어 성공을 가장하지 않는다. 두 팩 충돌, 미선택 팩, namespace 불일치, 미선언 driver/type, params 불일치, 선언 순서가 달라도 같은 결과가 사례다.
+S3-N9r에서 선택·충돌·정렬을 구현했다. 기존 Registry::new/build/commands/search의 답은 그대로다. N9d가 기술 파일의 적재·타입 검사 뒤 이 색인을 정적 결합/벤더 고유 칸에 연결한다. 일반 Registry를 빈 vendor 결과로 덮어 성공을 가장하지 않는다. 두 팩 충돌, 미선택 팩, namespace 불일치, 미선언 driver/type, params 불일치, 선언 순서가 달라도 같은 결과를 시험한다.
+
+S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet을 폼·완성이 같은 불변 레지스트리에서 읽을 자리가 없었으므로 `Registry::with_vendor(self, &[VendorDeclaration]) -> Result<Self, VendorError>`와 `vendors(&self) -> &VendorSet`을 더했다. with_vendor는 bind_vendor를 통과한 완전한 색인으로 교체하며 기본 타입·twin·명령·단위·팩 선택·허가 상태를 바꾸지 않는다. new/build의 확장 색인은 비어 있으며, descriptor 적재와 검사 뒤 호스트가 정확한 선언 목록으로 with_vendor를 부른다. 직접 만든 빈 목록은 선언 없는 색인이고 파일 읽기 실패를 대신하지 않는다. 손 기준은 `fixtures/s3/catalog/vendor-index.lines`의 판 1과 정렬된 제공자 셋이다.
+
+선언을 type/vendor/action/pack/driver 순으로 검사하므로 잘못된 입력의 첫 오류도 입력 순서에 따라 바뀌지 않는다. params 스키마는 Param의 모든 선언 필드를 통째로 비교한다. 충돌의 packs는 중복 없는 팩 id 순이며 같은 팩 안의 충돌이면 하나다. 충돌 키 밖의 다른 동작은 남는다. 실패한 with_vendor는 일부를 채운 레지스트리를 반환하지 않는다. 선택된 NotEnabled 팩의 정적 선언을 읽은 것이 실행 허가가 되는 것은 아니다.
 
 드라이버 요약의 open_effects/identify/settings/target은 descriptor 드라이버이면 기술 파일의 선언이 원천이다. 매니페스트에도 같은 키가 있으면 key-conflict다. 요약을 채우는 적재기 몫은 S3-N9d와 같은 물결이며, 원본 파일 digest/범위를 함께 보존하여 진단·검사 입력에 제공한다(판정 24.10). 이 행의 DriverSummary 기존 네 멤버를 기본값으로 채우거나 모양을 바꾸지 않는다. 불러오지 못한 기술 파일은 원인이 있는 문제로 남고 미검사/미제공을 성공으로 바꾸지 않는다.
 
-시뮬레이터는 이 색인에 실행 능력을 추가하지 않는다. 벤더 동작이 정적으로 결합되어도 `시뮬레이션할 수 없음`이며, 무장 등급은 engine 계약을 따른다. 이 행의 자기 시험은 단계 결과와 기존 레지스트리 불변을 확인한다.
+시뮬레이터는 이 색인에 실행 능력을 추가하지 않는다. 벤더 동작이 정적으로 결합되어도 `시뮬레이션할 수 없음`이며, 무장 등급은 engine 계약을 따른다. N9r의 시험은 색인의 거부·충돌·제공자 보존과 기존 레지스트리 불변을 확인한다.
 
 ## 29. std supply의 보호 되읽기 (S3-N2 작은 계약 변경, 판정 30)
 

@@ -29,6 +29,8 @@ pub struct Registry {
     /// The member commands of every type and the group commands, in id order.
     commands: Vec<CommandDef>,
     problems: Vec<RegistryProblem>,
+    /// Validated extensions are separate from base type commands and twins.
+    vendors: crate::VendorSet,
 }
 
 /// Why a set of types is not a registry.
@@ -188,7 +190,22 @@ impl Registry {
             pins,
             commands,
             problems,
+            vendors: crate::VendorSet::default(),
         }
+    }
+
+    /// Install the complete descriptor extension index after host validation. This creates
+    /// a new immutable registry; base types, commands, units and pack states are untouched.
+    pub fn with_vendor(
+        mut self,
+        declarations: &[crate::VendorDeclaration],
+    ) -> Result<Self, crate::VendorError> {
+        self.vendors = crate::bind_vendor(&self, declarations)?;
+        Ok(self)
+    }
+
+    pub fn vendors(&self) -> &crate::VendorSet {
+        &self.vendors
     }
 
     /// The types, in the order given to [`Registry::new`]; by type id from `build`.
