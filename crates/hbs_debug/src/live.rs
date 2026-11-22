@@ -8,9 +8,12 @@ use hbs_plan::RunnablePlan;
 use hbs_schema::{ClockName, Source, StepRef};
 
 use crate::error::DebugError;
+use crate::index::Index;
 use crate::operation::{Operation, Unavailable};
-use crate::position::{Basis, BasisChange, Freshness, Position};
-use crate::table::{LiveState, Request};
+use crate::position::{
+    Basis, BasisChange, Freshness, Location, Position, PositionClock, PositionSource,
+};
+use crate::table::{LiveCell, LiveState, Request, live_cell};
 
 /// The value the engine attaches to a run state so that a request made from an older state does
 /// nothing (DEB-2). This crate copies it into requests and never compares or orders it. It is
@@ -70,15 +73,15 @@ pub struct ControlRequest {
     pub token: Option<GuardToken>,
 }
 
-/// No skeleton value exists: [`Live::start`] always answers the stage marker, so the methods
-/// below cannot be reached until S3-N7 gives the type its fields.
-#[derive(Clone, Debug)]
-enum Unbuilt {}
-
 /// The mirror of one run of a runnable plan.
 #[derive(Clone, Debug)]
 pub struct Live {
-    unbuilt: Unbuilt,
+    index: Arc<Index>,
+    basis: Basis,
+    position: Position,
+    state: LiveState,
+    token: Option<GuardToken>,
+    unread: Option<String>,
 }
 
 impl Live {
@@ -86,56 +89,99 @@ impl Live {
     /// `basis`. Nothing is seen yet: the state is unknown, there is no token, the position is
     /// not known.
     ///
-    /// Skeleton: every call answers [`DebugError::NotInThisStage`] until the implementation
-    /// package S3-N7 fills the body.
     pub fn start(
         plan: Arc<RunnablePlan>,
         basis: Basis,
         source: Source,
         clock: ClockName,
     ) -> Result<Live, DebugError> {
-        let _ = (plan, basis, source, clock);
-        Err(DebugError::NotInThisStage)
+        basis.validate(&plan)?;
+        Ok(Self {
+            index: Arc::new(Index::new(&plan)?),
+            basis,
+            position: Position {
+                source: match source {
+                    Source::Simulated => PositionSource::Simulated,
+                    Source::Bench => PositionSource::Bench,
+                },
+                clock: PositionClock::Run(clock),
+                location: Location::NotKnown,
+                freshness: Freshness::Current,
+            },
+            state: LiveState::Unknown,
+            token: None,
+            unread: None,
+        })
     }
 
     /// Takes one report of the run (section 6).
     pub fn observe(&mut self, input: LiveInput) {
-        let _ = input;
-        match self.unbuilt {}
+        match input {
+            LiveInput::NotUnderstood { raw } => {
+                self.state = LiveState::Unknown;
+                self.position.location = Location::NotKnown;
+                self.unread = Some(raw);
+            }
+            LiveInput::State(report) => {
+                self.unread = None;
+                self.token = report.token;
+                self.state = match report.state {
+                    RunState::Running => LiveState::Running,
+                    RunState::AtBreakpoint => LiveState::AtBreakpoint,
+                    RunState::Paused => LiveState::Paused,
+                    RunState::AtFailure => LiveState::AtFailure,
+                    RunState::StopRequested => LiveState::StopRequested,
+                    RunState::Ended => LiveState::Ended,
+                };
+                self.position.location = if report.state == RunState::Ended {
+                    Location::End
+                } else {
+                    match report.at {
+                        Some(at) if self.index.placed(&at) => Location::Before(at),
+                        Some(at) => Location::Unplaced(at),
+                        None => Location::NotKnown,
+                    }
+                };
+            }
+        }
     }
 
     /// The state the mirror last saw: the row of the live table.
     pub fn state(&self) -> LiveState {
-        match self.unbuilt {}
+        self.state
     }
 
     /// The guard token of the last state the mirror saw.
     pub fn token(&self) -> Option<GuardToken> {
-        match self.unbuilt {}
+        self.token
     }
 
     /// The text of the last report that was not understood, while the state is unknown because
     /// of it.
     pub fn unread(&self) -> Option<&str> {
-        match self.unbuilt {}
+        self.unread.as_deref()
     }
 
     /// The run position the mirror last saw, with the source and clock of the run.
     pub fn position(&self) -> Position {
-        match self.unbuilt {}
+        self.position.clone()
     }
 
     /// The request for `operation` by the live table, or why it cannot be done. It changes
     /// nothing: the mirror changes only by reports.
     pub fn request(&self, operation: Operation) -> Result<ControlRequest, Unavailable> {
-        let _ = operation;
-        match self.unbuilt {}
+        match live_cell(self.state, operation) {
+            LiveCell::Send(request) => Ok(ControlRequest {
+                request,
+                token: self.token,
+            }),
+            LiveCell::Unavailable(reason) => Err(reason),
+        }
     }
 
     /// Takes a change of the basis and answers the freshness of the position after it
     /// (section 4.3).
     pub fn observe_basis(&mut self, change: BasisChange) -> Freshness {
-        let _ = change;
-        match self.unbuilt {}
+        self.basis.observe(&mut self.position.freshness, change)
     }
 }

@@ -18,7 +18,4 @@ pub enum DebugError {
     /// non-exhaustive). The node is named by its step reference; nothing is guessed about its
     /// places.
     UnknownNode { node: StepRef },
-    /// Skeleton only: the body of this call is not in this stage yet. The implementation
-    /// package S3-N7 removes this variant together with the stubs (section 9).
-    NotInThisStage,
 }

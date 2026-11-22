@@ -1,12 +1,12 @@
 # 접점 54: 디버그 모델 (`hbs_debug`)
 
-계약 54의 설명 문서다. 코드는 `crates/hbs_debug/`에 있다. 3단계 계약 꾸러미 S3-C4의 행 d가 이 문서, 표면, 골격을 넣었다. 본문은 3단계 물결 1의 구현 꾸러미 S3-N7이 넣는다(9절).
+계약 54의 설명 문서다. 코드는 `crates/hbs_debug/`에 있다. S3-C4 d의 계약을 S3-N7이 구현했다(9절).
 
 - 크레이트: `hbs_debug`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_plan`에 의존한다. 같은 층의 `hbs_engine`, `hbs_record`, `hbs_sim`에는 의존하지 않는다(`tools/policy/layers.json`의 `pureOrder`). 외부 크레이트가 없고 시험에서만 `proptest`를 쓴다. 매니페스트와 `clippy.toml`은 꾸러미 S3-C0의 것이다. `fixtures` 기능이 없다: 다른 크레이트의 시험이 이 크레이트의 fixture를 쓰지 않는다.
 - 하는 일: 문서의 줄에 건 중단점을 모으고(`Breakpoints`) 계획에 대어 푼다(`resolve_breakpoints`). 파일을 다시 읽은 뒤 부르는 쪽이 지은 줄 대응으로 중단점을 다시 붙인다(`reattach`). 원천 넷(계획 재생, 시뮬레이션 실행, 벤치 실행, 기록)이 함께 쓰는 위치 값을 가진다(`Position`). 조작 여섯(Continue, Step Over, Step In, Step Out, Pause, Stop)마다 무엇이 되는지를 두 표로 가진다: 계획 재생의 자리마다 도착이나 쓸 수 없는 이유(재생 표, 5.4절), 실행 중 상태마다 보낼 요청이나 쓸 수 없는 이유(실행 중 조작 표, 5.5절). 계획 재생을 걷고(`Replay`), 실행 중 위치와 상태를 거울로 지닌다(`Live`).
 - 하지 않는 일: 파일을 읽지 않고, 시계를 읽지 않고, 장비와 엔진을 부르지 않는다. 엔진의 사건과 기록을 읽지 않는다: 그것을 이 크레이트의 입력 어휘로 옮기는 것은 부르는 쪽이다(5단계). 줄 비교를 부르지 않는다: 다시 붙이기는 부르는 쪽이 지은 줄 대응을 받는다. 판정을 내지 않는다. 화면 낱말을 짓지 않는다: 이유는 코드 철자뿐이다.
 - 소비자: 3단계에는 제품 소비자가 없다(S3-CG 계획 D-20, 부록 `part-views.md`의 B-15). 디버그 화면과 그 낱말, 엔진의 디버그 메시지(묶음 C)는 5단계다([ADR 0032](../adr/0032-stage-3-contract-decisions.md) I의 2). 3단계의 규범은 ACC-3.12이고, S3-N7이 이 문서의 두 표에서 시험을 쓴다.
-- 상태: 계약 행이 넣은 골격이다. 이름, 조작과 이유와 표의 철자(5절), 두 표의 데이터와 그 칸을 읽는 함수, 중단점 모음, `GuardToken`의 두 함수는 진짜다. 계획에 대어 풀기, 다시 붙이기, 재생, 거울의 본문은 단계 표지 `DebugError::NotInThisStage`다(9절).
+- 상태: 중단점 해석과 다시 붙이기, 반복을 펼치지 않는 재생, 실행 상태 거울을 구현했다. 두 조작 표와 기존 철자는 유지하고 판정 16절이 허용한 중단점 이유 둘을 더했다.
 
 ## 1. 근거
 
@@ -52,11 +52,11 @@ pub struct DebugDocument<'a> { pub file: u32, pub breakpoints: &'a Breakpoints,
     pub heads: &'a [BlockHead] }                                                     // Clone, Copy, Debug
 pub enum Resolution { At { nodes: Vec<StepRef> }, Moved { to: LineId, nodes: Vec<StepRef> },
     NotSettable(NotSettable), Lost }
-pub enum NotSettable { NotInPlan, NotSelected }                                      // 철자 5.6절
+pub enum NotSettable { NotInPlan, NotSelected, Watch, EmptyBlock }                   // 철자 5.6절
 pub fn resolve_breakpoints(plan: &RunnablePlan, document: &DebugDocument<'_>)
-    -> Result<Vec<(Breakpoint, Resolution)>, DebugError>;                            // 골격
+    -> Result<Vec<(Breakpoint, Resolution)>, DebugError>;
 pub struct LineMapping { pub links: Vec<(LineId, Option<LineId>)> }
-pub fn reattach(breakpoints: &Breakpoints, mapping: &LineMapping) -> Result<Breakpoints, DebugError>;   // 골격
+pub fn reattach(breakpoints: &Breakpoints, mapping: &LineMapping) -> Result<Breakpoints, DebugError>;
 
 // 위치 (position.rs)
 pub enum PositionSource { PlanReplay, Simulated, Bench, Record }                     // + Copy, Hash
@@ -91,7 +91,7 @@ pub fn live_cell(state: LiveState, operation: Operation) -> LiveCell;           
 pub struct Replay { /* 비공개 */ }                                                    // Clone, Debug
 impl Replay {
     pub fn start(plan: Arc<RunnablePlan>, basis: Basis, documents: &[DebugDocument<'_>])
-        -> Result<Replay, DebugError>;                                               // 골격
+        -> Result<Replay, DebugError>;
     pub fn position(&self) -> Position;
     pub fn row(&self) -> ReplayRow;
     pub fn availability(&self, operation: Operation) -> Result<(), Unavailable>;
@@ -110,7 +110,7 @@ pub struct ControlRequest { pub request: Request, pub token: Option<GuardToken> 
 pub struct Live { /* 비공개 */ }                                                      // Clone, Debug
 impl Live {
     pub fn start(plan: Arc<RunnablePlan>, basis: Basis, source: Source, clock: ClockName)
-        -> Result<Live, DebugError>;                                                 // 골격
+        -> Result<Live, DebugError>;
     pub fn observe(&mut self, input: LiveInput);
     pub fn state(&self) -> LiveState;
     pub fn token(&self) -> Option<GuardToken>;
@@ -122,7 +122,7 @@ impl Live {
 
 // 오류 (error.rs)
 pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwice { line: LineId },
-    UnknownNode { node: StepRef }, NotInThisStage }                                  // NotInThisStage는 골격만(9절)
+    UnknownNode { node: StepRef } }
 ```
 
 - 철자가 있는 열거(`Operation`, `Unavailable`, `NotSettable`, `ReplayRow`, `Arrival`, `LiveState`, `Request`)의 파생 trait은 `Clone, Copy, Debug, PartialEq, Eq, Hash`다. 저마다 `pub const ALL: &[Self]`(모든 값, 선언한 차례)와 `pub fn as_str(self) -> &'static str`(코드 철자, 5절)를 가진다. 값의 `ALL` 안 자리가 그 값의 판별값이다. 철자를 읽어 값으로 바꾸는 함수는 없다: 이 철자를 받는 쪽이 아직 없다.
@@ -149,8 +149,7 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 | `NoSuchFile { file }` | 문서나 바탕이 계획의 `Plan::files`에 없는 파일 번호를 적었다 | `resolve_breakpoints`, `Replay::start`, `Live::start` |
 | `FileTwice { file }` | 두 문서, 또는 바탕의 두 항목이 같은 파일 번호를 적었다 | `Replay::start`, `Live::start` |
 | `LineTwice { line }` | 줄 대응이 같은 옛 줄을 두 번 적었다. 첫 일치로 옮기지 않는다(FB-8) | `reattach` |
-| `UnknownNode { node }` | 계획에 이 판이 모르는 종류의 노드가 있다(`PlanNodeKind`는 `#[non_exhaustive]`다). 그 노드의 단계 참조를 들고, 그 노드의 자리를 짐작하지 않는다 | `resolve_breakpoints`, `Replay::start` |
-| `NotInThisStage` | 이 단계에 본문이 아직 없다는 골격의 답(9절) | 골격의 네 자리 |
+| `UnknownNode { node }` | 계획에 이 판이 모르는 종류의 노드가 있다(`PlanNodeKind`는 `#[non_exhaustive]`다). 그 노드의 단계 참조를 들고, 그 노드의 자리를 짐작하지 않는다 | `resolve_breakpoints`, `Replay::start`, `Live::start` |
 
 ## 3. 중단점
 
@@ -180,7 +179,9 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 | 동작·`start`·`call` 줄 아래의 `within` 줄 | `Moved { to, nodes }`: 그 창이 붙은 줄 | 11절의 8 |
 | 앞의 어느 줄이지만 그 노드가 모두 고르지 않은 테스트(그리고 고른 테스트가 없는 파일의 파일 setup·teardown)에 있는 줄 | `NotSettable(NotSelected)` | 11절의 9 |
 | 그 밖의 줄: 이 파일의 어느 노드, 창, 판정 줄, `let` 줄, 테스트의 줄도 아니고 `BlockHead`로 적히지 않은 줄. 주석, 빈 줄, 선언 줄(`uses`, `about` 같은 것), 아무도 부르지 않는 그룹의 줄, 건너뛴 테스트의 본문 줄이 여기에 든다 | `NotSettable(NotInPlan)` | OD-80 (c). `AGENTS.md` 2절의 2와 6 |
-| `repeat`·`for each` 줄, 테스트 머리의 `watch` 줄, 자리 노드가 하나도 없는 블록의 머리 | 열림(10절의 1) | 지시의 추측 금지 9 |
+| `repeat`·`for each` 줄 | `Moved { to, nodes }`: 안의 첫 자리 노드 | S3-C 판정 16절 |
+| 테스트 머리의 `watch` 줄 | `NotSettable(Watch)` | S3-C 판정 16절 |
+| 자리 노드가 하나도 없는 블록의 머리 | `NotSettable(EmptyBlock)` | S3-C 판정 16절 |
 
 - `nodes`는 그 줄(`Moved`이면 `to`)의 노드들의 단계 참조이고 계획의 꼴(`iter:` 조각 없음, `hbs_plan.md` 3.2절)이다. 한 줄이 노드 여럿이면 여럿이다: 두 `call` 줄이 부른 그룹의 줄은 부른 자리마다 노드가 따로다. 계획의 차례로 적고, 고른 테스트의 것만 든다.
 - "첫 자리 노드"는 그 블록의 노드를 계획의 차례로 볼 때 처음 나오는 자리 노드다. 반복 줄은 자리 노드가 아니므로 그 안으로 들어가 찾는다. `call`은 자리 노드다(그 줄 앞에서 멈춘다).
@@ -202,7 +203,7 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 ### 4.1 위치 값 (`Position`)
 
 - **원천**(`source`): `PlanReplay`(계획 재생, 장비 없음), `Simulated`(시뮬레이션 실행), `Bench`(벤치 실행), `Record`(끝난 기록). 어느 원천인지는 화면이 ux 3절의 위치 축(`계획`, `실행 중`, `기록`)과 원천 축의 낱말로 보인다. `Record`는 값으로만 있다: 기록 걷기는 5단계이고(설계 16장 1.2절) 3단계에는 그 값을 짓는 쪽이 없다.
-- **자리**(`location`): `Before(step)`은 그 줄 앞이다. `step`은 실행의 꼴인 단계 참조다: 계획의 단계 참조(`hbs_plan.md` 3.2절)에, 그 노드를 감싼 반복마다 그 반복 줄의 경로 바로 뒤에 `iter:<i>`(1부터 센 회차)를 넣은 것이다. 엔진과 기록이 쓰는 꼴이고(같은 절), 같은 자리는 원천과 상관없이 같은 값이다. `End`는 계획이나 실행의 끝이다. `Unplaced(step)`은 실행이 알린 단계 참조가 계획의 자리를 가리키지 않는 것이다: 알린 그대로 지니고 자리로 바꾸지 않는다(6절). `NotKnown`은 실행 중 위치를 모르는 것이다.
+- **자리**(`location`): `Before(step)`은 그 줄 앞이다. `step`은 실행의 꼴인 단계 참조다: 계획의 단계 참조(`hbs_plan.md` 3.2절)에, 그 노드를 감싼 반복마다 그 반복 줄의 경로 바로 뒤에 `iter:<i>`(1부터 센 회차)를 넣은 것이다. 엔진과 기록이 쓰는 꼴이고(같은 절), 같은 자리는 원천과 상관없이 같은 값이다. `End`는 계획이나 실행의 끝이다. `Unplaced(step)`은 실행이 알린 단계 참조가 계획의 자리를 가리키지 않는 것이다: 알린 그대로 지니고 자리로 바꾸지 않는다(6절). `NotKnown`은 위치를 모르는 것이다. 실행 중 위치를 아직 받지 않았거나, 재생의 첫 자리 앞에 회차를 모르는 반복이 있으면 이 값이다(11절 25).
 - **시계**(`clock`): `Plan`은 계획 재생의 위치다(계획 시간. 어떤 시계도 돌지 않았다). `Run(clock)`은 그 실행의 시계다. 위치 값은 시각을 싣지 않는다. 시각을 위치 위에 겹쳐 보이는 쪽이 이 시계 이름을 함께 보인다(ux 3절).
 - **신선도**(`freshness`): 4.3절.
 
@@ -403,6 +404,8 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 |---|---|
 | `not-in-plan` | 계획에 그 줄의 노드, 창, 판정 줄, 테스트가 없고 블록의 머리로 적히지도 않았다(3.2절) |
 | `not-selected` | 그 줄의 노드가 이 실행이 고르지 않은 테스트에만 있다(3.2절) |
+| `watch` | 테스트 머리의 감시는 독립된 실행 자리가 아니다 |
+| `empty-block` | 블록 안에 옮겨 갈 자리 노드가 없다 |
 
 - 한 열거 안의 철자는 서로 다르다. 조작의 철자와 이유의 철자(`Unavailable`, `NotSettable`)는 겹치지 않는다. 요청의 철자가 조작의 철자와 같은 것은 그 조작의 요청이라서다. 행의 `stale`과 이유의 `stale`은 같은 사실(낡은 재생)의 행과 이유다.
 - 철자는 소문자 ASCII 낱말을 `-`로 잇는다.
@@ -449,24 +452,24 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 - 철자가 화면 글이다. 코드 철자다.
 - `Debug` 출력의 모양.
 
-## 9. 이 단계의 자리
+## 9. 구현과 시험
 
-- **골격.** 계약 행 S3-C4 d는 2절의 표면, 이 문서, 골격을 넣었다. 골격의 단계 표지는 네 자리다: `resolve_breakpoints`, `reattach`, `Replay::start`, `Live::start`가 어떤 입력에도 `Err(DebugError::NotInThisStage)`다. 그래서 골격에는 `Replay`와 `Live`의 값이 생기지 않고, 그 메서드는 마지막 시그니처를 지닌 채 닿지 않는 본문이다(값이 없는 비공개 열거의 `match`).
-- **진짜.** 5절의 철자(`ALL`, `as_str`), 두 표의 데이터(`REPLAY_TABLE`, `LIVE_TABLE`)와 그 칸을 읽는 `replay_cell`, `live_cell`, 중단점 모음(3.1절), `GuardToken::new`와 `raw`. 이 몫은 본문 뒤에도 그대로다.
-- **시험.** `tests/skeleton/`이 네 자리의 답을 2단계 계획 fixture(`hbs_plan::fixtures`의 `runnable_s1_boot`, `runnable_s3_cycle`, `runnable_suite`) 위에서 본다. `tests/spelling/`은 5절의 철자와 그 겹치지 않음, `tests/tables/`는 두 표의 덮음과 차례와 5.5절 끝의 규칙, `tests/document/`는 이 문서의 5.1~5.6절이 코드의 철자와 칸과 같다는 것, `tests/breakpoints/`는 3.1절, `tests/surface/`는 2절의 파생 trait과 시그니처를 본다.
-- **본문.** 3단계 물결 1의 구현 꾸러미 S3-N7이 3.2절, 3.3절, 4절, 5.3절, 6절을 채우고 `DebugError::NotInThisStage`와 `tests/skeleton/`을 없앤다. 표면의 나머지는 그대로다. 부르는 쪽이 3단계에 없으므로 그 갈래를 없애며 고칠 부르는 쪽이 없다.
-- **S3-N7의 시험.** 부록 3 4절의 초안 1~6은 이 문서에서 이렇게 선다. 초안 1은 5.4절의 칸마다(세 fixture 위에서 그 행의 자리에 이르러 그 조작을 하면 그 칸의 도착이나 이유). 초안 2는 5.5절의 칸마다와 6절의 토큰. 초안 3은 3.2절의 옮김(관측 줄, 블록의 머리)과 걸 수 없는 줄. 초안 4는 4.3절. 초안 5는 3.3절. 초안 6은 4.2절의 회차와 5.3절의 일의 크기(10절의 5).
-- **fixture.** 크레이트를 넘는 손 기준이 없다. 계획은 `hbs_plan::fixtures`의 2단계 계획 fixture를 쓴다(이미 손으로 지은 값). 줄 id는 그 계획의 `SourceMap`이나, 같은 시험 파일의 글로 지은 `hbs_text::fixtures::document_lf`에서 얻는다(그 fixture들이 같은 함수로 줄 id를 짓는다). 판은 `hbs_text::TextBuffer`의 것이다. 두 표의 사례는 이 문서의 표가 크레이트를 넘는 기준이다(N 계획 W-6).
-
+- S3-N7이 중단점 해석, 다시 붙이기, 재생, 실행 상태 거울을 구현했다. 조작 표 30칸·42칸의 데이터와 공개 시그니처는 유지했다.
+- `tests/behavior/`는 세 손 계획에서 재생 표의 모든 칸에 실제로 도달해 조작하고, 실행 중 표의 모든 칸을 보고된 상태와 토큰으로 검사한다. 회차, 위치 원천과 시계, 낡음, 선택과 입력 오류도 검사한다.
+- `tests/resolution/`은 동작·창·블록·반복·감시의 중단점, 이동 중 중단점과 회차별 정지, 프레임 경계, 다시 붙이기의 계보와 차례를 검사한다. 여러 옛 줄이 같은 새 줄로 이어지는 대응은 속성 시험으로 확인한다.
+- `tests/spelling/`, `tests/tables/`, `tests/document/`, `tests/breakpoints/`, `tests/surface/`는 기존 계약의 철자, 표, 문서 일치, 모음과 공개 표면을 유지한다. 철자 시험에 판정 16절의 두 이유만 더했다.
+- 내부 색인은 계획 노드마다 한 항목이다. 반복을 한 번만 저장하고 현재 위치는 노드 번호와 감싼 반복의 회차를 갖는다. 탐색은 현재 반복의 남은 부분과 다음 몸체 한 번을 보고 나머지 `repeat` 회차를 건너뛴다. `for each`는 계획이 명시한 값 목록을 읽으며 반복 회차만큼 위치를 만들지 않는다. 밖으로 나가는 이동도 그 범위 안의 중단점을 먼저 찾는다.
+- `tests/behavior/`는 C4p의 백만 회 손 계획으로 시작·걸음·프레임 이탈을 확인한다. `src/walk.rs`의 비용 시험은 별도의 내부 손 노드 색인으로 조사한 노드 수와 색인 크기를 확인한다. 내부 시험은 계획 fixture에 닿지 않는다. 시간 측정이나 타이머는 쓰지 않는다.
+- fixture는 `hbs_plan::fixtures`의 손 계획과 C4p의 `runnable_many_cycles`다. 새 크레이트 간 fixture는 없다. 노드 없는 줄의 id는 같은 손 `.hbt`의 글로 만든 `hbs_text::fixtures::document_lf`에서 얻는다.
 ## 10. 열린 것
 
 계획, 설계, 판정이 정하지 않아 이 계약이 짓지 않은 것이다. 주도 세션이 정하고 S3-N7의 지시가 싣는다.
 
-1. **중단점의 몇 줄.** (가) `repeat`·`for each` 줄, (나) 테스트 머리의 `watch` 줄, (다) 자리 노드가 하나도 없는 블록의 머리(건너뛴 테스트의 `test` 줄 같은 것), (라) 인자 줄(명령 아래의 `이름=값` 줄)과 `for each`의 `in` 줄. (가)~(다)는 계획이 지닌 줄이고 3.2절 표의 마지막 행이다. (라)는 계획이 지니지 않은 줄이라 지금의 글로는 `NotInPlan`이다. 선택지: (가)는 블록의 머리처럼 그 안의 첫 자리 노드로 옮기거나 걸 수 없음(새 이유)으로 둔다. (나)는 붙은 줄이 없으므로 걸 수 없음(새 이유)이거나 그 테스트의 첫 자리 노드로 옮긴다. (다)는 걸 수 없음(새 이유)이다(옮길 곳이 없다). (라)는 그 명령이나 반복의 줄로 옮기려면 부르는 쪽이 `BlockHead`처럼 그 줄을 알리는 입력이 더 든다. 어느 쪽이든 새 이유의 철자나 입력은 이 문서를 고치는 계약 변경이다.
+1. **중단점의 몇 줄: 닫힘.** 판정 16절과 11절 22번대로 구현했다. 반복 머리는 첫 자리로 옮기고 감시와 빈 블록은 각각 이유를 준다. 인자 줄과 `in` 줄은 `not-in-plan`이다.
 2. **`setup`·`teardown` 머리의 줄.** 계획 IR이 그 줄을 지니지 않아 부르는 쪽이 `BlockHead`로 알린다(3.2절, 11절의 7). 계획 IR에 그 줄을 더하거나(`hbs_plan`의 계약 변경) 이 크레이트에 `hbs_script` 간선을 더하면(매니페스트) 그 입력이 없어진다.
 3. **비교 한도를 넘은 다시 읽기.** 대응이 없을 때 중단점을 어떻게 보일지(예: 다시 붙이지 않은 채 `쓸 수 없음(비교 한도를 넘음)`). 5단계 디버그 화면의 계약이 정한다.
 4. **`at-failure`의 step.** 멈춤이므로 요청이다(ux 7.1절의 글자). 엔진이 그 요청에서 어디로 가는지(정리의 첫 줄인지)는 엔진의 디버그 계약(5단계)이 정한다.
-5. **큰 반복의 fixture.** 부록 3 S3-N7 초안 6은 `repeat 1000`을 든다. 2단계 계획 fixture의 반복은 `suite`의 `repeat 3`과 `s3_cycle`의 세 값 `for each`뿐이다. 이 크레이트의 시험은 계획을 지을 수 없다(`hbs_script`와 `hbs_catalog`에 닿지 않는다).
+5. **큰 반복의 fixture: 닫힘.** S3-C4p의 `runnable_many_cycles`는 백만 회 반복을 손으로 적었다. N7의 비용 시험이 이 계획을 사용한다.
 
 ## 11. 계획의 글자보다 더 정한 것 (S3-C4 d)
 
@@ -483,18 +486,22 @@ pub enum DebugError { NoSuchFile { file: u32 }, FileTwice { file: u32 }, LineTwi
 | 7 | `setup`·`teardown` 머리는 부르는 쪽이 `BlockHead`로 알린다 | 계획 IR(`PlanTest`, `FileScope`)에 그 줄이 없고 이 크레이트의 간선에 `hbs_script`가 없다(S3-C0의 매니페스트). OD-79 (a): 입력 어휘는 이 크레이트의 것이고 옮김은 부르는 쪽이다. `test`와 `step` 줄은 계획이 지닌다. 다른 길은 10절의 2 |
 | 8 | 동작·`start`·`call` 줄 아래의 `within` 줄은 판정 줄처럼 그 창이 붙은 줄로 옮긴다 | 설계 8장은 관측 줄만 말한다. 창은 붙은 줄의 일부이고(설계 6.5절) 창의 머리를 그 안의 줄과 달리 두면 같은 창의 줄들이 다른 답을 받는다 |
 | 9 | 고르지 않은 테스트에만 노드가 있는 줄은 `not-selected`다 | 설계 8장의 "그 동작을 보내기 전에 멈춘다"는 그 실행이 그 동작에 닿을 때다. `At`으로 보이면 닿지 않는 중단점을 걸린 것처럼 보인다(정직성 6) |
-| 10 | 걸 수 없는 이유는 둘(`not-in-plan`, `not-selected`)이고 주석, 빈 줄, 선언 줄을 가르지 않는다 | OD-80 (c)는 셋을 "걸 수 없음(이유)"로 묶는다. 계획만 보는 이 크레이트는 셋을 가를 수 없고, 셋 모두 계획에 노드가 없다는 사실은 참이다. 화면이 셋을 갈라 보이려면 그 스크립트를 가진 화면이 한다 |
+| 10 | 주석, 빈 줄, 선언 줄은 모두 `not-in-plan`이고 서로 가르지 않는다. `not-selected`와 판정 16절의 `watch`, `empty-block`은 따로다 | 계획만으로 주석과 빈 줄과 선언 줄을 가를 수 없다. 화면이 셋을 갈라 보이려면 그 스크립트를 가진 화면이 한다 |
 | 11 | 계획이 모르는 회차는 `rounds-unknown`이고 표의 칸이 아니라 도착 규칙의 답이다 | `AGENTS.md` 2절의 2·6: 모르는 것은 값이다. 횟수가 슬롯인 반복(`hbs_plan` 4.10절의 3)을 재생이 지어내지 않는다 |
 | 12 | 이동은 가는 길의 첫 중단점에서 멈추고, 지금 자리의 중단점은 떠나는 것을 막지 않는다 | 설계 8장: 중단점은 그 동작을 보내기 전에 멈춘다. 옛 원천의 시험(12절)과 같다 |
 | 13 | 재생에서 Pause는 `nothing-running`이다 | 재생은 조작 사이에 나아가지 않는다(설계 8장의 계획 재생). 옛 원천도 재생의 Pause를 쓸 수 없음으로 두었다 |
 | 14 | 신선도의 바탕은 파일마다의 `Revision`이고, 판 밖의 입력은 `BasisChange::Input`으로 부르는 쪽이 알린다 | 용어집의 "낡음": 이전의 판이나 다른 DUT 프로필·벤치·대상. 계획은 여러 파일이고 `Revision`은 버퍼마다다(`hbs_text.md` 2절). 낡음이 되돌아오지 않는 것은 부록 3 1.6절의 2 |
 | 15 | 거울의 낡음은 실행 중 조작 표를 바꾸지 않는다 | 실행 중 조작 표의 행은 실행 상태다(부록 3 1.6절의 3). 낡은 요청은 엔진이 토큰으로 거른다 |
 | 16 | `GuardToken`은 `u64` 하나를 감싼다 | 그 값의 꼴은 5단계 디버그 메시지가 정한다. 이 크레이트는 옮기기만 하므로 견줄 수 있는 작은 값이면 된다. 그 메시지가 다른 꼴이면 그 계약이 이 타입을 바꾼다(3단계에 부르는 쪽이 없다) |
-| 17 | 단계 표지는 `DebugError::NotInThisStage` 하나이고, `DebugError`는 그 밖에 넷을 가진다(2.1절) | T-14의 "단계 표지를 둘 오류 열거". 넷은 본문이 낼 수 있는 답이고 S3-N7이 갈래를 더하지 않게 지금 둔다 |
-| 18 | 골격의 `Replay`와 `Live`는 값이 생기지 않는다(메서드는 닿지 않는 본문) | 메서드마다 단계 표지를 돌려주면 시그니처가 `Result`로 바뀌어 S3-N7이 표면을 바꿔야 한다(N 계획 W-2) |
-| 19 | 중단점 모음은 골격에서도 진짜다 | 계획은 `Replay`, `Live`, `reattach`의 본문만 표지로 둔다. 넣은 차례와 중복 없음은 계약이 정하는 몫이고 본문이 작다 |
+| 17 | `DebugError`는 2.1절의 네 오류다 | S3-N7에서 구현과 함께 단계 표지를 없앴다 |
+| 18 | `Replay`와 `Live`는 공개된 시작 함수로만 만들어진다. 상태 조회는 원래 시그니처를 유지한다 | N 계획 W-2 |
+| 19 | 중단점 모음은 넣은 차례와 중복 없음의 계약을 유지한다 | 3.1절 |
 | 20 | 다시 붙이기에서 두 `Set`이 같은 새 줄로 가면 하나로 남고, 대응이 같은 옛 줄을 두 번 적으면 오류다 | 줄 비교는 옛 줄 둘을 새 줄 하나에 잇지 않는다(`hbs_text.md` 10.6절). 부르는 쪽이 다른 대응을 지으면 모음의 "중복 없음"을 지키고, 같은 옛 줄의 두 답에서 하나를 고르지 않는다(FB-8) |
 | 21 | 멈춘 재생과 끝난 실행에서는 Stop 밖의 조작도 `already-ended`다 | 판정 8절의 6은 끝난 세션의 Stop을 "이미 끝남"의 답으로 정했다. 다른 조작에도 같은 사실(이미 끝났다)이 까닭이라 이유를 따로 짓지 않았다 |
+| 22 | 반복 머리는 첫 자리로 옮기고, 감시는 `watch`, 빈 블록은 `empty-block`이다. 고르지 않은 테스트의 줄이면 `not-selected`가 우선한다 | S3-C 판정 16절. 인자 줄과 `in` 줄은 계획에 없으므로 `not-in-plan`이다 |
+| 23 | 노드 색인은 재생과 거울이 공유하는 구현이며, 거울의 시작도 알 수 없는 노드 종류를 거부한다 | 위치 없는 것을 지어내지 않음. 오류의 기존 `UnknownNode`를 쓴다 |
+| 24 | 알려진 선언 기본값 정수도 반복 횟수로 읽는다. 반복 횟수의 슬롯은 감싼 `for each`의 값만 읽는다 | `PlanValue::Default`는 선언이 제공한 값이며 추정값이 아니다 |
+| 25 | 첫 자리 탐색부터 회차를 모르면 위치는 `NotKnown`으로 남고 진행 조작은 `rounds-unknown`이다. Stop은 위치를 바꾸지 않고 재생을 끝낸다 | 자리가 없음을 뜻하는 `End`나 임의 회차를 만들지 않음. `line` 행의 도착 규칙에서 거부한다 |
 
 ## 12. 읽은 옛 원천
 

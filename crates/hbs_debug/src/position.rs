@@ -42,8 +42,8 @@ pub enum Location {
     /// and never turned into a place (an observation inside a window, a loop line, a missing or
     /// out-of-range round).
     Unplaced(StepRef),
-    /// The run position is not known: nothing was reported yet, or the last report was not
-    /// understood.
+    /// The position is not known: nothing was reported yet, the last report was not
+    /// understood, or the replay cannot determine its first place's loop count.
     NotKnown,
 }
 
@@ -81,4 +81,38 @@ pub enum BasisChange {
     /// An input outside the revisions changed: the DUT profile, the bench, the target, the
     /// registry, or a file read without a buffer.
     Input,
+}
+
+pub(crate) fn validate_file(
+    plan: &hbs_plan::RunnablePlan,
+    file: u32,
+) -> Result<(), crate::DebugError> {
+    if (file as usize) < plan.plan().files().len() {
+        Ok(())
+    } else {
+        Err(crate::DebugError::NoSuchFile { file })
+    }
+}
+
+impl Basis {
+    pub(crate) fn validate(&self, plan: &hbs_plan::RunnablePlan) -> Result<(), crate::DebugError> {
+        let mut seen = std::collections::HashSet::new();
+        for &(file, _) in &self.documents {
+            validate_file(plan, file)?;
+            if !seen.insert(file) {
+                return Err(crate::DebugError::FileTwice { file });
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn observe(&self, freshness: &mut Freshness, change: BasisChange) -> Freshness {
+        if match change {
+            BasisChange::Document { file, revision } => !self.documents.contains(&(file, revision)),
+            BasisChange::Input => true,
+        } {
+            *freshness = Freshness::Stale;
+        }
+        *freshness
+    }
 }

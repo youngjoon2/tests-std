@@ -8,19 +8,26 @@ use hbs_text::LineId;
 
 use crate::breakpoint::DebugDocument;
 use crate::error::DebugError;
+use crate::index::{Index, Kind};
 use crate::operation::{Operation, Unavailable};
-use crate::position::{Basis, BasisChange, Freshness, Position};
-use crate::table::ReplayRow;
-
-/// No skeleton value exists: [`Replay::start`] always answers the stage marker, so the methods
-/// below cannot be reached until S3-N7 gives the type its fields.
-#[derive(Clone, Debug)]
-enum Unbuilt {}
+use crate::position::{
+    Basis, BasisChange, Freshness, Location, Position, PositionClock, PositionSource,
+};
+use crate::table::{Arrival, ReplayCell, ReplayRow, replay_cell};
+use crate::walk::Cursor;
+use crate::{Breakpoint, Resolution};
 
 /// The replay of one runnable plan.
 #[derive(Clone, Debug)]
 pub struct Replay {
-    unbuilt: Unbuilt,
+    index: Arc<Index>,
+    basis: Basis,
+    cursor: Option<Cursor>,
+    opening: Option<Unavailable>,
+    freshness: Freshness,
+    stopped: bool,
+    breaks: Vec<bool>,
+    hits: Vec<Vec<(u32, LineId)>>,
 }
 
 /// What a manipulation of a replay did.
@@ -40,43 +47,180 @@ impl Replay {
     /// Opens a replay of `plan` at its first place, on `basis`, with the breakpoints of
     /// `documents` resolved against it (section 3.2).
     ///
-    /// Skeleton: every call answers [`DebugError::NotInThisStage`] until the implementation
-    /// package S3-N7 fills the body.
     pub fn start(
         plan: Arc<RunnablePlan>,
         basis: Basis,
         documents: &[DebugDocument<'_>],
     ) -> Result<Replay, DebugError> {
-        let _ = (plan, basis, documents);
-        Err(DebugError::NotInThisStage)
+        basis.validate(&plan)?;
+        let mut seen = std::collections::HashSet::new();
+        for document in documents {
+            crate::position::validate_file(&plan, document.file)?;
+            if !seen.insert(document.file) {
+                return Err(DebugError::FileTwice {
+                    file: document.file,
+                });
+            }
+        }
+        let index = Arc::new(Index::new(&plan)?);
+        let mut hits = vec![Vec::new(); index.entries.len()];
+        for document in documents {
+            for (breakpoint, resolution) in crate::breakpoint::resolve(&index, document) {
+                if let Breakpoint::Set(line) = breakpoint {
+                    let nodes = match resolution {
+                        Resolution::At { nodes } | Resolution::Moved { nodes, .. } => nodes,
+                        Resolution::NotSettable(_) | Resolution::Lost => continue,
+                    };
+                    for (at, entry) in index.entries.iter().enumerate() {
+                        if entry.selected
+                            && matches!(entry.kind, Kind::Place { .. })
+                            && nodes.contains(&entry.step)
+                        {
+                            hits[at].push((document.file, line));
+                        }
+                    }
+                }
+            }
+        }
+        let (cursor, opening) = match index.first_cursor() {
+            Ok(cursor) => (cursor, None),
+            Err(reason) => (None, Some(reason)),
+        };
+        let breaks = hits.iter().map(|hits| !hits.is_empty()).collect();
+        Ok(Self {
+            index,
+            basis,
+            cursor,
+            opening,
+            freshness: Freshness::Current,
+            stopped: false,
+            breaks,
+            hits,
+        })
     }
 
     /// The position of the replay: source `PlanReplay`, clock `Plan`.
     pub fn position(&self) -> Position {
-        match self.unbuilt {}
+        let location = match &self.cursor {
+            Some(cursor) => Location::Before(self.index.step(cursor.at, &cursor.rounds)),
+            None if self.opening.is_some() => Location::NotKnown,
+            None => Location::End,
+        };
+        Position {
+            source: PositionSource::PlanReplay,
+            location,
+            clock: PositionClock::Plan,
+            freshness: self.freshness,
+        }
     }
 
     /// The row of the replay table the replay is in now.
     pub fn row(&self) -> ReplayRow {
-        match self.unbuilt {}
+        if self.stopped {
+            ReplayRow::Stopped
+        } else if self.freshness == Freshness::Stale {
+            ReplayRow::Stale
+        } else {
+            match &self.cursor {
+                Some(cursor)
+                    if matches!(
+                        self.index.entries[cursor.at].kind,
+                        Kind::Place { scope: true }
+                    ) =>
+                {
+                    ReplayRow::Scope
+                }
+                Some(_) => ReplayRow::Line,
+                None if self.opening.is_some() => ReplayRow::Line,
+                None => ReplayRow::End,
+            }
+        }
     }
 
     /// Whether `operation` can be done now, without doing it: the cell of the table for the
     /// row, and the answer of its arrival rule.
     pub fn availability(&self, operation: Operation) -> Result<(), Unavailable> {
-        let _ = operation;
-        match self.unbuilt {}
+        self.arrival(operation).map(|_| ())
     }
 
     /// Does `operation` by the replay table.
     pub fn execute(&mut self, operation: Operation) -> ReplayOutcome {
-        let _ = operation;
-        match self.unbuilt {}
+        let arrival = match self.arrival(operation) {
+            Ok(arrival) => arrival,
+            Err(reason) => return ReplayOutcome::Unavailable(reason),
+        };
+        if operation == Operation::Stop {
+            self.stopped = true;
+            return ReplayOutcome::Stopped;
+        }
+        let hit = arrival
+            .as_ref()
+            .map_or_else(Vec::new, |cursor| self.hits[cursor.at].clone());
+        self.cursor = arrival;
+        ReplayOutcome::Moved { hit }
     }
 
     /// Takes a change of the basis and answers the freshness after it (section 4.3).
     pub fn observe_basis(&mut self, change: BasisChange) -> Freshness {
-        let _ = change;
-        match self.unbuilt {}
+        self.basis.observe(&mut self.freshness, change)
+    }
+
+    fn arrival(&self, operation: Operation) -> Result<Option<Cursor>, Unavailable> {
+        match replay_cell(self.row(), operation) {
+            ReplayCell::Unavailable(reason) => Err(reason),
+            ReplayCell::Arrive(Arrival::EndReplay) => Ok(self.cursor.clone()),
+            ReplayCell::Arrive(arrival) => {
+                if let Some(reason) = self.opening {
+                    return Err(reason);
+                }
+                match &self.cursor {
+                    Some(cursor) => self.index.advance(cursor, arrival, &self.breaks),
+                    None => Err(Unavailable::PlanEnd),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use hbs_plan::{PlanValue, SlotId};
+
+    #[test]
+    fn a_failed_arrival_keeps_the_exact_position_and_can_still_stop() {
+        let index = Arc::new(crate::index::tests::million_index());
+        let cursor = index.first_cursor().expect("known count");
+        let mut replay = Replay {
+            index,
+            cursor,
+            basis: Basis { documents: vec![] },
+            opening: None,
+            freshness: Freshness::Current,
+            stopped: false,
+            breaks: vec![],
+            hits: vec![],
+        };
+        Arc::make_mut(&mut replay.index).entries[2].kind =
+            Kind::Repeat(PlanValue::Slot(SlotId(99)));
+        let before = replay.position();
+        for operation in [
+            Operation::Continue,
+            Operation::StepOver,
+            Operation::StepIn,
+            Operation::StepOut,
+        ] {
+            assert_eq!(
+                replay.availability(operation),
+                Err(Unavailable::RoundsUnknown)
+            );
+            assert_eq!(
+                replay.execute(operation),
+                ReplayOutcome::Unavailable(Unavailable::RoundsUnknown)
+            );
+            assert_eq!(replay.position(), before);
+        }
+        assert_eq!(replay.execute(Operation::Stop), ReplayOutcome::Stopped);
+        assert_eq!(replay.position(), before);
     }
 }

@@ -8,10 +8,7 @@
 //! caller translates from the engine's events (stage 5). Reasons are code spellings only; the
 //! layer that shows them holds the words.
 //!
-//! Stage 3 brings the contract (package S3-C4, row d): the names, the spellings, the data of
-//! both tables and the breakpoint set are real. The bodies of [`resolve_breakpoints`],
-//! [`reattach`], [`Replay`] and [`Live`] answer [`DebugError::NotInThisStage`] until the
-//! implementation package S3-N7 fills them (section 9 of the description document).
+//! Replays walk a folded plan; run mirrors change only when the caller reports a state.
 
 /// Declares a fieldless enum of code spellings: the variants in order, `ALL` with every value
 /// in that order, and `as_str`. The discriminant of a value is its place in `ALL`; the two
@@ -46,11 +43,13 @@ macro_rules! spelled {
 
 mod breakpoint;
 mod error;
+mod index;
 mod live;
 mod operation;
 mod position;
 mod replay;
 mod table;
+mod walk;
 
 pub use breakpoint::{
     BlockHead, Breakpoint, Breakpoints, DebugDocument, HeadOf, LineMapping, NotSettable,
