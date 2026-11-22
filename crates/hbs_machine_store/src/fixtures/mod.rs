@@ -1,8 +1,5 @@
-//! Hand-made contract 51 values. Writers are explicit S3-N3 boundaries and never touch a
+//! Hand-made contract 51 values. Writers use the product transaction and never touch a
 //! real app-data place. The caller must supply its test root under target/.
-
-#[cfg(test)]
-mod host_tests;
 
 use hbs_bench::{IdentityState, ReportedIdentity, Version};
 use hbs_catalog::PackPlace;
@@ -99,14 +96,26 @@ pub fn channel() -> ChannelKey {
     }
 }
 
-pub fn write_trust(_root: &StoreRoot, _record: &TrustRecord) -> Result<(), StoreError> {
-    Err(StoreError::NotInThisStage {
-        operation: "fixture_write_trust",
+pub fn write_trust(root: &StoreRoot, record: &TrustRecord) -> Result<(), StoreError> {
+    crate::storage::transaction(root, crate::format::FileKind::Trust, |data| {
+        *data = crate::codec::Data::Trust(record.clone());
+        Ok(())
     })
 }
 
-pub fn write_permit(_root: &StoreRoot, _permit: &Permit) -> Result<(), StoreError> {
-    Err(StoreError::NotInThisStage {
-        operation: "fixture_write_permit",
+pub fn write_permit(root: &StoreRoot, permit: &Permit) -> Result<(), StoreError> {
+    crate::storage::transaction(root, crate::format::FileKind::Permits, |data| {
+        let crate::codec::Data::Permits(entries) = data else {
+            return Err(crate::storage::wrong_kind(
+                root,
+                crate::format::FileKind::Permits,
+            ));
+        };
+        if let Some(existing) = entries.iter_mut().find(|entry| entry.id == permit.id) {
+            *existing = permit.clone();
+        } else {
+            entries.push(permit.clone());
+        }
+        Ok(())
     })
 }

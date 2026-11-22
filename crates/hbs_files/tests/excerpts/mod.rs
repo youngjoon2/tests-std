@@ -3,7 +3,7 @@
 //! `\xNN`, and the cut to `EXCERPT_WIDTH` units. Every expected value is counted by hand from
 //! the bytes written in the test. A TOML syntax error carries the excerpt of its range.
 
-use hbs_files::{EXCERPT_WIDTH, Excerpt, TomlError, excerpt, parse_toml};
+use hbs_files::{EXCERPT_WIDTH, Excerpt, TomlError, excerpt, excerpt_at, parse_toml};
 use hbs_text::ByteRange;
 
 fn at(bytes: &[u8], offset: usize) -> Option<Excerpt> {
@@ -24,6 +24,18 @@ fn shown(line: usize, column: usize, text: &str) -> Option<Excerpt> {
         cut_head: false,
         cut_tail: false,
     })
+}
+
+/// Catches treating byte offsets as scalar columns or discarding invalid source bytes.
+#[test]
+fn an_offset_only_caller_gets_the_same_hand_counted_source_places() {
+    let bytes = b"a\r\n\xEA\xB0\x80=\xFF\n";
+    assert_eq!(excerpt_at(bytes, 3), shown(2, 1, "가=\\xFF"));
+    assert_eq!(excerpt_at(bytes, 4), None);
+    assert_eq!(excerpt_at(bytes, 6), shown(2, 2, "가=\\xFF"));
+    assert_eq!(excerpt_at(bytes, 7), shown(2, 3, "가=\\xFF"));
+    assert_eq!(excerpt_at(bytes, 9), shown(3, 1, ""));
+    assert_eq!(excerpt_at(bytes, 10), None);
 }
 
 #[test]

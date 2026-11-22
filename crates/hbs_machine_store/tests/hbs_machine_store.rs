@@ -4,3 +4,6 @@
 
 #[cfg(feature = "fixtures")]
 mod contract;
+
+#[cfg(feature = "fixtures")]
+mod storage;

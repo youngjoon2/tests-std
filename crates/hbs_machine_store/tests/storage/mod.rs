@@ -1,0 +1,404 @@
+//! Independent hand bytes, injected liveness and real file transactions under target/.
+
+mod concurrency;
+mod malformed;
+mod properties;
+
+use std::fs;
+use std::path::PathBuf;
+
+use hbs_catalog::{PackPlace, PackState};
+use hbs_machine_store::fixtures;
+use hbs_machine_store::format::FileKind;
+use hbs_machine_store::read::{PackCandidate, StoreError, StoreRoot, TrustReader, pack_states};
+use hbs_machine_store::write::*;
+use hbs_schema::fixtures::{digest, name};
+
+const HAND: [(FileKind, &[u8]); 5] = [
+    (
+        FileKind::Trust,
+        include_bytes!("../../../../fixtures/s3/store/trust.json"),
+    ),
+    (
+        FileKind::Conformance,
+        include_bytes!("../../../../fixtures/s3/store/conformance.json"),
+    ),
+    (
+        FileKind::Permits,
+        include_bytes!("../../../../fixtures/s3/store/permits.json"),
+    ),
+    (
+        FileKind::Locks,
+        include_bytes!("../../../../fixtures/s3/store/locks.json"),
+    ),
+    (
+        FileKind::Energize,
+        include_bytes!("../../../../fixtures/s3/store/energize.json"),
+    ),
+];
+
+fn scratch() -> (PathBuf, StoreRoot) {
+    let folder = hbs_testkit::scratch_dir("machine-store");
+    let root = match StoreRoot::new(folder.join("저장 자리")) {
+        Ok(root) => root,
+        Err(error) => panic!("root: {error:?}"),
+    };
+    (folder, root)
+}
+
+fn writer(root: &StoreRoot) -> MachineStore {
+    match MachineStore::open_writer(root.clone()) {
+        Ok(store) => store,
+        Err(error) => panic!("writer: {error:?}"),
+    }
+}
+
+fn put_hand(root: &StoreRoot) {
+    if let Err(error) = fs::create_dir_all(root.as_path()) {
+        panic!("directory: {error}");
+    }
+    for (kind, bytes) in HAND {
+        if let Err(error) = fs::write(root.as_path().join(kind.filename()), bytes) {
+            panic!("hand bytes: {error}");
+        }
+    }
+}
+
+fn other_owner() -> Owner {
+    let mut owner = fixtures::owner();
+    owner.session = "EXAMPLE_SECOND_SESSION".to_owned();
+    owner.engine.created += 10;
+    owner.adapters[0].process.created += 10;
+    owner
+}
+
+fn observations(engine: ProcessLife, adapter: ProcessLife) -> Vec<ProcessObservation> {
+    let owner = fixtures::owner();
+    vec![
+        ProcessObservation {
+            process: owner.engine,
+            life: engine,
+        },
+        ProcessObservation {
+            process: owner.adapters[0].process,
+            life: adapter,
+        },
+    ]
+}
+
+/// Catches a missing file becoming an IO error, or a read silently creating the machine root.
+#[test]
+fn absent_files_are_empty_values_without_creating_the_root() {
+    let (folder, root) = scratch();
+    let reader = TrustReader::open(root.clone()).unwrap();
+    assert!(reader.read_trust().unwrap().entries.is_empty());
+    let store = writer(&root);
+    assert_eq!(store.read_permit(&name("absent")).unwrap(), None);
+    assert_eq!(
+        store
+            .read_conformance(&fixtures::conformance().key)
+            .unwrap(),
+        None
+    );
+    assert!(store.device_locks().unwrap().is_empty());
+    assert!(store.survivors().unwrap().is_empty());
+    assert!(!root.as_path().exists());
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Catches serializer and parser agreeing with each other on the wrong storage spelling.
+#[test]
+fn the_five_independent_hand_files_read_as_the_declared_values() {
+    let (folder, root) = scratch();
+    put_hand(&root);
+    let store = writer(&root);
+    assert_eq!(
+        TrustReader::open(root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap(),
+        fixtures::trust_record()
+    );
+    let result = fixtures::conformance();
+    assert_eq!(
+        store.read_conformance(&result.key).unwrap(),
+        Some(ConformanceRead {
+            saved: result.clone(),
+            effective: result.capabilities
+        })
+    );
+    assert_eq!(
+        store.read_permit(&fixtures::permit().id).unwrap(),
+        Some(fixtures::permit())
+    );
+    assert_eq!(
+        store.device_locks().unwrap(),
+        vec![DeviceLock {
+            key: fixtures::device_key(),
+            owner: fixtures::owner()
+        }]
+    );
+    assert_eq!(
+        store.survivors().unwrap(),
+        vec![Survivor {
+            channel: fixtures::channel(),
+            owner: fixtures::owner(),
+            intent: IntentKind::Energize
+        }]
+    );
+    // Each public writer emits the same object as the independently written contract.
+    store
+        .enable_pack(fixtures::trust_record().entries.remove(0))
+        .unwrap();
+    store.record_conformance(fixtures::conformance()).unwrap();
+    fixtures::write_permit(&root, &fixtures::permit()).unwrap();
+    store
+        .acquire_device(
+            fixtures::device_key(),
+            fixtures::owner(),
+            &observations(ProcessLife::Gone, ProcessLife::Gone),
+        )
+        .unwrap();
+    store
+        .record_intent(
+            fixtures::channel(),
+            &fixtures::owner(),
+            IntentKind::Energize,
+        )
+        .unwrap();
+    for (kind, expected) in HAND {
+        let written = fs::read(root.as_path().join(kind.filename())).unwrap();
+        assert!(written.ends_with(b"\n"));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&written).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(expected).unwrap()
+        );
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Catches trusting only the manifest or pack id, and a disable removing another version/place.
+#[test]
+fn trust_is_bound_to_all_listed_bytes_version_and_place() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    let mut entry = fixtures::trust_record().entries.remove(0);
+    let first = hbs_files::pack_digest(&[
+        ("pack.toml".into(), hbs_files::digest(b"manifest")),
+        ("driver.txt".into(), hbs_files::digest(b"before")),
+    ]);
+    let changed = hbs_files::pack_digest(&[
+        ("pack.toml".into(), hbs_files::digest(b"manifest")),
+        ("driver.txt".into(), hbs_files::digest(b"after")),
+    ]);
+    entry.digest = first.clone();
+    store.enable_pack(entry.clone()).unwrap();
+    let candidate = PackCandidate {
+        pack: entry.pack.clone(),
+        version: entry.version,
+        place: entry.place,
+        digest: first,
+    };
+    let mut newer = candidate.clone();
+    newer.version.patch += 1;
+    let mut elsewhere = candidate.clone();
+    elsewhere.place = PackPlace::User;
+    let mut edited = candidate.clone();
+    edited.digest = changed;
+    let record = TrustReader::open(root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap();
+    assert_eq!(
+        pack_states(&record, &[candidate, edited, newer, elsewhere])
+            .unwrap()
+            .iter()
+            .map(|entry| entry.state)
+            .collect::<Vec<_>>(),
+        [
+            PackState::Enabled,
+            PackState::Changed,
+            PackState::NotEnabled,
+            PackState::NotEnabled
+        ]
+    );
+    let mut second = entry.clone();
+    second.place = PackPlace::User;
+    store.enable_pack(second.clone()).unwrap();
+    store
+        .disable_pack(&entry.pack, entry.version, entry.place)
+        .unwrap();
+    assert_eq!(
+        TrustReader::open(root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap()
+            .entries,
+        [second]
+    );
+    let mut duplicate = record.clone();
+    duplicate.entries.extend(record.entries);
+    assert!(matches!(
+        pack_states(&duplicate, &[]),
+        Err(StoreError::Format { .. })
+    ));
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Catches deleting saved evidence on digest change or elevating it for another driver's bytes.
+#[test]
+fn conformance_keeps_saved_evidence_and_downgrades_only_effective_levels() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    let saved = fixtures::conformance();
+    store.record_conformance(saved.clone()).unwrap();
+    let mut current = saved.key.clone();
+    current.pack_digest = digest('c');
+    let read = store.read_conformance(&current).unwrap().unwrap();
+    assert_eq!(read.saved, saved);
+    assert_eq!(
+        read.effective,
+        vec![CapabilityLevel {
+            capability: name("output"),
+            level: ConformanceLevel::Declared
+        }]
+    );
+    current.version.patch += 1;
+    assert_eq!(store.read_conformance(&current).unwrap(), None);
+    let mut replaced = saved.clone();
+    replaced.key.pack_digest = digest('d');
+    store.record_conformance(replaced.clone()).unwrap();
+    assert_eq!(
+        store
+            .read_conformance(&replaced.key)
+            .unwrap()
+            .unwrap()
+            .saved,
+        replaced
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Catches freeing ownership when only the engine died, accepting reused PIDs or stale observations.
+#[test]
+fn only_exact_gone_observations_for_engine_and_every_adapter_allow_replacement() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    let first = store
+        .acquire_device(fixtures::device_key(), fixtures::owner(), &[])
+        .unwrap();
+    let path = root.as_path().join(FileKind::Locks.filename());
+    let original = fs::read(&path).unwrap();
+    for lives in [
+        observations(ProcessLife::Alive, ProcessLife::Gone),
+        observations(ProcessLife::Gone, ProcessLife::Alive),
+        observations(ProcessLife::Alive, ProcessLife::Alive),
+    ] {
+        assert_eq!(
+            store.acquire_device(fixtures::device_key(), other_owner(), &lives),
+            Err(LockError::Busy {
+                owner: fixtures::owner()
+            })
+        );
+    }
+    let gone = observations(ProcessLife::Gone, ProcessLife::Gone);
+    let mut reused = gone.clone();
+    reused[0].process.created += 1;
+    let mut repeated = gone.clone();
+    repeated.push(gone[0].clone());
+    let mut conflicting = gone.clone();
+    conflicting.push(ProcessObservation {
+        process: gone[0].process,
+        life: ProcessLife::Alive,
+    });
+    for lives in [
+        Vec::new(),
+        vec![gone[0].clone()],
+        reused,
+        repeated,
+        conflicting,
+        observations(
+            ProcessLife::Gone,
+            ProcessLife::Unknown {
+                detail: "fixture observation failed".into(),
+            },
+        ),
+    ] {
+        assert_eq!(
+            store.acquire_device(fixtures::device_key(), other_owner(), &lives),
+            Err(LockError::LifeUnknown {
+                owner: fixtures::owner(),
+                observations: lives
+            })
+        );
+    }
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let second = store
+        .acquire_device(fixtures::device_key(), other_owner(), &gone)
+        .unwrap();
+    assert_eq!(
+        store.release_device(&first),
+        Err(LockError::OwnerChanged {
+            current: Some(other_owner())
+        })
+    );
+    assert_eq!(
+        store.acquire_device(fixtures::device_key(), fixtures::owner(), &gone),
+        Err(LockError::LifeUnknown {
+            owner: other_owner(),
+            observations: gone
+        })
+    );
+    store.release_device(&second).unwrap();
+    assert!(store.device_locks().unwrap().is_empty());
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Catches power settlement clearing an interrupted image, or another owner erasing either intent.
+#[test]
+fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    for intent in [IntentKind::Energize, IntentKind::ImageChange] {
+        store
+            .record_intent(fixtures::channel(), &fixtures::owner(), intent)
+            .unwrap();
+        store
+            .record_intent(fixtures::channel(), &fixtures::owner(), intent)
+            .unwrap();
+        assert!(matches!(
+            store.record_intent(fixtures::channel(), &other_owner(), intent),
+            Err(StoreError::Conflict { .. })
+        ));
+    }
+    drop(store);
+    let store = writer(&root);
+    assert_eq!(store.survivors().unwrap().len(), 2);
+    assert!(matches!(
+        store.settle_channel(&fixtures::channel(), &other_owner(), Settled::Confirmed),
+        Err(StoreError::Conflict { .. })
+    ));
+    assert!(matches!(
+        store.finish_image(&fixtures::channel(), &other_owner()),
+        Err(StoreError::Conflict { .. })
+    ));
+    store
+        .settle_channel(&fixtures::channel(), &fixtures::owner(), Settled::Commanded)
+        .unwrap();
+    assert_eq!(
+        store.survivors().unwrap(),
+        [Survivor {
+            channel: fixtures::channel(),
+            owner: fixtures::owner(),
+            intent: IntentKind::ImageChange
+        }]
+    );
+    store
+        .finish_image(&fixtures::channel(), &fixtures::owner())
+        .unwrap();
+    assert!(store.survivors().unwrap().is_empty());
+    store
+        .settle_channel(&fixtures::channel(), &fixtures::owner(), Settled::Confirmed)
+        .unwrap();
+    fs::remove_dir_all(folder).unwrap();
+}

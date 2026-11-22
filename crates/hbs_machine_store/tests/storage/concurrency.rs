@@ -1,0 +1,203 @@
+use super::*;
+use std::fs::OpenOptions;
+use std::os::windows::fs::OpenOptionsExt;
+use std::sync::{Arc, Barrier};
+use std::time::Duration;
+
+/// Catches replacing a file outside the exclusive transaction, hidden retries and lost updates.
+#[test]
+fn concurrent_writers_report_contention_and_keep_every_successful_update() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    store
+        .enable_pack(fixtures::trust_record().entries.remove(0))
+        .unwrap();
+    let guard = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.as_path().join("trust.json.write-lock"))
+        .unwrap();
+    guard.try_lock().unwrap();
+    assert!(matches!(
+        store.disable_pack(
+            &fixtures::trust_record().entries[0].pack,
+            fixtures::trust_record().entries[0].version,
+            PackPlace::Project
+        ),
+        Err(StoreError::WriteBusy { .. })
+    ));
+    drop(guard);
+    let barrier = Arc::new(Barrier::new(16));
+    let threads: Vec<_> = (1..=16)
+        .map(|index| {
+            let root = root.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let store = writer(&root);
+                let mut entry = fixtures::trust_record().entries.remove(0);
+                entry.version.patch = index;
+                barrier.wait();
+                (index, store.enable_pack(entry))
+            })
+        })
+        .collect();
+    let mut succeeded = vec![0];
+    for thread in threads {
+        let (index, result) = thread.join().unwrap();
+        match result {
+            Ok(()) => succeeded.push(index),
+            Err(StoreError::WriteBusy { .. }) => {}
+            other => panic!("unexpected writer result: {other:?}"),
+        }
+    }
+    assert!(succeeded.len() >= 2);
+    let mut saved: Vec<_> = TrustReader::open(root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap()
+        .entries
+        .into_iter()
+        .map(|entry| entry.version.patch)
+        .collect();
+    saved.sort_unstable();
+    succeeded.sort_unstable();
+    assert_eq!(saved, succeeded);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Catches losing a common save failure or replacing the old bytes when Windows denies replacement.
+#[test]
+fn failed_atomic_replacement_keeps_the_previous_bytes_and_reports_its_step() {
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    let entry = fixtures::trust_record().entries.remove(0);
+    store.enable_pack(entry.clone()).unwrap();
+    let path = root.as_path().join(FileKind::Trust.filename());
+    let previous = fs::read(&path).unwrap();
+    // FILE_SHARE_READ: reads work, but replacing/deleting this file is refused until close.
+    let held = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .unwrap();
+    let mut changed = entry;
+    changed.digest = digest('c');
+    let result = store.enable_pack(changed.clone());
+    assert!(
+        matches!(result, Err(StoreError::Save { ref failure, .. }) if matches!(failure.as_ref(), hbs_files::SaveFailure::Step { step: hbs_files::SaveStep::Replace, .. })),
+        "{result:?}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), previous);
+    drop(held);
+    store.enable_pack(changed.clone()).unwrap();
+    assert_eq!(
+        TrustReader::open(root.clone())
+            .unwrap()
+            .read_trust()
+            .unwrap()
+            .entries,
+        [changed]
+    );
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Catches making device ownership process-local or relying on Drop to persist an intention.
+#[test]
+fn another_process_is_busy_and_an_abrupt_process_exit_leaves_intentions() {
+    const CASE: &str = "storage::concurrency::another_process_is_busy_and_an_abrupt_process_exit_leaves_intentions";
+    const CHILD: &str = "hbs store child ";
+    if let Some(mode) = std::env::args().find_map(|arg| arg.strip_prefix(CHILD).map(str::to_owned))
+    {
+        let root = StoreRoot::new(std::env::current_dir().unwrap()).unwrap();
+        let store = writer(&root);
+        match mode.as_str() {
+            "busy" => {
+                assert_eq!(
+                    store.acquire_device(
+                        fixtures::device_key(),
+                        other_owner(),
+                        &observations(ProcessLife::Alive, ProcessLife::Alive)
+                    ),
+                    Err(LockError::Busy {
+                        owner: fixtures::owner()
+                    })
+                );
+                println!("EXAMPLE_OWNER_BUSY");
+            }
+            "crash" => {
+                store
+                    .record_intent(
+                        fixtures::channel(),
+                        &fixtures::owner(),
+                        IntentKind::Energize,
+                    )
+                    .unwrap();
+                store
+                    .record_intent(
+                        fixtures::channel(),
+                        &fixtures::owner(),
+                        IntentKind::ImageChange,
+                    )
+                    .unwrap();
+                std::process::exit(17); // Deliberately bypass Drop after durable acknowledgment.
+            }
+            other => panic!("unknown child mode {other}"),
+        }
+        return;
+    }
+    let limits = hbs_testkit::Limits {
+        case: Duration::from_secs(30),
+        reap: Duration::from_secs(10),
+    };
+    if hbs_testkit::supervise(CASE, limits) == hbs_testkit::Role::Supervisor {
+        return;
+    }
+    let (folder, root) = scratch();
+    let store = writer(&root);
+    store
+        .acquire_device(fixtures::device_key(), fixtures::owner(), &[])
+        .unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let run = |mode: &str| {
+        hbs_testkit::run_bounded(
+            &exe,
+            &[
+                "--exact".into(),
+                CASE.into(),
+                "--nocapture".into(),
+                "--skip".into(),
+                format!("{CHILD}{mode}").into(),
+            ],
+            root.as_path(),
+            b"",
+            limits,
+        )
+    };
+    let busy = run("busy");
+    assert_eq!(busy.exit_code, Some(0));
+    assert!(
+        String::from_utf8(busy.stdout)
+            .unwrap()
+            .contains("EXAMPLE_OWNER_BUSY")
+    );
+    let crash = run("crash");
+    assert_eq!(crash.exit_code, Some(17));
+    let reopened = writer(&root);
+    assert_eq!(
+        reopened
+            .survivors()
+            .unwrap()
+            .iter()
+            .map(|entry| entry.intent)
+            .collect::<Vec<_>>(),
+        [IntentKind::Energize, IntentKind::ImageChange]
+    );
+    assert_eq!(
+        reopened.device_locks().unwrap(),
+        [DeviceLock {
+            key: fixtures::device_key(),
+            owner: fixtures::owner()
+        }]
+    );
+    fs::remove_dir_all(folder).unwrap();
+}

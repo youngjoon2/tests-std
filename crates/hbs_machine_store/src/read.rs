@@ -68,9 +68,6 @@ pub enum StoreError {
         file: PathBuf,
         detail: String,
     },
-    NotInThisStage {
-        operation: &'static str,
-    },
 }
 
 /// The app's trust reader. It cannot return or be converted into a MachineStore.
@@ -90,56 +87,62 @@ pub struct TrustReader {
 }
 
 impl TrustReader {
-    pub fn open(_root: StoreRoot) -> Result<Self, StoreError> {
-        Err(StoreError::NotInThisStage {
-            operation: "open_trust",
-        })
+    pub fn open(root: StoreRoot) -> Result<Self, StoreError> {
+        let reader = Self { root };
+        reader.read_trust()?;
+        Ok(reader)
     }
 
     pub fn read_trust(&self) -> Result<TrustRecord, StoreError> {
-        let _ = &self.root;
-        Err(StoreError::NotInThisStage {
-            operation: "read_trust",
-        })
+        match crate::storage::load(&self.root, crate::format::FileKind::Trust)? {
+            crate::codec::Data::Trust(record) => Ok(record),
+            _ => Err(crate::storage::wrong_kind(
+                &self.root,
+                crate::format::FileKind::Trust,
+            )),
+        }
     }
 }
 
 /// Computes states for exact loaded pack identities, preserving candidate order. The store
-/// body and this rule are supplied together by S3-N3, never replaced by an empty record.
+/// rule does not grant Product trust; that comes only from the product's expected digest table.
 pub fn pack_states(
-    _record: &TrustRecord,
-    _found: &[PackCandidate],
+    record: &TrustRecord,
+    found: &[PackCandidate],
 ) -> Result<Vec<PackTrustState>, StoreError> {
-    Err(StoreError::NotInThisStage {
-        operation: "pack_states",
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reader_and_state_rule_keep_their_stage_boundary() {
-        let root = StoreRoot::new(PathBuf::from(r"C:\EXAMPLE\store")).unwrap();
-        assert!(matches!(
-            TrustReader::open(root.clone()),
-            Err(StoreError::NotInThisStage {
-                operation: "open_trust"
-            })
-        ));
-        let reader = TrustReader { root };
-        assert_eq!(
-            reader.read_trust(),
-            Err(StoreError::NotInThisStage {
-                operation: "read_trust"
-            })
+    use hbs_catalog::PackState;
+    let mut entries = std::collections::HashMap::new();
+    for entry in &record.entries {
+        let key = (
+            &entry.pack,
+            entry.version,
+            crate::codec::place_text(entry.place),
         );
-        assert_eq!(
-            pack_states(&TrustRecord { entries: vec![] }, &[]),
-            Err(StoreError::NotInThisStage {
-                operation: "pack_states"
-            })
-        );
+        if entries.insert(key, &entry.digest).is_some() {
+            return Err(StoreError::Format {
+                file: PathBuf::from(crate::format::FileKind::Trust.filename()),
+                detail: "repeated trust key".to_owned(),
+                excerpt: None,
+            });
+        }
     }
+    Ok(found
+        .iter()
+        .map(|candidate| {
+            let key = (
+                &candidate.pack,
+                candidate.version,
+                crate::codec::place_text(candidate.place),
+            );
+            let state = match entries.get(&key) {
+                None => PackState::NotEnabled,
+                Some(digest) if **digest == candidate.digest => PackState::Enabled,
+                Some(_) => PackState::Changed,
+            };
+            PackTrustState {
+                candidate: candidate.clone(),
+                state,
+            }
+        })
+        .collect())
 }

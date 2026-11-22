@@ -6,7 +6,7 @@
 
 프로세스를 띄우거나 끝내지 않고, 생존 여부를 OS에 묻지 않는다. 네트워크·장비·환경 변수·설정을 읽지 않는다. 허가가 맞는지, 무장해도 되는지, 안전화 증거가 충분한지를 판단하지 않는다. 그 판단과 프로세스 관찰은 호스트·엔진의 몫이다. 전송 필드/코덱은 없으며 JSON 저장 모양은 이 크레이트가 가진다.
 
-이 판은 계약 행이다. 저장 본문은 11절의 구별되는 NotInThisStage이며 S3-N3이 채운다. 뿌리 값·제품 뿌리·파일 종류/판 철자·장비 키 정규화·손 fixture 값은 진짜다. 파일을 읽은 척하거나 빈 저장을 성공으로 돌려주지 않는다.
+S3-N3이 저장 본문을 채웠다. `codec`는 엄격한 판별 JSON 읽기와 쓰기, `storage`는 한도 있는 읽기와 배타 read/modify/replace를 맡는 비공개 모듈이다. 공개 `read`와 `write`는 3절의 분리된 표면을 유지한다. 파일이 없는 경우만 항목 없음이며, 읽기 실패를 빈 저장으로 바꾸지 않는다.
 
 ## 2. 뿌리와 파일 자리
 
@@ -32,7 +32,7 @@
 
 `read`의 데이터: `TrustEntry { pack: TypeName, version: hbs_bench::Version, place: PackPlace, digest: Digest, interpreter: Option<PathBuf> }`, `TrustRecord { entries: Vec<TrustEntry> }`, `PackCandidate { pack, version, place, digest }`, `PackTrustState { candidate, state: PackState }`. 같은 id라도 판·자리·바이트가 다를 수 있으므로 FoundPack의 이름만으로 상태를 정하지 않는다. FoundPack은 아직 매니페스트 바이트뿐이고 완전한 pack digest가 없으므로 이 입력은 이미 읽은 파일의 pack_digest를 가진 PackCandidate다.
 
-`read::pack_states(&TrustRecord, &[PackCandidate]) -> Result<Vec<PackTrustState>, StoreError>`는 후보 순서 그대로 상태를 준다. 이는 물결 N3에서 본문을 채운다. G에 열 표면은 `read::{StoreRoot, StoreError, TrustReader, TrustEntry, TrustRecord, PackCandidate, PackTrustState, product_root, pack_states}`와 시험의 `fixtures`다. `format`과 `write`는 앱의 제품 코드에 열지 않는다. 주도 세션이 보호된 machine-store-app 정책을 이 경계로 좁힌다. 이 행은 정책을 고치지 않는다.
+`read::pack_states(&TrustRecord, &[PackCandidate]) -> Result<Vec<PackTrustState>, StoreError>`는 후보 순서 그대로 상태를 준다. G에 열 표면은 `read::{StoreRoot, StoreError, TrustReader, TrustEntry, TrustRecord, PackCandidate, PackTrustState, product_root, pack_states}`와 시험의 `fixtures`다. `format`과 `write`는 앱의 제품 코드에 열지 않는다. 주도 세션이 보호된 machine-store-app 정책을 이 경계로 좁힌다. 이 행은 정책을 고치지 않는다.
 
 호스트는 `write::MachineStore::open_writer(StoreRoot)`를 쓴다. 쓰는 메서드는 읽기 표면의 이름과 겹치지 않는다. 아래 전부 Result이며 StoreError, 장비 잠금 두 함수는 LockError다.
 
@@ -57,11 +57,13 @@
 
 UTF-8 JSON 객체이며 store_revision 정수 1과 파일 종류의 배열을 갖는다. 공백/키 순서는 의미가 없고 쓰기는 사람이 읽을 수 있는 들여쓰기 JSON과 마지막 LF를 쓴다. 읽기는 2 MiB/줄 64 KiB의 공통 InputClass::MachineStore 한도를 적용한다. JSON의 반복 키, 미지의 멤버/갈래, 잘못된 이름/버전/digest/절대 인터프리터 경로, 의미상 중복 키는 Format이다. 모르는 revision은 VersionUnknown이며 발견한 원문 값과 발췌를 보존한다. 파일이 없으면 그 파일 종류의 항목이 없다는 값이다. 읽기 오류·깨진 파일·모르는 판을 빈 파일로 바꾸거나 덮어쓰지 않는다. 기존 파일을 자동 이동/삭제/재생성하지 않는다.
 
-`StoreError`는 AppFolders, RootNotAbsolute, Io(파일·작업·OS 코드·글), Format(파일·이유·Excerpt), VersionUnknown(파일·발견한 값·Excerpt), Save(파일·공통 SaveFailure), Conflict(파일·현재 기록과 요청이 충돌한 이유), WriteBusy(파일·이유), NotInThisStage(작업)다. 알 수 없는 시스템 원인은 원문 그대로다. SaveFailure의 원인·실패 걸음·남은 임시 파일 및 cleanup 실패를 잃지 않는다.
+`StoreError`는 AppFolders, RootNotAbsolute, Io(파일·작업·OS 코드·글), Format(파일·이유·Excerpt), VersionUnknown(파일·발견한 값·Excerpt), Save(파일·공통 SaveFailure), Conflict(파일·현재 기록과 요청이 충돌한 이유), WriteBusy(파일·이유)다. 알 수 없는 시스템 원인은 원문 그대로다. SaveFailure의 원인·실패 걸음·남은 임시 파일 및 cleanup 실패를 잃지 않는다.
 
 S3-N3의 모든 파일 내용 쓰기는 `hbs_files::prepare_save` → `save_file` 한 구현을 부른다. 제품이 별도 temp/rename 몸을 두지 않는다. 부모 폴더 생성은 writer의 일이며 reader는 뿌리/파일을 만들지 않는다. 먼저 읽기·판·모양 검사를 끝내고, 같은 파일의 read/modify/replace 전체 동안 파일 쓰기 차례를 배타화한다. 여러 프로세스/스레드의 쓰기가 서로의 갱신을 잃지 않아야 한다. 얻지 못한 배타 쓰기 차례는 WriteBusy/Io로 즉시 보이며 유휴 폴링·sleep·묵시적 재시도는 없다. 장비 소유의 수명은 이 짧은 파일 쓰기 차례와 별개이며 7절의 호스트 생존 값으로 정한다. 크레이트가 OS 프로세스 잠금으로 장비 소유를 대신하지 않는다.
 
 파일 배타화로 읽은 판부터 교체까지 보호한 뒤 SaveBaseline::Replace를 명시한다. 비교 실패 뒤의 대체 길로 쓰는 것이 아니다. 잠긴/읽기 전용 파일과 공통 저장 실패는 오류이며 옛 바이트를 유지한다. 여러 파일을 한 번에 원자적으로 바꾸는 보장은 없다. 통전 의도가 성공적으로 저장된 뒤에만 해당 지령을 보내는 것이 호스트의 의무다.
+
+N3의 배타화 읽기: 파일마다 `<이름>.write-lock`(예: `trust.json.write-lock`)이라는 빈 파일을 두고 `File::try_lock`으로 짧은 쓰기 차례를 얻는다. 이 파일은 교체하거나 지우지 않아 읽기부터 데이터 파일 교체까지 같은 파일 신원을 잠근다. 경쟁자는 즉시 WriteBusy를 받고 재시도하지 않는다. 핸들을 닫으면 이 차례만 끝나며 장비 소유 기록에는 영향이 없다. `open_writer`는 다섯 파일의 기존 내용을 검사하고, 각 쓰기는 차례를 얻은 뒤 해당 파일을 다시 검사한다. 호출자가 준 항목도 같은 닫힌 문법과 의미상 중복 검사를 통과해야 저장한다. `TrustReader::open`과 `read_trust`도 각각 현재 파일을 읽고 검사하며 파일을 만들지 않는다.
 
 ## 5. 신뢰 기록과 적합성
 
@@ -93,11 +95,17 @@ ChannelKey는 벤치·장비·끝점·역할 Name과 channel String(장비가 �
 
 settle_channel은 호스트가 가장 좋은 수준의 Settled::Confirmed 또는 Commanded를 얻었을 때 Energize 의도만 지운다. Unknown/Failed라는 지움 수준은 없다. 정확한 소유자와 맞지 않으면 오류이고 기록을 지우지 않는다. 이미지 변경 의도는 안전 지령으로 지워지지 않는다. 성공한 해당 이미지 동작의 완료를 받은 호스트만 finish_image로 지운다. 끊긴 굽기의 기록은 남아 다음 시작에 `이미지 상태 알 수 없음`으로 보인다.
 
+지울 종류의 해당 의도가 없으면 지움은 성공이다. 이는 통전 지령 전에 멈춘 채널도 안전화 결과를 기록할 수 있게 하며 다른 종류의 의도를 지우거나 안전을 추론하지 않는다. 같은 소유자가 같은 의도를 다시 기록하는 것도 항목 하나를 유지한다. 남아 있는 해당 의도의 소유자가 다르면 여전히 Conflict다.
+
 survivors는 남은 모든 의도를 이름·소유자·종류 그대로 준다. 엔진이 살아 있지 않다는 이유로 항목을 빼지 않는다. Energize는 `통전 가능성 남음`이며 실제 통전의 확인이나 측정이 아니다. 다음 시작은 벤치·장비·끝점·채널·역할을 보여 주고 `안전 상태로`를 제안한다. 자동으로 완료/안전으로 바꾸지 않는다.
 
 ## 9. 저장 견본과 세부 모양
 
 다음 다섯 견본은 손으로 쓴 JSON이다. 파일 종류마다 revision 1 객체 한 개다. 각 digest는 예시 값이며 private 주소/포트/시리얼/자격 증명이 아니다. JSON 배열의 차례는 보존한다. 타입명·Name·Version·Digest의 문법은 그 소유 크레이트의 것을 쓰고 따로 문법을 만들지 않는다.
+
+같은 손 기준은 `fixtures/s3/store/`의 다섯 JSON 파일에 있다. 시험은 이 바이트를 먼저 읽고 공개 함수로 쓴 결과의 JSON 값도 이 기준과 대조한다. 코덱 출력으로 기준을 만들지 않는다.
+
+N3의 작은 계약 변경(판정 24.5): 저장 갈래 이름은 `identity_variant`, 적합성 수준 키는 `conformance_level`이다. 계약 초안의 두 이름은 전송 전용 키와 충돌하여 핵심 gate가 거부했다. 저장 본문을 처음 채우면서 전송 코덱과 별개의 이름으로 문서와 손 기준을 함께 정정했다. 단계 골격에는 저장 바이트를 쓰는 성공 경로가 없었으므로 옛 모양을 읽는 호환 분기는 없다. 판은 1이다.
 
 trust.json:
 ```json
@@ -106,12 +114,12 @@ trust.json:
 
 conformance.json:
 ```json
-{"store_revision":1,"reports":[{"pack_name":"example.device","pack_version":"1.0.0","listed_digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","driver_name":"example.driver","abilities":[{"capability_name":"output","evidence":"self_simulation"}]}]}
+{"store_revision":1,"reports":[{"pack_name":"example.device","pack_version":"1.0.0","listed_digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","driver_name":"example.driver","abilities":[{"capability_name":"output","conformance_level":"self_simulation"}]}]}
 ```
 
 permits.json:
 ```json
-{"store_revision":1,"grants":[{"permit_name":"example_permit","safety_fingerprint":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","bench_name":"example_bench","profile_name":"example_profile","identity_snapshot":[{"device_name":"supply","identity_check":{"kind":"matched"},"identity_report":{"kind":"fields","pairs":[["serial","EXAMPLE0001"]]}}],"test_bundle_digest":null,"expires_utc_seconds":2000000000,"allow_without_watchdog":false}]}
+{"store_revision":1,"grants":[{"permit_name":"example_permit","safety_fingerprint":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","bench_name":"example_bench","profile_name":"example_profile","identity_snapshot":[{"device_name":"supply","identity_check":{"identity_variant":"matched"},"identity_report":{"identity_variant":"fields","pairs":[["serial","EXAMPLE0001"]]}}],"test_bundle_digest":null,"expires_utc_seconds":2000000000,"allow_without_watchdog":false}]}
 ```
 
 locks.json:
@@ -124,7 +132,7 @@ energize.json:
 {"store_revision":1,"intentions":[{"bench_name":"example_bench","device_name":"supply","endpoint_name":"output","channel_name":"1","role_name":"main","intent_kind":"energize","owner":{"session_label":"EXAMPLE_SESSION","engine_process":{"process_number":100,"birth_marker":1000},"adapter_processes":[{"process_number":101,"birth_marker":1001,"eof_bound_millis":5000}]}}]}
 ```
 
-닫힌 철자: pack_place는 product/user/project, evidence는 declared/self_simulation, intent_kind는 energize/image_change다. 허가의 identity_check는 kind matched/not_declared/unverifiable 또는 kind mismatched와 gaps 배열이다. 각 gap은 kind missing/repeated/differs, clue_name(Name), expected_text이며 repeated는 reported_texts 배열, differs는 reported_text 하나를 더 갖는다. identity_report는 kind no_query/absent, kind unreadable와 written_text, 또는 kind fields와 pairs(두 문자열의 배열 목록)다. 이로써 읽지 못한 원문과 반복된 보고 필드도 보존한다. null은 interpreter_path·test_bundle_digest·eof_bound_millis에만 허용한다. 모든 다른 멤버는 필수이고 알 수 없는 값을 지우지 않는다. 저장 키는 wire의 전송 멤버를 해석하는 것이 아니라 이 파일의 serde 구조체/변환기가 소유한다.
+닫힌 철자: pack_place는 product/user/project, conformance_level은 declared/self_simulation, intent_kind는 energize/image_change다. 허가의 identity_check는 identity_variant matched/not_declared/unverifiable 또는 identity_variant mismatched와 gaps 배열이다. 각 gap은 identity_variant missing/repeated/differs, clue_name(Name), expected_text이며 repeated는 reported_texts 배열, differs는 reported_text 하나를 더 갖는다. identity_report는 identity_variant no_query/absent, identity_variant unreadable와 written_text, 또는 identity_variant fields와 pairs(두 문자열의 배열 목록)다. 이로써 읽지 못한 원문과 반복된 보고 필드도 보존한다. null은 interpreter_path·test_bundle_digest·eof_bound_millis에만 허용한다. 모든 다른 멤버는 필수이고 알 수 없는 값을 지우지 않는다. 저장 키는 wire의 전송 멤버를 해석하는 것이 아니라 이 파일의 serde 구조체/변환기가 소유한다.
 
 ## 10. 보장·가정 금지·이름 붙은 한계
 
@@ -137,11 +145,19 @@ energize.json:
 
 ## 11. 단계 표지와 시험
 
-N3이 지울 표지는 TrustReader::open/read_trust, pack_states, MachineStore의 3절 모든 메서드(open_writer 포함), fixtures::write_trust/write_permit이다. 모두 NotInThisStage { operation }이며 잠금 두 함수는 LockError::Store로 감싼다. fixtures의 writer도 N3에서 같은 codec/저장 함수를 쓰게 한다. 소비자 GW2·N6·GATE는 N3 뒤이므로 이 행에서 다른 저장 구현을 만들 이유가 없다.
+N3이 TrustReader::open/read_trust, pack_states, MachineStore의 3절 모든 메서드(open_writer 포함), fixtures::write_trust/write_permit의 단계 표지와 StoreError의 해당 갈래를 지웠다. fixtures의 writer도 같은 codec/저장 함수를 쓴다. 소비자 GW2·N6·GATE가 이 표면을 채택한다.
 
 fixtures는 손으로 지은 trust_record, conformance, permit, owner, device_key, channel을 제공한다. 이들은 process/hardware를 관찰하지 않고 예시 값만 준다. writer 두 개는 target 아래의 뿌리만 시험에서 받는다. 제품의 발급 길은 없다.
 
-현재 시험: 제품 뿌리/없음/상대 경로 거부, 파일 종류·판의 손 표, 주소 정규화·다른 unit/이름/신원 단서의 같은 키, 손 fixture와 쓰기 표지가 파일을 만들지 않음, 모든 reader/host 메서드의 정확한 단계 표지, 읽기 타입의 쓰기 접근과 writer 참조 변환이 컴파일 실패함. N3의 동작 시험으로 읽기/쓰기/원문 보존/동시 쓰기/생존 잠금/의도와 지움을 검증한다.
+현재 시험은 다음과 같다.
+
+- `tests/contract`: 제품 뿌리/없음/상대 경로 거부, 파일 종류·판의 손 표, 주소 정규화·다른 unit/이름/신원 단서의 같은 키, 손 fixture 쓰기와 공개 읽기. 읽기 타입의 쓰기 접근과 writer 참조 변환은 문서 시험에서 컴파일 실패한다.
+- `tests/storage`: 없는 파일은 빈 값이며 폴더를 만들지 않음, 다섯 손 JSON의 읽기/쓰기, 전체 팩 바이트·판·자리의 신뢰, 적합성 원기록과 유효 수준, 모든 소유 프로세스의 정확한 관찰, 독립적인 통전/이미지 의도와 지움.
+- `tests/storage/malformed`: 원문 값을 잃지 않는 미지의 판, 반복/미지 멤버와 갈래, 의미상 중복, 필수 null 멤버 누락, 입력 한도·잘못된 UTF-8와 옛 바이트 보존, 호출자가 준 잘못된 항목의 저장 거부.
+- `tests/storage/concurrency`: 잡힌 파일 쓰기 차례의 즉시 거부, 16개 쓰기 스레드의 성공한 갱신 모두 보존, Windows 교체 거부의 원인/걸음/옛 바이트, 다른 프로세스의 Busy와 Drop 없는 종료 뒤의 의도/소유 기록 보존. 프로세스는 testkit의 한도 있는 감독기로만 띄운다.
+- `tests/storage/properties`: 허가의 신원 상태 모든 갈래, 원문 신원 필드의 반복/글, 만료·테스트 묶음·워치독 승인 값의 속성 왕복. 시간/안전 허가를 판단하는 시험이 아니다.
+
+저장 시험의 생존 값은 주입한 값이다. 실제 `end_recorded` 고아 종료와 포트 점유 해제, 전체 Job 종료는 OD-88의 호스트·F1·GATE 연결에서 검증하며 이 크레이트가 OS 관찰이나 종료를 대신하지 않는다.
 
 ## 12. 고정 문구
 

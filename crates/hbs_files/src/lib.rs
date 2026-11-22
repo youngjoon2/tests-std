@@ -55,7 +55,7 @@ pub use discover::{
     Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,
     discover_packs,
 };
-pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt};
+pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt, excerpt_at};
 pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
 pub use import::{ImportRead, import_source, read_import};
 pub use input::{

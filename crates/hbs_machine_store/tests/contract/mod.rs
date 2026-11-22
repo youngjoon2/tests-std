@@ -105,25 +105,25 @@ fn lock_keys_normalize_addresses_and_ignore_units_names_and_identity_clues() {
 }
 
 #[test]
-fn fixture_writers_report_their_boundary_and_leave_the_test_root_absent() {
+fn fixture_writers_store_values_that_reopen_through_the_public_readers() {
     let scratch = hbs_testkit::scratch_dir("machine-store-contract");
     let root = StoreRoot::new(scratch.join("저장 자리")).unwrap();
+    hbs_machine_store::fixtures::write_trust(&root, &hbs_machine_store::fixtures::trust_record())
+        .unwrap();
+    hbs_machine_store::fixtures::write_permit(&root, &hbs_machine_store::fixtures::permit())
+        .unwrap();
+    let reader = hbs_machine_store::read::TrustReader::open(root.clone()).unwrap();
     assert_eq!(
-        hbs_machine_store::fixtures::write_trust(
-            &root,
-            &hbs_machine_store::fixtures::trust_record()
-        ),
-        Err(StoreError::NotInThisStage {
-            operation: "fixture_write_trust"
-        })
+        reader.read_trust().unwrap(),
+        hbs_machine_store::fixtures::trust_record()
     );
+    let writer = hbs_machine_store::write::MachineStore::open_writer(root).unwrap();
     assert_eq!(
-        hbs_machine_store::fixtures::write_permit(&root, &hbs_machine_store::fixtures::permit()),
-        Err(StoreError::NotInThisStage {
-            operation: "fixture_write_permit"
-        })
+        writer
+            .read_permit(&hbs_machine_store::fixtures::permit().id)
+            .unwrap(),
+        Some(hbs_machine_store::fixtures::permit())
     );
-    assert!(!root.as_path().exists());
     std::fs::remove_dir_all(scratch).unwrap();
 }
 

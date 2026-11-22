@@ -247,6 +247,7 @@ pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest;
 pub const EXCERPT_WIDTH: usize = 160;
 pub struct Excerpt { pub line: usize, pub column: usize, pub text: String, pub cut_head: bool, pub cut_tail: bool }
 pub fn excerpt(bytes: &[u8], at: ByteRange) -> Option<Excerpt>;                                   // 진짜. 16절
+pub fn excerpt_at(bytes: &[u8], offset: usize) -> Option<Excerpt>;                               // 같은 본문, 바이트 자리만 받는다. S3-N3
 
 // ---- 프로필 사슬 ----
 pub const PROFILE_CHAIN_MAX: usize = 8;
@@ -356,6 +357,8 @@ pub fn product_state(id: &TypeName, version: &str, digest: Option<&Digest>) -> h
 ## 16. 발췌 (`excerpt`)
 
 `excerpt(bytes, at)`은 `at.start`의 줄과 칸, 그 줄의 글이다(ACC-2.3: "오류에 발췌가 붙는다"). 진짜 본문이다.
+
+`excerpt_at(bytes, offset)`은 같은 본문에 바이트 자리 하나를 준다. `excerpt`는 `at.start`로 이 함수를 부른다. S3-N3의 작은 계약 변경이다: `hbs_machine_store`가 JSON 오류의 발췌를 지을 때 `hbs_text` 의존을 새로 요구하지 않는다. 아래 위치·바이트·자르기 규칙이 그대로 적용된다. 손 기준 `tests/excerpts::an_offset_only_caller_gets_the_same_hand_counted_source_places`는 CRLF 뒤의 한글, 그 스칼라 안의 바이트, 잘못된 UTF-8 바이트와 파일 끝을 확인한다.
 
 - 줄과 칸은 `hbs_text.md` 4.6절의 위치 규칙 그대로다(`hbs_cli.md` 7.3절의 `<줄>:<칸>`이 쓰는 규칙): 줄은 LF나 CRLF로 끝나고 홀로 있는 CR은 내용이다. 줄은 1부터 센다. 칸은 줄의 시작부터 그 바이트까지의 단위 수에 1을 더한 것이다. 맨 앞의 BOM은 세지 않는다(BOM의 앞과 뒤는 둘 다 1칸이고 BOM 안은 자리가 아니다). CRLF의 LF는 CR보다 한 칸 뒤다. 파일 끝이 줄바꿈이면 끝의 자리는 그 뒤의 빈 줄 1칸이다. UTF-8인 글에서는 모든 바이트에서 `TextDocument::position`과 같은 답이다(시험이 모든 자리를 견준다).
 - 단위는 유니코드 스칼라 하나, 또는 UTF-8이 아닌 바이트 하나다. UTF-8이 아닌 바이트는 글에 `\xNN`(대문자 16진수 둘)으로 쓴다. `hbs_cli.md` 8.2절이 바이트를 보이는 꼴과 같다.
