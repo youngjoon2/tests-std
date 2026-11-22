@@ -1,5 +1,5 @@
 //! Contract 32c: bounded byte channels. Only driver executables link this crate.
-//! Platform IO is filled by S3-N5a; the memory pair and settings table are real.
+//! TCP, Windows serial IO, the memory pair and the explicit settings table.
 
 pub mod memory;
 mod platform;
@@ -52,7 +52,6 @@ pub enum TransportErrorKind {
     EmptyTerminator,
     Unsupported,
     Poisoned,
-    NotInThisStage,
 }
 
 impl TransportError {

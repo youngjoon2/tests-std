@@ -117,7 +117,7 @@ fn each_setting_maps_to_the_documented_dcb_values_without_opening_a_port() {
 }
 
 #[test]
-fn bad_settings_and_connection_targets_are_refused_before_the_stage_boundary() {
+fn bad_settings_and_connection_targets_are_refused_before_os_access() {
     // Mutation: invalid settings, special IPs or directly built invalid addresses reach open.
     for baud in [0, 1, 115201, u32::MAX] {
         assert_eq!(
@@ -235,8 +235,8 @@ fn bad_settings_and_connection_targets_are_refused_before_the_stage_boundary() {
 }
 
 #[test]
-fn valid_tcp_and_com_opens_are_explicit_stage_errors_without_opening_anything() {
-    // Mutation: one platform family reports success before N5a.
+fn expired_tcp_and_com_opens_do_not_open_anything() {
+    // Mutation: valid input reaches OS IO before its expired deadline is checked.
     for (address, settings) in [
         (
             TransportAddress::Tcp {
@@ -251,8 +251,8 @@ fn valid_tcp_and_com_opens_are_explicit_stage_errors_without_opening_anything() 
         ),
     ] {
         assert_eq!(
-            open(address, settings, deadline()).err().unwrap().kind,
-            TransportErrorKind::NotInThisStage
+            open(address, settings, Instant::now()).err().unwrap().kind,
+            TransportErrorKind::Timeout
         );
     }
 }

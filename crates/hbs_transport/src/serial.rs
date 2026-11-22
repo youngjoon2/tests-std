@@ -45,7 +45,7 @@ pub enum SettingsProblem {
 }
 
 /// An explicit DCB projection, independent of Windows handles and usable in pure tests.
-/// Reserved fields and unused characters are zero when N5a builds the actual DCB.
+/// Reserved fields and unused characters are zero in the actual platform DCB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DcbSettings {
     pub baud_rate: u32,

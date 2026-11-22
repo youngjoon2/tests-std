@@ -1,6 +1,6 @@
 # hbs_transport: 기한 있는 바이트 통신 (계약 32c)
 
-S3-C3a b의 계약이다. trait, 오류, 설정 표, 메모리 쌍은 구현되어 있다. 플랫폼 열기·IO·제어선 읽기는 S3-N5a가 채운다. 이 계약 행에서는 어떤 인자로도 장치나 포트를 열지 않는다. 제품의 실장비 길은 안전 관문 뒤 S3-ON이 열며, 통신 라이브러리의 구현 자체가 그 허가가 되지 않는다.
+S3-C3a b의 계약이며 S3-N5a가 TCP와 Windows 시리얼의 플랫폼 열기·IO·제어선 읽기를 구현했다. 시험은 아래의 루프백 TCP와 포트를 열지 않는 설정·변환 검사다. 제품의 실장비 길은 안전 관문 뒤 S3-ON이 열며, 통신 라이브러리의 구현 자체가 그 허가가 되지 않는다.
 
 ## 1. 자리와 경계
 
@@ -14,7 +14,7 @@ S3-C3a b의 계약이다. trait, 오류, 설정 표, 메모리 쌍은 구현되�
 
 | 표면 | 뜻 |
 |---|---|
-| `open(TransportAddress, ChannelSettings, Instant) -> Result<Box<dyn Channel>, TransportError>` | 값으로 받은 주소·설정을 검사하고 기한 안에 연다. 현재 유효한 입력은 단계 오류다 |
+| `open(TransportAddress, ChannelSettings, Instant) -> Result<Box<dyn Channel>, TransportError>` | 값으로 받은 주소·설정과 기한을 검사하고 TCP 또는 Windows 시리얼을 연다 |
 | `validate_open(address, settings)` | IO 없는 검증. 공개 enum을 직접 지은 범위 밖 값도 거부한다 |
 | `Channel: Send` | `write_all`, `read`, `read_available`, `read_exact`, `read_until`, `purge`, `close`, `control_lines` |
 | `ChannelSettings::Tcp / Serial(SerialSettings)` | 주소 종류와 반드시 맞는다. 암묵적 시리얼 기본값이 없다 |
@@ -26,7 +26,7 @@ S3-C3a b의 계약이다. trait, 오류, 설정 표, 메모리 쌍은 구현되�
 
 ### 2.1 읽기와 쓰기의 규칙
 
-1. IO에는 절대 단조 기한 `Instant`를 준다. 조각마다 새 기한을 만들지 않는다. 기한이 이미 지났으면 Timeout이며 버퍼나 큐를 소비하지 않는다. N5a의 열기도 이 규칙을 쓴다. 현재 유효한 플랫폼 열기는 기한과 관계없이 단계 오류다.
+1. IO에는 절대 단조 기한 `Instant`를 준다. 조각마다 새 기한을 만들지 않는다. 기한이 이미 지났으면 Timeout이며 버퍼나 큐를 소비하지 않는다. 플랫폼 열기도 이 규칙을 쓴다.
 2. `read`는 한 바이트 이상을 기다리고 버퍼 길이 이하를 읽는다. 빈 버퍼는 기한 검사 뒤 0을 돌려줄 수 있다. 상대 EOF는 Closed다. `read_available`은 기다리지 않고 지금 있는 만큼만 읽으며, 열린 빈 큐는 0, 닫혀서 비어 있는 큐는 Closed다.
 3. `read_exact`는 버퍼를 채운다. `read_until`은 종결 바이트를 포함해 읽되 그 뒤 바이트를 소비하지 않는다. 종결자는 비면 EmptyTerminator, 버퍼 끝까지 못 찾으면 Limit이다. 둘 다 같은 기한으로 조각을 이어 읽을 뿐 실패한 부름을 다시 보내지 않는다.
 4. `TransportError.transferred`는 이 호출에서 이미 읽거나 쓴 접두의 길이다. 읽은 접두는 호출자가 준 버퍼에 남는다. 쓰기 오류의 접두는 이미 상대에 도달했을 수 있으므로 다시 보내지 않는다. 뒤의 일부 쓰기는 아직 쓰지 않은 접미만 이어 쓰는 것이며 재전송이 아니다.
@@ -49,7 +49,6 @@ S3-C3a b의 계약이다. trait, 오류, 설정 표, 메모리 쌍은 구현되�
 | `Limit { limit }`, `EmptyTerminator` | 바이트 상한, 빈 종결자 |
 | `Unsupported` | 메모리/TCP에서 제어선 읽기처럼 제공하지 않는 연산 |
 | `Poisoned` | 메모리 큐 동기화가 내부 panic으로 훼손됨. 성공으로 복구하지 않는다 |
-| `NotInThisStage` | 아래 6절의 플랫폼 자리만. S3-N5a가 없앤다 |
 
 열기 전에 `0.0.0.0`, 제한 브로드캐스트 `255.255.255.255`, 멀티캐스트 `224.0.0.0/4`, 포트 0, COM 0 또는 4096 초과를 거부한다(판정 24절 11). 서브넷의 directed broadcast 여부는 주소 하나만으로 알 수 없다. 이 표는 네트워크 설정을 조회하거나 넷마스크를 추정하지 않는다는 한계가 있다. 주소 별칭과 USB 재연결 후 COM 번호 변경의 잠금 한계는 machine_store 10절이다.
 
@@ -84,7 +83,7 @@ S3-C3a b의 계약이다. trait, 오류, 설정 표, 메모리 쌍은 구현되�
 
 ## 5. 플랫폼 구현의 근거와 미검증 범위
 
-N5a는 TCP의 connect/read/write 기한을 std로 구현한다. 시리얼은 `CreateFileW`의 공유 없음·OPEN_EXISTING으로 열고 설정하며, 읽기/쓰기/비우기/닫기를 한 소유자가 맡는다. 수신 대기는 [COMMTIMEOUTS](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-commtimeouts)의 한정된 시간 값으로 구현하고 0이 무기한을 뜻하는 조합을 기한 계산에 쓰지 않는다. 현재 부름의 남은 기한으로 계산하며 OS의 밀리초 해상도·스케줄링 지터는 물리적 안전 도달의 보장이 아니다.
+TCP의 connect/read/write 기한은 std로 구현한다. 시리얼은 `OpenOptions`의 read/write·공유 없음·생성 없음(Win32의 OPEN_EXISTING)으로 열고 설정하며, 읽기/쓰기/비우기/닫기를 한 소유자가 맡는다. 수신 대기는 [COMMTIMEOUTS](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-commtimeouts)의 한정된 시간 값으로 구현하고 0이 무기한을 뜻하는 조합을 기한 계산에 쓰지 않는다. 현재 부름의 남은 기한으로 계산하며 OS의 밀리초 해상도·스케줄링 지터는 물리적 안전 도달의 보장이 아니다.
 
 제어선은 [GetCommModemStatus](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getcommmodemstatus)의 0x10/0x20/0x40/0x80 비트를 CTS/DSR/ring/carrier로 읽는다. 지원하지 않는 하드웨어나 실패는 오류이며 모두 false인 성공으로 바꾸지 않는다. 입력 변화 감시, 제어선 쓰기, break, USB 다시 잡힘은 4단계다.
 
@@ -102,13 +101,19 @@ S3-C0 보고 셋째 행에서 고정한 windows 0.62.2 기능 표를 따른다. 
 
 시리얼 열기와 제어선 읽기는 **실장비 미검증**이다. COM/HID/벤더 DLL과 바깥 네트워크를 시험에서 열지 않는다. 설정 표 시험이나 메모리 쌍 통과가 실제 USB 어댑터의 수준·초기 파형·기한·안전 동작을 검증하지 않는다. 제어선의 프로토콜 보고는 S3-ON 탐침 전까지 제품 프로세스 소비자가 없는 묶음 C의 한계다. 탐침이 성공해도 검증 수준을 올리지 않는다.
 
-## 6. 단계 경계와 사례 표
+## 6. 플랫폼 구현과 사례 표
 
-현재 `platform::open`과 내부 SystemChannel의 write_all/read/read_available/purge/close/control_lines는 `NotInThisStage`다. 공개 `open`은 순수 입력 검사 뒤 이 경계로 간다. 내부 채널은 외부에서 만들 수 없다. 단위 시험이 여섯 IO 경계를 직접 부르고, 통합 시험이 문서용 TCP와 가짜 COM의 열기를 본다. S3-N5a가 이 파일의 모든 단계 표지를 없앤다. 메모리 쌍과 그 read_exact/read_until 도우미는 지금 본문이다.
+`SystemChannel`은 실제 채널 하나의 소유권과 공통 상한·기한 검사·부분 쓰기 고리를 맡는다. TCP와 Windows 시리얼은 내부 `Device` 구현이다. close는 그 자원을 한 번 놓고, 그 뒤 호출은 Closed다. 이 크레이트에는 단계 표지가 없다. Windows 외의 시리얼은 Unsupported이며 다른 통신 방식으로 바꾸지 않는다.
+
+TCP의 `read_available`은 한 부름 동안만 nonblocking으로 바꾸고 원래 blocking 방식으로 복구한다. 복구 실패는 읽은 길이와 앞 읽기 결과를 담은 Io이며, 다음 IO를 막는다. purge는 같은 비대기 읽기로 자기 수신만 비우며 각 계속 읽기 앞에 원래 기한을 검사한다. 유휴 폴링·재연결은 없다.
+
+시리얼은 DCB 표의 모든 칸을 새로 채운 뒤 SetupComm·SetCommState를 적용한다. ReadFile·WriteFile이 알려준 진행량은 실패에도 보존한다. blocking 읽기는 interval과 multiplier를 MAXDWORD, constant를 남은 양의 밀리초로 두어 첫 바이트 또는 기한을 기다린다. available 읽기는 interval=MAXDWORD, 나머지 읽기 두 칸=0으로 즉시 돌아온다. 쓰기는 multiplier=0, 양의 constant다. 밀리초는 올림하고 MAXDWORD-1에서 제한하므로 예외적으로 긴 기한도 무기한 OS 요청이 되지 않는다. 이 한도보다 긴 요청은 더 이른 OS Timeout이 될 수 있다. 수신 비우기는 PURGE_RXCLEAR만 쓴다.
+
+이름 붙은 한계: 시리얼의 동기 열기·설정은 호출 전후 기한을 검사하지만 장치 드라이버 내부에서 멎은 Win32 부름을 이 계층이 취소할 수는 없다. 부모의 프로세스 안전 사다리와 실제 어댑터의 유한 기한 검증은 별도다. 실제 USB 드라이버의 동작을 이 시험으로 확인했다고 하지 않는다. OS 오류는 종류·원래 코드·설명을 유지하며, 공유 위반(32·33)만 Busy다. 권한 거부(5)는 Io로 남는다.
 
 | 사례 | 기대 | 닫는 꾸러미 |
 |---|---|---|
-| 유효한 TCP·COM 입력, 잘못된 설정·특수 주소 | 유효하면 단계 오류, 잘못되면 그 순수 원인; IO 0회 | C3a b |
+| 기한 지난 TCP·COM 입력, 잘못된 설정·특수 주소 | 각각 Timeout 또는 그 순수 원인; IO 0회 | C3a b, N5a |
 | DCB 표 모든 값, 불가능한 조합 | 표의 정확한 숫자 또는 이름 있는 거부 | C3a b, N5a |
 | 메모리 양방향·쪼갠 쓰기·NUL·종결자 뒤 바이트 | 순서와 바이트 보존, 읽기 범위 국소성 | C3a b |
 | 빈 열린 큐·이미 지난 기한·상대 닫힘·부분 읽기 | 각각 0/Timeout/Closed, 접두와 진행량 보존 | C3a b |
@@ -119,3 +124,5 @@ S3-C0 보고 셋째 행에서 고정한 windows 0.62.2 기능 표를 따른다. 
 | 시리얼 단독 컴파일·제어선 형식 | 기능 누락 없음, 코드 검토; 실제 포트 시험 없음 | N5a, 소유자 확인 |
 
 기한이 지난 메모리 읽기는 이미 지난 Instant로 시험한다. 타이밍 길이를 재거나 sleep하지 않는다. 실제 IO의 시계는 주입한 순수 시계가 아니므로 이 사례만으로 OS 지터를 검증했다고 하지 않는다. 크레이트를 넘는 손 fixture와 fixture 기능은 없다.
+
+N5a의 TCP 시험은 모두 한도 있는 감독기 안에서 127.0.0.1:0 듣기를 만든다. 준비된 수신 바이트는 한 바이트의 blocking peek 사건으로 확인하고, available/purge 뒤의 바이트를 검사한다. 무응답은 열린 상대가 응답을 쓰기 전에 Timeout으로 관찰하며, 이어 응답과 EOF를 차례로 보낸다. 걸린 시간을 단언하지 않는다. 순수한 가짜 Device는 부분 쓰기의 접미·진행량·원래 기한·재시도 없음과 상한·닫힘 경계를 본다. 시리얼 시험은 DCB의 실제 네이티브 비트와 모든 지원 조합, 기한 구조체, 제어선 비트·실패 변환만 검사한다. COM 장치는 열지 않는다. DLL 적재 수용 행은 판정 24.8·ADR 0032 D에 따라 3단계 범위에서 빠진다.
