@@ -14,7 +14,7 @@
 ## 필독 (처음에 끝까지)
 
 1. 루트의 `AGENTS.md` 전부. 이 지시가 따로 적지 않은 것은 모두 그대로다.
-2. 판정 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 1~25절. **계획과 다르면 판정이 맞다.** 24, 25절이 이 꾸러미의 결정과 걸음 3 물음의 답이다.
+2. 판정 `D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 1~26절(그 뒤에 더해지는 절도). **계획과 다르면 판정이 맞다.** 24~26절이 이 꾸러미의 결정과 걸음 3 물음의 답이다.
 3. N 계획 `S3-C\plan.md`와 부록 `S3-C\part-engine.md`, `part-proto.md`, `part-adapter.md`. G 계획 `S3-CG\plan.md`와 부록 `S3-CG\part-views.md`. `S3-C\step0.md`. 꾸러미의 표는 N 7.2~7.4절, G 7.1~7.3절이다.
 4. 설계 `docs/design/README.md`, 16장(3단계 전부), 12장의 3단계, 7장, 3장, 4장. ADR 0030, 0032, 0033, 0034.
 5. 병합된 앞 꾸러미의 보고와 검토(`packages\<id>\report.md`, `review*.md`): S3-C0, S3-CB, S3-CS, S3-C4, S3-C4p, S3-CGa, S3-GS, S3-N8t, S3-C1. 그들이 남긴 "남은 것"과 "리드에게 요청"의 답은 판정에 있다.
