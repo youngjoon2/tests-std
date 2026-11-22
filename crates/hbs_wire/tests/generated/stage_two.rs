@@ -751,6 +751,8 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 }
             });
             EventBody::Stream(StreamEvent {
+                unknown_fields: Vec::new(),
+
                 stream: StreamRef(g.u32()),
                 seq: g.u64(),
                 at: Nanos(g.u64()),

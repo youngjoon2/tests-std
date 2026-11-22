@@ -55,6 +55,8 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "event" => EventBody::Stream(r.stream(f)?),
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
+        "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
+        | "node_error" => return Err(WireError::NotInThisStage),
         _ => return Err(WireError::WrongType { field: "k" }),
     };
     let source = fields.parsed("source", Source::parse)?;
@@ -74,6 +76,13 @@ fn opt<'n, 'a>(
         Some(node) if node.is_empty() => Err(WireError::WrongType { field: key }),
         other => Ok(other),
     }
+}
+
+fn stage_three_members(fields: &mut Fields<'_, '_>, keys: &[&str]) -> Result<(), WireError> {
+    if keys.iter().any(|key| fields.opt(key).is_some()) {
+        return Err(WireError::NotInThisStage);
+    }
+    Ok(())
 }
 
 fn name(fields: &mut Fields<'_, '_>, key: &'static str) -> Result<Name, WireError> {
@@ -146,6 +155,9 @@ fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
 
 fn detail_members(fields: &mut Fields<'_, '_>) -> Result<Detail, WireError> {
     let kind = fields.string("kind")?;
+    if hbs_record::StageThreeDetail::parse(&kind).is_some() {
+        return Err(WireError::NotInThisStage);
+    }
     let text = opt(fields, "text")?
         .map(|node| node.string("text"))
         .transpose()?;
@@ -233,6 +245,7 @@ pub(crate) fn unit_decl(fields: &mut Fields<'_, '_>) -> Result<PackUnit, WireErr
 }
 
 fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
+    stage_three_members(fields, &["arming", "bench"])?;
     let record = fields.u32("record")?;
     let protocol = fields.u32("protocol")?;
     let tool = fields.object("tool", |fields| {
@@ -269,6 +282,7 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         })
     })?;
     let roles = fields.objects("roles", |fields| {
+        stage_three_members(fields, &["verification"])?;
         let role = name(fields, "role")?;
         let type_id = fields.parsed("type", TypeId::parse)?;
         let source = fields.parsed("source", Source::parse)?;
@@ -279,6 +293,8 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
             Some(driver.string("driver")?)
         };
         Ok(RoleRef {
+            verification: Vec::new(),
+
             role,
             type_id,
             source,
@@ -286,6 +302,12 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         })
     })?;
     let flags = fields.strings("flags")?;
+    if flags
+        .iter()
+        .any(|flag| hbs_record::RunFlag::parse(flag).is_some())
+    {
+        return Err(WireError::NotInThisStage);
+    }
     let packs = match opt(fields, "packs")? {
         Some(node) => fields.each(node, "packs", &mut pack_item)?,
         None => Vec::new(),
@@ -321,6 +343,9 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         None => Vec::new(),
     };
     Ok(Header {
+        arming: None,
+        bench: None,
+
         record,
         protocol,
         tool,
@@ -362,6 +387,9 @@ fn pack_item(fields: &mut Fields<'_, '_>) -> Result<PackItem, WireError> {
 
 fn fault(fields: &mut Fields<'_, '_>) -> Result<FaultEvent, WireError> {
     let kind = fields.parsed("kind", FaultKind::parse)?;
+    if kind == FaultKind::JournalWriteFailed {
+        return Err(WireError::NotInThisStage);
+    }
     let detail = detail(fields)?;
     let at = fields.opt("at").map(|node| node.u64("at")).transpose()?;
     let clock = clock(fields, at.is_some())?;
@@ -461,6 +489,7 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
     let clock = clock(fields, t.is_some())?;
     let outcome = fields.parsed("outcome", LineOutcome::parse)?;
     let channels = fields.objects("channels", |fields| {
+        stage_three_members(fields, &["reason"])?;
         let channel = fields.string("channel")?;
         let commanded = fields.req("commanded")?;
         let commanded = if commanded.is_null() {
@@ -468,7 +497,11 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
         } else {
             Some(commanded.bool("commanded")?)
         };
-        Ok(SafeChannelLine { channel, commanded })
+        Ok(SafeChannelLine {
+            reason: None,
+            channel,
+            commanded,
+        })
     })?;
     Ok(SafeEvent {
         role,
@@ -481,7 +514,10 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
 }
 
 fn end_state(fields: &mut Fields<'_, '_>) -> Result<EndStateEvent, WireError> {
+    stage_three_members(fields, &["reason"])?;
     Ok(EndStateEvent {
+        reason: None,
+
         role: name(fields, "role")?,
         channel: fields.string("channel")?,
         state: fields.parsed("state", EndState::parse)?,
@@ -577,6 +613,9 @@ struct Reader<'u> {
 impl Reader<'_> {
     fn refused(&self, fields: &mut Fields<'_, '_>) -> Result<Refused, WireError> {
         let stage = fields.parsed("stage", RefusalStage::parse)?;
+        if stage == RefusalStage::StaticCheck {
+            return Err(WireError::NotInThisStage);
+        }
         let diagnostics = fields.objects("diagnostics", |fields| self.diagnostic(fields))?;
         let preflight = match opt(fields, "refusals")? {
             Some(node) => fields.each(node, "refusals", &mut |fields| {
@@ -1099,6 +1138,7 @@ impl Reader<'_> {
     }
 
     fn stream(&self, fields: &mut Fields<'_, '_>) -> Result<StreamEvent, WireError> {
+        stage_three_members(fields, &["unknown_fields"])?;
         let stream = stream_ref(fields)?;
         let seq = fields.u64("seq")?;
         let at = Nanos(fields.u64("at")?);
@@ -1136,6 +1176,8 @@ impl Reader<'_> {
             (None, None) => None,
         };
         Ok(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream,
             seq,
             at,

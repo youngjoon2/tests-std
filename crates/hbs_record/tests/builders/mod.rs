@@ -68,6 +68,8 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
     assert_eq!(
         main(),
         RoleRef {
+            verification: Vec::new(),
+
             role: name("main"),
             type_id: type_id("supply", 1),
             source: Source::Bench,
@@ -93,6 +95,9 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
     assert_eq!(
         built,
         Header {
+            arming: None,
+            bench: None,
+
             record: 1,
             protocol: 2,
             tool: the_tool(),
@@ -339,6 +344,8 @@ fn the_lines_of_the_end_hold_their_arguments_and_nothing_optional() {
     assert_eq!(
         channel(),
         SafeChannelLine {
+            reason: None,
+
             channel: "2".to_owned(),
             commanded: None,
         }
@@ -357,6 +364,8 @@ fn the_lines_of_the_end_hold_their_arguments_and_nothing_optional() {
     assert_eq!(
         end_state_event(name("main"), "2".to_owned(), EndState::Commanded),
         EndStateEvent {
+            reason: None,
+
             role: name("main"),
             channel: "2".to_owned(),
             state: EndState::Commanded,

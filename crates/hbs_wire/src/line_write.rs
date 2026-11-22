@@ -64,6 +64,15 @@ fn kind(body: &EventBody) -> Result<&'static str, WireError> {
         EventBody::Stream(_) => "event",
         EventBody::Let(_) => "let",
         EventBody::Resource(_) => "resource",
+        EventBody::Arm(_)
+        | EventBody::Pause(_)
+        | EventBody::Ladder(_)
+        | EventBody::Connection(_)
+        | EventBody::ControlLost(_)
+        | EventBody::JournalFailure(_)
+        | EventBody::NodeError(_) => {
+            return Err(WireError::NotInThisStage);
+        }
         _ => return Err(unencodable("a line kind this version does not know")),
     })
 }
@@ -119,6 +128,9 @@ fn detail(out: &mut Object<'_>, detail: Option<&Detail>) -> Result<(), WireError
     let Some(detail) = detail else {
         return Ok(());
     };
+    if hbs_record::StageThreeDetail::parse(&detail.kind).is_some() {
+        return Err(WireError::NotInThisStage);
+    }
     out.object("detail", |out| {
         out.string("kind", &detail.kind);
         match detail.text.as_deref() {
@@ -189,6 +201,19 @@ impl Writer<'_> {
     }
 
     fn header(&self, out: &mut Object<'_>, header: &Header) -> Result<(), WireError> {
+        if header.arming.is_some()
+            || header.bench.is_some()
+            || header
+                .roles
+                .iter()
+                .any(|role| !role.verification.is_empty())
+            || header
+                .flags
+                .iter()
+                .any(|flag| hbs_record::RunFlag::parse(flag).is_some())
+        {
+            return Err(WireError::NotInThisStage);
+        }
         out.number("record", header.record);
         out.number("protocol", header.protocol);
         out.object("tool", |out| {
@@ -291,6 +316,9 @@ impl Writer<'_> {
     }
 
     fn refused(&self, out: &mut Object<'_>, refused: &Refused) -> Result<(), WireError> {
+        if refused.stage == hbs_record::RefusalStage::StaticCheck {
+            return Err(WireError::NotInThisStage);
+        }
         out.string("stage", refused.stage.as_str());
         out.array("diagnostics", |items| {
             refused
@@ -342,6 +370,9 @@ impl Writer<'_> {
     }
 
     fn fault(&self, out: &mut Object<'_>, fault: &FaultEvent) -> Result<(), WireError> {
+        if fault.kind == hbs_record::FaultKind::JournalWriteFailed {
+            return Err(WireError::NotInThisStage);
+        }
         out.string("kind", fault.kind.as_str());
         detail(out, fault.detail.as_ref())?;
         if let Some(at) = fault.at {
@@ -851,6 +882,9 @@ impl Writer<'_> {
     }
 
     fn safe(&self, out: &mut Object<'_>, safe: &SafeEvent) -> Result<(), WireError> {
+        if safe.channels.iter().any(|channel| channel.reason.is_some()) {
+            return Err(WireError::NotInThisStage);
+        }
         out.string("role", safe.role.as_str());
         span(out, "t", safe.t.as_ref())?;
         clock(out, safe.t.is_some(), safe.clock)?;
@@ -871,6 +905,9 @@ impl Writer<'_> {
     }
 
     fn end_state(&self, out: &mut Object<'_>, end: &EndStateEvent) -> Result<(), WireError> {
+        if end.reason.is_some() {
+            return Err(WireError::NotInThisStage);
+        }
         out.string("role", end.role.as_str());
         out.string("channel", &end.channel);
         out.string("state", end.state.as_str());
@@ -902,6 +939,9 @@ impl Writer<'_> {
     }
 
     fn stream(&self, out: &mut Object<'_>, line: &StreamEvent) -> Result<(), WireError> {
+        if !line.unknown_fields.is_empty() {
+            return Err(WireError::NotInThisStage);
+        }
         out.string("stream", &line.stream.as_text());
         out.number("seq", line.seq);
         out.number("at", line.at.0);

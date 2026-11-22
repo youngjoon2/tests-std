@@ -34,6 +34,7 @@ mod record_answers;
 mod records;
 mod reissues;
 mod shapes;
+mod stage_three_record;
 mod stage_two_lines;
 mod stage_two_transcripts;
 mod support;

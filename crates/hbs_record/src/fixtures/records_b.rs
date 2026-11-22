@@ -171,6 +171,8 @@ fn input(kind: InputKind, digest: Digest) -> InputRef {
 
 fn role(role: &str, type_text: &str) -> RoleRef {
     RoleRef {
+        verification: Vec::new(),
+
         role: name(role),
         type_id: type_id(type_text, 1),
         source: Source::Simulated,
@@ -220,6 +222,9 @@ fn example_header(
         inputs.push(input(InputKind::Type, digest));
     }
     EventBody::Header(Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: 1,
         tool: Tool {
@@ -266,6 +271,9 @@ fn example_header(
 /// of `demo_fan_limit` with the test file `fan.hbt` and the plan's two roles.
 fn demo_header() -> EventBody {
     EventBody::Header(Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: 1,
         tool: Tool {

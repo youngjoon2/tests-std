@@ -17,3 +17,25 @@ fn the_store_keeps_its_contract_signatures() {
     let _: fn(&mut RunStore, &EventBody) -> Result<u64, StoreError> = RunStore::append;
     let _: fn(&Path) -> Result<RunRecord, StoreError> = read_run;
 }
+
+#[test]
+fn stage_three_surfaces_are_boundaries_without_filesystem_effects() {
+    let scratch = crate::support::scratch("record-contract-53");
+    let missing = scratch.join("absent");
+    let digest = hbs_record::fixtures::run_input_digest_pass();
+    assert!(matches!(
+        hbs_run_store::list_runs(&missing),
+        Err(StoreError::NotInThisStage)
+    ));
+    assert!(matches!(
+        hbs_run_store::read_input(&missing, &digest),
+        Err(StoreError::NotInThisStage)
+    ));
+    assert!(matches!(
+        hbs_run_store::fold_run(&missing),
+        Err(StoreError::NotInThisStage)
+    ));
+    assert!(!missing.exists());
+    assert!(crate::support::names(&scratch).is_empty());
+    crate::support::remove(&scratch);
+}

@@ -367,6 +367,9 @@ mod tests {
     #[test]
     fn a_file_scope_that_went_wrong_has_its_line_after_the_tests() {
         let file = |letter, setup_failed, cleanup_failed, engine_released| FileResult {
+            setup: None,
+            teardown: None,
+
             input: fake(letter),
             setup_failed,
             cleanup_failed,

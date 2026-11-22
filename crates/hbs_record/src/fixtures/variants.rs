@@ -31,6 +31,9 @@ fn file() -> Digest {
 fn header() -> EventBody {
     let masked = || MASKED.to_owned();
     EventBody::Header(Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: 1,
         tool: Tool {
@@ -68,6 +71,8 @@ fn header() -> EventBody {
             },
         ],
         roles: vec![RoleRef {
+            verification: Vec::new(),
+
             role: name("main"),
             type_id: type_id("supply", 1),
             source: Source::Simulated,
@@ -562,10 +567,14 @@ fn safe_two_channels() -> EventBody {
         outcome: LineOutcome::Done,
         channels: vec![
             crate::SafeChannelLine {
+                reason: None,
+
                 channel: "1".to_owned(),
                 commanded: None,
             },
             crate::SafeChannelLine {
+                reason: None,
+
                 channel: "2".to_owned(),
                 commanded: Some(true),
             },

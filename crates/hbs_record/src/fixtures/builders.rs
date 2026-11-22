@@ -55,6 +55,9 @@ pub fn header(
     flags: Vec<String>,
 ) -> Header {
     Header {
+        arming: None,
+        bench: None,
+
         record,
         protocol,
         tool,
@@ -95,6 +98,8 @@ pub fn input_ref(kind: InputKind, path: String, input: Digest) -> InputRef {
 /// One role of a header, without a driver.
 pub fn role_ref(role: Name, type_id: TypeId, source: Source) -> RoleRef {
     RoleRef {
+        verification: Vec::new(),
+
         role,
         type_id,
         source,
@@ -297,6 +302,8 @@ pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) 
 /// One channel of a `safe` line, without what the adapter reported.
 pub fn safe_channel_line(channel: String) -> SafeChannelLine {
     SafeChannelLine {
+        reason: None,
+
         channel,
         commanded: None,
     }
@@ -317,6 +324,8 @@ pub fn safe_event(role: Name, outcome: LineOutcome, channels: Vec<SafeChannelLin
 /// An `end_state` line.
 pub fn end_state_event(role: Name, channel: String, state: EndState) -> EndStateEvent {
     EndStateEvent {
+        reason: None,
+
         role,
         channel,
         state,

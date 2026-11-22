@@ -199,6 +199,14 @@ pub(crate) fn decode(path: &Path, errors: usize) -> String {
 /// A store error. `record` is the record file of the run folder the error is about (`<기록>`).
 pub(crate) fn store(error: &StoreError, record: &Path) -> String {
     match error {
+        StoreError::NotInThisStage => "쓸 수 없음(이 단계에 없음)".to_owned(),
+        StoreError::Fold { error } => fold(error, record),
+        StoreError::TooManyLines { path, limit } => {
+            format!(
+                "hbs: {}: 쓸 수 없음(기록 줄 상한 {limit} 초과)",
+                path.display()
+            )
+        }
         StoreError::Create { path, detail } => {
             format!("hbs: {}: 만들지 못했다: {detail}", path.display())
         }
@@ -297,6 +305,10 @@ pub(crate) fn engine(error: &EngineError) -> String {
 pub(crate) fn fold(error: &FoldError, record: &Path) -> String {
     let record = record.display();
     match error {
+        FoldError::NotInThisStage => "쓸 수 없음(이 단계에 없음)".to_owned(),
+        FoldError::TooManyLines { n, limit } => {
+            format!("hbs: {record}: 쓸 수 없음(기록 줄 상한 {limit} 초과, n {n})")
+        }
         FoldError::NoHeader => format!("hbs: {record}: 기록이 아니다: 머리가 없다"),
         FoldError::UnknownRecordVersion { record: version } => {
             format!("hbs: {record}: 기록이 아니다: 모르는 기록 판 {version}")
@@ -689,6 +701,23 @@ mod tests {
         let folder = PathBuf::from(r"C:\기록 폴더\20261120T010203Z-00000001");
         let cases = [
             (
+                StoreError::NotInThisStage,
+                "쓸 수 없음(이 단계에 없음)".to_owned(),
+            ),
+            (
+                StoreError::Fold {
+                    error: FoldError::NoHeader,
+                },
+                format!("hbs: {RECORD}: 기록이 아니다: 머리가 없다"),
+            ),
+            (
+                StoreError::TooManyLines {
+                    path: record.to_path_buf(),
+                    limit: 10,
+                },
+                format!("hbs: {RECORD}: 쓸 수 없음(기록 줄 상한 10 초과)"),
+            ),
+            (
                 StoreError::Create {
                     path: folder.clone(),
                     detail: "access denied".to_owned(),
@@ -864,6 +893,14 @@ mod tests {
     #[test]
     fn the_fold_errors_of_contract_29c_name_their_line() {
         let record = Path::new(RECORD);
+        assert_eq!(
+            fold(&FoldError::NotInThisStage, record),
+            "쓸 수 없음(이 단계에 없음)"
+        );
+        assert_eq!(
+            fold(&FoldError::TooManyLines { n: 10, limit: 10 }, record),
+            format!("hbs: {RECORD}: 쓸 수 없음(기록 줄 상한 10 초과, n 10)")
+        );
         assert_eq!(
             fold(&FoldError::TooDeep { n: 8 }, record),
             format!("hbs: {RECORD}: 기록이 아니다: 범위가 64겹보다 깊은 줄(n 8)")

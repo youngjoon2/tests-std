@@ -320,6 +320,8 @@ fn every_place(value: LineValue, quantity: LineQuantity) -> Vec<(&'static str, E
                 n: 9,
                 source: hbs_schema::Source::Simulated,
                 body: EventBody::Stream(StreamEvent {
+                    unknown_fields: Vec::new(),
+
                     stream: StreamRef(1),
                     seq: 1,
                     at: Nanos(0),

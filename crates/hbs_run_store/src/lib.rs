@@ -20,6 +20,7 @@
 //! run id or the start time (the caller does).
 
 mod read;
+mod stage_three;
 mod store;
 mod units;
 
@@ -29,11 +30,18 @@ use hbs_wire::WireError;
 use std::path::{Path, PathBuf};
 
 pub use read::{read_attachment, read_run};
+pub use stage_three::{FoldedRun, RunEntry, fold_run, list_runs, read_input};
 pub use store::{RunStore, create_run};
 
 /// Why the store could not create, write or read. Every variant names the path or the line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
+    /// Contract-53 entry point whose implementation belongs to S3-N4r.
+    NotInThisStage,
+    /// Reading/folding a complete record line failed; no later line was skipped over it.
+    Fold { error: hbs_record::FoldError },
+    /// Writing or reading another line would exceed the per-file record limit.
+    TooManyLines { path: PathBuf, limit: u64 },
     /// A folder of `out`, the record file of a new run, the folder `attachments\` of a run or
     /// the attachment file of a handle could not be created. `detail` is the system's text.
     Create { path: PathBuf, detail: String },

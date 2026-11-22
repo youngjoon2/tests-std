@@ -11,6 +11,10 @@ use hbs_schema::{
 use hbs_text::{ByteRange, Position};
 
 use crate::spelling::spellings;
+use crate::stage_three::{
+    ArmEvent, ArmingHeader, BenchHeader, CapabilityVerification, ConnectionEvent, ControlLostEvent,
+    JournalFailureEvent, LadderEvent, NodeErrorEvent, PauseEvent, UnknownMember,
+};
 use crate::value::{LineLimitNote, LineQuantity, LineValue};
 
 /// The version of the record format this crate reads and writes: the `record` member of the
@@ -64,6 +68,10 @@ pub struct Header {
     /// The hashes of the images the run used (design 7: hashed when the run starts and left in
     /// the header). Empty in a stage-1 record and for a run that hashed no image.
     pub images: Vec<ImageRef>,
+    /// Rehearsal/bench arming facts. None in the earlier simulated records.
+    pub arming: Option<Box<ArmingHeader>>,
+    /// Device identity reports. No inferred bench identity in a simulation.
+    pub bench: Option<Box<BenchHeader>>,
 }
 
 /// The selection of a run, as the command line wrote it (OD-66 (a)). The record does not say
@@ -196,6 +204,8 @@ pub struct RoleRef {
     pub source: Source,
     /// The driver of a bench role. `None` in a simulated run.
     pub driver: Option<String>,
+    /// Per-capability levels; empty means no verification facts were reported.
+    pub verification: Vec<CapabilityVerification>,
 }
 
 /// The stage that refused the run.
@@ -203,10 +213,12 @@ pub struct RoleRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefusalStage {
     Preflight,
+    StaticCheck,
 }
 
 spellings!(RefusalStage {
     Preflight => "preflight",
+    StaticCheck => "static_check",
 });
 
 /// The plan was not run: the diagnostics that refused it, or the refusals of preflight.
@@ -301,6 +313,7 @@ pub enum FaultKind {
     /// (`hbs_engine.md` 16.11, step 7). The refused action before it holds both values; the
     /// tests and files after it did not run.
     IdentityMismatch,
+    JournalWriteFailed,
 }
 
 spellings!(FaultKind {
@@ -310,6 +323,7 @@ spellings!(FaultKind {
     PortLost => "port_lost",
     SimNotExited => "sim_not_exited",
     IdentityMismatch => "identity_mismatch",
+    JournalWriteFailed => "journal_write_failed",
 });
 
 /// A fault line.
@@ -935,6 +949,7 @@ pub struct SafeChannelLine {
     pub channel: String,
     /// `None` when the reply did not say.
     pub commanded: Option<bool>,
+    pub reason: Option<Detail>,
 }
 
 /// A safe line: one `device.safe` exchange.
@@ -975,6 +990,8 @@ pub struct EndStateEvent {
     pub role: Name,
     pub channel: String,
     pub state: EndState,
+    /// The adapter's reason for not commanding, kept even if the final state is unknown.
+    pub reason: Option<Detail>,
 }
 
 /// The engine's name of one subscription of a run: the text `s<n>`.
@@ -1069,6 +1086,8 @@ pub struct StreamEvent {
     pub items: Vec<StreamItemLine>,
     /// The watermark the message carried. `None` when it carried none.
     pub through: Option<LineThrough>,
+    /// Unknown message-level members, kept with exact JSON text in received order.
+    pub unknown_fields: Vec<UnknownMember>,
 }
 
 /// The watermark of an `event` line: the `through_ns` and `clock` of its message.
@@ -1170,6 +1189,13 @@ pub enum EventBody {
     Stream(StreamEvent),
     Let(LetEvent),
     Resource(ResourceEvent),
+    Arm(ArmEvent),
+    Pause(PauseEvent),
+    Ladder(LadderEvent),
+    Connection(ConnectionEvent),
+    ControlLost(ControlLostEvent),
+    JournalFailure(JournalFailureEvent),
+    NodeError(NodeErrorEvent),
 }
 
 /// One record line: its number, the source it carries and what it says.

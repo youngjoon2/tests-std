@@ -198,14 +198,17 @@ fn any_events() -> impl Strategy<Value = Vec<Event>> {
 /// `OutOfOrder`, the named number for the others.
 fn error_place(events: &[Event], error: &FoldError) -> Option<usize> {
     match error {
-        FoldError::NoHeader | FoldError::UnknownRecordVersion { .. } => None,
+        FoldError::NoHeader
+        | FoldError::UnknownRecordVersion { .. }
+        | FoldError::NotInThisStage => None,
         FoldError::OutOfOrder { .. } => (0u64..)
             .zip(events)
             .position(|(place, event)| event.n != place),
         FoldError::AfterTail { n }
         | FoldError::MixedSource { n }
         | FoldError::Misplaced { n }
-        | FoldError::TooDeep { n } => usize::try_from(*n).ok(),
+        | FoldError::TooDeep { n }
+        | FoldError::TooManyLines { n, .. } => usize::try_from(*n).ok(),
     }
 }
 
@@ -248,7 +251,7 @@ fn check_error(events: &[Event], error: &FoldError) -> Result<(), TestCaseError>
         FoldError::Misplaced { n } => prop_assert_eq!(*n, line.n),
         // Every line these properties make is of a stage-1 form with a path of stage-1
         // segments: it opens no scope inside a test, so it is never too deep.
-        FoldError::TooDeep { .. } => {
+        FoldError::TooDeep { .. } | FoldError::TooManyLines { .. } | FoldError::NotInThisStage => {
             return Err(TestCaseError::fail(format!("{error:?} for a stage-1 line")));
         }
         FoldError::NoHeader | FoldError::UnknownRecordVersion { .. } => {}

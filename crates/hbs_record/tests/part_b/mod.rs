@@ -178,6 +178,8 @@ fn mark(step: StepRef, outcome: LineOutcome) -> EventBody {
 /// An `event` line with an understood item, a raw item and the watermark `through`.
 fn stream(through: Option<LineThrough>) -> EventBody {
     EventBody::Stream(StreamEvent {
+        unknown_fields: Vec::new(),
+
         stream: StreamRef(1),
         seq: 1,
         at: Nanos(5),
@@ -793,12 +795,18 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
         result.files,
         vec![
             FileResult {
+                setup: None,
+                teardown: None,
+
                 input: a.clone(),
                 setup_failed: false,
                 cleanup_failed: true,
                 engine_released: true,
             },
             FileResult {
+                setup: None,
+                teardown: None,
+
                 input: b.clone(),
                 setup_failed: true,
                 cleanup_failed: true,
@@ -833,6 +841,9 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
     assert_eq!(
         result.files,
         vec![FileResult {
+            setup: None,
+            teardown: None,
+
             input: c,
             setup_failed: true,
             cleanup_failed: false,
@@ -874,12 +885,18 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
         result.files,
         vec![
             FileResult {
+                setup: None,
+                teardown: None,
+
                 input: a.clone(),
                 setup_failed: false,
                 cleanup_failed: true,
                 engine_released: true,
             },
             FileResult {
+                setup: None,
+                teardown: None,
+
                 input: b.clone(),
                 setup_failed: false,
                 cleanup_failed: false,

@@ -155,9 +155,9 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 프로젝트 안의 `.hbstudio\runs\`(설계 7장), 그것을 git에서 빼는 줄 | 정해지지 않았다. 1·2단계는 `--out`을 쓴다. 묶음 B의 일이 아니고(그 동결과 상관없다) 열린 채로 3단계를 가리킨다(꾸러미 S2-C 결정 57절의 4) |
+| 프로젝트 안의 `.hbstudio\runs\`(설계 7장), 그것을 git에서 빼는 줄 | 15.3절: 앱의 기본 경로는 계약 36(S3-CX), 저장소는 주어진 out을 받는다. git 제외 줄은 프로젝트 생성의 4단계 |
 | "기록 정리"(크기를 보이고 사람이 고른다) | 5단계 |
-| 같은 `out`을 쓰는 여러 실행의 입력 저장 조정 | 정해지지 않았다. 묶음 B의 일이 아니고 열린 채로 3단계를 가리킨다(꾸러미 S2-C 결정 57절의 4). 앱과 명령줄이 함께 도는 3단계에 실제로 생긴다 |
+| 같은 `out`을 쓰는 여러 실행의 입력 저장 조정 | 15.1절에서 임시 파일의 원자적 공개/완전한 바이트 비교 계약을 정했다. 구현은 S3-N4r |
 
 ## 12. 만든 방법
 
@@ -225,3 +225,41 @@ S1-13과 계약 21이 이 문서만 읽고 구현하므로 계약 단위가 1~9�
 - 2단계 기준 기록 여덟(`s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `demo_fan`, `demo_fan_limit`)을 `append`하면 파일이 기준과 바이트로 같고, `read_run`이 같은 사건을 주며, 그 fold와 종료 코드가 `result_<id>()`, `exit_<id>()`다. `demo_fan`과 `demo_fan_limit`은 머리가 선언한 `rpm`의 양을 기록의 표로 쓰고 읽는다(`stage_two::every_stage_two_reference_record_written_and_read_back_is_its_events_and_its_bytes`).
 - 오류: 거절된 줄과 다른 원천의 머리는 아무것도 쓰지 않는다, 실패한 쓰기 뒤에 그 첨부만 더 받지 않는다, 장치 이름, 저장소가 만들지 않은 파일과 대소문자만 다른 이름, 만들 수 없는 폴더와 파일, 없는 기록과 첨부, 첨부의 찢긴 줄과 나쁜 줄(`attachments`의 나머지 시험). 장치 이름의 전체 목록은 아무것도 열지 않는 단위 시험이 본다(`tests::the_device_names_of_windows_in_any_case_and_nothing_else`). 파일 시스템에서는 `nul`만 해 본다: 검사가 틀려도 장치를 여는 해가 없는 이름이다.
 - 시험으로 일으키지 않은 것: 기록의 첫 머리 앞에 덧붙인 첨부 줄이 머리의 표로 다르게 읽히는 경우(13절 22)는 저장소가 막지 않는 차례라 규칙만 적었다. 대소문자를 가리는 파일 시스템에서 `bus`와 `BUS`가 두 파일이 되는 것은 이 PC의 NTFS에서 일으킬 수 없다.
+
+## 15. 계약 53의 저장 부분 (S3-C2a r1)
+
+기록 타입과 상한은 `hbs_record.md` 20절, 바이트는 `hbs_wire.md` 26절이다. 본문은 S3-N4r에서 구현한다. r1은 다음 공개 입구와 오류를 제공하며 파일 시스템을 건드리기 전에 NotInThisStage를 돌려준다.
+
+```rust
+pub struct RunEntry { pub folder: PathBuf, pub started_utc: String, pub run: String }
+pub struct FoldedRun { pub header: Header, pub result: RunResult, pub trailing: Option<Vec<u8>> }
+pub fn list_runs(out: &Path) -> Result<Vec<RunEntry>, StoreError>;
+pub fn read_input(out: &Path, digest: &Digest) -> Result<Vec<u8>, StoreError>;
+pub fn fold_run(folder: &Path) -> Result<FoldedRun, StoreError>;
+// StoreError의 추가 갈래
+// NotInThisStage
+// Fold { error: hbs_record::FoldError }
+// TooManyLines { path: PathBuf, limit: u64 }
+```
+
+### 15.1 같은 out의 입력 저장 (R11)
+
+`store_input`은 먼저 주어진 바이트의 SHA-256을 확인한다. 입력 저장소의 최종 이름은 기존처럼 그 digest의 이름이다. 최종 파일에 create_new 후 내용을 쓰는 중간 상태를 다른 실행에게 노출하지 않는다. 같은 디렉터리에 **고유한** 임시 파일을 create_new로 만들고, 전부 쓰고 flush한 뒤 최종 이름에 원자적으로 공개한다. 최종 이름이 이미 있으면 덮지 않고 완전한 기존 바이트와 견준다. 같으면 둘 다 성공, 다르면 Exists다. 경쟁자의 아직 쓰는 임시 파일을 기존 입력으로 읽어 거짓 Exists를 내지 않는다. 전역 임시 번호는 재사용하지 않으며 다른 실행의 임시 파일을 지우지 않는다.
+
+실패는 원래 오류를 보존한다. 임시 파일을 지우지 못한 일도 원문에 추가하여 보인다. 오류 뒤에 다른 저장 경로/방식으로 돌리지 않는다. 성공한 입력은 완전한 파일이고, 실패한 저장이 기존 입력 바이트를 바꾸지 않는다. 실제 쓰기·공개와 동시 쓰기 시험은 N4r 소유다. r1은 옛 store_input의 본문을 바꾸지 않는다.
+
+### 15.2 흐르는 읽기와 상한 (R10)
+
+fold_run은 run.jsonl을 줄 단위로 읽는다. 첫 머리에서 units를 얻고 같은 표로 후속 줄을 decode한 뒤 RecordFold에 넘긴다. 머리와 최종 결과, 찢긴 마지막 줄 이외의 전체 사건 Vec를 만들지 않는다. header는 실제 머리이고 result의 단위/원천을 외부 레지스트리로 대신하지 않는다. 완전한 나쁜 줄·모르는 필드·접기 오류는 각각 기존 Line/UnknownFields/새 Fold 오류다. 마지막 LF 없는 바이트는 trailing으로 보존하고 완료로 만들지 않는다.
+
+MAX_RECORD_LINES는 run.jsonl과 각 첨부 파일마다 따로 적용한다. 머리와 꼬리도 센다. 정확히 상한까지 허용하고 다음 줄을 쓰기/접기 전에 TooManyLines로 거부한다. append 실패 뒤 그 파일은 이미 실패한 파일로 남고 줄을 버리며 계속 쓰지 않는다. read_run/read_attachment도 같은 상한을 지킨다. 호스트는 이 오류를 계약 32a의 “기록을 쓸 수 없음”으로 보낸다. 크기 제한을 숨기기 위해 부분 결과를 정상 결과로 내지 않는다.
+
+### 15.3 나열과 입력 읽기 (R14)
+
+list_runs는 주어진 out의 바로 아래 실행 폴더를 `<started_utc>-<run>` 파일 이름의 오름차순으로 돌려준다. 시작 시각/실행 id 문법은 3절 그대로다. inputs는 실행이 아니므로 제외한다. 실행 폴더처럼 다루려는 다른 디렉터리의 잘못된 이름은 InvalidName, 나열/메타데이터를 읽지 못하면 Read다. 나열은 기록의 완전성·유효성 판정이 아니며 폴더가 존재한다는 값이다. 개별 기록을 읽지 않아 나열 비용이 전체 기록 바이트에 비례하지 않는다.
+
+read_input은 out/inputs 안에서 지정 digest의 파일을 읽고 SHA-256을 확인한 뒤 바이트를 준다. 없음/IO는 Read, 내용이 다르면 DigestMismatch다. 프로젝트 원본 경로를 찾아 대신 읽거나 깨진 저장 파일을 덮어 고치지 않는다. out은 호출자가 정한다. 앱의 기본 `.hbstudio/runs` 계산은 계약 36(S3-CX)의 몫이고 저장소가 환경/PATH/현재 디렉터리를 추측하지 않는다. `.gitignore`는 프로젝트 생성이 생기는 4단계다.
+
+### 15.4 구현 경계와 시험
+
+새 입구 셋은 r1에서 단계 표지다. surface 시험은 testkit이 만든 이 worktree의 target 아래에서 없는 하위 경로를 넘겨 셋 모두 같은 단계 오류와 파일 부작용 없음을 확인한다. N4r는 원자적 공개 경쟁, 같은/다른 바이트, 줄 상한 경계, 기록 머리의 단위, 찢긴 줄, 폴더 순서와 입력 digest를 실제 IO 시험으로 닫는다. 1·2단계의 모든 저장/읽기/바이트/접기 시험은 r1에서도 그대로다.

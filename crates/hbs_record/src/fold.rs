@@ -88,6 +88,10 @@ pub struct FileResult {
     pub cleanup_failed: bool,
     /// The engine released a holding the file scope still held at its end.
     pub engine_released: bool,
+    /// File setup root, with its verdict lines and nested scopes. Not computed before N4r.
+    pub setup: Option<Box<ScopeResult>>,
+    /// File teardown root, with its verdict lines and nested scopes. Not computed before N4r.
+    pub teardown: Option<Box<ScopeResult>>,
 }
 
 /// The end state of one channel.
@@ -139,6 +143,10 @@ pub enum ExitCode {
 /// Why a sequence of events is not a record that folds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FoldError {
+    /// Incremental or stage-3 folding awaits S3-N4r.
+    NotInThisStage,
+    /// The next event would exceed the record line bound (header and tail included).
+    TooManyLines { n: u64, limit: u64 },
     /// The first event is not a header, or there is no event.
     NoHeader,
     /// The header's `record` is not [`RECORD_VERSION`](crate::RECORD_VERSION).
@@ -185,6 +193,19 @@ pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
             record: header.record,
         });
     }
+    if header.arming.is_some()
+        || header.bench.is_some()
+        || header
+            .roles
+            .iter()
+            .any(|role| !role.verification.is_empty())
+        || header
+            .flags
+            .iter()
+            .any(|flag| crate::RunFlag::parse(flag).is_some())
+    {
+        return Err(FoldError::NotInThisStage);
+    }
     let mut folder = Folder::new(header.target);
     for (place, event) in (0u64..).zip(events) {
         let n = event.n;
@@ -204,6 +225,7 @@ pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
                 .map_err(|refusal| match refusal {
                     Refusal::Misplaced => FoldError::Misplaced { n },
                     Refusal::TooDeep => FoldError::TooDeep { n },
+                    Refusal::NotInThisStage => FoldError::NotInThisStage,
                 })?;
         }
     }
@@ -212,6 +234,7 @@ pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
 
 /// Why the fold does not take a line.
 enum Refusal {
+    NotInThisStage,
     /// The line has no place in the record where it stands.
     Misplaced,
     /// The line opens a scope deeper than [`MAX_SCOPE_DEPTH`].
@@ -343,6 +366,33 @@ impl Folder {
     /// Takes the line numbered `n`, after the header.
     fn take(&mut self, n: u64, body: &EventBody) -> Result<(), Refusal> {
         match body {
+            EventBody::Refused(line) if line.stage == crate::RefusalStage::StaticCheck => {
+                return Err(Refusal::NotInThisStage);
+            }
+            EventBody::Fault(line) if line.kind == FaultKind::JournalWriteFailed => {
+                return Err(Refusal::NotInThisStage);
+            }
+            EventBody::Safe(line)
+                if line.channels.iter().any(|channel| channel.reason.is_some()) =>
+            {
+                return Err(Refusal::NotInThisStage);
+            }
+            EventBody::EndState(line) if line.reason.is_some() => {
+                return Err(Refusal::NotInThisStage);
+            }
+            EventBody::Stream(line) if !line.unknown_fields.is_empty() => {
+                return Err(Refusal::NotInThisStage);
+            }
+            _ => {}
+        }
+        match body {
+            EventBody::Arm(_)
+            | EventBody::Pause(_)
+            | EventBody::Ladder(_)
+            | EventBody::Connection(_)
+            | EventBody::ControlLost(_)
+            | EventBody::JournalFailure(_)
+            | EventBody::NodeError(_) => return Err(Refusal::NotInThisStage),
             // A second header.
             EventBody::Header(_) => return Err(Refusal::Misplaced),
             EventBody::Refused(_) => self.refused = true,
@@ -864,6 +914,8 @@ impl OpenFile {
                 Context::Teardown
             },
             result: FileResult {
+                setup: None,
+                teardown: None,
                 input: enter.step.input.clone(),
                 setup_failed: false,
                 cleanup_failed: false,

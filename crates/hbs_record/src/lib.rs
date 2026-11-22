@@ -12,6 +12,8 @@
 mod event;
 mod fold;
 mod spelling;
+mod stage_three;
+mod streaming;
 mod value;
 
 #[cfg(feature = "fixtures")]
@@ -32,4 +34,12 @@ pub use fold::{
     EndStateResult, ExitCode, FileResult, FoldError, LineResult, MAX_SCOPE_DEPTH, RunResult,
     ScopeResult, TestResult, exit_code, fold,
 };
+pub use stage_three::{
+    ArmEvent, ArmState, ArmingHeader, BenchHeader, Capability, CapabilityVerification,
+    ConnectionAction, ConnectionEvent, ControlLoss, ControlLostEvent, DeviceIdentity,
+    IdentityLabel, IdentityReport, JobCheck, JournalFailureEvent, LadderEvent, LadderStep,
+    MAX_RECORD_LINES, NodeErrorEvent, NodePhase, PauseAction, PauseEvent, RevocationReason,
+    RunFlag, StageThreeDetail, UnknownMember, VerificationLevel,
+};
+pub use streaming::RecordFold;
 pub use value::{LineLimitNote, LineQuantity, LineValue, UnknownUnit};

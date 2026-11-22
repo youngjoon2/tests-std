@@ -396,6 +396,8 @@ pub(crate) fn event(
     through: Option<(u64, ClockName)>,
 ) -> EventBody {
     EventBody::Stream(StreamEvent {
+        unknown_fields: Vec::new(),
+
         stream: StreamRef(stream),
         seq,
         at: Nanos(at),
@@ -481,6 +483,8 @@ pub(crate) fn safe(role: &str, channel: &str, at: u64) -> EventBody {
         clock: virt(),
         outcome: LineOutcome::Done,
         channels: vec![SafeChannelLine {
+            reason: None,
+
             channel: channel.to_owned(),
             commanded: Some(true),
         }],
@@ -490,6 +494,8 @@ pub(crate) fn safe(role: &str, channel: &str, at: u64) -> EventBody {
 
 pub(crate) fn end_state(role: &str, channel: &str, state: EndState) -> EventBody {
     EventBody::EndState(EndStateEvent {
+        reason: None,
+
         role: name(role),
         channel: channel.to_owned(),
         state,

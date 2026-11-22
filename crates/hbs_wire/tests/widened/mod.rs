@@ -452,6 +452,8 @@ fn a_line_kind_contract_29c_added_is_written_and_read_back() {
         ),
         (
             EventBody::Stream(StreamEvent {
+unknown_fields: Vec::new(),
+
                 stream: StreamRef(2),
                 seq: 3,
                 at: Nanos(400),
@@ -477,6 +479,8 @@ fn a_line_kind_contract_29c_added_is_written_and_read_back() {
         ),
         (
             EventBody::Stream(StreamEvent {
+unknown_fields: Vec::new(),
+
                 stream: StreamRef(2),
                 seq: 4,
                 at: Nanos(600),

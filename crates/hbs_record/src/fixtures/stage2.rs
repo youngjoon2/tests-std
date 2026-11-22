@@ -100,6 +100,9 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
     let test = digest_demo_fan_limit();
     numbered(vec![
         EventBody::Header(Header {
+            arming: None,
+            bench: None,
+
             record: RECORD_VERSION,
             protocol: 1,
             tool: Tool {
@@ -128,6 +131,8 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
                 masked_input(InputKind::Type, digest_std_supply()),
             ],
             roles: vec![RoleRef {
+                verification: Vec::new(),
+
                 role: name("cooler"),
                 type_id: type_id("demo.fan", 1),
                 source: Source::Simulated,
@@ -298,6 +303,9 @@ fn variant_header(
     images: Vec<ImageRef>,
 ) -> EventBody {
     EventBody::Header(Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: 1,
         tool: Tool {
@@ -318,6 +326,8 @@ fn variant_header(
         input_digest: digest('4'),
         inputs,
         roles: vec![RoleRef {
+            verification: Vec::new(),
+
             role: name("main"),
             type_id: type_id("supply", 1),
             source: Source::Simulated,
@@ -963,6 +973,8 @@ pub fn line_variants_b() -> Vec<Event> {
         // 42-44: stream messages: two items (one with an unknown earlier bound and a weak
         // origin), a raw item with a watermark on another clock, and a watermark alone.
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(1),
             seq: 1,
             at: Nanos(300 * MS),
@@ -982,6 +994,8 @@ pub fn line_variants_b() -> Vec<Event> {
             through: None,
         }),
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(2),
             seq: 3,
             at: Nanos(400 * MS),
@@ -1003,6 +1017,8 @@ pub fn line_variants_b() -> Vec<Event> {
             }),
         }),
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(1),
             seq: 2,
             at: Nanos(500 * MS),
@@ -1098,6 +1114,8 @@ pub fn line_variants_b() -> Vec<Event> {
         // 54: a watermark the host did not hand to the engine (its clock is a spelling this
         // version does not know), recorded and not used (package S2-C3 fix round, C10).
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(2),
             seq: 4,
             at: Nanos(600 * MS),

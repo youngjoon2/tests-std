@@ -1034,3 +1034,41 @@ S3-C2f a4가 다음 손 기준을 쓴다. 이 행은 기준 파일을 만들지 
 `tests/control/`의 고정 표 시험은 메서드 방향·종류·칸, 대상, 프레임·시작·거부·오류 철자와 코드를 본다. 단계 시험은 모든 공개 몸의 encode/decode를 본다. `tests/control/masks.rs`는 손으로 쓴 줄의 실제 값과 가린 값을 직접 견주고, UTF-8 경로·바뀌지 않는 다이제스트/공백/원문·모르는 멤버·중복 키를 본다. 새 시험이 잡는 변이는 각 시험의 주석과 S3-X 보고서에 적는다.
 
 전송 필드 정책 등록은 S3-X가 수정할 수 없는 보호 경로다. 주도 세션에 넘길 특유 이름: `device.cancel`, `device.kick`, `device.health`, `tunnel.write`, `tunnel.read`, `eof_deadline_ms`, `latency_bound_ms`, `control_lines`, `engine.initialize`, `run.start`, `run.stop`, `engine.heartbeat`, `run.progress`, `run.credit`, `run.finished`, `engine.shutdown`, `profile_chain`, `input_sha256`, `output_parent`, `started_utc`, `exit_code`. 흔한 키(`tunnel`, `bytes`, `cts`, `dsr`, `ring`, `carrier`, `reason`, `kind`, `detail`, `protocol`, `client`, `engine`, `targets`, `tests`, `path`, `sha256`, `target`, `selection`, `tags`, `status`, `run`, `directory`, `data`, `message`, `expected`, `actual`, `frames`, `title`, `step`, `iteration`, `complete`, `code`)는 주도 세션이 wire-keys 표에 중복 없이 등록한다. 정책 등록 전에는 그 몫을 닫았다고 세지 않는다.
+
+## 26. 계약 53 기록 바이트 (S3-C2a r1)
+
+`hbs_record.md` 20절의 타입·뜻과 함께 읽는다. 바이트 구현은 S3-N4w다. r1의 새 입력은 `NotInThisStage`, 기존 줄은 종전 결과/바이트다. `RECORD_VERSION`은 1이다. 줄은 기존처럼 공백 없이 `k`, `n`, 아래의 본문 순서, `source`다. 선택 멤버 `?`는 없을 때 생략한다. 값이 없다는 뜻으로 빈 문자열/객체를 쓰지 않는다. 필수 목록의 빈 배열은 목록 자체가 없다는 뜻과 다르다.
+
+### 26.1 기존 줄의 새 멤버
+
+- header: 기존 `images?` 뒤 `arming?`, `bench?`. roles 항목은 기존 `driver` 뒤 `verification?`. 빈 verification 목록은 쓰지 않는다. flags의 추가 철자는 debug/manual_intervention, 나머지 열린 문자열은 그대로다.
+- arming: `rehearsal: bool`, `permit?: string`, `fingerprint: Digest`, `jobs: array`. jobs 항목은 `connection`, `in_job`, `kill_on_close`, `breakaway`. 각 확인 결과는 성공이면 JSON bool이고 실패면 `{"error":<원문 문자열>}`다. 성공 false와 검사 실패를 구분한다. permit은 선택 허가 id이며 없는 허가를 빈 문자열로 만들지 않는다.
+- verification 항목: `capability`, `level`. capability는 `{"kind":"base"}`, `{"kind":"group","group":<Name>}`, `{"kind":"safety_eof"}` 중 하나다. level은 declared/self_simulated 둘이다. 단일 최상 검증 수준으로 뭉개지 않는다.
+- bench: `devices` 배열. 항목은 `device`, `state`, `expected`, `reported`. state는 matched/not_declared/unverifiable/mismatched. expected는 `{"key":<Name>,"value":<string>}`의 배열이다.
+- reported: `{"kind":"no_query"}`, `{"kind":"absent"}`, `{"kind":"unreadable","raw":<string>}`, `{"kind":"fields","fields":[{"key":<string>,"value":<string>},...]}`. 필드 순서, 중복, 빈 문자열은 받은 값으로 보존한다. 객체 키로 옮겨 중복을 지우지 않는다.
+- safe.channels 항목: 기존 commanded 뒤 `reason?`. end_state: 기존 state 뒤 `reason?`. reason은 기존 Detail 꼴 `{"kind":<string>,"text"?:<원문>}`. 장비 safe의 `SafeReason.detail`은 이 자리의 text로 옮긴다. 무지의 이유나 원문을 만들어 채우지 않는다.
+- event: 기존 through/through_raw 뒤 `unknown_fields?`. 항목은 `path`, `raw`의 순서이며 둘 다 JSON 문자열. raw는 **값의 원문 JSON 글**을 문자열로 인용한 것이다. 수신한 공백과 필드 순서가 남는다. 미지 메시지 멤버는 items 안의 Raw나 through_raw를 대신하지 않는다. 목록이 비었으면 생략한다.
+- refused.stage의 추가 철자는 static_check. 예전 preflight를 읽어 철자를 바꾸어 쓰지 않는다. 정적 거부 해석은 record 20.3절이다.
+- fault.kind의 추가 철자는 journal_write_failed. Detail.kind의 추가 철자는 received_message_lost/empty_subscription. text 없는 empty_subscription은 유효하며 `text:""`는 여전히 잘못된 선택 멤버다.
+
+### 26.2 새 종류
+
+| k | 본문 순서(모두 source 앞) |
+|---|---|
+| arm | state, reason?, at, clock |
+| pause | action, at, until?, clock |
+| ladder | connection, step, at, deadline?, clock, detail? |
+| connection | connection, action, at, clock, detail? |
+| control_lost | reason, at, clock |
+| journal_failure | device, detail, at, clock |
+| node_error | step, phase, cause, value? |
+
+철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. arm의 refused/disarmed는 reason이 있으며 armed에는 없다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
+
+신원/Job 원문은 이미 해석된 호스트 입력을 기록하는 값이다. wire는 신원을 비교하거나 Job을 질의하지 않는다. record 단계 표지는 새 종류·선택 멤버·철자마다 encode/decode에서 확인한다. 기존 줄에서 새 멤버가 null/빈 객체더라도 무시하여 성공 처리하지 않는다.
+
+### 26.3 기준과 경계
+
+S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 20.4절). 기존 1·2단계 fixture의 바이트는 r1에서 변하지 않는다. r1 시험의 새 줄은 직접 쓴 JSON이며 시험 대상 코덱으로 만들지 않았다. `tests/stage_three_record/`가 일곱 새 종류, 머리/역할/플래그, 안전 이유/미지 멤버, static_check와 새 fault/detail을 각각 확인한다. 기존 기준 왕복과 생성 속성 시험은 기존 의미를 그대로 검증한다.
+
+정책 등록 요청: 두드러진 새 전송 이름 `in_job`, `kill_on_close`, `breakaway`, `verification`, `unknown_fields`, `rehearsal`은 보호 파일 wire-fields.txt에 주도 세션이 등록한다. 흔한 키 arming, bench, jobs, capability, level, expected, reported, fields, key, value, connection, reason, action, until, deadline, phase, cause, permit, fingerprint는 일반 키 목록의 판단을 요청한다. 기록 타입의 Rust 필드 이름과 wire 문자열 리터럴은 같은 책임이 아니다. JSON 키 리터럴은 hbs_wire 안에 둔다.

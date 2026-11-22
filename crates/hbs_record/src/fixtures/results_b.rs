@@ -30,6 +30,9 @@ fn end(role: &str, channel: &str, state: EndState) -> EndStateResult {
 
 fn file_scope(input: Digest) -> FileResult {
     FileResult {
+        setup: None,
+        teardown: None,
+
         input,
         setup_failed: false,
         cleanup_failed: false,

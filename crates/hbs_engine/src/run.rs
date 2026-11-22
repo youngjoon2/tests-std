@@ -920,6 +920,8 @@ impl Run {
         }
         let clock = cx.clock();
         let line = EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream,
             seq: batch.seq,
             at,
@@ -1066,6 +1068,8 @@ impl Run {
         let lines = channels
             .iter()
             .map(|channel| SafeChannelLine {
+                reason: None,
+
                 channel: channel.channel.clone(),
                 commanded: channel.commanded,
             })
@@ -1366,6 +1370,8 @@ fn end_state(out: &mut Vec<Effect>, role: &Name, channel: &str, state: EndState)
     record(
         out,
         EventBody::EndState(EndStateEvent {
+            reason: None,
+
             role: role.clone(),
             channel: channel.to_owned(),
             state,

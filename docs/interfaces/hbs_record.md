@@ -506,9 +506,9 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 무장, 플래그, 일시 정지의 줄 | 계약 53(3단계 기록 몫, 이 계약과 29c를 등록부 5절의 자라는 규칙으로 넓힌다). 뜻의 원천은 계약 32a다(3단계 계약 계획의 N OD-65, [ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 U). 앞 판은 계약 33이라 적었다 |
-| 벤치 실행의 머리(`target` `bench`, 드라이버), 3단계의 끝 상태 반쪽("벤치 끝 상태 확인 안 됨") | 3단계(계약 32와 관문) |
-| 장비 신원과 검증 수준 | 3단계 |
+| 계약 53의 새 줄·멤버의 바이트 | 타입과 철자는 20절(S3-C2a r1). S3-N4w가 코덱을 구현한다 |
+| 계약 53의 흐르는 fold·파일 범위·벤치 종료 4 | 표면과 규칙은 20절. S3-N4r가 구현한다 |
+| 무장·일시 정지·안전 사다리 사건의 발생, 벤치 머리 채움 | 뜻은 계약 32a(S3-C1b e), 실행은 S3-N2와 관문 뒤 S3-ON. 기록 타입은 무장을 허가하지 않는다 |
 | JUnit, CSV 내보내기 | 7단계(EXE-6). ADR 0024 C의 `NoVerdict` 규칙은 이미 fold에 있다 |
 | "기록 정리" | 5단계 |
 
@@ -1034,3 +1034,75 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 - **fold.** 값을 읽지 않으므로 그 값이 든 줄은 같은 결과로 접힌다(8절의 9와 같다).
 - **기준.** 기준 기록과 `variants.lines`에는 그 값의 줄이 없다(기준 파일은 고치지 않는다). 그 줄은 `hbs_wire`의 시험이 손으로 쓴다(`tests/line_values/`).
 - **시험.** `tests/line_values/`의 `a_value_the_writer_holds_is_known_and_a_kept_text_is_not`(그 갈래의 `known()`은 `None`이다. 잡는 변이: 그 갈래에 값을 지어 주는 `known`)과 `a_line_whose_value_keeps_its_text_folds_as_the_line_with_its_value`(그 값을 인자, 읽은 값, 판정의 값에 둔 `pass`가 `result_pass()`로 접힌다. 잡는 변이: 값을 읽는 fold).
+
+## 20. 계약 53: 3단계 기록 (S3-C2a r1)
+
+설계 7·8장, ADR 0032 K·U, N 계획 OD-29·60~68·85와 부록 1 R-6, 부록 3 X-2에서 온다. 판은 `RECORD_VERSION = 1` 그대로다. 아래는 타입·철자·읽기와 접기의 계약이다. 상태를 만드는 무장/가드/사다리는 계약 32a이고, 기록 타입으로 장비를 열거나 무장할 수 없다. 화면의 번역은 `ux.md` 3절을 쓴다.
+
+### 20.1 머리와 기존 줄의 확장
+
+선택 멤버는 없으면 쓰지 않는다. 옛 1·2단계의 머리와 줄은 바이트가 같다. 자세한 바이트 차례는 `hbs_wire.md` 26절이다.
+
+| 자리 | 공개 타입과 값 | 뜻과 원천 |
+|---|---|---|
+| Header.arming | Option<Box<ArmingHeader>> | rehearsal, permit(선택 허가 id), fingerprint, jobs. 시뮬레이션에서 없음은 무장 해당 없음이다. 빈 허가나 가짜 Job 확인으로 대신하지 않는다 |
+| ArmingHeader.jobs | Vec<JobCheck> | connection별 in_job, kill_on_close, breakaway가 각각 Result<bool, String>. 관측 실패는 원문 오류다. 직속 Job만 확인한 값이며 상위 Job의 증거가 아니다(계약 31) |
+| Header.bench | Option<Box<BenchHeader>> | devices: Vec<DeviceIdentity>. 각 항목 device, state, expected: Vec<(Name,String)>, reported: IdentityReport |
+| IdentityReport | NoQuery / Absent / Unreadable { raw } / Fields(Vec<(String,String)>) | 질의 없음·응답 없음·해석 실패 원문·필드 목록을 구분한다. 필드 순서와 중복도 보존한다 |
+| RoleRef.verification | Vec<CapabilityVerification> | capability: Base / Group(Name) / SafetyEof, level: VerificationLevel. 빈 목록은 선언된 수준 없음이고 성공을 뜻하지 않는다 |
+| Header.flags | 기존 Vec<String>, 알려진 RunFlag 두 값 | debug, manual_intervention. development는 없다. 모르는 문자열은 보존한다 |
+| SafeChannelLine.reason, EndStateEvent.reason | Option<Detail> | 지령되지 않았거나 끝 상태를 확인하지 못한 이유. unsupported/rejected/device_rejected/io/world_error의 의미는 wire 24.2절. 응답 원문은 text, 없음은 None |
+| StreamEvent.unknown_fields | Vec<UnknownMember { path, raw }> | 메시지 수준 미지 멤버의 경로와 값의 원문 JSON. 수신 순서, 공백, 중복 목록을 보존한다. 빈 목록일 때 멤버를 생략한다 |
+
+`Header.target = Bench`, `RoleRef.driver`, `Header.clock`은 기존 자리다. 벤치 시각은 Engine/Adapter/Device 중 실제 원천의 이름을 붙이며 Virtual로 대신하지 않는다. `VerificationLevel`은 Declared(선언됨), SelfSimulated(자기 시뮬레이션과 일치) **둘뿐**이다. 어떤 값도 `--require verified`를 만족하지 않는다. 시뮬레이션 통과로 실장비 검증을 만들지 않는다.
+
+신원 판정의 단일 소유자는 `hbs_bench::identity_state`와 `IdentityState`다. `IdentityLabel`은 그 네 결과를 기록에 옮기는 표식이고 별도 비교기가 아니다. 기록은 expected와 reported를 함께 지녀 없는 값, 중복, 불일치를 재확인할 수 있다. record의 정상 의존성에 bench가 없으므로 판정 타입을 다시 만들거나 의존성을 늘리지 않고 기록용 표식/원문만 둔다. NotDeclared·Unverifiable를 Matched로 대신하지 않는다.
+
+### 20.2 새 줄과 철자
+
+모든 시각은 Nanos와 ClockName의 쌍이다. until/deadline은 같은 시계의 절대 시각이다. 반복 갱신이나 keep은 새 줄이며 예전 줄을 덮지 않는다.
+
+| EventBody | 본문 타입과 순서 | 접기에서의 뜻 |
+|---|---|---|
+| Arm | ArmEvent: state, reason?, at, clock | armed/refused/disarmed/kept. armed는 없는 이유를 만들지 않고 refused/disarmed는 이유를 가진다. 거부/풀림의 논리는 32a |
+| Pause | PauseEvent: action, at, until?, clock | paused/resumed/kept. paused/kept는 기한을 지니고 resumed는 기한 없음. 창 안 정지의 판정 이유는 기존 PausedInWindow |
+| Ladder | LadderEvent: connection, step, at, deadline?, clock, detail? | 안전 사다리의 실제 걸음. wait_t1/wait_t2는 기한을 적고, 모르는 결과는 unknown 그대로 |
+| Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분 |
+| ControlLost | ControlLostEvent: reason, at, clock | EOF/심장박동 만료/출력 실패. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
+| JournalFailure | JournalFailureEvent: device, detail, at, clock | 통전 기록부를 쓰지 못한 사실. FaultKind::JournalWriteFailed와 구분하여 장비와 원인을 남긴다 |
+| NodeError | NodeErrorEvent: step, phase, cause, value? | 판정 줄 없는 wait/repeat/for_each의 오류. 위치와 기계적 원인 kind, 원문 text, 알고 있는 값만 적는다 |
+
+| 타입 | 철자(순서대로) |
+|---|---|
+| VerificationLevel | declared, self_simulated |
+| IdentityLabel | matched, not_declared, unverifiable, mismatched |
+| ArmState | armed, refused, disarmed, kept |
+| RevocationReason | fingerprint_changed, safety_requested, connection_lost, adapter_restarted, idle_expired, pause_expired, suspended |
+| PauseAction | paused, resumed, kept |
+| LadderStep | cancel, wait_t1, end_adapter, restart_safe_only, safe, wait_t2, unknown |
+| ConnectionAction | unresponsive, lost, restarted, restart_failed |
+| ControlLoss | eof, heartbeat_expired, output_failed |
+| NodePhase | wait, repeat, for_each |
+| StageThreeDetail | received_message_lost, empty_subscription |
+| RefusalStage의 추가 | static_check |
+| FaultKind의 추가 | journal_write_failed |
+
+철자 표의 parse는 모르는 글에 None을 준다. Detail의 kind는 기존 열린 문자열이므로 원문을 잃지 않는다. received_message_lost는 **쓴 요청의 답을 기다리다가 받은 메시지 때문에** 포트를 잃은 경우다. 답 자체가 오지 않은 reply_lost와 다르다(R6). empty_subscription은 빈 subscription을 받았다는 원인이고 `text: ""`를 지어 넣지 않는다(R7). 유효하지 않은 다른 구독 문자열은 기존 subscription_unknown과 원문을 쓴다.
+
+### 20.3 접기, 상한, 종료 코드
+
+- `RecordFold::new(&Event) -> Result<RecordFold,FoldError>`는 첫 머리를 받는다. `push(&mut self,&Event)`는 다음 한 줄, `finish(self)`는 EOF를 받는다. 오류 뒤에는 중단한다. 열린 범위와 결과만 보관하고 전체 사건 목록을 복제하지 않는다. `fold(&[Event])`와 이 세 입구는 S3-N4r에서 같은 접기 핵을 쓴다.
+- `MAX_RECORD_LINES: u64 = 1_000_000`. 머리/꼬리를 포함해 기록 파일마다, 첨부 파일마다 센다. 최대 줄 수까지 허용하고 다음 줄에서 `FoldError::TooManyLines { n, limit }` 또는 저장소의 TooManyLines가 난다. 26개 기존 기준보다 크면서 무한 입력과 결과 할당을 막는 유한 상한이다. 기록의 줄 바이트 한도와 범위 깊이 한도도 계속 적용된다.
+- 쓰는 쪽 상한/쓰기 실패는 “기록을 쓸 수 없음”의 엔진 입력(HB-24)으로 이어진다. 줄을 버리고 실행을 계속하거나 꼬리를 덧붙여 완료로 만들지 않는다. 읽는 쪽은 이름 붙은 오류이며 부분 결과를 정상 결과로 내지 않는다. 찢긴 마지막 줄은 기존처럼 trailing과 미완이다.
+- Arm/Pause/Ladder/Connection은 상태 사실이며 판정이나 통과를 만들지 않는다. ControlLost/JournalFailure는 원인을 보존하고, 그 때문에 미완인 기록은 계속 미완이다. NodeError는 해당 테스트/범위에 Error를 올리되 가짜 판정 줄이나 검사 개수를 더하지 않는다. 오류 원문은 기록 줄에 남는다.
+- static_check는 정적 검사 거부, preflight는 사전 점검 거부다. 옛 `preflight`와 비지 않은 diagnostics는 바이트 그대로 읽고 정적 검사 거부로 해석한다. 원문 철자를 재작성하지 않는다. 거부 종료는 기존처럼 2다.
+- `FileResult.setup`/`teardown`: Option<Box<ScopeResult>>. 파일의 setup/teardown 루트, 안의 판정 줄과 자식 범위를 담는다. 없으면 None이며 빈 가짜 범위나 Pass가 아니다. r1에서는 기존 결과에 둘 다 None, N4r부터 실제 enter/leave에서 채운다.
+- 종료 코드 7절에 **가장 먼저** 추가할 규칙: source가 Bench이고 end_states에 Confirmed 아닌 값이 하나라도 있으면 4(Unconfirmed). 기존 미완의 4도 그대로다. 시뮬레이션의 종료 규칙은 바꾸지 않는다. 이 규칙과 파일 범위 채움은 N4r 소유로 r1의 기존 결과는 변하지 않는다.
+
+### 20.4 단계 경계, 기준, 맞춤
+
+r1은 위 타입·철자와 상수를 제공한다. 새 종류/새 선택 멤버/새 flag·stage·fault·detail 철자의 encode_line/decode_line은 WireError::NotInThisStage다. 새 상태 메타데이터/종류를 받은 통째 fold와 흐르는 fold의 입구는 FoldError::NotInThisStage다. 기존 A·B 사건만 받은 fold/exit_code/코덱은 그대로다. N4w는 바이트, N4r는 접기와 저장 구현을 닫는다.
+
+S3-C2f r2가 `fixtures/s3/runs/variants.lines`를 손으로 쓴다. 첫 줄 `hbs-lines 1 record`, UTF-8/LF/BOM 없음, 빈 줄 없음, 마지막 LF 하나. 이후 한 줄당 사건 하나, n은 0부터 위치, source는 마지막이다. 위 새 종류와 각 선택 멤버·모든 닫힌 철자에 적어도 한 사례, 신원 네 상태와 원문/중복 값, Job 성공/실패, 무장 해당 없음/연습 표시, 미지 멤버와 지령되지 않은 이유를 담는다. 같은 자리의 타입 있는 사건은 fixtures 기능 뒤에 따로 손으로 쓴다. R8 정적 거부의 재발행과 R6 해당 사례 목록은 Step 0/부록 2를 따른다. 벤치 온전한 실행 기록은 S3-ON 소유다.
+
+W-3: record의 fixture/builders와 기존 시험은 새 자리를 None/빈 목록으로 채웠다. wire의 읽기/생성 시험, engine/src/run.rs의 StreamEvent/SafeChannelLine/EndStateEvent와 줄 시험, cli/src/run.rs의 Header/RoleRef, cli/src/output.rs의 FileResult 시험을 맞췄다. FoldError를 빠짐없이 보는 속성 시험과 cli/src/text.rs의 StoreError/FoldError 표시·시험도 새 갈래를 안다. 1·2단계 바이트 fixture는 고치지 않았다.

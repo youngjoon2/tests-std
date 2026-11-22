@@ -254,6 +254,9 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
         unreachable!("a profile chain the loader read has its leaf")
     };
     Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: hbs_wire::PROTOCOL,
         tool: Tool {
@@ -290,6 +293,8 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
             .roles()
             .iter()
             .map(|role| RoleRef {
+                verification: Vec::new(),
+
                 role: role.role.clone(),
                 type_id: role.type_id.clone(),
                 source: of.source,
