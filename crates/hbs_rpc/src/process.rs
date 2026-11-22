@@ -140,6 +140,12 @@ impl LaunchSpec {
             Environment::InheritAndOverride(pairs) => pairs,
             Environment::ExplicitOnly(pairs) => {
                 command.env_clear();
+                // Decision 37: an otherwise empty Windows environment needs the OS's
+                // own SystemRoot for Winsock. No parent environment lookup or inheritance.
+                #[cfg(windows)]
+                if pairs.is_empty() {
+                    command.env("SystemRoot", platform::system_root()?);
+                }
                 pairs
             }
         };
@@ -309,6 +315,61 @@ mod tests {
         reason = "test setup and assertions fail loudly on purpose"
     )]
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn empty_environment_child() {
+        if !std::env::args().any(|arg| arg == "RPC_EMPTY_ENV_CHILD") {
+            return;
+        }
+        let values: std::collections::BTreeMap<_, _> = std::env::vars_os().collect();
+        assert_eq!(values.len(), 1, "only the fixed OS variable is allowed");
+        let (key, value) = values.iter().next().unwrap();
+        assert!(key.to_str().unwrap().eq_ignore_ascii_case("SystemRoot"));
+        assert_eq!(*value, platform::system_root().unwrap());
+        println!("EXAMPLE_EMPTY_ENV_OK");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn empty_environment_child_has_exactly_the_os_system_root() {
+        use hbs_testkit::{Limits, Role, supervise};
+        use std::time::Duration;
+        if supervise(
+            "process::tests::empty_environment_child_has_exactly_the_os_system_root",
+            Limits {
+                case: Duration::from_secs(30),
+                reap: Duration::from_secs(10),
+            },
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        let output = futures::executor::block_on(run(LaunchSpec {
+            executable: std::env::current_exe().unwrap(),
+            args: [
+                "--exact",
+                "process::tests::empty_environment_child",
+                "--nocapture",
+                "--skip",
+                "RPC_EMPTY_ENV_CHILD",
+            ]
+            .into_iter()
+            .map(OsString::from)
+            .collect(),
+            cwd: std::env::current_dir().unwrap(),
+            environment: Environment::ExplicitOnly(Vec::new()),
+            termination: Termination::Cooperative,
+        }))
+        .unwrap();
+        assert_eq!(output.exit.code, Some(0));
+        assert!(
+            output
+                .stdout
+                .windows(b"EXAMPLE_EMPTY_ENV_OK".len())
+                .any(|part| part == b"EXAMPLE_EMPTY_ENV_OK")
+        );
+        assert!(output.stderr.is_empty());
+    }
     #[test]
     fn read_and_wait_failures_keep_only_observed_values() {
         struct Broken;

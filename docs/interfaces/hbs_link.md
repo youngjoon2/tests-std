@@ -27,7 +27,7 @@ LinkError는 `kind`와 실제 이유 `detail`을 보존한다. 단계 표지 외
 
 ## 2. 띄우기와 허가
 
-EndpointLaunch는 접속점 이름, 해석이 끝난 실행 파일 절대 경로, argv, 팩 폴더, 명시한 환경 변수 쌍, EndpointRole을 받는다. 셸·PATH 탐색·자동 재시작·환경 상속은 없다. 실행 파일 해석은 팩 매니페스트의 run이나 설치 목록의 제품 실행 파일만 따른다. 기술 파일 드라이버의 정확한 argv는 `hbs_driver_std.md` 계약 35를 따른다. cwd는 팩 폴더, 제품 기술 파일 드라이버의 환경은 비어 있다.
+EndpointLaunch는 접속점 이름, 해석이 끝난 실행 파일 절대 경로, argv, 팩 폴더, 명시한 환경 변수 쌍, EndpointRole을 받는다. 셸·PATH 탐색·자동 재시작·환경 상속은 없다. 실행 파일 해석은 팩 매니페스트의 run이나 설치 목록의 제품 실행 파일만 따른다. 기술 파일 드라이버의 정확한 argv는 `hbs_driver_std.md` 계약 35를 따른다. cwd는 팩 폴더, 제품 기술 파일 드라이버는 환경 쌍을 지정하지 않고, rpc가 OS API로 얻은 SystemRoot 하나만 있는 환경을 만든다(판정 37, Winsock 초기화용). 환경 변수 읽기·부모 환경 상속은 없다. API 실패는 띄우기 전 오류다.
 
 시뮬레이터를 포함하여 모든 접속점은 `Termination::SafeOnEof`다. 호출자는 종료 정책을 고를 수 없다. 연결을 놓으면 stdin 끝을 전하며 프로세스를 죽이지 않는다. 강제 종료는 엔진 안전 사다리의 EndAdapter 처리 한 자리에서만 `Connection::terminate`를 부른다. 안전 전용 재시작은 RestartSafeOnly가 명시한 한 번뿐이며 같은 argv/팩/신원 대상에 `mode: safe_only`로 열어 저장한 계획을 다시 보내고 안전 요청만 한다. 시뮬레이터는 세계를 다시 만들지 않고 재시작 불가를 보고한다.
 

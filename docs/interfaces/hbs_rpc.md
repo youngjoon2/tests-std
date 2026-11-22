@@ -70,7 +70,7 @@ stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 �
 
 `std::process::Command::args`에 각 인자를 전달한다. 셸 문자열, raw_arg, shell 실행 표면이 없다. Windows에서는 항상 `CREATE_NO_WINDOW`를 사용한다. 한글·공백·BMP 밖 문자 경로와 인자를 시험 상대로 확인했다. 경로를 원문으로 보관하되 Windows의 `current_exe/current_dir` 반환에는 verbatim 접두사 `\\?\`가 생략될 수 있다.
 
-`InheritAndOverride`는 부모 환경을 상속하고 호출자가 명시한 쌍을 더하거나 덮는다. `ExplicitOnly`는 `env_clear` 후 주어진 쌍만 설정한다. 이 계층이 추가하거나 삭제하는 고정 변수는 **없다**. 환경 변수 조회 API를 사용하지 않는다. 빈 이름, 이름의 `=`, 이름/값의 NUL은 `InvalidEnvironment`다. 값은 비밀일 수 있어 오류 내용에 넣지 않는다. 중복 이름과 Windows의 이름 대소문자 처리는 `Command`의 환경 처리 규칙을 따른다.
+`InheritAndOverride`는 부모 환경을 상속하고 호출자가 명시한 쌍을 더하거나 덮는다. `ExplicitOnly`는 `env_clear` 후 주어진 쌍만 설정한다. Windows에서 주어진 쌍이 비어 있으면 OS API로 얻은 `SystemRoot` 하나만 설정한다(판정 37). 빈 환경의 Winsock 초기화 오류 10106을 막는 고정 OS 값이며 부모 환경을 읽거나 상속하지 않는다. 쌍이 있는 명시 환경과 `InheritAndOverride`의 규칙은 그대로다. 환경 변수 조회 API를 사용하지 않는다. 빈 이름, 이름의 `=`, 이름/값의 NUL은 `InvalidEnvironment`다. 값은 비밀일 수 있어 오류 내용에 넣지 않는다. 중복 이름과 Windows의 이름 대소문자 처리는 `Command`의 환경 처리 규칙을 따른다.
 
 Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달한 `RPC_FIXTURE_MODE=echo`, `RPC_FIXTURE_한글=값 🦀 공백` **두 쌍뿐**이었다. Windows나 Rust가 별도 변수를 추가한 것은 관측하지 않았다. 테스트는 그 밖의 이름이 하나라도 나타나면 실패한다. 상속 시험은 가짜 변수만 가진 부모 시험 상대로부터 상속과 덮어쓰기를 확인하며 사용자 환경 값을 기록하지 않는다.
 
@@ -734,3 +734,9 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 ### N6 호스트의 읽기 전용 프로세스 생존 관찰
 
 recorded_life(ProcessStamp)는 RecordedLife의 Alive, Gone, NotThatProcess를 돌려준다. PID와 생성 표식을 같은 읽기 전용 프로세스 핸들에서 확인하고 종료 상태를 기다림 없이 조회한다. PID 재사용은 NotThatProcess이며 접근 실패는 OperatingSystem 오류다. 어떤 프로세스도 종료하지 않고 이름이나 목록으로 찾지 않는다. 호스트는 Gone/NotThatProcess만 저장소의 Gone으로 옮기고 오류는 원인 있는 Unknown으로 준다. end_recorded의 뜻은 그대로다. N6/GATE의 호스트만 고아의 첫 관찰과 EOF 기한을 확인한 뒤 그 종료 함수를 호출한다.
+
+### 판정 37: 빈 Windows 자식 환경
+
+빈 ExplicitOnly의 SystemRoot는 GetSystemWindowsDirectoryW의 답이다. hbs_rpc의 공통 LaunchSpec 실행 한 곳에서만 더하며 API 실패·고정 버퍼 초과는 프로세스 생성 전 OperatingSystem 오류다. 기본 경로·환경 상속·환경 변수 읽기·설정은 없다. 매니페스트의 windows 기능을 바꾸지 않고 기존 Kernel32 직접 바인딩 자리에 UINT(LPWSTR, UINT) 선언을 둔다. 근거: [Microsoft GetSystemWindowsDirectoryW](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemwindowsdirectoryw). 외부 소스 코드는 가져오지 않았다.
+
+empty_environment_child_has_exactly_the_os_system_root는 자식의 환경이 정확히 한 변수이고 OS API 답과 같음을 검사한다. S3-GATE orphans 시험은 같은 빈 환경으로 파일/127.0.0.1 점유 상대를 띄워 소켓 초기화, 살아 있음, 기한 뒤 종료를 검사한다. 명시한 가짜 환경 쌍의 기존 시험은 그 쌍만 받는 규칙을 계속 검증한다.

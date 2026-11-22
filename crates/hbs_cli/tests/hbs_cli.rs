@@ -24,6 +24,7 @@ mod control;
 mod demo_v2;
 mod exit;
 mod fmt;
+mod gate;
 mod headers;
 mod install;
 mod limits;

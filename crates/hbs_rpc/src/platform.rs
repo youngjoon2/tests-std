@@ -2,6 +2,9 @@
 #[path = "windows.rs"]
 mod implementation;
 
+#[cfg(windows)]
+pub(crate) use implementation::system_root;
+
 #[cfg(not(windows))]
 mod implementation {
     use crate::{Containment, Error, ErrorKind, ProcessStamp, Recorded, Termination, rpc::Sink};

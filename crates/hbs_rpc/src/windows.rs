@@ -43,9 +43,29 @@ use windows::Win32::{
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn SetStdHandle(std_handle: u32, handle: *mut c_void) -> i32;
+    // Microsoft Learn, GetSystemWindowsDirectoryW (sysinfoapi.h): Kernel32,
+    // UINT(LPWSTR, UINT). Direct binding avoids adding a protected windows feature.
+    fn GetSystemWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
 }
 const STD_OUTPUT_HANDLE: u32 = -11_i32 as u32;
 const STD_ERROR_HANDLE: u32 = -12_i32 as u32;
+
+pub(crate) fn system_root() -> Result<std::ffi::OsString, Error> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = [0_u16; 32768];
+    // SAFETY: the buffer has exactly the writable capacity passed to the OS.
+    let count = unsafe { GetSystemWindowsDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) };
+    if count == 0 {
+        return Err(os("read Windows directory", io::Error::last_os_error()));
+    }
+    if count as usize >= buffer.len() {
+        return Err(os(
+            "read Windows directory",
+            "OS path exceeds the fixed buffer",
+        ));
+    }
+    Ok(std::ffi::OsString::from_wide(&buffer[..count as usize]))
+}
 
 fn os(operation: &str, error: impl ToString) -> Error {
     Error::new(ErrorKind::OperatingSystem, operation, error)
