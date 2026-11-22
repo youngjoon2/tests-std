@@ -1,0 +1,6 @@
+# hbs-descriptor 1
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "1 s" }
+identify = "none"
+[health]
+query = "H?"
+reply = "{status}"

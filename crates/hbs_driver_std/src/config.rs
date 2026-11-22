@@ -1,0 +1,220 @@
+//! Address and setting selection is explicit; no guessed transport or implicit serial values.
+use crate::load::Loaded;
+use hbs_bench::{
+    ParamSchema, TransportAddress,
+    descriptor::{FramingKind, SettingAtom},
+};
+use hbs_schema::{Name, TreeKind, UnitTable, Value};
+use hbs_transport::{ChannelSettings, FlowControl, Parity, SerialSettings, StopBits};
+use hbs_wire::device::{DeviceOpen, TunnelAddress};
+
+pub enum Address {
+    Physical(TransportAddress, ChannelSettings),
+    Tunnel(TunnelAddress),
+}
+pub struct OpenConfig {
+    pub address: Address,
+    pub target: Vec<(Name, Value)>,
+    pub unit: Option<u8>,
+}
+
+fn values(
+    raw: Vec<(String, TreeKind)>,
+    schema: &[ParamSchema],
+    units: &UnitTable,
+) -> Result<Vec<(Name, Value)>, String> {
+    for (name, _) in &raw {
+        if !schema.iter().any(|entry| entry.name.as_str() == name) {
+            return Err(format!("undeclared setting {name}"));
+        }
+    }
+    schema
+        .iter()
+        .map(|entry| {
+            let kind = hbs_catalog::read_type_word(&entry.type_word.value, units)
+                .map_err(|e| format!("setting type: {e:?}"))?;
+            let written = raw
+                .iter()
+                .find(|(name, _)| name == entry.name.as_str())
+                .map(|(_, value)| value.clone())
+                .or_else(|| {
+                    entry
+                        .default
+                        .as_ref()
+                        .map(|value| TreeKind::Text(value.value.clone()))
+                })
+                .ok_or_else(|| format!("missing declared setting {}", entry.name.as_str()))?;
+            let value = hbs_catalog::read_setting_value(&written, &kind, units)
+                .map_err(|e| format!("setting {}: {e:?}", entry.name.as_str()))?;
+            Ok((entry.name.clone(), value))
+        })
+        .collect()
+}
+
+pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String> {
+    if request.driver != loaded.driver.id.as_str() {
+        return Err("open names another driver".into());
+    }
+    let settings = hbs_wire::device::settings_from_wire(&request.settings)
+        .map_err(|e| format!("settings dictionary: {e:?}"))?;
+    let settings = values(settings, &loaded.descriptor.settings, &loaded.units)?;
+    let target = match &request.target {
+        Some(raw) => hbs_wire::device::settings_from_wire(raw)
+            .map_err(|e| format!("target dictionary: {e:?}"))?,
+        None => Vec::new(),
+    };
+    let unit = if loaded.descriptor.framing.kind == FramingKind::ModbusRtu {
+        if target.iter().any(|(name, _)| name == "unit")
+            || loaded
+                .descriptor
+                .target
+                .iter()
+                .any(|entry| entry.name.as_str() == "unit")
+        {
+            return Err(
+                "RTU forbids target.unit; declare unit on this device in the bench file".into(),
+            );
+        }
+        match request
+            .unit
+            .as_deref()
+            .filter(|text| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|text| text.parse::<u8>().ok())
+        {
+            Some(value @ 1..=247) => Some(value),
+            _ => return Err("RTU requires unit in 1..247 on this device in the bench file".into()),
+        }
+    } else {
+        if request.unit.is_some() {
+            return Err("unit is only supported by modbus_rtu framing".into());
+        }
+        None
+    };
+    let target = values(target, &loaded.descriptor.target, &loaded.units)?;
+    if let Some(tunnel) = TunnelAddress::parse(&request.address) {
+        return Ok(OpenConfig {
+            address: Address::Tunnel(tunnel),
+            target,
+            unit,
+        });
+    }
+    let (transport, rest) = request
+        .address
+        .split_once(':')
+        .ok_or("address needs an explicit transport")?;
+    let address = TransportAddress::read(&hbs_bench::Address {
+        transport: Name::new(transport).ok_or("invalid transport name")?,
+        rest: rest.into(),
+    })
+    .map_err(|e| format!("address: {e:?}"))?;
+    let transport = match address {
+        TransportAddress::Tcp { .. } => "tcp",
+        TransportAddress::Serial { .. } => "serial",
+    };
+    if !loaded
+        .driver
+        .transports
+        .iter()
+        .any(|name| name.as_str() == transport)
+    {
+        return Err("address transport is not declared by the driver".into());
+    }
+    let settings = if transport == "tcp" {
+        ChannelSettings::Tcp
+    } else {
+        let mut constants = Vec::new();
+        if let Some(declared) = &loaded.descriptor.transport {
+            if declared.kind.value.as_str() != "serial" {
+                return Err("descriptor constants select another transport".into());
+            }
+            for (name, value) in &declared.values {
+                constants.push((
+                    name.value.clone(),
+                    match &value.value {
+                        SettingAtom::Text(text) => Value::Text(text.clone()),
+                        SettingAtom::Integer(value) => Value::Int(*value),
+                        SettingAtom::Bool(value) => Value::Bool(*value),
+                    },
+                ));
+            }
+        }
+        for (name, value) in settings {
+            if constants.iter().any(|(held, _)| held == &name) {
+                return Err("serial setting has two sources".into());
+            }
+            constants.push((name, value));
+        }
+        ChannelSettings::Serial(serial(&constants)?)
+    };
+    hbs_transport::validate_open(address, settings)
+        .map_err(|e| format!("transport settings: {e:?}"))?;
+    Ok(OpenConfig {
+        address: Address::Physical(address, settings),
+        target,
+        unit,
+    })
+}
+
+fn serial(values: &[(Name, Value)]) -> Result<SerialSettings, String> {
+    const KEYS: [&str; 7] = [
+        "baud",
+        "data_bits",
+        "parity",
+        "stop_bits",
+        "flow",
+        "dtr",
+        "rts",
+    ];
+    if values
+        .iter()
+        .any(|(name, _)| !KEYS.contains(&name.as_str()))
+    {
+        return Err("unknown serial setting".into());
+    }
+    let get = |name: &str| {
+        values
+            .iter()
+            .find(|(key, _)| key.as_str() == name)
+            .map(|(_, value)| value)
+            .ok_or_else(|| format!("serial needs explicit {name}"))
+    };
+    let integer = |name| match get(name)? {
+        Value::Int(value) => Ok(*value),
+        _ => Err(format!("serial {name} is not an integer")),
+    };
+    let boolean = |name| match get(name)? {
+        Value::Bool(value) => Ok(*value),
+        _ => Err(format!("serial {name} is not boolean")),
+    };
+    let word = |name| match get(name)? {
+        Value::Word(value) => Ok(value.as_str()),
+        Value::Text(value) => Ok(value.as_str()),
+        _ => Err(format!("serial {name} is not text")),
+    };
+    Ok(SerialSettings {
+        baud: u32::try_from(integer("baud")?).map_err(|_| "baud is outside u32")?,
+        data_bits: u8::try_from(integer("data_bits")?).map_err(|_| "data_bits is outside u8")?,
+        parity: match word("parity")? {
+            "none" => Parity::None,
+            "odd" => Parity::Odd,
+            "even" => Parity::Even,
+            "mark" => Parity::Mark,
+            "space" => Parity::Space,
+            _ => return Err("unknown serial parity".into()),
+        },
+        stop_bits: match word("stop_bits")? {
+            "one" => StopBits::One,
+            "one_and_half" => StopBits::OneAndHalf,
+            "two" => StopBits::Two,
+            _ => return Err("unknown serial stop bits".into()),
+        },
+        flow: match word("flow")? {
+            "none" => FlowControl::None,
+            "cts" => FlowControl::Cts,
+            "xon_xoff" => FlowControl::XonXoff,
+            _ => return Err("unknown serial flow control".into()),
+        },
+        dtr: boolean("dtr")?,
+        rts: boolean("rts")?,
+    })
+}

@@ -64,7 +64,7 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 | 템플릿 | 표준인 몫 | 지은 몫 |
 |---|---|---|
 | scpi_supply | [SCPI-99](https://www.ivifoundation.org/downloads/SCPI/scpi-99.pdf) vol.1 4.1.3.4/4.1.3.6의 IEEE 공통 질의; vol.3 7.1.2.1/7.1.2.2/7.2.1.1의 출력·설정·측정 명령 | 단일 채널 1, 예제 범위, timeout, 가짜 신원, 이상적인 무부하 모델 |
-| modbus_relay | [Application V1.1b3](https://www.modbus.org/file/secure/modbusprotocolspecification.pdf) 6.1/6.5의 기능·PDU; [Serial V1.02](https://www.modbus.org/file/secure/modbusoverserial.pdf) 2.5.1/2.5.1.2/6.2.2의 RTU·CRC | 채널 0→코일 0, unit 기본 1, 통신 설정과 timeout, 접점 모델 |
+| modbus_relay | [Application V1.1b3](https://www.modbus.org/file/secure/modbusprotocolspecification.pdf) 6.1/6.5의 기능·PDU; [Serial V1.02](https://www.modbus.org/file/secure/modbusoverserial.pdf) 2.5.1/2.5.1.2/6.2.2의 RTU·CRC | 채널 0→코일 0, 손 세션의 device.open.unit = 1(기본값 아님), 통신 설정과 timeout, 접점 모델 |
 | ascii_relay | 설계 14장의 예제 문법이며 장비 표준 아님 | 명령·응답·채널 1..8·전송·접점 모델 전부 |
 | hex_relay | 장비 표준 없음 | 프레임·채널 0..7·응답·sum8 전부 |
 

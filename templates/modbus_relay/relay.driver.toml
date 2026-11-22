@@ -9,7 +9,6 @@
 framing = { kind = "modbus_rtu", reply_timeout = "250 ms" }
 channels = { first = 0, count = 1 }
 transport = { kind = "serial", baud = 9600, data_bits = 8, parity = "even", stop_bits = "one", flow = "none", dtr = false, rts = false }
-target = { unit = { type = "int", range = "1 .. 247", default = "1" } }
 open_effects = ["control_lines"]
 identify = "none"
 [verb.close]

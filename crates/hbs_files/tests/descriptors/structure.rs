@@ -6,12 +6,78 @@ use hbs_schema::{Decoded, Nanos, UnitTable};
 const COMPLETE: &str = include_str!("../../../../fixtures/s3/descriptors/complete.driver.toml");
 const BASE: &str = "# hbs-descriptor 1\nframing = { kind = \"ascii\", terminator = \"\\n\", reply_timeout = \"200 ms\" }\nidentify = \"none\"\n";
 
+#[test]
+fn rtu_address_and_declared_health_have_fixed_refusal_locations() {
+    // Mutation: defaulting the bus address, accepting a second address source, or claiming
+    // a useful health check without a declared healthy reply.
+    for (text, expected) in [
+        (
+            include_str!("../../../../fixtures/s3/descriptors/health-map-missing.driver.toml"),
+            include_str!("../../../../fixtures/s3/descriptors/health-map-missing.diag"),
+        ),
+        (
+            include_str!("../../../../fixtures/s3/descriptors/health-no-healthy.driver.toml"),
+            include_str!("../../../../fixtures/s3/descriptors/health-no-healthy.diag"),
+        ),
+        (
+            include_str!("../../../../fixtures/s3/descriptors/rtu-target-unit.driver.toml"),
+            include_str!("../../../../fixtures/s3/descriptors/rtu-target-unit.diag"),
+        ),
+    ] {
+        let decoded = decode(text);
+        assert!(decoded.value.is_none());
+        assert_eq!(decoded.diagnostics.len(), 1, "{:?}", decoded.diagnostics);
+        let diagnostic = &decoded.diagnostics[0];
+        let prefix = &text[..diagnostic.range.start];
+        let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+        let column = prefix.rsplit('\n').next().unwrap().len() + 1;
+        let actual = format!(
+            "hbs-diag 1\n{line}:{column} error {} {} {}..{}\n",
+            diagnostic.layer.as_str(),
+            diagnostic.kind.0,
+            diagnostic.range.start,
+            diagnostic.range.end
+        );
+        assert_eq!(actual, expected);
+    }
+    let valid = format!(
+        "{BASE}[health]\nquery=\"H?\"\nreply=\"{{status}}\"\nmap={{ READY=\"healthy\", GOOD=\"healthy\", BAD=\"unhealthy\" }}\n"
+    );
+    assert!(decode(&valid).diagnostics.is_empty());
+    let old_word = valid.replace("BAD=\"unhealthy\"", "BAD=\"remote\"");
+    assert_eq!(decode(&old_word).diagnostics[0].kind.0, "word-unknown");
+}
+
 pub(super) fn decode(text: &str) -> Decoded<Descriptor> {
     let tree = match hbs_files::parse_toml(text.as_bytes()) {
         Ok(tree) => tree,
         Err(error) => panic!("hand TOML: {error:?}"),
     };
     decode_descriptor(&tree, &UnitTable::product())
+}
+
+#[test]
+fn device_wide_templates_refuse_channel_captures_at_all_three_locations() {
+    // Mutation: selecting an arbitrary channel or expanding a device request per channel.
+    let text = include_str!("../../../../fixtures/s3/descriptors/device-channel.driver.toml");
+    let expected = include_str!("../../../../fixtures/s3/descriptors/device-channel.diag");
+    let decoded = decode(text);
+    assert!(decoded.value.is_none());
+    assert_eq!(decoded.diagnostics.len(), 3);
+    let mut actual = String::from("hbs-diag 1\n");
+    for diagnostic in decoded.diagnostics {
+        let prefix = &text[..diagnostic.range.start];
+        let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+        let column = prefix.rsplit('\n').next().unwrap().len() + 1;
+        actual.push_str(&format!(
+            "{line}:{column} error {} {} {}..{}\n",
+            diagnostic.layer.as_str(),
+            diagnostic.kind.0,
+            diagnostic.range.start,
+            diagnostic.range.end
+        ));
+    }
+    assert_eq!(actual, expected);
 }
 
 #[test]
@@ -135,7 +201,7 @@ fn the_complete_hand_file_preserves_all_structural_declarations() {
             .iter()
             .map(|item| item.value.value.as_str())
             .collect::<Vec<_>>(),
-        ["local", "remote", "tripped", "unknown"]
+        ["healthy", "unhealthy"]
     );
     assert_eq!(model.streams.len(), 1);
     let stream = &model.streams[0];
@@ -243,11 +309,11 @@ fn malformed_sections_report_their_tokens_without_default_success() {
         ),
         ("[sim]\nstate = {}\n\"Q\" = {}", "key-missing"),
         (
-            "[health]\nquery = \"H?\"\nreply = \"{missing}\"",
+            "[health]\nquery = \"H?\"\nreply = \"{missing}\"\nmap = { READY = \"healthy\" }",
             "template-type",
         ),
         (
-            "[health]\nquery = \"H?\"\nreply = \"{status}\"\nmap = { x = \"invented\" }",
+            "[health]\nquery = \"H?\"\nreply = \"{status}\"\nmap = { READY = \"healthy\", x = \"invented\" }",
             "word-unknown",
         ),
     ] {

@@ -1,0 +1,670 @@
+use crate::{
+    action::{self, Action},
+    format, frame,
+    io::{self, Answer, Cancellation, Inbox, Job, Port, Stream, Work},
+    load::Loaded,
+    template,
+};
+use hbs_adapter::{DeviceError, DriverOutput, StreamSample};
+use hbs_bench::descriptor::FramingKind;
+use hbs_schema::{Name, Value};
+use hbs_transport::TransportErrorKind;
+use hbs_wire::{
+    Known,
+    device::{self, ErrorKind, Outcome},
+};
+use std::{
+    collections::VecDeque,
+    sync::{
+        Arc, Mutex,
+        mpsc::{RecvTimeoutError, TryRecvError},
+    },
+    time::{Duration, Instant},
+};
+
+pub struct Worker {
+    pending: VecDeque<Job>,
+    active_call: Option<String>,
+    port: Port,
+    loaded: Arc<Loaded>,
+    unit: Option<u8>,
+    target: Vec<(Name, Value)>,
+    cancellation: Arc<Mutex<Cancellation>>,
+    inbox: Inbox,
+    streams: Vec<Stream>,
+    last_write: Option<Instant>,
+    tainted: bool,
+    idle_raw: Vec<u8>,
+}
+impl Worker {
+    pub fn new(
+        port: Port,
+        loaded: Arc<Loaded>,
+        unit: Option<u8>,
+        target: Vec<(Name, Value)>,
+        cancellation: Arc<Mutex<Cancellation>>,
+        inbox: Inbox,
+    ) -> Self {
+        Self {
+            pending: VecDeque::new(),
+            active_call: None,
+            port,
+            loaded,
+            unit,
+            target,
+            cancellation,
+            inbox,
+            streams: Vec::new(),
+            last_write: None,
+            tainted: false,
+            idle_raw: Vec::new(),
+        }
+    }
+    pub fn serve(mut self) {
+        loop {
+            let job = if let Some(job) = self.pending.pop_front() {
+                job
+            } else if self.streams.is_empty() {
+                match self.inbox.recv() {
+                    Ok(job) => job,
+                    Err(_) => break,
+                }
+            } else {
+                match self.inbox.recv_timeout(io::SLICE) {
+                    Ok(job) => job,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => {
+                        if let Err(error) = self.idle_stream() {
+                            self.log(error);
+                            self.tainted = true;
+                            self.streams.clear();
+                        }
+                        continue;
+                    }
+                }
+            };
+            let closing = matches!(job.work, Work::Close);
+            let result = self.job(&job);
+            // A requester can have reached its absolute deadline; IO is never repeated.
+            if job.reply.send(result).is_err() {
+                self.tainted = true;
+            }
+            if closing {
+                break;
+            }
+        }
+        if let Err(e) = self.port.channel.close() {
+            self.log(io::transport(e, false, Vec::new()));
+        }
+    }
+    fn job(&mut self, job: &Job) -> Result<Answer, DeviceError> {
+        self.active_call = job.call.clone();
+        match &job.work {
+            Work::Kick(action) => {
+                self.write(&action.bytes, job.deadline, true)?;
+                Ok(Answer {
+                    outcome: Outcome::Done,
+                    values: Vec::new(),
+                    raw: Vec::new(),
+                })
+            }
+            Work::Exchange(action) => self.execute(action, job.deadline, job.safety),
+            Work::Start(action, stream) => {
+                if self.streams.len() >= hbs_adapter::MAX_STREAMS {
+                    return Err(io::rejected("stream bound reached"));
+                }
+                let answer = self.execute(action, job.deadline, false)?;
+                self.streams.push(Stream {
+                    id: stream.id.clone(),
+                    reply: stream.reply.clone(),
+                    stop: stream.stop.clone(),
+                });
+                Ok(answer)
+            }
+            Work::Close => {
+                for stop in self
+                    .streams
+                    .iter()
+                    .map(|stream| stream.stop.clone())
+                    .collect::<Vec<_>>()
+                {
+                    self.write(&stop, job.deadline, true)?;
+                }
+                self.streams.clear();
+                self.port
+                    .channel
+                    .close()
+                    .map_err(|e| io::transport(e, false, Vec::new()))?;
+                Ok(Answer {
+                    outcome: Outcome::Done,
+                    values: Vec::new(),
+                    raw: Vec::new(),
+                })
+            }
+        }
+    }
+    fn log(&self, error: DeviceError) {
+        let text = format!(
+            "driver: {:?}; received_hex={}",
+            error,
+            error
+                .received
+                .as_deref()
+                .map(format::hex)
+                .unwrap_or_default()
+        );
+        // A failed output handoff independently ends the adapter; there is no second queue.
+        if let Err(error) = self.port.output.try_send(DriverOutput::Log(device::Log {
+            level: Known::Known(device::LogLevel::Error),
+            text,
+        })) {
+            eprintln!("driver output: {error:?}");
+        }
+    }
+    fn cancelled(&self) -> Result<bool, DeviceError> {
+        self.cancellation
+            .lock()
+            .map(|state| {
+                self.active_call.is_some() && state.call == self.active_call && state.cancelled
+            })
+            .map_err(|_| io::error(ErrorKind::Io, "cancellation lock poisoned"))
+    }
+    fn controls(&mut self, deadline: Instant, safety: bool, sent: bool) -> Result<(), DeviceError> {
+        if Instant::now() >= deadline {
+            return Err(io::error(
+                if sent {
+                    ErrorKind::OutcomeUnknown
+                } else {
+                    ErrorKind::NotSent
+                },
+                "absolute exchange deadline",
+            ));
+        }
+        if !safety && self.cancelled()? {
+            return Err(io::error(
+                if sent {
+                    ErrorKind::OutcomeUnknown
+                } else {
+                    ErrorKind::NotSent
+                },
+                "call cancelled",
+            ));
+        }
+        // Only a declared write-only control may interleave with a pending reply. A second
+        // query cannot safely associate replies on this byte stream.
+        for _ in 0..8 {
+            match self
+                .pending
+                .pop_front()
+                .map_or_else(|| self.inbox.try_recv(), Ok)
+            {
+                Ok(job) => {
+                    if matches!(job.work, Work::Kick(_))
+                        && self
+                            .write_ready()
+                            .is_some_and(|ready| Instant::now() < ready)
+                    {
+                        self.pending.push_front(job);
+                        break;
+                    }
+                    let result = match &job.work {
+                        Work::Kick(action) => self
+                            .port
+                            .write(&action.bytes, deadline.min(job.deadline))
+                            .map(|()| {
+                                self.last_write = Some(Instant::now());
+                                Answer {
+                                    outcome: Outcome::Done,
+                                    values: Vec::new(),
+                                    raw: Vec::new(),
+                                }
+                            }),
+                        _ => Err(io::rejected("another exchange is awaiting its reply")),
+                    };
+                    if job.reply.send(result).is_err() {
+                        self.tainted = true;
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    return Err(io::error(ErrorKind::Io, "device owner disconnected"));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn write(&mut self, bytes: &[u8], deadline: Instant, safety: bool) -> Result<(), DeviceError> {
+        let interval = self
+            .loaded
+            .descriptor
+            .framing
+            .command_interval
+            .as_ref()
+            .map(|value| Duration::from_nanos(value.value.0));
+        loop {
+            self.controls(deadline, safety, false)?;
+            let ready = self
+                .last_write
+                .zip(interval)
+                .map(|(last, interval)| last + interval);
+            if ready.is_none_or(|ready| Instant::now() >= ready) {
+                break;
+            }
+            // Event waiting is bounded by the unchanged absolute deadline. This is product
+            // scheduling, not a test's time oracle.
+            match self.inbox.recv_timeout(
+                ready
+                    .map_or(io::SLICE, |ready| {
+                        ready
+                            .saturating_duration_since(Instant::now())
+                            .min(io::SLICE)
+                    })
+                    .min(deadline.saturating_duration_since(Instant::now())),
+            ) {
+                Ok(job) => {
+                    if self.pending.len() >= 8 {
+                        return Err(io::error(
+                            ErrorKind::Io,
+                            "pending device controls exceed bound",
+                        ));
+                    }
+                    self.pending.push_back(job);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(io::error(ErrorKind::Io, "device owner disconnected"));
+                }
+            }
+        }
+        if let Err(error) = self.port.write(bytes, deadline) {
+            if error.kind == ErrorKind::OutcomeUnknown {
+                self.tainted = true;
+            }
+            return Err(error);
+        }
+        self.last_write = Some(Instant::now());
+        Ok(())
+    }
+    fn write_ready(&self) -> Option<Instant> {
+        self.last_write
+            .zip(self.loaded.descriptor.framing.command_interval.as_ref())
+            .map(|(last, interval)| last + Duration::from_nanos(interval.value.0))
+    }
+    fn execute(
+        &mut self,
+        action: &Action,
+        absolute: Instant,
+        safety: bool,
+    ) -> Result<Answer, DeviceError> {
+        if self.tainted && !safety {
+            return Err(io::rejected(
+                "response association was lost; close the device before another normal exchange",
+            ));
+        }
+        if !safety {
+            self.pending_bytes()?;
+        }
+        let deadline = absolute.min(
+            Instant::now()
+                + Duration::from_nanos(self.loaded.descriptor.framing.reply_timeout.value.0),
+        );
+        self.sequence(action, deadline, safety)
+    }
+    fn sequence(
+        &mut self,
+        action: &Action,
+        deadline: Instant,
+        safety: bool,
+    ) -> Result<Answer, DeviceError> {
+        if action.auxiliaries
+            && let Some(drain) = &self.loaded.descriptor.framing.error_drain
+        {
+            let drain = action::exchange(
+                &self.loaded,
+                drain,
+                &self.target,
+                Vec::new(),
+                self.unit,
+                hbs_schema::Origin::Acknowledged,
+            )
+            .map_err(io::rejected)?;
+            self.one(&drain, deadline, safety).map_err(|mut error| {
+                // The auxiliary query may have been sent, but the requested action has not.
+                error.kind = ErrorKind::Rejected;
+                error.detail = Some(format!(
+                    "pre-action error check failed; main action not sent: {}",
+                    error.detail.as_deref().unwrap_or("no detail")
+                ));
+                error
+            })?;
+        }
+        let answer = self.one(action, deadline, safety)?;
+        if answer.outcome != Outcome::Done {
+            return Ok(answer);
+        }
+        if action.auxiliaries && self.loaded.descriptor.framing.opc {
+            if self.tainted {
+                return Err(io::error(
+                    ErrorKind::OutcomeUnknown,
+                    "safe bytes sent; lost response association prevents OPC confirmation",
+                ));
+            }
+            let bytes = frame::wrap(
+                b"*OPC?".to_vec(),
+                &self.loaded.descriptor.framing,
+                self.unit,
+            )
+            .map_err(io::rejected)?;
+            self.write(&bytes, deadline, safety)?;
+            let raw = self.receive(None, deadline, safety)?;
+            match frame::decode(&raw, &self.loaded.descriptor.framing, self.unit, None) {
+                Ok(frame::Response::Body(b"1")) => {}
+                _ => {
+                    return Err(DeviceError {
+                        kind: ErrorKind::OutcomeUnknown,
+                        detail: Some("OPC reply is not 1".into()),
+                        received: Some(raw),
+                    });
+                }
+            }
+        }
+        Ok(answer)
+    }
+    fn one(
+        &mut self,
+        action: &Action,
+        deadline: Instant,
+        safety: bool,
+    ) -> Result<Answer, DeviceError> {
+        let Some(reply) = &action.reply else {
+            self.write(&action.bytes, deadline, safety)?;
+            return Ok(Answer {
+                outcome: Outcome::Done,
+                values: Vec::new(),
+                raw: Vec::new(),
+            });
+        };
+        let length = if frame::binary(&self.loaded.descriptor.framing) {
+            Some(
+                template::fixed_bytes(&reply.template).map_err(io::rejected)?
+                    + frame::trailer(&self.loaded.descriptor.framing)
+                    + usize::from(self.loaded.descriptor.framing.kind == FramingKind::ModbusRtu),
+            )
+        } else {
+            None
+        };
+        self.write(&action.bytes, deadline, safety)?;
+        if self.tainted {
+            return Err(io::error(
+                ErrorKind::OutcomeUnknown,
+                "safe bytes sent; lost response association prevents reply confirmation",
+            ));
+        }
+        loop {
+            let raw = self.receive(length, deadline, safety)?;
+            let decoded = frame::decode(
+                &raw,
+                &self.loaded.descriptor.framing,
+                self.unit,
+                action.bytes.get(1).copied(),
+            );
+            let values = match decoded {
+                Ok(frame::Response::DeviceRefused(code)) => {
+                    self.log(DeviceError {
+                        kind: ErrorKind::Rejected,
+                        detail: Some(format!("RTU exception {code}")),
+                        received: Some(raw.clone()),
+                    });
+                    return Ok(Answer {
+                        outcome: Outcome::Rejected,
+                        values: Vec::new(),
+                        raw,
+                    });
+                }
+                Ok(frame::Response::Body(body)) => {
+                    let value_result = template::reply(
+                        &reply.template,
+                        body,
+                        &reply.fields,
+                        &reply.map,
+                        &self.loaded.units,
+                        frame::binary(&self.loaded.descriptor.framing),
+                    );
+                    if value_result.is_ok()
+                        && self.streams.iter().any(|stream| {
+                            template::reply(
+                                &stream.reply.template,
+                                body,
+                                &stream.reply.fields,
+                                &stream.reply.map,
+                                &self.loaded.units,
+                                false,
+                            )
+                            .is_ok()
+                        })
+                    {
+                        return Err(DeviceError {
+                            kind: ErrorKind::OutcomeUnknown,
+                            detail: Some("line ambiguously matches a response and a stream".into()),
+                            received: Some(raw),
+                        });
+                    }
+                    if let Some(stream_result) = self.stream(body) {
+                        stream_result.map_err(|mut error| {
+                            error.received = Some(raw.clone());
+                            error
+                        })?;
+                        continue;
+                    }
+                    value_result
+                }
+                Err(detail) => Err(detail),
+            }
+            .map_err(|detail| DeviceError {
+                kind: ErrorKind::OutcomeUnknown,
+                detail: Some(detail),
+                received: Some(raw.clone()),
+            })?;
+            return Ok(Answer {
+                outcome: Outcome::Done,
+                values,
+                raw,
+            });
+        }
+    }
+    fn receive(
+        &mut self,
+        mut length: Option<usize>,
+        deadline: Instant,
+        safety: bool,
+    ) -> Result<Vec<u8>, DeviceError> {
+        let mut raw = std::mem::take(&mut self.idle_raw);
+        loop {
+            if let Err(mut error) = self.controls(deadline, safety, true) {
+                self.tainted = true;
+                error.received = Some(raw);
+                return Err(error);
+            }
+            if raw.len() >= template::MAX_BYTES {
+                return Err(DeviceError {
+                    kind: ErrorKind::OutcomeUnknown,
+                    detail: Some("reply exceeds byte bound".into()),
+                    received: Some(raw),
+                });
+            }
+            let mut byte = [0];
+            match self
+                .port
+                .channel
+                .read(&mut byte, deadline.min(Instant::now() + io::SLICE))
+            {
+                Ok(1) => raw.push(byte[0]),
+                Ok(_) => {
+                    return Err(io::error(
+                        ErrorKind::Io,
+                        "channel returned an empty successful read",
+                    ));
+                }
+                Err(error) if error.kind == TransportErrorKind::Timeout => continue,
+                Err(error) => {
+                    self.tainted = true;
+                    return Err(io::transport(error, true, raw));
+                }
+            }
+            if self.loaded.descriptor.framing.kind == FramingKind::ModbusRtu
+                && raw.len() == 2
+                && raw[1] & 0x80 != 0
+            {
+                length = Some(5);
+            }
+            let complete = if let Some(length) = length {
+                raw.len() == length
+            } else {
+                self.loaded
+                    .descriptor
+                    .framing
+                    .terminator
+                    .as_ref()
+                    .is_some_and(|end| raw.ends_with(end.value.as_bytes()))
+            };
+            if complete {
+                if length.is_some() {
+                    let mut extra = vec![0; template::MAX_BYTES - raw.len()];
+                    let count = self
+                        .port
+                        .channel
+                        .read_available(&mut extra, deadline)
+                        .map_err(|e| io::transport(e, true, raw.clone()))?;
+                    if count != 0 {
+                        raw.extend_from_slice(&extra[..count]);
+                        self.tainted = true;
+                        return Err(DeviceError {
+                            kind: ErrorKind::OutcomeUnknown,
+                            detail: Some("reply is longer than its declared frame".into()),
+                            received: Some(raw),
+                        });
+                    }
+                }
+                return Ok(raw);
+            }
+        }
+    }
+    fn stream(&self, body: &[u8]) -> Option<Result<(), DeviceError>> {
+        let mut matched = Vec::new();
+        for stream in &self.streams {
+            if let Ok(values) = template::reply(
+                &stream.reply.template,
+                body,
+                &stream.reply.fields,
+                &stream.reply.map,
+                &self.loaded.units,
+                false,
+            ) {
+                matched.push((stream, values));
+            }
+        }
+        if matched.is_empty() {
+            if self.streams.iter().any(|stream| matches!(stream.reply.template.parts.first().map(|part| &part.value), Some(hbs_bench::template::TemplatePart::Literal(prefix)) if !prefix.is_empty() && body.starts_with(prefix.as_bytes()))) {
+                return Some(Err(DeviceError { kind: ErrorKind::OutcomeUnknown, detail: Some("malformed declared stream line".into()), received: Some(body.to_vec()) }));
+            }
+            return None;
+        }
+        if matched.len() > 1 {
+            return Some(Err(io::rejected(
+                "stream line matches multiple subscriptions",
+            )));
+        }
+        Some((|| {
+            let (stream, values) = matched
+                .pop()
+                .ok_or_else(|| io::rejected("stream match disappeared"))?;
+            let arrived = hbs_adapter::stamp()
+                .map_err(|e| io::error(ErrorKind::Io, format!("stream clock: {e:?}")))?;
+            let data = values
+                .iter()
+                .map(|(name, value)| {
+                    device::data_to_wire(value)
+                        .map(|value| (name.as_str().into(), value))
+                        .map_err(|e| io::rejected(format!("stream value: {e:?}")))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            self.port
+                .output
+                .try_send(DriverOutput::Sample(StreamSample {
+                    subscription: stream.id.clone(),
+                    earliest: None,
+                    arrived,
+                    origin: stream.reply.origin,
+                    data,
+                }))
+        })())
+    }
+    fn idle_stream(&mut self) -> Result<(), DeviceError> {
+        for _ in 0..template::MAX_BYTES {
+            let mut byte = [0];
+            match self
+                .port
+                .channel
+                .read_available(&mut byte, Instant::now() + io::SLICE)
+            {
+                Ok(0) => return Ok(()),
+                Ok(_) => self.idle_raw.push(byte[0]),
+                Err(e) => return Err(io::transport(e, true, std::mem::take(&mut self.idle_raw))),
+            }
+            if self.idle_raw.len() >= template::MAX_BYTES {
+                return Err(io::rejected("stream line exceeds byte bound"));
+            }
+            if self
+                .loaded
+                .descriptor
+                .framing
+                .terminator
+                .as_ref()
+                .is_some_and(|end| self.idle_raw.ends_with(end.value.as_bytes()))
+            {
+                let raw = std::mem::take(&mut self.idle_raw);
+                let frame::Response::Body(body) =
+                    frame::decode(&raw, &self.loaded.descriptor.framing, self.unit, None)
+                        .map_err(io::rejected)?
+                else {
+                    return Err(io::rejected("stream has no line body"));
+                };
+                self.stream(body).ok_or_else(|| DeviceError {
+                    kind: ErrorKind::OutcomeUnknown,
+                    detail: Some("unmatched stream line".into()),
+                    received: Some(raw.clone()),
+                })??;
+            }
+        }
+        Ok(())
+    }
+    fn pending_bytes(&mut self) -> Result<(), DeviceError> {
+        if !self.streams.is_empty() {
+            self.idle_stream()?;
+            if !self.idle_raw.is_empty() {
+                return Err(DeviceError {
+                    kind: ErrorKind::NotSent,
+                    detail: Some("unfinished stream line before exchange".into()),
+                    received: Some(self.idle_raw.clone()),
+                });
+            }
+            return Ok(());
+        }
+        let mut raw = vec![0; template::MAX_BYTES];
+        let count = self
+            .port
+            .channel
+            .read_available(&mut raw, Instant::now() + io::SLICE)
+            .map_err(|e| io::transport(e, false, Vec::new()))?;
+        if count == 0 {
+            return Ok(());
+        }
+        raw.truncate(count);
+        self.tainted = true;
+        Err(DeviceError {
+            kind: ErrorKind::NotSent,
+            detail: Some("unsolicited or late bytes before exchange".into()),
+            received: Some(raw),
+        })
+    }
+}

@@ -39,7 +39,7 @@ impl ControlSender {
             return Err("control queue is full");
         }
         queue.work.push(work);
-        self.0.ready.notify_one();
+        self.0.ready.notify_all();
         Ok(())
     }
 }
@@ -61,7 +61,14 @@ fn priority(work: &Control) -> u8 {
     }
 }
 impl Receiver {
+    #[cfg(test)]
     pub(super) fn next(&self, dispatch: &Dispatch<Completion>) -> Option<Control> {
+        self.next_in(dispatch, None)
+    }
+    pub(super) fn next_lane(&self, dispatch: &Dispatch<Completion>, lane: u8) -> Option<Control> {
+        self.next_in(dispatch, Some(lane))
+    }
+    fn next_in(&self, dispatch: &Dispatch<Completion>, lane: Option<u8>) -> Option<Control> {
         let fail = || {
             dispatch.lose(
                 AdapterExit::Io,
@@ -81,6 +88,7 @@ impl Receiver {
                 .work
                 .iter()
                 .enumerate()
+                .filter(|(_, work)| lane.is_none_or(|lane| control_lane(work) == lane))
                 .min_by_key(|(index, work)| (priority(work), *index))
                 .map(|(index, _)| index)
             {
@@ -97,6 +105,14 @@ impl Receiver {
                 }
             };
         }
+    }
+}
+fn control_lane(work: &Control) -> u8 {
+    match work {
+        Control::Cancel(..) => 0,
+        Control::Kick(..) => 1,
+        Control::Health(..) => 2,
+        Control::Tunnel(..) => 3,
     }
 }
 

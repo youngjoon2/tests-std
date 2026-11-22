@@ -89,6 +89,17 @@ impl Reader<'_> {
             .and_then(|entry| self.transport(&entry.value));
         let settings = self.schemas(table.get("settings"));
         let target = self.schemas(table.get("target"));
+        if framing
+            .as_ref()
+            .is_some_and(|framing| framing.kind == FramingKind::ModbusRtu)
+            && let Some(unit) = target.iter().find(|entry| entry.name.as_str() == "unit")
+        {
+            self.add(
+                DescriptorKind::KeyConflict,
+                unit.type_word.range,
+                "RTU forbids target.unit; declare unit on the device in the bench file",
+            );
+        }
         let open_effects = self.open_effects(table.get("open_effects"));
         let identify = table
             .get("identify")
@@ -104,7 +115,7 @@ impl Reader<'_> {
             .and_then(|entry| self.send_only(&entry.value));
         let health = table
             .get("health")
-            .and_then(|entry| self.exchange(&entry.value, true))
+            .and_then(|entry| self.health_exchange(&entry.value))
             .map(|exchange| HealthTemplate { exchange });
         let streams = self.streams(table.get("stream"));
         let sim = table

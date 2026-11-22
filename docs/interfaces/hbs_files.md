@@ -1103,3 +1103,7 @@ LoadedDescriptor는 `pack`, `driver: DriverDecl`, `file: Arc<TypeFilePart>`(파�
 손 vendor.driver.toml은 이 표면의 기준이다. 시험은 기존 relay8과 세 binding .diag, 네 manifest 중복 키의 양쪽 파일 위치, 복호 실패의 드라이버 제외, 실제 settings/target의 Written/Filled/Refused/UnknownKey, 적재한 벤더의 계획·폼 출처를 확인한다. 이 결과는 장비 연결이나 무장 허가가 아니다.
 
 벡터/제품 템플릿 적재는 N6c/N6의 계약을 따른다. N5d는 파일 발견/실장비 연결을 더하지 않는다. tests/descriptors는 손 말뭉치의 판·쌍·정확 바이트 해시, TOML 오류와 구조 복호 진단을 대조한다. 실제 TOML 파서로 읽은 기존 relay8도 독립 bench 손 모델과 통째로 같아야 한다. 추가 손 파일 complete.driver.toml과 경계 입력은 모든 구조 선언, 프레이밍 제약, 정확한 시간, 선언 개수 한도와 독립 오류를 검사한다.
+
+### 40.1 드라이버의 나열된 바이트 읽기 (N5c)
+
+`read_pack_files(&FoundPack, &PackManifest) -> Result<Vec<(String, InputFile)>, Vec<PartProblem>>`는 이미 복호한 매니페스트의 files만 기존 용도별 한도와 링크 경계로 읽는다. 받은 manifest 바이트를 재사용하며 하나라도 실패하면 전체 문제가 반환된다. 타입·기술 파일 의미를 검사하는 또 다른 적재기가 아니다. driver_std가 정확한 팩 digest를 계산하고 필요한 선언을 읽는 데 사용한다. 제품 팩 출처는 실행 파일 옆의 기존 PRODUCT_PACK_TABLE뿐이다.

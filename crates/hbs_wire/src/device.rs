@@ -22,6 +22,8 @@ use serde_json::value::RawValue;
 
 mod bundle_c;
 pub use bundle_c::*;
+mod settings;
+pub use settings::{settings_from_wire, settings_to_wire};
 
 /// The methods of bundles A and B, in the order of their protocol tables. Every method of
 /// bundle A is a request from the host to the adapter; bundle B adds requests and

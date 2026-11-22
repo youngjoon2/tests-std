@@ -1,0 +1,8 @@
+# hbs-descriptor 1 - Invented pre-action error check.
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "1 s", error_drain = { query = "ERROR?", reply = "NONE" } }
+channels = { first = 1, count = 2 }
+identify = "none"
+[verb.close]
+send = "ON {channel}"
+[verb.open]
+send = "OFF {channel}"

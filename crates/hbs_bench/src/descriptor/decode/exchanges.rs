@@ -180,11 +180,42 @@ impl Reader<'_> {
         streams
     }
 
+    pub(super) fn health_exchange(&mut self, value: &TreeValue) -> Option<Exchange> {
+        let table = self.table(value)?;
+        self.keys(table, &["query", "reply", "map"], &["query", "reply"]);
+        let query = table
+            .get("query")
+            .and_then(|entry| self.template(&entry.value, TemplateContext::Send));
+        let reply = table
+            .get("reply")
+            .and_then(|entry| self.template(&entry.value, TemplateContext::Reply));
+        let map = self.map_with(
+            table.get("map"),
+            reply.as_ref(),
+            table.get("reply").is_some(),
+            false,
+        );
+        Some(Exchange {
+            query: query?,
+            reply: reply?,
+            map,
+        })
+    }
+
     pub(super) fn map(
         &mut self,
         entry: Option<&TreeEntry>,
         reply: Option<&Template>,
         reply_declared: bool,
+    ) -> Vec<WordMap> {
+        self.map_with(entry, reply, reply_declared, true)
+    }
+    fn map_with(
+        &mut self,
+        entry: Option<&TreeEntry>,
+        reply: Option<&Template>,
+        reply_declared: bool,
+        unique_values: bool,
     ) -> Vec<WordMap> {
         let Some(entry) = entry else {
             return Vec::new();
@@ -226,10 +257,9 @@ impl Reader<'_> {
             let Some(value) = self.text(&entry.value) else {
                 continue;
             };
-            if result
-                .iter()
-                .any(|map| map.written.value == entry.key || map.value.value == value)
-            {
+            if result.iter().any(|map| {
+                map.written.value == entry.key || (unique_values && map.value.value == value)
+            }) {
                 self.add(
                     DescriptorKind::KeyConflict,
                     entry.key_range,

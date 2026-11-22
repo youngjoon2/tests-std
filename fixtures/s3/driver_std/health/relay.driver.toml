@@ -1,0 +1,18 @@
+# hbs-descriptor 1 - Invented health and control vocabulary.
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "1 s" }
+channels = { first = 1, count = 2 }
+identify = "none"
+[verb.close]
+send = "ON {channel}"
+[verb.open]
+send = "OFF {channel}"
+[reading.state]
+query = "STATE? {channel}"
+reply = "{state:word}"
+map = { ON = "closed", OFF = "open" }
+[kick]
+send = "KICK"
+[health]
+query = "HEALTH?"
+reply = "{status:word}"
+map = { READY = "healthy", GOOD = "healthy", FAULT = "unhealthy" }

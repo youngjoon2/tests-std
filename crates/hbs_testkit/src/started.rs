@@ -11,7 +11,7 @@ use std::{
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
     process::Child,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::mpsc::{self, Receiver, SyncSender},
     thread,
     time::Instant,
 };
@@ -26,7 +26,7 @@ pub fn start_bounded(
     limits: Limits,
 ) -> Started {
     let (job, mut child, start) = bounded::spawn_owned("start_bounded", program, args, cwd);
-    let (close, closed) = mpsc::channel();
+    let (close, closed) = mpsc::sync_channel::<Vec<u8>>(16);
     let (sent, input) = mpsc::channel();
     let mut pipe = child
         .stdin
@@ -36,9 +36,14 @@ pub fn start_bounded(
     thread::Builder::new()
         .name("start_bounded stdin".to_owned())
         .spawn(move || {
-            let result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
+            let mut result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
             if result.is_ok() {
-                let _ = closed.recv();
+                while let Ok(bytes) = closed.recv() {
+                    result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
+                    if result.is_err() {
+                        break;
+                    }
+                }
             }
             drop(pipe);
             let _ = sent.send(result);
@@ -66,6 +71,7 @@ pub fn start_bounded(
         bytes: Vec::new(),
         output_end: None,
         marker_called: false,
+        consumed: 0,
     }
 }
 
@@ -77,13 +83,14 @@ pub struct Started {
     job: Job,
     start: Instant,
     limits: Limits,
-    close: Option<Sender<()>>,
+    close: Option<SyncSender<Vec<u8>>>,
     input: Receiver<io::Result<()>>,
     stdout: Receiver<Chunk>,
     stderr: Receiver<io::Result<Vec<u8>>>,
     bytes: Vec<u8>,
     output_end: Option<io::Result<()>>,
     marker_called: bool,
+    consumed: usize,
 }
 
 enum Chunk {
@@ -92,7 +99,7 @@ enum Chunk {
 }
 
 fn capture(mut pipe: impl Read + Send + 'static) -> Receiver<Chunk> {
-    let (send, receive) = mpsc::channel();
+    let (send, receive) = mpsc::sync_channel(16);
     thread::Builder::new()
         .name("start_bounded stdout".to_owned())
         .spawn(move || {
@@ -123,6 +130,50 @@ fn capture(mut pipe: impl Read + Send + 'static) -> Receiver<Chunk> {
 }
 
 impl Started {
+    /// Queue bytes to the already supervised process. At most 16 chunks of 1 MiB can be
+    /// pending. Full/closed input is a bounded failure, never a blocking host write.
+    pub fn write(&mut self, bytes: &[u8]) {
+        if bytes.len() > 1024 * 1024 {
+            self.abort("input chunk exceeds 1 MiB");
+        }
+        let sent = self
+            .close
+            .as_ref()
+            .map(|input| input.try_send(bytes.to_vec()));
+        if !matches!(sent, Some(Ok(()))) {
+            self.abort("input queue is full or closed");
+        }
+    }
+
+    /// Return the next raw LF-terminated line, with no protocol or codec interpretation.
+    /// EOF, a line above 1 MiB, or the original case deadline fails and reaps the tree.
+    pub fn read_line(&mut self) -> Vec<u8> {
+        let deadline = job::deadline_after(self.start, self.limits.case);
+        loop {
+            if let Some(offset) = self.bytes[self.consumed..]
+                .iter()
+                .position(|byte| *byte == b'\n')
+            {
+                if offset >= 1024 * 1024 {
+                    self.abort("output line exceeds 1 MiB");
+                }
+                let end = self.consumed + offset + 1;
+                let line = self.bytes[self.consumed..end].to_vec();
+                self.consumed = end;
+                return line;
+            }
+            if self.bytes.len() - self.consumed >= 1024 * 1024 {
+                self.abort("output line exceeds 1 MiB");
+            }
+            if self.output_end.is_some() {
+                self.abort("stdout ended before the next line");
+            }
+            if !self.receive(deadline) {
+                self.abort("case deadline before the next output line");
+            }
+        }
+    }
+
     /// Waits for marker bytes on stdout, then ends and waits for the root only (code 99).
     /// Empty or repeated markers and an absent marker panic after reaping the tree.
     pub fn end_root_after(&mut self, marker: &[u8]) {
@@ -225,7 +276,13 @@ impl Started {
             .stdout
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         {
-            Ok(Chunk::Bytes(bytes)) => self.bytes.extend(bytes),
+            Ok(Chunk::Bytes(bytes)) => {
+                if self.bytes.len().saturating_add(bytes.len()) > 16 * 1024 * 1024 {
+                    self.output_end = Some(Err(io::Error::other("captured stdout exceeds 16 MiB")));
+                } else {
+                    self.bytes.extend(bytes);
+                }
+            }
             Ok(Chunk::End(result)) => self.output_end = Some(result),
             Err(mpsc::RecvTimeoutError::Timeout) => return false,
             Err(mpsc::RecvTimeoutError::Disconnected) => {

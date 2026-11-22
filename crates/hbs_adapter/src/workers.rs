@@ -231,59 +231,65 @@ pub(crate) fn control(
     dispatch: &Arc<Dispatch<Completion>>,
 ) -> Result<ControlSender, AdapterError> {
     let (send, receive) = control_queue::channel();
-    let shared = dispatch.clone();
-    spawn("adapter-control", dispatch, move || {
-        while let Some(job) = receive.next(&shared) {
-            let (id, result) = match job {
-                Control::Cancel(call) => (
-                    None,
-                    control
-                        .cancel(&call)
-                        .and_then(|()| codec::encode(&device::Empty {})),
-                ),
-                Control::Kick(device, deadline) => (
-                    None,
-                    control
-                        .kick(&device, deadline)
-                        .and_then(|()| codec::encode(&device::Empty {})),
-                ),
-                Control::Tunnel(input, deadline) => (
-                    None,
-                    control
-                        .tunnel_read(&input, deadline)
-                        .and_then(|()| codec::encode(&device::Empty {})),
-                ),
-                Control::Health(id, device, deadline) => {
-                    let result = match control.health(&device, deadline) {
-                        Err(error) if error.kind == ErrorKind::Unsupported => {
-                            let error = codec::render(&error);
-                            error.and_then(|error| {
-                                codec::encode(&device::HealthDone {
-                                    status: Known::Known(device::HealthStatus::Unknown),
-                                    detail: Some(error.data.detail.unwrap_or_else(|| {
-                                        "driver does not support health".into()
-                                    })),
+    // Fixed independent lanes: a health query must not wait for tunnel input queued
+    // behind itself, and neither may prevent cancellation or a declared watchdog kick.
+    for lane in 0..4 {
+        let control = Arc::clone(&control);
+        let receive = Arc::clone(&receive);
+        let shared = dispatch.clone();
+        spawn("adapter-control", dispatch, move || {
+            while let Some(job) = receive.next_lane(&shared, lane) {
+                let (id, result) = match job {
+                    Control::Cancel(call) => (
+                        None,
+                        control
+                            .cancel(&call)
+                            .and_then(|()| codec::encode(&device::Empty {})),
+                    ),
+                    Control::Kick(device, deadline) => (
+                        None,
+                        control
+                            .kick(&device, deadline)
+                            .and_then(|()| codec::encode(&device::Empty {})),
+                    ),
+                    Control::Tunnel(input, deadline) => (
+                        None,
+                        control
+                            .tunnel_read(&input, deadline)
+                            .and_then(|()| codec::encode(&device::Empty {})),
+                    ),
+                    Control::Health(id, device, deadline) => {
+                        let result = match control.health(&device, deadline) {
+                            Err(error) if error.kind == ErrorKind::Unsupported => {
+                                let error = codec::render(&error);
+                                error.and_then(|error| {
+                                    codec::encode(&device::HealthDone {
+                                        status: Known::Known(device::HealthStatus::Unknown),
+                                        detail: Some(error.data.detail.unwrap_or_else(|| {
+                                            "driver does not support health".into()
+                                        })),
+                                    })
                                 })
-                            })
-                        }
-                        Ok(health) => codec::encode(&health),
-                        Err(error) => Err(error),
-                    };
-                    (Some(id), result)
+                            }
+                            Ok(health) => codec::encode(&health),
+                            Err(error) => Err(error),
+                        };
+                        (Some(id), result)
+                    }
+                };
+                if id.is_none()
+                    && let Err(error) = &result
+                {
+                    shared.lose(
+                        AdapterExit::Io,
+                        format!("device control: {error:?}"),
+                        Instant::now(),
+                    );
                 }
-            };
-            if id.is_none()
-                && let Err(error) = &result
-            {
-                shared.lose(
-                    AdapterExit::Io,
-                    format!("device control: {error:?}"),
-                    Instant::now(),
-                );
+                shared.complete(Completion::Control { id, result });
             }
-            shared.complete(Completion::Control { id, result });
-        }
-    })?;
+        })?;
+    }
     Ok(send)
 }
 

@@ -195,8 +195,9 @@ pub(super) fn validate(
             });
         }
     }
+    let device_common = templates::params(&target);
     if let IdentifyDecl::Query(exchange) = &descriptor.identify {
-        check.send(&exchange.query, &common, &[]);
+        check.send(&exchange.query, &device_common, &[]);
         let mut fields: Fields = templates::names(&exchange.reply)
             .into_iter()
             .map(|name| (name.clone(), ValueType::Text))
@@ -206,12 +207,12 @@ pub(super) fn validate(
         check.reply(&exchange.reply, &fields, &exchange.map);
     }
     if let Some(kick) = &descriptor.kick {
-        check.send(kick, &common, &[]);
+        check.send(kick, &device_common, &[]);
     }
     if let Some(health) = &descriptor.health {
-        check.send(&health.exchange.query, &common, &[]);
+        check.send(&health.exchange.query, &device_common, &[]);
         let status = Name::new("status");
-        let words: Option<Vec<_>> = ["local", "remote", "tripped", "unknown"]
+        let words: Option<Vec<_>> = ["healthy", "unhealthy"]
             .into_iter()
             .map(Name::new)
             .collect();

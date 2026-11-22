@@ -185,3 +185,7 @@ wire가 별도 기한을 싣지 않는 store/subscribe/close/health/kick/tunnel 
 이 함수는 wire로 오류 본문을 인코딩하고 rpc::serve_stdio를 한 번 부른다. 첫 메시지가 initialize 요청이어야 하며 그 id로 주어진 오류를 한 번 응답한다. 같은 절대 기한으로 입력과 쓰기 receipt를 기다리고 flush가 끝나면 output을 닫고 Ok를 준다. 입력 EOF/잘못된 첫 메시지/기한은 Protocol, stdio·쓰기 실패는 Io다. 장비/안전 계획/시각/Device hook은 만들거나 부르지 않으며 재시도하지 않는다. 반환 Ok는 오류 응답이 전송되었다는 뜻이다.
 
 이 함수 자체는 단계 표지가 아니다. C3a d의 driver_std 골격이 전달하는 임시 unsupported 설명은 N5c에서 실제 초기화 실패의 원인으로 바뀐다. 감독기 아래 driver_std의 손 initialize/EOF/잘못된 첫 메시지 시험이 답·flush·종료를 관찰한다.
+
+### 8.1 N5c가 확인한 제어 경로 분리
+
+건강 질의가 기다리는 답을 tunnel.read가 넣어야 하므로 둘은 같은 제어 작업자 뒤에 서지 않는다. cancel·kick·health·tunnel의 네 고정 작업자가 하나의 한도 있는 제어 큐에서 자기 종류만 가져간다. 각 종류 안에서는 수신 차례를 지키고 새 종류나 프로토콜 필드는 없다. IO 작업자와 EOF dispatch는 별도다. 실제 기술 파일 드라이버의 건강 질의 중 터널 응답, 응답 대기 중 kick·cancel 시험이 이전의 상호 대기를 잡는다.

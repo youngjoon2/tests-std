@@ -1305,7 +1305,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 | `reading.<읽기>` | 필수 `query`, `reply`, 선택 `map` |
 | `safe` | `send` 하나만 허용, 선택 표. 동작을 고르는 `target` 키는 없다(32.4) |
 | `kick` | `send` 하나. watchdog의 유지 동작만 선언한다. 답을 기다리지 않는다 |
-| `health` | `query`, `reply`, 선택 `map`. reply의 `status` 하나를 `local`, `remote`, `tripped`, `unknown` 중 하나로 해석하며 unknown에는 응답 원문을 이유로 남긴다 |
+| `health` | `query`, `reply`, 필수 `map`. reply의 `status` 하나를 map이 `healthy` 또는 `unhealthy`로 옮긴다. map은 비지 않고 healthy인 글이 하나 이상이어야 한다. 같은 글의 중복은 진단이며 서로 다른 글이 같은 결과로 가는 것은 허용한다. map에 없는 답·읽지 못한 답·기한 넘김은 `unknown`이다. 모든 결과의 detail에 원문을 남긴다(판정 35) |
 | `stream.<이름>` | 필수 `start`, `stop`, `reply`, 선택 `map`. ASCII/SCPI 줄 프레이밍만 허용. 이름은 선언된 스트림 또는 `class = "event"`인 읽기다. 사건 읽기는 그 읽기의 인자·필드·그룹으로 검사한다. 레벨 읽기는 구독으로 바꾸지 않는다 |
 | `verb.<벤더>.<동작>` | 일반 verb의 키와 선택 `params.<키>`(`ParamSchema`). 벤더 이름은 선언한 팩 id의 첫 조각과 같아야 한다 |
 | `sim` | 선택 `per_channel`(없으면 false), 필수 `state`, 그 밖의 키는 인용한 요청 템플릿 |
@@ -1325,9 +1325,9 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 - `dec(3,V)`는 선언된 양을 V로 정확히 환산하고 소수 셋으로 적는다. 단위 표의 배율만 쓰며 새로운 배율을 만들지 않는다. 정확히 표현할 수 없으면 보내기 전에 거부한다(반올림·잘라내기 없음). 응답은 그 단위의 양이다.
 - `hex(4)`는 부호 없는 값의 16진 숫자 넷이다. 소문자로 보내고 응답의 양쪽 대소문자를 받는다. 폭을 넘는 값은 거부한다. hex 프레임에서는 숫자 둘당 바이트 하나, 높은 바이트부터다.
 - Natural은 int의 부호 있는 십진수, bool의 `true`/`false`, enum의 선언 낱말, text의 그대로 글이다. 양은 명시한 단위를 가진 decimal 형식을 요구한다. bytes/address는 고정 폭 hex를 요구한다. 경로·이미지·role·unit 값은 바이트 템플릿 인자가 아니다.
-- word의 `map`은 원시 응답 낱말 → 선언 낱말이다. 한 개의 word/enum 자리에서만 허용하고 양쪽 값이 각각 유일해야 한다. 역방향인 sim reply map은 상태 낱말 → 원시 응답 낱말이다. 없는 낱말은 원문을 가진 실패이며 그대로 통과시키지 않는다.
+- word의 `map`은 원시 응답 낱말 → 선언 낱말이다. 한 개의 word/enum 자리에서만 허용하고 양쪽 값이 각각 유일해야 한다. health의 map만은 판정 35대로 다른 원시 글이 같은 healthy/unhealthy 결과로 갈 수 있다. 역방향인 sim reply map은 상태 낱말 → 원시 응답 낱말이다. 없는 낱말은 원문을 가진 실패이며 그대로 통과시키지 않는다.
 - C3b e의 바이너리 템플릿 보완: reply의 enum은 `hex(폭)`과 명시한 map을 함께 쓸 수 있다. map의 원시 값은 그 폭의 16진 숫자이며 대소문자를 접은 뒤에도 유일해야 한다. map 없이 enum을 정수 순서로 바꾸지 않는다. sim reply의 글 상태도 hex와 역 map으로 명시한 바이트를 낼 수 있다. 이때 map의 출력 값이 같은 폭의 hex여야 한다. 숫자/bytes/address의 기존 hex 규칙은 그대로다.
-- Send 자리: 채널 있는 장비의 `channel`, 명시한 target 스키마의 키, 해당 동작/질의의 타입 인자만 받는다. 같은 이름이 두 출처에 있으면 진단이며 우선순위로 선택하지 않는다. 설정은 템플릿으로 끼우지 않고 전송 설정에만 쓴다. kick에는 channel/target만 있다.
+- Send 자리: 채널 있는 장비의 `channel`, 명시한 target 스키마의 키, 해당 동작/질의의 타입 인자만 받는다. 같은 이름이 두 출처에 있으면 진단이며 우선순위로 선택하지 않는다. 설정은 템플릿으로 끼우지 않고 전송 설정에만 쓴다. identify·health·kick은 장비 단위여서 target만 받으며 channel 자리는 reply 안에 있어도 복호 진단이다(판정 36).
 - Reply 자리: 해당 동작의 출력이나 읽기의 필드만 받는다. 한 값인 읽기는 읽기 이름을 필드 이름으로 쓴다(relay의 `{state}`). identify는 선언한 신원 필드 이름을 캡처하고 값은 원문 글이다. health는 위 표의 status다. sim 요청은 채널/target/요청 인자, sim reply는 선언한 상태와 그 요청이 캡처한 값만 받는다.
 - 응답은 전체가 맞아야 한다. 앞뒤 고정 글, 필드의 타입과 map을 모두 검사한다. 가변 길이 두 캡처는 사이에 비어 있지 않은 고정 구분자가 있어야 하며, 그 구분자가 캡처 안에 다시 나타나 둘 이상으로 해석되면 실패다. 동일 이름의 반복은 같은 값이어야 한다. 맞지 않은 바이트를 버려 다음 응답을 맞추지 않는다.
 
@@ -1353,7 +1353,7 @@ ASCII/SCPI는 템플릿 본문 뒤에 terminator를 정확히 한 번 붙인다.
 
 hex는 공백으로 나눈 16진 바이트와 고정 폭 hex 자리만 받는다. terminator/opc/error_drain은 허용하지 않는다. checksum은 선택 `sum8`(합의 하위 8비트), `xor8`(모든 바이트 XOR), `crc16_modbus`다. 마지막에 붙이고 응답에서도 검증한다. 앞선 페이로드 전체를 계산하며 checksum 자체는 빼고, 길이는 reply 템플릿으로 결정한다. 틀리거나 짧거나 긴 응답은 원문과 함께 실패다.
 
-modbus_rtu는 target의 명시한 `unit`(1~247)을 주소 바이트로, send의 hex 본문을 PDU로 두고 CRC를 붙인다. 주소 0과 예약 주소는 보내기 전에 거부한다. CRC 변형은 **MODBUS over Serial Line V1.02, 2.5.1.2 및 6.2.2**다: 초기 FFFF, 오른쪽 이동 다항식 A001, 최종 XOR 없음, 낮은 CRC 바이트 먼저. 요청/응답의 주소·기능·CRC를 검사하며 예외 응답은 장비의 거부다. 다른 checksum/terminator/stream 선언은 key-conflict다. [공개 규격](https://www.modbus.org/file/secure/modbusoverserial.pdf)만 근거로 썼고 드라이버 코드는 가져오지 않았다. RTU의 간격도 같은 규격 2.5.1.1이며 실제 장비의 시간 보장은 아직 미검증이다.
+modbus_rtu는 벤치 장비의 `unit`, 곧 `device.open.unit`(1~247) 하나를 주소 바이트로, send의 hex 본문을 PDU로 두고 CRC를 붙인다. unit이 없거나 0·예약 주소이면 열기 전에 거부하며 기본값은 없다. target에 unit을 선언하거나 전달하면 두 주소 원천이므로 거부하고 벤치 파일의 그 장비에 unit을 적으라고 알린다(판정 34, target 선언의 진단은 key-conflict). 잠금 키는 unit을 빼고 정규형 포트 주소만 쓴다. CRC 변형은 **MODBUS over Serial Line V1.02, 2.5.1.2 및 6.2.2**다: 초기 FFFF, 오른쪽 이동 다항식 A001, 최종 XOR 없음, 낮은 CRC 바이트 먼저. 요청/응답의 주소·기능·CRC를 검사하며 예외 응답은 장비의 거부다. 다른 checksum/terminator/stream 선언은 key-conflict다. [공개 규격](https://www.modbus.org/file/secure/modbusoverserial.pdf)만 근거로 썼고 드라이버 코드는 가져오지 않았다. RTU의 간격도 같은 규격 2.5.1.1이며 실제 장비의 시간 보장은 아직 미검증이다.
 
 sim은 적합성 바이트 상대의 유일한 상태 선언이다. per_channel이면 선언한 채널마다 초기 상태를 복사하고 다른 채널 상태를 섞지 않는다. 요청 템플릿을 전체로 맞춘 뒤 set을 동시에 반영하고 반영된 상태로 reply를 만든다. 여러 규칙에 맞으면 모호성 실패이며 첫 규칙을 고르지 않는다. 없는 상태나 map 낱말, 맞지 않는 요청은 원문과 함께 실패다. 상태와 동작의 이름에서 뜻을 읽지 않는다. 이것은 DUT 쌍둥이가 아니며 벤더 동작의 시뮬레이션을 가능하다고 만들지 않는다.
 
@@ -1401,7 +1401,7 @@ desk3 relay1의 settings `{ baud = 9600, dtr = false, rts = false }`는 relay8�
 - 템플릿 개수는 구조를 먼저 훑고 원본 위치 순으로 세어 257번째 토큰에 TemplateLimit 하나를 낸다. 이 검사는 템플릿 문법 전에 끝난다. 훑기는 앞 257개 범위만 유지한다. 템플릿별 4,096바이트·64자리 제한도 문법 전에 검사하며 이중 중괄호는 자리가 아니다.
 - 숫자 형식의 기호·앞 0·빠진 문법은 TemplateSyntax, 수치 범위 초과는 ValueOutOfRange, 모르는 형식/단위는 WordUnknown이다. 정확한 duration 환산은 schema의 Quantity::to_nanos를 공유하고 소수 나노초를 반올림하지 않는다.
 - 매칭하는 Reply·SimRequest는 인접한 가변 길이 캡처 둘을 거부한다. Hex는 폭이 고정되어 이 경우에서 제외한다. Send·SimReply는 값을 쓰는 쪽이라 같은 인접 모양을 문법 오류로 만들지 않는다. 응답에서 구분자가 실제 값 안에 나타나 여러 답이 되는 경우는 N5c 실행기가 거부한다.
-- map은 하나의 Natural/Word 캡처 이름에만 붙는다. 같은 이름의 반복은 같은 한 값이고 실제 반복값 일치는 실행 때 검사한다. map 양쪽 낱말의 중복, reply 선언 없는 map은 KeyConflict다. 잘못된 reply 토큰에는 그 진단만 두고 없는 reply라고 덧붙이지 않는다. 상태 set의 미선언 이름은 KeyUnknown, 종류 변경은 ValueType, sim reply의 없는/두 출처 이름은 TemplateType이다. 신원·건강·동작의 이름에서 상태 동작을 추론하지 않는다.
-- hex/RTU의 템플릿은 두 자리 바이트 고정 글과 고정 폭 hex 자리만 허용하고 어기면 토큰 전체의 TemplateSyntax다. 줄 프레이밍의 error_drain은 명시한 질의/고정 답을 받으며, ASCII에서 배제한 보조 키는 opc다. hex/RTU는 error_drain을 받지 않는다. health reply는 status 자리 하나와 네 선언 낱말만 받는다.
+- map은 하나의 Natural/Word 캡처 이름에만 붙는다. 같은 이름의 반복은 같은 한 값이고 실제 반복값 일치는 실행 때 검사한다. map 양쪽 낱말의 중복(health의 출력 낱말 중복은 제외), reply 선언 없는 map은 KeyConflict다. 잘못된 reply 토큰에는 그 진단만 두고 없는 reply라고 덧붙이지 않는다. 상태 set의 미선언 이름은 KeyUnknown, 종류 변경은 ValueType, sim reply의 없는/두 출처 이름은 TemplateType이다. 신원·건강·동작의 이름에서 상태 동작을 추론하지 않는다.
+- hex/RTU의 템플릿은 두 자리 바이트 고정 글과 고정 폭 hex 자리만 허용하고 어기면 토큰 전체의 TemplateSyntax다. 줄 프레이밍의 error_drain은 명시한 질의/고정 답을 받으며, ASCII에서 배제한 보조 키는 opc다. hex/RTU는 error_drain을 받지 않는다. health reply는 status 자리 하나이며 건강의 뜻은 필수 map만 정한다. 드라이버는 local·remote·tripped 같은 낱말에서 건강을 추론하지 않는다.
 - serial 상수의 구조 종류는 baud/data_bits 정수, parity/stop_bits/flow 글, dtr/rts bool이다. 값의 지원 목록과 병합한 완전성은 transport/driver 검사이며 이 복호기가 암묵적인 직렬 설정을 넣지 않는다. 벤더 선언의 구조는 보존하되 팩 신원을 받지 않는 이 함수가 이름공간을 추측하지 않는다. N5d 수용 5의 팩 대조는 pack 인자를 받는 plan 19.2절의 같은 검사로 N9d에서 닫는다.
 - 새 손 파일 `fixtures/s3/descriptors/complete.driver.toml`은 모든 구조 가지를 읽는 시험의 입력이다. 실제 장비 설정이나 타입 유효성의 기준이 아니다. 기존 relay8·말뭉치·해시 바이트는 변경하지 않았다. 두 순수 모듈의 단계 오류는 제거됐다.

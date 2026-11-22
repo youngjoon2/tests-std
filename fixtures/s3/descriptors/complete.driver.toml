@@ -35,7 +35,7 @@ send = "KICK {unit:hex(2)}"
 [health]
 query = "HEALTH?"
 reply = "{status:word}"
-map = { L = "local", R = "remote", T = "tripped", U = "unknown" }
+map = { READY = "healthy", FAULT = "unhealthy" }
 
 [stream.sample]
 start = "STREAM 1"

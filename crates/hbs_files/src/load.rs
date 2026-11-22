@@ -471,6 +471,25 @@ fn read_listed<'m>(
     listed
 }
 
+/// Read exactly the files of an already decoded manifest, retaining the manifest bytes
+/// that the caller read. The same link checks and purpose-specific limits as registry
+/// loading apply. An unreadable member makes the whole result an explicit failure.
+pub fn read_pack_files(
+    found: &FoundPack,
+    manifest: &PackManifest,
+) -> Result<Vec<(String, InputFile)>, Vec<PartProblem>> {
+    let mut problems = Vec::new();
+    let files = read_listed(found, manifest, &mut problems);
+    if problems.is_empty() {
+        Ok(files
+            .into_iter()
+            .map(|(name, file)| (name.to_owned(), file))
+            .collect())
+    } else {
+        Err(problems)
+    }
+}
+
 /// Whether a link lies on the path of the listed file `written` (segments joined by `/`) below
 /// the pack folder `folder`: each segment's path is asked in turn, from the first folder to the
 /// file itself. `is_link` answers for one path without following it; `None` when it cannot say

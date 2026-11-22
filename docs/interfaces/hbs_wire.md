@@ -1106,3 +1106,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 손 기준 보정: `fixtures/s3/runs/variants.lines`의 첫 세 header에 빠져 있던 필수 `sim_model`을 `null`로 명시했다. 독립 Rust 값은 이미 None이었다. 기존 머리 계약 4.2절의 필수 객체-or-null 규칙을 바꾸거나 누락을 허용하지 않는다. 이 세 줄만 고쳤고 1·2단계 바이트와 기록 판은 그대로다. 일반 JSON으로 손 기준을 대조하는 시험도 이 필수 키를 검사한다.
 
 이 꾸러미는 바이트 경계를 닫는다. 흐르는 집계·저장은 N4r, 제어 클라이언트·엔진 프로세스는 N4c·N4e, 장비 C의 프로세스 처리는 F1·N4l 이후에 각각 닫는다.
+
+## 28. 기술 파일 설정의 스칼라 사전 (N5c 작은 계약 보완)
+
+`device::settings_from_wire(&RawJson)`과 `settings_to_wire(&[(String, TreeKind)])`는 기술 파일 드라이버가 선택해 쓰는 settings/target 사전 코덱이다. 문자열·bool·정확한 i128 JSON 정수만 받으며 null·배열·객체·실수·범위 밖 정수·중복 키는 오류다. JSON 전송 필드 해석은 wire에만 둔다. 값의 선언 타입·기본값·전송 설정 해석은 호출자의 몫이며 다른 어댑터의 불투명 settings/target 계약을 바꾸지 않는다. 손 JSON 시험은 i128 최대값과 잘못된 종류를 대조하고 왕복 때 자릿수를 잃지 않아야 한다.

@@ -3,6 +3,19 @@ use crate::template::{TemplatePart, ValueFormat};
 
 impl Reader<'_> {
     pub(super) fn encoding(&mut self, descriptor: &Descriptor) {
+        let mut device_templates = Vec::new();
+        if let IdentifyDecl::Query(identity) = &descriptor.identify {
+            exchange(&mut device_templates, identity);
+        }
+        if let Some(health) = &descriptor.health {
+            exchange(&mut device_templates, &health.exchange);
+        }
+        device_templates.extend(descriptor.kick.iter());
+        for template in device_templates {
+            if template.parts.iter().any(|part| matches!(&part.value, TemplatePart::Placeholder { name, .. } if name.as_str() == "channel")) {
+                self.add(DescriptorKind::TemplateType, template.range, "device-wide identify, health and kick cannot select a channel");
+            }
+        }
         if matches!(
             descriptor.framing.kind,
             FramingKind::HexFrame | FramingKind::ModbusRtu
@@ -25,6 +38,18 @@ impl Reader<'_> {
             }
         }
         if let Some(health) = &descriptor.health {
+            if !health
+                .exchange
+                .map
+                .iter()
+                .any(|item| item.value.value == "healthy")
+            {
+                self.add(
+                    DescriptorKind::TemplateType,
+                    health.exchange.reply.range,
+                    "health requires a nonempty map with at least one healthy response",
+                );
+            }
             let placeholders: Vec<_> = health
                 .exchange
                 .reply
@@ -44,10 +69,7 @@ impl Reader<'_> {
                 );
             }
             for item in &health.exchange.map {
-                if !matches!(
-                    item.value.value.as_str(),
-                    "local" | "remote" | "tripped" | "unknown"
-                ) {
+                if !matches!(item.value.value.as_str(), "healthy" | "unhealthy") {
                     self.add(
                         DescriptorKind::WordUnknown,
                         item.value.range,

@@ -68,7 +68,7 @@ pub use limits::{
     INPUT_LIMITS, InputClass, InputLimitExceeded, InputLimits, PACK_PAYLOAD_LIMITS,
     TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
 };
-pub use load::{load_registry, load_registry_with_drivers};
+pub use load::{load_registry, load_registry_with_drivers, read_pack_files};
 pub use patch::{
     PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
 };

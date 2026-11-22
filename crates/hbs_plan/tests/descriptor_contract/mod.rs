@@ -478,7 +478,7 @@ fn stream_and_auxiliary_templates_have_only_their_own_declared_sources() {
         reply: template("{state:word}", 4100, TemplateContext::Reply),
         map: Vec::new(),
     });
-    descriptor.kick = Some(send("KICK {channel}", 4200));
+    descriptor.kick = Some(send("KICK", 4200));
     descriptor.health = Some(HealthTemplate {
         exchange: Exchange {
             query: send("HEALTH?", 4300),
@@ -491,6 +491,13 @@ fn stream_and_auxiliary_templates_have_only_their_own_declared_sources() {
             .diagnostics
             .is_empty()
     );
+    descriptor.kick = Some(send("KICK {channel}", 4200));
+    bad(
+        validate(&descriptor, std::slice::from_ref(&kind), &[]),
+        "template-type",
+        descriptor.kick.as_ref().unwrap().range,
+    );
+    descriptor.kick = Some(send("KICK", 4200));
     descriptor.streams[0].stop = send("STOP {undeclared}", 4050);
     bad(
         validate(&descriptor, std::slice::from_ref(&kind), &[]),

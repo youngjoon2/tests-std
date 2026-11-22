@@ -3,14 +3,14 @@ use std::{path::Path, time::Duration};
 const LINES: &str = include_str!("data/startup.lines");
 
 #[test]
-fn initialize_is_refused_with_the_stage_marker_then_the_process_ends() {
+fn missing_arguments_are_refused_then_the_process_ends() {
     // Mutation: silently succeeds, changes the closed error kind, drops the id, or hangs.
     let limits = hbs_testkit::Limits {
         case: Duration::from_secs(30),
         reap: Duration::from_secs(10),
     };
     if hbs_testkit::supervise(
-        "startup::initialize_is_refused_with_the_stage_marker_then_the_process_ends",
+        "startup::missing_arguments_are_refused_then_the_process_ends",
         limits,
     ) == hbs_testkit::Role::Supervisor
     {
@@ -30,7 +30,7 @@ fn initialize_is_refused_with_the_stage_marker_then_the_process_ends() {
     assert_eq!(result.exit_code, Some(2));
     // RPC writes its envelope keys in lexical order; body order is the wire contract's.
     assert_eq!(result.stdout, lines[2].as_bytes());
-    assert!(result.stderr.is_empty());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("missing --descriptor"));
 }
 
 #[test]
