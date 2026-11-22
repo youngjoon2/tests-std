@@ -1,0 +1,22 @@
+# S3-C1b engine and gate contracts: part 1 = row e (contract 32a, hbs_engine), part 2 = row h (safety-gate.md, fixtures/s3/gate/**, the gate subsection of fixtures/README.md)
+base BASE
+# row e: contract 32a; src/** includes the new src/fixtures/ of the practice-session surface (step0 4, S3-C1b)
+path crates/hbs_engine/src/**
+path crates/hbs_engine/tests/**
+path docs/interfaces/hbs_engine.md
+# row e: W-3 downstream fit, exact files (step0 1.3 C3 and difference 5; decisions 4.1 and 4.13)
+path crates/hbs_cli/src/session.rs
+path crates/hbs_cli/src/text.rs
+# row e: only the RunConfig literal of the run order (hbs_cli.md 6.1, row 12; step0 1.3 C3).
+# The rest of hbs_cli.md is S3-CX's (step 2) and S3-C2b b2's (step 4); the brief limits the edit.
+path docs/interfaces/hbs_cli.md
+# row h: the gate list and the gate scenario inputs (N plan 7.2, OD-16)
+path docs/interfaces/safety-gate.md
+path fixtures/s3/gate/**
+# row h: the gate subsection body only (T-11); S3-C2f and S3-C3a d write other subsections of the same file
+path fixtures/README.md
+# no protected path: manifests, lock and tools/policy belong to S3-C0 (ADR 0032 A, T-13)
+# crates whose clippy and tests core mode runs: the owner and the two N crates that depend on hbs_engine
+crate hbs_engine
+crate hbs_cli
+crate hbs_link
