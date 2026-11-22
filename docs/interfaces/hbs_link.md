@@ -1,0 +1,75 @@
+# hbs_link — 어댑터 호스팅 (계약 32b)
+
+S3-C2b b1이 고정한 표면이다. 본문은 S3-N4l, 적합성은 S3-N6c가 채운다. 이 행에서 모든 IO 입구는 `LinkErrorKind::NotInThisStage`다. CLI의 기존 연결 모듈과 1·2단계 기대는 바꾸지 않는다. 장비 연결·무장은 S3-GATE 뒤 S3-ON 전까지 꺼져 있다.
+
+## 1. 책임과 표면
+
+엔진의 장비 포트는 `Effect::Call` / `Input::Reply`다. 별도의 엔진 실행기나 가드를 만들지 않는다. `EndpointHost`는 접속점 이름마다 프로세스 하나, 호스트 스레드 하나와 유한 호출 큐를 보유한다. 한 접속점의 막힌 IO가 다른 접속점의 안전 요청을 막지 않는다.
+
+| 표면 | 뜻 |
+|---|---|
+| `EndpointHost::new()` | 빈 호스트. IO 없음 |
+| `launch(EndpointLaunch)` | 접속점 추가. 같은 이름과 17번째 접속점은 띄우기 전 거부 |
+| `invoke(&Name, CheckedCall, deadline_ms) -> Ticket` | 장비 동작의 유일한 입구. 토큰을 값으로 소비하고 한 번만 보냄 |
+| `control(&Name, ControlRequest) -> Option<Ticket>` | 초기화·열기·안전 계획·안전화·구독·장벽·credit·cancel·kick·health·가상 진행·닫기·shutdown. invoke나 원시 method/body 없음 |
+| `safety(SafetyEffect)` | 엔진 사다리의 프로세스 효과. 기록부 효과는 CLI에 그대로 넘김 |
+| `next(Duration) -> Option<LinkEvent>` | 기한 있는 받기. 답/엔진 입력/실제 연결 상실/호스트 효과 |
+
+Ticket은 요청 대응 값이고 장비 호출 권한이 아니다. 공개 생성자가 없다. ControlRequest에는 묶음 A·B·C의 위 제어 구조체만 있으며 `device.invoke`를 지을 수 없다. invoke를 짓는 곳은 CheckedCall을 소비한 길과 34c의 비공개 TunnelCall 길 둘뿐이다. 그 타입은 주소를 받지 않으며 크레이트 밖에서 이름을 부를 수 없다. 표면의 컴파일 거부 시험이 이를 확인한다.
+
+LinkError는 `kind`와 실제 이유 `detail`을 보존한다. 단계 표지 외 종류는 EndpointLimit, DuplicateEndpoint, UnknownEndpoint, ProductUnverified, NotAllowed, Launch, Protocol, Transport, Deadline, Closed, QueueFull, InvalidVector다. 오류를 빈 성공, 기본 스키마, 다른 연결로 바꾸지 않는다.
+
+## 2. 띄우기와 허가
+
+EndpointLaunch는 접속점 이름, 해석이 끝난 실행 파일 절대 경로, argv, 팩 폴더, 명시한 환경 변수 쌍, EndpointRole을 받는다. 셸·PATH 탐색·자동 재시작·환경 상속은 없다. 실행 파일 해석은 팩 매니페스트의 run이나 설치 목록의 제품 실행 파일만 따른다. 기술 파일 드라이버의 정확한 argv는 `hbs_driver_std.md` 계약 35를 따른다. cwd는 팩 폴더, 제품 기술 파일 드라이버의 환경은 비어 있다.
+
+시뮬레이터를 포함하여 모든 접속점은 `Termination::SafeOnEof`다. 호출자는 종료 정책을 고를 수 없다. 연결을 놓으면 stdin 끝을 전하며 프로세스를 죽이지 않는다. 강제 종료는 엔진 안전 사다리의 EndAdapter 처리 한 자리에서만 `Connection::terminate`를 부른다. 안전 전용 재시작은 RestartSafeOnly가 명시한 한 번뿐이며 같은 argv/팩/신원 대상에 `mode: safe_only`로 열어 저장한 계획을 다시 보내고 안전 요청만 한다. 시뮬레이터는 세계를 다시 만들지 않고 재시작 불가를 보고한다.
+
+EndpointRole::Driver에는 팩·드라이버와 호스트가 현재 다이제스트로 판정한 AdapterAdmission이 있다. ProductVerified는 검증한 제품 팩, PackEnabled는 그 다이제스트로 허용한 팩이다. ProductUnverified는 동명의 오류, NotAllowed(Detail)는 이유를 보존한 거부이며 둘 다 프로세스를 띄우기 전에 거부한다. 이는 저장된 팩 상태의 새 판정기가 아니고 CLI가 레지스트리/신뢰 저장소의 판정을 전달하는 값이다. 원래 상태와 근거는 호스트가 기록한다. 연습 세션도 같은 띄우기 검사를 통과한다. 엔진의 무장 전 거부는 둘째 울타리다.
+
+`fixtures` 기능 뒤의 practice는 Simulator(실행 파일·입력 파일), ScriptedPeer(실행 파일·대본·일지), Memory, Tunnel(실행 파일·기술 파일)만 받는다. 접속점마다 EndpointRole도 받아 공통 허가 검사를 생략하지 않는다. TransportAddress, 벤치 주소, 주소에서 짓는 생성자는 없다. 제품 의존은 이 기능을 켜지 않으며 제품 호출자도 없다. 이는 실장비 연결을 여는 우회로가 아니다.
+
+## 3. 큐와 받기
+
+ENDPOINTS_MAX=16, STREAM_BUDGET=8, STREAM_CREDIT=1, RECEIVE_RESERVE=8이다. reserve ≥ budget × credit, reserve < EVENT_CAPACITY, budget ≤ FLOW_SEND_SLOTS와 엔진 접속점 상한의 일치를 컴파일 때 단언한다. 값은 코드 상수이며 설정이 없다. 장비별 kick 수는 엔진의 MAX_KICK_DEVICES_PER_CONNECTION을 넘길 수 없고 무장을 거부하여 알린다.
+
+보내는 칸은 safe=Urgent, kick=Kick, cancel/credit=Flow, 나머지 요청=Normal이다. 재시도와 자동 재연결은 없다. 한 접속점의 호출 큐는 사다리의 긴급 제어를 일반 호출 뒤에서 기다리게 하지 않는다. 살아 있는 Flow 칸의 QueueFull은 그 접속점 멈춤으로 사다리를 타며, Closed는 실제 끝 이유를 기다려 포트 상실로 보고한다. 두 경우 모두 안전화를 건너뛰지 않는다.
+
+받기는 아래 기존 계약을 동작 그대로 옮긴다. 변경을 뜻하는 문장만 다음 절에 명시했다.
+
+| 기존 자리 | 이 문서의 자리와 유지하는 규칙 |
+|---|---|
+| hbs_cli 5절 | 기한 있는 요청/종료 대기, 코드 상수. 이 절의 reserve가 기존 0을 대신함 |
+| hbs_cli 9절 | CheckedCall 하나의 장비 입구, 한번 송신, 기한 중 사건 섬기기 |
+| hbs_cli 11절 | 결과/오류의 CallReply·ExchangeOutcome 대응, 원문 보존 |
+| hbs_cli 21.2~21.13 | 아래의 구독 표·항목 읽기·워터마크·받는 차례·기록 후 credit |
+
+실행 연결의 알림 중 device.event만 Normal이다. log, 모르는 알림, 어댑터 요청은 Lossy이며 unsupported 답과 버린 수의 기존 규칙을 지킨다. 적합성 연결만 tunnel.write도 Normal로 받는다. 실행 연결에서 tunnel.write를 임의로 처리하지 않는다. 요청 future의 답보다 먼저 도착한 사건을 먼저 섬기고, 한 번의 배치 뒤 답과 기한을 다시 확인한다. 무한 stderr/log가 답이나 기한을 굶기지 못한다.
+
+구독 표는 subscription → stream/역할/읽기/남은 credit이다. 복호 → 알려진 구독 → credit → 선언한 필드/타입/출처 상한/시계 → 워터마크 순서로 검사한다. 알아듣지 못한 항목은 원문 Raw이며 0이나 성공으로 바꾸지 않는다. 메시지 수준의 모르는 멤버는 모든 항목과 LineThrough를 Raw로 만들고, 경로와 원문을 기록 줄에 전달한다(기록 계약 53). 이는 2단계의 모르는 멤버 유실 한계를 닫는 변경이다.
+
+엔진에 사건을 넘기고 기록을 덧붙인 다음 credit을 돌려준다. 중단 중에도 이미 받은 유효한 구독의 credit을 돌려주는 기존 차례를 지킨다. 기록 쓰기 실패는 엔진의 중단 입력으로 알리며 사다리를 건너뛰지 않는다. 종료 이유는 hbs_record 5.4의 단일 목록을 사용하고 QueueFull·Closed·기한·알아듣지 못함을 섞지 않는다. 2단계 credit 초과를 관측하지 못하는 한계는 이 계약이 새 검출기로 고친다고 주장하지 않는다.
+
+## 4. 엔진 효과와 프로토콜
+
+| 엔진 효과 | 하는 일 |
+|---|---|
+| Call | CheckedCall 소비 → device.invoke, 답 → Input::Reply |
+| StoreSafePlan / Safety::StorePlan | device.safe_plan, 저장 답과 판 보존 |
+| Safe / Safety::Safe | device.safe, 채널별 지령 여부와 원인 보존 |
+| Subscribe / Mark | device.subscribe / device.mark, 구독·장벽 답 |
+| Safety::Cancel / CancelSimulator | device.cancel. 시뮬레이터도 같은 길 |
+| Safety::Kick / Health | device.kick / device.health |
+| Safety::EndAdapter | 사다리 한 자리에서 terminate, 결과를 안전 입력으로 |
+| Safety::RestartSafeOnly | 위 2절의 한 번 재시작, 성공·불가·실패를 그대로 |
+| Safety::Journal | CLI로 효과를 넘기고 그 저장 답을 엔진에 돌림 |
+| WaitUntil / WakeAt | 호스트 시계/가상 진행, 장비 동작을 발명하지 않음 |
+| Record / Capture / Finished | CLI의 기록·수명 책임. 링크가 PC 저장소를 열지 않음 |
+
+안전 요청의 항목과 순서는 엔진이 지은 계획뿐이다. 보내는 것이 없는 역할은 사다리와 비상 길에서도 끝 상태 줄을 만들지 않는다. 장비 단위 safe 답의 채널 목록이 비어 있어도 안전 상태를 추정하지 않는다. 회차 지연은 판정 32의 공통 기준이며 링크가 뒤 장비의 delay를 다시 계산하지 않는다.
+
+## 5. 시험과 구현 경계
+
+b1의 표면 시험은 IO 입구의 단계 표지, 두 검증 수준의 고정 문구, 적합성/연습의 거부, 비공개 터널 호출과 주소 생성 불가를 확인한다. 새로운 손 대화록은 없다. N4l은 s1_boot, s3_cycle, s2_flash, suite, stream_faults, pair, demo_fan, 아홉 a_<id>의 기존 프로세스 기대를 바꾸지 않고 통과해야 한다.
+
+N4l의 추가 시험은 argv/cwd/명시 환경, 17번째 접속점의 사전 거부, 허가 사전 거부, cancel/kick/health의 한번 송신과 칸, drop 뒤 EOF, reserve, credit 거절 두 갈래, 보내는 것이 없는 역할, 사다리의 단일 종료 자리를 닫는다. 관문은 결함 장치/시뮬레이터 위에서만 증명한다. 실장비 검증은 아니다. 적합성은 `conformance.md`를 따른다.
