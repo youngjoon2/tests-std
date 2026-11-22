@@ -94,6 +94,8 @@ path crates/hbs_workspace/tests/derived/packs.rs
 path crates/hbs_workspace/tests/analysis/complete.rs
 path crates/hbs_view_source/tests/part2/completion.rs
 path crates/hbs_view_source/src/strip.rs
+# fix round (decisions 20, C2): the strip tone of Product
+path crates/hbs_view_source/src/language.rs
 path crates/hbs_view_source/tests/surface/part2.rs
 path crates/hbs_workspace/src/derived.rs
 path crates/hbs_workspace/tests/registry/project_file.rs

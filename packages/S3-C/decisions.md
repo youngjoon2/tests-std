@@ -225,3 +225,11 @@ S3-CS(CS-a `34ef86b`, CS-b·c `3752af1`, 마지막 커밋에서 핵심 gate PASS
 4. 새 글(`Linked`, `NotPinned`, `PackPinAmbiguous`의 줄, `PlaceNotRead`의 새 글, 8.5의 줄)은 [출발점]이고 3단계 끝의 화면 확인표 2차와 S3-R이 본다.
 5. **소유자에게 알릴 것(ADR 0032 H):** 명령줄이 이제 사용자 팩 자리(`%LOCALAPPDATA%\hbstudio\packs`)를 읽는다. 그 자리에 무엇이 있는 PC에서는 프로세스 시험이 돌기 전에 그 자리를 이름 대고 실패한다(PC의 경로는 찍지 않는다). 이 PC는 Step 0 때 비어 있었다. 기계 의존 (2)로 단계 끝 점검에 둔다.
 6. 범위 밖의 낡은 글: `crates/hbs_workspace/src/analysis.rs:305`와 `src/completion.rs:53`의 문서 주석("neither Product nor Enabled")은 S3-GW1(`hbs_workspace` 4부)이 고친다. 그 지시서에 적는다.
+
+## 20. S3-CS 검토의 판정 (2026-11-22)
+
+S3-CS의 별도 검토(`S3-CS\review.md`)는 수정 필요, 주요 1(F1), 경미 8(F2~F9), 계약의 문제 C1~C4. 결함을 모두 받아들이고 수정 회차 한 번(`S3-CS\fix.md`)으로 고친다. 재검토는 없다.
+- F1·C1(안전): 제품 자리의 팩은 기대 표와 id·다이제스트가 바이트로 맞을 때만 `Product`이고, 맞지 않으면 허용 기록과 상관없이 `ProductUnverified`다. 제품 팩에는 허용 기록이 적용되지 않는다(fail-closed).
+- C2: `제품 자리(확인됨)`은 진단 띠에서 경고 모양이 아니다(범위에 `hbs_view_source/src/language.rs`를 더했다).
+- C3: 받아들인다(계약대로).
+- C4: 고정에 맞는 판 가운데 매니페스트가 깨진 것이 있으면 그 고정은 아무것도 고르지 않고 문제 줄이 이름 댄다(fail-closed).
