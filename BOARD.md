@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-23 | main@f7b7774 (origin과 같음. S3-CLN·S3-BF 병합 df6221c, 묶음 C 동결·ACC-3.13 f7b7774, 전체 gate PASS) | **3단계 끝**(main b9fdab0, 전체·`-StageEnd` gate PASS). **정리**: 피벗 전 worktree 일곱과 main에 병합된 로컬 가지 235를 지웠고(`task/*` 여덟은 남음), `legacy\`는 6단계가 가져올 셋·옛 계약 둘·ADR만 남겼다(main 9061586, 전체 gate PASS). **running: S47-X**(소유자 지시, ADR 0035, 판정 73·74): 초기화한 Codex w1:p2(GPT-6.2-Astra ultra, g1, 가지 `pkg/S47-X`, base 9061586)가 S3-CLN(코드 정리, 병합됨, `S47-X\cleanup.md`) → S3-BF(묶음 C 동결 기록) → 4~7단계를 차례로 한다. 단계 끝마다 주도 세션이 검토하고 차단을 고친 뒤 병합한다. **4단계 끝**(S4-END 68246e70, -StageEnd gate 둘째 실행 PASS, 첫 실행은 간헐 stderr 시험 실패). 단계 검토 렌즈 A~E 모두 수정 필요, 차단 4(A-F1, E-F1~F3), 판정 77절, fix-4.md 보냄. Codex는 고친 뒤 5단계로 돌아간다(5단계 계획 판정 76절). 화면 확인표 2차: https://claude.ai/artifact/P7avoQS6zorBmgEKuiB9xM. 남은 소유자 몫: 확인표 1차·2차, O1 장비 목록(없으면 S4-N4·S4-N5는 하지 않음), std 팩 라이선스, OD-8 TRACE32 시점(권고 b), gnu 툴체인 제거, Codex 업데이트(건너뜀)
+updated: 2026-11-24 | main@5e47459 로컬(origin은 f7b7774). 로컬에 4단계 병합 a216431과 주도 세션 몫 0e79792·ef51e44, ADR 0036. 병합 트리의 전체 gate는 간헐 시험(M1)으로 실패했고 M1과 차단 D-N1이 고쳐진 커밋을 합친 뒤 다시 돌려 push한다 | **3단계 끝**(main b9fdab0). **running: S47-X**(ADR 0035, 판정 73~79): Codex w1:p2(GPT-6.2-Astra ultra, g1, 가지 `pkg/S47-X`). **4단계 끝**(S4-END 68246e70) → 검토 렌즈 A~E(판정 77, fix-4.md) → 확인(verify-4.md, 차단 넷 닫힘) → 둘째 수정 회차(판정 78, fix-4b.md, 차단 D-N1)와 병합 gate의 간헐 시험(fix-merge-4.md M1). M1(e8d0a0c)과 D-N1(ea2a179)은 커밋됐고 주도 세션이 차이를 읽었다. **소유자 지시(2026-11-24, 말 그대로): "5단계까지 완료 한 뒤에 코덱스 초기화 후 진행"**(판정 79, ADR 0036): Codex는 S5-END와 report-5 뒤 멈추고, 5단계 검토의 fix-5까지 고친 뒤 멈춘다. 5단계를 main에 병합하면 주도 세션이 Codex를 초기화하고 새 세션이 brief.md "이어받기"대로 6단계부터 한다. 화면 확인표 2차: https://claude.ai/artifact/P7avoQS6zorBmgEKuiB9xM. 남은 소유자 몫: 확인표 1차·2차, O1 장비 목록(없으면 S4-N4·S4-N5는 하지 않음), std 팩 라이선스, OD-8 TRACE32 시점(권고 b), gnu 툴체인 제거, Codex 업데이트(건너뜀)
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). **2단계가 끝났다**(2026-11-22, main 27628b4): 언어 전체, `hbs fmt`·`check`·`plan`·`run --simulated`, 시뮬레이터와 묶음 B, 첫 실행 가능한 앱(폴더 열기, 탐색, 문서 탭과 편집·저장, 언어 도움과 진단, 개요, 파일 찾기, 설정 창, 세션 복원). 단계 전체 검토(S2-R)와 수정, `-StageEnd` gate, release 실행(`s1_boot`, 설계 14장 `boot.hbt`가 종료 0), 묶음 B 동결(S2-BF, 한계 열은 `hbs_wire.md` 14.1), ACC-2.x(2.9만 소유자). 소유자 화면 확인표 1차는 페이지로 냈다(https://claude.ai/artifact/3KMj4qcXkBAooecBMVmqsV, 답은 그 페이지에 남고 주도 세션이 읽는다). 소유자 요청의 3~7단계 문서는 설계 16장이다. 다음은 3단계 계약 계획(ADR 0030: 장비 없이 가상 환경으로 검증).
 
@@ -93,7 +93,7 @@ updated: 2026-11-23 | main@f7b7774 (origin과 같음. S3-CLN·S3-BF 병합 df622
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio).
-- Codex w1:p2는 S47-X를 한다(2026-11-23에 3단계 세션을 닫고 새로 띄웠다, 소유자 지시 "맡기기전에 초기화 수행"). 진행은 `packages\S47-X\report.md`의 진행 표, 단계마다 `plan-<단계>.md`, `report-<단계>.md`. Codex w1:p4와 리뷰어 둘(w1:p3, w1:p9)은 대기. 업데이트 안내(0.167 → 0.171)는 건너뛰었다(설치는 소유자 몫).
+- Codex w1:p2는 S47-X를 한다(2026-11-23에 3단계 세션을 닫고 새로 띄웠다, 소유자 지시 "맡기기전에 초기화 수행"). 5단계를 마치면 다시 초기화한다(소유자 지시 2026-11-24, ADR 0036). 진행은 `packages\S47-X\report.md`의 진행 표, 단계마다 `plan-<단계>.md`, `report-<단계>.md`. Codex w1:p4와 리뷰어 둘(w1:p3, w1:p9)은 대기. 업데이트 안내(0.167 → 0.171)는 건너뛰었다(설치는 소유자 몫).
 
 ## 운영 메모
 - 2026-11-21: 수정 회차의 행 r3이 주간 사용 한도로 끊겼다. 소유자가 계정을 바꾼 뒤 같은 실행을 이어 돌린다(r1, r2는 캐시). 끊긴 시도가 남긴 커밋 안 된 문서 두 줄은 맞아서 r3이 이어 쓴다.
