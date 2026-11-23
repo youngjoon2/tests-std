@@ -246,6 +246,34 @@ pub fn required_commands(plan: &RunnablePlan) -> Vec<hbs_catalog::CommandId> {
     ids
 }
 
+/// Whether the selected runnable bodies, their watches, or their file sections can
+/// request a device subscription. The file sections run only around non-skipped tests.
+pub fn selection_uses_streams(run: &RunnablePlan) -> bool {
+    let plan = run.plan();
+    let mut lines = Lines::default();
+    for scope in plan.scopes() {
+        let selected = &run.selected()[run.selected().partition_point(|i| *i < scope.tests.start)
+            ..run.selected().partition_point(|i| *i < scope.tests.end)];
+        let mut active = selected
+            .iter()
+            .map(|i| &plan.tests()[*i])
+            .filter(|test| test.skip.is_none())
+            .peekable();
+        if active.peek().is_some() {
+            lines.nodes(&scope.setup);
+            for test in active {
+                lines.test(test);
+            }
+            lines.nodes(&scope.teardown);
+        }
+    }
+    !lines.starts.is_empty()
+        || lines
+            .readings
+            .iter()
+            .any(|(reading, _)| reading.class == ReadingClass::Event)
+}
+
 /// The refusals and notes found so far, each once.
 #[derive(Default)]
 struct Found {
@@ -287,17 +315,21 @@ impl<'p> Lines<'p> {
             lines.nodes(&scope.setup);
             if let Some(tests) = plan.tests().get(scope.tests.clone()) {
                 for test in tests {
-                    for watch in &test.watches {
-                        lines.observed(&watch.observation.source, watch.source);
-                    }
-                    lines.nodes(&test.setup);
-                    lines.nodes(&test.body);
-                    lines.nodes(&test.teardown);
+                    lines.test(test);
                 }
             }
             lines.nodes(&scope.teardown);
         }
         lines
+    }
+
+    fn test(&mut self, test: &'p crate::PlanTest) {
+        for watch in &test.watches {
+            self.observed(&watch.observation.source, watch.source);
+        }
+        self.nodes(&test.setup);
+        self.nodes(&test.body);
+        self.nodes(&test.teardown);
     }
 
     fn nodes(&mut self, nodes: &'p [PlanNode]) {

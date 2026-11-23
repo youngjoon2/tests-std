@@ -9,6 +9,10 @@ impl Drive<'_, '_, '_> {
         };
         self.commands = super::commands::Host::new(Vec::new());
         let was_run = live.running.is_some();
+        if was_run && (!self.streams.is_empty() || self.pending.iter().any(|p| p.stream.is_some()))
+        {
+            live.retired_stream_messages.get_or_insert(0);
+        }
         let failure = self.record_error.as_ref().map(crate::text::bench_error);
         live.finish_run(self.record_error.take())?;
         let result = crate::bench::observation::final_state(&live.report);
@@ -50,7 +54,6 @@ impl Drive<'_, '_, '_> {
         self.wait = None;
         self.timers.clear();
         self.streams.clear();
-        self.credit = None;
         Ok(false)
     }
     pub(super) fn mail(&mut self, incoming: Mail) -> Result<(), CliError> {

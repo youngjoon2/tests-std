@@ -36,7 +36,22 @@ struct Progress {
     connected: bool,
     ended: bool,
     exchanges: usize,
-    held_reply: Option<usize>,
+    held_reply: Option<Barrier>,
+}
+
+#[derive(Clone, Copy)]
+enum Barrier {
+    Received(usize),
+    Exchange(usize),
+}
+
+impl Barrier {
+    fn holds(self, received: usize, exchange: usize) -> bool {
+        match self {
+            Self::Received(at) => at == received,
+            Self::Exchange(index) => index == exchange,
+        }
+    }
 }
 
 /// Owns the completion observation, not a product listener. Dropping never waits.
@@ -110,12 +125,21 @@ impl LoopbackPeer {
     /// Hold the reply at a cumulative receive boundary until the test releases it.
     /// Install the barrier before starting the client.
     pub fn hold_reply(&self, at: usize) {
+        self.hold(Barrier::Received(at));
+    }
+
+    /// Hold a zero-based exchange (including unsolicited data with no new request bytes).
+    pub fn hold_exchange(&self, index: usize) {
+        self.hold(Barrier::Exchange(index));
+    }
+
+    fn hold(&self, barrier: Barrier) {
         let mut state = self
             .progress
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         assert!(!state.connected && state.held_reply.is_none());
-        state.held_reply = Some(at);
+        state.held_reply = Some(barrier);
     }
 
     pub fn release_reply(&self) {
@@ -207,10 +231,16 @@ fn serve(
                 .wait_timeout_while(
                     state,
                     deadline.saturating_duration_since(Instant::now()),
-                    |s| s.held_reply == Some(required),
+                    |s| {
+                        s.held_reply
+                            .is_some_and(|barrier| barrier.holds(required, index))
+                    },
                 )
                 .map_err(|_| io::Error::other("reply barrier poisoned"))?;
-            if state.held_reply == Some(required) {
+            if state
+                .held_reply
+                .is_some_and(|barrier| barrier.holds(required, index))
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "held loopback reply",

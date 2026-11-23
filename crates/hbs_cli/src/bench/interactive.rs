@@ -185,6 +185,7 @@ fn connect(
         folding: None,
         history: Vec::new(),
         grant: 0,
+        retired_stream_messages: None,
     };
     let result = setup.and_then(|()| {
         super::drive::interactive(&mut live, &mut equipment, &store, &mut bound, engine)
@@ -230,6 +231,8 @@ pub(super) struct Live<'a> {
     folding: Option<JoinHandle<()>>,
     history: Vec<EventBody>,
     grant: u64,
+    /// A remote subscription survives its selecting run until the device is closed.
+    pub retired_stream_messages: Option<u64>,
 }
 pub(super) enum Verified {
     Arm(c::BenchApproval),
@@ -549,6 +552,11 @@ impl Live<'_> {
         } = prepared.prepared;
         let valid = if cancelled || !self.armed {
             Err(error("실행 준비 중 무장 해제 또는 안전 요청"))
+        } else if self.retired_stream_messages.is_some() && hbs_plan::selection_uses_streams(&plan)
+        {
+            Err(error(
+                "stream_reconnect_required · 앞 실행의 장비 구독이 남아 있음. 스트림을 쓰려면 벤치를 닫고 다시 연결해 무장해야 함",
+            ))
         } else if inputs.snapshot.content != self.selection.registry.snapshot.content {
             Err(error("연결한 벤치와 실행 입력이 달라짐"))
         } else {
@@ -652,6 +660,10 @@ impl Live<'_> {
             if joined.is_err() {
                 return Err(error("입력 작업자 종료 실패"));
             }
+        }
+        if let Some(count) = self.retired_stream_messages {
+            writeln!(self.diagnostics, "retired_stream_messages={count}")
+                .map_err(|e| error(e.to_string()))?;
         }
         self.env.mail.connected(false);
         self.report.closed = result.is_ok();

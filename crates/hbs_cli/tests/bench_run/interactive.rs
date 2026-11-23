@@ -6,6 +6,7 @@ mod opening;
 mod protection;
 mod protection_faults;
 mod safety;
+mod streams;
 use hbs_rpc::{Id, Message, MessageKind};
 use hbs_testkit::Started;
 use hbs_wire::{

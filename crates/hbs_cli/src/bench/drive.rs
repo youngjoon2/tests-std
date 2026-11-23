@@ -783,6 +783,7 @@ impl Drive<'_, '_, '_> {
                         }
                     }
                     (Some(StreamRequest::Subscribe(stream, reading)), None) => {
+                        let retired = matches!(&self.host, Output::Live(live) if live.retired_stream_messages.is_some());
                         let table = self
                             .equipment
                             .link
@@ -791,7 +792,12 @@ impl Drive<'_, '_, '_> {
                         let (outcome, id) = reply::subscribed(&message, |id| table.knows(id));
                         if let Some(id) = id {
                             table.add(id, stream, reading);
-                            self.streams.push((stream, endpoint));
+                            if !retired {
+                                self.streams.push((stream, endpoint));
+                            }
+                        }
+                        if retired {
+                            return Ok(());
                         }
                         Input::Subscribed {
                             stream,
@@ -800,6 +806,10 @@ impl Drive<'_, '_, '_> {
                         }
                     }
                     (Some(StreamRequest::Mark(stream)), None) => {
+                        if matches!(&self.host, Output::Live(live) if live.retired_stream_messages.is_some())
+                        {
+                            return Ok(());
+                        }
                         let (outcome, mark_seq) = reply::marked(&message);
                         Input::Marked {
                             stream,
@@ -821,6 +831,25 @@ impl Drive<'_, '_, '_> {
                     .link
                     .subscriptions(&endpoint)
                     .map_err(CliError::Link)?;
+                if let Output::Live(live) = &mut self.host
+                    && let Some(count) = &mut live.retired_stream_messages
+                {
+                    // The remote stream is live. Consume and replenish its actual credit,
+                    // but never attach its samples or watermark to another run.
+                    match table.passed(&message) {
+                        Ok(subscription) => {
+                            *count = count.saturating_add(1);
+                            self.credit = Some((endpoint, subscription));
+                        }
+                        Err(unpassed) => self.failed(
+                            endpoint,
+                            ConnectionFailure::Unresponsive,
+                            Outstanding::None,
+                            unpassed.why().detail(),
+                        )?,
+                    }
+                    return Ok(());
+                }
                 match table.take(&message, self.registry.units(), ClockName::Engine) {
                     Taken::Message {
                         subscription,
