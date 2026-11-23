@@ -36,6 +36,7 @@ struct Progress {
     connected: bool,
     ended: bool,
     exchanges: usize,
+    held_reply: Option<usize>,
 }
 
 /// Owns the completion observation, not a product listener. Dropping never waits.
@@ -84,7 +85,7 @@ pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) 
     thread::Builder::new()
         .name("loopback peer".to_owned())
         .spawn(move || {
-            let result = serve(listener, exchanges, file, &state, &wake);
+            let result = serve(listener, exchanges, file, &state, &wake, deadline);
             state.lock().unwrap_or_else(|e| e.into_inner()).ended = true;
             wake.notify_all();
             let _ = send.send(result);
@@ -104,6 +105,29 @@ pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) 
 impl LoopbackPeer {
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Hold the reply at a cumulative receive boundary until the test releases it.
+    /// Install the barrier before starting the client.
+    pub fn hold_reply(&self, at: usize) {
+        let mut state = self
+            .progress
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        assert!(!state.connected && state.held_reply.is_none());
+        state.held_reply = Some(at);
+    }
+
+    pub fn release_reply(&self) {
+        assert!(
+            self.progress
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .held_reply
+                .take()
+                .is_some()
+        );
+        self.changed.notify_all();
     }
 
     /// Wait for these exact byte-count boundaries before triggering a cancellation or EOF.
@@ -156,6 +180,7 @@ fn serve(
     mut journal: File,
     progress: &Mutex<Progress>,
     changed: &Condvar,
+    deadline: Instant,
 ) -> io::Result<()> {
     let (mut socket, _) = listener.accept()?;
     drop(listener);
@@ -175,6 +200,23 @@ fn serve(
             if received < required {
                 break;
             }
+            let state = progress
+                .lock()
+                .map_err(|_| io::Error::other("progress lock poisoned"))?;
+            let (state, _) = changed
+                .wait_timeout_while(
+                    state,
+                    deadline.saturating_duration_since(Instant::now()),
+                    |s| s.held_reply == Some(required),
+                )
+                .map_err(|_| io::Error::other("reply barrier poisoned"))?;
+            if state.held_reply == Some(required) {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "held loopback reply",
+                ));
+            }
+            drop(state);
             if let Err(error) = socket.write_all(&exchange.reply) {
                 if connection_ended(&error) {
                     return Ok(());

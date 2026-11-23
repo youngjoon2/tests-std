@@ -93,15 +93,11 @@ impl Drive<'_, '_, '_> {
                 }
                 live.closing = matches!(command, Command::Close(_));
                 live.urgent = Some(id);
-                let already = self.emergency;
                 live.begin_safety()?;
-                if !already {
-                    self.input(safety(SafetyInput::Control {
-                        now,
-                        control: SessionControl::Safety,
-                    }))?;
-                }
-                Ok(())
+                self.input(safety(SafetyInput::Control {
+                    now,
+                    control: SessionControl::Safety,
+                }))
             }
             Command::Keep(_) => {
                 if live.busy() || !live.armed {

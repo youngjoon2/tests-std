@@ -1,6 +1,7 @@
 //! Session control over the real stdio owner and standard driver, with a scratch machine
 //! store. The only socket endpoint is the testkit's scripted loopback byte peer.
 use super::*;
+mod safety;
 use hbs_rpc::{Id, Message, MessageKind};
 use hbs_testkit::Started;
 use hbs_wire::{
@@ -111,7 +112,7 @@ impl Client {
             return message;
         }
     }
-    fn call(&mut self, method: c::Method, body: &impl Body) -> Message {
+    fn send(&mut self, method: c::Method, body: &impl Body) -> u32 {
         self.sequence += 1;
         let id = self.sequence;
         let request = include_str!("../../../../fixtures/s4/control/interactive.request")
@@ -119,6 +120,13 @@ impl Client {
             .replace("REQUEST_METHOD", method.as_str())
             .replace("REQUEST_PARAMS", body.encode().unwrap().get());
         self.child.write(request.as_bytes());
+        id
+    }
+    fn call(&mut self, method: c::Method, body: &impl Body) -> Message {
+        let id = self.send(method, body);
+        self.response(id)
+    }
+    fn response(&mut self, id: u32) -> Message {
         loop {
             let msg = self.read();
             if let MessageKind::Response {
