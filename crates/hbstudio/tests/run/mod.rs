@@ -1,4 +1,8 @@
 //! Windowless tests of the engine input and the joined stage-3 run (contract 49.33).
+mod close;
+mod events;
+mod real;
+
 use crate::support::ScratchApp;
 use hbstudio::{AppInputs, EnginePlace};
 
@@ -32,5 +36,44 @@ fn the_example_is_copied_to_the_scratch_install_before_any_session() {
             .project_path(hbstudio::fixtures::part4::DUT_PATH)
             .is_file()
     );
+    scratch.finish();
+}
+
+#[gpui::test]
+fn panels_and_registered_run_commands_report_the_absent_engine(cx: &mut gpui::TestAppContext) {
+    use crate::{scenario, support::AppHarness};
+    use hbs_shell::{OneLine, Region, ShellError};
+    use hbstudio::fixtures::part4;
+    let scratch = ScratchApp::new("joined-run-without-engine");
+    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    h.settle();
+    let shell = scenario::shell(&h);
+    let mut main = h.main_window();
+    for panel in part4::PANELS {
+        main.update(|w, cx| shell.update(cx, |s, cx| s.activate_panel(panel, false, w, cx)))
+            .unwrap();
+        main.draw();
+        let state = main.update(|_, cx| shell.read(cx).state());
+        assert_eq!(
+            state.regions[Region::Bottom.index()]
+                .active_panel
+                .as_deref(),
+            Some(panel)
+        );
+    }
+    for (id, _) in part4::expected_commands_stage4() {
+        let result = main.update(|w, cx| shell.update(cx, |s, cx| s.run_command(id, w, cx)));
+        assert_eq!(
+            result,
+            Err(ShellError::Unavailable {
+                id: id.into(),
+                reason: OneLine::new("엔진 자리를 모름").unwrap()
+            })
+        );
+    }
+    assert!(h.read(|a, _| a.run_settings()).is_none());
+    let snapshot = h.read(|a, cx| a.models().station().unwrap().read(cx).snapshot());
+    assert_eq!(snapshot.generation, 0);
+    assert_eq!(snapshot.session, hbs_station::SessionState::Idle);
     scratch.finish();
 }

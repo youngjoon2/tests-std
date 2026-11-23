@@ -98,6 +98,8 @@ impl Look {
 
 /// What the factories of the main window share with the assembly.
 pub(super) struct WindowParts {
+    pub(super) run: RefCell<Option<Entity<hbs_view_run::RunPanel>>>,
+    pub(super) results: RefCell<Option<Entity<hbs_view_results::ResultsView>>>,
     /// The look the main window opens with.
     look: Cell<Look>,
     /// The main window's appearance: made by the first that asks for it in the builder.
@@ -116,6 +118,8 @@ impl WindowParts {
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
+            run: RefCell::default(),
+            results: RefCell::default(),
             appearance: RefCell::new(None),
             explorer: RefCell::new(None),
             outline: RefCell::new(None),
@@ -159,6 +163,8 @@ impl WindowParts {
 /// at the start. A constant the shell would refuse is a registration refusal (49.3 item 1:
 /// this crate's defect, which the start tests catch).
 pub(super) struct Fixed {
+    pub(super) run_dialog: hbs_shell::DialogId,
+    no_engine: OneLine,
     pub(super) no_folder: OneLine,
     pub(super) unreadable: OneLine,
     pub(super) no_settings_folder: OneLine,
@@ -185,6 +191,9 @@ impl Fixed {
             hbs_shell::SubviewId::new(text).ok_or(RegistrationError::EmptyName)
         };
         Ok(Fixed {
+            run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
+                .ok_or(RegistrationError::EmptyName)?,
+            no_engine: line("엔진 자리를 모름")?,
             no_folder: line(UNAVAILABLE_NO_FOLDER)?,
             unreadable: line(EXPLORER_UNREADABLE)?,
             no_settings_folder: line(UNAVAILABLE_NO_SETTINGS_FOLDER)?,
@@ -300,6 +309,56 @@ pub(super) fn registry(
             },
         ))?;
     }
+    let results_services = hbs_view_results::ResultsServices::new(
+        models.runs.clone(),
+        models.documents.clone(),
+        models.navigator.clone(),
+    );
+    let panel = Rc::clone(parts);
+    if let Some(analysis) = models.analysis() {
+        let services = hbs_view_run::RunServices::new(
+            models.station.clone(),
+            models.runs.clone(),
+            models.documents.clone(),
+            analysis.clone(),
+            models.navigator.clone(),
+            models.context.clone(),
+            models.project.clone(),
+        );
+        let panel = Rc::clone(parts);
+        registry.add_panel(Panel::new(
+            crate::PANEL_RUN,
+            "실행",
+            Region::Bottom,
+            move |window, cx| {
+                let view = hbs_view_run::create_run_panel(
+                    services,
+                    panel.appearance(window, cx),
+                    0,
+                    window,
+                    cx,
+                );
+                *panel.run.borrow_mut() = Some(view.clone());
+                view
+            },
+        ))?;
+    }
+    registry.add_panel(Panel::new(
+        crate::PANEL_RESULTS,
+        "결과",
+        Region::Bottom,
+        move |window, cx| {
+            let view = hbs_view_results::create_results(
+                results_services,
+                panel.appearance(window, cx),
+                0,
+                window,
+                cx,
+            );
+            *panel.results.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
     for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
         let parts = Rc::clone(parts);
         registry.add_status(StatusItem::new(id, move |window, cx| {
@@ -313,6 +372,7 @@ pub(super) fn registry(
         .into_iter()
         .chain(COMMANDS_PART2)
         .chain(crate::COMMANDS_STAGE3)
+        .chain(crate::COMMANDS_STAGE4)
     {
         let run_assembly = assembly.clone();
         let check_parts = Rc::clone(parts);
@@ -351,6 +411,35 @@ fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    if crate::COMMANDS_STAGE4
+        .iter()
+        .any(|(command, _)| *command == id)
+    {
+        let st = models.station.read(cx).snapshot();
+        if let Err(reason) = &st.engine {
+            let words = crate::status::one_line(&reason.to_string());
+            return Availability::Unavailable(
+                OneLine::new(words).unwrap_or_else(|| fixed.no_engine.clone()),
+            );
+        }
+        let Some(panel) = parts.run.borrow().clone() else {
+            return Availability::Unavailable(fixed.no_packs.clone());
+        };
+        let frame = panel.read(cx).frame();
+        let action = match id {
+            hbs_shell::RUN_START => frame.start,
+            hbs_shell::RUN_STOP => frame.stop,
+            _ => frame.rerun,
+        };
+        return match action {
+            Some(hbs_view_run::ActionState::Enabled) => Availability::Available,
+            Some(hbs_view_run::ActionState::Unavailable(reason)) => Availability::Unavailable(
+                OneLine::new(crate::status::one_line(&reason))
+                    .unwrap_or_else(|| fixed.pending.clone()),
+            ),
+            None => Availability::Unavailable(fixed.pending.clone()),
+        };
+    }
     if crate::COMMANDS_STAGE3
         .iter()
         .any(|(command, _)| *command == id)

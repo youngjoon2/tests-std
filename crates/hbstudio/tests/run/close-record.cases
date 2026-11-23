@@ -1,0 +1,5 @@
+hbs-cases 1 app-close
+control EOF	"k":"control_lost"	"reason":"eof"
+safety action	"k":"safe"	"role":"main"
+channel final state	"k":"end_state"	"role":"main"
+tail	"k":"tail"

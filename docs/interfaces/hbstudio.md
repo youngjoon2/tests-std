@@ -711,7 +711,7 @@ impl Models {
 
 ## 49.33 조립 4부
 
-설계 7·10·14장, ACC-3.10, HB-20, PF-5, SIM-6과 셸 55의 고정 키를 따른다. `AppInputs::with_engine(EnginePlace)`와 `engine()`은 절대 경로를 보존한다. 두 번 주면 마지막 값이다. `main`은 작업공간의 `AppPlaces::engine`, 사용자 팩 자리, 신뢰 저장소 뿌리를 넘긴다. `Models::station()/runs()`와 `Assembly::run_panel()/results_view()/run_settings()`는 만들어진 엔티티를 돌려주는 선택 접근자다. d2는 새 입력, 표, 손 사본과 시험 수단을 구현한다. 등록과 뷰 본문을 잇는 G5b 전까지 새 접근자의 값은 없다.
+설계 7·10·14장, ACC-3.10, HB-20, PF-5, SIM-6과 셸 55의 고정 키를 따른다. `AppInputs::with_engine(EnginePlace)`와 `engine()`은 절대 경로를 보존한다. 두 번 주면 마지막 값이다. `main`은 작업공간의 `AppPlaces::engine`, 사용자 팩 자리, 신뢰 저장소 뿌리를 넘긴다. `Models::station()/runs()`와 `Assembly::run_panel()/results_view()/run_settings()`는 만들어진 엔티티를 돌려주는 선택 접근자다. G5b에서 실행 명령·패널·설정 대화 상자가 실제 모델에 연결된다. 접근자는 해당 조립이 만든 모델·패널과 현재 열린 대화 상자를 돌려준다.
 
 | id | 제목 | 키 | 동작 |
 |---|---|---|---|

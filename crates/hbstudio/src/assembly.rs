@@ -25,6 +25,8 @@ mod nav_line;
 mod quit;
 #[path = "assembly_register.rs"]
 mod register;
+#[path = "assembly_run.rs"]
+mod run;
 #[path = "assembly_tabs.rs"]
 mod tabs;
 #[path = "assembly_window.rs"]
@@ -103,6 +105,8 @@ pub enum AssemblyEvent {
 /// fields are private (plan G-14): part 2 added `registries()` and `analysis()` (49.20).
 #[derive(Clone)]
 pub struct Models {
+    station: Entity<hbs_station::Station>,
+    runs: Entity<hbs_runs::Runs>,
     documents: Entity<Documents>,
     project: Entity<Project>,
     context: Entity<WorkspaceContext>,
@@ -123,10 +127,10 @@ struct Language {
 impl Models {
     /// Session service of part 4, when it has been installed.
     pub fn station(&self) -> Option<&Entity<hbs_station::Station>> {
-        None
+        Some(&self.station)
     }
     pub fn runs(&self) -> Option<&Entity<hbs_runs::Runs>> {
-        None
+        Some(&self.runs)
     }
 
     /// The document service.
@@ -176,6 +180,7 @@ impl Models {
 /// map, the settings window, the status items and the notice log. An entity: it emits
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
+    runtime: run::Runtime,
     models: Models,
     /// The source services of the run: the documents, the navigator and, when the models hold
     /// it, the analysis. Every source view and the outline panel get these (49.23 item 1).
@@ -280,6 +285,8 @@ impl Assembly {
             settings,
             ui_state,
             language,
+            station: cx.new(|cx| hbs_station::Station::new(inputs.engine().cloned(), cx)),
+            runs: cx.new(hbs_runs::Runs::new),
         };
         // One set of source services for the run (49.23 item 1): with the analysis when there
         // is one, else the view of part 1 (49.20 item 3).
@@ -409,6 +416,7 @@ impl Assembly {
             layout_rejected: None,
             recent_folders: Vec::new(),
             finder: FinderState::default(),
+            runtime: run::Runtime::default(),
             status: StatusFrame::default(),
             notices: NoticeLog::new(),
             _subscriptions: subscriptions,
@@ -493,13 +501,13 @@ impl Assembly {
 
     /// The two run panels and the settings dialog, when installed or open.
     pub fn run_panel(&self) -> Option<Entity<hbs_view_run::RunPanel>> {
-        None
+        self.parts.run.borrow().clone()
     }
     pub fn results_view(&self) -> Option<Entity<hbs_view_results::ResultsView>> {
-        None
+        self.parts.results.borrow().clone()
     }
     pub fn run_settings(&self) -> Option<Entity<hbs_view_run::RunSettingsView>> {
-        None
+        self.runtime.dialog.as_ref().map(|(v, _)| v.clone())
     }
 
     /// What the three status items hold now (49.7).

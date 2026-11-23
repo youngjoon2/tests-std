@@ -43,6 +43,7 @@ pub(super) fn command_title(id: &'static str) -> &'static str {
         .iter()
         .chain(COMMANDS_PART2.iter())
         .chain(crate::COMMANDS_STAGE3.iter())
+        .chain(crate::COMMANDS_STAGE4.iter())
         .find(|(command, _)| *command == id)
         .map_or(id, |(_, title)| title)
 }
@@ -70,6 +71,9 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         match id {
+            hbs_shell::RUN_START | hbs_shell::RUN_STOP | hbs_shell::RUN_RERUN => {
+                self.run_command(id, context, window, cx)
+            }
             COMMAND_OPEN_FOLDER => self.choose_folder(cx),
             COMMAND_RESCAN => self.rescan(cx),
             FILE_FINDER => self.open_file_finder(window, cx),

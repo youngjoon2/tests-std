@@ -121,6 +121,7 @@ impl Assembly {
                     self.notice(NoticeLevel::Error, folder_failed_text(root, failure), cx);
                 }
                 self.finder_follows(state, cx);
+                self.sync_history(false, cx);
                 self.refresh_title(cx);
             }
             ProjectEvent::InputsChanged(_) => {}
