@@ -1,6 +1,7 @@
 //! The bench panel projects engine observations outside paint (contract 38).
 mod approval;
 mod editor;
+mod evidence;
 mod setup;
 pub use approval::{ApprovalDialog, ApprovalPurpose, ConnectionReview};
 pub use setup::{BenchSetupWizard, SetupWizardEvent};

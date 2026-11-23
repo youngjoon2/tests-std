@@ -101,6 +101,12 @@ fn arming_queries_health_and_writes_then_reads_each_protection_and_watchdog() {
         let files = protected(&case, peer.port());
         let mut client = Client::open(&case.folder);
         let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+        assert!(
+            open.devices
+                .iter()
+                .flat_map(|d| &d.evidence)
+                .all(|e| e.kind != Known::Known(c::EvidenceKind::SoftwareOnly))
+        );
         let mut approval = approve(&open);
         approval.unverified_safety = vec!["psu".into()];
         let result: c::BenchObservation = client.ok(c::Method::Arm, &approval);
@@ -141,4 +147,45 @@ fn arming_queries_health_and_writes_then_reads_each_protection_and_watchdog() {
         let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
         assert!(store.device_locks().unwrap().is_empty() && store.survivors().unwrap().is_empty());
     }
+}
+
+#[test]
+fn a_limit_without_device_protection_names_the_software_only_bound() {
+    if support::supervised(
+        "bench_run::interactive::protection::a_limit_without_device_protection_names_the_software_only_bound",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("no-protection.bytes", &[(12, b"STOPPED\n")]);
+    let dut = case.project.join("duts/rig_a.dut.toml");
+    fs::write(
+        &dut,
+        fs::read_to_string(&dut).unwrap()
+            + "\n[role.cooler.limits]\nspeed='fan_speed'\n[limit.fan_speed]\nmax='3000 rpm'\n",
+    )
+    .unwrap();
+    let mut client = Client::open(&case.folder);
+    let files = inputs(&case, case.bench(peer.port()));
+    let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let rows = &open.devices[0].evidence;
+    let limits = rows
+        .iter()
+        .filter(|e| e.kind == Known::Known(c::EvidenceKind::SoftwareOnly))
+        .collect::<Vec<_>>();
+    assert_eq!(limits.len(), 1);
+    assert_eq!(limits[0].subject.role.as_deref(), Some("cooler"));
+    assert_eq!(limits[0].subject.path.as_deref(), Some("limit.fan_speed"));
+    assert_eq!(limits[0].observed, Some(c::EvidenceValue::Bool(true)));
+    let close: c::BenchObservation = client.ok(
+        c::Method::CloseBench,
+        &c::BenchConnection {
+            session: open.session,
+        },
+    );
+    assert!(close.closed);
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
 }

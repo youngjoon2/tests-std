@@ -148,10 +148,9 @@ impl<'a> BenchDriver<'a> {
         )?;
         Ok(Self { device, package })
     }
-    pub(super) fn open_effects(&self) -> String {
+    pub(super) fn open_effect_names(&self) -> Vec<&'static str> {
         use hbs_bench::descriptor::OpenEffect;
-        let effects = self
-            .descriptor
+        self.descriptor
             .descriptor
             .open_effects
             .iter()
@@ -161,7 +160,10 @@ impl<'a> BenchDriver<'a> {
                 OpenEffect::ControlLines => "control_lines",
                 OpenEffect::Reset => "reset",
             })
-            .collect::<Vec<_>>();
+            .collect()
+    }
+    pub(super) fn open_effects(&self) -> String {
+        let effects = self.open_effect_names();
         if effects.is_empty() {
             "없음".into()
         } else {

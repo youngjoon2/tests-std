@@ -166,7 +166,13 @@ fn connect(
         },
         &mut diagnostics,
     )?;
-    let setup = observation::opened(&mut report, &bound, &facts);
+    let setup = observation::opened(
+        &mut report,
+        &bound,
+        &facts,
+        &selection.dut,
+        &equipment.bounds,
+    );
     let mut live = Live {
         env,
         selection: &selection,

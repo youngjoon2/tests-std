@@ -8,7 +8,7 @@ pub trait StatusWord {
 pub fn status_text<T: StatusWord>(state: &Known<T>) -> Cow<'static, str> {
     match state {
         Known::Known(v) => Cow::Borrowed(v.word()),
-        Known::Unrecognized(raw) => Cow::Owned(format!("이 버전이 모르는 값 · {raw}")),
+        Known::Unrecognized(raw) => Cow::Owned(format!("이 버전이 모르는 값 {raw}")),
     }
 }
 
@@ -84,9 +84,6 @@ mod tests {
         }
         assert_eq!(lines.next(), None);
         let value: Known<DevicePhase> = Known::Unrecognized("example-new-phase".into());
-        assert_eq!(
-            status_text(&value),
-            "이 버전이 모르는 값 · example-new-phase"
-        );
+        assert_eq!(status_text(&value), "이 버전이 모르는 값 example-new-phase");
     }
 }

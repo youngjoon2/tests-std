@@ -1158,7 +1158,16 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 | 관찰 | `session, revision?, idle_observed_ns?, idle_deadline_ns?, closed, state, fingerprint?, devices, channels, permit?, evidence, detail?`. 세대·판·시각은 u64. 시간 둘은 함께 온다. `closed`는 이 세대가 실제 닫혔는지 나타낸다 |
 | 장비 | `device, connection, state, identity, unreadable_protection?, unverified_safety?, evidence`. 예외 확인값은 각각 독립인 불리언 |
 | 채널 | `device, endpoint, channel, role?, outcome?, detail?`. 배선되지 않은 채널에는 역할이 없다. 끝 상태를 받지 못하면 outcome을 생략한다 |
-| 근거 | `label, requested?, observed?, origin, detail?`. 요청과 관찰은 각각 별도의 값이다 |
+| 근거 | `kind, source, subject, requested?, observed?, origin?, clock?, detail?`. 요청·관찰은 각각 타입이 붙은 값이며, 없는 쪽은 생략한다 |
+
+활동 근거의 `subject`는 해당하는 `role, endpoint, channel, member, name, profile, path`만 담는다. `source`는 `bench_file, profile, driver_declaration, engine, bench_driver, file, host_record` 중 하나다. `origin`과 `clock`은 기존 값 출처와 시계 표를 따른다. 사전 점검의 세대 0은 연결 없음이다.
+
+`kind`의 철자는 다음과 같다.
+
+`bench_name, profile_name, declared_idle, declared_pause, unguarded, role_type, feeds, switches, safe_position, role_limit, flash_region, profile_value, declared_order, image, driver, pack_version, open_effects, pack_trust, address, identity_field, wiring, open_sent, open_received, control_line, groups, identity_raw, protection_readback, rating_min, rating_max, verification, deadline_ms, t1_ms, t2_ms, eof_deadline_ms, latency_ms, in_job, kill_on_close, breakaway, effective_order, pause_ns, idle_ns, plan_stored, worst_safe_ms, hardware_protection, software_only, protection_request, readback_member, arming_call, call_result, call_value, safe_revision, safe_outcome, safe_target, delay_ms, grace_ms, connection_fact, device_fact, channel_fact, adapter_version`
+
+값의 `type`은 `text, bool, int, quantity, list, range`다. `value`에는 각각 문자열, 불리언, 정수, 수량의 10진수, 문자열 목록이 온다. 수량에는 `unit`이 있고 범위는 `first, last` 정수로 쓴다. 향후 값 타입은 `value` 원문과 함께 보존한다. 선언한 빈 목록, 요청·관찰 값의 누락, 조회 오류의 원인은 각각 구별한다. UI가 낱말 표를 번역한다.
+
 
 | 축 | 알려진 기계 철자 |
 |---|---|

@@ -80,24 +80,25 @@ impl Rows {
             action,
         ));
     }
-    fn evidence(&mut self, device: Option<&str>, e: &BenchEvidence) {
-        let label = device.map_or_else(|| e.label.clone(), |d| format!("{d} · {}", e.label));
-        let mut value = format!(
-            "{} · 요청 {} · 관찰 {}",
-            e.origin,
-            e.requested.as_deref().unwrap_or("없음"),
-            e.observed.as_deref().unwrap_or("없음")
-        );
-        if let Some(detail) = &e.detail {
-            value.push_str(" · ");
-            value.push_str(detail);
-        }
+    fn evidence(&mut self, device: Option<&hbs_station::BenchDevice>, e: &BenchEvidence) {
+        let (label, value) = super::evidence::describe(device, e);
         self.push(label, value, None);
     }
     fn build(report: &BenchObservation, checks: &Decisions) -> Self {
         let mut rows = Self { items: vec![] };
         for e in &report.evidence {
-            rows.evidence(None, e);
+            let device = e
+                .subject
+                .role
+                .as_ref()
+                .and_then(|role| {
+                    report
+                        .channels
+                        .iter()
+                        .find(|ch| ch.role.as_ref() == Some(role))
+                })
+                .and_then(|ch| report.devices.iter().find(|d| d.device == ch.device));
+            rows.evidence(device, e);
         }
         for device in &report.devices {
             rows.push(
@@ -110,7 +111,7 @@ impl Rows {
                 None,
             );
             for e in &device.evidence {
-                rows.evidence(Some(&device.device), e);
+                rows.evidence(Some(device), e);
             }
             for (kind, needed, label) in [
                 (
@@ -150,7 +151,7 @@ impl Rows {
                     ch.role.as_deref().unwrap_or("배선 없음"),
                     ch.outcome
                         .as_ref()
-                        .map_or_else(|| "값 없음".into(), |v| status_text(v).into_owned())
+                        .map_or_else(|| "알 수 없음".into(), |v| status_text(v).into_owned())
                 ),
                 None,
             );

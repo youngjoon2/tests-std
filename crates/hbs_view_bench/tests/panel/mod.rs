@@ -34,7 +34,35 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
             identity: Known::Known(DeviceIdentity::Matched),
             unreadable_protection: Some(false),
             unverified_safety: Some(true),
-            evidence: vec![],
+            evidence: vec![
+                hbs_station::BenchEvidence {
+                    kind: Known::Known(hbs_station::EvidenceKind::ChannelFact),
+                    source: Known::Known(hbs_station::EvidenceSource::BenchDriver),
+                    subject: hbs_station::EvidenceSubject {
+                        endpoint: Some("bank".into()),
+                        channel: Some("1".into()),
+                        ..Default::default()
+                    },
+                    origin: Some(Known::Known(hbs_schema::Origin::Acknowledged)),
+                    clock: None,
+                    requested: None,
+                    observed: None,
+                    detail: None,
+                },
+                hbs_station::BenchEvidence {
+                    kind: Known::Known(hbs_station::EvidenceKind::Verification),
+                    source: Known::Known(hbs_station::EvidenceSource::Engine),
+                    subject: hbs_station::EvidenceSubject {
+                        name: Some("base".into()),
+                        ..Default::default()
+                    },
+                    origin: None,
+                    clock: None,
+                    requested: None,
+                    observed: Some(hbs_station::EvidenceValue::Text("self_simulated".into())),
+                    detail: None,
+                },
+            ],
         }],
         channels: vec![
             BenchChannel {
@@ -73,11 +101,14 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
         assert!(
             known.contains("main")
                 && known.contains("벤치 드라이버")
-                && known.contains("확인")
+                && known.contains("응답 확인")
+                && known.contains("자기 시뮬레이션과 일치")
                 && known.contains("나이")
         );
         let unwired = frame.rows[3].detail.as_deref().unwrap();
-        assert!(unwired.contains("배선 없음") && !unwired.contains("안전 확인됨"));
+        assert!(
+            unwired.contains("배선 없음") && unwired.contains("원천 알 수 없음 · 출처 알 수 없음")
+        );
         let enabled = |action| {
             p.enabled[BenchAction::ITEMS
                 .iter()

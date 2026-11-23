@@ -205,9 +205,15 @@ fn bench_file_order_and_optional_observation_values_match_hand_bytes() {
     check(BenchObservation {
         session: 17,revision:Some(8),idle_time:None,closed:false,state:Known::Known(BenchPhase::Armed),
         fingerprint:Some(digest.clone()), devices:vec![], channels:vec![],permit:Some("example-permit".into()),
-        evidence:vec![BenchEvidence{label:"voltage".into(),requested:Some("4 V".into()),observed:Some("3 V".into()),origin:"adapter".into(),detail:Some("EXAMPLE".into())}],
+        evidence:vec![BenchEvidence{
+            kind: Known::Known(EvidenceKind::RatingMax), source: Known::Known(EvidenceSource::BenchDriver),
+            subject: EvidenceSubject{ endpoint: Some("ep1".into()), name:Some("voltage".into()), ..Default::default() },
+            requested: Some(EvidenceValue::Quantity{value:hbs_schema::Decimal::parse("4").unwrap(),unit:"V".into()}),
+            observed: Some(EvidenceValue::Quantity{value:hbs_schema::Decimal::parse("3").unwrap(),unit:"V".into()}),
+            origin: Some(Known::Known(hbs_schema::Origin::Measured)), clock:Some(Known::Known(hbs_schema::ClockName::Adapter)), detail:Some("EXAMPLE".into())
+        }],
         detail:Some("example-note".into()),
-    }, &r#"{"session":17,"revision":8,"closed":false,"state":"armed","fingerprint":"DIGEST","devices":[],"channels":[],"permit":"example-permit","evidence":[{"label":"voltage","requested":"4 V","observed":"3 V","origin":"adapter","detail":"EXAMPLE"}],"detail":"example-note"}"#.replace("DIGEST",&digest));
+    }, &r#"{"session":17,"revision":8,"closed":false,"state":"armed","fingerprint":"DIGEST","devices":[],"channels":[],"permit":"example-permit","evidence":[{"kind":"rating_max","source":"bench_driver","subject":{"endpoint":"ep1","name":"voltage"},"requested":{"type":"quantity","value":4,"unit":"V"},"observed":{"type":"quantity","value":3,"unit":"V"},"origin":"measured","clock":"adapter","detail":"EXAMPLE"}],"detail":"example-note"}"#.replace("DIGEST",&digest));
 }
 
 #[test]
@@ -278,5 +284,45 @@ fn discovery_lists_accept_4096_and_refuse_4097_in_each_direction() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn future_evidence_retains_raw_value_source_and_clock_and_known_numbers_remain_numbers() {
+    let line = r#"{"session":0,"closed":false,"state":"disarmed","devices":[],"channels":[],"evidence":[{"kind":"later_kind","source":"later_source","subject":{"role":"supply"},"observed":{"type":"later_type","value":[9,true]},"clock":"later_clock"}]}"#;
+    let value = BenchObservation::decode(&raw(line)).unwrap().value;
+    let evidence = &value.evidence[0];
+    assert_eq!(evidence.kind, Known::Unrecognized("later_kind".into()));
+    assert_eq!(evidence.source, Known::Unrecognized("later_source".into()));
+    assert_eq!(
+        evidence.clock,
+        Some(Known::Unrecognized("later_clock".into()))
+    );
+    assert!(
+        matches!(&evidence.observed,Some(EvidenceValue::Unrecognized{kind,raw}) if kind=="later_type" && raw.get()=="[9,true]")
+    );
+    assert_eq!(value.encode().unwrap().get(), line);
+    for (good, bad) in [
+        (
+            r#"{"type":"int","value":-2}"#,
+            r#"{"type":"int","value":"-2"}"#,
+        ),
+        (
+            r#"{"type":"quantity","value":3.25,"unit":"V"}"#,
+            r#"{"type":"quantity","value":"3.25","unit":"V"}"#,
+        ),
+    ] {
+        let replace = |v| line.replace(r#"{"type":"later_type","value":[9,true]}"#, v);
+        let valid = replace(good);
+        assert_eq!(
+            BenchObservation::decode(&raw(&valid))
+                .unwrap()
+                .value
+                .encode()
+                .unwrap()
+                .get(),
+            valid
+        );
+        assert!(BenchObservation::decode(&raw(&replace(bad))).is_err());
     }
 }

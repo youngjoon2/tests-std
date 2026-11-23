@@ -5,7 +5,8 @@ use futures::FutureExt;
 pub use hbs_engine_client::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
     BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
-    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, Known,
+    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, EvidenceKind,
+    EvidenceSource, EvidenceSubject, EvidenceValue, Known,
 };
 use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
 

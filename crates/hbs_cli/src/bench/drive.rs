@@ -430,7 +430,7 @@ impl Drive<'_, '_, '_> {
                     });
                 }
                 if let Output::Live(live) = &mut self.host {
-                    super::observation::call(&mut live.report, call.parts(), None);
+                    super::observation::call(&mut live.report, call.parts(), None)?;
                 }
                 let sent = self.equipment.link.invoke(&name, call, deadline_ms);
                 if let Some(ticket) = self.sent(sent, true)? {
@@ -774,7 +774,7 @@ impl Drive<'_, '_, '_> {
                             self.registry.units(),
                         );
                         if let Output::Live(live) = &mut self.host {
-                            super::observation::call(&mut live.report, &call, Some(&value));
+                            super::observation::call(&mut live.report, &call, Some(&value))?;
                         }
                         Input::Reply {
                             serial: call.serial,

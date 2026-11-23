@@ -4,19 +4,49 @@ use crate::{CliError, Install};
 use hbs_bench::DutValue;
 use hbs_wire::{Known, control as c};
 
+use c::{EvidenceKind as K, EvidenceSource as S, EvidenceSubject as Subject, EvidenceValue as V};
+
 fn evidence(
-    label: impl Into<String>,
-    origin: impl Into<String>,
-    requested: Option<String>,
-    observed: Option<String>,
+    kind: K,
+    source: S,
+    subject: Subject,
+    requested: Option<V>,
+    observed: Option<V>,
 ) -> c::BenchEvidence {
     c::BenchEvidence {
-        label: label.into(),
-        origin: origin.into(),
+        kind: Known::Known(kind),
+        source: Known::Known(source),
+        subject,
         requested,
         observed,
+        origin: None,
+        clock: None,
         detail: None,
     }
+}
+fn text(s: impl Into<String>) -> V {
+    V::Text(s.into())
+}
+fn quantity(q: &hbs_schema::Quantity) -> V {
+    V::Quantity {
+        value: q.value,
+        unit: q.unit.symbol.clone(),
+    }
+}
+fn names(seq: &[hbs_schema::Name]) -> V {
+    V::List(seq.iter().map(|n| n.as_str().to_owned()).collect())
+}
+fn named(name: &str) -> Subject {
+    Subject {
+        name: Some(name.into()),
+        ..Default::default()
+    }
+}
+fn requested(kind: K, source: S, subject: Subject, value: Option<V>) -> c::BenchEvidence {
+    evidence(kind, source, subject, value, None)
+}
+fn observed(kind: K, source: S, subject: Subject, value: Option<V>) -> c::BenchEvidence {
+    evidence(kind, source, subject, None, value)
 }
 pub(super) fn preflight(
     selection: &Selection,
@@ -25,32 +55,33 @@ pub(super) fn preflight(
 ) -> Result<c::BenchObservation, CliError> {
     selection.validate(install)?;
     let dut = &selection.dut;
+    let profile = |key: &str| Subject {
+        profile: Some(dut.source_of(key).unwrap_or(&dut.name).as_str().into()),
+        ..Default::default()
+    };
     let mut items = vec![
-        evidence(
-            "벤치",
-            "벤치 파일",
-            Some(selection.bench.name.as_str().into()),
-            None,
+        requested(
+            K::BenchName,
+            S::BenchFile,
+            Subject::default(),
+            Some(text(selection.bench.name.as_str())),
         ),
-        evidence(
-            "DUT 프로필",
-            "DUT 파일",
-            Some(dut.name.as_str().into()),
-            None,
+        requested(
+            K::ProfileName,
+            S::Profile,
+            Subject::default(),
+            Some(text(dut.name.as_str())),
         ),
     ];
-    let source = |path: &str| format!("DUT {}", dut.source_of(path).unwrap_or(&dut.name).as_str());
-    for (label, key, limit) in [
-        ("선언한 유휴 한계", "idle_limit", &dut.idle_limit),
-        ("선언한 일시 정지 한계", "pause_limit", &dut.pause_limit),
+    for (kind, key, limit) in [
+        (K::DeclaredIdle, "idle_limit", &dut.idle_limit),
+        (K::DeclaredPause, "pause_limit", &dut.pause_limit),
     ] {
-        items.push(evidence(
-            label,
-            source(key),
-            limit
-                .as_ref()
-                .map(|q| format!("{} {}", q.value, q.unit.symbol)),
-            None,
+        items.push(requested(
+            kind,
+            S::Profile,
+            profile(key),
+            limit.as_ref().map(quantity),
         ));
     }
     let unguarded = dut
@@ -64,53 +95,58 @@ pub(super) fn preflight(
                 .collect::<Vec<_>>()
                 .join(".")
         })
-        .collect::<Vec<_>>();
-    items.push(evidence(
-        "허용한 unguarded 동작",
-        source("allow_unguarded"),
-        Some(if unguarded.is_empty() {
-            "없음".into()
-        } else {
-            unguarded.join(", ")
-        }),
-        None,
+        .collect();
+    items.push(requested(
+        K::Unguarded,
+        S::Profile,
+        profile("allow_unguarded"),
+        Some(V::List(unguarded)),
     ));
     for role in &dut.roles {
-        let label = role.name.as_str();
-        let origin = source(&format!("role.{label}"));
-        for (name, value) in [
-            ("타입", Some(role.type_name.as_str())),
+        let subject = Subject {
+            role: Some(role.name.as_str().into()),
+            ..profile(&format!("role.{}", role.name.as_str()))
+        };
+        for (kind, value) in [
+            (K::RoleType, Some(role.type_name.as_str())),
+            (K::Feeds, role.feeds.as_ref().map(hbs_schema::Name::as_str)),
             (
-                "전원을 공급하는 레일",
-                role.feeds.as_ref().map(hbs_schema::Name::as_str),
-            ),
-            (
-                "전환하는 레일",
+                K::Switches,
                 role.switches.as_ref().map(hbs_schema::Name::as_str),
             ),
-            ("안전 위치", role.safe.as_ref().map(|p| p.value.as_str())),
+            (
+                K::SafePosition,
+                role.safe.as_ref().map(|p| p.value.as_str()),
+            ),
         ] {
-            items.push(evidence(
-                format!("역할 {label} · {name}"),
-                origin.clone(),
-                value.map(str::to_owned),
-                None,
+            items.push(requested(
+                kind,
+                S::Profile,
+                subject.clone(),
+                value.map(text),
             ));
         }
-        for bound in &role.limits {
-            items.push(evidence(
-                format!("역할 {label} · 한계 {}", bound.kind.as_str()),
-                origin.clone(),
-                Some(bound.limit.as_str().into()),
-                None,
+        for limit in &role.limits {
+            let subject = Subject {
+                name: Some(limit.kind.as_str().into()),
+                ..subject.clone()
+            };
+            items.push(requested(
+                K::RoleLimit,
+                S::Profile,
+                subject,
+                Some(text(limit.limit.as_str())),
             ));
         }
         for region in &role.flash_regions {
-            items.push(evidence(
-                format!("역할 {label} · 영역"),
-                origin.clone(),
-                Some(format!("0x{:X}..0x{:X}", region.first, region.last)),
-                None,
+            items.push(requested(
+                K::FlashRegion,
+                S::Profile,
+                subject.clone(),
+                Some(V::Range {
+                    first: region.first,
+                    last: region.last,
+                }),
             ));
         }
     }
@@ -121,36 +157,32 @@ pub(super) fn preflight(
             [prefix, ..] => prefix.to_string(),
             _ => path.clone(),
         };
-        let inherited = dut.source_of(&layer).unwrap_or(&dut.name);
-        let value = match value {
-            DutValue::Quantity(q) => format!("{} {}", q.value, q.unit.symbol),
-            DutValue::Int(i) => i.to_string(),
-            DutValue::Bool(b) => b.to_string(),
-            DutValue::Text(s) => s,
+        let v = match value {
+            DutValue::Quantity(q) => quantity(&q),
+            DutValue::Int(i) => V::Integer(i),
+            DutValue::Bool(b) => V::Bool(b),
+            DutValue::Text(s) => text(s),
             DutValue::Image(_) => continue,
             DutValue::Missing | DutValue::NotAValue => {
                 return Err(error("해석한 DUT 값의 원천 없음"));
             }
         };
-        items.push(evidence(
-            path,
-            format!("DUT {}", inherited.as_str()),
-            Some(value),
-            None,
+        items.push(requested(
+            K::ProfileValue,
+            S::Profile,
+            Subject {
+                path: Some(path),
+                ..profile(&layer)
+            },
+            Some(v),
         ));
     }
     if let Some(order) = &dut.safe_order {
-        items.push(evidence(
-            "안전 순서",
-            dut.source_of("safe_order").unwrap_or(&dut.name).as_str(),
-            Some(
-                order
-                    .iter()
-                    .map(|n| n.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" → "),
-            ),
-            None,
+        items.push(requested(
+            K::DeclaredOrder,
+            S::Profile,
+            profile("safe_order"),
+            Some(names(order)),
         ));
     }
     for image in &dut.images {
@@ -163,16 +195,22 @@ pub(super) fn preflight(
             .ok_or_else(|| error(format!("이미지를 선언한 프로필 {source} 없음")))?
             .path;
         let state = crate::loader::image_state(layer, image);
-        let (observed, detail) = match state {
-            hbs_plan::ImageState::Present { digest, .. } => (Some(digest.as_str().into()), None),
-            hbs_plan::ImageState::Missing => (None, Some("파일 없음".into())),
+        let (actual, detail) = match state {
+            hbs_plan::ImageState::Present { digest, .. } => (Some(text(digest.as_str())), None),
+            hbs_plan::ImageState::Missing => (None, Some("file_missing".into())),
             hbs_plan::ImageState::Unreadable { detail } => (None, Some(detail)),
         };
+        let subject = Subject {
+            name: Some(image.name.as_str().into()),
+            path: Some(image.path.value.clone()),
+            ..profile("image")
+        };
         let mut item = evidence(
-            format!("이미지 {}", image.name.as_str()),
-            image.path.value.clone(),
-            image.sha256.as_ref().map(|d| d.as_str().into()),
-            observed,
+            K::Image,
+            S::File,
+            subject,
+            image.sha256.as_ref().map(|d| text(d.as_str())),
+            actual,
         );
         item.detail = detail;
         items.push(item);
@@ -180,13 +218,18 @@ pub(super) fn preflight(
     let mut devices = Vec::new();
     let wires = hbs_bench::wires_for(&selection.bench, &dut.name);
     for d in &selection.bench.devices {
-        let mut facts = vec![evidence(
-            "드라이버",
-            "벤치 파일",
-            Some(d.driver.value.as_str().into()),
-            None,
+        let mut facts = vec![requested(
+            K::Driver,
+            S::BenchFile,
+            Subject::default(),
+            Some(text(d.driver.value.as_str())),
         )];
-        let mut effects = evidence("열기 효과", "드라이버 선언", None, None);
+        let mut effects = requested(
+            K::OpenEffects,
+            S::DriverDeclaration,
+            Subject::default(),
+            None,
+        );
         match super::BenchDriver::select(
             d,
             &selection.registry.drivers,
@@ -195,28 +238,47 @@ pub(super) fn preflight(
             install,
         ) {
             Ok(driver) => {
-                effects.requested = Some(driver.open_effects());
-                facts.push(observed("팩", "엔진", driver.state.as_str()));
+                effects.requested = Some(V::List(
+                    driver
+                        .open_effect_names()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                ));
+                facts.push(observed(
+                    K::PackTrust,
+                    S::Engine,
+                    Subject::default(),
+                    Some(text(driver.state.as_str())),
+                ));
+                let key = &driver.evidence.key;
+                let v = key.version;
+                facts.push(requested(
+                    K::PackVersion,
+                    S::DriverDeclaration,
+                    named(key.pack.as_str()),
+                    Some(text(format!("{}.{}.{}", v.major, v.minor, v.patch))),
+                ));
             }
             Err(e) => effects.detail = Some(crate::text::bench_error(&e)),
         }
         facts.push(effects);
-        facts.push(evidence(
-            "주소",
-            "벤치 파일",
-            Some(format!(
+        facts.push(requested(
+            K::Address,
+            S::BenchFile,
+            Subject::default(),
+            Some(text(format!(
                 "{}:{}",
                 d.address.value.transport.as_str(),
                 d.address.value.rest
-            )),
-            None,
+            ))),
         ));
-        for (key, value) in &d.expect {
-            facts.push(evidence(
-                format!("신원 {}", key.as_str()),
-                "벤치 파일",
-                Some(value.clone()),
-                None,
+        for (key, v) in &d.expect {
+            facts.push(requested(
+                K::IdentityField,
+                S::BenchFile,
+                named(key.as_str()),
+                Some(text(v)),
             ));
         }
         for w in wires.iter().filter(|w| w.target.value.device == d.name) {
@@ -224,13 +286,28 @@ pub(super) fn preflight(
                 .chain(w.target.value.rest.iter().map(String::as_str))
                 .collect::<Vec<_>>()
                 .join(".");
-            facts.push(evidence(
-                format!("배선 {}", w.role.as_str()),
-                "벤치 파일",
-                Some(raw),
-                None,
+            facts.push(requested(
+                K::Wiring,
+                S::BenchFile,
+                Subject {
+                    role: Some(w.role.as_str().into()),
+                    ..Default::default()
+                },
+                Some(text(raw)),
             ));
         }
+        facts.push(requested(
+            K::ConnectionFact,
+            S::BenchFile,
+            Subject::default(),
+            None,
+        ));
+        facts.push(requested(
+            K::DeviceFact,
+            S::BenchFile,
+            Subject::default(),
+            None,
+        ));
         devices.push(c::BenchDevice {
             device: d.name.as_str().into(),
             connection: d.name.as_str().into(),
@@ -260,9 +337,6 @@ pub(super) fn preflight(
     })
 }
 
-fn observed(label: impl Into<String>, origin: &str, value: impl Into<String>) -> c::BenchEvidence {
-    evidence(label, origin, None, Some(value.into()))
-}
 fn outcome_detail(detail: &hbs_schema::Detail) -> String {
     match &detail.text {
         Some(text) => format!("{} · {}", detail.kind, text),
@@ -273,6 +347,8 @@ pub(super) fn opened(
     report: &mut c::BenchObservation,
     bound: &super::execute::Bound,
     facts: &[hbs_link::reply::DeviceFacts],
+    dut: &hbs_bench::DutProfile,
+    adapters: &[(hbs_schema::Name, hbs_wire::device::Initialized)],
 ) -> Result<(), CliError> {
     let session = &bound.session;
     report.fingerprint = Some(session.fingerprint.hex().into());
@@ -297,91 +373,150 @@ pub(super) fn opened(
         };
         row.state = Known::Known(phase);
         row.identity = Known::Known(identity);
+        let adapter = adapters
+            .iter()
+            .find(|(name, _)| *name == device.name)
+            .ok_or_else(|| error("열린 장비의 어댑터 악수 없음"))?;
+        row.evidence.push(observed(
+            K::AdapterVersion,
+            S::BenchDriver,
+            named(&adapter.1.adapter.name),
+            Some(text(&adapter.1.adapter.version)),
+        ));
+        for kind in [K::ConnectionFact, K::DeviceFact] {
+            let mut entry = observed(kind, S::BenchDriver, Subject::default(), None);
+            entry.origin = Some(Known::Known(hbs_schema::Origin::Acknowledged));
+            replace(&mut row.evidence, entry);
+        }
         if let hbs_bench::ReportedIdentity::Fields(fields) = &fact.reported {
-            for (key, value) in fields {
-                if let Some(entry) = row
+            for (key, v) in fields {
+                let subject = named(key);
+                let requested = row
                     .evidence
-                    .iter_mut()
-                    .find(|e| e.label == format!("신원 {key}"))
-                {
-                    entry.observed = Some(value.clone());
-                    entry.origin = "벤치 파일 · 장비 응답".into();
-                } else {
-                    row.evidence
-                        .push(observed(format!("신원 {key}"), "장비 응답", value));
-                }
+                    .iter()
+                    .find(|e| e.kind == Known::Known(K::IdentityField) && e.subject == subject)
+                    .and_then(|e| e.requested.clone());
+                let mut entry = evidence(
+                    K::IdentityField,
+                    S::BenchDriver,
+                    subject,
+                    requested,
+                    Some(text(v)),
+                );
+                entry.origin = Some(Known::Known(hbs_schema::Origin::Acknowledged));
+                replace(&mut row.evidence, entry);
             }
         }
         row.evidence.push(observed(
-            "열 때 보낸 원문",
-            "드라이버",
-            fact.sent.join(" · "),
+            K::OpenSent,
+            S::BenchDriver,
+            Subject::default(),
+            Some(V::List(fact.sent.clone())),
         ));
-        row.evidence.push(evidence(
-            "열 때 받은 원문",
-            "드라이버",
-            None,
-            fact.received.as_ref().map(|lines| lines.join(" · ")),
+        row.evidence.push(observed(
+            K::OpenReceived,
+            S::BenchDriver,
+            Subject::default(),
+            fact.received.clone().map(V::List),
         ));
-        for (line, value) in [
+        for (line, v) in [
             ("CTS", fact.control_lines.as_ref().map(|v| v.cts)),
             ("DSR", fact.control_lines.as_ref().map(|v| v.dsr)),
             ("RI", fact.control_lines.as_ref().map(|v| v.ring)),
             ("DCD", fact.control_lines.as_ref().map(|v| v.carrier)),
         ] {
-            row.evidence.push(evidence(
-                line,
-                "드라이버",
-                None,
-                value.map(|v| v.to_string()),
+            row.evidence.push(observed(
+                K::ControlLine,
+                S::BenchDriver,
+                named(line),
+                v.map(V::Bool),
             ));
         }
-        let names = |items: &[hbs_schema::Name]| {
-            items
-                .iter()
-                .map(|n| n.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
         for ep in &fact.endpoints {
+            let subject = Subject {
+                endpoint: Some(ep.id.as_str().into()),
+                ..Default::default()
+            };
             row.evidence.push(evidence(
-                format!("능력 그룹 · {}", ep.id.as_str()),
-                "드라이버 선언 · 장비 응답",
+                K::Groups,
+                S::BenchDriver,
+                subject.clone(),
                 Some(names(&device.declared_groups)),
                 Some(names(&ep.groups)),
             ));
+            for rating in &ep.ratings {
+                let subject = Subject {
+                    name: Some(rating.kind.as_str().into()),
+                    ..subject.clone()
+                };
+                row.evidence.push(observed(
+                    K::RatingMin,
+                    S::BenchDriver,
+                    subject.clone(),
+                    rating.min.as_ref().map(quantity),
+                ));
+                row.evidence.push(observed(
+                    K::RatingMax,
+                    S::BenchDriver,
+                    subject,
+                    Some(quantity(&rating.max)),
+                ));
+            }
+            for port in device.roles.iter().filter(|r| r.endpoint == ep.id.as_str()) {
+                let Some(role) = dut.roles.iter().find(|r| r.name == port.role) else {
+                    continue;
+                };
+                if (role.feeds.is_some() || !role.limits.is_empty())
+                    && !(ep.groups.iter().any(|g| g.as_str() == "protection")
+                        && device
+                            .declared_groups
+                            .iter()
+                            .any(|g| g.as_str() == "protection"))
+                {
+                    let rail = role
+                        .feeds
+                        .iter()
+                        .map(|name| format!("rail.{}", name.as_str()));
+                    let limits = role
+                        .limits
+                        .iter()
+                        .map(|entry| format!("limit.{}", entry.limit.as_str()));
+                    for path in rail.chain(limits) {
+                        row.evidence.push(observed(
+                            K::SoftwareOnly,
+                            S::Engine,
+                            Subject {
+                                role: Some(role.name.as_str().into()),
+                                path: Some(path),
+                                ..subject.clone()
+                            },
+                            Some(V::Bool(true)),
+                        ));
+                    }
+                }
+            }
         }
-        row.evidence.push(evidence(
-            "신원 원문",
-            "장비 응답",
-            None,
-            fact.identity_text.clone(),
+        row.evidence.push(observed(
+            K::IdentityRaw,
+            S::BenchDriver,
+            Subject::default(),
+            fact.identity_text.clone().map(text),
         ));
         replace(
             &mut row.evidence,
-            observed("팩", "엔진", device.pack_state.as_str()),
+            observed(
+                K::PackTrust,
+                S::Engine,
+                Subject::default(),
+                Some(text(device.pack_state.as_str())),
+            ),
         );
         row.evidence.push(observed(
-            "보호 되읽기 제공",
-            "선언과 열기 응답",
-            device.protection_readback.to_string(),
+            K::ProtectionReadback,
+            S::Engine,
+            Subject::default(),
+            Some(V::Bool(device.protection_readback)),
         ));
-        for ep in &fact.endpoints {
-            for rating in &ep.ratings {
-                let fmt = |q: &hbs_schema::Quantity| format!("{} {}", q.value, q.unit.symbol);
-                row.evidence.push(evidence(
-                    format!("정격 {} 하한 · {}", rating.kind.as_str(), ep.id.as_str()),
-                    "장비 응답",
-                    None,
-                    rating.min.as_ref().map(fmt),
-                ));
-                row.evidence.push(observed(
-                    format!("정격 {} 상한 · {}", rating.kind.as_str(), ep.id.as_str()),
-                    "장비 응답",
-                    fmt(&rating.max),
-                ));
-            }
-        }
         for check in &device.verification {
             let cap = match &check.capability {
                 hbs_record::Capability::Base => "base",
@@ -389,9 +524,10 @@ pub(super) fn opened(
                 hbs_record::Capability::Group(group) => group.as_str(),
             };
             row.evidence.push(observed(
-                format!("검증 {cap}"),
-                "엔진",
-                check.level.as_str(),
+                K::Verification,
+                S::Engine,
+                named(cap),
+                Some(text(check.level.as_str())),
             ));
         }
         let con = session
@@ -399,38 +535,42 @@ pub(super) fn opened(
             .iter()
             .find(|c| c.name == device.connection)
             .ok_or_else(|| error("장비 연결의 기한 없음"))?;
-        for (label, ms) in [
-            ("요청 기한", con.request_deadline_ms),
-            ("T1", con.request_deadline_ms.max(hbs_engine::T1_MS)),
-            ("T2", con.request_deadline_ms.max(hbs_engine::T2_MS)),
+        for (kind, ms) in [
+            (K::DeadlineMs, con.request_deadline_ms),
+            (K::T1Ms, con.request_deadline_ms.max(hbs_engine::T1_MS)),
+            (K::T2Ms, con.request_deadline_ms.max(hbs_engine::T2_MS)),
         ] {
-            row.evidence
-                .push(observed(label, "엔진", format!("{ms} ms")));
-        }
-        for (name, ms) in [
-            ("EOF 종료 기한", con.eof_finish_ms),
-            ("안전 시작 지연 상한", con.latency_bound_ms),
-        ] {
-            row.evidence.push(evidence(
-                name,
-                "드라이버 선언",
-                ms.map(|v| format!("{v} ms")),
-                None,
+            row.evidence.push(observed(
+                kind,
+                S::Engine,
+                Subject::default(),
+                Some(V::Integer(ms.into())),
             ));
         }
-        for (name, fact) in [
-            ("Job 소속", &con.job.in_job),
-            ("Job 닫기 종료", &con.job.kill_on_close),
-            ("Job 이탈", &con.job.breakaway),
+        for (kind, ms) in [
+            (K::EofDeadlineMs, con.eof_finish_ms),
+            (K::LatencyMs, con.latency_bound_ms),
         ] {
-            let mut ev = evidence(
-                name,
-                "엔진",
-                None,
-                fact.as_ref().ok().map(|v| v.to_string()),
+            row.evidence.push(requested(
+                kind,
+                S::DriverDeclaration,
+                Subject::default(),
+                ms.map(|v| V::Integer(v.into())),
+            ));
+        }
+        for (kind, fact) in [
+            (K::InJob, &con.job.in_job),
+            (K::KillOnClose, &con.job.kill_on_close),
+            (K::Breakaway, &con.job.breakaway),
+        ] {
+            let mut entry = observed(
+                kind,
+                S::Engine,
+                Subject::default(),
+                fact.as_ref().ok().copied().map(V::Bool),
             );
-            ev.detail = fact.as_ref().err().cloned();
-            row.evidence.push(ev);
+            entry.detail = fact.as_ref().err().cloned();
+            row.evidence.push(entry);
         }
         for ep in &fact.endpoints {
             for channel in &ep.channels {
@@ -439,6 +579,18 @@ pub(super) fn opened(
                     .iter()
                     .find(|r| r.endpoint == ep.id.as_str() && r.channels.contains(channel))
                     .map(|r| r.role.as_str().into());
+                let mut proof = observed(
+                    K::ChannelFact,
+                    S::BenchDriver,
+                    Subject {
+                        endpoint: Some(ep.id.as_str().into()),
+                        channel: Some(channel.clone()),
+                        ..Default::default()
+                    },
+                    None,
+                );
+                proof.origin = Some(Known::Known(hbs_schema::Origin::Acknowledged));
+                row.evidence.push(proof);
                 report.channels.push(c::BenchChannel {
                     device: device.name.as_str().into(),
                     endpoint: ep.id.as_str().into(),
@@ -455,7 +607,7 @@ pub(super) fn opened(
 fn replace(items: &mut Vec<c::BenchEvidence>, entry: c::BenchEvidence) {
     if let Some(old) = items
         .iter_mut()
-        .find(|x| x.label == entry.label && x.origin == entry.origin)
+        .find(|x| x.kind == entry.kind && x.subject == entry.subject)
     {
         *old = entry;
     } else {
@@ -466,23 +618,27 @@ pub(super) fn arm_preview(
     report: &mut c::BenchObservation,
     preview: hbs_engine::BenchArmPreview,
 ) -> Result<(), CliError> {
-    let names = |seq: &[hbs_schema::Name]| {
-        seq.iter()
-            .map(|n| n.as_str())
-            .collect::<Vec<_>>()
-            .join(" → ")
-    };
     replace(
         &mut report.evidence,
-        observed("실제 안전 순서", "엔진", names(&preview.order)),
+        observed(
+            K::EffectiveOrder,
+            S::Engine,
+            Subject::default(),
+            Some(names(&preview.order)),
+        ),
     );
-    for (label, time) in [
-        ("일시 정지 한계", preview.pause_limit),
-        ("유휴 한계", preview.idle_limit),
+    for (kind, limit) in [
+        (K::PauseNs, preview.pause_limit),
+        (K::IdleNs, preview.idle_limit),
     ] {
         replace(
             &mut report.evidence,
-            observed(label, "엔진", format!("{} ns", time.0)),
+            observed(
+                kind,
+                S::Engine,
+                Subject::default(),
+                Some(V::Integer(limit.0.into())),
+            ),
         );
     }
     for device in preview.devices {
@@ -495,109 +651,160 @@ pub(super) fn arm_preview(
         row.unverified_safety = Some(device.unverified_safety);
         replace(
             &mut row.evidence,
-            observed("안전 계획 저장", "엔진", device.stored.to_string()),
+            observed(
+                K::PlanStored,
+                S::Engine,
+                Subject::default(),
+                Some(V::Bool(device.stored)),
+            ),
         );
-        let mut item = evidence("최악의 안전화 시간", "엔진", None, None);
+        let mut entry = observed(K::WorstSafeMs, S::Engine, Subject::default(), None);
         match device.worst_safe_ms {
-            Ok(ms) => item.observed = Some(format!("{ms} ms")),
-            Err(why) => item.detail = Some(outcome_detail(&why)),
+            Ok(ms) => entry.observed = Some(V::Integer(ms.into())),
+            Err(why) => entry.detail = Some(outcome_detail(&why)),
         }
-        replace(&mut row.evidence, item);
+        replace(&mut row.evidence, entry);
     }
     match preview.desired {
-        Ok(checks) if checks.is_empty() => replace(
-            &mut report.evidence,
-            observed("하드웨어 보호", "엔진", "적용할 선언 없음"),
-        ),
         Ok(checks) => {
+            replace(
+                &mut report.evidence,
+                observed(
+                    K::HardwareProtection,
+                    S::Engine,
+                    Subject::default(),
+                    Some(V::Integer(checks.len() as i128)),
+                ),
+            );
             for check in checks {
-                let values = check
-                    .requested
-                    .iter()
-                    .map(|(name, val)| format!("{}={}", name.as_str(), value_text(val)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let mut item = evidence(
-                    format!("보호 {}.{}", check.role.as_str(), check.verb.as_str()),
-                    "엔진",
-                    Some(values),
-                    None,
+                let subject = Subject {
+                    role: Some(check.role.as_str().into()),
+                    member: Some(check.verb.as_str().into()),
+                    ..Default::default()
+                };
+                for (arg, value) in check.requested {
+                    replace(
+                        &mut report.evidence,
+                        requested(
+                            K::ProtectionRequest,
+                            S::Engine,
+                            Subject {
+                                name: Some(arg.as_str().into()),
+                                ..subject.clone()
+                            },
+                            Some(domain_value(&value)?),
+                        ),
+                    );
+                }
+                replace(
+                    &mut report.evidence,
+                    requested(
+                        K::ReadbackMember,
+                        S::Engine,
+                        subject,
+                        check.readback.as_ref().map(|r| text(r.as_str())),
+                    ),
                 );
-                item.detail = Some(check.readback.map_or_else(
-                    || "설정값을 확인할 수 없음".into(),
-                    |r| format!("되읽기 {}", r.as_str()),
-                ));
-                replace(&mut report.evidence, item);
             }
         }
         Err(why) => {
-            let mut item = evidence("하드웨어 보호", "엔진", None, None);
-            item.detail = Some(outcome_detail(&why));
-            replace(&mut report.evidence, item);
+            let mut entry = observed(K::HardwareProtection, S::Engine, Subject::default(), None);
+            entry.detail = Some(outcome_detail(&why));
+            replace(&mut report.evidence, entry);
         }
     }
     Ok(())
 }
+
 pub(super) fn call(
     report: &mut c::BenchObservation,
     parts: &hbs_engine::CallParts,
     reply: Option<&hbs_engine::CallReply>,
-) {
+) -> Result<(), CliError> {
+    use hbs_engine::CallReply;
+    use hbs_record::LineOutcome;
     if parts.cause != hbs_engine::CallCause::Arming {
-        return;
+        return Ok(());
     }
-    let label = format!("{}.{}", parts.role.as_str(), parts.member.as_str());
-    let requested = (parts.kind == hbs_engine::CallKind::Verb).then(|| {
-        parts
-            .args
-            .iter()
-            .map(|(name, value)| format!("{}={}", name.as_str(), value_text(value)))
-            .collect::<Vec<_>>()
-            .join(", ")
-    });
-    let mut item = evidence(label, "무장 검사", requested, None);
-    if let Some(answer) = reply {
-        match answer {
-            hbs_engine::CallReply::Done { values } if !values.is_empty() => {
-                item.observed = Some(
-                    values
-                        .iter()
-                        .map(|v| {
-                            format!(
-                                "{}={} · {} · {}",
-                                v.name.as_str(),
-                                value_text(&v.value),
-                                v.origin.as_str(),
-                                v.clock.as_str()
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", "),
+    let subject = Subject {
+        role: Some(parts.role.as_str().into()),
+        member: Some(parts.member.as_str().into()),
+        ..Default::default()
+    };
+    if reply.is_none() {
+        report.evidence.retain(|e| {
+            !(matches!(e.kind, Known::Known(K::CallValue | K::ArmingCall))
+                && e.subject.role == subject.role
+                && e.subject.member == subject.member)
+        });
+    }
+    for (arg, value) in &parts.args {
+        replace(
+            &mut report.evidence,
+            requested(
+                K::ArmingCall,
+                S::Engine,
+                Subject {
+                    name: Some(arg.as_str().into()),
+                    ..subject.clone()
+                },
+                Some(domain_value(value)?),
+            ),
+        );
+    }
+    let mut result = observed(K::CallResult, S::Engine, subject.clone(), None);
+    let outcome = match reply {
+        None => None,
+        Some(CallReply::Done { values }) => {
+            for v in values {
+                let mut entry = observed(
+                    K::CallValue,
+                    S::BenchDriver,
+                    Subject {
+                        name: Some(v.name.as_str().into()),
+                        ..subject.clone()
+                    },
+                    Some(domain_value(&v.value)?),
                 );
+                entry.origin = Some(Known::Known(v.origin));
+                entry.clock = Some(Known::Known(v.clock));
+                replace(&mut report.evidence, entry);
             }
-            hbs_engine::CallReply::Done { .. } => item.detail = Some("응답 확인".into()),
-            hbs_engine::CallReply::DeviceRejected { detail }
-            | hbs_engine::CallReply::Failed { detail }
-            | hbs_engine::CallReply::AdapterRejected { detail }
-            | hbs_engine::CallReply::NotSent { detail }
-            | hbs_engine::CallReply::Unknown { detail, .. } => {
-                item.detail = Some(outcome_detail(detail))
-            }
+            result.origin = Some(Known::Known(hbs_schema::Origin::Acknowledged));
+            Some((LineOutcome::Done, None))
         }
+        Some(CallReply::DeviceRejected { detail }) => {
+            Some((LineOutcome::DeviceRejected, Some(detail)))
+        }
+        Some(CallReply::Failed { detail }) => Some((LineOutcome::Failed, Some(detail))),
+        Some(CallReply::AdapterRejected { detail }) => {
+            Some((LineOutcome::AdapterRejected, Some(detail)))
+        }
+        Some(CallReply::NotSent { detail }) => Some((LineOutcome::NotSent, Some(detail))),
+        Some(CallReply::Unknown { detail, .. }) => Some((LineOutcome::Unknown, Some(detail))),
+    };
+    if let Some((outcome, detail)) = outcome {
+        result.observed = Some(text(outcome.as_str()));
+        result.detail = detail.map(outcome_detail);
     }
-    replace(&mut report.evidence, item);
+    replace(&mut report.evidence, result);
+    Ok(())
 }
-fn value_text(value: &hbs_schema::Value) -> String {
+fn domain_value(value: &hbs_schema::Value) -> Result<V, CliError> {
     use hbs_schema::Value;
-    match value {
-        Value::Quantity(q) => format!("{} {}", q.value, q.unit.symbol),
-        Value::Int(i) => i.to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Word(w) => w.as_str().into(),
-        Value::Text(t) => t.clone(),
-        other => format!("{other:?}"),
-    }
+    Ok(match value {
+        Value::Quantity(q) => quantity(q),
+        Value::Int(n) => V::Integer(*n),
+        Value::Bool(b) => V::Bool(*b),
+        Value::Word(n) | Value::Role(n) => text(n.as_str()),
+        Value::Unit(u) => text(&u.symbol),
+        Value::Path(s) | Value::Text(s) => text(s),
+        Value::Address(n) => V::Integer((*n).into()),
+        Value::Bytes(bytes) => text(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()),
+        other => return Err(error(format!("이 버전이 모르는 값 {other:?}"))),
+    })
 }
+
 // Apply host records to the matching device or role/channel, without issuing a new call.
 fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::EventBody) -> bool {
     use c::{BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase};
@@ -628,6 +835,17 @@ fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::Eve
                     EndState::Unknown => ChannelOutcome::Unknown,
                 }));
                 c.detail = end.reason.as_ref().map(outcome_detail);
+                if let Some(device) = report.devices.iter_mut().find(|d| d.device == c.device) {
+                    let subject = Subject {
+                        endpoint: Some(c.endpoint.clone()),
+                        channel: Some(c.channel.clone()),
+                        ..Default::default()
+                    };
+                    let mut proof = observed(K::ChannelFact, S::HostRecord, subject, None);
+                    // The end-state line itself records no origin of a measured value.
+                    proof.origin = Some(Known::Known(hbs_schema::Origin::Unknown));
+                    replace(&mut device.evidence, proof);
+                }
             }
         }
         EventBody::Pause(p) => {
@@ -645,6 +863,12 @@ fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::Eve
                 if dev.connection == event.connection {
                     if event.action == hbs_record::ConnectionAction::Restarted {
                         dev.identity = Known::Known(DeviceIdentity::Unverifiable);
+                    }
+                    for kind in [K::DeviceFact, K::ConnectionFact] {
+                        replace(
+                            &mut dev.evidence,
+                            observed(kind, S::HostRecord, Subject::default(), None),
+                        );
                     }
                     dev.state = Known::Known(match event.action {
                         hbs_record::ConnectionAction::Unresponsive => DevicePhase::NoResponse,
@@ -665,27 +889,50 @@ pub(super) fn record(report: &mut c::BenchObservation, body: &hbs_record::EventB
     let EventBody::SafePlan(plan) = body else {
         return apply_recorded_state(report, body);
     };
-    let item = observed(
-        format!("안전 계획 {}", plan.role.as_str()),
-        "엔진",
-        format!(
-            "{} · {} · {}",
-            plan.revision,
-            plan.outcome.as_str(),
-            plan.plan
-                .iter()
-                .map(|e| format!(
-                    "{} {} +{} ms · {} ms",
-                    e.channel,
-                    e.target.as_str(),
-                    e.delay_ms,
-                    e.grace_ms
-                ))
-                .collect::<Vec<_>>()
-                .join(", ")
+    let subject = Subject {
+        role: Some(plan.role.as_str().into()),
+        ..Default::default()
+    };
+    replace(
+        &mut report.evidence,
+        observed(
+            K::SafeRevision,
+            S::HostRecord,
+            subject.clone(),
+            Some(V::Integer(plan.revision.into())),
         ),
     );
-    replace(&mut report.evidence, item);
+    let mut outcome = observed(
+        K::SafeOutcome,
+        S::HostRecord,
+        subject.clone(),
+        Some(text(plan.outcome.as_str())),
+    );
+    outcome.detail = plan.detail.as_ref().map(outcome_detail);
+    replace(&mut report.evidence, outcome);
+    report.evidence.retain(|e| {
+        e.subject.role != subject.role
+            || !matches!(
+                e.kind,
+                Known::Known(K::SafeTarget | K::DelayMs | K::GraceMs)
+            )
+    });
+    for entry in &plan.plan {
+        let subject = Subject {
+            channel: Some(entry.channel.clone()),
+            ..subject.clone()
+        };
+        for (kind, v) in [
+            (K::SafeTarget, text(entry.target.as_str())),
+            (K::DelayMs, V::Integer(entry.delay_ms.into())),
+            (K::GraceMs, V::Integer(entry.grace_ms.into())),
+        ] {
+            replace(
+                &mut report.evidence,
+                observed(kind, S::HostRecord, subject.clone(), Some(v)),
+            );
+        }
+    }
     true
 }
 pub(super) fn final_state(report: &c::BenchObservation) -> c::BenchPhase {

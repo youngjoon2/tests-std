@@ -92,32 +92,8 @@ impl Shape for c::BenchPermitRequest {
     }
 }
 
-impl Shape for c::BenchEvidence {
-    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        out.string("label", &self.label);
-        if let Some(v) = &self.requested {
-            out.string("requested", v);
-        }
-        if let Some(v) = &self.observed {
-            out.string("observed", v);
-        }
-        out.string("origin", &self.origin);
-        if let Some(v) = &self.detail {
-            out.string("detail", v);
-        }
-        Ok(())
-    }
-    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        Ok(Self {
-            label: fields.string("label")?,
-            requested: fields.opt_string("requested")?,
-            observed: fields.opt_string("observed")?,
-            origin: fields.string("origin")?,
-            detail: fields.opt_string("detail")?,
-        })
-    }
-}
-
+#[path = "bench_control/evidence.rs"]
+mod evidence;
 impl Shape for c::BenchDevice {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.string("device", &self.device);

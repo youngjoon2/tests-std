@@ -205,26 +205,48 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     let inspected: c::BenchObservation = client.ok(c::Method::Inspect, &files);
     assert!(inspected.fingerprint.is_none() && inspected.channels.is_empty());
     assert_eq!(inspected.devices[0].unverified_safety, None);
-    assert!(
-        inspected.devices[0]
-            .evidence
-            .iter()
-            .any(|e| e.label == "열기 효과"
-                && e.requested.as_deref() == Some("control_lines")
-                && e.observed.is_none())
-    );
-    for (label, value) in [
-        ("벤치", "example"),
-        ("DUT 프로필", "rig_a"),
-        ("허용한 unguarded 동작", "없음"),
-    ] {
+    use c::{EvidenceKind as K, EvidenceSource as S, EvidenceValue as V};
+    let has = |rows: &[c::BenchEvidence],
+               kind: K,
+               source: S,
+               requested: Option<V>,
+               observed: Option<V>| {
         assert!(
-            inspected
-                .evidence
-                .iter()
-                .any(|e| e.label == label && e.requested.as_deref() == Some(value))
+            rows.iter().any(|row| row.kind == Known::Known(kind)
+                && row.source == Known::Known(source)
+                && row.requested == requested
+                && row.observed == observed),
+            "{kind:?} {source:?} {requested:?} {observed:?}: {rows:?}"
         );
-    }
+    };
+    has(
+        &inspected.devices[0].evidence,
+        K::OpenEffects,
+        S::DriverDeclaration,
+        Some(V::List(vec!["control_lines".into()])),
+        None,
+    );
+    has(
+        &inspected.evidence,
+        K::BenchName,
+        S::BenchFile,
+        Some(V::Text("example".into())),
+        None,
+    );
+    has(
+        &inspected.evidence,
+        K::ProfileName,
+        S::Profile,
+        Some(V::Text("rig_a".into())),
+        None,
+    );
+    has(
+        &inspected.evidence,
+        K::Unguarded,
+        S::Profile,
+        Some(V::List(vec![])),
+        None,
+    );
     assert_eq!(
         inspected.devices[0].state,
         Known::Known(c::DevicePhase::Disconnected)
@@ -248,23 +270,26 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         ),
         (Some(false), Some(true))
     );
-    assert!(connected.devices[0].evidence.iter().any(|e| {
-        e.label == "최악의 안전화 시간"
-            && e.observed
-                .as_ref()
-                .is_some_and(|text| text.ends_with(" ms"))
-    }));
-    assert!(
-        connected
-            .evidence
-            .iter()
-            .any(|e| e.label == "실제 안전 순서" && e.observed.as_deref() == Some("cooler"))
+    let rows = &connected.devices[0].evidence;
+    assert!(rows.iter().any(|e| e.kind == Known::Known(K::WorstSafeMs)
+        && matches!(e.observed, Some(V::Integer(n)) if n>0)));
+    for kind in [K::InJob, K::Breakaway, K::KillOnClose] {
+        assert!(rows.iter().any(|e| e.kind == Known::Known(kind)
+            && (matches!(e.observed, Some(V::Bool(_))) || e.detail.is_some())));
+    }
+    has(
+        &connected.evidence,
+        K::EffectiveOrder,
+        S::Engine,
+        None,
+        Some(V::List(vec!["cooler".into()])),
     );
-    assert!(
-        connected
-            .evidence
-            .iter()
-            .any(|e| e.label == "유휴 한계" && e.observed.as_deref() == Some("300000000000 ns"))
+    has(
+        &connected.evidence,
+        K::IdleNs,
+        S::Engine,
+        None,
+        Some(V::Integer(300000000000)),
     );
     let id = c::BenchConnection {
         session: connected.session,

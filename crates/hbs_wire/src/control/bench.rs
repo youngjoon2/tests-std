@@ -35,11 +35,46 @@ pub struct BenchPermitRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchEvidence {
-    pub label: String,
-    pub requested: Option<String>,
-    pub observed: Option<String>,
-    pub origin: String,
+    pub kind: Known<super::EvidenceKind>,
+    /// Provenance of the declared or observed evidence. Origin of a measured value is independent.
+    pub source: Known<super::EvidenceSource>,
+    pub subject: EvidenceSubject,
+    pub requested: Option<EvidenceValue>,
+    pub observed: Option<EvidenceValue>,
+    pub origin: Option<Known<hbs_schema::Origin>>,
+    pub clock: Option<Known<hbs_schema::ClockName>>,
     pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EvidenceSubject {
+    pub role: Option<String>,
+    pub endpoint: Option<String>,
+    pub channel: Option<String>,
+    pub member: Option<String>,
+    pub name: Option<String>,
+    pub profile: Option<String>,
+    pub path: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EvidenceValue {
+    Text(String),
+    Bool(bool),
+    Integer(i128),
+    Quantity {
+        value: hbs_schema::Decimal,
+        unit: String,
+    },
+    List(Vec<String>),
+    Range {
+        first: u64,
+        last: u64,
+    },
+    Unrecognized {
+        kind: String,
+        raw: crate::RawJson,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

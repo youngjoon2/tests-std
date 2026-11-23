@@ -51,9 +51,20 @@ fn report(phase: BenchPhase) -> BenchObservation {
         permit: None,
         detail: None,
         evidence: vec![BenchEvidence {
-            label: "전압 한계".into(),
-            origin: "DUT parent".into(),
-            requested: Some("16 V".into()),
+            kind: Known::Known(hbs_station::EvidenceKind::RoleLimit),
+            source: Known::Known(hbs_station::EvidenceSource::Profile),
+            subject: hbs_station::EvidenceSubject {
+                profile: Some("parent".into()),
+                name: Some("voltage".into()),
+                ..Default::default()
+            },
+            origin: None,
+            clock: None,
+            requested: Some(hbs_station::EvidenceValue::Quantity {
+                value: hbs_schema::Decimal::parse("16")
+                    .unwrap_or_else(|e| panic!("fixture quantity: {e:?}")),
+                unit: "V".into(),
+            }),
             observed: None,
             detail: None,
         }],
@@ -90,6 +101,8 @@ fn show(
             (spec.initial(), spec.cancel(), spec.choices()[0].as_ref()),
             (0, 0, "취소")
         );
+        assert_eq!(spec.message(),"소프트웨어는 비상 정지가 아니다.");
+        assert_eq!(spec.detail(),Some("호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다."));
         let modal = cx.new(|cx| Modal::new(spec, look, w, cx).with_content(dialog.clone()));
         w.focus(&modal.focus_handle(cx), cx);
         Host { dialog, modal }
@@ -106,10 +119,10 @@ fn show(
             frame
                 .rows
                 .iter()
-                .any(|r| r.label.as_deref() == Some("전압 한계")
+                .any(|r| r.label.as_deref() == Some("역할 한계 · voltage")
                     && r.detail.as_deref().is_some_and(|s| s.contains("DUT parent")
                         && s.contains("16 V")
-                        && s.contains("관찰 없음")))
+                        && s.contains("관찰 알 수 없음")))
         );
         host.dialog.clone()
     });
@@ -220,3 +233,5 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
         Some(5)
     );
 }
+
+mod live;

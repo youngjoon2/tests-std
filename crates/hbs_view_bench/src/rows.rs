@@ -1,5 +1,5 @@
 use gpui::SharedString;
-use hbs_station::{BenchChannel, BenchDevice, BenchObservation, status_text};
+use hbs_station::{BenchChannel, BenchDevice, BenchObservation, EvidenceKind as K, status_text};
 use hbs_ui::{
     icons::Icon,
     tree::{TreeRow, TreeSource},
@@ -47,22 +47,26 @@ impl Rows {
         ));
         index
     }
-    fn channel(&mut self, parent: Option<usize>, connection: &str, c: &BenchChannel) {
-        let mut detail = c.role.as_deref().unwrap_or("배선 없음").to_owned();
-        if let Some(end) = &c.outcome {
-            detail.push_str(" · ");
-            detail.push_str(&status_text(end));
-        }
+    fn channel(&mut self, parent: Option<usize>, device: Option<&BenchDevice>, c: &BenchChannel) {
+        let connection = device.map_or("", |d| d.connection.as_str());
+        let mut detail = format!(
+            "{} · {}",
+            c.role.as_deref().unwrap_or("배선 없음"),
+            c.outcome
+                .as_ref()
+                .map_or_else(|| "알 수 없음".into(), |o| status_text(o))
+        );
         if let Some(reason) = &c.detail {
             detail.push_str(" · ");
             detail.push_str(reason);
         }
-        detail.push_str(" · 벤치 드라이버 · ");
-        detail.push_str(if c.outcome.is_some() {
-            "엔진 종료 기록"
-        } else {
-            "장비 열기 응답"
-        });
+        detail.push_str(" · ");
+        detail.push_str(&super::evidence::provenance(
+            device,
+            K::ChannelFact,
+            Some(&c.endpoint),
+            Some(&c.channel),
+        ));
         detail.push_str(" · 나이 알 수 없음");
         let label = if parent.is_none() {
             format!("{} · {} · {}", c.device, c.endpoint, c.channel)
@@ -114,11 +118,15 @@ impl Rows {
                 None,
                 key,
                 connection,
-                if report.session != 0 {
-                    "접속점 · 엔진 · 나이 알 수 없음".into()
-                } else {
-                    "접속점 · 벤치 파일 · 나이 알 수 없음".into()
-                },
+                format!(
+                    "접속점 · {} · 나이 알 수 없음",
+                    super::evidence::provenance(
+                        devices[connection].first().copied(),
+                        K::ConnectionFact,
+                        None,
+                        None
+                    )
+                ),
                 Some(open),
                 Icon::Link,
             );
@@ -137,28 +145,21 @@ impl Rows {
                         "{} · {} · {} · 나이 알 수 없음",
                         status_text(&device.state),
                         status_text(&device.identity),
-                        if matches!(
-                            device.state,
-                            hbs_station::Known::Known(hbs_station::DevicePhase::Connected)
-                        ) {
-                            "벤치 드라이버 · 장비 응답"
-                        } else {
-                            "엔진 보고"
-                        }
+                        super::evidence::provenance(Some(device), K::DeviceFact, None, None)
                     ),
                     children.map(|_| open),
                     Icon::Info,
                 );
                 if open && let Some(children) = children {
                     for c in children {
-                        rows.channel(Some(node), connection, c);
+                        rows.channel(Some(node), Some(device), c);
                     }
                 }
             }
         }
         for c in &report.channels {
             if !known.contains(c.device.as_str()) {
-                rows.channel(None, "", c);
+                rows.channel(None, None, c);
             }
         }
         rows
@@ -232,7 +233,7 @@ mod tests {
         };
         let rows = Rows::prepare(Some(&report), &HashSet::new());
         let mut reference = include_str!("../../../fixtures/s4/bench/channel-rows.txt").lines();
-        assert_eq!(reference.next(), Some("hbs-channel-rows 2"));
+        assert_eq!(reference.next(), Some("hbs-channel-rows 3"));
         let actual: Vec<_> = rows
             .items
             .iter()
