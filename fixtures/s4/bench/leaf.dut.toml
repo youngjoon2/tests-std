@@ -1,0 +1,6 @@
+schema = 1
+name = "leaf"
+extends = "parent"
+
+[limit.input]
+max = '5 V' # compare against the inherited rail

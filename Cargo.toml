@@ -40,6 +40,9 @@ members = [
     "crates/hbs_runs",
     "crates/hbs_view_run",
     "crates/hbs_view_results",
+    "crates/hbs_view_bench",
+    "crates/hbs_view_dut",
+    "crates/hbs_view_welcome",
 ]
 exclude = ["legacy"]
 
@@ -86,6 +89,9 @@ hbs_station = { path = "crates/hbs_station" }
 hbs_runs = { path = "crates/hbs_runs" }
 hbs_view_run = { path = "crates/hbs_view_run" }
 hbs_view_results = { path = "crates/hbs_view_results" }
+hbs_view_bench = { path = "crates/hbs_view_bench" }
+hbs_view_dut = { path = "crates/hbs_view_dut" }
+hbs_view_welcome = { path = "crates/hbs_view_welcome" }
 serde = "=1.0.229"
 serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }

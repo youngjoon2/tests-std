@@ -1,0 +1,236 @@
+use gpui::SharedString;
+use hbs_station::{BenchChannel, BenchDevice, BenchObservation, status_text};
+use hbs_ui::{
+    icons::Icon,
+    tree::{TreeRow, TreeSource},
+};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default)]
+pub(super) struct Rows {
+    items: Vec<(TreeRow, Option<usize>)>,
+    positions: HashMap<SharedString, usize>,
+}
+
+fn id(parts: &[&str]) -> SharedString {
+    use std::fmt::Write;
+    let mut path = String::new();
+    for part in parts {
+        let _ = write!(path, "{}:{part}", part.len());
+    }
+    path.into()
+}
+
+impl Rows {
+    fn push(
+        &mut self,
+        parent: Option<usize>,
+        id: SharedString,
+        label: &str,
+        detail: String,
+        expanded: Option<bool>,
+        icon: Icon,
+    ) -> usize {
+        let index = self.items.len();
+        let depth = parent.map_or(0, |i| self.items[i].0.depth + 1);
+        self.positions.insert(id.clone(), index);
+        self.items.push((
+            TreeRow {
+                id,
+                depth,
+                label: label.to_owned().into(),
+                detail: Some(detail.into()),
+                expanded,
+                icon: Some(icon),
+            },
+            parent,
+        ));
+        index
+    }
+    fn channel(&mut self, parent: Option<usize>, connection: &str, c: &BenchChannel) {
+        let mut detail = c.role.as_deref().unwrap_or("배선 없음").to_owned();
+        if let Some(end) = &c.outcome {
+            detail.push_str(" · ");
+            detail.push_str(&status_text(end));
+        }
+        if let Some(reason) = &c.detail {
+            detail.push_str(" · ");
+            detail.push_str(reason);
+        }
+        let label = if parent.is_none() {
+            format!("{} · {} · {}", c.device, c.endpoint, c.channel)
+        } else {
+            format!("{} · {}", c.endpoint, c.channel)
+        };
+        self.push(
+            parent,
+            id(&["channel", connection, &c.device, &c.endpoint, &c.channel]),
+            &label,
+            detail,
+            None,
+            if parent.is_some() {
+                Icon::Link
+            } else {
+                Icon::Warning
+            },
+        );
+    }
+    pub(super) fn prepare(
+        observation: Option<&BenchObservation>,
+        collapsed: &HashSet<SharedString>,
+    ) -> Self {
+        let mut rows = Self::default();
+        let Some(report) = observation else {
+            return rows;
+        };
+        let mut connections = Vec::new();
+        let mut devices: HashMap<&str, Vec<&BenchDevice>> = HashMap::new();
+        let mut known = HashSet::new();
+        for device in &report.devices {
+            known.insert(device.device.as_str());
+            devices
+                .entry(&device.connection)
+                .or_insert_with(|| {
+                    connections.push(device.connection.as_str());
+                    Vec::new()
+                })
+                .push(device);
+        }
+        let mut channels: HashMap<&str, Vec<&BenchChannel>> = HashMap::new();
+        for channel in &report.channels {
+            channels.entry(&channel.device).or_default().push(channel);
+        }
+        for connection in connections {
+            let key = id(&["connection", connection]);
+            let open = !collapsed.contains(&key);
+            let root = rows.push(
+                None,
+                key,
+                connection,
+                "접속점".into(),
+                Some(open),
+                Icon::Link,
+            );
+            if !open {
+                continue;
+            }
+            for device in &devices[connection] {
+                let key = id(&["device", connection, &device.device]);
+                let open = !collapsed.contains(&key);
+                let children = channels.get(device.device.as_str());
+                let node = rows.push(
+                    Some(root),
+                    key,
+                    &device.device,
+                    format!(
+                        "{} · {}",
+                        status_text(&device.state),
+                        status_text(&device.identity)
+                    ),
+                    children.map(|_| open),
+                    Icon::Info,
+                );
+                if open && let Some(children) = children {
+                    for c in children {
+                        rows.channel(Some(node), connection, c);
+                    }
+                }
+            }
+        }
+        for c in &report.channels {
+            if !known.contains(c.device.as_str()) {
+                rows.channel(None, "", c);
+            }
+        }
+        rows
+    }
+}
+impl TreeSource for Rows {
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+    fn row(&self, index: usize) -> Option<TreeRow> {
+        self.items.get(index).map(|r| r.0.clone())
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        self.positions.get(id).copied()
+    }
+    fn parent(&self, index: usize) -> Option<usize> {
+        self.items.get(index).and_then(|r| r.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hbs_station::{BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase, Known};
+    #[test]
+    fn unwired_and_unmatched_channels_survive_and_collapsed_ids_do_not_depend_on_position() {
+        let device = BenchDevice {
+            device: "bridge".into(),
+            connection: "bus".into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Undeclared),
+            evidence: vec![],
+        };
+        let first = BenchChannel {
+            device: "bridge".into(),
+            endpoint: "port".into(),
+            channel: "1".into(),
+            role: Some("main".into()),
+            outcome: Some(Known::Known(ChannelOutcome::Confirmed)),
+            detail: None,
+        };
+        let second = BenchChannel {
+            channel: "2".into(),
+            role: None,
+            outcome: Some(Known::Known(ChannelOutcome::Unknown)),
+            detail: Some("응답 없음".into()),
+            ..first.clone()
+        };
+        let orphan = BenchChannel {
+            device: "spare".into(),
+            endpoint: "aux".into(),
+            channel: "3".into(),
+            role: None,
+            outcome: None,
+            detail: None,
+        };
+        let mut report = BenchObservation {
+            session: 8,
+            closed: false,
+            state: Known::Known(BenchPhase::Disarmed),
+            fingerprint: None,
+            channels: vec![first, second, orphan],
+            devices: vec![device.clone()],
+            permit: None,
+            evidence: vec![],
+            detail: None,
+        };
+        let rows = Rows::prepare(Some(&report), &HashSet::new());
+        let mut reference = include_str!("../../../fixtures/s4/bench/channel-rows.txt").lines();
+        assert_eq!(reference.next(), Some("hbs-channel-rows 1"));
+        let actual: Vec<_> = rows
+            .items
+            .iter()
+            .map(|(r, _)| format!("{}|{}|{}", r.depth, r.label, r.detail.as_deref().unwrap()))
+            .collect();
+        assert_eq!(actual, reference.collect::<Vec<_>>());
+        assert_eq!(rows.parent(3), Some(1));
+        assert_eq!(rows.parent(4), None);
+        let key = rows.row(1).unwrap().id;
+        report.devices.insert(
+            0,
+            BenchDevice {
+                connection: "other".into(),
+                device: "first".into(),
+                ..device
+            },
+        );
+        let folded = Rows::prepare(Some(&report), &HashSet::from([key.clone()]));
+        assert_eq!(folded.position(&key), Some(3));
+        assert_eq!(folded.row(3).unwrap().expanded, Some(false));
+        assert_eq!(folded.row(4).unwrap().label.as_ref(), "spare · aux · 3");
+        assert_eq!(folded.len(), 5);
+    }
+}

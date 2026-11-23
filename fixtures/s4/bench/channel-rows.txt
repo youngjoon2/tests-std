@@ -1,0 +1,6 @@
+hbs-channel-rows 1
+0|bus|접속점
+1|bridge|연결됨 · 선언 없음
+2|port · 1|main · 확인됨
+2|port · 2|배선 없음 · 알 수 없음 · 응답 없음
+0|spare · aux · 3|배선 없음
