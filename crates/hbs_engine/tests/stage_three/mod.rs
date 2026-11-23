@@ -6,7 +6,10 @@ mod durability;
 mod fault_positions;
 mod images;
 mod interruption;
+mod ladder_positions;
+mod positions;
 mod releases;
+mod resource_positions;
 
 use std::sync::Arc;
 

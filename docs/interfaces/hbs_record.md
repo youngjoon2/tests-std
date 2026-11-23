@@ -462,8 +462,8 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 | 순서 | 코드 | 언제 |
 |---|---|---|
-| 1 | 4 `Unconfirmed` | 기록이 미완이다(`complete`가 거짓), 또는 대상에 관계없이 `confirmed` 아닌 끝 상태가 하나라도 있다(S3-X 판정 38) |
-| 2 | 2 `Errored` | 거부됐다, 고장이 있다, 판정이 `Error`나 `Aborted`인 테스트가 있다 |
+| 1 | 4 `Unconfirmed` | 기록이 미완이다(`complete`가 거짓), 또는 벤치나 연습 세션의 채널 끝 상태가 하나라도 `confirmed` 이외다(판정 64 K1) |
+| 2 | 2 `Errored` | 거부, 고장, 위치와 관계없는 제어 상실, 시뮬레이션의 미확인 끝 상태, 또는 테스트 판정 `Error`·`Aborted` |
 | 3 | 1 `Failed` | 판정이 `Fail`이나 `Inconclusive`인 테스트가 있다 |
 | 4 | 3 `NothingRan` | 돈 테스트가 없다: 들어간 테스트가 없거나, 모든 테스트의 판정이 `Skipped`다(6.5절의 규칙 6) |
 | 5 | 0 `Clean` | 그 밖. `NoVerdict` 테스트도 여기다. 이 코드가 그 테스트를 통과라 부르지 않는다 |
@@ -1104,7 +1104,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 - Arm/Pause/Ladder/Connection은 상태 사실이며 판정이나 통과를 만들지 않는다. ControlLost/JournalFailure는 원인을 보존하고, 그 때문에 미완인 기록은 계속 미완이다. NodeError는 해당 테스트/범위에 Error를 올리되 가짜 판정 줄이나 검사 개수를 더하지 않는다. 오류 원문은 기록 줄에 남는다.
 - static_check는 정적 검사 거부, preflight는 사전 점검 거부다. 옛 `preflight`와 비지 않은 diagnostics는 바이트 그대로 읽고 정적 검사 거부로 해석한다. 원문 철자를 재작성하지 않는다. 거부 종료는 기존처럼 2다.
 - `FileResult.setup`/`teardown`: Option<Box<ScopeResult>>. 파일의 setup/teardown 루트, 안의 판정 줄과 자식 범위를 담는다. 없으면 None이며 빈 가짜 범위나 Pass가 아니다. r1에서는 기존 결과에 둘 다 None, N4r부터 실제 enter/leave에서 채운다.
-- 종료 코드 7절의 **가장 먼저** 규칙: end_states에 Confirmed 아닌 값이 하나라도 있으면 4(Unconfirmed). 기존 미완의 4도 그대로다. N4r의 최초 규칙은 Bench만 대상이었으며 S3-X 판정 38이 관문의 시뮬레이션 끝 안전 결함에도 4를 요구한다. 기존 기록 바이트는 보존하고 `peer_faults`, `sim_lost`, `stream_faults`의 손 종료 코드 기대를 2에서 4로 고친다. 정리 실패만으로 판정이나 종료 코드를 바꾸지는 않는다.
+- 판정 64 K1~K3. 기록이 미완이면 4다. 완료 기록의 미확인 끝 상태는 벤치·연습이면 4, 시뮬레이션이면 2다. 머리의 대상과 arming.rehearsal을 따른다. 안전 지령 답과 독립적으로 사용 가능한 확인 읽기가 안전을 보이면 확인됨이다. 위치 없는 control_lost도 실행 중단이며 정리·끝 안전 도중의 제어 상실도 2다. 앞의 4가 우선한다. 정리 중에는 기존 본문 판정을 보존한다.
 
 ### 20.4 단계 경계, 기준, 맞춤
 

@@ -57,7 +57,7 @@ fn engine() -> Engine {
     engine_for("uses supply main\n\ntest Power\n  main.set voltage=12V limit=2A\n  main.on\n")
 }
 
-fn engine_for(text: &str) -> Engine {
+pub(super) fn engine_for(text: &str) -> Engine {
     let registry = std_registry();
     let dut = dut_ecu_a();
     let plan = crate::stage_two::runnable(&[text], &registry, &dut);
@@ -107,7 +107,7 @@ fn opened_in(mut engine: Engine, description: SessionDescription) -> Engine {
     engine
 }
 
-fn request() -> ArmRequest {
+pub(super) fn request() -> ArmRequest {
     ArmRequest {
         human_requested: true,
         permit: None,

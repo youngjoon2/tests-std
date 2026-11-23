@@ -29,6 +29,8 @@ fn end(state: EndState) -> Vec<EndStateResult> {
 
 fn complete(tests: Vec<TestResult>, end_states: Vec<EndStateResult>) -> RunResult {
     RunResult {
+        rehearsal: false,
+        control_lost: false,
         arm_refusal: None,
         complete: true,
         refused: false,
@@ -276,7 +278,7 @@ pub fn result_peer_faults() -> RunResult {
 }
 
 pub fn exit_peer_faults() -> ExitCode {
-    ExitCode::Unconfirmed
+    ExitCode::Errored
 }
 
 /// `sim_lost`: the port was lost in the window; the test is an error, the end state unknown.
@@ -300,7 +302,7 @@ pub fn result_sim_lost() -> RunResult {
 }
 
 pub fn exit_sim_lost() -> ExitCode {
-    ExitCode::Unconfirmed
+    ExitCode::Errored
 }
 
 /// The record of `pass` without its tail: incomplete, so exit 4 before any other code.

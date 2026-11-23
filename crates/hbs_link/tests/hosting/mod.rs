@@ -371,3 +371,74 @@ fn a_credit_on_closed_input_preserves_the_actual_stdout_end_reason() {
     assert_eq!(failure, hbs_engine::ConnectionFailure::Closed);
     assert_eq!(detail.kind, "stdout_closed");
 }
+
+/// A peer that leaves its pipe open without reading fills the outbound Flow lane.
+/// The refusal reaches the endpoint ladder even though the process is still alive.
+#[cfg(feature = "fixtures")]
+#[test]
+fn credit_on_a_stalled_live_pipe_is_queue_full_and_not_closed() {
+    if supervised("hosting::credit_on_a_stalled_live_pipe_is_queue_full_and_not_closed") {
+        return;
+    }
+    let folder = std::env::current_dir().unwrap();
+    let endpoint = name("stalled");
+    let mut host = EndpointHost::new();
+    host.launch(peer(
+        &folder,
+        "stalled.exe",
+        "hbs-transcript 1 stalled sender\n! stall\n",
+        endpoint.as_str(),
+    ))
+    .unwrap();
+    let stamp = host.process_stamp(&endpoint).unwrap();
+    let subscription = "u".repeat(16 * 1024);
+    let refused = (0..1024)
+        .find_map(|_| {
+            host.control(
+                &endpoint,
+                ControlRequest::Credit(device::Credit {
+                    subscription: subscription.clone(),
+                    credit: hbs_link::STREAM_CREDIT,
+                }),
+            )
+            .err()
+        })
+        .expect("a live unread pipe must eventually fill its Flow lane");
+    assert_eq!(refused.kind, LinkErrorKind::QueueFull, "{refused:?}");
+    assert_eq!(
+        futures::executor::block_on(hbs_rpc::recorded_life(stamp)).unwrap(),
+        hbs_rpc::RecordedLife::Alive
+    );
+    let Some(LinkEvent::Lost {
+        endpoint: lost,
+        failure,
+        detail,
+    }) = host.next(LIMIT).unwrap()
+    else {
+        panic!("missing live lane refusal");
+    };
+    assert_eq!(lost, endpoint);
+    assert_eq!(failure, hbs_engine::ConnectionFailure::Unresponsive);
+    assert_eq!(detail.kind, "transport");
+    assert!(detail.text.unwrap().contains("QueueFull"));
+    host.safety(hbs_engine::SafetyEffect::EndAdapter {
+        connection: endpoint,
+    })
+    .unwrap();
+    loop {
+        if let Some(LinkEvent::Device {
+            input: hbs_engine::Input::Safety(input),
+            ..
+        }) = host.next(LIMIT).unwrap()
+        {
+            assert!(matches!(
+                *input,
+                hbs_engine::SafetyInput::AdapterEnded {
+                    outcome: hbs_engine::ExchangeOutcome::Done,
+                    ..
+                }
+            ));
+            break;
+        }
+    }
+}

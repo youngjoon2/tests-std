@@ -62,6 +62,8 @@ fn run(
     attachments: Vec<String>,
 ) -> RunResult {
     RunResult {
+        rehearsal: false,
+        control_lost: false,
         arm_refusal: None,
         complete: true,
         refused: false,
@@ -445,7 +447,7 @@ pub fn result_stream_faults() -> RunResult {
 }
 
 pub fn exit_stream_faults() -> ExitCode {
-    ExitCode::Unconfirmed
+    ExitCode::Errored
 }
 
 /// `pair` (exit 1 over both files): `Supply on` of `pair_a.hbt` passes, `Ignition still open`

@@ -318,6 +318,8 @@ fn misplaced_at(lines: Vec<EventBody>) -> Option<u64> {
 /// The exit code of a complete record of these tests with a confirmed end state.
 fn exit_of(tests: Vec<TestResult>) -> ExitCode {
     exit_code(&RunResult {
+        rehearsal: false,
+        control_lost: false,
         arm_refusal: None,
         complete: true,
         refused: false,

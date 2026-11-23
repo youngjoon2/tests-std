@@ -34,6 +34,8 @@ fn actions_not_done() -> Vec<ActionOutcome> {
 /// The exit code of a complete record of this one test with a confirmed end state.
 fn exit_of(test: TestResult) -> ExitCode {
     exit_code(&RunResult {
+        rehearsal: false,
+        control_lost: false,
         arm_refusal: None,
         complete: true,
         refused: false,
@@ -362,17 +364,22 @@ fn control_loss_uses_its_explicit_position_without_inventing_verdict_lines() {
         assert_eq!(setup.verdict, Verdict::Error);
         assert!(setup.setup_failed);
         assert_eq!(setup.checks, 0);
-        let cleanup = one_test(vec![
+        let interrupted = fold(&record(vec![
+            enter(1),
             judged(in_body(1, 1), Verdict::Pass),
             loss(Some(in_teardown(1, 2))),
-        ]);
+            leave(1, Flow::RanToEnd),
+        ]))
+        .unwrap();
+        assert!(interrupted.control_lost);
+        assert_eq!(exit_code(&interrupted), ExitCode::Errored);
+        let cleanup = &interrupted.tests[0];
         assert_eq!(cleanup.verdict, Verdict::Pass);
         assert!(cleanup.cleanup_failed);
         assert_eq!(cleanup.checks, 1);
         assert_eq!(cleanup.lines.len(), 1);
-        assert_eq!(exit_of(cleanup), ExitCode::Clean);
         let unplaced = one_test(vec![judged(in_body(1, 1), Verdict::Pass), loss(None)]);
-        assert_eq!(unplaced.verdict, Verdict::Pass);
+        assert_eq!(unplaced.verdict, Verdict::Aborted);
         assert!(!unplaced.cleanup_failed && !unplaced.setup_failed);
     }
 }
@@ -613,6 +620,8 @@ fn the_run_parts_are_copied_from_the_lines() {
     assert_eq!(
         bare,
         Ok(RunResult {
+            rehearsal: false,
+            control_lost: false,
             arm_refusal: None,
             complete: true,
             refused: false,

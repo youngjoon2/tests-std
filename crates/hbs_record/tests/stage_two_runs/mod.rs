@@ -611,7 +611,7 @@ fn every_stage_two_record_folds_to_its_result_and_exit() {
         assert_eq!(code, (run.exit)(), "{}", run.id);
         codes.push(code as i32);
     }
-    assert_eq!(codes, [0, 0, 0, 1, 4, 1, 0]);
+    assert_eq!(codes, [0, 0, 0, 1, 2, 1, 0]);
 }
 
 /// Every cut of a stage-2 record before its tail folds, is incomplete and exits 4; each test

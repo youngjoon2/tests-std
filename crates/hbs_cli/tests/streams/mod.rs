@@ -527,12 +527,7 @@ fn lost_under_the_advance(change: &dyn Fn(&str) -> String) {
     let foreign = change(banner);
     let script = S1_BOOT.replacen(banner, &foreign, 1);
     let ran = run_reference(&S1_BOOT_RUN, Simulator::Peer(&script), &|_| {});
-    assert_eq!(
-        ran.code,
-        Some(ExitCode::Unconfirmed as i64),
-        "{:?}",
-        ran.stderr
-    );
+    assert_eq!(ran.code, Some(ExitCode::Errored as i64), "{:?}", ran.stderr);
     let params = hbs_rpc::Message::parse(foreign.strip_prefix("< ").unwrap().as_bytes())
         .unwrap()
         .field("params")

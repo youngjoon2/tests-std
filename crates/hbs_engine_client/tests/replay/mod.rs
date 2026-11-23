@@ -69,7 +69,7 @@ fn every_hand_transcript_matches_the_actual_client_journal() {
                 };
                 let expected_code = match name {
                     "boot" => 0,
-                    "stop" => 4, // The stopped simulator leaves an unconfirmed channel.
+                    "stop" => 2, // An interrupted ordinary simulation retains the stage-two exit.
                     "refused" => 2,
                     _ => unreachable!(),
                 };

@@ -3,6 +3,6 @@ schema = 1
 [[fault]]
 role = "main"
 member = "off"
-occurrence = 1
+occurrence = 2
 kind = "exit"
 code = 71

@@ -277,7 +277,7 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
         &mut stdout,
         &mut stderr,
     );
-    assert_eq!(result, Ok(ExitCode::Unconfirmed));
+    assert_eq!(result, Ok(ExitCode::Errored));
 
     // The record is `sim_lost`'s, with the actual reason: the deadline, on the read that was
     // outstanding and on the fault.

@@ -291,7 +291,7 @@ fn perform(
         Source::Simulated,
     )
     .unwrap();
-    let header = records::header(
+    let mut header = records::header(
         1,
         1,
         records::tool("gate".into(), "1".into()),
@@ -314,6 +314,17 @@ fn perform(
             .collect(),
         vec![],
     );
+    header.arming = Some(Box::new(hbs_record::ArmingHeader {
+        rehearsal: true,
+        permit: bound.permit.as_ref().map(|p| p.name.as_str().to_owned()),
+        fingerprint: bound.session.fingerprint.clone(),
+        jobs: bound
+            .session
+            .connections
+            .iter()
+            .map(|c| c.job.clone())
+            .collect(),
+    }));
     let directory = run.folder().to_path_buf();
     bridge.started(hbs_wire::control::Started {
         target: hbs_wire::Known::Known(hbs_wire::control::Target::Simulated),

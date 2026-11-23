@@ -118,6 +118,10 @@ pub struct CleanupFailure {
 pub struct RunResult {
     /// The record ends with its tail. `false` is 미완.
     pub complete: bool,
+    /// A bench-shaped rehearsal declared in the header.
+    pub rehearsal: bool,
+    /// The controller was lost, even between tests or during final safety.
+    pub control_lost: bool,
     /// The record holds a `refused` line.
     pub refused: bool,
     /// The final pre-test arming refusal when no test started.
@@ -311,6 +315,8 @@ fn exchange_kind<'a>(
 pub(crate) struct Folder {
     /// The header's target: every line must carry it.
     pub(crate) source: Source,
+    rehearsal: bool,
+    control_lost: bool,
     /// The tail was read.
     pub(crate) complete: bool,
     refused: bool,
@@ -328,9 +334,11 @@ pub(crate) struct Folder {
 }
 
 impl Folder {
-    pub(crate) fn new(source: Source) -> Folder {
+    pub(crate) fn new(source: Source, rehearsal: bool) -> Folder {
         Folder {
             source,
+            rehearsal,
+            control_lost: false,
             complete: false,
             refused: false,
             arm_refusal: None,
@@ -368,6 +376,7 @@ impl Folder {
             | EventBody::Connection(_)
             | EventBody::JournalFailure(_) => {}
             EventBody::ControlLost(loss) => {
+                self.control_lost = true;
                 if let Some(scope) = loss.engine_release {
                     let step = loss.step.as_ref().ok_or(Refusal::Misplaced)?;
                     match (scope, &mut self.open) {
@@ -402,6 +411,24 @@ impl Folder {
                     open.interrupted(n, place);
                     if place.context == Context::Teardown {
                         self.cleanup(n, Some(step), loss.reason.as_str());
+                    }
+                } else if let Some(open) = &mut self.open {
+                    let place = open.inner.len().checked_sub(1).map_or_else(
+                        || Place {
+                            scope: None,
+                            context: match &open.outer {
+                                Outer::Test(_) => Context::Body,
+                                Outer::File(file) => file.part,
+                            },
+                        },
+                        |index| Place {
+                            scope: Some(index),
+                            context: open.inner[index].context,
+                        },
+                    );
+                    open.interrupted(n, place);
+                    if place.context == Context::Teardown {
+                        self.cleanup(n, None, loss.reason.as_str());
                     }
                 }
             }
@@ -679,6 +706,8 @@ impl Folder {
         }
         RunResult {
             complete: self.complete,
+            rehearsal: self.rehearsal,
+            control_lost: self.control_lost,
             refused: self.refused,
             arm_refusal: self.arm_refusal.filter(|_| self.tests.is_empty()),
             faults: self.faults,
@@ -1235,8 +1264,8 @@ impl OpenScope {
 
 /// The exit code of a folded record: the first rule that matches.
 ///
-/// 1. [`ExitCode::Unconfirmed`] when the record is incomplete or an end is not confirmed.
-/// 2. [`ExitCode::Errored`] when the run was refused, has a fault, has a test whose verdict
+/// 1. [`ExitCode::Unconfirmed`] for an incomplete record or an unconfirmed bench/rehearsal end.
+/// 2. [`ExitCode::Errored`] for an unconfirmed simulated end, lost control, refusal, fault, or test whose verdict
 ///    is `Error` or `Aborted`.
 /// 3. [`ExitCode::Failed`] when a test's verdict is `Fail` or `Inconclusive`.
 /// 4. [`ExitCode::NothingRan`] when no test ran: none was entered, or every test's verdict is
@@ -1246,15 +1275,22 @@ impl OpenScope {
 pub fn exit_code(result: &RunResult) -> ExitCode {
     let any_verdict =
         |wanted: fn(&Verdict) -> bool| result.tests.iter().any(|test| wanted(&test.verdict));
-    if !result.complete
-        || result
-            .end_states
-            .iter()
-            .any(|end| end.state != EndState::Confirmed)
-    {
+    if !result.complete {
         return ExitCode::Unconfirmed;
     }
-    let errored = result.arm_refusal.is_some()
+    if result
+        .end_states
+        .iter()
+        .any(|end| end.state != EndState::Confirmed)
+    {
+        return if result.source == Source::Bench || result.rehearsal {
+            ExitCode::Unconfirmed
+        } else {
+            ExitCode::Errored
+        };
+    }
+    let errored = result.control_lost
+        || result.arm_refusal.is_some()
         || result.refused
         || !result.faults.is_empty()
         || any_verdict(|verdict| matches!(verdict, Verdict::Error | Verdict::Aborted));

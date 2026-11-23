@@ -63,9 +63,11 @@ fn stage_three_facts_and_old_refusals_keep_their_declared_effects() {
     let baseline = fold(&fixtures::events_pass()).unwrap();
     for variant in fixtures::line_variants_c() {
         let mut events = fixtures::events_pass();
+        let mut expected = baseline.clone();
         match variant.body {
             EventBody::Header(mut header) => {
                 header.target = Source::Simulated;
+                expected.rehearsal = header.arming.as_ref().is_some_and(|arm| arm.rehearsal);
                 events[0].body = EventBody::Header(header);
             }
             EventBody::Arm(_)
@@ -80,6 +82,7 @@ fn stage_three_facts_and_old_refusals_keep_their_declared_effects() {
             | EventBody::JournalFailure(_)
             | EventBody::Safe(_)
             | EventBody::Stream(_) => {
+                expected.control_lost = matches!(variant.body, EventBody::ControlLost(_));
                 events.insert(
                     1,
                     Event {
@@ -94,8 +97,11 @@ fn stage_three_facts_and_old_refusals_keep_their_declared_effects() {
         for (n, event) in events.iter_mut().enumerate() {
             event.n = n as u64;
         }
-        assert_eq!(fold(&events).unwrap(), baseline);
-        assert_eq!(streamed(&events).unwrap(), baseline);
+        assert_eq!(fold(&events).unwrap(), expected);
+        assert_eq!(streamed(&events).unwrap(), expected);
+        if expected.control_lost {
+            assert_eq!(exit_code(&expected), ExitCode::Errored);
+        }
     }
     for events in [
         fixtures::events_s3_limit_static(),
@@ -245,19 +251,25 @@ fn unconfirmed_end_states_take_priority_over_all_other_exit_causes() {
         EndState::Failed,
         EndState::Unknown,
     ] {
-        for source in [Source::Bench, Source::Simulated] {
+        for (source, rehearsal) in [
+            (Source::Bench, false),
+            (Source::Simulated, false),
+            (Source::Simulated, true),
+        ] {
             let mut result = fixtures::result_pass();
             result.source = source;
+            result.rehearsal = rehearsal;
             result.end_states[0].state = state;
             for refused in [false, true] {
                 result.refused = refused;
-                let expected = if state != EndState::Confirmed {
-                    ExitCode::Unconfirmed
-                } else if refused {
-                    ExitCode::Errored
-                } else {
-                    ExitCode::Clean
-                };
+                let expected =
+                    if state != EndState::Confirmed && (source == Source::Bench || rehearsal) {
+                        ExitCode::Unconfirmed
+                    } else if refused || state != EndState::Confirmed {
+                        ExitCode::Errored
+                    } else {
+                        ExitCode::Clean
+                    };
                 assert_eq!(exit_code(&result), expected);
             }
         }

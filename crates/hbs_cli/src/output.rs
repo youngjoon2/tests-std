@@ -263,6 +263,8 @@ mod tests {
 
     fn result(source: Source, tests: Vec<TestResult>, ends: Vec<EndState>) -> RunResult {
         RunResult {
+            rehearsal: false,
+            control_lost: false,
             arm_refusal: None,
             complete: true,
             refused: false,

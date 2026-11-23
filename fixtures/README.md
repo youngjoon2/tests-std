@@ -210,7 +210,7 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `exit.faults.toml` | `schema = 1` | `on` 첫 호출의 종료 코드 70; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
 | `out_of_limit.faults.toml` | `schema = 1` | `voltage` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
 | `foreign_setpoint.faults.toml` | `schema = 1` | `setpoint` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
-| `safe_exit.faults.toml` | `schema = 1` | 안전 `off` 첫 호출의 종료 코드 71; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `safe_exit.faults.toml` | `schema = 1` | 본문 또는 해제에서 첫 `off`가 끝난 뒤 끝 안전의 두 번째 `off`에서 종료 71. 결함 일지의 메서드는 `device.safe` | hbs_engine 자체 시험; 후속 hbs_simhost |
 | `relay_left.script`, `relay_right.script` | `hbs-transcript 1 gate relay`와 접속점 이름 | 두 릴레이에 의도를 먼저 쓰고 닫는다. 왼쪽 안전 요청은 멈추고 오른쪽은 상태 읽기를 답한다. 요청 일지 전체와 디스크의 남은 채널을 대조한다. | S3-GATE CLI 연습 세션 |
 | `stalled.script` | `hbs-transcript 1 gate stalled adapter` | invoke 답 뒤 `! stall`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
 | `safe_ok.script` | `hbs-transcript 1 gate safe peer` | safe 지령 성공 답 뒤 `! hold`; 판·교환·지시 위치 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |

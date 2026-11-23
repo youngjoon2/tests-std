@@ -411,7 +411,7 @@ fn stop_of_a_held_exchange_matches_the_hand_control_transcript() {
     assert!(folded.result.complete);
     assert_eq!(
         hbs_record::exit_code(&folded.result),
-        hbs_record::ExitCode::Unconfirmed
+        hbs_record::ExitCode::Errored
     );
 }
 

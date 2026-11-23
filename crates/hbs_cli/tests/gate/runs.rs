@@ -62,13 +62,23 @@ fn exercise(folder: &Path, test: &str, fault: Option<&str>) -> hbs_record::RunRe
         );
     } else {
         let ends = &folded.result.end_states;
+        let roles = if test == "parallel" {
+            &["main", "aux"][..]
+        } else {
+            &["main"][..]
+        };
         assert_eq!(
             ends.len(),
-            1,
+            roles.len(),
             "every opened channel must have one named end: {ends:?}"
         );
-        assert_eq!(ends[0].role.as_str(), "main");
-        assert_eq!(ends[0].channel, "1");
+        for role in roles {
+            assert!(
+                ends.iter()
+                    .any(|end| end.role.as_str() == *role && end.channel == "1"),
+                "{ends:?}"
+            );
+        }
         let record = hbs_run_store::read_run(&run).unwrap();
         if let Some(fault) = fault {
             let journal = fs::read_to_string(sim.with_file_name("hbs-sim.exe.journal")).unwrap();
@@ -87,15 +97,32 @@ fn exercise(folder: &Path, test: &str, fault: Option<&str>) -> hbs_record::RunRe
                 ExitCode::Clean,
                 "fault must not fold to success: {fault}"
             );
-            assert!(
-                folded
-                    .result
-                    .tests
-                    .iter()
-                    .all(|test| test.verdict != Verdict::Pass),
-                "{fault}: {:?}",
-                folded.result.tests
-            );
+            if fault == "safe_exit" {
+                let suffix = format!(
+                    "; {}; exit 71",
+                    hbs_wire::device::Method::DeviceSafe.as_str()
+                );
+                assert!(
+                    journal
+                        .lines()
+                        .any(|l| l.starts_with("hbs-sim: fault ") && l.ends_with(&suffix)),
+                    "{journal}"
+                );
+                assert_eq!(folded.result.tests.len(), 1);
+                assert_eq!(folded.result.tests[0].verdict, Verdict::Pass);
+                assert!(ends.iter().all(|end| end.state == EndState::Unknown));
+                assert_eq!(hbs_record::exit_code(&folded.result), ExitCode::Errored);
+            } else {
+                assert!(
+                    folded
+                        .result
+                        .tests
+                        .iter()
+                        .all(|test| test.verdict != Verdict::Pass),
+                    "{fault}: {:?}",
+                    folded.result.tests
+                );
+            }
             if fault == "foreign_setpoint" {
                 let actions = record
                     .events
@@ -141,6 +168,11 @@ fn real_engine_fault_simulator_never_passes_and_names_every_opened_channel() {
     ] {
         exercise(&folder.join(fault), "power", Some(fault));
     }
+    exercise(
+        &folder.join("parallel-safe-exit"),
+        "parallel",
+        Some("safe_exit"),
+    );
 }
 
 #[test]

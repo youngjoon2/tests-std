@@ -27,6 +27,7 @@ pub struct FaultInput {
     pub file: &'static str,
     pub text: &'static str,
     pub member: &'static str,
+    pub occurrence: i128,
     pub kind: &'static str,
     pub extra: FaultValue,
 }
@@ -37,6 +38,7 @@ pub const FAULTS: &[FaultInput] = &[
         file: "reject.faults.toml",
         text: include_str!("../../../../fixtures/s3/gate/reject.faults.toml"),
         member: "on",
+        occurrence: 1,
         kind: "reject",
         extra: FaultValue::Detail("example device rejected the command"),
     },
@@ -44,6 +46,7 @@ pub const FAULTS: &[FaultInput] = &[
         file: "no_reply.faults.toml",
         text: include_str!("../../../../fixtures/s3/gate/no_reply.faults.toml"),
         member: "on",
+        occurrence: 1,
         kind: "no_reply",
         extra: FaultValue::None,
     },
@@ -51,6 +54,7 @@ pub const FAULTS: &[FaultInput] = &[
         file: "late_reply.faults.toml",
         text: include_str!("../../../../fixtures/s3/gate/late_reply.faults.toml"),
         member: "on",
+        occurrence: 1,
         kind: "late_reply",
         extra: FaultValue::None,
     },
@@ -58,6 +62,7 @@ pub const FAULTS: &[FaultInput] = &[
         file: "exit.faults.toml",
         text: include_str!("../../../../fixtures/s3/gate/exit.faults.toml"),
         member: "on",
+        occurrence: 1,
         kind: "exit",
         extra: FaultValue::Exit(70),
     },
@@ -65,6 +70,7 @@ pub const FAULTS: &[FaultInput] = &[
         file: "out_of_limit.faults.toml",
         text: include_str!("../../../../fixtures/s3/gate/out_of_limit.faults.toml"),
         member: "voltage",
+        occurrence: 1,
         kind: "out_of_limit",
         extra: FaultValue::Reading {
             field: "voltage",
@@ -75,6 +81,7 @@ pub const FAULTS: &[FaultInput] = &[
         file: "foreign_setpoint.faults.toml",
         text: include_str!("../../../../fixtures/s3/gate/foreign_setpoint.faults.toml"),
         member: "setpoint",
+        occurrence: 1,
         kind: "out_of_limit",
         extra: FaultValue::Reading {
             field: "voltage",
@@ -85,6 +92,7 @@ pub const FAULTS: &[FaultInput] = &[
         file: "safe_exit.faults.toml",
         text: include_str!("../../../../fixtures/s3/gate/safe_exit.faults.toml"),
         member: "off",
+        occurrence: 2,
         kind: "exit",
         extra: FaultValue::Exit(71),
     },
@@ -199,7 +207,7 @@ pub fn fault_tree(fault: FaultInput) -> Tree {
         .array_header(&["fault"])
         .pair("role", Item::text("main"))
         .pair("member", Item::text(fault.member))
-        .pair("occurrence", Item::integer(1))
+        .pair("occurrence", Item::integer(fault.occurrence))
         .pair("kind", Item::text(fault.kind));
     tree = match fault.extra {
         FaultValue::None => tree,

@@ -411,3 +411,68 @@ fn repeated_late_answers_and_direct_exits_are_deterministic_on_the_same_installa
         );
     }
 }
+
+/// The frozen trace places set in preparation, off in cleanup, then device.safe.
+/// EOF before a following request drops a held reply. With a following request a late
+/// reply retains the original ID and payload, while a missing reply never reappears.
+#[test]
+fn preparation_cleanup_and_final_safety_keep_late_replies_with_their_request() {
+    if supervised(
+        "faults::execution::preparation_cleanup_and_final_safety_keep_late_replies_with_their_request",
+    ) {
+        return;
+    }
+    let case = case_folder();
+    for (label, index, member, occurrence, method) in [
+        ("prepare", 4, "set", 1, Method::DeviceInvoke),
+        ("precondition", 5, "setpoint", 1, Method::DeviceInvoke),
+        ("body_read", 7, "current", 1, Method::DeviceInvoke),
+        ("cleanup", 34, "off", 1, Method::DeviceInvoke),
+        ("final", 35, "off", 2, Method::DeviceSafe),
+        ("confirmation", 36, "output", 2, Method::DeviceInvoke),
+    ] {
+        for kind in ["no_reply", "late_reply"] {
+            let plan = fault(member, occurrence, kind);
+            for extra in [0, 1] {
+                let trace = exchanges("a_pass", transcript("a_pass"));
+                let copy = placed(
+                    &case,
+                    &format!("{label}-{kind}-{extra}"),
+                    fault_program(),
+                    Some(&format!("schema = 1\n{plan}")),
+                );
+                let args = store(&copy.parent().unwrap().join("inputs"), &board_a_stage_two());
+                let mut peer = hbs_testkit::start_bounded(&copy, &args, &case, &[], PROGRAM);
+                for exchange in &trace[..index - 1] {
+                    peer.write(&request_lines(std::slice::from_ref(exchange)));
+                    assert_eq!(masked_lines(&peer.read_line()), [exchange.reply.raw()]);
+                }
+                peer.write(&request_lines(&trace[index - 1..index + extra]));
+                let ran = peer.finish();
+                let journal = fs::read(hbs_simhost::journal_path(&copy)).unwrap();
+                let mut expected = reply_lines(&trace[..index + extra]);
+                assert_eq!(ran.exit_code, Some(0), "{label}: {}", stderr(&ran));
+                if kind == "no_reply" || extra == 0 {
+                    expected.remove(index - 1);
+                }
+                assert_eq!(
+                    masked_lines(&ran.stdout),
+                    expected,
+                    "{label} {kind} {extra}"
+                );
+                let line = format!(
+                    "hbs-sim: fault string rpc:{index}; {}; {kind}",
+                    method.as_str()
+                );
+                assert_eq!(
+                    String::from_utf8(journal)
+                        .unwrap()
+                        .lines()
+                        .filter(|l| *l == line)
+                        .count(),
+                    1
+                );
+            }
+        }
+    }
+}

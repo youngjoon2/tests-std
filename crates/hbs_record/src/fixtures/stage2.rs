@@ -197,6 +197,8 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
 /// `demo_fan_limit`: refused; no test, no end state.
 pub fn result_demo_fan_limit() -> RunResult {
     RunResult {
+        rehearsal: false,
+        control_lost: false,
         arm_refusal: None,
         complete: true,
         refused: true,

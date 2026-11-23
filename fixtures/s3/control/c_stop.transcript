@@ -7,6 +7,6 @@ hbs-transcript 1 control
 > {"jsonrpc":"2.0","method":"run.credit","params":{"run":"*"}}
 > {"id":"rpc:3","jsonrpc":"2.0","method":"run.stop","params":{"run":"*"}}
 < {"id":"rpc:3","jsonrpc":"2.0","result":{"status":"requested"}}
-< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":4,"complete":true,"directory":"*"}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":2,"complete":true,"directory":"*"}}
 > {"id":"rpc:4","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
 < {"id":"rpc:4","jsonrpc":"2.0","result":{}}

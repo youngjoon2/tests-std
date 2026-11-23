@@ -27,7 +27,13 @@ impl RecordFold {
             return Err(FoldError::MixedSource { n: event.n });
         }
         Ok(Self {
-            folder: Folder::new(header.target),
+            folder: Folder::new(
+                header.target,
+                header
+                    .arming
+                    .as_ref()
+                    .is_some_and(|arming| arming.rehearsal),
+            ),
             next: 1,
             failed: None,
         })

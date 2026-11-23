@@ -335,9 +335,10 @@ fn check_result(events: &[Event], result: &RunResult) -> Result<(), TestCaseErro
     prop_assert_eq!(
         exit_code(result) == hbs_record::ExitCode::Unconfirmed,
         !result.complete
-            || end_states
-                .iter()
-                .any(|end| end.state != EndState::Confirmed)
+            || (result.source == hbs_schema::Source::Bench || result.rehearsal)
+                && end_states
+                    .iter()
+                    .any(|end| end.state != EndState::Confirmed)
     );
     Ok(())
 }

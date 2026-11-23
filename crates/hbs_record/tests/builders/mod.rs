@@ -438,6 +438,8 @@ fn the_results_of_a_fold_hold_their_arguments() {
             vec![end()],
         ),
         RunResult {
+            rehearsal: false,
+            control_lost: false,
             arm_refusal: None,
             complete: false,
             refused: true,

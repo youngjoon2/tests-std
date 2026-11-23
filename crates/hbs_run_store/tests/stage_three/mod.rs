@@ -41,7 +41,7 @@ fn new_bench_metadata_and_state_facts_survive_storage_without_becoming_a_pass() 
     assert!(result.result.complete);
     assert_eq!(
         hbs_record::exit_code(&result.result),
-        hbs_record::ExitCode::NothingRan
+        hbs_record::ExitCode::Errored
     );
     remove(&root);
 }
