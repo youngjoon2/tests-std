@@ -2528,6 +2528,7 @@ name = "hbs_view_monitor"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "hbs_catalog",
  "hbs_schema",
  "hbs_station",
  "hbs_testkit",

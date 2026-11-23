@@ -30,7 +30,9 @@ pub use hbs_wire::control::{
 };
 pub use hbs_wire::control::{ClockName, Nanos};
 pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
-pub use hbs_wire::device::PeerInfo;
+pub use hbs_wire::device::{
+    ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
+};
 pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome};
 
 /// The model's foreground executor calls heartbeat at this interval. It is shorter than
