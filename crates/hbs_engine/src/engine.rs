@@ -33,6 +33,8 @@ pub enum EngineError {
         member: Name,
         cause: UnsupportedCause,
     },
+    /// The actual routing is valid, but the profile cannot provide a safe order for it.
+    SafeOrderRefused(Box<hbs_record::PreflightRefusal>),
     /// The input does not answer the effect that is outstanding, or the plan holds a form of
     /// contract 25 this version does not know (a later variant of one of its non-exhaustive
     /// enumerations, which names no role: description document, section 16.2). `detail` is a

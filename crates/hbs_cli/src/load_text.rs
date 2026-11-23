@@ -271,7 +271,7 @@ pub(crate) fn refusal(kind: PreflightKind, subject: &str, detail: Option<&str>) 
     refusal_spelling(kind.as_str(), subject, detail)
 }
 
-fn refusal_spelling(spelling: &str, subject: &str, detail: Option<&str>) -> String {
+pub(crate) fn refusal_spelling(spelling: &str, subject: &str, detail: Option<&str>) -> String {
     let mut line = format!("hbs: [{PREFLIGHT}] {spelling}: {subject}");
     if let Some(detail) = detail {
         line.push_str(&format!(" ({detail})"));

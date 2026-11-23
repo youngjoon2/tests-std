@@ -2,9 +2,7 @@
 use super::{BenchDriver, DriverHost, connection, error, line, load_bench, target};
 use crate::{CliError, Install, SafeCode, SafeRequest, loader::Registered};
 use hbs_bench::{Device, IdentityState};
-use hbs_engine::{
-    ExchangeOutcome, Input, RecoveryConfirmation, RecoverySession, SafetyEffect, SafetyInput,
-};
+use hbs_engine::{ExchangeOutcome, Input, RecoveryConfirmation, SafetyEffect, SafetyInput};
 use hbs_link::{ControlRequest, DeviceBinding, LinkEvent, reply};
 use hbs_machine_store::{read::StoreRoot, write as m};
 use hbs_record::EndState;
@@ -26,6 +24,10 @@ struct Ready<'a> {
     channels: Vec<Channel<'a>>,
     deadline_ms: u64,
     skipped: Vec<String>,
+}
+struct Settlement {
+    all_confirmed: bool,
+    may_close: bool,
 }
 impl Ready<'_> {
     fn label(&self) -> String {
@@ -52,7 +54,7 @@ impl Ready<'_> {
         units: &UnitTable,
         out: &mut dyn Write,
         err: &mut dyn Write,
-    ) -> Result<bool, CliError> {
+    ) -> Result<Settlement, CliError> {
         let until = Instant::now()
             .checked_add(Duration::from_millis(self.deadline_ms))
             .ok_or_else(|| error("안전 응답 기한 초과"))?;
@@ -82,8 +84,10 @@ impl Ready<'_> {
                 other => return Err(error(connection::event_error(other))),
             }
         };
-        let mut confirmed = true;
-        let mut recovery = RecoverySession::new();
+        let mut settlement = Settlement {
+            all_confirmed: self.skipped.is_empty(),
+            may_close: self.skipped.is_empty(),
+        };
         for channel in &self.channels {
             let key = &channel.entry.channel;
             let result = answers.iter().find(|r| r.channel == key.channel);
@@ -93,11 +97,7 @@ impl Ready<'_> {
                     let ticket = self
                         .host
                         .link
-                        .invoke(
-                            &self.name,
-                            recovery.call(confirm).map_err(CliError::Engine)?,
-                            crate::CALL_DEADLINE_MS,
-                        )
+                        .confirm_recovery(&self.name, confirm, crate::CALL_DEADLINE_MS)
                         .map_err(CliError::Link)?;
                     let answer = connection::answer(&mut self.host.link, &self.name, ticket, err)?;
                     let reply = reply::invoked(
@@ -155,11 +155,14 @@ impl Ready<'_> {
                 EndState::Commanded if channel.confirm.is_none() => Some(m::Settled::Commanded),
                 _ => None,
             };
-            confirmed &= commanded && state == EndState::Confirmed;
-            if let Some(level) = level
-                && let Err(e) = store.settle_channel(key, &channel.entry.owner, level)
-            {
-                confirmed = false;
+            settlement.all_confirmed &= commanded && state == EndState::Confirmed;
+            let Some(level) = level else {
+                settlement.may_close = false;
+                continue;
+            };
+            if let Err(e) = store.settle_channel(key, &channel.entry.owner, level) {
+                settlement.all_confirmed = false;
+                settlement.may_close = false;
                 line(
                     out,
                     format!(
@@ -171,7 +174,7 @@ impl Ready<'_> {
                 )?;
             }
         }
-        Ok(confirmed)
+        Ok(settlement)
     }
 }
 
@@ -311,10 +314,15 @@ pub(crate) fn safe(
     }
     for mut device in started {
         let result = device.settle(&store, registry.snapshot.registry.units(), out, err);
-        let close = connection::close(&mut device.host.link, &device.name, &device.handle, err);
+        let close = if result.as_ref().is_ok_and(|s| s.may_close) {
+            connection::close(&mut device.host.link, &device.name, &device.handle, err)
+        } else {
+            // EOF must still find the stored plan for every unsettled device.
+            Ok(())
+        };
         let label = device.label();
         let done = device.host.finish(close, err);
-        for part in [result, done.map(|()| true)] {
+        for part in [result.map(|s| s.all_confirmed), done.map(|()| true)] {
             match part {
                 Ok(ok) => confirmed &= ok,
                 Err(e) => {

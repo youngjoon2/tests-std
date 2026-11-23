@@ -70,6 +70,13 @@ fn errors_before_a_record_exists_exit_with_2() {
             role: Name::new("spare").unwrap(),
             type_name: TypeName::new("beta.y").unwrap(),
         },
+        CliError::Engine(EngineError::SafeOrderRefused(Box::new(
+            hbs_record::PreflightRefusal {
+                kind: "safe_order_incomplete".into(),
+                subject: "example".into(),
+                place: None,
+            },
+        ))),
         // The units input of A11 that could not be written (the fix round of S2-C3).
         CliError::Units(WireError::Unencodable {
             detail: "a unit factor".to_owned(),

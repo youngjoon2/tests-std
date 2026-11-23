@@ -130,6 +130,17 @@ struct Endpoint {
     safe_handles: Vec<String>,
 }
 
+impl Endpoint {
+    fn standalone_recovery_role(&self, role: &Name) -> bool {
+        !self.safe_only
+            && self.link.as_ref().is_some_and(|link| {
+                link.opened().iter().any(|(bound, opened)| {
+                    bound == role && self.safe_handles.contains(&opened.device)
+                })
+            })
+    }
+}
+
 /// Each endpoint owns its RPC worker; no wait for a device answer blocks another endpoint.
 pub struct EndpointHost {
     endpoints: Vec<Endpoint>,
@@ -366,16 +377,19 @@ impl EndpointHost {
         deadline_ms: u64,
     ) -> Result<Ticket, LinkError> {
         let index = self.index(endpoint)?;
-        let link = self.endpoints[index]
+        let endpoint = &self.endpoints[index];
+        if endpoint.standalone_recovery_role(call.role()) {
+            return Err(failure(
+                LinkErrorKind::Protocol,
+                "standalone recovery requires its connection-owned confirmation",
+            ));
+        }
+        let link = endpoint
             .link
             .as_ref()
             .ok_or_else(|| failure(LinkErrorKind::Closed, "memory peer has no process"))?;
         let (parts, body) = link.prepare(call, deadline_ms);
-        let endpoint = &self.endpoints[index];
-        if (endpoint.safe_only
-            || link.opened().iter().any(|(role, opened)| {
-                *role == parts.role && endpoint.safe_handles.contains(&opened.device)
-            }))
+        if endpoint.safe_only
             && (parts.kind != hbs_engine::CallKind::Reading
                 || parts.cause != hbs_engine::CallCause::SafeConfirm)
         {
@@ -384,6 +398,39 @@ impl EndpointHost {
                 "safe-only endpoint permits only guarded safety confirmation reads",
             ));
         }
+        self.start(index, Method::DeviceInvoke, body, Purpose::Invoke(parts))
+    }
+
+    /// The guarded declaration selects the reading. Its serial belongs to this live connection.
+    ///
+    /// A description produced for another recovery session cannot enter the ordinary guard route.
+    /// ```compile_fail,E0308
+    /// fn bypass<C>(mut detached: hbs_engine::RecoverySession<C>, host: &mut hbs_link::EndpointHost,
+    ///              endpoint: &hbs_schema::Name, confirm: &hbs_engine::RecoveryConfirmation<'_>) {
+    ///     detached.with_confirmation(confirm, |call| host.invoke(endpoint, call, 5000));
+    /// }
+    /// ```
+    pub fn confirm_recovery(
+        &mut self,
+        endpoint: &Name,
+        confirmation: &hbs_engine::RecoveryConfirmation<'_>,
+        deadline_ms: u64,
+    ) -> Result<Ticket, LinkError> {
+        let index = self.index(endpoint)?;
+        let endpoint = &mut self.endpoints[index];
+        if !endpoint.standalone_recovery_role(confirmation.role()) {
+            return Err(failure(
+                LinkErrorKind::Protocol,
+                "recovery confirmation needs a role opened independently in safe-only mode",
+            ));
+        }
+        let link = endpoint
+            .link
+            .as_mut()
+            .ok_or_else(|| failure(LinkErrorKind::Closed, "memory peer has no process"))?;
+        let (parts, body) = link
+            .prepare_recovery(confirmation, deadline_ms)
+            .ok_or_else(|| failure(LinkErrorKind::Protocol, "recovery call serial exhausted"))?;
         self.start(index, Method::DeviceInvoke, body, Purpose::Invoke(parts))
     }
 

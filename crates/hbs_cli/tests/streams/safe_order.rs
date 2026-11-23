@@ -198,3 +198,59 @@ fn the_safing_of_a_stopped_run_follows_the_order_the_profile_declares() {
     assert_eq!(opened, ["main", "ign", "uart"]);
     assert_eq!(safed, ["uart", "main", "ign"]);
 }
+
+/// N4: the replay reports uart on main's device. The selected profile names ign and main,
+/// but this mixed connection also requires uart. Only the opens and graceful closes are sent.
+#[test]
+fn partial_safe_order_is_a_recorded_preflight_refusal_before_the_first_plan() {
+    if supervised(
+        "streams::safe_order::partial_safe_order_is_a_recorded_preflight_refusal_before_the_first_plan",
+    ) {
+        return;
+    }
+    let mut script = String::from("hbs-transcript 1 bundle B\n");
+    for id in 1..=4 {
+        script += &renumbered("> ", id, id);
+        script += &renumbered("< ", id, id).replace("\"d3\"", "\"d1\"");
+    }
+    for (from, to) in (33..=36).zip(5..=8) {
+        script += &renumbered("> ", from, to).replace("\"d3\"", "\"d1\"");
+        script += &renumbered("< ", from, to);
+    }
+    let ran = super::run_reference(
+        &super::S1_BOOT_RUN,
+        crate::support::Simulator::Peer(&script),
+        &|_| {},
+    );
+    assert_eq!(ran.code, Some(2), "{:?}", ran.stderr);
+    let subject = "접속점 simulator의 장비 d1에서 safe_order에 빠진 역할 uart. 열 역할 전체를 장비별로 붙여 적어야 한다";
+    assert!(
+        ran.stderr.contains(&format!(
+            "hbs: [사전 점검] safe_order_incomplete: {subject}"
+        )),
+        "{:?}",
+        ran.stderr
+    );
+    let record = hbs_run_store::read_run(&ran.folder).unwrap();
+    let bodies: Vec<_> = record.events.iter().map(|e| &e.body).collect();
+    use hbs_record::{EventBody, PreflightRefusal, RefusalStage};
+    let [
+        EventBody::Header(_),
+        EventBody::Refused(refused),
+        EventBody::Tail,
+    ] = bodies.as_slice()
+    else {
+        panic!("unexpected record {bodies:?}");
+    };
+    assert_eq!(refused.stage, RefusalStage::Preflight);
+    assert!(refused.diagnostics.is_empty());
+    assert_eq!(
+        refused.preflight,
+        [PreflightRefusal {
+            kind: "safe_order_incomplete".into(),
+            subject: subject.into(),
+            place: None,
+        }]
+    );
+    assert_eq!(journal(&ran.install), sent(&script));
+}

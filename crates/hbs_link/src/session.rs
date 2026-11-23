@@ -35,7 +35,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use futures::Stream;
-use hbs_engine::{CallParts, CheckedCall};
+use hbs_engine::{CallParts, CheckedCall, RecoveryConfirmation, RecoverySession};
 use hbs_record::SafePlanLine;
 #[cfg(any(test, feature = "fixtures"))]
 use hbs_rpc::TerminationSignal;
@@ -235,6 +235,8 @@ enum Step<O> {
     Elapsed,
 }
 
+pub(crate) type PreparedCall = (CallParts, Result<Box<RawValue>, WireError>);
+
 /// What [`Link::next`] gives.
 pub enum Next {
     /// A `device.event` that came while the request was outstanding, before its answer: for
@@ -268,7 +270,7 @@ impl Said {
 /// The connection to a running simulator, the roles it opened, its subscriptions and the
 /// host's limit for one reply.
 pub struct Link {
-    connection: crate::worker::Worker,
+    transport: RecoverySession<crate::worker::Worker>,
     /// `None` once the stream ended.
     events: Option<Events>,
     sim_reply: Duration,
@@ -354,8 +356,10 @@ impl Link {
         let mut launching = Box::pin(connect_device(spec, policy));
         match wait_until(&mut launching, sim_reply) {
             Ok(Ok((connection, events))) => Ok(Link {
-                connection: crate::worker::Worker::new(connection)
-                    .map_err(|error| Why::Launch(error.to_string()))?,
+                transport: RecoverySession::bind(
+                    crate::worker::Worker::new(connection)
+                        .map_err(|error| Why::Launch(error.to_string()))?,
+                ),
                 events: Some(events),
                 sim_reply,
                 opened: Vec::new(),
@@ -489,12 +493,22 @@ impl Link {
         call.into_parts()
     }
 
-    pub(crate) fn prepare(
-        &self,
-        call: CheckedCall,
+    pub(crate) fn prepare(&self, call: CheckedCall, deadline_ms: u64) -> PreparedCall {
+        self.encode_call(Self::discard(call), deadline_ms)
+    }
+
+    pub(crate) fn prepare_recovery(
+        &mut self,
+        confirmation: &RecoveryConfirmation<'_>,
         deadline_ms: u64,
-    ) -> (CallParts, Result<Box<RawValue>, WireError>) {
-        let parts = Self::discard(call);
+    ) -> Option<PreparedCall> {
+        let parts = self
+            .transport
+            .with_confirmation(confirmation, |call| call.parts().clone())?;
+        Some(self.encode_call(parts, deadline_ms))
+    }
+
+    fn encode_call(&self, parts: CallParts, deadline_ms: u64) -> PreparedCall {
         let Some((_, device)) = self.opened.iter().find(|(role, _)| *role == parts.role) else {
             let body = Err(WireError::Unencodable {
                 detail: format!("role {} was not opened", parts.role.as_str()),
@@ -575,7 +589,8 @@ impl Link {
         .map_err(|error| Why::unencodable(&error))?;
         let method = Method::DeviceCredit;
         match self
-            .connection
+            .transport
+            .connection()
             .notify_in(lane(method), method.as_str(), Some(&body))
         {
             Ok(_written) => {
@@ -620,7 +635,8 @@ impl Link {
     ) -> Result<Exchange, Answer> {
         let params = params.map_err(|error| Answer::NotWritten(Why::unencodable(&error)))?;
         match self
-            .connection
+            .transport
+            .connection()
             .request_in(lane(method), method.as_str(), Some(&params))
         {
             Ok(reply) => Ok(Exchange::new(reply)),
@@ -633,7 +649,8 @@ impl Link {
         method: Method,
         params: &RawValue,
     ) -> Result<Exchange, hbs_rpc::Error> {
-        self.connection
+        self.transport
+            .connection()
             .request_in(lane(method), method.as_str(), Some(params))
             .map(Exchange::new)
     }
@@ -642,7 +659,11 @@ impl Link {
     /// passing on a closed input stalls the link: nothing can be written any more, and no
     /// further write waits for that reason again.
     fn refused(&mut self, error: &hbs_rpc::Error) -> Why {
-        let why = refusal(error, self.connection.termination(), self.sim_reply);
+        let why = refusal(
+            error,
+            self.transport.connection().termination(),
+            self.sim_reply,
+        );
         if why == Why::Deadline {
             self.stalled = true;
         }
@@ -660,7 +681,7 @@ impl Link {
     /// outstanding, is not awaited any longer, and the link is [`Link::stalled`]. Nothing is
     /// sent again.
     pub fn next(&mut self, exchange: &mut Exchange, err: &mut dyn Write) -> Next {
-        let connection = &self.connection;
+        let connection = self.transport.connection();
         let unanswered = &mut self.unanswered;
         let mut serve = |message: Message| {
             served(message, unanswered, |id, outcome| {
@@ -725,7 +746,7 @@ impl Link {
         err: &mut dyn Write,
         cx: &mut Context<'_>,
     ) -> Poll<Next> {
-        let connection = &self.connection;
+        let connection = self.transport.connection();
         let mut serve = |message| {
             served(message, &mut self.unanswered, |id, outcome| {
                 connection.respond(id, outcome).map(drop)
@@ -756,7 +777,7 @@ impl Link {
             match take(&mut self.events, &mut self.said, err, cx) {
                 Took::Message(message) => {
                     if let Some(message) = served(message, &mut self.unanswered, |id, outcome| {
-                        self.connection.respond(id, outcome).map(drop)
+                        self.transport.connection().respond(id, outcome).map(drop)
                     }) {
                         return Some(message);
                     }
@@ -770,20 +791,21 @@ impl Link {
     }
 
     pub(crate) fn notify(&self, method: Method, params: &RawValue) -> Result<(), hbs_rpc::Error> {
-        self.connection
+        self.transport
+            .connection()
             .notify_in(lane(method), method.as_str(), Some(params))
             .map(drop)
     }
 
     pub(crate) fn worker(&self) -> &crate::worker::Worker {
-        &self.connection
+        self.transport.connection()
     }
 
     /// The termination signal of the connection: a test waits on it for the end of the
     /// simulator's output without taking any of its events.
     #[cfg(any(test, feature = "fixtures"))]
     pub fn termination(&self) -> TerminationSignal {
-        self.connection.termination()
+        self.transport.connection().termination()
     }
 
     /// The host's limit for one reply from now on: a test gives the one stall it is about a
@@ -815,7 +837,7 @@ impl Link {
     /// not said: the run has ended (as on the abort path, 21.3). A simulator that is still
     /// running is not killed: the connection is dropped (`SafeOnEof`).
     pub fn finish(mut self, reap: Duration, err: &mut dyn Write) -> Ended {
-        let reaped = self.connection.finish(reap);
+        let reaped = self.transport.connection().finish(reap);
         let mut context = Context::from_waker(Waker::noop());
         batch(&mut self.events, &mut self.said, err, &mut context);
         Ended {

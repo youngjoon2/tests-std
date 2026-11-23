@@ -98,9 +98,8 @@ impl CheckedCall {
         self.parts
     }
 
-    /// The content of the call, for the engine's own bookkeeping (the serial it waits for, the
-    /// role an `energize` call was made for).
-    pub(crate) fn parts(&self) -> &CallParts {
+    /// Read-only call fields for engine bookkeeping and recovery encoding. They carry no authority to send.
+    pub fn parts(&self) -> &CallParts {
         &self.parts
     }
 }
@@ -1126,26 +1125,41 @@ fn field_source(role: &Name, reading: &Name, field: &Name) -> String {
     format!("{}.{}.{}", role.as_str(), reading.as_str(), field.as_str())
 }
 
-/// Serial owner for the confirmation reads of one independently opened recovery session.
-#[derive(Default)]
-pub struct RecoverySession {
+/// Owns one connection and its recovery confirmation serials for the connection's lifetime.
+/// The connection is moved in; callers can neither take it back nor reset its sequence.
+/// A detached description of a recovery read gives no authority to submit an ordinary call.
+///
+/// ```compile_fail,E0382
+/// fn twice<C>(connection: C) {
+///     let first = hbs_engine::RecoverySession::bind(connection);
+///     let second = hbs_engine::RecoverySession::bind(connection);
+/// }
+/// ```
+pub struct RecoverySession<C> {
+    connection: C,
     issued: u64,
 }
 
-impl RecoverySession {
-    pub fn new() -> Self {
-        Self::default()
+impl<C> RecoverySession<C> {
+    pub fn bind(connection: C) -> Self {
+        Self {
+            connection,
+            issued: 0,
+        }
     }
 
-    pub fn call(
+    pub fn connection(&self) -> &C {
+        &self.connection
+    }
+
+    /// Lends one guarded read to the caller for encoding. Its authority cannot leave this call.
+    pub fn with_confirmation<T>(
         &mut self,
         confirmation: &RecoveryConfirmation<'_>,
-    ) -> Result<CheckedCall, crate::EngineError> {
-        self.issued = self
-            .issued
-            .checked_add(1)
-            .ok_or_else(|| crate::run::unexpected("recovery call serial exhausted"))?;
-        Ok(confirmation.call(CallSerial(self.issued)))
+        encode: impl FnOnce(&CheckedCall) -> T,
+    ) -> Option<T> {
+        self.issued = self.issued.checked_add(1)?;
+        Some(encode(&confirmation.call(CallSerial(self.issued))))
     }
 }
 
@@ -1211,6 +1225,10 @@ impl<'a> RecoveryConfirmation<'a> {
             field,
             test,
         }))
+    }
+
+    pub fn role(&self) -> &Name {
+        &self.role
     }
 
     pub fn reading(&self) -> &hbs_catalog::Reading {

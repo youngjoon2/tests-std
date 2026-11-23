@@ -171,6 +171,57 @@ fn node_errors_change_their_scope_without_fabricating_checks() {
     }
 }
 
+#[test]
+fn a_failed_capture_start_keeps_the_setup_or_teardown_position_and_cause() {
+    use hbs_schema::fixtures::name;
+    for (step, verdict, exit, cleanup) in [
+        (in_setup(1, 1), Verdict::Error, ExitCode::Errored, false),
+        (in_teardown(1, 1), Verdict::NoVerdict, ExitCode::Clean, true),
+    ] {
+        let start = EventBody::Resource(ResourceEvent {
+            step: Some(step.clone()),
+            op: ResourceOp::Start,
+            handle: name("log"),
+            reading: Some((name("uart"), name("capture"))),
+            outcome: ResourceOutcome::Failed,
+            engine_release: false,
+            path: None,
+            items: None,
+            detail: Some(Detail {
+                kind: "capture_refused".into(),
+                text: Some("hand refusal".into()),
+            }),
+        });
+        let result = streamed(&record(vec![
+            enter(1),
+            start,
+            leave(1, Flow::StoppedOnError),
+        ]))
+        .unwrap();
+        let test = &result.tests[0];
+        assert_eq!(
+            (
+                test.verdict,
+                test.checks,
+                test.setup_failed,
+                test.cleanup_failed
+            ),
+            (verdict, 0, !cleanup, cleanup)
+        );
+        assert_eq!(exit_code(&result), exit);
+        if cleanup {
+            assert_eq!(result.cleanup_failures.len(), 1);
+            let reason = &result.cleanup_failures[0];
+            assert_eq!(
+                (reason.step.as_ref(), reason.kind.as_str(), reason.n),
+                (Some(&step), "capture_refused", 2)
+            );
+        } else {
+            assert!(result.cleanup_failures.is_empty());
+        }
+    }
+}
+
 /// Catches dropping file-root children/lines, passing an unfinished root or overwriting a root.
 #[test]
 fn file_roots_keep_nested_results_and_cannot_be_silently_replaced() {

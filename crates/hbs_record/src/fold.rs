@@ -529,7 +529,7 @@ impl Folder {
                 self.open()?.place(&line.step)?;
             }
             EventBody::Resource(resource) => {
-                self.resource(resource)?;
+                self.resource(n, resource)?;
                 if resource.engine_release && resource.outcome != ResourceOutcome::Done {
                     self.cleanup(
                         n,
@@ -621,13 +621,27 @@ impl Folder {
     /// A `resource` line. One with a step stands where its step is; one without (a release by
     /// the engine) stands anywhere, and a release belongs to the open test or file scope. An
     /// `attach` that ended `done` makes its file part of the result.
-    fn resource(&mut self, resource: &ResourceEvent) -> Result<(), Refusal> {
+    fn resource(&mut self, n: u64, resource: &ResourceEvent) -> Result<(), Refusal> {
         let done = resource.outcome == ResourceOutcome::Done;
         if let Some(step) = &resource.step {
             let open = self.open()?;
-            open.place(step)?;
+            let place = open.place(step)?;
             if resource.engine_release {
                 open.released(done);
+            } else if resource.op == ResourceOp::Start
+                && resource.outcome == ResourceOutcome::Failed
+            {
+                open.exchange(n, place, false);
+                if place.context == Context::Teardown {
+                    self.cleanup(
+                        n,
+                        Some(step),
+                        resource
+                            .detail
+                            .as_ref()
+                            .map_or(resource.outcome.as_str(), |d| &d.kind),
+                    );
+                }
             }
         } else if resource.engine_release {
             match self.open.as_mut() {

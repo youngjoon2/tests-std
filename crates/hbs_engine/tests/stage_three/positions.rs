@@ -440,51 +440,80 @@ fn exercise_boundary(
     assert_eq!(folded.end_states.len(), 1, "{inject:?}");
     assert_eq!(folded.end_states[0].role, name("main"));
     assert_eq!(folded.end_states[0].channel, "1");
-    if inject.is_some() {
+    if let Some((_, fault)) = inject {
+        let lost_connection = matches!(fault, Fault::Exit);
+        let lost_control = matches!(fault, Fault::ControlEof | Fault::ReleaseEof(_));
+        let loss_code = if rehearsal && lost_connection {
+            ExitCode::Unconfirmed
+        } else {
+            ExitCode::Errored
+        };
+        let readback = events.iter().any(|event| {
+            matches!(&event.body, EventBody::Read(read)
+            if read.cause == hbs_record::ReadCause::SafeConfirm
+            && read.outcome == hbs_record::ActionOutcome::Issued(hbs_record::LineOutcome::Done))
+        });
+        // This host supplies a successful "off" read while the device is reachable;
+        // its safe-only reopen is refused after a connection loss.
+        let expected_end = if lost_connection {
+            hbs_record::EndState::Unknown
+        } else {
+            hbs_record::EndState::Confirmed
+        };
+        let end_is_expected =
+            readback == !lost_connection && folded.end_states[0].state == expected_end;
+        let code = hbs_record::exit_code(&folded);
         let good = match injected_position.unwrap() {
             Position::Setup => {
-                folded
-                    .tests
-                    .iter()
-                    .all(|test| test.verdict == hbs_schema::Verdict::Error)
-                    && !folded.tests.is_empty()
-                    && matches!(
-                        hbs_record::exit_code(&folded),
-                        ExitCode::Errored | ExitCode::Unconfirmed
-                    )
+                !folded.tests.is_empty()
+                    && folded
+                        .tests
+                        .iter()
+                        .all(|test| test.verdict == hbs_schema::Verdict::Error)
+                    && code == loss_code
             }
-            Position::Body if matches!(inject, Some((_, Fault::ControlEof))) => {
-                folded
-                    .tests
-                    .iter()
-                    .all(|test| test.verdict == hbs_schema::Verdict::Aborted)
-                    && hbs_record::exit_code(&folded)
-                        == if !rehearsal
-                            || folded.end_states[0].state == hbs_record::EndState::Confirmed
+            Position::Body if lost_control => {
+                !folded.tests.is_empty()
+                    && folded
+                        .tests
+                        .iter()
+                        .all(|test| test.verdict == hbs_schema::Verdict::Aborted)
+                    && code
+                        == if rehearsal
+                            && folded.end_states[0].state != hbs_record::EndState::Confirmed
                         {
-                            ExitCode::Errored
-                        } else {
                             ExitCode::Unconfirmed
+                        } else {
+                            ExitCode::Errored
                         }
             }
             Position::Body => {
-                folded
-                    .tests
-                    .iter()
-                    .all(|test| test.verdict != hbs_schema::Verdict::Pass)
-                    && hbs_record::exit_code(&folded) != ExitCode::Clean
+                !folded.tests.is_empty()
+                    && folded
+                        .tests
+                        .iter()
+                        .all(|test| test.verdict != hbs_schema::Verdict::Pass)
+                    && end_is_expected
+                    && code != ExitCode::Clean
             }
             Position::Cleanup => {
-                folded
-                    .tests
-                    .iter()
-                    .all(|test| test.verdict == hbs_schema::Verdict::Pass)
+                !folded.tests.is_empty()
+                    && folded
+                        .tests
+                        .iter()
+                        .all(|test| test.verdict == hbs_schema::Verdict::Pass)
                     && folded
                         .cleanup_failures
                         .iter()
                         .any(|failure| failure.step == injected_step && !failure.kind.is_empty())
                     && (folded.tests.iter().any(|test| test.cleanup_failed)
                         || folded.files.iter().any(|file| file.cleanup_failed))
+                    && code
+                        == if lost_connection || lost_control {
+                            loss_code
+                        } else {
+                            ExitCode::Clean
+                        }
             }
             Position::Safety if matches!(inject, Some((_, Fault::ControlEof))) => {
                 folded
@@ -679,33 +708,36 @@ fn failed_setup_and_interrupted_setup_keep_distinct_evidence_for_the_same_plan()
 fn cleanup_continues_after_a_failed_or_interrupted_first_action() {
     let text = "uses supply main\n\ntest Cleanup\n  expect main.voltage == 12V +- 0.1V\n  teardown\n    main.off\n    main.off\n";
     let mut violations = Vec::new();
-    let (normal, _, _) = exercise(text, None, &mut violations);
-    let index = normal.iter().position(|member| member == "off").unwrap();
-    for (fault, cause) in [(Fault::ControlEof, "eof"), (Fault::Reject, "gate_fault")] {
-        let (_, events, result) = exercise(text, Some((index, fault)), &mut violations);
-        let failure = result
-            .cleanup_failures
-            .iter()
-            .find(|failure| failure.kind == cause)
-            .unwrap();
-        assert_eq!(failure.step.as_ref().unwrap().line, 6);
-        let next = events
-            .iter()
-            .find(|e| {
-                matches!(&e.body, EventBody::Action(a) if a.step.line == 7
+    for rehearsal in [false, true] {
+        let (normal, _, _) = exercise_shape(rehearsal, text, None, &mut violations);
+        let index = normal.iter().position(|member| member == "off").unwrap();
+        for (fault, cause) in [(Fault::ControlEof, "eof"), (Fault::Reject, "gate_fault")] {
+            let (_, events, result) =
+                exercise_shape(rehearsal, text, Some((index, fault)), &mut violations);
+            let failure = result
+                .cleanup_failures
+                .iter()
+                .find(|failure| failure.kind == cause)
+                .unwrap();
+            assert_eq!(failure.step.as_ref().unwrap().line, 6);
+            let next = events
+                .iter()
+                .find(|e| {
+                    matches!(&e.body, EventBody::Action(a) if a.step.line == 7
             && a.outcome == hbs_record::ActionOutcome::Issued(hbs_record::LineOutcome::Done))
-            })
-            .unwrap();
-        assert!(failure.n < next.n);
-        assert!(events.iter().any(|e| e.n > next.n && matches!(&e.body, EventBody::EndState(end) if end.state == hbs_record::EndState::Confirmed)));
-        assert_eq!(
-            hbs_record::exit_code(&result),
-            if matches!(fault, Fault::ControlEof) {
-                ExitCode::Errored
-            } else {
-                ExitCode::Clean
-            }
-        );
+                })
+                .unwrap();
+            assert!(failure.n < next.n);
+            assert!(events.iter().any(|e| e.n > next.n && matches!(&e.body, EventBody::EndState(end) if end.state == hbs_record::EndState::Confirmed)));
+            assert_eq!(
+                hbs_record::exit_code(&result),
+                if matches!(fault, Fault::ControlEof) {
+                    ExitCode::Errored
+                } else {
+                    ExitCode::Clean
+                }
+            );
+        }
     }
     assert!(violations.is_empty(), "{violations:?}");
 }

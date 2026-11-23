@@ -572,3 +572,107 @@ fn explicit_safety_records_the_unsent_authorization() {
     assert!(not_sent(&out, "safety_requested"), "{out:?}");
     assert!(!out.iter().any(|e| matches!(e, Effect::Call { .. })));
 }
+
+#[test]
+fn a_record_write_failure_on_the_first_stored_plan_finishes_safety_without_arming() {
+    let mut engine = super::arming::engine_for("uses supply main\n\ntest Record\n  main.off\n");
+    let now = Nanos(0);
+    let opened = send(
+        &mut engine,
+        SafetyInput::SessionOpened {
+            now,
+            session: description(),
+        },
+    );
+    assert!(opened.iter().any(|e|matches!(e,Effect::Safety(SafetyEffect::StorePlan{device,revision:1,..}) if *device==name("psu"))));
+    let saved = send(
+        &mut engine,
+        SafetyInput::PlanStored {
+            now,
+            device: name("psu"),
+            revision: 1,
+            outcome: ExchangeOutcome::Done,
+        },
+    );
+    assert!(saved.iter().any(|e|matches!(e,Effect::Record(EventBody::SafePlan(plan)) if plan.revision==1 && plan.outcome==hbs_record::LineOutcome::Done)));
+    // The host cannot append that very SafePlan event. No later write may appear.
+    let mut effects = send(
+        &mut engine,
+        SafetyInput::RecordFailed {
+            now,
+            detail: failure(),
+        },
+    );
+    let mut commanded = false;
+    let mut confirmed = false;
+    for _ in 0..12 {
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::Record(_) | Effect::Capture { .. }))
+        );
+        if effects
+            .iter()
+            .any(|e| matches!(e, Effect::Finished(RunEnd::Interrupted)))
+        {
+            assert!(commanded && confirmed);
+            assert!(engine.is_finished());
+            return;
+        }
+        let mut replies = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::Safety(SafetyEffect::Safe { device, .. }) => {
+                    assert_eq!(device, name("psu"));
+                    assert!(!commanded);
+                    commanded = true;
+                    replies.extend(send(
+                        &mut engine,
+                        SafetyInput::Safed {
+                            device,
+                            outcome: ExchangeOutcome::Done,
+                            channels: vec![SessionSafeResult {
+                                channel: "1".into(),
+                                commanded: Some(true),
+                                reason: None,
+                            }],
+                            at: point(0),
+                        },
+                    ));
+                }
+                Effect::Call { call, .. } => {
+                    let call = call.into_parts();
+                    assert_eq!(
+                        (call.role, call.member, call.cause),
+                        (name("main"), name("output"), CallCause::SafeConfirm)
+                    );
+                    assert!(commanded && !confirmed);
+                    confirmed = true;
+                    replies.extend(
+                        engine
+                            .handle(Input::Reply {
+                                serial: call.serial,
+                                reply: CallReply::Done {
+                                    values: vec![field("output", Value::Word(name("off")))],
+                                },
+                                at: point(0),
+                            })
+                            .unwrap(),
+                    );
+                }
+                Effect::Safety(SafetyEffect::Journal { serial, .. }) => replies.extend(send(
+                    &mut engine,
+                    SafetyInput::JournalResult {
+                        now,
+                        serial,
+                        result: Ok(()),
+                    },
+                )),
+                Effect::Safety(SafetyEffect::WakeAt { .. }) => {}
+                other => panic!("unexpected effect after first plan record failure: {other:?}"),
+            }
+        }
+        effects = replies;
+    }
+    panic!("first stored plan record failure never completed safety")
+}

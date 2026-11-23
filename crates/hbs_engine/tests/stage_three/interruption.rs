@@ -1,6 +1,7 @@
 //! Stream exchanges, loss and independent safety lanes with hand supplied host facts.
+mod late;
 
-use super::arming::{description, field, ready, send};
+use super::arming::{arm_with_readback, description, field, ready, send};
 use hbs_bench::fixtures::dut_ecu_a;
 use hbs_catalog::fixtures::std_registry;
 use hbs_engine::*;
@@ -31,7 +32,11 @@ fn opened() -> (Engine, Vec<OpenedRole>) {
     )
 }
 
-fn opened_with(independent: bool, common_counter: bool, text: &str) -> (Engine, Vec<OpenedRole>) {
+pub(super) fn opened_with(
+    independent: bool,
+    common_counter: bool,
+    text: &str,
+) -> (Engine, Vec<OpenedRole>) {
     opened_for(
         fixtures::rehearsal_config(1000),
         independent,
@@ -853,4 +858,80 @@ fn a_confirmed_end_waits_for_the_journal_settlement_and_failure_keeps_the_intent
                 .any(|e| matches!(e, Effect::Safety(SafetyEffect::Journal { .. })))
         );
     }
+}
+
+/// K7/N1: a notification can be rejected after the host has delivered a newer input.
+#[test]
+fn delayed_kick_refusal_preserves_current_time_and_escalates_only_its_connection() {
+    use hbs_record::LadderStep;
+    let (mut engine, roles) = opened_with(
+        true,
+        true,
+        "uses supply main\nuses can bus\n\ntest Long\n  wait 600s\n  main.off\n    within 1s\n      expect bus.frame id=0x123\n",
+    );
+    arm_with_readback(&mut engine, Nanos(0));
+    let effects = input(
+        &mut engine,
+        Input::Started {
+            now: Nanos(0),
+            opened: roles,
+        },
+    );
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::WaitUntil { .. }))
+    );
+    let sent = Nanos(250_000_000);
+    let effects = send(&mut engine, SafetyInput::Wake { now: sent });
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::Safety(SafetyEffect::Kick { device }) if *device == name("psu"))
+    ));
+    let current = Nanos(251_000_000);
+    send(&mut engine, SafetyInput::Wake { now: current });
+    let cause = hbs_schema::Detail {
+        kind: "kick_io".to_owned(),
+        text: Some("EXAMPLE0001".to_owned()),
+    };
+    let effects = send(
+        &mut engine,
+        SafetyInput::KickRejected {
+            now: sent,
+            device: name("psu"),
+            detail: cause.clone(),
+        },
+    );
+    for (connection, detail) in [("c1", Some(&cause)), ("c2", None)] {
+        assert!(effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Ladder(l)) if l.connection == connection && l.step == LadderStep::Safe && l.at == current && l.detail.as_ref() == detail)), "{effects:?}");
+    }
+    let effects = send(
+        &mut engine,
+        SafetyInput::ConnectionFailed {
+            now: current,
+            connection: name("c1"),
+            failure: ConnectionFailure::Closed,
+            outstanding: Outstanding::NotWritten,
+            detail: cause,
+        },
+    );
+    assert!(effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Ladder(l)) if l.step == LadderStep::WaitT1 && l.connection == "c1")));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Record(EventBody::Ladder(l)) if l.connection == "c2"))
+    );
+    let effects = send(
+        &mut engine,
+        SafetyInput::Wake {
+            now: Nanos(1_251_000_000),
+        },
+    );
+    let ended: Vec<_> = effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Safety(SafetyEffect::EndAdapter { connection }) => Some(connection.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ended, ["c1"]);
 }

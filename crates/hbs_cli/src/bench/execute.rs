@@ -47,7 +47,10 @@ fn refused(
     reason: String,
 ) -> Result<(), CliError> {
     record(host, EventBody::Header(header))?;
-    line(host.err, format!("hbs: [사전 점검] {kind}: {reason}"))?;
+    line(
+        host.err,
+        crate::load_text::refusal_spelling(kind, &reason, None),
+    )?;
     record(
         host,
         EventBody::Refused(Refused {
@@ -95,6 +98,30 @@ pub(crate) fn execute(
         );
     }
     let wires = hbs_bench::wires_for(&bench, &inputs.profile.name);
+    // DriverHost::start and bind assign one connection per declared device. The
+    // fitted wiring therefore already identifies both sides before an open can write.
+    let mut routing = Vec::new();
+    for role in &fitted {
+        let Some(wire) = wires.iter().find(|wire| wire.role == *role) else {
+            return refused(host, header, "role-not-wired", role.as_str().to_owned());
+        };
+        let device = wire.target.value.device.as_str();
+        routing.push(hbs_engine::SafeOrderBinding {
+            role: role.clone(),
+            connection: device.to_owned(),
+            device: device.to_owned(),
+        });
+    }
+    match crate::session::check_safe_order(
+        inputs.profile.safe_order.as_deref().unwrap_or(&[]),
+        &routing,
+    ) {
+        Ok(()) => {}
+        Err(hbs_engine::EngineError::SafeOrderRefused(item)) => {
+            return refused(host, header, &item.kind, item.subject);
+        }
+        Err(error) => return Err(CliError::Engine(error)),
+    }
     let needed = bench.devices.iter().filter(|d| {
         wires
             .iter()

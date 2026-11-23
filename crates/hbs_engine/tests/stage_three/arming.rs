@@ -161,6 +161,16 @@ fn answer(
     member: &str,
     values: Vec<Observed>,
 ) -> Vec<Effect> {
+    answer_ending_at(engine, effects, member, values, Nanos(0))
+}
+
+fn answer_ending_at(
+    engine: &mut Engine,
+    effects: Vec<Effect>,
+    member: &str,
+    values: Vec<Observed>,
+    end: Nanos,
+) -> Vec<Effect> {
     let mut calls = effects.into_iter().filter_map(|effect| {
         if let Effect::Call { call, deadline_ms } = effect {
             Some((call.into_parts(), deadline_ms))
@@ -194,7 +204,7 @@ fn answer(
         reply: CallReply::Done { values },
         at: TimeSpan {
             start: Nanos(0),
-            end: Nanos(0),
+            end,
         },
     }) {
         Ok(out) => out,
@@ -223,13 +233,17 @@ pub(super) fn ready() -> Engine {
 
 pub(super) fn ready_for(text: &str) -> Engine {
     let mut engine = opened_in(engine_for(text), description());
-    let effects = arm(&mut engine, request());
-    let effects = through_protection(&mut engine, effects);
-    let effects = answer(&mut engine, effects, "watchdog_state", watchdog(0));
-    let effects = answer(&mut engine, effects, "arm", Vec::new());
-    let effects = answer(&mut engine, effects, "watchdog_state", watchdog(2));
-    assert!(armed(&effects));
+    arm_with_readback(&mut engine, Nanos(0));
     engine
+}
+
+pub(super) fn arm_with_readback(engine: &mut Engine, completed_at: Nanos) {
+    let effects = arm(engine, request());
+    let effects = through_protection(engine, effects);
+    let effects = answer(engine, effects, "watchdog_state", watchdog(0));
+    let effects = answer(engine, effects, "arm", Vec::new());
+    let effects = answer_ending_at(engine, effects, "watchdog_state", watchdog(2), completed_at);
+    assert!(effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Armed && a.at == completed_at)));
 }
 
 fn refusal(effects: &[Effect]) -> Option<&str> {
@@ -416,6 +430,82 @@ fn injected_deadlines_kick_and_expire_without_implicit_keep() {
     assert!(!effects.iter().any(
         |e| matches!(e, Effect::Record(EventBody::Arm(arm)) if arm.state == ArmState::Disarmed)
     ));
+}
+
+fn delayed_arming() -> Engine {
+    let mut engine = opened_in(
+        engine_for("uses supply main\n\ntest Idle\n  wait 600s\n  main.off\n"),
+        description(),
+    );
+    arm_with_readback(&mut engine, Nanos(500_000_000));
+    engine
+}
+
+fn start_test(engine: &mut Engine, now: Nanos) -> Vec<Effect> {
+    engine
+        .handle(Input::Started {
+            now,
+            opened: description().devices.remove(0).roles,
+        })
+        .unwrap_or_else(|e| panic!("starting after arming: {e:?}"))
+}
+
+fn entered_test(effects: &[Effect]) -> bool {
+    effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Enter(scope)) if scope.scope == hbs_record::ScopeKind::Test))
+}
+
+fn assert_idle_expiry(effects: &[Effect], at: Nanos) {
+    assert!(effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Disarmed && a.at == at && a.reason.as_ref().is_some_and(|r| r.kind == "idle_expired"))), "{effects:?}");
+    assert!(effects.iter().any(
+        |e| matches!(e, Effect::Safety(SafetyEffect::Safe { device, .. }) if *device == name("psu"))
+    ));
+    assert!(!entered_test(effects));
+    assert!(!effects.iter().any(|e| matches!(
+        e,
+        Effect::WaitUntil { .. } | Effect::Call { .. } | Effect::Safety(SafetyEffect::Kick { .. })
+    )));
+}
+
+/// N3: Started must honor the deadline measured from the arm event even before any Wake.
+#[test]
+fn first_test_start_observes_the_deadline_from_arm_completion() {
+    let before = start_test(&mut delayed_arming(), Nanos(300_499_999_999));
+    assert!(entered_test(&before));
+    assert!(before.iter().any(|e| matches!(e, Effect::WaitUntil { .. })));
+    let due = Nanos(300_500_000_000);
+    let expired = start_test(&mut delayed_arming(), due);
+    assert_idle_expiry(&expired, due);
+}
+
+/// N3: an explicit keep moves the idle deadline once. Intervening wakes cannot extend it.
+#[test]
+fn keep_armed_extends_the_pre_start_deadline_until_its_new_boundary() {
+    for start_before in [true, false] {
+        let mut engine = delayed_arming();
+        let kept = Nanos(299_500_000_000);
+        let effects = send(
+            &mut engine,
+            SafetyInput::Control {
+                now: kept,
+                control: SessionControl::KeepArmed,
+            },
+        );
+        assert!(effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Kept && a.at == kept)));
+        for now in [Nanos(300_500_000_000), Nanos(599_499_999_999)] {
+            let effects = send(&mut engine, SafetyInput::Wake { now });
+            assert!(!effects.iter().any(
+                |e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Disarmed)
+            ));
+        }
+        if start_before {
+            let started = start_test(&mut engine, Nanos(599_499_999_999));
+            assert!(entered_test(&started));
+        } else {
+            let due = Nanos(599_500_000_000);
+            let effects = send(&mut engine, SafetyInput::Wake { now: due });
+            assert_idle_expiry(&effects, due);
+        }
+    }
 }
 
 /// A1/A5, decision 30: catches arming before declared protection and watchdog readbacks,
@@ -786,80 +876,86 @@ fn a_declared_health_query_requires_an_explicit_healthy_success() {
     }
 }
 
-/// L6/A1: local endpoint/channel names may repeat on distinct device handles. Every declared
-/// watchdog must fit the connection's eight slots; the ninth is refused before any write.
-#[test]
-fn eight_watchdog_devices_fit_and_the_ninth_is_refused_without_dropping_one() {
-    for count in [8, 9] {
-        let registry = std_registry();
-        let mut dut = dut_ecu_a();
-        let template = dut
-            .roles
-            .iter()
-            .find(|role| role.name == name("main"))
-            .unwrap()
-            .clone();
-        dut.roles.clear();
-        dut.safe_order = None;
-        let mut text = String::new();
-        let mut description = description();
-        let device = description.devices[0].clone();
-        description.devices.clear();
-        for i in 0..count {
-            let role_name = name(&format!("supply{i}"));
-            let mut role = template.clone();
-            role.name = role_name.clone();
-            dut.roles.push(role);
-            text.push_str(&format!("uses supply supply{i}\n"));
-            let mut device = device.clone();
-            device.name = name(&format!("device{i}"));
-            device.roles[0].role = role_name;
-            device.roles[0].groups = vec![name("watchdog")];
-            device.declared_groups = vec![name("watchdog")];
-            description.devices.push(device);
-        }
-        text.push_str("\ntest Capacity\n");
-        for i in 0..count {
-            text.push_str(&format!("  supply{i}.off\n"));
-        }
-        let plan = crate::stage_two::runnable(&[&text], &registry, &dut);
-        let mut engine = Engine::new(
-            plan,
-            Arc::new(registry),
-            Arc::new(dut),
-            fixtures::rehearsal_config(1000),
-        )
-        .unwrap();
+fn watchdog_devices(count: usize, unreadable: &[usize]) -> Engine {
+    let registry = std_registry();
+    let mut dut = dut_ecu_a();
+    let template = dut
+        .roles
+        .iter()
+        .find(|role| role.name == name("main"))
+        .unwrap_or_else(|| panic!("fixture lacks supply role"))
+        .clone();
+    dut.roles.clear();
+    dut.safe_order = None;
+    let mut text = String::new();
+    let mut description = description();
+    let device = description.devices[0].clone();
+    description.devices.clear();
+    for i in 0..count {
+        let role_name = name(&format!("supply{i}"));
+        let mut role = template.clone();
+        role.name = role_name.clone();
+        dut.roles.push(role);
+        text.push_str(&format!("uses supply supply{i}\n"));
+        let mut device = device.clone();
+        device.name = name(&format!("device{i}"));
+        device.roles[0].role = role_name;
+        device.protection_readback = !unreadable.contains(&i);
+        device.roles[0].groups = vec![name("watchdog")];
+        device.declared_groups = vec![name("watchdog")];
+        description.devices.push(device);
+    }
+    text.push_str("\ntest Capacity\n");
+    for i in 0..count {
+        text.push_str(&format!("  supply{i}.off\n"));
+    }
+    let plan = crate::stage_two::runnable(&[&text], &registry, &dut);
+    let mut engine = Engine::new(
+        plan,
+        Arc::new(registry),
+        Arc::new(dut),
+        fixtures::rehearsal_config(1000),
+    )
+    .unwrap_or_else(|e| panic!("watchdog fixture: {e:?}"));
+    let out = send(
+        &mut engine,
+        SafetyInput::SessionOpened {
+            now: Nanos(0),
+            session: description,
+        },
+    );
+    assert_eq!(
+        out.iter()
+            .filter(|e| matches!(e, Effect::Safety(SafetyEffect::StorePlan { .. })))
+            .count(),
+        1
+    );
+    for i in 0..count {
         let out = send(
             &mut engine,
-            SafetyInput::SessionOpened {
+            SafetyInput::PlanStored {
                 now: Nanos(0),
-                session: description,
+                device: name(&format!("device{i}")),
+                revision: 1,
+                outcome: ExchangeOutcome::Done,
             },
         );
         assert_eq!(
             out.iter()
                 .filter(|e| matches!(e, Effect::Safety(SafetyEffect::StorePlan { .. })))
                 .count(),
-            1
+            usize::from(i + 1 < count)
         );
-        for i in 0..count {
-            let out = send(
-                &mut engine,
-                SafetyInput::PlanStored {
-                    now: Nanos(0),
-                    device: name(&format!("device{i}")),
-                    revision: 1,
-                    outcome: ExchangeOutcome::Done,
-                },
-            );
-            assert_eq!(
-                out.iter()
-                    .filter(|e| matches!(e, Effect::Safety(SafetyEffect::StorePlan { .. })))
-                    .count(),
-                usize::from(i + 1 < count)
-            );
-        }
+    }
+    engine
+}
+
+/// L6/A1: local endpoint/channel names may repeat on distinct device handles. Every declared
+/// watchdog must fit the connection's eight slots; the ninth is refused before any write.
+#[test]
+fn eight_watchdog_devices_fit_and_the_ninth_is_refused_without_dropping_one() {
+    for count in [8, 9] {
+        let mut engine = watchdog_devices(count, &[]);
         let out = arm(&mut engine, request());
         if count == 9 {
             assert_eq!(refusal(&out), Some("kick_capacity"));
@@ -899,6 +995,67 @@ fn eight_watchdog_devices_fit_and_the_ninth_is_refused_without_dropping_one() {
                     .collect::<Vec<_>>();
                 assert_eq!(devices, vec![name("device0")]);
             }
+        }
+    }
+}
+
+fn kicked_devices(effects: &[Effect]) -> Vec<&str> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Safety(SafetyEffect::Kick { device }) => Some(device.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// N2: explicit device approval grants kicks only after the whole arm succeeds.
+#[test]
+fn unreadable_watchdog_is_kicked_from_arm_completion_onward() {
+    for period in [2, 3] {
+        let mut engine = watchdog_devices(2, &[0]);
+        let mut approved = request();
+        approved.approve_unreadable_protection = vec![name("device0")];
+        let out = arm(&mut engine, approved);
+        assert!(kicked_devices(&out).is_empty());
+        let out = answer(&mut engine, out, "arm", Vec::new());
+        assert!(!armed(&out));
+        assert!(kicked_devices(&out).is_empty());
+        let out = answer(&mut engine, out, "watchdog_state", watchdog(0));
+        let out = answer(&mut engine, out, "arm", Vec::new());
+        assert!(kicked_devices(&out).is_empty());
+        let out = answer(&mut engine, out, "watchdog_state", watchdog(period));
+        if period == 3 {
+            // The second device exceeded the bound. Complete each queued restoration.
+            assert!(!armed(&out));
+            assert!(kicked_devices(&out).is_empty());
+            let out = answer(&mut engine, out, "arm", Vec::new());
+            let out = answer(&mut engine, out, "watchdog_state", watchdog(2));
+            let out = answer(&mut engine, out, "arm", Vec::new());
+            assert_eq!(refusal(&out), Some("protection_unconfirmed"));
+            let due = send(
+                &mut engine,
+                SafetyInput::Wake {
+                    now: Nanos(250_000_000),
+                },
+            );
+            assert!(kicked_devices(&out).is_empty());
+            assert!(kicked_devices(&due).is_empty());
+            continue;
+        }
+        let index = out.iter().position(|e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Armed && a.reason.as_ref().and_then(|d| d.text.as_deref()).is_some_and(|text| text.contains("supply0.arm: readback=not_checked; device_approved")))).expect("armed with explicit unchecked readback");
+        assert_eq!(kicked_devices(&out[..index]), ["device1"]);
+        assert_eq!(kicked_devices(&out[index + 1..]), ["device0"]);
+        let early = send(
+            &mut engine,
+            SafetyInput::Wake {
+                now: Nanos(249_999_999),
+            },
+        );
+        assert!(kicked_devices(&early).is_empty());
+        for now in [Nanos(250_000_000), Nanos(500_000_000)] {
+            let due = send(&mut engine, SafetyInput::Wake { now });
+            assert_eq!(kicked_devices(&due), ["device0", "device1"]);
         }
     }
 }
@@ -1077,7 +1234,8 @@ test Order
         })));
         if !accepted {
             assert!(
-                matches!(response,Err(EngineError::UnexpectedInput{detail}) if detail.contains("safe_order")),
+                matches!(response, Err(EngineError::SafeOrderRefused(ref item))
+                    if item.kind == if order.len() == 3 { "safe_order_interleaved" } else { "safe_order_incomplete" }),
                 "{order:?}"
             );
             continue;

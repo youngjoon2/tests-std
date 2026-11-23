@@ -327,16 +327,18 @@ impl Run {
                 device,
                 detail,
             } => {
-                self.session_time(now)?;
-                if !self
+                let connection = self
                     .session_mut()?
                     .devices
                     .iter()
-                    .any(|d| d.description.name == device)
-                {
-                    return Err(unexpected("kick refusal names no device"));
-                }
-                self.emergency = Some(detail);
+                    .find(|d| d.description.name == device)
+                    .ok_or_else(|| unexpected("kick refusal names no device"))?
+                    .description
+                    .connection
+                    .clone();
+                // A queued refusal carries the notification's send time.
+                self.now = self.now.max(now);
+                self.begin_scoped_safety(cx, Some(detail), Some(&connection), &mut out)?;
             }
             SafetyInput::Wake { now } => {
                 self.session_time(now)?;
@@ -378,7 +380,7 @@ impl Run {
         let mut out = Vec::new();
         if let Some(role) = watchdog {
             self.session_mut()?
-                .confirm_watchdog(&role, at.end, &mut out)?;
+                .start_watchdog_kicks(&role, at.end, &mut out)?;
         }
         self.advance_arming(cx, &mut out)?;
         self.advance(cx, &mut out)?;
@@ -418,6 +420,9 @@ impl Run {
                         reason("arming_checks", arming.notes.join("; ")),
                         out,
                     )?;
+                    for role in arming.approved_watchdogs() {
+                        session.start_watchdog_kicks(role, self.now, out)?;
+                    }
                 }
                 return Ok(());
             };
@@ -632,7 +637,7 @@ impl Run {
         }
         if session.kick_at.is_some_and(|at| now >= at) {
             for device in &session.devices {
-                if device.watchdog_confirmed {
+                if device.kicks_enabled {
                     out.push(Effect::Safety(SafetyEffect::Kick {
                         device: device.description.name.clone(),
                     }));

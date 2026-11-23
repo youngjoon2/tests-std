@@ -7,7 +7,7 @@ use hbs_engine::*;
 use hbs_record::{EventBody, PauseAction};
 use hbs_schema::fixtures::{amps, name, volts};
 use hbs_schema::{
-    ClockName, InconclusiveReason, Nanos, Origin, TimeInterval, TimeSpan, Value, Verdict,
+    ClockName, InconclusiveReason, Name, Nanos, Origin, TimeInterval, TimeSpan, Value, Verdict,
 };
 
 fn input(engine: &mut Engine, input: Input) -> Vec<Effect> {
@@ -216,7 +216,8 @@ fn safe_order_rejects_only_interleaving_on_the_same_connection() {
     ];
     let error = validate_safe_order(&order, &bindings).unwrap_err();
     assert!(
-        matches!(error, EngineError::UnexpectedInput { detail } if ["a2", "b", "device_a", "device_b", "c1", "safe_order"].iter().all(|word| detail.contains(word)))
+        matches!(error, EngineError::SafeOrderRefused(ref item) if item.kind == "safe_order_interleaved"
+            && ["a2", "b", "device_a", "device_b", "c1", "safe_order"].iter().all(|word| item.subject.contains(word)))
     );
     bindings[1].connection = "c2".to_owned();
     assert_eq!(validate_safe_order(&order, &bindings), Ok(()));
@@ -254,7 +255,7 @@ fn hand_safe_order_reference_agrees_with_the_public_validator() {
                 match *expected {
                     "accepted" => assert_eq!(result, Ok(())),
                     "safe_order_interleaved" => assert!(
-                        matches!(result, Err(EngineError::UnexpectedInput { detail }) if detail.starts_with("safe_order_interleaved:"))
+                        matches!(result, Err(EngineError::SafeOrderRefused(item)) if item.kind == "safe_order_interleaved")
                     ),
                     _ => panic!("unknown expectation"),
                 }
@@ -370,7 +371,7 @@ fn a_teardown_observation_window_cannot_extend_its_absolute_deadline() {
     assert_eq!(last_deadline, Some(100));
 }
 
-/// A1 K20: one engine recovery session allocates the serials even across different roles.
+/// A1 K20: the connection owner numbers only validated confirmation reads, across roles.
 #[test]
 fn recovery_session_owns_numbers_and_only_validated_confirmation_reads() {
     let registry = std_registry();
@@ -385,14 +386,17 @@ fn recovery_session_owns_numbers_and_only_validated_confirmation_reads() {
         RecoveryConfirmation::for_plan(&name("main"), supply, None, &[&on], &[], registry.units())
             .is_err()
     );
-    let mut session = RecoverySession::new();
+    struct Connection;
+    let mut session = RecoverySession::bind(Connection);
     for (role, number) in [("first", 1), ("second", 2)] {
         let role = name(role);
         let confirm =
             RecoveryConfirmation::for_plan(&role, supply, None, &[&off], &[], registry.units())
                 .unwrap()
                 .unwrap();
-        let call = session.call(&confirm).unwrap().into_parts();
+        let call = session
+            .with_confirmation(&confirm, |call| call.parts().clone())
+            .unwrap();
         assert_eq!(call.serial, CallSerial(number));
         assert_eq!(call.role, role);
         assert_eq!(call.kind, CallKind::Reading);
@@ -400,4 +404,47 @@ fn recovery_session_owns_numbers_and_only_validated_confirmation_reads() {
         assert_eq!(call.cause, CallCause::SafeConfirm);
         assert!(call.args.is_empty());
     }
+}
+
+/// N4: an incomplete declaration matters only on a shared connection with a multichannel device.
+#[test]
+fn incomplete_order_depends_on_the_opened_routing() {
+    let roles = ["a1", "a2", "b"].map(name);
+    let make = |role: &Name, connection: &str, device: &str| SafeOrderBinding {
+        role: role.clone(),
+        connection: connection.into(),
+        device: device.into(),
+    };
+    let mut bindings = [
+        make(&roles[0], "c1", "A"),
+        make(&roles[1], "c1", "A"),
+        make(&roles[2], "c1", "B"),
+    ];
+    assert!(matches!(
+        validate_session_order(&roles[..2], &roles, &bindings),
+        Err(EngineError::SafeOrderRefused(item))
+            if item.kind == "safe_order_incomplete" && item.place.is_none()
+                && item.subject == "접속점 c1의 장비 B에서 safe_order에 빠진 역할 b. 열 역할 전체를 장비별로 붙여 적어야 한다"
+    ));
+    assert!(matches!(
+        validate_session_order(&[], &[roles[0].clone(), roles[2].clone(), roles[1].clone()], &bindings),
+        Err(EngineError::SafeOrderRefused(item)) if item.kind == "safe_order_incomplete"
+    ));
+    // The second device is unopened, or has its own connection.
+    assert_eq!(
+        validate_session_order(&[], &roles[..2], &bindings[..2]),
+        Ok(())
+    );
+    bindings[2].connection = "c2".into();
+    assert_eq!(validate_session_order(&[], &roles, &bindings), Ok(()));
+    // Three single-role devices on the same connection have no grouping to lose.
+    bindings[2].connection = "c1".into();
+    bindings[1].device = "C".into();
+    assert_eq!(validate_session_order(&[], &roles, &bindings), Ok(()));
+    // Missing routing is a host input error, independently of the profile.
+    bindings[1].connection.clear();
+    assert!(matches!(
+        validate_session_order(&[], &roles, &bindings),
+        Err(EngineError::UnexpectedInput { .. })
+    ));
 }

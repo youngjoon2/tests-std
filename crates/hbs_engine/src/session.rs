@@ -33,7 +33,7 @@ pub(crate) struct DeviceState {
     pub(crate) attempted: bool,
     pub(crate) store_until: Option<Nanos>,
     pub(crate) generation: u64,
-    pub(crate) watchdog_confirmed: bool,
+    pub(crate) kicks_enabled: bool,
     pub(crate) unavailable: Option<Detail>,
     /// A declaration-based bound; missing declarations stay an error, never a zero budget.
     pub(crate) budget_ms: Result<u64, Detail>,
@@ -204,7 +204,7 @@ impl Session {
                 attempted: false,
                 store_until: None,
                 generation: 0,
-                watchdog_confirmed: false,
+                kicks_enabled: false,
                 unavailable: None,
                 budget_ms,
             });
@@ -293,6 +293,10 @@ impl Session {
         let result = self
             .rebuild_plans(cx, held, energized, active, &previous)
             .map_err(|error| match error {
+                EngineError::SafeOrderRefused(refusal) => reason(
+                    "safe_plan_unstored",
+                    format!("{}: {}", refusal.kind, refusal.subject),
+                ),
                 EngineError::UnexpectedInput { detail } => reason("safe_plan_unstored", detail),
                 other => reason("safe_plan_unstored", format!("{other:?}")),
             })
@@ -709,11 +713,11 @@ impl Session {
     pub(crate) fn stop_kicks(&mut self) {
         self.kick_at = None;
         for device in &mut self.devices {
-            device.watchdog_confirmed = false;
+            device.kicks_enabled = false;
         }
     }
 
-    pub(crate) fn confirm_watchdog(
+    pub(crate) fn start_watchdog_kicks(
         &mut self,
         role: &Name,
         now: Nanos,
@@ -723,9 +727,9 @@ impl Session {
             .devices
             .iter_mut()
             .find(|d| d.description.roles.iter().any(|r| r.role == *role))
-            .ok_or_else(|| unexpected("watchdog confirmation names no device"))?;
-        if !device.watchdog_confirmed {
-            device.watchdog_confirmed = true;
+            .ok_or_else(|| unexpected("watchdog role names no device"))?;
+        if !device.kicks_enabled {
+            device.kicks_enabled = true;
             out.push(Effect::Safety(SafetyEffect::Kick {
                 device: device.description.name.clone(),
             }));

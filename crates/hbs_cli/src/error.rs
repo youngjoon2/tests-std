@@ -152,6 +152,7 @@ impl CliError {
     /// record is the one truth), 2 for every other error.
     pub fn exit_code(&self) -> ExitCode {
         match self {
+            CliError::Engine(EngineError::SafeOrderRefused(_)) => ExitCode::Errored,
             CliError::Store(_)
             | CliError::Engine(_)
             | CliError::Fold(_)

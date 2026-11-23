@@ -12,6 +12,14 @@ pub struct SafeOrderBinding {
     pub device: String,
 }
 
+fn refusal(kind: &str, subject: String) -> EngineError {
+    EngineError::SafeOrderRefused(Box::new(hbs_record::PreflightRefusal {
+        kind: kind.to_owned(),
+        subject,
+        place: None,
+    }))
+}
+
 /// Decision 31: reject A/B/A within one connection, while allowing other connections to
 /// interleave. `order` is the complete opened-role order, including undeclared leftovers.
 /// Simulation hosts call this before storing their first plan or issuing any energize.
@@ -19,6 +27,11 @@ pub fn validate_safe_order(
     order: &[Name],
     bindings: &[SafeOrderBinding],
 ) -> Result<(), EngineError> {
+    validate_bindings(order, bindings)?;
+    validate_device_groups(order, bindings)
+}
+
+fn validate_bindings(order: &[Name], bindings: &[SafeOrderBinding]) -> Result<(), EngineError> {
     if order
         .iter()
         .enumerate()
@@ -34,6 +47,13 @@ pub fn validate_safe_order(
             "safe order needs unique roles and explicit connection/device bindings",
         ));
     }
+    Ok(())
+}
+
+fn validate_device_groups(
+    order: &[Name],
+    bindings: &[SafeOrderBinding],
+) -> Result<(), EngineError> {
     let mut prior: Vec<&SafeOrderBinding> = Vec::new();
     for role in order {
         let binding = bindings
@@ -48,14 +68,17 @@ pub fn validate_safe_order(
             && previous.device != binding.device
             && same_connection.iter().any(|b| b.device == binding.device)
         {
-            return Err(unexpected(&format!(
-                "safe_order_interleaved: role {} on device {} returns after role {} on device {} in connection {}; place each device's roles together in safe_order, including omitted roles",
-                role.as_str(),
-                binding.device,
-                previous.role.as_str(),
-                previous.device,
-                binding.connection
-            )));
+            return Err(refusal(
+                "safe_order_interleaved",
+                format!(
+                    "접속점 {}에서 장비 {}의 역할 {} 앞에 끼어든 장비 {}의 역할 {}. 빠진 역할까지 safe_order에 장비별로 붙여 적어야 한다",
+                    binding.connection,
+                    binding.device,
+                    role.as_str(),
+                    previous.device,
+                    previous.role.as_str()
+                ),
+            ));
         }
         prior.push(binding);
     }
@@ -68,7 +91,7 @@ pub fn validate_session_order(
     opened_order: &[Name],
     bindings: &[SafeOrderBinding],
 ) -> Result<(), EngineError> {
-    validate_safe_order(opened_order, bindings)?;
+    validate_bindings(opened_order, bindings)?;
     for binding in bindings {
         if declared.contains(&binding.role) {
             continue;
@@ -84,13 +107,16 @@ pub fn validate_session_order(
             }
         }
         if devices.len() > 1 && shared_device {
-            return Err(unexpected(&format!(
-                "safe_order_incomplete: connection {} mixes devices and a multichannel device; safe_order must explicitly group all opened roles, including {} on {}",
-                binding.connection,
-                binding.role.as_str(),
-                binding.device
-            )));
+            return Err(refusal(
+                "safe_order_incomplete",
+                format!(
+                    "접속점 {}의 장비 {}에서 safe_order에 빠진 역할 {}. 열 역할 전체를 장비별로 붙여 적어야 한다",
+                    binding.connection,
+                    binding.device,
+                    binding.role.as_str()
+                ),
+            ));
         }
     }
-    Ok(())
+    validate_device_groups(opened_order, bindings)
 }

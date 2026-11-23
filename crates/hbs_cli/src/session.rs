@@ -518,6 +518,24 @@ fn safing_order(opened: &[(Name, Opened)], safe_order: &[Name]) -> Vec<(Name, Op
     order
 }
 
+/// The first plan uses the declared opened roles, then the rest in opening order.
+pub(crate) fn check_safe_order(
+    declared: &[Name],
+    routing: &[hbs_engine::SafeOrderBinding],
+) -> Result<(), EngineError> {
+    let remaining = routing
+        .iter()
+        .map(|binding| &binding.role)
+        .filter(|role| !declared.contains(role));
+    let order = declared
+        .iter()
+        .filter(|role| routing.iter().any(|binding| &binding.role == *role))
+        .chain(remaining)
+        .cloned()
+        .collect::<Vec<_>>();
+    hbs_engine::validate_session_order(declared, &order, routing)
+}
+
 /// Steps 10 to 13 and the tail. `Err` only when the record could not be written or the engine
 /// refused the host: every message has been written then.
 pub(crate) fn run(
@@ -635,12 +653,27 @@ pub(crate) fn run(
             connection: "simulator".to_owned(),
         })
         .collect();
-    let ordered: Vec<_> = safing_order(link.opened(), &safe_order)
-        .into_iter()
-        .map(|(role, _)| role)
-        .collect();
-    if let Err(error) = hbs_engine::validate_session_order(&safe_order, &ordered, &routing) {
-        return Err(host.abort(link, Failure::engine(error).into(), &safe_order));
+    if let Err(error) = check_safe_order(&safe_order, &routing) {
+        let EngineError::SafeOrderRefused(refusal) = error else {
+            return Err(host.abort(link, Failure::engine(error).into(), &safe_order));
+        };
+        say(
+            host.err,
+            &crate::load_text::refusal_spelling(&refusal.kind, &refusal.subject, None),
+        );
+        let event = EventBody::Refused(hbs_record::Refused {
+            stage: hbs_record::RefusalStage::Preflight,
+            diagnostics: Vec::new(),
+            preflight: vec![*refusal],
+        });
+        if let Err(error) = host.append(&event) {
+            let failure = host.record_failure(error);
+            return Err(host.abort(link, failure.into(), &safe_order));
+        }
+        host.close_all(&mut link, Phase::NotRunning);
+        host.finish(link, true)
+            .map_err(|error| host.store_failed(error))?;
+        return host.tail();
     }
     let opened = link
         .opened()

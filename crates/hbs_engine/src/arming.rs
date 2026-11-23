@@ -319,6 +319,13 @@ impl Arming {
         })
     }
 
+    pub(crate) fn approved_watchdogs(&self) -> impl Iterator<Item = &Name> {
+        self.checks
+            .iter()
+            .filter(|check| check.watchdog && check.reading.is_none())
+            .map(|check| &check.role)
+    }
+
     pub(crate) fn next(&mut self) -> Option<Operation> {
         let operation = self.queue.pop_front()?;
         if let Operation::Write { check, .. } = operation {

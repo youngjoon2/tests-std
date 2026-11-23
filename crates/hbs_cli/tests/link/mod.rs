@@ -1,5 +1,6 @@
 //! The CLI has no raw connection or invoke path; every source is checked.
 
+mod recovery_serials;
 mod replies;
 mod restart;
 

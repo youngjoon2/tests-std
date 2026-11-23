@@ -426,7 +426,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 계약 29c의 꼴인 줄은 6.1~6.3절의 규칙과 6.5절의 규칙 B로 접힌다. 행 d3이 둔 골격(번호, 원천, 꼬리 뒤 다음, 자리 앞의 `NotInThisStage`)은 S2-N11이 없앴다. 줄마다 어디에 서고 무엇을 주는지는 이렇다.
 
 - `subscribe`와 `event` 줄, 단계 없는 `resource` 줄은 머리와 꼬리 사이 어디든 서고(규칙 7) 판정 후보를 주지 않는다(규칙 2, 4). `event` 줄의 워터마크가 어느 꼴이든(`through`, `through_raw`, 없음) 그렇다(19절).
-- `mark`, `let`, `wait`(맞은 `wait until`도), 단계 있는 `resource` 줄은 그 단계의 자리에 서고 판정 후보를 주지 않는다. `done`으로 끝난 `attach`는 그 파일을 `attachments`에 넣는다(14절의 50).
+- `mark`, `let`, `wait`(맞은 `wait until`도), 단계 있는 `resource` 줄은 그 단계의 자리에 선다. 명시한 `start`가 `failed`이면 같은 결과의 동작 줄처럼 접는다(판정 72). 준비에서는 준비 오류이고 본문에서는 오류 판정(끝 상태가 확인되면 종료 2)이다. 정리에서는 본문 판정을 보존하고 그 단계와 원인을 정리 실패로 기록한다. 그 밖의 자원 줄은 판정 후보를 주지 않는다. `done`으로 끝난 `attach`는 그 파일을 `attachments`에 넣는다(14절의 50).
 - `test`가 아닌 범위의 `enter`와 `leave`는 범위를 열고 닫는다(규칙 1, 3). 흐름 `stopped_on_watch`, `skipped`, `file_setup_failed`와 `reason`은 규칙 3이다.
 - 엔진이 풀려고 낸 `action`(`engine_release`)과 `resource`는 규칙 5다: 그 동작은 본문의 교환이 아니다.
 - 원인이 `watch`, `let`, `wait_until`, `identity`(행 j0)이거나 `args`가 있거나 결과가 `refused`(행 j0)인 `read`는 1단계의 읽기처럼 그 줄의 교환이다: `done`으로 끝나지 않으면(거부 포함) 문맥의 오류, 준비 실패, 정리 실패다.
@@ -441,7 +441,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 부록 C 3.3.4의 규칙이다. S2-N11이 이 목록에서 표 사례를 하나씩 써서(`tests/part_b/`) 6.4절의 골격을 없앴다. 계약이 정하지 않아 그 꾸러미가 고른 읽기는 14절의 41~53이다.
 
 1. `scope`가 `test`인 `enter`만 `TestResult`를 연다. 그 안의 `step`, `iteration`, `call`은 겹쳐서 `ScopeResult`가 된다. 범위의 판정은 자식 가운데 가장 무거운 것이다(설계 6.7절). 무게 있는 후보가 없는 범위는 6.3절의 규칙 5대로 첫 미평가 줄의 판정, 미평가 줄이 없으면 첫 건너뜀 줄의 판정이고(꾸러미 S2-C 결정 40절의 5), 그것도 없으면 판정 없음이다(16.5절의 읽기 10). `checks`는 본문 어느 깊이의 무게 있는 판정 줄이든 센다. `watch`의 판정도 센다.
-2. `let` 줄, 맞은 `wait until`, `resource` 줄, `event` 줄은 무게가 없다. 모드 `let`이나 `wait_until`의 판정 줄은 그 판정의 무게를 갖는다.
+2. `let` 줄, 맞은 `wait until`, 실패한 명시적 시작 이외의 `resource` 줄, `event` 줄은 무게가 없다. 모드 `let`이나 `wait_until`의 판정 줄은 그 판정의 무게를 갖는다.
 3. 흐름 `skipped`의 `leave`는 `Verdict::Skipped(reason)`을 준다. `file_setup_failed`는 `Error`와 `file_setup_failed`를 준다. `stopped_on_watch`는 그것만으로 아무것도 정하지 않는다(그 `watch`의 판정 줄이 정한다).
 4. `done`이 아닌 `subscribe`와 `mark` 줄은 자기 판정 후보를 주지 않는다. 그 줄이 망친 관찰자는 이미 판정 불가를 지닌다.
 5. 엔진이 푼 것은 `engine_released`를 세운다. 판정도 종료 코드도 바꾸지 않는다. `done`이 아닌 풀기는 `cleanup_failed`(테스트 범위)나 파일의 `cleanup_failed`를 세운다.

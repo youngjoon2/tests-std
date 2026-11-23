@@ -535,6 +535,30 @@ fn standalone_safe_uses_only_surviving_addresses_and_preserves_every_refusal() {
 }
 
 #[test]
+fn standalone_safe_keeps_the_plan_for_eof_after_a_failed_confirmation() {
+    if support::supervised(
+        "bench_run::standalone_safe_keeps_the_plan_for_eof_after_a_failed_confirmation",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("failed-confirm.bytes", &[(12, b"RUNNING\n")]);
+    let (key, _) = survivor(&case, peer.port(), "demo.fan_ascii", "EXAMPLE0001");
+    let out = safe_result(&case, case.bench(peer.port()), SafeCode::Unconfirmed);
+    assert!(out.contains("fan ep1 ep1 실패"), "{out}");
+    peer.finish();
+    let journal = fs::read_to_string(case.folder.join("failed-confirm.bytes")).unwrap();
+    // Closing the device would erase its plan before EOF could send the second STOP.
+    assert_eq!(
+        journal.lines().skip(1).collect::<Vec<_>>(),
+        ["ID?", "STOP", "STATE?", "STOP"]
+    );
+    let store = m::MachineStore::open_writer(case.root).unwrap();
+    assert!(store.survivors().unwrap().iter().any(|s| s.channel == key));
+}
+
+#[test]
 fn unreadable_equipment_registry_names_each_unconfirmed_channel() {
     if support::supervised(
         "bench_run::unreadable_equipment_registry_names_each_unconfirmed_channel",

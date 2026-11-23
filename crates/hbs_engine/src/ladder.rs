@@ -92,6 +92,8 @@ struct Lane {
 pub(crate) struct Safety {
     lanes: Vec<Lane>,
     abnormal: bool,
+    /// Flow for the scopes still open while pending exchanges settle.
+    leave_flow: Flow,
 }
 
 fn mark(
@@ -143,7 +145,25 @@ impl Run {
         detail: Option<Detail>,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
+        self.begin_scoped_safety(cx, detail, None, out)
+    }
+
+    pub(crate) fn begin_scoped_safety(
+        &mut self,
+        cx: &Context,
+        detail: Option<Detail>,
+        affected: Option<&Name>,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
         if let Some(safety) = &mut self.safety {
+            if let (Some(connection), Some(cause)) = (affected, &detail)
+                && let Some(lane) = safety
+                    .lanes
+                    .iter_mut()
+                    .find(|lane| lane.connection == *connection)
+            {
+                lane.cause = Some(cause.clone());
+            }
             if detail.is_some() {
                 safety.abnormal = true;
                 if let Some(session) = &mut self.session {
@@ -184,6 +204,10 @@ impl Run {
         let mut pending = std::mem::replace(&mut self.pending, Pending::Nothing);
         let mut lanes = Vec::new();
         for connection in &session.description.connections {
+            let lane_cause = detail
+                .as_ref()
+                .filter(|_| affected.is_none_or(|name| *name == connection.name))
+                .cloned();
             let mut devices: Vec<_> = session
                 .devices
                 .iter()
@@ -223,7 +247,7 @@ impl Run {
                         LadderStep::Cancel,
                         self.now,
                         Some(until),
-                        detail.clone(),
+                        lane_cause.clone(),
                         out,
                     );
                     mark(
@@ -261,7 +285,7 @@ impl Run {
                         LadderStep::WaitT1,
                         self.now,
                         Some(until),
-                        detail.clone(),
+                        lane_cause.clone(),
                         out,
                     );
                 }
@@ -334,13 +358,17 @@ impl Run {
                 phase,
                 restarted: false,
                 request_ms: connection.request_deadline_ms,
-                cause: detail.clone(),
+                cause: lane_cause,
                 round_origin: None,
                 confirmations: VecDeque::new(),
                 confirmation_until: None,
             });
         }
-        self.safety = Some(Safety { lanes, abnormal });
+        self.safety = Some(Safety {
+            lanes,
+            abnormal,
+            leave_flow: Flow::StoppedOnError,
+        });
         Ok(())
     }
 
@@ -835,7 +863,7 @@ impl Run {
             && self.journal.is_idle()
         {
             if let Stage::Walking(walk) = &self.stage {
-                crate::walk::leave_all(walk, cx, Flow::StoppedOnError, self.now, out);
+                crate::walk::leave_all(walk, cx, safety.leave_flow, self.now, out);
             }
             self.stage = Stage::Finished;
             out.push(Effect::Finished(if safety.abnormal {
@@ -1310,11 +1338,18 @@ impl Run {
             at: Some(now),
             clock: Some(cx.clock()),
         })));
+        // Only a loss that interrupts the walk owns its leave. A loss during safety
+        // cannot replace the original interruption or rewrite an earlier body verdict.
+        let interrupted_walk = self.safety.is_none()
+            && matches!(&self.stage, Stage::Walking(walk) if !crate::walk::in_cleanup(walk));
         self.begin_safety(cx, Some(detail.clone()), out)?;
         let mut safety = self
             .safety
             .take()
             .ok_or_else(|| unexpected("connection failure did not enter safety"))?;
+        if interrupted_walk {
+            safety.leave_flow = Flow::PortLost;
+        }
         let lane = safety
             .lanes
             .iter_mut()
@@ -1412,6 +1447,18 @@ impl Run {
             | Pending::Subscribe { sent, .. }
             | Pending::Mark { sent, .. } => *sent,
             _ => return Err(unexpected("loss needs a pending device exchange")),
+        };
+        // A submitted stream exchange records why its answer is unknown. The
+        // connection fault separately retains the transport termination detail.
+        let detail = match (&pending, outstanding) {
+            (
+                Pending::Subscribe { .. } | Pending::Mark { .. },
+                crate::Outstanding::Written(cause),
+            ) => Detail {
+                kind: cause.as_str().into(),
+                text: None,
+            },
+            _ => detail,
         };
         let exchange = lost_outcome(outstanding, detail)?;
         let at = matches!(outstanding, crate::Outstanding::Written(_)).then_some(TimeSpan {

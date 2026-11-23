@@ -75,6 +75,8 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
     let mut now = now;
     let mut records = Vec::new();
     let mut injected = false;
+    let mut overdue_subscription = None;
+    let mut rejected_late_reply = false;
     let mut wake = None;
     let cause = || Detail {
         kind: "capture_fault".into(),
@@ -125,14 +127,21 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
             Effect::Safe { role } => Input::SafeResult {
                 role,
                 outcome: ExchangeOutcome::Done,
-                channels: vec![],
+                channels: vec![SafeChannelResult {
+                    channel: "twin".into(),
+                    commanded: Some(true),
+                }],
                 at,
             },
             Effect::Safety(SafetyEffect::Safe { device, .. }) => {
                 Input::Safety(Box::new(SafetyInput::Safed {
                     device,
                     outcome: ExchangeOutcome::Done,
-                    channels: vec![],
+                    channels: vec![SessionSafeResult {
+                        channel: "twin".into(),
+                        commanded: Some(true),
+                        reason: None,
+                    }],
                     at,
                 }))
             }
@@ -170,6 +179,11 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
                 }
             }
             Effect::Subscribe { stream, .. } => {
+                let sent = now;
+                if position == ResourceOp::Start && failure == Failure::Deadline {
+                    now = Nanos(sent.0 + config.call_deadline_ms * 1_000_000);
+                    overdue_subscription = Some((stream, sent));
+                }
                 let outcome = if position == ResourceOp::Start && failure != Failure::Record {
                     injected = true;
                     match failure {
@@ -206,7 +220,10 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
                 Input::Subscribed {
                     stream,
                     outcome,
-                    at,
+                    at: TimeSpan {
+                        start: sent,
+                        end: now,
+                    },
                 }
             }
             Effect::Record(body) => {
@@ -248,6 +265,12 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
             }
             Effect::Finished(end) => {
                 assert!(injected);
+                if position == ResourceOp::Start && failure == Failure::Deadline {
+                    assert!(
+                        rejected_late_reply,
+                        "no later exchange checked the late capture response"
+                    );
+                }
                 if matches!(failure, Failure::Eof | Failure::Record) {
                     assert_eq!(end, RunEnd::Interrupted);
                 }
@@ -255,6 +278,23 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
             }
             other => panic!("unexpected capture effect: {other:?}"),
         };
+        let next_exchange = matches!(&input, Input::Reply { .. } | Input::SafeResult { .. })
+            || matches!(&input, Input::Safety(fact) if matches!(&**fact, SafetyInput::Safed { .. }));
+        if next_exchange && let Some((stream, sent)) = overdue_subscription.take() {
+            let late = Input::Subscribed {
+                stream,
+                outcome: ExchangeOutcome::Done,
+                at: TimeSpan {
+                    start: sent,
+                    end: now,
+                },
+            };
+            assert!(matches!(
+                engine.handle(late),
+                Err(EngineError::UnexpectedInput { .. })
+            ));
+            rejected_late_reply = true;
+        }
         queue.extend(
             engine
                 .handle(input)
@@ -264,15 +304,84 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
     panic!("unfinished capture")
 }
 
+fn fold_capture(lines: &[EventBody], rehearsal: bool, complete: bool) -> hbs_record::RunResult {
+    use hbs_record::fixtures as r;
+    use hbs_schema::{
+        ClockName, Source,
+        fixtures::{digest, type_id},
+    };
+    let mut head = r::header(
+        1,
+        1,
+        r::tool("gate".into(), "1".into()),
+        "CAPTURE".into(),
+        "20260101T000000Z".into(),
+        Source::Simulated,
+        if rehearsal {
+            ClockName::Engine
+        } else {
+            ClockName::Virtual
+        },
+        vec![],
+        r::dut_ref(name("ecu_a"), digest('d')),
+        digest('a'),
+        digest('b'),
+        vec![r::input_ref(
+            hbs_record::InputKind::Test,
+            "capture.hbt".into(),
+            digest('c'),
+        )],
+        vec![r::role_ref(
+            name("uart"),
+            type_id("console", 1),
+            Source::Simulated,
+        )],
+        vec![],
+    );
+    if rehearsal {
+        head.arming = Some(Box::new(hbs_record::ArmingHeader {
+            rehearsal: true,
+            permit: None,
+            fingerprint: digest('a'),
+            jobs: vec![],
+        }));
+    }
+    let events = std::iter::once(EventBody::Header(head))
+        .chain(lines.iter().cloned())
+        .chain(complete.then_some(EventBody::Tail))
+        .enumerate()
+        .map(|(n, body)| hbs_record::Event {
+            n: n as u64,
+            source: Source::Simulated,
+            body,
+        })
+        .collect::<Vec<_>>();
+    hbs_record::fold(&events).unwrap_or_else(|e| panic!("capture fold: {e:?}"))
+}
+
 #[test]
 fn capture_start_stop_and_attach_cross_only_their_real_failure_boundaries() {
     for rehearsal in [false, true] {
         for op in [ResourceOp::Start, ResourceOp::Stop, ResourceOp::Attach] {
             for failure in [Failure::Eof, Failure::Record] {
                 let lines = exercise(rehearsal, op, failure);
+                let folded = fold_capture(&lines, rehearsal, failure != Failure::Record);
+                assert_eq!(folded.tests.len(), 1);
                 if failure == Failure::Eof {
+                    assert!(folded.complete);
+                    assert_eq!(folded.tests[0].verdict, hbs_schema::Verdict::Aborted);
+                    assert_eq!(
+                        hbs_record::exit_code(&folded),
+                        hbs_record::ExitCode::Errored
+                    );
                     assert!(lines.iter().any(|line| matches!(line, EventBody::ControlLost(l) if l.reason == ControlLoss::Eof)));
                 } else {
+                    assert!(!folded.complete);
+                    assert_eq!(folded.tests[0].verdict, hbs_schema::Verdict::Error);
+                    assert_eq!(
+                        hbs_record::exit_code(&folded),
+                        hbs_record::ExitCode::Unconfirmed
+                    );
                     assert!(
                         !lines
                             .iter()
@@ -283,9 +392,53 @@ fn capture_start_stop_and_attach_cross_only_their_real_failure_boundaries() {
         }
         for failure in [Failure::Rejected, Failure::Deadline, Failure::Lost] {
             let lines = exercise(rehearsal, ResourceOp::Start, failure);
+            let folded = fold_capture(&lines, rehearsal, true);
+            assert!(folded.complete);
+            assert_eq!(folded.tests.len(), 1);
             if failure == Failure::Lost {
-                assert!(lines.iter().any(|line| matches!(line, EventBody::Fault(f) if f.kind == hbs_record::FaultKind::PortLost)));
+                assert_eq!(folded.tests[0].verdict, hbs_schema::Verdict::Error);
+                assert_eq!(
+                    hbs_record::exit_code(&folded),
+                    if rehearsal {
+                        hbs_record::ExitCode::Unconfirmed
+                    } else {
+                        hbs_record::ExitCode::Errored
+                    }
+                );
+                let sub = lines
+                    .iter()
+                    .position(|line| {
+                        matches!(line, EventBody::Subscribe(s)
+                    if s.outcome == LineOutcome::Unknown && s.t.is_some()
+                        && s.detail.as_ref().is_some_and(|d| d.kind == "reply_lost" && d.text.is_none()))
+                    })
+                    .unwrap();
+                let fault = lines
+                    .iter()
+                    .position(|line| {
+                        matches!(line, EventBody::Fault(f)
+                    if f.kind == hbs_record::FaultKind::PortLost
+                        && f.detail.as_ref().is_some_and(|d| d.kind == "gate_fault"))
+                    })
+                    .unwrap();
+                let leave = lines.iter().position(|line| matches!(line, EventBody::Leave(l)
+                    if l.scope == hbs_record::ScopeKind::Test && l.flow == hbs_record::Flow::PortLost)).unwrap();
+                assert!(sub < fault && fault < leave, "{rehearsal}: {lines:#?}");
+                assert_eq!(folded.tests[0].checks, 0);
+                assert!(
+                    !lines
+                        .iter()
+                        .any(|line| matches!(line, EventBody::Resource(r)
+                    if r.op == ResourceOp::Start))
+                );
             } else {
+                // No check occurs in this body. The failing capture start itself gives the verdict.
+                assert_eq!(folded.tests[0].checks, 0);
+                assert_eq!(folded.tests[0].verdict, hbs_schema::Verdict::Error);
+                assert_eq!(
+                    hbs_record::exit_code(&folded),
+                    hbs_record::ExitCode::Errored
+                );
                 let expected = if failure == Failure::Rejected {
                     LineOutcome::AdapterRejected
                 } else {

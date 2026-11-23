@@ -538,9 +538,10 @@ fn a_scope_without_a_weighted_line_takes_its_first_not_evaluated_then_its_first_
     assert!(test.cleanup_failed);
 }
 
-/// Rule 2: a `let` line, a met `wait until`, the `resource` lines, the `event` lines (with
-/// every form of their watermark) and a subscription carry no weight; the reads they make
-/// that ended `done` give nothing. The values of these lines are not read (a value of a unit
+/// Rule 2: a `let` line, a met `wait until`, passive resource lines, the `event` lines
+/// (with every form of their watermark) and a subscription carry no weight. A body
+/// resource start that failed carries an exchange error (decision 72). Successful reads
+/// give nothing. The values of these lines are not read (a value of a unit
 /// this version cannot read changes nothing).
 /// Catches: a fold that counts one of these as a check or a pass, that refuses a watermark it
 /// does not understand, or that reads a value.
@@ -563,7 +564,14 @@ fn let_lines_met_waits_resources_and_stream_lines_carry_no_weight() {
             ResourceOutcome::NotStarted,
             ResourceOutcome::Failed,
         ] {
-            lines.push(resource(Some(in_body(1, 5)), op, outcome, false));
+            let line = resource(Some(in_body(1, 5)), op, outcome, false);
+            if op == ResourceOp::Start && outcome == ResourceOutcome::Failed {
+                let failed_start = the_test(vec![line]);
+                assert_eq!(failed_start.verdict, Verdict::Error);
+                assert_eq!(failed_start.checks, 0);
+            } else {
+                lines.push(line);
+            }
         }
     }
     let test = the_test(lines);
