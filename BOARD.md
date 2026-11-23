@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-22 | main@b0ba878 (origin과 같음) | 3단계: 걸음 1과 걸음 2의 앞 merged(마지막 S3-C1 1부 ed33cd2). **S3-X 구현 끝**(2026-11-23, 가지 `pkg/S3-X` 머리 049ca48, 커밋 61, 888파일, `REPORT S3-X 049ca48 gate=PASS`. Codex w1:p2 `s3x` GPT-6.2-Astra ultra는 대기). **3단계 병합·검사 끝**(main b9fdab0, origin과 같음): S3-X 병합 5e0d66c + 주도 세션 몫 b9fdab0. 전체 gate PASS, `-StageEnd` gate PASS(로그 `D:\hbstudio\target\lead\s3-stageend.log`). **화면 확인표 2차** 냄: https://claude.ai/artifact/P7avoQS6zorBmgEKuiB9xM (24항목, 답은 그 페이지의 db `answers`에 남고 주도 세션이 읽는다). **running: 정리 꾸러미 S3-CLN**(판정 63: 목록 → 판정 → Codex 구현, 피벗 전 worktree 제거와 병합된 가지 정리는 주도 세션). 그다음: 4~7단계 질문. 남은 소유자 몫: 확인표 1차·2차, std 팩 라이선스, OD-8 TRACE32 시점, gnu 툴체인 제거, O1 장비 목록(4단계 전), Codex 업데이트(건너뜀)
+updated: 2026-11-23 | main@9061586 (origin과 같음) | **3단계 끝**(main b9fdab0, 전체·`-StageEnd` gate PASS). **정리**: 피벗 전 worktree 일곱과 main에 병합된 로컬 가지 235를 지웠고(`task/*` 여덟은 남음), `legacy\`는 6단계가 가져올 셋·옛 계약 둘·ADR만 남겼다(main 9061586, 전체 gate PASS). **running: S47-X**(소유자 지시, ADR 0035, 판정 73·74): 초기화한 Codex w1:p2(GPT-6.2-Astra ultra, g1, 가지 `pkg/S47-X`, base 9061586)가 S3-CLN(코드 정리, `S47-X\cleanup.md`) → S3-BF(묶음 C 동결 기록) → 4~7단계를 차례로 한다. 단계 끝마다 주도 세션이 검토하고 차단을 고친 뒤 병합한다. 화면 확인표 2차: https://claude.ai/artifact/P7avoQS6zorBmgEKuiB9xM. 남은 소유자 몫: 확인표 1차·2차, O1 장비 목록(없으면 S4-N4·S4-N5는 하지 않음), std 팩 라이선스, OD-8 TRACE32 시점(권고 b), gnu 툴체인 제거, Codex 업데이트(건너뜀)
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). **2단계가 끝났다**(2026-11-22, main 27628b4): 언어 전체, `hbs fmt`·`check`·`plan`·`run --simulated`, 시뮬레이터와 묶음 B, 첫 실행 가능한 앱(폴더 열기, 탐색, 문서 탭과 편집·저장, 언어 도움과 진단, 개요, 파일 찾기, 설정 창, 세션 복원). 단계 전체 검토(S2-R)와 수정, `-StageEnd` gate, release 실행(`s1_boot`, 설계 14장 `boot.hbt`가 종료 0), 묶음 B 동결(S2-BF, 한계 열은 `hbs_wire.md` 14.1), ACC-2.x(2.9만 소유자). 소유자 화면 확인표 1차는 페이지로 냈다(https://claude.ai/artifact/3KMj4qcXkBAooecBMVmqsV, 답은 그 페이지에 남고 주도 세션이 읽는다). 소유자 요청의 3~7단계 문서는 설계 16장이다. 다음은 3단계 계약 계획(ADR 0030: 장비 없이 가상 환경으로 검증).
 
@@ -29,11 +29,11 @@ updated: 2026-11-22 | main@b0ba878 (origin과 같음) | 3단계: 걸음 1과 걸
 | 0 | 재설정: 저장소 재편, 새 문서와 규칙, gate와 도구 | 끝(2026-11-19, main b42631e. ACC-0.1~0.5 닫힘) |
 | 1 | 창 없는 최소 줄기(`hbs run --simulated`, supply 한 타입) | 끝(2026-11-21, f75f328). ACC-1.1~1.10 자동 시험으로 확인, 묶음 A 동결 |
 | 2 | 언어 전체와 첫 실행 가능한 앱 | 끝(2026-11-22, main 27628b4). 묶음 B 동결. 확인표 1차는 소유자 몫 |
-| 3 | 엔진 완성과 안전 관문, 시뮬레이션 실행 화면 | 나머지는 S3-X(Codex 세션 하나, ADR 0033·0034) 진행 중 |
-| 4 | 벤치 화면과 실장비 도달 | - |
-| 5 | 디버그, 모니터, 팩, 디버거 | - |
-| 6 | AI | - |
-| 7 | 증명과 `legacy\` 제거 | - |
+| 3 | 엔진 완성과 안전 관문, 시뮬레이션 실행 화면 | 끝(2026-11-23, main b9fdab0). 묶음 C 동결 기록과 코드 정리는 S47-X의 첫 몫. 확인표 2차와 읽기 전용 탐침은 소유자 몫 |
+| 4 | 벤치 화면과 실장비 도달 | S47-X(Codex 세션 하나, ADR 0035) running |
+| 5 | 디버그, 모니터, 팩, 디버거 | S47-X |
+| 6 | AI | S47-X |
+| 7 | 증명과 `legacy\` 제거 | S47-X |
 
 ## 1단계 꾸러미 (끝)
 
@@ -93,12 +93,12 @@ updated: 2026-11-22 | main@b0ba878 (origin과 같음) | 3단계: 걸음 1과 걸
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio).
-- Codex w1:p2(이름 `s3x`)는 S3-X를 한다(소유자 지시, ADR 0033). Codex w1:p4와 리뷰어 둘(w1:p3, w1:p9)은 대기. 새 작업을 보내지 않는다. Codex 업데이트 안내(0.167 → 0.171)는 건너뛰었다(설치는 소유자 몫). 세션을 닫는 것은 사용자가 정한다. 그 세션들이 열린 옛 worktree에는 빌드 산출물이 없다(소스는 그대로).
+- Codex w1:p2는 S47-X를 한다(2026-11-23에 3단계 세션을 닫고 새로 띄웠다, 소유자 지시 "맡기기전에 초기화 수행"). 진행은 `packages\S47-X\report.md`의 진행 표, 단계마다 `plan-<단계>.md`, `report-<단계>.md`. Codex w1:p4와 리뷰어 둘(w1:p3, w1:p9)은 대기. 업데이트 안내(0.167 → 0.171)는 건너뛰었다(설치는 소유자 몫).
 
 ## 운영 메모
 - 2026-11-21: 수정 회차의 행 r3이 주간 사용 한도로 끊겼다. 소유자가 계정을 바꾼 뒤 같은 실행을 이어 돌린다(r1, r2는 캐시). 끊긴 시도가 남긴 커밋 안 된 문서 두 줄은 맞아서 r3이 이어 쓴다.
 - 2026-11-20 01시쯤 Fable 사용 한도에 걸렸다(17시에 풀림). 소유자가 세션 모델을 Opus 5.5로 바꿨다. 그동안 설계 판단도 이 세션(Opus)이 하고, 모델을 지정하지 않은 에이전트도 Opus로 돈다.
-- cargo는 `tools\cargo.ps1`과 gate로만 돌린다(빌드 자리 둘, 작업 수 2). D: 여유 562 GB, 여유 commit 메모리 40 GiB(2026-11-22). G worktree: g1(S3-X, Codex), g2(비었음). N worktree 없음.
+- cargo는 `tools\cargo.ps1`과 gate로만 돌린다(빌드 자리 둘, 작업 수 2). D: 여유 562 GB, 여유 commit 메모리 40 GiB(2026-11-22). G worktree: g1(S47-X, Codex), g2(비었음, 주도 세션의 단계 끝 `-StageEnd` 확인용). N worktree 없음. 피벗 전 worktree 일곱은 지웠다.
 - 이 PC의 `%LOCALAPPDATA%\hbstudio\packs`: S3-CS 뒤 `hbs.exe`가 읽는다. 비어 있어야 프로세스 시험이 선다(판정 19절의 5). 단계 끝에 읽기로 본다.
 - 2026-11-21: S2-G3 병합 뒤 전체 gate가 tests에서 한 번 실패했고(다른 gate와 동시에 돌던 때), 같은 트리의 작업공간 시험과 다시 돌린 전체 gate는 통과했다. 실패한 시험은 남기지 못했다. 그 뒤로 전체 gate의 출력은 `D:\hbstudio\target\lead\`에 파일로 남긴다.
 - 하위 에이전트가 조율 폴더에 보고서를 쓰지 못하는 때가 있다(실행 환경이 막는다). 그때는 에이전트의 마지막 메시지에 든 보고 본문을 주도 세션이 그대로 `report.md`로 저장한다.
