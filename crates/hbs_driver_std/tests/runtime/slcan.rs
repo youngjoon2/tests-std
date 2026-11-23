@@ -5,6 +5,8 @@ fn opened(layout: &Layout) -> Started {
     let mut process = layout.start();
     assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
     open(&mut process, layout, "tunnel:EXAMPLE0001", "");
+    tunnel_write(&mut process, "4f0d");
+    tunnel_input(&mut process, "0d");
     assert!(reply(&mut process, 2).contains(data("device_opened")));
     safe_plan(&mut process, "ep1", "bus_off");
     process
@@ -141,5 +143,58 @@ fn interleaved_can_frames_do_not_answer_the_safe_write_or_the_independent_readba
         "{lines:?}"
     );
     finish(p);
+    layout.remove();
+}
+
+#[test]
+fn safe_only_skips_bus_on_and_open_refusal_preserves_the_controller_byte() {
+    if hbs_testkit::supervise(
+        "runtime::slcan::safe_only_skips_bus_on_and_open_refusal_preserves_the_controller_byte",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let layout = Layout::new("slcan_can");
+    let mut p = layout.start();
+    assert!(initialize(&mut p, &layout.hash).contains(data("has_result")));
+    let body = data("open")
+        .replace("@DRIVER@", &layout.driver)
+        .replace("@ADDRESS@", "tunnel:EXAMPLE0001")
+        .replace("@EXTRA@", "")
+        .replace("normal", "safe_only");
+    send(&mut p, 2, Method::DeviceOpen.as_str(), &body);
+    assert!(reply(&mut p, 2).contains(data("device_opened")));
+    finish(p);
+    let mut p = layout.start();
+    assert!(initialize(&mut p, &layout.hash).contains(data("has_result")));
+    open(&mut p, &layout, "tunnel:EXAMPLE0001", "");
+    tunnel_write(&mut p, "4f0d");
+    tunnel_input(&mut p, "07");
+    let frames = wire_lines(&mut p, 2);
+    assert!(
+        frames.iter().any(|l| l.contains(data("has_error"))
+            && l.contains("normal open was rejected")
+            && l.contains("received_hex=07")),
+        "{frames:?}"
+    );
+    send(&mut p, 100, Method::Shutdown.as_str(), "{}");
+    assert!(reply(&mut p, 100).contains(data("empty_result")));
+    assert_eq!(p.finish().exit_code, Some(0));
+    let mut p = layout.start();
+    assert!(initialize(&mut p, &layout.hash).contains(data("has_result")));
+    open(&mut p, &layout, "tunnel:EXAMPLE0001", "");
+    tunnel_write(&mut p, "4f0d");
+    tunnel_input(&mut p, "3f0d");
+    let response = reply(&mut p, 2);
+    assert!(
+        response.contains("outcome_unknown")
+            && response.contains("bus state unconfirmed")
+            && response.contains("3f0d"),
+        "{response}"
+    );
+    send(&mut p, 100, Method::Shutdown.as_str(), "{}");
+    assert!(reply(&mut p, 100).contains(data("empty_result")));
+    assert_eq!(p.finish().exit_code, Some(0));
     layout.remove();
 }

@@ -178,7 +178,7 @@ fn unread_imports_and_the_closure_limit_name_the_failed_input(cx: &mut TestAppCo
 fn saved_key_uses_the_shared_import_reference_and_dirty_inputs_block_it(cx: &mut TestAppContext) {
     let scratch = Scratch::new("run-input-reference");
     let project = example_project(&scratch);
-    let s = Services::new(&product_place(&scratch), cx);
+    let s = Services::new(&crate::support::frozen_product_place(&scratch), cx);
     let test = scratch.write(
         &["example", "tests", "shared.hbt"],
         b"import 'commands.hbt'\ntest Shared\n  wait 1 ms\n",

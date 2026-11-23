@@ -333,8 +333,8 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     );
     let test = pin(&req.run.tests[0].path);
     // Independent input list for this hand project: one test, one leaf, no sim or imports,
-    // registry digest taken from the frozen demo run header.
-    let digest=hbs_files::digest(format!("test sha256:{}\ndut sha256:{}\nregistry sha256:2d0e15924852a33722af1a1f75c30ccaefa773a3ae776605d3b83b6e4b96d4ca\n",test.sha256,fresh.sha256).as_bytes());
+    // registry digest over the demo 0.2.0 and std 0.4.0 pack lines and the demo.fan pin.
+    let digest=hbs_files::digest(format!("test sha256:{}\ndut sha256:{}\nregistry sha256:237a253d8e8267b4134aed97c35a123ddd6fa57204099786784b8c8e4198e147\n",test.sha256,fresh.sha256).as_bytes());
     let start = c::Start {
         bench_session: Some(id.session),
         target: Known::Known(c::Target::Bench),

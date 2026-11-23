@@ -287,6 +287,24 @@ impl Device for Driver {
                     .map_err(io::rejected)?,
             ),
         };
+        let normal_open = self
+            .loaded
+            .descriptor
+            .normal_open
+            .as_ref()
+            .filter(|_| request.mode == Known::Known(device::OpenMode::Normal))
+            .map(|exchange| {
+                action::exchange(
+                    &self.loaded,
+                    exchange,
+                    &config.target,
+                    Vec::new(),
+                    config.unit,
+                    Origin::Acknowledged,
+                )
+            })
+            .transpose()
+            .map_err(io::rejected)?;
         let output_report = config.address.output_report();
         let (handle, control_lines) = io::start(
             config.address,
@@ -347,6 +365,29 @@ impl Device for Driver {
             } else {
                 None
             };
+            if let Some(action) = normal_open {
+                sent.push(format::hex(&action.bytes));
+                let answer = opened
+                    .handle
+                    .run(Work::Exchange(action), deadline, false)
+                    .map_err(|mut failure| {
+                        if failure.kind != ErrorKind::NotSent {
+                            let cause = failure.detail.take().unwrap_or_default();
+                            failure.detail =
+                                Some(format!("normal open: bus state unconfirmed; {cause}"));
+                        }
+                        failure
+                    })?;
+                if answer.outcome != Outcome::Done {
+                    return Err(DeviceError {
+                        received: Some(answer.raw),
+                        ..io::rejected("normal open was rejected by the device")
+                    });
+                }
+                received
+                    .get_or_insert_with(Vec::new)
+                    .push(format::hex(&answer.raw));
+            }
             let endpoints = self
                 .loaded
                 .types

@@ -219,7 +219,10 @@ pub(crate) fn probe(
             install,
         )?;
         let target = d.target(&[], units)?;
-        let open = d.open_request(&target, units)?;
+        let mut open = d.open_request(&target, units)?;
+        if d.descriptor.descriptor.normal_open.is_some() {
+            open.mode = hbs_wire::Known::Known(hbs_wire::device::OpenMode::SafeOnly);
+        }
         let mut host = DriverHost::start(
             std::slice::from_ref(&d),
             root,

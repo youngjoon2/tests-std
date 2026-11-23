@@ -19,7 +19,9 @@ use hbs_catalog::{
     CommandId, DriverSummary, GroupFilePart, MAX_CALL_DEPTH, ManifestPart, PackPart, PackPlace,
     PackState, PartProblem, PinFit, Registry, RegistryParts, TypeFilePart,
 };
-use hbs_files::fixtures::{demo_project, example_project, product_place};
+use hbs_files::fixtures::{
+    assert_archived_registry, demo_project, example_project, frozen_product_place,
+};
 use hbs_files::{
     Excerpt, PackPlaces, RunInputs, TomlError, excerpt, load_registry, parse_toml,
     project_pack_place, registry_content_digest, run_inputs_digest,
@@ -74,7 +76,7 @@ fn std_part() -> PackPart {
             code_commands: Vec::new(),
             drivers: Vec::new(),
         }),
-        state: PackState::Product,
+        state: PackState::ProductUnverified,
         digest: Some(digest_std_pack()),
         pin: PinFit::NotPinned,
         types: vec![
@@ -129,7 +131,7 @@ fn content(registry: &Registry) -> Digest {
 #[test]
 fn the_product_place_alone_gives_the_std_registry() {
     let places = PackPlaces {
-        product: Some(product_place()),
+        product: Some(frozen_product_place()),
         user: None,
         project: None,
     };
@@ -146,7 +148,7 @@ fn the_product_place_alone_gives_the_std_registry() {
         }
     );
     let registry = Registry::build(parts, UnitTable::product());
-    assert_eq!(registry, std_registry());
+    assert_archived_registry(&registry, std_registry());
     assert_eq!(content(&registry), digest_std_registry());
 }
 
@@ -156,7 +158,7 @@ fn the_product_place_alone_gives_the_std_registry() {
 #[test]
 fn the_example_project_gives_the_std_pack_and_acme_relay8() {
     let places = PackPlaces {
-        product: Some(product_place()),
+        product: Some(frozen_product_place()),
         user: None,
         project: Some(project_pack_place(&example_project())),
     };
@@ -213,7 +215,7 @@ fn the_example_project_gives_the_std_pack_and_acme_relay8() {
 #[test]
 fn the_demo_project_gives_the_demo_pack_in_the_project_place() {
     let places = PackPlaces {
-        product: Some(product_place()),
+        product: Some(frozen_product_place()),
         user: None,
         project: Some(project_pack_place(&demo_project())),
     };
@@ -260,7 +262,7 @@ fn the_demo_project_gives_the_demo_pack_in_the_project_place() {
         }
     );
     let registry = Registry::build(parts, UnitTable::product());
-    assert_eq!(registry, registry_demo());
+    assert_archived_registry(&registry, registry_demo());
     assert_eq!(content(&registry), digest_demo_registry());
 }
 

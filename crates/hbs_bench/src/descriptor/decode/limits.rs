@@ -26,7 +26,7 @@ pub(super) fn excess(root: &TreeTable) -> Option<ByteRange> {
                     fields(table, &["query", "reply"], &mut add);
                 }
             }
-            "identify" | "health" => fields(table, &["query", "reply"], &mut add),
+            "identify" | "health" | "open" => fields(table, &["query", "reply"], &mut add),
             "safe" | "kick" => fields(table, &["send"], &mut add),
             "reading" | "stream" => {
                 for entry in &table.entries {

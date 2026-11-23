@@ -222,6 +222,7 @@ pub fn descriptor_demo_fan() -> Descriptor {
         }),
         settings: Vec::new(),
         target: Vec::new(),
+        normal_open: None,
         open_effects: vec![at(OpenEffect::ControlLines, "\"control_lines\"", 0)],
         identify: IdentifyDecl::Query(Exchange {
             query: line("ID?", 0),

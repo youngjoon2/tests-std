@@ -151,23 +151,27 @@ fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame
     let sample = include_str!("../../../../fixtures/s4/transport/slcan.cases");
     let mut lines = sample.lines();
     assert_eq!(lines.next(), Some("hbs-slcan-cases 2"));
-    let capture = &desc
-        .streams
-        .iter()
-        .find(|s| s.name.value == name("log"))
-        .unwrap()
-        .reply;
+    let capture = |member: &str| {
+        &desc
+            .streams
+            .iter()
+            .find(|s| s.name.value == name(member))
+            .unwrap()
+            .reply
+    };
     let fields = [
         (name("id"), ValueType::Int),
         (name("dlc"), ValueType::Int),
         (name("data"), ValueType::Bytes),
     ];
-    let send = &desc
-        .verbs
-        .iter()
-        .find(|v| v.name.value == name("send"))
-        .unwrap()
-        .send;
+    let send = |member: &str| {
+        &desc
+            .verbs
+            .iter()
+            .find(|s| s.name.value == name(member))
+            .unwrap()
+            .send
+    };
     for line in lines {
         let cells = line.split_ascii_whitespace().collect::<Vec<_>>();
         match cells.as_slice() {
@@ -188,8 +192,15 @@ fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame
                 else {
                     panic!("expected data")
                 };
+                let extended = *class == "extended";
+                let positive = capture(if extended { "extended_log" } else { "log" });
+                let wrong = capture(if extended { "log" } else { "extended_log" });
+                assert!(
+                    template::reply(wrong, body, &fields, &[], &UnitTable::product(), false)
+                        .is_err()
+                );
                 let result =
-                    template::reply(capture, body, &fields, &[], &UnitTable::product(), false)
+                    template::reply(positive, body, &fields, &[], &UnitTable::product(), false)
                         .unwrap();
                 assert_eq!(
                     result,
@@ -199,17 +210,18 @@ fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame
                         (name("data"), Value::Bytes(bytes))
                     ]
                 );
-                // can@1 does not declare a separate IDE bit for a low numeric transmit ID.
-                if *class == "standard" || id > 0x7ff {
-                    assert_eq!(
-                        frame::wrap(
-                            template::send(send, &args, false).unwrap(),
-                            &desc.framing,
-                            None
-                        )
-                        .unwrap(),
-                        raw
-                    );
+                let method = if extended { "send_extended" } else { "send" };
+                assert_eq!(
+                    frame::wrap(
+                        template::send(send(method), &args, false).unwrap(),
+                        &desc.framing,
+                        None
+                    )
+                    .unwrap(),
+                    raw
+                );
+                if id > 0x7ff {
+                    assert!(template::send(send("send"), &args, false).is_err());
                 }
             }
             [why, bad] => {
@@ -257,12 +269,6 @@ fn slcan_close_ack_readback_and_passive_stream_have_distinct_wire_meanings() {
         name("state"),
         ValueType::Enum(vec![name("on"), name("off")]),
     )];
-    let send = &desc
-        .verbs
-        .iter()
-        .find(|v| v.name.value == name("send"))
-        .unwrap()
-        .send;
     let safe = desc
         .verbs
         .iter()
@@ -271,7 +277,13 @@ fn slcan_close_ack_readback_and_passive_stream_have_distinct_wire_meanings() {
     for row in rows {
         let cells = row.split('|').collect::<Vec<_>>();
         match cells.as_slice() {
-            ["send", id, data, expected] => {
+            [method @ ("send" | "send_extended"), id, data, expected] => {
+                let send = &desc
+                    .verbs
+                    .iter()
+                    .find(|v| v.name.value == name(method))
+                    .unwrap()
+                    .send;
                 let inputs = [
                     (
                         name("id"),

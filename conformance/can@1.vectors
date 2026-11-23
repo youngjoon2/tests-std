@@ -2,15 +2,26 @@ hbs-vectors 1
 vector|classical_can_bytes|can@1|base|example.slcan_can
 handshake|1
 open
+bytes|4f 0d|ACCES normal open on classical CAN, autostart disabled
 invoke|verb|send
 bytes|74 30 30 31 32 30 30 46 46 0d|ACCES protocol 1.1 classical CAN, standard ID 1, data 00 FF
-invoke|verb|send
-arg|id|int|2048
-bytes|54 30 30 30 30 30 38 30 30 32 30 30 46 46 0d|ACCES protocol 1.1 classical CAN, extended ID 800 hexadecimal, data 00 FF
 invoke|verb|bus_off
 bytes|43 0d|ACCES close command, separate confirmation required
 invoke|reading|state
 bytes|66 0d|ACCES extended status, compare channel mode to the independent twin
 twin
+close
+end
+vector|explicit_extended_id|can@1|group:extended|example.slcan_can
+handshake|1
+open
+bytes|4f 0d|ACCES normal open on classical CAN, autostart disabled
+invoke|verb|send_extended
+arg|id|int|291
+bytes|54 30 30 30 30 30 31 32 33 32 30 30 46 46 0d|ACCES extended format for low identifier 123 hexadecimal, data 00 FF
+invoke|verb|send_extended
+arg|id|int|2048
+bytes|54 30 30 30 30 30 38 30 30 32 30 30 46 46 0d|ACCES extended format for identifier 800 hexadecimal, data 00 FF
+declarations
 close
 end

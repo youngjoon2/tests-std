@@ -157,6 +157,7 @@ impl<'a> BenchDriver<'a> {
             .iter()
             .map(|e| match e.value {
                 OpenEffect::Bytes => "bytes",
+                OpenEffect::BusOn => "bus_on",
                 OpenEffect::ControlLines => "control_lines",
                 OpenEffect::Reset => "reset",
             })

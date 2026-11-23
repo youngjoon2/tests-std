@@ -228,60 +228,73 @@ impl Run<'_> {
     pub(super) fn check_open(&mut self) -> Result<(), String> {
         let opened = self.opened.as_ref().ok_or("check-open before open")?;
         let last = self.last.as_ref().ok_or("open observation absent")?;
-        match &self.request.descriptor.identify {
-            IdentifyDecl::None { .. } => {
-                if !last.sent.is_empty()
-                    || !last.received.is_empty()
-                    || !opened.sent.is_empty()
-                    || opened.identity.is_some()
-                {
-                    return Err("identify none produced bytes or identity".into());
-                }
+        let framing = &self.request.descriptor.framing;
+        let target = select_parameters(
+            &self.request.declarations.target,
+            &self.request.declarations.units,
+        )?
+        .into_iter()
+        .map(|selection| (selection.name, selection.value))
+        .collect::<Vec<_>>();
+        let mut written = Vec::new();
+        let mut read_bytes = Vec::new();
+        let mut writes = opened.sent.iter();
+        let mut reads = opened.received.as_deref().unwrap_or_default().iter();
+        let identify = match &self.request.descriptor.identify {
+            IdentifyDecl::None { .. } => None,
+            IdentifyDecl::Query(exchange) => Some(exchange),
+        };
+        if identify.is_none() && opened.identity.is_some() {
+            return Err("identify none produced an identity".into());
+        }
+        for (exchange, identity) in identify.into_iter().map(|e| (e, true)).chain(
+            self.request
+                .descriptor
+                .normal_open
+                .iter()
+                .map(|e| (e, false)),
+        ) {
+            let query = observe::template(&exchange.query, &target, frame::binary(framing))?;
+            let query = super::super::reports::envelope(
+                self.reports.output,
+                frame::pack(&query, framing)?,
+            )?;
+            if writes.next() != Some(&frame::hex(&query)) {
+                return Err("open sent differs from declared exchange order".into());
             }
-            IdentifyDecl::Query(exchange) => {
-                let target = select_parameters(
-                    &self.request.declarations.target,
-                    &self.request.declarations.units,
-                )?
-                .into_iter()
-                .map(|selection| (selection.name, selection.value))
-                .collect::<Vec<_>>();
-                let expected = observe::template(
-                    &exchange.query,
-                    &target,
-                    frame::binary(&self.request.descriptor.framing),
-                )?;
-                let expected = frame::pack(&expected, &self.request.descriptor.framing)?;
-                let expected = super::super::reports::envelope(self.reports.output, expected)?;
-                if last.sent != expected || opened.sent != vec![frame::hex(&expected)] {
-                    return Err("open sent differs from exactly one declared identify query".into());
-                }
-                let received = frame::unpack(
-                    super::super::reports::payload(self.reports.input, &last.received)?,
-                    &self.request.descriptor.framing,
-                )?;
-                let captures = peer_text::capture(
-                    &exchange.reply,
-                    &received,
-                    frame::binary(&self.request.descriptor.framing),
-                )?
-                .ok_or("identify response does not match declaration")?;
-                let identity = device::identity_from_wire(
+            written.extend(query);
+            let response = frame::unhex(reads.next().ok_or("open reply omitted received bytes")?)?;
+            let payload = frame::unpack(
+                super::super::reports::payload(self.reports.input, &response)?,
+                framing,
+            )?;
+            let captures = peer_text::capture(&exchange.reply, &payload, frame::binary(framing))?
+                .ok_or("open response does not match declaration")?;
+            read_bytes.extend(response);
+            if identity {
+                let reported = device::identity_from_wire(
                     opened
                         .identity
                         .as_ref()
                         .ok_or("identify response has no reported identity")?,
                 )
-                .map_err(|error| format!("identity: {error:?}"))?;
-                if identity
+                .map_err(|e| format!("identity: {e:?}"))?;
+                if reported
                     != captures
                         .into_iter()
-                        .map(|(name, value)| (name.as_str().to_owned(), value))
+                        .map(|(n, v)| (n.as_str().to_owned(), v))
                         .collect::<Vec<_>>()
                 {
                     return Err("reported identity differs from actual response captures".into());
                 }
             }
+        }
+        if writes.next().is_some()
+            || reads.next().is_some()
+            || written != last.sent
+            || read_bytes != last.received
+        {
+            return Err("open evidence differs from observed transport bytes".into());
         }
         Ok(())
     }

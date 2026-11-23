@@ -256,6 +256,18 @@ fn an_empty_list_shows_no_menu_and_no_notice(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_items_carry_their_pack_notes(cx: &mut TestAppContext) {
     let mut harness = ScenarioHarness::new(cx, "vs-p2-complete-notes");
+    // This case checks admission of the currently shipped product, independently of the
+    // stage-2 editor scenario's frozen file bytes.
+    let packs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
+    for file in hbs_view_source::fixtures::scenario::scenario_product_files() {
+        std::fs::copy(packs.join(file.path), harness.product_place.join(file.path)).unwrap();
+    }
+    let registries = harness.services.registries.clone();
+    harness
+        .ui
+        .cx
+        .update(|_, cx| registries.update(cx, |r, cx| r.reload(cx)));
+    harness.ui.draw();
     let bytes = b"uses ";
     open_file(&mut harness, "tests/types.hbt", bytes, NavTarget::Start);
     caret_at(&mut harness, bytes.len());

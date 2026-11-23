@@ -4,7 +4,7 @@ pub(super) fn run_request(case: &Case, req: &BenchRunRequest, generation: u64) -
     let test = pin(&req.run.tests[0].path);
     let dut = pin(&case.project.join("duts/rig_a.dut.toml"));
     let bytes = format!(
-        "test sha256:{}\ndut sha256:{}\nregistry sha256:2d0e15924852a33722af1a1f75c30ccaefa773a3ae776605d3b83b6e4b96d4ca\n",
+        "test sha256:{}\ndut sha256:{}\nregistry sha256:237a253d8e8267b4134aed97c35a123ddd6fa57204099786784b8c8e4198e147\n",
         test.sha256, dut.sha256
     );
     c::Start {

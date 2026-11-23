@@ -23,10 +23,10 @@ fn literal(text: &str, binary: bool) -> String {
 
 fn valid(text: &str, format: &ValueFormat) -> bool {
     match format {
-        ValueFormat::SlcanId => {
+        ValueFormat::SlcanId { extended } => {
             let (len, limit) = match text.as_bytes().first() {
-                Some(b't') => (4, 2047),
-                Some(b'T') => (9, 536870911),
+                Some(b't') if !*extended => (4, 2047),
+                Some(b'T') if *extended => (9, 536870911),
                 _ => return false,
             };
             text.len() == len
@@ -198,13 +198,13 @@ pub(super) fn render(
                     None
                 };
                 let text = match format {
-                    ValueFormat::SlcanId => {
+                    ValueFormat::SlcanId { extended } => {
                         let id = raw
                             .parse::<u32>()
                             .map_err(|_| "peer: invalid CAN identifier")?;
-                        match id {
-                            0..=2047 => format!("t{id:03X}"),
-                            2048..=536870911 => format!("T{id:08X}"),
+                        match (*extended, id) {
+                            (false, 0..=2047) => format!("t{id:03X}"),
+                            (true, 0..=536870911) => format!("T{id:08X}"),
                             _ => return Err("peer: CAN identifier out of range".into()),
                         }
                     }

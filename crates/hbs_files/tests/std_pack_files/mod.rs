@@ -9,7 +9,7 @@ use hbs_catalog::fixtures::{
     TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_std_can, digest_std_console,
     digest_std_debugger, digest_std_manifest, digest_std_raw, digest_std_relay, digest_std_supply,
 };
-use hbs_files::fixtures::product_place;
+use hbs_files::fixtures::frozen_product_place;
 use hbs_files::{digest, parse_toml};
 use hbs_schema::Digest;
 
@@ -71,7 +71,7 @@ fn every_file_of_the_std_pack_is_toml_that_parse_toml_reads() {
 /// `product_place()`), read here once to compare; the folder's name is the manifest's id.
 #[test]
 fn the_files_sit_in_the_std_folder_of_the_product_place() {
-    let folder = product_place().join("std");
+    let folder = frozen_product_place().join("std");
     for (path, text, _) in files() {
         let on_disk = std::fs::read(folder.join(path))
             .unwrap_or_else(|error| panic!("{path} is not readable: {error}"));

@@ -67,7 +67,7 @@ fn resident_host_replays_the_permit_refusal_before_a_bench_exists() {
 fn lost_control(heartbeat: bool, immediate: bool) {
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(
+    let executable = support::frozen_install(
         &folder.join("install"),
         if immediate {
             support::Simulator::Real
@@ -227,7 +227,8 @@ fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
     }
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(&folder.join("install"), support::Simulator::Peer(HELD));
+    let executable =
+        support::frozen_install(&folder.join("install"), support::Simulator::Peer(HELD));
     let project = support::project(&folder.join("project"));
     let output = folder.join("runs");
     let mut start = c::Start::decode(
@@ -287,7 +288,7 @@ fn exercise(
 ) -> (std::path::PathBuf, Vec<u8>) {
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(&folder.join("install"), simulator);
+    let executable = support::frozen_install(&folder.join("install"), simulator);
     let project = folder.join("project");
     support::copy_tree(
         &support::in_repository(if example {
@@ -477,7 +478,7 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
     }
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(&folder.join("install"), support::Simulator::Real);
+    let executable = support::frozen_install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("example");
     support::copy_tree(&support::in_repository("fixtures/s2/example"), &project);
     let (mut connection, mut events) = block_on(hbs_rpc::connect_device(

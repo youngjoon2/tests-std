@@ -229,7 +229,7 @@ fn ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan() {
     }
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(&folder.join("install"), support::Simulator::Real);
+    let executable = support::frozen_install(&folder.join("install"), support::Simulator::Real);
     let simulator = executable.with_file_name("hbs-sim.exe");
     fs::copy(support::built("hbs-sim-faults.exe"), &simulator).unwrap();
     fs::copy(

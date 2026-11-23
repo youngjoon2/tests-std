@@ -63,8 +63,8 @@ use hbs_wire::device::mask_transcript_line;
 
 use crate::scenarios::lines_of as fold_lines;
 use crate::support::{
-    Simulator, assert_record, case_folder, copy_tree, install, lines_of, result_lines, run_folder,
-    run_hbs, supervised,
+    Simulator, assert_record, case_folder, copy_tree, frozen_install as install, lines_of,
+    result_lines, run_folder, run_hbs, supervised,
 };
 
 const S1_BOOT: &str = include_str!("../../../../fixtures/s2/transcripts/s1_boot.transcript");

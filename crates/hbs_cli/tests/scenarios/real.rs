@@ -29,9 +29,9 @@ use hbs_wire::record::decode_line;
 
 use super::{Scenario, scenario};
 use crate::support::{
-    Simulator, arguments, assert_record, assert_run_names, case_folder, input_paths, install,
-    lines_of, project, record_lines, result_lines, run_folder, run_hbs, runs_block, supervised,
-    text_of,
+    Simulator, arguments, assert_record, assert_run_names, case_folder, frozen_install as install,
+    input_paths, lines_of, project, record_lines, result_lines, run_folder, run_hbs, runs_block,
+    supervised, text_of,
 };
 
 /// One scenario as `hbs.exe` ran it.

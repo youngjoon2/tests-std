@@ -14,14 +14,14 @@ use hbs_schema::Severity;
 use hbs_workspace::{FindProjectError, ProjectFileProblem, ProjectFileState, TomlError};
 
 use super::{open_folder, ready};
-use crate::support::{Scratch, Services, example_project, product_place};
+use crate::support::{Scratch, Services, example_project};
 
 /// Opens the example project whose `hbstudio.toml` holds `text` (or is held open while it is
 /// read when `text` is `None`), and answers the problem the registry carries, after checking
 /// that the registry was built without the project.
 fn problem_of(prefix: &str, text: Option<&[u8]>, cx: &mut TestAppContext) -> ProjectFileProblem {
     let scratch = Scratch::new(prefix);
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let example = example_project(&scratch);
     let file = example.join("hbstudio.toml");
     let held = match text {
@@ -36,7 +36,7 @@ fn problem_of(prefix: &str, text: Option<&[u8]>, cx: &mut TestAppContext) -> Pro
     open_folder(&services, &example, cx);
     let ready = ready(&services, cx);
     drop(held);
-    assert_eq!(*ready.snapshot().registry, std_registry());
+    hbs_files::fixtures::assert_archived_registry(&ready.snapshot().registry, std_registry());
     let ProjectFileState::Problem { path, problem } = ready.project_file() else {
         panic!("the project file has a problem: {:?}", ready.project_file());
     };
@@ -109,7 +109,7 @@ fn a_project_file_that_cannot_be_read_is_not_bound_against(cx: &mut TestAppConte
 #[gpui::test]
 fn a_root_that_cannot_be_looked_up_is_not_bound_against(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-search-failed");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let example = example_project(&scratch);
     let Some(name) = example.file_name() else {
         panic!("the copy has a name");
@@ -123,6 +123,6 @@ fn a_root_that_cannot_be_looked_up_is_not_bound_against(cx: &mut TestAppContext)
         *ready.project_file(),
         ProjectFileState::SearchFailed(FindProjectError::ParentSegment)
     );
-    assert_eq!(*ready.snapshot().registry, std_registry());
+    hbs_files::fixtures::assert_archived_registry(&ready.snapshot().registry, std_registry());
     scratch.finish();
 }

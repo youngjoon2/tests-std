@@ -39,7 +39,9 @@ pub enum ValueFormat {
         width: u8,
     },
     /// SLCAN t/T prefix and identifier, followed by the DLC-prefixed payload or separate fields.
-    SlcanId,
+    SlcanId {
+        extended: bool,
+    },
     SlcanData,
     SlcanDlc,
     SlcanOctets,

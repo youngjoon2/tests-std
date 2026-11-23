@@ -26,8 +26,8 @@ use hbs_record::ExitCode;
 use super::{journal, sent};
 use crate::scenarios::RUN_PASS;
 use crate::support::{
-    Simulator, assert_record, case_folder, install, lines_of, project, request, run_folder,
-    supervised,
+    Simulator, assert_record, case_folder, frozen_install as install, lines_of, project, request,
+    run_folder, supervised,
 };
 
 const PASS: &str = include_str!("../../../../fixtures/s2/transcripts/a_pass.transcript");

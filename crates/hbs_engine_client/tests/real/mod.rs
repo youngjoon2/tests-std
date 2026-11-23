@@ -34,7 +34,10 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
     let case = std::env::current_dir().unwrap();
     let install = case.join("install");
     let project = case.join("example");
-    copy_tree(&root.join("packs"), &install.join("packs"));
+    copy_tree(
+        &root.join("fixtures/s4/frozen-product/packs"),
+        &install.join("packs"),
+    );
     copy_tree(&root.join("fixtures/s2/example"), &project);
     let test = std::env::current_exe().unwrap();
     let built = test.parent().unwrap().parent().unwrap();

@@ -29,7 +29,7 @@ use hbs_script::fixtures::digest_pass;
 use hbs_testkit::scratch_dir;
 use hbs_text::{ByteRange, TextError};
 
-use crate::support::{in_repository, lines_of, product_packs, project, request, run_folder};
+use crate::support::{frozen_packs, in_repository, lines_of, project, request, run_folder};
 
 /// The start of every registry problem line about a pack place (`hbs_cli.md` 20.9). A case's
 /// install has none: its user place is a scratch folder that holds nothing (contract change
@@ -50,7 +50,7 @@ impl Case {
     pub fn new(prefix: &str) -> Case {
         let root = scratch_dir(prefix).join("실행 시험");
         let installed = root.join("설치 폴더");
-        product_packs(&installed);
+        frozen_packs(&installed);
         Case {
             install: Install::beside(&installed.join("hbs.exe"))
                 .with_user_packs(root.join("사용자 자리").join("packs")),

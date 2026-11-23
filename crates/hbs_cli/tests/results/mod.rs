@@ -172,7 +172,7 @@ fn a_simulator_that_cannot_be_launched_is_launch_failed() {
     let lines = record_lines(&folder);
     assert_eq!(
         mask_header(&lines[0]).unwrap(),
-        RUN_PASS.lines().next().unwrap()
+        crate::support::archived_header(RUN_PASS.lines().next().unwrap())
     );
     let events: Vec<EventBody> = lines[1..]
         .iter()

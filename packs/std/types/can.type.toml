@@ -36,6 +36,30 @@ type = "int"
 [stream.log]
 records = "frame"
 
+[group.extended.verb.send_extended]
+effect = "stimulate"
+[group.extended.verb.send_extended.param.id]
+type = "int"
+[group.extended.verb.send_extended.param.data]
+type = "bytes"
+
+[group.extended.reading.extended_frame]
+class = "event"
+origin = "measured"
+default_field = "data"
+[group.extended.reading.extended_frame.param.id]
+type = "int"
+filter = "id"
+[group.extended.reading.extended_frame.field.id]
+type = "int"
+[group.extended.reading.extended_frame.field.data]
+type = "bytes"
+[group.extended.reading.extended_frame.field.dlc]
+type = "int"
+
+[group.extended.stream.extended_log]
+records = "extended_frame"
+
 [group.fd]
 
 [group.error_frames.reading.error_frame]
@@ -46,8 +70,11 @@ type = "text"
 
 [twin]
 state = { state = "on" }
-streams = ["log"]
+groups = ["extended"]
+streams = ["log", "extended_log"]
 [twin.verb.send]
+set = {}
+[twin.verb.send_extended]
 set = {}
 [twin.verb.bus_off]
 set = { state = "off" }

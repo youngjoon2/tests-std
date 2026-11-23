@@ -94,7 +94,9 @@ pub fn spell(value: &Value, format: &ValueFormat) -> Result<String, String> {
             u128::try_from(*value).map_err(|_| "hex needs an unsigned value")?,
             *width,
         )?,
-        (ValueFormat::SlcanId, Value::Int(id)) => crate::slcan::write_id(*id)?,
+        (ValueFormat::SlcanId { extended }, Value::Int(id)) => {
+            crate::slcan::write_id(*id, *extended)?
+        }
         (ValueFormat::SlcanDlc, Value::Int(n @ 0..=8)) => n.to_string(),
         (ValueFormat::SlcanData | ValueFormat::SlcanOctets, Value::Bytes(bytes))
             if bytes.len() <= 8 =>
@@ -179,7 +181,12 @@ pub fn parse(
             Value::Address(u64::from_str_radix(raw, 16).map_err(|_| "address reply overflow")?)
         }
         (ValueFormat::Hex { .. }, ValueType::Bytes) => Value::Bytes(unhex(raw)?),
-        (ValueFormat::SlcanId, ValueType::Int) => Value::Int(crate::slcan::id(raw)?),
+        (ValueFormat::SlcanId { extended }, ValueType::Int) => {
+            if !raw.starts_with(if *extended { 'T' } else { 't' }) {
+                return Err("unexpected SLCAN frame format".into());
+            }
+            Value::Int(crate::slcan::id(raw)?)
+        }
         (ValueFormat::SlcanDlc, ValueType::Int) => {
             Value::Int(crate::slcan::dlc(raw.as_bytes())? as i128)
         }

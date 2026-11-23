@@ -39,6 +39,9 @@ pub(super) fn check(check: &mut Check, descriptor: &Descriptor) {
             );
         }
     }
+    if let Some(open) = &descriptor.normal_open {
+        sends.push(&open.query);
+    }
     if let Some(kick) = &descriptor.kick {
         sends.push(kick);
     }

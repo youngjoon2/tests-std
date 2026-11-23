@@ -58,6 +58,9 @@ impl Reader<'_> {
         if let Some(health) = &descriptor.health {
             exchange(&mut device_templates, &health.exchange);
         }
+        if let Some(open) = &descriptor.normal_open {
+            exchange(&mut device_templates, open);
+        }
         device_templates.extend(descriptor.kick.iter());
         for template in device_templates {
             if template.parts.iter().any(|part| matches!(&part.value, TemplatePart::Placeholder { name, .. } if name.as_str() == "channel")) {
@@ -70,7 +73,7 @@ impl Reader<'_> {
                     matches!(
                         &part.value,
                         TemplatePart::Placeholder {
-                            format: ValueFormat::SlcanId
+                            format: ValueFormat::SlcanId { .. }
                                 | ValueFormat::SlcanDlc
                                 | ValueFormat::SlcanData
                                 | ValueFormat::SlcanOctets,
@@ -166,6 +169,9 @@ fn templates(descriptor: &Descriptor) -> Vec<&Template> {
     }
     if let IdentifyDecl::Query(value) = &descriptor.identify {
         exchange(&mut result, value);
+    }
+    if let Some(open) = &descriptor.normal_open {
+        exchange(&mut result, open);
     }
     if let Some(safe) = &descriptor.safe {
         result.push(&safe.send);

@@ -59,8 +59,8 @@ use super::real::{assert_scenario, run_scenario};
 use super::scenario;
 use crate::load::PLACE_LINE;
 use crate::support::{
-    Simulator, case_folder, install, lines_of, project, record_lines, request, result_lines,
-    run_folder, supervised,
+    Simulator, case_folder, frozen_install as install, lines_of, project, record_lines, request,
+    result_lines, run_folder, supervised,
 };
 
 const PASS: &str = include_str!("../../../../fixtures/s2/transcripts/a_pass.transcript");
@@ -306,7 +306,7 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
     let lines = record_lines(&folder);
     assert_eq!(
         mask_header(&lines[0]).unwrap(),
-        scenario("sim_lost").record.lines().next().unwrap()
+        crate::support::archived_header(scenario("sim_lost").record.lines().next().unwrap())
     );
     let written: Vec<EventBody> = lines[1..]
         .iter()
@@ -407,7 +407,7 @@ fn events_after_header(folder: &Path) -> Vec<EventBody> {
     let lines = record_lines(folder);
     assert_eq!(
         mask_header(&lines[0]).unwrap(),
-        super::scenario("pass").record.lines().next().unwrap()
+        crate::support::archived_header(super::scenario("pass").record.lines().next().unwrap())
     );
     lines[1..]
         .iter()

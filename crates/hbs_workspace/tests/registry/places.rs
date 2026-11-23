@@ -17,7 +17,7 @@ use hbs_workspace::{
 };
 
 use super::{open_folder, ready, states};
-use crate::support::{Recorder, Scratch, Services, demo_project, example_project, product_place};
+use crate::support::{Recorder, Scratch, Services, demo_project, example_project};
 
 /// The product place alone: the first build is `Loading` without a previous registry, then
 /// `Ready` with generation 1, the content of `std_snapshot()` and the registry
@@ -25,7 +25,7 @@ use crate::support::{Recorder, Scratch, Services, demo_project, example_project,
 #[gpui::test]
 fn the_product_place_alone_gives_the_std_registry(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-product");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let services = Services::new(&packs, cx);
     let events = Recorder::<RegistryEvent>::new(&services.registries, cx);
     let loading = services
@@ -38,7 +38,7 @@ fn the_product_place_alone_gives_the_std_registry(cx: &mut TestAppContext) {
     let expected = std_snapshot();
     assert_eq!(ready.snapshot().generation, Generation(1));
     assert_eq!(ready.snapshot().content, expected.content);
-    assert_eq!(*ready.snapshot().registry, std_registry());
+    hbs_files::fixtures::assert_archived_registry(&ready.snapshot().registry, std_registry());
     assert_eq!(*ready.project_file(), ProjectFileState::NoFolder);
     assert!(ready.pack_groups().is_empty());
     scratch.finish();
@@ -50,7 +50,7 @@ fn the_product_place_alone_gives_the_std_registry(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_example_project_reads_its_project_file_and_its_pack(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-example");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let example = example_project(&scratch);
     let services = Services::new(&packs, cx);
     cx.run_until_parked();
@@ -100,7 +100,11 @@ fn the_example_project_reads_its_project_file_and_its_pack(cx: &mut TestAppConte
                 &[PackPlace::Project][..],
                 PackState::NotEnabled
             ),
-            ("std", &[PackPlace::Product][..], PackState::Product),
+            (
+                "std",
+                &[PackPlace::Product][..],
+                PackState::ProductUnverified
+            ),
         ]
     );
     assert!(ready.pack_groups().is_empty());
@@ -113,13 +117,13 @@ fn the_example_project_reads_its_project_file_and_its_pack(cx: &mut TestAppConte
 #[gpui::test]
 fn the_demo_project_gives_its_pack_group_file(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-demo");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let demo = demo_project(&scratch);
     let services = Services::new(&packs, cx);
     cx.run_until_parked();
     open_folder(&services, &demo, cx);
     let ready = ready(&services, cx);
-    assert_eq!(*ready.snapshot().registry, registry_demo());
+    hbs_files::fixtures::assert_archived_registry(&ready.snapshot().registry, registry_demo());
     assert_eq!(ready.snapshot().content, demo_snapshot().content);
     let state = ready
         .snapshot()
@@ -156,7 +160,7 @@ fn the_demo_project_gives_its_pack_group_file(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_folder_below_a_project_finds_the_project_above_it(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-below");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let example = example_project(&scratch);
     let services = Services::new(&packs, cx);
     cx.run_until_parked();
@@ -183,7 +187,7 @@ fn a_folder_below_a_project_finds_the_project_above_it(cx: &mut TestAppContext) 
 #[gpui::test]
 fn a_project_without_a_pack_folder_gives_no_project_place(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-no-packs");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     scratch.write(&["project", "hbstudio.toml"], b"schema = 1\n");
     scratch.write(&["project", "tests", "a.hbt"], b"test A\n  wait 1 s\n");
     let services = Services::new(&packs, cx);
@@ -191,7 +195,7 @@ fn a_project_without_a_pack_folder_gives_no_project_place(cx: &mut TestAppContex
     open_folder(&services, &scratch.root().join("project"), cx);
     let ready = ready(&services, cx);
     assert!(matches!(ready.project_file(), ProjectFileState::Read(_)));
-    assert_eq!(*ready.snapshot().registry, std_registry());
+    hbs_files::fixtures::assert_archived_registry(&ready.snapshot().registry, std_registry());
     scratch.finish();
 }
 
@@ -200,7 +204,7 @@ fn a_project_without_a_pack_folder_gives_no_project_place(cx: &mut TestAppContex
 #[gpui::test]
 fn a_broken_manifest_leaves_out_that_pack_only(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-broken");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let example = example_project(&scratch);
     let manifest = b"id = \"broken\"\nversion = \n";
     let broken = scratch.write(

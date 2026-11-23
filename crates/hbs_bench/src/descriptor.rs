@@ -22,6 +22,8 @@ pub struct Descriptor {
     pub target: Vec<ParamSchema>,
     pub open_effects: Vec<Spanned<OpenEffect>>,
     pub identify: IdentifyDecl,
+    /// A declared exchange made after identification and only in normal open mode.
+    pub normal_open: Option<Exchange>,
     pub verbs: Vec<VerbTemplate>,
     pub readings: Vec<ReadingTemplate>,
     /// A consistency assertion only. Safety always executes the type-selected verb.
@@ -98,6 +100,7 @@ pub enum SettingAtom {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenEffect {
     ControlLines,
+    BusOn,
     Bytes,
     Reset,
 }

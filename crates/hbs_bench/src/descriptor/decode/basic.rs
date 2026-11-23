@@ -354,6 +354,7 @@ impl Reader<'_> {
             let effect = match text {
                 "control_lines" => OpenEffect::ControlLines,
                 "bytes" => OpenEffect::Bytes,
+                "bus_on" => OpenEffect::BusOn,
                 "reset" => OpenEffect::Reset,
                 _ => {
                     self.add(

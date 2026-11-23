@@ -18,11 +18,11 @@ pub fn id(raw: &str) -> Result<i128, String> {
     }
     Ok(value)
 }
-pub fn write_id(value: i128) -> Result<String, String> {
-    match value {
-        0..=0x7ff => Ok(format!("t{value:03X}")),
-        0x800..=0x1fff_ffff => Ok(format!("T{value:08X}")),
-        _ => Err("SLCAN identifier outside 0..0x1fffffff".into()),
+pub fn write_id(value: i128, extended: bool) -> Result<String, String> {
+    match (extended, value) {
+        (false, 0..=0x7ff) => Ok(format!("t{value:03X}")),
+        (true, 0..=0x1fff_ffff) => Ok(format!("T{value:08X}")),
+        _ => Err("SLCAN identifier outside declared width".into()),
     }
 }
 pub fn dlc(raw: &[u8]) -> Result<usize, String> {

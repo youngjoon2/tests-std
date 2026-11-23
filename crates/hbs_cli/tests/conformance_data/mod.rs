@@ -3,7 +3,17 @@ use hbs_bench::{
     PackManifest,
     descriptor::{Descriptor, SettingAtom, decode_descriptor},
 };
-use hbs_catalog::fixtures::std_registry;
+fn std_registry() -> hbs_catalog::Registry {
+    let places = hbs_files::PackPlaces {
+        product: Some(hbs_files::fixtures::product_place()),
+        user: None,
+        project: None,
+    };
+    hbs_catalog::Registry::build(
+        hbs_files::load_registry(&places, None, &[]),
+        UnitTable::product(),
+    )
+}
 use hbs_link::conformance::{VectorStep, builtin_vectors};
 use hbs_schema::UnitTable;
 

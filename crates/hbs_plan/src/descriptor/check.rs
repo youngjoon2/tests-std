@@ -213,6 +213,10 @@ pub(super) fn validate(
         fields.dedup();
         check.reply(&exchange.reply, &fields, &exchange.map);
     }
+    if let Some(open) = &descriptor.normal_open {
+        check.send(&open.query, &device_common, &[]);
+        check.reply(&open.reply, &Vec::new(), &open.map);
+    }
     if let Some(kick) = &descriptor.kick {
         check.send(kick, &device_common, &[]);
     }
