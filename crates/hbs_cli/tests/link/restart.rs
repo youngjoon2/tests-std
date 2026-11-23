@@ -125,6 +125,7 @@ fn exercise(changed_identity: bool) {
         declared_groups: Vec::new(),
         pack_state: hbs_catalog::PackState::Product,
         verification: Vec::new(),
+        health_declared: false,
         protection_readback: false,
     };
     host.register_restart(

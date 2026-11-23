@@ -47,6 +47,7 @@ pub(super) fn description() -> SessionDescription {
                 capability: Capability::SafetyEof,
                 level: VerificationLevel::SelfSimulated,
             }],
+            health_declared: false,
             protection_readback: true,
         }],
     }
@@ -82,7 +83,7 @@ fn opened(description: SessionDescription) -> Engine {
     opened_in(engine(), description)
 }
 
-fn opened_in(mut engine: Engine, description: SessionDescription) -> Engine {
+pub(super) fn opened_in(mut engine: Engine, description: SessionDescription) -> Engine {
     let effects = send(
         &mut engine,
         SafetyInput::SessionOpened {
@@ -840,8 +841,7 @@ fn unattended_permit_watchdog_exception_depends_on_the_actual_selected_effects()
 fn a_declared_health_query_requires_an_explicit_healthy_success() {
     for healthy in [None, Some(false), Some(true)] {
         let mut description = description();
-        description.devices[0].declared_groups.push(name("health"));
-        description.devices[0].roles[0].groups.push(name("health"));
+        description.devices[0].health_declared = true;
         let mut engine = opened(description);
         let out = arm(&mut engine, request());
         assert!(
@@ -1482,7 +1482,9 @@ fn two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_rol
         assert_eq!(confirmed, [(name("first"), "1".into())]);
     }
 }
-fn interactive_wait() -> (Engine, hbs_plan::RunnablePlan) {
+mod interactive_faults;
+
+pub(super) fn interactive_wait() -> (Engine, hbs_plan::RunnablePlan) {
     let registry = std_registry();
     let mut profile = dut_ecu_a();
     profile.roles.retain(|r| r.name == name("main"));

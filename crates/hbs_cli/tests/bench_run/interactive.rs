@@ -1,6 +1,10 @@
 //! Session control over the real stdio owner and standard driver, with a scratch machine
 //! store. The only socket endpoint is the testkit's scripted loopback byte peer.
 use super::*;
+mod exchange_faults;
+mod opening;
+mod protection;
+mod protection_faults;
 mod safety;
 use hbs_rpc::{Id, Message, MessageKind};
 use hbs_testkit::Started;
@@ -341,6 +345,14 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         },
         output_parent: req.run.out.to_str().unwrap().into(),
     };
+    let mut previous_generation = start.clone();
+    previous_generation.bench_session = Some(id.session + 1);
+    let c::StartReply::NotStarted(no_start) = client.ok(c::Method::Start, &previous_generation)
+    else {
+        panic!("a different session must not start the selected run");
+    };
+    assert!(no_start.message.contains("세대"), "{no_start:?}");
+    assert!(!req.run.out.exists() || fs::read_dir(&req.run.out).unwrap().next().is_none());
     let mut stale = start.clone();
     stale.profile_chain = files.profile_chain;
     let c::StartReply::NotStarted(rejection) = client.ok(c::Method::Start, &stale) else {
@@ -584,6 +596,23 @@ fn inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit()
                     Some("EXAMPLE0001")
                 );
                 assert!(result.candidates[0].hint.vendor.is_none());
+                // The candidate even matches the expected serial, but no device has answered ID?.
+                let inspection: c::BenchObservation = client.ok(c::Method::Inspect, &files);
+                assert_eq!(inspection.session, 0);
+                assert_eq!(
+                    inspection.devices[0].identity,
+                    Known::Known(c::DeviceIdentity::Unverifiable)
+                );
+                assert_eq!(
+                    inspection.devices[0].state,
+                    Known::Known(c::DevicePhase::Disconnected)
+                );
+                assert!(inspection.fingerprint.is_none());
+                assert!(!client.notices.iter().any(|n| {
+                    n.devices
+                        .iter()
+                        .any(|d| d.identity == Known::Known(c::DeviceIdentity::Matched))
+                }));
             }
         } else {
             let denied = client.refused(c::Method::Discover, &query);
@@ -652,6 +681,15 @@ fn an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call() {
         without_watchdog: Some(true),
         test_bundle: None,
     };
+    let mismatch = client.refused(c::Method::IssuePermit, &permit);
+    assert!(
+        mismatch
+            .data
+            .detail
+            .as_deref()
+            .is_some_and(|why| why.contains("identity_mismatch") && why.contains("fan")),
+        "{mismatch:?}"
+    );
     let denied: c::BenchObservation = client.ok(c::Method::Arm, &permit.approval);
     assert_ne!(denied.state, Known::Known(c::BenchPhase::Armed));
     assert!(

@@ -336,7 +336,8 @@ impl Live<'_> {
             && self.report.state != Known::Known(c::BenchPhase::MakingSafe);
         let permitted = match command {
             Command::Arm(_) => !self.armed,
-            Command::Permit(_) | Command::Start { .. } => self.armed,
+            Command::Permit(_) => true, // The engine checks identity and current human authority.
+            Command::Start { .. } => self.armed,
             _ => false,
         };
         if !available || !permitted {

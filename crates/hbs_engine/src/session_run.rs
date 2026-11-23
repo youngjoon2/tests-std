@@ -216,6 +216,9 @@ impl Run {
                 if cleanup {
                     // Cleanup is already bounded by its one absolute deadline. A control
                     // loss marks that cleanup but still lets its remaining releases run.
+                    if let Some(session) = &mut self.session {
+                        session.revoke(cx, now, RevocationReason::SafetyRequested, &mut out);
+                    }
                     self.control.stops = self.control.stops.max(1);
                 } else {
                     self.emergency = Some(reason("control_lost", loss.as_str()));

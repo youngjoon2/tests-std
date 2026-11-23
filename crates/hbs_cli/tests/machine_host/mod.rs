@@ -137,6 +137,7 @@ fn session_evidence_preserves_permit_bindings_and_downgrades_changed_or_missing_
             declared_groups: vec![name("base")],
             pack_state: hbs_catalog::PackState::Enabled,
             verification: Vec::new(),
+            health_declared: false,
             protection_readback: false,
         }],
     };

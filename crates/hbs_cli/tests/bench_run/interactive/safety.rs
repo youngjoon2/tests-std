@@ -1,6 +1,6 @@
 use super::*;
 
-fn run_request(case: &Case, req: &BenchRunRequest, generation: u64) -> c::Start {
+pub(super) fn run_request(case: &Case, req: &BenchRunRequest, generation: u64) -> c::Start {
     let test = pin(&req.run.tests[0].path);
     let dut = pin(&case.project.join("duts/rig_a.dut.toml"));
     let bytes = format!(
@@ -285,4 +285,87 @@ fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes
     );
     assert!(store.device_locks().unwrap().is_empty());
     assert!(store.survivors().unwrap().is_empty());
+}
+
+#[test]
+fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
+    if support::supervised(
+        "bench_run::interactive::safety::an_unwritable_live_record_drives_safety_without_a_tail_or_another_run",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("store-failure.bytes", &[(18, b"STOPPED\n")]);
+    let req = case.request(
+        peer.port(),
+        "uses demo.fan cooler\n\ntest Interrupted\n  cooler.start\n  wait 60 s\n",
+        "runs",
+    );
+    let files = inputs(&case, req.bench.clone());
+    let mut client = Client::open(&case.folder);
+    let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let arm: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
+    let id = c::BenchConnection {
+        session: arm.session,
+    };
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let start = run_request(&case, &req, id.session);
+    let c::StartReply::Started(started) = client.ok(c::Method::Start, &start) else {
+        panic!("did not accept selection")
+    };
+    peer.wait_received(10);
+    assert_eq!(store.survivors().unwrap().len(), 1);
+    assert_eq!(store.device_locks().unwrap().len(), 1);
+    let directory = Path::new(&started.directory);
+    let file = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(directory.join("run.jsonl"))
+        .unwrap();
+    file.try_lock().unwrap(); // A Windows byte-range lock makes the host's next actual write fail.
+    let result: c::BenchObservation = client.ok(c::Method::MakeSafe, &id);
+    while client.finished.is_empty() {
+        client.read();
+    }
+    let ended = client.finished.pop().unwrap();
+    assert_eq!(ended.run, started.run);
+    assert!(!ended.complete);
+    assert_eq!(
+        result.state,
+        Known::Known(c::BenchPhase::SafeUnconfirmed),
+        "{result:?}"
+    );
+    assert!(
+        result
+            .detail
+            .as_deref()
+            .is_some_and(|s| s.contains("기록") || s.contains("run.jsonl")),
+        "{result:?}"
+    );
+    drop(file);
+    let saved = hbs_run_store::read_run(directory).unwrap();
+    assert!(
+        !saved
+            .events
+            .iter()
+            .any(|e| matches!(e.body, hbs_record::EventBody::Tail))
+    );
+    assert_eq!(
+        client
+            .refused(c::Method::Start, &start)
+            .data
+            .detail
+            .as_deref(),
+        Some("no available bench session")
+    );
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+    assert!(store.device_locks().unwrap().is_empty());
+    let bytes = fs::read_to_string(case.folder.join("store-failure.bytes")).unwrap();
+    assert_eq!(
+        bytes.lines().skip(1).collect::<Vec<_>>(),
+        ["ID?", "START", "STOP", "STATE?", "STOP"]
+    );
 }

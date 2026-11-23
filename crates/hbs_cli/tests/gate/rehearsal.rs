@@ -89,6 +89,7 @@ fn session(labels: &[&str]) -> SessionDescription {
                 capability: hbs_record::Capability::SafetyEof,
                 level: hbs_record::VerificationLevel::SelfSimulated,
             }],
+            health_declared: false,
             protection_readback: true,
         })
         .collect();

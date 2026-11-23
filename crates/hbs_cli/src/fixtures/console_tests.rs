@@ -96,6 +96,7 @@ fn injected_suspend_disarms_the_rehearsal_and_releases_its_power_request() {
                 capability: Capability::SafetyEof,
                 level: VerificationLevel::SelfSimulated,
             }],
+            health_declared: false,
             protection_readback: true,
         }],
     };

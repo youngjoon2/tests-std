@@ -1,0 +1,23 @@
+hbs-transcript 1 delayed body read after cancel
+> initialize
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"PACK_DIGEST","eof_deadline_ms":5000,"latency_bound_ms":100}}
+> device.open
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"ep1","type":"demo.fan@1","groups":[],"channels":["ep1"],"ratings":{}}],"sent":[]}}
+> device.safe_plan
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"stored":1}}
+> read speed
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"done","values":{"speed":{"value":"10","unit":"rpm","origin":"measured","t":[0,0],"clock":"adapter"}}}}
+! late
+> cancellation notification
+> safe
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"channels":[{"endpoint":"ep1","channel":"ep1","commanded":true}]}}
+> read state
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"stopped","origin":"setpoint_readback","t":[0,0],"clock":"adapter"}}}}
+> safe
+< {"id":"rpc:7","jsonrpc":"2.0","result":{"channels":[{"endpoint":"ep1","channel":"ep1","commanded":true}]}}
+> read state
+< {"id":"rpc:8","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"stopped","origin":"setpoint_readback","t":[0,0],"clock":"adapter"}}}}
+> close
+< {"id":"rpc:9","jsonrpc":"2.0","result":{}}
+> shutdown
+< {"id":"rpc:10","jsonrpc":"2.0","result":{}}

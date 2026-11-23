@@ -73,6 +73,8 @@ pub struct SessionDevice {
     pub pack_state: PackState,
     /// Effective evidence for the current pack digest, supplied by the host.
     pub verification: Vec<CapabilityVerification>,
+    /// The opened driver's descriptor declares a device-level health query.
+    pub health_declared: bool,
     pub protection_readback: bool,
 }
 

@@ -9,15 +9,16 @@ impl Drive<'_, '_, '_> {
         };
         self.commands = super::commands::Host::new(Vec::new());
         let was_run = live.running.is_some();
-        let had_error = self.record_error.is_some();
+        let failure = self.record_error.as_ref().map(crate::text::bench_error);
         live.finish_run(self.record_error.take())?;
         let result = crate::bench::observation::final_state(&live.report);
         live.report.state = Known::Known(result);
         let connected_after = !live.shutdown
             && !(live.closing && result == c::BenchPhase::SafeConfirmed)
-            && !had_error;
+            && failure.is_none();
         if !connected_after {
-            if had_error {
+            if let Some(detail) = failure {
+                live.report.detail = Some(detail);
                 live.report.state = Known::Known(c::BenchPhase::SafeUnconfirmed);
             }
             return Ok(true);

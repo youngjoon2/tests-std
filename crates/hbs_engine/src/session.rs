@@ -544,6 +544,17 @@ impl Session {
         })
     }
 
+    pub(crate) fn check_identities(&self) -> Result<(), Detail> {
+        if let Some(state) = self
+            .devices
+            .iter()
+            .find(|state| matches!(state.identity.state, IdentityState::Mismatched { .. }))
+        {
+            return Err(reason("identity_mismatch", state.description.name.as_str()));
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_arm(&self, cx: &Context, request: &ArmRequest) -> Result<(), Detail> {
         if request.fingerprint != self.description.fingerprint {
             return Err(reason(
@@ -572,6 +583,7 @@ impl Session {
                 ));
             }
         }
+        self.check_identities()?;
         for state in &self.devices {
             let device = &state.description;
             if !matches!(device.pack_state, PackState::Product | PackState::Enabled) {
@@ -579,9 +591,6 @@ impl Session {
                     "pack_not_allowed",
                     format!("{}: {}", device.name.as_str(), device.pack_state.as_str()),
                 ));
-            }
-            if matches!(state.identity.state, IdentityState::Mismatched { .. }) {
-                return Err(reason("identity_mismatch", device.name.as_str()));
             }
             if let Err(detail) = &state.budget_ms {
                 return Err(detail.clone());

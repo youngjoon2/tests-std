@@ -290,6 +290,7 @@ impl Engine {
             .session
             .as_ref()
             .ok_or_else(|| why("arm_authority_missing", "no open session"))?;
+        session.check_identities()?;
         if self.bench_ends.is_none()
             || !approval.human_requested
             || approval.permit.is_some()

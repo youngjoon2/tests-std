@@ -14,6 +14,7 @@ enum Fault {
     ControlEof,
     ReleaseEof(hbs_record::ReleaseScope),
     OutOfLimit,
+    RecordFailed,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Position {
@@ -89,10 +90,47 @@ fn exercise_boundary(
     boundary: Option<(Exchange, Fault)>,
     violations: &mut Vec<String>,
 ) -> (Vec<String>, Vec<Event>, hbs_record::RunResult) {
+    exercise_session(rehearsal, false, text, inject, boundary, violations)
+}
+
+fn exercise_session(
+    rehearsal: bool,
+    interactive: bool,
+    text: &str,
+    inject: Option<(usize, Fault)>,
+    boundary: Option<(Exchange, Fault)>,
+    violations: &mut Vec<String>,
+) -> (Vec<String>, Vec<Event>, hbs_record::RunResult) {
     let registry = hbs_catalog::fixtures::std_registry();
-    let dut = hbs_bench::fixtures::dut_ecu_a();
+    let mut dut = hbs_bench::fixtures::dut_ecu_a();
+    if interactive {
+        dut.roles.retain(|r| r.name == name("main"));
+        dut.safe_order = Some(vec![name("main")]);
+        dut.identify.clear();
+    }
     let plan = crate::stage_two::runnable(&[text], &registry, &dut);
-    let mut engine = if rehearsal {
+    let next_plan = interactive.then(|| plan.clone());
+    let source = if interactive {
+        Source::Bench
+    } else {
+        Source::Simulated
+    };
+    let mut engine = if interactive {
+        let e = Engine::bench_session(
+            Arc::new(registry),
+            Arc::new(dut),
+            RunConfig {
+                target: RunTarget::Bench,
+                session: SessionShape::SIMULATOR,
+                call_deadline_ms: 1000,
+            },
+        )
+        .unwrap();
+        let mut e = super::arming::opened_in(e, super::arming::description());
+        super::arming::arm_with_readback(&mut e, Nanos(0));
+        e.select_verified_bench_run(plan, digest('b')).unwrap();
+        e
+    } else if rehearsal {
         super::arming::ready_for(text)
     } else {
         Engine::new(
@@ -136,7 +174,7 @@ fn exercise_boundary(
         r::tool("gate".into(), "1".into()),
         "EXAMPLE_RUN".into(),
         "20260101T000000Z".into(),
-        Source::Simulated,
+        source,
         clock,
         Vec::new(),
         r::dut_ref(name("ecu_a"), digest('d')),
@@ -147,16 +185,12 @@ fn exercise_boundary(
             "gate.hbt".into(),
             digest('c'),
         )],
-        vec![r::role_ref(
-            name("main"),
-            type_id("supply", 1),
-            Source::Simulated,
-        )],
+        vec![r::role_ref(name("main"), type_id("supply", 1), source)],
         Vec::new(),
     );
     if rehearsal {
         header.arming = Some(Box::new(hbs_record::ArmingHeader {
-            rehearsal: true,
+            rehearsal: !interactive,
             permit: None,
             fingerprint: digest('a'),
             jobs: vec![],
@@ -303,7 +337,14 @@ fn exercise_boundary(
                     && selected == index
                 {
                     injected = true;
-                    let position = if matches!(fault, Fault::ReleaseEof(_)) {
+                    // An implicit release points at its enclosing test declaration.
+                    let scope_release = call.step.as_ref().is_some_and(|step| {
+                        step.line
+                            .checked_sub(1)
+                            .and_then(|n| text.lines().nth(n as usize))
+                            .is_some_and(|line| line.trim_start().starts_with("test "))
+                    });
+                    let position = if matches!(fault, Fault::ReleaseEof(_)) || scope_release {
                         Position::Cleanup
                     } else if call.cause == CallCause::SafeConfirm {
                         Position::Safety
@@ -335,6 +376,16 @@ fn exercise_boundary(
                                     .handle(Input::Safety(Box::new(SafetyInput::ControlLost {
                                         now,
                                         reason: hbs_record::ControlLoss::Eof,
+                                    })))
+                                    .unwrap(),
+                            );
+                        }
+                        Fault::RecordFailed => {
+                            queue.extend(
+                                engine
+                                    .handle(Input::Safety(Box::new(SafetyInput::RecordFailed {
+                                        now,
+                                        detail: detail(),
                                     })))
                                     .unwrap(),
                             );
@@ -427,21 +478,48 @@ fn exercise_boundary(
     assert!(finished, "no finish: {inject:?}, calls {calls:?}");
     assert_eq!(injected, inject.is_some());
     assert_eq!(boundary_seen, boundary.is_some(), "{boundary:?}");
-    bodies.push(EventBody::Tail);
+    let recording_lost = matches!(inject, Some((_, Fault::RecordFailed)));
+    if !recording_lost {
+        bodies.push(EventBody::Tail);
+    }
     let events = bodies
         .into_iter()
         .enumerate()
         .map(|(n, body)| Event {
             n: n as u64,
-            source: Source::Simulated,
+            source,
             body,
         })
         .collect::<Vec<_>>();
     let folded = hbs_record::fold(&events)
         .unwrap_or_else(|error| panic!("{inject:?} {calls:?}: {error:?}\n{events:#?}"));
+    if recording_lost {
+        assert!(!folded.complete);
+        let next = next_plan.expect("interactive selection");
+        assert!(engine.return_to_bench().is_err());
+        assert!(engine.select_bench_run(next).is_err());
+        assert!(calls.iter().any(|member| member == "output"), "{calls:?}");
+        return (calls, events, folded);
+    }
     assert_eq!(folded.end_states.len(), 1, "{inject:?}");
     assert_eq!(folded.end_states[0].role, name("main"));
     assert_eq!(folded.end_states[0].channel, "1");
+    if let Some(next) = next_plan {
+        assert!(events.iter().all(|e| e.source == Source::Bench));
+        engine.return_to_bench().unwrap();
+        let revoked = events.iter().any(
+            |e| matches!(&e.body, EventBody::Arm(a) if a.state == hbs_record::ArmState::Disarmed),
+        );
+        let retained = !revoked && folded.end_states[0].state == hbs_record::EndState::Confirmed;
+        assert_eq!(engine.bench_idle_deadline().is_some(), retained);
+        assert_eq!(engine.select_bench_run(next).is_ok(), retained);
+        if matches!(inject, Some((_, Fault::Exit | Fault::ControlEof))) {
+            assert!(!retained, "{inject:?}");
+        }
+        if matches!(inject, Some((_, Fault::Exit))) {
+            assert!(events.iter().any(|e| matches!(&e.body, EventBody::Connection(c) if c.action == hbs_record::ConnectionAction::RestartFailed)));
+        }
+    }
     if let Some((_, fault)) = inject {
         let lost_connection = matches!(fault, Fault::Exit);
         let lost_control = matches!(fault, Fault::ControlEof | Fault::ReleaseEof(_));
@@ -820,66 +898,114 @@ fn initial_safe_plan_faults_preserve_the_exchange_and_never_arm_an_unstored_devi
             assert_eq!(result.end_states[0].state, hbs_record::EndState::Confirmed);
         }
 
-        let mut engine = super::arming::engine_for(text);
-        let opened = super::arming::send(
-            &mut engine,
-            SafetyInput::SessionOpened {
-                now: Nanos(0),
-                session: super::arming::description(),
-            },
-        );
-        assert!(opened.iter().any(|e| matches!(
-            e,
-            Effect::Safety(SafetyEffect::StorePlan { revision: 1, .. })
-        )));
-        let at = Nanos(0);
-        let mut out = match fault {
-            Fault::Exit => engine.handle(connection_loss(true, at)).unwrap(),
-            Fault::ControlEof => super::arming::send(
+        let (interactive, selection) = super::arming::interactive_wait();
+        for (mut engine, plan) in [
+            (super::arming::engine_for(text), None),
+            (interactive, Some(selection)),
+        ] {
+            let opened = super::arming::send(
                 &mut engine,
-                SafetyInput::ControlLost {
-                    now: at,
-                    reason: hbs_record::ControlLoss::Eof,
-                },
-            ),
-            _ => super::arming::send(
-                &mut engine,
-                SafetyInput::PlanStored {
-                    now: at,
-                    device: name("psu"),
-                    revision: 1,
-                    outcome: if matches!(fault, Fault::Reject) {
-                        ExchangeOutcome::AdapterRejected { detail: detail() }
-                    } else {
-                        ExchangeOutcome::Unknown {
-                            cause: UnknownCause::Deadline,
-                            detail: detail(),
-                        }
-                    },
-                },
-            ),
-        };
-        if matches!(fault, Fault::NoReply | Fault::Reject) {
-            assert!(out.iter().any(
-                |e| matches!(e, Effect::Record(EventBody::SafePlan(p)) if p.outcome == expected)
-            ));
-            out = super::arming::send(
-                &mut engine,
-                SafetyInput::Arm {
-                    now: at,
-                    request: super::arming::request(),
+                SafetyInput::SessionOpened {
+                    now: Nanos(0),
+                    session: super::arming::description(),
                 },
             );
-            assert!(out.iter().any(|e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Refused && a.reason.as_ref().is_some_and(|d| d.kind == "safe_plan_unstored"))));
-        } else {
-            assert!(out.iter().any(|e| matches!(
+            assert!(opened.iter().any(|e| matches!(
                 e,
-                Effect::Record(EventBody::Fault(_) | EventBody::ControlLost(_))
+                Effect::Safety(SafetyEffect::StorePlan { revision: 1, .. })
             )));
+            let at = Nanos(0);
+            let mut out = match fault {
+                Fault::Exit => engine.handle(connection_loss(true, at)).unwrap(),
+                Fault::ControlEof => super::arming::send(
+                    &mut engine,
+                    SafetyInput::ControlLost {
+                        now: at,
+                        reason: hbs_record::ControlLoss::Eof,
+                    },
+                ),
+                _ => super::arming::send(
+                    &mut engine,
+                    SafetyInput::PlanStored {
+                        now: at,
+                        device: name("psu"),
+                        revision: 1,
+                        outcome: if matches!(fault, Fault::Reject) {
+                            ExchangeOutcome::AdapterRejected { detail: detail() }
+                        } else {
+                            ExchangeOutcome::Unknown {
+                                cause: UnknownCause::Deadline,
+                                detail: detail(),
+                            }
+                        },
+                    },
+                ),
+            };
+            if matches!(fault, Fault::NoReply | Fault::Reject) {
+                assert!(out.iter().any(
+                    |e| matches!(e, Effect::Record(EventBody::SafePlan(p)) if p.outcome == expected)
+                ));
+                out = super::arming::send(
+                    &mut engine,
+                    SafetyInput::Arm {
+                        now: at,
+                        request: super::arming::request(),
+                    },
+                );
+                assert!(out.iter().any(|e| matches!(e, Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Refused && a.reason.as_ref().is_some_and(|d| d.kind == "safe_plan_unstored"))));
+            } else {
+                assert!(out.iter().any(|e| matches!(
+                    e,
+                    Effect::Record(EventBody::Fault(_) | EventBody::ControlLost(_))
+                )));
+            }
+            assert!(
+                !out.iter().any(|e| matches!(
+                    e,
+                    Effect::Call { .. } | Effect::Record(EventBody::Enter(_))
+                ))
+            );
+            if let Some(plan) = plan {
+                assert!(engine.select_bench_run(plan).is_err());
+                assert!(engine.bench_idle_deadline().is_none());
+            }
         }
-        assert!(
-            !out.iter()
-                .any(|e| matches!(e, Effect::Call { .. } | Effect::Record(EventBody::Enter(_))))
-        );
     }
+}
+
+#[test]
+fn interactive_run_faults_at_each_setup_body_cleanup_and_confirmation_check_the_next_arming() {
+    let script = "uses supply main\n\nsetup\n  main.set voltage=12V limit=2A\nteardown\n  main.off\n\ntest Run\n  main.set voltage=12V limit=2A\n  main.on\n  expect main.voltage == 12V +- 0.1V\n";
+    let mut problems = vec![];
+    let (calls, _, _) = exercise_session(true, true, script, None, None, &mut problems);
+    assert!(calls.len() >= 6);
+    for (index, member) in calls.iter().enumerate() {
+        if matches!(member.as_str(), "setpoint" | "voltage" | "output") {
+            exercise_session(
+                true,
+                true,
+                script,
+                Some((index, Fault::OutOfLimit)),
+                None,
+                &mut problems,
+            );
+        }
+        for fault in [
+            Fault::Reject,
+            Fault::NoReply,
+            Fault::Exit,
+            Fault::ControlEof,
+            Fault::RecordFailed,
+        ] {
+            exercise_session(
+                true,
+                true,
+                script,
+                Some((index, fault)),
+                None,
+                &mut problems,
+            );
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
 }

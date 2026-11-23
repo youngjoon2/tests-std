@@ -105,3 +105,54 @@ fn a_superseded_arm_answer_cannot_replace_safety_or_retry_a_lost_response(cx: &m
     );
     assert!(port.next_call().is_none());
 }
+
+#[gpui::test]
+fn a_late_safe_confirmation_after_host_replacement_cannot_close_the_new_connection(
+    cx: &mut TestAppContext,
+) {
+    let port = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| attach_bench(s, 8, port.clone(), cx));
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(files()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Connect(_, answer)) = port.next_call() else {
+        panic!("connect")
+    };
+    answer.send(Ok(observation(17, BenchPhase::Armed))).unwrap();
+    cx.run_until_parked();
+    station
+        .update(cx, |s, cx| s.request_bench(BenchRequest::MakeSafe, cx))
+        .unwrap();
+    let Some(BenchCall::MakeSafe(request, late)) = port.next_call() else {
+        panic!("safety")
+    };
+    assert_eq!(request.session, 17);
+    let next = BenchBarrier::default();
+    station.update(cx, |s, cx| attach_bench(s, 9, next.clone(), cx));
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(files()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Connect(_, reply)) = next.next_call() else {
+        panic!("replacement connect")
+    };
+    reply
+        .send(Ok(observation(18, BenchPhase::Disarmed)))
+        .unwrap();
+    cx.run_until_parked();
+    late.send(Ok(observation(17, BenchPhase::SafeConfirmed)))
+        .unwrap();
+    cx.run_until_parked();
+    let snapshot = station.read_with(cx, |s, _| s.snapshot());
+    assert_eq!(snapshot.bench.connection, Some(18));
+    assert_eq!(
+        snapshot.bench.observation.as_deref(),
+        Some(&observation(18, BenchPhase::Disarmed))
+    );
+    assert!(snapshot.bench.pending.is_none() && snapshot.bench.error.is_none());
+    assert!(port.next_call().is_none() && next.next_call().is_none());
+}

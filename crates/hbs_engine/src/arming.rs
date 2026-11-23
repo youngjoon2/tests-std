@@ -134,7 +134,7 @@ impl Arming {
             notes.push(format!("{}: request_ms={}; t1_ms={}; t2_ms={}; eof_ms={:?}; latency_ms={:?}; worst_safe_ms={:?}",
                 description.name.as_str(), connection.request_deadline_ms, connection.request_deadline_ms.max(crate::T1_MS),
                 connection.request_deadline_ms.max(crate::T2_MS), connection.eof_finish_ms, connection.latency_bound_ms, device.budget_ms.as_ref().ok()));
-            if session.has_group(description, "health") {
+            if description.health_declared {
                 queue.push_back(Operation::Health(description.name.clone()));
             } else {
                 notes.push(format!("{}: health=not_checked", description.name.as_str()));

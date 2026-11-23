@@ -693,6 +693,7 @@ fn bind(
             declared_groups: declared.clone(),
             pack_state: d.state,
             verification: Vec::new(),
+            health_declared: d.descriptor.descriptor.health.is_some(),
             protection_readback: readback,
         });
         handles.push((name.clone(), f.device.clone()));

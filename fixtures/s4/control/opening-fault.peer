@@ -1,0 +1,6 @@
+hbs-transcript 1 opening fault vectors
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"HOST_VERSION"},"manifest_sha256":"PACK_DIGEST"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"PACK_DIGEST"}}
+> REQUEST
+< {"id":"rpc:2","jsonrpc":"2.0","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"EXAMPLE_REFUSAL"}}}
+! hold

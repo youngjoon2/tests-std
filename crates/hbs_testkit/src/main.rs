@@ -133,6 +133,7 @@ fn grip(script: &Script, program: &Path, journal: &mut File) -> Result<Gripped, 
                 .map_err(|error| setup(format!("gripping 127.0.0.1 failed: {error}")))?
                 .port();
             writeln!(journal, "# port {number}")
+                .and_then(|()| journal.sync_all())
                 .map_err(|error| io_failure("writing the port journal", &error))?;
             held._port = Some(port);
         }
@@ -173,6 +174,7 @@ fn serve(script: &Script, journal: &mut File) -> Result<u8, Failure> {
         if read != 0 {
             journal
                 .write_all(&line)
+                .and_then(|()| journal.sync_all())
                 .map_err(|error| io_failure("writing the journal", &error))?;
         }
         if read == 0 || line.last() != Some(&b'\n') {

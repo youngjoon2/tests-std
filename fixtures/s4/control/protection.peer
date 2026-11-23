@@ -1,0 +1,27 @@
+hbs-transcript 1 protection and watchdog arming
+> initialize
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"PACK_DIGEST","eof_deadline_ms":5000,"latency_bound_ms":100}}
+> device.open
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"ep1","type":"supply@1","groups":["protection","watchdog"],"channels":["1"],"ratings":{}}],"sent":[]}}
+> device.safe_plan
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"stored":1}}
+> device.health
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"status":"healthy"}}
+> protection_state
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"30","unit":"V","origin":"setpoint_readback","t":[0,0],"clock":"engine"},"current":{"value":"5","unit":"A","origin":"setpoint_readback","t":[0,0],"clock":"engine"}}}}
+> set_ovp
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> protection_state
+< {"id":"rpc:7","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"16","unit":"V","origin":"setpoint_readback","t":[0,0],"clock":"engine"},"current":{"value":"5","unit":"A","origin":"setpoint_readback","t":[0,0],"clock":"engine"}}}}
+> protection_state
+< {"id":"rpc:8","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"16","unit":"V","origin":"setpoint_readback","t":[0,0],"clock":"engine"},"current":{"value":"5","unit":"A","origin":"setpoint_readback","t":[0,0],"clock":"engine"}}}}
+> set_ocp
+< {"id":"rpc:9","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> protection_state
+< {"id":"rpc:10","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"16","unit":"V","origin":"setpoint_readback","t":[0,0],"clock":"engine"},"current":{"value":"3","unit":"A","origin":"setpoint_readback","t":[0,0],"clock":"engine"}}}}
+> watchdog_state
+< {"id":"rpc:11","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"disarmed","origin":"setpoint_readback","t":[0,0],"clock":"engine"},"period":{"value":"0","unit":"s","origin":"setpoint_readback","t":[0,0],"clock":"engine"}}}}
+> arm
+< {"id":"rpc:12","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> watchdog_state
+< {"id":"rpc:13","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"armed","origin":"setpoint_readback","t":[0,0],"clock":"engine"},"period":{"value":"2","unit":"s","origin":"setpoint_readback","t":[0,0],"clock":"engine"}}}}
