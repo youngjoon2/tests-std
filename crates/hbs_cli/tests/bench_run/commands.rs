@@ -20,14 +20,14 @@ effects = ["observe"]
 sim = "host_only"
 "#;
 
-fn install_pack(case: &Case, reported: &str) -> PathBuf {
+fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathBuf {
     let folder = case.project.join(".hbstudio/packs/sample");
     fs::create_dir(&folder).unwrap();
-    fs::write(folder.join("pack.toml"), MANIFEST).unwrap();
+    fs::write(folder.join("pack.toml"), manifest).unwrap();
     let exe = folder.join("sample.exe");
     fs::copy(support::built("hbs-peer.exe"), &exe).unwrap();
     let digest = hbs_files::pack_digest(&[
-        ("pack.toml".into(), hbs_files::digest(MANIFEST.as_bytes())),
+        ("pack.toml".into(), hbs_files::digest(manifest.as_bytes())),
         (
             "sample.exe".into(),
             hbs_files::digest(&fs::read(&exe).unwrap()),
@@ -68,8 +68,8 @@ fn install_pack(case: &Case, reported: &str) -> PathBuf {
 fn compare(reported: &str, expected: ExitCode) {
     let case = Case::new(&support::case_folder());
     case.driver();
-    case.permit();
-    let journal = install_pack(&case, reported);
+    case.permit_with_watchdog_exception(false);
+    let journal = install_pack(&case, MANIFEST, reported);
     let peer = case.peer("command.bytes", &[(7, b"1200\n"), (12, b"STOPPED\n")]);
     let req = case.request(peer.port(), COMMAND, "command-run");
     let (_, err) = case.run(&req, expected);
@@ -317,4 +317,42 @@ fn native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode
     let (refused, why) = probe();
     assert!(refused.is_err(), "{refused:?} {why}");
     assert_eq!(fs::read_to_string(&journal).unwrap(), observed);
+}
+
+/// The output form of a command can invoke any bound role within its declared
+/// effects. Without its watchdog or explicit exception, stop before command.run.
+#[test]
+fn a_callback_capable_of_energizing_the_bound_role_requires_its_watchdog() {
+    if support::supervised(
+        "bench_run::commands::a_callback_capable_of_energizing_the_bound_role_requires_its_watchdog",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    case.permit_with_watchdog_exception(false);
+    let manifest = MANIFEST.replace(r#"["observe"]"#, r#"["observe", "energize"]"#);
+    let journal = install_pack(&case, &manifest, "1200");
+    let peer = case.peer("guarded-command.bytes", &[]);
+    let req = case.request(peer.port(), COMMAND, "guarded-command");
+    case.run(&req, ExitCode::Errored);
+    peer.finish();
+    let record = hbs_run_store::fold_run(&support::run_folder(&req.run.out)).unwrap();
+    let refusal = record.result.arm_refusal.unwrap();
+    let reason = refusal.reason.unwrap();
+    assert_eq!(reason.kind, "permit_watchdog_missing");
+    assert_eq!(reason.text.as_deref(), Some("cooler: fan"));
+    assert!(record.result.tests.is_empty());
+    assert!(
+        !journal.exists(),
+        "command subprocess received a request before arming"
+    );
+    let bytes = fs::read_to_string(case.folder.join("guarded-command.bytes")).unwrap();
+    assert!(
+        bytes
+            .lines()
+            .skip(1)
+            .all(|line| matches!(line, "ID?" | "STOP" | "STATE?")),
+        "{bytes}"
+    );
 }

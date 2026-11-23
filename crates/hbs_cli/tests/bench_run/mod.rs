@@ -132,9 +132,12 @@ cooler='fan'
             .unwrap();
     }
     fn permit(&self) {
+        self.permit_with_watchdog_exception(true);
+    }
+    fn permit_with_watchdog_exception(&self, without_watchdog: bool) {
         self.verify_safety();
         let mut permit = f::permit();
-        permit.without_watchdog = true;
+        permit.without_watchdog = without_watchdog;
         permit.binding = m::PermitBinding {
             safety_digest: hbs_files::digest(FINGERPRINT.as_bytes()),
             bench: name("example"),

@@ -449,6 +449,15 @@ fn declared_values<'a>(
     }
 }
 
+/// The same classification is used for permit eligibility and call admission.
+pub(crate) fn bench_effect(declared: EffectClass, untrusted: bool) -> EffectClass {
+    if untrusted && !crate::session::power_effect(declared) {
+        EffectClass::Energize
+    } else {
+        declared
+    }
+}
+
 /// Steps 1 to 5 of section 16.11 for a call of `verb` of the role's type with `args` (the
 /// values sent: as written, from the profile, the declared defaults, the run's names).
 ///
@@ -465,19 +474,14 @@ pub(crate) fn admit(
     step: &StepRef,
     verified: bool,
 ) -> Result<Admitted, Refusal> {
-    let mut effect = ask
+    let declared = ask
         .kind
         .effect_of(&verb.name, ask.position)
         .ok_or(Refusal::Undeclared)?;
-    if ask.access.requires_arming
-        && (!ask.access.product_type || vendor.is_some())
-        && !matches!(
-            effect,
-            EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded
-        )
-    {
-        effect = EffectClass::Energize;
-    }
+    let effect = bench_effect(
+        declared,
+        ask.access.requires_arming && (!ask.access.product_type || vendor.is_some()),
+    );
     if !allowed(ask, effect, vendor, &verb.name) {
         return Err(Refusal::Refused(RefusalError::EffectRefused { effect }));
     }
