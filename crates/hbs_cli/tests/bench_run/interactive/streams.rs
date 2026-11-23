@@ -74,6 +74,19 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
             .iter()
             .any(|e| matches!(&e.body, EventBody::Subscribe(_) | EventBody::Mark(_)))
     );
+    assert!(
+        client.monitor.is_empty(),
+        "earlier client did not subscribe"
+    );
+    let stale = client.refused(
+        c::Method::Observe,
+        &c::BenchConnection {
+            session: id.session + 1,
+        },
+    );
+    assert_eq!(stale.data.kind, Known::Known(c::ErrorKind::InvalidRequest));
+    let subscribed: c::BenchConnection = client.ok(c::Method::Observe, &id);
+    assert_eq!(subscribed, id);
     start.selection.tests = vec!["level".into()];
     let level = run(&mut client, &start);
     assert!(level.events.iter().any(|e| matches!(&e.body, EventBody::Read(r) if r.reading.as_str() == "speed" && !r.values.is_empty())));
@@ -81,6 +94,49 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
         &e.body,
         EventBody::Stream(_) | EventBody::Subscribe(_) | EventBody::Mark(_)
     )));
+    let read = level
+        .events
+        .iter()
+        .find_map(|e| match &e.body {
+            EventBody::Read(r) if r.reading.as_str() == "speed" => Some(r),
+            _ => None,
+        })
+        .unwrap();
+    let field = &read.values[0];
+    let speed = loop {
+        if let Some(hit) = client.monitor.iter().find_map(|b| {
+            b.readings
+                .iter()
+                .find(|r| r.reading == "speed")
+                .map(|sample| (b, sample))
+        }) {
+            break hit;
+        }
+        client.read();
+    };
+    assert_eq!(speed.0.session, id.session);
+    assert!(speed.0.sequence > 0);
+    assert_eq!(speed.0.clock, Known::Known(hbs_schema::ClockName::Engine));
+    assert_eq!(
+        (&*speed.1.role, &*speed.1.field),
+        (read.role.as_str(), field.field.as_str())
+    );
+    assert_eq!(speed.1.source, Known::Known(hbs_schema::Source::Bench));
+    assert_eq!(speed.1.origin, Known::Known(field.origin));
+    assert_eq!(
+        (speed.1.clock.clone(), speed.1.interval),
+        (Known::Known(field.clock), Some(field.t))
+    );
+    assert!(
+        matches!(&speed.1.value,Some(c::EvidenceValue::Quantity{value,unit}) if value.to_string()=="10" && unit=="rpm")
+    );
+    assert!(
+        !client
+            .monitor
+            .iter()
+            .flat_map(|b| &b.readings)
+            .any(|r| r.reading == "alarm")
+    );
     let closed: c::BenchObservation = client.ok(c::Method::CloseBench, &id);
     assert!(closed.closed);
     let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});

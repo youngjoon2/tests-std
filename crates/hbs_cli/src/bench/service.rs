@@ -14,6 +14,7 @@ use std::{
 };
 
 pub(crate) enum Command {
+    Observe(c::BenchConnection),
     Discover(c::DiscoveryQuery),
     Inspect(c::BenchFiles),
     Connect(c::BenchFiles),
@@ -35,7 +36,7 @@ impl Command {
     pub(super) fn session(&self) -> Option<u64> {
         match self {
             Self::Arm(a) => Some(a.session),
-            Self::Keep(a) | Self::Safe(a) | Self::Close(a) => Some(a.session),
+            Self::Observe(a) | Self::Keep(a) | Self::Safe(a) | Self::Close(a) => Some(a.session),
             Self::Permit(a) => Some(a.approval.session),
             Self::Start { session, .. } => Some(*session),
             _ => None,
@@ -43,6 +44,7 @@ impl Command {
     }
 }
 pub(crate) enum Response {
+    Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),
     Observation(c::BenchObservation),
     Error(c::ErrorKind, String),
@@ -52,6 +54,7 @@ pub(crate) enum Update {
     DiagnosticFailed,
     Reply(Id, Box<Response>),
     Changed(Arc<c::BenchObservation>),
+    Monitor(Arc<c::MonitorUpdate>),
     Ended(Result<(), String>),
 }
 pub(crate) struct Request {
@@ -72,6 +75,7 @@ struct State {
     stopped: bool,
     replies: VecDeque<(Id, Box<Response>)>,
     changed: Option<Arc<c::BenchObservation>>,
+    monitor: VecDeque<Arc<c::MonitorUpdate>>,
     ended: Option<Result<(), String>>,
     connected: bool,
     normal_busy: Option<Id>,
@@ -170,6 +174,20 @@ impl Mailbox {
         drop(s);
         self.owner.wake();
     }
+    /// The consumer sees evictions as gaps in the producer's per-session sequence.
+    pub fn monitor(&self, batch: c::MonitorUpdate) {
+        const QUEUED_BATCHES: usize = 8;
+        let mut state = self.state();
+        if state.lost {
+            return;
+        }
+        if state.monitor.len() == QUEUED_BATCHES {
+            state.monitor.pop_front();
+        }
+        state.monitor.push_back(Arc::new(batch));
+        drop(state);
+        self.owner.wake();
+    }
     pub fn connected(&self, active: bool) {
         self.state().connected = active;
         self.owner.wake();
@@ -221,6 +239,9 @@ impl Mailbox {
                 return Poll::Ready(Update::DiagnosticFailed);
             }
             _ => {}
+        }
+        if let Some(update) = s.monitor.pop_front() {
+            return Poll::Ready(Update::Monitor(update));
         }
         if let Some(reason) = s.ended.take() {
             return Poll::Ready(Update::Ended(reason));

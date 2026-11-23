@@ -107,6 +107,20 @@ impl ControlEvents {
         if let Some(end) = &state.end {
             return Err(ClientError::Ended(end.clone()));
         }
+        if c::Method::parse(method) == Some(c::Method::MonitorChanged) {
+            if !state.ready
+                || !state
+                    .targets
+                    .contains(&crate::Known::Known(crate::Target::Bench))
+            {
+                return Err(codec::unexpected(message));
+            }
+            let update: c::MonitorUpdate = codec::body(message, "params")?;
+            if update.session == 0 || update.sequence == 0 {
+                return Err(codec::unexpected(message));
+            }
+            return Ok(ClientEvent::Monitor(std::sync::Arc::new(update)));
+        }
         if c::Method::parse(method) == Some(c::Method::BenchChanged) {
             let observation: c::BenchObservation = codec::body(message, "params")?;
             if !state.ready

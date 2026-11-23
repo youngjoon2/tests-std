@@ -1,7 +1,8 @@
 //! Explicit manual requests and event-driven monitor samples.
 use super::EvidenceValue;
 use crate::{Known, device::ArgValue};
-use hbs_schema::{ClockName, Nanos, Origin, Source, TimeInterval};
+pub use hbs_schema::{ClockName, Nanos};
+use hbs_schema::{Origin, Source, TimeInterval};
 spelling_table!(ManualKind,2,{Read=>"read",Invoke=>"invoke"});
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManualLimit {

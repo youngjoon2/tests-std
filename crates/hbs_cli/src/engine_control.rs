@@ -552,6 +552,7 @@ fn serve(
                                 | c::Method::Keep
                                 | c::Method::MakeSafe
                                 | c::Method::CloseBench
+                                | c::Method::Observe
                                 | c::Method::IssuePermit),
                             ),
                             Some(id),
@@ -562,6 +563,7 @@ fn serve(
                             }
                             Some(service) => {
                                 let command = match method {
+                                    c::Method::Observe => body(&message).map(Command::Observe),
                                     c::Method::Discover => body(&message).map(Command::Discover),
                                     c::Method::Inspect => body(&message).map(Command::Inspect),
                                     c::Method::Connect => body(&message).map(Command::Connect),
@@ -859,10 +861,14 @@ fn serve(
                 Some(Err(failure("bench diagnostic queue is full")))
             }
             Ready::Bench(service::Update::Reply(id, response)) => Some(match *response {
+                service::Response::Monitoring(connection) => respond(&server, &id, &connection),
                 service::Response::Discovery(data) => respond(&server, &id, &data),
                 service::Response::Observation(data) => respond(&server, &id, &data),
                 service::Response::Error(kind, detail) => reject(&server, &id, kind, Some(detail)),
             }),
+            Ready::Bench(service::Update::Monitor(batch)) => {
+                Some(notify(&server, c::Method::MonitorChanged, &*batch))
+            }
             Ready::Bench(service::Update::Changed(report)) => {
                 Some(notify(&server, c::Method::BenchChanged, &*report))
             }

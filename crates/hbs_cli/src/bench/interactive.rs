@@ -176,6 +176,8 @@ fn connect(
     let mut live = Live {
         env,
         selection: &selection,
+        monitor: super::monitor::Monitor::new(generation),
+        observing: false,
         evidence: Arc::new(evidence),
         report,
         diagnostics,
@@ -223,6 +225,8 @@ pub(super) struct Running {
 pub(super) struct Live<'a> {
     pub env: Environment<'a>,
     pub selection: &'a Selection,
+    pub monitor: super::monitor::Monitor,
+    pub observing: bool,
     evidence: Arc<OpenEvidence>,
     pub report: c::BenchObservation,
     pub diagnostics: Diagnostics,
@@ -463,7 +467,7 @@ impl Live<'_> {
             .take()
             .ok_or_else(|| error("걸린 입력 검사 요청 없음"))
     }
-    pub fn record(&mut self, body: &EventBody) -> Result<(), CliError> {
+    pub fn record(&mut self, body: &EventBody, now: Nanos) -> Result<(), CliError> {
         self.power.recorded(body)?;
         if let Some(run) = &mut self.running {
             run.store.append(body).map_err(CliError::Store)?;
@@ -494,6 +498,9 @@ impl Live<'_> {
                 }
                 _ => {}
             }
+        }
+        if let Some(batch) = self.monitor.record(body, now, self.observing)? {
+            self.env.mail.monitor(batch);
         }
         if observation::record(&mut self.report, body) {
             self.publish()?;
@@ -607,6 +614,7 @@ impl Live<'_> {
             store.append(event).map_err(CliError::Store)?;
             bridge.recorded(event);
         }
+        self.monitor.start_run();
         self.running = Some(Running { store, bridge });
         self.report.state = Known::Known(c::BenchPhase::Running);
         self.publish()?;

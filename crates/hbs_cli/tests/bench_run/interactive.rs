@@ -34,6 +34,7 @@ fn control_owner() {
 struct Client {
     child: Started,
     notices: Vec<c::BenchObservation>,
+    monitor: Vec<c::MonitorUpdate>,
     finished: Vec<c::Finished>,
     sequence: u32,
     next_heartbeat: std::time::Instant,
@@ -51,6 +52,7 @@ impl Client {
                 support::PROGRAM,
             ),
             notices: Vec::new(),
+            monitor: Vec::new(),
             finished: Vec::new(),
             sequence: 0,
             next_heartbeat: std::time::Instant::now() + Duration::from_millis(500),
@@ -95,6 +97,11 @@ impl Client {
                 match c::Method::parse(method).unwrap() {
                     c::Method::BenchChanged => self.notices.push(
                         c::BenchObservation::decode(message.field("params").unwrap())
+                            .unwrap()
+                            .value,
+                    ),
+                    c::Method::MonitorChanged => self.monitor.push(
+                        c::MonitorUpdate::decode(message.field("params").unwrap())
                             .unwrap()
                             .value,
                     ),

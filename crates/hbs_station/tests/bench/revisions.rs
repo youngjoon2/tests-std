@@ -162,3 +162,45 @@ fn window_close_requires_a_fresh_closed_observation_for_every_channel_including_
     bench.observation = Some(Arc::new(sample));
     assert!(!bench.close_confirmed(7));
 }
+
+#[test]
+fn monitor_history_distinguishes_transport_gaps_reported_loss_and_its_own_eviction() {
+    use hbs_engine_client::{ClientEvent, MonitorUpdate};
+    use hbs_engine_client::{ClockName, Nanos};
+    let mut state = BenchSnapshot::default();
+    state.answered(BenchOperation::Connect, None, report(5, Some(1), false));
+    let push = |s: &mut BenchSnapshot, session, sequence, lost| {
+        s.observe_monitor(&ClientEvent::Monitor(Arc::new(MonitorUpdate {
+            session,
+            sequence,
+            lost,
+            at: Nanos(sequence),
+            clock: Known::Known(ClockName::Engine),
+            readings: vec![],
+            console: vec![format!("example {sequence}")],
+        })))
+    };
+    assert!(!push(&mut state, 4, 40, 90));
+    assert!(push(&mut state, 5, 2, 7));
+    let old = state.monitor.clone();
+    assert!(!push(&mut state, 5, 2, 400));
+    for n in 4..=131 {
+        assert!(push(&mut state, 5, n, 0));
+    }
+    assert_eq!(
+        (
+            state.monitor.missing_batches,
+            state.monitor.reported_loss,
+            state.monitor.evicted
+        ),
+        (2, 7, 1)
+    );
+    assert_eq!(state.monitor.batches.len(), 128);
+    assert_eq!(state.monitor.batches.front().unwrap().sequence, 4);
+    assert_eq!(old.batches.len(), 1);
+    assert_eq!(old.batches[0].console, ["example 2"]);
+    state.answered(BenchOperation::Connect, None, report(6, Some(1), false));
+    assert!(!push(&mut state, 5, 140, 2));
+    assert_eq!(state.monitor.session, Some(6));
+    assert!(state.monitor.batches.is_empty());
+}

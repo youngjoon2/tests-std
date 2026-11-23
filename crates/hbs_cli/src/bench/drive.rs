@@ -393,7 +393,7 @@ impl Drive<'_, '_, '_> {
                                         deadline_ns: at.0,
                                     });
                         }
-                        live.record(&body)
+                        live.record(&body, now)
                     }
                 };
                 if let Err(e) = write {
@@ -678,7 +678,13 @@ impl Drive<'_, '_, '_> {
     fn event(&mut self, event: LinkEvent) -> Result<(), CliError> {
         let now = self.now()?;
         match event {
-            LinkEvent::Diagnostic { bytes, .. } => {
+            LinkEvent::Diagnostic { bytes, endpoint } => {
+                if let Output::Live(live) = &mut self.host
+                    && live.observing
+                {
+                    let batch = live.monitor.diagnostic(&endpoint, &bytes, now)?;
+                    live.env.mail.monitor(batch);
+                }
                 let writer: &mut dyn std::io::Write = match &mut self.host {
                     Output::Cli(h) => h.err,
                     Output::Live(l) => &mut l.diagnostics,

@@ -12,6 +12,8 @@ use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BenchOperation {
+    Observe,
+    Manual,
     Discover,
     Preflight,
     Connect,
@@ -24,6 +26,8 @@ pub enum BenchOperation {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BenchRequest {
+    Observe,
+    Manual(Box<monitor::ManualRequest>),
     Discover(DiscoveryQuery),
     Preflight(BenchFiles),
     Connect(BenchFiles),
@@ -36,6 +40,10 @@ pub enum BenchRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BenchFault {
+    ReplySession {
+        expected: Option<u64>,
+        reported: u64,
+    },
     Client(ClientError),
     SessionMismatch {
         expected: Option<u64>,
@@ -46,6 +54,9 @@ impl BenchFault {
     pub fn description(&self) -> String {
         match self {
             Self::Client(e) => e.detail(),
+            Self::ReplySession { expected, reported } => {
+                format!("응답의 연결 세대 불일치 · {expected:?} · {reported}")
+            }
             Self::SessionMismatch { expected, reported } => format!(
                 "연결 세대 불일치 · {} · {}",
                 expected.map_or_else(|| "없음".into(), |n| n.to_string()),
@@ -56,6 +67,10 @@ impl BenchFault {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BenchSnapshot {
+    pub observing: Option<u64>,
+    pub monitor: Arc<monitor::MonitorSnapshot>,
+    pub last_manual: Option<Arc<monitor::ManualResult>>,
+    pub(super) halt: Option<(String, u64)>,
     pub candidates: Option<Arc<[DiscoveryCandidate]>>,
     pub discovery_issues: Arc<[String]>,
     pub observation: Option<Arc<BenchObservation>>,
@@ -262,6 +277,10 @@ impl BenchSnapshot {
         let session = report.session;
         if op == BenchOperation::Connect && !report.closed {
             self.connection = Some(session);
+            self.observing = None;
+            self.monitor = Arc::new(monitor::MonitorSnapshot::for_session(session));
+            self.halt = None;
+            self.last_manual = None;
         }
         self.publish(report);
         if op == BenchOperation::Connect
@@ -290,6 +309,8 @@ impl BenchSnapshot {
 }
 
 enum Response {
+    Monitoring(BenchConnection),
+    Manual(monitor::ManualResult),
     Observation(BenchObservation),
     Discovery(DiscoveryResult),
 }
@@ -351,7 +372,10 @@ impl Station {
         if (bench.stale || bench.selection_changed)
             && matches!(
                 request,
-                BenchRequest::Arm(_) | BenchRequest::Keep | BenchRequest::IssuePermit(_)
+                BenchRequest::Arm(_)
+                    | BenchRequest::Keep
+                    | BenchRequest::Manual(_)
+                    | BenchRequest::IssuePermit(_)
             )
         {
             return Err(StationError::BenchDataStale);
@@ -376,6 +400,26 @@ impl Station {
                 .boxed()
         };
         let (op, reply) = match &request {
+            BenchRequest::Manual(req) => {
+                bench.manual_available(req)?;
+                (
+                    BenchOperation::Manual,
+                    control.manual(req).map(|r| r.map(Response::Manual)).boxed(),
+                )
+            }
+            BenchRequest::Observe => {
+                let connection = current()?;
+                if bench.observing == Some(connection.session) {
+                    return Ok(());
+                }
+                (
+                    BenchOperation::Observe,
+                    control
+                        .observe(&connection)
+                        .map(|r| r.map(Response::Monitoring))
+                        .boxed(),
+                )
+            }
             BenchRequest::Discover(query) => (
                 BenchOperation::Discover,
                 control
@@ -435,6 +479,31 @@ impl Station {
                 let data = &mut Arc::make_mut(&mut station.snapshot).bench;
                 data.pending = None;
                 match result {
+                    Ok(Response::Manual(answer)) => {
+                        if Some(answer.session) == requested_session
+                            && data.connection == requested_session
+                        {
+                            data.last_manual = Some(Arc::new(answer));
+                        } else {
+                            data.stale = true;
+                            data.error = Some(Arc::new(BenchFault::ReplySession {
+                                expected: requested_session,
+                                reported: answer.session,
+                            }));
+                        }
+                    }
+                    Ok(Response::Monitoring(connected)) => {
+                        if data.connection == Some(connected.session)
+                            && data.connection == requested_session
+                        {
+                            data.observing = data.connection;
+                        } else {
+                            data.error = Some(Arc::new(BenchFault::ReplySession {
+                                expected: requested_session,
+                                reported: connected.session,
+                            }));
+                        }
+                    }
                     Ok(Response::Discovery(list)) => {
                         data.candidates = Some(list.candidates.into());
                         data.discovery_issues = list.issues.into();
@@ -459,12 +528,15 @@ impl Station {
                         }
                     }
                     Err(error) => {
-                        if !matches!(op, BenchOperation::Preflight | BenchOperation::Discover)
-                            && !matches!(
-                                (&error, op),
-                                (ClientError::Remote(_), BenchOperation::Connect)
-                            )
-                        {
+                        if !matches!(
+                            op,
+                            BenchOperation::Preflight
+                                | BenchOperation::Discover
+                                | BenchOperation::Observe
+                        ) && !matches!(
+                            (&error, op),
+                            (ClientError::Remote(_), BenchOperation::Connect)
+                        ) {
                             data.stale = true;
                         }
                         data.error = Some(Arc::new(BenchFault::Client(error)));

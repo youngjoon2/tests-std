@@ -118,6 +118,16 @@ impl Station {
                 if this
                     .update(cx, |s, cx| {
                         if s.snapshot.generation == generation {
+                            if matches!(
+                                event,
+                                ClientEvent::Monitor(_)
+                                    | ClientEvent::Debug(_)
+                                    | ClientEvent::Finished(_)
+                                    | ClientEvent::Ended(_)
+                            ) && Arc::make_mut(&mut s.snapshot).bench.observe_monitor(&event)
+                            {
+                                cx.emit(StationEvent::Changed(s.snapshot()));
+                            }
                             if let ClientEvent::Bench(report) = &event
                                 && Arc::make_mut(&mut s.snapshot)
                                     .bench

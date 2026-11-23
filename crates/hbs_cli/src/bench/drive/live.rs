@@ -103,6 +103,11 @@ impl Drive<'_, '_, '_> {
                     control: SessionControl::Safety,
                 }))
             }
+            Command::Observe(connection) => {
+                live.observing = true;
+                live.env.mail.reply(id, Response::Monitoring(connection));
+                Ok(())
+            }
             Command::Keep(_) => {
                 if live.busy() || !live.armed {
                     live.env.mail.reject(id, error("유지할 유휴 무장 없음"));

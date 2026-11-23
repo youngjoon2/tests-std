@@ -241,6 +241,7 @@ impl Runs {
             .checked_add(1)
             .ok_or_else(|| RunError::InvalidInput("이력 읽기 번호를 모두 사용함".into()))?;
         let generation = self.history_generation;
+        self.history_root = Some(out.into());
         Arc::make_mut(&mut self.snapshot).history = HistoryState::Reading;
         self.changed(cx);
         let out = Arc::from(out);

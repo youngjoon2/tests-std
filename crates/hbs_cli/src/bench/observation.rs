@@ -790,7 +790,7 @@ pub(super) fn call(
     replace(&mut report.evidence, result);
     Ok(())
 }
-fn domain_value(value: &hbs_schema::Value) -> Result<V, CliError> {
+pub(super) fn domain_value(value: &hbs_schema::Value) -> Result<V, CliError> {
     use hbs_schema::Value;
     Ok(match value {
         Value::Quantity(q) => quantity(q),

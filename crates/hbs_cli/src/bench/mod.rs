@@ -6,6 +6,7 @@ mod connection;
 mod discovery;
 mod drive;
 mod interactive;
+mod monitor;
 mod observation;
 mod selection;
 pub(crate) mod service;

@@ -2,6 +2,8 @@
 mod control;
 pub mod debug;
 mod load;
+mod removal;
+pub use removal::SelectedRemoval;
 mod result;
 pub use result::*;
 #[cfg(feature = "fixtures")]
@@ -160,6 +162,10 @@ pub struct RunsSnapshot {
 }
 #[derive(Clone, Debug)]
 pub enum RunsEvent {
+    RemovalFinished {
+        folder: Arc<Path>,
+        result: Result<(), RunError>,
+    },
     ControlError {
         id: RunId,
         detail: Arc<str>,
@@ -191,6 +197,9 @@ pub struct Runs {
     active: Option<control::Active>,
     next_id: u64,
     history_generation: u64,
+    history_root: Option<Arc<Path>>,
+    removal_owner: Arc<()>,
+    removing: Option<Arc<Path>>,
     snapshot: Arc<RunsSnapshot>,
 }
 impl EventEmitter<RunsEvent> for Runs {}
@@ -200,6 +209,9 @@ impl Runs {
             active: None,
             next_id: 0,
             history_generation: 0,
+            history_root: None,
+            removal_owner: Arc::new(()),
+            removing: None,
             snapshot: Arc::new(RunsSnapshot {
                 current: None,
                 last: None,

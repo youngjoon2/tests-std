@@ -535,3 +535,94 @@ async fn missing_lf_reports_the_real_tail_bytes_and_line_number_without_expandin
     );
     fs::remove_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
 }
+
+#[gpui::test]
+async fn removal_requires_the_current_history_confirmation_and_keeps_the_neighbor(
+    cx: &mut TestAppContext,
+) {
+    use hbs_record::{EventBody, fixtures::events_pass};
+    let root = hbs_testkit::scratch_dir("selected-removal");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let other = cx.new(Runs::new);
+    let mut hand = include_str!("../../../../fixtures/s5/control/history-removal.cases").lines();
+    assert_eq!(hand.next(), Some("hbs-cases 1 history-removal"));
+    let mut folders = Vec::new();
+    for label in ["selected", "neighbor"] {
+        let row: Vec<_> = hand.next().unwrap().split_whitespace().collect();
+        assert_eq!(row.len(), 3);
+        assert_eq!(row[0], label);
+        let mut writer =
+            hbs_run_store::create_run(&root, row[1], row[2], hbs_schema::Source::Simulated)
+                .unwrap();
+        let EventBody::Header(mut header) = events_pass().remove(0).body else {
+            panic!("hand header")
+        };
+        header.started_utc = row[1].into();
+        header.run = row[2].into();
+        writer.append(&EventBody::Header(header)).unwrap();
+        writer.append(&EventBody::Tail).unwrap();
+        folders.push(writer.folder().to_owned());
+    }
+    let refresh = |service: &Entity<Runs>, cx: &mut TestAppContext| {
+        service
+            .update(cx, |s, cx| s.read_history(&root, cx))
+            .unwrap()
+    };
+    async fn ready(events: &mut UnboundedReceiver<RunsEvent>) {
+        while let Some(e) = events.next().await {
+            if matches!(&e,RunsEvent::Changed(s) if matches!(s.history,HistoryState::Ready(_))) {
+                return;
+            }
+        }
+        panic!("closed before history ready");
+    }
+    refresh(&service, cx);
+    ready(&mut events).await;
+    let prepare = |cx: &mut TestAppContext| {
+        service
+            .update(cx, |s, cx| s.select_removal(&folders[0], cx))
+            .unwrap()
+    };
+    let bytes = fs::read(folders[1].join("run.jsonl")).unwrap();
+    assert_eq!(hand.next(), Some("cancel both-present"));
+    drop(prepare(cx).await.unwrap());
+    assert!(folders.iter().all(|p| p.is_dir()));
+    assert_eq!(hand.next(), Some("history-reloaded old-confirm-refused"));
+    let old = prepare(cx).await.unwrap();
+    refresh(&service, cx);
+    ready(&mut events).await;
+    assert!(
+        service
+            .update(cx, |s, cx| s.confirm_removal(old, cx))
+            .is_err()
+    );
+    assert_eq!(hand.next(), Some("other-model confirm-refused"));
+    let wrong = prepare(cx).await.unwrap();
+    assert!(
+        other
+            .update(cx, |s, cx| s.confirm_removal(wrong, cx))
+            .is_err()
+    );
+    assert_eq!(
+        hand.next(),
+        Some("confirm selected-absent neighbor-byte-exact")
+    );
+    assert!(hand.next().is_none());
+    let confirmed = prepare(cx).await.unwrap();
+    assert_eq!(confirmed.folder(), folders[0]);
+    service
+        .update(cx, |s, cx| s.confirm_removal(confirmed, cx))
+        .unwrap();
+    loop {
+        if let RunsEvent::RemovalFinished { folder, result } = events.next().await.unwrap() {
+            assert_eq!(folder.as_ref(), folders[0]);
+            result.unwrap();
+            break;
+        }
+    }
+    assert!(!folders[0].exists());
+    assert_eq!(fs::read(folders[1].join("run.jsonl")).unwrap(), bytes);
+    ready(&mut events).await;
+    fs::remove_dir_all(root).unwrap();
+}

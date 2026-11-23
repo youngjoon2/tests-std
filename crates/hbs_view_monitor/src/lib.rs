@@ -41,8 +41,9 @@ impl MonitorPanel {
             return;
         }
         let rows: Vec<SharedString> = snapshot
-            .readings
+            .batches
             .iter()
+            .flat_map(|b| b.readings.iter())
             .map(|reading| {
                 format!(
                     "{}.{} · {} · {} · {}",
@@ -65,8 +66,9 @@ impl MonitorPanel {
             })
             .chain(
                 snapshot
-                    .console
+                    .batches
                     .iter()
+                    .flat_map(|b| b.console.iter())
                     .map(|line| SharedString::from(line.to_string())),
             )
             .collect();
