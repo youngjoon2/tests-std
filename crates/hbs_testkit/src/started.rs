@@ -226,9 +226,14 @@ impl Started {
         }
     }
 
+    /// Delivers control EOF without waiting for the child's remaining safety work.
+    pub fn close_input(&mut self) {
+        self.close.take();
+    }
+
     /// Closes input, waits for the whole tree to end by itself, then reaps and collects it.
     pub fn finish(mut self) -> Bounded {
-        self.close.take();
+        self.close_input();
         let ended = self
             .job
             .wait_by(job::deadline_after(self.start, self.limits.case));

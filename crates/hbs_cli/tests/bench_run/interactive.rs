@@ -741,6 +741,14 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     let mut client = Client::open(&case.folder);
     let opened: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    use hbs_cli::MachineProcesses;
+    let locked = store.device_locks().unwrap();
+    assert_eq!(locked.len(), 1);
+    let original = locked[0].owner.adapters[0].process;
+    assert_eq!(
+        hbs_cli::SystemProcesses.observe(original),
+        m::ProcessLife::Alive
+    );
     let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&opened));
     assert_eq!(armed.state, Known::Known(c::BenchPhase::Armed));
     let result: c::BenchObservation = client.ok(
@@ -757,7 +765,18 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
     assert_eq!(ch.role.as_deref(), Some("cooler"));
     assert_eq!(ch.outcome, Some(Known::Known(c::ChannelOutcome::Unknown)));
     assert!(ch.detail.as_ref().is_some_and(|d| !d.is_empty()), "{ch:?}");
-    assert_eq!(store.device_locks().unwrap().len(), 1);
+    assert_eq!(store.device_locks().unwrap(), locked);
+    assert!(
+        ch.detail
+            .as_deref()
+            .is_some_and(|v| v.contains("restart_failed")),
+        "{ch:?}"
+    );
+    assert_eq!(
+        hbs_cli::SystemProcesses.observe(original),
+        m::ProcessLife::Gone
+    );
+    assert!(store.survivors().unwrap().is_empty());
     assert!(
         client
             .refused(
@@ -773,6 +792,8 @@ fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unkno
     let finished = client.child.finish();
     assert_eq!(finished.exit_code, Some(0));
     peer.finish();
+    assert!(store.device_locks().unwrap().is_empty());
+    assert!(store.survivors().unwrap().is_empty());
     let journal = fs::read_to_string(case.folder.join("close-loss.bytes")).unwrap();
     assert_eq!(
         journal.lines().skip(1).collect::<Vec<_>>(),

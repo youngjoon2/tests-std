@@ -190,4 +190,6 @@
 | 무인 허가 발급 | 무장 전 요청, 잘못된 신원·지문·만료·워치독, 허가 파일 쓰기 경합을 주입한다. 거부 이유와 허가 파일·관찰에 발급 결과가 없는지 확인한다. 저장 실패에서 재시도나 추가 장비 호출이 없어야 한다. | `issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role`, `changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant`, `a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes` |
 | EOF 보고의 관찰 경합 | 여덟 완료 사건과 아홉 진단을 두 순서로 넣고, 관찰자를 자식 종료까지 멈춘 ASCII·HEX 릴레이에서 손으로 쓴 여덟 채널의 바이트·횟수·순서와 진단을 대조한다. | `delayed_eof_consumer_keeps_all_eight_frames_and_nine_diagnostic_lines_in_both_pipe_orders`, `ascii_and_hex_eof_finish_all_eight_channels_with_the_observer_paused_until_exit` |
 
+실행이 없는 유휴 벤치의 안전 결과는 station의 채널 상태와 통전 기록부에 남는다. 이때 별도의 실행 기록은 생기지 않는다. 미확인 닫기가 끝난 뒤 제어 EOF가 오면 살아 있는 미확인 장비에는 저장 계획이 남는다. `unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes`는 EOF의 STOP 응답을 보류해 그 동안 어댑터가 살아 있고 잠금이 유지되는지, 응답 뒤에는 종료·해제가 끝나는지 검사한다. `a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unknown`은 원래 어댑터가 종료되고 재열기까지 실패한 경우의 잠금·기록부를 검사한다.
+
 실제 장비, Windows 시스템 대화상자 및 호스트 정전은 소유자 확인 범위다. 어댑터와 엔진 시각의 같은 기준 또는 스트림 전달 상한을 제품 벤치가 보장하지 않는다. 판정 49·50에 따라 시간 판정에는 기존 장벽·호스트 수신 규칙이 적용된다.

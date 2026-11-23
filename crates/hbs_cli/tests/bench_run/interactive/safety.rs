@@ -178,3 +178,111 @@ fn explicit_safety_while_idle_revokes_once() {
         explicit_safety(Position::Idle);
     }
 }
+
+/// The adapter is still live after an acknowledged STOP whose confirmation reading
+/// belongs to a group the driver does not offer. Hold its *EOF* STOP acknowledgement
+/// to observe the process and the machine lock before and after completion.
+#[test]
+fn unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes() {
+    if support::supervised(
+        "bench_run::interactive::safety::unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes",
+    ) {
+        return;
+    }
+    use hbs_cli::MachineProcesses;
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let pack = case.project.join(".hbstudio/packs/demo");
+    let ty = pack.join("types/fan.type.toml");
+    fs::write(
+        &ty,
+        fs::read_to_string(&ty)
+            .unwrap()
+            .replace("[reading.state]", "[group.feedback.reading.state]"),
+    )
+    .unwrap();
+    let desc = pack.join("fan.driver.toml");
+    let text = fs::read_to_string(&desc)
+        .unwrap()
+        .replace("200 ms", "2 s")
+        .replace(
+            "[verb.stop]\nsend = \"STOP\"",
+            "[verb.stop]\nsend = \"STOP\"\nreply = \"ACK\"",
+        );
+    let begin = text.find("[reading.state]").unwrap();
+    let end = text[begin..].find("[safe]").unwrap() + begin;
+    let mut text = text;
+    text.replace_range(begin..end, "");
+    fs::write(&desc, text).unwrap();
+    let mut diag = Vec::new();
+    let enabled = hbs_cli::pack_enable(
+        &hbs_cli::PackEnableRequest {
+            folder: pack,
+            interpreter: None,
+        },
+        &case.install,
+        &case.root,
+        &mut &b"demo\n"[..],
+        &mut Vec::new(),
+        &mut diag,
+    );
+    assert_eq!(
+        enabled,
+        Ok(hbs_cli::PackEnableCode::Enabled),
+        "{}",
+        String::from_utf8_lossy(&diag)
+    );
+    let peer = case.peer("eof-close.bytes", &[(5, b"ACK\n"), (5, b"ACK\n")]);
+    peer.hold_reply(14);
+    let files = inputs(&case, case.bench(peer.port()));
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let mut client = Client::open(&case.folder);
+    let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let id = c::BenchConnection {
+        session: open.session,
+    };
+    let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
+    assert_eq!(armed.state, Known::Known(c::BenchPhase::Armed));
+    let response: c::BenchObservation = client.ok(c::Method::CloseBench, &id);
+    assert!(!response.closed);
+    assert_eq!(
+        response.state,
+        Known::Known(c::BenchPhase::SafeCommanded),
+        "{response:?}"
+    );
+    assert_eq!(
+        response.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Commanded))
+    );
+    let locks = store.device_locks().unwrap();
+    assert_eq!(locks.len(), 1);
+    let adapter = locks[0].owner.adapters[0].process;
+    assert_eq!(
+        hbs_cli::SystemProcesses.observe(adapter),
+        m::ProcessLife::Alive
+    );
+    let journal = case.folder.join("eof-close.bytes");
+    let before = fs::read_to_string(&journal).unwrap();
+    assert_eq!(before.lines().skip(1).collect::<Vec<_>>(), ["ID?", "STOP"]);
+    assert!(store.survivors().unwrap().is_empty());
+    client.child.close_input();
+    peer.wait_received(14);
+    assert_eq!(
+        hbs_cli::SystemProcesses.observe(adapter),
+        m::ProcessLife::Alive
+    );
+    assert_eq!(store.device_locks().unwrap(), locks);
+    peer.release_reply();
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+    assert_eq!(
+        fs::read_to_string(journal).unwrap().strip_prefix(&before),
+        Some("STOP\n")
+    );
+    assert_eq!(
+        hbs_cli::SystemProcesses.observe(adapter),
+        m::ProcessLife::Gone
+    );
+    assert!(store.device_locks().unwrap().is_empty());
+    assert!(store.survivors().unwrap().is_empty());
+}

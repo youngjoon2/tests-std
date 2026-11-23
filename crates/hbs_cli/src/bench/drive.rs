@@ -277,6 +277,15 @@ impl Drive<'_, '_, '_> {
                 match event {
                     Ok(link) => self.event(link)?,
                     Err(Activity::Pack(w)) => self.command_event(*w, self.now()?)?,
+                    // A completed but unconfirmed round already exhausted host safing.
+                    // Preserve its evidence for close_bound and let adapter EOF run the saved plan.
+                    Err(Activity::Mail(Mail::Lost(_)))
+                        if matches!(&self.host, Output::Live(live)
+                        if live.running.is_none() && !live.armed && matches!(live.report.state,
+                            Known::Known(c::BenchPhase::SafeCommanded | c::BenchPhase::SafeUnconfirmed))) =>
+                    {
+                        break;
+                    }
                     Err(Activity::Mail(mail)) => self.mail(mail)?,
                     Err(Activity::Verified(value)) => self.verified(*value)?,
                     Err(Activity::Signal(signal)) => {
