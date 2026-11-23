@@ -81,31 +81,58 @@ mod tests {
     use super::{SaveVersion, VERSION_PIECE, VersionChain};
     use crate::digest;
 
+    fn bytes(n: usize) -> Vec<u8> {
+        (0..n).map(|i| (i % 251) as u8).collect()
+    }
+
     #[test]
     fn version_chain_preserves_the_editor_contract_across_read_boundaries() {
-        let bytes: Vec<u8> = (0..VERSION_PIECE * 2 + 17)
-            .map(|at| (at % 251) as u8)
-            .collect();
+        let bytes = bytes(VERSION_PIECE * 2 + 17);
+        // An independent chain over the contract's 64 KiB pieces, including the short tail.
         let mut expected = digest(b"");
         for piece in bytes.chunks(65_536) {
             let mut input = expected.as_str().as_bytes().to_vec();
             input.extend_from_slice(piece);
             expected = digest(&input);
         }
-        for width in [1, 7, 65_535, 65_536, 65_537, bytes.len()] {
+        let whole = SaveVersion::of(&bytes);
+        assert_eq!(whole, SaveVersion(Some(expected)));
+        for width in [1, 7, 65_535, 65_536, 65_537, 3 * VERSION_PIECE] {
             let mut chain = VersionChain::new();
+            chain.feed(&[]);
             for piece in bytes.chunks(width) {
                 chain.feed(piece);
             }
-            assert_eq!(chain.finish(), SaveVersion(Some(expected.clone())));
+            chain.feed(&[]);
+            assert_eq!(chain.finish(), whole, "parts of {width}");
         }
-        assert_ne!(SaveVersion::of(b""), SaveVersion::missing());
-        let mut changed = bytes.clone();
-        changed[65_541] ^= 1;
-        assert_ne!(SaveVersion::of(&changed), SaveVersion::of(&bytes));
+    }
+
+    #[test]
+    fn bytes_that_differ_at_the_piece_bounds_are_other_versions() {
+        let full = bytes(VERSION_PIECE);
+        let one_more = bytes(VERSION_PIECE + 1);
+        let two = bytes(2 * VERSION_PIECE);
+        assert_ne!(SaveVersion::of(&full), SaveVersion::of(&one_more));
+        assert_ne!(SaveVersion::of(&full), SaveVersion::of(&two));
         assert_ne!(
-            SaveVersion::of(&bytes[..65_536]),
-            SaveVersion::of(&bytes[..65_537])
+            SaveVersion::of(&full[..VERSION_PIECE - 1]),
+            SaveVersion::of(&full)
         );
+        let mut changed = two.clone();
+        changed[VERSION_PIECE + 5] ^= 1;
+        assert_ne!(SaveVersion::of(&two), SaveVersion::of(&changed));
+        assert_ne!(SaveVersion::of(b""), SaveVersion::of(&[0]));
+        assert_ne!(SaveVersion::of(b""), SaveVersion::missing());
+        assert!(!SaveVersion::of(b"").is_missing());
+    }
+
+    #[test]
+    fn a_version_is_the_chain_its_comment_defines() {
+        let empty = digest(b"");
+        assert_eq!(SaveVersion::of(b""), SaveVersion(Some(empty.clone())));
+        let mut first = empty.as_str().as_bytes().to_vec();
+        first.extend_from_slice(b"abc");
+        assert_eq!(SaveVersion::of(b"abc"), SaveVersion(Some(digest(&first))));
     }
 }

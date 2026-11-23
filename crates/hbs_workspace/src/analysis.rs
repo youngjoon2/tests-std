@@ -34,7 +34,7 @@ use crate::schedule::Schedule;
 use crate::text_layer::{Language, TextLayer, language};
 use crate::{
     ContextEvent, ContextSnapshot, DocumentEvent, DocumentId, DocumentSnapshot, Documents, Project,
-    ProjectEvent, TestKey, WorkspaceContext,
+    ProjectEvent, ProjectState, TestKey, WorkspaceContext,
 };
 
 /// The most analyses that run on the background executor at one time, all documents together
@@ -128,6 +128,8 @@ pub enum ProcedureProblem {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerReason {
+    /// The offered pack files conflict about the owner of a group.
+    PackGroups(hbs_plan::ReachError),
     /// The file's kind has no such layer (a TOML file has no bench layer, a file of no kind has
     /// none at all).
     NotThisKind,
@@ -318,8 +320,6 @@ pub struct DocumentAnalysis {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnalysisError {
-    /// Run preparation is declared by contract 27 part 5.
-    NotInThisStage,
     /// The current analysis has not published its inputs yet.
     AnalysisPending,
     UnknownDocument,
@@ -406,6 +406,8 @@ struct Open {
     wanted: Want,
     published: Option<Arc<DocumentAnalysis>>,
     forms: Option<Arc<crate::form::FormSources>>,
+    run_inputs: Option<crate::RunInputsState>,
+    run_paths: Vec<Option<Arc<Path>>>,
     /// The canonical path of each input of the published analysis, in the order of its
     /// `inputs`; `None` where none could be made.
     canonical: Arc<[Option<Arc<Path>>]>,
@@ -419,6 +421,7 @@ struct Open {
 
 /// One analysis to make on the background executor.
 struct Job {
+    root: Option<Arc<Path>>,
     key: AnalysisKey,
     kind: FileKind,
     path: Arc<Path>,
@@ -435,6 +438,8 @@ struct Job {
 
 /// What one job made.
 struct Made {
+    run_inputs: crate::RunInputsState,
+    run_paths: Vec<Option<Arc<Path>>>,
     forms: Option<Arc<crate::form::FormSources>>,
     analysis: DocumentAnalysis,
     /// The canonical path of each input of the analysis, in the order of its `inputs`.
@@ -472,6 +477,53 @@ impl Beyond {
 }
 
 impl Job {
+    fn saved_inputs(
+        &self,
+        text: &TextLayer,
+        beyond: &Beyond,
+        reader: &mut crate::beside::Reader<'_>,
+    ) -> crate::RunInputsState {
+        use crate::{RunInputsReason as Reason, RunInputsState as State};
+        let Some(script) = text.script.as_ref() else {
+            return State::Unavailable(Reason::NotATest);
+        };
+        let Some(leaf) = self.dut.as_ref() else {
+            return State::Unavailable(Reason::NoDutProfile);
+        };
+        if let Some(reason) = beyond.layers.iter().find_map(|layer| match layer {
+            LayerState::Unavailable(reason) => Some(reason),
+            _ => None,
+        }) {
+            return State::Unavailable(Reason::Layer(reason.clone()));
+        }
+        let ready = match &self.registry {
+            Ok(ready) => ready,
+            Err(reason) => return State::Unavailable(Reason::Layer(reason.clone())),
+        };
+        let Some(out) = self
+            .root
+            .as_deref()
+            .and_then(|root| crate::run_folder(root, ready))
+        else {
+            return State::Unavailable(Reason::NoRunFolder);
+        };
+        match crate::run_inputs::saved(
+            crate::run_inputs::Source {
+                key: self.key,
+                path: &self.path,
+                text: &self.text,
+                script,
+                leaf,
+                ready,
+                out,
+            },
+            reader,
+        ) {
+            Ok(inputs) => State::Ready(inputs),
+            Err(reason) => State::Unavailable(reason),
+        }
+    }
+
     /// The analysis of the job (27.32): the text layer, then the registry and the bench layer
     /// with what they read beside the document, the packs it uses and the plan.
     fn run(self) -> Made {
@@ -549,6 +601,15 @@ impl Job {
                 Beyond::only([not_this_kind(), not_this_kind(), not_this_kind()]),
             ),
         };
+        let run_inputs = self.saved_inputs(&text, &beyond, &mut reader);
+        let run_paths = match &run_inputs {
+            crate::RunInputsState::Ready(ready) => ready
+                .files
+                .iter()
+                .map(|input| reader.canonical(&input.path))
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
         let findings: Arc<[Finding]> = if beyond.findings.is_empty() {
             text.findings
         } else {
@@ -589,6 +650,8 @@ impl Job {
         };
         let read = reader.learned();
         Made {
+            run_inputs,
+            run_paths,
             forms: beyond.forms,
             analysis,
             canonical,
@@ -608,6 +671,9 @@ fn usable(state: &RegistryState) -> Result<&RegistryReady, LayerReason> {
         } => ready,
         RegistryState::Loading { previous: None } => return Err(LayerReason::RegistryLoading),
     };
+    if let Some(error) = ready.group_problem() {
+        return Err(LayerReason::PackGroups(error.clone()));
+    }
     match ready.project_file() {
         ProjectFileState::NoFolder | ProjectFileState::NotFound | ProjectFileState::Read(_) => {
             Ok(ready)
@@ -726,6 +792,51 @@ impl Analysis {
             inputs: key.inputs,
             context: key.context,
         })
+    }
+
+    pub fn run_inputs(&self, id: DocumentId) -> crate::RunInputsState {
+        use crate::{RunInputsReason as Reason, RunInputsState as State};
+        let Some(open) = self.find(id) else {
+            return State::Unavailable(Reason::NotATest);
+        };
+        if open.kind != FileKind::Test {
+            return State::Unavailable(Reason::NotATest);
+        }
+        if open.running.is_some()
+            || self.schedule.waiting(id).is_some()
+            || matches!(self.registry.as_ref(), RegistryState::Loading { .. })
+            || open
+                .published
+                .as_ref()
+                .is_none_or(|a| a.key != open.wanted.key)
+        {
+            return State::Unavailable(Reason::Stale);
+        }
+        let mut files: Vec<_> = self
+            .dirty
+            .contains_key(&id)
+            .then(|| open.path.clone())
+            .into_iter()
+            .collect();
+        // A saved import can name the same file differently from Documents::open. Return
+        // the path of the open editor that can actually save it.
+        for input in open.canonical.iter().chain(&open.run_paths).flatten() {
+            if let Some(doc) = self
+                .dirty
+                .iter()
+                .find(|(_, file)| file.as_path() == input.as_ref())
+                .and_then(|(id, _)| self.find(*id))
+                && !files.contains(&doc.path)
+            {
+                files.push(doc.path.clone());
+            }
+        }
+        if !files.is_empty() {
+            return State::Unavailable(Reason::Unsaved(files.into()));
+        }
+        open.run_inputs
+            .clone()
+            .unwrap_or(State::Unavailable(Reason::Stale))
     }
 
     /// The files of the published analysis of `id` that are open with unsaved edits: the
@@ -929,6 +1040,8 @@ impl Analysis {
             wanted,
             published: None,
             forms: None,
+            run_inputs: None,
+            run_paths: Vec::new(),
             canonical: Arc::from([]),
             unsaved: Arc::from([]),
             running: None,
@@ -1089,7 +1202,13 @@ impl Analysis {
             self.attached.insert(job, asked);
         }
         let open = &self.open[index];
+        let root = match self._project.read(cx).state().as_ref() {
+            ProjectState::Ready(snapshot) => Some(snapshot.root().clone()),
+            ProjectState::Scanning { root, .. } => Some(root.clone()),
+            _ => None,
+        };
         let work = Job {
+            root,
             key,
             kind: open.kind,
             path: Arc::clone(&open.path),
@@ -1120,6 +1239,8 @@ impl Analysis {
     fn finish(&mut self, id: DocumentId, job: u64, made: Made, cx: &mut Context<Self>) {
         self.schedule.finished(id);
         let Made {
+            run_inputs,
+            run_paths,
             forms,
             analysis,
             canonical,
@@ -1144,6 +1265,8 @@ impl Analysis {
                 let changed = *unsaved != *open.unsaved;
                 open.published = Some(Arc::clone(&analysis));
                 open.forms = forms;
+                open.run_inputs = Some(run_inputs);
+                open.run_paths = run_paths;
                 open.canonical = canonical;
                 open.unsaved = Arc::clone(&unsaved);
                 cx.emit(AnalysisEvent::Updated { id, analysis });

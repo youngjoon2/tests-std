@@ -68,3 +68,10 @@ mod ui_state;
 
 #[cfg(feature = "fixtures")]
 mod run_inputs;
+
+#[cfg(feature = "fixtures")]
+mod adopt;
+#[cfg(feature = "fixtures")]
+mod seam;
+#[cfg(feature = "fixtures")]
+mod trust;

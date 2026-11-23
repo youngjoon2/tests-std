@@ -139,8 +139,10 @@
 
 | 손 기준 | 계약·판 | 내용·소비자 |
 |---|---|---|
-| `fixtures/s3/digests/run-import.txt` | S3-CX d, 계약 23·26·50; `hbs-digests 1` | import를 담은 실행 입력의 해시한 글 한 블록. 바이트·두 도구 계산은 `hbs_files.md` 39절; `hbs_files`, `hbs_cli`, S3-GW2가 쓴다 |
+| `fixtures/s3/digests/run-import.txt` | S3-CX d·판정 60, 계약 23·26·50, `hbs-digests 2` | CLI와 작업공간이 실제 import를 찾아 읽은 실행 입력의 같은 손 기준. 입력 바이트와 계산은 계약 26의 39절에 있다 |
 | `fixtures/s3/runs/arming_checks.lines` | S3-C1b e의 작은 계약 변경, 계약 32a·53; `hbs-lines 1 record` | 성공한 무장의 실제 검사 상세·검사 안 함·watchdog 예외를 보존하는 손 줄과 `hbs_record::fixtures::arming_checks()` / `TEXT_ARMING_CHECKS`. wire의 일반 JSON 읽기로 두 손 값을 비교한다. 제품 코덱은 아직 S3-N4w 단계 표지이며 r2의 변형 줄에도 이 규칙을 적용한다 |
+
+판정 60의 판 2는 유효한 HBT 원문 `import 'commands.hbt'`와 마지막 LF를 포함한 UTF-8 바이트를 사용한다. Node.js의 `crypto.createHash('sha256')`와 PowerShell의 `System.Security.Cryptography.SHA256.ComputeHash`로 각각 계산했다. 테스트 세 줄과 가져온 그룹 두 줄, 예제 DUT와 sim 파일은 각자의 바이트를 해시하고 레지스트리는 기존 `registry example` 손 값을 쓴다. `test`, `dut`, `sim`, `import`, `registry` 순서로 이름·공백·다이제스트·LF를 연결한 UTF-8 바이트의 SHA-256은 `405d9eb8bbdbbf8c0e5f7e3c553ba44d0131901118c4835c42c281f23043ccc1`이다.
 
 ### control
 

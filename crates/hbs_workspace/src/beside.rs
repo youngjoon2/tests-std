@@ -15,10 +15,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hbs_files::{
-    ChainError, ImportRead, InputError, InputFile, ProfileChain, read_import, read_input,
+    ChainError, InputClass, InputError, InputFile, ProfileChain, read_import, read_input_limited,
     read_profile_chain,
 };
 use hbs_plan::ImportSource;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct FileReadKey {
+    path: PathBuf,
+    bytes: u64,
+    line: Option<usize>,
+}
 
 /// The answers of the reads beside documents, one map per kind of read. Every answer is
 /// shared, so a copy of an entry is a reference count.
@@ -30,7 +37,7 @@ pub(crate) struct Read {
     chains: HashMap<PathBuf, Arc<Result<ProfileChain, ChainError>>>,
     /// By the path of a file read whole (`hbs_files::read_input`, no expected digest): a
     /// procedure file.
-    files: HashMap<PathBuf, Arc<Result<InputFile, InputError>>>,
+    files: HashMap<FileReadKey, Arc<Result<InputFile, InputError>>>,
     /// The canonical path of a file read (`std::fs::canonicalize`), by which it is found among
     /// the open documents; `None` when it cannot be made.
     canonical: HashMap<PathBuf, Option<Arc<Path>>>,
@@ -126,7 +133,12 @@ impl Reader<'_> {
             &self.beside.read.imports,
             &mut self.learned.imports,
             (importing.to_owned(), written.to_owned()),
-            || Arc::new(import_source(read_import(Path::new(importing), written))),
+            || {
+                Arc::new(hbs_files::import_source(&read_import(
+                    Path::new(importing),
+                    written,
+                )))
+            },
         );
         (*source).clone()
     }
@@ -143,12 +155,21 @@ impl Reader<'_> {
     }
 
     /// The bytes of the file at `path` (`hbs_files::read_input`, no expected digest).
-    pub(crate) fn file(&mut self, path: &Path) -> Arc<Result<InputFile, InputError>> {
+    pub(crate) fn file(
+        &mut self,
+        path: &Path,
+        class: InputClass,
+    ) -> Arc<Result<InputFile, InputError>> {
+        let limits = class.limits();
         answer(
             &self.beside.read.files,
             &mut self.learned.files,
-            path.to_path_buf(),
-            || Arc::new(read_input(path, None)),
+            FileReadKey {
+                path: path.to_path_buf(),
+                bytes: limits.bytes,
+                line: limits.line,
+            },
+            || Arc::new(read_input_limited(path, None, limits)),
         )
     }
 
@@ -166,24 +187,5 @@ impl Reader<'_> {
     /// What this reader read that its table did not hold.
     pub(crate) fn learned(self) -> Read {
         self.learned
-    }
-}
-
-/// What `read_import` read, as the reader of `close_imports` answers it (`hbs_cli.md` 20.4
-/// A7: the mapping of the command line).
-fn import_source(read: ImportRead) -> ImportSource {
-    match read {
-        ImportRead::File { path, file } => ImportSource::File {
-            // The formed path is the importing file's folder joined with the written segments:
-            // both are Unicode, so the text is the whole path.
-            path: path.to_string_lossy().into_owned(),
-            bytes: file.bytes,
-            digest: file.digest,
-        },
-        ImportRead::Missing => ImportSource::Missing,
-        ImportRead::CaseMismatch { on_disk } => ImportSource::CaseMismatch { on_disk },
-        ImportRead::NotText { .. } => ImportSource::NotText,
-        ImportRead::PathForm { text } => ImportSource::PathForm { text },
-        ImportRead::Unreadable { detail, .. } => ImportSource::Unreadable { detail },
     }
 }

@@ -1044,7 +1044,9 @@ S3-CX a: 바이트 읽기는 `hbs_files::read_input_limited`와 그 공통 표(3
 
 ### 20.8 기록 머리와 시뮬레이터의 인자 (S2-N16b)
 
-S3-CX d: A12의 공통 collect_run_inputs는 아래 차례대로 digest를 모으며 경로/바이트를 다시 읽지 않는다. 입력 종류가 다르거나 여러 테스트의 닫힘에 같은 파일이 들어도 각각 남긴다. 기존 열일곱 run 기준과 기록 머리 값은 그대로이고, 새 import 기준은 `fixtures/s3/digests/run-import.txt`다.
+S3-CX d의 A12는 공통 `collect_run_inputs`로 아래 차례대로 다이제스트를 모은다. A12에서 경로나 바이트를 다시 읽지 않는다. 입력 종류가 다르거나 여러 테스트의 닫힘에 같은 파일이 들어도 각각 남긴다.
+
+판정 60절의 공통 import 기준은 `fixtures/s3/digests/run-import.txt`의 `hbs-digests 2`다. 실제 `hbs run`은 테스트 파일의 `import 'commands.hbt'`를 해석해 같은 폴더의 파일을 읽는다. 시험은 기록 머리의 입력 다이제스트와 구성 줄 다섯 개를 기준과 대조하고, 기록된 import 경로와 저장한 원문 바이트도 확인한다. 손 기준은 명시한 UTF-8·LF 원문을 제품 코드 밖에서 SHA-256으로 해시하고, `test`, `dut`, `sim`, `import`, `registry` 순서의 구성 줄에 각각 마지막 LF를 붙여 다시 SHA-256으로 해시해 얻었다. 기존 열일곱 run 기준은 판 1이다.
 
 6.3절의 표가 이렇게 넓어진다. 적지 않은 멤버는 1단계 그대로다.
 

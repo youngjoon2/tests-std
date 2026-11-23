@@ -115,10 +115,15 @@ fn the_shared_import_reference_is_well_formed_and_hashes_its_hand_written_text()
     let text = include_str!("../../../../fixtures/s3/digests/run-import.txt");
     assert!(text.ends_with('\n'));
     assert!(!text.contains('\r'));
-    let blocks = crate::support::digest_blocks(text);
+    let blocks = crate::support::digest_blocks_version(text, 2);
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].label, "run shared_import");
-    assert_eq!(blocks[0].text.lines().count(), 5);
+    let kinds: Vec<_> = blocks[0]
+        .text
+        .lines()
+        .map(|line| line.split_once(' ').expect("an input kind and digest").0)
+        .collect();
+    assert_eq!(kinds, ["test", "dut", "sim", "import", "registry"]);
     assert_eq!(
         hbs_files::digest(blocks[0].text.as_bytes()),
         blocks[0].digest

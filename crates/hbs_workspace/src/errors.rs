@@ -65,16 +65,8 @@ pub enum EditFailure {
     NothingToRedo,
 }
 
-/// The step of a save at which it failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SaveStep {
-    /// Reading the file to compare it with the bytes last read or written.
-    Compare,
-    /// Creating the temporary file in the target's folder, writing and flushing it.
-    WriteTemporary,
-    /// Replacing the target with the temporary file.
-    Replace,
-}
+/// The common atomic saver reports this step.
+pub use hbs_files::SaveStep;
 
 /// Why a save did not start or did not write the file.
 #[derive(Clone, Debug, PartialEq, Eq)]

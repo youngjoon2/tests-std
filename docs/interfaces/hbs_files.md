@@ -701,7 +701,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 
 ### 29.3 실행 입력 다이제스트의 줄 (`run_inputs_digest`, 진짜)
 
-S3-CX d부터 읽은 파일을 이 입력 묶음으로 모으는 함수는 `collect_run_inputs` 한 곳이다(39절). 계약 50의 순서를 구현하며 CLI A12가 부른다. RunInputs와 해시할 줄의 꼴은 그대로다.
+S3-CX d부터 CLI A12와 앱의 실행 입력 분석은 읽은 파일을 `collect_run_inputs`에 주어 계약 50의 차례로 모은다(39절). 실제 import를 포함하는 판 2 손 기준과 외부 SHA-256 계산 방법은 39절에 있다.
 
 줄은 이 차례다. 줄마다 `<낱말> <다이제스트>`와 LF이고, 목록은 준 차례다.
 
@@ -1071,10 +1071,10 @@ RunTestFiles/RunInputFiles는 빌리는 입력이고 Clone/Copy/Debug다. RunInp
 4. registry는 제공한 레지스트리 내용 digest다. 타입 집합 digest로 바꾸지 않는다. 순서를 정렬하거나 같은 경로/바이트/digest를 중복 제거하지 않는다. 같은 파일이 서로 다른 목록 또는 두 테스트의 닫힘에 있으면 모두 남는다.
 5. 제공된 InputFile.digest를 쓴다. 바이트와 digest가 맞는지는 적재기의 계약이며 이 함수가 다시 읽거나 재해시한다고 가정하지 않는다. 입력 유효성/프로필/계획/실행 대상의 검사는 별도 단계다. 한도가 넘는 목록을 여기서 자르지 않는다. 빈 목록은 그대로이며 성공한 계획을 뜻하지 않는다.
 
-CLI A12의 독립 digest 목록 구성은 제거했다. 기록의 inputs 순서 및 기존 `fixtures/s2/digests/runs.txt`의 열일곱 run 블록은 그대로다. 새 기준 `fixtures/s3/digests/run-import.txt`는 판 `hbs-digests 1`, LF/BOM 없음/마지막 LF, `run shared_import` 한 블록이다. 프로필·모델은 `fixtures/s2/example/duts/ecu_a.dut.toml`, `ecu_a.sim.toml`이고 registry는 S3-CS 뒤 `registry example`이다. 새 두 파일의 정확한 글(UTF-8, LF, 마지막 LF):
+판정 60에 따른 `fixtures/s3/digests/run-import.txt`의 첫 줄은 `hbs-digests 2`다. 파일은 BOM 없는 UTF-8, LF 줄 끝, 마지막 LF 하나이며 `run shared_import` 블록 하나를 담는다. 테스트 파일 `shared.hbt`와 같은 폴더의 `commands.hbt`에는 아래 바이트를 마지막 LF까지 쓴다. 판 1의 큰따옴표 표기를 고쳐 .hbt 문법이 실제 import로 읽는 작은따옴표를 썼다.
 
 ```hbt
-import "commands.hbt"
+import 'commands.hbt'
 test Shared
   wait 1 ms
 ```
@@ -1084,9 +1084,9 @@ group pause
   wait 1 ms
 ```
 
-첫 파일 digest는 `a733138834b28986ba9d93febae9b4d4dc18f280ffaa0bc36083ac5466acc628`, import는 `610e36bd05a7b921eee1210064ea99a73850137ddc24777baee2bb85ffc7dd7e`. 순서 test/dut/sim/import/registry의 해시한 글은 기준 파일에 있으며 블록 값은 `e04b689b118ea92a10059ec980b0a01feed365137e9c139ad143879e1545d5f6`이다.
+프로필과 모델은 `fixtures/s2/example/duts/ecu_a.dut.toml`과 같은 폴더의 `ecu_a.sim.toml`이다. 레지스트리 줄에는 S3-CS 이후의 `registry example` 다이제스트를 쓴다. 손 기준은 Node.js의 `crypto.createHash('sha256')`와 PowerShell의 .NET `SHA256.ComputeHash`로 독립 계산했다. 두 도구에서 위 테스트의 SHA-256은 `9623dfcc8fabc015ad4b35d0cbcadd2de9c8b467c41ecd1feeaea02572a3c6ff`, import 파일의 SHA-256은 `610e36bd05a7b921eee1210064ea99a73850137ddc24777baee2bb85ffc7dd7e`다. 기준에 적힌 test, dut, sim, import, registry 다섯 줄에서 각각 들여쓰기 두 칸을 빼고 LF를 붙여 이은 바이트의 SHA-256은 `405d9eb8bbdbbf8c0e5f7e3c553ba44d0131901118c4835c42c281f23043ccc1`이다.
 
-만든 방법: 두 새 글과 해시할 다섯 줄을 손으로 target/s3-x/cx-d-test.bin, cx-d-import.bin, cx-d-run-text.bin에 UTF-8/LF로 썼다. 각 파일을 `Get-FileHash -Algorithm SHA256`과 Git 배포본의 네이티브 `usr/bin/sha256sum.exe`로 각각 계산해 세 값이 모두 같았다. Git Bash·셸 스크립트·제품 코드는 쓰지 않았다. 새 기준의 자기 시험은 판·블록 이름·줄 수·LF와 해시한 글을 검증하고, CLI 시험은 읽은 실제 예제 바이트 및 새 두 글로 모은 값이 기준과 같은지 본다. 기존 열일곱 실행도 공통 수집 함수로 별도 대조한다. 순서/중복/없음은 별도의 손 digest 표가 검증한다.
+파일 크레이트의 시험은 판 2, 블록 이름, 다섯 줄의 종류·차례, LF와 블록의 SHA-256을 확인한다. CLI는 테스트 원문을 분석해 옆 파일을 읽고 import 닫힘에서 얻은 파일들을 수집기에 준다. 앱의 GW2 시험도 같은 두 파일을 실제 분석으로 읽어 실행 입력의 다이제스트를 같은 손 기준에 대조한다. CLI의 기존 열일곱 실행 입력은 `fixtures/s2/digests/runs.txt`의 바이트와 대조한다. 순서·중복·없음은 수집기의 별도 손 사례가 확인한다.
 
 ## 40. 기술 파일의 종류와 적재 경계 (계약 35, S3-C3a d)
 

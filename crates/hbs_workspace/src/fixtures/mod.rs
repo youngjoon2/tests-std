@@ -41,14 +41,14 @@ pub use settings::{
 pub use settings_write::{BrokenCase, SetCase, SetChange, broken_cases, set_cases};
 pub use snapshot::snapshot_lf;
 
-pub fn hold_registry(_registries: &mut crate::Registries) -> Result<(), crate::AnalysisError> {
-    Err(crate::AnalysisError::NotInThisStage)
+pub fn hold_registry(registries: &mut crate::Registries) {
+    registries.hold_publication = true;
 }
 pub fn release_registry(
-    _registries: &mut crate::Registries,
-    _cx: &mut gpui::Context<crate::Registries>,
-) -> Result<(), crate::AnalysisError> {
-    Err(crate::AnalysisError::NotInThisStage)
+    registries: &mut crate::Registries,
+    cx: &mut gpui::Context<crate::Registries>,
+) {
+    registries.release_publication(cx);
 }
 
 /// Installation and project inputs of the assembled application scenario.

@@ -79,11 +79,14 @@ impl FormSources {
         document: &Arc<hbs_text::TextDocument>,
         script: &Arc<hbs_script::Script>,
     ) -> Arc<Self> {
-        let mut packs = input
-            .pack_groups
+        let by_script: std::collections::HashMap<_, _> = ready
+            .offers()
             .iter()
-            .zip(ready.pack_groups().iter())
-            .peekable();
+            .map(|offer| {
+                let group = &ready.pack_groups()[offer.first];
+                (Arc::as_ptr(&group.script), group)
+            })
+            .collect();
         let files = input
             .files
             .iter()
@@ -91,7 +94,7 @@ impl FormSources {
             .map(|(i, file)| {
                 let (text, script) = if i == 0 {
                     (document.clone(), script.clone())
-                } else if let Some((_, group)) = packs.next_if(|((_, index), _)| *index == i) {
+                } else if let Some(group) = by_script.get(&std::ptr::from_ref(file.script)) {
                     (group.document.clone(), group.script.clone())
                 } else {
                     (

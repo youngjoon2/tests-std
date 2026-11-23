@@ -26,7 +26,6 @@ use hbs_schema::{TreeKind, TreeValue};
 use hbs_text::ByteRange;
 
 use crate::disk::{self, io_failure};
-use crate::temporary::temporary_beside;
 use crate::{AppFolders, FolderError, IoFailure, Leftover, SaveStep};
 
 /// The name of the settings file in the roaming folder (OD-16).
@@ -710,18 +709,17 @@ impl Settings {
             return;
         };
         let target = target.clone();
-        // The name of a document save's temporary file, numbered with the other writers of this
-        // crate (`temporary.rs`).
-        let temporary = temporary_beside(&target, cx);
+        // Reserve the name before dispatch, from the shared per-process sequence.
+        let prepared = hbs_files::prepare_save(&target);
         let job = WriteJob {
             target,
-            temporary,
+            prepared,
             known: self.known.clone(),
             changed_on_disk: self.snapshot.changed_on_disk,
             key: SETTING_KEYS[key.index()].1,
             change,
         };
-        let writing = cx.background_spawn(async move { write_setting(&job) });
+        let writing = cx.background_spawn(async move { write_setting(job) });
         // `update` answers `None` when the service was released before the write ended.
         cx.spawn(async move |this, cx| -> Option<()> {
             let end = writing.await;
@@ -817,7 +815,7 @@ fn refuse_value(value: &SettingValue) -> Result<(), SettingsError> {
 /// One write, owned so that it can move to the background executor.
 struct WriteJob {
     target: PathBuf,
-    temporary: PathBuf,
+    prepared: Result<hbs_files::SaveTarget, hbs_files::SaveFailure>,
     known: Known,
     changed_on_disk: bool,
     /// The key in the file.
@@ -850,7 +848,7 @@ enum WriteEnd {
 /// Once the file changed on disk nothing is written before a read (`ux.md` 11), nor after a
 /// read that found a file that cannot be used: the bytes the call was made against are gone,
 /// so the write is refused as changed on disk without reading the file.
-fn write_setting(job: &WriteJob) -> WriteEnd {
+fn write_setting(job: WriteJob) -> WriteEnd {
     let known = match &job.known {
         Known::NoFile => None,
         Known::Bytes(bytes) => Some(&**bytes),
@@ -891,17 +889,24 @@ fn write_setting(job: &WriteJob) -> WriteEnd {
     after.extend_from_slice(&bytes[..patch.range.start]);
     after.extend_from_slice(patch.text.as_bytes());
     after.extend_from_slice(&bytes[patch.range.end..]);
-    let written = match job.target.parent() {
-        Some(folder) => disk::make_folder(folder),
-        None => Ok(()),
-    }
-    .and_then(|()| disk::write_replacing(&after, &job.target, &job.temporary));
-    match written {
+    let baseline = match known {
+        Some(bytes) => hbs_files::SaveBaseline::Unchanged {
+            bytes,
+            missing: hbs_files::MissingFile::Refuse,
+        },
+        None => hbs_files::SaveBaseline::Absent,
+    };
+    match disk::save_app_file(job.prepared, &after, baseline) {
         Ok(()) => WriteEnd::Written(after.into()),
-        Err(failed) => WriteEnd::Io(SettingsWriteFailure {
-            step: failed.step,
-            failure: failed.failure,
-            leftover: failed.leftover,
+        Err(hbs_files::SaveFailure::ChangedOnDisk { .. }) => WriteEnd::ChangedOnDisk,
+        Err(hbs_files::SaveFailure::Step {
+            step,
+            failure,
+            leftover,
+        }) => WriteEnd::Io(SettingsWriteFailure {
+            step,
+            failure: failure.into(),
+            leftover: leftover.map(Into::into),
         }),
     }
 }

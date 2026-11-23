@@ -82,12 +82,17 @@ struct Block {
     lines: Vec<String>,
 }
 
-fn blocks(name: &str, text: &str) -> Vec<Block> {
+fn blocks(name: &str, text: &str, version: u8) -> Vec<Block> {
     let Some(body) = text.strip_suffix('\n') else {
         panic!("{name}: no final LF");
     };
     let mut all = body.split('\n');
-    assert_eq!(all.next(), Some("hbs-digests 1"), "{name}: format line");
+    let format_line = format!("hbs-digests {version}");
+    assert_eq!(
+        all.next(),
+        Some(format_line.as_str()),
+        "{name}: format line"
+    );
     let mut out: Vec<Block> = Vec::new();
     for line in all {
         if let Some(hashed) = line.strip_prefix("  ") {
@@ -140,15 +145,15 @@ impl Registry {
         match self {
             Registry::Std => value_of(
                 "registry.txt",
-                &blocks("registry.txt", REGISTRY),
+                &blocks("registry.txt", REGISTRY, 1),
                 "registry std",
             ),
             Registry::Example => value_of(
                 "registry.txt",
-                &blocks("registry.txt", REGISTRY),
+                &blocks("registry.txt", REGISTRY, 1),
                 "registry example",
             ),
-            Registry::Demo => value_of("demo.txt", &blocks("demo.txt", DEMO), "registry demo"),
+            Registry::Demo => value_of("demo.txt", &blocks("demo.txt", DEMO, 1), "registry demo"),
         }
     }
 }
@@ -315,7 +320,7 @@ fn hashed(lines: &[String]) -> Digest {
 // label left out, added or out of its order, a format line or block line of another shape.
 #[test]
 fn every_block_of_runs_txt_is_the_digest_of_its_text() {
-    let all = blocks("runs.txt", RUNS);
+    let all = blocks("runs.txt", RUNS, 1);
     let mut labels: Vec<&str> = runs().iter().map(|run| run.label).collect();
     labels.extend(type_sets().iter().map(|(label, _)| *label));
     assert_eq!(
@@ -340,7 +345,7 @@ fn every_block_of_runs_txt_is_the_digest_of_its_text() {
 // as the registry line, a value another than the reference record's fixture cites.
 #[test]
 fn every_run_block_hashes_the_files_its_run_reads() {
-    let all = blocks("runs.txt", RUNS);
+    let all = blocks("runs.txt", RUNS, 1);
     for run in runs() {
         let tests: Vec<Digest> = run.tests.iter().map(|bytes| digest(bytes)).collect();
         let dut = [digest(run.dut)];
@@ -393,7 +398,7 @@ fn input_file(bytes: &[u8]) -> InputFile {
 // CX-d: catches collection order changes in any of the seventeen frozen reference runs.
 #[test]
 fn the_common_collector_preserves_all_seventeen_run_blocks() {
-    let all = blocks("runs.txt", RUNS);
+    let all = blocks("runs.txt", RUNS, 1);
     let runs = runs();
     assert_eq!(runs.len(), 17);
     for run in runs {
@@ -423,41 +428,62 @@ fn the_common_collector_preserves_all_seventeen_run_blocks() {
     }
 }
 
-// CX-d: the additional shared fixture includes an import, absent from those seventeen runs.
+// A syntactically invalid import or a loader that omits its file must change the recorded inputs.
 #[test]
 fn the_common_collector_matches_the_hand_hashed_import_run() {
+    use crate::support::{
+        Simulator, arguments, case_folder, copy_tree, install, run_folder, run_hbs, supervised,
+    };
+    use hbs_record::InputKind;
+    use std::{fs, path::Path};
+
+    if supervised("run_digests::the_common_collector_matches_the_hand_hashed_import_run") {
+        return;
+    }
     const SHARED: &str = include_str!("../../../../fixtures/s3/digests/run-import.txt");
-    let all = blocks("run-import.txt", SHARED);
+    let all = blocks("run-import.txt", SHARED, 2);
     assert_eq!(all.len(), 1);
-    let test = input_file(b"import \"commands.hbt\"\ntest Shared\n  wait 1 ms\n");
-    let imports = [input_file(b"group pause\n  wait 1 ms\n")];
-    let dut = [input_file(ECU_A)];
-    let sim = input_file(ECU_A_SIM);
-    let registry = Registry::Example.digest();
-    let collected = collect_run_inputs(RunInputFiles {
-        tests: &[RunTestFiles {
-            test: &test,
-            imports: &imports,
-        }],
-        dut: &dut,
-        sim: Some(&sim),
-        procedure: None,
-        listed: &[],
-        registry: &registry,
-    });
+    let case = case_folder();
+    let hbs = install(&case.join("install"), Simulator::Real);
+    let project = case.join("project");
+    copy_tree(&hbs_files::fixtures::example_project(), &project);
+    let test = project.join("tests/shared.hbt");
+    let commands = project.join("tests/commands.hbt");
+    fs::write(&test, b"import 'commands.hbt'\ntest Shared\n  wait 1 ms\n").unwrap();
+    let imported: &[u8] = b"group pause\n  wait 1 ms\n";
+    fs::write(&commands, imported).unwrap();
+
+    let out = case.join("out");
+    let dut = project.join("duts/ecu_a.dut.toml");
+    let ran = run_hbs(&hbs, &arguments(&test, &dut, &out), &case);
     assert_eq!(
-        run_inputs_digest(&collected.as_inputs()),
+        ran.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let header = crate::scenarios::real::header(&run_folder(&out));
+    assert_eq!(
+        header.input_digest,
         value_of("run-import.txt", &all, "run shared_import")
     );
+    let mut lines: Vec<_> = header
+        .inputs
+        .iter()
+        .filter(|input| input.kind != InputKind::Type)
+        .map(|input| format!("{} {}", input.kind.as_str(), input.input.as_str()))
+        .collect();
+    lines.push(format!("registry {}", header.registry.as_str()));
+    assert_eq!(lines, all[0].lines);
+    let input = header
+        .inputs
+        .iter()
+        .find(|input| input.kind == InputKind::Import)
+        .unwrap_or_else(|| panic!("run did not record the import"));
+    assert_eq!(Path::new(&input.path), commands);
     assert_eq!(
-        all[0].lines,
-        [
-            format!("test {}", test.digest.as_str()),
-            format!("dut {}", dut[0].digest.as_str()),
-            format!("sim {}", sim.digest.as_str()),
-            format!("import {}", imports[0].digest.as_str()),
-            format!("registry {}", registry.as_str()),
-        ]
+        hbs_run_store::read_input(&out, &input.input).unwrap(),
+        imported
     );
 }
 
@@ -465,7 +491,7 @@ fn the_common_collector_matches_the_hand_hashed_import_run() {
 // `supply.type.toml`, a type of no role of the profile), lines out of byte order.
 #[test]
 fn every_type_set_block_hashes_the_type_files_of_its_profile() {
-    let all = blocks("runs.txt", RUNS);
+    let all = blocks("runs.txt", RUNS, 1);
     for (label, files) in type_sets() {
         let types: Vec<(TypeId, Digest)> = files
             .iter()
