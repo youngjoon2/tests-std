@@ -69,6 +69,7 @@ fn run(
         tests,
         end_states,
         files,
+        cleanup_failures: Vec::new(),
         attachments,
     }
 }

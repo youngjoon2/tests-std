@@ -13,6 +13,7 @@ enum Fault {
     LateReply,
     Exit,
     ControlEof,
+    ReleaseEof(hbs_record::ReleaseScope),
     OutOfLimit,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +41,7 @@ fn value(field: &str, value: Value, now: Nanos) -> Observed {
         clock: ClockName::Virtual,
     }
 }
-fn plan(
+pub(super) fn plan(
     text: &str,
     registry: &hbs_catalog::Registry,
     dut: &hbs_bench::DutProfile,
@@ -66,7 +67,7 @@ fn exercise(
     text: &str,
     inject: Option<(usize, Fault)>,
     violations: &mut Vec<String>,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<Event>, hbs_record::RunResult) {
     let registry = hbs_catalog::fixtures::std_registry();
     let dut = hbs_bench::fixtures::dut_ecu_a();
     let plan = plan(text, &registry, &dut);
@@ -123,6 +124,7 @@ fn exercise(
     let mut calls = Vec::new();
     let mut injected = false;
     let mut injected_position = None;
+    let mut injected_step = None;
     let mut finished = false;
     for _ in 0..1000 {
         let Some(effect) = queue.pop_front() else {
@@ -186,7 +188,9 @@ fn exercise(
                     && selected == index
                 {
                     injected = true;
-                    let position = if call.cause == CallCause::SafeConfirm {
+                    let position = if matches!(fault, Fault::ReleaseEof(_)) {
+                        Position::Cleanup
+                    } else if call.cause == CallCause::SafeConfirm {
                         Position::Safety
                     } else if call
                         .step
@@ -204,6 +208,7 @@ fn exercise(
                         Position::Body
                     };
                     injected_position = Some(position);
+                    injected_step = call.step.clone();
                     match fault {
                         Fault::Exit => {
                             queue.extend(
@@ -217,7 +222,7 @@ fn exercise(
                             );
                             continue;
                         }
-                        Fault::ControlEof => {
+                        Fault::ControlEof | Fault::ReleaseEof(_) => {
                             queue.extend(
                                 engine
                                     .handle(Input::Safety(Box::new(SafetyInput::ControlLost {
@@ -285,6 +290,18 @@ fn exercise(
                         ExitCode::Errored | ExitCode::Unconfirmed
                     )
             }
+            Position::Body if matches!(inject, Some((_, Fault::ControlEof))) => {
+                folded
+                    .tests
+                    .iter()
+                    .all(|test| test.verdict == hbs_schema::Verdict::Aborted)
+                    && hbs_record::exit_code(&folded)
+                        == if folded.end_states[0].state == hbs_record::EndState::Confirmed {
+                            ExitCode::Errored
+                        } else {
+                            ExitCode::Unconfirmed
+                        }
+            }
             Position::Body => {
                 folded
                     .tests
@@ -297,6 +314,10 @@ fn exercise(
                     .tests
                     .iter()
                     .all(|test| test.verdict == hbs_schema::Verdict::Pass)
+                    && folded
+                        .cleanup_failures
+                        .iter()
+                        .any(|failure| failure.step == injected_step && !failure.kind.is_empty())
                     && (folded.tests.iter().any(|test| test.cleanup_failed)
                         || folded.files.iter().any(|file| file.cleanup_failed))
             }
@@ -321,7 +342,10 @@ fn exercise(
     } else {
         assert_eq!(hbs_record::exit_code(&folded), ExitCode::Clean);
     }
-    calls
+    if let Some((_, Fault::ReleaseEof(expected))) = inject {
+        assert!(events.iter().any(|event| matches!(&event.body, EventBody::ControlLost(loss) if loss.engine_release == Some(expected))));
+    }
+    (calls, events, folded)
 }
 
 #[test]
@@ -355,7 +379,7 @@ fn every_generated_call_position_crosses_reply_faults_loss_and_control_eof() {
                 }
             }
             text.push_str("  teardown\n    main.off\n    main.off\n");
-            let calls = exercise(&text, None, &mut violations);
+            let (calls, _, _) = exercise(&text, None, &mut violations);
             for (index, member) in calls.iter().enumerate() {
                 for fault in [
                     Fault::Reject,
@@ -376,4 +400,110 @@ fn every_generated_call_position_crosses_reply_faults_loss_and_control_eof() {
         violations.is_empty(),
         "faults folded to pass: {violations:#?}"
     );
+}
+
+#[test]
+fn control_loss_during_implicit_test_and_file_releases_preserves_the_body_and_finishes_safety() {
+    use hbs_record::ReleaseScope;
+    for (scope, text) in [
+        (
+            ReleaseScope::Test,
+            "uses supply main\n\ntest Held\n  main.set voltage=12V limit=2A\n  main.on\n  expect main.voltage == 12V +- 0.1V\n",
+        ),
+        (
+            ReleaseScope::File,
+            "uses supply main\n\nsetup\n  main.set voltage=12V limit=2A\n  main.on\n\ntest Held\n  expect main.voltage == 12V +- 0.1V\n",
+        ),
+    ] {
+        let mut violations = Vec::new();
+        let (calls, _, _) = exercise(text, None, &mut violations);
+        let index = calls.iter().position(|call| call == "off").unwrap();
+        let (_, _, result) = exercise(
+            text,
+            Some((index, Fault::ReleaseEof(scope))),
+            &mut violations,
+        );
+        assert!(violations.is_empty(), "{violations:?}");
+        assert_eq!(result.tests[0].cleanup_failed, scope == ReleaseScope::Test);
+        assert_eq!(
+            result.files.iter().any(|file| file.cleanup_failed),
+            scope == ReleaseScope::File
+        );
+        assert_eq!(result.tests[0].checks, 1);
+        assert_eq!(result.end_states[0].state, hbs_record::EndState::Confirmed);
+    }
+}
+
+#[test]
+fn failed_setup_and_interrupted_setup_keep_distinct_evidence_for_the_same_plan() {
+    use hbs_schema::{ScopeSeg, Verdict};
+    let text = "uses supply main\n\ngroup cycle\n  param psu supply\n  expect psu.voltage == 12V +- 0.1V\n\ntest Nested\n  setup\n    main.set voltage=12V limit=2A\n  repeat 3\n    step Inside\n      call cycle psu=main\n";
+    for fault in [Fault::ControlEof, Fault::Exit, Fault::Reject] {
+        let mut violations = Vec::new();
+        let (_, events, result) = exercise(text, Some((0, fault)), &mut violations);
+        assert!(violations.is_empty(), "{violations:?}");
+        assert_eq!(result.tests[0].checks, 0);
+        assert_eq!(result.tests[0].verdict, Verdict::Error);
+        assert!(events.iter().all(|e| !matches!(&e.body, EventBody::Enter(scope) if scope.scope != hbs_record::ScopeKind::Test)));
+        let lines = &result.tests[0].lines;
+        if matches!(fault, Fault::Reject) {
+            assert_eq!(lines.len(), 1);
+            assert_eq!(lines[0].step.line, 5);
+            assert_eq!(
+                lines[0].step.path,
+                [
+                    ScopeSeg::File,
+                    ScopeSeg::Test(1),
+                    ScopeSeg::Step(1),
+                    ScopeSeg::Call(12)
+                ]
+            );
+            assert_eq!(lines[0].blocked_by.as_ref().unwrap().line, 9);
+        } else {
+            assert!(lines.is_empty());
+            let interruption = events
+                .iter()
+                .position(|e| match (&e.body, fault) {
+                    (EventBody::ControlLost(loss), Fault::ControlEof) => {
+                        loss.step.as_ref().is_some_and(|s| s.line == 9)
+                    }
+                    (EventBody::Fault(f), Fault::Exit) => f.kind == hbs_record::FaultKind::PortLost,
+                    _ => false,
+                })
+                .unwrap();
+            assert!(
+                events[interruption + 1..]
+                    .iter()
+                    .any(|e| matches!(&e.body, EventBody::Leave(_)))
+            );
+        }
+    }
+}
+
+#[test]
+fn cleanup_continues_after_a_failed_or_interrupted_first_action() {
+    let text = "uses supply main\n\ntest Cleanup\n  expect main.voltage == 12V +- 0.1V\n  teardown\n    main.off\n    main.off\n";
+    let mut violations = Vec::new();
+    let (normal, _, _) = exercise(text, None, &mut violations);
+    let index = normal.iter().position(|member| member == "off").unwrap();
+    for (fault, cause) in [(Fault::ControlEof, "eof"), (Fault::Reject, "gate_fault")] {
+        let (_, events, result) = exercise(text, Some((index, fault)), &mut violations);
+        let failure = result
+            .cleanup_failures
+            .iter()
+            .find(|failure| failure.kind == cause)
+            .unwrap();
+        assert_eq!(failure.step.as_ref().unwrap().line, 6);
+        let next = events
+            .iter()
+            .find(|e| {
+                matches!(&e.body, EventBody::Action(a) if a.step.line == 7
+            && a.outcome == hbs_record::ActionOutcome::Issued(hbs_record::LineOutcome::Done))
+            })
+            .unwrap();
+        assert!(failure.n < next.n);
+        assert!(events.iter().any(|e| e.n > next.n && matches!(&e.body, EventBody::EndState(end) if end.state == hbs_record::EndState::Confirmed)));
+        assert_eq!(hbs_record::exit_code(&result), ExitCode::Clean);
+    }
+    assert!(violations.is_empty(), "{violations:?}");
 }

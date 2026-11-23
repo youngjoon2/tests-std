@@ -329,6 +329,7 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
             state: EndState::Confirmed,
         }],
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     })
 }
@@ -1524,4 +1525,57 @@ fn a_header_with_packs_units_and_later_inputs_folds_as_before() {
     let folded = fold(&numbered(with));
     assert!(folded.is_ok(), "{folded:?}");
     assert_eq!(folded, fold(&numbered(without)));
+}
+
+#[test]
+fn unentered_body_checks_keep_the_frozen_path_only_after_failure_and_without_observations() {
+    let parent = below(&test_step(1), 3, ScopeSeg::Step(1));
+    let planned = below(&parent, 8, ScopeSeg::Call(7));
+    let enter_body = vec![
+        enter(1),
+        opened(ScopeKind::Step, parent.clone()),
+        judged(line_in(&parent, 5), Verdict::Fail),
+    ];
+    let EventBody::Verdict(line) = judged(planned.clone(), EARLIER_FAILURE) else {
+        unreachable!()
+    };
+    let mut good = enter_body.clone();
+    good.extend([
+        EventBody::Verdict(line.clone()),
+        left(ScopeKind::Step, parent.clone(), Flow::StoppedOnFail),
+        leave(1, Flow::StoppedOnFail),
+    ]);
+    let result = folded(good);
+    assert_eq!(result.tests[0].checks, 1);
+    assert_eq!(result.tests[0].scopes[0].lines[1].step, planned);
+    for fault in 0..7 {
+        let mut invalid = line.clone();
+        match fault {
+            0 => invalid.verdict = Verdict::Pass,
+            1 => {
+                invalid.evidence = Some(TimeInterval {
+                    earliest: None,
+                    latest: Nanos(7),
+                })
+            }
+            2 => invalid.samples = 1,
+            3 => invalid.value = Some(Value::Bool(false).into()),
+            4 => invalid.step.path = vec![ScopeSeg::File, ScopeSeg::Test(2), ScopeSeg::Call(7)],
+            5 => invalid.step.path.push(ScopeSeg::Setup),
+            _ => {
+                invalid.step = test_step(1);
+                invalid.verdict = EARLIER_ERROR;
+                invalid.unrun = Some(hbs_record::UnrunPlan {
+                    planned_step: planned.clone(),
+                    blocked_by: in_setup(1, 4),
+                });
+            }
+        }
+        let mut bad = enter_body.clone();
+        bad.push(EventBody::Verdict(invalid));
+        assert!(
+            matches!(fold(&record(bad)), Err(FoldError::Misplaced { n: 4 })),
+            "fault {fault}"
+        );
+    }
 }

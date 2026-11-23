@@ -72,7 +72,11 @@ fn stage_three_facts_and_old_refusals_keep_their_declared_effects() {
             | EventBody::Pause(_)
             | EventBody::Ladder(_)
             | EventBody::Connection(_)
-            | EventBody::ControlLost(_)
+            | EventBody::ControlLost(ControlLostEvent {
+                step: None,
+                engine_release: None,
+                ..
+            })
             | EventBody::JournalFailure(_)
             | EventBody::Safe(_)
             | EventBody::Stream(_) => {
@@ -232,9 +236,9 @@ fn file_roots_keep_nested_results_and_cannot_be_silently_replaced() {
     );
 }
 
-/// Catches simulated exit-code drift or giving bench uncertainty a lower-priority code.
+/// Catches giving a refusal priority over an unconfirmed end on either source.
 #[test]
-fn bench_unconfirmed_end_states_take_priority_over_all_other_exit_causes() {
+fn unconfirmed_end_states_take_priority_over_all_other_exit_causes() {
     for state in [
         EndState::Confirmed,
         EndState::Commanded,
@@ -247,9 +251,9 @@ fn bench_unconfirmed_end_states_take_priority_over_all_other_exit_causes() {
             result.end_states[0].state = state;
             for refused in [false, true] {
                 result.refused = refused;
-                let expected = if source == Source::Bench && state != EndState::Confirmed {
+                let expected = if state != EndState::Confirmed {
                     ExitCode::Unconfirmed
-                } else if refused || state != EndState::Confirmed {
+                } else if refused {
                     ExitCode::Errored
                 } else {
                     ExitCode::Clean
@@ -269,6 +273,7 @@ fn the_millionth_line_is_allowed_and_any_error_is_terminal() {
         n: 0,
         source: Source::Simulated,
         body: EventBody::ControlLost(ControlLostEvent {
+            engine_release: None,
             reason: ControlLoss::Eof,
             step: None,
             at: Nanos(0),

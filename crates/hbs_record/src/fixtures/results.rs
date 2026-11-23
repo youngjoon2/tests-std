@@ -36,6 +36,7 @@ fn complete(tests: Vec<TestResult>, end_states: Vec<EndStateResult>) -> RunResul
         tests,
         end_states,
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     }
 }

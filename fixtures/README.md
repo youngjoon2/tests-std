@@ -176,7 +176,7 @@ cancel·kick은 답 없는 알림, health의 네 철자는 5~8줄, 터널 양방
 
 | 파일 (`s3/runs/` 아래) | 주인(계약) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
 |---|---|---|---|---|
-| `variants.lines` | 53, S3-C2f r2, S3-X 판정 38 | `hbs-lines 1 record`, 사건 47개 | 독립 사건의 종류·자리·원천과 새 멤버·철자·필드 차례를 손 Rust 값과 대조. 판정 38은 본문·준비·정리·파일 준비 위치가 있는 ControlLost 4개를 추가한다. 제품 코덱은 N4w | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_runs·결과 뷰는 fixture 소비 |
+| `variants.lines` | 53, S3-C2f r2, S3-X 판정 38~40 | `hbs-lines 1 record`, 사건 52개 | 독립 사건의 종류·자리·원천과 새 멤버·철자·필드 차례를 손 Rust 값과 대조. 판정 38은 본문·준비·정리·파일 준비 위치가 있는 ControlLost 4개를 추가한다. 판정 39는 계획·원인 위치가 있는 미평가 3개를 더한다. 판정 40의 테스트·파일 해제 2개 중 파일 해제는 기존 파일 준비와 같은 위치에서 `engine_release` 유무를 대조한다. 제품 코덱은 N4w | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_runs·결과 뷰는 fixture 소비 |
 | `s3_limit_static.run.jsonl` | 53, S3-C2f r2 | 머리 `record:1`, 3 | s2 a_limit_static에서 refused의 stage만 static_check로 다름. 손 사건·결과·종료 2 | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_cli |
 | `s3_demo_fan_limit.run.jsonl` | 53, S3-C2f r2 | 머리 `record:1`, 3 | s2 demo_fan_limit에서 같은 한 자리만 다름. 팩 단위와 모든 다이제스트 보존 | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_cli |
 | `arming_checks.lines` | 32a·53, S3-C1b e | `hbs-lines 1 record`, 2 | 성공한 무장의 실제 검사 상세와 검사 안 함. r2 변형의 n=4가 같은 사건 본문 | hbs_record, hbs_wire |
@@ -209,6 +209,7 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `out_of_limit.faults.toml` | `schema = 1` | `voltage` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
 | `foreign_setpoint.faults.toml` | `schema = 1` | `setpoint` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
 | `safe_exit.faults.toml` | `schema = 1` | 안전 `off` 첫 호출의 종료 코드 71; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `relay_left.script`, `relay_right.script` | `hbs-transcript 1 gate relay`와 접속점 이름 | 두 릴레이에 의도를 먼저 쓰고 닫는다. 왼쪽 안전 요청은 멈추고 오른쪽은 상태 읽기를 답한다. 요청 일지 전체와 디스크의 남은 채널을 대조한다. | S3-GATE CLI 연습 세션 |
 | `stalled.script` | `hbs-transcript 1 gate stalled adapter` | invoke 답 뒤 `! stall`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
 | `safe_ok.script` | `hbs-transcript 1 gate safe peer` | safe 지령 성공 답 뒤 `! hold`; 판·교환·지시 위치 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
 | `safe_failure.script` | `hbs-transcript 1 gate failed safety` | safe 실패 이유 뒤 `! linger`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |

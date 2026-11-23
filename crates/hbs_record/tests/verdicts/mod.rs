@@ -45,6 +45,7 @@ fn exit_of(test: TestResult) -> ExitCode {
             state: EndState::Confirmed,
         }],
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     })
 }
@@ -341,6 +342,7 @@ fn control_loss_uses_its_explicit_position_without_inventing_verdict_lines() {
     ] {
         let loss = |step| {
             EventBody::ControlLost(ControlLostEvent {
+                engine_release: None,
                 reason,
                 step,
                 at: Nanos(1),
@@ -617,6 +619,7 @@ fn the_run_parts_are_copied_from_the_lines() {
             tests: Vec::new(),
             end_states: Vec::new(),
             files: Vec::new(),
+            cleanup_failures: Vec::new(),
             attachments: Vec::new(),
         })
     );

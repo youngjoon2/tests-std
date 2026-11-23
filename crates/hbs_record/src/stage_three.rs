@@ -224,11 +224,19 @@ spellings!(ControlLoss {
     Eof => "eof", HeartbeatExpired => "heartbeat_expired", OutputFailed => "output_failed",
 });
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReleaseScope {
+    Test,
+    File,
+}
+spellings!(ReleaseScope { Test => "test", File => "file" });
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ControlLostEvent {
     pub reason: ControlLoss,
     /// The interrupted plan position. Absent outside an active setup, body or teardown.
     pub step: Option<hbs_schema::StepRef>,
+    pub engine_release: Option<ReleaseScope>,
     pub at: Nanos,
     pub clock: ClockName,
 }

@@ -106,7 +106,8 @@ pub struct ReadEvent { pub step: Option<StepRef>, pub role: Name, pub reading: N
 pub struct WaitEvent { pub step: StepRef, pub t: TimeSpan, pub clock: ClockName, pub late: Option<u64>, pub until_met: bool }   // 29c: late가 Option, until_met
 pub enum Mode { Expect, Always, Never, WatchAlways, WatchNever, Let, WaitUntil }               // + Copy. 29c: 뒤의 다섯
 pub enum VerdictNote { StimulusUnconfirmed }                                                   // 29c, + Copy
-pub struct VerdictEvent { pub step: StepRef, pub mode: Mode, pub window: Option<TimeSpan>, pub evidence: Option<TimeInterval>,
+pub struct UnrunPlan { pub planned_step: StepRef, pub blocked_by: StepRef }
+pub struct VerdictEvent { pub step: StepRef, pub unrun: Option<UnrunPlan>, pub mode: Mode, pub window: Option<TimeSpan>, pub evidence: Option<TimeInterval>,
     pub clock: Option<ClockName>, pub value: Option<LineValue>, pub origin: Option<Origin>, pub samples: u32, pub gap: Option<u64>,
     pub verdict: Verdict, pub hold: Option<u64>, pub through: Option<Nanos>, pub notes: Vec<VerdictNote> }   // 29c: hold, through, notes. 29c(S2-C3): value
 pub struct SafeChannelLine { pub channel: String, pub commanded: Option<bool> }
@@ -149,7 +150,7 @@ pub struct LineLimitNote { pub limit: String, pub limit_kind: Name, pub bound: L
 impl From<LimitNote> for LineLimitNote;                                                        // 멤버 그대로, 두 양은 Known
 
 pub const MAX_SCOPE_DEPTH: usize = 64;                                                         // 29c
-pub struct LineResult { pub step: StepRef, pub verdict: Verdict }
+pub struct LineResult { pub step: StepRef, pub verdict: Verdict, pub blocked_by: Option<StepRef> }
 pub struct ScopeResult { pub step: StepRef, pub scope: ScopeKind, pub title: Option<String>, pub iter: Option<IterInfo>,
     pub verdict: Verdict, pub children: Vec<ScopeResult>, pub lines: Vec<LineResult> }         // 29c
 pub struct TestResult { pub step: StepRef, pub title: String, pub verdict: Verdict, pub checks: u32, pub setup_failed: bool,
@@ -218,7 +219,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `action` | `step`, `verb`, `args`?, `t`?, `clock`?, `outcome`, `error`?, `refusal`?, `precondition`?, `below_min`?, `detail`? | `ActionEvent`. `verb`는 `<role>.<verb>`. `args`는 인자가 없으면 없다(줄에 쓴 순서). `t`는 요청을 썼을 때 [보낸 순간, 답이나 결과를 안 순간]. `outcome`은 `LineOutcome`의 철자나 `refused`. `error`는 `refused`일 때만: `limit_refused`, `limit_unbound`, `precondition_unverified`, `effect_refused`. `refusal`은 `limit_refused`(거부 항목, 4.1절. 거부한 값마다 하나, 값이 어긴 규칙과 함께)와 `limit_unbound`(묶음 없는 항목)에. `precondition`은 {`reading`, `cause`}(읽기 이름과 원인). `effect_refused`는 효과 등급의 철자를 `detail.kind`에 쓴다(4.6절). `below_min`은 하한 미만의 한계 항목, 없으면 없다 |
 | `read` | `step`?, `reading`, `cause`, `t`?, `clock`?, `outcome`, `values`?, `detail`? | `ReadEvent`. `step`은 `safe_confirm`에만 없다. `reading`은 `<role>.<reading>`. `t`는 요청을 썼을 때의 엔진 시계 구간. `outcome`은 `refused`를 뺀 여섯. `values` {필드: 양이나 낱말에 `origin`, `t` [ns \| `null`, ns], `clock`을 더한 것}은 `done`일 때만 있다. 값마다 어댑터가 알린 시각과 시계를 그대로 둔다(설계 7장) |
 | `wait` | `step`, `t`, `clock`, `late` | `WaitEvent`. `late`는 하한을 넘은 ns |
-| `verdict` | `step`, `mode`, `window`?, `evidence`?, `clock`?, `value`?, `origin`?, `samples`, `gap`?, `verdict`, `reason`? | `VerdictEvent`. 5.2절의 표. `reason`은 `inconclusive`, `not_evaluated`, `skipped`에만 |
+| `verdict` | `step`, `unrun`?, `mode`, `window`?, `evidence`?, `clock`?, `value`?, `origin`?, `samples`, `gap`?, `verdict`, `reason`? | `VerdictEvent`. 5.2절의 표. `reason`은 `inconclusive`, `not_evaluated`, `skipped`에만 |
 | `safe` | `role`, `t`?, `clock`?, `outcome`, `channels` [{`channel`, `commanded` (true \| false \| null)}], `detail`? | `SafeEvent`. `device.safe`의 결과. `commanded`의 `null`은 응답이 말하지 않았다는 것. 응답에 채널이 없으면 `channels`는 `[]` |
 | `end_state` | `role`, `channel`, `state` | `EndStateEvent`. 끝 상태표(5.3절) |
 | `tail` | (없음) | `EventBody::Tail`. 마지막 줄 |
@@ -447,6 +448,12 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 6. 종료 코드: 판정이 `Skipped`인 테스트는 돌지 않았다. 돈 테스트가 없으면(고른 것이 없거나 모두 건너뜀) 3이다. 파일의 `setup_failed`는 이미 `Error` 테스트를 주므로 2다. 그 밖은 7절 그대로다. S2-N11이 이 규칙을 `exit_code`에 넣었다(7절의 4행, 14절의 30과 51).
 7. `Misplaced`는 계약 25의 경로 문법으로 넓어진다: 줄은 그 경로가 앞부분인 열린 범위 가운데 가장 안쪽의 것에 속한다. `subscribe`, `event`, 단계 없는 `resource` 줄은 머리와 꼬리 사이 어디든 온다.
 
+8. 준비 줄의 정상 응답이 실패한 뒤 시작하지 않은 범위의 미평가 줄은 가장 가까운 열린 상위 범위에 속한다. `step`은 소속 위치, `unrun.planned_step`은 계획한 검사의 전체 위치, `unrun.blocked_by`는 실행을 막은 줄의 전체 위치다. 접은 줄은 계획 위치와 원인을 보존한다. 미평가의 표본 수는 0이고 값·시간·근거는 없다. 열지 않은 범위나 실행한 검사의 수를 늘리지 않는다. 다른 판정이나 잘못된 소속은 `Misplaced`다. 준비 중 제어 EOF·PortLost는 중단 사건과 leave를 쓰며 미평가 줄을 추가하지 않는다. 파일 준비가 막은 테스트의 흐름은 `FileSetupFailed`다(판정 41).
+   본문 실패나 watch 위반에는 2단계 바이트가 동결되어 있다. 따라서 `unrun` 없이 `step`에 전체 계획 경로를 둔다. `earlier_failure` 또는 `earlier_error` 미평가이고 값·증거·표본 없이 가장 가까운 열린 상위 범위 아래의 계획 경로여야 한다. 접기는 그 범위에 줄을 두고 계획 위치를 보존한다(판정 42).
+정리 실패는 `RunResult.cleanup_failures`에 원래 사건 번호 `n`, 선택 위치 `step`, 기록에 있는 원인 `kind`를 순서대로 보존한다(판정 38). 단계 없는 자원 해제의 위치는 비워 둔다. 교환의 가드 거부는 거부 종류, 보낸 교환은 상세 원인이 있으면 그 종류, 없으면 교환 결과를 싣는다.
+
+9. 제어 상실의 `engine_release`가 테스트 또는 파일을 명시하면 그 해제의 소속에 정리 실패를 기록한다. 파일 정리 블록이 없으면 마지막 테스트 뒤 닫힌 그 파일의 결과에 속한다. 본문 판정과 검사 수는 보존한다. 멤버가 없는 사건은 원래 위치의 준비·본문·정리 규칙을 따른다.
+
 - `files`: 기록이 파일 범위(`file_setup`, `file_teardown`)를 가진 시험 파일마다 하나, 기록 순서로. `attachments`: `attach`가 결과에 넣은 첨부 파일의 경로, 기록 순서로. 둘 다 1단계 기록에서는 `[]`다.
 
 ## 7. 종료 코드 `exit_code`
@@ -597,6 +604,8 @@ S2-C3의 29c 단위가 더한 시험(17절): `tests/line_values/`(`From`과 `kno
 - 크레이트의 시험이 손의 모양들을 서로 견준다: 줄 수와 사건 수, 기록이 인용하는 다이제스트가 정확히 그 입력의 것, 타입 있는 머리의 다이제스트, 해시한 글이 다른 단위의 다이제스트로 지은 3.11절의 글, 사건의 단계가 계약 15의 `script_<id>()`에서 맞는 줄을 가리킨다는 것(계획 fixture는 `hbs_plan`의 시험이 같은 스크립트에 견준다), 결과 fixture가 기록에서 옮기는 부분(테스트, 판정 줄, 끝 상태, 고장, 거부, 꼬리)과 `checks`의 수.
 
 ## 14. 계획의 글자보다 더 정한 것
+
+판정 39에 따라 시작하지 않은 반복·step·그룹의 검사는 계획 위치를 보존한 미평가 한 줄로 남긴다. 들어감·나감이나 회차를 만들지 않는다. 정상 응답으로 확인한 준비 실패는 `unrun`에 계획 위치와 원인을 두고, 본문 실패·watch 위반은 동결된 2단계 바이트대로 `step`에 계획 위치를 둔다. 두 꼴의 소속은 6.5절의 규칙 8을 따른다.
 
 S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단위가 1~19를 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 20~22는 S1-9가 구현하며 고른 읽기이고 주도 세션이 받아들였다(결정 12절, S1-9의 1과 2). 23부터는 2단계의 행이 정했다: 계약 29c의 행(꾸러미 S2-C2 행 d3과 e2, 23~34), S2-C3의 29c 단위(35~40), 구현 꾸러미 S2-N11(41~53). 23~28과 33~38은 주도 세션이 확인했다(꾸러미 S2-C 결정 57절. 그 근거는 S2-C2의 수용, 결정 23~25절, 그리고 29c 단위의 수용, 결정 31절이다). 29(결정 31절의 9, 35절의 7), 30(S2-N11), 39(결정 31절의 10), 40(결정 24절의 9, 31절의 12), 41~53(결정 41절의 1)은 근거 칸의 결정이 닫았다. 31과 32는 그때의 판이고 35와 36이 대신한다.
 
@@ -1066,7 +1075,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 | Pause | PauseEvent: action, at, until?, clock | paused/resumed/kept. paused/kept는 기한을 지니고 resumed는 기한 없음. 창 안 정지의 판정 이유는 기존 PausedInWindow |
 | Ladder | LadderEvent: connection, step, at, deadline?, clock, detail? | 안전 사다리의 실제 걸음. wait_t1/wait_t2는 기한을 적고, 모르는 결과는 unknown 그대로 |
 | Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분 |
-| ControlLost | ControlLostEvent: reason, step?, at, clock | EOF/심장박동 만료/출력 실패. step은 중단된 실행 위치다. 본문은 Aborted, 준비는 setup_failed와 Error, 정리는 cleanup_failed로 접고 검사 개수와 판정 줄을 만들지 않는다. 실행 위치가 없으면 step을 적지 않는다. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
+| ControlLost | ControlLostEvent: reason, step?, engine_release?, at, clock | EOF/심장박동 만료/출력 실패. step은 중단된 실행 위치다. 본문은 Aborted, 준비는 setup_failed와 Error, 정리는 cleanup_failed로 접고 검사 개수와 판정 줄을 만들지 않는다. 실행 위치가 없으면 step을 적지 않는다. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
 | JournalFailure | JournalFailureEvent: device, detail, at, clock | 통전 기록부를 쓰지 못한 사실. FaultKind::JournalWriteFailed와 구분하여 장비와 원인을 남긴다 |
 | NodeError | NodeErrorEvent: step, phase, cause, value? | 판정 줄 없는 wait/repeat/for_each의 오류. 위치와 기계적 원인 kind, 원문 text, 알고 있는 값만 적는다 |
 
@@ -1095,11 +1104,11 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 - Arm/Pause/Ladder/Connection은 상태 사실이며 판정이나 통과를 만들지 않는다. ControlLost/JournalFailure는 원인을 보존하고, 그 때문에 미완인 기록은 계속 미완이다. NodeError는 해당 테스트/범위에 Error를 올리되 가짜 판정 줄이나 검사 개수를 더하지 않는다. 오류 원문은 기록 줄에 남는다.
 - static_check는 정적 검사 거부, preflight는 사전 점검 거부다. 옛 `preflight`와 비지 않은 diagnostics는 바이트 그대로 읽고 정적 검사 거부로 해석한다. 원문 철자를 재작성하지 않는다. 거부 종료는 기존처럼 2다.
 - `FileResult.setup`/`teardown`: Option<Box<ScopeResult>>. 파일의 setup/teardown 루트, 안의 판정 줄과 자식 범위를 담는다. 없으면 None이며 빈 가짜 범위나 Pass가 아니다. r1에서는 기존 결과에 둘 다 None, N4r부터 실제 enter/leave에서 채운다.
-- 종료 코드 7절의 **가장 먼저** 규칙: end_states에 Confirmed 아닌 값이 하나라도 있으면 4(Unconfirmed). 기존 미완의 4도 그대로다. N4r의 최초 규칙은 Bench만 대상이었으며 S3-X 판정 38이 관문의 시뮬레이션 끝 안전 결함에도 4를 요구한다. 기존 기록 바이트는 보존하고 `peer_faults`와 `sim_lost`의 손 종료 코드 기대만 2에서 4로 고친다. 정리 실패만으로 판정이나 종료 코드를 바꾸지는 않는다.
+- 종료 코드 7절의 **가장 먼저** 규칙: end_states에 Confirmed 아닌 값이 하나라도 있으면 4(Unconfirmed). 기존 미완의 4도 그대로다. N4r의 최초 규칙은 Bench만 대상이었으며 S3-X 판정 38이 관문의 시뮬레이션 끝 안전 결함에도 4를 요구한다. 기존 기록 바이트는 보존하고 `peer_faults`, `sim_lost`, `stream_faults`의 손 종료 코드 기대를 2에서 4로 고친다. 정리 실패만으로 판정이나 종료 코드를 바꾸지는 않는다.
 
 ### 20.4 단계 경계, 기준, 맞춤
 
-r1은 위 타입·철자와 상수를 제공한다. S3-N4w가 새 종류·선택 멤버·flag·stage·fault·detail 철자의 encode_line/decode_line을 구현했다(wire 27절). S3-N4r가 접기와 저장을 구현하고 FoldError의 단계 오류를 없앴다(21절). 기존 A·B의 판정·종료 코드·바이트는 그대로이며 파일 준비·정리 루트만 계약 53대로 채워진다. N4w는 variants.lines의 첫 세 머리에 누락된 필수 sim_model:null을 보정했다. 독립 값과 기존 머리 계약은 바뀌지 않는다.
+r1은 위 타입·철자와 상수를 제공한다. S3-N4w가 새 종류·선택 멤버·flag·stage·fault·detail 철자의 encode_line/decode_line을 구현했다(wire 27절). S3-N4r가 접기와 저장을 구현하고 FoldError의 단계 오류를 없앴다(21절). 기존 A·B 기록의 바이트를 보존한다. 파일 준비·정리 루트는 계약 53대로 채우고 미확인 끝 상태의 종료 코드는 20.3절을 따른다. N4w는 variants.lines의 첫 세 머리에 누락된 필수 sim_model:null을 보정했다. 독립 값과 기존 머리 계약은 바뀌지 않는다.
 
 S3-C2f r2가 `fixtures/s3/runs/variants.lines`를 손으로 쓴다. 첫 줄 `hbs-lines 1 record`, UTF-8/LF/BOM 없음, 빈 줄 없음, 마지막 LF 하나. 이후 한 줄당 사건 하나, n은 0부터 위치, source는 마지막이다. 위 새 종류와 각 선택 멤버·모든 닫힌 철자에 적어도 한 사례, 신원 네 상태와 원문/중복 값, Job 성공/실패, 무장 해당 없음/연습 표시, 미지 멤버와 지령되지 않은 이유를 담는다. 같은 자리의 타입 있는 사건은 fixtures 기능 뒤에 따로 손으로 쓴다. R8 정적 거부의 재발행과 R6 해당 사례 목록은 Step 0/부록 2를 따른다. 벤치 온전한 실행 기록은 S3-ON 소유다.
 

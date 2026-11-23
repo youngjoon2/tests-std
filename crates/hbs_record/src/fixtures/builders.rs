@@ -398,6 +398,7 @@ pub fn run_result(
         tests,
         end_states,
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     }
 }

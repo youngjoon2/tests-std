@@ -207,6 +207,9 @@ pub(super) fn body(
             if let Some(position) = &value.step {
                 step(out, position)?;
             }
+            if let Some(scope) = value.engine_release {
+                out.string("engine_release", scope.as_str());
+            }
             timestamp(out, value.at, value.clock);
         }
         EventBody::JournalFailure(value) => {

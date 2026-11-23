@@ -104,6 +104,15 @@ pub struct EndStateResult {
     pub state: EndState,
 }
 
+/// A failed cleanup in record order. A resource released without a source position is
+/// identified by its record line alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CleanupFailure {
+    pub n: u64,
+    pub step: Option<StepRef>,
+    pub kind: String,
+}
+
 /// The fold of one record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunResult {
@@ -124,6 +133,7 @@ pub struct RunResult {
     /// The attachment files the record made part of the result, relative to the run folder,
     /// in record order.
     pub attachments: Vec<String>,
+    pub cleanup_failures: Vec<CleanupFailure>,
 }
 
 /// The exit code of `hbs run` (design 7).
@@ -284,6 +294,17 @@ fn given_by(leave: &Leave) -> Option<Verdict> {
     }
 }
 
+/// The guard's refusal or the cause recorded by the endpoint for an issued exchange.
+fn exchange_kind<'a>(
+    outcome: &'a ActionOutcome,
+    detail: Option<&'a hbs_schema::Detail>,
+) -> &'a str {
+    match outcome {
+        ActionOutcome::Refused(refusal) => refusal.as_str(),
+        ActionOutcome::Issued(result) => detail.map_or(result.as_str(), |detail| &detail.kind),
+    }
+}
+
 /// The fold so far.
 pub(crate) struct Folder {
     /// The header's target: every line must carry it.
@@ -300,6 +321,7 @@ pub(crate) struct Folder {
     /// The file scopes that were left, one per test file, in record order.
     files: Vec<FileResult>,
     attachments: Vec<String>,
+    cleanup_failures: Vec<CleanupFailure>,
 }
 
 impl Folder {
@@ -314,12 +336,21 @@ impl Folder {
             end_states: Vec::new(),
             files: Vec::new(),
             attachments: Vec::new(),
+            cleanup_failures: Vec::new(),
         }
     }
 
     /// The open test or file scope, for a line that must stand in one.
     fn open(&mut self) -> Result<&mut Open, Refusal> {
         self.open.as_mut().ok_or(Refusal::Misplaced)
+    }
+
+    fn cleanup(&mut self, n: u64, step: Option<&StepRef>, kind: &str) {
+        self.cleanup_failures.push(CleanupFailure {
+            n,
+            step: step.cloned(),
+            kind: kind.to_owned(),
+        });
     }
 
     /// Takes the line numbered `n`, after the header.
@@ -331,16 +362,50 @@ impl Folder {
             | EventBody::Connection(_)
             | EventBody::JournalFailure(_) => {}
             EventBody::ControlLost(loss) => {
-                if let Some(step) = &loss.step {
+                if let Some(scope) = loss.engine_release {
+                    let step = loss.step.as_ref().ok_or(Refusal::Misplaced)?;
+                    match (scope, &mut self.open) {
+                        (crate::ReleaseScope::File, None) => {
+                            let file = self
+                                .files
+                                .iter_mut()
+                                .find(|file| {
+                                    file.input == step.input
+                                        && file.teardown.is_none()
+                                        && file
+                                            .setup
+                                            .as_ref()
+                                            .is_some_and(|setup| &setup.step == step)
+                                })
+                                .ok_or(Refusal::Misplaced)?;
+                            file.engine_released = true;
+                            file.cleanup_failed = true;
+                        }
+                        (crate::ReleaseScope::Test, Some(open)) if matches!(&open.outer, Outer::Test(test) if &test.step == step) => {
+                            open.released(false)
+                        }
+                        (crate::ReleaseScope::File, Some(open)) if matches!(&open.outer, Outer::File(file) if file.kind == ScopeKind::FileTeardown && &file.step == step) => {
+                            open.released(false)
+                        }
+                        _ => return Err(Refusal::Misplaced),
+                    }
+                    self.cleanup(n, Some(step), loss.reason.as_str());
+                } else if let Some(step) = &loss.step {
                     let open = self.open()?;
                     let place = open.place(step)?;
                     open.interrupted(n, place);
+                    if place.context == Context::Teardown {
+                        self.cleanup(n, Some(step), loss.reason.as_str());
+                    }
                 }
             }
             EventBody::NodeError(error) => {
                 let open = self.open()?;
                 let place = open.place(&error.step)?;
                 open.exchange(n, place, false);
+                if place.context == Context::Teardown {
+                    self.cleanup(n, Some(&error.step), &error.cause.kind);
+                }
             }
             // A second header.
             EventBody::Header(_) => return Err(Refusal::Misplaced),
@@ -362,6 +427,13 @@ impl Folder {
             EventBody::Action(action) if action.engine_release && self.open.is_none() => {
                 let done = action.outcome == ActionOutcome::Issued(LineOutcome::Done);
                 self.file_released(Some(&action.step.input), done)?;
+                if !done {
+                    self.cleanup(
+                        n,
+                        Some(&action.step),
+                        exchange_kind(&action.outcome, action.detail.as_ref()),
+                    );
+                }
             }
             EventBody::Action(action) => {
                 let open = self.open()?;
@@ -372,6 +444,13 @@ impl Folder {
                 } else {
                     open.exchange(n, place, done);
                 }
+                if !done && (action.engine_release || place.context == Context::Teardown) {
+                    self.cleanup(
+                        n,
+                        Some(&action.step),
+                        exchange_kind(&action.outcome, action.detail.as_ref()),
+                    );
+                }
             }
             EventBody::Read(read) => match (&read.step, read.cause) {
                 // The confirm read of the safing has no step and belongs to no test.
@@ -380,43 +459,31 @@ impl Folder {
                 (Some(step), _) => {
                     let open = self.open()?;
                     let place = open.place(step)?;
-                    open.exchange(
-                        n,
-                        place,
-                        read.outcome == ActionOutcome::Issued(LineOutcome::Done),
-                    );
+                    let done = read.outcome == ActionOutcome::Issued(LineOutcome::Done);
+                    open.exchange(n, place, done);
+                    if !done && place.context == Context::Teardown {
+                        self.cleanup(
+                            n,
+                            Some(step),
+                            exchange_kind(&read.outcome, read.detail.as_ref()),
+                        );
+                    }
                 }
             },
             EventBody::Verdict(verdict) => {
-                if let Some(unrun) = &verdict.unrun {
-                    if !matches!(verdict.verdict, Verdict::NotEvaluated(_))
-                        || verdict.samples != 0
-                        || verdict.value.is_some()
-                        || verdict.window.is_some()
-                        || verdict.evidence.is_some()
-                        || verdict.origin.is_some()
-                        || verdict.clock.is_some()
-                        || verdict.gap.is_some()
-                        || verdict.through.is_some()
-                        || verdict.hold.is_some()
-                        || !verdict.notes.is_empty()
-                        || !unrun.planned_step.path.starts_with(&verdict.step.path)
-                        || unrun.planned_step.path.len() <= verdict.step.path.len()
-                    {
-                        return Err(Refusal::Misplaced);
-                    }
-                }
                 let open = self.open()?;
-                if verdict.unrun.as_ref().is_some_and(|unrun| {
-                    open.inner.iter().any(|scope| {
-                        unrun.planned_step.path.starts_with(&scope.step.path)
-                            && scope.step.path.len() > verdict.step.path.len()
-                    })
-                }) {
-                    return Err(Refusal::Misplaced);
-                }
-                let place = open.place(&verdict.step)?;
+                let place = open.verdict_place(verdict)?;
                 open.judged(n, place, verdict);
+                if place.context == Context::Teardown && verdict.verdict != Verdict::Pass {
+                    self.cleanup(
+                        n,
+                        Some(&verdict.step),
+                        verdict
+                            .verdict
+                            .reason()
+                            .unwrap_or(verdict.verdict.kind().as_str()),
+                    );
+                }
             }
             // A wait, a mark and a `let` give no verdict; they have their place.
             EventBody::Wait(wait) => {
@@ -428,7 +495,19 @@ impl Folder {
             EventBody::Let(line) => {
                 self.open()?.place(&line.step)?;
             }
-            EventBody::Resource(resource) => self.resource(resource)?,
+            EventBody::Resource(resource) => {
+                self.resource(resource)?;
+                if resource.engine_release && resource.outcome != ResourceOutcome::Done {
+                    self.cleanup(
+                        n,
+                        resource.step.as_ref(),
+                        resource
+                            .detail
+                            .as_ref()
+                            .map_or(resource.outcome.as_str(), |d| &d.kind),
+                    );
+                }
+            }
             EventBody::EndState(end) => self.end_states.push(EndStateResult {
                 role: end.role.clone(),
                 channel: end.channel.clone(),
@@ -601,6 +680,7 @@ impl Folder {
             end_states: self.end_states,
             files: self.files,
             attachments: self.attachments,
+            cleanup_failures: self.cleanup_failures,
         }
     }
 }
@@ -678,6 +758,114 @@ impl Open {
             scope: None,
             context,
         })
+    }
+
+    /// Locate an unentered descendant. Only a group call can cross input files.
+    fn planned_owner(&self, planned: &StepRef) -> Result<(&StepRef, Place), Refusal> {
+        let (owner, context, scope, group) = if let Some((index, scope)) = self
+            .inner
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, scope)| planned.path.starts_with(&scope.step.path))
+        {
+            (
+                &scope.step,
+                scope.context,
+                Some(index),
+                scope.kind == ScopeKind::Call,
+            )
+        } else {
+            match &self.outer {
+                Outer::Test(test) => (&test.step, Context::Body, None, false),
+                Outer::File(file) => (&file.step, file.part, None, false),
+            }
+        };
+        let suffix = planned
+            .path
+            .strip_prefix(owner.path.as_slice())
+            .ok_or(Refusal::Misplaced)?;
+        let (context, suffix) = match suffix {
+            [ScopeSeg::Setup, remaining @ ..]
+                if scope.is_none() && matches!(self.outer, Outer::Test(_)) =>
+            {
+                (Context::Setup, remaining)
+            }
+            _ => (context, suffix),
+        };
+        if suffix.is_empty()
+            || !suffix
+                .iter()
+                .all(|s| matches!(s, ScopeSeg::Step(_) | ScopeSeg::Call(_)))
+            || (owner.input != planned.input
+                && !group
+                && !suffix.iter().any(|s| matches!(s, ScopeSeg::Call(_))))
+        {
+            return Err(Refusal::Misplaced);
+        }
+        Ok((owner, Place { scope, context }))
+    }
+
+    fn verdict_place(&self, verdict: &crate::VerdictEvent) -> Result<Place, Refusal> {
+        if verdict.unrun.is_none()
+            && let Ok(place) = self.place(&verdict.step)
+        {
+            return Ok(place);
+        }
+        use hbs_schema::NotEvaluatedReason::{EarlierError, EarlierFailure};
+        if !matches!(
+            verdict.verdict,
+            Verdict::NotEvaluated(EarlierError | EarlierFailure)
+        ) || verdict.samples != 0
+            || verdict.value.is_some()
+            || verdict.window.is_some()
+            || verdict.evidence.is_some()
+            || verdict.origin.is_some()
+            || verdict.clock.is_some()
+            || verdict.gap.is_some()
+            || verdict.through.is_some()
+            || verdict.hold.is_some()
+            || !verdict.notes.is_empty()
+        {
+            return Err(Refusal::Misplaced);
+        }
+        if let Some(unrun) = &verdict.unrun {
+            let (owner, place) = self.planned_owner(&unrun.planned_step)?;
+            let cause = &unrun.blocked_by;
+            let setup = match &self.outer {
+                Outer::Test(test) => {
+                    test.setup_failed
+                        && cause
+                            .path
+                            .strip_prefix(test.step.path.as_slice())
+                            .is_some_and(|rest| matches!(rest, [ScopeSeg::Setup, ..]))
+                }
+                Outer::File(file) => {
+                    file.result.setup_failed
+                        && file.kind == ScopeKind::FileSetup
+                        && cause.path.starts_with(&file.step.path)
+                }
+            };
+            if owner != &verdict.step
+                || verdict.verdict != Verdict::NotEvaluated(EarlierError)
+                || !setup
+            {
+                return Err(Refusal::Misplaced);
+            }
+            return Ok(place);
+        }
+        let (_, place) = self.planned_owner(&verdict.step)?;
+        let Outer::Test(test) = &self.outer else {
+            return Err(Refusal::Misplaced);
+        };
+        let failed = |w: &Weighing| matches!(w.verdict(), Verdict::Fail | Verdict::Error);
+        if place.context != Context::Body
+            || test.setup_failed
+            || !(failed(&test.weighing) || self.inner.iter().any(|scope| failed(&scope.weighing)))
+        {
+            return Err(Refusal::Misplaced);
+        }
+        Ok(place)
     }
 
     /// Opens a step, a call or an iteration inside the innermost open scope: its path is that

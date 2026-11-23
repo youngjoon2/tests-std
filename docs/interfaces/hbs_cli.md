@@ -324,6 +324,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 - `<단계>`는 `RunResult::source`의 단계 라벨이다: `Simulated` → `시뮬레이션 실행`, `Bench` → `벤치 실행`(3단계).
 - `<판정>`은 7.2절의 판정 낱말이다. 테스트의 `file_setup_failed`가 참이면 그 뒤에 `, 파일 준비 실패`, `setup_failed`가 참이면 `, 준비 실패`, `cleanup_failed`가 참이면 `, 정리 실패`가 붙는다(여럿이면 그 순서로). 예: `[시뮬레이션 실행] 통과, 정리 실패: <제목>`, `[시뮬레이션 실행] 오류, 준비 실패: <제목>`, `[시뮬레이션 실행] 오류, 파일 준비 실패: <제목>`(파일 `setup`이 실패해 돌지 않은 테스트, `hbs_record.md` 6.3절의 규칙 3).
 - `<제목>`은 `TestResult::title` 그대로다.
+- 정리 실패의 상세 줄은 파일 요약 뒤에 기록 순서로 둔다(판정 38). `[<단계>] 정리 실패: <입력>:<줄> [<범위>] (<종류>)`로 적는다. 원래 단계가 없는 자원 해제는 위치에 `기록 #<n>`을 쓴다.
 - **파일 범위의 줄(2a).** `<낱말>`은 그 파일 범위의 `setup_failed`가 참이면 `파일 준비 실패`, `cleanup_failed`가 참이면 `정리 실패`이고, 둘 다면 그 순서로 `, `로 잇는다(`ux.md` 3절의 고정 문구). `<경로>`는 머리의 `inputs`에서 종류가 `test`이고 다이제스트가 그 파일 범위의 것(`FileResult::input`)인 첫 항목의 경로 글이다(요청에 준 그대로, 6.3절). 그런 항목이 없는 기록(이 판이 쓰지 않은 기록)이면 기록이 그 파일을 부르는 이름인 다이제스트(`sha256:…`)를 쓴다. 엔진의 해제만 있고 잘못된 것이 없는 파일 범위(`engine_released`)는 줄이 없다: 보유는 stderr의 `left-held` 경고가 말한다. 판정과 종료 코드는 기록의 규칙 그대로다(6.2절, `hbs_record.md` 6.3절): 파일 범위의 정리 실패는 아무것도 바꾸지 않고, 파일 준비 실패는 그 파일의 테스트를 오류로 접는다.
   - 1단계의 표에는 2a가 없었다: 1단계 기록에는 파일 범위가 없다. 2단계(계약 29c)의 fold가 `RunResult::files`와 `TestResult::file_setup_failed`를 더했지만 이 표가 그것을 보이지 않아, 파일 `teardown`의 줄이 실패한 실행이 깨끗한 실행과 같은 stdout과 종료 0이었고, 파일 `setup`이 실패한 테스트는 본문의 오류와 같은 줄이었다(단계 전체 검토의 honesty-1과 계약의 문제 1, ER-3). 꾸러미 S2-RF-N 행 r2가 넓혔다.
 - `<끝 상태>`는 `지령됨(확인 불가)`, `실패`, `알 수 없음`이다(ux.md 3절, 채널의 끝 상태).
@@ -339,7 +340,7 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 | `Pass` | `통과` |
 | `Fail` | `실패` |
 | `Inconclusive(r)` | `판정 불가(<이유>)`: `PausedInWindow` 창 안에서 일시 정지, `NoSample` 표본 없음, `EdgeStraddle` 가장자리에 걸침, `ObservationGap` 관측 공백, `TooFewSamples` 표본 부족, `WeakOrigin` 약한 근거 |
-| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류 |
+| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류. 아직 열지 않은 범위의 결과는 계획 위치와 원인 위치를 함께 표시한다. 각 위치에는 입력 경로(없으면 입력 식별자), 줄, 전체 범위 경로가 들어간다 |
 | `Error` | `오류` |
 | `Skipped(r)` | `건너뜀(<이유>)`: `NotApplicable` 해당 없음, `FeatureMissing` 필요한 기능 없음 |
 | `Aborted` | `중단` |
@@ -547,8 +548,8 @@ S3-N4l 뒤 연결·구독·응답 판정의 구현은 hbs_link에 있다(계약 
 | `foreign_setpoint` | 2 | `[시뮬레이션 실행] 오류: Output stays off when the setpoint is foreign` |
 | `nothing` | 3 | 없음 |
 | `no_verdict` | 0 | `[시뮬레이션 실행] 판정 없음: Output switches without a check` |
-| `peer_faults` | 2 | `[시뮬레이션 실행] 판정 없음: Output is switched on and left on`, `[시뮬레이션 실행] 오류: Device rejects a setting`, `[시뮬레이션 실행] 오류: Device fails a setting`, `[시뮬레이션 실행] 오류: Request is not sent`, `[시뮬레이션 실행] 오류: Adapter rejects a request`, `[시뮬레이션 실행] 오류: Outcome of switching off is not known`, `[시뮬레이션 실행] 오류: Connection fails while switching off`, `[시뮬레이션 실행] 오류: Reading has an origin this version does not know`, `[시뮬레이션 실행] 오류: Reading has a value outside its type`, `[시뮬레이션 실행] 통과: Reading has no earlier time bound`, `[시뮬레이션 실행] 끝 상태 main 채널 1: 실패` |
-| `sim_lost` | 2 | `[시뮬레이션 실행] 오류: Power on draws nominal current`, `[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음` |
+| `peer_faults` | 4 | `[시뮬레이션 실행] 판정 없음: Output is switched on and left on`, `[시뮬레이션 실행] 오류: Device rejects a setting`, `[시뮬레이션 실행] 오류: Device fails a setting`, `[시뮬레이션 실행] 오류: Request is not sent`, `[시뮬레이션 실행] 오류: Adapter rejects a request`, `[시뮬레이션 실행] 오류: Outcome of switching off is not known`, `[시뮬레이션 실행] 오류: Connection fails while switching off`, `[시뮬레이션 실행] 오류: Reading has an origin this version does not know`, `[시뮬레이션 실행] 오류: Reading has a value outside its type`, `[시뮬레이션 실행] 통과: Reading has no earlier time bound`, `[시뮬레이션 실행] 끝 상태 main 채널 1: 실패` |
+| `sim_lost` | 4 | `[시뮬레이션 실행] 오류: Power on draws nominal current`, `[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음` |
 
 - stderr에 있어야 하는 줄: `pass`, `fail_current`, `fail_teardown`(둘), `sim_lost`(`pass.hbt`를 돈다)는 `always` 줄의 경고 `window-from-send`(7.3절). `limit_static`은 `limit-exceeded` 진단과 8.5절의 거부 줄. `nothing`은 8.5절의 "테스트 없음" 줄. `sim_lost`는 8.5절의 `port_lost` 줄(`출력이 닫혔다`).
 - 계약 25의 정적 검사가 더한 경고(S2-N9b, `hbs_plan.md` 4.13.4절의 짝 `plan_<id>_s2()`가 가진 진단): `pass`, `fail_current`, `sim_lost`는 9행 `expect`의 `needs-hold`(9:7, 창 안의 `for` 없는 범위), `fail_teardown`은 둘째 테스트 18행의 `needs-hold`(18:7. 첫 테스트 8행은 `always`라서 없다), `foreign_setpoint`는 4행 `main.on`의 `energize-unset`(4:3, 앞선 `main.set`이 없다). 경고라서 실행을 막지 않고 종료 코드, stdout, 기록은 그대로다. `limit_static`, `nothing`, `no_verdict`, `peer_faults`는 더한 것이 없다(`hbs_plan.md` 4.13.4절: 1단계 `registry_std()`의 `supply@1`은 `pair`를 선언하지 않으므로 `peer_faults` 6행에 `left-held`가 없다).

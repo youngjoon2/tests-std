@@ -1038,7 +1038,7 @@ S3-C2f a4가 다음 손 기준을 쓴다. 이 행은 기준 파일을 만들지 
 - `c_s1_boot`의 **원시 제어 상대**는 첫 진행을 읽은 뒤 finished를 받을 때까지 credit 반환을 보류한다. 그래서 중간 프레임의 수·스케줄에 기대지 않는다. finished 이후의 그 실행 credit은 무시하며 진행을 다시 내지 않는다. 자동 credit을 내는 실제 엔진 클라이언트의 시험은 독립 재생 상대에 이 대화록을 준다. 재생 상대는 먼저 써 둔 finished 뒤 요청 줄을 읽으므로 즉시 반환되는 credit도 정확히 한 번 일지로 확인할 수 있다. 실제 엔진과 실제 클라이언트를 함께 쓰는 화면 시험은 중간 진행 개수와 이 기준을 같다고 단언하지 않는다. `c_stop`은 첫 진행 뒤 credit을 즉시 돌려준다. 이 입력에는 중첩 단계·그룹이 없어 테스트 프레임이 바뀌지 않는다. 같은 스택을 되풀이해 보내지 않고, 실행 종료 때의 스택 비움은 finished가 알리므로 별도 진행을 더하지 않는다.
 - `c_s1_boot`는 2단계 `s1_boot.run.jsonl`의 테스트·ecu_a 프로필과 실행 입력 다이제스트를 쓴다. 종료 0, complete=true다. `c_digest`는 같은 입력에서 테스트 파일의 기대 다이제스트만 64개의 `a`로 바꾼다. 실제 시험 요청은 작업 폴더에 대한 상대 경로 `tests/s1_boot.hbt`를 주므로 오류 글은 CLI 8.2절 그대로 `hbs: tests/s1_boot.hbt: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>`다. 구조화된 경로만 `*`로 가리고 message 안의 고정 상대 경로는 가리지 않는다. 실제 사용자 절대 경로를 손 파일에 쓰지 않는다.
 - `c_refused`는 `a_limit_static.run.jsonl`의 입력이고, 3단계 기록은 r2의 `s3_limit_static.run.jsonl`이다. R8에 따라 정적 검사 거절이며 실행 폴더가 생긴 뒤의 started → finished(2, true)다. 진행이 없다.
-- `c_stop`은 `a_sim_lost.run.jsonl`의 입력을 쓰고 어댑터 자리에 `held_sim.script`를 둔다. 첫 테스트 진행을 받은 뒤 Stop을 보낸다. 들어간 테스트의 중단과 확인 못 한 끝 채널은 시뮬레이션 기록 7절에 따라 종료 2이며 기록 꼬리를 썼으므로 complete=true다. 이 대화록은 Stop의 접수와 끝남을 구별한다. **current 요청까지 상대가 이미 읽었다는 증거는 아니다.** 걸린 호출 도중 정지의 증거는 소비자 시험이 수신 기록·사건 장벽으로 따로 확인하며 G1·G5도 그 경우를 다룬다.
+- `c_stop`은 `a_sim_lost.run.jsonl`의 입력을 쓰고 어댑터 자리에 `held_sim.script`를 둔다. 첫 테스트 진행을 받은 뒤 Stop을 보낸다. 들어간 테스트의 중단과 확인 못 한 끝 채널은 판정 38과 실행 기록 7절에 따라 종료 4이며 기록 꼬리를 썼으므로 complete=true다. 이 대화록은 Stop의 접수와 끝남을 구별한다. **current 요청까지 상대가 이미 읽었다는 증거는 아니다.** 걸린 호출 도중 정지의 증거는 소비자 시험이 수신 기록·사건 장벽으로 따로 확인하며 G1·G5도 그 경우를 다룬다.
 - `held_sim.script`는 묶음 B `a_sim_lost.transcript`의 첫 줄부터 마지막 current 요청까지 바이트를 그대로 옮기고 `! exit 1`만 `! hold`로 바꾼다. 새로운 장비 응답을 만들지 않는다. 제어를 재생하는 두 종료 대본은 s1_boot 시작과 첫 진행을 쓰되 엔진 유실은 진행 뒤 `! exit 1`, 결과 불명은 시작 요청 뒤 답 없이 `! exit 1`이다.
 - `c_heartbeat.script`만 `! aside {"jsonrpc":"2.0","method":"engine.heartbeat",` 머리를 가진다. 실제 heartbeat 줄을 기준에 섞지 않는다. 나머지 제어 대본은 기존 지시만 쓰며, 이 접두 대본의 실행은 S3-F1 뒤다. `c_heartbeat`의 start·진행은 s1_boot와 같고 Stop의 끝은 중단 2, true다. 경로·run은 25.4절의 자리만 가린다.
 
@@ -1063,6 +1063,7 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 - reported: `{"kind":"no_query"}`, `{"kind":"absent"}`, `{"kind":"unreadable","raw":<string>}`, `{"kind":"fields","fields":[{"key":<string>,"value":<string>},...]}`. 필드 순서, 중복, 빈 문자열은 받은 값으로 보존한다. 객체 키로 옮겨 중복을 지우지 않는다.
 - safe.channels 항목: 기존 commanded 뒤 `reason?`. end_state: 기존 state 뒤 `reason?`. reason은 기존 Detail 꼴 `{"kind":<string>,"text"?:<원문>}`. 장비 safe의 `SafeReason.detail`은 이 자리의 text로 옮긴다. 무지의 이유나 원문을 만들어 채우지 않는다.
 - event: 기존 through/through_raw 뒤 `unknown_fields?`. 항목은 `path`, `raw`의 순서이며 둘 다 JSON 문자열. raw는 **값의 원문 JSON 글**을 문자열로 인용한 것이다. 수신한 공백과 필드 순서가 남는다. 미지 메시지 멤버는 items 안의 Raw나 through_raw를 대신하지 않는다. 목록이 비었으면 생략한다.
+- verdict의 `step` 바로 뒤에 선택 객체 `unrun`을 쓴다. 멤버는 `planned_step`, `blocked_by` 순이며 각각 기존 StepRef 꼴이다. 소속·계획·원인의 접기 규칙은 record 6.5절에 있다.
 - refused.stage의 추가 철자는 static_check. 예전 preflight를 읽어 철자를 바꾸어 쓰지 않는다. 정적 거부 해석은 record 20.3절이다.
 - fault.kind의 추가 철자는 journal_write_failed. Detail.kind의 추가 철자는 received_message_lost/empty_subscription. text 없는 empty_subscription은 유효하며 `text:""`는 여전히 잘못된 선택 멤버다.
 
@@ -1074,7 +1075,7 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 | pause | action, at, until?, clock |
 | ladder | connection, step, at, deadline?, clock, detail? |
 | connection | connection, action, at, clock, detail? |
-| control_lost | reason, step?, at, clock. step은 기존 단계 위치 객체이며 본문 중단·준비 실패·정리 실패를 구별한다(S3-X 판정 38). 위치 없는 기존 줄은 그대로 읽힌다 |
+| control_lost | reason, step?, engine_release?, at, clock. engine_release는 암묵적 해제의 범위인 `test` 또는 `file`이며 이때 step은 그 해제 위치다. step은 기존 단계 위치 객체이며 본문 중단·준비 실패·정리 실패를 구별한다(S3-X 판정 38). 위치 없는 기존 줄은 그대로 읽힌다 |
 | journal_failure | device, detail, at, clock |
 | node_error | step, phase, cause, value? |
 

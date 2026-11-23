@@ -204,6 +204,7 @@ pub fn result_demo_fan_limit() -> RunResult {
         tests: Vec::new(),
         end_states: Vec::new(),
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     }
 }

@@ -67,7 +67,13 @@ fn every_hand_transcript_matches_the_actual_client_journal() {
                 let ClientEvent::Finished(finished) = event(&mut events) else {
                     panic!("missing finished");
                 };
-                assert_eq!(finished.exit_code, if name == "boot" { 0 } else { 2 });
+                let expected_code = match name {
+                    "boot" => 0,
+                    "stop" => 4, // The stopped simulator leaves an unconfirmed channel.
+                    "refused" => 2,
+                    _ => unreachable!(),
+                };
+                assert_eq!(finished.exit_code, expected_code);
                 assert!(finished.complete);
                 assert_eq!(finished.directory, started.directory);
                 assert_eq!(finished.target, started.target);

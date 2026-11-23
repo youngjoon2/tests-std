@@ -24,7 +24,7 @@ fn new_bench_metadata_and_state_facts_survive_storage_without_becoming_a_pass() 
                 | EventBody::Pause(_)
                 | EventBody::Connection(_)
                 | EventBody::Ladder(_)
-                | EventBody::ControlLost(_)
+                | EventBody::ControlLost(hbs_record::ControlLostEvent { step: None, .. })
                 | EventBody::JournalFailure(_)
         ) {
             store.append(&event.body).unwrap();
@@ -43,6 +43,79 @@ fn new_bench_metadata_and_state_facts_survive_storage_without_becoming_a_pass() 
         hbs_record::exit_code(&result.result),
         hbs_record::ExitCode::NothingRan
     );
+    remove(&root);
+}
+
+/// Source positions belong to real scopes. In particular the final file release follows
+/// the closed setup of a file with no teardown.
+#[test]
+fn positioned_control_losses_round_trip_in_their_own_scopes() {
+    use hbs_record::{Enter, Flow, ScopeKind};
+    use hbs_schema::{ClockName, Nanos, ScopeSeg};
+    let root = scratch("positioned-control-loss");
+    let variants = fixtures::line_variants_c();
+    for (index, file, closed, cleanup) in [
+        (43, false, false, false),
+        (44, false, false, false),
+        (45, false, false, true),
+        (46, true, false, false),
+        (50, false, false, true),
+        (51, true, true, true),
+    ] {
+        let body = &variants[index].body;
+        let EventBody::ControlLost(loss) = body else {
+            panic!("hand control loss")
+        };
+        let mut step = loss.step.clone().unwrap();
+        if !file {
+            step.path = vec![ScopeSeg::File, ScopeSeg::Test(1)];
+            step.line = 3;
+        }
+        let scope = if file {
+            ScopeKind::FileSetup
+        } else {
+            ScopeKind::Test
+        };
+        let mut store = created(&root.join(index.to_string()), RUN, Source::Bench);
+        store.append(&variants[0].body).unwrap();
+        store
+            .append(&EventBody::Enter(Enter {
+                scope,
+                step: step.clone(),
+                title: (!file).then(|| "Example".into()),
+                at: Nanos(0),
+                clock: ClockName::Engine,
+                iter: None,
+            }))
+            .unwrap();
+        if !closed {
+            store.append(body).unwrap();
+        }
+        store
+            .append(&EventBody::Leave(fixtures::leave(
+                step,
+                scope,
+                Flow::RanToEnd,
+                Nanos(9),
+                ClockName::Engine,
+            )))
+            .unwrap();
+        if closed {
+            store.append(body).unwrap();
+        }
+        store.append(&EventBody::Tail).unwrap();
+        let events = read_run(store.folder()).unwrap().events;
+        assert!(events.iter().any(|event| &event.body == body));
+        let result = fold_run(store.folder()).unwrap().result;
+        assert_eq!(result.cleanup_failures.len(), usize::from(cleanup));
+        if file {
+            assert_eq!(result.files[0].cleanup_failed, cleanup);
+            assert_eq!(result.files[0].setup_failed, !cleanup);
+        } else {
+            assert_eq!(result.tests[0].checks, 0);
+            assert_eq!(result.tests[0].cleanup_failed, cleanup);
+        }
+    }
     remove(&root);
 }
 

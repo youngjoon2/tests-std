@@ -195,16 +195,21 @@ impl Run {
             }
             SafetyInput::ControlLost { now, reason: loss } => {
                 self.session_time(now)?;
-                let step = match &self.stage {
-                    crate::run::Stage::Walking(walk) => crate::walk::control_loss_step(walk, cx)?,
-                    _ => None,
+                let (step, engine_release) = match &self.stage {
+                    crate::run::Stage::Walking(walk) => (
+                        crate::walk::control_loss_step(walk, cx)?,
+                        crate::walk::release_scope(walk),
+                    ),
+                    _ => (None, None),
                 };
-                let cleanup = step
-                    .as_ref()
-                    .is_some_and(|step| step.path.contains(&hbs_schema::ScopeSeg::Teardown));
+                let cleanup = engine_release.is_some()
+                    || step
+                        .as_ref()
+                        .is_some_and(|step| step.path.contains(&hbs_schema::ScopeSeg::Teardown));
                 out.push(Effect::Record(EventBody::ControlLost(ControlLostEvent {
                     reason: loss,
                     step,
+                    engine_release,
                     at: now,
                     clock: cx.clock(),
                 })));

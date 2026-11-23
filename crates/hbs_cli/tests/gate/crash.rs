@@ -175,15 +175,12 @@ fn ending_only_the_engine_owner_keeps_the_adapter_alive_for_saved_plan_and_flash
             ["safe EXAMPLE1 a off", "safe EXAMPLE1 b off"],
             "{case}: {journal}"
         );
-        // The killed owner closes stdout as well as stdin. A pending response can fail
-        // after callback cancellation; exit 74 preserves that transport loss while the
-        // journal must still prove both safety commands and close completed.
-        let ending = if case == "idle" {
-            "close EXAMPLE1\nend 0\n"
-        } else {
-            "close EXAMPLE1\nend 74\n"
-        };
-        assert!(journal.ends_with(ending), "{case}: {journal}");
+        // Killing the owner also removes the reader for the EOF diagnostics on stderr.
+        // Its write failure is IO even without an outstanding invoke response.
+        assert!(
+            journal.ends_with("close EXAMPLE1\nend 74\n"),
+            "{case}: {journal}"
+        );
         if case != "idle" {
             assert_eq!(journal.matches("cancel c1\n").count(), 1);
             assert!(

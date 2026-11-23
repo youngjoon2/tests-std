@@ -1,0 +1,7 @@
+hbs-transcript 1 gate relay left
+> {"id":"rpc:1","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d1","revision":1,"plan":[{"endpoint":"twin","channel":"1","target":"open","delay_ms":0,"grace_ms":0}]}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"stored":1}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c1","verb":"close","channel":"1","args":{},"deadline_ms":1000}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.safe","params":{"device":"d1","deadline_ms":1000}}
+! stall

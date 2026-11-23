@@ -113,13 +113,17 @@ fn each_new_record_body_has_the_ordered_members_and_the_independent_typed_facts(
                     assert_eq!(json["step"]["in"], step.input.as_str());
                     assert_eq!(json["step"]["line"], step.line);
                     let path = match event.n {
-                        43 => vec!["file", "test:1"],
+                        43 | 50 => vec!["file", "test:1"],
                         44 => vec!["file", "test:1", "setup"],
                         45 => vec!["file", "test:1", "teardown"],
-                        46 => vec!["file", "setup"],
+                        46 | 51 => vec!["file", "setup"],
                         _ => panic!("unexpected hand control position"),
                     };
                     assert_eq!(json["step"]["path"], serde_json::json!(path));
+                }
+                if let Some(scope) = control.engine_release {
+                    expected.push("engine_release");
+                    assert_eq!(json["engine_release"], scope.as_str());
                 }
                 expected.extend(["at", "clock", "source"]);
                 fields(json, &expected);
@@ -350,7 +354,17 @@ fn all_stage_three_spellings_have_a_hand_row_and_unknown_data_is_not_normalized(
     );
     assert_eq!(
         select("control_lost", "reason"),
-        ["eof", "heartbeat_expired", "output_failed"]
+        [
+            "eof",
+            "heartbeat_expired",
+            "output_failed",
+            "eof",
+            "heartbeat_expired",
+            "output_failed",
+            "eof",
+            "eof",
+            "eof"
+        ]
     );
     assert_eq!(
         select("node_error", "phase"),

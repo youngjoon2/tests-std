@@ -445,6 +445,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
             tests: vec![test()],
             end_states: vec![end()],
             files: Vec::new(),
+            cleanup_failures: Vec::new(),
             attachments: Vec::new(),
         }
     );

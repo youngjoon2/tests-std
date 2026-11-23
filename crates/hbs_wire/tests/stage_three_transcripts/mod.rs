@@ -190,7 +190,7 @@ fn each_scenario_matches_the_independent_ordered_exchange_table() {
     for (text, code) in [
         (data::BOOT, 0),
         (data::REFUSED, 2),
-        (data::STOP, 2),
+        (data::STOP, 4),
         (data::HEARTBEAT, 2),
     ] {
         let parsed = messages(text);

@@ -79,6 +79,11 @@ pub struct CheckedCall {
 }
 
 impl CheckedCall {
+    /// Role used to choose the bound connection before the link consumes this call.
+    pub fn role(&self) -> &Name {
+        &self.parts.role
+    }
+
     /// The content of the call, for encoding. The call is used up.
     pub fn into_parts(self) -> CallParts {
         self.parts

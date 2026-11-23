@@ -194,6 +194,7 @@ fn a_file_scope_that_went_wrong_is_on_the_result_lines() {
             &[
                 "[시뮬레이션 실행] 통과: Output on",
                 r"[시뮬레이션 실행] 파일 tests\정리 실패.hbt: 정리 실패",
+                r"[시뮬레이션 실행] 정리 실패: tests\정리 실패.hbt:9 [file/teardown] (fail)",
             ],
             &cleanup.folder
         )

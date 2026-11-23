@@ -40,6 +40,7 @@ fn run(tests: Vec<TestResult>) -> RunResult {
         tests,
         end_states: vec![end(EndState::Confirmed)],
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     }
 }

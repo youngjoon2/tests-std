@@ -235,6 +235,7 @@ fn connection(action: ConnectionAction, at: u64, detail: Option<Detail>) -> Even
 
 fn control(reason: ControlLoss, at: u64) -> EventBody {
     EventBody::ControlLost(ControlLostEvent {
+        engine_release: None,
         reason,
         step: None,
         at: Nanos(at),
@@ -453,12 +454,14 @@ pub fn line_variants_c() -> Vec<Event> {
             value: None,
         }),
         EventBody::ControlLost(ControlLostEvent {
+            engine_release: None,
             reason: ControlLoss::Eof,
             step: Some(step(&digest('a'), 7, &[ScopeSeg::File, ScopeSeg::Test(1)])),
             at: Nanos(4),
             clock: ClockName::Engine,
         }),
         EventBody::ControlLost(ControlLostEvent {
+            engine_release: None,
             reason: ControlLoss::HeartbeatExpired,
             step: Some(step(
                 &digest('a'),
@@ -469,6 +472,7 @@ pub fn line_variants_c() -> Vec<Event> {
             clock: ClockName::Engine,
         }),
         EventBody::ControlLost(ControlLostEvent {
+            engine_release: None,
             reason: ControlLoss::OutputFailed,
             step: Some(step(
                 &digest('a'),
@@ -479,6 +483,7 @@ pub fn line_variants_c() -> Vec<Event> {
             clock: ClockName::Engine,
         }),
         EventBody::ControlLost(ControlLostEvent {
+            engine_release: None,
             reason: ControlLoss::Eof,
             step: Some(step(&digest('a'), 2, &[ScopeSeg::File, ScopeSeg::Setup])),
             at: Nanos(7),
@@ -504,6 +509,20 @@ pub fn line_variants_c() -> Vec<Event> {
             ],
             'b',
         ),
+        EventBody::ControlLost(ControlLostEvent {
+            reason: ControlLoss::Eof,
+            step: Some(step(&digest('a'), 3, &[ScopeSeg::File, ScopeSeg::Test(1)])),
+            engine_release: Some(crate::ReleaseScope::Test),
+            at: Nanos(8),
+            clock: ClockName::Engine,
+        }),
+        EventBody::ControlLost(ControlLostEvent {
+            reason: ControlLoss::Eof,
+            step: Some(step(&digest('a'), 2, &[ScopeSeg::File, ScopeSeg::Setup])),
+            engine_release: Some(crate::ReleaseScope::File),
+            at: Nanos(9),
+            clock: ClockName::Engine,
+        }),
     ];
     bodies
         .into_iter()

@@ -158,6 +158,16 @@ pub(crate) fn lines(
             .iter()
             .filter_map(|file| file_line(label, file, inputs)),
     );
+    for failure in &result.cleanup_failures {
+        let location = failure.step.as_ref().map_or_else(
+            || format!("기록 #{}", failure.n),
+            |step| position(step, inputs),
+        );
+        lines.push(format!(
+            "[{label}] 정리 실패: {location} ({})",
+            failure.kind
+        ));
+    }
     lines.extend(result.end_states.iter().filter_map(|end| {
         end_state(end.state).map(|word| {
             format!(
@@ -171,26 +181,28 @@ pub(crate) fn lines(
     lines
 }
 
+fn position(step: &hbs_schema::StepRef, inputs: &[InputRef]) -> String {
+    let input = inputs
+        .iter()
+        .find(|input| input.input == step.input)
+        .map_or(step.input.as_str(), |input| input.path.as_str());
+    let path = step
+        .path
+        .iter()
+        .map(|segment| segment.as_text())
+        .collect::<Vec<_>>()
+        .join("/");
+    format!("{input}:{} [{path}]", step.line)
+}
+
 fn unrun_line(label: &str, line: &hbs_record::LineResult, inputs: &[InputRef]) -> Option<String> {
     let cause = line.blocked_by.as_ref()?;
-    let position = |step: &hbs_schema::StepRef| {
-        let input = inputs
-            .iter()
-            .find(|input| input.input == step.input)
-            .map_or(step.input.as_str(), |input| input.path.as_str());
-        let path = step
-            .path
-            .iter()
-            .map(|segment| segment.as_text())
-            .collect::<Vec<_>>()
-            .join("/");
-        format!("{input}:{} [{path}]", step.line)
-    };
+
     Some(format!(
         "[{label}] {}: 계획 {}; 원인 {}",
         verdict(line.verdict),
-        position(&line.step),
-        position(cause)
+        position(&line.step, inputs),
+        position(cause, inputs)
     ))
 }
 
@@ -254,6 +266,7 @@ mod tests {
                 })
                 .collect(),
             files: vec![],
+            cleanup_failures: Vec::new(),
             attachments: vec![],
         }
     }

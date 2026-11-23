@@ -98,6 +98,7 @@ mod tests {
             "item refused",
             first + std::time::Duration::from_millis(1),
         );
+        assert!(!dispatch.output_drained());
         let Signal::Loss(loss) = block_on(dispatch.next(false)) else {
             panic!("loss expected");
         };
@@ -417,7 +418,8 @@ impl<C: Send + 'static> Dispatch<C> {
     /// IO completion can precede delivery of the output it queued. A drained stdout
     /// alone therefore cannot authorize process exit.
     pub(crate) fn output_drained(&self) -> bool {
-        self.lock().output.is_empty()
+        let state = self.lock();
+        state.output.is_empty() && !state.loss_changed
     }
 
     pub(crate) fn stop(&self) {

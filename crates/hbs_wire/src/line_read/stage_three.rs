@@ -216,6 +216,14 @@ pub(super) fn body(
             let step = optional(fields, "step", step_members)?;
             EventBody::ControlLost(ControlLostEvent {
                 reason,
+                engine_release: fields
+                    .opt_string("engine_release")?
+                    .map(|word| {
+                        hbs_record::ReleaseScope::parse(&word).ok_or(WireError::WrongType {
+                            field: "engine_release",
+                        })
+                    })
+                    .transpose()?,
                 step,
                 at,
                 clock,

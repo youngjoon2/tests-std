@@ -54,7 +54,7 @@ pub fn roles_to_open(plan: &RunnablePlan, registry: &Registry, dut: &DutProfile)
     -> Result<Vec<Name>, EngineError>;                                                 // 29d(행 j0), 16.9절. S2-N14 수정 회차(결정 47의 C4): 뒤의 둘
 
 pub struct CheckedCall { /* 비공개 */ }                                                // Debug, PartialEq, Eq만
-impl CheckedCall { pub fn into_parts(self) -> CallParts; }
+impl CheckedCall { pub fn role(&self) -> &Name; pub fn into_parts(self) -> CallParts; }
 pub struct CallParts { pub serial: CallSerial, pub role: Name, pub member: Name, pub kind: CallKind,
     pub args: Vec<(Name, Value)>, pub effect: EffectClass, pub cause: CallCause, pub step: Option<StepRef> }
 pub struct CallSerial(pub u64);                                                        // + Copy, Hash, PartialOrd, Ord
@@ -259,7 +259,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 ### 5.5 문맥 (설계 6.6절, OD-35)
 
-판정 줄은 `Check` 노드와 창의 `Observer`다. "돌지 않은 판정 줄"은 아직 판정되지 않은 창의 줄과 그 뒤 노드의 판정 줄(돌지 않는 동작의 창 줄 포함)이다. 돌지 않은 판정 줄은 줄 순서로 미평가 줄을 받고, 읽기도 동작도 없다.
+판정 줄은 `Check` 노드와 창의 `Observer`다. "돌지 않은 판정 줄"은 아직 판정되지 않은 창의 줄과 그 뒤 노드의 판정 줄(돌지 않는 동작의 창 줄 포함)이다. 돌지 않은 판정 줄은 줄 순서로 미평가 줄을 받고, 읽기도 동작도 없다. `lines_of`는 시작하지 않은 반복의 안을 회차 없이 한 번 걸으며 step과 그룹 호출의 원래 계획 경로를 보존한다. 준비 줄이 정상 응답으로 실패해 아직 열지 않은 범위의 검사를 남길 때 소속은 가장 가까운 열린 상위 범위이고, `unrun`에는 검사와 실행을 막은 줄의 위치를 각각 적는다. 그 범위의 enter/leave는 내지 않는다(판정 39). 준비 중 제어 EOF와 PortLost는 중단 사건과 leave를 쓰고 곧장 안전화하며, 파일 준비가 막은 테스트는 FileSetupFailed로 남긴다(판정 41). 본문 실패나 watch 위반 뒤의 미평가는 기존 `step` 하나에 전체 계획 경로를 쓴다(판정 42).
 
 | 문맥 | 무엇이 멈추게 하나 | 멈춘 뒤 |
 |---|---|---|
@@ -268,6 +268,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `setup` | 위의 모든 것과 통과가 아닌 판정(실패, 판정 불가, 오류) | 창 안의 실패와 판정 불가는 그 표본 순간의 읽기를 마친 뒤 멈춘다. 창 밖 `expect`의 통과가 아닌 판정과 그 밖의 것(오류 판정, `done`이 아닌 동작이나 읽기, 거부)은 그 자리에서 멈춘다. 돌지 않은 `setup`의 판정 줄과 본문의 모든 판정 줄은 미평가(앞의 오류). 본문은 돌지 않는다(준비 실패). `flow` `stopped_on_error`. `teardown`으로 |
 | `teardown` | 멈추지 않는다 | 잘못된 것은 정리 실패일 뿐이다. 남은 노드가 모두 돌고 열린 창은 끝까지 간다. 창 안의 오류 판정도 그 줄만의 것이고 창의 다른 줄은 이어서 판정된다. 동작이 `done`으로 끝나지 않으면(가드의 거부 포함) 그 동작의 창은 열리지 않는다: 그 창의 판정 줄은 줄 순서로 미평가를 받고 이유는 앞의 오류(`earlier_error`)다. 그다음 노드로 간다. 판정을 다시 쓰지 않는다 |
 
+- 범위 끝의 암묵적 해제 도중 제어가 끊기면 ControlLost의 `engine_release`에 그 범위(test 또는 file)를 쓰고 해제의 원래 step을 보존한다. 남은 해제와 끝 안전화를 계속한다(판정 40).
 - 본문을 먼저 멈추게 한 것이 `flow`와 미평가의 이유를 정한다.
 - `setup`과 `teardown`의 판정 줄은 테스트의 검사가 아니다. 엔진은 줄을 쓸 뿐이고, 판정은 fold가 단계 경로로 접는다(`hbs_record.md` 6.3절).
 

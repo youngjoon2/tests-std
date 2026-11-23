@@ -36,6 +36,7 @@ fn kind(body: &EventBody) -> &'static str {
         EventBody::Stream(_) => "event",
         EventBody::Refused(_) => "refused",
         EventBody::Fault(_) => "fault",
+        EventBody::Verdict(_) => "verdict",
         EventBody::Tail => "tail",
         other => panic!("unexpected hand variant: {other:?}"),
     }
@@ -46,7 +47,7 @@ fn the_three_files_have_plain_bytes_and_each_line_matches_its_typed_kind_place_a
     // Mutation: a missing/renumbered/swapped line, or bench provenance on a rehearsal fact.
     assert_eq!(TEXT_VARIANTS_C.lines().next(), Some("hbs-lines 1 record"));
     let variants = line_variants_c();
-    assert_eq!(variants.len(), 43);
+    assert_eq!(variants.len(), 52);
     for (text, events, skip) in [
         (TEXT_VARIANTS_C, variants, 1),
         (TEXT_RUN_S3_LIMIT_STATIC, events_s3_limit_static(), 0),
