@@ -1,3 +1,4 @@
-//! Integration tests of `hbs_view_run`: the crate's one integration test target.
-//! Its contract row adds the modules; a second `.rs` file directly under `tests\` would be a
-//! second target.
+//! Contract 58 windowless tests.
+mod run;
+mod support;
+mod surface;
