@@ -156,7 +156,7 @@ impl Run {
     ) -> Result<(), EngineError> {
         if self.control.simulator_safety {
             if let Stage::Walking(walk) = &self.stage {
-                crate::walk::leave_all(walk, cx, hbs_record::Flow::StoppedOnError, self.now, out);
+                crate::walk::leave_all(walk, cx, hbs_record::Flow::StoppedOnError, self.now, out)?;
             }
             self.stage = Stage::Safing(self.safing(cx));
             self.control.simulator_safety = false;

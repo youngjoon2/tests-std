@@ -540,6 +540,7 @@ fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w 
             let index = test.test;
             let on_fail = cx
                 .plan
+                .as_ref()?
                 .plan()
                 .tests()
                 .get(index)
@@ -564,7 +565,7 @@ fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w 
 // ----- plan access -----
 
 fn root_nodes(cx: &Context, root: Root) -> Result<&[PlanNode], EngineError> {
-    let plan = cx.plan.plan();
+    let plan = cx.script()?.plan();
     let nodes = match root {
         Root::FileSetup(scope) => plan.scopes().get(scope).map(|scope| &scope.setup),
         Root::FileTeardown(scope) => plan.scopes().get(scope).map(|scope| &scope.teardown),
@@ -722,7 +723,7 @@ fn open_owner(cx: &Context, ctx: Ctx, frames: &[Frame]) -> Result<StepRef, Engin
     }
     match ctx.owner {
         Owner::Test(index) => Ok(cx
-            .plan
+            .script()?
             .plan()
             .tests()
             .get(index)
@@ -730,7 +731,12 @@ fn open_owner(cx: &Context, ctx: Ctx, frames: &[Frame]) -> Result<StepRef, Engin
             .step
             .clone()),
         Owner::File(index) => {
-            let scope = cx.plan.plan().scopes().get(index).ok_or_else(lost_place)?;
+            let scope = cx
+                .script()?
+                .plan()
+                .scopes()
+                .get(index)
+                .ok_or_else(lost_place)?;
             let (nodes, part) = if ctx.part == Part::FileSetup {
                 (&scope.setup, ScopeSeg::Setup)
             } else {
@@ -875,7 +881,7 @@ pub(crate) fn step(
         return Ok(Stepped::On);
     }
     let file = walk.file;
-    let scopes = cx.plan.plan().scopes();
+    let scopes = cx.script()?.plan().scopes();
     let Walk {
         at,
         watches,
@@ -887,13 +893,13 @@ pub(crate) fn step(
             let Some(scope) = scopes.get(file) else {
                 return Ok(Stepped::Over);
             };
-            let chosen = chosen(cx, file);
+            let chosen = chosen(cx.script()?, file);
             if chosen.is_empty() {
                 // S4 of section 16.9: a file without a selected test runs nothing.
                 walk.file += 1;
                 return Ok(Stepped::On);
             }
-            let plan = cx.plan.plan();
+            let plan = cx.script()?.plan();
             let skipped = chosen.iter().all(|test| {
                 plan.tests()
                     .get(*test)
@@ -924,7 +930,7 @@ pub(crate) fn step(
                 test: None,
             };
             if part_step(run, cx, section, ctx, watches, handles, out)? {
-                return Ok(mismatched(cx, walk, run.now, out));
+                return mismatched(cx, walk, run.now, out);
             }
             if !section.frames.is_empty() {
                 return Ok(Stepped::On);
@@ -939,7 +945,7 @@ pub(crate) fn step(
             };
             leave(out, step, ScopeKind::FileSetup, flow, run.now, cx.clock());
             *at = FileAt::Tests(Tests {
-                chosen: chosen(cx, file),
+                chosen: chosen(cx.script()?, file),
                 next: 0,
                 failed,
                 skipped: false,
@@ -955,7 +961,7 @@ pub(crate) fn step(
                         tests.test = None;
                         tests.next += 1;
                     }
-                    TestStepped::Mismatch => return Ok(mismatched(cx, walk, run.now, out)),
+                    TestStepped::Mismatch => return mismatched(cx, walk, run.now, out),
                 }
                 return Ok(Stepped::On);
             }
@@ -997,7 +1003,7 @@ pub(crate) fn step(
                 }
                 return Ok(Stepped::On);
             };
-            let plan = cx.plan.plan();
+            let plan = cx.script()?.plan();
             let test = plan.tests().get(index).ok_or_else(lost_place)?;
             if let Some(reason) = test.skip {
                 // S4: a skipped test runs nothing, not even its setup.
@@ -1024,7 +1030,7 @@ pub(crate) fn step(
                 test: None,
             };
             if part_step(run, cx, section, ctx, watches, handles, out)? {
-                return Ok(mismatched(cx, walk, run.now, out));
+                return mismatched(cx, walk, run.now, out);
             }
             if !section.frames.is_empty() {
                 return Ok(Stepped::On);
@@ -1045,7 +1051,7 @@ pub(crate) fn step(
         FileAt::Release(releasing, inside) => {
             match release_step(run, cx, releasing, handles, out)? {
                 Released::On => return Ok(Stepped::On),
-                Released::Mismatch => return Ok(mismatched(cx, walk, run.now, out)),
+                Released::Mismatch => return mismatched(cx, walk, run.now, out),
                 Released::Over => {}
             }
             if *inside {
@@ -1068,17 +1074,22 @@ pub(crate) fn step(
 
 /// An identity mismatch stopped the run (section 16.11 step 7): the open scopes are left,
 /// innermost first, with `stopped_on_error`, and nothing else of the plan runs.
-fn mismatched(cx: &Context, walk: &mut Walk, now: Nanos, out: &mut Vec<Effect>) -> Stepped {
-    leave_all(walk, cx, Flow::StoppedOnError, now, out);
+fn mismatched(
+    cx: &Context,
+    walk: &mut Walk,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<Stepped, EngineError> {
+    leave_all(walk, cx, Flow::StoppedOnError, now, out)?;
     walk.file = usize::MAX;
     walk.at = FileAt::Begin;
-    Stepped::Over
+    Ok(Stepped::Over)
 }
 
 /// The selected tests of a file scope, in plan order.
-fn chosen(cx: &Context, file: usize) -> Vec<usize> {
-    let selected = cx.plan.selected();
-    cx.plan
+fn chosen(script: &hbs_plan::RunnablePlan, file: usize) -> Vec<usize> {
+    let selected = script.selected();
+    script
         .plan()
         .scopes()
         .get(file)
@@ -1137,7 +1148,7 @@ fn test_step(
     handles: &mut Vec<(SlotId, HandleState)>,
     out: &mut Vec<Effect>,
 ) -> Result<TestStepped, EngineError> {
-    let plan = cx.plan.plan();
+    let plan = cx.script()?.plan();
     let planned = plan.tests().get(test.test).ok_or_else(lost_place)?;
     let ctx = |part| Ctx {
         part,
@@ -2269,7 +2280,7 @@ fn stop_of(ctx: Ctx, verdict: Verdict, watch: bool) -> Option<Stop> {
 }
 
 fn slot_name(cx: &Context, slot: SlotId) -> Result<Name, EngineError> {
-    cx.plan
+    cx.script()?
         .plan()
         .slots()
         .get(slot.0 as usize)
@@ -2397,7 +2408,9 @@ fn run_stop(
         return Ok(true);
     }
     if part == Part::Setup
-        && let Some(test) = ctx.test.and_then(|test| cx.plan.plan().tests().get(test))
+        && let Some(test) = ctx
+            .test
+            .and_then(|test| cx.plan.as_ref()?.plan().tests().get(test))
     {
         let mut lines = Vec::new();
         for watch in &test.watches {
@@ -2500,7 +2513,13 @@ fn frame_lets(frame: &Frame, nodes: &[PlanNode], out: &mut Vec<SlotId>) {
 
 /// Leaves every open scope, innermost first, with `flow` (section 5.8 item 3, `hbs_record.md`
 /// 16.5 reading 6; section 16.11 step 7).
-pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: &mut Vec<Effect>) {
+pub(crate) fn leave_all(
+    walk: &Walk,
+    cx: &Context,
+    flow: Flow,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
     let clock = cx.clock();
     let leave_frames = |section: &Section, out: &mut Vec<Effect>| {
         for frame in section.frames.iter().rev() {
@@ -2509,7 +2528,7 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
             }
         }
     };
-    let scope = cx.plan.plan().scopes().get(walk.file);
+    let scope = cx.script()?.plan().scopes().get(walk.file);
     match &walk.at {
         FileAt::Setup(section) => {
             leave_frames(section, out);
@@ -2518,8 +2537,8 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
             }
             // A failed file setup prevented its selected tests from starting. Preserve
             // those error results even when a control/port loss bypasses the usual walk.
-            for index in chosen(cx, walk.file) {
-                if let Some(test) = cx.plan.plan().tests().get(index) {
+            for index in chosen(cx.script()?, walk.file) {
+                if let Some(test) = cx.script()?.plan().tests().get(index) {
                     if let Some(reason) = test.skip {
                         not_run(out, cx, test, Flow::Skipped, Some(reason), now);
                     } else {
@@ -2556,13 +2575,14 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
                 _ => {}
             }
             if !matches!(test.at, TestAt::Enter)
-                && let Some(planned) = cx.plan.plan().tests().get(test.test)
+                && let Some(planned) = cx.script()?.plan().tests().get(test.test)
             {
                 leave(out, planned.step.clone(), ScopeKind::Test, flow, now, clock);
             }
         }
         _ => {}
     }
+    Ok(())
 }
 
 /// The current node is written on control loss so the record can distinguish setup,
@@ -2578,7 +2598,7 @@ pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<Step
             TestAt::Release(releasing) => return Ok(Some(releasing.step.clone())),
             TestAt::Arm | TestAt::Arming(_) | TestAt::Disarm(_) => {
                 return Ok(Some(
-                    cx.plan
+                    cx.script()?
                         .plan()
                         .tests()
                         .get(test.test)

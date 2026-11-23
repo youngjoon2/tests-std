@@ -29,3 +29,27 @@ fn an_unsolicited_loss_cannot_be_replaced_by_a_late_reply_or_another_session() {
     assert_eq!(data.connection, None);
     assert!(data.observation.as_ref().unwrap().closed);
 }
+#[test]
+fn close_notice_before_its_reply_is_terminal_and_a_preconnect_notice_waits_for_the_right_session() {
+    let mut data = BenchSnapshot {
+        pending: Some(BenchOperation::Connect),
+        ..Default::default()
+    };
+    assert!(!data.observed(report(9, Some(4), false)));
+    data.answered(BenchOperation::Connect, None, report(9, Some(1), false));
+    assert_eq!(data.connection, Some(9));
+    assert_eq!(data.observation.as_ref().unwrap().revision, Some(4));
+    assert!(data.observed(report(9, Some(7), true)));
+    data.answered(BenchOperation::Close, Some(9), report(9, Some(6), false));
+    assert!(data.error.is_none() && !data.stale && data.connection.is_none());
+    assert_eq!(data.observation.as_ref().unwrap().revision, Some(7));
+    data.answered(BenchOperation::Arm, Some(9), report(10, Some(8), false));
+    assert!(matches!(
+        data.error.as_deref(),
+        Some(BenchFault::SessionMismatch {
+            expected: Some(9),
+            ..
+        })
+    ));
+    assert!(data.observation.as_ref().unwrap().closed);
+}

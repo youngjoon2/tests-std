@@ -71,6 +71,42 @@ impl BenchSnapshot {
         self.stale = false;
         true
     }
+    fn answered(
+        &mut self,
+        op: BenchOperation,
+        requested: Option<u64>,
+        report: Arc<BenchObservation>,
+    ) {
+        if op != BenchOperation::Connect && requested != Some(report.session) {
+            self.stale = true;
+            self.error = Some(Arc::new(BenchFault::SessionMismatch {
+                expected: requested,
+                reported: report,
+            }));
+            return;
+        }
+        // Closing is terminal for this session. Its close notification may have won the
+        // race against a response even though that response arrived at the caller later.
+        if self.connection.is_none()
+            && self
+                .observation
+                .as_ref()
+                .is_some_and(|old| old.session == report.session && old.closed)
+        {
+            return;
+        }
+        let session = report.session;
+        if op == BenchOperation::Connect && !report.closed {
+            self.connection = Some(session);
+        }
+        self.publish(report);
+        if op == BenchOperation::Connect
+            && let Some(early) = self.early.take()
+            && early.session == session
+        {
+            self.publish(early);
+        }
+    }
     pub(super) fn observed(&mut self, report: Arc<BenchObservation>) -> bool {
         if report.revision.is_none() {
             return false;
@@ -119,6 +155,7 @@ impl Station {
         {
             return Err(StationError::BenchDataStale);
         }
+        let requested_session = bench.connection;
         let port = self.bench_port.as_ref().ok_or(StationError::NoSession)?;
         let current = || {
             bench
@@ -199,26 +236,7 @@ impl Station {
                         data.preflight = Some(Arc::new(report));
                     }
                     Ok(Response::Observation(report)) => {
-                        if op != BenchOperation::Connect && data.connection != Some(report.session)
-                        {
-                            data.stale = true;
-                            data.error = Some(Arc::new(BenchFault::SessionMismatch {
-                                expected: data.connection,
-                                reported: Arc::new(report),
-                            }));
-                        } else {
-                            if op == BenchOperation::Connect && !report.closed {
-                                data.connection = Some(report.session);
-                            }
-                            let session = report.session;
-                            data.publish(Arc::new(report));
-                            if op == BenchOperation::Connect
-                                && let Some(newer) = data.early.take()
-                                && newer.session == session
-                            {
-                                data.publish(newer);
-                            }
-                        }
+                        data.answered(op, requested_session, Arc::new(report));
                     }
                     Err(error) => {
                         data.stale = true;

@@ -80,6 +80,9 @@ pub enum UnsupportedCause {
 pub struct Engine {
     context: Context,
     run: Run,
+    /// The accounted final channel states of an interactive bench. One-shot runs keep no
+    /// second account; the session needs this evidence before it can retain any authority.
+    bench_ends: Option<Vec<(Name, String, hbs_record::EndState)>>,
 }
 
 impl Engine {
@@ -99,24 +102,191 @@ impl Engine {
         let slots = plan.plan().slots().len();
         Ok(Engine {
             context: Context {
-                plan,
+                plan: Some(plan),
                 fitted,
                 registry,
                 dut,
                 config,
             },
             run: Run::new(slots),
+            bench_ends: None,
         })
+    }
+
+    /// Open a bench session for the actual DUT roles. No test has been selected.
+    pub fn bench_session(
+        registry: Arc<Registry>,
+        dut: Arc<DutProfile>,
+        config: RunConfig,
+    ) -> Result<Self, EngineError> {
+        if !config.requires_arming() {
+            return Err(crate::run::unexpected(
+                "bench session requires the arming guard",
+            ));
+        }
+        let fitted = fit::bench(&registry, &dut)?;
+        Ok(Self {
+            context: Context {
+                plan: None,
+                registry,
+                dut,
+                config,
+                fitted,
+            },
+            run: Run::new(0),
+            bench_ends: Some(Vec::new()),
+        })
+    }
+
+    /// Attach a preflighted selection to this live, armed bench. The complete wired scope
+    /// remains available to end safing, including roles the chosen tests never call.
+    pub fn select_bench_run(&mut self, plan: RunnablePlan) -> Result<(), EngineError> {
+        let session = self
+            .run
+            .session
+            .as_ref()
+            .ok_or_else(|| crate::run::unexpected("no open bench session"))?;
+        if !session.armed()
+            || !matches!(self.run.stage, crate::run::Stage::Unstarted)
+            || self.context.plan.is_some()
+            || self.run.safety.is_some()
+            || self.run.emergency.is_some()
+            || self.run.record_failed
+            || session.arming.is_some()
+        {
+            return Err(crate::run::unexpected(
+                "selecting a run requires an armed idle session",
+            ));
+        }
+        if self.bench_ends.is_none() || plan.plan().profile() != Some(&self.context.dut.name) {
+            return Err(crate::run::unexpected(
+                "the selected test profile differs from the interactive bench",
+            ));
+        }
+        let fitted = fit::fit(&plan, &self.context.registry, &self.context.dut)?;
+        if fitted
+            .open
+            .iter()
+            .any(|name| !session.opened.iter().any(|r| &r.role == name))
+        {
+            return Err(crate::run::unexpected(
+                "the selected run requires an unopened role",
+            ));
+        }
+        self.context.fitted.identify = fitted.identify;
+        self.run.slots = crate::value::Slots::new(plan.plan().slots().len());
+        self.context.plan = Some(plan);
+        Ok(())
+    }
+
+    /// After the host has finished writing a run, return the open bench to its idle
+    /// state. A retained token needs a direct confirmed end for every stored safety entry.
+    pub fn return_to_bench(&mut self) -> Result<Vec<Effect>, EngineError> {
+        let ends = self
+            .bench_ends
+            .as_ref()
+            .ok_or_else(|| crate::run::unexpected("this engine is a one-shot run"))?;
+        if !self.run.is_finished()
+            || !self.run.journal.is_idle()
+            || self.run.authorization.is_some()
+            || self.run.record_failed
+        {
+            return Err(crate::run::unexpected(
+                "the run or its journal has not finished cleanly",
+            ));
+        }
+        let mut session = self
+            .run
+            .session
+            .clone()
+            .ok_or_else(|| crate::run::unexpected("no open bench"))?;
+        let known = session.devices.iter().all(|device| {
+            device.stored
+                && device.unavailable.is_none()
+                && device.plan.iter().all(|entry| {
+                    device
+                        .description
+                        .roles
+                        .iter()
+                        .find(|r| r.channels.contains(&entry.channel))
+                        .is_some_and(|r| {
+                            ends.iter().any(|(role, ch, state)| {
+                                role == &r.role
+                                    && ch == &entry.channel
+                                    && *state == hbs_record::EndState::Confirmed
+                            })
+                        })
+                })
+        });
+        let now = self.run.now;
+        let mut effects = Vec::new();
+        if !known {
+            session.revoke(
+                &self.context,
+                now,
+                hbs_record::RevocationReason::SafetyRequested,
+                &mut effects,
+            );
+        }
+        session.invalidate_all()?;
+        session.pause_at = None;
+        if session.armed() {
+            let at = crate::session::duration_deadline(
+                now,
+                self.context.dut.idle_limit.as_ref(),
+                crate::IDLE_LIMIT_MS,
+            )?;
+            session.idle_at = Some(at);
+            effects.push(Effect::Safety(crate::SafetyEffect::WakeAt {
+                at: session.kick_at.map_or(at, |kick| kick.min(at)),
+            }));
+        }
+        let mut run = Run::new(0);
+        run.now = now;
+        run.calls = self.run.calls;
+        std::mem::swap(&mut run.journal, &mut self.run.journal);
+        run.session = Some(session);
+        self.run = run;
+        self.context.plan = None;
+        self.context.fitted.identify.clear();
+        self.bench_ends = Some(Vec::new());
+        Ok(effects)
     }
 
     /// Takes one input and answers with the effects the host performs next, in order (sections 4
     /// and 5). An error leaves the engine as it was: the input is taken on a copy of the run,
     /// which replaces the run only when the input was taken.
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
+        if matches!(input, Input::Started { .. })
+            && self.bench_ends.is_some()
+            && !self
+                .run
+                .session
+                .as_ref()
+                .is_some_and(|session| session.armed())
+        {
+            return Err(crate::run::unexpected(
+                "the selected session is no longer armed",
+            ));
+        }
         let mut next = self.run.clone();
         let mut effects = next.handle(&self.context, input)?;
         if next.record_failed {
             effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
+        }
+        if let Some(ends) = &mut self.bench_ends {
+            for effect in &effects {
+                if let Effect::Record(hbs_record::EventBody::EndState(end)) = effect {
+                    if let Some((_, _, state)) = ends
+                        .iter_mut()
+                        .find(|(role, ch, _)| role == &end.role && ch == &end.channel)
+                    {
+                        *state = end.state;
+                    } else {
+                        ends.push((end.role.clone(), end.channel.clone(), end.state));
+                    }
+                }
+            }
         }
         self.run = next;
         Ok(effects)

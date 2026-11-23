@@ -863,7 +863,7 @@ impl Run {
             && self.journal.is_idle()
         {
             if let Stage::Walking(walk) = &self.stage {
-                crate::walk::leave_all(walk, cx, safety.leave_flow, self.now, out);
+                crate::walk::leave_all(walk, cx, safety.leave_flow, self.now, out)?;
             }
             self.stage = Stage::Finished;
             out.push(Effect::Finished(if safety.abnormal {

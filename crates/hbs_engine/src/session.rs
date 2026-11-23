@@ -770,18 +770,19 @@ impl Session {
 /// Inspect the declarations of every selected invocation and implicit release; the plan
 /// supplies names, never an effect assertion trusted by the guard.
 fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
-    let plan = cx.plan.plan();
+    let script = cx.script()?;
+    let plan = script.plan();
     let mut pending = Vec::new();
     for scope in plan.scopes() {
         if scope.tests.clone().any(|index| {
-            cx.plan.selected().contains(&index)
+            script.selected().contains(&index)
                 && plan.tests().get(index).is_some_and(|t| t.skip.is_none())
         }) {
             pending.extend(scope.setup.iter());
             pending.extend(scope.teardown.iter());
         }
     }
-    for index in cx.plan.selected() {
+    for index in script.selected() {
         let test = plan
             .tests()
             .get(*index)

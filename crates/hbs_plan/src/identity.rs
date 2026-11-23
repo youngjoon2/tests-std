@@ -193,3 +193,73 @@ fn test_of(
         _ => None,
     }
 }
+
+/// Bind a declared bench role before a test file is selected. This supplies the safe verb
+/// and its declared confirmation to an idle session. No test, source span or run is created.
+pub fn bench_role(role: &hbs_bench::Role, registry: &Registry) -> Option<PlanRole> {
+    use crate::{Observation, ObservedReading, ObservedSource, PlanSafe, RoleSafe};
+    let hbs_catalog::TypeLookup::Found(kind) = registry.lookup(&role.type_name) else {
+        return None;
+    };
+    if role.needs.iter().any(|group| !kind.groups.contains(group)) {
+        return None;
+    }
+    let position = role.safe.as_ref().map(|word| word.value.clone());
+    let safe = match kind.safe_for(position.as_ref()) {
+        SafeLookup::Reach(state) => {
+            let verb = kind.verb(&state.verb)?;
+            let Operand::Bare(member) = &state.confirm.left else {
+                return None;
+            };
+            let reading = kind.reading(&member.value)?;
+            let [field] = reading.fields.as_slice() else {
+                return None;
+            };
+            if reading.class != ReadingClass::Level
+                || reading.derived.is_some()
+                || field.name != reading.name
+                || reading
+                    .params
+                    .iter()
+                    .any(|p| p.required && p.default.is_none())
+            {
+                return None;
+            }
+            let args = reading
+                .params
+                .iter()
+                .filter_map(|p| {
+                    p.default
+                        .clone()
+                        .map(|v| (p.name.clone(), PlanValue::Literal(v)))
+                })
+                .collect();
+            let confirm = Observation {
+                source: ObservedSource::Reading(ObservedReading {
+                    role: role.name.clone(),
+                    reading: reading.name.clone(),
+                    field: field.name.clone(),
+                    args,
+                    class: reading.class,
+                    poll_period: reading.poll_period,
+                    effective_period: None,
+                }),
+                test: test_of(&state.confirm.test, &field.value_type, registry.units())?,
+            };
+            RoleSafe::Reach(PlanSafe {
+                verb: verb.name.clone(),
+                effect: kind.effect_of(&verb.name, position.as_ref())?,
+                confirm,
+            })
+        }
+        SafeLookup::Nothing => RoleSafe::Nothing,
+        SafeLookup::NoneDeclared => RoleSafe::NoneDeclared,
+        _ => return None,
+    };
+    Some(PlanRole {
+        role: role.name.clone(),
+        type_id: kind.id.clone(),
+        position,
+        safe,
+    })
+}

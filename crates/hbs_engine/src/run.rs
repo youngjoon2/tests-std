@@ -48,7 +48,7 @@ const SAFE_PLAN_REVISION: u64 = 1;
 /// What a run is given and never changes.
 #[derive(Debug)]
 pub(crate) struct Context {
-    pub(crate) plan: RunnablePlan,
+    pub(crate) plan: Option<RunnablePlan>,
     pub(crate) fitted: Fitted,
     pub(crate) registry: Arc<Registry>,
     pub(crate) dut: Arc<DutProfile>,
@@ -56,6 +56,11 @@ pub(crate) struct Context {
 }
 
 impl Context {
+    pub(crate) fn script(&self) -> Result<&RunnablePlan, EngineError> {
+        self.plan
+            .as_ref()
+            .ok_or_else(|| unexpected("the bench session has no selected test plan"))
+    }
     pub(crate) fn clock(&self) -> ClockName {
         self.config.clock()
     }
@@ -103,7 +108,7 @@ impl Context {
             role,
             position: planned.position.as_ref(),
             opened,
-            images: self.plan.images(),
+            images: self.plan.as_ref().map_or(&[], RunnablePlan::images),
             access: Access {
                 requires_arming: self.config.requires_arming(),
                 armed: session.is_some_and(Session::armed),
@@ -574,6 +579,12 @@ impl Run {
         opened: Vec<OpenedRole>,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
+        if now < self.now {
+            return Err(unexpected(
+                "run start precedes the last session observation",
+            ));
+        }
+        cx.script()?;
         let roles = &cx.fitted.open;
         let each_once = roles.iter().all(|role| {
             opened
@@ -611,7 +622,7 @@ impl Run {
                 session.idle_at = None;
             }
         }
-        if cx.plan.selected().is_empty() {
+        if cx.script()?.selected().is_empty() {
             self.stage = Stage::Finished;
             out.push(Effect::Finished(RunEnd::Completed));
         } else if cx.config.requires_arming() {
@@ -1667,7 +1678,7 @@ impl Run {
             } else {
                 hbs_record::Flow::PortLost
             };
-            walk::leave_all(walk, cx, flow, now, out);
+            walk::leave_all(walk, cx, flow, now, out)?;
         }
         // 4. The end states not written yet, in open order. A confirm read that was lost is a
         // read that cannot be used; every other channel is unknown. A role whose safe state

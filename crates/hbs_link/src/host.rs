@@ -510,6 +510,7 @@ impl EndpointHost {
             && matches!(
                 request,
                 ControlRequest::Initialize(_)
+                    | ControlRequest::Discover(_)
                     | ControlRequest::Open(_)
                     | ControlRequest::Subscribe(_)
                     | ControlRequest::Advance(_)
@@ -518,6 +519,12 @@ impl EndpointHost {
             return Err(failure(
                 LinkErrorKind::Protocol,
                 "safe-only endpoint cannot resume a normal session",
+            ));
+        }
+        if self.endpoints[index].tunnel_only && matches!(request, ControlRequest::Discover(_)) {
+            return Err(failure(
+                LinkErrorKind::Protocol,
+                "practice tunnel cannot enumerate local devices",
             ));
         }
         if let ControlRequest::Open(open) = &request {
@@ -882,8 +889,33 @@ impl EndpointHost {
         limit: Duration,
         mut signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<Input>,
     ) -> Result<Option<LinkEvent>, LinkError> {
+        self.receive_with(
+            clock,
+            limit,
+            |now, cx| signal(now, cx).map(LinkEvent::Engine),
+            std::convert::identity,
+        )
+    }
+    /// Wait for the session's control mailbox, an endpoint event or a device deadline.
+    /// The caller supplies a common output type for its two event sources.
+    pub fn next_with<T>(
+        &mut self,
+        limit: Duration,
+        signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
+        endpoint: impl Fn(LinkEvent) -> T,
+    ) -> Result<Option<T>, LinkError> {
+        let epoch = self.epoch;
+        self.receive_with(|| elapsed(epoch), limit, signal, endpoint)
+    }
+    fn receive_with<T>(
+        &mut self,
+        clock: impl Fn() -> Result<Nanos, LinkError>,
+        limit: Duration,
+        mut signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
+        endpoint: impl Fn(LinkEvent) -> T,
+    ) -> Result<Option<T>, LinkError> {
         if let Some(event) = self.queued.pop_front() {
-            return Ok(Some(event));
+            return Ok(Some(endpoint(event)));
         }
         let wait = self
             .endpoints
@@ -893,8 +925,8 @@ impl EndpointHost {
             .fold(limit, Duration::min);
         let mut waiting = poll_fn(|cx| match clock() {
             Ok(now) => match signal(now, cx) {
-                Poll::Ready(input) => Poll::Ready(Ok(LinkEvent::Engine(input))),
-                Poll::Pending => self.poll(now, cx).map(Ok),
+                Poll::Ready(request) => Poll::Ready(Ok(request)),
+                Poll::Pending => self.poll(now, cx).map(|e| Ok(endpoint(e))),
             },
             Err(error) => Poll::Ready(Err(error)),
         });
@@ -905,7 +937,7 @@ impl EndpointHost {
                 drop(waiting);
                 let mut cx = Context::from_waker(std::task::Waker::noop());
                 Ok(match self.poll(clock()?, &mut cx) {
-                    Poll::Ready(event) => Some(event),
+                    Poll::Ready(event) => Some(endpoint(event)),
                     Poll::Pending => None,
                 })
             }
@@ -1198,6 +1230,7 @@ fn control_body(
 ) -> (Method, Result<Box<RawValue>, hbs_wire::WireError>, bool) {
     match request {
         ControlRequest::Initialize(body) => (Method::Initialize, body.encode(), false),
+        ControlRequest::Discover(body) => (Method::DriverDiscover, body.encode(), false),
         ControlRequest::Open(body) => (Method::DeviceOpen, body.encode(), false),
         ControlRequest::SafePlan(body) => (Method::DeviceSafePlan, body.encode(), false),
         ControlRequest::Safe(body) => (Method::DeviceSafe, body.encode(), false),

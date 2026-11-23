@@ -161,6 +161,28 @@ pub(crate) fn fit(
     })
 }
 
+pub(crate) fn bench(registry: &Registry, dut: &DutProfile) -> Result<Fitted, EngineError> {
+    let mut roles = Vec::new();
+    for declared in &dut.roles {
+        let role =
+            hbs_plan::bench_role(declared, registry).ok_or_else(|| mismatch(&declared.name))?;
+        roles.push(role_fit(&role, &[], registry, dut).ok_or_else(|| mismatch(&declared.name))?);
+    }
+    if let Some((role, member, cause)) = unsupported(&roles, &[], registry) {
+        return Err(EngineError::Unsupported {
+            role: role.clone(),
+            member,
+            cause,
+        });
+    }
+    let open = roles.iter().map(|r| r.role.clone()).collect();
+    Ok(Fitted {
+        roles,
+        open,
+        identify: Vec::new(),
+    })
+}
+
 /// What this engine does not run, for the first role, in plan order, that has one (decision
 /// 47's C8, stage 3's gate item I3 and bundle B's named limit 7): the derived reading the first
 /// line, in plan order, that observes one of the role's derived readings names (the engine has

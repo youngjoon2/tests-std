@@ -57,6 +57,7 @@ pub struct Ticket(pub(crate) u64);
 #[derive(Debug)]
 pub enum ControlRequest {
     Initialize(device::Initialize),
+    Discover(device::DiscoveryQuery),
     Open(device::DeviceOpen),
     SafePlan(device::SafePlan),
     Safe(device::Safe),
