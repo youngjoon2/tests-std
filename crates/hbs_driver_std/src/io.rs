@@ -30,16 +30,24 @@ pub fn error(kind: ErrorKind, detail: impl Into<String>) -> DeviceError {
 pub fn rejected(detail: impl Into<String>) -> DeviceError {
     error(ErrorKind::Rejected, detail)
 }
-pub fn transport(error_value: TransportError, sent: bool, received: Vec<u8>) -> DeviceError {
+pub fn transport(error_value: TransportError, sent: bool, mut received: Vec<u8>) -> DeviceError {
+    if let TransportErrorKind::InvalidReport { bytes, .. }
+    | TransportErrorKind::InterruptedReport { bytes, .. } = &error_value.kind
+    {
+        received.extend_from_slice(bytes);
+    }
     DeviceError {
-        kind: if sent || error_value.transferred != 0 {
+        kind: if sent || error_value.transferred != 0 || error_value.header_sent {
             ErrorKind::OutcomeUnknown
         } else {
             ErrorKind::NotSent
         },
         detail: Some(format!(
-            "{}: {:?}; transferred={}",
-            error_value.operation, error_value.kind, error_value.transferred
+            "{}: {:?}; transferred={}, header_sent={}",
+            error_value.operation,
+            error_value.kind,
+            error_value.transferred,
+            error_value.header_sent
         )),
         received: (!received.is_empty()).then_some(received),
     }

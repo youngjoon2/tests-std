@@ -27,6 +27,17 @@ impl Serial {
         settings: SerialSettings,
         deadline: Instant,
     ) -> Result<Self, TransportError> {
+        Self::open_path(
+            std::path::Path::new(&format!(r"\\.\COM{com}")),
+            settings,
+            deadline,
+        )
+    }
+    pub(super) fn open_path(
+        path: &std::path::Path,
+        settings: SerialSettings,
+        deadline: Instant,
+    ) -> Result<Self, TransportError> {
         let settings = settings.to_dcb().map_err(|reason| {
             TransportError::new(TransportErrorKind::Settings(reason), "open serial")
         })?;
@@ -36,7 +47,7 @@ impl Serial {
             .read(true)
             .write(true)
             .share_mode(0)
-            .open(format!(r"\\.\COM{com}"))
+            .open(path)
             .map_err(|error| io_error(error, "open serial", true))?;
         let channel = Self {
             file,
@@ -85,6 +96,28 @@ impl Serial {
 }
 
 impl Device for Serial {
+    fn set_line(
+        &mut self,
+        line: crate::SerialLine,
+        asserted: bool,
+        deadline: Instant,
+    ) -> Result<(), TransportError> {
+        use windows::Win32::Devices::Communication::{
+            CLRBREAK, CLRDTR, CLRRTS, EscapeCommFunction, SETBREAK, SETDTR, SETRTS,
+        };
+        self.prepare(deadline)?;
+        let function = match (line, asserted) {
+            (crate::SerialLine::Dtr, true) => SETDTR,
+            (crate::SerialLine::Dtr, false) => CLRDTR,
+            (crate::SerialLine::Rts, true) => SETRTS,
+            (crate::SerialLine::Rts, false) => CLRRTS,
+            (crate::SerialLine::Break, true) => SETBREAK,
+            (crate::SerialLine::Break, false) => CLRBREAK,
+        };
+        // SAFETY: this operation uses the live and exclusively owned port handle.
+        unsafe { EscapeCommFunction(self.handle(), function) }
+            .map_err(|e| win_error(e, "set serial line"))
+    }
     fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<usize, TransportError> {
         self.prepare(deadline)?;
         self.timeouts(deadline, false)?;

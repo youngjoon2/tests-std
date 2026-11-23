@@ -125,7 +125,7 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
     } else {
         let mut constants = Vec::new();
         if let Some(declared) = &loaded.descriptor.transport {
-            if declared.kind.value.as_str() != "serial" {
+            if declared.kind.value.as_str() != transport {
                 return Err("descriptor constants select another transport".into());
             }
             for (name, value) in &declared.values {
@@ -141,11 +141,15 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
         }
         for (name, value) in settings {
             if constants.iter().any(|(held, _)| held == &name) {
-                return Err("serial setting has two sources".into());
+                return Err(format!("{transport} setting has two sources"));
             }
             constants.push((name, value));
         }
-        ChannelSettings::Serial(serial(&constants)?)
+        if transport == "hid" {
+            hid(&constants)?
+        } else {
+            ChannelSettings::Serial(serial(&constants)?)
+        }
     };
     hbs_transport::validate_open(address.clone(), settings)
         .map_err(|e| format!("transport settings: {e:?}"))?;
@@ -217,5 +221,37 @@ fn serial(values: &[(Name, Value)]) -> Result<SerialSettings, String> {
         },
         dtr: boolean("dtr")?,
         rts: boolean("rts")?,
+    })
+}
+
+fn hid(values: &[(Name, Value)]) -> Result<ChannelSettings, String> {
+    use hbs_transport::hid::ReportLayout;
+    if values.iter().any(|(key, _)| {
+        !matches!(
+            key.as_str(),
+            "input_id" | "output_id" | "input_bytes" | "output_bytes"
+        )
+    }) {
+        return Err("unknown HID transport setting".into());
+    }
+    let field = |key: &str| match values
+        .iter()
+        .find(|(n, _)| n.as_str() == key)
+        .map(|(_, v)| v)
+    {
+        Some(Value::Int(n)) => Ok(*n),
+        _ => Err(format!("HID needs explicit integer {key}")),
+    };
+    let layout = |id: &str, size: &str| -> Result<ReportLayout, String> {
+        let number = u8::try_from(field(id)?).map_err(|_| format!("{id} outside 0..255"))?;
+        let length = u16::try_from(field(size)?)
+            .ok()
+            .and_then(std::num::NonZeroU16::new)
+            .ok_or_else(|| format!("{size} outside 1..65535"))?;
+        Ok(ReportLayout { id: number, length })
+    };
+    Ok(ChannelSettings::Hid {
+        input: layout("input_id", "input_bytes")?,
+        output: layout("output_id", "output_bytes")?,
     })
 }

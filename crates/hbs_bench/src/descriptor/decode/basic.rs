@@ -214,16 +214,20 @@ impl Reader<'_> {
                 "flow",
                 "dtr",
                 "rts",
+                "input_id",
+                "output_id",
+                "input_bytes",
+                "output_bytes",
             ],
             &["kind"],
         );
         let kind = table.get("kind").and_then(|entry| {
             let text = self.text(&entry.value)?;
-            if !matches!(text, "tcp" | "serial") {
+            if !matches!(text, "tcp" | "serial" | "hid") {
                 self.add(
                     DescriptorKind::WordUnknown,
                     entry.value.range,
-                    "transport must be tcp or serial",
+                    "transport must be tcp, serial or hid",
                 );
                 return None;
             }
@@ -238,19 +242,23 @@ impl Reader<'_> {
                 continue;
             }
             let correct = match entry.key.as_str() {
-                "baud" | "data_bits" => matches!(entry.value.kind, TreeKind::Integer(_)),
+                "baud" | "data_bits" | "input_id" | "output_id" | "input_bytes"
+                | "output_bytes" => matches!(entry.value.kind, TreeKind::Integer(_)),
                 "parity" | "stop_bits" | "flow" => matches!(entry.value.kind, TreeKind::Text(_)),
                 "dtr" | "rts" => matches!(entry.value.kind, TreeKind::Bool(_)),
                 _ => continue,
             };
-            if kind
-                .as_ref()
-                .is_some_and(|kind| kind.value.as_str() == "tcp")
-            {
+            if kind.as_ref().is_some_and(|kind| {
+                let hid_key = matches!(
+                    entry.key.as_str(),
+                    "input_id" | "output_id" | "input_bytes" | "output_bytes"
+                );
+                kind.value.as_str() == "tcp" || (kind.value.as_str() == "hid") != hid_key
+            }) {
                 self.add(
                     DescriptorKind::KeyConflict,
                     entry.key_range,
-                    "TCP has no serial constants",
+                    "setting does not belong to the declared transport",
                 );
             }
             if !correct {

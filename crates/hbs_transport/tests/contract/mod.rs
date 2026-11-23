@@ -414,6 +414,7 @@ impl Channel for FailedRead {
                 kind: self.kind.clone(),
                 operation: "example read",
                 transferred: 0,
+                header_sent: false,
             }),
             _ => panic!("a failed read was retried"),
         }

@@ -2,6 +2,7 @@
 //! TCP, Windows serial IO, the memory pair and the explicit settings table.
 
 pub mod hid;
+pub mod inventory;
 pub mod memory;
 mod platform;
 mod serial;
@@ -10,7 +11,9 @@ use std::time::Instant;
 
 use hbs_bench::TransportAddress;
 pub use platform::open;
-pub use serial::{DcbSettings, FlowControl, Parity, SerialSettings, SettingsProblem, StopBits};
+pub use serial::{
+    DcbSettings, FlowControl, Parity, SerialLine, SerialSettings, SettingsProblem, StopBits,
+};
 
 /// One byte operation and each memory direction are bounded at 64 KiB. A caller streams
 /// larger input in explicit chunks; the channel never grows an unbounded queue.
@@ -42,19 +45,44 @@ pub struct TransportError {
     pub kind: TransportErrorKind,
     pub operation: &'static str,
     pub transferred: usize,
+    /// A protocol header reached the peer even when no caller payload byte did.
+    pub header_sent: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportErrorKind {
-    AddressUnavailable { code: Option<i32>, detail: String },
-    Busy { code: Option<i32>, detail: String },
+    AddressUnavailable {
+        code: Option<i32>,
+        detail: String,
+    },
+    Busy {
+        code: Option<i32>,
+        detail: String,
+    },
     Timeout,
     Closed,
-    Io { code: Option<i32>, detail: String },
+    Io {
+        code: Option<i32>,
+        detail: String,
+    },
     Settings(SettingsProblem),
     Address(AddressRefusal),
-    Limit { limit: usize },
+    Limit {
+        limit: usize,
+    },
     EmptyTerminator,
+    Report(hid::ReportError),
+    InterruptedReport {
+        cause: Box<TransportErrorKind>,
+        bytes: Vec<u8>,
+    },
+    InvalidReport {
+        fault: hid::ReportError,
+        bytes: Vec<u8>,
+    },
+    AmbiguousAddress {
+        matches: usize,
+    },
     Unsupported,
     Poisoned,
 }
@@ -65,6 +93,7 @@ impl TransportError {
             kind,
             operation,
             transferred: 0,
+            header_sent: false,
         }
     }
 
@@ -86,6 +115,18 @@ pub struct ControlLines {
 /// Blocking operations use the same absolute deadline throughout one call. There is no
 /// reconnect or retry of a failed operation. A successful write is not a device response.
 pub trait Channel: Send {
+    /// Change one serial output line. An input line reading never acknowledges this output.
+    fn set_line(
+        &mut self,
+        _line: SerialLine,
+        _asserted: bool,
+        _deadline: Instant,
+    ) -> Result<(), TransportError> {
+        Err(TransportError::new(
+            TransportErrorKind::Unsupported,
+            "set serial line",
+        ))
+    }
     fn write_all(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), TransportError>;
     /// Wait for at least one byte. EOF is Closed, never an empty successful read.
     fn read(&mut self, buffer: &mut [u8], deadline: Instant) -> Result<usize, TransportError>;

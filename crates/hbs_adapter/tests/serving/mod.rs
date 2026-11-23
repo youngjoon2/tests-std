@@ -717,3 +717,57 @@ fn overflowing_a_lossless_stream_runs_stored_safety_before_exit() {
     assert!(journal.contains("safe EXAMPLE1 a off"));
     assert!(diagnostics.contains("eof-safe end"));
 }
+
+#[test]
+fn driver_discovery_crosses_the_process_without_opening_a_device_or_registering_safety() {
+    if supervised(
+        "serving::driver_discovery_crosses_the_process_without_opening_a_device_or_registering_safety",
+    ) {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    let listed: device::DiscoveryResult = answer(
+        &mut connection,
+        Method::DriverDiscover,
+        &device::DiscoveryQuery {
+            driver: "example.bridge".into(),
+            transport: "hid".into(),
+        },
+    );
+    assert_eq!(
+        listed.candidates,
+        [device::DiscoveryCandidate {
+            address: "hid:location=EXAMPLE-PORT".into(),
+            hint: device::DiscoveryHint {
+                location: Some("EXAMPLE-PORT".into()),
+                ..Default::default()
+            }
+        }]
+    );
+    let absent: device::DiscoveryResult = answer(
+        &mut connection,
+        Method::DriverDiscover,
+        &device::DiscoveryQuery {
+            driver: "example.bridge".into(),
+            transport: "serial".into(),
+        },
+    );
+    assert!(absent.candidates.is_empty());
+    let (code, journal, stderr, _) = finish(connection, events, journal);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(
+        journal
+            .lines()
+            .filter(|l| l.starts_with("discover "))
+            .collect::<Vec<_>>(),
+        [
+            "discover example.bridge hid",
+            "discover example.bridge serial"
+        ]
+    );
+    assert!(!journal.lines().any(|l| {
+        ["open ", "safe ", "invoke "]
+            .iter()
+            .any(|prefix| l.starts_with(prefix))
+    }));
+}

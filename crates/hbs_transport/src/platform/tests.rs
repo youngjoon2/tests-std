@@ -85,6 +85,9 @@ fn bounds_and_expired_deadlines_precede_device_access_and_close_is_idempotent() 
         channel.read_available(&mut bytes, expired).unwrap_err(),
         channel.purge(expired).unwrap_err(),
         channel.control_lines(expired).unwrap_err(),
+        channel
+            .set_line(crate::SerialLine::Rts, true, expired)
+            .unwrap_err(),
     ] {
         assert_eq!(error.kind, TransportErrorKind::Timeout);
         assert_eq!(error.transferred, 0);
@@ -113,6 +116,9 @@ fn bounds_and_expired_deadlines_precede_device_access_and_close_is_idempotent() 
         channel.read_available(&mut bytes, later).unwrap_err(),
         channel.purge(later).unwrap_err(),
         channel.control_lines(later).unwrap_err(),
+        channel
+            .set_line(crate::SerialLine::Rts, true, later)
+            .unwrap_err(),
     ] {
         assert_eq!(error.kind, TransportErrorKind::Closed);
     }

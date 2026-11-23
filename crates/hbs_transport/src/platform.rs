@@ -2,6 +2,8 @@
 
 mod tcp;
 #[cfg(windows)]
+mod windows_hid;
+#[cfg(windows)]
 mod windows_serial;
 
 use crate::{
@@ -61,6 +63,38 @@ fn open_system(
                 ))
             }
         }
+        (
+            TransportAddress::Usb {
+                transport,
+                selection,
+            },
+            settings,
+        ) => {
+            #[cfg(windows)]
+            {
+                let path = crate::inventory::resolve(transport, &selection, deadline)?;
+                match settings {
+                    ChannelSettings::Serial(serial) => Ok(Box::new(SystemChannel {
+                        device: Some(windows_serial::Serial::open_path(&path, serial, deadline)?),
+                    })),
+                    ChannelSettings::Hid { input, output } => Ok(Box::new(
+                        windows_hid::HidChannel::open(&path, input, output, deadline)?,
+                    )),
+                    ChannelSettings::Tcp => Err(TransportError::new(
+                        TransportErrorKind::Settings(SettingsProblem::TransportMismatch),
+                        "open",
+                    )),
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (transport, selection, settings);
+                Err(TransportError::new(
+                    TransportErrorKind::Unsupported,
+                    "open USB",
+                ))
+            }
+        }
         _ => Err(TransportError::new(
             TransportErrorKind::Settings(SettingsProblem::TransportMismatch),
             "open",
@@ -69,6 +103,17 @@ fn open_system(
 }
 
 trait Device: Send {
+    fn set_line(
+        &mut self,
+        _line: crate::SerialLine,
+        _asserted: bool,
+        _deadline: Instant,
+    ) -> Result<(), TransportError> {
+        Err(TransportError::new(
+            TransportErrorKind::Unsupported,
+            "set serial line",
+        ))
+    }
     fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<usize, TransportError>;
     fn read(
         &mut self,
@@ -135,6 +180,15 @@ impl<D: Device> Channel for SystemChannel<D> {
     }
     fn purge(&mut self, deadline: Instant) -> Result<(), TransportError> {
         self.device(0, deadline, "purge")?.purge(deadline)
+    }
+    fn set_line(
+        &mut self,
+        line: crate::SerialLine,
+        asserted: bool,
+        deadline: Instant,
+    ) -> Result<(), TransportError> {
+        self.device(0, deadline, "set serial line")?
+            .set_line(line, asserted, deadline)
     }
     fn close(&mut self) -> Result<(), TransportError> {
         // The backend owns a TcpStream/File. Dropping it closes the OS resource once.

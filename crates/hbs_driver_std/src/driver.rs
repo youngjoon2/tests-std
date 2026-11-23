@@ -181,6 +181,49 @@ impl Driver {
     }
 }
 impl Device for Driver {
+    fn discover(
+        &self,
+        query: &device::DiscoveryQuery,
+        deadline: Instant,
+    ) -> Result<device::DiscoveryResult, DeviceError> {
+        if query.driver != self.loaded.driver.id.as_str()
+            || !self
+                .loaded
+                .driver
+                .transports
+                .iter()
+                .any(|t| t.as_str() == query.transport)
+        {
+            return Err(io::rejected(
+                "discovery does not name this driver and a declared transport",
+            ));
+        }
+        let transport = match query.transport.as_str() {
+            "hid" => hbs_bench::UsbTransport::Hid,
+            "serial" => hbs_bench::UsbTransport::Serial,
+            _ => {
+                return Err(io::error(
+                    ErrorKind::Unsupported,
+                    "this transport does not offer local enumeration",
+                ));
+            }
+        };
+        let rows = hbs_transport::inventory::discover(transport, deadline)
+            .map_err(|e| io::error(ErrorKind::Io, format!("{}: {:?}", e.operation, e.kind)))?;
+        let candidates = rows
+            .into_iter()
+            .map(|row| device::DiscoveryCandidate {
+                address: row.address.normal_form(),
+                hint: device::DiscoveryHint {
+                    vendor: row.vendor,
+                    model: row.model,
+                    serial: row.serial,
+                    location: row.location,
+                },
+            })
+            .collect();
+        Ok(device::DiscoveryResult { candidates })
+    }
     fn control(&self) -> Arc<dyn DeviceControl> {
         self.control.clone()
     }
