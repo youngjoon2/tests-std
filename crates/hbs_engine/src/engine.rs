@@ -461,6 +461,24 @@ impl Engine {
         }
         let mut next = self.run.clone();
         let mut effects = next.handle(&self.context, input)?;
+        if let Some(active) = &next.command {
+            let remaining = active
+                .launch
+                .deadline
+                .0
+                .saturating_sub(next.now.0)
+                .div_ceil(1_000_000);
+            for effect in &mut effects {
+                if let Effect::Call { deadline_ms, .. } = effect {
+                    if remaining == 0 {
+                        return Err(crate::run::unexpected(
+                            "callback dispatch after parent deadline",
+                        ));
+                    }
+                    *deadline_ms = (*deadline_ms).min(remaining);
+                }
+            }
+        }
         if next.record_failed {
             effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
         }

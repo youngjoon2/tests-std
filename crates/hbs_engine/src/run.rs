@@ -153,6 +153,8 @@ pub(crate) fn lost_place() -> EngineError {
 #[derive(Clone, Debug)]
 pub(crate) struct Run {
     pub(crate) session: Option<Session>,
+    pub(crate) command: Option<crate::command::Active>,
+    pub(crate) commands_started: u64,
     pub(crate) authorization: Option<crate::journal::Authorization>,
     pub(crate) journal: crate::journal::Journal,
     pub(crate) emergency: Option<Detail>,
@@ -437,6 +439,8 @@ impl CallLine {
 impl Run {
     pub(crate) fn new(slots: usize) -> Run {
         Run {
+            command: None,
+            commands_started: 0,
             session: None,
             authorization: None,
             journal: crate::journal::Journal::new(),
@@ -519,6 +523,7 @@ impl Run {
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
+                Input::Command(input) => self.command_input(cx, *input, &mut out)?,
                 Input::Safety(_) => return Err(unexpected("safety input was not dispatched")),
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
                 Input::Marked {
@@ -661,6 +666,16 @@ impl Run {
     ) -> Result<(), EngineError> {
         loop {
             self.expire_session(cx, out);
+            if self.safety.is_none()
+                && self.emergency.is_none()
+                && self
+                    .command
+                    .as_ref()
+                    .is_some_and(|a| self.now >= a.launch.deadline)
+            {
+                let active = self.command.take().ok_or_else(lost_place)?;
+                self.end_command_deadline(cx, active, out)?;
+            }
             self.journal.advance(out)?;
             if let Some(detail) = self.emergency.take() {
                 self.begin_safety(cx, Some(detail), out)?;
@@ -696,6 +711,13 @@ impl Run {
             let resting = matches!(self.pending, Pending::Nothing);
             if !resting {
                 return Ok(());
+            }
+            if self.command.is_some() {
+                self.command_advance(cx, out)?;
+                if self.command.is_some() {
+                    return Ok(());
+                }
+                continue;
             }
             self.control_boundary(cx, out)?;
             if matches!(self.stage, Stage::Unstarted | Stage::Finished) {
@@ -1015,6 +1037,9 @@ impl Run {
             self.refresh_sim_plan(cx, role, out)?;
         }
         record(out, line.answered(&reply, at, cx.clock()));
+        if self.command.is_some() {
+            return self.command_call_answer(cx, &reply, out);
+        }
         let stage = mem::replace(&mut self.stage, Stage::Finished);
         self.stage = match stage {
             Stage::Walking(mut walk) => {

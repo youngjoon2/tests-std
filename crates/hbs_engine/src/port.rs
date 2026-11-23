@@ -189,8 +189,12 @@ pub enum RunEnd {
 pub enum Input {
     /// Session safety and control inputs (contract 32a, section 17).
     Safety(Box<crate::SafetyInput>),
+    Command(Box<crate::command::Input>),
     /// The host opened the plan's roles. The first input of every run.
-    Started { now: Nanos, opened: Vec<OpenedRole> },
+    Started {
+        now: Nanos,
+        opened: Vec<OpenedRole>,
+    },
     /// The answer to [`Effect::Call`]. `at` is [send instant, the instant the host learned the
     /// result] on the engine clock.
     Reply {
@@ -212,7 +216,9 @@ pub enum Input {
         at: TimeSpan,
     },
     /// The answer to [`Effect::WaitUntil`]: the engine clock reached `now`.
-    TimeReached { now: Nanos },
+    TimeReached {
+        now: Nanos,
+    },
     /// The connection to the device side ended. It takes the place of the answer to the effect
     /// that was outstanding.
     PortLost {
@@ -271,8 +277,12 @@ pub enum Input {
 pub enum Effect {
     /// Host work for session safety. Device calls still use `Call` and `CheckedCall`.
     Safety(crate::SafetyEffect),
+    Command(Box<crate::command::Effect>),
     /// Send this call once, with this deadline.
-    Call { call: CheckedCall, deadline_ms: u64 },
+    Call {
+        call: CheckedCall,
+        deadline_ms: u64,
+    },
     /// Store the safe plan of the role's device.
     StoreSafePlan {
         role: Name,
@@ -280,9 +290,13 @@ pub enum Effect {
         entries: Vec<SafePlanLine>,
     },
     /// Run the stored safe plan of the role's device.
-    Safe { role: Name },
+    Safe {
+        role: Name,
+    },
     /// Let the engine clock reach `at`, then report `TimeReached`.
-    WaitUntil { at: Nanos },
+    WaitUntil {
+        at: Nanos,
+    },
     /// Append this line to the record.
     Record(EventBody),
     /// The run is over. Nothing follows.
@@ -299,9 +313,14 @@ pub enum Effect {
     /// Put a barrier on the stream (contract 29d, B11): before the line its observers are
     /// attached to is sent (E1), and to close a `watch` (T3). A terminal effect, answered by
     /// [`Input::Marked`].
-    Mark { stream: StreamRef },
+    Mark {
+        stream: StreamRef,
+    },
     /// Append this line to the attachment of the started capture `handle` (contract 29d, H4):
     /// the `event` line of each message of its stream while it is started. Not terminal, like
     /// `Record`.
-    Capture { handle: Name, body: EventBody },
+    Capture {
+        handle: Name,
+        body: EventBody,
+    },
 }

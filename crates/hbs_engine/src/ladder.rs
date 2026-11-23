@@ -172,6 +172,12 @@ impl Run {
             }
             return Ok(());
         }
+        if let Some(active) = self.command.take() {
+            crate::command::send(
+                out,
+                crate::command::Effect::Cancel(active.launch.invocation),
+            );
+        }
         self.completed_release_ends(cx, out)?;
         let Some(session) = self.session.as_mut() else {
             return self.simulator_safety(cx, out);

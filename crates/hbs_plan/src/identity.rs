@@ -263,3 +263,10 @@ pub fn bench_role(role: &hbs_bench::Role, registry: &Registry) -> Option<PlanRol
         safe,
     })
 }
+
+/// An external command may request a destructive verb only when it declared
+/// that effect. Its reachable roles then need the profile's identification checks.
+pub fn code_needs_identity(registry: &Registry, id: &hbs_catalog::CommandId) -> bool {
+    matches!(registry.command(&id.name),hbs_catalog::CommandLookup::Found(def) if def.id==*id &&
+        matches!(&def.effects,hbs_catalog::Effects::Declared(effects) if effects.contains(&hbs_schema::EffectClass::Destructive)))
+}

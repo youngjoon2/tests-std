@@ -349,6 +349,10 @@ struct NotOfType;
 /// dimension, an integer, a truth value, a text, a word of the enumeration, bytes, an address, a
 /// path (an image is a path), a role of the run's profile whose type has the declared name, a
 /// unit. Every other pair, and a type this version does not know, is not of the type.
+pub(crate) fn fits(dut: &DutProfile, declared: &ValueType, value: &Value) -> bool {
+    of_type(dut, declared, value).is_ok()
+}
+
 fn of_type<'a>(
     dut: &DutProfile,
     declared: &ValueType,
@@ -383,7 +387,7 @@ fn of_type<'a>(
 
 /// Whether `value` lies in the declared range, both ends inside. A value that cannot be held
 /// against an end (another dimension, another kind of value) is not inside it.
-fn within(value: &Value, range: Option<&(Value, Value)>) -> bool {
+pub(crate) fn in_range(value: &Value, range: Option<&(Value, Value)>) -> bool {
     let Some((low, high)) = range else {
         return true;
     };
@@ -423,7 +427,7 @@ fn declared_values<'a>(
             .ok_or(Refusal::Undeclared)?;
         let from = format!("arg:{}", name.as_str());
         match of_type(ask.dut, &param.value_type, value) {
-            Ok(target) if within(value, param.range.as_ref()) => {
+            Ok(target) if in_range(value, param.range.as_ref()) => {
                 if let Some(to) = target {
                     writes.push(Write {
                         param: name,
@@ -782,6 +786,10 @@ pub(crate) fn arming(
 }
 
 impl Admitted {
+    pub(crate) fn effect(&self) -> EffectClass {
+        self.effect
+    }
+
     /// The identity was verified: the call needs it no more.
     pub(crate) fn verified(mut self) -> Admitted {
         self.identify = false;

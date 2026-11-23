@@ -600,9 +600,13 @@ fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &
 /// Whether a line of the plan makes a call the guard reads the identity before.
 fn reads_identity(plan: &Plan, registry: &Registry, lines: &Lines<'_>) -> bool {
     lines
-        .invokes
+        .codes
         .iter()
-        .any(|(invoke, _)| needs_identity(plan, registry, invoke))
+        .any(|(id, _)| crate::code_needs_identity(registry, id))
+        || lines
+            .invokes
+            .iter()
+            .any(|(invoke, _)| needs_identity(plan, registry, invoke))
 }
 
 /// The conditions of `[identify]` that bind, when a line makes a call the guard reads the

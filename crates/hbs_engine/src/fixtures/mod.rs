@@ -12,3 +12,6 @@ pub fn rehearsal_config(call_deadline_ms: u64) -> RunConfig {
         call_deadline_ms,
     }
 }
+
+#[cfg(test)]
+mod command_callbacks;

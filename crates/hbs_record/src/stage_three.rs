@@ -266,13 +266,14 @@ spellings!(StageThreeDetail {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodePhase {
+    Command,
     Wait,
     Repeat,
     ForEach,
     Teardown,
 }
 
-spellings!(NodePhase { Wait => "wait", Repeat => "repeat", ForEach => "for_each", Teardown => "teardown" });
+spellings!(NodePhase { Command => "command", Wait => "wait", Repeat => "repeat", ForEach => "for_each", Teardown => "teardown" });
 
 /// An error of a node without a verdict line. The step is the failing node itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
