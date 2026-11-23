@@ -50,7 +50,11 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
     bench.started_utc = "20260103T000000Z".into();
     bench.target = Some(Source::Bench);
     bench.source = Some(Source::Bench);
-    entries_with_bench.push(bench);
+    let mut refused = bench.clone();
+    refused.started_utc = "20260104T000000Z".into();
+    refused.folder = Path::new("C:/example/records/20260104T000000Z-example").into();
+    refused.refusal = Some(RefusalStage::Preflight);
+    entries_with_bench.extend([bench, refused]);
     *entries = entries_with_bench.into();
     let expected_history = history.history.clone();
     visual.update(|_, cx| {
@@ -73,6 +77,11 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
         (
             2,
             "기록 · 20260103T000000Z UTC · 벤치 실행 · 벤치 드라이버 · ",
+            hbs_ui::icons::Icon::File,
+        ),
+        (
+            3,
+            "기록 · 20260104T000000Z UTC · 사전 점검 · 벤치 드라이버 · ",
             hbs_ui::icons::Icon::File,
         ),
     ] {

@@ -1,20 +1,9 @@
-use crate::{LinkState, STAGE};
-use hbs_record::{Capability, EndState, LineValue, RefusalStage, VerdictNote, VerificationLevel};
+use crate::LinkState;
+use hbs_record::{Capability, EndState, LineValue, VerdictNote, VerificationLevel};
 use hbs_runs::RecordedVerdict;
 use hbs_schema::{ClockName, Detail, Origin, Source, Value, Verdict};
 use hbs_ui::icons::Icon;
 
-pub(crate) fn stage(refusal: Option<RefusalStage>, target: Source) -> &'static str {
-    match refusal {
-        Some(RefusalStage::StaticCheck) => "정적 검사",
-        Some(RefusalStage::Preflight) => "사전 점검",
-        Some(_) => "이 버전이 모르는 값",
-        None => match target {
-            Source::Simulated => STAGE,
-            Source::Bench => "벤치 실행",
-        },
-    }
-}
 pub(crate) fn verdict(v: Verdict) -> (String, Icon) {
     let (word, icon) = match v {
         Verdict::Pass => ("통과", Icon::Success),

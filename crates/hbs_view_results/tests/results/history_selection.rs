@@ -16,6 +16,7 @@ fn history(folder: &str) -> HistoryState {
     HistoryState::Ready(Arc::from([RunEntry {
         started_utc: "20260101T000000Z".into(),
         target: None,
+        refusal: None,
         source: None,
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.clone(),

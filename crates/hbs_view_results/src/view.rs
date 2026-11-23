@@ -338,7 +338,7 @@ impl ResultsView {
                                 entry.started_utc,
                                 entry
                                     .target
-                                    .map(|s| words::stage(None, s))
+                                    .map(|s| hbs_runs::stage_text(s, entry.refusal))
                                     .unwrap_or("알 수 없음"),
                                 entry.source.map(words::source).unwrap_or("알 수 없음"),
                                 entry.folder.display()

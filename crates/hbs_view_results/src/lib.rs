@@ -62,6 +62,8 @@ pub struct ResultRowRecord {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChannelRecord {
+    pub number: u64,
+    pub source: hbs_schema::Source,
     pub role: Arc<str>,
     pub channel: Arc<str>,
     pub state: EndState,

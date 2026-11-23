@@ -156,8 +156,17 @@ impl RunPanel {
                     .collect()
             })
             .unwrap_or_default();
+        let stage = current.map_or(STAGE, |run| {
+            let recorded = run.outcome.as_ref().and_then(|o| o.results.as_ref().ok());
+            match recorded {
+                Some(record) => {
+                    hbs_runs::stage_text(record.header().target, record.refusal().map(|r| r.stage))
+                }
+                None => hbs_runs::stage_text(run.request.target.source(), None),
+            }
+        });
         self.frame = RunFrame {
-            stage: STAGE,
+            stage,
             phase,
             status: status.map(Into::into),
             dut: current.map_or_else(

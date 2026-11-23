@@ -1,4 +1,4 @@
-//! Contract 36. Model of one simulation run, its immutable result and the history.
+//! Contracts 36–37. A selected run, its recorded evidence and its history.
 mod control;
 mod load;
 mod result;
@@ -31,6 +31,28 @@ pub struct RunInputFile {
 pub enum RunTarget {
     Simulated,
     Bench { session: u64 },
+}
+
+impl RunTarget {
+    pub fn source(&self) -> Source {
+        match self {
+            Self::Simulated => Source::Simulated,
+            Self::Bench { .. } => Source::Bench,
+        }
+    }
+}
+
+/// A recorded refusal stops at its own stage, even if the requested target was a bench.
+pub fn stage_text(target: Source, refusal: Option<hbs_record::RefusalStage>) -> &'static str {
+    match refusal {
+        Some(hbs_record::RefusalStage::StaticCheck) => "정적 검사",
+        Some(hbs_record::RefusalStage::Preflight) => "사전 점검",
+        Some(_) => "이 버전이 모르는 값",
+        None => match target {
+            Source::Simulated => "시뮬레이션 실행",
+            Source::Bench => "벤치 실행",
+        },
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +122,7 @@ pub struct RunEntry {
     pub folder: Arc<Path>,
     pub started_utc: Arc<str>,
     pub target: Option<Source>,
+    pub refusal: Option<hbs_record::RefusalStage>,
     pub source: Option<Source>,
     pub state: EntryState,
 }

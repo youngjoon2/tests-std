@@ -98,6 +98,30 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
     }
 }
 #[gpui::test]
+fn bench_progress_paints_only_its_own_stage(cx: &mut TestAppContext) {
+    let (mut visual, panel, services) =
+        crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    let mut active = fixtures::running();
+    let run = Arc::make_mut(active.current.as_mut().unwrap());
+    Arc::make_mut(&mut run.request).target = hbs_runs::RunTarget::Bench { session: 9 };
+    visual.update(|_, cx| {
+        services
+            .runs()
+            .update(cx, |r, cx| fixtures::publish(r, active, cx))
+    });
+    draw(&mut visual);
+    assert_eq!(
+        visual.update(|_, cx| panel.read(cx).frame().stage),
+        "벤치 실행"
+    );
+    assert!(visual.debug_bounds("status:info.svg:벤치 실행").is_some());
+    assert!(
+        visual
+            .debug_bounds("status:info.svg:시뮬레이션 실행")
+            .is_none()
+    );
+}
+#[gpui::test]
 fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut TestAppContext) {
     let (mut v, _, svc) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
     for (snapshot, selector) in fixtures::unsuccessful_ends().into_iter().zip([

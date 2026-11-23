@@ -136,7 +136,9 @@ async fn malformed_and_mismatched_attachment_rows_keep_original_bytes(cx: &mut T
 }
 
 #[gpui::test]
-async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &mut TestAppContext) {
+async fn history_keeps_read_errors_targets_and_the_stage_that_refused_each_run(
+    cx: &mut TestAppContext,
+) {
     let scratch = hbs_testkit::scratch_dir("runs-history");
     let service = cx.new(Runs::new);
     let mut events = cx.events(&service);
@@ -144,6 +146,7 @@ async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &m
         "20260102T000000Z-00000002",
         "20260101T000000Z-00000001",
         "20260103T000000Z-00000003",
+        "20260104T000000Z-00000004",
     ];
     for (index, name) in names.iter().enumerate() {
         let folder = scratch.join(name);
@@ -160,6 +163,12 @@ async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &m
             fs::write(
                 folder.join("run.jsonl"),
                 format!("{}\n", hand.next().unwrap()),
+            )
+            .unwrap();
+        } else if index == 3 {
+            fs::write(
+                folder.join("run.jsonl"),
+                include_bytes!("../../../../fixtures/s1/runs/limit_static.run.jsonl"),
             )
             .unwrap();
         }
@@ -186,7 +195,14 @@ async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &m
             }
         }
     };
-    assert_eq!(entries.len(), 3);
+    assert_eq!(entries.len(), 4);
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.refusal)
+            .collect::<Vec<_>>(),
+        [None, None, None, Some(hbs_record::RefusalStage::Preflight)]
+    );
     use hbs_schema::Source::{Bench, Simulated};
     assert_eq!(
         entries
@@ -196,7 +212,8 @@ async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &m
         [
             (Some(Simulated), Some(Simulated)),
             (None, None),
-            (Some(Bench), Some(Bench))
+            (Some(Bench), Some(Bench)),
+            (Some(Simulated), Some(Simulated))
         ]
     );
     assert_eq!(entries[0].folder.as_ref(), scratch.join(names[1]));

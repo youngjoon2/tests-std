@@ -196,6 +196,7 @@ pub fn history() -> RunsSnapshot {
             folder: Path::new("C:/example/records/20260101T000000Z-example").into(),
             started_utc: "20260101T000000Z".into(),
             target: Some(hbs_schema::Source::Simulated),
+            refusal: None,
             source: Some(hbs_schema::Source::Simulated),
             state: EntryState::Recorded {
                 complete: true,
@@ -206,6 +207,7 @@ pub fn history() -> RunsSnapshot {
             folder: missing.clone(),
             started_utc: "20260102T000000Z".into(),
             target: None,
+            refusal: None,
             source: None,
             state: EntryState::Unreadable(ResultsError::Read {
                 path: missing,
