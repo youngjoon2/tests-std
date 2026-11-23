@@ -99,6 +99,11 @@ impl Documents {
             .map(|index| Arc::clone(&self.entries[index].snapshot))
     }
 
+    /// The exact text this service last read or saved; absent for a never-saved document.
+    pub fn saved_text(&self, id: DocumentId) -> Option<Arc<TextDocument>> {
+        self.entries.get(self.index(id)?)?.known.clone()
+    }
+
     /// Starts reading the file at `path` on the background executor. Exactly one
     /// `DocumentEvent::Opened` or `DocumentEvent::OpenFailed` with the returned number
     /// follows on the foreground.

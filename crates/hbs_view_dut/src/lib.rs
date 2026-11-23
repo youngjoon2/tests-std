@@ -1,199 +1,387 @@
-//! A derived DUT form edits revision-bound spans in the workspace document.
+//! DUT profile form. Each displayed edit belongs to one document and registry revision.
+mod comparison;
 mod fields;
+use comparison::Comparison;
+use fields::FieldKind;
 pub use fields::{ProfileField, ProfileFields};
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, Render, Window, div, prelude::*, px, uniform_list,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
+    Window, div, prelude::*,
 };
-use hbs_schema::{Quantity, QuantityParseError, UnitTable};
+use hbs_schema::{Name, Quantity, TypeName};
 use hbs_station::{BenchPhase, BenchSnapshot, Known, Station, StationEvent};
-use hbs_text::{Patch, Revision};
-use hbs_ui::{UiAppearance, focus_handle, focus_scope};
-use hbs_workspace::{DocumentEvent, DocumentId, Documents, EditFailure, EditMerge, SaveError};
-use std::sync::Arc;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProfileEditError {
-    ReadOnly,
-    UnknownField,
-    Quantity(QuantityParseError),
-    WrongDimension,
-    Edit(EditFailure),
-}
+use hbs_text::{ByteRange, Patch};
+use hbs_ui::{
+    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
+    tree::{Tree, TreeEvent, TreeFrame},
+};
+use hbs_workspace::{
+    DocumentEvent, DocumentId, Documents, DutDocumentReader, EditMerge, Registries, RegistryEvent,
+    RegistryReady, RegistryState,
+};
+use std::{rc::Rc, sync::Arc};
 
 fn may_edit(bench: &BenchSnapshot) -> bool {
-    if bench.stale || bench.pending.is_some() {
-        return false;
-    }
-    match bench.connection {
-        None => true,
-        Some(id) => bench
-            .observation
-            .as_ref()
-            .is_some_and(|r| r.session == id && r.state == Known::Known(BenchPhase::Disarmed)),
-    }
+    !bench.stale
+        && bench.pending.is_none()
+        && (bench.connection.is_none()
+            || bench.observation.as_ref().is_some_and(|r| {
+                Some(r.session) == bench.connection
+                    && matches!(
+                        r.state,
+                        Known::Known(BenchPhase::Disarmed | BenchPhase::SafeConfirmed)
+                    )
+            }))
 }
-
+#[derive(Clone)]
+pub struct DutServices {
+    pub documents: Entity<Documents>,
+    pub registries: Entity<Registries>,
+    pub station: Entity<Station>,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum DutEvent {
+    OpenFile(DocumentId),
+}
 pub struct DutView {
-    documents: Entity<Documents>,
-    document: DocumentId,
-    station: Entity<Station>,
-    fields: Option<Arc<ProfileFields>>,
+    services: DutServices,
+    id: DocumentId,
     look: Entity<UiAppearance>,
-    focus: FocusHandle,
+    focus: [FocusHandle; 4],
+    tree: Entity<Tree>,
+    input: Entity<TextInput>,
+    fields: Option<ProfileFields>,
+    registry: Option<RegistryReady>,
+    selected: Option<usize>,
+    epoch: Rc<()>,
+    message: Option<SharedString>,
 }
+impl EventEmitter<DutEvent> for DutView {}
 impl Focusable for DutView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tree.focus_handle(cx)
     }
 }
 impl DutView {
     pub fn new(
-        documents: Entity<Documents>,
-        document: DocumentId,
-        station: Entity<Station>,
+        services: DutServices,
+        id: DocumentId,
         look: Entity<UiAppearance>,
-        tab_index: isize,
+        tab: isize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&look, |_, _, cx| cx.notify()).detach();
-        cx.subscribe(&station, |_, _, event: &StationEvent, cx| {
-            if matches!(event, StationEvent::Changed(_)) {
-                cx.notify()
+        let tree = cx.new(|cx| Tree::new("프로필 항목 없음", look.clone(), tab, cx));
+        let input =
+            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
+        cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
+            if let TreeEvent::Activated { id } = e
+                && let Ok(i) = id.parse()
+            {
+                this.select(i, w, cx);
             }
         })
         .detach();
-        cx.subscribe(&documents,move |_,_,event:&DocumentEvent,cx| {
-            if matches!(event,DocumentEvent::Changed{id,..} | DocumentEvent::Saved{id,..} | DocumentEvent::SaveFailed{id,..} | DocumentEvent::Closed{id} if *id==document) {cx.notify();}
-        }).detach();
-        Self {
-            documents,
-            document,
-            station,
-            fields: None,
+        cx.subscribe(&input, |this, _, e: &TextInputEvent, cx| {
+            if let TextInputEvent::Confirmed(value) = e {
+                this.apply(value.as_str(), cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&services.registries, |this, _, _: &RegistryEvent, cx| {
+            this.refresh(cx)
+        })
+        .detach();
+        cx.subscribe(&services.station, |_, _, event: &StationEvent, cx| {
+            if matches!(event, StationEvent::Changed(_)) {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe(
+            &services.documents,
+            move |this, _, e: &DocumentEvent, cx| match e {
+                DocumentEvent::Saved { .. } | DocumentEvent::Reloaded { .. } => this.refresh(cx),
+                DocumentEvent::Changed { id: changed, .. }
+                | DocumentEvent::Closed { id: changed }
+                    if *changed == id =>
+                {
+                    this.refresh(cx)
+                }
+                DocumentEvent::SaveFailed {
+                    id: changed, error, ..
+                } if *changed == id => {
+                    this.message =
+                        Some(hbs_workspace::document_words::save_cause_text(error).into());
+                    cx.notify();
+                }
+                _ => (),
+            },
+        )
+        .detach();
+        let mut view = Self {
+            services,
+            id,
             look,
-            focus: focus_handle(tab_index, cx),
-        }
+            focus: std::array::from_fn(|i| focus_handle(tab + 2 + i as isize, cx)),
+            tree,
+            input,
+            fields: None,
+            registry: None,
+            selected: None,
+            epoch: Rc::new(()),
+            message: None,
+        };
+        view.refresh(cx);
+        view
     }
-    pub fn present(&mut self, fields: Arc<ProfileFields>, cx: &mut Context<Self>) {
-        if fields.document == self.document
-            && self
-                .documents
-                .read(cx)
-                .snapshot(self.document)
-                .is_some_and(|s| s.revision == fields.revision)
-        {
-            self.fields = Some(fields);
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.epoch = Rc::new(());
+        let epoch = self.epoch.clone();
+        self.fields = None;
+        self.selected = None;
+        self.registry = None;
+        self.tree.update(cx, |tree, cx| {
+            tree.set_source(Rc::new(Comparison::empty()), cx)
+        });
+        let docs = self.services.documents.read(cx);
+        let Some(doc) = docs.snapshot(self.id) else {
+            self.message = Some("문서가 닫힘".into());
             cx.notify();
-        }
+            return;
+        };
+        let saved = docs.saved_text(self.id);
+        let registry = self.services.registries.read(cx).state();
+        let RegistryState::Ready(ready) = registry.as_ref() else {
+            self.message = Some("레지스트리 준비 안 됨".into());
+            cx.notify();
+            return;
+        };
+        let ready = ready.clone();
+        self.registry = Some(ready.clone());
+        let work = cx.background_spawn(async move {
+            let mut reader = DutDocumentReader::default();
+            let mut project = |bytes: &[u8]| {
+                let (tree, profile) =
+                    reader.resolve(&doc.path, bytes, ready.snapshot().registry.units())?;
+                Ok::<_, String>(ProfileFields::limits(doc.id, doc.revision, &profile, &tree))
+            };
+            let current = project(doc.text.as_bytes())?;
+            let (rows, issue) = match saved {
+                Some(s) if Arc::ptr_eq(&s, &doc.text) => {
+                    (Comparison::new(&current, Some(&current)), None)
+                }
+                Some(s) => match project(s.as_bytes()) {
+                    Ok(old) => (Comparison::new(&current, Some(&old)), None),
+                    Err(why) => (
+                        Comparison::unavailable(&current),
+                        Some(format!("저장본 비교를 쓸 수 없음({why})")),
+                    ),
+                },
+                None => (Comparison::new(&current, None), None),
+            };
+            Ok::<_, String>((current, rows, issue))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if !Rc::ptr_eq(&this.epoch, &epoch) {
+                    return;
+                }
+                match r {
+                    Ok((fields, rows, issue)) => {
+                        this.tree
+                            .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                        this.fields = Some(fields);
+                        this.message = issue.map(Into::into);
+                    }
+                    Err(e) => this.message = Some(e.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
-    pub fn replace_quantity(
-        &mut self,
-        index: usize,
-        text: &str,
-        units: &UnitTable,
-        cx: &mut Context<Self>,
-    ) -> Result<(), ProfileEditError> {
-        if !may_edit(&self.station.read(cx).snapshot().bench) {
-            return Err(ProfileEditError::ReadOnly);
+    pub fn frame(&self, cx: &App) -> TreeFrame {
+        self.tree.read(cx).frame()
+    }
+    pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = self
+            .fields
+            .as_ref()
+            .filter(|f| index < f.rows.len())
+            .map(|_| index);
+        if let Some(field) = self.fields.as_ref().and_then(|f| f.rows.get(index)) {
+            self.message = self
+                .input
+                .update(cx, |input, cx| input.set_value(&field.value, window, cx))
+                .err()
+                .map(|e| format!("편집 입력 · {e:?}").into());
         }
-        let data = self.fields.as_ref().ok_or(ProfileEditError::UnknownField)?;
-        let field = data.rows.get(index).ok_or(ProfileEditError::UnknownField)?;
-        let range = field.local_quantity.ok_or(ProfileEditError::ReadOnly)?;
-        let value = Quantity::parse(text, units).map_err(ProfileEditError::Quantity)?;
-        if value.unit.dimension != field.quantity.unit.dimension {
-            return Err(ProfileEditError::WrongDimension);
+        cx.notify();
+    }
+    fn writable(&self, cx: &App) -> bool {
+        may_edit(&self.services.station.read(cx).snapshot().bench)
+    }
+    pub fn apply(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.message = self.edit(value, cx).err().map(Into::into);
+        cx.notify();
+    }
+    fn edit(&mut self, value: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.writable(cx) {
+            return Err("안전 항목 읽기 전용".into());
         }
-        let snapshot = self
+        let data = self.fields.as_ref().ok_or("문서가 낡음")?;
+        let field = self
+            .selected
+            .and_then(|i| data.rows.get(i))
+            .ok_or("편집할 항목 없음")?;
+        let range = field.local_value.ok_or("읽기 전용")?;
+        let registry = self.registry.as_ref().ok_or("레지스트리 준비 안 됨")?;
+        if !matches!(self.services.registries.read(cx).state().as_ref(),RegistryState::Ready(now) if now.snapshot().generation==registry.snapshot().generation)
+        {
+            return Err("레지스트리가 낡음".into());
+        }
+        let new = match &field.kind {
+            FieldKind::Quantity(q) => {
+                let next = Quantity::parse(value, registry.snapshot().registry.units())
+                    .map_err(|e| format!("수량 확인 필요 · {e:?}"))?;
+                if q.unit.dimension != next.unit.dimension {
+                    return Err("단위 차원이 다름".into());
+                }
+                next.to_string()
+            }
+            FieldKind::TypeName if TypeName::new(value).is_some() => value.into(),
+            FieldKind::Name if Name::new(value).is_some() => value.into(),
+            FieldKind::Display => return Err("읽기 전용".into()),
+            _ => return Err("이름 형식 확인 필요".into()),
+        };
+        let doc = self
+            .services
             .documents
             .read(cx)
-            .snapshot(self.document)
-            .ok_or(ProfileEditError::Edit(EditFailure::UnknownDocument))?;
-        if snapshot.revision != data.revision {
-            return Err(ProfileEditError::Edit(EditFailure::StaleBase {
-                base: data.revision,
-                current: snapshot.revision,
-            }));
+            .snapshot(self.id)
+            .ok_or("문서가 닫힘")?;
+        if doc.revision != data.revision {
+            return Err("문서가 낡음".into());
         }
-        let raw = snapshot
-            .text
-            .text(range)
-            .ok_or(ProfileEditError::ReadOnly)?;
-        let quote = raw.as_bytes().first().copied();
+        let raw = doc.text.text(range).ok_or("원문 범위가 낡음")?.as_bytes();
         if raw.len() < 2
-            || !matches!(quote, Some(b'"' | b'\''))
-            || raw.as_bytes().last().copied() != quote
+            || !matches!(raw[0], b'"' | b'\'')
+            || raw.last() != raw.first()
+            || new
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\'))
         {
-            return Err(ProfileEditError::ReadOnly);
+            return Err("원문 범위 확인 필요".into());
         }
-        let replacement = value.to_string();
-        if replacement
-            .chars()
-            .any(|ch| ch.is_control() || matches!(ch, '"' | '\'' | '\\'))
-        {
-            return Err(ProfileEditError::ReadOnly);
-        }
-        let range = hbs_text::ByteRange {
-            start: range.start + 1,
-            end: range.end - 1,
-        };
-        self.documents
-            .update(cx, |doc, cx| {
-                doc.edit(
-                    self.document,
+        self.services
+            .documents
+            .update(cx, |d, cx| {
+                d.edit(
+                    self.id,
                     data.revision,
                     &[Patch {
-                        range,
-                        text: replacement,
+                        range: ByteRange {
+                            start: range.start + 1,
+                            end: range.end - 1,
+                        },
+                        text: new,
                     }],
                     EditMerge::NewStep,
                     cx,
                 )
             })
-            .map_err(ProfileEditError::Edit)?;
-        Ok(())
+            .map(|_| ())
+            .map_err(|e| hbs_workspace::edit_failure_text(&e).into())
     }
-    pub fn save(&mut self, cx: &mut Context<Self>) -> Result<Revision, SaveError> {
-        self.documents
-            .update(cx, |doc, cx| doc.save(self.document, cx))
+    pub fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.writable(cx) {
+            return Err("안전 항목 읽기 전용".into());
+        }
+        self.services
+            .documents
+            .update(cx, |d, cx| d.save(self.id, cx))
+            .map(|_| ())
+            .map_err(|e| hbs_workspace::document_words::save_cause_text(&e))
     }
 }
 impl Render for DutView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let style = self.look.read(cx).snapshot();
-        let fields = self.fields.clone();
-        let count = fields.as_ref().map_or(0, |f| f.rows.len());
-        let height = px(style.metrics.row_height());
-        let document = self.documents.read(cx).snapshot(self.document);
-        let stale = fields
-            .as_ref()
-            .is_some_and(|f| document.as_ref().is_none_or(|d| d.revision != f.revision));
-        let editable = may_edit(&self.station.read(cx).snapshot().bench);
-        focus_scope("dut-profile", &self.focus, style)
+        let writable = self.writable(cx);
+        let doc = self.services.documents.read(cx).snapshot(self.id);
+        let mut bar = div().flex().flex_wrap();
+        for (i, (name, label, allowed)) in [
+            ("dut-file", "파일 열기", true),
+            (
+                "dut-undo",
+                "되돌리기",
+                writable && doc.as_ref().is_some_and(|d| d.can_undo),
+            ),
+            (
+                "dut-redo",
+                "다시 하기",
+                writable && doc.as_ref().is_some_and(|d| d.can_redo),
+            ),
+            (
+                "dut-save",
+                "저장",
+                writable && doc.as_ref().is_some_and(|d| d.dirty && d.saving.is_none()),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let entity = cx.weak_entity();
+            bar = bar.child(
+                Button::new(name, label, &self.focus[i], self.look.clone())
+                    .disabled(!allowed)
+                    .on_activate(move |_, cx| {
+                        let _ = entity.update(cx, |v, cx| {
+                            if i == 0 {
+                                cx.emit(DutEvent::OpenFile(v.id));
+                                return;
+                            }
+                            if !v.writable(cx) {
+                                return;
+                            }
+                            let result = if i == 3 {
+                                v.save(cx)
+                            } else {
+                                v.services
+                                    .documents
+                                    .update(cx, |d, cx| {
+                                        if i == 1 {
+                                            d.undo(v.id, cx)
+                                        } else {
+                                            d.redo(v.id, cx)
+                                        }
+                                    })
+                                    .map(|_| ())
+                                    .map_err(|e| hbs_workspace::edit_failure_text(&e).to_owned())
+                            };
+                            v.message = result.err().map(Into::into);
+                            cx.notify();
+                        });
+                    }),
+            );
+        }
+        div()
             .flex()
             .flex_col()
             .size_full()
-            .when(stale, |this| this.child("낡음"))
-            .when(!editable, |this| this.child("안전 항목 읽기 전용"))
-            .child(
-                uniform_list("dut-fields", count, move |range, _, _| {
-                    let Some(fields) = &fields else {
-                        return Vec::new();
-                    };
-                    range
-                        .map(|i| {
-                            let field = &fields.rows[i];
-                            div()
-                                .flex()
-                                .h(height)
-                                .gap(px(style.metrics.space()))
-                                .child(field.path.clone())
-                                .child(field.value.clone())
-                                .children(field.inherited_from.clone())
-                        })
-                        .collect()
-                })
-                .flex_1()
-                .min_h_0(),
+            .child(bar)
+            .when(!writable, |v| v.child("안전 항목 읽기 전용"))
+            .children(self.message.clone())
+            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .when(
+                writable
+                    && self
+                        .selected
+                        .and_then(|i| self.fields.as_ref()?.rows.get(i))
+                        .is_some_and(|f| f.local_value.is_some()),
+                |v| v.child(self.input.clone()),
             )
     }
 }

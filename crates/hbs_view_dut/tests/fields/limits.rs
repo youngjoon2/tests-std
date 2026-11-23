@@ -50,7 +50,7 @@ fn inherited_limits_name_the_parent_and_only_the_leaf_limit_has_an_edit_span() {
             ("limit.input.max", "5 V", None)
         ]
     );
-    assert!(fields[..4].iter().all(|r| r.local_quantity.is_none()));
-    let r = fields[4].local_quantity.unwrap();
+    assert!(fields[..4].iter().all(|r| r.local_value.is_none()));
+    let r = fields[4].local_value.unwrap();
     assert_eq!(&leaf[r.start..r.end], "'5 V'");
 }

@@ -1,0 +1,101 @@
+//! Virtual rows are prepared once for a pair of revisions outside render.
+use crate::ProfileFields;
+use gpui::SharedString;
+use hbs_ui::tree::{TreeRow, TreeSource};
+use std::collections::HashMap;
+
+pub(super) struct Comparison(Vec<TreeRow>);
+impl TreeSource for Comparison {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn row(&self, i: usize) -> Option<TreeRow> {
+        self.0.get(i).cloned()
+    }
+    fn parent(&self, _: usize) -> Option<usize> {
+        None
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        let i: usize = id.parse().ok()?;
+        (i < self.len()).then_some(i)
+    }
+}
+impl Comparison {
+    pub fn empty() -> Self {
+        Self(Vec::new())
+    }
+    pub fn unavailable(current: &ProfileFields) -> Self {
+        Self(
+            current
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(i, f)| TreeRow {
+                    id: i.to_string().into(),
+                    depth: 0,
+                    label: f.path.clone(),
+                    detail: Some(
+                        format!(
+                            "{} · {} · 저장본 비교 불가",
+                            f.value,
+                            f.inherited_from.as_deref().unwrap_or("현재 프로필")
+                        )
+                        .into(),
+                    ),
+                    expanded: None,
+                    icon: None,
+                })
+                .collect(),
+        )
+    }
+    pub fn new(current: &ProfileFields, saved: Option<&ProfileFields>) -> Self {
+        let mut old: HashMap<_, _> = saved
+            .into_iter()
+            .flat_map(|f| &f.rows)
+            .map(|r| (r.path.as_str(), r))
+            .collect();
+        let mut rows = Vec::new();
+        let mut push = |label: SharedString, detail: String| {
+            rows.push(TreeRow {
+                id: rows.len().to_string().into(),
+                depth: 0,
+                label,
+                detail: Some(detail.into()),
+                expanded: None,
+                icon: None,
+            });
+        };
+        for field in &current.rows {
+            let source = field.inherited_from.as_deref().unwrap_or("현재 프로필");
+            let previous = old.remove(field.path.as_str());
+            let detail = match previous {
+                Some(p) if p.value != field.value || p.inherited_from != field.inherited_from => {
+                    format!(
+                        "저장된 값 {} ({}) → 편집 중 {} ({source})",
+                        p.value,
+                        p.inherited_from.as_deref().unwrap_or("현재 프로필"),
+                        field.value
+                    )
+                }
+                None => format!("저장된 값 없음 → 편집 중 {} ({source})", field.value),
+                _ => format!("{} · {source}", field.value),
+            };
+            push(field.path.clone(), detail);
+        }
+        if let Some(saved) = saved {
+            for field in &saved.rows {
+                if old.contains_key(field.path.as_str()) {
+                    push(
+                        field.path.clone(),
+                        format!(
+                            "저장된 값 {} ({}) → 편집 중 값 없음",
+                            field.value,
+                            field.inherited_from.as_deref().unwrap_or("현재 프로필")
+                        ),
+                    );
+                }
+            }
+        }
+        Self(rows)
+    }
+}

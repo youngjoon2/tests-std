@@ -26,6 +26,8 @@
 
 mod analysis;
 mod bench_document;
+mod dut_document;
+pub use dut_document::DutDocumentReader;
 mod bench_setup;
 mod setup_write;
 pub use bench_setup::{BenchSetup, SetupDevice, SetupLimits, SetupRail, SetupRole, SetupTexts};
