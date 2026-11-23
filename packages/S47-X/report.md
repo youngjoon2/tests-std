@@ -1,12 +1,12 @@
 # S47-X 보고
 - rev: 15 | package: S47-X | status: 진행 중
-- branch: pkg/S47-X | 지금 단계: 5 | 마지막 커밋: 3e8514d990772923e68429da5212edbc4de7b5fe | gate: PASS
+- branch: pkg/S47-X | 지금 단계: 5 · S5-G6 앞 계약 | 마지막 커밋: 2ec3b9017d1d0fd281a708d7f701e1959528dfc8 | gate: PASS
 
 5단계 계획은 판정 76절을 반영했다. HB-23을 유지하고, Python 참조본의 줄 수·구조와 시험 산출물의 실행을 자동 검사한다. 실제 Python 및 GDB·TRACE32 장비 확인은 소유자 몫이다. 팩 설치는 폴더부터 다루고 압축은 명시적으로 거부한다.
 
 ## 변경 요약
 
-코드 명령 가드 뒤의 GDB 어댑터가 선언한 타깃 자료·레지스터·중단점·정지/재설정을 처리한다. 실제 프로세스와 독립 루프백 바이트로 EOF의 지령과 결과 미확인을 구분했다.
+F5·F6·F9·F10·F11·Shift-F11 손 키 표와 명령 문맥의 활성 하위 보기·초점 패널을 정의했다.
 
 ## 진행
 
@@ -51,3 +51,45 @@
 | S5-C value | a2a6b86bf10b44b76b7e13299af1355e3c2e202f | PASS | ACC-5.3 값의 출처·호스트 시각 · ACC-5.5 손 기록 | 실제 실행 기록은 N5·N7 |
 | S5-N5 | f5d0a97c10df7bd983d65248dc7024e2b4be6f7c | PASS | ACC-5.3 역할·효과·기한·출처 · 묶음 D 요청 수명 | 외부 실행 파일과 CLI의 전체 경로는 N7 |
 | S5-N6 | 3e8514d990772923e68429da5212edbc4de7b5fe | PASS | ACC-5.2 중 GDB 기본 동작·ELF 심벌·유휴/대기 EOF 및 손 바이트 | flash 선택 그룹과 flash 도중 EOF는 이미지의 승인 바이트 전달·영역/지우기 배치 계약 필요. pack test 드라이버 실행은 N9. 실장비 미검증 |
+| S5-N7 | 1a45ffd8da55dde8af5b85decac99deb91c52bd0 | PASS | ACC-5.3 중 실제 팩 자식·가드·기록·유실 및 FX-7 | Python 참조 실행은 76.2에 따라 소유자 확인 필요. 실제 벤치 장비 미검증. 장비 코드 어댑터의 적합성은 N9 |
+| S4-RF A-F1 | 4bf4d892e3122edb2ccc2fdbc61fe7c5ea570380 | PASS | A-F1 / ACC-4.1 | E-F1~F3와 주요·경미 수정 진행 |
+| S4-RF E-F3 | 744e32bea1ce49150a0bf6e904fba86f2078b61d | PASS | E-F3 / ACC-4.1 | E-F1·E-F2와 주요·경미 수정 진행 |
+| S4-RF E-F1 E-F2 A-F3 | 25b6f6b7d52bbf5312598aa05344153ff39ed655 | PASS | ACC-4.1 및 관문 6절. 무장 10개 교환의 실프로세스 결함 40칸, 엔진 결함 50칸, 벤치 실행 위치별 검증 | 4단계 주요·경미 수정 뒤 5단계 |
+| S4-RF B-F1 B-F2 | 701d0e5facfe2f7ea1ac545eccebb8225f50c4da | PASS | ACC-4.3, 판정 77.11 후보 주소 | 4단계 주요·경미 수정 뒤 5단계 |
+| S4-RF 77-14 | e73c6dd4e5d658945d003d9fedb181b7c52a625d | PASS | 판정 77.14. 종료와 별개인 stderr 수집과 이벤트 손실 검증 | 4단계 주요·경미 수정 뒤 5단계 |
+| S4-RF A-F2 | 7218e6e22c3c6e48dbd91a1c6f7c9cf3917184d7 | PASS | ACC-4.1·4.6 | 나머지 4단계 수정 뒤 5단계 재개 |
+| S4-RF C-F2 C-F5 C-F6 C-F7 | 128eebee4e7d319afeb35fc0121ce8987078ca53 | PASS | ACC-3.13·4.1·4.6 | 4단계 나머지 수정과 5~7단계 |
+| S4-RF D-F9 D-F11 | 625ff9ed998ad0e29e0c80f94dc423654d18d358 | PASS | ACC-4.1 닫기 · §77.1 | 4단계 나머지 주요·경미 결함, 5~7단계 |
+| S4-RF C-F1 C-F3 C-F4 | 4e5477fe9bdee0b0c689c69f55309fe72f3fad72 | PASS | ACC-4.1 · 계약 37 · §77.6~8 | 벤치 증거의 구조화와 화면 표시, 나머지 4단계 주요·경미, 5~7단계 |
+| S4-RF B-F3 B-F9 | 3d7bf5f6dd5ee44847730229b74426be1b9b2fab | PASS | ACC-4.3 · 판정 77.11 일부 | 명시적 표준·확장 CAN 형식과 정상 열기, 나머지 주요·경미, 5~7단계 |
+| S4-RF D-F4 D-F8 D-F10 | ce953bec1206ad4e0f1861bd18a8561792b42585 | PASS | ACC-4.1 · S4-G7 · 판정 75.1 | 나머지 주요·경미, 5~7단계 |
+| S4-RF B-F3 77-11 | bb42a0c6860a02dfa42b79b9103a38302e463e53 | PASS | ACC-4.3, ACC-4.4 / 판정 77.11 | D 주요·경미 남음. SLCAN과 HID 실장비 미검증, HID 스트림 표본 미지원. 정상 열기 답 유실 시 버스 상태 미확인. |
+| S4-RF D-F1 D-F2 D-F3 D-F5 D-F6 | b91fdc8a722b2cd4c377c747fcaea88b95ecffd9 | PASS | ACC-4.1, ACC-4.2 / 판정 77.7 | D-F7과 경미 항목 남음. Win32 시리얼·HID·보호 장비 실장비 미검증. |
+| S4-RF D-F7 | c926a2e03e634fb148b091e0aca7f9ca99dcf512 | PASS | ACC-4.1, ACC-4.3 / 판정 77.12 | 경미 항목과 5~7단계 남음. 템플릿들의 실장비 검증은 소유자 확인 필요(장비 없음). |
+| S4-RF A-F4 A-F5 A-F6 | ba03b386132f16a57099c11ae09aafea3d03a82b | PASS | ACC-4.1, ACC-4.2 / 판정 77.4~5 | 4단계 나머지 경미 항목과 5~7단계 남음. |
+| S4-RF B-F4 B-F5 B-F6 B-F7 B-F8 B-F10 B-F11 B-F12 B-F13 | 74e1b767bf828dfa744358b71f664daba1d4a49d | PASS | ACC-4.3 · 판정 77.11, 77.13 | 나머지 4단계 경미 항목과 5~7단계 남음. |
+| S4-RF C-F12 E-F4 E-F5 E-F6 E-F7 E-F8 | c7e88c50c1c04d1ec67965bd3661de20f439b2f4 | PASS | ACC-4.1, ACC-4.2 / 판정 77.2~3, 77.14 | 4단계 나머지 경미 항목과 5~7단계 남음. |
+| S4-RF D-F12 D-F13 D-F14 D-F15 D-F16 D-F17 D-F18 | f0f2c3d7f60a6d65f1a90c4fa1ff03b92fd68ff4 | PASS | ACC-4.1, ACC-4.5 / 판정 77.7, 77.12 | 4단계 수정 결과 취합과 5~7단계 남음. |
+| S5-C2 N8 | 01952b8c43e60983358a6e5823ff754b3e0ab1b0 | PASS | ACC-5.2, ACC-5.4 / 판정 76 | S5-N8 구현 및 이후 꾸러미 남음. |
+| S5-N8 | 6e346788dcb0acf9654008e5efcc2ce6f5e8b999 | PASS | ACC-5.2 자동 몫 / 계약 40 | 실장비·실제 DLL 소유자 확인 필요. S5-N9부터 남음. |
+| S5-C2 N9 | ff33c35be9918c9e9e835d105e6f776ab58df143 | PASS | ACC-5.4 / 판정 76.2 | S5-N9 구현부터 남음. |
+| S5-N9 | 3040738a8cef3bf3a12fca332df76d997ac9928c | PASS | ACC-5.4 자동 몫 / 판정 76.2 | 실제 Python 적합성은 소유자 확인 필요. S5-G1 이후 남음. |
+| S5-N5 permit | 33b85952ae4c62c4d3c4bef83bb6a43f5da5b6c8 | PASS | ACC-5.3 / 판정 77.4 | S5-G1 이후 남음. |
+| S5-G1 | f37983a155e3a56a101868f9b8232597ce8fe646 | PASS | ACC-5.1·5.6의 키트 · PF-1·2 | S5-G2 이후 남음. gutter 표시와 띠의 실제 화면은 소유자 확인 필요. |
+| S5-CGa debug | 76184edd13f19ee8b7b8aa191825362c62484a22 | PASS | ACC-5.1·5.5의 디버그 제어 표면 | S5-G2 엔진·호스트·클라이언트부터 남음. |
+| S5-CGa debug codecs | d73090755479ca1426f20f16f22927463d922197 | PASS | ACC-5.1·5.5 / 디버그 제어 본문 | G2 실제 엔진·모델 이후 남음. |
+| S5-CGa virtual pause | b915e0f8247915f92a182661c8caa943c9ff4361 | PASS | ACC-5.1·5.5 / 가상 정지 기록 | S5-G2 실제 프로세스 재검증 이후 남음. |
+| S5-G2 debug | 26deff1caf57641e1f5652b7586373dc90fb98be | PASS | ACC-5.1·5.5 디버그 제어와 기록 위치 · EOF·만료 | 모니터·수동 모델과 디버그 화면 이후 남음. |
+| S5-CGa monitor | b892184d11215d12c6f5c877e4b12e2b6c4081e1 | PASS | ACC-5.5·5.6(계약) | 서비스·도킹 경로 |
+| S5-CGa manual evidence | 1824dbec4dba8085c653cc7d261822e34c98a79a | PASS | ACC-5.5·5.6(계약) | 수동 가드·모니터 서비스·도킹 화면 |
+| S5-G2 monitor history | 3d9e3c13904b69a8fbcbf1ef8b32d26440a82c00 | PASS | ACC-5.5·5.6의 모니터 통지·선택 삭제 | 수동 조작의 엔진 가드·기록 및 화면 |
+| S5-CGa manual lines | 6e84d63115097cac62d25192b21206853409e553 | PASS | ACC-5.5·5.6 수동 사건 계약 | 수동 엔진·호스트와 화면 |
+| S5-G2 manual | bc2f6612e586b06974e249940537633a4a3db574 | PASS | ACC-5.5·5.6 배선 역할 수동 경로 | 배선 밖 끝점의 세션 한계와 디버그·모니터·팩 화면, 6~7단계 |
+| S5-CGa manual scope | c9ab715b33360a27426d525ca2792bbe207c7ea8 | PASS | ACC-5.5·5.6 직접 선택 계약 | 직접 선택 연결과 화면 |
+| S5-G2 manual endpoint | e494dd026c19abbffab8ed56283af753444b7399 | PASS | ACC-5.5·5.6 배선 밖의 수동 조작 | 디버그·모니터와 팩 화면 |
+| S5-G3 | 85de580952298b73af6fb92cac4f72adb1cd0219 | PASS | ACC-5.1 자동 시험, ACC-5.6 소유자 확인용 디버그·기록 화면 | 창 명령·삭제 확인 조립 G6 |
+| S5-CGb 모니터 폼 | 1703e6fc3d1a17f38d5b28e1c9995d41eb0a7dab | PASS | UC-5.7 · ACC-5.6 화면 근거 | 모니터 폼·관찰 띠와 조립 |
+| S5-G4 | 066c9967aa0fed26502183fd12ffa277519baf6c | PASS | ACC-5.6 창 없는 화면 근거 · UC-5.7 모니터와 수동 요청 | 최종 조립·연결 시험은 G6, 화면은 소유자 확인 필요 |
+| S5-CGb packs | e2ea1ea531d169c97b920ce943b4397ea8680ed2 | PASS | PCK-5 · UC-5.8, ACC-5.5 손 대화록 | 엔진·팩 관리자와 무인 허가 시험 |
+| S5-G5 | c4704c22a7c3a7361a6bd92204aaa65aca8554d0 | PASS | PCK-5 · UC-5.8, ACC-5.5 제어 통로·ACC-5.6 창 없는 시험 | 화면 조립·디버그 시나리오와 묶음 D 동결 |
+| S5-CGb debug keys | 2ec3b9017d1d0fd281a708d7f701e1959528dfc8 | PASS | UC-5.1~5.5 · ACC-5.1/5.6 키 계약 | 주 창 조립과 실제 시나리오 |
