@@ -178,7 +178,7 @@ pub(super) fn body(
                 "until",
                 value.until,
                 value.at,
-                value.action != PauseAction::Resumed,
+                value.requires_deadline(w.source),
             )?;
             out.string("clock", value.clock.as_str());
         }

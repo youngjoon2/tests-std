@@ -74,6 +74,12 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         _ => return Err(WireError::WrongType { field: "k" }),
     };
     let source = fields.parsed("source", Source::parse)?;
+    if let EventBody::Pause(pause) = &body
+        && pause.requires_deadline(source)
+        && pause.until.is_none()
+    {
+        return Err(WireError::Missing { field: "until" });
+    }
     Ok(Received {
         value: Event { n, source, body },
         unknown_fields: fields.finish(),

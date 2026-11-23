@@ -162,8 +162,21 @@ pub struct PauseEvent {
     pub action: PauseAction,
     pub at: Nanos,
     pub clock: ClockName,
-    /// Deadline on the same clock. Absent on resume, present on pause and keep.
+    /// Deadline on the same clock. Resuming has none. A simulator held on its
+    /// virtual clock can pause without a deadline; a bench pause and each keep require one.
     pub until: Option<Nanos>,
+}
+
+impl PauseEvent {
+    pub fn requires_deadline(&self, source: hbs_schema::Source) -> bool {
+        match self.action {
+            PauseAction::Resumed => false,
+            PauseAction::Kept => true,
+            PauseAction::Paused => {
+                source != hbs_schema::Source::Simulated || self.clock != ClockName::Virtual
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

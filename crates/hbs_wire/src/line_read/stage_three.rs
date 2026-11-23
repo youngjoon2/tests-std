@@ -170,7 +170,7 @@ pub(super) fn body(
                 excluded(fields, "until")?;
                 None
             } else {
-                deadline(fields, "until", at, true)?
+                deadline(fields, "until", at, action == PauseAction::Kept)?
             };
             EventBody::Pause(PauseEvent {
                 action,

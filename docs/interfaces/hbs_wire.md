@@ -1097,7 +1097,7 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 | journal_failure | device, detail, at, clock |
 | node_error | step, phase, cause, value? |
 
-철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. arm의 refused/disarmed는 reason이 있다. armed는 실제 검사 상세가 있으면 reason의 kind=arming_checks와 text를 보존한다(S3-C1b e의 작은 계약 변경, engine 17.11절). 상세가 없으면 생략한다. 손 기준은 `fixtures/s3/runs/arming_checks.lines`와 record fixture `arming_checks()`다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
+철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. 5단계에서 시뮬레이션의 가상 시계에 걸린 paused는 기한 없이도 기록한다(아래 디버그 제어 절). arm의 refused/disarmed는 reason이 있다. armed는 실제 검사 상세가 있으면 reason의 kind=arming_checks와 text를 보존한다(S3-C1b e의 작은 계약 변경, engine 17.11절). 상세가 없으면 생략한다. 손 기준은 `fixtures/s3/runs/arming_checks.lines`와 record fixture `arming_checks()`다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
 
 신원/Job 원문은 이미 해석된 호스트 입력을 기록하는 값이다. wire는 신원을 비교하거나 Job을 질의하지 않는다. 새 종류·선택 멤버·철자는 encode/decode에서 검증한다. 기존 줄에서 새 멤버가 null/빈 객체더라도 무시하여 성공 처리하지 않는다.
 
@@ -1258,3 +1258,6 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 `run.debug_changed`는 디버그 시작을 택한 클라이언트에게만 간다. `run`, `target`, `token`, `state`, `frames`는 필수다. `step`은 다음에 실행할 위치가 있을 때만, `at_ns`와 `clock`은 함께, `until_ns`는 그 엔진 시계의 정지 기한을 알 때만 온다. 프레임은 기존 진행 프레임 모양을 쓴다. 상태는 running, at-breakpoint, paused, at-failure, stop-requested, ended다. 위치를 만든 뒤 그 동작을 보내기 전에 정지한다. 정리·안전화는 디버그 조작을 기다리지 않는다. 토큰은 무장 허가가 아니다.
 
 손 기준은 `fixtures/s5/control/debug-session.transcript`다. 묶음 C의 기존 요청·응답 바이트는 그대로다.
+
+
+가상 시각을 유지하는 시뮬레이션은 실제 만료 시각을 만들지 않는다. 기록의 `pause`에서 `source=simulated`, `clock=virtual`, `action=paused`일 때만 정지 시작의 `until`을 생략할 수 있다. 벤치 원천, 가상 시계가 아닌 정지, 정지 유지는 기한을 요구한다. 손 기준은 `fixtures/s5/control/virtual-pause.lines`다.

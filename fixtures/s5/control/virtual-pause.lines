@@ -1,0 +1,3 @@
+hbs-lines 1 record
+{"k":"pause","n":11,"action":"paused","at":0,"clock":"virtual","source":"simulated"}
+{"k":"pause","n":12,"action":"resumed","at":0,"clock":"virtual","source":"simulated"}

@@ -21,7 +21,10 @@ use crate::value;
 mod stage_three;
 
 pub(crate) fn encode(event: &Event, units: &UnitTable) -> Result<String, WireError> {
-    let w = Writer { units };
+    let w = Writer {
+        units,
+        source: event.source,
+    };
     json::object(|out| {
         out.string("k", kind(&event.body)?);
         out.number("n", event.n);
@@ -160,6 +163,7 @@ pub(crate) fn unit_decl(out: &mut Object<'_>, declared: &PackUnit) -> Result<(),
 }
 
 struct Writer<'u> {
+    source: hbs_schema::Source,
     units: &'u UnitTable,
 }
 

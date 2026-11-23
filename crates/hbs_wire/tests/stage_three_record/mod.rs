@@ -224,3 +224,56 @@ fn unknown_record_members_are_named_in_received_order_and_raw_values_remain_verb
         }
     }
 }
+
+#[test]
+fn a_virtual_simulation_can_hold_without_a_deadline_and_a_bench_cannot() {
+    use hbs_record::{Event, PauseAction, PauseEvent};
+    use hbs_schema::{ClockName, Source};
+    let reference = include_str!("../../../../fixtures/s5/control/virtual-pause.lines");
+    let mut rows = reference.lines();
+    assert_eq!(rows.next(), Some("hbs-lines 1 record"));
+    let units = UnitTable::product();
+    for (number, action) in [(11, PauseAction::Paused), (12, PauseAction::Resumed)] {
+        let expected = Event {
+            n: number,
+            source: Source::Simulated,
+            body: EventBody::Pause(PauseEvent {
+                action,
+                clock: ClockName::Virtual,
+                at: Nanos(0),
+                until: None,
+            }),
+        };
+        let line = rows.next().unwrap();
+        assert_eq!(decode_line(line, &units).unwrap().value, expected);
+        assert_eq!(encode_line(&expected, &units).unwrap(), line);
+        if action == PauseAction::Paused {
+            for (source, clock, action) in [
+                (Source::Bench, ClockName::Virtual, PauseAction::Paused),
+                (Source::Simulated, ClockName::Engine, PauseAction::Paused),
+                (Source::Simulated, ClockName::Virtual, PauseAction::Kept),
+            ] {
+                let invalid = Event {
+                    n: number,
+                    source,
+                    body: EventBody::Pause(PauseEvent {
+                        action,
+                        clock,
+                        at: Nanos(0),
+                        until: None,
+                    }),
+                };
+                let bytes = line
+                    .replace("simulated", source.as_str())
+                    .replace("virtual", clock.as_str())
+                    .replace("paused", action.as_str());
+                assert_eq!(
+                    decode_line(&bytes, &units),
+                    Err(WireError::Missing { field: "until" })
+                );
+                assert!(encode_line(&invalid, &units).is_err());
+            }
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
