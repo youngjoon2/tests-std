@@ -1,0 +1,613 @@
+use crate::{
+    ActionState, BENCH_UNAVAILABLE, ConfirmState, RunPanelError, RunServices, RunSettingsEvent,
+    RunSettingsFrame, STAGE, ScopeChoice, WorkStep,
+    launch::{self, Launch, LaunchEvent, error},
+};
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
+    Window, div, prelude::*,
+};
+use hbs_runs::RunScope;
+use hbs_schema::Name;
+use hbs_ui::{
+    Button, FocusRegion, UiAppearance, focus_handle,
+    icons::Icon,
+    tree::{Tree, TreeEvent, TreeRow, TreeSource},
+};
+use hbs_workspace::{
+    AnalysisEvent, ContextEvent, DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot,
+    FileIndex, FileKind, NavigatorEvent, ProjectEvent, ProjectState, SelectionSnapshot, Tags,
+    Target,
+};
+use std::{collections::HashSet, path::Path, rc::Rc, sync::Arc};
+
+#[derive(Default, Clone)]
+struct Choices {
+    scopes: Arc<[ScopeChoice]>,
+    profiles: Arc<[Arc<Path>]>,
+    generation: u64,
+    selected: Option<RunScope>,
+    dut: Option<Arc<Path>>,
+}
+impl TreeSource for Choices {
+    fn len(&self) -> usize {
+        self.scopes.len() + self.profiles.len()
+    }
+    fn row(&self, i: usize) -> Option<TreeRow> {
+        let (label, detail, icon) = if let Some(c) = self.scopes.get(i) {
+            let detail = match &c.availability {
+                ActionState::Unavailable(reason) => Some(format!("쓸 수 없음({reason})").into()),
+                ActionState::Enabled if self.selected.is_some() && c.scope == self.selected => {
+                    Some("선택됨".into())
+                }
+                _ => None,
+            };
+            (c.title.to_string(), detail, Icon::File)
+        } else {
+            let p = self.profiles.get(i.checked_sub(self.scopes.len())?)?;
+            (
+                format!("DUT 프로필 · {}", p.display()),
+                (self.dut.as_ref() == Some(p)).then(|| "선택됨".into()),
+                Icon::File,
+            )
+        };
+        Some(TreeRow {
+            id: format!("{}:{i}", self.generation).into(),
+            label: label.into(),
+            icon: Some(icon),
+            detail,
+            depth: 0,
+            expanded: None,
+        })
+    }
+    fn parent(&self, _: usize) -> Option<usize> {
+        None
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        let (g, i) = id.split_once(':')?;
+        if g.parse().ok() != Some(self.generation) {
+            return None;
+        }
+        i.parse::<usize>().ok().filter(|n| *n < self.len())
+    }
+}
+fn option(title: impl Into<Arc<str>>, scope: RunScope) -> ScopeChoice {
+    ScopeChoice {
+        title: title.into(),
+        scope: Some(scope),
+        availability: ActionState::Enabled,
+    }
+}
+fn no(title: &str, reason: &str) -> ScopeChoice {
+    ScopeChoice {
+        title: title.into(),
+        scope: None,
+        availability: ActionState::Unavailable(reason.into()),
+    }
+}
+fn choices(
+    project: &ProjectState,
+    doc: Option<&DocumentSnapshot>,
+    analysis: Option<&DocumentAnalysis>,
+    selection: Option<&SelectionSnapshot>,
+) -> (Arc<[ScopeChoice]>, Arc<[Arc<Path>]>) {
+    let mut profiles = Vec::new();
+    let mut saved = None;
+    if let ProjectState::Ready(p) = project {
+        for f in p.files().iter() {
+            let Some(entry) = p.entries().get(f.entry as usize) else {
+                continue;
+            };
+            let path = p.root().join(&entry.path);
+            if p.kind(f.entry) == Some(FileKind::DutProfile) {
+                profiles.push(Arc::from(path.as_path()));
+            }
+            if doc.is_some_and(|d| d.path.as_ref() == path && !d.dirty) {
+                saved = p.index(f.entry);
+            }
+        }
+    }
+    let current = match (doc, analysis) {
+        (None, _) => Err("열린 테스트 문서 없음"),
+        (Some(_), Some(a)) if a.kind != FileKind::Test => Err("테스트 파일이 아님"),
+        (Some(d), Some(a)) if a.key.revision == d.revision => Ok((d, a)),
+        (Some(_), Some(_)) => Err("분석이 낡음"),
+        (Some(_), None) => Err("현재 분석이 없음"),
+    };
+    let (doc, a) = match current {
+        Ok(pair) => pair,
+        Err(reason) => {
+            return (
+                ["파일", "테스트", "태그", "커서 위치의 테스트"]
+                    .map(|title| no(title, reason))
+                    .into(),
+                profiles.into(),
+            );
+        }
+    };
+    let mut items = vec![option(
+        format!("파일 · {}", doc.path.display()),
+        RunScope::File,
+    )];
+    for e in a.outline.iter().filter(|e| e.test.is_some()) {
+        if let Some(title) = &e.title {
+            items.push(option(
+                format!("테스트 · {title}"),
+                RunScope::Test(title.clone()),
+            ));
+        }
+    }
+    if items.len() == 1 {
+        items.push(no("테스트", "고를 테스트 없음"));
+    }
+    let mut tags = Vec::new();
+    let mut unique = HashSet::new();
+    let mut unknown = false;
+    if let Some(plan) = &a.plan {
+        for t in plan.tests() {
+            for n in &t.tags {
+                if unique.insert(n.clone()) {
+                    tags.push(n.clone());
+                }
+            }
+        }
+    } else if let Some(FileIndex::Tests(tests)) = saved {
+        for test in tests.iter() {
+            match &test.tags {
+                Tags::Known(values) => {
+                    for v in values.iter() {
+                        if let Some(n) = Name::new(v)
+                            && unique.insert(n.clone())
+                        {
+                            tags.push(n);
+                        }
+                    }
+                }
+                Tags::Unknown => unknown = true,
+            }
+        }
+    } else {
+        unknown = true;
+    }
+    if tags.is_empty() || unknown {
+        items.push(no(
+            "태그",
+            if unknown {
+                "태그를 확인할 수 없음"
+            } else {
+                "고를 태그 없음"
+            },
+        ));
+    }
+    for n in tags {
+        items.push(option(format!("태그 · {}", n.as_str()), RunScope::Tag(n)));
+    }
+    let cursor = selection
+        .filter(|s| s.document == doc.id)
+        .and_then(|s| doc.text.line(s.line))
+        .and_then(|line| {
+            let entry = a
+                .outline
+                .iter()
+                .rfind(|e| e.depth == 0 && e.range.start <= line.content.end)?;
+            let title = entry.test.as_ref().and(entry.title.as_ref())?;
+            let mut last = a
+                .script
+                .as_ref()?
+                .nodes
+                .iter()
+                .find(|n| n.line == entry.line)?;
+            while let Some(child) = last.children.last() {
+                last = child;
+            }
+            (line.content.start <= last.range.end).then(|| title.clone())
+        });
+    items.push(match cursor {
+        Some(t) => option(format!("커서 위치의 테스트 · {t}"), RunScope::Test(t)),
+        None => no("커서 위치의 테스트", "커서가 테스트 밖에 있음"),
+    });
+    (items.into(), profiles.into())
+}
+
+pub struct RunSettingsView {
+    services: RunServices,
+    appearance: Entity<UiAppearance>,
+    tree: Entity<Tree>,
+    focus: [FocusHandle; 2],
+    region: FocusRegion,
+    launch: Entity<Launch>,
+    document: Option<DocumentId>,
+    frame: RunSettingsFrame,
+    choices: Rc<Choices>,
+    generation: u64,
+    _subscriptions: Vec<Subscription>,
+}
+pub fn create_run_settings(
+    document: Option<DocumentId>,
+    s: RunServices,
+    a: Entity<UiAppearance>,
+    tab_index: isize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<RunSettingsView> {
+    let launch = s.launch(cx);
+    cx.new(|cx| {
+        let tree = cx.new(|cx| Tree::new("찾는 중", a.clone(), tab_index, cx));
+        let subs = vec![
+            cx.subscribe_in(&tree, window, RunSettingsView::tree_event),
+            cx.subscribe(
+                &s.analysis,
+                |this: &mut RunSettingsView, _, e: &AnalysisEvent, cx| match e {
+                    AnalysisEvent::Updated { id, .. }
+                    | AnalysisEvent::Stale { id }
+                    | AnalysisEvent::UnsavedInputs { id, .. }
+                        if Some(*id) == this.document =>
+                    {
+                        this.refresh(cx)
+                    }
+                    _ => {}
+                },
+            ),
+            cx.subscribe(
+                &s.project,
+                |this: &mut RunSettingsView, _, _: &ProjectEvent, cx| this.refresh(cx),
+            ),
+            cx.subscribe(
+                &s.context,
+                |this: &mut RunSettingsView, _, _: &ContextEvent, cx| this.refresh(cx),
+            ),
+            cx.subscribe(
+                &s.documents,
+                |this: &mut RunSettingsView, _, _: &DocumentEvent, cx| this.refresh(cx),
+            ),
+            cx.subscribe(
+                &s.navigator,
+                |this: &mut RunSettingsView, _, e: &NavigatorEvent, cx| {
+                    if matches!(e, NavigatorEvent::SelectionChanged(_)) {
+                        this.refresh(cx);
+                    }
+                },
+            ),
+            cx.subscribe(
+                &launch,
+                |this: &mut RunSettingsView, _, e: &LaunchEvent, cx| {
+                    match e {
+                        LaunchEvent::State(w) => {
+                            this.frame.confirm = Some(ConfirmState::Working(w.clone()))
+                        }
+                        LaunchEvent::Started => cx.emit(RunSettingsEvent::Close),
+                        LaunchEvent::Failed(reason) => {
+                            this.frame.message = Some(reason.to_string().into());
+                            this.refresh(cx);
+                        }
+                        LaunchEvent::Idle => this.refresh(cx),
+                    }
+                    cx.notify();
+                },
+            ),
+        ];
+        let mut view = RunSettingsView {
+            document,
+            services: s,
+            tree,
+            appearance: a,
+            launch,
+            region: FocusRegion::new(tab_index, cx),
+            focus: [
+                focus_handle(tab_index + 1, cx),
+                focus_handle(tab_index + 2, cx),
+            ],
+            frame: RunSettingsFrame {
+                choices: None,
+                scope: None,
+                profiles: None,
+                dut: None,
+                target: STAGE,
+                bench: BENCH_UNAVAILABLE,
+                confirm: None,
+                message: None,
+            },
+            choices: Rc::default(),
+            generation: 0,
+            _subscriptions: subs,
+        };
+        view.refresh(cx);
+        view
+    })
+}
+impl RunSettingsView {
+    pub fn frame(&self) -> RunSettingsFrame {
+        self.frame.clone()
+    }
+    pub fn services(&self) -> &RunServices {
+        &self.services
+    }
+    pub fn document(&self) -> Option<DocumentId> {
+        self.document
+    }
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        let p = self.services.project.read(cx).state();
+        let selection = self.services.navigator.read(cx).selection();
+        let doc = self
+            .document
+            .and_then(|id| self.services.documents.read(cx).snapshot(id));
+        let analysis = self
+            .document
+            .and_then(|id| self.services.analysis.read(cx).snapshot(id));
+        self.frame.dut = self.services.context.read(cx).snapshot().dut.clone();
+        self.set_confirm(cx);
+        let task = cx.background_spawn(async move {
+            choices(
+                &p,
+                doc.as_deref(),
+                analysis.as_deref(),
+                selection.as_deref(),
+            )
+        });
+        cx.spawn(async move |this, cx| {
+            let (scopes, profiles) = task.await;
+            this.update(cx, |this, cx| {
+                if this.generation != generation {
+                    return;
+                }
+                if !scopes
+                    .iter()
+                    .any(|c| c.scope.is_some() && c.scope == this.frame.scope)
+                {
+                    this.frame.scope = scopes.iter().find_map(|c| c.scope.clone());
+                }
+                this.frame.choices = Some(scopes.clone());
+                this.frame.profiles = Some(profiles.clone());
+                this.publish(
+                    Choices {
+                        scopes,
+                        profiles,
+                        generation,
+                        selected: this.frame.scope.clone(),
+                        dut: this.frame.dut.clone(),
+                    },
+                    cx,
+                );
+                this.set_confirm(cx);
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+    fn publish(&mut self, choices: Choices, cx: &mut Context<Self>) {
+        self.choices = Rc::new(choices);
+        self.tree
+            .update(cx, |t, cx| t.set_source(self.choices.clone(), cx));
+        cx.notify();
+    }
+    fn set_confirm(&mut self, cx: &Context<Self>) {
+        let state = if let Some(w) = &self.launch.read(cx).work {
+            ConfirmState::Working(w.clone())
+        } else if self.choices.generation != self.generation {
+            ConfirmState::Working(WorkStep::Inputs)
+        } else if let Some(id) = self.document
+            && self.frame.scope.is_some()
+        {
+            launch::confirm_state(self.services.analysis.read(cx).run_inputs(id))
+        } else {
+            ConfirmState::Unavailable("고른 테스트 범위 없음".into())
+        };
+        self.frame.confirm = Some(state);
+    }
+    pub fn select_scope(
+        &mut self,
+        scope: RunScope,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        if self.launch.read(cx).work.is_some() {
+            return Err(error("실행 시작을 준비하는 중"));
+        }
+        if self.generation != self.choices.generation {
+            return Err(error("찾는 중"));
+        }
+        if !self
+            .choices
+            .scopes
+            .iter()
+            .any(|c| c.scope.as_ref() == Some(&scope) && c.availability == ActionState::Enabled)
+        {
+            return Err(error("고를 수 없는 범위"));
+        }
+        self.frame.scope = Some(scope.clone());
+        self.publish(
+            Choices {
+                selected: Some(scope),
+                ..self.choices.as_ref().clone()
+            },
+            cx,
+        );
+        self.set_confirm(cx);
+        Ok(())
+    }
+    pub fn select_dut(
+        &mut self,
+        profile: Arc<Path>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        if self.launch.read(cx).work.is_some() {
+            return Err(error("실행 시작을 준비하는 중"));
+        }
+        if self.generation != self.choices.generation {
+            return Err(error("찾는 중"));
+        }
+        if !self.choices.profiles.contains(&profile) {
+            return Err(error("프로젝트에 없는 DUT 프로필"));
+        }
+        let bench = self.services.context.read(cx).snapshot().bench.clone();
+        self.services.context.update(cx, |s, cx| {
+            s.set(Some(profile), bench, Some(Target::Simulation), cx)
+        });
+        Ok(())
+    }
+    pub fn confirm(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Result<(), RunPanelError> {
+        if self.generation != self.choices.generation {
+            return Err(error("찾는 중"));
+        }
+        let doc = self
+            .document
+            .ok_or_else(|| error("열린 테스트 문서 없음"))?;
+        let scope = self
+            .frame
+            .scope
+            .clone()
+            .ok_or_else(|| error("고른 범위 없음"))?;
+        self.frame.message = None;
+        self.launch.update(cx, |l, cx| l.confirm(doc, scope, cx))
+    }
+    fn traverse_controls(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.keystroke.modifiers;
+        if event.keystroke.key != "tab"
+            || modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+            || modifiers.function
+        {
+            return;
+        }
+        let choices = self.tree.focus_handle(cx);
+        let confirm = &self.focus[0];
+        let close = &self.focus[1];
+        let can_confirm = matches!(
+            self.frame.confirm,
+            Some(ConfirmState::Run | ConfirmState::SaveAndRun)
+        );
+        let next = if choices.is_focused(window) {
+            if modifiers.shift || !can_confirm {
+                close
+            } else {
+                confirm
+            }
+        } else if confirm.is_focused(window) {
+            if modifiers.shift { &choices } else { close }
+        } else if modifiers.shift && can_confirm {
+            confirm
+        } else {
+            &choices
+        };
+        window.focus(next, cx);
+        cx.stop_propagation();
+    }
+    fn tree_event(
+        &mut self,
+        _: &Entity<Tree>,
+        e: &TreeEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let TreeEvent::Activated { id } = e else {
+            return;
+        };
+        let Some(i) = self.choices.position(id) else {
+            return;
+        };
+        let result = if let Some(c) = self.choices.scopes.get(i) {
+            match &c.scope {
+                Some(scope) => self.select_scope(scope.clone(), cx),
+                None => Err(error(match &c.availability {
+                    ActionState::Unavailable(r) => r.clone(),
+                    _ => "고를 수 없는 범위".into(),
+                })),
+            }
+        } else if let Some(p) = self.choices.profiles.get(i - self.choices.scopes.len()) {
+            self.select_dut(p.clone(), cx)
+        } else {
+            return;
+        };
+        if let Err(e) = result {
+            self.frame.message = Some(e.to_string().into());
+            cx.notify();
+        }
+    }
+}
+impl EventEmitter<RunSettingsEvent> for RunSettingsView {}
+impl Focusable for RunSettingsView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tree.focus_handle(cx)
+    }
+}
+impl Render for RunSettingsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let label = match &self.frame.confirm {
+            Some(ConfirmState::Run) => "실행".into(),
+            Some(ConfirmState::SaveAndRun) => "저장하고 실행".into(),
+            Some(ConfirmState::Unavailable(r)) => format!("쓸 수 없음({r})"),
+            Some(ConfirmState::Working(w)) => match w {
+                WorkStep::Saving => "저장 중",
+                WorkStep::Analysis | WorkStep::Inputs => "찾는 중",
+                WorkStep::Session => "세션 시작 중",
+            }
+            .into(),
+            None => "찾는 중".into(),
+        };
+        let weak = cx.weak_entity();
+        let confirm = Button::new(
+            "run-confirm",
+            label,
+            &self.focus[0],
+            self.appearance.clone(),
+        )
+        .disabled(!matches!(
+            self.frame.confirm,
+            Some(ConfirmState::Run | ConfirmState::SaveAndRun)
+        ))
+        .on_activate(move |w, cx| {
+            let _ = weak.update(cx, |v, cx| {
+                if let Err(e) = v.confirm(w, cx) {
+                    v.frame.message = Some(e.to_string().into());
+                    cx.notify();
+                }
+            });
+        });
+        let weak = cx.weak_entity();
+        let close = Button::new("run-close", "닫기", &self.focus[1], self.appearance.clone())
+            .on_activate(move |_, cx| {
+                let _ = weak.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
+            });
+        let body = div()
+            .on_key_down(cx.listener(Self::traverse_controls))
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(crate::label(
+                self.frame.target,
+                Icon::Info,
+                &self.appearance,
+            ))
+            .child(crate::label(
+                self.frame.bench,
+                Icon::Warning,
+                &self.appearance,
+            ))
+            .child(
+                self.frame
+                    .dut
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "DUT 프로필을 고르지 않음".into()),
+            )
+            .child(div().min_h_0().flex_1().child(self.tree.clone()))
+            .children(
+                self.frame
+                    .message
+                    .clone()
+                    .map(|text| crate::label(text, Icon::Warning, &self.appearance)),
+            )
+            .child(div().flex().child(confirm).child(close));
+        self.region.element("run-settings", style, body).size_full()
+    }
+}

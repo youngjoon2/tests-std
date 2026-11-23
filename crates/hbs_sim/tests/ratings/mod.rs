@@ -18,6 +18,63 @@ fn supply() -> World {
     one("main", std_supply_v1())
 }
 
+/// Decision 30: catches reading the output setpoint instead of accepted OVP/OCP, losing
+/// watchdog state/period, or relabeling a setpoint readback as a measurement.
+#[test]
+fn protection_and_watchdog_readbacks_follow_their_own_accepted_state() {
+    let mut world = supply();
+    let protection = |voltage, current| {
+        vec![
+            value("voltage", amount(voltage, 0, "V"), Origin::SetpointReadback),
+            value("current", amount(current, 0, "A"), Origin::SetpointReadback),
+        ]
+    };
+    let watchdog = |state, period| {
+        vec![
+            value(
+                "state",
+                hbs_schema::Value::Word(hbs_schema::fixtures::name(state)),
+                Origin::SetpointReadback,
+            ),
+            value("period", amount(period, 0, "s"), Origin::SetpointReadback),
+        ]
+    };
+    assert_eq!(
+        read(&mut world, "main", "protection_state", &[]),
+        protection(30, 5)
+    );
+    assert_eq!(
+        read(&mut world, "main", "watchdog_state", &[]),
+        watchdog("disarmed", 0)
+    );
+    set(&mut world, amount(12, 0, "V"), amount(2, 0, "A"));
+    done(
+        &mut world,
+        "main",
+        "set_ovp",
+        &[("voltage", amount(16, 0, "V"))],
+    );
+    done(
+        &mut world,
+        "main",
+        "set_ocp",
+        &[("current", amount(3, 0, "A"))],
+    );
+    done(&mut world, "main", "arm", &[("period", amount(2, 0, "s"))]);
+    assert_eq!(
+        read(&mut world, "main", "protection_state", &[]),
+        protection(16, 3)
+    );
+    assert_eq!(
+        read(&mut world, "main", "watchdog_state", &[]),
+        watchdog("armed", 2)
+    );
+    assert_eq!(
+        read(&mut world, "main", "setpoint", &[]),
+        setpoint(amount(12, 0, "V"), amount(2, 0, "A"))
+    );
+}
+
 fn set(world: &mut World, voltage: hbs_schema::Value, limit: hbs_schema::Value) {
     done(
         world,

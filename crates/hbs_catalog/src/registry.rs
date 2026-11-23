@@ -29,6 +29,8 @@ pub struct Registry {
     /// The member commands of every type and the group commands, in id order.
     commands: Vec<CommandDef>,
     problems: Vec<RegistryProblem>,
+    /// Validated extensions are separate from base type commands and twins.
+    vendors: crate::VendorSet,
 }
 
 /// Why a set of types is not a registry.
@@ -54,6 +56,8 @@ pub enum TypeLookup<'a> {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistryProblem {
+    /// Loader-supplied vendor declarations failed admission; none of that index is usable.
+    Vendor(crate::VendorError),
     /// A place that was not read: the user place when the loader was given none (the app
     /// before S3-GW2, S3-C decisions 6.3; in stage 2 always, plan OD-62 (a)).
     PlaceNotRead { place: PackPlace },
@@ -142,8 +146,14 @@ impl Registry {
     /// The registry of what the loader found (`hbs_catalog.md` 23.4): selects the packs,
     /// merges the unit declarations of every selected pack into one table, decodes the type
     /// files with that table, and makes the commands. It never fails: problems are content.
-    pub fn build(parts: RegistryParts, product_units: UnitTable) -> Registry {
-        Registry::made(crate::build::build(parts, &product_units))
+    pub fn build(mut parts: RegistryParts, product_units: UnitTable) -> Registry {
+        let declarations = std::mem::take(&mut parts.vendor);
+        let mut registry = Registry::made(crate::build::build(parts, &product_units));
+        match crate::bind_vendor(&registry, &declarations) {
+            Ok(vendors) => registry.vendors = vendors,
+            Err(error) => registry.problems.push(RegistryProblem::Vendor(error)),
+        }
+        registry
     }
 
     /// The registry of these parts as they are, without the check of [`Registry::new`], for
@@ -188,7 +198,22 @@ impl Registry {
             pins,
             commands,
             problems,
+            vendors: crate::VendorSet::default(),
         }
+    }
+
+    /// Install the complete descriptor extension index after host validation. This creates
+    /// a new immutable registry; base types, commands, units and pack states are untouched.
+    pub fn with_vendor(
+        mut self,
+        declarations: &[crate::VendorDeclaration],
+    ) -> Result<Self, crate::VendorError> {
+        self.vendors = crate::bind_vendor(&self, declarations)?;
+        Ok(self)
+    }
+
+    pub fn vendors(&self) -> &crate::VendorSet {
+        &self.vendors
     }
 
     /// The types, in the order given to [`Registry::new`]; by type id from `build`.
@@ -416,6 +441,7 @@ mod tests {
         }
         let parts = RegistryParts {
             packs: Vec::new(),
+            vendor: Vec::new(),
             type_pins: Vec::new(),
             unmatched_pins: Vec::new(),
             not_read: Vec::new(),

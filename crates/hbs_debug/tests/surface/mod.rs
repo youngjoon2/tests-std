@@ -257,7 +257,6 @@ fn the_values_carry_their_listed_fields() {
         DebugError::FileTwice { file: 0_u32 },
         DebugError::LineTwice { line: ids[0] },
         DebugError::UnknownNode { node: step },
-        DebugError::NotInThisStage,
     ];
-    assert_eq!(errors.len(), 5);
+    assert_eq!(errors.len(), 4);
 }

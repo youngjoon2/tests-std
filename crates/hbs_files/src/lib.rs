@@ -8,8 +8,9 @@
 //! The description document is `docs/interfaces/hbs_files.md`. The crate reads a TOML
 //! document into a ranged tree, reads the input files of a run as exact bytes with their
 //! digest, applies the path rules (a path relative to the file it is written in, the name a
-//! DUT profile file gives, the project folder of a file) and computes the digests. It writes no
-//! file and reads no environment variable or setting; the app's folders come from the Windows
+//! DUT profile file gives, the project folder of a file) and computes the digests. It saves a
+//! file through the shared compare, temporary-file and replace operation (S3-CX b), and reads
+//! no environment variable or setting; the app's folders come from the Windows
 //! known-folder call. It reads the chain of a DUT profile file, finds the packs of the product,
 //! the user and the project place, reads the files their manifests list into the parts of a registry,
 //! reads the segments of an image and the file one import names, and makes range patches of a
@@ -21,24 +22,33 @@
 
 mod chain;
 mod codec;
+mod decode_chain;
 mod digests;
 mod discover;
+mod driver_descriptors;
 mod excerpt;
 mod image;
 mod import;
 mod input;
 mod kind;
+mod limits;
 mod load;
 mod patch;
 mod places;
 mod product;
 mod project;
+mod run_inputs;
+mod save;
+mod save_version;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
 pub use chain::{ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain};
 pub use codec::{TomlError, parse_toml};
+pub use decode_chain::{
+    DecodedProfileChain, ProfileDecodeError, ProfileLayerFindings, decode_profile_chain,
+};
 pub use digests::{
     RunInputs, digest, pack_digest, registry_content_digest, registry_digest, run_inputs_digest,
 };
@@ -46,20 +56,33 @@ pub use discover::{
     Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,
     discover_packs,
 };
-pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt};
+pub use driver_descriptors::{LoadedDescriptor, LoadedRegistry};
+pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt, excerpt_at};
 pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
-pub use import::{ImportRead, read_import};
+pub use import::{ImportRead, import_source, read_import};
 pub use input::{
     InputError, InputFile, profile_beside, profile_name_of, read_input, resolve_sibling,
 };
 pub use kind::{FileKind, kind_of};
-pub use load::load_registry;
+pub use limits::{
+    INPUT_LIMITS, InputClass, InputLimitExceeded, InputLimits, PACK_PAYLOAD_LIMITS,
+    TEXT_INPUT_BYTES_MAX, TEXT_INPUT_LINE_MAX, check_input_limits, read_input_limited,
+};
+pub use load::{load_pack_test, load_registry, load_registry_with_drivers, read_pack_files};
 pub use patch::{
     PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
 };
 pub use places::{
     APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, USER_PACKS,
-    app_places,
+    app_places, engine_path,
 };
 pub use product::{ExpectedPack, PRODUCT_PACK_TABLE, product_state};
-pub use project::{FindProjectError, PROJECT_FILE, find_project, project_pack_place};
+pub use project::{
+    FindProjectError, PROJECT_FILE, find_project, project_pack_place, run_folder_place,
+};
+pub use run_inputs::{RunInputDigests, RunInputFiles, RunTestFiles, collect_run_inputs};
+pub use save::{
+    MissingFile, SaveBaseline, SaveFailure, SaveIoFailure, SaveLeftover, SaveStep, SaveTarget,
+    prepare_save, save_file,
+};
+pub use save_version::SaveVersion;

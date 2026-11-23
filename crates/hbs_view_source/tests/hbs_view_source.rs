@@ -24,6 +24,8 @@ compile_error!(
 #[cfg(feature = "fixtures")]
 mod fixture;
 #[cfg(feature = "fixtures")]
+mod highlight;
+#[cfg(feature = "fixtures")]
 mod part1;
 #[cfg(feature = "fixtures")]
 mod part2;

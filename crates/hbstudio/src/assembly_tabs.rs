@@ -21,12 +21,30 @@ use crate::text::{
     reload_refused_text, save_error_text, tab_refused_text,
 };
 
+/// Named subviews offered by the two file formats in contract 49.31.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TabViews {
+    Script,
+    Toml,
+}
+impl TabViews {
+    fn of(path: &Path) -> Option<Self> {
+        match path.extension().and_then(|value| value.to_str()) {
+            Some("hbt") => Some(Self::Script),
+            Some("toml") => Some(Self::Toml),
+            _ => None,
+        }
+    }
+}
+
 /// One document's tab: the shell's id, the view it holds, and the subscription to the view's
 /// notices (dropped with the tab).
 pub(super) struct OpenTab {
     pub(super) tab: TabId,
     pub(super) view: Entity<SourceView>,
-    _notices: Subscription,
+    pub(super) steps: Option<Entity<hbs_view_steps::StepsView>>,
+    pub(super) diagram: Option<Entity<hbs_view_diagram::DiagramView>>,
+    _notices: Vec<Subscription>,
 }
 
 /// Why a document was asked to open.
@@ -94,6 +112,10 @@ impl Assembly {
 
     /// An open request ended with the document `id` (49.4 item 2).
     fn opened(&mut self, request: OpenRequest, id: DocumentId, cx: &mut Context<Self>) {
+        if let Some(line) = self.line_navigation.opening.remove(&request) {
+            self.match_recorded_line(line, id, cx);
+            return;
+        }
         let opening = self.opens.remove(&request).unwrap_or(Opening {
             target: NavTarget::Start,
             purpose: Purpose::Navigate,
@@ -116,6 +138,10 @@ impl Assembly {
         error: &OpenError,
         cx: &mut Context<Self>,
     ) {
+        if let Some(line) = self.line_navigation.opening.remove(&request) {
+            self.answer_line(line.number, Err(open_failed_text(path, error).into()), cx);
+            return;
+        }
         let opening = self.opens.remove(&request);
         self.notice(NoticeLevel::Error, open_failed_text(path, error), cx);
         if let Some(Opening {
@@ -140,39 +166,58 @@ impl Assembly {
             self.early.push((id, target.clone()));
             return;
         }
+        if let Err(error) = self.try_show_document(id, target, false, cx) {
+            self.notice(NoticeLevel::Error, error, cx);
+        }
+    }
+
+    pub(super) fn try_show_document(
+        &mut self,
+        id: DocumentId,
+        target: &NavTarget,
+        source: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         // Shown again: a close that waited for its save no longer applies.
         self.close_after_save.remove(&id);
         if let Some(open) = self.tabs.get(&id) {
             let (tab, view) = (open.tab.clone(), open.view.clone());
+            let source_id = self.fixed.view_ids[0].clone();
             let shown = self.in_main_window(cx, |shell, window, cx| {
                 shell
                     .update(cx, |shell, cx| shell.activate_tab(&tab, window, cx))
                     .map_err(|error| error.to_string())?;
+                if source
+                    && shell
+                        .read(cx)
+                        .subview(&tab)
+                        .is_some_and(|current| current != source_id)
+                {
+                    shell
+                        .update(cx, |s, cx| s.set_subview(&tab, &source_id, window, cx))
+                        .map_err(|e| e.to_string())?;
+                }
                 view.update(cx, |view, cx| view.reveal(target, window, cx))
                     .map_err(|error| error.to_string())
             });
-            if let Some(Err(text)) = shown {
-                self.notice(NoticeLevel::Error, text, cx);
-            }
             self.refresh_title(cx);
-            return;
+            return shown.ok_or_else(|| "원문 창을 사용할 수 없음".to_owned())?;
         }
         let (Some(snapshot), Some(appearance)) = (
             self.models.documents.read(cx).snapshot(id),
             self.main_appearance.clone(),
         ) else {
-            // Closed before its answer was handled, or no window to show it in.
-            return;
+            return Err("문서 또는 원문 창을 사용할 수 없음".to_owned());
         };
         let Some(tab) = TabId::new(format!("hbstudio.document.{id:?}")) else {
-            return;
+            return Err("문서 탭 식별자를 만들 수 없음".to_owned());
         };
         // The run's one set of services, with the analysis when there is one (49.23 item 1).
         let services = self.services.clone();
         let Some(view) = self.in_main_window(cx, |_, window, cx| {
-            cx.new(|cx| SourceView::new(services, id, appearance, 0, window, cx))
+            cx.new(|cx| SourceView::new(services, id, appearance.clone(), 0, window, cx))
         }) else {
-            return;
+            return Err("원문 창을 사용할 수 없음".to_owned());
         };
         // Subscribed before the tab opens and the view reveals, so that a notice of the
         // reveal reaches the log (a subscription is active from the next effect on).
@@ -182,39 +227,110 @@ impl Assembly {
         let title = name_of(&snapshot.path);
         let tooltip: SharedString = snapshot.path.display().to_string().into();
         let dirty = snapshot.dirty;
+        let analysis = self.models.analysis().cloned();
+        let documents = self.models.documents.clone();
+        let navigator = self.models.navigator.clone();
+        let kind = analysis.as_ref().and_then(|_| TabViews::of(&snapshot.path));
+        let fixed = self.fixed.clone();
         let opened = self.in_main_window(cx, |shell, window, cx| {
-            let document_tab = DocumentTab::new(tab.clone(), title, view.clone(), cx)
-                .tooltip(tooltip)
-                .dirty(dirty);
-            shell.update(cx, |shell, cx| shell.open_tab(document_tab, window, cx))?;
-            Ok::<_, TabError>(view.update(cx, |view, cx| view.reveal(target, window, cx)))
+            let (document_tab, steps, diagram) = if let (Some(analysis), Some(kind)) =
+                (analysis, kind)
+            {
+                let source = hbs_shell::Subview::new(
+                    fixed.view_ids[0].clone(),
+                    fixed.view_labels[0].clone(),
+                    view.clone(),
+                    cx,
+                );
+                let mut rest = Vec::new();
+                let (steps, diagram) = if kind == TabViews::Script {
+                    let service = hbs_view_steps::StepsServices::new(
+                        documents.clone(),
+                        navigator.clone(),
+                        analysis.clone(),
+                    );
+                    let steps = hbs_view_steps::create_steps(
+                        id,
+                        service,
+                        appearance.clone(),
+                        0,
+                        window,
+                        cx,
+                    );
+                    let service =
+                        hbs_view_diagram::DiagramServices::new(documents, navigator, analysis);
+                    let diagram =
+                        hbs_view_diagram::create_diagram(id, service, appearance, 0, window, cx);
+                    rest.push(hbs_shell::Subview::new(
+                        fixed.view_ids[1].clone(),
+                        fixed.view_labels[1].clone(),
+                        steps.clone(),
+                        cx,
+                    ));
+                    rest.push(hbs_shell::Subview::new(
+                        fixed.view_ids[2].clone(),
+                        fixed.view_labels[2].clone(),
+                        diagram.clone(),
+                        cx,
+                    ));
+                    (Some(steps), Some(diagram))
+                } else {
+                    (None, None)
+                };
+                (
+                    DocumentTab::with_subviews(tab.clone(), title, source, rest),
+                    steps,
+                    diagram,
+                )
+            } else {
+                (
+                    DocumentTab::new(tab.clone(), title, view.clone(), cx),
+                    None,
+                    None,
+                )
+            };
+            shell.update(cx, |shell, cx| {
+                shell.open_tab(document_tab.tooltip(tooltip).dirty(dirty), window, cx)
+            })?;
+            Ok::<_, TabError>((
+                view.update(cx, |view, cx| view.reveal(target, window, cx)),
+                steps,
+                diagram,
+            ))
         });
-        match opened {
-            Some(Ok(revealed)) => {
+        let result = match opened {
+            Some(Ok((revealed, steps, diagram))) => {
+                if let Some(kind) = kind {
+                    self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
+                }
+                let mut subscriptions = vec![notices];
+                if let Some(view) = &steps {
+                    subscriptions.push(cx.subscribe(view, |this, _, event, cx| {
+                        let hbs_view_steps::StepsEvent::Notice(message) = event;
+                        this.notice(NoticeLevel::Warning, message.clone(), cx);
+                    }));
+                }
                 self.tabs.insert(
                     id,
                     OpenTab {
                         tab,
                         view,
-                        _notices: notices,
+                        steps,
+                        diagram,
+                        _notices: subscriptions,
                     },
                 );
-                if let Err(error) = revealed {
-                    self.notice(NoticeLevel::Error, error.to_string(), cx);
-                }
+                revealed.map_err(|e| e.to_string())
             }
             Some(Err(error)) => {
                 // No tab: the document would be open where nobody sees it.
-                self.notice(
-                    NoticeLevel::Error,
-                    tab_refused_text(&snapshot.path, &error),
-                    cx,
-                );
                 self.close_document(id, cx);
+                Err(tab_refused_text(&snapshot.path, &error))
             }
-            None => {}
-        }
+            None => Err("원문 창을 사용할 수 없음".to_owned()),
+        };
         self.refresh_title(cx);
+        result
     }
 
     /// The view's notice, with its text (49.4 item 7, 49.23 item 2). A refusal the user can
@@ -258,7 +374,7 @@ impl Assembly {
             }
             TabEvent::SaveRequested { id, then_close } => self.save_requested(id, *then_close, cx),
             TabEvent::Closed { id } => self.tab_closed(id, cx),
-            // Contract 55: the assembly opens no tab with subviews before its part 3 (row b2).
+            // Subviews share the document and dirty flag. The shell owns their focus and redraw.
             TabEvent::SubviewChanged { .. } => {}
         }
     }
@@ -457,6 +573,7 @@ impl Assembly {
             return;
         };
         self.tabs.remove(&id);
+        self.parts.subviews.borrow_mut().remove(tab);
         self.then_close.remove(&id);
         self.prompts.retain(|_, question| question.document != id);
         self.close_document(id, cx);

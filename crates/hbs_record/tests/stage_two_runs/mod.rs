@@ -522,6 +522,7 @@ fn the_result_fixtures_hold_what_their_records_say() {
                         lines.push(Judged {
                             step: scope,
                             line: LineResult {
+                                blocked_by: None,
                                 step: verdict.step.clone(),
                                 verdict: verdict.verdict,
                             },
@@ -592,7 +593,7 @@ fn the_result_fixtures_hold_what_their_records_say() {
 
 /// Annex C 3.3.6, the record part (S2-N11): each stage-2 reference record folds to its result
 /// fixture, and the exit code of that is its exit fixture (`s1_boot`, `s2_flash`, `s3_cycle`,
-/// `demo_fan` 0, `suite` and `pair` 1, `stream_faults` 2). The result fixtures were written by
+/// `demo_fan` 0, `suite` and `pair` 1, `stream_faults` 4). The result fixtures were written by
 /// hand from the rules of section 6.5 and the readings of 16.5 (row j1); the fold was not run
 /// to make them.
 /// Catches: any rule of part B folded otherwise than the references say (a scope's verdict, a

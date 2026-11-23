@@ -1,0 +1,11 @@
+schema = 1
+
+[[rule]]
+when = ["main.output == on"]
+after = "0 s"
+draw = { role = "main", current = "250 mA" }
+
+[[rule]]
+when = ["aux.output == on"]
+after = "0 s"
+draw = { role = "aux", current = "100 mA" }

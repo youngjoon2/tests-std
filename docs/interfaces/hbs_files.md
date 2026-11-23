@@ -4,7 +4,7 @@
 
 - 크레이트: `hbs_files`. IO 계층이다. 순수 데이터 크레이트 가운데 `hbs_text`, `hbs_schema`, `hbs_catalog`, `hbs_bench`에 의존한다(`hbs_catalog`과 `hbs_bench`는 계약 23과 26의 적재를 위해 S2-C1 행 c가 매니페스트에 더했다. 계약 26의 적재기 `load_registry`가 둘을 쓴다). `.hbt`를 해석하지 않으므로 `hbs_script`에는 일반 의존이 없다(계획 4절 계약 23). 외부 크레이트는 `toml_edit` 0.22.27(기능 `parse`만, TOML 1.0)과 `sha2` 0.10.9다(꾸러미 S1-C 결정 OD-39). 계약 변경 S2-C4가 Windows 대상에 `windows` =0.62.2(기능 `Win32_System_Com`, `Win32_UI_Shell`: known-folder 호출 하나)를 더했다(30절).
 - 하는 일: TOML 문서를 범위 있는 트리(`hbs_schema::Tree`)로 읽는다. 실행의 입력 파일을 정확한 바이트와 그 다이제스트로 읽는다. 상대 경로와 프로필 이름의 경로 규칙을 적용한다. 다이제스트를 계산한다: 제품에서 다이제스트를 계산하는 크레이트는 이것 하나다(`architecture/quality-rules.md` RS-8). 계약 23: 오류에 붙는 원문 발췌, 프로필 사슬, 프로젝트 뿌리, 팩 발견, 팩 다이제스트, 범위 패치, 이미지 구간, import 하나의 읽기, 파일 이름의 종류, 앱 자리(30절).
-- 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). `.hbt`를 해석하지 않는다(import의 닫힘은 `hbs_plan::close_imports`). 파일을 쓰지 않는다. 편집기 문서의 읽기와 쓰기는 `hbs_workspace`의 일이다(설계 11, 계약 45).
+- 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). `.hbt`를 해석하지 않는다(import의 닫힘은 `hbs_plan::close_imports`). 편집기 문서의 상태·판·사건은 `hbs_workspace`의 일이다(계약 45). S3-CX b부터 파일 하나의 비교·임시 쓰기·교체는 이 크레이트의 `save_file`(36절)이 맡는다.
 - 상태: 계약 16의 표면은 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. 11절의 `runs.txt` 항목은 S1-15의 시험이 닫았다. 계약 23의 표면은 구현되었다: 골격이던 함수(14.1절의 표)는 구현 꾸러미 S2-N8이 채웠고(27절) 이 크레이트에 `NotInThisStage`가 없다. 계약 26의 표면(29절)도 모두 진짜 본문이다(`load_registry`는 S2-N8). 계약 변경 S2-C4의 앱 자리(`app_places`, 30절)는 진짜 본문이다. S2-N8이 계약의 글이 고르지 않은 자리에서 고른 읽기는 31절이다. 계약 변경 S3-CS(행 CS-a, CS-b)가 이미지 형식의 규칙(22절), 사용자 팩 자리와 링크(19절, 29.1절, 30절), 제품 팩 확인(33절)을 진짜 본문으로 더했다. 골격은 없다.
 
 ## 1. 근거
@@ -150,7 +150,7 @@ pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest;
 3. 겹친 키가 든 문서는 거부된다. 값 하나를 골라 읽지 않는다.
 4. `read_input`은 정확한 바이트와 그 다이제스트를 돌려주고, 기대한 다이제스트가 다르면 실패한다.
 5. 다이제스트는 6절의 바이트에서만 나온다. 같은 입력은 같은 다이제스트다.
-6. 어떤 함수도 환경 변수나 설정을 읽지 않고, 파일을 쓰지 않는다.
+6. 어떤 함수도 환경 변수나 설정을 읽지 않는다. S3-CX b의 `save_file`만 요청한 대상 옆 임시 파일을 쓰고 대상을 교체한다(36절). 읽기·해석·경로·다이제스트 함수는 파일을 쓰지 않는다.
 
 ## 8. 호출자가 가정하면 안 되는 것
 
@@ -247,6 +247,7 @@ pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest;
 pub const EXCERPT_WIDTH: usize = 160;
 pub struct Excerpt { pub line: usize, pub column: usize, pub text: String, pub cut_head: bool, pub cut_tail: bool }
 pub fn excerpt(bytes: &[u8], at: ByteRange) -> Option<Excerpt>;                                   // 진짜. 16절
+pub fn excerpt_at(bytes: &[u8], offset: usize) -> Option<Excerpt>;                               // 같은 본문, 바이트 자리만 받는다. S3-N3
 
 // ---- 프로필 사슬 ----
 pub const PROFILE_CHAIN_MAX: usize = 8;
@@ -356,6 +357,8 @@ pub fn product_state(id: &TypeName, version: &str, digest: Option<&Digest>) -> h
 ## 16. 발췌 (`excerpt`)
 
 `excerpt(bytes, at)`은 `at.start`의 줄과 칸, 그 줄의 글이다(ACC-2.3: "오류에 발췌가 붙는다"). 진짜 본문이다.
+
+`excerpt_at(bytes, offset)`은 같은 본문에 바이트 자리 하나를 준다. `excerpt`는 `at.start`로 이 함수를 부른다. S3-N3의 작은 계약 변경이다: `hbs_machine_store`가 JSON 오류의 발췌를 지을 때 `hbs_text` 의존을 새로 요구하지 않는다. 아래 위치·바이트·자르기 규칙이 그대로 적용된다. 손 기준 `tests/excerpts::an_offset_only_caller_gets_the_same_hand_counted_source_places`는 CRLF 뒤의 한글, 그 스칼라 안의 바이트, 잘못된 UTF-8 바이트와 파일 끝을 확인한다.
 
 - 줄과 칸은 `hbs_text.md` 4.6절의 위치 규칙 그대로다(`hbs_cli.md` 7.3절의 `<줄>:<칸>`이 쓰는 규칙): 줄은 LF나 CRLF로 끝나고 홀로 있는 CR은 내용이다. 줄은 1부터 센다. 칸은 줄의 시작부터 그 바이트까지의 단위 수에 1을 더한 것이다. 맨 앞의 BOM은 세지 않는다(BOM의 앞과 뒤는 둘 다 1칸이고 BOM 안은 자리가 아니다). CRLF의 LF는 CR보다 한 칸 뒤다. 파일 끝이 줄바꿈이면 끝의 자리는 그 뒤의 빈 줄 1칸이다. UTF-8인 글에서는 모든 바이트에서 `TextDocument::position`과 같은 답이다(시험이 모든 자리를 견준다).
 - 단위는 유니코드 스칼라 하나, 또는 UTF-8이 아닌 바이트 하나다. UTF-8이 아닌 바이트는 글에 `\xNN`(대문자 16진수 둘)으로 쓴다. `hbs_cli.md` 8.2절이 바이트를 보이는 꼴과 같다.
@@ -496,7 +499,7 @@ ELF와 Intel HEX는 내용으로 알아본다. 파일 이름은 보지 않는다
 - 빈 바이트는 `Empty`다: 범위로 이름 지을 바이트가 없다. `IMAGE_BYTES_MAX`(64 MiB)를 넘으면 `TooLarge`. 둘 다 형식보다 먼저다.
 - **내용의 형식.** `7F 45 4C 46`으로 시작하면 ELF, 첫 공백 아닌 바이트가 `:`이면 Intel HEX, 둘 다 아니면 "알아본 형식 없음"이다.
 - **선언과 내용.** 선언이 없으면(`None`) ELF와 Intel HEX는 그 형식으로 읽고, 알아본 형식이 없으면 `FormatUnknown`이다(`base`가 있어도. 설계 7장의 이유 `format_unknown`): 깨진 ELF(마법 수가 없는 것)를 원시 이진으로 읽는 길이 없다. 선언이 `elf`나 `ihex`면 내용이 그 형식일 때만 그 형식으로 읽는다. 선언이 `binary`면 알아본 형식이 없을 때만 원시 이진으로 읽는다(`base`가 없으면 `BaseMissing`). 그 밖은 모두 `FormatMismatch { declared, found }`이고 `found`는 내용의 형식(알아본 것이 없으면 `None`)이다. 어느 거부에도 구간은 없다.
-- 선언한 형식의 값은 이 크레이트의 `ImageFormat`으로 옮겨 싣는다(`hbs_bench::ImageFormat`의 `Elf`, `IntelHex`, `Binary`가 이 크레이트의 같은 이름이다). 두 타입이 둘인 까닭과 정리는 `hbs_bench`를 다음에 가지는 행의 몫이다(꾸러미 S3-C 결정 10절의 F1).
+- 선언한 형식의 값은 이 크레이트의 `ImageFormat`으로 옮겨 싣는다(`hbs_bench::ImageFormat`의 `Elf`, `IntelHex`, `Binary`가 이 크레이트의 같은 이름이다). bench의 타입은 프로필에 선언한 형식, 이 크레이트의 타입은 관찰한 형식과 파일 오류의 값이다. 닫힌 세 형식은 `hbs_bench.md` 31.5절과 같은 목록이며 경계 `image_segments`에서 일대일로 옮긴다. 목록을 넓히면 양쪽을 함께 넓힌다. 두 타입을 합치지 않아 선언/관찰의 구별과 기존 공개 호출을 유지한다(S3-CB F1).
 - `7F 45 4C 46`으로 시작하면 ELF다: 32비트와 64비트, 두 바이트 순서. 형식이 `load`이고 파일 크기가 0보다 큰 프로그램 머리마다 구간 하나: 처음은 물리 주소, 끝은 `처음 + 파일 크기 - 1`이다. 머리가 짧거나 표가 파일 밖이거나 끝이 `u64`를 넘으면 `Malformed`.
 - 첫 공백 아닌 바이트가 `:`인 글은 Intel HEX다: 레코드 형식 00, 01, 02, 04를 읽고 03과 05는 읽고 버린다. 체크섬은 모두 본다. 이어진 데이터는 구간 하나로 합친다. 끝 레코드가 없으면 `Malformed`.
 - 이진으로 읽는 파일(위의 규칙대로 선언된 것)은 `base`가 필요하다(없으면 `BaseMissing`): 구간 하나 `base ..= base + 길이 - 1`. 끝이 `u64`를 넘으면 `Malformed`. ELF와 HEX에 준 `base`는 쓰지 않는다.
@@ -537,7 +540,7 @@ ELF와 Intel HEX는 내용으로 알아본다. 파일 이름은 보지 않는다
 
 ### 25.1 보장
 
-1. 7절의 보장이 그대로다. 어떤 함수도 환경 변수, 설정, 레지스트리 키를 읽지 않고, 아무것도 쓰지 않는다. 앱 자리(30절)는 Windows의 known-folder 호출 하나를 부르고, 그 호출이 OS 안에서 무엇을 읽는지는 OS의 일이다.
+1. 7절의 보장이 그대로다. 어떤 함수도 환경 변수, 설정, 레지스트리 키를 읽지 않는다. 쓰기는 S3-CX b의 `save_file`(36절)뿐이고 다른 함수는 아무것도 쓰지 않는다. 앱 자리(30절)는 Windows의 known-folder 호출 하나를 부르고, 그 호출이 OS 안에서 무엇을 읽는지는 OS의 일이다.
 2. 발견과 적재는 준 자리와 나열된 파일만 읽는다. 문제는 결과 안의 값이고 건너뛴 팩이 아니다.
 3. `excerpt`의 줄과 칸은 `hbs_text`의 위치 규칙과 같다. 자리가 아닌 바이트에 칸을 지어내지 않는다.
 4. `find_project`는 준 경로만 걷는다. 절대 경로가 아니거나 `..` 조각이 있는 경로는 아무것도 보지 않고 거절한다(`NotAbsolute`, `ParentSegment`): 답이 현재 폴더나 경로를 쓴 꼴에 기대지 않는다. `Ok(None)`은 "프로젝트 없음"이라는 값이다.
@@ -698,6 +701,8 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 
 ### 29.3 실행 입력 다이제스트의 줄 (`run_inputs_digest`, 진짜)
 
+S3-CX d부터 CLI A12와 앱의 실행 입력 분석은 읽은 파일을 `collect_run_inputs`에 주어 계약 50의 차례로 모은다(39절). 실제 import를 포함하는 판 2 손 기준과 외부 SHA-256 계산 방법은 39절에 있다.
+
 줄은 이 차례다. 줄마다 `<낱말> <다이제스트>`와 LF이고, 목록은 준 차례다.
 
 | 줄 | 몇 번 | 무엇 |
@@ -726,10 +731,10 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 
 | 이름표 | 해시한 글 | 값 |
 |---|---|---|
-| `pack std 0.3.0` | std 팩의 나열된 파일 일곱의 `file` 줄(`std.txt`의 다이제스트), 정렬 | `c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c` |
+| `pack std 0.3.0` | std 팩의 나열된 파일 일곱의 `file` 줄(`std.txt`의 다이제스트), 정렬 | `6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a` |
 | `pack acme.relay8 0.1.0` | 예제 프로젝트 팩의 두 `file` 줄(`example.txt`의 다이제스트). 20절의 표와 같은 값 | `fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05` |
-| `registry std` | `pack std 0.3.0 <위의 값>`: 프로젝트 파일 없이 std 팩만 고른 레지스트리 | `99db3013cc4bb33142fe3743ebc5c224dc3a791ab935691367edbd0663bc7e30` |
-| `registry example` | 두 `pack` 줄과 예제의 `hbstudio.toml`의 `[type]` 고정 다섯(`pin can 1` … `pin supply 1`) | `a77867f0717d0f8d796ee350730ec47d901a941c4024b82a68a8a05ab5047b1e` |
+| `registry std` | `pack std 0.3.0 <위의 값>`: 프로젝트 파일 없이 std 팩만 고른 레지스트리 | `3ae433b51efabb30cb6c602f2eeead83ba81ba83721e5ab1fba316b59e0d5779` |
+| `registry example` | 두 `pack` 줄과 예제의 `hbstudio.toml`의 `[type]` 고정 다섯(`pin can 1` … `pin supply 1`) | `e4e0192f7e8175625f42a9ecdaac7780a71bc9af95810ec669d98513918961d3` |
 | `run sample` | 29.3절의 견본 | `a91d180c98c566ff1964d149606c5f69ed7acb19c762d8c02b5069308458d0fc` |
 
 - 만든 방법: 해시한 글을 `printf`로 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다. 29.2절의 표도 같다. 견본의 1단계 꼴(`test` 둘, `dut` 하나, `sim`, `registry`)이 12절의 `6767e96b…a870`과 같은 것도 그렇게 확인했다.
@@ -791,6 +796,8 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 - 어느 파일이 어느 줄에 몇 번 드는지를 `run_inputs_digest`가 정한다. 그것은 실행의 머리를 쓰는 규칙이고 계약 50이 정한다(29.3절).
 
 ## 30. 앱 자리 (`app_places`, 계약 변경 S2-C4)
+
+S3-CX d는 별도 `engine_path(executable)`와 `run_folder_place(opened_folder, project)`를 더했다(38절). 경로를 짓기만 하며 AppPlaces의 모양과 known-folder 호출은 그대로다. 엔진 경로는 folders의 실패와 독립이다.
 
 앱의 자리를 주는 함수 하나다(G 계획 OD-43 (a), 꾸러미 S2-CG 결정 21절의 1). `hbs.exe`와 `hbstudio.exe`가 같은 함수로 같은 자리를 얻는다: 규칙이 두 곳에 있으면 두 실행 파일의 입력 다이제스트는 두 사본이 같을 때만 같다(HB-20). 진짜 본문이다. 표면은 14절의 "앱 자리"다.
 
@@ -855,7 +862,7 @@ pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf;                  
 
 3단계 안전 관문의 I4다(N 계획 OD-36 (a), 부록 1 1.7절 CS-b의 2, 설계 4장 "신뢰와 안전"). 2단계에는 제품 자리의 팩을 확인하는 길이 없어 std가 언제나 `ProductUnverified`였다(`hbs_catalog.md` 23.3절). 이 절이 그 길이다. 표면은 14절의 "제품 팩 확인"이다. 진짜 본문이다.
 
-- **기대 표.** `PRODUCT_PACK_TABLE`은 이 판의 제품이 제품 자리에 싣는 팩마다 `ExpectedPack { id, version, digest }`이고 코드 상수다(설치 목록 파일이 아니다: 3단계에는 그 파일을 쓸 설치 프로그램이 없다, OD-36 (b)). 지금 한 줄이다: `std`, `0.3.0`, `sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c`. 다이제스트는 20절의 팩 다이제스트이고 `fixtures/s2/digests/registry.txt`의 `pack std 0.3.0` 블록이 손으로 센 값이다(29.4절: `sha256sum`과 `Get-FileHash -Algorithm SHA256`). 나열된 std 파일이 바뀌면 이 값이 바뀌고, 표는 그 파일과 같은 커밋에서 바뀐다.
+- **기대 표.** `PRODUCT_PACK_TABLE`은 이 판의 제품이 제품 자리에 싣는 팩마다 `ExpectedPack { id, version, digest }`이고 코드 상수다(설치 목록 파일이 아니다: 3단계에는 그 파일을 쓸 설치 프로그램이 없다, OD-36 (b)). 지금 한 줄이다: `std`, `0.3.0`, `sha256:6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a`. 다이제스트는 20절의 팩 다이제스트이고 `fixtures/s2/digests/registry.txt`의 `pack std 0.3.0` 블록이 손으로 센 값이다(29.4절: `sha256sum`과 `Get-FileHash -Algorithm SHA256`). 나열된 std 파일이 바뀌면 이 값이 바뀌고, 표는 그 파일과 같은 커밋에서 바뀐다.
 - **함수 하나.** `product_state(id, version, digest)`는 표의 한 줄이 그 id, 판(`major.minor.patch`), 팩 다이제스트를 바이트로 모두 가질 때만 `Product`이고, 그 밖은 `ProductUnverified`다. `digest`가 `None`(나열된 파일 가운데 읽지 못한 것이 있다)이면 `ProductUnverified`다. 자리의 경로, 폴더와 파일의 이름, 서명은 보지 않는다.
 - **부르는 곳.** `load_registry`가 제품 자리의 팩마다 부르고, 그 답이 그 팩의 상태다(29.1절의 4). `states`는 제품 자리의 팩에 쓰지 않는다: 허용 기록이 확인을 대신하지 않는다(계약 변경 S3-CS 수정 회차, 꾸러미 S3-C 결정 20절, 검토 F1, fail-closed. 제품 팩은 허용이 필요 없다). 명령줄(`hbs_cli`의 적재)과 앱(`hbs_workspace`의 레지스트리 공급)이 그 적재기로 레지스트리를 지으므로 같은 std에 같은 상태다(HB-20, views R-8, T-7). 둘째 구현은 없다. 사용자 자리와 프로젝트 자리의 팩에는 부르지 않는다: 그 팩은 제품이 아니다.
 - **상태가 뜻하는 것.** `Product`는 허용이 필요 없는 상태다(`hbs_catalog.md` 23.3절). `ProductUnverified`를 프로세스 시작(그 팩의 드라이버)과 무장에서 받지 않는 것은 엔진과 호스트의 몫이다(S3-N2, S3-N4l. N 계획 OD-36 (a)): 시뮬레이션 실행은 2단계처럼 받는다(팩 프로세스가 없다).
@@ -886,3 +893,221 @@ pub fn profile_beside(profile: &Path, name: &Name) -> PathBuf;                  
 | 12 | 링크는 자리의 폴더 자체, `pack.toml`, 나열된 파일의 경로에서도 따라가지 않는다(29.7절 보장 2를 좁히지 않고 코드를 넓혔다). 자리의 폴더보다 위는 부르는 쪽의 경로다 | 검토 F2. 꾸러미 S3-C 결정 20절: 따라가는 링크가 말없이 남지 않는다 |
 
 **링크 시험의 수단.** 꾸러미 S3-C 결정 6절의 3은 링크한 팩 폴더의 시험을 junction으로, 시험 코드가 worktree의 `target\` 아래에 Win32로 만들라고 했다. 이 크레이트의 시험에는 그 Win32 호출이 없다: junction을 짓는 `DeviceIoControl`(`FSCTL_SET_REPARSE_POINT`)은 `windows`의 기능 `Win32_System_IO`(와 `Win32_Storage_FileSystem`)에 있고 이 크레이트의 매니페스트는 `Win32_System_Com`, `Win32_UI_Shell`만 켠다(매니페스트는 이 꾸러미의 범위 밖이다). FFI 선언은 정책이 막는다(`layers.json`의 `ffi`). 툴체인 1.98.1의 `std::os::windows::fs::junction_point`는 안정판이 아니다(`E0658`, 꾸러미 worktree에서 확인). 그래서 실제 링크를 만든 시험은 없고, 항목의 종류(링크, 폴더, 그 밖)를 가르는 규칙, 링크도 세는 한도, 나열 속 링크의 `Linked`는 `src/discover.rs`의 단위 시험이, 링크의 자리 안 이름과 나열된 경로의 조각마다의 물음은 `src/load.rs`의 단위 시험이 손으로 지은 값으로 본다(수정 회차). 자리의 폴더 자체와 `pack.toml`이 링크일 때의 갈래는 실제 링크가 있어야 지나므로 시험이 없다. 실제 junction 시험은 그 수단(이 크레이트의 dev 매니페스트에 기능, 또는 `hbs_testkit`의 junction 함수)이 생기는 꾸러미가 더한다(꾸러미 S3-CS 보고의 요청). 말없이 통과하는 시험은 없다: 링크를 만들지 못하고 넘기는 시험을 두지 않았다.
+
+## 35. 입력 한도 표 (S3-CX a)
+
+S2-R arch-4, N 계획 OD-4, ER-6, RS-5·RS-9·ST-3의 공통 읽기다. `InputClass`는 파일 이름에서 추정한 종류가 아니라 호출자가 아는 용도다. `INPUT_LIMITS`가 표 하나이고 `InputClass::limits()`가 그 행을 준다. `FileKind`와 기존 타입의 모양은 바꾸지 않았다.
+
+| InputClass | 바이트 상한 | 줄 내용 바이트 상한 | 이유 |
+|---|---:|---:|---|
+| Test | 2097152 | 65536 | 편집기와 같은 테스트 |
+| Import | 2097152 | 65536 | 같은 `.hbt` 문법과 편집 한도 |
+| Procedure | 2097152 | 65536 | 같은 `.hbt` 문법과 편집 한도 |
+| DutLayer | 2097152 | 65536 | 층마다 편집 가능한 선언 문서 |
+| SimModel | 2097152 | 65536 | 편집 가능한 모델 선언 |
+| Bench | 2097152 | 65536 | 편집 가능한 배선 선언 |
+| Project | 2097152 | 65536 | 편집 가능한 고정 선언 |
+| Manifest | 1048576 | 1048576 | 기존 MANIFEST_BYTES_MAX; 긴 한 줄 파일 목록도 기존 발견 한도까지 받음 |
+| TypeFile | 2097152 | 65536 | 편집 가능한 타입 선언 |
+| CommandFile | 2097152 | 65536 | 팩이 선언한 `.hbt` 명령 파일 |
+| Image | 67108864 | 해당 없음(None) | 기존 IMAGE_BYTES_MAX; 이진 바이트 |
+| MachineStore | 2097152 | 65536 | 한 파일 메모리와 한 기록 줄을 제한; 파일 형식에 기대지 않음 |
+| DriverDescriptor | 2097152 | 65536 | 편집하는 기술 파일, 디코더에 앞선 바이트 예산 |
+| ConformanceVector | 2097152 | 65536 | 텍스트 적합성 벡터 파일, 바이트 표도 같은 한도 |
+| DriverTemplate | 2097152 | 65536 | 제품 템플릿 파일 한 개, 기술 파일과 같은 편집 한도 |
+
+`TEXT_INPUT_BYTES_MAX`와 `TEXT_INPUT_LINE_MAX`는 2097152, 65536이다. 매니페스트와 이미지는 기존 상수를 인용한다. 나열되었지만 용도가 선언되지 않은 팩 파일은 내용이 불투명하다(실행 파일도 있을 수 있다). `PACK_PAYLOAD_LIMITS = InputLimits { bytes: 67108864, line: None }`로 읽는다. 이는 문서 종류가 아니라 불투명 페이로드의 읽기 예산이다. 이미지와 같은 64 MiB로 한 파일의 메모리를 묶고 확장자에서 텍스트 여부를 추정하지 않는다. 기술 파일·벡터·템플릿은 선언된 용도의 위 세 행으로 읽는다(S3-C3a d). 템플릿 파일 한도와 템플릿 내부 개수 한도는 별개이며 내부 상수는 bench 32.3절에 있다.
+
+```rust
+pub struct InputLimits { pub bytes: u64, pub line: Option<usize> }
+pub enum InputLimitExceeded {
+    Bytes { size: u64, limit: u64 },
+    Line { line: usize, size: usize, limit: usize },
+}
+pub fn check_input_limits(bytes: &[u8], limits: InputLimits) -> Result<(), InputLimitExceeded>;
+pub fn read_input_limited(path: &Path, expected: Option<&Digest>, limits: InputLimits)
+    -> Result<InputFile, InputError>;
+```
+
+읽기는 파일을 열고 메타데이터 크기를 먼저 본다. 한도보다 크면 본문을 할당·읽기 전에 거절한다. 아니면 최대 한도+1바이트를 읽고 실제 읽은 길이도 검사한다. 늘어난 파일의 관찰 길이는 그 한도 있는 읽기의 길이다. 초과 바이트를 잘라 성공으로 돌려주지 않는다. 크기가 맞으면 UTF-8 여부를 확인하고, 올바른 UTF-8에만 줄 한도를 적용한다. UTF-8이 아니면 바이트를 그대로 돌려 기존 해석기가 같은 위치·발췌 오류를 낸다. 크기도 넘고 UTF-8도 아닌 입력은 크기 오류이며, 크기는 맞지만 UTF-8이 아니면 줄 오류로 대신하지 않는다.
+
+줄 끝은 LF 또는 CRLF다. 홀로 있는 CR은 내용의 한 바이트다. 줄바꿈과 첫 줄의 UTF-8 BOM만 빼고 내용의 바이트를 센다. 두 번째 줄의 BOM은 내용이다. 같은 길이는 허용하고 처음 넘은 줄의 번호(1부터)·길이·한도를 낸다. 성공하면 경로·원본 바이트·BOM·줄바꿈·다이제스트가 그대로이고 `expected`를 기존과 같이 견준다.
+
+한도 초과는 `InputError::Read { path, detail }`의 글에 싣는다. 기존 빠짐없는 match를 깨지 않고 같은 읽기 실패 길로 전달하기 위해서다. 글은 아래 두 꼴이고 시스템 오류와 달리 고정이다.
+
+- `쓸 수 없음(입력 한도): 크기 <size>바이트, 한도 <limit>바이트`
+- `쓸 수 없음(입력 한도): <line>행 길이 <size>바이트, 한도 <limit>바이트`
+
+채택: CLI A1 Test, A2 Project, A4/A8의 `read_profile_chain`은 층마다 DutLayer, A5 SimModel, A6 Procedure, A7 `read_import`는 Import, A9 Image, fmt Test다. 팩 발견은 Manifest, 적재기는 선언된 타입/그룹에 TypeFile/CommandFile을 쓴다. `read_import`의 초과는 Unreadable, 사슬은 ChainError::Input, 나열 파일은 PartProblem::Unreadable이다. 발견의 기존 TooLarge는 유지한다: 그 값이 가진 크기 정보는 `limit`보다 크다는 하한이고 정확한 크기를 지어내지 않는다. CLI도 그 기존 관계를 보인다.
+
+기존 `read_input`의 표면과 동작은 그대로다. 아직 표를 채택하지 않은 소비자(시뮬레이터의 입력 저장소 읽기 등)까지 이 행에서 바꾸지 않는다. 작업공간의 문서 읽기는 GW2에서 공통 표를 채택한다. 다만 작업공간도 쓰는 `read_import`, `read_profile_chain`, `load_registry`의 디스크 읽기에는 이 한도가 이미 적용된다. 메모리에서 받은 바이트를 확인할 때는 `check_input_limits`를 쓸 수 있다.
+
+보장: 한도 안의 입력은 바이트를 바꾸지 않는다. 한도 초과는 이름 있는 실패이고 부분 입력을 발행하지 않는다. 새 설정·환경 변수·프로세스·장비 IO는 없다. 읽기와 메타데이터 조회는 원자적 스냅샷이 아니며, 임의의 동시 쓰기를 막는다고 가정하지 않는다. 한도 안이라는 것이 UTF-8·TOML·스키마·검사를 통과했다는 뜻도 아니다.
+
+시험: `tests/input_limits`의 손 표 열둘, 바이트 같은 값/한 바이트 초과, UTF-8 순서, BOM·세 줄바꿈·한글 바이트·첫 초과 줄, import/조상 층, 다이제스트·원본 보존. CLI `tests/check/limits`는 네 명령, 직접 입력 다섯, import/목록 프로필, 선언된 타입/명령과 불투명 팩 파일을 실제 적재기로 본다. `loader_cases`는 64 MiB 이미지의 같은 값/한 바이트 초과가 Present/Unreadable인 것을 본다.
+
+## 36. 파일 저장 하나 (S3-CX b)
+
+S2-R arch-5·arch-6, ER-7·WU-10과 계약 50의 fmt 저장을 합친다. 몸은 `save_file` 하나다. CLI의 별도 save 모듈은 삭제했고, G의 문서/설정/UI 상태 저장은 GW2가 이 표면으로 옮긴다. `prepare_save`는 IO 없이 한 번 쓸 이름을 배정한다.
+
+```rust
+pub fn prepare_save(target: &Path) -> Result<SaveTarget, SaveFailure>;
+pub fn save_file(target: SaveTarget, bytes: &[u8], baseline: SaveBaseline<'_>)
+    -> Result<(), SaveFailure>;
+pub struct SaveTarget { /* 비공개: target, temporary. Clone 아님 */ }
+impl SaveTarget { pub fn path(&self) -> &Path; pub fn temporary(&self) -> &Path; }
+pub enum MissingFile { Create, Refuse }
+pub enum SaveBaseline<'a> {
+    Unchanged { bytes: &'a [u8], missing: MissingFile },
+    Absent,
+    Seen(&'a SaveVersion),
+    Replace,
+}
+pub enum SaveStep { Compare, WriteTemporary, Replace }
+pub struct SaveIoFailure { pub kind: std::io::ErrorKind, pub os_code: Option<i32>, pub detail: String }
+pub struct SaveLeftover { pub path: PathBuf, pub failure: SaveIoFailure }
+pub enum SaveFailure {
+    ChangedOnDisk { disk: SaveVersion },
+    Step { step: SaveStep, failure: SaveIoFailure, leftover: Option<SaveLeftover> },
+}
+```
+
+`SaveTarget`은 이동해서 한 번만 소비한다. 실패해도 같은 이름을 다시 쓸 수 없다. 배정은 프로세스 전체의 AtomicU64 하나이며 스레드/호출자/폴더와 상관없이 1부터 증가한다. 이름은 대상 옆 `.hbs-save-<프로세스 번호>-<n>.tmp`다. 배정한 뒤 쓰지 않았어도 번호는 돌아오지 않는다. u64 번호를 모두 썼으면 WriteTemporary의 오류 `임시 파일 번호를 모두 사용했다`이고 0으로 돌리지 않는다. 파일이 이미 있는 이름이면 배타 생성이 실패하며, 그 파일을 지우거나 다른 이름으로 재시도하지 않는다.
+
+| 부르는 쪽/사례 | baseline | 없을 때 | 있을 때 |
+|---|---|---|---|
+| fmt | Unchanged { 읽은 바이트, Refuse } | ChangedOnDisk(missing), 다시 만들지 않음 | 바이트가 같을 때만 저장 |
+| 편집기 IfUnchanged | Unchanged { 마지막 읽거나 쓴 바이트, Create } | 새로 저장 | 바이트가 같을 때만 저장 |
+| 새 문서 첫 저장 | Absent | 새로 저장 | ChangedOnDisk(그 판) |
+| 편집기 덮어쓰기 | Seen(사용자가 본 판) | 본 판도 missing일 때만 저장 | 전체 판이 같을 때만 저장 |
+| PC 저장, 설정·UI 상태의 명시적인 전체 쓰기 | Replace | 새로 저장 | 비교 없이 의도한 전체 바이트 교체 |
+
+Replace는 자동 선택/실패 대체가 아니다. 호출자가 전체 교체를 의도하거나 자기 잠금으로 읽기·수정을 보호하는 경우에 명시한다. PC 저장의 잠금·파일 형식·폴더 생성 규칙은 계약 51이다. `save_file`은 폴더를 만들지 않고 저장 길/부모 폴더를 고르지 않는다.
+
+비교는 한 번 연 파일을 64 KiB씩 읽고, Unchanged는 바이트를 직접 견준다(길이까지 같아야 한다). Absent는 파일이 있으면 거부한다. Seen은 전체 판을 견준다. 비교 실패에는 그때 읽은 전체 판을 실으며 파일이 없으면 missing이다. 읽기 실패는 Compare의 Io이고 임시 파일을 만들지 않는다. 비교를 마치면 핸들을 닫는다. Replace는 비교를 생략한다.
+
+`SaveVersion`은 Clone/Eq/Hash인 불투명한 판이다. `of(bytes)`, `missing()`, `is_missing()`을 제공한다. 판의 알고리즘은 기존 작업공간 DiskVersion과 같다: 빈 바이트의 digest로 시작해 앞 digest의 글과 64 KiB 조각을 이은 바이트를 차례로 digest한다. 마지막 조각만 짧을 수 있다. 읽기 조각의 경계에 기대지 않고 전체 파일을 메모리에 올리지 않는다. 파일 없음과 빈 파일은 다르다. 실행 입력 digest와 이 판은 다른 값이다. GW2에서 G의 판 구현도 이 표면을 채택한다.
+
+비교 뒤에는 임시 파일을 create_new로 만들고 모든 바이트를 쓰고 sync_all한 뒤 닫아 rename으로 대상을 바꾼다. 부분 바이트를 대상에 쓰지 않는다. 실패하면 자신이 만든 임시 파일을 지우며, 지우기도 실패하면 primary step/failure와 남은 경로·둘째 failure를 함께 돌려준다. 만든 적 없는 파일은 지우지 않는다. 새 파일의 권한·속성으로 교체하며 원래 속성을 옮기지 않는다(기존 계약 그대로).
+
+보장과 한계: 쓰는 것은 요청한 바이트 그대로이고 BOM·줄바꿈을 바꾸지 않는다. 실패는 대상의 옛 바이트를 남긴다(동시에 다른 작성자가 바꾼 바이트까지 되돌리는 보장이 아니다). 비교와 교체 사이를 잠그지 않으므로 그 사이의 바깥 변경을 막는다고 가정하지 않는다. 호출은 동기 IO이며 UI 호출자는 배경 실행기로 보낸다. 부모 폴더·쓰기 권한·교체 권한이 있다고 가정하지 않는다. 새 설정·환경 변수·네트워크·장비 호출은 없다.
+
+시험은 실제 Windows 공유 모드로 비교 불가/교체 불가, 읽기 전용 속성, 같은 바이트·바뀜·없어짐·다른 판, 선점된 임시 파일, 스레드별 이름을 검사한다. 실패한 교체의 cleanup도 실패하도록 완성된 임시 파일을 공유 모드로 잡아, 두 원인과 남은 바이트 및 다음 저장의 다른 이름을 본다. 이 경우는 저장의 공통 마지막 걸음 `replace`를 직접 부른다. 임시 쓰기 도중의 장치 오류는 실제 디스크로 강제하지 않았다. CLI는 같은 다섯 대상 상태를 공통 함수와 대조하고 기존 fmt 시나리오를 유지한다. 번호 1의 충돌 시험은 다른 fmt 시험의 프로세스 번호 흐름과 섞이지 않게 한도 있는 감독기 안의 독립 작업자에서 돈다.
+
+## 37. 공통 import 매핑과 프로필 사슬 복호 (S3-CX c)
+
+근거: S3-CX 수용 6·7, 계약 50 A4·A7, `hbs_workspace.md` 27.40절의 3. 이름은 읽은 결과를 계획의 source로 옮기는 `import_source`, 읽은 사슬을 복호하는 `decode_profile_chain`으로 정한다. 둘 다 IO 없이 받은 바이트만 쓰며 환경 변수·설정·자리를 읽지 않는다. 기존 ImportRead·ChainError·ProfileChain의 모양은 그대로다.
+
+`import_source(&ImportRead) -> hbs_plan::ImportSource`는 다음 한 표를 구현한다. 빌리는 입력이므로 CLI는 같은 InputFile을 기록 입력/진단용으로 보관할 수 있다. File의 바이트와 digest를 복사하며 다시 해시하거나 정규화하지 않는다. 경로 글은 기존 CLI/G의 to_string_lossy 규칙이다. 정상 호출은 Unicode 경로를 이미 검사했으며, 임의로 만든 비 Unicode 경로가 무손실이라고 가정하지 않는다.
+
+| ImportRead | ImportSource |
+|---|---|
+| File { path, file } | File { path: path의 글 그대로, bytes: file.bytes, digest: file.digest } |
+| Missing | Missing |
+| CaseMismatch { on_disk } | CaseMismatch { on_disk } |
+| NotText { .. } | NotText |
+| PathForm { text } | PathForm { text } |
+| Unreadable { detail, .. } | Unreadable { detail } |
+
+NotText의 위치·발췌와 Unreadable의 OS 경로를 ImportSource가 갖는다고 가정하지 않는다. 이 매핑은 기존 답과 같고, import 선언의 원문·위치는 계획 닫힘이 가진다. CLI A7의 닫힘/inputs/실행 digest 순서는 바뀌지 않는다.
+
+`decode_profile_chain(&ProfileChain, &UnitTable) -> Result<DecodedProfileChain, ProfileDecodeError>`:
+
+- DecodedProfileChain은 `profile: Option<DutProfile>`, `layers: Vec<ProfileLayerFindings>`를 지닌다. 각 층은 `path: PathBuf`, `name: String`, `diagnostics: Vec<Diagnostic>`이고 입력의 잎 먼저 차례 그대로다. 진단 없는 파일도 남겨 호출자가 입력 파일과 일대일로 대응할 수 있다.
+- 각 파일 이름의 profile_name_of를 expected_name으로 decode_dut_layer에 준다. 한 층이 값을 주지 않아도 뒤 층을 모두 복호한다. 모든 층이 값을 주었을 때만 resolve_profile을 부르고 그 진단을 잎 진단 뒤에 붙인다. 경고뿐이면 profile을 유지하고, 오류가 있으면 None이다. 해석 못한 값을 기본값으로 바꾸거나 깨진 층을 뺀 사슬을 풀이하지 않는다.
+- ProfileDecodeError는 `EmptyChain` 또는 `File(ChainError)`다. read_profile_chain의 성공 결과는 비어 있지 않고 이름/UTF-8/TOML이 이미 유효하지만, 호출자가 직접 만든 잘못된 사슬도 panic 없이 거부한다. 파일 오류는 원래 경로·UTF-8 위치·발췌/TOML 이유를 보존한다. 이 오류는 층 스키마의 진단과 다르며 층 복호 결과를 뜻하지 않는다.
+- 이 함수는 extends의 파일을 찾아 읽지 않는다. 끊긴 연결은 resolve_profile의 extends-needs-chain 진단이다. 바이트, 경로, digest를 고치거나 다시 계산하지 않는다. 읽개 한도/사슬 한도/사이클 검사는 read_profile_chain의 몫이며 이 함수가 IO로 검증한다고 가정하지 않는다.
+
+| 손 사례 | 답 |
+|---|---|
+| 가운데 층 깨짐 / 잎 깨짐 / 두 층 깨짐 | 모든 파일별 층 진단, profile 없음, 풀이하지 않음 |
+| 모든 층은 복호되나 풀이 오류 | 풀이 진단은 잎, profile 없음 |
+| 경고뿐 | 경고는 잎, profile 있음 |
+| 이름 불일치 | 해당 층의 name-mismatch, profile 없음 |
+| 임의의 빈 사슬·잘못된 UTF-8/TOML | EmptyChain 또는 경로와 원인을 든 File 오류 |
+
+CLI는 옛 import match와 층 복호/풀이 본문을 제거하고 두 함수를 쓴다. 깨진 실행 프로필의 마지막 Decode 줄은 잎부터 처음 error가 있는 파일과 그 파일의 error 수를 쓴다. 기존 처음 오류 파일을 가리키는 의미를 보존하면서, 앞의 진단 목록은 빠짐없이 쓸 수 있기 때문이다. A8의 목록 프로필도 같은 함수를 쓰고 기존 NotLoaded/진단 차례를 유지한다. G의 beside.rs·derived.rs는 이 행에서 바꾸지 않으며 GW2에서 채택한다.
+
+시험: shared_decode의 여섯 import 갈래와 손 사슬 사례, 임의 입력 오류, 실제 hbs check의 가운데/조상 오류 두 줄·종료 2·출력/기록 없음. 기존 CLI의 진단·기록 머리·실행 다이제스트 시험과 G 시험도 핵심 gate에서 확인한다. 1·2단계 기준 바이트는 바꾸지 않는다.
+
+## 38. 엔진과 기록 폴더의 자리 (S3-CX d)
+
+근거: 계약 50 4절의 설치 배치, N OD-51·OD-53, G D-7·D-8·OD-21 (a), S3-C 판정 8절의 7. 자리 규칙을 한 곳에 두되 기존 AppPlaces 리터럴을 깨지 않도록 별도 함수 두 개다. 모두 경로를 짓기만 한다. IO·known-folder 호출·환경 변수·설정 읽기·폴더 생성·링크 해석·프로세스 시작은 없다.
+
+- `engine_path(executable: &Path) -> PathBuf`: 실행 파일의 이름을 `hbs.exe`로 바꾼 형제 경로. 호출자가 current_exe로 얻은 전체 실행 파일 경로를 준다. 예: `C:\EXAMPLE\설치 폴더\hbstudio.exe` → `C:\EXAMPLE\설치 폴더\hbs.exe`. 파일이 없거나 앱 폴더를 얻지 못해도 같은 경로다. 엔진의 존재/실행 가능성과 `쓸 수 없음(이유)`는 실행을 요청하는 쪽이 확인한다.
+- `run_folder_place(opened_folder: &Path, project: Option<&Path>) -> PathBuf`: project가 Some이면 그 폴더를 P로, 프로젝트가 없음을 뜻하는 None이면 연 폴더를 P로 골라 `<P>\.hbstudio\runs`를 준다. 선택도 이 함수 안에 있다. 입력 둘은 절대 폴더 경로이며 project는 프로젝트 파일의 경로가 아니다. find_project는 파일의 경로를 받으므로 연 폴더부터 찾는 호출자는 `find_project(opened_folder.join(PROJECT_FILE))`의 성공 결과를 준다. 이때 PROJECT_FILE은 탐색을 시작할 부모를 정하는 이름일 뿐 파일을 만들지 않는다. 이미 분석이 같은 연 폴더의 프로젝트를 찾았다면 그 성공 결과를 재사용한다. 발견 오류를 None으로 바꿔서는 안 된다.
+
+| 호출 | 지은 자리 |
+|---|---|
+| 연 폴더 O, 찾은 프로젝트 P | `P\.hbstudio\runs` |
+| 연 폴더 O, 프로젝트 없음 | `O\.hbstudio\runs` |
+| 설치 실행 파일 E | `E`와 같은 폴더의 `hbs.exe` |
+
+이 함수들은 입력 경로의 절대성·존재·권한을 확인하지 않는다. 폴더가 생겼거나 파일이 실행 가능하다고 가정하지 않는다. 실제 실행 폴더는 엔진의 기록 저장소가 만들며(계약 34 3절), `.gitignore` 쓰기는 4단계다. G의 채택과 엔진이 없을 때의 표시/조립은 GW2·G5b다. 시험은 예시 경로와 target 아래 없는 한글/공백 경로로 정확한 꼴·선택·생성 없음을 확인한다.
+
+## 39. 읽은 파일에서 실행 입력 짓기 (S3-CX d)
+
+근거: N OD-83, 계약 50 A12·20.8절, 이 문서 29.3절. `collect_run_inputs`라는 이름은 읽은 파일의 digest를 모으며 다시 읽거나 해시하지 않는 동작을 뜻한다.
+
+```rust
+pub struct RunTestFiles<'a> { pub test: &'a InputFile, pub imports: &'a [InputFile] }
+pub struct RunInputFiles<'a> {
+    pub tests: &'a [RunTestFiles<'a>],
+    pub dut: &'a [InputFile],
+    pub sim: Option<&'a InputFile>,
+    pub procedure: Option<&'a InputFile>,
+    pub listed: &'a [&'a [InputFile]],
+    pub registry: &'a Digest,
+}
+pub fn collect_run_inputs(files: RunInputFiles<'_>) -> RunInputDigests;
+impl RunInputDigests { pub fn as_inputs(&self) -> RunInputs<'_>; }
+```
+
+RunTestFiles/RunInputFiles는 빌리는 입력이고 Clone/Copy/Debug다. RunInputDigests는 모은 digest만 소유하는 Clone/Debug/Eq 값이며 내부 목록을 감춘다. 기존 RunInputs는 바꾸지 않았고 as_inputs가 그것을 빌려 준다. CLI와 앱은 파일 바이트를 복사하지 않고 참조 목록만 지을 수 있다.
+
+1. tests는 받은 테스트 차례, dut는 실행 프로필의 잎 먼저 차례다.
+2. imports는 tests 차례로 각 테스트의 닫힘 파일을 이어 붙인다. 각 목록은 뿌리 파일을 제외하고 닫힘의 차례다.
+3. sim/procedure는 있으면 그 파일의 digest, 없으면 None이다. listed는 A8의 프로필 차례로 각 사슬의 잎 먼저 목록을 이어 붙인다.
+4. registry는 제공한 레지스트리 내용 digest다. 타입 집합 digest로 바꾸지 않는다. 순서를 정렬하거나 같은 경로/바이트/digest를 중복 제거하지 않는다. 같은 파일이 서로 다른 목록 또는 두 테스트의 닫힘에 있으면 모두 남는다.
+5. 제공된 InputFile.digest를 쓴다. 바이트와 digest가 맞는지는 적재기의 계약이며 이 함수가 다시 읽거나 재해시한다고 가정하지 않는다. 입력 유효성/프로필/계획/실행 대상의 검사는 별도 단계다. 한도가 넘는 목록을 여기서 자르지 않는다. 빈 목록은 그대로이며 성공한 계획을 뜻하지 않는다.
+
+판정 60에 따른 `fixtures/s3/digests/run-import.txt`의 첫 줄은 `hbs-digests 2`다. 파일은 BOM 없는 UTF-8, LF 줄 끝, 마지막 LF 하나이며 `run shared_import` 블록 하나를 담는다. 테스트 파일 `shared.hbt`와 같은 폴더의 `commands.hbt`에는 아래 바이트를 마지막 LF까지 쓴다. 판 1의 큰따옴표 표기를 고쳐 .hbt 문법이 실제 import로 읽는 작은따옴표를 썼다.
+
+```hbt
+import 'commands.hbt'
+test Shared
+  wait 1 ms
+```
+
+```hbt
+group pause
+  wait 1 ms
+```
+
+프로필과 모델은 `fixtures/s2/example/duts/ecu_a.dut.toml`과 같은 폴더의 `ecu_a.sim.toml`이다. 레지스트리 줄에는 S3-CS 이후의 `registry example` 다이제스트를 쓴다. 손 기준은 Node.js의 `crypto.createHash('sha256')`와 PowerShell의 .NET `SHA256.ComputeHash`로 독립 계산했다. 두 도구에서 위 테스트의 SHA-256은 `9623dfcc8fabc015ad4b35d0cbcadd2de9c8b467c41ecd1feeaea02572a3c6ff`, import 파일의 SHA-256은 `610e36bd05a7b921eee1210064ea99a73850137ddc24777baee2bb85ffc7dd7e`다. 기준에 적힌 test, dut, sim, import, registry 다섯 줄에서 각각 들여쓰기 두 칸을 빼고 LF를 붙여 이은 바이트의 SHA-256은 `405d9eb8bbdbbf8c0e5f7e3c553ba44d0131901118c4835c42c281f23043ccc1`이다.
+
+파일 크레이트의 시험은 판 2, 블록 이름, 다섯 줄의 종류·차례, LF와 블록의 SHA-256을 확인한다. CLI는 테스트 원문을 분석해 옆 파일을 읽고 import 닫힘에서 얻은 파일들을 수집기에 준다. 앱의 GW2 시험도 같은 두 파일을 실제 분석으로 읽어 실행 입력의 다이제스트를 같은 손 기준에 대조한다. CLI의 기존 열일곱 실행 입력은 `fixtures/s2/digests/runs.txt`의 바이트와 대조한다. 순서·중복·없음은 수집기의 별도 손 사례가 확인한다.
+
+## 40. 기술 파일의 종류와 적재 경계 (계약 35, S3-C3a d)
+
+FileKind::DriverDescriptor는 S3-N5d에서 kind_of의 .driver.toml 분류에 연결됐다. 비어 있지 않은 이름과 정확한 대소문자·접미사를 요구하며 단순 .toml은 계속 Other다. 갈래는 non_exhaustive인 FileKind의 일부이며 범용 확장자 추론으로 다른 입력을 읽지 않는다.
+
+35절 InputClass의 마지막 세 행 DriverDescriptor/ConformanceVector/DriverTemplate은 각 파일 바이트/물리 줄 예산이다. template의 개수·자리 수는 bench의 별도 상수로, 같은 한도의 다른 읽기가 아니다. 바이트 한도는 읽기 전에 이 크레이트가, 구조의 개수 한도는 복호기가 검사한다. 모든 열다섯 행의 경계 시험이 손 표에 대고 돈다.
+
+팩 적재기는 나열된 descriptor의 정확한 바이트/digest를 읽고 parse_toml → bench::descriptor::decode_descriptor → plan::validate_descriptor를 잇는다(S3-N9d 구현). 같은 팩에서 여러 driver가 한 파일을 가리켜도 한 번 읽고 한 번 TOML 해석한 값을 공유한다. catalog의 선택·단위·타입 검사가 먼저며 선택된 팩의 기술 파일을 그 단위 표와 구현 타입 전부에 댄다. descriptor에는 InputClass::DriverDescriptor 한도를 적용한다. 설정/target/신원/열기 효과를 파일 둘에서 합쳐 우선시키지 않고 중복 선언을 key-conflict로 보고한다. 빈 표를 명시한 것도 선언이며 manifest의 키 범위와 descriptor의 키 범위(그 키가 없으면 파일 전체)를 각각 보존한다. 파일 오류나 타입 오류는 그 파일의 범위/발췌와 함께 레지스트리에 남는다.
+
+S3-N9d 작은 계약 보완(판정 24.5): `load_registry_with_drivers(&PackPlaces, Option<&Project>, &[(TypeName, PackState)]) -> LoadedRegistry`를 추가했다. LoadedRegistry는 `parts: RegistryParts`, `drivers: Vec<LoadedDescriptor>`다. 기존 load_registry는 이 한 구현의 parts를 돌려준다. RegistryParts.vendor는 성공한 선택 팩의 선언이며 Registry::build가 같은 bind_vendor를 통과시켜 보관한다. 같은 바이트의 팩이 두 자리에 있으면 제공자를 중복 등록하지 않는다.
+
+LoadedDescriptor는 `pack`, `driver: DriverDecl`, `file: Arc<TypeFilePart>`(파일 이름·digest·원본 text·Tree를 같은 파일의 제공자들이 공유), `descriptor`, `validation: DescriptorValidation`을 가진다. `schema(&self) -> DriverSchema`는 매니페스트의 허용 transports와 기술 파일의 settings/target을 빌려준다. 신원과 열기 효과는 descriptor의 명시한 값 그대로다. 기존 catalog::DriverSummary 네 멤버의 모양은 바꾸지 않는다. 이 목록에는 선택되고 검사를 통과한 드라이버만 있으며 실패한 드라이버는 parts의 manifest 요약에서도 제외한다. 호출자는 해당 드라이버를 찾지 못하면 스키마를 얻지 못한 것으로 처리한다. 빈 스키마를 대신 세우지 않는다. 선택되지 않은 팩은 실행 제공자가 아니고 그 이유는 기존 registry 문제에 남는다.
+
+손 vendor.driver.toml은 이 표면의 기준이다. 시험은 기존 relay8과 세 binding .diag, 네 manifest 중복 키의 양쪽 파일 위치, 복호 실패의 드라이버 제외, 실제 settings/target의 Written/Filled/Refused/UnknownKey, 적재한 벤더의 계획·폼 출처를 확인한다. 이 결과는 장비 연결이나 무장 허가가 아니다.
+
+벡터/제품 템플릿 적재는 N6c/N6의 계약을 따른다. N5d는 파일 발견/실장비 연결을 더하지 않는다. tests/descriptors는 손 말뭉치의 판·쌍·정확 바이트 해시, TOML 오류와 구조 복호 진단을 대조한다. 실제 TOML 파서로 읽은 기존 relay8도 독립 bench 손 모델과 통째로 같아야 한다. 추가 손 파일 complete.driver.toml과 경계 입력은 모든 구조 선언, 프레이밍 제약, 정확한 시간, 선언 개수 한도와 독립 오류를 검사한다.
+
+### 40.1 드라이버의 나열된 바이트 읽기 (N5c)
+
+`read_pack_files(&FoundPack, &PackManifest) -> Result<Vec<(String, InputFile)>, Vec<PartProblem>>`는 이미 복호한 매니페스트의 files만 기존 용도별 한도와 링크 경계로 읽는다. 받은 manifest 바이트를 재사용하며 하나라도 실패하면 전체 문제가 반환된다. 타입·기술 파일 의미를 검사하는 또 다른 적재기가 아니다. driver_std가 정확한 팩 digest를 계산하고 필요한 선언을 읽는 데 사용한다. 제품 팩 출처는 실행 파일 옆의 기존 PRODUCT_PACK_TABLE뿐이다.
+
+### N6의 명시한 팩 시험 입력
+
+load_pack_test(product, found, id)는 설치된 제품 자리와 이미 읽은 FoundPack 하나를 함께 검사하고 LoadedRegistry를 돌려준다. id는 그 매니페스트에서 복호한 값이다. 템플릿 폴더 이름을 팩 id로 추측하지 않으며 사용자·프로젝트 자리를 자동 검색하지 않는다. 타입·기술 파일 검사는 기존 레지스트리와 기술 파일 검사 한 경로를 쓰고, 이 함수는 실행 허가나 실장비 주소를 만들지 않는다.

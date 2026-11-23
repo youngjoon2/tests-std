@@ -167,9 +167,6 @@ pub fn sim_error(error: &SimError) -> String {
             at.member.as_str(),
             at.role.as_str()
         ),
-        SimError::NotInThisStage => {
-            "building a world with a fault plan is not in this stage".to_owned()
-        }
     }
 }
 

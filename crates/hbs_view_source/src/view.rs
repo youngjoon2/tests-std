@@ -31,7 +31,7 @@ use hbs_ui::{InputError, StatusLabel, UiAppearance};
 use hbs_workspace::{
     Analysis, AnalysisError, AnalysisEvent, AnalysisKey, ChangeCause, CompletionList,
     DocumentAnalysis, DocumentEvent, DocumentId, DocumentSnapshot, Documents, FixState, Freshness,
-    NavTarget, SelectionSnapshot, TestKey, ViewTag,
+    NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, TestKey, ViewTag,
 };
 
 use crate::find::matches;
@@ -64,6 +64,7 @@ pub struct SourceViewFrame {
     analysis: Option<AnalysisKey>,
     freshness: Option<[Freshness; 3]>,
     pending_reveal: Option<TestKey>,
+    followed_line: Option<LineId>,
 }
 
 impl SourceViewFrame {
@@ -118,6 +119,11 @@ impl SourceViewFrame {
         self.freshness
     }
 
+    /// The line revealed for a selection published by another view (part 3).
+    pub fn followed_line(&self) -> Option<LineId> {
+        self.followed_line
+    }
+
     /// The test a reveal asked for that waits for a current analysis of the text layer
     /// (`hbs_view_source.md` 9.8); `None` when no reveal waits.
     pub fn pending_reveal(&self) -> Option<&TestKey> {
@@ -136,6 +142,7 @@ pub struct SourceView {
     held: HeldCell,
     /// The view's own tag in the shared selection (9.8 item 2).
     tag: ViewTag,
+    followed_line: Option<LineId>,
     /// The line of the caret the view reported last to the shared selection.
     reported: Option<LineId>,
     /// Part 2: what the view holds of the analysis service; `None` without it.
@@ -293,6 +300,7 @@ impl SourceView {
         let mut events = vec![
             cx.subscribe_in(&editor, window, Self::on_editor_event),
             cx.subscribe_in(&documents, window, Self::on_document_event),
+            cx.subscribe_in(services.navigator(), window, Self::on_shared_selection),
         ];
         let language = services.analysis().cloned().map(|service| {
             events.push(cx.subscribe_in(&service, window, Self::on_analysis_event));
@@ -305,6 +313,7 @@ impl SourceView {
             editor,
             held,
             tag,
+            followed_line: None,
             reported,
             language,
             _events: events,
@@ -500,6 +509,7 @@ impl SourceView {
             analysis: decorated.map(|(key, _)| key),
             freshness: decorated.map(|(_, freshness)| freshness),
             pending_reveal: language.and_then(|language| language.pending.clone()),
+            followed_line: self.followed_line,
         }
     }
 
@@ -605,7 +615,8 @@ impl SourceView {
             AnalysisEvent::Completions(list) => self.completions(list, window, cx),
             AnalysisEvent::Updated { .. }
             | AnalysisEvent::Stale { .. }
-            | AnalysisEvent::UnsavedInputs { .. } => {}
+            | AnalysisEvent::UnsavedInputs { .. }
+            | AnalysisEvent::Form(_) => {}
         }
     }
 
@@ -659,6 +670,39 @@ impl SourceView {
         });
         match taken {
             Ok(()) => *self.held.borrow_mut() = Some(Held::of(snapshot)),
+            Err(error) => self.notice(SourceNotice::Rejected(error), cx),
+        }
+    }
+
+    /// Follow another view without focusing the editor or echoing its caret notification.
+    fn on_shared_selection(
+        &mut self,
+        _: &Entity<Navigator>,
+        event: &NavigatorEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let NavigatorEvent::SelectionChanged(selection) = event else {
+            return;
+        };
+        if selection.document != self.document
+            || selection.by == self.tag
+            || self.editor.read(cx).composition().is_some()
+        {
+            return;
+        }
+        let offset = self.held.borrow().as_ref().and_then(|held| {
+            held.text
+                .line(selection.line)
+                .map(|line| line.content.start.max(first_offset(&held.text)))
+        });
+        let Some(offset) = offset else { return };
+        match self.select_and_reveal(offset..offset, window, cx) {
+            Ok(()) => {
+                self.reported = Some(selection.line);
+                self.followed_line = Some(selection.line);
+                cx.notify();
+            }
             Err(error) => self.notice(SourceNotice::Rejected(error), cx),
         }
     }

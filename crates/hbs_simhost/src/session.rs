@@ -24,8 +24,9 @@
 //! that gave a live subscription an item (V3).
 //!
 //! `device.safe` answers for each entry of the plan: an entry the world did not carry out, also
-//! for an event overflow, is not commanded and its reason goes to stderr; the entries before it
-//! stay done (S2-C decisions 48 item 3). An answer that cannot be written once the world has
+//! for an event overflow, is not commanded and carries its reason; the entries before it
+//! stay done (S2-C decisions 48 item 3). The reason is carried in its channel entry (30.4).
+//! An answer that cannot be written once the world has
 //! changed ends the session (H51): an error answer would say that nothing changed.
 //!
 //! The open answer carries what the twin declares (`World::opened`): its groups, its ratings
@@ -33,12 +34,14 @@
 //! endpoint id `twin` for one without (S2-C decisions 34 item 1, H39). A rating refusal of the
 //! twin (`OutsideRating`) is the device's refusal, `outcome` `rejected` (H40).
 
+mod eof;
+
 use hbs_catalog::{DeviceType, ReadingClass};
 use hbs_rpc::RawValue;
 use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable};
-use hbs_sim::{SimError, TwinReply, TwinValue, World};
+use hbs_sim::{FaultKind, FaultPlan, SimError, TwinReply, TwinValue, World};
 use hbs_wire::device::{
-    Body, Close, Credit, DeviceOpen, DeviceOpened, Direction, Empty, Endpoint, ErrorData,
+    Body, Cancel, Close, Credit, DeviceOpen, DeviceOpened, Direction, Empty, Endpoint, ErrorData,
     ErrorKind, ErrorObject, Initialize, Initialized, Invoke, Invoked, Mark, Marked, MessageKind,
     Method, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone, SafePlan, SafePlanStored,
     SimAdvance, SimAdvanced, Subscribe, Subscribed, ValueOut, arg_from_wire, ratings_to_wire,
@@ -81,7 +84,7 @@ const ENDPOINT: &str = "twin";
 /// change instant of an advance and one `next_event_time` besides, so an advance in steps is
 /// bounded by about the work of one advance the world takes, and its answer comes as soon as
 /// the stage-1 answer that `sim_reply` was set for.
-const MAX_ADVANCE_STEPS: usize = 10_000;
+const MAX_ADVANCE_STEPS: u32 = hbs_sim::MAX_ACTIVATIONS;
 
 /// One role of the DUT profile and the type its twin is built from.
 pub struct SessionRole {
@@ -92,6 +95,7 @@ pub struct SessionRole {
 /// An open device: the role it was opened for, the one channel its open answer named, and its
 /// stored safe plan.
 struct OpenDevice {
+    ordinal: u64,
     /// Index into [`Session::roles`].
     role: usize,
     /// `1`, or `twin` for a type without channels.
@@ -100,10 +104,39 @@ struct OpenDevice {
 }
 
 /// A stored safe plan: its revision and, per entry in order, the verb that reaches the safe
-/// state. Every entry is endpoint `twin` on the device's channel, with no delay and no grace.
+/// state. Every entry is endpoint `twin` on the device's channel; delays order virtual calls.
 struct StoredPlan {
     revision: u64,
-    targets: Vec<Name>,
+    entries: Vec<StoredEntry>,
+}
+
+#[derive(Clone)]
+struct StoredEntry {
+    target: Name,
+    delay_ms: u64,
+    /// Retained as declared; a virtual call completes immediately (29.3).
+    _grace_ms: u64,
+}
+
+/// The winning host fault of one request (decision 33), in increasing precedence.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostFault {
+    #[default]
+    None,
+    LateReply,
+    NoReply,
+    Exit(u8),
+}
+
+impl HostFault {
+    fn add(&mut self, fault: Option<&FaultKind>) {
+        match fault {
+            Some(FaultKind::Exit { code }) => *self = Self::Exit(*code),
+            Some(FaultKind::NoReply) if !matches!(self, Self::Exit(_)) => *self = Self::NoReply,
+            Some(FaultKind::LateReply) if *self == Self::None => *self = Self::LateReply,
+            _ => {}
+        }
+    }
 }
 
 /// Why a request gets an error answer instead of its result (`hbs_sim.md` section 22), or no
@@ -132,15 +165,14 @@ pub enum Answer {
     Error(Box<RawValue>),
 }
 
-/// The answer to one request, the messages to send before it, the lines it leaves on stderr,
+/// The answer to one request, the messages to send before it, its winning host fault,
 /// and whether the session ends once it is written (`shutdown`).
 pub struct Reply {
     /// The `device.event` messages the request produced, in their order (V2). Each costs one
     /// credit of its subscription.
     pub messages: Vec<Outgoing>,
-    /// One text per entry of `device.safe` that was not commanded, with its reason (S2-C
-    /// decisions 48 item 3, H49): the answer has no member for it. Each is one stderr line.
-    pub notes: Vec<String>,
+    /// The host fault selected from all world calls of this request (decision 33).
+    pub fault: HostFault,
     pub answer: Answer,
     pub ends_session: bool,
 }
@@ -162,8 +194,8 @@ pub struct Session {
     /// `k` of the next device id `d<k>`.
     next_device: u64,
     streams: Streams,
-    /// The stderr texts of the request being answered ([`Reply::notes`]).
-    notes: Vec<String>,
+    /// The winning host fault of the request being answered.
+    fault: HostFault,
 }
 
 impl Session {
@@ -186,7 +218,7 @@ impl Session {
             opened,
             next_device: 1,
             streams: Streams::new(),
-            notes: Vec::new(),
+            fault: HostFault::None,
         }
     }
 
@@ -194,18 +226,30 @@ impl Session {
     /// when the session cannot go on: a message or the error object itself cannot be written,
     /// or the answer cannot be written once the world has changed.
     pub fn answer(&mut self, method: &str, params: Option<&RawValue>) -> Result<Reply, Broken> {
+        self.fault = HostFault::None;
         let Some(method) = Method::parse(method).filter(|method| {
             method.kind() == MessageKind::Request && method.direction() == Direction::HostToAdapter
         }) else {
             return error_reply(Refusal::Unsupported);
         };
         let handled = self.handle(method, params);
-        // Only a carried-out `device.safe` leaves notes; a refused request leaves none.
-        let notes = std::mem::take(&mut self.notes);
+        if matches!(self.fault, HostFault::Exit(_)) {
+            self.streams.discard_pending();
+            return Ok(Reply {
+                messages: Vec::new(),
+                fault: self.fault,
+                answer: Answer::Result(
+                    Empty {}
+                        .encode()
+                        .map_err(|error| Broken(text::wire_error(&error)))?,
+                ),
+                ends_session: false,
+            });
+        }
         match handled {
             Ok(body) => Ok(Reply {
                 messages: self.streams.messages().map_err(Broken)?,
-                notes,
+                fault: self.fault,
                 answer: Answer::Result(body),
                 ends_session: method == Method::Shutdown,
             }),
@@ -217,8 +261,22 @@ impl Session {
                 "a refused {} produced events",
                 method.as_str()
             ))),
-            Err(refusal) => error_reply(refusal),
+            Err(refusal) => {
+                let mut reply = error_reply(refusal)?;
+                reply.fault = self.fault;
+                Ok(reply)
+            }
         }
+    }
+
+    pub fn with_faults(mut self, plan: FaultPlan) -> Result<Self, SimError> {
+        self.world = self.world.with_faults(plan)?;
+        Ok(self)
+    }
+
+    pub fn cancel(&mut self, params: Option<&RawValue>) -> Result<(), String> {
+        let _: Cancel = read_body(params)?;
+        Ok(())
     }
 
     /// Takes one credit of the subscription at `index` for a message (B6). False when it has
@@ -256,7 +314,14 @@ impl Session {
             Method::DeviceSubscribe => self.subscribe(read(params)?),
             Method::DeviceMark => self.mark(read(params)?),
             // Not requests from the host; `answer` refuses them before this.
-            Method::DeviceCredit | Method::DeviceEvent | Method::Log => Err(Refusal::Unsupported),
+            Method::DeviceCredit
+            | Method::DeviceEvent
+            | Method::Log
+            | Method::DeviceCancel
+            | Method::DeviceKick
+            | Method::DeviceHealth
+            | Method::TunnelWrite
+            | Method::TunnelRead => Err(Refusal::Unsupported),
         }
     }
 
@@ -276,6 +341,8 @@ impl Session {
             )));
         }
         encode(&Initialized {
+            eof_deadline_ms: None,
+            latency_bound_ms: None,
             protocol: PROTOCOL,
             adapter: PeerInfo {
                 name: ADAPTER_NAME.to_owned(),
@@ -369,6 +436,8 @@ impl Session {
         };
         let channel = channel.clone();
         let opened = DeviceOpened {
+            received: None,
+            control_lines: None,
             device: device.clone(),
             identity: None,
             endpoints: vec![Endpoint {
@@ -390,6 +459,7 @@ impl Session {
         self.devices.insert(
             device,
             OpenDevice {
+                ordinal: after - 1,
                 role,
                 channel,
                 plan: None,
@@ -399,14 +469,14 @@ impl Session {
     }
 
     /// `device.safe_plan`: replaces the device's plan. Every entry is endpoint `twin`, the
-    /// device's channel, a verb of the type, no delay and no grace. A stored plan is replaced
+    /// device's channel, a verb of the type, and any u64 delay and grace. A stored plan is replaced
     /// only by a higher revision (`out_of_range` otherwise).
     fn safe_plan(&mut self, request: SafePlan) -> Result<Box<RawValue>, Refusal> {
         let Some(device) = self.devices.get_mut(&request.device) else {
             return Err(not_open(&request.device));
         };
         let device_type = &self.roles[device.role].device_type;
-        let mut targets = Vec::with_capacity(request.plan.len());
+        let mut entries = Vec::with_capacity(request.plan.len());
         for (index, entry) in request.plan.iter().enumerate() {
             let place = index + 1;
             if entry.endpoint != ENDPOINT {
@@ -429,12 +499,11 @@ impl Session {
                     entry.target, device_type.id
                 )));
             };
-            if entry.delay_ms != 0 || entry.grace_ms != 0 {
-                return Err(rejected(format!(
-                    "plan entry {place}: a delay or a grace is given; a simulated plan has none"
-                )));
-            }
-            targets.push(target);
+            entries.push(StoredEntry {
+                target,
+                delay_ms: entry.delay_ms,
+                _grace_ms: entry.grace_ms,
+            });
         }
         if let Some(stored) = &device.plan
             && request.revision <= stored.revision
@@ -446,7 +515,7 @@ impl Session {
         })?;
         device.plan = Some(StoredPlan {
             revision: request.revision,
-            targets,
+            entries,
         });
         Ok(body)
     }
@@ -492,7 +561,12 @@ impl Session {
         }
         let role = role.name.clone();
         let now = self.world.now();
+        self.fault.add(self.world.fault_ahead(&role, &member));
         let reply = self.world.invoke(&role, &member, &args);
+        if matches!(self.fault, HostFault::Exit(_)) {
+            let _ = self.world.take_events(self.world.pending_events());
+            return encode(&Empty {});
+        }
         self.take_events()?;
         match reply {
             Ok(TwinReply::Done { values }) => {
@@ -519,7 +593,7 @@ impl Session {
             }
             // The twin refused as the device: the call was taken and not carried out (21.2,
             // H40). The world did not change.
-            Ok(TwinReply::OutsideRating { .. }) => encode(&Invoked {
+            Ok(TwinReply::OutsideRating { .. } | TwinReply::Refused { .. }) => encode(&Invoked {
                 outcome: Known::Known(Outcome::Rejected),
                 values: Vec::new(),
             }),
@@ -545,7 +619,7 @@ impl Session {
     ///
     /// Each entry answers for itself (S2-C decisions 48 item 3): an entry the world did not
     /// carry out, the world's `EventOverflow` among them, is not commanded and its reason is a
-    /// note for stderr (H49); the world is as it was before that entry, and the entries before
+    /// channel reason (30.4); the world is as it was before that entry, and the entries before
     /// it stay done. So `device.safe` is never refused for what the world answers, and safing
     /// that was done is not undone.
     fn safe(&mut self, request: Safe) -> Result<Box<RawValue>, Refusal> {
@@ -558,27 +632,35 @@ impl Session {
         };
         let role = self.roles[device.role].name.clone();
         let channel = device.channel.clone();
-        let targets = plan.targets.clone();
-        let mut channels = Vec::with_capacity(targets.len());
-        for (index, target) in targets.iter().enumerate() {
+        let entries = plan.entries.clone();
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        order.sort_by_key(|index| (entries[*index].delay_ms, *index));
+        let mut channels = Vec::with_capacity(entries.len());
+        for index in order {
+            let target = &entries[index].target;
+            self.fault.add(self.world.fault_ahead(&role, target));
             let reply = self.world.invoke(&role, target, &[]);
-            self.take_events()?;
-            let why = not_carried_out(&reply);
-            let commanded = why.is_none();
-            if let Some(why) = why {
-                self.notes.push(format!(
-                    "device.safe of {}: plan entry {} ({}) is not commanded: {why}",
-                    request.device,
-                    index + 1,
-                    target.as_str()
-                ));
+            if matches!(self.fault, HostFault::Exit(_)) {
+                let _ = self.world.take_events(self.world.pending_events());
+                return encode(&Empty {});
             }
-            channels.push(SafeChannel {
-                endpoint: ENDPOINT.to_owned(),
-                channel: channel.clone(),
-                commanded,
-            });
+            self.take_events()?;
+            let reason = crate::safety::reason(&reply);
+            channels.push((
+                index,
+                SafeChannel {
+                    commanded: reason.is_none(),
+                    reason: reason.map(|(kind, detail)| hbs_wire::device::SafeReason {
+                        kind: Known::Known(kind),
+                        detail: Some(detail),
+                    }),
+                    endpoint: ENDPOINT.to_owned(),
+                    channel: channel.clone(),
+                },
+            ));
         }
+        channels.sort_by_key(|(index, _)| *index);
+        let channels = channels.into_iter().map(|(_, channel)| channel).collect();
         encode_after_change(&SafeDone { channels })
     }
 
@@ -780,24 +862,6 @@ fn receives(device_type: &DeviceType, stream: &Name) -> Result<Option<(Name, Ori
     }))
 }
 
-/// Why the world did not carry out an entry of `device.safe` (H49); `None` when it did
-/// (`Done`), and only then is the entry commanded.
-fn not_carried_out(reply: &Result<TwinReply, SimError>) -> Option<String> {
-    Some(match reply {
-        Ok(TwinReply::Done { .. }) => return None,
-        Ok(TwinReply::Unsupported) => "the twin does not model this verb".to_owned(),
-        Ok(TwinReply::Rejected { detail }) => format!("the twin refuses the call: {detail}"),
-        Ok(TwinReply::OutsideRating { detail }) => {
-            format!("the twin's rating refuses the call: {detail}")
-        }
-        // An answer a later contract adds (`TwinReply` is `#[non_exhaustive]`).
-        Ok(_) => {
-            "the twin gave an answer this version of the simulator host cannot carry".to_owned()
-        }
-        Err(error) => format!("the world has no answer: {}", text::sim_error(error)),
-    })
-}
-
 /// The refusal of a `sim.advance` the world did not take.
 fn advance_refused(to: Nanos, error: &SimError) -> Refusal {
     rejected(format!(
@@ -922,7 +986,7 @@ fn error_reply(refusal: Refusal) -> Result<Reply, Broken> {
     })?;
     Ok(Reply {
         messages: Vec::new(),
-        notes: Vec::new(),
+        fault: HostFault::None,
         answer: Answer::Error(body),
         ends_session: false,
     })

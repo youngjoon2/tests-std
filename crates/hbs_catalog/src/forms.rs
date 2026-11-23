@@ -452,6 +452,20 @@ pub fn read_typed_value(
     typed_literal(value, value_type, units, &|_| Ok(())).map_err(|fail| fail.kind)
 }
 
+/// A driver setting or target value. A `text` is the TOML string's contents, without
+/// a second layer of `.hbt` quotes (S3-C decisions 23 item 3). Other types use the same
+/// grammar as [`read_typed_value`]. Type-file defaults retain their own grammar.
+pub fn read_setting_value(
+    value: &TreeKind,
+    value_type: &ValueType,
+    units: &UnitTable,
+) -> Result<Value, CatalogKind> {
+    if let (TreeKind::Text(text), ValueType::Text) = (value, value_type) {
+        return Ok(Value::Text(text.clone()));
+    }
+    read_typed_value(value, value_type, units)
+}
+
 /// A range `"<low> .. <high>"` read with a declared type (16.5, 16.6), as the decoder reads
 /// `range` of a parameter (section 27): the type has an order (a quantity, an integer, an
 /// address), both ends are values of it ([`read_typed_value`] of the end as a string), and

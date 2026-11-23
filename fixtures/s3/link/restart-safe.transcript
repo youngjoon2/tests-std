@@ -1,0 +1,13 @@
+hbs-transcript 1 link safe-only reopening
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"fixture"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"main","driver":"relay","address":"tunnel:example","settings":{},"mode":"safe_only","deadline_ms":5000}}
+< {"jsonrpc":"2.0","method":"log","params":{"level":"warn","text":"EXAMPLE_REOPEN_DIAGNOSTIC"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d2","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"relay","type":"relay@1","groups":[],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d2","revision":1,"plan":[]}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"stored":1}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.safe","params":{"device":"d2","deadline_ms":5000}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"channels":[]}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"shutdown","params":{}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{}}
+! hold

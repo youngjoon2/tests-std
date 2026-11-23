@@ -1,0 +1,4 @@
+# hbs-descriptor 1
+framing = { kind = "modbus_rtu", reply_timeout = "1 s" }
+identify = "none"
+target = { unit = { type = "int", default = "1" } }

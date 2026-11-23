@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter};
-use hbs_text::{ByteRange, LineId, Revision};
+use hbs_text::{ByteRange, LineId, Revision, TextDocument};
 
 use crate::{DocumentId, TestKey};
 
@@ -66,20 +66,43 @@ pub enum NavigatorEvent {
     Requested(NavRequest),
 }
 
+/// The number of one request to reveal a line from a recorded input.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct NavRequestId(u64);
+
+/// A recorded line must be resolved against the document that Documents actually opened.
+#[derive(Clone, Debug)]
+pub enum NavLineEvent {
+    Requested {
+        number: NavRequestId,
+        path: Arc<Path>,
+        recorded: Arc<TextDocument>,
+        /// Physical line of the recorded document, starting at one.
+        line: u32,
+    },
+    Answered {
+        number: NavRequestId,
+        result: Result<(DocumentId, LineId), Arc<str>>,
+    },
+}
+
 /// The shared selection and navigation requests, as a gpui entity.
 pub struct Navigator {
     /// The raw value of the next tag; tags are never handed out twice.
     next_tag: u32,
+    next_line_request: u64,
     selection: Option<Arc<SelectionSnapshot>>,
 }
 
 impl EventEmitter<NavigatorEvent> for Navigator {}
+impl EventEmitter<NavLineEvent> for Navigator {}
 
 impl Navigator {
     /// No selection, no tag handed out.
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Navigator {
             next_tag: 0,
+            next_line_request: 0,
             selection: None,
         }
     }
@@ -102,6 +125,35 @@ impl Navigator {
         let selection = Arc::new(selection);
         self.selection = Some(Arc::clone(&selection));
         cx.emit(NavigatorEvent::SelectionChanged(selection));
+    }
+
+    /// Ask the assembly to open this file and reveal the corresponding recorded line.
+    pub fn request_line(
+        &mut self,
+        path: Arc<Path>,
+        recorded: Arc<TextDocument>,
+        line: u32,
+        cx: &mut Context<Self>,
+    ) -> NavRequestId {
+        let number = NavRequestId(self.next_line_request);
+        self.next_line_request += 1;
+        cx.emit(NavLineEvent::Requested {
+            number,
+            path,
+            recorded,
+            line,
+        });
+        number
+    }
+
+    /// Complete the same request after opening and resolving the line, or report its cause.
+    pub fn answer_line(
+        &mut self,
+        number: NavRequestId,
+        result: Result<(DocumentId, LineId), Arc<str>>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(NavLineEvent::Answered { number, result });
     }
 
     /// Emits `Requested` with `request`. The navigator opens nothing itself.

@@ -34,6 +34,8 @@ mod decoded;
 #[cfg(feature = "fixtures")]
 mod demo_project;
 #[cfg(feature = "fixtures")]
+mod descriptors;
+#[cfg(feature = "fixtures")]
 mod dut_values;
 #[cfg(feature = "fixtures")]
 mod ecu_a_model;

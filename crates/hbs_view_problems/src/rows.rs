@@ -1,0 +1,269 @@
+use crate::{
+    FileGroupRecord, LAYERS, LayerRecord, ProblemRecord, ProblemsError, SEVERITIES,
+    layer_reason_text,
+};
+use gpui::SharedString;
+use hbs_ui::{
+    icons::Icon,
+    tree::{TreeRow, TreeSource},
+};
+use hbs_workspace::{
+    CheckLayer, DocumentAnalysis, DocumentId, DocumentSnapshot, Freshness, LayerState, Now,
+    freshness,
+};
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub(crate) struct Input {
+    pub document: Arc<DocumentSnapshot>,
+    pub analysis: Option<Arc<DocumentAnalysis>>,
+    pub now: Option<Now>,
+}
+impl Input {
+    pub fn group(&self) -> Result<FileGroupRecord, ProblemsError> {
+        let mut rows = Vec::new();
+        let mut layers = [
+            LayerRecord::Searching,
+            LayerRecord::Searching,
+            LayerRecord::Searching,
+        ];
+        if let Some(analysis) = self
+            .analysis
+            .as_ref()
+            .filter(|a| a.key.revision == self.document.revision)
+        {
+            let age = self
+                .now
+                .as_ref()
+                .map(|n| freshness(&analysis.key, n))
+                .unwrap_or([Freshness::Stale; 3]);
+            let mut counts = [[0usize; 4]; 3];
+            for f in analysis.findings.iter() {
+                let diagnostic = &f.diagnostic;
+                let pos = self
+                    .document
+                    .text
+                    .position(diagnostic.range.start)
+                    .ok_or_else(|| ProblemsError::Unavailable("분석 위치를 읽지 못함".into()))?;
+                let severity = SEVERITIES
+                    .iter()
+                    .position(|(s, _, _)| *s == diagnostic.severity)
+                    .ok_or_else(|| ProblemsError::Unavailable("이 버전이 모르는 값".into()))?;
+                counts[f.layer.index()][severity] += 1;
+                rows.push(ProblemRecord {
+                    line_id: self.document.text.lines()[pos.line - 1].id,
+                    severity: diagnostic.severity,
+                    layer: f.layer,
+                    kind: Arc::from(diagnostic.kind.0),
+                    message: Arc::from(diagnostic.message.lines().next().unwrap_or("")),
+                    line: u32::try_from(pos.line)
+                        .map_err(|_| ProblemsError::Unavailable("줄 번호가 너무 큼".into()))?,
+                    column: u32::try_from(pos.column)
+                        .map_err(|_| ProblemsError::Unavailable("칸 번호가 너무 큼".into()))?,
+                    range: diagnostic.range,
+                    revision: analysis.key.revision,
+                    freshness: age[f.layer.index()],
+                });
+            }
+            rows.sort_by_key(|r| (r.range.start, r.range.end, r.layer.index()));
+            for (layer, _) in LAYERS {
+                let i = layer.index();
+                layers[i] = match &analysis.layers[i] {
+                    LayerState::Done => LayerRecord::Counts {
+                        by_severity: SEVERITIES
+                            .iter()
+                            .enumerate()
+                            .map(|(s, (severity, _, _))| (*severity, counts[i][s]))
+                            .collect(),
+                        freshness: age[i],
+                    },
+                    LayerState::Unavailable(reason) => LayerRecord::Unavailable {
+                        reason: reason.clone(),
+                        freshness: age[i],
+                    },
+                };
+            }
+        }
+        Ok(FileGroupRecord {
+            document: self.document.id,
+            path: self.document.path.clone(),
+            layers,
+            rows: rows.into(),
+        })
+    }
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Rows {
+    pub files: Arc<[FileGroupRecord]>,
+    // A file header, three layer summaries, then its findings in source order.
+    starts: Arc<[usize]>,
+    len: usize,
+    ids: Arc<[SharedString]>,
+    positions: Arc<std::collections::HashMap<String, usize>>,
+}
+impl Rows {
+    pub fn new(inputs: &[Input]) -> Result<Self, ProblemsError> {
+        let mut files = inputs
+            .iter()
+            .map(Input::group)
+            .collect::<Result<Vec<_>, _>>()?;
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        let mut len = 0;
+        let starts = files
+            .iter()
+            .map(|file| {
+                let index = len;
+                len += 4 + file.rows.len();
+                index
+            })
+            .collect();
+        let mut ids = Vec::with_capacity(len);
+        let mut repeated = std::collections::HashMap::<String, usize>::new();
+        for file in &files {
+            for offset in 0..4 {
+                ids.push(SharedString::from(format!(
+                    "{:?}:header:{offset}",
+                    file.document
+                )));
+            }
+            for row in file.rows.iter() {
+                let key = format!(
+                    "{:?}:{:?}:{}:{}:{}",
+                    file.document,
+                    row.line_id,
+                    row.layer.index(),
+                    row.kind,
+                    row.column
+                );
+                let ordinal = repeated.entry(key.clone()).or_default();
+                ids.push(SharedString::from(format!("{key}:{ordinal}")));
+                *ordinal += 1;
+            }
+        }
+        let positions = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.to_string(), i))
+            .collect();
+        Ok(Self {
+            files: files.into(),
+            starts,
+            len,
+            ids: ids.into(),
+            positions: Arc::new(positions),
+        })
+    }
+    fn locate(&self, index: usize) -> Option<(&FileGroupRecord, usize, usize)> {
+        if index >= self.len {
+            return None;
+        }
+        let file = self
+            .starts
+            .partition_point(|s| *s <= index)
+            .checked_sub(1)?;
+        Some((
+            &self.files[file],
+            index - self.starts[file],
+            self.starts[file],
+        ))
+    }
+    pub fn finding(&self, id: &str) -> Option<(DocumentId, usize)> {
+        let (file, offset, _) = self.locate(self.position(id)?)?;
+        Some((file.document, offset.checked_sub(4)?))
+    }
+}
+fn layer_text(layer: CheckLayer, record: &LayerRecord) -> String {
+    let label = LAYERS[layer.index()].1;
+    match record {
+        LayerRecord::Searching => format!("{label}: 찾는 중"),
+        LayerRecord::Unavailable { reason, freshness } => {
+            let stale = if *freshness == Freshness::Stale {
+                " · 낡음"
+            } else {
+                ""
+            };
+            format!("{label}: 쓸 수 없음({}){stale}", layer_reason_text(reason))
+        }
+        LayerRecord::Counts {
+            by_severity,
+            freshness,
+        } => {
+            let counts = by_severity
+                .iter()
+                .zip(SEVERITIES)
+                .map(|((_, n), (_, label, _))| format!("{label} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{label}: {counts} · {}", age(*freshness))
+        }
+    }
+}
+fn age(f: Freshness) -> &'static str {
+    match f {
+        Freshness::Current => "현재",
+        Freshness::Stale => "낡음",
+    }
+}
+impl TreeSource for Rows {
+    fn len(&self) -> usize {
+        self.len
+    }
+    fn row(&self, index: usize) -> Option<TreeRow> {
+        let (file, offset, _) = self.locate(index)?;
+        let (label, detail, icon) = match offset {
+            0 => (file.path.display().to_string(), None, Icon::File),
+            1..=3 => (
+                layer_text(LAYERS[offset - 1].0, &file.layers[offset - 1]),
+                None,
+                match &file.layers[offset - 1] {
+                    LayerRecord::Searching => Icon::Search,
+                    LayerRecord::Counts {
+                        freshness: Freshness::Stale,
+                        ..
+                    }
+                    | LayerRecord::Unavailable {
+                        freshness: Freshness::Stale,
+                        ..
+                    } => Icon::Refresh,
+                    LayerRecord::Unavailable { .. } => Icon::Warning,
+                    LayerRecord::Counts { .. } => Icon::Success,
+                },
+            ),
+            _ => {
+                let r = &file.rows[offset - 4];
+                let (_, word, icon) = SEVERITIES.iter().find(|(s, _, _)| *s == r.severity)?;
+                (
+                    format!(
+                        "{word} · {} · {} · {}:{}",
+                        LAYERS[r.layer.index()].1,
+                        r.kind,
+                        r.line,
+                        r.column
+                    ),
+                    Some(SharedString::from(format!(
+                        "{} · {}",
+                        r.message,
+                        age(r.freshness)
+                    ))),
+                    *icon,
+                )
+            }
+        };
+        Some(TreeRow {
+            id: self.ids.get(index)?.clone(),
+            depth: u16::from(offset != 0),
+            label: label.into(),
+            detail,
+            icon: Some(icon),
+            expanded: None,
+        })
+    }
+    fn parent(&self, index: usize) -> Option<usize> {
+        let (_, offset, first) = self.locate(index)?;
+        (offset != 0).then_some(first)
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        self.positions.get(id).copied()
+    }
+}

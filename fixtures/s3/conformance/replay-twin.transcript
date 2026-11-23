@@ -1,0 +1,16 @@
+hbs-transcript 1 independent typed relay twin
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs-conformance","version":"@VERSION@"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"replay-twin","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"relay_role","driver":"sim","address":"sim:relay_role","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"independent","identity":null,"endpoints":[{"id":"twin","type":"relay@1","groups":["readback"],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c2","verb":"close","channel":"1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c4","verb":"state","channel":"1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:4","result":{"outcome":"done","values":{"state":{"value":"closed","origin":"acknowledged","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c5","verb":"open","channel":"1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:5","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"device.invoke","params":{"device":"independent","endpoint":"twin","call":"c7","verb":"state","channel":"1","args":{},"deadline_ms":4000}}
+< {"jsonrpc":"2.0","id":"rpc:6","result":{"outcome":"done","values":{"state":{"value":"open","origin":"acknowledged","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"device.close","params":{"device":"independent"}}
+< {"jsonrpc":"2.0","id":"rpc:7","result":{}}
+! hold

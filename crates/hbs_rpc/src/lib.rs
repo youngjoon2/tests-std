@@ -37,7 +37,7 @@ pub use rpc::{
 };
 pub use serde_json::value::RawValue;
 pub use server::{Server, serve_stdio};
-pub use stamp::{ProcessStamp, Recorded, end_recorded, own_stamp};
+pub use stamp::{ProcessStamp, Recorded, RecordedLife, end_recorded, own_stamp, recorded_life};
 pub use termination::TerminationSignal;
 
 // ST-3: 256 KiB permits substantial structured replies while bounding an

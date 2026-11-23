@@ -20,6 +20,11 @@ use hbs_schema::{
 };
 use serde_json::value::RawValue;
 
+mod bundle_c;
+pub use bundle_c::*;
+mod settings;
+pub use settings::{settings_from_wire, settings_to_wire};
+
 /// The methods of bundles A and B, in the order of their protocol tables. Every method of
 /// bundle A is a request from the host to the adapter; bundle B adds requests and
 /// notifications in both directions ([`Method::direction`], [`Method::kind`]).
@@ -44,6 +49,11 @@ pub enum Method {
     DeviceEvent,
     /// Bundle B: one log line of the adapter (a notification from the adapter).
     Log,
+    DeviceCancel,
+    DeviceKick,
+    DeviceHealth,
+    TunnelWrite,
+    TunnelRead,
 }
 
 /// The send and receive class of a message on the `hbs_rpc` lanes (contract 20, widened by
@@ -52,6 +62,8 @@ pub enum Method {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageClass {
     Urgent,
+    /// The independent watchdog lane, between urgent and flow.
+    Kick,
     /// Sent on the `Flow` lane of `hbs_rpc` (credit, design 4 "credit").
     Flow,
     Normal,
@@ -76,7 +88,7 @@ pub enum MessageKind {
 impl Method {
     /// Every method, bundle A first, each bundle in the order of its protocol table
     /// (`hbs_wire.md` 3 and 17.1).
-    pub const ALL: [Method; 13] = [
+    pub const ALL: [Method; 18] = [
         Method::Initialize,
         Method::DeviceOpen,
         Method::DeviceSafePlan,
@@ -90,6 +102,11 @@ impl Method {
         Method::DeviceCredit,
         Method::DeviceEvent,
         Method::Log,
+        Method::DeviceCancel,
+        Method::DeviceKick,
+        Method::DeviceHealth,
+        Method::TunnelWrite,
+        Method::TunnelRead,
     ];
 
     /// The method name on the wire.
@@ -108,6 +125,11 @@ impl Method {
             Method::DeviceCredit => "device.credit",
             Method::DeviceEvent => "device.event",
             Method::Log => "log",
+            Method::DeviceCancel => "device.cancel",
+            Method::DeviceKick => "device.kick",
+            Method::DeviceHealth => "device.health",
+            Method::TunnelWrite => "tunnel.write",
+            Method::TunnelRead => "tunnel.read",
         }
     }
 
@@ -126,7 +148,8 @@ impl Method {
     pub fn class(&self) -> MessageClass {
         match self {
             Method::DeviceSafe => MessageClass::Urgent,
-            Method::DeviceCredit => MessageClass::Flow,
+            Method::DeviceKick => MessageClass::Kick,
+            Method::DeviceCredit | Method::DeviceCancel => MessageClass::Flow,
             Method::Log => MessageClass::Lossy,
             _ => MessageClass::Normal,
         }
@@ -136,7 +159,7 @@ impl Method {
     /// method from the host.
     pub fn direction(&self) -> Direction {
         match self {
-            Method::DeviceEvent | Method::Log => Direction::AdapterToHost,
+            Method::DeviceEvent | Method::Log | Method::TunnelWrite => Direction::AdapterToHost,
             _ => Direction::HostToAdapter,
         }
     }
@@ -145,7 +168,13 @@ impl Method {
     /// request.
     pub fn kind(&self) -> MessageKind {
         match self {
-            Method::DeviceCredit | Method::DeviceEvent | Method::Log => MessageKind::Notification,
+            Method::DeviceCredit
+            | Method::DeviceEvent
+            | Method::Log
+            | Method::DeviceCancel
+            | Method::DeviceKick
+            | Method::TunnelWrite
+            | Method::TunnelRead => MessageKind::Notification,
             _ => MessageKind::Request,
         }
     }
@@ -238,6 +267,10 @@ pub struct Initialized {
     pub protocol: u32,
     pub adapter: PeerInfo,
     pub manifest_sha256: String,
+    /// Declared bound from stdin EOF to process exit; absent is unknown.
+    pub eof_deadline_ms: Option<u64>,
+    /// Declared bound on starting a saved safety plan; absent is unknown.
+    pub latency_bound_ms: Option<u64>,
 }
 
 /// `mode` of `device.open`.
@@ -301,6 +334,20 @@ pub struct DeviceOpened {
     pub identity: Option<RawJson>,
     pub endpoints: Vec<Endpoint>,
     pub sent: Vec<String>,
+    /// Exact byte sequences read while opening the device, in receive order.
+    /// Absent if the open performed no read.
+    pub received: Option<Vec<String>>,
+    /// Observed serial input lines, when the adapter reports them. No inferred output state.
+    pub control_lines: Option<ControlLines>,
+}
+
+/// Reported identity is an ordered object of text pairs, without guessed field meanings.
+pub fn identity_from_wire(identity: &RawJson) -> Result<Vec<(String, String)>, crate::WireError> {
+    let node = crate::json::read(identity.get())?;
+    node.entries("identity")?
+        .iter()
+        .map(|member| Ok((member.key.clone(), member.value.string("identity")?)))
+        .collect()
 }
 
 /// One entry of the safe plan.
@@ -420,6 +467,8 @@ pub struct SafeChannel {
     pub endpoint: String,
     pub channel: String,
     pub commanded: bool,
+    /// Failure before sending, or reply evidence after the complete command was sent.
+    pub reason: Option<SafeReason>,
 }
 
 /// `device.safe` result.
@@ -860,7 +909,7 @@ pub struct ReceivedEvent {
     pub seq: u64,
     pub items: Vec<ReceivedItem>,
     pub through: Option<Through>,
-    pub unknown_fields: Vec<String>,
+    pub unknown_fields: Vec<hbs_record::UnknownMember>,
 }
 
 /// Reads `device.event` params on the host side (`hbs_wire.md` 23): the rules and errors of

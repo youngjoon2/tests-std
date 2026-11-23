@@ -116,6 +116,8 @@ fn rows_arrivals_states_requests_and_breakpoint_reasons_have_their_spellings_in_
     let unsettable = |why: NotSettable| match why {
         NotSettable::NotInPlan => 0,
         NotSettable::NotSelected => 1,
+        NotSettable::Watch => 2,
+        NotSettable::EmptyBlock => 3,
     };
     assert_eq!(
         spellings(ReplayRow::ALL, ReplayRow::as_str),
@@ -157,7 +159,7 @@ fn rows_arrivals_states_requests_and_breakpoint_reasons_have_their_spellings_in_
     );
     assert_eq!(
         spellings(NotSettable::ALL, NotSettable::as_str),
-        ["not-in-plan", "not-selected"]
+        ["not-in-plan", "not-selected", "watch", "empty-block"]
     );
     for (at, value) in ReplayRow::ALL.iter().enumerate() {
         assert_eq!((row(*value), *value as usize), (at, at), "{value:?}");

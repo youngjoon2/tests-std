@@ -426,6 +426,8 @@ struct WriteItem {
 struct Writes {
     /// The urgent lane: written before any other queued frame.
     urgent: VecDeque<WriteItem>,
+    /// Watchdog kicks, with slots independent of every other lane.
+    kick: VecDeque<WriteItem>,
     /// The flow lane (contract 29a): written after the urgent frames and
     /// before every queued normal frame.
     flow: VecDeque<WriteItem>,
@@ -439,11 +441,15 @@ impl Writes {
     fn pop(&mut self) -> Option<WriteItem> {
         self.urgent
             .pop_front()
+            .or_else(|| self.kick.pop_front())
             .or_else(|| self.flow.pop_front())
             .or_else(|| self.items.pop_front())
     }
     fn is_empty(&self) -> bool {
-        self.urgent.is_empty() && self.flow.is_empty() && self.items.is_empty()
+        self.urgent.is_empty()
+            && self.kick.is_empty()
+            && self.flow.is_empty()
+            && self.items.is_empty()
     }
 }
 pub(crate) struct Writer {
@@ -458,6 +464,7 @@ impl Writer {
         Self {
             state: Mutex::new(Writes {
                 urgent: VecDeque::new(),
+                kick: VecDeque::new(),
                 flow: VecDeque::new(),
                 items: VecDeque::new(),
                 closed: false,
@@ -484,9 +491,11 @@ impl Writer {
                 URGENT_SEND_SLOTS,
                 "urgent send slot is full",
             ),
-            // Unit 33a stage stub (S3-N1): the kick lane's send slots.
-            // Refused before anything is queued.
-            Lane::Kick => return Err(Error::not_in_this_stage("queue write", "the kick lane")),
+            Lane::Kick => (
+                &mut state.kick,
+                crate::KICK_SEND_SLOTS,
+                "kick send slots are full",
+            ),
             Lane::Flow => (
                 &mut state.flow,
                 crate::FLOW_SEND_SLOTS,
@@ -563,9 +572,11 @@ impl Writer {
 /// and releases the owned-tree job. Events/response futures do not own the job.
 pub struct Connection {
     pid: u32,
+    stamp: Result<crate::ProcessStamp, Error>,
     owner: platform::Owner,
     core: Arc<Core>,
     writer: Arc<Writer>,
+    process_exit: Shared<BoxFuture<'static, Result<Exit, Error>>>,
     completion: Shared<BoxFuture<'static, Result<Exit, Error>>>,
 }
 impl Connection {
@@ -575,10 +586,7 @@ impl Connection {
     /// Contract 31: the stamp of the child this connection launched, read
     /// when it was launched (the same value after the child ended).
     pub fn stamp(&self) -> Result<crate::ProcessStamp, Error> {
-        Err(Error::not_in_this_stage(
-            "stamp",
-            "the stamp of a launched child",
-        ))
+        self.stamp.clone()
     }
     pub fn end_reason(&self) -> Option<EndReason> {
         self.core.end_reason()
@@ -603,8 +611,7 @@ impl Connection {
     /// has its own pending slot and reserved send slot and is written first;
     /// `Lane::Flow` (contract 29a) counts against the normal pending limit
     /// and uses the flow lane's send slots; `Lane::Kick` (unit 33a) is a
-    /// stage stub, refused with `NotInThisStage` where its send slots would
-    /// be taken, after the other refusals and before anything is queued.
+    /// independent send lane between Urgent and Flow, sharing the normal pending limit.
     pub fn request_in(
         &mut self,
         lane: Lane,
@@ -639,8 +646,8 @@ impl Connection {
     /// `notify`; `Lane::Flow` has its own `FLOW_SEND_SLOTS` and is written
     /// after any urgent frame and before every queued normal frame;
     /// `Lane::Urgent` uses the urgent send slot. A full lane refuses with
-    /// `QueueFull` before anything is queued. `Lane::Kick` (unit 33a) is a
-    /// stage stub, refused with `NotInThisStage` in the same place.
+    /// `QueueFull` before anything is queued. `Lane::Kick` has its own slots between
+    /// Urgent and Flow and is refused at its own capacity in the same way.
     pub fn notify_in(
         &self,
         lane: Lane,
@@ -656,6 +663,10 @@ impl Connection {
     /// Drain accepted writes, then close stdin. This does not synthesize a message.
     pub fn close_stdin(&self) {
         self.writer.close(false);
+    }
+    /// Observes only the OS wait for this child. Dropping this future does not affect the child.
+    pub fn process_exit(&self) -> impl Future<Output = Result<Exit, Error>> + Send + use<> {
+        self.process_exit.clone()
     }
     /// Resolves after process exit AND pipe/worker completion, preserving its last reply.
     pub async fn wait(&self) -> Result<Exit, Error> {
@@ -747,7 +758,8 @@ pub(crate) fn start(
         owner,
     } = spec.spawn()?;
     let pid = child.id();
-    let (events, receive) = queue::channel();
+    let stamp = platform::child_stamp(&child);
+    let (events, receive) = queue::channel(intake.map_or(0, |policy| policy.reserve));
     let writer = Arc::new(Writer::new("stdin"));
     let core = Arc::new(Core::new(events, Arc::downgrade(&writer), intake));
     // Close the writer even when any subsequent worker cannot be created.
@@ -810,6 +822,7 @@ pub(crate) fn start(
             }
         })?
     };
+    let (observed_exit, process_exit) = oneshot::channel();
     let (done, completion) = oneshot::channel();
     let on_exit = owner.on_exit();
     {
@@ -820,6 +833,7 @@ pub(crate) fn start(
                 .wait()
                 .map(Exit::from_status)
                 .map_err(|e| Error::new(ErrorKind::OperatingSystem, "wait", e));
+            let _ = observed_exit.send(status.clone());
             writer.close(true);
             let cleanup = on_exit();
             let mut result = status.and_then(|status| cleanup.map(|()| status));
@@ -851,13 +865,22 @@ pub(crate) fn start(
     }
     .boxed()
     .shared();
+    let process_exit = async move {
+        process_exit
+            .await
+            .map_err(|e| Error::new(ErrorKind::Worker, "observe process exit", e))?
+    }
+    .boxed()
+    .shared();
     startup.armed = false;
     Ok((
         Connection {
             pid,
+            stamp,
             owner,
             core,
             writer,
+            process_exit,
             completion,
         },
         Events(receive),
@@ -904,7 +927,7 @@ pub(crate) mod tests {
         // Contract 10 kept "stdin" for a child's input; the served side's
         // output is "stdout". A writer that loses the name reports "write".
         for stream in ["stdin", "stdout"] {
-            let (events, _receive) = queue::channel();
+            let (events, _receive) = queue::channel(0);
             let core = Core::new(events, Weak::new(), None);
             let writer = Writer::new(stream);
             let receipt = writer.push(b"frame\n".to_vec(), Lane::Normal).unwrap();
@@ -921,7 +944,7 @@ pub(crate) mod tests {
             assert_eq!(closed.detail, format!("{stream} closed"));
 
             // A close that fails after the accepted frames were written.
-            let (events, _receive) = queue::channel();
+            let (events, _receive) = queue::channel(0);
             let core = Core::new(events, Weak::new(), None);
             let writer = Writer::new(stream);
             let receipt = writer.push(b"frame\n".to_vec(), Lane::Normal).unwrap();
@@ -981,7 +1004,7 @@ pub(crate) mod tests {
     /// A core without a transport. Its writer is passed to each request and
     /// nothing drains it but the test.
     fn unconnected() -> Core {
-        let (events, _receive) = queue::channel();
+        let (events, _receive) = queue::channel(0);
         Core::new(events, Weak::new(), None)
     }
 

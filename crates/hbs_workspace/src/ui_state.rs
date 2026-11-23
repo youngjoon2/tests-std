@@ -21,7 +21,6 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::disk::{self, io_failure};
-use crate::temporary::temporary_beside;
 use crate::{AppFolders, FolderError, IoFailure, Leftover, SaveStep};
 
 /// The name of the UI state file in the local folder (OD-16).
@@ -264,27 +263,28 @@ impl UiStateStore {
             cx.emit(UiStateEvent::SaveRefused);
             return;
         };
-        let target = target.clone();
-        // The name of a document save's temporary file, numbered with the other writers of this
-        // crate (`temporary.rs`).
-        let temporary = temporary_beside(&target, cx);
+        // Reserve a name from the same process sequence as both other writers.
+        let prepared = hbs_files::prepare_save(target);
         self.writing = true;
         let writing = cx.background_spawn(async move {
             let text = ui_state_to_text(&state).map_err(WriteEnd::Text)?;
             // The local `hbstudio` folder is made here when it is not there, one level, just
             // before the temporary file (`hbs_workspace.md` 27.27).
-            match target.parent() {
-                Some(folder) => disk::make_folder(folder),
-                None => Ok(()),
-            }
-            .and_then(|()| disk::write_replacing(text.as_bytes(), &target, &temporary))
-            .map_err(|failed| {
-                WriteEnd::Io(UiStateWriteFailure {
-                    step: failed.step,
-                    failure: failed.failure,
-                    leftover: failed.leftover,
+            disk::save_app_file(prepared, text.as_bytes(), hbs_files::SaveBaseline::Replace)
+                .map_err(|error| match error {
+                    hbs_files::SaveFailure::Step {
+                        step,
+                        failure,
+                        leftover,
+                    } => WriteEnd::Io(UiStateWriteFailure {
+                        step,
+                        failure: failure.into(),
+                        leftover: leftover.map(Into::into),
+                    }),
+                    hbs_files::SaveFailure::ChangedOnDisk { .. } => {
+                        unreachable!("Replace performs no comparison")
+                    }
                 })
-            })
         });
         // `update` answers `None` when the store was released before the write ended.
         cx.spawn(async move |this, cx| -> Option<()> {

@@ -1,0 +1,312 @@
+//! Keyed form replies and declaration metadata (contract 27 part 4).
+
+use std::sync::Arc;
+
+use hbs_catalog::{Effects, Param};
+use hbs_text::LineId;
+
+use crate::AnalysisKey;
+
+/// Readiness of a projection consumer; an unavailable result retains its reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DerivedState {
+    Searching,
+    Current,
+    Stale,
+    Unavailable(Arc<str>),
+}
+
+/// An analysis-service request number. No number is reused by one service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FormRequest(u64);
+
+impl FormRequest {
+    pub(crate) const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+}
+
+/// Metadata copied from the resolved declaration, never inferred from its name.
+/// Streams have no declared effect classification and carry `effects: None`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormHelp {
+    pub title: Option<Arc<str>>,
+    pub description: Option<Arc<str>>,
+    pub parameters: Arc<[Param]>,
+    pub effects: Option<Effects>,
+}
+
+/// One reply. Consumers require both the outstanding request and the whole key.
+/// A later selection, revision, registry, input or context generation invalidates it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormAnswer {
+    pub request: FormRequest,
+    pub key: AnalysisKey,
+    pub line: LineId,
+    pub value: Result<hbs_plan::FormAnswer, hbs_plan::FormError>,
+    /// The exact unit grammar of this registry generation, including pack units.
+    pub units: Arc<hbs_schema::UnitTable>,
+    /// `None`: no declaration metadata was supplied; not an empty description.
+    pub help: Option<Arc<FormHelp>>,
+    /// A resolved declaration whose metadata could not be read.
+    pub help_error: Option<Arc<str>>,
+}
+
+/// Immutable inputs retained by one published analysis. No form lookup reopens files.
+pub(crate) struct FormSources {
+    files: Vec<FormFile>,
+    groups: Vec<(hbs_catalog::CommandId, usize)>,
+    profile: Option<(hbs_bench::DutProfile, Option<usize>)>,
+    listed: Vec<FormProfile>,
+    registry: Arc<hbs_catalog::Registry>,
+    units: Arc<hbs_schema::UnitTable>,
+}
+
+enum FormProfile {
+    Loaded(Box<hbs_bench::DutProfile>),
+    Unavailable(hbs_schema::Name, String),
+}
+
+struct FormFile {
+    text: Arc<hbs_text::TextDocument>,
+    script: Arc<hbs_script::Script>,
+    digest: hbs_schema::Digest,
+    imports: Vec<(LineId, hbs_plan::ImportTarget)>,
+}
+
+impl FormSources {
+    pub(crate) fn capture(
+        input: &hbs_plan::PlanInput<'_>,
+        ready: &crate::RegistryReady,
+        document: &Arc<hbs_text::TextDocument>,
+        script: &Arc<hbs_script::Script>,
+    ) -> Arc<Self> {
+        let by_script: std::collections::HashMap<_, _> = ready
+            .offers()
+            .iter()
+            .map(|offer| {
+                let group = &ready.pack_groups()[offer.first];
+                (Arc::as_ptr(&group.script), group)
+            })
+            .collect();
+        let files = input
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, file)| {
+                let (text, script) = if i == 0 {
+                    (document.clone(), script.clone())
+                } else if let Some(group) = by_script.get(&std::ptr::from_ref(file.script)) {
+                    (group.document.clone(), group.script.clone())
+                } else {
+                    (
+                        Arc::new(file.document.clone()),
+                        Arc::new(file.script.clone()),
+                    )
+                };
+                FormFile {
+                    text,
+                    script,
+                    digest: file.digest.clone(),
+                    imports: file.imports.clone(),
+                }
+            })
+            .collect();
+        let listed = input
+            .listed
+            .iter()
+            .map(|entry| match entry {
+                hbs_plan::Listed::Profile(dut) => {
+                    FormProfile::Loaded(Box::new(dut.profile.clone()))
+                }
+                hbs_plan::Listed::NotLoaded { name, reason } => {
+                    FormProfile::Unavailable(name.clone(), reason.clone())
+                }
+            })
+            .collect();
+        Arc::new(Self {
+            files,
+            groups: input.pack_groups.to_vec(),
+            profile: input.dut.map(|dut| (dut.profile.clone(), dut.procedures)),
+            listed,
+            registry: ready.snapshot().registry.clone(),
+            units: Arc::new(input.registry.units().clone()),
+        })
+    }
+
+    pub(crate) fn answer(
+        &self,
+        request: FormRequest,
+        key: AnalysisKey,
+        line: LineId,
+    ) -> FormAnswer {
+        let files = self
+            .files
+            .iter()
+            .map(|file| hbs_plan::SourceFile {
+                document: &file.text,
+                script: &file.script,
+                digest: &file.digest,
+                imports: file.imports.clone(),
+            })
+            .collect::<Vec<_>>();
+        let listed = self
+            .listed
+            .iter()
+            .map(|entry| match entry {
+                FormProfile::Loaded(profile) => hbs_plan::Listed::Profile(hbs_plan::DutInput {
+                    profile,
+                    procedures: None,
+                }),
+                FormProfile::Unavailable(name, reason) => hbs_plan::Listed::NotLoaded {
+                    name: name.clone(),
+                    reason: reason.clone(),
+                },
+            })
+            .collect::<Vec<_>>();
+        let input = hbs_plan::PlanInput {
+            files: &files,
+            pack_groups: &self.groups,
+            registry: &self.registry,
+            dut: self
+                .profile
+                .as_ref()
+                .map(|(profile, procedures)| hbs_plan::DutInput {
+                    profile,
+                    procedures: *procedures,
+                }),
+            listed: &listed,
+        };
+        let value = hbs_plan::form(&input, 0, line);
+        let (help, help_error) = match &value {
+            Ok(hbs_plan::FormAnswer::Resolved(form)) => match self.help(&form.command) {
+                Ok(help) => (Some(Arc::new(help)), None),
+                Err(reason) => (None, Some(reason.into())),
+            },
+            _ => (None, None),
+        };
+        FormAnswer {
+            request,
+            key,
+            line,
+            value,
+            units: self.units.clone(),
+            help,
+            help_error,
+        }
+    }
+
+    fn help(&self, command: &hbs_plan::FormCommand) -> Result<FormHelp, String> {
+        use hbs_catalog::{CommandId, CommandKind, CommandOrigin};
+        use hbs_plan::{CallOrigin, FormCommand};
+        match command {
+            FormCommand::Action {
+                type_id,
+                verb,
+                vendor: None,
+                ..
+            } => {
+                let definition=self.registry.commands().iter().find(|command|{
+                    matches!(&command.kind, CommandKind::Member{type_id:id,member,reading:false} if id==type_id && member==verb)
+                }).ok_or("명령 선언을 찾을 수 없음")?;
+                Ok(FormHelp::from_definition(definition))
+            }
+            FormCommand::Action {
+                type_id,
+                verb,
+                vendor: Some(vendor),
+                ..
+            } => {
+                let declaration = self
+                    .registry
+                    .vendors()
+                    .actions
+                    .iter()
+                    .find(|item| {
+                        item.device_type == *type_id
+                            && item.vendor == *vendor
+                            && item.action == *verb
+                    })
+                    .ok_or("명령 선언을 찾을 수 없음")?;
+                Ok(FormHelp {
+                    title: None,
+                    description: None,
+                    parameters: declaration.params.clone().into(),
+                    effects: None,
+                })
+            }
+            FormCommand::Start {
+                type_id, stream, ..
+            } => {
+                let stream = self
+                    .registry
+                    .type_by_id(type_id)
+                    .and_then(|ty| ty.stream(stream))
+                    .ok_or("스트림 선언을 찾을 수 없음")?;
+                Ok(FormHelp {
+                    title: stream.title.as_deref().map(Arc::from),
+                    description: stream.help.as_deref().map(Arc::from),
+                    parameters: stream.params.clone().into(),
+                    effects: None,
+                })
+            }
+            FormCommand::Call { name, origin } => {
+                let (file, group, origin) = match origin {
+                    CallOrigin::Pack { id } => {
+                        let command = self
+                            .registry
+                            .commands()
+                            .iter()
+                            .find(|c| c.id == *id)
+                            .ok_or("팩 그룹 선언을 찾을 수 없음")?;
+                        return Ok(FormHelp::from_definition(command));
+                    }
+                    CallOrigin::File { file } => (*file, name.as_str(), CommandOrigin::ProjectFile),
+                    CallOrigin::Procedure { file } => (
+                        *file,
+                        name.as_str()
+                            .strip_prefix("dut.")
+                            .ok_or("DUT 절차 이름을 읽지 못함")?,
+                        CommandOrigin::DutProcedure,
+                    ),
+                };
+                let file = self
+                    .files
+                    .get(file as usize)
+                    .ok_or("그룹 원문 파일을 읽지 못함")?;
+                let node=file.script.nodes.iter().find(|node|{
+                    matches!(&node.kind,hbs_script::NodeKind::Group(name) if name.value.as_str()==group)
+                }).ok_or("명령 선언을 찾을 수 없음")?;
+                let id = CommandId {
+                    name: hbs_schema::TypeName::new(group).ok_or("그룹 이름을 읽지 못함")?,
+                    major: None,
+                };
+                let definition =
+                    hbs_catalog::group_command(id, node, &file.text, origin, &self.registry)
+                        .map_err(|error| match error {
+                            hbs_catalog::GroupCommandError::NotAGroup => {
+                                "그룹 정의가 아님".to_owned()
+                            }
+                            hbs_catalog::GroupCommandError::NotInDocument => {
+                                "그룹 정의가 현재 원문에 없음".to_owned()
+                            }
+                            hbs_catalog::GroupCommandError::Param { line, diagnostic } => {
+                                format!("그룹 인자 {line}줄 · {}", diagnostic.message)
+                            }
+                        })?;
+                Ok(FormHelp::from_definition(&definition))
+            }
+        }
+    }
+}
+
+impl FormHelp {
+    fn from_definition(definition: &hbs_catalog::CommandDef) -> Self {
+        Self {
+            title: definition.title.as_deref().map(Arc::from),
+            description: definition.help.as_deref().map(Arc::from),
+            parameters: definition.params.clone().into(),
+            effects: Some(definition.effects.clone()),
+        }
+    }
+}

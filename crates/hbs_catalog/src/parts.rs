@@ -24,6 +24,8 @@ pub struct RegistryParts {
     pub packs: Vec<PackPart>,
     /// `[type]` of the project file: the type name and the major it pins, in file order.
     pub type_pins: Vec<(TypeName, u32)>,
+    /// Host-validated descriptor declarations; admission still checks selected providers.
+    pub vendor: Vec<crate::VendorDeclaration>,
     /// `[pack]` pins of the project file that name no found pack: the id and the requirement
     /// as written, in file order.
     pub unmatched_pins: Vec<(TypeName, String)>,
@@ -89,7 +91,8 @@ pub enum PinFit {
     },
 }
 
-/// One type file of a pack, read and parsed, not decoded.
+/// One exact TOML file of a pack, read and parsed. Registry parts use it for type files;
+/// the files layer also retains this plain value for a validated descriptor's provenance.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypeFilePart {
     /// The path as the manifest writes it.

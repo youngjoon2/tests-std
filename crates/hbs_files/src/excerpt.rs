@@ -42,9 +42,14 @@ enum Unit {
 /// `at.start` is past the end of `bytes`, or inside a UTF-8 sequence or the byte order mark:
 /// no column names it.
 pub fn excerpt(bytes: &[u8], at: ByteRange) -> Option<Excerpt> {
+    excerpt_at(bytes, at.start)
+}
+
+/// The same excerpt at a byte offset, for IO callers that do not depend on hbs_text.
+pub fn excerpt_at(bytes: &[u8], offset: usize) -> Option<Excerpt> {
     let first = if bytes.starts_with(BOM) { BOM.len() } else { 0 };
     // The front and the back of the byte order mark are both column 1; inside it is no place.
-    let offset = match at.start {
+    let offset = match offset {
         0 => first,
         inside if inside < first => return None,
         offset => offset,

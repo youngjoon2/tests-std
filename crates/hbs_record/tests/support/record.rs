@@ -261,6 +261,7 @@ pub fn confirm(outcome: LineOutcome) -> EventBody {
 /// A verdict line of an `expect` at `step` without a window.
 pub fn judged(step: StepRef, verdict: Verdict) -> EventBody {
     EventBody::Verdict(VerdictEvent {
+        unrun: None,
         step,
         mode: Mode::Expect,
         window: None,
@@ -296,6 +297,8 @@ pub fn safe(outcome: LineOutcome) -> EventBody {
         clock: Some(ClockName::Virtual),
         outcome,
         channels: vec![SafeChannelLine {
+            reason: None,
+
             channel: "1".to_owned(),
             commanded: Some(true),
         }],
@@ -305,6 +308,8 @@ pub fn safe(outcome: LineOutcome) -> EventBody {
 
 pub fn end_state(channel: &str, state: EndState) -> EventBody {
     EventBody::EndState(EndStateEvent {
+        reason: None,
+
         role: name("main"),
         channel: channel.to_owned(),
         state,

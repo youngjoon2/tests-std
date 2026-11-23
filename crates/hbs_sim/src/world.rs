@@ -15,6 +15,9 @@ use crate::reply::TwinReply;
 use crate::run::Live;
 use crate::setup::{Setup, build};
 
+mod faults;
+use faults::Faults;
+
 /// The most change instants one [`World::advance`] passes (sections 6.3 and 6.4): the
 /// activation times of waiting rules and the instants of waiting `later` blocks, an instant
 /// that is both counted once. When one more comes before the time asked for, the advance is
@@ -71,6 +74,8 @@ pub struct World {
     /// The events produced and not taken yet, oldest first (section 3.1). Never more than
     /// [`MAX_PENDING_EVENTS`].
     events: VecDeque<TwinEvent>,
+    units: UnitTable,
+    faults: Option<Faults>,
 }
 
 impl World {
@@ -95,6 +100,8 @@ impl World {
             setup,
             live,
             events,
+            units: units.clone(),
+            faults: None,
         })
     }
 
@@ -107,11 +114,13 @@ impl World {
     /// twin's share of the fault at a call, and [`World::fault_ahead`] tells a host the fault
     /// at the next call.
     ///
-    /// Not in this stage: the answer is `Err(SimError::NotInThisStage)` for every plan, the
-    /// empty one included. Package S3-F1 writes it (description document 28.1).
-    pub fn with_faults(self, plan: FaultPlan) -> Result<World, SimError> {
-        let _ = plan;
-        Err(SimError::NotInThisStage)
+    pub fn with_faults(mut self, plan: FaultPlan) -> Result<World, SimError> {
+        let mut faults = Faults::new(plan, &self.setup, &self.units)?;
+        if let Some(previous) = self.faults.take() {
+            faults.counts = previous.counts;
+        }
+        self.faults = Some(faults);
+        Ok(self)
     }
 
     /// The fault at the next call of `member` of `role` (description document 28.7): the
@@ -121,11 +130,12 @@ impl World {
     /// twin's share itself. It changes nothing.
     ///
     /// A world [`World::new`] builds has no fault plan, so the answer is `None` for every role
-    /// and member. Since [`World::with_faults`] is not in this stage, that is every world of
-    /// this stage; package S3-F1 writes the answer of a world with a plan.
+    /// and member. Asking never advances a counter.
     pub fn fault_ahead(&self, role: &Name, member: &Name) -> Option<&FaultKind> {
-        let _ = (role, member);
-        None
+        self.faults
+            .as_ref()?
+            .ahead(role, member)
+            .map(|fault| &fault.kind)
     }
 
     /// The current virtual time.
@@ -144,6 +154,7 @@ impl World {
             setup,
             live,
             events,
+            ..
         } = self;
         if to < live.now {
             return Err(SimError::TimeBackwards { now: live.now, to });
@@ -175,10 +186,79 @@ impl World {
         member: &Name,
         args: &[(Name, Value)],
     ) -> Result<TwinReply, SimError> {
+        if self.setup.twin(role).is_none() {
+            return Err(SimError::UnknownRole(role.clone()));
+        }
+        let fault = self
+            .faults
+            .as_mut()
+            .and_then(|faults| faults.count(role, member));
+        if self.supports(role, member)
+            && let Some(faults::CheckedFault {
+                kind: FaultKind::Reject { detail },
+                ..
+            }) = &fault
+        {
+            return Ok(TwinReply::Refused {
+                detail: detail.clone(),
+            });
+        }
+        let reply = self.invoke_plain(role, member, args)?;
+        if let (
+            TwinReply::Done { values },
+            Some(faults::CheckedFault {
+                replacement: Some((field, value)),
+                ..
+            }),
+        ) = (&reply, fault)
+        {
+            let twin = self
+                .setup
+                .twin(role)
+                .ok_or_else(|| SimError::UnknownRole(role.clone()))?;
+            let reading = twin
+                .device_type
+                .reading(member)
+                .ok_or_else(|| crate::expr::unknown(role, member))?;
+            let mut given: Vec<_> = values
+                .iter()
+                .filter(|item| item.name != field)
+                .map(|item| (&item.name, item.value.clone()))
+                .collect();
+            given.push((&field, value));
+            return crate::run::placed(role, reading, given)
+                .map(|values| TwinReply::Done { values });
+        }
+        Ok(reply)
+    }
+
+    fn supports(&self, role: &Name, member: &Name) -> bool {
+        self.setup.twin(role).is_some_and(|twin| {
+            if twin.device_type.verb(member).is_some() {
+                twin.verbs.iter().any(|entry| entry.verb == *member)
+            } else {
+                twin.device_type
+                    .reading(member)
+                    .is_some_and(|reading| reading.class != ReadingClass::Event)
+                    && twin
+                        .readings
+                        .iter()
+                        .any(|entry| entry.declared.name == *member)
+            }
+        })
+    }
+
+    fn invoke_plain(
+        &mut self,
+        role: &Name,
+        member: &Name,
+        args: &[(Name, Value)],
+    ) -> Result<TwinReply, SimError> {
         let World {
             setup,
             live,
             events,
+            ..
         } = self;
         let Some(twin) = setup.twin(role) else {
             return Err(SimError::UnknownRole(role.clone()));

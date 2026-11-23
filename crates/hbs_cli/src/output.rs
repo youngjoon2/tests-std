@@ -64,7 +64,7 @@ pub(crate) fn skipped(reason: SkipReason) -> &'static str {
 }
 
 /// The word of an end state that is not confirmed.
-fn end_state(state: EndState) -> Option<&'static str> {
+pub(super) fn end_state(state: EndState) -> Option<&'static str> {
     match state {
         EndState::Confirmed => None,
         EndState::Commanded => Some("지령됨(확인 불가)"),
@@ -124,16 +124,61 @@ pub(crate) fn lines(
 ) -> Vec<String> {
     let label = stage(result.source);
     let mut lines = Vec::new();
-    if !model {
+    if let Some(arm) = &result.arm_refusal {
+        let reason = arm
+            .reason
+            .as_ref()
+            .map(|detail| match &detail.text {
+                Some(text) => format!("{} ({text})", detail.kind),
+                None => detail.kind.clone(),
+            })
+            .unwrap_or_else(|| "제공 안 됨".into());
+        lines.push(format!("[{label}] 무장 거부: {reason}"));
+    }
+    if !model && result.source == Source::Simulated {
         lines.push(format!("[{label}] DUT 모델 없음"));
     }
-    lines.extend(result.tests.iter().map(|test| test_line(label, test)));
+    for test in &result.tests {
+        lines.push(test_line(label, test));
+        lines.extend(
+            test.lines
+                .iter()
+                .filter_map(|line| unrun_line(label, line, inputs)),
+        );
+    }
+    for file in &result.files {
+        for root in [file.setup.as_deref(), file.teardown.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            let mut scopes = vec![root];
+            while let Some(scope) = scopes.pop() {
+                lines.extend(
+                    scope
+                        .lines
+                        .iter()
+                        .filter_map(|line| unrun_line(label, line, inputs)),
+                );
+                scopes.extend(scope.children.iter().rev());
+            }
+        }
+    }
     lines.extend(
         result
             .files
             .iter()
             .filter_map(|file| file_line(label, file, inputs)),
     );
+    for failure in &result.cleanup_failures {
+        let location = failure.step.as_ref().map_or_else(
+            || format!("기록 #{}", failure.n),
+            |step| position(step, inputs),
+        );
+        lines.push(format!(
+            "[{label}] 정리 실패: {location} ({})",
+            failure.kind
+        ));
+    }
     lines.extend(result.end_states.iter().filter_map(|end| {
         end_state(end.state).map(|word| {
             format!(
@@ -145,6 +190,31 @@ pub(crate) fn lines(
     }));
     lines.push(format!("기록: {}", folder.display()));
     lines
+}
+
+fn position(step: &hbs_schema::StepRef, inputs: &[InputRef]) -> String {
+    let input = inputs
+        .iter()
+        .find(|input| input.input == step.input)
+        .map_or(step.input.as_str(), |input| input.path.as_str());
+    let path = step
+        .path
+        .iter()
+        .map(|segment| segment.as_text())
+        .collect::<Vec<_>>()
+        .join("/");
+    format!("{input}:{} [{path}]", step.line)
+}
+
+fn unrun_line(label: &str, line: &hbs_record::LineResult, inputs: &[InputRef]) -> Option<String> {
+    let cause = line.blocked_by.as_ref()?;
+
+    Some(format!(
+        "[{label}] {}: 계획 {}; 원인 {}",
+        verdict(line.verdict),
+        position(&line.step, inputs),
+        position(cause, inputs)
+    ))
 }
 
 #[cfg(test)]
@@ -193,6 +263,9 @@ mod tests {
 
     fn result(source: Source, tests: Vec<TestResult>, ends: Vec<EndState>) -> RunResult {
         RunResult {
+            rehearsal: false,
+            control_lost: false,
+            arm_refusal: None,
             complete: true,
             refused: false,
             faults: vec![],
@@ -207,6 +280,7 @@ mod tests {
                 })
                 .collect(),
             files: vec![],
+            cleanup_failures: Vec::new(),
             attachments: vec![],
         }
     }
@@ -305,7 +379,47 @@ mod tests {
     }
 
     #[test]
-    fn a_run_without_a_model_says_so_first_and_unconfirmed_end_states_follow_the_tests() {
+    fn an_unrun_group_check_shows_its_planned_position_and_setup_cause() {
+        let mut test = test(Verdict::Error, true, false);
+        test.lines.push(hbs_record::LineResult {
+            step: StepRef {
+                input: fake('b'),
+                line: 8,
+                path: vec![ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Call(15)],
+            },
+            blocked_by: Some(StepRef {
+                input: fake('a'),
+                line: 5,
+                path: vec![ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Setup],
+            }),
+            verdict: Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
+        });
+        let inputs = [
+            InputRef {
+                kind: InputKind::Test,
+                path: "case.hbt".into(),
+                input: fake('a'),
+            },
+            InputRef {
+                kind: InputKind::Test,
+                path: "group.hbt".into(),
+                input: fake('b'),
+            },
+        ];
+        let shown = lines(
+            &result(Source::Simulated, vec![test], vec![]),
+            true,
+            &inputs,
+            Path::new("f"),
+        );
+        assert_eq!(
+            shown[1],
+            "[시뮬레이션 실행] 미평가(앞의 오류): 계획 group.hbt:8 [file/test:1/call:15]; 원인 case.hbt:5 [file/test:1/setup]"
+        );
+    }
+
+    #[test]
+    fn bench_end_states_follow_the_tests_and_model_status_belongs_to_simulation() {
         let shown = lines(
             &result(
                 Source::Bench,
@@ -324,7 +438,6 @@ mod tests {
         assert_eq!(
             shown,
             [
-                "[벤치 실행] DUT 모델 없음",
                 "[벤치 실행] 판정 없음: 전원 켜기",
                 "[벤치 실행] 끝 상태 main 채널 1: 지령됨(확인 불가)",
                 "[벤치 실행] 끝 상태 main 채널 1: 실패",
@@ -367,6 +480,9 @@ mod tests {
     #[test]
     fn a_file_scope_that_went_wrong_has_its_line_after_the_tests() {
         let file = |letter, setup_failed, cleanup_failed, engine_released| FileResult {
+            setup: None,
+            teardown: None,
+
             input: fake(letter),
             setup_failed,
             cleanup_failed,

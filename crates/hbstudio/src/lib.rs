@@ -24,6 +24,8 @@
 mod assembly;
 mod commands;
 mod commands_part2;
+mod commands_part3;
+mod commands_part4;
 mod inputs;
 mod items;
 mod notices;
@@ -44,6 +46,12 @@ pub use commands_part2::{
     COMMAND_EDITOR_COMPLETIONS, COMMAND_EDITOR_NEXT_DIAGNOSTIC, COMMAND_EDITOR_PREVIOUS_DIAGNOSTIC,
     COMMAND_EDITOR_QUICK_FIX, COMMANDS_PART2,
 };
+pub use commands_part3::{
+    COMMAND_PICK_DUT, COMMAND_VIEW_DIAGRAM, COMMAND_VIEW_SOURCE, COMMAND_VIEW_STEPS,
+    COMMANDS_STAGE3, PANEL_COMMAND, PANEL_PROBLEMS, SUBVIEW_DIAGRAM, SUBVIEW_SOURCE, SUBVIEW_STEPS,
+};
+pub use commands_part4::{COMMANDS_STAGE4, PANEL_RESULTS, PANEL_RUN, RUN_SETTINGS_DIALOG};
+pub use hbs_station::EnginePlace;
 pub use inputs::AppInputs;
 pub use notices::{NOTICES_MAX, Notice, NoticeLevel, NoticeLog};
 pub use status::{

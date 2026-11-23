@@ -1,0 +1,3 @@
+hbs-transcript 1 link unanswered peer
+> {"id":"rpc:1","jsonrpc":"2.0","method":"shutdown","params":{}}
+! hold

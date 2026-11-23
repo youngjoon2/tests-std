@@ -1,0 +1,4 @@
+hbs-driver-fixture-digests 1
+file|pack.toml|sha256:89c0cd8808eb64fdd155f4d3d911c07bb4598450ea437b7169d67a1b9810ec40
+file|relay.driver.toml|sha256:e703042510e4d642a236c22ec79d48f2c5266b263171916e8c5e447e49891e1c
+pack|example.drain_relay|sha256:99f7bc813a384fc7d60b2f0278f67c00c073e22840896af8cb4a072b1e979d22

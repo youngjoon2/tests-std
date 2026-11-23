@@ -24,6 +24,7 @@ mod address;
 mod bench;
 mod decode_model;
 mod decode_profile;
+pub mod descriptor;
 mod dut_file;
 mod fingerprint;
 mod identity;
@@ -34,6 +35,7 @@ mod model;
 mod profile;
 mod project;
 mod read;
+pub mod template;
 mod wiring;
 
 #[cfg(feature = "fixtures")]

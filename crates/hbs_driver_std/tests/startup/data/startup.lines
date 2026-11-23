@@ -1,0 +1,5 @@
+hbs-driver-startup 1
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1,"host":{"name":"example_host","version":"1"},"manifest_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+{"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"missing --descriptor"}},"id":1,"jsonrpc":"2.0"}
+{"jsonrpc":"2.0","method":"initialize"}
+{"jsonrpc":"2.0","id":1,"method":"shutdown","params":{}}

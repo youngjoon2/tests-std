@@ -78,6 +78,7 @@ impl Judgement {
     pub(crate) fn into_event(self, step: StepRef, mode: Mode, clock: ClockName) -> VerdictEvent {
         let timed = self.window.is_some() || self.evidence.is_some();
         VerdictEvent {
+            unrun: None,
             step,
             mode,
             window: self.window,
@@ -430,6 +431,16 @@ impl Line {
     /// Whether the line is judged.
     pub(crate) fn decided(&self) -> bool {
         self.decided
+    }
+
+    pub(crate) fn pause(&mut self) -> Option<Judgement> {
+        (!self.decided).then(|| {
+            self.judged(
+                None,
+                None,
+                Verdict::Inconclusive(InconclusiveReason::PausedInWindow),
+            )
+        })
     }
 
     /// The judging interval.

@@ -65,7 +65,7 @@ fn start(policy: DevicePolicy) -> Result<(Server, Events), Refused> {
         consumed: false,
     };
     platform::check_served_stdio().map_err(refused)?;
-    let (events, receive) = queue::channel();
+    let (events, receive) = queue::channel(policy.reserve);
     let writer = Arc::new(Writer::new("stdout"));
     // No writer in the core: the end of the input (EOF, a read fault, a full
     // receive queue) leaves the output open for the answers still to come.
@@ -162,7 +162,7 @@ mod tests {
     /// process's stdio: nothing is read, and nothing is written until the
     /// test runs the writer. The receiver keeps the event stream open.
     fn served() -> (Server, queue::Receiver) {
-        let (events, receive) = queue::channel();
+        let (events, receive) = queue::channel(0);
         let writer = Arc::new(Writer::new("stdout"));
         let core = Arc::new(Core::new(
             events,
@@ -232,14 +232,11 @@ mod tests {
     }
 
     #[test]
-    fn a_reserve_above_zero_is_refused_before_this_process_s_stdio_is_taken() {
+    fn an_invalid_reserve_is_refused_before_this_process_s_stdio_is_taken() {
         // Contract 31: a reserve not below EVENT_CAPACITY is refused for good;
-        // any other reserve above zero is the stage stub (S3-N1). Neither
-        // takes this process's stdio, so a later call may still serve. No
+        // neither invalid value takes stdio, so a later call may still serve. No
         // other test of this crate's library calls `serve_stdio`.
         for (reserve, kind) in [
-            (1, ErrorKind::NotInThisStage),
-            (crate::EVENT_CAPACITY - 1, ErrorKind::NotInThisStage),
             (crate::EVENT_CAPACITY, ErrorKind::InvalidReserve),
             (usize::MAX, ErrorKind::InvalidReserve),
         ] {
@@ -258,7 +255,8 @@ mod tests {
         // takes this test process's stdio; it is cleared after.
         SERVING.store(true, Ordering::SeqCst);
         for (reserve, kind) in [
-            (1, ErrorKind::NotInThisStage),
+            (1, ErrorKind::AlreadyServing),
+            (crate::EVENT_CAPACITY - 1, ErrorKind::AlreadyServing),
             (crate::EVENT_CAPACITY, ErrorKind::InvalidReserve),
             (0, ErrorKind::AlreadyServing),
         ] {

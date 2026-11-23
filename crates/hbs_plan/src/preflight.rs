@@ -129,6 +129,8 @@ pub enum PreflightKind {
     GroupNotOffered,
     /// Bench: the wired driver belongs to a pack that is not enabled on this machine.
     DriverNotEnabled,
+    /// Host requirement: no stage-three evidence is real-device verification.
+    VerificationUnavailable,
     /// A code command (stage 5). The plan of this stage holds no code command: a line that
     /// calls one has the binding's `not-supported-yet`, so its plan does not reach preflight.
     NotSupportedYet,
@@ -155,6 +157,7 @@ impl PreflightKind {
             PreflightKind::DriverTypeMismatch => "driver-type-mismatch",
             PreflightKind::GroupNotOffered => "group-not-offered",
             PreflightKind::DriverNotEnabled => "driver-not-enabled",
+            PreflightKind::VerificationUnavailable => "verification-unavailable",
             PreflightKind::NotSupportedYet => "not-supported-yet",
         }
     }
@@ -366,6 +369,19 @@ fn simulated(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: 
             .map(|(_, kind, twin)| (*kind, *twin))
     };
     for (invoke, at) in &lines.invokes {
+        if let Some(vendor) = &invoke.vendor {
+            found.refuse(
+                PreflightKind::CannotSimulate,
+                Some(*at),
+                format!(
+                    "{}.{}.{}",
+                    invoke.role.as_str(),
+                    vendor.as_str(),
+                    invoke.verb.as_str()
+                ),
+            );
+            continue;
+        }
         let Some((kind, twin)) = twin_of(&invoke.role) else {
             continue;
         };
@@ -475,6 +491,7 @@ fn model_events(plan: &Plan, input: &PreflightInput<'_>, model: &SimModel, found
 
 /// The bench's wiring of the plan's roles (6.2, the second item; plan OD-36 (a)).
 fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &mut Found) {
+    let lines = Lines::of(plan);
     let wires = wires_for(bench, &input.dut.name);
     for role in plan.roles() {
         let subject = role.role.as_str().to_owned();
@@ -523,6 +540,36 @@ fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &
             }
             if !driver.implements.contains(&role.type_id) {
                 found.refuse(PreflightKind::DriverTypeMismatch, None, subject.clone());
+            }
+            for (invoke, at) in &lines.invokes {
+                if invoke.role != role.role {
+                    continue;
+                }
+                if let Some(vendor) = &invoke.vendor {
+                    let provides = crate::descriptor::providers(
+                        input.registry.vendors(),
+                        &role.type_id,
+                        vendor,
+                        &invoke.verb,
+                    )
+                    .is_ok_and(|entries| {
+                        entries
+                            .iter()
+                            .any(|entry| entry.pack == pack.id && entry.driver == driver.id)
+                    });
+                    if !provides {
+                        found.refuse(
+                            PreflightKind::DriverTypeMismatch,
+                            Some(*at),
+                            format!(
+                                "{}.{}.{}",
+                                role.role.as_str(),
+                                vendor.as_str(),
+                                invoke.verb.as_str()
+                            ),
+                        );
+                    }
+                }
             }
             for group in needs {
                 if !driver.groups.contains(group) {
@@ -600,18 +647,26 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> 
 /// The images the lines load (6.2, the image sentence).
 fn images(plan: &Plan, input: &PreflightInput<'_>, lines: &Lines<'_>, found: &mut Found) {
     for (invoke, at) in &lines.invokes {
-        let verb = plan
+        let kind = plan
             .roles()
             .iter()
             .find(|role| role.role == invoke.role)
-            .and_then(|role| type_of(input, role))
-            .and_then(|kind| kind.verb(&invoke.verb));
-        let Some(verb) = verb else {
+            .and_then(|role| type_of(input, role));
+        let Some(kind) = kind else {
+            continue;
+        };
+        let params = if let Some(vendor) = &invoke.vendor {
+            crate::descriptor::providers(input.registry.vendors(), &kind.id, vendor, &invoke.verb)
+                .ok()
+                .and_then(|entries| entries.first().map(|entry| entry.params.as_slice()))
+        } else {
+            kind.verb(&invoke.verb).map(|verb| verb.params.as_slice())
+        };
+        let Some(params) = params else {
             continue;
         };
         for (name, value) in &invoke.args {
-            let image = verb
-                .params
+            let image = params
                 .iter()
                 .any(|param| param.name == *name && param.value_type == ValueType::Image);
             if !image {

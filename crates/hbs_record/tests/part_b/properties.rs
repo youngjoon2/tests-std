@@ -150,6 +150,7 @@ fn write(
                 let step = line_of(next_line);
                 lines.push(judged(step.clone(), *verdict));
                 let line = LineResult {
+                    blocked_by: None,
                     step,
                     verdict: *verdict,
                 };
@@ -318,7 +319,8 @@ fn named(error: &FoldError) -> Option<usize> {
         | FoldError::AfterTail { n }
         | FoldError::MixedSource { n }
         | FoldError::Misplaced { n }
-        | FoldError::TooDeep { n } => usize::try_from(*n).ok(),
+        | FoldError::TooDeep { n }
+        | FoldError::TooManyLines { n, .. } => usize::try_from(*n).ok(),
         FoldError::NoHeader | FoldError::UnknownRecordVersion { .. } => None,
     }
 }

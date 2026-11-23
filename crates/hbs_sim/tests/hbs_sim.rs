@@ -16,7 +16,7 @@
 //! refusal (section 2.2, package S2-C3 row j0).
 //!
 //! And for contracts 24 and 44 widened (section 28, contract row S3-C1 d): the fault plan as a
-//! value, the stage stub of `World::with_faults`, no fault ahead in a world `World::new` builds
+//! value, plan validation and per-call faults, no fault ahead in a world `World::new` builds
 //! (`faults`), and the exported bound of one advance (`activations`).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a

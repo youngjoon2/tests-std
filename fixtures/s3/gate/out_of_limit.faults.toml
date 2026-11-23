@@ -1,0 +1,9 @@
+schema = 1
+
+[[fault]]
+role = "main"
+member = "voltage"
+occurrence = 1
+kind = "out_of_limit"
+field = "voltage"
+value = "20 V"

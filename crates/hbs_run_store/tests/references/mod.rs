@@ -9,7 +9,7 @@ use crate::support::{
     scenarios, scratch, write,
 };
 use hbs_record::{Event, EventBody, exit_code, fold};
-use hbs_run_store::{RunRecord, read_run};
+use hbs_run_store::{RunRecord, StoreError, read_run};
 use hbs_schema::Source;
 use hbs_wire::record::{MASK, mask_header};
 use std::path::Path;
@@ -50,7 +50,6 @@ fn every_reference_record_written_and_read_back_is_its_events_and_its_bytes() {
         let (file, record) = written(&out, &run_id(place), &events);
         assert_eq!(file, text.as_bytes(), "{id}: the file is the reference");
         assert_eq!(record.events, events, "{id}: the events read back");
-        assert_eq!(record.trailing, None, "{id}");
         let folded = fold(&record.events);
         assert_eq!(folded, Ok(result), "{id}: the fold of the record read back");
         assert_eq!(folded.map(|result| exit_code(&result)), Ok(exit), "{id}");
@@ -82,7 +81,6 @@ fn a_record_with_the_values_of_a_run_is_the_reference_after_the_header_mask() {
         events[0].body = EventBody::Header(header);
         let (file, record) = written(&out, &run, &events);
         assert_eq!(record.events, events, "{id}: the events read back");
-        assert_eq!(record.trailing, None, "{id}");
 
         let text = match String::from_utf8(file) {
             Ok(text) => text,
@@ -132,11 +130,17 @@ fn a_reference_record_cut_anywhere_reads_its_whole_lines_and_keeps_the_rest() {
             for offset in [0, 1, length / 2, length] {
                 let cut = start + offset;
                 write(&run.join(RECORD), &text[..cut]);
-                let expected = RunRecord {
-                    events: scenario.events[..whole].to_vec(),
-                    trailing: (offset > 0).then(|| text[start..cut].to_vec()),
+                let expected = if offset == 0 {
+                    Ok(RunRecord {
+                        events: scenario.events[..whole].to_vec(),
+                    })
+                } else {
+                    Err(StoreError::MissingLf {
+                        number: whole as u64 + 1,
+                        raw: text[start..cut].to_vec(),
+                    })
                 };
-                assert_eq!(read_run(&run), Ok(expected), "{id} cut at byte {cut}");
+                assert_eq!(read_run(&run), expected, "{id} cut at byte {cut}");
                 cuts += 1;
             }
             start += line.len();

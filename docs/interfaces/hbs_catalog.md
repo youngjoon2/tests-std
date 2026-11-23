@@ -922,7 +922,7 @@ S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은
 | 파일 | 바이트 | 줄 | sha256 |
 |---|---|---|---|
 | `pack.toml` | 530 | 31 | `71b2e2e915c2a3f94692e15c7da0fb5688e50fdd3c9876af87e8d0a49af09e01` |
-| `types/supply.type.toml` | 3247 | 144 | `9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b` |
+| `types/supply.type.toml` | 3247 | 144 | `7bab472fe7684813d5b2d46039ce1b77cc6c780e1f5214ad511666eb5528cc37` |
 | `types/relay.type.toml` | 1125 | 55 | `eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be` |
 | `types/debugger.type.toml` | 4953 | 248 | `18129ff230e233531de59cc8fb45dcdbbafc013988f218e0008c3185556f4c83` |
 | `types/console.type.toml` | 1326 | 72 | `8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931` |
@@ -1070,7 +1070,7 @@ pub struct PackEntry { pub id: TypeName, pub version: String, pub places: Vec<Pa
     pub digest: Digest, pub license: String, pub selected: bool, pub drivers: Vec<DriverSummary>, pub types: Vec<TypeId> }
 pub struct DriverSummary { pub id: TypeName, pub implements: Vec<TypeId>, pub groups: Vec<Name>, pub transports: Vec<Name> }
 // 적재기가 주는 조각
-pub struct RegistryParts { pub packs: Vec<PackPart>, pub type_pins: Vec<(TypeName, u32)>,
+pub struct RegistryParts { pub packs: Vec<PackPart>, pub type_pins: Vec<(TypeName, u32)>, pub vendor: Vec<VendorDeclaration>,
     pub unmatched_pins: Vec<(TypeName, String)>, pub not_read: Vec<PackPlace>, pub problems: Vec<PlaceProblem> }
 pub struct PackPart { pub place: PackPlace, pub folder: String, pub manifest: Option<ManifestPart>, pub state: PackState,
     pub digest: Option<Digest>, pub pin: PinFit, pub types: Vec<TypeFilePart>, pub groups: Vec<GroupFilePart>,
@@ -1253,6 +1253,8 @@ impl Registry {
 | `supply.setpoint@1` | 읽기 | observe | | | | | 100 ms | voltage와 limit, setpoint_readback, level |
 | `supply.output@1` | 읽기 | observe | | | | | 100 ms | output, setpoint_readback, level |
 | `supply.trip@1` | 읽기 | observe | protection | | | | | cause, measured, event |
+| `supply.protection_state@1` | 읽기 | observe | protection | | | | 100 ms | voltage와 current, setpoint_readback, level |
+| `supply.watchdog_state@1` | 읽기 | observe | watchdog | | | | 100 ms | state와 period, setpoint_readback, level |
 
 `relay@1`:
 
@@ -1672,6 +1674,7 @@ pub enum CatalogKind { /* 16.11절의 종류 */ SafeVerbInvalid }               
 ```rust
 pub fn read_type_word(text: &str, units: &UnitTable) -> Result<ValueType, CatalogKind>;
 pub fn read_typed_value(value: &TreeKind, value_type: &ValueType, units: &UnitTable) -> Result<Value, CatalogKind>;
+pub fn read_setting_value(value: &TreeKind, value_type: &ValueType, units: &UnitTable) -> Result<Value, CatalogKind>;
 pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -> Result<(Value, Value), CatalogKind>;
 ```
 
@@ -1681,17 +1684,44 @@ pub fn read_typed_range(text: &str, value_type: &ValueType, units: &UnitTable) -
 | `read_typed_value(value, value_type, units)` | 선언된 타입으로 읽는 값(16.6절의 리터럴 5): TOML 참거짓은 `bool`, TOML 정수는 `int`나 `address`, 문자열은 그 타입의 꼴(`"true"`, `0xFF`, 그 차원의 양 `12 V`, 글은 `"…"`, 바이트는 `hex"…"`, 경로와 이미지는 `'…'`, 열거의 낱말) | 양의 꼴은 `unit-missing`, `unit-unknown`, `value-type`(4.3절 "시간"의 표). 그 밖에 꼴이나 차원을 타입이 받지 않는 값은 `value-type` |
 | `read_typed_range(text, value_type, units)` | `"<아래> .. <위>"`: 순서가 있는 타입(양, `int`, `address`), 두 끝은 그 타입의 값(끝마다 글로 `read_typed_value`), 아래 끝이 위 끝보다 크지 않다. 두 끝은 범위 안이다 | 순서 없는 타입과 견줄 수 없는 두 끝은 `value-type`, 꼴이 다르면 `range-invalid`, 아래가 위보다 크면 `range-order`, 그 밖은 처음 실패한 끝의 종류 |
 
-- 셋 다 순수하고 어떤 입력에도 panic하지 않으며 같은 입력에 같은 답이다. 오류는 종류뿐이고 글이 없다: 사용자가 보는 글은 그 값을 보이는 쪽이 싣는다(2절의 규칙).
+- 넷 다 순수하고 어떤 입력에도 panic하지 않으며 같은 입력에 같은 답이다. 오류는 종류뿐이고 글이 없다: 사용자가 보는 글은 그 값을 보이는 쪽이 싣는다(2절의 규칙).
+- `read_setting_value`는 장비의 `settings`와 역할의 `target` 자리다. `text` 타입의 TOML 문자열은 내용 그대로 `Value::Text`이고, 그 밖의 타입은 `read_typed_value`와 같다. 문자열의 공백·따옴표·개행을 제거하거나 다시 해석하지 않는다. 스키마의 글 기본값에도 같은 규칙이다. 타입 파일의 기본값 문법은 바뀌지 않는다(꾸러미 S3-C 판정 23절의 3, 24절의 15; S3-X/S3-N9p 계약 변경).
 - 복호기는 매개변수의 `type`, `default`, `range`를 이 함수들의 본문으로 읽는다(`src/forms.rs`). 복호기에는 이 문법 위에 타입 파일만의 규칙 하나가 더 있다: 양의 단위는 제품 단위이거나 그 파일이 선언한 단위여야 한다(`unit-foreign`, 16.7절). 그것은 타입 파일의 규칙이고 문법의 규칙이 아니라서 공개한 함수에는 없다. 공개한 함수는 `units`의 모든 단위를 받는다.
 - 읽기, 필드, 출력의 `type`(양과 열거를 받지 않는 자리, 16.4절)은 복호기만의 좁은 자리다. `read_type_word`는 매개변수 자리(모든 낱말)로 읽는다.
 - 1·2단계의 답은 그대로다: 복호기의 진단, 값, 글이 바뀌지 않는다(같은 본문을 옮겨 공개했을 뿐이다).
 
 ### 27.3 호출자가 가정하면 안 되는 것
 
-- 글의 타입 값이 TOML 문자열 그대로다. 아니다: 이 문법의 글 값은 `.hbt`의 글 꼴(`"…"`)이고, 따옴표 없는 문자열 `COM`은 `text`의 값이 아니다(16.6절의 리터럴 3, 5). 벤치 파일이나 DUT 프로필에 쓴 설정 값도 같은 문법으로 읽힌다(`hbs_plan.md` 18.6절).
+- 두 값 읽기의 글 규칙이 같다. `read_typed_value`는 타입 파일 자리의 `.hbt` 글 꼴(`"…"`)을 읽고, 설정 자리의 `read_setting_value`는 TOML 문자열 내용을 그대로 읽는다. 그 밖의 타입의 문법은 같다.
 - 범위를 읽은 것이 기본값이 그 범위 안이라는 뜻이다. 아니다: 복호기도 이 함수들도 기본값을 범위에 대 보지 않는다(16.1절).
 - `units`에 없는 단위를 다른 표에서 찾는다. 찾지 않는다: `unit-unknown`이다.
 
 ### 27.4 시험
 
+- `setting_text_is_the_exact_toml_contents_and_other_types_keep_the_grammar`: 빈 글, 공백, 따옴표, 개행, 한글과 다른 타입의 값을 손 기대에 견준다. 기존 타입 파일의 글 문법도 함께 보존한다.
+
 - `tests/grammar`: 4.3절과 16.4절의 낱말마다 값 타입, 표가 아는 팩 차원과 모르는 표, 낱말이 아닌 글과 열거의 세 실패, 16.6절의 타입마다 받는 꼴과 받지 않는 꼴, 다른 팩이 선언한 단위도 표의 단위로 받음, 범위의 받는 꼴과 네 실패. 그리고 같은 `type`, `default`, `range`를 쓴 매개변수 하나의 타입 파일을 사례 서른둘로 복호해, 복호기가 공개 함수의 값을 내거나 공개 함수가 거부한 값마다 같은 종류의 지적 하나를 낸다는 것(복호기가 공개한 문법을 쓰지 않게 되거나 공개 함수가 다른 자리로 읽는 변이를 잡는다).
+
+## 28. 벤더 선언의 색인 (계약 35, S3-C3a d)
+
+`VendorDeclaration`은 pack/driver(TypeName), device_type(TypeId), vendor/action(Name), params(Vec<Param>)를 가진다. descriptor의 `[verb.<벤더>.<동작>]`를 호스트 plan 검사로 읽은 선언이다. catalog는 bench 기술 파일을 읽지 않는다. 기본 DeviceType이나 twin에 동작을 몰래 더하지 않는다.
+
+`bind_vendor(&Registry, &[VendorDeclaration]) -> Result<VendorSet, VendorError>`가 선택된 레지스트리와 선언을 함께 받는다. VendorSet은 actions와 conflicts, VendorConflict는 device_type/vendor/action/packs다. actions의 순서는 type/vendor/action/pack/driver, 충돌 키에는 action 승자가 없다. VendorError는 UndeclaredPack, Namespace { pack, vendor }, UndeclaredDriver { pack, driver }, UndeclaredType이다. 마지막 오류는 레지스트리에 없거나 해당 드라이버가 implements하지 않은 타입이다.
+
+선언한 팩은 레지스트리에 selected로 있어야 하고 driver가 그 팩에 있어야 하며 해당 type을 implements해야 한다. vendor는 pack id의 첫 조각이다. 코드 팩의 허가 여부는 기존 팩 상태/적재 규칙을 지키고 이 색인이 승인하지 않는다. 동일 타입/vendor/action을 두 선택 팩이 제공하면 충돌이다. 같은 팩의 여러 드라이버가 같은 동작을 제공할 때도 params 스키마가 다르면 충돌이며, 같으면 각 드라이버의 제공 사실을 보존하고 실제 호출은 벤치가 선택한 드라이버로 한정한다. 같은 driver의 중복 선언은 충돌이다.
+
+S3-N9r에서 선택·충돌·정렬을 구현했다. 기존 Registry::new/build/commands/search의 답은 그대로다. N9d가 기술 파일의 적재·타입 검사 뒤 이 색인을 정적 결합/벤더 고유 칸에 연결한다. 일반 Registry를 빈 vendor 결과로 덮어 성공을 가장하지 않는다. 두 팩 충돌, 미선택 팩, namespace 불일치, 미선언 driver/type, params 불일치, 선언 순서가 달라도 같은 결과를 시험한다.
+
+S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet을 폼·완성이 같은 불변 레지스트리에서 읽을 자리가 없었으므로 `Registry::with_vendor(self, &[VendorDeclaration]) -> Result<Self, VendorError>`와 `vendors(&self) -> &VendorSet`을 더했다. with_vendor는 bind_vendor를 통과한 완전한 색인으로 교체하며 기본 타입·twin·명령·단위·팩 선택·허가 상태를 바꾸지 않는다. new의 확장 색인은 비었다. S3-N9d는 RegistryParts.vendor를 추가했으며 build가 이 목록을 같은 bind_vendor로 검사해 보관한다. 실패하면 확장 색인은 비우고 RegistryProblem::Vendor(VendorError)를 남긴다. 호스트가 이미 만든 불변 레지스트리에 목록을 붙일 때는 with_vendor를 쓴다. 직접 만든 빈 목록은 선언 없는 색인이고 파일 읽기 실패를 대신하지 않는다. 손 기준은 `fixtures/s3/catalog/vendor-index.lines`의 판 1과 정렬된 제공자 셋이다.
+
+선언을 type/vendor/action/pack/driver 순으로 검사하므로 잘못된 입력의 첫 오류도 입력 순서에 따라 바뀌지 않는다. params 스키마는 Param의 모든 선언 필드를 통째로 비교한다. 충돌의 packs는 중복 없는 팩 id 순이며 같은 팩 안의 충돌이면 하나다. 충돌 키 밖의 다른 동작은 남는다. 실패한 with_vendor는 일부를 채운 레지스트리를 반환하지 않는다. 선택된 NotEnabled 팩의 정적 선언을 읽은 것이 실행 허가가 되는 것은 아니다.
+
+드라이버 요약의 open_effects/identify/settings/target은 descriptor 드라이버이면 기술 파일의 선언이 원천이다. 매니페스트에도 같은 키가 있으면 key-conflict다. S3-N9d의 hbs_files::load_registry_with_drivers가 LoadedDescriptor에 선언과 검사 결과를 담고, 원본 파일 digest/범위를 보존하여 진단·검사 입력에 제공한다(판정 24.10, hbs_files.md 40절). 이 입구와 RegistryParts.vendor는 작은 계약 보완이며 손 vendor.driver.toml로 검사한다. 이 행의 DriverSummary 기존 네 멤버를 기본값으로 채우거나 모양을 바꾸지 않는다. 불러오지 못한 기술 파일은 원인이 있는 문제로 남고 미검사/미제공을 성공으로 바꾸지 않는다.
+
+시뮬레이터는 이 색인에 실행 능력을 추가하지 않는다. 벤더 동작이 정적으로 결합되어도 `시뮬레이션할 수 없음`이며, 무장 등급은 engine 계약을 따른다. N9r의 시험은 색인의 거부·충돌·제공자 보존과 기존 레지스트리 불변을 확인한다.
+
+## 29. std supply의 보호 되읽기 (S3-N2 작은 계약 변경, 판정 30)
+
+`protection` 그룹의 level 읽기 `protection_state`는 `voltage`(V, voltage 한계)와 `current`(A, current 한계)를 `setpoint_readback`으로 보고한다. `set_ovp`와 `set_ocp`의 `confirmed_by`는 이 읽기다. `watchdog` 그룹의 level 읽기 `watchdog_state`는 `state`(armed/disarmed/unknown, unknown은 미확인)와 `period`(s)를 같은 출처로 보고하며 `arm.confirmed_by`가 가리킨다. 둘 다 poll_period는 100 ms다. 쌍둥이는 기존 ovp/ocp/watchdog/period 상태에서 읽는다. 새로운 물리 의미나 실장비 검증을 만들지 않는다.
+
+현재 std 팩 파일과 독립 손 타입, 명령 표, 공급 팩 기대 다이제스트, 연결된 레지스트리/실행 입력 다이제스트와 기준 기록·대화록을 함께 다시 냈다. 바이트 해시는 PowerShell의 SHA-256으로 계산했고 제품 코덱으로 기준을 만들지 않았다. 앞 단계의 실행 사건 기대는 같고 새 입력을 가리키는 해시만 바뀐다. 1·2단계 명령 목록의 마지막 항목과 supply 읽기 수를 고친 이유도 이 두 선언이다(판정 24.13).

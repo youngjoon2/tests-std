@@ -1,0 +1,582 @@
+mod support;
+use futures::{StreamExt, executor::block_on};
+use hbs_wire::{
+    Known,
+    device::{self, Body, ErrorKind, Method, OpenMode, SafeReasonKind},
+};
+use support::*;
+
+#[test]
+fn eof_replays_saved_order_from_idle_blocked_and_grace_and_reaps_the_process() {
+    if supervised(
+        "serving::eof_replays_saved_order_from_idle_blocked_and_grace_and_reaps_the_process",
+    ) {
+        return;
+    }
+    for case in ["idle", "blocked", "grace"] {
+        let (mut connection, mut events, journal) = launch(case);
+        open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+        plan(
+            &mut connection,
+            "EXAMPLE1",
+            &[
+                ("a", "off", 0, if case == "grace" { 50 } else { 0 }),
+                ("b", "off", 0, 0),
+            ],
+        );
+        let call = if case != "idle" {
+            let call = pending(&mut connection, Method::DeviceInvoke, &call("wait", 3000));
+            entered(&mut events);
+            Some(call)
+        } else {
+            None
+        };
+        let (code, journal, stderr, _) = finish(connection, events, journal);
+        assert_eq!(code, 0, "{case}: {stderr}");
+        let safety: Vec<_> = journal
+            .lines()
+            .filter(|line| line.starts_with("safe "))
+            .collect();
+        assert_eq!(safety, ["safe EXAMPLE1 a off", "safe EXAMPLE1 b off"]);
+        assert!(stderr.contains("eof-safe EXAMPLE1 1 off commanded\nhbs-adapter: eof-safe EXAMPLE1 2 off commanded\nhbs-adapter: eof-safe end\n"));
+        assert!(journal.ends_with("close EXAMPLE1\nend 0\n"));
+        if call.is_some() {
+            assert_eq!(journal.matches("cancel c1\n").count(), 1);
+            assert!(
+                journal.find("released c1").unwrap() < journal.find("safe EXAMPLE1 a").unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_and_eof_share_refusal_reasons_and_continue_after_the_first_failure() {
+    if supervised(
+        "serving::explicit_and_eof_share_refusal_reasons_and_continue_after_the_first_failure",
+    ) {
+        return;
+    }
+    let (mut connection, events, journal) = launch("safe-failure");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(
+        &mut connection,
+        "EXAMPLE1",
+        &[("a", "fail", 0, 0), ("b", "off", 0, 0)],
+    );
+    let done: device::SafeDone = answer(
+        &mut connection,
+        Method::DeviceSafe,
+        &device::Safe {
+            device: "EXAMPLE1".into(),
+            deadline_ms: 1000,
+        },
+    );
+    assert!(!done.channels[0].commanded);
+    assert!(done.channels[1].commanded);
+    assert_eq!(
+        done.channels[0].reason.as_ref().unwrap().kind,
+        Known::Known(SafeReasonKind::DeviceRejected)
+    );
+    let (code, journal, stderr, _) = finish(connection, events, journal);
+    assert_eq!(code, 71);
+    assert_eq!(journal.matches("safe EXAMPLE1 a fail").count(), 2);
+    assert_eq!(journal.matches("safe EXAMPLE1 b off").count(), 2);
+    assert!(stderr.contains("not commanded (device_rejected): hand refusal␍␊EXAMPLE\n"));
+    assert!(stderr.contains("eof-safe end\n"));
+}
+
+#[test]
+fn absent_empty_and_closed_devices_are_distinct_and_do_not_create_safety_commands() {
+    if supervised(
+        "serving::absent_empty_and_closed_devices_are_distinct_and_do_not_create_safety_commands",
+    ) {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    for id in ["EXAMPLE1", "EXAMPLE2", "EXAMPLE3"] {
+        open(&mut connection, id, OpenMode::Normal);
+    }
+    plan(&mut connection, "EXAMPLE2", &[]);
+    let _: device::Empty = answer(
+        &mut connection,
+        Method::DeviceClose,
+        &device::Close {
+            device: "EXAMPLE3".into(),
+        },
+    );
+    let (code, journal, stderr, _) = finish(connection, events, journal);
+    assert_eq!(code, 70);
+    assert!(!journal.contains("safe "));
+    assert!(
+        stderr.contains("eof-safe EXAMPLE1 no plan\nhbs-adapter: eof-safe EXAMPLE2 empty plan\n")
+    );
+    assert!(!stderr.contains("eof-safe EXAMPLE3"));
+    assert_eq!(journal.matches("close EXAMPLE3").count(), 1);
+    let (connection, events, journal) = launch("idle");
+    let (code, _, stderr, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(stderr.contains("eof-safe end\n"));
+    assert!(!stderr.contains("no plan"));
+}
+
+#[test]
+fn safe_only_refuses_normal_callbacks_and_unknown_or_duplicate_bodies_leave_connection_usable() {
+    if supervised(
+        "serving::safe_only_refuses_normal_callbacks_and_unknown_or_duplicate_bodies_leave_connection_usable",
+    ) {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[]);
+    let result = error(
+        block_on(pending(
+            &mut connection,
+            Method::DeviceInvoke,
+            &call("read", 1000),
+        ))
+        .unwrap(),
+    );
+    assert_eq!(result.data.kind, Known::Known(ErrorKind::Rejected));
+    let health = error(
+        block_on(pending(
+            &mut connection,
+            Method::DeviceHealth,
+            &device::Health {
+                device: "EXAMPLE1".into(),
+            },
+        ))
+        .unwrap(),
+    );
+    assert_eq!(health.data.kind, Known::Known(ErrorKind::Rejected));
+    let subscribed = error(
+        block_on(pending(
+            &mut connection,
+            Method::DeviceSubscribe,
+            &device::Subscribe {
+                device: "EXAMPLE1".into(),
+                endpoint: "supply".into(),
+                stream: "alarm".into(),
+                channel: Some("a".into()),
+                credit: 1,
+            },
+        ))
+        .unwrap(),
+    );
+    assert_eq!(subscribed.data.kind, Known::Known(ErrorKind::Rejected));
+    let unknown = error(
+        block_on(
+            connection
+                .request("example.unknown", Some(&device::Empty {}.encode().unwrap()))
+                .unwrap(),
+        )
+        .unwrap(),
+    );
+    assert_eq!(unknown.data.kind, Known::Known(ErrorKind::Unsupported));
+    let mut fixture = include_str!("../../../../fixtures/s3/adapter/invalid-bodies.lines").lines();
+    assert_eq!(fixture.next(), Some("hbs-adapter-invalid-bodies 1"));
+    let duplicate = fixture.next().unwrap();
+    let duplicate = hbs_rpc::RawValue::from_string(duplicate.into()).unwrap();
+    let duplicate = error(
+        block_on(
+            connection
+                .request(Method::DeviceHealth.as_str(), Some(&duplicate))
+                .unwrap(),
+        )
+        .unwrap(),
+    );
+    assert_eq!(duplicate.data.kind, Known::Known(ErrorKind::Rejected));
+    assert!(duplicate.data.detail.unwrap().contains("DuplicateKey"));
+    let _: device::SafeDone = answer(
+        &mut connection,
+        Method::DeviceSafe,
+        &device::Safe {
+            device: "EXAMPLE1".into(),
+            deadline_ms: 1000,
+        },
+    );
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke "));
+    assert!(!journal.contains("health "));
+    assert!(!journal.contains("subscribe "));
+}
+
+#[test]
+fn expired_call_is_unknown_once_and_eof_cancels_the_still_running_worker() {
+    if supervised("serving::expired_call_is_unknown_once_and_eof_cancels_the_still_running_worker")
+    {
+        return;
+    }
+    let (mut connection, mut events, journal) = launch("blocked");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let pending = pending(&mut connection, Method::DeviceInvoke, &call("wait", 100));
+    entered(&mut events);
+    assert_eq!(
+        error(block_on(pending).unwrap()).data.kind,
+        Known::Known(ErrorKind::OutcomeUnknown)
+    );
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert_eq!(journal.matches("invoke EXAMPLE1 c1 wait").count(), 1);
+    assert_eq!(journal.matches("safe EXAMPLE1 a off").count(), 1);
+}
+
+#[test]
+fn stream_credit_and_mark_are_bounded_and_eof_is_independent_of_missing_credit() {
+    if supervised(
+        "serving::stream_credit_and_mark_are_bounded_and_eof_is_independent_of_missing_credit",
+    ) {
+        return;
+    }
+    let (mut connection, mut events, journal) = launch("stream");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let subscribed: device::Subscribed = answer(
+        &mut connection,
+        Method::DeviceSubscribe,
+        &device::Subscribe {
+            device: "EXAMPLE1".into(),
+            endpoint: "supply".into(),
+            stream: "alarm".into(),
+            channel: Some("a".into()),
+            credit: 1,
+        },
+    );
+    let first = match block_on(events.next()).unwrap() {
+        hbs_rpc::Event::Message(message) => {
+            device::Event::decode(message.field("params").unwrap())
+                .unwrap()
+                .value
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(first.seq, 1);
+    assert!(first.through.is_none());
+    assert_eq!(first.items[0].t.earliest, None);
+    assert_eq!(
+        first.items[0].clock,
+        Known::Known(hbs_schema::ClockName::Adapter)
+    );
+    let mark = pending(
+        &mut connection,
+        Method::DeviceMark,
+        &device::Mark {
+            subscription: subscribed.subscription.clone(),
+        },
+    );
+    let _: device::SafeDone = answer(
+        &mut connection,
+        Method::DeviceSafe,
+        &device::Safe {
+            device: "EXAMPLE1".into(),
+            deadline_ms: 1000,
+        },
+    );
+    notify(
+        &connection,
+        Method::DeviceCredit,
+        &device::Credit {
+            subscription: subscribed.subscription.clone(),
+            credit: 2,
+        },
+    );
+    let marked: device::Marked = result(block_on(mark).unwrap());
+    assert_eq!(marked.mark_seq, 3);
+    let (code, _, _, messages) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert_eq!(messages.len(), 2);
+    for (message, seq) in messages.into_iter().zip([2, 3]) {
+        let event = device::Event::decode(message.field("params").unwrap())
+            .unwrap()
+            .value;
+        assert_eq!(event.seq, seq);
+    }
+    let (mut connection, events, journal) = launch("stream");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let subscribed: device::Subscribed = answer(
+        &mut connection,
+        Method::DeviceSubscribe,
+        &device::Subscribe {
+            device: "EXAMPLE1".into(),
+            endpoint: "supply".into(),
+            stream: "alarm".into(),
+            channel: Some("a".into()),
+            credit: 0,
+        },
+    );
+    let mark = pending(
+        &mut connection,
+        Method::DeviceMark,
+        &device::Mark {
+            subscription: subscribed.subscription,
+        },
+    );
+    let (code, journal, _, messages) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(messages.is_empty());
+    assert!(journal.contains("safe EXAMPLE1 a off"));
+    drop(mark);
+}
+
+#[test]
+fn urgent_safe_and_cancel_pass_queued_normal_work_and_unknown_cancel_has_no_callback() {
+    if supervised(
+        "serving::urgent_safe_and_cancel_pass_queued_normal_work_and_unknown_cancel_has_no_callback",
+    ) {
+        return;
+    }
+    let (mut connection, mut events, journal) = launch("blocked");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let invoke = pending(&mut connection, Method::DeviceInvoke, &call("wait", 3000));
+    entered(&mut events);
+    let mut normals = Vec::new();
+    for _ in 0..4 {
+        normals.push(pending(
+            &mut connection,
+            Method::DeviceHealth,
+            &device::Health {
+                device: "EXAMPLE1".into(),
+            },
+        ));
+    }
+    let safe = pending(
+        &mut connection,
+        Method::DeviceSafe,
+        &device::Safe {
+            device: "EXAMPLE1".into(),
+            deadline_ms: 2000,
+        },
+    );
+    notify(
+        &connection,
+        Method::DeviceCancel,
+        &device::Cancel { call: "c1".into() },
+    );
+    let safe_done: device::SafeDone = result(block_on(safe).unwrap());
+    assert!(safe_done.channels[0].commanded);
+    let invoked: device::Invoked = result(block_on(invoke).unwrap());
+    assert_eq!(invoked.outcome, Known::Known(device::Outcome::Done));
+    for normal in normals {
+        let health: device::HealthDone = result(block_on(normal).unwrap());
+        assert_eq!(health.status, Known::Known(device::HealthStatus::Unknown));
+        assert!(health.detail.unwrap().contains("no independent health"));
+    }
+    notify(
+        &connection,
+        Method::DeviceCancel,
+        &device::Cancel { call: "c1".into() },
+    );
+    notify(
+        &connection,
+        Method::DeviceCancel,
+        &device::Cancel {
+            call: "unknown".into(),
+        },
+    );
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert_eq!(journal.matches("cancel c1\n").count(), 1);
+    assert!(!journal.contains("cancel unknown"));
+    assert!(journal.find("safe EXAMPLE1").unwrap() < journal.find("health EXAMPLE1").unwrap());
+}
+
+#[test]
+fn tunnel_input_unblocks_device_io_and_values_keep_adapter_time_and_raw_error_bytes() {
+    if supervised(
+        "serving::tunnel_input_unblocks_device_io_and_values_keep_adapter_time_and_raw_error_bytes",
+    ) {
+        return;
+    }
+    let (mut connection, mut events, journal) = launch("blocked");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let invoke = pending(&mut connection, Method::DeviceInvoke, &call("tunnel", 3000));
+    let mut saw_entry = false;
+    let tunnel = loop {
+        let hbs_rpc::Event::Message(message) = block_on(events.next()).unwrap() else {
+            panic!("expected tunnel or log");
+        };
+        match &message.kind {
+            hbs_rpc::MessageKind::Notification { method }
+                if method == Method::TunnelWrite.as_str() =>
+            {
+                break device::TunnelWrite::decode(message.field("params").unwrap())
+                    .unwrap()
+                    .value;
+            }
+            hbs_rpc::MessageKind::Notification { method } if method == Method::Log.as_str() => {
+                saw_entry = true
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(tunnel.bytes, [0, 255, 13, 10]);
+    notify(
+        &connection,
+        Method::TunnelRead,
+        &device::TunnelRead {
+            tunnel: tunnel.tunnel,
+            bytes: tunnel.bytes,
+        },
+    );
+    let invoked: device::Invoked = result(block_on(invoke).unwrap());
+    let value = &invoked.values[0].1;
+    assert_eq!(value.clock, Known::Known(hbs_schema::ClockName::Adapter));
+    assert_eq!(value.origin, Known::Known(hbs_schema::Origin::Commanded));
+    assert!(value.t.earliest.unwrap() <= value.t.latest);
+    let raw = error(
+        block_on(pending(
+            &mut connection,
+            Method::DeviceInvoke,
+            &call("raw_error", 1000),
+        ))
+        .unwrap(),
+    );
+    assert_eq!(
+        raw.data.detail.as_deref(),
+        Some("unparsed reply; received_hex=00ff0d0a")
+    );
+    let (code, journal, _, messages) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(journal.contains("tunnel-read tunnel:EXAMPLE 4"));
+    assert_eq!(messages.len(), if saw_entry { 1 } else { 2 });
+}
+
+#[test]
+fn an_uncancellable_callback_hits_the_process_deadline_without_overlapping_safety_io() {
+    if supervised(
+        "serving::an_uncancellable_callback_hits_the_process_deadline_without_overlapping_safety_io",
+    ) {
+        return;
+    }
+    let (mut connection, mut events, journal) = launch("blocked");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let invoke = pending(
+        &mut connection,
+        Method::DeviceInvoke,
+        // Its request deadline exceeds the bounded supervisor. Only adapter EOF ends this case.
+        &call("uncancellable", 3_600_000),
+    );
+    entered(&mut events);
+    let (code, journal, stderr, _) = finish(connection, events, journal);
+    assert_eq!(code, 72);
+    assert!(journal.contains("invoke EXAMPLE1 c1 uncancellable"));
+    assert!(!journal.contains("released c1"));
+    assert!(!journal.contains("safe "));
+    assert_eq!(journal.matches("cancel c1").count(), 1);
+    assert!(!stderr.contains("eof-safe end"));
+    drop(invoke);
+}
+
+#[test]
+fn shutdown_safes_then_closes_and_flushes_before_exit_and_failed_kick_safes_too() {
+    if supervised(
+        "serving::shutdown_safes_then_closes_and_flushes_before_exit_and_failed_kick_safes_too",
+    ) {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let _: device::Empty = answer(&mut connection, Method::Shutdown, &device::Empty {});
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(journal.ends_with("safe EXAMPLE1 a off\nclose EXAMPLE1\nend 0\n"));
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    notify(
+        &connection,
+        Method::DeviceKick,
+        &device::Kick {
+            device: "EXAMPLE1".into(),
+        },
+    );
+    // The failed kick itself ends this process, without closing stdin to trigger safety.
+    block_on(connection.wait()).unwrap();
+    let (code, journal, stderr, _) = finish(connection, events, journal);
+    assert_eq!(code, 74);
+    assert!(journal.contains("safe EXAMPLE1 a off"));
+    assert!(stderr.contains("Unsupported"));
+}
+
+#[test]
+fn safe_only_reads_a_declared_observation_in_its_saved_plan() {
+    if supervised("serving::safe_only_reads_a_declared_observation_in_its_saved_plan") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let read: device::Invoked = answer(&mut connection, Method::DeviceInvoke, &call("state", 1000));
+    assert_eq!(read.outcome, Known::Known(device::Outcome::Done));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(journal.contains("invoke EXAMPLE1 c1 state"));
+}
+
+#[test]
+fn safe_only_refuses_a_read_on_a_channel_outside_its_plan() {
+    if supervised("serving::safe_only_refuses_a_read_on_a_channel_outside_its_plan") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let mut request = call("state", 1000);
+    request.channel = Some("b".into());
+    let rejected =
+        error(block_on(pending(&mut connection, Method::DeviceInvoke, &request)).unwrap());
+    assert_eq!(rejected.data.kind, Known::Known(ErrorKind::Rejected));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}
+
+#[test]
+fn safe_only_refuses_a_read_with_arguments() {
+    if supervised("serving::safe_only_refuses_a_read_with_arguments") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let mut request = call("state", 1000);
+    request.args.push((
+        "input".into(),
+        device::ArgValue {
+            value: raw("true"),
+            unit: None,
+            kind: Some(Known::Known(device::ValueKind::Bool)),
+        },
+    ));
+    let rejected =
+        error(block_on(pending(&mut connection, Method::DeviceInvoke, &request)).unwrap());
+    assert_eq!(rejected.data.kind, Known::Known(ErrorKind::Rejected));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}
+
+#[test]
+fn safe_only_refuses_a_verb_on_its_saved_channel() {
+    if supervised("serving::safe_only_refuses_a_verb_on_its_saved_channel") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let mut request = call("state", 1000);
+    request.verb = "off".into();
+    let rejected =
+        error(block_on(pending(&mut connection, Method::DeviceInvoke, &request)).unwrap());
+    assert_eq!(rejected.data.kind, Known::Known(ErrorKind::Rejected));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}

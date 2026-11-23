@@ -16,15 +16,14 @@
 //! - The watermark is not counted: the line that observes `bus.frame` (the `expect` of the third
 //!   step, window [2 s, 3 s]) stays inconclusive (observation gap) and shows the watermark the
 //!   run clock reached, 3 s, not 9 s. So it does not pass on it either.
-//! - The unknown member, its name and its value, is nowhere in the record (the limit as the
-//!   contract fixes it: an `event` line holds the items' text and the watermark only).
+//! - Contract 53 keeps the message-level unknown member's name and raw value in the record.
 //! - The exit code, the result lines and the `hbs:` lines are the reference's, and the peer
 //!   received the transcript's lines.
 //!
 //! The slips these catch: a raw watermark counted by the engine (the verdict would show 9 s), a
 //! message-level unknown member that leaves the watermark understood (the form on `adapter`
 //! would be recorded as `through`), a raw watermark not recorded or recorded with another clock
-//! text, an unknown member written into the record.
+//! text, an unknown member lost before the record.
 
 use hbs_record::{EventBody, LineThrough, StreamRef};
 use hbs_schema::{Nanos, UnitTable, Verdict};
@@ -112,6 +111,10 @@ fn expected_record(clock: &str) -> Vec<String> {
                 ns: Nanos(LATE),
                 clock: clock.to_owned(),
             });
+            stream.unknown_fields = vec![hbs_record::UnknownMember {
+                path: UNKNOWN_NAME.to_owned(),
+                raw: format!("\"{UNKNOWN_VALUE}\""),
+            }];
             changed_lines += 1;
             match encode_line(&event, &units) {
                 Ok(text) => text,
@@ -147,8 +150,8 @@ fn run_with_the_late_raw_watermark(clock: &str) {
     }
     let text = std::fs::read_to_string(ran.folder.join("run.jsonl")).unwrap();
     assert!(
-        !text.contains(UNKNOWN_NAME) && !text.contains(UNKNOWN_VALUE),
-        "{id}: the unknown member is in the record"
+        text.contains(UNKNOWN_NAME) && text.contains(UNKNOWN_VALUE),
+        "{id}: the unknown member was lost before the record"
     );
     // The read record: the message's watermark is raw, every item raw; the line of `bus.frame`
     // is no pass and shows the run clock's 3 s.

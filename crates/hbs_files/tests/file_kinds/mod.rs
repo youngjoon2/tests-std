@@ -19,6 +19,7 @@ fn every_name_of_the_table_has_its_kind() {
             FileKind::PackManifest,
         ),
         ("types/supply.type.toml", FileKind::TypeFile),
+        ("drivers/relay8.driver.toml", FileKind::DriverDescriptor),
         ("시험 폴더/전원 켜기.hbt", FileKind::Test),
     ];
     for (path, kind) in table {
@@ -31,7 +32,9 @@ fn every_name_of_the_table_has_its_kind() {
 #[test]
 fn every_other_name_is_other() {
     for path in [
-        "relay8.driver.toml",
+        "relay8.DRIVER.toml",
+        ".driver.toml",
+        "relay8.driver.toml.bak",
         "board.toml",
         "notes.txt",
         "boot.HBT",

@@ -1,11 +1,11 @@
 # 접점 21: 실행 엔진의 경계, 가드와 `CheckedCall` (`hbs_engine`)
 
-계약 21의 설명 문서 가운데 엔진 부분(`hbs_engine`)이다. 입력을 넘기는 규칙, `hbs run`의 순서, 응답의 대응표, 연결의 소유는 같은 계약의 CLI 부분(`hbs_cli.md`)이 적는다. 코드는 `crates/hbs_engine/`에 있다. 이 크레이트에는 fixture 모듈이 없다(12절).
+계약 21의 설명 문서 가운데 엔진 부분(`hbs_engine`)이다. 입력을 넘기는 규칙, `hbs run`의 순서, 응답의 대응표, 연결의 소유는 같은 계약의 CLI 부분(`hbs_cli.md`)이 적는다. 코드는 `crates/hbs_engine/`에 있다. 계약 32a의 연습 세션 생성은 개발 전용 fixture 모듈에 갇힌다(12·17절).
 
 - 크레이트: `hbs_engine`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`과, 허가된 예외로 `hbs_record`에 의존한다(엔진이 기록 줄을 `hbs_record::EventBody`로 낸다. 호스트에 사본 모델이 없다). 시험에서만 `proptest`와 `hbs_sim`을 쓴다. `hbs_sim`은 일반 의존이 될 수 없다: 엔진은 쌍둥이를 모른다.
 - 하는 일: 돌 수 있는 계획 하나를 한 실행으로 돈다. 호스트가 넣는 입력(`Input`)마다 호스트가 할 일(`Effect`)을 순서대로 돌려주는 상태 기계다(OD-1). 모든 장비 호출을 가드에 통과시키고, 창 안의 판정 줄을 표본으로 판정하고, 끝에서 연 역할을 안전화하고, 기록의 줄을 낸다.
 - 하지 않는 일: IO, 시계, 스레드가 없다. 시간은 입력의 `now`와 `at`으로만 안다. 프로토콜과 필드 이름을 모른다(`hbs_wire`). 파일을 읽지 않고 다이제스트를 계산하지 않는다. 기록의 번호와 원천을 매기지 않는다(`hbs_run_store`). 결과와 종료 코드를 접지 않는다(`hbs_record::fold`). 응답을 해석하지 않는다: 알아듣지 못한 응답은 호스트가 이미 `Unknown(NotUnderstood)`로 바꿔 넘긴다.
-- 상태: 계약 21의 표면은 구현되었다(구현 꾸러미 S1-11, ACC-1.5. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~7절대로 동작한다. 계약 29의 단위 29d(꾸러미 S2-C3 행 i1)가 16절에서 표면과 동작을 넓혔다. 구현 꾸러미 S2-N14가 그 동작을 세 행으로 채운다. 행 r1(노드와 범위)이 계획을 1단계 모양으로 낮추던 길을 없앴다: 엔진은 계약 25의 계획 IR을 그대로 걷는다(`src/walk.rs`). 행 r2(스트림)가 묶음 B의 입력과 효과(구독, 장벽, 스트림 메시지, 잡기), 워터마크, 사건 읽기를 관찰하는 줄을 채웠다(`src/stream.rs`, 16.27절). 행 r3(시나리오와 마무리)이 시나리오 일곱을 기준 기록에 대어 닫고(`tests/stage_two/scenarios.rs`, 16.15절), `EngineError::NotInThisStage`를 없앴다(16.2절, 16.29절). 이 크레이트에 단계 골격은 없다. 별도 검토 뒤 수정 회차 하나가 세 행으로 결함과 계약의 문제를 고쳤다(꾸러미 S2-C 결정 47절: 16.31~16.33절). 이 판의 엔진이 돌리지 않는 선언(파생 읽기, 안전 동작의 규칙을 어기는 타입, 인자를 단 `start`)은 `EngineError::Unsupported`로 적힌 한계다(3절. 뒤의 둘은 계약 변경 S3-CS 행 CS-a가 2단계의 "필수 매개변수가 있는 안전 동작" 자리에 두었다).
+- 상태: 계약 21의 표면은 구현되었다(구현 꾸러미 S1-11, ACC-1.5. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~7절대로 동작한다. 계약 29의 단위 29d(꾸러미 S2-C3 행 i1)가 16절에서 표면과 동작을 넓혔다. 구현 꾸러미 S2-N14가 그 동작을 세 행으로 채운다. 행 r1(노드와 범위)이 계획을 1단계 모양으로 낮추던 길을 없앴다: 엔진은 계약 25의 계획 IR을 그대로 걷는다(`src/walk.rs`). 행 r2(스트림)가 묶음 B의 입력과 효과(구독, 장벽, 스트림 메시지, 잡기), 워터마크, 사건 읽기를 관찰하는 줄을 채웠다(`src/stream.rs`, 16.27절). 행 r3(시나리오와 마무리)이 시나리오 일곱을 기준 기록에 대어 닫고(`tests/stage_two/scenarios.rs`, 16.15절), `EngineError::NotInThisStage`를 없앴다(16.2절, 16.29절). 계약 32a가 더한 단계 골격과 S3-N2의 몫은 17절에 따로 적는다. 별도 검토 뒤 수정 회차 하나가 세 행으로 결함과 계약의 문제를 고쳤다(꾸러미 S2-C 결정 47절: 16.31~16.33절). 이 판의 엔진이 돌리지 않는 선언(파생 읽기, 안전 동작의 규칙을 어기는 타입, 인자를 단 `start`)은 `EngineError::Unsupported`로 적힌 한계다(3절. 뒤의 둘은 계약 변경 S3-CS 행 CS-a가 2단계의 "필수 매개변수가 있는 안전 동작" 자리에 두었다).
 
 ## 1. 근거
 
@@ -36,9 +36,9 @@
 파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `Value`, `EffectClass`, `Origin`, `Source`, `ClockName`, `Nanos`, `TimeSpan`, `TimeInterval`, `StepRef`, `Detail`, `Rating`은 `hbs_schema`의 것, `EventBody`, `SafePlanLine`, `StreamRef`, `LineThrough`는 `hbs_record`의 것, `RunnablePlan`은 `hbs_plan`의 것, `Registry`는 `hbs_catalog`의 것, `DutProfile`은 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다. `// 29d` 표시는 계약 29d가 더한 것이다(16.1절).
 
 ```rust
-#[non_exhaustive] pub enum RunTarget { Simulated }                                    // + Copy
+#[non_exhaustive] pub enum RunTarget { Simulated, Bench }                                    // + Copy
 impl RunTarget { pub fn source(&self) -> Source; pub fn clock(&self) -> ClockName; }
-pub struct RunConfig { pub target: RunTarget, pub call_deadline_ms: u64 }             // + Copy
+pub struct RunConfig { pub target: RunTarget, pub session: SessionShape, pub call_deadline_ms: u64 }             // + Copy
 
 pub enum EngineError { ContextMismatch { role: Name },
     Unsupported { role: Name, member: Name, cause: UnsupportedCause },                 // S2-N14 수정 회차(결정 47의 C8), S3-CS CS-a, 3절
@@ -54,7 +54,7 @@ pub fn roles_to_open(plan: &RunnablePlan, registry: &Registry, dut: &DutProfile)
     -> Result<Vec<Name>, EngineError>;                                                 // 29d(행 j0), 16.9절. S2-N14 수정 회차(결정 47의 C4): 뒤의 둘
 
 pub struct CheckedCall { /* 비공개 */ }                                                // Debug, PartialEq, Eq만
-impl CheckedCall { pub fn into_parts(self) -> CallParts; }
+impl CheckedCall { pub fn role(&self) -> &Name; pub fn into_parts(self) -> CallParts; }
 pub struct CallParts { pub serial: CallSerial, pub role: Name, pub member: Name, pub kind: CallKind,
     pub args: Vec<(Name, Value)>, pub effect: EffectClass, pub cause: CallCause, pub step: Option<StepRef> }
 pub struct CallSerial(pub u64);                                                        // + Copy, Hash, PartialOrd, Ord
@@ -66,7 +66,7 @@ pub struct OpenedRole { pub role: Name, pub channels: Vec<String>,
     pub ratings: Vec<Rating>, pub groups: Vec<Name> }                                  // 29d: 뒤의 둘
 pub struct StreamItem { pub values: Vec<(Name, Value)>, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }   // 29d
 pub enum ItemIn { Understood(StreamItem), Raw(String) }                                // 29d
-pub struct StreamBatch { pub seq: u64, pub items: Vec<ItemIn>, pub through: Option<LineThrough> }   // 29d. 29d(수정): through가 LineThrough
+pub struct StreamBatch { pub seq: u64, pub items: Vec<ItemIn>, pub through: Option<LineThrough>, pub unknown_fields: Vec<hbs_record::UnknownMember> }   // 29d. 29d(수정): through가 LineThrough
 pub struct Observed { pub name: Name, pub value: Value, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }
 pub enum UnknownCause { Deadline, ReplyLost, AdapterSaidUnknown, Io, NotUnderstood }   // + Copy
 impl UnknownCause { pub fn as_str(&self) -> &'static str; }
@@ -101,16 +101,16 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 | 타입 | 뜻 | 불변식 |
 |---|---|---|
-| `RunTarget` | 실행이 무엇을 모는가 | 1단계는 `Simulated`뿐이다. `Bench`는 3단계 안전 관문을 지나는 커밋이 더한다(HB-22). 1단계 코드는 벤치 실행을 적을 수 없다. `#[non_exhaustive]` |
-| `RunTarget::source` | 대상이 원천 라벨이 되는 유일한 곳 | `Simulated` → `Source::Simulated`. 기록 머리, 기록 저장소, 모든 줄이 이 라벨을 쓴다 |
-| `RunTarget::clock` | 대상이 시계 이름이 되는 유일한 곳 | `Simulated` → `ClockName::Virtual`(계획 3.12절 규칙 5: 시뮬레이션 실행에서 엔진 시계는 가상 시계다). 기록 머리의 `clock`과 엔진이 쓰는 모든 시각의 `clock`이 이것이다 |
+| `RunTarget` | 실행이 무엇을 모는가 | 3단계의 대상은 시뮬레이터와 안전 관문 이후의 벤치다(HB-22, 17.1절). `#[non_exhaustive]` |
+| `RunTarget::source` | 대상이 원천 라벨이 되는 유일한 곳 | `Simulated` → `Source::Simulated`, `Bench` → `Source::Bench`. 기록 머리, 기록 저장소, 모든 줄이 이 라벨을 쓴다 |
+| `RunTarget::clock` | 시뮬레이터 대상의 기본 시계 | `Simulated` → `ClockName::Virtual`(계획 3.12절 규칙 5: 시뮬레이션 실행에서 엔진 시계는 가상 시계다). 계약 32a에서는 세션까지 아는 `RunConfig::clock()`이 기록과 엔진의 시계를 정한다(17.1절) |
 | `RunConfig` | 한 실행의 엔진 설정 | `call_deadline_ms`는 엔진이 모든 호출에 붙이는 값이다. 값은 호스트의 상수(`hbs_cli::CALL_DEADLINE_MS`, OD-40)이고 엔진은 싣기만 한다 |
 | `Engine` | 계획 하나의 실행 하나 | 비공개 상태. `Clone`이 아니다: 복사본 둘이 한 확인된 호출을 두 요청으로 만들 수 있다 |
 | `CheckedCall` | 가드를 지난 장비 호출 | 공개 생성자, `Clone`, `Default`, fixture가 없다. 필드는 가드 모듈 안에서만 보인다. `into_parts(self)`가 써 버린다. 확인된 호출 하나는 요청 하나가 한 번 된다(I7) |
 | `CallParts` | 확인된 호출의 내용, 부호화용 | 평범한 데이터다. 가졌다고 보낼 수 있는 것이 아니다: 링크의 장비 호출 입구는 `CheckedCall`만 받는다(`hbs_cli.md`) |
 | `CallSerial` | 실행 안에서 호출 하나의 정체 | 4.3절. 글 꼴 `c<n>`이 요청의 `call` 멤버다 |
 | `CallKind` | `Verb`(동작), `Reading`(레벨 읽기. 읽기 이름을 멤버로 하는 호출로 간다, OD-2) | |
-| `CallCause` | 왜 부르나 | `Line`(동작 줄, 창 밖 `expect`의 읽기), `Window`(창의 표본), `Precondition`(`requires_fresh` 읽기), `SafeConfirm`(끝의 확인 읽기). 이유이지 허가가 아니다 |
+| `CallCause` | 왜 부르나 | `Line`(동작 줄, 창 밖 `expect`의 읽기), `Window`(창의 표본), `Precondition`(`requires_fresh` 읽기), `SafeConfirm`(끝의 확인 읽기), `Arming`(무장 중 보호 호출). 이유이지 허가가 아니다 |
 | `OpenedRole` | 호스트가 역할 하나에 연 것 | 채널의 정체는 호스트가 안다. 엔진은 여기서 배워 안전 계획과 끝 상태에 쓴다. `ratings`와 `groups`는 계약 29d(16.1절) |
 | `Observed` | 호출이 돌려준 값 하나 | 호스트가 선언된 타입과 출처 상한에 이미 대 보았다. `t`와 `clock`은 어댑터가 알린 그대로이고 기록만 한다. 판정에 쓰지 않는다(설계 7장) |
 | `UnknownCause` | 결과를 모르는 이유 | 철자 `deadline reply_lost outcome_unknown io not_understood`(`as_str`). `unknown` 기록 줄의 자세한 것의 `kind`다(`hbs_record.md` 4.2절, 5.4절) |
@@ -169,7 +169,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 - 엔진 시계는 입력이 준다. `Started::now`가 처음 값이고, `Reply::at.end`, `SafeResult::at.end`, `TimeReached::now`, `PortLost::now`가 그 뒤의 값이다. `SafePlanResult`는 시계를 움직이지 않는다.
 - `Reply::at`과 `SafeResult::at`은 엔진 시계의 [보낸 순간, 호스트가 결과를 안 순간]이다. 기록 줄의 `t`가 이것이다(시뮬레이션에서는 점이다). 엔진은 `at.start`가 지금보다 이르거나 `at.end`가 `at.start`보다 이르면 받지 않는다.
-- 엔진이 쓰는 모든 시각의 시계 이름은 `RunConfig::target.clock()`이다.
+- 엔진이 쓰는 모든 시각의 시계 이름은 `RunConfig::clock()`이다.
 - 엔진이 더해서 짓는 시각(대기의 끝, 창의 끝 d + T, 표본 순간)은 `u64` ns를 넘으면 `u64::MAX`에서 멈춘다. 그 너머의 시각은 요청하지 않는다. `late`처럼 빼서 짓는 값은 0 아래로 내려가지 않는다.
 
 ### 4.3 호출 번호
@@ -181,6 +181,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 ### 4.4 받지 않는 입력
 
 - 걸려 있는 교환에 답하지 않는 입력은 `Err(UnexpectedInput { detail })`이다: `Started` 전의 다른 입력, 둘째 `Started`, 번호가 다른 `Reply`, 역할이나 판이 다른 `SafePlanResult`, 역할이 다른 `SafeResult`, `at`보다 이른 `TimeReached`, 4.2절의 시각을 어기는 입력, 5.8절이 받지 않는 `PortLost`, 걸린 `Subscribe`가 없거나 스트림이 다른 `Subscribed`, 걸린 `Mark`가 없거나 스트림이 다른 `Marked`, `Done`인데 `mark_seq`가 없거나 `Done`이 아닌데 있는 `Marked`, `Done`으로 답한 구독이 없는 스트림의 `Stream`, 엔진 시계보다 이른 `at`의 `Stream`, 그 `WaitUntil` 뒤에 `Stream`이 없었는데 `at`보다 이른 `TimeReached`(16.3절, V5).
+- 3단계의 안전 순서가 17.9절의 장비별 묶음 조건을 어기면 `SafeOrderRefused(Box<PreflightRefusal>)`로 답한다. 접속점이나 장비가 빈 값이거나 역할에 라우팅이 여럿인 호스트 입력은 `UnexpectedInput`이다.
 - `Started::opened`는 계획의 역할을 저마다 정확히 한 번, 호스트가 연 순서로 담는다. 1단계는 역할마다 채널이 정확히 하나다. 채널이 하나가 아닌 `device.open`의 답은 호스트가 `fault` `open_failed`(종료 2)로 받는다(`hbs_cli.md` 11.2절). 그래서 그런 역할은 엔진에 오지 않고, 역할마다 채널이 하나가 아닌 `Started`는 호스트의 결함이며 `UnexpectedInput`이다(15절의 6).
 - `Finished` 뒤의 모든 입력은 `Err(AlreadyFinished)`다.
 - 오류는 엔진을 바꾸지 않는다. 같은 엔진에 맞는 입력을 다시 넣을 수 있다. 호스트에게 오류는 자기 결함이다.
@@ -259,7 +260,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 ### 5.5 문맥 (설계 6.6절, OD-35)
 
-판정 줄은 `Check` 노드와 창의 `Observer`다. "돌지 않은 판정 줄"은 아직 판정되지 않은 창의 줄과 그 뒤 노드의 판정 줄(돌지 않는 동작의 창 줄 포함)이다. 돌지 않은 판정 줄은 줄 순서로 미평가 줄을 받고, 읽기도 동작도 없다.
+판정 줄은 `Check` 노드와 창의 `Observer`다. "돌지 않은 판정 줄"은 아직 판정되지 않은 창의 줄과 그 뒤 노드의 판정 줄(돌지 않는 동작의 창 줄 포함)이다. 돌지 않은 판정 줄은 줄 순서로 미평가 줄을 받고, 읽기도 동작도 없다. `lines_of`는 시작하지 않은 반복의 안을 회차 없이 한 번 걸으며 step과 그룹 호출의 원래 계획 경로를 보존한다. 준비 줄이 정상 응답으로 실패해 아직 열지 않은 범위의 검사를 남길 때 소속은 가장 가까운 열린 상위 범위이고, `unrun`에는 검사와 실행을 막은 줄의 위치를 각각 적는다. 그 범위의 enter/leave는 내지 않는다(판정 39). 준비 중 제어 EOF와 PortLost는 중단 사건과 leave를 쓰고 곧장 안전화하며, 파일 준비가 막은 테스트는 FileSetupFailed로 남긴다(판정 41). 본문 실패나 watch 위반 뒤의 미평가는 기존 `step` 하나에 전체 계획 경로를 쓴다(판정 42).
 
 | 문맥 | 무엇이 멈추게 하나 | 멈춘 뒤 |
 |---|---|---|
@@ -268,6 +269,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `setup` | 위의 모든 것과 통과가 아닌 판정(실패, 판정 불가, 오류) | 창 안의 실패와 판정 불가는 그 표본 순간의 읽기를 마친 뒤 멈춘다. 창 밖 `expect`의 통과가 아닌 판정과 그 밖의 것(오류 판정, `done`이 아닌 동작이나 읽기, 거부)은 그 자리에서 멈춘다. 돌지 않은 `setup`의 판정 줄과 본문의 모든 판정 줄은 미평가(앞의 오류). 본문은 돌지 않는다(준비 실패). `flow` `stopped_on_error`. `teardown`으로 |
 | `teardown` | 멈추지 않는다 | 잘못된 것은 정리 실패일 뿐이다. 남은 노드가 모두 돌고 열린 창은 끝까지 간다. 창 안의 오류 판정도 그 줄만의 것이고 창의 다른 줄은 이어서 판정된다. 동작이 `done`으로 끝나지 않으면(가드의 거부 포함) 그 동작의 창은 열리지 않는다: 그 창의 판정 줄은 줄 순서로 미평가를 받고 이유는 앞의 오류(`earlier_error`)다. 그다음 노드로 간다. 판정을 다시 쓰지 않는다 |
 
+- 범위 끝의 암묵적 해제 도중 제어가 끊기면 ControlLost의 `engine_release`에 그 범위(test 또는 file)를 쓰고 해제의 원래 step을 보존한다. 남은 해제와 끝 안전화를 계속한다(판정 40).
 - 본문을 먼저 멈추게 한 것이 `flow`와 미평가의 이유를 정한다.
 - `setup`과 `teardown`의 판정 줄은 테스트의 검사가 아니다. 엔진은 줄을 쓸 뿐이고, 판정은 fold가 단계 경로로 접는다(`hbs_record.md` 6.3절).
 
@@ -387,9 +389,11 @@ pub enum RunEnd { Completed, PortLost }                                         
 - `UnexpectedInput::detail`의 글, `Debug` 출력의 모양.
 - 엔진이 안전 계획을 다시 저장하거나, 걸려 있던 호출을 다시 보낸다. 재시도는 없다.
 
-## 10. 이 단계에 없는 것
+## 10. 이전 단계에서 넘긴 것
 
-| 없는 것 | 어디서 오나 |
+계약 32a의 세션 대상과 무장·가드·제어·기한·사다리는 17절을 따른다. 레벨 스트림 소비자, 파생 읽기, 확인 읽기 원천의 타입 키는 4단계 이후다(ADR 0032 L). 아래 표는 이전 단계의 출처를 남긴다.
+
+| 넘긴 것 | 어디서 오나 |
 |---|---|
 | 벤치 대상(`RunTarget::Bench`), 무장과 토큰, 제품이 정의하지 않은 동작을 `energize` 이상으로 치기 | 3단계 안전 관문, 계약 32 |
 | 장비 정격과의 비교 | 계약 29d(16.11절의 4). 정격의 자료는 계약 24 |
@@ -400,7 +404,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | 채널을 고르는 호출(역할마다 채널 여럿) | 계약 32 |
 | 폴링 대신 스트림으로 하는 창 판정, `device.mark`와 워터마크 | 계약 29d(16.4절). 사건 읽기만이다. 스트림으로 하는 레벨 판정은 2단계에 없다(OD-56) |
 | 단계, 그룹, 반복, `let`, `watch`, 한 동작의 창 여럿, 지연과 `full`이 있는 창의 실행 | 계약 29d(16.4~16.10절)가 계약 25의 계획 IR 위에서 |
-| `teardown` 전체의 기한 | 계획에 없다. 설계 6.7절. 정하는 계약이 아직 없다(꾸러미 S2-C OD-59: 계약 32) |
+| `teardown` 전체의 기한 | 계약 32a 17.8절. 본문 S3-N2 |
 | 낱말 `unknown`을 "모름"으로 선언하는 키 | 계약 24(`ReadingField::not_known`, OD-39). 엔진의 규칙은 계약 29d(16.5절의 L5) |
 | 링크가 호스트 고리를 맡는 것(`hbs_link`) | 3단계 |
 
@@ -451,8 +455,8 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 ## 12. fixture
 
-- 이 크레이트에는 fixture 모듈이 없다. 계획 계약 21의 `script_<id>() -> PortScript`는 가벼운 절차로 없어졌고(`decisions.md` 8절), `CheckedCall`을 짓는 fixture는 계약이 금한다. 각본 포트의 타입과 각본은 S1-11의 `tests/` 안의 것이다.
-- cargo 기능 `fixtures`는 남는다: `hbs_schema`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_record`의 fixture를 켜는 전달이다. 이 크레이트의 시험은 그 fixture를 쓴다(`--all-features`).
+- 계약 32a는 `fixtures::rehearsal_config`를 더했다(17.1절). 계획 계약 21의 `script_<id>() -> PortScript`는 가벼운 절차로 없어졌고(`decisions.md` 8절), `CheckedCall`을 짓는 fixture는 계약이 금한다. 각본 포트의 타입과 각본은 S1-11의 `tests/` 안의 것이다.
+- cargo 기능 `fixtures`는 위 생성 표면을 가두고 하류 기능도 전달한다: `hbs_schema`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_record`의 fixture를 켜는 전달이다. 이 크레이트의 시험은 그 fixture를 쓴다(`--all-features`).
 - 엔진의 시험이 쓰는 fixture: `hbs_plan::fixtures::runnable_<id>()`와 `plan_<id>()`, `hbs_record::fixtures::events_<id>()`, `hbs_catalog::fixtures::registry_std()`와 `registry_with_destructive()`, `hbs_bench::fixtures::dut_board_a()`, `dut_board_a_foreign()`, `dut_no_feeds()`, `dut_two_roles()`, `sim_board_a()`, `sim_board_a_foreign()`.
 
 ## 13. 구현 꾸러미가 닫은 것
@@ -536,9 +540,10 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 | `Effect::Mark` | 그 스트림에 장벽을 둔다 | 끝 효과 |
 | `Effect::Capture` | 시작한 잡기 `handle`의 첨부에 줄 하나를 덧붙인다 | 끝 효과가 아니다(`Record`처럼). `body`는 그 스트림의 `event` 줄이다(H4) |
 
+- S3-N4l 작은 계약 변경: StreamBatch의 unknown_fields는 받은 메시지 수준 멤버의 이름과 JSON 원문을 받은 차례로 지닌다. 엔진은 이를 StreamEvent.unknown_fields에 그대로 옮겨 쓴다. 메타데이터가 있는 메시지의 항목과 워터마크는 여전히 Raw이며 증거로 세지 않는다. 기준은 wire의 손으로 쓴 중첩·이스케이프 시험과 CLI watermark 프로세스 시험이다.
 - `StreamRef`는 `hbs_record`의 것이다. 부록 C의 `StreamId`는 없다: 엔진과 기록의 스트림 이름은 하나다(계획 2절의 13). `StreamBatch::through`의 `LineThrough`도 그렇다: 엔진이 받는 워터마크와 기록이 지니는 워터마크는 한 타입이다(수정 회차).
 - 파생: 새 구조체와 `ItemIn`은 `Clone, Debug, PartialEq, Eq`. `Effect`는 그대로 `Debug, PartialEq, Eq`다.
-- `Engine::new`, `Engine::handle`, `RunConfig`(`Copy`)의 모양은 그대로다. 여러 시험 파일의 실행도 `Engine::new` 하나가 받는 계획 하나다(`hbs_plan::build_run`, OD-66 (a)). `RunnablePlan::images`와 `RunnablePlan::selected`(행 j0)는 계약 25가 더했다(`hbs_plan.md` 6절). `roles_to_open`(행 j0)은 실행이 여는 역할이다(16.9절). 어느 물결 꾸러미도 이 표면을 더하지 않는다(계획 계약 29의 가드 5).
+- `Engine::new`와 `Engine::handle`의 호출 모양은 그대로다. 계약 32a는 `RunConfig`에 `session`을 더했으며 `Copy`는 유지한다(17.1절). 여러 시험 파일의 실행도 `Engine::new` 하나가 받는 계획 하나다(`hbs_plan::build_run`, OD-66 (a)). `RunnablePlan::images`와 `RunnablePlan::selected`(행 j0)는 계약 25가 더했다(`hbs_plan.md` 6절). `roles_to_open`(행 j0)은 실행이 여는 역할이다(16.9절). 어느 물결 꾸러미도 이 표면을 더하지 않는다(계획 계약 29의 가드 5).
 - W-3(모양이 바뀐 것): `OpenedRole`의 두 필드와 `EngineError`의 갈래 하나다. `EngineError`는 `#[non_exhaustive]`가 아니다(C-5). 하류에서 맞춘 곳은 16.21절이다. 그 갈래(`NotInThisStage`)는 꾸러미 S2-N14 행 r3이 없앴다(16.2절).
 
 ### 16.2 이 단계의 골격 (꾸러미 S2-N14 뒤: 없다)
@@ -615,6 +620,7 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 - X4. `wait until C timeout D`: 그 줄과 그 뒤 `p`마다 표본을 읽는다(원인 `wait_until`). 첫 맞는 표본에서 나아가고 `wait` 줄을 쓴다(`until` = `met`, `late`가 없다: 그 줄에서 그 표본까지는 늦음이 아니다). 기한에 닿으면 모드 `wait_until`의 판정 줄: 실패(설계 6.6절), 덮음이 온전하지 않으면 판정 불가. 맞은 대기는 검사가 아니다.
 
 ### 16.9 범위, 흐름, 선택 (부록 C 2.11절)
+벤치 실행에서 고른 계획의 roles_to_open이 비면 잠금·장비 열기·어댑터 시작 전에 사전 점검이 거부한다(판정 47).
 
 - S1. `enter`와 `leave`는 파일 `setup`, 파일 `teardown`, 테스트, `step`, `repeat`와 `for each`의 회차, `call`마다 쓴다(`hbs_record.md` 4.2절의 `scope`). 회차의 `enter`는 차례, 회차 수(알 때), 반복 변수를 지닌다. 엔진은 회차의 단계 경로에서 그 줄의 경로 바로 뒤에 `iter:<i>`를 넣는다(`hbs_plan.md` 3절).
 - S2. `on fail stop`과 `continue`, 단계 수준의 미평가는 설계 6.7절대로다. 부모는 가장 무거운 자식을 갖는다. 그것은 fold가 하고 엔진은 줄만 쓴다(`hbs_record.md` 6.5절).
@@ -768,18 +774,18 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 - 영역 점검이 쓰기 전체를 덮는다(16.11절의 5: 주소 하나다). 신원 점검이 열기 답의 `identity`를 쓴다.
 - 범위의 해제와 끝 안전화가 실행이 켠 모든 것을 내린다(16.10절의 마지막: 쌍에 들지 않는 energize 동작).
 
-### 16.18 이 단계에 없는 것 (2단계 끝에도)
+### 16.18 2단계 끝에서 넘긴 것
 
-| 없는 것 | 어디서 오나 |
+| 넘긴 것 | 어디서 오나 |
 |---|---|
-| 스트림으로 하는 레벨 판정 | 2단계에 없다(OD-56 (a)). 묶음 B는 레벨 스트림의 소비자 없이 얼어붙었다: 이름 붙인 한계 1, 닫는 것은 계약 32(`hbs_wire.md` 14.1절) |
+| 스트림으로 하는 레벨 판정 | 2단계에 없다(OD-56 (a)). 묶음 B는 레벨 스트림의 소비자 없이 얼어붙었다: 이름 붙인 한계 1, 4단계 이후로 옮긴다(ADR 0032 L, N OD-27; `hbs_wire.md` 14.1절) |
 | 어댑터 시각과 워터마크를 엔진 시계로 옮기기(벤치) | 계약 32(묶음 B 동결의 이름 붙인 한계 2, `hbs_wire.md` 14.1절) |
 | `start … arg=v`의 인자를 보내기 | 묶음 B 동결의 이름 붙인 한계 7: 맞춤은 인자를 받지만 `Effect::Subscribe`에 인자가 없다. 사용자 팩을 읽기 전에 `Engine::new`가 인자를 단 `start`를 `Unsupported`의 `StartArguments`로 거부한다(꾸러미 S2-C 결정 57절의 3, 16.26절의 3, 3절의 3. 계약 변경 S3-CS 행 CS-a가 넣었다) |
 | 판정 줄이 없는 노드의 오류 원인을 적는 줄 | 3단계 기록 계약(묶음 B 동결의 이름 붙인 한계 9, 꾸러미 S2-C 결정 49절의 2, 16.11절) |
 | `teardown` 전체의 기한 | 계약 32(OD-59) |
 | 안전 동작이 아닌 동작이 켠 것을 내리는 규칙 | 3단계 안전 관문의 항목(16.10절) |
 | 무효화 사건이 있는 신선함, 병렬 안전화, 취소, 무장과 토큰, 벤치 대상 | 계약 31~33, 3단계 |
-| 쓰기의 너비를 아는 영역 점검 | 너비를 선언하는 계약(아직 없다) |
+| 쓰기의 너비를 아는 영역 점검 | S3-CS의 `span` 선언, 계약 32a 17.7절. 본문 S3-N2 |
 
 ### 16.19 이 행의 시험 (`tests/stage_two/`)
 
@@ -1064,3 +1070,308 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 
 1. (답함: 결정 55절의 1, 받아들였다) 새 철자 `no_segments`(`ImageCause`)의 확인. `ImageCause`는 `#[non_exhaustive]`가 아닌 공개 열거다: 갈래를 하나 더했다(이 저장소에서 그것을 남김없이 가르는 것은 `hbs_record`의 철자 표뿐이다).
 2. (답함: 결정 55절의 1) 위 1~6행의 확인.
+
+## 17. 계약 32a: 세션 안전의 경계 (S3-C1b e)
+
+근거는 설계 3·4·7·8·16장, ADR 0032 C·E·F·G·I·K·L·N·T·U, N 계획 4절과 OD-7·11·20~36·46·86·90, 부록 1 1.2절, 판정 24~28절이다. 17절이 이전 절의 3단계 예정 문장을 대신한다. 표면은 `src/safety.rs`, 세션 모양은 `src/target.rs`, 개발 입구는 `src/fixtures/mod.rs`다. 엔진은 무장·제어·안전 사다리를 순수 상태 전이로 수행한다. 제품 호스트가 실제 장비를 연결하고 효과의 결과를 엔진에 돌려준다.
+
+### 17.1 세션, 대상, 개발 입구
+
+| 세션 | 생성 | 접속점 | 무장 | 값과 기록의 원천 | 엔진 시계 |
+|---|---|---|---|---|---|
+| 시뮬레이터 | `RunConfig { target: Simulated, session: SessionShape::SIMULATOR, call_deadline_ms }` | 시뮬레이터 하나 | 해당 없음 | `simulated` | `virtual` |
+| 연습 | `fixtures::rehearsal_config(call_deadline_ms)`를 `Engine::new`에 준다 | 이미 열린 값으로 1~16개, 결함 상대·쌍둥이 | 벤치와 같은 규칙 | `simulated` | `engine` |
+| 벤치 | `RunConfig { target: RunTarget::Bench, session: SessionShape::SIMULATOR, call_deadline_ms }` | 1~16개 실제 드라이버 | 있음 | `bench` | `engine` |
+
+`RunTarget`은 `Simulated`와 `Bench`다. `RunConfig`는 `Copy`다. `SessionShape`는 비공개 필드가 있는 값이며 제품은 `SIMULATOR`만 만들 수 있다. `RunConfig::requires_arming()`은 대상이 벤치이거나 세션이 연습이면 참이다. `SessionShape::SIMULATOR`를 쓴 벤치에도 무장이 필요하다. 이 값은 무장 허가가 아니다. `RunTarget::source()`가 원천을 정하고, `RunConfig::clock()`이 대상과 세션에서 시계를 정한다. `RunTarget::clock()`은 대상 자체의 기본 시계이며 시뮬레이터는 가상, 벤치는 엔진 시계다. 연습 세션의 `target.clock()`을 기록 시계로 쓰면 안 된다.
+
+연습 생성의 공개 이름은 `hbs_engine::fixtures::rehearsal_config` 하나다. `#[cfg(feature = "fixtures")]`는 lib의 모듈 선언과 `SessionShape::REHEARSAL`에만 붙고, 뒤 항목은 `pub(crate)`다. 제품 열거형에는 cfg 갈래가 없다. 설정의 비공개 필드, 공개 생성자 없음, fixture 경로 정책이 제품의 생성을 막는다. 전송 주소, 벤치 파일, 실행 파일, 포트, transport 객체를 받는 생성자는 없다. `SessionDescription`도 열린 장비의 이름과 값만 받는다. 시험 빌드의 기능 통일로 fixture가 제품 실행 파일에 링크돼도 제품 코드가 부를 길은 정책이 막는다(Step 0 4절). 가드의 `CheckedCall` 생성자는 fixture에도 없다. 단독 안전 명령의 `RecoveryConfirmation::for_plan`은 기록된 각 목표가 현재 타입·안전 위치에서 인자 없는 deenergize이며 열린 끝점이 해당 그룹을 제공하는지 검사한다. 확인 읽기는 선언한 안전 술어의 단일 필드 수준 읽기에 한한다. 끝점이 확인 그룹을 제공하지 않으면 확인할 수 없다. 독립 복구 세션은 따로 연 장비 연결 하나다. 엔진의 `RecoverySession`이 그 연결을 소유하고 확인 호출의 번호를 1부터 차례로 낸다. 같은 연결을 쓰는 역할과 채널은 번호열을 공유한다. 연결이 살아 있는 동안 발급기를 다시 만들거나 번호를 지정할 수 없다. 다른 연결에서는 첫 번호가 다시 1이다. 단독 안전 전용 연결의 확인 읽기는 링크의 `confirm_recovery`로 보낸다. 제어 모드 사다리에서 안전 전용으로 다시 연 경우에는 기존 실행 엔진의 번호와 가드를 따른다.
+
+시뮬레이터 세션의 기존 입력·효과·기준 기록은 그대로다. S3-N2 뒤에도 시뮬레이터 설정에 SessionOpened나 Arm을 넣어 연습 모양으로 바꿀 수 없다(UnexpectedInput). Stop 같은 실행 제어와 RecordFailed의 처리만 그 세션에 맞게 받는다. `Header.arming = None`이 시뮬레이터의 무장 해당 없음을 뜻하고, 연습의 `ArmingHeader.rehearsal = true`가 시험임을 말한다(계약 53). 원천과 검증 수준을 벤치나 실장비 검증으로 올리지 않는다.
+
+### 17.2 입력 값과 호스트의 책임
+
+`Input::Safety(Box<SafetyInput>)`가 새 입력 무리를 담고 `Effect::Safety(SafetyEffect)`가 새 호스트 일을 담는다. 두 내부 열거형도 `#[non_exhaustive]`다. 기존 `OpenedRole`, `Started`, `CallReply`, `SafeChannelResult`, `Outstanding`은 바꾸지 않았다. 장비 호출은 기존 `Effect::Call`이며 **항상 `CheckedCall`**이다. `CallCause::Arming`은 무장 중 보호 쓰기·읽기의 이유다. 토큰이 아니다. 그 호출에는 테스트 줄 위치가 없으며 step=None이다. 테스트의 StepRef를 지어 Action/Read 줄로 적지 않고 실제 결과를 Arm의 검사 상세로 기록한다(17.11절).
+
+| 값 | 담는 것과 검증 |
+|---|---|
+| `SessionDescription` | bench/profile 이름, 안전 fingerprint, 선택 test_bundle digest, connections, devices. IO 자료는 호스트가 읽고 값만 넘긴다 |
+| `SessionConnection` | name, 요청 기한, 선택 EOF 종료 기한과 latency 한도, common_counter, 실제 JobCheck. 연결 이름 유일, 수 1~16. 기한은 유효한 양수, 빠진 선언을 0으로 채우지 않는다 |
+| `SessionDevice` | 장비·연결·끝점 이름, 역할들의 열린 채널·정격·그룹, expected/reported 신원, 드라이버 declared_groups, 드라이버 팩 상태, 현재 다이제스트의 능력별 검증 수준, 보호 되읽기 가능 여부 |
+| 역할 묶음 | 장비·끝점과 계획 역할의 대응은 호스트가 준다. 역할은 열어야 할 역할마다 한 번, 역할당 선택 채널 하나. 같은 장비의 서로 다른 역할은 채널을 나눌 수 있다. 연결 참조 누락·중복 역할·빈 채널·충돌한 묶음은 `UnexpectedInput` |
+| `SessionEndpoint` | `resolve(device, reported, wired)`는 열린 끝점 하나와 그 끝점을 가리키는 배선을 확인한다. 맞지 않으면 장비와 실제 끝점들을 이름 댄다(판정 45). |
+| `RecoveryConfirmation`, `RecoverySession` | 단독 안전 복구 때 기록한 안전 목표와 현재 타입의 확인 읽기를 대조한다. 복구 세션이 가드를 지난 호출마다 번호를 낸다. |
+| `SessionIdentity` | 장비, bench의 IdentityState, ReportedIdentity. 엔진은 expected와 reported에서 `hbs_bench::identity_state`를 직접 부른다. 상태만 받아 신원을 믿지 않는다 |
+| `SessionPermit` | 이름, PermitBinding, expires_utc(Unix UTC 초), without_watchdog. 바인딩은 fingerprint/bench/profile/신원 상태와 원문/선택 test_bundle. 저장 타입과는 호스트가 값으로 변환 |
+| `ArmRequest` | 사람이 요청했다는 사실, 선택 허가, 현재 fingerprint, 지금 UTC, 되읽기 불가 승인 장비 목록, 안전·EOF 검증 부족 승인 장비 목록. 두 승인은 서로를 대신하지 않는다 |
+| `SessionChannel` | 장비/끝점/역할/채널. 저장 호스트는 세션의 bench와 소유자 값을 붙여 계약 51에 쓴다. 장비 주소는 엔진에 오지 않는다 |
+
+신뢰·허가·적합성·잠금·통전 저장소와 프로세스 API는 엔진 의존성이 아니다. 잠금은 세션을 열기 전에 호스트가 건다. 정규 주소 하나가 잠금 키이며 unit과 신원은 제외된다(판정 28, 계약 51). 엔진의 장비 이름은 그 키를 대신하지 않는다. `ProductUnverified`나 허용되지 않은 드라이버 팩은 **프로세스를 띄우기 전** 링크가 거부한다. 엔진의 무장 전 확인은 둘째 울타리다(OD-90).
+
+### 17.3 입력과 효과의 짝
+
+| 입력 | 효과·기록과 차례 | 3단계 생산자 |
+|---|---|---|
+| `SessionOpened` | 열린 값 검증, 신원 판정, 장비별 `StorePlan`; 호스트 머리의 신원/수준/Job도 이 값과 같다 | 연습 호스트와 벤치 호스트 |
+| `PlanStored { device, revision, outcome }` | 해당 판만 확정. 무장 전에 모두 done이어야 한다; 실패하면 무장 거부 | StorePlan을 수행한 링크 |
+| `Arm` | 건강 선언이 있는 장비에 Health, 가드를 지난 보호 Call/Reply, 읽기와 검증, 성공/거부 Arm 줄 | 직접 요청/허가를 받은 호스트; 제어 33c에는 벤치 무장 메시지가 없음 |
+| `HealthResult` | 성공·건강 확인만 다음 검사. healthy None은 미확인; false/거절/unknown은 무장 거부 또는 실행 중 안전화 | device.health의 호스트 변환 |
+| `Control(Stop)` | 요청 기록, 현재 교환의 끝/기한 뒤 정리와 안전화. 두 번째는 Safety | 33c stop, 콘솔 Stop |
+| `Control(Safety)` | 취소, 정리 생략, 안전화, 토큰 해제 | 두 번째 stop 또는 시험. 전용 제어 메시지는 4단계 |
+| `Control(Pause/Resume/KeepArmed/KeepPaused)` | 명령 경계에서 정지·재개, 기한 재계산, Pause/Arm 줄 | 주입 시험; 3단계 33c에 이 메시지는 없음 |
+| `ControlLost` | 현재 실행 위치를 담은 ControlLost 줄, 취소, 안전 순서, 꼬리·끝. 실행 전체는 준비·본문·정리·끝 안전 중 어디서든 중단이다. 준비와 정리 실패는 기존 범위에 기록한다. 남은 정리를 절대 기한 안에서 마치고 안전화한다. 미확인 끝 상태의 종료 코드 4는 벤치·연습에 적용한다(판정 38·40·64 K1~K3) | EOF/heartbeat_expired/output_failed를 감지한 호스트 |
+| `Console` | Interrupt/Break는 Stop, Close/Logoff/Shutdown은 정리 없이 제한 시간의 안전 순서 | 콘솔 사건을 옮기는 호스트 함수(N4e) |
+| `Suspend` | 안전 순서와 토큰 해제 | 절전 알림을 옮기는 호스트 함수(N4e) |
+| `RecordFailed` | 정리를 건너뛰고 안전화. 그 입력 이후 Record/Capture 효과 없음 | 기록 저장 실패·줄 상한을 알아본 호스트 |
+| `Wake` | 유휴/정지 기한, 사다리, kick의 만료를 처리하고 가장 이른 다음 WakeAt | 호스트 주입 시계; 독립 kick 타이머 없음 |
+| `ConnectionFailed` | Closed는 lost, Unresponsive는 unresponsive 기록. 해당 접속점의 사다리, 나머지는 안전화 | EOF·연결 종료, 살아 있는 큐의 QueueFull/응답 기한 |
+| `AdapterEnded` | 종료가 확인된 접속점만 RestartSafeOnly. 실패/unknown은 이름과 원인을 남기고 기한 내 unknown | 사다리의 EndAdapter 결과 |
+| `Restarted` | 성공한 열린 값도 safe-only. 저장 계획을 다시 넣고 Safe 뒤 가드를 지난 SafeConfirm 읽기로 도달을 확인한다. 미확인은 T2 뒤 unknown이며 다시 무장하지 않는다 | 사다리의 재시작 결과 |
+| `Safed` | 채널별 commanded/reason 보존, 확인 가능한 채널은 가드의 확인 읽기, 끝 상태와 Journal 지움 | device.safe 결과. 성공 응답 자체는 확인이 아님 |
+| `Invalidated` | 장비의 신선함 전부 무효. Reconnected는 연결 토큰 해제, UsbReattached는 채널 unknown·단계 오류·안전 순서 | 호스트 알림 또는 시험. USB 재포착은 묶음 C 메시지가 없어 시험 입력까지만 |
+| `FingerprintChanged` | 같으면 유지, 달라지면 해제 이유 fingerprint_changed와 안전화 | 호스트가 새 안전 지문을 계산한 때 |
+| `KickRejected` | 그 장비 접속점의 안전화/사다리. 이유 보존 | 해당 장비에 보낸 kick 알림의 쓰기 거절을 본 링크 |
+| `JournalResult` | 의도 쓰기 성공 뒤에만 보류한 energize/이미지 호출. 실패는 호출 없이 안전화 | 계약 51을 호출한 CLI 호스트 |
+
+`SafetyEffect`는 StorePlan/Safe/Health/EndAdapter/RestartSafeOnly의 끝 교환, Cancel/Kick/Journal의 비끝 효과, WakeAt을 가진다. 안전 계획과 안전 답은 장비 이름으로 서로 짝짓는다. `SessionSafeResult`는 채널별 commanded와 이유를 모두 남긴다. 일반 실행 중 걸린 교환은 하나, 안전화·사다리 중에는 **접속점마다 하나**까지다(OD-21). 같은 접속점의 장비들은 직렬, 서로 다른 접속점은 병렬이다. Journal은 끝 교환은 아니지만 성공 답을 받기 전 해당 호출을 막는다. 잘못된 장비/번호/판/시각/상태의 답은 `UnexpectedInput`이고 입력 전 상태가 유지된다.
+
+### 17.4 무장 상태와 효과 등급
+
+화면 상태 낱말은 `ux.md` 3절 벤치 축을 그대로 쓴다. 아래는 엔진 상태와 허용의 계약이며 UI를 구현하지 않는다.
+
+| 상태 | 허용과 전이 |
+|---|---|
+| 연결 안 됨 | 장비 호출 없음. 유효한 SessionOpened 뒤 연결됨 |
+| 연결됨 | 보통 호출은 observe와 de_energize만. 무장 요청 중의 **엔진이 정한 보호 절차만** Arming 원인의 가드 호출로 넣을 수 있다. 사용자 setpoint를 이 예외로 보내지 않는다 |
+| 무장됨 | 토큰이 유효하고 역할의 검증/승인과 나머지 가드를 통과한 호출. 실행 시작 뒤 실행 중 |
+| 실행 중 | 선언된 모든 효과 등급이 가드 대상. unguarded 허용 목록과 destructive 신원/영역 검사는 무장으로 면제되지 않는다 |
+| 일시 정지 | 새 본문 호출 없음. watch·필요한 관측·kick·안전화는 계속. Resume는 명령 경계에서 재개 |
+| 안전화 중 | 취소, 안전 계획, 안전 동작과 확인 읽기, 사다리만. 새 energize·stimulate·destructive 없음 |
+| 안전(확인됨) | 직접 확인 읽기의 증거. 정상 종료/Stop의 끝 상태가 모두 확인되면 토큰 유지 가능 |
+| 안전 지령됨(확인 불가) | 그 장비가 확인할 수 없고 지령은 확인된 경우. 실장비 도달을 뜻하지 않음 |
+| 안전 미확인 | 실패 또는 unknown을 채널별로 보존. 토큰으로 다시 실행하지 못함 |
+
+제품이 정의한 동작은 **Product 상태인 제품 팩의 타입이 선언한 동작**뿐이다(OD-22). 이름이 std인지만 보지 않는다. 바깥 팩 타입·벤더 동작·확인되지 않은 제품 타입의 동작은 선언보다 낮추지 않고 energize 이상으로 취급한다. destructive/unguarded의 더 강한 검사도 유지한다. `device.safe`는 invoke가 아니므로 이 승격 때문에 막지 않는다. 안전·EOF 벡터가 현재 팩 다이제스트에서 SelfSimulated가 아닌 장비 역할은 기본적으로 observe만이며, 사람이 장비별로 승인한 것만 다음 검사를 받을 수 있다. 허가로 이 승인을 지어내지 않는다. Development 상태를 3단계 사용 길로 만들지 않는다.
+
+### 17.5 무장 검사, 토큰, 허가
+
+1. 접속점/역할/드라이버 신뢰와 장비 신원을 본다. 보낼 안전 계획을 저장하지 못한 장비가 하나라도 있으면 무장을 거부한다. 한 연결에 kick 대상 장비가 8개를 넘으면 `kick_capacity`로 거부한다(판정 26 b(6)); 잘라내거나 kick을 누락하지 않는다.
+2. 건강 점검을 선언한 장비는 `Health`로 검사한다. 선언 없는 건강 능력은 검사하지 않았다고 남기며 건강함을 만들지 않는다. 건강 확인은 안전 도달의 증거가 아니다.
+3. 보호·워치독 쓰기를 선언한 역할의 타입이 Product 팩으로 확인되지 않으면 어떤 보호 쓰기 전에도 pack_not_allowed로 거부한다. 보고한 그룹과 드라이버 선언의 교집합에 있는 보호/워치독을 가드로 넣고 받아들인 값을 되읽는다. OVP/OCP는 해당 레일 한계 최대 이하, **nominal 이상**이어야 한다(설계의 “받아들인 값이 한계의 최대 이하이고 정격 이상이면 통과”, 판정 24.2의 해석). nominal이 없는 칸은 아래쪽 검사 안 함으로 기록한다. 알 수 없는 단위/값/응답을 성공으로 바꾸지 않는다.
+4. 일부 보호만 들어가면 알려진 원래 값으로 돌리거나 더 조이는 안전 동작을 하고 무장을 거부한다. 복구를 확인하지 못한 채널은 unknown이고 사다리로 보낸다. 저장된 이전 값이 없으면 원래 값을 추정해 쓰지 않는다.
+5. 되읽기 불가 장비는 `설정값을 확인할 수 없음`이며 `approve_unreadable_protection`의 해당 장비가 있어야 한다. 안전·EOF 검증 승인과는 별개다. 사람이 승인한 사실과 확인하지 못한 검사를 남긴다.
+6. 사람이 요청했거나 유효한 허가가 있어야 한다. 사람 요청도 나머지 검사를 면제하지 않는다. 허가는 fingerprint/bench/profile/장비 신원 상태 및 원문을 정확히 묶고, 선택 test_bundle이 있으면 그것도 일치해야 한다. 신원 목록은 장비 이름으로 비교하며 중복·누락은 불일치다. `utc_seconds >= expires_utc`이면 만료다. 변수/주석/배너가 바뀌어도 안전 지문이 같으면 허가가 산다.
+7. 허가를 쓰는 실행의 energize 이상 역할 모두에 계측기 watchdog이 있어야 한다. 빠진 장비가 있으면 허가의 `without_watchdog`가 명시적으로 참일 때만 받고 그 사실을 무장 기록에 남긴다. 허가가 되읽기/검증 부족의 장비별 사람 승인을 대신하지 않는다. 변경된/비활성/미확인 제품/개발 중 팩은 허가로 허용되지 않는다. 3단계 제품에는 허가 발급 API·명령·제어 메시지가 없다.
+8. 모든 검사를 마친 뒤 **엔진 메모리에만** 토큰을 둔다. 묶임은 안전 지문과 신원이다. 어떤 공개 값·효과·기록·로그·디버그 요청에도 토큰을 내보내지 않는다. `CheckedCall`과 디버그 가드 토큰도 무장 토큰이 아니다.
+
+해제 이유는 계약 53의 `RevocationReason`: fingerprint_changed / safety_requested / connection_lost / adapter_restarted / idle_expired / pause_expired / suspended다. 이유마다 한 번 `Arm(Disarmed)`를 적는다. 재연결도 connection_lost다. 없는 토큰을 반복해서 해제했다고 쓰지 않는다. 같은 지문, 변수나 배너만의 변경은 해제하지 않는다. 재무장은 장비별 신선함을 무효화한다.
+
+무장 거부의 `Detail.kind`는 이 표의 닫힌 기계적 이유를 쓰고 `text`에 실제 장비·한계·원문 원인을 남긴다. 철자는 새 wire 필드가 아니라 계약 53의 열린 Detail 값이다.
+
+| 이유 | 조건 |
+|---|---|
+| arm_authority_missing | 사람 요청도 허가도 없음 |
+| fingerprint_mismatch | 요청과 현재 안전 지문이 다름 |
+| identity_mismatch | 기대와 보고가 Mismatched |
+| permit_binding_mismatch | 허가의 묶임 불일치/장비 목록 모순 |
+| permit_expired | 허가 만료 |
+| permit_plan_unfit | 허가의 검사에 필요한 선택 계획의 역할·효과를 현재 선언으로 확인할 수 없음 |
+| arming_interrupted | 제어·안전화가 무장 중의 검사를 중단함 |
+| permit_watchdog_missing | watchdog 없는 역할인데 명시 플래그 없음 |
+| device_approval_missing | 되읽기 불가 또는 안전·EOF 검증 부족의 장비별 승인 없음 |
+| pack_not_allowed | 드라이버 팩이 Product/Enabled가 아님. ProductUnverified도 이 이유와 실제 상태. 보호·워치독 쓰기를 하는 역할의 타입이 Product 팩으로 확인되지 않을 때도 해당 |
+| safe_plan_unstored | 현재 안전 계획이 장비에 저장되지 않음 |
+| health_unconfirmed | 선언된 건강 점검이 건강을 확인하지 못함 |
+| protection_unconfirmed | 보호 쓰기/되읽기/한계 검증 실패 또는 미확인 |
+| safety_bound_unknown | 사다리·EOF·지연 상한을 계산할 선언이 없음, 수치 넘침 또는 담을 수 없는 시작 지연 |
+| kick_capacity | 한 접속점의 watchdog 대상 장비가 8개 초과 |
+
+### 17.6 장비 신원: 변환과 기록
+
+JSON을 읽는 것은 호스트/드라이버이고 엔진은 `ReportedIdentity`만 받는다. `identity_state`를 복제하지 않는다. 기술 파일의 식별 응답 템플릿이 필드 이름과 텍스트를 선언하면 그 선언대로 Fields를 만들고, 응답 일부를 읽지 못했으면 원문 전체 Unreadable이다.
+
+| 드라이버 선언과 열기 답 | ReportedIdentity |
+|---|---|
+| identify = none, 질의하지 않았고 보고 없음 | NoQuery |
+| 식별 질의가 있는데 identity 멤버가 없음 | Absent |
+| identity가 null | Absent |
+| identity가 객체, 모든 값이 문자열 | Fields, 키·값 바이트와 받은 순서 보존; 빈 객체는 Fields([]) |
+| 객체에 문자열 아닌 값이 하나라도 있음 | Unreadable { raw: identity 값의 원문 JSON } |
+| identity가 문자열/수/배열/불리언 등 객체 아님 | Unreadable { raw }, 문자열을 임의로 serial로 바꾸지 않음 |
+| 중복 키 객체가 원문으로 전달됨 | 읽개가 보존한 모든 쌍을 Fields에 둔다. 같은 기대 키의 중복은 Mismatched(Repeated). 디코더가 중복을 거부한 응답은 읽기 실패로 남기며 필드를 고르지 않음 |
+| identify = none인데 응답이 신원을 실음 | 응답은 버리지 않고 위 객체/원문 규칙으로 남김. “질의 없음”이라는 선언으로 실제 보고를 지우지 않음 |
+
+| 판정 | 무장 뜻(판정 24.1) |
+|---|---|
+| Matched | 신원 검사를 통과. 다른 무장 조건은 별도 |
+| NotDeclared | 막지 않지만 선언 없음 그대로 표시·지문·기록. Matched 아님 |
+| Unverifiable | 막지 않지만 확인할 수 없음 그대로 표시·지문·기록. Matched 아님 |
+| Mismatched | 무장 거부. 기대가 있는데 Absent/Unreadable/Fields([])이면 Missing으로 이 상태 |
+
+상태와 함께 expected·reported를 기록 머리 `BenchHeader.devices`에 넣는다(53의 DeviceIdentity/IdentityReport). 거부의 text에도 실제 상태와 원문을 보존한다. Absent·Unreadable(raw)·Fields([])가 같은 Missing으로 판정되어도 기록은 셋을 가른다. fingerprint를 만드는 호스트는 신원 상태와 이 구별을 잃지 않는 원문 표현을 `IdentityNote`에 넘긴다. raw에 제어 문자가 있으면 fingerprint 함수의 오류를 그대로 드러내며 지우거나 바꿔 지문을 만들지 않는다.
+
+### 17.7 가드의 벤치 재검토 (I5)
+
+| 점검 | 시뮬레이션의 자료 | 연습·벤치의 자료 | 추가/변경 규칙 |
+|---|---|---|---|
+| 효과·대상 | 타입 선언, 무장 없음 | 같은 선언, 실제 팩 상태, 토큰/승인 | 17.4절. 제품이 정의하지 않은 것은 energize 이상 |
+| 그룹 | 쌍둥이의 그룹 | 드라이버 선언과 열기 보고 | 교집합만 사용. 선언하지 않은 그룹을 응답만으로 허용하지 않음 |
+| 묶음·한계 | 프로필 묶음 | 같은 프로필 | 계획의 결과를 믿지 않고 호출 때 선언으로 재검사 |
+| 정격 | 쌍둥이 rating | 열린 장비 rating | `intersect`의 rating_min과 min_from을 사용. 장비 하한 미만 거부; 레일 min 미만은 허용하고 “정격 하한 미만” 주석. 장비 하한과 DUT min을 혼동하지 않음 |
+| 쓰기 영역 | flash_regions/읽은 이미지 구간 | 같은 자료 | address 인자는 선언 span 전부가 영역 하나 안에 있어야 함. 끝 계산 넘침/영역 걸침 거부. destructive address에 span이 없으면 선언은 적재되지만 그 호출은 거부 |
+| 이미지 | CS의 형식·구간 판독 | 같은 판독 결과 | ELF/HEX 내용 판독, raw는 명시 binary+base만. format_unknown/선언 불일치/빈 구간 거부. 가드는 검사한 구간만 믿음 |
+| 보드 신원 | 첫 destructive 직전 identify 읽기 | 같은 선언 | 16.34절 그대로. 불일치는 단계 오류와 안전화, 약한/없는/모르는 읽기는 호출 거부. 장비 신원과 다른 검사 |
+| 장비 신원 | 사용 안 함 | expected와 reported | 17.6절, bench 함수 하나. Mismatched 무장 금지 |
+| 허용 목록 | allow_unguarded | 같은 목록 + 무장 | 벤더 선언 출처는 34·35. 허용 목록이 한계·신선함·토큰을 면제하지 않음 |
+| 신선함 | 언제나 읽음 | 장비별 무효화 세대 | 마지막 무효화 뒤 읽은 setpoint만 증거. 실패/unknown은 신선하지 않음. clear_trip도 requires_fresh 적용 |
+| 값 | 타입·단위·값 선언 | 같은 선언과 실제 보고 | 음수/최대 초과/비교 불가 거부, 값을 깎지 않음 |
+| 놓는 동작 | 상태 쌍과 released_by | 같은 선언 | 범위 끝과 실행 끝에 놓고 저장 계획에도 넣음. safe verb 규칙은 catalog 함수 하나 |
+
+신선함은 시각 동률로 판단하지 않고 사건의 선후를 따른다. 연결/재무장/remote-local/trip/재시작/자기가 보낸 unguarded·벤더 동작 뒤 해당 장비의 기억을 모두 무효화한다. 호스트 알림과 엔진이 직접 아는 사건을 구별한다. `on`과 `clear_trip`은 그 뒤 새 읽기와 한계 확인 없이는 나가지 않는다. 시뮬레이터의 언제나 읽는 규칙은 유지한다.
+
+### 17.8 유휴, 정지, 정리 기한과 kick
+
+코드 상수는 `IDLE_LIMIT_MS = 300000`(무장한 채 실행하지 않는 시간의 5분 상한), `PAUSE_LIMIT_MS = 60000`(정지 유지 1분 상한), `TEARDOWN_LIMIT_MS = 10000`(범위별 정리 10초 상한)이다. 길게 유지하려면 명시 keep이 필요하고, 프로필의 idle_limit/pause_limit은 더 짧게만 만든다. 프로필의 시간 단위를 정확히 바꿔 작은 쪽을 쓰며 넘침을 허용하지 않는다. 실행을 시작하면 유휴 기한을 거둔다. 실행 중에는 다시 세지 않으며 일시 정지는 별도 기한을 쓴다. 단조 시계의 `now >= deadline`에서 만료다. 일시 정지는 현재 명령 뒤에 걸리고 걸친 창은 `PausedInWindow`다. 정지 중 스트림 자료는 기록하되 판정 증거로 세지 않는다. watch는 계속 감시한다. keep은 해당 카운트다운을 다시 세고 Arm(Kept) 또는 Pause(Kept)를 남긴다.
+
+정리 전체 기한은 **시뮬레이터에도** 적용한다. 각 범위의 teardown 진입 때 한 번 시작하고, 개별 호출이 성공해도 늘리지 않는다. 만료하면 남은 정리 노드를 실행하지 않고 정리 실패를 남기되 끝 안전화는 한다. 첫 Stop은 걸린 동작의 답/기한 뒤 이 정리를 거친다. 두 번째 Stop과 Safety는 cancel 뒤 중단 불가 동작의 유예만 존중하고 정리를 건너뛴다.
+
+`KICK_PERIOD_MS = 250`이다. 각 장비의 arm 되읽기가 state와 주기를 확인하는 즉시 그 장비에 첫 Kick을 내고, 이후 엔진 Wake에서만 주기 Kick을 낸다. 다른 장비의 무장 절차가 진행 중이어도 확인한 장비의 주기는 계속된다. 호스트나 연결 스레드의 독립 주기 발행은 없다. 대상 장비는 접속점마다 최대 8개다. 장비가 알리지 않은 watchdog을 지어내거나 무장 안 된 장비에 자동 kick을 보내지 않는다. 사용자가 명시적으로 부르는 타입의 watchdog.kick은 일반 가드 호출로 남는다. 시뮬레이터 세션은 자동 kick/health를 새로 발생시키지 않는다. 연습에서 쌍둥이에 보내는 kick/health는 결함 모드·선언의 답을 계약 33b대로 받는다. 이 실제 쌍둥이 처리(기존 unsupported/stderr 제한 포함)는 S3-F1과 32b 채택 때 닫는다.
+
+### 17.9 저장 안전 계획, 순서와 사다리
+
+**같은 접속점의 장비 교차 한계(판정 31).** 엔진이 지은 완전한 역할 순서에서, 한 접속점의 장비 A의 두 역할 사이에 같은 접속점의 장비 B 역할이 끼면 안전 계획 작성 시 실행을 거부한다. 무장 검사에도 같은 거부가 선다. 세션을 열 때 한 접속점에 다중 역할 장비와 다른 장비가 함께 있으면 그 접속점의 열린 역할 전체를 safe_order에 장비끼리 붙여 명시해야 한다. 그 접속점에서 빠진 역할은 `safe_order_incomplete`로 사전 점검에서 거부한다. 모두 명시했으나 장비가 교차하면 `safe_order_interleaved`다. 단일 장비 접속점과 모든 장비가 한 역할씩인 접속점은 열린 역할을 모두 명시할 필요가 없다. 벤치 호스트는 열 역할의 배선에서 접속점과 장비를 구해 드라이버 시작과 장비 열기 전에 검사한다. 시뮬레이션 호스트도 첫 안전 계획과 energize 전에 엔진의 순수 함수 `validate_session_order`를 호출한다. `SafeOrderBinding { role, connection, device }`는 호스트가 아는 실제 라우팅이며 역할 이름에서 장비를 추정하지 않는다. 진단 `safe_order_interleaved`의 글에는 돌아온 역할, 끼어든 역할, 두 장비와 접속점을 적고, 빠뜨린 역할까지 safe_order에서 장비끼리 붙여 쓰도록 알린다. 다른 접속점 사이의 교차는 허용하고 항목별 지연을 보존한다. 손 기준은 `fixtures/s3/adapter/safe-order.cases`, 관문 연결은 L4다. 4단계 O1에서 접속점 전체 계획을 한 번에 시작하는 확장을 다시 검토한다.
+
+**안전화 회차와 호스트 기한(판정 32).** 한 접속점에서 연속된 device.safe는 같은 회차의 시작을 공유한다(34의 3.1절). 엔진은 서로 다른 접속점에 병렬로 Safe를 내고 같은 접속점의 장비는 직렬로 보낸다. 같은 접속점의 모든 Safe가 끝난 뒤 확인 읽기를 한다. 확인 읽기가 회차를 닫기 때문이다. `SafetyEffect::Safe { device, deadline_ms }`는 저장 항목의 남은 delay/grace와 T1/T2 교환 구간으로 계산한 한도를 호스트에 준다. 호스트는 이것을 기존 wire Safe.deadline_ms로 옮긴다. 새 wire 멤버가 아니다. 늦은 앞 요청의 시간을 뒤 지연에 다시 더하지 않는다.
+
+보유가 바뀔 때 장비의 안전 계획 판을 올려 저장한다. 이전 판에 대한 답으로 새 판을 저장했다고 하지 않는다. 무장 전 미저장은 거부, 무장 후 새 판 미저장은 해당 energize 호출을 보내지 않고 안전화다. 빈 계획은 저장한 빈 계획으로 알려야 하며, 미저장 계획에서 EOF가 나면 어댑터는 안전 동작을 지어내지 않는다(34r/F1).
+
+safe_order에 있는 열린 역할 먼저, 빠진 역할은 energize 역순과 열린 순서(16.12절). released_by와 상태 쌍의 놓는 동작을 계획에 포함한다. 같은 채널의 중단 불가 호출에 해당하는 `grace_ms`는 **진행 중 동작의 유예**이지 일반 지연이 아니다. 연습·벤치의 `Timing::Uninterruptible` 호출은 그 장비에 보내는 요청 기한 전체를 grace_ms로 저장하고, 다른 호출은 0이다. 진행 여부는 어댑터가 알므로 저장된 유예를 유휴 채널에 적용하지 않는다. 이 값은 중단 불가 호출을 보내기 전에 저장되어야 한다. `delay_ms`는 앞선 장비들의 최악 안전화 시간 합이다. 한 장비의 역할들은 같은 시작 지연을 쓰며, 장비 안에서는 안전 계획의 항목 차례로 실행한다. 서로 다른 접속점에 계획을 보내는 일은 한 실패에 막히지 않으며, 각 장치의 시작 지연이 순서를 보존한다.
+
+상수 `T1_MS = 1000`, `T2_MS = 5000`은 협력 취소와 두 번째 안전 요청의 기본 여유다. 장비별 기본 구간은 `max(T1, request_deadline)`와 `max(T2, request_deadline)`로 넓힌다. 최악 안전화 예산은 두 구간 + 선언 EOF 종료 한도 + 선언 latency 한도 + 해당 진행 동작의 grace다. 시작 지연에는 앞선 각 장비의 예산을 한 번씩 더한다. 모든 합/밀리초→나노초는 checked 연산이며 넘침·빠진 필수 선언·어댑터가 수락할 수 없는 지연은 `safety_bound_unknown`으로 무장을 거부한다. 알 수 없는 시간을 0으로 쓰지 않는다. 무장 때 장비별 계산 항과 합을 기록한다. 이 예산은 선언에 대한 상한이지 Windows 지터나 실제 안전 도달의 증명은 아니다.
+
+| 걸음(53의 LadderStep) | 진입 효과/기한 | 성공·실패 |
+|---|---|---|
+| cancel | 걸린 번호의 Cancel, 중단 불가 grace 고려 | 새 일반 호출 없음. 취소 알림 자체에 성공 답을 지어내지 않음 |
+| wait_t1 | T1 구간까지 WakeAt | 정상 안전화가 확인되면 종료. 아니면 다음 |
+| end_adapter | 해당 접속점 EndAdapter 한 번 | AdapterEnded 확인 뒤만 재시작. 실패/unknown을 숨기고 새 프로세스를 겹쳐 열지 않음 |
+| restart_safe_only | RestartSafeOnly 한 번 | 재연결 값으로 신선함/토큰 무효, 저장 계획 전달. 실패면 unknown으로 진행 |
+| safe | 장비별 Safe | safe-only는 저장 계획과 안전 확인만; 일반 invoke/무장으로 복귀하지 않음 |
+| wait_t2 | T2 구간까지 WakeAt | 채널별 도달 확인; 기한에 모르는 채널은 unknown |
+| unknown | 원인과 알 수 없는 채널 기록 | 나머지 접속점의 안전화는 계속. 자동 반복 사다리/재시도 없음 |
+
+Closed와 살아 있는 큐의 QueueFull은 각각 lost/unresponsive로 구별하고 둘 다 사다리를 탄다(I13). 안전 순서 도중의 거절·기한·죽음도 같은 사다리다. 사다리의 후반 걸음 자체가 실패해도 앞 걸음으로 돌아가지 않고 남은 기한에 unknown을 닫는다. 보낼 동작이 없는 역할에는 끝 상태 줄을 만들지 않는다(I12). 비상 호스트가 빈 계획의 device.safe를 보내도 답만으로 안전 상태를 만들지 않는다. 레일을 대는 전원의 꺼짐이 직접 확인되면 레일은 확인됨이나, 그것으로 릴레이 자신의 미확인 상태를 덮지 않는다.
+
+### 17.10 통전 기록부와 기록 실패
+
+내부에서 `Cleared`를 보류한 동안에도 무장과 장비 무효화 세대를 다시 대조한다. 안전 계획의 최신 판 저장과 각 의도 쓰기의 성공 답이 오기 전에는 CheckedCall도 호출 번호도 만들지 않는다. 실행 중 새 안전 계획을 지을 수 없거나 보류 중 세대 무효화·저장 실패·안전화가 오면 아직 보내지 않은 동작을 원래 위치에 NotSent와 원인으로 기록하고 마지막 유효한 계획으로 안전화한다. 놓는 동작의 완료와 진행 중 동작의 끝도 계획을 다시 계산해 필요한 판을 저장하며, 같은 접속점에 저장과 일반 호출을 겹치지 않는다.
+
+연습·벤치에서 (장비, 끝점, 역할, 채널)의 첫 energize 이상 호출 **앞**에 `Journal(Intend(Energize))`를 내고 `JournalResult(Ok)` 뒤에만 호출한다. 이미지 변경 앞에는 ImageChange 의도도 쓴다. `JournalSerial`은 호출 번호와 별개이며 잘못된 번호의 성공 답은 효과가 없다. 실패하면 호출을 보내지 않고 JournalFailure와 fault(journal_write_failed)를 남기고 안전화한다. 기록 자체도 실패했으면 새 기록 효과는 내지 않는다.
+
+확인 가능한 장비는 직접 확인됨에서, 확인 능력 없는 장비는 지령됨에서 Settle을 낸다. 실패/unknown은 남긴다. Settle은 통전 의도만 지운다. 이미지 변경 의도는 해당 이미지 동작이 성공한 ImageCompleted에서만 지운다. 중단된 굽기는 안전화 후에도 이미지 상태 알 수 없음으로 남는다. 지움 실패를 성공으로 보고하지 않고 다음 시작의 잔존 의도를 보존한다. 저장된 의도는 실제 통전 측정이 아니다.
+
+RecordFailed 뒤에는 정리 대신 안전 순서로 가며 Record와 Capture를 더 내지 않는다. 안전 동작/사다리/Journal의 필요 효과는 계속된다. 종료 4와 미완 기록의 안내는 호스트(N4e) 몫이다. 엔진은 fold·파일을 직접 고치지 않는다.
+
+### 17.11 시계, 워터마크와 기록
+
+연습·벤치의 `engine`은 호스트가 주입하는 시스템 공통 단조 카운터다. `common_counter`는 **설치 배치로 제품 런타임을 확인하고 initialize 선언도 확인한 호스트**만 참으로 준다. 그 연결의 adapter 시각만 같은 기준으로 옮길 수 있고, E3/B16의 증거는 변환이 확인된 시각에만 적용한다. 장비 시계, 바깥 코드 어댑터, 결함 상대의 시각은 기록만 한다. 시뮬레이터의 virtual 규칙은 그대로다. `Stream::at`은 연습에서 호스트 수신 순간이며, 변환 신뢰가 없는 watermark가 관측 공백을 메우지 않는다. 받은 시각이 없는 사건은 도착 시각과 이른 쪽 미지 경계로 적는다. 시계 이름을 지워서 비교하지 않는다.
+
+기록은 **hbs_record의 기존 타입**을 쓴다: ArmEvent, PauseEvent, LadderEvent, ConnectionEvent, ControlLostEvent, JournalFailureEvent, NodeErrorEvent와 머리의 ArmingHeader/BenchHeader/CapabilityVerification. 검증은 Declared/SelfSimulated 둘뿐이다. 새 EventBody나 임의 상태 철자를 엔진에 정의하지 않는다. 시뮬레이터의 예전 머리에는 새 선택 칸을 채우지 않는다.
+
+무장 성공 시 실제 검사 결과가 있으면 `ArmEvent.reason = Detail { kind: "arming_checks", text: Some(실제 검사 상세) }`로 남긴다. 상세에는 장비별 안전 예산의 계산 항과 합, 보호 설정/되읽기 결과, nominal이 없어 아래쪽 검사 안 한 칸, 검사하지 않은 건강 능력, 두 장비별 승인 목록, 허가의 without_watchdog 사실을 명시한다. 없는 검사 결과를 성공으로 채우지 않는다. 이것은 거부 원인이 아니라 성공에 이른 **실제 검사 기록**이다. 계약 53의 열린 Detail에 뜻을 추가한 작은 계약 변경이며 53 문서 20.2절도 함께 명시한다. 원문 text는 소비자가 상태 판정을 위해 해석하는 새 프로토콜이 아니다. 기계 판정은 engine의 값과 state, 거부 kind로 한다. Job과 신원 원문/수준은 머리의 정식 필드를 쓴다.
+
+### 17.12 종료 경로
+
+`RunEnd::Interrupted`는 제어·세션 안전으로 실행을 끝낸 경우다. 성공을 뜻하는 Completed로 바꾸지 않는다. 기존 `Flow::StoppedOnError`는 중단으로 남은 본문이 실행되지 않은 범위에도 사용한다. 제어를 잃은 원인은 ControlLost 사건으로, 무장 해제 원인은 Arm 사건으로 보존한다. 사람의 첫 Stop은 호스트의 제어 입력과 Interrupted 결과로 구별하며 가짜 제어 상실 사건을 만들지 않는다. 시뮬레이터의 두 번째 Stop/Safety는 `SafetyEffect::CancelSimulator { serial }`로 한 포트의 기존 device.cancel을 요청한다. 접속점 이름이나 연습 SessionDescription을 만들어 넣지 않는다. 첫 Stop은 현재 교환 뒤 정리를 거치고, 두 번째 Stop/Safety는 취소와 요청 기한 뒤 정리를 건너뛴다. 시뮬레이터를 새 세계로 다시 띄워 안전을 확인했다고 하지 않는다.
+
+| 계기 | 엔진 동작 | 검증 경로와 한계 |
+|---|---|---|
+| 정상 종료 | 정리·범위 해제·끝 상태, 안전 확인 뒤 무장 유지 | N2 순수 시험 |
+| 첫 Stop | 현재 동작의 끝/기한 후 정리·안전화 | N2, 제어 대화록 |
+| Safety/두 번째 Stop | 취소·유예·정리 생략·안전 순서·해제 | N2 주입, 두 번째 stop 호스트 |
+| 오류/watch 위반 | 정리, 끝 안전화 | 기존 시나리오와 N2 |
+| 어댑터 멈춤/죽음 | 해당 접속점 사다리, 나머지 병렬 | G5 결함 상대 |
+| USB 다시 잡힘 | 해당 장비 채널 unknown, 단계 오류, 안전화 | 엔진 입력까지만. 묶음 C에 알림이 없어 제품 길 미도달; 4단계 transport 2부 |
+| 제어 EOF/심장박동/출력 실패 | 중단·안전 순서·꼬리·끝 | G1/G3, 엔진 모드 |
+| 유휴/정지 한계 | 안전 순서와 토큰 해제 | 주입한 시계 경계 |
+| Ctrl+C/Ctrl+Break | Stop | 호스트 변환 함수 주입; 실제 신호 미검증 |
+| 콘솔 닫기/로그오프/시스템 종료 | 정리 생략, 주어진 시간 안 안전 순서 | N4e 함수 주입; 실제 OS 계기는 자동 확인 불가 |
+| 절전 | 안전 순서·해제 | N4e 절전 억제/알림의 함수 시험. 실제 절전 시험 없음 |
+| 엔진 충돌 | 엔진 입력 없음. 어댑터 EOF 안전 계획 | G4, SafeOnEof와 F1 |
+| 트리 강제 종료 | 소프트웨어 동작 없음, 다음 시작의 잔존 의도 | G7, 저장 호스트와 testkit 대역 |
+| 호스트 멈춤/정전 | 계측기 watchdog/OVP/OCP만 | 소유자 확인 필요, 실장비 없음 |
+| 기록을 쓸 수 없음 | 정리 생략·안전 순서, 이후 기록 없음 | Q7, N2와 호스트 시험 |
+
+### 17.13 S3-N2가 닫을 프로세스 없는 사례
+
+각 행은 순수 값과 주입 시계로 시험한다. 결함 상대가 필요한 관문 입력은 행 h, 프로세스의 사다리는 32b/GATE다.
+
+| 사례 | 입력/상태 | 기대 |
+|---|---|---|
+| A1 연결 | 유효/누락/중복 SessionOpened | 유효만 연결됨·계획 저장; 나머지 오류, 호출 없음 |
+| A2 연결됨의 등급 | observe/de_energize 및 나머지 등급 | 앞 둘만 허용. Arming 보호 절차를 일반 명령이 흉내 못 냄 |
+| A3 무장 | 모든 계획 저장·건강·보호 확인과 사람 요청 | 한 번 armed, 유효 토큰으로 실행. 중복 요청은 새 권한을 발급하지 않음 |
+| A4 부분 보호 | 첫 설정 성공, 둘째 실패; 원래 값 유/무 | 알려진 복구/조임만, 무장 거부; 미확인 채널 안전화 |
+| A5 nominal | 보호가 nominal 미만/최대 초과/경계, nominal 없음 | 앞 둘 거부, 경계 통과, 없음은 검사 안 함 기록 |
+| A6 장비별 승인 | 되읽기/검증 승인 각각 유/무, 다른 장비 승인 | 정확한 장비/종류만 인정; 허가로 대체 안 됨 |
+| A7 신원 | 네 상태, Absent/Unreadable/빈 필드, 중복 기대 키 | Mismatched만 신원으로 거부, 원문과 상태 모두 유지 |
+| A8 허가 | 바인딩의 각 항목 변경, 신원 순서만 변경, 중복·누락, 만료 직전/같음/뒤 | 값 일치만, 순서는 의미 없음, 만료 경계에서 거부 |
+| A9 watchdog 허가 | energize 역할 하나에 없음, 플래그 거짓/참 | 거짓 거부; 참 명시 기록. 선언되지 않은 watchdog 안 만듦 |
+| A10 팩 | Product/Enabled와 나머지, 제품 타입/외부 타입/벤더 | 허용 팩만 무장, 비제품 동작은 energize 이상. 시뮬레이터는 기존 동작 |
+| T1 토큰 | 각 RevocationReason의 사건, 같은 지문, 배너/변수 변경 | 이유별 한 번 해제, 같은 지문과 비안전 변경은 유지 |
+| T2 유휴/정지 | 상수/프로필 중 짧은 기한 직전·같음·뒤, keep | 경계에 안전화·해제, keep은 기록하고 다시 셈 |
+| T3 Pause | 명령 도중 요청, 창에 걸침, 정지 중 event/watch | 명령 경계 정지, 창 판정 불가, event 기록만, watch 지속 |
+| T4 정리 전체 | 개별 요청이 계속 성공하며 전체 기한 초과 | 남은 정리 중단, 정리 실패, 끝 안전화 수행. 시뮬레이터도 같음 |
+| L1 사다리 | cancel→T1→종료→safe-only→safe→T2 | 이름/순서/기한 일치, 각 경계 직전엔 다음 걸음 없음 |
+| L2 사다리 결함 | 각 걸음의 거절/기한/연결 끊김/unknown | 앞 단계로 반복하지 않고 기한 내 unknown; 원인 보존 |
+| L3 병렬 | 접속점 둘, 하나가 응답 없음 | 건강한 쪽 안전화가 막히지 않음, 같은 접속점 두 교환은 없음 |
+| L4 안전 순서 | 일부 safe_order, released_by, grace 진행 중 | 빠진 역할도 순서대로, 누적 시작 지연, grace는 해당 진행 호출만 |
+| L5 계획 저장 | 이전 판 답/새 판 저장 실패/빈 계획 | 이전 판으로 새 판 성공 안 함, energize 안 보냄, 빈 계획은 구별 |
+| L6 시간 선언 | 빠진 EOF/latency, 넘침, kick 장비 8/9 | 모르는 예산 무장 거부, 8 허용·9 거부, 누락 kick 없음 |
+| F1 신선함 | 각 무효화 사건 뒤 on/clear_trip, 같은 시각의 읽기 전후 | 사건 뒤 읽은 값만 증거. 벤더/unguarded는 장비 전체 무효 |
+| F2 하한 | rating_min 바로 아래/같음, 레일 min 아래 | 장비 하한 아래 거부, 레일 하한 아래 허용+주석, 값 깎지 않음 |
+| F3 너비 | span 없음/0/넘침/영역 걸침/마지막 바이트 | destructive 너비 미확인 거부, 한 영역에 전부 든 것만 허용 |
+| F4 이미지 | 미지/깨진/선언 불일치/빈 구간/raw base 유무 | 판독기의 거부 유지, 허용 구간만 가드 사용 |
+| F5 안전 규칙 | 인자 있는 safe verb/잘못된 효과, 인자 있는 start | 기존 Unsupported 그대로; catalog 규칙 한 함수 |
+| J1 의도 | 첫 energize 앞 Journal 성공/실패/엉뚱한 serial | 성공 뒤에만 Call, 실패는 안전화, 엉뚱한 성공은 상태 불변 |
+| J2 지움 | 확인됨/지령됨/실패/unknown; 이미지 중단 | 가장 좋은 가능 수준에서만 통전 지움, 이미지 unknown 유지 |
+| J3 기록 실패 | 본문/정리/안전화 중 RecordFailed | 이후 Record/Capture 없음, 안전 동작은 수행, 호스트 종료 4 |
+| C1 제어 잃음 | 호출 대기/시간 대기/구독/장벽/정리/안전화 | 각 자리에서 중단·안전 순서, 꼬리·끝, 안전화 생략 없음 |
+| C2 Stop | 첫 요청, 둘째 요청, 중단 불가 진행 | 첫 요청은 끝/기한 뒤 정리, 둘째는 유예 뒤 정리 없이 안전화 |
+| C3 OS 입력 | Console의 다섯 갈래/Suspend/UsbReattached | 17.12의 경로, USB는 미지 채널과 오류 |
+| O1 보내는 것 없음 | 빈 안전 위치 역할, 빈 계획 장비 | device.safe 답만으로 끝 상태 생성 안 함, 열린 장비 이름 보존 |
+| O2 시각 | 공통 카운터 확인/불가, 외부·결함 상대 watermark | 확인한 변환만 E3/B16에 사용; 원문/시계 기록 유지 |
+| O3 kick | 기한 직전·같음, 엔진 Wake 없음, 쓰기 거절 | 주입 Wake에서만 발행, 멈춘 엔진은 kick 없음, 거절은 안전화 |
+
+### 17.14 단계 표지, 하류 맞춤, 보장과 한계
+
+S3-N2가 연습 세션 생성과 모든 SafetyInput 갈래를 순수 상태 전이로 구현했다. 비공개 무장 권한은 효과나 기록에 나오지 않고, 계획 저장과 기록부 의도 확인 뒤에만 CheckedCall을 만든다. 기존 단계 표지 시험은 입력·기한·거절·중단·안전화의 동작 시험으로 교체했다. S3-ON은 관문 뒤 `RunTarget::Bench`와 명령줄의 벤치 세션을 연결했다.
+
+W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구현된 세션을 막던 오류 갈래와 CLI의 대응 문구는 제거했다. CLI는 시뮬레이터의 장비·역할 묶임으로 17.9절의 순서를 실행 전에 확인한다. 판정 30에 따른 std supply의 보호·워치독 읽기 추가는 팩과 레지스트리 다이제스트를 바꾸므로, 계약 29의 손 기준과 기대 표의 해당 다이제스트도 함께 다시 냈다. 기존 시나리오의 장비 교환과 판정은 그대로다.
+
+`tests/stage_three`의 arming·durability·control·interruption·releases·images는 주입한 시계와 손으로 준 장비 답으로 17.13절의 전이와 실패를 검사한다. fault_positions는 길이가 다른 계획의 모든 호출·대기·정리·끝 안전화 교환 경계에 제어 상실 세 갈래와 기록 실패를 넣는다. 스트림 구독·장벽 도중의 상실과 기한은 interruption에서 별도로 검사한다. 단계 밖 입력은 거부 전후의 다음 답을 대조하며, fixture 설정의 원천·시계, 상수와 SessionShape 비공개 필드의 compile_fail도 검사한다. 기존 시뮬레이터 시험은 함께 돈다.
+
+놓는 동작의 의무는 해제 호출이 성공할 때만 지운다. 실패·결과 불명에서는 저장된 안전 계획과 실행 끝의 의무가 남는다. 시뮬레이터에서도 `released_by` 선언의 통전 전에 늘어난 계획을 저장하고, 저장 답이 성공한 뒤에만 호출을 낸다. 해제가 성공해 계획에서 빠진 역할은 실제 해제 답에 근거해 지령됨으로 끝나며 확인됨으로 바꾸지 않는다. 장비의 endpoint·channel 이름은 해당 장비 안의 이름이다. 다른 장비가 같은 이름을 보고한 것을 한 물리 채널로 추론하지 않는다. USB 재포착은 예전 경로를 쓸 수 없음으로 만들고 그 경로에 다시 요청하지 않는다.
+
+안전 계획 저장과 안전 요청의 기한 초과·연결 상실도 교환의 결과로 기록한다. 쓰지 않았다는 호스트 사실이 있으면 미전송, 쓴 뒤 답을 잃었거나 기한만 지났으면 불명이다. 대기를 끝낸 뒤의 늦은 답은 다음 저장이나 안전 요청을 시작하지 못한다. 접속점 안전화가 진행 중인 교환을 버려 성공으로 바꾸지 않는다.
+
+보장: 토큰은 밖으로 나가지 않는다. 무장은 가드·신원·허가·한계의 면제가 아니다. 사다리·취소·저장 실패를 성공으로 삼지 않는다. 원문과 미지 값을 보존한다. `hbs_link`는 프로세스/큐/재시작과 reserve를 맡고 엔진은 그 값을 주입받는다. 어댑터 종료 호출은 사다리 한 자리뿐이다(기록된 고아는 계약 51·32b의 별도 다음 시작 절차). 접속점 16과 kick 장비 8을 넘기면 거부한다.
+
+가정 금지: 보고된 정격이 실제 정격이다, 건강 응답이 안전 도달이다, 지령됨이 확인됨이다, 사다리가 항상 장비를 안전하게 한다, Job 확인이 모든 상위 Job을 증명한다, 서로 다른 주소가 서로 다른 장비다. 별칭/USB COM 변경은 계약 51의 이름 붙은 한계다. G7의 고아 종료는 기록된 프로세스 하나이며 자손 전체를 보장하지 않는다. 실제 장비·Windows 지터·정전은 자동 시험으로 닫지 못한다.
+
+4단계 이후: 레벨 스트림 소비자, 파생 읽기, 확인 읽기 원천의 타입 키(OD-27). `sim.advance`의 아는 거절은 새 낱말로 나누지 않는다(OD-28). 3단계에는 개발 중 팩 사용, DLL 적재, 벤치 제어/디버그 제어 메시지, USB 재포착 알림 생산자가 없다. 제품이 안 쓰는 메시지나 우회 설정을 더하지 않는다.
+
+### 17.15 무장 보호 되읽기와 워치독 주기 (S3-N2, 판정 30)
+
+`WATCHDOG_PERIOD = 2_000_000_000 ns`(2 s)를 계측기에 요청하고, 되읽은 주기가 `WATCHDOG_MIN_PERIOD = 1_000_000_000 ns` 이상이고 요청 주기 이하일 때만 통과한다. 각각 kick 주기의 8배와 4배다. 새 설정이 아니다. 이 구간 밖, 단위 불일치, 알 수 없는 값은 받아들인 원문 값과 함께 `protection_unconfirmed`다. Windows 지터와 실제 계측기 시간 특성은 실장비 없는 3단계가 증명하지 못하는 이름 붙은 한계이며 16장 F7.7(e)와 4단계에서 다시 본다.
+
+보호·워치독 그룹의 setpoint 동작을 선언된 인자와 한계로만 구성한다. 보호 인자는 연결된 한계의 최대와 계측기 정격의 작은 쪽을 요청한다. 되읽기는 그 동작의 `confirmed_by`가 가리키는 level 읽기이고, 보호 인자는 같은 한계 종류와 차원의 필드, 워치독 인자는 같은 이름의 duration 필드로 대응한다. 워치독 읽기는 `state`가 `armed`임도 확인한다. `confirmed_by` 또는 대응 필드/능력이 없으면 장비별 되읽기 불가 승인이 있어야 하고 확인하지 않았다고 기록한다. 이 승인은 선언된 읽기가 실패하거나 한계를 어긴 답을 통과시키지 않는다. 출처는 읽기가 선언한 출처와 같아야 한다.
+
+장비 정격 하한의 거부는 계약 53의 `below_rating_min`이며 DUT 하한의 허용된 `below_min`과 다르다. 쓰기 주소는 타입의 span 전체를 단일 허용 영역과 비교한다. 누락/0/넘침은 `span_unavailable`로 원래 주소와 원인을 남긴다. 손 기준은 `fixtures/s3/runs/guard-refusals.lines`다.
+
+### 장비 열기와 통전 기록부 (S3-ON, 판정 43·45·46)
+
+한 장비의 역할마다 프로필 사슬을 푼 target에 드라이버 기본값을 적용한다. 유효값이 서로 다르면 시뮬레이션·연습·벤치 세션 모두 그 장비를 열기 전에 거부하며 장비, 역할, 다른 키를 보인다. 일반 쌍둥이는 역할마다 장비 하나를 연다. 한 장비가 끝점을 여럿 보고하거나 배선이 여러 끝점을 쓰면 무장과 통전 전에 장비와 각 끝점을 이름 댄다. 3단계는 장비당 끝점 하나와 열기 target 하나를 지원한다.
+
+엔진이 통전을 요청하기 전, 호스트는 의도와 같은 기록부 항목에 그 채널의 안전 동작, 순서, 지연, 유예와 계획 판을 쓴다. 이미 통전 중인 채널에 새 판이 적용되면 다음 통전 명령 전 그 항목도 갱신한다. 쓰기 실패는 JournalResult로 돌려주고 해당 통전을 보내지 않는다. 장비·끝점·채널, 주소·unit, 드라이버·기대 신원, 프로필과 실제로 연 target의 결합은 호스트가 보존한다.
+
+3단계 제품 벤치의 common_counter는 false다. 원래 표본 시각과 어댑터 시계 이름은 기록하고, 창과 순서는 장벽의 표지·응답, 확인된 워터마크와 호스트 수신 순간으로 판정한다. latency_bound_ms는 저장 안전 계획의 시작 지연에만 쓴다(판정 50). 이 범위로 정할 수 없으면 판정 불가다(판정 49).

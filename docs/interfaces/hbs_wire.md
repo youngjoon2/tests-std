@@ -114,7 +114,7 @@ pub mod device {
     // S2-RF-N: 호스트가 받은 `device.event`(23절)
     pub struct ReceivedItem { pub item: EventItem, pub text: RawJson, pub unknown_fields: Vec<String> }
     pub struct ReceivedEvent { pub subscription: String, pub seq: u64, pub items: Vec<ReceivedItem>,
-        pub through: Option<Through>, pub unknown_fields: Vec<String> }
+        pub through: Option<Through>, pub unknown_fields: Vec<hbs_record::UnknownMember> }
     pub fn event_from_wire(params: &RawValue) -> Result<ReceivedEvent, WireError>;               // 호스트(23절)
 }
 pub mod record {
@@ -156,7 +156,7 @@ pub mod record {
 - **값의 `t`**는 `[ns, ns]` 또는 `[null, ns]`다. `null`은 이른 쪽 경계를 모른다는 것(`TimeInterval::earliest`의 `None`)이다. 다른 모양은 `WrongType`이다. 두 끝의 크기 순서는 보지 않는다. 받은 대로 옮긴다.
 - **읽기**는 `device.invoke`다. `verb`가 읽기의 이름이고 `args`는 `{}`이며, 응답의 `values`가 필드마다 하나를 가진다(OD-2). 동작의 응답은 `values`가 `{}`다.
 - **오류 객체**(OD-16). `kind`는 `not_sent rejected outcome_unknown io unsupported out_of_range` 가운데 하나다(설계 4장). `code`는 종류마다 정해져 있고(그 순서로 1~6, `ErrorKind::code`), `message`는 종류의 철자다. 그래서 오류 줄도 바이트로 정확하고 아무도 자유 글에서 뜻을 읽지 않는다. 자유 글은 `detail`에 있다. 읽을 때 `code`와 `message`는 받은 그대로 두고 뜻은 `data.kind`만 가진다. 오류 `rejected`는 장비에 닿기 전에 거절했다는 것이고, 응답 `outcome`의 `rejected`는 장비가 거절로 답했다는 것이다.
-- **안전 계획의 뜻**(OD-33). `target`은 그 타입(뒤에는 역할)이 선언한, 안전 상태에 이르는 동작의 이름이다. `delay_ms`는 계획을 실행하기 시작한 때부터 센다. `grace_ms`는 끊을 수 없는 동작이 진행 중일 때 먼저 계속하게 둘 시간이다. `revision`은 장치마다 저장할 때 하나씩 오르고, 저장된 것보다 크지 않은 판은 오류 `out_of_range`다.
+- **안전 계획의 뜻**(OD-33, S3 판정 32). `target`은 그 타입(뒤에는 역할)이 선언한, 안전 상태에 이르는 동작의 이름이다. `delay_ms`는 접속점의 안전화 회차 시작부터 센다. 열린 회차가 없을 때의 첫 `device.safe` 또는 stdin EOF/전송 실패가 회차를 연다. 같은 회차의 다른 장비와 사다리의 둘째 `device.safe`는 시작 시각을 다시 잡지 않는다. 이미 지난 지연은 즉시 실행하며 값을 바꾸지 않는다. `device.safe` 이외의 장비 요청(`device.close`와 확인 읽기 포함) 또는 연결의 끝이 회차를 닫고, `device.kick`, `device.cancel`, credit은 닫지 않는다. `grace_ms`는 끊을 수 없는 동작이 진행 중일 때 먼저 계속하게 둘 시간이다. `revision`은 장치마다 저장할 때 하나씩 오르고, 저장된 것보다 크지 않은 판은 오류 `out_of_range`다. wire 멤버는 늘지 않는다. 손 기준은 `fixtures/s3/adapter/safety-round.cases`다.
 - **`device.safe`의 응답**은 채널마다 그 계획의 동작을 보냈는지(`commanded`)만 말한다. 도달은 엔진이 확인 읽기로 본다(설계 4장).
 - **칸.** `Method::class`: `device.safe`는 긴급, 묶음 A의 나머지는 일반이다(계약 20의 `Lane`). 묶음 B의 칸은 17.1절이다.
 - **envelope.** 키와 그 순서는 `hbs_rpc`가 쓰는 대로다. `hbs_rpc`는 envelope 키를 바이트 순서로 정렬해 쓴다. 요청은 `id`, `jsonrpc`, `method`, `params`, 정상 응답은 `id`, `jsonrpc`, `result`, 오류 응답은 `error`, `id`, `jsonrpc`다(16절 3). 요청 id는 연결마다 `rpc:1`, `rpc:2`, ...다(`hbs_rpc.md`).
@@ -324,12 +324,12 @@ pub mod record {
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `driver.discover`, 제어와 디버그 | 묶음 C(계약 33) |
+| `driver.discover`, 벤치 세션의 제어, 제어 메시지 "안전 상태로" | 4단계에 묶음 C의 자라는 규칙으로 더한다(ADR 0032 I). 시뮬레이션 제어는 25절(33c) |
+| 디버그 메시지 | 5단계에 묶음 C의 자라는 규칙으로 더한다 |
 | `command.run`, `host.*` | 묶음 D |
-| `device.cancel`, `device.kick`, `device.health` | 묶음 C(계약 33, OD-17) |
 | 메서드 이름 `fixture.no_such_method` | 어느 묶음에도 오지 않는다: 기준 파일이 "어느 묶음에도 없는 메서드"에 쓰는 예약한 이름이다(21.1절) |
 | `settings`, `target`, `identity`의 내용, `unit`·`sent`·`mode: safe_only`를 만드는 쪽 | 계약 23, 31, 32. 묶음 B의 동결은 그 셋의 JSON 타입만 덮는다(14.1절의 (d)). `ratings`의 내용은 17.3절, 시뮬레이션의 `groups`와 `ratings`는 계약 24(`hbs_sim.md`) |
-| 제어 프로토콜, 지식 스냅샷의 모양, 적합성 벡터 | 계약 34와 그 묶음의 계약 |
+| 지식 스냅샷의 모양, 적합성 벡터 | 그 묶음의 계약, 적합성은 계약 34c |
 
 ## 13. 구현 꾸러미가 닫은 것
 
@@ -672,8 +672,8 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 | 프로필 | 해시한 글의 줄(타입 id) | 값 |
 |---|---|---|
-| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `ed7106b53d242e6a2cd7acc631a172de13cd00da86900bc93a7a4421c3d5e821` |
-| `rig_a`(`demo_fan`) | `demo.fan@1`, `supply@1` | `d5438008baf3e4426c9bafbcbb549d3d5c207a0ad66de31e05c18e37c2b116e9` |
+| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `bf010071fe082abc02fb7e62ed304091a378bcce309ee114bed18009b3dee4fd` |
+| `rig_a`(`demo_fan`) | `demo.fan@1`, `supply@1` | `1f711e6b41ac9cf75fca037c7086d0bcd0b9725ea8b2de23d54d3ea118282bd8` |
 
 두 값과 아래 `board_a`의 값은 계약 변경 S3-CS가 std 개정(`supply.type.toml`, `debugger.type.toml`의 바이트)으로 제자리에서 다시 낸 것이다. 대화록에서 바뀐 것은 `initialize` 두 줄의 `manifest_sha256`뿐이다(`fixtures/README.md` 2단계 절의 덧붙임 7).
 
@@ -792,7 +792,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 1단계 대화록(`fixtures/s1/transcripts/<id>.transcript`)에서 아래만 다르다. 그 밖의 줄은 바이트로 같다.
 
 1. **형식 줄** `hbs-transcript 1 bundle B`(20.11절의 4와 같은 규칙: 열기 답의 `groups`와 `ratings`가 2단계의 것이다). 묶음 B의 메시지는 없다.
-2. **악수.** `initialize`의 `manifest_sha256`(양쪽)은 2단계 `supply.type.toml` 하나의 타입 집합 다이제스트 `d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064`다(해시한 글은 `type supply@1 sha256:9325d513…`와 LF, `runs.txt`의 `types board_a`). `board_a`의 역할은 `main` 하나다(`hbs_cli.md` 20.4절의 A11).
+2. **악수.** `initialize`의 `manifest_sha256`(양쪽)은 2단계 `supply.type.toml` 하나의 타입 집합 다이제스트 `b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91`다(해시한 글은 `type supply@1 sha256:9325d513…`와 LF, `runs.txt`의 `types board_a`). `board_a`의 역할은 `main` 하나다(`hbs_cli.md` 20.4절의 A11).
 3. **열기 답.** `main`의 끝점은 20.2절의 표 그대로다: `groups` `["protection","watchdog","remote_sense"]`, `channels` `["1"]`, `ratings` `{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}`.
 4. **`a_peer_faults`의 해제.** `on`의 교환(`rpc:6`) 바로 뒤에 엔진이 첫 테스트 끝에 놓는 `main.off`(`hbs_record.md` 16.6절)의 교환이 하나 선다: `device.invoke` `{"device":"d1","endpoint":"twin","call":"c4","verb":"off","channel":"1","args":{},"deadline_ms":5000}`(`rpc:7`), 답 `{"outcome":"done","values":{}}`. 그 뒤의 요청 id와 호출 번호는 하나씩 밀린다(`rpc:8`부터, `c5`부터). 상대의 다른 답은 1단계 그대로다.
 5. **`a_sim_faults`의 묶음 밖 메서드.** 1단계의 `device.subscribe`(`params` `{}`)는 2단계 시뮬레이터에서 묶음 B의 메서드이고 `params`를 먼저 읽어 `rejected`(계약이 아닌 `detail`)가 된다(`hbs_sim.md` 21.2절, 22절의 29e 표). 그 자리에 어느 묶음도 쓰지 않는 이름 `fixture.no_such_method`(`params` `{}`, 아래 "예약한 이름")를 둔다: 묶음 A와 B 밖의 메서드라 `params`를 읽지 않고 `unsupported`(`detail` 없음)이고, 답의 바이트는 1단계 그대로다(꾸러미 S2-C3 행 i2의 요청 6. 꾸러미 S2-C 결정 39절의 C19가 닫았다). 뒤 묶음이 계획한 이름(묶음 C의 `device.cancel`, `device.kick`, `device.health`, 12절)은 쓰지 않는다: 그 묶음이 서면 기준이 거짓이 된다. 1단계가 고른 `device.subscribe`가 묶음 B로 거짓이 된 것과 같다.
@@ -885,6 +885,7 @@ S2-N12의 별도 검토(`39e943d`)가 낸 결함 F1~F7과 계약의 문제 C1~C4
 - **범위 밖 문서의 "이 판" 글**(F5, C4). `hbs_record.md`의 4.2절 끝, 4.5절의 단위 값 줄, 10절의 표, 12절, 15절, 17절, 18.3절, 19.1절, 19.2절의 "바이트", 19.3절의 9. `hbs_run_store.md`의 13절의 13행과 14.1절의 셋째 항목. `hbs_cli.md` 6.1절의 8. 모두 이 판의 바이트를 말하고 지난 판의 것은 지난 판의 것으로 적는다.
 
 ## 23. 받은 `device.event`의 항목 글 (꾸러미 S2-RF-N)
+S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니라 UnknownMember { path, raw }를 받은 차례로 준다. raw는 값 앞뒤 공백만 뺀 JSON 원문이며 중첩 객체, 안쪽 공백, 이스케이프를 바꾸지 않는다. ReceivedItem.unknown_fields와 Event::decode의 이름 표는 그대로다. 호스트가 StreamBatch에 넘기고 기록의 StreamEvent.unknown_fields까지 보존하므로 14.1절의 한계 3을 닫았다. 새 전송 키나 묶음 B 기준 바이트 변경은 없다. identity_from_wire는 보고된 신원을 받은 차례의 문자열 쌍으로만 읽고 문자열 아닌 값·겹친 키는 오류로 돌린다. 신원 이름에서 식별 뜻을 추측하지 않는다.
 
 단계 전체 검토의 arch-1과 계약의 문제 14를 주도 세션이 판정했다(`S2-R` 결정: 원문 항목을 나누는 표면을 `hbs_wire`가 주고, `hbs_cli`의 받기는 전송 필드 이름을 글로 쓰지 않는다).
 
@@ -899,3 +900,219 @@ S2-N12의 별도 검토(`39e943d`)가 낸 결함 F1~F7과 계약의 문제 C1~C4
   - `what_does_not_read_as_an_event_does_not_read_here`: 항목 33개, 시계 없는 워터마크, 객체가 아닌 항목, 항목 안의 같은 키, 없는 `seq`, 객체가 아닌 글. `Event::decode`와 같은 오류다. 32개는 읽는다. 잡는 변이: 본문의 읽기가 거절하는 것을 받거나 다른 까닭으로 거절함.
   - `every_event_of_the_references_reads_as_its_body_with_its_items_texts`: 2단계 기준 대화록과 묶음 B `variants.lines`의 모든 `device.event`가 `Event`의 읽기와 같은 값이고, 항목 글을 쉼표로 이으면 그 메시지의 `items` 배열이며, 모르는 멤버를 합치면 `Event::decode`의 것이다.
   - `hbs_cli`의 `src/intake.rs` 단위 시험이 `stream_faults_raw.lines`의 원문 항목과 35줄의 워터마크로 그 쓰임을 본다(`hbs_cli.md` 21.9절의 2).
+
+## 24. 장비 쪽 묶음 C (계약 33b, S3-C2a a2)
+
+근거: ADR 0032 I·N, N 계획 4절 계약 33과 OD-24·52·67·69, 부록 2 1.1절, S3-C 판정 26절. 묶음 A·B에 메서드와 선택 멤버를 더한다. `PROTOCOL = 1`과 기준 판 줄, 기존 멤버의 바이트는 그대로다. S3-N4w가 이 절의 모든 `Body`와 선택 멤버의 코덱을 구현했다(27절).
+
+### 24.1 메서드와 몸
+
+`device::Method::ALL`의 앞 13개는 A·B 그대로이고 다음 다섯이 이 차례로 뒤에 붙는다. 아래 멤버 차례가 쓰는 차례다. `?`는 없을 때 생략한다. 문자열은 JSON 문자열, 수는 음수가 아닌 정수다. 모르는 멤버, 중복 키, 모르는 닫힌 철자는 5절대로 읽는다.
+
+| 메서드 | 방향 | 종류 | 송신 칸 | params → result | 소비자 |
+|---|---|---|---|---|---|
+| `device.cancel` | 호스트 → 어댑터 | 알림 | Flow | `Cancel {call}`; 답 없음 | 안전 사다리, 적합성 취소 벡터 |
+| `device.kick` | 호스트 → 어댑터 | 알림 | Kick | `Kick {device}`; 답 없음 | 무장 세션의 watchdog, 선언한 타입의 적합성 |
+| `device.health` | 호스트 → 어댑터 | 요청 | Normal | `Health {device}` → `HealthDone {status, detail?}` | 무장 전 건강 점검, 선언한 타입의 적합성 |
+| `tunnel.write` | 어댑터 → 호스트 | 알림 | Normal | `TunnelWrite {tunnel, bytes}`; 답 없음 | 적합성에서 드라이버가 쓴 바이트를 가짜 장비에 전달 |
+| `tunnel.read` | 호스트 → 어댑터 | 알림 | Normal | `TunnelRead {tunnel, bytes}`; 답 없음 | 적합성에서 가짜 장비의 바이트를 드라이버에 전달 |
+
+- 보내는 차례는 Urgent → Kick → Flow → Normal이다. Kick은 `MessageClass::Kick`이며 긴급 칸을 쓰지 않는다. `cancel`은 `credit`과 같은 칸이다. 터널 양방향은 손실 허용이 아니다. 묶음 B의 `log`만 Lossy인 표는 그대로다. 받는 분류는 세션이 정한다. 기존 시뮬레이션 실행의 수신 분류를 적합성 분류로 바꾸지 않는다.
+- `call`은 취소할 `device.invoke`의 호출 글이다. 취소 알림의 성공 답이나 취소 완료 판정은 없다. 결과는 원래 호출의 답이 말한다. kick과 health가 무장에 미치는 뜻은 32a·34r가 정한다.
+- `HealthStatus::ALL`은 `Healthy`=`healthy`, `Unhealthy`=`unhealthy`, `Unknown`=`unknown`이다. 앞의 둘은 어댑터의 건강 보고이고, 셋째는 어댑터가 상태를 모른다는 보고다. 이 판이 모르는 철자는 `Known::Unrecognized`로 그대로 지닌다. `healthy`를 확인되지 않은 다른 값의 대신으로 쓰지 않는다. 이 표 자체는 무장 승인이 아니다.
+- 터널 주소는 `TunnelAddress`다. 문법은 `tunnel:` 다음 ASCII 영문·숫자·`_`·`-` 1~64자, 대소문자 구분이다. 64자는 적합성 실행기의 유한한 세션 식별자에 충분한 코드 상한이며 주소를 파일이나 포트로 해석하지 않는다. 벤치 주소의 대체 길이 아니다. `bytes`는 `Vec<u8>`이고 바이트마다 두 자리 소문자 hex를 붙인 JSON 문자열이다. 빈 바이트는 빈 글이고, 홀수 자리나 소문자 hex 이외의 글은 `WrongType { field: "bytes" }`다. 프레이밍은 터널 수신자가 처리하며 한 알림은 한 바이트 덩어리다. 주소·바이트 한도 위에도 RPC의 `MAX_LINE_BYTES`가 적용된다.
+
+### 24.2 기존 답의 선택 멤버
+
+| 몸 | 기존 멤버 뒤에 붙는 멤버 | Rust 표면과 뜻 | 소비자 |
+|---|---|---|---|
+| `Initialized` | `eof_deadline_ms?`, `latency_bound_ms?` | 각각 `Option<u64>` 밀리초. EOF부터 프로세스 끝까지의 선언 상한, 저장 안전 계획의 실행을 시작하기까지의 선언 지연 상한 | 사다리 최악 시간, 적합성의 기한 확인 |
+| `DeviceOpened` | `received?` | 실제 식별 과정에서 읽은 바이트 덩어리의 순서 있는 배열. 각 덩어리는 소문자 hex이며, 읽기가 없으면 멤버를 생략한다 | 관문 뒤 탐침 |
+| `DeviceOpened` | `control_lines?` | `Option<ControlLines>`; 객체 차례 `cts`, `dsr`, `ring`, `carrier`, 각각 bool | 관문 뒤 COM 탐침 |
+| `SafeChannel` | `reason?` | `Option<SafeReason>`; 객체 차례 `kind`, `detail?` | 채널 끝 상태 기록, EOF 안전화 일지 |
+
+- 선언 기한이 없으면 알 수 없음이다. 0이나 제품 런타임 상수로 채우지 않는다. 0도 받은 선언값 그대로이며 받아들일 수 있는 기한인지 판단하는 곳은 32a·34c다. 기한은 시간이 찍힌 측정값이 아니다.
+- `control_lines`는 열기 결과에 둔다. 열기에서 관측한 시리얼 입력선 네 비트다. DTR/RTS의 요청값을 읽은 값이라고 만들지 않는다. 읽지 못했거나 그 전송이 제공하지 않으면 멤버를 생략한다. 필드 네 개 가운데 하나라도 빠지면 `Missing`이다. 드라이버가 제어선 읽기 실패 때문에 열기를 거부하면 기존 오류 답으로 이유를 보인다. 열기 결과의 실제 장비 관측은 자동 시험으로 검증되지 않는다.
+- `commanded`는 안전 동작 바이트를 전부 전송했는지 나타낸다. 전송 뒤 응답 기한·불일치·OPC 실패는 `commanded = true`와 선택 `reason`에 보존한다. 전송 전 실패나 부분 전송은 false다. 이유가 없는 옛 답도 그대로 받는다. `detail`은 원문이며 빈 detail은 생략한다. 장비의 도달 여부는 확인 읽기가 정한다.
+- `SafeReasonKind`는 RPC의 `ErrorKind`와 별도다. RPC 오류 코드는 늘리지 않는다. 철자 표와 세계 답을 옮길 표는 다음과 같다. S3-F1이 `hbs_sim.md` 29.2절과 본문에 적용한다. EOF 일지, `device.safe`의 이유, 취소로 끝난 호출의 이유가 이 철자를 쓴다.
+
+| SafeReasonKind | 철자 | 뜻 / 쌍둥이 답의 대응 |
+|---|---|---|
+| Unsupported | `unsupported` | 선언·구현에 없는 동작 / `TwinReply::Unsupported` |
+| Rejected | `rejected` | 인자가 선언에 맞지 않아 지령하지 않음 / `TwinReply::Rejected` |
+| DeviceRejected | `device_rejected` | 장비가 거부 / `OutsideRating`, 결함 계획의 `Refused` (각 detail 유지) |
+| Io | `io` | 전송 계층이 지령하지 못한 이유. 순수 세계 오류를 여기에 넣지 않음 |
+| WorldError | `world_error` | 순수 세계가 호출을 거절한 `SimError`; 구체적인 원문은 detail |
+
+`Done`은 commanded이고 reason이 없다. 모르는 이유 철자는 `Known::Unrecognized`로 남는다. 아직 이 판이 모르는 쌍둥이 답은 성공으로 바꾸지 않고 그 Debug 원문을 가진 `world_error`로 보인다. 뜻을 추측해 기존 답으로 바꾸지 않는다.
+
+### 24.3 계약 경계와 시험
+
+- S3-N4w는 새 선택 멤버와 `Cancel`, `Kick`, `Health`, `HealthDone`, `TunnelWrite`, `TunnelRead`를 쓰고 읽는다. 멤버가 없는 기존 몸은 `None`으로 읽고 기존 바이트로 쓴다.
+- `tests/bundle_c/`는 다섯 메서드의 칸·방향·종류, 두 닫힌 표, 터널 주소 경계, 모든 새 몸과 선택 멤버를 손 바이트와 대조한다. 1·2단계 대화록·변형 줄·생성 왕복 시험을 계속 돌린다. `tests/pin/`, `tests/bundle_b/`의 동결 집합은 각각 A 0..8, B 8..13으로 한정했다. 새 멤버를 옛 부재 목록에서 뺐고 기존 철자와 바이트 기대는 바꾸지 않았다.
+- a2의 W-3 맞춤은 시뮬레이터와 CLI의 C 호출 부재를 명시했다. S3-N4w는 `WireError`의 단계 오류를 없애면서 `hbs_cli/src/text.rs`, `why.rs`, `hbs_simhost/src/text.rs`의 해당 갈래와 그 글 시험을 함께 지웠다. 프로세스의 C 요청 처리는 S3-F1·S3-N4l 이후의 몫이다.
+- 시뮬레이터의 kick·health 본문은 S3-F1의 30.3절에서 쌍둥이의 watchdog 선언에 대어 만든다. kick마다 stderr를 쌓지 않는다. 건강 판단과 주기는 32a·32b가 정하며 이 행이 먼저 구현하지 않는다.
+- 추가 접점 맞춤: 메서드 표만 넓히면 `hbs_cli/src/intake.rs`의 일반 방향·칸 조건이 터널도 Normal로 받아 기존 분류 시험이 실패한다. S3-X 범위와 판정 24절의 5로 이 연결이 `DeviceEvent`만 받는 경계를 명시했다(`hbs_cli.md` 21.3절). 터널을 아직 지원하지 않는 연결은 이전과 같이 Lossy이고, 시험의 기존 기대와 기준 바이트는 그대로다. 적합성 분류는 32b가 따로 만든다.
+- 프로세스를 지나지 못할 수 있는 멤버: COM 제어선 보고(실장비 미검증), 선언한 템플릿이 없을 때 kick·health. 묶음 C 동결 때 이름 붙은 한계로 기록한다. `driver.discover`, 디버그, 벤치 제어는 이 표에 없다.
+
+## 25. 엔진 제어 프로토콜 (계약 33c, S3-C2a a2)
+
+`hbs_wire::control`은 부모 stdio로 `hbs.exe engine`에 닿는 제어 표면이다. 장비 프로토콜과 독립인 `CONTROL_PROTOCOL = 1`을 악수로 맞춘다. JSON-RPC 봉투는 RPC의 것이고 몸은 이 모듈의 `Body`다. 근거는 설계 7장 제어 통로, ADR 0032 I·J, N OD-48~51, 부록 2 1.1절이다. S3-N4w가 이 절의 모든 몸 코덱을 구현했다.
+
+### 25.1 메서드 표
+
+`control::Method::ALL`은 아래 차례다. C→E는 클라이언트에서 엔진, E→C는 반대다. 멤버는 표에 적힌 순서로 쓰며 `?`는 생략 가능한 멤버다. `Target`의 알려진 철자는 `Simulated`=`simulated` 하나다. 읽는 쪽은 모르는 대상 철자를 원문으로 지니고 악수·시작에서 거부한다. 묵시적으로 시뮬레이션을 고르지 않는다.
+
+| 메서드 | 방향·종류·칸 | params | result / 소비자 |
+|---|---|---|---|
+| `engine.initialize` | C→E 요청 Normal | `Initialize {protocol, client:{name,version}}` | `Initialized {protocol, engine:{name,version}, targets:[target...]}`. 엔진 클라이언트의 능력 확인; Job 확인 없음 |
+| `run.start` | C→E 요청 Normal | `Start {tests:[{path,sha256}...], profile_chain:[{path,sha256}...], input_sha256, target, selection:{tests:[text...],tags:[text...]}, output_parent}` | `StartReply`, 25.2절. 실행 패널의 시뮬레이션 실행 |
+| `run.stop` | C→E 요청 Urgent | `Stop {run}` | `StopRequested {status:"requested"}`. 실행 패널 정지 |
+| `engine.heartbeat` | C→E 알림 Flow | `Heartbeat {}` | 답 없음. 부모 생존 확인 |
+| `run.progress` | E→C 알림 Normal | `Progress {target,run,frames:[frame...]}` | 답 없음. 실행 중 위치 |
+| `run.credit` | C→E 알림 Flow | `Credit {run}` | 답 없음. 진행 하나를 가져간 클라이언트가 credit 하나 반환 |
+| `run.finished` | E→C 알림 Normal | `Finished {target,run,exit_code,complete,directory}` | 답 없음. 실행마다 하나, credit 밖. 이후 기록 읽기 |
+| `engine.shutdown` | C→E 요청 Normal | `Shutdown {}` | `ShutdownAccepted {}`. 한가한 엔진 끝내기 |
+
+- `tests`는 저장된 테스트 입력 파일의 순서, `profile_chain`은 선택한 잎 프로필부터 `extends`를 따라 부모로 가는 순서다. `sha256`과 `input_sha256`은 접두 없는 소문자 hex 64자다. 빈 tests나 profile_chain은 형식 오류다. `selection`의 두 목록은 모두 있고 비어도 된다. 뜻은 CLI `--test`·`--tag`와 같다. 파일 내용과 이미지 대체는 싣지 않는다. `output_parent`는 실행 폴더를 만들 부모다. 파일당 기대 다이제스트와 전체 실행 입력 다이제스트를 엔진이 읽은 바이트에 대어 확인한다(HB-20).
+- `frame`의 멤버 순서는 `kind`, `title`, `step`, `iteration`이다. kind는 `test`, `group`, `step`; 모르는 것은 `Known`의 원문이다. step은 기존 기록의 `StepRef` 꼴(입력 다이제스트, 물리 줄, 범위 경로) 그대로다. iteration은 바깥부터 안쪽으로의 1부터 시작하는 `u32` 회차 목록이며 반복 밖에서는 `[]`다. 프레임은 테스트 → 그룹 → step 순서의 현재 스택이고 빈 스택도 보낸다. 위치 낱말은 `실행 중`. 판정, 측정값, 계획 재생 위치는 이 메시지에 없다.
+- `complete`는 기록이 온전하다는 값이고 통과가 아니다. `exit_code`는 엔진 종료 코드, directory는 시작 때 만든 같은 폴더다. 시작·진행·끝남의 target은 생략되지 않아 시뮬레이션 라벨이 유지된다. 실행 결과는 끝난 뒤 기록에서 읽는다.
+- Stop의 requested는 접수이고 끝남이 아니다. Stop은 현재 run을 명시한다. 다른 run이나 없는 run의 요청은 오류이며 다른 실행을 멈추지 않는다. Shutdown은 한가할 때만 받는다. 실행 중이면 busy이고 정지나 kill의 대신이 아니다. "안전 상태로", 무장, 벤치 세션, 디버그 메시지는 없다.
+
+### 25.2 시작의 경계와 오류
+
+| StartReply | result 멤버 순서 | 뜻 |
+|---|---|---|
+| Started | `status:"started", target, run, directory, started_utc` | 실행 폴더가 생겼다. 사전 점검 거절도 여기에 속하고 곧 종료 2의 finished가 온다 |
+| NotStarted | `status:"not_started", target, kind, data, message` | 실행 폴더·입력 복사를 전혀 쓰지 않았다. message는 엔진이 쓴 한국어 글 |
+| Unrecognized | 받은 status와 result 원문 | 이 판이 모르는 답. 성공이나 not_started로 바꾸지 않는다 |
+
+`started_utc`는 기록 머리의 UTC 글과 같다. 세 번째 실행 결과 **결과 불명**은 이 표의 세 번째 wire 상태가 아니다. 시작 요청을 쓴 뒤 답 전에 제어를 잃으면 `hbs_engine_client`가 돌려줄 값이다. 실행이 이미 시작했을 수 있으므로 다시 보내지 않는다. 엔진을 다시 띄워 대신하지 않는다. 시작을 보내기 전 거부와도 가른다.
+
+NotStarted의 `RefusalKind`와 타입 있는 `RefusalData`:
+
+| kind | data 차례 | 뜻 |
+|---|---|---|
+| `digest_mismatch` | `path?`, `expected`, `actual` | 파일의 두 다이제스트. path가 없으면 전체 실행 입력 다이제스트의 차이 |
+| `usage` | `detail` | 실행 요청의 사용법 오류 |
+| `load` | `path?`, `detail` | 입력을 읽거나 적재하지 못함 |
+| `busy` | `run` | 이미 진행 중인 실행 |
+
+모르는 kind는 `RefusalData::Unrecognized {kind,data}`로 원문 객체를 지닌다. message와 detail을 해석해서 분기하지 않는다. 엔진의 사용자 글 표는 `hbs_cli.md` 계약 52 한 곳에서 정한다. 실제 쓰기의 실패로 폴더가 이미 생겼다면 not_started라고 답하지 않고 started와 실패 finished, 또는 전송 유실로 남는다.
+
+제어 JSON-RPC 오류 객체는 `{code,message,data:{kind,detail?}}` 순서다. 장비 오류의 모양을 쓰되 별도 `control::ErrorKind` 표를 쓴다: `not_sent`=101, `outcome_unknown`=102, `io`=103, `unsupported`=104, `protocol_mismatch`=105, `invalid_request`=106, `busy`=107. 원문 code·message는 보존하고 의미는 data.kind다. 101~107은 장비의 1~6과 혼동을 피하는 독립 범위다. 모르는 kind는 원문으로 남고, 기존 장비 오류 표는 자라지 않는다. 이름은 철자이며 표시 문구가 아니다.
+
+### 25.3 흐름·생존·끝
+
+- 엔진은 제어 출력 때문에 실행 스레드를 막지 않는다. 진행은 실행마다 처음 credit 하나, 그 뒤 받은 credit 하나마다 최신 프레임 하나다. credit이 없으면 최신 스택 하나로 합친다. 앞 진행을 다 보았다고 가정하지 않는다. finished는 credit을 쓰지 않고 실행마다 한 번만 나간다. 출력 큐를 쓸 수 없으면 제어 유실로 처리한다. credit을 무한 합산하지 않고 한 칸만 둔다. 잘못된 run의 credit은 그 실행에 적용하지 않는다.
+- 진행 credit은 `hbs_engine_client`가 진행 사건을 호출자에게 넘길 때 같은 future에서 반환한다(33d). 별도 스레드·타이머가 필요 없고 받지 않는 호출자에게 무한 대기열이 생기지 않는다. 이때 송신 실패도 엔진 끝 사건으로 보인다. G는 자체 credit을 쓰지 않는다.
+- 심장박동 한도는 엔진 상수 3,000 ms, 클라이언트 주기는 500 ms로 정한다. 한도 안에 여섯 주기를 두어 한 주기 지연을 곧바로 유실로 보지 않는다. Windows 지터의 보장이나 실장비 안전 시간 검증이 아니다. 상수 자리는 각각 32a와 33d이며 설정이나 환경 변수로 바꾸지 않는다. 심장박동은 호출자가 보낸다. 클라이언트는 스레드나 타이머를 만들지 않는다.
+- stdin EOF, 제어 쓰기 실패, 심장박동 한도 초과는 진행 중 실행의 중단과 안전 순서 뒤 엔진 종료다. 원인은 기록에서 구분한다. 한가할 때 EOF도 종료한다. 정상 shutdown 답 뒤 종료와 제어 유실은 구분한다. 클라이언트에 kill 메서드가 없다.
+
+### 25.4 가림과 손 기준의 꼴
+
+`control::MASKED_TRANSCRIPT_FIELDS`와 `mask_transcript_line`이 유일한 가림 표면이다. 상대 경로 열 개는 `client.version`, `engine.version`, `run`, `started_utc`, `directory`, `tests[].path`, `profile_chain[].path`, `output_parent`, `data.path`, `data.run`이다. `*`인 JSON 문자열로 바꾼다. 나머지 바이트(공백·이스케이프·다이제스트·제목·오류 글 포함)는 그대로다.
+
+악수 요청의 client.version, 악수 결과의 engine.version, 시작 요청의 파일 경로와 output_parent, started 답의 run·directory·started_utc, stop·credit·progress의 run, finished의 run·directory만 가린다. not_started의 data.path는 digest_mismatch와 load에만, data.run은 busy에만 가린다. 모르는 메시지나 모르는 status/kind의 필드를 재귀로 가리지 않는다. 중복 키나 객체가 아닌 줄은 기존 JSON 오류로 거부한다. 모르는 멤버의 이름이 path나 run이어도 가림 대상이 아니다.
+
+S3-C2f a4가 다음 손 기준을 쓴다. 이 행은 기준 파일을 만들지 않는다. UTF-8 LF, BOM 없음. 대화록 첫 줄은 `hbs-transcript 1 control`, 제어 변형은 `hbs-lines 1 control`, 장비 변형은 `hbs-lines 1 bundle C`다. `> ` 뒤는 클라이언트의 한 JSON-RPC 줄, `< ` 뒤는 엔진의 한 줄이며 끝에 LF 하나다. 가변 자리만 위 함수대로 `*`다. 대화록에 심장박동 줄을 적지 않는다. 재생 대본의 `! aside`가 심장박동을 받는다(S3-C 판정 26절, testkit 12절).
+
+| 기준 | 교환과 확인 |
+|---|---|
+| `c_handshake` | initialize 요청·답, shutdown 요청·답, EOF |
+| `c_s1_boot` | initialize, 저장 파일과 사슬의 start, started, 첫 테스트의 진행, finished, credit, shutdown. 단계·target·입력 다이제스트가 기록과 일치 |
+| `c_digest` | initialize, 다른 파일 다이제스트의 start, digest_mismatch not_started(경로·두 값), shutdown. 실행 폴더 없음 |
+| `c_refused` | initialize, start, started, 정적 검사 거절 기록을 가진 finished(종료 2), shutdown |
+| `c_stop` | initialize, start, started, 첫 테스트의 진행·credit, stop·requested, 중단 뒤 finished, shutdown |
+| `held_sim.script` | `a_sim_lost`의 current 요청까지 같은 장비 교환, 답 없이 `! hold`. 장비 상대에는 제어 heartbeat가 오지 않음 |
+| `c_engine_lost.script` | started와 첫 테스트 진행 뒤 제어 EOF. 엔진 끝과 실행 기록의 불완전성을 보임 |
+| `c_outcome_unknown.script` | start를 받은 뒤 답 없이 종료. 시작을 두 번 보내지 않았고 결과 불명임을 확인 |
+| `c_heartbeat.script` | initialize·start·started·진행, stop·requested·finished, shutdown의 재생 세션. 머리의 `! aside`는 heartbeat 접두만 소비하고 일지에 남김(판정 26절) |
+
+진행의 특정 중간 스택 수를 판정하지 않는다(합쳐질 수 있음). `c_safe`는 없다. 바이트 상한은 `hbs_rpc::MAX_LINE_BYTES` 하나이며 이 크레이트에 별도 줄 한도를 만들지 않는다.
+
+#### 25.4.1 손 기준의 결정적인 교환 (S3-C2f a4의 작은 계약 보완)
+
+진행을 합치는 규칙만으로는 손 대화록의 진행 위치를 하나로 정할 수 없었다. 판정 24절의 5에 따라 다음 경계와 입력을 문서·손 기준에 함께 고정한다. 메시지 필드와 일반 credit 규칙은 바꾸지 않는다.
+
+- 실행의 첫 테스트를 열 때 테스트 프레임 하나를 첫 진행으로 발행한다. 그 첫 진행은 초기 credit 하나를 소비하고 출력에 넣은 뒤에는 최신 스택으로 바꾸지 않는다. 그 뒤 credit이 없을 때만 최신 스택 하나를 합친다. 사전 점검/정적 검사에서 거절되어 테스트를 열지 않으면 진행이 없다. 첫 프레임은 해당 `enter(test)` 기록의 title·StepRef이고 iteration은 `[]`다. 위치가 생기기 전에 가짜 단계나 빈 테스트를 만들지 않는다.
+- `c_s1_boot`의 **원시 제어 상대**는 첫 진행을 읽은 뒤 finished를 받을 때까지 credit 반환을 보류한다. 그래서 중간 프레임의 수·스케줄에 기대지 않는다. finished 이후의 그 실행 credit은 무시하며 진행을 다시 내지 않는다. 자동 credit을 내는 실제 엔진 클라이언트의 시험은 독립 재생 상대에 이 대화록을 준다. 재생 상대는 먼저 써 둔 finished 뒤 요청 줄을 읽으므로 즉시 반환되는 credit도 정확히 한 번 일지로 확인할 수 있다. 실제 엔진과 실제 클라이언트를 함께 쓰는 화면 시험은 중간 진행 개수와 이 기준을 같다고 단언하지 않는다. `c_stop`은 첫 진행 뒤 credit을 즉시 돌려준다. 이 입력에는 중첩 단계·그룹이 없어 테스트 프레임이 바뀌지 않는다. 같은 스택을 되풀이해 보내지 않고, 실행 종료 때의 스택 비움은 finished가 알리므로 별도 진행을 더하지 않는다.
+- `c_s1_boot`는 2단계 `s1_boot.run.jsonl`의 테스트·ecu_a 프로필과 실행 입력 다이제스트를 쓴다. 종료 0, complete=true다. `c_digest`는 같은 입력에서 테스트 파일의 기대 다이제스트만 64개의 `a`로 바꾼다. 실제 시험 요청은 작업 폴더에 대한 상대 경로 `tests/s1_boot.hbt`를 주므로 오류 글은 CLI 8.2절 그대로 `hbs: tests/s1_boot.hbt: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>`다. 구조화된 경로만 `*`로 가리고 message 안의 고정 상대 경로는 가리지 않는다. 실제 사용자 절대 경로를 손 파일에 쓰지 않는다.
+- `c_refused`는 `a_limit_static.run.jsonl`의 입력이고, 3단계 기록은 r2의 `s3_limit_static.run.jsonl`이다. R8에 따라 정적 검사 거절이며 실행 폴더가 생긴 뒤의 started → finished(2, true)다. 진행이 없다.
+- `c_stop`은 `a_sim_lost.run.jsonl`의 입력을 쓰고 어댑터 자리에 `held_sim.script`를 둔다. 첫 테스트 진행을 받은 뒤 Stop을 보낸다. 들어간 테스트의 중단과 확인 못 한 끝 채널은 판정 38과 실행 기록 7절에 따라 종료 4이며 기록 꼬리를 썼으므로 complete=true다. 이 대화록은 Stop의 접수와 끝남을 구별한다. **current 요청까지 상대가 이미 읽었다는 증거는 아니다.** 걸린 호출 도중 정지의 증거는 소비자 시험이 수신 기록·사건 장벽으로 따로 확인하며 G1·G5도 그 경우를 다룬다.
+- `held_sim.script`는 묶음 B `a_sim_lost.transcript`의 첫 줄부터 마지막 current 요청까지 바이트를 그대로 옮기고 `! exit 1`만 `! hold`로 바꾼다. 새로운 장비 응답을 만들지 않는다. 제어를 재생하는 두 종료 대본은 s1_boot 시작과 첫 진행을 쓰되 엔진 유실은 진행 뒤 `! exit 1`, 결과 불명은 시작 요청 뒤 답 없이 `! exit 1`이다.
+- `c_heartbeat.script`만 `! aside {"jsonrpc":"2.0","method":"engine.heartbeat",` 머리를 가진다. 실제 heartbeat 줄을 기준에 섞지 않는다. 나머지 제어 대본은 기존 지시만 쓰며, 이 접두 대본의 실행은 S3-F1 뒤다. `c_heartbeat`의 start·진행은 s1_boot와 같고 Stop의 끝은 중단 2, true다. 경로·run은 25.4절의 자리만 가린다.
+
+JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,params`, 알림 `jsonrpc,method,params`, 정상 답 `id,jsonrpc,result`, 오류 답 `error,id,jsonrpc`. params/result 내부는 24·25절 표의 차례다. 변형 줄의 원문 알 수 없음과 잘못된 꼴은 이름 붙은 시험 사례이며 실제 세션에 붙이지 않는다. 3단계 손 기준 파일과 줄 수·모르는 줄의 번호는 fixture README와 자기 시험에 고정한다.
+
+### 25.5 시험과 남긴 것
+
+`tests/control/`의 고정 표 시험은 메서드 방향·종류·칸, 대상, 프레임·시작·거부·오류 철자와 코드를 본다. 몸 시험은 모든 공개 몸의 encode/decode를 손 바이트와 대조한다. `tests/control/masks.rs`는 손으로 쓴 줄의 실제 값과 가린 값을 직접 견주고, UTF-8 경로·바뀌지 않는 다이제스트/공백/원문·모르는 멤버·중복 키를 본다. 새 시험이 잡는 변이는 각 시험의 주석과 S3-X 보고서에 적는다.
+
+전송 필드 정책 등록은 S3-X가 수정할 수 없는 보호 경로다. 주도 세션에 넘길 특유 이름: `device.cancel`, `device.kick`, `device.health`, `tunnel.write`, `tunnel.read`, `eof_deadline_ms`, `latency_bound_ms`, `control_lines`, `engine.initialize`, `run.start`, `run.stop`, `engine.heartbeat`, `run.progress`, `run.credit`, `run.finished`, `engine.shutdown`, `profile_chain`, `input_sha256`, `output_parent`, `started_utc`, `exit_code`. 흔한 키(`tunnel`, `bytes`, `cts`, `dsr`, `ring`, `carrier`, `reason`, `kind`, `detail`, `protocol`, `client`, `engine`, `targets`, `tests`, `path`, `sha256`, `target`, `selection`, `tags`, `status`, `run`, `directory`, `data`, `message`, `expected`, `actual`, `frames`, `title`, `step`, `iteration`, `complete`, `code`)는 주도 세션이 wire-keys 표에 중복 없이 등록한다. 정책 등록 전에는 그 몫을 닫았다고 세지 않는다.
+
+## 26. 계약 53 기록 바이트 (S3-C2a r1)
+
+`hbs_record.md` 20절의 타입·뜻과 함께 읽는다. S3-N4w가 새 입력의 바이트 구현을 마쳤고 기존 줄의 바이트도 보존한다. `RECORD_VERSION`은 1이다. 줄은 기존처럼 공백 없이 `k`, `n`, 아래의 본문 순서, `source`다. 선택 멤버 `?`는 없을 때 생략한다. 값이 없다는 뜻으로 빈 문자열/객체를 쓰지 않는다. 필수 목록의 빈 배열은 목록 자체가 없다는 뜻과 다르다.
+
+### 26.1 기존 줄의 새 멤버
+
+- header: 기존 `images?` 뒤 `arming?`, `bench?`. roles 항목은 기존 `driver` 뒤 `verification?`. 빈 verification 목록은 쓰지 않는다. flags의 추가 철자는 debug/manual_intervention, 나머지 열린 문자열은 그대로다.
+- arming: `rehearsal: bool`, `permit?: string`, `fingerprint: Digest`, `jobs: array`. jobs 항목은 `connection`, `in_job`, `kill_on_close`, `breakaway`. 각 확인 결과는 성공이면 JSON bool이고 실패면 `{"error":<원문 문자열>}`다. 성공 false와 검사 실패를 구분한다. permit은 선택 허가 id이며 없는 허가를 빈 문자열로 만들지 않는다.
+- verification 항목: `capability`, `level`. capability는 `{"kind":"base"}`, `{"kind":"group","group":<Name>}`, `{"kind":"safety_eof"}` 중 하나다. level은 declared/self_simulated 둘이다. 단일 최상 검증 수준으로 뭉개지 않는다.
+- bench: `devices` 배열. 항목은 `device`, `state`, `expected`, `reported`. state는 matched/not_declared/unverifiable/mismatched. expected는 `{"key":<Name>,"value":<string>}`의 배열이다.
+- reported: `{"kind":"no_query"}`, `{"kind":"absent"}`, `{"kind":"unreadable","raw":<string>}`, `{"kind":"fields","fields":[{"key":<string>,"value":<string>},...]}`. 필드 순서, 중복, 빈 문자열은 받은 값으로 보존한다. 객체 키로 옮겨 중복을 지우지 않는다.
+- safe.channels 항목: 기존 commanded 뒤 `reason?`. end_state: 기존 state 뒤 `reason?`. reason은 기존 Detail 꼴 `{"kind":<string>,"text"?:<원문>}`. 장비 safe의 `SafeReason.detail`은 이 자리의 text로 옮긴다. 무지의 이유나 원문을 만들어 채우지 않는다.
+- event: 기존 through/through_raw 뒤 `unknown_fields?`. 항목은 `path`, `raw`의 순서이며 둘 다 JSON 문자열. raw는 **값의 원문 JSON 글**을 문자열로 인용한 것이다. 수신한 공백과 필드 순서가 남는다. 미지 메시지 멤버는 items 안의 Raw나 through_raw를 대신하지 않는다. 목록이 비었으면 생략한다.
+- verdict의 `step` 바로 뒤에 선택 객체 `unrun`을 쓴다. 멤버는 `planned_step`, `blocked_by` 순이며 각각 기존 StepRef 꼴이다. 소속·계획·원인의 접기 규칙은 record 6.5절에 있다.
+- refused.stage의 추가 철자는 static_check. 예전 preflight를 읽어 철자를 바꾸어 쓰지 않는다. 정적 거부 해석은 record 20.3절이다.
+- fault.kind의 추가 철자는 journal_write_failed. Detail.kind의 추가 철자는 received_message_lost/empty_subscription. text 없는 empty_subscription은 유효하며 `text:""`는 여전히 잘못된 선택 멤버다.
+
+### 26.2 새 종류
+
+| k | 본문 순서(모두 source 앞) |
+|---|---|
+| arm | state, reason?, at, clock |
+| pause | action, at, until?, clock |
+| ladder | connection, step, at, deadline?, clock, detail? |
+| connection | connection, action, at, clock, detail? |
+| control_lost | reason, step?, engine_release?, at, clock. engine_release는 암묵적 해제의 범위인 `test` 또는 `file`이며 이때 step은 그 해제 위치다. step은 기존 단계 위치 객체이며 본문 중단·준비 실패·정리 실패를 구별한다(S3-X 판정 38). 위치 없는 기존 줄은 그대로 읽힌다 |
+| journal_failure | device, detail, at, clock |
+| node_error | step, phase, cause, value? |
+
+철자는 record 20.2절 표 하나가 원천이다. at/until/deadline은 음이 아닌 정수 ns, clock은 ClockName의 철자다. arm.reason, ladder.detail, connection.detail, journal_failure.detail, node_error.cause는 Detail 꼴이다. node_error.step은 기존 StepRef `{in,line,path}`, value는 기존 LineValue 코덱을 쓴다. 어떤 원인도 판정이나 통과로 바꾸지 않는다. paused/kept는 until이 있고 resumed에는 없다. arm의 refused/disarmed는 reason이 있다. armed는 실제 검사 상세가 있으면 reason의 kind=arming_checks와 text를 보존한다(S3-C1b e의 작은 계약 변경, engine 17.11절). 상세가 없으면 생략한다. 손 기준은 `fixtures/s3/runs/arming_checks.lines`와 record fixture `arming_checks()`다. ladder의 wait_t1/wait_t2는 deadline이 있다. 같은 시계의 기한은 at보다 이르지 않다. 닫힌 철자를 모르는 줄은 WrongType으로 드러내며 기본값으로 접지 않는다.
+
+신원/Job 원문은 이미 해석된 호스트 입력을 기록하는 값이다. wire는 신원을 비교하거나 Job을 질의하지 않는다. 새 종류·선택 멤버·철자는 encode/decode에서 검증한다. 기존 줄에서 새 멤버가 null/빈 객체더라도 무시하여 성공 처리하지 않는다.
+
+### 26.3 기준과 경계
+
+S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 20.4절). 기존 1·2단계 fixture의 바이트는 r1에서 변하지 않는다. r1 시험의 새 줄은 직접 쓴 JSON이며 시험 대상 코덱으로 만들지 않았다. `tests/stage_three_record/`가 일곱 새 종류, 머리/역할/플래그, 안전 이유/미지 멤버, static_check와 새 fault/detail을 각각 확인한다. 기존 기준 왕복과 생성 속성 시험은 기존 의미를 그대로 검증한다.
+
+정책 등록 요청: 두드러진 새 전송 이름 `in_job`, `kill_on_close`, `breakaway`, `verification`, `unknown_fields`, `rehearsal`은 보호 파일 wire-fields.txt에 주도 세션이 등록한다. 흔한 키 arming, bench, jobs, capability, level, expected, reported, fields, key, value, connection, reason, action, until, deadline, phase, cause, permit, fingerprint는 일반 키 목록의 판단을 요청한다. 기록 타입의 Rust 필드 이름과 wire 문자열 리터럴은 같은 책임이 아니다. JSON 키 리터럴은 hbs_wire 안에 둔다.
+
+### 26.5 가드 거부의 좁은 넓힘 (S3-N2)
+
+계약 53의 `below_rating_min` 항목은 `above_max`와 같은 필드 순서 `rule, limit, limit_kind, bound, got, from`이다. `span_unavailable`은 `error` 바로 다음 `span` 객체에 `from, got, cause`를 순서대로 쓴다. 값은 기존 값 규칙이며 cause는 `missing / zero / overflow`만 읽는다. 다른 거부나 발행 결과에 `span`이 있으면 배제된 멤버 오류다. `hbs_record.md` 20.8절의 손 기준과 독립 값에 대한 양방향 바이트 일치 시험이 이 넓힘의 근거다.
+
+## 27. S3-N4w 구현과 검증
+
+묶음 C와 제어 몸은 기존 JSON 객체 읽기·쓰기 핵을 공유한다. 새 기록 종류는 기존 기록 Reader/Writer와 단위 표를 쓰며 제어 프레임의 step도 기록의 StepRef 코덱 하나를 쓴다. 새 설정이나 의존성은 없다. `WireError::NotInThisStage`를 없앴다.
+
+모르는 일반 멤버는 받은 순서와 경로로 알린다. 모르는 시작 상태는 몸 전체, 모르는 거부 종류는 data 객체를 RawJson으로 보존하며 그 안의 멤버를 알려진 구조로 읽지 않는다. 공백·정수 원문을 보존하되 중첩 중복 키는 기존 JSON 핵이 거부한다. 알려진 철자를 Unrecognized에 넣어 쓰는 것은 오류다. 필수 목록, 다이제스트, 반복 번호와 종료 코드의 정수 범위, 기한, 배제된 멤버를 읽기·쓰기에서 검사한다.
+
+- `tests/stage_three_transcripts/codecs.rs`: 제어 대화록·대본·변형의 메시지 85개와 장비 C 변형 22개를 각 Body로 읽고 손 바이트와 대조한다. 모르는 멤버 사례는 받은 경로를 단언한다. 미지 상태·거부 자료의 원문 보존과 중복 키 거부도 본다.
+- `tests/stage_three_record/`: 모든 새 기록 줄과 독립 타입 값을 양방향 대조하고 재발행한 정적 거부와 옛 preflight 철자를 함께 보존한다. 잘못된 메타데이터·기한·선택 멤버는 명시적인 오류다.
+- `tests/codec_c/`: 잘못된 터널 바이트·주소·선택 필드, 모순된 안전 이유, 제어 요청의 빈 필수 목록·잘못된 다이제스트·정수 범위와 알 수 없는 멤버를 검사한다.
+- `tests/generated/stage_three.rs`: 기존 고정 씨앗 생성기로 터널 바이트, 유니코드 문자열, 프레임 반복, 종료 코드, 64비트 시각·기한, Job 실패와 중복 신원 필드의 왕복을 본다. A·B의 기존 기준과 생성 시험도 계속 통과해야 한다.
+
+손 기준 보정: `fixtures/s3/runs/variants.lines`의 첫 세 header에 빠져 있던 필수 `sim_model`을 `null`로 명시했다. 독립 Rust 값은 이미 None이었다. 기존 머리 계약 4.2절의 필수 객체-or-null 규칙을 바꾸거나 누락을 허용하지 않는다. 이 세 줄만 고쳤고 1·2단계 바이트와 기록 판은 그대로다. 일반 JSON으로 손 기준을 대조하는 시험도 이 필수 키를 검사한다.
+
+이 꾸러미는 바이트 경계를 닫는다. 흐르는 집계·저장은 N4r, 제어 클라이언트·엔진 프로세스는 N4c·N4e, 장비 C의 프로세스 처리는 F1·N4l 이후에 각각 닫는다.
+
+## 28. 기술 파일 설정의 스칼라 사전 (N5c 작은 계약 보완)
+
+`device::settings_from_wire(&RawJson)`과 `settings_to_wire(&[(String, TreeKind)])`는 기술 파일 드라이버가 선택해 쓰는 settings/target 사전 코덱이다. 문자열·bool·정확한 i128 JSON 정수만 받으며 null·배열·객체·실수·범위 밖 정수·중복 키는 오류다. JSON 전송 필드 해석은 wire에만 둔다. 값의 선언 타입·기본값·전송 설정 해석은 호출자의 몫이며 다른 어댑터의 불투명 settings/target 계약을 바꾸지 않는다. 손 JSON 시험은 i128 최대값과 잘못된 종류를 대조하고 왕복 때 자릿수를 잃지 않아야 한다.
+
+### device.open 성공 답의 수신 원문 (묶음 C, 판정 44)
+
+선택 멤버 `received`는 한 번 이상 읽은 실제 바이트를 읽은 차례로 나타낸 비어 있지 않은 16진수 문자열 배열이다. 각 원소에는 적어도 한 바이트가 있다. 줄 끝과 구분자도 보존한다. 실제 읽기가 없으면 멤버를 생략한다. 기존 sent 및 identity의 뜻은 그대로다. 손 대화록은 `fixtures/s3/transcripts/probe-open.lines`다.

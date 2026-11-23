@@ -1,0 +1,4 @@
+hbs-transcript 1 gate safe peer
+> {"id":"rpc:1","jsonrpc":"2.0","method":"device.safe","params":{"device":"d1","deadline_ms":5000}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":true}]}}
+! hold

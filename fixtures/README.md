@@ -125,6 +125,8 @@
    | 1단계 계획 fixture | 파일이 아니라 `hbs_plan`의 `src/fixtures/`의 값이다. `hbs_plan`과 `hbs_engine`의 시험이 쓴다(`hbs_plan.md` 4.13.4) |
 
 6. **2단계로 다시 낸 1단계 실행의 `err`.** `a_<id>`는 기록과 대화록이다. 2단계 적재로 돈 그 실행의 `err`(S2-N16b가 고정한다)에는 1단계의 기대(`hbs_cli.md` 10절)에 2단계 검사의 경고(`hbs_plan.md` 4.13.4: `needs-hold`, `energize-unset`, 그리고 2단계 std 팩의 쌍 `output` 때문에 `peer_faults` 6행 `main.on`의 `left-held`)와 레지스트리 문제의 줄(사용자 자리를 읽지 않음, `hbs_cli.md` 20.9절)이 더해졌다. 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 읽고, 사용자 팩이 없는 PC에서는 그 줄이 없다(덧붙임 7).
+판정 30.3에서 같은 std 0.3.0의 기술 바이트를 고쳐 2단계 머리 17개, 대화록 16개와 다이제스트 파일 4개를 다시 냈다. 다이제스트 블록은 들여쓰기 두 칸을 제거한 각 줄과 끝 LF를 UTF-8로 이어 SHA-256으로 센다. 제품 실행 파일을 거치지 않고 Node.js `crypto.createHash("sha256")`로 `registry.txt`, `demo.txt`, `runs.txt`의 각 블록과 대조한다.
+
 7. **3단계 전의 재발행(계약 변경 S3-CS 행 CS-c, N 계획 T-6 (i), ADR 0032 S).** 3단계가 2단계 기준의 바이트를 바꾸는 까닭 셋(std 팩 개정 0.3.0, 제품 팩 확인으로 std의 상태가 `product`, 명령줄이 사용자 팩 자리를 읽음)을 한 꾸러미가 모아 1·2단계 기준을 제자리에서 한 번 다시 냈다. 옆에 옛 std를 얼려 두지 않았다(ADR 0032 S): 제품 길의 시험이 std 둘을 다루게 된다.
    - **다시 낸 파일 서른일곱.** 기록 열다섯(`fixtures/s2/runs/`의 `a_fail_current`, `a_fail_teardown`, `a_foreign_setpoint`, `a_limit_static`, `a_no_verdict`, `a_nothing`, `a_pass`, `a_peer_faults`, `a_sim_lost`, `pair`, `s1_boot`, `s2_flash`, `s3_cycle`, `stream_faults`, `suite`의 `.run.jsonl`), 데모 기록 둘(`fixtures/s2/demo/runs/demo_fan.run.jsonl`, `demo_fan_limit.run.jsonl`), 대화록 열다섯(`fixtures/s2/transcripts/`의 `a_fail_current`, `a_fail_teardown`, `a_foreign_setpoint`, `a_no_verdict`, `a_pass`, `a_peer_faults`, `a_sim_faults`, `a_sim_lost`, `pair`, `s1_boot`, `s2_flash`, `s3_cycle`, `sim_streams`, `stream_faults`, `suite`의 `.transcript`), 데모 대화록 하나(`fixtures/s2/demo/transcripts/demo_fan.transcript`), 다이제스트 넷(`registry.txt`, `std.txt`, `runs.txt`, `demo.txt`).
    - **바뀐 것.** 기록은 머리 줄 하나만: `registry`, `input_digest`, 타입 입력의 `in`(std `supply.type.toml`, `debugger.type.toml`), std 팩 항목(`0.3.0`, 새 팩 다이제스트, `state` `product`), 그리고 사용자 자리의 항목 `{"place":"user","state":"not_read"}`이 빠졌다(사용자 팩이 없는 PC의 답). 대화록은 `initialize` 두 줄의 `manifest_sha256`만. 다이제스트 파일은 위 "다이제스트 파일의 두 꼴"의 재발행 글머리의 블록과 `std.txt`의 세 줄만. 판 줄(`record`, `hbs-transcript 1 bundle B`, `hbs-digests 1`)은 오르지 않았다(등록부 5절: 내용만 바뀌었다). 묶음 A·B의 메시지와 기록 줄의 꼴은 그대로다.
@@ -133,40 +135,147 @@
 
 ## 3단계 (`fixtures/s3/`)
 
+이 절의 "읽는 크레이트"는 파일 바이트를 직접 읽는 크레이트와 그 손 Rust fixture를 소비하는 크레이트를 함께 뜻하며, 후자는 "fixture 소비"로 구별한다.
+
 3단계 계약 꾸러미가 만든다. 경로와 주인은 꾸러미 S3-C 계획 5.1절이다. 위의 규칙 1~8과 2단계 절의 덧붙임은 `fixtures/s3/`에도 그대로다. 3단계 손 기준은 레지스트리, 팩, 실행 입력 다이제스트를 담으면 계약 변경 S3-CS 뒤의 바이트로 쓴다(N 계획 T-6, 2단계 절의 덧붙임 7). 동결 한계 4와 8을 닫아 바뀌는 바이트는 1·2단계 파일을 고치지 않고 이 절에 옆으로 쓴다(T-6 (ii)). 제품 데이터 자리 `templates\`, `conformance\`는 규칙 1의 덧붙임이 다룬다(S3-C3b 행 e). 소절마다 그 소절을 쓰는 행이 본문을 채우고, 같은 때 여러 꾸러미가 이 파일을 고치므로 저마다 자기 소절의 자리 줄만 바꾼다(T-11).
+
+| 손 기준 | 계약·판 | 내용·소비자 |
+|---|---|---|
+| `fixtures/s3/digests/run-import.txt` | S3-CX d·판정 60, 계약 23·26·50, `hbs-digests 2` | CLI와 작업공간이 실제 import를 찾아 읽은 실행 입력의 같은 손 기준. 입력 바이트와 계산은 계약 26의 39절에 있다 |
+| `fixtures/s3/runs/arming_checks.lines` | S3-C1b e의 작은 계약 변경, 계약 32a·53; `hbs-lines 1 record` | 성공한 무장의 실제 검사 상세·검사 안 함·watchdog 예외를 보존하는 손 줄과 `hbs_record::fixtures::arming_checks()` / `TEXT_ARMING_CHECKS`. wire의 일반 JSON 읽기로 두 손 값을 비교한다. 제품 코덱은 아직 S3-N4w 단계 표지이며 r2의 변형 줄에도 이 규칙을 적용한다 |
+
+판정 60의 판 2는 유효한 HBT 원문 `import 'commands.hbt'`와 마지막 LF를 포함한 UTF-8 바이트를 사용한다. Node.js의 `crypto.createHash('sha256')`와 PowerShell의 `System.Security.Cryptography.SHA256.ComputeHash`로 각각 계산했다. 테스트 세 줄과 가져온 그룹 두 줄, 예제 DUT와 sim 파일은 각자의 바이트를 해시하고 레지스트리는 기존 `registry example` 손 값을 쓴다. `test`, `dut`, `sim`, `import`, `registry` 순서로 이름·공백·다이제스트·LF를 연결한 UTF-8 바이트의 SHA-256은 `405d9eb8bbdbbf8c0e5f7e3c553ba44d0131901118c4835c42c281f23043ccc1`이다.
 
 ### control
 
-이 소절은 S3-C2f 행 a4가 쓴다.
+대화록의 주인은 **계약 33e, S3-C2f 행 a4**이며 클라이언트 결함 줄은 S3-N4c의 손 시험 자료다. [hbs_wire.md](../docs/interfaces/hbs_wire.md) 25.4·25.4.1절의 손 교환이다. 파일은 UTF-8 LF, BOM·빈 줄·탭·끝 공백 없음이다. 줄 수는 판 줄을 포함한다.
+
+| 파일 (`s3/control/` 아래) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
+|---|---|---|---|
+| `c_handshake.transcript` | `hbs-transcript 1 control`, 5 | 악수·끝내기의 순서·봉투·몸 멤버 차례 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_s1_boot.transcript` | 같은 판, 10 | s1_boot의 입력·실행 다이제스트와 첫 테스트 위치; 원시 제어 상대는 finished 뒤 credit 반환 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_digest.transcript` | 같은 판, 7 | s1_boot의 테스트 기대 해시 하나만 다름, 두 값·경로·CLI 8.2절 오류 글 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_refused.transcript` | 같은 판, 8 | a_limit_static의 입력, started 뒤 종료 2·완전한 기록; 진행 없음 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `c_stop.transcript` | 같은 판, 12 | a_sim_lost 입력·첫 진행, credit, 정지 접수와 종료 2를 구별 | hbs_wire, 후속 hbs_engine_client·hbs_cli |
+| `held_sim.script` | `hbs-transcript 1 bundle B`, 15 | a_sim_lost 대화록의 교환 바이트 그대로, 마지막 exit만 hold로 바뀜 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_cli |
+| `c_engine_lost.script` | `hbs-transcript 1 control engine lost after progress`, 7 | s1_boot의 started·첫 진행 뒤 exit 1 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
+| `c_outcome_unknown.script` | `hbs-transcript 1 control lost start answer`, 5 | s1_boot의 start를 읽고 답 없이 exit 1 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
+| `c_heartbeat.script` | `hbs-transcript 1 control heartbeat aside`, 13 | 판정 26절의 aside 접두·진행 credit·Stop·끝내기; 지시 실행은 S3-F1 뒤 | hbs_wire 자체 시험, 후속 hbs_testkit·hbs_engine_client·hbs_station |
+| `variants.lines` | `hbs-lines 1 control`, 30 | 25절 메시지·거부·오류 철자와 코드·몸 차례를 별도 손 표와 대조 | hbs_wire |
+| `client_faults.lines` | `hbs-lines 1 control client faults`, 21 | `사례 이름 = 원문 줄`; 판·대상·미지 멤버·잘못된 실행·오류·중복 끝의 제어 경계, 비JSON 한 줄 포함 | hbs_engine_client |
+
+변형 줄의 알 수 없는 값은 파일 줄 10(status), 11(거부 kind와 원문 data), 27(오류 kind), 29(target·프레임 kind), 30(상대 판 2·대상)이다. 모르는 멤버는 28줄의 `example_extra`다. 원문 status/kind의 payload도 그대로 남겨야 한다. frame의 test/group/step·실제 회차 목록은 15줄이다. 첫 테스트 위치는 기록의 `enter`와 견주고 제어 메시지에는 판정이 없다.
+
+손 값은 기존 손 기록과 문서에서 옮겼다. 자기 시험은 일반 JSON 읽기로 봉투·몸·순서·가림 자리·해시·예시 신원을 확인하며 제품 코덱을 부르지 않는다. N4w가 바이트 왕복, N4c가 실제 클라이언트·재생 상대를 닫았고 N4e가 실제 엔진을 닫는다. 첫 진행을 받았다는 것만으로 `held_sim`의 current 요청까지 읽혔다고 세지 않는다. 걸린 호출 도중 Stop의 사건 장벽은 소비자 시험과 관문 몫이다. aside 대본은 F1 구현 뒤 N4c에서 실제로 실행하며 부른 횟수만큼의 심장박동과 그 밖의 대화록 줄을 비교한다. 다른 대본에는 새 지시가 없다.
 
 ### transcripts
 
-이 소절은 S3-C2f 행 a4가 쓴다.
+| 파일 | 주인(계약) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
+|---|---|---|---|---|
+| `s3/transcripts/variants.lines` | 33e, S3-C2f a4 | `hbs-lines 1 bundle C`, 23 | hbs_wire 24절의 메서드·칸·몸 순서·철자와 별도 손 표 대조. 실제 코덱 왕복은 N4w | hbs_wire, 후속 hbs_adapter |
+
+cancel·kick은 답 없는 알림, health의 네 철자는 5~8줄, 터널 양방향·주소는 9~11줄이다. 선언 기한 둘은 12줄, 없음과 0의 구별은 16~18줄, COM 제어선은 13·23줄이다. 안전 이유 다섯과 모르는 `example_reason`은 15줄, 모르는 health 철자는 8줄이다. 모르는 멤버는 21줄의 health, 22줄의 reason, 23줄의 control_lines에 각각 있다. 이유 없는 false와 true는 19·20줄이다. 모든 바이트는 손 값이며 실제 COM·드라이버·포트를 확인한 결과가 아니다.
 
 ### runs
 
-이 소절은 S3-C2f 행 r2가 쓴다.
+| 파일 (`s3/runs/` 아래) | 주인(계약) | 판 필드·줄 수 | 비교 방법 | 읽는 크레이트 |
+|---|---|---|---|---|
+| `variants.lines` | 53, S3-C2f r2, S3-X 판정 38~40 | `hbs-lines 1 record`, 사건 52개 | 독립 사건의 종류·자리·원천과 새 멤버·철자·필드 차례를 손 Rust 값과 대조. 판정 38은 본문·준비·정리·파일 준비 위치가 있는 ControlLost 4개를 추가한다. 판정 39는 계획·원인 위치가 있는 미평가 3개를 더한다. 판정 40의 테스트·파일 해제 2개 중 파일 해제는 기존 파일 준비와 같은 위치에서 `engine_release` 유무를 대조한다. 제품 코덱은 N4w | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_runs·결과 뷰는 fixture 소비 |
+| `s3_limit_static.run.jsonl` | 53, S3-C2f r2 | 머리 `record:1`, 3 | s2 a_limit_static에서 refused의 stage만 static_check로 다름. 손 사건·결과·종료 2 | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_cli |
+| `s3_demo_fan_limit.run.jsonl` | 53, S3-C2f r2 | 머리 `record:1`, 3 | s2 demo_fan_limit에서 같은 한 자리만 다름. 팩 단위와 모든 다이제스트 보존 | hbs_record, hbs_wire; 후속 hbs_run_store·hbs_cli |
+| `arming_checks.lines` | 32a·53, S3-C1b e | `hbs-lines 1 record`, 2 | 성공한 무장의 실제 검사 상세와 검사 안 함. r2 변형의 n=4가 같은 사건 본문 | hbs_record, hbs_wire |
+
+Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_c()`, `TEXT_RUN_S3_LIMIT_STATIC`·`TEXT_RUN_S3_DEMO_FAN_LIMIT`, `events_s3_limit_static()`·`events_s3_demo_fan_limit()`, `result_s3_limit_static()`·`result_s3_demo_fan_limit()`, `exit_s3_limit_static()`·`exit_s3_demo_fan_limit()`다. 이전 `TEXT_ARMING_CHECKS`·`arming_checks()`도 유지한다. 손 타입은 박아 둔 바이트를 읽지 않으며 코덱·엔진·fold·exit_code를 호출해 만들지 않는다. 결과의 종료 코드만 자기 시험에서 비교한다.
+
+변형은 n=0의 벤치 머리(신원 네 상태·질의 없음/응답 없음/원문 해석 실패/필드 목록·중복/빈 값, Job의 true/false/오류, 능력별 두 검증 수준), n=1의 연습 머리, n=2의 무장 해당 없음, n=3~13 무장·해제 이유, n=14~16 일시 정지, n=17~23 사다리, n=24~27 연결, n=28~30 제어 유실, n=31 기록부 실패, n=32~34 노드 오류, n=35~36 안전 이유, n=37 메시지 미지 멤버, n=38 정적 거부, n=39~41 고장·한계 4·5의 원문이다. 각 줄은 홀로 선 변형이며 연결된 벤치 실행 기록이 아니다. 검증 수준은 declared/self_simulated 둘뿐이다. 원문 JSON의 공백·필드 순서·중복 경로는 정규화하지 않는다.
+
+한계 8의 **얼린 기준**은 `s1/runs/limit_static.run.jsonl`, `s1/runs/variants.lines`의 해당 변형, `s2/runs/a_limit_static.run.jsonl`, `s2/demo/runs/demo_fan_limit.run.jsonl`, `s2/runs/variants.lines`의 해당 변형이다. 앞의 파일을 고쳐 새 출력에 맞추지 않는다. 실제 새 출력의 비교는 위 s3 두 실행 기록과 새 변형으로 옮긴다. 담당은 N4w(바이트), N4r(접기·저장), N6(stderr의 정적 검사 라벨)이며 엔진의 새 거부 줄은 N2가 낸다.
+
+현재 통째 fold는 `StaticCheck`에 단계 오류를 내므로 새 두 기록의 결과 접기를 통과로 세지 않는다. 그 임시 오류를 새 기대 결과로 고정하지 않았고 N4r가 손 결과와 대조해야 한다. 바이트와 모든 타입 값의 제품 코덱 왕복은 N4w 몫이다. 한계 4의 옛 `s1/runs/sim_lost.run.jsonl`·`s2/runs/a_sim_lost.run.jsonl`은 상대 EOF라 reply_lost가 여전히 맞다. 받은 잘못된 메시지 때문에 포트를 잃는 received_message_lost의 새 온전한 기록은 만들지 않고 n=40 변형으로 고정했다.
 
 ### gate
 
-이 소절은 S3-C1b 행 h가 쓴다.
+주인은 모두 **계약 32a, S3-C1b 행 h**다. [안전 관문 목록](../docs/interfaces/safety-gate.md) 4절이 G1~G7·ACC-3.17·I 항목과 입력을 대응시킨다. 모든 파일은 손으로 쓴 LF·BOM 없는 입력이며 기준 실행 기록이 아니다. 주소는 선언 자료일 뿐 열지 않는다. `COM99`·`EXAMPLE0001`·`EXAMPLE0002`는 지은 값이다.
+
+| 파일 (`s3/gate/` 아래) | 판 필드 | 비교 방법·근거 | 읽는 크레이트 |
+|---|---|---|---|
+| `power.hbt` | 언어에 판 줄 없음 | 언어 해석과 정적 계획의 실행 가능 여부; 기본 전원 순서 | hbs_engine; 후속 hbs_cli·hbs_link 관문 |
+| `parallel.hbt` | 언어에 판 줄 없음 | 두 역할의 실행 가능 계획; 병렬 안전 순서 입력 | hbs_engine; 후속 hbs_cli·hbs_link 관문 |
+| `limit.hbt` | 언어에 판 줄 없음 | 레일 최대 16 V에 20 V를 설정하는 정적 거부 | hbs_engine; 후속 hbs_cli·hbs_link 관문 |
+| `gate.dut.toml` | `schema = 1` | 별도 손 토큰의 전체 문서 대조, 프로필 해석·두 역할·레일 | hbs_engine의 hbs_bench 호출; 후속 hbs_files |
+| `gate.sim.toml` | `schema = 1` | 별도 손 토큰 대조, 모델 해석·쌍둥이 구성 | hbs_engine의 hbs_bench·hbs_sim 호출; 후속 hbs_files |
+| `gate.bench.toml` | `schema = 1` | 별도 손 토큰 대조, 벤치 해석·정규 주소·unit·신원 선언 | hbs_engine의 hbs_bench 호출; 후속 hbs_files |
+| `empty.faults.toml` | `schema = 1` | 판만 있는 빈 계획; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `reject.faults.toml` | `schema = 1` | `on` 첫 호출의 거부·detail; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `no_reply.faults.toml` | `schema = 1` | `on` 첫 호출의 무응답; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `late_reply.faults.toml` | `schema = 1` | `on` 첫 호출의 늦은 답; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `exit.faults.toml` | `schema = 1` | `on` 첫 호출의 종료 코드 70; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `out_of_limit.faults.toml` | `schema = 1` | `voltage` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `foreign_setpoint.faults.toml` | `schema = 1` | `setpoint` 첫 읽기의 20 V; 모양만 확인, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `safe_exit.faults.toml` | `schema = 1` | 본문 또는 해제에서 첫 `off`가 끝난 뒤 끝 안전의 두 번째 `off`에서 종료 71. 결함 일지의 메서드는 `device.safe` | hbs_engine 자체 시험; 후속 hbs_simhost |
+| `relay_left.script`, `relay_right.script` | `hbs-transcript 1 gate relay`와 접속점 이름 | 두 릴레이에 의도를 먼저 쓰고 닫는다. 왼쪽 안전 요청은 멈추고 오른쪽은 상태 읽기를 답한다. 요청 일지 전체와 디스크의 남은 채널을 대조한다. | S3-GATE CLI 연습 세션 |
+| `stalled.script` | `hbs-transcript 1 gate stalled adapter` | invoke 답 뒤 `! stall`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
+| `safe_ok.script` | `hbs-transcript 1 gate safe peer` | safe 지령 성공 답 뒤 `! hold`; 판·교환·지시 위치 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
+| `safe_failure.script` | `hbs-transcript 1 gate failed safety` | safe 실패 이유 뒤 `! linger`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_link |
+| `orphan_file.script` | `hbs-transcript 1 gate orphan holding a file` | 파일 점유·health 답·`! linger`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_cli |
+| `orphan_port.script` | `hbs-transcript 1 gate orphan holding a loopback port` | 루프백 포트 점유·health 답·`! linger`; 판·교환·지시 위치만, 실행은 F1 | hbs_engine 자체 시험; 후속 hbs_testkit·hbs_cli |
+
+프로필·모델·벤치는 [hbs_bench.md](../docs/interfaces/hbs_bench.md) 19~21·31.2절, 언어는 [hbs_script.md](../docs/interfaces/hbs_script.md)의 문법을 따른다. 결함 계획은 [hbs_sim.md](../docs/interfaces/hbs_sim.md) 28절, 대본의 손 JSON은 [hbs_wire.md](../docs/interfaces/hbs_wire.md) 24절, 지시는 [hbs_testkit.md](../docs/interfaces/hbs_testkit.md) 6·12절에서 썼다.
+
+다섯 대본은 완전한 인사·열기 세션이 아니라 교환 하나의 단계 조각이다. testkit은 요청 내용을 비교하지 않으므로 소비자가 별도 수신 기록을 단언한다. 현재 순수 hbs_engine 시험은 JSON 코덱을 호출하지 않는다. 제품 JSON 의미 검증은 S3-N4w, 새 지시·결함 계획의 실행과 GATE 연결은 S3-F1·S3-GATE 몫이다. 판·모양 시험 통과를 결함 실행이나 안전 관문 통과로 세지 않는다.
 
 ### descriptors
 
-이 소절은 S3-C3a 행 d가 쓴다.
+계약 35(S3-C3a d)의 손 기준이다. `s3/descriptors/corpus/`의 `.driver.toml` 12개마다 같은 이름의 `.diag`가 있다. source의 판 주석은 `# hbs-descriptor 1`, diag의 첫 줄은 `hbs-diag 1`이며 나머지는 `행:열 심각도 층 종류 시작..끝`이다. 범위는 원본 UTF-8 바이트, 행/문자 열은 1부터다. source/diag 모두 UTF-8, BOM 없음, LF, 마지막 LF다. 비교는 메시지 문장이 아닌 다섯 칸과 원문 위치로 한다.
+
+모르는/빠진 키, 값 종류, 미지원 프레이밍, 범위, 충돌, 템플릿 문법/한도, 타입 불일치, 안전 동작 누락, safe.send 불일치, TOML 키 중복이 각각 하나다. 마지막 TOML 오류는 기존 parser가 준 범위의 첫 바이트를 유지한다. 타입/안전의 세 사례만 relay@1·acme.relay8·그룹 없음으로 호스트 타입 검사하고 나머지는 구조 복호까지만 한다. 판정 29절에 따라 safe는 바이트를 고르지 않으며 기존 s2 relay8의 open/closed 동작은 둘 다 유효하다.
+
+읽는 쪽은 bench(복호/템플릿), files(형식/해시), plan(타입·안전)이다. `hbs_bench::fixtures::DESCRIPTOR_CORPUS`와 `descriptor_relay8()`, `tree_descriptor_relay8()`가 크레이트 사이의 손 값이다. `s3/digests/descriptors.txt`는 `hbs-digests 1` 뒤에 `sha256:<hex>  descriptors/corpus/<파일>`을 파일명 순으로 적고 두 종류 파일 24개를 빠짐없이 덮는다. 해시는 제품 코드가 아닌 Get-FileHash로 계산했다. C3a d의 자기 시험은 판·짝·범위·해시·손 relay8 값을 확인하고, 실제 해석 진단의 대조는 N5d/N9d가 닫는다. s1/s2 파일 바이트는 바꾸지 않는다.
 
 ### conformance
 
-이 소절은 S3-C3b 행 e가 쓴다.
+| 자리 | 주인 | 판 | 비교 | 읽는 쪽 |
+|---|---|---|---|---|
+| 제품 `conformance/common.vectors`, `conformance/supply@1.vectors`, `conformance/relay@1.vectors` | 계약 34c | `hbs-vectors 1` | 순서·값·필수 EOF·표준 근거·선언 멤버, 실제 바이트는 N6c | hbs_link, hbs_cli 시험 |
+| 제품 `templates/<이름>/{pack.toml,*.driver.toml}` 네 팩 | 계약 34c/35 | 매니페스트 version, `# hbs-descriptor 1` | 복호·타입·digest·선언한 표준 바이트, 모두 템플릿(미검증) | 적합성/CLI, 드라이버 |
+| `s3/conformance/{malformed,wrong_sim}/` | 계약 34c | 각 pack version | 문법 거부 / 독립 쌍둥이와 값 불일치 | hbs_cli 시험, N6c/N6 |
+| `s3/conformance/refusals.cases` | 계약 34c | `hbs-conformance-refusals 1` | 거부 단계와 원인 | 같은 쪽 |
+| `s3/digests/conformance.txt` | 계약 34c | `hbs-conformance-digests 2` | 파일 SHA-256와 정렬된 pack 내용 해시. 판 2는 Modbus 국번의 출처를 바로잡은 기술 파일과 해당 팩의 해시 | hbs_cli 시험 |
+
+`templates`는 설치 팩 발견 자리 밖의 제품 데이터이며 `packs/std`/레지스트리 digest에 넣지 않는다. 표준과 지은 값의 경계, 독립 상대의 한계는 `docs/interfaces/conformance.md`다. 이 행은 s2 자료를 고치지 않는다.
+
+### adapter
+
+계약 34r의 손 기준 `s3/adapter/`를 hbs_adapter의 저장 계획·서빙·큐·스트림 시험이 대조한다. 모두 UTF-8, LF, 마지막 LF이며 실제 주소·장비를 쓰지 않는다.
+
+| 파일 | 판 | 비교 |
+|---|---|---|
+| `safe-order.cases`, `safety-round.cases` | 파일 머리의 1 | 장비 교차 거부와 접속점별 공통 회차, N2/N5b 주입 시각 |
+| `plan-validation.cases` | `hbs-adapter-plan-validation 1` | 구조·판·한도·선언 검사 실패 때 옛 판 보존, N5b의 필수 validate_safe_plan 콜백 계약 보완 |
+| `stream-barrier.cases` | `hbs-adapter-stream-barrier 1` | mark의 앞/뒤, credit, 손실 없는 과부하와 로그 손실, N5b의 OutputSender 계약 보완 |
+| `invalid-bodies.lines` | `hbs-adapter-invalid-bodies 1` | 같은 키 두 개의 손 원문을 실제 프로세스에 보내고 거부 뒤 다음 요청 처리 |
+| `rig-journal.cases` | `hbs-adapter-rig-cases 1` | 실제 serve를 쓰는 rig의 일지 순서·출처·오류 바이트·종료 코드 |
+
+### catalog 벤더 색인
+
+`s3/catalog/vendor-index.lines`는 `hbs-catalog-vendor-index 1` 뒤에 type/vendor/action/pack/driver를 한 칸씩 띄운 손 기대다. S3-N9r의 불변 레지스트리 확장 API 보완과 함께 두었다. hbs_catalog의 vendor_contract 시험은 같은 스키마의 두 드라이버와 별개 동작 하나를 역순으로 주고 정렬된 제공자 셋을 이 파일과 정확히 비교한다. 기본 타입·명령·단위·팩 상태 불변, 미선택/미선언 거부, 충돌 키 승자 없음은 별도의 손 모델 시험이다.
+
+### 기술 파일 타입과 벤더 결합
+
+`s3/descriptors/vendor.driver.toml`은 S3-N9d의 작은 계약 보완을 위한 손 입력이며 `# hbs-descriptor 1` 판, UTF-8, LF다. relay@1의 안전 동작 둘과 acme.blink, 명시한 settings/target, level의 범위와 기본값을 선언한다. 파일 시험이 정확한 text·digest·선언 출처를 보존해 적재하고, 선택 레지스트리의 벤더 색인 → 계획의 힌트/인자 → 폼의 제공자 출처를 확인한다. 기존 relay8과 12쌍 말뭉치의 바이트·다이제스트는 바꾸지 않았다. 그 가운데 세 binding .diag도 실제 타입 검사와 그대로 대조한다.
+
+`hbs_plan`과 `hbs_workspace`의 F10 손 폼은 vendor_sources에 (acme.relay8, acme.relay8)을 명시한다. 일반 폼의 출처 목록은 비었다. 벤더가 선언되지 않은 기존 std 레지스트리에서 같은 줄은 계속 풀리지 않는다.
 
 ### templates
 
-이 소절은 S3-C3b 행 e가 쓴다.
+위 conformance 표의 네 제품 팩이다. 설치 templates/<이름>/은 발견 자리 밖이다. 규칙 1의 제품 데이터 덧붙임은 packs/std/뿐 아니라 templates/와 conformance/에도 적용한다. std와 기존 레지스트리 다이제스트에 섞지 않으며 파일 머리와 표의 근거·지은 값·템플릿(미검증) 표시를 보존한다.
 
 ### demo
 
-이 소절은 S3-C3b 행 f가 쓴다.
+`s3/demo/`는 demo 0.2.0이다. 타입·명령·DUT·모델·테스트는 s2의 같은 바이트이고 프로젝트 고정은 =0.2.0이다. 기술 파일은 지은 ASCII fan 명령, serial/tcp 선언, 안전 stop, 명시 sim, 벤더 indicator와 사건 alarm 구독을 가진다. 실장비 검증은 없다. `demo-pack.md` 12절이 뜻과 한계를 정한다.
+
+`s3/digests/demo.txt`는 hbs-digests 1의 파일 아홉·팩·레지스트리·실행 입력 블록이다. `s3/demo/store/trust.json`은 store_revision 1의 프로젝트 자리 한 건 허용이다. `runs/demo_fan.run.jsonl`은 record 1이고 머리의 새 판/해시 외 본문은 s2 그대로다. `transcripts/pack_test.transcript`는 hbs-transcript 1 bundle C의 손 세션이며 식별·설정·시작·안전 stop의 정확한 터널 바이트와 답을 적는다. C3b f는 구조/바이트/해시를, N5c/N6c/N6는 실제 실행을 확인한다.
 
 ### user
 
-이 소절은 S3-C3b 행 f가 쓴다.
+`s3/user/packs/demo/0.1.0/`은 s2 팩의 세 파일 그대로, `0.2.0/`은 s3 팩의 네 파일 그대로다. 정확한 고정이 두 판 가운데 하나를 고르고, 프로젝트와 같은 바이트는 두 자리의 하나인 팩이며, 다른 바이트는 어느 쪽도 고르지 않는 충돌이다. 사용자 자리 복사본의 존재는 신뢰 허용을 뜻하지 않는다.

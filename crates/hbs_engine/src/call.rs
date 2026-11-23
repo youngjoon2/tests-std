@@ -30,6 +30,8 @@ pub enum CallKind {
 /// Why the engine makes a call. It names the reason, not a permission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallCause {
+    /// A guarded protection write or read during arming (contract 32a).
+    Arming,
     /// An action line, or the one read of an `expect` outside a window.
     Line,
     /// A sample of a judging line in a window.

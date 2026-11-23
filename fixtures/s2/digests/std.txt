@@ -1,6 +1,6 @@
 hbs-digests 1
 sha256:71b2e2e915c2a3f94692e15c7da0fb5688e50fdd3c9876af87e8d0a49af09e01  packs/std/pack.toml
-sha256:9325d513f223042f83cc9d50e92a96c2fd3e0c8f382c41abc72261a5e66b811b  packs/std/types/supply.type.toml
+sha256:7bab472fe7684813d5b2d46039ce1b77cc6c780e1f5214ad511666eb5528cc37  packs/std/types/supply.type.toml
 sha256:eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be  packs/std/types/relay.type.toml
 sha256:18129ff230e233531de59cc8fb45dcdbbafc013988f218e0008c3185556f4c83  packs/std/types/debugger.type.toml
 sha256:8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931  packs/std/types/console.type.toml

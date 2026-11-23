@@ -1,7 +1,7 @@
 //! The fixed registrations of the assembly, made in `Assembly::start` and held until the main
 //! window (`hbstudio.md` 49.3 item 1, 49.11, 49.21, 49.22): the panel `탐색` on the left and,
-//! when the models hold the analysis, the panel `개요` after it; the three status items in the
-//! order of `STATUS_ITEMS`; the commands of `COMMANDS`, then those of `COMMANDS_PART2`; the
+//! when the models hold the analysis, the panel `개요` after it, the command panel and the problems panel; the three status items in the
+//! order of `STATUS_ITEMS`; the commands of `COMMANDS`, then those of parts 2 and 3; the
 //! entries of `MENU`.
 //!
 //! The factories run inside `Shell::new`, in the main window's builder, while the assembly may
@@ -10,6 +10,7 @@
 //! window has opened.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{App, AppContext, Entity, WeakEntity, Window};
@@ -30,6 +31,7 @@ use hbs_workspace::{
     THEME_MODE_DEFAULT, ThemeModeSetting,
 };
 
+use super::tabs::TabViews;
 use super::{Assembly, Models};
 use crate::commands::{
     COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN,
@@ -96,6 +98,8 @@ impl Look {
 
 /// What the factories of the main window share with the assembly.
 pub(super) struct WindowParts {
+    pub(super) run: RefCell<Option<Entity<hbs_view_run::RunPanel>>>,
+    pub(super) results: RefCell<Option<Entity<hbs_view_results::ResultsView>>>,
     /// The look the main window opens with.
     look: Cell<Look>,
     /// The main window's appearance: made by the first that asks for it in the builder.
@@ -103,6 +107,10 @@ pub(super) struct WindowParts {
     pub(super) explorer: RefCell<Option<Entity<ExplorerView>>>,
     /// The outline panel's view; made only when the panel is registered (49.22).
     pub(super) outline: RefCell<Option<Entity<OutlineView>>>,
+    pub(super) command: RefCell<Option<Entity<hbs_view_command::CommandView>>>,
+    pub(super) problems: RefCell<Option<Entity<hbs_view_problems::ProblemsView>>>,
+    /// Tabs with named subviews. A script has three, a TOML tab only the source.
+    pub(super) subviews: RefCell<HashMap<hbs_shell::TabId, TabViews>>,
     pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
 }
 
@@ -110,9 +118,14 @@ impl WindowParts {
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
+            run: RefCell::default(),
+            results: RefCell::default(),
             appearance: RefCell::new(None),
             explorer: RefCell::new(None),
             outline: RefCell::new(None),
+            command: RefCell::default(),
+            problems: RefCell::default(),
+            subviews: RefCell::default(),
             items: RefCell::new(Vec::new()),
         }
     }
@@ -150,12 +163,22 @@ impl WindowParts {
 /// at the start. A constant the shell would refuse is a registration refusal (49.3 item 1:
 /// this crate's defect, which the start tests catch).
 pub(super) struct Fixed {
+    pub(super) run_dialog: hbs_shell::DialogId,
+    no_engine: OneLine,
+    running: OneLine,
     pub(super) no_folder: OneLine,
     pub(super) unreadable: OneLine,
     pub(super) no_settings_folder: OneLine,
     pub(super) no_settings_file: OneLine,
     pub(super) pending: OneLine,
     pub(super) no_document_tab: OneLine,
+    pub(super) no_packs: OneLine,
+    pub(super) no_subviews: OneLine,
+    pub(super) no_such_view: OneLine,
+    pub(super) view_ids: [hbs_shell::SubviewId; 3],
+    pub(super) view_labels: [OneLine; 3],
+    pub(super) dut_finder: FinderId,
+    pub(super) dut_placeholder: OneLine,
     pub(super) finder: FinderId,
     pub(super) finder_placeholder: OneLine,
     pub(super) finder_empty: OneLine,
@@ -165,13 +188,32 @@ pub(super) struct Fixed {
 impl Fixed {
     pub(super) fn new() -> Result<Fixed, RegistrationError> {
         let line = |text: &'static str| OneLine::new(text).ok_or(RegistrationError::InvalidTitle);
+        let view_id = |text: &'static str| {
+            hbs_shell::SubviewId::new(text).ok_or(RegistrationError::EmptyName)
+        };
         Ok(Fixed {
+            run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
+                .ok_or(RegistrationError::EmptyName)?,
+            no_engine: line("엔진 자리를 모름")?,
+            running: line("실행 중")?,
             no_folder: line(UNAVAILABLE_NO_FOLDER)?,
             unreadable: line(EXPLORER_UNREADABLE)?,
             no_settings_folder: line(UNAVAILABLE_NO_SETTINGS_FOLDER)?,
             no_settings_file: line(UNAVAILABLE_NO_SETTINGS_FILE)?,
             pending: line(UNAVAILABLE_PENDING)?,
             no_document_tab: line(UNAVAILABLE_NO_DOCUMENT_TAB)?,
+            no_packs: line("팩 자리를 받지 않음")?,
+            no_subviews: line("탭에 하위 보기가 없음")?,
+            no_such_view: line("이 탭에 해당 보기가 없음")?,
+            view_ids: [
+                view_id(crate::SUBVIEW_SOURCE)?,
+                view_id(crate::SUBVIEW_STEPS)?,
+                view_id(crate::SUBVIEW_DIAGRAM)?,
+            ],
+            view_labels: [line("원문")?, line("단계")?, line("다이어그램")?],
+            dut_finder: FinderId::new(crate::COMMAND_PICK_DUT)
+                .ok_or(RegistrationError::EmptyName)?,
+            dut_placeholder: line("DUT 프로필 고르기")?,
             finder: FinderId::new(FILE_FINDER).ok_or(RegistrationError::EmptyName)?,
             finder_placeholder: line(FINDER_PLACEHOLDER)?,
             finder_empty: line(FINDER_EMPTY)?,
@@ -223,6 +265,102 @@ pub(super) fn registry(
             },
         ))?;
     }
+    if let Some(analysis) = models.analysis() {
+        let command_services = hbs_view_command::CommandServices::new(
+            models.documents.clone(),
+            models.navigator.clone(),
+            analysis.clone(),
+        );
+        let panel = Rc::clone(parts);
+        registry.add_panel(Panel::new(
+            crate::PANEL_COMMAND,
+            "명령",
+            Region::Right,
+            move |window, cx| {
+                let view = hbs_view_command::create_command(
+                    command_services,
+                    panel.appearance(window, cx),
+                    0,
+                    window,
+                    cx,
+                );
+                *panel.command.borrow_mut() = Some(view.clone());
+                view
+            },
+        ))?;
+        let problem_services = hbs_view_problems::ProblemsServices::new(
+            models.documents.clone(),
+            models.navigator.clone(),
+            analysis.clone(),
+        );
+        let panel = Rc::clone(parts);
+        registry.add_panel(Panel::new(
+            crate::PANEL_PROBLEMS,
+            "문제",
+            Region::Bottom,
+            move |window, cx| {
+                let view = hbs_view_problems::create_problems(
+                    problem_services,
+                    panel.appearance(window, cx),
+                    0,
+                    window,
+                    cx,
+                );
+                *panel.problems.borrow_mut() = Some(view.clone());
+                view
+            },
+        ))?;
+    }
+    let results_services = hbs_view_results::ResultsServices::new(
+        models.runs.clone(),
+        models.documents.clone(),
+        models.navigator.clone(),
+    );
+    let panel = Rc::clone(parts);
+    if let Some(analysis) = models.analysis() {
+        let services = hbs_view_run::RunServices::new(
+            models.station.clone(),
+            models.runs.clone(),
+            models.documents.clone(),
+            analysis.clone(),
+            models.navigator.clone(),
+            models.context.clone(),
+            models.project.clone(),
+        );
+        let panel = Rc::clone(parts);
+        registry.add_panel(Panel::new(
+            crate::PANEL_RUN,
+            "실행",
+            Region::Bottom,
+            move |window, cx| {
+                let view = hbs_view_run::create_run_panel(
+                    services,
+                    panel.appearance(window, cx),
+                    0,
+                    window,
+                    cx,
+                );
+                *panel.run.borrow_mut() = Some(view.clone());
+                view
+            },
+        ))?;
+    }
+    registry.add_panel(Panel::new(
+        crate::PANEL_RESULTS,
+        "결과",
+        Region::Bottom,
+        move |window, cx| {
+            let view = hbs_view_results::create_results(
+                results_services,
+                panel.appearance(window, cx),
+                0,
+                window,
+                cx,
+            );
+            *panel.results.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
     for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
         let parts = Rc::clone(parts);
         registry.add_status(StatusItem::new(id, move |window, cx| {
@@ -232,8 +370,14 @@ pub(super) fn registry(
             view
         }))?;
     }
-    for (id, title) in COMMANDS.into_iter().chain(COMMANDS_PART2) {
+    for (id, title) in COMMANDS
+        .into_iter()
+        .chain(COMMANDS_PART2)
+        .chain(crate::COMMANDS_STAGE3)
+        .chain(crate::COMMANDS_STAGE4)
+    {
         let run_assembly = assembly.clone();
+        let check_parts = Rc::clone(parts);
         let check_models = models.clone();
         let check_fixed = Rc::clone(fixed);
         registry.add_command(
@@ -244,7 +388,7 @@ pub(super) fn registry(
                 });
             })
             .available_when(move |context, cx| {
-                availability(id, context, &check_models, &check_fixed, cx)
+                availability(id, context, &check_models, &check_fixed, &check_parts, cx)
             }),
         )?;
     }
@@ -260,20 +404,81 @@ pub(super) fn registry(
 }
 
 /// Whether the command `id` can run now, and why not (49.11, `ux.md` 2.1.2). The check runs in
-/// the shell's update: it reads the models only, never the shell or the assembly.
+/// the shell's update: it reads the models and the installed subview kinds, without borrowing the shell or assembly.
 fn availability(
     id: &str,
     context: &CommandContext,
     models: &Models,
     fixed: &Fixed,
+    parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    if crate::COMMANDS_STAGE4
+        .iter()
+        .any(|(command, _)| *command == id)
+    {
+        let st = models.station.read(cx).snapshot();
+        if !models.station.read(cx).can_attempt_launch()
+            && let Err(reason) = &st.engine
+        {
+            let words = crate::status::one_line(&reason.to_string());
+            return Availability::Unavailable(
+                OneLine::new(words).unwrap_or_else(|| fixed.no_engine.clone()),
+            );
+        }
+        let Some(panel) = parts.run.borrow().clone() else {
+            return Availability::Unavailable(fixed.no_packs.clone());
+        };
+        let frame = panel.read(cx).frame();
+        let action = match id {
+            hbs_shell::RUN_START => frame.start,
+            hbs_shell::RUN_STOP => frame.stop,
+            _ => frame.rerun,
+        };
+        return match action {
+            Some(hbs_view_run::ActionState::Enabled) => Availability::Available,
+            Some(hbs_view_run::ActionState::Unavailable(reason)) => Availability::Unavailable(
+                OneLine::new(crate::status::one_line(&reason))
+                    .unwrap_or_else(|| fixed.pending.clone()),
+            ),
+            None => Availability::Unavailable(fixed.pending.clone()),
+        };
+    }
+    if crate::COMMANDS_STAGE3
+        .iter()
+        .any(|(command, _)| *command == id)
+        && models.analysis().is_none()
+    {
+        return Availability::Unavailable(fixed.no_packs.clone());
+    }
     match id {
+        crate::COMMAND_VIEW_SOURCE | crate::COMMAND_VIEW_STEPS | crate::COMMAND_VIEW_DIAGRAM => {
+            let Some(tab) = context.active_tab.as_ref() else {
+                return Availability::Unavailable(fixed.no_document_tab.clone());
+            };
+            match parts.subviews.borrow().get(tab) {
+                Some(TabViews::Script) => Availability::Available,
+                Some(TabViews::Toml) if id == crate::COMMAND_VIEW_SOURCE => Availability::Available,
+                Some(TabViews::Toml) => Availability::Unavailable(fixed.no_such_view.clone()),
+                None => Availability::Unavailable(fixed.no_subviews.clone()),
+            }
+        }
         COMMAND_RESCAN => match &*models.project.read(cx).state() {
             ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
             _ => Availability::Available,
         },
-        FILE_FINDER => match &*models.project.read(cx).state() {
+        crate::COMMAND_PICK_DUT
+            if models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended) =>
+        {
+            Availability::Unavailable(fixed.running.clone())
+        }
+        FILE_FINDER | crate::COMMAND_PICK_DUT => match &*models.project.read(cx).state() {
             ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
             // The root could not be listed: there is no list to find in (the explorer shows
             // the same reason with the system's text).

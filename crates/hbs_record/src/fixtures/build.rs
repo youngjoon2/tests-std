@@ -143,6 +143,9 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
         input,
     }));
     EventBody::Header(Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: 1,
         tool: Tool {
@@ -166,6 +169,8 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
             .roles
             .iter()
             .map(|role| RoleRef {
+                verification: Vec::new(),
+
                 role: name(role),
                 type_id: type_id("supply", 1),
                 source: Source::Simulated,
@@ -383,6 +388,7 @@ pub(crate) struct Judged {
 pub(crate) fn verdict(judged: Judged) -> EventBody {
     let timed = judged.window.is_some() || judged.evidence.is_some();
     EventBody::Verdict(VerdictEvent {
+        unrun: None,
         step: judged.step,
         mode: judged.mode,
         window: judged.window,
@@ -461,6 +467,8 @@ pub(crate) fn safe(
         outcome,
         channels: commanded
             .map(|commanded| SafeChannelLine {
+                reason: None,
+
                 channel: "1".to_owned(),
                 commanded,
             })
@@ -472,6 +480,8 @@ pub(crate) fn safe(
 
 pub(crate) fn end_state(role: &str, state: EndState) -> EventBody {
     EventBody::EndState(EndStateEvent {
+        reason: None,
+
         role: name(role),
         channel: "1".to_owned(),
         state,

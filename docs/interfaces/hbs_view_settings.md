@@ -395,3 +395,11 @@ impl SettingsView {
 
 1. **`theme`.** render가 그린 테마: 창의 `UiAppearance`의 모드를 그 창의 모양(`WindowAppearance`)에 맞춰 푼 것(`UiStyle::theme`)이다. render가 기록하기 전에는 `None`이다(그리지 않은 것을 기본값으로 보이지 않는다). 셸의 `ShellFrame::theme`과 같은 값이다(`hbs_shell.md` 48.20의 4). 뷰는 여전히 모양을 바꾸지 않는다(49.10): 기록만 한다.
 2. **시험.** `tests/settings/writes.rs`의 `the_frame_records_the_theme_the_render_drew_with`: render 뒤의 기록이 모양의 테마이고, 창의 모양 엔티티에 모드를 `Dark`, `Light`, `Dark`로 줄 때마다 다음 render의 기록이 그 테마다. 고정된 테마를 기록하는 변이가 잡혔다. render 전의 `None`은 `tests/surface/view.rs`의 빈 기록(`SettingsFrame::default()`)이 본다. 조립의 시험은 `hbstudio.md` 49.30의 4다.
+
+## 49.18 3부의 설정 창 치수
+
+`SettingsFrame::metrics: Option<hbs_ui::metrics::UiMetrics>`는 이 설정 창을 그릴 때 실제로 쓴 UI·콘텐츠 글꼴 치수다. 창에 준 공통 `UiAppearance`와 그 창에서 정한 스타일을 사용한다. 호출자는 주 창과 설정 창에 같은 모양 서비스를 주고, 설정 쓰기가 끝나면 각 창을 그린 뒤 각 창의 마지막 프레임을 읽는다. 셸 55.7의 `ShellFrame::metrics`와 같은 타입·의미다. 설정의 요청값, 테마, 설정 파일에 저장한 숫자만으로 그리기를 확인할 수 없다. 그리기 전과 b2 골격에는 `None`이다. 설정 폼의 크기 표시, 적용할 값과 적용 뒤 기록은 서로 구별한다.
+
+S3-G5a는 `render`가 사용한 치수와 테마를 함께 기록하고 `prepare.rs`의 모르는 모드도 원문과 함께 보인다(판정 7.1). `tests/fonts/`에서는 빈 프레임의 치수, UI와 콘텐츠 크기가 다른 설정, 변경을 실제로 그린 뒤 두 값이 뒤바뀌지 않는 경우를 검사한다. 조립 49.31에서는 설정 창에서 UI 글꼴 크기를 바꾸고 쓰기를 마친 뒤 주 창과 설정 창을 각각 다시 그려 기록 둘을 대조한다. 근거는 설계 10장, UX 11·12절, 참고서 24·25절과 S2-CG 결정 34.3이다. 실제 Windows 글꼴의 모양은 소유자의 화면 확인 대상이다.
+
+S3-G5a의 렌더는 같은 스타일 스냅샷에서 꺼낸 테마와 치수를 프레임에 기록한다. 창 없는 시험은 설정 창의 UI 글꼴 칸을 키보드로 고쳐 저장한 바이트를 읽고, 주 창과 설정 창에서 각각 새 UI 크기와 원래의 콘텐츠 크기를 확인한다.

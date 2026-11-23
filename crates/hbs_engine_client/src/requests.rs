@@ -1,0 +1,272 @@
+use crate::state::{Session, Transition};
+use crate::{
+    ClientError, EngineControl, EngineEnd, Initialized, Known, PeerInfo, ProtocolFault, Reply,
+    StartOutcome, StartRequest, StopRequested, Target, codec,
+};
+use futures::{
+    FutureExt,
+    future::{Either, select},
+};
+use hbs_rpc::{EndReason, Lane, Message, PendingResponse, RequestError};
+use hbs_wire::{control as c, device::Body};
+use std::sync::{Arc, Weak};
+
+pub(crate) fn done<T: Send + 'static>(result: Result<T, ClientError>) -> Reply<T> {
+    Box::pin(async move { result })
+}
+
+fn owner(weak: Weak<Session>) -> Result<Arc<Session>, ClientError> {
+    weak.upgrade()
+        .ok_or(ClientError::Ended(EngineEnd::Transport(
+            EndReason::OwnerDropped,
+        )))
+}
+
+pub(crate) fn failed(session: &Session, error: ClientError) -> ClientError {
+    if let ClientError::Protocol(fault) = &error {
+        session.end(EngineEnd::Protocol(fault.clone()));
+    }
+    error
+}
+
+async fn response(session: &Session, pending: PendingResponse) -> Result<Message, ClientError> {
+    match select(pending, session.ended.clone()).await {
+        Either::Left((Ok(message), _)) => {
+            if let Some(end) = &session.lock().end {
+                return Err(ClientError::Ended(end.clone()));
+            }
+            Ok(message)
+        }
+        Either::Left((Err(RequestError::NoResponse(reason)), _)) => Err(ClientError::Ended(
+            session.end(EngineEnd::Transport(reason)),
+        )),
+        Either::Right((end, _)) => Err(ClientError::Ended(end)),
+    }
+}
+
+fn request<T: Body>(
+    session: &Session,
+    method: c::Method,
+    body: &T,
+    lane: Lane,
+) -> Result<PendingResponse, ClientError> {
+    let raw = codec::encode(body)?;
+    session
+        .lock()
+        .connection
+        .request_in(lane, method.as_str(), Some(&raw))
+        .map_err(ClientError::Transport)
+}
+
+impl EngineControl {
+    /// The independent protocol and declared targets must be accepted before running.
+    pub fn handshake(&mut self, client: PeerInfo) -> Reply<Initialized> {
+        {
+            let state = self.session.lock();
+            if let Some(end) = &state.end {
+                return done(Err(ClientError::Ended(end.clone())));
+            }
+            if state.closed || state.attempted_handshake {
+                return done(Err(ClientError::NotReady));
+            }
+        }
+        let pending = match request(
+            &self.session,
+            c::Method::Initialize,
+            &c::Initialize {
+                protocol: c::CONTROL_PROTOCOL,
+                client,
+            },
+            Lane::Normal,
+        ) {
+            Ok(pending) => pending,
+            Err(error) => return done(Err(error)),
+        };
+        self.session.lock().attempted_handshake = true;
+        let weak = Arc::downgrade(&self.session);
+        let reply: Reply<Initialized> = Box::pin(async move {
+            let session = owner(weak)?;
+            let result = async {
+                let message = response(&session, pending).await?;
+                let initialized: Initialized = codec::reply(&message)?;
+                if initialized.protocol != c::CONTROL_PROTOCOL {
+                    return Err(ClientError::Protocol(ProtocolFault::Version {
+                        expected: c::CONTROL_PROTOCOL,
+                        received: initialized.protocol,
+                    }));
+                }
+                if initialized.targets.is_empty()
+                    || initialized
+                        .targets
+                        .iter()
+                        .any(|target| *target != Known::Known(Target::Simulated))
+                {
+                    return Err(codec::unexpected(&message));
+                }
+                Ok(initialized)
+            }
+            .await;
+            let result = result.map_err(|error| failed(&session, error));
+            let mut state = session.lock();
+            state.ready = result.is_ok();
+            state.transition = None;
+            result
+        });
+        let shared = reply.shared();
+        self.session.lock().transition = Some(Transition::Handshake(shared.clone()));
+        Box::pin(shared)
+    }
+
+    /// Queue once; losing a valid start reply after admission never permits retransmission.
+    pub fn start(&mut self, start: StartRequest) -> Reply<StartOutcome> {
+        {
+            let state = self.session.lock();
+            if let Err(error) = state.available() {
+                return done(Err(error));
+            }
+            if state.transition.is_some() {
+                return done(Err(ClientError::NotReady));
+            }
+        }
+        if start.target != Known::Known(Target::Simulated) {
+            return done(Err(ClientError::Protocol(ProtocolFault::Body {
+                error: hbs_wire::WireError::Unencodable {
+                    detail: "target was not accepted in the handshake".into(),
+                },
+                raw: String::new(),
+            })));
+        }
+        let pending = match request(&self.session, c::Method::Start, &start, Lane::Normal) {
+            Ok(pending) => pending,
+            Err(error) => return done(Err(error)),
+        };
+        let weak = Arc::downgrade(&self.session);
+        let reply: Reply<StartOutcome> = Box::pin(async move {
+            let session = match owner(weak) {
+                Ok(session) => session,
+                Err(ClientError::Ended(reason)) => {
+                    return Ok(StartOutcome::OutcomeUnknown { reason });
+                }
+                Err(error) => return Err(error),
+            };
+            let result = async {
+                let message = response(&session, pending).await?;
+                match codec::reply::<c::StartReply>(&message)? {
+                    c::StartReply::Started(started) => {
+                        if started.target != start.target || session.lock().active.is_some() {
+                            return Err(codec::unexpected(&message));
+                        }
+                        session.lock().active = Some(started.clone());
+                        Ok(StartOutcome::Started(started))
+                    }
+                    c::StartReply::NotStarted(value) if value.target == start.target => {
+                        Ok(StartOutcome::NotStarted(value))
+                    }
+                    _ => Err(codec::unexpected(&message)),
+                }
+            }
+            .await;
+            session.lock().transition = None;
+            match result {
+                Err(ClientError::Remote(error))
+                    if error.data.kind == Known::Known(c::ErrorKind::OutcomeUnknown) =>
+                {
+                    Ok(StartOutcome::OutcomeUnknown {
+                        reason: session.end(EngineEnd::Remote(error)),
+                    })
+                }
+                Err(ClientError::Protocol(fault)) => Ok(StartOutcome::OutcomeUnknown {
+                    reason: session.end(EngineEnd::Protocol(fault)),
+                }),
+                Err(ClientError::Ended(reason)) => Ok(StartOutcome::OutcomeUnknown { reason }),
+                other => other,
+            }
+        });
+        let shared = reply.shared();
+        self.session.lock().transition = Some(Transition::Start(shared.clone()));
+        Box::pin(shared)
+    }
+
+    /// Urgent acceptance only. The Finished event, not this reply, ends the run.
+    pub fn stop(&mut self, run: &str) -> Reply<StopRequested> {
+        {
+            let state = self.session.lock();
+            if let Err(error) = state.available() {
+                return done(Err(error));
+            }
+            if !state
+                .active
+                .as_ref()
+                .is_some_and(|active| active.run == run)
+            {
+                return done(Err(ClientError::NotReady));
+            }
+        }
+        self.simple(
+            c::Method::Stop,
+            &c::Stop {
+                run: run.to_owned(),
+            },
+            Lane::Urgent,
+        )
+    }
+
+    /// Exactly one flow notification per call, driven only by the caller.
+    pub fn heartbeat(&self) -> Reply<()> {
+        if let Err(error) = self.session.lock().available() {
+            return done(Err(error));
+        }
+        notify(&self.session, c::Method::Heartbeat, &c::Heartbeat {})
+    }
+
+    /// The engine decides whether it is idle. A busy reply is retained as Remote.
+    pub fn shutdown(&mut self) -> Reply<()> {
+        if let Err(error) = self.session.lock().available() {
+            return done(Err(error));
+        }
+        let reply: Reply<c::ShutdownAccepted> =
+            self.simple(c::Method::Shutdown, &c::Shutdown {}, Lane::Normal);
+        Box::pin(async move { reply.await.map(|_| ()) })
+    }
+
+    fn simple<T: Body + Send + 'static>(
+        &self,
+        method: c::Method,
+        body: &impl Body,
+        lane: Lane,
+    ) -> Reply<T> {
+        let pending = match request(&self.session, method, body, lane) {
+            Ok(pending) => pending,
+            Err(error) => return done(Err(error)),
+        };
+        let session = self.session.clone();
+        Box::pin(async move {
+            let result = response(&session, pending)
+                .await
+                .and_then(|message| codec::reply(&message));
+            result.map_err(|error| failed(&session, error))
+        })
+    }
+}
+
+pub(crate) fn notify(session: &Arc<Session>, method: c::Method, body: &impl Body) -> Reply<()> {
+    let raw = match codec::encode(body) {
+        Ok(raw) => raw,
+        Err(error) => return done(Err(error)),
+    };
+    let receipt = session
+        .lock()
+        .connection
+        .notify_in(Lane::Flow, method.as_str(), Some(&raw));
+    let receipt = match receipt {
+        Ok(receipt) => receipt,
+        Err(error) => return done(Err(ClientError::Transport(error))),
+    };
+    let session = session.clone();
+    Box::pin(async move {
+        receipt.await.map_err(|error| {
+            session.end(EngineEnd::Transport(EndReason::Fault(error.clone())));
+            ClientError::Transport(error)
+        })
+    })
+}

@@ -549,6 +549,8 @@ fn what_cannot_be_read_back_as_written_is_not_written() {
     assert!(unencodable(&invoke));
     // An identity that is there is an object; `null` is the one that is not.
     let opened = |identity: &str| DeviceOpened {
+        received: None,
+        control_lines: None,
         device: "d1".to_owned(),
         identity: Some(RawJson::new(raw(identity))),
         endpoints: Vec::new(),

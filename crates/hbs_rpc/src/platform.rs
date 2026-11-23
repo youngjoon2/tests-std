@@ -2,9 +2,12 @@
 #[path = "windows.rs"]
 mod implementation;
 
+#[cfg(windows)]
+pub(crate) use implementation::system_root;
+
 #[cfg(not(windows))]
 mod implementation {
-    use crate::{Error, ErrorKind, rpc::Sink};
+    use crate::{Containment, Error, ErrorKind, ProcessStamp, Recorded, Termination, rpc::Sink};
     use std::{
         io::{self, Write},
         process::{Child, Command},
@@ -22,10 +25,11 @@ mod implementation {
             || Ok(())
         }
     }
-    /// Launch `command`; `owned_tree` is the policy `OwnedTree`, otherwise
-    /// `Cooperative` (`LaunchSpec::spawn` refuses `SafeOnEof` before this).
-    pub(crate) fn spawn(command: &mut Command, owned_tree: bool) -> Result<(Child, Owner), Error> {
-        if owned_tree {
+    pub(crate) fn spawn(
+        command: &mut Command,
+        termination: Termination,
+    ) -> Result<(Child, Owner), Error> {
+        if termination != Termination::Cooperative {
             return Err(Error::new(
                 ErrorKind::UnsupportedTreeTermination,
                 "spawn",
@@ -36,6 +40,32 @@ mod implementation {
             .spawn()
             .map(|c| (c, Owner))
             .map_err(|e| Error::new(ErrorKind::Spawn, "spawn", e))
+    }
+    fn unsupported(operation: &str) -> Error {
+        Error::new(
+            ErrorKind::OperatingSystem,
+            operation,
+            "process and job observations are implemented on Windows only",
+        )
+    }
+    pub(crate) fn containment() -> Containment {
+        Containment {
+            in_job: Err(unsupported("containment")),
+            kill_on_close: Err(unsupported("containment")),
+            breakaway: Err(unsupported("containment")),
+        }
+    }
+    pub(crate) fn own_stamp() -> Result<ProcessStamp, Error> {
+        Err(unsupported("own_stamp"))
+    }
+    pub(crate) fn child_stamp(_: &Child) -> Result<ProcessStamp, Error> {
+        Err(unsupported("child_stamp"))
+    }
+    pub(crate) fn end_recorded(_: ProcessStamp) -> Result<Recorded, Error> {
+        Err(unsupported("end_recorded"))
+    }
+    pub(crate) fn recorded_life(_: ProcessStamp) -> Result<crate::RecordedLife, Error> {
+        Err(unsupported("recorded_life"))
     }
     /// Not verified on other operating systems (contract 10): std's handles
     /// are used as they are.
@@ -66,4 +96,7 @@ mod implementation {
         }
     }
 }
-pub(crate) use implementation::{Owner, ServedOutput, check_served_stdio, spawn};
+pub(crate) use implementation::{
+    Owner, ServedOutput, check_served_stdio, child_stamp, containment, end_recorded, own_stamp,
+    recorded_life, spawn,
+};

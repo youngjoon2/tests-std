@@ -95,7 +95,7 @@ pub fn registry_pinned() -> Registry {
 pub fn digest_std_pack() -> Digest {
     known(
         "digest_std_pack",
-        "sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c",
+        "sha256:6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a",
     )
 }
 
@@ -104,7 +104,7 @@ pub fn digest_std_pack() -> Digest {
 pub fn digest_std_registry() -> Digest {
     known(
         "digest_std_registry",
-        "sha256:99db3013cc4bb33142fe3743ebc5c224dc3a791ab935691367edbd0663bc7e30",
+        "sha256:3ae433b51efabb30cb6c602f2eeead83ba81ba83721e5ab1fba316b59e0d5779",
     )
 }
 
@@ -114,7 +114,7 @@ pub fn digest_std_registry() -> Digest {
 pub fn digest_example_registry() -> Digest {
     known(
         "digest_example_registry",
-        "sha256:a77867f0717d0f8d796ee350730ec47d901a941c4024b82a68a8a05ab5047b1e",
+        "sha256:e4e0192f7e8175625f42a9ecdaac7780a71bc9af95810ec669d98513918961d3",
     )
 }
 
@@ -351,6 +351,7 @@ pub fn parts_two_dimensions() -> RegistryParts {
             unit_pack_part("alpha", 'a', 'c', tree_alpha_fan(), TEXT_ALPHA_FAN),
             unit_pack_part("beta", 'b', 'd', tree_beta_pump(), TEXT_BETA_PUMP),
         ],
+        vendor: Vec::new(),
         type_pins: Vec::new(),
         unmatched_pins: Vec::new(),
         not_read: Vec::new(),
@@ -397,6 +398,7 @@ pub fn parts_unit_conflict() -> RegistryParts {
             unit_pack_part("alpha", 'a', 'c', tree_alpha_fan_rpm(), TEXT_ALPHA_FAN_RPM),
             unit_pack_part("beta", 'b', 'd', tree_beta_pump_rpm(), TEXT_BETA_PUMP_RPM),
         ],
+        vendor: Vec::new(),
         type_pins: Vec::new(),
         unmatched_pins: Vec::new(),
         not_read: Vec::new(),

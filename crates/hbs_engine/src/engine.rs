@@ -33,6 +33,8 @@ pub enum EngineError {
         member: Name,
         cause: UnsupportedCause,
     },
+    /// The actual routing is valid, but the profile cannot provide a safe order for it.
+    SafeOrderRefused(Box<hbs_record::PreflightRefusal>),
     /// The input does not answer the effect that is outstanding, or the plan holds a form of
     /// contract 25 this version does not know (a later variant of one of its non-exhaustive
     /// enumerations, which names no role: description document, section 16.2). `detail` is a
@@ -112,7 +114,10 @@ impl Engine {
     /// which replaces the run only when the input was taken.
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
         let mut next = self.run.clone();
-        let effects = next.handle(&self.context, input)?;
+        let mut effects = next.handle(&self.context, input)?;
+        if next.record_failed {
+            effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
+        }
         self.run = next;
         Ok(effects)
     }

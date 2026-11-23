@@ -1,0 +1,8 @@
+uses supply main
+
+test Power
+  main.set voltage=12 V limit=2 A
+  main.on
+  expect main.voltage == 12 V +- 0.1 V
+  wait 1 s
+  main.off

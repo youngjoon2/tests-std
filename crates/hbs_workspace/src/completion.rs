@@ -87,6 +87,8 @@ pub struct CompletionList {
     pub items: Arc<[CompletionItem]>,
     /// How many candidates contract 25 left out past its bound (`Completion::omitted`).
     pub left_out: usize,
+    /// An ambiguous supplied command file invalidated this request.
+    pub problem: Option<hbs_plan::ReachError>,
 }
 
 /// One completion request waiting for its answer: what it asked, the registry it binds against
@@ -129,13 +131,35 @@ pub(crate) fn answer(
         .dut
         .as_deref()
         .and_then(|leaf| derived::context_profile(leaf, registry.units(), &mut reader).ok());
-    let (files, pack_groups, procedures) = derived::with_pack_groups(
+    let grouped = derived::with_pack_groups(
         closed,
         profile
             .as_ref()
             .and_then(|(_, procedure)| procedure.as_ref()),
         ready,
     );
+    let derived::GroupInputs {
+        files,
+        groups: pack_groups,
+        procedures,
+    } = match grouped {
+        Ok(grouped) => grouped,
+        Err(reason) => {
+            return (
+                CompletionList {
+                    request: asked.request,
+                    document: asked.document,
+                    revision: asked.base,
+                    registry: Some(ready.snapshot().generation),
+                    offset: asked.offset,
+                    items: Arc::from([]),
+                    left_out: 0,
+                    problem: Some(reason),
+                },
+                reader.learned(),
+            );
+        }
+    };
     let completion = complete(&CompletionInput {
         files: &files,
         file: 0,
@@ -160,6 +184,7 @@ pub(crate) fn answer(
         offset: asked.offset,
         items,
         left_out: completion.omitted,
+        problem: None,
     };
     (list, reader.learned())
 }

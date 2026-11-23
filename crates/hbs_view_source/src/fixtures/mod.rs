@@ -13,5 +13,6 @@
 //! Each file is written by one contract row and never edited by a wave package (plan 8.1).
 
 pub mod part1;
+pub mod refused;
 pub mod scenario;
 pub mod widget;

@@ -31,20 +31,22 @@ mod completion;
 mod context;
 mod derived;
 mod disk;
+mod display_words;
 mod documents;
 mod errors;
 mod folders;
+mod form;
 mod ids;
 mod index;
 mod navigator;
 mod project;
 mod registry;
+mod run_inputs;
 mod scan;
 mod schedule;
 mod settings;
 mod snapshot;
 mod span;
-mod temporary;
 mod text_layer;
 mod ui_state;
 mod version;
@@ -56,17 +58,22 @@ pub use analysis::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
     LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
-    SourceToken, TokenClass, TomlTokenClass, freshness,
+    SourceToken, TokenClass, TomlTokenClass, freshness, layer_reason_text,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
 pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
+pub use display_words::{
+    PlanAnchor, edit_failure_text, plan_interval_text, plan_length_text, plan_skip_text,
+    structural_edit_text,
+};
 pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
 pub use errors::{
     CloseError, CreateError, CreateFailure, EditFailure, IoFailure, Leftover, OpenError,
     ReloadError, SaveError, SaveStep,
 };
 pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
+pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
 /// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file
 /// (`ProjectSnapshot::kind`), the excerpt of a broken settings file (`BrokenFile::excerpt`)
@@ -83,12 +90,16 @@ pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
     TomlError, excerpt,
 };
+pub use hbs_machine_store::read::{StoreError, StoreRoot};
 /// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name
 /// them (contract 27 row b): the kind of a completion candidate and the one bound of a
 /// completion list, which is contract 25's (no second bound here).
 pub use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
 pub use ids::{CreateRequest, DocumentId, OpenRequest};
-pub use navigator::{NavRequest, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, ViewTag};
+pub use navigator::{
+    NavLineEvent, NavRequest, NavRequestId, NavTarget, Navigator, NavigatorEvent,
+    SelectionSnapshot, ViewTag,
+};
 pub use project::{
     EntryIssue, EntryKind, FileIndex, FileListItem, Project, ProjectEntry, ProjectError,
     ProjectEvent, ProjectSnapshot, ProjectState, ScanLimits, ScanState, SnapshotError, Tags,
@@ -98,6 +109,7 @@ pub use registry::{
     FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,
     RegistryEvent, RegistryReady, RegistryState,
 };
+pub use run_inputs::{RunInputs, RunInputsReason, RunInputsState, run_folder};
 pub use settings::{
     BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, PathReason, PathUse, SETTING_KEYS,
     SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue,
@@ -112,3 +124,6 @@ pub use ui_state::{
     UiStateStore, UiStateTextError, UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
 };
 pub use version::{DiskVersion, SaveMode};
+
+mod unresolved_lines;
+pub use unresolved_lines::unresolved_plan_lines;

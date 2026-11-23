@@ -121,8 +121,15 @@ pub struct DigestBlock {
 /// one line of the hashed text, without the two spaces and with a line feed.
 #[cfg(feature = "fixtures")]
 pub fn digest_blocks(file: &str) -> Vec<DigestBlock> {
+    digest_blocks_version(file, 1)
+}
+
+/// Each reference declares its expected version independently of the bytes being checked.
+#[cfg(feature = "fixtures")]
+pub fn digest_blocks_version(file: &str, version: u32) -> Vec<DigestBlock> {
+    let header = format!("hbs-digests {version}");
     let mut lines = file.lines();
-    assert_eq!(lines.next(), Some("hbs-digests 1"));
+    assert_eq!(lines.next(), Some(header.as_str()));
     let mut blocks: Vec<DigestBlock> = Vec::new();
     for line in lines {
         if let Some(hashed) = line.strip_prefix("  ") {

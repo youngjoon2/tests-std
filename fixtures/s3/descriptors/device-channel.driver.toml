@@ -1,0 +1,10 @@
+# hbs-descriptor 1
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "1 s" }
+channels = { first = 1, count = 2 }
+identify = { query = "ID? {channel}", reply = "{serial}" }
+[kick]
+send = "KICK {channel}"
+[health]
+query = "H? {channel}"
+reply = "{status}"
+map = { READY = "healthy", FAULT = "unhealthy" }

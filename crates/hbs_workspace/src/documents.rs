@@ -7,25 +7,25 @@ use std::sync::Arc;
 use gpui::{AppContext, Context, EventEmitter};
 use hbs_text::{ByteRange, EditError, EditOutcome, Patch, Revision, TextBuffer, TextDocument};
 
-use crate::disk::{self, Baseline, SaveJob};
+use crate::disk;
 use crate::span::{edit_span, smallest_span};
-use crate::temporary::temporary_beside;
 use crate::{
     ChangeCause, ChangeSpan, CloseError, CreateError, CreateFailure, CreateRequest, DiskVersion,
     DocumentChange, DocumentEvent, DocumentId, DocumentSnapshot, EditFailure, EditMerge, OpenError,
     OpenRequest, ReloadError, SaveError, SaveMode,
 };
+use hbs_files::SaveBaseline as Baseline;
 
 /// The largest file `Documents::open` opens, in bytes (GD-15, ER-6). One edit costs time in
 /// proportion to the size of the document; this bound keeps that cost small.
-pub const DOCUMENT_MAX_BYTES: u64 = 2 * 1024 * 1024;
+pub const DOCUMENT_MAX_BYTES: u64 = hbs_files::TEXT_INPUT_BYTES_MAX;
 
 /// The longest line content, in bytes, of a file that is opened (GD-21, ER-6; ADR 0029). The
 /// time to lay out a line grows with its length, so a longer line breaks the frame target R2;
 /// a file with one is not opened (`OpenError::LineTooLong`). The content is the line without
 /// its line break and, on line 1, without the byte order mark (`hbs_text::Line::content`).
 /// Contract 27 row a2 (`hbs_workspace.md` 27.18).
-pub const LINE_MAX_BYTES: u64 = 64 * 1024;
+pub const LINE_MAX_BYTES: u64 = hbs_files::TEXT_INPUT_LINE_MAX as u64;
 
 /// The raw value of the first document id a service hands out. The fixture snapshot that no
 /// service holds has the raw value 1; starting above it keeps that id from ever naming an open
@@ -277,13 +277,8 @@ impl Documents {
         if self.entries[index].snapshot.saving.is_some() {
             return Err(SaveError::InProgress);
         }
-        // The name is new in this application, whichever of this crate's writers made the
-        // names before it, and holds the process id, so it differs from the temporary file of
-        // a settings or UI-state write and of an earlier run (`temporary.rs`). It is created
-        // exclusively: a file of that name that is there anyway fails the save; it is never
-        // overwritten.
-        let target = self.entries[index].file.clone();
-        let temporary = temporary_beside(&target, cx);
+        // Reserve a single-use name in the shared per-process sequence before dispatch.
+        let prepared = hbs_files::prepare_save(&self.entries[index].file);
         let entry = &mut self.entries[index];
         let revision = entry.snapshot.revision;
         let text = Arc::clone(&entry.snapshot.text);
@@ -300,12 +295,11 @@ impl Documents {
         let writing = cx.background_spawn({
             let text = Arc::clone(&text);
             async move {
-                disk::save_document(&SaveJob {
-                    bytes: text.as_bytes(),
-                    baseline: baseline.borrow(),
-                    target: &target,
-                    temporary: &temporary,
-                })
+                prepared
+                    .and_then(|target| {
+                        hbs_files::save_file(target, text.as_bytes(), baseline.borrow())
+                    })
+                    .map_err(disk::save_error)
             }
         });
         // `update` answers `None` when the service was released before the write ended:
@@ -708,7 +702,11 @@ enum Owned {
 impl Owned {
     fn borrow(&self) -> Baseline<'_> {
         match self {
-            Owned::Known(known) => Baseline::Known(known.as_deref().map(TextDocument::as_bytes)),
+            Owned::Known(Some(known)) => Baseline::Unchanged {
+                bytes: known.as_bytes(),
+                missing: hbs_files::MissingFile::Create,
+            },
+            Owned::Known(None) => Baseline::Absent,
             Owned::Seen(seen) => Baseline::Seen(seen),
         }
     }

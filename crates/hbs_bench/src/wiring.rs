@@ -92,14 +92,6 @@ pub enum WiringProblem {
         target: String,
         with: Name,
     },
-    /// The role's `target` table is refused by the driver's target schema at `key`.
-    /// [`resolve_wiring`] gives none: holding `target` against the driver's schema is the
-    /// plan's check (contract 25 widening, `hbs_bench.md` 31.8).
-    TargetInvalid {
-        role: Name,
-        target: String,
-        key: String,
-    },
 }
 
 /// Every role of the profile, resolved or with its problems.

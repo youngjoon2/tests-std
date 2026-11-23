@@ -19,9 +19,8 @@
 //! Stage 3 directives (contract 47 widening, `docs/interfaces/hbs_testkit.md` section 12): the
 //! `DIRECTIVE_*` constants below fix their spellings. A head directive stands between the format
 //! line and the first request line, a request directive after the reply lines of its request
-//! line, an end directive is the last line of the script. Until the fault-device package (S3-F1)
-//! carries them out, the peer refuses every such line as a script error naming its line number
-//! (setup failure, nothing answered); the grammar above is the one it reads now.
+//! line, an end directive is the last line of the script. The peer parses the whole script
+//! before acquiring a grip or reading input, then executes the directives as raw byte actions.
 
 use std::{
     ffi::OsString,

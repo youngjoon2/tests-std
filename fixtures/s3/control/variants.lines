@@ -1,0 +1,30 @@
+hbs-lines 1 control
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}],"input_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","target":"simulated","selection":{"tests":["Example test"],"tags":["example"]},"output_parent":"*"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"digest_mismatch","data":{"expected":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","actual":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"message":"example digest mismatch"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"usage","data":{"detail":"example usage detail"},"message":"example usage refusal"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"load","data":{"path":"*","detail":"example missing input"},"message":"example load refusal"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"busy","data":{"run":"*"},"message":"example busy refusal"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"example_status","target":"simulated","example_payload":7}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"example_refusal","data":{"example_payload":"kept"},"message":"example unknown refusal"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"run.stop","params":{"run":"*"}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"status":"requested"}}
+> {"jsonrpc":"2.0","method":"engine.heartbeat","params":{}}
+< {"jsonrpc":"2.0","method":"run.progress","params":{"target":"simulated","run":"*","frames":[{"kind":"test","title":"Example test","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":1,"path":["file","test:1"]},"iteration":[]},{"kind":"group","title":"Example group","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":2,"path":["file","test:1","call:1"]},"iteration":[2]},{"kind":"step","title":"Example step","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":3,"path":["file","test:1","call:1","step:1"]},"iteration":[2,3]}]}}
+> {"jsonrpc":"2.0","method":"run.credit","params":{"run":"*"}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":4,"complete":false,"directory":"*"}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{}}
+< {"error":{"code":101,"message":"example not sent","data":{"kind":"not_sent","detail":"example detail"}},"id":"rpc:2","jsonrpc":"2.0"}
+< {"error":{"code":102,"message":"example outcome unknown","data":{"kind":"outcome_unknown"}},"id":"rpc:2","jsonrpc":"2.0"}
+< {"error":{"code":103,"message":"example io","data":{"kind":"io"}},"id":"rpc:2","jsonrpc":"2.0"}
+< {"error":{"code":104,"message":"example unsupported","data":{"kind":"unsupported"}},"id":"rpc:2","jsonrpc":"2.0"}
+< {"error":{"code":105,"message":"example version mismatch","data":{"kind":"protocol_mismatch"}},"id":"rpc:1","jsonrpc":"2.0"}
+< {"error":{"code":106,"message":"example invalid request","data":{"kind":"invalid_request"}},"id":"rpc:2","jsonrpc":"2.0"}
+< {"error":{"code":107,"message":"example busy","data":{"kind":"busy"}},"id":"rpc:4","jsonrpc":"2.0"}
+< {"error":{"code":199,"message":"example unknown error","data":{"kind":"example_error","detail":"example preserved detail"}},"id":"rpc:2","jsonrpc":"2.0"}
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"example_extra":true}}
+< {"jsonrpc":"2.0","method":"run.progress","params":{"target":"example_target","run":"*","frames":[{"kind":"example_frame","title":"Example unknown frame","step":{"in":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","line":1,"path":["file","test:1"]},"iteration":[]}]}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":2,"engine":{"name":"hbs","version":"*"},"targets":["simulated","example_target"]}}

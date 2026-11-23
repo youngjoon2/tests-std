@@ -1,7 +1,6 @@
 //! Contract 31: the identity of a process and the end of a recorded one. The
 //! rules are in `docs/interfaces/hbs_rpc.md`, section "SafeOnEof와 장비 연결의
-//! 넓힘 (계약 31과 단위 33a)". Stage stub: every entry answers
-//! `NotInThisStage` and opens, reads or ends no process (S3-N1 fills them).
+//! 넓힘 (계약 31과 단위 33a)". Identity is checked and acted on through one handle.
 use crate::Error;
 
 /// A process as the OS knows it: its identifier and the creation time the OS
@@ -30,20 +29,31 @@ pub enum Recorded {
     Gone,
 }
 
+/// Read-only observation of a PID and creation marker through one retained handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordedLife {
+    Alive,
+    NotThatProcess,
+    Gone,
+}
+
+pub async fn recorded_life(stamp: ProcessStamp) -> Result<RecordedLife, Error> {
+    crate::task::background("rpc-recorded-life", move || {
+        crate::platform::recorded_life(stamp)
+    })
+    .await
+}
+
 /// The stamp of this process.
 pub fn own_stamp() -> Result<ProcessStamp, Error> {
-    Err(Error::not_in_this_stage(
-        "own_stamp",
-        "the stamp of this process",
-    ))
+    crate::platform::own_stamp()
 }
 
 /// End the process of `stamp` when it still runs with that creation time,
 /// and wait for its end. Never by name, never a process tree.
 pub async fn end_recorded(stamp: ProcessStamp) -> Result<Recorded, Error> {
-    let _ = stamp;
-    Err(Error::not_in_this_stage(
-        "end_recorded",
-        "ending a recorded process",
-    ))
+    crate::task::background("rpc-end-recorded", move || {
+        crate::platform::end_recorded(stamp)
+    })
+    .await
 }

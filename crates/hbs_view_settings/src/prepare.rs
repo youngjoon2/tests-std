@@ -59,19 +59,19 @@ pub(crate) fn file_reason(file: &SettingsFile) -> Option<&'static str> {
 }
 
 /// The word of a theme mode in the file (`THEME_MODE_WORDS`).
-pub(crate) fn mode_word(mode: ThemeModeSetting) -> &'static str {
+pub(crate) fn mode_word(mode: ThemeModeSetting) -> SharedString {
     for (listed, word) in THEME_MODE_WORDS {
         if listed == mode {
-            return word;
+            return word.into();
         }
     }
-    unreachable!("THEME_MODE_WORDS names every mode")
+    format!("이 버전이 모르는 값 {mode:?}").into()
 }
 
 /// The field's text for a value: the word, the number, or the path as it is.
 fn value_text(value: &SettingValue) -> SharedString {
     match value {
-        SettingValue::Mode(mode) => SharedString::from(mode_word(*mode)),
+        SettingValue::Mode(mode) => mode_word(*mode),
         SettingValue::Px(px) => SharedString::from(px.to_string()),
         SettingValue::Path(path) => SharedString::from(path.to_string()),
     }
@@ -92,7 +92,7 @@ pub(crate) fn shown_text(state: &SettingState) -> Option<SharedString> {
 /// (`system`, `16`, `15`); a path item has none (49.5).
 pub(crate) fn placeholder(item: &SettingsItem) -> Option<SharedString> {
     match item.key {
-        SettingKey::ThemeMode => Some(SharedString::from(mode_word(THEME_MODE_DEFAULT))),
+        SettingKey::ThemeMode => Some(mode_word(THEME_MODE_DEFAULT)),
         SettingKey::UiFontSize => Some(SharedString::from(UI_FONT_DEFAULT.to_string())),
         SettingKey::ContentFontSize => Some(SharedString::from(CONTENT_FONT_DEFAULT.to_string())),
         SettingKey::ClaudePath

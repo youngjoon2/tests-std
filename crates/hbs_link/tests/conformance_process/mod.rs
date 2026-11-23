@@ -1,0 +1,304 @@
+#![cfg(test)]
+#![cfg(feature = "fixtures")]
+use super::Run;
+use crate::{FieldDeclaration, ReadingDeclaration, conformance::*};
+use hbs_schema::{Digest, Name, Origin, TypeId, UnitTable, ValueType};
+use hbs_testkit::{Limits, Role};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+const DRIVER: &str = include_str!("../../../../fixtures/s3/conformance/replay-driver.transcript");
+const TWIN: &str = include_str!("../../../../fixtures/s3/conformance/replay-twin.transcript");
+fn case(key: &str) -> &'static str {
+    let mut lines = include_str!("../../../../fixtures/s3/conformance/replay.cases").lines();
+    assert_eq!(lines.next(), Some("hbs-conformance-replay-cases 1"));
+    lines
+        .find_map(|line| {
+            line.split_once('|')
+                .filter(|(name, _)| *name == key)
+                .map(|(_, value)| value)
+        })
+        .unwrap()
+}
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap()
+}
+fn supervised(test: &str) -> bool {
+    hbs_testkit::supervise(
+        test,
+        Limits {
+            case: Duration::from_secs(60),
+            reap: Duration::from_secs(10),
+        },
+    ) == Role::Supervisor
+}
+fn program(folder: &Path, filename: &str, text: &str) -> PathBuf {
+    let current = std::env::current_exe().unwrap();
+    let source = current
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("hbs-peer.exe");
+    assert!(
+        source.is_file(),
+        "build hbs_testkit before the process tests"
+    );
+    let program = folder.join(filename);
+    fs::copy(source, &program).unwrap();
+    fs::write(
+        hbs_testkit::peer::script_path(&program),
+        text.replace("@VERSION@", env!("CARGO_PKG_VERSION")),
+    )
+    .unwrap();
+    program
+}
+fn request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
+    let manifest = hbs_bench::fixtures::manifest_relay8();
+    let mut descriptor = hbs_bench::fixtures::descriptor_relay8();
+    descriptor.channels.as_mut().unwrap().count.value = 1;
+    let empty = ReadingDeclaration {
+        fields: Vec::new(),
+        origin: Origin::Acknowledged,
+    };
+    let kind = TypeCase {
+        id: TypeId::parse("relay@1").unwrap(),
+        per_channel: true,
+        groups: vec![name("readback")],
+        verbs: ["close", "open"]
+            .into_iter()
+            .map(|text| Verb {
+                name: name(text),
+                group: None,
+                params: Vec::new(),
+                output: empty.clone(),
+                confirmed_by: Some(name("state")),
+            })
+            .collect(),
+        readings: vec![Reading {
+            name: name("state"),
+            group: Some(name("readback")),
+            params: Vec::new(),
+            event: false,
+            output: ReadingDeclaration {
+                fields: vec![FieldDeclaration {
+                    name: name("state"),
+                    value_type: ValueType::Enum(vec![name("open"), name("closed")]),
+                }],
+                origin: Origin::Acknowledged,
+            },
+        }],
+        streams: Vec::new(),
+        safe: vec![SafePosition {
+            position: Some(name("open")),
+            verb: Some(name("open")),
+        }],
+        twin_roles: vec![name("relay_role")],
+    };
+    let digest = Digest::new(&format!("sha256:{}", "0".repeat(64))).unwrap();
+    let key = ConformanceKey {
+        pack: manifest.id,
+        version: manifest.version,
+        pack_digest: digest.clone(),
+        driver: manifest.drivers[0].id.clone(),
+    };
+    let vectors = required_vectors(std::slice::from_ref(&kind), &key.driver).unwrap();
+    ConformanceRequest {
+        executable: program(folder, "driver.exe", driver),
+        pack_dir: folder.to_path_buf(),
+        descriptor_file: "relay.driver.toml".into(),
+        key,
+        descriptor,
+        vectors,
+        declarations: Declarations {
+            types: vec![kind],
+            settings: Vec::new(),
+            target: Vec::new(),
+            units: UnitTable::product(),
+            twin: TwinSource {
+                executable: program(folder, "twin.exe", twin),
+                registry_digest: digest.clone(),
+                inputs: vec![
+                    TwinInput {
+                        kind: TwinInputKind::Type,
+                        digest: digest.clone(),
+                        path: folder.join("type.toml"),
+                    },
+                    TwinInput {
+                        kind: TwinInputKind::Dut,
+                        digest,
+                        path: folder.join("dut.toml"),
+                    },
+                ],
+            },
+        },
+    }
+}
+fn journal(program: &Path, script: &str) {
+    let bytes = fs::read_to_string(hbs_testkit::peer::journal_path(program)).unwrap();
+    let actual = bytes
+        .lines()
+        .filter(|line| !line.starts_with("# arg "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let expected = script
+        .replace("@VERSION@", env!("CARGO_PKG_VERSION"))
+        .lines()
+        .filter_map(|line| line.strip_prefix("> "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn replayed_driver_and_independent_twin_match_typed_values_safety_and_exact_journals() {
+    if supervised(
+        "conformance::runner::tests::replayed_driver_and_independent_twin_match_typed_values_safety_and_exact_journals",
+    ) {
+        return;
+    }
+    let folder = std::env::current_dir().unwrap();
+    let request = request(&folder, DRIVER, TWIN);
+    ConformanceSession::open(request.clone()).unwrap();
+    let mut undeclared = request.clone();
+    let mut extra = undeclared.vectors[0].clone();
+    extra.id = name("undeclared_group");
+    extra.capability = Capability::Group(name("absent"));
+    undeclared.vectors.push(extra);
+    assert!(ConformanceSession::open(undeclared).is_err());
+    let kind = &request.declarations.types[0];
+    let vector = &request.vectors[0];
+    let mut run = Run::new(&request, vector, kind, 0).unwrap();
+    run.handshake(1).unwrap();
+    run.open().unwrap();
+    run.check_open().unwrap();
+    run.invoke(hbs_engine::CallKind::Verb, &name("close"), &[], 0)
+        .unwrap();
+    run.invoke(hbs_engine::CallKind::Reading, &name("state"), &[], 0)
+        .unwrap();
+    run.compare_twin().unwrap();
+    run.declared_plan(1, 0).unwrap();
+    run.safe().unwrap();
+    // The safety command retains its own bytes after independent confirmation reads.
+    assert_eq!(run.last.as_ref().unwrap().sent, b"relay off 1\r\n");
+    run.compare_twin().unwrap();
+    run.close().unwrap();
+    run.driver.cleanup().unwrap();
+    assert!(run.twin.is_none(), "close must reap the independent twin");
+    journal(&request.executable, DRIVER);
+    journal(&request.declarations.twin.executable, TWIN);
+}
+
+#[test]
+fn a_well_formed_wrong_byte_peer_state_fails_the_independent_twin_comparison() {
+    if supervised(
+        "conformance::runner::tests::a_well_formed_wrong_byte_peer_state_fails_the_independent_twin_comparison",
+    ) {
+        return;
+    }
+    let folder = std::env::current_dir().unwrap();
+    let mut request = request(&folder, DRIVER, TWIN);
+    request.descriptor.sim.as_mut().unwrap().rules[0].set[0]
+        .1
+        .value = hbs_bench::descriptor::SettingAtom::Text("open".into());
+    // The replayed driver's read is also wrong in the same direction. Only the independent
+    // typed twin retains the hand-declared expected closed value.
+    let driver = DRIVER.replacen(case("closed-value"), case("open-value"), 1);
+    fs::write(
+        hbs_testkit::peer::script_path(&request.executable),
+        driver.replace("@VERSION@", env!("CARGO_PKG_VERSION")),
+    )
+    .unwrap();
+    let mut run = Run::new(
+        &request,
+        &request.vectors[0],
+        &request.declarations.types[0],
+        0,
+    )
+    .unwrap();
+    run.handshake(1).unwrap();
+    run.open().unwrap();
+    run.invoke(hbs_engine::CallKind::Verb, &name("close"), &[], 0)
+        .unwrap();
+    run.invoke(hbs_engine::CallKind::Reading, &name("state"), &[], 0)
+        .unwrap();
+    assert!(
+        run.compare_twin()
+            .unwrap_err()
+            .contains("independent twin differs")
+    );
+    assert_eq!(
+        run.failure_bytes(
+            &VectorStep::ExpectTwin,
+            run.driver.writes.len(),
+            run.driver.reads.len()
+        ),
+        (b"relay read 1\r\n".to_vec(), b"off\r\n".to_vec())
+    );
+    run.driver.cleanup().unwrap();
+    run.twin.as_mut().unwrap().cleanup().unwrap();
+}
+
+#[test]
+fn clean_eof_without_saved_safety_bytes_is_a_failure() {
+    if supervised("conformance::runner::tests::clean_eof_without_saved_safety_bytes_is_a_failure") {
+        return;
+    }
+    let folder = std::env::current_dir().unwrap();
+    let driver = include_str!("../../../../fixtures/s3/conformance/replay-eof-empty.transcript");
+    let twin = TWIN.lines().take(5).collect::<Vec<_>>().join("\n") + "\n! hold\n";
+    let request = request(&folder, driver, &twin);
+    let mut run = Run::new(
+        &request,
+        &request.vectors[0],
+        &request.declarations.types[0],
+        0,
+    )
+    .unwrap();
+    run.handshake(1).unwrap();
+    run.open().unwrap();
+    assert!(
+        run.eof_case(false, false)
+            .unwrap_err()
+            .contains("saved safe bytes/order differ")
+    );
+    run.driver.cleanup().unwrap();
+    run.twin.as_mut().unwrap().cleanup().unwrap();
+    journal(&request.executable, driver);
+    journal(&request.declarations.twin.executable, &twin);
+}
+
+#[test]
+fn driver_clock_is_checked_before_an_independent_value_can_be_compared() {
+    if supervised(
+        "conformance::runner::tests::driver_clock_is_checked_before_an_independent_value_can_be_compared",
+    ) {
+        return;
+    }
+    let folder = std::env::current_dir().unwrap();
+    let driver = DRIVER.replacen(case("adapter-clock"), case("device-clock"), 1);
+    let request = request(&folder, &driver, TWIN);
+    let mut run = Run::new(
+        &request,
+        &request.vectors[0],
+        &request.declarations.types[0],
+        0,
+    )
+    .unwrap();
+    run.handshake(1).unwrap();
+    run.open().unwrap();
+    run.invoke(hbs_engine::CallKind::Verb, &name("close"), &[], 0)
+        .unwrap();
+    assert!(
+        run.invoke(hbs_engine::CallKind::Reading, &name("state"), &[], 0)
+            .unwrap_err()
+            .contains("origin, clock or interval")
+    );
+    run.driver.cleanup().unwrap();
+    run.twin.as_mut().unwrap().cleanup().unwrap();
+}

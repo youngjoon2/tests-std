@@ -1,0 +1,2 @@
+hbs-transcript 1 bundle C
+> {"jsonrpc":"2.0","method":"device.cancel","params":{"call":"c6"}}

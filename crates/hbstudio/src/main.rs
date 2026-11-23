@@ -31,8 +31,17 @@ fn main() -> ExitCode {
         }
     };
     let places = hbs_workspace::app_places(&executable);
-    let inputs =
-        AppInputs::new(places.folders).with_pack_places(PackPlaceInputs::new(places.product_packs));
+    let mut packs = PackPlaceInputs::new(places.product_packs).with_trust_root(places.machine_root);
+    if let Ok(user) = places.user_packs {
+        packs = packs.with_user(user);
+    }
+    let Some(engine) = hbstudio::EnginePlace::new(places.engine) else {
+        eprintln!("{EXECUTABLE_UNKNOWN}");
+        return ExitCode::FAILURE;
+    };
+    let inputs = AppInputs::new(places.folders)
+        .with_pack_places(packs)
+        .with_engine(engine);
     let failed = Rc::new(Cell::new(false));
     // The assembly lives until the application ends (49.15, the executable's duty).
     let held: Rc<RefCell<Option<Entity<Assembly>>>> = Rc::default();

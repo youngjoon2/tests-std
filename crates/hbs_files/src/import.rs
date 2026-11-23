@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use hbs_text::ByteRange;
 
 use crate::excerpt::{Excerpt, excerpt};
-use crate::input::{InputFile, read_exact, resolve_sibling};
+use crate::input::{InputFile, resolve_sibling};
+use crate::limits::{InputClass, read_limited_exact};
 
 /// What reading one written import gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +33,29 @@ pub enum ImportRead {
     PathForm { text: String },
     /// The file is there and could not be read. `detail` is the system's message.
     Unreadable { path: PathBuf, detail: String },
+}
+
+/// Maps a disk read to the plan reader's answer without another read or parse. The formed
+/// Unicode path, exact bytes and digest are retained; failure kinds keep their meanings.
+/// The caller may retain the read file for diagnostics and the run's input list.
+pub fn import_source(read: &ImportRead) -> hbs_plan::ImportSource {
+    use hbs_plan::ImportSource;
+    match read {
+        ImportRead::File { path, file } => ImportSource::File {
+            path: path.to_string_lossy().into_owned(),
+            bytes: file.bytes.clone(),
+            digest: file.digest.clone(),
+        },
+        ImportRead::Missing => ImportSource::Missing,
+        ImportRead::CaseMismatch { on_disk } => ImportSource::CaseMismatch {
+            on_disk: on_disk.clone(),
+        },
+        ImportRead::NotText { .. } => ImportSource::NotText,
+        ImportRead::PathForm { text } => ImportSource::PathForm { text: text.clone() },
+        ImportRead::Unreadable { detail, .. } => ImportSource::Unreadable {
+            detail: detail.clone(),
+        },
+    }
 }
 
 /// Reads the import `written` of the file `importing_file`: the path relative to that file's
@@ -85,7 +109,7 @@ pub fn read_import(importing_file: &Path, written: &str) -> ImportRead {
             on_disk: on_disk.join("/"),
         };
     }
-    let file = match read_exact(&formed) {
+    let file = match read_limited_exact(&formed, InputClass::Import.limits()) {
         Ok(file) => file,
         Err(error) => {
             return ImportRead::Unreadable {

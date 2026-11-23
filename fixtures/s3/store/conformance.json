@@ -1,0 +1,1 @@
+{"store_revision":1,"reports":[{"pack_name":"example.device","pack_version":"1.0.0","listed_digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","driver_name":"example.driver","abilities":[{"capability_name":"output","conformance_level":"self_simulation"}]}]}

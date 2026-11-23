@@ -57,7 +57,11 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
     // shell's four: the active row stops at the last one.
     let picker = palette_query(&mut h, "");
     let mut main = h.main_window();
-    let total = expected_commands().len() + expected_commands_part2().len() + SHELL_COMMANDS.len();
+    let total = expected_commands().len()
+        + expected_commands_part2().len()
+        + hbstudio::fixtures::part3::expected_commands_stage3().len()
+        + hbstudio::fixtures::part4::expected_commands_stage4().len()
+        + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");
     }

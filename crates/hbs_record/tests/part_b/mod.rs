@@ -53,6 +53,23 @@ fn line_in(scope: &StepRef, line: u32) -> StepRef {
     }
 }
 
+fn file_root(
+    step: StepRef,
+    scope: ScopeKind,
+    verdict: Verdict,
+    lines: Vec<LineResult>,
+) -> Option<Box<ScopeResult>> {
+    Some(Box::new(ScopeResult {
+        step,
+        scope,
+        title: None,
+        iter: None,
+        verdict,
+        children: Vec::new(),
+        lines,
+    }))
+}
+
 /// The file of a group a call expands.
 fn group_file() -> hbs_schema::Digest {
     digest('9')
@@ -178,6 +195,8 @@ fn mark(step: StepRef, outcome: LineOutcome) -> EventBody {
 /// An `event` line with an understood item, a raw item and the watermark `through`.
 fn stream(through: Option<LineThrough>) -> EventBody {
     EventBody::Stream(StreamEvent {
+        unknown_fields: Vec::new(),
+
         stream: StreamRef(1),
         seq: 1,
         at: Nanos(5),
@@ -299,6 +318,9 @@ fn misplaced_at(lines: Vec<EventBody>) -> Option<u64> {
 /// The exit code of a complete record of these tests with a confirmed end state.
 fn exit_of(tests: Vec<TestResult>) -> ExitCode {
     exit_code(&RunResult {
+        rehearsal: false,
+        control_lost: false,
+        arm_refusal: None,
         complete: true,
         refused: false,
         faults: Vec::new(),
@@ -310,12 +332,17 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
             state: EndState::Confirmed,
         }],
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     })
 }
 
 fn result_line(step: StepRef, verdict: Verdict) -> LineResult {
-    LineResult { step, verdict }
+    LineResult {
+        step,
+        verdict,
+        blocked_by: None,
+    }
 }
 
 /// Rule 1: a step, a call and an iteration nest inside their test as scope results; each
@@ -511,9 +538,10 @@ fn a_scope_without_a_weighted_line_takes_its_first_not_evaluated_then_its_first_
     assert!(test.cleanup_failed);
 }
 
-/// Rule 2: a `let` line, a met `wait until`, the `resource` lines, the `event` lines (with
-/// every form of their watermark) and a subscription carry no weight; the reads they make
-/// that ended `done` give nothing. The values of these lines are not read (a value of a unit
+/// Rule 2: a `let` line, a met `wait until`, passive resource lines, the `event` lines
+/// (with every form of their watermark) and a subscription carry no weight. A body
+/// resource start that failed carries an exchange error (decision 72). Successful reads
+/// give nothing. The values of these lines are not read (a value of a unit
 /// this version cannot read changes nothing).
 /// Catches: a fold that counts one of these as a check or a pass, that refuses a watermark it
 /// does not understand, or that reads a value.
@@ -536,7 +564,14 @@ fn let_lines_met_waits_resources_and_stream_lines_carry_no_weight() {
             ResourceOutcome::NotStarted,
             ResourceOutcome::Failed,
         ] {
-            lines.push(resource(Some(in_body(1, 5)), op, outcome, false));
+            let line = resource(Some(in_body(1, 5)), op, outcome, false);
+            if op == ResourceOp::Start && outcome == ResourceOutcome::Failed {
+                let failed_start = the_test(vec![line]);
+                assert_eq!(failed_start.verdict, Verdict::Error);
+                assert_eq!(failed_start.checks, 0);
+            } else {
+                lines.push(line);
+            }
         }
     }
     let test = the_test(lines);
@@ -793,12 +828,46 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
         result.files,
         vec![
             FileResult {
+                setup: file_root(
+                    setup_a.clone(),
+                    ScopeKind::FileSetup,
+                    Verdict::Pass,
+                    vec![LineResult {
+                        blocked_by: None,
+                        step: line_in(&setup_a, 3),
+                        verdict: Verdict::Pass
+                    }]
+                ),
+                teardown: file_root(
+                    teardown_a.clone(),
+                    ScopeKind::FileTeardown,
+                    Verdict::Fail,
+                    vec![LineResult {
+                        blocked_by: None,
+                        step: line_in(&teardown_a, 7),
+                        verdict: Verdict::Fail
+                    }]
+                ),
+
                 input: a.clone(),
                 setup_failed: false,
                 cleanup_failed: true,
                 engine_released: true,
             },
             FileResult {
+                setup: file_root(
+                    setup_b.clone(),
+                    ScopeKind::FileSetup,
+                    Verdict::Error,
+                    Vec::new()
+                ),
+                teardown: file_root(
+                    teardown_b.clone(),
+                    ScopeKind::FileTeardown,
+                    Verdict::NoVerdict,
+                    Vec::new()
+                ),
+
                 input: b.clone(),
                 setup_failed: true,
                 cleanup_failed: true,
@@ -833,6 +902,23 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
     assert_eq!(
         result.files,
         vec![FileResult {
+            setup: file_root(
+                file_part(&c, 2, ScopeSeg::Setup),
+                ScopeKind::FileSetup,
+                Verdict::Fail,
+                vec![LineResult {
+                    blocked_by: None,
+                    step: file_part(&c, 2, ScopeSeg::Setup),
+                    verdict: Verdict::Fail
+                }]
+            ),
+            teardown: file_root(
+                file_part(&c, 6, ScopeSeg::Teardown),
+                ScopeKind::FileTeardown,
+                Verdict::NoVerdict,
+                Vec::new()
+            ),
+
             input: c,
             setup_failed: true,
             cleanup_failed: false,
@@ -874,12 +960,28 @@ fn a_release_after_the_last_test_of_a_file_without_teardown_is_the_files() {
         result.files,
         vec![
             FileResult {
+                setup: file_root(
+                    setup(&a),
+                    ScopeKind::FileSetup,
+                    Verdict::NoVerdict,
+                    Vec::new()
+                ),
+                teardown: None,
+
                 input: a.clone(),
                 setup_failed: false,
                 cleanup_failed: true,
                 engine_released: true,
             },
             FileResult {
+                setup: file_root(
+                    setup(&b),
+                    ScopeKind::FileSetup,
+                    Verdict::NoVerdict,
+                    Vec::new()
+                ),
+                teardown: None,
+
                 input: b.clone(),
                 setup_failed: false,
                 cleanup_failed: false,
@@ -1434,4 +1536,85 @@ fn a_header_with_packs_units_and_later_inputs_folds_as_before() {
     let folded = fold(&numbered(with));
     assert!(folded.is_ok(), "{folded:?}");
     assert_eq!(folded, fold(&numbered(without)));
+}
+
+#[test]
+fn unentered_body_checks_keep_the_frozen_path_only_after_failure_and_without_observations() {
+    let parent = below(&test_step(1), 3, ScopeSeg::Step(1));
+    let planned = below(&parent, 8, ScopeSeg::Call(7));
+    let enter_body = vec![
+        enter(1),
+        opened(ScopeKind::Step, parent.clone()),
+        judged(line_in(&parent, 5), Verdict::Fail),
+    ];
+    let EventBody::Verdict(line) = judged(planned.clone(), EARLIER_FAILURE) else {
+        unreachable!()
+    };
+    let mut good = enter_body.clone();
+    good.extend([
+        EventBody::Verdict(line.clone()),
+        left(ScopeKind::Step, parent.clone(), Flow::StoppedOnFail),
+        leave(1, Flow::StoppedOnFail),
+    ]);
+    let result = folded(good);
+    assert_eq!(result.tests[0].checks, 1);
+    assert_eq!(result.tests[0].scopes[0].lines[1].step, planned);
+    for fault in 0..7 {
+        let mut invalid = line.clone();
+        match fault {
+            0 => invalid.verdict = Verdict::Pass,
+            1 => {
+                invalid.evidence = Some(TimeInterval {
+                    earliest: None,
+                    latest: Nanos(7),
+                })
+            }
+            2 => invalid.samples = 1,
+            3 => invalid.value = Some(Value::Bool(false).into()),
+            4 => invalid.step.path = vec![ScopeSeg::File, ScopeSeg::Test(2), ScopeSeg::Call(7)],
+            5 => invalid.step.path.push(ScopeSeg::Setup),
+            _ => {
+                invalid.step = test_step(1);
+                invalid.verdict = EARLIER_ERROR;
+                invalid.unrun = Some(hbs_record::UnrunPlan {
+                    planned_step: planned.clone(),
+                    blocked_by: in_setup(1, 4),
+                });
+            }
+        }
+        let mut bad = enter_body.clone();
+        bad.push(EventBody::Verdict(invalid));
+        assert!(
+            matches!(fold(&record(bad)), Err(FoldError::Misplaced { n: 4 })),
+            "fault {fault}"
+        );
+    }
+}
+
+/// The input list contains two occurrences of the same bytes, each with its own file roots.
+#[test]
+fn repeated_input_digests_keep_distinct_setup_and_teardown_results() {
+    let mut bodies = Vec::new();
+    for passed in [true, false] {
+        for (kind, segment) in [
+            (ScopeKind::FileSetup, ScopeSeg::Setup),
+            (ScopeKind::FileTeardown, ScopeSeg::Teardown),
+        ] {
+            let root = step(&file(), 2, &[ScopeSeg::File, segment]);
+            bodies.push(opened(kind, root.clone()));
+            if kind == ScopeKind::FileTeardown && !passed {
+                bodies.push(act(
+                    line_in(&root, 3),
+                    ActionOutcome::Issued(LineOutcome::DeviceRejected),
+                ));
+            }
+            bodies.push(left(kind, root, Flow::RanToEnd));
+        }
+    }
+    let result = fold(&record(bodies)).unwrap();
+    assert_eq!(result.files.len(), 2);
+    for file in &result.files {
+        assert!(file.setup.is_some() && file.teardown.is_some());
+    }
+    assert!(!result.files[0].cleanup_failed && result.files[1].cleanup_failed);
 }

@@ -178,6 +178,8 @@ fn done(snapshot: &DocumentSnapshot) -> DocumentAnalysis {
         inputs: Arc::from([]),
         pack_notes: Arc::from([]),
         plan: None,
+        projection: None,
+        projection_error: None,
     }
 }
 

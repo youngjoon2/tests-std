@@ -48,6 +48,7 @@
 
 mod builders;
 mod demo;
+mod demo_v2;
 mod registry;
 mod rules;
 mod std_pack;
@@ -62,6 +63,10 @@ pub use demo::{
     TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, demo_fan_v1, demo_pack_entry, demo_snapshot,
     demo_spin_up, digest_demo_fan_type, digest_demo_pack, digest_demo_registry, registry_demo,
     units_demo,
+};
+pub use demo_v2::{
+    TEXT_DIGESTS_DEMO_V2, demo_pack_entry_v2, digest_demo_pack_v2, digest_demo_registry_v2,
+    registry_demo_v2, vendor_demo_indicator,
 };
 pub use registry::{
     TEXT_ALPHA_FAN, TEXT_ALPHA_FAN_RPM, TEXT_BETA_PUMP, TEXT_BETA_PUMP_RPM, TEXT_DIGESTS_REGISTRY,

@@ -19,8 +19,7 @@ pub enum Lane {
     /// Unit 33a of contract 33: instrument watchdog kicks with their own
     /// `KICK_SEND_SLOTS` outside the send queue, written after the urgent
     /// frames and before every flow and normal frame. A request on this lane
-    /// counts against `MAX_PENDING_REQUESTS`. Stage stub: every send on it is
-    /// refused with `NotInThisStage` before anything is queued (S3-N1).
+    /// counts against `MAX_PENDING_REQUESTS`.
     Kick,
     /// Contract 29a: flow-control frames (stream credit) with their own
     /// `FLOW_SEND_SLOTS` outside the send queue, so that they do not wait
@@ -48,14 +47,13 @@ pub struct DevicePolicy {
     pub classify: fn(&Message) -> Intake,
     /// Contract 31 (B8): the last receive slots that lossy items and stderr
     /// chunks never take, kept for the normal and urgent events. Zero is the
-    /// rule of contract 20. It must be below `EVENT_CAPACITY`. Stage stub: a
-    /// value above zero is refused with `NotInThisStage` (S3-N1).
+    /// rule of contract 20. It must be below `EVENT_CAPACITY`.
     pub reserve: usize,
 }
 impl DevicePolicy {
     /// Refuse this policy before anything is launched or served (`operation`
     /// names the entry): a `reserve` not below `EVENT_CAPACITY` for good
-    /// (`InvalidReserve`), and in this stage any other `reserve` above zero.
+    /// (`InvalidReserve`).
     pub(crate) fn admit(&self, operation: &str) -> Result<(), Error> {
         if self.reserve >= EVENT_CAPACITY {
             return Err(Error::new(
@@ -65,12 +63,6 @@ impl DevicePolicy {
                     "reserve {} is not below the {EVENT_CAPACITY} receive slots",
                     self.reserve
                 ),
-            ));
-        }
-        if self.reserve > 0 {
-            return Err(Error::not_in_this_stage(
-                operation,
-                "a device connection with a reserve above zero",
             ));
         }
         Ok(())

@@ -17,25 +17,22 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hbs_bench::{
-    DutLayer, DutProfile, Image, Project, SimModel, decode_dut_layer, decode_project,
-    decode_sim_model, resolve_profile,
-};
+use hbs_bench::{DutProfile, Image, Project, SimModel, decode_project, decode_sim_model};
 use hbs_catalog::{
-    CommandId, CommandKind, CommandLookup, CommandOrigin, Generation, PackPlace, Registry,
-    RegistrySnapshot,
+    CommandId, CommandKind, CommandOrigin, Generation, PackPlace, Registry, RegistrySnapshot,
 };
 use hbs_files::{
-    ImportRead, InputError, InputFile, PROJECT_FILE, PackPlaces, TomlError, find_project,
-    image_segments, load_registry, parse_toml, profile_beside, profile_name_of, project_pack_place,
-    read_import, read_input, read_profile_chain, registry_content_digest, resolve_sibling,
+    ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
+    TomlError, decode_profile_chain, find_project, image_segments, import_source,
+    load_registry_with_drivers, parse_toml, profile_beside, profile_name_of, project_pack_place,
+    read_import, read_input_limited, read_profile_chain, registry_content_digest, resolve_sibling,
 };
 use hbs_plan::{
-    DutInput, ImageFact, ImageState, ImportSource, ImportTarget, Listed, Plan, PlanInput, RootFile,
-    SourceFile, close_imports, listed_profiles,
+    DutInput, ImageFact, ImageState, ImportTarget, Listed, Plan, PlanInput, RootFile, SourceFile,
+    close_imports, listed_profiles,
 };
 use hbs_schema::{Diagnostic, Digest, Name, Severity, Tree, TreeKind, TypeName, UnitTable};
-use hbs_script::{Node, NodeKind, Script};
+use hbs_script::Script;
 use hbs_text::{LineId, TextDocument, TextError};
 
 use crate::command::InputRef;
@@ -93,6 +90,7 @@ pub(crate) struct Inputs {
     /// The type files of every pack folder the registry was built from, in the loader's order
     /// (A11 takes the bytes the load read from here).
     pub(crate) packs: Vec<PackFiles>,
+    pub(crate) drivers: Vec<hbs_files::LoadedDescriptor>,
     /// The files of the run's profile chain, leaf first.
     pub(crate) dut: Vec<InputFile>,
     pub(crate) profile: DutProfile,
@@ -114,6 +112,7 @@ pub(crate) struct Inputs {
 /// `[[type]]` files.
 #[derive(Debug)]
 pub(crate) struct PackFiles {
+    pub(crate) state: hbs_catalog::PackState,
     pub(crate) place: PackPlace,
     /// The pack folder: the place's folder joined with the folder's name.
     pub(crate) folder: PathBuf,
@@ -225,9 +224,10 @@ struct GroupFile {
 
 /// What A3 gives: the registry's snapshot, the type files of its pack folders, the command
 /// files of its pack groups.
-struct Registered {
-    snapshot: RegistrySnapshot,
-    packs: Vec<PackFiles>,
+pub(crate) struct Registered {
+    pub(crate) snapshot: RegistrySnapshot,
+    pub(crate) packs: Vec<PackFiles>,
+    pub(crate) drivers: Vec<hbs_files::LoadedDescriptor>,
     groups: Vec<GroupFile>,
 }
 
@@ -402,8 +402,12 @@ impl Loader<'_, '_> {
 
     /// A1: one test file, read, as text and as a script.
     fn test(&mut self, test: &InputRef, text: String) -> Result<Test, CliError> {
-        let file = read_input(&test.path, test.expected.as_ref())
-            .map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(
+            &test.path,
+            test.expected.as_ref(),
+            InputClass::Test.limits(),
+        )
+        .map_err(|error| self.stop(Stop::input(error)))?;
         let document = text_of(&test.path, &file).map_err(|stop| self.stop(stop))?;
         let script = hbs_script::parse(&document);
         self.read.tests.push((
@@ -424,13 +428,13 @@ impl Loader<'_, '_> {
     }
 
     /// A2: the project of the test files, the same for all of them, and its project file.
-    fn project(&mut self, tests: &[Test]) -> Result<Option<(PathBuf, Project)>, CliError> {
-        let paths: Vec<&Path> = tests.iter().map(|test| test.path.as_path()).collect();
-        let Some(folder) = project_of(&paths).map_err(|stop| self.stop(stop))? else {
+    fn project(&mut self, paths: &[&Path]) -> Result<Option<(PathBuf, Project)>, CliError> {
+        let Some(folder) = project_of(paths).map_err(|stop| self.stop(stop))? else {
             return Ok(None);
         };
         let path = folder.join(PROJECT_FILE);
-        let file = read_input(&path, None).map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(&path, None, InputClass::Project.limits())
+            .map_err(|error| self.stop(Stop::input(error)))?;
         let (tree, document) = toml(&file).map_err(|stop| self.stop(stop))?;
         let decoded = decode_project(&tree);
         let errors = count_errors(&decoded.diagnostics);
@@ -452,7 +456,12 @@ impl Loader<'_, '_> {
     /// change S3-CS: its packs the project pins), and of the project place when it is there, its
     /// problems as the stream shows them, its snapshot (generation 1, the content digest of
     /// the selected packs and the type pins), and the command files of its pack groups.
-    fn registry(&mut self, install: &Install, project: Option<&(PathBuf, Project)>) -> Registered {
+    fn registry(
+        &mut self,
+        install: &Install,
+        project: Option<&(PathBuf, Project)>,
+        root: Option<&hbs_machine_store::read::StoreRoot>,
+    ) -> Result<Registered, CliError> {
         let mut places = vec![(PackPlace::Product, install.packs().to_path_buf())];
         if let Some(user) = install.user_packs() {
             places.push((PackPlace::User, user.to_path_buf()));
@@ -469,7 +478,7 @@ impl Loader<'_, '_> {
                 .find(|(place, _)| *place == wanted)
                 .map(|(_, folder)| folder.clone())
         };
-        let parts = load_registry(
+        let hbs_files::LoadedRegistry { mut parts, drivers } = load_registry_with_drivers(
             &PackPlaces {
                 product: given(PackPlace::Product),
                 user: given(PackPlace::User),
@@ -478,6 +487,9 @@ impl Loader<'_, '_> {
             project.map(|(_, project)| project),
             &[],
         );
+        if let Some(root) = root {
+            crate::packs::apply_trust(&mut parts, root)?;
+        }
         let group_parts: Vec<(PackPlace, String, Option<TypeName>, _)> = parts
             .packs
             .iter()
@@ -506,6 +518,7 @@ impl Loader<'_, '_> {
             .packs
             .iter()
             .map(|part| PackFiles {
+                state: part.state,
                 place: part.place,
                 folder: folder_of(part.place, &part.folder),
                 id: part.manifest.as_ref().map(|manifest| manifest.id.clone()),
@@ -591,11 +604,12 @@ impl Loader<'_, '_> {
             content: registry_content_digest(&selected, registry.pins()),
             registry: Arc::new(registry),
         };
-        Registered {
+        Ok(Registered {
             snapshot,
             packs,
+            drivers,
             groups,
-        }
+        })
     }
 
     /// A5: the model the profile names, beside the layer that wrote it, with its value.
@@ -620,7 +634,8 @@ impl Loader<'_, '_> {
             };
             self.stop(Stop::new(message, CliError::Input(error)))
         })?;
-        let file = read_input(&path, None).map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(&path, None, InputClass::SimModel.limits())
+            .map_err(|error| self.stop(Stop::input(error)))?;
         let (tree, document) = toml(&file).map_err(|stop| self.stop(stop))?;
         let decoded = decode_sim_model(&tree, units);
         let errors = count_errors(&decoded.diagnostics);
@@ -659,7 +674,8 @@ impl Loader<'_, '_> {
             };
             self.stop(Stop::new(message, CliError::Input(error)))
         })?;
-        let file = read_input(&path, None).map_err(|error| self.stop(Stop::input(error)))?;
+        let file = read_input_limited(&path, None, InputClass::Procedure.limits())
+            .map_err(|error| self.stop(Stop::input(error)))?;
         let document = text_of(&path, &file).map_err(|stop| self.stop(stop))?;
         let script = hbs_script::parse(&document);
         Ok(Some(PlanFile {
@@ -678,6 +694,29 @@ pub(crate) fn load(
     request: &Request<'_>,
     install: &Install,
     err: &mut dyn Write,
+) -> Result<Loaded, CliError> {
+    load_at(request, install, err, None)
+}
+
+pub(crate) fn equipment_registry(
+    bench: &Path,
+    install: &Install,
+    root: &hbs_machine_store::read::StoreRoot,
+    err: &mut dyn Write,
+) -> Result<Registered, CliError> {
+    let mut loader = Loader {
+        read: Read::default(),
+        err,
+    };
+    let project = loader.project(&[bench])?;
+    loader.registry(install, project.as_ref(), Some(root))
+}
+
+pub(crate) fn load_at(
+    request: &Request<'_>,
+    install: &Install,
+    err: &mut dyn Write,
+    root: Option<&hbs_machine_store::read::StoreRoot>,
 ) -> Result<Loaded, CliError> {
     let mut loader = Loader {
         read: Read::default(),
@@ -727,14 +766,16 @@ pub(crate) fn load(
     }
 
     // A2: the project.
-    let project = loader.project(&tests)?;
+    let paths: Vec<_> = tests.iter().map(|test| test.path.as_path()).collect();
+    let project = loader.project(&paths)?;
 
     // A3: the registry, from the product place and the project place.
     let Registered {
         snapshot,
         packs,
         groups,
-    } = loader.registry(install, project.as_ref());
+        drivers,
+    } = loader.registry(install, project.as_ref(), root)?;
     let registry = Arc::clone(&snapshot.registry);
     let units = registry.units();
 
@@ -745,7 +786,11 @@ pub(crate) fn load(
     let profile = profile.map_err(|stop| loader.stop(stop))?;
 
     // A5, A6: the model and the procedure file.
-    let model = loader.model(&chain, &profile, units)?;
+    let model = if root.is_some() {
+        None
+    } else {
+        loader.model(&chain, &profile, units)?
+    };
     let procedure = loader.procedure(&chain, &profile)?;
 
     // A7: the closure of each test file's imports.
@@ -793,9 +838,26 @@ pub(crate) fn load(
             let mut scripts: Vec<&Script> = vec![&test.script];
             scripts.extend(closed.files.iter().map(|file| &file.script));
             scripts.extend(procedure.iter().map(|file| &file.script));
-            reach(&scripts, &registry, &groups)
+            let offered = groups
+                .iter()
+                .map(|group| hbs_plan::OfferedGroup {
+                    script: &group.file.script,
+                    ids: &group.ids,
+                })
+                .collect::<Vec<_>>();
+            hbs_plan::reached_pack_groups(&scripts, &registry, &offered).map(|reach| Reach {
+                files: reach.files,
+                ids: reach.groups,
+            })
         })
-        .collect();
+        .collect::<Result<_, _>>()
+        .map_err(|error| {
+            let detail = format!("{error:?}");
+            loader.stop(Stop::new(
+                format!("hbs: 팩 명령 도달: 쓸 수 없음({detail})"),
+                CliError::GroupReach { detail },
+            ))
+        })?;
     let files = Files {
         tests: &tests,
         closed: &closed,
@@ -855,6 +917,7 @@ pub(crate) fn load(
             .collect(),
         snapshot,
         packs,
+        drivers,
         dut: chain.files(),
         profile,
         model,
@@ -888,62 +951,6 @@ impl<'a> Files<'a> {
             .into_iter()
             .chain((0..self.tests.len()).flat_map(move |index| self.reached(index)))
     }
-}
-
-/// The pack groups a test file's input reaches (A10): those a `call` line of its files names
-/// (the test file, its closure, the procedure file), then those a `call` line of a command file
-/// reached names, each once, in the order first named. A name of one segment is a group of the
-/// file's name space and `dut.<name>` one of the procedure file (`hbs_plan.md` 4.10 item 20);
-/// a name the registry holds no group command of reaches nothing (the plan says `unresolved`).
-fn reach(scripts: &[&Script], registry: &Registry, groups: &[GroupFile]) -> Reach {
-    let mut reach = Reach {
-        files: Vec::new(),
-        ids: Vec::new(),
-    };
-    let mut pending: Vec<&Script> = scripts.to_vec();
-    let mut next = 0;
-    while let Some(script) = pending.get(next).copied() {
-        next += 1;
-        for name in called(&script.nodes) {
-            let mut segments = name.as_str().split('.');
-            if segments.next() == Some("dut") || segments.next().is_none() {
-                continue;
-            }
-            let CommandLookup::Found(command) = registry.command(name) else {
-                continue;
-            };
-            if command.kind != CommandKind::Group
-                || reach.ids.iter().any(|(id, _)| *id == command.id)
-            {
-                continue;
-            }
-            let Some(file) = groups
-                .iter()
-                .position(|group| group.ids.contains(&command.id))
-            else {
-                continue;
-            };
-            reach.ids.push((command.id.clone(), file));
-            if !reach.files.contains(&file) {
-                reach.files.push(file);
-                pending.push(&groups[file].file.script);
-            }
-        }
-    }
-    reach
-}
-
-/// The names of the `call` lines at and under `nodes`, in line order.
-fn called(nodes: &[Node]) -> Vec<&TypeName> {
-    let mut names = Vec::new();
-    let mut stack: Vec<&Node> = nodes.iter().rev().collect();
-    while let Some(node) = stack.pop() {
-        if let NodeKind::Call(call) = &node.kind {
-            names.push(&call.name.value);
-        }
-        stack.extend(node.children.iter().rev());
-    }
-    names
 }
 
 /// A2: the project folder of the test files at `paths`: `find_project` of each path made
@@ -1119,25 +1126,14 @@ fn plan_shown(plan: &Plan, files: Files<'_>) -> Vec<Shown> {
 /// A7: the closure of one test file's imports, read from the disk (`read_import`).
 fn close(test: &Test) -> Closed {
     let mut read: Vec<InputFile> = Vec::new();
-    let mut reader =
-        |importing: &str, written: &str| match read_import(Path::new(importing), written) {
-            ImportRead::File { path, file } => {
-                // `path` is the importing file's path (a text) with the written text (a text)
-                // appended, so it is Unicode and the text is lossless.
-                let source = ImportSource::File {
-                    path: path.to_string_lossy().into_owned(),
-                    bytes: file.bytes.clone(),
-                    digest: file.digest.clone(),
-                };
-                read.push(file);
-                source
-            }
-            ImportRead::Missing => ImportSource::Missing,
-            ImportRead::CaseMismatch { on_disk } => ImportSource::CaseMismatch { on_disk },
-            ImportRead::NotText { .. } => ImportSource::NotText,
-            ImportRead::PathForm { text } => ImportSource::PathForm { text },
-            ImportRead::Unreadable { detail, .. } => ImportSource::Unreadable { detail },
-        };
+    let mut reader = |importing: &str, written: &str| {
+        let result = read_import(Path::new(importing), written);
+        let source = import_source(&result);
+        if let ImportRead::File { file, .. } = result {
+            read.push(file);
+        }
+        source
+    };
     let closure = close_imports(
         RootFile {
             path: &test.text,
@@ -1198,42 +1194,37 @@ fn chain_profile(
     profile_name_of(leaf).map_err(Stop::input)?;
     let chain = read_profile_chain(leaf, expected)
         .map_err(|error| Stop::new(load_text::chain(&error, leaf), CliError::Chain(error)))?;
-    let mut decoded: Vec<DutLayer> = Vec::new();
-    for file in chain.files {
-        let name = profile_name_of(&file.path).map_err(Stop::input)?;
-        let (tree, document) = toml(&file)?;
-        let layer = decode_dut_layer(&tree, units, Some(&name));
-        let errors = count_errors(&layer.diagnostics);
-        let path = file.path.clone();
+    let decoded = decode_profile_chain(&chain, units).map_err(|error| match error {
+        ProfileDecodeError::File(error) => {
+            Stop::new(load_text::chain(&error, leaf), CliError::Chain(error))
+        }
+        ProfileDecodeError::EmptyChain => unreachable!("a chain read has its leaf"),
+    })?;
+    for (file, findings) in chain.files.into_iter().zip(decoded.layers) {
+        let document = text_of(&file.path, &file)?;
         layers.push(Layer {
             file,
             document,
-            name,
-            diagnostics: layer.diagnostics,
+            name: findings.name,
+            diagnostics: findings.diagnostics,
         });
-        match layer.value {
-            Some(layer) => decoded.push(layer),
-            None => {
-                return Err(Stop::new(
-                    text::decode(&path, errors),
-                    CliError::Decode { path },
-                ));
-            }
-        }
     }
-    let resolved = resolve_profile(&decoded);
-    let Some(leaf) = layers.first_mut() else {
-        unreachable!("a chain read has its leaf")
-    };
-    leaf.diagnostics.extend(resolved.diagnostics);
-    match resolved.value {
+    match decoded.profile {
         Some(profile) => Ok(profile),
-        None => Err(Stop::new(
-            text::decode(&leaf.file.path, count_errors(&leaf.diagnostics)),
-            CliError::Decode {
-                path: leaf.file.path.clone(),
-            },
-        )),
+        None => {
+            let Some(first) = layers
+                .iter()
+                .find(|layer| count_errors(&layer.diagnostics) != 0)
+            else {
+                unreachable!("a refused decoded chain has an error finding")
+            };
+            Err(Stop::new(
+                text::decode(&first.file.path, count_errors(&first.diagnostics)),
+                CliError::Decode {
+                    path: first.file.path.clone(),
+                },
+            ))
+        }
     }
 }
 
@@ -1247,7 +1238,11 @@ fn image_state(layer: &Path, image: &Image) -> ImageState {
             detail: load_text::image_path(&image.path.value),
         };
     };
-    match read_input(&path, None) {
+    image_at(&path, image)
+}
+
+pub(crate) fn image_at(path: &Path, image: &Image) -> ImageState {
+    match read_input_limited(path, None, InputClass::Image.limits()) {
         Ok(file) => match image_segments(&file.bytes, image.format, image.base) {
             Ok(segments) => ImageState::Present {
                 digest: file.digest,
@@ -1260,7 +1255,7 @@ fn image_state(layer: &Path, image: &Image) -> ImageState {
         Err(InputError::Read { detail, .. }) => match path.try_exists() {
             Ok(false) => ImageState::Missing,
             Ok(true) | Err(_) => ImageState::Unreadable {
-                detail: load_text::image_unread(&detail),
+                detail: load_text::image_unread(&format!("{}: {detail}", path.display())),
             },
         },
         Err(InputError::DigestMismatch { .. } | InputError::PathForm { .. }) => unreachable!(

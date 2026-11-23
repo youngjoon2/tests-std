@@ -13,6 +13,17 @@ use hbs_text::ByteRange;
 
 use crate::kind::BenchKind;
 
+/// A decimal number without sign or leading zero, fitting u64. Shared by versions and
+/// IPv4 octets; the address reader separately permits leading zeroes for ports and COM.
+pub(crate) fn plain_number(text: &str) -> Option<u64> {
+    let digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let leading_zero = text.len() > 1 && text.starts_with('0');
+    if !digits || leading_zero {
+        return None;
+    }
+    text.parse().ok()
+}
+
 /// The findings on one file, in the order they were made.
 pub(crate) struct Findings {
     found: Vec<Diagnostic>,

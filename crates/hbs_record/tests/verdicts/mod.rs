@@ -34,6 +34,9 @@ fn actions_not_done() -> Vec<ActionOutcome> {
 /// The exit code of a complete record of this one test with a confirmed end state.
 fn exit_of(test: TestResult) -> ExitCode {
     exit_code(&RunResult {
+        rehearsal: false,
+        control_lost: false,
+        arm_refusal: None,
         complete: true,
         refused: false,
         faults: Vec::new(),
@@ -45,6 +48,7 @@ fn exit_of(test: TestResult) -> ExitCode {
             state: EndState::Confirmed,
         }],
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     })
 }
@@ -218,18 +222,22 @@ fn the_lines_are_every_verdict_line_of_the_test_in_record_order() {
         test.lines,
         vec![
             LineResult {
+                blocked_by: None,
                 step: in_setup(1, 1),
                 verdict: Verdict::Pass,
             },
             LineResult {
+                blocked_by: None,
                 step: in_body(1, 3),
                 verdict: Verdict::Fail,
             },
             LineResult {
+                blocked_by: None,
                 step: in_body(1, 4),
                 verdict: Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
             },
             LineResult {
+                blocked_by: None,
                 step: in_teardown(1, 5),
                 verdict: Verdict::Pass,
             },
@@ -320,6 +328,126 @@ fn a_teardown_that_went_wrong_marks_the_cleanup_and_nothing_else() {
                 exit_of(clean.clone()),
                 "{body:?} {teardown:?}"
             );
+        }
+    }
+}
+
+/// Decision 38: losing control cannot preserve a body pass, invent a check, or rewrite
+/// a completed body because the loss occurred later in cleanup.
+#[test]
+fn control_loss_uses_its_explicit_position_without_inventing_verdict_lines() {
+    use hbs_record::{ControlLoss, ControlLostEvent, EventBody};
+    use hbs_schema::{ClockName, Nanos};
+    for reason in [
+        ControlLoss::Eof,
+        ControlLoss::HeartbeatExpired,
+        ControlLoss::OutputFailed,
+    ] {
+        let loss = |step| {
+            EventBody::ControlLost(ControlLostEvent {
+                engine_release: None,
+                reason,
+                step,
+                at: Nanos(1),
+                clock: ClockName::Virtual,
+            })
+        };
+        let body = one_test(vec![
+            judged(in_body(1, 1), Verdict::Pass),
+            loss(Some(in_body(1, 2))),
+        ]);
+        assert_eq!(body.verdict, Verdict::Aborted);
+        assert_eq!(body.checks, 1);
+        assert_eq!(body.lines.len(), 1);
+        assert_eq!(exit_of(body), ExitCode::Errored);
+        let setup = one_test(vec![loss(Some(in_setup(1, 1)))]);
+        assert_eq!(setup.verdict, Verdict::Error);
+        assert!(setup.setup_failed);
+        assert_eq!(setup.checks, 0);
+        let interrupted = fold(&record(vec![
+            enter(1),
+            judged(in_body(1, 1), Verdict::Pass),
+            loss(Some(in_teardown(1, 2))),
+            leave(1, Flow::RanToEnd),
+        ]))
+        .unwrap();
+        assert!(interrupted.control_lost);
+        assert_eq!(exit_code(&interrupted), ExitCode::Errored);
+        let cleanup = &interrupted.tests[0];
+        assert_eq!(cleanup.verdict, Verdict::Pass);
+        assert!(cleanup.cleanup_failed);
+        assert_eq!(cleanup.checks, 1);
+        assert_eq!(cleanup.lines.len(), 1);
+        let unplaced = one_test(vec![judged(in_body(1, 1), Verdict::Pass), loss(None)]);
+        assert_eq!(unplaced.verdict, Verdict::Aborted);
+        assert!(!unplaced.cleanup_failed && !unplaced.setup_failed);
+    }
+}
+
+#[test]
+fn unentered_planned_lines_keep_their_locations_and_cause_without_executed_scopes() {
+    use hbs_record::{EventBody, FoldError, UnrunPlan};
+    use hbs_schema::ScopeSeg;
+    for suffix in [
+        vec![ScopeSeg::Step(1)],
+        vec![ScopeSeg::Call(15)],
+        vec![ScopeSeg::Step(1), ScopeSeg::Call(15)],
+    ] {
+        let cause = in_setup(1, 1);
+        let mut planned = in_body(1, 9);
+        planned.path.extend(suffix);
+        let EventBody::Verdict(mut line) = judged(
+            test_step(1),
+            Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
+        ) else {
+            panic!("verdict fixture");
+        };
+        line.unrun = Some(UnrunPlan {
+            planned_step: planned.clone(),
+            blocked_by: cause.clone(),
+        });
+        let result = one_test(vec![
+            act(
+                cause.clone(),
+                ActionOutcome::Issued(LineOutcome::DeviceRejected),
+            ),
+            EventBody::Verdict(line.clone()),
+        ]);
+        assert_eq!(result.verdict, Verdict::Error);
+        assert_eq!(result.checks, 0);
+        assert!(result.scopes.is_empty());
+        assert_eq!(result.lines.len(), 1);
+        assert_eq!(result.lines[0].step, planned);
+        assert_eq!(result.lines[0].blocked_by, Some(cause.clone()));
+        for invalid in 0..7 {
+            let mut wrong = line.clone();
+            match invalid {
+                0 => {
+                    wrong.step = planned.clone();
+                    wrong.unrun = None;
+                }
+                1 => wrong.verdict = Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
+                3 => wrong.step.line += 1,
+                4 => wrong.unrun.as_mut().unwrap().blocked_by = in_body(1, 1),
+                5 => {} // A valid unrun row without the earlier failed setup.
+                2 => wrong.samples = 1,
+                _ => {
+                    wrong.unrun.as_mut().unwrap().planned_step.path =
+                        vec![ScopeSeg::File, ScopeSeg::Test(2)]
+                }
+            }
+            let mut bodies = vec![enter(1)];
+            if invalid != 5 {
+                bodies.push(act(
+                    cause.clone(),
+                    ActionOutcome::Issued(LineOutcome::DeviceRejected),
+                ));
+            }
+            bodies.extend([EventBody::Verdict(wrong), leave(1, Flow::RanToEnd)]);
+            assert!(matches!(
+                fold(&record(bodies)),
+                Err(FoldError::Misplaced { .. })
+            ));
         }
     }
 }
@@ -499,6 +627,9 @@ fn the_run_parts_are_copied_from_the_lines() {
     assert_eq!(
         bare,
         Ok(RunResult {
+            rehearsal: false,
+            control_lost: false,
+            arm_refusal: None,
             complete: true,
             refused: false,
             faults: Vec::new(),
@@ -506,6 +637,7 @@ fn the_run_parts_are_copied_from_the_lines() {
             tests: Vec::new(),
             end_states: Vec::new(),
             files: Vec::new(),
+            cleanup_failures: Vec::new(),
             attachments: Vec::new(),
         })
     );

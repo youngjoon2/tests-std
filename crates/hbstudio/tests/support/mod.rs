@@ -16,6 +16,7 @@
 //!
 //! Packages S2-G7 and S2-G10 use these means and do not change them.
 
+pub mod engine;
 mod tests;
 
 use std::cell::RefCell;
@@ -114,6 +115,32 @@ impl ScratchApp {
             let mut path = self.product.clone();
             path.extend(file.path.split('/'));
             self.write(&path, file.bytes);
+        }
+    }
+
+    /// The project files used by the joined DUT picker, registry and role-completion scenario.
+    /// The pack is present in the project place, with the exact version named in the project.
+    pub fn write_stage3_project(&self) {
+        self.write_scenario();
+        for (relative, text) in [
+            (
+                "hbstudio.toml",
+                "schema = 1\n[pack]\nexample = '=1.0.0'\n[type]\n'example.marker' = 1\n",
+            ),
+            (
+                ".hbstudio/packs/example/pack.toml",
+                "id='example'\nversion='1.0.0'\nhost_api='^1'\nlicense='MIT'\nfiles=['pack.toml','marker.type.toml']\n[[type]]\nfile='marker.type.toml'\n",
+            ),
+            (
+                ".hbstudio/packs/example/marker.type.toml",
+                "type='example.marker@1'\nper_channel=false\nsafe='none'\n[verb.mark]\neffect='stimulate'\n[twin]\nstate={}\n[twin.verb.mark]\nset={}\n",
+            ),
+            (
+                "duts/ecu_a.dut.toml",
+                "schema=1\nname='ecu_a'\n[role.main]\ntype='supply'\n[role.marker]\ntype='example.marker'\n",
+            ),
+        ] {
+            self.write(&self.project_path(relative), text.as_bytes());
         }
     }
 

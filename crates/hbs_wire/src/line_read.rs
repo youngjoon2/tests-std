@@ -26,6 +26,8 @@ use crate::line_write::{ENGINE, MET, NOT_READ};
 use crate::time::{read_interval, read_span};
 use crate::value::{self, Grammar, KindFault, Scalar};
 
+mod stage_three;
+
 /// The spelling of the outcome of a refused action or read.
 const REFUSED: &str = "refused";
 
@@ -55,6 +57,8 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "event" => EventBody::Stream(r.stream(f)?),
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
+        "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
+        | "node_error" => stage_three::body(&r, &kind, f)?,
         _ => return Err(WireError::WrongType { field: "k" }),
     };
     let source = fields.parsed("source", Source::parse)?;
@@ -130,7 +134,7 @@ fn opt_step(fields: &mut Fields<'_, '_>) -> Result<Option<StepRef>, WireError> {
     }
 }
 
-fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
+pub(crate) fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
     let input = digest(fields, "in")?;
     let line = fields.u32("line")?;
     let path = fields
@@ -279,6 +283,8 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
             Some(driver.string("driver")?)
         };
         Ok(RoleRef {
+            verification: stage_three::verification(fields)?,
+
             role,
             type_id,
             source,
@@ -321,6 +327,9 @@ fn header(fields: &mut Fields<'_, '_>) -> Result<Header, WireError> {
         None => Vec::new(),
     };
     Ok(Header {
+        arming: stage_three::optional(fields, "arming", stage_three::arming)?.map(Box::new),
+        bench: stage_three::optional(fields, "bench", stage_three::bench)?.map(Box::new),
+
         record,
         protocol,
         tool,
@@ -468,7 +477,11 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
         } else {
             Some(commanded.bool("commanded")?)
         };
-        Ok(SafeChannelLine { channel, commanded })
+        Ok(SafeChannelLine {
+            reason: stage_three::reason(fields)?,
+            channel,
+            commanded,
+        })
     })?;
     Ok(SafeEvent {
         role,
@@ -482,6 +495,8 @@ fn safe(fields: &mut Fields<'_, '_>) -> Result<SafeEvent, WireError> {
 
 fn end_state(fields: &mut Fields<'_, '_>) -> Result<EndStateEvent, WireError> {
     Ok(EndStateEvent {
+        reason: stage_three::reason(fields)?,
+
         role: name(fields, "role")?,
         channel: fields.string("channel")?,
         state: fields.parsed("state", EndState::parse)?,
@@ -756,6 +771,7 @@ impl Reader<'_> {
             "effect_refused" => &["detail"],
             "group_not_offered" => &["group"],
             "outside_region" => &["region"],
+            "span_unavailable" => &["span"],
             "image_unavailable" => &["image"],
             "identity_mismatch" | "identity_unverified" => &["identity"],
             _ => return Err(WireError::WrongType { field: "error" }),
@@ -827,6 +843,13 @@ impl Reader<'_> {
                 })?;
                 Ok(RefusalError::OutsideRegion(notes))
             }
+            "span_unavailable" => fields.object("span", |fields| {
+                Ok(RefusalError::SpanUnavailable {
+                    from: fields.string("from")?,
+                    got: Box::new(fields.object("got", |fields| self.line_value(fields))?),
+                    cause: fields.parsed("cause", hbs_record::WriteSpanCause::parse)?,
+                })
+            }),
             "image_unavailable" => fields.object("image", |fields| {
                 let from = fields.string("from")?;
                 let image = fields
@@ -876,6 +899,7 @@ impl Reader<'_> {
         let rule = fields.parsed("rule", LimitRule::parse)?;
         Ok(match rule {
             LimitRule::AboveMax => LimitRefusal::AboveMax(self.limit_note(fields)?),
+            LimitRule::BelowRatingMin => LimitRefusal::BelowRatingMin(self.limit_note(fields)?),
             LimitRule::Negative => LimitRefusal::Negative {
                 limit_kind: name(fields, "limit_kind")?,
                 got: fields.object("got", |fields| self.line_quantity(fields))?,
@@ -1032,6 +1056,12 @@ impl Reader<'_> {
 
     fn verdict(&self, fields: &mut Fields<'_, '_>) -> Result<VerdictEvent, WireError> {
         let step = step(fields)?;
+        let unrun = stage_three::optional(fields, "unrun", |fields| {
+            Ok(hbs_record::UnrunPlan {
+                planned_step: fields.object("planned_step", step_members)?,
+                blocked_by: fields.object("blocked_by", step_members)?,
+            })
+        })?;
         let mode = fields.parsed("mode", Mode::parse)?;
         let window = span(fields, "window")?;
         let hold = fields
@@ -1082,6 +1112,7 @@ impl Reader<'_> {
             None => Vec::new(),
         };
         Ok(VerdictEvent {
+            unrun,
             step,
             mode,
             window,
@@ -1136,6 +1167,16 @@ impl Reader<'_> {
             (None, None) => None,
         };
         Ok(StreamEvent {
+            unknown_fields: match opt(fields, "unknown_fields")? {
+                Some(node) => fields.each(node, "unknown_fields", &mut |fields| {
+                    Ok(hbs_record::UnknownMember {
+                        path: fields.string("path")?,
+                        raw: fields.string("raw")?,
+                    })
+                })?,
+                None => Vec::new(),
+            },
+
             stream,
             seq,
             at,
@@ -1169,7 +1210,8 @@ impl Reader<'_> {
 }
 
 /// The members an error carries in a refused action or read (`hbs_record.md` 4.2, 18.1).
-const REFUSAL_MEMBERS: [&str; 7] = [
+const REFUSAL_MEMBERS: [&str; 8] = [
+    "span",
     "refusal",
     "precondition",
     "detail",

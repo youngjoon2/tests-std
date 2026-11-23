@@ -926,7 +926,7 @@ fn model_put(
 /// 64 bits; `true` or `false`; a text as it is; bytes of the `.hbt` form `hex"…"`; a path as it
 /// is. `None` when it is none of them, and for a role or a unit symbol. Nothing is read from a
 /// name or a spelling beyond that.
-fn typed_text(text: &str, value_type: &ValueType, units: &UnitTable) -> Option<Value> {
+pub(crate) fn typed_text(text: &str, value_type: &ValueType, units: &UnitTable) -> Option<Value> {
     match value_type {
         ValueType::Quantity(dimension) => Quantity::parse(text, units)
             .ok()

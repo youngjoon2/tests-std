@@ -1,0 +1,690 @@
+//! The CLI owns time, IO and persistence. All equipment calls come from the engine guard.
+use super::{
+    DriverHost, error,
+    execute::{Bound, Route},
+};
+use crate::{CliError, session::Host};
+use hbs_bench::Bench;
+use hbs_catalog::Registry;
+use hbs_engine::{
+    ArmRequest, CallReply, ConnectionFailure, Effect, Engine, ExchangeOutcome, Input, Outstanding,
+    SafetyEffect, SafetyInput, UnknownCause,
+};
+use hbs_link::{ControlRequest, LinkEvent, Ticket, intake::Taken, reply, session::Answer};
+use hbs_machine_store::write::MachineStore;
+use hbs_record::{ArmState, EventBody, StreamRef};
+use hbs_schema::{ClockName, Detail, Name, Nanos, TimeSpan};
+use hbs_wire::device;
+use std::{
+    collections::{BTreeSet, VecDeque},
+    task::Poll,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+fn safety(input: SafetyInput) -> Input {
+    Input::Safety(Box::new(input))
+}
+fn detail(kind: &str, text: impl Into<String>) -> Detail {
+    Detail {
+        kind: kind.into(),
+        text: Some(text.into()),
+    }
+}
+enum StreamRequest {
+    Subscribe(StreamRef, Option<hbs_link::ReadingDeclaration>),
+    Mark(StreamRef),
+}
+struct Pending {
+    ticket: Ticket,
+    device: Name,
+    sent: Nanos,
+    stream: Option<StreamRequest>,
+}
+struct Drive<'a, 'e, 'w> {
+    host: &'a mut Host<'e, 'w>,
+    equipment: &'a mut DriverHost,
+    bench: &'a Bench,
+    registry: &'a Registry,
+    store: &'a MachineStore,
+    bound: &'a mut Bound,
+    engine: Engine,
+    effects: VecDeque<Effect>,
+    pending: Vec<Pending>,
+    safety_pending: BTreeSet<Name>,
+    not_written: BTreeSet<Name>,
+    lost: BTreeSet<Name>,
+    awaiting_loss: BTreeSet<Name>,
+    timers: BTreeSet<Nanos>,
+    wait: Option<Nanos>,
+    streams: Vec<(StreamRef, Name)>,
+    credit: Option<(Name, String)>,
+    arm_after_store: Option<Vec<Name>>,
+    refused: bool,
+    emergency: bool,
+    record_error: Option<CliError>,
+}
+pub(super) fn run(
+    host: &mut Host<'_, '_>,
+    equipment: &mut DriverHost,
+    bench: &Bench,
+    registry: &Registry,
+    store: &MachineStore,
+    bound: &mut Bound,
+    mut engine: Engine,
+) -> Result<(), CliError> {
+    let now = equipment.link.now().map_err(CliError::Link)?;
+    let effects = engine
+        .handle(safety(SafetyInput::SessionOpened {
+            now,
+            session: bound.session.clone(),
+        }))
+        .map_err(CliError::Engine)?;
+    let waiting = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::Safety(SafetyEffect::StorePlan { device, .. }) => Some(device.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut drive = Drive {
+        host,
+        equipment,
+        bench,
+        registry,
+        store,
+        bound,
+        engine,
+        effects: effects.into(),
+        pending: Vec::new(),
+        safety_pending: BTreeSet::new(),
+        not_written: BTreeSet::new(),
+        lost: BTreeSet::new(),
+        awaiting_loss: BTreeSet::new(),
+        timers: BTreeSet::new(),
+        wait: None,
+        streams: Vec::new(),
+        credit: None,
+        arm_after_store: Some(waiting),
+        refused: false,
+        emergency: false,
+        record_error: None,
+    };
+    let outcome = drive.drive();
+    let power = drive.host.power.changed(false);
+    outcome.and(power)
+}
+
+impl Drive<'_, '_, '_> {
+    fn now(&self) -> Result<Nanos, CliError> {
+        self.equipment.link.now().map_err(CliError::Link)
+    }
+    fn input(&mut self, input: Input) -> Result<(), CliError> {
+        self.effects
+            .extend(self.engine.handle(input).map_err(CliError::Engine)?);
+        Ok(())
+    }
+    fn route(&self, role: &Name) -> Result<&Route, CliError> {
+        self.bound
+            .routes
+            .iter()
+            .find(|r| r.role == *role)
+            .ok_or_else(|| error(format!("역할 {}의 열린 장비 없음", role.as_str())))
+    }
+    fn drive(&mut self) -> Result<(), CliError> {
+        loop {
+            if let Some(effect) = self.effects.pop_front() {
+                if matches!(effect, Effect::Finished(_)) {
+                    break;
+                }
+                self.effect(effect)?;
+                continue;
+            }
+            if let Some((device, subscription)) = self.credit.take() {
+                let sent = self.equipment.link.control(
+                    &device,
+                    ControlRequest::Credit(device::Credit {
+                        subscription,
+                        credit: 1,
+                    }),
+                );
+                self.sent(sent, false)?;
+            }
+            if self.refused && !self.emergency && self.awaiting_loss.is_empty() {
+                break;
+            }
+            let now = self.now()?;
+            if self.arm_after_store.as_ref().is_some_and(Vec::is_empty)
+                && self.awaiting_loss.is_empty()
+            {
+                self.arm_after_store = None;
+                let seconds = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|e| error(e.to_string()))?
+                    .as_secs();
+                let request = ArmRequest {
+                    human_requested: false,
+                    permit: self.bound.permit.clone(),
+                    fingerprint: self.bound.session.fingerprint.clone(),
+                    utc_seconds: i64::try_from(seconds).map_err(|_| error("UTC 범위 초과"))?,
+                    approve_unreadable_protection: Vec::new(),
+                    approve_unverified_safety: Vec::new(),
+                };
+                self.input(safety(SafetyInput::Arm { now, request }))?;
+                continue;
+            }
+            let due = self
+                .timers
+                .first()
+                .copied()
+                .into_iter()
+                .chain(self.wait)
+                .min();
+            let delay = due
+                .map(|at| Duration::from_nanos(at.0.saturating_sub(now.0)))
+                .unwrap_or(Duration::from_millis(crate::CALL_DEADLINE_MS));
+            let bridge = self.host.bridge.as_ref();
+            let event = self
+                .equipment
+                .link
+                .next_controlled(delay, |now, cx| {
+                    bridge.map_or(Poll::Pending, |b| b.poll_signal(cx).map(|s| s.input(now)))
+                })
+                .map_err(CliError::Link)?;
+            if let Some(event) = event {
+                self.event(event)?;
+                continue;
+            }
+            let now = self.now()?;
+            if self.timers.first().is_some_and(|at| *at <= now) {
+                self.timers.retain(|at| *at > now);
+                self.input(safety(SafetyInput::Wake { now }))?;
+            } else if self.wait.is_some_and(|at| at <= now) {
+                self.wait = None;
+                self.input(Input::TimeReached { now })?;
+            }
+        }
+        match self.record_error.take() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+    fn storage_failed(&mut self, e: CliError) -> Result<(), CliError> {
+        if self.record_error.is_none() {
+            let cause = detail("record_failed", format!("{e:?}"));
+            self.record_error = Some(e);
+            self.emergency = true;
+            self.arm_after_store = None;
+            self.wait = None;
+            if !self.engine.is_finished() {
+                self.input(safety(SafetyInput::RecordFailed {
+                    now: self.now()?,
+                    detail: cause,
+                }))?;
+            }
+        }
+        Ok(())
+    }
+    fn effect(&mut self, effect: Effect) -> Result<(), CliError> {
+        let now = self.now()?;
+        match effect {
+            Effect::Record(body) => {
+                if let EventBody::EndState(end) = &body
+                    && matches!(
+                        end.state,
+                        hbs_record::EndState::Confirmed | hbs_record::EndState::Commanded
+                    )
+                {
+                    self.bound
+                        .possibly_live
+                        .retain(|c| c.role != end.role || c.channel != end.channel);
+                }
+                if self.record_error.is_some() {
+                    return Ok(());
+                }
+                if let Err(e) = self.host.power.recorded(&body) {
+                    return self.storage_failed(e);
+                }
+                if let Err(e) = self.host.append(&body) {
+                    let e = self.host.store_failed(e);
+                    return self.storage_failed(e);
+                }
+                if let EventBody::Arm(arm) = body {
+                    match arm.state {
+                        ArmState::Armed => {
+                            let opened = self
+                                .bound
+                                .session
+                                .devices
+                                .iter()
+                                .flat_map(|d| d.roles.iter().cloned())
+                                .collect();
+                            self.input(Input::Started { now, opened })?;
+                        }
+                        ArmState::Refused => self.refused = true,
+                        _ => {}
+                    }
+                }
+            }
+            Effect::Capture { handle, body } if self.record_error.is_none() => {
+                if let Err(e) = self.host.store.append_attachment(&handle, &body) {
+                    let e = self.host.store_failed(e);
+                    self.storage_failed(e)?;
+                }
+            }
+            Effect::Capture { .. } => {}
+            Effect::Call { call, deadline_ms } => {
+                let name = self.route(call.role())?.device.clone();
+                if self.record_error.is_some() && call.cause() != hbs_engine::CallCause::SafeConfirm
+                {
+                    return self.input(Input::Reply {
+                        serial: call.serial(),
+                        reply: CallReply::NotSent {
+                            detail: detail("record_failed", "기록 쓰기 실패"),
+                        },
+                        at: TimeSpan {
+                            start: now,
+                            end: now,
+                        },
+                    });
+                }
+                let sent = self.equipment.link.invoke(&name, call, deadline_ms);
+                if let Some(ticket) = self.sent(sent, true)? {
+                    self.pending.push(Pending {
+                        ticket,
+                        device: name,
+                        sent: now,
+                        stream: None,
+                    });
+                }
+            }
+            Effect::WaitUntil { at } => self.wait = Some(at),
+            Effect::Safety(SafetyEffect::WakeAt { at }) => {
+                self.timers.insert(at);
+            }
+            Effect::Safety(SafetyEffect::Journal {
+                serial,
+                channel,
+                change,
+            }) => {
+                let target = self
+                    .bound
+                    .targets
+                    .iter()
+                    .find(|(d, _)| *d == channel.device)
+                    .ok_or_else(|| error("통전 기록부의 열기 target 없음"))?;
+                let energize = matches!(
+                    change,
+                    hbs_engine::JournalChange::Intend(hbs_engine::JournalIntent::Energize(_))
+                );
+                let result = crate::persist_journal(
+                    self.store,
+                    &self.equipment.owner,
+                    self.bench,
+                    &self.bound.session.profile,
+                    &target.1,
+                    channel.clone(),
+                    change,
+                )
+                .map_err(|e| detail("journal_write_failed", format!("{e:?}")));
+                if result.is_ok() && energize && !self.bound.possibly_live.contains(&channel) {
+                    self.bound.possibly_live.push(channel);
+                }
+                self.input(safety(SafetyInput::JournalResult {
+                    serial,
+                    now: self.now()?,
+                    result,
+                }))?;
+            }
+            Effect::Safety(other) => {
+                if matches!(
+                    &other,
+                    SafetyEffect::Safe { .. } | SafetyEffect::EndAdapter { .. }
+                ) {
+                    self.emergency = true;
+                    self.arm_after_store = None;
+                    self.wait = None;
+                }
+                // These requests have engine-owned replies. Cancel, credit and kick are notifications.
+                let request = match &other {
+                    SafetyEffect::Safe { device, .. }
+                    | SafetyEffect::Health { device }
+                    | SafetyEffect::StorePlan { device, .. } => Some(device.clone()),
+                    _ => None,
+                };
+                let sent = self.equipment.link.safety_at(now, other);
+                if self.sent(sent, request.is_some())?.is_some()
+                    && let Some(device) = request
+                {
+                    self.safety_pending.insert(device);
+                }
+            }
+            Effect::Subscribe {
+                stream,
+                role,
+                reading,
+            } => {
+                let r = self.route(&role)?;
+                let name = r.device.clone();
+                let params = device::Subscribe {
+                    device: r.opened.device.clone(),
+                    endpoint: r.opened.endpoint.clone(),
+                    channel: r.per_channel.then(|| r.opened.channel.clone()),
+                    stream: reading.as_str().into(),
+                    credit: hbs_link::STREAM_CREDIT,
+                };
+                let declaration = self
+                    .registry
+                    .type_by_id(&r.type_id)
+                    .and_then(|k| k.reading(&reading))
+                    .map(crate::link_schema::reading);
+                if self
+                    .equipment
+                    .link
+                    .subscriptions(&name)
+                    .map_err(CliError::Link)?
+                    .full()
+                {
+                    self.input(Input::Subscribed {
+                        stream,
+                        outcome: ExchangeOutcome::NotSent {
+                            detail: detail("stream_budget", "장비 연결의 구독 상한"),
+                        },
+                        at: TimeSpan {
+                            start: now,
+                            end: now,
+                        },
+                    })?;
+                } else {
+                    self.control(
+                        name,
+                        ControlRequest::Subscribe(params),
+                        StreamRequest::Subscribe(stream, declaration),
+                        now,
+                    )?;
+                }
+            }
+            Effect::Mark { stream } => {
+                let name = self
+                    .streams
+                    .iter()
+                    .find(|(s, _)| *s == stream)
+                    .ok_or_else(|| error("장벽의 구독 없음"))?
+                    .1
+                    .clone();
+                let subscription = self
+                    .equipment
+                    .link
+                    .subscriptions(&name)
+                    .map_err(CliError::Link)?
+                    .of(stream)
+                    .ok_or_else(|| error("장벽의 구독 id 없음"))?
+                    .into();
+                self.control(
+                    name,
+                    ControlRequest::Mark(device::Mark { subscription }),
+                    StreamRequest::Mark(stream),
+                    now,
+                )?;
+            }
+            other => return Err(error(format!("벤치 세션에 맞지 않는 엔진 요청: {other:?}"))),
+        }
+        Ok(())
+    }
+    fn control(
+        &mut self,
+        name: Name,
+        request: ControlRequest,
+        stream: StreamRequest,
+        now: Nanos,
+    ) -> Result<(), CliError> {
+        let sent = self.equipment.link.control(&name, request);
+        let Some(ticket) = self.sent(sent, true)? else {
+            return Ok(());
+        };
+        let ticket = ticket.ok_or_else(|| error("응답 식별자 없음"))?;
+        self.pending.push(Pending {
+            ticket,
+            device: name,
+            sent: now,
+            stream: Some(stream),
+        });
+        Ok(())
+    }
+    /// Only the link can tell whether a failed send registered a loss report. Keep driving
+    /// the other endpoints while Closed awaits the worker's observed termination reason.
+    fn sent<T>(
+        &mut self,
+        result: Result<T, hbs_link::LinkError>,
+        expects_reply: bool,
+    ) -> Result<Option<T>, CliError> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(e) => {
+                let Some(name) = e.loss_endpoint() else {
+                    return Err(CliError::Link(e));
+                };
+                if !self.lost.contains(name) {
+                    self.awaiting_loss.insert(name.clone());
+                    if expects_reply {
+                        self.not_written.insert(name.clone());
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+    fn failed(
+        &mut self,
+        name: Name,
+        failure: ConnectionFailure,
+        outstanding: Outstanding,
+        detail: Detail,
+    ) -> Result<(), CliError> {
+        self.awaiting_loss.remove(&name);
+        if !self.lost.insert(name.clone()) {
+            return Ok(());
+        }
+        self.not_written.remove(&name);
+        self.safety_pending.remove(&name);
+        self.pending.retain(|p| p.device != name);
+        self.emergency = true;
+        self.arm_after_store = None;
+        self.wait = None;
+        self.input(safety(SafetyInput::ConnectionFailed {
+            now: self.now()?,
+            connection: name,
+            failure,
+            outstanding,
+            detail,
+        }))
+    }
+    fn event(&mut self, event: LinkEvent) -> Result<(), CliError> {
+        let now = self.now()?;
+        match event {
+            LinkEvent::Diagnostic { bytes, .. } => self
+                .host
+                .err
+                .write_all(&bytes)
+                .map_err(|e| error(e.to_string()))?,
+            LinkEvent::Engine(input) => {
+                self.input(input)?;
+            }
+            LinkEvent::Device { endpoint, input } => {
+                if let Input::Safety(fact) = &input {
+                    match &**fact {
+                        SafetyInput::Restarted {
+                            outcome: ExchangeOutcome::Done,
+                            ..
+                        } => {
+                            self.lost.remove(&endpoint);
+                        }
+                        SafetyInput::AdapterEnded {
+                            outcome: ExchangeOutcome::Done,
+                            ..
+                        } => {
+                            self.pending.retain(|p| p.device != endpoint);
+                            self.safety_pending.remove(&endpoint);
+                        }
+                        SafetyInput::PlanStored { .. }
+                        | SafetyInput::Safed { .. }
+                        | SafetyInput::HealthResult { .. } => {
+                            if self.lost.contains(&endpoint) {
+                                return Ok(());
+                            }
+                            self.safety_pending.remove(&endpoint);
+                        }
+                        _ => {}
+                    }
+                }
+                if let Input::Safety(fact) = &input
+                    && let SafetyInput::PlanStored { device, .. } = &**fact
+                    && let Some(waiting) = &mut self.arm_after_store
+                {
+                    waiting.retain(|d| d != device);
+                }
+                self.input(input)?;
+            }
+            LinkEvent::Lost {
+                endpoint,
+                failure,
+                detail,
+            } => {
+                let outstanding = if self.not_written.contains(&endpoint) {
+                    Outstanding::NotWritten
+                } else if self.pending.iter().any(|p| p.device == endpoint)
+                    || self.safety_pending.contains(&endpoint)
+                {
+                    Outstanding::Written(UnknownCause::ReplyLost)
+                } else {
+                    Outstanding::None
+                };
+                self.failed(endpoint, failure, outstanding, detail)?;
+            }
+            LinkEvent::Answer {
+                endpoint,
+                ticket,
+                answer,
+                call,
+            } => {
+                if self.lost.contains(&endpoint) {
+                    return Ok(());
+                }
+                let Some(index) = self.pending.iter().position(|p| p.ticket == ticket) else {
+                    return Err(error("요청 없는 장비 응답"));
+                };
+                let item = self.pending.remove(index);
+                let at = TimeSpan {
+                    start: item.sent,
+                    end: now,
+                };
+                let message = match answer {
+                    Answer::Reply(message) => message,
+                    Answer::NotWritten(why) => {
+                        return self.failed(
+                            endpoint,
+                            ConnectionFailure::Unresponsive,
+                            Outstanding::NotWritten,
+                            why.detail(),
+                        );
+                    }
+                    Answer::Lost(why) => {
+                        return self.failed(
+                            endpoint,
+                            ConnectionFailure::Closed,
+                            Outstanding::Written(UnknownCause::ReplyLost),
+                            why.detail(),
+                        );
+                    }
+                    Answer::Elapsed => {
+                        return self.failed(
+                            endpoint,
+                            ConnectionFailure::Unresponsive,
+                            Outstanding::Written(UnknownCause::Deadline),
+                            hbs_link::why::Why::Deadline.detail(),
+                        );
+                    }
+                };
+                let input = match (item.stream, call) {
+                    (None, Some(call)) => {
+                        let decl = self
+                            .registry
+                            .type_by_id(&self.route(&call.role)?.type_id)
+                            .and_then(|k| k.reading(&call.member))
+                            .map(crate::link_schema::reading);
+                        Input::Reply {
+                            serial: call.serial,
+                            reply: reply::invoked(
+                                &message,
+                                call.kind,
+                                decl.as_ref(),
+                                self.registry.units(),
+                            ),
+                            at,
+                        }
+                    }
+                    (Some(StreamRequest::Subscribe(stream, reading)), None) => {
+                        let table = self
+                            .equipment
+                            .link
+                            .subscriptions(&endpoint)
+                            .map_err(CliError::Link)?;
+                        let (outcome, id) = reply::subscribed(&message, |id| table.knows(id));
+                        if let Some(id) = id {
+                            table.add(id, stream, reading);
+                            self.streams.push((stream, endpoint));
+                        }
+                        Input::Subscribed {
+                            stream,
+                            outcome,
+                            at,
+                        }
+                    }
+                    (Some(StreamRequest::Mark(stream)), None) => {
+                        let (outcome, mark_seq) = reply::marked(&message);
+                        Input::Marked {
+                            stream,
+                            outcome,
+                            mark_seq,
+                            at,
+                        }
+                    }
+                    _ => return Err(error("잘못 묶인 장비 응답")),
+                };
+                self.input(input)?;
+            }
+            LinkEvent::Stream { endpoint, message } => {
+                if self.lost.contains(&endpoint) {
+                    return Ok(());
+                }
+                let table = self
+                    .equipment
+                    .link
+                    .subscriptions(&endpoint)
+                    .map_err(CliError::Link)?;
+                match table.take(&message, self.registry.units(), ClockName::Engine) {
+                    Taken::Message {
+                        subscription,
+                        stream,
+                        batch,
+                        ..
+                    } => {
+                        self.input(Input::Stream {
+                            stream,
+                            batch,
+                            at: now,
+                        })?;
+                        self.credit = Some((endpoint, subscription));
+                    }
+                    Taken::Lost(why) => self.failed(
+                        endpoint,
+                        ConnectionFailure::Unresponsive,
+                        Outstanding::None,
+                        why.detail(),
+                    )?,
+                }
+            }
+            LinkEvent::Host(effect) => self.effect(Effect::Safety(effect))?,
+        }
+        Ok(())
+    }
+}

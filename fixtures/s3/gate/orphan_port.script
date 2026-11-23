@@ -1,0 +1,5 @@
+hbs-transcript 1 gate orphan holding a loopback port
+! grip port
+> {"id":"rpc:1","jsonrpc":"2.0","method":"device.health","params":{"device":"d1"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"status":"healthy"}}
+! linger

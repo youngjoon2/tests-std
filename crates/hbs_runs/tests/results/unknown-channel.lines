@@ -1,0 +1,2 @@
+hbs-lines 1 record
+{"k":"end_state","n":30,"role":"main","channel":"1","state":"unknown","reason":{"kind":"example_unknown","text":"unreadable example"},"source":"simulated"}

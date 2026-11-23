@@ -60,15 +60,12 @@ fn the_methods_of_bundle_a_are_spelled_as_frozen() {
 }
 
 #[test]
-fn a_name_outside_bundles_a_and_b_is_no_method() {
+fn a_name_outside_bundles_a_b_and_c_is_no_method() {
     // The names of bundle B left this list with contract 29b; `tests/bundle_b/` holds them.
     for text in [
         "",
         "Initialize",
         "device.Open",
-        "device.cancel",
-        "device.kick",
-        "device.health",
         "driver.discover",
         "command.run",
         " initialize",
@@ -173,7 +170,7 @@ fn the_stage_two_reference_files_start_with_their_version_lines() {
         first(hbs_record::fixtures::TEXT_VARIANTS_B).as_deref(),
         Some("hbs-lines 1 record")
     );
-    let bundle_b: Vec<&str> = Method::ALL[8..].iter().map(Method::as_str).collect();
+    let bundle_b: Vec<&str> = Method::ALL[8..13].iter().map(Method::as_str).collect();
     assert_eq!(
         bundle_b,
         [

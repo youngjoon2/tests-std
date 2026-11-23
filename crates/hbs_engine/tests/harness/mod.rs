@@ -31,6 +31,7 @@ const MOST_INPUTS: usize = 10_000;
 pub fn config() -> RunConfig {
     RunConfig {
         target: RunTarget::Simulated,
+        session: hbs_engine::SessionShape::SIMULATOR,
         call_deadline_ms: DEADLINE_MS,
     }
 }
@@ -201,8 +202,22 @@ pub fn drive_probed(
         };
         let this = match waiting {
             Effect::Call { call, deadline_ms } => {
-                assert_eq!(deadline_ms, DEADLINE_MS, "the deadline of a call");
                 let parts = call.into_parts();
+                if parts
+                    .step
+                    .as_ref()
+                    .is_some_and(|step| step.path.contains(&hbs_schema::ScopeSeg::Teardown))
+                {
+                    assert!(
+                        deadline_ms > 0 && deadline_ms <= DEADLINE_MS,
+                        "teardown cannot extend its remaining budget"
+                    );
+                } else {
+                    assert_eq!(
+                        deadline_ms, DEADLINE_MS,
+                        "only an active teardown budget may shorten a call deadline"
+                    );
+                }
                 let serial = calls.len() as u64 + 1;
                 assert_eq!(
                     parts.serial,

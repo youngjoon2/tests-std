@@ -1,0 +1,41 @@
+hbs-vectors 1
+vector|ascii_contact_bytes|relay@1|base|example.ascii_relay
+handshake|1
+open
+invoke|verb|close
+bytes|72 65 6c 61 79 20 6f 6e 20 31 0d 0a|Invented example command; design 14 relay syntax; channel 1 chosen
+invoke|reading|state
+twin
+invoke|verb|open
+bytes|72 65 6c 61 79 20 6f 66 66 20 31 0d 0a|Invented example command; design 14 relay syntax; channel 1 chosen
+invoke|reading|state
+twin
+close
+end
+vector|hex_contact_bytes|relay@1|base|example.hex_relay
+handshake|1
+open
+invoke|verb|close
+bytes|aa 01 00 ab|Invented frame and channel 0; sum8 of preceding bytes
+invoke|reading|state
+twin
+invoke|verb|open
+bytes|aa 00 00 aa|Invented frame and channel 0; sum8 of preceding bytes
+invoke|reading|state
+twin
+close
+end
+vector|rtu_contact_bytes|relay@1|base|example.modbus_relay
+handshake|1
+open
+invoke|verb|close
+bytes|01 05 00 00 ff 00 8c 3a|MODBUS Application V1.1b3 6.5; Serial V1.02 2.5.1.2/6.2.2; unit 1 and coil 0 chosen
+invoke|reading|state
+bytes|01 01 00 00 00 01 fd ca|MODBUS Application V1.1b3 6.1; Serial V1.02 2.5.1.2/6.2.2; unit 1 and coil 0 chosen
+twin
+invoke|verb|open
+bytes|01 05 00 00 00 00 cd ca|MODBUS Application V1.1b3 6.5; Serial V1.02 2.5.1.2/6.2.2; unit 1 and coil 0 chosen
+invoke|reading|state
+twin
+close
+end

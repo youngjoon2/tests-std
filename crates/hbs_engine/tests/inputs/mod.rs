@@ -175,6 +175,7 @@ pub fn wrong_inputs(asked: &Asked, now: Nanos) -> Vec<Input> {
         wrong.push(Input::Stream {
             stream: StreamRef(1),
             batch: StreamBatch {
+                unknown_fields: Vec::new(),
                 seq: 1,
                 items: Vec::new(),
                 through: None,
@@ -223,6 +224,17 @@ fn twin_run(plan: RunnablePlan, dut: DutProfile, model: SimModel, probed: bool) 
             now: Nanos(u64::MAX),
         },
         lost(Nanos(u64::MAX), Outstanding::None),
+        Input::Safety(Box::new(hbs_engine::SafetyInput::Control {
+            now: Nanos(u64::MAX),
+            control: hbs_engine::SessionControl::Stop,
+        })),
+        Input::Safety(Box::new(hbs_engine::SafetyInput::Control {
+            now: Nanos(u64::MAX),
+            control: hbs_engine::SessionControl::Safety,
+        })),
+        Input::Safety(Box::new(hbs_engine::SafetyInput::Wake {
+            now: Nanos(u64::MAX),
+        })),
     ];
     for input in after {
         assert_eq!(engine.handle(input), Err(EngineError::AlreadyFinished));

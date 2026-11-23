@@ -1,0 +1,4 @@
+hbs-driver-digests 1
+file|pack.toml|sha256:d99a4c7691f22bea7a4e5bc0b4ca0e2e7d34d2b89bfd07581313f3a93b6e9688
+file|relay.driver.toml|sha256:e1984e90f91258c9b10eaae81e3e0d736e9dcb18ffa0ecb449b3fff62eed8a88
+pack|example.health_relay|sha256:8a9fc39c1ef53142794521a6d4318303784b649a97b972ef6a4b0842edb33ea4

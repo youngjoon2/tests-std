@@ -30,6 +30,8 @@ mod files;
 #[cfg(feature = "fixtures")]
 mod fold;
 #[cfg(feature = "fixtures")]
+mod incremental;
+#[cfg(feature = "fixtures")]
 mod line_values;
 #[cfg(feature = "fixtures")]
 mod part_b;
@@ -41,6 +43,10 @@ mod record_answers;
 mod results;
 #[cfg(feature = "fixtures")]
 mod spelling;
+#[cfg(feature = "fixtures")]
+mod stage_three;
+#[cfg(feature = "fixtures")]
+mod stage_three_fixtures;
 #[cfg(feature = "fixtures")]
 mod stage_two_records;
 #[cfg(feature = "fixtures")]

@@ -673,6 +673,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 None
             };
             EventBody::Verdict(VerdictEvent {
+                unrun: None,
                 step: later_step(g),
                 mode: g.pick(&[
                     Mode::Never,
@@ -751,6 +752,8 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 }
             });
             EventBody::Stream(StreamEvent {
+                unknown_fields: Vec::new(),
+
                 stream: StreamRef(g.u32()),
                 seq: g.u64(),
                 at: Nanos(g.u64()),

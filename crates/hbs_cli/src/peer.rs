@@ -45,6 +45,7 @@ pub(crate) const SILENT: &str = "silent";
 /// Writes [`STDERR_MARK`] on stderr at its start, answers every request, and at the end of its
 /// input writes past the receive queue on both pipes before it exits.
 pub(crate) const BURST: &str = "burst";
+const RAW_STDERR: &str = "raw-stderr";
 /// Answers every request and does not exit at the end of its input.
 pub(crate) const LINGER: &str = "linger";
 
@@ -150,7 +151,7 @@ fn entry() {
         return;
     };
     let answers = mode != SILENT;
-    if mode == BURST {
+    if mode == RAW_STDERR {
         write_stderr(STDERR_MARK);
     }
     let stop = Arc::new(AtomicBool::new(false));
@@ -273,8 +274,8 @@ mod tests {
     use hbs_rpc::{Reaped, TerminationSignal, wait_until};
 
     use super::{
-        BURST, BURST_CHUNKS, BURST_LINES, FLOOD, SILENT, STDERR_BYTE, STDERR_MARK, launch, message,
-        supervised,
+        BURST, BURST_CHUNKS, BURST_LINES, FLOOD, RAW_STDERR, SILENT, STDERR_BYTE, STDERR_MARK,
+        launch, message, supervised,
     };
     use crate::link::Answer;
 
@@ -470,14 +471,9 @@ mod tests {
         let mut err = Vec::new();
         let ended = link.finish(Duration::from_secs(30), &mut err);
         assert!(matches!(ended.reaped, Reaped::Exited(_)));
-        // The stderr bytes as received, in one piece: not UTF-8, a NUL and a CR included.
-        assert!(
-            err.windows(STDERR_MARK.len())
-                .any(|window| window == STDERR_MARK),
-            "{err:?}"
-        );
         let said = said(&err);
-        assert!(said.stderr > 0, "{:?}", said.lines);
+        // With the eight-slot reserve, all burst stderr may be dropped behind earlier
+        // lossy messages. The sum below, rather than a scheduling outcome, is the contract.
         assert!(said.messages > 0, "{:?}", said.lines);
         assert!(
             said.lines
@@ -501,5 +497,24 @@ mod tests {
             said.stderr + said.dropped_stderr,
             (BURST_CHUNKS * 4096) as u64
         );
+    }
+
+    #[test]
+    fn raw_stderr_without_overflow_is_forwarded_byte_for_byte() {
+        if supervised("peer::tests::raw_stderr_without_overflow_is_forwarded_byte_for_byte") {
+            return;
+        }
+        let link = launch(RAW_STDERR, Duration::from_secs(30));
+        let mut err = Vec::new();
+        assert!(matches!(
+            link.finish(Duration::from_secs(30), &mut err).reaped,
+            Reaped::Exited(_)
+        ));
+        assert!(
+            err.windows(STDERR_MARK.len())
+                .any(|window| window == STDERR_MARK),
+            "{err:?}"
+        );
+        assert_eq!(said(&err).dropped_stderr, 0);
     }
 }

@@ -1,0 +1,683 @@
+use std::collections::{HashMap, VecDeque};
+use std::fmt;
+use std::sync::Arc;
+
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
+    Subscription, Window, div, prelude::*,
+};
+use hbs_plan::{FieldLimit, WrittenArgument};
+use hbs_schema::{Severity, Unit, Value, ValueType};
+use hbs_text::{LineId, Patch};
+use hbs_ui::{TextInput, UiAppearance, focus_handle, focus_scope};
+pub use hbs_workspace::DerivedState;
+use hbs_workspace::{
+    Analysis, AnalysisEvent, AnalysisKey, DocumentAnalysis, DocumentEvent, DocumentId, Documents,
+    FormAnswer, FormHelp, FormRequest, Freshness, Navigator, NavigatorEvent, Now, freshness,
+};
+
+#[derive(Clone)]
+pub struct CommandServices {
+    documents: Entity<Documents>,
+    navigator: Entity<Navigator>,
+    analysis: Entity<Analysis>,
+}
+impl CommandServices {
+    pub fn new(
+        documents: Entity<Documents>,
+        navigator: Entity<Navigator>,
+        analysis: Entity<Analysis>,
+    ) -> Self {
+        Self {
+            documents,
+            navigator,
+            analysis,
+        }
+    }
+    pub fn documents(&self) -> Entity<Documents> {
+        self.documents.clone()
+    }
+    pub fn navigator(&self) -> Entity<Navigator> {
+        self.navigator.clone()
+    }
+    pub fn analysis(&self) -> Entity<Analysis> {
+        self.analysis.clone()
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandTarget {
+    NoSelection,
+    NotACommand,
+    Pending {
+        document: DocumentId,
+        line: LineId,
+    },
+    Command {
+        document: DocumentId,
+        line: LineId,
+        resolved: bool,
+    },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Typed {
+        value_type: ValueType,
+        units: Arc<[Unit]>,
+    },
+    Raw,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RangeNote {
+    pub declared: Option<(Value, Value)>,
+    pub limit: Option<FieldLimit>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldState {
+    Set,
+    NotSet,
+    Refused(Arc<str>),
+    Diagnosed { kind: Arc<str>, severity: Severity },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldRecord {
+    pub name: Option<Arc<str>>,
+    pub kind: FieldKind,
+    pub range: Option<RangeNote>,
+    pub required: bool,
+    pub default: Option<Value>,
+    pub written: Option<WrittenArgument>,
+    pub text: Arc<str>,
+    pub preview: Option<Arc<str>>,
+    pub state: FieldState,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandFrame {
+    pub target: CommandTarget,
+    pub state: DerivedState,
+    pub key: Option<AnalysisKey>,
+    pub request: Option<FormRequest>,
+    pub help: Option<Arc<FormHelp>>,
+    pub fields: Arc<[FieldRecord]>,
+    pub vendor_specific: bool,
+    pub rows_built: usize,
+    pub rows: Arc<[CommandRowFrame]>,
+    pub layer: Option<SharedString>,
+    pub message: Option<SharedString>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandRowFrame {
+    pub label: SharedString,
+    pub icon: Option<hbs_ui::icons::Icon>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandError {
+    Unavailable(SharedString),
+}
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandEvent {
+    Notice(SharedString),
+}
+pub struct CommandView {
+    pub(crate) services: CommandServices,
+    pub(crate) appearance: Entity<UiAppearance>,
+    pub(crate) focus: FocusHandle,
+    pub(crate) list: Entity<hbs_ui::list::VirtualList>,
+    pub(crate) frame: CommandFrame,
+    pub(crate) rows: Arc<[crate::rows::Row]>,
+    pub(crate) painted: std::rc::Rc<std::cell::RefCell<HashMap<usize, CommandRowFrame>>>,
+    pub(crate) mounted: HashMap<usize, crate::interaction::Mounted>,
+    pub(crate) cleanup_scheduled: bool,
+    pub(crate) tab_index: isize,
+    pub(crate) analysis: Option<Arc<DocumentAnalysis>>,
+    pub(crate) answer: Option<Arc<FormAnswer>>,
+    pub(crate) now: Option<Now>,
+    pub(crate) expected: Option<(FormRequest, AnalysisKey, LineId)>,
+    pub(crate) selected: Option<(DocumentId, LineId)>,
+    pub(crate) generation: u64,
+    pub(crate) busy: bool,
+    pub(crate) pending: VecDeque<crate::interaction::Change>,
+    pub(crate) patches: HashMap<usize, Arc<[Patch]>>,
+    _subscriptions: Vec<Subscription>,
+}
+pub fn create_command(
+    services: CommandServices,
+    appearance: Entity<UiAppearance>,
+    tab_index: isize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<CommandView> {
+    cx.new(|cx: &mut Context<CommandView>| {
+        let weak = cx.entity().downgrade();
+        let list = cx.new(|cx| {
+            let mut list = hbs_ui::list::VirtualList::new(
+                0,
+                "",
+                appearance.clone(),
+                tab_index,
+                move |index, style, window, cx| {
+                    weak.update(cx, |view, cx| view.row(index, style, window, cx))
+                        .unwrap_or_else(|_| div().into_any_element())
+                },
+                cx,
+            );
+            list.set_scrollbar(true, cx);
+            list
+        });
+        let subscriptions = vec![
+            cx.subscribe_in(&services.navigator, window, CommandView::navigator_event),
+            cx.subscribe_in(&services.analysis, window, CommandView::analysis_event),
+            cx.subscribe_in(&services.documents, window, CommandView::document_event),
+        ];
+        let mut view = CommandView {
+            services,
+            appearance,
+            focus: focus_handle(tab_index, cx),
+            list,
+            frame: CommandFrame {
+                target: CommandTarget::NoSelection,
+                state: DerivedState::Searching,
+                key: None,
+                request: None,
+                help: None,
+                fields: Arc::from([]),
+                vendor_specific: false,
+                rows_built: 0,
+                rows: Arc::from([]),
+                layer: None,
+                message: Some("선택 없음".into()),
+            },
+            rows: Arc::from([]),
+            painted: Default::default(),
+            mounted: HashMap::new(),
+            cleanup_scheduled: false,
+            tab_index,
+            analysis: None,
+            answer: None,
+            now: None,
+            expected: None,
+            selected: None,
+            generation: 0,
+            busy: false,
+            pending: VecDeque::new(),
+            patches: HashMap::new(),
+            _subscriptions: subscriptions,
+        };
+        view.follow_selection(window, cx);
+        view
+    })
+}
+impl CommandView {
+    pub fn frame(&self, cx: &App) -> CommandFrame {
+        let mut frame = self.frame.clone();
+        let list = self.list.read(cx).frame();
+        frame.rows_built = list.constructed;
+        let painted = self.painted.borrow();
+        frame.rows = list
+            .painted
+            .iter()
+            .filter_map(|(i, _)| painted.get(i).cloned())
+            .collect();
+        frame
+    }
+    pub fn services(&self) -> &CommandServices {
+        &self.services
+    }
+    pub fn expect_form(
+        &mut self,
+        request: FormRequest,
+        key: AnalysisKey,
+        line: LineId,
+        cx: &mut Context<Self>,
+    ) -> Result<(), CommandError> {
+        if self
+            .services
+            .documents
+            .read(cx)
+            .snapshot(key.document)
+            .is_none_or(|snapshot| {
+                snapshot.revision != key.revision || snapshot.text.line(line).is_none()
+            })
+        {
+            return self.refuse("현재 텍스트 분석이 필요함", cx);
+        }
+        self.invalidate(cx);
+        self.frame.target = CommandTarget::Pending {
+            document: key.document,
+            line,
+        };
+        self.expected = Some((request, key, line));
+        self.frame.request = Some(request);
+        self.frame.key = Some(key);
+        self.frame.state = DerivedState::Searching;
+        self.frame.message = Some("찾는 중".into());
+        cx.notify();
+        Ok(())
+    }
+    pub fn set_form(
+        &mut self,
+        answer: Arc<FormAnswer>,
+        now: Now,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), CommandError> {
+        if self.expected != Some((answer.request, answer.key, answer.line))
+            || freshness(&answer.key, &now).contains(&Freshness::Stale)
+            || self
+                .services
+                .documents
+                .read(cx)
+                .snapshot(answer.key.document)
+                .is_none_or(|snapshot| snapshot.revision != answer.key.revision)
+            || self
+                .selected
+                .is_some_and(|selected| selected != (answer.key.document, answer.line))
+        {
+            return Ok(());
+        }
+        self.invalidate(cx);
+        self.now = Some(now);
+        self.frame.state = DerivedState::Searching;
+        self.frame.message = Some("찾는 중".into());
+        self.frame.key = Some(answer.key);
+        self.frame.request = Some(answer.request);
+        if let Err(error) = &answer.value {
+            self.frame.state = DerivedState::Unavailable(Arc::from(match error {
+                hbs_plan::FormError::FileUnknown { file } => format!("계획에 파일 {file} 없음"),
+                hbs_plan::FormError::LineUnknown { .. } => "선택한 원문 줄이 없음".to_owned(),
+                hbs_plan::FormError::SourceMismatch { .. } => {
+                    "분석한 인자 범위와 원문이 다름".to_owned()
+                }
+            }));
+            self.frame.message = Some(crate::state::label(&self.frame.state).into());
+            cx.notify();
+            return Ok(());
+        }
+        self.answer = Some(answer.clone());
+        self.frame.help = answer.help.clone();
+        let analysis = self
+            .analysis
+            .clone()
+            .filter(|analysis| analysis.key == answer.key);
+        let generation = self.generation;
+        self.busy = true;
+        let task = cx.background_spawn(async move {
+            let (target, mut fields, vendor) = crate::rows::fields(&answer);
+            crate::rows::diagnose(Arc::make_mut(&mut fields), analysis.as_deref());
+            let rows = crate::rows::build(&answer, &fields, analysis.as_deref());
+            (target, fields, vendor, rows)
+        });
+        cx.spawn(async move |view, cx| {
+            let (target, fields, vendor, rows) = task.await;
+            view.update(cx, |view, cx| {
+                if generation != view.generation {
+                    cx.background_spawn(async move {
+                        drop((fields, rows));
+                    })
+                    .detach();
+                    return;
+                }
+                view.frame.target = target;
+                view.frame.vendor_specific = vendor;
+                view.replace_fields(fields, rows, cx);
+                view.busy = false;
+                view.refresh_state();
+                view.start_change(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        Ok(())
+    }
+    pub fn set_analysis(
+        &mut self,
+        analysis: Option<Arc<DocumentAnalysis>>,
+        now: Option<Now>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), CommandError> {
+        if let Some(analysis) = &analysis
+            && (self
+                .selected
+                .is_some_and(|(document, _)| document != analysis.key.document)
+                || self
+                    .expected
+                    .is_some_and(|(_, key, _)| key.document != analysis.key.document))
+        {
+            return Ok(());
+        }
+        let old = std::mem::replace(&mut self.analysis, analysis);
+        cx.background_spawn(async move {
+            drop(old);
+        })
+        .detach();
+        self.now = now;
+        self.frame.layer = self.analysis.as_ref().and_then(|a| match &a.layers[2] {
+            hbs_workspace::LayerState::Unavailable(reason)
+                if a.layers[..2]
+                    .iter()
+                    .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
+            {
+                Some(
+                    format!(
+                        "DUT 프로필과 벤치: 쓸 수 없음({})",
+                        hbs_workspace::layer_reason_text(reason)
+                    )
+                    .into(),
+                )
+            }
+            _ => None,
+        });
+        self.refresh_state();
+        if self
+            .answer
+            .as_ref()
+            .zip(self.analysis.as_ref())
+            .is_some_and(|(answer, analysis)| answer.key == analysis.key)
+        {
+            self.pending.push_back(crate::interaction::Change::Findings);
+            self.start_change(cx);
+        }
+        cx.notify();
+        Ok(())
+    }
+    pub fn input(&self, index: usize) -> Option<Entity<TextInput>> {
+        self.mounted
+            .get(&index)
+            .map(|mounted| mounted.input.clone())
+    }
+    pub(crate) fn refresh_state(&mut self) {
+        self.frame.state = crate::state::state(self.analysis.as_deref(), self.now.as_ref());
+        if self
+            .answer
+            .as_ref()
+            .zip(self.now.as_ref())
+            .is_some_and(|(answer, now)| freshness(&answer.key, now).contains(&Freshness::Stale))
+        {
+            self.frame.state = DerivedState::Stale;
+        }
+        if matches!(self.frame.target, CommandTarget::Pending { .. })
+            && matches!(
+                self.frame.state,
+                DerivedState::Current | DerivedState::Stale
+            )
+        {
+            self.frame.state = DerivedState::Searching;
+        }
+        self.frame.message = Some(match self.frame.target {
+            CommandTarget::NoSelection => "선택 없음".into(),
+            CommandTarget::NotACommand => "명령 줄 아님".into(),
+            CommandTarget::Pending { .. } | CommandTarget::Command { .. } => {
+                crate::state::label(&self.frame.state).into()
+            }
+        });
+    }
+    pub(crate) fn invalidate(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.busy = false;
+        self.pending.clear();
+        self.patches.clear();
+        self.mounted.clear();
+        self.frame.vendor_specific = false;
+        let old = (
+            std::mem::replace(&mut self.frame.fields, Arc::from([])),
+            std::mem::replace(&mut self.rows, Arc::from([])),
+            self.answer.take(),
+            self.frame.help.take(),
+        );
+        cx.background_spawn(async move {
+            drop(old);
+        })
+        .detach();
+        self.list.update(cx, |list, cx| {
+            list.clear_selection(cx);
+            list.set_count(0, cx);
+        });
+    }
+    pub(crate) fn replace_fields(
+        &mut self,
+        fields: Arc<[FieldRecord]>,
+        rows: Arc<[crate::rows::Row]>,
+        cx: &mut Context<Self>,
+    ) {
+        let old = (
+            std::mem::replace(&mut self.frame.fields, fields),
+            std::mem::replace(&mut self.rows, rows),
+        );
+        self.list
+            .update(cx, |list, cx| list.set_count(self.rows.len(), cx));
+        cx.background_spawn(async move {
+            drop(old);
+        })
+        .detach();
+    }
+    pub(crate) fn refuse<T>(
+        &mut self,
+        reason: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<T, CommandError> {
+        let error = CommandError::Unavailable(reason.to_owned().into());
+        self.notice(error.clone(), cx);
+        Err(error)
+    }
+    pub(crate) fn notice(&mut self, error: CommandError, cx: &mut Context<Self>) {
+        let message: SharedString = error.to_string().into();
+        self.frame.message = Some(message.clone());
+        cx.emit(CommandEvent::Notice(message));
+        cx.notify();
+    }
+    fn follow_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selection = self.services.navigator.read(cx).selection();
+        let selected = selection
+            .as_ref()
+            .map(|selection| (selection.document, selection.line));
+        if selected == self.selected {
+            return;
+        }
+        self.selected = selected;
+        self.expected = None;
+        self.invalidate(cx);
+        self.analysis = None;
+        self.frame.layer = None;
+        self.now = None;
+        self.frame.key = None;
+        self.frame.request = None;
+        self.frame.target = selected.map_or(CommandTarget::NoSelection, |(document, line)| {
+            CommandTarget::Pending { document, line }
+        });
+        self.refresh_state();
+        self.request_current(window, cx);
+        cx.notify();
+    }
+    fn request_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((document, line)) = self.selected else {
+            return;
+        };
+        let analysis = self.services.analysis.read(cx).snapshot(document);
+        let now = self.services.analysis.read(cx).now(document);
+        let Some(key) = analysis.as_ref().map(|analysis| analysis.key) else {
+            return;
+        };
+        let _ = self.set_analysis(analysis, now, window, cx);
+        if now.is_none_or(|now| freshness(&key, &now).contains(&Freshness::Stale))
+            || self.expected.is_some_and(|(_, expected, expected_line)| {
+                expected == key && expected_line == line
+            })
+        {
+            return;
+        }
+        match self.services.analysis.update(cx, |analysis, cx| {
+            analysis.form(document, key.revision, line, cx)
+        }) {
+            Ok(request) => {
+                let _ = self.expect_form(request, key, line, cx);
+            }
+            Err(error) => {
+                self.invalidate(cx);
+                self.expected = None;
+                self.frame.request = None;
+                self.frame.state = match error {
+                    hbs_workspace::AnalysisError::AnalysisPending => DerivedState::Searching,
+                    hbs_workspace::AnalysisError::Unavailable(reason) => DerivedState::Unavailable(
+                        Arc::from(hbs_workspace::layer_reason_text(&reason)),
+                    ),
+                    hbs_workspace::AnalysisError::UnknownDocument => {
+                        DerivedState::Unavailable(Arc::from("문서가 닫힘"))
+                    }
+                    hbs_workspace::AnalysisError::StaleBase { .. } => DerivedState::Stale,
+                    other => DerivedState::Unavailable(Arc::from(format!(
+                        "이 버전이 모르는 값 {other:?}"
+                    ))),
+                };
+                self.frame.message = Some(crate::state::label(&self.frame.state).into());
+                cx.notify();
+            }
+        }
+    }
+    fn navigator_event(
+        &mut self,
+        _: &Entity<Navigator>,
+        _: &NavigatorEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.follow_selection(window, cx);
+    }
+    fn analysis_event(
+        &mut self,
+        _: &Entity<Analysis>,
+        event: &AnalysisEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            AnalysisEvent::Form(answer) => {
+                if let Some(now) = self.services.analysis.read(cx).now(answer.key.document) {
+                    let _ = self.set_form(answer.clone(), now, window, cx);
+                }
+            }
+            AnalysisEvent::Updated { id, analysis }
+                if self.selected.is_some_and(|selected| selected.0 == *id) =>
+            {
+                let now = self.services.analysis.read(cx).now(*id);
+                let _ = self.set_analysis(Some(analysis.clone()), now, window, cx);
+                self.request_current(window, cx);
+            }
+            AnalysisEvent::Stale { id }
+                if self.selected.is_some_and(|selected| selected.0 == *id) =>
+            {
+                self.now = self.services.analysis.read(cx).now(*id);
+                self.refresh_state();
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+    fn document_event(
+        &mut self,
+        _: &Entity<Documents>,
+        event: &DocumentEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            DocumentEvent::Changed { id, snapshot }
+                if self.frame.key.is_some_and(|key| key.document == *id) =>
+            {
+                if let Some(now) = &mut self.now {
+                    now.revision = snapshot.revision;
+                }
+                self.patches.clear();
+                self.frame.state = DerivedState::Stale;
+                self.frame.message = Some("낡음".into());
+                cx.notify();
+            }
+            DocumentEvent::Closed { id }
+                if self.frame.key.is_some_and(|key| key.document == *id)
+                    || self.selected.is_some_and(|selected| selected.0 == *id) =>
+            {
+                self.selected = None;
+                self.expected = None;
+                self.analysis = None;
+                self.frame.layer = None;
+                self.now = None;
+                self.invalidate(cx);
+                self.frame.target = CommandTarget::NoSelection;
+                self.frame.key = None;
+                self.frame.request = None;
+                self.frame.vendor_specific = false;
+                self.frame.state = DerivedState::Unavailable(Arc::from("문서가 닫힘"));
+                self.frame.message = Some(crate::state::label(&self.frame.state).into());
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+}
+impl EventEmitter<CommandEvent> for CommandView {}
+impl Focusable for CommandView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.list.focus_handle(cx)
+    }
+}
+impl Render for CommandView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (label, icon, tone) = match &self.frame.target {
+            CommandTarget::NoSelection if self.frame.state == DerivedState::Searching => (
+                "선택 없음".to_owned(),
+                hbs_ui::icons::Icon::Info,
+                hbs_ui::StatusTone::Hint,
+            ),
+            CommandTarget::NotACommand if self.frame.state == DerivedState::Current => (
+                "명령 줄 아님".to_owned(),
+                hbs_ui::icons::Icon::Info,
+                hbs_ui::StatusTone::Hint,
+            ),
+            _ => {
+                let (icon, tone) = crate::state::icon(&self.frame.state);
+                (crate::state::label(&self.frame.state), icon, tone)
+            }
+        };
+        let badge =
+            hbs_ui::StatusLabel::new(label.clone(), icon, tone, self.appearance.clone()).ok();
+        let notice = self
+            .frame
+            .message
+            .clone()
+            .filter(|m| m.as_ref() != label)
+            .and_then(|s| {
+                hbs_ui::StatusLabel::new(
+                    s,
+                    hbs_ui::icons::Icon::Warning,
+                    hbs_ui::StatusTone::Warning,
+                    self.appearance.clone(),
+                )
+                .ok()
+            });
+        let layer = self.frame.layer.clone().and_then(|s| {
+            hbs_ui::StatusLabel::new(
+                s,
+                hbs_ui::icons::Icon::Warning,
+                hbs_ui::StatusTone::Warning,
+                self.appearance.clone(),
+            )
+            .ok()
+        });
+        focus_scope("command", &self.focus, self.appearance.read(cx).snapshot())
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .children(badge)
+            .children(notice)
+            .children(layer)
+            .child(div().flex_1().min_h_0().child(self.list.clone()))
+    }
+}

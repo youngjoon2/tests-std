@@ -4,8 +4,7 @@ use hbs_schema::{ClockName, Source};
 
 /// What a run drives.
 ///
-/// Stage 1 can express a simulated run only. `Bench` is added by the commit that passes the
-/// stage-3 safety gate (HB-22), so a downstream `match` keeps a wildcard arm:
+/// Downstream matches keep a wildcard for future targets:
 ///
 /// ```compile_fail,E0004
 /// fn label(target: hbs_engine::RunTarget) -> &'static str {
@@ -19,6 +18,8 @@ use hbs_schema::{ClockName, Source};
 pub enum RunTarget {
     /// The twins of `hbs-sim.exe`, on the virtual clock.
     Simulated,
+    /// Bench equipment controlled by a guarded arming session.
+    Bench,
 }
 
 impl RunTarget {
@@ -27,6 +28,7 @@ impl RunTarget {
     pub fn source(&self) -> Source {
         match self {
             RunTarget::Simulated => Source::Simulated,
+            RunTarget::Bench => Source::Bench,
         }
     }
 
@@ -36,6 +38,7 @@ impl RunTarget {
     pub fn clock(&self) -> ClockName {
         match self {
             RunTarget::Simulated => ClockName::Virtual,
+            RunTarget::Bench => ClockName::Engine,
         }
     }
 }
@@ -44,7 +47,46 @@ impl RunTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunConfig {
     pub target: RunTarget,
+    pub session: SessionShape,
     /// The `deadline_ms` the engine puts on every call. The host owns the value
     /// (`hbs_cli::CALL_DEADLINE_MS`); the engine only carries it.
     pub call_deadline_ms: u64,
+}
+
+/// The session's safety machinery, distinct from the origin of its values.
+/// A bench target always requires arming, independently of the rehearsal shape.
+///
+/// ```compile_fail,E0451
+/// let shape = hbs_engine::SessionShape { arming: true };
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionShape {
+    arming: bool,
+}
+
+impl SessionShape {
+    pub const SIMULATOR: Self = Self { arming: false };
+
+    #[cfg(feature = "fixtures")]
+    pub(crate) const REHEARSAL: Self = Self { arming: true };
+
+    /// Whether this session needs the arming state machine. This grants no permission.
+    pub fn requires_arming(self) -> bool {
+        self.arming
+    }
+}
+
+impl RunConfig {
+    pub fn requires_arming(self) -> bool {
+        self.target == RunTarget::Bench || self.session.requires_arming()
+    }
+
+    /// The single mapping from a session and target to its engine clock.
+    pub fn clock(self) -> ClockName {
+        if self.requires_arming() {
+            ClockName::Engine
+        } else {
+            self.target.clock()
+        }
+    }
 }

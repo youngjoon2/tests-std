@@ -1,7 +1,9 @@
 mod breakaway;
 mod directives;
+mod loopback;
 mod peer;
 mod run_bounded;
 mod scratch;
+mod started;
 mod supervise;
 mod support;

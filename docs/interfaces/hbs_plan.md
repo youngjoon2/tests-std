@@ -338,7 +338,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 
 부록 A 4.2절의 1~13번이 이 절의 글이다. 줄이면:
 
-1. **파일과 이름(설계 6.8절).** `import`는 들여온 파일의 그룹만 들여온다(테스트와 그 파일의 `import`는 아니다). 그룹은 자기를 정의한 파일의 이름 공간에서 펼친다. 서로 들여오는 파일은 순환의 `import` 줄마다 `import-cycle`, 보이는 같은 이름의 그룹 둘은 `import` 줄의 `group-duplicate`다. `ImportTarget`의 `Missing`과 `NotText`는 `import-missing`, `CaseMismatch`는 `import-case`, `PathForm`은 `import-path`, `Unreadable`은 `import-unreadable`이다(범위: `import` 줄의 경로 토큰. 꾸러미 S2-C 결정 23절 10: 두 읽기 결과는 버리지 않는다). `call dut.<이름>`은 프로필의 절차 파일에서, `call <팩>.<이름>`은 레지스트리의 그룹 명령과 `pack_groups`가 가리키는 그 명령 파일에서 푼다.
+1. **파일과 이름(설계 6.8절).** `import`는 들여온 파일의 그룹만 들여온다(테스트와 그 파일의 `import`는 아니다). 그룹은 자기를 정의한 파일의 이름 공간에서 펼친다. 서로 들여오는 파일은 순환의 `import` 줄마다 `import-cycle`, 보이는 같은 이름의 그룹 둘은 `import` 줄의 `group-duplicate`다. `ImportTarget`의 `Missing`과 `NotText`는 `import-missing`, `CaseMismatch`는 `import-case`, `PathForm`은 `import-path`, `Unreadable`은 `import-unreadable`이다. S3-CX a의 작은 계약 변경으로 이 진단의 메시지는 기존 문장 뒤에 `: <쓴 import 경로>: <detail>`을 붙인다. 읽기 실패의 원인과 입력 한도를 버리지 않는다(범위: `import` 줄의 경로 토큰. 꾸러미 S2-C 결정 23절 10: 두 읽기 결과는 버리지 않는다). `call dut.<이름>`은 프로필의 절차 파일에서, `call <팩>.<이름>`은 레지스트리의 그룹 명령과 `pack_groups`가 가리키는 그 명령 파일에서 푼다.
 2. **펼침과 그 대응표(설계 5장, ACC-2.4).** 그룹의 `call`은 호출 자리와 펼친 줄을 자식으로 가진 `Call` 노드다. 단계 참조는 3.2절. 매개변수는 펼칠 때 갈아 끼운다: 값 매개변수는 부르는 쪽의 `PlanValue`나 선언된 기본값(`Literal`), 역할 매개변수는 부르는 쪽의 역할. 정적 검사는 펼친 노드에서 돈다. 펼친 줄의 진단은 그룹 파일의 진단(`foreign_diagnostics`)이고, 테스트 파일의 `call` 줄은 계획을 돌지 못하게 하는 `call-has-errors` 하나를 받는다. 되부름은 `group-recursion`, 깊이는 `hbs_catalog::MAX_CALL_DEPTH`, 크기는 `MAX_PLAN_NODES`로 묶는다(`expansion-limit`).
 3. **반복(설계 6.8절).** `Repeat`과 `ForEach`는 몸을 한 번 가진 노드다. 펼치지 않는다. 반복 변수를 읽는 몸의 정적 검사는 나열한 값마다 돈다. 상한은 `MAX_REPEAT`, `MAX_LOOP_DEPTH`, `MAX_EACH_VALUES`(`repeat-limit`).
 4. **값.** 3.3절. `$dut.<path>`가 실행의 프로필이나 목록의 프로필에 없으면 `dut-value-missing`(데이터: `Profile { profile }`). `$name`이 없으면 `ref-unknown`, 타입이 자리에 맞지 않으면 `ref-type`. `let`은 한 범위에서 한 번(`let-duplicate`). 허용 오차 `v +- t`는 `PlanTestExpr::Near`이고 `hbs_schema::Tolerance`로 본다.
@@ -360,7 +360,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 17. **값의 꼴.** `0x`·`0b` 수는 `int`과 `address`에, 소수점 없는 수는 `address`에도 받는다. `'…'`는 `text`에도 받는다. `unit` 타입에는 단위 표의 기호인 낱말이고(없으면 `unit-unknown`, 범위: 그 값), 파생 읽기(`console.number`)의 값은 그 `unit` 인자의 차원의 양이다. 허용 오차는 `==`, `!=`의 값으로만 받는다(다른 자리는 `value-type`, 범위: 그 값). 허용 오차의 차원은 중심과 같거나 비율이어야 하고(`dimension-mismatch`, 범위: 허용 오차), 두 값이 알려지면 `hbs_schema::Tolerance::bounds`의 오류를 허용 오차에 낸다.
 18. **역할의 안전 상태와 프로필.** 프로필이 없으면 `safe_for(None)`이다. 위치를 프로필이 골라야 하고 기본값이 없는 타입(`relay`)의 역할은 그 줄들을 타입에 묶고, 계획에 그 타입과 `RoleSafe::NotKnown`(위치 없음)의 `PlanRole`로 남는다: 빠지지 않고 "모름"으로 보인다(꾸러미 S2-C 결정 35절의 3, 계약 변경, S2-N9b). 계획 글은 ` safe unknown`이다(5절). 그 계획은 프로필이 없어 돌지 않는다.
 19. **들여오기.** 입력이 답을 주지 않은 `import` 줄(그 파일의 `SourceFile::imports`에 줄 id가 없다)은 `import-missing`이다. 한 파일이 같은 이름의 그룹을 둘 정의하면 둘째 `group` 줄의 이름에 `group-duplicate`이다. 같은 이름이 둘 보이는 그룹의 `call` 줄은 노드도 진단도 없다: 그 줄의 진단이 그것을 대신한다. 시험 파일과 그 `import`가 닿는 모든 파일의 `import` 줄을 본다.
-20. **이름의 풀이.** `call` 줄의 이름 하나는 그 줄이 든 파일의 이름 공간이다. `dut.<이름>`은 실행의 프로필의 절차 파일의 그룹이고, 프로필이 없으면 노드도 진단도 없다. 점이 든 다른 이름은 레지스트리의 그룹 명령이고, 멤버 명령이나 `pack_groups`가 그 명령 파일을 주지 않은 그룹 명령은 `unresolved`다. 벤더 동작은 레지스트리가 선언하지 않으므로(OD-44 (c)) `unresolved`(범위: `VENDOR.VERB`)다. 그룹의 정의(매개변수)는 `hbs_catalog::group_command`의 것이고, 그것이 거절한 `param` 줄은 그룹 파일의 `unit-unknown`이나 `value-type`이며 그 `call` 줄은 `call-has-errors`다.
+20. **이름의 풀이.** `call` 줄의 이름 하나는 그 줄이 든 파일의 이름 공간이다. `dut.<이름>`은 실행의 프로필의 절차 파일의 그룹이고, 프로필이 없으면 노드도 진단도 없다. 점이 든 다른 이름은 레지스트리의 그룹 명령이고, 멤버 명령이나 `pack_groups`가 그 명령 파일을 주지 않은 그룹 명령은 `unresolved`다. 벤더 동작은 19절의 색인에 선언된 경우 결합하고, 선언이 없거나 충돌하면 `unresolved`(범위: `VENDOR.VERB`)다. 그룹의 정의(매개변수)는 `hbs_catalog::group_command`의 것이고, 그것이 거절한 `param` 줄은 그룹 파일의 `unit-unknown`이나 `value-type`이며 그 `call` 줄은 `call-has-errors`다.
 21. **역할 인자.** 역할 매개변수의 인자는 부르는 쪽의 역할 이름(낱말)이고, 그 역할의 타입 이름이 매개변수의 타입이어야 한다(아니면 `value-type`, 범위: 그 값). 그룹이 역할 매개변수가 아닌 역할을 쓰면 `role-unknown`이다(설계 6.8절).
 22. **프로필 없는 `$dut.`.** 실행의 프로필이 없으면 `$dut.` 값은 알려지지 않아 그 줄은 노드가 없고 진단도 없다: 계획의 `profile()`이 없음이 그것을 말한다.
 23. **한 실행의 파일들.** `role-conflict`는 두 파일의 `PlanRole`이 타입 id나 위치에서 다를 때이고, 앞 파일의 것이 실행의 역할이다. 그 진단의 데이터는 그 역할을 처음 묶은 시험 파일이다(`File { input: <그 파일의 다이제스트> }`, 꾸러미 S2-C 결정 39절의 2, `fix.md`의 C2): 바로 앞 입력이 아니라 실행의 역할이 온 파일이다. 두 입력이 한 파일을 함께 가지면 그 파일의 같은 진단은 한 번이다.
@@ -449,7 +449,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | `stop-without-start` | error | 잡은 `start`가 없는 핸들의 `stop`·`attach` | 핸들 이름 |
 | `start-duplicate` | error | 이미 잡힌 핸들의 `start` | 핸들 이름 |
 | `unguarded-not-allowed` | error | 프로필의 `allow_unguarded`에 없는 `unguarded` 동작 | `ROLE.VERB` |
-| `vendor-action` | hint | 벤더 동작(OD-21) | `ROLE.VENDOR.VERB` |
+| `vendor-action` | hint | 선언된 벤더 동작(19절) | `VENDOR.VERB` |
 | `stimulus-unconfirmed` | warning | 확인되지 않는 자극 뒤의 `never`(3.6절) | 키워드 `never` |
 | `safe-word-unknown` | error | 역할의 `safe` 낱말이 타입의 위치가 아니다 | `uses`의 역할 토큰 |
 | `safe-word-missing` | error | 위치가 있고 기본값이 없는 타입의 역할이 `safe`를 쓰지 않았다 | `uses`의 역할 토큰 |
@@ -508,7 +508,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | 자원 | `start-duplicate` | `start … as h` 때 h가 이미 잡혀 있다 | 그 줄의 핸들 이름 | 없음 | 없음 | |
 | 자원 | `left-held`(경고) | 아래 목록 | 잡은 줄의 `ROLE.VERB`, `start`면 핸들 이름 | 없음 | 남음 | 위치를 프로필이 고르고 기본 위치가 없는 타입의 상태 쌍만 예(4.13절의 머리) |
 | 허용 없는 unguarded | `unguarded-not-allowed` | 그 역할에 대한 효과가 `unguarded`인 동작이 프로필의 `allow_unguarded`에 `<역할>.<동작>`으로 없다 | `ROLE.VERB` | 없음 | 남음 | 예 |
-| 벤더 동작 | `vendor-action`(힌트) | 벤더 동작 줄(OD-21). 사례가 없다(4.13.5) | `ROLE.VENDOR.VERB` | 없음 | 남음 | |
+| 벤더 동작 | `vendor-action`(힌트) | 19절의 선언된 벤더 동작 줄 | `VENDOR.VERB` | 없음 | 남음 | |
 | 확인되지 않는 자극 | `stimulus-unconfirmed`(경고) | 3.6절: 확인 읽기가 없거나, 그 출처가 기댈 수 있는 그룹(확인 읽기의 그룹, 타입의 멤버 없는 그룹)을 DUT 역할의 `needs`가 다 들지 않는다 | 키워드 `never` | 없음 | 남음 | 아니오: 프로필이 없으면 어느 그룹도 보장되지 않는다(3.6절) |
 | 안전 위치 | `safe-word-unknown`, `safe-word-missing` | 4.10절의 8. `uses` 줄이 묶는 역할만 본다 | `uses`의 역할 토큰 | 없음 | 역할이 묶이지 않는다: 엔진이 안전하게 할 수 없는 역할이다 | 예 |
 | 안전 차례 | `safe-order-unknown` | 실행의 프로필의 `safe_order`가 프로필에 없는 역할을 든다. 이름마다 하나, `safe_order`에 쓴 차례 | 시험 파일의 `0..0` | `SafeOrder { profile, role: <그 이름> }` | 계획은 돌지 않는다 | 예 |
@@ -606,7 +606,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 
 #### 4.13.5 사례가 없는 검사
 
-- `vendor-action`: 벤더 동작의 선언은 아직 열린 결정이다(OD-44 (c): 계약 34나 35, `hbs_catalog.md` 23.9절). 레지스트리에 벤더 동작이 없으므로 풀리는 벤더 동작 줄이 없고 힌트가 설 줄도 없다. 벤더 동작을 두는 계약이 사례를 쓴다.
+- `vendor-action`: 19절의 선택 팩 벤더 선언을 결합한 줄에 힌트 하나를 낸다. 선언 없는 줄은 unresolved이며 기본 동작을 대신 고르지 않는다.
 - 모델 조건의 사건(꾸러미 S2-C 결정 23절의 8): 결정 31절의 1이 사전 점검의 거절로 정했다. `build`의 입력에는 모델이 없다. 사례는 `tests/preflight`의 `a_model_condition_that_reads_an_event_cannot_simulate`이고, 답은 `CannotSimulate`(`subject`는 `역할.읽기`, 6.2절)다. 결정이 말한 "모델 파일의 범위"는 싣지 못한다: `SimModel`의 조건은 범위가 그 조건 글 안의 것이고 파일의 자리를 지니지 않으며, `Refusal::source`는 계획 파일의 자리다. 2단계에는 이 꼴(`source: None`, `CannotSimulate`, `subject`는 `역할.읽기`)로 둔다(꾸러미 S2-C 결정 42절의 3). 이것은 한계다(10절): 모델 규칙의 파일 범위는 나중 계약의 후보다(15절의 82).
 
 #### 4.13.6 fixture와 시험
@@ -627,7 +627,7 @@ S2-N9b가 닫았다(13.5절): 사례마다 `build`(실패 파일은 `.diag`, 통
 
 - `a_check_of_the_profile_column_stands_with_the_profile_only`: 4.13.2절의 실패 파일마다 프로필로 지으면 `.diag`이고, 프로필 없이 지으면(OD-70 (a)) 그 종류의 진단이 하나도 없거나 `.diag`의 것 그대로다. 진단이 없어지는 검사의 목록이 4.13.1절 "프로필" 칸의 손 상수(표의 차례로 열셋)와 같다. 잡는 변이: 칸의 검사가 프로필 없이 도는 것, 칸 밖의 검사(`stimulus-unconfirmed` 같은)가 프로필 없이 서지 않는 것.
 - `the_rows_marked_for_a_part_stand_without_a_profile_for_the_other_part`: 칸이 일부만 `예`인 두 행의 나머지가 프로필 없이 선다. 타입에 없는 `needs` 그룹(`group-missing` (a)), 타입이 안전 동작을 정하는 쌍(`supply@1`의 `on`)과 `start` 핸들의 `left-held`.
-- `a_vendor_action_line_is_unresolved_and_the_plan_does_not_run`: 4.13.5절의 `vendor-action`이 3단계로 미뤄진 상태(OD-44 (c), 꾸러미 S2-C 결정 56절)를 고정한다. 벤더 동작 줄은 프로필이 있든 없든 `VENDOR.VERB`에 `unresolved` 하나(심각도 `unresolved`, 데이터 없음)이고, 힌트 `vendor-action`은 어디에도 없고, 그 줄은 노드가 없고, 계획은 돌지 않는다. 같은 답을 이미 보던 시험은 `tests/cases`의 `later_forms_are_bound_by_contract_25`(1단계 레지스트리, 다른 오류와 함께)와 `tests/handover`(돌 수 있는지는 보지 않는다)다.
+- `an_undeclared_vendor_action_line_is_unresolved_and_the_plan_does_not_run`: 선언 없는 레지스트리의 기존 거부를 보존한다. `descriptor_contract::binding`은 선언된 벤더의 결합·힌트·폼·완성과 시뮬레이션 거부, 정확한 벤치 제공자, 인자 오류를 확인한다.
 
 #### 4.13.7 정한 것
 
@@ -775,7 +775,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> 
 - **`$name`**(계약 27 행 b). 값 자리에서 친 글이 `$`로 시작하면 `$dut.` 값 뒤에 캐럿 줄이 읽을 수 있는 `$name` 가운데 타입이 맞는 것을 선언한 줄의 차례로 낸다(`CandidateKind::Reference`, 도움말 없음). 이름의 범위는 4.10절의 15다: 그룹 안이면 그 그룹의 값 매개변수(타입은 `hbs_catalog::group_command`가 정의한 것. 역할 매개변수는 값이 아니다), 캐럿 줄을 품은 `for each`의 변수, 그 그룹 안에서 캐럿 줄 위의 `let`. 테스트 안이면 파일 `setup`의 `let`, 그다음 캐럿 줄을 품은 `for each`의 변수와 테스트 안에서 캐럿 줄 위의 `let`. 파일 `setup`이면 그 안의 앞선 `let`, 파일 `teardown`이면 파일 `setup`의 `let`과 그 안의 앞선 `let`. `repeat`나 `for each` 안에서 선언한 이름은 그 안에서만 보인다(결합이 그 몸을 나가며 이름을 버린다).
   - 타입: `let`은 원천 읽기의 필드(쓴 필드, 아니면 기본 필드, 아니면 하나뿐인 필드)나 앞선 `$name`의 타입, 반복 변수는 나열한 값들의 타입을 결합처럼 합친 것(`value::listed`와 `unify`), 매개변수는 선언 타입이다. 맞음은 결합의 `ref-type`과 같은 규칙(`value::fits`)이다. 타입을 여기서 알 수 없는 이름(`call`의 출력을 읽는 `let`, 글로 쓴 값이 아닌 것을 나열한 반복)은 내지 않는다: 결합에서도 어느 타입에도 맞지 않는다(`ref-type`). 조건의 왼쪽의 `$name`은 이 판이 내지 않는다(15절의 100).
 - `call` 뒤의 그룹에서 파일의 그룹과 절차의 `help`는 없다(`None`). 그룹의 `about`을 그 후보의 도움말로 볼지는 정해지지 않았다: 레지스트리의 그룹 명령은 `hbs_catalog::group_command`가 `about`을 `help`로 옮기지만 파일의 그룹에는 그런 선언이 없다. 표의 경우는 `about` 없는 그룹이다(주도 세션에 요청).
-- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 넷. `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). G 차선은 이 표를 다시 쓰지 않는다.
+- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 다섯(S3-N2 판정 30의 `protection_state` 포함, `needs`에 없는 watchdog 읽기는 제외). `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). G 차선은 이 표를 다시 쓰지 않는다.
 
 ## 9. 보장
 
@@ -810,7 +810,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> 
 
 ## 11. 이 단계에 없는 것
 
-2단계의 단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). 3단계의 계약 25 넓힘이 새로 둔 자리(함수 다섯의 오류 열거)는 18.7절이 적고 S3-N9p가 없앤다. S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 그 표식이 없다는 것은 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 본다(`tools/README.md`). S2-N9b 뒤 `tests/skeleton/`의 시험 하나가 `src/`의 모든 파일(`fixtures/checks.rs` 포함)을 손으로 나열해 같은 것을 보았고, 단계 끝 손질 S2-D3이 그 시험을 지웠다: 표식의 낱말을 글로 적은 그 시험이 단계 끝 gate에 걸리고, gate가 하는 일의 좁은 사본이었다.
+2단계의 단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 이 크레이트에 남지 않았다(부록 A 4.6절의 9). 3단계 계약 25 넓힘의 함수 다섯도 S3-N9p가 구현하여 단계 갈래가 없다(18.7절). S2-N9a가 `build`(프로필이나 파일이 없는 입력), `build_run`, `close_imports`, `complete`의 골격과 `PlanKind::NotInThisStage`, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`를, S2-N9b가 `preflight`의 골격과 `PreflightKind::NotInThisStage`를 없앴다. 그 표식이 없다는 것은 단계 끝 gate(`-Mode full -StageEnd`)가 `legacy/` 밖의 모든 `.rs` 파일에서 본다(`tools/README.md`). S2-N9b 뒤 `tests/skeleton/`의 시험 하나가 `src/`의 모든 파일(`fixtures/checks.rs` 포함)을 손으로 나열해 같은 것을 보았고, 단계 끝 손질 S2-D3이 그 시험을 지웠다: 표식의 낱말을 글로 적은 그 시험이 단계 끝 gate에 걸리고, gate가 하는 일의 좁은 사본이었다.
 
 정적 검사(4.12절, 4.13절)도 S2-N9b가 채웠다. 아직 열린 것: 편집 영향(OD-37). 코드 명령은 5단계(계약 39)다.
 
@@ -818,7 +818,7 @@ pub fn identity_refusals(plan: &Plan, registry: &Registry, dut: &DutProfile) -> 
 |---|---|
 | 편집 영향 | 아직 열려 있다(OD-37) |
 | 코드 명령의 실행 | 5단계(계약 39). 결합은 줄의 `not-supported-yet`이고 사전 점검은 `NotSupportedYet`이다 |
-| 폼 값, 투영, 닿는 팩 그룹 파일, `settings`·`target` 검사의 본문 | 3단계 물결 1의 S3-N9p(18.7절) |
+| 폼·투영의 앱 소비, 닿는 그룹·설정 검사의 CLI 소비 | 본문은 S3-N9p 완료, 소비는 S3-GW1·S3-GW2·S3-N6·S3-ON |
 | 폼 값의 `벤더 고유` 칸을 채우기, 기술 파일을 타입에 대는 검사, 벤더 동작의 결합 | 3단계의 계약 35(S3-C3a d)와 S3-N9d(18.3절의 규칙 7) |
 
 ## 12. fixture
@@ -917,6 +917,10 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 - **이 크레이트 밖**(본문 2. 꾸러미 S2-C 결정 49절 뒤의 S2-N9c 문단이 범위를 넓혔다). `hbs_engine`의 시험 `tests/stage_two/streams.rs`의 `a_derived_reading_is_not_run_and_always_on_an_event_is_refused_by_the_planner`(옛 이름 `…_does_not_fit`)는 창 안 `always uart.line contains "OK"`에 계획기의 거부를 기대한다: `uart.line`의 범위에 선 `always-on-event` 하나이고 계획은 실행할 수 없다. 같은 시험의 파생 읽기 넷은 그대로다. 엔진의 맞춤(E9의 `ContextMismatch`, `hbs_engine.md` 3절의 4번)은 그대로 엔진의 방어로 남는다: `build`를 거친 계획은 그 꼴을 들지 않는다. `hbs_engine.md`의 16.27절의 16, 16.28절의 요청 2, 16.33절의 3과 그 시험 줄과 요청 1을 이 거부에 맞췄다.
 - **완성**(본문 2). 창 안 `always`와 `watch always`의 조건에서 `complete`는 레벨 읽기만 낸다(8절의 "조건의 읽기", 15절의 102). 표에 `levels_in_an_always_of_a_window`를 더했다. `completion_table`의 `an_always_in_a_window_offers_the_levels_only`가 그 경우를 선언과 대 보고, `binding::completion`의 `a_condition_offers_the_readings_its_line_may_read`가 조건의 줄마다(창 안의 `expect`, `never`, `let`, `always`, 테스트의 `watch never`, `watch always`, `expect`, `wait until`) 낸 읽기를 본다.
+
+### 13.7 S3-N9p가 닫은 것
+
+계약 25 넓힘의 다섯 함수 본문을 구현했다. 기존 결합·한계 규칙과 타입 문법을 공유하고, 손 폼 9개와 손 투영 2개에 공개 함수의 답을 견준다. 설정 자리 글 문법은 판정 23절의 3을 따른다. 단계 갈래를 제거했으며 본문과 남은 소비자는 18.7절, 시험은 18.11절, 작은 계약 보강은 18.12절에 적었다.
 
 ## 14. 만든 방법
 
@@ -1091,9 +1095,9 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 ```rust
 // 폼 값 (form.rs, 18.3)
-pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnswer, FormError>;   // 골격
+pub fn form(input: &PlanInput<'_>, file: usize, line: LineId) -> Result<FormAnswer, FormError>;   // 본문
 pub enum FormAnswer { NotACommand, Unresolved { line: LineId, arguments: Vec<WrittenArgument> }, Resolved(Form) }
-pub struct Form { pub line: LineId, pub command: FormCommand, pub vendor_specific: bool,
+pub struct Form { pub line: LineId, pub command: FormCommand, pub vendor_specific: bool, pub vendor_sources: Vec<(TypeName, TypeName)>,
     pub fields: Vec<FormField>, pub extra: Vec<WrittenArgument> }
 pub enum FormCommand { Action { role: Name, type_id: TypeId, verb: Name, vendor: Option<Name> },
     Call { name: TypeName, origin: CallOrigin }, Start { role: Name, type_id: TypeId, stream: Name } }
@@ -1102,10 +1106,10 @@ pub struct FormField { pub name: Name, pub value_type: ValueType, pub units: Vec
     pub written: Option<WrittenArgument> }
 pub enum FieldLimit { Bound(Box<EffectiveLimit>), Unbound { kind: Name }, NoProfile { kind: Name }, AtCall { kind: Name } }
 pub struct WrittenArgument { pub name: Option<Spanned<Name>>, pub value: Spanned<String> }
-pub enum FormError { FileUnknown { file: usize }, LineUnknown { line: LineId }, NotInThisStage }
+pub enum FormError { FileUnknown { file: usize }, LineUnknown { line: LineId }, SourceMismatch { line: LineId } }
 
 // 투영 (projection.rs, 18.4)
-pub fn project(plan: &Plan, file: u32) -> Result<Projection, ProjectionError>;                     // 골격
+pub fn project(plan: &Plan, file: u32) -> Result<Projection, ProjectionError>;                     // 본문
 pub struct Projection { pub file: u32, pub setup: Vec<Projected>, pub teardown: Vec<Projected>, pub tests: Vec<TestProjection> }
 pub struct TestProjection { pub test: usize, pub step: StepRef, pub source: SourceMap, pub title: String,
     pub skip: Option<SkipReason>, pub watches: Vec<ProjectedMark>,
@@ -1127,18 +1131,18 @@ pub enum MarkMode { Expect { hold: Option<Length> }, Always, Never, Let { slot: 
 pub enum Length { Known(Nanos), Unknown(LengthUnknown) }
 pub enum LengthUnknown { Action, Until, Slot(SlotId) }
 pub enum Count { Known(u32), Slot(SlotId) }
-pub enum ProjectionError { FileUnknown { file: u32 }, NotInThisStage }
+pub enum ProjectionError { FileUnknown { file: u32 }, InvalidValue { source: SourceMap } }
 
 // 닿는 팩 그룹 파일 (reach.rs, 18.5)
 pub fn reached_pack_groups(scripts: &[&Script], registry: &Registry, offered: &[OfferedGroup<'_>])
-    -> Result<ReachedGroups, ReachError>;                                                          // 골격
+    -> Result<ReachedGroups, ReachError>;                                                          // 본문
 pub struct OfferedGroup<'a> { pub script: &'a Script, pub ids: &'a [CommandId] }
 pub struct ReachedGroups { pub files: Vec<usize>, pub groups: Vec<(CommandId, usize)> }
-pub enum ReachError { OfferedTwice { id: CommandId }, NotInThisStage }
+pub enum ReachError { OfferedTwice { id: CommandId } }
 
 // settings·target 검사 (settings.rs, 18.6)
-pub fn check_device(device: &Device, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<DeviceCheck, SettingsError>;   // 골격
-pub fn check_target(role: &Role, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<TableCheck, SettingsError>;        // 골격
+pub fn check_device(device: &Device, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<DeviceCheck, SettingsError>;   // 본문
+pub fn check_target(role: &Role, schema: Option<&DriverSchema<'_>>, units: &UnitTable) -> Result<TableCheck, SettingsError>;        // 본문
 pub struct DriverSchema<'a> { pub transports: &'a [Name], pub settings: &'a [ParamSchema], pub target: &'a [ParamSchema] }
 pub struct DeviceCheck { pub transport: TransportCheck, pub settings: TableCheck }
 pub enum TransportCheck { Offered, NotOffered { transport: Name, offered: Vec<Name> }, NotChecked }
@@ -1146,10 +1150,10 @@ pub enum TableCheck { SchemaNotGiven, Checked { keys: Vec<KeyCheck>, unknown: Ve
 pub struct KeyCheck { pub name: Name, pub state: KeyState }
 pub enum KeyState { Written { value: Value, range: ByteRange }, Filled { value: Value },
     Refused { written: TreeValue, refusal: ValueRefusal }, Missing, SchemaFault { part: SchemaPart, kind: CatalogKind } }
-pub enum ValueRefusal { Type(CatalogKind), OutOfRange { range: Box<(Value, Value)> } }
+pub enum ValueRefusal { Type(CatalogKind), OutOfRange { range: Box<(Value, Value)> }, Incomparable }
 pub enum SchemaPart { Type, Range, Default }
 pub struct UnknownKey { pub key: String, pub key_range: ByteRange }
-pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
+pub enum SettingsError { NameTwice { name: Name } }
 ```
 
 - 네 몫은 저마다 순수 함수 하나(검사는 둘)이고 파일을 읽지 않는다. 입력은 모두 값이다: 문서 스냅샷, 스크립트, 레지스트리, 프로필, 계획, 벤치 장비, 스키마. 시계, 주소, 맵의 차례에 기대지 않는다.
@@ -1163,7 +1167,7 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 **규칙.**
 
 1. **명령 줄.** 동작 줄(`ROLE.VERB`, `ROLE.VENDOR.VERB`), `call` 줄, `start` 줄이 명령 줄이다. 그 밖의 줄(`wait`, `expect`, `within`, 머리 줄, 명령 줄 아래의 인자 줄과 `in` 줄, 빈 줄, 주석 줄)은 `NotACommand`다. 줄은 그 파일의 스냅샷의 `LineId`로 가리킨다: 그 문서의 줄이 아니면 `FormError::LineUnknown`, `file`이 입력의 파일이 아니면 `FormError::FileUnknown`이다.
-2. **풀림.** 줄은 그 파일 안에서 결합이 푸는 대로 푼다(4.1절, 4.3절, 4.10절의 1, 20, 21). 결합이 그 명령의 선언(타입의 동작, 타입의 스트림, 그룹의 정의)을 찾으면 `Resolved`이고, 찾지 못하면 `Unresolved`다: 이 파일의 `uses`에 없는 역할(`role-unknown`), `uses` 줄이 묶지 못한 역할(`role-undeclared`, `type-ambiguous` 같은 그 줄의 진단), 타입에 없는 동작이나 스트림(`unresolved`), 어디에도 없는 그룹, 정의가 없는 그룹(`group_command`가 거절한 그룹, 4.10절의 20), 그리고 3단계의 모든 벤더 동작 줄(규칙 7). `Unresolved`는 그 줄의 인자 토큰을 줄 차례로 원문 그대로 싣는다(이름 없는 맨 앞 값은 `name`이 없다). 타입, 단위, 범위, 칸을 짓지 않는다. 그래서 "팩이 없는 명령에도 폼이 동작한다(원문 토큰의 글 칸)"(views 1.2절 동작 2)와 "폼 값은 풀린 명령 줄에만 있다"(G OD-42 (a))가 함께 선다.
+2. **풀림.** 줄은 그 파일 안에서 결합이 푸는 대로 푼다(4.1절, 4.3절, 4.10절의 1, 20, 21). 결합이 그 명령의 선언(타입의 동작, 타입의 스트림, 그룹의 정의)을 찾으면 `Resolved`이고, 찾지 못하면 `Unresolved`다: 이 파일의 `uses`에 없는 역할(`role-unknown`), `uses` 줄이 묶지 못한 역할(`role-undeclared`, `type-ambiguous` 같은 그 줄의 진단), 타입에 없는 동작이나 스트림(`unresolved`), 어디에도 없는 그룹, 정의가 없는 그룹(`group_command`가 거절한 그룹, 4.10절의 20), 그리고 선언이 없거나 충돌한 벤더 동작 줄(규칙 7). `Unresolved`는 그 줄의 인자 토큰을 줄 차례로 원문 그대로 싣는다(이름 없는 맨 앞 값은 `name`이 없다). 타입, 단위, 범위, 칸을 짓지 않는다. 그래서 "팩이 없는 명령에도 폼이 동작한다(원문 토큰의 글 칸)"(views 1.2절 동작 2)와 "폼 값은 풀린 명령 줄에만 있다"(G OD-42 (a))가 함께 선다.
 3. **칸.** 선언된 매개변수마다 칸 하나, 선언 차례다: 동작은 타입의 `Verb::params`, `start`는 `Stream::params`, `call`은 그룹 정의의 `params`(`hbs_catalog::group_command`. 역할 매개변수의 타입은 `ValueType::Role`). 이름, 타입, `required`, `primary`, `default`, `range`는 선언 그대로다. 열거의 낱말은 `ValueType::Enum`의 낱말이고 따로 두지 않는다. `units`는 그 타입이 양이면 레지스트리의 표에서 그 차원의 단위(`Registry::units_of`, 표의 차례)이고, 양이 아니면 비었다.
 4. **한계(T-7).** 매개변수가 한계 종류를 선언하면(`Param::limit`) 칸에 `FieldLimit`이 있다. 선언하지 않으면 `None`이다. 묶음은 정적 한계 검사(4.3절, 4.13.1절)와 같은 `DutProfile::limit(역할, 종류)`다.
    - `LimitLookup::Bound(b)`이면 `Bound(EffectiveLimit { kind: b.kind, min: b.min, max: b.max, max_from: Limit, origin: b.origin, min_origin: b.min_origin, min_from: b.min이 있으면 Some(Limit), rating_min: None })`. 정격이 들 자리가 정해지면(18.10절의 1) 그 값은 `hbs_bench::intersect(묶음, nominal, 정격)`의 `Covered` 그대로이고 `max_from`, `min_from`, `rating_min`이 정격을 이름 짓는다(`hbs_bench.md` 31.4절). 3단계의 폼 입력에는 정격이 없다.
@@ -1172,7 +1176,7 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
    - 뜻은 정적 검사의 것이다: 최대 위는 `limit-exceeded`로 거부, 0 아래는 `limit-negative`로 거부, 최소 아래는 허용하고 적는다(`Invoke::below_min`, 화면의 `정격 하한 미만`). 정격이 들면 정격의 최소(`rating_min`) 아래는 거부다(OD-35 (a)). 폼 값은 0을 경계로 짓지 않는다. 뷰는 한계를 다시 견주지 않고 출처(`max_from`, `min_from`, `origin`, `min_origin`, `rating_min`)를 그대로 보인다(G 4.3절의 2).
 5. **범위 둘.** 선언된 범위(`range`, 4.13.1절 `range-exceeded`의 규칙)와 한계(`limit`)는 합쳐 한 범위로 만들지 않는다: 둘의 거부와 허용이 다르다(한계의 최소는 권고다).
 6. **지금 인자와 설정 여부.** `written`은 그 매개변수에 묶인 인자다: 이름 있는 인자는 그 이름의 첫 인자, 이름 없는 맨 앞 값은 `primary`인 매개변수. 이름 토큰과 값 토큰의 범위와 원문을 싣는다(폼 편집은 그 값 토큰 하나를 바꾼다, `hbs_script::edit`). 쓴 값의 해석(단위, 차원, 범위, 한계)은 계획의 진단이 하고(4.3절, 4.13절) 폼 값은 쓴 글을 고치거나 해석을 싣지 않는다. 쓰지 않았으면 `None`이다: 화면의 `설정 안 함`. 그때 `default`가 있으면 그것이 계획이 보낼 값이고 그 출처는 선언이다(3.4절의 `PlanValue::Default`): 쓴 값과 갈린다. 어느 칸도 채우지 않는 인자(선언에 없는 이름, 같은 이름의 둘째 인자, 맨 앞 매개변수가 없는 곳의 이름 없는 값)는 `extra`에 줄 차례로 남는다. 버리지 않는다.
-7. **벤더 고유.** `vendor_specific`은 레지스트리가 그 명령을 벤더 동작으로 선언했는가다. 원천은 계약 35(S3-C3a d)가 정하는 벤더 동작의 선언(기술 파일의 `[verb.<벤더>.<동작>]`, 적재기가 레지스트리로 옮긴다, N OD-76)이고 그 칸을 채우는 것은 S3-N9d다. 3단계의 결합은 벤더 동작 줄을 `unresolved`로 두므로(4.10절의 20) 그 줄의 답은 `Unresolved`이고, `vendor_specific`이 참인 폼 값은 생기지 않는다. 줄이 세 조각(`ign.acme.blink`)이라는 것은 선언이 아니다: 이름에서 짐작하지 않는다(AGENTS 2절의 1). `call`과 `start`의 폼에서는 언제나 거짓이다. `FormCommand::Action::vendor`는 그 줄이 쓴 가운데 이름이고, 풀린 동작에서 `vendor`가 있는 것과 `vendor_specific`이 참인 것은 같은 일이다(S3-N9d 뒤).
+7. **벤더 고유.** 선택된 레지스트리의 vendor 색인이 그 타입/vendor/action을 선언하고 충돌이 없으면 vendor_specific은 참이며 vendor_sources에 호환 제공자의 팩·드라이버를 모두 담는다(19절). 선언 없음과 충돌은 Unresolved다. 이름이 세 조각이라는 이유만으로 선언을 만들지 않는다. call과 start의 vendor_specific은 거짓이고 출처 목록은 비었다.
 
 **보장.** 어떤 입력에도 panic하지 않고 같은 입력에 같은 답이다. 입력을 바꾸지 않는다. 줄이 쓴 인자는 답에 정확히 한 번씩 든다(칸의 `written`, `extra`, `Unresolved`의 `arguments` 가운데 하나). 칸은 선언 차례이고 선언에 없는 칸이 없다. 단위, 기본값, 범위, 한계를 짓지 않는다: 모두 레지스트리, 그룹의 정의, 프로필에서 온다.
 
@@ -1199,7 +1203,7 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 | F7 | `s3_cycle.hbt` 24 `call power_cycle psu=main off_time=$off_time` | `ecu_a` | `Call { power_cycle, File { 0 } }`. 칸 `psu`(`Role(supply)`, 필수), `off_time`(시간, 단위 `ns us ms s min h`, 범위 10 ms ~ 60 s, 필수, 씀 `$off_time`). 한계 없음 | `form_cycle_call` |
 | F8 | `s3_cycle.hbt` 20 `start bus.log as trace` | `ecu_a` | `Start { bus, can@1, log }`, 칸 없음 | `form_cycle_start` |
 | F9 | `checks/unresolved_fail.hbt` 5 `main.boost voltage=12V limit=2A` | `ecu_a` | `Unresolved`, 인자 `voltage=12V`, `limit=2A` | `form_unresolved_verb` |
-| F10 | 18.8절의 글 4번 줄 `ign.acme.blink` | (화면의 꼴) | 레지스트리가 벤더 동작으로 선언한 줄의 꼴: `Resolved`, `Action { ign, relay@1, blink, vendor: acme }`, `vendor_specific` 참, 칸 없음. **3단계의 어떤 입력도 이 답을 내지 않는다**(F21). S3-N9d 뒤의 답을 화면이 그리도록 둔 손 값이고, 그 선언의 꼴(계약 35)을 지어내지 않으려고 매개변수가 없다 | `form_vendor_action` |
+| F10 | 18.8절의 글 4번 줄 ign.acme.blink | 선언된 경우 | Resolved, vendor_specific 참, vendor_sources=[(acme.relay8, acme.relay8)], 빈 params 선언이면 칸 없음. 선언 없는 std 레지스트리는 F21대로 Unresolved | form_vendor_action |
 | F11 | `suite.hbt` 43 `wait 1 s`, 12 빈 줄, 1 `uses supply main` | `ecu_a` | `NotACommand` | |
 | F12 | `file`이 입력에 없음 / 다른 스냅샷의 `LineId` | | `FileUnknown` / `LineUnknown` | |
 | F13 | `suite.hbt` 17 `ign.close` | `ecu_a` | `Resolved`, 칸 없음, `extra` 없음 | |
@@ -1302,16 +1306,16 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 1. **스키마를 받지 못함.** `schema`가 `None`이면 전송은 `NotChecked`, 표는 `SchemaNotGiven`이다. 통과가 아니다(AGENTS 2절의 6): 부르는 쪽은 거부한다.
 2. **전송.** 장비 주소의 전송 낱말(`Device::address`의 `Address::transport`)이 `schema.transports`에 있으면(이름이 같으면) `Offered`, 없으면 `NotOffered { transport, offered }`(드라이버가 선언한 목록 그대로)다. `transports`가 비었으면 모든 주소가 `NotOffered`다(판정의 글자대로, 18.10절의 4). 주소의 꼴과 정규형은 `hbs_bench::TransportAddress::read`(`hbs_bench.md` 31.2절)가 따로 본다.
 3. **스키마 목록.** 한 목록(`settings`나 `target`)에 같은 이름이 둘이면 `SettingsError::NameTwice { name }`이다(고르지 않는다, FB-8). 목록의 항목마다 키 하나를 목록의 차례로 본다(`KeyCheck`).
-4. **스키마의 글.** 항목의 `type`, `range`, `default`는 `hbs_catalog`의 문법으로 읽는다(`hbs_catalog.md` 27절): `read_type_word(type, 단위 표)`, `read_typed_range(range, 타입, 단위 표)`, `read_typed_value(글로 쓴 default, 타입, 단위 표)`. 이 차례로 처음 읽히지 않는 것이 그 키의 `SchemaFault { part, kind }`이고 그 키는 보지 않는다. 같은 문법을 이 크레이트에 다시 쓰지 않는다(AGENTS 10절).
-5. **값.** 표에 그 키가 있으면 그 값을 `read_typed_value(값, 타입, 단위 표)`로 읽는다. 읽히지 않으면 `Refused { written: 쓴 값 그대로, refusal: Type(kind) }`다. 읽혔고 범위가 있는데 그 밖이면(두 끝은 안. 견주는 규칙은 4.13.1절 `range-exceeded`의 것이고, 끝과 견줄 수 없는 값도 범위 안이라 말할 수 없어 밖이다) `Refused { …, OutOfRange { low, high } }`다. 아니면 `Written { value, range: 쓴 값의 범위 }`다. (`OutOfRange`의 `range`는 스키마의 범위 `(아래, 위)`다.) 값을 고치거나 깎거나 버리지 않는다(HB-12, `ux.md` 5절).
+4. **스키마의 글.** 항목의 `type`, `range`, `default`는 `hbs_catalog`의 문법으로 읽는다(`hbs_catalog.md` 27절): `read_type_word(type, 단위 표)`, `read_typed_range(range, 타입, 단위 표)`, `read_setting_value(글로 쓴 default, 타입, 단위 표)`. 이 차례로 처음 읽히지 않는 것이 그 키의 `SchemaFault { part, kind }`이고 그 키는 보지 않는다. 같은 문법을 이 크레이트에 다시 쓰지 않는다(AGENTS 10절).
+5. **값.** 표에 그 키가 있으면 그 값을 `read_setting_value(값, 타입, 단위 표)`로 읽는다. 읽히지 않으면 `Refused { written: 쓴 값 그대로, refusal: Type(kind) }`다. 읽혔고 범위가 있는데 그 밖이면(두 끝은 안. 견주는 규칙은 4.13.1절 `range-exceeded`의 것이고, 두 끝과 모두 견줄 수 있어야 범위 안팎을 판정한다) `Refused { …, OutOfRange { low, high } }`다. 어느 끝과든 견줄 수 없으면 `Refused { …, Incomparable }`다. 범위 안이거나 범위가 없으면 `Written { value, range: 쓴 값의 범위 }`다. (`OutOfRange`의 `range`는 스키마의 범위 `(아래, 위)`다.) 값을 고치거나 깎거나 버리지 않는다(HB-12, `ux.md` 5절).
 6. **빠진 키.** 표에 그 키가 없으면(표가 없는 것도 같다) `default`가 있으면 `Filled { value }`(채운 값, 쓴 값이 아니다), 없으면 `Missing`(그 키는 꼭 있어야 한다). 채운 기본값을 범위에 대 보지 않는다(`hbs_catalog`의 문법도 기본값을 범위에 대 보지 않는다, `hbs_catalog.md` 27.3절).
 7. **모르는 키.** 표의 키 가운데 스키마에 없는 것은 `UnknownKey`(표의 차례, 키와 그 범위)다.
 8. **통과.** 이 검사는 통과의 깃발을 따로 짓지 않는다. 받아들일 수 있는 것은 전송이 `Offered`이고 모든 키가 `Written`이나 `Filled`이며 모르는 키가 없을 때뿐이다. 그 밖은 모두 이유를 지닌 값이다.
-9. **`TargetInvalid`.** 이 검사는 `hbs_bench::WiringProblem::TargetInvalid`를 쓰지 않는다. 키마다 이유와 쓴 값을 지닌 이 검사의 답이 그 거부이고, `resolve_wiring`은 스키마를 보지 않는다(`hbs_bench.md` 20절). 같은 거부를 두 곳에서 내지 않으려고 그 갈래는 다음에 `hbs_bench`를 가지는 S3-C3a 행 d가 없앤다(꾸러미 S3-C 판정 9절의 R5, 10절의 K4, 15절의 6).
+9. **배선과 스키마 검사의 경계.** 키마다 이유와 쓴 값을 지닌 이 검사의 답이 스키마의 거부이고, `resolve_wiring`은 스키마를 보지 않는다(`hbs_bench.md` 20절). 같은 거부를 두 곳에서 내지 않는다. 쓰이지 않던 배선 오류 갈래는 S3-C3a d가 없앴다(꾸러미 S3-C 판정 9절의 R5, 10절의 K4, 15절의 6).
 
 **보장.** panic하지 않고 같은 입력에 같은 답이다. 입력을 바꾸지 않는다. 스키마의 모든 키와 표의 모든 키가 답에 정확히 한 번 든다(`keys`나 `unknown`). 거부된 값은 쓴 그대로 남는다. 채운 값과 쓴 값은 다른 갈래다.
 
-**호출자가 가정하면 안 되는 것.** `Checked`가 통과다(규칙 8). `Filled`가 범위 안이다(규칙 6). 문법이 TOML 문자열을 그대로 글로 읽는다: `text` 타입의 값은 `.hbt`의 글 꼴 `"…"`이다(`hbs_catalog.md` 27.3절, 18.10절의 3). 검사를 지나면 장비가 열린다(전송별 설정 값과 여는 일은 계약 32c다). 시뮬레이션 세션이 `target`을 읽는다(읽지 않는다, `hbs_bench.md` 16.2절).
+**호출자가 가정하면 안 되는 것.** `Checked`가 통과다(규칙 8). `Filled`가 범위 안이다(규칙 6). 설정 문법이 타입 파일의 글 꼴을 요구한다: 설정 자리의 `text`는 TOML 문자열 내용 그대로다(`hbs_catalog.md` 27절, 판정 23절의 3). 검사를 지나면 장비가 열린다(전송별 설정 값과 여는 일은 계약 32c다). 시뮬레이션 세션이 `target`을 읽는다(읽지 않는다, `hbs_bench.md` 16.2절).
 
 **사례 표.** 스키마는 `이름 = { type, range, default }`로 적는다.
 
@@ -1331,20 +1335,20 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 | S12 | `level = { type = "volts" }` | `level = "3 V"` | `SchemaFault { Type, value-type }` |
 | S13 | `baud = { type = "int", default = "fast" }` | (없음) | `SchemaFault { Default, value-type }` |
 | S14 | `baud`가 둘인 목록(손으로 지은 값) | | `Err(NameTwice { baud })` |
-| S15 | `cpu = { type = "text" }`(target) | `cpu = '"EXAMPLE-MCU"'` / `cpu = "EXAMPLE-MCU"` | `Written { Text("EXAMPLE-MCU") }` / `Refused { Type(value-type) }`(18.10절의 3) |
+| S15 | `cpu = { type = "text" }`(target) | `cpu = '"EXAMPLE-MCU"'` / `cpu = "EXAMPLE-MCU"` | `Written { Text("\"EXAMPLE-MCU\"") }` / `Written { Text("EXAMPLE-MCU") }`(판정 23절의 3: 내용 그대로) |
 | S16 | `dtr`, `rts`가 기본값 있는 스키마 | 표 자체가 없음 | 둘 다 `Filled` |
 | S17 | 설계 14장 `desk3`의 `relay1`(`settings = { baud = 9600, dtr = false, rts = false }`)과 `acme.relay8` | | 이 표는 맞다 틀리다로 단언하지 않는다: `relay8`의 기술 파일이 `settings` 스키마를 선언하는지는 S3-C3a d가 정한다(꾸러미 S3-C 판정 4절의 7, Step 0 2.9절) |
 
-### 18.7 단계 표지와 본문을 쓸 꾸러미
+### 18.7 본문과 남은 소비자
 
 | 자리 | 지금의 답 | 본문, 표지를 없애는 꾸러미 |
 |---|---|---|
-| `form` | `FormError::NotInThisStage` | S3-N9p(물결 1). `vendor_specific`을 채우는 것은 S3-N9d(물결 3b, 계약 35의 벤더 동작 결합 뒤) |
-| `project` | `ProjectionError::NotInThisStage` | S3-N9p |
-| `reached_pack_groups` | `ReachError::NotInThisStage` | S3-N9p. `hbs_cli`의 고르기를 이 함수로 바꾸는 것은 S3-N6, 앱의 채택은 S3-CGd d1과 S3-GW2 |
-| `check_device`, `check_target` | `SettingsError::NotInThisStage` | S3-N9p(꾸러미 S3-C 판정 8절의 1). 부르는 쪽은 벤치 길의 사전 점검(S3-N6, S3-ON) |
+| `form` | 본문 | S3-N9p·S3-N9d 완료. 선언된 벤더 동작과 제공자 출처도 채운다 |
+| `project` | 본문 | S3-N9p 완료 |
+| `reached_pack_groups` | 본문 | S3-N9p 완료. CLI의 채택은 S3-N6, 앱의 채택은 S3-CGd d1과 S3-GW2 |
+| `check_device`, `check_target` | 본문 | S3-N9p 완료. 부르는 쪽은 벤치 길의 사전 점검(S3-N6, S3-ON) |
 
-- 표지는 오류 열거마다 갈래 하나이고, 각 열거에는 본문 뒤에도 남는 진짜 갈래가 있다(`FileUnknown`, `LineUnknown`, `OfferedTwice`, `NameTwice`). 본문을 쓰는 꾸러미가 표지의 갈래와 `tests/stage3/skeleton.rs`를 없앤다.
+- S3-N9p가 네 오류 열거의 단계 갈래와 `tests/stage3/skeleton.rs`를 없앴다. 순수 값 검사와 기존 결합기의 이름 해석을 쓰며 IO는 없다.
 - 계약 35의 행(S3-C3a d)이 이 문서에 기술 파일을 타입에 대는 검사와 벤더 동작의 결합의 절을 더한다(S3-C 계획 7.2절 표 아래 첫 글머리). 그 본문은 S3-N9d이고 `hbs_plan`의 마지막 꾸러미다.
 
 ### 18.8 손 값 (`hbs_plan::fixtures`)
@@ -1362,7 +1366,7 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 | `form_cycle_call()` | F7 | `s3_cycle.hbt` 24행 |
 | `form_cycle_start()` | F8 | `s3_cycle.hbt` 20행 |
 | `form_unresolved_verb()` | F9 | `fixtures/s2/checks/unresolved_fail.hbt` 5행 |
-| `form_vendor_action()`, `TEXT_FORM_VENDOR`, `document_form_vendor()` | F10 | 이 모듈이 적은 글(4행 `ign.acme.blink`). `fixtures\`의 어느 파일에도 벤더 동작 줄이 없다. 이 값은 S3-N9d 뒤의 답의 꼴이고 3단계 입력의 답이 아니다(F21, 꾸러미 S3-C 판정 8절의 1) |
+| `form_vendor_action()`, `TEXT_FORM_VENDOR`, `document_form_vendor()` | F10 | 손 벤더 선언의 출처를 포함한 화면 기준. 선언 없는 레지스트리의 같은 줄은 Unresolved다 |
 | `projection_suite()` | P1 | `plan_suite()`의 파일 0 |
 | `projection_s3_cycle()` | P2 | `plan_s3_cycle()`의 파일 0 |
 | `plan_many_cycles()`, `runnable_many_cycles()`, `TEXT_MANY_CYCLES`, `document_many_cycles()`, `digest_many_cycles()` | C1 | 이 모듈이 적은 글(`repeat 1000000`, 몸 셋), `std_registry()`, `dut_ecu_a()`. 다이제스트는 그 글의 SHA-256을 제품 밖에서 손으로 셈한 값이다(이 크레이트는 다이제스트를 셈하지 않는다). S3-N7이 디버그 모델의 비용이 회차에 비례하지 않음을 본다(RS-9, 꾸러미 S3-C 판정 15절의 5) |
@@ -1391,16 +1395,16 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 | 13 | 상자와 테스트에는 합친 길이가 없다 | 합이 모르는 길이를 숨긴다 |
 | 14 | 레인의 끝: 범위의 차례에서 그 `start` 뒤 그 핸들을 닫는 첫 `stop` 줄, 없으면 `Held` | 4.13절의 차례가 있는 검사와 같은 차례 |
 | 15 | 닿는 그룹의 입력은 스크립트들과 제공된 파일(스크립트와 id들)이고, 두 파일이 한 id를 주면 `OfferedTwice`다 | FB-8. 명령줄의 입력에서는 생기지 않는다 |
-| 16 | 검사의 답은 키마다의 상태다(`Written`, `Filled`, `Refused`, `Missing`, `SchemaFault`). 스키마의 글은 `type`, `range`, `default`의 차례로 읽고 처음 실패가 그 키의 답이다. 채운 기본값은 범위에 대 보지 않는다. 끝과 견줄 수 없는 값은 범위 밖이다. 통과의 깃발이 없다 | 판정 6절의 4의 규칙 셋과 `TargetInvalid`의 뜻(스키마에 없는 키, 받지 않는 값) |
-| 17 | `TargetInvalid`를 쓰지 않는다(S3-C3a d가 없앤다) | 판정 9절의 R5, 15절의 6 |
+| 16 | 검사의 답은 키마다의 상태다(`Written`, `Filled`, `Refused`, `Missing`, `SchemaFault`). 스키마의 글은 `type`, `range`, `default`의 차례로 읽고 처음 실패가 그 키의 답이다. 채운 기본값은 범위에 대 보지 않는다. 끝과 견줄 수 없는 값은 `Incomparable`이다. 통과의 깃발이 없다 | 판정 6절의 4의 규칙 셋과 스키마에 없는 키/받지 않는 값의 보존 |
+| 17 | 배선 오류에 스키마 오류를 중복하지 않는다. 쓰이지 않던 갈래는 S3-C3a d에서 제거했다 | 판정 9절의 R5, 15절의 6 |
 | 18 | 손 값의 입력: 2단계 예제와 검사 사례의 줄, 그리고 이 모듈이 적은 글 둘(벤더 동작, 큰 반복). 큰 반복의 회차는 `MAX_REPEAT`다 | 지시서 "손 값": 입력은 작성자가 고른다. 판정 15절의 5 |
 | 19 | 벤더 고유가 참인 손 값(F10)을 둔다. 매개변수가 없다 | 판정 8절의 1(추측 금지 6에 앞선다) |
 
-### 18.10 열린 것 (주도 세션에 넘김)
+### 18.10 판정과 남은 것
 
 1. **폼의 정격**(추측 금지 5). 편집기의 폼에 어느 정격이 드는지 정해지지 않았다: (a) 정격 없음(지금의 읽기: 정적 한계 검사와 같다), (b) 시뮬레이션 대상이면 쌍둥이의 정격(`Twin::rating`), (c) 벤치 대상이면 끝점의 정격(장비를 연 뒤에만 안다: 정적이 아니다). (b)나 (c)면 `form`의 입력에 정격이 더해지고(모양 바뀜) `Bound`의 값이 `intersect`의 답이 된다. 답의 꼴은 그대로다.
 2. **투영의 `timing`·`typical`**(추측 금지 7). 지금은 싣지 않는다. 화면이 전형 지연을 보이려면 (a) 동작 부분에 선언 그대로(`Option<Timing>`, `Option<Nanos>`)를 더하거나(모양 바뀜) (b) 도움말 패널처럼 레지스트리에서 읽는다. 어느 쪽도 길이로 바꾸지 않는다. `blocks`의 시간 인자(`timed_by`)를 길이의 위 끝으로 읽을지도 정해지지 않았다.
-3. **설정 값의 글 꼴.** `hbs_catalog`의 문법으로 읽으면 `text` 타입의 값은 `"…"`(TOML에서는 `'"…"'`)이다. 설계 14장의 `ecu_a`가 쓴 `cpu = "EXAMPLE-MCU"`는 그 드라이버의 `target` 스키마가 `cpu`를 `text`로 선언하면 `Refused`다. 길: (a) 그대로 두고 설계 14장의 예를 고친다, (b) 이 검사의 자리에서는 TOML 문자열을 글로 읽는 규칙을 문법에 더한다(`hbs_catalog`의 계약 변경. 타입 파일의 `default`와 갈린다). 이 절은 (a)의 읽기로 적었다.
+3. **설정 값의 글 꼴.** `hbs_catalog`의 문법으로 읽으면 `text` 타입의 값은 `"…"`(TOML에서는 `'"…"'`)이다. 설계 14장의 `ecu_a`가 쓴 `cpu = "EXAMPLE-MCU"`는 그 드라이버의 `target` 스키마가 `cpu`를 `text`로 선언하면 `Refused`다. 길: (a) 그대로 두고 설계 14장의 예를 고친다, (b) 이 검사의 자리에서는 TOML 문자열을 글로 읽는 규칙을 문법에 더한다(`hbs_catalog`의 계약 변경. 타입 파일의 `default`와 갈린다). 판정 23절의 3이 (b)를 정했고 S3-N9p가 `hbs_catalog::read_setting_value`로 구현했다. 앞의 Refused 설명은 변경 전 계약의 문제이며 현재 답은 S15다.
 4. **비어 있는 `transports`**(추측 금지 3). 판정의 글자대로 `transports`를 선언하지 않은 드라이버의 모든 주소를 거부한다(`transports`는 필수 키가 아니다, `hbs_bench.md` 24절). 다른 읽기(선언 없음은 검사하지 않음)는 짓지 않았다.
 5. **`desk3`의 `relay1`**: S17. S3-C3a d가 정한다.
 6. **그룹 안 줄의 폼**: `AtCall`(18.3절 규칙 4)로 적었다. 부르는 자리를 아는 화면(호출 줄에서 펼친 줄로 가기)이 그 자리의 묶음을 보이려면 입력이 더 든다.
@@ -1408,8 +1412,68 @@ pub enum SettingsError { NameTwice { name: Name }, NotInThisStage }
 
 ### 18.11 시험
 
-- `tests/stage3/skeleton.rs`: 함수 다섯이 단계 표지를 답한다(S3-N9p가 없앤다).
+- `tests/stage3/behavior.rs`, `settings.rs`, `reach.rs`: F1~F21(F10은 미래 화면 손 값, 실제 답은 F21), P1~P7, R1~R10, S1~S16의 공개 함수 답. S17은 기술 파일의 스키마가 아직 없으므로 단언하지 않는다. 다섯 함수의 결정성, 반복 수와 무관한 투영 크기, 닿는 파일·id의 유일성과 닿음, 원문 보존은 속성 시험도 본다.
 - `tests/stage3/forms.rs`: 손 값마다 줄 id가 그 줄의 것이고 모든 토큰이 그 줄 안에서 이름과 값을 덮는다. 칸이 std 팩 0.3.0의 선언(`std_registry()`의 동작과 스트림)과 시험 파일의 그룹 정의(`hbs_catalog::group_command`)와 같다(이름, 타입, 필수, 맨 앞, 기본값, 범위, 한계 종류, 단위). 한계가 프로필의 묶음(`DutProfile::limit`)과 같다. 값들이 폼의 모든 칸을 지닌다. 지금의 결합이 F10의 줄을 `unresolved`(범위 `acme.blink`)로 두고 노드를 짓지 않는다(F21). 적은 글이 LF 글이다(TS-8).
 - `tests/stage3/projections.rs`: 부분마다 그 줄을 가리킨다. 두 투영이 같은 파일의 손 계획(`plan_suite()`, `plan_s3_cycle()`)과 줄마다 차례와 값(종류, 길이, 회차, 값, 닻, 지연, `full`, 표식)이 같다. 레인이 `stop` 줄에서 끝난다. 건너뛴 테스트에 부분이 없다. 값들이 모든 부분, 표식, 닻, 모름의 이유를 지닌다.
 - `tests/stage3/cycles.rs`: `plan_many_cycles()`가 그 글을 `std_registry()`와 `ecu_a`로 `build`한 계획과 같고 진단이 없으며 돌 수 있다. 반복이 노드 하나이고 회차가 `MAX_REPEAT`다. 글이 LF 글이다.
 - `hbs_catalog`의 `tests/grammar`(`hbs_catalog.md` 27.4절): 검사가 쓰는 문법이 복호기의 것과 같다.
+
+### 18.12 S3-N9p의 구현과 작은 계약 보강
+
+- 폼은 결합기의 `uses` 결합과 그룹 이름 공간·정의를 재사용한다. 조회한 파일의 역할 범위를 쓰고, 그룹 안에서는 선언한 역할 매개변수만 쓴다. 인자 값의 잘못은 폼에서 고치지 않는다. 동작의 선언을 찾았다면 인자·멤버 능력의 진단과 별개로 그 선언의 폼이다.
+- 설정 `text`의 별도 읽기는 판정 23절의 3, 24절의 15에 따른다. 다른 타입과 범위 문법을 복제하지 않았다. S15의 손 기대를 새 규칙에 맞췄고 기존 타입 파일 기본값 기대는 유지했다.
+- S3-X 판정 24절의 5에 따른 작은 오류 계약: 폼 토큰 범위가 문서에서 읽히지 않으면 `SourceMismatch { line }`이다(F22). 투영의 시간·횟수가 내부 계획 불변식을 어기면 `InvalidValue { source }`다(P8). 둘 다 원천을 보존하고 빈 글·0으로 바꾸지 않는다. 정상 계획의 답은 바뀌지 않는다. F22는 공개 함수 시험, P8은 내부 값 변환의 손 입력 시험이다.
+- 선언된 기본값 `Default`의 시간·정수도 주어진 값 그대로 Known으로 투영한다. 슬롯은 슬롯으로 남는다. 파일 범위와 테스트마다 정적 노드를 역순으로 한 번 걸어 start 뒤의 첫 stop을 찾으며 반복을 펼치지 않는다.
+- `tests/stage3/forms.rs`와 `projections.rs`는 기존 손 기준에 함수 답을 통째로 견준다. `projection::tests`는 먼저 나온 stop을 사용하거나 뒤의 두 stop 중 마지막 것을 고르는 변이, 잘못된 시간·회차를 0으로 채우는 변이를 잡는다.
+
+## 19. 기술 파일 타입 검사와 벤더 동작 (계약 35, S3-C3a d)
+
+호스트에서 타입과 기술 파일을 함께 보는 순수 경계다. `hbs_bench::descriptor`는 타입을 모르므로 복호 다음에 이 검사를 부른다. 모든 호출자는 같은 함수에 선택된 타입과 그룹을 주며, 검증 실패를 빈 기술 파일로 바꾸지 않는다. driver_std에는 plan 의존을 더하지 않는다(S3-C 판정 24.9).
+
+### 19.1 표면
+
+`validate_descriptor(descriptor: &Descriptor, types: &[DeviceType], groups: &[Name], pack: &TypeName, driver: &TypeName, units: &UnitTable) -> Decoded<DescriptorValidation>`.
+
+`DescriptorValidation`은 `placeholders: Vec<TypedPlaceholder>`, `safety: Vec<(TypeId, Name)>`, `vendor: Vec<VendorDeclaration>`을 가진다. TypedPlaceholder는 template_range(원본 값 전체), local_range(해석한 템플릿 안), context, name, value_type이다. 검사를 마친 safety 목록은 모든 구현 타입의 모든 안전 동작이고 타입·동작 순, 중복 없음이다. 이 값은 무장 허가가 아니다.
+
+`bind_vendor_call(&VendorSet, &TypeId, vendor: &Name, action: &Name, arguments: &[(Name, Value)]) -> Result<BoundVendor, VendorBindingError>`다. BoundVendor는 `declarations: Vec<VendorDeclaration>`(호환되는 제공자 전부, 팩·드라이버 순)와 `arguments`(쓴 인자 순, 그 뒤 빠진 기본값의 선언 순)를 가진다. 오류는 Missing, Conflict, Arguments { key, detail }이다. raw script는 기존 문서에 그대로 있고 결합 실패를 사라진 줄로 만들지 않는다.
+
+S3-N9d의 작은 계약 보완(판정 24.5): 기존 입력만으로는 선택된 팩의 단위 문법을 해석할 수 없어 units를 명시적으로 받는다. 단일 declaration은 호환 제공자 둘 중 하나를 고르게 하므로 목록으로 바꿨다. 폼에는 `vendor_sources: Vec<(TypeName, TypeName)>`(팩, 드라이버)를 더했다. 일반 명령은 빈 목록이다. 독립 손 기준 `fixtures/s3/descriptors/vendor.driver.toml`과 plan/workspace의 F10 값에 출처를 적었다. 기본 타입·쌍둥이의 멤버는 바꾸지 않는다.
+
+### 19.2 검사 규칙
+
+1. 구현하는 타입 전부와 매니페스트가 선언한 제공 그룹에 대어 템플릿이 부르는 동작·읽기·스트림을 찾는다. 없는 멤버, 제공하지 않은 그룹, 한 이름에 호환되지 않는 여러 스키마는 template-type이다. 제공한다고 선언한 멤버의 필수 매개변수를 템플릿이 쓰지 않아도 된다고 추정하지 않는다. 필수 인자는 send/query에서 참조되어야 하고 출력/읽기 필드는 reply에서 받아야 한다. 타입 파일의 선택 기본값은 기존 인자 결합 규칙을 따른다.
+2. channel은 채널 선언이 있는 곳에서만, target은 그 스키마에서만, 그 밖의 인자/출력은 해당 타입에서만 온다. 같은 이름의 출처가 겹치면 진단이다. 단위 차원과 decimal/hex/word 형식을 견준다. 템플릿 인자의 단위·폭·값 제약을 장비 정격이나 DUT 한계의 대신으로 쓰지 않는다.
+3. 벤더 이름은 팩 id 첫 조각이다. `[verb.<벤더>.<동작>]`의 params를 catalog의 공통 타입/범위/기본값 문법으로 읽고 VendorDeclaration을 만든다. 벤더 동작은 기본 타입에 추가하지 않고 vendor 색인에 넣는다. 이름/매개변수 검사를 통과해도 DUT 쌍둥이가 생기지 않는다. 무장의 energize 이상 취급은 engine 계약의 몫이다.
+4. 타입의 고정 safe verb와 **모든 위치의 safe verb**가 기술 파일 verbs에 있는지 검사한다. reach=None은 요청할 동작이 없다. 누락은 safe-verb-missing(파일 전체 범위)이다. `[safe]`가 있으면 send의 해석한 UTF-8 바이트가 위 동작 중 하나의 send와 같아야 한다. 아니면 safe-send-mismatch(safe.send 전체 토큰)다. 누락이 먼저면 그 때문에 생긴 불일치는 중복하지 않는다. safety 동작 선택에 `[safe]`를 사용하지 않는다(판정 29, bench 32.4).
+5. settings/target의 실제 값 검사는 기존 check_device/check_target이다. descriptor/manifest 양쪽 선언은 key-conflict이며 한 쪽이 우선하지 않는다. 적재기가 원본 파일/범위를 붙여 진단을 보존한다. 기술 파일을 얻지 못했으면 미검사 이유를 드러내며 빈 스키마를 성공으로 사용하지 않는다.
+6. vendor 색인에서 정확히 타입/vendor/action을 찾는다. 충돌은 호출을 거부한다. params의 필수/기본값/중복/알 수 없는 키/값 타입을 기존 인자 결합과 같이 검사한다. 유효한 vendor 호출은 `벤더 고유` 칸에 선언한 팩·드라이버를 출처로 담는다. 해당 벤치 드라이버에서 제공되는지 별도로 확인한다. 다른 드라이버의 같은 이름을 대신 실행하지 않는다.
+
+### 19.3 단계와 사례
+
+S3-N9d가 두 함수를 구현했다. 기술 파일 검사는 독립 오류를 원본 범위·종류 순으로 모으며 한 토큰의 같은 종류는 이유를 합친 진단 하나다. 오류가 있으면 value=None이다. 원본 범위와 템플릿 지역 범위는 별개로 보존한다. 필수 인자와 출력, 그룹, 스키마 호환, 단위/형식, map의 선언 낱말, 모든 안전 위치를 검사한다. 스트림 start와 stop은 같은 선언 인자를 참조할 수 있다. 필수 인자의 송신은 start에서 검사하며 stop은 그 일부만 사용할 수 있다. 실행기는 해당 스트림 시작의 결합 인자를 stop까지 보관한다. settings/target의 기본값은 설정 문법이고 vendor params의 기본값은 타입 파일 문법이며 범위 밖 기본값은 거부한다.
+
+벤더 스크립트는 같은 색인을 읽고 기존 인자 결합을 거쳐 Invoke.vendor를 보존하며 VENDOR.VERB에 vendor-action 힌트 하나를 낸다. 선언 없음이나 충돌은 unresolved이고 원문이 남는다. 폼과 완성도 같은 색인만 읽는다. 완성의 일반 동작 다음에 중복 없는 vendor.action을 색인 순으로 보이며 조건의 읽기·스트림 목록에 섞지 않는다. 시뮬레이션 사전 점검은 같은 이름의 기본 동작이나 쌍둥이가 있어도 cannot-simulate다. 벤치의 선택 드라이버가 그 팩·드라이버 제공자에 없으면 driver-type-mismatch이며 subject는 role.vendor.action이다. 기본 동작의 효과·상태 쌍·출력·길이를 이름으로 물려받지 않는다.
+
+sim 요청의 캡처 타입은 같은 고정 글/자리 모양의 선언된 send/query/start/stop에서 온다. 자리 이름이 다른 것은 허용하되 대응하는 타입이 다른 후보가 여럿이면 template-type이다. 출처가 없는 캡처에 타입을 짓지 않는다. sim reply는 명시한 상태 종류와 그 요청의 캡처만 쓰며 두 출처의 이름 충돌을 거부한다. 적합성 상대의 상태 text를 DUT 열거로 추론하지 않는다. 이 검사는 바이트 상대를 DUT 쌍둥이로 만들지 않는다.
+
+| 사례 | 기대 |
+|---|---|
+| 기존 relay8 + std relay@1 | 모든 verb/reading/channel/map의 타입이 맞음, open과 close 모두 safety 목록, safe 일치 |
+| 없는 동작/인자, 전압을 relay.open에 참조 | template-type, 원본 토큰 유지 |
+| decimal의 차원이 다름, word와 int의 충돌, 출력 누락 | template-type |
+| 위치 한 개의 안전 동작이 빠짐 | safe-verb-missing, 역할의 현재 선택과 관계없이 거부 |
+| safe.send가 어떤 안전 verb와도 다름 | safe-send-mismatch |
+| 같은 문자열을 다른 중괄호/공백으로 쓴 safe | 의미가 같아 보여도 바이트가 다르면 불일치 |
+| reach=None/타입 safe=none | 바이트를 지어내지 않음, 선언된 safe.send가 유효할 안전 동작도 없으면 불일치 |
+| 선택 두 팩의 같은 type/vendor/action | 충돌, 승자 없음 |
+| vendor 동작에 선언되지 않은/빠진 인자 | 원문과 키별 이유, runnable 아님 |
+| 미제공 벤더 동작/시뮬레이션 | 미제공/시뮬레이션할 수 없음, 대신 실행 없음 |
+| descriptor와 manifest 양쪽 설정 선언 | key-conflict, 각 파일 범위 |
+| desk3의 미선언 settings | UnknownKey, bench 32.7의 설계 후보 |
+
+S3-N9d의 시험은 위 표와 말뭉치 세 binding 사례를 실제 함수에 대고 적재→검사→색인→폼/계획의 연결을 확인한다. 진단은 bench 32.6의 같은 종류를 쓰며 사람용 문장을 기대값으로 고정하지 않는다. 실리는 제품 템플릿과 데모 2부의 파일은 C3b f/N6의 몫이다.
+
+### N6의 실장비 검증 요구
+
+PreflightKind::VerificationUnavailable의 철자는 verification-unavailable이다. 3단계에는 실장비 검증 수준을 만드는 증거가 없으므로 CLI의 --require verified가 이 거부를 기록한다. 시뮬레이션 일치나 팩 허용을 실장비 검증으로 읽지 않는다. 이미지 교체는 프로필의 해시 고정을 지우지 않고 교체 파일의 ImageFact를 기존 사전 점검에 준다. CLI의 그룹 파일 도달은 reached_pack_groups 한 함수를 쓰며 별도 탐색 구현을 남기지 않는다.

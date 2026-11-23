@@ -52,6 +52,10 @@ fn role_of<'r, 'p>(
 /// scope's end calls through the guard to release that holding, is `destructive` for the role.
 /// A call of a role the plan does not bind, or of a type `registry` does not hold, reads none.
 pub fn needs_identity(plan: &Plan, registry: &Registry, invoke: &Invoke) -> bool {
+    // A vendor name does not inherit the effect or state pair of an ordinary verb.
+    if invoke.vendor.is_some() {
+        return false;
+    }
     let Some((planned, kind)) = role_of(plan, registry, &invoke.role) else {
         return false;
     };

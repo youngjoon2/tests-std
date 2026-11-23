@@ -16,14 +16,15 @@
 //! rule calls: the form value of one command line ([`form`]), the projection of a test file
 //! for cards and timelines ([`project`]), the pack group files a plan input reaches
 //! ([`reached_pack_groups`]), and the check of a device's `settings` and a role's `target`
-//! against the driver's schema ([`check_device`], [`check_target`]). Their bodies are the
-//! wave package's: until then they answer the stage stub of their error enum.
+//! against the driver's schema ([`check_device`], [`check_target`]). These functions are pure
+//! and retain unknown or refused input as explicit values.
 
 mod action;
 mod bind;
 mod build;
 mod closure;
 mod complete;
+mod descriptor;
 mod expand;
 mod form;
 mod head;
@@ -55,6 +56,10 @@ pub use closure::{
 pub use complete::{
     COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion, CompletionInput, complete,
 };
+pub use descriptor::{
+    BoundVendor, DescriptorValidation, TypedPlaceholder, VendorBindingError, bind_vendor_call,
+    validate_descriptor,
+};
 pub use form::{
     FieldLimit, Form, FormAnswer, FormCommand, FormError, FormField, WrittenArgument, form,
 };
@@ -81,5 +86,5 @@ pub use reach::{OfferedGroup, ReachError, ReachedGroups, reached_pack_groups};
 pub use render::render;
 pub use settings::{
     DeviceCheck, DriverSchema, KeyCheck, KeyState, SchemaPart, SettingsError, TableCheck,
-    TransportCheck, UnknownKey, ValueRefusal, check_device, check_target,
+    TransportCheck, UnknownKey, ValueRefusal, check_device, check_table, check_target,
 };

@@ -7,10 +7,15 @@
 //! `! exit <code>` ends the process with that code; `! hold` stops answering and keeps reading;
 //! a request beyond the script ends it with `EXIT_BEYOND_SCRIPT`; end of stdin ends it with 0.
 
+mod replay_script;
+
 use hbs_testkit::peer;
+use replay_script::{End, Grip, Script};
 use std::{
     fs::{self, File},
     io::{self, BufRead, Write},
+    net::TcpListener,
+    os::windows::fs::OpenOptionsExt,
     path::Path,
     process::ExitCode,
 };
@@ -71,6 +76,7 @@ fn run() -> Result<u8, Failure> {
             .map_err(|error| io_failure("writing the journal", &error))?;
     }
     let script = load(&peer::script_path(&program))?;
+    let _grip = grip(&script, &program, &mut journal)?;
     serve(&script, &mut journal)
 }
 
@@ -84,145 +90,141 @@ fn load(path: &Path) -> Result<Script, Failure> {
     Script::parse(&bytes).map_err(|problem| setup(format!("script {}: {problem}", path.display())))
 }
 
-#[derive(Clone, Copy)]
-enum Directive {
-    Exit(u8),
-    Hold,
+// Resource handles stay alive through serve, including its deliberate stalls.
+struct Gripped {
+    _file: Option<File>,
+    _port: Option<TcpListener>,
 }
 
-struct Script {
-    /// The reply lines of each request line, in order.
-    requests: Vec<Vec<Vec<u8>>>,
-    /// The directive and the number of request lines above it.
-    directive: Option<(usize, Directive)>,
+fn grip(script: &Script, program: &Path, journal: &mut File) -> Result<Gripped, Failure> {
+    let mut held = Gripped {
+        _file: None,
+        _port: None,
+    };
+    match &script.grip {
+        None => {}
+        Some(Grip::File(name)) => {
+            let folder = program
+                .parent()
+                .ok_or_else(|| setup("own executable has no folder".to_owned()))?;
+            // The extended absolute form keeps a declared filename a filename, including
+            // names Windows otherwise interprets as a DOS device or trims at the end.
+            let folder = fs::canonicalize(folder)
+                .map_err(|error| setup(format!("gripping {} failed: {error}", folder.display())))?;
+            let path = folder.join(name);
+            held._file = Some(
+                fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .share_mode(0)
+                    .open(&path)
+                    .map_err(|error| {
+                        setup(format!("gripping {} failed: {error}", path.display()))
+                    })?,
+            );
+        }
+        Some(Grip::Port) => {
+            let port = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+                .map_err(|error| setup(format!("gripping 127.0.0.1 failed: {error}")))?;
+            let number = port
+                .local_addr()
+                .map_err(|error| setup(format!("gripping 127.0.0.1 failed: {error}")))?
+                .port();
+            writeln!(journal, "# port {number}")
+                .map_err(|error| io_failure("writing the port journal", &error))?;
+            held._port = Some(port);
+        }
+    }
+    Ok(held)
 }
 
-impl Script {
-    fn parse(bytes: &[u8]) -> Result<Script, String> {
-        let mut lines: Vec<&[u8]> = bytes.split(|&byte| byte == b'\n').collect();
-        if bytes.last() == Some(&b'\n') {
-            // A final LF ends the last line; it does not start an empty one.
-            lines.pop();
-        }
-        let format = lines.first().copied().unwrap_or_default();
-        let known = format == peer::SCRIPT_FORMAT.as_bytes()
-            || format
-                .strip_prefix(peer::SCRIPT_FORMAT.as_bytes())
-                .is_some_and(|rest| rest.starts_with(b" "));
-        if !known {
-            return Err(format!(
-                "line 1: the format line must be `{}`, alone or followed by a space and text",
-                peer::SCRIPT_FORMAT
-            ));
-        }
-        let mut script = Script {
-            requests: Vec::new(),
-            directive: None,
-        };
-        let mut directive_line = 0;
-        for (index, line) in lines.iter().enumerate().skip(1) {
-            let number = index + 1;
-            if script.directive.is_some() {
-                return Err(format!(
-                    "line {number}: nothing may follow the directive on line {directive_line}"
-                ));
-            }
-            if line.starts_with(b"> ") {
-                script.requests.push(Vec::new());
-            } else if let Some(reply) = line.strip_prefix(b"< ") {
-                match script.requests.last_mut() {
-                    Some(replies) => replies.push(reply.to_vec()),
-                    None => {
-                        return Err(format!(
-                            "line {number}: a reply line before the first request line"
-                        ));
-                    }
-                }
-            } else if *line == b"! hold" {
-                script.directive = Some((script.requests.len(), Directive::Hold));
-                directive_line = number;
-            } else if let Some(code) = line.strip_prefix(b"! exit ") {
-                let code = exit_code(code).ok_or_else(|| {
-                    format!("line {number}: `! exit` takes a decimal code from 0 to 255")
-                })?;
-                script.directive = Some((script.requests.len(), Directive::Exit(code)));
-                directive_line = number;
-            } else {
-                return Err(format!(
-                    "line {number}: not a `> ` or `< ` line, `! exit <code>` or `! hold`"
-                ));
-            }
-        }
-        Ok(script)
+fn stay() -> ! {
+    loop {
+        std::thread::park();
     }
-
-    fn directive_after(&self, answered: usize) -> Option<Directive> {
-        match self.directive {
-            Some((position, directive)) if position == answered => Some(directive),
-            _ => None,
-        }
-    }
-}
-
-fn exit_code(text: &[u8]) -> Option<u8> {
-    if text.is_empty() || !text.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    std::str::from_utf8(text).ok()?.parse().ok()
 }
 
 fn serve(script: &Script, journal: &mut File) -> Result<u8, Failure> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut holding = false;
-    match script.directive_after(0) {
-        Some(Directive::Exit(code)) => return Ok(code),
-        Some(Directive::Hold) => holding = true,
-        None => {}
-    }
+    let mut lingering = false;
     let mut received = 0_usize;
+    let mut pending = None;
+    let mut end = script.end_after(0);
     let mut line = Vec::new();
     loop {
+        match end.take() {
+            Some(End::Exit(code) | End::Cut(code)) => return Ok(code),
+            Some(End::Stall) => stay(),
+            Some(End::Hold) => holding = true,
+            Some(End::Linger) => {
+                holding = true;
+                lingering = true;
+            }
+            None => {}
+        }
         line.clear();
         let read = input
             .read_until(b'\n', &mut line)
             .map_err(|error| io_failure("reading stdin", &error))?;
-        if read == 0 {
+        if read != 0 {
+            journal
+                .write_all(&line)
+                .map_err(|error| io_failure("writing the journal", &error))?;
+        }
+        if read == 0 || line.last() != Some(&b'\n') {
+            if lingering {
+                stay();
+            }
             return Ok(0);
         }
-        journal
-            .write_all(&line)
-            .map_err(|error| io_failure("writing the journal", &error))?;
-        if line.last() != Some(&b'\n') {
-            // Bytes without LF at the end of stdin: journaled, not a request.
-            return Ok(0);
-        }
-        if holding {
+        if holding || script.aside.iter().any(|prefix| line.starts_with(prefix)) {
             continue;
         }
-        received += 1;
-        let Some(replies) = script.requests.get(received - 1) else {
+        if let Some(index) = pending.take() {
+            write_reply(script, index, &mut output)?;
+            end = script.end_after(index + 1);
+            if end.is_some() {
+                continue;
+            }
+        }
+        let Some(request) = script.requests.get(received) else {
             return Err(Failure {
                 code: peer::EXIT_BEYOND_SCRIPT,
                 message: format!(
-                    "request {received} goes beyond the script's {} request lines",
+                    "request {} goes beyond the script's {} request lines",
+                    received + 1,
                     script.requests.len()
                 ),
             });
         };
-        for reply in replies {
+        if request.late {
+            pending = Some(received);
+        } else {
+            write_reply(script, received, &mut output)?;
+            end = script.end_after(received + 1);
+        }
+        received += 1;
+    }
+}
+
+fn write_reply(script: &Script, index: usize, output: &mut impl Write) -> Result<(), Failure> {
+    let replies = &script.requests[index].replies;
+    let cut = matches!(script.end_after(index + 1), Some(End::Cut(_)));
+    for (number, reply) in replies.iter().enumerate() {
+        output
+            .write_all(reply)
+            .map_err(|error| io_failure("writing stdout", &error))?;
+        if !cut || number + 1 < replies.len() {
             output
-                .write_all(reply)
-                .and_then(|()| output.write_all(b"\n"))
+                .write_all(b"\n")
                 .map_err(|error| io_failure("writing stdout", &error))?;
         }
-        output
-            .flush()
-            .map_err(|error| io_failure("writing stdout", &error))?;
-        match script.directive_after(received) {
-            Some(Directive::Exit(code)) => return Ok(code),
-            Some(Directive::Hold) => holding = true,
-            None => {}
-        }
     }
+    output
+        .flush()
+        .map_err(|error| io_failure("writing stdout", &error))
 }

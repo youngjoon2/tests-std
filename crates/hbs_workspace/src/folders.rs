@@ -49,6 +49,12 @@ pub struct AppPlaces {
     pub folders: Result<AppFolders, FolderError>,
     /// `packs` beside the executable. Formed from the path, not looked at.
     pub product_packs: Arc<Path>,
+    /// The user pack place supplied by the known-folder call.
+    pub user_packs: Result<Arc<Path>, FolderError>,
+    /// The engine installed beside this executable.
+    pub engine: Arc<Path>,
+    /// The result of the machine store's single product root rule.
+    pub machine_root: Result<crate::StoreRoot, crate::StoreError>,
 }
 
 /// The places of the app for `executable`, the path of the running executable
@@ -56,12 +62,18 @@ pub struct AppPlaces {
 /// and `hbstudio.exe` both use (OD-43 (a)). This crate makes no known-folder call of its own.
 /// Nothing is created; the call is made once at the start and its value kept.
 pub fn app_places(executable: &Path) -> AppPlaces {
-    places_of(hbs_files::app_places(executable))
+    places_of(hbs_files::app_places(executable), executable)
 }
 
 /// The value of this crate for the places `hbs_files` gave. A failed known-folder call keeps
 /// the folder it asked for, its system code and the system's text for the code (27.27).
-fn places_of(places: hbs_files::AppPlaces) -> AppPlaces {
+fn places_of(places: hbs_files::AppPlaces, executable: &Path) -> AppPlaces {
+    let machine_root = hbs_machine_store::read::product_root(places.folders.as_ref());
+    let user_packs = places
+        .folders
+        .as_ref()
+        .map(|f| Arc::from(f.user_packs.as_path()))
+        .map_err(|e| folder_error(e.clone()));
     AppPlaces {
         folders: places
             .folders
@@ -69,19 +81,26 @@ fn places_of(places: hbs_files::AppPlaces) -> AppPlaces {
                 roaming: Arc::from(folders.roaming),
                 local: Arc::from(folders.local),
             })
-            .map_err(|error| match error {
-                AppFolderError::Call {
-                    folder,
-                    code,
-                    detail,
-                } => FolderError::Unavailable {
-                    folder,
-                    os_code: code,
-                    message: detail,
-                },
-                AppFolderError::NoCall { .. } => FolderError::NoCall,
-            }),
+            .map_err(folder_error),
+        engine: Arc::from(hbs_files::engine_path(executable)),
+        user_packs,
+        machine_root,
         product_packs: Arc::from(places.product_packs),
+    }
+}
+
+fn folder_error(error: AppFolderError) -> FolderError {
+    match error {
+        AppFolderError::Call {
+            folder,
+            code,
+            detail,
+        } => FolderError::Unavailable {
+            folder,
+            os_code: code,
+            message: detail,
+        },
+        AppFolderError::NoCall { .. } => FolderError::NoCall,
     }
 }
 
@@ -109,7 +128,16 @@ mod tests {
             local: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio"),
             user_packs: PathBuf::from(r"C:\EXAMPLE\Local\hbstudio\packs"),
         }));
-        let passed = places_of(given);
+        let passed = places_of(given, Path::new(r"C:\EXAMPLE\studio.exe"));
+        assert_eq!(passed.engine.as_ref(), Path::new(r"C:\EXAMPLE\hbs.exe"));
+        assert_eq!(
+            passed.user_packs.as_deref(),
+            Ok(Path::new(r"C:\EXAMPLE\Local\hbstudio\packs"))
+        );
+        assert_eq!(
+            passed.machine_root.as_ref().unwrap().as_path(),
+            Path::new(r"C:\EXAMPLE\Local\hbstudio\station")
+        );
         assert_eq!(
             passed.folders,
             Ok(AppFolders {
@@ -132,11 +160,14 @@ mod tests {
             (KnownFolder::RoamingAppData, "EXAMPLE 로밍 폴더의 글"),
             (KnownFolder::LocalAppData, "EXAMPLE 로컬 폴더의 글"),
         ] {
-            let passed = places_of(places(Err(AppFolderError::Call {
-                folder,
-                code: -2_147_024_894,
-                detail: detail.to_owned(),
-            })));
+            let passed = places_of(
+                places(Err(AppFolderError::Call {
+                    folder,
+                    code: -2_147_024_894,
+                    detail: detail.to_owned(),
+                })),
+                Path::new(r"C:\EXAMPLE\studio.exe"),
+            );
             assert_eq!(
                 passed.folders,
                 Err(FolderError::Unavailable {
@@ -149,7 +180,10 @@ mod tests {
                 &*passed.product_packs,
                 Path::new(r"C:\EXAMPLE\설치 폴더\packs")
             );
-            let passed = places_of(places(Err(AppFolderError::NoCall { folder })));
+            let passed = places_of(
+                places(Err(AppFolderError::NoCall { folder })),
+                Path::new(r"C:\EXAMPLE\studio.exe"),
+            );
             assert_eq!(passed.folders, Err(FolderError::NoCall));
         }
     }

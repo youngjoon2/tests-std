@@ -119,6 +119,12 @@ fn a_condition_outside_a_window_offers_the_levels() {
         .readings
         .iter()
         .filter(|reading| reading.class == ReadingClass::Level)
+        .filter(|reading| {
+            reading
+                .group
+                .as_ref()
+                .is_none_or(|group| group.as_str() == "protection")
+        })
         .map(|reading| reading.name.as_str().to_owned())
         .collect();
     assert_eq!(labels("levels_in_a_condition"), levels);
@@ -134,6 +140,12 @@ fn an_always_in_a_window_offers_the_levels_only() {
         .readings
         .iter()
         .filter(|reading| reading.class == ReadingClass::Level)
+        .filter(|reading| {
+            reading
+                .group
+                .as_ref()
+                .is_none_or(|group| group.as_str() == "protection")
+        })
         .map(|reading| reading.name.as_str().to_owned())
         .collect();
     assert_eq!(labels("levels_in_an_always_of_a_window"), levels);

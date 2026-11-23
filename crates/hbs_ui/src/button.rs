@@ -279,6 +279,7 @@ impl RenderOnce for StatusLabel {
             StatusTone::Hint => (Token::Hint, Token::HintBackground, Token::HintBorder),
         };
         div()
+            .debug_selector(|| format!("status:{}:{}", self.icon.file_name(), self.text))
             .flex()
             .items_center()
             .gap(px(style.metrics.space()))

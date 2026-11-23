@@ -209,7 +209,14 @@ fn the_supply_twin_has_the_state_ratings_and_trip_rule_of_the_tables() {
     );
     assert_eq!(
         reading_entries(&supply),
-        ["voltage", "current", "setpoint", "output"]
+        [
+            "voltage",
+            "current",
+            "setpoint",
+            "output",
+            "protection_state",
+            "watchdog_state"
+        ]
     );
     let voltage = || ValueType::Quantity(Dimension::Voltage);
     let current = || ValueType::Quantity(Dimension::Current);

@@ -1752,3 +1752,39 @@ fn a_role_no_line_names_whose_type_the_registry_does_not_find_stops_a11() {
         assert_eq!(ids, ["acme.x@1"], "{written}");
     }
 }
+
+/// S3-CX a: bounded reads precede image parsing, and the inclusive bound is accepted.
+#[test]
+fn image_budget_is_an_unreadable_fact_and_does_not_clip_the_image() {
+    let case = Case::standard("cli-loader-image-budget");
+    case.write(
+        DUT,
+        format!(
+            "{DUT_TEXT}\n[image]\napp = {{ path = \"image.bin\", format = \"binary\", base = 0 }}\n"
+        ),
+    );
+    let path = case.write("프로젝트 폴더/duts/image.bin", b"");
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(67_108_865).unwrap();
+    drop(file);
+    let load = case.load(&[TEST], DUT);
+    assert_eq!(
+        load.loaded().inputs.images,
+        [ImageFact {
+            name: name("app"),
+            state: ImageState::Unreadable {
+                detail: format!(
+                    "읽지 못했다: {}: 쓸 수 없음(입력 한도): 크기 67108865바이트, 한도 67108864바이트",
+                    path.display()
+                ),
+            },
+        }]
+    );
+    let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(67_108_864).unwrap();
+    drop(file);
+    let load = case.load(&[TEST], DUT);
+    assert!(matches!(&load.loaded().inputs.images[0].state,
+        ImageState::Present { segments, .. } if segments == &[AddressRange { first: 0, last: 67_108_863 }]));
+    fs::remove_dir_all(case.root.parent().unwrap()).unwrap();
+}

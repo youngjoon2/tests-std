@@ -238,7 +238,7 @@ fn the_run_folder_of_s3_cycle_with_its_attachment_is_the_reference_after_the_hea
         Err(error) => panic!("read_run: {error:?}"),
     };
     assert_eq!(record.events, events);
-    assert_eq!(record.trailing, None);
+
     let attach_paths: Vec<String> = events
         .iter()
         .filter_map(|line| match &line.body {
@@ -750,9 +750,9 @@ fn every_whole_line_of_an_attachment_is_a_body_and_the_first_bad_one_stops_the_r
         (
             "torn",
             [whole.clone(), third.trim_end().as_bytes().to_vec()].concat(),
-            Err(StoreError::Line {
+            Err(StoreError::MissingLf {
                 number: 3,
-                error: WireError::NotObject,
+                raw: third.trim_end().as_bytes().to_vec(),
             }),
         ),
         (
@@ -833,7 +833,10 @@ fn the_record_is_read_up_to_its_first_header_for_the_table() {
                 header[..10].to_vec(),
             ]
             .concat(),
-            Ok(bodies(&attached[..1])),
+            Err(StoreError::MissingLf {
+                number: 2,
+                raw: header[..10].to_vec(),
+            }),
         ),
     ];
     for (name, record, expected) in cases {
@@ -844,4 +847,39 @@ fn the_record_is_read_up_to_its_first_header_for_the_table() {
         assert_eq!(read_attachment(&run, &trace), expected, "{name}");
     }
     remove(&scratch);
+}
+
+/// Regression for decision 53.2: decoded bodies lose the source, number, bytes, and the torn row.
+#[test]
+fn attachment_lines_keep_event_identity_and_even_undecodable_raw_bytes() {
+    let root = scratch("attachment-raw");
+    let folder = root.join("example");
+    std::fs::create_dir_all(folder.join("attachments"))
+        .unwrap_or_else(|error| panic!("attachment case: {error:?}"));
+    std::fs::write(folder.join("run.jsonl"), b"")
+        .unwrap_or_else(|error| panic!("attachment case: {error:?}"));
+    let row = include_bytes!("../../../../fixtures/s1/runs/pass.run.jsonl")
+        .split_inclusive(|&byte| byte == b'\n')
+        .next_back()
+        .unwrap_or_else(|| panic!("hand record has no tail"));
+    let raw = [row, b"\xff\r\n".as_slice(), b"partial"].concat();
+    std::fs::write(folder.join("attachments/trace.jsonl"), &raw)
+        .unwrap_or_else(|error| panic!("attachment case: {error:?}"));
+    let seen = hbs_run_store::read_attachment_lines(&folder, &handle("trace"))
+        .unwrap_or_else(|error| panic!("attachment case: {error:?}"));
+    assert_eq!(seen.len(), 3);
+    assert_eq!(seen[0].raw, row);
+    let first = seen[0]
+        .event
+        .as_ref()
+        .unwrap_or_else(|error| panic!("attachment case: {error:?}"));
+    assert_eq!((first.n, first.source), (31, Source::Simulated));
+    assert!(seen[1].event.is_err() && seen[2].event.is_err());
+    assert_eq!(
+        seen.iter()
+            .flat_map(|l| l.raw.iter().copied())
+            .collect::<Vec<_>>(),
+        raw
+    );
+    remove(&root);
 }

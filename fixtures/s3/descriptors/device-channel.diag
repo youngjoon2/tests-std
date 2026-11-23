@@ -1,0 +1,4 @@
+hbs-diag 1
+4:22 error binding template-type 147..162
+6:8 error binding template-type 199..215
+8:9 error binding template-type 233..247

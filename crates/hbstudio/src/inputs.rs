@@ -14,6 +14,7 @@ use hbs_workspace::{AppFolders, FolderError, PackPlaceInputs};
 pub struct AppInputs {
     folders: Result<AppFolders, FolderError>,
     packs: Option<PackPlaceInputs>,
+    engine: Option<hbs_station::EnginePlace>,
 }
 
 impl AppInputs {
@@ -23,6 +24,7 @@ impl AppInputs {
         AppInputs {
             folders,
             packs: None,
+            engine: None,
         }
     }
 
@@ -34,6 +36,15 @@ impl AppInputs {
             packs: Some(places),
             ..self
         }
+    }
+
+    /// The engine of this installation. A second call replaces the first.
+    pub fn with_engine(mut self, place: hbs_station::EnginePlace) -> Self {
+        self.engine = Some(place);
+        self
+    }
+    pub fn engine(&self) -> Option<&hbs_station::EnginePlace> {
+        self.engine.as_ref()
     }
 
     /// The app folders, or why they are not known, as given.

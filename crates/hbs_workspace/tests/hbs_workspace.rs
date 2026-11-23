@@ -50,6 +50,8 @@ mod places;
 #[cfg(feature = "fixtures")]
 mod project;
 #[cfg(feature = "fixtures")]
+mod projection;
+#[cfg(feature = "fixtures")]
 mod registry;
 #[cfg(feature = "fixtures")]
 mod settings;
@@ -63,3 +65,13 @@ mod surface;
 mod temporary;
 #[cfg(feature = "fixtures")]
 mod ui_state;
+
+#[cfg(feature = "fixtures")]
+mod run_inputs;
+
+#[cfg(feature = "fixtures")]
+mod adopt;
+#[cfg(feature = "fixtures")]
+mod seam;
+#[cfg(feature = "fixtures")]
+mod trust;

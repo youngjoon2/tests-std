@@ -125,6 +125,7 @@ impl Assembly {
     /// Closes the documents, the settings window and the main window, emits `Quit` and quits.
     fn finish_quit(&mut self, cx: &mut Context<Self>) {
         self.quit = QuitStep::Done;
+        self.abandon_engine(cx);
         let ids = self.models.documents.read(cx).ids();
         for id in ids {
             self.close_document(id, cx);

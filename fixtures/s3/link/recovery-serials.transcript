@@ -1,0 +1,14 @@
+hbs-transcript 1 independent recovery serials
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"fixture"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"main","driver":"psu","address":"tunnel:example","settings":{},"mode":"safe_only","deadline_ms":5000}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"out","type":"supply@1","groups":[],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"out","call":"c1","verb":"output","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"outcome":"done","values":{"output":{"value":"off","origin":"setpoint_readback","t":[0,0],"clock":"adapter"}}}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.open","params":{"instance":"backup","driver":"psu","address":"tunnel:example","settings":{},"mode":"safe_only","deadline_ms":5000}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"device":"d2","identity":{"serial":"EXAMPLE0002"},"endpoints":[{"id":"out","type":"supply@1","groups":[],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d2","endpoint":"out","call":"c2","verb":"output","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"done","values":{"output":{"value":"off","origin":"setpoint_readback","t":[0,0],"clock":"adapter"}}}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"shutdown","params":{}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{}}
+! hold

@@ -9,8 +9,9 @@
 //! The finding, reading, loading and building of one registry (`build`) blocks and runs on
 //! the gpui background executor; the service places the result on the foreground.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -27,24 +28,43 @@ use hbs_schema::{Diagnostic, Digest, TypeName, UnitTable};
 use hbs_script::Script;
 use hbs_text::TextDocument;
 
-use crate::disk::io_failure;
 use crate::{DocumentEvent, Documents, IoFailure, Project, ProjectEvent, ProjectState};
 
-/// The pack places the app knows without a folder. The app reads the product place only: the
-/// user place is not read until S3-GW2 (S2-C plan OD-62 (a), S3-C decisions 6.3; the command
-/// line reads it since S3-CS) and the registry says so with its problem `PlaceNotRead { User }`.
-/// The project place comes from the open folder.
+/// Pack places and the read-only machine store supplied by the application.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackPlaceInputs {
     /// `<install>\packs` (`hbs_files::app_places`, `AppPlaces::product_packs`).
     pub product: Arc<Path>,
+    user: Option<Arc<Path>>,
+    trust_root: Option<Result<crate::StoreRoot, crate::StoreError>>,
 }
 
 impl PackPlaceInputs {
     /// The places of a load with the product place `product`.
     pub fn new(product: Arc<Path>) -> PackPlaceInputs {
-        PackPlaceInputs { product }
+        PackPlaceInputs {
+            product,
+            user: None,
+            trust_root: None,
+        }
+    }
+}
+
+impl PackPlaceInputs {
+    pub fn with_user(mut self, user: Arc<Path>) -> Self {
+        self.user = Some(user);
+        self
+    }
+    pub fn user(&self) -> Option<&Arc<Path>> {
+        self.user.as_ref()
+    }
+    pub fn with_trust_root(mut self, root: Result<crate::StoreRoot, crate::StoreError>) -> Self {
+        self.trust_root = Some(root);
+        self
+    }
+    pub fn trust_root(&self) -> Option<&Result<crate::StoreRoot, crate::StoreError>> {
+        self.trust_root.as_ref()
     }
 }
 
@@ -62,6 +82,8 @@ pub struct FileFindings {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectFileProblem {
+    /// The shared input reader refused the project file, including its size or line bound.
+    Input(hbs_files::InputError),
     /// The file is there and could not be read.
     Unreadable(IoFailure),
     /// The bytes are no TOML document (`hbs_files::parse_toml`, with its excerpt).
@@ -114,6 +136,9 @@ pub struct RegistryReady {
     snapshot: RegistrySnapshot,
     project_file: ProjectFileState,
     pack_groups: Arc<[PackGroupFile]>,
+    trust_problem: Option<Arc<crate::StoreError>>,
+    offers: Arc<[GroupOffer]>,
+    group_problem: Option<hbs_plan::ReachError>,
 }
 
 impl RegistryReady {
@@ -124,16 +149,31 @@ impl RegistryReady {
         project_file: ProjectFileState,
         pack_groups: Arc<[PackGroupFile]>,
     ) -> RegistryReady {
+        let (offers, group_problem) = group_offers(&snapshot.registry, &pack_groups);
         RegistryReady {
+            offers: offers.into(),
+            group_problem,
             snapshot,
             project_file,
             pack_groups,
+            trust_problem: None,
         }
     }
 
     /// The registry with the generation this service gave it.
     pub fn snapshot(&self) -> &RegistrySnapshot {
         &self.snapshot
+    }
+
+    pub fn group_problem(&self) -> Option<&hbs_plan::ReachError> {
+        self.group_problem.as_ref()
+    }
+    pub(crate) fn offers(&self) -> &[GroupOffer] {
+        &self.offers
+    }
+
+    pub fn trust_problem(&self) -> Option<&crate::StoreError> {
+        self.trust_problem.as_deref()
     }
 
     pub fn project_file(&self) -> &ProjectFileState {
@@ -145,6 +185,54 @@ impl RegistryReady {
     pub fn pack_groups(&self) -> &Arc<[PackGroupFile]> {
         &self.pack_groups
     }
+}
+
+/// One command file of one pack. Its group declarations share a single plan input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GroupOffer {
+    pub(crate) first: usize,
+    pub(crate) ids: Vec<CommandId>,
+}
+fn group_offers(
+    registry: &Registry,
+    groups: &[PackGroupFile],
+) -> (Vec<GroupOffer>, Option<hbs_plan::ReachError>) {
+    let origins: HashMap<_, _> = registry
+        .commands()
+        .iter()
+        .filter_map(|command| match &command.origin {
+            CommandOrigin::Pack(pack) => Some((&command.id, pack)),
+            _ => None,
+        })
+        .collect();
+    let mut offers = Vec::<GroupOffer>::new();
+    let mut by_file = HashMap::new();
+    let mut owners = HashMap::new();
+    let mut problem = None;
+    for (index, group) in groups.iter().enumerate() {
+        let key = (
+            origins.get(&group.id).copied(),
+            group.file.as_ref(),
+            &group.digest,
+        );
+        let file = *by_file.entry(key).or_insert_with(|| {
+            offers.push(GroupOffer {
+                first: index,
+                ids: Vec::new(),
+            });
+            offers.len() - 1
+        });
+        if let Some(previous) = owners.insert(&group.id, file) {
+            if previous != file && problem.is_none() {
+                problem = Some(hbs_plan::ReachError::OfferedTwice {
+                    id: group.id.clone(),
+                });
+            }
+        } else {
+            offers[file].ids.push(group.id.clone());
+        }
+    }
+    (offers, problem)
 }
 
 /// The state of the registry supply.
@@ -186,6 +274,10 @@ pub struct Registries {
     scan: Option<u64>,
     /// A build runs. There is at most one (27.30 item 7).
     running: bool,
+    #[cfg(feature = "fixtures")]
+    pub(crate) hold_publication: bool,
+    #[cfg(feature = "fixtures")]
+    held: Option<(Option<Arc<Path>>, Built)>,
     /// A build starts when the running one has ended: the requests made while it ran, merged
     /// into one.
     waiting: bool,
@@ -249,6 +341,10 @@ impl Registries {
                 | ProjectState::Failed { .. } => None,
             },
             running: false,
+            #[cfg(feature = "fixtures")]
+            hold_publication: false,
+            #[cfg(feature = "fixtures")]
+            held: None,
             waiting: false,
             watched: Watched::default(),
         };
@@ -330,14 +426,14 @@ impl Registries {
             );
         }
         let root = self.root.clone();
-        let product = Arc::clone(&self.places.product);
+        let places = self.places.clone();
         // Only a build publishes, and one runs at a time: what is published now is what its
         // result is compared with when it ends. The comparison reads the project file's text,
         // so it is made on the background executor too.
         let published = self.published.clone();
         let building = cx.background_spawn({
             let root = root.clone();
-            async move { build(root.as_deref(), &product, published.as_ref()) }
+            async move { build(root.as_deref(), &places, published.as_ref()) }
         });
         // `update` answers `None` when the service was released before the build ended.
         cx.spawn(async move |this, cx| -> Option<()> {
@@ -353,6 +449,11 @@ impl Registries {
     /// follows. A content, a project file and problems equal to the published ones give no new
     /// generation and no new value: the state is `Ready` with the published registry again.
     fn finish(&mut self, root: Option<Arc<Path>>, built: Built, cx: &mut Context<Self>) {
+        #[cfg(feature = "fixtures")]
+        if self.hold_publication {
+            self.held = Some((root, built));
+            return;
+        }
         self.running = false;
         if root == self.root {
             self.watched = built.watched;
@@ -361,15 +462,18 @@ impl Registries {
                 Some(published) => published.clone(),
                 None => {
                     self.generation += 1;
-                    RegistryReady::new(
-                        RegistrySnapshot {
+                    RegistryReady {
+                        snapshot: RegistrySnapshot {
                             generation: Generation(self.generation),
                             content: built.content,
                             registry: Arc::new(built.registry),
                         },
-                        built.project_file,
-                        built.pack_groups.into(),
-                    )
+                        project_file: built.project_file,
+                        pack_groups: built.pack_groups.into(),
+                        trust_problem: built.trust_problem,
+                        offers: built.offers.into(),
+                        group_problem: built.group_problem,
+                    }
                 }
             };
             self.published = Some(ready.clone());
@@ -377,6 +481,14 @@ impl Registries {
         }
         if std::mem::take(&mut self.waiting) {
             self.start(cx);
+        }
+    }
+
+    #[cfg(feature = "fixtures")]
+    pub(crate) fn release_publication(&mut self, cx: &mut Context<Self>) {
+        self.hold_publication = false;
+        if let Some((root, built)) = self.held.take() {
+            self.finish(root, built, cx);
         }
     }
 
@@ -399,6 +511,9 @@ fn root_of(state: &ProjectState) -> Option<Arc<Path>> {
 
 /// What one build gave.
 struct Built {
+    offers: Vec<GroupOffer>,
+    group_problem: Option<hbs_plan::ReachError>,
+    trust_problem: Option<Arc<crate::StoreError>>,
     project_file: ProjectFileState,
     registry: Registry,
     content: Digest,
@@ -412,7 +527,12 @@ struct Built {
 /// Builds the registry of the open folder `root` (`None`: no folder) over the product place
 /// `product` (27.30 items 1 to 6, 9), and compares it with the registry `published` last.
 /// Blocking: it reads the disk.
-fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>) -> Built {
+fn build(
+    root: Option<&Path>,
+    supply: &PackPlaceInputs,
+    published: Option<&RegistryReady>,
+) -> Built {
+    let product = supply.product.as_ref();
     // `find_project` looks from the folder of the path it is given upwards; a path inside the
     // root makes the root the first folder it looks at (27.30 item 1: the root or an
     // ancestor).
@@ -440,19 +560,31 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
         }
         _ => None,
     };
-    // No user place: the app does not read it before S3-GW2 (S3-C decisions 6.3), and the
-    // loader says so (`PlaceNotRead { User }`, `hbs_files.md` 29.1).
     let places = PackPlaces {
         product: Some(product.to_path_buf()),
-        user: None,
+        user: supply.user().map(|p| p.to_path_buf()),
         project: project_place.clone(),
     };
-    let parts = load_registry(&places, project.as_ref(), &[]);
+    let mut parts = load_registry(&places, project.as_ref(), &[]);
+    let trust_problem = supply
+        .trust_root()
+        .and_then(|root| apply_trust(&mut parts, root).err())
+        .map(Arc::new);
     // The command files of the pack groups, kept before the parts are built (27.30 item 9).
-    let group_files: Vec<GroupFilePart> = parts
+    let group_files: Vec<_> = parts
         .packs
         .iter()
-        .flat_map(|pack| pack.groups.iter().cloned())
+        .filter_map(|pack| {
+            let manifest = pack.manifest.as_ref()?;
+            Some((
+                (
+                    manifest.id.clone(),
+                    manifest.version.clone(),
+                    pack.digest.clone()?,
+                ),
+                pack.groups.clone(),
+            ))
+        })
         .collect();
     let registry = Registry::build(parts, UnitTable::product());
     let selected: Vec<(TypeName, String, Digest)> = registry
@@ -462,7 +594,17 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
         .map(|pack| (pack.id.clone(), pack.version.clone(), pack.digest.clone()))
         .collect();
     let content = registry_content_digest(&selected, registry.pins());
-    let pack_groups = registry
+    let selected_keys: HashSet<_> = selected.iter().collect();
+    let selected_files: HashMap<_, _> = group_files
+        .into_iter()
+        .filter(|(identity, _)| selected_keys.contains(identity))
+        .flat_map(|((pack, _, _), parts)| {
+            parts
+                .into_iter()
+                .map(move |part| ((pack.clone(), part.id.clone()), part))
+        })
+        .collect();
+    let pack_groups: Vec<_> = registry
         .commands()
         .iter()
         .filter(|command| {
@@ -470,7 +612,10 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
                 && matches!(command.origin, CommandOrigin::Pack(_))
         })
         .filter_map(|command| {
-            let part = group_files.iter().find(|part| part.id == command.id)?;
+            let CommandOrigin::Pack(owner) = &command.origin else {
+                return None;
+            };
+            let part = selected_files.get(&(owner.clone(), command.id.clone()))?;
             pack_group_file(part)
         })
         .collect();
@@ -482,6 +627,7 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
             .as_deref()
             .and_then(|folder| canonical(&folder.join(PROJECT_FILE))),
         places: std::iter::once(product)
+            .chain(supply.user().map(AsRef::as_ref))
             .chain(project_place.as_deref())
             .filter_map(canonical)
             .collect(),
@@ -491,9 +637,15 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
     let unchanged = published.is_some_and(|published| {
         published.snapshot.content == content
             && published.project_file == project_file
+            && published.trust_problem == trust_problem
+            && published.snapshot.registry.packs() == registry.packs()
             && published.snapshot.registry.problems() == registry.problems()
     });
+    let (offers, group_problem) = group_offers(&registry, &pack_groups);
     Built {
+        offers,
+        group_problem,
+        trust_problem,
         project_file,
         registry,
         content,
@@ -503,6 +655,33 @@ fn build(root: Option<&Path>, product: &Path, published: Option<&RegistryReady>)
     }
 }
 
+/// Preserve the OS cause from the file handle. The shared Project table and UTF-8/line
+/// checker supply the same bounds as the engine, including for a file that grows during IO.
+fn project_bytes(path: &Path) -> Result<Vec<u8>, ProjectFileProblem> {
+    let limits = hbs_files::InputClass::Project.limits();
+    let io = |e: std::io::Error| ProjectFileProblem::Unreadable(crate::disk::io_failure(&e));
+    let limit = |e: hbs_files::InputLimitExceeded| {
+        ProjectFileProblem::Input(hbs_files::InputError::Read {
+            path: path.to_owned(),
+            detail: e.to_string(),
+        })
+    };
+    let file = fs::File::open(path).map_err(io)?;
+    let size = file.metadata().map_err(io)?.len();
+    if size > limits.bytes {
+        return Err(limit(hbs_files::InputLimitExceeded::Bytes {
+            size,
+            limit: limits.bytes,
+        }));
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(limits.bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(io)?;
+    hbs_files::check_input_limits(&bytes, limits).map_err(limit)?;
+    Ok(bytes)
+}
+
 /// What the project file at `path` is (27.30 item 3), and its value when it can be used.
 fn read_project_file(path: &Path) -> (ProjectFileState, Option<ProjectValue>) {
     let at: Arc<Path> = Arc::from(path);
@@ -510,14 +689,9 @@ fn read_project_file(path: &Path) -> (ProjectFileState, Option<ProjectValue>) {
         path: Arc::clone(&at),
         problem,
     };
-    let bytes = match fs::read(path) {
+    let bytes = match project_bytes(path) {
         Ok(bytes) => bytes,
-        Err(error) => {
-            return (
-                problem(ProjectFileProblem::Unreadable(io_failure(&error))),
-                None,
-            );
-        }
+        Err(error) => return (problem(error), None),
     };
     let tree = match parse_toml(&bytes) {
         Ok(tree) => tree,
@@ -549,4 +723,41 @@ fn pack_group_file(part: &GroupFilePart) -> Option<PackGroupFile> {
         script: Arc::new(script),
         digest: part.digest.clone(),
     })
+}
+
+fn apply_trust(
+    parts: &mut hbs_catalog::RegistryParts,
+    root: &Result<crate::StoreRoot, crate::StoreError>,
+) -> Result<(), crate::StoreError> {
+    use hbs_machine_store::read::{PackCandidate, TrustReader, pack_states};
+    let root = root.as_ref().map_err(Clone::clone)?;
+    let record = TrustReader::open(root.clone())?.read_trust()?;
+    let mut indexes = Vec::new();
+    let mut candidates = Vec::new();
+    for (index, part) in parts.packs.iter().enumerate() {
+        let (Some(manifest), Some(digest)) = (&part.manifest, &part.digest) else {
+            continue;
+        };
+        if part.place == hbs_catalog::PackPlace::Product {
+            continue;
+        }
+        let version = hbs_bench::Version::parse(&manifest.version).ok_or_else(|| {
+            crate::StoreError::Format {
+                file: root.as_path().to_path_buf(),
+                detail: format!("팩 {}의 판 {}", manifest.id.as_str(), manifest.version),
+                excerpt: None,
+            }
+        })?;
+        indexes.push(index);
+        candidates.push(PackCandidate {
+            pack: manifest.id.clone(),
+            version,
+            place: part.place,
+            digest: digest.clone(),
+        });
+    }
+    for (index, state) in indexes.into_iter().zip(pack_states(&record, &candidates)?) {
+        parts.packs[index].state = state.state;
+    }
+    Ok(())
 }

@@ -480,7 +480,75 @@ fn rpc(mode: &str) {
     std::fs::write("pid.txt", std::process::id().to_string()).unwrap();
     let mut record = std::fs::File::create("received.jsonl").unwrap();
     send(r#"{"jsonrpc":"2.0","method":"ready"}"#);
+    if let Some(parameters) = mode.strip_prefix("serve_reserve_") {
+        let (reserve, extra) = parameters.split_once('_').unwrap();
+        serve_reserve(reserve.parse().unwrap(), extra == "1");
+        return;
+    }
     match mode {
+        "reserve_flood" => {
+            let mut line = String::new();
+            io::stdin().read_line(&mut line).unwrap();
+            let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+            let reserve = request["params"][0].as_u64().unwrap() as usize;
+            let extra = request["params"][1].as_bool().unwrap();
+            for _ in 0..32 {
+                send(r#"{"jsonrpc":"2.0","method":"log"}"#);
+                send("malformed");
+            }
+            stderr_burst();
+            for index in 0..reserve + usize::from(extra) {
+                let _ = writeln!(
+                    io::stdout(),
+                    r#"{{"jsonrpc":"2.0","method":"normal","params":[{index}]}}"#
+                );
+            }
+            let _ = writeln!(
+                io::stdout(),
+                r#"{{"jsonrpc":"2.0","id":{},"result":null}}"#,
+                request["id"]
+            );
+            let _ = io::stdout().flush();
+            eof_hold();
+            return;
+        }
+        "identity" => {
+            let stamp = own_stamp().unwrap();
+            let job = containment();
+            let params = serde_json::json!({"pid": stamp.pid, "created": stamp.created,
+                "in_job": job.in_job.unwrap(), "kill_on_close": job.kill_on_close.unwrap(),
+                "breakaway_ok": job.breakaway.unwrap()});
+            send(&format!(
+                r#"{{"jsonrpc":"2.0","method":"identity","params":{params}}}"#
+            ));
+        }
+        "eof_exit" => {
+            eof_hold();
+            std::fs::write("eof.txt", b"stdin EOF").unwrap();
+            std::process::exit(37);
+        }
+        "safe_owner_exit" | "owned_eof_owner_exit" => {
+            let policy = if mode == "safe_owner_exit" {
+                Termination::SafeOnEof
+            } else {
+                Termination::OwnedTree
+            };
+            let mut launch = spec("eof_exit", policy);
+            for key in ["RPC_FIXTURE_RELEASE", "RPC_FIXTURE_EOF"] {
+                env(&mut launch, key, std::env::var(key).unwrap());
+            }
+            let (child, mut events) = block_on(connect(launch)).unwrap();
+            for _ in 0..3 {
+                block_on(events.next()).unwrap();
+            }
+            send(&format!(
+                r#"{{"jsonrpc":"2.0","method":"child","params":{{"pid":{}}}}}"#,
+                child.pid()
+            ));
+            let mut discard = Vec::new();
+            io::stdin().read_to_end(&mut discard).unwrap();
+            std::process::exit(0);
+        }
         "stderr_overflow"
         | "stderr_mixed_overflow"
         | "stderr_after_terminal"
@@ -759,4 +827,55 @@ fn rpc(mode: &str) {
     if mode == "close_after_three" {
         eof_hold();
     }
+}
+
+fn serve_reserve(reserve: usize, extra: bool) {
+    let (server, mut events) = serve_stdio(DevicePolicy { classify, reserve }).unwrap();
+    let end = block_on(server.termination());
+    if extra {
+        assert!(matches!(
+            end,
+            EndReason::Fault(Error {
+                kind: ErrorKind::QueueFull,
+                ..
+            })
+        ));
+    } else {
+        assert_eq!(end, EndReason::InputClosed);
+    }
+    let (mut logs, mut faults, mut normals) = (0, 0, Vec::new());
+    while let Some(event) = next_event(&mut events) {
+        match event {
+            Event::Message(message) => match &message.kind {
+                MessageKind::Notification { method } if method == "log" => logs += 1,
+                MessageKind::Notification { method } if method == "normal" => {
+                    normals.push(message.field("params").unwrap().get().to_owned())
+                }
+                _ => panic!("unexpected message: {message:?}"),
+            },
+            Event::Fault(error) => {
+                if extra && error.kind == ErrorKind::QueueFull {
+                    assert_eq!(EndReason::Fault(error), end);
+                } else {
+                    assert_eq!(error.kind, ErrorKind::InvalidJson);
+                    faults += 1;
+                }
+            }
+            Event::Dropped(count) => {
+                assert!(!count.overflowed);
+                logs += count.messages;
+                faults += count.faults;
+            }
+            Event::Ended(reason) => assert_eq!(reason, end),
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+    assert_eq!((logs, faults), (32, 32));
+    assert_eq!(
+        normals,
+        (0..reserve)
+            .map(|index| format!("[{index}]"))
+            .collect::<Vec<_>>()
+    );
+    server.close_output();
 }

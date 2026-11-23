@@ -134,7 +134,7 @@ pub(crate) enum Members {
     Incomplete { listed: usize, assigned: usize },
     /// Every member listed so far was seen ended; the list was to be asked again.
     SeenEnded { count: usize },
-    /// This member was ended but not seen ended.
+    /// This member has not yet been observed to exit.
     Ending(u32),
 }
 
@@ -150,7 +150,7 @@ impl fmt::Display for Members {
                 f,
                 "{count} members were seen ended and the list was not asked again"
             ),
-            Members::Ending(pid) => write!(f, "process {pid} was ended but not seen ended"),
+            Members::Ending(pid) => write!(f, "process {pid} has not been observed to exit"),
         }
     }
 }
@@ -256,6 +256,15 @@ impl Job {
     /// The deadline is checked before every look at the member list, so a deadline that has
     /// already passed fails even for an empty job.
     pub(crate) fn reap_by(&self, deadline: Instant) -> Result<(), ReapError> {
+        self.finish_by(deadline, true)
+    }
+
+    /// Pins members as in reaping, but waits for each to exit without ending it.
+    pub(crate) fn wait_by(&self, deadline: Instant) -> Result<(), ReapError> {
+        self.finish_by(deadline, false)
+    }
+
+    fn finish_by(&self, deadline: Instant, terminate: bool) -> Result<(), ReapError> {
         // Members seen ended. Their handles stay open until the reap returns, so a listed
         // identifier equal to one of them still names that same, ended process.
         let mut ended: Vec<(u32, OwnedHandle)> = Vec::new();
@@ -295,8 +304,10 @@ impl Job {
             if !unseen {
                 return Ok(());
             }
-            for (_, process) in &pinned {
-                end_process(process)?;
+            if terminate {
+                for (_, process) in &pinned {
+                    end_process(process)?;
+                }
             }
             for (pid, process) in pinned {
                 let seen_ended =
@@ -408,8 +419,13 @@ impl Job {
 /// Ends the pinned process. A process that has already terminated refuses with access denied
 /// (Microsoft Learn, `TerminateProcess`, remarks); it is waited for like the others.
 fn end_process(process: &OwnedHandle) -> Result<(), ReapError> {
+    end_root(process.as_raw_handle())
+}
+
+/// Ends just the process behind the owned handle; callers wait for its signal separately.
+pub(crate) fn end_root(process: RawHandle) -> Result<(), ReapError> {
     // SAFETY: the caller owns the handle, opened with PROCESS_TERMINATE.
-    if unsafe { TerminateProcess(process.as_raw_handle(), REAPED_EXIT_CODE) } == 0 {
+    if unsafe { TerminateProcess(process, REAPED_EXIT_CODE) } == 0 {
         let error = io::Error::last_os_error();
         if error.raw_os_error() != Some(ERROR_ACCESS_DENIED) {
             return Err(ReapError::Os {

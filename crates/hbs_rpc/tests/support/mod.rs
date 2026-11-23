@@ -14,7 +14,8 @@ use windows::{
     Win32::{
         Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
         System::Threading::{
-            CreateEventW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject,
+            CreateEventW, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject,
         },
     },
     core::PCWSTR,
@@ -78,7 +79,17 @@ pub fn classify(message: &Message) -> Intake {
     }
 }
 pub fn handle(pid: u32) -> OwnedHandle {
-    unsafe { OwnedHandle::from_raw_handle(OpenProcess(PROCESS_SYNCHRONIZE, false, pid).unwrap().0) }
+    unsafe {
+        OwnedHandle::from_raw_handle(
+            OpenProcess(
+                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            )
+            .unwrap()
+            .0,
+        )
+    }
 }
 pub fn alive(handle: &OwnedHandle) -> bool {
     unsafe { WaitForSingleObject(HANDLE(handle.as_raw_handle()), 0) == WAIT_TIMEOUT }

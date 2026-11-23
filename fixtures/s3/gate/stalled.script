@@ -1,0 +1,4 @@
+hbs-transcript 1 gate stalled adapter
+> {"id":"rpc:1","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c1","verb":"on","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+! stall

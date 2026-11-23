@@ -27,7 +27,7 @@ pub struct ExpectedPack {
 pub const PRODUCT_PACK_TABLE: &[ExpectedPack] = &[ExpectedPack {
     id: "std",
     version: "0.3.0",
-    digest: "sha256:c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c",
+    digest: "sha256:6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a",
 }];
 
 /// The state of a pack found in the product place: `Product` when an entry of

@@ -1,0 +1,135 @@
+use crate::{
+    ClientError, ClientEvent, ControlEvents, EngineEnd, Finished, Progress, codec, requests,
+};
+use futures::{
+    StreamExt,
+    future::{BoxFuture, Either, select},
+};
+use hbs_rpc::{EndReason, Event, Message, MessageKind};
+use hbs_wire::control as c;
+
+impl ControlEvents {
+    /// The caller drives both the RPC event stream and any already received start answer.
+    pub fn next_event(&mut self) -> BoxFuture<'_, Result<Option<ClientEvent>, ClientError>> {
+        Box::pin(async move {
+            if self.ended {
+                return Ok(None);
+            }
+            if let Some(end) = self.session.lock().end.clone() {
+                self.ended = true;
+                return Ok(Some(ClientEvent::Ended(end)));
+            }
+            let event = match select(self.events.next(), self.session.ended.clone()).await {
+                Either::Left((event, _)) => event,
+                Either::Right((end, _)) => return self.end(end),
+            };
+            match event {
+                Some(Event::Stderr(bytes)) => Ok(Some(ClientEvent::Stderr(bytes))),
+                Some(Event::StderrDropped(loss)) => Ok(Some(ClientEvent::StderrDropped(loss))),
+                Some(Event::Message(message)) => self.message(message).await,
+                Some(Event::Fault(error)) => {
+                    self.end(EngineEnd::Transport(EndReason::Fault(error)))
+                }
+                Some(Event::Ended(reason)) => {
+                    // RPC puts earlier replies in their futures before it publishes EOF.
+                    let transition = self.session.lock().transition.clone();
+                    if let Some(transition) = transition {
+                        transition.finish().await;
+                    }
+                    self.end(EngineEnd::Transport(reason))
+                }
+                Some(Event::Dropped(count)) => {
+                    self.end(EngineEnd::Transport(EndReason::Fault(hbs_rpc::Error {
+                        kind: hbs_rpc::ErrorKind::QueueFull,
+                        operation: "engine events".into(),
+                        detail: format!("unexpected dropped control events: {count:?}"),
+                        path: None,
+                        excerpt: Vec::new(),
+                    })))
+                }
+                None => {
+                    let reason = self.session.lock().connection.end_reason();
+                    self.end(EngineEnd::transport_end(reason))
+                }
+            }
+        })
+    }
+
+    fn end(&mut self, reason: EngineEnd) -> Result<Option<ClientEvent>, ClientError> {
+        let end = self.session.end(reason);
+        self.ended = true;
+        Ok(Some(ClientEvent::Ended(end)))
+    }
+
+    async fn message(&mut self, message: Message) -> Result<Option<ClientEvent>, ClientError> {
+        // Resolve shared reply processing even when another executor is polling the
+        // returned future, or the caller dropped it. No new request or private pump.
+        let transition = self.session.lock().transition.clone();
+        if let Some(transition) = transition {
+            transition.finish().await;
+        }
+        let event = self.decode(&message);
+        match event {
+            Ok(ClientEvent::Progress(progress)) => {
+                let credit = requests::notify(
+                    &self.session,
+                    c::Method::Credit,
+                    &c::Credit {
+                        run: progress.run.clone(),
+                    },
+                );
+                match credit.await {
+                    Ok(()) => Ok(Some(ClientEvent::Progress(progress))),
+                    Err(ClientError::Transport(error)) => {
+                        self.end(EngineEnd::Transport(EndReason::Fault(error)))
+                    }
+                    Err(error) => self.protocol(error),
+                }
+            }
+            Ok(event) => Ok(Some(event)),
+            Err(error) => self.protocol(error),
+        }
+    }
+
+    fn protocol(&mut self, error: ClientError) -> Result<Option<ClientEvent>, ClientError> {
+        match error {
+            ClientError::Protocol(fault) => self.end(EngineEnd::Protocol(fault)),
+            ClientError::Ended(reason) => self.end(reason),
+            other => Err(other),
+        }
+    }
+
+    fn decode(&self, message: &Message) -> Result<ClientEvent, ClientError> {
+        let MessageKind::Notification { method } = &message.kind else {
+            return Err(codec::unexpected(message));
+        };
+        let mut state = self.session.lock();
+        if let Some(end) = &state.end {
+            return Err(ClientError::Ended(end.clone()));
+        }
+        let Some(active) = &state.active else {
+            return Err(codec::unexpected(message));
+        };
+        match c::Method::parse(method) {
+            Some(c::Method::Progress) => {
+                let progress: Progress = codec::body(message, "params")?;
+                if progress.run != active.run || progress.target != active.target {
+                    return Err(codec::unexpected(message));
+                }
+                Ok(ClientEvent::Progress(progress))
+            }
+            Some(c::Method::Finished) => {
+                let finished: Finished = codec::body(message, "params")?;
+                if finished.run != active.run
+                    || finished.target != active.target
+                    || finished.directory != active.directory
+                {
+                    return Err(codec::unexpected(message));
+                }
+                state.active = None;
+                Ok(ClientEvent::Finished(finished))
+            }
+            _ => Err(codec::unexpected(message)),
+        }
+    }
+}

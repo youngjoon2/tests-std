@@ -72,7 +72,7 @@ const fn reading(
 
 /// The table of `supply@1` in 23.5, in the order `member_commands` gives (verbs, then
 /// readings, each in the type's order).
-const SUPPLY: [Row; 15] = [
+const SUPPLY: [Row; 17] = [
     verb("supply.set@1", &[Setpoint], None, &["voltage", "limit"]),
     Row {
         pair: Some("output"),
@@ -147,6 +147,24 @@ const SUPPLY: [Row; 15] = [
         Some("protection"),
         None,
         &[("cause", Measured, Event)],
+    ),
+    reading(
+        "supply.protection_state@1",
+        Some("protection"),
+        Some(100),
+        &[
+            ("voltage", SetpointReadback, Level),
+            ("current", SetpointReadback, Level),
+        ],
+    ),
+    reading(
+        "supply.watchdog_state@1",
+        Some("watchdog"),
+        Some(100),
+        &[
+            ("state", SetpointReadback, Level),
+            ("period", SetpointReadback, Level),
+        ],
     ),
 ];
 

@@ -19,8 +19,12 @@
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
+mod arming_checks;
 mod bodies;
 mod bundle_b;
+mod bundle_c;
+mod codec_c;
+mod control;
 mod generated;
 mod line_values;
 mod lines;
@@ -32,6 +36,9 @@ mod record_answers;
 mod records;
 mod reissues;
 mod shapes;
+mod stage_three_lines;
+mod stage_three_record;
+mod stage_three_transcripts;
 mod stage_two_lines;
 mod stage_two_transcripts;
 mod support;

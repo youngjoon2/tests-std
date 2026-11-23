@@ -28,8 +28,26 @@ fn end(role: &str, channel: &str, state: EndState) -> EndStateResult {
     }
 }
 
-fn file_scope(input: Digest) -> FileResult {
+fn file_scope(input: Digest, setup_line: u32, teardown_line: u32) -> FileResult {
+    let root = |line, segment, scope| {
+        Box::new(scope_result(
+            st(&input, line, &[File, segment]),
+            scope,
+            None,
+            None,
+            Verdict::NoVerdict,
+            Vec::new(),
+            Vec::new(),
+        ))
+    };
     FileResult {
+        setup: Some(root(setup_line, ScopeSeg::Setup, ScopeKind::FileSetup)),
+        teardown: Some(root(
+            teardown_line,
+            ScopeSeg::Teardown,
+            ScopeKind::FileTeardown,
+        )),
+
         input,
         setup_failed: false,
         cleanup_failed: false,
@@ -44,6 +62,9 @@ fn run(
     attachments: Vec<String>,
 ) -> RunResult {
     RunResult {
+        rehearsal: false,
+        control_lost: false,
+        arm_refusal: None,
         complete: true,
         refused: false,
         faults: Vec::new(),
@@ -51,6 +72,7 @@ fn run(
         tests,
         end_states,
         files,
+        cleanup_failures: Vec::new(),
         attachments,
     }
 }
@@ -321,7 +343,7 @@ pub fn result_suite() -> RunResult {
             end("uart", "twin", EndState::Confirmed),
             end("bus", "twin", EndState::Confirmed),
         ],
-        vec![file_scope(f.clone())],
+        vec![file_scope(f.clone(), 7, 11)],
         Vec::new(),
     )
 }
@@ -400,6 +422,7 @@ pub fn result_stream_faults() -> RunResult {
         ));
     }
     RunResult {
+        arm_refusal: None,
         faults: vec![FaultKind::PortLost],
         ..run(
             vec![test_result(
@@ -459,7 +482,7 @@ pub fn result_pair() -> RunResult {
             end("ign", "1", EndState::Confirmed),
             end("main", "1", EndState::Confirmed),
         ],
-        vec![file_scope(a.clone()), file_scope(b.clone())],
+        vec![file_scope(a.clone(), 4, 8), file_scope(b.clone(), 5, 8)],
         Vec::new(),
     )
 }
@@ -513,7 +536,7 @@ pub fn result_demo_fan() -> RunResult {
             end("cooler", "twin", EndState::Confirmed),
             end("main", "1", EndState::Confirmed),
         ],
-        vec![file_scope(f.clone())],
+        vec![file_scope(f.clone(), 5, 9)],
         Vec::new(),
     )
 }

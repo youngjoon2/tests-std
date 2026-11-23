@@ -112,7 +112,7 @@ fn every_stage_two_reference_record_written_and_read_back_is_its_events_and_its_
             Err(error) => panic!("{id}: read_run: {error:?}"),
         };
         assert_eq!(record.events, events, "{id}: the events read back");
-        assert_eq!(record.trailing, None, "{id}");
+
         let folded = fold(&record.events);
         assert_eq!(folded, Ok((reference.result)()), "{id}: the fold");
         assert_eq!(

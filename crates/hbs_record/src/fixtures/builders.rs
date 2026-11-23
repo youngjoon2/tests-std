@@ -55,6 +55,9 @@ pub fn header(
     flags: Vec<String>,
 ) -> Header {
     Header {
+        arming: None,
+        bench: None,
+
         record,
         protocol,
         tool,
@@ -95,6 +98,8 @@ pub fn input_ref(kind: InputKind, path: String, input: Digest) -> InputRef {
 /// One role of a header, without a driver.
 pub fn role_ref(role: Name, type_id: TypeId, source: Source) -> RoleRef {
     RoleRef {
+        verification: Vec::new(),
+
         role,
         type_id,
         source,
@@ -278,6 +283,7 @@ pub fn wait_event(step: StepRef, t: TimeSpan, clock: ClockName, late: u64) -> Wa
 /// a watermark and notes.
 pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> VerdictEvent {
     VerdictEvent {
+        unrun: None,
         step,
         mode,
         window: None,
@@ -297,6 +303,8 @@ pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) 
 /// One channel of a `safe` line, without what the adapter reported.
 pub fn safe_channel_line(channel: String) -> SafeChannelLine {
     SafeChannelLine {
+        reason: None,
+
         channel,
         commanded: None,
     }
@@ -317,6 +325,8 @@ pub fn safe_event(role: Name, outcome: LineOutcome, channels: Vec<SafeChannelLin
 /// An `end_state` line.
 pub fn end_state_event(role: Name, channel: String, state: EndState) -> EndStateEvent {
     EndStateEvent {
+        reason: None,
+
         role,
         channel,
         state,
@@ -330,7 +340,11 @@ pub fn event(n: u64, source: Source, body: EventBody) -> Event {
 
 /// The verdict of one judging line.
 pub fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
-    LineResult { step, verdict }
+    LineResult {
+        step,
+        verdict,
+        blocked_by: None,
+    }
 }
 
 /// The fold of one test without scopes, not released by the engine, not stopped by its file's
@@ -377,6 +391,9 @@ pub fn run_result(
     end_states: Vec<EndStateResult>,
 ) -> RunResult {
     RunResult {
+        rehearsal: false,
+        control_lost: false,
+        arm_refusal: None,
         complete,
         refused,
         faults,
@@ -384,6 +401,7 @@ pub fn run_result(
         tests,
         end_states,
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     }
 }

@@ -61,6 +61,8 @@ pub enum ItemIn {
 /// One `device.event` message of a subscription, as the host handed it over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamBatch {
+    /// Message-level unknown members, in received order, preserved for contract 53.
+    pub unknown_fields: Vec<hbs_record::UnknownMember>,
     /// The adapter's message number on the subscription (B10).
     pub seq: u64,
     pub items: Vec<ItemIn>,
@@ -172,6 +174,8 @@ pub enum RunEnd {
     Completed,
     /// The port was lost; the run stopped where it was.
     PortLost,
+    /// Control or session safety interrupted execution; no successful run is implied.
+    Interrupted,
 }
 
 /// What the host reports to the engine.
@@ -181,6 +185,8 @@ pub enum RunEnd {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
+    /// Session safety and control inputs (contract 32a, section 17).
+    Safety(Box<crate::SafetyInput>),
     /// The host opened the plan's roles. The first input of every run.
     Started { now: Nanos, opened: Vec<OpenedRole> },
     /// The answer to [`Effect::Call`]. `at` is [send instant, the instant the host learned the
@@ -261,6 +267,8 @@ pub enum Input {
 #[non_exhaustive]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect {
+    /// Host work for session safety. Device calls still use `Call` and `CheckedCall`.
+    Safety(crate::SafetyEffect),
     /// Send this call once, with this deadline.
     Call { call: CheckedCall, deadline_ms: u64 },
     /// Store the safe plan of the role's device.

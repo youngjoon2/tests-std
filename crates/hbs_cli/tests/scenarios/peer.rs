@@ -7,7 +7,7 @@
 //!   reply lines; what `hbs.exe` sent, as the peer's journal holds it, is the transcript's `> `
 //!   lines after `mask_transcript_line`, and the simulator's arguments name the inputs by their
 //!   digests in the input store. The run is that scenario's run (record, stdout, exit code).
-//! - `peer_faults` and `sim_lost` give their reference records and exit code 2; `sim_lost`'s
+//! - `peer_faults` and `sim_lost` give their reference records and exit code 4; `sim_lost`'s
 //!   peer ends after it received the request of the window's first sample, the host's last
 //!   write, so the record says the actual reason, `stdout_closed`. Events, not timing, order
 //!   the peer's end and the host's writes (the test's comment says which).
@@ -82,7 +82,7 @@ const SIM_FAULTS: &str =
 
 /// The type-set digest every re-issued session cites in `initialize`: the one type file a run on
 /// `board_a` gives the simulator, the stage-2 `supply.type.toml` (`hbs_cli.md` 20.8).
-const CITED: &str = "d299cea6e8a28b49565e936143d0431470fb9c5bd1ef91e552df93185c0c6064";
+const CITED: &str = "b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91";
 
 /// The `> ` lines of a transcript: what the host writes, in order.
 fn requests(transcript: &str) -> Vec<&str> {
@@ -993,10 +993,12 @@ fn aborted(safe: &str) -> (String, Vec<String>) {
     script.extend([
         request(35, 4),
         safe.to_owned(),
-        request(37, 5),
-        reply(37, 5),
-        request(38, 6),
-        reply(38, 6),
+        request(36, 5).replace("\"c21\"", "\"c2\""),
+        reply(36, 5).replace("1100000000", "0"),
+        request(37, 6),
+        reply(37, 6),
+        request(38, 7),
+        reply(38, 7),
     ]);
     let sent = script
         .iter()

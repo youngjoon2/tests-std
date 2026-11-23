@@ -1,0 +1,322 @@
+//! Host-only storage surface. The app cannot name this module (the lead narrows the API
+//! policy to allow only `read` and fixture use after this contract row).
+
+use hbs_bench::Version;
+use hbs_catalog::PackPlace;
+use hbs_schema::{Name, TypeName};
+
+use crate::codec::Data;
+use crate::format::FileKind;
+use crate::read::{StoreError, StoreRoot, TrustEntry};
+pub use crate::records::{
+    AdapterOwner, CapabilityLevel, ChannelKey, ConformanceKey, ConformanceLevel, ConformanceRead,
+    ConformanceResult, DeviceKey, DeviceLock, IntentKind, Owner, Permit, PermitBinding,
+    PermitIdentity, ProcessIdentity, ProcessLife, ProcessObservation, RecoveryAction, RecoveryPlan,
+    Settled, Survivor,
+};
+use crate::storage::{conflict, load, transaction, wrong_kind};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LockError {
+    Busy {
+        owner: Owner,
+    },
+    /// Missing or unknown process observations cannot prove that a lock's owner is gone.
+    LifeUnknown {
+        owner: Owner,
+        observations: Vec<ProcessObservation>,
+    },
+    OwnerChanged {
+        current: Option<Owner>,
+    },
+    Store(StoreError),
+}
+
+impl From<StoreError> for LockError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+pub struct MachineStore {
+    pub(crate) root: StoreRoot,
+}
+
+impl MachineStore {
+    pub fn open_writer(root: StoreRoot) -> Result<Self, StoreError> {
+        for kind in FileKind::ALL {
+            load(&root, kind)?;
+        }
+        Ok(Self { root })
+    }
+
+    pub fn enable_pack(&self, entry: TrustEntry) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Trust, |data| {
+            let Data::Trust(record) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Trust));
+            };
+            if let Some(existing) = record.entries.iter_mut().find(|existing| {
+                existing.pack == entry.pack
+                    && existing.version == entry.version
+                    && existing.place == entry.place
+            }) {
+                *existing = entry;
+            } else {
+                record.entries.push(entry);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn disable_pack(
+        &self,
+        pack: &TypeName,
+        version: Version,
+        place: PackPlace,
+    ) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Trust, |data| {
+            let Data::Trust(record) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Trust));
+            };
+            record.entries.retain(|entry| {
+                entry.pack != *pack || entry.version != version || entry.place != place
+            });
+            Ok(())
+        })
+    }
+
+    pub fn read_conformance(
+        &self,
+        current: &ConformanceKey,
+    ) -> Result<Option<ConformanceRead>, StoreError> {
+        let Data::Conformance(entries) = load(&self.root, FileKind::Conformance)? else {
+            return Err(wrong_kind(&self.root, FileKind::Conformance));
+        };
+        Ok(entries
+            .into_iter()
+            .find(|entry| same_conformance(&entry.key, current))
+            .map(|saved| {
+                let mut effective = saved.capabilities.clone();
+                if saved.key.pack_digest != current.pack_digest {
+                    for ability in &mut effective {
+                        ability.level = ConformanceLevel::Declared;
+                    }
+                }
+                ConformanceRead { saved, effective }
+            }))
+    }
+
+    pub fn record_conformance(&self, result: ConformanceResult) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Conformance, |data| {
+            let Data::Conformance(entries) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Conformance));
+            };
+            if let Some(existing) = entries
+                .iter_mut()
+                .find(|entry| same_conformance(&entry.key, &result.key))
+            {
+                *existing = result;
+            } else {
+                entries.push(result);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn read_permit(&self, id: &Name) -> Result<Option<Permit>, StoreError> {
+        let Data::Permits(entries) = load(&self.root, FileKind::Permits)? else {
+            return Err(wrong_kind(&self.root, FileKind::Permits));
+        };
+        Ok(entries.into_iter().find(|entry| entry.id == *id))
+    }
+
+    pub fn device_locks(&self) -> Result<Vec<DeviceLock>, StoreError> {
+        let Data::Locks(entries) = load(&self.root, FileKind::Locks)? else {
+            return Err(wrong_kind(&self.root, FileKind::Locks));
+        };
+        Ok(entries)
+    }
+
+    pub fn acquire_device(
+        &self,
+        key: DeviceKey,
+        owner: Owner,
+        observations: &[ProcessObservation],
+    ) -> Result<DeviceLock, LockError> {
+        transaction(&self.root, FileKind::Locks, |data| {
+            let Data::Locks(entries) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Locks).into());
+            };
+            let requested = DeviceLock { key, owner };
+            if let Some(existing) = entries.iter_mut().find(|entry| entry.key == requested.key) {
+                owner_gone(&existing.owner, observations)?;
+                *existing = requested.clone();
+            } else {
+                entries.push(requested.clone());
+            }
+            Ok(requested)
+        })
+    }
+
+    pub fn release_device(&self, lock: &DeviceLock) -> Result<(), LockError> {
+        transaction(&self.root, FileKind::Locks, |data| {
+            let Data::Locks(entries) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Locks).into());
+            };
+            let current = entries.iter().find(|entry| entry.key == lock.key);
+            if current.is_none_or(|entry| entry.owner != lock.owner) {
+                return Err(LockError::OwnerChanged {
+                    current: current.map(|entry| entry.owner.clone()),
+                });
+            }
+            entries.retain(|entry| entry.key != lock.key);
+            Ok(())
+        })
+    }
+
+    /// This must succeed before the host sends a command that can energize or change an image.
+    pub fn record_intent(
+        &self,
+        channel: ChannelKey,
+        owner: &Owner,
+        intent: IntentKind,
+        recovery: Option<RecoveryPlan>,
+    ) -> Result<(), StoreError> {
+        if (intent == IntentKind::Energize) != recovery.is_some() {
+            return Err(conflict(
+                &self.root,
+                FileKind::Energize,
+                "an energize intention requires its current safety plan",
+            ));
+        }
+        transaction(&self.root, FileKind::Energize, |data| {
+            let Data::Energize(entries) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Energize));
+            };
+            if let Some(existing) = entries
+                .iter_mut()
+                .find(|entry| entry.channel == channel && entry.intent == intent)
+            {
+                if existing.owner != *owner {
+                    return Err(conflict(
+                        &self.root,
+                        FileKind::Energize,
+                        "another owner has an unresolved intention",
+                    ));
+                }
+                if let (Some(previous), Some(next)) = (&existing.recovery, &recovery)
+                    && (next.address != previous.address
+                        || next.unit != previous.unit
+                        || next.type_id != previous.type_id
+                        || next.position != previous.position
+                        || next.open_target != previous.open_target
+                        || next.driver != previous.driver
+                        || next.profile != previous.profile
+                        || next.expected != previous.expected
+                        || next.revision < previous.revision
+                        || (next.revision == previous.revision && next != previous))
+                {
+                    return Err(conflict(
+                        &self.root,
+                        FileKind::Energize,
+                        "conflicting safety plan for an unresolved channel",
+                    ));
+                }
+                existing.recovery = recovery;
+            } else {
+                entries.push(Survivor {
+                    channel,
+                    owner: owner.clone(),
+                    intent,
+                    recovery,
+                });
+            }
+            Ok(())
+        })
+    }
+
+    /// Clears only an energize intent at the best available safety evidence. It never clears
+    /// an interrupted image operation's unknown image state.
+    pub fn settle_channel(
+        &self,
+        channel: &ChannelKey,
+        owner: &Owner,
+        _level: Settled,
+    ) -> Result<(), StoreError> {
+        self.clear_intent(channel, owner, IntentKind::Energize)
+    }
+
+    /// Only the host's successful completion of that image operation clears its intent.
+    pub fn finish_image(&self, channel: &ChannelKey, owner: &Owner) -> Result<(), StoreError> {
+        self.clear_intent(channel, owner, IntentKind::ImageChange)
+    }
+
+    pub fn survivors(&self) -> Result<Vec<Survivor>, StoreError> {
+        let Data::Energize(entries) = load(&self.root, FileKind::Energize)? else {
+            return Err(wrong_kind(&self.root, FileKind::Energize));
+        };
+        Ok(entries)
+    }
+
+    fn clear_intent(
+        &self,
+        channel: &ChannelKey,
+        owner: &Owner,
+        intent: IntentKind,
+    ) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Energize, |data| {
+            let Data::Energize(entries) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Energize));
+            };
+            if entries.iter().any(|entry| {
+                entry.channel == *channel && entry.intent == intent && entry.owner != *owner
+            }) {
+                return Err(conflict(
+                    &self.root,
+                    FileKind::Energize,
+                    "settlement does not match the intention owner",
+                ));
+            }
+            entries.retain(|entry| entry.channel != *channel || entry.intent != intent);
+            Ok(())
+        })
+    }
+}
+
+fn same_conformance(left: &ConformanceKey, right: &ConformanceKey) -> bool {
+    left.pack == right.pack && left.version == right.version && left.driver == right.driver
+}
+
+fn owner_gone(owner: &Owner, observations: &[ProcessObservation]) -> Result<(), LockError> {
+    let required =
+        std::iter::once(owner.engine).chain(owner.adapters.iter().map(|adapter| adapter.process));
+    let mut alive = false;
+    let mut unknown = false;
+    for process in required {
+        let mut matching = observations.iter().filter(|entry| entry.process == process);
+        let first = matching.next();
+        if matching.next().is_some() {
+            return Err(LockError::LifeUnknown {
+                owner: owner.clone(),
+                observations: observations.to_vec(),
+            });
+        }
+        match first.map(|entry| &entry.life) {
+            Some(ProcessLife::Alive) => alive = true,
+            Some(ProcessLife::Gone) => {}
+            Some(ProcessLife::Unknown { .. }) | None => unknown = true,
+        }
+    }
+    if alive {
+        Err(LockError::Busy {
+            owner: owner.clone(),
+        })
+    } else if unknown {
+        Err(LockError::LifeUnknown {
+            owner: owner.clone(),
+            observations: observations.to_vec(),
+        })
+    } else {
+        Ok(())
+    }
+}

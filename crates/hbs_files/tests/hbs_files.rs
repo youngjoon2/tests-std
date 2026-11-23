@@ -21,6 +21,8 @@ mod chains;
 mod data_files;
 #[cfg(feature = "fixtures")]
 mod demo_files;
+#[cfg(feature = "fixtures")]
+mod descriptors;
 mod digests;
 #[cfg(feature = "fixtures")]
 mod discovery;
@@ -33,6 +35,7 @@ mod fixture_files;
 mod images;
 mod imports;
 mod input_files;
+mod input_limits;
 #[cfg(feature = "fixtures")]
 mod load_cases;
 mod locality;
@@ -55,6 +58,9 @@ mod registry_digests;
 mod registry_load;
 mod robustness;
 mod rules;
+mod run_inputs;
+mod saves;
+mod shared_decode;
 #[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]

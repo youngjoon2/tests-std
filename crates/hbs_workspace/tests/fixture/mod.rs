@@ -9,6 +9,7 @@
 mod contract27;
 mod contract27a2;
 mod contract27b;
+mod projection;
 
 use std::collections::HashSet;
 use std::path::{Component, Path};

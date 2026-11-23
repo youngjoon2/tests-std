@@ -16,34 +16,49 @@
 //! tables of the description document; nothing in the crates below this one prints an error
 //! value to a user.
 
+mod bench;
 mod check;
 mod command;
+mod console;
 mod diagnostic;
+mod engine_control;
+mod engine_output;
 mod error;
 mod fmt;
+
+pub use engine_output::EngineDiagnostics;
 mod install;
 mod intake;
 mod limits;
 mod link;
+mod link_schema;
 mod load_text;
 mod loader;
+mod machine;
+pub use machine::{
+    DeviceEvidence, MachineLocks, MachineProcesses, OrphanFinding, OrphanRecovery, SystemProcesses,
+    machine_owner, persist_journal, session_evidence,
+};
 #[cfg(test)]
 mod loader_cases;
 mod output;
+mod packs;
 #[cfg(test)]
 mod peer;
 mod reply;
 mod run;
+mod run_bridge;
 mod run_inputs;
-mod save;
 mod session;
+mod stage_three;
 mod text;
 mod utc;
 mod why;
 
 pub use check::{CheckCode, check, plan};
 pub use command::{
-    CheckRequest, Command, FmtRequest, InputRef, PlanRequest, RunRequest, UsageError, parse_args,
+    BenchRunRequest, CheckRequest, Command, FmtRequest, InputRef, PlanRequest, RunRequest,
+    UsageError, parse_args,
 };
 pub use error::CliError;
 pub use fmt::{FmtCode, fmt};
@@ -51,4 +66,10 @@ pub use install::Install;
 pub use limits::{
     CALL_DEADLINE_MS, HostLimits, LOG_LINES_MAX, STREAM_BUDGET, STREAM_CREDIT, TYPE_INPUTS_MAX,
 };
-pub use run::run;
+pub use run::{run, run_bench, run_bench_console};
+pub use stage_three::{
+    ConsoleSignal, EngineCode, ExpectedInput, ImageOverride, PackEnableCode, PackEnableRequest,
+    PackListCode, PackListRequest, PackTestCode, PackTestRequest, ProbeCode, ProbeRequest,
+    RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, engine_stdio,
+    pack_enable, pack_list, pack_test, probe, run_console, safe,
+};

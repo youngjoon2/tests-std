@@ -4,7 +4,7 @@
 use hbs_schema::{Decoded, Spanned, Tree, TreeEntry, TreeValue, TypeName};
 
 use crate::kind::BenchKind;
-use crate::read::{self, Findings, every, place_of};
+use crate::read::{self, Findings, every, place_of, plain_number};
 
 /// A pack version `major.minor.patch`. The order is the order of the three numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -113,16 +113,6 @@ impl VersionReq {
             }
         }
     }
-}
-
-/// A decimal number without sign and without a leading zero, fitting `u64`.
-fn plain_number(text: &str) -> Option<u64> {
-    let digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-    let leading_zero = text.len() > 1 && text.starts_with('0');
-    if !digits || leading_zero {
-        return None;
-    }
-    text.parse().ok()
 }
 
 /// One project file: the pins. It pins; it does not enable anything.

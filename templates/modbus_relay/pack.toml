@@ -1,0 +1,12 @@
+# hbs-template 1 - 템플릿(미검증)
+id = "example.modbus_relay"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "relay.driver.toml"]
+[[driver]]
+id = "example.modbus_relay"
+implements = ["relay@1"]
+groups = ["readback"]
+transports = ["serial"]
+descriptor = "relay.driver.toml"

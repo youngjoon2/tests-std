@@ -21,6 +21,23 @@ use hbs_schema::{ClockName, Decimal, Detail, Quantity, ScopeSeg, Unit, UnitTable
 use hbs_wire::record::{decode_line, encode_line};
 use hbs_wire::{Received, WireError};
 
+/// Catches a lost rating bound, a lost original address or a merged span-failure cause.
+#[test]
+fn stage_three_guard_refusals_match_the_independent_hand_bytes() {
+    use hbs_record::fixtures::{TEXT_GUARD_REFUSALS, guard_refusals};
+    assert_eq!(
+        TEXT_GUARD_REFUSALS.lines().next(),
+        Some("hbs-lines 1 record")
+    );
+    let written: Vec<_> = TEXT_GUARD_REFUSALS.lines().skip(1).collect();
+    let typed = guard_refusals();
+    assert_eq!(written.len(), typed.len());
+    for (line, expected) in written.iter().zip(&typed) {
+        assert_eq!(event("guard refusal", line), *expected);
+        assert_eq!(encoded("guard refusal", expected), *line);
+    }
+}
+
 /// The lines of a record text (one event per line, LF after each).
 fn record_lines(name: &str, text: &'static str) -> Vec<&'static str> {
     let Some(body) = text.strip_suffix('\n') else {

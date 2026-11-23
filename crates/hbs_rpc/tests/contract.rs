@@ -110,12 +110,9 @@ fn unlaunchable(termination: Termination) -> LaunchSpec {
 }
 
 #[test]
-fn a_safe_on_eof_launch_is_the_stage_marker_before_any_launch_step() {
-    // Contract 31 stage stub (S3-N1): every launching entry refuses
-    // SafeOnEof before it checks the executable, so nothing is launched and
-    // nothing is ended. The two other policies reach the checks.
+fn a_safe_on_eof_launch_validates_the_executable_like_the_other_policies() {
     let run_refused = block_on(run(unlaunchable(Termination::SafeOnEof))).unwrap_err();
-    assert_eq!(run_refused.error.kind, ErrorKind::NotInThisStage);
+    assert_eq!(run_refused.error.kind, ErrorKind::MissingExecutable);
     assert_eq!(run_refused.observed, ObservedOutput::default());
     let device = DevicePolicy {
         classify,
@@ -128,7 +125,10 @@ fn a_safe_on_eof_launch_is_the_stage_marker_before_any_launch_step() {
     for refused in refusals {
         assert_eq!(
             refused.map(|error| (error.kind, error.operation)),
-            Some((ErrorKind::NotInThisStage, "spawn".to_owned()))
+            Some((
+                ErrorKind::MissingExecutable,
+                "validate executable".to_owned()
+            ))
         );
     }
     for termination in [Termination::Cooperative, Termination::OwnedTree] {
@@ -141,10 +141,7 @@ fn a_safe_on_eof_launch_is_the_stage_marker_before_any_launch_step() {
 }
 
 #[test]
-fn a_device_reserve_is_refused_before_any_launch_step_and_zero_launches_as_before() {
-    // Contract 31: a reserve not below EVENT_CAPACITY is refused for good;
-    // any other reserve above zero is the stage stub (S3-N1). Both come
-    // before the launch checks. A reserve of zero goes on to them.
+fn only_a_reserve_at_or_above_capacity_is_refused_before_the_launch_checks() {
     let launch = |reserve| {
         block_on(connect_device(
             unlaunchable(Termination::Cooperative),
@@ -153,39 +150,21 @@ fn a_device_reserve_is_refused_before_any_launch_step_and_zero_launches_as_befor
         .err()
         .map(|error| (error.kind, error.operation))
     };
-    assert_eq!(
-        launch(0),
-        Some((
-            ErrorKind::MissingExecutable,
-            "validate executable".to_owned()
-        ))
-    );
+    for reserve in 0..EVENT_CAPACITY {
+        assert_eq!(
+            launch(reserve),
+            Some((
+                ErrorKind::MissingExecutable,
+                "validate executable".to_owned()
+            ))
+        );
+    }
     for (reserve, kind) in [
-        (1, ErrorKind::NotInThisStage),
-        (EVENT_CAPACITY - 1, ErrorKind::NotInThisStage),
         (EVENT_CAPACITY, ErrorKind::InvalidReserve),
         (usize::MAX, ErrorKind::InvalidReserve),
     ] {
         assert_eq!(launch(reserve), Some((kind, "connect_device".to_owned())));
     }
-}
-
-#[test]
-fn the_job_check_and_this_process_s_stamp_are_the_stage_marker_not_an_unknown_answer() {
-    // Contract 31 stage stub (S3-N1). An answer that could not be asked is
-    // an `Err` with its OS reason; the stub is `NotInThisStage` in each of
-    // the three answers and in this process's stamp, never a value.
-    let check = containment();
-    for answer in [&check.in_job, &check.kill_on_close, &check.breakaway] {
-        assert_eq!(
-            answer.as_ref().err().map(|error| error.kind),
-            Some(ErrorKind::NotInThisStage)
-        );
-    }
-    assert_eq!(
-        own_stamp().err().map(|error| error.kind),
-        Some(ErrorKind::NotInThisStage)
-    );
 }
 
 #[test]

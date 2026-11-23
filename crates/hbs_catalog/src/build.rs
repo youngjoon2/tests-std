@@ -32,6 +32,7 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
     let RegistryParts {
         packs,
         type_pins,
+        vendor: _,
         unmatched_pins,
         not_read,
         problems: place_problems,

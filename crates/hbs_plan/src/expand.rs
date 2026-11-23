@@ -80,6 +80,18 @@ fn subtree_end(node: &Node) -> usize {
 }
 
 impl<'a> Binder<'a> {
+    /// A form uses the same name space and parameter declaration as call expansion,
+    /// without binding arguments or expanding the group's body.
+    pub(crate) fn form_definition(
+        &mut self,
+        ctx: &Ctx,
+        call: &'a Call,
+    ) -> Option<(CallOrigin, CommandDef)> {
+        let target = self.resolve(ctx, call)?;
+        let definition = self.definition(&target)?;
+        Some((target.origin, definition))
+    }
+
     /// The input file each `import` line of file `file` names, by the line's index among the
     /// file's `import` lines.
     fn imported(&self, file: usize) -> Vec<Option<usize>> {
@@ -195,7 +207,16 @@ impl<'a> Binder<'a> {
                     Some(ImportTarget::File(_)) => None,
                 };
                 if let Some(kind) = kind {
-                    self.findings.report(file, kind, path.range);
+                    if let Some(ImportTarget::Unreadable { detail }) = target {
+                        let mut diagnostic =
+                            crate::kind::finding(kind, path.range, DiagnosticData::None);
+                        diagnostic
+                            .message
+                            .push_str(&format!(": {}: {detail}", path.value));
+                        self.findings.push(file, diagnostic);
+                    } else {
+                        self.findings.report(file, kind, path.range);
+                    }
                     continue;
                 }
                 let Some(ImportTarget::File(imported)) = target else {

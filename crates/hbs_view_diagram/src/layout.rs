@@ -1,0 +1,474 @@
+use crate::{ChainRecord, MarkKind, MarkRecord, PlanAnchor, PlanInterval};
+use gpui::SharedString;
+use hbs_plan::{
+    Count, Lane, Length, MarkMode, Projected, ProjectedKind, ProjectedMark, ProjectedWindow,
+    Projection, SlotId, SourceMap,
+};
+use hbs_schema::StepRef;
+use hbs_text::{LineId, TextDocument};
+use hbs_ui::tree::{TreeRow, TreeSource};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+
+#[derive(Clone)]
+pub(crate) struct Node {
+    pub chain: ChainRecord,
+    pub parent: Option<usize>,
+    end_of_test: Option<usize>,
+    stop: Option<SlotId>,
+    pub marks: Vec<MarkRecord>,
+}
+pub(crate) struct Layout {
+    pub file: u32,
+    pub nodes: Vec<Node>,
+    pub lines: HashMap<LineId, usize>,
+}
+impl Layout {
+    pub fn build(
+        projection: &Projection,
+        text: &TextDocument,
+        analysis: &hbs_workspace::DocumentAnalysis,
+    ) -> Self {
+        let mut layout = Self {
+            file: projection.file,
+            nodes: Vec::new(),
+            lines: HashMap::new(),
+        };
+        layout.parts(&projection.setup, None, text);
+        for test in &projection.tests {
+            let title = match test.skip {
+                Some(reason) => format!(
+                    "{} · {}",
+                    test.title,
+                    hbs_workspace::plan_skip_text(&reason)
+                ),
+                None => test.title.clone(),
+            };
+            let first = layout.nodes.len();
+            let root = layout.push(test.source, &test.step, title, false, None);
+            if test.skip.is_some() {
+                layout.nodes[root].chain.icon = Some(hbs_ui::icons::Icon::Info);
+            }
+            for mark in &test.watches {
+                layout.observation(mark, root, text);
+            }
+            layout.parts(&test.setup, Some(root), text);
+            layout.parts(&test.body, Some(root), text);
+            layout.parts(&test.teardown, Some(root), text);
+            let end = layout.nodes.len();
+            for node in &mut layout.nodes[first..end] {
+                node.end_of_test = Some(end);
+            }
+        }
+        layout.parts(&projection.teardown, None, text);
+        layout.add_unresolved(analysis, text);
+        layout
+    }
+    fn add_unresolved(&mut self, analysis: &hbs_workspace::DocumentAnalysis, text: &TextDocument) {
+        let unresolved = hbs_workspace::unresolved_plan_lines(analysis, text);
+        if unresolved.is_empty() {
+            return;
+        }
+        let mut ancestors = HashMap::new();
+        if let Some(script) = &analysis.script {
+            let mut pending = vec![(None, script.nodes.as_slice())];
+            while let Some((parent, nodes)) = pending.pop() {
+                for node in nodes {
+                    ancestors.insert(node.line, parent);
+                    pending.push((Some(node.line), node.children.as_slice()));
+                }
+            }
+        }
+        let source_lines: HashMap<_, _> = text.lines().iter().map(|line| (line.id, line)).collect();
+        let count = self.nodes.len();
+        let mut siblings = HashMap::<Option<usize>, Vec<(usize, usize)>>::new();
+        let mut subtree_end = (1..=count).collect::<Vec<_>>();
+        for (i, node) in self.nodes.iter().enumerate().rev() {
+            if let Some(parent) = node.parent {
+                subtree_end[parent] = subtree_end[parent].max(subtree_end[i]);
+            }
+            if node.chain.source.file == self.file
+                && let Some(line) = source_lines.get(&node.chain.source.line)
+            {
+                siblings
+                    .entry(node.parent)
+                    .or_default()
+                    .push((line.number, i));
+            }
+        }
+        for children in siblings.values_mut() {
+            children.sort_unstable();
+        }
+        let mut before: Vec<Vec<Node>> = (0..=count).map(|_| Vec::new()).collect();
+        let mut added = 0;
+        for line in unresolved {
+            if let Some(&index) = self.lines.get(&line) {
+                self.nodes[index].chain.detail = Some("풀리지 않음".into());
+                self.nodes[index].chain.icon = Some(hbs_ui::icons::Icon::Error);
+                continue;
+            }
+            let Some(local) = source_lines.get(&line) else {
+                continue;
+            };
+            let mut owner = line;
+            let mut parent = None;
+            while let Some(Some(next)) = ancestors.get(&owner) {
+                owner = *next;
+                if let Some(&index) = self.lines.get(&owner) {
+                    parent = Some(index);
+                    break;
+                }
+            }
+            let at = siblings
+                .get(&parent)
+                .and_then(|s| s.get(s.partition_point(|(number, _)| *number <= local.number)))
+                .map(|(_, index)| *index)
+                .unwrap_or_else(|| parent.map_or(count, |i| subtree_end[i]));
+            let source = SourceMap {
+                file: self.file,
+                line,
+                range: local.content,
+            };
+            before[at].push(Node {
+                chain: ChainRecord {
+                    source,
+                    step: None,
+                    label: self.raw(&source, text).into(),
+                    detail: Some("풀리지 않음".into()),
+                    icon: Some(hbs_ui::icons::Icon::Error),
+                    depth: parent.map_or(0, |i| self.nodes[i].chain.depth + 1),
+                    foldable: false,
+                },
+                parent,
+                stop: None,
+                end_of_test: None,
+                marks: Vec::new(),
+            });
+            added += 1;
+        }
+        if added == 0 {
+            return;
+        }
+        // Re-index once after merging raw rows with the projected tree. A raw row has
+        // no StepRef, duration or slot. The original projected test ends are boundaries.
+        let mut positions = Vec::with_capacity(count + 1);
+        let mut offset = 0;
+        for (index, group) in before.iter().enumerate() {
+            offset += group.len();
+            positions.push(index + offset);
+        }
+        let mut original = std::mem::take(&mut self.nodes).into_iter();
+        self.nodes = Vec::with_capacity(count + added);
+        self.lines.clear();
+        for mut group in before {
+            group.extend(original.next());
+            for mut node in group {
+                node.parent = node.parent.map(|p| positions[p]);
+                node.end_of_test = node.end_of_test.map(|end| positions[end]);
+                if node.chain.source.file == self.file {
+                    self.lines
+                        .entry(node.chain.source.line)
+                        .or_insert(self.nodes.len());
+                }
+                self.nodes.push(node);
+            }
+        }
+    }
+    fn push(
+        &mut self,
+        source: SourceMap,
+        step: &StepRef,
+        label: String,
+        foldable: bool,
+        parent: Option<usize>,
+    ) -> usize {
+        let index = self.nodes.len();
+        let depth = parent.map_or(0, |p| self.nodes[p].chain.depth + 1);
+        if source.file == self.file {
+            self.lines.entry(source.line).or_insert(index);
+        }
+        self.nodes.push(Node {
+            chain: ChainRecord {
+                source,
+                step: Some(step.clone()),
+                detail: None,
+                icon: None,
+                label: label.into(),
+                depth,
+                foldable,
+            },
+            parent,
+            end_of_test: None,
+            stop: None,
+            marks: Vec::new(),
+        });
+        index
+    }
+    fn raw(&self, source: &SourceMap, text: &TextDocument) -> String {
+        if source.file == self.file
+            && let Some(s) = text.text(source.range)
+            && !s.trim().is_empty()
+        {
+            return s.trim().to_owned();
+        }
+        format!(
+            "원문 · 파일 {} · 바이트 {}..{}",
+            source.file, source.range.start, source.range.end
+        )
+    }
+    fn parts(&mut self, parts: &[Projected], parent: Option<usize>, text: &TextDocument) {
+        for p in parts {
+            let mut label = self.raw(&p.source, text);
+            let foldable = matches!(
+                &p.kind,
+                ProjectedKind::Call(_)
+                    | ProjectedKind::Repeat { .. }
+                    | ProjectedKind::ForEach { .. }
+            );
+            match &p.kind {
+                ProjectedKind::Repeat { count, .. } => match count {
+                    Count::Known(n) => label.push_str(&format!(" · 반복 {n}")),
+                    Count::Slot(slot) => {
+                        label.push_str(&format!(" · 반복 횟수 모름(슬롯 {})", slot.0))
+                    }
+                },
+                ProjectedKind::ForEach { values, .. } => {
+                    label.push_str(&format!(" · 값 {}개", values.len()))
+                }
+                _ => {}
+            }
+            let i = self.push(p.source, &p.step, label, foldable, parent);
+            match &p.kind {
+                ProjectedKind::Action(action) => {
+                    self.mark(
+                        i,
+                        p.source,
+                        MarkKind::ActionTick,
+                        Some((PlanAnchor::ActionStart, action.length)),
+                        None,
+                    );
+                    for w in &action.windows {
+                        self.window(w, Some(i), text);
+                    }
+                }
+                ProjectedKind::Wait { length } => self.mark(
+                    i,
+                    p.source,
+                    MarkKind::WaitGap,
+                    Some((PlanAnchor::PreviousLine, *length)),
+                    None,
+                ),
+                ProjectedKind::WaitUntil { length, timeout } => {
+                    self.mark(
+                        i,
+                        p.source,
+                        MarkKind::WaitGap,
+                        Some((PlanAnchor::PreviousLine, *length)),
+                        None,
+                    );
+                    self.nodes[i].chain.label = format!(
+                        "{} · timeout · {}",
+                        self.nodes[i].chain.label,
+                        crate::drawing::interval_text(PlanInterval {
+                            anchor: PlanAnchor::PreviousLine,
+                            length: *timeout
+                        })
+                    )
+                    .into();
+                }
+                ProjectedKind::Window(w) => self.window_marks(w, i, text),
+                ProjectedKind::Start(start) => {
+                    self.mark(
+                        i,
+                        p.source,
+                        MarkKind::ResourceLane,
+                        None,
+                        Some((start.slot, start.lane.clone())),
+                    );
+                    for w in &start.windows {
+                        self.window(w, Some(i), text);
+                    }
+                }
+                ProjectedKind::Repeat { parts, .. }
+                | ProjectedKind::ForEach { parts, .. }
+                | ProjectedKind::Step { parts, .. } => self.parts(parts, Some(i), text),
+                ProjectedKind::Call(call) => {
+                    self.parts(&call.parts, Some(i), text);
+                    for w in &call.windows {
+                        self.window(w, Some(i), text);
+                    }
+                }
+                ProjectedKind::Stop { slot } => self.nodes[i].stop = Some(*slot),
+                ProjectedKind::Check | ProjectedKind::Let { .. } | ProjectedKind::Attach { .. } => {
+                }
+                other => {
+                    self.nodes[i].chain.label = format!("이 버전이 모르는 값 {other:?}").into()
+                }
+            }
+        }
+    }
+    fn window(&mut self, w: &ProjectedWindow, parent: Option<usize>, text: &TextDocument) {
+        let i = self.push(w.source, &w.step, self.raw(&w.source, text), false, parent);
+        self.window_marks(w, i, text);
+    }
+    fn window_marks(&mut self, w: &ProjectedWindow, i: usize, text: &TextDocument) {
+        let anchor = PlanAnchor::Window(w.anchor);
+        if let Some(delay) = w.delay {
+            self.mark(i, w.source, MarkKind::Delay, Some((anchor, delay)), None);
+        }
+        self.mark(
+            i,
+            w.source,
+            MarkKind::WindowBar,
+            Some((anchor, w.length)),
+            None,
+        );
+        for m in &w.marks {
+            self.observation(m, i, text);
+        }
+    }
+    fn observation(&mut self, m: &ProjectedMark, parent: usize, text: &TextDocument) {
+        let i = self.push(
+            m.source,
+            &m.step,
+            self.raw(&m.source, text),
+            false,
+            Some(parent),
+        );
+        match m.mode {
+            MarkMode::Expect { hold: Some(length) } => self.mark(
+                i,
+                m.source,
+                MarkKind::HoldMark,
+                Some((PlanAnchor::ConditionStart, length)),
+                None,
+            ),
+            MarkMode::Always => self.mark(i, m.source, MarkKind::AlwaysBand, None, None),
+            MarkMode::Never => self.mark(i, m.source, MarkKind::NeverHatch, None, None),
+            MarkMode::Let { .. } | MarkMode::Expect { hold: None } => {}
+        }
+    }
+    fn mark(
+        &mut self,
+        i: usize,
+        source: SourceMap,
+        kind: MarkKind,
+        span: Option<(PlanAnchor, Length)>,
+        lane: Option<(SlotId, Lane)>,
+    ) {
+        self.nodes[i].marks.push(MarkRecord {
+            source,
+            kind,
+            label: Arc::from(""),
+            lane_span: None,
+            interval: span.map(|(anchor, length)| PlanInterval { anchor, length }),
+            lane,
+        });
+    }
+}
+#[derive(Clone, Default)]
+pub(crate) struct Visible {
+    pub chain: Arc<[ChainRecord]>,
+    pub marks: Arc<[MarkRecord]>,
+    pub folded: Arc<[LineId]>,
+    pub nodes: Arc<[usize]>,
+    pub local: Arc<HashMap<LineId, usize>>,
+    parents: Arc<[Option<usize>]>,
+    indices: Arc<HashMap<usize, usize>>,
+    closed: Arc<HashSet<usize>>,
+    pub total_nodes: usize,
+}
+impl Visible {
+    pub fn build(layout: &Layout, closed: Arc<HashSet<usize>>) -> Self {
+        let mut chain = Vec::new();
+        let mut marks = Vec::new();
+        let mut parents = Vec::new();
+        let mut indices = HashMap::new();
+        let mut local = HashMap::new();
+        let mut nodes = Vec::new();
+        let mut folded = Vec::new();
+        let mut skipped_depth = None;
+        let mut ends: HashMap<_, Vec<usize>> = HashMap::new();
+        for (index, node) in layout.nodes.iter().enumerate() {
+            if let Some(slot) = node.stop {
+                ends.entry((node.chain.source.file, node.chain.source.line, slot))
+                    .or_default()
+                    .push(index);
+            }
+        }
+        for (i, node) in layout.nodes.iter().enumerate() {
+            if skipped_depth.is_some_and(|d| node.chain.depth > d) {
+                continue;
+            }
+            skipped_depth = None;
+            let index = chain.len();
+            if closed.contains(&i) && node.chain.foldable {
+                skipped_depth = Some(node.chain.depth);
+                if node.chain.source.file == layout.file {
+                    folded.push(node.chain.source.line);
+                }
+            }
+            parents.push(node.parent.and_then(|p| indices.get(&p).copied()));
+            indices.insert(i, index);
+            nodes.push(i);
+            chain.push(node.chain.clone());
+            if node.chain.source.file == layout.file {
+                local.entry(node.chain.source.line).or_insert(index);
+            }
+            for mark in &node.marks {
+                let end = match &mark.lane {
+                    Some((slot, Lane::Stopped(at))) => ends
+                        .get(&(at.file, at.line, *slot))
+                        .and_then(|v| v.get(v.partition_point(|stop| *stop <= i)))
+                        .copied(),
+                    Some((_, Lane::Held)) => Some(node.end_of_test.unwrap_or(layout.nodes.len())),
+                    None => None,
+                };
+                let mut mark = mark.clone();
+                mark.lane_span = end.map(|end| (i, end));
+                let stop_line = end
+                    .and_then(|index| layout.nodes.get(index))
+                    .and_then(|n| n.chain.step.as_ref())
+                    .map(|s| s.line);
+                mark.label = crate::drawing::mark_label(&mark, stop_line).into();
+                marks.push(mark);
+            }
+        }
+        Self {
+            total_nodes: layout.nodes.len(),
+            chain: chain.into(),
+            marks: marks.into(),
+            folded: folded.into(),
+            nodes: nodes.into(),
+            local: Arc::new(local),
+            parents: parents.into(),
+            indices: Arc::new(indices),
+            closed,
+        }
+    }
+}
+impl TreeSource for Visible {
+    fn len(&self) -> usize {
+        self.chain.len()
+    }
+    fn row(&self, i: usize) -> Option<TreeRow> {
+        let row = self.chain.get(i)?;
+        let node = self.nodes[i];
+        Some(TreeRow {
+            id: node.to_string().into(),
+            depth: u16::try_from(row.depth).ok()?,
+            label: SharedString::from(row.label.to_string()),
+            detail: row.detail.clone(),
+            icon: row.icon,
+            expanded: row.foldable.then_some(!self.closed.contains(&node)),
+        })
+    }
+    fn parent(&self, i: usize) -> Option<usize> {
+        self.parents.get(i).copied().flatten()
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        self.indices.get(&id.parse::<usize>().ok()?).copied()
+    }
+}

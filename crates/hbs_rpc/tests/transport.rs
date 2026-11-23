@@ -3,6 +3,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #[path = "transport/device.rs"]
 mod device;
+#[path = "transport/reserve.rs"]
+mod reserve;
+#[path = "transport/safe_eof.rs"]
+mod safe_eof;
 #[path = "transport/served.rs"]
 mod served;
 mod support;
@@ -465,12 +469,16 @@ fn stdout_close_finishes_pending_without_killing_cooperative_child() {
             Err(error) => assert_eq!(error.kind, ErrorKind::Closed),
         }
         peer.eof.wait();
+        assert_eq!(peer.conn().termination().await, EndReason::StdoutClosed);
+        let mut observed = Box::pin(peer.conn().process_exit());
+        assert!(futures::FutureExt::now_or_never(observed.as_mut()).is_none());
         assert!(alive(&peer.processes[0]));
         assert_eq!(
             peer.conn().terminate().await.unwrap_err().kind,
             ErrorKind::ForceForbidden
         );
         peer.release.set();
+        assert_eq!(observed.await.unwrap().code, Some(0));
         assert_eq!(peer.conn().wait().await.unwrap().code, Some(0));
     });
 }
@@ -875,7 +883,11 @@ fn cancelling_capture_future_obeys_the_launch_policy() {
         return;
     }
     // AC16-18 / I8: run() cancellation has the same ownership as connect().
-    for policy in [Termination::OwnedTree, Termination::Cooperative] {
+    for policy in [
+        Termination::OwnedTree,
+        Termination::Cooperative,
+        Termination::SafeOnEof,
+    ] {
         let release = Signal::new();
         let eof = Signal::new();
         let mut launch = spec("hold", policy);
@@ -894,7 +906,7 @@ fn cancelling_capture_future_obeys_the_launch_policy() {
         let process = handle(pid);
         abort.abort();
         assert!(worker.join().unwrap().is_err());
-        if policy == Termination::Cooperative {
+        if policy != Termination::OwnedTree {
             assert!(alive(&process));
             release.set();
         }
@@ -1036,26 +1048,28 @@ fn owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended() {
     test(async {
         // AC17,20,24 / F1,F3: root exits naturally; its live descendant keeps
         // stdout open. Keep Connection alive to exclude kill-on-drop as evidence.
-        let mut peer = Fixture::start("root_exits", Termination::OwnedTree).await;
-        // The descendant is also libtest: its two prelude lines use inherited stdout.
-        for expected in [b"".as_slice(), b"running 1 test".as_slice()] {
-            let Event::Fault(error) = peer.events.next().await.unwrap() else {
-                panic!()
-            };
-            assert_eq!(error.kind, ErrorKind::InvalidJson);
-            assert_eq!(error.excerpt, expected);
+        for policy in [Termination::OwnedTree, Termination::SafeOnEof] {
+            let mut peer = Fixture::start("root_exits", policy).await;
+            // The descendant is also libtest: its two prelude lines use inherited stdout.
+            for expected in [b"".as_slice(), b"running 1 test".as_slice()] {
+                let Event::Fault(error) = peer.events.next().await.unwrap() else {
+                    panic!()
+                };
+                assert_eq!(error.kind, ErrorKind::InvalidJson);
+                assert_eq!(error.excerpt, expected);
+            }
+            let message = peer.message().await;
+            let params: serde_json::Value =
+                serde_json::from_str(message.field("params").unwrap().get()).unwrap();
+            peer.track(params["pid"].as_u64().unwrap() as u32);
+            assert!(peer.processes.iter().all(alive));
+            peer.eof.set();
+            assert_eq!(peer.conn().wait().await.unwrap().code, Some(0));
+            assert!(peer.processes.iter().all(|process| !alive(process)));
+            assert!(matches!(peer.events.next().await, Some(Event::Ended(_))));
+            assert!(peer.events.next().await.is_none());
+            assert!(peer.connection.is_some());
         }
-        let message = peer.message().await;
-        let params: serde_json::Value =
-            serde_json::from_str(message.field("params").unwrap().get()).unwrap();
-        peer.track(params["pid"].as_u64().unwrap() as u32);
-        assert!(peer.processes.iter().all(alive));
-        peer.eof.set();
-        assert_eq!(peer.conn().wait().await.unwrap().code, Some(0));
-        assert!(peer.processes.iter().all(|process| !alive(process)));
-        assert!(matches!(peer.events.next().await, Some(Event::Ended(_))));
-        assert!(peer.events.next().await.is_none());
-        assert!(peer.connection.is_some());
     });
 }
 
@@ -1065,31 +1079,33 @@ fn owned_capture_reaps_stdout_holding_descendant_on_root_exit() {
         return;
     }
     // AC7,17,20 / F1,F3: run cannot finish its captures until the descendant exits.
-    let release = Signal::new();
-    let exit_root = Signal::new();
-    let ready = Signal::new();
-    let mut launch = spec("capture_root_exits", Termination::OwnedTree);
-    let cwd = launch.cwd.clone();
-    env(&mut launch, "RPC_FIXTURE_RELEASE", &release.name);
-    env(&mut launch, "RPC_FIXTURE_EOF", &exit_root.name);
-    env(&mut launch, "RPC_FIXTURE_READY", &ready.name);
-    let worker = std::thread::spawn(move || futures::executor::block_on(run(launch)));
-    ready.wait();
-    let processes: Vec<_> = ["pid.txt", "descendant.txt"]
-        .into_iter()
-        .map(|file| {
-            handle(
-                std::fs::read_to_string(cwd.join(file))
-                    .unwrap()
-                    .parse()
-                    .unwrap(),
-            )
-        })
-        .collect();
-    assert!(processes.iter().all(alive));
-    exit_root.set();
-    let output = worker.join().unwrap().unwrap();
-    assert_eq!(output.exit.code, Some(0));
-    assert!(output.stderr.is_empty());
-    assert!(processes.iter().all(|process| !alive(process)));
+    for policy in [Termination::OwnedTree, Termination::SafeOnEof] {
+        let release = Signal::new();
+        let exit_root = Signal::new();
+        let ready = Signal::new();
+        let mut launch = spec("capture_root_exits", policy);
+        let cwd = launch.cwd.clone();
+        env(&mut launch, "RPC_FIXTURE_RELEASE", &release.name);
+        env(&mut launch, "RPC_FIXTURE_EOF", &exit_root.name);
+        env(&mut launch, "RPC_FIXTURE_READY", &ready.name);
+        let worker = std::thread::spawn(move || futures::executor::block_on(run(launch)));
+        ready.wait();
+        let processes: Vec<_> = ["pid.txt", "descendant.txt"]
+            .into_iter()
+            .map(|file| {
+                handle(
+                    std::fs::read_to_string(cwd.join(file))
+                        .unwrap()
+                        .parse()
+                        .unwrap(),
+                )
+            })
+            .collect();
+        assert!(processes.iter().all(alive));
+        exit_root.set();
+        let output = worker.join().unwrap().unwrap();
+        assert_eq!(output.exit.code, Some(0));
+        assert!(output.stderr.is_empty());
+        assert!(processes.iter().all(|process| !alive(process)));
+    }
 }

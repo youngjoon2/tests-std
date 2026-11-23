@@ -1,0 +1,1 @@
+{"store_revision":1,"owners":[{"lock_address":"tcp:192.0.2.1:1234","owner":{"session_label":"EXAMPLE_SESSION","engine_process":{"process_number":100,"birth_marker":1000},"adapter_processes":[{"process_number":101,"birth_marker":1001,"eof_bound_millis":5000}]}}]}

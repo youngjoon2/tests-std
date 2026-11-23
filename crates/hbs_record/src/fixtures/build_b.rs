@@ -324,6 +324,7 @@ impl Judge {
 pub(crate) fn verdict(step: StepRef, mode: Mode, verdict: Verdict, judge: Judge) -> EventBody {
     let timed = judge.window.is_some() || judge.evidence.is_some();
     EventBody::Verdict(VerdictEvent {
+        unrun: None,
         step,
         mode,
         window: judge.window.map(|(start, end)| TimeSpan {
@@ -396,6 +397,8 @@ pub(crate) fn event(
     through: Option<(u64, ClockName)>,
 ) -> EventBody {
     EventBody::Stream(StreamEvent {
+        unknown_fields: Vec::new(),
+
         stream: StreamRef(stream),
         seq,
         at: Nanos(at),
@@ -481,6 +484,8 @@ pub(crate) fn safe(role: &str, channel: &str, at: u64) -> EventBody {
         clock: virt(),
         outcome: LineOutcome::Done,
         channels: vec![SafeChannelLine {
+            reason: None,
+
             channel: channel.to_owned(),
             commanded: Some(true),
         }],
@@ -490,6 +495,8 @@ pub(crate) fn safe(role: &str, channel: &str, at: u64) -> EventBody {
 
 pub(crate) fn end_state(role: &str, channel: &str, state: EndState) -> EventBody {
     EventBody::EndState(EndStateEvent {
+        reason: None,
+
         role: name(role),
         channel: channel.to_owned(),
         state,
@@ -511,7 +518,11 @@ pub(crate) fn port_lost(detail: Option<Detail>, at: u64) -> EventBody {
 // ---------------------------------------------------------------------------------------
 
 pub(crate) fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
-    LineResult { step, verdict }
+    LineResult {
+        step,
+        verdict,
+        blocked_by: None,
+    }
 }
 
 /// The fold of a step, call or iteration scope.

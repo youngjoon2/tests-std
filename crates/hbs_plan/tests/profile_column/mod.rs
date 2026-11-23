@@ -162,14 +162,9 @@ fn the_rows_marked_for_a_part_stand_without_a_profile_for_the_other_part() {
     );
 }
 
-/// 4.13.5, OD-44 (c) as S2-C decisions 56 keeps it: no registry declares a vendor action, so the
-/// line `main.acme.ramp rate=1` is `unresolved` (severity `unresolved`, layer `binding`, no data)
-/// on `acme.ramp` and on nothing else, the hint `vendor-action` stands nowhere, the line keeps no
-/// node, and the plan does not run; with a profile and without one. Catches: a vendor action
-/// bound to the type's verb `ramp` or let through as a hint (the plan would run), a finding on
-/// the role or the whole line, a node kept for a line that resolved nothing.
+/// An undeclared extension never borrows an ordinary verb of the same name.
 #[test]
-fn a_vendor_action_line_is_unresolved_and_the_plan_does_not_run() {
+fn an_undeclared_vendor_action_line_is_unresolved_and_the_plan_does_not_run() {
     let text = "uses supply main\ntest Vendor\n  main.acme.ramp rate=1\n";
     let document = document(text);
     let profile = CheckProfile::EcuA.profile();

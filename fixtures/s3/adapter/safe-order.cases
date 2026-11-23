@@ -1,0 +1,20 @@
+hbs-safe-order 1
+# role connection device; the complete order includes roles absent from safe_order.
+case same_connection_rejected
+role a1 c1 device_a
+role b c1 device_b
+role a2 c1 device_a
+order a1 b a2
+expect safe_order_interleaved
+case different_connections_accepted
+role a1 c1 device_a
+role b c2 device_b
+role a2 c1 device_a
+order a1 b a2
+expect accepted
+case grouped_accepted
+role a1 c1 device_a
+role b c1 device_b
+role a2 c1 device_a
+order a1 a2 b
+expect accepted

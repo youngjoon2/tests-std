@@ -1,0 +1,23 @@
+hbs-lines 1 bundle C
+> {"jsonrpc":"2.0","method":"device.cancel","params":{"call":"c1"}}
+> {"jsonrpc":"2.0","method":"device.kick","params":{"device":"d1"}}
+> {"id":"rpc:1","jsonrpc":"2.0","method":"device.health","params":{"device":"d1"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"status":"healthy"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"status":"unhealthy","detail":"example watchdog unavailable"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"status":"unknown"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"status":"example_health","detail":"example preserved status"}}
+< {"jsonrpc":"2.0","method":"tunnel.write","params":{"tunnel":"tunnel:EXAMPLE0001","bytes":"003fff0d0a"}}
+> {"jsonrpc":"2.0","method":"tunnel.read","params":{"tunnel":"tunnel:EXAMPLE0001","bytes":""}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"example","driver":"example.supply","address":"tunnel:EXAMPLE0001","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-driver-std","version":"*"},"manifest_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","eof_deadline_ms":5000,"latency_bound_ms":100}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[{"id":"twin","type":"supply@1","groups":[],"channels":["1"],"ratings":{"items":[]}}],"sent":[],"control_lines":{"cts":true,"dsr":false,"ring":false,"carrier":true}}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.safe","params":{"device":"d1","deadline_ms":5000}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":false,"reason":{"kind":"unsupported"}},{"endpoint":"twin","channel":"2","commanded":false,"reason":{"kind":"rejected","detail":"example rejected argument"}},{"endpoint":"twin","channel":"3","commanded":false,"reason":{"kind":"device_rejected","detail":"example device refusal"}},{"endpoint":"twin","channel":"4","commanded":false,"reason":{"kind":"io","detail":"example closed transfer"}},{"endpoint":"twin","channel":"5","commanded":false,"reason":{"kind":"world_error","detail":"example world error"}},{"endpoint":"twin","channel":"6","commanded":false,"reason":{"kind":"example_reason","detail":"example preserved reason"}}]}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-driver-std","version":"*"},"manifest_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-driver-std","version":"*"},"manifest_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","eof_deadline_ms":0}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-driver-std","version":"*"},"manifest_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","latency_bound_ms":0}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":false}]}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":true}]}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"status":"healthy","example_extra":7}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":false,"reason":{"kind":"io","example_extra":"kept"}}]}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":null,"endpoints":[],"sent":[],"control_lines":{"cts":false,"dsr":true,"ring":true,"carrier":false,"example_extra":true}}}

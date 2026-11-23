@@ -25,10 +25,25 @@ pub(super) struct FileList {
     generation: u64,
     root: Arc<Path>,
     items: Arc<[FinderItem]>,
+    profiles: Arc<[FinderItem]>,
     /// The relative path of each item, by its id.
-    paths: HashMap<SharedString, Arc<Path>>,
+    paths: HashMap<SharedString, (Arc<Path>, bool)>,
     /// The scan stopped at its entry bound (`ScanState::Truncated`).
     truncated: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinderKind {
+    File,
+    Dut,
+}
+impl FinderKind {
+    fn items(self, list: &FileList) -> Arc<[FinderItem]> {
+        match self {
+            Self::File => list.items.clone(),
+            Self::Dut => list.profiles.clone(),
+        }
+    }
 }
 
 /// What the assembly knows of the file finder.
@@ -39,7 +54,7 @@ pub(super) struct FinderState {
     /// The generation whose list is being built.
     building: Option<u64>,
     /// The finder `FILE_FINDER` is on screen: it was opened and no answer or refusal ended it.
-    shown: bool,
+    shown: Option<FinderKind>,
 }
 
 /// The finder's list of `snapshot` (49.12): per file of `files()`, the id is the entry's
@@ -50,6 +65,7 @@ fn build_list(snapshot: &ProjectSnapshot) -> FileList {
     let entries = snapshot.entries();
     let files = snapshot.files();
     let mut items = Vec::with_capacity(files.len());
+    let mut profiles = Vec::new();
     let mut paths = HashMap::with_capacity(files.len());
     for file in files.iter() {
         // Every file names an entry of its snapshot (`ProjectSnapshot::new` checks).
@@ -68,17 +84,23 @@ fn build_list(snapshot: &ProjectSnapshot) -> FileList {
         } else {
             line_of(&file.folder)
         };
-        items.push(FinderItem {
+        let item = FinderItem {
             id: id.clone(),
             label,
             detail,
-        });
-        paths.insert(id, Arc::clone(&entry.path));
+        };
+        let is_profile = snapshot.kind(file.entry) == Some(hbs_workspace::FileKind::DutProfile);
+        if is_profile {
+            profiles.push(item.clone());
+        }
+        items.push(item);
+        paths.insert(id, (Arc::clone(&entry.path), is_profile));
     }
     FileList {
         generation: snapshot.generation(),
         root: Arc::clone(snapshot.root()),
         items: items.into(),
+        profiles: profiles.into(),
         paths,
         truncated: matches!(snapshot.scan(), ScanState::Truncated { .. }),
     }
@@ -99,6 +121,7 @@ impl Assembly {
                     self.notice(NoticeLevel::Error, folder_failed_text(root, failure), cx);
                 }
                 self.finder_follows(state, cx);
+                self.sync_history(false, cx);
                 self.refresh_title(cx);
             }
             ProjectEvent::InputsChanged(_) => {}
@@ -122,14 +145,14 @@ impl Assembly {
                 }
             }
             ProjectState::Scanning { .. } => {
-                if self.finder.shown {
+                if self.finder.shown.is_some() {
                     self.give_finder_items(Arc::from([]), true, None, cx);
                 }
             }
             // The root could not be listed while the finder was up: no list, and the last
             // line says why instead of "no match".
             ProjectState::Failed { .. } => {
-                if self.finder.shown {
+                if self.finder.shown.is_some() {
                     self.give_finder_items(
                         Arc::from([]),
                         false,
@@ -139,7 +162,7 @@ impl Assembly {
                 }
             }
             ProjectState::NoFolder => {
-                if self.finder.shown {
+                if self.finder.shown.is_some() {
                     self.give_finder_items(Arc::from([]), false, None, cx);
                 }
             }
@@ -177,9 +200,9 @@ impl Assembly {
         if let Some(old) = self.finder.built.replace(Arc::clone(&list)) {
             cx.background_spawn(async move { drop(old) }).detach();
         }
-        if self.finder.shown {
+        if let Some(kind) = self.finder.shown {
             let incomplete = list.truncated.then(|| self.fixed.truncated.clone());
-            self.give_finder_items(Arc::clone(&list.items), false, incomplete, cx);
+            self.give_finder_items(kind.items(&list), false, incomplete, cx);
         }
     }
 
@@ -195,13 +218,17 @@ impl Assembly {
         let Some(shell) = self.shell.clone() else {
             return;
         };
-        let id = self.fixed.finder.clone();
+        let id = match self.finder.shown {
+            Some(FinderKind::File) => self.fixed.finder.clone(),
+            Some(FinderKind::Dut) => self.fixed.dut_finder.clone(),
+            None => return,
+        };
         let given = shell.update(cx, |shell, cx| {
             shell.set_finder_items(&id, items, pending, incomplete, cx)
         });
         match given {
             Ok(()) => {}
-            Err(ShellError::FinderNotShown(_)) => self.finder.shown = false,
+            Err(ShellError::FinderNotShown(_)) => self.finder.shown = None,
             Err(error) => self.notice(NoticeLevel::Error, error.to_string(), cx),
         }
     }
@@ -209,12 +236,25 @@ impl Assembly {
     /// `파일: 파일 찾기` (`Ctrl+P`, 49.12): the finder with the list of the project's
     /// generation, or `pending` while it is scanned or its list is built.
     pub(super) fn open_file_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_project_finder(FinderKind::File, window, cx);
+    }
+
+    pub(super) fn open_dut_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_project_finder(FinderKind::Dut, window, cx);
+    }
+
+    fn open_project_finder(
+        &mut self,
+        kind: FinderKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let state = self.models.project.read(cx).state();
         let fixed = Rc::clone(&self.fixed);
         let (items, pending, incomplete) = match &*state {
             ProjectState::Ready(snapshot) => match &self.finder.built {
                 Some(list) if list.generation == snapshot.generation() => (
-                    Arc::clone(&list.items),
+                    kind.items(list),
                     false,
                     list.truncated.then(|| fixed.truncated.clone()),
                 ),
@@ -224,9 +264,17 @@ impl Assembly {
             // The command is not available then (49.11): the shell asked right before the run.
             ProjectState::NoFolder | ProjectState::Failed { .. } => return,
         };
+        let (finder, placeholder, command) = match kind {
+            FinderKind::File => (&fixed.finder, &fixed.finder_placeholder, FILE_FINDER),
+            FinderKind::Dut => (
+                &fixed.dut_finder,
+                &fixed.dut_placeholder,
+                crate::COMMAND_PICK_DUT,
+            ),
+        };
         let spec = FinderSpec {
-            id: fixed.finder.clone(),
-            placeholder: fixed.finder_placeholder.clone(),
+            id: finder.clone(),
+            placeholder: placeholder.clone(),
             empty: fixed.finder_empty.clone(),
             items,
             pending,
@@ -236,9 +284,9 @@ impl Assembly {
             return;
         };
         match shell.update(cx, |shell, cx| shell.open_finder(spec, window, cx)) {
-            Ok(()) => self.finder.shown = true,
+            Ok(()) => self.finder.shown = Some(kind),
             Err(error) => {
-                let text = command_failed_text(command_title(FILE_FINDER), &error);
+                let text = command_failed_text(command_title(command), &error);
                 self.notice(NoticeLevel::Warning, text, cx);
             }
         }
@@ -247,30 +295,73 @@ impl Assembly {
     /// The finder's answer (49.12): a chosen file goes to its start through the navigator,
     /// so an open file's tab becomes active (49.4 item 2).
     pub(super) fn finder_event(&mut self, event: &FinderEvent, cx: &mut Context<Self>) {
-        match event {
-            FinderEvent::Confirmed { finder, item } if *finder == self.fixed.finder => {
-                self.finder.shown = false;
-                let path = self.finder.built.as_ref().and_then(|list| {
-                    list.paths
-                        .get(item)
-                        .map(|relative| Arc::<Path>::from(list.root.join(relative)))
+        let (finder, item) = match event {
+            FinderEvent::Confirmed { finder, item } => (finder, Some(item)),
+            FinderEvent::Dismissed { finder } => (finder, None),
+        };
+        let kind = if *finder == self.fixed.finder {
+            FinderKind::File
+        } else if *finder == self.fixed.dut_finder {
+            FinderKind::Dut
+        } else {
+            return;
+        };
+        if self.finder.shown != Some(kind) {
+            return;
+        }
+        self.finder.shown = None;
+        let Some(item) = item else {
+            return;
+        };
+        if kind == FinderKind::Dut
+            && self
+                .models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+        {
+            self.notice(NoticeLevel::Warning, "쓸 수 없음(실행 중)", cx);
+            return;
+        }
+        let Some(list) = self.finder.built.as_ref() else {
+            self.notice(NoticeLevel::Warning, "쓸 수 없음(파일 목록이 바뀜)", cx);
+            return;
+        };
+        let state = self.models.project.read(cx).state();
+        if !matches!(state.as_ref(),ProjectState::Ready(snapshot) if snapshot.generation()==list.generation)
+        {
+            self.notice(NoticeLevel::Warning, "쓸 수 없음(파일 목록이 바뀜)", cx);
+            return;
+        }
+        let Some((relative, is_profile)) = list.paths.get(item) else {
+            return;
+        };
+        let path = Arc::<Path>::from(list.root.join(relative.as_ref()));
+        match kind {
+            FinderKind::Dut if *is_profile => {
+                self.models.context.update(cx, |context, cx| {
+                    let bench = context.snapshot().bench.clone();
+                    context.set(
+                        Some(path),
+                        bench,
+                        Some(hbs_workspace::Target::Simulation),
+                        cx,
+                    );
                 });
-                if let Some(path) = path {
-                    self.models.navigator.update(cx, |navigator, cx| {
-                        navigator.go_to(
-                            NavRequest {
-                                path,
-                                target: NavTarget::Start,
-                            },
-                            cx,
-                        )
-                    });
-                }
             }
-            FinderEvent::Dismissed { finder } if *finder == self.fixed.finder => {
-                self.finder.shown = false;
-            }
-            FinderEvent::Confirmed { .. } | FinderEvent::Dismissed { .. } => {}
+            FinderKind::File => self.models.navigator.update(cx, |navigator, cx| {
+                navigator.go_to(
+                    NavRequest {
+                        path,
+                        target: NavTarget::Start,
+                    },
+                    cx,
+                )
+            }),
+            FinderKind::Dut => {}
         }
     }
 }

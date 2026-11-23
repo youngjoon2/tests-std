@@ -16,6 +16,7 @@ mod folder;
 mod inputs;
 mod read;
 mod references;
+mod stage_three;
 mod stage_two;
 mod support;
 mod surface;

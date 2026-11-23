@@ -12,11 +12,10 @@ use hbs_plan::{
     RunnablePlan, preflight,
 };
 use hbs_record::{
-    DutRef, Event, EventBody, ExitCode, Header, InputKind, InputRef, PreflightRefusal,
-    RECORD_VERSION, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RoleRef,
-    Tool, exit_code, fold,
+    DutRef, EventBody, ExitCode, Header, InputKind, InputRef, PreflightRefusal, RECORD_VERSION,
+    RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RoleRef, Tool, exit_code,
 };
-use hbs_run_store::{RunStore, StoreError, create_run, read_run};
+use hbs_run_store::{RunStore, StoreError, create_run, fold_run};
 use hbs_schema::{Diagnostic, DiagnosticData, Digest, Severity, Source};
 use hbs_text::TextDocument;
 
@@ -62,24 +61,121 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitCode, CliError> {
+    run_observed(request, install, limits, tool_version, out, err, None)
+}
+
+pub(crate) fn run_observed(
+    request: &RunRequest,
+    install: &Install,
+    limits: &HostLimits,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    bridge: Option<Arc<crate::run_bridge::RunBridge>>,
+) -> Result<ExitCode, CliError> {
+    run_target(
+        request,
+        install,
+        limits,
+        tool_version,
+        (out, err),
+        bridge,
+        None,
+    )
+}
+
+pub fn run_bench(
+    request: &crate::BenchRunRequest,
+    install: &Install,
+    root: &hbs_machine_store::read::StoreRoot,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitCode, CliError> {
+    run_target(
+        &request.run,
+        install,
+        &HostLimits::PRODUCT,
+        tool_version,
+        (out, err),
+        None,
+        Some((request, root)),
+    )
+}
+
+pub fn run_bench_console(
+    request: &crate::BenchRunRequest,
+    install: &Install,
+    root: &hbs_machine_store::read::StoreRoot,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitCode, CliError> {
+    let bridge = Arc::new(crate::run_bridge::RunBridge::default());
+    let mut guard = crate::console::ConsoleGuard::install(bridge.clone())?;
+    let result = run_target(
+        &request.run,
+        install,
+        &HostLimits::PRODUCT,
+        tool_version,
+        (out, err),
+        Some(bridge.clone()),
+        Some((request, root)),
+    );
+    bridge.complete();
+    guard.close()?;
+    result
+}
+
+fn run_target(
+    request: &RunRequest,
+    install: &Install,
+    limits: &HostLimits,
+    tool_version: &str,
+    output: (&mut dyn Write, &mut dyn Write),
+    bridge: Option<Arc<crate::run_bridge::RunBridge>>,
+    equipment: Option<(&crate::BenchRunRequest, &hbs_machine_store::read::StoreRoot)>,
+) -> Result<ExitCode, CliError> {
+    let (out, err) = output;
+    if (request.target == hbs_engine::RunTarget::Bench) != equipment.is_some() {
+        return Err(CliError::RunOption {
+            option: "--bench",
+            detail: "벤치 파일과 PC 저장소가 필요한 실행".into(),
+        });
+    }
+    // Engine mode compares the complete chain below, after one read of each file. A leaf-only
+    // expected list would incorrectly reject every extending profile as a length mismatch.
+    let mut dut = request.dut.clone();
+    if request.expected.is_some() {
+        dut.expected = None;
+    }
     // 0 to 6: A0 to A10.
     let Loaded {
         plan,
         out: parent,
-        inputs,
+        mut inputs,
         ..
-    } = loader::load(
+    } = loader::load_at(
         &Request {
             tests: Tests::Run(&request.tests),
-            dut: &request.dut,
+            dut: &dut,
             out: Some(&request.out),
         },
         install,
         err,
+        equipment.map(|(_, root)| root),
     )?;
+    let bench = equipment
+        .map(|(req, _)| crate::bench::load_bench(&req.bench))
+        .transpose()?;
     let Some(parent) = parent else {
         unreachable!("the loader makes the `out` it is given absolute")
     };
+    apply_images(request, &mut inputs).inspect_err(|error| {
+        if let CliError::RunOption { option, detail } = error {
+            say(err, &format!("hbs: {option}: 쓸 수 없음({detail})"));
+        }
+    })?;
     // A11, A12 and the paths of the header: load errors, written after the diagnostics the
     // loader wrote; no folder exists yet.
     let said = |err: &mut dyn Write, stopped: Stopped| {
@@ -94,18 +190,56 @@ pub fn run(
     let files =
         run_inputs::run_files(&inputs, &simulator.types).map_err(|stopped| said(err, stopped))?;
     let input_digest = run_inputs::input_digest(&inputs);
+    verify_expected(request, &inputs, &input_digest).inspect_err(|error| match error {
+        CliError::ExpectedChain { detail } => {
+            say(err, &format!("hbs: 프로필 사슬: 쓸 수 없음({detail})"))
+        }
+        CliError::InputDigest { expected, actual } => say(
+            err,
+            &format!(
+                "hbs: 실행 입력 다이제스트가 다르다: 기대 {}, 실제 {}",
+                expected.as_str(),
+                actual.as_str()
+            ),
+        ),
+        CliError::Input(error) => say(err, &crate::text::input(error)),
+        _ => (),
+    })?;
 
     // 7: the run folder, the inputs in the order of the header, the units input, the header.
     let source = request.target.source();
     let started_utc = utc::now();
     let mut store = match create_folder(&parent, &started_utc, source) {
         Ok(store) => store,
-        Err((error, tried)) => {
+        Err((error, tried, run)) => {
+            // create_run creates the folder exclusively before opening this record file.
+            // Failure at this exact step is already a started run, even without a header.
+            if matches!(&error, StoreError::Create { path, .. } if *path == tried.join(RECORD_FILE))
+                && equipment.is_none()
+                && let Some(bridge) = &bridge
+            {
+                bridge.started(hbs_wire::control::Started {
+                    target: hbs_wire::Known::Known(hbs_wire::control::Target::Simulated),
+                    run,
+                    directory: tried.to_string_lossy().into_owned(),
+                    started_utc: started_utc.clone(),
+                });
+            }
             say(err, &text::store(&error, &tried.join(RECORD_FILE)));
             return Err(CliError::Store(error));
         }
     };
     let folder = store.folder().to_path_buf();
+    if equipment.is_none()
+        && let Some(bridge) = &bridge
+    {
+        bridge.started(hbs_wire::control::Started {
+            target: hbs_wire::Known::Known(hbs_wire::control::Target::Simulated),
+            run: store.run().to_owned(),
+            directory: folder.to_string_lossy().into_owned(),
+            started_utc: started_utc.clone(),
+        });
+    }
     let mut stored: Vec<PathBuf> = Vec::new();
     for file in &files {
         match store.store_input(&file.file.bytes, &file.file.digest) {
@@ -134,9 +268,7 @@ pub fn run(
         },
         store.run(),
     );
-    if let Err(error) = store.append(&EventBody::Header(header)) {
-        return Err(stop(err, &folder, error));
-    }
+    let mut header = Some(header);
     let args = arguments(&files, &stored, units);
     drop(files);
 
@@ -144,22 +276,17 @@ pub fn run(
         store,
         err,
         limits: *limits,
+        bridge,
+        power: crate::console::Power::default(),
     };
-    let Inputs {
-        snapshot,
-        profile,
-        model,
-        images,
-        plan_files,
-        ..
-    } = inputs;
     match plan.into_runnable() {
         // 8: the plan's checks refused it.
         Err(plan) => {
-            let diagnostics = refusing(&plan, &plan_files);
+            write_header(&mut host, &mut header)?;
+            let diagnostics = refusing(&plan, &inputs.plan_files);
             let count = diagnostics.len();
             host.append(&EventBody::Refused(Refused {
-                stage: RefusalStage::Preflight,
+                stage: RefusalStage::StaticCheck,
                 diagnostics,
                 preflight: Vec::new(),
             }))
@@ -169,23 +296,36 @@ pub fn run(
         }
         Ok(runnable) => {
             // 8: preflight (20.7). It opens nothing and reads no file.
-            let checked = preflight(
+            let mut checked = preflight(
                 &runnable,
                 &PreflightInput {
-                    target: PreflightTarget::Simulated {
-                        model: model.as_ref().map(|(_, model)| model),
+                    target: match &bench {
+                        Some((_, bench)) => PreflightTarget::Bench(bench),
+                        None => PreflightTarget::Simulated {
+                            model: inputs.model.as_ref().map(|(_, model)| model),
+                        },
                     },
-                    registry: &snapshot.registry,
-                    dut: &profile,
-                    images: &images,
+                    registry: &inputs.snapshot.registry,
+                    dut: &inputs.profile,
+                    images: &inputs.images,
                     selection: &request.selection,
                 },
             );
+            if request.require == Some(crate::RunRequirement::Verified) {
+                checked.refusals.push(Refusal {
+                    kind: PreflightKind::VerificationUnavailable,
+                    source: None,
+                    subject: "--require verified: 3단계에는 실장비 검증 증거가 없음".into(),
+                });
+            }
+            if equipment.is_none() || !checked.refusals.is_empty() {
+                write_header(&mut host, &mut header)?;
+            }
             if !checked.refusals.is_empty() {
                 let refusals = checked
                     .refusals
                     .iter()
-                    .map(|refusal| preflight_refusal(runnable.plan(), &plan_files, refusal))
+                    .map(|refusal| preflight_refusal(runnable.plan(), &inputs.plan_files, refusal))
                     .collect();
                 host.append(&EventBody::Refused(Refused {
                     stage: RefusalStage::Preflight,
@@ -195,9 +335,9 @@ pub fn run(
                 .map_err(|error| host.store_failed(error))?;
                 host.tail()?;
                 for refusal in &checked.refusals {
-                    say(host.err, &refusal_line(&images, refusal));
+                    say(host.err, &refusal_line(&inputs.images, refusal));
                 }
-            } else if runnable.plan().tests().is_empty() {
+            } else if runnable.plan().tests().is_empty() && equipment.is_none() {
                 // 9: nothing to run.
                 host.tail()?;
                 say(host.err, text::no_tests());
@@ -208,21 +348,44 @@ pub fn run(
                 if checked.selected.is_empty() {
                     say(host.err, text::nothing_selected());
                 }
-                let runnable = chosen(&mut host, runnable, checked.selected, images)?;
-                let launch = Launch {
-                    target: request.target,
-                    sim_host: install.sim_host(),
-                    args,
-                    manifest: simulator.manifest.hex(),
-                    tool_version,
-                };
-                session::run(
+                let runnable = chosen(
                     &mut host,
-                    launch,
                     runnable,
-                    Arc::clone(&snapshot.registry),
-                    Arc::new(profile),
+                    checked.selected,
+                    std::mem::take(&mut inputs.images),
                 )?;
+                if let (Some((request, root)), Some((_, bench))) = (equipment, bench) {
+                    let base = header
+                        .take()
+                        .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
+                    crate::bench::execute(
+                        &mut host,
+                        root,
+                        request,
+                        install,
+                        bench,
+                        crate::bench::BenchPlan {
+                            inputs,
+                            plan: runnable,
+                            header: base,
+                        },
+                    )?;
+                } else {
+                    let launch = Launch {
+                        target: request.target,
+                        sim_host: install.sim_host(),
+                        args,
+                        manifest: simulator.manifest.hex(),
+                        tool_version,
+                    };
+                    session::run(
+                        &mut host,
+                        launch,
+                        runnable,
+                        Arc::clone(&inputs.snapshot.registry),
+                        Arc::new(inputs.profile),
+                    )?;
+                }
             }
         }
     }
@@ -230,6 +393,92 @@ pub fn run(
     drop(store);
     // 14.
     show(&folder, out, err)
+}
+
+fn write_header(host: &mut Host<'_, '_>, header: &mut Option<Header>) -> Result<(), CliError> {
+    if let Some(header) = header.take() {
+        host.append(&EventBody::Header(header))
+            .map_err(|e| host.store_failed(e))?;
+    }
+    Ok(())
+}
+
+fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliError> {
+    for (index, image) in request.images.iter().enumerate() {
+        if request.images[..index]
+            .iter()
+            .any(|earlier| earlier.name == image.name)
+        {
+            return Err(CliError::RunOption {
+                option: "--image",
+                detail: format!("두 번 쓴 이미지: {}", image.name.as_str()),
+            });
+        }
+        let declaration = inputs
+            .profile
+            .images
+            .iter()
+            .find(|declared| declared.name == image.name)
+            .ok_or_else(|| CliError::RunOption {
+                option: "--image",
+                detail: format!("프로필에 없는 이미지: {}", image.name.as_str()),
+            })?;
+        let fact = inputs
+            .images
+            .iter_mut()
+            .find(|fact| fact.name == image.name)
+            .ok_or_else(|| CliError::RunOption {
+                option: "--image",
+                detail: format!("이미지 읽기 상태 없음: {}", image.name.as_str()),
+            })?;
+        fact.state = loader::image_at(&image.path, declaration);
+    }
+    Ok(())
+}
+
+fn verify_expected(request: &RunRequest, inputs: &Inputs, digest: &Digest) -> Result<(), CliError> {
+    let Some(expected) = &request.expected else {
+        return Ok(());
+    };
+    if request.tests.iter().any(|test| test.expected.is_none()) {
+        return Err(CliError::ExpectedChain {
+            detail: "제어 실행의 테스트 파일에 다이제스트가 없다".to_owned(),
+        });
+    }
+    if expected.profile_chain.len() != inputs.dut.len() {
+        return Err(CliError::ExpectedChain {
+            detail: format!(
+                "기대 {}개, 읽은 {}개",
+                expected.profile_chain.len(),
+                inputs.dut.len()
+            ),
+        });
+    }
+    for (expected, actual) in expected.profile_chain.iter().zip(&inputs.dut) {
+        if expected.path != actual.path {
+            return Err(CliError::ExpectedChain {
+                detail: format!(
+                    "기대 {}, 읽은 {}",
+                    expected.path.display(),
+                    actual.path.display()
+                ),
+            });
+        }
+        if expected.digest != actual.digest {
+            return Err(CliError::Input(hbs_files::InputError::DigestMismatch {
+                path: actual.path.clone(),
+                expected: expected.digest.clone(),
+                actual: actual.digest.clone(),
+            }));
+        }
+    }
+    if expected.input_digest != *digest {
+        return Err(CliError::InputDigest {
+            expected: expected.input_digest.clone(),
+            actual: digest.clone(),
+        });
+    }
+    Ok(())
 }
 
 /// What the header is made of (`hbs_cli.md` 6.3, 20.8).
@@ -254,6 +503,9 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
         unreachable!("a profile chain the loader read has its leaf")
     };
     Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: hbs_wire::PROTOCOL,
         tool: Tool {
@@ -290,6 +542,8 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
             .roles()
             .iter()
             .map(|role| RoleRef {
+                verification: Vec::new(),
+
                 role: role.role.clone(),
                 type_id: role.type_id.clone(),
                 source: of.source,
@@ -460,7 +714,7 @@ fn create_folder(
     parent: &Path,
     started_utc: &str,
     source: Source,
-) -> Result<RunStore, (StoreError, PathBuf)> {
+) -> Result<RunStore, (StoreError, PathBuf, String)> {
     let mut attempt = 1;
     loop {
         let run = format!("{attempt:08x}");
@@ -468,7 +722,7 @@ fn create_folder(
         match create_run(parent, started_utc, &run, source) {
             Ok(store) => return Ok(store),
             Err(StoreError::Exists { .. }) if attempt < RUN_ID_TRIES => attempt += 1,
-            Err(error) => return Err((error, tried)),
+            Err(error) => return Err((error, tried, run)),
         }
     }
 }
@@ -513,33 +767,22 @@ fn argument(kind: &str, digest: &Digest, path: &Path) -> [OsString; 4] {
 /// (`hbs_cli.md` 6.1, 6.2, 7.1).
 fn show(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitCode, CliError> {
     let record = folder.join(RECORD_FILE);
-    let read = read_run(folder).map_err(|error| stop(err, folder, error))?;
-    let result = fold(&read.events).map_err(|error| {
-        say(err, &text::fold(&error, &record));
-        CliError::Fold(error)
+    let read = fold_run(folder).map_err(|error| match error {
+        StoreError::Fold { error } => {
+            say(err, &text::fold(&error, &record));
+            CliError::Fold(error)
+        }
+        error => stop(err, folder, error),
     })?;
-    let torn = read.trailing.is_some();
-    let code = if torn {
-        ExitCode::Unconfirmed
-    } else {
-        exit_code(&result)
-    };
-    let header = match read.events.first() {
-        Some(Event {
-            body: EventBody::Header(header),
-            ..
-        }) => header,
-        _ => unreachable!("fold takes no record whose first line is no header"),
-    };
+    let result = read.result;
+    let code = exit_code(&result);
+    let header = read.header;
     let mut text = String::new();
     for line in output::lines(&result, header.sim_model.is_some(), &header.inputs, folder) {
         text.push_str(&line);
         text.push('\n');
     }
     let written = out.write_all(text.as_bytes()).and_then(|()| out.flush());
-    if torn {
-        say(err, &text::torn(&record));
-    }
     match written {
         Ok(()) => Ok(code),
         Err(error) => {
@@ -572,6 +815,73 @@ mod tests {
     use super::{create_folder, refusal_line, refused};
 
     const STARTED: &str = "20261120T010203Z";
+
+    /// Catches accepting only the leaf digest, reordering the chain, and ignoring the
+    /// bundle digest. The rejection is before any folder creation or process launch.
+    #[test]
+    fn expected_inputs_cover_each_profile_in_leaf_first_order_and_the_bundle() {
+        use crate::loader_cases::{Case, DUT, DUT_TEXT, TEST};
+        use crate::{CliError, ExpectedInput, RunExpectations, RunRequest};
+        let case = Case::standard("control-chain");
+        let leaf = "schema = 1\nname = \"board_b\"\nextends = \"board\"\n";
+        let leaf_path = case.write("프로젝트 폴더/duts/board_b.dut.toml", leaf);
+        let loaded = case.load(&[TEST], "프로젝트 폴더/duts/board_b.dut.toml");
+        let inputs = &loaded.loaded().inputs;
+        let digest = hbs_files::digest(b"EXAMPLE_INPUT_BUNDLE");
+        let request = RunRequest {
+            tests: vec![crate::InputRef {
+                path: case.path(TEST),
+                expected: Some(hbs_files::digest(crate::loader_cases::TEST_TEXT.as_bytes())),
+            }],
+            dut: crate::InputRef {
+                path: leaf_path.clone(),
+                expected: Some(hbs_files::digest(leaf.as_bytes())),
+            },
+            target: hbs_engine::RunTarget::Simulated,
+            out: case.root.join("not-created"),
+            selection: hbs_plan::Selection::default(),
+            images: Vec::new(),
+            require: None,
+            expected: Some(RunExpectations {
+                profile_chain: vec![
+                    ExpectedInput {
+                        path: leaf_path,
+                        digest: hbs_files::digest(leaf.as_bytes()),
+                    },
+                    ExpectedInput {
+                        path: case.path(DUT),
+                        digest: hbs_files::digest(DUT_TEXT.as_bytes()),
+                    },
+                ],
+                input_digest: digest.clone(),
+            }),
+        };
+        assert_eq!(super::verify_expected(&request, inputs, &digest), Ok(()));
+        for mutation in 0..5 {
+            let mut changed = request.clone();
+            let expected = changed.expected.as_mut().unwrap();
+            match mutation {
+                0 => {
+                    expected.profile_chain.pop();
+                }
+                1 => expected.profile_chain.swap(0, 1),
+                2 => {
+                    expected.profile_chain[1].digest = hbs_files::digest(b"EXAMPLE_CHANGED_PARENT")
+                }
+                3 => expected.input_digest = hbs_files::digest(b"EXAMPLE_CHANGED_BUNDLE"),
+                _ => changed.tests[0].expected = None,
+            }
+            let error = super::verify_expected(&changed, inputs, &digest).unwrap_err();
+            match mutation {
+                2 => assert!(
+                    matches!(error, CliError::Input(hbs_files::InputError::DigestMismatch { path, .. }) if path == case.path(DUT))
+                ),
+                3 => assert!(matches!(error, CliError::InputDigest { .. })),
+                _ => assert!(matches!(error, CliError::ExpectedChain { .. })),
+            }
+            assert!(!request.out.exists());
+        }
+    }
 
     // Slips (`fix.md` C3, HB-12): the limit note of a finding against a listed profile
     // (`Profile` with a limit) dropped from the `refused` line, a note made up for data that
@@ -719,7 +1029,8 @@ mod tests {
         assert_eq!(last.run(), "00000010");
         assert_eq!(last.folder(), parent.join(format!("{STARTED}-00000010")));
         // Sixteen taken: the last try's `Exists` is the error, and it names that folder.
-        let (error, tried) = create_folder(&parent, STARTED, Source::Simulated).unwrap_err();
+        let (error, tried, run) = create_folder(&parent, STARTED, Source::Simulated).unwrap_err();
+        assert_eq!(run, "00000010");
         let folder = parent.join(format!("{STARTED}-00000010"));
         assert_eq!(
             error,

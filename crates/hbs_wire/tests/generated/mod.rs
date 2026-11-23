@@ -10,6 +10,7 @@
 //! grammar, most of them other spellings, are generated apart and are refused or read back
 //! as the same bytes.
 
+mod stage_three;
 mod stage_two;
 
 use crate::support::{json_string, raw};
@@ -311,6 +312,8 @@ fn every_generated_body_is_read_back_as_written() {
             manifest_sha256: g.text(),
         });
         round_trip(&Initialized {
+            eof_deadline_ms: None,
+            latency_bound_ms: None,
             protocol: g.u32(),
             adapter: peer(&mut g),
             manifest_sha256: g.text(),
@@ -326,6 +329,8 @@ fn every_generated_body_is_read_back_as_written() {
             deadline_ms: g.u64(),
         });
         round_trip(&DeviceOpened {
+            received: None,
+            control_lines: None,
             device: g.text(),
             identity: g.maybe(Gen::object_json),
             endpoints: g.list(3, |g| Endpoint {
@@ -397,6 +402,7 @@ fn every_generated_body_is_read_back_as_written() {
         });
         round_trip(&SafeDone {
             channels: g.list(3, |g| SafeChannel {
+                reason: None,
                 endpoint: g.text(),
                 channel: g.text(),
                 commanded: g.flag(),

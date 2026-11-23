@@ -180,12 +180,41 @@ impl Assembly {
                 OutlineEvent::Refused(text) => this.notice(NoticeLevel::Warning, text.clone(), cx),
             }));
         }
+        if let Some(command) = self.command_view() {
+            subscriptions.push(cx.subscribe(&command, |this, _, event, cx| {
+                let hbs_view_command::CommandEvent::Notice(message) = event;
+                this.notice(NoticeLevel::Warning, message.clone(), cx);
+            }));
+        }
         for (item, view) in &self.items {
             let item = *item;
             subscriptions.push(cx.subscribe(view, move |this, _, _: &ItemActivated, cx| {
                 this.item_activated(item, cx)
             }));
         }
+
+        if let Some(panel) = self.run_panel() {
+            subscriptions.push(cx.subscribe(&panel, |this, _, event, cx| match event {
+                hbs_view_run::RunPanelEvent::Settings => {
+                    let result = this.in_main_window(cx, |shell, w, cx| {
+                        shell.update(cx, |s, cx| s.run_command(hbs_shell::RUN_START, w, cx))
+                    });
+                    if let Some(Err(error)) = result {
+                        this.notice(NoticeLevel::Warning, error.to_string(), cx);
+                    }
+                }
+                hbs_view_run::RunPanelEvent::Notice(msg) => {
+                    this.notice(NoticeLevel::Warning, msg.clone(), cx)
+                }
+            }));
+        }
+        if let Some(results) = self.results_view() {
+            subscriptions.push(cx.subscribe(&results, |this, _, e, cx| {
+                let hbs_view_results::ResultsEvent::Notice(msg) = e;
+                this.notice(NoticeLevel::Warning, msg.clone(), cx);
+            }));
+        }
+        subscriptions.extend(self.register_run_events(cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
         self.applied = Some(self.parts.look());

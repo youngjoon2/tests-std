@@ -1,0 +1,440 @@
+//! Host-only machine evidence and lock lifetime. No equipment is opened here.
+use crate::CliError;
+use hbs_engine::{SessionDescription, SessionPermit};
+use hbs_machine_store::{read::StoreRoot, write as m};
+use hbs_record::{Capability, CapabilityVerification, VerificationLevel};
+use hbs_schema::{Name, Nanos};
+use std::time::Duration;
+
+fn error(detail: impl Into<String>) -> CliError {
+    CliError::MachineHost {
+        detail: detail.into(),
+    }
+}
+fn stored(error: hbs_machine_store::read::StoreError) -> CliError {
+    CliError::Machine(Box::new(error))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceEvidence {
+    pub device: Name,
+    pub key: m::ConformanceKey,
+}
+
+/// Replace every supplied verification level with evidence for the current exact key.
+/// The engine still checks permit bindings, expiration and all arming conditions.
+pub fn session_evidence(
+    root: &StoreRoot,
+    session: &mut SessionDescription,
+    sources: &[DeviceEvidence],
+    permit: Option<&Name>,
+) -> Result<Option<SessionPermit>, CliError> {
+    if sources.len() != session.devices.len()
+        || sources.iter().enumerate().any(|(i, source)| {
+            sources[..i]
+                .iter()
+                .any(|other| other.device == source.device)
+        })
+    {
+        return Err(error("장비별 적합성 키가 빠졌거나 중복됨"));
+    }
+    let store = m::MachineStore::open_writer(root.clone()).map_err(stored)?;
+    let mut levels = Vec::new();
+    for device in &session.devices {
+        let source = sources
+            .iter()
+            .find(|source| source.device == device.name)
+            .ok_or_else(|| error(format!("장비의 적합성 키 없음: {}", device.name.as_str())))?;
+        let saved = store.read_conformance(&source.key).map_err(stored)?;
+        let mut capabilities = vec![Capability::Base, Capability::SafetyEof];
+        capabilities.extend(
+            device
+                .declared_groups
+                .iter()
+                .cloned()
+                .map(Capability::Group),
+        );
+        let mut effective = Vec::new();
+        for capability in capabilities {
+            let name = crate::packs::capability_name(&capability)?;
+            let level = if saved.as_ref().is_some_and(|saved| {
+                saved.effective.iter().any(|ability| {
+                    ability.capability == name
+                        && ability.level == m::ConformanceLevel::SelfSimulation
+                })
+            }) {
+                VerificationLevel::SelfSimulated
+            } else {
+                VerificationLevel::Declared
+            };
+            effective.push(CapabilityVerification { capability, level });
+        }
+        levels.push(effective);
+    }
+    let permit = permit
+        .map(|id| store.read_permit(id))
+        .transpose()
+        .map_err(stored)?
+        .flatten()
+        .map(|permit| SessionPermit {
+            name: permit.id,
+            binding: hbs_engine::PermitBinding {
+                fingerprint: permit.binding.safety_digest,
+                bench: permit.binding.bench,
+                profile: permit.binding.profile,
+                identities: permit
+                    .binding
+                    .identities
+                    .into_iter()
+                    .map(|identity| hbs_engine::SessionIdentity {
+                        device: identity.device,
+                        state: identity.state,
+                        reported: identity.reported,
+                    })
+                    .collect(),
+                test_bundle: permit.binding.test_bundle,
+            },
+            expires_utc: permit.expires_utc,
+            without_watchdog: permit.without_watchdog,
+        });
+    for (device, effective) in session.devices.iter_mut().zip(levels) {
+        device.verification = effective;
+    }
+    Ok(permit)
+}
+
+/// Only the host observes/ends processes. The store consumes observations as values.
+pub trait MachineProcesses {
+    fn observe(&mut self, process: m::ProcessIdentity) -> m::ProcessLife;
+    fn end(&mut self, process: m::ProcessIdentity) -> Result<hbs_rpc::Recorded, String>;
+}
+pub struct SystemProcesses;
+fn stamp(process: m::ProcessIdentity) -> hbs_rpc::ProcessStamp {
+    hbs_rpc::ProcessStamp {
+        pid: process.pid,
+        created: process.created,
+    }
+}
+impl MachineProcesses for SystemProcesses {
+    fn observe(&mut self, process: m::ProcessIdentity) -> m::ProcessLife {
+        match hbs_rpc::wait_until(
+            &mut Box::pin(hbs_rpc::recorded_life(stamp(process))),
+            Duration::from_secs(5),
+        ) {
+            Ok(Ok(hbs_rpc::RecordedLife::Alive)) => m::ProcessLife::Alive,
+            Ok(Ok(hbs_rpc::RecordedLife::Gone | hbs_rpc::RecordedLife::NotThatProcess)) => {
+                m::ProcessLife::Gone
+            }
+            other => m::ProcessLife::Unknown {
+                detail: format!("{other:?}"),
+            },
+        }
+    }
+    fn end(&mut self, process: m::ProcessIdentity) -> Result<hbs_rpc::Recorded, String> {
+        hbs_rpc::wait_until(
+            &mut Box::pin(hbs_rpc::end_recorded(stamp(process))),
+            Duration::from_secs(5),
+        )
+        .map_err(|error| format!("{error:?}"))?
+        .map_err(|error| error.to_string())
+    }
+}
+
+pub fn machine_owner(session: String) -> Result<m::Owner, CliError> {
+    let stamp = hbs_rpc::own_stamp().map_err(|e| error(e.to_string()))?;
+    Ok(m::Owner {
+        session,
+        engine: m::ProcessIdentity {
+            pid: stamp.pid,
+            created: stamp.created,
+        },
+        adapters: Vec::new(),
+    })
+}
+
+fn observations(
+    locks: &[m::DeviceLock],
+    processes: &mut impl MachineProcesses,
+) -> Vec<m::ProcessObservation> {
+    let mut seen = Vec::new();
+    for process in locks.iter().flat_map(|lock| {
+        std::iter::once(lock.owner.engine)
+            .chain(lock.owner.adapters.iter().map(|adapter| adapter.process))
+    }) {
+        if !seen
+            .iter()
+            .any(|seen: &m::ProcessObservation| seen.process == process)
+        {
+            seen.push(m::ProcessObservation {
+                process,
+                life: processes.observe(process),
+            });
+        }
+    }
+    seen
+}
+
+pub struct MachineLocks {
+    store: m::MachineStore,
+    locks: Vec<m::DeviceLock>,
+}
+impl MachineLocks {
+    pub fn acquire(
+        root: &StoreRoot,
+        keys: &[m::DeviceKey],
+        owner: m::Owner,
+        processes: &mut impl MachineProcesses,
+    ) -> Result<Self, CliError> {
+        let store = m::MachineStore::open_writer(root.clone()).map_err(stored)?;
+        let mut owned = Self {
+            store,
+            locks: Vec::new(),
+        };
+        for key in keys {
+            if owned.locks.iter().any(|lock| lock.key == *key) {
+                continue;
+            }
+            // Read immediately before each transaction; new owners without an observation
+            // remain busy/unknown in the store instead of being presumed gone.
+            let result = (|| {
+                let known = owned.store.device_locks().map_err(stored)?;
+                let seen = observations(&known, processes);
+                owned
+                    .store
+                    .acquire_device(key.clone(), owner.clone(), &seen)
+                    .map_err(lock_error)
+            })();
+            match result {
+                Ok(lock) => owned.locks.push(lock),
+                Err(original) => {
+                    return match owned.release() {
+                        Ok(()) => Err(original),
+                        Err(cleanup) => Err(error(format!("{original:?}; 잠금 정리: {cleanup:?}"))),
+                    };
+                }
+            }
+        }
+        Ok(owned)
+    }
+    pub fn release(mut self) -> Result<(), CliError> {
+        let mut failures = Vec::new();
+        for lock in self.locks.drain(..) {
+            if let Err(failure) = self.store.release_device(&lock) {
+                failures.push(failure);
+            }
+        }
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(error(format!("잠금 해제: {failures:?}")))
+        }
+    }
+}
+fn lock_error(failure: m::LockError) -> CliError {
+    match failure {
+        m::LockError::Busy { owner } => error(format!("세션 {}가 사용 중", owner.session)),
+        other => error(format!("장비 잠금: {other:?}")),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrphanFinding {
+    pub process: m::ProcessIdentity,
+    pub detail: String,
+}
+/// First-seen times belong to the next host, not to a guessed engine-death time.
+#[derive(Default)]
+pub struct OrphanRecovery {
+    first_seen: Vec<(m::ProcessIdentity, Nanos)>,
+    pending_until: Option<Nanos>,
+}
+impl OrphanRecovery {
+    pub fn inspect(
+        &mut self,
+        root: &StoreRoot,
+        now: Nanos,
+        processes: &mut impl MachineProcesses,
+    ) -> Result<Vec<OrphanFinding>, CliError> {
+        self.pending_until = None;
+        let locks = m::MachineStore::open_writer(root.clone())
+            .map_err(stored)?
+            .device_locks()
+            .map_err(stored)?;
+        let seen = observations(&locks, processes);
+        let life = |process| {
+            seen.iter()
+                .find(|seen| seen.process == process)
+                .map(|seen| &seen.life)
+        };
+        let mut adapters = Vec::new();
+        for adapter in locks.iter().flat_map(|lock| &lock.owner.adapters) {
+            if !adapters.contains(&adapter.process) {
+                adapters.push(adapter.process);
+            }
+        }
+        self.first_seen.retain(|(process, _)| {
+            adapters.contains(process) && life(*process) == Some(&m::ProcessLife::Alive)
+        });
+        let mut findings = Vec::new();
+        for process in adapters {
+            if life(process) != Some(&m::ProcessLife::Alive) {
+                continue;
+            }
+            let owners = locks
+                .iter()
+                .filter(|lock| {
+                    lock.owner
+                        .adapters
+                        .iter()
+                        .any(|adapter| adapter.process == process)
+                })
+                .collect::<Vec<_>>();
+            let detail = if owners
+                .iter()
+                .any(|lock| life(lock.owner.engine) != Some(&m::ProcessLife::Gone))
+            {
+                self.first_seen.retain(|(seen, _)| *seen != process);
+                "소유 엔진의 종료가 확인되지 않음".into()
+            } else {
+                let first = if let Some((_, at)) =
+                    self.first_seen.iter().find(|(seen, _)| *seen == process)
+                {
+                    *at
+                } else {
+                    self.first_seen.push((process, now));
+                    now
+                };
+                let bounds = owners
+                    .iter()
+                    .flat_map(|lock| &lock.owner.adapters)
+                    .filter(|adapter| adapter.process == process)
+                    .map(|adapter| adapter.eof_finish_millis.filter(|bound| *bound > 0))
+                    .collect::<Option<Vec<_>>>();
+                match bounds
+                    .and_then(|bounds| bounds.into_iter().max())
+                    .filter(|bound| *bound > 0)
+                    .and_then(|bound| bound.checked_mul(1_000_000))
+                    .and_then(|bound| first.0.checked_add(bound))
+                {
+                    None => "EOF 종료 기한을 알 수 없음; 종료하지 않음".into(),
+                    Some(deadline) if now.0 < deadline => {
+                        self.pending_until = Some(
+                            self.pending_until
+                                .map_or(Nanos(deadline), |last| last.max(Nanos(deadline))),
+                        );
+                        "EOF 안전 계획의 선언 기한이 지나지 않음".into()
+                    }
+                    Some(_) => match processes.end(process) {
+                        Ok(result) => {
+                            self.first_seen.retain(|(seen, _)| *seen != process);
+                            match result {
+                                hbs_rpc::Recorded::Ended => "고아 종료 확인".into(),
+                                hbs_rpc::Recorded::NotThatProcess => {
+                                    "다른 생성 시각의 프로세스 · 종료하지 않음".into()
+                                }
+                                hbs_rpc::Recorded::Gone => "이미 종료됨".into(),
+                            }
+                        }
+                        Err(reason) => format!("고아 종료 실패: {reason}"),
+                    },
+                }
+            };
+            findings.push(OrphanFinding { process, detail });
+        }
+        Ok(findings)
+    }
+
+    /// Wait once from the completed first observation. Inspect the current owners and
+    /// creation stamps again before authorizing termination.
+    pub(crate) fn at_start(
+        root: &StoreRoot,
+        mut show: impl FnMut(&OrphanFinding) -> Result<(), CliError>,
+    ) -> Result<(), CliError> {
+        let mut recovery = Self::default();
+        let mut processes = SystemProcesses;
+        for finding in recovery.inspect(root, Nanos(0), &mut processes)? {
+            show(&finding)?;
+        }
+        if let Some(bound) = recovery.pending_until {
+            let wait = Duration::from_nanos(bound.0);
+            let start = std::time::Instant::now();
+            if start.checked_add(wait).is_none() {
+                return Err(error("EOF 종료 기한이 단조 시계 범위를 넘음"));
+            }
+            std::thread::sleep(wait);
+            let now = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            for finding in recovery.inspect(root, Nanos(now), &mut processes)? {
+                show(&finding)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Join an engine-authored channel plan to the exact bench binding while its device is locked.
+pub fn persist_journal(
+    store: &m::MachineStore,
+    owner: &m::Owner,
+    bench: &hbs_bench::Bench,
+    profile: &Name,
+    open_target: &[(Name, String)],
+    channel: hbs_engine::SessionChannel,
+    change: hbs_engine::JournalChange,
+) -> Result<(), CliError> {
+    use hbs_engine::{JournalChange, JournalIntent, JournalSettlement};
+    let device = bench
+        .devices
+        .iter()
+        .find(|d| d.name == channel.device)
+        .ok_or_else(|| error(format!("기록부 장비 없음: {}", channel.device.as_str())))?;
+    let key = m::ChannelKey {
+        bench: bench.name.clone(),
+        device: channel.device,
+        endpoint: channel.endpoint,
+        role: channel.role,
+        channel: channel.channel,
+    };
+    match change {
+        JournalChange::Intend(JournalIntent::Energize(plan)) => {
+            let mut actions = Vec::new();
+            for (index, entry) in plan.entries {
+                if entry.channel != key.channel {
+                    return Err(error("안전 계획의 채널이 다름"));
+                }
+                actions.push(m::RecoveryAction {
+                    order: u32::try_from(index).map_err(|_| error("안전 항목 수 초과"))?,
+                    target: entry.target,
+                    delay_ms: entry.delay_ms,
+                    grace_ms: entry.grace_ms,
+                });
+            }
+            let recovery = m::RecoveryPlan {
+                address: m::DeviceKey::for_device(device)
+                    .map_err(|failure| error(format!("장비 주소: {failure:?}")))?,
+                type_id: plan.type_id,
+                position: plan.position,
+                open_target: open_target.to_vec(),
+                unit: device.unit,
+                driver: device.driver.value.clone(),
+                expected: device.expect.clone(),
+                profile: profile.clone(),
+                revision: plan.revision,
+                actions,
+            };
+            store.record_intent(key, owner, m::IntentKind::Energize, Some(recovery))
+        }
+        JournalChange::Intend(JournalIntent::ImageChange) => {
+            store.record_intent(key, owner, m::IntentKind::ImageChange, None)
+        }
+        JournalChange::Settle(level) => store.settle_channel(
+            &key,
+            owner,
+            match level {
+                JournalSettlement::Commanded => m::Settled::Commanded,
+                JournalSettlement::Confirmed => m::Settled::Confirmed,
+            },
+        ),
+        JournalChange::ImageCompleted => store.finish_image(&key, owner),
+    }
+    .map_err(stored)
+}

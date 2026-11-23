@@ -1,0 +1,17 @@
+schema = 1
+name = "gate"
+
+[device.psu1]
+driver = "example.supply"
+address = "tcp:192.0.2.1:1234"
+expect = { serial = "EXAMPLE0001" }
+
+[device.psu2]
+driver = "example.supply"
+address = "serial:COM99"
+unit = 2
+expect = { serial = "EXAMPLE0002" }
+
+[wiring]
+main = "psu1.twin.1"
+aux = "psu2.twin.1"

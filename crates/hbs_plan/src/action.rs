@@ -59,8 +59,7 @@ impl<'a> Binder<'a> {
     /// The node of an action line, when every part of it binds: a role of the file's `uses`
     /// lines (or a role parameter of the group) that bound, a verb of its type that the DUT
     /// role may use, and every written argument a declared one with a value of its type, with
-    /// no required argument missing. A vendor action names nothing the registry declares
-    /// (plan OD-44 (c)): `unresolved` on `VENDOR.VERB`.
+    /// no required argument missing. Vendor actions use the separate provider index.
     ///
     /// The limit and range findings judge bound values and keep the node, so that a plan that
     /// does not run still shows what the line meant to do.
@@ -72,12 +71,64 @@ impl<'a> Binder<'a> {
     ) -> Option<PlanNode> {
         let role = self.bound_role(ctx, &action.role)?;
         if let Some(vendor) = &action.vendor {
+            let found = crate::descriptor::providers(
+                self.registry.vendors(),
+                &role.kind.id,
+                &vendor.value,
+                &action.verb.value,
+            );
+            let Ok(providers) = found else {
+                self.report(
+                    ctx,
+                    PlanKind::Unresolved,
+                    span(vendor.range, action.verb.range),
+                );
+                return None;
+            };
+            let params = providers.first()?.params.clone();
+            let head = span(action.role.range, action.verb.range);
+            let written = written_arguments(&action.args, node);
+            let owner = format!(
+                "{}.{}.{}",
+                role.kind.id.name.as_str(),
+                vendor.value.as_str(),
+                action.verb.value.as_str()
+            );
+            let (given, complete) = self.arguments(
+                ctx,
+                &owner,
+                action.primary.as_ref(),
+                &written,
+                &params,
+                head,
+            );
+            if !complete {
+                return None;
+            }
+            let defaults = defaults(&params, &given);
+            let mut args: Vec<_> = given
+                .into_iter()
+                .map(|given| (given.name, given.bound.value))
+                .collect();
+            args.extend(defaults);
             self.report(
                 ctx,
-                PlanKind::Unresolved,
+                PlanKind::VendorAction,
                 span(vendor.range, action.verb.range),
             );
-            return None;
+            let windows = self.windows_under(ctx, node, WindowAnchor::Action, true, None);
+            return self.node(
+                ctx,
+                node,
+                PlanNodeKind::Invoke(Invoke {
+                    role: role.name.clone(),
+                    vendor: Some(vendor.value.clone()),
+                    verb: action.verb.value.clone(),
+                    args,
+                    below_min: Vec::new(),
+                    windows,
+                }),
+            );
         }
         let Some(verb) = role.kind.verb(&action.verb.value) else {
             self.report(ctx, PlanKind::Unresolved, action.verb.range);

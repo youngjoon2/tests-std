@@ -1,0 +1,11 @@
+uses supply main
+uses supply aux
+
+test Parallel
+  main.set voltage=12 V limit=2 A
+  aux.set voltage=12 V limit=1 A
+  main.on
+  aux.on
+  wait 1 s
+  expect main.voltage == 12 V +- 0.1 V
+  expect aux.voltage == 12 V +- 0.1 V

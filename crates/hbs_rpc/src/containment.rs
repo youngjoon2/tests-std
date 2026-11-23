@@ -1,7 +1,6 @@
 //! Contract 31: what this process sees of the job it runs in. The rules are
 //! in `docs/interfaces/hbs_rpc.md`, section "SafeOnEof와 장비 연결의 넓힘
-//! (계약 31과 단위 33a)". Stage stub: every answer is `NotInThisStage`
-//! (S3-N1 fills them).
+//! (계약 31과 단위 33a)". Unknown observations retain the OS error.
 use crate::Error;
 
 /// The job check an engine makes at its start and writes in its arming
@@ -21,10 +20,5 @@ pub struct Containment {
 
 /// Ask the job around this process.
 pub fn containment() -> Containment {
-    let stub = || Err(Error::not_in_this_stage("containment", "the job check"));
-    Containment {
-        in_job: stub(),
-        kill_on_close: stub(),
-        breakaway: stub(),
-    }
+    crate::platform::containment()
 }

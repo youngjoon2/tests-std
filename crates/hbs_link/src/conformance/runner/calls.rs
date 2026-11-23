@@ -1,0 +1,479 @@
+use super::super::{
+    Capability, Parameter, TunnelCall, VectorStep, connection::Pending, peer_frame as frame,
+    select_parameters,
+};
+use super::{Channel, Run, observe};
+use hbs_engine::CallKind;
+use hbs_schema::{ClockName, Name, Value};
+use hbs_wire::{
+    Known,
+    device::{self, Method},
+};
+
+impl Run<'_> {
+    pub(super) fn parameters(
+        &mut self,
+        params: &[Parameter],
+        explicit: &[(Name, Value)],
+    ) -> Result<Vec<(Name, Value)>, String> {
+        for (index, (name, _)) in explicit.iter().enumerate() {
+            if explicit[..index].iter().any(|(prior, _)| prior == name)
+                || !params.iter().any(|param| &param.name == name)
+            {
+                return Err("duplicate or undeclared vector argument".into());
+            }
+        }
+        let mut selected = Vec::new();
+        for param in params {
+            let (value, source) =
+                if let Some((_, value)) = explicit.iter().find(|(name, _)| name == &param.name) {
+                    (value.clone(), "vector literal")
+                } else {
+                    let choices = select_parameters(
+                        std::slice::from_ref(param),
+                        &self.request.declarations.units,
+                    )?;
+                    let Some(choice) = choices.into_iter().next() else {
+                        continue;
+                    };
+                    (choice.value, choice.source)
+                };
+            let raw = device::value_to_wire(&value)
+                .map_err(|error| format!("vector argument: {error:?}"))?;
+            device::arg_from_wire(&raw, &param.value_type, &self.request.declarations.units)
+                .map_err(|error| format!("vector argument type: {error:?}"))?;
+            self.note(format!(
+                "argument {}: {source} ({value:?})",
+                param.name.as_str()
+            ));
+            selected.push((param.name.clone(), value));
+        }
+        Ok(selected)
+    }
+
+    fn authority(
+        &mut self,
+        channel: &Channel,
+        member: &Name,
+        args: &[(Name, Value)],
+    ) -> Result<TunnelCall, String> {
+        self.serial = self
+            .serial
+            .checked_add(1)
+            .ok_or("conformance call serial exhausted")?;
+        let call = format!("c{}", self.serial);
+        self.last_call = Some(call.clone());
+        Ok(TunnelCall {
+            invoke: device::Invoke {
+                device: channel.device.clone(),
+                endpoint: channel.endpoint.clone(),
+                channel: Some(channel.channel.clone()),
+                call,
+                verb: member.as_str().into(),
+                args: args
+                    .iter()
+                    .map(|(name, value)| {
+                        device::value_to_wire(value)
+                            .map(|value| (name.as_str().into(), value))
+                            .map_err(|error| format!("vector argument: {error:?}"))
+                    })
+                    .collect::<Result<_, _>>()?,
+                // Leave one second for the adapter's typed deadline answer within the host cap.
+                deadline_ms: 4000,
+            },
+        })
+    }
+
+    pub(super) fn begin_invoke(
+        &mut self,
+        member: &Name,
+        args: &[(Name, Value)],
+        channel: usize,
+    ) -> Result<Pending, String> {
+        let channel = self
+            .channels
+            .get(channel)
+            .ok_or("driver channel absent")?
+            .clone();
+        let call = self.authority(&channel, member, args)?;
+        self.driver.invoke(call)
+    }
+
+    pub(super) fn twin_invoke(
+        &mut self,
+        member: &Name,
+        args: &[(Name, Value)],
+        channel: usize,
+    ) -> Result<hbs_rpc::Message, String> {
+        let channel = self
+            .twins
+            .get(channel)
+            .ok_or("independent twin channel absent")?
+            .clone();
+        let driver_call = self.last_call.clone();
+        let call = self.authority(&channel, member, args)?;
+        self.last_call = driver_call;
+        let twin = self.twin.as_mut().ok_or("independent twin absent")?;
+        let mut pending = twin.invoke(call)?;
+        twin.wait(&mut pending, true)
+    }
+
+    pub(super) fn invoke(
+        &mut self,
+        kind: CallKind,
+        member: &Name,
+        explicit: &[(Name, Value)],
+        channel: usize,
+    ) -> Result<(), String> {
+        let (group, params, output) = match kind {
+            CallKind::Verb => {
+                let declaration = self
+                    .kind
+                    .verbs
+                    .iter()
+                    .find(|verb| &verb.name == member)
+                    .ok_or("vector verb is not declared")?;
+                (
+                    declaration.group.clone(),
+                    declaration.params.clone(),
+                    declaration.output.clone(),
+                )
+            }
+            CallKind::Reading => {
+                let declaration = self
+                    .kind
+                    .readings
+                    .iter()
+                    .find(|reading| &reading.name == member && !reading.event)
+                    .ok_or("vector reading is not a declared level")?;
+                (
+                    declaration.group.clone(),
+                    declaration.params.clone(),
+                    declaration.output.clone(),
+                )
+            }
+        };
+        if group
+            .as_ref()
+            .is_some_and(|group| !self.kind.groups.contains(group))
+        {
+            return Err("vector member is not in a provided group".into());
+        }
+        let args = self.parameters(&params, explicit)?;
+        let writes = self.driver.writes.len();
+        let reads = self.driver.reads.len();
+        let mut pending = self.begin_invoke(member, &args, channel)?;
+        let reply = self.driver.wait(&mut pending, true)?;
+        self.remember(reply.clone(), writes, reads);
+        self.safety_checked = false;
+        if matches!(
+            self.vector.steps.get(self.step + 1),
+            Some(VectorStep::ExpectError(_))
+        ) {
+            return Ok(());
+        }
+        let actual = observe::values(
+            &reply,
+            &output,
+            ClockName::Adapter,
+            &self.request.declarations.units,
+        )?;
+        let twin_reply = self.twin_invoke(member, &args, channel)?;
+        let twin = if kind == CallKind::Reading
+            && observe::error(&twin_reply) == Ok(device::ErrorKind::Unsupported)
+        {
+            self.note(format!(
+                "형식만 본다: {} has no independent twin value; {}",
+                member.as_str(),
+                twin_reply.raw()
+            ));
+            None
+        } else {
+            Some(observe::values(
+                &twin_reply,
+                &output,
+                ClockName::Virtual,
+                &self.request.declarations.units,
+            )?)
+        };
+        let last = self.last.as_mut().ok_or("call observation absent")?;
+        last.kind = Some(kind);
+        last.actual = Some(actual);
+        last.twin = twin;
+        Ok(())
+    }
+
+    pub(super) fn compare_twin(&mut self) -> Result<(), String> {
+        if self.safety_checked {
+            return Ok(());
+        }
+        let last = self
+            .last
+            .as_ref()
+            .ok_or("no reading before twin comparison")?;
+        if last.kind != Some(CallKind::Reading) {
+            return Err("twin comparison must follow a level reading or safety check".into());
+        }
+        let actual = last.actual.as_ref().ok_or("no typed driver reading")?;
+        if let Some(expected) = &last.twin {
+            if !observe::equal(actual, expected) {
+                return Err(format!(
+                    "independent twin differs: expected {expected:?}, actual {actual:?}; received {}",
+                    frame::hex(&last.received)
+                ));
+            }
+        } else {
+            self.note(
+                "형식만 본다: independently reported unsupported reading; no value-equality claim",
+            );
+        }
+        Ok(())
+    }
+
+    fn selected(&self, group: Option<&Name>) -> bool {
+        match &self.vector.capability {
+            Capability::Base => group.is_none(),
+            Capability::Group(expected) => group == Some(expected),
+            Capability::SafetyEof => false,
+        }
+    }
+
+    pub(super) fn declarations(&mut self) -> Result<(), String> {
+        let verbs = self
+            .kind
+            .verbs
+            .iter()
+            .filter(|member| self.selected(member.group.as_ref()))
+            .cloned()
+            .collect::<Vec<_>>();
+        let readings = self
+            .kind
+            .readings
+            .iter()
+            .filter(|member| !member.event && self.selected(member.group.as_ref()))
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut streams = self
+            .kind
+            .streams
+            .iter()
+            .filter(|member| self.selected(member.group.as_ref()))
+            .map(|member| member.name.clone())
+            .collect::<Vec<_>>();
+        streams.extend(
+            self.kind
+                .readings
+                .iter()
+                .filter(|member| member.event && self.selected(member.group.as_ref()))
+                .map(|member| member.name.clone()),
+        );
+        for channel in 0..self.channels.len() {
+            for verb in &verbs {
+                self.invoke(CallKind::Verb, &verb.name, &[], channel)?;
+                if let Some(confirm) = &verb.confirmed_by {
+                    if self.kind.readings.iter().any(|reading| {
+                        &reading.name == confirm
+                            && reading
+                                .group
+                                .as_ref()
+                                .is_none_or(|group| self.kind.groups.contains(group))
+                    }) {
+                        self.invoke(CallKind::Reading, confirm, &[], channel)?;
+                        self.compare_twin()?;
+                    } else {
+                        self.note(format!(
+                            "confirmation {} is not in the provided groups",
+                            confirm.as_str()
+                        ));
+                    }
+                }
+            }
+            for reading in &readings {
+                self.invoke(CallKind::Reading, &reading.name, &[], channel)?;
+                self.compare_twin()?;
+            }
+            for stream in &streams {
+                self.subscribe(stream, channel)?;
+                self.mark()?;
+                self.credit()?;
+                self.mark()?;
+                self.close_driver()?;
+                self.open()?;
+            }
+        }
+        self.kick()?;
+        self.health()?;
+        self.failure_cases()?;
+        Ok(())
+    }
+
+    pub(super) fn kick(&mut self) -> Result<(), String> {
+        let reads = self.driver.reads.len();
+        let before = self.driver.writes.len();
+        let Some(template) = self.request.descriptor.kick.as_ref() else {
+            self.remember(None, before, reads);
+            self.note("제공 안 됨: 기술 파일에 kick 선언 없음");
+            return Ok(());
+        };
+        let target = select_parameters(
+            &self.request.declarations.target,
+            &self.request.declarations.units,
+        )?
+        .into_iter()
+        .map(|selection| (selection.name, selection.value))
+        .collect::<Vec<_>>();
+        let expected = frame::pack(
+            &observe::template(
+                template,
+                &target,
+                frame::binary(&self.request.descriptor.framing),
+            )?,
+            &self.request.descriptor.framing,
+        )?;
+        let device = self
+            .opened
+            .as_ref()
+            .ok_or("kick before open")?
+            .device
+            .clone();
+        self.driver
+            .notify(Method::DeviceKick, &device::Kick { device })?;
+        self.driver.until_activity(before, None)?;
+        let actual = self.driver.writes[before..]
+            .iter()
+            .flat_map(|frame| frame.bytes.clone())
+            .collect::<Vec<_>>();
+        if actual != expected {
+            return Err("declared kick bytes differ".into());
+        }
+        self.remember(None, before, reads);
+        Ok(())
+    }
+
+    pub(super) fn health(&mut self) -> Result<(), String> {
+        let device = self
+            .opened
+            .as_ref()
+            .ok_or("health before open")?
+            .device
+            .clone();
+        let reads = self.driver.reads.len();
+        let writes = self.driver.writes.len();
+        let reply = self.exchange(Method::DeviceHealth, &device::Health { device })?;
+        self.remember(reply.clone(), writes, reads);
+        let Some(health) = &self.request.descriptor.health else {
+            let body: device::HealthDone = observe::result(&reply)?;
+            if body.status != Known::Known(device::HealthStatus::Unknown)
+                || body.detail.as_ref().is_none_or(|detail| detail.is_empty())
+                || self.driver.writes.len() != writes
+                || self.driver.reads.len() != reads
+            {
+                return Err(
+                    "absent health must report unknown with a reason and no device IO".into(),
+                );
+            }
+            self.note("제공 안 됨: 기술 파일에 health 선언 없음");
+            return Ok(());
+        };
+        let body: device::HealthDone = observe::result(&reply)?;
+        let bytes = self.driver.reads[reads..].concat();
+        let raw = frame::unpack(&bytes, &self.request.descriptor.framing)?;
+        let captures = super::super::peer_text::capture(
+            &health.exchange.reply,
+            &raw,
+            frame::binary(&self.request.descriptor.framing),
+        )?
+        .ok_or("health reply does not match its template")?;
+        let [(_, status)] = captures.as_slice() else {
+            return Err("health does not have one status capture".into());
+        };
+        let expected = match health
+            .exchange
+            .map
+            .iter()
+            .find(|entry| &entry.written.value == status)
+        {
+            None => device::HealthStatus::Unknown,
+            Some(entry) => match entry.value.value.as_str() {
+                "healthy" => device::HealthStatus::Healthy,
+                "unhealthy" => device::HealthStatus::Unhealthy,
+                _ => return Err("health map destination is not declared healthy/unhealthy".into()),
+            },
+        };
+        if body.status != Known::Known(expected)
+            || !body
+                .detail
+                .as_ref()
+                .is_some_and(|detail| detail.contains(&frame::hex(&bytes)))
+        {
+            return Err("health differs from its declared map or loses raw bytes".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn blocking_read(&self) -> Result<super::super::Reading, String> {
+        self.kind
+            .readings
+            .iter()
+            .find(|reading| {
+                !reading.event
+                    && reading
+                        .group
+                        .as_ref()
+                        .is_none_or(|group| self.kind.groups.contains(group))
+            })
+            .cloned()
+            .ok_or_else(|| {
+                "no declared provided reading can establish a blocked byte exchange".into()
+            })
+    }
+
+    fn failure_cases(&mut self) -> Result<(), String> {
+        let reading = self.blocking_read()?;
+        for fault in ["malformed", "cancel", "no_reply"] {
+            let args = self.parameters(&reading.params, &[])?;
+            let start = self.driver.writes.len();
+            let mut pending = self.begin_invoke(&reading.name, &args, 0)?;
+            self.driver.until_write(&mut pending, start)?;
+            let malformed = if fault == "malformed" {
+                let mut bytes = self
+                    .driver
+                    .held
+                    .pop()
+                    .ok_or("byte peer has no reading reply to corrupt")?;
+                if frame::binary(&self.request.descriptor.framing) {
+                    bytes.pop();
+                } else if let Some(first) = bytes.first_mut() {
+                    *first = 0xff;
+                }
+                self.driver.input(bytes.clone())?;
+                Some(bytes)
+            } else {
+                None
+            };
+            if fault == "cancel" {
+                let call = self.last_call.clone().ok_or("pending call serial absent")?;
+                self.driver
+                    .notify(Method::DeviceCancel, &device::Cancel { call })?;
+            }
+            let reply = self.driver.wait(&mut pending, false)?;
+            if observe::error(&reply)? != device::ErrorKind::OutcomeUnknown {
+                return Err(format!(
+                    "{fault} did not preserve unknown outcome: {}",
+                    reply.raw()
+                ));
+            }
+            if let Some(bytes) = malformed
+                && !reply.raw().contains(&frame::hex(&bytes))
+            {
+                return Err("malformed response lost its raw bytes".into());
+            }
+            if self.driver.writes.len() != start + 1 {
+                return Err(format!("{fault} resent the byte request"));
+            }
+            self.close_driver()?;
+            self.open()?;
+        }
+        Ok(())
+    }
+}

@@ -4,9 +4,7 @@
 //! It is the product host with a fault plan: the same start, then the plan file beside its own
 //! executable (`<this file>.faults`), then serving with its faults (`hbs_simhost::fault_host`).
 //! Tests place it in an install layout under the name `hbs-sim.exe`; it is not part of the
-//! product install layout, and nothing of the product starts it. Applying the plan is not in
-//! this stage: it ends before serving with code 2 and the stage stub on stderr (package S3-F1
-//! writes it).
+//! product install layout, and nothing of the product starts it.
 
 use std::ffi::OsString;
 use std::process::ExitCode;

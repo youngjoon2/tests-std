@@ -1,0 +1,22 @@
+hbs-lines 1 control client faults
+version = {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":9,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+target = {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated","future"]}}
+member = {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"],"future":true}}
+body = {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":"one","engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+start-unknown = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"future","opaque":17}}
+start-target = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"future","run":"*","directory":"*","started_utc":"*"}}
+start-member = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*","future":true}}
+outcome = {"error":{"code":102,"message":"시작 확인 불가","data":{"kind":"outcome_unknown","detail":"example evidence"}},"id":"rpc:2","jsonrpc":"2.0"}
+remote = {"error":{"code":107,"message":"엔진이 쓴 글 그대로","data":{"kind":"busy","detail":"unchanged detail"}},"id":"rpc:2","jsonrpc":"2.0"}
+refusal-unknown = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"future","data":{"opaque":17},"message":"알 수 없는 거부 원문"}}
+progress-run = {"jsonrpc":"2.0","method":"run.progress","params":{"target":"simulated","run":"other","frames":[]}}
+progress-target = {"jsonrpc":"2.0","method":"run.progress","params":{"target":"future","run":"*","frames":[]}}
+progress-member = {"jsonrpc":"2.0","method":"run.progress","params":{"target":"simulated","run":"*","frames":[],"future":true}}
+finished-directory = {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":0,"complete":true,"directory":"other"}}
+finished-run = {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"other","exit_code":0,"complete":true,"directory":"*"}}
+finished-target = {"jsonrpc":"2.0","method":"run.finished","params":{"target":"future","run":"*","exit_code":0,"complete":true,"directory":"*"}}
+wrong-direction = {"jsonrpc":"2.0","method":"engine.heartbeat","params":{}}
+request = {"id":"unexpected","jsonrpc":"2.0","method":"run.stop","params":{"run":"*"}}
+unknown-id = {"id":"not-pending","jsonrpc":"2.0","result":{}}
+finished = {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"*","exit_code":0,"complete":true,"directory":"*"}}
+invalid-line = not JSON

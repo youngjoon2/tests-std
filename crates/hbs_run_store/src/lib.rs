@@ -19,7 +19,9 @@
 //! never rewrites or deletes a run folder, an attachment or an input, and does not choose the
 //! run id or the start time (the caller does).
 
+mod input;
 mod read;
+mod stage_three;
 mod store;
 mod units;
 
@@ -28,47 +30,85 @@ use hbs_schema::{Digest, Name};
 use hbs_wire::WireError;
 use std::path::{Path, PathBuf};
 
-pub use read::{read_attachment, read_run};
+pub use read::{AttachmentLine, read_attachment, read_attachment_lines, read_run};
+pub use stage_three::{FoldedRun, RunEntry, fold_run, fold_run_with, list_runs, read_input};
 pub use store::{RunStore, create_run};
 
 /// Why the store could not create, write or read. Every variant names the path or the line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
+    /// Reading/folding a complete record line failed; no later line was skipped over it.
+    Fold {
+        error: hbs_record::FoldError,
+    },
+    /// Writing or reading another line would exceed the per-file record limit.
+    TooManyLines {
+        path: PathBuf,
+        limit: u64,
+    },
+    LineTooLong {
+        number: u64,
+        limit: usize,
+    },
+    MissingLf {
+        number: u64,
+        raw: Vec<u8>,
+    },
     /// A folder of `out`, the record file of a new run, the folder `attachments\` of a run or
     /// the attachment file of a handle could not be created. `detail` is the system's text.
-    Create { path: PathBuf, detail: String },
+    Create {
+        path: PathBuf,
+        detail: String,
+    },
     /// The run folder, an input file with other bytes, or an attachment file this store did
     /// not create already exists. Nothing was reused or overwritten.
-    Exists { path: PathBuf },
+    Exists {
+        path: PathBuf,
+    },
     /// Creating, writing or flushing an input, a record line or an attachment line failed,
     /// or an earlier line of that file failed so and the file takes no more lines.
-    Write { path: PathBuf, detail: String },
+    Write {
+        path: PathBuf,
+        detail: String,
+    },
     /// A record, an attachment or a stored input could not be read. `detail` is the system's
     /// text.
-    Read { path: PathBuf, detail: String },
+    Read {
+        path: PathBuf,
+        detail: String,
+    },
     /// Line `number` (from 1) of a record or of an attachment is not a record line
     /// (reading), or the event that would be line `number` of its file cannot be written
     /// (writing).
-    Line { number: u64, error: WireError },
+    Line {
+        number: u64,
+        error: WireError,
+    },
     /// Line `number` (from 1) of a record or of an attachment holds members this version
     /// does not know.
-    UnknownFields { number: u64, fields: Vec<String> },
+    UnknownFields {
+        number: u64,
+        fields: Vec<String>,
+    },
     /// A header whose `target` is not the source the store was created with.
     SourceMismatch,
     /// `started_utc` or `run` is not of the form the folder name needs (`name` is the two
     /// joined as they were given), or a capture handle is a name Windows keeps for a device
     /// (`name` is the handle).
-    InvalidName { name: String },
+    InvalidName {
+        name: String,
+    },
     /// The bytes given to `store_input` do not have the digest given with them.
-    DigestMismatch { expected: Digest, actual: Digest },
+    DigestMismatch {
+        expected: Digest,
+        actual: Digest,
+    },
 }
 
-/// A record as read back: every complete line as an event, and the bytes after the last LF
-/// as they are (a torn last line), `None` when the file ends with LF or is empty.
+/// All decoded lines of a complete byte stream. A run without a tail event may still be folded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRecord {
     pub events: Vec<Event>,
-    pub trailing: Option<Vec<u8>>,
 }
 
 /// The file name of the record in a run folder.

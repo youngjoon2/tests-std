@@ -1,0 +1,31 @@
+use gpui::{
+    AppContext, Context, Entity, Render, TestAppContext, VisualTestContext, Window, px, size,
+};
+use hbs_ui::UiAppearance;
+use hbs_view_results::{ResultsServices, ResultsView, create_results};
+use hbs_workspace::{Documents, Navigator};
+
+pub fn open(cx: &mut TestAppContext) -> (VisualTestContext, Entity<ResultsView>, ResultsServices) {
+    let services = ResultsServices::new(
+        cx.new(hbs_runs::Runs::new),
+        cx.new(Documents::new),
+        cx.new(Navigator::new),
+    );
+    let window = cx.open_window(size(px(800.), px(600.)), |window, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        Host(create_results(services.clone(), appearance, 0, window, cx))
+    });
+    let root = window.root(cx).unwrap_or_else(|e| panic!("{e}"));
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let view = visual.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        root.read(cx).0.clone()
+    });
+    (visual, view, services)
+}
+struct Host(Entity<ResultsView>);
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+        self.0.clone()
+    }
+}

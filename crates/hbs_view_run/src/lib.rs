@@ -1,1 +1,168 @@
-//! The run panel (design 11; contract 58). The contract row S3-CGc c2 adds the surface.
+//! Contract 58. The simulation run panel and its settings dialog.
+use gpui::{App, AppContext, Entity, SharedString};
+use hbs_runs::{Frame, Phase, RunScope, Runs};
+use hbs_station::Station;
+use hbs_workspace::{Analysis, Documents, Navigator, Project, WorkspaceContext};
+use std::{cell::RefCell, rc::Rc};
+use std::{fmt, path::Path, sync::Arc};
+
+pub const STAGE: &str = "시뮬레이션 실행";
+pub const BENCH_UNAVAILABLE: &str = "쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)";
+pub const OUTCOME_UNKNOWN: &str = "결과 불명";
+pub const OUTCOME_UNKNOWN_ICON: hbs_ui::icons::Icon = hbs_ui::icons::Icon::Warning;
+#[derive(Clone)]
+pub struct RunServices {
+    station: Entity<Station>,
+    runs: Entity<Runs>,
+    documents: Entity<Documents>,
+    analysis: Entity<Analysis>,
+    navigator: Entity<Navigator>,
+    context: Entity<WorkspaceContext>,
+    project: Entity<Project>,
+    coordinator: Rc<RefCell<Option<Entity<launch::Launch>>>>,
+}
+impl RunServices {
+    pub fn new(
+        station: Entity<Station>,
+        runs: Entity<Runs>,
+        documents: Entity<Documents>,
+        analysis: Entity<Analysis>,
+        navigator: Entity<Navigator>,
+        context: Entity<WorkspaceContext>,
+        project: Entity<Project>,
+    ) -> Self {
+        Self {
+            station,
+            runs,
+            documents,
+            analysis,
+            navigator,
+            context,
+            project,
+            coordinator: Rc::default(),
+        }
+    }
+    fn launch(&self, cx: &mut App) -> Entity<launch::Launch> {
+        if let Some(value) = self.coordinator.borrow().as_ref() {
+            return value.clone();
+        }
+        let value = cx.new(|cx| launch::Launch::new(self, cx));
+        self.coordinator.replace(Some(value.clone()));
+        value
+    }
+    pub fn station(&self) -> Entity<Station> {
+        self.station.clone()
+    }
+    pub fn runs(&self) -> Entity<Runs> {
+        self.runs.clone()
+    }
+    pub fn documents(&self) -> Entity<Documents> {
+        self.documents.clone()
+    }
+    pub fn analysis(&self) -> Entity<Analysis> {
+        self.analysis.clone()
+    }
+    pub fn navigator(&self) -> Entity<Navigator> {
+        self.navigator.clone()
+    }
+    pub fn context(&self) -> Entity<WorkspaceContext> {
+        self.context.clone()
+    }
+    pub fn project(&self) -> Entity<Project> {
+        self.project.clone()
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunPanelError {
+    Unavailable(Arc<str>),
+}
+impl fmt::Display for RunPanelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActionState {
+    Enabled,
+    Unavailable(Arc<str>),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunFrame {
+    pub stage: &'static str,
+    pub phase: Option<Phase>,
+    pub status: Option<Arc<str>>,
+    pub dut: Option<Arc<Path>>,
+    pub frames: Option<Arc<[Frame]>>,
+    pub start: Option<ActionState>,
+    pub stop: Option<ActionState>,
+    pub rerun: Option<ActionState>,
+    pub message: Option<SharedString>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkStep {
+    Saving,
+    Analysis,
+    Inputs,
+    Session,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfirmState {
+    Run,
+    SaveAndRun,
+    Unavailable(Arc<str>),
+    Working(WorkStep),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeChoice {
+    pub title: Arc<str>,
+    pub scope: Option<RunScope>,
+    pub availability: ActionState,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunSettingsFrame {
+    pub choices: Option<Arc<[ScopeChoice]>>,
+    pub scope: Option<RunScope>,
+    pub profiles: Option<Arc<[Arc<Path>]>>,
+    pub dut: Option<Arc<Path>>,
+    pub target: &'static str,
+    pub bench: &'static str,
+    pub confirm: Option<ConfirmState>,
+    pub message: Option<SharedString>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunSettingsEvent {
+    Close,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunPanelEvent {
+    Settings,
+    Notice(SharedString),
+}
+fn label(
+    text: impl Into<SharedString>,
+    icon: hbs_ui::icons::Icon,
+    appearance: &Entity<hbs_ui::UiAppearance>,
+) -> gpui::AnyElement {
+    use gpui::{IntoElement, ParentElement};
+    use hbs_ui::{StatusLabel, StatusTone, icons::Icon};
+    let tone = match icon {
+        Icon::Warning => StatusTone::Warning,
+        Icon::Error => StatusTone::Error,
+        Icon::Success => StatusTone::Success,
+        _ => StatusTone::Info,
+    };
+    match StatusLabel::new(text, icon, tone, appearance.clone()) {
+        Ok(label) => label.into_any_element(),
+        Err(reason) => gpui::div()
+            .child(format!("쓸 수 없음({reason})"))
+            .into_any_element(),
+    }
+}
+mod launch;
+mod panel;
+mod settings;
+mod words;
+pub use panel::{RunPanel, create_run_panel};
+pub use settings::{RunSettingsView, create_run_settings};

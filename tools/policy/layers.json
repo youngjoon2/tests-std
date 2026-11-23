@@ -202,12 +202,12 @@
     },
     {
       "name": "machine-store-app",
-      "about": "G plan OD-41 (a), first step (N plan OD-42 (a-i), G-25): the edge hbs_workspace -> hbs_machine_store reaches the store's whole surface (permits, device locks, the energize log, trust-record writes) from the GUI process. Until contract 51 (S3-C1 g) gives the app its read-only surface and the lead narrows this rule by a policy adjustment (lead.md 10), hbs_workspace, tests included, names no path of the crate: the one-segment path matches every path below it by prefix, as in 'knowledge'.",
+      "about": "G plan OD-41 (a) narrowed by the lead after contract 51 (S3-C1 g, S3-C decisions 56): hbs_workspace, tests included, may name only the read-only surface hbs_machine_store::read and, behind the fixtures feature that only test builds enable, hbs_machine_store::fixtures. The host surfaces write (permits, device locks, the energize log, trust-record writes) and format stay out of the GUI process; private modules cannot be named",
       "appliesTo": ["hbs_workspace"],
       "except": [],
       "moduleImports": "resolve",
       "ffi": "allow",
-      "paths": ["hbs_machine_store"],
+      "paths": ["hbs_machine_store::write", "hbs_machine_store::format"],
       "macros": [],
       "idents": []
     },

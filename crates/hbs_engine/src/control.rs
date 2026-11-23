@@ -1,0 +1,237 @@
+//! Explicit control at command boundaries. No independent host timer grants authority.
+
+use crate::run::{Context, Pending, Run, Stage, unexpected};
+use crate::session::{after, duration_deadline, reason};
+use crate::{Effect, EngineError, SafetyEffect, SessionControl};
+use hbs_record::{ArmEvent, ArmState, EventBody, PauseAction, PauseEvent};
+use hbs_schema::Nanos;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Control {
+    pub(crate) stops: u8,
+    pub(crate) pause_requested: bool,
+    pub(crate) paused: bool,
+    pub(crate) simulator_safety: bool,
+    pub(crate) cancel_at: Option<Nanos>,
+}
+
+impl Run {
+    pub(crate) fn control(
+        &mut self,
+        cx: &Context,
+        request: SessionControl,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        if self.expire_session(cx, out) {
+            return Ok(());
+        }
+        match request {
+            SessionControl::Stop => {
+                if let Some(arming) = self.session.as_mut().and_then(|s| s.arming.as_mut()) {
+                    arming.fail(reason("arming_interrupted", "stop requested during arming"));
+                }
+                self.control.stops = self.control.stops.saturating_add(1);
+                self.control.paused = false;
+                self.control.pause_requested = false;
+                if self.control.stops > 1 {
+                    self.emergency = Some(reason("safety_requested", "second stop"));
+                }
+                if matches!(self.pending, Pending::Wait { .. }) {
+                    self.pending = Pending::Nothing;
+                }
+            }
+            SessionControl::Safety => {
+                self.emergency = Some(reason("safety_requested", "explicit safety request"))
+            }
+            SessionControl::Pause => {
+                if self.control.paused || self.control.pause_requested {
+                    return Err(unexpected("pause already requested"));
+                }
+                self.control.pause_requested = true;
+                if matches!(self.pending, Pending::Wait { .. }) {
+                    self.pending = Pending::Nothing;
+                }
+            }
+            SessionControl::Resume => {
+                if !self.control.paused {
+                    return Err(unexpected("the run is not paused"));
+                }
+                self.control.paused = false;
+                self.control.pause_requested = false;
+                if let Some(session) = &mut self.session {
+                    session.pause_at = None;
+                }
+                if matches!(self.pending, Pending::Wait { .. }) {
+                    self.pending = Pending::Nothing;
+                }
+                out.push(Effect::Record(EventBody::Pause(PauseEvent {
+                    action: PauseAction::Resumed,
+                    at: self.now,
+                    clock: cx.clock(),
+                    until: None,
+                })));
+            }
+            SessionControl::KeepArmed => {
+                let now = self.now;
+                let session = self.session_mut()?;
+                if !session.armed() || session.idle_at.is_some_and(|at| now >= at) {
+                    return Err(unexpected("keep cannot revive expired or absent arming"));
+                }
+                if session.idle_at.is_some() {
+                    session.idle_at = Some(duration_deadline(
+                        now,
+                        cx.dut.idle_limit.as_ref(),
+                        crate::IDLE_LIMIT_MS,
+                    )?);
+                }
+                out.push(Effect::Record(EventBody::Arm(ArmEvent {
+                    state: ArmState::Kept,
+                    reason: None,
+                    at: now,
+                    clock: cx.clock(),
+                })));
+                if let Some(at) = [session.idle_at, session.kick_at, session.pause_at]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                {
+                    out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
+                }
+            }
+            SessionControl::KeepPaused => {
+                if !self.control.paused {
+                    return Err(unexpected("keep requires an existing pause"));
+                }
+                let now = self.now;
+                let session = self.session_mut()?;
+                if session.pause_at.is_none_or(|at| now >= at) {
+                    return Err(unexpected("keep cannot revive an expired pause"));
+                }
+                session.pause_at = Some(duration_deadline(
+                    now,
+                    cx.dut.pause_limit.as_ref(),
+                    crate::PAUSE_LIMIT_MS,
+                )?);
+                out.push(Effect::Record(EventBody::Pause(PauseEvent {
+                    action: PauseAction::Kept,
+                    at: now,
+                    clock: cx.clock(),
+                    until: session.pause_at,
+                })));
+                if let Some(at) = session.pause_at {
+                    out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn expire_session(&mut self, cx: &Context, out: &mut Vec<Effect>) -> bool {
+        let Some(session) = &mut self.session else {
+            return false;
+        };
+        let why = if session.pause_at.is_some_and(|at| self.now >= at) {
+            Some(hbs_record::RevocationReason::PauseExpired)
+        } else if session.idle_at.is_some_and(|at| self.now >= at) {
+            Some(hbs_record::RevocationReason::IdleExpired)
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            session.revoke(cx, self.now, why, out);
+            self.emergency = Some(reason(
+                why.as_str(),
+                "session duration expired before the next action",
+            ));
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn control_boundary(
+        &mut self,
+        cx: &Context,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        if self.control.simulator_safety {
+            if let Stage::Walking(walk) = &self.stage {
+                crate::walk::leave_all(walk, cx, hbs_record::Flow::StoppedOnError, self.now, out);
+            }
+            self.stage = Stage::Safing(self.safing(cx));
+            self.control.simulator_safety = false;
+            self.control.cancel_at = None;
+        }
+        if self.control.pause_requested && !self.control.paused {
+            self.control.paused = true;
+            if let Stage::Walking(walk) = &mut self.stage {
+                crate::walk::pause_windows(cx, walk, &mut self.slots, self.now, out)?;
+            }
+            let until = match &mut self.session {
+                Some(session) => {
+                    session.pause_at = Some(duration_deadline(
+                        self.now,
+                        cx.dut.pause_limit.as_ref(),
+                        crate::PAUSE_LIMIT_MS,
+                    )?);
+                    session.pause_at
+                }
+                None => None,
+            };
+            out.push(Effect::Record(EventBody::Pause(PauseEvent {
+                action: PauseAction::Paused,
+                at: self.now,
+                clock: cx.clock(),
+                until,
+            })));
+            if let Some(at) = until {
+                out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn simulator_safety(
+        &mut self,
+        cx: &Context,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        self.control.stops = 2;
+        self.control.paused = false;
+        self.control.pause_requested = false;
+        if matches!(self.stage, Stage::Safing(_)) {
+            return Ok(());
+        }
+        self.control.simulator_safety = true;
+        if let Some(deferred) = self.sim_deferred.take() {
+            out.push(Effect::Record(deferred.line.lost(
+                None,
+                cx.clock(),
+                hbs_record::LineOutcome::NotSent,
+                reason(
+                    "interrupted",
+                    "safety interrupted release-plan authorization",
+                ),
+            )));
+        }
+        if let Pending::Call { serial, sent, .. } = &self.pending {
+            let at = after(*sent, cx.config.call_deadline_ms)?;
+            self.control.cancel_at = Some(at);
+            out.push(Effect::Safety(SafetyEffect::CancelSimulator {
+                serial: *serial,
+            }));
+            out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
+        } else if let Pending::Subscribe { sent, .. } | Pending::Mark { sent, .. } = &self.pending {
+            let at = after(*sent, cx.config.call_deadline_ms)?;
+            self.control.cancel_at = Some(at);
+            out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
+        } else if matches!(self.pending, Pending::SafePlan { .. }) {
+            let at = after(self.now, cx.config.call_deadline_ms)?;
+            self.control.cancel_at = Some(at);
+            out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
+        } else if matches!(self.pending, Pending::Wait { .. }) {
+            self.pending = Pending::Nothing;
+        }
+        Ok(())
+    }
+}

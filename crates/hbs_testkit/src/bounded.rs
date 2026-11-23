@@ -17,7 +17,7 @@ use std::{
 };
 
 /// How much of each output a failure message carries.
-const TAIL_BYTES: usize = 64 * 1024;
+pub(crate) const TAIL_BYTES: usize = 64 * 1024;
 
 /// What a program that ended within its limits left.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,53 +61,59 @@ pub fn run_bounded(
     stdin: &[u8],
     limits: Limits,
 ) -> Bounded {
-    if !supervisor::in_worker() {
-        panic!(
-            "run_bounded({}) was called outside a supervised worker; call supervise first in the test",
-            program.display()
-        );
-    }
-    check_program(program);
-    let job = match Job::new() {
-        Ok(job) => job,
-        Err(error) => panic!(
-            "run_bounded({}): creating the program's job failed: {error}",
-            program.display()
-        ),
-    };
-    let spawned = Command::new(program)
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(job::CREATE_NO_WINDOW | job::CREATE_SUSPENDED)
-        .spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(error) => panic!(
-            "run_bounded({}): starting the program failed: {error}",
-            program.display()
-        ),
-    };
-    let started = job
-        .assign(child.as_raw_handle())
-        .and_then(|()| job::resume_initial_thread(child.id()));
-    if let Err(error) = started {
-        // The program never ran a single instruction; end it before reporting.
-        let cleanup = child.kill().and_then(|()| child.wait());
-        panic!(
-            "run_bounded({}): owning or resuming the suspended program failed: {error}; it was ended ({cleanup:?})",
-            program.display()
-        );
-    }
-    let start = Instant::now();
+    run_io(program, args, cwd, stdin, limits, false)
+}
+
+/// Run with stdout deliberately unread until the root exits, and stdin held open after
+/// the supplied bytes. This models a stopped control reader without synthesizing EOF.
+/// The same case/reap bounds and owned process tree as `run_bounded` apply.
+pub fn run_unread_stdout(
+    program: &Path,
+    args: &[OsString],
+    cwd: &Path,
+    stdin: &[u8],
+    limits: Limits,
+) -> Bounded {
+    run_io(program, args, cwd, stdin, limits, true)
+}
+
+fn run_io(
+    program: &Path,
+    args: &[OsString],
+    cwd: &Path,
+    stdin: &[u8],
+    limits: Limits,
+    unread: bool,
+) -> Bounded {
+    let (job, mut child, start) = spawn_owned("run_bounded", program, args, cwd);
+    let (release, released) = mpsc::channel::<()>();
     let input = match child.stdin.take() {
+        Some(mut pipe) if unread => {
+            let bytes = stdin.to_vec();
+            let (send, receive) = mpsc::channel();
+            thread::Builder::new()
+                .name("unread stdout input".to_owned())
+                .spawn(move || {
+                    let result = pipe.write_all(&bytes).and_then(|()| pipe.flush());
+                    if result.is_ok() {
+                        let _released = released.recv();
+                    }
+                    drop(pipe);
+                    let _collected = send.send(result);
+                })
+                .unwrap_or_else(|error| panic!("starting held input writer: {error}"));
+            receive
+        }
         Some(pipe) => feed(pipe, stdin.to_vec()),
         None => panic!("run_bounded({}): no stdin pipe", program.display()),
     };
+    let mut held_stdout = None;
     let stdout = match child.stdout.take() {
-        Some(pipe) => drain(pipe, "stdout"),
+        Some(pipe) if unread => {
+            held_stdout = Some(pipe);
+            None
+        }
+        Some(pipe) => Some(drain(pipe, "stdout")),
         None => panic!("run_bounded({}): no stdout pipe", program.display()),
     };
     let stderr = match child.stderr.take() {
@@ -122,6 +128,12 @@ pub fn run_bounded(
     let reap_start = Instant::now();
     let reap_deadline = job::deadline_after(reap_start, limits.reap);
     let reaped = job.reap_by(reap_deadline);
+    drop(release);
+    let stdout = match (stdout, held_stdout) {
+        (Some(stdout), None) => stdout,
+        (None, Some(pipe)) => drain(pipe, "stdout"),
+        _ => unreachable!("exactly one stdout owner"),
+    };
     let run = Run {
         program,
         args,
@@ -151,14 +163,14 @@ pub fn run_bounded(
     }
 }
 
-fn check_program(program: &Path) {
+fn check_program(caller: &str, program: &Path) {
     let is_exe = program
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
     if !program.is_absolute() || !is_exe {
         panic!(
-            "run_bounded takes the absolute path of a .exe file (no PATH search, no .cmd or .bat); got {}",
+            "{caller} takes the absolute path of a .exe file (no PATH search, no .cmd or .bat); got {}",
             program.display()
         );
     }
@@ -182,7 +194,7 @@ fn feed(mut pipe: std::process::ChildStdin, bytes: Vec<u8>) -> Receiver<io::Resu
 }
 
 /// Reads one output pipe to its end on its own thread.
-fn drain(
+pub(crate) fn drain(
     mut pipe: impl Read + Send + 'static,
     stream: &'static str,
 ) -> Receiver<io::Result<Vec<u8>>> {
@@ -202,13 +214,13 @@ fn drain(
 }
 
 /// What a helper thread delivered by `deadline`.
-enum Delivery<T> {
+pub(crate) enum Delivery<T> {
     Done(io::Result<T>),
     StillOpen,
     ThreadEnded,
 }
 
-fn collect<T>(receive: &Receiver<io::Result<T>>, deadline: Instant) -> Delivery<T> {
+pub(crate) fn collect<T>(receive: &Receiver<io::Result<T>>, deadline: Instant) -> Delivery<T> {
     match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(result) => Delivery::Done(result),
         Err(RecvTimeoutError::Timeout) => Delivery::StillOpen,
@@ -303,7 +315,7 @@ impl Run<'_> {
     }
 }
 
-fn tail(delivery: &Delivery<Vec<u8>>) -> String {
+pub(crate) fn tail(delivery: &Delivery<Vec<u8>>) -> String {
     match delivery {
         Delivery::Done(Ok(bytes)) => {
             String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(TAIL_BYTES)..]).into_owned()
@@ -312,4 +324,54 @@ fn tail(delivery: &Delivery<Vec<u8>>) -> String {
         Delivery::StillOpen => "<still open>".to_owned(),
         Delivery::ThreadEnded => "<reader ended without a result>".to_owned(),
     }
+}
+
+pub(crate) fn spawn_owned(
+    caller: &str,
+    program: &Path,
+    args: &[OsString],
+    cwd: &Path,
+) -> (Job, std::process::Child, Instant) {
+    if !supervisor::in_worker() {
+        panic!(
+            "{caller}({}) was called outside a supervised worker; call supervise first in the test",
+            program.display()
+        );
+    }
+    check_program(caller, program);
+    let job = match Job::new() {
+        Ok(job) => job,
+        Err(error) => panic!(
+            "{caller}({}): creating the program's job failed: {error}",
+            program.display()
+        ),
+    };
+    let spawned = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(job::CREATE_NO_WINDOW | job::CREATE_SUSPENDED)
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => panic!(
+            "{caller}({}): starting the program failed: {error}",
+            program.display()
+        ),
+    };
+    let started = job
+        .assign(child.as_raw_handle())
+        .and_then(|()| job::resume_initial_thread(child.id()));
+    if let Err(error) = started {
+        // The program never ran a single instruction; end it before reporting.
+        let cleanup = child.kill().and_then(|()| child.wait());
+        panic!(
+            "{caller}({}): owning or resuming the suspended program failed: {error}; it was ended ({cleanup:?})",
+            program.display()
+        );
+    }
+    let start = Instant::now();
+    (job, child, start)
 }

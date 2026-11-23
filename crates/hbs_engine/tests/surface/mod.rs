@@ -112,6 +112,7 @@ fn the_boundary_types_are_plain_data() {
     let main = name("main");
     let config = RunConfig {
         target: RunTarget::Simulated,
+        session: hbs_engine::SessionShape::SIMULATOR,
         call_deadline_ms: 5000,
     };
     assert_eq!(config, config.clone());

@@ -14,9 +14,7 @@ pub enum Termination {
     OwnedTree,
     /// Contract 31: a job of the connection's own that does not kill on
     /// close. Dropping the connection or the end of this process only gives
-    /// the child EOF on its stdin; `terminate` ends the job's members. Stage
-    /// stub: every launch with it is refused with `NotInThisStage` before the
-    /// launch is checked, so nothing is launched (S3-N1 fills it).
+    /// the child EOF on its stdin; `terminate` ends the job's members.
     SafeOnEof,
 }
 #[derive(Clone, Debug)]
@@ -142,6 +140,12 @@ impl LaunchSpec {
             Environment::InheritAndOverride(pairs) => pairs,
             Environment::ExplicitOnly(pairs) => {
                 command.env_clear();
+                // Decision 37: an otherwise empty Windows environment needs the OS's
+                // own SystemRoot for Winsock. No parent environment lookup or inheritance.
+                #[cfg(windows)]
+                if pairs.is_empty() {
+                    command.env("SystemRoot", platform::system_root()?);
+                }
                 pairs
             }
         };
@@ -163,18 +167,9 @@ impl LaunchSpec {
         Ok(command)
     }
     pub(crate) fn spawn(&self) -> Result<Spawned, Error> {
-        let owned_tree = match self.termination {
-            Termination::Cooperative => false,
-            Termination::OwnedTree => true,
-            // Contract 31 stage stub (S3-N1): refused before any check or
-            // launch step, so nothing is launched and nothing is ended.
-            Termination::SafeOnEof => {
-                return Err(Error::not_in_this_stage("spawn", "a SafeOnEof launch"));
-            }
-        };
         let mut command = self.command()?;
-        let (mut child, owner) =
-            platform::spawn(&mut command, owned_tree).map_err(|e| e.path(&self.executable))?;
+        let (mut child, owner) = platform::spawn(&mut command, self.termination)
+            .map_err(|e| e.path(&self.executable))?;
         let stdin = child
             .stdin
             .take()
@@ -320,6 +315,71 @@ mod tests {
         reason = "test setup and assertions fail loudly on purpose"
     )]
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn empty_environment_child() {
+        if !std::env::args().any(|arg| arg == "RPC_EMPTY_ENV_CHILD") {
+            return;
+        }
+        let values: std::collections::BTreeMap<_, _> = std::env::vars_os().collect();
+        assert_eq!(values.len(), 1, "only the fixed OS variable is allowed");
+        let (key, value) = values.iter().next().unwrap();
+        assert!(key.to_str().unwrap().eq_ignore_ascii_case("SystemRoot"));
+        use std::os::windows::ffi::OsStringExt;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetSystemWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
+        }
+        let mut path = [0u16; 32768];
+        // SAFETY: this independent OS observation writes only into the supplied buffer.
+        let count =
+            unsafe { GetSystemWindowsDirectoryW(path.as_mut_ptr(), path.len() as u32) } as usize;
+        assert!((1..path.len()).contains(&count));
+        assert_eq!(value, &OsString::from_wide(&path[..count]));
+        println!("EXAMPLE_EMPTY_ENV_OK");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn empty_environment_child_has_exactly_the_os_system_root() {
+        use hbs_testkit::{Limits, Role, supervise};
+        use std::time::Duration;
+        if supervise(
+            "process::tests::empty_environment_child_has_exactly_the_os_system_root",
+            Limits {
+                case: Duration::from_secs(30),
+                reap: Duration::from_secs(10),
+            },
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        let output = futures::executor::block_on(run(LaunchSpec {
+            executable: std::env::current_exe().unwrap(),
+            args: [
+                "--exact",
+                "process::tests::empty_environment_child",
+                "--nocapture",
+                "--skip",
+                "RPC_EMPTY_ENV_CHILD",
+            ]
+            .into_iter()
+            .map(OsString::from)
+            .collect(),
+            cwd: std::env::current_dir().unwrap(),
+            environment: Environment::ExplicitOnly(Vec::new()),
+            termination: Termination::Cooperative,
+        }))
+        .unwrap();
+        assert_eq!(output.exit.code, Some(0));
+        assert!(
+            output
+                .stdout
+                .windows(b"EXAMPLE_EMPTY_ENV_OK".len())
+                .any(|part| part == b"EXAMPLE_EMPTY_ENV_OK")
+        );
+        assert!(output.stderr.is_empty());
+    }
     #[test]
     fn read_and_wait_failures_keep_only_observed_values() {
         struct Broken;

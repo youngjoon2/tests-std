@@ -1,0 +1,7 @@
+# hbs-descriptor 1
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "200 ms" }
+identify = "none"
+[verb.open]
+send = "OFF {"
+[verb.close]
+send = "ON"

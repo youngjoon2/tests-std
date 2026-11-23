@@ -1,0 +1,234 @@
+//! Contract 52 host entry points. Equipment opening remains gated until S3-ON.
+
+use std::{
+    io::{BufRead, Write},
+    path::PathBuf,
+};
+
+use hbs_engine::Input;
+use hbs_machine_store::read::StoreRoot;
+use hbs_rpc::{Events, Server};
+use hbs_schema::{Digest, Name, Nanos};
+
+use crate::{CliError, Install};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageOverride {
+    pub name: Name,
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunRequirement {
+    Verified,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpectedInput {
+    pub path: PathBuf,
+    pub digest: Digest,
+}
+
+/// All files, leaf first. The loader must compare paths as well as content digests;
+/// an extra/missing/reordered extends file cannot pass on the leaf digest alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunExpectations {
+    pub profile_chain: Vec<ExpectedInput>,
+    pub input_digest: Digest,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackTestRequest {
+    pub folder: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackEnableRequest {
+    pub folder: PathBuf,
+    pub interpreter: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackListRequest {
+    pub project: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbeRequest {
+    pub bench: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SafeRequest {
+    pub bench: PathBuf,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineCode {
+    Closed = 0,
+    Errored = 2,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackTestCode {
+    Passed = 0,
+    Failed = 1,
+    Errored = 2,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackEnableCode {
+    Enabled = 0,
+    IdMismatch = 1,
+    Errored = 2,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackListCode {
+    Listed = 0,
+    Errored = 2,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeCode {
+    Answered = 0,
+    Unanswered = 1,
+    Errored = 2,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SafeCode {
+    Confirmed = 0,
+    Errored = 2,
+    Unconfirmed = 4,
+}
+
+/// OS signals are injected in tests. No synthesized console/window input is needed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsoleSignal {
+    Interrupt,
+    Break,
+    Close,
+    Logoff,
+    Shutdown,
+    Suspend,
+}
+
+pub fn console_input(signal: ConsoleSignal, now: Nanos) -> Result<Input, CliError> {
+    Ok(console_event(signal, now))
+}
+
+pub(crate) fn console_event(signal: ConsoleSignal, now: Nanos) -> Input {
+    use hbs_engine::{ConsoleEvent, SafetyInput};
+    let event = match signal {
+        ConsoleSignal::Interrupt => ConsoleEvent::Interrupt,
+        ConsoleSignal::Break => ConsoleEvent::Break,
+        ConsoleSignal::Close => ConsoleEvent::Close,
+        ConsoleSignal::Logoff => ConsoleEvent::Logoff,
+        ConsoleSignal::Shutdown => ConsoleEvent::Shutdown,
+        ConsoleSignal::Suspend => return Input::Safety(Box::new(SafetyInput::Suspend { now })),
+    };
+    Input::Safety(Box::new(SafetyInput::Console { now, event }))
+}
+
+/// Already owned stdio from rpc; no second reader or protocol writer is created.
+pub fn engine_stdio() -> Result<(Server, Events), CliError> {
+    hbs_rpc::serve_stdio(hbs_rpc::DevicePolicy {
+        classify: crate::engine_control::classify,
+        reserve: 1,
+    })
+    .map_err(|error| crate::engine_control::failure(error.to_string()))
+}
+
+pub fn engine(
+    install: &Install,
+    stdio: (Server, Events),
+    tool_version: &str,
+    err: &mut dyn Write,
+) -> Result<EngineCode, CliError> {
+    crate::engine_control::engine(install, stdio, tool_version, err)
+}
+
+/// Console entry point; library `run` keeps OS ownership with its caller.
+pub fn run_console(
+    request: &crate::RunRequest,
+    install: &Install,
+    limits: &crate::HostLimits,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<hbs_record::ExitCode, CliError> {
+    let bridge = std::sync::Arc::new(crate::run_bridge::RunBridge::default());
+    let mut guard = crate::console::ConsoleGuard::install(bridge.clone())?;
+    let result = crate::run::run_observed(
+        request,
+        install,
+        limits,
+        tool_version,
+        out,
+        err,
+        Some(bridge.clone()),
+    );
+    bridge.complete();
+    guard.close()?;
+    result
+}
+
+pub fn pack_test(
+    request: &PackTestRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackTestCode, CliError> {
+    crate::packs::test(request, install, root, out, err)
+}
+
+pub fn pack_enable(
+    request: &PackEnableRequest,
+    install: &Install,
+    root: &StoreRoot,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackEnableCode, CliError> {
+    crate::packs::enable(request, install, root, input, out, err)
+}
+
+pub fn pack_list(
+    request: &PackListRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackListCode, CliError> {
+    crate::packs::list(request, install, root, out, err)
+}
+
+pub fn probe(
+    request: &ProbeRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ProbeCode, CliError> {
+    crate::bench::probe(request, install, root, out, err)
+        .inspect_err(|e| crate::text::say(err, &format!("hbs: 탐침: 쓸 수 없음({e:?})")))
+}
+
+pub fn safe(
+    request: &SafeRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<SafeCode, CliError> {
+    crate::bench::safe(request, install, root, out, err)
+        .inspect_err(|e| crate::text::say(err, &format!("hbs: 안전화: 쓸 수 없음({e:?})")))
+}

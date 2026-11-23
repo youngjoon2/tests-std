@@ -1,130 +1,220 @@
-//! Reading a record back (`hbs_run_store.md` 6), and an attachment (`hbs_run_store.md` 14).
+//! A common line reader for collected and incremental records and attachments.
 
 use crate::units::LineUnits;
 use crate::{RECORD_FILE, RunRecord, StoreError, attachment_path};
-use hbs_record::{Event, EventBody};
+use hbs_record::{Event, EventBody, MAX_RECORD_LINE_BYTES, MAX_RECORD_LINES};
 use hbs_schema::{Name, UnitTable};
 use hbs_wire::WireError;
 use hbs_wire::record::decode_line;
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader};
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
-/// Reads `<folder>\run.jsonl`.
-///
-/// Every line that ends with LF is one event; lines are numbered from 1. The first line that
-/// is not UTF-8 ([`WireError::NotObject`]), that the codec refuses, or that holds members
-/// this version does not know ends the reading with its error: nothing received is dropped or
-/// skipped. The bytes after the last LF are kept as they are in `trailing`. The order of the
-/// lines, their `n` and their source are not looked at (that is `hbs_record::fold`).
-///
-/// The record is read with its own unit table, never with a live registry: the lines up to
-/// and with its first header are read with the product table, the lines after it with the
-/// table `hbs_wire::record::unit_table` builds from that header, the rule
-/// [`crate::RunStore::append`] writes with. The caller gives no table.
 pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError> {
-    let path = folder.join(RECORD_FILE);
-    let bytes = fs::read(&path).map_err(|error| read_error(path, &error))?;
-    let mut events = Vec::new();
-    let mut trailing = None;
-    let mut number: u64 = 0;
+    let mut lines = Lines::open(folder.join(RECORD_FILE))?;
     let mut units = LineUnits::new();
-    for piece in bytes.split_inclusive(|byte| *byte == b'\n') {
-        match piece.strip_suffix(b"\n") {
-            Some(line) => {
-                number += 1;
-                let event = event(number, line, units.table())?;
-                units.passed(&event.body);
-                events.push(event);
-            }
-            // Only the last piece can lack its LF: a torn last line, kept as it is.
-            None => trailing = Some(piece.to_vec()),
-        }
+    let mut events = Vec::new();
+    while let Some(event) = lines.next(units.table())? {
+        units.passed(&event.body);
+        events.push(event);
     }
-    Ok(RunRecord { events, trailing })
+    Ok(RunRecord { events })
 }
 
-/// Reads the attachment of the capture `handle` in the run folder `folder`,
-/// `<folder>\attachments\<handle>.jsonl`: the bodies of its lines, in file order
-/// (`hbs_run_store.md` 14.2). The caller gives no table.
-///
-/// The lines are read with the unit table of the record's own header, as [`read_run`] reads
-/// the lines after it: first the record's lines are read as `read_run` reads them, up to and
-/// with its first header (the product table when the record holds none), and their problems
-/// are `read_run`'s, numbered in the record. Then every line of the attachment that ends with
-/// LF is one body, numbered from 1 in the attachment, with the errors `read_run` gives a line.
-/// Bytes after the last LF are a torn line that the bodies have no place for: they are
-/// [`StoreError::Line`] with [`WireError::NotObject`] at their number, never dropped. The `n`
-/// and the source of the lines are not looked at.
-///
-/// A handle that is a device name of Windows is [`StoreError::InvalidName`] and nothing is
-/// opened. A record or an attachment that is not there is [`StoreError::Read`] with its path.
+/// Original bytes include their line ending. A malformed or torn line remains an item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttachmentLine {
+    pub raw: Vec<u8>,
+    pub event: Result<Event, StoreError>,
+}
+
+pub fn read_attachment_lines(
+    folder: &Path,
+    handle: &Name,
+) -> Result<Vec<AttachmentLine>, StoreError> {
+    let (lines, units) = attachment_reader(folder, handle)?;
+    collect_attachment(lines, &units)
+}
+
+fn collect_attachment(
+    mut lines: Lines,
+    units: &UnitTable,
+) -> Result<Vec<AttachmentLine>, StoreError> {
+    let mut result = Vec::new();
+    while lines.advance()? {
+        let event = lines.decode(units);
+        result.push(AttachmentLine {
+            raw: std::mem::take(&mut lines.buffer),
+            event,
+        });
+    }
+    Ok(result)
+}
+
 pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, StoreError> {
-    let path = attachment_path(folder, handle)?;
-    let units = record_units(folder)?;
-    let bytes = fs::read(&path).map_err(|error| read_error(path, &error))?;
+    let (mut lines, units) = attachment_reader(folder, handle)?;
     let mut bodies = Vec::new();
-    for (number, piece) in (1u64..).zip(bytes.split_inclusive(|byte| *byte == b'\n')) {
-        let Some(line) = piece.strip_suffix(b"\n") else {
-            // Only the last piece can lack its LF.
-            return Err(StoreError::Line {
-                number,
-                error: WireError::NotObject,
-            });
-        };
-        bodies.push(event(number, line, &units)?.body);
+    while let Some(event) = lines.next(&units)? {
+        bodies.push(event.body);
     }
     Ok(bodies)
 }
 
-/// The unit table of the lines after the first header of `<folder>\run.jsonl`: its lines read
-/// one after the other as [`read_run`] reads them, up to and with that header. The product
-/// table when the whole lines hold no header (a torn last line is not read).
+fn attachment_reader(folder: &Path, handle: &Name) -> Result<(Lines, UnitTable), StoreError> {
+    let path = attachment_path(folder, handle)?;
+    let units = record_units(folder)?;
+    Ok((Lines::open(path)?, units))
+}
+
 fn record_units(folder: &Path) -> Result<UnitTable, StoreError> {
-    let path = folder.join(RECORD_FILE);
-    let file = File::open(&path).map_err(|error| read_error(path.clone(), &error))?;
-    let mut reader = BufReader::new(file);
+    let mut lines = Lines::open(folder.join(RECORD_FILE))?;
     let mut units = LineUnits::new();
-    let mut line = Vec::new();
-    let mut number: u64 = 0;
-    loop {
-        line.clear();
-        reader
-            .read_until(b'\n', &mut line)
-            .map_err(|error| read_error(path.clone(), &error))?;
-        // The end of the record, or a torn last line: no header follows.
-        let Some(whole) = line.strip_suffix(b"\n") else {
-            return Ok(units.into_table());
-        };
-        number += 1;
-        let event = event(number, whole, units.table())?;
+    while let Some(event) = lines.next(units.table())? {
         units.passed(&event.body);
-        if let EventBody::Header(_) = event.body {
-            return Ok(units.into_table());
+        if matches!(event.body, EventBody::Header(_)) {
+            break;
         }
     }
+    Ok(units.into_table())
 }
 
-/// Line `number` (without its LF) as an event, its quantities in units of `units`.
-fn event(number: u64, line: &[u8], units: &UnitTable) -> Result<Event, StoreError> {
-    let text = std::str::from_utf8(line).map_err(|_| StoreError::Line {
-        number,
-        error: WireError::NotObject,
-    })?;
-    let received = decode_line(text, units).map_err(|error| StoreError::Line { number, error })?;
-    if received.unknown_fields.is_empty() {
-        Ok(received.value)
-    } else {
-        Err(StoreError::UnknownFields {
-            number,
-            fields: received.unknown_fields,
+pub(crate) struct Lines {
+    reader: BufReader<File>,
+    path: PathBuf,
+    buffer: Vec<u8>,
+    number: u64,
+    ended: bool,
+}
+
+impl Lines {
+    pub(crate) fn open(path: PathBuf) -> Result<Self, StoreError> {
+        let file = File::open(&path).map_err(|error| read_error(&path, error))?;
+        Ok(Self {
+            reader: BufReader::new(file),
+            path,
+            buffer: Vec::new(),
+            number: 0,
+            ended: false,
         })
+    }
+
+    pub(crate) fn next(&mut self, units: &UnitTable) -> Result<Option<Event>, StoreError> {
+        if self.advance()? {
+            self.decode(units).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn advance(&mut self) -> Result<bool, StoreError> {
+        if self.ended {
+            return Ok(false);
+        }
+        self.buffer.clear();
+        self.reader
+            .by_ref()
+            .take((MAX_RECORD_LINE_BYTES + 1) as u64)
+            .read_until(b'\n', &mut self.buffer)
+            .map_err(|error| read_error(&self.path, error))?;
+        if self.buffer.is_empty() {
+            self.ended = true;
+            return Ok(false);
+        }
+        if self.number >= MAX_RECORD_LINES {
+            return Err(StoreError::TooManyLines {
+                path: self.path.clone(),
+                limit: MAX_RECORD_LINES,
+            });
+        }
+        self.number += 1;
+        if self.buffer.len() > MAX_RECORD_LINE_BYTES {
+            return Err(StoreError::LineTooLong {
+                number: self.number,
+                limit: MAX_RECORD_LINE_BYTES,
+            });
+        }
+        Ok(true)
+    }
+    fn decode(&self, units: &UnitTable) -> Result<Event, StoreError> {
+        let line = self
+            .buffer
+            .strip_suffix(b"\n")
+            .ok_or_else(|| StoreError::MissingLf {
+                number: self.number,
+                raw: self.buffer.clone(),
+            })?;
+        let text = std::str::from_utf8(line).map_err(|_| StoreError::Line {
+            number: self.number,
+            error: WireError::NotObject,
+        })?;
+        let received = decode_line(text, units).map_err(|error| StoreError::Line {
+            number: self.number,
+            error,
+        })?;
+        if !received.unknown_fields.is_empty() {
+            return Err(StoreError::UnknownFields {
+                number: self.number,
+                fields: received.unknown_fields,
+            });
+        }
+        Ok(received.value)
     }
 }
 
-fn read_error(path: PathBuf, error: &io::Error) -> StoreError {
+pub(crate) fn read_error(path: &Path, error: io::Error) -> StoreError {
     StoreError::Read {
+        path: path.to_path_buf(),
         detail: error.to_string(),
-        path,
+    }
+}
+
+#[cfg(test)]
+mod limits {
+    use super::*;
+
+    /// Catches decoding the line beyond the ceiling and treating a complete bad line as torn.
+    #[test]
+    fn reader_checks_the_last_slot_before_decoding_a_further_complete_line() {
+        let root = hbs_testkit::scratch_dir("read-ceiling");
+        let path = root.join("example.jsonl");
+        // Independent hand bytes, not the writer's output.
+        let cases = include_str!("../../../fixtures/s3/runs/storage-errors.lines");
+        let last = cases.lines().nth(1).unwrap();
+        std::fs::write(&path, format!("{last}\ninvalid\n")).unwrap();
+        let mut reader = Lines::open(path.clone()).unwrap();
+        reader.number = MAX_RECORD_LINES - 1;
+        let event = reader.next(&UnitTable::product()).unwrap().unwrap();
+        assert_eq!(event.n, MAX_RECORD_LINES - 1);
+        assert_eq!(
+            reader.next(&UnitTable::product()),
+            Err(StoreError::TooManyLines {
+                path,
+                limit: MAX_RECORD_LINES
+            })
+        );
+        drop(reader);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn attachment_over_limit_rejects_full_and_torn_rows_before_keeping_their_bytes() {
+        let root = hbs_testkit::scratch_dir("attachment-ceiling");
+        let path = root.join("example.jsonl");
+        for original in [b"bad\n".as_slice(), b"torn".as_slice()] {
+            std::fs::write(&path, original)
+                .unwrap_or_else(|error| panic!("attachment ceiling: {error:?}"));
+            let mut lines = Lines::open(path.clone())
+                .unwrap_or_else(|error| panic!("attachment ceiling: {error:?}"));
+            lines.number = MAX_RECORD_LINES;
+            assert_eq!(
+                collect_attachment(lines, &UnitTable::product()),
+                Err(StoreError::TooManyLines {
+                    path: path.clone(),
+                    limit: MAX_RECORD_LINES
+                })
+            );
+        }
+        std::fs::remove_dir_all(root)
+            .unwrap_or_else(|error| panic!("attachment ceiling: {error:?}"));
     }
 }

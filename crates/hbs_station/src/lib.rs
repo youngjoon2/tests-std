@@ -1,2 +1,139 @@
-//! The station model: the engine session, devices, arming, monitors and manual operation
-//! (design 11; contract 36). The contract row S3-CGc c1 adds the surface.
+//! The simulation engine session. Contract 36 in docs/interfaces/hbs_station.md.
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
+mod session;
+use gpui::{Context, EventEmitter, Task};
+pub use hbs_engine_client::ControlMethod;
+use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
+use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
+
+/// Only the composition root resolves the executable beside the application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnginePlace(Arc<Path>);
+
+impl EnginePlace {
+    pub fn new(path: impl Into<Arc<Path>>) -> Option<Self> {
+        let path = path.into();
+        path.is_absolute().then_some(Self(path))
+    }
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineUnavailable {
+    NoPlace,
+    Missing { path: Arc<Path> },
+    SpawnFailed { path: Arc<Path>, detail: Arc<str> },
+}
+
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionEnd {
+    Closed,
+    Exited { code: i64 },
+    ExitedWithoutCode,
+    Unavailable(EngineUnavailable),
+}
+impl fmt::Display for SessionEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Closed => f.write_str("닫힘"),
+            Self::Exited { code } => write!(f, "종료 코드 {code}"),
+            Self::ExitedWithoutCode => f.write_str("종료 코드 알 수 없음"),
+            Self::Unavailable(reason) => write!(f, "{reason}"),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionState {
+    Idle,
+    Starting,
+    Ready,
+    Ending,
+    ControlEnded(EngineEnd),
+    Ended(SessionEnd),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StationSnapshot {
+    pub engine: Result<EnginePlace, EngineUnavailable>,
+    pub session: SessionState,
+    pub generation: u64,
+}
+
+#[derive(Clone)]
+pub enum StationEvent {
+    ClientError {
+        generation: u64,
+        error: hbs_engine_client::ClientError,
+    },
+    Changed(Arc<StationSnapshot>),
+    SessionReady {
+        generation: u64,
+        control: Rc<RefCell<EngineControl>>,
+    },
+    Control {
+        generation: u64,
+        event: Arc<ClientEvent>,
+    },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StationError {
+    Unavailable(EngineUnavailable),
+    SessionBusy,
+    NoSession,
+    GenerationExhausted,
+}
+impl fmt::Display for StationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
+            Self::SessionBusy => write!(f, "쓸 수 없음(엔진 세션이 열려 있음)"),
+            Self::GenerationExhausted => write!(f, "쓸 수 없음(세션 번호를 모두 사용함)"),
+            Self::NoSession => write!(f, "쓸 수 없음(열린 엔진 세션 없음)"),
+        }
+    }
+}
+impl fmt::Display for EngineUnavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoPlace => write!(f, "엔진 자리를 모름"),
+            Self::Missing { path } => write!(f, "엔진 파일이 없음: {}", path.display()),
+            Self::SpawnFailed { path, detail } => {
+                write!(f, "엔진을 띄울 수 없음: {}: {detail}", path.display())
+            }
+        }
+    }
+}
+
+pub struct Station {
+    snapshot: Arc<StationSnapshot>,
+    place: Option<EnginePlace>,
+    control: Option<Rc<RefCell<EngineControl>>>,
+    heartbeat: Option<Task<()>>,
+    abandoned: bool,
+}
+impl EventEmitter<StationEvent> for Station {}
+impl Station {
+    pub fn new(place: Option<EnginePlace>, _: &mut Context<Self>) -> Self {
+        Self {
+            control: None,
+            heartbeat: None,
+            abandoned: false,
+            place: place.clone(),
+            snapshot: Arc::new(StationSnapshot {
+                engine: place.ok_or(EngineUnavailable::NoPlace),
+                session: SessionState::Idle,
+                generation: 0,
+            }),
+        }
+    }
+    /// The configured place survives a failed launch. A later explicit start checks it again.
+    pub fn can_attempt_launch(&self) -> bool {
+        self.place.is_some()
+    }
+    pub fn snapshot(&self) -> Arc<StationSnapshot> {
+        self.snapshot.clone()
+    }
+}

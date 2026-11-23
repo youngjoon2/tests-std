@@ -1,0 +1,10 @@
+hbs-transcript 1 link control lanes
+> {"jsonrpc":"2.0","method":"device.cancel","params":{"call":"c7"}}
+> {"jsonrpc":"2.0","method":"device.kick","params":{"device":"dev-main"}}
+> {"id":"rpc:1","jsonrpc":"2.0","method":"device.health","params":{"device":"dev-main"}}
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"status":"healthy"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.safe","params":{"device":"dev-main","deadline_ms":5000}}
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"channels":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"shutdown","params":{}}
+< {"jsonrpc":"2.0","id":"rpc:3","result":{}}
+! hold

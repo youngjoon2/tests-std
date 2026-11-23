@@ -198,10 +198,11 @@ fn refusals_and_action_outcomes() {
     assert_eq!(LineOutcome::parse("refused"), None);
 }
 
-const LIMIT_RULES: [(LimitRule, &str); 3] = [
+const LIMIT_RULES: [(LimitRule, &str); 4] = [
     (LimitRule::AboveMax, "above_max"),
     (LimitRule::Negative, "negative"),
     (LimitRule::Incomparable, "incomparable"),
+    (LimitRule::BelowRatingMin, "below_rating_min"),
 ];
 
 #[test]
@@ -283,6 +284,11 @@ fn every_limit_rule_is_in_the_hand_written_records() {
     let mut seen = limit_rules_in(&events_foreign_setpoint(), TEXT_RUN_FOREIGN_SETPOINT, 0);
     assert_eq!(seen, [LimitRule::AboveMax, LimitRule::AboveMax]);
     seen.extend(limit_rules_in(&line_variants(), TEXT_VARIANTS, 1));
+    seen.extend(limit_rules_in(
+        &hbs_record::fixtures::guard_refusals(),
+        hbs_record::fixtures::TEXT_GUARD_REFUSALS,
+        1,
+    ));
     for (rule, _) in LIMIT_RULES {
         assert!(
             seen.contains(&rule),

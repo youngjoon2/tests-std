@@ -1,0 +1,7 @@
+schema = 1
+
+[[fault]]
+role = "main"
+member = "on"
+occurrence = 1
+kind = "no_reply"

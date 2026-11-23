@@ -11,6 +11,10 @@ use hbs_schema::{
 use hbs_text::{ByteRange, Position};
 
 use crate::spelling::spellings;
+use crate::stage_three::{
+    ArmEvent, ArmingHeader, BenchHeader, CapabilityVerification, ConnectionEvent, ControlLostEvent,
+    JournalFailureEvent, LadderEvent, NodeErrorEvent, PauseEvent, UnknownMember,
+};
 use crate::value::{LineLimitNote, LineQuantity, LineValue};
 
 /// The version of the record format this crate reads and writes: the `record` member of the
@@ -64,6 +68,10 @@ pub struct Header {
     /// The hashes of the images the run used (design 7: hashed when the run starts and left in
     /// the header). Empty in a stage-1 record and for a run that hashed no image.
     pub images: Vec<ImageRef>,
+    /// Rehearsal/bench arming facts. None in the earlier simulated records.
+    pub arming: Option<Box<ArmingHeader>>,
+    /// Device identity reports. No inferred bench identity in a simulation.
+    pub bench: Option<Box<BenchHeader>>,
 }
 
 /// The selection of a run, as the command line wrote it (OD-66 (a)). The record does not say
@@ -196,6 +204,8 @@ pub struct RoleRef {
     pub source: Source,
     /// The driver of a bench role. `None` in a simulated run.
     pub driver: Option<String>,
+    /// Per-capability levels; empty means no verification facts were reported.
+    pub verification: Vec<CapabilityVerification>,
 }
 
 /// The stage that refused the run.
@@ -203,10 +213,12 @@ pub struct RoleRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefusalStage {
     Preflight,
+    StaticCheck,
 }
 
 spellings!(RefusalStage {
     Preflight => "preflight",
+    StaticCheck => "static_check",
 });
 
 /// The plan was not run: the diagnostics that refused it, or the refusals of preflight.
@@ -301,6 +313,7 @@ pub enum FaultKind {
     /// (`hbs_engine.md` 16.11, step 7). The refused action before it holds both values; the
     /// tests and files after it did not run.
     IdentityMismatch,
+    JournalWriteFailed,
 }
 
 spellings!(FaultKind {
@@ -310,6 +323,7 @@ spellings!(FaultKind {
     PortLost => "port_lost",
     SimNotExited => "sim_not_exited",
     IdentityMismatch => "identity_mismatch",
+    JournalWriteFailed => "journal_write_failed",
 });
 
 /// A fault line.
@@ -529,6 +543,8 @@ pub struct UnboundNote {
 pub enum LimitRule {
     /// Above the maximum of the role's binding.
     AboveMax,
+    /// Below the instrument's declared lower rating; distinct from an allowed DUT minimum.
+    BelowRatingMin,
     /// Below zero (design 7: a negative value is refused). No limit of the role was broken.
     Negative,
     /// Not comparable with the role's binding of its kind: another dimension, or not a quantity.
@@ -537,19 +553,22 @@ pub enum LimitRule {
 
 spellings!(LimitRule {
     AboveMax => "above_max",
+    BelowRatingMin => "below_rating_min",
     Negative => "negative",
     Incomparable => "incomparable",
 });
 
 /// One limit-bound value the guard refused, with the rule it broke.
 ///
-/// Each variant holds what that rule is about and nothing else: only a value above the maximum
-/// names a limit and its bound, because only there a bound of the role was broken.
+/// Each variant holds what that rule is about: an upper bound or an instrument's lower
+/// bound names that limit; negative and incomparable values do not invent a broken bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LimitRefusal {
     /// The value is above the maximum: the note names the limit, its bound, the value and where
     /// it came from.
     AboveMax(LineLimitNote),
+    /// The instrument cannot provide this value. The note names `rating` and its lower bound.
+    BelowRatingMin(LineLimitNote),
     /// The value is below zero.
     Negative {
         limit_kind: Name,
@@ -572,6 +591,7 @@ impl LimitRefusal {
     pub fn rule(&self) -> LimitRule {
         match self {
             LimitRefusal::AboveMax(_) => LimitRule::AboveMax,
+            LimitRefusal::BelowRatingMin(_) => LimitRule::BelowRatingMin,
             LimitRefusal::Negative { .. } => LimitRule::Negative,
             LimitRefusal::Incomparable { .. } => LimitRule::Incomparable,
         }
@@ -600,6 +620,12 @@ pub enum RefusalError {
     /// (step 5): one note per address argument and per image segment outside, in argument
     /// order and then segment order.
     OutsideRegion(Vec<RegionNote>),
+    /// The declaration cannot establish the complete span of an address write.
+    SpanUnavailable {
+        from: String,
+        got: Box<LineValue>,
+        cause: WriteSpanCause,
+    },
     /// An image argument of a `destructive` verb has no image fact that can be checked
     /// (step 5).
     ImageUnavailable {
@@ -650,6 +676,7 @@ impl RefusalError {
             RefusalError::EffectRefused { .. } => "effect_refused",
             RefusalError::GroupNotOffered { .. } => "group_not_offered",
             RefusalError::OutsideRegion(_) => "outside_region",
+            RefusalError::SpanUnavailable { .. } => "span_unavailable",
             RefusalError::ImageUnavailable { .. } => "image_unavailable",
             RefusalError::IdentityMismatch(_) => "identity_mismatch",
             RefusalError::IdentityUnverified { .. } => "identity_unverified",
@@ -663,11 +690,24 @@ impl RefusalError {
 pub struct RegionNote {
     /// `arg:<name>`: the address argument, or the image argument the segment belongs to.
     pub from: String,
-    /// The address of an address argument (first and last are that address), or the segment
+    /// The complete declared span of an address argument, or the segment
     /// of the image. Both ends are written as address values, the spelling of an address in
     /// the line's `args` (`hbs_record.md` 4.5, 18.1).
     pub range: AddressRange,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteSpanCause {
+    Missing,
+    Zero,
+    Overflow,
+}
+
+spellings!(WriteSpanCause {
+    Missing => "missing",
+    Zero => "zero",
+    Overflow => "overflow",
+});
 
 /// Why an image argument has no image fact the guard can check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -909,6 +949,8 @@ spellings!(VerdictNote {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerdictEvent {
     pub step: StepRef,
+    /// A planned line inside a scope that was never entered. `step` names its open owner.
+    pub unrun: Option<UnrunPlan>,
     pub mode: Mode,
     /// The judgment interval of the window. `None` outside a window.
     pub window: Option<TimeSpan>,
@@ -929,12 +971,19 @@ pub struct VerdictEvent {
     pub notes: Vec<VerdictNote>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnrunPlan {
+    pub planned_step: StepRef,
+    pub blocked_by: StepRef,
+}
+
 /// What the adapter said about one channel when it was made safe.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SafeChannelLine {
     pub channel: String,
     /// `None` when the reply did not say.
     pub commanded: Option<bool>,
+    pub reason: Option<Detail>,
 }
 
 /// A safe line: one `device.safe` exchange.
@@ -975,6 +1024,8 @@ pub struct EndStateEvent {
     pub role: Name,
     pub channel: String,
     pub state: EndState,
+    /// The adapter's reason for not commanding, kept even if the final state is unknown.
+    pub reason: Option<Detail>,
 }
 
 /// The engine's name of one subscription of a run: the text `s<n>`.
@@ -1069,6 +1120,8 @@ pub struct StreamEvent {
     pub items: Vec<StreamItemLine>,
     /// The watermark the message carried. `None` when it carried none.
     pub through: Option<LineThrough>,
+    /// Unknown message-level members, kept with exact JSON text in received order.
+    pub unknown_fields: Vec<UnknownMember>,
 }
 
 /// The watermark of an `event` line: the `through_ns` and `clock` of its message.
@@ -1170,6 +1223,13 @@ pub enum EventBody {
     Stream(StreamEvent),
     Let(LetEvent),
     Resource(ResourceEvent),
+    Arm(ArmEvent),
+    Pause(PauseEvent),
+    Ladder(LadderEvent),
+    Connection(ConnectionEvent),
+    ControlLost(ControlLostEvent),
+    JournalFailure(JournalFailureEvent),
+    NodeError(NodeErrorEvent),
 }
 
 /// One record line: its number, the source it carries and what it says.

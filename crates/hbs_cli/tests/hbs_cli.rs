@@ -17,18 +17,26 @@
 )]
 
 mod args;
+mod bench_run;
 mod binary;
 mod check;
+mod conformance_data;
+mod control;
+mod demo_v2;
 mod exit;
 mod fmt;
+mod gate;
 mod headers;
 mod install;
 mod limits;
 mod link;
 mod load;
+mod machine_host;
+mod pack_commands;
 mod results;
 mod run_digests;
 mod scenarios;
+mod stage_options;
 mod streams;
 mod support;
 mod surface;

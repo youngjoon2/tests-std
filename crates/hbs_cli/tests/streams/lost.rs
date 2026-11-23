@@ -125,6 +125,9 @@ pub(super) fn lost_edited(script: &str, limits: &HostLimits, edit: &dyn Fn(&Path
         target: RunTarget::Simulated,
         out: out.clone(),
         selection: Selection::default(),
+        images: Vec::new(),
+        require: None,
+        expected: None,
     };
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let result = run(

@@ -75,10 +75,14 @@ fn assert_not_started(run: &Bounded, case: &str) {
 }
 
 /// The host served: code 0 at the end of stdin, the expected replies, nothing on stderr.
-fn assert_served(run: &Bounded, replies: &[String], case: &str) {
+fn assert_served(run: &Bounded, replies: &[String], case: &str, devices: &[&str]) {
     assert_eq!(run.exit_code, Some(0), "{case}: {}", stderr(run));
     assert_eq!(masked_lines(&run.stdout), replies, "{case}");
-    assert!(run.stderr.is_empty(), "{case}: {}", stderr(run));
+    assert_eq!(
+        stderr(run),
+        crate::support::eof_without_plans(devices),
+        "{case}"
+    );
 }
 
 fn stderr(run: &Bounded) -> String {
@@ -157,9 +161,14 @@ fn every_usage_error_of_the_argument_vector_ends_with_code_2_before_serving() {
     // The controls: the same inputs and stdin are answered, with and without a units input
     // (the selected packs may declare a unit no role of the run uses).
     let run = run_bounded(program(), &good, &case, &stdin, PROGRAM);
-    assert_served(&run, &replies, "the inputs of a_pass");
+    assert_served(&run, &replies, "the inputs of a_pass", &[]);
     let run = run_bounded(program(), &with_units, &case, &stdin, PROGRAM);
-    assert_served(&run, &replies, "the inputs of a_pass and a units input");
+    assert_served(
+        &run,
+        &replies,
+        "the inputs of a_pass and a units input",
+        &[],
+    );
     let upper = OsString::from(
         digest_dut_board_a()
             .as_str()
@@ -631,7 +640,12 @@ fn a_profile_chain_up_to_its_bound_is_resolved_leaf_first() {
     inputs.push(board_a_model());
     let args = stored(&case, "chain", &inputs);
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
-    assert_served(&run, &replies, "a chain of PROFILE_CHAIN_MAX files");
+    assert_served(
+        &run,
+        &replies,
+        "a chain of PROFILE_CHAIN_MAX files",
+        &["d1"],
+    );
 
     // `ecu_b` over `ecu_a`: the first exchange of an `ecu_a` session cites the same type set.
     let ecu = crate::support::sessions::ecu_a();
@@ -658,7 +672,7 @@ fn a_profile_chain_up_to_its_bound_is_resolved_leaf_first() {
         .map(|(_, line)| line.raw().to_owned())
         .collect();
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
-    assert_served(&run, &replies, "ecu_b over ecu_a");
+    assert_served(&run, &replies, "ecu_b over ecu_a", &[]);
 
     // Nearer layers win, and what they write reaches the session.
     let layered = [
@@ -713,7 +727,10 @@ fn a_profile_chain_up_to_its_bound_is_resolved_leaf_first() {
         })
         .collect();
     assert_eq!(types, ["supply@1", "relay@1", "supply@1"]);
-    assert!(run.stderr.is_empty(), "{}", stderr(&run));
+    assert_eq!(
+        stderr(&run),
+        crate::support::eof_without_plans(&["d1", "d2", "d3"])
+    );
 }
 
 /// The units input builds the simulator's unit table (`hbs_sim.md` 18.1, 19.1 step 3, H36 to
@@ -747,7 +764,7 @@ fn the_units_input_builds_the_table_the_registry_builds() {
     let (stdin, replies) = initialize_demo();
     let args = stored(&case, "with", &rig_a_with_units(Some(demo_units())));
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
-    assert_served(&run, &replies, "the demo project with its units input");
+    assert_served(&run, &replies, "the demo project with its units input", &[]);
     let args = stored(&case, "without", &rig_a_with_units(None));
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
     assert_not_started(&run, "the demo project without its units input");
@@ -765,7 +782,12 @@ fn the_units_input_builds_the_table_the_registry_builds() {
         &rig_a_with_units(Some(Input::made("units", refused_beside))),
     );
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
-    assert_served(&run, &replies, "a with_units problem beside the demo unit");
+    assert_served(
+        &run,
+        &replies,
+        "a with_units problem beside the demo unit",
+        &[],
+    );
 
     let twice = changed(
         DEMO_UNITS,

@@ -1,3 +1,9 @@
-//! Integration tests of `hbs_view_diagram`: the crate's one integration test target.
-//! Its contract row adds the modules; a second `.rs` file directly under `tests\` would be a
-//! second target.
+//! Windowless integration tests of contract 57.
+#[cfg(not(feature = "fixtures"))]
+compile_error!("run the contract 57 tests with --all-features");
+#[cfg(feature = "fixtures")]
+mod diagram;
+#[cfg(feature = "fixtures")]
+mod support;
+#[cfg(feature = "fixtures")]
+mod surface;

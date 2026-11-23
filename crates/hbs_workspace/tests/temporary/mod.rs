@@ -26,6 +26,18 @@ fn temporary_name(n: u64) -> String {
 /// folder still write; a writer with its own count would take that name again and fail too.
 #[gpui::test]
 fn the_three_writers_number_their_temporary_files_in_one_sequence(cx: &mut TestAppContext) {
+    // Contract 26 allocates names across the entire process. Give this first-name
+    // collision a fresh process while leaving all three writers and assertions intact.
+    if hbs_testkit::supervise(
+        "temporary::the_three_writers_number_their_temporary_files_in_one_sequence",
+        hbs_testkit::Limits {
+            case: std::time::Duration::from_secs(30),
+            reap: std::time::Duration::from_secs(10),
+        },
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
     let scratch = Scratch::new("temporary-names");
     let folder = scratch.root().join("hbstudio");
     if let Err(error) = std::fs::create_dir(&folder) {

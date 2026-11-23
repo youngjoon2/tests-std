@@ -25,6 +25,66 @@ pub(crate) fn transcript_line(line: &str) -> Result<String, WireError> {
     splice(line, &targets)
 }
 
+/// Only contract 33c message shapes participate; arbitrary nested names are not masked.
+pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
+    use crate::control::Method;
+
+    let node = json::read(line)?;
+    let mut targets = Vec::new();
+    let method = member(&node, "method")
+        .and_then(|value| value.string("method").ok())
+        .and_then(|text| Method::parse(&text));
+    if let Some(params) = member(&node, "params") {
+        match method {
+            Some(Method::Initialize) => targets.extend(within(params, &["client", "version"])),
+            Some(Method::Start) => {
+                for key in ["tests", "profile_chain"] {
+                    if let Some(Node {
+                        kind: Kind::Array(inputs),
+                        ..
+                    }) = member(params, key)
+                    {
+                        targets.extend(inputs.iter().filter_map(|input| member(input, "path")));
+                    }
+                }
+                targets.extend(member(params, "output_parent"));
+            }
+            Some(Method::Stop | Method::Credit) => targets.extend(member(params, "run")),
+            Some(Method::Progress) => {
+                targets.extend(member(params, "run"));
+            }
+            Some(Method::Finished) => {
+                targets.extend(member(params, "run"));
+                targets.extend(member(params, "directory"));
+            }
+            _ => {}
+        }
+    }
+    if let Some(result) = member(&node, "result") {
+        targets.extend(within(result, &["engine", "version"]));
+        let status = member(result, "status").and_then(|value| value.string("status").ok());
+        match status.as_deref() {
+            Some("started") => {
+                for key in ["run", "started_utc", "directory"] {
+                    targets.extend(member(result, key));
+                }
+            }
+            Some("not_started") => {
+                let kind = member(result, "kind").and_then(|value| value.string("kind").ok());
+                match kind.as_deref() {
+                    Some("digest_mismatch" | "load") => {
+                        targets.extend(within(result, &["data", "path"]));
+                    }
+                    Some("busy") => targets.extend(within(result, &["data", "run"])),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    splice(line, &targets)
+}
+
 /// `tool.version`, `run`, `started_utc` and every `inputs[].path` of a header line.
 pub(crate) fn header_line(line: &str) -> Result<String, WireError> {
     let node = json::read(line)?;

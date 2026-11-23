@@ -57,7 +57,7 @@ pub const TEXT_VARIANTS_B: &str = include_str!("../../../../fixtures/s2/runs/var
 /// `rig_a.sim.toml` and the registry content digest of the demo project. The hashed text is
 /// written out in `hbs_record.md` 16.5; row j3 lists it in `fixtures/s2/digests/runs.txt`.
 pub fn run_input_digest_demo_fan_limit() -> Digest {
-    let text = "sha256:2e8d3cfedd97e3dd33a4317ea6ba8a43b14eec872abc6cad6453fcab4492dc7e";
+    let text = "sha256:3053828d8d6a2028f142887a505ac69fb76fe7b7c1c6275f3a48330a066206a8";
     match Digest::new(text) {
         Some(digest) => digest,
         None => panic!("hbs_record::fixtures::run_input_digest_demo_fan_limit: `{text}`"),
@@ -100,6 +100,9 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
     let test = digest_demo_fan_limit();
     numbered(vec![
         EventBody::Header(Header {
+            arming: None,
+            bench: None,
+
             record: RECORD_VERSION,
             protocol: 1,
             tool: Tool {
@@ -128,6 +131,8 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
                 masked_input(InputKind::Type, digest_std_supply()),
             ],
             roles: vec![RoleRef {
+                verification: Vec::new(),
+
                 role: name("cooler"),
                 type_id: type_id("demo.fan", 1),
                 source: Source::Simulated,
@@ -192,6 +197,9 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
 /// `demo_fan_limit`: refused; no test, no end state.
 pub fn result_demo_fan_limit() -> RunResult {
     RunResult {
+        rehearsal: false,
+        control_lost: false,
+        arm_refusal: None,
         complete: true,
         refused: true,
         faults: Vec::new(),
@@ -199,6 +207,7 @@ pub fn result_demo_fan_limit() -> RunResult {
         tests: Vec::new(),
         end_states: Vec::new(),
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     }
 }
@@ -298,6 +307,9 @@ fn variant_header(
     images: Vec<ImageRef>,
 ) -> EventBody {
     EventBody::Header(Header {
+        arming: None,
+        bench: None,
+
         record: RECORD_VERSION,
         protocol: 1,
         tool: Tool {
@@ -318,6 +330,8 @@ fn variant_header(
         input_digest: digest('4'),
         inputs,
         roles: vec![RoleRef {
+            verification: Vec::new(),
+
             role: name("main"),
             type_id: type_id("supply", 1),
             source: Source::Simulated,
@@ -447,6 +461,7 @@ fn read_done(
 /// A verdict line with every optional member absent; the caller sets the ones it holds.
 fn verdict(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> VerdictEvent {
     VerdictEvent {
+        unrun: None,
         step,
         mode,
         window: None,
@@ -963,6 +978,8 @@ pub fn line_variants_b() -> Vec<Event> {
         // 42-44: stream messages: two items (one with an unknown earlier bound and a weak
         // origin), a raw item with a watermark on another clock, and a watermark alone.
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(1),
             seq: 1,
             at: Nanos(300 * MS),
@@ -982,6 +999,8 @@ pub fn line_variants_b() -> Vec<Event> {
             through: None,
         }),
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(2),
             seq: 3,
             at: Nanos(400 * MS),
@@ -1003,6 +1022,8 @@ pub fn line_variants_b() -> Vec<Event> {
             }),
         }),
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(1),
             seq: 2,
             at: Nanos(500 * MS),
@@ -1098,6 +1119,8 @@ pub fn line_variants_b() -> Vec<Event> {
         // 54: a watermark the host did not hand to the engine (its clock is a spelling this
         // version does not know), recorded and not used (package S2-C3 fix round, C10).
         EventBody::Stream(StreamEvent {
+            unknown_fields: Vec::new(),
+
             stream: StreamRef(2),
             seq: 4,
             at: Nanos(600 * MS),

@@ -222,6 +222,7 @@ impl Served {
                 out.push(Input::Stream {
                     stream: subscription.stream,
                     batch: StreamBatch {
+                        unknown_fields: Vec::new(),
                         seq: subscription.last,
                         items: chunk.iter().map(|(_, _, item)| item.clone()).collect(),
                         through: last.then_some(LineThrough::Understood {

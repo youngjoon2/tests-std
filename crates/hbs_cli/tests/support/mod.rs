@@ -62,7 +62,7 @@ pub fn run_hbs(hbs: &Path, args: &[OsString], cwd: &Path) -> Bounded {
 
 /// The user pack place of this PC (`hbs_files::app_places`, the one `hbs.exe` reads) holds no
 /// entry, or is not there. Read only: nothing is written there.
-fn assert_user_place_holds_nothing() {
+pub(crate) fn assert_user_place_holds_nothing() {
     let place = match hbs_files::app_places(Path::new(r"C:\EXAMPLE\hbs.exe")).folders {
         Ok(folders) => folders.user_packs,
         Err(_) => panic!(
@@ -194,6 +194,9 @@ pub fn request(test: &Path, dut: &Path, out: &Path) -> RunRequest {
         target: RunTarget::Simulated,
         out: out.to_path_buf(),
         selection: Selection::default(),
+        images: Vec::new(),
+        require: None,
+        expected: None,
     }
 }
 

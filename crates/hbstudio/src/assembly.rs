@@ -19,10 +19,14 @@
 mod commands;
 #[path = "assembly_finder.rs"]
 mod finder;
+#[path = "assembly_nav_line.rs"]
+mod nav_line;
 #[path = "assembly_quit.rs"]
 mod quit;
 #[path = "assembly_register.rs"]
 mod register;
+#[path = "assembly_run.rs"]
+mod run;
 #[path = "assembly_tabs.rs"]
 mod tabs;
 #[path = "assembly_window.rs"]
@@ -101,6 +105,8 @@ pub enum AssemblyEvent {
 /// fields are private (plan G-14): part 2 added `registries()` and `analysis()` (49.20).
 #[derive(Clone)]
 pub struct Models {
+    station: Entity<hbs_station::Station>,
+    runs: Entity<hbs_runs::Runs>,
     documents: Entity<Documents>,
     project: Entity<Project>,
     context: Entity<WorkspaceContext>,
@@ -119,6 +125,14 @@ struct Language {
 }
 
 impl Models {
+    /// Session service of part 4, when it has been installed.
+    pub fn station(&self) -> Option<&Entity<hbs_station::Station>> {
+        Some(&self.station)
+    }
+    pub fn runs(&self) -> Option<&Entity<hbs_runs::Runs>> {
+        Some(&self.runs)
+    }
+
     /// The document service.
     pub fn documents(&self) -> &Entity<Documents> {
         &self.documents
@@ -166,6 +180,7 @@ impl Models {
 /// map, the settings window, the status items and the notice log. An entity: it emits
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
+    runtime: run::Runtime,
     models: Models,
     /// The source services of the run: the documents, the navigator and, when the models hold
     /// it, the analysis. Every source view and the outline panel get these (49.23 item 1).
@@ -197,6 +212,7 @@ pub struct Assembly {
     tabs: HashMap<DocumentId, OpenTab>,
     /// The open requests that wait for their answer, with what to do with it.
     opens: HashMap<OpenRequest, Opening>,
+    line_navigation: nav_line::LineNavigation,
     /// Documents that opened before the main window, shown when it opens.
     early: Vec<(DocumentId, NavTarget)>,
     /// The session being restored (49.10).
@@ -269,6 +285,8 @@ impl Assembly {
             settings,
             ui_state,
             language,
+            station: cx.new(|cx| hbs_station::Station::new(inputs.engine().cloned(), cx)),
+            runs: cx.new(hbs_runs::Runs::new),
         };
         // One set of source services for the run (49.23 item 1): with the analysis when there
         // is one, else the view of part 1 (49.20 item 3).
@@ -340,6 +358,20 @@ impl Assembly {
                 }
                 NavigatorEvent::SelectionChanged(_) => {}
             }),
+            cx.subscribe(
+                &models.navigator,
+                |this, _, event: &hbs_workspace::NavLineEvent, cx| {
+                    if let hbs_workspace::NavLineEvent::Requested {
+                        number,
+                        path,
+                        recorded,
+                        line,
+                    } = event
+                    {
+                        this.open_recorded_line(*number, path, recorded.clone(), *line, cx);
+                    }
+                },
+            ),
             // A window that closes: the settings window by its own close button, or either
             // window when the assembly removes it. The callback runs inside the update that
             // removed the window, maybe one of this entity's, so it defers.
@@ -371,6 +403,7 @@ impl Assembly {
             applied: None,
             tabs: HashMap::new(),
             opens: HashMap::new(),
+            line_navigation: nav_line::LineNavigation::default(),
             early: Vec::new(),
             restore: None,
             settings_document: None,
@@ -383,6 +416,7 @@ impl Assembly {
             layout_rejected: None,
             recent_folders: Vec::new(),
             finder: FinderState::default(),
+            runtime: run::Runtime::default(),
             status: StatusFrame::default(),
             notices: NoticeLog::new(),
             _subscriptions: subscriptions,
@@ -445,6 +479,37 @@ impl Assembly {
             .map(|open| open.view.clone())
     }
 
+    /// Steps subview of this tab, once installed by assembly part 3.
+    pub fn steps_view(&self, tab: &TabId) -> Option<Entity<hbs_view_steps::StepsView>> {
+        self.tabs.get(&self.document_of(tab)?)?.steps.clone()
+    }
+
+    /// Diagram subview of this tab, once installed by assembly part 3.
+    pub fn diagram_view(&self, tab: &TabId) -> Option<Entity<hbs_view_diagram::DiagramView>> {
+        self.tabs.get(&self.document_of(tab)?)?.diagram.clone()
+    }
+
+    /// Command panel of the main window.
+    pub fn command_view(&self) -> Option<Entity<hbs_view_command::CommandView>> {
+        self.parts.command.borrow().clone()
+    }
+
+    /// Problems panel of the main window.
+    pub fn problems_view(&self) -> Option<Entity<hbs_view_problems::ProblemsView>> {
+        self.parts.problems.borrow().clone()
+    }
+
+    /// The two run panels and the settings dialog, when installed or open.
+    pub fn run_panel(&self) -> Option<Entity<hbs_view_run::RunPanel>> {
+        self.parts.run.borrow().clone()
+    }
+    pub fn results_view(&self) -> Option<Entity<hbs_view_results::ResultsView>> {
+        self.parts.results.borrow().clone()
+    }
+    pub fn run_settings(&self) -> Option<Entity<hbs_view_run::RunSettingsView>> {
+        self.runtime.dialog.as_ref().map(|(v, _)| v.clone())
+    }
+
     /// What the three status items hold now (49.7).
     pub fn status(&self) -> StatusFrame {
         self.status.clone()
@@ -474,6 +539,7 @@ impl Assembly {
     /// `NavigatorEvent::Requested` does. A refused or failed open is a notice and opens no
     /// tab.
     pub fn open_document(&mut self, path: &Path, target: NavTarget, cx: &mut Context<Self>) {
+        self.line_navigation.latest = None;
         self.open(path, target, Purpose::Navigate, cx);
     }
 

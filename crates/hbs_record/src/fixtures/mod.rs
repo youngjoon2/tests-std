@@ -33,17 +33,21 @@
 //! the codec's tests compare them. A helper that is given something it cannot build stops
 //! with a `panic!` that names the fixture.
 
+mod arming;
 mod build;
 mod build_b;
 mod builders;
 mod files;
+mod guard;
 mod records_b;
 mod results;
 mod results_b;
 mod scenarios;
 mod stage2;
+mod stage3;
 mod variants;
 
+pub use arming::{TEXT_ARMING_CHECKS, arming_checks};
 pub use builders::{
     action_event, dut_ref, end_state_event, end_state_result, enter, event, fault_event, header,
     input_ref, leave, line_result, read_event, read_value, refused, refused_diagnostic, role_ref,
@@ -59,6 +63,7 @@ pub use files::{
     run_input_digest_nothing, run_input_digest_pass, run_input_digest_peer_faults,
     run_input_digest_sim_lost,
 };
+pub use guard::{TEXT_GUARD_REFUSALS, guard_refusals};
 pub use records_b::{
     TEXT_RAW_ITEMS_STREAM_FAULTS, TEXT_RUN_DEMO_FAN, TEXT_RUN_PAIR, TEXT_RUN_S1_BOOT,
     TEXT_RUN_S2_FLASH, TEXT_RUN_S3_CYCLE, TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE,
@@ -88,5 +93,10 @@ pub use scenarios::{
 pub use stage2::{
     TEXT_RUN_DEMO_FAN_LIMIT, TEXT_VARIANTS_B, events_demo_fan_limit, exit_demo_fan_limit,
     line_variants_b, result_demo_fan_limit, run_input_digest_demo_fan_limit,
+};
+pub use stage3::{
+    TEXT_RUN_S3_DEMO_FAN_LIMIT, TEXT_RUN_S3_LIMIT_STATIC, TEXT_VARIANTS_C,
+    events_s3_demo_fan_limit, events_s3_limit_static, exit_s3_demo_fan_limit, exit_s3_limit_static,
+    line_variants_c, result_s3_demo_fan_limit, result_s3_limit_static,
 };
 pub use variants::line_variants;

@@ -43,8 +43,8 @@ fn files() -> [(&'static str, &'static str, usize, usize, Digest); 7] {
         (
             "packs/std/types/supply.type.toml",
             TEXT_STD_SUPPLY,
-            3247,
-            144,
+            4084,
+            172,
             digest_std_supply(),
         ),
         (

@@ -205,7 +205,8 @@ fn error_place(events: &[Event], error: &FoldError) -> Option<usize> {
         FoldError::AfterTail { n }
         | FoldError::MixedSource { n }
         | FoldError::Misplaced { n }
-        | FoldError::TooDeep { n } => usize::try_from(*n).ok(),
+        | FoldError::TooDeep { n }
+        | FoldError::TooManyLines { n, .. } => usize::try_from(*n).ok(),
     }
 }
 
@@ -248,7 +249,7 @@ fn check_error(events: &[Event], error: &FoldError) -> Result<(), TestCaseError>
         FoldError::Misplaced { n } => prop_assert_eq!(*n, line.n),
         // Every line these properties make is of a stage-1 form with a path of stage-1
         // segments: it opens no scope inside a test, so it is never too deep.
-        FoldError::TooDeep { .. } => {
+        FoldError::TooDeep { .. } | FoldError::TooManyLines { .. } => {
             return Err(TestCaseError::fail(format!("{error:?} for a stage-1 line")));
         }
         FoldError::NoHeader | FoldError::UnknownRecordVersion { .. } => {}
@@ -315,6 +316,7 @@ fn check_result(events: &[Event], result: &RunResult) -> Result<(), TestCaseErro
         .iter()
         .filter_map(|body| match body {
             EventBody::Verdict(verdict) => Some(LineResult {
+                blocked_by: None,
                 step: verdict.step.clone(),
                 verdict: verdict.verdict,
             }),
@@ -333,6 +335,10 @@ fn check_result(events: &[Event], result: &RunResult) -> Result<(), TestCaseErro
     prop_assert_eq!(
         exit_code(result) == hbs_record::ExitCode::Unconfirmed,
         !result.complete
+            || (result.source == hbs_schema::Source::Bench || result.rehearsal)
+                && end_states
+                    .iter()
+                    .any(|end| end.state != EndState::Confirmed)
     );
     Ok(())
 }

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Context, PathPromptOptions, Window};
+use gpui::{Context, Focusable, PathPromptOptions, Window};
 use hbs_shell::{CommandContext, FILE_FINDER, SETTINGS_OPEN, ShellError};
 use hbs_ui::editor::EditorAction;
 use hbs_view_source::SourceViewError;
@@ -42,6 +42,8 @@ pub(super) fn command_title(id: &'static str) -> &'static str {
     COMMANDS
         .iter()
         .chain(COMMANDS_PART2.iter())
+        .chain(crate::COMMANDS_STAGE3.iter())
+        .chain(crate::COMMANDS_STAGE4.iter())
         .find(|(command, _)| *command == id)
         .map_or(id, |(_, title)| title)
 }
@@ -69,12 +71,49 @@ impl Assembly {
         cx: &mut Context<Self>,
     ) {
         match id {
+            hbs_shell::RUN_START | hbs_shell::RUN_STOP | hbs_shell::RUN_RERUN => {
+                self.run_command(id, context, window, cx)
+            }
             COMMAND_OPEN_FOLDER => self.choose_folder(cx),
             COMMAND_RESCAN => self.rescan(cx),
             FILE_FINDER => self.open_file_finder(window, cx),
             COMMAND_NEW_DOCUMENT => self.choose_new_document(cx),
             SETTINGS_OPEN => self.open_settings_window(cx),
             COMMAND_OPEN_SETTINGS_FILE => self.open_settings_file(cx),
+            crate::COMMAND_VIEW_SOURCE => {
+                self.choose_subview(context, 0, window, cx);
+            }
+            crate::COMMAND_VIEW_STEPS => {
+                self.choose_subview(context, 1, window, cx);
+            }
+            crate::COMMAND_VIEW_DIAGRAM => {
+                self.choose_subview(context, 2, window, cx);
+            }
+            crate::COMMAND_PICK_DUT => self.open_dut_finder(window, cx),
+            hbs_shell::PROBLEMS_SHOW => {
+                let Some(shell) = self.shell.clone() else {
+                    return;
+                };
+                let shown = shell.update(cx, |shell, cx| {
+                    shell.activate_panel(crate::PANEL_PROBLEMS, true, window, cx)?;
+                    Ok::<_, ShellError>(
+                        shell.layout().regions[hbs_shell::Region::Bottom.index()].is_some(),
+                    )
+                });
+                match shown {
+                    Ok(true) => {
+                        if let Some(panel) = self.problems_view() {
+                            window.focus(&panel.read(cx).focus_handle(cx), cx);
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => self.notice(
+                        NoticeLevel::Warning,
+                        command_failed_text(command_title(hbs_shell::PROBLEMS_SHOW), &error),
+                        cx,
+                    ),
+                }
+            }
             COMMAND_EDITOR_FIND => self.editor_action(
                 context,
                 COMMAND_EDITOR_FIND,
@@ -118,9 +157,29 @@ impl Assembly {
                 window,
                 cx,
             ),
-            // Only the ids of `COMMANDS` and `COMMANDS_PART2` are registered.
+            // Every id registered by the three command tables is handled above.
             _ => {}
         }
+    }
+
+    fn choose_subview(
+        &mut self,
+        context: &CommandContext,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (Some(tab), Some(shell)) = (&context.active_tab, self.shell.clone()) else {
+            return false;
+        };
+        let subview = &self.fixed.view_ids[index];
+        if let Err(error) =
+            shell.update(cx, |shell, cx| shell.set_subview(tab, subview, window, cx))
+        {
+            self.notice(NoticeLevel::Warning, error.to_string(), cx);
+            return false;
+        }
+        true
     }
 
     /// A menu entry runs its command as the palette does (49.11). A command that does not
@@ -271,6 +330,16 @@ impl Assembly {
         else {
             return;
         };
+        if id == COMMAND_EDITOR_COMPLETIONS {
+            let named = context
+                .active_tab
+                .as_ref()
+                .is_some_and(|tab| self.parts.subviews.borrow().contains_key(tab));
+            if named && !self.choose_subview(context, 0, window, cx) {
+                return;
+            }
+            window.focus(&view.read(cx).focus_handle(cx), cx);
+        }
         if let Err(error) = view.update(cx, |view, cx| view.perform(action, window, cx)) {
             self.notice(
                 refusal_level(id, &error),

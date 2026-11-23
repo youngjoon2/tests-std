@@ -130,20 +130,49 @@ spelled! {
         /// The plan holds the line, but only in tests the run did not select (or in the file
         /// setup or teardown of a file without a selected test): the run never gets there.
         NotSelected => "not-selected",
+        /// A test watch is not an execution place.
+        Watch => "watch",
+        /// The block has no place node to stop before.
+        EmptyBlock => "empty-block",
     }
 }
 
 /// Resolves every breakpoint of `document` against `plan`, in the order of
 /// [`Breakpoints::entries`] (section 3.2 of the description document).
 ///
-/// Skeleton: every call answers [`DebugError::NotInThisStage`] until the implementation
-/// package S3-N7 fills the body.
 pub fn resolve_breakpoints(
     plan: &RunnablePlan,
     document: &DebugDocument<'_>,
 ) -> Result<Vec<(Breakpoint, Resolution)>, DebugError> {
-    let _ = (plan, document);
-    Err(DebugError::NotInThisStage)
+    crate::position::validate_file(plan, document.file)?;
+    let index = crate::index::Index::new(plan)?;
+    Ok(resolve(&index, document))
+}
+
+pub(crate) fn resolve(
+    index: &crate::index::Index,
+    document: &DebugDocument<'_>,
+) -> Vec<(Breakpoint, Resolution)> {
+    document
+        .breakpoints
+        .entries
+        .iter()
+        .map(|&entry| {
+            let resolution = match entry {
+                Breakpoint::Lost(_) => Resolution::Lost,
+                Breakpoint::Set(line) => index.resolve(
+                    document.file,
+                    line,
+                    document
+                        .heads
+                        .iter()
+                        .find(|head| head.line == line)
+                        .map(|head| head.of),
+                ),
+            };
+            (entry, resolution)
+        })
+        .collect()
 }
 
 /// How the lines of a document before it was read again go to the lines after: for an old
@@ -158,12 +187,27 @@ pub struct LineMapping {
 /// line that the mapping takes to a new line on that line, any other `Set` line `Lost` with its
 /// old id, a `Lost` entry as it was (section 3.3 of the description document).
 ///
-/// Skeleton: every call answers [`DebugError::NotInThisStage`] until the implementation
-/// package S3-N7 fills the body.
 pub fn reattach(
     breakpoints: &Breakpoints,
     mapping: &LineMapping,
 ) -> Result<Breakpoints, DebugError> {
-    let _ = (breakpoints, mapping);
-    Err(DebugError::NotInThisStage)
+    let mut links = std::collections::HashMap::new();
+    for &(old, new) in &mapping.links {
+        if links.insert(old, new).is_some() {
+            return Err(DebugError::LineTwice { line: old });
+        }
+    }
+    let mut result = Breakpoints::new();
+    for &entry in &breakpoints.entries {
+        match entry {
+            Breakpoint::Set(old) => match links.get(&old).copied().flatten() {
+                Some(new) => {
+                    result.set(new);
+                }
+                None => result.entries.push(Breakpoint::Lost(old)),
+            },
+            Breakpoint::Lost(_) => result.entries.push(entry),
+        }
+    }
+    Ok(result)
 }

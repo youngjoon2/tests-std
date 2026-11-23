@@ -1,0 +1,12 @@
+# hbs-template 1 - 템플릿(미검증)
+id = "example.scpi_supply"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "supply.driver.toml"]
+[[driver]]
+id = "example.scpi_supply"
+implements = ["supply@1"]
+groups = []
+transports = ["tcp"]
+descriptor = "supply.driver.toml"

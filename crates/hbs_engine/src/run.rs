@@ -30,14 +30,15 @@ use hbs_schema::{
 use crate::call::{CallCause, CallSerial};
 use crate::engine::EngineError;
 use crate::fit::{Fitted, RoleFit, SafeFit};
-use crate::guard::{Ask, CheckedCall, Cleared};
+use crate::guard::{Access, Ask, CheckedCall, Cleared};
 use crate::judge::{self, Against};
 use crate::port::{
     CallReply, Effect, ExchangeOutcome, Input, ItemIn, OpenedRole, Outstanding, RunEnd,
     SafeChannelResult, StreamBatch, UnknownCause,
 };
+use crate::session::Session;
 use crate::stream::Subscription;
-use crate::target::{RunConfig, RunTarget};
+use crate::target::RunConfig;
 use crate::value::Slots;
 use crate::walk::{self, Walk};
 
@@ -56,16 +57,14 @@ pub(crate) struct Context {
 
 impl Context {
     pub(crate) fn clock(&self) -> ClockName {
-        self.config.target.clock()
+        self.config.clock()
     }
 
     /// Whether the run is simulated: then the engine clock is the simulator's virtual time, and
     /// the times a twin reports and the time the simulator reached are evidence (section 16.4's
     /// named exception, B16 (a) and (c)).
     pub(crate) fn simulated(&self) -> bool {
-        match self.config.target {
-            RunTarget::Simulated => true,
-        }
+        !self.config.requires_arming()
     }
 
     pub(crate) fn role(&self, role: &Name) -> Result<&RoleFit, EngineError> {
@@ -89,6 +88,7 @@ impl Context {
     pub(crate) fn ask<'a>(
         &'a self,
         opened: &'a [OpenedRole],
+        session: Option<&'a Session>,
         role: &'a Name,
     ) -> Result<Ask<'a>, EngineError> {
         let planned = self.role(role)?;
@@ -98,13 +98,29 @@ impl Context {
             .find(|opened| opened.role == *role)
             .ok_or_else(|| unexpected("a line calls a role the run did not open"))?;
         Ok(Ask {
-            target: self.config.target,
             kind,
             dut: &self.dut,
             role,
             position: planned.position.as_ref(),
             opened,
             images: self.plan.images(),
+            access: Access {
+                requires_arming: self.config.requires_arming(),
+                armed: session.is_some_and(Session::armed),
+                product_type: self
+                    .registry
+                    .pack_of_type(&kind.id)
+                    .is_some_and(|pack| pack.state == hbs_catalog::PackState::Product),
+                safe_verified: session.and_then(|s| s.device(role)).is_some_and(|d| {
+                    d.description.verification.iter().any(|v| {
+                        v.capability == hbs_record::Capability::SafetyEof
+                            && v.level == hbs_record::VerificationLevel::SelfSimulated
+                    })
+                }),
+            },
+            generation: session
+                .and_then(|session| session.device(role))
+                .map_or(0, |device| device.generation),
         })
     }
 }
@@ -131,6 +147,17 @@ pub(crate) fn lost_place() -> EngineError {
 /// it as it was.
 #[derive(Clone, Debug)]
 pub(crate) struct Run {
+    pub(crate) session: Option<Session>,
+    pub(crate) authorization: Option<crate::journal::Authorization>,
+    pub(crate) journal: crate::journal::Journal,
+    pub(crate) emergency: Option<Detail>,
+    pub(crate) safety: Option<crate::ladder::Safety>,
+    pub(crate) record_failed: bool,
+    pub(crate) control: crate::control::Control,
+    pub(crate) teardown_at: Option<Nanos>,
+    pub(crate) sim_plans: Vec<crate::sim_safety::StoredPlan>,
+    pub(crate) sim_deferred: Option<crate::sim_safety::Deferred>,
+    pub(crate) completed_releases: Vec<Name>,
     /// The engine clock: the last time an input gave.
     pub(crate) now: Nanos,
     /// The number of calls made so far; the last serial.
@@ -298,7 +325,7 @@ fn item_line(item: &ItemIn) -> StreamItemLine {
 
 impl CallLine {
     /// The line of a call whose answer came.
-    fn answered(self, reply: &CallReply, at: TimeSpan, clock: ClockName) -> EventBody {
+    pub(crate) fn answered(self, reply: &CallReply, at: TimeSpan, clock: ClockName) -> EventBody {
         let (outcome, detail) = outcome_of(reply);
         let values = match reply {
             CallReply::Done { values } => values
@@ -323,7 +350,7 @@ impl CallLine {
     }
 
     /// The line of a call whose answer will not come: the port was lost.
-    fn lost(
+    pub(crate) fn lost(
         self,
         t: Option<TimeSpan>,
         clock: ClockName,
@@ -405,6 +432,17 @@ impl CallLine {
 impl Run {
     pub(crate) fn new(slots: usize) -> Run {
         Run {
+            session: None,
+            authorization: None,
+            journal: crate::journal::Journal::new(),
+            emergency: None,
+            safety: None,
+            record_failed: false,
+            control: crate::control::Control::default(),
+            teardown_at: None,
+            sim_plans: Vec::new(),
+            sim_deferred: None,
+            completed_releases: Vec::new(),
             now: Nanos(0),
             calls: 0,
             opened: Vec::new(),
@@ -433,6 +471,40 @@ impl Run {
         if self.is_finished() {
             return Err(EngineError::AlreadyFinished);
         }
+        if let Input::Safety(input) = input {
+            return self.safety_input(cx, *input);
+        }
+        if self.safety.is_some() {
+            if let Input::Reply { serial, reply, at } = input {
+                return self.safety_reply(cx, serial, reply, at);
+            }
+            if let Input::Subscribed {
+                stream,
+                outcome,
+                at,
+            } = input
+            {
+                return self.interrupted_stream(cx, stream, outcome, None, at, false);
+            }
+            if let Input::Marked {
+                stream,
+                outcome,
+                mark_seq,
+                at,
+            } = input
+            {
+                return self.interrupted_stream(cx, stream, outcome, mark_seq, at, true);
+            }
+            if !matches!(input, Input::Stream { .. }) {
+                return Err(unexpected("safety work is outstanding"));
+            }
+        }
+        if self.session.as_ref().is_some_and(|s| s.arming.is_some()) {
+            if let Input::Reply { serial, reply, at } = input {
+                return self.arming_reply(cx, serial, reply, at);
+            }
+            return Err(unexpected("an arming exchange is outstanding"));
+        }
         let mut out = Vec::new();
         if matches!(self.stage, Stage::Unstarted) {
             let (now, opened) = match input {
@@ -442,6 +514,7 @@ impl Run {
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
+                Input::Safety(_) => return Err(unexpected("safety input was not dispatched")),
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
                 Input::Marked {
                     stream,
@@ -452,6 +525,9 @@ impl Run {
                 // The one input that answers no effect: the exchange stays outstanding.
                 Input::Stream { stream, batch, at } => {
                     self.streamed(cx, stream, batch, at, &mut out)?;
+                    if self.control.paused && matches!(self.pending, Pending::Nothing) {
+                        self.advance(cx, &mut out)?;
+                    }
                     return Ok(out);
                 }
                 Input::Subscribed {
@@ -514,9 +590,32 @@ impl Run {
         }
         self.now = now;
         self.opened = opened;
+        if cx.config.requires_arming() {
+            let session = self
+                .session
+                .as_ref()
+                .ok_or_else(|| unexpected("rehearsal Started needs SessionOpened first"))?;
+            let declared: Vec<_> = session
+                .description
+                .devices
+                .iter()
+                .flat_map(|d| d.roles.iter())
+                .collect();
+            if self.opened.iter().any(|r| !declared.contains(&r)) {
+                return Err(unexpected("Started differs from the opened session"));
+            }
+            self.opened = session.opened.clone();
+            if !self.expire_session(cx, out)
+                && let Some(session) = &mut self.session
+            {
+                session.idle_at = None;
+            }
+        }
         if cx.plan.selected().is_empty() {
             self.stage = Stage::Finished;
             out.push(Effect::Finished(RunEnd::Completed));
+        } else if cx.config.requires_arming() {
+            self.stage = Stage::Walking(Walk::new());
         } else {
             self.stage = Stage::SafePlans {
                 order: self.stored_order(cx),
@@ -544,10 +643,51 @@ impl Run {
     }
 
     /// Goes on until an exchange is outstanding or the run is over.
-    fn advance(&mut self, cx: &Context, out: &mut Vec<Effect>) -> Result<(), EngineError> {
+    pub(crate) fn advance(
+        &mut self,
+        cx: &Context,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
         loop {
+            self.expire_session(cx, out);
+            self.journal.advance(out)?;
+            if let Some(detail) = self.emergency.take() {
+                self.begin_safety(cx, Some(detail), out)?;
+            }
+            if self.safety.is_some() {
+                return self.advance_safety(cx, out);
+            }
+            if self.authorization.is_some() {
+                self.advance_authorization(cx, out)?;
+                if self.emergency.is_some() {
+                    continue;
+                }
+                return Ok(());
+            }
+            if matches!(self.stage, Stage::Walking(_))
+                && let Some(session) = &self.session
+            {
+                if let Some(device) = session
+                    .devices
+                    .iter()
+                    .find(|d| d.attempted && !d.stored && !d.storing)
+                {
+                    self.emergency = Some(crate::session::reason(
+                        "safe_plan_unstored",
+                        device.description.name.as_str(),
+                    ));
+                    continue;
+                }
+                if session.devices.iter().any(|d| d.storing) {
+                    return Ok(());
+                }
+            }
             let resting = matches!(self.pending, Pending::Nothing);
-            if !resting || matches!(self.stage, Stage::Unstarted | Stage::Finished) {
+            if !resting {
+                return Ok(());
+            }
+            self.control_boundary(cx, out)?;
+            if matches!(self.stage, Stage::Unstarted | Stage::Finished) {
                 return Ok(());
             }
             let stage = mem::replace(&mut self.stage, Stage::Finished);
@@ -555,11 +695,22 @@ impl Run {
                 Stage::SafePlans { order, next } => self.store_safe_plan(cx, order, next, out)?,
                 Stage::Walking(mut walk) => match walk::step(self, cx, &mut walk, out)? {
                     walk::Stepped::On => Stage::Walking(walk),
-                    walk::Stepped::Over => Stage::Safing(self.safing(cx)),
+                    walk::Stepped::Over => {
+                        self.completed_release_ends(cx, out)?;
+                        if self.session.is_some() {
+                            self.begin_safety(cx, None, out)?;
+                            Stage::Safing(self.safing(cx))
+                        } else {
+                            Stage::Safing(self.safing(cx))
+                        }
+                    }
                 },
                 Stage::Safing(safing) => self.safe_step(cx, safing, out)?,
                 other => other,
             };
+            if self.control.paused && matches!(self.pending, Pending::Nothing) {
+                return Ok(());
+            }
         }
     }
 
@@ -579,13 +730,22 @@ impl Run {
         line: CallLine,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
+        if self.session.is_some() && matches!(&line, CallLine::Action { .. }) {
+            return self.authorize(cx, cleared, line, out);
+        }
+        if let CallLine::Action { role, .. } = &line
+            && self.refresh_sim_plan(cx, role, out)?
+        {
+            self.sim_deferred = Some(crate::sim_safety::Deferred { cleared, line });
+            return Ok(());
+        }
         let serial = self.serial()?;
         let call = cleared.call(serial);
         self.emit_call(cx, call, line, out);
         Ok(())
     }
 
-    fn emit_call(
+    pub(crate) fn emit_call(
         &mut self,
         cx: &Context,
         call: CheckedCall,
@@ -593,26 +753,45 @@ impl Run {
         out: &mut Vec<Effect>,
     ) {
         let parts = call.parts();
+        if matches!(
+            parts.effect,
+            EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded
+        ) {
+            self.completed_releases.retain(|role| *role != parts.role);
+            self.ended.retain(|role| *role != parts.role);
+        }
         if parts.effect == EffectClass::Energize && !self.energized.contains(&parts.role) {
             self.energized.push(parts.role.clone());
         }
+        let deadline_ms = self
+            .session
+            .as_ref()
+            .and_then(|s| {
+                s.device(&parts.role).and_then(|d| {
+                    s.description
+                        .connections
+                        .iter()
+                        .find(|c| c.name == d.description.connection)
+                })
+            })
+            .map_or(cx.config.call_deadline_ms, |c| c.request_deadline_ms);
+        let deadline_ms = self.teardown_at.map_or(deadline_ms, |at| {
+            deadline_ms.min(at.0.saturating_sub(self.now.0).div_ceil(1_000_000).max(1))
+        });
         self.pending = Pending::Call {
             serial: parts.serial,
             sent: self.now,
             line,
         };
-        out.push(Effect::Call {
-            call,
-            deadline_ms: cx.config.call_deadline_ms,
-        });
+        out.push(Effect::Call { call, deadline_ms });
     }
 
     /// The answer's interval on the engine clock: from the send instant, not before now, to
     /// the instant the host learned the result, not before the send instant (section 4.2).
-    fn check_span(&self, at: TimeSpan) -> Result<(), EngineError> {
-        if at.start < self.now || at.end < at.start {
+    fn check_span(&self, sent: Nanos, at: TimeSpan) -> Result<(), EngineError> {
+        if at.start < sent || at.end < at.start || at.end < self.now {
             return Err(unexpected(
-                "the interval of an answer starts at or after the engine clock and does not end before it starts",
+                "the answer cannot precede its request or end before the current engine clock",
             ));
         }
         Ok(())
@@ -654,6 +833,12 @@ impl Run {
             revision: SAFE_PLAN_REVISION,
             entries: entries.clone(),
         });
+        self.sim_plans.push(crate::sim_safety::StoredPlan {
+            role: role.clone(),
+            revision: SAFE_PLAN_REVISION,
+            entries: entries.clone(),
+            stored: false,
+        });
         self.pending = Pending::SafePlan {
             role,
             revision: SAFE_PLAN_REVISION,
@@ -683,22 +868,62 @@ impl Run {
                 "the safe plan result names another role or revision",
             ));
         }
+        let done = outcome == ExchangeOutcome::Done;
         let (outcome, detail) = exchange_of(outcome);
-        let nothing = nothing_of(cx, &role);
+        let nothing = if entries.is_empty() {
+            nothing_of(cx, &role)
+        } else {
+            None
+        };
+        let plan = self
+            .sim_plans
+            .iter_mut()
+            .find(|plan| plan.role == role)
+            .ok_or_else(|| unexpected("stored simulator plan disappeared"))?;
+        plan.stored = done;
+        plan.entries = entries.clone();
         record(
             out,
             EventBody::SafePlan(SafePlanEvent {
-                role,
+                role: role.clone(),
                 revision,
                 plan: entries,
                 outcome,
-                detail,
+                detail: detail.clone(),
                 nothing,
             }),
         );
         // The run goes on whatever the result (section 15, 9).
         match &mut self.stage {
             Stage::SafePlans { next, .. } => *next += 1,
+            Stage::Walking(_) => {
+                if done && !self.control.simulator_safety {
+                    if let Some(deferred) = self.sim_deferred.take() {
+                        let serial = self.serial()?;
+                        self.emit_call(cx, deferred.cleared.call(serial), deferred.line, out);
+                    }
+                } else {
+                    if let Some(deferred) = self.sim_deferred.take() {
+                        record(
+                            out,
+                            deferred.line.lost(
+                                None,
+                                cx.clock(),
+                                LineOutcome::NotSent,
+                                detail.clone().unwrap_or_else(|| {
+                                    crate::session::reason(
+                                        "interrupted",
+                                        "release plan acknowledgment followed a safety request",
+                                    )
+                                }),
+                            ),
+                        );
+                    }
+                    self.emergency = Some(detail.unwrap_or_else(|| {
+                        crate::session::reason("safe_plan_unstored", role.as_str())
+                    }));
+                }
+            }
             _ => return Err(lost_place()),
         }
         Ok(())
@@ -740,7 +965,9 @@ impl Run {
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
         let Pending::Call {
-            serial: due, line, ..
+            serial: due,
+            line,
+            sent,
         } = mem::replace(&mut self.pending, Pending::Nothing)
         else {
             return Err(unexpected("no call is outstanding"));
@@ -748,13 +975,33 @@ impl Run {
         if due != serial {
             return Err(unexpected("the reply names another call"));
         }
-        self.check_span(at)?;
+        if at.start < sent || at.end < at.start || at.end < self.now {
+            return Err(unexpected(
+                "call result interval differs from its pending request",
+            ));
+        }
         self.now = at.end;
         let done = matches!(reply, CallReply::Done { .. });
+        self.journal.completed_image(serial, done);
         if let CallLine::Action { role, verb, .. } = &line
             && done
         {
             self.ended_holding(cx, role, verb)?;
+        }
+        if matches!(&line, CallLine::Action { .. })
+            && let Some(session) = &mut self.session
+        {
+            match session.refresh_plans(cx, &self.held, &self.energized, None) {
+                Ok(()) => session.store_plans(self.now, out)?,
+                Err(detail) => self.emergency = Some(detail),
+            }
+            session.invalidate_all()?;
+            self.identified = false;
+        }
+        if self.session.is_none()
+            && let CallLine::Action { role, .. } = &line
+        {
+            self.refresh_sim_plan(cx, role, out)?;
         }
         record(out, line.answered(&reply, at, cx.clock()));
         let stage = mem::replace(&mut self.stage, Stage::Finished);
@@ -772,15 +1019,74 @@ impl Run {
     /// A call of `verb` of `role` ended `done`: when it is the role's safe verb, it ends every
     /// holding of the role (H1).
     fn ended_holding(&mut self, cx: &Context, role: &Name, verb: &Name) -> Result<(), EngineError> {
-        if let SafeFit::Reach { verb: safe, .. } = &cx.role(role)?.safe
-            && safe == verb
+        let safe =
+            matches!(&cx.role(role)?.safe, SafeFit::Reach { verb: safe, .. } if safe == verb);
+        if !matches!(&cx.role(role)?.safe, SafeFit::Reach { .. })
+            && self
+                .held
+                .iter()
+                .any(|held| held.ended_by(role, verb, false))
+            && !self.completed_releases.contains(role)
         {
-            self.held.retain(|held| !held.is_holding_of(role));
+            self.completed_releases.push(role.clone());
         }
+        self.held.retain(|held| !held.ended_by(role, verb, safe));
         Ok(())
     }
 
     // ----- subscriptions -----
+
+    /// Record a terminal stream exchange without advancing the interrupted script.
+    pub(crate) fn stream_exchange_end(
+        &mut self,
+        cx: &Context,
+        pending: Pending,
+        outcome: ExchangeOutcome,
+        mark_seq: Option<u64>,
+        at: Option<TimeSpan>,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let done = outcome == ExchangeOutcome::Done;
+        let (outcome, detail) = exchange_of(outcome);
+        match pending {
+            Pending::Subscribe { stream, .. } => {
+                let index = stream.0.checked_sub(1).ok_or_else(lost_place)? as usize;
+                let subscription = self.streams.get_mut(index).ok_or_else(lost_place)?;
+                subscription.answer(done, detail.clone());
+                record(
+                    out,
+                    EventBody::Subscribe(SubscribeEvent {
+                        stream,
+                        role: subscription.role.clone(),
+                        reading: subscription.reading.clone(),
+                        t: at,
+                        clock: at.map(|_| cx.clock()),
+                        outcome,
+                        detail,
+                    }),
+                );
+            }
+            Pending::Mark { stream, step, .. } => {
+                if done != mark_seq.is_some() {
+                    return Err(unexpected("a completed barrier alone has its mark number"));
+                }
+                record(
+                    out,
+                    EventBody::Mark(MarkEvent {
+                        stream,
+                        step,
+                        mark_seq,
+                        t: at,
+                        clock: at.map(|_| cx.clock()),
+                        outcome,
+                        detail,
+                    }),
+                );
+            }
+            _ => return Err(unexpected("expected a stream exchange")),
+        }
+        Ok(())
+    }
 
     fn subscribed(
         &mut self,
@@ -790,13 +1096,13 @@ impl Run {
         at: TimeSpan,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
-        let Pending::Subscribe { stream: due, .. } = &self.pending else {
+        let Pending::Subscribe { stream: due, sent } = &self.pending else {
             return Err(unexpected("no subscription is outstanding"));
         };
         if *due != stream {
             return Err(unexpected("the subscription answer names another stream"));
         }
-        self.check_span(at)?;
+        self.check_span(*sent, at)?;
         self.pending = Pending::Nothing;
         self.now = at.end;
         let index = (stream.0 as usize).checked_sub(1).ok_or_else(lost_place)?;
@@ -840,7 +1146,9 @@ impl Run {
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
         let Pending::Mark {
-            stream: due, step, ..
+            stream: due,
+            step,
+            sent,
         } = &self.pending
         else {
             return Err(unexpected("no barrier is outstanding"));
@@ -854,7 +1162,7 @@ impl Run {
                 "a barrier answered done carries its mark number, and only then",
             ));
         }
-        self.check_span(at)?;
+        self.check_span(*sent, at)?;
         let step = step.clone();
         self.pending = Pending::Nothing;
         self.now = at.end;
@@ -906,7 +1214,8 @@ impl Run {
                 "a message names a stream the run did not subscribe, or whose subscription did not end done",
             ));
         };
-        if matches!(self.pending, Pending::Nothing) {
+        if matches!(self.pending, Pending::Nothing) && !self.control.paused && self.safety.is_none()
+        {
             return Err(lost_place());
         }
         if at < self.now {
@@ -920,6 +1229,8 @@ impl Run {
         }
         let clock = cx.clock();
         let line = EventBody::Stream(StreamEvent {
+            unknown_fields: batch.unknown_fields.clone(),
+
             stream,
             seq: batch.seq,
             at,
@@ -928,10 +1239,21 @@ impl Run {
             through: batch.through.clone(),
         });
         record(out, line.clone());
+        let trusted_clock = cx.simulated()
+            || self.session.as_ref().is_some_and(|session| {
+                session
+                    .device(&self.streams[index].role)
+                    .is_some_and(|device| {
+                        session.description.connections.iter().any(|connection| {
+                            connection.name == device.description.connection
+                                && connection.common_counter
+                        })
+                    })
+            });
         let subscription = self.streams.get_mut(index).ok_or_else(lost_place)?;
         let gap = Some(batch.seq) != subscription.last_seq.checked_add(1);
         subscription.last_seq = batch.seq;
-        if cx.simulated()
+        if trusted_clock
             && let Some(LineThrough::Understood { ns, clock: on }) = &batch.through
             && *on == clock
         {
@@ -960,7 +1282,7 @@ impl Run {
     /// the other opened roles in open order (design 7: the reverse of the order they were
     /// powered). A role whose safe state sends nothing is not safed: nothing is sent to it and
     /// it has no end state (OD-64 (a)).
-    fn safing(&self, cx: &Context) -> Safing {
+    pub(crate) fn safing(&self, cx: &Context) -> Safing {
         let mut order: Vec<Name> = Vec::new();
         for role in cx.dut.safe_order.iter().flatten() {
             if self.opened.iter().any(|opened| opened.role == *role) && !order.contains(role) {
@@ -980,6 +1302,10 @@ impl Run {
         order.retain(|role| {
             cx.role(role)
                 .is_ok_and(|planned| matches!(planned.safe, SafeFit::Reach { .. }))
+                || self
+                    .sim_plans
+                    .iter()
+                    .any(|plan| plan.role == *role && !plan.entries.is_empty())
         });
         Safing {
             order,
@@ -995,7 +1321,11 @@ impl Run {
         out: &mut Vec<Effect>,
     ) -> Result<Stage, EngineError> {
         let Some(role) = safing.order.get(safing.index).cloned() else {
-            out.push(Effect::Finished(RunEnd::Completed));
+            out.push(Effect::Finished(if self.control.stops == 0 {
+                RunEnd::Completed
+            } else {
+                RunEnd::Interrupted
+            }));
             return Ok(Stage::Finished);
         };
         match mem::replace(&mut safing.step, SafeStep::Start) {
@@ -1009,12 +1339,27 @@ impl Run {
             SafeStep::Safed { done, channels } => {
                 // The confirm read follows whatever the safe request answered.
                 let SafeFit::Reach { confirm, .. } = &cx.role(&role)?.safe else {
-                    return Err(lost_place());
+                    let opened = self
+                        .opened
+                        .iter()
+                        .find(|opened| opened.role == role)
+                        .ok_or_else(lost_place)?;
+                    for channel in &opened.channels {
+                        end_state(
+                            out,
+                            &role,
+                            channel,
+                            judge::unconfirmed(done, commanded(&channels, channel)),
+                        );
+                    }
+                    self.ended.push(role);
+                    safing.index += 1;
+                    return Ok(Stage::Safing(safing));
                 };
                 let hbs_plan::ObservedSource::Reading(reading) = &confirm.source else {
                     return Err(mismatch(&role));
                 };
-                let ask = cx.ask(&self.opened, &role)?;
+                let ask = cx.ask(&self.opened, self.session.as_ref(), &role)?;
                 let line = CallLine::Read {
                     step: None,
                     role: role.clone(),
@@ -1052,20 +1397,22 @@ impl Run {
         at: TimeSpan,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
-        let Pending::Safe { role: due, .. } = mem::replace(&mut self.pending, Pending::Nothing)
+        let Pending::Safe { role: due, sent } = mem::replace(&mut self.pending, Pending::Nothing)
         else {
             return Err(unexpected("no safe request is outstanding"));
         };
         if due != role {
             return Err(unexpected("the safe result names another role"));
         }
-        self.check_span(at)?;
+        self.check_span(sent, at)?;
         self.now = at.end;
         let done = matches!(outcome, ExchangeOutcome::Done);
         let (outcome, detail) = exchange_of(outcome);
         let lines = channels
             .iter()
             .map(|channel| SafeChannelLine {
+                reason: None,
+
                 channel: channel.channel.clone(),
                 commanded: channel.commanded,
             })
@@ -1113,7 +1460,7 @@ impl Run {
 
     /// The end state lines of every channel of `role`, from its confirm read (`None`: a read
     /// that cannot be used).
-    fn end_states(
+    pub(crate) fn end_states(
         &mut self,
         cx: &Context,
         role: &Name,
@@ -1165,7 +1512,7 @@ impl Run {
 
     // ----- the port is lost (section 5.8) -----
 
-    fn port_lost(
+    pub(crate) fn port_lost(
         &mut self,
         cx: &Context,
         detail: Detail,
@@ -1315,7 +1662,12 @@ impl Run {
         );
         // 3. The scopes under way, innermost first: the flow word says the rest did not run.
         if let Stage::Walking(walk) = &self.stage {
-            walk::leave_all(walk, cx, hbs_record::Flow::PortLost, now, out);
+            let flow = if walk::in_cleanup(walk) {
+                hbs_record::Flow::StoppedOnError
+            } else {
+                hbs_record::Flow::PortLost
+            };
+            walk::leave_all(walk, cx, flow, now, out);
         }
         // 4. The end states not written yet, in open order. A confirm read that was lost is a
         // read that cannot be used; every other channel is unknown. A role whose safe state
@@ -1366,6 +1718,8 @@ fn end_state(out: &mut Vec<Effect>, role: &Name, channel: &str, state: EndState)
     record(
         out,
         EventBody::EndState(EndStateEvent {
+            reason: None,
+
             role: role.clone(),
             channel: channel.to_owned(),
             state,

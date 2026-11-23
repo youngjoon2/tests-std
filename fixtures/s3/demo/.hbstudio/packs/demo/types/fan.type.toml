@@ -1,0 +1,65 @@
+type = "demo.fan@1"
+title = "데모 팬"
+help = "제품이 모르는 팩의 타입이다. 속도를 정하고, 돌리고, 멈춘다"
+per_channel = false
+safe = { verb = "stop", confirm = "state == stopped" }
+limit_kinds = ["speed"]
+
+[unit.rpm]
+dimension = "demo.rotation"
+factor = "1"
+
+[verb.set_speed]
+effect = "setpoint"
+help = "목표 속도를 정한다. 돌고 있으면 바로 그 속도로 돈다"
+[verb.set_speed.param.speed]
+type = "demo.rotation"
+limit = "speed"
+
+[verb.start]
+effect = "energize"
+confirmed_by = "state"
+pair = "running"
+
+[verb.stop]
+effect = "de_energize"
+confirmed_by = "state"
+pair = "running"
+
+[reading.speed]
+class = "level"
+unit = "rpm"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.state]
+class = "level"
+values = ["stopped", "running"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[reading.alarm]
+class = "event"
+origin = "measured"
+default_field = "code"
+[reading.alarm.field.code]
+type = "int"
+[reading.alarm.field.text]
+type = "text"
+
+[twin]
+state = { target = "0 rpm", state = "stopped" }
+[twin.verb.set_speed]
+set = { target = "{speed}" }
+[twin.verb.start]
+set = { state = "running" }
+[twin.verb.stop]
+set = { state = "stopped" }
+[twin.reading.speed]
+when = ["state == running"]
+value = "target"
+otherwise = "0 rpm"
+[twin.reading.state]
+value = "state"
+[twin.rating.speed]
+max = "5000 rpm"

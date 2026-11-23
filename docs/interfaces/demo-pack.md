@@ -109,7 +109,7 @@ group spin_up
 
 `hbs_script/tests/s2_scenarios`가 첫째를 스크립트에서 잡는다(`demo.fan`의 레벨 `speed`, `state`를 3.3절대로 이름으로 든다). 계약 25의 다른 검사까지 든 답은 그 계약의 계획 fixture(행 h1의 `plan_demo_fan()`, `fixtures/s2/plans/demo_fan.plan`의 `diagnostic` 줄)다.
 
-실행의 끝 안전화는 선언한 `safe_order`(`cooler`, `main`)를 따른다. 기록 머리의 팩 목록에 `demo`(`not_enabled`)와 `std`(`product`. 계약 변경 S3-CS의 재발행 전에는 `product_unverified`와 사용자 자리의 `not_read` 항목)가 들고, 단위 선언 `rpm`이 든다(`hbs_record.md` 4.2절). 기대하는 종료 코드는 0이다. 기록과 대화록은 행 j1, j2가 손으로 쓴다(`runs/demo_fan.run.jsonl`, `transcripts/demo_fan.transcript`). 행 j1이 기록을 썼다(`hbs_record.md` 16.5절): 42줄이고 종료 코드는 0이다. 안전 계획은 `cooler`(채널이 없는 타입이라 채널은 끝점 id `twin`, 목표 `stop`), 그다음 `main`(채널 `1`, `off`)의 차례로 저장된다. 파일 준비가 `main.set`(12 V, 1 A), 사전 조건 읽기, `main.on`이다. 테스트마다 `call demo.spin_up`의 범위 안에 팩 명령 파일 `commands/fan.hbt`의 5행 `set_speed`와 6행 `start`가 오고, 호출이 끝난 순간 창이 열린다. 첫 테스트는 `cooler.alarm`을 구독하고(`s1`) 16행에 장벽을 친 뒤, 속도 표본 0, 100, 200 ms(1200 rpm)로 15행의 `for 200 ms`가 통과하고, 1 s에 16행의 `never`가 주석 `stimulus_unconfirmed`과 함께 통과한다. 둘째 테스트는 장벽만 치고(`mark_seq` 0), 1.2 s의 경보 `{code 7, text "overspeed"}`(`s1`의 `seq` 1)로 24행이 통과한다. 정리마다 `cooler.stop`, 파일 정리가 `main.off`이고, 끝 안전화가 `cooler`, `main`의 차례로 둘 다 `confirmed`다. 실행 입력 다이제스트는 `test`, `dut`, `sim`, `registry` 네 줄의 `sha256:93e091d06fd0fc2bbb528ffbad0d10b5586d368bf996882332a923d869447ee3`다. 행 j2가 대화록을 썼다(`hbs_wire.md` 20절): 67줄이다. 시뮬레이터의 입력은 `rig_a.dut.toml`, `rig_a.sim.toml`, 타입 파일 둘(`fan.type.toml`, std `supply.type.toml`)과 `rpm`의 단위 입력이고, `initialize`는 그 두 타입 파일의 타입 집합 다이제스트 `d5438008baf3e4426c9bafbcbb549d3d5c207a0ad66de31e05c18e37c2b116e9`를 적는다. `cooler`의 열기 답은 `groups` `[]`, `channels` `["twin"]`, `ratings` `{"items":[{"kind":"speed","max":{"value":"5000","unit":"rpm"}}]}`다. 둘째 테스트의 `sim.advance`는 창 끝 2 s를 물어 1.2 s의 경보 메시지에서 일찍 멈춘다.
+실행의 끝 안전화는 선언한 `safe_order`(`cooler`, `main`)를 따른다. 기록 머리의 팩 목록에 `demo`(`not_enabled`)와 `std`(`product`. 계약 변경 S3-CS의 재발행 전에는 `product_unverified`와 사용자 자리의 `not_read` 항목)가 들고, 단위 선언 `rpm`이 든다(`hbs_record.md` 4.2절). 기대하는 종료 코드는 0이다. 기록과 대화록은 행 j1, j2가 손으로 쓴다(`runs/demo_fan.run.jsonl`, `transcripts/demo_fan.transcript`). 행 j1이 기록을 썼다(`hbs_record.md` 16.5절): 42줄이고 종료 코드는 0이다. 안전 계획은 `cooler`(채널이 없는 타입이라 채널은 끝점 id `twin`, 목표 `stop`), 그다음 `main`(채널 `1`, `off`)의 차례로 저장된다. 파일 준비가 `main.set`(12 V, 1 A), 사전 조건 읽기, `main.on`이다. 테스트마다 `call demo.spin_up`의 범위 안에 팩 명령 파일 `commands/fan.hbt`의 5행 `set_speed`와 6행 `start`가 오고, 호출이 끝난 순간 창이 열린다. 첫 테스트는 `cooler.alarm`을 구독하고(`s1`) 16행에 장벽을 친 뒤, 속도 표본 0, 100, 200 ms(1200 rpm)로 15행의 `for 200 ms`가 통과하고, 1 s에 16행의 `never`가 주석 `stimulus_unconfirmed`과 함께 통과한다. 둘째 테스트는 장벽만 치고(`mark_seq` 0), 1.2 s의 경보 `{code 7, text "overspeed"}`(`s1`의 `seq` 1)로 24행이 통과한다. 정리마다 `cooler.stop`, 파일 정리가 `main.off`이고, 끝 안전화가 `cooler`, `main`의 차례로 둘 다 `confirmed`다. 실행 입력 다이제스트는 `test`, `dut`, `sim`, `registry` 네 줄의 `sha256:b2054f0a091ecc5774869f10ffb3f407f9be903a0fa7ea1b182e87b05ef38ebc`다. 행 j2가 대화록을 썼다(`hbs_wire.md` 20절): 67줄이다. 시뮬레이터의 입력은 `rig_a.dut.toml`, `rig_a.sim.toml`, 타입 파일 둘(`fan.type.toml`, std `supply.type.toml`)과 `rpm`의 단위 입력이고, `initialize`는 그 두 타입 파일의 타입 집합 다이제스트 `1f711e6b41ac9cf75fca037c7086d0bcd0b9725ea8b2de23d54d3ea118282bd8`를 적는다. `cooler`의 열기 답은 `groups` `[]`, `channels` `["twin"]`, `ratings` `{"items":[{"kind":"speed","max":{"value":"5000","unit":"rpm"}}]}`다. 둘째 테스트의 `sim.advance`는 창 끝 2 s를 물어 1.2 s의 경보 메시지에서 일찍 멈춘다.
 
 **`tests/fan_limit.hbt`(시나리오 `demo_fan_limit`, `hbs.exe`, 자식을 띄우지 않는다).** 테스트 하나의 동작 `cooler.set_speed speed=3500rpm` 하나. 3500 rpm은 묶인 한계 3000 rpm을 넘으므로 무엇도 돌기 전에(정적 검사, 계약 25) 거부되고, 그 거부는 `limit.fan_speed.max`를 출처로 든다. 기록은 행 j1이 썼다(`runs/demo_fan_limit.run.jsonl`, `hbs_record.md` 16.5절): 머리, `refused`, 꼬리의 세 줄이고 종료 코드는 2다. 머리에 팩 목록(`demo` `not_enabled`, `std` `product_unverified`, 사용자 자리 `not_read`)과 단위 선언 `rpm`이 들고, 거부의 `exceeded`는 한계 항목 `limit.fan_speed.max`, 한계 종류 `speed`, 3000 rpm, 3500 rpm, `arg:speed`다. 기대하는 진단은 이 오류 하나다(`fixtures/s2/plans/demo_fan_limit.plan`).
 
@@ -121,10 +121,10 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 |---|---|---|
 | 2절의 표의 차례로 파일 여덟 | 그 파일의 바이트 | 2절의 표 |
 | `pack demo 0.1.0` | 나열된 파일 셋의 `file <경로> <다이제스트>` 줄, 정렬(`hbs_files.md` 20절) | `bb9672f60ff1c97c36b7ae7bb7d6835a048615d862b34261346b5448fa97d024` |
-| `registry demo` | `pack demo 0.1.0 <위의 값>`, `pack std 0.3.0 <std 팩의 값>`, `pin demo.fan 1`, 정렬(`hbs_files.md` 29.2절) | `6c2e83c6650781d2bed48935abc6a0b7f095fab9dafe107e0ab3b7da20fb56d7` |
+| `registry demo` | `pack demo 0.1.0 <위의 값>`, `pack std 0.3.0 <std 팩의 값>`, `pin demo.fan 1`, 정렬(`hbs_files.md` 29.2절) | `c385be2e275956c9531ca70567026fd07ccf96ecb0600ddfa7aceb6c8a327461` |
 
 - `registry demo`는 데모 프로젝트에서 `load_registry`와 `Registry::build`가 낼 레지스트리(제품 자리의 std 팩과 프로젝트 자리의 `demo`, 둘 다 고름)의 내용 다이제스트다. 실행 입력 다이제스트의 `registry` 줄이 된다.
-- std 팩의 값은 `registry.txt`의 `pack std 0.3.0` 블록의 값이다(지금 `c3af90327b9666280b4a2224993647ef9e2b1c900bff1ff4f48a7cc53cfdbe3c`). std 팩의 파일이 바뀌면 이 블록의 둘째 줄과 값이 함께 바뀐다(꾸러미 S2-C2 수정 회차에서 std 타입 파일 셋이 바뀌어 다시 냈고, 계약 변경 S2-C4에서 `debugger.type.toml`의 `reset` 항목으로, 계약 변경 S3-CS에서 std 개정 0.3.0으로 다시 냈다).
+- std 팩의 값은 `registry.txt`의 `pack std 0.3.0` 블록의 값이다(지금 `6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a`). std 팩의 파일이 바뀌면 이 블록의 둘째 줄과 값이 함께 바뀐다(꾸러미 S2-C2 수정 회차에서 std 타입 파일 셋이 바뀌어 다시 냈고, 계약 변경 S2-C4에서 `debugger.type.toml`의 `reset` 항목으로, 계약 변경 S3-CS에서 std 개정 0.3.0으로 다시 냈다).
 - 만든 방법: 해시한 글을 `printf`로 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다.
 
 ## 5. 증명 규칙
@@ -201,7 +201,7 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 
 **가정하면 안 되는 것.** 이 팩이 허용되었다(상태는 `not_enabled`이고 2단계는 그것과 상관없이 쓴다, OD-4 (b)). `rpm`이 제품 단위다. 쌍둥이가 실제 팬처럼 가속하거나 경보를 스스로 낸다(속도는 바로 바뀌고, 경보는 DUT 모델의 규칙이다). 정격 5000 rpm이 어떤 장비의 것이다. 이 팩의 다이제스트가 3단계에도 같다(2부가 파일을 더한다). `demo_fan`의 테스트 둘이 순서와 상관없이 같은 경과를 준다(둘째 테스트는 첫째 테스트의 정리 뒤 팬이 멈춘 상태에서 시작한다).
 
-**이 단계에 없는 것.** 기술 파일 드라이버와 `[sim]`(2부, 3단계), 코드 명령(3부, 5단계), 이 팩의 벤치 파일과 벤치 실행(3단계의 안전 관문 뒤), 사용자 자리의 같은 팩(3단계), 이 팩의 신뢰 기록과 허용(3단계).
+**1부에 없는 것.** 기술 파일 드라이버와 `[sim]`, 사용자 자리의 같은 팩, 신뢰 기록은 아래 12절의 2부가 더한다. 코드 명령은 3부(5단계)이며, 벤치 파일과 벤치 실행은 3단계 안전 관문 뒤의 몫이다.
 
 ## 11. 계획의 글자보다 더 정한 것 (계약 30)
 
@@ -217,3 +217,35 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 | 8 | `demo.txt`는 `registry.txt`의 블록 꼴이고, 해시한 글이 없는 블록이 파일의 다이제스트다 | 계획 1.2절: 파일마다 한 줄과, 팩과 레지스트리의 다이제스트를 해시한 글과 함께(부록 B D-6) |
 | 9 | `demo_fan`의 파일 준비가 `main`을 켜고 정리가 끈다 | 부록 B D-5.1은 프로필에 std 역할을 두었고 테스트에는 적지 않았다. 실행이 두 역할을 열어야 `safe_order`(`cooler`, `main`)가 끝 안전화에서 보인다 |
 | 10 | `demo_fan`의 첫 테스트는 속도를 `expect cooler.speed in 1100 rpm .. 1300 rpm for 200 ms`로 본다. 이 시나리오가 정적 검사에서 받는 진단은 16행 `never`의 경고 `stimulus-unconfirmed` 하나다(3.7절, 꾸러미 S2-C 결정 29절의 3) | 부록 B D-5.1: "a window that expects `cooler.speed` in a range". `for`가 없으면 그 줄은 계약 25의 경고 `needs-hold`를 받는다(설계 6.9절, 부록 A 1.2절). 바깥 팩의 증명 시나리오가 제품이 약하다고 경고하는 꼴에 기대지 않게 했다. `suite`의 같은 꼴(`hbs_record.md` 16.2절)과 같은 길이다. 꾸러미 S2-C2 검토 F30 |
+
+## 12. 2부: 3단계 기술 파일 팩 (S3-C3b f)
+
+### 12.1 파일과 뜻
+
+`fixtures/s3/demo/`의 프로젝트는 demo를 `=0.2.0`으로 고정한다. `.hbstudio/packs/demo/`의 매니페스트는 `fan.driver.toml`과 드라이버 `demo.fan_ascii`를 더한다. implements는 demo.fan@1, 그룹은 없고 전송은 serial/tcp다. 타입 파일과 명령 파일은 1부의 바이트 그대로다. 프로필·모델·테스트도 그대로이며 벤치 파일은 만들지 않는다. 제품 소스와 제품 데이터에는 데모 이름이 없다는 5절의 증명 규칙을 유지한다.
+
+기술 파일은 ASCII/LF, 응답 기한 200 ms다. 명령 ID?, SPEED <rpm>, START, STOP, SPEED?, STATE?, LED <정수>, ALARM ON/OFF는 모두 지은 것이다. `rpm`은 그대로 팩 단위이며 속도의 송수신은 소수 자리 0의 명시 형식이다. serial 9600/8/none/one/no-flow/DTR=false/RTS=false도 지은 값이다. 실제 포트와 장비로 검증하지 않았다. 열기는 ID?만 보내고 응답의 serial 글을 그대로 보고한다(EXAMPLE0001은 가짜다). 기술 파일이 정격을 선언하지 않으므로 열기 결과의 정격은 비었다. 쌍둥이의 5000 rpm을 장비 정격으로 보고하지 않는다.
+
+안전 바이트는 타입의 고정 안전 동작 stop의 `[verb.stop]`이 정한다. `[safe] send="STOP"`은 그것과 같다는 주장이다(판정 29). 벤더 `demo.indicator`는 level 정수 0..3, 기본 1이며 LED를 보낸다. 이름이 말하는 물리 효과나 쌍둥이 동작은 추론하지 않는다. 일반 팬 타입이나 스크립트 그룹에는 이 동작을 끼워 넣지 않는다.
+
+### 12.2 sim과 사건 읽기
+
+sim은 target 원문 토큰, mode(stopped/running), lamp 정수, subscribed 불리언을 선언한다. SPEED의 명시 캡처가 target에, LED의 명시 캡처가 lamp에 들어간다. START/STOP은 mode를 바꾸고 SPEED?는 running이면 target, stopped이면 0이다. STATE?는 명시한 역 map으로 답한다. 이 상태는 이상적인 바이트 상대이며 장비 모델이라는 주장이 아니다.
+
+**작은 계약 보완(판정 24.5).** 기술 파일 `stream.<이름>`은 타입의 명시 stream 외에 `class="event"`인 읽기도 구현한다. 사건 읽기의 인자·필드·그룹으로 검사하며 level 읽기나 없는 필드를 받지 않는다. 이는 기존 엔진 구독 계약(사건 읽기 또는 스트림)에 맞춘 것이고 타입 바이트를 바꾸지 않는다. alarm의 필드는 code 정수와 text 글 그대로다. 구독 시작은 ALARM ON, 종료는 ALARM OFF이며 시작 시 sim은 형식 확인용 `ALARM 7 overspeed` 한 줄을 낸다. 타입 쌍둥이에는 alarm 값이 없으므로 적합성은 이 읽기를 **형식만 확인**한다. 이것을 1부 DUT 모델의 조건부 200 ms 경보와 같다고 대조하지 않는다. 실행 시뮬레이션은 기존 DUT 모델을 계속 쓴다.
+
+### 12.3 신뢰·사용자 자리·다이제스트
+
+`s3/user/packs/demo/0.1.0/`은 1부 팩의 세 파일이고 `0.2.0/`은 2부 팩의 네 파일이다. 두 사본은 각각 프로젝트 팩과 바이트가 같다. =0.1.0 고정은 첫 판을 고르며 같은 판의 같은 바이트가 두 자리에 있으면 하나의 팩에 두 places가 적힌다. 같은 id의 다른 바이트는 충돌로 어느 쪽도 고르지 않는다.
+
+`s3/demo/store/trust.json`은 PC 저장 계약 판 1의 프로젝트 자리 demo 0.2.0, 현재 팩 해시 한 건을 허용한 손 자료다. 사용자 자리 허용은 없다. 기본 레지스트리 손 값은 여전히 NotEnabled이며 이 파일을 실제로 읽은 경우만 별도로 Enabled다. 나열된 기술 파일의 주석 한 줄만 바뀌어도 Changed로 돌아가는 시험을 둔다.
+
+`s3/digests/demo.txt`는 4절과 같은 hbs-digests 1 형식이다. 파일 아홉, pack demo 0.2.0, registry demo v2, inputs demo_fan v2를 적는다. SHA-256은 제품 코덱을 호출하지 않은 별도 .NET 계산으로 만들었고 제품 digest 함수와 시험에서 대조한다. std와 s2의 기준은 바꾸지 않는다.
+
+### 12.4 손 기준과 후속 수용
+
+- bench의 `manifest_demo_v2`, `project_demo_v2`, `descriptor_demo_fan`은 손 구조와 토큰 위치다. descriptor fixture의 템플릿 조각과 형식도 손 선언이며 파서를 부르지 않는다.
+- catalog의 `demo_pack_entry_v2`, `registry_demo_v2`, `vendor_demo_indicator`와 팩/레지스트리 해시는 손 값이다. vendor 색인은 손 선언에서 공개 색인 결합기로 조립하는 파생 값이다. 기본 타입·명령은 1부의 손 값을 재사용한다.
+- machine_store의 `trust_demo_v2`는 신뢰 파일과 같은 한 건이다.
+- `runs/demo_fan.run.jsonl`의 머리만 0.2.0과 그 팩·레지스트리·입력 해시로 바뀌고 41개 본문 줄은 1부 그대로다. `pack_test.transcript`는 묶음 C의 손 기준이며 ID?→신원, 설정→시작→안전 stop→닫기의 한 세션과 정확한 ASCII 바이트를 담는다. 끝점은 implements 차례의 ep1, 채널 없는 타입의 채널은 ep1이다(`hbs_driver_std.md` 3절).
+- C3b f의 시험은 손 값과 복호, 타입 검사, 파일 바이트와 해시, 사용자 자리 고정/병합/충돌, 신뢰 해시 변경, 기준 기록과 대화록의 구조를 확인한다. 실제 드라이버·터널 적합성은 N5c/N6c, 루프백 TCP는 N5c, 창 없는 demo_fan 실행과 새 기준 기록 대조는 N6가 닫는다. 이 계약 행의 구조 시험을 실행 성공이나 실장비 검증으로 세지 않는다.

@@ -1,0 +1,2 @@
+hbs-lines 1 record
+{"k":"arm","n":0,"state":"armed","reason":{"kind":"arming_checks","text":"example_device: worst_safe_ms=9000; nominal_lower_bound=not_checked; without_watchdog=true"},"at":1000,"clock":"engine","source":"simulated"}

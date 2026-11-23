@@ -1,0 +1,17 @@
+# hbs-descriptor 1
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "200 ms" }
+channels = { first = 1, count = 8 }
+identify = "none"
+open_effects = ["control_lines"]
+settings = { baud = { type = "int", default = "9600" } }
+target = { unit = { type = "int", range = "1 .. 247", default = "1" } }
+
+[verb.open]
+send = "OFF {channel}"
+
+[verb.close]
+send = "ON {channel}"
+
+[verb.acme.blink]
+send = "BLINK {channel} {unit:hex(2)} {level}"
+params = { level = { type = "int", range = "0 .. 3", default = "1" } }

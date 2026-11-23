@@ -42,7 +42,7 @@ impl RunStore {
     pub fn append(&mut self, body: &EventBody) -> Result<u64, StoreError>;
     pub fn append_attachment(&mut self, handle: &Name, body: &EventBody) -> Result<u64, StoreError>;   // 29c
 }
-pub struct RunRecord { pub events: Vec<Event>, pub trailing: Option<Vec<u8>> }
+pub struct RunRecord { pub events: Vec<Event> }
 pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError>;
 pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, StoreError>;          // 29c
 ```
@@ -74,7 +74,7 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 1. `hbs_files::digest(bytes)`가 `digest`가 아니면 아무것도 쓰지 않고 `DigestMismatch { expected: digest, actual }`이다. 내용 주소가 틀린 파일은 만들지 않는다.
 2. 경로는 `<out>\inputs\<digest의 16진 64자>`다. 다이제스트의 글은 경로에 들어가기 전에 `hbs_schema::Digest`가 꼴을 보증한다.
 3. 그 파일이 이미 있으면 읽어 바이트를 견준다. 같으면 아무것도 쓰지 않고 그 경로를 돌려준다. 다르면 `Exists { path }`이고 덮지 않는다. 읽지 못하면 `Read { path, detail }`이다.
-4. 없으면 배타적으로 만들어 바이트를 다 쓰고 디스크에 내린 뒤(`sync_data`) 경로를 돌려준다. 만들기, 쓰기, 내리기 가운데 무엇이 실패해도 `Write { path, detail }`이다(만들지 못한 것도 `Create`가 아니다). 쓰다 만 파일이 남으면 다음 저장은 그것을 다른 내용으로 보고 `Exists`다. 저장소는 그것을 고치거나 지우지 않는다: 경로가 오류에 보인다.
+4. 없으면 고유 임시 파일에 다 쓰고 `sync_all`한 뒤 최종 이름을 원자적으로 공개한다(15.1·16절, S3-N4r). 만들기·쓰기·내리기·공개 실패는 실제 실패한 경로의 `Write`이며 기존 입력은 바뀌지 않는다. 자기 임시 파일의 정리 실패도 원인과 경로를 보인다.
 5. 돌려준 경로는 그 실행의 입력을 읽는 다른 프로세스(시뮬레이터 호스트, 결정 OD-6)에 넘길 수 있다.
 
 ## 5. 줄 덧붙이기 (`append`)
@@ -88,9 +88,9 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 
 ## 6. 기록 읽기 (`read_run`)
 
-1. `<folder>\run.jsonl`을 다 읽는다. 읽지 못하면 `Read { path, detail }`이다. 기록 길이에는 상한이 없고 기록 전체가 메모리에 든다(arch-3): 묶음 B 동결의 이름 붙인 한계 10이고 3단계가 닫는다(꾸러미 S2-C 결정 34절의 11, `hbs_wire.md` 14.1절).
+1. `<folder>\run.jsonl`을 줄 단위로 읽어 사건 목록을 만든다. 읽지 못하면 `Read { path, detail }`이다. S3-N4r부터 백만 줄 상한을 적용한다. 전체 사건 목록이 필요 없는 호출자는 같은 줄 읽기를 쓰는 `fold_run`으로 흐르게 접는다(15·16절).
 2. LF로 끝나는 줄마다 하나의 사건이다. 줄 번호는 1부터다. 줄은 LF로만 나눈다: LF 앞의 CR은 줄의 일부이고 그대로 코덱에 간다. 그런 줄을 받는지는 코덱이 정한다(`hbs_wire.md` 5절). 저장소가 쓰는 줄에는 CR이 없다. UTF-8이 아닌 줄은 `Line { number, error: WireError::NotObject }`, 코덱이 거절한 줄은 `Line { number, error }`, 모르는 멤버가 든 줄은 `UnknownFields { number, fields }`다. 첫 문제에서 멈춘다. 받은 것을 버리거나 건너뛰지 않는다(FB-2).
-3. 마지막 LF 뒤의 바이트는 `trailing`에 그대로 둔다(읽거나 고치지 않는다). 파일이 LF로 끝나거나 비어 있으면 `None`이다. 비어 있지 않은 `trailing`은 쓰다 찢긴 줄이고, 그런 기록은 꼬리가 없으므로 미완이다.
+3. 끝 LF가 누락된 줄은 `MissingLf { number, raw }`로 거부한다. 한도 안의 바이트는 그대로 보존한다. 빈 파일은 사건이 없는 기록이다.
 4. 순서, `n`, 원천은 보지 않는다. `fold`가 본다(`OutOfOrder`, `MixedSource`, `NoHeader`).
 5. 줄은 그 기록 자기 단위 표로 읽는다: 처음 읽은 머리 줄과 그 앞의 줄은 제품 표, 그 뒤의 줄은 그 머리로 지은 표다(`hbs_wire::record::unit_table`, 14절). 호출자는 표를 주지 않는다. 살아 있는 레지스트리로 읽지 않으므로 팩이 바뀌거나 떠난 뒤에도 기록이 읽힌다.
 
@@ -117,7 +117,7 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 3. 같은 내용의 `store_input`은 아무것도 쓰지 않는다. 같은 이름에 다른 내용은 오류다. 이름은 언제나 그 바이트의 다이제스트다.
 4. 모든 줄에 저장소를 만든 원천이 찍힌다. `target`이 다른 머리는 `SourceMismatch`다.
 5. `append`로 쓴 사건들을 `read_run`으로 읽으면 같은 사건들이다. 그래서 `fold(read_run(f).events)`는 엔진이 낸 사건의 fold와 같다(EXE-3).
-6. 꼬리가 없거나 끝에 찢긴 바이트가 있는 기록은 `complete: false`로 접히고 `exit_code`가 무엇보다 먼저 4를 준다(`hbs_record.md` 7절).
+6. 모든 줄이 LF로 끝나지만 꼬리 사건이 없는 기록은 `complete: false`로 접히고 `exit_code`가 무엇보다 먼저 4를 준다(`hbs_record.md` 7절).
 7. 시뮬레이션 실행의 모든 줄이 그렇다고 말한다(I13).
 8. 계약 29c: 기록은 그 머리로 지은 단위 표로 쓰고 읽는다. 그래서 5의 "같은 사건들"은 팩 단위의 양에도 선다(그 양을 쓰는 본문은 S2-N12).
 9. 계약 29c: 첨부 파일도 덧붙이기만 하고, 저장소는 그것을 지우거나 덮지 않는다. 첨부 줄은 그 파일 안에서 0부터 세고 기록의 줄 번호를 쓰지 않는다. 기록의 첫 머리 뒤에 덧붙인 첨부 줄은 기록과 같은 단위 표로 쓰이고 다시 읽혀, `append_attachment`로 쓴 본문을 `read_attachment`로 읽으면 같은 본문이다(14.2절, 13절 22).
@@ -129,7 +129,7 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 - 머리의 가릴 필드가 실행마다 같다.
 - 저장소가 줄의 순서나 판정을 본다. 보지 않는다.
 - 저장소가 다음 id를 골라 준다. `Exists`를 받은 호출자가 고른다.
-- 같은 `out`을 두 실행이 동시에 쓸 때 입력 저장이 서로를 기다린다. 이 단계에서 보장하지 않는다: 한쪽이 쓰는 중인 입력을 다른 쪽이 다른 내용(`Exists`)으로 볼 수 있다.
+- 같은 `out`의 입력 저장이 쓰는 중인 최종 파일을 노출한다. S3-N4r부터 완전한 임시 파일만 원자적으로 공개하므로 그렇지 않다. 같은 바이트의 동시 공개는 모두 성공한다(15.1절).
 - 디스크에 내린 줄이 전원이 꺼진 저장 장치에서도 남는다. 저장소는 운영체제에 내리기를 요청할 뿐이다.
 - 찢긴 마지막 줄을 저장소가 고친다. 그대로 둔다.
 - 기록을 읽을 때 오늘의 레지스트리가 쓰인다. 기록 자기 머리의 단위 선언이 쓰인다(14절).
@@ -144,7 +144,7 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 
 - 모든 시나리오에서 `events_<id>()`를 `append`하고 `read_run`하면 같은 사건이고, 파일 바이트가 기준 기록과 같고, 그 fold와 종료 코드가 `result_<id>()`, `exit_<id>()`다(`references::every_reference_record_written_and_read_back_is_its_events_and_its_bytes`).
 - 실행의 값을 머리의 가릴 자리에 넣고 쓴 파일을 줄마다 견주면, 1줄은 `hbs_wire::record::mask_header` 뒤에, 나머지 줄은 그대로, 기준 기록(`fixtures/s1/runs/<id>.run.jsonl`)과 바이트로 같다. 줄 수가 같다(`references::a_record_with_the_values_of_a_run_is_the_reference_after_the_header_mask`).
-- 줄 중간에서 끊긴 파일을 읽으면 그 바이트가 `trailing`에 그대로 있다: 찢긴 조각 여섯(`read::a_torn_last_line_is_kept_byte_for_byte`)과 기준 기록 아홉의 모든 줄을 네 자리에서 자른 것(`references::a_reference_record_cut_anywhere_reads_its_whole_lines_and_keeps_the_rest`).
+- 줄 중간에서 끊긴 파일을 읽으면 그 바이트가 `MissingLf` 오류에 그대로 있다: 찢긴 조각 여섯(`read::a_torn_last_line_is_kept_byte_for_byte`)과 기준 기록 아홉의 모든 줄을 네 자리에서 자른 것(`references::a_reference_record_cut_anywhere_reads_its_whole_lines_and_keeps_the_rest`).
 - `--out`에 한글과 공백이 든 경로: 모든 시험의 `out`이 그런 경로이고 처음에는 부모 폴더가 없다.
 - 있는 실행 폴더는 `Exists`이고 손대지 않는다. 같은 입력을 두 번 저장하면 두 번째는 쓰지 않는다. 다른 내용은 `Exists`, 틀린 다이제스트는 `DigestMismatch`다. 머리의 원천이 다르면 `SourceMismatch`다. 7절의 오류마다 사례 하나 이상이다(`tests/folder/`, `tests/inputs/`, `tests/append/`, `tests/read/`).
 - 13절의 읽기마다 시험이 있다. 6번(`sync_data`)은 디스크 내림 자체를 시험으로 볼 수 없어, 돌아온 줄이 다른 핸들에서 온전하다는 것까지 본다(`append::a_line_is_whole_in_the_file_when_append_returns`).
@@ -155,9 +155,8 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 프로젝트 안의 `.hbstudio\runs\`(설계 7장), 그것을 git에서 빼는 줄 | 정해지지 않았다. 1·2단계는 `--out`을 쓴다. 묶음 B의 일이 아니고(그 동결과 상관없다) 열린 채로 3단계를 가리킨다(꾸러미 S2-C 결정 57절의 4) |
+| 프로젝트 안의 `.hbstudio\runs\`(설계 7장), 그것을 git에서 빼는 줄 | 15.3절: 앱의 기본 경로는 계약 36(S3-CX), 저장소는 주어진 out을 받는다. git 제외 줄은 프로젝트 생성의 4단계 |
 | "기록 정리"(크기를 보이고 사람이 고른다) | 5단계 |
-| 같은 `out`을 쓰는 여러 실행의 입력 저장 조정 | 정해지지 않았다. 묶음 B의 일이 아니고 열린 채로 3단계를 가리킨다(꾸러미 S2-C 결정 57절의 4). 앱과 명령줄이 함께 도는 3단계에 실제로 생긴다 |
 
 ## 12. 만든 방법
 
@@ -190,9 +189,9 @@ S1-13과 계약 21이 이 문서만 읽고 구현하므로 계약 단위가 1~9�
 | 18 | `Write`로 실패한 뒤 더 받지 않는 것(5절의 1)은 그 파일에만 선다: 한 첨부의 실패는 기록과 다른 첨부를 멈추지 않고, 기록의 실패는 첨부를 멈추지 않는다 | 14.2절: "기록의 `append`와 같은 규칙". 그 규칙은 찢긴 줄 뒤에 줄을 잇지 않으려는 것이고(13절 7), 찢긴 줄은 그 파일 안에만 있다 |
 | 19 | 잡기의 이름이 Windows가 장치에 쓰는 이름(`con`, `prn`, `aux`, `nul`, `com0`~`com9`, `lpt0`~`lpt9`, 대소문자를 가리지 않는다)이면 두 함수 모두 `InvalidName { name: <잡기의 이름> }`이고 아무것도 만들거나 열거나 읽지 않는다. `read_attachment`는 기록보다 먼저 이름을 본다 | 계획은 파일을 `attachments\<handle>.jsonl`로만 말했다. 잡기의 이름은 식별자(`Name`)라 경로를 벗어나지 않지만, 그 이름의 파일은 Windows에서 파일이 아니라 장치다: `nul.jsonl`은 줄을 버리고 `com1.jsonl`은 직렬 포트를 연다(설계 원칙의 장비 안전, `AGENTS.md` 3절). 새 갈래 대신 이름의 꼴을 보는 갈래(2)를 넓혔다. `hbs_cli.md` 8.3절의 그 행의 글은 실행 폴더 이름만 말했다(주도 세션에 요청했다). S2-N16b가 그 글에 잡기의 이름을 더했다(꾸러미 S2-C 결정 46절의 2, `hbs_cli.md` 8.3절) |
 | 20 | 첨부 파일은 배타적으로 만든다: 이 저장소가 만들지 않은 같은 이름의 파일이 있으면 `Exists { path }`이고 그 파일을 열지 않는다. 대소문자를 가리지 않는 파일 시스템(NTFS의 기본)에서는 앞의 잡기와 대소문자만 다른 이름(`bus`와 `BUS`)도 그렇다: 두 잡기가 한 파일을 나누지 않는다. `attachments\`가 이미 폴더로 있으면 그대로 쓰고, 폴더가 아닌 것이 그 자리에 있으면 `Create { path: <실행 폴더>\attachments }`다. 만들지 못한 첨부는 저장소에 남지 않아 다음 호출이 다시 만들어 본다 | AR-7, 8절의 2. 계획이 살아 있는 이름의 둘째 `start … as`를 거절하는 것은 같은 `Name`의 것이고 대소문자가 다른 이름은 가리지 않는다 |
-| 21 | `read_attachment`는 마지막 LF 뒤의 바이트(찢긴 마지막 줄)를 그 줄 번호의 `Line { error: WireError::NotObject }`로 알린다. 버리지도 읽지도 않는다. 빈 첨부 파일은 빈 목록이다 | 계획의 반환은 `Vec<EventBody>`뿐이라(15) `read_run`의 `trailing` 같은 자리가 없다. 받은 것을 버리지 않는다(FB-2). 6절의 2가 UTF-8이 아닌 줄에 같은 오류를 쓴다 |
-| 22 | 첨부의 단위 표. 쓰기: `append_attachment`는 기록의 줄이 다다른 표로 쓴다(기록의 첫 머리가 디스크에 있기 전에는 제품 표, 그 뒤에는 그 머리의 표). 첨부의 머리 줄은 어느 표도 정하지 않는다. 읽기: `read_attachment`는 `run.jsonl`을 `read_run`처럼 첫 머리까지(그 머리를 포함해) 읽어 그 머리의 표로 첨부의 모든 줄을 읽는다. 그 뒤의 기록 줄은 읽지 않는다. 온전한 줄에 머리가 없으면(빈 기록, 찢긴 머리) 제품 표다. 두 쪽은 기록의 첫 머리 뒤에 덧붙인 첨부 줄에서 같다. 그 머리 앞에 덧붙인 줄이 머리가 선언한 기호의 값을 지니면 두 쪽이 다르다(쓰기는 제품 표로 거절하거나 쓴 그대로 지닌 값을 쓰고, 읽기는 머리의 표로 읽는다). 저장소는 그 차례를 보지 않는다 | 14.2절: "코덱은 기록의 단위 표", "단위 표는 그 실행 폴더의 기록 자기 머리의 것이고(`read_run`처럼)". 머리는 기록의 첫 줄이고(`hbs_record.md` 3절) 엔진은 그 뒤에만 잡는다. 머리 앞의 첨부 줄을 거절하려면 새 오류 갈래가 든다(주도 세션에 요청했다). 엔진은 머리 뒤에만 잡으므로 닿지 않는다: 규칙만 적고 새 오류는 두지 않는다(꾸러미 S2-C 결정 46절의 4) |
-| 23 | `read_attachment`는 줄의 `n`과 원천을 보지 않는다: 파일 차례의 본문을 돌려줄 뿐이다 | 6절의 4와 같다. 돌려주는 본문에는 그 자리가 없고 fold는 첨부를 접지 않으므로, 순서가 어긋난 줄이나 다른 원천의 줄은 이 판에서 아무도 보지 않는다(주도 세션에 요청했다). 첨부의 줄 번호와 원천을 기록의 `attach` 줄과 대조하는 검사는 3단계 결과 계약(`hbs_runs`, `hbs_view_results`)이 맡는다(꾸러미 S2-C 결정 46절의 5) |
+| 21 | `read_attachment`는 찢긴 줄을 `MissingLf { number, raw }`로 알린다. 빈 첨부는 빈 목록이다 | 원문 읽기는 그 줄의 원문과 오류를 함께 보존한다(판정 53.2·66) |
+| 22 | 첨부의 단위 표. 쓰기: `append_attachment`는 기록의 줄이 다다른 표로 쓴다(기록의 첫 머리가 디스크에 있기 전에는 제품 표, 그 뒤에는 그 머리의 표). 첨부의 머리 줄은 어느 표도 정하지 않는다. 읽기: `read_attachment`는 `run.jsonl`을 `read_run`처럼 첫 머리까지(그 머리를 포함해) 읽어 그 머리의 표로 첨부의 모든 줄을 읽는다. 그 뒤의 기록 줄은 읽지 않는다. 온전한 줄에 머리가 없으면 제품 표다. 머리 찾기 도중 LF가 없는 줄을 만나면 거부한다. 두 쪽은 기록의 첫 머리 뒤에 덧붙인 첨부 줄에서 같다. 그 머리 앞에 덧붙인 줄이 머리가 선언한 기호의 값을 지니면 두 쪽이 다르다(쓰기는 제품 표로 거절하거나 쓴 그대로 지닌 값을 쓰고, 읽기는 머리의 표로 읽는다). 저장소는 그 차례를 보지 않는다 | 14.2절: "코덱은 기록의 단위 표", "단위 표는 그 실행 폴더의 기록 자기 머리의 것이고(`read_run`처럼)". 머리는 기록의 첫 줄이고(`hbs_record.md` 3절) 엔진은 그 뒤에만 잡는다. 머리 앞의 첨부 줄을 거절하려면 새 오류 갈래가 든다(주도 세션에 요청했다). 엔진은 머리 뒤에만 잡으므로 닿지 않는다: 규칙만 적고 새 오류는 두지 않는다(꾸러미 S2-C 결정 46절의 4) |
+| 23 | `read_attachment_lines`는 각 줄의 원문 바이트(LF 포함)와 사건 또는 해석 실패를 함께 준다 | 판정 53.2. 핸들의 경로 제한, 기록 머리의 단위표와 줄 수 상한은 본문 읽기와 같다. 찢긴 마지막 줄도 원문과 오류를 가진 항목이다. 결과 모델은 사건의 번호·원천과 실제 수를 기록의 attach와 대조한다. `read_attachment`는 같은 읽기에서 성공한 본문을 차례로 요구하는 호출이다. |
 | 24 | `read_attachment`의 차례: 잡기의 이름(19), 기록(표, 22), 첨부 파일. 없는 기록은 `Read { path: <폴더>\run.jsonl }`, 없는 첨부 파일(또는 `attachments\`)은 `Read { path: <첨부 파일> }`이고 빈 목록이 아니다 | 정직성 규칙 6: 없는 것은 없다고 보인다 |
 
 ## 14. 계약 29c의 저장 부분 (S2-C2 행 e2)
@@ -208,7 +207,7 @@ S1-13과 계약 21이 이 문서만 읽고 구현하므로 계약 단위가 1~9�
 - `<run folder>\attachments\<handle>.jsonl`. 잡기(`start … as h`) 하나의 항목을 잡는 동안 기록의 줄 꼴로 적는다: 줄마다 같은 코덱, 같은 `source`의 온전한 기록 줄이고 `n`은 그 파일 안에서 0부터 센다. 저장소는 그 파일을 지우지 않는다. 한 실행의 두 잡기는 이름을 나누지 않는다(계획이 살아 있는 이름의 둘째 `start … as`를 거절한다). `stop` 뒤에 다시 쓴 이름은 같은 파일에 번호를 이어 덧붙인다.
 - `append_attachment(handle, body)`: 첫 호출에 파일을 만들고, 기록 줄 하나를 덧붙이고 디스크에 내린 뒤 그 `n`을 돌려준다. 기록의 `append`와 같은 규칙(5절)이다: 원천은 저장소의 것, 코덱은 기록의 단위 표.
 - `read_attachment(folder, handle)`: 그 파일의 줄을 파일 차례의 본문으로 읽는다. 단위 표는 그 실행 폴더의 기록 자기 머리의 것이고(`read_run`처럼) 호출자가 주지 않는다.
-- 본문(S2-N13, 14.4절). `append_attachment`: 잡기의 이름을 보고(장치 이름은 `InvalidName`, 13절 19), 그 파일의 앞 줄이 `Write`로 실패했으면 다시 `Write`, 다른 원천의 머리는 `SourceMismatch`, 코덱이 거절한 줄은 그 파일의 `Line { number: n + 1 }`이고 이 셋은 아무것도 만들거나 쓰지 않는다. 그다음 그 이름의 첫 줄이면 `attachments\`(없을 때)와 파일을 배타적으로 만들고(`Create`, `Exists`, 13절 20), 줄과 LF를 한 번에 쓰고 디스크에 내린 뒤 `n`을 돌려준다. 기록의 `n`과 단위 표는 움직이지 않는다(13절 17, 18, 22). `read_attachment`: 이름, 기록의 표, 첨부 파일의 차례로 읽고(13절 24), 온전한 줄마다 본문 하나이며 `read_run`의 줄 오류를 그 파일의 줄 번호로 주고, 찢긴 마지막 줄은 `Line`이다(13절 21). `n`과 원천은 보지 않는다(13절 23).
+- 본문(S2-N13, 14.4절). `append_attachment`: 잡기의 이름을 보고(장치 이름은 `InvalidName`, 13절 19), 그 파일의 앞 줄이 `Write`로 실패했으면 다시 `Write`, 다른 원천의 머리는 `SourceMismatch`, 코덱이 거절한 줄은 그 파일의 `Line { number: n + 1 }`이고 이 셋은 아무것도 만들거나 쓰지 않는다. 그다음 그 이름의 첫 줄이면 `attachments\`(없을 때)와 파일을 배타적으로 만들고(`Create`, `Exists`, 13절 20), 줄과 LF를 한 번에 쓰고 디스크에 내린 뒤 `n`을 돌려준다. 기록의 `n`과 단위 표는 움직이지 않는다(13절 17, 18, 22). `read_attachment`: 이름, 기록의 표, 첨부 파일의 차례로 읽고(13절 24), 온전한 줄마다 본문 하나이며 `read_run`의 줄 오류를 그 파일의 줄 번호로 주고, 찢긴 마지막 줄은 `MissingLf`다(13절 21). `n`과 원천은 보지 않는다(13절 23).
 - `attach h`의 `resource` 줄이 그 파일을 결과에 넣는다(`hbs_record.md` 4.2절의 `path`). 잡았으나 붙이지 않은 파일도 남고, 그 `stop`(또는 엔진의 해제)의 `resource` 줄이 그것을 부른다. 숨지 않는다.
 
 ### 14.3 S2-N13이 닫는 것
@@ -225,3 +224,54 @@ S1-13과 계약 21이 이 문서만 읽고 구현하므로 계약 단위가 1~9�
 - 2단계 기준 기록 여덟(`s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `demo_fan`, `demo_fan_limit`)을 `append`하면 파일이 기준과 바이트로 같고, `read_run`이 같은 사건을 주며, 그 fold와 종료 코드가 `result_<id>()`, `exit_<id>()`다. `demo_fan`과 `demo_fan_limit`은 머리가 선언한 `rpm`의 양을 기록의 표로 쓰고 읽는다(`stage_two::every_stage_two_reference_record_written_and_read_back_is_its_events_and_its_bytes`).
 - 오류: 거절된 줄과 다른 원천의 머리는 아무것도 쓰지 않는다, 실패한 쓰기 뒤에 그 첨부만 더 받지 않는다, 장치 이름, 저장소가 만들지 않은 파일과 대소문자만 다른 이름, 만들 수 없는 폴더와 파일, 없는 기록과 첨부, 첨부의 찢긴 줄과 나쁜 줄(`attachments`의 나머지 시험). 장치 이름의 전체 목록은 아무것도 열지 않는 단위 시험이 본다(`tests::the_device_names_of_windows_in_any_case_and_nothing_else`). 파일 시스템에서는 `nul`만 해 본다: 검사가 틀려도 장치를 여는 해가 없는 이름이다.
 - 시험으로 일으키지 않은 것: 기록의 첫 머리 앞에 덧붙인 첨부 줄이 머리의 표로 다르게 읽히는 경우(13절 22)는 저장소가 막지 않는 차례라 규칙만 적었다. 대소문자를 가리는 파일 시스템에서 `bus`와 `BUS`가 두 파일이 되는 것은 이 PC의 NTFS에서 일으킬 수 없다.
+
+## 15. 계약 53의 저장 부분 (S3-C2a r1)
+
+기록 타입과 상한은 `hbs_record.md` 20절, 바이트는 `hbs_wire.md` 26절이다. S3-N4r가 다음 공개 입구와 상한·동시 입력 공개를 구현하고 StoreError의 단계 오류를 없앴다(16절).
+
+```rust
+pub struct RunEntry { pub folder: PathBuf, pub started_utc: String, pub run: String }
+pub struct FoldedRun { pub header: Header, pub result: RunResult }
+pub fn list_runs(out: &Path) -> Result<Vec<RunEntry>, StoreError>;
+pub fn read_input(out: &Path, digest: &Digest) -> Result<Vec<u8>, StoreError>;
+pub fn fold_run(folder: &Path) -> Result<FoldedRun, StoreError>;
+// StoreError의 추가 갈래
+// Fold { error: hbs_record::FoldError }
+// TooManyLines { path: PathBuf, limit: u64 }
+```
+
+### 15.1 같은 out의 입력 저장 (R11)
+
+`store_input`은 먼저 주어진 바이트의 SHA-256을 확인한다. 입력 저장소의 최종 이름은 기존처럼 그 digest의 이름이다. 최종 파일에 create_new 후 내용을 쓰는 중간 상태를 다른 실행에게 노출하지 않는다. 같은 디렉터리에 **고유한** 임시 파일을 create_new로 만들고, 전부 쓰고 flush한 뒤 최종 이름에 원자적으로 공개한다. 최종 이름이 이미 있으면 덮지 않고 완전한 기존 바이트와 견준다. 같으면 둘 다 성공, 다르면 Exists다. 경쟁자의 아직 쓰는 임시 파일을 기존 입력으로 읽어 거짓 Exists를 내지 않는다. 전역 임시 번호는 재사용하지 않으며 다른 실행의 임시 파일을 지우지 않는다.
+
+실패는 원래 오류를 보존한다. 임시 파일을 지우지 못한 일도 원문에 추가하여 보인다. 오류 뒤에 다른 저장 경로/방식으로 돌리지 않는다. 성공한 입력은 완전한 파일이고, 실패한 저장이 기존 입력 바이트를 바꾸지 않는다. 실제 쓰기·공개와 동시 쓰기 시험은 N4r 소유다. r1은 옛 store_input의 본문을 바꾸지 않는다.
+
+### 15.2 흐르는 읽기와 상한 (R10)
+
+fold_run은 run.jsonl을 줄 단위로 읽는다. 첫 머리에서 units를 얻고 같은 표로 후속 줄을 decode한 뒤 RecordFold에 넘긴다. 머리와 최종 결과, 찢긴 마지막 줄 이외의 전체 사건 Vec를 만들지 않는다. header는 실제 머리이고 result의 단위/원천을 외부 레지스트리로 대신하지 않는다. 완전한 나쁜 줄·모르는 필드·접기 오류는 각각 기존 Line/UnknownFields/새 Fold 오류다. 끝 LF가 없는 바이트는 MissingLf 오류에 보존하며 접은 결과는 발행하지 않는다.
+
+MAX_RECORD_LINES는 run.jsonl과 각 첨부 파일마다 따로 적용한다. 머리와 꼬리도 센다. 정확히 상한까지 허용하고 다음 줄을 쓰기/접기 전에 TooManyLines로 거부한다. append 실패 뒤 그 파일은 이미 실패한 파일로 남고 줄을 버리며 계속 쓰지 않는다. read_run/read_attachment도 같은 상한을 지킨다. 호스트는 이 오류를 계약 32a의 “기록을 쓸 수 없음”으로 보낸다. 크기 제한을 숨기기 위해 부분 결과를 정상 결과로 내지 않는다.
+
+### 15.3 나열과 입력 읽기 (R14)
+
+list_runs는 주어진 out의 바로 아래 실행 폴더를 `<started_utc>-<run>` 파일 이름의 오름차순으로 돌려준다. 시작 시각/실행 id 문법은 3절 그대로다. inputs는 실행이 아니므로 제외한다. 실행 폴더처럼 다루려는 다른 디렉터리의 잘못된 이름은 InvalidName, 나열/메타데이터를 읽지 못하면 Read다. 나열은 기록의 완전성·유효성 판정이 아니며 폴더가 존재한다는 값이다. 개별 기록을 읽지 않아 나열 비용이 전체 기록 바이트에 비례하지 않는다.
+
+read_input은 out/inputs 안에서 지정 digest의 파일을 읽고 SHA-256을 확인한 뒤 바이트를 준다. 없음/IO는 Read, 내용이 다르면 DigestMismatch다. 프로젝트 원본 경로를 찾아 대신 읽거나 깨진 저장 파일을 덮어 고치지 않는다. out은 호출자가 정한다. 앱의 기본 `.hbstudio/runs` 계산은 계약 36(S3-CX)의 몫이고 저장소가 환경/PATH/현재 디렉터리를 추측하지 않는다. `.gitignore`는 프로젝트 생성이 생기는 4단계다.
+
+### 15.4 구현 경계와 시험
+
+새 입구 셋은 S3-N4r에서 동작한다. surface 시험은 testkit의 target 아래 없는 경로를 넘겨 각각 Read 오류와 파일 부작용 없음을 확인한다. 원자적 공개 경쟁, 같은/다른 바이트, 줄 상한 경계, 기록 머리의 단위, 찢긴 줄, 폴더 순서와 입력 digest는 16절의 실제 IO 시험이 확인한다. 기존 저장/읽기/바이트·판정·종료 코드는 유지한다.
+
+## 16. S3-N4r 구현과 검증
+
+- read_run/read_attachment/fold_run은 공통 Lines 읽기를 쓴다. 한 줄을 복호하고 다음으로 가며, fold_run은 실제 머리와 집계 상태만 보관한다. 완전한 나쁜 줄은 즉시 Line/UnknownFields/Fold 오류다. 꼬리 뒤의 찢긴 줄도 MissingLf다. 빈 파일은 Fold(NoHeader)다.
+- 파일마다 줄 수를 따로 센다. 쓰기·읽기의 백만 번째 줄은 허용하고 다음 완전한 줄은 복호·쓰기 전에 TooManyLines다. 상한 이후 쓰기는 계속 거부되며 기존 바이트가 변하지 않는다. 상한 시험은 이미 성공한 접두의 개수를 주입하고 실제 마지막 줄 쓰기와 그 뒤 파일 바이트를 검사한다. 순수 집계 시험은 백만 줄을 실제 push한다.
+- 입력 저장은 digest를 먼저 확인하고 완전한 기존 파일을 비교한다. 없으면 같은 디렉터리의 `.hbs-input-<pid>-<번호>.tmp`를 create_new로 만든다. 프로세스 전역 원자 번호는 실패해도 재사용하지 않는다. 충돌이면 실패하며 다른 프로세스의 파일을 지우지 않는다. 바이트를 모두 쓰고 sync_all한 뒤 hard_link로 최종 이름을 배타적으로 공개한다. 같은 파일 시스템 안의 원자 이름 추가이며 덮어쓰지 않는다. 지원하지 않는 파일 시스템의 오류는 그대로 Write이고 다른 방식으로 돌리지 않는다.
+- 공개 경쟁에서 이미 최종 이름이 있으면 완전한 바이트를 다시 비교한다. 같으면 성공, 다르면 Exists다. 자기 임시 파일만 지운다. 지우기 실패는 Write로 임시 경로와 원인을 보이며, 앞 실패의 전체 원인 또는 이미 공개된 경로를 detail에 함께 보존한다. 성공 뒤 임시 파일을 남기고 조용히 성공하지 않는다. 파일을 만들지 못한 입력 시험은 이제 실제 실패한 임시 경로를 기대한다.
+- list_runs는 바로 아래 실제 디렉터리의 이름만 읽고 inputs와 일반 파일은 제외한다. 이름의 오름차순이며 개별 기록은 열지 않는다. 디렉터리 심볼릭 링크를 따라가지 않는다. read_input은 주어진 out/inputs의 바이트만 읽고 digest를 다시 검사한다.
+- `tests/stage_three/`: 동결된 기록 26개와 재발행한 정적 거부 둘을 읽어 통째/흐르는 결과·머리를 대조하고 각각의 뒤에 찢긴 바이트를 붙여 원문을 담은 읽기 거부를 확인한다. 새 벤치 머리와 상태 사건도 저장하고 독립 타입 값과 대조한다. 첫 잘못된 줄, 폴더 정렬·기록 없는 폴더 나열, 입력 무결성, 두 감독된 자식 프로세스의 같은 32 MiB 입력 공개를 검사한다. 최종 입력은 하나이고 임시 파일은 없다. 기존 다른 바이트 Exists·같은 바이트 재사용·단위·첨부·찢긴 접두 시험도 유지한다.
+- `src/store.rs`와 `src/read.rs`의 상한 시험, `src/input.rs`의 정리 실패 시험은 각각 쓰기 뒤 상한 검사, 상한 초과 줄 복호, 앞 오류를 삼키는 정리를 잡는다. 손 기준 `fixtures/s3/runs/storage-errors.lines`(판 `hbs-lines 1 record`)에 마지막 허용 번호·잘못된 번호·미지 멤버를 독립적으로 적었다. 전송 키 리터럴을 저장소 소스에 복제하지 않는다. 새 환경 변수·설정·의존성과 lock 변경은 없다. 실제 포트나 네트워크를 열지 않는다.
+
+기록과 첨부의 한 줄은 끝 LF를 포함해 `hbs_record::MAX_RECORD_LINE_BYTES`(4 MiB)까지다. 256 KiB RPC 원문에서 제어 문자가 JSON 이스케이프로 여섯 배까지 늘어날 수 있다. 쓰기는 한도를 넘는 줄을 추가하기 전에 기록 실패를 낸다. 읽기는 한도보다 한 바이트까지만 더 읽고 초과한 줄을 거부한다. LF가 없는 마지막 줄은 번호와 원문 바이트를 담은 오류다.
+
+`fold_run_with(folder, observe)`는 `fold_run`과 같은 한도와 접기를 쓰며 검증한 각 줄을 순서대로 관찰하게 한다. 결과 모델은 원본 판정, 채널 끝 이유 및 첨부 참조를 보존하고 다른 줄을 쌓아 두지 않는다.

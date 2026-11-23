@@ -77,6 +77,38 @@ fn cases() -> Vec<Case> {
     ]
 }
 
+#[test]
+fn the_form_function_matches_every_current_hand_answer() {
+    let registry = std_registry();
+    for case in cases().into_iter().filter(|case| case.row != "F10") {
+        let script = hbs_script::parse(&case.document);
+        let digest = digest('f');
+        let profile = if case.row == "F3" {
+            dut_check_roles()
+        } else {
+            dut_ecu_a()
+        };
+        let files = [SourceFile::new(&case.document, &script, &digest)];
+        let input = PlanInput {
+            files: &files,
+            registry: &registry,
+            pack_groups: &[],
+            listed: &[],
+            dut: (case.row != "F2").then_some(DutInput {
+                profile: &profile,
+                procedures: None,
+            }),
+        };
+        let line = line_id(case.row, &case.document, case.line);
+        assert_eq!(
+            hbs_plan::form(&input, 0, line),
+            Ok(case.answer),
+            "{}",
+            case.row
+        );
+    }
+}
+
 fn form_of<'a>(row: &str, answer: &'a FormAnswer) -> &'a Form {
     match answer {
         FormAnswer::Resolved(form) => form,

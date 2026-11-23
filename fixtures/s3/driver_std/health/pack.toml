@@ -1,0 +1,12 @@
+# hbs-driver-fixture 1 - Invented device, no hardware claim.
+id = "example.health_relay"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "relay.driver.toml"]
+[[driver]]
+id = "example.health_relay"
+implements = ["relay@1"]
+groups = ["readback"]
+transports = ["tcp"]
+descriptor = "relay.driver.toml"

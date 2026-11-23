@@ -21,6 +21,7 @@ mod analysis;
 mod cases;
 mod documents;
 mod project;
+pub mod projection;
 mod settings;
 mod settings_write;
 mod snapshot;
@@ -39,3 +40,16 @@ pub use settings::{
 };
 pub use settings_write::{BrokenCase, SetCase, SetChange, broken_cases, set_cases};
 pub use snapshot::snapshot_lf;
+
+pub fn hold_registry(registries: &mut crate::Registries) {
+    registries.hold_publication = true;
+}
+pub fn release_registry(
+    registries: &mut crate::Registries,
+    cx: &mut gpui::Context<crate::Registries>,
+) {
+    registries.release_publication(cx);
+}
+
+/// Installation and project inputs of the assembled application scenario.
+pub use hbs_files::fixtures::{example_project, product_place};

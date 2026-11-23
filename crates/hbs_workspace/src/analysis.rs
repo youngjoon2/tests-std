@@ -34,7 +34,7 @@ use crate::schedule::Schedule;
 use crate::text_layer::{Language, TextLayer, language};
 use crate::{
     ContextEvent, ContextSnapshot, DocumentEvent, DocumentId, DocumentSnapshot, Documents, Project,
-    ProjectEvent, TestKey, WorkspaceContext,
+    ProjectEvent, ProjectState, TestKey, WorkspaceContext,
 };
 
 /// The most analyses that run on the background executor at one time, all documents together
@@ -128,6 +128,8 @@ pub enum ProcedureProblem {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LayerReason {
+    /// The offered pack files conflict about the owner of a group.
+    PackGroups(hbs_plan::ReachError),
     /// The file's kind has no such layer (a TOML file has no bench layer, a file of no kind has
     /// none at all).
     NotThisKind,
@@ -307,12 +309,19 @@ pub struct DocumentAnalysis {
     pub pack_notes: Arc<[PackNote]>,
     /// The plan of contract 25; only when all three layers are `Done`.
     pub plan: Option<Arc<Plan>>,
+    /// The static card/timeline projection of this key (contract 27 part 4).
+    /// `None` is unavailable, never an empty successful projection.
+    pub projection: Option<Arc<hbs_plan::Projection>>,
+    /// A projection refusal, including its source. Mutually exclusive with `projection`.
+    pub projection_error: Option<hbs_plan::ProjectionError>,
 }
 
 /// Why `Analysis::complete` asked for nothing.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnalysisError {
+    /// The current analysis has not published its inputs yet.
+    AnalysisPending,
     UnknownDocument,
     /// `base` is not the document's current revision.
     StaleBase {
@@ -340,6 +349,8 @@ pub enum AnalysisEvent {
     },
     /// The answer to one `complete` request.
     Completions(Arc<CompletionList>),
+    /// The answer to a keyed, single-line form request (contract 27 part 4).
+    Form(Arc<crate::FormAnswer>),
 }
 
 /// The analysis service as a gpui entity (S2-CG plan G-10).
@@ -394,6 +405,9 @@ struct Open {
     /// What was asked for last: what the current inputs make.
     wanted: Want,
     published: Option<Arc<DocumentAnalysis>>,
+    forms: Option<Arc<crate::form::FormSources>>,
+    run_inputs: Option<crate::RunInputsState>,
+    run_paths: Vec<Option<Arc<Path>>>,
     /// The canonical path of each input of the published analysis, in the order of its
     /// `inputs`; `None` where none could be made.
     canonical: Arc<[Option<Arc<Path>>]>,
@@ -407,6 +421,7 @@ struct Open {
 
 /// One analysis to make on the background executor.
 struct Job {
+    root: Option<Arc<Path>>,
     key: AnalysisKey,
     kind: FileKind,
     path: Arc<Path>,
@@ -423,6 +438,9 @@ struct Job {
 
 /// What one job made.
 struct Made {
+    run_inputs: crate::RunInputsState,
+    run_paths: Vec<Option<Arc<Path>>>,
+    forms: Option<Arc<crate::form::FormSources>>,
     analysis: DocumentAnalysis,
     /// The canonical path of each input of the analysis, in the order of its `inputs`.
     canonical: Vec<Option<Arc<Path>>>,
@@ -434,6 +452,8 @@ struct Made {
 
 /// The layers of an analysis past the text layer, and what they read and found.
 struct Beyond {
+    projection: Option<Result<hbs_plan::Projection, hbs_plan::ProjectionError>>,
+    forms: Option<Arc<crate::form::FormSources>>,
     layers: [LayerState; 3],
     findings: Vec<Finding>,
     inputs: Vec<AnalysisInput>,
@@ -446,6 +466,8 @@ impl Beyond {
     fn only(layers: [LayerState; 3]) -> Beyond {
         Beyond {
             layers,
+            projection: None,
+            forms: None,
             findings: Vec::new(),
             inputs: Vec::new(),
             pack_notes: Vec::new(),
@@ -455,6 +477,53 @@ impl Beyond {
 }
 
 impl Job {
+    fn saved_inputs(
+        &self,
+        text: &TextLayer,
+        beyond: &Beyond,
+        reader: &mut crate::beside::Reader<'_>,
+    ) -> crate::RunInputsState {
+        use crate::{RunInputsReason as Reason, RunInputsState as State};
+        let Some(script) = text.script.as_ref() else {
+            return State::Unavailable(Reason::NotATest);
+        };
+        let Some(leaf) = self.dut.as_ref() else {
+            return State::Unavailable(Reason::NoDutProfile);
+        };
+        if let Some(reason) = beyond.layers.iter().find_map(|layer| match layer {
+            LayerState::Unavailable(reason) => Some(reason),
+            _ => None,
+        }) {
+            return State::Unavailable(Reason::Layer(reason.clone()));
+        }
+        let ready = match &self.registry {
+            Ok(ready) => ready,
+            Err(reason) => return State::Unavailable(Reason::Layer(reason.clone())),
+        };
+        let Some(out) = self
+            .root
+            .as_deref()
+            .and_then(|root| crate::run_folder(root, ready))
+        else {
+            return State::Unavailable(Reason::NoRunFolder);
+        };
+        match crate::run_inputs::saved(
+            crate::run_inputs::Source {
+                key: self.key,
+                path: &self.path,
+                text: &self.text,
+                script,
+                leaf,
+                ready,
+                out,
+            },
+            reader,
+        ) {
+            Ok(inputs) => State::Ready(inputs),
+            Err(reason) => State::Unavailable(reason),
+        }
+    }
+
     /// The analysis of the job (27.32): the text layer, then the registry and the bench layer
     /// with what they read beside the document, the packs it uses and the plan.
     fn run(self) -> Made {
@@ -487,6 +556,8 @@ impl Job {
                             inputs: layers.inputs,
                             pack_notes: layers.pack_notes,
                             plan: layers.plan,
+                            projection: layers.projection,
+                            forms: layers.forms,
                         }
                     }
                     // The bench layer does not run when the registry layer does not, for the
@@ -530,6 +601,15 @@ impl Job {
                 Beyond::only([not_this_kind(), not_this_kind(), not_this_kind()]),
             ),
         };
+        let run_inputs = self.saved_inputs(&text, &beyond, &mut reader);
+        let run_paths = match &run_inputs {
+            crate::RunInputsState::Ready(ready) => ready
+                .files
+                .iter()
+                .map(|input| reader.canonical(&input.path))
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
         let findings: Arc<[Finding]> = if beyond.findings.is_empty() {
             text.findings
         } else {
@@ -547,6 +627,11 @@ impl Job {
         // The plan of contract 25 only when all three layers ran (27.32 item 1): only the bench
         // layer makes one, and it runs only when the text and registry layers did.
         let plan = beyond.plan.map(Arc::new);
+        let (projection, projection_error) = match beyond.projection {
+            Some(Ok(p)) => (Some(Arc::new(p)), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
+        };
         let analysis = DocumentAnalysis {
             key: self.key,
             kind: self.kind,
@@ -560,9 +645,14 @@ impl Job {
             inputs: beyond.inputs.into(),
             pack_notes: beyond.pack_notes.into(),
             plan,
+            projection,
+            projection_error,
         };
         let read = reader.learned();
         Made {
+            run_inputs,
+            run_paths,
+            forms: beyond.forms,
             analysis,
             canonical,
             generation: self.beside.generation(),
@@ -581,6 +671,9 @@ fn usable(state: &RegistryState) -> Result<&RegistryReady, LayerReason> {
         } => ready,
         RegistryState::Loading { previous: None } => return Err(LayerReason::RegistryLoading),
     };
+    if let Some(error) = ready.group_problem() {
+        return Err(LayerReason::PackGroups(error.clone()));
+    }
     match ready.project_file() {
         ProjectFileState::NoFolder | ProjectFileState::NotFound | ProjectFileState::Read(_) => {
             Ok(ready)
@@ -701,6 +794,51 @@ impl Analysis {
         })
     }
 
+    pub fn run_inputs(&self, id: DocumentId) -> crate::RunInputsState {
+        use crate::{RunInputsReason as Reason, RunInputsState as State};
+        let Some(open) = self.find(id) else {
+            return State::Unavailable(Reason::NotATest);
+        };
+        if open.kind != FileKind::Test {
+            return State::Unavailable(Reason::NotATest);
+        }
+        if open.running.is_some()
+            || self.schedule.waiting(id).is_some()
+            || matches!(self.registry.as_ref(), RegistryState::Loading { .. })
+            || open
+                .published
+                .as_ref()
+                .is_none_or(|a| a.key != open.wanted.key)
+        {
+            return State::Unavailable(Reason::Stale);
+        }
+        let mut files: Vec<_> = self
+            .dirty
+            .contains_key(&id)
+            .then(|| open.path.clone())
+            .into_iter()
+            .collect();
+        // A saved import can name the same file differently from Documents::open. Return
+        // the path of the open editor that can actually save it.
+        for input in open.canonical.iter().chain(&open.run_paths).flatten() {
+            if let Some(doc) = self
+                .dirty
+                .iter()
+                .find(|(_, file)| file.as_path() == input.as_ref())
+                .and_then(|(id, _)| self.find(*id))
+                && !files.contains(&doc.path)
+            {
+                files.push(doc.path.clone());
+            }
+        }
+        if !files.is_empty() {
+            return State::Unavailable(Reason::Unsaved(files.into()));
+        }
+        open.run_inputs
+            .clone()
+            .unwrap_or(State::Unavailable(Reason::Stale))
+    }
+
     /// The files of the published analysis of `id` that are open with unsaved edits: the
     /// analysis was made from saved bytes the user no longer sees (27.31 item 7). Empty when
     /// none is, when nothing is published and when `id` is not open.
@@ -777,6 +915,55 @@ impl Analysis {
         Ok(request)
     }
 
+    /// Asks for the form of `line` at `base`. A refusal emits no event.
+    pub fn form(
+        &mut self,
+        id: DocumentId,
+        base: Revision,
+        line: LineId,
+        cx: &mut Context<Self>,
+    ) -> Result<crate::FormRequest, AnalysisError> {
+        let open = self.find(id).ok_or(AnalysisError::UnknownDocument)?;
+        if base != open.revision {
+            return Err(AnalysisError::StaleBase {
+                base,
+                current: open.revision,
+            });
+        }
+        if language(open.kind) != Language::Script {
+            return Err(AnalysisError::Unavailable(LayerReason::NotThisKind));
+        }
+        let key = open.wanted.key;
+        let analysis = open
+            .published
+            .as_ref()
+            .filter(|a| {
+                a.key == key && open.running.is_none() && self.schedule.waiting(id).is_none()
+            })
+            .ok_or(AnalysisError::AnalysisPending)?;
+        for layer in &analysis.layers[..2] {
+            if let LayerState::Unavailable(reason) = layer {
+                return Err(AnalysisError::Unavailable(reason.clone()));
+            }
+        }
+        let sources = open.forms.clone().ok_or(AnalysisError::AnalysisPending)?;
+        let request = crate::FormRequest::from_raw(self.next_request);
+        self.next_request += 1;
+        let working =
+            cx.background_spawn(async move { Arc::new(sources.answer(request, key, line)) });
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let answer = working.await;
+            this.update(cx, |this, cx| {
+                if this.find(id).is_some_and(|open| open.wanted.key == key) {
+                    cx.emit(AnalysisEvent::Form(answer));
+                }
+            })
+            .ok()
+        })
+        .detach();
+        Ok(request)
+    }
+
     fn find(&self, id: DocumentId) -> Option<&Open> {
         self.open.iter().find(|open| open.id == id)
     }
@@ -850,6 +1037,9 @@ impl Analysis {
             revision: snapshot.revision,
             wanted,
             published: None,
+            forms: None,
+            run_inputs: None,
+            run_paths: Vec::new(),
             canonical: Arc::from([]),
             unsaved: Arc::from([]),
             running: None,
@@ -1010,7 +1200,13 @@ impl Analysis {
             self.attached.insert(job, asked);
         }
         let open = &self.open[index];
+        let root = match self._project.read(cx).state().as_ref() {
+            ProjectState::Ready(snapshot) => Some(snapshot.root().clone()),
+            ProjectState::Scanning { root, .. } => Some(root.clone()),
+            _ => None,
+        };
         let work = Job {
+            root,
             key,
             kind: open.kind,
             path: Arc::clone(&open.path),
@@ -1041,6 +1237,9 @@ impl Analysis {
     fn finish(&mut self, id: DocumentId, job: u64, made: Made, cx: &mut Context<Self>) {
         self.schedule.finished(id);
         let Made {
+            run_inputs,
+            run_paths,
+            forms,
             analysis,
             canonical,
             generation,
@@ -1063,6 +1262,9 @@ impl Analysis {
                 let unsaved = unsaved_of(&analysis, &canonical, &self.dirty);
                 let changed = *unsaved != *open.unsaved;
                 open.published = Some(Arc::clone(&analysis));
+                open.forms = forms;
+                open.run_inputs = Some(run_inputs);
+                open.run_paths = run_paths;
                 open.canonical = canonical;
                 open.unsaved = Arc::clone(&unsaved);
                 cx.emit(AnalysisEvent::Updated { id, analysis });
@@ -1091,5 +1293,29 @@ impl Analysis {
             .ok()
         })
         .detach();
+    }
+}
+
+/// Shared words of the layers shown by the source, problems and run views.
+pub fn layer_reason_text(reason: &LayerReason) -> String {
+    match reason {
+        LayerReason::NotThisKind => "이 파일 종류에는 없음".into(),
+        LayerReason::NotToml => "TOML로 읽지 못함".into(),
+        LayerReason::RegistryLoading => "레지스트리를 읽는 중".into(),
+        LayerReason::ProjectFile => "프로젝트 파일에 문제가 있음".into(),
+        LayerReason::NoDutProfile => "DUT 프로필을 고르지 않음".into(),
+        LayerReason::DutProfileNotLoaded(
+            ProfileProblem::Chain(_) | ProfileProblem::Findings(_),
+        ) => "DUT 프로필을 읽지 못함".into(),
+        LayerReason::DutProfileNotLoaded(ProfileProblem::Procedures(_)) => {
+            "DUT 절차 파일을 읽지 못함".into()
+        }
+        LayerReason::ProfileNotLoaded { name, .. } => {
+            format!("프로필을 읽지 못함: {}", name.as_str())
+        }
+        LayerReason::PathNotUnicode => "들여올 파일을 읽지 못함: 경로가 유니코드가 아님".into(),
+        LayerReason::PackGroups(hbs_plan::ReachError::OfferedTwice { id }) => {
+            format!("둘 이상의 파일이 같은 팩 그룹을 선언함 · {}", id.as_text())
+        }
     }
 }

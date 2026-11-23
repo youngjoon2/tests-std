@@ -51,7 +51,7 @@ pub const RUN_FAIL_CURRENT: &str =
 pub const RUN_FAIL_TEARDOWN: &str =
     include_str!("../../../../fixtures/s2/runs/a_fail_teardown.run.jsonl");
 pub const RUN_LIMIT_STATIC: &str =
-    include_str!("../../../../fixtures/s2/runs/a_limit_static.run.jsonl");
+    include_str!("../../../../fixtures/s3/runs/s3_limit_static.run.jsonl");
 pub const RUN_FOREIGN_SETPOINT: &str =
     include_str!("../../../../fixtures/s2/runs/a_foreign_setpoint.run.jsonl");
 pub const RUN_NOTHING: &str = include_str!("../../../../fixtures/s2/runs/a_nothing.run.jsonl");

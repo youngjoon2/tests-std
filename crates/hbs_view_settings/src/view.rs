@@ -500,6 +500,7 @@ impl SettingsView {
             empty,
             unknown,
             theme: None,
+            metrics: None,
         };
         cx.notify();
     }
@@ -1013,6 +1014,7 @@ impl Render for SettingsView {
         let metrics = style.metrics;
         let theme = style.theme;
         self.frame.theme = Some(theme);
+        self.frame.metrics = Some(metrics);
         let mut left = div()
             .flex()
             .flex_col()

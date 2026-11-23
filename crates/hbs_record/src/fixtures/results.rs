@@ -13,6 +13,7 @@ use crate::{EndState, EndStateResult, ExitCode, FaultKind, LineResult, RunResult
 
 fn line(test: &Digest, line: u32, path: &[ScopeSeg], verdict: Verdict) -> LineResult {
     LineResult {
+        blocked_by: None,
         step: at_line(test, line, path),
         verdict,
     }
@@ -28,6 +29,9 @@ fn end(state: EndState) -> Vec<EndStateResult> {
 
 fn complete(tests: Vec<TestResult>, end_states: Vec<EndStateResult>) -> RunResult {
     RunResult {
+        rehearsal: false,
+        control_lost: false,
+        arm_refusal: None,
         complete: true,
         refused: false,
         faults: Vec::new(),
@@ -35,6 +39,7 @@ fn complete(tests: Vec<TestResult>, end_states: Vec<EndStateResult>) -> RunResul
         tests,
         end_states,
         files: Vec::new(),
+        cleanup_failures: Vec::new(),
         attachments: Vec::new(),
     }
 }
@@ -160,6 +165,7 @@ pub fn exit_fail_teardown() -> ExitCode {
 /// `limit_static`: refused at preflight; no test, no end state.
 pub fn result_limit_static() -> RunResult {
     RunResult {
+        arm_refusal: None,
         refused: true,
         ..complete(Vec::new(), Vec::new())
     }
@@ -278,6 +284,7 @@ pub fn exit_peer_faults() -> ExitCode {
 /// `sim_lost`: the port was lost in the window; the test is an error, the end state unknown.
 pub fn result_sim_lost() -> RunResult {
     RunResult {
+        arm_refusal: None,
         faults: vec![FaultKind::PortLost],
         ..complete(
             vec![test(
@@ -301,6 +308,7 @@ pub fn exit_sim_lost() -> ExitCode {
 /// The record of `pass` without its tail: incomplete, so exit 4 before any other code.
 pub fn result_truncated() -> RunResult {
     RunResult {
+        arm_refusal: None,
         complete: false,
         ..result_pass()
     }

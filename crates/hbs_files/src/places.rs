@@ -71,6 +71,12 @@ pub fn app_places(executable: &Path) -> AppPlaces {
     places_with(executable, &known_folder)
 }
 
+/// The engine beside the running executable (`hbs_cli.md` 4): only a path construction,
+/// independent of the known-folder call. The caller supplies the executable's full path.
+pub fn engine_path(executable: &Path) -> PathBuf {
+    executable.with_file_name("hbs.exe")
+}
+
 /// [`app_places`] with the known folders given by `known`.
 fn places_with(
     executable: &Path,

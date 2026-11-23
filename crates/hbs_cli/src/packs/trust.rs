@@ -1,0 +1,311 @@
+use super::{Pack, absolute, bad, line, read, report};
+use crate::{CliError, Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest};
+use hbs_bench::{CommandEntry, DriverBody, RunSpec};
+use hbs_catalog::{PackPlace, PackState};
+use hbs_machine_store::{
+    read::{PackCandidate, StoreRoot, TrustEntry, TrustReader, pack_states},
+    write::MachineStore,
+};
+use std::{
+    io::{BufRead, Read, Write},
+    path::{Path, PathBuf},
+};
+
+fn machine(error: hbs_machine_store::read::StoreError) -> CliError {
+    CliError::Machine(Box::new(error))
+}
+fn version(version: hbs_bench::Version) -> String {
+    format!("{}.{}.{}", version.major, version.minor, version.patch)
+}
+
+fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Project)>, CliError> {
+    let start = absolute(start)?;
+    let root =
+        hbs_files::find_project(&start).map_err(|error| bad(&start, format!("{error:?}")))?;
+    root.map(|root| {
+        let path = root.join(hbs_files::PROJECT_FILE);
+        let input =
+            hbs_files::read_input_limited(&path, None, hbs_files::InputClass::Project.limits())
+                .map_err(|error| bad(&path, format!("{error:?}")))?;
+        let tree = hbs_files::parse_toml(&input.bytes)
+            .map_err(|error| bad(&path, format!("{error:?}")))?;
+        let decoded = hbs_bench::decode_project(&tree);
+        let value = decoded
+            .value
+            .ok_or_else(|| bad(&path, format!("{:?}", decoded.diagnostics)))?;
+        Ok((root, value))
+    })
+    .transpose()
+}
+
+fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliError> {
+    let folder = &pack.found.folder;
+    if folder == &absolute(install.packs())?.join(pack.manifest.id.as_str()) {
+        return Err(bad(folder, "제품 팩은 설치 확인 표로만 확인한다"));
+    }
+    if let Some(user) = install.user_packs()
+        && folder
+            == &absolute(user)?
+                .join(pack.manifest.id.as_str())
+                .join(version(pack.manifest.version))
+    {
+        return Ok(PackPlace::User);
+    }
+    if let Some((root, _)) = project(&folder.join("pack.toml"))?
+        && folder == &hbs_files::project_pack_place(&root).join(pack.manifest.id.as_str())
+    {
+        return Ok(PackPlace::Project);
+    }
+    Err(bad(
+        folder,
+        "사용자 또는 프로젝트 팩 자리에 설치된 폴더가 아님",
+    ))
+}
+
+pub(crate) fn enable(
+    request: &PackEnableRequest,
+    install: &Install,
+    root: &StoreRoot,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackEnableCode, CliError> {
+    let result = enable_inner(request, install, root, input, out);
+    if let Err(error) = &result {
+        report(error, err);
+    }
+    result
+}
+
+fn enable_inner(
+    request: &PackEnableRequest,
+    install: &Install,
+    root: &StoreRoot,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+) -> Result<PackEnableCode, CliError> {
+    let pack = read(&request.folder)?;
+    let place = place(&pack, install)?;
+    let runs = pack
+        .manifest
+        .drivers
+        .iter()
+        .filter_map(|driver| match &driver.body {
+            DriverBody::Run(run) => Some(run),
+            _ => None,
+        })
+        .chain(
+            pack.manifest
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    CommandEntry::Code(command) => Some(&command.run),
+                    _ => None,
+                }),
+        )
+        .collect::<Vec<_>>();
+    let needs_interpreter = runs
+        .iter()
+        .any(|run| matches!(run, RunSpec::Interpreter { .. }));
+    if needs_interpreter != request.interpreter.is_some()
+        || request
+            .interpreter
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+    {
+        return Err(bad(
+            &request.folder,
+            "인터프리터 선언에는 명시한 절대 경로 하나가 필요하고 선언이 없으면 경로를 받지 않음",
+        ));
+    }
+    line(
+        out,
+        format!(
+            "팩 {} {}",
+            pack.manifest.id.as_str(),
+            version(pack.manifest.version)
+        ),
+    )?;
+    line(out, format!("라이선스: {}", pack.manifest.license))?;
+    if runs.is_empty() {
+        line(out, "코드 없음")?;
+    }
+    for run in &runs {
+        line(out, format!("실행 선언: {run:?}"))?;
+    }
+    if let Some(path) = &request.interpreter {
+        line(out, format!("인터프리터: {}", path.display()))?;
+    }
+    for driver in &pack.manifest.drivers {
+        line(
+            out,
+            format!(
+                "드라이버 {} 통신 수단: {}",
+                driver.id.as_str(),
+                driver
+                    .transports
+                    .iter()
+                    .map(|name| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )?;
+    }
+    for (name, file) in &pack.files {
+        line(out, format!("file {name} {}", file.digest.as_str()))?;
+    }
+    line(out, format!("팩 해시: {}", pack.digest.as_str()))?;
+    line(
+        out,
+        "해시 범위 밖: 외부 코드, 인터프리터, 실제 장비. 샌드박스 없음",
+    )?;
+    line(
+        out,
+        format!("허용할 팩 id를 그대로 입력: {}", pack.manifest.id.as_str()),
+    )?;
+    out.flush()
+        .map_err(|error| bad(&request.folder, format!("출력: {error}")))?;
+    let mut confirmation = Vec::new();
+    input
+        .take(4097)
+        .read_until(b'\n', &mut confirmation)
+        .map_err(|error| bad(&request.folder, format!("확인 입력: {error}")))?;
+    if confirmation.len() > 4096 || confirmation.last() != Some(&b'\n') {
+        return Ok(PackEnableCode::IdMismatch);
+    }
+    if confirmation.last() == Some(&b'\n') {
+        confirmation.pop();
+        if confirmation.last() == Some(&b'\r') {
+            confirmation.pop();
+        }
+    }
+    if confirmation != pack.manifest.id.as_str().as_bytes() {
+        return Ok(PackEnableCode::IdMismatch);
+    }
+    let current = read(&request.folder)?;
+    if current.digest != pack.digest {
+        return Err(bad(&request.folder, "확인하는 동안 팩 바이트가 바뀜"));
+    }
+    MachineStore::open_writer(root.clone())
+        .map_err(machine)?
+        .enable_pack(TrustEntry {
+            pack: pack.manifest.id,
+            version: pack.manifest.version,
+            place,
+            digest: pack.digest.clone(),
+            interpreter: request.interpreter.clone(),
+        })
+        .map_err(machine)?;
+    line(out, format!("허용 기록: {}", pack.digest.as_str()))?;
+    Ok(PackEnableCode::Enabled)
+}
+
+pub(crate) fn list(
+    request: &PackListRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<PackListCode, CliError> {
+    let result = list_inner(request, install, root, out);
+    if let Err(error) = &result {
+        report(error, err);
+    }
+    result
+}
+
+fn list_inner(
+    request: &PackListRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+) -> Result<PackListCode, CliError> {
+    let project = request
+        .project
+        .as_ref()
+        .map(|folder| project(&folder.join(hbs_files::PROJECT_FILE)))
+        .transpose()?
+        .flatten();
+    if let Some(folder) = &request.project
+        && project.is_none()
+    {
+        return Err(bad(folder, "프로젝트 파일 없음"));
+    }
+    let places = hbs_files::PackPlaces {
+        product: Some(absolute(install.packs())?),
+        user: install.user_packs().map(absolute).transpose()?,
+        project: project
+            .as_ref()
+            .map(|(root, _)| hbs_files::project_pack_place(root)),
+    };
+    let mut parts =
+        hbs_files::load_registry(&places, project.as_ref().map(|(_, project)| project), &[]);
+    apply_trust(&mut parts, root)?;
+    for part in &parts.packs {
+        if let Some(manifest) = &part.manifest {
+            let status = match part.state {
+                PackState::Product => "제품 자리(확인됨)",
+                PackState::ProductUnverified => "제품 자리(미검증)",
+                PackState::NotEnabled => "허용 안 됨",
+                PackState::Changed => "허용 뒤 바뀜",
+                PackState::Development => "개발 중",
+                PackState::Enabled => "허용 기록",
+            };
+            line(
+                out,
+                format!(
+                    "{} {} {} {status} {}",
+                    part.place.as_str(),
+                    manifest.id.as_str(),
+                    manifest.version,
+                    part.digest
+                        .as_ref()
+                        .map_or("제공 안 됨", |digest| digest.as_str())
+                ),
+            )?;
+        }
+    }
+    let registry = hbs_catalog::Registry::build(parts, hbs_schema::UnitTable::product());
+    let mut failed = false;
+    for problem in registry.problems() {
+        failed |= !matches!(problem, hbs_catalog::RegistryProblem::PlaceNotRead { .. });
+        line(out, format!("hbs: 레지스트리 문제: {problem:?}"))?;
+    }
+    Ok(if failed {
+        PackListCode::Errored
+    } else {
+        PackListCode::Listed
+    })
+}
+
+pub(crate) fn apply_trust(
+    parts: &mut hbs_catalog::RegistryParts,
+    root: &StoreRoot,
+) -> Result<(), CliError> {
+    let trust = TrustReader::open(root.clone())
+        .map_err(machine)?
+        .read_trust()
+        .map_err(machine)?;
+    for part in &mut parts.packs {
+        let (Some(manifest), Some(digest)) = (&part.manifest, &part.digest) else {
+            continue;
+        };
+        if part.place == PackPlace::Product {
+            continue;
+        }
+        let version = hbs_bench::Version::parse(&manifest.version)
+            .ok_or_else(|| bad(root.as_path(), "적재된 팩 판의 꼴이 올바르지 않음"))?;
+        let candidate = PackCandidate {
+            pack: manifest.id.clone(),
+            version,
+            place: part.place,
+            digest: digest.clone(),
+        };
+        let states = pack_states(&trust, &[candidate]).map_err(machine)?;
+        part.state = states
+            .first()
+            .ok_or_else(|| bad(root.as_path(), "팩 신뢰 상태 없음"))?
+            .state;
+    }
+    Ok(())
+}

@@ -1,0 +1,10 @@
+# hbs-conformance-refusal 1
+# No executable payload exists: the manifest alone must refuse code-adapter testing.
+id = "example.code"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "never-start.exe"]
+[[driver]]
+id = "example.code"
+run = { program = "never-start.exe" }

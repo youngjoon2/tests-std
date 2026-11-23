@@ -94,34 +94,56 @@ pub(crate) fn files_of<'a>(
     }
 }
 
-/// The files of a plan input (`hbs_cli.md` 20.4 A10): `closed` (the document and its closure),
-/// then the procedure file when there is one, then the command file of every pack group of the
-/// registry (27.30 item 9). The second value is where each group's file is
-/// (`PlanInput::pack_groups`), the third where the procedure file is.
+pub(crate) struct GroupInputs<'a> {
+    pub(crate) files: Vec<SourceFile<'a>>,
+    pub(crate) groups: Vec<(CommandId, usize)>,
+    pub(crate) procedures: Option<usize>,
+}
+
+/// One file per reached physical group source, after the optional procedure.
 pub(crate) fn with_pack_groups<'a>(
-    closed: Vec<SourceFile<'a>>,
+    mut files: Vec<SourceFile<'a>>,
     procedure: Option<&'a Procedure>,
     ready: &'a RegistryReady,
-) -> (Vec<SourceFile<'a>>, Vec<(CommandId, usize)>, Option<usize>) {
-    let mut files = closed;
-    let procedures = procedure.map(|procedure| {
-        files.push(SourceFile::new(
-            &procedure.document,
-            &procedure.script,
-            &procedure.digest,
-        ));
+) -> Result<GroupInputs<'a>, hbs_plan::ReachError> {
+    if let Some(error) = ready.group_problem() {
+        return Err(error.clone());
+    }
+    let procedures = procedure.map(|p| {
+        files.push(SourceFile::new(&p.document, &p.script, &p.digest));
         files.len() - 1
     });
-    let mut pack_groups = Vec::with_capacity(ready.pack_groups().len());
-    for group in ready.pack_groups().iter() {
-        pack_groups.push((group.id.clone(), files.len()));
+    let offered: Vec<_> = ready
+        .offers()
+        .iter()
+        .map(|offer| hbs_plan::OfferedGroup {
+            script: &ready.pack_groups()[offer.first].script,
+            ids: &offer.ids,
+        })
+        .collect();
+    let scripts: Vec<_> = files.iter().map(|file| file.script).collect();
+    let reached = hbs_plan::reached_pack_groups(&scripts, &ready.snapshot().registry, &offered)?;
+    let mut indices = HashMap::new();
+    for index in reached.files {
+        let group = &ready.pack_groups()[ready.offers()[index].first];
+        indices.insert(index, files.len());
         files.push(SourceFile::new(
             &group.document,
             &group.script,
             &group.digest,
         ));
     }
-    (files, pack_groups, procedures)
+    // Every group index is one of the files of the very same ReachedGroups.
+    let groups = reached
+        .groups
+        .into_iter()
+        .map(|(id, index)| (id, indices[&index]))
+        .collect();
+    Ok(GroupInputs {
+        files,
+        groups,
+        procedures,
+    })
 }
 
 /// A DUT profile resolved from its chain (27.32 item 1: `hbs_files::read_profile_chain`,
@@ -137,7 +159,7 @@ impl LoadedProfile {
     /// The file of the layer that wrote an item whose ancestor is `source`
     /// (`DutProfile::source_of`): the leaf's when `source` is `None` (`hbs_cli.md` 20.4,
     /// "조상이 쓴 경로").
-    fn layer_of(&self, source: Option<&hbs_schema::Name>) -> &Path {
+    pub(crate) fn layer_of(&self, source: Option<&hbs_schema::Name>) -> &Path {
         let found = match source {
             None => self.layers.first(),
             Some(name) => self
@@ -265,7 +287,7 @@ fn procedure(
     let layer = loaded.layer_of(loaded.profile.source_of("procedures"));
     let path = resolve_sibling(layer, &written.value)
         .map_err(|error| ProfileProblem::Procedures(ProcedureProblem::Input(error)))?;
-    let file = reader.file(&path);
+    let file = reader.file(&path, hbs_files::InputClass::Procedure);
     let file = match &*file {
         Ok(file) => file,
         Err(error) => {
@@ -330,6 +352,8 @@ impl Inputs {
 
 /// What the registry and bench layers of a `.hbt` document give (27.32 item 1).
 pub(crate) struct ScriptLayers {
+    pub(crate) projection: Option<Result<hbs_plan::Projection, hbs_plan::ProjectionError>>,
+    pub(crate) forms: Option<Arc<crate::form::FormSources>>,
     pub(crate) registry: LayerState,
     pub(crate) bench: LayerState,
     /// The findings of the registry layer, then those of the bench layer.
@@ -359,8 +383,8 @@ pub(crate) struct ScriptLayers {
 /// of its own lines.
 pub(crate) fn script_layers(
     path: &Path,
-    document: &TextDocument,
-    script: &Script,
+    document: &Arc<TextDocument>,
+    script: &Arc<Script>,
     ready: &RegistryReady,
     dut: Option<&Path>,
     reader: &mut Reader<'_>,
@@ -375,6 +399,8 @@ pub(crate) fn script_layers(
             inputs: Vec::new(),
             pack_notes: pack_notes(script, registry),
             plan: None,
+            projection: None,
+            forms: None,
         };
     }
     let digest = hbs_files::digest(document.as_bytes());
@@ -386,34 +412,69 @@ pub(crate) fn script_layers(
             inputs.add(Path::new(read), file.digest);
         }
     }
-    let (files, pack_groups, _) = with_pack_groups(closed.clone(), None, ready);
-    let unbound = build(&PlanInput {
+    let GroupInputs {
+        files,
+        groups: pack_groups,
+        ..
+    } = match with_pack_groups(closed.clone(), None, ready) {
+        Ok(grouped) => grouped,
+        Err(error) => {
+            let reason = LayerReason::PackGroups(error);
+            return ScriptLayers {
+                registry: LayerState::Unavailable(reason.clone()),
+                bench: LayerState::Unavailable(reason),
+                findings: vec![],
+                inputs: inputs.read,
+                pack_notes: pack_notes(script, registry),
+                plan: None,
+                projection: None,
+                forms: None,
+            };
+        }
+    };
+    let unbound_input = PlanInput {
         files: &files,
         pack_groups: &pack_groups,
         registry,
         dut: None,
         listed: &[],
-    });
+    };
+    let unbound = build(&unbound_input);
     let mut findings: Vec<Finding> = found(
         difference(unbound.diagnostics(), &script.diagnostics),
         CheckLayer::Registry,
     )
     .collect();
-    let bench = bench_plan(&closed, script, ready, dut, &mut inputs, reader);
-    let (bench, plan) = match bench {
-        Ok(plan) => {
+    let bench = bench_plan(&closed, script, ready, dut, &mut inputs, reader, |input| {
+        crate::form::FormSources::capture(input, ready, document, script)
+    });
+    let (bench, plan, projection, forms) = match bench {
+        Ok((plan, forms)) => {
             findings.extend(found(
                 difference(plan.diagnostics(), unbound.diagnostics()),
                 CheckLayer::Bench,
             ));
-            (LayerState::Done, Some(plan))
+            let projection = hbs_plan::project(&plan, 0);
+            (LayerState::Done, Some(plan), Some(projection), Some(forms))
         }
-        Err(reason) => (LayerState::Unavailable(reason), None),
+        Err(reason) => (
+            LayerState::Unavailable(reason),
+            None,
+            Some(hbs_plan::project(&unbound, 0)),
+            Some(crate::form::FormSources::capture(
+                &unbound_input,
+                ready,
+                document,
+                script,
+            )),
+        ),
     };
     ScriptLayers {
         registry: LayerState::Done,
         bench,
         findings,
+        projection,
+        forms,
         inputs: inputs.read,
         pack_notes: pack_notes(script, registry),
         plan,
@@ -430,7 +491,8 @@ fn bench_plan(
     dut: Option<&Path>,
     inputs: &mut Inputs,
     reader: &mut Reader<'_>,
-) -> Result<Plan, LayerReason> {
+    capture: impl FnOnce(&PlanInput<'_>) -> Arc<crate::form::FormSources>,
+) -> Result<(Plan, Arc<crate::form::FormSources>), LayerReason> {
     let Some(leaf) = dut else {
         return Err(LayerReason::NoDutProfile);
     };
@@ -469,9 +531,13 @@ fn bench_plan(
             })
         })
         .collect();
-    let (files, pack_groups, procedures) =
-        with_pack_groups(closed.to_vec(), procedure.as_ref(), ready);
-    Ok(build(&PlanInput {
+    let GroupInputs {
+        files,
+        groups: pack_groups,
+        procedures,
+    } = with_pack_groups(closed.to_vec(), procedure.as_ref(), ready)
+        .map_err(LayerReason::PackGroups)?;
+    let input = PlanInput {
         files: &files,
         pack_groups: &pack_groups,
         registry,
@@ -480,7 +546,8 @@ fn bench_plan(
             procedures,
         }),
         listed: &listed,
-    }))
+    };
+    Ok((build(&input), capture(&input)))
 }
 
 /// The registry layer of a TOML document (27.32 item 2): the findings of the decoder of its
