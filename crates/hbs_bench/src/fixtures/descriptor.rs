@@ -127,6 +127,7 @@ pub fn descriptor_relay8() -> Descriptor {
         streams: Vec::new(),
         vendor: Vec::new(),
         sim: Some(SimTable {
+            samples: Vec::new(),
             per_channel: true,
             state: vec![(
                 named("relay", 745, 750),

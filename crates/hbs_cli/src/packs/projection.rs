@@ -11,6 +11,7 @@ fn params(params: &[hbs_catalog::Param], units: &UnitTable) -> Result<Vec<c::Par
             let test_value = if param.required && param.default.is_none() && param.range.is_none() {
                 match &param.value_type {
                     ValueType::Int => Some(Value::Int(1)),
+                    ValueType::Bytes => Some(Value::Bytes(vec![0, 255])),
                     ValueType::Quantity(dimension) => {
                         let one = Decimal::parse("1")
                             .map_err(|error| format!("test stimulus: {error:?}"))?;

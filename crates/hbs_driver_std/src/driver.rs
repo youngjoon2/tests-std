@@ -503,11 +503,20 @@ impl Device for Driver {
             .ok_or_else(|| io::error(ErrorKind::Unsupported, "stream template is absent"))?;
         let values = action::common(&self.loaded, &opened.target, request.channel.as_deref())
             .map_err(io::rejected)?;
-        let start = Action {
-            bytes: action::bytes(&self.loaded, &template.start, &values, opened.unit)
-                .map_err(io::rejected)?,
-            reply: None,
-            auxiliaries: false,
+        let (start, stop) = match &template.commands {
+            Some((start, stop)) => (
+                Some(Action {
+                    bytes: action::bytes(&self.loaded, start, &values, opened.unit)
+                        .map_err(io::rejected)?,
+                    reply: None,
+                    auxiliaries: false,
+                }),
+                Some(
+                    action::bytes(&self.loaded, stop, &values, opened.unit)
+                        .map_err(io::rejected)?,
+                ),
+            ),
+            None => (None, None),
         };
         let stream = Stream {
             id: subscription.into(),
@@ -521,8 +530,7 @@ impl Device for Driver {
                 map: template.map.clone(),
                 origin: reading.origin,
             },
-            stop: action::bytes(&self.loaded, &template.stop, &values, opened.unit)
-                .map_err(io::rejected)?,
+            stop,
         };
         opened
             .handle

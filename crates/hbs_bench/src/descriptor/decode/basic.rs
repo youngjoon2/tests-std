@@ -21,6 +21,7 @@ impl Reader<'_> {
             let text = self.text(&entry.value)?;
             let kind = match text {
                 "ascii" => FramingKind::Ascii,
+                "slcan" => FramingKind::Slcan,
                 "scpi" => FramingKind::Scpi,
                 "hex" => FramingKind::HexFrame,
                 "modbus_rtu" => FramingKind::ModbusRtu,
@@ -92,6 +93,7 @@ impl Reader<'_> {
         if let Some(kind) = kind {
             let forbidden: &[&str] = match kind {
                 FramingKind::Ascii => &["opc", "checksum"],
+                FramingKind::Slcan => &["opc", "checksum", "error_drain"],
                 FramingKind::Scpi => &["checksum"],
                 FramingKind::HexFrame | FramingKind::ModbusRtu => {
                     &["terminator", "opc", "error_drain"]
@@ -106,13 +108,25 @@ impl Reader<'_> {
                     );
                 }
             }
-            if matches!(kind, FramingKind::Ascii | FramingKind::Scpi)
-                && table.get("terminator").is_none()
+            if matches!(
+                kind,
+                FramingKind::Ascii | FramingKind::Scpi | FramingKind::Slcan
+            ) && table.get("terminator").is_none()
             {
                 self.add(
                     DescriptorKind::KeyMissing,
                     table.range,
                     "line framing needs terminator",
+                );
+            }
+            if kind == FramingKind::Slcan
+                && let Some(end) = &terminator
+                && end.value != "\r"
+            {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    end.range,
+                    "SLCAN requires a single CR terminator",
                 );
             }
             if kind == FramingKind::ModbusRtu

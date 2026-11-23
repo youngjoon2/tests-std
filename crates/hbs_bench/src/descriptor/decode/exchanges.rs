@@ -148,17 +148,27 @@ impl Reader<'_> {
             let Some(table) = self.table(&entry.value) else {
                 continue;
             };
-            self.keys(
-                table,
-                &["start", "stop", "reply", "map"],
-                &["start", "stop", "reply"],
-            );
-            let start = table
-                .get("start")
-                .and_then(|entry| self.template(&entry.value, TemplateContext::Send));
-            let stop = table
-                .get("stop")
-                .and_then(|entry| self.template(&entry.value, TemplateContext::Send));
+            let passive = table
+                .get("passive")
+                .and_then(|entry| self.bool(&entry.value))
+                == Some(true);
+            let commands = if passive {
+                self.keys(table, &["passive", "reply", "map"], &["reply"]);
+                None
+            } else {
+                self.keys(
+                    table,
+                    &["passive", "start", "stop", "reply", "map"],
+                    &["start", "stop", "reply"],
+                );
+                let start = table
+                    .get("start")
+                    .and_then(|entry| self.template(&entry.value, TemplateContext::Send));
+                let stop = table
+                    .get("stop")
+                    .and_then(|entry| self.template(&entry.value, TemplateContext::Send));
+                start.zip(stop)
+            };
             let reply = table
                 .get("reply")
                 .and_then(|entry| self.template(&entry.value, TemplateContext::Reply));
@@ -167,11 +177,12 @@ impl Reader<'_> {
                 reply.as_ref(),
                 table.get("reply").is_some(),
             );
-            if let (Some(name), Some(start), Some(stop), Some(reply)) = (name, start, stop, reply) {
+            if let (Some(name), Some(reply)) = (name, reply)
+                && (passive || commands.is_some())
+            {
                 streams.push(StreamTemplate {
                     name,
-                    start,
-                    stop,
+                    commands,
                     reply,
                     map,
                 });

@@ -473,8 +473,10 @@ fn stream_and_auxiliary_templates_have_only_their_own_declared_sources() {
                 end: 4007,
             },
         },
-        start: send("START {channel} {level}", 4010),
-        stop: send("STOP {channel} {level}", 4050),
+        commands: Some((
+            send("START {channel} {level}", 4010),
+            send("STOP {channel} {level}", 4050),
+        )),
         reply: template("{state:word}", 4100, TemplateContext::Reply),
         map: Vec::new(),
     });
@@ -498,13 +500,13 @@ fn stream_and_auxiliary_templates_have_only_their_own_declared_sources() {
         descriptor.kick.as_ref().unwrap().range,
     );
     descriptor.kick = Some(send("KICK", 4200));
-    descriptor.streams[0].stop = send("STOP {undeclared}", 4050);
+    descriptor.streams[0].commands.as_mut().unwrap().1 = send("STOP {undeclared}", 4050);
     bad(
         validate(&descriptor, std::slice::from_ref(&kind), &[]),
         "template-type",
-        descriptor.streams[0].stop.range,
+        descriptor.streams[0].commands.as_ref().unwrap().1.range,
     );
-    descriptor.streams[0].stop = send("STOP", 4050);
+    descriptor.streams[0].commands.as_mut().unwrap().1 = send("STOP", 4050);
     descriptor.health.as_mut().unwrap().exchange.reply =
         template("{state:word}", 4320, TemplateContext::Reply);
     bad(

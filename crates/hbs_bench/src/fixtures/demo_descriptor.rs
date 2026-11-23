@@ -288,8 +288,7 @@ pub fn descriptor_demo_fan() -> Descriptor {
         health: None,
         streams: vec![StreamTemplate {
             name: member("stream", "alarm"),
-            start: line("ALARM ON", 0),
-            stop: line("ALARM OFF", 0),
+            commands: Some((line("ALARM ON", 0), line("ALARM OFF", 0))),
             reply: template(
                 0,
                 vec![
@@ -323,6 +322,7 @@ pub fn descriptor_demo_fan() -> Descriptor {
             }],
         }],
         sim: Some(SimTable {
+            samples: Vec::new(),
             per_channel: false,
             state: vec![
                 state("target", SettingAtom::Text("0".into()), "\"0\""),

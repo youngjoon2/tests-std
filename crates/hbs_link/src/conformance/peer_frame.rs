@@ -65,6 +65,39 @@ fn kind(framing: &Framing) -> Option<Checksum> {
     }
 }
 
+// Parse data-frame boundaries independently of both the driver and [sim] capture rules.
+fn slcan_body(body: &[u8], framing: &Framing) -> Result<(), String> {
+    if framing.kind != FramingKind::Slcan {
+        return Ok(());
+    }
+    let (width, limit) = match body.first() {
+        Some(b't') => (3, 0x7ff),
+        Some(b'T') => (8, 0x1fff_ffff),
+        _ => return Ok(()),
+    };
+    let digits = body.get(1..=width).ok_or("peer: short CAN identifier")?;
+    if !digits.iter().all(u8::is_ascii_hexdigit) {
+        return Err("peer: invalid CAN identifier".into());
+    }
+    let id = u32::from_str_radix(
+        std::str::from_utf8(digits).map_err(|_| "peer: CAN digits")?,
+        16,
+    )
+    .map_err(|_| "peer: invalid CAN identifier")?;
+    let count = body
+        .get(width + 1)
+        .copied()
+        .filter(|b| (b'0'..=b'8').contains(b))
+        .ok_or("peer: invalid CAN DLC")?
+        - b'0';
+    let data = &body[width + 2..];
+    if id > limit || data.len() != usize::from(count) * 2 || !data.iter().all(u8::is_ascii_hexdigit)
+    {
+        return Err("peer: out-of-range or malformed CAN data frame".into());
+    }
+    Ok(())
+}
+
 pub(super) fn unpack(bytes: &[u8], framing: &Framing) -> Result<String, String> {
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
         return Err("peer: empty or overlong frame".into());
@@ -88,6 +121,7 @@ pub(super) fn unpack(bytes: &[u8], framing: &Framing) -> Result<String, String> 
         {
             return Err("peer: extra line or embedded terminator".into());
         }
+        slcan_body(body, framing)?;
         return String::from_utf8(body.to_vec()).map_err(|_| "peer: non-UTF-8 line".into());
     }
     let mut body = bytes;
@@ -125,6 +159,10 @@ pub(super) fn pack(text: &str, framing: &Framing) -> Result<Vec<u8>, String> {
         if ending.is_empty() || text.contains(ending) || text.contains(['\r', '\n']) {
             return Err("peer: invalid reply line".into());
         }
+        if framing.kind == FramingKind::Slcan && text.as_bytes() == [7] {
+            return Ok(vec![7]);
+        }
+        slcan_body(text.as_bytes(), framing)?;
         let mut bytes = text.as_bytes().to_vec();
         bytes.extend_from_slice(ending.as_bytes());
         if bytes.len() > MAX_BYTES {

@@ -131,7 +131,14 @@ impl Worker {
                 if self.streams.len() >= hbs_adapter::MAX_STREAMS {
                     return Err(io::rejected("stream bound reached"));
                 }
-                let answer = self.execute(action, job.deadline, false, None)?;
+                let answer = match action {
+                    Some(action) => self.execute(action, job.deadline, false, None)?,
+                    None => Answer {
+                        outcome: Outcome::Done,
+                        values: Vec::new(),
+                        raw: Vec::new(),
+                    },
+                };
                 self.streams.push(Stream {
                     id: stream.id.clone(),
                     reply: stream.reply.clone(),
@@ -143,7 +150,7 @@ impl Worker {
                 for stop in self
                     .streams
                     .iter()
-                    .map(|stream| stream.stop.clone())
+                    .filter_map(|stream| stream.stop.clone())
                     .collect::<Vec<_>>()
                 {
                     self.write(&stop, job.deadline, true)?;
@@ -436,6 +443,18 @@ impl Worker {
                 action.bytes.get(1).copied(),
             );
             let values = match decoded {
+                Ok(frame::Response::SlcanRefused) => {
+                    self.log(DeviceError {
+                        kind: ErrorKind::Rejected,
+                        detail: Some("SLCAN BEL".into()),
+                        received: Some(raw.clone()),
+                    });
+                    return Ok(Answer {
+                        outcome: Outcome::Rejected,
+                        values: Vec::new(),
+                        raw,
+                    });
+                }
                 Ok(frame::Response::DeviceRefused(code)) => {
                     self.log(DeviceError {
                         kind: ErrorKind::Rejected,
@@ -544,6 +563,17 @@ impl Worker {
             {
                 length = Some(5);
             }
+            if self.loaded.descriptor.framing.kind == FramingKind::Slcan && raw.last() == Some(&7) {
+                if raw.len() == 1 {
+                    return Ok(raw);
+                }
+                self.tainted = true;
+                return Err(DeviceError {
+                    kind: ErrorKind::OutcomeUnknown,
+                    detail: Some("BEL inside partial SLCAN frame".into()),
+                    received: Some(raw),
+                });
+            }
             let complete = if let Some(length) = length {
                 raw.len() == length
             } else {
@@ -638,6 +668,15 @@ impl Worker {
                 Ok(_) => self.idle_raw.push(byte[0]),
                 Err(e) => return Err(io::transport(e, true, std::mem::take(&mut self.idle_raw))),
             }
+            if self.loaded.descriptor.framing.kind == FramingKind::Slcan
+                && self.idle_raw.last() == Some(&7)
+            {
+                return Err(DeviceError {
+                    kind: ErrorKind::OutcomeUnknown,
+                    detail: Some("unsolicited SLCAN BEL".into()),
+                    received: Some(std::mem::take(&mut self.idle_raw)),
+                });
+            }
             if self.idle_raw.len() >= template::MAX_BYTES {
                 return Err(io::rejected("stream line exceeds byte bound"));
             }
@@ -651,8 +690,13 @@ impl Worker {
             {
                 let raw = std::mem::take(&mut self.idle_raw);
                 let frame::Response::Body(body) =
-                    frame::decode(&raw, &self.loaded.descriptor.framing, self.unit, None)
-                        .map_err(io::rejected)?
+                    frame::decode(&raw, &self.loaded.descriptor.framing, self.unit, None).map_err(
+                        |reason| DeviceError {
+                            kind: ErrorKind::OutcomeUnknown,
+                            detail: Some(reason),
+                            received: Some(raw.clone()),
+                        },
+                    )?
                 else {
                     return Err(io::rejected("stream has no line body"));
                 };

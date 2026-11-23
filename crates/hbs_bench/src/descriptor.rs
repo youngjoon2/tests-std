@@ -51,6 +51,7 @@ pub enum FramingKind {
     Scpi,
     HexFrame,
     ModbusRtu,
+    Slcan,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,8 +148,8 @@ pub struct HealthTemplate {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamTemplate {
     pub name: Spanned<Name>,
-    pub start: Template,
-    pub stop: Template,
+    /// None denotes an explicitly passive subscription: no start or stop bytes.
+    pub commands: Option<(Template, Template)>,
     pub reply: Template,
     pub map: Vec<WordMap>,
 }
@@ -162,6 +163,8 @@ pub struct VendorVerb {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SimTable {
+    /// Handwritten spontaneous message bodies, keyed by passive subscription.
+    pub samples: Vec<(Spanned<Name>, Spanned<String>)>,
     pub per_channel: bool,
     pub state: Vec<(Spanned<Name>, Spanned<SettingAtom>)>,
     pub rules: Vec<SimRule>,

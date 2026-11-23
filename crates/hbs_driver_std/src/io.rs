@@ -61,7 +61,7 @@ pub struct Answer {
 pub struct Stream {
     pub id: String,
     pub reply: Reply,
-    pub stop: Vec<u8>,
+    pub stop: Option<Vec<u8>>,
 }
 /// The caller may withdraw a job until the IO owner starts its main transfer.
 #[derive(Default)]
@@ -115,7 +115,7 @@ pub enum Work {
     Exchange(Action),
     Safe(Action, Arc<SafeWrite>),
     Kick(Action),
-    Start(Action, Stream),
+    Start(Option<Action>, Stream),
     Close,
 }
 pub struct Job {

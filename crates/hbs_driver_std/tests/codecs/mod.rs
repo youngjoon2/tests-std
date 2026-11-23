@@ -142,3 +142,244 @@ fn exact_decimal_width_and_full_reply_do_not_round_truncate_or_accept_prefixes()
         b"Q|END|"
     );
 }
+
+#[test]
+fn slcan_wire_cases_bind_actual_ids_lengths_and_octets_and_refuse_each_bad_frame() {
+    let desc = descriptor(include_str!(
+        "../../../../templates/slcan_can/can.driver.toml"
+    ));
+    let sample = include_str!("../../../../fixtures/s4/transport/slcan.cases");
+    let mut lines = sample.lines();
+    assert_eq!(lines.next(), Some("hbs-slcan-cases 2"));
+    let capture = &desc
+        .streams
+        .iter()
+        .find(|s| s.name.value == name("log"))
+        .unwrap()
+        .reply;
+    let fields = [
+        (name("id"), ValueType::Int),
+        (name("dlc"), ValueType::Int),
+        (name("data"), ValueType::Bytes),
+    ];
+    let send = &desc
+        .verbs
+        .iter()
+        .find(|v| v.name.value == name("send"))
+        .unwrap()
+        .send;
+    for line in lines {
+        let cells = line.split_ascii_whitespace().collect::<Vec<_>>();
+        match cells.as_slice() {
+            [class @ ("standard" | "extended"), digits, octets, wire] => {
+                let id = i128::from_str_radix(digits, 16).unwrap();
+                let bytes = if *octets == "-" {
+                    Vec::new()
+                } else {
+                    format::unhex(octets).unwrap()
+                };
+                let args = [
+                    (name("id"), Value::Int(id)),
+                    (name("data"), Value::Bytes(bytes.clone())),
+                ];
+                let raw = [wire.as_bytes(), b"\r"].concat();
+                let frame::Response::Body(body) =
+                    frame::decode(&raw, &desc.framing, None, None).unwrap()
+                else {
+                    panic!("expected data")
+                };
+                let result =
+                    template::reply(capture, body, &fields, &[], &UnitTable::product(), false)
+                        .unwrap();
+                assert_eq!(
+                    result,
+                    [
+                        (name("id"), Value::Int(id)),
+                        (name("dlc"), Value::Int(bytes.len() as i128)),
+                        (name("data"), Value::Bytes(bytes))
+                    ]
+                );
+                // can@1 does not declare a separate IDE bit for a low numeric transmit ID.
+                if *class == "standard" || id > 0x7ff {
+                    assert_eq!(
+                        frame::wrap(
+                            template::send(send, &args, false).unwrap(),
+                            &desc.framing,
+                            None
+                        )
+                        .unwrap(),
+                        raw
+                    );
+                }
+            }
+            [why, bad] => {
+                let raw = [bad.as_bytes(), b"\r"].concat();
+                let error = match frame::decode(&raw, &desc.framing, None, None) {
+                    Err(error) => error,
+                    _ => panic!("accepted {bad}"),
+                };
+                let expected = match *why {
+                    "bad-id" => "identifier outside",
+                    "bad-dlc" => "DLC",
+                    "length" => "length",
+                    "bad-hex" => {
+                        if bad.contains('K') {
+                            "identifier digits"
+                        } else {
+                            "data digits"
+                        }
+                    }
+                    _ => panic!("unknown case"),
+                };
+                assert!(error.contains(expected), "{line}: {error}");
+                assert!(frame::wrap(bad.as_bytes().into(), &desc.framing, None).is_err());
+            }
+            _ => panic!("invalid hand case: {line}"),
+        }
+    }
+}
+
+#[test]
+fn slcan_close_ack_readback_and_passive_stream_have_distinct_wire_meanings() {
+    let desc = descriptor(include_str!(
+        "../../../../templates/slcan_can/can.driver.toml"
+    ));
+    let lines = include_str!("../../../../fixtures/s4/transport/slcan-session.cases");
+    let mut rows = lines.lines();
+    assert_eq!(rows.next(), Some("hbs-slcan-session 2"));
+    let state = &desc
+        .readings
+        .iter()
+        .find(|r| r.name.value == name("state"))
+        .unwrap()
+        .exchange;
+    let fields = [(
+        name("state"),
+        ValueType::Enum(vec![name("on"), name("off")]),
+    )];
+    let send = &desc
+        .verbs
+        .iter()
+        .find(|v| v.name.value == name("send"))
+        .unwrap()
+        .send;
+    let safe = desc
+        .verbs
+        .iter()
+        .find(|v| v.name.value == name("bus_off"))
+        .unwrap();
+    for row in rows {
+        let cells = row.split('|').collect::<Vec<_>>();
+        match cells.as_slice() {
+            ["send", id, data, expected] => {
+                let inputs = [
+                    (
+                        name("id"),
+                        Value::Int(i128::from_str_radix(id, 16).unwrap()),
+                    ),
+                    (name("data"), Value::Bytes(format::unhex(data).unwrap())),
+                ];
+                assert_eq!(
+                    frame::wrap(
+                        template::send(send, &inputs, false).unwrap(),
+                        &desc.framing,
+                        None
+                    )
+                    .unwrap(),
+                    format::unhex(expected).unwrap()
+                );
+            }
+            ["passive", op, "", raw] => {
+                assert!(desc.streams.iter().all(|s| s.commands.is_none()));
+                if *op == "subscribe" {
+                    let sample = &desc
+                        .sim
+                        .as_ref()
+                        .unwrap()
+                        .samples
+                        .iter()
+                        .find(|(n, _)| n.value == name("frame"))
+                        .unwrap()
+                        .1
+                        .value;
+                    assert_eq!(
+                        [sample.as_bytes(), b"\r"].concat(),
+                        format::unhex(raw).unwrap()
+                    );
+                } else {
+                    assert_eq!((*op, *raw), ("close", ""));
+                }
+            }
+            ["safe", op, request, response] => {
+                let is_query = *op == "status-query";
+                let command = if is_query {
+                    &state.query
+                } else {
+                    assert_eq!(*op, "close-request");
+                    &safe.send
+                };
+                assert_eq!(
+                    frame::wrap(
+                        template::send(command, &[], false).unwrap(),
+                        &desc.framing,
+                        None
+                    )
+                    .unwrap(),
+                    format::unhex(request).unwrap()
+                );
+                let response = format::unhex(response).unwrap();
+                let frame::Response::Body(body) =
+                    frame::decode(&response, &desc.framing, None, None).unwrap()
+                else {
+                    panic!("reply")
+                };
+                let actual = template::reply(
+                    &state.reply,
+                    body,
+                    &fields,
+                    &state.map,
+                    &UnitTable::product(),
+                    false,
+                );
+                if is_query {
+                    assert_eq!(actual.unwrap(), [(name("state"), Value::Word(name("off")))]);
+                } else {
+                    assert!(actual.is_err());
+                    assert!(
+                        template::reply(
+                            safe.reply.as_ref().unwrap(),
+                            body,
+                            &[],
+                            &[],
+                            &UnitTable::product(),
+                            false
+                        )
+                        .unwrap()
+                        .is_empty()
+                    );
+                }
+            }
+            ["reject", "standalone", raw] => assert!(matches!(
+                frame::decode(&format::unhex(raw).unwrap(), &desc.framing, None, None),
+                Ok(frame::Response::SlcanRefused)
+            )),
+            ["reject", "partial", raw] => assert!(
+                frame::decode(&format::unhex(raw).unwrap(), &desc.framing, None, None).is_err()
+            ),
+            _ => panic!("unexpected row {row}"),
+        }
+    }
+    for raw in [b"fE6--0".as_slice(), b"fC6--1", b"fC6-"] {
+        assert!(
+            template::reply(
+                &state.reply,
+                raw,
+                &fields,
+                &state.map,
+                &UnitTable::product(),
+                false
+            )
+            .is_err()
+        );
+    }
+}

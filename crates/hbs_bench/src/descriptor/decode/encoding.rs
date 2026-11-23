@@ -16,6 +16,28 @@ impl Reader<'_> {
                 self.add(DescriptorKind::TemplateType, template.range, "device-wide identify, health and kick cannot select a channel");
             }
         }
+        if descriptor.framing.kind != FramingKind::Slcan {
+            for template in templates(descriptor) {
+                if template.parts.iter().any(|part| {
+                    matches!(
+                        &part.value,
+                        TemplatePart::Placeholder {
+                            format: ValueFormat::SlcanId
+                                | ValueFormat::SlcanDlc
+                                | ValueFormat::SlcanData
+                                | ValueFormat::SlcanOctets,
+                            ..
+                        }
+                    )
+                }) {
+                    self.add(
+                        DescriptorKind::TemplateType,
+                        template.range,
+                        "SLCAN value format needs SLCAN framing",
+                    );
+                }
+            }
+        }
         if matches!(
             descriptor.framing.kind,
             FramingKind::HexFrame | FramingKind::ModbusRtu
@@ -105,7 +127,10 @@ fn templates(descriptor: &Descriptor) -> Vec<&Template> {
         exchange(&mut result, &health.exchange);
     }
     for stream in &descriptor.streams {
-        result.extend([&stream.start, &stream.stop, &stream.reply]);
+        if let Some((start, stop)) = &stream.commands {
+            result.extend([start, stop]);
+        }
+        result.push(&stream.reply);
     }
     if let Some(sim) = &descriptor.sim {
         for rule in &sim.rules {

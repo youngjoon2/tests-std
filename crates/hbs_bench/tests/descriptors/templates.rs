@@ -22,6 +22,10 @@ fn write_parts(template: &Template) -> String {
             P::Literal(text) => text.replace('{', "{{").replace('}', "}}"),
             P::Placeholder { name, format } => match format {
                 F::Natural => format!("{{{}}}", name.as_str()),
+                F::SlcanId => format!("{{{}:slcan_id}}", name.as_str()),
+                F::SlcanData => format!("{{{}:slcan_data}}", name.as_str()),
+                F::SlcanDlc => format!("{{{}:slcan_dlc}}", name.as_str()),
+                F::SlcanOctets => format!("{{{}:slcan_octets}}", name.as_str()),
                 F::Word => format!("{{{}:word}}", name.as_str()),
                 F::Hex { width } => format!("{{{}:hex({width})}}", name.as_str()),
                 F::Decimal { precision, unit } => {
@@ -51,6 +55,10 @@ fn source() -> impl Strategy<Value = String> {
         "{i:dec(9,mA)}",
         "{n:hex(2)}",
         "{n:hex(16)}",
+        "{v:slcan_id}",
+        "{v:slcan_data}",
+        "{v:slcan_dlc}",
+        "{v:slcan_octets}",
     ])
     .prop_map(str::to_owned);
     prop::collection::vec(prop_oneof![literal, placeholder], 0..32).prop_map(|parts| parts.concat())

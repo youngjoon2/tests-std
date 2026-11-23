@@ -1,0 +1,12 @@
+# hbs-template 2 - 템플릿(미검증)
+id = "example.slcan_can"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "can.driver.toml"]
+[[driver]]
+id = "example.slcan_can"
+implements = ["can@1"]
+groups = []
+transports = ["serial"]
+descriptor = "can.driver.toml"
