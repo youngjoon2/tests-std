@@ -46,7 +46,7 @@ struct Drive<'a, 'e, 'w> {
     bench: &'a Bench,
     registry: &'a Registry,
     store: &'a MachineStore,
-    bound: &'a Bound,
+    bound: &'a mut Bound,
     engine: Engine,
     effects: VecDeque<Effect>,
     pending: Vec<Pending>,
@@ -65,7 +65,7 @@ pub(super) fn run(
     bench: &Bench,
     registry: &Registry,
     store: &MachineStore,
-    bound: &Bound,
+    bound: &mut Bound,
     mut engine: Engine,
 ) -> Result<(), CliError> {
     let now = equipment.link.now().map_err(CliError::Link)?;
@@ -225,6 +225,16 @@ impl Drive<'_, '_, '_> {
         let now = self.now()?;
         match effect {
             Effect::Record(body) => {
+                if let EventBody::EndState(end) = &body
+                    && matches!(
+                        end.state,
+                        hbs_record::EndState::Confirmed | hbs_record::EndState::Commanded
+                    )
+                {
+                    self.bound
+                        .possibly_live
+                        .retain(|c| c.role != end.role || c.channel != end.channel);
+                }
                 if self.record_error.is_some() {
                     return Ok(());
                 }
@@ -304,16 +314,23 @@ impl Drive<'_, '_, '_> {
                     .iter()
                     .find(|(d, _)| *d == channel.device)
                     .ok_or_else(|| error("통전 기록부의 열기 target 없음"))?;
+                let energize = matches!(
+                    change,
+                    hbs_engine::JournalChange::Intend(hbs_engine::JournalIntent::Energize(_))
+                );
                 let result = crate::persist_journal(
                     self.store,
                     &self.equipment.owner,
                     self.bench,
                     &self.bound.session.profile,
                     &target.1,
-                    channel,
+                    channel.clone(),
                     change,
                 )
                 .map_err(|e| detail("journal_write_failed", format!("{e:?}")));
+                if result.is_ok() && energize && !self.bound.possibly_live.contains(&channel) {
+                    self.bound.possibly_live.push(channel);
+                }
                 self.input(safety(SafetyInput::JournalResult {
                     serial,
                     now: self.now()?,

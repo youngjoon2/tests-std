@@ -31,6 +31,9 @@ pub(super) struct Bound {
     pub routes: Vec<Route>,
     pub targets: Vec<(Name, target::Target)>,
     pub handles: Vec<(Name, String)>,
+    /// A durable energize intention precedes the call. Only a known end state of
+    /// that same role/channel makes discarding its adapter's saved plan safe.
+    pub possibly_live: Vec<hbs_engine::SessionChannel>,
 }
 
 fn record(host: &mut Host<'_, '_>, body: EventBody) -> Result<(), CliError> {
@@ -165,7 +168,7 @@ pub(crate) fn execute(
             &mut header,
         )
     })();
-    let bound = match prepared {
+    let mut bound = match prepared {
         Ok(b) => b,
         Err(e) => {
             let failure = match equipment.finish(Err::<(), _>(e), host.err) {
@@ -194,21 +197,33 @@ pub(crate) fn execute(
             &bench,
             &registry,
             &store,
-            &bound,
+            &mut bound,
             engine,
         )
     })();
     let mut closed = Ok(());
     for (device, _) in bound.handles.iter().rev() {
+        if bound
+            .possibly_live
+            .iter()
+            .any(|channel| channel.device == *device)
+        {
+            // Closing the device discards its stored safety plan. finish() delivers EOF.
+            continue;
+        }
         let Some((name, handle)) = equipment.link.open_handle(device) else {
             continue;
         };
         if let Err(e) = connection::close(&mut equipment.link, &name, &handle, host.err) {
-            line(host.err, format!("장비 {} 닫기: {e:?}", name.as_str()))?;
+            crate::text::say(host.err, &format!("장비 {} 닫기: {e:?}", name.as_str()));
             closed = Err(e);
         }
     }
-    equipment.finish(outcome.and(closed), host.err)?;
+    if let Err(cause) = equipment.finish(outcome.and(closed), host.err) {
+        crate::text::say(host.err, &format!("hbs: 벤치 실행 중단: {cause:?}"));
+        crate::text::say(host.err, &crate::text::incomplete(host.store.folder()));
+        return Err(CliError::IncompleteBench(Box::new(cause)));
+    }
     host.tail()
 }
 
@@ -488,5 +503,6 @@ fn bind(
         routes,
         targets,
         handles,
+        possibly_live: Vec::new(),
     })
 }

@@ -276,10 +276,122 @@ fn scratch_permit_runs_real_guard_and_reports_unconfirmed_readback() {
     assert_eq!(record.header.target, hbs_schema::Source::Bench);
     assert!(record.result.arm_refusal.is_none(), "{out}");
     assert_eq!(record.result.tests.len(), 1, "{out}");
+    assert!(record.result.complete);
+    assert_eq!(record.result.end_states.len(), 1);
+    assert_eq!(
+        record.result.end_states[0].state,
+        hbs_record::EndState::Unknown
+    );
+    // The ladder ended the running adapter after its read reported RUNNING. The
+    // one-connection peer cannot be reopened, so no live handle remains for EOF.
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    assert!(
+        store
+            .survivors()
+            .unwrap()
+            .iter()
+            .any(|s| s.channel.role.as_str() == "cooler")
+    );
     let bytes = fs::read_to_string(case.folder.join("run.bytes")).unwrap();
     assert_eq!(
         bytes.lines().skip(1).collect::<Vec<_>>(),
         ["ID?", "START", "STOP", "STOP", "STATE?"]
+    );
+}
+
+#[test]
+fn a_confirmed_channel_closes_without_replaying_its_stored_plan() {
+    if support::supervised(
+        "bench_run::a_confirmed_channel_closes_without_replaying_its_stored_plan",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    case.permit();
+    let peer = case.peer("confirmed.bytes", &[(23, b"STOPPED\n")]);
+    let req = case.request(peer.port(), START, "run");
+    case.run(&req, ExitCode::Clean);
+    peer.finish();
+    let folder = support::run_folder(&req.run.out);
+    let result = hbs_run_store::fold_run(&folder).unwrap().result;
+    assert!(result.complete);
+    assert_eq!(result.end_states.len(), 1);
+    assert_eq!(result.end_states[0].state, hbs_record::EndState::Confirmed);
+    let bytes = fs::read_to_string(case.folder.join("confirmed.bytes")).unwrap();
+    assert_eq!(
+        bytes.lines().skip(1).collect::<Vec<_>>(),
+        ["ID?", "START", "STOP", "STOP", "STATE?"]
+    );
+}
+
+#[test]
+fn a_fatal_bench_loop_error_leaves_the_adapter_plan_for_eof() {
+    if support::supervised("bench_run::a_fatal_bench_loop_error_leaves_the_adapter_plan_for_eof") {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    case.permit();
+    // After the first START, the second stimulus opens its alarm window. A malformed
+    // stream line triggers a real driver diagnostic while the fan may be running.
+    let peer = case.peer("fatal.bytes", &[(21, b"INVALID STREAM FRAME\n")]);
+    let req = case.request(peer.port(), "uses demo.fan cooler\n\ntest Spin\n  cooler.start\n  cooler.start\n    within 30 s\n      expect cooler.alarm.code == 7\n", "fatal");
+    struct DiagnosticFailure {
+        triggered: bool,
+        output: Vec<u8>,
+    }
+    impl std::io::Write for DiagnosticFailure {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if bytes
+                .windows(b"unmatched stream line".len())
+                .any(|w| w == b"unmatched stream line")
+            {
+                self.triggered = true;
+                return Err(std::io::Error::other("diagnostic sink closed"));
+            }
+            self.output.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut err = DiagnosticFailure {
+        triggered: false,
+        output: Vec::new(),
+    };
+    let result = hbs_cli::run_bench(
+        &req,
+        &case.install,
+        &case.root,
+        "example",
+        &mut Vec::new(),
+        &mut err,
+    );
+    assert!(err.triggered, "{}", String::from_utf8_lossy(&err.output));
+    assert_eq!(result.unwrap_err().exit_code(), ExitCode::Unconfirmed);
+    peer.finish();
+    let folder = support::run_folder(&req.run.out);
+    let record = hbs_run_store::fold_run(&folder).unwrap();
+    assert!(!record.result.complete);
+    assert!(record.result.end_states.is_empty());
+    let bytes = fs::read_to_string(case.folder.join("fatal.bytes")).unwrap();
+    let commands: Vec<_> = bytes.lines().skip(1).collect();
+    assert_eq!(&commands[..4], &["ID?", "START", "ALARM ON", "START"]);
+    assert_eq!(
+        commands.iter().filter(|s| **s == "STOP").count(),
+        1,
+        "{commands:?}"
+    );
+    assert!(String::from_utf8_lossy(&err.output).contains("기록이 미완"));
+    let store = m::MachineStore::open_writer(case.root).unwrap();
+    assert!(
+        store
+            .survivors()
+            .unwrap()
+            .iter()
+            .any(|s| s.channel.role.as_str() == "cooler")
     );
 }
 

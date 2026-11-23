@@ -88,6 +88,8 @@ pub enum CliError {
     /// The engine refused the plan or an input of the host: a defect of the host. The record
     /// has no tail.
     Engine(EngineError),
+    /// Product bench execution or equipment shutdown failed before the tail.
+    IncompleteBench(Box<CliError>),
     /// The record read back does not fold: it is not a record this version can show.
     Fold(FoldError),
     /// The result lines could not be written to the output. The record is whole and was
@@ -150,7 +152,10 @@ impl CliError {
     /// record is the one truth), 2 for every other error.
     pub fn exit_code(&self) -> ExitCode {
         match self {
-            CliError::Store(_) | CliError::Engine(_) | CliError::Fold(_) => ExitCode::Unconfirmed,
+            CliError::Store(_)
+            | CliError::Engine(_)
+            | CliError::Fold(_)
+            | CliError::IncompleteBench(_) => ExitCode::Unconfirmed,
             CliError::Output { code, .. } => *code,
             CliError::MachineHost { .. }
             | CliError::GroupReach { .. }
