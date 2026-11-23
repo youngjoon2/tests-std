@@ -124,3 +124,29 @@ fn explicit_manual_session_pins_the_same_device_type_channel_and_limits_for_insp
     }
     assert!(rows.next().is_none());
 }
+
+#[test]
+fn pack_inspection_returns_the_argv_boundaries_and_grants_match_exact_content() {
+    let mut lines = include_str!("../../../../fixtures/s5/control/pack-management.transcript")
+        .lines()
+        .skip(1);
+    let inspect = body(lines.next().unwrap()).unwrap();
+    let query = PackAction::decode(&raw(inspect)).unwrap().value;
+    assert_eq!(query.operation, Known::Known(PackOperation::Inspect));
+    assert!(query.expected.is_none());
+    check(query, inspect);
+    let report = body(lines.next().unwrap()).unwrap();
+    let seen = PackReport::decode(&raw(report)).unwrap().value;
+    assert_eq!(seen.argv, [["C:/example/runtime.exe", "entry.py"]]);
+    assert!(!seen.sandbox && seen.needs_interpreter);
+    assert_eq!(seen.license, "MIT");
+    let pin = seen.pin.clone();
+    check(seen, report);
+    let enable = body(lines.next().unwrap()).unwrap();
+    let req = PackAction::decode(&raw(enable)).unwrap().value;
+    assert_eq!(req.operation, Known::Known(PackOperation::Enable));
+    assert_eq!(req.expected, Some(pin));
+    assert_eq!(req.confirmation.as_deref(), Some("example"));
+    check(req, enable);
+    assert!(lines.next().is_none());
+}

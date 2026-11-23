@@ -19,7 +19,6 @@ use std::sync::Arc;
 /// The typed transport reason preserved in EngineEnd::Transport.
 pub use hbs_rpc::EndReason;
 pub use hbs_wire::Known;
-pub use hbs_wire::control::ManualCompletion;
 pub use hbs_wire::control::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
     BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
@@ -30,6 +29,7 @@ pub use hbs_wire::control::{
 };
 pub use hbs_wire::control::{ClockName, Nanos};
 pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
+pub use hbs_wire::control::{ManualCompletion, PackAction, PackOperation, PackPin, PackReport};
 pub use hbs_wire::device::{
     ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
 };

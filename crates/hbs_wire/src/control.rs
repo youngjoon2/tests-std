@@ -40,7 +40,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 23, {
+spelling_table!(Method, 24, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -64,6 +64,7 @@ spelling_table!(Method, 23, {
     Manual => "bench.manual",
     MonitorChanged => "bench.monitor",
     Observe => "bench.observe",
+    ManagePack => "pack.manage",
 });
 
 impl Method {
@@ -100,6 +101,8 @@ impl Method {
     }
 }
 
+mod packs;
+pub use packs::*;
 spelling_table!(Target, 2, {Simulated => "simulated", Bench => "bench"});
 spelling_table!(EvidenceKind, 59, {
     BenchName => "bench_name",

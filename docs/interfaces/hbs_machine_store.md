@@ -67,7 +67,7 @@ N3의 배타화 읽기: 파일마다 `<이름>.write-lock`(예: `trust.json.writ
 
 ## 5. 신뢰 기록과 적합성
 
-신뢰 항목의 키는 (pack id, version, place)다. 같은 키가 둘이면 Format이고, enable_pack은 그 키 한 항목을 명시적으로 교체하며 disable_pack은 그 키만 지운다. pack_states는 같은 키의 기록이 없으면 NotEnabled, 있되 현재 pack_digest와 다르면 Changed, 같으면 Enabled다. `pack_digest`는 매니페스트가 나열한 파일 전체의 hbs_files::pack_digest이고 타입 한 파일의 해시나 매니페스트 해시로 대신하지 않는다. 인터프리터 경로는 기록의 팩별 명시 값이고 PATH 탐색/환경 변수로 채우지 않는다. 제품 팩의 검증은 별도 product_state이며 신뢰 기록이 Product를 만들어 내지 않는다. 개발 중인 팩을 위한 상태나 저장 칸은 없다.
+신뢰 항목의 키는 (pack id, version, place)다. 같은 키가 둘이면 Format이고, enable_pack은 그 키 한 항목을 명시적으로 교체하며 disable_pack은 그 키만 지운다. pack_states는 같은 키의 기록이 없으면 NotEnabled, 있되 현재 pack_digest와 다르면 Changed, 같으면 Enabled다. `pack_digest`는 매니페스트가 나열한 파일 전체의 hbs_files::pack_digest이고 타입 한 파일의 해시나 매니페스트 해시로 대신하지 않는다. 인터프리터 경로는 기록의 팩별 명시 값이고 PATH 탐색/환경 변수로 채우지 않는다. 제품 팩의 검증은 별도 product_state이며 신뢰 기록이 Product를 만들어 내지 않는다. 5단계의 프로젝트 개발 허용 항목은 선택한 프로젝트의 실제 팩 폴더 절대 경로를 `development_folder`에 적는다. 이 선택 항목이 빠진 기존 기록은 같은 해시 규칙을 따른다. 개발 허용은 그 폴더·팩 id·판에서만 파일 변경 뒤에도 유효하다. 다른 프로젝트와 사용자 자리에서는 이 항목으로 허용되지 않는다. [손 기준](../../fixtures/s5/store/development.json)
 
 현재 load_registry의 상태 입력은 id만 구분한다. N3/N6의 채택은 이 계약의 후보 판·자리·digest를 잃지 않아야 한다. id만 뽑아 옛 입력에 넣어 다른 바이트/판/자리까지 Enabled로 만드는 것은 금지다. 필요한 적재기 계약 변경은 S3-X의 작은 계약 변경으로 별도 기록한다.
 

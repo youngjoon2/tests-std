@@ -53,6 +53,7 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("bench.manual", Down, Request, MessageClass::Normal),
             ("bench.monitor", Up, Notification, MessageClass::Normal),
             ("bench.observe", Down, Request, MessageClass::Normal),
+            ("pack.manage", Down, Request, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {

@@ -2542,6 +2542,7 @@ dependencies = [
  "gpui",
  "hbs_catalog",
  "hbs_schema",
+ "hbs_station",
  "hbs_testkit",
  "hbs_ui",
  "hbs_workspace",

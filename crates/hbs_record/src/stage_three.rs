@@ -43,9 +43,10 @@ pub struct CapabilityVerification {
 pub enum RunFlag {
     Debug,
     ManualIntervention,
+    DevelopmentPack,
 }
 
-spellings!(RunFlag { Debug => "debug", ManualIntervention => "manual_intervention" });
+spellings!(RunFlag { Debug => "debug", ManualIntervention => "manual_intervention", DevelopmentPack => "development_pack" });
 
 /// What the host observed about the immediate containing Job. An error stays an error.
 #[derive(Clone, Debug, PartialEq, Eq)]

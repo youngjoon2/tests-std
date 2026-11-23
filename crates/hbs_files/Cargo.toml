@@ -19,7 +19,7 @@ sha2.workspace = true
 # The app places (hbs_files.md 30, plan OD-43 (a)): SHGetKnownFolderPath and its folder ids
 # (Win32_UI_Shell) and CoTaskMemFree for the string it returns (Win32_System_Com).
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "=0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_Storage_FileSystem"] }
 
 [features]
 fixtures = [
