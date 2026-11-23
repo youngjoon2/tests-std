@@ -185,3 +185,43 @@ fn a_served_child_s_notifications_between_its_answers_arrive_in_write_order() {
         assert_eq!(notes(rest), [peer::NOTES_BEFORE_FIRST + 1]);
     });
 }
+
+#[test]
+fn callback_ids_match_their_own_direction_on_reverse_order_replies_and_eof() {
+    if supervised("served::callback_ids_match_their_own_direction_on_reverse_order_replies_and_eof")
+    {
+        return;
+    }
+    test(async {
+        for (mode, close) in [("serve_callback", false), ("serve_callback_eof", true)] {
+            let mut peer = Fixture::start(mode, Termination::Cooperative).await;
+            let outer = peer.conn().request("outer", None).unwrap();
+            let mut ids = Vec::new();
+            for expected in ["first", "second"] {
+                let msg = peer.message().await;
+                let MessageKind::Request { id, method } = msg.kind else {
+                    panic!("callback required")
+                };
+                assert_eq!(method, expected);
+                ids.push(id);
+            }
+            assert_eq!(ids[0], outer.id);
+            if close {
+                peer.conn().close_stdin();
+            } else {
+                for (id, value) in [(&ids[1], "22"), (&ids[0], "11")] {
+                    peer.conn()
+                        .respond(id, Outcome::Result(&raw(value)))
+                        .unwrap()
+                        .await
+                        .unwrap();
+                }
+            }
+            assert_eq!(outer.await.unwrap().field("result").unwrap().get(), "33");
+            if !close {
+                peer.conn().close_stdin();
+            }
+            peer.exited_cleanly().await;
+        }
+    });
+}
