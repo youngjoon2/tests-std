@@ -3,6 +3,7 @@ use super::*;
 use gpui::AppContext;
 use hbs_record::{EventBody, ResourceEvent, ResourceOp, ResourceOutcome};
 use hbs_schema::Source;
+use std::collections::HashMap;
 
 fn failure(path: &Path, error: impl std::fmt::Debug) -> ResultsError {
     ResultsError::Read {
@@ -79,6 +80,19 @@ fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -
 }
 
 pub(super) fn record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
+    read_record(folder, hbs_run_store::read_input)
+}
+
+enum CachedInput {
+    Text(Arc<TextDocument>),
+    InvalidText(Arc<str>),
+    Unreadable(ResultsError),
+}
+
+fn read_record(
+    folder: &Path,
+    mut read_input: impl FnMut(&Path, &Digest) -> Result<Vec<u8>, hbs_run_store::StoreError>,
+) -> Result<Arc<RunResults>, ResultsError> {
     let mut verdicts = Vec::new();
     let mut end_states = Vec::new();
     let mut refusal = None;
@@ -101,26 +115,39 @@ pub(super) fn record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
         _ => {}
     })
     .map_err(|e| failure(folder, e))?;
-    let mut inputs = Vec::new();
+    let mut inputs = Vec::with_capacity(folded.header.inputs.len());
+    let mut by_digest = HashMap::new();
     let out = folder.parent();
     for input in &folded.header.inputs {
-        let text = out
-            .ok_or_else(|| ResultsError::Read {
-                path: folder.into(),
-                detail: "기록의 출력 부모가 없음".into(),
-            })
-            .and_then(|out| {
-                let bytes =
-                    hbs_run_store::read_input(out, &input.input).map_err(|e| failure(out, e))?;
-                TextDocument::parse(&bytes)
-                    .map(Arc::new)
-                    .map_err(|e| failure(Path::new(&input.path), e))
-            });
+        let cached = by_digest.entry(&input.input).or_insert_with(|| {
+            let Some(out) = out else {
+                return CachedInput::Unreadable(ResultsError::Read {
+                    path: folder.into(),
+                    detail: "기록의 출력 부모가 없음".into(),
+                });
+            };
+            match read_input(out, &input.input) {
+                Ok(bytes) => match TextDocument::parse(&bytes) {
+                    Ok(doc) => CachedInput::Text(Arc::new(doc)),
+                    Err(error) => CachedInput::InvalidText(format!("{error:?}").into()),
+                },
+                Err(error) => CachedInput::Unreadable(failure(out, error)),
+            }
+        });
+        let text = match cached {
+            CachedInput::Text(doc) => Ok(doc.clone()),
+            CachedInput::InvalidText(detail) => Err(ResultsError::Read {
+                path: Path::new(&input.path).into(),
+                detail: detail.clone(),
+            }),
+            CachedInput::Unreadable(error) => Err(error.clone()),
+        };
         inputs.push(StoredText {
             digest: input.input.clone(),
             text,
         });
     }
+    drop(by_digest);
     let details = RecordedDetails {
         verdicts: verdicts.into(),
         end_states: end_states.into(),
@@ -199,3 +226,7 @@ impl Runs {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/results/input_reads.rs"]
+mod input_reads;

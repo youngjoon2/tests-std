@@ -1,7 +1,7 @@
 use hbs_record::{EndStateEvent, Event, Header, Refused, RunResult, VerdictEvent};
 use hbs_schema::{Digest, Source};
 use hbs_text::TextDocument;
-use std::{fmt, path::Path, sync::Arc};
+use std::{collections::HashMap, fmt, path::Path, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsError {
@@ -62,6 +62,7 @@ pub struct RunResults {
     details: RecordedDetails,
     attachments: Arc<[AttachmentView]>,
     inputs: Arc<[StoredText]>,
+    first_input: Arc<HashMap<Digest, usize>>,
     trailing: Option<Arc<[u8]>>,
 }
 impl RunResults {
@@ -73,12 +74,17 @@ impl RunResults {
         inputs: Arc<[StoredText]>,
         trailing: Option<Arc<[u8]>>,
     ) -> Self {
+        let mut first_input = HashMap::new();
+        for (index, input) in inputs.iter().enumerate() {
+            first_input.entry(input.digest.clone()).or_insert(index);
+        }
         Self {
             header,
             result,
             details,
             attachments,
             inputs,
+            first_input: Arc::new(first_input),
             trailing,
         }
     }
@@ -107,10 +113,9 @@ impl RunResults {
         self.trailing.as_deref()
     }
     pub fn input_text(&self, digest: &Digest) -> Result<Option<Arc<TextDocument>>, ResultsError> {
-        self.inputs
-            .iter()
-            .find(|text| &text.digest == digest)
-            .map(|text| text.text.clone())
+        self.first_input
+            .get(digest)
+            .map(|&index| self.inputs[index].text.clone())
             .transpose()
     }
 }
