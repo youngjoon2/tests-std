@@ -30,15 +30,12 @@
 | `D:\hbstudio-wt\coord` | `coord` | 조율 worktree: 보드, 꾸러미 폴더, 메모. 빌드하지 않고 툴체인 override도 없다 | 주도 세션만 |
 | `D:\hbstudio-wt\n<숫자>` | `pkg/<id>` | N 차선의 꾸러미 worktree. gpui 없는 크레이트. 쓰고 버린다 | 그 꾸러미의 구현 에이전트 |
 | `D:\hbstudio-wt\g<숫자>` | `pkg/<id>` | G 차선의 꾸러미 worktree. gpui 크레이트. 따뜻하게 두고 둘까지다 | 그 꾸러미의 구현 에이전트 |
-| `D:\hbstudio-wt\dev-a`, `dev-b`, `dev-c`, `dev-d` | 피벗 전의 `task/*`나 detached | 피벗 전 개발 worktree. 얼어 있다 | 아무도. hook이 거부한다 |
-| `D:\hbstudio-wt\review`, `review-2`, `review-3` | detached | 피벗 전 검토 worktree. 얼어 있다 | 아무도. hook이 거부한다 |
 
 - worktree를 `D:\hbstudio` 안에 두지 않는다. cargo가 상위 폴더의 `.cargo` 설정을 합친다.
 - worktree마다 자기 `target\`을 쓴다. `CARGO_TARGET_DIR`을 설정하지 않는다.
-- 얼어 있는 worktree에는 커밋하지 않고, 그 안에서 빌드하지 않는다. 다시 빌드할 일이 없다. 새 꾸러미 worktree는 자기 산출물을 만든다.
 - O8: 답을 받았다(2026-11-19). 피벗 전 worktree 다섯 곳의 target을 지웠다(ADR 0024).
-- 2026-11-19에 지운 것은 `dev-a`, `dev-b`, `review`, `review-2`, `review-3`의 `target\`뿐이다. `dev-c`와 `dev-d`에는 `target\`이 없었다. 소스, 가지, 태그, worktree 폴더는 그대로다. D: 여유는 118 GB에서 632 GB가 됐다([ADR 0024](../adr/0024-stage-0-closing-decisions.md)).
-- 얼어 있는 worktree 일곱 곳은 남아 있다. 세션이 아직 열려 있는 곳이 있다. worktree를 없애거나 세션을 닫는 것은 소유자가 정한다([lead.md](lead.md) 13절).
+- 2026-11-19에 지운 것은 `dev-a`, `dev-b`, `review`, `review-2`, `review-3`의 `target\`뿐이다. `dev-c`와 `dev-d`에는 `target\`이 없었다. 소스, 가지, 태그, worktree 폴더는 그때 그대로 두었다. D: 여유는 118 GB에서 632 GB가 됐다([ADR 0024](../adr/0024-stage-0-closing-decisions.md)).
+- 피벗 전 worktree 일곱(`dev-a`~`dev-d`, `review`, `review-2`, `review-3`)은 3단계 끝(2026-11-23)에 지웠다. 가지는 남았다(S3-C 판정 63절). 지금 worktree는 `coord`, `g1`, `g2`다. N 차선 worktree는 꾸러미가 필요할 때 만든다.
 - 피벗 전 상태는 태그 `pre-pivot`이다. 병합하지 않은 가지 끝은 `pre-pivot-T123`, `pre-pivot-T124`에 있다. 피벗 전의 `task/*` 가지는 로컬에만 있고 손대지 않는다.
 
 ## 3. 저장소 밖에 있는 상태
@@ -70,7 +67,7 @@ git -C D:\hbstudio config merge.conflictstyle zdiff3
 
 - 툴체인은 Rust 1.98.1 MSVC다. 뿌리의 `rust-toolchain.toml`은 버전만 정하고 호스트(msvc, gnu)는 정하지 못한다. 그래서 override가 없는 폴더에서는 rustup이 기계 기본값인 GNU를 고르고, gpui 없는 크레이트가 틀린 툴체인으로 조용히 빌드된다.
 - 그래서 worktree 루트마다 override를 건다. override는 절대 경로로 rustup의 홈에 저장되므로 worktree를 새로 만들거나 옮기면 다시 건다. 꾸러미 worktree는 `ops\worktree.ps1`이 걸고 푼다(7절).
-- 지금 override가 걸린 곳: `D:\hbstudio`와 피벗 전 worktree 일곱. `coord`에는 없다.
+- 지금 override가 걸린 곳: `D:\hbstudio`, `g1`, `g2`. `coord`에는 없다.
 - **새 셸에서는 먼저 `.\ops\env.ps1`을 실행한다.** 현재 폴더는 자기 worktree 안이어야 한다.
 
 ```powershell
@@ -109,7 +106,7 @@ hook이 강제하는 짝:
 | 주 작업 트리. 이름이 `hbstudio`여야 한다 | `main`만 |
 | `hbstudio-wt\coord` | `coord`만 |
 | `hbstudio-wt\n<숫자>`, `hbstudio-wt\g<숫자>`(숫자는 세 자리까지) | `pkg/<id>`만 |
-| `dev-a`~`dev-d`, `review`, `review-<숫자>` | 거부(얼어 있다) |
+| `dev-a`~`dev-d`, `review`, `review-<숫자>` | 거부(피벗 전 worktree의 이름. 그 worktree는 3단계 끝에 지웠다) |
 | 그 밖의 폴더, `hbstudio-wt` 밖의 worktree, detached HEAD | 거부 |
 
 hook이 막으면 건너뛰지 않는다. 틀린 곳에서 커밋하려던 것이다.
@@ -178,7 +175,7 @@ git -C D:\hbstudio-wt\coord push origin coord
 ```
 
 - 꾸러미 가지(`pkg/*`)와 피벗 전의 가지(`task/*`)는 올리지 않는다.
-- 태그 `pre-pivot`, `pre-pivot-T122`, `pre-pivot-T123`, `pre-pivot-T124`는 `legacy\`를 지운 뒤 옛 자료의 원천이 된다. 원격에 올라가 있는지는 이 문서를 쓸 때 확인하지 않았다. 7단계 전에 확인한다.
+- 태그 `pre-pivot`, `pre-pivot-T122`, `pre-pivot-T123`, `pre-pivot-T124`는 `legacy\`를 지운 뒤 옛 자료의 원천이 된다. 넷 모두 원격에 있다(2026-11-23, `git ls-remote --tags origin`으로 확인).
 - 저장소가 밖으로 나간다. 그래서 커밋하는 글과 fixture, 조율 worktree의 파일에 실제 장비 값, 사용자 경로, 사용자 이름, credential을 넣지 않는다.
 - 병합은 로컬 절차다. GitHub의 PR 기능은 쓰지 않는다.
 - 자격 증명은 Git Credential Manager에 있다. `ops\env.ps1`을 거친 셸에서는 git이 인증 창을 띄우지 않으므로, 자격 증명이 없으면 push는 실패한다. 그때는 소유자가 한 번 인증한다.

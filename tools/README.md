@@ -456,14 +456,15 @@ no fixture path); for code the executables compile, the build without features (
 - **Subset marker** `NotSupportedYet` (`subsetMarker` in `names.json`; S1-C plan C-7 and OD-45, S2-C
   plan C-7 and L-7): the one identifier of the subset boundary, which outlives a stage only where
   the plan keeps it. Counted like the stage-stub marker, in `.rs` files outside `legacy\` on every
-  run (`[gate] Subset marker NotSupportedYet found N time(s), M outside [hbs_plan, hbs_cli]
+  run (`[gate] Subset marker NotSupportedYet found N time(s), M outside [hbs_plan]
   (refused at stage end)`). `-Mode full -StageEnd` fails at each one in a `.rs` file that does not
   belong to a crate of `stageEndCrates` (the crate whose directory holds the file; tests and
   comments count too), and at each one in a `.rs` file of no crate, with the file, line and crate
   (`stage-end: crates/x/src/a.rs:12: subset marker NotSupportedYet in crate x; after this stage
-  only hbs_plan, hbs_cli may hold it`). The list is the one for
-  the end of the current stage: after stage 2, `hbs_plan` (code commands, annex A 4.9) and
-  `hbs_cli` (the commands and options of stage 3); the lead changes it for a later stage end, and
+  only hbs_plan may hold it`). The list is the one for
+  the end of the current stage: from the end of stage 3, `hbs_plan` alone (code commands, annex A
+  4.9; `hbs_cli` left the list when stage 3 opened its commands and options, S3-C decisions 64);
+  the lead changes it for a later stage end, and
   an empty list refuses the marker everywhere. An entry that names no workspace crate, and a
   missing `name` or `stageEndCrates`, fail the scans stage on every run. Only the identifier is
   counted: the diagnostic spelling `not-supported-yet` is a string and is not checked.
@@ -554,8 +555,9 @@ no fixture path); for code the executables compile, the build without features (
 Layout (fixed by the lead): `D:\hbstudio` is the integration tree (main only). Package worktrees live in
 `D:\hbstudio-wt\`: `n<digits>` for crates without gpui (lane N, throwaway), `g<digits>` for gpui crates
 (lane G, kept warm, at most two); they commit only on `pkg/<id>`. `D:\hbstudio-wt\coord` commits only on
-`coord` (it is never built and has no toolchain override). The pre-pivot worktrees (`dev-a`..`dev-d`,
-`review`, `review-<n>`) are frozen. A worktree never sits inside the integration tree: cargo merges
+`coord` (it is never built and has no toolchain override). The seven pre-pivot worktrees (`dev-a`..`dev-d`,
+`review`, `review-2`, `review-3`) were removed at the end of stage 3 (2026-11-23); the worktrees now are
+`coord`, `g1` and `g2`, and lane-N worktrees are made when a package needs one. A worktree never sits inside the integration tree: cargo merges
 `.cargo` configuration from parent folders.
 
 ```powershell
@@ -583,8 +585,9 @@ Hook rules (`ops\hooks\pre-commit`): the main working tree must be named `hbstud
 `main`; `coord` commits only on `coord`; `n<digits>` and `g<digits>` commit only on `pkg/<something>`;
 those three must sit in the `hbstudio-wt` folder beside the integration tree: the main working tree
 (the folder holding the common `.git` folder) must be named `hbstudio`, and the worktree's folder must
-be `<folder holding hbstudio>\hbstudio-wt` (compared without letter case); the frozen pre-pivot
-worktrees and any other name are refused; a detached HEAD is refused everywhere.
+be `<folder holding hbstudio>\hbstudio-wt` (compared without letter case); the pre-pivot worktree
+names (`dev-a`..`dev-d`, `review`, `review-<n>`; those worktrees were removed at the end of stage 3)
+and any other name are refused; a detached HEAD is refused everywhere.
 
 ## Artifact policy (root `Cargo.toml`)
 

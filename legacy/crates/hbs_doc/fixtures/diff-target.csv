@@ -1,5 +1,0 @@
-TC#,Sequence,Command,Params,WindowTime,Description
-# fake review fixture
-1,1,FakeEcho,key=new,0,first
-2,1,FakeGap,,0,unchanged
-3,2,FakeEcho,key=old,0,repeat

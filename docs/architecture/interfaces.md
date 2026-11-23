@@ -32,7 +32,7 @@
 
 ## 3. 계약 목록
 
-번호는 다시 쓰지 않는다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`에 있다. 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
+번호는 다시 쓰지 않는다. 1~12는 피벗 전 등록부의 번호다. 3, 4, 10만 남았고 나머지 크레이트는 `legacy\`로 갔다. 3단계 끝에 6단계가 가져올 셋(`hbs_agent`, `hbs_knowledge_mcp`, `hbs_view_conversation`)만 남기고 지웠다(원천은 태그 `pre-pivot`). 새 계약은 13부터다. 43~47은 1단계의 계약이지만 나중에 더해서 번호가 뒤다(ADR 0024). 48~50은 2단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 F). 51~58은 3단계의 계약이고 같은 까닭으로 번호가 뒤다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). "문서" 칸은 `docs\interfaces\` 아래의 파일이고, 계약이 병합될 때 생긴다.
 
 ### 3.1 유지한 계약
 
@@ -97,20 +97,20 @@
 
 | # | 계약 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 31 | `SafeOnEof` 종료 정책과 장비 연결의 넓힘(감싼 Job의 확인, 프로세스 신원, B8의 여유 칸, 보내는 쪽 거절의 두 갈래). 단위 33a(kick 칸)를 함께 쓴다 | `hbs_rpc` | `hbs_rpc.md`(계약 10과 20을 넓힌다) | 계획(S3-C1 행 b) |
-| 32 | 장비, 시계, 통신의 trait. 단위 셋: 32a 엔진의 3단계 표면(세 세션 모양, 무장, 사다리, 관문 목록), 32b 어댑터 호스팅, 32c 통신 | `hbs_engine`(32a), `hbs_link`(32b), `hbs_transport`(32c) | `hbs_engine.md`와 `safety-gate.md`(32a), `hbs_link.md`(32b), `hbs_transport.md`(32c) | 계획(32a S3-C1b 행 e, 관문 목록 행 h. 32b S3-C2b 행 b1. 32c S3-C3a 행 b) |
-| 33 | 제어 메시지와 장비 쪽 묶음 C. 단위: 33b 장비 쪽, 33c 제어, 33d 엔진 클라이언트, 33e 기준(대화록과 대본). 디버그 메시지와 `driver.discover`는 3단계에 없다(5절) | `hbs_wire`, `hbs_engine_client` | `hbs_wire.md`, `hbs_engine_client.md` | 계획(33b와 33c S3-C2a 행 a2, 33d 행 a3, 33e S3-C2f 행 a4) |
-| 34 | 적합성 벡터와 제품 어댑터 런타임. 단위: 34r 런타임, 34c 적합성(벡터 모델과 복호, 판정, 능력별 수준, 보고서. 실행기와 `[sim]` 상대와 함께), 벡터 데이터 | `hbs_adapter`(34r), `hbs_link`(34c) | `hbs_adapter.md`, `conformance.md` | 계획(34r S3-C3a 행 c, 34c S3-C2b 행 b1, 벡터 S3-C3b 행 e) |
-| 35 | 기술 파일 모델과 템플릿 언어 | `hbs_bench`, `hbs_driver_std`, 그리고 `hbs_files`(파일 종류), `hbs_plan`(타입에 대는 검사), `hbs_catalog`(벤더 동작)의 몫 | `hbs_driver_std.md`, `hbs_bench.md`·`hbs_plan.md`·`hbs_catalog.md`의 새 절 | 계획(S3-C3a 행 d) |
-| 36 | `hbs_station`과 `hbs_runs`의 표면(시뮬레이션 대상, 결과 몫 포함) | `hbs_station`, `hbs_runs` | `hbs_station.md`, `hbs_runs.md` | 계획(S3-CGc 행 c1) |
-| 51 | PC 단위 저장: 신뢰 기록, 적합성 결과, 허가(읽기), 장비 잠금, 통전 기록부. 앱이 부르는 읽기 전용 표면 | `hbs_machine_store` | `hbs_machine_store.md` | 계획(S3-C1 행 g) |
-| 52 | 3단계 명령줄: 엔진 모드, `pack test`·`enable`·`list`, `probe`, `safe`, `--bench`, `--arm`, `--image`, `--require`, 관문 전 거부 | `hbs_cli` | `hbs_cli.md`의 새 절 | 계획(S3-C2b 행 b2) |
-| 53 | 3단계 기록 몫과 arch-3: 무장·플래그·일시 정지 줄, 벤치 머리의 꼴, 묶음 B 한계 4·5·8·9를 닫는 낱말과 줄, 흐르는 fold와 기록 줄 상한, 결과의 파일 범위, 실행 폴더 나열과 입력 저장소 읽기. 계약 19와 29c를 5절의 자라는 규칙으로 넓힌다 | `hbs_record`, `hbs_wire`(기록 몫), `hbs_run_store` | `hbs_record.md`, `hbs_wire.md`의 기록 절, `hbs_run_store.md`의 새 절 | 계획(S3-C2a 행 r1, 기준 S3-C2f 행 r2) |
-| 54 | 디버그 모델: 중단점, 위치 모델 하나, 재생 표, 실행 중 조작 표 | `hbs_debug` | `hbs_debug.md` | 계획(S3-C4 행 d) |
-| 55 | 셸의 3단계 추가분: 문서 탭의 하위 보기와 전환 컨트롤, 등록한 쪽의 대화 상자 층, 등록 패널을 보이고 활성으로 하기, 고정 키 넷(`F4`, `Shift-F5`, `Ctrl-Shift-F5`, `Ctrl-Shift-M`), 그린 글꼴 크기의 기록 | `hbs_shell` | `hbs_shell.md`(계약 4, 46, 48을 넓힌다) | 계획(S3-CGa 행 a0) |
-| 56 | 단계 카드, 인자 폼과 명령 도움말. 계약 27의 4부(투영과 폼 묻기)를 함께 | `hbs_view_steps`, `hbs_view_command`, `hbs_workspace` | `hbs_view_steps.md`, `hbs_view_command.md`, `hbs_workspace.md`의 새 절 | 계획(S3-CGa 행 a1) |
-| 57 | 문제 패널과 다이어그램 | `hbs_view_problems`, `hbs_view_diagram` | `hbs_view_problems.md`, `hbs_view_diagram.md` | 계획(S3-CGb 행 b1) |
-| 58 | 실행 패널과 결과 | `hbs_view_run`, `hbs_view_results` | `hbs_view_run.md`, `hbs_view_results.md` | 계획(S3-CGc 행 c2) |
+| 31 | `SafeOnEof` 종료 정책과 장비 연결의 넓힘(감싼 Job의 확인, 프로세스 신원, B8의 여유 칸, 보내는 쪽 거절의 두 갈래). 단위 33a(kick 칸)를 함께 쓴다 | `hbs_rpc` | `hbs_rpc.md`(계약 10과 20을 넓힌다) | 골격 병합(3단계, main `ed33cd2`) |
+| 32 | 장비, 시계, 통신의 trait. 단위 셋: 32a 엔진의 3단계 표면(세 세션 모양, 무장, 사다리, 관문 목록), 32b 어댑터 호스팅, 32c 통신 | `hbs_engine`(32a), `hbs_link`(32b), `hbs_transport`(32c) | `hbs_engine.md`와 `safety-gate.md`(32a), `hbs_link.md`(32b), `hbs_transport.md`(32c) | 골격 병합(3단계, main `5e0d66c`) |
+| 33 | 제어 메시지와 장비 쪽 묶음 C. 단위: 33b 장비 쪽, 33c 제어, 33d 엔진 클라이언트, 33e 기준(대화록과 대본). 디버그 메시지와 `driver.discover`는 3단계에 없다(5절) | `hbs_wire`, `hbs_engine_client` | `hbs_wire.md`, `hbs_engine_client.md` | 골격 병합(3단계, main `5e0d66c`) |
+| 34 | 적합성 벡터와 제품 어댑터 런타임. 단위: 34r 런타임, 34c 적합성(벡터 모델과 복호, 판정, 능력별 수준, 보고서. 실행기와 `[sim]` 상대와 함께), 벡터 데이터 | `hbs_adapter`(34r), `hbs_link`(34c) | `hbs_adapter.md`, `conformance.md` | 골격 병합(3단계, main `5e0d66c`) |
+| 35 | 기술 파일 모델과 템플릿 언어 | `hbs_bench`, `hbs_driver_std`, 그리고 `hbs_files`(파일 종류), `hbs_plan`(타입에 대는 검사), `hbs_catalog`(벤더 동작)의 몫 | `hbs_driver_std.md`, `hbs_bench.md`·`hbs_plan.md`·`hbs_catalog.md`의 새 절 | 골격 병합(3단계, main `5e0d66c`) |
+| 36 | `hbs_station`과 `hbs_runs`의 표면(시뮬레이션 대상, 결과 몫 포함) | `hbs_station`, `hbs_runs` | `hbs_station.md`, `hbs_runs.md` | 골격 병합(3단계, main `5e0d66c`) |
+| 51 | PC 단위 저장: 신뢰 기록, 적합성 결과, 허가(읽기), 장비 잠금, 통전 기록부. 앱이 부르는 읽기 전용 표면 | `hbs_machine_store` | `hbs_machine_store.md` | 골격 병합(3단계, main `5e0d66c`) |
+| 52 | 3단계 명령줄: 엔진 모드, `pack test`·`enable`·`list`, `probe`, `safe`, `--bench`, `--arm`, `--image`, `--require`, 관문 전 거부 | `hbs_cli` | `hbs_cli.md`의 새 절 | 골격 병합(3단계, main `5e0d66c`) |
+| 53 | 3단계 기록 몫과 arch-3: 무장·플래그·일시 정지 줄, 벤치 머리의 꼴, 묶음 B 한계 4·5·8·9를 닫는 낱말과 줄, 흐르는 fold와 기록 줄 상한, 결과의 파일 범위, 실행 폴더 나열과 입력 저장소 읽기. 계약 19와 29c를 5절의 자라는 규칙으로 넓힌다 | `hbs_record`, `hbs_wire`(기록 몫), `hbs_run_store` | `hbs_record.md`, `hbs_wire.md`의 기록 절, `hbs_run_store.md`의 새 절 | 골격 병합(3단계, main `5e0d66c`) |
+| 54 | 디버그 모델: 중단점, 위치 모델 하나, 재생 표, 실행 중 조작 표 | `hbs_debug` | `hbs_debug.md` | 골격 병합(3단계, main `dd35e93`) |
+| 55 | 셸의 3단계 추가분: 문서 탭의 하위 보기와 전환 컨트롤, 등록한 쪽의 대화 상자 층, 등록 패널을 보이고 활성으로 하기, 고정 키 넷(`F4`, `Shift-F5`, `Ctrl-Shift-F5`, `Ctrl-Shift-M`), 그린 글꼴 크기의 기록 | `hbs_shell` | `hbs_shell.md`(계약 4, 46, 48을 넓힌다) | 골격 병합(3단계, main `877cc8d`) |
+| 56 | 단계 카드, 인자 폼과 명령 도움말. 계약 27의 4부(투영과 폼 묻기)를 함께 | `hbs_view_steps`, `hbs_view_command`, `hbs_workspace` | `hbs_view_steps.md`, `hbs_view_command.md`, `hbs_workspace.md`의 새 절 | 골격 병합(3단계, main `5e0d66c`) |
+| 57 | 문제 패널과 다이어그램 | `hbs_view_problems`, `hbs_view_diagram` | `hbs_view_problems.md`, `hbs_view_diagram.md` | 골격 병합(3단계, main `5e0d66c`) |
+| 58 | 실행 패널과 결과 | `hbs_view_run`, `hbs_view_results` | `hbs_view_run.md`, `hbs_view_results.md` | 골격 병합(3단계, main `5e0d66c`) |
 
 - 51~58은 두 계약 계획의 작업 번호였고 [ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B가 정했다. 단위 이름(32a~32c, 33a~33e, 34r, 34c)도 같다. 모든 지시와 문서가 이 번호를 쓴다.
 - **넓힘(번호 없음).** 13: `hbs_text`의 줄 비교(`hbs_text.md`의 새 절, S3-C4 행 t). 24·44: `hbs_sim`과 `hbs_simhost`의 결함 모드, EOF의 안전 계획, `device.cancel`(`hbs_sim.md`의 새 절, S3-C1 행 d). 25: `hbs_plan`의 폼 값, 카드·타임라인 투영, 닿는 팩 그룹 파일(`hbs_plan.md`의 새 절, S3-C4 행 p). 27: 작업공간 5부, 3단계 G의 넘김(`hbs_workspace.md`의 새 절, S3-CGd 행 d1. 4부는 56과 함께). 28·49: 조립 3부, 원문 뷰와 설정 창의 넓힘(`hbstudio.md`, `hbs_view_source.md`, `hbs_view_settings.md`, S3-CGb 행 b2). 49: 조립 4부(`hbstudio.md`, S3-CGd 행 d2). 30: 바깥 팩 fixture 2부(`demo-pack.md`의 2부 절, S3-C3b 행 f). 47: `hbs_testkit`의 결함 상대, 루프백 상대, 재생 상대의 심장박동 지시(`hbs_testkit.md` 12절, S3-C1 행 c).
@@ -142,7 +142,7 @@
 
 ## 4. 유지한 계약의 보장
 
-피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 `legacy\`에 있고, 돌아올 때 3장의 새 계약으로 다시 쓴다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.
+피벗 전 등록부의 4.3, 4.4, 4.10절을 옮겼다. 절 번호를 그대로 둔 것은 코드 주석과 접점 문서가 이 번호를 인용하기 때문이다. 4.1, 4.2, 4.5~4.9, 4.11~4.12는 없다. 그 크레이트들은 `legacy\`로 갔고 3단계 끝에 6단계가 가져올 셋만 남기고 지웠다(원천은 태그 `pre-pivot`). 돌아오는 것은 3장의 새 계약으로 다시 쓴다. 1단계의 계약 46은 4.3과 4.4를, 계약 20은 4.10을 넓혔다. 2단계의 계약 28(키트 몫)은 4.3을, 계약 48은 4.4를, 계약 29a는 4.10을 넓혔다. 넓힌 보장은 각 절의 끝에 그 계약의 이름으로 있고, 원문은 그 계약의 설명 문서다.
 
 구현은 아래 보장을 시험으로 보여야 한다. 보장을 지킬 수 없으면 구현하지 말고 보고한다.
 

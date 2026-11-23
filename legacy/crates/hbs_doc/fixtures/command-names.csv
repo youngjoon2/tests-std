@@ -1,7 +1,0 @@
-TC#,Sequence,Command,Params,WindowTime,Description
-1,1,Fake,,0,known
-1,1,"Fake ",,0,whitespace
-1,1,,,0,empty
-1,1,-,,0,dash
-1,1,Fake Cmd,,0,interior
-1,1,Fake"broken,,0,unreadable

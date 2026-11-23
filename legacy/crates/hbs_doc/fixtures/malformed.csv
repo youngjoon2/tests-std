@@ -1,7 +1,0 @@
-TC#,Sequence,Command,Params,WindowTime,Description
-1,1,FakeFew
-1,2,FakeMany,,0,가짜,extra
-x,2,FakeTc,,0,가짜
-1,x,FakeSeq,,0,가짜
-1,3,FakeParams,=missing;noequals;good=0,0,가짜
-1,4,FakeQuote,"never closed
