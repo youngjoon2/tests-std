@@ -53,7 +53,7 @@ fn replay(name: &str, inputs: &[Input]) {
     assert!(
         finished.stderr().is_empty(),
         "{name}: stderr {:?}",
-        String::from_utf8_lossy(&finished.stderr())
+        String::from_utf8_lossy(finished.stderr())
     );
     assert!(finished.unexpected().is_empty(), "{name}");
 }

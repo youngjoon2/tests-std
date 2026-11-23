@@ -14,6 +14,7 @@ pub mod peer;
 mod scratch;
 mod signal;
 mod started;
+mod stderr;
 mod supervisor;
 
 pub use bounded::{Bounded, run_bounded, run_unread_stdout};
@@ -22,6 +23,7 @@ pub use loopback::{Exchange, LoopbackPeer, loopback_peer, probe_loopback_port};
 pub use scratch::scratch_dir;
 pub use signal::TestSignal;
 pub use started::{Started, start_bounded};
+pub use stderr::StreamedStderr;
 pub use supervisor::{Limits, Role, supervise};
 
 #[cfg(windows)]

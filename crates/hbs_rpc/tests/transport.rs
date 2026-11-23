@@ -623,15 +623,21 @@ fn rpc_stderr_is_separate_and_complete() {
         peer.conn().request("reply", None).unwrap().await.unwrap();
         peer.conn().close_stdin();
         peer.conn().wait().await.unwrap();
-        let mut stderr = Vec::new();
+        let mut stderr = hbs_testkit::StreamedStderr::default();
         while let Some(event) = peer.events.next().await {
             match event {
-                Event::Stderr(bytes) => stderr.extend(bytes),
+                Event::Stderr(bytes) => stderr.push(&bytes),
+                Event::StderrDropped(loss) => {
+                    assert!(!loss.overflowed);
+                    stderr.dropped(loss.bytes);
+                }
                 Event::Ended(_) => {}
                 event => panic!("{event:?}"),
             }
         }
-        assert_eq!(stderr, b"separate stderr\x00\xff");
+        let loss = peer.conn().stderr_loss();
+        stderr.finish(loss.bytes, loss.overflowed);
+        stderr.assert_bytes(b"separate stderr\x00\xff");
     });
 }
 

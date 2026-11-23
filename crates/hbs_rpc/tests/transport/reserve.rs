@@ -47,6 +47,7 @@ fn launched_reserve_keeps_normal_events_after_lossy_and_stderr_floods() {
                 eof.wait();
                 release.set();
                 assert_eq!(connection.wait().await.unwrap().code, Some(0));
+                let mut reported = 0;
                 let (mut logs, mut faults, mut bytes, mut normals, mut ends) =
                     (0, 0, 0, Vec::new(), 0);
                 while let Some(event) = events.next().await {
@@ -74,13 +75,15 @@ fn launched_reserve_keeps_normal_events_after_lossy_and_stderr_floods() {
                         Event::Stderr(chunk) => bytes += chunk.len() as u64,
                         Event::StderrDropped(loss) => {
                             assert!(!loss.overflowed);
-                            bytes += loss.bytes;
+                            reported += loss.bytes;
                         }
                         Event::Ended(_) => ends += 1,
                     }
                 }
+                let total = connection.stderr_loss();
+                assert!(!total.overflowed && reported <= total.bytes);
                 assert_eq!(
-                    (logs, faults, bytes, ends),
+                    (logs, faults, bytes + total.bytes, ends),
                     (32, 32, peer::STDERR_BURST_BYTES as u64, 1)
                 );
                 assert_eq!(

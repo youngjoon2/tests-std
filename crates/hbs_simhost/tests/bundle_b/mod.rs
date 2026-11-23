@@ -57,12 +57,9 @@ fn replayed(name: &str, folder: &str, credits: Credits) -> Ended {
 /// simulator wrote as many lines as the session's `< ` lines.
 fn assert_clean_end(name: &str, ended: &Ended, stderr_lines: usize) {
     assert_eq!(ended.code, Some(0), "{name}: {}", ended.stderr);
-    assert_eq!(
-        ended.stderr.lines().count(),
-        stderr_lines,
-        "{name}: {}",
-        ended.stderr
-    );
+    let expected =
+        "hbs-sim: a device.credit is not taken: subscription u9 is not live\n".repeat(stderr_lines);
+    ended.stderr.assert_bytes(expected);
     assert_eq!(
         ended.received.len(),
         adapter_lines(&blocks(name, session(name))).len(),

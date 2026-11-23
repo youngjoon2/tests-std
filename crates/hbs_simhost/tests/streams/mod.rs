@@ -307,12 +307,10 @@ fn sixteen_requests_are_held_while_a_message_waits_and_the_seventeenth_ends_the_
     }
     let ended = live.finish();
     assert_eq!(ended.code, Some(0), "{}", ended.stderr);
-    assert_eq!(ended.stderr.lines().count(), hbs_rpc::EVENT_CAPACITY + 4);
-    assert!(
-        ended
-            .stderr
-            .ends_with(&crate::support::eof_without_plans(&["d1", "d2", "d3"]))
-    );
+    let held_diagnostics = "hbs-sim: a device.credit is not taken: subscription u99 is not live\n"
+        .repeat(hbs_rpc::EVENT_CAPACITY);
+    let expected = held_diagnostics + &crate::support::eof_without_plans(&["d1", "d2", "d3"]);
+    ended.stderr.assert_bytes(&expected);
 
     let folder = case.join("seventeen");
     std::fs::create_dir(&folder).unwrap();
@@ -320,7 +318,7 @@ fn sixteen_requests_are_held_while_a_message_waits_and_the_seventeenth_ends_the_
     let _advance = waiting(&mut live);
     let _held = hold_barriers(&mut live, hbs_rpc::EVENT_CAPACITY);
     let before = live.received.len();
-    live.send_body(Method::DeviceMark, &mark("u1"));
+    let refused = live.send_body(Method::DeviceMark, &mark("u1"));
     let ended = live.finish();
     assert_eq!(ended.code, Some(1), "{}", ended.stderr);
     assert_eq!(
@@ -329,12 +327,10 @@ fn sixteen_requests_are_held_while_a_message_waits_and_the_seventeenth_ends_the_
         "no message and no answer after the seventeenth: {:?}",
         &ended.received[before..]
     );
-    assert_eq!(
-        ended.stderr.lines().count(),
-        hbs_rpc::EVENT_CAPACITY + 5,
-        "{}",
-        ended.stderr
+    let error = format!(
+        "hbs-sim: 서빙 중에 전송이 끊김: more than 16 requests came while a stream message waited for credit; request {refused:?} is not taken\n"
     );
+    ended.stderr.assert_bytes(expected + &error);
 }
 
 /// `body` with one more member this version does not know.
@@ -382,7 +378,9 @@ fn a_credit_that_is_not_taken_leaves_one_stderr_line_and_changes_nothing() {
     live.notify(method, Some(&with_unknown_member(&credit("u2", 1))));
     live.notify_body(Method::DeviceCredit, &credit("u9", 1));
     live.notify_body(Method::DeviceCredit, &credit("u1", 1));
-    live.stderr_lines(5);
+    let mut expected = live.stderr_lines(5).to_vec();
+    assert_eq!(expected.iter().filter(|&&byte| byte == b'\n').count(), 5);
+    expected.extend_from_slice(crate::support::eof_without_plans(&["d2", "d3", "d4"]).as_bytes());
     boot(&mut live, "d2", "d3");
     let before = live.received.len();
     live.send_body(
@@ -399,12 +397,7 @@ fn a_credit_that_is_not_taken_leaves_one_stderr_line_and_changes_nothing() {
         "the banner waits for credit: {:?}",
         &ended.received[before..]
     );
-    assert_eq!(ended.stderr.lines().count(), 9, "{}", ended.stderr);
-    assert!(
-        ended
-            .stderr
-            .ends_with(&crate::support::eof_without_plans(&["d2", "d3", "d4"]))
-    );
+    ended.stderr.assert_bytes(expected);
 }
 
 /// The refusals of `device.subscribe` and `device.mark` in the order of section 22: params,
@@ -605,7 +598,9 @@ fn subscribe_and_mark_refuse_in_the_order_of_section_22_and_a_refusal_changes_no
     assert_rejected(&reply, "a subscription on a closed device");
     let ended = live.finish();
     assert_eq!(ended.code, Some(0));
-    assert_eq!(ended.stderr, crate::support::eof_without_plans(&["d2"]));
+    ended
+        .stderr
+        .assert_bytes(crate::support::eof_without_plans(&["d2"]));
 }
 
 /// A model of `ecu_a` whose `count` rules each emit one line on `uart` the moment `main` is
@@ -688,10 +683,9 @@ fn an_instant_with_more_items_than_a_message_holds_is_split_and_only_its_last_me
     }
     let ended = live.finish();
     assert_eq!(ended.code, Some(0));
-    assert_eq!(
-        ended.stderr,
-        crate::support::eof_without_plans(&["d1", "d2"])
-    );
+    ended
+        .stderr
+        .assert_bytes(crate::support::eof_without_plans(&["d1", "d2"]));
 }
 
 /// A model whose one rule re-arms itself 1 ns after each activation (as in `session`): the
@@ -804,5 +798,7 @@ fn the_twin_s_rating_refusal_is_the_device_s_refusal_and_an_argument_refusal_is_
     assert_eq!(invoked.outcome, Known::Known(Outcome::Done));
     let ended = live.finish();
     assert_eq!(ended.code, Some(0));
-    assert_eq!(ended.stderr, crate::support::eof_without_plans(&["d1"]));
+    ended
+        .stderr
+        .assert_bytes(crate::support::eof_without_plans(&["d1"]));
 }
