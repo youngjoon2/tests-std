@@ -168,3 +168,6 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 10] = [
 pub fn mask_transcript_line(line: &str) -> Result<String, WireError> {
     crate::mask::control_line(line)
 }
+
+mod monitor;
+pub use monitor::MonitorReading;

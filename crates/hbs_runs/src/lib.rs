@@ -1,5 +1,6 @@
 //! Contracts 36–37. A selected run, its recorded evidence and its history.
 mod control;
+pub mod debug;
 mod load;
 mod result;
 pub use result::*;

@@ -1,5 +1,6 @@
 //! The simulation engine session. Contract 36 in docs/interfaces/hbs_station.md.
 mod bench;
+pub mod monitor;
 mod words;
 pub use words::{StatusWord, status_text};
 #[cfg(feature = "fixtures")]

@@ -124,3 +124,5 @@ impl Drop for EngineControl {
         self.session.lock().transition = None;
     }
 }
+
+pub use hbs_wire::control::MonitorReading;
