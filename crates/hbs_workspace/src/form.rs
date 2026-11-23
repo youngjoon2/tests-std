@@ -21,7 +21,6 @@ pub enum DerivedState {
 pub struct FormRequest(u64);
 
 impl FormRequest {
-    #[cfg(feature = "fixtures")]
     pub(crate) const fn from_raw(raw: u64) -> Self {
         Self(raw)
     }
@@ -49,4 +48,224 @@ pub struct FormAnswer {
     pub units: Arc<hbs_schema::UnitTable>,
     /// `None`: no declaration metadata was supplied; not an empty description.
     pub help: Option<Arc<FormHelp>>,
+}
+
+/// Immutable inputs retained by one published analysis. No form lookup reopens files.
+pub(crate) struct FormSources {
+    files: Vec<FormFile>,
+    groups: Vec<(hbs_catalog::CommandId, usize)>,
+    profile: Option<(hbs_bench::DutProfile, Option<usize>)>,
+    listed: Vec<FormProfile>,
+    registry: Arc<hbs_catalog::Registry>,
+    units: Arc<hbs_schema::UnitTable>,
+}
+
+enum FormProfile {
+    Loaded(Box<hbs_bench::DutProfile>),
+    Unavailable(hbs_schema::Name, String),
+}
+
+struct FormFile {
+    text: Arc<hbs_text::TextDocument>,
+    script: Arc<hbs_script::Script>,
+    digest: hbs_schema::Digest,
+    imports: Vec<(LineId, hbs_plan::ImportTarget)>,
+}
+
+impl FormSources {
+    pub(crate) fn capture(
+        input: &hbs_plan::PlanInput<'_>,
+        ready: &crate::RegistryReady,
+        document: &Arc<hbs_text::TextDocument>,
+        script: &Arc<hbs_script::Script>,
+    ) -> Arc<Self> {
+        let mut packs = input
+            .pack_groups
+            .iter()
+            .zip(ready.pack_groups().iter())
+            .peekable();
+        let files = input
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, file)| {
+                let (text, script) = if i == 0 {
+                    (document.clone(), script.clone())
+                } else if let Some((_, group)) = packs.next_if(|((_, index), _)| *index == i) {
+                    (group.document.clone(), group.script.clone())
+                } else {
+                    (
+                        Arc::new(file.document.clone()),
+                        Arc::new(file.script.clone()),
+                    )
+                };
+                FormFile {
+                    text,
+                    script,
+                    digest: file.digest.clone(),
+                    imports: file.imports.clone(),
+                }
+            })
+            .collect();
+        let listed = input
+            .listed
+            .iter()
+            .map(|entry| match entry {
+                hbs_plan::Listed::Profile(dut) => {
+                    FormProfile::Loaded(Box::new(dut.profile.clone()))
+                }
+                hbs_plan::Listed::NotLoaded { name, reason } => {
+                    FormProfile::Unavailable(name.clone(), reason.clone())
+                }
+            })
+            .collect();
+        Arc::new(Self {
+            files,
+            groups: input.pack_groups.to_vec(),
+            profile: input.dut.map(|dut| (dut.profile.clone(), dut.procedures)),
+            listed,
+            registry: ready.snapshot().registry.clone(),
+            units: Arc::new(input.registry.units().clone()),
+        })
+    }
+
+    pub(crate) fn answer(
+        &self,
+        request: FormRequest,
+        key: AnalysisKey,
+        line: LineId,
+    ) -> FormAnswer {
+        let files = self
+            .files
+            .iter()
+            .map(|file| hbs_plan::SourceFile {
+                document: &file.text,
+                script: &file.script,
+                digest: &file.digest,
+                imports: file.imports.clone(),
+            })
+            .collect::<Vec<_>>();
+        let listed = self
+            .listed
+            .iter()
+            .map(|entry| match entry {
+                FormProfile::Loaded(profile) => hbs_plan::Listed::Profile(hbs_plan::DutInput {
+                    profile,
+                    procedures: None,
+                }),
+                FormProfile::Unavailable(name, reason) => hbs_plan::Listed::NotLoaded {
+                    name: name.clone(),
+                    reason: reason.clone(),
+                },
+            })
+            .collect::<Vec<_>>();
+        let input = hbs_plan::PlanInput {
+            files: &files,
+            pack_groups: &self.groups,
+            registry: &self.registry,
+            dut: self
+                .profile
+                .as_ref()
+                .map(|(profile, procedures)| hbs_plan::DutInput {
+                    profile,
+                    procedures: *procedures,
+                }),
+            listed: &listed,
+        };
+        let value = hbs_plan::form(&input, 0, line);
+        let help = match &value {
+            Ok(hbs_plan::FormAnswer::Resolved(form)) => self.help(&form.command).map(Arc::new),
+            _ => None,
+        };
+        FormAnswer {
+            request,
+            key,
+            line,
+            value,
+            units: self.units.clone(),
+            help,
+        }
+    }
+
+    fn help(&self, command: &hbs_plan::FormCommand) -> Option<FormHelp> {
+        use hbs_catalog::{CommandId, CommandKind, CommandOrigin};
+        use hbs_plan::{CallOrigin, FormCommand};
+        match command {
+            FormCommand::Action {
+                type_id,
+                verb,
+                vendor: None,
+                ..
+            } => {
+                let definition=self.registry.commands().iter().find(|command|{
+                    matches!(&command.kind, CommandKind::Member{type_id:id,member,reading:false} if id==type_id && member==verb)
+                })?;
+                Some(FormHelp::from_definition(definition))
+            }
+            FormCommand::Action {
+                type_id,
+                verb,
+                vendor: Some(vendor),
+                ..
+            } => {
+                let declaration = self.registry.vendors().actions.iter().find(|item| {
+                    item.device_type == *type_id && item.vendor == *vendor && item.action == *verb
+                })?;
+                Some(FormHelp {
+                    title: None,
+                    description: None,
+                    parameters: declaration.params.clone().into(),
+                    effects: None,
+                })
+            }
+            FormCommand::Start {
+                type_id, stream, ..
+            } => {
+                let stream = self.registry.type_by_id(type_id)?.stream(stream)?;
+                Some(FormHelp {
+                    title: stream.title.as_deref().map(Arc::from),
+                    description: stream.help.as_deref().map(Arc::from),
+                    parameters: stream.params.clone().into(),
+                    effects: None,
+                })
+            }
+            FormCommand::Call { name, origin } => {
+                let (file, group, origin) = match origin {
+                    CallOrigin::Pack { id } => {
+                        let command = self.registry.commands().iter().find(|c| c.id == *id)?;
+                        return Some(FormHelp::from_definition(command));
+                    }
+                    CallOrigin::File { file } => (*file, name.as_str(), CommandOrigin::ProjectFile),
+                    CallOrigin::Procedure { file } => (
+                        *file,
+                        name.as_str().strip_prefix("dut.")?,
+                        CommandOrigin::DutProcedure,
+                    ),
+                };
+                let file = self.files.get(file as usize)?;
+                let node=file.script.nodes.iter().find(|node|{
+                    matches!(&node.kind,hbs_script::NodeKind::Group(name) if name.value.as_str()==group)
+                })?;
+                let id = CommandId {
+                    name: hbs_schema::TypeName::new(group)?,
+                    major: None,
+                };
+                let definition =
+                    hbs_catalog::group_command(id, node, &file.text, origin, &self.registry)
+                        .ok()?;
+                Some(FormHelp::from_definition(&definition))
+            }
+        }
+    }
+}
+
+impl FormHelp {
+    fn from_definition(definition: &hbs_catalog::CommandDef) -> Self {
+        Self {
+            title: definition.title.as_deref().map(Arc::from),
+            description: definition.help.as_deref().map(Arc::from),
+            parameters: definition.params.clone().into(),
+            effects: Some(definition.effects.clone()),
+        }
+    }
 }

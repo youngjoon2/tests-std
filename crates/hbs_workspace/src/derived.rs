@@ -330,6 +330,8 @@ impl Inputs {
 
 /// What the registry and bench layers of a `.hbt` document give (27.32 item 1).
 pub(crate) struct ScriptLayers {
+    pub(crate) projection: Option<Result<hbs_plan::Projection, hbs_plan::ProjectionError>>,
+    pub(crate) forms: Option<Arc<crate::form::FormSources>>,
     pub(crate) registry: LayerState,
     pub(crate) bench: LayerState,
     /// The findings of the registry layer, then those of the bench layer.
@@ -359,8 +361,8 @@ pub(crate) struct ScriptLayers {
 /// of its own lines.
 pub(crate) fn script_layers(
     path: &Path,
-    document: &TextDocument,
-    script: &Script,
+    document: &Arc<TextDocument>,
+    script: &Arc<Script>,
     ready: &RegistryReady,
     dut: Option<&Path>,
     reader: &mut Reader<'_>,
@@ -375,6 +377,8 @@ pub(crate) fn script_layers(
             inputs: Vec::new(),
             pack_notes: pack_notes(script, registry),
             plan: None,
+            projection: None,
+            forms: None,
         };
     }
     let digest = hbs_files::digest(document.as_bytes());
@@ -387,33 +391,50 @@ pub(crate) fn script_layers(
         }
     }
     let (files, pack_groups, _) = with_pack_groups(closed.clone(), None, ready);
-    let unbound = build(&PlanInput {
+    let unbound_input = PlanInput {
         files: &files,
         pack_groups: &pack_groups,
         registry,
         dut: None,
         listed: &[],
-    });
+    };
+    let unbound = build(&unbound_input);
     let mut findings: Vec<Finding> = found(
         difference(unbound.diagnostics(), &script.diagnostics),
         CheckLayer::Registry,
     )
     .collect();
-    let bench = bench_plan(&closed, script, ready, dut, &mut inputs, reader);
-    let (bench, plan) = match bench {
-        Ok(plan) => {
+    let bench = bench_plan(&closed, script, ready, dut, &mut inputs, reader, |input| {
+        crate::form::FormSources::capture(input, ready, document, script)
+    });
+    let (bench, plan, projection, forms) = match bench {
+        Ok((plan, forms)) => {
             findings.extend(found(
                 difference(plan.diagnostics(), unbound.diagnostics()),
                 CheckLayer::Bench,
             ));
-            (LayerState::Done, Some(plan))
+            let projection = hbs_plan::project(&plan, 0);
+            (LayerState::Done, Some(plan), Some(projection), Some(forms))
         }
-        Err(reason) => (LayerState::Unavailable(reason), None),
+        Err(LayerReason::NoDutProfile) => (
+            LayerState::Unavailable(LayerReason::NoDutProfile),
+            None,
+            Some(hbs_plan::project(&unbound, 0)),
+            Some(crate::form::FormSources::capture(
+                &unbound_input,
+                ready,
+                document,
+                script,
+            )),
+        ),
+        Err(reason) => (LayerState::Unavailable(reason), None, None, None),
     };
     ScriptLayers {
         registry: LayerState::Done,
         bench,
         findings,
+        projection,
+        forms,
         inputs: inputs.read,
         pack_notes: pack_notes(script, registry),
         plan,
@@ -430,7 +451,8 @@ fn bench_plan(
     dut: Option<&Path>,
     inputs: &mut Inputs,
     reader: &mut Reader<'_>,
-) -> Result<Plan, LayerReason> {
+    capture: impl FnOnce(&PlanInput<'_>) -> Arc<crate::form::FormSources>,
+) -> Result<(Plan, Arc<crate::form::FormSources>), LayerReason> {
     let Some(leaf) = dut else {
         return Err(LayerReason::NoDutProfile);
     };
@@ -471,7 +493,7 @@ fn bench_plan(
         .collect();
     let (files, pack_groups, procedures) =
         with_pack_groups(closed.to_vec(), procedure.as_ref(), ready);
-    Ok(build(&PlanInput {
+    let input = PlanInput {
         files: &files,
         pack_groups: &pack_groups,
         registry,
@@ -480,7 +502,8 @@ fn bench_plan(
             procedures,
         }),
         listed: &listed,
-    }))
+    };
+    Ok((build(&input), capture(&input)))
 }
 
 /// The registry layer of a TOML document (27.32 item 2): the findings of the decoder of its

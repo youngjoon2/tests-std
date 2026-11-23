@@ -1685,12 +1685,7 @@ Unavailable(Arc<str>). 문자열은 원인을 보존하기 위한 것이며 상�
 F1–F10 wrapper의 단위 표는 원천 std의 제품 표다. 팩 단위 사례는 공개 FormAnswer의
 units에 그 손 표를 명시한다. `form_request(raw)`는 fixture에서만 요청 번호를 지을 수 있는 길이다.
 
-이 계약 행은 DocumentAnalysis의 투영과 오류를 항상 None으로 발행하고,
-`Analysis::form`은 `AnalysisError::NotInThisStage`로 거절하며 사건을 내지 않는다.
-본문은 S3-GW1이다. 표지는 `src/analysis.rs`와 `tests/projection/mod.rs`에만 있다.
-두 뷰의 시험과 공용 시험 틀은 그 갈래를 이름으로 부르거나 실제 서비스가 아직 값을
-주지 않는다는 사실을 고정하지 않는다. 기존 소비자의 빠짐없는 사건 match는 Form을
-무시하는 갈래만 더한다. 기존 분석 값의 새 필드는 None이다.
+S3-GW1에서 투영은 분석과 같은 키로 함께 발행한다. 분석이 끝나기 전의 폼 요청은 번호·사건 없이 `AnalysisPending`이다. 뷰는 `찾는 중`을 보이고 다음 분석 발행 사건에서 다시 요청한다. 발행한 입력에 프로필 사슬이나 레지스트리의 실패가 있으면 무엇을 읽지 못했는지와 그 원인을 `Unavailable(LayerReason)`에 담아 번호 없이 즉시 거부한다. 프로필을 고르지 않은 경우에는 프로필 없는 입력을 사용한다. 수락한 요청만 번호를 받으며, 발행된 분석이 보존한 입력으로 `hbs_plan::form`을 부른다. 그 순수 함수가 준 오류도 같은 `AnalysisEvent::Form`에 실린다. 요청 후 전체 키 또는 문서가 사라지면 답을 발행하지 않는다(판정 52).
 
 S3-GW1의 사례: P1/P2 순수 함수와 발행 값 일치, 모든 층과 NoDutProfile/실패한 지정
 프로필의 구별, 투영 오류 원문 보존, F1–F9 폼과 도움말 선언 일치, NotACommand,

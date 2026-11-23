@@ -464,8 +464,18 @@ impl CommandView {
                 let _ = self.expect_form(request, key, line, cx);
             }
             Err(error) => {
-                self.frame.state =
-                    DerivedState::Unavailable(Arc::from(format!("이 버전이 모르는 값 {error:?}")));
+                self.invalidate(cx);
+                self.expected = None;
+                self.frame.request = None;
+                self.frame.state = match error {
+                    hbs_workspace::AnalysisError::AnalysisPending => DerivedState::Searching,
+                    hbs_workspace::AnalysisError::Unavailable(reason) => {
+                        DerivedState::Unavailable(Arc::from(crate::state::reason_text(&reason)))
+                    }
+                    other => DerivedState::Unavailable(Arc::from(format!(
+                        "이 버전이 모르는 값 {other:?}"
+                    ))),
+                };
                 self.frame.message = Some(crate::state::label(&self.frame.state).into());
                 cx.notify();
             }

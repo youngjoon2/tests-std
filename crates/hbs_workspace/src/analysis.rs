@@ -318,8 +318,8 @@ pub struct DocumentAnalysis {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnalysisError {
-    /// Contract 27 part 4 is declared; S3-GW1 supplies its body.
-    NotInThisStage,
+    /// The current analysis has not published its inputs yet.
+    AnalysisPending,
     UnknownDocument,
     /// `base` is not the document's current revision.
     StaleBase {
@@ -403,6 +403,7 @@ struct Open {
     /// What was asked for last: what the current inputs make.
     wanted: Want,
     published: Option<Arc<DocumentAnalysis>>,
+    forms: Option<Arc<crate::form::FormSources>>,
     /// The canonical path of each input of the published analysis, in the order of its
     /// `inputs`; `None` where none could be made.
     canonical: Arc<[Option<Arc<Path>>]>,
@@ -432,6 +433,7 @@ struct Job {
 
 /// What one job made.
 struct Made {
+    forms: Option<Arc<crate::form::FormSources>>,
     analysis: DocumentAnalysis,
     /// The canonical path of each input of the analysis, in the order of its `inputs`.
     canonical: Vec<Option<Arc<Path>>>,
@@ -443,6 +445,8 @@ struct Made {
 
 /// The layers of an analysis past the text layer, and what they read and found.
 struct Beyond {
+    projection: Option<Result<hbs_plan::Projection, hbs_plan::ProjectionError>>,
+    forms: Option<Arc<crate::form::FormSources>>,
     layers: [LayerState; 3],
     findings: Vec<Finding>,
     inputs: Vec<AnalysisInput>,
@@ -455,6 +459,8 @@ impl Beyond {
     fn only(layers: [LayerState; 3]) -> Beyond {
         Beyond {
             layers,
+            projection: None,
+            forms: None,
             findings: Vec::new(),
             inputs: Vec::new(),
             pack_notes: Vec::new(),
@@ -496,6 +502,8 @@ impl Job {
                             inputs: layers.inputs,
                             pack_notes: layers.pack_notes,
                             plan: layers.plan,
+                            projection: layers.projection,
+                            forms: layers.forms,
                         }
                     }
                     // The bench layer does not run when the registry layer does not, for the
@@ -556,6 +564,11 @@ impl Job {
         // The plan of contract 25 only when all three layers ran (27.32 item 1): only the bench
         // layer makes one, and it runs only when the text and registry layers did.
         let plan = beyond.plan.map(Arc::new);
+        let (projection, projection_error) = match beyond.projection {
+            Some(Ok(p)) => (Some(Arc::new(p)), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
+        };
         let analysis = DocumentAnalysis {
             key: self.key,
             kind: self.kind,
@@ -569,11 +582,12 @@ impl Job {
             inputs: beyond.inputs.into(),
             pack_notes: beyond.pack_notes.into(),
             plan,
-            projection: None,
-            projection_error: None,
+            projection,
+            projection_error,
         };
         let read = reader.learned();
         Made {
+            forms: beyond.forms,
             analysis,
             canonical,
             generation: self.beside.generation(),
@@ -789,15 +803,54 @@ impl Analysis {
     }
 
     /// Asks for the form of `line` at `base`. A refusal emits no event.
-    /// S3-GW1 replaces this contract stub.
     pub fn form(
         &mut self,
-        _id: DocumentId,
-        _base: Revision,
-        _line: hbs_text::LineId,
-        _cx: &mut Context<Self>,
+        id: DocumentId,
+        base: Revision,
+        line: LineId,
+        cx: &mut Context<Self>,
     ) -> Result<crate::FormRequest, AnalysisError> {
-        Err(AnalysisError::NotInThisStage)
+        let open = self.find(id).ok_or(AnalysisError::UnknownDocument)?;
+        if base != open.revision {
+            return Err(AnalysisError::StaleBase {
+                base,
+                current: open.revision,
+            });
+        }
+        if language(open.kind) != Language::Script {
+            return Err(AnalysisError::Unavailable(LayerReason::NotThisKind));
+        }
+        let key = open.wanted.key;
+        let analysis = open
+            .published
+            .as_ref()
+            .filter(|a| {
+                a.key == key && open.running.is_none() && self.schedule.waiting(id).is_none()
+            })
+            .ok_or(AnalysisError::AnalysisPending)?;
+        for layer in &analysis.layers {
+            if let LayerState::Unavailable(reason) = layer
+                && *reason != LayerReason::NoDutProfile
+            {
+                return Err(AnalysisError::Unavailable(reason.clone()));
+            }
+        }
+        let sources = open.forms.clone().ok_or(AnalysisError::AnalysisPending)?;
+        let request = crate::FormRequest::from_raw(self.next_request);
+        self.next_request += 1;
+        let working =
+            cx.background_spawn(async move { Arc::new(sources.answer(request, key, line)) });
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let answer = working.await;
+            this.update(cx, |this, cx| {
+                if this.find(id).is_some_and(|open| open.wanted.key == key) {
+                    cx.emit(AnalysisEvent::Form(answer));
+                }
+            })
+            .ok()
+        })
+        .detach();
+        Ok(request)
     }
 
     fn find(&self, id: DocumentId) -> Option<&Open> {
@@ -873,6 +926,7 @@ impl Analysis {
             revision: snapshot.revision,
             wanted,
             published: None,
+            forms: None,
             canonical: Arc::from([]),
             unsaved: Arc::from([]),
             running: None,
@@ -1064,6 +1118,7 @@ impl Analysis {
     fn finish(&mut self, id: DocumentId, job: u64, made: Made, cx: &mut Context<Self>) {
         self.schedule.finished(id);
         let Made {
+            forms,
             analysis,
             canonical,
             generation,
@@ -1086,6 +1141,7 @@ impl Analysis {
                 let unsaved = unsaved_of(&analysis, &canonical, &self.dirty);
                 let changed = *unsaved != *open.unsaved;
                 open.published = Some(Arc::clone(&analysis));
+                open.forms = forms;
                 open.canonical = canonical;
                 open.unsaved = Arc::clone(&unsaved);
                 cx.emit(AnalysisEvent::Updated { id, analysis });
