@@ -508,7 +508,7 @@ fn cases() -> Vec<Case> {
             // (annex A 4.6 item 9), as the source of a condition, on the line.
             "uses supply main\ntest Case\n  expect call power_up == on\n  main.on\n",
             vec![
-                at(NotSupportedYet, 3, "expect call power_up == on"),
+                at(CallOutputUnavailable, 3, "expect call power_up == on"),
                 at(EnergizeUnset, 4, "main.on"),
             ],
             vec![2, 4],
@@ -538,7 +538,7 @@ fn cases() -> Vec<Case> {
         case(
             "later_forms_are_bound_by_contract_25",
             "uses supply main\ntest Case\n  main.acme.ramp rate=1\n  repeat 3\n    main.on\n  main.set voltage=12V +- 1V limit=2A\n  main.on\n",
-            // S2-N9a binds the later forms this case pinned as `not-supported-yet` (plan W-2
+            // S2-N9a binds the later forms this case pinned as `call-output-unavailable` (plan W-2
             // (a)): a vendor action names nothing the registry declares (`unresolved` on
             // `VENDOR.VERB`, plan OD-44 (c)), `repeat` is a node, and a tolerance is no value of
             // an argument (`value-type`).

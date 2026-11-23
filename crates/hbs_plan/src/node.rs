@@ -216,6 +216,13 @@ pub struct Observation {
 pub enum ObservedSource {
     /// A reading of a role.
     Reading(ObservedReading),
+    /// A single declared result of an external command invocation.
+    Code {
+        id: CommandId,
+        args: Vec<(Name, PlanValue)>,
+        roles: Vec<(Name, Name)>,
+        output: Name,
+    },
     /// A name a run fills in (`$idle`).
     Slot(SlotId),
 }

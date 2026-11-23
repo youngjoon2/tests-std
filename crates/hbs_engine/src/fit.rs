@@ -631,6 +631,12 @@ fn source_uses<'p>(source: &'p ObservedSource, out: &mut Vec<Use<'p>>) {
                 .for_each(|(_, value)| value_uses(value, out));
             out.push(Use::Observe(reading));
         }
+        ObservedSource::Code { args, roles, .. } => {
+            for (_, value) in args {
+                value_uses(value, out);
+            }
+            out.extend(roles.iter().map(|(_, role)| Use::Bound(role)));
+        }
         ObservedSource::Slot(_) => {}
         _ => out.push(Use::Unknown),
     }

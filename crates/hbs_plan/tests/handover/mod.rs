@@ -1,8 +1,8 @@
 //! The boundary handover of plan W-4, closed by S2-N9a: every node kind, value form and
-//! condition form of contract 22 that the stage-1 binding refused with `not-supported-yet` is
+//! condition form of contract 22 that the stage-1 binding refused with `call-output-unavailable` is
 //! bound when the parser types it, and gives the findings of its binding (W-2 (a): the answer
 //! this test pinned stays until the wave package implements the form). Only a code command (the
-//! source `call …` of a condition, stage 5) stays `not-supported-yet` (annex A 4.6 item 9). The
+//! source `call …` of a condition, stage 5) stays `call-output-unavailable` (annex A 4.6 item 9). The
 //! script here is built by hand the way the full parser types each line
 //! (`hbs_script::fixtures::ScriptBuilder`); it holds no finding of the script, so a line the
 //! script's place rules refuse (a `never` or a held `expect` outside a window) shows that the
@@ -112,7 +112,11 @@ const FOUND: &[(usize, &str, PlanKind)] = &[
     (40, "$level", PlanKind::RefType),
     (42, "$level", PlanKind::RefType),
     (44, "channel", PlanKind::ArgUnknown),
-    (45, "expect call power_up == on", PlanKind::NotSupportedYet),
+    (
+        45,
+        "expect call power_up == on",
+        PlanKind::CallOutputUnavailable,
+    ),
     (47, "main.output", PlanKind::OccursNeedsEvent),
     (48, "\"on\"", PlanKind::ValueType),
     (49, "\"o*\"", PlanKind::ValueType),

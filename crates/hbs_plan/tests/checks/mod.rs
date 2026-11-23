@@ -4,7 +4,7 @@
 //! against their files, and the stage-2 twins of the stage-1 plan fixtures against the rules
 //! that make them differ. And `build` against them (S2-N9b, 4.13.6): every pass file binds
 //! without a finding and runs, every fail file gives its `.diag`, the corpus gives its `.diag`
-//! and the words of `boot.messages`, and `not-supported-yet` is a code command's alone.
+//! and the words of `boot.messages`, and `call-output-unavailable` is a code command's alone.
 
 use hbs_bench::DutProfile;
 use hbs_catalog::Registry;
@@ -356,10 +356,10 @@ fn the_corpus_findings_say_the_words_of_boot_messages() {
     assert_eq!(checked, MESSAGED);
 }
 
-/// `PlanKind::NotSupportedYet` stays for code commands only (annex A 4.6 item 9, 4.9): no
+/// `PlanKind::CallOutputUnavailable` stays for code commands only (annex A 4.6 item 9, 4.9): no
 /// check file, corpus file or scenario of this contract gives it, and a code command as the
 /// source of a condition or of a `let` gives it on its line.
-/// Catches: a form that falls back to `not-supported-yet`, a code command that binds.
+/// Catches: a form that falls back to `call-output-unavailable`, a code command that binds.
 #[test]
 fn not_supported_yet_is_a_code_command_s_alone() {
     let registry = std_registry();
@@ -369,7 +369,11 @@ fn not_supported_yet_is_a_code_command_s_alone() {
             .iter()
             .chain(plan.foreign_diagnostics().iter().map(|(_, found)| found));
         for found in all {
-            assert_ne!(found.kind.0, PlanKind::NotSupportedYet.as_str(), "{what}");
+            assert_ne!(
+                found.kind.0,
+                PlanKind::CallOutputUnavailable.as_str(),
+                "{what}"
+            );
         }
     };
     for case in check_cases() {
@@ -406,8 +410,8 @@ fn not_supported_yet_is_a_code_command_s_alone() {
     assert_eq!(
         found,
         [
-            ("not-supported-yet", Some("expect call checksum == 3")),
-            ("not-supported-yet", Some("let sum = call checksum")),
+            ("call-output-unavailable", Some("expect call checksum == 3")),
+            ("call-output-unavailable", Some("let sum = call checksum")),
         ]
     );
 }

@@ -69,11 +69,12 @@ pub struct ManifestPart {
     /// `major.minor.patch`.
     pub version: String,
     pub license: String,
-    /// Some entry of the manifest declares `run` (a driver or a code command). Such a pack
-    /// contributes nothing in stage 2 (plan OD-4 (b)).
-    pub has_code: bool,
+    /// An executable driver whose host launch contract has yet to be resolved.
+    pub has_program_driver: bool,
+    /// External command signatures read from the same selected manifest.
+    pub code_commands: Vec<crate::CodeDeclaration>,
     /// The descriptor drivers, in manifest order. Drivers that declare `run` are not listed;
-    /// `has_code` says they exist.
+    /// `has_program_driver` says they exist.
     pub drivers: Vec<DriverSummary>,
 }
 

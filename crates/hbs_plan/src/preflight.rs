@@ -131,9 +131,8 @@ pub enum PreflightKind {
     DriverNotEnabled,
     /// Host requirement: no stage-three evidence is real-device verification.
     VerificationUnavailable,
-    /// A code command (stage 5). The plan of this stage holds no code command: a line that
-    /// calls one has the binding's `not-supported-yet`, so its plan does not reach preflight.
-    NotSupportedYet,
+    /// The target has no admitted host for this external command.
+    CodeHostUnavailable,
 }
 
 impl PreflightKind {
@@ -158,7 +157,7 @@ impl PreflightKind {
             PreflightKind::GroupNotOffered => "group-not-offered",
             PreflightKind::DriverNotEnabled => "driver-not-enabled",
             PreflightKind::VerificationUnavailable => "verification-unavailable",
-            PreflightKind::NotSupportedYet => "not-supported-yet",
+            PreflightKind::CodeHostUnavailable => "code-host-unavailable",
         }
     }
 }
@@ -210,6 +209,13 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
         }
         PreflightTarget::Bench(bench) => bench_wiring(plan.plan(), input, bench, &mut found),
     }
+    for (id, at) in &lines.codes {
+        let kind = match input.target {
+            PreflightTarget::Simulated { .. } => PreflightKind::CannotSimulate,
+            PreflightTarget::Bench(_) => PreflightKind::CodeHostUnavailable,
+        };
+        found.refuse(kind, Some(*at), id.as_text());
+    }
     identity(plan.plan(), input.registry, input.dut, &lines, &mut found);
     images(plan.plan(), input, &lines, &mut found);
     Preflight {
@@ -247,6 +253,7 @@ impl Found {
 /// nodes under steps, loops and calls, and the windows' judging and `let` lines.
 #[derive(Default)]
 struct Lines<'p> {
+    codes: Vec<(&'p hbs_catalog::CommandId, SourceMap)>,
     invokes: Vec<(&'p Invoke, SourceMap)>,
     readings: Vec<(&'p ObservedReading, SourceMap)>,
     starts: Vec<(&'p PlanStart, SourceMap)>,
@@ -295,6 +302,9 @@ impl<'p> Lines<'p> {
             }
             PlanNodeKind::Step(step) => self.nodes(&step.nodes),
             PlanNodeKind::Call(call) => {
+                if let crate::CallOrigin::Code { id } = &call.origin {
+                    self.codes.push((id, node.source));
+                }
                 self.nodes(&call.nodes);
                 self.windows(&call.windows);
             }
@@ -320,6 +330,9 @@ impl<'p> Lines<'p> {
     }
 
     fn observed(&mut self, source: &'p ObservedSource, at: SourceMap) {
+        if let ObservedSource::Code { id, .. } = source {
+            self.codes.push((id, at));
+        }
         if let ObservedSource::Reading(reading) = source {
             self.readings.push((reading, at));
         }

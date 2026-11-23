@@ -389,7 +389,7 @@ fn pack_part(
         &listed,
         descriptors,
     );
-    part.manifest = Some(manifest_part(manifest));
+    part.manifest = Some(manifest_part(manifest, &found.manifest.bytes));
     part
 }
 
@@ -592,21 +592,58 @@ fn group_file(id: &str, written: &str, file: &InputFile, part: &mut PackPart) {
 
 /// The declarations of a decoded manifest the registry keeps: the descriptor drivers, and
 /// whether any driver or command declares `run`.
-fn manifest_part(manifest: PackManifest) -> ManifestPart {
-    let has_code = manifest
+fn manifest_part(manifest: PackManifest, bytes: &[u8]) -> ManifestPart {
+    let has_program_driver = manifest
         .drivers
         .iter()
-        .any(|driver| matches!(driver.body, DriverBody::Run(_)))
-        || manifest
-            .commands
-            .iter()
-            .any(|command| matches!(command, CommandEntry::Code(_)));
+        .any(|driver| matches!(driver.body, DriverBody::Run(_)));
     let version = manifest.version;
     ManifestPart {
         id: manifest.id,
         version: format!("{}.{}.{}", version.major, version.minor, version.patch),
         license: manifest.license,
-        has_code,
+        has_program_driver,
+        code_commands: {
+            let mut source: Option<std::sync::Arc<str>> = None;
+            manifest
+                .commands
+                .into_iter()
+                .filter_map(|item| match item {
+                    CommandEntry::Group { .. } => None,
+                    CommandEntry::Code(code) => Some(hbs_catalog::CodeDeclaration {
+                        id: code.id,
+                        roles: code.roles,
+                        effects: code.effects,
+                        host_only: code.sim_host_only,
+                        params: code
+                            .params
+                            .into_iter()
+                            .map(|p| hbs_catalog::CodeParameter {
+                                name: p.name,
+                                declared: p.type_word,
+                                range: p.range,
+                                default: p.default,
+                            })
+                            .collect(),
+                        outputs: code
+                            .outputs
+                            .into_iter()
+                            .map(|p| hbs_catalog::CodeOutput {
+                                name: p.name,
+                                unit: p.unit,
+                                origin: p.origin,
+                                class: p.class,
+                            })
+                            .collect(),
+                        source: source
+                            .get_or_insert_with(|| {
+                                String::from_utf8_lossy(bytes).into_owned().into()
+                            })
+                            .clone(),
+                    }),
+                })
+                .collect()
+        },
         drivers: manifest
             .drivers
             .into_iter()

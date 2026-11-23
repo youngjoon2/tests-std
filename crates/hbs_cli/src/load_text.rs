@@ -315,7 +315,7 @@ pub(crate) fn registry_problem<'a>(
             problem,
         } => return pack_problem(&folder_of(*place, folder), problem),
         RegistryProblem::PackHasCode { id, place } => format!(
-            "hbs: 팩 {}({}): 코드를 선언한 팩이다. 이 단계에는 쓰지 않는다",
+            "hbs: 팩 {}({}): 쓸 수 없음(실행 드라이버 호스트가 없음)",
             id.as_str(),
             place.as_str()
         ),
@@ -1223,7 +1223,7 @@ mod tests {
                     id: acme.clone(),
                     place: PackPlace::Project,
                 },
-                "hbs: 팩 acme(project): 코드를 선언한 팩이다. 이 단계에는 쓰지 않는다",
+                "hbs: 팩 acme(project): 쓸 수 없음(실행 드라이버 호스트가 없음)",
             ),
             (
                 RegistryProblem::PackConflict {

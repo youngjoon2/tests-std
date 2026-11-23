@@ -33,7 +33,9 @@
 //! [`read_typed_range`].
 
 mod build;
+mod code_command;
 mod command;
+pub use code_command::{CodeDeclaration, CodeOutput, CodeParameter};
 mod declared;
 mod decode;
 mod findings;

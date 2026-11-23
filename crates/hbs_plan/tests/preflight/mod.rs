@@ -28,17 +28,19 @@ struct Planned {
 
 impl Planned {
     fn of(text: &str, profile: &DutProfile) -> Planned {
+        Self::with_registry(text, profile, &std_registry())
+    }
+    fn with_registry(text: &str, profile: &DutProfile, registry: &Registry) -> Planned {
         let document = match TextDocument::parse(text.as_bytes()) {
             Ok(document) => document,
             Err(error) => panic!("{error:?}"),
         };
         let script = parse(&document);
         let file = digest('c');
-        let registry = std_registry();
         let plan = build(&PlanInput {
             files: &[SourceFile::new(&document, &script, &file)],
             pack_groups: &[],
-            registry: &registry,
+            registry,
             dut: Some(DutInput {
                 profile,
                 procedures: None,
@@ -329,7 +331,8 @@ fn driver_pack(id: &str, state: PackState, drivers: Vec<DriverSummary>) -> PackP
             id: type_name(id),
             version: "0.1.0".to_owned(),
             license: "MIT".to_owned(),
-            has_code: false,
+            has_program_driver: false,
+            code_commands: Vec::new(),
             drivers,
         }),
         state,
@@ -429,15 +432,14 @@ fn a_bench_wires_every_role_to_an_enabled_driver_of_its_type_and_groups() {
 
 /// A plan with an unresolved line or a code command does not reach preflight: `preflight`
 /// takes a `RunnablePlan`, and such a plan is held back by `into_runnable` with its
-/// diagnostics. So `NotSupportedYet` has no plan of this stage to say it of (4.9).
-/// Catches: a code command that binds, an unresolved line that runs.
+/// diagnostics. So `CodeHostUnavailable` has no plan of this stage to say it of (4.9).
 #[test]
-fn a_plan_with_an_unresolved_line_or_a_code_command_does_not_reach_preflight() {
+fn an_unresolved_member_or_a_call_without_a_declared_output_cannot_run() {
     let profile = dut_ecu_a();
     for (text, kind) in [
         (
             "uses supply main\ntest T\n  expect call checksum == 3\n",
-            "not-supported-yet",
+            "call-output-unavailable",
         ),
         ("uses supply main\ntest T\n  main.boost\n", "unresolved"),
     ] {
@@ -701,4 +703,67 @@ fn preflight_needs_the_entries_of_what_the_engine_calls_and_no_other() {
     );
     let answer = simulated(&set.runnable(), &fresh_off, &profile, None, &[]);
     assert!(answer.refusals.is_empty(), "{:?}", answer.refusals);
+}
+
+#[test]
+fn an_external_callback_command_keeps_a_target_refusal_at_the_bound_line() {
+    use hbs_catalog::{CodeDeclaration, CodeOutput};
+    use hbs_schema::{Origin, Spanned};
+    use hbs_text::ByteRange;
+    let profile = dut_ecu_a();
+    let token = |s: &str| Spanned {
+        value: s.to_owned(),
+        range: ByteRange {
+            start: 0,
+            end: s.len(),
+        },
+    };
+    for host_only in [false, true] {
+        let mut project = driver_pack("acme", PackState::Enabled, Vec::new());
+        project
+            .manifest
+            .as_mut()
+            .unwrap()
+            .code_commands
+            .push(CodeDeclaration {
+                id: token("acme.sample@1"),
+                roles: vec![],
+                params: vec![],
+                outputs: vec![CodeOutput {
+                    name: name("value"),
+                    unit: Some("V".into()),
+                    origin: Origin::Measured,
+                    class: token("level"),
+                }],
+                effects: vec![],
+                host_only,
+                source: "independent test declaration".into(),
+            });
+        let registry = Registry::build(
+            RegistryParts {
+                packs: vec![project],
+                vendor: vec![],
+                type_pins: vec![],
+                unmatched_pins: vec![],
+                not_read: vec![],
+                problems: vec![],
+            },
+            UnitTable::product(),
+        );
+        let line = "  expect call acme.sample in 1 V .. 2 V";
+        let planned =
+            Planned::with_registry(&format!("test Output\n{line}\n"), &profile, &registry);
+        assert_eq!(planned.plan.tests().len(), 1);
+        assert_eq!(planned.plan.tests()[0].body.len(), 1);
+        let result = simulated(&planned.runnable(), &registry, &profile, None, &[]);
+        let refusals = planned.said(&result.refusals);
+        assert!(
+            refusals
+                .iter()
+                .any(|(k, id, source)| *k == PreflightKind::CannotSimulate
+                    && *id == "acme.sample@1"
+                    && source.as_deref().is_some_and(|s| s.trim() == line.trim())),
+            "{refusals:?}"
+        );
+    }
 }

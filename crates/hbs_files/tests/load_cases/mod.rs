@@ -106,7 +106,8 @@ fn a_whole_pack_gives_its_part() {
             id: type_name("acme.x"),
             version: "1.2.3".to_owned(),
             license: "MIT".to_owned(),
-            has_code: false,
+            has_program_driver: false,
+            code_commands: Vec::new(),
             drivers: Vec::new(),
         })
     );
@@ -378,7 +379,8 @@ fn a_manifest_with_code_says_so_and_lists_its_descriptor_drivers() {
             id: type_name("acme.x"),
             version: "1.2.3".to_owned(),
             license: "MIT".to_owned(),
-            has_code: true,
+            has_program_driver: true,
+            code_commands: Vec::new(),
             drivers: vec![DriverSummary {
                 id: type_name("acme.x"),
                 implements: vec![type_id("relay", 1)],
@@ -395,7 +397,9 @@ fn a_manifest_with_code_says_so_and_lists_its_descriptor_drivers() {
     let part = only_part(&place, None, &[]);
     assert_eq!(part.problems, []);
     let manifest = part.manifest.unwrap();
-    assert!(manifest.has_code);
+    assert!(!manifest.has_program_driver);
+    assert_eq!(manifest.code_commands.len(), 1);
+    assert_eq!(manifest.code_commands[0].id.value, "acme.x.read@1");
     assert_eq!(manifest.drivers, []);
     assert_eq!(part.groups, []);
     remove(&root);

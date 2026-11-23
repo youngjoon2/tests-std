@@ -378,6 +378,19 @@ impl Writer<'_> {
                 }
                 text
             }
+            ObservedSource::Code {
+                id,
+                args,
+                roles,
+                output,
+            } => {
+                let mut text = format!("call {}", id.as_text());
+                for (param, role) in roles {
+                    let _ = write!(text, " {}=role({})", param.as_str(), role.as_str());
+                }
+                let _ = write!(text, "{} -> {}", self.args(args), output.as_str());
+                text
+            }
             ObservedSource::Slot(slot) => self.slot(*slot),
         }
     }

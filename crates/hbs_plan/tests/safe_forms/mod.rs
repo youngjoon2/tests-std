@@ -1,5 +1,5 @@
 //! The safe declarations and effects of contract 24 (`hbs_catalog.md` 16.2) that the binding
-//! of S2-N9a takes, where the binding of contract 43 gave `not-supported-yet` on the type token
+//! of S2-N9a takes, where the binding of contract 43 gave `call-output-unavailable` on the type token
 //! (S2-C plan W-2 (a); S2-C decisions 28): a type whose safe state the role chooses binds with
 //! the profile's word or the type's default, a type without one binds as `NoneDeclared`, and a
 //! safe verb whose effect depends on the role takes the effect toward safe. A fixed safe state

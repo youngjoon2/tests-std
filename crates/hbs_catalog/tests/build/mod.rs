@@ -30,7 +30,8 @@ fn manifest(id: &str, version: &str, license: &str) -> ManifestPart {
         id: type_name(id),
         version: version.to_owned(),
         license: license.to_owned(),
-        has_code: false,
+        has_program_driver: false,
+        code_commands: Vec::new(),
         drivers: Vec::new(),
     }
 }
@@ -479,7 +480,7 @@ fn a_part_with_code_contributes_nothing() {
         &[("types/fan.type.toml", FAN)],
     );
     if let Some(manifest) = &mut coded.manifest {
-        manifest.has_code = true;
+        manifest.has_program_driver = true;
     }
     let built = Registry::build(parts(vec![coded]), UnitTable::product());
     assert!(built.packs().is_empty());
@@ -575,7 +576,7 @@ fn one_id_with_other_bytes_in_two_places_is_a_conflict_and_neither_is_chosen() {
     // Code on one side: a conflict and the code; the other side stands unselected.
     let mut coded = project(Some(fake('b')));
     if let Some(manifest) = &mut coded.manifest {
-        manifest.has_code = true;
+        manifest.has_program_driver = true;
     }
     let built = Registry::build(
         parts(vec![product(Some(fake('a'))), coded]),

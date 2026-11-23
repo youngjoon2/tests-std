@@ -58,9 +58,8 @@ pub enum PlanKind {
     WindowFromSend,
     /// A duration that is not a whole number of nanoseconds.
     DurationNotWholeNs,
-    /// Valid HBT 1 that this plan does not hold: a code command (stage 5, contract 39), which is
-    /// the source `call ...` of a condition or a `let`.
-    NotSupportedYet,
+    /// No single declared value can be bound at this call site.
+    CallOutputUnavailable,
     /// An event read outside a window (`expect`, `let`).
     NeedsWindow,
     /// A condition without a test ("it occurs") on a level.
@@ -182,7 +181,7 @@ impl PlanKind {
             PlanKind::EqNeedsTolerance => "eq-needs-tolerance",
             PlanKind::WindowFromSend => "window-from-send",
             PlanKind::DurationNotWholeNs => "duration-not-whole-ns",
-            PlanKind::NotSupportedYet => "not-supported-yet",
+            PlanKind::CallOutputUnavailable => "call-output-unavailable",
             PlanKind::NeedsWindow => "needs-window",
             PlanKind::OccursNeedsEvent => "occurs-needs-event",
             PlanKind::WaitUntilEvent => "wait-until-event",
@@ -265,7 +264,7 @@ impl PlanKind {
             | PlanKind::OperandNotAllowed
             | PlanKind::EqNeedsTolerance
             | PlanKind::DurationNotWholeNs
-            | PlanKind::NotSupportedYet
+            | PlanKind::CallOutputUnavailable
             | PlanKind::NeedsWindow
             | PlanKind::OccursNeedsEvent
             | PlanKind::WaitUntilEvent
@@ -344,9 +343,7 @@ impl PlanKind {
                 "지연 없는 창의 `always`와 `never`는 요청을 보낸 순간부터 판정한다"
             }
             PlanKind::DurationNotWholeNs => "시간이 ns의 정수배가 아니다",
-            PlanKind::NotSupportedYet => {
-                "HBT 1의 꼴이지만 이 단계의 계획이 담지 않는다: 코드 명령은 5단계에 온다"
-            }
+            PlanKind::CallOutputUnavailable => "이 호출에서 읽을 출력 하나를 결정할 수 없다",
             PlanKind::NeedsWindow => "사건이다. 원인이 된 명령 아래의 `within`에 써라",
             PlanKind::OccursNeedsEvent => "레벨은 일어나지 않는다. 비교나 범위를 써라",
             PlanKind::WaitUntilEvent => {
