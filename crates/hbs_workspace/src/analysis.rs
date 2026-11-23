@@ -318,6 +318,8 @@ pub struct DocumentAnalysis {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnalysisError {
+    /// Run preparation is declared by contract 27 part 5.
+    NotInThisStage,
     /// The current analysis has not published its inputs yet.
     AnalysisPending,
     UnknownDocument,

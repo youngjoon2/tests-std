@@ -40,6 +40,7 @@ mod index;
 mod navigator;
 mod project;
 mod registry;
+mod run_inputs;
 mod scan;
 mod schedule;
 mod settings;
@@ -85,6 +86,7 @@ pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
     TomlError, excerpt,
 };
+pub use hbs_machine_store::read::{StoreError, StoreRoot};
 /// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name
 /// them (contract 27 row b): the kind of a completion candidate and the one bound of a
 /// completion list, which is contract 25's (no second bound here).
@@ -100,6 +102,7 @@ pub use registry::{
     FileFindings, PackGroupFile, PackPlaceInputs, ProjectFileProblem, ProjectFileState, Registries,
     RegistryEvent, RegistryReady, RegistryState,
 };
+pub use run_inputs::{RunInputs, RunInputsReason, RunInputsState, run_folder};
 pub use settings::{
     BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, PathReason, PathUse, SETTING_KEYS,
     SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue,

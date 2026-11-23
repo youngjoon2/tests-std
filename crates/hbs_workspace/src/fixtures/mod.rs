@@ -40,3 +40,16 @@ pub use settings::{
 };
 pub use settings_write::{BrokenCase, SetCase, SetChange, broken_cases, set_cases};
 pub use snapshot::snapshot_lf;
+
+pub fn hold_registry(_registries: &mut crate::Registries) -> Result<(), crate::AnalysisError> {
+    Err(crate::AnalysisError::NotInThisStage)
+}
+pub fn release_registry(
+    _registries: &mut crate::Registries,
+    _cx: &mut gpui::Context<crate::Registries>,
+) -> Result<(), crate::AnalysisError> {
+    Err(crate::AnalysisError::NotInThisStage)
+}
+
+/// Installation and project inputs of the assembled application scenario.
+pub use hbs_files::fixtures::{example_project, product_place};

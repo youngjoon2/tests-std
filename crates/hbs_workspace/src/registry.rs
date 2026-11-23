@@ -39,12 +39,35 @@ use crate::{DocumentEvent, Documents, IoFailure, Project, ProjectEvent, ProjectS
 pub struct PackPlaceInputs {
     /// `<install>\packs` (`hbs_files::app_places`, `AppPlaces::product_packs`).
     pub product: Arc<Path>,
+    user: Option<Arc<Path>>,
+    trust_root: Option<Result<crate::StoreRoot, crate::StoreError>>,
 }
 
 impl PackPlaceInputs {
     /// The places of a load with the product place `product`.
     pub fn new(product: Arc<Path>) -> PackPlaceInputs {
-        PackPlaceInputs { product }
+        PackPlaceInputs {
+            product,
+            user: None,
+            trust_root: None,
+        }
+    }
+}
+
+impl PackPlaceInputs {
+    pub fn with_user(mut self, user: Arc<Path>) -> Self {
+        self.user = Some(user);
+        self
+    }
+    pub fn user(&self) -> Option<&Arc<Path>> {
+        self.user.as_ref()
+    }
+    pub fn with_trust_root(mut self, root: Result<crate::StoreRoot, crate::StoreError>) -> Self {
+        self.trust_root = Some(root);
+        self
+    }
+    pub fn trust_root(&self) -> Option<&Result<crate::StoreRoot, crate::StoreError>> {
+        self.trust_root.as_ref()
     }
 }
 

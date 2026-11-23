@@ -65,3 +65,6 @@ mod surface;
 mod temporary;
 #[cfg(feature = "fixtures")]
 mod ui_state;
+
+#[cfg(feature = "fixtures")]
+mod run_inputs;
