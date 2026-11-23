@@ -568,6 +568,7 @@ fn advance_close_shutdown_and_methods_that_are_not_requests_of_the_host() {
         Method::DeviceCancel.as_str(),
         Method::DeviceKick.as_str(),
         Method::DeviceHealth.as_str(),
+        Method::DriverDiscover.as_str(),
         Method::TunnelWrite.as_str(),
         Method::TunnelRead.as_str(),
     ] {

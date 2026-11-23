@@ -427,6 +427,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         Some(digest)
     );
     let safe: c::BenchObservation = client.ok(c::Method::MakeSafe, &id);
+    assert_eq!(safe.session, id.session);
     assert!(!safe.closed);
     assert_eq!(safe.state, Known::Known(c::BenchPhase::SafeConfirmed));
     assert_eq!(
@@ -435,6 +436,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     );
     assert_eq!(store.device_locks().unwrap().len(), 1);
     let closed: c::BenchObservation = client.ok(c::Method::CloseBench, &id);
+    assert_eq!(closed.session, id.session);
     assert!(
         closed.closed,
         "{closed:#?} · {:?}",
@@ -468,21 +470,36 @@ fn idle_loss(case_name: &str, expire: bool) {
     let case = Case::new(&support::case_folder());
     case.driver();
     let peer = case.peer("idle.bytes", &[(12, b"STOPPED\n")]);
+    peer.hold_reply(16);
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     let files = inputs(&case, case.bench(peer.port()));
     let mut client = Client::open(&case.folder);
     let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
     let arm: c::BenchObservation = client.ok(c::Method::Arm, &approve(&open));
     assert_eq!(arm.state, Known::Known(c::BenchPhase::Armed));
-    let ended = if expire {
-        // Keep control stdin open while waiting for the independent device socket to close.
-        // Only the engine's idle heartbeat deadline can initiate this safing round.
-        peer.finish();
-        client.child.finish()
+    let locks = store.device_locks().unwrap();
+    assert_eq!(locks.len(), 1);
+    if !expire {
+        client.child.close_input();
+    }
+    // For heartbeat expiry the control pipe remains open and gets no further writes.
+    peer.wait_received(16);
+    assert_eq!(store.device_locks().unwrap(), locks);
+    peer.release_reply();
+    peer.finish();
+    let ended = client.child.finish();
+    let cause = if expire {
+        "idle_control_loss=heartbeat_expired"
     } else {
-        let ended = client.child.finish();
-        peer.finish();
-        ended
+        "idle_control_loss=eof"
     };
+    let diag = std::str::from_utf8(&ended.stderr).unwrap();
+    assert_eq!(
+        diag.lines()
+            .filter(|s| s.starts_with("idle_control_loss="))
+            .collect::<Vec<_>>(),
+        [cause]
+    );
     assert_eq!(
         ended.exit_code,
         Some(0),
@@ -559,6 +576,12 @@ fn changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant() {
         .find(|r| r.state == Known::Known(c::BenchPhase::SafeConfirmed))
         .unwrap();
     assert!(safe.fingerprint.is_none());
+    assert!(
+        safe.detail
+            .as_deref()
+            .is_some_and(|s| s.contains("fingerprint_changed")),
+        "{safe:?}"
+    );
     assert!(
         client
             .refused(c::Method::Arm, &approve(&open))

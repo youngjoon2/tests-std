@@ -442,6 +442,34 @@ mod tests {
         }
     }
     #[test]
+    fn conformance_stderr_reports_its_eight_mib_limit_and_partial_read_errors() {
+        use std::io;
+        let mut pattern = Vec::with_capacity(8 * 1024 * 1024);
+        for _ in 0..(8 * 1024 * 1024 / 256) {
+            pattern.extend(0..=255u8);
+        }
+        assert_eq!(capture_stderr(pattern.as_slice()).unwrap(), pattern);
+        pattern.push(0xff);
+        let mut source = pattern.as_slice();
+        let overflow = capture_stderr(&mut source).unwrap_err();
+        assert_eq!(overflow.kind, ErrorKind::CaptureLimit);
+        assert_eq!(overflow.operation, "stderr");
+        assert_eq!(overflow.excerpt, pattern[..512]);
+        assert!(source.is_empty());
+        struct Failure;
+        impl Read for Failure {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("EXAMPLE read error"))
+            }
+        }
+        let prefix = [0xff, 0x00, 0x81];
+        let partial = capture_stderr(prefix.as_slice().chain(Failure)).unwrap_err();
+        assert_eq!(partial.kind, ErrorKind::Read);
+        assert_eq!(partial.excerpt, prefix);
+        assert_eq!(partial.operation, "stderr");
+        assert!(partial.detail.contains("EXAMPLE read error"));
+    }
+    #[test]
     fn capture_limit_is_explicit_and_drains_the_source() {
         // ST-3 and AC7 memory constraint: tiny private limit, same capture path.
         let mut source = &b"abcdef"[..];

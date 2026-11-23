@@ -192,6 +192,7 @@ fn connect(
         history: Vec::new(),
         grant: 0,
         retired_stream_messages: None,
+        idle_loss: None,
     };
     let result = setup.and_then(|()| {
         super::drive::interactive(&mut live, &mut equipment, &store, &mut bound, engine)
@@ -239,6 +240,7 @@ pub(super) struct Live<'a> {
     grant: u64,
     /// A remote subscription survives its selecting run until the device is closed.
     pub retired_stream_messages: Option<u64>,
+    idle_loss: Option<hbs_record::ControlLoss>,
 }
 pub(super) enum Verified {
     Arm(c::BenchApproval),
@@ -468,6 +470,9 @@ impl Live<'_> {
             run.bridge.recorded(body);
         } else {
             match body {
+                EventBody::ControlLost(loss) => {
+                    self.idle_loss = Some(loss.reason);
+                }
                 EventBody::SafePlan(plan) => {
                     self.history
                         .retain(|b| !matches!(b,EventBody::SafePlan(old) if old.role==plan.role));
@@ -696,6 +701,10 @@ impl Live<'_> {
             .flatten()
         {
             self.reply(id);
+        }
+        if let Some(cause) = self.idle_loss {
+            writeln!(self.diagnostics, "idle_control_loss={}", cause.as_str())
+                .map_err(|e| error(e.to_string()))?;
         }
         if let Err(e) = result {
             writeln!(self.diagnostics, "{}", crate::text::bench_error(&e))

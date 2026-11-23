@@ -20,6 +20,7 @@ pub(crate) enum Grip {
 pub(crate) struct Request {
     pub(crate) replies: Vec<Vec<u8>>,
     pub(crate) late: bool,
+    pub(crate) fragment: bool,
 }
 
 #[derive(Default)]
@@ -70,10 +71,21 @@ impl Script {
                 .requests
                 .last_mut()
                 .ok_or("a reply line before the first request line")?;
-            if request.late {
-                return Err("a reply may not follow late in the same request");
+            if request.late || request.fragment {
+                return Err(
+                    "a reply may not follow the reply timing directive in the same request",
+                );
             }
             request.replies.push(reply.to_vec());
+        } else if line == b"! fragment" {
+            let req = self
+                .requests
+                .last_mut()
+                .ok_or("fragment requires a reply")?;
+            if req.fragment || req.replies.last().is_none_or(Vec::is_empty) {
+                return Err("fragment requires a nonempty final reply");
+            }
+            req.fragment = true;
         } else if let Some(prefix) = operand(line, peer::DIRECTIVE_ASIDE) {
             self.head()?;
             if prefix.is_empty() {

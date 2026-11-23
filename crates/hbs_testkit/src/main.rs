@@ -215,7 +215,8 @@ fn serve(script: &Script, journal: &mut File) -> Result<u8, Failure> {
 
 fn write_reply(script: &Script, index: usize, output: &mut impl Write) -> Result<(), Failure> {
     let replies = &script.requests[index].replies;
-    let cut = matches!(script.end_after(index + 1), Some(End::Cut(_)));
+    let cut =
+        script.requests[index].fragment || matches!(script.end_after(index + 1), Some(End::Cut(_)));
     for (number, reply) in replies.iter().enumerate() {
         output
             .write_all(reply)

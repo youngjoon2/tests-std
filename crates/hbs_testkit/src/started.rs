@@ -185,15 +185,10 @@ impl Started {
         }
     }
 
-    /// Waits for marker bytes on stdout, then ends and waits for the root only (code 99).
-    /// Empty or repeated markers and an absent marker panic after reaping the tree.
-    pub fn end_root_after(&mut self, marker: &[u8]) {
-        if self.marker_called {
-            self.abort("end_root_after may only be called once");
-        }
-        self.marker_called = true;
+    /// Wait for exact output bytes without consuming them or ending the process.
+    pub fn wait_for_stdout(&mut self, marker: &[u8]) {
         if marker.is_empty() {
-            self.abort("end_root_after takes a nonempty marker");
+            self.abort("expected a nonempty marker on stdout");
         }
         let deadline = job::deadline_after(self.start, self.limits.case);
         loop {
@@ -211,6 +206,17 @@ impl Started {
                 self.abort("the case limit passed before the marker appeared on the root's stdout");
             }
         }
+    }
+
+    /// Waits for marker bytes on stdout, then ends and waits for the root only (code 99).
+    /// Empty or repeated markers and an absent marker panic after reaping the tree.
+    pub fn end_root_after(&mut self, marker: &[u8]) {
+        if self.marker_called {
+            self.abort("end_root_after may only be called once");
+        }
+        self.marker_called = true;
+        self.wait_for_stdout(marker);
+        let deadline = job::deadline_after(self.start, self.limits.case);
         // An already signalled root retains its own exit code.
         match job::wait_process(self.child.as_raw_handle(), Instant::now()) {
             Ok(true) => return,
