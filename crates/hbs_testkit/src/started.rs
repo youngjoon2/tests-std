@@ -149,6 +149,14 @@ impl Started {
     /// EOF, a line above 1 MiB, or the original case deadline fails and reaps the tree.
     pub fn read_line(&mut self) -> Vec<u8> {
         let deadline = job::deadline_after(self.start, self.limits.case);
+        self.read_line_before(deadline)
+            .unwrap_or_else(|| self.abort("case deadline before the next output line"))
+    }
+
+    /// Wait for a complete line or the caller's next protocol timer. A partial line
+    /// stays buffered. EOF and the original supervision deadline still fail the case.
+    pub fn read_line_before(&mut self, until: Instant) -> Option<Vec<u8>> {
+        let deadline = job::deadline_after(self.start, self.limits.case);
         loop {
             if let Some(offset) = self.bytes[self.consumed..]
                 .iter()
@@ -160,7 +168,7 @@ impl Started {
                 let end = self.consumed + offset + 1;
                 let line = self.bytes[self.consumed..end].to_vec();
                 self.consumed = end;
-                return line;
+                return Some(line);
             }
             if self.bytes.len() - self.consumed >= 1024 * 1024 {
                 self.abort("output line exceeds 1 MiB");
@@ -168,8 +176,11 @@ impl Started {
             if self.output_end.is_some() {
                 self.abort("stdout ended before the next line");
             }
-            if !self.receive(deadline) {
-                self.abort("case deadline before the next output line");
+            if !self.receive(until.min(deadline)) {
+                if Instant::now() >= deadline {
+                    self.abort("case deadline before the next output line");
+                }
+                return None;
             }
         }
     }

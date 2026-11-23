@@ -30,6 +30,7 @@ struct Client {
     notices: Vec<c::BenchObservation>,
     finished: Vec<c::Finished>,
     sequence: u32,
+    next_heartbeat: std::time::Instant,
 }
 impl Client {
     fn open(folder: &Path) -> Self {
@@ -46,6 +47,7 @@ impl Client {
             notices: Vec::new(),
             finished: Vec::new(),
             sequence: 0,
+            next_heartbeat: std::time::Instant::now() + Duration::from_millis(500),
         };
         let hello: c::Initialized = client.ok(
             c::Method::Initialize,
@@ -68,7 +70,16 @@ impl Client {
     }
     fn read(&mut self) -> Message {
         loop {
-            let line = self.child.read_line();
+            let now = std::time::Instant::now();
+            if now >= self.next_heartbeat {
+                self.child.write(include_bytes!(
+                    "../../../../fixtures/s4/control/heartbeat.notification"
+                ));
+                self.next_heartbeat = now + Duration::from_millis(500);
+            }
+            let Some(line) = self.child.read_line_before(self.next_heartbeat) else {
+                continue;
+            };
             if !line.starts_with(b"{") {
                 continue;
             }
@@ -595,4 +606,236 @@ fn inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit()
     }
     let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
     assert_eq!(client.child.finish().exit_code, Some(0));
+}
+
+#[test]
+fn an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call() {
+    if support::supervised(
+        "bench_run::interactive::an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("identity.bytes", &[(12, b"STOPPED\n")]);
+    let file = case.bench(peer.port());
+    let written = fs::read_to_string(&file)
+        .unwrap()
+        .replace("EXAMPLE0001", "EXAMPLE0002");
+    fs::write(&file, written).unwrap();
+    let files = inputs(&case, file);
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let mut client = Client::open(&case.folder);
+    let mut stale = files.clone();
+    stale.bench.sha256 = "0".repeat(64);
+    for method in [c::Method::Inspect, c::Method::Connect] {
+        let refusal = client.refused(method, &stale);
+        assert!(refusal.data.detail.as_ref().is_some_and(|v| !v.is_empty()));
+        assert!(store.device_locks().unwrap().is_empty());
+    }
+    let opened: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    assert_eq!(
+        opened.devices[0].identity,
+        Known::Known(c::DeviceIdentity::Mismatched)
+    );
+    let permit = c::BenchPermitRequest {
+        approval: approve(&opened),
+        expires_utc: 4_102_444_800,
+        without_watchdog: Some(true),
+        test_bundle: None,
+    };
+    let denied: c::BenchObservation = client.ok(c::Method::Arm, &permit.approval);
+    assert_ne!(denied.state, Known::Known(c::BenchPhase::Armed));
+    assert!(
+        denied
+            .detail
+            .as_deref()
+            .is_some_and(|v| v.contains("identity"))
+    );
+    assert!(
+        client
+            .refused(c::Method::IssuePermit, &permit)
+            .data
+            .detail
+            .is_some()
+    );
+    assert!(
+        client
+            .refused(
+                c::Method::Keep,
+                &c::BenchConnection {
+                    session: opened.session
+                }
+            )
+            .data
+            .detail
+            .is_some()
+    );
+    for method in [c::Method::Keep, c::Method::MakeSafe, c::Method::CloseBench] {
+        assert!(
+            client
+                .refused(
+                    method,
+                    &c::BenchConnection {
+                        session: opened.session + 1
+                    }
+                )
+                .data
+                .detail
+                .as_ref()
+                .is_some_and(|v| v.contains("세대"))
+        );
+    }
+    assert_eq!(store.device_locks().unwrap().len(), 1);
+    assert!(store.survivors().unwrap().is_empty());
+    assert!(
+        !case
+            .root
+            .as_path()
+            .join(hbs_machine_store::format::FileKind::Permits.filename())
+            .exists()
+    );
+    let closed: c::BenchObservation = client.ok(
+        c::Method::CloseBench,
+        &c::BenchConnection {
+            session: opened.session,
+        },
+    );
+    assert!(closed.closed);
+    assert_eq!(
+        closed.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Confirmed))
+    );
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+    assert!(store.device_locks().unwrap().is_empty());
+    assert_eq!(
+        fs::read_to_string(case.folder.join("identity.bytes"))
+            .unwrap()
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>(),
+        ["ID?", "STOP", "STATE?"]
+    );
+}
+#[test]
+fn a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unknown() {
+    if support::supervised(
+        "bench_run::interactive::a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unknown",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("close-loss.bytes", &[(12, b"RUNNING\n")]);
+    let files = inputs(&case, case.bench(peer.port()));
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let mut client = Client::open(&case.folder);
+    let opened: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let armed: c::BenchObservation = client.ok(c::Method::Arm, &approve(&opened));
+    assert_eq!(armed.state, Known::Known(c::BenchPhase::Armed));
+    let result: c::BenchObservation = client.ok(
+        c::Method::CloseBench,
+        &c::BenchConnection {
+            session: opened.session,
+        },
+    );
+    assert!(!result.closed, "{result:?}");
+    assert_eq!(result.session, opened.session);
+    assert_eq!(result.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
+    assert_eq!(result.channels.len(), 1);
+    let ch = &result.channels[0];
+    assert_eq!(ch.role.as_deref(), Some("cooler"));
+    assert_eq!(ch.outcome, Some(Known::Known(c::ChannelOutcome::Unknown)));
+    assert!(ch.detail.as_ref().is_some_and(|d| !d.is_empty()), "{ch:?}");
+    assert_eq!(store.device_locks().unwrap().len(), 1);
+    assert!(
+        client
+            .refused(
+                c::Method::Keep,
+                &c::BenchConnection {
+                    session: opened.session
+                }
+            )
+            .data
+            .detail
+            .is_some()
+    );
+    let finished = client.child.finish();
+    assert_eq!(finished.exit_code, Some(0));
+    peer.finish();
+    let journal = fs::read_to_string(case.folder.join("close-loss.bytes")).unwrap();
+    assert_eq!(
+        journal.lines().skip(1).collect::<Vec<_>>(),
+        ["ID?", "STOP", "STATE?"]
+    );
+}
+
+#[test]
+fn a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes() {
+    if support::supervised(
+        "bench_run::interactive::a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("permit-refusal.bytes", &[(12, b"STOPPED\n")]);
+    let files = inputs(&case, case.bench(peer.port()));
+    let mut client = Client::open(&case.folder);
+    let opened: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let approval = approve(&opened);
+    let armed: c::BenchObservation = client.ok(c::Method::Arm, &approval);
+    assert_eq!(armed.state, Known::Known(c::BenchPhase::Armed));
+    let kind = hbs_machine_store::format::FileKind::Permits;
+    let guard = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(
+            case.root
+                .as_path()
+                .join(format!("{}.write-lock", kind.filename())),
+        )
+        .unwrap();
+    guard.try_lock().unwrap();
+    let issue = c::BenchPermitRequest {
+        approval,
+        expires_utc: 4_102_444_800,
+        without_watchdog: Some(true),
+        test_bundle: None,
+    };
+    let refusal = client.refused(c::Method::IssuePermit, &issue);
+    assert!(
+        refusal
+            .data
+            .detail
+            .as_deref()
+            .is_some_and(|s| s.contains(kind.filename())),
+        "{refusal:?}"
+    );
+    assert!(!case.root.as_path().join(kind.filename()).exists());
+    let id = c::BenchConnection {
+        session: armed.session,
+    };
+    let kept: c::BenchObservation = client.ok(c::Method::Keep, &id);
+    assert_eq!(
+        (kept.state, kept.permit),
+        (Known::Known(c::BenchPhase::Armed), None)
+    );
+    assert!(client.notices.iter().all(|n| n.permit.is_none()));
+    drop(guard);
+    let done: c::BenchObservation = client.ok(c::Method::CloseBench, &id);
+    assert!(done.closed);
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+    let bytes = fs::read_to_string(case.folder.join("permit-refusal.bytes")).unwrap();
+    assert_eq!(
+        bytes.lines().skip(1).collect::<Vec<_>>(),
+        ["ID?", "STOP", "STATE?"]
+    );
+    assert!(!case.root.as_path().join(kind.filename()).exists());
 }

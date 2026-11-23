@@ -174,3 +174,20 @@
 관문 연습 시험은 여러 접속점의 안전 사다리와 PC 저장을 지난다. 벤치 파일에서 세션을 짓는 제품 경로와 명령줄 선택은 S3-ON의 별도 시험 대상이다. 4단계는 한 장비의 여러 끝점을 (끝점, 채널)로 구분한다(판정 45). 같은 물리 채널을 역할 둘에 쓰는 배선은 거부한다. 역할의 유효 target이 다르면 열기 전에 거부한다(판정 46). 실장비의 신원 질의와 안전 도달에는 소유자 확인이 필요하다.
 
 3단계 제품 벤치의 호스트와 드라이버에는 확인된 공통 시계가 없다. 어댑터 시각은 보존하며 시간 증거는 장벽과 호스트 수신 시각으로 제한한다. 안전 시작 지연을 표본에 적용하지 않는다(판정 50). initialize의 시계 선언과 적합성 벡터, 호스트 QPC는 4단계 몫이다(판정 49).
+
+## 6. 4단계가 추가한 안전 관문 위치
+
+단계 계획의 위치별 교차를 아래에 둔다. 제품 제어 호스트는 스크래치 저장소, 표준 드라이버, 독립 루프백 바이트 상대를 거친다. 시간 경계와 호출 위치별 고장은 주입 시계를 쓰는 엔진 시험에서 분리한다. 장비 연결 이전의 요청에는 장비 응답·장비 한계·통전 기록 쓰기가 없다.
+
+| 동작 위치 | 결함과 관찰 | 시험 |
+|---|---|---|
+| 후보 조회·사전 점검 | 드라이버 비정상 종료는 빈 목록으로 바뀌지 않는다. 지문을 바꾼 입력은 연결 전에 거부되고 장비 잠금·지령을 만들지 않는다. 주입 후보의 시리얼 단서는 확인된 신원이 아니다. | `inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit`, `an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call` |
+| 연결·계획 저장 | 초기 계획의 응답 거절, 유실, 시간 초과, 제어 EOF는 무장을 막는다. 장비와 계획 판, 사건 종류, 부재한 통전 호출을 확인한다. 두 끝점에 같은 채널명이 있어도 지령·읽기·정산은 역할별이다. | `initial_safe_plan_faults_preserve_the_exchange_and_never_arm_an_unstored_device`, `two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_roles_evidence` |
+| 무장·보호 설정 | 신원 불일치·허용되지 않은 팩·만료 허가, 한계 밖의 보호 되읽기, 지령 중 안전 요청·기한을 각각 주입한다. 원인, 조임과 되읽기 순서, 무장 상태 및 허가 없는 통전 호출 0건을 확인한다. | `an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call`, `identity_pack_and_permit_failures_cannot_start_protection_calls`, `rejected_protection_readback_is_tightened_and_confirmed_before_refusal`, `safety_during_arming_cancels_the_pending_call_before_sending_safe` |
+| 벤치 실행 | 틀린 세대·입력·시작 거부는 열린 연결을 소비하지 않는다. 실제 허가로 실행한 경우의 장비 바이트, 같은 벤치로 복귀할 때의 채널 확인과 실제 종료를 대조한다. 호출마다 거부·응답 유실·EOF, 기록 실패와 한계 거부는 기존 엔진 관문을 그대로 지난다. | `a_refused_bench_run_keeps_the_armed_connection_for_a_human_close`, `only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_every_end`, `every_generated_call_position_crosses_reply_faults_loss_and_control_eof`, `control_and_record_failures_at_every_generated_exchange_finish_safety`, `an_unarmed_session_refuses_setpoint_and_energize_before_precondition_reads` |
+| 유지·유휴 통로 유실 | 유지 기한 직전·경계·경과를 주입하고, 실제 유휴 호스트의 제어 EOF와 하트비트 유실에서 저장한 순서대로 한 번씩 쓰고 확인한 뒤 잠금을 푸는지 검사한다. 유지는 장비 값을 쓰지 않는다. | `keep_armed_extends_the_pre_start_deadline_until_its_new_boundary`, `idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock`, `idle_heartbeat_loss_drives_the_full_saved_plan_before_releasing_the_lock` |
+| 안전 요청·닫기·배선 변경 | 양쪽 창의 키와 취소, 늦은 응답, 안전 읽기 불일치·거절·기한, 안전 전용 재열기 실패를 주입한다. 창과 장비 소유권, 채널별 끝 상태, 한 연결의 실패와 다른 연결의 정산, 상대의 바이트를 확인한다. | `both_windows_route_safety_once_and_connected_close_waits_for_host_confirmation`, `switching_wiring_requires_current_confirmation_of_each_wired_channel`, `a_wrong_safety_readback_refuses_to_close_and_keeps_the_outgoing_channel_unknown`, `safe_request_faults_preserve_the_body_and_only_readback_can_confirm`, `cancel_reopen_and_restoring_the_plan_fail_on_the_affected_connection_only` |
+| 무인 허가 발급 | 무장 전 요청, 잘못된 신원·지문·만료·워치독, 허가 파일 쓰기 경합을 주입한다. 거부 이유와 허가 파일·관찰에 발급 결과가 없는지 확인한다. 저장 실패에서 재시도나 추가 장비 호출이 없어야 한다. | `issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role`, `changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant`, `a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes` |
+| EOF 보고의 관찰 경합 | 여덟 완료 사건과 아홉 진단을 두 순서로 넣고, 관찰자를 자식 종료까지 멈춘 ASCII·HEX 릴레이에서 손으로 쓴 여덟 채널의 바이트·횟수·순서와 진단을 대조한다. | `delayed_eof_consumer_keeps_all_eight_frames_and_nine_diagnostic_lines_in_both_pipe_orders`, `ascii_and_hex_eof_finish_all_eight_channels_with_the_observer_paused_until_exit` |
+
+실제 장비, Windows 시스템 대화상자 및 호스트 정전은 소유자 확인 범위다. 어댑터와 엔진 시각의 같은 기준 또는 스트림 전달 상한을 제품 벤치가 보장하지 않는다. 판정 49·50에 따라 시간 판정에는 기존 장벽·호스트 수신 규칙이 적용된다.

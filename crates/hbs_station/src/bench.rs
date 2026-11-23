@@ -74,7 +74,7 @@ impl SelectedFiles {
 }
 impl BenchSnapshot {
     /// A connected, previously selected wiring needs human acceptance unless every observed
-    /// channel and the host agree it is safe. Control loss never supplies confirmation.
+    /// wired channel and the host agree it is safe. Control loss never supplies confirmation.
     pub fn outgoing_wiring_confirmed(&self) -> bool {
         if self.stale || self.pending.is_some() {
             return false;
@@ -83,12 +83,12 @@ impl BenchSnapshot {
             return true;
         };
         self.observation.as_deref().is_some_and(|r| {
+            let mut wired = r.channels.iter().filter(|ch| ch.role.is_some()).peekable();
             r.session == id
                 && !r.closed
                 && r.state == Known::Known(BenchPhase::SafeConfirmed)
-                && r.channels
-                    .iter()
-                    .all(|c| c.outcome == Some(Known::Known(ChannelOutcome::Confirmed)))
+                && wired.peek().is_some()
+                && wired.all(|ch| ch.outcome == Some(Known::Known(ChannelOutcome::Confirmed)))
         })
     }
     fn publish(&mut self, report: Arc<BenchObservation>) -> bool {

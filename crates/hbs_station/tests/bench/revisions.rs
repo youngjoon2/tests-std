@@ -80,3 +80,41 @@ fn an_unrelated_revision_cannot_restart_an_idle_clock_and_closing_removes_it() {
     assert!(data.publish(Arc::new(r)));
     assert!(data.idle_received.is_none());
 }
+
+#[test]
+fn switching_wiring_requires_current_confirmation_of_each_wired_channel() {
+    let mut state = BenchSnapshot {
+        connection: Some(7),
+        ..Default::default()
+    };
+    let mut r = (*report(7, Some(1), false)).clone();
+    r.state = Known::Known(BenchPhase::SafeConfirmed);
+    let mut channel = BenchChannel {
+        device: "device".into(),
+        endpoint: "one".into(),
+        channel: "1".into(),
+        role: None,
+        outcome: None,
+        detail: None,
+    };
+    r.channels.push(channel.clone());
+    let permits_switch = |state: &mut BenchSnapshot, r: &BenchObservation| {
+        state.observation = Some(Arc::new(r.clone()));
+        state.outgoing_wiring_confirmed()
+    };
+    assert!(!permits_switch(&mut state, &r));
+    channel.role = Some("supply".into());
+    channel.endpoint = "two".into();
+    r.channels.push(channel);
+    assert!(!permits_switch(&mut state, &r));
+    r.channels[1].outcome = Some(Known::Known(ChannelOutcome::Confirmed));
+    assert!(permits_switch(&mut state, &r));
+    r.channels[0].role = Some("relay".into());
+    assert!(!permits_switch(&mut state, &r));
+    r.channels[0].outcome = Some(Known::Known(ChannelOutcome::Confirmed));
+    state.stale = true;
+    assert!(!permits_switch(&mut state, &r));
+    state.stale = false;
+    r.session += 1;
+    assert!(!permits_switch(&mut state, &r));
+}
