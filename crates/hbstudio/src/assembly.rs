@@ -445,6 +445,26 @@ impl Assembly {
             .map(|open| open.view.clone())
     }
 
+    /// Steps subview of this tab, once installed by assembly part 3.
+    pub fn steps_view(&self, _tab: &TabId) -> Option<Entity<hbs_view_steps::StepsView>> {
+        None
+    }
+
+    /// Diagram subview of this tab, once installed by assembly part 3.
+    pub fn diagram_view(&self, _tab: &TabId) -> Option<Entity<hbs_view_diagram::DiagramView>> {
+        None
+    }
+
+    /// Command panel of the main window.
+    pub fn command_view(&self) -> Option<Entity<hbs_view_command::CommandView>> {
+        None
+    }
+
+    /// Problems panel of the main window.
+    pub fn problems_view(&self) -> Option<Entity<hbs_view_problems::ProblemsView>> {
+        None
+    }
+
     /// What the three status items hold now (49.7).
     pub fn status(&self) -> StatusFrame {
         self.status.clone()

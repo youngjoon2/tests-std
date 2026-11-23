@@ -64,6 +64,7 @@ pub struct SourceViewFrame {
     analysis: Option<AnalysisKey>,
     freshness: Option<[Freshness; 3]>,
     pending_reveal: Option<TestKey>,
+    followed_line: Option<LineId>,
 }
 
 impl SourceViewFrame {
@@ -116,6 +117,11 @@ impl SourceViewFrame {
     /// `None`.
     pub fn freshness(&self) -> Option<[Freshness; 3]> {
         self.freshness
+    }
+
+    /// The line revealed for a selection published by another view (part 3).
+    pub fn followed_line(&self) -> Option<LineId> {
+        self.followed_line
     }
 
     /// The test a reveal asked for that waits for a current analysis of the text layer
@@ -500,6 +506,7 @@ impl SourceView {
             analysis: decorated.map(|(key, _)| key),
             freshness: decorated.map(|(_, freshness)| freshness),
             pending_reveal: language.and_then(|language| language.pending.clone()),
+            followed_line: None,
         }
     }
 

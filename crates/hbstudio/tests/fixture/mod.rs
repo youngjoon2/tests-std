@@ -8,6 +8,7 @@
 //! table of contract row c2 is in `part2`.
 
 mod part2;
+mod part3;
 
 use hbs_view_explorer::ExplorerRowKind;
 use hbs_workspace::{EntryKind, fixtures::snapshot_small};

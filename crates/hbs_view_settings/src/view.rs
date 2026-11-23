@@ -500,6 +500,7 @@ impl SettingsView {
             empty,
             unknown,
             theme: None,
+            metrics: None,
         };
         cx.notify();
     }

@@ -18,6 +18,7 @@
 // Assertions and harness setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod fonts;
 mod settings;
 mod support;
 mod surface;

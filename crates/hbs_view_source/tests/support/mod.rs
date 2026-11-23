@@ -30,13 +30,16 @@ use gpui::{
     prelude::*, px, size,
 };
 use hbs_testkit::scratch_dir;
-use hbs_text::Patch;
+use hbs_text::{LineId, Patch};
 use hbs_ui::editor::DocumentEditor;
 use hbs_ui::{UiAppearance, focus_handle, focus_scope, install_text_input_keymap};
 use hbs_view_source::fixtures::widget::editor_of;
 use hbs_view_source::{SourceServices, SourceView, SourceViewFrame};
 use hbs_workspace::fixtures::FILE_NAMES;
-use hbs_workspace::{DocumentEvent, DocumentId, DocumentSnapshot, Documents, EditMerge, Navigator};
+use hbs_workspace::{
+    DocumentEvent, DocumentId, DocumentSnapshot, Documents, EditMerge, Navigator,
+    SelectionSnapshot, ViewTag,
+};
 
 /// The size of the window every harness opens.
 pub const WINDOW: Size<Pixels> = size(px(800.), px(600.));
@@ -433,6 +436,29 @@ impl SourceHarness {
             Some(snapshot) => snapshot,
             None => panic!("the documents service does not hold the document"),
         }
+    }
+
+    /// A selection from a second view of this document, published through the real navigator.
+    pub fn select_from_other_view(&mut self, line: LineId) -> ViewTag {
+        let document = self.id;
+        let revision = self.snapshot().revision;
+        let navigator = self.navigator.clone();
+        self.ui.cx.update(|_, cx| {
+            navigator.update(cx, |navigator, cx| {
+                let by = navigator.new_tag();
+                navigator.select(
+                    SelectionSnapshot {
+                        document,
+                        revision,
+                        line,
+                        range: None,
+                        by,
+                    },
+                    cx,
+                );
+                by
+            })
+        })
     }
 
     /// Calls the documents service, as another part of the app would.

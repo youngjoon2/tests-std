@@ -27,6 +27,8 @@ pub struct SettingsFrame {
     /// The theme the render drew with: the appearance's mode resolved against the window's
     /// appearance (`hbs_view_settings.md` 49.17); `None` until a render records it.
     pub theme: Option<Theme>,
+    /// Metrics the last render used, with the same meaning as ShellFrame::metrics.
+    pub metrics: Option<hbs_ui::metrics::UiMetrics>,
 }
 
 /// A category of the left column as drawn.
