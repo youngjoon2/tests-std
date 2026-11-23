@@ -9,6 +9,8 @@ use hbs_schema::StepRef;
 pub struct Initialize {
     pub protocol: u32,
     pub client: PeerInfo,
+    /// Explicit opt-in to bench control while preserving the frozen simulation handshake.
+    pub bench_control: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

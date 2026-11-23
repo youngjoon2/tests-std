@@ -56,12 +56,20 @@ fn target(out: &mut Object<'_>, value: &Known<c::Target>) -> Result<(), WireErro
 impl Shape for c::Initialize {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.number("protocol", self.protocol);
-        out.object("client", |out| self.client.write(out))
+        out.object("client", |out| self.client.write(out))?;
+        if let Some(enabled) = self.bench_control {
+            out.bool("bench_control", enabled);
+        }
+        Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         Ok(Self {
             protocol: fields.u32("protocol")?,
             client: fields.object("client", PeerInfo::read)?,
+            bench_control: fields
+                .opt("bench_control")
+                .map(|value| value.bool("bench_control"))
+                .transpose()?,
         })
     }
 }

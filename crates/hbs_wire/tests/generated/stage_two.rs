@@ -505,6 +505,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 }),
             });
             EventBody::Refused(Refused {
+                session: None,
                 stage: RefusalStage::Preflight,
                 diagnostics,
                 preflight,

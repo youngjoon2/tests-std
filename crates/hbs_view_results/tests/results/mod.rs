@@ -156,6 +156,7 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
             Arc::new(base),
             RecordedDetails {
                 refusal: Some(Arc::new(Refused {
+                    session: None,
                     stage,
                     diagnostics: vec![],
                     preflight: vec![],

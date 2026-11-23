@@ -48,6 +48,7 @@ pub fn stage_text(target: Source, refusal: Option<hbs_record::RefusalStage>) -> 
     match refusal {
         Some(hbs_record::RefusalStage::StaticCheck) => "정적 검사",
         Some(hbs_record::RefusalStage::Preflight) => "사전 점검",
+        Some(hbs_record::RefusalStage::BenchSession) => "벤치 실행",
         Some(_) => "이 버전이 모르는 값",
         None => match target {
             Source::Simulated => "시뮬레이션 실행",

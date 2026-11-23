@@ -42,7 +42,7 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
         fs::copy(built.join(name), install.join(name)).unwrap();
     }
     let (mut control, mut events) = launched(&install.join("hbs.exe"));
-    let hello = block_on(control.handshake(peer_info())).unwrap();
+    let hello = block_on(control.handshake_bench(peer_info())).unwrap();
     assert_eq!(hello.protocol, c::CONTROL_PROTOCOL);
     assert_eq!(hello.engine.name, "hbs");
     assert_eq!(

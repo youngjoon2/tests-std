@@ -1,0 +1,11 @@
+hbs-transcript 1 bench client
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"bench.keep","params":{"session":17}}
+< {"jsonrpc":"2.0","method":"bench.changed","params":{"session":17,"revision":2,"closed":false,"state":"armed","devices":[],"channels":[],"evidence":[]}}
+< {"jsonrpc":"2.0","method":"bench.changed","params":{"session":17,"revision":7,"closed":false,"state":"disarmed","devices":[],"channels":[],"evidence":[]}}
+< {"id":"rpc:2","jsonrpc":"2.0","error":{"code":101,"message":"EXAMPLE_REFUSAL","data":{"kind":"not_sent"}}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"bench.safe","params":{"session":17}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"session":17,"revision":9,"closed":false,"state":"safe_unconfirmed","devices":[],"channels":[],"evidence":[]}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"bench.close","params":{"session":17}}
+! exit 17

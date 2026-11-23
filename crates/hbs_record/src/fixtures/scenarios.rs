@@ -278,6 +278,7 @@ pub fn events_limit_static() -> Vec<Event> {
     numbered(vec![
         header_board_a(test.clone(), run_input_digest_limit_static()),
         EventBody::Refused(Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: vec![RefusedDiagnostic {
                 input: test,

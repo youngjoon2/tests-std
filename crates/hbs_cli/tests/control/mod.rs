@@ -9,6 +9,7 @@ use hbs_rpc::{
 use hbs_wire::{control as c, device::Body};
 use std::{ffi::OsString, fs, time::Duration};
 
+const FROZEN: &str = include_str!("../../../../fixtures/s3/control/c_handshake.transcript");
 const ENGINE: &str = include_str!("../../../../fixtures/s4/control/engine.transcript");
 const BOOT: &str = include_str!("../../../../fixtures/s3/control/c_s1_boot.transcript");
 const RECORD: &str = include_str!("../../../../fixtures/s2/runs/s1_boot.run.jsonl");
@@ -29,6 +30,17 @@ const CANCEL_SAFE: &str = include_str!("../../../../fixtures/s3/control/cancel_s
 #[test]
 fn handshake_alone_matches_the_hand_transcript() {
     if support::supervised("control::handshake_alone_matches_the_hand_transcript") {
+        return;
+    }
+    let (output, _) = exercise(FROZEN, "pass", "board_a", false, support::Simulator::Real);
+    assert!(!output.exists());
+}
+
+#[test]
+fn a_client_that_requests_bench_control_receives_the_additive_target() {
+    if support::supervised(
+        "control::a_client_that_requests_bench_control_receives_the_additive_target",
+    ) {
         return;
     }
     let (output, _) = exercise(ENGINE, "pass", "board_a", false, support::Simulator::Real);
@@ -249,10 +261,6 @@ fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
     ));
 }
 
-fn control_lines(script: &str) -> impl Iterator<Item = &str> {
-    ENGINE.lines().skip(1).take(2).chain(script.lines().skip(3))
-}
-
 fn exercise(
     script: &str,
     test: &str,
@@ -290,8 +298,8 @@ fn exercise(
     let mut replies = std::collections::VecDeque::new();
     let mut active = None;
     let mut stderr = Vec::new();
-    // Compare the expanded greeting and then the original frozen simulation traffic.
-    for line in control_lines(script) {
+    // Replay every line of the selected hand transcript, including its own greeting.
+    for line in script.lines().skip(1) {
         if let Some(raw) = line.strip_prefix("> ") {
             let message = Message::parse(raw.as_bytes()).unwrap();
             let method = match &message.kind {
@@ -523,7 +531,8 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
     observed.push(c::mask_transcript_line(shutdown.raw()).unwrap());
     assert_eq!(
         observed,
-        control_lines(BOOT)
+        BOOT.lines()
+            .skip(1)
             .filter_map(|line| line.strip_prefix("< "))
             .map(str::to_owned)
             .collect::<Vec<_>>()

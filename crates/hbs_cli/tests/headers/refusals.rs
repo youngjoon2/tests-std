@@ -102,6 +102,7 @@ fn a_missing_image_refuses_the_run_without_a_place() {
         events,
         [
             EventBody::Refused(Refused {
+                session: None,
                 stage: RefusalStage::Preflight,
                 diagnostics: Vec::new(),
                 preflight: vec![PreflightRefusal {
@@ -170,6 +171,7 @@ fn a_member_the_twin_cannot_simulate_refuses_the_run_at_its_line() {
         events,
         [
             EventBody::Refused(Refused {
+                session: None,
                 stage: RefusalStage::Preflight,
                 diagnostics: Vec::new(),
                 preflight: vec![PreflightRefusal {
@@ -333,6 +335,7 @@ fn an_identify_condition_that_does_not_bind_refuses_the_run_before_the_simulator
         events,
         [
             EventBody::Refused(Refused {
+                session: None,
                 stage: RefusalStage::Preflight,
                 diagnostics: Vec::new(),
                 preflight: vec![PreflightRefusal {

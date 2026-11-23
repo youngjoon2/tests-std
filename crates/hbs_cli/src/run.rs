@@ -363,6 +363,7 @@ fn run_target(
             let diagnostics = refusing(&plan, &inputs.plan_files);
             let count = diagnostics.len();
             host.append(&EventBody::Refused(Refused {
+                session: None,
                 stage: RefusalStage::StaticCheck,
                 diagnostics,
                 preflight: Vec::new(),
@@ -435,6 +436,7 @@ fn run_target(
                     .map(|refusal| preflight_refusal(runnable.plan(), &inputs.plan_files, refusal))
                     .collect();
                 host.append(&EventBody::Refused(Refused {
+                    session: None,
                     stage: RefusalStage::Preflight,
                     diagnostics: Vec::new(),
                     preflight: refusals,

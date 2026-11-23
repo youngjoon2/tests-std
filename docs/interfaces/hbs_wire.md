@@ -1148,9 +1148,9 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 ### 4단계 벤치 관찰 알림과 허가 옵션
 
-엔진의 `bench.changed`는 실행 ID 없이 현재 벤치 관찰을 싣는 알림이다. `revision`은 연결 안에서 증가한다. 요청 답에도 같은 번호를 실을 수 있다. 새 알림보다 앞선 답은 화면을 되돌리지 않는다. 예전 요청 답에 번호가 없으면 그 값의 선후를 추론하지 않는다. 허가 요청의 선택 필드 `without_watchdog`가 참일 때에만 워치독 예외를 신청한 것이며, 이 선택과 승인 결과가 기록된다. 선택 필드 `test_bundle`은 SHA-256이고 호스트가 검증한 선택에만 묶인다. 손 대화록은 [벤치 세션 수명](../../fixtures/s4/control/lifetime.transcript)에 있다.
+엔진의 `bench.changed`는 실행 ID 없이 현재 벤치 관찰을 싣는 알림이다. `revision`은 연결 안에서 증가한다. 호스트는 아직 쓰지 않은 벤치 변경 알림을 최신 관찰 하나로 합친다. 빠진 중간 판이 있어도 클라이언트는 다음 판의 전체 관찰을 받는다. 요청 답에도 같은 번호를 실을 수 있다. 새 알림보다 앞선 답은 화면을 되돌리지 않는다. 예전 요청 답에 번호가 없으면 그 값의 선후를 추론하지 않는다. 허가 요청의 선택 필드 `without_watchdog`가 참일 때에만 워치독 예외를 신청한 것이며, 이 선택과 승인 결과가 기록된다. 선택 필드 `test_bundle`은 SHA-256이고 호스트가 검증한 선택에만 묶인다. 손 대화록은 [벤치 세션 수명](../../fixtures/s4/control/lifetime.transcript)에 있다.
 
-실제 벤치 세션을 제공하는 엔진은 초기화 때 `targets`에 simulated와 bench를 차례로 알린다. 장비 연결이나 무장이 끝났다는 뜻은 없다. 시뮬레이션만 제공하는 엔진의 이전 답도 그대로 읽힌다. 손 대화록 [4단계 초기화](../../fixtures/s4/control/engine.transcript)와 25절의 시뮬레이션 트래픽을 함께 시험한다.
+초기화 요청은 `protocol, client, bench_control?` 순서다. `bench_control`이 없거나 false이면 3단계 동결 답 그대로 `targets:["simulated"]`다. true를 보낸 클라이언트에만 벤치 서비스를 열고, 지원하는 엔진은 `targets:["simulated","bench"]`로 답한다. 클라이언트는 요청하지 않거나 응답이 선언하지 않은 능력을 사용할 수 없다. 장비 연결이나 무장이 끝났다는 뜻은 없다. 시뮬레이션만 제공하는 엔진의 이전 답도 그대로 읽힌다. 손 대화록 [4단계 초기화](../../fixtures/s4/control/engine.transcript)와 25절의 시뮬레이션 트래픽을 함께 시험한다.
 
 BenchObservation의 apply_recorded_state는 같은 엔진 기록의 무장·일시정지·연결 사건과 역할·채널별 끝 상태를 제어 관찰에 대응시킨다. 재시작한 장비의 신원 확인 상태는 새 열기 근거가 올 때까지 확인할 수 없음이다.
 
@@ -1174,6 +1174,19 @@ BenchObservation의 apply_recorded_state는 같은 엔진 기록의 무장·일�
 | 기록 | 3단계 기준 기록, 29절의 관찰 투영 | 장비별 안전 계획 판은 하나다. 역할별 기록에는 그 역할에 배선된 끝점·채널의 항목만 투영한다. 안전 확인은 현재 역할에서 되읽은 값이 필요하다. |
 
 제품 시험의 전송은 감독된 파이프·메모리·루프백을 사용한다. 제어 통로의 에러 답이나 자식 종료 코드만으로 장비의 끝 상태를 확인하지 않는다.
+
+### 31.1 대화형 실행의 세션 거절 기록
+
+실행 폴더를 만든 뒤 세션이 선택을 거부하면 머리, `refused`, 꼬리를 쓴다. 줄의 순서는 `k, n, stage, diagnostics, reason, source`다. `stage="bench_session"`에서 `diagnostics=[]`이고 `reason`은 순서대로 `kind, detail`이다. `detail`은 해당 사례의 원문 이유다. `refusals`는 사전 점검에만 쓴다. 계약 25의 거절 철자 표는 그대로다.
+
+| kind | 관찰 |
+|---|---|
+| `preparation_cancelled` | 안전 요청 또는 무장 해제로 준비가 무효화됨 |
+| `arm_lost` | 선택을 넘길 때 무장 권한 없음 |
+| `inputs_changed` | 준비된 입력과 연결 때의 입력이 달라짐 |
+| `stream_reconnect_required` | 앞 실행의 구독이 남은 채 다음 선택이 구독을 요청함 |
+| `selection_rejected` | 엔진이 선택된 계획 또는 프로필을 거부함 |
+| `session_ended` | 준비 중 세션이 끝남 |
 
 ## 32. 계약 39 · 코드 명령의 묶음 D
 

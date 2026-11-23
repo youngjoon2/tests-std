@@ -61,6 +61,15 @@ fn request<T: Body>(
 impl EngineControl {
     /// The independent protocol and declared targets must be accepted before running.
     pub fn handshake(&mut self, client: PeerInfo) -> Reply<Initialized> {
+        self.initialize(client, None)
+    }
+
+    /// Request the bench controls in the stage-four handshake.
+    pub fn handshake_bench(&mut self, client: PeerInfo) -> Reply<Initialized> {
+        self.initialize(client, Some(true))
+    }
+
+    fn initialize(&mut self, client: PeerInfo, bench_control: Option<bool>) -> Reply<Initialized> {
         {
             let state = self.session.lock();
             if let Some(end) = &state.end {
@@ -76,6 +85,7 @@ impl EngineControl {
             &c::Initialize {
                 protocol: c::CONTROL_PROTOCOL,
                 client,
+                bench_control,
             },
             Lane::Normal,
         ) {
@@ -96,6 +106,10 @@ impl EngineControl {
                     }));
                 }
                 if initialized.targets.is_empty()
+                    || (bench_control != Some(true)
+                        && initialized
+                            .targets
+                            .contains(&Known::Known(c::Target::Bench)))
                     || initialized
                         .targets
                         .iter()

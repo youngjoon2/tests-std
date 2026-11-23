@@ -462,6 +462,7 @@ fn a_plan_that_sends_nothing_and_the_refusals_of_preflight_are_written_and_read_
         n: 1,
         source: hbs_schema::Source::Simulated,
         body: EventBody::Refused(hbs_record::Refused {
+            session: None,
             stage: hbs_record::RefusalStage::Preflight,
             diagnostics: Vec::new(),
             preflight: vec![
@@ -689,4 +690,49 @@ fn the_units_input_gives_the_table_of_a_record() {
     let (table, problems) = pack_unit_table(&units);
     assert_eq!((table.clone(), problems), unit_table(&header));
     assert!(table.lookup("rpm").is_some());
+}
+
+#[test]
+fn the_session_refusal_preserves_its_stage_kind_and_detail() {
+    use hbs_record::{BenchRefusal, BenchRefusalKind, RefusalStage, Refused};
+    for (kind, spelling) in [
+        (
+            BenchRefusalKind::PreparationCancelled,
+            "preparation_cancelled",
+        ),
+        (BenchRefusalKind::ArmLost, "arm_lost"),
+        (BenchRefusalKind::InputsChanged, "inputs_changed"),
+        (
+            BenchRefusalKind::StreamReconnectRequired,
+            "stream_reconnect_required",
+        ),
+        (BenchRefusalKind::SelectionRejected, "selection_rejected"),
+        (BenchRefusalKind::SessionEnded, "session_ended"),
+    ] {
+        let event = Event {
+            n: 1,
+            source: hbs_schema::Source::Bench,
+            body: EventBody::Refused(Refused {
+                stage: RefusalStage::BenchSession,
+                diagnostics: vec![],
+                preflight: vec![],
+                session: Some(BenchRefusal {
+                    kind,
+                    detail: "detail from session".into(),
+                }),
+            }),
+        };
+        let text = format!(
+            r#"{{"k":"refused","n":1,"stage":"bench_session","diagnostics":[],"reason":{{"kind":"{spelling}","detail":"detail from session"}},"source":"bench"}}"#
+        );
+        both_ways(spelling, &event, &text);
+        let mixed = text.replace("bench_session", "preflight");
+        assert!(decode_line(&mixed, &UnitTable::product()).is_err());
+    }
+    let missing =
+        r#"{"k":"refused","n":1,"stage":"bench_session","diagnostics":[],"source":"bench"}"#;
+    assert_eq!(
+        decode_line(missing, &UnitTable::product()).err(),
+        Some(WireError::Missing { field: "reason" })
+    );
 }

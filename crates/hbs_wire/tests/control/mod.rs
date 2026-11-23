@@ -160,6 +160,7 @@ fn all_control_bodies_match_independent_hand_bytes() {
     let simulated = || Known::Known(Target::Simulated);
     check(
         Initialize {
+            bench_control: None,
             protocol: 1,
             client: PeerInfo {
                 name: "example".into(),
@@ -167,6 +168,17 @@ fn all_control_bodies_match_independent_hand_bytes() {
             },
         },
         r#"{"protocol":1,"client":{"name":"example","version":"1"}}"#,
+    );
+    check(
+        Initialize {
+            protocol: 1,
+            client: PeerInfo {
+                name: "example".into(),
+                version: "1".into(),
+            },
+            bench_control: Some(false),
+        },
+        r#"{"protocol":1,"client":{"name":"example","version":"1"},"bench_control":false}"#,
     );
     check(
         Initialized {

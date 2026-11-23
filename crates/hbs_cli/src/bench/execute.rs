@@ -54,6 +54,7 @@ fn refused(
     record(
         host,
         EventBody::Refused(Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: Vec::new(),
             preflight: vec![PreflightRefusal {

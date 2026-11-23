@@ -669,8 +669,8 @@ impl Connection {
         self.process_exit.clone()
     }
     /// Resolves after process exit AND pipe/worker completion, preserving its last reply.
-    pub async fn wait(&self) -> Result<Exit, Error> {
-        self.completion.clone().await
+    pub fn wait(&self) -> impl Future<Output = Result<Exit, Error>> + Send + use<> {
+        self.completion.clone()
     }
     pub(crate) fn completion(&self) -> Shared<BoxFuture<'static, Result<Exit, Error>>> {
         self.completion.clone()

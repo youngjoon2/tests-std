@@ -1483,3 +1483,5 @@ PreflightKind::VerificationUnavailable의 철자는 verification-unavailable이�
 코드 명령 결합은 그룹의 내부 줄을 전개하지 않는다. 선언한 값 인자와 역할 인자를 구분해 검증하고, 관찰의 출력 타입·단위·출처 및 완전한 역할 배선을 검사한다. 동일한 이름의 명령 둘을 순서로 고르지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)
 
 선택한 벤치 실행의 `selection_uses_streams(&RunnablePlan)`는 실제로 고른 테스트와 그 실행의 준비·정리·감시에서 구독을 쓰는지 돌려준다. 호스트는 앞 실행의 구독이 같은 장비 연결에 남아 있을 때 이 판정으로 다음 선택을 검사한다.
+
+선택이 사전 점검을 지난 뒤 열린 벤치 세션이 내린 거절은 `hbs_wire.md` 31.1절과 `hbs_record::BenchRefusal`을 따른다.

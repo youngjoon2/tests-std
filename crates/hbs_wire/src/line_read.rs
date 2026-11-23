@@ -632,7 +632,22 @@ impl Reader<'_> {
             })?,
             None => Vec::new(),
         };
+        let session = if stage == RefusalStage::BenchSession {
+            if !diagnostics.is_empty() || !preflight.is_empty() {
+                return Err(WireError::WrongType { field: "stage" });
+            }
+            Some(fields.object("reason", |fields| {
+                Ok(hbs_record::BenchRefusal {
+                    kind: fields.parsed("kind", hbs_record::BenchRefusalKind::parse)?,
+                    detail: fields.string("detail")?,
+                })
+            })?)
+        } else {
+            excluded(fields, "reason")?;
+            None
+        };
         Ok(Refused {
+            session,
             stage,
             diagnostics,
             preflight,

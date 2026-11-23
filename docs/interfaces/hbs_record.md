@@ -1146,3 +1146,5 @@ W-3: record의 fixture/builders와 기존 시험은 새 자리를 None/빈 목�
 ## 코드 명령이 남기는 값
 
 command_value 줄은 step, command, label, value, 선택 사항 origin, at, clock을 담는다. at은 호스트가 받은 엔진 시각이다. host.record 주석은 팩이 준 값으로 origin이 없다. command.run의 출력은 선언의 이름과 타입, 단위, 출처 상한을 확인한 뒤 기록한다. 원천은 실행 기록 작성자가 붙인다. 이 줄 자체에는 판정이 없다.
+
+대화형 벤치 실행 준비에서 장비를 구동하기 전에 세션이 거부한 경우에는 `RefusalStage::BenchSession`과 `BenchRefusal { kind, detail }`을 보존한다. 이때 정적 진단과 사전 점검의 거절은 빈 목록이다. 기록의 바이트와 닫힌 이유 표는 `hbs_wire.md` 31.1절에 있다.

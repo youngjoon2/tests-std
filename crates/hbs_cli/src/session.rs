@@ -662,6 +662,7 @@ pub(crate) fn run(
             &crate::load_text::refusal_spelling(&refusal.kind, &refusal.subject, None),
         );
         let event = EventBody::Refused(hbs_record::Refused {
+            session: None,
             stage: hbs_record::RefusalStage::Preflight,
             diagnostics: Vec::new(),
             preflight: vec![*refusal],

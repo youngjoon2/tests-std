@@ -316,6 +316,21 @@ impl Writer<'_> {
                 .iter()
                 .try_for_each(|diagnostic| items.object(|out| self.diagnostic(out, diagnostic)))
         })?;
+        match (&refused.session, refused.stage) {
+            (Some(reason), hbs_record::RefusalStage::BenchSession)
+                if refused.diagnostics.is_empty() && refused.preflight.is_empty() =>
+            {
+                out.object("reason", |out| {
+                    out.string("kind", reason.kind.as_str());
+                    out.string("detail", &reason.detail);
+                    Ok(())
+                })?;
+            }
+            (None, hbs_record::RefusalStage::BenchSession) | (Some(_), _) => {
+                return Err(WireError::WrongType { field: "reason" });
+            }
+            (None, _) => {}
+        }
         if !refused.preflight.is_empty() {
             out.array("refusals", |items| {
                 refused.preflight.iter().try_for_each(|refusal| {

@@ -214,20 +214,47 @@ pub struct RoleRef {
 pub enum RefusalStage {
     Preflight,
     StaticCheck,
+    BenchSession,
 }
 
 spellings!(RefusalStage {
     Preflight => "preflight",
     StaticCheck => "static_check",
+    BenchSession => "bench_session",
 });
 
-/// The plan was not run: the diagnostics that refused it, or the refusals of preflight.
-///
-/// A plan that has a refusing diagnostic does not reach preflight, so a refused line holds one
-/// of the two lists and the other is empty.
+/// Why the live session refused an already prepared selection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BenchRefusalKind {
+    PreparationCancelled,
+    ArmLost,
+    InputsChanged,
+    StreamReconnectRequired,
+    SelectionRejected,
+    SessionEnded,
+}
+
+spellings!(BenchRefusalKind {
+    PreparationCancelled => "preparation_cancelled",
+    ArmLost => "arm_lost",
+    InputsChanged => "inputs_changed",
+    StreamReconnectRequired => "stream_reconnect_required",
+    SelectionRejected => "selection_rejected",
+    SessionEnded => "session_ended",
+});
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchRefusal {
+    pub kind: BenchRefusalKind,
+    pub detail: String,
+}
+
+/// The stage and evidence that refused a run before its selected tests could start.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
     pub stage: RefusalStage,
+    /// Present only for a refusal by an open bench session.
+    pub session: Option<BenchRefusal>,
     /// The refusing diagnostics (severity error or unresolved), in the plan's order.
     pub diagnostics: Vec<RefusedDiagnostic>,
     /// The refusals of preflight (contract 25), in the order preflight gave them. Empty for a

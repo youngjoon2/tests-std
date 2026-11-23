@@ -85,7 +85,7 @@ impl Station {
             control.close();
             None
         } else {
-            Some(control.handshake(PeerInfo {
+            Some(control.handshake_bench(PeerInfo {
                 name: "hbstudio".into(),
                 version: env!("CARGO_PKG_VERSION").into(),
             }))

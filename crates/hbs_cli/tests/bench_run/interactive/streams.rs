@@ -64,7 +64,9 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
         rejected
             .events
             .iter()
-            .any(|e| matches!(&e.body, EventBody::Refused(_)))
+            .any(|e| matches!(&e.body, EventBody::Refused(r) if r.stage == hbs_record::RefusalStage::BenchSession
+                && r.preflight.is_empty() && r.diagnostics.is_empty()
+                && r.session.as_ref().is_some_and(|why| why.kind == hbs_record::BenchRefusalKind::StreamReconnectRequired && why.detail.contains("다시 연결"))))
     );
     assert!(
         !rejected
@@ -85,7 +87,6 @@ fn retired_alarm_messages_never_reach_idle_or_the_next_selected_record() {
     let child = client.child.finish();
     let stderr = String::from_utf8(child.stderr).unwrap();
     assert_eq!(child.exit_code, Some(0), "{stderr}");
-    assert!(stderr.contains("stream_reconnect_required"), "{stderr}");
     assert!(stderr.contains("retired_stream_messages=2"), "{stderr}");
     peer.finish();
     let bytes = fs::read_to_string(case.folder.join("stream.bytes")).unwrap();

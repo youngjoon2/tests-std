@@ -149,6 +149,7 @@ fn a_refusal_and_a_fault_hold_no_limit_no_detail_and_no_time() {
     assert_eq!(
         refused(RefusalStage::Preflight, vec![diagnostic()]),
         Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: vec![diagnostic()],
             preflight: Vec::new(),

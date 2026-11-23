@@ -110,6 +110,17 @@ impl EngineControl {
         })
     }
 
+    /// After the event consumer has ended, wait for the pipes to drain and read the total
+    /// stderr loss, including bytes discarded after the last deliverable event.
+    pub fn final_stderr_loss(&self) -> Reply<hbs_rpc::StderrLoss> {
+        let drained = self.session.lock().connection.wait();
+        let session = Arc::clone(&self.session);
+        Box::pin(async move {
+            drained.await.map_err(ClientError::Transport)?;
+            Ok(session.lock().connection.stderr_loss())
+        })
+    }
+
     /// Idempotent EOF after accepted writes; no synchronous wait or termination.
     pub fn close(&self) {
         self.session.close();

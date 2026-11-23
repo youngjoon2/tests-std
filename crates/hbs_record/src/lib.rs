@@ -20,15 +20,16 @@ mod value;
 pub mod fixtures;
 
 pub use event::{
-    ActionEvent, ActionOutcome, CommandValue, DutRef, EndState, EndStateEvent, Enter, Event,
-    EventBody, FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause,
-    ImageRef, InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LimitRule, LineOutcome,
-    LineThrough, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit, PreconditionCause,
-    PreflightRefusal, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage,
-    Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote, ResourceEvent, ResourceOp,
-    ResourceOutcome, RoleRef, RunSelection, SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent,
-    SafePlanLine, ScopeKind, StreamEvent, StreamItemLine, StreamRef, SubscribeEvent, Tool,
-    UnboundNote, UnfitArg, UnrunPlan, VerdictEvent, VerdictNote, WaitEvent, WriteSpanCause,
+    ActionEvent, ActionOutcome, BenchRefusal, BenchRefusalKind, CommandValue, DutRef, EndState,
+    EndStateEvent, Enter, Event, EventBody, FaultEvent, FaultKind, Flow, Header, IdentityCause,
+    IdentityNote, ImageCause, ImageRef, InputKind, InputRef, IterInfo, Leave, LetEvent,
+    LimitRefusal, LimitRule, LineOutcome, LineThrough, MarkEvent, Mode, PackItem, PackPlace,
+    PackRef, PackUnit, PreconditionCause, PreflightRefusal, RECORD_VERSION, ReadCause, ReadEvent,
+    ReadValue, RefusalError, RefusalStage, Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace,
+    RegionNote, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef, RunSelection, SafeChannelLine,
+    SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent, StreamItemLine,
+    StreamRef, SubscribeEvent, Tool, UnboundNote, UnfitArg, UnrunPlan, VerdictEvent, VerdictNote,
+    WaitEvent, WriteSpanCause,
 };
 pub use fold::{
     CleanupFailure, EndStateResult, ExitCode, FileResult, FoldError, LineResult, MAX_SCOPE_DEPTH,

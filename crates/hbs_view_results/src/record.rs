@@ -255,13 +255,21 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
     if let Some(r) = r.refusal() {
         let label = if matches!(
             r.stage,
-            hbs_record::RefusalStage::StaticCheck | hbs_record::RefusalStage::Preflight
+            hbs_record::RefusalStage::StaticCheck
+                | hbs_record::RefusalStage::Preflight
+                | hbs_record::RefusalStage::BenchSession
         ) {
             format!("{stage} · 거부")
         } else {
             format!("{stage} {} · 거부", r.stage.as_str())
         };
         builder.items.push(Item::new(label, Icon::Warning));
+        if let Some(reason) = &r.session {
+            builder.items.push(Item::new(
+                format!("벤치 실행 · {}", reason.detail),
+                Icon::Warning,
+            ));
+        }
         for d in &r.diagnostics {
             builder.items.push(Item::new(
                 format!(

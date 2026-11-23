@@ -59,6 +59,7 @@ impl Client {
             c::Method::Initialize,
             &c::Initialize {
                 protocol: c::CONTROL_PROTOCOL,
+                bench_control: Some(true),
                 client: PeerInfo {
                     name: "hbstudio".into(),
                     version: "example".into(),
@@ -655,7 +656,12 @@ fn inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit()
                 }
             })
             .collect();
-        assert_eq!(methods, ["initialize", "driver.discover"], "{lines}");
+        use hbs_wire::device::Method;
+        assert_eq!(
+            methods,
+            [Method::Initialize.as_str(), Method::DriverDiscover.as_str()],
+            "{lines}"
+        );
         fs::remove_file(hbs_testkit::peer::journal_path(exe)).unwrap();
         let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
         assert!(store.device_locks().unwrap().is_empty());

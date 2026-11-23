@@ -1126,6 +1126,7 @@ fn a_run_whose_tests_were_all_skipped_ran_nothing() {
     assert_eq!(exit_code(&folded(skipping())), ExitCode::NothingRan);
     let mut refused = skipping();
     refused.push(EventBody::Refused(Refused {
+        session: None,
         stage: RefusalStage::Preflight,
         diagnostics: Vec::new(),
         preflight: Vec::new(),

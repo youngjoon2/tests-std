@@ -14,7 +14,7 @@ use crate::{
 use futures::{channel::oneshot, future::poll_fn};
 use hbs_engine::{ArmRequest, Engine, RunConfig, RunTarget, SessionShape};
 use hbs_machine_store::{read::StoreRoot, write::MachineStore};
-use hbs_record::{ArmState, EventBody, ExitCode};
+use hbs_record::{ArmState, BenchRefusalKind, EventBody, ExitCode};
 use hbs_rpc::Id;
 use hbs_schema::{Digest, Name, Nanos};
 use hbs_wire::{Known, control as c};
@@ -550,27 +550,38 @@ impl Live<'_> {
             plan,
             header,
         } = prepared.prepared;
-        let valid = if cancelled || !self.armed {
-            Err(error("실행 준비 중 무장 해제 또는 안전 요청"))
+        let valid = if cancelled {
+            Err((
+                BenchRefusalKind::PreparationCancelled,
+                error("실행 준비 중 안전 요청 또는 무장 해제"),
+            ))
+        } else if !self.armed {
+            Err((BenchRefusalKind::ArmLost, error("실행 준비 중 무장 해제")))
         } else if self.retired_stream_messages.is_some() && hbs_plan::selection_uses_streams(&plan)
         {
-            Err(error(
-                "stream_reconnect_required · 앞 실행의 장비 구독이 남아 있음. 스트림을 쓰려면 벤치를 닫고 다시 연결해 무장해야 함",
+            Err((
+                BenchRefusalKind::StreamReconnectRequired,
+                error(
+                    "앞 실행의 장비 구독이 남아 있음. 스트림을 쓰려면 벤치를 닫고 다시 연결해 무장해야 함",
+                ),
             ))
         } else if inputs.snapshot.content != self.selection.registry.snapshot.content {
-            Err(error("연결한 벤치와 실행 입력이 달라짐"))
+            Err((
+                BenchRefusalKind::InputsChanged,
+                error("연결한 벤치와 실행 입력이 달라짐"),
+            ))
         } else {
             engine
                 .select_verified_bench_profile(plan, hash, Arc::new(inputs.profile))
-                .map_err(CliError::Engine)
+                .map_err(|e| (BenchRefusalKind::SelectionRejected, CliError::Engine(e)))
         };
         let mut store = prepared.store;
         store
             .append(&EventBody::Header(header))
             .map_err(CliError::Store)?;
-        if let Err(reason) = valid {
+        if let Err((kind, reason)) = valid {
             store
-                .append(&refused(crate::text::bench_error(&reason)))
+                .append(&refused(kind, crate::text::bench_error(&reason)))
                 .map_err(CliError::Store)?;
             store.append(&EventBody::Tail).map_err(CliError::Store)?;
             drop(store);
@@ -639,8 +650,10 @@ impl Live<'_> {
                         .store
                         .append(&EventBody::Header(data.prepared.header))
                         .and_then(|_| {
-                            data.store
-                                .append(&refused("실행 준비 중 벤치 세션 종료".into()))
+                            data.store.append(&refused(
+                                BenchRefusalKind::SessionEnded,
+                                "실행 준비 중 벤치 세션 종료".into(),
+                            ))
                         })
                         .and_then(|_| data.store.append(&EventBody::Tail))
                         .map(|_| ())
@@ -685,15 +698,12 @@ impl Live<'_> {
         Ok(())
     }
 }
-fn refused(subject: String) -> EventBody {
+fn refused(kind: BenchRefusalKind, detail: String) -> EventBody {
     EventBody::Refused(hbs_record::Refused {
-        stage: hbs_record::RefusalStage::Preflight,
+        stage: hbs_record::RefusalStage::BenchSession,
+        session: Some(hbs_record::BenchRefusal { kind, detail }),
         diagnostics: Vec::new(),
-        preflight: vec![hbs_record::PreflightRefusal {
-            kind: "bench_session".into(),
-            subject,
-            place: None,
-        }],
+        preflight: Vec::new(),
     })
 }
 pub(super) fn approval(data: &c::BenchApproval) -> Result<ArmRequest, CliError> {

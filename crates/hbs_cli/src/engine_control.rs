@@ -363,8 +363,7 @@ pub(crate) fn engine_at(
     err: &mut dyn Write,
     root: hbs_machine_store::read::StoreRoot,
 ) -> Result<EngineCode, CliError> {
-    let bench = Service::start(install.clone(), root, version.into())?;
-    serve(install, pipe, version, err, simulated_worker, Some(bench))
+    serve(install, pipe, version, err, simulated_worker, Some(root))
 }
 #[cfg(test)]
 pub(crate) fn engine_with(
@@ -383,9 +382,10 @@ fn serve(
     version: &str,
     err: &mut dyn Write,
     perform: RunWorker,
-    mut bench: Option<Service>,
+    root: Option<hbs_machine_store::read::StoreRoot>,
 ) -> Result<EngineCode, CliError> {
     let mut initialized = false;
+    let mut bench: Option<Service> = None;
     let mut active: Option<Active> = None;
     let mut last_heartbeat = Instant::now();
     let mut lost: Option<ControlLoss> = None;
@@ -496,6 +496,15 @@ fn serve(
                                 Ok(body)
                                     if !initialized && body.protocol == c::CONTROL_PROTOCOL =>
                                 {
+                                    if body.bench_control == Some(true)
+                                        && let Some(root) = &root
+                                    {
+                                        bench = Some(Service::start(
+                                            install.clone(),
+                                            root.clone(),
+                                            version.into(),
+                                        )?);
+                                    }
                                     initialized = true;
                                     last_heartbeat = Instant::now();
                                     Some(respond(
