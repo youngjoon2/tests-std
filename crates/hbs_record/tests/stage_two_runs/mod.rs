@@ -522,6 +522,7 @@ fn the_result_fixtures_hold_what_their_records_say() {
                         lines.push(Judged {
                             step: scope,
                             line: LineResult {
+                                blocked_by: None,
                                 step: verdict.step.clone(),
                                 verdict: verdict.verdict,
                             },

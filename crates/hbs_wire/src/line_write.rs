@@ -822,6 +822,12 @@ impl Writer<'_> {
 
     fn verdict(&self, out: &mut Object<'_>, verdict: &VerdictEvent) -> Result<(), WireError> {
         step(out, &verdict.step)?;
+        if let Some(unrun) = &verdict.unrun {
+            out.object("unrun", |out| {
+                out.object("planned_step", |out| step_members(out, &unrun.planned_step))?;
+                out.object("blocked_by", |out| step_members(out, &unrun.blocked_by))
+            })?;
+        }
         out.string("mode", verdict.mode.as_str());
         span(out, "window", verdict.window.as_ref())?;
         if let Some(hold) = verdict.hold {

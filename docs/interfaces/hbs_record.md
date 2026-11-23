@@ -455,8 +455,8 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 | 순서 | 코드 | 언제 |
 |---|---|---|
-| 1 | 4 `Unconfirmed` | 기록이 미완이다(`complete`가 거짓), 또는 벤치 대상에 `confirmed` 아닌 끝 상태가 하나라도 있다(계약 53, S3-N4r) |
-| 2 | 2 `Errored` | 거부됐다, 고장이 있다, 판정이 `Error`나 `Aborted`인 테스트가 있다, `confirmed`가 아닌 끝 상태가 있다(OD-34) |
+| 1 | 4 `Unconfirmed` | 기록이 미완이다(`complete`가 거짓), 또는 대상에 관계없이 `confirmed` 아닌 끝 상태가 하나라도 있다(S3-X 판정 38) |
+| 2 | 2 `Errored` | 거부됐다, 고장이 있다, 판정이 `Error`나 `Aborted`인 테스트가 있다 |
 | 3 | 1 `Failed` | 판정이 `Fail`이나 `Inconclusive`인 테스트가 있다 |
 | 4 | 3 `NothingRan` | 돈 테스트가 없다: 들어간 테스트가 없거나, 모든 테스트의 판정이 `Skipped`다(6.5절의 규칙 6) |
 | 5 | 0 `Clean` | 그 밖. `NoVerdict` 테스트도 여기다. 이 코드가 그 테스트를 통과라 부르지 않는다 |
@@ -1066,7 +1066,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 | Pause | PauseEvent: action, at, until?, clock | paused/resumed/kept. paused/kept는 기한을 지니고 resumed는 기한 없음. 창 안 정지의 판정 이유는 기존 PausedInWindow |
 | Ladder | LadderEvent: connection, step, at, deadline?, clock, detail? | 안전 사다리의 실제 걸음. wait_t1/wait_t2는 기한을 적고, 모르는 결과는 unknown 그대로 |
 | Connection | ConnectionEvent: connection, action, at, clock, detail? | 응답 없음, 연결 잃음, 다시 띄움, 다시 띄우지 못함을 구분 |
-| ControlLost | ControlLostEvent: reason, at, clock | EOF/심장박동 만료/출력 실패. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
+| ControlLost | ControlLostEvent: reason, step?, at, clock | EOF/심장박동 만료/출력 실패. step은 중단된 실행 위치다. 본문은 Aborted, 준비는 setup_failed와 Error, 정리는 cleanup_failed로 접고 검사 개수와 판정 줄을 만들지 않는다. 실행 위치가 없으면 step을 적지 않는다. 안전 순서의 원인이며 정지 성공을 뜻하지 않는다 |
 | JournalFailure | JournalFailureEvent: device, detail, at, clock | 통전 기록부를 쓰지 못한 사실. FaultKind::JournalWriteFailed와 구분하여 장비와 원인을 남긴다 |
 | NodeError | NodeErrorEvent: step, phase, cause, value? | 판정 줄 없는 wait/repeat/for_each의 오류. 위치와 기계적 원인 kind, 원문 text, 알고 있는 값만 적는다 |
 
@@ -1095,7 +1095,7 @@ S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `a
 - Arm/Pause/Ladder/Connection은 상태 사실이며 판정이나 통과를 만들지 않는다. ControlLost/JournalFailure는 원인을 보존하고, 그 때문에 미완인 기록은 계속 미완이다. NodeError는 해당 테스트/범위에 Error를 올리되 가짜 판정 줄이나 검사 개수를 더하지 않는다. 오류 원문은 기록 줄에 남는다.
 - static_check는 정적 검사 거부, preflight는 사전 점검 거부다. 옛 `preflight`와 비지 않은 diagnostics는 바이트 그대로 읽고 정적 검사 거부로 해석한다. 원문 철자를 재작성하지 않는다. 거부 종료는 기존처럼 2다.
 - `FileResult.setup`/`teardown`: Option<Box<ScopeResult>>. 파일의 setup/teardown 루트, 안의 판정 줄과 자식 범위를 담는다. 없으면 None이며 빈 가짜 범위나 Pass가 아니다. r1에서는 기존 결과에 둘 다 None, N4r부터 실제 enter/leave에서 채운다.
-- 종료 코드 7절에 **가장 먼저** 추가할 규칙: source가 Bench이고 end_states에 Confirmed 아닌 값이 하나라도 있으면 4(Unconfirmed). 기존 미완의 4도 그대로다. 시뮬레이션의 종료 규칙은 바꾸지 않는다. 이 규칙과 파일 범위 채움은 N4r 소유로 r1의 기존 결과는 변하지 않는다.
+- 종료 코드 7절의 **가장 먼저** 규칙: end_states에 Confirmed 아닌 값이 하나라도 있으면 4(Unconfirmed). 기존 미완의 4도 그대로다. N4r의 최초 규칙은 Bench만 대상이었으며 S3-X 판정 38이 관문의 시뮬레이션 끝 안전 결함에도 4를 요구한다. 기존 기록 바이트는 보존하고 `peer_faults`와 `sim_lost`의 손 종료 코드 기대만 2에서 4로 고친다. 정리 실패만으로 판정이나 종료 코드를 바꾸지는 않는다.
 
 ### 20.4 단계 경계, 기준, 맞춤
 

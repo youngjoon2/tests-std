@@ -127,7 +127,31 @@ pub(crate) fn lines(
     if !model {
         lines.push(format!("[{label}] DUT 모델 없음"));
     }
-    lines.extend(result.tests.iter().map(|test| test_line(label, test)));
+    for test in &result.tests {
+        lines.push(test_line(label, test));
+        lines.extend(
+            test.lines
+                .iter()
+                .filter_map(|line| unrun_line(label, line, inputs)),
+        );
+    }
+    for file in &result.files {
+        for root in [file.setup.as_deref(), file.teardown.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            let mut scopes = vec![root];
+            while let Some(scope) = scopes.pop() {
+                lines.extend(
+                    scope
+                        .lines
+                        .iter()
+                        .filter_map(|line| unrun_line(label, line, inputs)),
+                );
+                scopes.extend(scope.children.iter().rev());
+            }
+        }
+    }
     lines.extend(
         result
             .files
@@ -145,6 +169,29 @@ pub(crate) fn lines(
     }));
     lines.push(format!("기록: {}", folder.display()));
     lines
+}
+
+fn unrun_line(label: &str, line: &hbs_record::LineResult, inputs: &[InputRef]) -> Option<String> {
+    let cause = line.blocked_by.as_ref()?;
+    let position = |step: &hbs_schema::StepRef| {
+        let input = inputs
+            .iter()
+            .find(|input| input.input == step.input)
+            .map_or(step.input.as_str(), |input| input.path.as_str());
+        let path = step
+            .path
+            .iter()
+            .map(|segment| segment.as_text())
+            .collect::<Vec<_>>()
+            .join("/");
+        format!("{input}:{} [{path}]", step.line)
+    };
+    Some(format!(
+        "[{label}] {}: 계획 {}; 원인 {}",
+        verdict(line.verdict),
+        position(&line.step),
+        position(cause)
+    ))
 }
 
 #[cfg(test)]
@@ -301,6 +348,46 @@ mod tests {
                 "[시뮬레이션 실행] 오류, 준비 실패: 전원 켜기",
                 "[시뮬레이션 실행] 오류, 준비 실패, 정리 실패: 전원 켜기",
             ]
+        );
+    }
+
+    #[test]
+    fn an_unrun_group_check_shows_its_planned_position_and_setup_cause() {
+        let mut test = test(Verdict::Error, true, false);
+        test.lines.push(hbs_record::LineResult {
+            step: StepRef {
+                input: fake('b'),
+                line: 8,
+                path: vec![ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Call(15)],
+            },
+            blocked_by: Some(StepRef {
+                input: fake('a'),
+                line: 5,
+                path: vec![ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Setup],
+            }),
+            verdict: Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
+        });
+        let inputs = [
+            InputRef {
+                kind: InputKind::Test,
+                path: "case.hbt".into(),
+                input: fake('a'),
+            },
+            InputRef {
+                kind: InputKind::Test,
+                path: "group.hbt".into(),
+                input: fake('b'),
+            },
+        ];
+        let shown = lines(
+            &result(Source::Simulated, vec![test], vec![]),
+            true,
+            &inputs,
+            Path::new("f"),
+        );
+        assert_eq!(
+            shown[1],
+            "[시뮬레이션 실행] 미평가(앞의 오류): 계획 group.hbt:8 [file/test:1/call:15]; 원인 case.hbt:5 [file/test:1/setup]"
         );
     }
 

@@ -1056,6 +1056,12 @@ impl Reader<'_> {
 
     fn verdict(&self, fields: &mut Fields<'_, '_>) -> Result<VerdictEvent, WireError> {
         let step = step(fields)?;
+        let unrun = stage_three::optional(fields, "unrun", |fields| {
+            Ok(hbs_record::UnrunPlan {
+                planned_step: fields.object("planned_step", step_members)?,
+                blocked_by: fields.object("blocked_by", step_members)?,
+            })
+        })?;
         let mode = fields.parsed("mode", Mode::parse)?;
         let window = span(fields, "window")?;
         let hold = fields
@@ -1106,6 +1112,7 @@ impl Reader<'_> {
             None => Vec::new(),
         };
         Ok(VerdictEvent {
+            unrun,
             step,
             mode,
             window,

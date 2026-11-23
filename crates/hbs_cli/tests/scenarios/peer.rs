@@ -7,7 +7,7 @@
 //!   reply lines; what `hbs.exe` sent, as the peer's journal holds it, is the transcript's `> `
 //!   lines after `mask_transcript_line`, and the simulator's arguments name the inputs by their
 //!   digests in the input store. The run is that scenario's run (record, stdout, exit code).
-//! - `peer_faults` and `sim_lost` give their reference records and exit code 2; `sim_lost`'s
+//! - `peer_faults` and `sim_lost` give their reference records and exit code 4; `sim_lost`'s
 //!   peer ends after it received the request of the window's first sample, the host's last
 //!   write, so the record says the actual reason, `stdout_closed`. Events, not timing, order
 //!   the peer's end and the host's writes (the test's comment says which).
@@ -277,7 +277,7 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
         &mut stdout,
         &mut stderr,
     );
-    assert_eq!(result, Ok(ExitCode::Errored));
+    assert_eq!(result, Ok(ExitCode::Unconfirmed));
 
     // The record is `sim_lost`'s, with the actual reason: the deadline, on the read that was
     // outstanding and on the fault.

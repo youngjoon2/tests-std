@@ -442,7 +442,7 @@ pub fn result_stream_faults() -> RunResult {
 }
 
 pub fn exit_stream_faults() -> ExitCode {
-    ExitCode::Errored
+    ExitCode::Unconfirmed
 }
 
 /// `pair` (exit 1 over both files): `Supply on` of `pair_a.hbt` passes, `Ignition still open`

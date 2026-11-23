@@ -163,7 +163,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         test_file: "peer_faults",
         dut: "board_a",
         child: true,
-        exit: ExitCode::Errored,
+        exit: ExitCode::Unconfirmed,
         lines: PEER_FAULTS_LINES,
         result: result_peer_faults,
         folded_exit: exit_peer_faults,
@@ -174,7 +174,7 @@ pub static SCENARIOS: [Scenario; 9] = [
         test_file: "pass",
         dut: "board_a",
         child: true,
-        exit: ExitCode::Errored,
+        exit: ExitCode::Unconfirmed,
         lines: &[
             "[시뮬레이션 실행] 오류: Power on draws nominal current",
             "[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음",

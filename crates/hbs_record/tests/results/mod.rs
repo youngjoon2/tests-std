@@ -69,6 +69,7 @@ fn from_events(events: &[Event]) -> Copied {
                     panic!("verdict line {} before any test", event.n);
                 };
                 test.2.push(LineResult {
+                    blocked_by: None,
                     step: verdict.step.clone(),
                     verdict: verdict.verdict,
                 });

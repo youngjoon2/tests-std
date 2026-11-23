@@ -28,6 +28,8 @@ pub const MAX_SCOPE_DEPTH: usize = 64;
 /// The verdict of one judging line of a test.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineResult {
+    /// Present only for an unrun planned line; the record preserves its open owner separately.
+    pub blocked_by: Option<StepRef>,
     pub step: StepRef,
     pub verdict: Verdict,
 }
@@ -131,12 +133,11 @@ pub enum ExitCode {
     Clean = 0,
     /// A test failed or was inconclusive.
     Failed = 1,
-    /// The run was refused, had a fault, a test erred or was aborted, or an end state is not
-    /// confirmed.
+    /// The run was refused, had a fault, or a test erred or was aborted.
     Errored = 2,
     /// No test ran: none was entered, or every one entered was skipped.
     NothingRan = 3,
-    /// The record is incomplete.
+    /// The record is incomplete or an opened channel's end state is not confirmed.
     Unconfirmed = 4,
 }
 
@@ -328,8 +329,14 @@ impl Folder {
             | EventBody::Pause(_)
             | EventBody::Ladder(_)
             | EventBody::Connection(_)
-            | EventBody::ControlLost(_)
             | EventBody::JournalFailure(_) => {}
+            EventBody::ControlLost(loss) => {
+                if let Some(step) = &loss.step {
+                    let open = self.open()?;
+                    let place = open.place(step)?;
+                    open.interrupted(n, place);
+                }
+            }
             EventBody::NodeError(error) => {
                 let open = self.open()?;
                 let place = open.place(&error.step)?;
@@ -381,9 +388,35 @@ impl Folder {
                 }
             },
             EventBody::Verdict(verdict) => {
+                if let Some(unrun) = &verdict.unrun {
+                    if !matches!(verdict.verdict, Verdict::NotEvaluated(_))
+                        || verdict.samples != 0
+                        || verdict.value.is_some()
+                        || verdict.window.is_some()
+                        || verdict.evidence.is_some()
+                        || verdict.origin.is_some()
+                        || verdict.clock.is_some()
+                        || verdict.gap.is_some()
+                        || verdict.through.is_some()
+                        || verdict.hold.is_some()
+                        || !verdict.notes.is_empty()
+                        || !unrun.planned_step.path.starts_with(&verdict.step.path)
+                        || unrun.planned_step.path.len() <= verdict.step.path.len()
+                    {
+                        return Err(Refusal::Misplaced);
+                    }
+                }
                 let open = self.open()?;
+                if verdict.unrun.as_ref().is_some_and(|unrun| {
+                    open.inner.iter().any(|scope| {
+                        unrun.planned_step.path.starts_with(&scope.step.path)
+                            && scope.step.path.len() > verdict.step.path.len()
+                    })
+                }) {
+                    return Err(Refusal::Misplaced);
+                }
                 let place = open.place(&verdict.step)?;
-                open.judged(n, place, &verdict.step, verdict.verdict);
+                open.judged(n, place, verdict);
             }
             // A wait, a mark and a `let` give no verdict; they have their place.
             EventBody::Wait(wait) => {
@@ -752,12 +785,40 @@ impl Open {
         }
     }
 
+    /// A control loss is not a fabricated assertion or an additional check. Its explicit
+    /// position aborts a body, fails a setup, or marks cleanup without rewriting the body.
+    fn interrupted(&mut self, at: u64, place: Place) {
+        let verdict = if place.context == Context::Body {
+            Verdict::Aborted
+        } else {
+            Verdict::Error
+        };
+        if let Some(scope) = self.scope_at(place) {
+            scope.weighing.give(at, verdict);
+        }
+        match &mut self.outer {
+            Outer::Test(test) => test.given(at, place, verdict),
+            Outer::File(file) => {
+                if place.scope.is_none() {
+                    file.root.weighing.give(at, verdict);
+                }
+                file.went_wrong();
+            }
+        }
+    }
+
     /// A verdict line. It is a line of its scope and of the test. In the body it is a check
     /// when it carries a weight; in a setup or a teardown it is no check, and one that is not
     /// `pass` fails the setup or the cleanup.
-    fn judged(&mut self, at: u64, place: Place, step: &StepRef, verdict: Verdict) {
+    fn judged(&mut self, at: u64, place: Place, event: &crate::VerdictEvent) {
+        let verdict = event.verdict;
         let line = LineResult {
-            step: step.clone(),
+            blocked_by: event.unrun.as_ref().map(|unrun| unrun.blocked_by.clone()),
+            step: event
+                .unrun
+                .as_ref()
+                .map_or(&event.step, |unrun| &unrun.planned_step)
+                .clone(),
             verdict,
         };
         if let Some(scope) = self.scope_at(place) {
@@ -979,9 +1040,9 @@ impl OpenScope {
 
 /// The exit code of a folded record: the first rule that matches.
 ///
-/// 1. [`ExitCode::Unconfirmed`] when the record is incomplete.
+/// 1. [`ExitCode::Unconfirmed`] when the record is incomplete or an end is not confirmed.
 /// 2. [`ExitCode::Errored`] when the run was refused, has a fault, has a test whose verdict
-///    is `Error` or `Aborted`, or has an end state other than `Confirmed`.
+///    is `Error` or `Aborted`.
 /// 3. [`ExitCode::Failed`] when a test's verdict is `Fail` or `Inconclusive`.
 /// 4. [`ExitCode::NothingRan`] when no test ran: none was entered, or every test's verdict is
 ///    `Skipped` (a skipped test did not run, section 6.5 rule 6).
@@ -991,21 +1052,16 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
     let any_verdict =
         |wanted: fn(&Verdict) -> bool| result.tests.iter().any(|test| wanted(&test.verdict));
     if !result.complete
-        || (result.source == Source::Bench
-            && result
-                .end_states
-                .iter()
-                .any(|end| end.state != EndState::Confirmed))
+        || result
+            .end_states
+            .iter()
+            .any(|end| end.state != EndState::Confirmed)
     {
         return ExitCode::Unconfirmed;
     }
     let errored = result.refused
         || !result.faults.is_empty()
-        || any_verdict(|verdict| matches!(verdict, Verdict::Error | Verdict::Aborted))
-        || result
-            .end_states
-            .iter()
-            .any(|end| end.state != EndState::Confirmed);
+        || any_verdict(|verdict| matches!(verdict, Verdict::Error | Verdict::Aborted));
     if errored {
         return ExitCode::Errored;
     }

@@ -316,6 +316,7 @@ fn check_result(events: &[Event], result: &RunResult) -> Result<(), TestCaseErro
         .iter()
         .filter_map(|body| match body {
             EventBody::Verdict(verdict) => Some(LineResult {
+                blocked_by: None,
                 step: verdict.step.clone(),
                 verdict: verdict.verdict,
             }),

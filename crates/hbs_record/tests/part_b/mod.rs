@@ -334,7 +334,11 @@ fn exit_of(tests: Vec<TestResult>) -> ExitCode {
 }
 
 fn result_line(step: StepRef, verdict: Verdict) -> LineResult {
-    LineResult { step, verdict }
+    LineResult {
+        step,
+        verdict,
+        blocked_by: None,
+    }
 }
 
 /// Rule 1: a step, a call and an iteration nest inside their test as scope results; each
@@ -817,6 +821,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                     ScopeKind::FileSetup,
                     Verdict::Pass,
                     vec![LineResult {
+                        blocked_by: None,
                         step: line_in(&setup_a, 3),
                         verdict: Verdict::Pass
                     }]
@@ -826,6 +831,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                     ScopeKind::FileTeardown,
                     Verdict::Fail,
                     vec![LineResult {
+                        blocked_by: None,
                         step: line_in(&teardown_a, 7),
                         verdict: Verdict::Fail
                     }]
@@ -889,6 +895,7 @@ fn a_file_scope_folds_to_one_result_per_test_file() {
                 ScopeKind::FileSetup,
                 Verdict::Fail,
                 vec![LineResult {
+                    blocked_by: None,
                     step: file_part(&c, 2, ScopeSeg::Setup),
                     verdict: Verdict::Fail
                 }]

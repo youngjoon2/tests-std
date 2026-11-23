@@ -78,6 +78,7 @@ impl Judgement {
     pub(crate) fn into_event(self, step: StepRef, mode: Mode, clock: ClockName) -> VerdictEvent {
         let timed = self.window.is_some() || self.evidence.is_some();
         VerdictEvent {
+            unrun: None,
             step,
             mode,
             window: self.window,

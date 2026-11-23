@@ -1074,7 +1074,7 @@ JSON-RPC 봉투의 차례는 기존 rpc와 같다: 요청 `id,jsonrpc,method,par
 | pause | action, at, until?, clock |
 | ladder | connection, step, at, deadline?, clock, detail? |
 | connection | connection, action, at, clock, detail? |
-| control_lost | reason, at, clock |
+| control_lost | reason, step?, at, clock. step은 기존 단계 위치 객체이며 본문 중단·준비 실패·정리 실패를 구별한다(S3-X 판정 38). 위치 없는 기존 줄은 그대로 읽힌다 |
 | journal_failure | device, detail, at, clock |
 | node_error | step, phase, cause, value? |
 

@@ -204,6 +204,9 @@ pub(super) fn body(
         }
         EventBody::ControlLost(value) => {
             out.string("reason", value.reason.as_str());
+            if let Some(position) = &value.step {
+                step(out, position)?;
+            }
             timestamp(out, value.at, value.clock);
         }
         EventBody::JournalFailure(value) => {

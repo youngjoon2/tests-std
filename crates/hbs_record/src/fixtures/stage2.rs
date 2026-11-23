@@ -457,6 +457,7 @@ fn read_done(
 /// A verdict line with every optional member absent; the caller sets the ones it holds.
 fn verdict(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> VerdictEvent {
     VerdictEvent {
+        unrun: None,
         step,
         mode,
         window: None,

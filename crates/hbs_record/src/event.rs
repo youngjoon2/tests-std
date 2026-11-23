@@ -949,6 +949,8 @@ spellings!(VerdictNote {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerdictEvent {
     pub step: StepRef,
+    /// A planned line inside a scope that was never entered. `step` names its open owner.
+    pub unrun: Option<UnrunPlan>,
     pub mode: Mode,
     /// The judgment interval of the window. `None` outside a window.
     pub window: Option<TimeSpan>,
@@ -967,6 +969,12 @@ pub struct VerdictEvent {
     /// The watermark on the run clock when the line was decided: event observers only.
     pub through: Option<Nanos>,
     pub notes: Vec<VerdictNote>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnrunPlan {
+    pub planned_step: StepRef,
+    pub blocked_by: StepRef,
 }
 
 /// What the adapter said about one channel when it was made safe.

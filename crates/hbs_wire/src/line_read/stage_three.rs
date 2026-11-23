@@ -213,7 +213,13 @@ pub(super) fn body(
         "control_lost" => {
             let reason = fields.parsed("reason", ControlLoss::parse)?;
             let (at, clock) = timestamp(fields)?;
-            EventBody::ControlLost(ControlLostEvent { reason, at, clock })
+            let step = optional(fields, "step", step_members)?;
+            EventBody::ControlLost(ControlLostEvent {
+                reason,
+                step,
+                at,
+                clock,
+            })
         }
         "journal_failure" => {
             let device = fields.string("device")?;

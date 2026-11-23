@@ -195,12 +195,26 @@ impl Run {
             }
             SafetyInput::ControlLost { now, reason: loss } => {
                 self.session_time(now)?;
+                let step = match &self.stage {
+                    crate::run::Stage::Walking(walk) => crate::walk::control_loss_step(walk, cx)?,
+                    _ => None,
+                };
+                let cleanup = step
+                    .as_ref()
+                    .is_some_and(|step| step.path.contains(&hbs_schema::ScopeSeg::Teardown));
                 out.push(Effect::Record(EventBody::ControlLost(ControlLostEvent {
                     reason: loss,
+                    step,
                     at: now,
                     clock: cx.clock(),
                 })));
-                self.emergency = Some(reason("control_lost", loss.as_str()));
+                if cleanup {
+                    // Cleanup is already bounded by its one absolute deadline. A control
+                    // loss marks that cleanup but still lets its remaining releases run.
+                    self.control.stops = self.control.stops.max(1);
+                } else {
+                    self.emergency = Some(reason("control_lost", loss.as_str()));
+                }
             }
             SafetyInput::Suspend { now } => {
                 self.session_time(now)?;

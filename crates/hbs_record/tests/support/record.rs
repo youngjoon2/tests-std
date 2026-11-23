@@ -261,6 +261,7 @@ pub fn confirm(outcome: LineOutcome) -> EventBody {
 /// A verdict line of an `expect` at `step` without a window.
 pub fn judged(step: StepRef, verdict: Verdict) -> EventBody {
     EventBody::Verdict(VerdictEvent {
+        unrun: None,
         step,
         mode: Mode::Expect,
         window: None,

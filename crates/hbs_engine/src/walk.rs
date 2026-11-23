@@ -677,6 +677,63 @@ fn not_evaluated(out: &mut Vec<Effect>, lines: Vec<(StepRef, Mode)>, reason: Not
     }
 }
 
+fn not_evaluated_under(
+    out: &mut Vec<Effect>,
+    lines: Vec<(StepRef, Mode)>,
+    reason: NotEvaluatedReason,
+    owner: &StepRef,
+    blocked_by: &StepRef,
+) {
+    for (planned, mode) in lines {
+        let belongs = planned.input == owner.input
+            && matches!(
+                planned.path.strip_prefix(owner.path.as_slice()),
+                Some([] | [ScopeSeg::Setup] | [ScopeSeg::Teardown])
+            );
+        let mut event = Judgement::not_evaluated(reason).into_event(
+            if belongs {
+                planned.clone()
+            } else {
+                owner.clone()
+            },
+            mode,
+            ClockName::Engine,
+        );
+        if !belongs {
+            event.unrun = Some(hbs_record::UnrunPlan {
+                planned_step: planned,
+                blocked_by: blocked_by.clone(),
+            });
+        }
+        record(out, EventBody::Verdict(event));
+    }
+}
+
+fn open_owner(cx: &Context, ctx: Ctx, frames: &[Frame]) -> Result<StepRef, EngineError> {
+    if let Some(scope) = frames.iter().rev().find_map(|frame| frame.scope.as_ref()) {
+        return Ok(scope.step.clone());
+    }
+    match ctx.owner {
+        Owner::Test(index) => Ok(cx
+            .plan
+            .plan()
+            .tests()
+            .get(index)
+            .ok_or_else(lost_place)?
+            .step
+            .clone()),
+        Owner::File(index) => {
+            let scope = cx.plan.plan().scopes().get(index).ok_or_else(lost_place)?;
+            let (nodes, part) = if ctx.part == Part::FileSetup {
+                (&scope.setup, ScopeSeg::Setup)
+            } else {
+                (&scope.teardown, ScopeSeg::Teardown)
+            };
+            first_step(nodes, part).ok_or_else(lost_place)
+        }
+    }
+}
+
 fn enter(
     out: &mut Vec<Effect>,
     cx: &Context,
@@ -2235,6 +2292,11 @@ fn run_stop(
     out: &mut Vec<Effect>,
 ) -> Result<bool, EngineError> {
     let part = section.part;
+    let blocking_frame = section.frames.last().ok_or_else(lost_place)?;
+    let blocking_node = block(cx, &blocking_frame.path)?
+        .get(blocking_frame.next)
+        .ok_or_else(lost_place)?;
+    let blocked_by = rewrite(&blocking_node.step, &iters(&section.frames));
     let reason = match (part, stop) {
         (Part::Body, Stop::Failure | Stop::StepFailure | Stop::Watch) => {
             NotEvaluatedReason::EarlierFailure
@@ -2284,7 +2346,8 @@ fn run_stop(
             lines_of(node, &iters, &mut lines);
             lets_of(node, &mut slots);
         }
-        not_evaluated(out, lines, reason);
+        let owner = open_owner(cx, ctx, &section.frames)?;
+        not_evaluated_under(out, lines, reason, &owner, &blocked_by);
         let Some(frame) = section.frames.pop() else {
             break;
         };
@@ -2315,7 +2378,7 @@ fn run_stop(
             lines_of(node, &[], &mut lines);
             forget(run, node, unrun);
         }
-        not_evaluated(out, lines, reason);
+        not_evaluated_under(out, lines, reason, &test.step, &blocked_by);
     }
     section.stopped = Some(stop);
     Ok(true)
@@ -2420,6 +2483,17 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
             if let Some(step) = scope.and_then(|scope| first_step(&scope.setup, ScopeSeg::Setup)) {
                 leave(out, step, ScopeKind::FileSetup, flow, now, clock);
             }
+            // A failed file setup prevented its selected tests from starting. Preserve
+            // those error results even when a control/port loss bypasses the usual walk.
+            for index in chosen(cx, walk.file) {
+                if let Some(test) = cx.plan.plan().tests().get(index) {
+                    if let Some(reason) = test.skip {
+                        not_run(out, cx, test, Flow::Skipped, Some(reason), now);
+                    } else {
+                        not_run(out, cx, test, Flow::FileSetupFailed, None, now);
+                    }
+                }
+            }
         }
         FileAt::Teardown(section) => {
             leave_frames(section, out);
@@ -2456,6 +2530,55 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
         }
         _ => {}
     }
+}
+
+/// The current node is written on control loss so the record can distinguish setup,
+/// body and cleanup. No judging line or measured value is invented for the interruption.
+pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<StepRef>, EngineError> {
+    let section = match &walk.at {
+        FileAt::Setup(section) | FileAt::Teardown(section) => section,
+        FileAt::Release(releasing, _) => return Ok(Some(releasing.step.clone())),
+        FileAt::Tests(Tests {
+            test: Some(test), ..
+        }) => match &test.at {
+            TestAt::Setup(section) | TestAt::Body(section) | TestAt::Teardown(section) => section,
+            TestAt::Release(releasing) => return Ok(Some(releasing.step.clone())),
+            TestAt::Arm | TestAt::Arming(_) | TestAt::Disarm(_) => {
+                return Ok(Some(
+                    cx.plan
+                        .plan()
+                        .tests()
+                        .get(test.test)
+                        .ok_or_else(lost_place)?
+                        .step
+                        .clone(),
+                ));
+            }
+            TestAt::Enter | TestAt::Leave => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let Some(frame) = section.frames.last() else {
+        return Ok(None);
+    };
+    let Some(node) = block(cx, &frame.path)?.get(frame.next) else {
+        return Ok(None);
+    };
+    Ok(Some(rewrite(&node.step, &iters(&section.frames))))
+}
+
+pub(crate) fn in_cleanup(walk: &Walk) -> bool {
+    matches!(&walk.at, FileAt::Teardown(_) | FileAt::Release(_, _))
+        || matches!(
+            &walk.at,
+            FileAt::Tests(Tests {
+                test: Some(TestRun {
+                    at: TestAt::Teardown(_) | TestAt::Release(_) | TestAt::Leave,
+                    ..
+                }),
+                ..
+            })
+        )
 }
 
 // ----- the part's step -----

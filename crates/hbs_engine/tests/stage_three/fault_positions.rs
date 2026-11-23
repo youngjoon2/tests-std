@@ -158,9 +158,12 @@ fn drive(text: &str, inject: Option<(usize, Fault)>) -> (usize, BTreeSet<&'stati
                     },
                 },
             };
-            queue.extend(send(&mut engine, input));
+            let interrupted = send(&mut engine, input);
+            let cleanup_continues = interrupted.iter().any(|effect| matches!(effect,
+                Effect::Record(EventBody::ControlLost(loss)) if loss.step.as_ref().is_some_and(|step| step.path.contains(&hbs_schema::ScopeSeg::Teardown))));
+            queue.extend(interrupted);
             injected = true;
-            interrupted_wait = matches!(answer, Input::TimeReached { .. });
+            interrupted_wait = matches!(answer, Input::TimeReached { .. }) && !cleanup_continues;
         }
         count += 1;
         if interrupted_wait {

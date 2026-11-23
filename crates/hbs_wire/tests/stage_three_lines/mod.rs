@@ -107,10 +107,57 @@ fn each_new_record_body_has_the_ordered_members_and_the_independent_typed_facts(
                 }
             }
             EventBody::ControlLost(control) => {
-                fields(json, &["k", "n", "reason", "at", "clock", "source"]);
+                let mut expected = vec!["k", "n", "reason"];
+                if let Some(step) = &control.step {
+                    expected.push("step");
+                    assert_eq!(json["step"]["in"], step.input.as_str());
+                    assert_eq!(json["step"]["line"], step.line);
+                    let path = match event.n {
+                        43 => vec!["file", "test:1"],
+                        44 => vec!["file", "test:1", "setup"],
+                        45 => vec!["file", "test:1", "teardown"],
+                        46 => vec!["file", "setup"],
+                        _ => panic!("unexpected hand control position"),
+                    };
+                    assert_eq!(json["step"]["path"], serde_json::json!(path));
+                }
+                expected.extend(["at", "clock", "source"]);
+                fields(json, &expected);
                 assert_eq!(json["reason"], control.reason.as_str());
                 assert_eq!(json["at"], control.at.0);
                 assert_eq!(json["clock"], control.clock.as_str());
+            }
+            EventBody::Verdict(verdict) => {
+                fields(
+                    json,
+                    &[
+                        "k", "n", "step", "unrun", "mode", "samples", "verdict", "reason", "source",
+                    ],
+                );
+                let unrun = verdict.unrun.as_ref().unwrap();
+                fields(&json["unrun"], &["planned_step", "blocked_by"]);
+                for (raw, position) in [
+                    (&json["step"], &verdict.step),
+                    (&json["unrun"]["planned_step"], &unrun.planned_step),
+                    (&json["unrun"]["blocked_by"], &unrun.blocked_by),
+                ] {
+                    fields(raw, &["in", "line", "path"]);
+                    assert_eq!(raw["in"], position.input.as_str());
+                    assert_eq!(raw["line"], position.line);
+                    assert_eq!(
+                        raw["path"],
+                        serde_json::json!(
+                            position
+                                .path
+                                .iter()
+                                .map(|part| part.as_text())
+                                .collect::<Vec<_>>()
+                        )
+                    );
+                }
+                assert_eq!(json["samples"], 0);
+                assert_eq!(json["verdict"], "not_evaluated");
+                assert_eq!(json["reason"], "earlier_error");
             }
             EventBody::JournalFailure(failure) => {
                 fields(

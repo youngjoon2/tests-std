@@ -1114,7 +1114,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `Control(Stop)` | 요청 기록, 현재 교환의 끝/기한 뒤 정리와 안전화. 두 번째는 Safety | 33c stop, 콘솔 Stop |
 | `Control(Safety)` | 취소, 정리 생략, 안전화, 토큰 해제 | 두 번째 stop 또는 시험. 전용 제어 메시지는 4단계 |
 | `Control(Pause/Resume/KeepArmed/KeepPaused)` | 명령 경계에서 정지·재개, 기한 재계산, Pause/Arm 줄 | 주입 시험; 3단계 33c에 이 메시지는 없음 |
-| `ControlLost` | ControlLost 줄, 취소, 안전 순서, 꼬리·끝 | EOF/heartbeat_expired/output_failed를 감지한 호스트 |
+| `ControlLost` | 현재 실행 위치를 담은 ControlLost 줄, 취소, 안전 순서, 꼬리·끝. 본문은 중단, 준비는 오류, 정리는 정리 실패이며 남은 정리를 절대 기한 안에서 마친 뒤 안전화한다(판정 38) | EOF/heartbeat_expired/output_failed를 감지한 호스트 |
 | `Console` | Interrupt/Break는 Stop, Close/Logoff/Shutdown은 정리 없이 제한 시간의 안전 순서 | 콘솔 사건을 옮기는 호스트 함수(N4e) |
 | `Suspend` | 안전 순서와 토큰 해제 | 절전 알림을 옮기는 호스트 함수(N4e) |
 | `RecordFailed` | 정리를 건너뛰고 안전화. 그 입력 이후 Record/Capture 효과 없음 | 기록 저장 실패·줄 상한을 알아본 호스트 |

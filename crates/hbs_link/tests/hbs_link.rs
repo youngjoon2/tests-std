@@ -3,6 +3,7 @@
 //! second target.
 
 mod conformance_judgment;
+mod gate;
 mod hosting;
 mod surface;
 mod vectors;

@@ -227,6 +227,8 @@ spellings!(ControlLoss {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ControlLostEvent {
     pub reason: ControlLoss,
+    /// The interrupted plan position. Absent outside an active setup, body or teardown.
+    pub step: Option<hbs_schema::StepRef>,
     pub at: Nanos,
     pub clock: ClockName,
 }

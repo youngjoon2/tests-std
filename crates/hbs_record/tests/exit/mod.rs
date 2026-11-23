@@ -69,7 +69,7 @@ fn an_incomplete_record_is_4_before_every_other_rule() {
 }
 
 #[test]
-fn refusals_faults_errors_and_unconfirmed_end_states_are_2() {
+fn refusals_faults_and_errors_are_2_but_unconfirmed_end_states_are_4() {
     assert_eq!(
         exit_code(&RunResult {
             refused: true,
@@ -113,17 +113,17 @@ fn refusals_faults_errors_and_unconfirmed_end_states_are_2() {
                 end_states: vec![end(EndState::Confirmed), end(state)],
                 ..run(vec![test(Verdict::Pass)])
             }),
-            ExitCode::Errored,
+            ExitCode::Unconfirmed,
             "{state:?}"
         );
     }
-    // An end state that is not confirmed is an error even when no test ran.
+    // Unconfirmed safety outranks every test outcome, even when no test ran.
     assert_eq!(
         exit_code(&RunResult {
             end_states: vec![end(EndState::Unknown)],
             ..run(Vec::new())
         }),
-        ExitCode::Errored
+        ExitCode::Unconfirmed
     );
 }
 
@@ -208,8 +208,9 @@ fn every_scenario_result_gives_its_exit() {
         codes.push(code as i32);
     }
     // Plan 1.3: pass 0, fail_current 1, fail_teardown 1, limit_static 2, foreign_setpoint 2,
-    // nothing 3, no_verdict 0, peer_faults 2, sim_lost 2.
-    assert_eq!(codes, [0, 1, 1, 2, 2, 3, 0, 2, 2]);
+    // nothing 3, no_verdict 0. Decision 38 gives unconfirmed safety precedence: the
+    // peer_faults and sim_lost records now return 4; their event bytes are unchanged.
+    assert_eq!(codes, [0, 1, 1, 2, 2, 3, 0, 4, 4]);
     assert_eq!(
         exit_code(&hbs_record::fixtures::result_truncated()),
         hbs_record::fixtures::exit_truncated()

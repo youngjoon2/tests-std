@@ -283,6 +283,7 @@ pub fn wait_event(step: StepRef, t: TimeSpan, clock: ClockName, late: u64) -> Wa
 /// a watermark and notes.
 pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> VerdictEvent {
     VerdictEvent {
+        unrun: None,
         step,
         mode,
         window: None,
@@ -339,7 +340,11 @@ pub fn event(n: u64, source: Source, body: EventBody) -> Event {
 
 /// The verdict of one judging line.
 pub fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
-    LineResult { step, verdict }
+    LineResult {
+        step,
+        verdict,
+        blocked_by: None,
+    }
 }
 
 /// The fold of one test without scopes, not released by the engine, not stopped by its file's

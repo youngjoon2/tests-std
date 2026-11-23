@@ -270,6 +270,7 @@ fn the_millionth_line_is_allowed_and_any_error_is_terminal() {
         source: Source::Simulated,
         body: EventBody::ControlLost(ControlLostEvent {
             reason: ControlLoss::Eof,
+            step: None,
             at: Nanos(0),
             clock: ClockName::Engine,
         }),

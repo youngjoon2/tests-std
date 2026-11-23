@@ -321,6 +321,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
     assert_eq!(
         verdict_event(at(5), Mode::Always, 12, Verdict::Fail),
         VerdictEvent {
+            unrun: None,
             step: at(5),
             mode: Mode::Always,
             window: None,
@@ -387,6 +388,7 @@ fn the_results_of_a_fold_hold_their_arguments() {
     assert_eq!(
         line(),
         LineResult {
+            blocked_by: None,
             step: at(6),
             verdict: Verdict::Pass,
         }

@@ -324,6 +324,7 @@ impl Judge {
 pub(crate) fn verdict(step: StepRef, mode: Mode, verdict: Verdict, judge: Judge) -> EventBody {
     let timed = judge.window.is_some() || judge.evidence.is_some();
     EventBody::Verdict(VerdictEvent {
+        unrun: None,
         step,
         mode,
         window: judge.window.map(|(start, end)| TimeSpan {
@@ -517,7 +518,11 @@ pub(crate) fn port_lost(detail: Option<Detail>, at: u64) -> EventBody {
 // ---------------------------------------------------------------------------------------
 
 pub(crate) fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
-    LineResult { step, verdict }
+    LineResult {
+        step,
+        verdict,
+        blocked_by: None,
+    }
 }
 
 /// The fold of a step, call or iteration scope.

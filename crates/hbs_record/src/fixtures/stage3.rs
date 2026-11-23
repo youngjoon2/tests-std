@@ -236,8 +236,28 @@ fn connection(action: ConnectionAction, at: u64, detail: Option<Detail>) -> Even
 fn control(reason: ControlLoss, at: u64) -> EventBody {
     EventBody::ControlLost(ControlLostEvent {
         reason,
+        step: None,
         at: Nanos(at),
         clock: ClockName::Engine,
+    })
+}
+
+fn unrun(line: u32, path: &[ScopeSeg], input: char) -> EventBody {
+    EventBody::Verdict(crate::VerdictEvent {
+        unrun: Some(crate::UnrunPlan {
+            planned_step: step(&digest(input), line, path),
+            blocked_by: step(
+                &digest('a'),
+                5,
+                &[ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Setup],
+            ),
+        }),
+        ..super::verdict_event(
+            step(&digest('a'), 3, &[ScopeSeg::File, ScopeSeg::Test(1)]),
+            crate::Mode::Expect,
+            0,
+            hbs_schema::Verdict::NotEvaluated(hbs_schema::NotEvaluatedReason::EarlierError),
+        )
     })
 }
 
@@ -432,6 +452,58 @@ pub fn line_variants_c() -> Vec<Event> {
             cause: detail("teardown_expired", None),
             value: None,
         }),
+        EventBody::ControlLost(ControlLostEvent {
+            reason: ControlLoss::Eof,
+            step: Some(step(&digest('a'), 7, &[ScopeSeg::File, ScopeSeg::Test(1)])),
+            at: Nanos(4),
+            clock: ClockName::Engine,
+        }),
+        EventBody::ControlLost(ControlLostEvent {
+            reason: ControlLoss::HeartbeatExpired,
+            step: Some(step(
+                &digest('a'),
+                4,
+                &[ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Setup],
+            )),
+            at: Nanos(5),
+            clock: ClockName::Engine,
+        }),
+        EventBody::ControlLost(ControlLostEvent {
+            reason: ControlLoss::OutputFailed,
+            step: Some(step(
+                &digest('a'),
+                9,
+                &[ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Teardown],
+            )),
+            at: Nanos(6),
+            clock: ClockName::Engine,
+        }),
+        EventBody::ControlLost(ControlLostEvent {
+            reason: ControlLoss::Eof,
+            step: Some(step(&digest('a'), 2, &[ScopeSeg::File, ScopeSeg::Setup])),
+            at: Nanos(7),
+            clock: ClockName::Engine,
+        }),
+        unrun(
+            22,
+            &[ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Step(1)],
+            'a',
+        ),
+        unrun(
+            8,
+            &[ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Call(15)],
+            'b',
+        ),
+        unrun(
+            8,
+            &[
+                ScopeSeg::File,
+                ScopeSeg::Test(1),
+                ScopeSeg::Step(1),
+                ScopeSeg::Call(15),
+            ],
+            'b',
+        ),
     ];
     bodies
         .into_iter()

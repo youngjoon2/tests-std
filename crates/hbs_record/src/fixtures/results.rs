@@ -13,6 +13,7 @@ use crate::{EndState, EndStateResult, ExitCode, FaultKind, LineResult, RunResult
 
 fn line(test: &Digest, line: u32, path: &[ScopeSeg], verdict: Verdict) -> LineResult {
     LineResult {
+        blocked_by: None,
         step: at_line(test, line, path),
         verdict,
     }
@@ -272,7 +273,7 @@ pub fn result_peer_faults() -> RunResult {
 }
 
 pub fn exit_peer_faults() -> ExitCode {
-    ExitCode::Errored
+    ExitCode::Unconfirmed
 }
 
 /// `sim_lost`: the port was lost in the window; the test is an error, the end state unknown.
@@ -295,7 +296,7 @@ pub fn result_sim_lost() -> RunResult {
 }
 
 pub fn exit_sim_lost() -> ExitCode {
-    ExitCode::Errored
+    ExitCode::Unconfirmed
 }
 
 /// The record of `pass` without its tail: incomplete, so exit 4 before any other code.
