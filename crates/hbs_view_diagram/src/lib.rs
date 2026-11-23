@@ -1,1 +1,5 @@
-//! The diagram view (design 11; contract 57). The contract row S3-CGb b1 adds the surface.
+//! The static plan of one open test document (contract 57).
+mod timeline;
+mod view;
+pub use timeline::*;
+pub use view::*;
