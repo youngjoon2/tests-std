@@ -34,9 +34,6 @@ pub enum CliError {
         path: PathBuf,
         detail: String,
     },
-    CodePackUnsupported {
-        pack: TypeName,
-    },
     ExpectedChain {
         detail: String,
     },
@@ -164,7 +161,6 @@ impl CliError {
             | CliError::Link(_)
             | CliError::Control { .. }
             | CliError::Pack { .. }
-            | CliError::CodePackUnsupported { .. }
             | CliError::ExpectedChain { .. }
             | CliError::InputDigest { .. }
             | CliError::RunOption { .. }

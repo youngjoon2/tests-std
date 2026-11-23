@@ -160,13 +160,19 @@ pub struct VectorResult {
     pub notes: Vec<StepNote>,
 }
 
+/// A descriptor uses the product runtime. A program carries only argv prepared by
+/// the trusted pack launcher. No variant accepts a conformance transport address.
+#[derive(Clone, Debug)]
+pub enum DriverProgram {
+    Descriptor(String),
+    Executable(Vec<std::ffi::OsString>),
+}
 /// No transport address or device settings. The runner installs a tunnel internally.
 #[derive(Clone, Debug)]
 pub struct ConformanceRequest {
     pub executable: PathBuf,
     pub pack_dir: PathBuf,
-    /// Manifest-relative descriptor file, with the same spelling the selected driver lists.
-    pub descriptor_file: String,
+    pub program: DriverProgram,
     pub key: ConformanceKey,
     pub descriptor: Descriptor,
     pub vectors: Vec<Vector>,

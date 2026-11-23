@@ -250,7 +250,6 @@ pub(crate) fn bench_error(error: &crate::CliError) -> String {
         E::AbsolutePath { path, detail } => crate::load_text::absolute_path(path, detail),
         E::RunOption { option, detail } => format!("{option}: {detail}"),
         E::Pack { path, detail } => format!("{}: {detail}", path.display()),
-        E::CodePackUnsupported { pack } => format!("{}: 쓸 수 없음(코드 팩)", pack.as_str()),
         E::InputDigest { expected, actual } => format!(
             "실행 입력 다이제스트가 다르다: 기대 {}, 실제 {}",
             expected.as_str(),

@@ -109,7 +109,7 @@ fn request(folder: &Path, driver: &str, twin: &str) -> ConformanceRequest {
     ConformanceRequest {
         executable: program(folder, "driver.exe", driver),
         pack_dir: folder.to_path_buf(),
-        descriptor_file: "relay.driver.toml".into(),
+        program: super::super::DriverProgram::Descriptor("relay.driver.toml".into()),
         key,
         descriptor,
         vectors,
@@ -163,7 +163,9 @@ fn replayed_driver_and_independent_twin_match_typed_values_safety_and_exact_jour
         return;
     }
     let folder = std::env::current_dir().unwrap();
-    let request = request(&folder, DRIVER, TWIN);
+    let mut request = request(&folder, DRIVER, TWIN);
+    let args = ["-X", "utf8", "-u", "-B", "adapter.py"];
+    request.program = DriverProgram::Executable(args.into_iter().map(Into::into).collect());
     ConformanceSession::open(request.clone()).unwrap();
     let mut undeclared = request.clone();
     let mut extra = undeclared.vectors[0].clone();
@@ -191,6 +193,14 @@ fn replayed_driver_and_independent_twin_match_typed_values_safety_and_exact_jour
     run.driver.cleanup().unwrap();
     assert!(run.twin.is_none(), "close must reap the independent twin");
     journal(&request.executable, DRIVER);
+    let actual = fs::read_to_string(hbs_testkit::peer::journal_path(&request.executable)).unwrap();
+    assert_eq!(
+        actual
+            .lines()
+            .filter_map(|l| l.strip_prefix(hbs_testkit::peer::JOURNAL_ARG_PREFIX))
+            .collect::<Vec<_>>(),
+        args
+    );
     journal(&request.declarations.twin.executable, TWIN);
 }
 

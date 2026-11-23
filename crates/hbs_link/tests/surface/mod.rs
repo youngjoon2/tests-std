@@ -78,7 +78,7 @@ fn empty_conformance_cannot_grant_a_level_and_empty_practice_has_no_peer() {
     let request = ConformanceRequest {
         executable: PathBuf::from("unopened-driver.exe"),
         pack_dir: PathBuf::from("unopened-pack"),
-        descriptor_file: "relay.driver.toml".into(),
+        program: hbs_link::conformance::DriverProgram::Descriptor("relay.driver.toml".into()),
         declarations: Declarations {
             types: Vec::new(),
             settings: Vec::new(),

@@ -36,12 +36,10 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
             "conformance programs and pack directory must be explicit absolute paths".into(),
         ));
     }
-    if request.descriptor_file.is_empty()
-        || request.descriptor_file.contains(['\\', ':'])
-        || request
-            .descriptor_file
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
+    if let super::DriverProgram::Descriptor(file) = &request.program
+        && (file.is_empty()
+            || file.contains([char::from(92), ':'])
+            || file.split('/').any(|part| matches!(part, "" | "." | "..")))
     {
         return Err(bad("descriptor file must be manifest-relative".into()));
     }

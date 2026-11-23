@@ -79,12 +79,18 @@ fn run(
     out: &mut dyn Write,
 ) -> Result<PackTestCode, CliError> {
     let (found, manifest) = read_manifest(&request.folder)?;
-    if manifest
+    if let Some(driver) = manifest
         .drivers
         .iter()
-        .any(|driver| matches!(driver.body, hbs_bench::DriverBody::Run(_)))
+        .find(|d| matches!(d.body, hbs_bench::DriverBody::Run(_)) && d.test_peer.is_none())
     {
-        return Err(CliError::CodePackUnsupported { pack: manifest.id });
+        return Err(bad(
+            &request.folder,
+            format!(
+                "{}: 실행 드라이버의 독립 적합성 상대 선언 없음",
+                driver.id.as_str()
+            ),
+        ));
     }
     let pack = read_files(found, manifest)?;
     let has_code = pack
@@ -113,23 +119,85 @@ fn run(
         true
     };
     for driver in &pack.manifest.drivers {
-        let loaded_driver = loaded
-            .drivers
-            .iter()
-            .find(|candidate| {
-                candidate.pack == pack.manifest.id && candidate.driver.id == driver.id
-            })
-            .ok_or_else(|| {
-                bad(
-                    &request.folder,
-                    format!("검사된 기술 파일 없음: {}", driver.id.as_str()),
-                )
-            })?;
-        let count = loaded_driver
-            .descriptor
+        let started = match &driver.body {
+            hbs_bench::DriverBody::Descriptor(_) => {
+                let checked = loaded
+                    .drivers
+                    .iter()
+                    .find(|d| d.pack == pack.manifest.id && d.driver.id == driver.id)
+                    .ok_or_else(|| {
+                        bad(
+                            &request.folder,
+                            format!("검사된 기술 파일 없음: {}", driver.id.as_str()),
+                        )
+                    })?;
+                Trial {
+                    executable: super::absolute(install.driver_std())?,
+                    program: c::DriverProgram::Descriptor(checked.file.file.clone()),
+                    peer: checked.descriptor.clone(),
+                    _pin: None,
+                }
+            }
+            hbs_bench::DriverBody::Run(run) => {
+                let (files, entry) = super::command_test::pinned_for_test(&pack, install, root)?;
+                let tree = driver
+                    .test_peer
+                    .as_ref()
+                    .ok_or_else(|| bad(&request.folder, "독립 적합성 상대 없음"))?;
+                let decoded = hbs_bench::descriptor::decode_descriptor(tree, registry.units());
+                let peer = decoded.value.ok_or_else(|| {
+                    bad(
+                        &request.folder,
+                        format!("적합성 상대: {:?}", decoded.diagnostics),
+                    )
+                })?;
+                let kinds = driver
+                    .implements
+                    .iter()
+                    .map(|id| {
+                        registry
+                            .type_by_id(id)
+                            .cloned()
+                            .ok_or_else(|| bad(&request.folder, format!("선택한 타입 없음: {id}")))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let checked = hbs_plan::validate_descriptor(
+                    &peer,
+                    &kinds,
+                    &driver.groups,
+                    &pack.manifest.id,
+                    &driver.id,
+                    registry.units(),
+                );
+                if checked.value.is_none() || !checked.diagnostics.is_empty() {
+                    return Err(bad(
+                        &request.folder,
+                        format!("적합성 상대의 타입: {:?}", checked.diagnostics),
+                    ));
+                }
+                if !same_schema(&driver.settings, &peer.settings)
+                    || !same_schema(&driver.target, &peer.target)
+                {
+                    return Err(bad(
+                        &request.folder,
+                        "적합성 상대와 드라이버의 settings·target 선언이 다름",
+                    ));
+                }
+                let (launch, interpreter) = super::command::launch(&files, Some(&entry), run)
+                    .map_err(|why| bad(&request.folder, why))?;
+                Trial {
+                    executable: launch.executable,
+                    program: c::DriverProgram::Executable(launch.args),
+                    peer,
+                    _pin: Some((files, interpreter)),
+                }
+            }
+        };
+        let count = started
+            .peer
             .channels
             .as_ref()
-            .map_or(1, |channels| channels.count.value as usize);
+            .map_or(1, |ch| ch.count.value as usize);
         if count > 1024 {
             return Err(bad(&request.folder, "적합성 채널 상한 1024 초과"));
         }
@@ -151,7 +219,7 @@ fn run(
         let result = execute(
             &pack,
             install,
-            loaded_driver,
+            (&driver.id, &started),
             &registry,
             &loaded.parts,
             &types,
@@ -268,10 +336,32 @@ pub(crate) fn capability_name(capability: &c::Capability) -> Result<Name, CliErr
     })
 }
 
+fn same_schema(a: &[hbs_bench::ParamSchema], b: &[hbs_bench::ParamSchema]) -> bool {
+    a.len() == b.len()
+        && a.iter().all(|expected| {
+            b.iter().any(|actual| {
+                expected.name == actual.name
+                    && expected.type_word.value == actual.type_word.value
+                    && expected.default.as_ref().map(|v| &v.value)
+                        == actual.default.as_ref().map(|v| &v.value)
+                    && expected.range.as_ref().map(|v| &v.value)
+                        == actual.range.as_ref().map(|v| &v.value)
+            })
+        })
+}
+struct Trial {
+    executable: PathBuf,
+    program: c::DriverProgram,
+    peer: hbs_bench::descriptor::Descriptor,
+    _pin: Option<(
+        hbs_files::executable_pack::Files,
+        Option<hbs_files::executable_pack::Interpreter>,
+    )>,
+}
 fn execute(
     pack: &Pack,
     install: &Install,
-    driver: &hbs_files::LoadedDescriptor,
+    (id, driver): (&hbs_schema::TypeName, &Trial),
     registry: &Registry,
     parts: &hbs_catalog::RegistryParts,
     types: &[c::TypeCase],
@@ -333,22 +423,22 @@ fn execute(
         &projection::profile(types),
     )?);
     let request = c::ConformanceRequest {
-        executable: super::absolute(install.driver_std())?,
+        executable: driver.executable.clone(),
         pack_dir: pack.found.folder.clone(),
-        descriptor_file: driver.file.file.clone(),
+        program: driver.program.clone(),
         key: c::ConformanceKey {
             pack: pack.manifest.id.clone(),
             version: pack.manifest.version,
             pack_digest: pack.digest.clone(),
-            driver: driver.driver.id.clone(),
+            driver: id.clone(),
         },
-        descriptor: driver.descriptor.clone(),
-        vectors: c::required_vectors(types, &driver.driver.id).map_err(CliError::Link)?,
+        descriptor: driver.peer.clone(),
+        vectors: c::required_vectors(types, id).map_err(CliError::Link)?,
         declarations: c::Declarations {
             types: types.to_vec(),
-            settings: projection::schemas(&driver.descriptor.settings, registry.units())
+            settings: projection::schemas(&driver.peer.settings, registry.units())
                 .map_err(|detail| bad(&pack.found.folder, detail))?,
-            target: projection::schemas(&driver.descriptor.target, registry.units())
+            target: projection::schemas(&driver.peer.target, registry.units())
                 .map_err(|detail| bad(&pack.found.folder, detail))?,
             units: registry.units().clone(),
             twin: c::TwinSource {

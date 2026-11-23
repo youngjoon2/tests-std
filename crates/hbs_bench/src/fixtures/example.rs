@@ -263,6 +263,7 @@ pub fn manifest_relay8() -> PackManifest {
             written("relay8.driver.toml", 103, 123),
         ],
         drivers: vec![DriverDecl {
+            test_peer: None,
             id: type_name("acme.relay8"),
             implements: vec![type_id("relay", 1)],
             groups: vec![name("readback")],

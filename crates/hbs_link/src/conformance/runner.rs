@@ -6,7 +6,7 @@ use hbs_engine::CallKind;
 use hbs_rpc::{Environment, LaunchSpec, Message, Termination};
 use hbs_schema::{Detail, Name, Value};
 use hbs_wire::device::{self, Body};
-use std::{ffi::OsString, time::Duration};
+use std::time::Duration;
 
 mod calls;
 mod opening;
@@ -176,12 +176,15 @@ impl<'a> Run<'a> {
         let spec = LaunchSpec {
             executable: request.executable.clone(),
             cwd: request.pack_dir.clone(),
-            args: vec![
-                OsString::from("--descriptor"),
-                OsString::from(&request.descriptor_file),
-                OsString::from("--manifest"),
-                OsString::from("pack.toml"),
-            ],
+            args: match &request.program {
+                super::DriverProgram::Descriptor(file) => vec![
+                    "--descriptor".into(),
+                    file.into(),
+                    "--manifest".into(),
+                    "pack.toml".into(),
+                ],
+                super::DriverProgram::Executable(args) => args.clone(),
+            },
             environment: Environment::ExplicitOnly(Vec::new()),
             termination: Termination::SafeOnEof,
         };

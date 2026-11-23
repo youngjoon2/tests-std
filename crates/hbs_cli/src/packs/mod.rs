@@ -108,10 +108,6 @@ fn report(error: &CliError, err: &mut dyn Write) {
         }
         CliError::Machine(error) => format!("hbs: PC 저장소: 쓸 수 없음({error:?})"),
         CliError::Link(error) => format!("hbs: 장비 연결: 쓸 수 없음({error:?})"),
-        CliError::CodePackUnsupported { pack } => format!(
-            "hbs: 팩 {}: 쓸 수 없음(3단계 적합성은 기술 파일 드라이버만 지원)",
-            pack.as_str()
-        ),
         CliError::Output { detail, .. } => format!("hbs: 출력: 쓸 수 없음({detail})"),
         other => format!("hbs: 팩: 쓸 수 없음({other:?})"),
     };

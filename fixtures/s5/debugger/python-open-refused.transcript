@@ -1,0 +1,6 @@
+hbs-transcript 1 admitted interpreter open failure
+> initialize
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"python-peer","version":"1"},"manifest_sha256":"@HASH@","eof_deadline_ms":2000,"latency_bound_ms":250}}
+> device.open
+< {"id":"rpc:2","jsonrpc":"2.0","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"fixture open refused"}}}
+! hold
