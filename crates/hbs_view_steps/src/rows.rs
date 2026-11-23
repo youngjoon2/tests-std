@@ -440,22 +440,18 @@ impl Builder<'_> {
         }
         let (detail, container, folded) = match &part.kind {
             ProjectedKind::Action(action) => (
-                format!("계획 · 가상 시간 · 길이 {}", length(action.length)),
+                interval("동작 시작", action.length),
                 !action.windows.is_empty(),
                 false,
             ),
-            ProjectedKind::Wait { length: wait } => (
-                format!("계획 · 가상 시간 · 길이 {}", length(*wait)),
-                false,
-                false,
-            ),
+            ProjectedKind::Wait { length: wait } => (interval("대기 시작", *wait), false, false),
             ProjectedKind::WaitUntil {
                 length: wait,
                 timeout,
             } => (
                 format!(
-                    "계획 · 가상 시간 · 길이 {} · timeout {}",
-                    length(*wait),
+                    "{} · timeout {}",
+                    interval("대기 시작", *wait),
                     length(*timeout)
                 ),
                 false,
@@ -566,7 +562,7 @@ impl Builder<'_> {
     }
     fn mark(&mut self, mark: &ProjectedMark, parent: usize) {
         let detail = match mark.mode {
-            MarkMode::Expect { hold: Some(hold) } => format!("유지 {}", length(hold)),
+            MarkMode::Expect { hold: Some(hold) } => interval("조건 성립", hold),
             MarkMode::Expect { hold: None } => "expect".to_owned(),
             MarkMode::Always => "always ━━━".to_owned(),
             MarkMode::Never => "never ////".to_owned(),
@@ -583,15 +579,19 @@ impl Builder<'_> {
     }
 }
 
+fn interval(anchor: &str, duration: Length) -> String {
+    format!("계획 · 상대 · 기준 {anchor} · 길이 {}", length(duration))
+}
+
 fn window_detail(window: &ProjectedWindow) -> String {
     let anchor = match window.anchor {
-        WindowAnchor::Action => "동작",
+        WindowAnchor::Action => "동작 지령부터 응답까지",
         WindowAnchor::Call => "call 끝",
-        WindowAnchor::Block => "블록 위치",
+        WindowAnchor::Block => "창 줄에 도달",
     };
     let start = window.delay.map_or_else(|| "기준".to_owned(), length);
     format!(
-        "계획 · 가상 시간 · 시작 {anchor} | {start} ━ {}{}",
+        "계획 · 상대 · 기준 {anchor} | {start} ━ {}{}",
         length(window.length),
         if window.full { " · full" } else { "" }
     )
@@ -673,7 +673,7 @@ mod tests {
         };
         assert_eq!(
             window_detail(&window),
-            "계획 · 가상 시간 · 시작 동작 | 200 ms ━ 1 s · full"
+            "계획 · 상대 · 기준 동작 지령부터 응답까지 | 200 ms ━ 1 s · full"
         );
         window.anchor = WindowAnchor::Call;
         window.delay = None;
@@ -681,7 +681,7 @@ mod tests {
         window.full = false;
         assert_eq!(
             window_detail(&window),
-            "계획 · 가상 시간 · 시작 call 끝 | 기준 ━ 모름(슬롯 3)"
+            "계획 · 상대 · 기준 call 끝 | 기준 ━ 모름(슬롯 3)"
         );
         assert_eq!(
             length(Length::Unknown(LengthUnknown::Action)),
@@ -692,6 +692,21 @@ mod tests {
             "모름(조건 대기)"
         );
         assert_eq!(length(Length::Known(hbs_schema::Nanos(0))), "0 ns");
+        for (anchor, expected) in [
+            ("동작 시작", "계획 · 상대 · 기준 동작 시작 · 길이 2 ms"),
+            ("대기 시작", "계획 · 상대 · 기준 대기 시작 · 길이 2 ms"),
+            ("조건 성립", "계획 · 상대 · 기준 조건 성립 · 길이 2 ms"),
+        ] {
+            assert_eq!(
+                interval(anchor, Length::Known(hbs_schema::Nanos(2_000_000))),
+                expected
+            );
+        }
+        window.anchor = WindowAnchor::Block;
+        assert_eq!(
+            window_detail(&window),
+            "계획 · 상대 · 기준 창 줄에 도달 | 기준 ━ 모름(슬롯 3)"
+        );
         assert_eq!(
             plan_value(&PlanValue::Slot(hbs_plan::SlotId(4))),
             "모름(슬롯 4)"
