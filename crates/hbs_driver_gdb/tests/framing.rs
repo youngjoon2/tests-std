@@ -1,3 +1,4 @@
+mod native;
 use hbs_driver_gdb::{FrameError, decode_packet, encode_packet};
 #[test]
 fn framing_uses_the_transmitted_checksum_and_keeps_ack_separate() {

@@ -62,6 +62,9 @@ pub enum ImageError {
     },
 }
 
+mod symbols;
+pub use symbols::{ElfObject, elf_object};
+
 /// The first four bytes of an ELF file.
 const ELF_MAGIC: &[u8] = b"\x7FELF";
 

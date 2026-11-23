@@ -1,5 +1,7 @@
 //! Bounded GDB Remote Serial Protocol framing. Payloads are independent of the
 //! TCP transport. The checksum covers transmitted bytes, including escaping.
+pub mod layout;
+pub mod session;
 pub const MAX_PACKET_BYTES: usize = 65_536;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

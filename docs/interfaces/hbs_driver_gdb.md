@@ -11,3 +11,9 @@ hbs-driver-gdb는 사용자가 선택한 디버거 역할을 GDB Remote Serial P
 ## 적합성
 
 [손 바이트](../../fixtures/s5/debugger/rsp.lines)는 상태 문의·정지 답과 4바이트 메모리 읽기, ack를 각각 구분한다. GDB·서버 소스는 사용하지 않는다. 한도 있는 testkit 상대의 EOF, 잘린 응답, 오류·기한·안전 전용 재열기를 확인한다. 정보가 부족한 타깃은 사전에 거부한다. 루프백 확인의 능력 수준은 자기 시뮬레이션과 일치까지다.
+
+고정 주소 ELF 실행 파일에서 선언된 객체 심벌의 주소·크기·바이트 순서와 기계를 읽는다. 재배치 기준이 필요한 파일, 중복 정의, 범위를 벗어난 섹션과 심벌은 진단한다. [ELF gABI 심벌 표](https://gabi.xinuos.com/elf/05-symtab.html)
+
+타깃 표현은 벤치에서 명시한 바이트 순서와 팩 목록의 target_layout 파일에서 온다. 1판은 레지스터 이름·번호·바이트 폭·쓰기 허용·PC 여부, 스칼라 자료 구간, 중단점 방식·크기, 단일 타깃의 reset 서버를 선언한다. 엔진의 DUT 식별·주소 구간 검사 뒤에도 드라이버가 스칼라 전체 구간과 자료 레지스터 쓰기 권한을 확인한다. PC의 직접 쓰기를 거부한다. T 응답에 실제 번호의 레지스터가 있을 때만 정지 사건에 PC를 적는다. [손 타깃 선언](../../fixtures/s5/debugger/target-layout.toml)
+
+reset은 전용 타깃으로 선언된 서버에 맞는 고정 동작을 선택한다. 확인이 필요한 정지는 별도 정지 응답을 읽는다. [OpenOCD](https://openocd.org/doc/html/General-Commands.html) · [pyOCD](https://pyocd.io/docs/command_reference.html) · [SEGGER](https://kb.segger.com/J-Link_GDB_Server)

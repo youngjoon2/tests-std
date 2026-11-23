@@ -27,6 +27,7 @@ mod digests;
 mod discover;
 mod driver_descriptors;
 mod excerpt;
+pub mod executable_pack;
 mod image;
 mod import;
 mod input;
@@ -58,7 +59,9 @@ pub use discover::{
 };
 pub use driver_descriptors::{LoadedDescriptor, LoadedRegistry};
 pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt, excerpt_at};
-pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
+pub use image::{
+    ElfObject, IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, elf_object, image_segments,
+};
 pub use import::{ImportRead, import_source, read_import};
 pub use input::{
     InputError, InputFile, profile_beside, profile_name_of, read_input, resolve_sibling,

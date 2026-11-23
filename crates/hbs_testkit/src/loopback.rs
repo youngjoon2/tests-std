@@ -7,7 +7,7 @@ use std::{
     net::{Ipv4Addr, TcpListener},
     path::Path,
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         mpsc::{self, Receiver},
     },
     thread,
@@ -34,6 +34,7 @@ struct Progress {
     received: usize,
     written: usize,
     connected: bool,
+    ended: bool,
     exchanges: usize,
 }
 
@@ -43,6 +44,7 @@ pub struct LoopbackPeer {
     deadline: Instant,
     done: Receiver<io::Result<()>>,
     progress: Arc<Mutex<Progress>>,
+    changed: Arc<Condvar>,
 }
 
 /// Binds only 127.0.0.1, creates a new journal and serves one connection in a worker.
@@ -76,11 +78,15 @@ pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) 
         ..Progress::default()
     }));
     let state = progress.clone();
+    let changed = Arc::new(Condvar::new());
+    let wake = changed.clone();
     let (send, done) = mpsc::channel();
     thread::Builder::new()
         .name("loopback peer".to_owned())
         .spawn(move || {
-            let result = serve(listener, exchanges, file, &state);
+            let result = serve(listener, exchanges, file, &state, &wake);
+            state.lock().unwrap_or_else(|e| e.into_inner()).ended = true;
+            wake.notify_all();
             let _ = send.send(result);
         })
         .unwrap_or_else(|error| {
@@ -91,12 +97,31 @@ pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) 
         deadline,
         done,
         progress,
+        changed,
     }
 }
 
 impl LoopbackPeer {
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Wait for these exact byte-count boundaries before triggering a cancellation or EOF.
+    pub fn wait_received(&self, count: usize) {
+        let state = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(
+                state,
+                self.deadline.saturating_duration_since(Instant::now()),
+                |s| !s.ended && s.received < count,
+            )
+            .unwrap_or_else(|e| e.into_inner());
+        assert!(
+            state.received >= count,
+            "expected {count} bytes, received {}",
+            state.received
+        );
     }
 
     /// Waits for the peer to close and the journal to close, within the original limit.
@@ -130,6 +155,7 @@ fn serve(
     exchanges: Vec<Exchange>,
     mut journal: File,
     progress: &Mutex<Progress>,
+    changed: &Condvar,
 ) -> io::Result<()> {
     let (mut socket, _) = listener.accept()?;
     drop(listener);
@@ -174,6 +200,7 @@ fn serve(
                     .lock()
                     .map_err(|_| io::Error::other("progress lock poisoned"))?
                     .received = received;
+                changed.notify_all();
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if connection_ended(&error) => return Ok(()),
