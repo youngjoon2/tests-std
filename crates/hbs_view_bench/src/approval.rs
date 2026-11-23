@@ -1,7 +1,7 @@
 //! The person reviews the engine's observation. This view only sends a request.
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, Render, SharedString, Window, div, prelude::*,
-    px,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
+    Window, div, prelude::*, px,
 };
 use hbs_station::{
     BenchApproval, BenchEvidence, BenchObservation, BenchPermitRequest, BenchPhase, BenchRequest,
@@ -84,7 +84,7 @@ impl Rows {
         let (label, value) = super::evidence::describe(device, e);
         self.push(label, value, None);
     }
-    fn build(report: &BenchObservation, checks: &Decisions) -> Self {
+    fn build(report: &BenchObservation, checks: Option<&Decisions>) -> Self {
         let mut rows = Self { items: vec![] };
         for e in &report.evidence {
             let device = e
@@ -131,7 +131,9 @@ impl Rows {
                 let choice = (kind, device.device.clone());
                 let state = if needed.is_none() {
                     "승인 요건 알 수 없음"
-                } else if checks.contains(&choice) {
+                } else if checks.is_none() {
+                    "사람의 승인 필요"
+                } else if checks.is_some_and(|checks| checks.contains(&choice)) {
                     "☑ 승인"
                 } else {
                     "☐ 승인 안 함"
@@ -139,7 +141,7 @@ impl Rows {
                 rows.push(
                     format!("{} · {label}", device.device),
                     state.into(),
-                    needed.and_then(|v| v.then_some(choice)),
+                    needed.and_then(|v| (v && checks.is_some()).then_some(choice)),
                 );
             }
         }
@@ -159,6 +161,10 @@ impl Rows {
         rows
     }
 }
+pub struct ApprovalClosed;
+const SAFETY_NOTICE: &str = "소프트웨어는 비상 정지가 아니다.";
+const HARDWARE_NOTICE: &str =
+    "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다.";
 pub struct ApprovalDialog {
     station: Entity<Station>,
     purpose: ApprovalPurpose,
@@ -171,14 +177,13 @@ pub struct ApprovalDialog {
     bundle: Entity<TextInput>,
     without_watchdog: bool,
     toggle: FocusHandle,
+    cancel: FocusHandle,
+    confirm: FocusHandle,
+    message: Option<SharedString>,
+    permit_refusal: Option<SharedString>,
     look: Entity<UiAppearance>,
 }
 impl ApprovalDialog {
-    pub fn spec(purpose: ApprovalPurpose) -> Result<ModalSpec, String> {
-        ModalSpec::new(purpose.label().into(),"소프트웨어는 비상 정지가 아니다.".into(),
-            Some("호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다.".into()),
-            vec!["취소".into(),purpose.label().into()],0,0).map_err(|e|e.to_string())
-    }
     pub fn open(
         station: Entity<Station>,
         purpose: ApprovalPurpose,
@@ -188,16 +193,8 @@ impl ApprovalDialog {
     ) -> Result<Entity<Self>, String> {
         let bench = station.read(cx).snapshot().bench.clone();
         let report = bench
-            .observation
-            .as_ref()
-            .filter(|r| {
-                !r.closed
-                    && !bench.stale
-                    && bench.pending.is_none()
-                    && Some(r.session) == bench.connection
-                    && r.fingerprint.is_some()
-                    && purpose.valid(&r.state)
-            })
+            .current_observation()
+            .filter(|r| r.fingerprint.is_some() && purpose.valid(&r.state))
             .cloned()
             .ok_or("현재 연결의 무장 관찰이 필요함")?;
         Ok(cx.new(|cx| Self::new(station, purpose, report, look, window, cx)))
@@ -215,6 +212,14 @@ impl ApprovalDialog {
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, 1, window, cx));
         let bundle =
             cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, 2, window, cx));
+        for input in [&expiration, &bundle] {
+            cx.subscribe(input, |_, _, event: &hbs_ui::TextInputEvent, cx| {
+                if matches!(event, hbs_ui::TextInputEvent::Cancelled) {
+                    cx.emit(ApprovalClosed);
+                }
+            })
+            .detach();
+        }
         cx.subscribe(&tree, |this, _, event: &TreeEvent, cx| {
             if let TreeEvent::Activated { id } = event
                 && let Some(action) = this.rows.as_ref().and_then(|r| {
@@ -230,6 +235,12 @@ impl ApprovalDialog {
             }
         })
         .detach();
+        let permit_refusal = if purpose == ApprovalPurpose::Permit {
+            report.devices.iter().find(|d|report.channels.iter().any(|ch|ch.device==d.device && ch.role.is_some()) && (d.unverified_safety!=Some(false)||d.unreadable_protection!=Some(false)))
+                .map(|d|format!("{} · 쓸 수 없음(무인 실행 허가에는 안전·EOF 검증과 보호 되읽기 확인이 필요함)",d.device).into())
+        } else {
+            None
+        };
         let mut dialog = Self {
             station,
             purpose,
@@ -242,6 +253,10 @@ impl ApprovalDialog {
             bundle,
             without_watchdog: false,
             toggle: focus_handle(3, cx),
+            cancel: focus_handle(5, cx),
+            confirm: focus_handle(4, cx),
+            message: None,
+            permit_refusal,
             look,
         };
         dialog.project(cx);
@@ -251,9 +266,9 @@ impl ApprovalDialog {
         self.epoch = Rc::new(());
         let epoch = self.epoch.clone();
         let report = self.report.clone();
-        let checks = self.checks.clone();
+        let checks = (self.purpose == ApprovalPurpose::Arm).then(|| self.checks.clone());
         self.rows = None;
-        let job = cx.background_spawn(async move { Rows::build(&report, &checks) });
+        let job = cx.background_spawn(async move { Rows::build(&report, checks.as_ref()) });
         cx.spawn(async move |this, cx| {
             let rows = Rc::new(job.await);
             let _ = this.update(cx, |v, cx| {
@@ -270,7 +285,56 @@ impl ApprovalDialog {
     pub fn frame(&self, cx: &App) -> TreeFrame {
         self.tree.read(cx).frame()
     }
-    /// The composition calls this after the modal answers. Escape and the initial answer cancel.
+    fn choose(&mut self, choice: usize, cx: &mut Context<Self>) {
+        match self.answer(choice, cx) {
+            Ok(()) => cx.emit(ApprovalClosed),
+            Err(reason) => {
+                self.message = Some(reason.into());
+                cx.notify();
+            }
+        }
+    }
+    fn form_key(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mods = event.keystroke.modifiers;
+        if mods.alt || mods.platform || mods.control || mods.function {
+            return;
+        }
+        if event.keystroke.key == "escape" && !mods.shift {
+            if !event.is_held {
+                cx.emit(ApprovalClosed);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if event.keystroke.key != "tab" {
+            return;
+        }
+        let mut order = vec![self.cancel.clone(), self.tree.focus_handle(cx)];
+        if self.purpose == ApprovalPurpose::Permit {
+            order.extend([
+                self.expiration.focus_handle(cx),
+                self.bundle.focus_handle(cx),
+                self.toggle.clone(),
+            ]);
+        }
+        if self.permit_refusal.is_none() {
+            order.push(self.confirm.clone());
+        }
+        let current = order.iter().position(|f| f.is_focused(window)).unwrap_or(0);
+        let next = if mods.shift {
+            (current + order.len() - 1) % order.len()
+        } else {
+            (current + 1) % order.len()
+        };
+        window.focus(&order[next], cx);
+        cx.stop_propagation();
+    }
+    /// Validate the exact observation and selected device exceptions at activation.
     pub fn answer(&mut self, choice: usize, cx: &mut Context<Self>) -> Result<(), String> {
         if choice == 0 {
             return Ok(());
@@ -280,17 +344,16 @@ impl ApprovalDialog {
         }
         let bench = self.station.read(cx).snapshot().bench.clone();
         let r = &self.report;
-        if bench.stale
-            || bench.pending.is_some()
-            || bench.connection != Some(r.session)
-            || !bench
-                .observation
-                .as_ref()
-                .is_some_and(|current| Arc::ptr_eq(current, r))
+        if !bench
+            .current_observation()
+            .is_some_and(|current| Arc::ptr_eq(current, r))
             || !self.purpose.valid(&r.state)
             || self.rows.is_none()
         {
             return Err("무장 관찰이 낡아 새로 확인해야 함".into());
+        }
+        if let Some(reason) = &self.permit_refusal {
+            return Err(reason.to_string());
         }
         let mut approval = BenchApproval {
             session: r.session,
@@ -362,11 +425,23 @@ impl ApprovalDialog {
             .map_err(|e| e.to_string())
     }
 }
+impl EventEmitter<ApprovalClosed> for ApprovalDialog {}
+impl Focusable for ApprovalDialog {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.cancel.clone()
+    }
+}
 impl Render for ApprovalDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut view = div()
+            .on_key_down(cx.listener(Self::form_key))
             .flex()
             .flex_col()
+            .child(self.purpose.label())
+            .children(
+                [SAFETY_NOTICE, HARDWARE_NOTICE]
+                    .map(|notice| div().debug_selector(move || notice.into()).child(notice)),
+            )
             .child(div().h(px(250.)).child(self.tree.clone()));
         if self.purpose == ApprovalPurpose::Permit {
             let label: SharedString = if self.without_watchdog {
@@ -391,7 +466,24 @@ impl Render for ApprovalDialog {
                         }),
                 );
         }
-        view
+        if let Some(reason) = self.message.as_ref().or(self.permit_refusal.as_ref()) {
+            view = view.child(reason.clone());
+        }
+        let mut buttons = div().flex();
+        for (choice, id, label, focus) in [
+            (0, "approval-cancel", "취소", &self.cancel),
+            (1, "approval-confirm", self.purpose.label(), &self.confirm),
+        ] {
+            let dialog = cx.weak_entity();
+            buttons = buttons.child(
+                Button::new(id, label, focus, self.look.clone())
+                    .disabled(choice == 1 && self.permit_refusal.is_some())
+                    .on_activate(move |_, cx| {
+                        let _ = dialog.update(cx, |d, cx| d.choose(choice, cx));
+                    }),
+            );
+        }
+        view.child(buttons)
     }
 }
 
@@ -427,7 +519,7 @@ impl ConnectionReview {
     ) -> Self {
         let tree = cx.new(|cx| Tree::new("표시할 장비 없음", look, 0, cx));
         let source = report.clone();
-        let work = cx.background_spawn(async move { Rows::build(&source, &Decisions::new()) });
+        let work = cx.background_spawn(async move { Rows::build(&source, None) });
         cx.spawn(async move |this, cx| {
             let rows = work.await;
             let _ = this.update(cx, |s, cx| {

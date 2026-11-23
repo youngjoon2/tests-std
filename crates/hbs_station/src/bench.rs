@@ -42,6 +42,18 @@ pub enum BenchFault {
         reported: Arc<BenchObservation>,
     },
 }
+impl BenchFault {
+    pub fn description(&self) -> String {
+        match self {
+            Self::Client(e) => e.detail(),
+            Self::SessionMismatch { expected, reported } => format!(
+                "연결 세대 불일치 · {} · {}",
+                expected.map_or_else(|| "없음".into(), |n| n.to_string()),
+                reported.session
+            ),
+        }
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BenchSnapshot {
     pub candidates: Option<Arc<[DiscoveryCandidate]>>,
@@ -77,6 +89,53 @@ impl SelectedFiles {
     }
 }
 impl BenchSnapshot {
+    pub fn fresh(&self) -> bool {
+        !self.stale && !self.selection_changed && self.pending.is_none()
+    }
+    pub fn current_observation(&self) -> Option<&Arc<BenchObservation>> {
+        self.observation
+            .as_ref()
+            .filter(|r| self.fresh() && !r.closed && Some(r.session) == self.connection)
+    }
+    pub fn safety_editable(&self) -> bool {
+        self.fresh()
+            && (self.connection.is_none()
+                || self.current_observation().is_some_and(|r| {
+                    matches!(
+                        r.state,
+                        Known::Known(BenchPhase::Disarmed | BenchPhase::SafeConfirmed)
+                    )
+                }))
+    }
+    pub fn can_request_safety(&self) -> bool {
+        self.connection.is_some()
+            && !matches!(
+                self.pending,
+                Some(BenchOperation::MakeSafe | BenchOperation::Close)
+            )
+    }
+    pub fn status(&self) -> String {
+        let mut status = match self.observation.as_ref() {
+            Some(r) if !r.closed => super::status_text(&r.state).into_owned(),
+            Some(r) if self.stale || self.selection_changed || !self.close_confirmed(r.session) => {
+                format!("연결 안 됨 · {}", super::status_text(&r.state))
+            }
+            _ => "연결 안 됨".into(),
+        };
+        if self.stale || self.selection_changed {
+            status.push_str(" · 낡음");
+        }
+        match self.pending {
+            Some(BenchOperation::MakeSafe) => {
+                status.push_str(" · 안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.")
+            }
+            Some(BenchOperation::Close) => {
+                status.push_str(" · 연결 닫기 요청을 보냈습니다. 엔진 응답을 기다립니다.")
+            }
+            _ => {}
+        }
+        status
+    }
     /// A closed session whose last observation left any channel uncertain still needs
     /// the window's explicit review. The connection field itself only names an open session.
     pub fn window_close_session(&self) -> Option<u64> {
@@ -287,7 +346,7 @@ impl Station {
             && (!matches!(request, BenchRequest::MakeSafe)
                 || matches!(pending, BenchOperation::MakeSafe | BenchOperation::Close))
         {
-            return Err(StationError::SessionBusy);
+            return Err(StationError::BenchPending);
         }
         if (bench.stale || bench.selection_changed)
             && matches!(

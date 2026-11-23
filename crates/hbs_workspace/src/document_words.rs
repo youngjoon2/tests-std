@@ -90,3 +90,20 @@ pub fn step_cause_text(step: SaveStep, failure: &IoFailure, leftover: Option<&Le
     }
     text
 }
+
+pub fn create_failed_cause(failure: &crate::CreateFailure) -> String {
+    use crate::CreateFailure;
+    match failure {
+        CreateFailure::Exists => "그 자리에 파일이나 폴더가 있음".to_owned(),
+        CreateFailure::ParentMissing => "부모 폴더가 없음".to_owned(),
+        CreateFailure::AlreadyOpen(_) => "이미 열린 문서".to_owned(),
+        CreateFailure::Io(failure) => io_text(failure),
+    }
+}
+
+pub fn create_refused_cause(error: &crate::CreateError) -> String {
+    use crate::CreateError;
+    match error {
+        CreateError::NotAbsolute => "절대 경로가 아님".to_owned(),
+    }
+}

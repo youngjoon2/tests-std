@@ -936,7 +936,14 @@ impl Shell {
                 .on_activate(|window, cx| window.dispatch_action(Box::new(crate::MakeSafe), cx)),
             );
         }
-        content = content.children(self.bench_status.clone());
+        if let Some(status) = &self.bench_status {
+            let label = status.clone();
+            content = content.child(
+                div()
+                    .debug_selector(move || format!("bench-status-{label}"))
+                    .child(status.clone()),
+            );
+        }
         if let Some((labels, enabled)) = &self.choice_labels {
             for (index, (choice, id)) in [
                 (ContextChoice::Dut, "status-pick-dut"),

@@ -212,6 +212,16 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
         panic!("settings search missed the safety key")
     };
     assert_eq!(c.session, 7);
+    h.settle();
+    let pending = "bench-status-무장됨 · 안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.";
+    for mut window in [h.main_window(), h.settings_window()] {
+        window.draw();
+        assert!(
+            window.cx.debug_bounds(pending).is_some(),
+            "pending safety request not painted"
+        );
+    }
+
     h.settings_window().key("ctrl-shift-f12");
     assert!(peer.next_call().is_none());
     assert!(

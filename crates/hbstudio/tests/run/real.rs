@@ -195,7 +195,7 @@ fn check_passes(h: &AppHarness, run: &RunView) {
             .find(|row| row.title.as_ref() == title)
             .unwrap_or_else(|| panic!("missing recorded test: {title}"));
         assert_eq!(
-            (row.stage, row.word.as_ref()),
+            (row.stage.as_ref(), row.word.as_ref()),
             (hand::SIMULATED_STAGE, hand::PASS)
         );
     }
@@ -509,7 +509,7 @@ async fn welcome_creates_a_benchless_example_and_runs_it_to_a_simulated_result(
     );
     let displayed = shown(&h);
     assert_eq!(
-        (displayed.stage, displayed.source),
+        (displayed.stage.as_ref(), displayed.source),
         (hand::SIMULATED_STAGE, Some(hand::SOURCE))
     );
     assert_eq!(Some(&displayed.folder), end.folder.as_ref());

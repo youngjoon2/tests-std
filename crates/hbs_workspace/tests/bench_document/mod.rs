@@ -64,8 +64,10 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
         (&fields[3].state, fields[3].value.as_deref()),
         (&BenchFieldState::Undeclared, Some("'원문'"))
     );
-    assert!(
-        form.edit(0, "10").is_err() && form.edit(0, "2 V").is_err() && form.edit(3, "new").is_err()
+    assert!(form.edit(0, "2 V").is_err() && form.edit(3, "new").is_err());
+    assert_eq!(
+        form.edit(0, "10").unwrap_err(),
+        "설정 값 거부 · 10 · 범위 밖 · 1 .. 9"
     );
     for (index, value, expected) in [
         (0, "7", bytes.replace("gain = 2", "gain = 7")),

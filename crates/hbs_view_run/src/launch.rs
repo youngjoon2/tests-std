@@ -54,16 +54,10 @@ pub(super) fn authorized_target(
     {
         return Err(error("선택한 DUT 또는 벤치가 연결과 다름"));
     }
-    if bench.stale
-        || bench.selection_changed
-        || bench.pending.is_some()
-        || !bench.observation.as_deref().is_some_and(|r| {
-            r.session == id
-                && !r.closed
-                && r.fingerprint.is_some()
-                && r.state == hbs_station::Known::Known(hbs_station::BenchPhase::Armed)
-        })
-    {
+    if !bench.current_observation().is_some_and(|r| {
+        r.fingerprint.is_some()
+            && r.state == hbs_station::Known::Known(hbs_station::BenchPhase::Armed)
+    }) {
         return Err(error("현재 벤치의 무장을 확인할 수 없음"));
     }
     Ok(hbs_runs::RunTarget::Bench { session: id })

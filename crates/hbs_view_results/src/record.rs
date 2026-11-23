@@ -83,7 +83,7 @@ pub(crate) fn input_path<'a>(results: &'a RunResults, digest: &Digest) -> Option
         .then(|| Path::new(&first.path))
 }
 struct Builder<'a> {
-    stage: &'static str,
+    stage: gpui::SharedString,
     record: &'a RunResults,
     rows: Vec<ResultRowRecord>,
     items: Vec<Item>,
@@ -117,7 +117,7 @@ impl Builder<'_> {
             self.items.push(Item::new(words::evidence(e), Icon::Info));
         }
         self.rows.push(ResultRowRecord {
-            stage: self.stage,
+            stage: self.stage.clone(),
             step: step.clone(),
             title: title.into(),
             verdict,
@@ -207,7 +207,7 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             .push_back(e);
     }
     let mut builder = Builder {
-        stage,
+        stage: stage.clone(),
         record: r,
         events,
         rows: Vec::new(),
@@ -253,17 +253,9 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         }
     }
     if let Some(r) = r.refusal() {
-        let label = if matches!(
-            r.stage,
-            hbs_record::RefusalStage::StaticCheck
-                | hbs_record::RefusalStage::Preflight
-                | hbs_record::RefusalStage::BenchSession
-        ) {
-            format!("{stage} · 거부")
-        } else {
-            format!("{stage} {} · 거부", r.stage.as_str())
-        };
-        builder.items.push(Item::new(label, Icon::Warning));
+        builder
+            .items
+            .push(Item::new(format!("{stage} · 거부"), Icon::Warning));
         if let Some(reason) = &r.session {
             builder.items.push(Item::new(
                 format!("벤치 실행 · {}", reason.detail),

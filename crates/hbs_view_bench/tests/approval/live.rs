@@ -127,16 +127,7 @@ fn painted(
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
         let dialog = ApprovalDialog::open(station.clone(), purpose, look.clone(), w, cx)
             .unwrap_or_else(|e| panic!("{e:?}"));
-        let modal = cx.new(|cx| {
-            Modal::new(
-                ApprovalDialog::spec(purpose).unwrap_or_else(|e| panic!("{e:?}")),
-                look,
-                w,
-                cx,
-            )
-            .with_content(dialog.clone())
-        });
-        Host { dialog, modal }
+        Host { dialog }
     });
     let root = w.root(cx).unwrap_or_else(|e| panic!("{e:?}"));
     let mut v = VisualTestContext::from_window(w.into(), cx);

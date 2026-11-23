@@ -9,7 +9,7 @@ use gpui::{
     Window, div, prelude::*,
 };
 use hbs_schema::{Name, Quantity, TypeName};
-use hbs_station::{BenchPhase, BenchSnapshot, Known, Station, StationEvent};
+use hbs_station::{Station, StationEvent};
 use hbs_text::{ByteRange, Patch};
 use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
@@ -21,18 +21,6 @@ use hbs_workspace::{
 };
 use std::{rc::Rc, sync::Arc};
 
-fn may_edit(bench: &BenchSnapshot) -> bool {
-    !bench.stale
-        && bench.pending.is_none()
-        && (bench.connection.is_none()
-            || bench.observation.as_ref().is_some_and(|r| {
-                Some(r.session) == bench.connection
-                    && matches!(
-                        r.state,
-                        Known::Known(BenchPhase::Disarmed | BenchPhase::SafeConfirmed)
-                    )
-            }))
-}
 #[derive(Clone)]
 pub struct DutServices {
     pub documents: Entity<Documents>,
@@ -222,7 +210,12 @@ impl DutView {
         cx.notify();
     }
     fn writable(&self, cx: &App) -> bool {
-        may_edit(&self.services.station.read(cx).snapshot().bench)
+        self.services
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .safety_editable()
     }
     pub fn apply(&mut self, value: &str, cx: &mut Context<Self>) {
         self.message = self.edit(value, cx).err().map(Into::into);
@@ -246,7 +239,7 @@ impl DutView {
         let new = match &field.kind {
             FieldKind::Quantity(q) => {
                 let next = Quantity::parse(value, registry.snapshot().registry.units())
-                    .map_err(|e| format!("수량 확인 필요 · {e:?}"))?;
+                    .map_err(quantity_error)?;
                 if q.unit.dimension != next.unit.dimension {
                     return Err("단위 차원이 다름".into());
                 }
@@ -305,6 +298,19 @@ impl DutView {
             .update(cx, |d, cx| d.save(self.id, cx))
             .map(|_| ())
             .map_err(|e| hbs_workspace::document_words::save_cause_text(&e))
+    }
+}
+fn quantity_error(e: hbs_schema::QuantityParseError) -> String {
+    use hbs_schema::{DecimalError, QuantityParseError as E};
+    match e {
+        E::UnitMissing => "단위가 없는 양".into(),
+        E::UnitUnknown { symbol } => format!("알 수 없는 단위 {symbol}"),
+        E::Trailing { at } => format!("단위 뒤에 남은 글자 · 바이트 {at}"),
+        E::Number(DecimalError::Syntax { at }) => format!("수 형식 확인 필요 · 바이트 {at}"),
+        E::Number(DecimalError::TooPrecise) => "소수 자릿수가 한도를 넘음".into(),
+        E::Number(DecimalError::Overflow) => "수 범위를 넘음".into(),
+        E::Number(DecimalError::Inexact) => "정확한 수로 나타낼 수 없음".into(),
+        E::Number(DecimalError::DivisionByZero) => "0으로 나눌 수 없음".into(),
     }
 }
 impl Render for DutView {

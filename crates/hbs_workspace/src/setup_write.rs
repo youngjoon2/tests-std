@@ -92,7 +92,7 @@ impl SetupWrite {
             }
             part.state = match self.documents.update(cx, |d, cx| d.create(&part.path, cx)) {
                 Ok(request) => FileState::Creating(request),
-                Err(e) => FileState::Failed(format!("{e:?}"), None),
+                Err(e) => FileState::Failed(crate::document_words::create_refused_cause(&e), None),
             };
         }
         self.advance(cx);
@@ -140,7 +140,9 @@ impl SetupWrite {
                     DocumentEvent::CreateFailed {
                         request, failure, ..
                     },
-                ) if p == request => FileState::Failed(format!("{failure:?}"), None),
+                ) if p == request => {
+                    FileState::Failed(crate::document_words::create_failed_cause(failure), None)
+                }
                 (FileState::Writing(p, r), DocumentEvent::Saved { id, revision })
                     if p == id && r == revision =>
                 {

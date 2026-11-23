@@ -386,7 +386,7 @@ impl BenchSetupWizard {
         } else if snap.bench.pending.is_none() {
             self.waiting = None;
             if let Some(err) = &snap.bench.error {
-                self.status = format!("탐색 · {err:?}").into();
+                self.status = format!("탐색 · {}", err.description()).into();
             } else if let Some(found) = &snap.bench.candidates {
                 self.candidates = found.clone();
                 self.status = if found.is_empty() {

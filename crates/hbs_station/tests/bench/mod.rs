@@ -78,7 +78,7 @@ fn a_superseded_arm_answer_cannot_replace_safety_or_retry_a_lost_response(cx: &m
     assert_eq!(seen, approval);
     assert_eq!(
         station.update(cx, |s, cx| s.request_bench(BenchRequest::Keep, cx)),
-        Err(StationError::SessionBusy)
+        Err(StationError::BenchPending)
     );
     station
         .update(cx, |s, cx| s.request_bench(BenchRequest::MakeSafe, cx))

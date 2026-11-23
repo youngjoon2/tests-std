@@ -97,12 +97,24 @@ impl BenchForm {
         drivers: &[BenchDriverFields],
         units: &UnitTable,
     ) -> Result<Self, String> {
-        let tree = hbs_files::parse_toml(document.text.as_bytes())
-            .map_err(|e| format!("벤치 TOML · {e:?}"))?;
+        let tree = hbs_files::parse_toml(document.text.as_bytes()).map_err(|e| match e {
+            hbs_files::TomlError::InvalidUtf8 { valid_up_to } => {
+                format!("벤치 TOML · UTF-8이 아님 · 바이트 {valid_up_to}")
+            }
+            hbs_files::TomlError::Syntax { detail, .. } => format!("벤치 TOML · {detail}"),
+        })?;
         let decoded = hbs_bench::decode_bench(&tree, None);
-        let bench = decoded
-            .value
-            .ok_or_else(|| format!("벤치 파일 · {:?}", decoded.diagnostics))?;
+        let bench = decoded.value.ok_or_else(|| {
+            format!(
+                "벤치 파일 · {}",
+                decoded
+                    .diagnostics
+                    .iter()
+                    .map(|d| format!("{} · {}", d.kind.0, d.message))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )
+        })?;
         let mut fields = Vec::new();
         let mut issues = Vec::new();
         let mut shown = Vec::new();
@@ -129,7 +141,7 @@ impl BenchForm {
             };
             let TableCheck::Checked { keys, unknown } =
                 hbs_plan::check_table(device.settings.as_ref(), schema, units)
-                    .map_err(|e| format!("설정 스키마 · {e:?}"))?
+                    .map_err(settings_error)?
             else {
                 return Err(format!("{} · 설정 스키마 없음", device.name.as_str()));
             };
@@ -148,12 +160,11 @@ impl BenchForm {
                     ),
                     KeyState::Missing => (BenchFieldState::Missing, None),
                     KeyState::Refused { refusal, .. } => {
-                        (BenchFieldState::Invalid(format!("{refusal:?}")), value)
+                        (BenchFieldState::Invalid(refusal_text(&refusal)), value)
                     }
-                    KeyState::SchemaFault { part, kind } => (
-                        BenchFieldState::Invalid(format!("{part:?} · {kind:?}")),
-                        value,
-                    ),
+                    KeyState::SchemaFault { part, kind } => {
+                        (BenchFieldState::Invalid(schema_text(part, kind)), value)
+                    }
                 };
                 fields.push(BenchField {
                     device: device.name.clone(),
@@ -219,17 +230,21 @@ impl BenchForm {
             }],
         };
         let check = hbs_plan::check_table(Some(&value), std::slice::from_ref(param), &self.units)
-            .map_err(|e| format!("{e:?}"))?;
-        match &check {
-            TableCheck::Checked { keys, .. }
-                if matches!(
-                    keys.as_slice(),
-                    [hbs_plan::KeyCheck {
-                        state: KeyState::Written { .. },
-                        ..
-                    }]
-                ) => {}
-            _ => return Err(format!("설정 값 거부 · {input} · {check:?}")),
+            .map_err(settings_error)?;
+        let state = match &check {
+            TableCheck::Checked { keys, .. } => keys.first().map(|key| &key.state),
+            TableCheck::SchemaNotGiven => None,
+        };
+        match state {
+            Some(KeyState::Written { .. }) => {}
+            Some(KeyState::Refused { refusal, .. }) => {
+                return Err(format!(
+                    "설정 값 거부 · {input} · {}",
+                    refusal_text(refusal)
+                ));
+            }
+            Some(KeyState::SchemaFault { part, kind }) => return Err(schema_text(*part, *kind)),
+            _ => return Err("쓴 설정 값을 확인할 수 없음".into()),
         }
         let source = self.document.text.as_bytes();
         let path = [
@@ -261,8 +276,52 @@ impl BenchForm {
             }
             _ => patch_set_value(source, &self.tree, &path, &scalar),
         };
-        result.map_err(|e| format!("{} · {} · {e:?}", field.device.as_str(), field.key))
+        result.map_err(|e| {
+            let cause = match e {
+                hbs_files::PatchError::NoSuchPath => "키가 없음",
+                hbs_files::PatchError::NotAScalar => "여기서 고칠 수 없는 값",
+                hbs_files::PatchError::KeyExists => "키가 이미 있음",
+                hbs_files::PatchError::NotATable => "설정을 넣을 표가 없음",
+                hbs_files::PatchError::StaleTree => "문서가 낡음",
+            };
+            format!("{} · {} · {cause}", field.device.as_str(), field.key)
+        })
     }
+}
+fn settings_error(e: hbs_plan::SettingsError) -> String {
+    let hbs_plan::SettingsError::NameTwice { name } = e;
+    format!("설정 이름이 중복됨 · {}", name.as_str())
+}
+fn setting_kind(kind: hbs_catalog::CatalogKind) -> String {
+    use hbs_catalog::CatalogKind as K;
+    match kind {
+        K::UnitMissing => "단위가 없는 양".into(),
+        K::UnitUnknown => "단위 표에 없는 철자".into(),
+        K::DimensionMismatch => "선언과 다른 차원의 양".into(),
+        K::ValueType => "선언된 타입의 값이 아님".into(),
+        K::RangeInvalid => "범위 형식이 잘못됨".into(),
+        K::RangeOrder => "범위의 아래 끝이 위 끝보다 큼".into(),
+        other => format!("설정 진단 · {}", other.as_str()),
+    }
+}
+fn refusal_text(reason: &hbs_plan::ValueRefusal) -> String {
+    match reason {
+        hbs_plan::ValueRefusal::Type(kind) => setting_kind(*kind),
+        hbs_plan::ValueRefusal::OutOfRange { range } => format!(
+            "범위 밖 · {} .. {}",
+            crate::value_text(&range.0),
+            crate::value_text(&range.1)
+        ),
+        hbs_plan::ValueRefusal::Incomparable => "설정 범위와 견줄 수 없음".into(),
+    }
+}
+fn schema_text(part: hbs_plan::SchemaPart, kind: hbs_catalog::CatalogKind) -> String {
+    let what = match part {
+        hbs_plan::SchemaPart::Type => "타입",
+        hbs_plan::SchemaPart::Range => "범위",
+        hbs_plan::SchemaPart::Default => "기본값",
+    };
+    format!("설정 스키마 · {what} · {}", setting_kind(kind))
 }
 fn table(value: &hbs_schema::TreeValue) -> Option<&hbs_schema::TreeTable> {
     match &value.kind {

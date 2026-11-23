@@ -44,17 +44,31 @@ impl RunTarget {
 }
 
 /// A recorded refusal stops at its own stage, even if the requested target was a bench.
-pub fn stage_text(target: Source, refusal: Option<hbs_record::RefusalStage>) -> &'static str {
+pub fn stage_text(target: Source, refusal: Option<hbs_record::RefusalStage>) -> gpui::SharedString {
     match refusal {
-        Some(hbs_record::RefusalStage::StaticCheck) => "정적 검사",
-        Some(hbs_record::RefusalStage::Preflight) => "사전 점검",
-        Some(hbs_record::RefusalStage::BenchSession) => "벤치 실행",
-        Some(_) => "이 버전이 모르는 값",
+        Some(stage) => refusal_stage_text(stage.as_str()),
         None => match target {
-            Source::Simulated => "시뮬레이션 실행",
-            Source::Bench => "벤치 실행",
+            Source::Simulated => "시뮬레이션 실행".into(),
+            Source::Bench => "벤치 실행".into(),
         },
     }
+}
+fn refusal_stage_text(word: &str) -> gpui::SharedString {
+    use hbs_record::RefusalStage;
+    match RefusalStage::parse(word) {
+        Some(RefusalStage::StaticCheck) => "정적 검사".into(),
+        Some(RefusalStage::Preflight) => "사전 점검".into(),
+        Some(RefusalStage::BenchSession) => "벤치 실행".into(),
+        _ => format!("이 버전이 모르는 값 {word}").into(),
+    }
+}
+#[cfg(test)]
+#[test]
+fn an_unrecognized_refusal_stage_retains_the_original_word() {
+    assert_eq!(
+        refusal_stage_text("future_review").as_ref(),
+        "이 버전이 모르는 값 future_review"
+    );
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

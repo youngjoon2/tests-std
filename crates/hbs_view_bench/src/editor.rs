@@ -4,7 +4,7 @@ use gpui::{
     Window, div, prelude::*,
 };
 use hbs_schema::ValueType;
-use hbs_station::{BenchPhase, Known, Station, StationEvent};
+use hbs_station::{Station, StationEvent};
 use hbs_ui::{
     Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
     icons::Icon,
@@ -48,10 +48,13 @@ fn prepare(form: &BenchForm) -> Fields {
                 BenchFieldState::Written => "벤치 파일".into(),
                 BenchFieldState::Default => "드라이버 기본값".into(),
                 BenchFieldState::Missing => "값 없음".into(),
-                BenchFieldState::Undeclared => "선언 없음".into(),
+                BenchFieldState::Undeclared => "드라이버에 없는 설정".into(),
                 BenchFieldState::Invalid(reason) => format!("쓸 수 없음({reason})"),
             };
-            let mut detail = format!("{} · {origin}", f.value.as_deref().unwrap_or("값 없음"));
+            let mut detail = match &f.value {
+                Some(value) => format!("{value} · {origin}"),
+                None => origin,
+            };
             if let Some(word) = &f.word {
                 detail.push_str(&format!(" · {word}"));
             }
@@ -248,17 +251,7 @@ impl BenchEditor {
         cx.notify();
     }
     fn writable(&self, cx: &App) -> bool {
-        let snap = self.station.read(cx).snapshot();
-        !snap.bench.stale
-            && snap.bench.pending.is_none()
-            && (snap.bench.connection.is_none()
-                || snap.bench.observation.as_ref().is_some_and(|r| {
-                    Some(r.session) == snap.bench.connection
-                        && matches!(
-                            r.state,
-                            Known::Known(BenchPhase::Disarmed | BenchPhase::SafeConfirmed)
-                        )
-                }))
+        self.station.read(cx).snapshot().bench.safety_editable()
     }
     fn current(&self, form: &BenchForm, cx: &App) -> bool {
         self.documents
@@ -316,7 +309,7 @@ impl BenchEditor {
         let result = self.input.update(cx, |input, cx| {
             input.set_value(f.value.as_deref().unwrap_or(""), window, cx)
         });
-        self.message = result.err().map(|e| format!("편집 입력 · {e:?}").into());
+        self.message = result.err().map(|e| format!("편집 입력 · {e}").into());
         cx.notify();
     }
     pub fn apply(&mut self, value: String, cx: &mut Context<Self>) {

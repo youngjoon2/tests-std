@@ -122,11 +122,24 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
                 && !enabled(BenchAction::IssuePermit)
         );
     });
+    snap.pending = Some(hbs_station::BenchOperation::MakeSafe);
+    visual.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.refresh(&snap, cx);
+            assert!(
+                p.status.contains("무장 안 됨")
+                    && p.status
+                        .contains("안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.")
+            );
+            assert!(!BenchAction::MakeSafe.enabled(&snap));
+        })
+    });
+    snap.pending = None;
     snap.stale = true;
     visual.update(|_, cx| {
         panel.update(cx, |p, cx| {
             p.refresh(&snap, cx);
-            assert!(p.status.contains("낡음"));
+            assert_eq!(p.status.as_ref(), "무장 안 됨 · 낡음");
             assert!(!BenchAction::Arm.enabled(&snap) && BenchAction::MakeSafe.enabled(&snap));
         })
     });
@@ -249,6 +262,39 @@ fn bench_editor_changes_one_declared_value_and_only_save_changes_disk(cx: &mut T
     });
     visual.run_until_parked();
     assert_eq!(fs::read(&bench).unwrap(), expected.as_bytes());
+    #[cfg(feature = "fixtures")]
+    {
+        visual.update(|w, cx| {
+            let mut snapshot = (*station.read(cx).snapshot()).clone();
+            snapshot.bench.connection = Some(7);
+            snapshot.bench.observation = Some(Arc::new(BenchObservation {
+                idle_time: None,
+                session: 7,
+                revision: Some(1),
+                closed: false,
+                state: Known::Known(BenchPhase::Armed),
+                fingerprint: Some("c".repeat(64)),
+                permit: None,
+                evidence: vec![],
+                detail: None,
+                devices: vec![],
+                channels: vec![],
+            }));
+            station.update(cx, |s, cx| hbs_station::fixtures::publish(s, snapshot, cx));
+            editor.update(cx, |e, cx| {
+                e.select(0, w, cx);
+                e.apply("8".into(), cx);
+            });
+        });
+        visual.run_until_parked();
+        visual.update(|_, cx| {
+            assert_eq!(
+                docs.read(cx).snapshot(id).unwrap().text.as_bytes(),
+                expected.as_bytes()
+            );
+        });
+        assert_eq!(fs::read(&bench).unwrap(), expected.as_bytes());
+    }
 }
 
 #[gpui::test]
@@ -273,7 +319,7 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
         v.refresh_clock(start + std::time::Duration::from_millis(2010), cx);
         assert_eq!(
             v.countdown.as_deref(),
-            Some("유휴 한계까지 약 5초 · 벤치 시계")
+            Some("유휴 한계까지 약 5초 · 엔진 시각 표본과 화면 경과 시간")
         );
         assert!(v.tick.is_some());
         v.refresh_clock(start + std::time::Duration::from_secs(7), cx);

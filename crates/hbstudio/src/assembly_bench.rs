@@ -3,7 +3,7 @@ use super::{Assembly, finder::FinderKind, folder_root};
 use crate::NoticeLevel;
 use gpui::{AppContext, Context, Entity, SharedString, Subscription};
 use hbs_shell::{BenchCloseRequest, OneLine, Shell};
-use hbs_station::{BenchFiles, BenchOperation, BenchRequest, SessionState, Station, StationEvent};
+use hbs_station::{BenchFiles, BenchRequest, SessionState, Station, StationEvent};
 use hbs_ui::modal::Modal;
 use hbs_view_bench::{ApprovalDialog, ApprovalPurpose, BenchAction, BenchPanel, ConnectionReview};
 use hbs_workspace::{ContextEvent, NavTarget};
@@ -12,10 +12,6 @@ use std::{path::Path, sync::Arc};
 pub(super) enum PathPurpose {
     Folder,
     Document,
-}
-enum Review {
-    Connection(Entity<ConnectionReview>),
-    Approval(Entity<ApprovalDialog>),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InspectStep {
@@ -34,7 +30,7 @@ pub(super) struct BenchRuntime {
     pub(super) change: Option<super::selection::WiringChange>,
     path: Option<PathPurpose>,
     inspection: Option<Inspection>,
-    review: Option<Review>,
+    review: Option<Entity<ConnectionReview>>,
     close: Option<BenchCloseRequest>,
 }
 impl Assembly {
@@ -113,12 +109,7 @@ impl Assembly {
     }
     pub(super) fn make_safe(&mut self, cx: &mut Context<Self>) {
         let snap = self.models.station.read(cx).snapshot();
-        if snap.bench.connection.is_some()
-            && !matches!(
-                snap.bench.pending,
-                Some(BenchOperation::MakeSafe | BenchOperation::Close)
-            )
-        {
+        if snap.bench.can_request_safety() {
             self.bench_request(BenchRequest::MakeSafe, cx);
         }
     }
@@ -363,16 +354,8 @@ impl Assembly {
     }
     pub(super) fn publish_bench_status(&mut self, cx: &mut Context<Self>) {
         let b = &self.models.station.read(cx).snapshot().bench;
-        let status: Option<SharedString> = b.connection.map(|_| {
-            if b.stale || b.selection_changed {
-                "낡음 · 상태 알 수 없음".into()
-            } else {
-                b.observation
-                    .as_ref()
-                    .map(|r| hbs_station::status_text(&r.state).into_owned().into())
-                    .unwrap_or_else(|| "상태 알 수 없음".into())
-            }
-        });
+        let status: Option<SharedString> =
+            (b.connection.is_some() || b.stale || b.selection_changed).then(|| b.status().into());
         if self.bench.close.is_none() {
             self.in_main_window(cx, |shell, w, cx| {
                 shell.update(cx, |s, cx| {
@@ -392,18 +375,32 @@ impl Assembly {
             return;
         };
         let station = self.models.station.clone();
+        let Some(id) = hbs_shell::DialogId::new("hbstudio.bench.approval") else {
+            return;
+        };
         let result = self.in_main_window(cx, |shell, w, cx| {
-            let view = ApprovalDialog::open(station, purpose, look.clone(), w, cx)?;
-            let spec = ApprovalDialog::spec(purpose)?;
-            let modal = cx.new(|cx| Modal::new(spec, look, w, cx).with_content(view.clone()));
+            let view = ApprovalDialog::open(station, purpose, look, w, cx)?;
             shell
-                .update(cx, |s, cx| {
-                    s.open_prompt_modal("hbstudio.bench.approval", modal, w, cx)
-                })
+                .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
                 .map_err(|e| e.to_string())?;
-            Ok::<_, String>(Review::Approval(view))
+            Ok::<_, String>(view)
         });
-        self.review_ready(result, cx);
+        match result {
+            Some(Ok(view)) => cx
+                .subscribe(
+                    &view,
+                    move |this, _, _: &hbs_view_bench::ApprovalClosed, cx| {
+                        if let Some(Err(e)) = this.in_main_window(cx, |shell, w, cx| {
+                            shell.update(cx, |s, cx| s.close_dialog(&id, w, cx))
+                        }) {
+                            this.notice(NoticeLevel::Warning, e.to_string(), cx);
+                        }
+                    },
+                )
+                .detach(),
+            Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
+            None => (),
+        }
     }
     fn connection_review(
         &mut self,
@@ -426,11 +423,8 @@ impl Assembly {
                     s.open_prompt_modal("hbstudio.bench.connect", modal, w, cx)
                 })
                 .map_err(|e| e.to_string())?;
-            Ok::<_, String>(Review::Connection(view))
+            Ok::<_, String>(view)
         });
-        self.review_ready(result, cx);
-    }
-    fn review_ready(&mut self, result: Option<Result<Review, String>>, cx: &mut Context<Self>) {
         match result {
             Some(Ok(v)) => self.bench.review = Some(v),
             Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
@@ -494,17 +488,13 @@ impl Assembly {
             }
             return true;
         }
-        if !matches!(id, "hbstudio.bench.connect" | "hbstudio.bench.approval") {
+        if id != "hbstudio.bench.connect" {
             return false;
         }
         let Some(review) = self.bench.review.take() else {
             return true;
         };
-        let r = match review {
-            Review::Connection(v) => v.update(cx, |v, cx| v.answer(choice, cx)),
-            Review::Approval(v) => v.update(cx, |v, cx| v.answer(choice, cx)),
-        };
-        if let Err(e) = r {
+        if let Err(e) = review.update(cx, |v, cx| v.answer(choice, cx)) {
             self.notice(NoticeLevel::Warning, e, cx);
         }
         true

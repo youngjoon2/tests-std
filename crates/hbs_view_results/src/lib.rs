@@ -50,7 +50,7 @@ pub enum LinkState {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultRowRecord {
-    pub stage: &'static str,
+    pub stage: gpui::SharedString,
     pub step: StepRef,
     pub title: Arc<str>,
     pub verdict: Verdict,
@@ -72,7 +72,7 @@ pub struct ChannelRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShownRecord {
     pub source: Option<&'static str>,
-    pub stage: &'static str,
+    pub stage: gpui::SharedString,
     pub folder: Arc<Path>,
     pub rows: Arc<[ResultRowRecord]>,
     pub channels: Arc<[ChannelRecord]>,

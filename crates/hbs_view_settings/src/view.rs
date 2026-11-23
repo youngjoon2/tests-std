@@ -1104,6 +1104,7 @@ impl Render for SettingsView {
         root = root.child(div().flex().flex_1().min_h_0().child(left).child(right));
         if let Some(status) = &self.bench_status {
             let weak = cx.weak_entity();
+            let label = status.clone();
             root = root.child(
                 div()
                     .flex()
@@ -1118,7 +1119,11 @@ impl Render for SettingsView {
                             let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
                         }),
                     )
-                    .child(status.clone()),
+                    .child(
+                        div()
+                            .debug_selector(move || format!("bench-status-{label}"))
+                            .child(status.clone()),
+                    ),
             );
         }
         root

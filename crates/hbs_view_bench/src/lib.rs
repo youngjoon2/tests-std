@@ -3,7 +3,7 @@ mod approval;
 mod editor;
 mod evidence;
 mod setup;
-pub use approval::{ApprovalDialog, ApprovalPurpose, ConnectionReview};
+pub use approval::{ApprovalClosed, ApprovalDialog, ApprovalPurpose, ConnectionReview};
 pub use setup::{BenchSetupWizard, SetupWizardEvent};
 mod rows;
 pub use editor::{BenchEditor, BenchEditorEvent, BenchEditorServices};
@@ -11,10 +11,7 @@ use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
     Window, div, prelude::*,
 };
-use hbs_station::{
-    BenchObservation, BenchOperation, BenchPhase, BenchSnapshot, Known, Station, StationEvent,
-    status_text,
-};
+use hbs_station::{BenchObservation, BenchPhase, BenchSnapshot, Known, Station, StationEvent};
 use hbs_ui::{
     UiAppearance,
     tree::{Tree, TreeEvent, TreeFrame},
@@ -51,12 +48,8 @@ impl BenchAction {
         (Self::Close, "bench-close", "연결 닫기"),
     ];
     pub fn enabled(self, s: &BenchSnapshot) -> bool {
-        let fresh = !s.stale && !s.selection_changed && s.pending.is_none();
-        let state = s
-            .observation
-            .as_deref()
-            .filter(|r| !r.closed && Some(r.session) == s.connection)
-            .map(|r| &r.state);
+        let fresh = s.fresh();
+        let state = s.current_observation().map(|r| &r.state);
         let armed = state == Some(&Known::Known(BenchPhase::Armed));
         match self {
             Self::OpenDocument => true,
@@ -77,13 +70,7 @@ impl BenchAction {
                     )
             }
             Self::Keep | Self::IssuePermit => fresh && armed,
-            Self::MakeSafe => {
-                s.connection.is_some()
-                    && !matches!(
-                        s.pending,
-                        Some(BenchOperation::MakeSafe | BenchOperation::Close)
-                    )
-            }
+            Self::MakeSafe => s.can_request_safety(),
             Self::Close => s.connection.is_some() && s.pending.is_none(),
         }
     }
@@ -93,6 +80,7 @@ pub struct BenchPanel {
     look: Entity<UiAppearance>,
     focus: [FocusHandle; 11],
     enabled: [bool; 11],
+    safe_reason: Option<SharedString>,
     detail: Option<SharedString>,
     report: Option<Arc<BenchObservation>>,
     collapsed: Arc<HashSet<SharedString>>,
@@ -133,6 +121,7 @@ impl BenchPanel {
             look,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
             enabled: [false; 11],
+            safe_reason: None,
             detail: None,
             report: None,
             collapsed: Arc::default(),
@@ -152,17 +141,7 @@ impl BenchPanel {
         panel
     }
     fn refresh(&mut self, snapshot: &BenchSnapshot, cx: &mut Context<Self>) {
-        self.status = if snapshot.stale || snapshot.selection_changed {
-            "낡음 · 상태 알 수 없음".into()
-        } else if let Some(r) = &snapshot.observation {
-            if r.closed {
-                "연결 안 됨".into()
-            } else {
-                status_text(&r.state).into_owned().into()
-            }
-        } else {
-            "연결 안 됨".into()
-        };
+        self.status = snapshot.status().into();
         if snapshot.preflight_stale {
             self.status = format!("{} · 사전 점검 · 낡음", self.status).into();
         }
@@ -189,13 +168,18 @@ impl BenchPanel {
                 .filter(|r| !r.closed && r.state == Known::Known(BenchPhase::Armed))
                 .map(|_| "유휴 한계 · 남은 시간 알 수 없음".into());
         }
+        self.safe_reason = if snapshot.can_request_safety() {
+            None
+        } else if snapshot.connection.is_none() {
+            Some("연결 안 됨".into())
+        } else {
+            Some("벤치 요청의 응답을 기다리는 중".into())
+        };
         self.enabled = BenchAction::ITEMS.map(|(action, _, _)| action.enabled(snapshot));
-        self.detail = snapshot.error.as_deref().map(|fault| match fault {
-            hbs_station::BenchFault::Client(e) => e.detail().into(),
-            hbs_station::BenchFault::SessionMismatch { expected, reported } => {
-                format!("연결 세대 불일치 · {expected:?} · {}", reported.session).into()
-            }
-        });
+        self.detail = snapshot
+            .error
+            .as_deref()
+            .map(|fault| fault.description().into());
         let report = snapshot
             .observation
             .as_ref()
@@ -226,7 +210,7 @@ impl BenchPanel {
             "유휴 한계 도달 · 엔진 관찰 대기".into()
         } else {
             format!(
-                "유휴 한계까지 약 {}초 · 벤치 시계",
+                "유휴 한계까지 약 {}초 · 엔진 시각 표본과 화면 경과 시간",
                 left.as_secs() + u64::from(left.subsec_nanos() != 0)
             )
             .into()
@@ -272,8 +256,14 @@ impl Render for BenchPanel {
         let mut controls = div().flex().flex_wrap();
         for (i, (action, id, text)) in BenchAction::ITEMS.iter().copied().enumerate() {
             let this = cx.weak_entity();
+            let label = match (action, &self.safe_reason) {
+                (BenchAction::MakeSafe, Some(reason)) => {
+                    format!("{text} · 쓸 수 없음({reason})").into()
+                }
+                _ => SharedString::from(text),
+            };
             controls = controls.child(
-                hbs_ui::Button::new(id, text, &self.focus[i], self.look.clone())
+                hbs_ui::Button::new(id, label, &self.focus[i], self.look.clone())
                     .disabled(!self.enabled[i])
                     .on_activate(move |_, cx| {
                         let _ = this.update(cx, |panel, cx| {

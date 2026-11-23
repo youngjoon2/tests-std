@@ -4,15 +4,13 @@ use hbs_station::{
     BenchChannel, BenchDevice, DeviceIdentity, DevicePhase,
     fixtures::{BenchBarrier, BenchCall, attach_bench, publish},
 };
-use hbs_ui::modal::Modal;
 
 struct Host {
     dialog: Entity<ApprovalDialog>,
-    modal: Entity<Modal>,
 }
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
-        self.modal.clone()
+        self.dialog.clone()
     }
 }
 fn report(phase: BenchPhase) -> BenchObservation {
@@ -85,27 +83,26 @@ fn show(
         attach_bench(s, 4, peer.clone(), cx);
         let mut snap = (*s.snapshot()).clone();
         snap.bench.connection = Some(4);
-        snap.bench.observation = Some(Arc::new(report(if mode == ApprovalPurpose::Arm {
+        let mut observation = report(if mode == ApprovalPurpose::Arm {
             BenchPhase::Disarmed
         } else {
             BenchPhase::Armed
-        })));
+        });
+        if mode == ApprovalPurpose::Permit {
+            for device in &mut observation.devices {
+                device.unreadable_protection = Some(false);
+                device.unverified_safety = Some(false);
+            }
+        }
+        snap.bench.observation = Some(Arc::new(observation));
         publish(s, snap, cx);
     });
     let w = cx.open_window(size(px(850.), px(680.)), |w, cx| {
         let look = cx.new(|cx| UiAppearance::defaults(w, cx));
         let dialog = ApprovalDialog::open(station.clone(), mode, look.clone(), w, cx)
             .unwrap_or_else(|e| panic!("{e}"));
-        let spec = ApprovalDialog::spec(mode).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(
-            (spec.initial(), spec.cancel(), spec.choices()[0].as_ref()),
-            (0, 0, "취소")
-        );
-        assert_eq!(spec.message(),"소프트웨어는 비상 정지가 아니다.");
-        assert_eq!(spec.detail(),Some("호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다."));
-        let modal = cx.new(|cx| Modal::new(spec, look, w, cx).with_content(dialog.clone()));
-        w.focus(&modal.focus_handle(cx), cx);
-        Host { dialog, modal }
+        w.focus(&dialog.focus_handle(cx), cx);
+        Host { dialog }
     });
     let root = w.root(cx).unwrap_or_else(|e| panic!("{e}"));
     let mut v = VisualTestContext::from_window(w.into(), cx);
@@ -113,7 +110,7 @@ fn show(
     let dialog = v.update(|w, cx| {
         w.draw(cx).clear(cx);
         let host = root.read(cx);
-        assert_eq!(host.modal.read(cx).frame().focused, Some(0));
+        assert!(host.dialog.focus_handle(cx).is_focused(w));
         let frame = host.dialog.read(cx).frame(cx);
         assert!(
             frame
@@ -193,8 +190,6 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
     cx: &mut TestAppContext,
 ) {
     let (mut v, d, station, peer) = show(cx, ApprovalPurpose::Permit);
-    toggle(&mut v, &d, Exception::Protection, "supply");
-    toggle(&mut v, &d, Exception::Safety, "switch");
     v.update(|w, cx| {
         d.update(cx, |s, cx| {
             assert!(s.answer(1, cx).is_err());
@@ -235,3 +230,81 @@ fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_s
 }
 
 mod live;
+
+#[gpui::test]
+fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut TestAppContext) {
+    let (mut v, dialog, station, peer) = show(cx, ApprovalPurpose::Arm);
+    for expected in [
+        "소프트웨어는 비상 정지가 아니다.",
+        "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다.",
+    ] {
+        assert!(v.debug_bounds(expected).is_some(), "missing {expected}");
+    }
+    v.simulate_keystrokes("tab home down down enter");
+    v.run_until_parked();
+    v.update(|_, cx| {
+        assert!(
+            dialog
+                .read(cx)
+                .checks
+                .contains(&(Exception::Protection, "supply".into()))
+        )
+    });
+    v.update(|w, cx| {
+        station.update(cx, |s, cx| {
+            let mut snap = (*s.snapshot()).clone();
+            snap.bench.observation = Some(Arc::new(report(BenchPhase::Armed)));
+            publish(s, snap, cx);
+        });
+        let look = dialog.read(cx).look.clone();
+        let reviewed =
+            ApprovalDialog::open(station.clone(), ApprovalPurpose::Permit, look, w, cx).unwrap();
+        let refusal = reviewed.read(cx).permit_refusal.as_deref().unwrap();
+        assert!(refusal.contains("supply") && refusal.contains("보호 되읽기"));
+        assert!(reviewed.update(cx, |d, cx| d.answer(1, cx)).is_err());
+    });
+    assert!(peer.next_call().is_none());
+    let (mut v, dialog, _, peer) = show(cx, ApprovalPurpose::Permit);
+    v.simulate_keystrokes("tab tab");
+    v.update(|w, cx| assert!(dialog.read(cx).expiration.focus_handle(cx).is_focused(w)));
+    v.simulate_keystrokes("shift-tab tab tab tab space tab");
+    v.update(|w, cx| {
+        let d = dialog.read(cx);
+        assert!(d.without_watchdog && d.confirm.is_focused(w));
+    });
+    v.simulate_keystrokes("enter");
+    v.update(|_, cx| {
+        assert!(
+            dialog
+                .read(cx)
+                .message
+                .as_ref()
+                .is_some_and(|m| m.contains("만료 UTC 초"))
+        )
+    });
+    v.simulate_keystrokes("tab");
+    v.update(|w, cx| assert!(dialog.read(cx).cancel.is_focused(w)));
+    assert!(peer.next_call().is_none());
+    let closed = Rc::new(std::cell::Cell::new(0));
+    let count = closed.clone();
+    v.update(|_, cx| {
+        cx.subscribe(&dialog, move |_, _: &ApprovalClosed, _| {
+            count.set(count.get() + 1)
+        })
+        .detach()
+    });
+    v.simulate_keystrokes("enter");
+    assert_eq!(closed.get(), 1);
+    v.simulate_keystrokes("tab tab escape");
+    assert_eq!(closed.get(), 2);
+    assert!(peer.next_call().is_none());
+    v.simulate_keystrokes("4 1 0 2 4 4 4 8 0 0 tab tab tab enter");
+    let Some(BenchCall::IssuePermit(permit, _)) = peer.next_call() else {
+        panic!("keyboard confirmation did not request a permit");
+    };
+    assert_eq!(
+        (permit.expires_utc, permit.without_watchdog),
+        (4102444800, Some(true))
+    );
+    assert_eq!(closed.get(), 3);
+}

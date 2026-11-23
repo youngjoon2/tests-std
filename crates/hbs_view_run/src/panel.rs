@@ -69,7 +69,7 @@ pub fn create_run_panel(
             snapshot: snapshot.clone(),
             positions: Arc::from([]),
             frame: RunFrame {
-                stage: STAGE,
+                stage: STAGE.into(),
                 phase: None,
                 status: None,
                 dut: None,
@@ -159,15 +159,19 @@ impl RunPanel {
                     .collect()
             })
             .unwrap_or_default();
-        let stage = current.map_or(STAGE, |run| {
-            let recorded = run.outcome.as_ref().and_then(|o| o.results.as_ref().ok());
-            match recorded {
-                Some(record) => {
-                    hbs_runs::stage_text(record.header().target, record.refusal().map(|r| r.stage))
+        let stage = current.map_or_else(
+            || STAGE.into(),
+            |run| {
+                let recorded = run.outcome.as_ref().and_then(|o| o.results.as_ref().ok());
+                match recorded {
+                    Some(record) => hbs_runs::stage_text(
+                        record.header().target,
+                        record.refusal().map(|r| r.stage),
+                    ),
+                    None => hbs_runs::stage_text(run.request.target.source(), None),
                 }
-                None => hbs_runs::stage_text(run.request.target.source(), None),
-            }
-        });
+            },
+        );
         self.frame = RunFrame {
             stage,
             phase,
@@ -297,7 +301,11 @@ impl Render for RunPanel {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(crate::label(self.frame.stage, Icon::Info, &self.appearance))
+            .child(crate::label(
+                self.frame.stage.clone(),
+                Icon::Info,
+                &self.appearance,
+            ))
             .child(
                 self.frame
                     .dut

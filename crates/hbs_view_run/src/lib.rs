@@ -89,7 +89,7 @@ pub enum ActionState {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunFrame {
-    pub stage: &'static str,
+    pub stage: gpui::SharedString,
     pub phase: Option<Phase>,
     pub status: Option<Arc<str>>,
     pub dut: Option<Arc<Path>>,

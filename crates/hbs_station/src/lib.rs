@@ -88,6 +88,7 @@ pub enum StationEvent {
 pub enum StationError {
     Unavailable(EngineUnavailable),
     SessionBusy,
+    BenchPending,
     BenchDataStale,
     NoSession,
     GenerationExhausted,
@@ -97,6 +98,7 @@ impl fmt::Display for StationError {
         match self {
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
             Self::BenchDataStale => write!(f, "쓸 수 없음(현재 벤치 상태를 확인할 수 없음)"),
+            Self::BenchPending => write!(f, "쓸 수 없음(벤치 요청의 응답을 기다리는 중)"),
             Self::SessionBusy => write!(f, "쓸 수 없음(엔진 세션이 열려 있음)"),
             Self::GenerationExhausted => write!(f, "쓸 수 없음(세션 번호를 모두 사용함)"),
             Self::NoSession => write!(f, "쓸 수 없음(열린 엔진 세션 없음)"),

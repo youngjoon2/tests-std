@@ -54,3 +54,15 @@ fn inherited_limits_name_the_parent_and_only_the_leaf_limit_has_an_edit_span() {
     let r = fields[4].local_value.unwrap();
     assert_eq!(&leaf[r.start..r.end], "'5 V'");
 }
+
+#[test]
+fn quantity_failures_retain_the_absent_or_unrecognized_unit() {
+    let units = UnitTable::product();
+    for (raw, message) in [
+        ("12", "단위가 없는 양"),
+        ("12 EXAMPLE", "알 수 없는 단위 EXAMPLE"),
+    ] {
+        let error = hbs_schema::Quantity::parse(raw, &units).unwrap_err();
+        assert_eq!(crate::quantity_error(error), message);
+    }
+}
