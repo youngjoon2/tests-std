@@ -376,13 +376,13 @@ fn hand_conformance_transcript_has_valid_bodies_and_exact_invented_bytes() {
             }
             MessageKind::Notification { method } => {
                 let params = message.field("params").unwrap();
-                match method.as_str() {
-                    "tunnel.write" => {
+                match hbs_wire::device::Method::parse(method) {
+                    Some(hbs_wire::device::Method::TunnelWrite) => {
                         assert_eq!(direction, "<");
                         check::<TunnelWrite>(params);
                         writes.push(TunnelWrite::decode(params).unwrap().value.bytes);
                     }
-                    "tunnel.read" => {
+                    Some(hbs_wire::device::Method::TunnelRead) => {
                         assert_eq!(direction, ">");
                         check::<TunnelRead>(params);
                         assert_eq!(

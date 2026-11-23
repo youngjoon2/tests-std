@@ -72,7 +72,6 @@ pub fn pass_results() -> RunResults {
         },
         Arc::from([]),
         Arc::from([]),
-        None,
     )
 }
 fn snapshot(

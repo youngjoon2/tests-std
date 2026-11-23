@@ -775,12 +775,7 @@ fn show(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitC
         error => stop(err, folder, error),
     })?;
     let result = read.result;
-    let torn = read.trailing.is_some();
-    let code = if torn {
-        ExitCode::Unconfirmed
-    } else {
-        exit_code(&result)
-    };
+    let code = exit_code(&result);
     let header = read.header;
     let mut text = String::new();
     for line in output::lines(&result, header.sim_model.is_some(), &header.inputs, folder) {
@@ -788,9 +783,6 @@ fn show(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitC
         text.push('\n');
     }
     let written = out.write_all(text.as_bytes()).and_then(|()| out.flush());
-    if torn {
-        say(err, &text::torn(&record));
-    }
     match written {
         Ok(()) => Ok(code),
         Err(error) => {

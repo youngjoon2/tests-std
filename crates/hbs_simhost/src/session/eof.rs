@@ -7,7 +7,6 @@ use hbs_sim::{SimError, TwinReply};
 
 impl Session {
     pub fn eof_safe(&mut self, journal: &mut Journal) {
-        self.safe_round = true;
         self.streams.discard_pending();
         let mut devices: Vec<_> = self.devices.iter().collect();
         devices.sort_by_key(|(_, device)| device.ordinal);
@@ -60,7 +59,6 @@ impl Session {
             ));
         }
         journal.safe_line("eof-safe end");
-        self.safe_round = false;
     }
 
     fn eof_invoke(&mut self, role: &Name, member: &Name) -> Result<TwinReply, SimError> {

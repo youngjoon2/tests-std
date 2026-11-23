@@ -95,7 +95,7 @@ fn delayed_plans_keep_original_reply_order_and_eof_orders_all_open_devices() {
     let expected = "hbs-sim: eof-safe d3 no plan\nhbs-sim: eof-safe d4 empty plan\nhbs-sim: eof-safe d2 2 open commanded; state: state=open\nhbs-sim: eof-safe d1 2 off commanded; output: output=off\nhbs-sim: eof-safe d2 1 close commanded; state: state=closed\nhbs-sim: eof-safe d1 1 on commanded; output: output=on\nhbs-sim: eof-safe end\n";
     assert_eq!(end.stderr, expected);
     assert_eq!(
-        fs::read(hbs_simhost::journal_path(&copy)).unwrap(),
+        journal_details(&fs::read(hbs_simhost::journal_path(&copy)).unwrap()),
         expected.as_bytes()
     );
 }

@@ -337,7 +337,7 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
     assert_eq!(
         journal
             .lines()
-            .filter(|line| line.contains("run.start"))
+            .filter(|line| line.contains(hbs_station::ControlMethod::Start.as_str()))
             .count(),
         1
     );

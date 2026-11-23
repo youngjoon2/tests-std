@@ -34,6 +34,23 @@ fn new_bench_metadata_and_state_facts_survive_storage_without_becoming_a_pass() 
     let folder = store.folder().to_path_buf();
     drop(store);
     let events = read_run(&folder).unwrap().events;
+    let kinds = |body: &EventBody| {
+        matches!(
+            body,
+            EventBody::Arm(_) | EventBody::Pause(_) | EventBody::Ladder(_)
+        )
+    };
+    let actual: Vec<_> = events
+        .iter()
+        .map(|event| &event.body)
+        .filter(|body| kinds(body))
+        .collect();
+    let hand: Vec<_> = variants
+        .iter()
+        .map(|event| &event.body)
+        .filter(|body| kinds(body))
+        .collect();
+    assert_eq!(actual, hand);
     let result = fold_run(&folder).unwrap();
     assert_eq!(result.header, *header);
     assert_eq!(result.result, fold(&events).unwrap());
@@ -131,7 +148,6 @@ fn frozen_records_and_torn_prefixes_fold_from_their_own_headers() {
         let expected = fold(&held.events).unwrap();
         let streamed = fold_run(&folder).unwrap();
         assert_eq!(streamed.result, expected);
-        assert!(streamed.trailing.is_none());
         let EventBody::Header(header) = &held.events[0].body else {
             panic!("header")
         };
@@ -146,9 +162,13 @@ fn frozen_records_and_torn_prefixes_fold_from_their_own_headers() {
         let mut bytes = text.as_bytes().to_vec();
         bytes.extend_from_slice(b"\xfftorn");
         fs::write(folder.join(RECORD), bytes).unwrap();
-        let torn = fold_run(&folder).unwrap();
-        assert!(!torn.result.complete);
-        assert_eq!(torn.trailing, Some(b"\xfftorn".to_vec()));
+        assert_eq!(
+            fold_run(&folder),
+            Err(StoreError::MissingLf {
+                number: held.events.len() as u64 + 1,
+                raw: b"\xfftorn".to_vec()
+            })
+        );
     }
     remove(&root);
 }
@@ -172,8 +192,9 @@ fn streaming_read_reports_the_first_bad_line_without_partial_success() {
         ),
         (
             b"torn".to_vec(),
-            StoreError::Fold {
-                error: FoldError::NoHeader,
+            StoreError::MissingLf {
+                number: 1,
+                raw: b"torn".to_vec(),
             },
         ),
         (

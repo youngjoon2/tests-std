@@ -80,6 +80,15 @@ fn first_of_a_pass(count: usize) -> (Vec<u8>, Vec<String>) {
     (request_lines(&all[..count]), reply_lines(&all[..count]))
 }
 
+fn journal_details(bytes: &[u8]) -> Vec<u8> {
+    std::str::from_utf8(bytes)
+        .unwrap()
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with("hbs-sim: received "))
+        .flat_map(str::bytes)
+        .collect()
+}
+
 fn stderr(run: &Bounded) -> String {
     String::from_utf8_lossy(&run.stderr).into_owned()
 }
@@ -137,16 +146,26 @@ fn the_fault_simulator_serves_and_journals_its_eof_safety() {
     let case = case_folder();
     let args = store(&case.join("inputs"), &board_a_stage_two());
     let copy = placed(&case, "layout", fault_program(), Some(PLAN));
-    let (stdin, _) = first_of_a_pass(3);
+    let (mut stdin, _) = first_of_a_pass(3);
+    // A literal CR between tokens is valid JSON whitespace inside the framed request.
+    assert_eq!(stdin.first(), Some(&b'{'));
+    stdin.insert(1, b'\r');
     let run = run_bounded(&copy, &args, &case, &stdin, PROGRAM);
     assert_eq!(run.exit_code, Some(0), "{}", stderr(&run));
     assert_eq!(masked_lines(&run.stdout), first_of_a_pass(3).1);
     let expected =
         b"hbs-sim: eof-safe d1 1 off commanded; output: output=off\nhbs-sim: eof-safe end\n";
     assert_eq!(run.stderr, expected);
+    // The hand A-pass transcript supplies the exact request bytes, including id and member order.
+    let mut expected_journal = Vec::new();
+    for line in stdin.split_inclusive(|byte| *byte == b'\n') {
+        expected_journal.extend_from_slice(b"hbs-sim: received ");
+        expected_journal.extend_from_slice(line);
+    }
+    expected_journal.extend_from_slice(expected);
     assert_eq!(
         fs::read(case.join("layout/hbs-sim.exe.journal")).unwrap(),
-        expected
+        expected_journal
     );
 }
 

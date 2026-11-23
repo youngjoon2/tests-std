@@ -238,7 +238,7 @@ fn the_run_folder_of_s3_cycle_with_its_attachment_is_the_reference_after_the_hea
         Err(error) => panic!("read_run: {error:?}"),
     };
     assert_eq!(record.events, events);
-    assert_eq!(record.trailing, None);
+
     let attach_paths: Vec<String> = events
         .iter()
         .filter_map(|line| match &line.body {
@@ -750,9 +750,9 @@ fn every_whole_line_of_an_attachment_is_a_body_and_the_first_bad_one_stops_the_r
         (
             "torn",
             [whole.clone(), third.trim_end().as_bytes().to_vec()].concat(),
-            Err(StoreError::Line {
+            Err(StoreError::MissingLf {
                 number: 3,
-                error: WireError::NotObject,
+                raw: third.trim_end().as_bytes().to_vec(),
             }),
         ),
         (
@@ -833,7 +833,10 @@ fn the_record_is_read_up_to_its_first_header_for_the_table() {
                 header[..10].to_vec(),
             ]
             .concat(),
-            Ok(bodies(&attached[..1])),
+            Err(StoreError::MissingLf {
+                number: 2,
+                raw: header[..10].to_vec(),
+            }),
         ),
     ];
     for (name, record, expected) in cases {

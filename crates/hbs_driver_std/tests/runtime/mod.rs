@@ -479,7 +479,12 @@ fn health_uses_only_its_map_and_control_interrupts_a_blocked_read() {
         (12, "6865616c7468790a", "unknown"),
         (13, "474f4f440a", "healthy"),
     ] {
-        send(&mut process, id, "device.health", data("device_d1"));
+        send(
+            &mut process,
+            id,
+            hbs_wire::device::Method::DeviceHealth.as_str(),
+            data("device_d1"),
+        );
         tunnel_write(&mut process, "4845414c54483f0a");
         tunnel_input(&mut process, raw);
         let answer = reply(&mut process, id);
@@ -489,6 +494,37 @@ fn health_uses_only_its_map_and_control_interrupts_a_blocked_read() {
         );
         assert!(answer.contains(raw), "{answer}");
     }
+    // The health reply and the safe request use independent adapter lanes but
+    // the same device bytes. The safe bytes come after the health exchange.
+    send(
+        &mut process,
+        14,
+        hbs_wire::device::Method::DeviceHealth.as_str(),
+        data("device_d1"),
+    );
+    tunnel_write(&mut process, "4845414c54483f0a");
+    send(
+        &mut process,
+        15,
+        hbs_wire::device::Method::DeviceSafe.as_str(),
+        data("safe_request"),
+    );
+    tunnel_input(&mut process, "52454144590a");
+    let mut health_answer = false;
+    let mut safe_answer = false;
+    let mut safe_write = false;
+    for _ in 0..3 {
+        let seen = line(&mut process);
+        if seen.contains(&data("reply_id").replace("@ID@", "14")) {
+            health_answer = seen.contains(&data("health_status").replace("@STATUS@", "healthy"));
+        } else if seen.contains(&data("reply_id").replace("@ID@", "15")) {
+            safe_answer = seen.contains(data("safe_commanded"));
+        } else {
+            safe_write = seen.contains(data("tunnel_notice"))
+                && seen.contains(&data("tunnel_bytes").replace("@EXPECTED@", "4f464620310a"));
+        }
+    }
+    assert!(health_answer && safe_write && safe_answer);
     invoke(&mut process, 20, "state", "2", "{}");
     tunnel_write(&mut process, "53544154453f20320a");
     process.write(line_data("kick").as_bytes());
@@ -727,5 +763,54 @@ fn full_safe_write_with_failed_opc_retains_command_and_raw_reason_on_explicit_sa
     let stderr = String::from_utf8(result.stderr).unwrap();
     assert!(stderr.contains(rows.next().unwrap()), "{stderr}");
     assert!(rows.next().is_none());
+    layout.remove();
+}
+
+/// A2 F10: the actual RTU exception frame survives on the rejected open reply,
+/// even though there is no parsed identity. The peer supplies all five bytes.
+#[test]
+fn rejected_identification_retains_the_exact_exception_frame_in_the_open_error() {
+    if hbs_testkit::supervise(
+        "runtime::rejected_identification_retains_the_exact_exception_frame_in_the_open_error",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let mut layout = Layout::new("modbus_relay");
+    let file = layout.pack.join(layout.descriptor);
+    let source = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        file,
+        source.replace(
+            r#"identify = "none""#,
+            r#"identify = { query = "01 00 00 00 01", reply = "01 01 {serial:hex(2)}" }"#,
+        ),
+    )
+    .unwrap();
+    // Independent SHA-256 over the two sorted file-digest lines of this test pack.
+    layout.hash = "85c06879d69c1e9bfdbdda63863199cf5a8ab0b91b54e47dd549207769a53457".into();
+    let mut process = layout.start();
+    assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
+    open(
+        &mut process,
+        &layout,
+        "tunnel:EXAMPLE0001",
+        data("unit_one"),
+    );
+    tunnel_write(&mut process, "010100000001fdca");
+    tunnel_input(&mut process, "018102c191");
+    let id = data("reply_id").replace("@ID@", "2");
+    let answer = loop {
+        let seen = line(&mut process);
+        if seen.contains(&id) {
+            break seen;
+        }
+    };
+    assert!(answer.contains(data("has_error")), "{answer}");
+    assert!(answer.contains("received_hex=018102c191"), "{answer}");
+    send(&mut process, 100, "shutdown", "{}");
+    assert!(reply(&mut process, 100).contains(data("empty_result")));
+    assert_eq!(process.finish().exit_code, Some(0));
     layout.remove();
 }

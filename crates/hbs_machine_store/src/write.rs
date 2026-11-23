@@ -189,16 +189,6 @@ impl MachineStore {
                 "an energize intention requires its current safety plan",
             ));
         }
-        if recovery
-            .as_ref()
-            .is_some_and(|plan| plan.open_target.is_none())
-        {
-            return Err(conflict(
-                &self.root,
-                FileKind::Energize,
-                "energize requires the effective driver target",
-            ));
-        }
         transaction(&self.root, FileKind::Energize, |data| {
             let Data::Energize(entries) = data else {
                 return Err(wrong_kind(&self.root, FileKind::Energize));

@@ -130,7 +130,6 @@ fn constructed_results_keep_duplicate_values_and_return_the_first_one() {
             RecordedDetails::default(),
             Arc::from([]),
             Arc::from(rows.clone()),
-            None,
         );
         assert_eq!(results.inputs(), rows.as_slice());
         assert_eq!(results.input_text(&key), rows[0].text.clone().map(Some));

@@ -184,15 +184,37 @@ fn manifest_metadata_never_overrides_descriptor_and_invalid_driver_is_unavailabl
         .find(|part| part.folder == "acme.relay8")
         .unwrap();
     assert!(part.manifest.as_ref().unwrap().drivers.is_empty());
-    assert_eq!(
-        part.problems
+    let keys = ["identify", "open_effects", "settings", "target"];
+    for (source, in_manifest) in [(manifest.as_str(), true), (VENDOR, false)] {
+        let mut seen = Vec::new();
+        for problem in &part.problems {
+            let diagnostics = match problem {
+                PartProblem::Manifest { diagnostics, text } if in_manifest && text == source => {
+                    diagnostics
+                }
+                PartProblem::Findings {
+                    diagnostics,
+                    text,
+                    file,
+                } if !in_manifest && file == "relay.driver.toml" && text == source => diagnostics,
+                _ => continue,
+            };
+            for diagnostic in diagnostics {
+                assert_eq!(diagnostic.kind.0, "key-conflict");
+                seen.push((diagnostic.range.start, diagnostic.range.end));
+            }
+        }
+        let mut expected: Vec<_> = keys
             .iter()
-            .filter(|problem| matches!(problem, PartProblem::Manifest { .. }))
-            .count(),
-        4
-    );
-    assert!(part.problems.iter().any(|problem| matches!(problem, PartProblem::Manifest { diagnostics, text } if text == &manifest && diagnostics[0].kind.0 == "key-conflict")));
-    assert!(part.problems.iter().any(|problem| matches!(problem, PartProblem::Findings { diagnostics, text, file } if text == VENDOR && file == "relay.driver.toml" && diagnostics.iter().all(|diagnostic| diagnostic.kind.0 == "key-conflict"))));
+            .map(|key| {
+                let start = source.find(&format!("\n{key} =")).unwrap() + 1;
+                (start, start + key.len())
+            })
+            .collect();
+        seen.sort();
+        expected.sort();
+        assert_eq!(seen, expected);
+    }
     remove(&root);
 }
 

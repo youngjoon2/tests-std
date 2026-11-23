@@ -8,6 +8,7 @@
 
 mod bounded;
 mod job;
+mod journal;
 mod loopback;
 pub mod peer;
 mod scratch;
@@ -16,7 +17,8 @@ mod started;
 mod supervisor;
 
 pub use bounded::{Bounded, run_bounded, run_unread_stdout};
-pub use loopback::{Exchange, LoopbackPeer, loopback_peer};
+pub use journal::wait_for_journal_line;
+pub use loopback::{Exchange, LoopbackPeer, loopback_peer, probe_loopback_port};
 pub use scratch::scratch_dir;
 pub use signal::TestSignal;
 pub use started::{Started, start_bounded};

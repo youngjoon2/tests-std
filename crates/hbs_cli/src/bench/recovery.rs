@@ -74,9 +74,12 @@ impl Ready<'_> {
                         channels,
                         ..
                     } => break channels,
-                    other => return Err(error(format!("안전 응답: {other:?}"))),
+                    SafetyInput::Safed { outcome, .. } => {
+                        return Err(error(crate::text::exchange_error(&outcome)));
+                    }
+                    _ => return Err(error("안전 요청과 다른 장비 사건")),
                 },
-                other => return Err(error(format!("안전화: {other:?}"))),
+                other => return Err(error(connection::event_error(other))),
             }
         };
         let mut confirmed = true;
@@ -111,10 +114,11 @@ impl Ready<'_> {
                         line(
                             out,
                             format!(
-                                "{} {} {}: 확인 읽기 실패({e:?})",
+                                "{} {} {}: 확인 읽기 실패({})",
                                 self.name.as_str(),
                                 key.endpoint.as_str(),
-                                key.channel
+                                key.channel,
+                                crate::text::bench_error(&e)
                             ),
                         )?;
                         EndState::Unknown
@@ -134,7 +138,16 @@ impl Ready<'_> {
                     key.endpoint.as_str(),
                     key.channel,
                     crate::output::end_state(state).unwrap_or("확인됨"),
-                    reason.map(|r| format!(" {r:?}")).unwrap_or_default()
+                    reason
+                        .map(|r| format!(
+                            " {}{}",
+                            r.kind,
+                            r.text
+                                .as_ref()
+                                .map(|text| format!(" · {text}"))
+                                .unwrap_or_default()
+                        ))
+                        .unwrap_or_default()
                 ),
             )?;
             let level = match state {
@@ -150,9 +163,10 @@ impl Ready<'_> {
                 line(
                     out,
                     format!(
-                        "{} {}: 기록부 갱신 실패({e:?})",
+                        "{} {}: 기록부 갱신 실패({})",
                         self.name.as_str(),
-                        key.channel
+                        key.channel,
+                        crate::text::machine_error(&e)
                     ),
                 )?;
             }
@@ -178,38 +192,25 @@ pub(crate) fn safe(
     let mut groups = Vec::new();
     let mut confirmed = true;
     for device in &bench.devices {
-        let key = m::DeviceKey::for_device(device)
-            .map_err(|e| error(format!("{}: {e:?}", device.name.as_str())))?;
-        let mut matching = Vec::new();
-        let mut legacy = false;
-        for entry in entries
+        let key = m::DeviceKey::for_device(device).map_err(|e| {
+            error(format!(
+                "{}: {}",
+                device.name.as_str(),
+                crate::text::address_error(e)
+            ))
+        })?;
+        let matching: Vec<_> = entries
             .iter()
-            .filter(|e| e.intent == m::IntentKind::Energize)
-        {
-            match &entry.recovery {
-                Some(plan) if plan.address == key && plan.unit == device.unit => {
-                    matching.push(entry)
-                }
-                None if entry.channel.device == device.name
-                    && entry.channel.bench == bench.name =>
-                {
-                    legacy = true;
-                    confirmed = false;
-                    line(
-                        out,
-                        format!(
-                            "{} {}: 쓸 수 없음(기록부에 안전 계획과 주소 없음)",
-                            device.name.as_str(),
-                            entry.channel.channel
-                        ),
-                    )?;
-                }
-                _ => {}
-            }
-        }
+            .filter(|entry| {
+                entry
+                    .recovery
+                    .as_ref()
+                    .is_some_and(|p| p.address == key && p.unit == device.unit)
+            })
+            .collect();
         if !matching.is_empty() {
             groups.push((device, matching));
-        } else if !legacy {
+        } else {
             line(
                 out,
                 format!("{}: 통전 기록부 항목 없음", device.name.as_str()),
@@ -217,14 +218,8 @@ pub(crate) fn safe(
         }
     }
     if groups.is_empty() {
-        if confirmed {
-            line(out, "이 벤치에 주소가 일치하는 통전 기록부 항목 없음")?;
-        }
-        return Ok(if confirmed {
-            SafeCode::Confirmed
-        } else {
-            SafeCode::Unconfirmed
-        });
+        line(out, "이 벤치에 주소가 일치하는 통전 기록부 항목 없음")?;
+        return Ok(SafeCode::Confirmed);
     }
     if let Err(why) = super::distinct_ports(groups.iter().map(|(d, _)| *d)) {
         for (device, entries) in &groups {
@@ -241,7 +236,26 @@ pub(crate) fn safe(
         }
         return Ok(SafeCode::Unconfirmed);
     }
-    let registry = crate::loader::equipment_registry(&request.bench, install, root, err)?;
+    let registry = match crate::loader::equipment_registry(&request.bench, install, root, err) {
+        Ok(registry) => registry,
+        Err(error) => {
+            let cause = crate::text::bench_error(&error);
+            for (device, entries) in &groups {
+                for entry in entries {
+                    line(
+                        out,
+                        format!(
+                            "{} {} {}: 쓸 수 없음({cause})",
+                            device.name.as_str(),
+                            entry.channel.endpoint.as_str(),
+                            entry.channel.channel
+                        ),
+                    )?;
+                }
+            }
+            return Ok(SafeCode::Unconfirmed);
+        }
+    };
     let mut ready = Vec::new();
     for (device, entries) in groups {
         let names = entries
@@ -261,7 +275,12 @@ pub(crate) fn safe(
                 confirmed = false;
                 line(
                     out,
-                    format!("{} [{}]: 쓸 수 없음({e:?})", device.name.as_str(), names),
+                    format!(
+                        "{} [{}]: 쓸 수 없음({})",
+                        device.name.as_str(),
+                        names,
+                        crate::text::bench_error(&e)
+                    ),
                 )?;
             }
         }
@@ -274,9 +293,18 @@ pub(crate) fn safe(
             Err(e) => {
                 confirmed = false;
                 let label = device.label();
-                line(out, format!("{label}: 쓸 수 없음({e:?})"))?;
+                line(
+                    out,
+                    format!("{label}: 쓸 수 없음({})", crate::text::bench_error(&e)),
+                )?;
                 if let Err(failure) = device.host.finish(Ok(()), err) {
-                    line(out, format!("{label}: 종료 확인 실패({failure:?})"))?;
+                    line(
+                        out,
+                        format!(
+                            "{label}: 종료 확인 실패({})",
+                            crate::text::bench_error(&failure)
+                        ),
+                    )?;
                 }
             }
         }
@@ -291,7 +319,10 @@ pub(crate) fn safe(
                 Ok(ok) => confirmed &= ok,
                 Err(e) => {
                     confirmed = false;
-                    line(out, format!("{label}: 쓸 수 없음({e:?})"))?;
+                    line(
+                        out,
+                        format!("{label}: 쓸 수 없음({})", crate::text::bench_error(&e)),
+                    )?;
                 }
             }
         }
@@ -316,10 +347,7 @@ fn prepare<'a>(
         .first()
         .and_then(|e| e.recovery.as_ref())
         .ok_or_else(|| error("안전 계획 없음"))?;
-    let target = plan
-        .open_target
-        .as_ref()
-        .ok_or_else(|| error("기록된 열기 target 없음"))?;
+    let target = &plan.open_target;
     for entry in entries {
         let p = entry
             .recovery
@@ -332,7 +360,7 @@ fn prepare<'a>(
                 device.driver.value.as_str()
             )));
         }
-        if p.open_target.as_ref() != Some(target)
+        if &p.open_target != target
             || p.type_id != plan.type_id
             || p.revision != plan.revision
             || p.expected != plan.expected
@@ -388,7 +416,10 @@ fn prepare<'a>(
             if let IdentityState::Mismatched { gaps } =
                 hbs_bench::identity_state(expected, &facts.reported)
             {
-                return Err(error(format!("신원 불일치: {gaps:?}")));
+                return Err(error(format!(
+                    "신원 불일치: {}",
+                    crate::text::identity_gaps(&gaps)
+                )));
             }
         }
         let kind = registry
@@ -427,10 +458,11 @@ fn prepare<'a>(
                 Ok(confirm) => confirm,
                 Err(e) => {
                     skipped.push(format!(
-                        "{} {} {}: 쓸 수 없음({e:?})",
+                        "{} {} {}: 쓸 수 없음({})",
                         device.name.as_str(),
                         key.endpoint.as_str(),
-                        key.channel
+                        key.channel,
+                        crate::text::bench_error(&e)
                     ));
                     continue;
                 }
@@ -490,7 +522,10 @@ fn prepare<'a>(
         )?;
         let stored = reply::stored(&message, plan.revision);
         if stored != ExchangeOutcome::Done {
-            return Err(error(format!("안전 계획 저장: {stored:?}")));
+            return Err(error(format!(
+                "안전 계획 저장: {}",
+                crate::text::exchange_error(&stored)
+            )));
         }
         let key = &channels[0].entry.channel;
         host.link

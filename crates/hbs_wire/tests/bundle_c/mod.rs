@@ -239,9 +239,14 @@ fn open_reply_preserves_read_boundaries_endings_and_absence() {
         assert_eq!(decoded.value.encode().unwrap().get(), body);
     }
     let base = r#"{"device":"d1","identity":null,"endpoints":[],"sent":[],"received":VALUE}"#;
-    for invalid in ["[]", r#"[""]"#, r#"["0"]"#, r#"["zz"]"#] {
+    for invalid in ["[]", r#"[""]"#, r#"["0"]"#, r#"["zz"]"#, r#"["0D0A"]"#] {
         assert!(DeviceOpened::decode(&raw(&base.replace("VALUE", invalid))).is_err());
     }
+    let mut opened = DeviceOpened::decode(&raw(&base.replace("VALUE", r#"["0d0a"]"#)))
+        .unwrap()
+        .value;
+    opened.received = Some(vec!["0D0A".into()]);
+    assert!(opened.encode().is_err());
     let split = base.replace("VALUE", r#"["00","ff0a"]"#);
     assert_eq!(
         DeviceOpened::decode(&raw(&split))

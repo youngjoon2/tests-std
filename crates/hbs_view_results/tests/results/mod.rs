@@ -104,7 +104,6 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
             },
             Arc::from([]),
             Arc::from([]),
-            None,
         );
         show(&mut visual, &view, r);
         let shown = visual.update(|_, cx| view.read(cx).frame().shown.unwrap());
@@ -135,7 +134,6 @@ fn with_input(path: &Path, old: &str) -> RunResults {
             digest: step.input.clone(),
             text: Ok(Arc::new(old)),
         }]),
-        None,
     )
 }
 #[gpui::test]
@@ -287,7 +285,6 @@ fn opening_an_earlier_result_link_does_not_undo_the_users_later_navigation(
         RecordedDetails::default(),
         Arc::from([]),
         stored.into(),
-        None,
     );
     show(&mut v, &view, record);
     let target = v.update(|w, cx| {
@@ -346,7 +343,6 @@ fn many_results_are_virtual_and_unjudged_reasons_survive(cx: &mut TestAppContext
         RecordedDetails::default(),
         Arc::from([]),
         Arc::from([]),
-        None,
     );
     show(&mut v, &view, many);
     let f = v.update(|_, cx| view.read(cx).frame());
@@ -483,10 +479,16 @@ fn hand_iterations_and_absent_judgements_remain_distinct_from_attachment_faults(
         source: Source::Simulated,
         declaration,
         issues: Arc::from([Arc::from("사건 번호 다름")]),
-        lines: Arc::from([AttachmentLine {
-            raw: Arc::from(&b"broken item"[..]),
-            event: Err("읽기 실패".into()),
-        }]),
+        lines: Arc::from([
+            AttachmentLine {
+                raw: Arc::from(&b"broken item\n"[..]),
+                event: Err("읽기 실패".into()),
+            },
+            AttachmentLine {
+                raw: vec![b'A'; hbs_record::MAX_RECORD_LINE_BYTES].into(),
+                event: Err("2행 · 끝 LF 없음 · 4194304바이트".into()),
+            },
+        ]),
     };
     let details = RecordedDetails {
         verdicts: events
@@ -510,10 +512,16 @@ fn hand_iterations_and_absent_judgements_remain_distinct_from_attachment_faults(
         details,
         Arc::from([attachment]),
         Arc::from([]),
-        None,
     );
     show(&mut v, &view, r);
     let shown = v.update(|_, cx| view.read(cx).frame().shown.unwrap());
+    assert!(
+        shown
+            .notices
+            .iter()
+            .any(|s| s.as_ref() == "2행 · 끝 LF 없음 · 4194304바이트")
+    );
+    assert!(shown.notices.iter().all(|text| text.len() < 1024));
     assert_eq!(rounds.len(), 3);
     for scope in rounds {
         let hand_iteration = scope.iter.as_ref().unwrap();
@@ -550,7 +558,6 @@ fn hand_iterations_and_absent_judgements_remain_distinct_from_attachment_faults(
         RecordedDetails::default(),
         Arc::from([]),
         Arc::from([]),
-        None,
     );
     show(&mut v, &view, r);
     let shown = v.update(|_, cx| view.read(cx).frame().shown.unwrap());
@@ -597,7 +604,6 @@ fn two_files_keep_their_own_setup_test_evidence_and_teardown(cx: &mut TestAppCon
         },
         Arc::from([]),
         Arc::from([]),
-        None,
     );
     let (mut visual, view, _) = crate::support::open(cx);
     show(&mut visual, &view, record);
@@ -678,7 +684,6 @@ fn suite_setup_and_teardown_surround_the_recorded_test_and_evidence(cx: &mut Tes
         details,
         Arc::from([]),
         Arc::from([]),
-        None,
     );
     show(&mut visual, &view, record);
     let shown = visual.update(|_, cx| view.read(cx).frame().shown.unwrap());

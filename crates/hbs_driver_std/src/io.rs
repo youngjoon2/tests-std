@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub const DEVICE_QUEUE_MAX: usize = 8;
 pub const SLICE: Duration = Duration::from_millis(10);
 pub fn error(kind: ErrorKind, detail: impl Into<String>) -> DeviceError {
     DeviceError {
@@ -276,7 +277,7 @@ pub fn start(
     } else {
         None
     };
-    let (sender, receiver) = mpsc::sync_channel(8);
+    let (sender, receiver) = mpsc::sync_channel(DEVICE_QUEUE_MAX);
     let cancellation = Arc::new(Mutex::new(Cancellation {
         call: None,
         cancelled: false,

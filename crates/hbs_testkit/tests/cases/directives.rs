@@ -425,3 +425,38 @@ fn grip_setup_failure_answers_nothing_and_names_the_resource() {
     assert_eq!(layout.journal(), b"# arg --one\n");
     layout.remove();
 }
+
+#[test]
+fn journal_change_armed_before_read_observes_a_racing_append_and_only_complete_lines() {
+    if supervise(
+        "cases::directives::journal_change_armed_before_read_observes_a_racing_append_and_only_complete_lines",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let dir = scratch_dir("journal-change");
+    let path = dir.join("events");
+    fs::write(&path, b"initial\nmar").unwrap();
+    hbs_testkit::wait_for_journal_line(&path, Duration::ZERO, |line| line == "initial").unwrap();
+    assert_eq!(
+        hbs_testkit::wait_for_journal_line(&path, Duration::ZERO, |line| line == "mar")
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::TimedOut
+    );
+    let writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    let written = std::cell::Cell::new(false);
+    hbs_testkit::wait_for_journal_line(&path, Duration::from_secs(5), |line| {
+        if line == "initial" && !written.replace(true) {
+            // The initial read already took its snapshot. Append before the observer starts waiting.
+            (&writer).write_all(b"ker\n").unwrap();
+            writer.sync_all().unwrap();
+        }
+        line == "marker"
+    })
+    .unwrap();
+    assert!(written.get());
+    drop(writer);
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -125,6 +125,8 @@
    | 1단계 계획 fixture | 파일이 아니라 `hbs_plan`의 `src/fixtures/`의 값이다. `hbs_plan`과 `hbs_engine`의 시험이 쓴다(`hbs_plan.md` 4.13.4) |
 
 6. **2단계로 다시 낸 1단계 실행의 `err`.** `a_<id>`는 기록과 대화록이다. 2단계 적재로 돈 그 실행의 `err`(S2-N16b가 고정한다)에는 1단계의 기대(`hbs_cli.md` 10절)에 2단계 검사의 경고(`hbs_plan.md` 4.13.4: `needs-hold`, `energize-unset`, 그리고 2단계 std 팩의 쌍 `output` 때문에 `peer_faults` 6행 `main.on`의 `left-held`)와 레지스트리 문제의 줄(사용자 자리를 읽지 않음, `hbs_cli.md` 20.9절)이 더해졌다. 계약 변경 S3-CS 뒤로 `hbs.exe`는 사용자 자리를 읽고, 사용자 팩이 없는 PC에서는 그 줄이 없다(덧붙임 7).
+판정 30.3에서 같은 std 0.3.0의 기술 바이트를 고쳐 2단계 머리 17개, 대화록 16개와 다이제스트 파일 4개를 다시 냈다. 다이제스트 블록은 들여쓰기 두 칸을 제거한 각 줄과 끝 LF를 UTF-8로 이어 SHA-256으로 센다. 제품 실행 파일을 거치지 않고 Node.js `crypto.createHash("sha256")`로 `registry.txt`, `demo.txt`, `runs.txt`의 각 블록과 대조한다.
+
 7. **3단계 전의 재발행(계약 변경 S3-CS 행 CS-c, N 계획 T-6 (i), ADR 0032 S).** 3단계가 2단계 기준의 바이트를 바꾸는 까닭 셋(std 팩 개정 0.3.0, 제품 팩 확인으로 std의 상태가 `product`, 명령줄이 사용자 팩 자리를 읽음)을 한 꾸러미가 모아 1·2단계 기준을 제자리에서 한 번 다시 냈다. 옆에 옛 std를 얼려 두지 않았다(ADR 0032 S): 제품 길의 시험이 std 둘을 다루게 된다.
    - **다시 낸 파일 서른일곱.** 기록 열다섯(`fixtures/s2/runs/`의 `a_fail_current`, `a_fail_teardown`, `a_foreign_setpoint`, `a_limit_static`, `a_no_verdict`, `a_nothing`, `a_pass`, `a_peer_faults`, `a_sim_lost`, `pair`, `s1_boot`, `s2_flash`, `s3_cycle`, `stream_faults`, `suite`의 `.run.jsonl`), 데모 기록 둘(`fixtures/s2/demo/runs/demo_fan.run.jsonl`, `demo_fan_limit.run.jsonl`), 대화록 열다섯(`fixtures/s2/transcripts/`의 `a_fail_current`, `a_fail_teardown`, `a_foreign_setpoint`, `a_no_verdict`, `a_pass`, `a_peer_faults`, `a_sim_faults`, `a_sim_lost`, `pair`, `s1_boot`, `s2_flash`, `s3_cycle`, `sim_streams`, `stream_faults`, `suite`의 `.transcript`), 데모 대화록 하나(`fixtures/s2/demo/transcripts/demo_fan.transcript`), 다이제스트 넷(`registry.txt`, `std.txt`, `runs.txt`, `demo.txt`).
    - **바뀐 것.** 기록은 머리 줄 하나만: `registry`, `input_digest`, 타입 입력의 `in`(std `supply.type.toml`, `debugger.type.toml`), std 팩 항목(`0.3.0`, 새 팩 다이제스트, `state` `product`), 그리고 사용자 자리의 항목 `{"place":"user","state":"not_read"}`이 빠졌다(사용자 팩이 없는 PC의 답). 대화록은 `initialize` 두 줄의 `manifest_sha256`만. 다이제스트 파일은 위 "다이제스트 파일의 두 꼴"의 재발행 글머리의 블록과 `std.txt`의 세 줄만. 판 줄(`record`, `hbs-transcript 1 bundle B`, `hbs-digests 1`)은 오르지 않았다(등록부 5절: 내용만 바뀌었다). 묶음 A·B의 메시지와 기록 줄의 꼴은 그대로다.
@@ -238,7 +240,7 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | 제품 `templates/<이름>/{pack.toml,*.driver.toml}` 네 팩 | 계약 34c/35 | 매니페스트 version, `# hbs-descriptor 1` | 복호·타입·digest·선언한 표준 바이트, 모두 템플릿(미검증) | 적합성/CLI, 드라이버 |
 | `s3/conformance/{malformed,wrong_sim}/` | 계약 34c | 각 pack version | 문법 거부 / 독립 쌍둥이와 값 불일치 | hbs_cli 시험, N6c/N6 |
 | `s3/conformance/refusals.cases` | 계약 34c | `hbs-conformance-refusals 1` | 거부 단계와 원인 | 같은 쪽 |
-| `s3/digests/conformance.txt` | 계약 34c | `hbs-conformance-digests 1` | 파일 SHA-256와 정렬된 pack 내용 해시 | hbs_cli 시험 |
+| `s3/digests/conformance.txt` | 계약 34c | `hbs-conformance-digests 2` | 파일 SHA-256와 정렬된 pack 내용 해시. 판 2는 Modbus 국번의 출처를 바로잡은 기술 파일과 해당 팩의 해시 | hbs_cli 시험 |
 
 `templates`는 설치 팩 발견 자리 밖의 제품 데이터이며 `packs/std`/레지스트리 digest에 넣지 않는다. 표준과 지은 값의 경계, 독립 상대의 한계는 `docs/interfaces/conformance.md`다. 이 행은 s2 자료를 고치지 않는다.
 

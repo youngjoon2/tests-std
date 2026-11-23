@@ -459,13 +459,14 @@ fn an_uncancellable_callback_hits_the_process_deadline_without_overlapping_safet
     let invoke = pending(
         &mut connection,
         Method::DeviceInvoke,
-        &call("uncancellable", 10000),
+        // Its request deadline exceeds the bounded supervisor. Only adapter EOF ends this case.
+        &call("uncancellable", 3_600_000),
     );
     entered(&mut events);
-    let started = std::time::Instant::now();
     let (code, journal, stderr, _) = finish(connection, events, journal);
     assert_eq!(code, 72);
-    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert!(journal.contains("invoke EXAMPLE1 c1 uncancellable"));
+    assert!(!journal.contains("released c1"));
     assert!(!journal.contains("safe "));
     assert_eq!(journal.matches("cancel c1").count(), 1);
     assert!(!stderr.contains("eof-safe end"));

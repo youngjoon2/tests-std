@@ -149,7 +149,7 @@ impl<'a> BenchDriver<'a> {
             instance: self.device.name.as_str().into(),
             driver: self.device.driver.value.as_str().into(),
             address: machine::DeviceKey::for_device(self.device)
-                .map_err(|e| error(format!("장비 주소: {e:?}")))?
+                .map_err(|e| error(crate::text::address_error(e)))?
                 .as_str()
                 .into(),
             unit: self.device.unit.map(|u| u.to_string()),
@@ -195,10 +195,13 @@ impl DriverHost {
         let mut keys = Vec::new();
         for d in devices {
             let name = &d.device.name;
-            keys.push(
-                machine::DeviceKey::for_device(d.device)
-                    .map_err(|e| error(format!("장비 {}: {e:?}", name.as_str())))?,
-            );
+            keys.push(machine::DeviceKey::for_device(d.device).map_err(|e| {
+                error(format!(
+                    "장비 {}: {}",
+                    name.as_str(),
+                    crate::text::address_error(e)
+                ))
+            })?);
             link.launch(d.launch.clone()).map_err(CliError::Link)?;
             let message = exchange(
                 &mut link,
@@ -206,8 +209,14 @@ impl DriverHost {
                 ControlRequest::Initialize(d.initialize.clone()),
                 err,
             )?;
-            let info = reply::initialization(&message, &d.initialize.manifest_sha256)
-                .map_err(|e| error(format!("{}: {:?}", name.as_str(), e.detail())))?;
+            let info =
+                reply::initialization(&message, &d.initialize.manifest_sha256).map_err(|e| {
+                    error(format!(
+                        "{}: {}",
+                        name.as_str(),
+                        e.reason(HostLimits::PRODUCT.sim_reply)
+                    ))
+                })?;
             let stamp = link.process_stamp(name).map_err(CliError::Link)?;
             owner.adapters.push(machine::AdapterOwner {
                 process: machine::ProcessIdentity {
@@ -267,8 +276,15 @@ impl DriverHost {
             err,
         )?;
         let mut facts =
-            reply::opened_device(&message, &d.device.name, wired, &d.declaration, units)
-                .map_err(|e| error(format!("{}: {:?}", d.device.name.as_str(), e.detail())))?;
+            reply::opened_device(&message, &d.device.name, wired, &d.declaration, units).map_err(
+                |e| {
+                    error(format!(
+                        "{}: {}",
+                        d.device.name.as_str(),
+                        e.reason(HostLimits::PRODUCT.sim_reply)
+                    ))
+                },
+            )?;
         if matches!(
             d.descriptor.descriptor.identify,
             hbs_bench::descriptor::IdentifyDecl::None { .. }
@@ -292,20 +308,31 @@ impl DriverHost {
             .map(std::time::Duration::from_millis)
             .unwrap_or(HostLimits::PRODUCT.reap);
         let processes = self.link.finish(limit, err);
-        let uncertain = processes
+        let mut failures = processes
             .iter()
-            .filter(|(_, r)| !matches!(r, hbs_rpc::Reaped::Exited(_)))
+            .filter_map(|(name, state)| match state {
+                hbs_rpc::Reaped::Exited(_) => None,
+                hbs_rpc::Reaped::StillRunning => Some(format!("{}: 아직 실행 중", name.as_str())),
+                hbs_rpc::Reaped::Failed(e) => Some(format!("{}: {}", name.as_str(), e.detail)),
+            })
             .collect::<Vec<_>>();
-        if !uncertain.is_empty() {
+        if !failures.is_empty() {
+            if let Err(cause) = result {
+                failures.push(crate::text::bench_error(&cause));
+            }
             return Err(error(format!(
-                "장비 프로세스 종료 확인 못 함: {uncertain:?}, 앞선 오류: {:?}",
-                result.err()
+                "장비 프로세스 종료 확인 못 함: {}",
+                failures.join(" · ")
             )));
         }
         match (result, self.locks.release()) {
             (Ok(value), Ok(())) => Ok(value),
             (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),
-            (Err(e), Err(cleanup)) => Err(error(format!("{e:?}, 잠금 해제: {cleanup:?}"))),
+            (Err(e), Err(cleanup)) => Err(error(format!(
+                "{}, 잠금 해제: {}",
+                crate::text::bench_error(&e),
+                crate::text::bench_error(&cleanup)
+            ))),
         }
     }
 }
@@ -344,7 +371,13 @@ pub(super) fn answer(
                 answer: Answer::Reply(message),
                 ..
             }) if got == ticket => return Ok(message),
-            other => return Err(error(format!("장비 {}: {other:?}", name.as_str()))),
+            other => {
+                return Err(error(format!(
+                    "장비 {}: {}",
+                    name.as_str(),
+                    event_error(other)
+                )));
+            }
         }
     }
 }
@@ -365,6 +398,45 @@ pub(super) fn close(
     )?;
     match reply::closed(&message) {
         reply::Closing::Done => Ok(()),
-        other => Err(error(format!("{} 닫기: {other:?}", connection.as_str()))),
+        reply::Closing::Answered { kind, detail } => Err(error(format!(
+            "{}: {}",
+            connection.as_str(),
+            crate::text::closing_error(kind, detail.as_deref())
+        ))),
+        reply::Closing::NotUnderstood(raw) => Err(error(format!(
+            "{}: {}",
+            connection.as_str(),
+            crate::text::closing_not_understood(&raw)
+        ))),
+    }
+}
+
+pub(super) fn event_error(event: Option<LinkEvent>) -> String {
+    match event {
+        None => "응답 기한이 지남".into(),
+        Some(LinkEvent::Lost {
+            endpoint, detail, ..
+        }) => format!(
+            "{} 연결 상실 · {}",
+            endpoint.as_str(),
+            crate::text::detail_text(&detail)
+        ),
+        Some(LinkEvent::Answer { answer, .. }) => match answer {
+            Answer::Reply(message) => format!("다른 요청의 답 · {}", message.raw()),
+            Answer::Lost(reason) | Answer::NotWritten(reason) => {
+                reason.reason(HostLimits::PRODUCT.sim_reply)
+            }
+            Answer::Elapsed => "응답 기한이 지남".into(),
+        },
+        Some(LinkEvent::Stream { endpoint, message }) => {
+            format!("{} · {}", endpoint.as_str(), message.raw())
+        }
+        Some(LinkEvent::Diagnostic { bytes, .. }) => String::from_utf8_lossy(&bytes).into_owned(),
+        Some(LinkEvent::Device { endpoint, .. }) => {
+            format!("{}의 장비 사건 · 요청한 답을 받지 못함", endpoint.as_str())
+        }
+        Some(LinkEvent::Host(_) | LinkEvent::Engine(_)) => {
+            "호스트 사건 · 요청한 답을 받지 못함".into()
+        }
     }
 }

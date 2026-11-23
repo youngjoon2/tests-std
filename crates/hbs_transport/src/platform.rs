@@ -17,8 +17,26 @@ pub fn open(
     settings: ChannelSettings,
     deadline: Instant,
 ) -> Result<Box<dyn Channel>, TransportError> {
+    open_with(address, settings, deadline, open_system)
+}
+
+/// All open paths validate their arguments before the OS backend is reachable.
+fn open_with<T>(
+    address: TransportAddress,
+    settings: ChannelSettings,
+    deadline: Instant,
+    backend: impl FnOnce(TransportAddress, ChannelSettings, Instant) -> Result<T, TransportError>,
+) -> Result<T, TransportError> {
     validate_open(address, settings)?;
     check_deadline(deadline, "open")?;
+    backend(address, settings, deadline)
+}
+
+fn open_system(
+    address: TransportAddress,
+    settings: ChannelSettings,
+    deadline: Instant,
+) -> Result<Box<dyn Channel>, TransportError> {
     match (address, settings) {
         (TransportAddress::Tcp { ip, port }, ChannelSettings::Tcp) => {
             let device = tcp::Tcp::open(ip, port, deadline)?;
@@ -176,3 +194,44 @@ fn io_error(error: io::Error, operation: &'static str, opening: bool) -> Transpo
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod open_tests {
+    use super::*;
+    use crate::{FlowControl, Parity, SerialSettings, StopBits};
+
+    /// E3/A2 F14: even if the validation order regresses, the only backend in this test is a panic.
+    #[test]
+    fn invalid_and_expired_opens_never_reach_the_backend() {
+        let serial = ChannelSettings::Serial(SerialSettings {
+            baud: 9600,
+            data_bits: 8,
+            parity: Parity::None,
+            stop_bits: StopBits::One,
+            flow: FlowControl::None,
+            dtr: false,
+            rts: false,
+        });
+        let com = TransportAddress::Serial { com: 99 };
+        let tcp = TransportAddress::Tcp {
+            ip: [192, 0, 2, 1],
+            port: 1234,
+        };
+        let now = Instant::now();
+        for (address, settings, deadline, expected) in [
+            (com, serial, now, TransportErrorKind::Timeout),
+            (tcp, ChannelSettings::Tcp, now, TransportErrorKind::Timeout),
+            (
+                tcp,
+                serial,
+                now + Duration::from_secs(10),
+                TransportErrorKind::Settings(SettingsProblem::TransportMismatch),
+            ),
+        ] {
+            let result: Result<(), _> = open_with(address, settings, deadline, |_, _, _| {
+                panic!("operating-system opener reached")
+            });
+            assert_eq!(result.unwrap_err().kind, expected);
+        }
+    }
+}

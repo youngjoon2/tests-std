@@ -456,7 +456,7 @@ fn survivor(
         unit: None,
         type_id: type_id("demo.fan", 1),
         position: None,
-        open_target: Some(vec![]),
+        open_target: vec![],
         driver: type_name(driver),
         profile: name("rig_a"),
         revision: 3,
@@ -532,6 +532,30 @@ fn standalone_safe_uses_only_surviving_addresses_and_preserves_every_refusal() {
             .iter()
             .all(|e| e.channel != key || e.recovery.as_ref().unwrap().address != plan.address)
     );
+}
+
+#[test]
+fn unreadable_equipment_registry_names_each_unconfirmed_channel() {
+    if support::supervised(
+        "bench_run::unreadable_equipment_registry_names_each_unconfirmed_channel",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    let (key, _) = survivor(&case, 2, "demo.fan_ascii", "EXAMPLE0001");
+    fs::write(case.project.join(hbs_files::PROJECT_FILE), b"[bad").unwrap();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let request = hbs_cli::SafeRequest {
+        bench: case.bench(2),
+    };
+    let result = hbs_cli::safe(&request, &case.install, &case.root, &mut out, &mut err);
+    assert_eq!(result, Ok(SafeCode::Unconfirmed));
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("fan ep1 ep1"), "{out}");
+    assert!(out.contains(hbs_files::PROJECT_FILE), "{out}");
+    assert!(!err.is_empty());
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    assert!(store.survivors().unwrap().iter().any(|s| s.channel == key));
 }
 
 #[test]
@@ -643,7 +667,7 @@ fn required_target_is_checked_before_open_and_saved_substitution_is_replayed() {
     )
     .unwrap();
     let saved = store.survivors().unwrap().remove(0).recovery.unwrap();
-    assert_eq!(saved.open_target, Some(vec![(name("node"), "7".into())]));
+    assert_eq!(saved.open_target, vec![(name("node"), "7".into())]);
     assert_eq!(saved.actions[0].order, 2);
     fs::remove_file(&profile).unwrap();
     safe_result(&case, bench_file, SafeCode::Confirmed);

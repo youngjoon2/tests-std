@@ -99,7 +99,7 @@ fn every_byte_boundary_reads_exact_bytes_and_one_more_refuses_before_decoding() 
 #[test]
 fn lines_count_bytes_not_scalars_and_exclude_only_first_bom_and_line_endings() {
     let limits = InputClass::Test.limits();
-    for ending in ["\n", "\r\n", "\r", ""] {
+    for ending in ["\n", "\r\n", ""] {
         let text = format!("\u{feff}{}{ending}", "가".repeat(21_845) + "a");
         assert_eq!(check_input_limits(text.as_bytes(), limits), Ok(()));
         let text = format!("\u{feff}{}{ending}", "가".repeat(21_845) + "ab");
@@ -112,6 +112,24 @@ fn lines_count_bytes_not_scalars_and_exclude_only_first_bom_and_line_endings() {
             })
         );
     }
+    let single_cr = format!("{}\r{}\n", "a".repeat(40_000), "b".repeat(40_000));
+    assert_eq!(
+        check_input_limits(single_cr.as_bytes(), limits),
+        Err(InputLimitExceeded::Line {
+            line: 1,
+            size: 80_001,
+            limit: 65_536
+        })
+    );
+    let trailing_cr = format!("{}\r", "a".repeat(65_536));
+    assert_eq!(
+        check_input_limits(trailing_cr.as_bytes(), limits),
+        Err(InputLimitExceeded::Line {
+            line: 1,
+            size: 65_537,
+            limit: 65_536
+        })
+    );
     let second = format!(
         "ok\r\n\u{feff}{}\n{}",
         "a".repeat(65_534),

@@ -140,7 +140,7 @@ through는 그 시각까지 보지 못한/잡고 있는 항목이 없다는 증�
 
 hbs-adapter-rig는 제품 배치에 들지 않는 testBins 실행 파일이다. 실제 장치·포트·네트워크를 열지 않는다. 설치 전 인자·일지 실패는 코드 74이며 stdout을 열지 않는다.
 
-N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `--case <idle|blocked|grace|safe-failure|stream> --journal <절대 경로>`다. 일지는 target 아래 scratch의 새 파일로만 만들며, 기존 파일·쓰기 실패면 서빙 전에 실패한다. 환경 변수·숨은 옵션이 없다. 호출 읽음, 취소 수신, 안전 항목·유예 완료, 마지막 end를 일지에 순서대로 flush한다. 시작 판은 `hbs-adapter-journal 1`이다. 각 항목은 한 LF 줄이며 장치·호출 식별은 EXAMPLE 같은 손 값이다. 기다림은 요청 수신·EOF·취소·프로세스 끝 사건으로 풀며 sleep하지 않는다. 실제 런타임을 복제한 가짜 서버나 소스 재사용은 없다.
+N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `--case <idle|blocked|grace|safe-failure|stream> --journal <절대 경로> [--after-owner-exit]`다. 일지는 target 아래 scratch의 새 파일로만 만들며, 기존 파일·쓰기 실패면 서빙 전에 실패한다. 환경 변수·숨은 옵션이 없다. 호출 읽음, 취소 수신, 안전 항목·유예 완료, 마지막 end를 일지에 순서대로 flush한다. 시작 판은 `hbs-adapter-journal 1`이다. 각 항목은 한 LF 줄이며 장치·호출 식별은 EXAMPLE 같은 손 값이다. 기다림은 요청 수신·EOF·취소·프로세스 끝 사건으로 풀며 sleep하지 않는다. 실제 런타임을 복제한 가짜 서버나 소스 재사용은 없다.
 
 | 일지 줄 | 뜻 |
 |---|---|
@@ -194,4 +194,4 @@ wire가 별도 기한을 싣지 않는 store/subscribe/close/health/kick/tunnel 
 
 IO 작업자가 OutputSender에 성공적으로 넘긴 바이트 알림은 그 IO 완료 응답보다 먼저 stdout에 넘긴다. 완료 큐가 출력 큐를 앞지를 수 있으므로, 완료 처리에서 원자적인 출력 경계를 배출한 뒤 답을 쓴다. EOF 종료는 stdout Receipt뿐 아니라 아직 dispatch에 남은 출력도 없어야 한다. 확인 응답이 없는 마지막 안전 명령을 완료 답 또는 프로세스 종료가 앞질러 잃는 일을 막는다. 핵심 회귀는 완료를 먼저 꺼낸 큐 상태와 실제 8채널 ASCII 안전화 바이트 전체를 각각 단언한다.
 
-부모 종료 시험의 rig 선택 `--after-owner-exit`은 일지 폴더의 `owner-exit.barrier` 공유 잠금이 풀려야 첫 안전 항목을 실행한다. 감독자는 부모의 종료를 확인한 뒤 독점 잠금을 놓는다. 따라서 EOF 안전 진단을 쓸 때 부모의 파이프 읽기 손잡이도 닫혀 있다.
+부모 종료 시험의 rig 선택 `--after-owner-exit`은 일지 폴더의 `owner-exit.barrier` 공유 잠금이 풀려야 첫 안전 항목을 실행한다. 감독자는 부모의 종료를 확인한 뒤 독점 잠금을 놓는다. 이 갈래에서 EOF 안전 진단을 쓸 때 부모의 파이프 읽기 손잡이도 닫혀 있다. idle의 다른 갈래는 부모가 stdin을 먼저 닫고 어댑터의 자발적 종료를 관찰한 뒤 감독자가 부모를 끝낸다. 양쪽 모두 같은 두 채널을 같은 차례로 안전화하고 닫는다. 앞 갈래의 진단 쓰기 실패는 74, 뒤 갈래의 정상 EOF는 0이다.

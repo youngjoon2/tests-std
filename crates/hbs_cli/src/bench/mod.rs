@@ -36,9 +36,20 @@ pub(super) fn load_bench(
         .and_then(|name| name.strip_suffix(".bench.toml"))
         .ok_or_else(|| error("벤치 파일 이름은 <이름>.bench.toml이어야 함"))?;
     let decoded = hbs_bench::decode_bench(&tree, Some(expected));
-    let bench = decoded
-        .value
-        .ok_or_else(|| error(format!("벤치 복호: {:?}", decoded.diagnostics)))?;
+    let bench = decoded.value.ok_or_else(|| {
+        error(format!(
+            "벤치 복호: {}",
+            decoded
+                .diagnostics
+                .iter()
+                .map(|d| format!(
+                    "{}..{} {} {}",
+                    d.range.start, d.range.end, d.kind.0, d.message
+                ))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        ))
+    })?;
     Ok((file, bench))
 }
 
@@ -98,8 +109,13 @@ fn distinct_ports<'a>(
 ) -> Result<(), String> {
     let mut seen = Vec::new();
     for device in devices {
-        let key = hbs_machine_store::write::DeviceKey::for_device(device)
-            .map_err(|e| format!("{}: {e:?}", device.name.as_str()))?;
+        let key = hbs_machine_store::write::DeviceKey::for_device(device).map_err(|e| {
+            format!(
+                "{}: {}",
+                device.name.as_str(),
+                crate::text::address_error(e)
+            )
+        })?;
         if let Some((_, other)) = seen.iter().find(|(used, _)| used == &key) {
             return Err(format!(
                 "같은 포트 {}에 장비 {}와 {}가 있음. 한 어댑터의 여러 인스턴스는 4단계에서 지원한다",
@@ -154,7 +170,10 @@ fn show_probe(
     };
     line(out, format!("{label} 신원: {state}"))?;
     if let hbs_bench::IdentityState::Mismatched { gaps } = identity {
-        line(out, format!("{label} 신원 차이: {gaps:?}"))?;
+        line(
+            out,
+            format!("{label} 신원 차이: {}", crate::text::identity_gaps(&gaps)),
+        )?;
     }
     if let Some(lines) = &facts.control_lines {
         line(
@@ -210,7 +229,11 @@ pub(crate) fn probe(
                 code = crate::ProbeCode::Unanswered;
                 line(
                     err,
-                    format!("hbs: {} 탐침: 쓸 수 없음({e:?})", device.name.as_str()),
+                    format!(
+                        "hbs: {} 탐침: 쓸 수 없음({})",
+                        device.name.as_str(),
+                        crate::text::bench_error(&e)
+                    ),
                 )
             }
         };

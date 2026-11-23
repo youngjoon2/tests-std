@@ -14,8 +14,16 @@ pub enum ProtocolFault {
 /// Why control ended; this is not a claim that the engine process or its devices stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineEnd {
+    Unknown,
+    Remote(ErrorObject),
     Transport(hbs_rpc::EndReason),
     Protocol(ProtocolFault),
+}
+
+impl EngineEnd {
+    pub(crate) fn transport_end(reason: Option<hbs_rpc::EndReason>) -> Self {
+        reason.map_or(Self::Unknown, Self::Transport)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,4 +55,17 @@ pub enum ClientEvent {
     /// Diagnostics are raw bytes, not an invented protocol message or UTF-8 replacement.
     Stderr(Vec<u8>),
     StderrDropped(hbs_rpc::StderrLoss),
+}
+
+#[cfg(test)]
+mod end_reason {
+    use super::*;
+    #[test]
+    fn an_exhausted_event_stream_preserves_only_an_observed_transport_cause() {
+        assert_eq!(EngineEnd::transport_end(None), EngineEnd::Unknown);
+        assert_eq!(
+            EngineEnd::transport_end(Some(hbs_rpc::EndReason::OwnerDropped)),
+            EngineEnd::Transport(hbs_rpc::EndReason::OwnerDropped)
+        );
+    }
 }

@@ -178,8 +178,8 @@ pub enum IntentKind {
 pub struct RecoveryPlan {
     pub type_id: hbs_schema::TypeId,
     pub position: Option<Name>,
-    /// All resolved driver target keys, including declared defaults. Missing in older records.
-    pub open_target: Option<Vec<(Name, String)>>,
+    /// All resolved driver target keys, including declared defaults. Empty when there are no keys.
+    pub open_target: Vec<(Name, String)>,
     pub address: DeviceKey,
     pub unit: Option<u32>,
     pub driver: TypeName,
@@ -202,7 +202,7 @@ pub struct Survivor {
     pub channel: ChannelKey,
     pub owner: Owner,
     pub intent: IntentKind,
-    /// Absent for an image change or an intention written before recovery plans were recorded.
+    /// Required for energize, absent for an image change.
     pub recovery: Option<RecoveryPlan>,
 }
 

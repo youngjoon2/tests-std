@@ -5,10 +5,33 @@ use hbs_record::{EventBody, ResourceEvent, ResourceOp, ResourceOutcome};
 use hbs_schema::Source;
 use std::collections::HashMap;
 
-fn failure(path: &Path, error: impl std::fmt::Debug) -> ResultsError {
-    ResultsError::Read {
-        path: path.into(),
-        detail: format!("{error:?}").into(),
+fn store_reason(error: &hbs_run_store::StoreError) -> String {
+    match error {
+        hbs_run_store::StoreError::MissingLf { number, raw } => {
+            format!("{number}행 · 끝 LF 없음 · {}바이트", raw.len())
+        }
+        hbs_run_store::StoreError::LineTooLong { number, limit } => {
+            format!("{number}행 · 기록 줄 {limit}바이트 초과")
+        }
+        other => format!("{other:?}"),
+    }
+}
+fn failure(path: &Path, error: hbs_run_store::StoreError) -> ResultsError {
+    match error {
+        hbs_run_store::StoreError::MissingLf { number, raw } => ResultsError::MissingLf {
+            path: path.join("run.jsonl").into(),
+            number,
+            raw: raw.into(),
+        },
+        hbs_run_store::StoreError::LineTooLong { number, limit } => ResultsError::LineTooLong {
+            path: path.join("run.jsonl").into(),
+            number,
+            limit,
+        },
+        other => ResultsError::Read {
+            path: path.into(),
+            detail: store_reason(&other).into(),
+        },
     }
 }
 
@@ -25,7 +48,7 @@ fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -
         issues.push(format!("기록의 첨부 경로가 핸들의 경로 {expected_path}와 다름").into());
     } else {
         match hbs_run_store::read_attachment_lines(folder, &resource.handle) {
-            Err(error) => issues.push(format!("{error:?}").into()),
+            Err(error) => issues.push(store_reason(&error).into()),
             Ok(items) => {
                 if let Some(count) = resource.items
                     && count != items.len() as u64
@@ -34,7 +57,7 @@ fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -
                         .push(format!("기록의 첨부 줄 수 {count}, 읽은 수 {}", items.len()).into());
                 }
                 for (index, line) in items.into_iter().enumerate() {
-                    let event = line.event.map_err(|e| Arc::<str>::from(format!("{e:?}")));
+                    let event = line.event.map_err(|e| Arc::<str>::from(store_reason(&e)));
                     match &event {
                         Ok(value) => {
                             if value.n != index as u64 {
@@ -159,7 +182,6 @@ fn read_record(
         details,
         attachments.into(),
         inputs.into(),
-        folded.trailing.map(Arc::from),
     )))
 }
 

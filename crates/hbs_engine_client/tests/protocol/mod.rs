@@ -70,6 +70,7 @@ fn unknown_start_answers_are_unknown_but_remote_and_unknown_refusal_data_are_ret
         "start-unknown",
         "start-target",
         "start-member",
+        "outcome",
         "remote",
         "refusal-unknown",
     ] {
@@ -79,6 +80,21 @@ fn unknown_start_answers_are_unknown_but_remote_and_unknown_refusal_data_are_ret
         handshake(&mut control);
         let result = block_on(control.start(request(BOOT, c::Method::Start)));
         match (name, result) {
+            (
+                "outcome",
+                Ok(StartOutcome::OutcomeUnknown {
+                    reason: EngineEnd::Remote(error),
+                }),
+            ) => {
+                assert_eq!(error.code, 102);
+                assert_eq!(error.message, "시작 확인 불가");
+                assert_eq!(error.data.detail.as_deref(), Some("example evidence"));
+                assert_eq!(ended(&mut events), EngineEnd::Remote(error.clone()));
+                assert_eq!(
+                    block_on(control.start(request(BOOT, c::Method::Start))),
+                    Err(ClientError::Ended(EngineEnd::Remote(error)))
+                );
+            }
             ("remote", Err(ClientError::Remote(value))) => {
                 assert_eq!(value.code, 107);
                 assert_eq!(value.message, "엔진이 쓴 글 그대로");

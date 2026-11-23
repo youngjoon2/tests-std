@@ -29,16 +29,21 @@ fn owner_entry() {
         return;
     };
     let folder = std::env::current_dir().unwrap();
+    let eof_first = case == "idle-eof-first";
+    let rig_case = if eof_first { "idle" } else { &case };
+    let mut args = vec![
+        "--case".into(),
+        rig_case.into(),
+        "--journal".into(),
+        folder.join("adapter.journal").into_os_string(),
+    ];
+    if !eof_first {
+        args.push("--after-owner-exit".into());
+    }
     let (mut adapter, mut events) = block_on(hbs_rpc::connect_device(
         LaunchSpec {
             executable: support::built("hbs-adapter-rig.exe"),
-            args: vec![
-                "--case".into(),
-                case.clone().into(),
-                "--journal".into(),
-                folder.join("adapter.journal").into_os_string(),
-                "--after-owner-exit".into(),
-            ],
+            args,
             cwd: folder,
             environment: Environment::ExplicitOnly(Vec::new()),
             termination: Termination::SafeOnEof,
@@ -94,7 +99,7 @@ fn owner_entry() {
                 .collect(),
         },
     );
-    let pending = if case != "idle" {
+    let pending = if rig_case != "idle" {
         let body = device::Invoke {
             device: "EXAMPLE1".into(),
             endpoint: "supply".into(),
@@ -127,6 +132,18 @@ fn owner_entry() {
     } else {
         None
     };
+    if eof_first {
+        // Keep the owner's readers alive until the adapter has observed EOF and exited.
+        adapter.close_stdin();
+        let end = adapter.reap_within(LIMIT);
+        assert!(
+            matches!(
+                end,
+                hbs_rpc::Reaped::Exited(hbs_rpc::Exit { code: Some(0) })
+            ),
+            "{end:?}"
+        );
+    }
     // Marker is after the saved-plan reply and callback-entry event, not a time delay.
     println!("EXAMPLE_ENGINE_READY");
     std::io::stdout().flush().unwrap();
@@ -143,13 +160,16 @@ fn ending_only_the_engine_owner_keeps_the_adapter_alive_for_saved_plan_and_flash
     ) {
         return;
     }
-    for case in ["idle", "blocked", "grace"] {
+    for case in ["idle-eof-first", "idle", "blocked", "grace"] {
         let folder = support::case_folder().join(case);
         fs::create_dir(&folder).unwrap();
         // Kernel handle teardown is not an atomic observation across the three pipes.
         // Release the fixture's safety callback only once the owner is signalled dead.
-        let barrier = fs::File::create_new(folder.join("owner-exit.barrier")).unwrap();
-        barrier.lock().unwrap();
+        let barrier = (case != "idle-eof-first").then(|| {
+            let barrier = fs::File::create_new(folder.join("owner-exit.barrier")).unwrap();
+            barrier.lock().unwrap();
+            barrier
+        });
         let args = [
             "--exact",
             "gate::crash::owner_entry",
@@ -169,7 +189,9 @@ fn ending_only_the_engine_owner_keeps_the_adapter_alive_for_saved_plan_and_flash
             support::PROGRAM,
         );
         owner.end_root_after(b"EXAMPLE_ENGINE_READY");
-        barrier.unlock().unwrap();
+        if let Some(barrier) = barrier {
+            barrier.unlock().unwrap();
+        }
         let ended = owner.finish();
         assert_eq!(ended.exit_code, Some(99));
         let journal = fs::read_to_string(folder.join("adapter.journal")).unwrap();
@@ -181,13 +203,15 @@ fn ending_only_the_engine_owner_keeps_the_adapter_alive_for_saved_plan_and_flash
             ["safe EXAMPLE1 a off", "safe EXAMPLE1 b off"],
             "{case}: {journal}"
         );
-        // Killing the owner also removes the reader for the EOF diagnostics on stderr.
-        // Its write failure is IO even without an outstanding invoke response.
-        assert!(
-            journal.ends_with("close EXAMPLE1\nend 74\n"),
-            "{case}: {journal}"
-        );
-        if case != "idle" {
+        // Both orders complete the same plan; the parent's reader is gone only in
+        // the owner-first case, giving the adapter its separate diagnostic IO exit.
+        let expected_end = if case == "idle-eof-first" {
+            "close EXAMPLE1\nend 0\n"
+        } else {
+            "close EXAMPLE1\nend 74\n"
+        };
+        assert!(journal.ends_with(expected_end), "{case}: {journal}");
+        if matches!(case, "blocked" | "grace") {
             assert_eq!(journal.matches("cancel c1\n").count(), 1);
             assert!(
                 journal.find("released c1").unwrap() < journal.find("safe EXAMPLE1 a").unwrap()
@@ -231,7 +255,7 @@ fn ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan() {
         requests[1].field("params").unwrap().get(),
         start.encode().unwrap().get(),
     );
-    let input = format!("{}\n{request}\n", requests[0].raw());
+    let input = format!("{}\n", requests[0].raw());
     let mut engine = hbs_testkit::start_bounded(
         &executable,
         &["engine".into()],
@@ -239,12 +263,26 @@ fn ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan() {
         input.as_bytes(),
         support::PROGRAM,
     );
-    // A progress frame is emitted only after startup has stored the plan and entered
-    // the test. The no-reply fault keeps this short fixture from finishing first.
-    engine.end_root_after(hbs_wire::control::Method::Progress.as_str().as_bytes());
+    let initialized = engine.read_line();
+    assert!(
+        hbs_rpc::Message::parse(&initialized)
+            .unwrap()
+            .field("result")
+            .is_some()
+    );
+    engine.write(format!("{request}\n").as_bytes());
+    let journal_path = simulator.with_file_name("hbs-sim.exe.journal");
+    hbs_testkit::wait_for_journal_line(&journal_path, LIMIT, |line| {
+        line.starts_with("hbs-sim: fault ") && line.ends_with("; device.invoke; no_reply")
+    })
+    .unwrap();
+    // The fault simulator has taken the selected invocation and suppressed its reply.
+    // The marker is already in the supervisor's buffer. Killing cannot wait for a
+    // later progress frame while the held request times out.
+    engine.end_root_after(&initialized);
     let ended = engine.finish();
     assert_eq!(ended.exit_code, Some(99));
-    let journal = fs::read_to_string(simulator.with_file_name("hbs-sim.exe.journal")).unwrap();
+    let journal = fs::read_to_string(journal_path).unwrap();
     assert!(
         journal.ends_with(
             "hbs-sim: eof-safe d1 1 off commanded; output: output=off\nhbs-sim: eof-safe end\n"

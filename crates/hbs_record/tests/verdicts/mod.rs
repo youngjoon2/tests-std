@@ -418,27 +418,34 @@ fn unentered_planned_lines_keep_their_locations_and_cause_without_executed_scope
         assert!(result.scopes.is_empty());
         assert_eq!(result.lines.len(), 1);
         assert_eq!(result.lines[0].step, planned);
-        assert_eq!(result.lines[0].blocked_by, Some(cause));
-        for invalid in 0..4 {
+        assert_eq!(result.lines[0].blocked_by, Some(cause.clone()));
+        for invalid in 0..7 {
             let mut wrong = line.clone();
             match invalid {
                 0 => {
                     wrong.step = planned.clone();
                     wrong.unrun = None;
                 }
-                1 => wrong.verdict = Verdict::Pass,
+                1 => wrong.verdict = Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
+                3 => wrong.step.line += 1,
+                4 => wrong.unrun.as_mut().unwrap().blocked_by = in_body(1, 1),
+                5 => {} // A valid unrun row without the earlier failed setup.
                 2 => wrong.samples = 1,
                 _ => {
                     wrong.unrun.as_mut().unwrap().planned_step.path =
                         vec![ScopeSeg::File, ScopeSeg::Test(2)]
                 }
             }
+            let mut bodies = vec![enter(1)];
+            if invalid != 5 {
+                bodies.push(act(
+                    cause.clone(),
+                    ActionOutcome::Issued(LineOutcome::DeviceRejected),
+                ));
+            }
+            bodies.extend([EventBody::Verdict(wrong), leave(1, Flow::RanToEnd)]);
             assert!(matches!(
-                fold(&record(vec![
-                    enter(1),
-                    EventBody::Verdict(wrong),
-                    leave(1, Flow::RanToEnd)
-                ])),
+                fold(&record(bodies)),
                 Err(FoldError::Misplaced { .. })
             ));
         }

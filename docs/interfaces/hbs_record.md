@@ -889,8 +889,10 @@ registry sha256:e4e0192f7e8175625f42a9ecdaac7780a71bc9af95810ec669d98513918961d3
 | `run a_<id>`: `a_pass`, `a_fail_current`, `a_fail_teardown`, `a_limit_static`, `a_foreign_setpoint`, `a_nothing`, `a_no_verdict`, `a_peer_faults`, `a_sim_lost` | `fixtures/s1/runs/digest_texts/run_<id>.txt`의 `test`, `dut`, `sim` 줄과 `registry <registry std>`. `a_pass`와 `a_sim_lost`는 같은 글이다(1단계처럼 같은 입력) | 그 기록 머리의 `input_digest` |
 | `types ecu_a`, `types rig_a`, `types board_a` | 그 프로필로 도는 실행이 시뮬레이터에 주는 타입 파일의 줄 `type <타입 id> <파일 다이제스트>`, 바이트 차례(`hbs_wire.md` 20.3절) | 대화록 `initialize`의 `manifest_sha256`(양쪽): 예제의 여섯과 `sim_streams`, `demo_fan`, `a_<id>` 여덟 |
 
-- 값은 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. `run a_<id>`의 값: `a_pass`, `a_sim_lost` `132c1434…d8`, `a_fail_current` `e8d3a97d…4a`, `a_fail_teardown` `2b0d4554…ad`, `a_limit_static` `80e06015…37`, `a_foreign_setpoint` `fb8bb832…9e`, `a_nothing` `8cf727ea…e3`, `a_no_verdict` `6805218c…be`, `a_peer_faults` `35b8c84a…5e`. `types board_a`는 `b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91`다.
+- 값은 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. `a_pass` `819d9885…d2`, `a_fail_current` `4655860c…64`, `a_fail_teardown` `f2a6d741…2d`, `a_limit_static` `93320466…ca`, `a_foreign_setpoint` `817bb79b…16`, `a_nothing` `ec768484…bc`, `a_no_verdict` `4f375c57…20`, `a_peer_faults` `2b25bd95…46`, `a_sim_lost` `819d9885…d2`. `types board_a`는 `b7a3def220029fe85b60c970574ced5704cd52d2bda8d95e608e32cdeeb26a91`다.
 - 1단계 `fixtures/s1/digests/runs.txt`와 `digest_texts/`는 1단계 기록의 것으로 그대로 남는다(`fixtures/README.md` 2단계 절의 덧붙임 5: 얼린 1단계 기준).
+
+판정 30.3에서 같은 std 0.3.0의 기술 바이트를 고쳐 2단계 머리 17개, 대화록 16개와 다이제스트 파일 4개를 다시 냈다. 다이제스트 블록은 들여쓰기 두 칸을 제거한 각 줄과 끝 LF를 UTF-8로 이어 SHA-256으로 센다. 제품 실행 파일을 거치지 않고 Node.js `crypto.createHash("sha256")`로 `registry.txt`, `demo.txt`, `runs.txt`의 각 블록과 대조한다.
 
 **만든 방법.** 1단계 기준은 손으로 쓴 것이다. 그 위에 이 절이 정한 바뀜(머리 멤버 셋과 `packs`, `a_peer_faults`의 해제 한 줄과 `n`)만 꾸러미 worktree의 `target\` 아래 작은 스크립트(커밋하지 않았다)가 줄마다 글로 바꾸어 적었다. 제품 코드를 부르지 않았다. 시험은 다른 길(`serde_json`으로 1단계 줄을 읽어 바꾼 뒤 다시 쓴 바이트)로 같은 줄을 짓고 견준다. 계약 변경 S3-CS의 재발행도 같은 방법이다: 머리의 다이제스트 값과 `packs`만 글로 바꾸었고, 새 다이제스트는 `registry.txt`, `demo.txt`, `runs.txt`의 블록을 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 센 값이다(`fixtures/README.md` 2단계 절의 덧붙임 7).
 
@@ -1134,7 +1136,7 @@ W-3: record의 fixture/builders와 기존 시험은 새 자리를 None/빈 목�
 - `tests/incremental/`은 모든 기존 타입 기준과 각 접두, 새 타입 변형과 고정 씨앗의 잘못된 입력까지 통째/흐르는 결과를 대조한다. 상태 사실, 정적 거부와 옛 철자, journal 고장, NodeError의 문맥, 벤치 끝 상태 우선순위, 마지막 허용 줄과 오류 후 중단을 각각 단언한다. 파일 읽기의 26개 동결 바이트 대조는 run_store의 같은 이름 시험이 맡는다.
 - 메모리 시험은 시험 전용 System 할당기 위임 계수로 원천이 다음 줄을 내기 전에 앞 사건의 큰 원문 할당과 그 복제본까지 해제됐는지 본다. 시계·IO·별도 스레드·외부 의존성은 쓰지 않는다. 파일 루트의 자식·판정 줄 보존, 중복 루트 거부, 열린 루트의 Error도 별도 시험이다.
 
-20.3절의 ‘기록의 줄 바이트 한도’는 앞 계약에서 수치나 저장 오류가 정의되어 있지 않았다. 이 구현은 정의된 줄 수와 범위 깊이의 한도를 닫고, 파일의 한 줄과 찢긴 마지막 줄의 바이트는 원문으로 받는다. 별도 기록 줄 바이트 상한은 계약 보완 요청으로 남긴다. 전송 RPC의 줄 한도를 저장 파일의 새 규칙으로 추측하지 않는다.
+기록과 첨부의 한 줄은 끝 LF를 포함해 `hbs_record::MAX_RECORD_LINE_BYTES`(4 MiB)까지다. 256 KiB RPC 원문에서 제어 문자가 JSON 이스케이프로 여섯 배까지 늘어날 수 있다. 쓰기는 한도를 넘는 줄을 추가하기 전에 기록 실패를 낸다. 읽기는 한도보다 한 바이트까지만 더 읽고 초과한 줄을 거부한다. LF가 없는 마지막 줄은 번호와 원문 바이트를 담은 오류다.
 
 
 ### 테스트 시작 전 무장 거부의 접기와 종료 코드 (판정 48)

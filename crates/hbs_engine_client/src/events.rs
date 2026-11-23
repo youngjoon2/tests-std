@@ -48,13 +48,8 @@ impl ControlEvents {
                     })))
                 }
                 None => {
-                    let reason = self
-                        .session
-                        .lock()
-                        .connection
-                        .end_reason()
-                        .unwrap_or(EndReason::OwnerDropped);
-                    self.end(EngineEnd::Transport(reason))
+                    let reason = self.session.lock().connection.end_reason();
+                    self.end(EngineEnd::transport_end(reason))
                 }
             }
         })

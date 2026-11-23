@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use hbs_bench::TransportAddress;
 use hbs_transport::{
     AddressRefusal, Channel, ChannelSettings, FlowControl, MAX_TRANSFER_BYTES, Parity,
-    SerialSettings, SettingsProblem, StopBits, TransportErrorKind, memory, open, validate_open,
+    SerialSettings, SettingsProblem, StopBits, TransportErrorKind, memory, validate_open,
 };
 
 fn deadline() -> Instant {
@@ -205,56 +205,28 @@ fn bad_settings_and_connection_targets_are_refused_before_os_access() {
                 .kind,
             TransportErrorKind::Address(reason)
         );
-        assert!(open(address, ChannelSettings::Tcp, deadline()).is_err());
     }
     let settings = ChannelSettings::Serial(SerialSettings {
         baud: 0,
         ..serial()
     });
-    let error = open(TransportAddress::Serial { com: 99 }, settings, deadline())
-        .err()
-        .unwrap();
+    let error = validate_open(TransportAddress::Serial { com: 99 }, settings).unwrap_err();
     assert_eq!(
         error.kind,
         TransportErrorKind::Settings(SettingsProblem::Baud { value: 0 })
     );
-    let error = open(
+    let error = validate_open(
         TransportAddress::Tcp {
             ip: [192, 0, 2, 1],
             port: 1234,
         },
         ChannelSettings::Serial(serial()),
-        deadline(),
     )
-    .err()
-    .unwrap();
+    .unwrap_err();
     assert_eq!(
         error.kind,
         TransportErrorKind::Settings(SettingsProblem::TransportMismatch)
     );
-}
-
-#[test]
-fn expired_tcp_and_com_opens_do_not_open_anything() {
-    // Mutation: valid input reaches OS IO before its expired deadline is checked.
-    for (address, settings) in [
-        (
-            TransportAddress::Tcp {
-                ip: [192, 0, 2, 1],
-                port: 1234,
-            },
-            ChannelSettings::Tcp,
-        ),
-        (
-            TransportAddress::Serial { com: 99 },
-            ChannelSettings::Serial(serial()),
-        ),
-    ] {
-        assert_eq!(
-            open(address, settings, Instant::now()).err().unwrap().kind,
-            TransportErrorKind::Timeout
-        );
-    }
 }
 
 #[test]

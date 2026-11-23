@@ -477,6 +477,8 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 **감싼 Job과 breakaway (OD-17 (a)).**
 
+`SafeOnEof`를 띄우기 전에 감싼 Job의 상태를 질의한다. 이 질의에 OS 오류가 오면 OperatingSystem 오류를 반환하며 자식을 띄우지 않는다.
+
 - 이 프로세스가 든 Job(중첩이면 바로 위 Job)이 kill-on-close이고 breakaway를 허용하면, `SafeOnEof`의 자식은 그 Job을 벗어나 짓는다(`CREATE_BREAKAWAY_FROM_JOB`). 그래서 그 Job이 닫혀도 자식은 그 때문에 끝나지 않는다.
 - 허용하지 않으면 자식은 그 Job 안에 남고 그 Job과 함께 끝날 수 있다. 감싼 Job이 kill-on-close가 아니면 벗어나지 않는다. 이것은 대체 경로가 아니라 정해진 규칙이다. 무엇이 됐는지는 `containment()`가 말하고, 엔진이 무장 기록에 적는다(설계 7장 프로세스 모델. 기록 줄의 철자는 3단계 기록 몫의 것이다).
 - 벗어나 짓기가 OS에서 실패하면 그 `Spawn` 오류다. 벗어나지 않고 다시 짓지 않는다.

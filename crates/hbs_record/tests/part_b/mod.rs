@@ -1582,3 +1582,31 @@ fn unentered_body_checks_keep_the_frozen_path_only_after_failure_and_without_obs
         );
     }
 }
+
+/// The input list contains two occurrences of the same bytes, each with its own file roots.
+#[test]
+fn repeated_input_digests_keep_distinct_setup_and_teardown_results() {
+    let mut bodies = Vec::new();
+    for passed in [true, false] {
+        for (kind, segment) in [
+            (ScopeKind::FileSetup, ScopeSeg::Setup),
+            (ScopeKind::FileTeardown, ScopeSeg::Teardown),
+        ] {
+            let root = step(&file(), 2, &[ScopeSeg::File, segment]);
+            bodies.push(opened(kind, root.clone()));
+            if kind == ScopeKind::FileTeardown && !passed {
+                bodies.push(act(
+                    line_in(&root, 3),
+                    ActionOutcome::Issued(LineOutcome::DeviceRejected),
+                ));
+            }
+            bodies.push(left(kind, root, Flow::RanToEnd));
+        }
+    }
+    let result = fold(&record(bodies)).unwrap();
+    assert_eq!(result.files.len(), 2);
+    for file in &result.files {
+        assert!(file.setup.is_some() && file.teardown.is_some());
+    }
+    assert!(!result.files[0].cleanup_failed && result.files[1].cleanup_failed);
+}

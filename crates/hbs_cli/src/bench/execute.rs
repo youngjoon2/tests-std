@@ -127,7 +127,14 @@ pub(crate) fn execute(
     })();
     let (drivers, targets, opens) = match requested {
         Ok(values) => values,
-        Err(e) => return refused(host, header, "device-configuration", format!("{e:?}")),
+        Err(e) => {
+            return refused(
+                host,
+                header,
+                "device-configuration",
+                crate::text::bench_error(&e),
+            );
+        }
     };
     let store = hbs_machine_store::write::MachineStore::open_writer(root.clone())
         .map_err(|e| CliError::Machine(Box::new(e)))?;
@@ -251,12 +258,22 @@ pub(super) fn run_bound(
             continue;
         };
         if let Err(e) = connection::close(&mut equipment.link, &name, &handle, host.err) {
-            crate::text::say(host.err, &format!("장비 {} 닫기: {e:?}", name.as_str()));
+            crate::text::say(
+                host.err,
+                &format!(
+                    "장비 {} 닫기: {}",
+                    name.as_str(),
+                    crate::text::bench_error(&e)
+                ),
+            );
             closed = Err(e);
         }
     }
     if let Err(cause) = equipment.finish(outcome.and(closed), host.err) {
-        crate::text::say(host.err, &format!("hbs: 벤치 실행 중단: {cause:?}"));
+        crate::text::say(
+            host.err,
+            &format!("hbs: 벤치 실행 중단: {}", crate::text::bench_error(&cause)),
+        );
         crate::text::say(host.err, &crate::text::incomplete(host.store.folder()));
         return Err(CliError::IncompleteBench(Box::new(cause)));
     }
@@ -264,7 +281,7 @@ pub(super) fn run_bound(
 }
 
 fn open_failed(host: &mut Host<'_, '_>, header: Header, e: CliError) -> Result<(), CliError> {
-    let reason = format!("{e:?}");
+    let reason = crate::text::bench_error(&e);
     record(host, EventBody::Header(header))?;
     line(host.err, format!("hbs: 장비 열기: 쓸 수 없음({reason})"))?;
     record(
@@ -360,7 +377,15 @@ fn bind(
         .collect::<Vec<_>>();
     let wiring = hbs_bench::resolve_wiring(bench, &selected_profile, &types, &decls);
     if !wiring.problems.is_empty() {
-        return Err(error(format!("배선: {:?}", wiring.problems)));
+        return Err(error(format!(
+            "배선: {}",
+            wiring
+                .problems
+                .iter()
+                .map(crate::text::wiring_error)
+                .collect::<Vec<_>>()
+                .join(" · ")
+        )));
     }
     let jobs = hbs_rpc::containment();
     let mut devices = Vec::new();
@@ -482,8 +507,11 @@ fn bind(
         });
         handles.push((name.clone(), f.device.clone()));
     }
-    let fingerprint = hbs_bench::safety_fingerprint_text(profile, &wiring.roles, &notes)
-        .map_err(|e| error(format!("안전 지문: {e:?}")))?;
+    let fingerprint = hbs_bench::safety_fingerprint_text(profile, &wiring.roles, &notes).map_err(
+        |hbs_bench::FingerprintError::ControlCharacter { item }| {
+            error(format!("안전 지문: {item}에 제어 문자"))
+        },
+    )?;
     let mut session = SessionDescription {
         bench: bench.name.clone(),
         profile: profile.name.clone(),

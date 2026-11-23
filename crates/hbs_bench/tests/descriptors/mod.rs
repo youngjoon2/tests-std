@@ -208,3 +208,52 @@ fn corpus_has_every_kind_with_hand_locations_and_bounded_versioned_pairs() {
         .unwrap();
     assert_eq!(limit.text.matches("{p}").count(), 65);
 }
+
+/// Decision 69: validate the exclusive endpoint at decode time, before open can allocate it.
+#[test]
+fn declared_channel_limit_and_exclusive_u32_endpoint_are_checked() {
+    use hbs_schema::TreeKind;
+    for (first, count, expected) in [
+        (1, 1024, Some((1, 1024))),
+        (1, 1025, None),
+        (u32::MAX - 1, 1, Some((u32::MAX - 1, u32::MAX - 1))),
+        (u32::MAX, 1, None),
+        (u32::MAX, 2, None),
+    ] {
+        let mut tree = tree_descriptor_relay8();
+        let channels = &mut tree
+            .root
+            .entries
+            .iter_mut()
+            .find(|e| e.key == "channels")
+            .unwrap()
+            .value;
+        let TreeKind::Table(table) = &mut channels.kind else {
+            panic!("expected channels table")
+        };
+        for (name, value) in [("first", first), ("count", count)] {
+            table
+                .entries
+                .iter_mut()
+                .find(|e| e.key == name)
+                .unwrap()
+                .value
+                .kind = TreeKind::Integer(i128::from(value));
+        }
+        let range = table.get("count").unwrap().value.range;
+        let decoded = decode_descriptor(&tree, &UnitTable::product());
+        if let Some((lo, hi)) = expected {
+            assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
+            let got = decoded.value.unwrap().channels.unwrap().numbers().unwrap();
+            assert!(got.eq(lo..=hi));
+        } else {
+            assert!(decoded.value.is_none());
+            assert!(
+                decoded
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.kind.0 == K::ValueOutOfRange.as_str() && d.range == range)
+            );
+        }
+    }
+}

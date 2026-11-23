@@ -7,12 +7,12 @@ use hbs_runs::{EntryState, HistoryState, Runs, RunsEvent};
 use std::fs;
 use std::{path::Path, sync::Arc};
 
-async fn open(
+async fn open_result(
     service: &Entity<Runs>,
     path: &Path,
     events: &mut UnboundedReceiver<RunsEvent>,
     cx: &mut TestAppContext,
-) -> Arc<RunResults> {
+) -> Result<Arc<RunResults>, hbs_runs::ResultsError> {
     service
         .update(cx, |s, cx| s.open_record(path, cx))
         .unwrap_or_else(|error| panic!("{error:?}"));
@@ -23,9 +23,20 @@ async fn open(
             .unwrap_or_else(|| panic!("model event stream closed"))
         {
             assert_eq!(folder.as_ref(), path);
-            return results.unwrap_or_else(|error| panic!("{error:?}"));
+            return results;
         }
     }
+}
+
+async fn open(
+    service: &Entity<Runs>,
+    path: &Path,
+    events: &mut UnboundedReceiver<RunsEvent>,
+    cx: &mut TestAppContext,
+) -> Arc<RunResults> {
+    open_result(service, path, events, cx)
+        .await
+        .unwrap_or_else(|error| panic!("{error:?}"))
 }
 
 #[cfg(feature = "fixtures")]
@@ -67,7 +78,7 @@ async fn original_results_and_file_scopes_survive_reopening(cx: &mut TestAppCont
     fs::write(file, hbs_runs::fixtures::INCOMPLETE_RECORD)
         .unwrap_or_else(|error| panic!("{error:?}"));
     let incomplete = open(&service, &scratch, &mut events, cx).await;
-    assert!(!incomplete.result().complete && incomplete.trailing().is_none());
+    assert!(!incomplete.result().complete);
     fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
 }
 
@@ -85,13 +96,23 @@ async fn malformed_and_mismatched_attachment_rows_keep_original_bytes(cx: &mut T
     fs::create_dir(scratch.join("attachments")).unwrap_or_else(|error| panic!("{error:?}"));
     let mut bytes = hbs_runs::fixtures::MISMATCH_ATTACHMENT.as_bytes().to_vec();
     bytes.extend_from_slice(b"\xff\r\n");
+    bytes.resize(bytes.len() + hbs_record::MAX_RECORD_LINE_BYTES, b'A');
     fs::write(scratch.join("attachments/trace.jsonl"), &bytes)
         .unwrap_or_else(|error| panic!("{error:?}"));
     let original = open(&service, &scratch, &mut events, cx).await;
     let attachment = &original.attachments()[0];
     assert_eq!(attachment.record_line, 58);
     assert_eq!(attachment.path.as_deref(), Some("attachments/trace.jsonl"));
-    assert_eq!(attachment.lines.len(), 7);
+    assert_eq!(attachment.lines.len(), 8);
+    assert_eq!(
+        attachment.lines[7]
+            .event
+            .as_ref()
+            .err()
+            .unwrap_or_else(|| panic!("attachment should report missing LF"))
+            .as_ref(),
+        "8행 · 끝 LF 없음 · 4194304바이트"
+    );
     assert_eq!(
         attachment
             .lines
@@ -301,4 +322,61 @@ async fn file_setup_keeps_its_own_lines_and_called_group_apart_from_teardown(
     assert_eq!(reason.diagnostics.len(), 1);
     assert!(refused.verdicts().is_empty());
     fs::remove_dir_all(scratch).unwrap_or_else(|e| panic!("remove file scopes: {e}"));
+}
+
+#[cfg(feature = "fixtures")]
+#[gpui::test]
+async fn missing_lf_reports_the_real_tail_bytes_and_line_number_without_expanding_the_message(
+    cx: &mut TestAppContext,
+) {
+    let dir = hbs_testkit::scratch_dir("run-torn-source");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let prefix = hbs_runs::fixtures::INCOMPLETE_RECORD.as_bytes();
+    assert!(prefix.ends_with(b"\n"));
+    let number = prefix.iter().filter(|b| **b == b'\n').count() as u64 + 1;
+    let raw = vec![0xff; hbs_record::MAX_RECORD_LINE_BYTES];
+    let mut bytes = prefix.to_vec();
+    bytes.extend_from_slice(&raw);
+    let path = dir.join("run.jsonl");
+    fs::write(&path, &bytes).unwrap_or_else(|e| panic!("{e}"));
+    let error = open_result(&service, &dir, &mut events, cx)
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("bad record was accepted"));
+    let hbs_runs::ResultsError::MissingLf {
+        path: actual,
+        number: n,
+        raw: original,
+    } = &error
+    else {
+        panic!("wrong error: {error}")
+    };
+    assert_eq!(actual.as_ref(), path.as_path());
+    assert_eq!(*n, number);
+    assert_eq!(original.as_ref(), raw.as_slice());
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {}바이트)",
+            path.display(),
+            raw.len()
+        )
+    );
+    assert_eq!(format!("{error:?}"), error.to_string());
+    bytes.push(b'\n');
+    fs::write(&path, &bytes).unwrap_or_else(|e| panic!("{e}"));
+    let oversized = open_result(&service, &dir, &mut events, cx)
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("bad record was accepted"));
+    assert_eq!(
+        oversized,
+        hbs_runs::ResultsError::LineTooLong {
+            path: path.into(),
+            number,
+            limit: 4 * 1024 * 1024
+        }
+    );
+    fs::remove_dir_all(dir).unwrap_or_else(|e| panic!("{e}"));
 }

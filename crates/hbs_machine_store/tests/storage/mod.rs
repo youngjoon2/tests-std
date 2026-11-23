@@ -418,20 +418,33 @@ fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement(
 }
 
 #[test]
-fn recovery_requires_an_atomic_plan_and_keeps_old_bytes_readable() {
+fn incomplete_energize_records_are_format_errors_and_cannot_be_overwritten() {
     let (folder, root) = scratch();
     put_hand(&root);
     let file = root.as_path().join(FileKind::Energize.filename());
-    fs::write(
-        &file,
-        include_bytes!("../../../../fixtures/s3/store/energize-before-recovery.json"),
-    )
-    .unwrap();
     let store = writer(&root);
-    let old = store.survivors().unwrap().remove(0);
-    assert_eq!(old.channel, fixtures::channel());
-    assert!(old.recovery.is_none());
-
+    let valid = include_str!("../../../../fixtures/s3/store/energize.json");
+    let missing_plan = include_str!("../../../../fixtures/s3/store/energize-before-recovery.json");
+    let missing_target = valid.replace(
+        r#""open_target_values":[{"setting_name":"bus","setting_value":"3"}],"#,
+        "",
+    );
+    assert_ne!(missing_target, valid);
+    for broken in [missing_plan, missing_target.as_str()] {
+        fs::write(&file, broken).unwrap();
+        assert!(matches!(store.survivors(), Err(StoreError::Format { .. })));
+        assert!(matches!(
+            store.record_intent(
+                fixtures::channel(),
+                &fixtures::owner(),
+                IntentKind::Energize,
+                Some(fixtures::recovery_plan())
+            ),
+            Err(StoreError::Format { .. })
+        ));
+        assert_eq!(fs::read(&file).unwrap(), broken.as_bytes());
+    }
+    fs::write(&file, valid).unwrap();
     let record = |plan| {
         store.record_intent(
             fixtures::channel(),
@@ -442,15 +455,12 @@ fn recovery_requires_an_atomic_plan_and_keeps_old_bytes_readable() {
     };
     let before = fs::read(&file).unwrap();
     let plan = fixtures::recovery_plan();
-    let mut absent = plan.clone();
-    absent.open_target = None;
     assert!(record(None).is_err());
-    assert!(record(Some(absent)).is_err());
     assert_eq!(fs::read(&file).unwrap(), before);
     record(Some(plan.clone())).unwrap();
     let before = fs::read(&file).unwrap();
     let mut changed = plan.clone();
-    changed.open_target = Some(Vec::new());
+    changed.open_target.clear();
     let mut changed_order = plan.clone();
     changed_order.actions[0].order += 1;
     for conflict in [changed, changed_order.clone()] {

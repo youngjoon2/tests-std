@@ -292,7 +292,7 @@ fn launch(
                     match hbs_run_store::fold_run(std::path::Path::new(&started.directory)) {
                         Ok(folded) => (
                             hbs_record::exit_code(&folded.result) as u8,
-                            folded.result.complete && folded.trailing.is_none(),
+                            folded.result.complete,
                         ),
                         Err(error) => {
                             let _unreported =

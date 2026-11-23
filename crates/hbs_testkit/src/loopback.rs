@@ -14,6 +14,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Tries to acquire the same loopback port as an orphan fixture, then releases it.
+pub fn probe_loopback_port(port: u16) -> io::Result<()> {
+    assert!(
+        supervisor::in_worker(),
+        "a loopback port probe needs a supervised worker"
+    );
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map(drop)
+}
+
 /// One exchange: receive this many additional bytes, then write reply verbatim.
 pub struct Exchange {
     pub receive: usize,

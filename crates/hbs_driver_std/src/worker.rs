@@ -22,6 +22,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Only write-only controls may interleave with the active exchange. Keep safety
+/// requests in FIFO order for the outer device loop, under their original deadlines.
+fn next_control(pending: &mut VecDeque<Job>, inbox: &Inbox) -> Result<Job, TryRecvError> {
+    let defers = |job: &Job| job.safety && !matches!(job.work, Work::Kick(_));
+    if let Some(at) = pending.iter().position(|job| !defers(job)) {
+        return pending.remove(at).ok_or(TryRecvError::Empty);
+    }
+    while pending.len() < io::DEVICE_QUEUE_MAX {
+        let job = inbox.try_recv()?;
+        if !defers(&job) {
+            return Ok(job);
+        }
+        pending.push_back(job);
+    }
+    Err(TryRecvError::Empty)
+}
+
 pub struct Worker {
     pending: VecDeque<Job>,
     active_call: Option<String>,
@@ -193,12 +210,8 @@ impl Worker {
         }
         // Only a declared write-only control may interleave with a pending reply. A second
         // query cannot safely associate replies on this byte stream.
-        for _ in 0..8 {
-            match self
-                .pending
-                .pop_front()
-                .map_or_else(|| self.inbox.try_recv(), Ok)
-            {
+        for _ in 0..io::DEVICE_QUEUE_MAX {
+            match next_control(&mut self.pending, &self.inbox) {
                 Ok(job) => {
                     if matches!(job.work, Work::Kick(_))
                         && self
@@ -272,7 +285,7 @@ impl Worker {
                     .min(deadline.saturating_duration_since(Instant::now())),
             ) {
                 Ok(job) => {
-                    if self.pending.len() >= 8 {
+                    if self.pending.len() >= io::DEVICE_QUEUE_MAX {
                         return Err(io::error(
                             ErrorKind::Io,
                             "pending device controls exceed bound",
@@ -680,5 +693,61 @@ impl Worker {
             detail: Some("unsolicited or late bytes before exchange".into()),
             received: Some(raw),
         })
+    }
+}
+
+#[cfg(test)]
+mod controls_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// A2 F11: a health query still owns the stream. Kick can pass the waiting safety
+    /// writes; both safety entries stay queued, in their received order, without a rejection.
+    #[test]
+    fn pending_reply_preserves_safety_exchanges_until_the_main_loop_takes_them() {
+        let (tx, rx) = mpsc::sync_channel(io::DEVICE_QUEUE_MAX);
+        let mut pending = VecDeque::new();
+        let mut responses = Vec::new();
+        let action = |byte| Action {
+            bytes: vec![byte],
+            reply: None,
+            auxiliaries: false,
+        };
+        let sent = Arc::new(crate::io::SafeWrite::default());
+        for work in [
+            Work::Safe(action(1), Arc::clone(&sent)),
+            Work::Exchange(action(2)),
+            Work::Kick(action(3)),
+        ] {
+            let (reply, response) = mpsc::sync_channel(1);
+            responses.push(response);
+            tx.send(Job {
+                call: None,
+                work,
+                deadline: Instant::now() + Duration::from_secs(1),
+                safety: true,
+                reply,
+            })
+            .unwrap();
+        }
+        assert!(
+            matches!(next_control(&mut pending,&rx),Ok(Job{work:Work::Kick(action),..}) if action.bytes==[3])
+        );
+        assert!(matches!(
+            next_control(&mut pending, &rx),
+            Err(TryRecvError::Empty)
+        ));
+        for response in &responses[..2] {
+            assert!(matches!(response.try_recv(), Err(TryRecvError::Empty)));
+        }
+        assert!(matches!(
+            pending.pop_front(),
+            Some(Job { work: Work::Safe(action, marker), .. })
+                if action.bytes == [1] && Arc::ptr_eq(&marker, &sent)
+        ));
+        assert!(matches!(
+            pending.pop_front(),
+            Some(Job { work: Work::Exchange(action), .. }) if action.bytes == [2]
+        ));
     }
 }

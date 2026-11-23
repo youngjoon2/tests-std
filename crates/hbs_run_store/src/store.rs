@@ -3,7 +3,7 @@
 
 use crate::units::LineUnits;
 use crate::{ATTACHMENTS_FOLDER, INPUTS_FOLDER, RECORD_FILE, StoreError, attachment_path};
-use hbs_record::{Event, EventBody, MAX_RECORD_LINES};
+use hbs_record::{Event, EventBody, MAX_RECORD_LINE_BYTES, MAX_RECORD_LINES};
 use hbs_schema::{Digest, Name, Source};
 use hbs_wire::record::encode_line;
 use std::collections::BTreeMap;
@@ -246,6 +246,12 @@ impl RunStore {
                 error,
             })?;
         line.push('\n');
+        if line.len() > MAX_RECORD_LINE_BYTES {
+            return Err(StoreError::LineTooLong {
+                number: n + 1,
+                limit: MAX_RECORD_LINE_BYTES,
+            });
+        }
         Ok(line)
     }
 }

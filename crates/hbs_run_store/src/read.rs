@@ -2,12 +2,12 @@
 
 use crate::units::LineUnits;
 use crate::{RECORD_FILE, RunRecord, StoreError, attachment_path};
-use hbs_record::{Event, EventBody, MAX_RECORD_LINES};
+use hbs_record::{Event, EventBody, MAX_RECORD_LINE_BYTES, MAX_RECORD_LINES};
 use hbs_schema::{Name, UnitTable};
 use hbs_wire::WireError;
 use hbs_wire::record::decode_line;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError> {
@@ -18,10 +18,7 @@ pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError> {
         units.passed(&event.body);
         events.push(event);
     }
-    Ok(RunRecord {
-        events,
-        trailing: lines.trailing,
-    })
+    Ok(RunRecord { events })
 }
 
 /// Original bytes include their line ending. A malformed or torn line remains an item.
@@ -51,21 +48,6 @@ fn collect_attachment(
             event,
         });
     }
-    if let Some(raw) = lines.trailing.take() {
-        if lines.number >= MAX_RECORD_LINES {
-            return Err(StoreError::TooManyLines {
-                path: lines.path,
-                limit: MAX_RECORD_LINES,
-            });
-        }
-        result.push(AttachmentLine {
-            raw,
-            event: Err(StoreError::Line {
-                number: lines.number + 1,
-                error: WireError::NotObject,
-            }),
-        });
-    }
     Ok(result)
 }
 
@@ -74,12 +56,6 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
     let mut bodies = Vec::new();
     while let Some(event) = lines.next(&units)? {
         bodies.push(event.body);
-    }
-    if lines.trailing.is_some() {
-        return Err(StoreError::Line {
-            number: lines.number + 1,
-            error: WireError::NotObject,
-        });
     }
     Ok(bodies)
 }
@@ -108,7 +84,6 @@ pub(crate) struct Lines {
     buffer: Vec<u8>,
     number: u64,
     ended: bool,
-    pub(crate) trailing: Option<Vec<u8>>,
 }
 
 impl Lines {
@@ -120,7 +95,6 @@ impl Lines {
             buffer: Vec::new(),
             number: 0,
             ended: false,
-            trailing: None,
         })
     }
 
@@ -138,13 +112,12 @@ impl Lines {
         }
         self.buffer.clear();
         self.reader
+            .by_ref()
+            .take((MAX_RECORD_LINE_BYTES + 1) as u64)
             .read_until(b'\n', &mut self.buffer)
             .map_err(|error| read_error(&self.path, error))?;
-        if !self.buffer.ends_with(b"\n") {
+        if self.buffer.is_empty() {
             self.ended = true;
-            if !self.buffer.is_empty() {
-                self.trailing = Some(std::mem::take(&mut self.buffer));
-            }
             return Ok(false);
         }
         if self.number >= MAX_RECORD_LINES {
@@ -154,10 +127,22 @@ impl Lines {
             });
         }
         self.number += 1;
+        if self.buffer.len() > MAX_RECORD_LINE_BYTES {
+            return Err(StoreError::LineTooLong {
+                number: self.number,
+                limit: MAX_RECORD_LINE_BYTES,
+            });
+        }
         Ok(true)
     }
     fn decode(&self, units: &UnitTable) -> Result<Event, StoreError> {
-        let line = &self.buffer[..self.buffer.len() - 1];
+        let line = self
+            .buffer
+            .strip_suffix(b"\n")
+            .ok_or_else(|| StoreError::MissingLf {
+                number: self.number,
+                raw: self.buffer.clone(),
+            })?;
         let text = std::str::from_utf8(line).map_err(|_| StoreError::Line {
             number: self.number,
             error: WireError::NotObject,

@@ -107,7 +107,7 @@ pub fn recovery_plan() -> crate::write::RecoveryPlan {
     crate::write::RecoveryPlan {
         type_id: hbs_schema::fixtures::type_id("supply", 1),
         position: None,
-        open_target: Some(vec![(name("bus"), "3".into())]),
+        open_target: vec![(name("bus"), "3".into())],
         address: device_key(),
         unit: None,
         driver: type_name("example.supply"),

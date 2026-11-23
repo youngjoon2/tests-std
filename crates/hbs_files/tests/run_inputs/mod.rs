@@ -30,7 +30,10 @@ fn engine_and_run_places_are_only_formed_and_the_project_choice_is_shared() {
     let project = folder.join("프로젝트 폴더");
     let executable = install.join("hbstudio.exe");
     assert_eq!(engine_path(&executable), install.join("hbs.exe"));
-    assert_eq!(engine_path(&executable), engine_path(&executable));
+    assert_eq!(
+        engine_path(&project.join("example.exe")),
+        project.join("hbs.exe")
+    );
     assert_eq!(
         run_folder_place(&opened, Some(&project)),
         project.join(".hbstudio").join("runs")

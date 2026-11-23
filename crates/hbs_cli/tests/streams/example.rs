@@ -61,7 +61,7 @@ fn run_example(name: &str, args: &[&str], edit: &dyn Fn(&Path)) -> Ran {
 /// The exit code of the record in `folder` read back and folded.
 fn folded_code(folder: &Path) -> ExitCode {
     let read = read_run(folder).unwrap();
-    assert!(read.trailing.is_none(), "the record is whole");
+
     exit_code(&fold(&read.events).unwrap())
 }
 

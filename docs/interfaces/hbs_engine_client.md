@@ -28,7 +28,7 @@ pub enum ClientEvent {
     Progress(Progress), Finished(Finished), Ended(EngineEnd),
     Stderr(Vec<u8>), StderrDropped(hbs_rpc::StderrLoss)
 }
-pub enum EngineEnd { Transport(hbs_rpc::EndReason), Protocol(ProtocolFault) }
+pub enum EngineEnd { Unknown, Transport(hbs_rpc::EndReason), Protocol(ProtocolFault), Remote(ErrorObject) }
 pub enum ProtocolFault {
     Version { expected: u32, received: u32 },
     Body { error: WireError, raw: String },
@@ -104,3 +104,5 @@ S3-N4c가 모든 입구의 본문을 채우고 단계 오류 갈래를 지웠다
 `EngineControl::process_exit(&self) -> Reply<Option<i64>>`는 rpc 감독기가 그 자식의 OS 종료 상태를 얻을 때 해결되는 독립된 future다. `Some(code)`는 OS가 돌려준 종료 코드다. 수치가 없는 상태와 감독 오류도 각각 보존한다. 제어 통로의 `ClientEvent::Ended`와 순서나 동시성을 가정하지 않는다. EOF만 왔으면 종료 확인은 대기 중이다. 정상 끝내기 호출과 EOF 순서, 마지막 응답을 받는 규칙은 기존 33d를 따른다. 관찰을 취소하거나 손잡이를 버려도 Cooperative 엔진에 종료를 명령하지 않는다.
 
 `EngineControl::control_end()`는 프로세스 reap·진단 파이프 배수와 독립해 제어 통로의 첫 끝 원인을 알린다. 이 관찰은 쌓여 있는 진행이나 진단을 소비하지 않는다. 모델은 통로 끝을 표시한 뒤에도 기존 사건 소비자에서 앞선 마지막 응답을 받는다.
+
+시작을 보낸 뒤 엔진이 `outcome_unknown`(102)으로 답하면 원문 오류 객체를 보존한 `StartOutcome::OutcomeUnknown`으로 끝난다. 다시 시작을 보내지 않는다. 사건 통로가 끝났으나 RPC도 원인을 관측하지 못했으면 끝 원인은 `EngineEnd::Unknown`이다.

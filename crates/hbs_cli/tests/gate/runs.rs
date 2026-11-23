@@ -124,6 +124,30 @@ fn exercise(folder: &Path, test: &str, fault: Option<&str>) -> hbs_record::RunRe
                 );
             }
             if fault == "foreign_setpoint" {
+                use hbs_wire::device::{Body, Invoke, Method};
+                let verbs = journal
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("hbs-sim: received "))
+                    .map(|raw| hbs_rpc::Message::parse(raw.as_bytes()).unwrap())
+                    .filter_map(|message| match &message.kind {
+                        hbs_rpc::MessageKind::Request { method, .. }
+                            if method == Method::DeviceInvoke.as_str() =>
+                        {
+                            Some(
+                                Invoke::decode(message.field("params").unwrap())
+                                    .unwrap()
+                                    .value
+                                    .verb,
+                            )
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert!(verbs.iter().any(|verb| verb == "setpoint"), "{journal}");
+                assert!(verbs.iter().all(|verb| verb != "on"), "{journal}");
+                let last = journal.lines().last().unwrap();
+                let shutdown = last.strip_prefix("hbs-sim: received ").map(|text| hbs_rpc::Message::parse(text.as_bytes()).unwrap()).is_some_and(|m| matches!(m.kind, hbs_rpc::MessageKind::Request { method, .. } if method == Method::Shutdown.as_str()));
+                assert!(shutdown || last == "hbs-sim: eof-safe end", "{journal}");
                 let actions = record
                     .events
                     .iter()

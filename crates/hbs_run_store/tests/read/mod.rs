@@ -5,10 +5,8 @@
 use crate::support::{
     RECORD, RUN, bytes, created, folder, line_of, out_in, remove, scratch, write,
 };
-use hbs_record::fixtures::{
-    TEXT_RUN_PASS, event, events_pass, events_truncated, exit_truncated, result_truncated,
-};
-use hbs_record::{Event, EventBody, FoldError, exit_code, fold};
+use hbs_record::fixtures::{TEXT_RUN_PASS, event, events_pass, events_truncated};
+use hbs_record::{Event, EventBody, FoldError, fold};
 use hbs_run_store::{RunRecord, StoreError, read_run};
 use hbs_schema::{Source, UnitTable};
 use hbs_wire::WireError;
@@ -56,10 +54,7 @@ fn a_record_that_ends_with_lf_or_is_empty_has_no_trailing_bytes() {
     let store = created(&out, RUN, Source::Simulated);
     assert_eq!(
         read_run(store.folder()),
-        Ok(RunRecord {
-            events: Vec::new(),
-            trailing: None,
-        })
+        Ok(RunRecord { events: Vec::new() })
     );
     drop(store);
     let whole = planted(&scratch, "whole", TEXT_RUN_PASS.as_bytes());
@@ -67,7 +62,6 @@ fn a_record_that_ends_with_lf_or_is_empty_has_no_trailing_bytes() {
         read_run(&whole),
         Ok(RunRecord {
             events: events_pass(),
-            trailing: None,
         })
     );
     remove(&scratch);
@@ -124,18 +118,13 @@ fn a_torn_last_line_is_kept_byte_for_byte() {
             &format!("torn-{place}"),
             &[&written[..], piece].concat(),
         );
-        let record = read(&run);
-        assert_eq!(record.events, events_truncated(), "torn piece {place}");
         assert_eq!(
-            record.trailing.as_deref(),
-            Some(piece),
+            read_run(&run),
+            Err(StoreError::MissingLf {
+                number: events_truncated().len() as u64 + 1,
+                raw: piece.to_vec()
+            }),
             "torn piece {place}"
-        );
-        let result = fold(&record.events);
-        assert_eq!(result, Ok(result_truncated()), "torn piece {place}");
-        assert_eq!(
-            result.map(|result| exit_code(&result)),
-            Ok(exit_truncated())
         );
     }
     remove(&scratch);
@@ -311,7 +300,6 @@ fn lines_out_of_order_or_of_another_source_come_back_as_they_are() {
     let run = planted(&scratch, "shuffled", &lines(&shuffled));
     let record = read(&run);
     assert_eq!(record.events, shuffled);
-    assert_eq!(record.trailing, None);
     assert_eq!(fold(&record.events), Err(FoldError::OutOfOrder { n: 3 }));
 
     let mut mixed = events[..3].to_vec();
@@ -321,4 +309,79 @@ fn lines_out_of_order_or_of_another_source_come_back_as_they_are() {
     assert_eq!(record.events, mixed);
     assert_eq!(fold(&record.events), Err(FoldError::MixedSource { n: 2 }));
     remove(&scratch);
+}
+
+#[test]
+fn lf_counts_toward_the_four_mib_line_bound_and_oversized_lines_stop_before_decode() {
+    use hbs_record::MAX_RECORD_LINE_BYTES;
+    let root = scratch("record-byte-limit");
+    let tail = tail_line().as_bytes();
+    let mut line = tail.to_vec();
+    line.resize(MAX_RECORD_LINE_BYTES - 1, b' ');
+    line.push(b'\n');
+    let folder = planted(&root, "whole", &line);
+    assert_eq!(read_run(&folder).unwrap().events.len(), 1);
+    line.insert(0, b' ');
+    write(&folder.join(RECORD), &line);
+    assert_eq!(
+        read_run(&folder),
+        Err(StoreError::LineTooLong {
+            number: 1,
+            limit: 4 * 1024 * 1024
+        })
+    );
+    line.pop();
+    write(&folder.join(RECORD), &line);
+    assert_eq!(
+        read_run(&folder),
+        Err(StoreError::MissingLf {
+            number: 1,
+            raw: line
+        })
+    );
+    remove(&root);
+}
+
+#[test]
+fn writer_rejects_an_oversize_encoded_record_before_publishing_any_bytes() {
+    use hbs_record::{FaultEvent, FaultKind, MAX_RECORD_LINE_BYTES};
+    use hbs_schema::Detail;
+    let root = scratch("record-write-byte-limit");
+    let mut store = created(&root, RUN, Source::Simulated);
+    let fault = |text| {
+        EventBody::Fault(FaultEvent {
+            kind: FaultKind::PortLost,
+            detail: Some(Detail {
+                kind: "example".into(),
+                text: Some(text),
+            }),
+            at: None,
+            clock: None,
+        })
+    };
+    let base = fault("a".to_owned());
+    let encoded = hbs_wire::record::encode_line(
+        &Event {
+            n: 0,
+            source: Source::Simulated,
+            body: base,
+        },
+        &UnitTable::product(),
+    )
+    .unwrap();
+    // One payload byte is already in the reference, and the final LF uses one byte.
+    let fill = MAX_RECORD_LINE_BYTES - encoded.len();
+    let path = store.folder().join(RECORD);
+    assert_eq!(
+        store.append(&fault("a".repeat(fill + 1))),
+        Err(StoreError::LineTooLong {
+            number: 1,
+            limit: 4 * 1024 * 1024
+        })
+    );
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+    assert_eq!(store.append(&fault("a".repeat(fill))), Ok(0));
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 4 * 1024 * 1024);
+    drop(store);
+    remove(&root);
 }

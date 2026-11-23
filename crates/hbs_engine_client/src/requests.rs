@@ -168,6 +168,13 @@ impl EngineControl {
             .await;
             session.lock().transition = None;
             match result {
+                Err(ClientError::Remote(error))
+                    if error.data.kind == Known::Known(c::ErrorKind::OutcomeUnknown) =>
+                {
+                    Ok(StartOutcome::OutcomeUnknown {
+                        reason: session.end(EngineEnd::Remote(error)),
+                    })
+                }
                 Err(ClientError::Protocol(fault)) => Ok(StartOutcome::OutcomeUnknown {
                     reason: session.end(EngineEnd::Protocol(fault)),
                 }),

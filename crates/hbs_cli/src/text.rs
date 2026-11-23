@@ -191,12 +191,228 @@ pub(crate) fn decode(path: &Path, errors: usize) -> String {
     )
 }
 
+pub(crate) fn machine_error(error: &hbs_machine_store::read::StoreError) -> String {
+    use hbs_machine_store::read::StoreError as E;
+    match error {
+        E::RootNotAbsolute { path } => format!("{}: 절대 경로가 아님", path.display()),
+        E::Io {
+            file,
+            operation,
+            detail,
+            ..
+        } => format!("{}: {operation}: {detail}", file.display()),
+        E::Format { file, detail, .. }
+        | E::WriteBusy { file, detail }
+        | E::Conflict { file, detail } => format!("{}: {detail}", file.display()),
+        E::VersionUnknown { file, found, .. } => {
+            format!("{}: 이 버전이 모르는 값 {found}", file.display())
+        }
+        E::Save { file, failure } => match failure.as_ref() {
+            hbs_files::SaveFailure::ChangedOnDisk { .. } => changed_on_disk(file),
+            hbs_files::SaveFailure::Step {
+                step,
+                failure,
+                leftover: rest,
+            } => {
+                let mut message = save_failed(file, *step, &failure.detail);
+                if let Some(rest) = rest {
+                    message.push('\n');
+                    message.push_str(&leftover(&rest.path, &rest.failure.detail));
+                }
+                message
+            }
+        },
+        E::AppFolders(hbs_files::AppFolderError::Call { detail, code, .. }) => {
+            format!("저장 폴더를 읽지 못함 ({code}): {detail}")
+        }
+        E::AppFolders(hbs_files::AppFolderError::NoCall { .. }) => {
+            "저장 폴더를 읽는 시스템 호출이 없음".into()
+        }
+    }
+}
+
+pub(crate) fn bench_error(error: &crate::CliError) -> String {
+    use crate::CliError as E;
+    match error {
+        E::MachineHost { detail }
+        | E::Control { detail }
+        | E::GroupReach { detail }
+        | E::ExpectedChain { detail }
+        | E::Output { detail, .. } => detail.clone(),
+        E::Link(e) => e.detail.clone(),
+        E::Machine(e) => machine_error(e),
+        E::Input(e) => input(e),
+        E::Engine(e) => engine(e),
+        E::Store(e) => store(e, Path::new(RECORD_FILE)),
+        E::IncompleteBench(cause) => bench_error(cause),
+        E::Fold(e) => fold(e, Path::new(RECORD_FILE)),
+        E::OutPath { path, detail } => out_path(path, detail),
+        E::AbsolutePath { path, detail } => crate::load_text::absolute_path(path, detail),
+        E::RunOption { option, detail } => format!("{option}: {detail}"),
+        E::Pack { path, detail } => format!("{}: {detail}", path.display()),
+        E::CodePackUnsupported { pack } => format!("{}: 쓸 수 없음(코드 팩)", pack.as_str()),
+        E::InputDigest { expected, actual } => format!(
+            "실행 입력 다이제스트가 다르다: 기대 {}, 실제 {}",
+            expected.as_str(),
+            actual.as_str()
+        ),
+        E::TestCount { .. } => crate::load_text::no_test_files().into(),
+        E::NotUnicode { path } => not_unicode(path),
+        E::Text {
+            path,
+            error: hbs_text::TextError::InvalidUtf8 { valid_up_to, .. },
+        } => format!(
+            "{}: UTF-8이 아니다(바이트 {valid_up_to}부터)",
+            path.display()
+        ),
+        E::Toml {
+            path,
+            error: TomlError::InvalidUtf8 { valid_up_to },
+        } => format!(
+            "{}: UTF-8이 아니다(바이트 {valid_up_to}부터)",
+            path.display()
+        ),
+        E::Toml {
+            path,
+            error: TomlError::Syntax { detail, .. },
+        } => toml_syntax(path, None, detail),
+        E::Decode { path } => format!("{}: 내용을 읽지 못함", path.display()),
+        E::Project { path, error } => crate::load_text::project(path, error),
+        E::ProjectsDiffer { first, other } => crate::load_text::projects_differ(first, other),
+        E::Chain(hbs_files::ChainError::LengthMismatch { expected, read }) => {
+            format!("다이제스트 {expected}개를 받았는데 사슬의 파일은 {read}개다")
+        }
+        E::Chain(error) => crate::load_text::chain(error, Path::new("")),
+        E::TooManyTypes { count } => crate::load_text::too_many_types(*count),
+        E::RoleTypeMissing { role, type_name } => {
+            crate::load_text::role_type_missing(role, type_name)
+        }
+        E::RoleTypeAmbiguous { role, type_name } => {
+            crate::load_text::role_type_ambiguous(role, type_name)
+        }
+        E::Units(e) => crate::load_text::units(e),
+    }
+}
+
+pub(crate) fn detail_text(detail: &hbs_schema::Detail) -> String {
+    match &detail.text {
+        Some(text) => format!("{} · {text}", detail.kind),
+        None => detail.kind.clone(),
+    }
+}
+pub(crate) fn wiring_error(problem: &hbs_bench::WiringProblem) -> String {
+    use hbs_bench::WiringProblem as W;
+    let (role, target, reason) = match problem {
+        W::Unwired { role } => return format!("{}: 배선 없음", role.as_str()),
+        W::Duplicate { role, targets } => {
+            return format!("{}: 중복 배선 {}", role.as_str(), targets.join(", "));
+        }
+        W::DeviceUnknown { role, target } => (role, target, "선언한 장비 없음"),
+        W::NotOpened { role, target } => (role, target, "열린 장비 없음"),
+        W::TypeNotOffered { role, target } => (role, target, "역할 타입의 끝점 없음"),
+        W::Ambiguous { role, target } => (role, target, "배선의 끝점을 하나로 정할 수 없음"),
+        W::ChannelMissing { role, target } => (role, target, "채널을 지정하지 않음"),
+        W::EndpointUnknown { role, target } => (role, target, "선언한 끝점 없음"),
+        W::ChannelUnknown { role, target } => (role, target, "보고된 채널 없음"),
+        W::TypeMismatch {
+            role,
+            target,
+            wanted,
+            offered,
+        } => {
+            return format!(
+                "{} · {target}: 기대 타입 {wanted}, 보고 타입 {offered}",
+                role.as_str()
+            );
+        }
+        W::GroupMissing {
+            role,
+            target,
+            group,
+        } => {
+            return format!(
+                "{} · {target}: 필요한 그룹 {} 없음",
+                role.as_str(),
+                group.as_str()
+            );
+        }
+        W::ChannelShared { role, target, with } => {
+            return format!(
+                "{} · {target}: {}와 같은 채널",
+                role.as_str(),
+                with.as_str()
+            );
+        }
+        _ => return "이 버전이 모르는 값(배선 진단)".into(),
+    };
+    format!("{} · {target}: {reason}", role.as_str())
+}
+
+pub(crate) fn address_error(problem: hbs_bench::AddressProblem) -> &'static str {
+    use hbs_bench::AddressProblem::*;
+    match problem {
+        TransportUnknown => "지원하지 않는 전송",
+        UsbIdentity => "USB 신원으로 포트를 찾을 수 없음",
+        SerialForm => "직렬 주소 형식이 아님",
+        ComNumberRange => "직렬 포트 번호가 범위 밖",
+        TcpForm => "TCP 주소 형식이 아님",
+        HostName => "호스트 이름을 사용할 수 없음",
+        Ipv6Host => "IPv6 주소를 사용할 수 없음",
+        HostForm => "호스트 주소 형식이 아님",
+        Ipv4Form => "IPv4 주소 형식이 아님",
+        PortForm => "포트 번호 형식이 아님",
+        PortRange => "포트 번호가 범위 밖",
+    }
+}
+pub(crate) fn exchange_error(outcome: &hbs_engine::ExchangeOutcome) -> String {
+    use hbs_engine::ExchangeOutcome::*;
+    match outcome {
+        Done => "완료".into(),
+        AdapterRejected { detail } => format!("거부 · {}", detail_text(detail)),
+        NotSent { detail } => format!("보내지 않음 · {}", detail_text(detail)),
+        Unknown { cause, detail } => {
+            format!("알 수 없음 · {} · {}", cause.as_str(), detail_text(detail))
+        }
+    }
+}
+
+pub(crate) fn identity_gaps(gaps: &[hbs_bench::IdentityGap]) -> String {
+    use hbs_bench::IdentityGap as Gap;
+    gaps.iter()
+        .map(|gap| match gap {
+            Gap::Missing { key, expected } => {
+                format!("{}: 기대 {expected}, 보고 없음", key.as_str())
+            }
+            Gap::Repeated {
+                key,
+                expected,
+                reported,
+            } => format!(
+                "{}: 기대 {expected}, 중복 보고 {}",
+                key.as_str(),
+                reported.join(", ")
+            ),
+            Gap::Differs {
+                key,
+                expected,
+                reported,
+            } => format!("{}: 기대 {expected}, 보고 {reported}", key.as_str()),
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 // 8.3: store errors.
 
 /// A store error. `record` is the record file of the run folder the error is about (`<기록>`).
 pub(crate) fn store(error: &StoreError, record: &Path) -> String {
     match error {
         StoreError::Fold { error } => fold(error, record),
+        StoreError::LineTooLong { number, limit } => format!(
+            "hbs: {}:{number}: 쓸 수 없음(기록 줄 {limit}바이트 초과)",
+            record.display()
+        ),
+        StoreError::MissingLf { number, .. } => format!("{} ({}행)", torn(record), number),
         StoreError::TooManyLines { path, limit } => {
             format!(
                 "hbs: {}: 쓸 수 없음(기록 줄 상한 {limit} 초과)",
@@ -1083,6 +1299,42 @@ mod tests {
                 "in use"
             ),
             r"hbs: C:\프로젝트 폴더\tests\.hbs-save-7-2.tmp: 임시 파일을 지우지 못해 남았다: in use"
+        );
+    }
+
+    #[test]
+    fn bench_diagnostics_show_declared_and_reported_identity_values_and_the_actual_reason() {
+        use hbs_bench::IdentityGap;
+        let key = Name::new("model").unwrap();
+        let gaps = [
+            IdentityGap::Missing {
+                key: key.clone(),
+                expected: "example".into(),
+            },
+            IdentityGap::Repeated {
+                key: key.clone(),
+                expected: "example".into(),
+                reported: vec!["first".into(), "second".into()],
+            },
+            IdentityGap::Differs {
+                key,
+                expected: "example".into(),
+                reported: "EXAMPLE".into(),
+            },
+        ];
+        assert_eq!(
+            identity_gaps(&gaps),
+            "model: 기대 example, 보고 없음 · model: 기대 example, 중복 보고 first, second · model: 기대 example, 보고 EXAMPLE"
+        );
+        let refusal = hbs_engine::ExchangeOutcome::NotSent {
+            detail: hbs_schema::Detail {
+                kind: "example".into(),
+                text: Some("missing target".into()),
+            },
+        };
+        assert_eq!(
+            exchange_error(&refusal),
+            "보내지 않음 · example · missing target"
         );
     }
 }

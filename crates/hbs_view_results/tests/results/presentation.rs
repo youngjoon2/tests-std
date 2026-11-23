@@ -44,7 +44,6 @@ fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval(
         },
         Arc::from([]),
         Arc::from([]),
-        None,
     );
     let tree = read(Path::new("C:/example/run").into(), &record, 1);
     let labels: Vec<_> = (0..tree.len())

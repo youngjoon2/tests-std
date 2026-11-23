@@ -100,6 +100,11 @@ fn a_line_of_the_limit_opens_and_one_byte_more_does_not(cx: &mut TestAppContext)
             too_long(2, 65_537),
         ),
         (
+            "a lone CR between two runs is content",
+            joined(&[&run(40_000), b"\r", &run(40_000), b"\n"]),
+            too_long(1, 80_001),
+        ),
+        (
             "a lone CR is content",
             joined(&[&run(65_536), b"\r"]),
             too_long(1, 65_537),

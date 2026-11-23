@@ -384,7 +384,7 @@ impl Folder {
                             let file = self
                                 .files
                                 .iter_mut()
-                                .find(|file| {
+                                .rfind(|file| {
                                     file.input == step.input
                                         && file.teardown.is_none()
                                         && file
@@ -568,16 +568,6 @@ impl Folder {
                 if enter.title.is_some() || enter.iter.is_some() {
                     return Err(Refusal::Misplaced);
                 }
-                if self.files.iter().any(|file| {
-                    file.input == enter.step.input
-                        && if enter.scope == ScopeKind::FileSetup {
-                            file.setup.is_some()
-                        } else {
-                            file.teardown.is_some()
-                        }
-                }) {
-                    return Err(Refusal::Misplaced);
-                }
                 Outer::File(OpenFile::new(enter))
             }
         };
@@ -671,15 +661,21 @@ impl Folder {
 
     /// A file scope was left: its flags join the file's result.
     fn file_left(&mut self, left: FileResult) {
-        match self.files.iter_mut().find(|file| file.input == left.input) {
+        match self.files.last_mut().filter(|file| {
+            file.input == left.input
+                && if left.setup.is_some() {
+                    file.setup.is_none()
+                } else {
+                    file.teardown.is_none()
+                }
+        }) {
             Some(file) => {
                 file.setup_failed |= left.setup_failed;
                 file.cleanup_failed |= left.cleanup_failed;
                 file.engine_released |= left.engine_released;
-                if left.setup.is_some() {
-                    file.setup = left.setup;
-                }
-                if left.teardown.is_some() {
+                if let Some(setup) = left.setup {
+                    file.setup = Some(setup);
+                } else {
                     file.teardown = left.teardown;
                 }
             }

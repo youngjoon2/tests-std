@@ -46,7 +46,7 @@ S3-N3이 저장 본문을 채웠다. `codec`는 엄격한 판별 JSON 읽기와 
 | device_locks | 없음 → Vec<DeviceLock> |
 | acquire_device | DeviceKey, Owner, &[ProcessObservation] → DeviceLock |
 | release_device | &DeviceLock → () |
-| record_intent | ChannelKey, &Owner, IntentKind → () |
+| record_intent | ChannelKey, &Owner, IntentKind, Option<RecoveryPlan> → () |
 | settle_channel | &ChannelKey, &Owner, Settled → () |
 | finish_image | &ChannelKey, &Owner → () |
 | survivors | 없음 → Vec<Survivor> |
@@ -91,13 +91,17 @@ release_device는 DeviceLock에 든 정확한 키·소유자가 현재와 같을
 
 ## 8. 통전 의도와 지움
 
-ChannelKey는 벤치·장비·끝점·역할 Name과 channel String(장비가 말한 채널 이름)이다. Survivor는 channel, Owner, IntentKind(Energize 또는 ImageChange)다. 같은 (ChannelKey, IntentKind)의 항목이 중복되면 Format이다. record_intent는 해당 소유자의 의도를 먼저 영속 저장한다. 실패하면 호스트는 지령을 보내지 않는다(HB-24). 다른 소유자의 미해결 의도를 조용히 교체하지 않는다.
+ChannelKey는 벤치·장비·끝점·역할 Name과 channel String(장비가 말한 채널 이름)이다. Survivor는 channel, Owner, IntentKind(Energize 또는 ImageChange), recovery다. Energize에는 복구 계획이 필수이고 ImageChange에는 없다. 같은 (ChannelKey, IntentKind)의 항목이 중복되면 Format이다. record_intent는 해당 소유자의 의도를 먼저 영속 저장한다. 실패하면 호스트는 지령을 보내지 않는다(HB-24). 다른 소유자의 미해결 의도를 조용히 교체하지 않는다.
 
 settle_channel은 호스트가 가장 좋은 수준의 Settled::Confirmed 또는 Commanded를 얻었을 때 Energize 의도만 지운다. Unknown/Failed라는 지움 수준은 없다. 정확한 소유자와 맞지 않으면 오류이고 기록을 지우지 않는다. 이미지 변경 의도는 안전 지령으로 지워지지 않는다. 성공한 해당 이미지 동작의 완료를 받은 호스트만 finish_image로 지운다. 끊긴 굽기의 기록은 남아 다음 시작에 `이미지 상태 알 수 없음`으로 보인다.
 
 지울 종류의 해당 의도가 없으면 지움은 성공이다. 이는 통전 지령 전에 멈춘 채널도 안전화 결과를 기록할 수 있게 하며 다른 종류의 의도를 지우거나 안전을 추론하지 않는다. 같은 소유자가 같은 의도를 다시 기록하는 것도 항목 하나를 유지한다. 남아 있는 해당 의도의 소유자가 다르면 여전히 Conflict다.
 
 survivors는 남은 모든 의도를 이름·소유자·종류 그대로 준다. 엔진이 살아 있지 않다는 이유로 항목을 빼지 않는다. Energize는 `통전 가능성 남음`이며 실제 통전의 확인이나 측정이 아니다. 다음 시작은 벤치·장비·끝점·채널·역할을 보여 주고 `안전 상태로`를 제안한다. 자동으로 완료/안전으로 바꾸지 않는다.
+
+### 통전 의도의 복구 계획 (판정 43·45·46)
+
+통전 의도의 `recovery_plan`에는 `lock_address`(정규형 주소), `bus_unit`(선택), `driver_name`, `expected_clues`(각 `clue_name`, `expected_text`), `profile_name`, `device_type_id`, `role_safe_position`(선택), `plan_revision`을 적는다. 같은 항목의 채널 키가 역할·벤치·장비·끝점·채널을 식별한다. `safety_actions`의 각 동작은 장비 전체 순번 `sequence_number`, 목표 `target_verb`, 시작 지연 `start_delay_millis`, 유예 `grace_millis`를 지닌다. `open_target_values`는 열기에 실제 쓴 유효값의 배열로, 각 항목은 `setting_name`과 `setting_value`다. 빈 스키마는 빈 배열을 기록한다. 복구 계획이나 열기 target 배열이 빠진 통전 의도, 복구 계획을 덧붙인 이미지 변경 의도는 Format이다. 이때 기록부를 고치지 않는다. 새 통전 의도와 계획은 한 번의 원자적 쓰기로 남긴다. 판 갱신이 실패하면 다음 통전은 거부된다. 이미지 변경 의도는 통전 계획을 지니지 않는다.
 
 ## 9. 저장 견본과 세부 모양
 
@@ -129,10 +133,10 @@ locks.json:
 
 energize.json:
 ```json
-{"store_revision":1,"intentions":[{"bench_name":"example_bench","device_name":"supply","endpoint_name":"output","channel_name":"1","role_name":"main","intent_kind":"energize","owner":{"session_label":"EXAMPLE_SESSION","engine_process":{"process_number":100,"birth_marker":1000},"adapter_processes":[{"process_number":101,"birth_marker":1001,"eof_bound_millis":5000}]}}]}
+{"store_revision":1,"intentions":[{"bench_name":"example_bench","device_name":"supply","endpoint_name":"output","channel_name":"1","role_name":"main","intent_kind":"energize","recovery_plan":{"device_type_id":"supply@1","role_safe_position":null,"open_target_values":[{"setting_name":"bus","setting_value":"3"}],"lock_address":"tcp:192.0.2.1:1234","bus_unit":null,"driver_name":"example.supply","profile_name":"example_profile","plan_revision":1,"expected_clues":[{"clue_name":"serial","expected_text":"EXAMPLE0001"}],"safety_actions":[{"sequence_number":0,"target_verb":"off","start_delay_millis":0,"grace_millis":0}]},"owner":{"session_label":"EXAMPLE_SESSION","engine_process":{"process_number":100,"birth_marker":1000},"adapter_processes":[{"process_number":101,"birth_marker":1001,"eof_bound_millis":5000}]}}]}
 ```
 
-닫힌 철자: pack_place는 product/user/project, conformance_level은 declared/self_simulation, intent_kind는 energize/image_change다. 허가의 identity_check는 identity_variant matched/not_declared/unverifiable 또는 identity_variant mismatched와 gaps 배열이다. 각 gap은 identity_variant missing/repeated/differs, clue_name(Name), expected_text이며 repeated는 reported_texts 배열, differs는 reported_text 하나를 더 갖는다. identity_report는 identity_variant no_query/absent, identity_variant unreadable와 written_text, 또는 identity_variant fields와 pairs(두 문자열의 배열 목록)다. 이로써 읽지 못한 원문과 반복된 보고 필드도 보존한다. null은 interpreter_path·test_bundle_digest·eof_bound_millis에만 허용한다. 모든 다른 멤버는 필수이고 알 수 없는 값을 지우지 않는다. 저장 키는 wire의 전송 멤버를 해석하는 것이 아니라 이 파일의 serde 구조체/변환기가 소유한다.
+닫힌 철자: pack_place는 product/user/project, conformance_level은 declared/self_simulation, intent_kind는 energize/image_change다. 허가의 identity_check는 identity_variant matched/not_declared/unverifiable 또는 identity_variant mismatched와 gaps 배열이다. 각 gap은 identity_variant missing/repeated/differs, clue_name(Name), expected_text이며 repeated는 reported_texts 배열, differs는 reported_text 하나를 더 갖는다. identity_report는 identity_variant no_query/absent, identity_variant unreadable와 written_text, 또는 identity_variant fields와 pairs(두 문자열의 배열 목록)다. 이로써 읽지 못한 원문과 반복된 보고 필드도 보존한다. null은 interpreter_path·test_bundle_digest·eof_bound_millis·bus_unit·role_safe_position에만 허용한다. 모든 다른 멤버는 필수이고 알 수 없는 값을 지우지 않는다. 저장 키는 wire의 전송 멤버를 해석하는 것이 아니라 이 파일의 serde 구조체/변환기가 소유한다.
 
 ## 10. 보장·가정 금지·이름 붙은 한계
 
@@ -162,7 +166,3 @@ fixtures는 손으로 지은 trust_record, conformance, permit, owner, device_ke
 ## 12. 고정 문구
 
 ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, 생존 Energize 의도는 `통전 가능성 남음`이다. Job 확인은 각 값마다 `Job 안 / Job 밖`, `닫힐 때 종료 / 닫힐 때 종료 안 함`, `분리 가능 / 분리 불가`이며 모르는 항목은 `확인할 수 없음`과 원인이다. 값의 근거는 rpc::Containment의 세 Result<bool>다. 상태를 모르는 칸을 false나 성공으로 채우지 않는다. 아이콘은 이 상태를 처음 그리는 G 꾸러미의 몫이다.
-
-### 통전 의도의 복구 계획 (판정 43·45·46)
-
-통전 의도의 `recovery_plan`에는 `lock_address`(정규형 주소), `bus_unit`(선택), `driver_name`, `expected_clues`(각 `clue_name`, `expected_text`), `profile_name`, `device_type_id`, `role_safe_position`(선택), `plan_revision`을 적는다. 같은 항목의 채널 키가 역할·벤치·장비·끝점·채널을 식별한다. `safety_actions`의 각 동작은 장비 전체 순번 `sequence_number`, 목표 `target_verb`, 시작 지연 `start_delay_millis`, 유예 `grace_millis`를 지닌다. `open_target_values`는 열기에 실제 쓴 유효값의 배열로, 각 항목은 `setting_name`과 `setting_value`다. 빈 스키마는 빈 배열을 기록한다. 이 멤버가 없는 예전 자료도 읽으며, 단독 safe는 해당 장비에 지령하기 전에 까닭을 보인다. 새 통전 의도와 계획은 한 번의 원자적 쓰기로 남긴다. 판 갱신이 실패하면 다음 통전은 거부된다. 이미지 변경 의도는 통전 계획을 지니지 않는다.

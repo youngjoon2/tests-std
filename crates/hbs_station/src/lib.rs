@@ -3,6 +3,7 @@
 pub mod fixtures;
 mod session;
 use gpui::{Context, EventEmitter, Task};
+pub use hbs_engine_client::ControlMethod;
 use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
 use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
 

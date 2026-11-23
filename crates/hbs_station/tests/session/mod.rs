@@ -288,7 +288,7 @@ async fn departure_closes_even_a_late_open_and_never_sends_shutdown(cx: &mut Tes
             let Some((first, rest)) = writes.split_first() else {
                 panic!("no handshake")
             };
-            assert!(first.contains("engine.initialize"));
+            assert!(first.contains(hbs_engine_client::ControlMethod::Initialize.as_str()));
             let (_, prefix) = heartbeat_aside();
             assert!(rest.iter().all(|line| line.starts_with(prefix)));
         }

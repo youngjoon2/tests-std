@@ -65,11 +65,11 @@ mod tests {
     }
     #[test]
     fn exact_scalars_do_not_coerce_or_lose_integer_digits() {
-        let text = r#"{"baud":9600,"flag":false,"address":"COM3","large":170141183460469231731687303715884105727}"#;
+        let text = r#"{"baud":9600,"flag":false,"address":"COM99","large":170141183460469231731687303715884105727}"#;
         let values = settings_from_wire(&raw(text)).unwrap();
         assert_eq!(values[0].1, TreeKind::Integer(9600));
         assert_eq!(values[1].1, TreeKind::Bool(false));
-        assert_eq!(values[2].1, TreeKind::Text("COM3".into()));
+        assert_eq!(values[2].1, TreeKind::Text("COM99".into()));
         assert_eq!(values[3].1, TreeKind::Integer(i128::MAX));
         assert_eq!(settings_to_wire(&values).unwrap().get(), text);
         for text in [

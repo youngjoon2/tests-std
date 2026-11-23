@@ -7,6 +7,8 @@ use hbs_schema::{ClockName, Detail, Digest, Name, Nanos, StepRef};
 
 /// Includes header and tail. A finite ceiling also bounds a streaming fold's result.
 pub const MAX_RECORD_LINES: u64 = 1_000_000;
+/// Maximum on-disk bytes for a record or attachment line, including the terminating LF.
+pub const MAX_RECORD_LINE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Stage 3 has no real-device verification level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

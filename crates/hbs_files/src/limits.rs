@@ -125,7 +125,7 @@ impl fmt::Display for InputLimitExceeded {
 impl std::error::Error for InputLimitExceeded {}
 
 /// Checks size first. Invalid UTF-8 is left to the existing decoder so it retains its
-/// byte offset and excerpt. For valid UTF-8, CRLF, CR and LF each end one physical line.
+/// byte offset and excerpt. For valid UTF-8, LF and CRLF end physical lines. A lone CR is content.
 pub fn check_input_limits(bytes: &[u8], limits: InputLimits) -> Result<(), InputLimitExceeded> {
     check_size(bytes.len() as u64, limits.bytes)?;
     let Some(limit) = limits.line else {
@@ -135,21 +135,14 @@ pub fn check_input_limits(bytes: &[u8], limits: InputLimits) -> Result<(), Input
         return Ok(());
     };
     let content = text.strip_prefix('\u{feff}').unwrap_or(text).as_bytes();
-    let mut start = 0;
-    let mut line = 1;
-    let mut at = 0;
-    while at < content.len() {
-        if matches!(content[at], b'\r' | b'\n') {
-            check_line(line, at - start, limit)?;
-            if content[at] == b'\r' && content.get(at + 1) == Some(&b'\n') {
-                at += 1;
-            }
-            start = at + 1;
-            line += 1;
-        }
-        at += 1;
+    for (index, physical) in content.split_inclusive(|byte| *byte == b'\n').enumerate() {
+        let body = match physical.strip_suffix(b"\n") {
+            Some(before_lf) => before_lf.strip_suffix(b"\r").unwrap_or(before_lf),
+            None => physical,
+        };
+        check_line(index + 1, body.len(), limit)?;
     }
-    check_line(line, content.len() - start, limit)
+    Ok(())
 }
 
 fn check_size(size: u64, limit: u64) -> Result<(), InputLimitExceeded> {

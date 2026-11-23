@@ -413,7 +413,7 @@ pub fn persist_journal(
                     .map_err(|failure| error(format!("장비 주소: {failure:?}")))?,
                 type_id: plan.type_id,
                 position: plan.position,
-                open_target: Some(open_target.to_vec()),
+                open_target: open_target.to_vec(),
                 unit: device.unit,
                 driver: device.driver.value.clone(),
                 expected: device.expect.clone(),

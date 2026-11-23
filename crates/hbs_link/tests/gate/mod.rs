@@ -163,6 +163,15 @@ fn a_stalled_safety_endpoint_does_not_block_other_results_or_kill_their_processe
         futures::executor::block_on(hbs_rpc::recorded_life(healthy_stamp)).unwrap(),
         hbs_rpc::RecordedLife::Alive
     );
+    // A1 F13: an observed live PID with a different creation time is another process.
+    let reused = hbs_rpc::ProcessStamp {
+        created: healthy_stamp.created ^ 1,
+        ..healthy_stamp
+    };
+    assert_eq!(
+        futures::executor::block_on(hbs_rpc::recorded_life(reused)).unwrap(),
+        hbs_rpc::RecordedLife::NotThatProcess
+    );
     let expected = SAFE
         .lines()
         .filter_map(|line| line.strip_prefix("> "))

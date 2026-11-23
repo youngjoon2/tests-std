@@ -39,7 +39,7 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         .unwrap();
     let digest_text = include_str!("../../../../fixtures/s3/digests/conformance.txt");
     let mut lines = digest_text.lines();
-    assert_eq!(lines.next(), Some("hbs-conformance-digests 1"));
+    assert_eq!(lines.next(), Some("hbs-conformance-digests 2"));
     let mut files = std::collections::BTreeMap::new();
     let mut packs = std::collections::BTreeMap::new();
     for line in lines {

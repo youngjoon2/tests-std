@@ -98,6 +98,29 @@ fn exercise(kind: &str, product: bool) {
             .status,
         hbs_wire::Known::Known(device::HealthStatus::Healthy)
     );
+    let port = (kind == "port").then(|| {
+        fs::read_to_string(hbs_testkit::peer::journal_path(&folder.join("adapter.exe")))
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("# port "))
+            .unwrap()
+            .parse::<u16>()
+            .unwrap()
+    });
+    let assert_held = || {
+        if let Some(port) = port {
+            let error = hbs_testkit::probe_loopback_port(port).unwrap_err();
+            assert!(
+                matches!(
+                    error.kind(),
+                    std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+                ),
+                "{error}"
+            );
+        } else {
+            held_file(&folder);
+        }
+    };
     let root = StoreRoot::new(folder.join("machine")).unwrap();
     let store = m::MachineStore::open_writer(root.clone()).unwrap();
     let owner = m::Owner {
@@ -135,9 +158,7 @@ fn exercise(kind: &str, product: bool) {
         processes.observe(owner.adapters[0].process),
         m::ProcessLife::Alive
     );
-    if kind == "file" {
-        held_file(&folder);
-    }
+    assert_held();
     let next = hbs_cli::machine_owner("EXAMPLE_NEXT".into()).unwrap();
     assert!(
         MachineLocks::acquire(&root, &[f::device_key()], next.clone(), &mut processes).is_err()
@@ -175,9 +196,7 @@ fn exercise(kind: &str, product: bool) {
             processes.observe(owner.adapters[0].process),
             m::ProcessLife::Alive
         );
-        if kind == "file" {
-            held_file(&folder);
-        }
+        assert_held();
         let findings = recovery
             .inspect(&root, Nanos(35_000_000_000), &mut processes)
             .unwrap();
@@ -195,7 +214,9 @@ fn exercise(kind: &str, product: bool) {
         processes.observe(owner.adapters[0].process),
         m::ProcessLife::Gone
     );
-    if kind == "file" {
+    if let Some(port) = port {
+        hbs_testkit::probe_loopback_port(port).unwrap();
+    } else {
         fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -222,9 +243,6 @@ fn exercise(kind: &str, product: bool) {
     assert!(store.device_locks().unwrap().is_empty());
     let journal =
         fs::read_to_string(hbs_testkit::peer::journal_path(&folder.join("adapter.exe"))).unwrap();
-    if kind == "port" {
-        assert!(journal.contains("# port "), "{journal}");
-    }
     assert_eq!(
         journal
             .lines()

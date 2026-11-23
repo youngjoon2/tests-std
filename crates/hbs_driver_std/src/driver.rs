@@ -257,7 +257,10 @@ impl Device for Driver {
                 sent.push(format::hex(&action.bytes));
                 let answer = opened.handle.run(Work::Exchange(action), deadline, false)?;
                 if answer.outcome != Outcome::Done {
-                    return Err(io::rejected("identification was rejected by the device"));
+                    return Err(DeviceError {
+                        received: (!answer.raw.is_empty()).then_some(answer.raw),
+                        ..io::rejected("identification was rejected by the device")
+                    });
                 }
                 if !answer.raw.is_empty() {
                     received = Some(vec![format::hex(&answer.raw)]);
@@ -285,8 +288,11 @@ impl Device for Driver {
                 .map(|(index, kind)| {
                     let id = format!("ep{}", index + 1);
                     let channels = match &self.loaded.descriptor.channels {
-                        Some(channels) => (channels.first.value
-                            ..channels.first.value + channels.count.value)
+                        Some(channels) => channels
+                            .numbers()
+                            .ok_or_else(|| {
+                                io::rejected("channel range exceeds the descriptor limit")
+                            })?
                             .map(|channel| channel.to_string())
                             .collect(),
                         None => vec![id.clone()],

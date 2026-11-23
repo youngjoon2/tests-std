@@ -227,7 +227,18 @@ fn file_roots_keep_nested_results_and_cannot_be_silently_replaced() {
         end(&opening),
         EventBody::Enter(opening.clone()),
     ]);
-    assert_eq!(streamed(&duplicate), Err(FoldError::Misplaced { n: 3 }));
+    let repeated = streamed(&duplicate).unwrap().files;
+    assert_eq!(repeated.len(), 2);
+    assert_eq!(
+        repeated[0].setup.as_ref().unwrap().verdict,
+        Verdict::NoVerdict
+    );
+    assert_eq!(repeated[1].setup.as_ref().unwrap().verdict, Verdict::Error);
+    let nested = record(vec![
+        EventBody::Enter(opening.clone()),
+        EventBody::Enter(opening.clone()),
+    ]);
+    assert_eq!(streamed(&nested), Err(FoldError::Misplaced { n: 2 }));
     source.truncate(1);
     source.push(Event {
         n: 1,

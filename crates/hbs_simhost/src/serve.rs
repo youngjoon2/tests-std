@@ -126,7 +126,7 @@ pub fn serve(
     loop {
         let request = match held.pop_front() {
             Some(request) => request,
-            None => match take(&mut events, session)? {
+            None => match take(&mut events, session, journal)? {
                 Taken::Request(request) => request,
                 Taken::Handled => continue,
                 Taken::InputEnd => {
@@ -135,7 +135,7 @@ pub fn serve(
             },
         };
         if let Some((id, reply)) = late.take() {
-            match send_reply(server, &mut events, session, &mut held, &id, reply)? {
+            match send_reply(server, &mut events, session, journal, &mut held, &id, reply)? {
                 After::Serving => {}
                 After::InputEnd => return Ok(Ended::InputEnd),
                 After::Shutdown => return Ok(Ended::Shutdown),
@@ -159,7 +159,15 @@ pub fn serve(
             }
             HostFault::None => {}
         }
-        match send_reply(server, &mut events, session, &mut held, &request.id, reply)? {
+        match send_reply(
+            server,
+            &mut events,
+            session,
+            journal,
+            &mut held,
+            &request.id,
+            reply,
+        )? {
             After::Serving => {}
             After::Shutdown => {
                 return Ok(Ended::Shutdown);
@@ -177,12 +185,13 @@ fn send_reply(
     server: &Server,
     events: &mut Events,
     session: &mut Session,
+    journal: &mut Journal,
     held: &mut VecDeque<Request>,
     id: &Id,
     reply: Reply,
 ) -> Result<After, TransportFailure> {
     for message in &reply.messages {
-        if !wait_for_credit(events, session, held, message)? {
+        if !wait_for_credit(events, session, journal, held, message)? {
             return Ok(After::InputEnd);
         }
         let receipt = server
@@ -217,11 +226,12 @@ fn send_reply(
 fn wait_for_credit(
     events: &mut Events,
     session: &mut Session,
+    journal: &mut Journal,
     held: &mut VecDeque<Request>,
     message: &Outgoing,
 ) -> Result<bool, TransportFailure> {
     while !session.take_credit(message.subscription) {
-        match take(events, session)? {
+        match take(events, session, journal)? {
             Taken::Request(request) => {
                 if held.len() == HELD_MAX {
                     return Err(TransportFailure(format!(
@@ -242,7 +252,11 @@ fn wait_for_credit(
 /// Takes the next event of the connection. A request comes back to be answered; a
 /// notification (`device.credit` is taken by the session), a fault and a count of dropped lines
 /// are handled with a line on stderr where section 20 says so.
-fn take(events: &mut Events, session: &mut Session) -> Result<Taken, TransportFailure> {
+fn take(
+    events: &mut Events,
+    session: &mut Session,
+    journal: &mut Journal,
+) -> Result<Taken, TransportFailure> {
     let Some(event) = block_on(events.next()) else {
         return Err(TransportFailure(
             "the event stream ended without an end reason (the receive queue overflowed)"
@@ -252,6 +266,7 @@ fn take(events: &mut Events, session: &mut Session) -> Result<Taken, TransportFa
     match event {
         Event::Message(message) => match &message.kind {
             MessageKind::Request { id, method } => {
+                journal.received(message.raw());
                 return Ok(Taken::Request(Request {
                     id: id.clone(),
                     method: method.clone(),

@@ -6,6 +6,7 @@ body = {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":"one","engine":{"name"
 start-unknown = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"future","opaque":17}}
 start-target = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"future","run":"*","directory":"*","started_utc":"*"}}
 start-member = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"*","directory":"*","started_utc":"*","future":true}}
+outcome = {"error":{"code":102,"message":"시작 확인 불가","data":{"kind":"outcome_unknown","detail":"example evidence"}},"id":"rpc:2","jsonrpc":"2.0"}
 remote = {"error":{"code":107,"message":"엔진이 쓴 글 그대로","data":{"kind":"busy","detail":"unchanged detail"}},"id":"rpc:2","jsonrpc":"2.0"}
 refusal-unknown = {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"not_started","target":"simulated","kind":"future","data":{"opaque":17},"message":"알 수 없는 거부 원문"}}
 progress-run = {"jsonrpc":"2.0","method":"run.progress","params":{"target":"simulated","run":"other","frames":[]}}

@@ -241,7 +241,9 @@ fn read_bytes_valid(reads: &[String]) -> bool {
         && reads.iter().all(|text| {
             !text.is_empty()
                 && text.len().is_multiple_of(2)
-                && text.bytes().all(|c| c.is_ascii_hexdigit())
+                && text
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
         })
 }
 

@@ -431,23 +431,16 @@ fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
         Ok(action)
     })?;
     unique(&actions, |action| action.order, "safety sequence number")?;
-    let open_target = object
-        .0
-        .remove("open_target_values")
-        .map(|raw| {
-            let pairs = list(raw, |raw| {
-                let mut pair = Object::read(raw)?;
-                let value = (
-                    pair.name("setting_name")?,
-                    pair.get::<String>("setting_value")?,
-                );
-                pair.finish()?;
-                Ok(value)
-            })?;
-            unique(&pairs, |(key, _)| key.clone(), "open target key")?;
-            Ok::<_, String>(pairs)
-        })
-        .transpose()?;
+    let open_target = list(object.take("open_target_values")?, |raw| {
+        let mut pair = Object::read(raw)?;
+        let value = (
+            pair.name("setting_name")?,
+            pair.get::<String>("setting_value")?,
+        );
+        pair.finish()?;
+        Ok(value)
+    })?;
+    unique(&open_target, |(key, _)| key.clone(), "open target key")?;
     let type_id = hbs_schema::TypeId::parse(&object.get::<String>("device_type_id")?)
         .ok_or("invalid recovery type")?;
     let position = object
@@ -488,14 +481,10 @@ fn survivor(raw: &RawValue) -> Result<Survivor, String> {
         other => return Err(format!("unknown intention {other}")),
     };
     let owner = owner(object.take("owner")?)?;
-    let recovery = object
-        .0
-        .remove("recovery_plan")
-        .map(recovery_plan)
-        .transpose()?;
-    if intent == IntentKind::ImageChange && recovery.is_some() {
-        return Err("an image intention has no energy recovery plan".into());
-    }
+    let recovery = match intent {
+        IntentKind::Energize => Some(recovery_plan(object.take("recovery_plan")?)?),
+        IntentKind::ImageChange => None,
+    };
     object.finish()?;
     Ok(Survivor {
         channel,
@@ -573,14 +562,12 @@ fn survivor_value(entry: &Survivor) -> Value {
             "expected_clues":plan.expected.iter().map(|(key,value)| json!({"clue_name":key.as_str(),"expected_text":value})).collect::<Vec<_>>(),
             "safety_actions":plan.actions.iter().map(|a| json!({"sequence_number":a.order,"target_verb":a.target.as_str(),
                 "start_delay_millis":a.delay_ms,"grace_millis":a.grace_ms})).collect::<Vec<_>>()});
-        if let Some(target) = &plan.open_target {
-            value["recovery_plan"]["open_target_values"] = json!(
-                target
-                    .iter()
-                    .map(|(key, value)| json!({"setting_name":key.as_str(),"setting_value":value}))
-                    .collect::<Vec<_>>()
-            );
-        }
+        value["recovery_plan"]["open_target_values"] = json!(
+            plan.open_target
+                .iter()
+                .map(|(key, value)| json!({"setting_name":key.as_str(),"setting_value":value}))
+                .collect::<Vec<_>>()
+        );
     }
     value
 }

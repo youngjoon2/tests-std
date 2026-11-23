@@ -57,7 +57,7 @@ fn empty_fault_plan_is_byte_identical_and_existing_journal_is_never_opened() {
     let faulty = run_bounded(&copy, &args, &case, &stdin, PROGRAM);
     assert_eq!(normal, faulty);
     let journal = hbs_simhost::journal_path(&copy);
-    assert_eq!(fs::read(&journal).unwrap(), faulty.stderr);
+    assert_eq!(journal_details(&fs::read(&journal).unwrap()), faulty.stderr);
     fs::write(&journal, b"previous execution\n").unwrap();
     let again = run_bounded(&copy, &args, &case, &stdin, PROGRAM);
     assert!(assert_not_served(&again, "existing journal").contains("hbs-sim.exe.journal"));
@@ -159,7 +159,7 @@ fn no_reply_and_late_reply_keep_the_world_effect_and_only_change_reply_order() {
             assert_eq!(on.outcome, Known::Known(Outcome::Done));
         }
         assert_eq!(
-            journal,
+            journal_details(&journal),
             format!("hbs-sim: fault string rpc:6; device.invoke; {kind}\n").as_bytes()
         );
     }
@@ -201,7 +201,7 @@ fn reject_and_out_of_limit_are_device_answers_and_faults_fire_only_once() {
         assert_eq!(read.values[0].1.unit.as_deref(), Some("V"));
         assert_eq!(read.values[1].1.value.get(), "\"0\"");
     }
-    assert_eq!(journal, run.stderr);
+    assert_eq!(journal_details(&journal), run.stderr);
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn safe_fault_combinations_use_exit_then_no_reply_then_late_reply() {
         );
         assert!(run.stderr.is_empty());
         assert!(
-            String::from_utf8(journal)
+            String::from_utf8(journal_details(&journal))
                 .unwrap()
                 .ends_with(&format!("; device.safe; {winner}\n"))
         );
@@ -317,7 +317,7 @@ fn safe_failures_carry_the_same_reason_in_the_reply_and_eof_line() {
         stderr(&run),
         "hbs-sim: eof-safe d1 1 off not commanded (device_rejected): again\nhbs-sim: eof-safe end\n"
     );
-    assert_eq!(journal, run.stderr);
+    assert_eq!(journal_details(&journal), run.stderr);
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn eof_reports_unsupported_arguments_and_failed_confirmation_then_continues() {
     );
     assert_eq!(lines[3], "hbs-sim: eof-safe d1 4 kick commanded");
     assert_eq!(lines[4], "hbs-sim: eof-safe end");
-    assert_eq!(journal, run.stderr);
+    assert_eq!(journal_details(&journal), run.stderr);
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn repeated_late_answers_and_direct_exits_are_deterministic_on_the_same_installa
         assert_eq!(masked_lines(&run.stdout), first_of_a_pass(5).1);
         assert!(run.stderr.is_empty());
         assert_eq!(
-            journal,
+            journal_details(&journal),
             format!("hbs-sim: fault string rpc:6; device.invoke; exit {code}\n").as_bytes()
         );
     }

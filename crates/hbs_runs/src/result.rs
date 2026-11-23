@@ -3,17 +3,51 @@ use hbs_schema::{Digest, Source};
 use hbs_text::TextDocument;
 use std::{collections::HashMap, fmt, path::Path, sync::Arc};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum ResultsError {
     NoRecord,
-    Read { path: Arc<Path>, detail: Arc<str> },
+    MissingLf {
+        path: Arc<Path>,
+        number: u64,
+        raw: Arc<[u8]>,
+    },
+    LineTooLong {
+        path: Arc<Path>,
+        number: u64,
+        limit: usize,
+    },
+    Read {
+        path: Arc<Path>,
+        detail: Arc<str>,
+    },
 }
 impl fmt::Display for ResultsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoRecord => write!(f, "쓸 수 없음(알려진 실행 기록 없음)"),
+            Self::MissingLf { path, number, raw } => write!(
+                f,
+                "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {}바이트)",
+                path.display(),
+                raw.len()
+            ),
+            Self::LineTooLong {
+                path,
+                number,
+                limit,
+            } => write!(
+                f,
+                "쓸 수 없음({} · {number}행 · 기록 줄 {limit}바이트 초과)",
+                path.display()
+            ),
             Self::Read { path, detail } => write!(f, "쓸 수 없음({}: {detail})", path.display()),
         }
+    }
+}
+// Debug is also bounded. The exact bytes are available through MissingLf::raw.
+impl fmt::Debug for ResultsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
     }
 }
 /// The host-stamped source and complete original judgement, including absent evidence.
@@ -63,7 +97,6 @@ pub struct RunResults {
     attachments: Arc<[AttachmentView]>,
     inputs: Arc<[StoredText]>,
     first_input: Arc<HashMap<Digest, usize>>,
-    trailing: Option<Arc<[u8]>>,
 }
 impl RunResults {
     pub fn new(
@@ -72,7 +105,6 @@ impl RunResults {
         details: RecordedDetails,
         attachments: Arc<[AttachmentView]>,
         inputs: Arc<[StoredText]>,
-        trailing: Option<Arc<[u8]>>,
     ) -> Self {
         let mut first_input = HashMap::new();
         for (index, input) in inputs.iter().enumerate() {
@@ -85,7 +117,6 @@ impl RunResults {
             attachments,
             inputs,
             first_input: Arc::new(first_input),
-            trailing,
         }
     }
     pub fn header(&self) -> &Header {
@@ -108,9 +139,6 @@ impl RunResults {
     }
     pub fn inputs(&self) -> &[StoredText] {
         &self.inputs
-    }
-    pub fn trailing(&self) -> Option<&[u8]> {
-        self.trailing.as_deref()
     }
     pub fn input_text(&self, digest: &Digest) -> Result<Option<Arc<TextDocument>>, ResultsError> {
         self.first_input

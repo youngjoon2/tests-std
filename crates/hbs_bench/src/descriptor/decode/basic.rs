@@ -187,22 +187,18 @@ impl Reader<'_> {
                 range: entry.value.range,
             })
         });
-        if let Some(count) = &count
-            && (count.value == 0
-                || first
-                    .as_ref()
-                    .is_some_and(|first| first.value.checked_add(count.value - 1).is_none()))
-        {
-            self.add(
-                DescriptorKind::ValueOutOfRange,
-                count.range,
-                "channel count must be positive and last channel must fit u32",
-            );
-        }
-        Some(Channels {
+        let channels = Channels {
             first: first?,
             count: count?,
-        })
+        };
+        if channels.numbers().is_none() {
+            self.add(
+                DescriptorKind::ValueOutOfRange,
+                channels.count.range,
+                "channel count must be within the device limit and first + count must fit u32",
+            );
+        }
+        Some(channels)
     }
 
     pub(super) fn transport(&mut self, value: &TreeValue) -> Option<TransportSettings> {

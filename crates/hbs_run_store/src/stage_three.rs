@@ -15,13 +15,11 @@ pub struct RunEntry {
     pub run: String,
 }
 
-/// Result read incrementally, with metadata from its own header and an unconsumed torn
-/// final line. It does not retain a second in-memory copy of all events.
+/// Result read incrementally with metadata from its own header. Only complete lines are folded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoldedRun {
     pub header: Header,
     pub result: RunResult,
-    pub trailing: Option<Vec<u8>>,
 }
 
 /// Lists run folders under the caller's output root in ascending filename order.
@@ -55,10 +53,14 @@ pub fn list_runs(out: &Path) -> Result<Vec<RunEntry>, StoreError> {
             run: run.into(),
         });
     }
+    sort_runs(&mut runs);
+    Ok(runs)
+}
+
+fn sort_runs(runs: &mut [RunEntry]) {
     runs.sort_by(|left, right| {
         (&left.started_utc, &left.run).cmp(&(&right.started_utc, &right.run))
     });
-    Ok(runs)
 }
 
 /// Reads one content-addressed input and checks its digest before returning any bytes.
@@ -103,13 +105,34 @@ pub fn fold_run_with(
             .map_err(|error| StoreError::Fold { error })?;
         observe(&event);
     }
-    let mut result = fold.finish().map_err(|error| StoreError::Fold { error })?;
-    if lines.trailing.is_some() {
-        result.complete = false;
+    let result = fold.finish().map_err(|error| StoreError::Fold { error })?;
+    Ok(FoldedRun { header, result })
+}
+
+#[cfg(test)]
+mod order {
+    use super::*;
+    #[test]
+    fn sorts_an_unsorted_directory_stream_by_start_then_run() {
+        let mut runs = [
+            ("20261122T000000Z", "00000001"),
+            ("20261121T000000Z", "00000002"),
+            ("20261121T000000Z", "00000001"),
+        ]
+        .map(|(started_utc, run)| RunEntry {
+            folder: PathBuf::from(run),
+            started_utc: started_utc.into(),
+            run: run.into(),
+        });
+        sort_runs(&mut runs);
+        assert_eq!(
+            runs.map(|r| (r.started_utc, r.run)),
+            [
+                ("20261121T000000Z", "00000001"),
+                ("20261121T000000Z", "00000002"),
+                ("20261122T000000Z", "00000001")
+            ]
+            .map(|(t, r)| (t.to_owned(), r.to_owned()))
+        );
     }
-    Ok(FoldedRun {
-        header,
-        result,
-        trailing: lines.trailing,
-    })
 }

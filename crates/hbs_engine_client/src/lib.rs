@@ -18,8 +18,8 @@ use std::sync::Arc;
 pub use hbs_rpc::EndReason;
 pub use hbs_wire::Known;
 pub use hbs_wire::control::{
-    Finished, Frame, FrameKind, Initialized, InputFile, NotStarted, Progress, RefusalData,
-    Selection, Start as StartRequest, Started, StopRequested, Target,
+    Finished, Frame, FrameKind, Initialized, InputFile, Method as ControlMethod, NotStarted,
+    Progress, RefusalData, Selection, Start as StartRequest, Started, StopRequested, Target,
 };
 pub use hbs_wire::device::PeerInfo;
 pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome};

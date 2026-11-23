@@ -325,7 +325,17 @@ mod tests {
         assert_eq!(values.len(), 1, "only the fixed OS variable is allowed");
         let (key, value) = values.iter().next().unwrap();
         assert!(key.to_str().unwrap().eq_ignore_ascii_case("SystemRoot"));
-        assert_eq!(*value, platform::system_root().unwrap());
+        use std::os::windows::ffi::OsStringExt;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetSystemWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
+        }
+        let mut path = [0u16; 32768];
+        // SAFETY: this independent OS observation writes only into the supplied buffer.
+        let count =
+            unsafe { GetSystemWindowsDirectoryW(path.as_mut_ptr(), path.len() as u32) } as usize;
+        assert!((1..path.len()).contains(&count));
+        assert_eq!(value, &OsString::from_wide(&path[..count]));
         println!("EXAMPLE_EMPTY_ENV_OK");
     }
 

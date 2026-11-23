@@ -110,7 +110,11 @@ fn lost_control(heartbeat: bool, immediate: bool) {
                         break;
                     }
                 }
-                Event::Message(message) => assert!(message.raw().contains("run.progress")),
+                Event::Message(message) => assert!(
+                    message
+                        .raw()
+                        .contains(hbs_wire::control::Method::Progress.as_str())
+                ),
                 other => panic!("{other:?}"),
             }
         }
@@ -130,17 +134,22 @@ fn lost_control(heartbeat: bool, immediate: bool) {
     let folder = std::path::Path::new(&started.directory);
     let record = hbs_run_store::read_run(folder).unwrap();
     assert!(record.events.iter().any(|event| matches!(&event.body, hbs_record::EventBody::ControlLost(loss) if loss.reason == if heartbeat { hbs_record::ControlLoss::HeartbeatExpired } else { hbs_record::ControlLoss::Eof })));
+    let result = hbs_run_store::fold_run(folder).unwrap().result;
+    assert!(result.complete);
     assert!(
-        record
-            .events
+        result
+            .tests
             .iter()
-            .any(|event| matches!(&event.body, hbs_record::EventBody::EndState(_)))
+            .all(|test| test.verdict != hbs_schema::Verdict::Pass)
     );
+    assert_eq!(result.end_states.len(), 1, "{:?}", result.end_states);
+    let end = &result.end_states[0];
+    assert_eq!((end.role.as_str(), end.channel.as_str()), ("main", "1"));
+    assert_eq!(end.state, hbs_record::EndState::Confirmed);
     assert!(matches!(
         record.events.last().map(|event| &event.body),
         Some(hbs_record::EventBody::Tail)
     ));
-    assert!(hbs_run_store::fold_run(folder).unwrap().result.complete);
     if !immediate {
         let journal = fs::read_to_string(hbs_testkit::peer::journal_path(
             &executable.with_file_name("hbs-sim.exe"),

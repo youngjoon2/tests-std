@@ -12,6 +12,20 @@ use crate::{faults::FaultStartError, serve, session::HostFault, text};
 
 pub struct Journal(Option<Box<dyn Write>>);
 
+struct JournalFile(File);
+
+impl Write for JournalFile {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        // The fault gate watches size/last-write changes while this handle stays open.
+        // File::flush does not flush cached Windows file data and metadata.
+        self.0.sync_all()
+    }
+}
+
 impl Journal {
     pub fn open(path: Option<&Path>) -> Result<Self, FaultStartError> {
         let file = path
@@ -22,7 +36,15 @@ impl Journal {
                 })
             })
             .transpose()?;
-        Ok(Self(file.map(|file| Box::new(file) as Box<dyn Write>)))
+        Ok(Self(
+            file.map(|file| Box::new(JournalFile(file)) as Box<dyn Write>),
+        ))
+    }
+
+    pub fn received(&mut self, raw: &str) {
+        if self.0.is_some() {
+            self.write_line("received ", raw);
+        }
     }
 
     pub fn safe_line(&mut self, line: &str) {
@@ -46,8 +68,14 @@ impl Journal {
     }
 
     fn write(&mut self, line: &str) {
+        if self.0.is_some() {
+            self.write_line("", &text::one_line(line));
+        }
+    }
+
+    fn write_line(&mut self, prefix: &str, line: &str) {
         let Some(file) = self.0.as_mut() else { return };
-        let bytes = format!("hbs-sim: {}\n", text::one_line(line));
+        let bytes = format!("hbs-sim: {prefix}{line}\n");
         if let Err(error) = file.write_all(bytes.as_bytes()).and_then(|()| file.flush()) {
             serve::note(&format!(
                 "the journal cannot be written; no later line will be written: {error}"

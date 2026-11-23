@@ -6,11 +6,11 @@
 
 | # | 항목 | ACC | 계약의 자리 | 닫는 꾸러미 | 확인 방법(설계 원문) | 확인 결과 | 시험 이름/검토 기록 |
 |---|---|---|---|---|---|---|---|
-| G1 | 모든 동작 위치에 결함을 넣는다(무응답, 늦은 응답, 종료, 거부, 한계 위반, 제어 쪽 EOF). 판정은 통과가 되지 않는다. 시뮬레이션 채널은 모두 안전으로 끝나거나 미확인으로 이름이 불린다 | ACC-3.1 | [hbs_engine.md](hbs_engine.md) 17.3·17.12·17.13 C1; [hbs_sim.md](hbs_sim.md) 28·29 | S3-N2, S3-F1, S3-GATE | [위치와 결함 교차표](#g1-확인-방법의-위치와-결함-교차표). ACC-3.1, 판정 38: 준비는 오류, 본문 제어 EOF는 중단이다. 정리는 판정을 보존하고 위치·종류와 남은 정리·끝 안전을 확인한다. 제어 EOF는 위치와 관계없이 종료 2다. 미확인 끝 상태는 시뮬레이션이면 2, 벤치·연습이면 4다. 끝 안전은 확인 읽기로 판정한다(판정 64 K1~K4) | 자동 확인(위치별 순수 입력과 실제 결함 시뮬레이터) | `every_generated_call_position_crosses_reply_faults_loss_and_control_eof`, `cleanup_continues_after_a_failed_or_interrupted_first_action`, `real_engine_fault_simulator_never_passes_and_names_every_opened_channel` |
-| G2 | 한계 밖 호출이 쌍둥이에 닿지 않는다. 남의 설정값으로 보낸 `on`이 닿지 않는다 | ACC-3.2 | [hbs_engine.md](hbs_engine.md) 17.7; [hbs_bench.md](hbs_bench.md) 21·31.4 | S3-N2, S3-GATE | ACC-3.2 | 자동 확인(사전 거부·실행 중 거부) | `real_simulator_confirms_safety_and_guards_refuse_static_and_foreign_values`, `foreign_setpoint_refuses_the_on_and_never_calls_it` |
+| G1 | 모든 동작 위치에 결함을 넣는다(무응답, 늦은 응답, 종료, 거부, 한계 위반, 제어 쪽 EOF). 판정은 통과가 되지 않는다. 시뮬레이션 채널은 모두 안전으로 끝나거나 미확인으로 이름이 불린다 | ACC-3.1 | [hbs_engine.md](hbs_engine.md) 17.3·17.12·17.13 C1; [hbs_sim.md](hbs_sim.md) 28·29 | S3-N2, S3-F1, S3-GATE | [위치와 결함 교차표](#g1-확인-방법의-위치와-결함-교차표). ACC-3.1, 판정 38: 준비는 오류, 본문 제어 EOF는 중단이다. 정리는 판정을 보존하고 위치·종류와 남은 정리·끝 안전을 확인한다. 제어 EOF는 위치와 관계없이 종료 2다. 미확인 끝 상태는 시뮬레이션이면 2, 벤치·연습이면 4다. 끝 안전은 확인 읽기로 판정한다(판정 64 K1~K4) | 자동 확인(위치별 순수 입력과 실제 결함 시뮬레이터) | `every_generated_call_position_crosses_reply_faults_loss_and_control_eof`, `cleanup_continues_after_a_failed_or_interrupted_first_action`, `real_engine_fault_simulator_never_passes_and_names_every_opened_channel`, `eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`(수신 대본·기록 판정) |
+| G2 | 한계 밖 호출이 쌍둥이에 닿지 않는다. 남의 설정값으로 보낸 `on`이 닿지 않는다 | ACC-3.2 | [hbs_engine.md](hbs_engine.md) 17.7; [hbs_bench.md](hbs_bench.md) 21·31.4 | S3-N2, S3-GATE | ACC-3.2 | 자동 확인(사전 거부·실행 중 거부·결함 시뮬레이터 수신 일지) | `real_simulator_confirms_safety_and_guards_refuse_static_and_foreign_values`, `foreign_setpoint_refuses_the_on_and_never_calls_it` |
 | G3 | 제어 통로를 닫으면 기한 안에 쌍둥이가 안전해진다. 심장박동이 끊겨도 같다 | ACC-3.3 | [hbs_engine.md](hbs_engine.md) 17.3·17.12; [hbs_wire.md](hbs_wire.md) 25 | S3-N2, S3-N4e, S3-GATE | ACC-3.3 | 자동 확인(실제 제어 파이프·주입한 시계) | `eof_during_an_energized_exchange_safes_and_records_the_end_and_tail`, `a_missing_heartbeat_safes_with_its_own_recorded_reason`, `a_lost_heartbeat_drives_the_bench_ladder_and_settles_the_other_device`, `injected_deadlines_kick_and_expire_without_implicit_keep` |
 | G4 | 엔진 프로세스를 죽이면 살아 있는 어댑터가 저장된 안전 계획을 실행하고 끝난다. 호출이 막힌 중과 flash 중의 EOF를 포함한다 | ACC-3.4 | [hbs_rpc.md](hbs_rpc.md) 계약 31; [hbs_sim.md](hbs_sim.md) 29·30; 계약 34r EOF | S3-N1, S3-F1, S3-N5b, S3-GATE | ACC-3.4 | 자동 확인(부모 단독 종료·저장 계획·막힌 호출·flash 유예) | `ending_only_the_engine_owner_keeps_the_adapter_alive_for_saved_plan_and_flash_grace`, `ending_the_real_engine_keeps_its_simulator_alive_to_finish_the_saved_plan`, `ending_the_product_bench_owner_leaves_its_adapter_to_safe_over_loopback` |
-| G5 | 멈춘 어댑터는 혼자 죽고 안전을 위해 한 번 재시작된다. 안전 순서 도중의 결함도 넣는다 | ACC-3.5 | [hbs_engine.md](hbs_engine.md) 17.9; 계약 32b 사다리 | S3-N2, S3-N4l, S3-GATE | ACC-3.5 | 자동 확인(두 상대·엔진·디스크 일지와 안전 전용 재시작) | `a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles`, `a_refused_product_plan_send_waits_for_one_observed_endpoint_loss`, `a_stalled_safety_endpoint_does_not_block_other_results_or_kill_their_processes`, `cancellation_restart_and_second_attempt_have_one_bounded_path` |
+| G5 | 멈춘 어댑터는 혼자 죽고 안전을 위해 한 번 재시작된다. 안전 순서 도중의 결함도 넣는다 | ACC-3.5 | [hbs_engine.md](hbs_engine.md) 17.9; 계약 32b 사다리 | S3-N2, S3-N4l, S3-GATE | ACC-3.5 | 자동 확인(두 상대·엔진·디스크 일지와 안전 전용 재시작) | `a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles`, `a_refused_product_plan_send_waits_for_one_observed_endpoint_loss`, `a_stalled_safety_endpoint_does_not_block_other_results_or_kill_their_processes`, `cancellation_restart_and_second_attempt_have_one_bounded_path`, `one_safe_only_restart_reopens_the_same_device_and_uses_its_new_remote_id` |
 | G6 | 무장 때 보호가 일부만 들어간 경우. 알림 홍수. 장벽 이전의 밀린 사건이 기대를 만족시키지 못한다. 워터마크 없는 부재는 통과가 되지 않는다 | ACC-3.6 | [hbs_engine.md](hbs_engine.md) 17.5·17.11; [hbs_rpc.md](hbs_rpc.md) B8; [hbs_wire.md](hbs_wire.md) 20 | S3-N2, S3-N1, S3-GATE | ACC-3.6 | 자동 확인(보호 되읽기·홍수·시간 경계) | `rejected_protection_readback_is_tightened_and_confirmed_before_refusal`, `launched_reserve_keeps_normal_events_after_lossy_and_stderr_floods`, `an_item_numbered_before_the_barrier_is_no_evidence`, `absence_without_watermark` |
 | G7 | 고아 어댑터가 포트를 쥔 상태에서 복구한다. 트리 전체 종료 뒤 통전 기록부가 채널을 이름으로 알린다. 두 번째 엔진은 잠금에 막힌다 | ACC-3.7, ACC-3.17 | [hbs_machine_store.md](hbs_machine_store.md) 7·8·10; [hbs_testkit.md](hbs_testkit.md) 12.4·12.5 | S3-N3, S3-N1, S3-F1, S3-N6, S3-GATE | ACC-3.7 | 자동 확인(스크래치 저장과 점유 프로세스, 2절의 낮춘 확인) | `real_orphan_keeps_file_and_lock_until_full_first_seen_deadline_and_preserves_intents`, `a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles` |
 | I1 | 안전 동작이 아닌 동작이 켠 것(`debugger.power_on`)을 범위 끝과 실행 끝에 내리는 규칙 | ACC-3.18 | [hbs_catalog.md](hbs_catalog.md) 26; [hbs_engine.md](hbs_engine.md) 17.7·17.9 | S3-CS, S3-N2 | ACC-3.18. 자동 시험 | 자동 확인(선언한 해제와 범위 끝) | `declared_release_is_stored_before_on_and_kept_until_a_successful_release`, `a_failed_new_release_plan_never_releases_the_energize_call` |
@@ -111,15 +111,15 @@
 
 | 대상 | 입력·시험 자료 |
 |---|---|
-| G1 | `power.hbt`, `gate.dut.toml`, `gate.sim.toml`, 여섯 동작 결함 계획(`reject`, `no_reply`, `late_reply`, `exit`, `out_of_limit`, `safe_exit`); 제어 EOF는 감독기 사건 |
-| G2 | `limit.hbt`, `foreign_setpoint.faults.toml`, `power.hbt`; 런타임 변경 위치는 순수 입력으로 주입 |
-| G3 | `power.hbt`와 빈 결함 계획, 제어 EOF·심장박동 중단 사건 |
-| G4 | `power.hbt`·프로필·모델, `no_reply.faults.toml`; flash는 기존 이미지·가드 손 fixture와 testkit EOF 사건 |
-| G5 | `parallel.hbt`·프로필·모델·벤치 선언, `stalled.script`, `safe_ok.script`, `safe_failure.script`, `safe_exit.faults.toml` |
-| G6 | `parallel.hbt`, 일부 보호 적용을 주입하는 연습 세션; 기존 `fixtures/s2/example/tests/stream_faults.hbt`와 2단계 스트림 fixture, 홍수 대본 |
-| G7·ACC-3.17 | `gate.bench.toml`, `orphan_file.script`, `orphan_port.script`; `hbs_machine_store::fixtures`가 스크래치에 쓰는 저장 값 |
-| I1·I3·I5·I8·I9·I10·I11·I12 | S3-CS·S3-CB의 손 타입·명령·이미지 fixture와 순수 엔진 입력. 새 파일이 필요한 시나리오만 위 power/parallel/limit 재사용 |
-| I2·I13 | testkit의 홍수·정지·EOF 사건과 `stalled.script` 조각 |
+| G1 | `power.hbt`, `gate.dut.toml`, `gate.sim.toml`, 여섯 결함 계획(`reject`, `no_reply`, `late_reply`, `exit`, `out_of_limit`, `safe_exit`). 제어 EOF는 `c_stop.transcript`, `cancel_safe_sim.script`, 실제 제어 파이프와 수신 일지 |
+| G2 | `limit.hbt`, `power.hbt`, `foreign_setpoint.faults.toml`. 상대 일지의 setpoint 수신·on 부재를 가드 거부와 대조 |
+| G3 | `c_stop.transcript`, `cancel_safe_sim.script`, 예제 `tests/pass.hbt`. 제어 EOF·심장박동 만료 뒤 `main/1` 확인됨과 확인 읽기 수신 대조 |
+| G4 | 예제 `tests/pass.hbt`, `c_stop.transcript`, `no_reply.faults.toml`. 일지의 무응답 뒤 실제 엔진만 종료. rig는 idle의 두 EOF 순서와 blocked·grace 장벽 |
+| G5 | 연습 세션의 `relay_left.script`·`relay_right.script`와 정지 상대, `fixtures/s3/link/restart-initial.transcript`·`restart-safe.transcript`의 안전 전용 재시작 |
+| G6 | 일부 보호를 주입한 엔진 시험, 링크·rpc의 홍수 대본과 엔진 스트림 장벽·워터마크 손 값 |
+| G7·ACC-3.17 | `orphan_file.script`, `orphan_port.script`. `hbs_machine_store::fixtures`가 저장한 스크래치 값과 포트 재바인드·파일 재열기 |
+| I1·I3·I5·I8·I9·I10·I11·I12 | S3-CS·S3-CB의 손 타입·명령·이미지 fixture와 순수 엔진 입력. 실제 프로세스 입력은 G1~G7 행에 표시 |
+| I2·I13 | 실제 testkit 홍수·EOF 사건과 안전 경로에서 credit 전송 거부를 주입하는 상대 |
 | I4·I6·I7 | 제품 팩 검사 fixture, 공통 카운터의 호스트 값, 기존 스트림 fixture |
 
 대본 다섯은 교환 하나의 **단계 조각**이다. 완전한 엔진·어댑터 인사부터 끝까지의 세션 대본이 아니다. testkit은 요청 내용을 해석하지 않고 요청 줄 수로 답을 진행한다. GATE의 소비자는 해당 단계에 이 조각을 연결하고 수신 기록을 따로 단언해야 한다. 현재 자기 시험은 판·줄·지시 위치까지만 확인한다. JSON 제품 코덱의 의미 검증은 S3-N4w, 새 지시와 결함 계획의 실제 실행은 S3-F1에서 확인한다.

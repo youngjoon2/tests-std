@@ -60,10 +60,24 @@ pub enum Checksum {
     Crc16Modbus,
 }
 
+/// Maximum number of physical channels returned by an endpoint at open.
+pub const MAX_CHANNELS: u32 = 1024;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Channels {
     pub first: Spanned<u32>,
     pub count: Spanned<u32>,
+}
+
+impl Channels {
+    /// Both the count and the exclusive upper endpoint must fit before enumeration.
+    pub fn numbers(&self) -> Option<std::ops::Range<u32>> {
+        if !(1..=MAX_CHANNELS).contains(&self.count.value) {
+            return None;
+        }
+        let end = self.first.value.checked_add(self.count.value)?;
+        Some(self.first.value..end)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -273,12 +273,6 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             .items
             .push(Item::new(RECORD_INCOMPLETE, Icon::Warning));
     }
-    if let Some(raw) = r.trailing() {
-        builder.items.push(Item::new(
-            format!("{RECORD_INCOMPLETE} · {}", raw_text(raw)),
-            Icon::Warning,
-        ));
-    }
     if let Some(arm) = &r.result().arm_refusal {
         builder
             .items
@@ -413,6 +407,7 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
                     ),
                     Icon::Info,
                 ),
+                Err(error) if !line.raw.ends_with(b"\n") => (error.to_string(), Icon::Warning),
                 Err(error) => (format!("{error} · {}", raw_text(&line.raw)), Icon::Warning),
             };
             if line.event.is_err() || !a.issues.is_empty() {

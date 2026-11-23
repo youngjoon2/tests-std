@@ -196,8 +196,6 @@ pub struct Session {
     streams: Streams,
     /// The winning host fault of the request being answered.
     fault: HostFault,
-    /// A common virtual round: it orders calls, never advances the world clock.
-    safe_round: bool,
 }
 
 impl Session {
@@ -221,7 +219,6 @@ impl Session {
             next_device: 1,
             streams: Streams::new(),
             fault: HostFault::None,
-            safe_round: false,
         }
     }
 
@@ -230,9 +227,6 @@ impl Session {
     /// or the answer cannot be written once the world has changed.
     pub fn answer(&mut self, method: &str, params: Option<&RawValue>) -> Result<Reply, Broken> {
         self.fault = HostFault::None;
-        if method.starts_with("device.") && method != Method::DeviceSafe.as_str() {
-            self.safe_round = false;
-        }
         let Some(method) = Method::parse(method).filter(|method| {
             method.kind() == MessageKind::Request && method.direction() == Direction::HostToAdapter
         }) else {
@@ -639,7 +633,6 @@ impl Session {
         let role = self.roles[device.role].name.clone();
         let channel = device.channel.clone();
         let entries = plan.entries.clone();
-        self.safe_round = true;
         let mut order: Vec<usize> = (0..entries.len()).collect();
         order.sort_by_key(|index| (entries[*index].delay_ms, *index));
         let mut channels = Vec::with_capacity(entries.len());

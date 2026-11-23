@@ -1296,7 +1296,7 @@ pub fn parse_template(text: &str, range: ByteRange, context: TemplateContext, un
 |---|---|
 | 루트 | 필수 `framing`, `identify`; 선택 `channels`, `transport`, `settings`, `target`, `open_effects`, `verb`, `reading`, `safe`, `kick`, `health`, `stream`, `sim` |
 | `framing` | 필수 `kind`, `reply_timeout`; 줄 종류에는 필수 `terminator`; 선택 `command_interval`, `opc`, `error_drain`, `checksum` |
-| `channels` | 필수 정수 `first`, `count`; first ≥ 0, count ≥ 1, 끝 `first + count - 1`은 u32 안. 없으면 채널 수를 채우지 않는다 |
+| `channels` | 필수 정수 `first`, `count`; first ≥ 0, count는 1부터 장비당 1,024개(`MAX_CHANNELS`)까지, 끝 제외 경계 `first + count`는 u32 안(`MAX - 1, 1`은 허용하고 `MAX, 1`은 넘침 진단). 수백 채널인 매트릭스와 멀티플렉서를 담으면서 열기 답의 이름 목록을 256 KiB RPC 줄 안에 둔다. 없으면 채널 수를 채우지 않는다 |
 | `transport` | 필수 `kind`(`tcp` 또는 `serial`); serial의 명시한 상수 `baud`, `data_bits`, `parity`, `stop_bits`, `flow`, `dtr`, `rts`. tcp에는 상수가 없다 |
 | `settings.<키>`, `target.<키>` | `type` 필수, `range`·`default` 선택: 기존 `ParamSchema`와 같은 글 문법. 타입 낱말 해석은 catalog 한 벌을 plan이 부른다 |
 | `open_effects` | `control_lines`, `bytes`, `reset`의 중복 없는 배열. 생략은 빈 선언 목록이며 물리적으로 부작용이 없다는 보증이 아니다 |
