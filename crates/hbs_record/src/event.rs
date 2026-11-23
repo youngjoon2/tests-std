@@ -162,6 +162,8 @@ pub struct DutRef {
 /// What an input file of the run is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputKind {
+    /// Operator-entered binding and limits pinned at manual bench opening.
+    ManualSession,
     Test,
     /// A file of the run's DUT profile chain (the profile and the files it extends).
     Dut,
@@ -177,6 +179,7 @@ pub enum InputKind {
 }
 
 spellings!(InputKind {
+    ManualSession => "manual_session",
     Test => "test",
     Dut => "dut",
     Sim => "sim",

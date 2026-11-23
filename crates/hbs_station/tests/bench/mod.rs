@@ -9,6 +9,7 @@ use hbs_station::{
 
 fn files() -> BenchFiles {
     BenchFiles {
+        manual: None,
         bench: InputFile {
             path: "example.bench.toml".into(),
             sha256: "a".repeat(64),

@@ -162,7 +162,8 @@ spelling_table!(EvidenceKind, 59, {
     ChannelFact => "channel_fact",
     AdapterVersion => "adapter_version",
 });
-spelling_table!(EvidenceSource, 7, {
+spelling_table!(EvidenceSource, 8, {
+    ManualSession => "manual_session",
     BenchFile => "bench_file",
     Profile => "profile",
     DriverDeclaration => "driver_declaration",

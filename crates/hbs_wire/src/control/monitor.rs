@@ -35,6 +35,13 @@ pub enum ManualTarget {
     },
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualBinding {
+    pub role: String,
+    pub type_id: String,
+    pub safe_position: Option<String>,
+    pub target: ManualTarget,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ManualAt {
     Idle { output_parent: String },
     Halted { run: String, token: u64 },

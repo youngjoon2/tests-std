@@ -96,3 +96,31 @@ fn a_lost_answer_cannot_be_read_as_a_device_rejection_or_a_not_sent() {
         check(read, &bytes);
     }
 }
+
+#[test]
+fn explicit_manual_session_pins_the_same_device_type_channel_and_limits_for_inspection_and_open() {
+    let hand = include_str!("../../../../fixtures/s5/control/manual-scope.transcript");
+    let mut rows = hand.lines();
+    assert_eq!(rows.next(), Some("hbs-transcript 1 control"));
+    for verb in ["bench.preflight", "bench.connect"] {
+        let line = rows.next().unwrap();
+        assert!(line.contains(verb));
+        let bytes = body(line).unwrap();
+        let files = BenchFiles::decode(&raw(bytes)).unwrap().value;
+        let binding = files.manual.as_deref().unwrap();
+        assert_eq!(
+            (
+                &*binding.role,
+                &*binding.type_id,
+                binding.safe_position.as_deref()
+            ),
+            ("aux", "demo.fan@1", None)
+        );
+        assert!(
+            matches!(&binding.target,ManualTarget::Endpoint{device,endpoint,channel,limits} if device=="fan" && endpoint=="ep1" && channel=="ep1" && limits.len()==1 && limits[0].kind=="speed" && limits[0].max.unit.as_deref()==Some("rpm"))
+        );
+        assert!(BenchFiles::decode(&raw(&bytes.replace("demo.fan@1", "demo.fan"))).is_err());
+        check(files, bytes);
+    }
+    assert!(rows.next().is_none());
+}

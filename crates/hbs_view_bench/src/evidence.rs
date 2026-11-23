@@ -78,6 +78,7 @@ fn kind(k: &K) -> &'static str {
 }
 fn source(s: &S) -> &'static str {
     match s {
+        S::ManualSession => "수동 세션 한계",
         S::BenchFile => "벤치 파일",
         S::Profile => "DUT 프로필",
         S::DriverDeclaration => "드라이버 선언",

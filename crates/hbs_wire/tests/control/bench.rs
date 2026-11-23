@@ -121,6 +121,7 @@ fn unknown_host_states_remain_raw_and_a_missing_observation_is_an_error() {
 #[test]
 fn bench_files_require_a_profile_for_both_directions() {
     let empty = BenchFiles {
+        manual: None,
         bench: InputFile {
             path: "demo.bench".into(),
             sha256: "b".repeat(64),
@@ -200,7 +201,7 @@ fn bench_file_order_and_optional_observation_values_match_hand_bytes() {
         path: name.into(),
         sha256: digest.clone(),
     };
-    check(BenchFiles{bench:file("station"), profile_chain: vec![file("dut"),file("parent")]},
+    check(BenchFiles{manual:None,bench:file("station"), profile_chain: vec![file("dut"),file("parent")]},
         &r#"{"bench":{"path":"station","sha256":"DIGEST"},"profile_chain":[{"path":"dut","sha256":"DIGEST"},{"path":"parent","sha256":"DIGEST"}]}"#.replace("DIGEST",&digest));
     check(BenchObservation {
         session: 17,revision:Some(8),idle_time:None,closed:false,state:Known::Known(BenchPhase::Armed),

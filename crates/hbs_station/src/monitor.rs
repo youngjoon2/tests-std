@@ -3,8 +3,8 @@ use crate::{BenchPhase, BenchSnapshot, StationError};
 pub use hbs_engine_client::ManualCompletion;
 use hbs_engine_client::{ClientEvent, DebugState, Known, Target};
 pub use hbs_engine_client::{
-    ManualAt, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget, MonitorReading,
-    MonitorUpdate,
+    ManualAt, ManualBinding, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget,
+    MonitorReading, MonitorUpdate,
 };
 use std::{collections::VecDeque, sync::Arc};
 const HISTORY_BATCHES: usize = 128;

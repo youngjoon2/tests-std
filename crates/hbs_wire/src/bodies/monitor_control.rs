@@ -44,37 +44,7 @@ impl c::ManualRequest {
         {
             return Err(bad("missing manual execution position"));
         }
-        match &self.target {
-            c::ManualTarget::Role(r) if r.is_empty() => return Err(bad("missing role")),
-            c::ManualTarget::Endpoint {
-                device,
-                endpoint,
-                channel,
-                limits,
-            } => {
-                bounded(limits.len())?;
-                if device.is_empty()
-                    || endpoint.is_empty()
-                    || channel.is_empty()
-                    || limits.is_empty()
-                {
-                    return Err(bad("missing manual endpoint or session limits"));
-                }
-                json::unique_keys("limits", limits.iter().map(|l| l.kind.as_str()))?;
-                for l in limits {
-                    if l.kind.is_empty()
-                        || l.max.unit.as_ref().is_none_or(String::is_empty)
-                        || l.max.kind.is_some()
-                        || l.min
-                            .as_ref()
-                            .is_some_and(|v| v.unit != l.max.unit || v.kind.is_some())
-                    {
-                        return Err(bad("manual limit requires quantities of the same unit"));
-                    }
-                }
-            }
-            _ => {}
-        }
+        check_target(&self.target)?;
         bounded(self.args.len())
     }
 }
@@ -94,22 +64,7 @@ impl Shape for c::ManualRequest {
                 Ok(())
             })?,
         }
-        match &self.target {
-            c::ManualTarget::Role(role) => o.string("role", role),
-            c::ManualTarget::Endpoint {
-                device,
-                endpoint,
-                channel,
-                limits,
-            } => o.object("endpoint", |o| {
-                o.string("device", device);
-                o.string("endpoint", endpoint);
-                o.string("channel", channel);
-                o.array("limits", |a| {
-                    limits.iter().try_for_each(|v| a.object(|o| v.write(o)))
-                })
-            })?,
-        }
+        self.target.write(o)?;
         o.string(
             "kind",
             spelling(
@@ -141,19 +96,7 @@ impl Shape for c::ManualRequest {
                 ));
             }
         };
-        let target = match (f.opt_string("role")?, f.opt("endpoint")) {
-            (Some(role), None) => c::ManualTarget::Role(role),
-            (None, Some(_)) => f.object("endpoint", |f| {
-                bounded(f.req("limits")?.items("limits")?.len())?;
-                Ok(c::ManualTarget::Endpoint {
-                    device: f.string("device")?,
-                    endpoint: f.string("endpoint")?,
-                    channel: f.string("channel")?,
-                    limits: f.objects("limits", c::ManualLimit::read)?,
-                })
-            })?,
-            _ => return Err(bad("manual request requires exactly one target")),
-        };
+        let target = c::ManualTarget::read(f)?;
         let result = Self {
             session: f.u64("session")?,
             revision: f.u64("revision")?,
@@ -270,5 +213,114 @@ impl Shape for c::MonitorUpdate {
             console: f.strings("console")?,
             lost: f.u64("lost")?,
         })
+    }
+}
+
+fn check_target(target: &c::ManualTarget) -> Result<(), WireError> {
+    match target {
+        c::ManualTarget::Role(r) if r.is_empty() => return Err(bad("missing role")),
+        c::ManualTarget::Endpoint {
+            device,
+            endpoint,
+            channel,
+            limits,
+        } => {
+            bounded(limits.len())?;
+            if device.is_empty() || endpoint.is_empty() || channel.is_empty() || limits.is_empty() {
+                return Err(bad("missing manual endpoint or session limits"));
+            }
+            json::unique_keys("limits", limits.iter().map(|l| l.kind.as_str()))?;
+            for l in limits {
+                if l.kind.is_empty()
+                    || l.max.unit.as_ref().is_none_or(String::is_empty)
+                    || l.max.kind.is_some()
+                    || l.min
+                        .as_ref()
+                        .is_some_and(|v| v.unit != l.max.unit || v.kind.is_some())
+                {
+                    return Err(bad("manual limit requires quantities of the same unit"));
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+impl Shape for c::ManualTarget {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        check_target(self)?;
+        match self {
+            c::ManualTarget::Role(role) => o.string("role", role),
+            c::ManualTarget::Endpoint {
+                device,
+                endpoint,
+                channel,
+                limits,
+            } => o.object("endpoint", |o| {
+                o.string("device", device);
+                o.string("endpoint", endpoint);
+                o.string("channel", channel);
+                o.array("limits", |a| {
+                    limits.iter().try_for_each(|v| a.object(|o| v.write(o)))
+                })
+            })?,
+        }
+        Ok(())
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let target = match (f.opt_string("role")?, f.opt("endpoint")) {
+            (Some(role), None) => c::ManualTarget::Role(role),
+            (None, Some(_)) => f.object("endpoint", |f| {
+                bounded(f.req("limits")?.items("limits")?.len())?;
+                Ok(c::ManualTarget::Endpoint {
+                    device: f.string("device")?,
+                    endpoint: f.string("endpoint")?,
+                    channel: f.string("channel")?,
+                    limits: f.objects("limits", c::ManualLimit::read)?,
+                })
+            })?,
+            _ => return Err(bad("manual request requires exactly one target")),
+        };
+        check_target(&target)?;
+        Ok(target)
+    }
+}
+bodies!(c::ManualBinding);
+impl c::ManualBinding {
+    fn check(&self) -> Result<(), WireError> {
+        if hbs_schema::Name::new(&self.role).is_none()
+            || hbs_schema::TypeId::parse(&self.type_id).is_none()
+            || self
+                .safe_position
+                .as_ref()
+                .is_some_and(|s| hbs_schema::Name::new(s).is_none())
+            || !matches!(self.target, c::ManualTarget::Endpoint { .. })
+        {
+            return Err(bad(
+                "manual binding requires a role name, versioned type and explicit endpoint",
+            ));
+        }
+        Ok(())
+    }
+}
+impl Shape for c::ManualBinding {
+    fn write(&self, o: &mut Object<'_>) -> Result<(), WireError> {
+        self.check()?;
+        o.string("role", &self.role);
+        o.string("type", &self.type_id);
+        if let Some(pos) = &self.safe_position {
+            o.string("safe_position", pos);
+        }
+        o.object("target", |o| self.target.write(o))
+    }
+    fn read(f: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let value = Self {
+            role: f.string("role")?,
+            type_id: f.string("type")?,
+            safe_position: f.opt_string("safe_position")?,
+            target: f.object("target", c::ManualTarget::read)?,
+        };
+        value.check()?;
+        Ok(value)
     }
 }

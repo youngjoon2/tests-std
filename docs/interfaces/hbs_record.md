@@ -1154,3 +1154,5 @@ command_value 줄은 step, command, label, value, 선택 사항 origin, at, cloc
 수동 사건은 원래 실행 줄이 없고 역할·동사 또는 읽기·인자·호출 위치·결과와 시계를 가진다. 수동 동사의 지령 이전에 기록을 받아야 한다. 응답과 확인한 읽기는 실제 결과에 맞춰 뒤에 남긴다. 쓰기 실패는 장비 호출을 막고 안전 순서를 거친다. 진행 중인 실행에서 실제 수동 변경을 접수한 사실은 덧붙인 수동 사건에서 수동 개입으로 표시한다. 유휴 변경은 전용 실행 머리의 플래그에도 남긴다. 관측만 한 수동 읽기와 변경은 별개다.
 
 수동 기록의 종류는 `manual`이다. 순서대로 `session, revision, halted_token?, role, reading|verb, args?, effect, at, clock, outcome`을 적는다. 정지 토큰이 없으면 유휴 조작이다. 요청이 가드를 통과해 전송을 준비하면 `outcome=requested`를 먼저 저장한다. 결과는 같은 요청의 역할·멤버·위치와 실제 시각을 가진 뒤 사건이다. 가드 거부는 `outcome=refused`와 기존 action 거부 구조를, 링크의 결말은 기존 LineOutcome과 detail을 쓴다. 실제 읽은 값은 step 없는 read 사건의 `cause=manual`과 반환된 필드·출처·시계·시각에 남긴다. 수동 조작을 테스트 줄이나 판정 수로 세지 않는다. [수동 사건 손 기준](../../fixtures/s5/control/manual.lines)
+
+직접 선택한 끝점의 유휴 기록은 manual_session 종류의 공유 입력 하나에 연결 때 확정한 ManualBinding 본문을 UTF-8로 보존한다. 기록의 입력 이름은 manual-session.json이다. 입력 묶음 다이제스트에는 기존 유휴 묶음과 이 입력이 모두 들어간다. SHA-256에 넣는 글은 두 줄이며, 첫 줄은 base와 기존 묶음 다이제스트, 다음 줄은 manual_session과 이 입력 다이제스트다. 각 이름 뒤에는 공백 하나가 오고 각 줄은 LF로 끝난다. 수동 세션 한계와 DUT 파일의 한계는 서로 다른 출처로 표시한다.

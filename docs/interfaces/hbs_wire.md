@@ -1275,3 +1275,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 수동 답의 outcome은 기록 결과와 같은 뜻을 갖는다. done, refused(가드 거부), device_rejected, adapter_rejected, failed, unknown(응답 유실 포함), not_sent를 구분한다. 다음 판의 낱말은 원문을 유지한다. [수동 결과 손 기준](../../fixtures/s5/control/manual-results.cases)
 
 수동 동사의 허용된 하한 미달 값은 below_min에 한계 이름과 종류, 경계값, 요청값과 출처를 보존한다. 요청과 결과는 같은 주석을 갖는다.
+
+배선 밖 장비를 열 때는 사전 점검과 연결에 같은 선택 항목인 manual_session을 보낸다. 세션 안에서만 쓰는 역할 이름, 판을 포함한 타입, 장비·끝점·채널과 사람이 입력한 한계를 명시한다. 위치에 따라 안전 동작이 달라지는 타입은 안전 위치도 명시한다. 이 필드를 모르는 엔진은 알 수 없는 요청 멤버로 거부한다. [직접 선택 손 대화록](../../fixtures/s5/control/manual-scope.transcript)
+
+직접 선택한 끝점은 연결 때 저장한 안전 계획과 확인한 신원, 같은 지문에 대한 무장의 적용을 받는다. 조작마다 연결에서 승인한 끝점과 한계가 일치해야 한다. 유휴 조작 기록은 manual_session 종류로 선택 본문의 바이트를 보관한다. 전용 세션은 시험을 시작하거나 재사용 허가를 발급하지 않는다.

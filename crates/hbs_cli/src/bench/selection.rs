@@ -76,6 +76,9 @@ impl Selection {
         root: &StoreRoot,
         err: &mut dyn Write,
     ) -> Result<Self, CliError> {
+        if files.manual.is_some() {
+            return Err(error("수동 세션 한계의 장비 연결을 사용할 수 없음"));
+        }
         digest(&files.bench)?;
         let leaf = files
             .profile_chain
@@ -105,6 +108,7 @@ impl Selection {
             })
         };
         let files = c::BenchFiles {
+            manual: None,
             bench: pin(&file)?,
             profile_chain: chain.files.iter().map(pin).collect::<Result<_, _>>()?,
         };

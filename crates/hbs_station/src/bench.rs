@@ -349,6 +349,7 @@ impl Station {
             })
         };
         Ok(BenchFiles {
+            manual: None,
             bench: file(bench)?,
             profile_chain: chain.iter().copied().map(file).collect::<Result<_, _>>()?,
         })

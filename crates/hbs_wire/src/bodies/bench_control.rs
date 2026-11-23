@@ -20,6 +20,9 @@ impl Shape for c::BenchFiles {
                 .iter()
                 .try_for_each(|v| items.object(|out| v.write(out)))
         })?;
+        if let Some(binding) = &self.manual {
+            out.object("manual_session", |out| binding.write(out))?;
+        }
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
@@ -33,6 +36,19 @@ impl Shape for c::BenchFiles {
         Ok(Self {
             bench,
             profile_chain,
+            manual: fields
+                .opt("manual_session")
+                .map(|node| {
+                    fields
+                        .open(
+                            node,
+                            "manual_session",
+                            fields.path_of("manual_session"),
+                            c::ManualBinding::read,
+                        )
+                        .map(Box::new)
+                })
+                .transpose()?,
         })
     }
 }

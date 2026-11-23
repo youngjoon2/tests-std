@@ -8,6 +8,8 @@ use crate::Known;
 pub struct BenchFiles {
     pub bench: InputFile,
     pub profile_chain: Vec<InputFile>,
+    /// The explicit, session-local binding inspected before equipment opening.
+    pub manual: Option<Box<super::ManualBinding>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
