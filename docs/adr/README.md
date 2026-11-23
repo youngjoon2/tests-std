@@ -28,6 +28,7 @@ hbstudio의 결정 기록이다. "왜 지금의 방식인가"를 확인할 때 �
 | 0033 | [`0033-codex-session-for-stage-3.md`](0033-codex-session-for-stage-3.md) | 3단계의 나머지 구현을 Codex 세션 하나(w1:p2, ultra, `g1`, 가지 `pkg/S3-X`)가 차례로 한다. 결함 장치(S3-F1)는 다른 에이전트가 계약 글만 받고 만들므로 S3-X는 A와 B 두 번 돈다. 끝에 단계 전체 검토 하나(안전·프로토콜 렌즈). 4~7단계는 그 뒤에 묻는다 | 소유자 | 2026-11-22 | 승인 |
 | 0034 | [`0034-fault-devices-in-the-same-session.md`](0034-fault-devices-in-the-same-session.md) | 결함 장치(S3-F1)도 S3-X의 Codex 세션이 한다(ADR 0033 결정 3을 대체). lead.md 3절의 독립 규칙을 이 단계에서 소유자가 면제했고, 계약 글대로만 짓기와 엔진 소스를 읽지 않는 검토 렌즈가 그 자리를 메운다 | 소유자 | 2026-11-22 | 승인 |
 | 0035 | [`0035-stages-4-to-7-in-one-codex-session.md`](0035-stages-4-to-7-in-one-codex-session.md) | 정리 꾸러미의 코드 몫과 4~7단계를 Codex 세션 하나(초기화한 w1:p2, ultra, `g1`, 가지 `pkg/S47-X`)가 한다. 단계마다 계획을 먼저 쓰고, 단계 끝마다 주도 세션이 검토해 차단을 고친 뒤 병합한다. 결함 장치의 면제와 보완은 이어진다. 장비 목록이 필요한 S4-N4, S4-N5는 하지 않는다 | 소유자 | 2026-11-23 | 승인 |
+| 0036 | [`0036-codex-session-reset-after-stage-5.md`](0036-codex-session-reset-after-stage-5.md) | S47-X의 Codex 세션은 5단계(검토와 수정 회차, main 병합까지)를 마친 뒤 초기화하고, 새 세션이 같은 가지에서 6단계부터 한다 | 소유자 | 2026-11-24 | 승인 |
 
 ## 옛 기록 0001~0015의 지금 상태
 
