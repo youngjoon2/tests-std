@@ -72,7 +72,6 @@ bench.permit
 bench.changed
 driver.discover
 bench_control
-bench_session
 idle_observed_ns
 idle_deadline_ns
 unreadable_protection

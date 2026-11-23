@@ -194,12 +194,13 @@ phase
 permit
 fingerprint
 # Stage 4 (S3-C decisions 77): bench observation, evidence and candidate members that are also ordinary words.
+# bench_session is also a record refusal stage spelling (hbs_record); serial stays out: device identity reports carry it as data.
+bench_session
 candidates
 issues
 hint
 vendor
 model
-serial
 location
 transport
 approval
