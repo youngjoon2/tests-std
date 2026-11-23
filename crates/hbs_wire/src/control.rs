@@ -40,7 +40,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 22, {
+spelling_table!(Method, 23, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -63,6 +63,7 @@ spelling_table!(Method, 22, {
     DebugChanged => "run.debug_changed",
     Manual => "bench.manual",
     MonitorChanged => "bench.monitor",
+    Observe => "bench.observe",
 });
 
 impl Method {

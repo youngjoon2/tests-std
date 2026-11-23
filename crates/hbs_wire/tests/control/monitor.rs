@@ -64,3 +64,18 @@ fn current_session_roles_explicit_limits_and_observation_clocks_match_the_hand_c
         assert!(ManualRequest::decode(&raw(&bad)).is_err());
     }
 }
+
+#[test]
+fn monitor_subscription_correlates_the_current_generation_in_both_directions() {
+    let transcript = include_str!("../../../../fixtures/s5/control/observe.transcript");
+    let bodies: Vec<_> = transcript
+        .lines()
+        .skip(1)
+        .map(body)
+        .collect::<Option<_>>()
+        .unwrap();
+    assert_eq!(bodies.len(), 2);
+    for row in bodies {
+        check(BenchConnection { session: 7 }, row);
+    }
+}
