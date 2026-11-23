@@ -1,0 +1,15 @@
+hbs-vectors 1
+vector|hid_contact_reports|relay@1|base|example.hid_relay
+handshake|1
+open
+invoke|verb|close
+bytes|01 53 4b 30 00 00 00 00|Ontrak ADU100 SK0, interrupt command report 1 and four NULs
+invoke|reading|state
+bytes|01 52 50 4b 30 00 00 00|Ontrak ADU100 RPK0 with command pipe and three NULs
+twin
+invoke|verb|open
+bytes|01 52 4b 30 00 00 00 00|Ontrak ADU100 RK0, physical contact is unverified
+invoke|reading|state
+twin
+close
+end

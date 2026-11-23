@@ -343,6 +343,7 @@ impl Run<'_> {
             .iter()
             .flat_map(|frame| frame.bytes.clone())
             .collect::<Vec<_>>();
+        let expected = super::super::reports::envelope(self.reports.output, expected)?;
         if actual != expected {
             return Err("declared kick bytes differ".into());
         }
@@ -377,7 +378,10 @@ impl Run<'_> {
         };
         let body: device::HealthDone = observe::result(&reply)?;
         let bytes = self.driver.reads[reads..].concat();
-        let raw = frame::unpack(&bytes, &self.request.descriptor.framing)?;
+        let raw = frame::unpack(
+            super::super::reports::payload(self.reports.input, &bytes)?,
+            &self.request.descriptor.framing,
+        )?;
         let captures = super::super::peer_text::capture(
             &health.exchange.reply,
             &raw,

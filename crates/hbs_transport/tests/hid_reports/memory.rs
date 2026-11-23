@@ -115,3 +115,54 @@ fn byte_reads_share_one_validated_report_and_id_only_progress_is_visible() {
     assert_eq!(error.transferred, 0);
     assert_eq!(*calls.lock().unwrap(), [vec![9, 3, 5]]);
 }
+
+#[test]
+fn tunnel_preserves_each_malformed_packet_and_both_directional_layouts() {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let input = ReportLayout {
+        id: 2,
+        length: NonZeroU16::new(4).unwrap(),
+    };
+    let output = ReportLayout {
+        id: 3,
+        length: NonZeroU16::new(2).unwrap(),
+    };
+    let (mut channel, peer) = pair(input, output);
+    assert_eq!(channel.report_layouts(), Some((input, output)));
+    assert_eq!(channel.read_report(deadline, true), Ok(None));
+    for raw in [&[2, 17][..], &[2, 18], &[2, 0, 1, 2, 3], &[0, 3, 4, 5], &[]] {
+        peer.input(raw, deadline).unwrap();
+    }
+    for raw in [&[2, 17][..], &[2, 18], &[2, 0, 1, 2, 3], &[0, 3, 4, 5], &[]] {
+        let fault = if raw.len() == 4 {
+            ReportError::Id {
+                expected: 2,
+                actual: 0,
+            }
+        } else {
+            ReportError::Length {
+                expected: 4,
+                actual: raw.len(),
+            }
+        };
+        assert_eq!(
+            channel.read_report(deadline, false).unwrap_err().kind,
+            TransportErrorKind::InvalidReport {
+                fault,
+                bytes: raw.to_vec()
+            }
+        );
+    }
+    peer.input(&[2, 0, 17, 0], deadline).unwrap();
+    assert_eq!(
+        channel.read_report(deadline, false),
+        Ok(Some(vec![2, 0, 17, 0]))
+    );
+    channel.write_all(&[255], deadline).unwrap();
+    assert_eq!(peer.output(deadline).unwrap(), [3, 255]);
+    channel.close().unwrap();
+    assert_eq!(
+        peer.output(deadline).unwrap_err().kind,
+        TransportErrorKind::Closed
+    );
+}

@@ -230,13 +230,19 @@ pub fn builtin_vectors(kind: &TypeId) -> Result<Vec<Vector>, LinkError> {
     let common =
         include_str!("../../../../conformance/common.vectors").replace("@TYPE@", &kind.to_string());
     let mut vectors = decode_vectors(&common)?;
-    let extra = match kind.to_string().as_str() {
-        "can@1" => Some(include_str!("../../../../conformance/can@1.vectors")),
-        "supply@1" => Some(include_str!("../../../../conformance/supply@1.vectors")),
-        "relay@1" => Some(include_str!("../../../../conformance/relay@1.vectors")),
-        _ => None,
+    let extra: &[&str] = match kind.to_string().as_str() {
+        "can@1" => &[include_str!("../../../../conformance/can@1.vectors")],
+        "supply@1" => &[
+            include_str!("../../../../conformance/supply@1.vectors"),
+            include_str!("../../../../conformance/supply-serial@1.vectors"),
+        ],
+        "relay@1" => &[
+            include_str!("../../../../conformance/relay@1.vectors"),
+            include_str!("../../../../conformance/relay-hid@1.vectors"),
+        ],
+        _ => &[],
     };
-    if let Some(text) = extra {
+    for text in extra {
         vectors.extend(decode_vectors(text)?);
     }
     Ok(vectors)

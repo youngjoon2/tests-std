@@ -3,6 +3,54 @@ use crate::template::{TemplatePart, ValueFormat};
 
 impl Reader<'_> {
     pub(super) fn encoding(&mut self, descriptor: &Descriptor) {
+        if let Some(transport) = descriptor
+            .transport
+            .as_ref()
+            .filter(|t| t.kind.value.as_str() == "hid")
+        {
+            if descriptor.framing.kind != FramingKind::HexFrame {
+                self.add(
+                    DescriptorKind::KeyConflict,
+                    descriptor.framing.range,
+                    "HID reports require fixed-width hex framing",
+                );
+            }
+            for (key, min, max) in [
+                ("input_id", 0, 255),
+                ("output_id", 0, 255),
+                ("input_bytes", 1, 65535),
+                ("output_bytes", 1, 65535),
+            ] {
+                let constant = transport
+                    .values
+                    .iter()
+                    .find(|(n, _)| n.value.as_str() == key);
+                let setting = descriptor
+                    .settings
+                    .iter()
+                    .find(|item| item.name.as_str() == key);
+                match (constant, setting) {
+                    (None, None) => self.add(
+                        DescriptorKind::KeyMissing,
+                        transport.kind.range,
+                        &format!("HID is missing {key}"),
+                    ),
+                    (None, Some(setting)) if setting.type_word.value != "int" => self.add(
+                        DescriptorKind::ValueType,
+                        setting.type_word.range,
+                        "HID report settings require int",
+                    ),
+                    (Some((_, value)), _) if !matches!(&value.value,SettingAtom::Integer(n) if (min..=max).contains(n)) => {
+                        self.add(
+                            DescriptorKind::ValueOutOfRange,
+                            value.range,
+                            &format!("HID {key} is outside {min}..{max}"),
+                        )
+                    }
+                    _ => {}
+                }
+            }
+        }
         let mut device_templates = Vec::new();
         if let IdentifyDecl::Query(identity) = &descriptor.identify {
             exchange(&mut device_templates, identity);

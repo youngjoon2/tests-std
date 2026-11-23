@@ -31,11 +31,15 @@ pub fn rejected(detail: impl Into<String>) -> DeviceError {
     error(ErrorKind::Rejected, detail)
 }
 pub fn transport(error_value: TransportError, sent: bool, mut received: Vec<u8>) -> DeviceError {
-    if let TransportErrorKind::InvalidReport { bytes, .. }
-    | TransportErrorKind::InterruptedReport { bytes, .. } = &error_value.kind
+    let report_received = if let TransportErrorKind::InvalidReport { bytes, .. }
+    | TransportErrorKind::InterruptedReport { bytes, .. } =
+        &error_value.kind
     {
         received.extend_from_slice(bytes);
-    }
+        true
+    } else {
+        false
+    };
     DeviceError {
         kind: if sent || error_value.transferred != 0 || error_value.header_sent {
             ErrorKind::OutcomeUnknown
@@ -49,7 +53,7 @@ pub fn transport(error_value: TransportError, sent: bool, mut received: Vec<u8>)
             error_value.transferred,
             error_value.header_sent
         )),
-        received: (!received.is_empty()).then_some(received),
+        received: (report_received || !received.is_empty()).then_some(received),
     }
 }
 
@@ -129,10 +133,32 @@ pub struct Cancellation {
     pub call: Option<String>,
     pub cancelled: bool,
 }
+pub enum TunnelPeer {
+    Bytes(MemoryChannel),
+    Reports(hbs_transport::hid::ReportPeer),
+}
+impl TunnelPeer {
+    pub fn input(&mut self, data: &[u8], deadline: Instant) -> Result<(), TransportError> {
+        match self {
+            Self::Bytes(peer) => peer.write_all(data, deadline),
+            Self::Reports(peer) => peer.input(data, deadline),
+        }
+    }
+    fn output(&mut self, length: usize, deadline: Instant) -> Result<Vec<u8>, TransportError> {
+        match self {
+            Self::Bytes(peer) => {
+                let mut data = vec![0; length];
+                peer.read_exact(&mut data, deadline)?;
+                Ok(data)
+            }
+            Self::Reports(peer) => peer.output(deadline),
+        }
+    }
+}
 pub struct Handle {
     pub sender: SyncSender<Job>,
     pub cancellation: Arc<Mutex<Cancellation>>,
-    pub tunnel: Option<(device::TunnelAddress, Arc<Mutex<MemoryChannel>>)>,
+    pub tunnel: Option<(device::TunnelAddress, Arc<Mutex<TunnelPeer>>)>,
 }
 impl Handle {
     pub fn run(&self, work: Work, deadline: Instant, safety: bool) -> Result<Answer, DeviceError> {
@@ -208,7 +234,7 @@ fn write_then_report(
 
 pub struct Port {
     pub channel: Box<dyn Channel>,
-    pub tunnel: Option<(device::TunnelAddress, Arc<Mutex<MemoryChannel>>)>,
+    pub tunnel: Option<(device::TunnelAddress, Arc<Mutex<TunnelPeer>>)>,
     pub output: OutputSender,
 }
 impl Port {
@@ -229,10 +255,10 @@ impl Port {
         write_then_report(progress, write, || {
             if let Some((address, peer)) = &self.tunnel {
                 // Drain exactly the successful write from the memory peer before publishing it.
-                let mut actual = vec![0; bytes.len()];
-                peer.lock()
+                let actual = peer
+                    .lock()
                     .map_err(|_| error(ErrorKind::Io, "tunnel lock poisoned"))?
-                    .read_exact(&mut actual, deadline)
+                    .output(bytes.len(), deadline)
                     .map_err(|e| transport(e, true, Vec::new()))?;
                 self.output
                     .try_send(DriverOutput::Tunnel(device::TunnelWrite {
@@ -259,12 +285,18 @@ pub fn start(
                 .map_err(|e| transport(e, false, Vec::new()))?,
             None,
         ),
-        config::Address::Tunnel(address) => {
-            let (channel, peer) = hbs_transport::memory::pair();
-            (
-                Box::new(channel),
-                Some((address, Arc::new(Mutex::new(peer)))),
-            )
+        config::Address::Tunnel(address, layout) => {
+            let (channel, peer): (Box<dyn Channel>, _) = match layout {
+                Some((input, output)) => {
+                    let (channel, peer) = hbs_transport::hid::pair(input, output);
+                    (channel, TunnelPeer::Reports(peer))
+                }
+                None => {
+                    let (channel, peer) = hbs_transport::memory::pair();
+                    (Box::new(channel), TunnelPeer::Bytes(peer))
+                }
+            };
+            (channel, Some((address, Arc::new(Mutex::new(peer)))))
         }
     };
     let lines = if tunnel.is_none() && loaded.descriptor.transport.is_some() {

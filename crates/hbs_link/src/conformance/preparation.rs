@@ -45,7 +45,10 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
     {
         return Err(bad("descriptor file must be manifest-relative".into()));
     }
-    Peer::new(&request.descriptor).map_err(bad)?;
+    let settings = select_parameters(&request.declarations.settings, &request.declarations.units)
+        .map_err(bad)?;
+    let reports = super::reports::Layouts::read(&request.descriptor, &settings).map_err(bad)?;
+    Peer::new(&request.descriptor, reports).map_err(bad)?;
     let inputs = &request.declarations.twin.inputs;
     if inputs.is_empty()
         || !inputs.iter().any(|input| input.kind == TwinInputKind::Type)

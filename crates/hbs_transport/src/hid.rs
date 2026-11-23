@@ -1,6 +1,8 @@
 //! A Windows HID report includes the report ID in byte zero, even for unnumbered reports.
 //! Input and output lengths come from separate HIDP_CAPS fields. One transfer is one report.
 use std::num::NonZeroU16;
+mod memory;
+pub use memory::{ReportPeer, pair};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReportLayout {
@@ -91,7 +93,6 @@ impl<B: Packets> Reports<B> {
         deadline: Instant,
         available: bool,
     ) -> Result<usize, TransportError> {
-        let layout = self.input;
         check_size(buffer.len(), "read HID report")?;
         self.port(deadline, "read HID report")?;
         if buffer.is_empty() {
@@ -100,13 +101,31 @@ impl<B: Packets> Reports<B> {
         if self.pending.position() < self.pending.get_ref().len() as u64 {
             return self.copy_payload(buffer);
         }
+        let Some(packet) = self.packet(deadline, available)? else {
+            return Ok(0);
+        };
+        let data = &packet[1..];
+        if data.len() <= buffer.len() {
+            buffer[..data.len()].copy_from_slice(data);
+            return Ok(data.len());
+        }
+        self.pending = std::io::Cursor::new(packet);
+        self.pending.set_position(1);
+        self.copy_payload(buffer)
+    }
+    fn packet(
+        &mut self,
+        deadline: Instant,
+        available: bool,
+    ) -> Result<Option<Vec<u8>>, TransportError> {
+        let layout = self.input;
         let mut packet = vec![0; usize::from(layout.length.get())];
         let read = self
             .port(deadline, "read HID report")?
             .read(&mut packet, deadline, available);
         let size = match read {
             Ok(Some(n)) => n,
-            Ok(None) if available => return Ok(0),
+            Ok(None) if available => return Ok(None),
             Ok(None) => {
                 return Err(TransportError::new(
                     TransportErrorKind::Closed,
@@ -134,7 +153,7 @@ impl<B: Packets> Reports<B> {
                 "read HID report",
             )
         })?;
-        let data = layout.payload(raw).map_err(|fault| {
+        layout.payload(raw).map_err(|fault| {
             TransportError::new(
                 TransportErrorKind::InvalidReport {
                     fault,
@@ -143,13 +162,7 @@ impl<B: Packets> Reports<B> {
                 "read HID report",
             )
         })?;
-        if data.len() <= buffer.len() {
-            buffer[..data.len()].copy_from_slice(data);
-            return Ok(data.len());
-        }
-        self.pending = std::io::Cursor::new(packet);
-        self.pending.set_position(1);
-        self.copy_payload(buffer)
+        Ok(Some(packet))
     }
     fn copy_payload(&mut self, buffer: &mut [u8]) -> Result<usize, TransportError> {
         std::io::Read::read(&mut self.pending, buffer).map_err(|e| {
@@ -164,6 +177,25 @@ impl<B: Packets> Reports<B> {
     }
 }
 impl<B: Packets> Channel for Reports<B> {
+    fn report_layouts(&self) -> Option<(ReportLayout, ReportLayout)> {
+        Some((self.input, self.output))
+    }
+    fn read_report(
+        &mut self,
+        deadline: Instant,
+        available: bool,
+    ) -> Result<Option<Vec<u8>>, TransportError> {
+        if self.pending.position() < self.pending.get_ref().len() as u64 {
+            return Err(TransportError::new(
+                TransportErrorKind::Io {
+                    code: None,
+                    detail: "prior byte read consumed part of a report".into(),
+                },
+                "read HID report",
+            ));
+        }
+        self.packet(deadline, available)
+    }
     fn write_all(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), TransportError> {
         let packet = self
             .output

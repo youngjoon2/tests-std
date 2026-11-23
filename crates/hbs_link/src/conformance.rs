@@ -27,6 +27,7 @@ mod peer_frame;
 mod peer_tests;
 mod peer_text;
 mod preparation;
+mod reports;
 mod runner;
 pub use declarations::{
     Declarations, Parameter, Reading, SafePosition, Selection, Stream, TwinInput, TwinInputKind,

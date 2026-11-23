@@ -244,6 +244,7 @@ impl Run<'_> {
                     &observe::template(&drain.query, &inputs, frame::binary(framing))?,
                     framing,
                 )?;
+                let expected = super::super::reports::envelope(self.reports.output, expected)?;
                 if frames.get(at).is_some_and(|frame| frame.bytes == expected) {
                     at += 1;
                 }
@@ -252,6 +253,7 @@ impl Run<'_> {
                 &observe::template(&verb.send, &inputs, frame::binary(framing))?,
                 framing,
             )?;
+            let expected = super::super::reports::envelope(self.reports.output, expected)?;
             if frames.get(at).is_none_or(|frame| frame.bytes != expected) {
                 return Err(format!(
                     "saved safe bytes/order differ at {}/{}: expected {}",
@@ -262,7 +264,10 @@ impl Run<'_> {
             }
             at += 1;
             if framing.opc {
-                let opc = frame::pack("*OPC?", framing)?;
+                let opc = super::super::reports::envelope(
+                    self.reports.output,
+                    frame::pack("*OPC?", framing)?,
+                )?;
                 // EOF prevents tunnel replies. Only the first pending OPC may be written;
                 // subsequent safety writes must not trust an unassociated late answer.
                 if frames.get(at).is_some_and(|frame| frame.bytes == opc) {
@@ -334,7 +339,10 @@ impl Run<'_> {
                 )?;
                 let actual = self
                     .driver
-                    .inspect_peer(&query)?
+                    .inspect_peer(&super::super::reports::envelope(
+                        self.reports.output,
+                        query,
+                    )?)?
                     .ok_or("EOF byte peer has no confirmation response")?;
                 let mut expected_values = values;
                 for (_, value) in &mut expected_values {
@@ -358,6 +366,7 @@ impl Run<'_> {
                     )?,
                     &self.request.descriptor.framing,
                 )?;
+                let expected = super::super::reports::envelope(self.reports.input, expected)?;
                 if actual != expected {
                     return Err(format!(
                         "EOF state differs from independent twin at {}: expected {}, byte peer {}",

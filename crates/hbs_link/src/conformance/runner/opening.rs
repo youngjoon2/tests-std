@@ -252,10 +252,14 @@ impl Run<'_> {
                     frame::binary(&self.request.descriptor.framing),
                 )?;
                 let expected = frame::pack(&expected, &self.request.descriptor.framing)?;
+                let expected = super::super::reports::envelope(self.reports.output, expected)?;
                 if last.sent != expected || opened.sent != vec![frame::hex(&expected)] {
                     return Err("open sent differs from exactly one declared identify query".into());
                 }
-                let received = frame::unpack(&last.received, &self.request.descriptor.framing)?;
+                let received = frame::unpack(
+                    super::super::reports::payload(self.reports.input, &last.received)?,
+                    &self.request.descriptor.framing,
+                )?;
                 let captures = peer_text::capture(
                     &exchange.reply,
                     &received,

@@ -133,6 +133,8 @@ fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_si
         "templates/ascii_relay",
         "templates/hex_relay",
         "templates/slcan_can",
+        "templates/scpi_serial_supply",
+        "templates/hid_relay",
         "fixtures/s3/demo/.hbstudio/packs/demo",
     ] {
         let label = source.rsplit('/').next().unwrap();

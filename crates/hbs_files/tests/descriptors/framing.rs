@@ -139,3 +139,33 @@ fn hex_and_modbus_templates_allow_only_byte_literals_and_fixed_width_fields() {
         );
     }
 }
+
+#[test]
+fn hid_declarations_pin_both_layouts_before_any_report_is_opened() {
+    let source = "framing = { kind = \"hex\", reply_timeout = \"1 ms\" }\nidentify = \"none\"\ntransport = { kind = \"hid\", input_id = 2, input_bytes = 8, output_id = 3, output_bytes = 4 }\n";
+    assert!(decode(source).diagnostics.is_empty());
+    for (from, to, kind) in [
+        (", input_id = 2", "", "key-missing"),
+        ("output_bytes = 4", "output_bytes = 0", "value-out-of-range"),
+        ("output_id = 3", "output_id = 256", "value-out-of-range"),
+        (
+            "kind = \"hex\"",
+            "kind = \"ascii\", terminator = \"\\n\"",
+            "key-conflict",
+        ),
+        (
+            "output_bytes = 4 }\n",
+            "output_bytes = 4 }\n[settings.output_id]\ntype = \"int\"\n",
+            "key-conflict",
+        ),
+    ] {
+        let changed = source.replace(from, to);
+        let parsed = decode(&changed);
+        assert!(parsed.value.is_none(), "{changed}");
+        assert!(
+            parsed.diagnostics.iter().any(|d| d.kind.0 == kind),
+            "{changed}: {:?}",
+            parsed.diagnostics
+        );
+    }
+}

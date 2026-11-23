@@ -115,6 +115,20 @@ pub struct ControlLines {
 /// Blocking operations use the same absolute deadline throughout one call. There is no
 /// reconnect or retry of a failed operation. A successful write is not a device response.
 pub trait Channel: Send {
+    /// Packet-aware drivers compare the complete validated report to the device declaration.
+    fn report_layouts(&self) -> Option<(hid::ReportLayout, hid::ReportLayout)> {
+        None
+    }
+    fn read_report(
+        &mut self,
+        _deadline: Instant,
+        _available: bool,
+    ) -> Result<Option<Vec<u8>>, TransportError> {
+        Err(TransportError::new(
+            TransportErrorKind::Unsupported,
+            "read report",
+        ))
+    }
     /// Change one serial output line. An input line reading never acknowledges this output.
     fn set_line(
         &mut self,

@@ -427,6 +427,13 @@ impl Worker {
         } else {
             None
         };
+        if let Some((input, _)) = self.port.channel.report_layouts()
+            && length != Some(usize::from(input.length.get()) - 1)
+        {
+            return Err(io::rejected(
+                "declared reply does not fill exactly one HID input report",
+            ));
+        }
         self.write_marked(&action.bytes, deadline, safety, main_sent)?;
         if self.tainted {
             return Err(io::error(
@@ -436,8 +443,13 @@ impl Worker {
         }
         loop {
             let raw = self.receive(length, deadline, safety)?;
+            let payload = if self.port.channel.report_layouts().is_some() {
+                &raw[1..]
+            } else {
+                raw.as_slice()
+            };
             let decoded = frame::decode(
-                &raw,
+                payload,
                 &self.loaded.descriptor.framing,
                 self.unit,
                 action.bytes.get(1).copied(),
@@ -524,6 +536,32 @@ impl Worker {
         deadline: Instant,
         safety: bool,
     ) -> Result<Vec<u8>, DeviceError> {
+        if self.port.channel.report_layouts().is_some() {
+            loop {
+                if let Err(error) = self.controls(deadline, safety, true) {
+                    self.tainted = true;
+                    return Err(error);
+                }
+                match self
+                    .port
+                    .channel
+                    .read_report(deadline.min(Instant::now() + io::SLICE), false)
+                {
+                    Ok(Some(packet)) => return Ok(packet),
+                    Err(e) if e.kind == TransportErrorKind::Timeout => continue,
+                    Err(e) => {
+                        self.tainted = true;
+                        return Err(io::transport(e, true, Vec::new()));
+                    }
+                    Ok(None) => {
+                        return Err(io::error(
+                            ErrorKind::Io,
+                            "blocking HID read returned no report",
+                        ));
+                    }
+                }
+            }
+        }
         let mut raw = std::mem::take(&mut self.idle_raw);
         loop {
             if let Err(mut error) = self.controls(deadline, safety, true) {
@@ -717,6 +755,25 @@ impl Worker {
                     kind: ErrorKind::NotSent,
                     detail: Some("unfinished stream line before exchange".into()),
                     received: Some(self.idle_raw.clone()),
+                });
+            }
+            return Ok(());
+        }
+        if self.port.channel.report_layouts().is_some() {
+            if let Some(packet) = self
+                .port
+                .channel
+                .read_report(Instant::now() + io::SLICE, true)
+                .map_err(|e| {
+                    self.tainted = true;
+                    io::transport(e, false, Vec::new())
+                })?
+            {
+                self.tainted = true;
+                return Err(DeviceError {
+                    kind: ErrorKind::NotSent,
+                    detail: Some("unsolicited HID report before exchange".into()),
+                    received: Some(packet),
                 });
             }
             return Ok(());

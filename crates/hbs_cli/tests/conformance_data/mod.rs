@@ -7,7 +7,7 @@ use hbs_catalog::fixtures::std_registry;
 use hbs_link::conformance::{VectorStep, builtin_vectors};
 use hbs_schema::UnitTable;
 
-const TEMPLATES: [(&str, &str, &str); 4] = [
+const TEMPLATES: [(&str, &str, &str); 7] = [
     (
         "scpi_supply",
         include_str!("../../../../templates/scpi_supply/pack.toml"),
@@ -28,6 +28,21 @@ const TEMPLATES: [(&str, &str, &str); 4] = [
         include_str!("../../../../templates/modbus_relay/pack.toml"),
         include_str!("../../../../templates/modbus_relay/relay.driver.toml"),
     ),
+    (
+        "slcan_can",
+        include_str!("../../../../templates/slcan_can/pack.toml"),
+        include_str!("../../../../templates/slcan_can/can.driver.toml"),
+    ),
+    (
+        "hid_relay",
+        include_str!("../../../../templates/hid_relay/pack.toml"),
+        include_str!("../../../../templates/hid_relay/relay.driver.toml"),
+    ),
+    (
+        "scpi_serial_supply",
+        include_str!("../../../../templates/scpi_serial_supply/pack.toml"),
+        include_str!("../../../../templates/scpi_serial_supply/supply.driver.toml"),
+    ),
 ];
 
 #[test]
@@ -37,9 +52,21 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         .unwrap()
         .parent()
         .unwrap();
-    let digest_text = include_str!("../../../../fixtures/s3/digests/conformance.txt");
-    let mut lines = digest_text.lines();
-    assert_eq!(lines.next(), Some("hbs-conformance-digests 2"));
+    let mut lines = Vec::new();
+    for (data, version) in [
+        (
+            include_str!("../../../../fixtures/s3/digests/conformance.txt"),
+            "hbs-conformance-digests 2",
+        ),
+        (
+            include_str!("../../../../fixtures/s4/transport/templates.digests"),
+            "hbs-conformance-digests 1",
+        ),
+    ] {
+        let mut entries = data.lines();
+        assert_eq!(entries.next(), Some(version));
+        lines.extend(entries);
+    }
     let mut files = std::collections::BTreeMap::new();
     let mut packs = std::collections::BTreeMap::new();
     for line in lines {
@@ -54,8 +81,8 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         };
         assert!(destination.insert(*path, *hash).is_none());
     }
-    assert_eq!(files.len(), 16);
-    assert_eq!(packs.len(), 4);
+    assert_eq!(files.len(), 25);
+    assert_eq!(packs.len(), 7);
     for (path, expected) in &files {
         assert!(
             !path.contains("..")
@@ -162,6 +189,8 @@ fn every_template_is_unverified_typed_and_its_vectors_name_only_declared_members
                         source.contains("Invented")
                             || source.contains("SCPI-99")
                             || source.contains("MODBUS")
+                            || source.starts_with("ACCES ")
+                            || source.starts_with("Ontrak ADU100 ")
                     ),
                     _ => {}
                 }

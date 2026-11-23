@@ -10,7 +10,6 @@ use hbs_adapter::{
 use hbs_bench::descriptor::IdentifyDecl;
 use hbs_catalog::ReadingClass;
 use hbs_schema::{Name, Origin, TreeKind, Value, ValueType};
-use hbs_transport::Channel;
 use hbs_wire::{
     Known,
     device::{self, ErrorKind, Outcome},
@@ -156,7 +155,7 @@ impl DeviceControl for Control {
         drop(devices);
         peer.lock()
             .map_err(|_| io::error(ErrorKind::Io, "tunnel lock poisoned"))?
-            .write_all(&input.bytes, deadline)
+            .input(&input.bytes, deadline)
             .map_err(|e| io::transport(e, false, Vec::new()))
     }
 }
@@ -249,7 +248,7 @@ impl Device for Driver {
             if devices.len() >= hbs_adapter::MAX_DEVICES {
                 return Err(io::rejected("device bound reached"));
             }
-            if let config::Address::Tunnel(tunnel) = &config.address
+            if let config::Address::Tunnel(tunnel, _) = &config.address
                 && devices.values().any(|opened| {
                     opened
                         .handle
@@ -270,6 +269,7 @@ impl Device for Driver {
                     .map_err(io::rejected)?,
             ),
         };
+        let output_report = config.address.output_report();
         let (handle, control_lines) = io::start(
             config.address,
             Arc::clone(&self.loaded),
@@ -297,7 +297,13 @@ impl Device for Driver {
         let mut received = None;
         let result = (|| {
             let identity = if let Some(action) = identification {
-                sent.push(format::hex(&action.bytes));
+                let query = match output_report {
+                    Some(layout) => layout
+                        .output(&action.bytes)
+                        .map_err(|e| io::rejected(format!("HID identify request: {e:?}")))?,
+                    None => action.bytes.clone(),
+                };
+                sent.push(format::hex(&query));
                 let answer = opened.handle.run(Work::Exchange(action), deadline, false)?;
                 if answer.outcome != Outcome::Done {
                     return Err(DeviceError {
