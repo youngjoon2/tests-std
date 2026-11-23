@@ -73,7 +73,17 @@ pub(super) fn bench_command(
     mut rest: std::slice::Iter<'_, OsString>,
 ) -> Result<Command, UsageError> {
     let mut bench = None;
+    let mut redacted = false;
     while let Some(argument) = rest.next() {
+        if word == "probe" && text(argument)? == "--redacted" {
+            if redacted {
+                return Err(UsageError::Repeated {
+                    option: "--redacted",
+                });
+            }
+            redacted = true;
+            continue;
+        }
         if text(argument)? != "--bench" {
             return Err(UsageError::Unknown {
                 argument: argument.clone(),
@@ -87,7 +97,7 @@ pub(super) fn bench_command(
     }
     let bench = bench.ok_or(UsageError::Missing { option: "--bench" })?;
     Ok(if word == "probe" {
-        Command::Probe(crate::ProbeRequest { bench })
+        Command::Probe(crate::ProbeRequest { bench, redacted })
     } else {
         Command::Safe(crate::SafeRequest { bench })
     })

@@ -15,6 +15,17 @@ use hbs_record::{Header, InputKind};
 use hbs_testkit::{Bounded, Limits, Role, run_bounded, supervise};
 use hbs_wire::record::mask_header;
 
+/// Hand-written response and journal fragments shared by the command process tests.
+pub fn command_sample(key: &str) -> &'static str {
+    let mut lines = include_str!("../../../../fixtures/s5/control/command-checks.lines").lines();
+    assert_eq!(lines.next(), Some("hbs-lines 1 command checks"));
+    lines
+        .filter_map(|s| s.split_once('|'))
+        .find(|(k, _)| *k == key)
+        .unwrap()
+        .1
+}
+
 /// The repository root: two levels above this crate's manifest folder.
 pub fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")

@@ -373,11 +373,33 @@ fn run_target(
         }
         Ok(runnable) => {
             // 8: preflight (20.7). It opens nothing and reads no file.
+            let mut commands = Vec::new();
+            let mut admissions = Vec::new();
+            let mut failures = Vec::new();
+            if let Some(root) = equipment.root() {
+                for id in hbs_plan::required_commands(&runnable) {
+                    match crate::packs::command::selected(
+                        &id,
+                        &inputs.snapshot.registry,
+                        &inputs.packs,
+                        root,
+                    ) {
+                        Ok(p) => {
+                            admissions.push(id);
+                            commands.push(p);
+                        }
+                        Err(detail) => failures.push((id.as_text(), detail)),
+                    }
+                }
+            }
             let mut checked = preflight(
                 &runnable,
                 &PreflightInput {
                     target: match &bench {
-                        Some((_, bench)) => PreflightTarget::Bench(bench),
+                        Some((_, bench)) => PreflightTarget::BenchCommands {
+                            bench,
+                            admitted: &admissions,
+                        },
                         None => PreflightTarget::Simulated {
                             model: inputs.model.as_ref().map(|(_, model)| model),
                         },
@@ -388,6 +410,14 @@ fn run_target(
                     selection: &request.selection,
                 },
             );
+            for refusal in &mut checked.refusals {
+                if refusal.kind == PreflightKind::CodeHostUnavailable
+                    && let Some((_, detail)) =
+                        failures.iter().find(|(id, _)| *id == refusal.subject)
+                {
+                    refusal.subject = format!("{}: {}", refusal.subject, detail);
+                }
+            }
             if request.require == Some(crate::RunRequirement::Verified) {
                 checked.refusals.push(Refusal {
                     kind: PreflightKind::VerificationUnavailable,
@@ -438,6 +468,7 @@ fn run_target(
                     return Ok(RunOutcome::Prepared(Box::new(PreparedSessionRun {
                         store: host.store,
                         prepared: crate::bench::BenchPlan {
+                            commands,
                             inputs,
                             plan: runnable,
                             header,
@@ -456,6 +487,7 @@ fn run_target(
                         install,
                         bench,
                         crate::bench::BenchPlan {
+                            commands,
                             inputs,
                             plan: runnable,
                             header: base,

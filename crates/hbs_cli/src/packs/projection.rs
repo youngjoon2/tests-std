@@ -4,7 +4,10 @@ use hbs_catalog::{DeviceType, ReadingClass, SafeDecl};
 use hbs_link::{FieldDeclaration, ReadingDeclaration, conformance as c};
 use hbs_schema::{Decimal, Name, Origin, Quantity, TreeKind, UnitTable, Value, ValueType};
 
-fn params(params: &[hbs_catalog::Param], units: &UnitTable) -> Result<Vec<c::Parameter>, String> {
+pub(super) fn params(
+    params: &[hbs_catalog::Param],
+    units: &UnitTable,
+) -> Result<Vec<c::Parameter>, String> {
     params
         .iter()
         .map(|param| {

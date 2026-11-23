@@ -245,6 +245,7 @@ pub(super) struct Preparation {
     worker: JoinHandle<()>,
 }
 pub(super) enum Activity {
+    Pack(Box<super::drive::commands::Wake>),
     Signal(crate::run_bridge::Signal),
     Mail(Mail),
     Verified(Box<Result<Verified, CliError>>),
@@ -540,6 +541,7 @@ impl Live<'_> {
         }));
         let hash = data.header.input_digest.clone();
         let crate::bench::BenchPlan {
+            commands: _,
             inputs,
             plan,
             header,

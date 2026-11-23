@@ -90,6 +90,27 @@ impl Files {
         &self.folder
     }
 }
+/// A trusted interpreter is outside the pack and is selected by its absolute path.
+#[derive(Debug)]
+pub struct Interpreter {
+    _guards: BTreeMap<PathBuf, File>,
+}
+impl Interpreter {
+    pub fn pin(exe: &Path) -> Result<Self, String> {
+        if !exe
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+        {
+            return Err("interpreter needs a native executable".into());
+        }
+        let parent = exe.parent().ok_or("interpreter has no directory")?;
+        let mut guards = BTreeMap::new();
+        pin_parents(parent, &mut guards)?;
+        guards.insert(exe.to_owned(), pin(exe, false)?);
+        Ok(Self { _guards: guards })
+    }
+}
 fn relative(text: &str) -> Result<&Path, String> {
     if text.is_empty()
         || text.contains(['\\', ':'])

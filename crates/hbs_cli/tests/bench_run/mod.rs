@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod commands;
 mod interactive;
 mod loss;
 use crate::support;
@@ -205,6 +206,7 @@ fn loopback_probe_keeps_raw_bytes_identity_and_live_owner_separate() {
     case.driver();
     let peer = case.peer("probe.bytes", &[]);
     let request = hbs_cli::ProbeRequest {
+        redacted: false,
         bench: case.bench(peer.port()),
     };
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
@@ -632,7 +634,10 @@ fn required_target_is_checked_before_open_and_saved_substitution_is_replayed() {
     err.clear();
     assert!(
         hbs_cli::probe(
-            &hbs_cli::ProbeRequest { bench: req.bench },
+            &hbs_cli::ProbeRequest {
+                redacted: false,
+                bench: req.bench
+            },
             &case.install,
             &case.root,
             &mut out,
@@ -734,6 +739,7 @@ fn two_units_on_one_port_are_refused_by_name_before_opening() {
     assert!(
         hbs_cli::probe(
             &hbs_cli::ProbeRequest {
+                redacted: false,
                 bench: req.bench.clone()
             },
             &case.install,
@@ -787,6 +793,7 @@ fn a_preopen_effect_must_reach_the_output_before_identification_io() {
     case.driver();
     let peer = case.peer("effects.bytes", &[]);
     let req = hbs_cli::ProbeRequest {
+        redacted: false,
         bench: case.bench(peer.port()),
     };
     let mut err = ClosedOutput::default();

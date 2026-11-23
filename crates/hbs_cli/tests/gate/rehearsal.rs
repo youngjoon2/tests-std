@@ -345,6 +345,7 @@ fn perform(
         header,
         engine,
         super::execute::BenchContext {
+            commands: Vec::new(),
             bench: &bench,
             registry: &registry,
             store: &store,

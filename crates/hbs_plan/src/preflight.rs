@@ -21,6 +21,10 @@ pub enum PreflightTarget<'a> {
     Simulated { model: Option<&'a SimModel> },
     /// A bench, as its file declares it. Nothing is opened (plan OD-36 (a)).
     Bench(&'a Bench),
+    BenchCommands {
+        bench: &'a Bench,
+        admitted: &'a [hbs_catalog::CommandId],
+    },
 }
 
 /// What preflight looks at besides the plan.
@@ -207,12 +211,17 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
                 }),
             }
         }
-        PreflightTarget::Bench(bench) => bench_wiring(plan.plan(), input, bench, &mut found),
+        PreflightTarget::Bench(bench) | PreflightTarget::BenchCommands { bench, .. } => {
+            bench_wiring(plan.plan(), input, bench, &mut found)
+        }
     }
     for (id, at) in &lines.codes {
         let kind = match input.target {
             PreflightTarget::Simulated { .. } => PreflightKind::CannotSimulate,
-            PreflightTarget::Bench(_) => PreflightKind::CodeHostUnavailable,
+            PreflightTarget::BenchCommands { admitted, .. } if admitted.contains(id) => continue,
+            PreflightTarget::Bench(_) | PreflightTarget::BenchCommands { .. } => {
+                PreflightKind::CodeHostUnavailable
+            }
         };
         found.refuse(kind, Some(*at), id.as_text());
     }
@@ -223,6 +232,18 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
         notes: found.notes,
         selected: selected(plan.plan(), input.selection),
     }
+}
+
+/// Code declarations used by this plan, once in source order. The host establishes
+/// digest, place and interpreter evidence before supplying them to bench preflight.
+pub fn required_commands(plan: &RunnablePlan) -> Vec<hbs_catalog::CommandId> {
+    let mut ids = Vec::new();
+    for (id, _) in Lines::of(plan.plan()).codes {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    ids
 }
 
 /// The refusals and notes found so far, each once.

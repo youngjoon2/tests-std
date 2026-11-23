@@ -56,6 +56,7 @@ pub struct PackListRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProbeRequest {
     pub bench: PathBuf,
+    pub redacted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -230,6 +231,20 @@ pub fn probe(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ProbeCode, CliError> {
+    if request.redacted {
+        let result = crate::bench::probe(request, install, root, out, &mut std::io::sink());
+        return match result {
+            Ok(code) => Ok(code),
+            Err(_) => {
+                let detail = "탐침: 쓸 수 없음(연결 또는 입력 확인 실패)";
+                crate::text::say(err, detail);
+                crate::text::say(out, "탐침 종료 코드 2");
+                Err(CliError::MachineHost {
+                    detail: detail.into(),
+                })
+            }
+        };
+    }
     crate::bench::probe(request, install, root, out, err)
         .inspect_err(|e| crate::text::say(err, &format!("hbs: 탐침: 쓸 수 없음({e:?})")))
 }

@@ -87,7 +87,12 @@ fn run(
         return Err(CliError::CodePackUnsupported { pack: manifest.id });
     }
     let pack = read_files(found, manifest)?;
-    if pack.manifest.drivers.is_empty() {
+    let has_code = pack
+        .manifest
+        .commands
+        .iter()
+        .any(|entry| matches!(entry, hbs_bench::CommandEntry::Code(_)));
+    if pack.manifest.drivers.is_empty() && !has_code {
         return Err(bad(&request.folder, "시험할 기술 파일 드라이버 없음"));
     }
     let loaded = hbs_files::load_pack_test(install.packs(), &pack.found, &pack.manifest.id);
@@ -102,7 +107,11 @@ fn run(
     }
     let store = machine::MachineStore::open_writer(root.clone())
         .map_err(|error| CliError::Machine(Box::new(error)))?;
-    let mut passed = true;
+    let mut passed = if has_code {
+        super::command_test::run(&pack, install, root, &registry, out)?
+    } else {
+        true
+    };
     for driver in &pack.manifest.drivers {
         let loaded_driver = loaded
             .drivers

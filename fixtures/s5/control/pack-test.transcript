@@ -1,0 +1,11 @@
+hbs-transcript 1 command conformance
+> init
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"sample","version":"1"},"manifest_sha256":"@HASH@"}}
+> normal
+< {"jsonrpc":"2.0","id":"rpc:1","method":"host.invoke","params":{"parent":"rpc:2","role":"rail","member":"voltage","args":{}}}
+> normal reading
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"outcome":"done","outputs":{"voltage":{"value":"1","unit":"V","origin":"measured","clock":"virtual","t":[0,0]}}}}
+> loss
+< {"jsonrpc":"2.0","id":"rpc:2","method":"host.invoke","params":{"parent":"rpc:3","role":"rail","member":"voltage","args":{}}}
+> unknown
+< @AFTER@

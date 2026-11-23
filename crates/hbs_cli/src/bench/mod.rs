@@ -210,7 +210,7 @@ pub(crate) fn probe(
     let registry = crate::loader::equipment_registry(&request.bench, install, root, err)?;
     let units = registry.snapshot.registry.units();
     let mut code = crate::ProbeCode::Answered;
-    for device in &bench.devices {
+    for (index, device) in bench.devices.iter().enumerate() {
         let d = BenchDriver::select(
             device,
             &registry.drivers,
@@ -228,12 +228,28 @@ pub(crate) fn probe(
         )?;
         let result = match host.open(&d, open, &[], units, err) {
             Ok(facts) => {
-                let report = show_probe(device, &facts, out);
+                let report = if request.redacted {
+                    let identity = hbs_bench::identity_state(&device.expect, &facts.reported);
+                    let row = crate::probe_report::RedactedDevice::from_identity(
+                        index + 1,
+                        &identity,
+                        &facts.reported,
+                    );
+                    line(out, row).and_then(|()| show_verification(root, &d.evidence, out))
+                } else {
+                    show_probe(device, &facts, out)
+                };
                 let closed = connection::close(&mut host.link, &device.name, &facts.device, err);
                 report.and(closed)
             }
             Err(e) => {
                 code = crate::ProbeCode::Unanswered;
+                if request.redacted {
+                    line(
+                        out,
+                        format!("장비 {} 탐침 · 벤치 드라이버 · 응답 없음", index + 1),
+                    )?;
+                }
                 line(
                     err,
                     format!(
@@ -246,9 +262,45 @@ pub(crate) fn probe(
         };
         host.finish(result, err)?;
     }
+    if request.redacted {
+        line(out, format!("탐침 종료 코드 {}", code as u8))?;
+        return Ok(code);
+    }
     line(
         out,
         "hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)",
     )?;
     Ok(code)
+}
+
+fn show_verification(
+    root: &StoreRoot,
+    source: &crate::DeviceEvidence,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    use hbs_machine_store::write::{ConformanceLevel, MachineStore};
+    let store =
+        MachineStore::open_writer(root.clone()).map_err(|e| CliError::Machine(Box::new(e)))?;
+    let current = store
+        .read_conformance(&source.key)
+        .map_err(|e| CliError::Machine(Box::new(e)))?;
+    line(out, "검사 위치 · 탐침 / 원천 · 벤치 드라이버")?;
+    match current {
+        Some(record) if !record.effective.is_empty() => {
+            for (i, item) in record.effective.iter().enumerate() {
+                let capability = match item.capability.as_str() {
+                    "base" => "기본".into(),
+                    "safety_eof" => "안전 계획과 EOF".into(),
+                    _ => format!("선언한 능력 {}", i + 1),
+                };
+                let level = match item.level {
+                    ConformanceLevel::Declared => "선언됨",
+                    ConformanceLevel::SelfSimulation => "자기 시뮬레이션과 일치",
+                };
+                line(out, format!("{capability} · {level}"))?;
+            }
+            Ok(())
+        }
+        _ => line(out, "검증 기록 없음"),
+    }
 }

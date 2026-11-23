@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod external;
 use super::support;
 use hbs_cli::{
     Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest, pack_enable,

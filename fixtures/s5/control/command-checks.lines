@@ -1,0 +1,20 @@
+hbs-lines 1 command checks
+rejected|{"jsonrpc":"2.0","id":"rpc:3","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"callback was unavailable"}}}
+retry|{"jsonrpc":"2.0","id":"rpc:3","method":"host.invoke","params":{"parent":"rpc:3","role":"rail","member":"voltage","args":{}}}
+command-value|"k":"command_value"
+annotation|"label":"first_sample"
+output|"label":"speed"
+origin-present|"origin"
+bench|"source":"bench"
+measured|"origin":"measured"
+rpm|"unit":"rpm"
+speed|"value":"1200"
+passed|"verdict":"pass"
+initialize|"method":"initialize"
+run|"method":"command.run"
+roles|"roles":{"fan":"cooler"}
+command|"command":"sample.spin_sample@1"
+invoke-id|"id":"rpc:1"
+empty|"result":{}
+volts|"unit":"V"
+unknown|"kind":"outcome_unknown"

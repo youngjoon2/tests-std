@@ -7,6 +7,7 @@ impl Drive<'_, '_, '_> {
         let Output::Live(live) = &mut self.host else {
             return Ok(true);
         };
+        self.commands = super::commands::Host::new(Vec::new());
         let was_run = live.running.is_some();
         let had_error = self.record_error.is_some();
         live.finish_run(self.record_error.take())?;
@@ -159,7 +160,8 @@ impl Drive<'_, '_, '_> {
         }
         if let Some(bridge) = bridge {
             let result = match outcome {
-                Ok(Verified::Run(crate::run::RunOutcome::Prepared(run))) => {
+                Ok(Verified::Run(crate::run::RunOutcome::Prepared(mut run))) => {
+                    let commands = std::mem::take(&mut run.prepared.commands);
                     match live.attach(
                         &mut self.engine,
                         *run,
@@ -169,6 +171,7 @@ impl Drive<'_, '_, '_> {
                     ) {
                         Ok(false) => return Ok(()),
                         Ok(true) => {
+                            self.commands = super::commands::Host::new(commands);
                             let opened = self
                                 .bound
                                 .session

@@ -248,10 +248,8 @@ impl Run {
         Ok(())
     }
 }
-pub(crate) fn prepare(
-    params: &[Param],
-    provided: &[(Name, Value)],
-) -> Result<Vec<(Name, Value)>, Detail> {
+/// Select callback arguments, preserving declared defaults and checking the signature.
+pub fn prepare(params: &[Param], provided: &[(Name, Value)]) -> Result<Vec<(Name, Value)>, Detail> {
     if provided.iter().enumerate().any(|(i, (n, _))| {
         provided[..i].iter().any(|(other, _)| other == n) || !params.iter().any(|p| &p.name == n)
     }) {
@@ -266,6 +264,10 @@ pub(crate) fn prepare(
                 .map(|(_, v)| v.clone())
                 .or_else(|| p.default.clone());
             match v {
+                Some(v) if !guard::in_range(&v, p.range.as_ref()) => Some(Err(reason(
+                    "out_of_range",
+                    "callback argument outside its declared range",
+                ))),
                 Some(v) => Some(Ok((p.name.clone(), v))),
                 None if p.required => Some(Err(reason(
                     "rejected",

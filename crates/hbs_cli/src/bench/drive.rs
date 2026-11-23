@@ -1,3 +1,4 @@
+pub(super) mod commands;
 use super::interactive::{Activity, Live, Verified};
 use super::service::{Command, Input as Mail, Request};
 use hbs_wire::{Known, control as c};
@@ -52,6 +53,7 @@ struct Drive<'a, 'e, 'w> {
     equipment: &'a mut DriverHost,
     bench: &'a Bench,
     registry: &'a Registry,
+    commands: commands::Host,
     store: &'a MachineStore,
     bound: &'a mut Bound,
     engine: Engine,
@@ -73,23 +75,11 @@ struct Drive<'a, 'e, 'w> {
 pub(super) fn run(
     host: &mut Host<'_, '_>,
     equipment: &mut DriverHost,
-    bench: &Bench,
-    registry: &Registry,
-    store: &MachineStore,
+    environment: super::execute::BenchContext<'_>,
     bound: &mut Bound,
     engine: Engine,
 ) -> Result<(), CliError> {
-    let mut drive = begin(
-        Output::Cli(host),
-        equipment,
-        super::execute::BenchContext {
-            bench,
-            registry,
-            store,
-        },
-        bound,
-        engine,
-    )?;
+    let mut drive = begin(Output::Cli(host), equipment, environment, bound, engine)?;
     let result = drive.drive();
     drop(drive);
     result.and(host.power.changed(false))
@@ -103,6 +93,7 @@ pub(super) fn interactive(
 ) -> Result<(), CliError> {
     let selection = live.selection;
     let environment = super::execute::BenchContext {
+        commands: Vec::new(),
         bench: &selection.bench,
         registry: &selection.registry.snapshot.registry,
         store,
@@ -117,6 +108,7 @@ fn begin<'a, 'e, 'w>(
     mut engine: Engine,
 ) -> Result<Drive<'a, 'e, 'w>, CliError> {
     let super::execute::BenchContext {
+        commands,
         bench,
         registry,
         store,
@@ -141,6 +133,7 @@ fn begin<'a, 'e, 'w>(
         bench,
         registry,
         store,
+        commands: commands::Host::new(commands),
         bound,
         engine,
         effects: effects.into(),
@@ -206,6 +199,10 @@ impl Drive<'_, '_, '_> {
                 break;
             }
             let now = self.now()?;
+            if self.commands.deadline().is_some_and(|at| at <= now) {
+                self.command_expired(now)?;
+                continue;
+            }
             if self.timers.first().is_some_and(|at| *at <= now) {
                 self.timers.retain(|at| *at > now);
                 self.input(safety(SafetyInput::Wake { now }))?;
@@ -250,32 +247,36 @@ impl Drive<'_, '_, '_> {
                 .copied()
                 .into_iter()
                 .chain(self.wait)
+                .chain(self.commands.deadline())
                 .min();
             let delay = due
                 .map(|at| Duration::from_nanos(at.0.saturating_sub(now.0)))
                 .unwrap_or(Duration::from_millis(crate::CALL_DEADLINE_MS));
             let host = &mut self.host;
+            let packs = &mut self.commands;
             let event = self
                 .equipment
                 .link
-                .next_with(
+                .next_with_pack(
                     delay,
                     |_, cx| {
-                        match host {
+                        let control = match host {
                             Output::Cli(host) => host
                                 .bridge
                                 .as_ref()
                                 .map_or(Poll::Pending, |b| b.poll_signal(cx).map(Activity::Signal)),
                             Output::Live(live) => live.poll(cx),
-                        }
-                        .map(Err)
+                        };
+                        control.map(Err)
                     },
                     Ok,
+                    |cx| packs.poll(cx).map(|p| Err(Activity::Pack(Box::new(p)))),
                 )
                 .map_err(CliError::Link)?;
             if let Some(event) = event {
                 match event {
                     Ok(link) => self.event(link)?,
+                    Err(Activity::Pack(w)) => self.command_event(*w, self.now()?)?,
                     Err(Activity::Mail(mail)) => self.mail(mail)?,
                     Err(Activity::Verified(value)) => self.verified(*value)?,
                     Err(Activity::Signal(signal)) => {
@@ -329,6 +330,7 @@ impl Drive<'_, '_, '_> {
     fn effect(&mut self, effect: Effect) -> Result<(), CliError> {
         let now = self.now()?;
         match effect {
+            Effect::Command(c) => self.command_effect(*c, now)?,
             Effect::Record(body) => {
                 if let EventBody::EndState(end) = &body
                     && matches!(

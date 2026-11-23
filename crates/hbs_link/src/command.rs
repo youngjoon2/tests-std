@@ -180,3 +180,9 @@ mod tests {
         assert_eq!(exchange.take_reply(a, 2), None);
     }
 }
+
+mod process;
+pub use process::{CompletionError, PackProcess, PackProgram, ProcessEvent};
+
+mod bind;
+pub use bind::{MemoryCallbacks, bind_callback};

@@ -77,7 +77,7 @@ pub use node::{
 pub use plan::{FileScope, Plan, PlanRole, PlanSafe, PlanTest, RoleSafe, RunnablePlan, SourceMap};
 pub use preflight::{
     ImageFact, ImageState, Preflight, PreflightInput, PreflightKind, PreflightTarget, Refusal,
-    Selection, identity_refusals, preflight,
+    Selection, identity_refusals, preflight, required_commands,
 };
 pub use projection::{
     Count, Lane, Length, LengthUnknown, MarkMode, Projected, ProjectedAction, ProjectedCall,

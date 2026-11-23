@@ -1,0 +1,228 @@
+#![cfg(test)]
+use super::*;
+use hbs_catalog::PackPlace;
+use hbs_machine_store::read::TrustEntry;
+
+const COMMAND: &str = "uses demo.fan cooler\n\ntest External sample\n  expect call sample.spin_sample fan=cooler delay=2ms in 1100 rpm .. 1300 rpm\n";
+const MANIFEST: &str = r#"id = "sample"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "sample.exe"]
+
+[[command]]
+id = "sample.spin_sample@1"
+run = { program = "sample.exe" }
+params = { delay = { type = "duration" } }
+outputs = { speed = { unit = "rpm", origin = "measured", class = "level" } }
+roles = { fan = "demo.fan" }
+effects = ["observe"]
+sim = "host_only"
+"#;
+
+fn install_pack(case: &Case, reported: &str) -> PathBuf {
+    let folder = case.project.join(".hbstudio/packs/sample");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("pack.toml"), MANIFEST).unwrap();
+    let exe = folder.join("sample.exe");
+    fs::copy(support::built("hbs-peer.exe"), &exe).unwrap();
+    let digest = hbs_files::pack_digest(&[
+        ("pack.toml".into(), hbs_files::digest(MANIFEST.as_bytes())),
+        (
+            "sample.exe".into(),
+            hbs_files::digest(&fs::read(&exe).unwrap()),
+        ),
+    ]);
+    let mut trust = f::trust_demo_v2();
+    trust.entries.push(TrustEntry {
+        pack: type_name("sample"),
+        version: hbs_bench::Version {
+            major: 1,
+            minor: 0,
+            patch: 0,
+        },
+        place: PackPlace::Project,
+        digest: digest.clone(),
+        interpreter: None,
+    });
+    f::write_trust(&case.root, &trust).unwrap();
+    let project = case.project.join("hbstudio.toml");
+    let config = fs::read_to_string(&project).unwrap();
+    fs::write(
+        project,
+        config.replace("[pack]", "[pack]\nsample = '=1.0.0'"),
+    )
+    .unwrap();
+    // Opposite directions deliberately reuse rpc:1 and rpc:2. The peer's journal
+    // records the actual host line for every placeholder input in this script.
+    let script = include_str!("../../../../fixtures/s5/control/bench-command.transcript");
+    fs::write(
+        hbs_testkit::peer::script_path(&exe),
+        script
+            .replace("@HASH@", digest.hex())
+            .replace("@SPEED@", reported),
+    )
+    .unwrap();
+    hbs_testkit::peer::journal_path(&exe)
+}
+fn compare(reported: &str, expected: ExitCode) {
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    case.permit();
+    let journal = install_pack(&case, reported);
+    let peer = case.peer("command.bytes", &[(7, b"1200\n"), (12, b"STOPPED\n")]);
+    let req = case.request(peer.port(), COMMAND, "command-run");
+    let (_, err) = case.run(&req, expected);
+    peer.finish();
+    let lines = support::record_lines(&support::run_folder(&req.run.out));
+    let annotations = lines
+        .iter()
+        .filter(|l| {
+            l.contains(support::command_sample("command-value"))
+                && l.contains(support::command_sample("annotation"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(annotations.len(), 1, "{lines:?} {err}");
+    assert!(
+        !annotations[0].contains(support::command_sample("origin-present"))
+            && annotations[0].contains(support::command_sample("bench"))
+    );
+    let outputs = lines
+        .iter()
+        .filter(|l| {
+            l.contains(support::command_sample("command-value"))
+                && l.contains(support::command_sample("output"))
+        })
+        .collect::<Vec<_>>();
+    if expected == ExitCode::Clean {
+        assert_eq!(outputs.len(), 1, "{lines:?}");
+        assert!(
+            outputs[0].contains(support::command_sample("measured"))
+                && outputs[0].contains(support::command_sample("rpm"))
+                && outputs[0].contains(support::command_sample("speed"))
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains(support::command_sample("passed")))
+        );
+    } else {
+        assert!(outputs.is_empty(), "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("matching callback evidence")),
+            "{lines:?}"
+        );
+    }
+    let journal = fs::read_to_string(journal).unwrap();
+    let mut requests = journal.lines();
+    assert!(
+        requests
+            .next()
+            .unwrap()
+            .contains(support::command_sample("initialize"))
+    );
+    let run = requests.next().unwrap();
+    assert!(
+        run.contains(support::command_sample("run"))
+            && run.contains(support::command_sample("roles"))
+            && run.contains(support::command_sample("command")),
+        "{run}"
+    );
+    let invoke = requests.next().unwrap();
+    assert!(
+        invoke.contains(support::command_sample("invoke-id"))
+            && invoke.contains(support::command_sample("speed"))
+            && invoke.contains(support::command_sample("measured")),
+        "{invoke}"
+    );
+    for id in ["rpc:2", "rpc:3"] {
+        let line = requests.next().unwrap();
+        assert!(
+            line.contains(id) && line.contains(support::command_sample("empty")),
+            "{line}"
+        );
+    }
+    assert!(requests.next().is_none(), "{journal}");
+    let bytes = fs::read_to_string(case.folder.join("command.bytes")).unwrap();
+    assert_eq!(
+        bytes.lines().skip(1).collect::<Vec<_>>(),
+        ["ID?", "SPEED?", "STOP", "STATE?"]
+    );
+}
+#[test]
+fn bench_process_routes_each_callback_and_preserves_the_measurement_source() {
+    if support::supervised(
+        "bench_run::commands::bench_process_routes_each_callback_and_preserves_the_measurement_source",
+    ) {
+        return;
+    }
+    compare("1200", ExitCode::Clean);
+}
+#[test]
+fn a_command_cannot_promote_an_unobserved_value_to_a_measurement() {
+    if support::supervised(
+        "bench_run::commands::a_command_cannot_promote_an_unobserved_value_to_a_measurement",
+    ) {
+        return;
+    }
+    compare("1201", ExitCode::Errored);
+}
+
+#[test]
+fn redacted_probe_keeps_results_and_removes_identifiers_from_every_output() {
+    if support::supervised(
+        "bench_run::commands::redacted_probe_keeps_results_and_removes_identifiers_from_every_output",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    case.permit();
+    let peer = case.peer("probe-share.bytes", &[]);
+    let request = hbs_cli::ProbeRequest {
+        bench: case.bench(peer.port()),
+        redacted: true,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(
+        hbs_cli::probe(&request, &case.install, &case.root, &mut out, &mut err),
+        Ok(ProbeCode::Answered)
+    );
+    peer.finish();
+    let out = String::from_utf8(out).unwrap();
+    assert!(
+        out.contains("장비 1 · 신원 일치 · 응답 필드 수신 · 원문 가림")
+            && out.contains("안전 계획과 EOF")
+            && out.contains("탐침 종료 코드 0"),
+        "{out}"
+    );
+    assert!(err.is_empty(), "{err:?}");
+    for leaked in [
+        "EXAMPLE0001",
+        "44454d4f",
+        "127.0.0.1",
+        "example.bench",
+        "demo.fan",
+        "control_lines",
+    ] {
+        assert!(!out.contains(leaked), "{out}");
+    }
+    let request = hbs_cli::ProbeRequest {
+        bench: case.folder.join("EXAMPLE_PRIVATE.bench.toml"),
+        redacted: true,
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let failure =
+        hbs_cli::probe(&request, &case.install, &case.root, &mut out, &mut err).unwrap_err();
+    let all = format!(
+        "{failure:?} {} {}",
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap()
+    );
+    assert!(
+        all.contains("탐침 종료 코드 2") && !all.contains("EXAMPLE_PRIVATE"),
+        "{all}"
+    );
+}

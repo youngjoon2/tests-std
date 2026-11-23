@@ -892,6 +892,7 @@ impl EndpointHost {
             limit,
             |now, cx| signal(now, cx).map(LinkEvent::Engine),
             std::convert::identity,
+            |_| Poll::Pending,
         )
     }
     /// Wait for the session's control mailbox, an endpoint event or a device deadline.
@@ -903,7 +904,25 @@ impl EndpointHost {
         endpoint: impl Fn(LinkEvent) -> T,
     ) -> Result<Option<T>, LinkError> {
         let epoch = self.epoch;
-        self.receive_with(|| elapsed(epoch), limit, signal, endpoint)
+        self.receive_with(
+            || elapsed(epoch),
+            limit,
+            signal,
+            endpoint,
+            |_| Poll::Pending,
+        )
+    }
+    /// A code pack can produce notifications continuously. Safety mailbox and
+    /// equipment responses are serviced before the independent pack stream.
+    pub fn next_with_pack<T>(
+        &mut self,
+        limit: Duration,
+        signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
+        endpoint: impl Fn(LinkEvent) -> T,
+        pack: impl FnMut(&mut Context<'_>) -> Poll<T>,
+    ) -> Result<Option<T>, LinkError> {
+        let epoch = self.epoch;
+        self.receive_with(|| elapsed(epoch), limit, signal, endpoint, pack)
     }
     fn receive_with<T>(
         &mut self,
@@ -911,6 +930,7 @@ impl EndpointHost {
         limit: Duration,
         mut signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
         endpoint: impl Fn(LinkEvent) -> T,
+        mut pack: impl FnMut(&mut Context<'_>) -> Poll<T>,
     ) -> Result<Option<T>, LinkError> {
         if let Some(event) = self.queued.pop_front() {
             return Ok(Some(endpoint(event)));
@@ -924,7 +944,10 @@ impl EndpointHost {
         let mut waiting = poll_fn(|cx| match clock() {
             Ok(now) => match signal(now, cx) {
                 Poll::Ready(request) => Poll::Ready(Ok(request)),
-                Poll::Pending => self.poll(now, cx).map(|e| Ok(endpoint(e))),
+                Poll::Pending => match self.poll(now, cx) {
+                    Poll::Ready(e) => Poll::Ready(Ok(endpoint(e))),
+                    Poll::Pending => pack(cx).map(Ok),
+                },
             },
             Err(error) => Poll::Ready(Err(error)),
         });

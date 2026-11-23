@@ -67,6 +67,7 @@ fn refused(
 }
 
 pub(crate) struct BenchPlan {
+    pub commands: Vec<crate::packs::command::Program>,
     pub inputs: Inputs,
     pub plan: hbs_plan::RunnablePlan,
     pub header: Header,
@@ -81,6 +82,7 @@ pub(crate) fn execute(
     prepared: BenchPlan,
 ) -> Result<(), CliError> {
     let BenchPlan {
+        commands,
         inputs,
         plan,
         mut header,
@@ -177,6 +179,7 @@ pub(crate) fn execute(
         header,
         engine,
         BenchContext {
+            commands,
             bench: &bench,
             registry: &registry,
             store: &store,
@@ -387,6 +390,7 @@ impl<'a> Declarations<'a> {
     }
 }
 pub(super) struct BenchContext<'a> {
+    pub commands: Vec<crate::packs::command::Program>,
     pub bench: &'a Bench,
     pub registry: &'a hbs_catalog::Registry,
     pub store: &'a hbs_machine_store::write::MachineStore,
@@ -402,19 +406,12 @@ pub(super) fn run_bound(
     engine: Result<Engine, hbs_engine::EngineError>,
     environment: BenchContext<'_>,
 ) -> Result<(), CliError> {
-    let BenchContext {
-        bench,
-        registry,
-        store,
-    } = environment;
     let outcome = (|| {
         record(host, EventBody::Header(header))?;
         drive::run(
             host,
             &mut equipment,
-            bench,
-            registry,
-            store,
+            environment,
             &mut bound,
             engine.map_err(CliError::Engine)?,
         )
