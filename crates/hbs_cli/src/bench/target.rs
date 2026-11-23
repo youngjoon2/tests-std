@@ -108,10 +108,10 @@ pub(super) fn opening_target(
 
 pub(super) fn device_settings(
     device: &Device,
-    driver: &hbs_files::LoadedDescriptor,
+    schema: &hbs_plan::DriverSchema<'_>,
     units: &UnitTable,
 ) -> Result<hbs_wire::RawJson, CliError> {
-    let check = hbs_plan::check_device(device, Some(&driver.schema()), units)
+    let check = hbs_plan::check_device(device, Some(schema), units)
         .map_err(|e| error(format!("{}: {e:?}", device.name.as_str())))?;
     if check.transport != TransportCheck::Offered
         || !matches!(&check.settings, TableCheck::Checked {keys,unknown} if unknown.is_empty() && keys.iter().all(|key| matches!(key.state,KeyState::Written {..}|KeyState::Filled {..})))

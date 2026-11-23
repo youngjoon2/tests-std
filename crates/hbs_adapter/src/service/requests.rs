@@ -61,7 +61,7 @@ impl Session {
                     ));
                 }
                 if request.protocol != hbs_wire::PROTOCOL
-                    || request.manifest_sha256 != self.identity.manifest_digest
+                    || request.manifest_sha256 != self.declaration.manifest_sha256
                 {
                     return Err(codec::error(
                         ErrorKind::Rejected,
@@ -69,16 +69,7 @@ impl Session {
                     ));
                 }
                 self.initialized = true;
-                self.reply(
-                    &id,
-                    codec::encode(&device::Initialized {
-                        protocol: hbs_wire::PROTOCOL,
-                        adapter: self.identity.peer.clone(),
-                        manifest_sha256: self.identity.manifest_digest.clone(),
-                        eof_deadline_ms: Some(self.limits.eof_deadline_ms),
-                        latency_bound_ms: Some(self.limits.latency_bound_ms),
-                    }),
-                );
+                self.reply(&id, codec::encode(&self.declaration));
                 return Ok(());
             }
             Method::DriverDiscover => (

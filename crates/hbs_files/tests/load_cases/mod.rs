@@ -19,7 +19,7 @@ use hbs_files::{
     MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces, TomlError, digest, load_registry, pack_digest,
     parse_toml,
 };
-use hbs_schema::fixtures::{name, type_id, type_name};
+use hbs_schema::fixtures::{type_id, type_name};
 use hbs_schema::{DiagnosticKind, Spanned, UnitTable};
 use hbs_text::ByteRange;
 
@@ -354,10 +354,9 @@ fn a_file_that_is_not_toml_or_not_text_carries_its_bytes() {
     remove(&root);
 }
 
-/// A manifest that declares `run` (a driver or a code command) has code; only its descriptor
-/// drivers are listed.
+/// A manifest that declares `run` (a driver or a code command) has code; its program drivers contribute static summaries as well.
 #[test]
-fn a_manifest_with_code_says_so_and_lists_its_descriptor_drivers() {
+fn a_manifest_with_code_preserves_its_program_driver_and_checks_its_descriptor() {
     let (root, place) = scratch("files-load-code");
     let folder = place.join("acme.x");
     let drivers = "\n[[driver]]\nid = \"acme.x\"\nimplements = [\"relay@1\"]\ngroups = [\"readback\"]\ntransports = [\"serial\"]\ndescriptor = \"x.driver.toml\"\n\n[[driver]]\nid = \"acme.run\"\nimplements = [\"relay@1\"]\nrun = { program = \"bin/x.exe\" }\n";
@@ -372,7 +371,9 @@ fn a_manifest_with_code_says_so_and_lists_its_descriptor_drivers() {
     write(&folder.join("x.driver.toml"), "schema = 1\n");
     write(&folder.join("bin").join("x.exe"), b"MZ\x00");
     let part = only_part(&place, None, &[]);
-    assert_eq!(part.problems, []);
+    // This isolated folder supplies neither relay@1 nor a complete descriptor.
+    // Its failed descriptor stays out while the native declaration is preserved.
+    assert!(!part.problems.is_empty());
     assert_eq!(
         part.manifest,
         Some(ManifestPart {
@@ -382,10 +383,10 @@ fn a_manifest_with_code_says_so_and_lists_its_descriptor_drivers() {
             has_program_driver: true,
             code_commands: Vec::new(),
             drivers: vec![DriverSummary {
-                id: type_name("acme.x"),
+                id: type_name("acme.run"),
                 implements: vec![type_id("relay", 1)],
-                groups: vec![name("readback")],
-                transports: vec![name("serial")],
+                groups: vec![],
+                transports: vec![],
             }],
         })
     );

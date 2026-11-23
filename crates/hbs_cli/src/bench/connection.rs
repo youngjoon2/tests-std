@@ -2,9 +2,10 @@ use super::{error, target};
 use crate::{
     CliError, DeviceEvidence, HostLimits, Install, MachineLocks, SystemProcesses, loader::PackFiles,
 };
-use hbs_bench::{Device, DriverBody, Role};
+use hbs_bench::{Device, DriverBody, DriverDecl, Role, RunSpec};
 use hbs_catalog::{PackState, Registry};
 use hbs_files::LoadedDescriptor;
+use hbs_files::executable_pack::{Files, Interpreter};
 use hbs_link::{
     AdapterAdmission, ControlRequest, EndpointHost, EndpointLaunch, EndpointRole, LinkEvent,
     TypeDeclaration, reply, session::Answer,
@@ -14,83 +15,90 @@ use hbs_schema::{Name, UnitTable};
 use hbs_wire::{Known, device};
 use std::{io::Write, time::Instant};
 
+enum DriverCode<'a> {
+    Descriptor {
+        checked: &'a LoadedDescriptor,
+        executable: std::path::PathBuf,
+    },
+    Program(&'a RunSpec),
+}
+pub(super) struct PinnedDriver {
+    _files: Files,
+    _interpreter: Option<Interpreter>,
+}
 pub(super) struct DriverPackage<'a> {
-    pub descriptor: &'a LoadedDescriptor,
+    pub driver: &'a DriverDecl,
+    code: DriverCode<'a>,
+    place: &'a PackFiles,
     pub evidence: DeviceEvidence,
     pub state: PackState,
-    pub launch: EndpointLaunch,
     pub initialize: device::Initialize,
     pub declaration: TypeDeclaration,
 }
-
 impl<'a> DriverPackage<'a> {
     pub fn select(
         name: &Name,
         id: &hbs_schema::TypeName,
         drivers: &'a [LoadedDescriptor],
-        packs: &[PackFiles],
+        packs: &'a [PackFiles],
         registry: &Registry,
         install: &Install,
     ) -> Result<Self, CliError> {
-        let mut candidates = drivers.iter().filter(|d| &d.driver.id == id);
-        let driver = candidates.next().ok_or_else(|| {
+        let mut candidate = None;
+        for pack in registry.packs().iter().filter(|pack| pack.selected) {
+            let mut places = packs.iter().filter(|p| {
+                p.id.as_ref() == Some(&pack.id)
+                    && p.digest.as_ref() == Some(&pack.digest)
+                    && pack.places.contains(&p.place)
+                    && p.state == pack.state
+            });
+            let Some(place) = places.next() else {
+                continue;
+            };
+            let provides = pack.drivers.iter().any(|d| &d.id == id);
+            if !provides {
+                continue;
+            }
+            if places.next().is_some() {
+                return Err(error("같은 드라이버 팩의 실행 위치가 둘 이상"));
+            }
+            let descriptor = drivers
+                .iter()
+                .filter(|d| d.pack == pack.id && &d.driver.id == id)
+                .map(|d| {
+                    (
+                        &d.driver,
+                        DriverCode::Descriptor {
+                            checked: d,
+                            executable: install.driver_std().to_owned(),
+                        },
+                    )
+                });
+            let programs = place
+                .programs
+                .iter()
+                .filter(|d| &d.id == id)
+                .filter_map(|driver| match &driver.body {
+                    DriverBody::Run(spec) => Some((driver, DriverCode::Program(spec))),
+                    _ => None,
+                });
+            for (driver, code) in descriptor.chain(programs) {
+                if candidate.replace((pack, place, driver, code)).is_some() {
+                    return Err(error(format!("드라이버 {}의 선언이 둘 이상", id.as_str())));
+                }
+            }
+        }
+        let (pack, place, driver, code) = candidate.ok_or_else(|| {
             error(format!(
                 "{}: 검사된 드라이버 {} 없음",
                 name.as_str(),
                 id.as_str()
             ))
         })?;
-        if candidates.next().is_some() {
-            return Err(error(format!("드라이버 {}의 팩이 둘 이상", id.as_str())));
-        }
-        let pack = registry
-            .packs()
-            .iter()
-            .find(|p| p.selected && p.id == driver.pack)
-            .ok_or_else(|| error("드라이버의 선택된 팩 없음"))?;
-        let place = packs
-            .iter()
-            .find(|p| {
-                p.id.as_ref() == Some(&pack.id)
-                    && p.digest.as_ref() == Some(&pack.digest)
-                    && pack.places.contains(&p.place)
-                    && p.state == pack.state
-            })
-            .ok_or_else(|| error("선택한 팩의 경로 없음"))?;
-        let DriverBody::Descriptor(path) = &driver.driver.body else {
-            return Err(error("기술 파일 드라이버가 아님"));
-        };
-        let admission = match pack.state {
-            PackState::Product => AdapterAdmission::ProductVerified,
-            PackState::Enabled => AdapterAdmission::PackEnabled,
-            PackState::ProductUnverified => AdapterAdmission::ProductUnverified,
-            state => AdapterAdmission::NotAllowed(hbs_schema::Detail {
-                kind: "pack_not_allowed".into(),
-                text: Some(state.as_str().into()),
-            }),
-        };
-        let launch = EndpointLaunch {
-            name: name.clone(),
-            executable: install.driver_std().to_path_buf(),
-            args: vec![
-                "--descriptor".into(),
-                path.value.clone().into(),
-                "--manifest".into(),
-                "pack.toml".into(),
-            ],
-            pack_dir: place.folder.clone(),
-            environment: Vec::new(),
-            role: EndpointRole::Driver {
-                pack: pack.id.clone(),
-                driver: driver.driver.id.clone(),
-                admission,
-            },
-        };
         let first = driver
-            .driver
             .implements
             .first()
-            .and_then(|id| registry.type_by_id(id))
+            .and_then(|ty| registry.type_by_id(ty))
             .ok_or_else(|| error(format!("{}: 드라이버의 타입 선언 없음", name.as_str())))?;
         let initialize = device::Initialize {
             protocol: hbs_wire::PROTOCOL,
@@ -98,7 +106,7 @@ impl<'a> DriverPackage<'a> {
                 name: "hbs".into(),
                 version: env!("CARGO_PKG_VERSION").into(),
             },
-            manifest_sha256: pack.digest.hex().to_owned(),
+            manifest_sha256: pack.digest.hex().into(),
         };
         let evidence = DeviceEvidence {
             device: name.clone(),
@@ -107,17 +115,109 @@ impl<'a> DriverPackage<'a> {
                 version: hbs_bench::Version::parse(&pack.version)
                     .ok_or_else(|| error("팩 판이 올바르지 않음"))?,
                 pack_digest: pack.digest.clone(),
-                driver: driver.driver.id.clone(),
+                driver: driver.id.clone(),
             },
         };
         Ok(Self {
-            descriptor: driver,
+            driver,
+            code,
+            place,
             evidence,
             state: pack.state,
-            launch,
             initialize,
             declaration: crate::link_schema::device(first),
         })
+    }
+    pub(super) fn launch(
+        &self,
+        root: &StoreRoot,
+        host: &mut EndpointHost,
+    ) -> Result<Option<PinnedDriver>, CliError> {
+        let admission = match self.state {
+            PackState::Product => AdapterAdmission::ProductVerified,
+            PackState::Enabled => AdapterAdmission::PackEnabled,
+            PackState::ProductUnverified => AdapterAdmission::ProductUnverified,
+            state => AdapterAdmission::NotAllowed(hbs_schema::Detail {
+                kind: "pack_not_allowed".into(),
+                text: Some(state.as_str().into()),
+            }),
+        };
+        let key = &self.evidence.key;
+        let (executable, args, pins) = match &self.code {
+            DriverCode::Descriptor {
+                checked,
+                executable,
+            } => {
+                let args = vec![
+                    "--descriptor".into(),
+                    checked.file.file.clone().into(),
+                    "--manifest".into(),
+                    "pack.toml".into(),
+                ];
+                (executable.clone(), args, None)
+            }
+            DriverCode::Program(run) => {
+                let files = Files::read(&self.place.folder).map_err(error)?;
+                if files.manifest.id != key.pack
+                    || files.digest != key.pack_digest
+                    || files.manifest.version != key.version
+                {
+                    return Err(error("실행할 드라이버 팩의 신원 또는 다이제스트가 달라짐"));
+                }
+                let trust =
+                    crate::packs::command::launch_trust(&files, self.place, root).map_err(error)?;
+                let (launch, interpreter) =
+                    crate::packs::command::launch(&files, trust.as_ref(), run).map_err(error)?;
+                (
+                    launch.executable,
+                    launch.args,
+                    Some(PinnedDriver {
+                        _files: files,
+                        _interpreter: interpreter,
+                    }),
+                )
+            }
+        };
+        host.launch(EndpointLaunch {
+            name: self.evidence.device.clone(),
+            executable,
+            args,
+            pack_dir: self.place.folder.clone(),
+            environment: vec![],
+            role: EndpointRole::Driver {
+                pack: key.pack.clone(),
+                driver: self.driver.id.clone(),
+                admission,
+            },
+        })
+        .map_err(CliError::Link)?;
+        Ok(pins)
+    }
+    pub(super) fn descriptor(&self) -> Option<&hbs_bench::descriptor::Descriptor> {
+        match &self.code {
+            DriverCode::Descriptor { checked, .. } => Some(&checked.descriptor),
+            DriverCode::Program(_) => None,
+        }
+    }
+    pub(super) fn schema(&self) -> hbs_plan::DriverSchema<'_> {
+        match &self.code {
+            DriverCode::Descriptor { checked, .. } => checked.schema(),
+            DriverCode::Program(_) => hbs_plan::DriverSchema {
+                transports: &self.driver.transports,
+                settings: &self.driver.settings,
+                target: &self.driver.target,
+            },
+        }
+    }
+    pub(super) fn has_identity_query(&self) -> bool {
+        match self.descriptor() {
+            Some(d) => !matches!(d.identify, hbs_bench::descriptor::IdentifyDecl::None { .. }),
+            None => self
+                .driver
+                .identify
+                .as_deref()
+                .is_some_and(|id| id != "none"),
+        }
     }
 }
 pub(super) struct BenchDriver<'a> {
@@ -134,7 +234,7 @@ impl<'a> BenchDriver<'a> {
     pub fn select(
         device: &'a Device,
         drivers: &'a [LoadedDescriptor],
-        packs: &[PackFiles],
+        packs: &'a [PackFiles],
         registry: &Registry,
         install: &Install,
     ) -> Result<Self, CliError> {
@@ -148,10 +248,12 @@ impl<'a> BenchDriver<'a> {
         )?;
         Ok(Self { device, package })
     }
-    pub(super) fn open_effect_names(&self) -> Vec<&'static str> {
+    pub(super) fn open_effect_names(&self) -> Vec<&str> {
         use hbs_bench::descriptor::OpenEffect;
-        self.descriptor
-            .descriptor
+        let Some(descriptor) = self.descriptor() else {
+            return self.driver.open_effects.iter().map(Name::as_str).collect();
+        };
+        descriptor
             .open_effects
             .iter()
             .map(|e| match e.value {
@@ -171,12 +273,7 @@ impl<'a> BenchDriver<'a> {
         }
     }
     pub fn target(&self, roles: &[&Role], units: &UnitTable) -> Result<target::Target, CliError> {
-        target::opening_target(
-            &self.device.name,
-            roles,
-            &self.descriptor.descriptor.target,
-            units,
-        )
+        target::opening_target(&self.device.name, roles, self.schema().target, units)
     }
 
     pub fn open_request(
@@ -192,7 +289,7 @@ impl<'a> BenchDriver<'a> {
                 .as_str()
                 .into(),
             unit: self.device.unit.map(|u| u.to_string()),
-            settings: target::device_settings(self.device, self.descriptor, units)?,
+            settings: target::device_settings(self.device, &self.schema(), units)?,
             target: Some(target::wire(target)?),
             mode: Known::Known(device::OpenMode::Normal),
             deadline_ms: crate::CALL_DEADLINE_MS,
@@ -205,6 +302,7 @@ pub(super) struct DriverHost {
     pub owner: machine::Owner,
     pub bounds: Vec<(Name, device::Initialized)>,
     locks: MachineLocks,
+    _programs: Vec<PinnedDriver>,
 }
 
 impl DriverHost {
@@ -219,6 +317,7 @@ impl DriverHost {
             owner,
             locks,
             bounds: Vec::new(),
+            _programs: vec![],
         }
     }
 
@@ -232,6 +331,7 @@ impl DriverHost {
         let mut owner = crate::machine_owner(label)?;
         let mut bounds = Vec::new();
         let mut keys = Vec::new();
+        let mut programs = Vec::new();
         for d in devices {
             let name = &d.device.name;
             keys.push(machine::DeviceKey::for_device(d.device).map_err(|e| {
@@ -241,7 +341,9 @@ impl DriverHost {
                     crate::text::address_error(e)
                 ))
             })?);
-            link.launch(d.launch.clone()).map_err(CliError::Link)?;
+            if let Some(pins) = d.launch(root, &mut link)? {
+                programs.push(pins);
+            }
             let message = exchange(
                 &mut link,
                 name,
@@ -272,6 +374,7 @@ impl DriverHost {
             owner,
             bounds,
             locks,
+            _programs: programs,
         })
     }
 
@@ -304,11 +407,7 @@ impl DriverHost {
                     ))
                 },
             )?;
-        if matches!(
-            d.descriptor.descriptor.identify,
-            hbs_bench::descriptor::IdentifyDecl::None { .. }
-        ) && facts.reported == hbs_bench::ReportedIdentity::Absent
-        {
+        if !d.has_identity_query() && facts.reported == hbs_bench::ReportedIdentity::Absent {
             facts.reported = hbs_bench::ReportedIdentity::NoQuery;
         }
         Ok(facts)

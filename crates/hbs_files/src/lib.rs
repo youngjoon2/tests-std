@@ -22,6 +22,7 @@
 
 mod chain;
 mod codec;
+pub mod debugger_layout;
 mod decode_chain;
 mod digests;
 mod discover;
@@ -57,7 +58,7 @@ pub use discover::{
     Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,
     discover_packs,
 };
-pub use driver_descriptors::{LoadedDescriptor, LoadedRegistry};
+pub use driver_descriptors::{LoadedDescriptor, LoadedRegistry, ProgramDriver};
 pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt, excerpt_at};
 pub use image::{
     ElfObject, IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, elf_object, image_segments,

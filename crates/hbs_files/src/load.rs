@@ -68,7 +68,7 @@ pub fn load_pack_test(product: &Path, found: &FoundPack, id: &TypeName) -> crate
         None,
         &[],
     );
-    let mut pending = Vec::new();
+    let mut pending = crate::driver_descriptors::PendingDrivers::default();
     base.parts.packs.push(pack_part(
         PackPlace::Project,
         found,
@@ -80,6 +80,7 @@ pub fn load_pack_test(product: &Path, found: &FoundPack, id: &TypeName) -> crate
     ));
     let mut loaded = crate::driver_descriptors::finish(base.parts, pending);
     loaded.drivers.extend(base.drivers);
+    loaded.programs.extend(base.programs);
     loaded
 }
 
@@ -89,7 +90,7 @@ pub fn load_registry_with_drivers(
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
 ) -> crate::LoadedRegistry {
-    let mut descriptors = Vec::new();
+    let mut descriptors = crate::driver_descriptors::PendingDrivers::default();
     let pinned: Vec<TypeName> = project.map_or_else(Vec::new, |project| {
         project.packs.iter().map(|pin| pin.id.clone()).collect()
     });
@@ -313,7 +314,7 @@ fn pack_part(
     id: &str,
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
-    descriptors: &mut Vec<crate::driver_descriptors::Pending>,
+    descriptors: &mut crate::driver_descriptors::PendingDrivers,
 ) -> PackPart {
     let mut part = PackPart {
         place,
@@ -590,7 +591,7 @@ fn group_file(id: &str, written: &str, file: &InputFile, part: &mut PackPart) {
     });
 }
 
-/// The declarations of a decoded manifest the registry keeps: the descriptor drivers, and
+/// The declarations of a decoded manifest the registry keeps: all drivers, and
 /// whether any driver or command declares `run`.
 fn manifest_part(manifest: PackManifest, bytes: &[u8]) -> ManifestPart {
     let has_program_driver = manifest
@@ -647,7 +648,6 @@ fn manifest_part(manifest: PackManifest, bytes: &[u8]) -> ManifestPart {
         drivers: manifest
             .drivers
             .into_iter()
-            .filter(|driver| matches!(driver.body, DriverBody::Descriptor(_)))
             .map(|driver| DriverSummary {
                 id: driver.id,
                 implements: driver.implements,

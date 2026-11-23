@@ -9,3 +9,11 @@ hbs-driver-t32는 사용자별로 지정한 절대 경로의 TRACE32 Remote API 
 ## 적합성
 
 대역은 testkit에서 만든 x64 cdylib다. 제품 경로는 사용자가 택한 DLL을 받고 시험은 독립 산출물의 경로만 준다. [손 상태 표](../../fixtures/s5/debugger/state.lines)는 반환 코드, 호출 차례, 별도의 읽기를 고정한다. 기한·EOF 시험은 감독된 프로세스에서 수행한다. 블로킹 벤더 함수가 기한 안에 끝난다는 보장은 검증하지 못하면 선언하지 않는다. 검증되지 않은 symbols·flash 기능은 이유와 함께 거부한다. 실장비 미검증이다.
+
+## 구현한 호출과 범위
+
+채널은 `T32_RequestChannelNetTcp`로 받고 `T32_SetChannel`을 거친다. NODE와 PORT는 벤치의 TCP 주소에 적힌 값이다. 채널을 끝낼 때는 `T32_Exit`와 `T32_ReleaseChannel`의 결과를 각각 확인한다. 정지·계속·한 단계·리셋은 Break, Go, Step, ResetCPU이며 실행 상태는 GetState로 따로 읽는다. 블로킹 함수가 끝나는 시간을 보장할 수 없어 EOF 및 지연 상한은 악수에 싣지 않는다.
+
+32비트 바이트 주소의 ReadMemory와 WriteMemory는 data 클래스 0을 쓴다. 여러 바이트의 순서, 쓸 수 있는 영역·레지스터·폭은 팩에 선언한다. 이름 있는 레지스터는 ReadRegisterByName과 WriteRegisterByName의 하위·상위 32비트로 주고받는다. 프로그램 중단점은 WriteBreakpoint의 프로그램 클래스 1, 크기 1, 실행 마스크 1 또는 그 중단점을 지우는 0x101을 쓴다. PC 쓰기는 거부한다. 심벌 그룹은 명시한 ELF 파일·기계·엔디언·바이트 주소 단위가 맞을 때만 제공한다. 플래시 프로그래밍은 검증된 장비별 절차가 없어 지원하지 않는다. [Remote API for C](https://www2.lauterbach.com/pdf/api_remote_c.pdf)
+
+독립 시험 DLL은 모드, 주소 종류, 길이, 바이트 순서와 등록 이름을 검사한다. EOF 시험은 유휴·대기 중·직전 호출 거부에서 안전 계획의 halt와 exit를 별도 일지에 기록한다. 실장비 검증은 소유자 확인 필요다.

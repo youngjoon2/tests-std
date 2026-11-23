@@ -69,12 +69,11 @@ pub struct ManifestPart {
     /// `major.minor.patch`.
     pub version: String,
     pub license: String,
-    /// An executable driver whose host launch contract has yet to be resolved.
+    /// Whether the manifest declares an executable driver. Admission is specific to its location and digest.
     pub has_program_driver: bool,
     /// External command signatures read from the same selected manifest.
     pub code_commands: Vec<crate::CodeDeclaration>,
-    /// The descriptor drivers, in manifest order. Drivers that declare `run` are not listed;
-    /// `has_program_driver` says they exist.
+    /// The static declarations of all drivers. Admission to execute is checked separately.
     pub drivers: Vec<DriverSummary>,
 }
 

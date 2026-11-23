@@ -226,3 +226,95 @@ fn redacted_probe_keeps_results_and_removes_identifiers_from_every_output() {
         "{all}"
     );
 }
+
+#[test]
+fn native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode() {
+    use hbs_wire::device::{Method, OpenMode};
+    if support::supervised(
+        "bench_run::commands::native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    let manifest = include_bytes!("../../../../fixtures/s5/debugger/native-rsp/pack.toml");
+    let folder = case.project.join(".hbstudio/packs/example.rsp");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("pack.toml"), manifest).unwrap();
+    let exe = folder.join("debugger.exe");
+    fs::copy(support::built("hbs-peer.exe"), &exe).unwrap();
+    let bytes = fs::read(&exe).unwrap();
+    let digest = hbs_files::pack_digest(&[
+        ("pack.toml".into(), hbs_files::digest(manifest)),
+        ("debugger.exe".into(), hbs_files::digest(&bytes)),
+    ]);
+    let proj = case.project.join("hbstudio.toml");
+    fs::write(
+        &proj,
+        fs::read_to_string(&proj)
+            .unwrap()
+            .replace("[pack]", "[pack]\n'example.rsp' = '=1.0.0'"),
+    )
+    .unwrap();
+    let bench = case.project.join("example.bench.toml");
+    fs::write(&bench,"schema=1\nname='example'\n[device.probe]\ndriver='example.rsp'\naddress='tcp:127.0.0.1:4308'\n[wiring]\nprobe='probe'\n").unwrap();
+    let script = include_str!("../../../../fixtures/s5/debugger/native-probe.transcript");
+    fs::write(
+        hbs_testkit::peer::script_path(&exe),
+        script.replace("@HASH@", digest.hex()),
+    )
+    .unwrap();
+    let journal = hbs_testkit::peer::journal_path(&exe);
+    let request = hbs_cli::ProbeRequest {
+        bench,
+        redacted: true,
+    };
+    let probe = || {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let answer = hbs_cli::probe(&request, &case.install, &case.root, &mut out, &mut err);
+        let shown = format!(
+            "{} {}",
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap()
+        );
+        assert!(
+            !shown.contains("127.0.0.1") && !shown.contains("example.rsp"),
+            "{shown}"
+        );
+        (answer, shown)
+    };
+    let (refused, why) = probe();
+    assert!(refused.is_err() && !journal.exists(), "{refused:?} {why}");
+    let mut trust = f::trust_demo_v2();
+    trust.entries.push(TrustEntry {
+        pack: type_name("example.rsp"),
+        version: hbs_bench::Version::parse("1.0.0").unwrap(),
+        place: PackPlace::Project,
+        digest,
+        interpreter: None,
+    });
+    f::write_trust(&case.root, &trust).unwrap();
+    let (result, shown) = probe();
+    assert_eq!(result, Ok(ProbeCode::Answered), "{shown}");
+    assert!(shown.contains("탐침 종료 코드 0"), "{shown}");
+    let observed = fs::read_to_string(&journal).unwrap();
+    let lines = observed.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 3, "{observed}");
+    for (line, method) in
+        lines
+            .iter()
+            .zip([Method::Initialize, Method::DeviceOpen, Method::DeviceClose])
+    {
+        let msg = hbs_rpc::Message::parse(line.as_bytes()).unwrap();
+        assert!(
+            matches!(msg.kind,hbs_rpc::MessageKind::Request{method:ref got,..} if got==method.as_str()),
+            "{line}"
+        );
+    }
+    assert!(lines[1].contains(OpenMode::SafeOnly.as_str()), "{observed}");
+    let mut changed = bytes;
+    changed.push(0);
+    fs::write(&exe, changed).unwrap();
+    let (refused, why) = probe();
+    assert!(refused.is_err(), "{refused:?} {why}");
+    assert_eq!(fs::read_to_string(&journal).unwrap(), observed);
+}

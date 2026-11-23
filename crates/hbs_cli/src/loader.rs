@@ -112,6 +112,7 @@ pub(crate) struct Inputs {
 /// `[[type]]` files.
 #[derive(Debug)]
 pub(crate) struct PackFiles {
+    pub(crate) programs: Vec<hbs_bench::DriverDecl>,
     pub(crate) state: hbs_catalog::PackState,
     pub(crate) place: PackPlace,
     /// The pack folder: the place's folder joined with the folder's name.
@@ -478,7 +479,11 @@ impl Loader<'_, '_> {
                 .find(|(place, _)| *place == wanted)
                 .map(|(_, folder)| folder.clone())
         };
-        let hbs_files::LoadedRegistry { mut parts, drivers } = load_registry_with_drivers(
+        let hbs_files::LoadedRegistry {
+            mut parts,
+            drivers,
+            programs,
+        } = load_registry_with_drivers(
             &PackPlaces {
                 product: given(PackPlace::Product),
                 user: given(PackPlace::User),
@@ -518,6 +523,11 @@ impl Loader<'_, '_> {
             .packs
             .iter()
             .map(|part| PackFiles {
+                programs: programs
+                    .iter()
+                    .filter(|p| p.place == part.place && p.folder == part.folder)
+                    .map(|p| p.declaration.clone())
+                    .collect(),
                 state: part.state,
                 place: part.place,
                 folder: folder_of(part.place, &part.folder),

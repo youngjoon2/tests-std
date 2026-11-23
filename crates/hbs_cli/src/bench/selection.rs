@@ -187,11 +187,8 @@ impl Selection {
                         role.name.as_str()
                     )));
                 };
-                if !driver.descriptor.driver.implements.contains(&kind.id)
-                    || !role
-                        .needs
-                        .iter()
-                        .all(|g| driver.descriptor.driver.groups.contains(g))
+                if !driver.driver.implements.contains(&kind.id)
+                    || !role.needs.iter().all(|g| driver.driver.groups.contains(g))
                 {
                     return Err(error(format!(
                         "역할 {}의 타입·그룹을 드라이버가 선언하지 않음",

@@ -389,7 +389,7 @@ fn prepare<'a>(
         install,
     )?;
     let units = registry.snapshot.registry.units();
-    target::saved(target, &d.descriptor.descriptor.target, units)?;
+    target::saved(target, d.schema().target, units)?;
     if d.declaration.id != plan.type_id {
         return Err(error("기록된 장비 타입이 다름"));
     }

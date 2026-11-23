@@ -111,6 +111,35 @@ impl Interpreter {
         Ok(Self { _guards: guards })
     }
 }
+/// Hold a vendor library and its path by handle, then verify the bytes against
+/// the digest declared in the admitted driver pack. Never search a DLL path.
+pub struct VendorLibrary {
+    path: PathBuf,
+    _guards: BTreeMap<PathBuf, File>,
+}
+impl VendorLibrary {
+    pub fn pin(path: &Path, expected: &Digest) -> Result<Self, String> {
+        if !path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("dll"))
+        {
+            return Err("expected an absolute DLL path".into());
+        }
+        let mut guards = BTreeMap::new();
+        pin_parents(path.parent().ok_or("library has no parent")?, &mut guards)?;
+        guards.insert(path.to_owned(), pin(path, false)?);
+        read_input_limited(path, Some(expected), crate::PACK_PAYLOAD_LIMITS)
+            .map_err(|e| format!("vendor DLL identity: {e:?}"))?;
+        Ok(Self {
+            path: path.to_owned(),
+            _guards: guards,
+        })
+    }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
 fn relative(text: &str) -> Result<&Path, String> {
     if text.is_empty()
         || text.contains(['\\', ':'])

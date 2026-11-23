@@ -82,7 +82,7 @@ struct Session {
     writes: usize,
     diagnostic_writes: usize,
     diagnostic_failed: bool,
-    identity: AdapterIdentity,
+    declaration: device::Initialized,
     limits: AdapterLimits,
     initialized: bool,
     plans: SavedPlans,
@@ -105,8 +105,12 @@ pub(crate) fn serve(
         protocol: hbs_wire::PROTOCOL,
         adapter: identity.peer.clone(),
         manifest_sha256: identity.manifest_digest.clone(),
-        eof_deadline_ms: Some(limits.eof_deadline_ms),
-        latency_bound_ms: Some(limits.latency_bound_ms),
+        eof_deadline_ms: device
+            .declares_safety_timing()
+            .then_some(limits.eof_deadline_ms),
+        latency_bound_ms: device
+            .declares_safety_timing()
+            .then_some(limits.latency_bound_ms),
     };
     initialized
         .encode()
@@ -208,7 +212,7 @@ pub(crate) fn serve(
         writes: 0,
         diagnostic_writes: 0,
         diagnostic_failed: false,
-        identity,
+        declaration: initialized,
         limits,
         initialized: false,
         plans,

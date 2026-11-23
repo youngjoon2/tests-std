@@ -314,11 +314,6 @@ pub(crate) fn registry_problem<'a>(
             folder,
             problem,
         } => return pack_problem(&folder_of(*place, folder), problem),
-        RegistryProblem::PackHasCode { id, place } => format!(
-            "hbs: 팩 {}({}): 쓸 수 없음(실행 드라이버 호스트가 없음)",
-            id.as_str(),
-            place.as_str()
-        ),
         RegistryProblem::PackConflict { id, places } => {
             let places: Vec<&str> = places.iter().map(PackPlace::as_str).collect();
             format!(
@@ -1218,13 +1213,6 @@ mod tests {
             major: 1,
         };
         let cases = [
-            (
-                RegistryProblem::PackHasCode {
-                    id: acme.clone(),
-                    place: PackPlace::Project,
-                },
-                "hbs: 팩 acme(project): 쓸 수 없음(실행 드라이버 호스트가 없음)",
-            ),
             (
                 RegistryProblem::PackConflict {
                     id: acme.clone(),

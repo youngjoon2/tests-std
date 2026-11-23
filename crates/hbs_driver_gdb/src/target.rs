@@ -2,7 +2,7 @@
 use crate::backend::{failure, unsupported};
 use hbs_adapter::DeviceError;
 use hbs_bench::{DriverDecl, ParamSchema, TransportAddress};
-use hbs_schema::{Name, TreeKind, UnitTable, Value, ValueType};
+use hbs_schema::{Name, Value};
 use hbs_wire::{
     RawJson,
     device::{self, ErrorKind},
@@ -86,54 +86,7 @@ fn values(
         .transpose()
         .map_err(|e| failure(ErrorKind::Rejected, format!("debugger settings: {e:?}")))?
         .unwrap_or_default();
-    if pairs
-        .iter()
-        .any(|(key, _)| !schema.iter().any(|p| p.name.as_str() == key))
-    {
-        return Err(failure(ErrorKind::Rejected, "undeclared debugger setting"));
-    }
-    let units = UnitTable::product();
-    schema
-        .iter()
-        .map(|p| {
-            let ty = hbs_catalog::read_type_word(&p.type_word.value, &units)
-                .map_err(|e| failure(ErrorKind::Rejected, format!("setting type: {e:?}")))?;
-            let raw = pairs
-                .iter()
-                .find(|(n, _)| n == p.name.as_str())
-                .map(|(_, v)| v.clone())
-                .or_else(|| p.default.as_ref().map(|v| TreeKind::Text(v.value.clone())))
-                .ok_or_else(|| {
-                    failure(
-                        ErrorKind::Rejected,
-                        format!("missing setting {}", p.name.as_str()),
-                    )
-                })?;
-            let value = hbs_catalog::read_setting_value(&raw, &ty, &units)
-                .map_err(|e| failure(ErrorKind::Rejected, format!("debugger setting: {e:?}")))?;
-            Ok((p.name.as_str().to_owned(), value))
-        })
-        .collect()
+    hbs_files::debugger_layout::settings(&pairs, schema)
+        .map_err(|e| failure(ErrorKind::Rejected, e))
 }
-pub fn arg(call: &device::Invoke, name: &str, ty: ValueType) -> Result<Value, DeviceError> {
-    let mut values = call.args.iter().filter(|(key, _)| key == name);
-    let (_, value) = values
-        .next()
-        .ok_or_else(|| failure(ErrorKind::Rejected, format!("missing {name}")))?;
-    if values.next().is_some() {
-        return Err(failure(ErrorKind::Rejected, format!("duplicate {name}")));
-    }
-    device::arg_from_wire(value, &ty, &UnitTable::product())
-        .map_err(|e| failure(ErrorKind::Rejected, format!("{name}: {e:?}")))
-}
-pub fn names(call: &device::Invoke, allowed: &[&str]) -> Result<(), DeviceError> {
-    if call.args.iter().enumerate().any(|(i, (key, _))| {
-        !allowed.contains(&key.as_str()) || call.args[..i].iter().any(|(k, _)| k == key)
-    }) {
-        return Err(failure(
-            ErrorKind::Rejected,
-            "unexpected or duplicate debugger argument",
-        ));
-    }
-    Ok(())
-}
+pub use hbs_adapter::debugger::{arg, names};

@@ -220,7 +220,7 @@ pub(crate) fn probe(
         )?;
         let target = d.target(&[], units)?;
         let mut open = d.open_request(&target, units)?;
-        if d.descriptor.descriptor.normal_open.is_some() {
+        if d.descriptor().is_none_or(|desc| desc.normal_open.is_some()) {
             open.mode = hbs_wire::Known::Known(hbs_wire::device::OpenMode::SafeOnly);
         }
         let mut host = DriverHost::start(

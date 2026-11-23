@@ -53,3 +53,6 @@ fn the_test_only_library_returns_each_state_through_the_documented_c_abi() {
     drop(api);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(windows)]
+mod native;

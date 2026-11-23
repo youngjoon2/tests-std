@@ -39,7 +39,6 @@ pub(crate) fn discover(
         install,
     )?;
     if !package
-        .descriptor
         .driver
         .transports
         .iter()
@@ -51,7 +50,7 @@ pub(crate) fn discover(
         )));
     }
     let mut host = EndpointHost::new();
-    host.launch(package.launch).map_err(CliError::Link)?;
+    let _pinned = package.launch(root, &mut host)?;
     let answer = (|| {
         let init = connection::exchange(
             &mut host,

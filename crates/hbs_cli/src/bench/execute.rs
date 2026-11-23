@@ -664,7 +664,7 @@ fn bind(
                 },
             )
             .map_err(CliError::Link)?;
-        let declared = &d.descriptor.driver.groups;
+        let declared = &d.driver.groups;
         let readback = kind
             .verbs
             .iter()
@@ -678,11 +678,8 @@ fn bind(
             })
             .all(|v| {
                 v.confirmed_by.as_ref().is_some_and(|r| {
-                    d.descriptor
-                        .descriptor
-                        .readings
-                        .iter()
-                        .any(|t| t.name.value == *r)
+                    d.descriptor()
+                        .is_some_and(|desc| desc.readings.iter().any(|t| t.name.value == *r))
                 })
             });
         devices.push(SessionDevice {
@@ -694,7 +691,7 @@ fn bind(
             declared_groups: declared.clone(),
             pack_state: d.state,
             verification: Vec::new(),
-            health_declared: d.descriptor.descriptor.health.is_some(),
+            health_declared: d.descriptor().is_some_and(|desc| desc.health.is_some()),
             protection_readback: readback,
         });
         handles.push((name.clone(), f.device.clone()));
@@ -735,10 +732,7 @@ fn bind(
                         open: open.clone(),
                         declaration: d.declaration.clone(),
                         description: description.clone(),
-                        identity_query: !matches!(
-                            d.descriptor.descriptor.identify,
-                            hbs_bench::descriptor::IdentifyDecl::None { .. }
-                        ),
+                        identity_query: d.has_identity_query(),
                     }],
                 },
             )

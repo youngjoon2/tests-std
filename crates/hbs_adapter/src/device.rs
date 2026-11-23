@@ -92,6 +92,11 @@ pub trait DeviceControl: Send + Sync {
 /// One adapter's devices, owned by its IO worker. The runtime alone stores/replays safety
 /// plans and manages credit. Driver callbacks do not own the RPC connection or stdout.
 pub trait Device: Send + 'static {
+    /// Internal host timeouts still apply when an external vendor call offers no
+    /// verified bound on beginning the saved plan or releasing its IO worker.
+    fn declares_safety_timing(&self) -> bool {
+        true
+    }
     fn control(&self) -> Arc<dyn DeviceControl>;
     /// Called once before requests. The sender is bounded by DRIVER_OUTPUT_SLOTS. Overflow
     /// of samples/tunnel bytes is an error; they must not silently disappear.

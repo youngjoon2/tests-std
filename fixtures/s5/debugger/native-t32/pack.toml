@@ -1,0 +1,21 @@
+id = "example.t32"
+version = "1.0.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "debugger.exe", "target.toml"]
+
+[[driver]]
+id = "example.t32"
+implements = ["debugger@1"]
+groups = []
+transports = ["tcp"]
+open_effects = ["bytes"]
+identify = "none"
+run = { program = "debugger.exe" }
+
+[driver.settings]
+api_library = { type = "text" }
+api_sha256 = { type = "text", default = "@LIBRARY_DIGEST@" }
+byte_order = { type = "(little|big)", default = "big" }
+address_unit_bytes = { type = "int", default = "1" }
+target_layout = { type = "path", default = "'target.toml'" }

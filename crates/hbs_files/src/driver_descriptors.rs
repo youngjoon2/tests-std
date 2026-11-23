@@ -22,6 +22,20 @@ pub struct LoadedRegistry {
     /// Only selected, structurally valid, type-checked descriptors. A failed driver is
     /// absent here and from its manifest summary; its file problem remains in parts.
     pub drivers: Vec<LoadedDescriptor>,
+    /// Program declarations are data even before trust is granted. Match their exact
+    /// place and digest against the selected registry before preparing a launch.
+    pub programs: Vec<ProgramDriver>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramDriver {
+    pub place: PackPlace,
+    pub folder: String,
+    pub declaration: DriverDecl,
+}
+#[derive(Default)]
+pub(crate) struct PendingDrivers {
+    descriptors: Vec<Pending>,
+    programs: Vec<ProgramDriver>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +57,7 @@ impl LoadedDescriptor {
     }
 }
 
-pub(crate) struct Pending {
+struct Pending {
     place: PackPlace,
     folder: String,
     pack: TypeName,
@@ -60,7 +74,7 @@ pub(crate) fn gather(
     tree: &Tree,
     manifest_file: &InputFile,
     listed: &[(&str, InputFile)],
-    out: &mut Vec<Pending>,
+    out: &mut PendingDrivers,
 ) {
     let manifest_text: Arc<str> = match std::str::from_utf8(&manifest_file.bytes) {
         Ok(text) => Arc::from(text),
@@ -76,6 +90,11 @@ pub(crate) fn gather(
     let mut cache: Vec<(String, Option<Arc<TypeFilePart>>)> = Vec::new();
     for (index, driver) in manifest.drivers.iter().enumerate() {
         let DriverBody::Descriptor(path) = &driver.body else {
+            out.programs.push(ProgramDriver {
+                place: part.place,
+                folder: part.folder.clone(),
+                declaration: driver.clone(),
+            });
             continue;
         };
         if !cache.iter().any(|(name, _)| *name == path.value) {
@@ -112,7 +131,7 @@ pub(crate) fn gather(
                 )
             })
             .unwrap_or_default();
-        out.push(Pending {
+        out.descriptors.push(Pending {
             place: part.place,
             folder: part.folder.clone(),
             pack: manifest.id.clone(),
@@ -174,11 +193,11 @@ fn diagnostic(kind: DescriptorKind, range: ByteRange, message: String) -> Diagno
     }
 }
 
-pub(crate) fn finish(mut parts: RegistryParts, pending: Vec<Pending>) -> LoadedRegistry {
+pub(crate) fn finish(mut parts: RegistryParts, pending: PendingDrivers) -> LoadedRegistry {
     // Selection and type decoding stay in catalog; no IO is repeated to obtain their answer.
     let base = Registry::build(parts.clone(), UnitTable::product());
     let mut drivers: Vec<LoadedDescriptor> = Vec::new();
-    for pending in pending {
+    for pending in pending.descriptors {
         let Some(part) = parts
             .packs
             .iter_mut()
@@ -299,5 +318,9 @@ pub(crate) fn finish(mut parts: RegistryParts, pending: Vec<Pending>) -> LoadedR
             }
         }
     }
-    LoadedRegistry { parts, drivers }
+    LoadedRegistry {
+        parts,
+        drivers,
+        programs: pending.programs,
+    }
 }

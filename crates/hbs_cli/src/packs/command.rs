@@ -61,19 +61,8 @@ pub(crate) fn selected(
             _ => None,
         })
         .ok_or("팩에 명령의 실행 선언 없음")?;
-    let trust = TrustReader::open(root.clone())
-        .and_then(|r| r.read_trust())
-        .map_err(|e| format!("팩 허용 기록: {e:?}"))?;
-    let entry = trust.entries.iter().find(|t| {
-        t.pack == *name
-            && t.version == files.manifest.version
-            && t.place == place.place
-            && t.digest == files.digest
-    });
-    if place.state == PackState::Enabled && entry.is_none() {
-        return Err("실행에 필요한 현재 해시의 허용 기록 없음".into());
-    }
-    let (launch, interpreter) = launch(&files, entry, run)?;
+    let entry = launch_trust(&files, place, root)?;
+    let (launch, interpreter) = launch(&files, entry.as_ref(), run)?;
     Ok(Program {
         pack: name.clone(),
         command: id.clone(),
@@ -81,6 +70,31 @@ pub(crate) fn selected(
         _files: files,
         _interpreter: interpreter.map(Arc::new),
     })
+}
+pub(crate) fn launch_trust(
+    files: &Files,
+    place: &PackFiles,
+    root: &StoreRoot,
+) -> Result<Option<TrustEntry>, String> {
+    if !matches!(place.state, PackState::Enabled | PackState::Product) {
+        return Err(format!(
+            "실행을 허용하지 않은 팩 · {}",
+            place.state.as_str()
+        ));
+    }
+    let trust = TrustReader::open(root.clone())
+        .and_then(|r| r.read_trust())
+        .map_err(|e| format!("팩 허용 기록: {e:?}"))?;
+    let entry = trust.entries.into_iter().find(|e| {
+        e.pack == files.manifest.id
+            && e.version == files.manifest.version
+            && e.place == place.place
+            && e.digest == files.digest
+    });
+    if place.state == PackState::Enabled && entry.is_none() {
+        return Err("실행에 필요한 현재 해시의 허용 기록 없음".into());
+    }
+    Ok(entry)
 }
 pub(crate) fn launch(
     files: &Files,
