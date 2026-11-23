@@ -1,8 +1,12 @@
 //! Selection for an explicit deletion. An unvalidated folder path cannot be confirmed.
 use crate::{RECORD_FILE, RunEntry, StoreError, read::Lines, store::folder_name};
 use hbs_record::EventBody;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+#[cfg(windows)]
+mod windows;
+
+pub(crate) const DELETED_FOLDER: &str = ".hbs-removed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CleanupError {
@@ -27,26 +31,12 @@ fn access(path: &Path, error: io::Error) -> CleanupError {
 #[derive(Debug)]
 pub struct RunSelection {
     entry: RunEntry,
+    #[cfg(windows)]
+    selected: windows::Selected,
 }
 impl RunSelection {
     pub fn entry(&self) -> &RunEntry {
         &self.entry
-    }
-}
-fn plain(path: &Path, directory: bool) -> Result<(), CleanupError> {
-    let meta = fs::symlink_metadata(path).map_err(|e| access(path, e))?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const REPARSE_POINT: u32 = 0x400;
-        if meta.file_attributes() & REPARSE_POINT != 0 {
-            return Err(CleanupError::UnexpectedEntry(path.into()));
-        }
-    }
-    if (directory && meta.is_dir()) || (!directory && meta.is_file()) {
-        Ok(())
-    } else {
-        Err(CleanupError::UnexpectedEntry(path.into()))
     }
 }
 pub fn select_run(out: &Path, entry: &RunEntry) -> Result<RunSelection, CleanupError> {
@@ -54,16 +44,26 @@ pub fn select_run(out: &Path, entry: &RunEntry) -> Result<RunSelection, CleanupE
     if folder != entry.folder {
         return Err(CleanupError::OutsideSelection);
     }
-    plain(out, true)?;
-    plain(&folder, true)?;
-    let path = folder.join(RECORD_FILE);
-    plain(&path, false)?;
-    let mut lines = Lines::open(path)?;
-    let first = lines.next(crate::units::LineUnits::new().table())?;
-    if !first.is_some_and(|event| matches!(event.body, EventBody::Header(ref h) if event.n == 0 && h.run == entry.run && h.started_utc == entry.started_utc)) {
-        return Err(CleanupError::IdentityChanged(folder));
-    }
+    #[cfg(windows)]
+    let selected = windows::Selected::inspect(out, &folder, entry)?;
+    #[cfg(not(windows))]
+    check_header(&folder, entry)?;
     Ok(RunSelection {
         entry: entry.clone(),
+        #[cfg(windows)]
+        selected,
     })
+}
+
+/// Confirm the exact selection that was shown. Shared inputs are outside the selected tree.
+#[cfg(windows)]
+pub fn delete_selected(selection: &RunSelection) -> Result<(), CleanupError> {
+    selection.selected.remove()
+}
+
+fn check_header(folder: &Path, entry: &RunEntry) -> Result<(), CleanupError> {
+    let mut lines = Lines::open(folder.join(RECORD_FILE))?;
+    let first = lines.next(crate::units::LineUnits::new().table())?;
+    if first.is_some_and(|event|matches!(event.body,EventBody::Header(ref h) if event.n==0 && h.run==entry.run && h.started_utc==entry.started_utc)) {Ok(())}
+    else {Err(CleanupError::IdentityChanged(folder.into()))}
 }

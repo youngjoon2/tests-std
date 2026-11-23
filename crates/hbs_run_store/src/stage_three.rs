@@ -37,7 +37,7 @@ pub fn list_runs(out: &Path) -> Result<Vec<RunEntry>, StoreError> {
             continue;
         }
         let name = entry.file_name();
-        if name == INPUTS_FOLDER {
+        if name == INPUTS_FOLDER || name == crate::cleanup::DELETED_FOLDER {
             continue;
         }
         let text = name.to_str().ok_or_else(|| StoreError::InvalidName {

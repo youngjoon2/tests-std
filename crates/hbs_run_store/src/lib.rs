@@ -20,6 +20,8 @@
 //! run id or the start time (the caller does).
 
 mod cleanup;
+#[cfg(windows)]
+pub use cleanup::delete_selected;
 mod input;
 mod read;
 mod stage_three;
