@@ -141,7 +141,10 @@ impl Device for Rig {
         } else {
             vec![]
         };
-        Ok(device::DiscoveryResult { candidates })
+        Ok(device::DiscoveryResult {
+            candidates,
+            issues: Vec::new(),
+        })
     }
     fn control(&self) -> Arc<dyn DeviceControl> {
         self.shared.clone()

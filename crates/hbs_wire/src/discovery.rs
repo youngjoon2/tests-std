@@ -20,4 +20,6 @@ pub struct DiscoveryCandidate {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscoveryResult {
     pub candidates: Vec<DiscoveryCandidate>,
+    /// Per-interface metadata diagnostics. Their presence does not invalidate other candidates.
+    pub issues: Vec<String>,
 }

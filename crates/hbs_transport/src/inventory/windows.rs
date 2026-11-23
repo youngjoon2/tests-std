@@ -207,7 +207,7 @@ fn details(
 pub(super) fn present(
     transport: UsbTransport,
     deadline: Instant,
-) -> Result<Vec<Interface>, TransportError> {
+) -> Result<Inventory, TransportError> {
     // SAFETY: HidD_GetHidGuid returns a class GUID and does not access a device.
     let guid = match transport {
         UsbTransport::Hid => unsafe { HidD_GetHidGuid() },
@@ -225,7 +225,7 @@ pub(super) fn present(
         }
         .map_err(|e| error(e, "enumerate interfaces"))?,
     );
-    let mut rows = Vec::new();
+    let mut rows = Inventory::default();
     for index in 0..=MAX_INTERFACES {
         check_deadline(deadline, "enumerate interfaces")?;
         let mut item = SP_DEVICE_INTERFACE_DATA {
@@ -246,64 +246,100 @@ pub(super) fn present(
                 "enumerate interfaces",
             ));
         }
-        let (path, node) = details(set.0, &item)?;
-        let paths = texts(
-            set.0,
-            &node,
-            &DEVPKEY_Device_LocationPaths,
-            DEVPROP_TYPE_STRING_LIST,
-        )?;
-        let location = paths.into_iter().min();
-        let serial_key = DEVPROPKEY {
-            fmtid: PKEY_Hardware_SerialNumber.fmtid,
-            pid: PKEY_Hardware_SerialNumber.pid,
-        };
-        let serial = texts(set.0, &node, &serial_key, DEVPROP_TYPE_STRING)?
-            .into_iter()
-            .next();
-        let (vendor_key, product_key) = match transport {
-            UsbTransport::Serial => (
-                &DEVPKEY_DeviceInterface_Serial_UsbVendorId,
-                &DEVPKEY_DeviceInterface_Serial_UsbProductId,
-            ),
-            UsbTransport::Hid => (
-                &DEVPKEY_DeviceInterface_HID_VendorId,
-                &DEVPKEY_DeviceInterface_HID_ProductId,
-            ),
-        };
-        let ids =
-            interface_id(set.0, &item, vendor_key)?.zip(interface_id(set.0, &item, product_key)?);
-        let selection = reported_selection(ids, serial.as_deref(), location.as_deref())?;
-        let vendor = texts(
-            set.0,
-            &node,
-            &DEVPKEY_Device_Manufacturer,
-            DEVPROP_TYPE_STRING,
-        )?
-        .into_iter()
-        .next();
-        let model = texts(
-            set.0,
-            &node,
-            &DEVPKEY_Device_BusReportedDeviceDesc,
-            DEVPROP_TYPE_STRING,
-        )?
-        .into_iter()
-        .next();
-        rows.push(Interface {
-            path,
-            candidate: Candidate {
-                address: TransportAddress::Usb {
-                    transport,
-                    selection,
-                },
-                vendor,
-                model,
-                serial,
-                location,
-            },
-        });
+        let mut issues = Vec::new();
+        let result = read_interface(set.0, &item, transport, &mut issues);
+        rows.collect(index, result, issues);
     }
     check_deadline(deadline, "enumerate interfaces")?;
     Ok(rows)
+}
+
+fn read_interface(
+    set: HDEVINFO,
+    item: &SP_DEVICE_INTERFACE_DATA,
+    transport: UsbTransport,
+    issues: &mut Vec<TransportError>,
+) -> Result<Interface, TransportError> {
+    fn property<T>(
+        result: Result<T, TransportError>,
+        issues: &mut Vec<TransportError>,
+    ) -> Option<T> {
+        match result {
+            Ok(fact) => Some(fact),
+            Err(error) => {
+                issues.push(error);
+                None
+            }
+        }
+    }
+    let (path, node) = details(set, item)?;
+    let paths = property(
+        texts(
+            set,
+            &node,
+            &DEVPKEY_Device_LocationPaths,
+            DEVPROP_TYPE_STRING_LIST,
+        ),
+        issues,
+    );
+    let location = paths.into_iter().flatten().min();
+    let serial_key = DEVPROPKEY {
+        fmtid: PKEY_Hardware_SerialNumber.fmtid,
+        pid: PKEY_Hardware_SerialNumber.pid,
+    };
+    let serial = property(texts(set, &node, &serial_key, DEVPROP_TYPE_STRING), issues)
+        .into_iter()
+        .flatten()
+        .next();
+    let (vendor_key, product_key) = match transport {
+        UsbTransport::Serial => (
+            &DEVPKEY_DeviceInterface_Serial_UsbVendorId,
+            &DEVPKEY_DeviceInterface_Serial_UsbProductId,
+        ),
+        UsbTransport::Hid => (
+            &DEVPKEY_DeviceInterface_HID_VendorId,
+            &DEVPKEY_DeviceInterface_HID_ProductId,
+        ),
+    };
+    let ids = property(interface_id(set, item, vendor_key), issues)
+        .flatten()
+        .zip(property(interface_id(set, item, product_key), issues).flatten());
+    let selection = reported_selection(ids, serial.as_deref(), location.as_deref())?;
+    let vendor = property(
+        texts(
+            set,
+            &node,
+            &DEVPKEY_Device_Manufacturer,
+            DEVPROP_TYPE_STRING,
+        ),
+        issues,
+    )
+    .into_iter()
+    .flatten()
+    .next();
+    let model = property(
+        texts(
+            set,
+            &node,
+            &DEVPKEY_Device_BusReportedDeviceDesc,
+            DEVPROP_TYPE_STRING,
+        ),
+        issues,
+    )
+    .into_iter()
+    .flatten()
+    .next();
+    Ok(Interface {
+        path,
+        candidate: Candidate {
+            address: TransportAddress::Usb {
+                transport,
+                selection,
+            },
+            vendor,
+            model,
+            serial,
+            location,
+        },
+    })
 }

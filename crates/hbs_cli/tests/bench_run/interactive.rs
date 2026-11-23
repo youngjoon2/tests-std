@@ -571,14 +571,21 @@ fn inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit()
     let mut client = Client::open(&case.folder);
     let files = inputs(&case, case.bench(1));
     let _: c::BenchObservation = client.ok(c::Method::Inspect, &files);
-    for (list, count, exit) in [
-        ("[]", 0, 0),
+    for (list, count, problems, exit) in [
+        ("[]", 0, 0, 0),
         (
             include_str!("../../../../fixtures/s4/control/serial.candidates").trim_end(),
             1,
             0,
+            0,
         ),
-        ("[]", 0, 17),
+        (
+            include_str!("../../../../fixtures/s4/control/mixed-serial.candidates").trim_end(),
+            1,
+            2,
+            0,
+        ),
+        ("[]", 0, 0, 17),
     ] {
         let script = include_str!("../../../../fixtures/s4/control/inventory.peer")
             .replace("HOST_VERSION", env!("CARGO_PKG_VERSION"))
@@ -589,8 +596,19 @@ fn inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit()
         if exit == 0 {
             let result: c::DiscoveryResult = client.ok(c::Method::Discover, &query);
             assert_eq!(result.candidates.len(), count);
+            assert_eq!(result.issues.len(), problems, "{result:?}");
+            if problems != 0 {
+                assert!(
+                    result.issues[0].contains("serial:EXAMPLE-INVALID")
+                        && result.issues[0].contains("SerialForm")
+                );
+                assert!(
+                    result.issues[1].contains("hid:location=EXAMPLE-HID")
+                        && result.issues[1].contains("serial")
+                );
+            }
             if count == 1 {
-                assert_eq!(result.candidates[0].address, "serial:EXAMPLE-PORT");
+                assert_eq!(result.candidates[0].address, "serial:location=EXAMPLE-PORT");
                 assert_eq!(
                     result.candidates[0].hint.serial.as_deref(),
                     Some("EXAMPLE0001")

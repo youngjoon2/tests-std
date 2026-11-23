@@ -54,7 +54,7 @@ impl Shape for DiscoveryCandidate {
 }
 impl Shape for DiscoveryResult {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        if self.candidates.len() > CANDIDATES_MAX {
+        if self.candidates.len() > CANDIDATES_MAX || self.issues.len() > CANDIDATES_MAX {
             return Err(WireError::Unencodable {
                 detail: "candidate list exceeds its limit".into(),
             });
@@ -63,7 +63,11 @@ impl Shape for DiscoveryResult {
             self.candidates
                 .iter()
                 .try_for_each(|v| items.object(|out| v.write(out)))
-        })
+        })?;
+        if !self.issues.is_empty() {
+            out.strings("issues", &self.issues);
+        }
+        Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         if fields.req("candidates")?.items("candidates")?.len() > CANDIDATES_MAX {
@@ -72,6 +76,14 @@ impl Shape for DiscoveryResult {
             });
         }
         Ok(Self {
+            issues: if let Some(list) = fields.opt("issues") {
+                if list.items("issues")?.len() > CANDIDATES_MAX {
+                    return Err(WireError::WrongType { field: "issues" });
+                }
+                fields.strings("issues")?
+            } else {
+                Vec::new()
+            },
             candidates: fields.objects("candidates", DiscoveryCandidate::read)?,
         })
     }

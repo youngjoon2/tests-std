@@ -356,6 +356,14 @@ impl BenchSetupWizard {
                 } else {
                     format!("탐색된 주소 {}개", found.len()).into()
                 };
+                if !snap.bench.discovery_issues.is_empty() {
+                    self.status = format!(
+                        "{} · {}",
+                        self.status,
+                        snap.bench.discovery_issues.join(" · ")
+                    )
+                    .into();
+                }
                 self.menu(
                     Choice::Address,
                     "탐색한 주소 선택".into(),

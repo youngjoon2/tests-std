@@ -136,3 +136,9 @@ HID 입력과 출력은 방향별 ID와 전체 크기를 따로 선언한다. �
 탐색은 열거 함수가 제공한 후보 메타데이터만 읽는다. 장비 파일 열기, 장비 질의, 네트워크 스캔을 하지 않는다. 기계의 현재 COM 번호와 HID 인터페이스 경로는 열 때에만 해석되는 값이다. USB 신원 또는 위치를 지닌 후보의 안정된 주소와 구분한다. 일치하는 인스턴스가 하나일 때만 그 인스턴스를 연다. 시험에서는 후보 목록을 주입한다.
 
 Windows 열거는 현재 인터페이스의 SetupAPI 정보 집합과 devnode 속성만 읽는다. 위치 경로, 제조사, 버스가 보고한 설명을 사용한다. 인터페이스 속성의 VID·PID와 장치 노드의 명시적 PKEY_Hardware_SerialNumber가 모두 있으면 신원 주소를 낸다. 같은 후보를 보고된 위치로도 선택할 수 있다. 장비 인스턴스 ID에서 시리얼 번호를 추측하지 않는다. 한 인터페이스의 위치 경로가 여러 개면 정렬상 첫 위치를 정규 주소로 사용한다. 서로 다른 인터페이스의 정규 주소가 같으면 선택이 모호해 열 수 없다. 시리얼 번호가 제공되지 않으면 단서에서 비워 둔다. Win32 2부는 위치 방식으로 선택한 USB를 열 수 있다. VID·PID·시리얼 선택은 열거 메타데이터가 세 값을 모두 제공할 때에만 일치한다. USB 장비의 시리얼을 알아내려고 탐색 중 장비를 열지 않는다. [장비 인터페이스 열거](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/enumerating-installed-device-interface-classes)
+
+### Windows 탐색의 행별 진단과 HID 완료 관찰
+
+목록의 생성·열거 자체와 기한·개수 상한 오류는 전체 요청의 실패다. 한 인터페이스의 경로·속성 형식이나 식별자가 잘못되면 그 행의 번호와 오류를 보관하고 다음 행을 읽는다. 유효한 주소가 정확히 하나와 맞아야 열 수 있다. 일치가 없을 때는 관련 속성 진단도 호출자에게 전달한다. 열거만으로 장비 핸들을 열지 않는다.
+
+HID의 0 ms 완료 관찰에서 Windows의 `ERROR_IO_INCOMPLETE`는 해당 IO가 아직 진행 중이라는 뜻이다. 사용 가능 여부 조회는 취소를 거두고, 취소 전에 완료한 경우 실제 바이트를 돌려준다. 마감 시각까지 기다리던 호출은 남은 시간이 0이면 같은 결과를 기한 종료로 분류한다. [Microsoft GetOverlappedResultEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresultex)

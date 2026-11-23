@@ -21,7 +21,9 @@ use windows::{
             HIDP_CAPS, HIDP_STATUS_SUCCESS, HidD_FlushQueue, HidD_FreePreparsedData,
             HidD_GetPreparsedData, HidP_GetCaps, PHIDP_PREPARSED_DATA,
         },
-        Foundation::{ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, HANDLE, WAIT_TIMEOUT},
+        Foundation::{
+            ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, HANDLE, WAIT_TIMEOUT,
+        },
         Storage::FileSystem::{FILE_FLAG_OVERLAPPED, ReadFile, WriteFile},
         System::{
             IO::{CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED},
@@ -157,7 +159,7 @@ impl WindowsPackets {
             Err(e) => e,
             Ok(()) => return Ok(Some(transferred as usize)),
         };
-        let timeout = (wait_error.code().0 as u32 & 0xffff) == WAIT_TIMEOUT.0;
+        let timeout = wait_expired(millis, wait_error.code());
         // SAFETY: cancellation is for this request only. GetOverlappedResult waits for the
         // operation to finish even if cancellation raced completion. Never release live I/O.
         let cancellation = unsafe { CancelIoEx(handle, Some(&request)) };
@@ -188,6 +190,11 @@ impl WindowsPackets {
         .after(transferred as usize))
     }
 }
+fn wait_expired(millis: u32, code: windows::core::HRESULT) -> bool {
+    code == windows::Win32::Foundation::WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult()
+        || (millis == 0 && code == ERROR_IO_INCOMPLETE.to_hresult())
+}
+
 fn win_error(e: windows::core::Error, operation: &'static str) -> TransportError {
     io_error(
         io::Error::from_raw_os_error(e.code().0 & 0xffff),
@@ -216,5 +223,21 @@ impl Packets for WindowsPackets {
         } else {
             Err(io_error(io::Error::last_os_error(), "purge HID", false))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_pending_zero_length_wait_is_not_a_hid_io_fault() {
+        let pending = ERROR_IO_INCOMPLETE.to_hresult();
+        assert!(wait_expired(0, pending));
+        assert!(!wait_expired(10, pending));
+        assert!(wait_expired(
+            10,
+            windows::Win32::Foundation::WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult()
+        ));
+        assert!(!wait_expired(0, ERROR_OPERATION_ABORTED.to_hresult()));
     }
 }

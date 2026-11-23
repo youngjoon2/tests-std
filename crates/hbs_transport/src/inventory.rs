@@ -18,9 +18,40 @@ struct Interface {
     candidate: Candidate,
     path: PathBuf,
 }
+/// Property errors are scoped to their enumerated interface, never another candidate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InterfaceIssue {
+    pub index: usize,
+    pub errors: Vec<TransportError>,
+}
+#[derive(Default)]
+struct Inventory {
+    rows: Vec<Interface>,
+    issues: Vec<InterfaceIssue>,
+}
+impl Inventory {
+    fn collect(
+        &mut self,
+        index: usize,
+        result: Result<Interface, TransportError>,
+        mut errors: Vec<TransportError>,
+    ) {
+        match result {
+            Ok(row) => self.rows.push(row),
+            Err(error) => errors.push(error),
+        }
+        if !errors.is_empty() {
+            self.issues.push(InterfaceIssue { index, errors });
+        }
+    }
+}
+pub struct Discovery {
+    pub candidates: Vec<Candidate>,
+    pub issues: Vec<InterfaceIssue>,
+}
 const MAX_INTERFACES: usize = 4096;
 
-fn list(transport: UsbTransport, deadline: Instant) -> Result<Vec<Interface>, TransportError> {
+fn list(transport: UsbTransport, deadline: Instant) -> Result<Inventory, TransportError> {
     check_deadline(deadline, "discover")?;
     #[cfg(windows)]
     {
@@ -35,14 +66,12 @@ fn list(transport: UsbTransport, deadline: Instant) -> Result<Vec<Interface>, Tr
         ))
     }
 }
-pub fn discover(
-    transport: UsbTransport,
-    deadline: Instant,
-) -> Result<Vec<Candidate>, TransportError> {
-    Ok(list(transport, deadline)?
-        .into_iter()
-        .map(|row| row.candidate)
-        .collect())
+pub fn discover(transport: UsbTransport, deadline: Instant) -> Result<Discovery, TransportError> {
+    let result = list(transport, deadline)?;
+    Ok(Discovery {
+        candidates: result.rows.into_iter().map(|row| row.candidate).collect(),
+        issues: result.issues,
+    })
 }
 fn reported_selection(
     ids: Option<(u16, u16)>,
@@ -104,7 +133,15 @@ pub(crate) fn resolve(
     selection: &UsbSelection,
     deadline: Instant,
 ) -> Result<PathBuf, TransportError> {
-    select(list(transport, deadline)?, transport, selection)
+    let found = list(transport, deadline)?;
+    select(found.rows, transport, selection).map_err(|mut error| {
+        if let TransportErrorKind::AddressUnavailable { detail, .. } = &mut error.kind
+            && !found.issues.is_empty()
+        {
+            detail.push_str(&format!("; interface metadata: {:?}", found.issues));
+        }
+        error
+    })
 }
 
 #[cfg(test)]
@@ -153,6 +190,59 @@ mod tests {
                 select(vec![interface], UsbTransport::Hid, &selection).unwrap(),
                 PathBuf::from("EXAMPLE-A")
             );
+        }
+    }
+    #[test]
+    fn unrelated_unaddressable_and_malformed_interfaces_preserve_unique_and_ambiguous_matches() {
+        let kind = UsbTransport::Hid;
+        let selection = UsbSelection::Location("EXAMPLE-PORT".into());
+        for count in 0..=2 {
+            let mut result = Inventory::default();
+            result.collect(
+                0,
+                Err(reported_selection(None, None, None).unwrap_err()),
+                vec![],
+            );
+            let malformed = TransportError::new(
+                TransportErrorKind::Io {
+                    code: None,
+                    detail: "invalid property length".into(),
+                },
+                "read property",
+            );
+            for i in 0..count {
+                result.collect(
+                    i + 1,
+                    Ok(row(kind, "EXAMPLE-PORT", "EXAMPLE-A")),
+                    vec![malformed.clone()],
+                );
+                assert_eq!(result.issues[i + 1].index, i + 1);
+                assert_eq!(
+                    result.issues[i + 1].errors.as_slice(),
+                    std::slice::from_ref(&malformed)
+                );
+            }
+            result.collect(count + 1, Err(malformed.clone()), vec![]);
+            assert_eq!(result.issues.len(), count + 2);
+            assert_eq!(
+                result.issues[count + 1],
+                InterfaceIssue {
+                    index: count + 1,
+                    errors: vec![malformed]
+                }
+            );
+            let chosen = select(result.rows, kind, &selection);
+            match count {
+                0 => assert!(matches!(
+                    chosen.unwrap_err().kind,
+                    TransportErrorKind::AddressUnavailable { .. }
+                )),
+                1 => assert_eq!(chosen.unwrap(), PathBuf::from("EXAMPLE-A")),
+                _ => assert_eq!(
+                    chosen.unwrap_err().kind,
+                    TransportErrorKind::AmbiguousAddress { matches: 2 }
+                ),
+            }
         }
     }
     #[test]

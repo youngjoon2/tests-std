@@ -44,6 +44,7 @@ pub enum BenchFault {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BenchSnapshot {
     pub candidates: Option<Arc<[DiscoveryCandidate]>>,
+    pub discovery_issues: Arc<[String]>,
     pub observation: Option<Arc<BenchObservation>>,
     /// Local receipt time of the current engine clock pair. Unrelated frames do not extend it.
     pub idle_received: Option<std::time::Instant>,
@@ -317,7 +318,10 @@ impl Station {
                 let data = &mut Arc::make_mut(&mut station.snapshot).bench;
                 data.pending = None;
                 match result {
-                    Ok(Response::Discovery(list)) => data.candidates = Some(list.candidates.into()),
+                    Ok(Response::Discovery(list)) => {
+                        data.candidates = Some(list.candidates.into());
+                        data.discovery_issues = list.issues.into();
+                    }
                     Ok(Response::Observation(report)) if op == BenchOperation::Preflight => {
                         if let BenchRequest::Preflight(files) = &request
                             && data.selected.as_ref().is_none_or(|v| v.matches(files))

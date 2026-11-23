@@ -1,1 +1,1 @@
-[{"address":"serial:EXAMPLE-PORT","hint":{"serial":"EXAMPLE0001"}}]
+[{"address":"serial:location=EXAMPLE-PORT","hint":{"serial":"EXAMPLE0001"}}]

@@ -210,6 +210,7 @@ impl Device for Driver {
         let rows = hbs_transport::inventory::discover(transport, deadline)
             .map_err(|e| io::error(ErrorKind::Io, format!("{}: {:?}", e.operation, e.kind)))?;
         let candidates = rows
+            .candidates
             .into_iter()
             .map(|row| device::DiscoveryCandidate {
                 address: row.address.normal_form(),
@@ -221,7 +222,24 @@ impl Device for Driver {
                 },
             })
             .collect();
-        Ok(device::DiscoveryResult { candidates })
+        Ok(device::DiscoveryResult {
+            candidates,
+            issues: rows
+                .issues
+                .into_iter()
+                .map(|i| {
+                    format!(
+                        "interface {}: {}",
+                        i.index,
+                        i.errors
+                            .iter()
+                            .map(|e| format!("{} · {:?}", e.operation, e.kind))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    )
+                })
+                .collect(),
+        })
     }
     fn control(&self) -> Arc<dyn DeviceControl> {
         self.control.clone()

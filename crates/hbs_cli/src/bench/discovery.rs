@@ -78,7 +78,22 @@ pub(crate) fn discover(
                 message.raw()
             )));
         }
-        Ok(body.value)
+        let mut found = body.value;
+        found.candidates.retain(|candidate| {
+            match candidate_address(&candidate.address, &query.transport) {
+                Ok(()) => true,
+                Err(reason) => {
+                    found
+                        .issues
+                        .push(format!("{} · {reason}", candidate.address));
+                    false
+                }
+            }
+        });
+        if found.issues.len() > device::CANDIDATES_MAX {
+            return Err(error("탐색 진단 개수 상한 초과"));
+        }
+        Ok(found)
     })();
     let states = host.finish(HostLimits::PRODUCT.reap, err);
     if states.iter().any(|(_, state)| {
@@ -92,4 +107,20 @@ pub(crate) fn discover(
         )));
     }
     answer
+}
+
+fn candidate_address(text: &str, expected: &str) -> Result<(), String> {
+    let (kind, rest) = text
+        .split_once(':')
+        .ok_or_else(|| "주소에 전송 종류가 없음".to_owned())?;
+    if kind != expected {
+        return Err(format!("요청한 전송 {expected}와 다름"));
+    }
+    let transport = Name::new(kind).ok_or_else(|| format!("전송 이름 오류 · {kind}"))?;
+    hbs_bench::TransportAddress::read(&hbs_bench::Address {
+        transport,
+        rest: rest.to_owned(),
+    })
+    .map(|_| ())
+    .map_err(|why| format!("{why:?}"))
 }
