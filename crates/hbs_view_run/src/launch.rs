@@ -1,5 +1,5 @@
 use crate::{ConfirmState, RunPanelError, RunServices, WorkStep};
-use gpui::{Context, Entity, EventEmitter, Subscription};
+use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_runs::{Phase, RunInputFile, RunRequest, RunScope, Runs, RunsEvent};
 use hbs_station::{SessionEnd, SessionState, Station, StationEvent};
 use hbs_text::Revision;
@@ -71,6 +71,9 @@ pub(super) enum LaunchEvent {
     Idle,
 }
 struct Pending {
+    mode: Option<bool>,
+    resolving: Option<Arc<()>>,
+    resolved: Option<Arc<hbs_workspace::SourceBreakpoints>>,
     document: DocumentId,
     scope: RunScope,
     saving: HashMap<DocumentId, Revision>,
@@ -78,6 +81,7 @@ struct Pending {
     request: Option<(AnalysisKey, RunRequest)>,
 }
 pub(super) struct Launch {
+    last_mode: Option<bool>,
     station: Entity<Station>,
     runs: Entity<Runs>,
     analysis: Entity<Analysis>,
@@ -101,6 +105,7 @@ impl Launch {
             cx.subscribe(&s.analysis, Self::analysis_event),
         ];
         Self {
+            last_mode: None,
             station: s.station.clone(),
             runs: s.runs.clone(),
             analysis: s.analysis.clone(),
@@ -155,10 +160,17 @@ impl Launch {
         &mut self,
         doc: DocumentId,
         scope: RunScope,
+        mode: Option<bool>,
         cx: &mut Context<Self>,
     ) -> Result<(), RunPanelError> {
         self.available(cx)?;
+        self.documents.update(cx, |docs, cx| {
+            docs.select_debug_scope(doc, debug_selection(&scope), cx)
+        });
         self.pending = Some(Pending {
+            mode,
+            resolving: None,
+            resolved: None,
             document: doc,
             scope,
             saving: HashMap::new(),
@@ -201,6 +213,9 @@ impl Launch {
         }
         if let Some(id) = self.id(&request.file.path, cx) {
             self.pending = Some(Pending {
+                mode: self.last_mode,
+                resolving: None,
+                resolved: None,
                 document: id,
                 scope: request.scope.clone(),
                 saving: HashMap::new(),
@@ -233,7 +248,7 @@ impl Launch {
         let Some(p) = &self.pending else {
             return Ok(());
         };
-        if p.request.is_some() || !p.saving.is_empty() {
+        if p.request.is_some() || p.resolving.is_some() || !p.saving.is_empty() {
             return Ok(());
         }
         let id = p.document;
@@ -293,6 +308,63 @@ impl Launch {
                     self.set_work(WorkStep::Analysis, cx);
                     return Ok(());
                 }
+                let Some(entries) = self.documents.read(cx).breakpoints(id) else {
+                    self.fail("입력 문서가 닫힘", cx);
+                    return Err(error("입력 문서가 닫힘"));
+                };
+                let mode = p
+                    .mode
+                    .or_else(|| (!entries.entries().is_empty()).then_some(false));
+                let resolved = p.resolved.clone();
+                if mode.is_some() {
+                    if let Some(r) = &resolved {
+                        if r.key != ready.key || !Arc::ptr_eq(&r.entries, &entries) {
+                            self.fail("중단점 또는 실행 입력이 바뀜", cx);
+                            return Err(error("중단점 또는 실행 입력이 바뀜"));
+                        }
+                    } else {
+                        let Some(doc) = self.documents.read(cx).snapshot(id) else {
+                            return Err(error("입력 문서가 닫힘"));
+                        };
+                        let Some(analysis) = self.analysis.read(cx).snapshot(id) else {
+                            return Err(error("실행 가능한 분석 없음"));
+                        };
+                        let selection = debug_selection(&scope);
+                        let ticket = Arc::new(());
+                        if let Some(p) = &mut self.pending {
+                            p.resolving = Some(ticket.clone());
+                            p.mode = mode;
+                        }
+                        self.set_work(WorkStep::Analysis, cx);
+                        let task = cx.background_spawn(async move {
+                            hbs_workspace::resolve_source_breakpoints(
+                                &doc, &analysis, &ready, entries, selection,
+                            )
+                        });
+                        cx.spawn(async move |this, cx| {
+                            let result = task.await;
+                            let _ = this.update(cx, |this, cx| {
+                                let Some(p) = this.pending.as_mut().filter(|p| {
+                                    p.resolving
+                                        .as_ref()
+                                        .is_some_and(|t| Arc::ptr_eq(t, &ticket))
+                                }) else {
+                                    return;
+                                };
+                                p.resolving = None;
+                                match result {
+                                    Ok(resolved) => {
+                                        p.resolved = Some(Arc::new(resolved));
+                                        let _ = this.advance(true, cx);
+                                    }
+                                    Err(e) => this.fail(e.to_string(), cx),
+                                }
+                            });
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                }
                 let context = self.context.read(cx).snapshot();
                 let target = match authorized_target(self.station.read(cx), &context) {
                     Ok(t) => t,
@@ -313,11 +385,15 @@ impl Launch {
                     self.owns_session = !bench_run;
                     self.generation = Some(generation);
                     self.pending = None;
-                    let result = self
-                        .runs
-                        .update(cx, |s, cx| s.start(generation, control, request, cx));
+                    let result = self.runs.update(cx, |s, cx| match (mode, &resolved) {
+                        (Some(pause), Some(r)) => {
+                            s.start_debug(generation, control, request, r.steps.to_vec(), pause, cx)
+                        }
+                        _ => s.start(generation, control, request, cx),
+                    });
                     match result {
                         Ok(_) => {
+                            self.last_mode = mode;
                             self.work = None;
                             cx.emit(LaunchEvent::Started);
                             return Ok(());
@@ -364,6 +440,9 @@ impl Launch {
             {
                 if let Some((_, scope)) = self.opening.take() {
                     self.pending = Some(Pending {
+                        mode: self.last_mode,
+                        resolving: None,
+                        resolved: None,
                         document: *id,
                         scope,
                         saving: HashMap::new(),
@@ -454,10 +533,32 @@ impl Launch {
                     self.fail("실행 입력이 바뀜", cx);
                     return;
                 }
-                match self.runs.update(cx, |s, cx| {
-                    s.start(*generation, control.clone(), request, cx)
+                let marks = self.documents.read(cx).breakpoints(p.document);
+                let still_same = match (&p.resolved, marks.as_ref()) {
+                    (Some(r), Some(now)) => Arc::ptr_eq(&r.entries, now) && r.key == key,
+                    (None, Some(now)) => now.entries().is_empty(),
+                    _ => false,
+                };
+                if !still_same
+                    || authorized_target(self.station.read(cx), &self.context.read(cx).snapshot())
+                        != Ok(request.target.clone())
+                {
+                    self.fail("중단점 또는 실행 대상이 바뀜", cx);
+                    return;
+                }
+                match self.runs.update(cx, |s, cx| match (p.mode, p.resolved) {
+                    (Some(pause), Some(r)) => s.start_debug(
+                        *generation,
+                        control.clone(),
+                        request,
+                        r.steps.to_vec(),
+                        pause,
+                        cx,
+                    ),
+                    _ => s.start(*generation, control.clone(), request, cx),
                 }) {
                     Ok(_) => {
+                        self.last_mode = p.mode;
                         self.work = None;
                         cx.emit(LaunchEvent::Started);
                     }
@@ -499,6 +600,16 @@ impl Launch {
         }
     }
     fn runs_event(&mut self, _: Entity<Runs>, e: &RunsEvent, cx: &mut Context<Self>) {
+        if let RunsEvent::Changed(s) = e {
+            let step = s
+                .current
+                .as_ref()
+                .filter(|r| r.phase != Phase::Ended)
+                .and_then(|r| r.debug.as_ref())
+                .and_then(|d| d.step.as_ref());
+            self.documents
+                .update(cx, |docs, cx| docs.set_live_step(step, cx));
+        }
         if self.generation.is_some()
             && self.pending.is_none()
             && let RunsEvent::Changed(s) = e
@@ -540,5 +651,19 @@ pub(super) fn confirm_state(state: RunInputsState) -> ConfirmState {
         RunInputsState::Ready(_) => ConfirmState::Run,
         RunInputsState::Unavailable(RunInputsReason::Unsaved(_)) => ConfirmState::SaveAndRun,
         RunInputsState::Unavailable(r) => ConfirmState::Unavailable(reason(&r).into()),
+    }
+}
+
+pub(super) fn debug_selection(scope: &RunScope) -> hbs_workspace::DebugSelection {
+    match scope {
+        RunScope::File => hbs_workspace::DebugSelection::default(),
+        RunScope::Test(test) => hbs_workspace::DebugSelection {
+            tests: vec![test.to_string()],
+            tags: vec![],
+        },
+        RunScope::Tag(tag) => hbs_workspace::DebugSelection {
+            tests: vec![],
+            tags: vec![tag.clone()],
+        },
     }
 }

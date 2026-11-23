@@ -89,6 +89,7 @@ pub enum ActionState {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunFrame {
+    pub debug: Option<DebugFrame>,
     pub stage: gpui::SharedString,
     pub phase: Option<Phase>,
     pub status: Option<Arc<str>>,
@@ -121,6 +122,8 @@ pub struct ScopeChoice {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunSettingsFrame {
+    pub debug: bool,
+    pub pause_on_failure: bool,
     pub choices: Option<Arc<[ScopeChoice]>>,
     pub scope: Option<RunScope>,
     pub profiles: Option<Arc<[Arc<Path>]>>,
@@ -159,6 +162,8 @@ fn label(
             .into_any_element(),
     }
 }
+mod debug_controls;
+pub use debug_controls::DebugFrame;
 mod launch;
 mod panel;
 mod settings;

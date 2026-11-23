@@ -10,6 +10,8 @@
 //! answers completion and quick-fix requests with menus and their edits, and resolves a test
 //! target against a current analysis. It reports the caret's line to the shared selection.
 
+#[path = "gutter.rs"]
+mod gutter;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -134,6 +136,9 @@ impl SourceViewFrame {
 /// The view of one open document: the kit's document editor over the text of the documents
 /// service. `Render`, `Focusable`, `EventEmitter<SourceViewEvent>`.
 pub struct SourceView {
+    gutter_work: Option<Arc<()>>,
+    debug_note: Option<gpui::SharedString>,
+    debug_rows: Arc<[hbs_workspace::BreakpointRow]>,
     services: SourceServices,
     document: DocumentId,
     appearance: Entity<UiAppearance>,
@@ -200,7 +205,8 @@ impl Render for SourceView {
             .border_color(theme.color(Token::Border))
             .font_family(FONT_FAMILY)
             .text_size(px(metrics.ui_font_size()))
-            .children(labels);
+            .children(labels)
+            .children(self.debug_note.clone());
         div()
             .size_full()
             .flex()
@@ -293,6 +299,12 @@ impl SourceView {
                 cx,
             )
         });
+        if snapshot
+            .as_ref()
+            .is_some_and(|doc| hbs_workspace::kind_of(&doc.path) == hbs_workspace::FileKind::Test)
+        {
+            editor.update(cx, |editor, _| editor.enable_breakpoint_clicks());
+        }
         let tag = services
             .navigator()
             .update(cx, |navigator, _| navigator.new_tag());
@@ -300,6 +312,20 @@ impl SourceView {
         let mut events = vec![
             cx.subscribe_in(&editor, window, Self::on_editor_event),
             cx.subscribe_in(&documents, window, Self::on_document_event),
+            cx.subscribe(
+                &documents,
+                |this: &mut SourceView, _, event: &hbs_workspace::BreakpointChange, cx| {
+                    if event.document == this.document {
+                        this.refresh_debug_gutter(cx);
+                    }
+                },
+            ),
+            cx.subscribe(
+                &documents,
+                |this: &mut SourceView, _, _: &hbs_workspace::LiveLineChanged, cx| {
+                    this.refresh_debug_gutter(cx)
+                },
+            ),
             cx.subscribe_in(services.navigator(), window, Self::on_shared_selection),
         ];
         let language = services.analysis().cloned().map(|service| {
@@ -307,6 +333,9 @@ impl SourceView {
             Language::new(service)
         });
         let mut view = SourceView {
+            gutter_work: None,
+            debug_note: None,
+            debug_rows: Arc::from([]),
             services,
             document: id,
             appearance,
@@ -319,6 +348,7 @@ impl SourceView {
             _events: events,
         };
         view.start_language(window, cx);
+        view.refresh_debug_gutter(cx);
         view
     }
 
@@ -547,6 +577,13 @@ impl SourceView {
     ) {
         match event {
             // In the order received, none left out (3.5 item 1, ER-4).
+            EditorEvent::ToggleBreakpoint { generation, row } => {
+                if *generation == self.editor.read(cx).generation()
+                    && let Err(reason) = self.toggle_breakpoint_row(*row, cx)
+                {
+                    self.notice(SourceNotice::Breakpoint(reason), cx);
+                }
+            }
             EditorEvent::Rejected(error) => self.notice(SourceNotice::Rejected(*error), cx),
             EditorEvent::RenderFailed(text) => {
                 self.notice(SourceNotice::RenderFailed(text.clone()), cx)
@@ -585,7 +622,8 @@ impl SourceView {
     ) {
         match event {
             DocumentEvent::Changed { id, snapshot } if *id == self.document => {
-                self.changed(snapshot, window, cx)
+                self.changed(snapshot, window, cx);
+                self.refresh_debug_gutter(cx)
             }
             // Saves, reloads and other documents change nothing the view shows (3.3 item 6).
             // After `Closed` the view keeps its last text; the service refuses every edit of
@@ -614,13 +652,18 @@ impl SourceView {
     ) {
         match event {
             AnalysisEvent::Updated { id, analysis } if *id == self.document => {
-                self.take(Arc::clone(analysis), window, cx)
+                self.take(Arc::clone(analysis), window, cx);
+                self.refresh_debug_gutter(cx)
             }
-            AnalysisEvent::Stale { id } if *id == self.document => self.refresh_strip(cx),
+            AnalysisEvent::Stale { id } if *id == self.document => {
+                self.refresh_strip(cx);
+                self.refresh_debug_gutter(cx)
+            }
             AnalysisEvent::UnsavedInputs { id, paths } if *id == self.document => {
                 if let Some(language) = &mut self.language {
                     language.unsaved = Arc::clone(paths);
                 }
+                self.refresh_debug_gutter(cx);
                 self.refresh_strip(cx)
             }
             AnalysisEvent::Completions(list) => self.completions(list, window, cx),

@@ -33,6 +33,11 @@ fn only_the_confirmed_closed_folder_is_removed_and_input_and_neighbor_remain_byt
     assert!(select_run(&out, &entries[0]).is_err());
     drop(live);
     let chosen = select_run(&out, &entries[0]).unwrap();
+    let owned = fs::read(entries[0].folder.join(RECORD)).unwrap().len()
+        + fs::read(entries[0].folder.join("attachments/trace.jsonl"))
+            .unwrap()
+            .len();
+    assert_eq!(chosen.owned_bytes().unwrap(), owned as u64);
     assert!(entries[0].folder.is_dir());
     delete_selected(&chosen).unwrap();
     assert_eq!(list_runs(&out).unwrap(), entries[1..]);

@@ -35,6 +35,21 @@ pub struct RunSelection {
     selected: windows::Selected,
 }
 impl RunSelection {
+    /// Total bytes of the selected record and its owned attachments. Shared inputs live outside it.
+    pub fn owned_bytes(&self) -> Result<u64, CleanupError> {
+        #[cfg(windows)]
+        {
+            self.selected.owned_bytes()
+        }
+        #[cfg(not(windows))]
+        {
+            Err(CleanupError::Access {
+                path: self.entry.folder.clone(),
+                detail: "실행 기록 크기에 필요한 파일 식별 기능 없음".into(),
+            })
+        }
+    }
+
     pub fn entry(&self) -> &RunEntry {
         &self.entry
     }

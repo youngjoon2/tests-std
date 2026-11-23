@@ -140,6 +140,7 @@ pub enum EntryState {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunEntry {
+    pub owned_bytes: Result<u64, Arc<str>>,
     pub folder: Arc<Path>,
     pub started_utc: Arc<str>,
     pub target: Option<Source>,

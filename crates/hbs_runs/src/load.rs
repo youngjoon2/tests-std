@@ -121,11 +121,15 @@ fn read_record(
     let mut refusal = None;
     let mut attachments = Vec::new();
     let mut manual_intervention = false;
+    let mut manual = Vec::new();
     let mut recorder = crate::debug::Recorder::default();
     let folded = hbs_run_store::fold_run_with(folder, |event| {
         recorder.observe(event);
         match &event.body {
-            EventBody::Manual(e) => manual_intervention |= e.is_intervention(),
+            EventBody::Manual(e) => {
+                manual_intervention |= e.is_intervention();
+                manual.push((event.n, event.source, e.clone()));
+            }
             EventBody::Verdict(value) => verdicts.push(RecordedVerdict {
                 number: event.n,
                 source: event.source,
@@ -191,6 +195,7 @@ fn read_record(
         inputs.into(),
     );
     results.manual_intervention |= manual_intervention;
+    results.manual = manual.into();
     results.walk = Some(walk);
     Ok(Arc::new(results))
 }
@@ -223,7 +228,11 @@ fn history(out: Arc<Path>) -> HistoryState {
                         },
                         Err(error) => EntryState::Unreadable(failure(&entry.folder, error)),
                     };
+                    let owned_bytes = hbs_run_store::select_run(&out, &entry)
+                        .and_then(|s| s.owned_bytes())
+                        .map_err(|e| Arc::from(super::removal::failure(e).to_string()));
                     RunEntry {
+                        owned_bytes,
                         folder: entry.folder.into(),
                         started_utc: entry.started_utc.into(),
                         target,

@@ -81,26 +81,51 @@ fn snapshot(
     folder: Option<&Path>,
     outcome: Option<RunOutcome>,
 ) -> RunsSnapshot {
-    let request = Arc::new(request());
+    from_view(view(phase, frames, folder, outcome))
+}
+
+fn view(
+    phase: Phase,
+    frames: Vec<Frame>,
+    folder: Option<&Path>,
+    outcome: Option<RunOutcome>,
+) -> RunView {
+    RunView {
+        debug: None,
+        debug_received: None,
+        id: RunId(1),
+        request: Arc::new(request()),
+        phase,
+        frames: frames.into(),
+        folder: folder.map(Arc::from),
+        outcome: outcome.map(Arc::new),
+    }
+}
+
+fn from_view(view: RunView) -> RunsSnapshot {
     RunsSnapshot {
-        current: Some(Arc::new(RunView {
-            debug: None,
-            debug_received: None,
-            id: RunId(1),
-            request: request.clone(),
-            phase,
-            frames: frames.into(),
-            folder: folder.map(Arc::from),
-            outcome: outcome.map(Arc::new),
-        })),
-        last: Some(request),
+        last: Some(view.request.clone()),
+        current: Some(Arc::new(view)),
         history: HistoryState::NotRead,
     }
 }
+
 pub fn starting() -> RunsSnapshot {
     snapshot(Phase::Starting, vec![], None, None)
 }
+
 pub fn running() -> RunsSnapshot {
+    from_view(running_view())
+}
+fn running_view() -> RunView {
+    view(
+        Phase::Running,
+        running_frames(8),
+        Some(Path::new("C:/example/records/20260101T000000Z-example")),
+        None,
+    )
+}
+fn running_frames(leaf_line: u32) -> Vec<Frame> {
     let input = digest('a');
     let mut scopes = vec![ScopeSeg::File, ScopeSeg::Test(1)];
     let mut frames = vec![Frame {
@@ -120,15 +145,10 @@ pub fn running() -> RunsSnapshot {
     frames.push(Frame {
         kind: Known::Known(FrameKind::Step),
         title: "step".into(),
-        step: step(&input, 8, &scopes),
+        step: step(&input, leaf_line, &scopes),
         iteration: vec![],
     });
-    snapshot(
-        Phase::Running,
-        frames,
-        Some(Path::new("C:/example/records/20260101T000000Z-example")),
-        None,
-    )
+    frames
 }
 pub fn stop_requested() -> RunsSnapshot {
     let mut snapshot = running();
@@ -195,6 +215,7 @@ pub fn history() -> RunsSnapshot {
     let missing: Arc<Path> = Path::new("C:/example/records/20260102T000000Z-example").into();
     result.history = HistoryState::Ready(Arc::from([
         RunEntry {
+            owned_bytes: Err("기록 크기 없음".into()),
             folder: Path::new("C:/example/records/20260101T000000Z-example").into(),
             started_utc: "20260101T000000Z".into(),
             target: Some(hbs_schema::Source::Simulated),
@@ -206,6 +227,7 @@ pub fn history() -> RunsSnapshot {
             },
         },
         RunEntry {
+            owned_bytes: Err("기록 크기 없음".into()),
             folder: missing.clone(),
             started_utc: "20260102T000000Z".into(),
             target: None,
@@ -254,4 +276,38 @@ fn reissued_peer_faults() -> hbs_record::RunResult {
     let mut result = r::result_peer_faults();
     result.tests[0].engine_released = true;
     result
+}
+
+/// A progress frame can precede a later halt with a different leaf source location.
+pub fn paused_debug(bench: bool) -> RunsSnapshot {
+    let mut v = running_view();
+    let req = Arc::make_mut(&mut v.request);
+    req.target = if bench {
+        RunTarget::Bench { session: 7 }
+    } else {
+        RunTarget::Simulated
+    };
+    let frames = running_frames(11);
+    v.debug = Some(Arc::new(DebugChanged {
+        run: "example".into(),
+        token: 43,
+        state: Known::Known(DebugState::AtBreakpoint),
+        target: Known::Known(if bench {
+            hbs_engine_client::Target::Bench
+        } else {
+            hbs_engine_client::Target::Simulated
+        }),
+        step: frames.last().map(|frame| frame.step.clone()),
+        frames,
+        at: Some((
+            Known::Known(if bench {
+                hbs_schema::ClockName::Engine
+            } else {
+                hbs_schema::ClockName::Virtual
+            }),
+            hbs_schema::Nanos(130),
+        )),
+        until: bench.then_some(hbs_schema::Nanos(2_000_000_130)),
+    }));
+    from_view(v)
 }

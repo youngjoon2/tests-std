@@ -303,7 +303,15 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let tree_focus =
         s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
     s.v.update(|w, cx| tree_focus.focus(w, cx));
-    s.v.simulate_keystrokes("end up up enter");
+    s.v.simulate_keystrokes("end enter");
+    draw(&mut s.v);
+    let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert!(frame.debug && frame.pause_on_failure);
+    s.v.simulate_keystrokes("end up enter");
+    draw(&mut s.v);
+    let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert!(!frame.debug && !frame.pause_on_failure);
+    s.v.simulate_keystrokes("end up up up up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(
@@ -521,4 +529,49 @@ fn a_missing_document_explains_the_unavailable_scope_and_its_confirm_action(
     draw(&mut visual);
     assert_eq!(closes.get(), 1);
     drop(subscription);
+}
+
+#[gpui::test]
+fn paused_toolbar_uses_the_halt_frame_token_and_clock_instead_of_older_progress(
+    cx: &mut TestAppContext,
+) {
+    let (mut v, p, s) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    for bench in [false, true] {
+        let observation = fixtures::paused_debug(bench);
+        v.update(|_, cx| {
+            s.runs()
+                .update(cx, |r, cx| fixtures::publish(r, observation, cx))
+        });
+        draw(&mut v);
+        let shown = v.update(|_, cx| p.read(cx).frame());
+        let debug = shown.debug.as_ref().unwrap();
+        assert_eq!(shown.frames.as_ref().unwrap().last().unwrap().step.line, 11);
+        assert_eq!(
+            (
+                debug.observation.token,
+                debug.observation.step.as_ref().unwrap().line
+            ),
+            (43, 11)
+        );
+        assert!(debug.position.contains("중단점") && debug.position.contains("11"));
+        assert!(
+            debug.timestamp.contains("130 ns")
+                && debug.timestamp.contains(if bench {
+                    "엔진 시계"
+                } else {
+                    "가상 시계"
+                })
+        );
+        assert_eq!(debug.keep == ActionState::Enabled, bench);
+        assert_eq!(debug.stop, ActionState::Enabled);
+        assert_eq!(debug.actions[0], ActionState::Enabled);
+        assert!(matches!(debug.actions[1], ActionState::Unavailable(_)));
+        for a in &debug.actions[2..] {
+            assert_eq!(*a, ActionState::Enabled);
+        }
+        assert!(
+            debug.remaining.is_none(),
+            "no host receipt instant in this fixture"
+        );
+    }
 }

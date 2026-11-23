@@ -622,6 +622,10 @@ impl std::error::Error for EditorError {}
 /// Notifications that need no answer (plan 2.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditorEvent {
+    ToggleBreakpoint {
+        generation: u64,
+        row: usize,
+    },
     SelectionChanged(Selection),
     FindRequested(FindRequest),
     FindClosed,
@@ -786,6 +790,8 @@ pub struct DocumentEditor {
     generation: u64,
     breakpoints: Arc<BTreeMap<usize, GutterMark>>,
     debug_position: Option<usize>,
+    gutter_clicks: bool,
+    painted_gutter: Option<u64>,
     selection: Selection,
     /// The composition, held in the kit's row buffer (46.10).
     composition: Option<Composing>,
@@ -1053,6 +1059,8 @@ impl DocumentEditor {
             generation: 0,
             breakpoints: Arc::default(),
             debug_position: None,
+            gutter_clicks: false,
+            painted_gutter: None,
             selection: Selection::caret(start),
             composition: None,
             run: None,
@@ -1365,6 +1373,23 @@ impl DocumentEditor {
     }
     /// Replace both debug columns together for this exact generation. An invalid
     /// row or a position in the breakpoint column leaves the prior snapshot intact.
+    pub fn enable_breakpoint_clicks(&mut self) {
+        self.gutter_clicks = true;
+    }
+    /// A click refers to the generation of the painted row. A delayed input
+    /// cannot toggle a row in a replacement document.
+    pub fn request_gutter_breakpoint(
+        &self,
+        generation: u64,
+        row: usize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.gutter_clicks || generation != self.generation || row >= self.source.line_count() {
+            return false;
+        }
+        cx.emit(EditorEvent::ToggleBreakpoint { generation, row });
+        true
+    }
     pub fn set_debug_gutter(
         &mut self,
         generation: u64,
@@ -2332,6 +2357,20 @@ impl DocumentEditor {
         // first (T004 G10).
         window.prevent_default();
         let position = event.position;
+        if self.gutter_clicks && self.frame.gutter.is_some_and(|g| g.contains(&position)) {
+            if event.click_count == 1
+                && let Some(generation) = self.painted_gutter
+                && let Some(row) = self
+                    .frame
+                    .rows
+                    .iter()
+                    .find(|r| r.bounds.contains(&position))
+            {
+                self.request_gutter_breakpoint(generation, row.row, cx);
+            }
+            return;
+        }
+
         let extend = event.modifiers.shift;
         let clicks = event.click_count;
         self.dragging = true;

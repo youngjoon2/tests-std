@@ -475,6 +475,7 @@ impl DocumentEditor {
                 }
             }
         }
+        self.painted_gutter = Some(self.generation);
         self.frame = EditorFrame {
             bounds: self.view.root,
             gutter: Some(gutter),
@@ -668,6 +669,7 @@ impl DocumentEditor {
             Some(held) => (held.stale(), true),
             None => (false, false),
         };
+        self.painted_gutter = Some(self.generation);
         self.frame = EditorFrame {
             bounds: self.view.root,
             gutter: Some(gutter),
@@ -906,7 +908,11 @@ impl Element for EditorElement {
                 bounds: painting.viewport,
             }),
             |window| {
-                for row in painting.rows.iter().filter(|row| row.active) {
+                for row in painting
+                    .rows
+                    .iter()
+                    .filter(|row| row.active || row.marks[1].is_some())
+                {
                     window.paint_quad(fill(
                         Bounds::new(
                             point(painting.viewport.left(), row.top),

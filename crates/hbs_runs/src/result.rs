@@ -98,6 +98,7 @@ pub struct RunResults {
     inputs: Arc<[StoredText]>,
     first_input: Arc<HashMap<Digest, usize>>,
     pub(crate) manual_intervention: bool,
+    pub(crate) manual: Arc<[(u64, Source, hbs_record::ManualEvent)]>,
     pub(crate) walk: Option<crate::debug::RecordedWalk>,
 }
 impl RunResults {
@@ -118,6 +119,7 @@ impl RunResults {
             .any(|f| f == hbs_record::RunFlag::ManualIntervention.as_str());
         Self {
             manual_intervention,
+            manual: Arc::from([]),
             header,
             result,
             details,
@@ -128,6 +130,9 @@ impl RunResults {
         }
     }
     /// A flagged idle record or an accepted changing request in an authored run.
+    pub fn manual_events(&self) -> &[(u64, Source, hbs_record::ManualEvent)] {
+        &self.manual
+    }
     pub fn manual_intervention(&self) -> bool {
         self.manual_intervention
     }

@@ -1,0 +1,117 @@
+//! Confirmation holds the inspected filesystem selection, tied to this viewer's generation.
+use super::*;
+use crate::RemovalPrompt;
+use gpui::SharedString;
+impl EventEmitter<RemovalPrompt> for ResultsView {}
+impl ResultsView {
+    pub(super) fn remove_button(&self, cx: &mut Context<Self>) -> Option<hbs_ui::Button> {
+        let folder = self.wanted.clone()?;
+        let generation = self.generation;
+        let view = cx.weak_entity();
+        Some(
+            hbs_ui::Button::new(
+                "remove-record",
+                "선택한 기록 삭제",
+                &self.actions[6],
+                self.appearance.clone(),
+            )
+            .disabled(self.selecting_removal || self.removal.is_some())
+            .on_activate(move |_, cx| {
+                let _ = view.update(cx, |v, cx| {
+                    if v.generation == generation
+                        && v.wanted.as_ref() == Some(&folder)
+                        && let Err(e) = v.ask_removal(cx)
+                    {
+                        v.notice(e.to_string(), cx);
+                    }
+                });
+            }),
+        )
+    }
+    pub fn ask_removal(&mut self, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+        let error = |s: &str| ResultsViewError::Unavailable(s.into());
+        if self.selecting_removal || self.removal.is_some() {
+            return Err(error("삭제 확인 중"));
+        }
+        let folder = self.wanted.clone().ok_or_else(|| error("고른 기록 없음"))?;
+        let generation = self.generation;
+        let task = self
+            .services
+            .runs
+            .update(cx, |runs, cx| runs.select_removal(&folder, cx))
+            .map_err(|e| error(&e.to_string()))?;
+        self.selecting_removal = true;
+        cx.spawn(async move |view, cx| {
+            let selected = task.await;
+            let _ = view.update(cx, |v, cx| {
+                if v.generation != generation || v.wanted.as_ref() != Some(&folder) {
+                    return;
+                }
+                v.selecting_removal = false;
+                let selected = match selected {
+                    Ok(s) => s,
+                    Err(e) => {
+                        v.notice(e.to_string(), cx);
+                        return;
+                    }
+                };
+                let size = match selected.owned_bytes() {
+                    Ok(n) => n,
+                    Err(e) => {
+                        v.notice(e.to_string(), cx);
+                        return;
+                    }
+                };
+                let detail = format!(
+                    "{} UTC · {} B · {}",
+                    selected.started_utc(),
+                    size,
+                    folder.display()
+                );
+                let spec = hbs_ui::modal::ModalSpec::new(
+                    "실행 기록 삭제".into(),
+                    "이 실행 기록과 그 첨부를 삭제할까요?".into(),
+                    Some(detail.into()),
+                    vec!["취소".into(), "삭제".into()],
+                    0,
+                    0,
+                );
+                let spec = match spec {
+                    Ok(s) => s,
+                    Err(e) => {
+                        v.notice(e.to_string(), cx);
+                        return;
+                    }
+                };
+                let Some(next) = v.next_prompt.checked_add(1) else {
+                    v.notice("삭제 확인 번호를 모두 사용함".into(), cx);
+                    return;
+                };
+                v.next_prompt = next;
+                let id: SharedString = format!("hbstudio.remove-record.{next}").into();
+                v.removal = Some((id.clone(), selected));
+                cx.emit(RemovalPrompt { id, spec });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+        Ok(())
+    }
+    pub fn removal_answer(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {
+        let Some((_, selected)) = self.removal.take_if(|(key, _)| key.as_ref() == id) else {
+            return false;
+        };
+        if choice == 1
+            && self.wanted.as_deref() == Some(selected.folder())
+            && let Err(e) = self
+                .services
+                .runs
+                .update(cx, |r, cx| r.confirm_removal(selected, cx))
+        {
+            self.notice(e.to_string(), cx);
+        }
+        cx.notify();
+        true
+    }
+}

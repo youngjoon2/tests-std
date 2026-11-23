@@ -12,6 +12,9 @@ pub struct SelectedRemoval {
     pub(crate) folder: Arc<Path>,
 }
 impl SelectedRemoval {
+    pub fn owned_bytes(&self) -> Result<u64, RunError> {
+        self.store.owned_bytes().map_err(failure)
+    }
     pub fn folder(&self) -> &Path {
         &self.folder
     }
@@ -22,7 +25,7 @@ impl SelectedRemoval {
 fn invalid(msg: impl Into<Arc<str>>) -> RunError {
     RunError::InvalidInput(msg.into())
 }
-fn failure(e: CleanupError) -> RunError {
+pub(super) fn failure(e: CleanupError) -> RunError {
     match e {
         CleanupError::OutsideSelection => invalid("이력의 삭제 대상과 다름"),
         CleanupError::UnexpectedEntry(p) => {
