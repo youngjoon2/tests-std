@@ -1,6 +1,7 @@
 # hbs-descriptor 1 - 템플릿(미검증)
 # Entire frame invented: aa command channel, ab state reply; channels 0..7.
 # sum8 is the low 8 bits of the preceding byte sum. No device standard.
+template_status = "unverified"
 framing = { kind = "hex", checksum = "sum8", reply_timeout = "200 ms" }
 channels = { first = 0, count = 8 }
 transport = { kind = "tcp" }

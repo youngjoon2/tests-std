@@ -21,6 +21,9 @@ use hbs_schema::{
 use serde_json::value::RawValue;
 
 mod bundle_c;
+pub use crate::discovery::{
+    CANDIDATES_MAX, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, DiscoveryResult,
+};
 pub use bundle_c::*;
 mod settings;
 pub use settings::{settings_from_wire, settings_to_wire};
@@ -54,6 +57,7 @@ pub enum Method {
     DeviceHealth,
     TunnelWrite,
     TunnelRead,
+    DriverDiscover,
 }
 
 /// The send and receive class of a message on the `hbs_rpc` lanes (contract 20, widened by
@@ -88,7 +92,7 @@ pub enum MessageKind {
 impl Method {
     /// Every method, bundle A first, each bundle in the order of its protocol table
     /// (`hbs_wire.md` 3 and 17.1).
-    pub const ALL: [Method; 18] = [
+    pub const ALL: [Method; 19] = [
         Method::Initialize,
         Method::DeviceOpen,
         Method::DeviceSafePlan,
@@ -107,6 +111,7 @@ impl Method {
         Method::DeviceHealth,
         Method::TunnelWrite,
         Method::TunnelRead,
+        Method::DriverDiscover,
     ];
 
     /// The method name on the wire.
@@ -130,6 +135,7 @@ impl Method {
             Method::DeviceHealth => "device.health",
             Method::TunnelWrite => "tunnel.write",
             Method::TunnelRead => "tunnel.read",
+            Method::DriverDiscover => "driver.discover",
         }
     }
 

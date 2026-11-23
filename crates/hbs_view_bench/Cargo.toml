@@ -1,0 +1,23 @@
+[package]
+name = "hbs_view_bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+fixtures = ["hbs_ui/fixtures", "hbs_station/fixtures"]
+
+[dependencies]
+gpui.workspace = true
+hbs_ui.workspace = true
+hbs_station.workspace = true
+hbs_workspace.workspace = true
+hbs_schema.workspace = true
+
+[dev-dependencies]
+hbs_testkit.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

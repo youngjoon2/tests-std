@@ -85,7 +85,7 @@ S3-C3a b의 계약이며 S3-N5a가 TCP와 Windows 시리얼의 플랫폼 열기�
 
 TCP의 connect/read/write 기한은 std로 구현한다. 시리얼은 `OpenOptions`의 read/write·공유 없음·생성 없음(Win32의 OPEN_EXISTING)으로 열고 설정하며, 읽기/쓰기/비우기/닫기를 한 소유자가 맡는다. 수신 대기는 [COMMTIMEOUTS](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-commtimeouts)의 한정된 시간 값으로 구현하고 0이 무기한을 뜻하는 조합을 기한 계산에 쓰지 않는다. 현재 부름의 남은 기한으로 계산하며 OS의 밀리초 해상도·스케줄링 지터는 물리적 안전 도달의 보장이 아니다.
 
-제어선은 [GetCommModemStatus](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getcommmodemstatus)의 0x10/0x20/0x40/0x80 비트를 CTS/DSR/ring/carrier로 읽는다. 지원하지 않는 하드웨어나 실패는 오류이며 모두 false인 성공으로 바꾸지 않는다. 입력 변화 감시, 제어선 쓰기, break, USB 다시 잡힘은 4단계다.
+제어선은 [GetCommModemStatus](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getcommmodemstatus)의 0x10/0x20/0x40/0x80 비트를 CTS/DSR/ring/carrier로 읽는다. 지원하지 않는 하드웨어나 실패는 오류이며 모두 false인 성공으로 바꾸지 않는다. USB의 주소 선택은 7절에 있다.
 
 S3-C0 보고 셋째 행에서 고정한 windows 0.62.2 기능 표를 따른다. 아래 기능은 이미 매니페스트에 있고 이 행이 변경하지 않는다.
 
@@ -99,7 +99,7 @@ S3-C0 보고 셋째 행에서 고정한 windows 0.62.2 기능 표를 따른다. 
 | GetCommModemStatus와 네 입력 비트 | Win32_Devices_Communication |
 | HANDLE, CloseHandle, GetLastError와 오류 코드 | Win32_Foundation |
 
-시리얼 열기와 제어선 읽기는 **실장비 미검증**이다. COM/HID/벤더 DLL과 바깥 네트워크를 시험에서 열지 않는다. 설정 표 시험이나 메모리 쌍 통과가 실제 USB 어댑터의 수준·초기 파형·기한·안전 동작을 검증하지 않는다. 값이 있는 제어선 보고의 검증 범위는 [묶음 C 동결 기록](hbs_wire.md#142-묶음-c의-동결-계약-33-acc-313-3단계-끝)에 있다. 탐침이 성공해도 검증 수준을 올리지 않는다.
+시리얼 설정·열기·입력선 읽기, HID 보고서 전송과 SetupAPI 장치 열거는 **실장비 미검증**이다. COM/HID/벤더 DLL과 바깥 네트워크를 시험에서 열지 않는다. 설정 표 시험이나 메모리 쌍 통과가 실제 USB 어댑터의 수준·초기 파형·기한·안전 동작을 검증하지 않는다. 값이 있는 제어선 보고의 검증 범위는 [묶음 C 동결 기록](hbs_wire.md#142-묶음-c의-동결-계약-33-acc-313-3단계-끝)에 있다. 탐침이 성공해도 검증 수준을 올리지 않는다.
 
 ## 6. 플랫폼 구현과 사례 표
 
@@ -126,3 +126,21 @@ TCP의 `read_available`은 한 부름 동안만 nonblocking으로 바꾸고 원�
 기한이 지난 메모리 읽기는 이미 지난 Instant로 시험한다. 타이밍 길이를 재거나 sleep하지 않는다. 실제 IO의 시계는 주입한 순수 시계가 아니므로 이 사례만으로 OS 지터를 검증했다고 하지 않는다. 크레이트를 넘는 손 fixture와 fixture 기능은 없다.
 
 N5a의 TCP 시험은 모두 한도 있는 감독기 안에서 127.0.0.1:0 듣기를 만든다. 준비된 수신 바이트는 한 바이트의 blocking peek 사건으로 확인하고, available/purge 뒤의 바이트를 검사한다. 무응답은 열린 상대가 응답을 쓰기 전에 Timeout으로 관찰하며, 이어 응답과 EOF를 차례로 보낸다. 걸린 시간을 단언하지 않는다. 순수한 가짜 Device는 부분 쓰기의 접미·진행량·원래 기한·재시도 없음과 상한·닫힘 경계를 본다. 시리얼 시험은 DCB의 실제 네이티브 비트와 모든 지원 조합, 기한 구조체, 제어선 비트·실패 변환만 검사한다. COM 장치는 열지 않는다. DLL 적재 수용 행은 판정 24.8·ADR 0032 D에 따라 3단계 범위에서 빠진다.
+
+## 7. 2부의 시리얼 제어와 HID 보고서
+
+1부의 DCB 설정과 명시적 DTR·RTS 초기 수준을 유지한다. 2부의 baud는 0을 거절하며 그 밖의 요청한 양의 DWORD를 그대로 설정한다. 드라이버가 받아들이는지는 SetCommState 결과로 확인한다. 드라이버가 사용할 수 있는 출력선 제어는 열 때 선언한 DTR·RTS의 초기 수준이다. 전송 중 수동으로 출력선이나 break를 바꾸는 계약은 없다. Win32 시리얼 설정과 입력선 읽기는 실장비 미검증이다. [DCB](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-dcb)
+
+HID 입력과 출력은 방향별 ID와 전체 크기를 따로 선언한다. 실제 컬렉션의 입력·출력 크기와 대조하고 호출마다 한 보고서만 처리한다. 첫 바이트가 ID이고 번호가 없는 보고서의 ID는 0이다. 길이에는 ID도 들어간다. NUL과 끝 바이트를 그대로 보존한다. 다른 ID, 0인 전체 길이, 부족하거나 남는 바이트는 이유를 가진 오류다. 부분 쓰기 후 남은 바이트만 새 보고서로 보내는 동작은 금지한다. 한 기한이 지난 I/O는 취소하고 완료를 회수한 뒤 버퍼와 핸들을 놓는다. 입력 반복은 ReadFile, 출력은 WriteFile을 쓴다. 실장비 미검증. [입력 보고서](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [컬렉션 찾기](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/finding-and-opening-a-hid-collection) · [손 벡터](../../fixtures/s4/transport/hid.cases)
+
+탐색은 열거 함수가 제공한 후보 메타데이터만 읽는다. 장비 파일 열기, 장비 질의, 네트워크 스캔을 하지 않는다. 기계의 현재 COM 번호와 HID 인터페이스 경로는 열 때에만 해석되는 값이다. USB 신원 또는 위치를 지닌 후보의 안정된 주소와 구분한다. 일치하는 인스턴스가 하나일 때만 그 인스턴스를 연다. 시험에서는 후보 목록을 주입한다.
+
+Windows 열거는 현재 인터페이스의 SetupAPI 정보 집합과 devnode 속성만 읽는다. 위치 경로, 제조사, 버스가 보고한 설명을 사용한다. 인터페이스 속성의 VID·PID와 장치 노드의 명시적 PKEY_Hardware_SerialNumber가 모두 있으면 신원 주소를 낸다. 같은 후보를 보고된 위치로도 선택할 수 있다. 장비 인스턴스 ID에서 시리얼 번호를 추측하지 않는다. 한 인터페이스의 위치 경로가 여러 개면 정렬상 첫 위치를 정규 주소로 사용한다. 서로 다른 인터페이스의 정규 주소가 같으면 선택이 모호해 열 수 없다. 시리얼 번호가 제공되지 않으면 단서에서 비워 둔다. COM·HID 장치 노드가 PKEY_Hardware_SerialNumber를 제공한다는 보장은 확인하지 못했다. VID·PID·시리얼 주소와 위치 주소의 실제 열거·연결은 실장비 미검증이다. [Windows 장치 인스턴스 ID](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/device-instance-ids) Win32 2부는 위치 방식으로 선택한 USB를 열 수 있다. VID·PID·시리얼 선택은 열거 메타데이터가 세 값을 모두 제공할 때에만 일치한다. USB 장비의 시리얼을 알아내려고 탐색 중 장비를 열지 않는다. [장비 인터페이스 열거](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/enumerating-installed-device-interface-classes)
+
+### Windows 탐색의 행별 진단과 HID 완료 관찰
+
+목록의 생성·열거 자체와 기한·개수 상한 오류는 전체 요청의 실패다. 한 인터페이스의 경로·속성 형식이나 식별자가 잘못되면 그 행의 번호와 오류를 보관하고 다음 행을 읽는다. 유효한 주소가 정확히 하나와 맞아야 열 수 있다. 일치가 없을 때는 관련 속성 진단도 호출자에게 전달한다. 열거만으로 장비 핸들을 열지 않는다.
+
+HID의 0 ms 완료 관찰에서 Windows의 `ERROR_IO_INCOMPLETE`는 해당 IO가 아직 진행 중이라는 뜻이다. 사용 가능 여부 조회는 취소를 거두고, 취소 전에 완료한 경우 실제 바이트를 돌려준다. 마감 시각에 취소 요청과 완료가 겹치면 완료된 실제 보고서를 반환하고, 취소가 확인된 경우에만 기한 종료로 분류한다. [Microsoft GetOverlappedResultEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-getoverlappedresultex)
+
+ID 한 바이트뿐인 HID 입력 배치는 보고서로 읽을 수 있다. 비어 있지 않은 버퍼에 대한 blocking 바이트 읽기는 이 배치에서 Unsupported이며 보고서를 소비하지 않는다.

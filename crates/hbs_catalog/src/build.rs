@@ -196,6 +196,24 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
             }
         }
     }
+    let mut code = Vec::new();
+    for pack in chosen.iter().filter(|p| p.entry.selected) {
+        if let Some(manifest) = &pack.part.manifest {
+            for decl in &manifest.code_commands {
+                match decl.bind(&pack.entry.id, &units) {
+                    Ok(def) => code.push((def, pack.entry.id.clone())),
+                    Err(diagnostic) => problems.push(RegistryProblem::Pack {
+                        place: pack.part.place,
+                        folder: pack.part.folder.clone(),
+                        problem: PartProblem::Manifest {
+                            diagnostics: vec![*diagnostic],
+                            text: decl.source.to_string(),
+                        },
+                    }),
+                }
+            }
+        }
+    }
     let member_ids: Vec<(CommandId, TypeName)> = types
         .iter()
         .zip(&packs_of_types)
@@ -208,6 +226,7 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
     let all: Vec<(&CommandId, TypeName)> = member_ids
         .iter()
         .map(|(id, pack)| (id, pack.clone()))
+        .chain(code.iter().map(|(def, pack)| (&def.id, pack.clone())))
         .chain(
             groups
                 .iter()
@@ -238,6 +257,11 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
         let members: Vec<&CommandDef> = base
             .named(name)
             .into_iter()
+            .chain(
+                code.iter()
+                    .filter(|(def, _)| def.id.name == *name)
+                    .map(|(def, _)| def),
+            )
             .filter(|command| !dropped.contains(&command.id))
             .collect();
         match (members.as_slice(), in_groups.as_slice()) {
@@ -285,7 +309,15 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
         pack_units,
         packs: chosen.into_iter().map(|pack| pack.entry).collect(),
         pins: type_pins,
-        groups: defined.into_iter().map(|defined| defined.def).collect(),
+        groups: defined
+            .into_iter()
+            .map(|defined| defined.def)
+            .chain(
+                code.into_iter()
+                    .filter(|(def, _)| !dropped.contains(&def.id))
+                    .map(|(def, _)| def),
+            )
+            .collect(),
         problems,
         dropped,
     }
@@ -329,18 +361,18 @@ fn choose<'p>(
             places: considered.iter().map(|part| part.place).collect(),
         });
     }
-    let has_code = |part: &PackPart| {
+    let has_program_driver = |part: &PackPart| {
         part.manifest
             .as_ref()
-            .is_some_and(|manifest| manifest.has_code)
+            .is_some_and(|manifest| manifest.has_program_driver)
     };
-    for part in parts.iter().filter(|part| has_code(part)) {
+    for part in parts.iter().filter(|part| has_program_driver(part)) {
         problems.push(RegistryProblem::PackHasCode {
             id: id.clone(),
             place: part.place,
         });
     }
-    let code = considered.iter().any(|part| has_code(part));
+    let code = considered.iter().any(|part| has_program_driver(part));
     let mut chosen = Vec::new();
     if conflict {
         for part in &considered {
@@ -407,7 +439,7 @@ fn choose<'p>(
 fn entry_of(parts: &[&PackPart], selected: bool) -> Option<PackEntry> {
     let first = parts.first()?;
     let manifest = first.manifest.as_ref()?;
-    if manifest.has_code {
+    if manifest.has_program_driver {
         return None;
     }
     let digest = first.digest.clone()?;

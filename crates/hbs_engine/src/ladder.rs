@@ -172,6 +172,12 @@ impl Run {
             }
             return Ok(());
         }
+        if let Some(active) = self.command.take() {
+            crate::command::send(
+                out,
+                crate::command::Effect::Cancel(active.launch.invocation),
+            );
+        }
         self.completed_release_ends(cx, out)?;
         let Some(session) = self.session.as_mut() else {
             return self.simulator_safety(cx, out);
@@ -385,14 +391,15 @@ impl Run {
             .as_ref()
             .ok_or_else(|| unexpected("release lost its session"))?;
         if !session.device(role).is_some_and(|device| {
-            device
-                .plan
-                .iter()
-                .any(|entry| entry.channel == channel.channel)
+            device.plan.iter().any(|entry| {
+                entry.endpoint == channel.endpoint.as_str() && entry.channel == channel.channel
+            })
         }) {
             return Ok(());
         }
-        let result = channels.iter().find(|item| item.channel == channel.channel);
+        let result = channels.iter().find(|item| {
+            item.endpoint == channel.endpoint.as_str() && item.channel == channel.channel
+        });
         let state = crate::judge::unconfirmed(true, result.and_then(|item| item.commanded));
         out.push(Effect::Record(EventBody::EndState(EndStateEvent {
             role: role.clone(),
@@ -454,10 +461,9 @@ impl Run {
                 .ok_or_else(|| unexpected("safety device disappeared"))?;
             for role in &device.description.roles {
                 if self.ended.contains(&role.role)
-                    || !device
-                        .plan
-                        .iter()
-                        .any(|entry| role.channels.contains(&entry.channel))
+                    || !device.plan.iter().any(|entry| {
+                        role.endpoint == entry.endpoint && role.channels.contains(&entry.channel)
+                    })
                 {
                     continue;
                 }
@@ -681,8 +687,22 @@ impl Run {
                             break;
                         }
                         let before = out.len();
-                        self.end_states(cx, &role, None, true, &plain_channels(&channels), out)?;
-                        preserve_reasons(&mut out[before..], &channels);
+                        self.end_states(
+                            cx,
+                            &role,
+                            None,
+                            true,
+                            &plain_channels(
+                                &channels,
+                                self.session_channel(&role)?.endpoint.as_str(),
+                            ),
+                            out,
+                        )?;
+                        preserve_reasons(
+                            &mut out[before..],
+                            &channels,
+                            self.session_channel(&role)?.endpoint.as_str(),
+                        );
                         if unavailable && !lane.restarted && out[before..].iter().any(|effect| matches!(effect, Effect::Record(EventBody::EndState(end)) if end.state == EndState::Commanded)) {
                             self.journal.enqueue(self.session_channel(&role)?, JournalChange::Settle(JournalSettlement::Commanded));
                         }
@@ -863,7 +883,7 @@ impl Run {
             && self.journal.is_idle()
         {
             if let Stage::Walking(walk) = &self.stage {
-                crate::walk::leave_all(walk, cx, safety.leave_flow, self.now, out);
+                crate::walk::leave_all(walk, cx, safety.leave_flow, self.now, out)?;
             }
             self.stage = Stage::Finished;
             out.push(Effect::Finished(if safety.abnormal {
@@ -951,9 +971,9 @@ impl Run {
         };
         valid_span(self.now, *sent, at)?;
         if channels.iter().enumerate().any(|(i, channel)| {
-            channels[..i]
-                .iter()
-                .any(|earlier| earlier.channel == channel.channel)
+            channels[..i].iter().any(|earlier| {
+                earlier.endpoint == channel.endpoint && earlier.channel == channel.channel
+            })
         }) {
             return Err(unexpected("safe result repeats a channel"));
         }
@@ -967,10 +987,9 @@ impl Run {
             .description
             .clone();
         if channels.iter().any(|channel| {
-            !description
-                .roles
-                .iter()
-                .any(|role| role.channels.contains(&channel.channel))
+            !description.roles.iter().any(|role| {
+                role.endpoint == channel.endpoint && role.channels.contains(&channel.channel)
+            })
         }) {
             return Err(unexpected("safe result names an unopened channel"));
         }
@@ -979,7 +998,7 @@ impl Run {
         for role in &description.roles {
             let role_channels = channels
                 .iter()
-                .filter(|c| role.channels.contains(&c.channel))
+                .filter(|c| role.endpoint == c.endpoint && role.channels.contains(&c.channel))
                 .map(|c| SafeChannelLine {
                     channel: c.channel.clone(),
                     commanded: c.commanded,
@@ -1068,7 +1087,7 @@ impl Run {
                     &role,
                     Some(&reply),
                     true,
-                    &plain_channels(&channels),
+                    &plain_channels(&channels, self.session_channel(&role)?.endpoint.as_str()),
                     &mut out,
                 )?;
                 let confirmed = out[before..].iter().any(|effect| matches!(effect, Effect::Record(EventBody::EndState(end)) if end.state == EndState::Confirmed));
@@ -1534,9 +1553,7 @@ impl Run {
                     .iter_mut()
                     .find(|d| d.description.name == reopened.name)
                     .ok_or_else(|| unexpected("reopened device disappeared"))?;
-                if reopened.endpoint != state.description.endpoint
-                    || reopened.roles != state.description.roles
-                {
+                if reopened.roles != state.description.roles {
                     return Err(unexpected(
                         "restart changed the endpoint or opened role facts",
                     ));
@@ -1574,9 +1591,10 @@ impl Run {
     }
 }
 
-fn plain_channels(channels: &[SessionSafeResult]) -> Vec<SafeChannelResult> {
+fn plain_channels(channels: &[SessionSafeResult], endpoint: &str) -> Vec<SafeChannelResult> {
     channels
         .iter()
+        .filter(|c| c.endpoint == endpoint)
         .map(|c| SafeChannelResult {
             channel: c.channel.clone(),
             commanded: c.commanded,
@@ -1584,14 +1602,14 @@ fn plain_channels(channels: &[SessionSafeResult]) -> Vec<SafeChannelResult> {
         .collect()
 }
 
-fn preserve_reasons(effects: &mut [Effect], channels: &[SessionSafeResult]) {
+fn preserve_reasons(effects: &mut [Effect], channels: &[SessionSafeResult], endpoint: &str) {
     for effect in effects {
         if let Effect::Record(EventBody::EndState(end)) = effect
             && end.state != EndState::Confirmed
         {
             end.reason = channels
                 .iter()
-                .find(|channel| channel.channel == end.channel)
+                .find(|channel| channel.endpoint == endpoint && channel.channel == end.channel)
                 .and_then(|channel| channel.reason.clone());
         }
     }

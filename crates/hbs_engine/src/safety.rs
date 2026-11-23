@@ -8,6 +8,9 @@ use hbs_schema::{Detail, Digest, Name, Nanos, TimeSpan};
 
 use crate::{CallSerial, ExchangeOutcome, OpenedRole, Outstanding};
 
+/// A person can grant at most one day of unattended activity per review.
+pub(crate) const MAX_PERMIT_LIFETIME_SECONDS: i64 = 24 * 60 * 60;
+
 /// Bounds the independent safety ladders and their pending exchanges.
 pub const MAX_CONNECTIONS: usize = 16;
 /// Matches contract 33a's finite kick lane. Refuse arming rather than drop a device's kick.
@@ -42,40 +45,29 @@ pub struct SessionConnection {
     pub job: JobCheck,
 }
 
-/// The single endpoint of a stage-three device, checked against the complete open reply
-/// and the endpoint names used by its wiring. Both bench and rehearsal sessions use this type.
+/// A device-wide plan addresses each action by its reported endpoint and local channel.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SessionEndpoint(Name);
-
-impl SessionEndpoint {
-    pub fn resolve(device: &Name, reported: &[&str], wired: &[&str]) -> Result<Self, Detail> {
-        if let [only] = reported
-            && wired.iter().all(|endpoint| endpoint == only)
-            && let Some(name) = Name::new(only)
-        {
-            return Ok(Self(name));
+pub struct SessionPlanEntry {
+    pub endpoint: String,
+    pub channel: String,
+    pub target: Name,
+    pub delay_ms: u64,
+    pub grace_ms: u64,
+}
+impl SessionPlanEntry {
+    pub(crate) fn record(&self) -> SafePlanLine {
+        SafePlanLine {
+            channel: self.channel.clone(),
+            target: self.target.clone(),
+            delay_ms: self.delay_ms,
+            grace_ms: self.grace_ms,
         }
-        Err(crate::session::reason(
-            "endpoint_mismatch",
-            format!(
-                "장비 {}의 끝점: 열기 [{}], 배선 [{}]",
-                device.as_str(),
-                reported.join(", "),
-                wired.join(", ")
-            ),
-        ))
-    }
-
-    pub fn name(&self) -> &Name {
-        &self.0
     }
 }
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionDevice {
     pub name: Name,
     pub connection: Name,
-    pub endpoint: SessionEndpoint,
     pub roles: Vec<OpenedRole>,
     pub expected: Vec<(Name, String)>,
     pub reported: ReportedIdentity,
@@ -84,7 +76,34 @@ pub struct SessionDevice {
     pub pack_state: PackState,
     /// Effective evidence for the current pack digest, supplied by the host.
     pub verification: Vec<CapabilityVerification>,
+    /// The opened driver's descriptor declares a device-level health query.
+    pub health_declared: bool,
     pub protection_readback: bool,
+}
+
+/// A read-only copy of the checks the engine can derive before the human decision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProtectionPreview {
+    pub role: Name,
+    pub verb: Name,
+    pub requested: Vec<(Name, hbs_schema::Value)>,
+    pub readback: Option<Name>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchDevicePreview {
+    pub device: Name,
+    pub stored: bool,
+    pub worst_safe_ms: Result<u64, Detail>,
+    pub unreadable_protection: bool,
+    pub unverified_safety: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchArmPreview {
+    pub devices: Vec<BenchDevicePreview>,
+    pub desired: Result<Vec<ProtectionPreview>, Detail>,
+    pub order: Vec<Name>,
+    pub pause_limit: Nanos,
+    pub idle_limit: Nanos,
 }
 
 /// The host supplies names and opened values, never a bench document or an address.
@@ -214,6 +233,7 @@ pub enum JournalChange {
 /// The per-channel reply including its reason (33b). Missing knowledge stays absent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionSafeResult {
+    pub endpoint: String,
     pub channel: String,
     pub commanded: Option<bool>,
     pub reason: Option<Detail>,
@@ -322,7 +342,7 @@ pub enum SafetyEffect {
     StorePlan {
         device: Name,
         revision: u64,
-        entries: Vec<SafePlanLine>,
+        entries: Vec<SessionPlanEntry>,
     },
     Safe {
         device: Name,

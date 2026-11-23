@@ -10,7 +10,6 @@ use hbs_adapter::{
 use hbs_bench::descriptor::IdentifyDecl;
 use hbs_catalog::ReadingClass;
 use hbs_schema::{Name, Origin, TreeKind, Value, ValueType};
-use hbs_transport::Channel;
 use hbs_wire::{
     Known,
     device::{self, ErrorKind, Outcome},
@@ -156,7 +155,7 @@ impl DeviceControl for Control {
         drop(devices);
         peer.lock()
             .map_err(|_| io::error(ErrorKind::Io, "tunnel lock poisoned"))?
-            .write_all(&input.bytes, deadline)
+            .input(&input.bytes, deadline)
             .map_err(|e| io::transport(e, false, Vec::new()))
     }
 }
@@ -181,6 +180,67 @@ impl Driver {
     }
 }
 impl Device for Driver {
+    fn discover(
+        &self,
+        query: &device::DiscoveryQuery,
+        deadline: Instant,
+    ) -> Result<device::DiscoveryResult, DeviceError> {
+        if query.driver != self.loaded.driver.id.as_str()
+            || !self
+                .loaded
+                .driver
+                .transports
+                .iter()
+                .any(|t| t.as_str() == query.transport)
+        {
+            return Err(io::rejected(
+                "discovery does not name this driver and a declared transport",
+            ));
+        }
+        let transport = match query.transport.as_str() {
+            "hid" => hbs_bench::UsbTransport::Hid,
+            "serial" => hbs_bench::UsbTransport::Serial,
+            _ => {
+                return Err(io::error(
+                    ErrorKind::Unsupported,
+                    "this transport does not offer local enumeration",
+                ));
+            }
+        };
+        let rows = hbs_transport::inventory::discover(transport, deadline)
+            .map_err(|e| io::error(ErrorKind::Io, format!("{}: {:?}", e.operation, e.kind)))?;
+        let candidates = rows
+            .candidates
+            .into_iter()
+            .map(|row| device::DiscoveryCandidate {
+                address: row.address.normal_form(),
+                hint: device::DiscoveryHint {
+                    vendor: row.vendor,
+                    model: row.model,
+                    serial: row.serial,
+                    location: row.location,
+                },
+            })
+            .collect();
+        Ok(device::DiscoveryResult {
+            candidates,
+            issues: rows
+                .issues
+                .into_iter()
+                .map(|i| {
+                    format!(
+                        "interface {}: {}",
+                        i.index,
+                        i.errors
+                            .iter()
+                            .map(|e| format!("{} · {:?}", e.operation, e.kind))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    )
+                })
+                .collect(),
+        })
+    }
     fn control(&self) -> Arc<dyn DeviceControl> {
         self.control.clone()
     }
@@ -206,7 +266,7 @@ impl Device for Driver {
             if devices.len() >= hbs_adapter::MAX_DEVICES {
                 return Err(io::rejected("device bound reached"));
             }
-            if let config::Address::Tunnel(tunnel) = &config.address
+            if let config::Address::Tunnel(tunnel, _) = &config.address
                 && devices.values().any(|opened| {
                     opened
                         .handle
@@ -227,6 +287,25 @@ impl Device for Driver {
                     .map_err(io::rejected)?,
             ),
         };
+        let normal_open = self
+            .loaded
+            .descriptor
+            .normal_open
+            .as_ref()
+            .filter(|_| request.mode == Known::Known(device::OpenMode::Normal))
+            .map(|exchange| {
+                action::exchange(
+                    &self.loaded,
+                    exchange,
+                    &config.target,
+                    Vec::new(),
+                    config.unit,
+                    Origin::Acknowledged,
+                )
+            })
+            .transpose()
+            .map_err(io::rejected)?;
+        let output_report = config.address.output_report();
         let (handle, control_lines) = io::start(
             config.address,
             Arc::clone(&self.loaded),
@@ -254,7 +333,13 @@ impl Device for Driver {
         let mut received = None;
         let result = (|| {
             let identity = if let Some(action) = identification {
-                sent.push(format::hex(&action.bytes));
+                let query = match output_report {
+                    Some(layout) => layout
+                        .output(&action.bytes)
+                        .map_err(|e| io::rejected(format!("HID identify request: {e:?}")))?,
+                    None => action.bytes.clone(),
+                };
+                sent.push(format::hex(&query));
                 let answer = opened.handle.run(Work::Exchange(action), deadline, false)?;
                 if answer.outcome != Outcome::Done {
                     return Err(DeviceError {
@@ -280,6 +365,29 @@ impl Device for Driver {
             } else {
                 None
             };
+            if let Some(action) = normal_open {
+                sent.push(format::hex(&action.bytes));
+                let answer = opened
+                    .handle
+                    .run(Work::Exchange(action), deadline, false)
+                    .map_err(|mut failure| {
+                        if failure.kind != ErrorKind::NotSent {
+                            let cause = failure.detail.take().unwrap_or_default();
+                            failure.detail =
+                                Some(format!("normal open: bus state unconfirmed; {cause}"));
+                        }
+                        failure
+                    })?;
+                if answer.outcome != Outcome::Done {
+                    return Err(DeviceError {
+                        received: Some(answer.raw),
+                        ..io::rejected("normal open was rejected by the device")
+                    });
+                }
+                received
+                    .get_or_insert_with(Vec::new)
+                    .push(format::hex(&answer.raw));
+            }
             let endpoints = self
                 .loaded
                 .types
@@ -460,11 +568,20 @@ impl Device for Driver {
             .ok_or_else(|| io::error(ErrorKind::Unsupported, "stream template is absent"))?;
         let values = action::common(&self.loaded, &opened.target, request.channel.as_deref())
             .map_err(io::rejected)?;
-        let start = Action {
-            bytes: action::bytes(&self.loaded, &template.start, &values, opened.unit)
-                .map_err(io::rejected)?,
-            reply: None,
-            auxiliaries: false,
+        let (start, stop) = match &template.commands {
+            Some((start, stop)) => (
+                Some(Action {
+                    bytes: action::bytes(&self.loaded, start, &values, opened.unit)
+                        .map_err(io::rejected)?,
+                    reply: None,
+                    auxiliaries: false,
+                }),
+                Some(
+                    action::bytes(&self.loaded, stop, &values, opened.unit)
+                        .map_err(io::rejected)?,
+                ),
+            ),
+            None => (None, None),
         };
         let stream = Stream {
             id: subscription.into(),
@@ -478,8 +595,7 @@ impl Device for Driver {
                 map: template.map.clone(),
                 origin: reading.origin,
             },
-            stop: action::bytes(&self.loaded, &template.stop, &values, opened.unit)
-                .map_err(io::rejected)?,
+            stop,
         };
         opened
             .handle

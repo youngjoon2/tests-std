@@ -20,14 +20,12 @@ pub struct ExpectedPack {
     pub digest: &'static str,
 }
 
-/// The product packs of this build. The digest of `std` is the pack digest of `packs/std/` as
-/// `fixtures/s2/digests/registry.txt` hashes it by hand (block `pack std 0.3.0`, computed with
-/// `sha256sum` and `Get-FileHash`); a change of a listed std file changes it, and this table
-/// changes with the file in the same commit.
+/// This build ships std 0.4.0. Its independent file and pack digests are listed in
+/// `fixtures/s4/transport/std.digests`. Older installations require their own build.
 pub const PRODUCT_PACK_TABLE: &[ExpectedPack] = &[ExpectedPack {
     id: "std",
-    version: "0.3.0",
-    digest: "sha256:6f939e5a06bfba8cd2b2597e22902e12956425634f41dd7569624faa3c83624a",
+    version: "0.4.0",
+    digest: "sha256:ac5f4157d97700a071b3e2e0928c4d31295f23a64acd58c48f620ddd34f98f87",
 }];
 
 /// The state of a pack found in the product place: `Product` when an entry of

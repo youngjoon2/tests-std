@@ -10,7 +10,22 @@ use hbs_wire::device::{DeviceOpen, TunnelAddress};
 
 pub enum Address {
     Physical(TransportAddress, ChannelSettings),
-    Tunnel(TunnelAddress),
+    Tunnel(
+        TunnelAddress,
+        Option<(
+            hbs_transport::hid::ReportLayout,
+            hbs_transport::hid::ReportLayout,
+        )>,
+    ),
+}
+impl Address {
+    pub fn output_report(&self) -> Option<hbs_transport::hid::ReportLayout> {
+        match self {
+            Self::Physical(_, ChannelSettings::Hid { output, .. })
+            | Self::Tunnel(_, Some((_, output))) => Some(*output),
+            _ => None,
+        }
+    }
 }
 pub struct OpenConfig {
     pub address: Address,
@@ -92,8 +107,18 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
     };
     let target = values(target, &loaded.descriptor.target, &loaded.units)?;
     if let Some(tunnel) = TunnelAddress::parse(&request.address) {
+        let reports = match loaded.descriptor.transport.as_ref() {
+            Some(declared) => {
+                let config = channel_settings(declared.kind.value.as_str(), loaded, settings)?;
+                match config {
+                    ChannelSettings::Hid { input, output } => Some((input, output)),
+                    _ => None,
+                }
+            }
+            None => None,
+        };
         return Ok(OpenConfig {
-            address: Address::Tunnel(tunnel),
+            address: Address::Tunnel(tunnel, reports),
             target,
             unit,
         });
@@ -110,6 +135,7 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
     let transport = match address {
         TransportAddress::Tcp { .. } => "tcp",
         TransportAddress::Serial { .. } => "serial",
+        TransportAddress::Usb { transport, .. } => transport.word(),
     };
     if !loaded
         .driver
@@ -119,14 +145,39 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
     {
         return Err("address transport is not declared by the driver".into());
     }
-    let settings = if transport == "tcp" {
+    let settings = channel_settings(transport, loaded, settings)?;
+    hbs_transport::validate_open(address.clone(), settings)
+        .map_err(|e| format!("transport settings: {e:?}"))?;
+    Ok(OpenConfig {
+        address: Address::Physical(address, settings),
+        target,
+        unit,
+    })
+}
+
+fn channel_settings(
+    transport: &str,
+    loaded: &Loaded,
+    settings: Vec<(Name, Value)>,
+) -> Result<ChannelSettings, String> {
+    // A declared TCP alternative needs no serial line settings. HID requires the
+    // packet layout on both sides; its bytes cannot use a byte-stream alternative.
+    if loaded
+        .descriptor
+        .transport
+        .as_ref()
+        .is_some_and(|declared| {
+            declared.kind.value.as_str() != transport
+                && (transport != "tcp" || declared.kind.value.as_str() == "hid")
+        })
+    {
+        return Err("descriptor constants select another transport".into());
+    }
+    Ok(if transport == "tcp" {
         ChannelSettings::Tcp
     } else {
         let mut constants = Vec::new();
         if let Some(declared) = &loaded.descriptor.transport {
-            if declared.kind.value.as_str() != "serial" {
-                return Err("descriptor constants select another transport".into());
-            }
             for (name, value) in &declared.values {
                 constants.push((
                     name.value.clone(),
@@ -140,18 +191,15 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
         }
         for (name, value) in settings {
             if constants.iter().any(|(held, _)| held == &name) {
-                return Err("serial setting has two sources".into());
+                return Err(format!("{transport} setting has two sources"));
             }
             constants.push((name, value));
         }
-        ChannelSettings::Serial(serial(&constants)?)
-    };
-    hbs_transport::validate_open(address, settings)
-        .map_err(|e| format!("transport settings: {e:?}"))?;
-    Ok(OpenConfig {
-        address: Address::Physical(address, settings),
-        target,
-        unit,
+        if transport == "hid" {
+            hid(&constants)?
+        } else {
+            ChannelSettings::Serial(serial(&constants)?)
+        }
     })
 }
 
@@ -216,5 +264,37 @@ fn serial(values: &[(Name, Value)]) -> Result<SerialSettings, String> {
         },
         dtr: boolean("dtr")?,
         rts: boolean("rts")?,
+    })
+}
+
+fn hid(values: &[(Name, Value)]) -> Result<ChannelSettings, String> {
+    use hbs_transport::hid::ReportLayout;
+    if values.iter().any(|(key, _)| {
+        !matches!(
+            key.as_str(),
+            "input_id" | "output_id" | "input_bytes" | "output_bytes"
+        )
+    }) {
+        return Err("unknown HID transport setting".into());
+    }
+    let field = |key: &str| match values
+        .iter()
+        .find(|(n, _)| n.as_str() == key)
+        .map(|(_, v)| v)
+    {
+        Some(Value::Int(n)) => Ok(*n),
+        _ => Err(format!("HID needs explicit integer {key}")),
+    };
+    let layout = |id: &str, size: &str| -> Result<ReportLayout, String> {
+        let number = u8::try_from(field(id)?).map_err(|_| format!("{id} outside 0..255"))?;
+        let length = u16::try_from(field(size)?)
+            .ok()
+            .and_then(std::num::NonZeroU16::new)
+            .ok_or_else(|| format!("{size} outside 1..65535"))?;
+        Ok(ReportLayout { id: number, length })
+    };
+    Ok(ChannelSettings::Hid {
+        input: layout("input_id", "input_bytes")?,
+        output: layout("output_id", "output_bytes")?,
     })
 }

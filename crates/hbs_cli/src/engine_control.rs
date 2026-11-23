@@ -1,4 +1,5 @@
 //! The control owner never waits for a device reply or writes the run record.
+use crate::bench::service::{self, Command, Service};
 use crate::run_bridge::{Diagnostics, RunBridge, Signal, Update};
 use crate::{
     CliError, EngineCode, ExpectedInput, HostLimits, InputRef, Install, RunExpectations, RunRequest,
@@ -26,7 +27,8 @@ const FINAL_WRITE_LIMIT: Duration = Duration::from_secs(5);
 pub(crate) fn classify(message: &Message) -> Intake {
     match &message.kind {
         MessageKind::Request { method, .. }
-            if c::Method::parse(method) == Some(c::Method::Stop) =>
+            if c::Method::parse(method)
+                .is_some_and(|method| method.class() == hbs_wire::device::MessageClass::Urgent) =>
         {
             Intake::Urgent
         }
@@ -107,9 +109,11 @@ fn finish_output(server: &Server, mut receipt: hbs_rpc::Receipt) -> Result<(), C
 }
 
 fn request(start: c::Start) -> Result<RunRequest, CliError> {
-    if start.target != Known::Known(c::Target::Simulated) {
-        return Err(failure("unsupported run target"));
-    }
+    let target = match (&start.target, start.bench_session) {
+        (Known::Known(c::Target::Simulated), None) => hbs_engine::RunTarget::Simulated,
+        (Known::Known(c::Target::Bench), Some(_)) => hbs_engine::RunTarget::Bench,
+        _ => return Err(failure("run target and bench session do not agree")),
+    };
     let file = |input: c::InputFile| -> Result<ExpectedInput, CliError> {
         if input.path.is_empty() {
             return Err(failure("an input path is empty"));
@@ -157,7 +161,7 @@ fn request(start: c::Start) -> Result<RunRequest, CliError> {
     Ok(RunRequest {
         tests,
         dut,
-        target: hbs_engine::RunTarget::Simulated,
+        target,
         out: PathBuf::from(start.output_parent),
         selection: hbs_plan::Selection {
             tests: start.selection.tests,
@@ -227,6 +231,7 @@ fn error_message(error: &CliError) -> String {
 }
 
 struct Active {
+    target: c::Target,
     bridge: Arc<RunBridge>,
     start_id: Option<Id>,
     started: Option<c::Started>,
@@ -284,40 +289,11 @@ fn launch(
                 result
             }))
             .unwrap_or_else(|_| Err(failure("run worker panicked")));
-            if let Some(started) = worker.identity() {
-                if let Err(error @ CliError::Control { .. }) = &result {
-                    let _unreported = writeln!(diagnostics, "{}", error_message(error));
-                }
-                let (exit_code, complete) =
-                    match hbs_run_store::fold_run(std::path::Path::new(&started.directory)) {
-                        Ok(folded) => (
-                            hbs_record::exit_code(&folded.result) as u8,
-                            folded.result.complete,
-                        ),
-                        Err(error) => {
-                            let _unreported =
-                                writeln!(diagnostics, "hbs: 기록: 쓸 수 없음({error:?})");
-                            (hbs_record::ExitCode::Unconfirmed as u8, false)
-                        }
-                    };
-                worker.finished(c::Finished {
-                    target: started.target,
-                    run: started.run,
-                    directory: started.directory,
-                    exit_code,
-                    complete,
-                });
-            } else {
-                let error = match result {
-                    Err(error) => error,
-                    Ok(_) => failure("run returned without creating a folder"),
-                };
-                let message = error_message(&error);
-                worker.rejected(error, message);
-            }
+            finish_run(&worker, result, &mut diagnostics);
         })
         .map_err(|error| failure(format!("run worker: {error}")))?;
     Ok(Active {
+        target: c::Target::Simulated,
         bridge,
         start_id: Some(id),
         started: None,
@@ -325,9 +301,47 @@ fn launch(
     })
 }
 
+pub(crate) fn finish_run(
+    worker: &Arc<RunBridge>,
+    result: Result<hbs_record::ExitCode, CliError>,
+    diagnostics: &mut dyn Write,
+) {
+    if let Some(started) = worker.identity() {
+        if let Err(error) = &result {
+            let _unreported = writeln!(diagnostics, "{}", error_message(error));
+        }
+        let (exit_code, complete) =
+            match hbs_run_store::fold_run(std::path::Path::new(&started.directory)) {
+                Ok(folded) => (
+                    hbs_record::exit_code(&folded.result) as u8,
+                    folded.result.complete,
+                ),
+                Err(error) => {
+                    let _unreported = writeln!(diagnostics, "hbs: 기록: 쓸 수 없음({error:?})");
+                    (hbs_record::ExitCode::Unconfirmed as u8, false)
+                }
+            };
+        worker.finished(c::Finished {
+            target: started.target,
+            run: started.run,
+            directory: started.directory,
+            exit_code,
+            complete,
+        });
+    } else {
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => failure("run returned without creating a folder"),
+        };
+        let message = error_message(&error);
+        worker.rejected(error, message);
+    }
+}
+
 enum Ready {
     Control(Option<Event>),
     Run(Update),
+    Bench(service::Update),
 }
 
 pub(crate) fn engine(
@@ -336,17 +350,42 @@ pub(crate) fn engine(
     version: &str,
     err: &mut dyn Write,
 ) -> Result<EngineCode, CliError> {
-    engine_with(install, pipe, version, err, simulated_worker)
+    let places = hbs_files::app_places(install.sim_host());
+    let root = hbs_machine_store::read::product_root(places.folders.as_ref())
+        .map_err(|e| CliError::Machine(Box::new(e)))?;
+    engine_at(install, pipe, version, err, root)
 }
 
+pub(crate) fn engine_at(
+    install: &Install,
+    pipe: (Server, Events),
+    version: &str,
+    err: &mut dyn Write,
+    root: hbs_machine_store::read::StoreRoot,
+) -> Result<EngineCode, CliError> {
+    serve(install, pipe, version, err, simulated_worker, Some(root))
+}
+#[cfg(test)]
 pub(crate) fn engine_with(
+    install: &Install,
+    pipe: (Server, Events),
+    version: &str,
+    err: &mut dyn Write,
+    perform: RunWorker,
+) -> Result<EngineCode, CliError> {
+    serve(install, pipe, version, err, perform, None)
+}
+
+fn serve(
     install: &Install,
     (server, mut events): (Server, Events),
     version: &str,
     err: &mut dyn Write,
     perform: RunWorker,
+    root: Option<hbs_machine_store::read::StoreRoot>,
 ) -> Result<EngineCode, CliError> {
     let mut initialized = false;
+    let mut bench: Option<Service> = None;
     let mut active: Option<Active> = None;
     let mut last_heartbeat = Instant::now();
     let mut lost: Option<ControlLoss> = None;
@@ -354,7 +393,10 @@ pub(crate) fn engine_with(
     let mut last_receipt = None;
     let mut run_first = false;
     loop {
-        if active.is_some() && lost.is_none() && last_heartbeat.elapsed() >= HEARTBEAT_LIMIT {
+        if (active.is_some() || bench.as_ref().is_some_and(Service::connected))
+            && lost.is_none()
+            && last_heartbeat.elapsed() >= HEARTBEAT_LIMIT
+        {
             lost = Some(ControlLoss::HeartbeatExpired);
             if let Some(active) = &active {
                 active
@@ -362,7 +404,12 @@ pub(crate) fn engine_with(
                     .signal(Signal::Lost(ControlLoss::HeartbeatExpired));
             }
         }
-        if lost.is_some() && active.is_none() {
+        if let Some(loss) = lost
+            && let Some(service) = &bench
+        {
+            service.lose(loss);
+        }
+        if lost.is_some() && active.is_none() && bench.is_none() {
             if let Some(receipt) = last_receipt {
                 let _closed = finish_output(&server, receipt);
             }
@@ -373,13 +420,9 @@ pub(crate) fn engine_with(
             });
         }
         let mut next = poll_fn(|cx| {
-            if run_first
-                && let Some(active) = &active
-                && let Poll::Ready(update) = active.bridge.poll_output(active.credit, cx)
-            {
-                return Poll::Ready(Ready::Run(update));
-            }
-            if lost.is_none()
+            // Give the control pipe a turn between batches of equipment and run events.
+            if !run_first
+                && lost.is_none()
                 && let Poll::Ready(event) = Pin::new(&mut events).poll_next(cx)
             {
                 return Poll::Ready(Ready::Control(event));
@@ -389,9 +432,22 @@ pub(crate) fn engine_with(
             {
                 return Poll::Ready(Ready::Run(update));
             }
+            if let Some(service) = &bench
+                && let Poll::Ready(update) = service.poll(cx)
+            {
+                return Poll::Ready(Ready::Bench(update));
+            }
+            if run_first
+                && lost.is_none()
+                && let Poll::Ready(event) = Pin::new(&mut events).poll_next(cx)
+            {
+                return Poll::Ready(Ready::Control(event));
+            }
             Poll::Pending
         });
-        let ready = if active.is_some() && lost.is_none() {
+        let ready = if (active.is_some() || bench.as_ref().is_some_and(Service::connected))
+            && lost.is_none()
+        {
             match hbs_rpc::wait_until(
                 &mut next,
                 HEARTBEAT_LIMIT.saturating_sub(last_heartbeat.elapsed()),
@@ -440,6 +496,15 @@ pub(crate) fn engine_with(
                                 Ok(body)
                                     if !initialized && body.protocol == c::CONTROL_PROTOCOL =>
                                 {
+                                    if body.bench_control == Some(true)
+                                        && let Some(root) = &root
+                                    {
+                                        bench = Some(Service::start(
+                                            install.clone(),
+                                            root.clone(),
+                                            version.into(),
+                                        )?);
+                                    }
                                     initialized = true;
                                     last_heartbeat = Instant::now();
                                     Some(respond(
@@ -451,7 +516,14 @@ pub(crate) fn engine_with(
                                                 name: "hbs".to_owned(),
                                                 version: version.to_owned(),
                                             },
-                                            targets: vec![Known::Known(c::Target::Simulated)],
+                                            targets: if bench.is_some() {
+                                                vec![
+                                                    Known::Known(c::Target::Simulated),
+                                                    Known::Known(c::Target::Bench),
+                                                ]
+                                            } else {
+                                                vec![Known::Known(c::Target::Simulated)]
+                                            },
                                         },
                                     ))
                                 }
@@ -471,6 +543,54 @@ pub(crate) fn engine_with(
                                 )),
                             }
                         }
+                        (
+                            Some(
+                                method @ (c::Method::Discover
+                                | c::Method::Inspect
+                                | c::Method::Connect
+                                | c::Method::Arm
+                                | c::Method::Keep
+                                | c::Method::MakeSafe
+                                | c::Method::CloseBench
+                                | c::Method::IssuePermit),
+                            ),
+                            Some(id),
+                        ) => match &bench {
+                            None => Some(reject(&server, id, c::ErrorKind::Unsupported, None)),
+                            Some(_) if method == c::Method::Connect && active.is_some() => {
+                                Some(reject(&server, id, c::ErrorKind::Busy, None))
+                            }
+                            Some(service) => {
+                                let command = match method {
+                                    c::Method::Discover => body(&message).map(Command::Discover),
+                                    c::Method::Inspect => body(&message).map(Command::Inspect),
+                                    c::Method::Connect => body(&message).map(Command::Connect),
+                                    c::Method::Arm => body(&message).map(Command::Arm),
+                                    c::Method::Keep => body(&message).map(Command::Keep),
+                                    c::Method::MakeSafe => body(&message).map(Command::Safe),
+                                    c::Method::CloseBench => body(&message).map(Command::Close),
+                                    c::Method::IssuePermit => body(&message).map(Command::Permit),
+                                    _ => unreachable!(),
+                                };
+                                match command {
+                                    Err(e) => Some(reject(
+                                        &server,
+                                        id,
+                                        c::ErrorKind::InvalidRequest,
+                                        Some(error_message(&e)),
+                                    )),
+                                    Ok(command) => match service.dispatch(id, command) {
+                                        Ok(()) => {
+                                            if method == c::Method::Connect {
+                                                last_heartbeat = Instant::now();
+                                            }
+                                            None
+                                        }
+                                        Err(kind) => Some(reject(&server, id, kind, None)),
+                                    },
+                                }
+                            }
+                        },
                         (Some(c::Method::Start), Some(id)) => {
                             if let Some(active) = &active {
                                 Some(match &active.started {
@@ -502,7 +622,57 @@ pub(crate) fn engine_with(
                                     )),
                                     Ok(start) => {
                                         let target = start.target.clone();
+                                        let session = start.bench_session;
                                         match request(start) {
+                                            Ok(request) if session.is_some() => {
+                                                let bridge = Arc::new(RunBridge::default());
+                                                match bench
+                                                    .as_ref()
+                                                    .filter(|service| service.connected())
+                                                    .ok_or(c::ErrorKind::InvalidRequest)
+                                                    .and_then(|service| {
+                                                        service.dispatch(
+                                                            id,
+                                                            Command::Start {
+                                                                session: session.ok_or(
+                                                                    c::ErrorKind::InvalidRequest,
+                                                                )?,
+                                                                request,
+                                                                bridge: bridge.clone(),
+                                                            },
+                                                        )
+                                                    }) {
+                                                    Ok(()) => {
+                                                        active = Some(Active {
+                                                            target: c::Target::Bench,
+                                                            bridge,
+                                                            start_id: Some(id.clone()),
+                                                            started: None,
+                                                            credit: true,
+                                                        });
+                                                        last_heartbeat = Instant::now();
+                                                        None
+                                                    }
+                                                    Err(kind) => Some(reject(
+                                                        &server,
+                                                        id,
+                                                        kind,
+                                                        Some("no available bench session".into()),
+                                                    )),
+                                                }
+                                            }
+                                            Ok(_)
+                                                if bench
+                                                    .as_ref()
+                                                    .is_some_and(Service::connected) =>
+                                            {
+                                                Some(reject(
+                                                    &server,
+                                                    id,
+                                                    c::ErrorKind::Busy,
+                                                    Some("bench session is connected".into()),
+                                                ))
+                                            }
                                             Ok(request) => {
                                                 match launch(
                                                     request,
@@ -585,7 +755,7 @@ pub(crate) fn engine_with(
                             None
                         }
                         (Some(c::Method::Shutdown), Some(id)) => {
-                            if active.is_some() {
+                            if active.is_some() || bench.as_ref().is_some_and(Service::busy) {
                                 Some(reject(&server, id, c::ErrorKind::Busy, None))
                             } else if let Err(error) = body::<c::Shutdown>(&message) {
                                 Some(reject(
@@ -654,6 +824,30 @@ pub(crate) fn engine_with(
                 }
                 None
             }
+            Ready::Bench(service::Update::Diagnostic(bytes)) => err
+                .write_all(&bytes)
+                .err()
+                .map(|e| Err(failure(e.to_string()))),
+            Ready::Bench(service::Update::DiagnosticFailed) => {
+                Some(Err(failure("bench diagnostic queue is full")))
+            }
+            Ready::Bench(service::Update::Reply(id, response)) => Some(match *response {
+                service::Response::Discovery(data) => respond(&server, &id, &data),
+                service::Response::Observation(data) => respond(&server, &id, &data),
+                service::Response::Error(kind, detail) => reject(&server, &id, kind, Some(detail)),
+            }),
+            Ready::Bench(service::Update::Changed(report)) => {
+                Some(notify(&server, c::Method::BenchChanged, &*report))
+            }
+            Ready::Bench(service::Update::Ended(result)) => {
+                if let Some(mut service) = bench.take() {
+                    service.join()?;
+                }
+                if let Err(e) = result {
+                    return Err(failure(e));
+                }
+                None
+            }
             Ready::Run(Update::Started(started)) => {
                 let run = active
                     .as_mut()
@@ -676,7 +870,7 @@ pub(crate) fn engine_with(
                     &server,
                     &id,
                     &c::StartReply::NotStarted(c::NotStarted {
-                        target: Known::Known(c::Target::Simulated),
+                        target: Known::Known(run.target),
                         reason: refusal(&error),
                         message,
                     }),

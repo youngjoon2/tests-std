@@ -35,8 +35,7 @@ impl CommandId {
     }
 }
 
-/// The kind of a command (design 5). Code commands are not in this contract
-/// (`hbs_catalog.md` 23.9).
+/// The kind of a command (design 5, contract 39; earlier kinds in `hbs_catalog.md` 23.9).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandKind {
@@ -45,6 +44,12 @@ pub enum CommandKind {
         type_id: TypeId,
         member: Name,
         reading: bool,
+    },
+    /// An enabled pack implements the command. Formal role names and their required
+    /// types are ordered independently of the value parameters in the definition.
+    Code {
+        roles: Vec<(Name, TypeName)>,
+        host_only: bool,
     },
     /// A group: lines of the script language with parameters.
     Group,

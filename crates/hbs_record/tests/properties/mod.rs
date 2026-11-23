@@ -137,6 +137,7 @@ fn any_line() -> impl Strategy<Value = EventBody> {
             }
         }),
         1 => Just(EventBody::Refused(Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: Vec::new(),
             preflight: Vec::new(),

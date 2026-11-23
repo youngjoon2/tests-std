@@ -14,8 +14,7 @@ use hbs_schema::{Name, UnitTable};
 use hbs_wire::{Known, device};
 use std::{io::Write, time::Instant};
 
-pub(super) struct BenchDriver<'a> {
-    pub device: &'a Device,
+pub(super) struct DriverPackage<'a> {
     pub descriptor: &'a LoadedDescriptor,
     pub evidence: DeviceEvidence,
     pub state: PackState,
@@ -24,29 +23,25 @@ pub(super) struct BenchDriver<'a> {
     pub declaration: TypeDeclaration,
 }
 
-impl<'a> BenchDriver<'a> {
+impl<'a> DriverPackage<'a> {
     pub fn select(
-        device: &'a Device,
+        name: &Name,
+        id: &hbs_schema::TypeName,
         drivers: &'a [LoadedDescriptor],
         packs: &[PackFiles],
         registry: &Registry,
         install: &Install,
     ) -> Result<Self, CliError> {
-        let mut candidates = drivers
-            .iter()
-            .filter(|d| d.driver.id == device.driver.value);
+        let mut candidates = drivers.iter().filter(|d| &d.driver.id == id);
         let driver = candidates.next().ok_or_else(|| {
             error(format!(
                 "{}: 검사된 드라이버 {} 없음",
-                device.name.as_str(),
-                device.driver.value.as_str()
+                name.as_str(),
+                id.as_str()
             ))
         })?;
         if candidates.next().is_some() {
-            return Err(error(format!(
-                "드라이버 {}의 팩이 둘 이상",
-                device.driver.value.as_str()
-            )));
+            return Err(error(format!("드라이버 {}의 팩이 둘 이상", id.as_str())));
         }
         let pack = registry
             .packs()
@@ -75,7 +70,7 @@ impl<'a> BenchDriver<'a> {
             }),
         };
         let launch = EndpointLaunch {
-            name: device.name.clone(),
+            name: name.clone(),
             executable: install.driver_std().to_path_buf(),
             args: vec![
                 "--descriptor".into(),
@@ -96,12 +91,7 @@ impl<'a> BenchDriver<'a> {
             .implements
             .first()
             .and_then(|id| registry.type_by_id(id))
-            .ok_or_else(|| {
-                error(format!(
-                    "{}: 드라이버의 타입 선언 없음",
-                    device.name.as_str()
-                ))
-            })?;
+            .ok_or_else(|| error(format!("{}: 드라이버의 타입 선언 없음", name.as_str())))?;
         let initialize = device::Initialize {
             protocol: hbs_wire::PROTOCOL,
             host: device::PeerInfo {
@@ -111,7 +101,7 @@ impl<'a> BenchDriver<'a> {
             manifest_sha256: pack.digest.hex().to_owned(),
         };
         let evidence = DeviceEvidence {
-            device: device.name.clone(),
+            device: name.clone(),
             key: machine::ConformanceKey {
                 pack: pack.id.clone(),
                 version: hbs_bench::Version::parse(&pack.version)
@@ -121,7 +111,6 @@ impl<'a> BenchDriver<'a> {
             },
         };
         Ok(Self {
-            device,
             descriptor: driver,
             evidence,
             state: pack.state,
@@ -130,7 +119,57 @@ impl<'a> BenchDriver<'a> {
             declaration: crate::link_schema::device(first),
         })
     }
-
+}
+pub(super) struct BenchDriver<'a> {
+    pub device: &'a Device,
+    pub package: DriverPackage<'a>,
+}
+impl<'a> std::ops::Deref for BenchDriver<'a> {
+    type Target = DriverPackage<'a>;
+    fn deref(&self) -> &Self::Target {
+        &self.package
+    }
+}
+impl<'a> BenchDriver<'a> {
+    pub fn select(
+        device: &'a Device,
+        drivers: &'a [LoadedDescriptor],
+        packs: &[PackFiles],
+        registry: &Registry,
+        install: &Install,
+    ) -> Result<Self, CliError> {
+        let package = DriverPackage::select(
+            &device.name,
+            &device.driver.value,
+            drivers,
+            packs,
+            registry,
+            install,
+        )?;
+        Ok(Self { device, package })
+    }
+    pub(super) fn open_effect_names(&self) -> Vec<&'static str> {
+        use hbs_bench::descriptor::OpenEffect;
+        self.descriptor
+            .descriptor
+            .open_effects
+            .iter()
+            .map(|e| match e.value {
+                OpenEffect::Bytes => "bytes",
+                OpenEffect::BusOn => "bus_on",
+                OpenEffect::ControlLines => "control_lines",
+                OpenEffect::Reset => "reset",
+            })
+            .collect()
+    }
+    pub(super) fn open_effects(&self) -> String {
+        let effects = self.open_effect_names();
+        if effects.is_empty() {
+            "없음".into()
+        } else {
+            effects.join(", ")
+        }
+    }
     pub fn target(&self, roles: &[&Role], units: &UnitTable) -> Result<target::Target, CliError> {
         target::opening_target(
             &self.device.name,
@@ -244,29 +283,9 @@ impl DriverHost {
         units: &UnitTable,
         err: &mut dyn Write,
     ) -> Result<reply::DeviceFacts, CliError> {
-        use hbs_bench::descriptor::OpenEffect;
-        let effects = d
-            .descriptor
-            .descriptor
-            .open_effects
-            .iter()
-            .map(|e| match e.value {
-                OpenEffect::Bytes => "bytes",
-                OpenEffect::ControlLines => "control_lines",
-                OpenEffect::Reset => "reset",
-            })
-            .collect::<Vec<_>>();
         super::line(
             err,
-            format!(
-                "{} 열기 효과: {}",
-                d.device.name.as_str(),
-                if effects.is_empty() {
-                    "없음".to_owned()
-                } else {
-                    effects.join(", ")
-                }
-            ),
+            format!("{} 열기 효과: {}", d.device.name.as_str(), d.open_effects()),
         )?;
         err.flush().map_err(|e| error(e.to_string()))?;
         let message = exchange(

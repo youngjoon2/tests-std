@@ -1,0 +1,14 @@
+hbs-transcript 1 control heartbeat aside
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"example"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"bench.connect","params":{"bench":{"path":"*","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"profile_chain":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"session":17,"revision":1,"closed":false,"state":"disarmed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","devices":[],"channels":[],"evidence":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"bench.arm","params":{"session":17,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unreadable_protection":[],"unverified_safety":[]}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"session":17,"revision":2,"closed":false,"state":"armed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","devices":[],"channels":[],"evidence":[]}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"5feb25b5f3bba3c4e36b74b1aae6078426def4a4311ebb272f02ee9637175ec3"}],"profile_chain":[{"path":"*","sha256":"6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7"}],"input_sha256":"e88415bd70c5602bc4ebb3c6fe29dd1cb30e61ae77d0b0c767ad0190a513ef4a","target":"bench","bench_session":17,"selection":{"tests":[],"tags":[]},"output_parent":"*"}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"status":"not_started","target":"bench","kind":"digest_mismatch","data":{"path":"example.hbt","expected":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","actual":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"message":"입력이 바뀜"}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"bench.close","params":{"session":17}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"session":17,"revision":3,"closed":true,"state":"safe_confirmed","devices":[],"channels":[],"evidence":[]}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{}}

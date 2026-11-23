@@ -129,10 +129,18 @@ fn parts(
 }
 
 fn variable(part: &TemplatePart) -> bool {
-    matches!(part, TemplatePart::Placeholder { format, .. } if !matches!(format, ValueFormat::Hex { .. }))
+    matches!(part, TemplatePart::Placeholder { format, .. } if !matches!(format, ValueFormat::Hex { .. } | ValueFormat::SlcanId { .. } | ValueFormat::SlcanDlc))
 }
 
 fn format_value(text: &str, units: &UnitTable) -> Result<ValueFormat, Failure> {
+    match text {
+        "slcan_standard_id" => return Ok(ValueFormat::SlcanId { extended: false }),
+        "slcan_extended_id" => return Ok(ValueFormat::SlcanId { extended: true }),
+        "slcan_data" => return Ok(ValueFormat::SlcanData),
+        "slcan_dlc" => return Ok(ValueFormat::SlcanDlc),
+        "slcan_octets" => return Ok(ValueFormat::SlcanOctets),
+        _ => {}
+    }
     if text == "word" {
         return Ok(ValueFormat::Word);
     }

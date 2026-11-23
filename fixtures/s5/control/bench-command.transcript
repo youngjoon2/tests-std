@@ -1,0 +1,11 @@
+hbs-transcript 1 command host callbacks
+> initialize
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"sample","version":"1"},"manifest_sha256":"@HASH@"}}
+> command.run
+< {"jsonrpc":"2.0","id":"rpc:1","method":"host.invoke","params":{"parent":"rpc:2","role":"fan","member":"speed","args":{}}}
+> invoke result
+< {"jsonrpc":"2.0","id":"rpc:2","method":"host.wait","params":{"parent":"rpc:2","duration_ns":2000000}}
+> wait result
+< {"jsonrpc":"2.0","id":"rpc:3","method":"host.record","params":{"parent":"rpc:2","label":"first_sample","value":{"value":"1200","unit":"rpm"}}}
+> record result
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"outcome":"done","outputs":{"speed":{"value":"@SPEED@","unit":"rpm","origin":"measured","t":[0,0],"clock":"engine"}}}}

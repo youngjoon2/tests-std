@@ -10,7 +10,7 @@ use hbs_schema::UnitTable;
 #[test]
 fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
     let descriptor = descriptor_relay8();
-    let mut peer = Peer::new(&descriptor).unwrap();
+    let mut peer = Peer::new(&descriptor, Default::default()).unwrap();
     assert_eq!(
         peer.receive(b"relay read 1\r\n").unwrap(),
         Some(b"off\r\n".to_vec())
@@ -37,7 +37,7 @@ fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
     let table = ambiguous.sim.as_mut().unwrap();
     table.rules.push(table.rules[0].clone());
     assert!(
-        Peer::new(&ambiguous)
+        Peer::new(&ambiguous, Default::default())
             .unwrap()
             .receive(b"relay on 1\r\n")
             .unwrap_err()
@@ -46,7 +46,7 @@ fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
     let mut unmapped = descriptor;
     unmapped.sim.as_mut().unwrap().rules[2].map.remove(1);
     assert!(
-        Peer::new(&unmapped)
+        Peer::new(&unmapped, Default::default())
             .unwrap()
             .receive(b"relay read 1\r\n")
             .unwrap_err()
@@ -57,7 +57,7 @@ fn channel_state_and_maps_follow_only_the_declared_whole_rules() {
 #[test]
 fn captures_and_reply_cases_are_explicit_atomic_and_preserve_the_token() {
     let descriptor = descriptor_demo_fan();
-    let mut peer = Peer::new(&descriptor).unwrap();
+    let mut peer = Peer::new(&descriptor, Default::default()).unwrap();
     assert_eq!(peer.receive(b"SPEED 1200\n").unwrap(), None);
     assert_eq!(peer.receive(b"SPEED?\n").unwrap(), Some(b"0\n".to_vec()));
     peer.receive(b"START\n").unwrap();
@@ -77,7 +77,7 @@ fn captures_and_reply_cases_are_explicit_atomic_and_preserve_the_token() {
     let mut capture = table.rules[1].captures[0].clone();
     capture.1.value = hbs_schema::Name::new("absent").unwrap();
     table.rules[2].captures.push(capture);
-    let mut peer = Peer::new(&broken).unwrap();
+    let mut peer = Peer::new(&broken, Default::default()).unwrap();
     assert!(peer.receive(b"START\n").is_err());
     assert_eq!(
         peer.receive(b"STATE?\n").unwrap(),
@@ -92,7 +92,7 @@ fn captures_and_reply_cases_are_explicit_atomic_and_preserve_the_token() {
         .cases
         .retain(|(name, _)| name.value != "stopped");
     assert!(
-        Peer::new(&missing_branch)
+        Peer::new(&missing_branch, Default::default())
             .unwrap()
             .receive(b"SPEED?\n")
             .unwrap_err()

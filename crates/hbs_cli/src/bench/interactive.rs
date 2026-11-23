@@ -1,0 +1,810 @@
+//! The worker owns the opened adapters, their locks and the single authority for a live bench.
+use super::{
+    error,
+    execute::{Bound, ConnectedEquipment, OpenEvidence, OpeningOwner},
+    observation,
+    selection::Selection,
+    service::{Command, Input as Mail, Mailbox, Request, Response},
+};
+use crate::{
+    CliError, Install,
+    console::{ConsoleGuard, Power, SystemPower},
+    run_bridge::{Diagnostics, RunBridge},
+};
+use futures::{channel::oneshot, future::poll_fn};
+use hbs_engine::{ArmRequest, Engine, RunConfig, RunTarget, SessionShape};
+use hbs_machine_store::{read::StoreRoot, write::MachineStore};
+use hbs_record::{ArmState, BenchRefusalKind, EventBody, ExitCode};
+use hbs_rpc::Id;
+use hbs_schema::{Digest, Name, Nanos};
+use hbs_wire::{Known, control as c};
+use std::{
+    future::Future,
+    io::Write,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+    thread::JoinHandle,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub(super) fn serve(
+    mail: &Mailbox,
+    install: &Install,
+    root: &StoreRoot,
+    version: &str,
+) -> Result<(), CliError> {
+    let mut generation = 0u64;
+    let mut selected = None;
+    let mut diagnostics = mail.diagnostics();
+    loop {
+        let Mail::Request(req) = futures::executor::block_on(poll_fn(|cx| mail.poll(cx))) else {
+            return Ok(());
+        };
+        let Request { id, command } = *req;
+        let result = match command {
+            Command::Discover(query) => {
+                let current = selected
+                    .as_ref()
+                    .map(|files| Selection::read(files, install, root, &mut diagnostics))
+                    .transpose();
+                current
+                    .and_then(|s| {
+                        super::discovery::discover(
+                            install,
+                            root,
+                            s.as_ref().map(|s| &s.registry),
+                            &query,
+                            &mut diagnostics,
+                        )
+                    })
+                    .map(Response::Discovery)
+            }
+            Command::Inspect(files) => {
+                selected = None;
+                Selection::read(&files, install, root, &mut diagnostics)
+                    .and_then(|s| observation::preflight(&s, install, 0))
+                    .map(|report| {
+                        selected = Some(files);
+                        Response::Observation(report)
+                    })
+            }
+            Command::Connect(files) => {
+                generation = generation
+                    .checked_add(1)
+                    .ok_or_else(|| error("벤치 세대 소진"))?;
+                let context = Environment {
+                    mail,
+                    install,
+                    root,
+                    version,
+                };
+                let result = connect(context, id.clone(), generation, files);
+                if let Err(fail) = result {
+                    mail.connected(false);
+                    mail.reject(id, fail);
+                }
+                if !mail.available() {
+                    return Ok(());
+                }
+                continue;
+            }
+            Command::Start { bridge, .. } => {
+                mail.started_request(&id);
+                crate::engine_control::finish_run(
+                    &bridge,
+                    Err(error("열린 벤치가 없음")),
+                    &mut diagnostics,
+                );
+                continue;
+            }
+            _ => Err(error("열린 벤치가 없음")),
+        };
+        match result {
+            Ok(response) => mail.reply(id, response),
+            Err(e) => mail.reject(id, e),
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(super) struct Environment<'a> {
+    pub mail: &'a Mailbox,
+    pub install: &'a Install,
+    pub root: &'a StoreRoot,
+    pub version: &'a str,
+}
+fn connect(
+    env: Environment<'_>,
+    id: Id,
+    generation: u64,
+    files: c::BenchFiles,
+) -> Result<(), CliError> {
+    let mut diagnostics = env.mail.diagnostics();
+    let selection = Selection::read(&files, env.install, env.root, &mut diagnostics)?;
+    let mut report = observation::preflight(&selection, env.install, generation)?;
+    let registry = selection.registry.snapshot.registry.clone();
+    let roles = selection
+        .dut
+        .roles
+        .iter()
+        .map(|r| r.name.clone())
+        .collect::<Vec<_>>();
+    let engine = Engine::bench_session(
+        registry,
+        Arc::new(selection.dut.clone()),
+        RunConfig {
+            target: RunTarget::Bench,
+            session: SessionShape::SIMULATOR,
+            call_deadline_ms: crate::CALL_DEADLINE_MS,
+        },
+    )
+    .map_err(CliError::Engine)?;
+    let declarations = selection.declarations(env.install);
+    let opening = declarations.prepare(&roles)?;
+    super::before_lock(env.root, &mut diagnostics)?;
+    let store =
+        MachineStore::open_writer(env.root.clone()).map_err(|e| CliError::Machine(Box::new(e)))?;
+    if !env.mail.available() {
+        return Err(error("열기 전 제어 통로 종료"));
+    }
+    let console = Arc::new(RunBridge::default());
+    let mut guard = ConsoleGuard::install(console.clone())?;
+    let ConnectedEquipment {
+        mut equipment,
+        mut bound,
+        facts,
+        evidence,
+    } = declarations.open(
+        opening,
+        &roles,
+        OpeningOwner {
+            root: env.root,
+            label: format!("bench_{generation}"),
+            permit: None,
+            header: None,
+            available: &|| env.mail.available(),
+        },
+        &mut diagnostics,
+    )?;
+    let setup = observation::opened(
+        &mut report,
+        &bound,
+        &facts,
+        &selection.dut,
+        &equipment.bounds,
+    );
+    let mut live = Live {
+        env,
+        selection: &selection,
+        evidence: Arc::new(evidence),
+        report,
+        diagnostics,
+        console: console.clone(),
+        power: Power::default(),
+        normal: Some(id),
+        urgent: None,
+        closing: false,
+        shutdown: false,
+        armed: false,
+        preparation: None,
+        running: None,
+        folding: None,
+        history: Vec::new(),
+        grant: 0,
+        retired_stream_messages: None,
+        idle_loss: None,
+    };
+    let result = setup.and_then(|()| {
+        super::drive::interactive(&mut live, &mut equipment, &store, &mut bound, engine)
+    });
+    let closed =
+        super::execute::close_bound(&mut equipment, &bound, &mut live.diagnostics, |name| {
+            let mut channels = live
+                .report
+                .channels
+                .iter()
+                .filter(|ch| ch.device == name.as_str() && ch.role.is_some())
+                .peekable();
+            channels.peek().is_some()
+                && channels.all(|ch| ch.outcome == Some(Known::Known(c::ChannelOutcome::Confirmed)))
+        });
+    let ended = equipment.finish(result.and(closed), &mut live.diagnostics);
+    let power = live.power.changed(false);
+    console.complete();
+    let native = guard.close();
+    let result = ended.and(power).and(native);
+    live.teardown(result)
+}
+
+pub(super) struct Running {
+    pub bridge: Arc<RunBridge>,
+    pub store: hbs_run_store::RunStore,
+}
+pub(super) struct Live<'a> {
+    pub env: Environment<'a>,
+    pub selection: &'a Selection,
+    evidence: Arc<OpenEvidence>,
+    pub report: c::BenchObservation,
+    pub diagnostics: Diagnostics,
+    pub console: Arc<RunBridge>,
+    pub power: Power<SystemPower>,
+    pub normal: Option<Id>,
+    pub urgent: Option<Id>,
+    pub closing: bool,
+    pub shutdown: bool,
+    pub armed: bool,
+    pub preparation: Option<Preparation>,
+    pub running: Option<Running>,
+    folding: Option<JoinHandle<()>>,
+    history: Vec<EventBody>,
+    grant: u64,
+    /// A remote subscription survives its selecting run until the device is closed.
+    pub retired_stream_messages: Option<u64>,
+    idle_loss: Option<hbs_record::ControlLoss>,
+}
+pub(super) enum Verified {
+    Arm(c::BenchApproval),
+    Permit(c::BenchPermitRequest),
+    Run(crate::run::RunOutcome),
+    SelectionChanged(CliError, Option<Digest>),
+}
+pub(super) struct Preparation {
+    pub id: Id,
+    pub bridge: Option<Arc<RunBridge>>,
+    pub invalidated: bool,
+    answer: oneshot::Receiver<Result<Verified, CliError>>,
+    worker: JoinHandle<()>,
+}
+pub(super) enum Activity {
+    Pack(Box<super::drive::commands::Wake>),
+    Signal(crate::run_bridge::Signal),
+    Mail(Mail),
+    Verified(Box<Result<Verified, CliError>>),
+}
+impl Live<'_> {
+    pub fn publish(&mut self) -> Result<(), CliError> {
+        if self.report.closed || self.report.state != Known::Known(c::BenchPhase::Armed) {
+            self.report.idle_time = None;
+        }
+        self.report.revision = Some(
+            self.report
+                .revision
+                .unwrap_or(0)
+                .checked_add(1)
+                .ok_or_else(|| error("벤치 상태 판 소진"))?,
+        );
+        self.env.mail.changed(&self.report);
+        Ok(())
+    }
+    pub fn reply(&self, id: Id) {
+        self.env
+            .mail
+            .reply(id, Response::Observation(self.report.clone()));
+    }
+    pub fn invalidate_work(&mut self) {
+        if let Some(prep) = &mut self.preparation {
+            prep.invalidated = true;
+        }
+    }
+    pub fn begin_safety(&mut self) -> Result<(), CliError> {
+        self.invalidate_work();
+        if self.report.state != Known::Known(c::BenchPhase::MakingSafe) {
+            for channel in &mut self.report.channels {
+                channel.outcome = None;
+                channel.detail = None;
+            }
+            self.report.state = Known::Known(c::BenchPhase::MakingSafe);
+            self.publish()?;
+        }
+        Ok(())
+    }
+    pub fn poll(&mut self, cx: &mut Context<'_>) -> Poll<Activity> {
+        if let Poll::Ready(mail) = self.env.mail.poll(cx) {
+            return Poll::Ready(Activity::Mail(mail));
+        }
+        if let Poll::Ready(signal) = self.console.poll_signal(cx) {
+            return Poll::Ready(Activity::Signal(signal));
+        }
+        if let Some(bridge) = self
+            .running
+            .as_ref()
+            .map(|r| &r.bridge)
+            .or_else(|| self.preparation.as_ref().and_then(|p| p.bridge.as_ref()))
+            && let Poll::Ready(signal) = bridge.poll_signal(cx)
+        {
+            return Poll::Ready(Activity::Signal(signal));
+        }
+        if let Some(prep) = &mut self.preparation
+            && let Poll::Ready(value) = Pin::new(&mut prep.answer).poll(cx)
+        {
+            return Poll::Ready(Activity::Verified(Box::new(
+                value.unwrap_or_else(|e| Err(error(format!("입력 검사 작업자 종료: {e}")))),
+            )));
+        }
+        Poll::Pending
+    }
+    pub fn busy(&self) -> bool {
+        self.normal.is_some()
+            || self.urgent.is_some()
+            || self.preparation.is_some()
+            || self.running.is_some()
+    }
+    pub fn prepare(&mut self, req: Request, bound: &Bound) -> Result<(), CliError> {
+        let Request { id, command } = req;
+        let bridge = match &command {
+            Command::Start { bridge, .. } => Some(bridge.clone()),
+            _ => None,
+        };
+        if bridge.is_some() {
+            self.env.mail.started_request(&id);
+        }
+        let available = self.preparation.is_none()
+            && self.normal.is_none()
+            && self.urgent.is_none()
+            && self.running.is_none()
+            && !self.shutdown
+            && self.report.fingerprint.is_some()
+            && self.report.state != Known::Known(c::BenchPhase::MakingSafe);
+        let permitted = match command {
+            Command::Arm(_) => !self.armed,
+            Command::Permit(_) => true, // The engine checks identity and current human authority.
+            Command::Start { .. } => self.armed,
+            _ => false,
+        };
+        if !available || !permitted {
+            let e = if self.report.fingerprint.is_none() {
+                error("안전 조건이 달라져 벤치 재연결 필요")
+            } else {
+                error("현재 벤치 상태에서 요청할 수 없음")
+            };
+            if let Some(bridge) = bridge {
+                crate::engine_control::finish_run(&bridge, Err(e), &mut self.diagnostics);
+            } else {
+                self.env.mail.reject(id, e);
+            }
+            return Ok(());
+        }
+        let files = self.selection.files.clone();
+        let evidence = self.evidence.clone();
+        let binding = bound.session.fingerprint.clone();
+        let names = (bound.session.bench.clone(), bound.session.profile.clone());
+        let install = self.env.install.clone();
+        let root = self.env.root.clone();
+        let version = self.env.version.to_string();
+        let digest = self.selection.registry.snapshot.content.clone();
+        let mut diagnostics = self.env.mail.diagnostics();
+        let (returning, answer) = oneshot::channel();
+        let worker = std::thread::Builder::new()
+            .name("hbs-bench-inputs".into())
+            .spawn(move || {
+                let result = (|| {
+                    let current =
+                        match Selection::current(&files, &install, &root, &mut diagnostics) {
+                            Ok(s) => s,
+                            Err(e) => return Ok(Verified::SelectionChanged(e, None)),
+                        };
+                    if current.registry.snapshot.content != digest
+                        || current.bench.name != names.0
+                        || current.dut.name != names.1
+                    {
+                        return Ok(Verified::SelectionChanged(
+                            error("연결한 팩·벤치·DUT가 달라짐"),
+                            None,
+                        ));
+                    }
+                    match evidence.fingerprint(&current.declarations(&install)) {
+                        Ok(actual) if actual != binding => {
+                            return Ok(Verified::SelectionChanged(
+                                error("연결한 안전 지문이 달라짐"),
+                                Some(actual),
+                            ));
+                        }
+                        Err(e) => return Ok(Verified::SelectionChanged(e, None)),
+                        Ok(_) => {}
+                    }
+                    match command {
+                        Command::Arm(approval) => Ok(Verified::Arm(approval)),
+                        Command::Permit(issue) => Ok(Verified::Permit(issue)),
+                        Command::Start {
+                            request, bridge, ..
+                        } => {
+                            let expected = request
+                                .expected
+                                .as_ref()
+                                .ok_or_else(|| error("실행 입력 묶음의 지문 없음"))?;
+                            if expected.profile_chain.len() != current.chain.files.len()
+                                || expected
+                                    .profile_chain
+                                    .iter()
+                                    .zip(&current.chain.files)
+                                    .any(|(a, b)| a.path != b.path || a.digest != b.digest)
+                            {
+                                return Err(error("연결한 DUT 사슬과 실행의 DUT 사슬이 다름"));
+                            }
+                            crate::run::prepare_session_run(
+                                &request,
+                                &current.files.bench,
+                                &root,
+                                &install,
+                                &version,
+                                bridge,
+                                &mut diagnostics,
+                            )
+                            .map(Verified::Run)
+                        }
+                        _ => Err(error("입력 검사가 필요한 요청이 아님")),
+                    }
+                })();
+                let _closed = returning.send(result);
+            });
+        match worker {
+            Ok(worker) => {
+                self.preparation = Some(Preparation {
+                    id,
+                    bridge,
+                    invalidated: false,
+                    answer,
+                    worker,
+                })
+            }
+            Err(e) => {
+                let error = error(e.to_string());
+                if let Some(bridge) = bridge {
+                    crate::engine_control::finish_run(&bridge, Err(error), &mut self.diagnostics);
+                } else {
+                    self.env.mail.reject(id, error);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub fn prepared(&mut self) -> Result<Preparation, CliError> {
+        self.preparation
+            .take()
+            .ok_or_else(|| error("걸린 입력 검사 요청 없음"))
+    }
+    pub fn record(&mut self, body: &EventBody) -> Result<(), CliError> {
+        self.power.recorded(body)?;
+        if let Some(run) = &mut self.running {
+            run.store.append(body).map_err(CliError::Store)?;
+            run.bridge.recorded(body);
+        } else {
+            match body {
+                EventBody::ControlLost(loss) => {
+                    self.idle_loss = Some(loss.reason);
+                }
+                EventBody::SafePlan(plan) => {
+                    self.history
+                        .retain(|b| !matches!(b,EventBody::SafePlan(old) if old.role==plan.role));
+                    self.history.push(body.clone());
+                }
+                EventBody::Arm(a) if matches!(a.state, ArmState::Disarmed | ArmState::Armed) => {
+                    self.history.retain(|b| !matches!(b, EventBody::Arm(_)));
+                    self.history.push(body.clone());
+                }
+                _ => {}
+            }
+        }
+        if let EventBody::Arm(a) = body {
+            match a.state {
+                ArmState::Armed => self.armed = true,
+                ArmState::Disarmed | ArmState::Refused => {
+                    self.armed = false;
+                    self.invalidate_work();
+                }
+                _ => {}
+            }
+        }
+        if observation::record(&mut self.report, body) {
+            self.publish()?;
+            if matches!(body, EventBody::Arm(_))
+                && let Some(id) = self.normal.take()
+            {
+                self.reply(id);
+            }
+        }
+        Ok(())
+    }
+    pub fn attach(
+        &mut self,
+        engine: &mut Engine,
+        mut prepared: crate::run::PreparedSessionRun,
+        bridge: Arc<RunBridge>,
+        bound: &Bound,
+        cancelled: bool,
+    ) -> Result<bool, CliError> {
+        let data = &mut prepared.prepared;
+        let session = &bound.session;
+        let mut identities = Vec::new();
+        for device in &session.devices {
+            let record = super::execute::identity_of(
+                device.name.as_str(),
+                &device.expected,
+                &device.reported,
+            );
+            identities.push(record);
+            let driver = self
+                .selection
+                .bench
+                .devices
+                .iter()
+                .find(|d| d.name == device.name)
+                .ok_or_else(|| error("열린 장비의 드라이버 선언 없음"))?;
+            for route in bound.routes.iter().filter(|r| r.device == device.name) {
+                let role = hbs_record::RoleRef {
+                    role: route.role.clone(),
+                    type_id: route.type_id.clone(),
+                    source: hbs_schema::Source::Bench,
+                    driver: Some(driver.driver.value.as_str().into()),
+                    verification: device.verification.clone(),
+                };
+                if let Some(old) = data.header.roles.iter_mut().find(|r| r.role == role.role) {
+                    *old = role;
+                } else {
+                    data.header.roles.push(role);
+                }
+            }
+        }
+        data.header.bench = Some(Box::new(hbs_record::BenchHeader {
+            devices: identities,
+        }));
+        data.header.arming = Some(Box::new(hbs_record::ArmingHeader {
+            rehearsal: false,
+            permit: None,
+            fingerprint: session.fingerprint.clone(),
+            jobs: session.connections.iter().map(|c| c.job.clone()).collect(),
+        }));
+        let hash = data.header.input_digest.clone();
+        let crate::bench::BenchPlan {
+            commands: _,
+            inputs,
+            plan,
+            header,
+        } = prepared.prepared;
+        let valid = if cancelled {
+            Err((
+                BenchRefusalKind::PreparationCancelled,
+                error("실행 준비 중 안전 요청 또는 무장 해제"),
+            ))
+        } else if !self.armed {
+            Err((BenchRefusalKind::ArmLost, error("실행 준비 중 무장 해제")))
+        } else if self.retired_stream_messages.is_some() && hbs_plan::selection_uses_streams(&plan)
+        {
+            Err((
+                BenchRefusalKind::StreamReconnectRequired,
+                error(
+                    "앞 실행의 장비 구독이 남아 있음. 스트림을 쓰려면 벤치를 닫고 다시 연결해 무장해야 함",
+                ),
+            ))
+        } else if inputs.snapshot.content != self.selection.registry.snapshot.content {
+            Err((
+                BenchRefusalKind::InputsChanged,
+                error("연결한 벤치와 실행 입력이 달라짐"),
+            ))
+        } else {
+            engine
+                .select_verified_bench_profile(plan, hash, Arc::new(inputs.profile))
+                .map_err(|e| (BenchRefusalKind::SelectionRejected, CliError::Engine(e)))
+        };
+        let mut store = prepared.store;
+        store
+            .append(&EventBody::Header(header))
+            .map_err(CliError::Store)?;
+        if let Err((kind, reason)) = valid {
+            store
+                .append(&refused(kind, crate::text::bench_error(&reason)))
+                .map_err(CliError::Store)?;
+            store.append(&EventBody::Tail).map_err(CliError::Store)?;
+            drop(store);
+            crate::engine_control::finish_run(&bridge, Err(reason), &mut self.diagnostics);
+            return Ok(false);
+        }
+        for event in &self.history {
+            store.append(event).map_err(CliError::Store)?;
+            bridge.recorded(event);
+        }
+        self.running = Some(Running { store, bridge });
+        self.report.state = Known::Known(c::BenchPhase::Running);
+        self.publish()?;
+        Ok(true)
+    }
+    pub fn finish_run(&mut self, failure: Option<CliError>) -> Result<(), CliError> {
+        if let Some(mut run) = self.running.take() {
+            if let Some(prior) = self.folding.take() {
+                prior
+                    .join()
+                    .map_err(|_| error("이전 실행 결과 작업자 종료 실패"))?;
+            }
+            let outcome = match failure {
+                Some(e) => Err(e),
+                None => run
+                    .store
+                    .append(&EventBody::Tail)
+                    .map(|_| ExitCode::Clean)
+                    .map_err(CliError::Store),
+            };
+            drop(run.store);
+            let bridge = run.bridge.clone();
+            let mut diagnostics = self.env.mail.diagnostics();
+            match std::thread::Builder::new()
+                .name("hbs-bench-result".into())
+                .spawn(move || {
+                    crate::engine_control::finish_run(&bridge, outcome, &mut diagnostics);
+                }) {
+                Ok(worker) => self.folding = Some(worker),
+                Err(e) => {
+                    crate::engine_control::finish_run(
+                        &run.bridge,
+                        Err(error(e.to_string())),
+                        &mut self.diagnostics,
+                    );
+                    return Err(error(format!("실행 결과 작업자 생성 실패: {e}")));
+                }
+            }
+        }
+        Ok(())
+    }
+    fn teardown(&mut self, result: Result<(), CliError>) -> Result<(), CliError> {
+        self.finish_run(Some(error("벤치 세션 종료")))?;
+        if let Some(worker) = self.folding.take() {
+            worker
+                .join()
+                .map_err(|_| error("실행 결과 작업자 종료 실패"))?;
+        }
+        if let Some(prep) = self.preparation.take() {
+            let (id, bridge, answer) = (prep.id, prep.bridge, prep.answer);
+            let value = futures::executor::block_on(answer);
+            let joined = prep.worker.join();
+            if let Some(bridge) = bridge {
+                let recording = match value {
+                    Ok(Ok(Verified::Run(crate::run::RunOutcome::Prepared(mut data)))) => data
+                        .store
+                        .append(&EventBody::Header(data.prepared.header))
+                        .and_then(|_| {
+                            data.store.append(&refused(
+                                BenchRefusalKind::SessionEnded,
+                                "실행 준비 중 벤치 세션 종료".into(),
+                            ))
+                        })
+                        .and_then(|_| data.store.append(&EventBody::Tail))
+                        .map(|_| ())
+                        .map_err(CliError::Store),
+                    Ok(Err(e) | Ok(Verified::SelectionChanged(e, _))) => Err(e),
+                    Err(e) => Err(error(e.to_string())),
+                    Ok(_) => Ok(()),
+                };
+                crate::engine_control::finish_run(
+                    &bridge,
+                    recording.and(Err(error("벤치 종료"))),
+                    &mut self.diagnostics,
+                );
+            } else {
+                self.env.mail.reject(id, error("벤치 종료"));
+            }
+            if joined.is_err() {
+                return Err(error("입력 작업자 종료 실패"));
+            }
+        }
+        if let Some(count) = self.retired_stream_messages {
+            writeln!(self.diagnostics, "retired_stream_messages={count}")
+                .map_err(|e| error(e.to_string()))?;
+        }
+        self.env.mail.connected(false);
+        self.report.closed = true;
+        if let Err(e) = &result {
+            self.report.state = Known::Known(c::BenchPhase::SafeUnconfirmed);
+            self.report.detail = Some(crate::text::bench_error(e));
+        }
+        self.publish()?;
+        for id in [self.normal.take(), self.urgent.take()]
+            .into_iter()
+            .flatten()
+        {
+            self.reply(id);
+        }
+        if let Some(cause) = self.idle_loss {
+            writeln!(self.diagnostics, "idle_control_loss={}", cause.as_str())
+                .map_err(|e| error(e.to_string()))?;
+        }
+        if let Err(e) = result {
+            writeln!(self.diagnostics, "{}", crate::text::bench_error(&e))
+                .map_err(|e| error(e.to_string()))?;
+        }
+        Ok(())
+    }
+}
+fn refused(kind: BenchRefusalKind, detail: String) -> EventBody {
+    EventBody::Refused(hbs_record::Refused {
+        stage: hbs_record::RefusalStage::BenchSession,
+        session: Some(hbs_record::BenchRefusal { kind, detail }),
+        diagnostics: Vec::new(),
+        preflight: Vec::new(),
+    })
+}
+pub(super) fn approval(data: &c::BenchApproval) -> Result<ArmRequest, CliError> {
+    let names = |items: &[String]| {
+        items
+            .iter()
+            .map(|raw| Name::new(raw).ok_or_else(|| error(format!("승인 장비 이름: {raw}"))))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| error(e.to_string()))?
+        .as_secs();
+    Ok(ArmRequest {
+        human_requested: true,
+        permit: None,
+        fingerprint: Digest::new(&format!("sha256:{}", data.fingerprint))
+            .ok_or_else(|| error("승인 지문 형식"))?,
+        utc_seconds: i64::try_from(seconds).map_err(|_| error("UTC 범위 초과"))?,
+        approve_unreadable_protection: names(&data.unreadable_protection)?,
+        approve_unverified_safety: names(&data.unverified_safety)?,
+    })
+}
+impl Live<'_> {
+    pub fn permit(
+        &mut self,
+        engine: &Engine,
+        store: &MachineStore,
+        owner: &hbs_machine_store::write::Owner,
+        now: Nanos,
+        data: c::BenchPermitRequest,
+    ) -> Result<(), CliError> {
+        let request = approval(&data.approval)?;
+        let bundle = data
+            .test_bundle
+            .as_ref()
+            .map(|s| {
+                Digest::new(&format!("sha256:{s}")).ok_or_else(|| error("허가 묶음의 지문 형식"))
+            })
+            .transpose()?;
+        let exception = data.without_watchdog == Some(true);
+        let binding = engine
+            .permit_binding(now, &request, data.expires_utc, exception, bundle.as_ref())
+            .map_err(|e| error(format!("{} · {:?}", e.kind, e.text)))?;
+        self.grant = self
+            .grant
+            .checked_add(1)
+            .ok_or_else(|| error("허가 발급 번호 소진"))?;
+        let name = Name::new(&format!(
+            "permit_{}_{}_{}_{}",
+            owner.engine.pid, owner.engine.created, self.report.session, self.grant
+        ))
+        .ok_or_else(|| error("허가 이름"))?;
+        use hbs_machine_store::write as m;
+        store
+            .issue_permit(m::Permit {
+                id: name.clone(),
+                expires_utc: data.expires_utc,
+                without_watchdog: exception,
+                binding: m::PermitBinding {
+                    safety_digest: binding.fingerprint,
+                    bench: binding.bench,
+                    profile: binding.profile,
+                    test_bundle: binding.test_bundle,
+                    identities: binding
+                        .identities
+                        .into_iter()
+                        .map(|i| m::PermitIdentity {
+                            device: i.device,
+                            state: i.state,
+                            reported: i.reported,
+                        })
+                        .collect(),
+                },
+            })
+            .map_err(|e| CliError::Machine(Box::new(e)))?;
+        self.report.permit = Some(name.as_str().into());
+        self.publish()
+    }
+}
+
+impl Preparation {
+    pub fn finish(self) -> Result<(Id, Option<Arc<RunBridge>>, bool), CliError> {
+        self.worker
+            .join()
+            .map_err(|_| error("입력 검사 작업자 종료 실패"))?;
+        Ok((self.id, self.bridge, self.invalidated))
+    }
+}

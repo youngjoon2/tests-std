@@ -111,6 +111,8 @@ impl Assembly {
         }
         if let Some(session) = state.and_then(|state| state.session) {
             self.restore_session(session, cx);
+        } else if let Some(welcome) = self.welcome_view() {
+            self.in_main_window(cx, |_, w, cx| w.focus(&welcome.focus_handle(cx), cx));
         }
     }
 
@@ -164,6 +166,14 @@ impl Assembly {
                 this.notice(level, text.clone(), cx);
             }),
         ];
+        if let Some(welcome) = self.welcome_view() {
+            subscriptions.push(cx.subscribe(
+                &welcome,
+                |this, _, action: &hbs_view_welcome::WelcomeAction, cx| {
+                    this.welcome_action(*action, cx)
+                },
+            ));
+        }
         if let Some(explorer) = &self.explorer {
             subscriptions.push(cx.subscribe(explorer, |this, _, event, cx| {
                 let (level, text) = match event {
@@ -214,9 +224,11 @@ impl Assembly {
                 this.notice(NoticeLevel::Warning, msg.clone(), cx);
             }));
         }
+        subscriptions.extend(self.register_bench_events(&shell, cx));
         subscriptions.extend(self.register_run_events(cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
+        self.refresh_choices(cx);
         self.applied = Some(self.parts.look());
         for item in Item::ALL {
             self.show_item(item, cx);
@@ -379,6 +391,7 @@ impl Assembly {
         // A field's refusal is a warning the user can act on, a failed paint an error (49.8,
         // 49.19 reading 17; `hbs_view_settings.md` 49.16).
         self.settings_events = Some(cx.subscribe(&view, |this, _, event, cx| match event {
+            SettingsViewEvent::MakeSafe => this.make_safe(cx),
             SettingsViewEvent::CloseRequested => this.close_settings_window(cx),
             SettingsViewEvent::OpenFileRequested => this.open_settings_file(cx),
             SettingsViewEvent::FieldRejected(text) => {
@@ -390,6 +403,7 @@ impl Assembly {
         }));
         self.settings_window = Some(handle.into());
         self.settings_view = Some(view);
+        self.publish_bench_status(cx);
         self.settings_appearance = made.borrow_mut().take();
     }
 

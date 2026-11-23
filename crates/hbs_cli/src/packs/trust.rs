@@ -38,7 +38,7 @@ fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Project)>, CliErr
     .transpose()
 }
 
-fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliError> {
+pub(super) fn place(pack: &Pack, install: &Install) -> Result<PackPlace, CliError> {
     let folder = &pack.found.folder;
     if folder == &absolute(install.packs())?.join(pack.manifest.id.as_str()) {
         return Err(bad(folder, "제품 팩은 설치 확인 표로만 확인한다"));

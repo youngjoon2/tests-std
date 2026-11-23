@@ -36,6 +36,7 @@ fn request(scratch: &Path, hashes: [&str; 3]) -> RunRequest {
         digest: digest(hashes[1]),
     };
     RunRequest {
+        target: hbs_runs::RunTarget::Simulated,
         file: file.clone(),
         scope: RunScope::File,
         profile_chain: Arc::from([profile.clone()]),

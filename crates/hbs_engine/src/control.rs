@@ -27,6 +27,9 @@ impl Run {
         }
         match request {
             SessionControl::Stop => {
+                if self.command.is_some() {
+                    self.emergency = Some(reason("stop_requested", "external command interrupted"));
+                }
                 if let Some(arming) = self.session.as_mut().and_then(|s| s.arming.as_mut()) {
                     arming.fail(reason("arming_interrupted", "stop requested during arming"));
                 }
@@ -156,7 +159,7 @@ impl Run {
     ) -> Result<(), EngineError> {
         if self.control.simulator_safety {
             if let Stage::Walking(walk) = &self.stage {
-                crate::walk::leave_all(walk, cx, hbs_record::Flow::StoppedOnError, self.now, out);
+                crate::walk::leave_all(walk, cx, hbs_record::Flow::StoppedOnError, self.now, out)?;
             }
             self.stage = Stage::Safing(self.safing(cx));
             self.control.simulator_safety = false;

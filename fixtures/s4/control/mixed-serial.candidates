@@ -1,0 +1,1 @@
+[{"address":"serial:EXAMPLE-INVALID","hint":{}},{"address":"hid:location=EXAMPLE-HID","hint":{}},{"address":"serial:location=EXAMPLE-PORT","hint":{"serial":"EXAMPLE0001"}}]

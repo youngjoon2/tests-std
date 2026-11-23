@@ -122,6 +122,30 @@ impl Rig {
     }
 }
 impl Device for Rig {
+    fn discover(
+        &self,
+        query: &device::DiscoveryQuery,
+        _: Instant,
+    ) -> Result<device::DiscoveryResult, DeviceError> {
+        self.shared
+            .journal
+            .line(&format!("discover {} {}", query.driver, query.transport))?;
+        let candidates = if query.driver == "example.bridge" && query.transport == "hid" {
+            vec![device::DiscoveryCandidate {
+                address: "hid:location=EXAMPLE-PORT".into(),
+                hint: device::DiscoveryHint {
+                    location: Some("EXAMPLE-PORT".into()),
+                    ..Default::default()
+                },
+            }]
+        } else {
+            vec![]
+        };
+        Ok(device::DiscoveryResult {
+            candidates,
+            issues: Vec::new(),
+        })
+    }
     fn control(&self) -> Arc<dyn DeviceControl> {
         self.shared.clone()
     }

@@ -41,7 +41,7 @@ use crate::scenarios::{
     RUN_NOTHING, RUN_PASS, RUN_PEER_FAULTS, RUN_SIM_LOST,
 };
 use crate::support::{
-    copy_tree, product_packs, project, record_lines, request, run_folder, runs_block, text_of,
+    copy_tree, frozen_packs, project, record_lines, request, run_folder, runs_block, text_of,
 };
 
 /// The project a reference run reads.
@@ -228,7 +228,7 @@ fn ran(reference: &Reference) -> Ran {
 fn ran_with(reference: &Reference, edit: &dyn Fn(&Path)) -> Ran {
     let root = scratch_dir(&format!("cli-headers-{}", reference.id)).join("머리 시험");
     let installed = root.join("설치 폴더");
-    product_packs(&installed);
+    frozen_packs(&installed);
     // The user pack place: a scratch folder that is not there (contract change S3-CS), the
     // answer of the references (a PC without user packs).
     let install = Install::beside(&installed.join("hbs.exe"))
@@ -304,7 +304,11 @@ fn every_reference_run_writes_the_header_of_its_reference_record() {
         let ran = ran(reference);
         let written = &record_lines(&ran.folder)[0];
         let expected = reference.record.lines().next().unwrap();
-        assert_eq!(&mask_header(written).unwrap(), expected, "{id}: the header");
+        assert_eq!(
+            mask_header(written).unwrap(),
+            crate::support::archived_header(expected),
+            "{id}: the header"
+        );
         // The run input digest is the value `runs.txt` holds for the run, and the lines it
         // hashes are the header's inputs but the type files, then the registry.
         let (value, hashed) = runs_block(&format!("run {id}"));
@@ -462,8 +466,8 @@ files = [\"pack.toml\"]
     });
     let written = &record_lines(&ran.folder)[0];
     assert_eq!(
-        &mask_header(written).unwrap(),
-        flash.record.lines().next().unwrap()
+        mask_header(written).unwrap(),
+        crate::support::archived_header(flash.record.lines().next().unwrap())
     );
     assert!(
         ran.err

@@ -27,6 +27,7 @@ mod digests;
 mod discover;
 mod driver_descriptors;
 mod excerpt;
+pub mod executable_pack;
 mod image;
 mod import;
 mod input;
@@ -58,7 +59,9 @@ pub use discover::{
 };
 pub use driver_descriptors::{LoadedDescriptor, LoadedRegistry};
 pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt, excerpt_at};
-pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
+pub use image::{
+    ElfObject, IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, elf_object, image_segments,
+};
 pub use import::{ImportRead, import_source, read_import};
 pub use input::{
     InputError, InputFile, profile_beside, profile_name_of, read_input, resolve_sibling,
@@ -70,7 +73,8 @@ pub use limits::{
 };
 pub use load::{load_pack_test, load_registry, load_registry_with_drivers, read_pack_files};
 pub use patch::{
-    PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
+    PatchError, TomlScalar, basic_string, patch_append_table, patch_insert_key, patch_remove_key,
+    patch_set_value,
 };
 pub use places::{
     APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, USER_PACKS,

@@ -1,0 +1,335 @@
+//! Windowless GPUI paint and document editing through the same services as the bench page.
+use super::*;
+use gpui::{TestAppContext, VisualTestContext, px, size};
+use hbs_station::{BenchChannel, BenchDevice, ChannelOutcome, DeviceIdentity, DevicePhase, Known};
+use hbs_workspace::{Documents, PackPlaceInputs, Project, Registries, ScanLimits};
+
+#[gpui::test]
+fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authority(
+    cx: &mut TestAppContext,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        BenchPanel::new(station.clone(), look, 0, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let mut snap = BenchSnapshot::default();
+    snap.connection = Some(7);
+    snap.observation = Some(Arc::new(BenchObservation {
+        idle_time: None,
+        session: 7,
+        revision: Some(3),
+        closed: false,
+        state: Known::Known(BenchPhase::Disarmed),
+        fingerprint: Some("c".repeat(64)),
+        permit: None,
+        evidence: vec![],
+        detail: None,
+        devices: vec![BenchDevice {
+            connection: "bus".into(),
+            device: "relay".into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Matched),
+            unreadable_protection: Some(false),
+            unverified_safety: Some(true),
+            evidence: vec![
+                hbs_station::BenchEvidence {
+                    kind: Known::Known(hbs_station::EvidenceKind::ChannelFact),
+                    source: Known::Known(hbs_station::EvidenceSource::BenchDriver),
+                    subject: hbs_station::EvidenceSubject {
+                        endpoint: Some("bank".into()),
+                        channel: Some("1".into()),
+                        ..Default::default()
+                    },
+                    origin: Some(Known::Known(hbs_schema::Origin::Acknowledged)),
+                    clock: None,
+                    requested: None,
+                    observed: None,
+                    detail: None,
+                },
+                hbs_station::BenchEvidence {
+                    kind: Known::Known(hbs_station::EvidenceKind::Verification),
+                    source: Known::Known(hbs_station::EvidenceSource::Engine),
+                    subject: hbs_station::EvidenceSubject {
+                        name: Some("base".into()),
+                        ..Default::default()
+                    },
+                    origin: None,
+                    clock: None,
+                    requested: None,
+                    observed: Some(hbs_station::EvidenceValue::Text("self_simulated".into())),
+                    detail: None,
+                },
+            ],
+        }],
+        channels: vec![
+            BenchChannel {
+                device: "relay".into(),
+                endpoint: "bank".into(),
+                channel: "1".into(),
+                role: Some("main".into()),
+                outcome: Some(Known::Known(ChannelOutcome::Confirmed)),
+                detail: None,
+            },
+            BenchChannel {
+                device: "relay".into(),
+                endpoint: "bank".into(),
+                channel: "2".into(),
+                role: None,
+                outcome: None,
+                detail: None,
+            },
+        ],
+    }));
+    visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let p = panel.read(cx);
+        let frame = p.frame(cx);
+        assert_eq!(
+            frame
+                .rows
+                .iter()
+                .map(|r| (r.depth, r.label.as_deref().unwrap()))
+                .collect::<Vec<_>>(),
+            [(0, "bus"), (1, "relay"), (2, "bank · 1"), (2, "bank · 2")]
+        );
+        let known = frame.rows[2].detail.as_deref().unwrap();
+        assert!(
+            known.contains("main")
+                && known.contains("벤치 드라이버")
+                && known.contains("응답 확인")
+                && known.contains("자기 시뮬레이션과 일치")
+                && known.contains("나이")
+        );
+        let unwired = frame.rows[3].detail.as_deref().unwrap();
+        assert!(
+            unwired.contains("배선 없음") && unwired.contains("원천 알 수 없음 · 출처 알 수 없음")
+        );
+        let enabled = |action| {
+            p.enabled[BenchAction::ITEMS
+                .iter()
+                .position(|(a, _, _)| *a == action)
+                .unwrap()]
+        };
+        assert!(
+            enabled(BenchAction::Arm)
+                && enabled(BenchAction::MakeSafe)
+                && !enabled(BenchAction::Keep)
+                && !enabled(BenchAction::IssuePermit)
+        );
+    });
+    snap.pending = Some(hbs_station::BenchOperation::MakeSafe);
+    visual.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.refresh(&snap, cx);
+            assert!(
+                p.status.contains("무장 안 됨")
+                    && p.status
+                        .contains("안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.")
+            );
+            assert!(!BenchAction::MakeSafe.enabled(&snap));
+        })
+    });
+    snap.pending = None;
+    snap.stale = true;
+    visual.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.refresh(&snap, cx);
+            assert_eq!(p.status.as_ref(), "무장 안 됨 · 낡음");
+            assert!(!BenchAction::Arm.enabled(&snap) && BenchAction::MakeSafe.enabled(&snap));
+        })
+    });
+}
+
+#[gpui::test]
+fn bench_editor_changes_one_declared_value_and_only_save_changes_disk(cx: &mut TestAppContext) {
+    use std::{fs, path::Path};
+    let root = hbs_testkit::scratch_dir("bench-editor");
+    let pack = root.join("product/demo");
+    fs::create_dir_all(pack.join("types")).unwrap();
+    fs::create_dir_all(pack.join("commands")).unwrap();
+    const DEMO: &str =
+        include_str!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/fan.driver.toml");
+    fs::write(
+        pack.join("pack.toml"),
+        include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/pack.toml"),
+    )
+    .unwrap();
+    fs::write(
+        pack.join("types/fan.type.toml"),
+        include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/types/fan.type.toml"),
+    )
+    .unwrap();
+    fs::write(
+        pack.join("commands/fan.hbt"),
+        include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/commands/fan.hbt"),
+    )
+    .unwrap();
+    fs::write(
+        pack.join("fan.driver.toml"),
+        format!("settings = {{ gain = {{ type = 'int', range = '1 .. 9' }} }}\n{DEMO}"),
+    )
+    .unwrap();
+    let bench = root.join("settings.bench.toml");
+    let original = include_str!("../../../../fixtures/s4/bench/settings.bench.toml")
+        .replace("example.probe", "demo.fan_ascii");
+    fs::write(&bench, &original).unwrap();
+    let docs = cx.new(Documents::new);
+    let project = cx.new(|cx| Project::new(docs.clone(), ScanLimits::PRODUCT, cx));
+    let regs = cx.new(|cx| {
+        Registries::new(
+            PackPlaceInputs::new(Arc::<Path>::from(root.join("product"))),
+            project.clone(),
+            docs.clone(),
+            cx,
+        )
+    });
+    docs.update(cx, |d, cx| d.open(&bench, cx)).unwrap();
+    let station = cx.new(|cx| Station::new(None, cx));
+    cx.run_until_parked();
+    let id = docs.read_with(cx, |d, _| d.ids()[0]);
+    let window = cx.open_window(size(px(780.), px(520.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        BenchEditor::new(
+            BenchEditorServices {
+                documents: docs.clone(),
+                registries: regs.clone(),
+                station: station.clone(),
+            },
+            id,
+            look,
+            0,
+            window,
+            cx,
+        )
+    });
+    let editor = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    visual.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let frame = editor.read(cx).frame(cx);
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|r| r.label.as_deref() == Some("sensor · gain")
+                    && r.detail.as_deref().is_some_and(|s| s.contains("1 .. 9"))),
+            "{frame:?}"
+        );
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|r| r.label.as_deref() == Some("sensor · extra")
+                    && r.detail.as_deref().is_some_and(|s| s.contains("'원문'")))
+        );
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|row| row.label.as_deref() == Some("sensor · 드라이버")
+                    && row
+                        .detail
+                        .as_deref()
+                        .is_some_and(|text| text.contains("demo.fan_ascii")
+                            && text.contains("제품 자리(미검증)")))
+        );
+        editor.update(cx, |e, cx| {
+            e.select(0, w, cx);
+            e.apply("7".into(), cx)
+        });
+    });
+    visual.run_until_parked();
+    let expected = original.replace("gain = 2", "gain = 7");
+    visual.update(|_, cx| {
+        assert_eq!(
+            docs.read(cx).snapshot(id).unwrap().text.as_bytes(),
+            expected.as_bytes()
+        );
+        assert_eq!(fs::read(&bench).unwrap(), original.as_bytes());
+        docs.update(cx, |d, cx| d.undo(id, cx)).unwrap();
+        assert_eq!(
+            docs.read(cx).snapshot(id).unwrap().text.as_bytes(),
+            original.as_bytes()
+        );
+        docs.update(cx, |d, cx| d.redo(id, cx)).unwrap();
+        docs.update(cx, |d, cx| d.save(id, cx)).unwrap();
+    });
+    visual.run_until_parked();
+    assert_eq!(fs::read(&bench).unwrap(), expected.as_bytes());
+    #[cfg(feature = "fixtures")]
+    {
+        visual.update(|w, cx| {
+            let mut snapshot = (*station.read(cx).snapshot()).clone();
+            snapshot.bench.connection = Some(7);
+            snapshot.bench.observation = Some(Arc::new(BenchObservation {
+                idle_time: None,
+                session: 7,
+                revision: Some(1),
+                closed: false,
+                state: Known::Known(BenchPhase::Armed),
+                fingerprint: Some("c".repeat(64)),
+                permit: None,
+                evidence: vec![],
+                detail: None,
+                devices: vec![],
+                channels: vec![],
+            }));
+            station.update(cx, |s, cx| hbs_station::fixtures::publish(s, snapshot, cx));
+            editor.update(cx, |e, cx| {
+                e.select(0, w, cx);
+                e.apply("8".into(), cx);
+            });
+        });
+        visual.run_until_parked();
+        visual.update(|_, cx| {
+            assert_eq!(
+                docs.read(cx).snapshot(id).unwrap().text.as_bytes(),
+                expected.as_bytes()
+            );
+        });
+        assert_eq!(fs::read(&bench).unwrap(), expected.as_bytes());
+    }
+}
+
+#[gpui::test]
+fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state(
+    cx: &mut gpui::TestAppContext,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let win = cx.open_window(gpui::size(gpui::px(700.), gpui::px(460.)), |w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        BenchPanel::new(station.clone(), look, 0, cx)
+    });
+    let panel = win.root(cx).unwrap();
+    let start = std::time::Instant::now();
+    panel.update(cx, |v, cx| {
+        v.clock = Some((
+            start,
+            hbs_station::BenchIdleTime {
+                observed_ns: 3_500_000_000,
+                deadline_ns: 10_000_000_000,
+            },
+        ));
+        v.refresh_clock(start + std::time::Duration::from_millis(2010), cx);
+        assert_eq!(
+            v.countdown.as_deref(),
+            Some("유휴 한계까지 약 5초 · 엔진 시각 표본과 화면 경과 시간")
+        );
+        assert!(v.tick.is_some());
+        v.refresh_clock(start + std::time::Duration::from_secs(7), cx);
+        assert_eq!(
+            v.countdown.as_deref(),
+            Some("유휴 한계 도달 · 엔진 관찰 대기")
+        );
+        assert!(v.tick.is_none());
+        v.clock = None;
+        v.refresh_clock(start, cx);
+        assert!(v.countdown.is_none() && v.tick.is_none());
+    });
+}

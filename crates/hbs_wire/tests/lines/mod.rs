@@ -1019,3 +1019,43 @@ fn a_line_is_written_without_white_space_or_line_end() {
     let spaced = pass_line(32).replace(',', " ,\t").replace(':', " : ");
     assert_eq!(event("spaced tail", &spaced), events_pass()[31]);
 }
+
+#[test]
+fn a_pack_note_and_a_declared_result_keep_separate_origins_in_the_record() {
+    use hbs_schema::{Nanos, Origin, Source};
+    let mut lines = include_str!("../../../../fixtures/s5/control/command-values.lines").lines();
+    assert_eq!(lines.next(), Some("hbs-lines 1 record"));
+    let units = UnitTable::product();
+    for (n, label, value, origin, at) in [
+        (4, "first_sample", 12, None, 15),
+        (5, "voltage", 24, Some(Origin::Acknowledged), 16),
+    ] {
+        let line = lines.next().unwrap();
+        let ev = decode_line(line, &units).unwrap();
+        assert!(ev.unknown_fields.is_empty());
+        assert_eq!(ev.value.n, n);
+        assert_eq!(ev.value.source, Source::Bench);
+        let EventBody::CommandValue(note) = &ev.value.body else {
+            panic!("code observation expected")
+        };
+        assert_eq!(
+            (
+                &*note.command,
+                &*note.label,
+                note.origin,
+                note.at,
+                note.clock
+            ),
+            (
+                "acme.read_voltage@1",
+                label,
+                origin,
+                Nanos(at),
+                ClockName::Engine
+            )
+        );
+        assert_eq!(note.value, Value::Quantity(volts(value, 0)).into());
+        assert_eq!(encode_line(&ev.value, &units).unwrap(), line);
+    }
+    assert_eq!(lines.next(), None);
+}

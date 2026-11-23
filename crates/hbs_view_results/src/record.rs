@@ -83,7 +83,7 @@ pub(crate) fn input_path<'a>(results: &'a RunResults, digest: &Digest) -> Option
         .then(|| Path::new(&first.path))
 }
 struct Builder<'a> {
-    stage: &'static str,
+    stage: gpui::SharedString,
     record: &'a RunResults,
     rows: Vec<ResultRowRecord>,
     items: Vec<Item>,
@@ -117,7 +117,7 @@ impl Builder<'_> {
             self.items.push(Item::new(words::evidence(e), Icon::Info));
         }
         self.rows.push(ResultRowRecord {
-            stage: self.stage,
+            stage: self.stage.clone(),
             step: step.clone(),
             title: title.into(),
             verdict,
@@ -193,7 +193,7 @@ fn collect_iterations(
 }
 pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items {
     let refusal = r.refusal().map(|r| r.stage);
-    let stage = words::stage(refusal, r.header().target);
+    let stage = hbs_runs::stage_text(r.header().target, refusal);
     let mut events: HashMap<&StepRef, VecDeque<&RecordedVerdict>> = HashMap::new();
     for e in r.verdicts() {
         events
@@ -207,14 +207,14 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             .push_back(e);
     }
     let mut builder = Builder {
-        stage,
+        stage: stage.clone(),
         record: r,
         events,
         rows: Vec::new(),
         items: Vec::new(),
     };
     let h = r.header();
-    let source = words::source(h.target);
+    let source = words::source(r.result().source);
     builder.items.push(Item::new(
         format!(
             "{stage} · {} · 기록 · {} UTC · {source} · {}",
@@ -234,6 +234,12 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             ),
             Icon::Info,
         ));
+        if role.source == hbs_schema::Source::Bench && role.verification.is_empty() {
+            builder.items.push(Item::new(
+                format!("{} · 검증 수준 알 수 없음", role.role.as_str()),
+                Icon::Warning,
+            ));
+        }
         for c in &role.verification {
             builder.items.push(Item::new(
                 format!(
@@ -247,15 +253,15 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         }
     }
     if let Some(r) = r.refusal() {
-        let label = if matches!(
-            r.stage,
-            hbs_record::RefusalStage::StaticCheck | hbs_record::RefusalStage::Preflight
-        ) {
-            format!("{stage} · 거부")
-        } else {
-            format!("{stage} {} · 거부", r.stage.as_str())
-        };
-        builder.items.push(Item::new(label, Icon::Warning));
+        builder
+            .items
+            .push(Item::new(format!("{stage} · 거부"), Icon::Warning));
+        if let Some(reason) = &r.session {
+            builder.items.push(Item::new(
+                format!("벤치 실행 · {}", reason.detail),
+                Icon::Warning,
+            ));
+        }
         for d in &r.diagnostics {
             builder.items.push(Item::new(
                 format!(
@@ -374,6 +380,8 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         }
         builder.items.push(Item::new(text, Icon::Info));
         channels.push(ChannelRecord {
+            number: state.number,
+            source: state.source,
             role: c.role.as_str().into(),
             channel: c.channel.as_str().into(),
             state: c.state,

@@ -1,0 +1,5 @@
+hbs-debugger-operations 1
+wait|{"timeout":{"value":"30","unit":"s"}}
+addr|{"addr":{"as":"address","value":"4096"}}
+state_halted|"value":"halted"
+debugger_type|"type":"debugger@1"

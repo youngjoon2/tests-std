@@ -1,0 +1,6 @@
+hbs-transcript 1 injected serial inventory, no open
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"HOST_VERSION"},"manifest_sha256":"PACK_DIGEST"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"1"},"manifest_sha256":"PACK_DIGEST"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"driver.discover","params":{"driver":"demo.fan_ascii","transport":"serial"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"candidates":CANDIDATES}}
+! exit EXIT_CODE

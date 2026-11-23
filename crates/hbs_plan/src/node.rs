@@ -93,6 +93,8 @@ pub enum CallOrigin {
     File { file: u32 },
     /// A group of a pack, by its command id in the registry.
     Pack { id: CommandId },
+    /// A code command. Its body runs through the hosting connection rather than expanding group lines.
+    Code { id: CommandId },
     /// A group of the DUT profile's procedure file, by its index in the plan's files.
     Procedure { file: u32 },
 }
@@ -214,6 +216,13 @@ pub struct Observation {
 pub enum ObservedSource {
     /// A reading of a role.
     Reading(ObservedReading),
+    /// A single declared result of an external command invocation.
+    Code {
+        id: CommandId,
+        args: Vec<(Name, PlanValue)>,
+        roles: Vec<(Name, Name)>,
+        output: Name,
+    },
     /// A name a run fills in (`$idle`).
     Slot(SlotId),
 }

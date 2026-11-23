@@ -1,0 +1,502 @@
+//! Bench operations and window closure share the resident engine and its observed session.
+use super::{Assembly, finder::FinderKind, folder_root};
+use crate::NoticeLevel;
+use gpui::{AppContext, Context, Entity, SharedString, Subscription};
+use hbs_shell::{BenchCloseRequest, OneLine, Shell};
+use hbs_station::{BenchFiles, BenchRequest, SessionState, Station, StationEvent};
+use hbs_ui::modal::Modal;
+use hbs_view_bench::{ApprovalDialog, ApprovalPurpose, BenchAction, BenchPanel, ConnectionReview};
+use hbs_workspace::{ContextEvent, NavTarget};
+use std::{path::Path, sync::Arc};
+#[derive(Clone, Copy)]
+pub(super) enum PathPurpose {
+    Folder,
+    Document,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InspectStep {
+    Reading,
+    Engine,
+    Sent,
+}
+struct Inspection {
+    generation: u64,
+    connect: bool,
+    step: InspectStep,
+    files: Option<BenchFiles>,
+}
+#[derive(Default)]
+pub(super) struct BenchRuntime {
+    pub(super) change: Option<super::selection::WiringChange>,
+    path: Option<PathPurpose>,
+    inspection: Option<Inspection>,
+    review: Option<Entity<ConnectionReview>>,
+    close: Option<BenchCloseRequest>,
+}
+impl Assembly {
+    pub fn bench_panel(&self) -> Option<Entity<BenchPanel>> {
+        self.parts.bench.borrow().clone()
+    }
+    pub(super) fn register_bench_events(
+        &self,
+        shell: &Entity<Shell>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        let mut events = vec![
+            cx.subscribe(shell, |this, _, pick: &hbs_shell::ContextChoice, cx| {
+                this.pick_context(*pick, cx)
+            }),
+            cx.subscribe(&self.models.station, |this, _, event: &StationEvent, cx| {
+                if let StationEvent::Changed(_) = event {
+                    this.bench_changed(cx);
+                }
+            }),
+            cx.subscribe(
+                &self.models.context,
+                |this, _, ContextEvent::Changed(value), cx| {
+                    this.refresh_choices(cx);
+                    this.models.station.update(cx, |s, cx| {
+                        s.select_bench_files(value.dut.as_deref(), value.bench.as_deref(), cx)
+                    });
+                    if this
+                        .bench
+                        .inspection
+                        .as_ref()
+                        .is_some_and(|p| p.generation != value.generation)
+                    {
+                        this.bench.inspection = None;
+                        this.notice(NoticeLevel::Warning, "사전 점검이 낡음", cx);
+                    }
+                },
+            ),
+            cx.subscribe(shell, |this, _, request: &BenchCloseRequest, cx| {
+                let snapshot = this.models.station.read(cx).snapshot();
+                let bench = &snapshot.bench;
+                if bench.window_close_session() != Some(request.session()) {
+                    return;
+                }
+                this.bench.close = Some(request.clone());
+                if matches!(
+                    snapshot.session,
+                    SessionState::Ended(_) | SessionState::ControlEnded(_)
+                ) {
+                    this.review_bench_close("쓸 수 없음(열린 엔진 세션 없음)", cx);
+                    return;
+                }
+                if bench.connection.is_none() {
+                    this.review_bench_close("마지막 벤치 관찰", cx);
+                    return;
+                }
+                if let Err(e) = this
+                    .models
+                    .station
+                    .update(cx, |s, cx| s.request_bench(BenchRequest::Close, cx))
+                {
+                    if matches!(e, hbs_station::StationError::NoSession) {
+                        this.review_bench_close(&e.to_string(), cx);
+                    } else {
+                        this.finish_bench_close(Err(e.to_string()), cx);
+                    }
+                }
+            }),
+        ];
+        if let Some(panel) = self.bench_panel() {
+            events.push(cx.subscribe(&panel, |this, _, action: &BenchAction, cx| {
+                this.bench_action(*action, cx)
+            }));
+        }
+        events
+    }
+    pub(super) fn make_safe(&mut self, cx: &mut Context<Self>) {
+        let snap = self.models.station.read(cx).snapshot();
+        if snap.bench.can_request_safety() {
+            self.bench_request(BenchRequest::MakeSafe, cx);
+        }
+    }
+    fn bench_request(&mut self, request: BenchRequest, cx: &mut Context<Self>) {
+        if let Err(e) = self
+            .models
+            .station
+            .update(cx, |s, cx| s.request_bench(request, cx))
+        {
+            self.notice(NoticeLevel::Warning, e.to_string(), cx);
+        }
+    }
+    fn bench_action(&mut self, action: BenchAction, cx: &mut Context<Self>) {
+        if !action.enabled(&self.models.station.read(cx).snapshot().bench) {
+            self.notice(NoticeLevel::Warning, "현재 벤치 상태에서 쓸 수 없음", cx);
+            return;
+        }
+        match action {
+            BenchAction::Close => self.bench_request(BenchRequest::Close, cx),
+            BenchAction::MakeSafe => self.make_safe(cx),
+            BenchAction::Keep => self.bench_request(BenchRequest::Keep, cx),
+            BenchAction::Setup | BenchAction::Discover => {
+                let p = self.models.project.read(cx).state();
+                if let Some(root) = folder_root(&p) {
+                    self.setup_at(root, cx);
+                } else {
+                    self.welcome_action(hbs_view_welcome::WelcomeAction::SetUpBench, cx);
+                }
+            }
+            BenchAction::PickDocument => self.show_finder(FinderKind::Bench, cx),
+            BenchAction::OpenDocument => {
+                if let Some(path) = self.models.context.read(cx).snapshot().bench.clone() {
+                    self.open_document(&path, NavTarget::Start, cx);
+                } else {
+                    self.show_finder(FinderKind::Bench, cx);
+                }
+            }
+            BenchAction::Arm | BenchAction::IssuePermit => self.approval(
+                if action == BenchAction::Arm {
+                    ApprovalPurpose::Arm
+                } else {
+                    ApprovalPurpose::Permit
+                },
+                cx,
+            ),
+            BenchAction::Connect | BenchAction::Preflight => {
+                self.inspect(action == BenchAction::Connect, cx)
+            }
+        }
+    }
+    fn inspect(&mut self, connect: bool, cx: &mut Context<Self>) {
+        if self.bench.inspection.is_some() {
+            return;
+        }
+        let context = self.models.context.read(cx).snapshot();
+        let Some(dut) = context.dut.clone() else {
+            self.show_finder(FinderKind::Dut, cx);
+            return;
+        };
+        let Some(bench) = context.bench.clone() else {
+            self.show_finder(FinderKind::Bench, cx);
+            return;
+        };
+        let generation = context.generation;
+        self.bench.inspection = Some(Inspection {
+            generation,
+            connect,
+            step: InspectStep::Reading,
+            files: None,
+        });
+        let work =
+            cx.background_spawn(async move { hbs_workspace::saved_bench_files(&bench, &dut) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await.and_then(|(b, chain)| {
+                Station::bench_files(
+                    (&b.path, b.digest.hex()),
+                    &chain
+                        .iter()
+                        .map(|i| (i.path.as_ref(), i.digest.hex()))
+                        .collect::<Vec<_>>(),
+                )
+            });
+            let _ = this.update(cx, |this, cx| {
+                let Some(p) = this
+                    .bench
+                    .inspection
+                    .as_mut()
+                    .filter(|p| p.generation == generation && p.step == InspectStep::Reading)
+                else {
+                    return;
+                };
+                match result {
+                    Ok(files) => {
+                        p.files = Some(files);
+                        p.step = InspectStep::Engine;
+                        this.begin_inspect(cx);
+                    }
+                    Err(e) => {
+                        this.bench.inspection = None;
+                        this.notice(NoticeLevel::Error, e, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+    fn begin_inspect(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self
+            .bench
+            .inspection
+            .as_mut()
+            .filter(|p| p.step == InspectStep::Engine)
+        else {
+            return;
+        };
+        let Some(files) = p.files.clone() else {
+            return;
+        };
+        let snapshot = self.models.station.read(cx).snapshot();
+        let r = match snapshot.session {
+            SessionState::Idle | SessionState::Ended(_) => {
+                self.models.station.update(cx, |s, cx| s.start_session(cx))
+            }
+            SessionState::Ready => {
+                let dirty = self
+                    .models
+                    .documents
+                    .read(cx)
+                    .ids()
+                    .into_iter()
+                    .filter_map(|id| self.models.documents.read(cx).snapshot(id))
+                    .any(|d| {
+                        d.dirty
+                            && std::iter::once(&files.bench)
+                                .chain(&files.profile_chain)
+                                .any(|i| Path::new(&i.path) == d.path.as_ref())
+                    });
+                if dirty {
+                    self.bench.inspection = None;
+                    self.notice(
+                        NoticeLevel::Warning,
+                        "저장 안 됨 · 벤치 또는 DUT 프로필",
+                        cx,
+                    );
+                    return;
+                }
+                p.step = InspectStep::Sent;
+                self.models.station.update(cx, |s, cx| {
+                    s.request_bench(BenchRequest::Preflight(files), cx)
+                })
+            }
+            SessionState::Starting => return,
+            _ => Err(hbs_station::StationError::SessionBusy),
+        };
+        if let Err(e) = r {
+            self.bench.inspection = None;
+            self.notice(NoticeLevel::Error, e.to_string(), cx);
+        }
+    }
+    fn bench_changed(&mut self, cx: &mut Context<Self>) {
+        let snap = self.models.station.read(cx).snapshot();
+        let b = &snap.bench;
+        if let Some(q) = self.bench.close.as_ref() {
+            if matches!(
+                snap.session,
+                SessionState::Ended(_) | SessionState::ControlEnded(_)
+            ) {
+                self.review_bench_close("쓸 수 없음(열린 엔진 세션 없음)", cx);
+            } else if b.close_confirmed(q.session()) {
+                self.finish_bench_close(Ok(()), cx);
+            } else if b
+                .observation
+                .as_ref()
+                .is_some_and(|r| r.session == q.session() && r.closed)
+                || b.pending.is_none()
+            {
+                self.review_bench_close("마지막 벤치 관찰", cx);
+            }
+        }
+        self.publish_bench_status(cx);
+        self.refresh_choices(cx);
+        let Some(p) = &self.bench.inspection else {
+            return;
+        };
+        if p.step == InspectStep::Engine {
+            match snap.session {
+                SessionState::Ready => self.begin_inspect(cx),
+                SessionState::Ended(_) | SessionState::ControlEnded(_) => {
+                    self.bench.inspection = None;
+                    self.notice(NoticeLevel::Error, "사전 점검의 엔진 세션이 끝남", cx);
+                }
+                _ => (),
+            }
+        } else if p.step == InspectStep::Sent && b.pending.is_none() {
+            let p = self.bench.inspection.take();
+            if let Some(p) = p
+                && p.connect
+                && !b.preflight_stale
+                && !b.stale
+                && b.error.is_none()
+                && let (Some(files), Some(report)) = (p.files, b.preflight.clone())
+            {
+                self.connection_review(files, report, cx);
+            }
+        }
+    }
+    fn review_bench_close(&mut self, reason: &str, cx: &mut Context<Self>) {
+        let Some(q) = self.bench.close.take() else {
+            return;
+        };
+        let evidence = self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .close_review(q.session(), reason);
+        if let Some(Err(e)) = self.in_main_window(cx, |shell, w, cx| {
+            shell.update(cx, |s, cx| s.review_bench_close(&q, evidence, w, cx))
+        }) {
+            self.notice(NoticeLevel::Error, e.to_string(), cx);
+        }
+    }
+    fn finish_bench_close(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
+        let Some(q) = self.bench.close.take() else {
+            return;
+        };
+        let result = match result {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let Some(line) = OneLine::new(crate::status::one_line(&e)) else {
+                    return;
+                };
+                Err(line)
+            }
+        };
+        if let Some(Err(e)) = self.in_main_window(cx, |shell, w, cx| {
+            shell.update(cx, |s, cx| s.finish_bench_close(&q, result, w, cx))
+        }) {
+            self.notice(NoticeLevel::Error, e.to_string(), cx);
+        }
+    }
+    pub(super) fn publish_bench_status(&mut self, cx: &mut Context<Self>) {
+        let b = &self.models.station.read(cx).snapshot().bench;
+        let status: Option<SharedString> =
+            (b.connection.is_some() || b.stale || b.selection_changed).then(|| b.status().into());
+        if self.bench.close.is_none() {
+            self.in_main_window(cx, |shell, w, cx| {
+                shell.update(cx, |s, cx| {
+                    s.set_connected_bench(b.window_close_session(), w, cx)
+                })
+            });
+        }
+        self.in_main_window(cx, |shell, _, cx| {
+            shell.update(cx, |s, cx| s.set_bench_status(status.clone(), cx))
+        });
+        if let Some(v) = &self.settings_view {
+            v.update(cx, |v, cx| v.set_bench_status(status, cx));
+        }
+    }
+    fn approval(&mut self, purpose: ApprovalPurpose, cx: &mut Context<Self>) {
+        let Some(look) = self.main_appearance.clone() else {
+            return;
+        };
+        let station = self.models.station.clone();
+        let Some(id) = hbs_shell::DialogId::new("hbstudio.bench.approval") else {
+            return;
+        };
+        let result = self.in_main_window(cx, |shell, w, cx| {
+            let view = ApprovalDialog::open(station, purpose, look, w, cx)?;
+            shell
+                .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>(view)
+        });
+        match result {
+            Some(Ok(view)) => cx
+                .subscribe(
+                    &view,
+                    move |this, _, _: &hbs_view_bench::ApprovalClosed, cx| {
+                        if let Some(Err(e)) = this.in_main_window(cx, |shell, w, cx| {
+                            shell.update(cx, |s, cx| s.close_dialog(&id, w, cx))
+                        }) {
+                            this.notice(NoticeLevel::Warning, e.to_string(), cx);
+                        }
+                    },
+                )
+                .detach(),
+            Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
+            None => (),
+        }
+    }
+    fn connection_review(
+        &mut self,
+        files: BenchFiles,
+        report: Arc<hbs_station::BenchObservation>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(look) = self.main_appearance.clone() else {
+            return;
+        };
+        let station = self.models.station.clone();
+        let context = self.models.context.clone();
+        let result = self.in_main_window(cx, |shell, w, cx| {
+            let spec = ConnectionReview::spec()?;
+            let view = cx
+                .new(|cx| ConnectionReview::new(station, context, files, report, look.clone(), cx));
+            let modal = cx.new(|cx| Modal::new(spec, look, w, cx).with_content(view.clone()));
+            shell
+                .update(cx, |s, cx| {
+                    s.open_prompt_modal("hbstudio.bench.connect", modal, w, cx)
+                })
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>(view)
+        });
+        match result {
+            Some(Ok(v)) => self.bench.review = Some(v),
+            Some(Err(e)) => self.notice(NoticeLevel::Warning, e, cx),
+            None => (),
+        }
+    }
+    pub(super) fn before_path(&mut self, purpose: PathPurpose, cx: &mut Context<Self>) -> bool {
+        if self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_none()
+        {
+            return false;
+        }
+        // A palette/menu command already owns the main window until its dispatch returns.
+        let weak = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = weak.update(cx, |this, cx| this.path_warning(purpose, cx));
+        });
+        true
+    }
+    fn path_warning(&mut self, purpose: PathPurpose, cx: &mut Context<Self>) {
+        let spec = hbs_ui::modal::ModalSpec::new(
+            "시스템 경로 창".into(),
+            "시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없습니다."
+                .into(),
+            None,
+            vec!["취소".into(), "경로 창 열기".into()],
+            0,
+            0,
+        );
+        match spec {
+            Ok(spec) => match self.in_main_window(cx, |shell, w, cx| {
+                shell.update(cx, |s, cx| {
+                    s.open_prompt("hbstudio.system-path", spec, w, cx)
+                })
+            }) {
+                Some(Ok(())) => self.bench.path = Some(purpose),
+                Some(Err(e)) => self.notice(NoticeLevel::Warning, e.to_string(), cx),
+                None => self.notice(NoticeLevel::Warning, "쓸 수 없음(주 창 없음)", cx),
+            },
+            Err(e) => self.notice(NoticeLevel::Error, e.to_string(), cx),
+        }
+    }
+    pub(super) fn bench_answer(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {
+        if self.selection_answer(id, choice, cx) {
+            return true;
+        }
+        if id == "hbstudio.system-path" {
+            if let Some(kind) = self.bench.path.take()
+                && choice == 1
+            {
+                match kind {
+                    PathPurpose::Folder => self.system_folder(cx),
+                    PathPurpose::Document => self.system_new_document(cx),
+                }
+            }
+            return true;
+        }
+        if id != "hbstudio.bench.connect" {
+            return false;
+        }
+        let Some(review) = self.bench.review.take() else {
+            return true;
+        };
+        if let Err(e) = review.update(cx, |v, cx| v.answer(choice, cx)) {
+            self.notice(NoticeLevel::Warning, e, cx);
+        }
+        true
+    }
+}

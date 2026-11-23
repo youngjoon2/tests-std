@@ -1,0 +1,10 @@
+hbs-slcan-session 2
+send|123|00FF|7431323332303046460d
+send_extended|123|00FF|54303030303031323332303046460d
+send_extended|800|09|5430303030303830303130390d
+passive|subscribe||7431323332303046460d
+passive|close||
+safe|close-request|430d|0d
+safe|status-query|660d|6643362d2d300d
+reject|standalone|07
+reject|partial|743107

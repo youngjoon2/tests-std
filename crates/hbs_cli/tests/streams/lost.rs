@@ -41,7 +41,8 @@ use hbs_wire::WireError;
 
 use super::{Project, S1_BOOT, S1_BOOT_RUN, copy_project, journal, sent};
 use crate::support::{
-    Simulator, case_folder, install, lines_of, record_lines, run_folder, supervised,
+    Simulator, case_folder, frozen_install as install, lines_of, record_lines, run_folder,
+    supervised,
 };
 
 /// The request the message comes under: `main.current` at 100 ms.

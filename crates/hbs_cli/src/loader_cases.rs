@@ -1091,8 +1091,7 @@ fn each_registry_problem_row_shows_its_line() {
                     "\n[[driver]]\nid = \"coded.run\"\nimplements = [\"relay@1\"]\nrun = { program = \"bin/x.exe\" }\n",
                 );
                 vec![Want::Is(
-                    "hbs: 팩 coded(project): 코드를 선언한 팩이다. 이 단계에는 쓰지 않는다"
-                        .to_owned(),
+                    "hbs: 팩 coded(project): 쓸 수 없음(실행 드라이버 호스트가 없음)".to_owned(),
                 )]
             }),
         ),

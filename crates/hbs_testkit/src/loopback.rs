@@ -7,7 +7,7 @@ use std::{
     net::{Ipv4Addr, TcpListener},
     path::Path,
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         mpsc::{self, Receiver},
     },
     thread,
@@ -34,7 +34,24 @@ struct Progress {
     received: usize,
     written: usize,
     connected: bool,
+    ended: bool,
     exchanges: usize,
+    held_reply: Option<Barrier>,
+}
+
+#[derive(Clone, Copy)]
+enum Barrier {
+    Received(usize),
+    Exchange(usize),
+}
+
+impl Barrier {
+    fn holds(self, received: usize, exchange: usize) -> bool {
+        match self {
+            Self::Received(at) => at == received,
+            Self::Exchange(index) => index == exchange,
+        }
+    }
 }
 
 /// Owns the completion observation, not a product listener. Dropping never waits.
@@ -43,11 +60,39 @@ pub struct LoopbackPeer {
     deadline: Instant,
     done: Receiver<io::Result<()>>,
     progress: Arc<Mutex<Progress>>,
+    changed: Arc<Condvar>,
 }
 
 /// Binds only 127.0.0.1, creates a new journal and serves one connection in a worker.
 /// Panics before binding outside a supervised worker, and on setup or completion failure.
 pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) -> LoopbackPeer {
+    start_script(Script::Counts(exchanges), journal, limit)
+}
+
+enum Script {
+    Counts(Vec<Exchange>),
+    Lines {
+        turns: Vec<(&'static str, &'static str)>,
+        aside: &'static str,
+    },
+}
+
+/// Full LF-delimited requests and their raw replies. The sole aside line can repeat
+/// without advancing the script (e.g. watchdog kicks). All bytes go to the journal.
+pub fn loopback_lines(
+    turns: Vec<(&'static str, &'static str)>,
+    aside: &'static str,
+    journal: &Path,
+    limit: Duration,
+) -> LoopbackPeer {
+    assert!(!aside.is_empty() && aside.ends_with('\n'));
+    assert!(turns.iter().all(|(command, _)| command.lines().count() == 1
+        && command.ends_with('\n')
+        && *command != aside));
+    start_script(Script::Lines { turns, aside }, journal, limit)
+}
+
+fn start_script(script: Script, journal: &Path, limit: Duration) -> LoopbackPeer {
     if !supervisor::in_worker() {
         panic!(
             "loopback_peer was called outside a supervised worker; call supervise first in the test"
@@ -72,15 +117,22 @@ pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) 
             panic!("loopback peer on 127.0.0.1:{port}: writing journal failed: {error}")
         });
     let progress = Arc::new(Mutex::new(Progress {
-        exchanges: exchanges.len(),
+        exchanges: match &script {
+            Script::Counts(rows) => rows.len(),
+            Script::Lines { turns, .. } => turns.len(),
+        },
         ..Progress::default()
     }));
     let state = progress.clone();
+    let changed = Arc::new(Condvar::new());
+    let wake = changed.clone();
     let (send, done) = mpsc::channel();
     thread::Builder::new()
         .name("loopback peer".to_owned())
         .spawn(move || {
-            let result = serve(listener, exchanges, file, &state);
+            let result = serve(listener, script, file, &state, &wake, deadline);
+            state.lock().unwrap_or_else(|e| e.into_inner()).ended = true;
+            wake.notify_all();
             let _ = send.send(result);
         })
         .unwrap_or_else(|error| {
@@ -91,12 +143,63 @@ pub fn loopback_peer(exchanges: Vec<Exchange>, journal: &Path, limit: Duration) 
         deadline,
         done,
         progress,
+        changed,
     }
 }
 
 impl LoopbackPeer {
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Hold the reply at a cumulative receive boundary until the test releases it.
+    /// Install the barrier before starting the client.
+    pub fn hold_reply(&self, at: usize) {
+        self.hold(Barrier::Received(at));
+    }
+
+    /// Hold a zero-based exchange (including unsolicited data with no new request bytes).
+    pub fn hold_exchange(&self, index: usize) {
+        self.hold(Barrier::Exchange(index));
+    }
+
+    fn hold(&self, barrier: Barrier) {
+        let mut state = self
+            .progress
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        assert!(!state.connected && state.held_reply.is_none());
+        state.held_reply = Some(barrier);
+    }
+
+    pub fn release_reply(&self) {
+        assert!(
+            self.progress
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .held_reply
+                .take()
+                .is_some()
+        );
+        self.changed.notify_all();
+    }
+
+    /// Wait for these exact byte-count boundaries before triggering a cancellation or EOF.
+    pub fn wait_received(&self, count: usize) {
+        let state = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(
+                state,
+                self.deadline.saturating_duration_since(Instant::now()),
+                |s| !s.ended && s.received < count,
+            )
+            .unwrap_or_else(|e| e.into_inner());
+        assert!(
+            state.received >= count,
+            "expected {count} bytes, received {}",
+            state.received
+        );
     }
 
     /// Waits for the peer to close and the journal to close, within the original limit.
@@ -127,9 +230,11 @@ impl LoopbackPeer {
 
 fn serve(
     listener: TcpListener,
-    exchanges: Vec<Exchange>,
+    script: Script,
     mut journal: File,
     progress: &Mutex<Progress>,
+    changed: &Condvar,
+    deadline: Instant,
 ) -> io::Result<()> {
     let (mut socket, _) = listener.accept()?;
     drop(listener);
@@ -137,6 +242,12 @@ fn serve(
         .lock()
         .map_err(|_| io::Error::other("progress lock poisoned"))?
         .connected = true;
+    let exchanges = match script {
+        Script::Counts(rows) => rows,
+        Script::Lines { turns, aside } => {
+            return serve_lines(socket, turns, aside, journal, progress, changed, deadline);
+        }
+    };
     let mut received = 0usize;
     let mut threshold = 0usize;
     let mut index = 0usize;
@@ -149,6 +260,29 @@ fn serve(
             if received < required {
                 break;
             }
+            let state = progress
+                .lock()
+                .map_err(|_| io::Error::other("progress lock poisoned"))?;
+            let (state, _) = changed
+                .wait_timeout_while(
+                    state,
+                    deadline.saturating_duration_since(Instant::now()),
+                    |s| {
+                        s.held_reply
+                            .is_some_and(|barrier| barrier.holds(required, index))
+                    },
+                )
+                .map_err(|_| io::Error::other("reply barrier poisoned"))?;
+            if state
+                .held_reply
+                .is_some_and(|barrier| barrier.holds(required, index))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "held loopback reply",
+                ));
+            }
+            drop(state);
             if let Err(error) = socket.write_all(&exchange.reply) {
                 if connection_ended(&error) {
                     return Ok(());
@@ -174,11 +308,80 @@ fn serve(
                     .lock()
                     .map_err(|_| io::Error::other("progress lock poisoned"))?
                     .received = received;
+                changed.notify_all();
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if connection_ended(&error) => return Ok(()),
             Err(error) => return Err(error),
         }
+    }
+}
+
+fn serve_lines(
+    mut socket: std::net::TcpStream,
+    turns: Vec<(&str, &str)>,
+    aside: &str,
+    mut journal: File,
+    progress: &Mutex<Progress>,
+    changed: &Condvar,
+    deadline: Instant,
+) -> io::Result<()> {
+    let mut turns = turns.into_iter();
+    let mut line = Vec::new();
+    let mut buf = [0; 1024];
+    loop {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "line script deadline"))?;
+        socket.set_read_timeout(Some(remaining))?;
+        socket.set_write_timeout(Some(remaining))?;
+        let n = socket.read(&mut buf)?;
+        if n == 0 {
+            return if turns.len() == 0 && line.is_empty() {
+                Ok(())
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "device command missing or partial",
+                ))
+            };
+        }
+        journal.write_all(&buf[..n])?;
+        journal.flush()?;
+        for byte in &buf[..n] {
+            if line.len() >= 65536 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "device line exceeds 64 KiB",
+                ));
+            }
+            line.push(*byte);
+            if *byte != b'\n' {
+                continue;
+            }
+            if line != aside.as_bytes() {
+                let (expected, reply) = turns
+                    .next()
+                    .ok_or_else(|| io::Error::other(format!("unexpected device line {line:?}")))?;
+                if line != expected.as_bytes() {
+                    return Err(io::Error::other(format!(
+                        "expected {expected:?}, received {line:?}"
+                    )));
+                }
+                socket.write_all(reply.as_bytes())?;
+                progress
+                    .lock()
+                    .map_err(|_| io::Error::other("progress lock poisoned"))?
+                    .written += 1;
+            }
+            line.clear();
+        }
+        progress
+            .lock()
+            .map_err(|_| io::Error::other("progress lock poisoned"))?
+            .received += n;
+        changed.notify_all();
     }
 }
 

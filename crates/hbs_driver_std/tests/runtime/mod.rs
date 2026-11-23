@@ -1,4 +1,6 @@
 #![cfg(test)]
+mod relay_eof;
+mod slcan;
 use hbs_testkit::{Limits, Role, Started};
 use std::{
     ffi::OsString,
@@ -89,14 +91,17 @@ impl Layout {
         } else {
             let driver = format!("example.{family}");
             let prefix = format!("pack|{driver}|sha256:");
-            let hash = include_str!("../../../../fixtures/s3/digests/conformance.txt")
+            let hashes = include_str!("../../../../fixtures/s4/transport/templates.digests");
+            let hash = hashes
                 .lines()
                 .find_map(|line| line.strip_prefix(&prefix))
                 .unwrap()
                 .to_owned();
             (
                 root().join("templates").join(family),
-                if family == "scpi_supply" {
+                if family == "slcan_can" {
+                    "can.driver.toml"
+                } else if family == "scpi_supply" {
                     "supply.driver.toml"
                 } else {
                     "relay.driver.toml"
@@ -789,7 +794,7 @@ fn rejected_identification_retains_the_exact_exception_frame_in_the_open_error()
     )
     .unwrap();
     // Independent SHA-256 over the two sorted file-digest lines of this test pack.
-    layout.hash = "85c06879d69c1e9bfdbdda63863199cf5a8ab0b91b54e47dd549207769a53457".into();
+    layout.hash = "27380a5cec30496a82e8e66810f8d670914629e41ee1e1c4a75d55aeacb51e1f".into();
     let mut process = layout.start();
     assert!(initialize(&mut process, &layout.hash).contains(data("has_result")));
     open(

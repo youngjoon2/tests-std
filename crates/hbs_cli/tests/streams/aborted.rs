@@ -43,7 +43,8 @@ use hbs_run_store::StoreError;
 
 use super::{Project, S3_CYCLE, S3_CYCLE_RUN, copy_project, journal, run_reference, sent};
 use crate::support::{
-    Simulator, case_folder, install, lines_of, record_lines, run_folder, supervised,
+    Simulator, case_folder, frozen_install as install, lines_of, record_lines, run_folder,
+    supervised,
 };
 
 /// The capture's name in the edited `s3_cycle.hbt`.

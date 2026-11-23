@@ -171,7 +171,12 @@ impl Matcher<'_> {
             } => {
                 let name = name.clone();
                 let format = format.clone();
-                let ends = if let Some(width) = width {
+                let dynamic_width = match format {
+                    ValueFormat::SlcanId { extended } => Some(if extended { 9 } else { 4 }),
+                    ValueFormat::SlcanDlc => Some(1),
+                    _ => *width,
+                };
+                let ends = if let Some(width) = dynamic_width.as_ref() {
                     vec![position.saturating_add(*width)]
                 } else if let Some(Part::Literal(delimiter)) = self.parts.get(index + 1) {
                     if delimiter.is_empty() {

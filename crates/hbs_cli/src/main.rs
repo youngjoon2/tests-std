@@ -35,7 +35,7 @@ const PLAN_USAGE: &str = "사용법: hbs plan <test.hbt> --dut <file.dut.toml>";
 
 const ENGINE_USAGE: &str = "사용법: hbs engine";
 const PACK_USAGE: &str = "사용법: hbs pack test <폴더> | enable <폴더> [--interpreter <절대 경로>] | list [<프로젝트 폴더>]";
-const PROBE_USAGE: &str = "사용법: hbs probe --bench <파일>";
+const PROBE_USAGE: &str = "사용법: hbs probe --bench <파일> [--redacted]";
 const SAFE_USAGE: &str = "사용법: hbs safe --bench <파일>";
 
 /// The exit code of a usage error and of an executable whose own path is not known.
@@ -182,7 +182,15 @@ fn main() -> ExitCode {
             }
         };
         let code = match hbs_cli::engine_stdio().and_then(|stdio| {
-            hbs_cli::engine(&install, stdio, env!("CARGO_PKG_VERSION"), &mut stderr)
+            let root = hbs_machine_store::read::product_root(Ok(&folders))
+                .map_err(|e| hbs_cli::CliError::Machine(Box::new(e)))?;
+            hbs_cli::engine_at(
+                &install,
+                stdio,
+                env!("CARGO_PKG_VERSION"),
+                &mut stderr,
+                root,
+            )
         }) {
             Ok(code) => code as u8,
             Err(error) => {

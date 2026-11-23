@@ -18,6 +18,17 @@ use hbs_ui::{
 };
 use std::{cell::Cell, rc::Rc};
 
+struct ReviewBody;
+impl Render for ReviewBody {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("review-body")
+            .debug_selector(|| "review-body".into())
+            .h(px(25.))
+            .child("채널 A · 확인됨")
+    }
+}
+
 struct ModalHost {
     appearance: Entity<UiAppearance>,
     modal: Entity<Modal>,
@@ -75,7 +86,10 @@ fn spec() -> ModalSpec {
 fn open(cx: &mut TestAppContext, outer_keys: &[&'static str]) -> Fixture {
     let mut harness = Harness::new(cx, outer_keys, |appearance, window, cx| {
         cx.new(|cx| ModalHost {
-            modal: cx.new(|cx| Modal::new(spec(), appearance.clone(), window, cx)),
+            modal: cx.new(|cx| {
+                let body = cx.new(|_| ReviewBody);
+                Modal::new(spec(), appearance.clone(), window, cx).with_content(body)
+            }),
             appearance,
             before: focus_handle(1, cx),
             after: focus_handle(3, cx),
@@ -130,6 +144,8 @@ fn chosen(index: usize) -> ModalChosen {
 fn the_box_draws_its_answers_and_marks_the_initial_one_once_focused(cx: &mut TestAppContext) {
     let mut f = open(cx, &[]);
     let frame = f.frame();
+    let body = f.harness.bounds("review-body").unwrap();
+    assert!(body.size.height > px(0.) && body.bottom() <= frame.choices[0].top());
     assert_eq!(
         frame.focused, None,
         "no answer has focus before the host focuses the box"

@@ -123,6 +123,23 @@ impl MachineStore {
         })
     }
 
+    /// Insert a newly issued permit. A repeated name cannot overwrite an earlier grant.
+    pub fn issue_permit(&self, permit: Permit) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Permits, |data| {
+            let Data::Permits(entries) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Permits));
+            };
+            if entries.iter().any(|p| p.id == permit.id) {
+                return Err(conflict(
+                    &self.root,
+                    FileKind::Permits,
+                    "permit id already exists",
+                ));
+            }
+            entries.push(permit);
+            Ok(())
+        })
+    }
     pub fn read_permit(&self, id: &Name) -> Result<Option<Permit>, StoreError> {
         let Data::Permits(entries) = load(&self.root, FileKind::Permits)? else {
             return Err(wrong_kind(&self.root, FileKind::Permits));

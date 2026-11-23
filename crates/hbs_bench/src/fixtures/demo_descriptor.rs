@@ -222,6 +222,8 @@ pub fn descriptor_demo_fan() -> Descriptor {
         }),
         settings: Vec::new(),
         target: Vec::new(),
+        unverified_template: false,
+        normal_open: None,
         open_effects: vec![at(OpenEffect::ControlLines, "\"control_lines\"", 0)],
         identify: IdentifyDecl::Query(Exchange {
             query: line("ID?", 0),
@@ -288,8 +290,7 @@ pub fn descriptor_demo_fan() -> Descriptor {
         health: None,
         streams: vec![StreamTemplate {
             name: member("stream", "alarm"),
-            start: line("ALARM ON", 0),
-            stop: line("ALARM OFF", 0),
+            commands: Some((line("ALARM ON", 0), line("ALARM OFF", 0))),
             reply: template(
                 0,
                 vec![
@@ -323,6 +324,7 @@ pub fn descriptor_demo_fan() -> Descriptor {
             }],
         }],
         sim: Some(SimTable {
+            samples: Vec::new(),
             per_channel: false,
             state: vec![
                 state("target", SettingAtom::Text("0".into()), "\"0\""),

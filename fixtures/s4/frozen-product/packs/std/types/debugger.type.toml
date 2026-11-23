@@ -1,0 +1,248 @@
+type = "debugger@1"
+per_channel = false
+limit_kinds = ["voltage"]
+
+[safe]
+default = "leave"
+[safe.position.leave]
+[safe.position.halt]
+verb = "halt"
+confirm = "state == halted"
+[safe.position.disconnect]
+verb = "disconnect"
+confirm = "state == disconnected"
+
+[verb.connect]
+effect = "stimulate"
+confirmed_by = "state"
+
+[verb.disconnect]
+effect = { toward_safe = "de_energize", otherwise = "stimulate" }
+confirmed_by = "state"
+
+[verb.reset]
+effect = "stimulate"
+confirmed_by = "state"
+[verb.reset.param.mode]
+type = "(halt|run)"
+
+[verb.halt]
+effect = { toward_safe = "de_energize", otherwise = "stimulate" }
+confirmed_by = "state"
+
+[verb.go]
+effect = "stimulate"
+confirmed_by = "state"
+
+[verb.step]
+effect = "stimulate"
+
+[verb.wait_halt]
+effect = "stimulate"
+timing = "blocks"
+timed_by = "timeout"
+[verb.wait_halt.param.timeout]
+type = "duration"
+
+[verb.write8]
+effect = "destructive"
+[verb.write8.param.addr]
+type = "address"
+span = 1
+[verb.write8.param.value]
+type = "int"
+
+[verb.write16]
+effect = "destructive"
+[verb.write16.param.addr]
+type = "address"
+span = 2
+[verb.write16.param.value]
+type = "int"
+
+[verb.write32]
+effect = "destructive"
+[verb.write32.param.addr]
+type = "address"
+span = 4
+[verb.write32.param.value]
+type = "int"
+
+[verb.write64]
+effect = "destructive"
+[verb.write64.param.addr]
+type = "address"
+span = 8
+[verb.write64.param.value]
+type = "int"
+
+[verb.write_reg]
+effect = "destructive"
+[verb.write_reg.param.name]
+type = "text"
+[verb.write_reg.param.value]
+type = "int"
+
+[verb.break_set]
+effect = "stimulate"
+[verb.break_set.param.addr]
+type = "address"
+
+[verb.break_clear]
+effect = "stimulate"
+[verb.break_clear.param.addr]
+type = "address"
+
+[reading.state]
+class = "level"
+values = ["running", "halted", "disconnected", "unknown"]
+not_known = ["unknown"]
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.read8]
+class = "level"
+type = "int"
+origin = "measured"
+poll_period = "100 ms"
+[reading.read8.param.addr]
+type = "address"
+[reading.read8.param.mask]
+type = "int"
+default = "0xFF"
+
+[reading.read16]
+class = "level"
+type = "int"
+origin = "measured"
+poll_period = "100 ms"
+[reading.read16.param.addr]
+type = "address"
+[reading.read16.param.mask]
+type = "int"
+default = "0xFFFF"
+
+[reading.read32]
+class = "level"
+type = "int"
+origin = "measured"
+poll_period = "100 ms"
+[reading.read32.param.addr]
+type = "address"
+[reading.read32.param.mask]
+type = "int"
+default = "0xFFFFFFFF"
+
+[reading.read64]
+class = "level"
+type = "int"
+origin = "measured"
+poll_period = "100 ms"
+[reading.read64.param.addr]
+type = "address"
+[reading.read64.param.mask]
+type = "int"
+default = "0xFFFFFFFFFFFFFFFF"
+
+[reading.reg]
+class = "level"
+type = "int"
+origin = "measured"
+poll_period = "100 ms"
+[reading.reg.param.name]
+type = "text"
+[reading.reg.param.mask]
+type = "int"
+default = "0xFFFFFFFFFFFFFFFF"
+
+[reading.halted]
+class = "event"
+origin = "measured"
+default_field = "reason"
+[reading.halted.field.reason]
+values = ["request", "breakpoint", "step", "fault", "unknown"]
+not_known = ["unknown"]
+[reading.halted.field.pc]
+type = "address"
+
+[group.flash.verb.load]
+effect = "destructive"
+timing = "uninterruptible"
+[group.flash.verb.load.param.image]
+type = "image"
+[group.flash.verb.load.param.verify]
+type = "bool"
+default = "true"
+[group.flash.reading.image]
+class = "level"
+values = ["none", "loaded", "unknown"]
+not_known = ["unknown"]
+origin = "commanded"
+poll_period = "100 ms"
+
+[group.symbols.reading.var]
+class = "level"
+type = "int"
+origin = "measured"
+poll_period = "100 ms"
+[group.symbols.reading.var.param.name]
+type = "text"
+
+[group.script.verb.run]
+effect = "unguarded"
+[group.script.verb.run.param.text]
+type = "text"
+
+[group.trace.stream.trace]
+
+[group.target_power.verb.power_on]
+effect = "energize"
+released_by = "power_off"
+[group.target_power.verb.power_on.param.voltage]
+type = "voltage"
+limit = "voltage"
+[group.target_power.verb.power_off]
+effect = "de_energize"
+
+[twin]
+state = { state = "disconnected", image = "none", reset_mode = "none" }
+groups = ["flash", "symbols"]
+[twin.table.memory]
+key = "address"
+value = "int"
+[twin.table.symbol]
+key = "text"
+value = "int"
+[twin.verb.connect]
+set = { state = "halted" }
+[twin.verb.disconnect]
+set = { state = "disconnected" }
+[twin.verb.reset]
+set = { reset_mode = "{mode}" }
+[twin.verb.halt]
+set = { state = "halted" }
+emit = { halted = { reason = "request" } }
+[twin.verb.go]
+set = { state = "running" }
+[twin.verb.load]
+set = { image = "loaded" }
+[twin.reading.state]
+value = "state"
+[twin.reading.read8]
+value = "memory[{addr}] & {mask}"
+[twin.reading.read16]
+value = "memory[{addr}] & {mask}"
+[twin.reading.read32]
+value = "memory[{addr}] & {mask}"
+[twin.reading.read64]
+value = "memory[{addr}] & {mask}"
+[twin.reading.image]
+value = "image"
+[twin.reading.var]
+value = "symbol[{name}]"
+[[twin.rule]]
+when = ["reset_mode == halt"]
+set = { state = "halted", reset_mode = "none" }
+[[twin.rule]]
+when = ["reset_mode == run"]
+set = { state = "running", reset_mode = "none" }

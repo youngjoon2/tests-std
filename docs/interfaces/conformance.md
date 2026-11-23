@@ -59,7 +59,7 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 
 ## 6. 실리는 템플릿과 표준 기대
 
-설치 `templates/<이름>/`의 네 팩은 발견 자리 밖에 있고 레지스트리/std digest에 들지 않는다. 모두 `템플릿(미검증)`이며 각 파일 머리에 표준과 지은 값을 가른다. 파일 및 pack digest 기준은 `fixtures/s3/digests/conformance.txt`다. 판 2는 Modbus 국번이 벤치에서 온다는 주석을 바로잡은 기술 파일과 팩의 해시를 갱신했다. 파일 SHA와 pack의 정렬된 `file <path> sha256:...` 줄 SHA를 독립 SHA-256으로 적었다. 기준 바이트는 드라이버 코덱 출력으로 만들지 않았다.
+설치 `templates/<이름>/`의 일곱 팩은 발견 자리 밖에 있고 레지스트리/std digest에 들지 않는다. 모두 `템플릿(미검증)`이며 각 파일 머리에 표준과 지은 값을 가른다. 현재 파일과 pack digest는 `fixtures/s4/transport/templates.digests` 판 2에 있다. 3단계 당시의 바이트 기준은 `fixtures/s3/digests/conformance.txt`에 있다. 3단계 기준 판 2는 Modbus 국번의 원천을 바로잡은 판이다. 4단계 기준 판 2는 일곱 기술 파일의 명시적 템플릿 지정을 포함한다. 파일 SHA와 pack의 정렬된 `file <path> sha256:...` 줄 SHA를 독립 SHA-256으로 적었다. 기준 바이트는 드라이버 코덱 출력으로 만들지 않았다.
 
 | 템플릿 | 표준인 몫 | 지은 몫 |
 |---|---|---|
@@ -67,6 +67,9 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 | modbus_relay | [Application V1.1b3](https://www.modbus.org/file/secure/modbusprotocolspecification.pdf) 6.1/6.5의 기능·PDU; [Serial V1.02](https://www.modbus.org/file/secure/modbusoverserial.pdf) 2.5.1/2.5.1.2/6.2.2의 RTU·CRC | 채널 0→코일 0, 손 세션의 device.open.unit = 1(기본값 아님), 통신 설정과 timeout, 접점 모델 |
 | ascii_relay | 설계 14장의 예제 문법이며 장비 표준 아님 | 명령·응답·채널 1..8·전송·접점 모델 전부 |
 | hex_relay | 장비 표준 없음 | 프레임·채널 0..7·응답·sum8 전부 |
+| slcan_can | ACCES의 고전 CAN 표준·확장 데이터, 원격 요청, O·C·f·CR·BEL | 예제의 115200 8N1, 250 ms, 자동 시작 꺼짐, 손 메모리 상대와 표본 |
+| hid_relay | Ontrak ADU100 출력 ID 1과 7바이트 본문, 보고서 크기 | 예제 기한 250 ms, 메모리 접점 모델과 초기값 |
+| scpi_serial_supply | SCPI 공통 질의와 출력·전압·전류 명령 | 시리얼 배선·포트 설정, 응답 기한과 이상적인 무부하 모델 |
 
 바이트 기대 줄마다 규격과 절 또는 `Invented`를 적는다. RTU의 선택 unit/coil이 포함된 전체 프레임은 그 선택을 전제로 규격 인코딩을 검사하는 값이며 해당 주소 대응이 규격이라는 뜻이 아니다. 템플릿의 통과는 실장비 검증 수준을 높이지 않는다.
 

@@ -212,6 +212,7 @@ impl Writer<'_> {
                 let origin = match &call.origin {
                     CallOrigin::File { file } => format!("file {file}"),
                     CallOrigin::Pack { id } => format!("pack {}", id.as_text()),
+                    CallOrigin::Code { id } => format!("code {}", id.as_text()),
                     CallOrigin::Procedure { file } => format!("procedure {file}"),
                 };
                 let mut text = format!("call {} from {origin}", call.name.as_str());
@@ -375,6 +376,19 @@ impl Writer<'_> {
                 if let Some(period) = reading.effective_period {
                     let _ = write!(text, " effective {}", nanos_text(period));
                 }
+                text
+            }
+            ObservedSource::Code {
+                id,
+                args,
+                roles,
+                output,
+            } => {
+                let mut text = format!("call {}", id.as_text());
+                for (param, role) in roles {
+                    let _ = write!(text, " {}=role({})", param.as_str(), role.as_str());
+                }
+                let _ = write!(text, "{} -> {}", self.args(args), output.as_str());
                 text
             }
             ObservedSource::Slot(slot) => self.slot(*slot),

@@ -197,10 +197,13 @@ fn history(out: Arc<Path>) -> HistoryState {
                 .map(|entry| {
                     let mut target = None;
                     let mut source = None;
+                    let mut refusal = None;
                     let folded = hbs_run_store::fold_run_with(&entry.folder, |event| {
                         if let EventBody::Header(header) = &event.body {
                             target = Some(header.target);
                             source = Some(event.source);
+                        } else if let EventBody::Refused(r) = &event.body {
+                            refusal = Some(r.stage);
                         }
                     });
                     let state = match folded {
@@ -214,6 +217,7 @@ fn history(out: Arc<Path>) -> HistoryState {
                         folder: entry.folder.into(),
                         started_utc: entry.started_utc.into(),
                         target,
+                        refusal,
                         source,
                         state,
                     }

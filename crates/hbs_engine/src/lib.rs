@@ -17,6 +17,7 @@
 
 mod arming;
 mod call;
+pub mod command;
 mod control;
 mod engine;
 mod fit;

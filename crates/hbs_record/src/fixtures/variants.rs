@@ -231,6 +231,7 @@ pub fn line_variants() -> Vec<Event> {
         header(),
         // 1: a refusal without a limit note, in each severity and layer the scenarios lack.
         EventBody::Refused(Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: vec![
                 diagnostic(

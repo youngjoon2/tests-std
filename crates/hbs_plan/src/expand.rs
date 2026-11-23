@@ -87,6 +87,11 @@ impl<'a> Binder<'a> {
         ctx: &Ctx,
         call: &'a Call,
     ) -> Option<(CallOrigin, CommandDef)> {
+        if let CommandLookup::Found(def) = self.registry.command(&call.name.value)
+            && matches!(def.kind, CommandKind::Code { .. })
+        {
+            return Some((CallOrigin::Code { id: def.id.clone() }, def.clone()));
+        }
         let target = self.resolve(ctx, call)?;
         let definition = self.definition(&target)?;
         Some((target.origin, definition))
@@ -458,6 +463,29 @@ impl<'a> Binder<'a> {
     /// a finding of the group's file, and the `call` line gets `call-has-errors` when one of
     /// them, or a script finding on the group's lines, stops a plan.
     pub(crate) fn call(&mut self, ctx: &Ctx, node: &'a Node, call: &'a Call) -> Option<PlanNode> {
+        let registry = self.registry;
+        if let CommandLookup::Found(def) = registry.command(&call.name.value)
+            && matches!(def.kind, CommandKind::Code { .. })
+        {
+            let (args, roles, _) =
+                self.call_arguments(ctx, written_arguments(&call.args, node), call, def)?;
+            let line = self.units.get(ctx.file)?.number(node.line)?;
+            let path = ctx.inside(ScopeSeg::Call(line)).path;
+            let (step, source) = self.place(ctx.file, node, &path)?;
+            let windows = self.windows_under(ctx, node, WindowAnchor::Call, false, None);
+            return Some(PlanNode {
+                step,
+                source,
+                kind: PlanNodeKind::Call(PlanCall {
+                    name: call.name.value.clone(),
+                    origin: CallOrigin::Code { id: def.id.clone() },
+                    args,
+                    roles,
+                    nodes: Vec::new(),
+                    windows,
+                }),
+            });
+        }
         let target = self.resolve(ctx, call)?;
         let key = target.group.key();
         if ctx.calls.contains(&key) {
@@ -479,7 +507,8 @@ impl<'a> Binder<'a> {
             self.report(ctx, PlanKind::CallHasErrors, node.range);
             return None;
         };
-        let (args, roles, names) = self.call_arguments(ctx, node, call, &def)?;
+        let (args, roles, names) =
+            self.call_arguments(ctx, written_arguments(&call.args, node), call, &def)?;
         let line = self.units.get(ctx.file)?.number(node.line)?;
         let inner_path = ctx.inside(ScopeSeg::Call(line)).path;
         let counter = self.new_counter();
@@ -648,10 +677,10 @@ impl<'a> Binder<'a> {
         clippy::type_complexity,
         reason = "the three lists a call binds, each in declared order; a struct of them would only rename the tuple"
     )]
-    fn call_arguments(
+    pub(crate) fn call_arguments(
         &mut self,
         ctx: &Ctx,
-        node: &'a Node,
+        arguments: Vec<&'a hbs_script::Argument>,
         call: &'a Call,
         def: &CommandDef,
     ) -> Option<(
@@ -667,7 +696,7 @@ impl<'a> Binder<'a> {
         let mut written_names: Vec<&Name> = Vec::new();
         let mut values: Vec<(Name, PlanValue, Known)> = Vec::new();
         let mut roles: Vec<(Name, Name)> = Vec::new();
-        for argument in written_arguments(&call.args, node) {
+        for argument in arguments {
             let name = &argument.name.value;
             let Some(param) = def.params.iter().find(|param| param.name == *name) else {
                 self.report(ctx, PlanKind::ArgUnknown, argument.name.range);
@@ -715,6 +744,19 @@ impl<'a> Binder<'a> {
             values.push((name.clone(), bound.value, bound.known));
         }
         for param in &def.params {
+            if matches!(def.kind, CommandKind::Code { .. })
+                && !written_names.contains(&&param.name)
+                && let ValueType::Role(required) = &param.value_type
+                && let RoleRef::Bound(bound) = self.role_of(ctx, &param.name)
+            {
+                if &bound.kind.id.name == required {
+                    roles.push((param.name.clone(), bound.name.clone()));
+                } else {
+                    self.report(ctx, PlanKind::ValueType, call.name.range);
+                    complete = false;
+                }
+                continue;
+            }
             if param.required && !written_names.contains(&&param.name) {
                 self.report(ctx, PlanKind::ArgMissing, call.name.range);
                 complete = false;

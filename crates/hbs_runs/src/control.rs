@@ -31,7 +31,12 @@ fn message(request: &RunRequest) -> Result<StartRequest, RunError> {
         RunScope::Test(title) => (vec![title.to_string()], Vec::new()),
         RunScope::Tag(name) => (Vec::new(), vec![name.as_str().into()]),
     };
+    let (target, bench_session) = match request.target {
+        RunTarget::Simulated => (Target::Simulated, None),
+        RunTarget::Bench { session } => (Target::Bench, Some(session)),
+    };
     Ok(StartRequest {
+        bench_session,
         tests: vec![input(&request.file)?],
         profile_chain: request
             .profile_chain
@@ -39,7 +44,7 @@ fn message(request: &RunRequest) -> Result<StartRequest, RunError> {
             .map(input)
             .collect::<Result<_, _>>()?,
         input_sha256: request.input_digest.hex().into(),
-        target: Known::Known(Target::Simulated),
+        target: Known::Known(target),
         selection: Selection { tests, tags },
         output_parent: wire_path(&request.out)?,
     })
@@ -333,6 +338,7 @@ mod tests {
             digest: digest.clone(),
         };
         let mut request = RunRequest {
+            target: RunTarget::Simulated,
             file: file.clone(),
             scope: RunScope::File,
             inputs: Arc::from([file, leaf.clone(), parent.clone()]),
@@ -368,6 +374,16 @@ mod tests {
             assert_eq!(header.input_sha256, sha);
             assert_eq!(header.output_parent, "example/out");
             assert_eq!(header.target, Known::Known(Target::Simulated));
+            assert_eq!(header.bench_session, None);
+            request.target = RunTarget::Bench { session: 42 };
+            let bench = message(&request).unwrap();
+            assert_eq!(bench.target, Known::Known(Target::Bench));
+            assert_eq!(bench.bench_session, Some(42));
+            assert_eq!(bench.selection, header.selection);
+            assert_eq!(bench.tests, header.tests);
+            assert_eq!(bench.profile_chain, header.profile_chain);
+            assert_eq!(bench.input_sha256, header.input_sha256);
+            request.target = RunTarget::Simulated;
         }
     }
 }

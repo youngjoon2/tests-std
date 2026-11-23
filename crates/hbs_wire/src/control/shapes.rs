@@ -9,6 +9,8 @@ use hbs_schema::StepRef;
 pub struct Initialize {
     pub protocol: u32,
     pub client: PeerInfo,
+    /// Explicit opt-in to bench control while preserving the frozen simulation handshake.
+    pub bench_control: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +35,8 @@ pub struct Selection {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Start {
+    /// Required for the bench target; absent for a simulated run.
+    pub bench_session: Option<u64>,
     pub tests: Vec<InputFile>,
     /// Selected leaf profile first, followed by its parents in extends order.
     pub profile_chain: Vec<InputFile>,

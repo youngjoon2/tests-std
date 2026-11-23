@@ -1,0 +1,310 @@
+use super::*;
+use gpui::{Focusable, TestAppContext, VisualTestContext, px, size};
+use hbs_station::{
+    BenchChannel, BenchDevice, DeviceIdentity, DevicePhase,
+    fixtures::{BenchBarrier, BenchCall, attach_bench, publish},
+};
+
+struct Host {
+    dialog: Entity<ApprovalDialog>,
+}
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+        self.dialog.clone()
+    }
+}
+fn report(phase: BenchPhase) -> BenchObservation {
+    let devices = [("supply", true, false), ("switch", false, true)]
+        .into_iter()
+        .map(|(name, a, b)| BenchDevice {
+            device: name.into(),
+            connection: name.into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Undeclared),
+            unreadable_protection: Some(a),
+            unverified_safety: Some(b),
+            evidence: vec![],
+        })
+        .collect();
+    let channels = ["supply", "switch"]
+        .into_iter()
+        .map(|name| BenchChannel {
+            device: name.into(),
+            endpoint: "out".into(),
+            channel: "1".into(),
+            role: Some(name.into()),
+            outcome: None,
+            detail: None,
+        })
+        .collect();
+    BenchObservation {
+        idle_time: None,
+        session: 4,
+        revision: Some(2),
+        closed: false,
+        state: Known::Known(phase),
+        fingerprint: Some("a".repeat(64)),
+        devices,
+        channels,
+        permit: None,
+        detail: None,
+        evidence: vec![BenchEvidence {
+            kind: Known::Known(hbs_station::EvidenceKind::RoleLimit),
+            source: Known::Known(hbs_station::EvidenceSource::Profile),
+            subject: hbs_station::EvidenceSubject {
+                profile: Some("parent".into()),
+                name: Some("voltage".into()),
+                ..Default::default()
+            },
+            origin: None,
+            clock: None,
+            requested: Some(hbs_station::EvidenceValue::Quantity {
+                value: hbs_schema::Decimal::parse("16")
+                    .unwrap_or_else(|e| panic!("fixture quantity: {e:?}")),
+                unit: "V".into(),
+            }),
+            observed: None,
+            detail: None,
+        }],
+    }
+}
+fn show(
+    cx: &mut TestAppContext,
+    mode: ApprovalPurpose,
+) -> (
+    VisualTestContext,
+    Entity<ApprovalDialog>,
+    Entity<Station>,
+    BenchBarrier,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let peer = BenchBarrier::default();
+    station.update(cx, |s, cx| {
+        attach_bench(s, 4, peer.clone(), cx);
+        let mut snap = (*s.snapshot()).clone();
+        snap.bench.connection = Some(4);
+        let mut observation = report(if mode == ApprovalPurpose::Arm {
+            BenchPhase::Disarmed
+        } else {
+            BenchPhase::Armed
+        });
+        if mode == ApprovalPurpose::Permit {
+            for device in &mut observation.devices {
+                device.unreadable_protection = Some(false);
+                device.unverified_safety = Some(false);
+            }
+        }
+        snap.bench.observation = Some(Arc::new(observation));
+        publish(s, snap, cx);
+    });
+    let w = cx.open_window(size(px(850.), px(680.)), |w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        let dialog = ApprovalDialog::open(station.clone(), mode, look.clone(), w, cx)
+            .unwrap_or_else(|e| panic!("{e}"));
+        w.focus(&dialog.focus_handle(cx), cx);
+        Host { dialog }
+    });
+    let root = w.root(cx).unwrap_or_else(|e| panic!("{e}"));
+    let mut v = VisualTestContext::from_window(w.into(), cx);
+    v.run_until_parked();
+    let dialog = v.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let host = root.read(cx);
+        assert!(host.dialog.focus_handle(cx).is_focused(w));
+        let frame = host.dialog.read(cx).frame(cx);
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|r| r.label.as_deref() == Some("역할 한계 · voltage")
+                    && r.detail.as_deref().is_some_and(|s| s.contains("DUT parent")
+                        && s.contains("16 V")
+                        && s.contains("관찰 알 수 없음")))
+        );
+        host.dialog.clone()
+    });
+    (v, dialog, station, peer)
+}
+fn toggle(
+    v: &mut VisualTestContext,
+    dialog: &Entity<ApprovalDialog>,
+    action: Exception,
+    device: &str,
+) {
+    v.update(|_, cx| {
+        let d = dialog.read(cx);
+        let id = d
+            .rows
+            .as_ref()
+            .and_then(|rows| {
+                rows.items
+                    .iter()
+                    .find(|(_, target)| target.as_ref() == Some(&(action, device.to_owned())))
+                    .map(|(r, _)| r.id.clone())
+            })
+            .unwrap_or_else(|| panic!("missing exception"));
+        d.tree
+            .clone()
+            .update(cx, |_, cx| cx.emit(TreeEvent::Activated { id }));
+    });
+    v.run_until_parked();
+}
+#[gpui::test]
+fn independent_device_choices_and_cancel_never_send_arming_for_an_unreviewed_device(
+    cx: &mut TestAppContext,
+) {
+    let (mut v, d, _, peer) = show(cx, ApprovalPurpose::Arm);
+    v.update(|_, cx| {
+        d.update(cx, |s, cx| {
+            s.answer(0, cx).unwrap();
+            assert!(s.answer(1, cx).is_err());
+        })
+    });
+    assert!(peer.next_call().is_none());
+    toggle(&mut v, &d, Exception::Safety, "switch");
+    v.update(|_, cx| assert!(d.update(cx, |s, cx| s.answer(1, cx)).is_err()));
+    assert!(peer.next_call().is_none());
+    toggle(&mut v, &d, Exception::Protection, "supply");
+    v.update(|_, cx| d.update(cx, |s, cx| s.answer(1, cx)).unwrap());
+    let Some(BenchCall::Arm(request, _reply)) = peer.next_call() else {
+        panic!("missing human request")
+    };
+    assert_eq!(
+        (
+            request.session,
+            request.fingerprint,
+            request.unreadable_protection,
+            request.unverified_safety
+        ),
+        (
+            4,
+            "a".repeat(64),
+            vec!["supply".into()],
+            vec!["switch".into()]
+        )
+    );
+    assert!(peer.next_call().is_none());
+}
+#[gpui::test]
+fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_stale_review(
+    cx: &mut TestAppContext,
+) {
+    let (mut v, d, station, peer) = show(cx, ApprovalPurpose::Permit);
+    v.update(|w, cx| {
+        d.update(cx, |s, cx| {
+            assert!(s.answer(1, cx).is_err());
+            s.expiration
+                .update(cx, |i, cx| i.set_value("4102444800", w, cx))
+                .unwrap();
+            s.bundle
+                .update(cx, |i, cx| i.set_value(&"b".repeat(64), w, cx))
+                .unwrap();
+            s.answer(1, cx).unwrap();
+        })
+    });
+    let Some(BenchCall::IssuePermit(request, reply)) = peer.next_call() else {
+        panic!("missing permit request")
+    };
+    assert_eq!(request.without_watchdog, None);
+    assert_eq!(
+        (request.expires_utc, request.test_bundle),
+        (4102444800, Some("b".repeat(64)))
+    );
+    let mut changed = report(BenchPhase::Armed);
+    changed.revision = Some(5);
+    changed.permit = Some("example".into());
+    assert!(reply.send(Ok(changed)).is_ok());
+    v.run_until_parked();
+    v.update(|_, cx| assert!(d.update(cx, |s, cx| s.answer(1, cx)).is_err()));
+    assert!(peer.next_call().is_none());
+    assert_eq!(
+        station.read_with(cx, |s, _| s
+            .snapshot()
+            .bench
+            .observation
+            .as_ref()
+            .unwrap()
+            .revision),
+        Some(5)
+    );
+}
+
+mod live;
+
+#[gpui::test]
+fn keyboard_reaches_device_exception_then_expiry_and_both_form_actions(cx: &mut TestAppContext) {
+    let (mut v, dialog, station, peer) = show(cx, ApprovalPurpose::Arm);
+    for expected in [
+        "소프트웨어는 비상 정지가 아니다.",
+        "호스트가 멈추거나 프로세스 트리가 강제 종료되면 계측기 워치독과 OVP/OCP만 동작합니다.",
+    ] {
+        assert!(v.debug_bounds(expected).is_some(), "missing {expected}");
+    }
+    v.simulate_keystrokes("tab home down down enter");
+    v.run_until_parked();
+    v.update(|_, cx| {
+        assert!(
+            dialog
+                .read(cx)
+                .checks
+                .contains(&(Exception::Protection, "supply".into()))
+        )
+    });
+    v.update(|w, cx| {
+        station.update(cx, |s, cx| {
+            let mut snap = (*s.snapshot()).clone();
+            snap.bench.observation = Some(Arc::new(report(BenchPhase::Armed)));
+            publish(s, snap, cx);
+        });
+        let look = dialog.read(cx).look.clone();
+        let reviewed =
+            ApprovalDialog::open(station.clone(), ApprovalPurpose::Permit, look, w, cx).unwrap();
+        let refusal = reviewed.read(cx).permit_refusal.as_deref().unwrap();
+        assert!(refusal.contains("supply") && refusal.contains("보호 되읽기"));
+        assert!(reviewed.update(cx, |d, cx| d.answer(1, cx)).is_err());
+    });
+    assert!(peer.next_call().is_none());
+    let (mut v, dialog, _, peer) = show(cx, ApprovalPurpose::Permit);
+    v.simulate_keystrokes("tab tab");
+    v.update(|w, cx| assert!(dialog.read(cx).expiration.focus_handle(cx).is_focused(w)));
+    v.simulate_keystrokes("shift-tab tab tab tab space tab");
+    v.update(|w, cx| {
+        let d = dialog.read(cx);
+        assert!(d.without_watchdog && d.confirm.is_focused(w));
+    });
+    v.simulate_keystrokes("enter");
+    v.update(|_, cx| {
+        assert!(
+            dialog
+                .read(cx)
+                .message
+                .as_ref()
+                .is_some_and(|m| m.contains("만료 UTC 초"))
+        )
+    });
+    v.simulate_keystrokes("tab");
+    v.update(|w, cx| assert!(dialog.read(cx).cancel.is_focused(w)));
+    assert!(peer.next_call().is_none());
+    let closed = Rc::new(std::cell::Cell::new(0));
+    let count = closed.clone();
+    v.update(|_, cx| {
+        cx.subscribe(&dialog, move |_, _: &ApprovalClosed, _| {
+            count.set(count.get() + 1)
+        })
+        .detach()
+    });
+    v.simulate_keystrokes("enter");
+    assert_eq!(closed.get(), 1);
+    v.simulate_keystrokes("tab tab escape");
+    assert_eq!(closed.get(), 2);
+    assert!(peer.next_call().is_none());
+    v.simulate_keystrokes("4 1 0 2 4 4 4 8 0 0 tab tab tab enter");
+    let Some(BenchCall::IssuePermit(permit, _)) = peer.next_call() else {
+        panic!("keyboard confirmation did not request a permit");
+    };
+    assert_eq!(
+        (permit.expires_utc, permit.without_watchdog),
+        (4102444800, Some(true))
+    );
+    assert_eq!(closed.get(), 3);
+}

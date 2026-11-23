@@ -1,6 +1,7 @@
 # hbs-descriptor 1 - 템플릿(미검증)
 # Invented commands, following design 14's ASCII relay example. No device standard.
 # Invented: channel numbers 1..8, timeout, TCP transport, reply words and contact model.
+template_status = "unverified"
 framing = { kind = "ascii", terminator = "\r\n", reply_timeout = "200 ms" }
 channels = { first = 1, count = 8 }
 transport = { kind = "tcp" }

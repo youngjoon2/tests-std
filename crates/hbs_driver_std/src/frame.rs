@@ -31,7 +31,7 @@ fn checksum(bytes: &[u8], kind: Checksum) -> Vec<u8> {
 
 pub fn wrap(mut body: Vec<u8>, framing: &Framing, unit: Option<u8>) -> Result<Vec<u8>, String> {
     match framing.kind {
-        FramingKind::Ascii | FramingKind::Scpi => {
+        FramingKind::Ascii | FramingKind::Scpi | FramingKind::Slcan => {
             let terminator = framing
                 .terminator
                 .as_ref()
@@ -46,6 +46,13 @@ pub fn wrap(mut body: Vec<u8>, framing: &Framing, unit: Option<u8>) -> Result<Ve
                     .any(|part| part == terminator.value.as_bytes())
             {
                 return Err("line body contains a delimiter".into());
+            }
+            if framing.kind == FramingKind::Slcan && !body.iter().all(|b| b.is_ascii_graphic()) {
+                return Err("non-printable SLCAN request".into());
+            }
+            if framing.kind == FramingKind::Slcan && crate::slcan::id_width(body.first()).is_some()
+            {
+                crate::slcan::validate(&body)?;
             }
             body.extend_from_slice(terminator.value.as_bytes());
         }
@@ -79,6 +86,7 @@ pub fn trailer(framing: &Framing) -> usize {
 pub enum Response<'a> {
     Body(&'a [u8]),
     DeviceRefused(u8),
+    SlcanRefused,
 }
 
 pub fn decode<'a>(
@@ -87,15 +95,24 @@ pub fn decode<'a>(
     unit: Option<u8>,
     function: Option<u8>,
 ) -> Result<Response<'a>, String> {
-    if matches!(framing.kind, FramingKind::Ascii | FramingKind::Scpi) {
+    if matches!(
+        framing.kind,
+        FramingKind::Ascii | FramingKind::Scpi | FramingKind::Slcan
+    ) {
         let end = framing
             .terminator
             .as_ref()
             .ok_or("line frame has no terminator")?;
-        return raw
+        if framing.kind == FramingKind::Slcan && raw == [7] {
+            return Ok(Response::SlcanRefused);
+        }
+        let body = raw
             .strip_suffix(end.value.as_bytes())
-            .map(Response::Body)
-            .ok_or_else(|| "reply has no declared terminator".into());
+            .ok_or("reply has no declared terminator")?;
+        if framing.kind == FramingKind::Slcan && crate::slcan::bus_frame(body) {
+            crate::slcan::validate_received(body)?;
+        }
+        return Ok(Response::Body(body));
     }
     let kind = if framing.kind == FramingKind::ModbusRtu {
         Some(Checksum::Crc16Modbus)

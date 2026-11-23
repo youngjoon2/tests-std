@@ -119,6 +119,7 @@ fn drive(text: &str, inject: Option<(usize, Fault)>) -> (usize, BTreeSet<&'stati
                         device,
                         outcome: ExchangeOutcome::Done,
                         channels: vec![SessionSafeResult {
+                            endpoint: "out".into(),
                             channel: "1".to_owned(),
                             commanded: Some(true),
                             reason: None,

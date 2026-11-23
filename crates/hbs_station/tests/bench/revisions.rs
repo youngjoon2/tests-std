@@ -1,0 +1,164 @@
+use super::*;
+fn report(session: u64, revision: Option<u64>, closed: bool) -> Arc<BenchObservation> {
+    Arc::new(BenchObservation {
+        idle_time: None,
+        session,
+        revision,
+        closed,
+        state: Known::Known(BenchPhase::SafeUnconfirmed),
+        fingerprint: None,
+        devices: Vec::new(),
+        channels: Vec::new(),
+        permit: None,
+        evidence: Vec::new(),
+        detail: None,
+    })
+}
+#[test]
+fn an_unsolicited_loss_cannot_be_replaced_by_a_late_reply_or_another_session() {
+    let mut data = BenchSnapshot {
+        connection: Some(7),
+        ..Default::default()
+    };
+    assert!(data.observed(report(7, Some(2), false)));
+    assert!(!data.publish(report(7, Some(1), true)));
+    assert!(!data.publish(report(7, None, true)));
+    assert!(!data.observed(report(6, Some(9), true)));
+    assert_eq!(data.connection, Some(7));
+    assert_eq!(data.observation.as_ref().unwrap().revision, Some(2));
+    assert!(data.observed(report(7, Some(3), true)));
+    assert_eq!(data.connection, None);
+    assert!(data.observation.as_ref().unwrap().closed);
+}
+#[test]
+fn close_notice_before_its_reply_is_terminal_and_a_preconnect_notice_waits_for_the_right_session() {
+    let mut data = BenchSnapshot {
+        pending: Some(BenchOperation::Connect),
+        ..Default::default()
+    };
+    assert!(!data.observed(report(9, Some(4), false)));
+    data.answered(BenchOperation::Connect, None, report(9, Some(1), false));
+    assert_eq!(data.connection, Some(9));
+    assert_eq!(data.observation.as_ref().unwrap().revision, Some(4));
+    assert!(data.observed(report(9, Some(7), true)));
+    data.answered(BenchOperation::Close, Some(9), report(9, Some(6), false));
+    assert!(data.error.is_none() && !data.stale && data.connection.is_none());
+    assert_eq!(data.observation.as_ref().unwrap().revision, Some(7));
+    data.answered(BenchOperation::Arm, Some(9), report(10, Some(8), false));
+    assert!(matches!(
+        data.error.as_deref(),
+        Some(BenchFault::SessionMismatch {
+            expected: Some(9),
+            ..
+        })
+    ));
+    assert!(data.observation.as_ref().unwrap().closed);
+}
+
+#[test]
+fn an_unrelated_revision_cannot_restart_an_idle_clock_and_closing_removes_it() {
+    let mut data = BenchSnapshot::default();
+    let mut r = (*report(7, Some(1), false)).clone();
+    r.state = Known::Known(BenchPhase::Armed);
+    r.idle_time = Some(BenchIdleTime {
+        observed_ns: 1_000,
+        deadline_ns: 20_000,
+    });
+    assert!(data.publish(Arc::new(r.clone())));
+    let original = data.idle_received.unwrap();
+    let earlier = original
+        .checked_sub(std::time::Duration::from_secs(1))
+        .unwrap();
+    data.idle_received = Some(earlier);
+    r.revision = Some(2);
+    r.detail = Some("예시 관찰".into());
+    assert!(data.publish(Arc::new(r.clone())));
+    assert_eq!(data.idle_received, Some(earlier));
+    r.revision = Some(3);
+    r.idle_time = None;
+    r.closed = true;
+    assert!(data.publish(Arc::new(r)));
+    assert!(data.idle_received.is_none());
+}
+
+#[test]
+fn switching_wiring_requires_current_confirmation_of_each_wired_channel() {
+    let mut state = BenchSnapshot {
+        connection: Some(7),
+        ..Default::default()
+    };
+    let mut r = (*report(7, Some(1), false)).clone();
+    r.state = Known::Known(BenchPhase::SafeConfirmed);
+    let mut channel = BenchChannel {
+        device: "device".into(),
+        endpoint: "one".into(),
+        channel: "1".into(),
+        role: None,
+        outcome: None,
+        detail: None,
+    };
+    r.channels.push(channel.clone());
+    let permits_switch = |state: &mut BenchSnapshot, r: &BenchObservation| {
+        state.observation = Some(Arc::new(r.clone()));
+        state.outgoing_wiring_confirmed()
+    };
+    assert!(!permits_switch(&mut state, &r));
+    channel.role = Some("supply".into());
+    channel.endpoint = "two".into();
+    r.channels.push(channel);
+    assert!(!permits_switch(&mut state, &r));
+    r.channels[1].outcome = Some(Known::Known(ChannelOutcome::Confirmed));
+    assert!(permits_switch(&mut state, &r));
+    r.channels[0].role = Some("relay".into());
+    assert!(!permits_switch(&mut state, &r));
+    r.channels[0].outcome = Some(Known::Known(ChannelOutcome::Confirmed));
+    state.stale = true;
+    assert!(!permits_switch(&mut state, &r));
+    state.stale = false;
+    r.session += 1;
+    assert!(!permits_switch(&mut state, &r));
+}
+
+#[test]
+fn window_close_requires_a_fresh_closed_observation_for_every_channel_including_unwired_ones() {
+    let mut bench = BenchSnapshot::default();
+    let mut sample = (*report(7, Some(3), true)).clone();
+    sample.state = Known::Known(BenchPhase::SafeConfirmed);
+    let mut ch = BenchChannel {
+        device: "relay".into(),
+        endpoint: "out".into(),
+        channel: "A".into(),
+        role: Some("switch".into()),
+        outcome: Some(Known::Known(ChannelOutcome::Confirmed)),
+        detail: None,
+    };
+    bench.observation = Some(Arc::new(sample.clone()));
+    assert_eq!(bench.window_close_session(), Some(7));
+    sample.channels.push(ch.clone());
+    ch.role = None;
+    ch.channel = "B".into();
+    sample.channels.push(ch);
+    for outcome in [
+        None,
+        Some(Known::Known(ChannelOutcome::Commanded)),
+        Some(Known::Known(ChannelOutcome::Failed)),
+        Some(Known::Known(ChannelOutcome::Unknown)),
+        Some(Known::Unrecognized("example".into())),
+    ] {
+        sample.channels[1].outcome = outcome;
+        bench.observation = Some(Arc::new(sample.clone()));
+        assert_eq!(bench.window_close_session(), Some(7));
+        assert!(!bench.close_confirmed(7));
+    }
+    sample.channels[1].outcome = Some(Known::Known(ChannelOutcome::Confirmed));
+    bench.observation = Some(Arc::new(sample.clone()));
+    assert!(bench.close_confirmed(7));
+    assert!(!bench.close_confirmed(8));
+    assert_eq!(bench.window_close_session(), None);
+    bench.stale = true;
+    assert!(!bench.close_confirmed(7));
+    bench.stale = false;
+    sample.closed = false;
+    bench.observation = Some(Arc::new(sample));
+    assert!(!bench.close_confirmed(7));
+}

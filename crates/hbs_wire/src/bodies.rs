@@ -53,7 +53,9 @@ macro_rules! bodies {
 }
 
 mod bundle_c;
+mod command;
 mod control;
+mod discovery;
 
 bodies!(
     Initialize,

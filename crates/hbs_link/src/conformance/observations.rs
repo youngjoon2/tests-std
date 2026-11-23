@@ -159,9 +159,10 @@ pub(super) fn template(
                 (Value::Bool(value), _) => SettingAtom::Bool(*value),
                 (Value::Word(value), _) => SettingAtom::Text(value.as_str().into()),
                 (Value::Text(value), _) => SettingAtom::Text(value.clone()),
-                (Value::Bytes(value), ValueFormat::Hex { .. }) => {
-                    SettingAtom::Text(super::peer_frame::hex(value))
-                }
+                (
+                    Value::Bytes(value),
+                    ValueFormat::Hex { .. } | ValueFormat::SlcanOctets | ValueFormat::SlcanData,
+                ) => SettingAtom::Text(super::peer_frame::hex(value)),
                 _ => return Err("expected template input has no declared spelling".into()),
             };
             vec![(name.clone(), atom)]

@@ -160,7 +160,10 @@ fn declared_release_is_stored_before_on_and_kept_until_a_successful_release() {
                             revision,
                             entries,
                         } => {
-                            revisions.push((revision, entries));
+                            revisions.push((
+                                revision,
+                                entries.into_iter().map(|e| e.target).collect::<Vec<_>>(),
+                            ));
                             Some(Input::SafePlanResult {
                                 role,
                                 revision,
@@ -172,7 +175,10 @@ fn declared_release_is_stored_before_on_and_kept_until_a_successful_release() {
                             revision,
                             entries,
                         }) => {
-                            revisions.push((revision, entries));
+                            revisions.push((
+                                revision,
+                                entries.into_iter().map(|e| e.target).collect::<Vec<_>>(),
+                            ));
                             Some(Input::Safety(Box::new(SafetyInput::PlanStored {
                                 now: Nanos(0),
                                 device,
@@ -195,7 +201,7 @@ fn declared_release_is_stored_before_on_and_kept_until_a_successful_release() {
                             if call.member == name("on") {
                                 assert!(revisions.iter().any(|(revision, entries)| *revision == 2
                                     && entries.len() == 1
-                                    && entries[0].target == name("off")));
+                                    && entries[0] == name("off")));
                             }
                             let fails = call.member == name("off") && fail_release;
                             calls.push(call.member);
@@ -232,6 +238,7 @@ fn declared_release_is_stored_before_on_and_kept_until_a_successful_release() {
                                 device,
                                 outcome: ExchangeOutcome::Done,
                                 channels: vec![SessionSafeResult {
+                                    endpoint: "out".into(),
                                     channel: "1".to_owned(),
                                     commanded: Some(true),
                                     reason: None,

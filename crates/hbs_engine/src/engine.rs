@@ -80,9 +80,24 @@ pub enum UnsupportedCause {
 pub struct Engine {
     context: Context,
     run: Run,
+    /// The host verified the digest and this engine inspected the selected operations.
+    verified_bundle: Option<(hbs_schema::Digest, Vec<Name>)>,
+    /// The accounted final channel states of an interactive bench. One-shot runs keep no
+    /// second account; the session needs this evidence before it can retain any authority.
+    bench_ends: Option<Vec<(Name, String, hbs_record::EndState)>>,
 }
 
 impl Engine {
+    /// The deadline enforced by the current interactive session in the bench clock.
+    pub fn bench_idle_deadline(&self) -> Option<hbs_schema::Nanos> {
+        let session = self.run.session.as_ref()?;
+        if self.bench_ends.is_some() && session.armed() {
+            session.idle_at
+        } else {
+            None
+        }
+    }
+
     /// An engine for this plan, these declarations and this configuration (description document,
     /// sections 3 and 16.11: roles, types, the safe state of each role's position, the members
     /// and the argument names of every line, the conditions of `[identify]` when the plan holds
@@ -99,24 +114,404 @@ impl Engine {
         let slots = plan.plan().slots().len();
         Ok(Engine {
             context: Context {
-                plan,
+                plan: Some(plan),
                 fitted,
                 registry,
                 dut,
                 config,
             },
             run: Run::new(slots),
+            verified_bundle: None,
+            bench_ends: None,
         })
+    }
+
+    /// Open a bench session for the actual DUT roles. No test has been selected.
+    pub fn bench_session(
+        registry: Arc<Registry>,
+        dut: Arc<DutProfile>,
+        config: RunConfig,
+    ) -> Result<Self, EngineError> {
+        if !config.requires_arming() {
+            return Err(crate::run::unexpected(
+                "bench session requires the arming guard",
+            ));
+        }
+        let fitted = fit::bench(&registry, &dut)?;
+        Ok(Self {
+            context: Context {
+                plan: None,
+                registry,
+                dut,
+                config,
+                fitted,
+            },
+            run: Run::new(0),
+            verified_bundle: None,
+            bench_ends: Some(Vec::new()),
+        })
+    }
+
+    /// Attach a preflighted selection to this live, armed bench. The complete wired scope
+    /// remains available to end safing, including roles the chosen tests never call.
+    pub fn select_bench_run(&mut self, plan: RunnablePlan) -> Result<(), EngineError> {
+        let session = self
+            .run
+            .session
+            .as_ref()
+            .ok_or_else(|| crate::run::unexpected("no open bench session"))?;
+        if !session.armed()
+            || !matches!(self.run.stage, crate::run::Stage::Unstarted)
+            || self.context.plan.is_some()
+            || self.run.safety.is_some()
+            || self.run.emergency.is_some()
+            || self.run.record_failed
+            || session.arming.is_some()
+        {
+            return Err(crate::run::unexpected(
+                "selecting a run requires an armed idle session",
+            ));
+        }
+        if self.bench_ends.is_none() || plan.plan().profile() != Some(&self.context.dut.name) {
+            return Err(crate::run::unexpected(
+                "the selected test profile differs from the interactive bench",
+            ));
+        }
+        let fitted = fit::fit(&plan, &self.context.registry, &self.context.dut)?;
+        if fitted
+            .open
+            .iter()
+            .any(|name| !session.opened.iter().any(|r| &r.role == name))
+        {
+            return Err(crate::run::unexpected(
+                "the selected run requires an unopened role",
+            ));
+        }
+        self.context.fitted.identify = fitted.identify;
+        self.run.slots = crate::value::Slots::new(plan.plan().slots().len());
+        self.verified_bundle = None;
+        self.context.plan = Some(plan);
+        Ok(())
+    }
+
+    /// Attach the bytes already pinned and preflighted by the host. A future permit
+    /// for that digest must use this exact selection's guarded power obligations.
+    pub fn select_verified_bench_run(
+        &mut self,
+        plan: RunnablePlan,
+        digest: hbs_schema::Digest,
+    ) -> Result<(), EngineError> {
+        self.select_verified_bench_profile(plan, digest, self.context.dut.clone())
+    }
+
+    /// Attach the host's pinned profile for this run. Safety invariants are checked here
+    /// as well as at the host's wiring and observed-identity boundary.
+    pub fn select_verified_bench_profile(
+        &mut self,
+        plan: RunnablePlan,
+        digest: hbs_schema::Digest,
+        dut: Arc<DutProfile>,
+    ) -> Result<(), EngineError> {
+        let safety = |profile: &DutProfile| {
+            hbs_bench::safety_fingerprint_text(profile, &[], &[])
+                .map_err(|_| crate::run::unexpected("invalid safety fingerprint"))
+        };
+        if self.context.dut.name != dut.name || safety(&self.context.dut)? != safety(&dut)? {
+            return Err(crate::run::unexpected(
+                "changed safety declarations require a new arming",
+            ));
+        }
+        let roles = crate::session::selected_power_roles(&self.context, &plan)?;
+        let previous = std::mem::replace(&mut self.context.dut, dut);
+        if let Err(e) = self.select_bench_run(plan) {
+            self.context.dut = previous;
+            return Err(e);
+        }
+        self.verified_bundle = Some((digest, roles));
+        Ok(())
+    }
+
+    /// Inspect the stored plan and prospective protection settings without dispatching an effect.
+    pub fn bench_arm_preview(&self) -> Result<crate::BenchArmPreview, EngineError> {
+        let s = self
+            .run
+            .session
+            .as_ref()
+            .ok_or_else(|| crate::run::unexpected("no open bench session"))?;
+        let desired = crate::arming::Arming::preview(&self.context, s);
+        let devices = s
+            .devices
+            .iter()
+            .map(|d| crate::BenchDevicePreview {
+                device: d.description.name.clone(),
+                stored: d.stored,
+                worst_safe_ms: d.budget_ms.clone(),
+                unreadable_protection: !d.description.protection_readback
+                    || desired.as_ref().is_ok_and(|checks| {
+                        checks.iter().any(|check| {
+                            check.readback.is_none()
+                                && d.description.roles.iter().any(|r| r.role == check.role)
+                        })
+                    }),
+                unverified_safety: !d.description.safety_verified(),
+            })
+            .collect();
+        let profile = &self.context.dut;
+        Ok(crate::BenchArmPreview {
+            devices,
+            desired,
+            order: s.open_order(&self.context, &[]),
+            pause_limit: crate::session::duration_deadline(
+                hbs_schema::Nanos(0),
+                profile.pause_limit.as_ref(),
+                crate::PAUSE_LIMIT_MS,
+            )?,
+            idle_limit: crate::session::duration_deadline(
+                hbs_schema::Nanos(0),
+                profile.idle_limit.as_ref(),
+                crate::IDLE_LIMIT_MS,
+            )?,
+        })
+    }
+
+    /// Bind a request from a person at the current idle arming dialog to the evidence
+    /// this engine actually holds. The host chooses the store name only after this succeeds.
+    pub fn permit_binding(
+        &self,
+        now: hbs_schema::Nanos,
+        approval: &crate::ArmRequest,
+        expires_utc: i64,
+        without_watchdog: bool,
+        bundle: Option<&hbs_schema::Digest>,
+    ) -> Result<crate::PermitBinding, hbs_schema::Detail> {
+        let why = |kind: &str, text: &str| crate::session::reason(kind, text);
+        let session = self
+            .run
+            .session
+            .as_ref()
+            .ok_or_else(|| why("arm_authority_missing", "no open session"))?;
+        session.check_identities()?;
+        if self.bench_ends.is_none()
+            || !approval.human_requested
+            || approval.permit.is_some()
+            || !session.armed()
+            || self.context.plan.is_some()
+            || !matches!(self.run.stage, crate::run::Stage::Unstarted)
+            || now < self.run.now
+            || session.idle_at.is_none_or(|until| now >= until)
+            || self.run.record_failed
+            || self.run.emergency.is_some()
+            || self.run.safety.is_some()
+        {
+            return Err(why(
+                "arm_authority_missing",
+                "permit issuance requires a current human-approved idle arming",
+            ));
+        }
+        if expires_utc <= approval.utc_seconds {
+            return Err(why("permit_expired", "expiry must be in the future"));
+        }
+        if expires_utc
+            .checked_sub(approval.utc_seconds)
+            .is_none_or(|life| life > crate::safety::MAX_PERMIT_LIFETIME_SECONDS)
+        {
+            return Err(why(
+                "permit_lifetime_exceeded",
+                "requested lifetime exceeds 86400 UTC seconds",
+            ));
+        }
+        if let Some(expected) = bundle
+            && self.verified_bundle.as_ref().map(|(digest, _)| digest) != Some(expected)
+        {
+            return Err(why(
+                "permit_binding_mismatch",
+                "the engine has no matching selected test bundle",
+            ));
+        }
+        session.check_arm(approval)?;
+        let mut power_roles = Vec::new();
+        if !without_watchdog {
+            for role in &session.opened {
+                let kind = self
+                    .context
+                    .kind(&role.role)
+                    .map_err(|_| why("permit_plan_unfit", "unknown opened role"))?;
+                let position = self
+                    .context
+                    .role(&role.role)
+                    .map_err(|_| why("permit_plan_unfit", "unknown role position"))?
+                    .position
+                    .as_ref();
+                let dangerous = if let (Some(_), Some((_, roles))) = (bundle, &self.verified_bundle)
+                {
+                    roles.contains(&role.role)
+                } else {
+                    let trusted = self
+                        .context
+                        .registry
+                        .pack_of_type(&kind.id)
+                        .is_some_and(|p| p.state == hbs_catalog::PackState::Product);
+                    kind.verbs.iter().any(|v| {
+                        v.group.as_ref().is_none_or(|g| role.groups.contains(g))
+                            && (!trusted
+                                || kind
+                                    .effect_of(&v.name, position)
+                                    .is_none_or(crate::session::power_effect)
+                                || v.released_by.as_ref().is_some_and(|release| {
+                                    kind.effect_of(release, position)
+                                        .is_none_or(crate::session::power_effect)
+                                }))
+                    })
+                };
+                if dangerous {
+                    power_roles.push(role.role.clone());
+                }
+            }
+        }
+        crate::arming::Arming::check_issuance(
+            &self.context,
+            session,
+            &power_roles,
+            without_watchdog,
+        )?;
+        Ok(crate::PermitBinding {
+            fingerprint: session.description.fingerprint.clone(),
+            bench: session.description.bench.clone(),
+            profile: session.description.profile.clone(),
+            identities: session.devices.iter().map(|d| d.identity.clone()).collect(),
+            test_bundle: bundle.cloned(),
+        })
+    }
+
+    /// After the host has finished writing a run, return the open bench to its idle
+    /// state. A retained token needs a direct confirmed end for every stored safety entry.
+    pub fn return_to_bench(&mut self) -> Result<Vec<Effect>, EngineError> {
+        let ends = self
+            .bench_ends
+            .as_ref()
+            .ok_or_else(|| crate::run::unexpected("this engine is a one-shot run"))?;
+        if !self.run.is_finished()
+            || !self.run.journal.is_idle()
+            || self.run.authorization.is_some()
+            || self.run.record_failed
+        {
+            return Err(crate::run::unexpected(
+                "the run or its journal has not finished cleanly",
+            ));
+        }
+        let mut session = self
+            .run
+            .session
+            .clone()
+            .ok_or_else(|| crate::run::unexpected("no open bench"))?;
+        let known = session.devices.iter().all(|device| {
+            device.stored
+                && device.unavailable.is_none()
+                && device.plan.iter().all(|entry| {
+                    device
+                        .description
+                        .roles
+                        .iter()
+                        .find(|r| {
+                            r.endpoint == entry.endpoint && r.channels.contains(&entry.channel)
+                        })
+                        .is_some_and(|r| {
+                            ends.iter().any(|(role, ch, state)| {
+                                role == &r.role
+                                    && ch == &entry.channel
+                                    && *state == hbs_record::EndState::Confirmed
+                            })
+                        })
+                })
+        });
+        let now = self.run.now;
+        let mut effects = Vec::new();
+        if !known {
+            session.revoke(
+                &self.context,
+                now,
+                hbs_record::RevocationReason::SafetyRequested,
+                &mut effects,
+            );
+        }
+        session.invalidate_all()?;
+        session.pause_at = None;
+        if session.armed() {
+            let at = crate::session::duration_deadline(
+                now,
+                self.context.dut.idle_limit.as_ref(),
+                crate::IDLE_LIMIT_MS,
+            )?;
+            session.idle_at = Some(at);
+            effects.push(Effect::Safety(crate::SafetyEffect::WakeAt {
+                at: session.kick_at.map_or(at, |kick| kick.min(at)),
+            }));
+        }
+        let mut run = Run::new(0);
+        run.now = now;
+        run.calls = self.run.calls;
+        std::mem::swap(&mut run.journal, &mut self.run.journal);
+        run.opened = session.opened.clone();
+        run.session = Some(session);
+        self.run = run;
+        self.context.plan = None;
+        self.context.fitted.identify.clear();
+        self.bench_ends = Some(Vec::new());
+        Ok(effects)
     }
 
     /// Takes one input and answers with the effects the host performs next, in order (sections 4
     /// and 5). An error leaves the engine as it was: the input is taken on a copy of the run,
     /// which replaces the run only when the input was taken.
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
+        if matches!(input, Input::Started { .. })
+            && self.bench_ends.is_some()
+            && !self
+                .run
+                .session
+                .as_ref()
+                .is_some_and(|session| session.armed())
+        {
+            return Err(crate::run::unexpected(
+                "the selected session is no longer armed",
+            ));
+        }
         let mut next = self.run.clone();
         let mut effects = next.handle(&self.context, input)?;
+        if let Some(active) = &next.command {
+            let remaining = active
+                .launch
+                .deadline
+                .0
+                .saturating_sub(next.now.0)
+                .div_ceil(1_000_000);
+            for effect in &mut effects {
+                if let Effect::Call { deadline_ms, .. } = effect {
+                    if remaining == 0 {
+                        return Err(crate::run::unexpected(
+                            "callback dispatch after parent deadline",
+                        ));
+                    }
+                    *deadline_ms = (*deadline_ms).min(remaining);
+                }
+            }
+        }
         if next.record_failed {
             effects.retain(|effect| !matches!(effect, Effect::Record(_) | Effect::Capture { .. }));
+        }
+        if let Some(ends) = &mut self.bench_ends {
+            for effect in &effects {
+                if let Effect::Record(hbs_record::EventBody::EndState(end)) = effect {
+                    if let Some((_, _, state)) = ends
+                        .iter_mut()
+                        .find(|(role, ch, _)| role == &end.role && ch == &end.channel)
+                    {
+                        *state = end.state;
+                    } else {
+                        ends.push((end.role.clone(), end.channel.clone(), end.state));
+                    }
+                }
+            }
         }
         self.run = next;
         Ok(effects)

@@ -7,17 +7,17 @@
 use std::fs;
 use std::path::Path;
 
-use hbs_catalog::fixtures::{TEXT_DIGESTS_REGISTRY, TEXT_STD_MANIFEST, digest_std_pack};
+use hbs_catalog::fixtures::digest_std_pack;
 use hbs_catalog::{PackPlace, PackState};
 use hbs_files::fixtures::product_place;
 use hbs_files::{PRODUCT_PACK_TABLE, PackPlaces, load_registry, product_state};
 use hbs_schema::Digest;
 use hbs_schema::fixtures::type_name;
 
-use crate::support::{digest_blocks, make, remove, scratch, write};
+use crate::support::{make, remove, scratch, write};
 
 /// The table holds the std pack once, with the version of `packs/std/pack.toml` and the pack
-/// digest `registry.txt` computed by hand (block `pack std 0.3.0`, `sha256sum` and
+/// digest `registry.txt` computed by hand (block `pack std 0.4.0`, `sha256sum` and
 /// `Get-FileHash`). Slips: a table digest of other bytes (std would be unverified), a version
 /// left behind by a revision of the manifest.
 #[test]
@@ -26,20 +26,37 @@ fn the_table_holds_the_std_pack_with_the_hand_computed_digest() {
         panic!("one product pack: {PRODUCT_PACK_TABLE:?}");
     };
     assert_eq!(std.id, "std");
-    assert_eq!(std.version, "0.3.0");
+    assert_eq!(std.version, "0.4.0");
+    let manifest = std::fs::read_to_string(product_place().join("std/pack.toml")).unwrap();
     assert!(
-        TEXT_STD_MANIFEST
+        manifest
             .lines()
-            .any(|line| line == format!("version = \"{}\"", std.version)),
-        "the manifest's version"
+            .any(|line| line == format!("version = \"{}\"", std.version))
     );
-    let label = format!("pack std {}", std.version);
-    let block = digest_blocks(TEXT_DIGESTS_REGISTRY)
-        .into_iter()
-        .find(|block| block.label == label)
-        .unwrap_or_else(|| panic!("no block `{label}` in registry.txt"));
-    assert_eq!(std.digest, block.digest.as_str());
-    assert_eq!(std.digest, digest_std_pack().as_str());
+    let golden = include_str!("../../../../fixtures/s4/transport/std.digests");
+    let mut lines = golden.lines();
+    assert_eq!(lines.next(), Some("hbs-conformance-digests 1"));
+    let mut files = 0;
+    for row in lines {
+        let fields = row.split('|').collect::<Vec<_>>();
+        match fields.as_slice() {
+            ["file", path, hash] => {
+                let path = path.strip_prefix("packs/").unwrap();
+                assert_eq!(
+                    hbs_files::digest(&std::fs::read(product_place().join(path)).unwrap()).as_str(),
+                    *hash
+                );
+                files += 1;
+            }
+            ["pack", "std", hash] => assert_eq!(std.digest, *hash),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(files, 7);
+    assert_eq!(
+        product_state(&type_name("std"), "0.3.0", Some(&digest_std_pack())),
+        PackState::ProductUnverified
+    );
 }
 
 /// `Product` only for the id, the version and the digest of an entry, byte for byte; any one of
@@ -47,21 +64,21 @@ fn the_table_holds_the_std_pack_with_the_hand_computed_digest() {
 /// comparison (the version, the id, the digest), a pack without a digest taken as verified.
 #[test]
 fn only_the_id_the_version_and_the_digest_of_an_entry_are_product() {
-    let digest = digest_std_pack();
+    let digest = Digest::new(PRODUCT_PACK_TABLE[0].digest).unwrap();
     let Some(other) = Digest::new(&format!("sha256:{}", "0".repeat(64))) else {
         panic!("a digest of 64 zeros has the shape");
     };
     let std = type_name("std");
     assert_eq!(
-        product_state(&std, "0.3.0", Some(&digest)),
+        product_state(&std, "0.4.0", Some(&digest)),
         PackState::Product
     );
     for (id, version, digest, why) in [
         ("std", "0.3.1", Some(&digest), "version"),
         ("std", "0.2.0", Some(&digest), "old version"),
-        ("std2", "0.3.0", Some(&digest), "id"),
-        ("std", "0.3.0", Some(&other), "digest"),
-        ("std", "0.3.0", None, "no digest"),
+        ("std2", "0.4.0", Some(&digest), "id"),
+        ("std", "0.4.0", Some(&other), "digest"),
+        ("std", "0.4.0", None, "no digest"),
     ] {
         assert_eq!(
             product_state(&type_name(id), version, digest),
@@ -157,7 +174,7 @@ fn a_copy_of_the_std_pack_is_product_until_a_listed_byte_the_version_or_the_id_d
     copy_std(&place, "std");
     replace_once(
         &place.join("std").join("pack.toml"),
-        "version = \"0.3.0\"",
+        "version = \"0.4.0\"",
         "version = \"0.3.1\"",
     );
     assert_eq!(state_in(&place), PackState::ProductUnverified);

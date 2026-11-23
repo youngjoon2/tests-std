@@ -18,7 +18,7 @@ use hbs_bench::fixtures::{
 use hbs_catalog::fixtures::{TEXT_STD_SUPPLY, TEXT_SUPPLY_V1, digest_std_supply, digest_supply_v1};
 use hbs_rpc::{
     Connection, DevicePolicy, Environment, Event, Intake, Lane, LaunchSpec, Message, MessageKind,
-    RawValue, Termination, connect_device, wait_until,
+    RawValue, StderrCapture, Termination, connect_device_capturing_stderr, wait_until,
 };
 use hbs_schema::Digest;
 use hbs_testkit::{Limits, Role, supervise};
@@ -337,24 +337,20 @@ pub fn reply_lines(exchanges: &[Exchange]) -> Vec<String> {
 pub struct Simulator {
     connection: Connection,
     events: JoinHandle<Vec<Event>>,
+    capture: StderrCapture,
 }
 
 /// The simulator's end: its exit code and every event of the connection.
 pub struct Finished {
     pub code: Option<i64>,
     pub events: Vec<Event>,
+    stderr: Vec<u8>,
 }
 
 impl Finished {
     /// The bytes the simulator wrote on stderr.
-    pub fn stderr(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for event in &self.events {
-            if let Event::Stderr(chunk) = event {
-                bytes.extend_from_slice(chunk);
-            }
-        }
-        bytes
+    pub fn stderr(&self) -> &[u8] {
+        &self.stderr
     }
 
     /// Every event that is not stderr and not the end: a message the simulator sent on its own
@@ -386,9 +382,14 @@ impl Simulator {
             classify: |_| Intake::Normal,
             reserve: 0,
         };
-        let (connection, events) = block_on(connect_device(spec, policy)).unwrap();
+        let (connection, events, capture) =
+            block_on(connect_device_capturing_stderr(spec, policy)).unwrap();
         let events = thread::spawn(move || block_on(events.collect::<Vec<Event>>()));
-        Simulator { connection, events }
+        Simulator {
+            connection,
+            events,
+            capture,
+        }
     }
 
     /// Launches a simulator on the inputs, stored in a new folder `<cwd>\inputs`.
@@ -446,9 +447,15 @@ impl Simulator {
         self.connection.close_stdin();
         let exit = block_on(self.connection.wait()).unwrap();
         let events = self.events.join().unwrap();
+        let stderr = block_on(self.capture).unwrap();
+        assert_eq!(
+            self.connection.stderr_loss(),
+            hbs_rpc::StderrLoss::default()
+        );
         Finished {
             code: exit.code,
             events,
+            stderr,
         }
     }
 }

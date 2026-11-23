@@ -1,0 +1,158 @@
+//! First-launch actions and the setup page use the same workspace and engine as the editor.
+use super::Assembly;
+use crate::NoticeLevel;
+use gpui::{AppContext, Context, Entity, PathPromptOptions};
+use hbs_view_bench::{BenchEditorServices, BenchSetupWizard, SetupWizardEvent};
+use hbs_view_welcome::{WelcomeAction, WelcomeView};
+use hbs_workspace::{NavTarget, Target};
+use std::{path::Path, sync::Arc};
+impl Assembly {
+    pub fn welcome_view(&self) -> Option<Entity<WelcomeView>> {
+        self.parts.welcome.borrow().clone()
+    }
+    fn workspace_available(&mut self, cx: &mut Context<Self>) -> bool {
+        if self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some()
+            || self
+                .models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+        {
+            self.notice(
+                NoticeLevel::Warning,
+                "쓸 수 없음(벤치 연결 또는 실행 중)",
+                cx,
+            );
+            return false;
+        }
+        true
+    }
+    pub(super) fn welcome_action(&mut self, action: WelcomeAction, cx: &mut Context<Self>) {
+        if action == WelcomeAction::OpenFolder {
+            self.choose_folder(cx);
+            return;
+        }
+        if !self.workspace_available(cx) {
+            return;
+        }
+        let prompt = match action {
+            WelcomeAction::OpenExample => "새 예제 프로젝트를 만들 폴더 선택",
+            _ => "벤치 설정 파일을 만들 폴더 선택",
+        };
+        let response = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(prompt.into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let response = match response.await {
+                Ok(s) => s.map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
+            let path = match response {
+                Ok(Some(paths)) => paths.into_iter().next(),
+                Ok(None) => None,
+                Err(e) => {
+                    let _ = this.update(cx, |this, cx| this.notice(NoticeLevel::Error, e, cx));
+                    return;
+                }
+            };
+            let Some(path) = path else {
+                return;
+            };
+            if action == WelcomeAction::SetUpBench {
+                let _ = this.update(cx, |this, cx| this.setup_at(&path, cx));
+                return;
+            }
+            let result = cx
+                .background_executor()
+                .spawn(async move { hbs_workspace::create_welcome_example(&path) })
+                .await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(p) => {
+                    if !this.workspace_available(cx) {
+                        return;
+                    }
+                    if let Err(e) = this.open_folder(&p.root, cx) {
+                        this.notice(NoticeLevel::Error, format!("예제 폴더 · {e:?}"), cx);
+                        return;
+                    }
+                    this.models.context.update(cx, |c, cx| {
+                        c.set(Some(p.profile.into()), None, Some(Target::Simulation), cx)
+                    });
+                    this.open_document(&p.document, NavTarget::Start, cx);
+                }
+                Err(why) => this.notice(NoticeLevel::Error, why, cx),
+            });
+        })
+        .detach();
+    }
+    pub(super) fn setup_at(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if !self.workspace_available(cx) {
+            return;
+        }
+        let Some(registries) = self.models.registries().cloned() else {
+            self.notice(NoticeLevel::Warning, "쓸 수 없음(레지스트리 없음)", cx);
+            return;
+        };
+        if let Err(e) = self.open_folder(path, cx) {
+            self.notice(NoticeLevel::Error, format!("벤치 설정 폴더 · {e:?}"), cx);
+            return;
+        }
+        let Some(id) = hbs_shell::DialogId::new("hbstudio.setup") else {
+            return;
+        };
+        let Some(look) = self.main_appearance.clone() else {
+            return;
+        };
+        let services = BenchEditorServices {
+            documents: self.models.documents.clone(),
+            registries,
+            station: self.models.station.clone(),
+        };
+        let folder: Arc<Path> = Arc::from(path);
+        let result = self.in_main_window(cx, |shell, w, cx| {
+            let view = cx.new(|cx| BenchSetupWizard::new(services, folder, look, w, cx));
+            shell
+                .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
+                .map(|_| view)
+        });
+        match result {
+            Some(Ok(v)) => cx
+                .subscribe(&v, move |this, _, e: &SetupWizardEvent, cx| {
+                    let closed = this.in_main_window(cx, |s, w, cx| {
+                        s.update(cx, |s, cx| s.close_dialog(&id, w, cx))
+                    });
+                    if let Some(Err(e)) = closed {
+                        this.notice(NoticeLevel::Warning, e.to_string(), cx);
+                        return;
+                    }
+                    if let SetupWizardEvent::Saved { dut, bench } = e {
+                        this.models.context.update(cx, |c, cx| {
+                            c.set(
+                                Some(dut.clone().into()),
+                                Some(bench.clone().into()),
+                                Some(Target::Bench),
+                                cx,
+                            )
+                        });
+                        this.open_document(bench, NavTarget::Start, cx);
+                    }
+                })
+                .detach(),
+            Some(Err(e)) => self.notice(NoticeLevel::Error, e.to_string(), cx),
+            None => (),
+        }
+    }
+}

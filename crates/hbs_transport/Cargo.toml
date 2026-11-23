@@ -11,19 +11,8 @@ publish.workspace = true
 [dependencies]
 hbs_bench.workspace = true
 
-# Serial part 1 (N plan 6, contract 32c; body S3-N5a): open, settings, timeouts, reading the
-# control lines (N plan OD-8 (b)), read, write and purge. TCP is std::net and needs no feature.
-# Contract 32c chooses how a port is opened and read; both ways compile in a build of this
-# crate alone (the windows-0.62.2 cfg lines are in the S3-C0 report, third row):
-# - std::fs::OpenOptions (share mode 0), std reads and writes, the raw handle passed on;
-# - CreateFileW, ReadFile and WriteFile (Win32_Storage_FileSystem; CreateFileW also needs
-#   Win32_Security, ReadFile and WriteFile also need Win32_System_IO).
-# Either way GetCommState, SetCommState, SetupComm, SetCommTimeouts, GetCommModemStatus,
-# PurgeComm, ClearCommError, OpenCommPort and the DCB are Win32_Devices_Communication, and the
-# handles, CloseHandle and the error codes Win32_Foundation. No DLL loading in part 1 (N plan
-# OD-77 (a), ADR 0032 D 6): no Win32_System_LibraryLoader.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", features = ["Win32_Devices_Communication", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+windows = { version = "=0.62.2", features = ["Win32_Devices_Communication", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Devices_FunctionDiscovery", "Win32_Devices_SerialCommunication", "Win32_Devices_HumanInterfaceDevice", "Win32_System_Ioctl", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
 
 [dev-dependencies]
 hbs_testkit.workspace = true

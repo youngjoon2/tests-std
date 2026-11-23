@@ -94,7 +94,7 @@ fn every_range_holds_its_value() {
 
 /// `hbs_bench.md` 24: every path of the manifest is listed in `files` (with `pack.toml`), uses
 /// `/` and no `..`; every id the pack declares starts with the pack id; no driver, so no code
-/// (`has_code` false, plan OD-4 (b)). The project file pins exactly the manifest's version and
+/// (`has_program_driver` false, plan OD-4 (b)). The project file pins exactly the manifest's version and
 /// the type of the listed type file.
 #[test]
 fn the_manifest_keeps_the_path_and_id_rules_and_the_project_pins_it() {

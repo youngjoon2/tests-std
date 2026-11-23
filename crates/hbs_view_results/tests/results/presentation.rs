@@ -75,3 +75,63 @@ fn tree_rows_name_stimulus_verification_and_the_clock_of_each_recorded_interval(
         assert!(hold.contains(field), "{field}");
     }
 }
+
+#[test]
+fn bench_stage_keeps_each_recorded_role_and_channel_source_and_verification() {
+    use hbs_schema::Source;
+    let base = hbs_runs::fixtures::pass_results();
+    let mut header = base.header().clone();
+    header.target = Source::Bench;
+    let main = &mut header.roles[0];
+    main.source = Source::Bench;
+    main.driver = Some("example.driver".into());
+    main.verification = vec![
+        CapabilityVerification {
+            capability: Capability::Base,
+            level: VerificationLevel::Declared,
+        },
+        CapabilityVerification {
+            capability: Capability::SafetyEof,
+            level: VerificationLevel::SelfSimulated,
+        },
+    ];
+    let mut result = base.result().clone();
+    result.source = Source::Bench;
+    let mut ends = base.end_states().to_vec();
+    assert!(!ends.is_empty());
+    for end in &mut ends {
+        end.source = Source::Bench;
+    }
+    let record = RunResults::new(
+        Arc::new(header),
+        Arc::new(result),
+        RecordedDetails {
+            end_states: ends.clone().into(),
+            ..RecordedDetails::default()
+        },
+        Arc::from([]),
+        Arc::from([]),
+    );
+    let tree = read(Path::new("C:/example/bench-run").into(), &record, 1);
+    let shown = tree.shown.as_ref().unwrap();
+    assert!(!shown.rows.is_empty());
+    assert!(shown.rows.iter().all(|row| row.stage == "벤치 실행"));
+    assert_eq!(shown.source, Some("벤치 드라이버"));
+    assert_eq!(shown.channels.len(), ends.len());
+    for (channel, event) in shown.channels.iter().zip(ends) {
+        assert_eq!(
+            (channel.number, channel.source, channel.state),
+            (event.number, event.source, event.channel.state)
+        );
+    }
+    let labels: Vec<_> = (0..tree.len())
+        .map(|n| tree.row(n).unwrap().label.to_string())
+        .collect();
+    for exact in [
+        "main · 벤치 드라이버 · example.driver",
+        "main · base · 선언됨",
+        "main · safety_eof · 자기 시뮬레이션과 일치",
+    ] {
+        assert!(labels.iter().any(|l| l == exact), "{exact}");
+    }
+}

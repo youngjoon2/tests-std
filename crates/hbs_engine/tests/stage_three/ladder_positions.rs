@@ -280,6 +280,7 @@ fn confirm_channel(
             device: name(device),
             outcome: ExchangeOutcome::Done,
             channels: vec![SessionSafeResult {
+                endpoint: "out".into(),
                 channel: channel.into(),
                 commanded: Some(true),
                 reason: None,

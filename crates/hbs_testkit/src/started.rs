@@ -149,6 +149,14 @@ impl Started {
     /// EOF, a line above 1 MiB, or the original case deadline fails and reaps the tree.
     pub fn read_line(&mut self) -> Vec<u8> {
         let deadline = job::deadline_after(self.start, self.limits.case);
+        self.read_line_before(deadline)
+            .unwrap_or_else(|| self.abort("case deadline before the next output line"))
+    }
+
+    /// Wait for a complete line or the caller's next protocol timer. A partial line
+    /// stays buffered. EOF and the original supervision deadline still fail the case.
+    pub fn read_line_before(&mut self, until: Instant) -> Option<Vec<u8>> {
+        let deadline = job::deadline_after(self.start, self.limits.case);
         loop {
             if let Some(offset) = self.bytes[self.consumed..]
                 .iter()
@@ -160,7 +168,7 @@ impl Started {
                 let end = self.consumed + offset + 1;
                 let line = self.bytes[self.consumed..end].to_vec();
                 self.consumed = end;
-                return line;
+                return Some(line);
             }
             if self.bytes.len() - self.consumed >= 1024 * 1024 {
                 self.abort("output line exceeds 1 MiB");
@@ -168,21 +176,19 @@ impl Started {
             if self.output_end.is_some() {
                 self.abort("stdout ended before the next line");
             }
-            if !self.receive(deadline) {
-                self.abort("case deadline before the next output line");
+            if !self.receive(until.min(deadline)) {
+                if Instant::now() >= deadline {
+                    self.abort("case deadline before the next output line");
+                }
+                return None;
             }
         }
     }
 
-    /// Waits for marker bytes on stdout, then ends and waits for the root only (code 99).
-    /// Empty or repeated markers and an absent marker panic after reaping the tree.
-    pub fn end_root_after(&mut self, marker: &[u8]) {
-        if self.marker_called {
-            self.abort("end_root_after may only be called once");
-        }
-        self.marker_called = true;
+    /// Wait for exact output bytes without consuming them or ending the process.
+    pub fn wait_for_stdout(&mut self, marker: &[u8]) {
         if marker.is_empty() {
-            self.abort("end_root_after takes a nonempty marker");
+            self.abort("expected a nonempty marker on stdout");
         }
         let deadline = job::deadline_after(self.start, self.limits.case);
         loop {
@@ -200,6 +206,17 @@ impl Started {
                 self.abort("the case limit passed before the marker appeared on the root's stdout");
             }
         }
+    }
+
+    /// Waits for marker bytes on stdout, then ends and waits for the root only (code 99).
+    /// Empty or repeated markers and an absent marker panic after reaping the tree.
+    pub fn end_root_after(&mut self, marker: &[u8]) {
+        if self.marker_called {
+            self.abort("end_root_after may only be called once");
+        }
+        self.marker_called = true;
+        self.wait_for_stdout(marker);
+        let deadline = job::deadline_after(self.start, self.limits.case);
         // An already signalled root retains its own exit code.
         match job::wait_process(self.child.as_raw_handle(), Instant::now()) {
             Ok(true) => return,
@@ -215,9 +232,14 @@ impl Started {
         }
     }
 
+    /// Delivers control EOF without waiting for the child's remaining safety work.
+    pub fn close_input(&mut self) {
+        self.close.take();
+    }
+
     /// Closes input, waits for the whole tree to end by itself, then reaps and collects it.
     pub fn finish(mut self) -> Bounded {
-        self.close.take();
+        self.close_input();
         let ended = self
             .job
             .wait_by(job::deadline_after(self.start, self.limits.case));

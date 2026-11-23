@@ -1,0 +1,8 @@
+schema = 1
+name = "parent"
+
+[rail.main]
+nominal = "3.3 V"
+min = "3 V"
+max = "3.6 V"
+max_current = "1 A"

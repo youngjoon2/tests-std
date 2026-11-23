@@ -24,7 +24,8 @@ use hbs_schema::{ClockName, Source};
 
 use super::{Project, copy_project, host_lines};
 use crate::support::{
-    Simulator, case_folder, install, lines_of, result_lines, run_folder, run_hbs, supervised,
+    Simulator, case_folder, frozen_install as install, lines_of, result_lines, run_folder, run_hbs,
+    supervised,
 };
 
 /// One run of `hbs.exe` from the folder of a copy of the example project.

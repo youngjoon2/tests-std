@@ -32,6 +32,7 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
     device.name = name("serial_fixture");
     device.declared_groups.clear();
     let opened = vec![OpenedRole {
+        endpoint: "out".into(),
         role: name("uart"),
         channels: vec!["twin".into()],
         ratings: vec![],
@@ -138,6 +139,7 @@ fn exercise(rehearsal: bool, position: ResourceOp, failure: Failure) -> Vec<Even
                     device,
                     outcome: ExchangeOutcome::Done,
                     channels: vec![SessionSafeResult {
+                        endpoint: "out".into(),
                         channel: "twin".into(),
                         commanded: Some(true),
                         reason: None,

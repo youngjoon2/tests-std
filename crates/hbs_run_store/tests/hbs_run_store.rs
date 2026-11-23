@@ -12,6 +12,8 @@
 
 mod append;
 mod attachments;
+#[cfg(windows)]
+mod cleanup;
 mod folder;
 mod inputs;
 mod read;

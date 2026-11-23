@@ -45,6 +45,7 @@ struct Subscription {
 }
 
 struct Run<'a> {
+    reports: super::reports::Layouts,
     request: &'a ConformanceRequest,
     vector: &'a Vector,
     kind: &'a TypeCase,
@@ -184,8 +185,12 @@ impl<'a> Run<'a> {
             environment: Environment::ExplicitOnly(Vec::new()),
             termination: Termination::SafeOnEof,
         };
-        let driver = Child::launch(spec, Some(Peer::new(&request.descriptor)?))?;
+        let settings =
+            super::select_parameters(&request.declarations.settings, &request.declarations.units)?;
+        let reports = super::reports::Layouts::read(&request.descriptor, &settings)?;
+        let driver = Child::launch(spec, Some(Peer::new(&request.descriptor, reports)?))?;
         Ok(Self {
+            reports,
             request,
             vector,
             kind,

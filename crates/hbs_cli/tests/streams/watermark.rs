@@ -142,7 +142,7 @@ fn run_with_the_late_raw_watermark(clock: &str) {
     assert_eq!(written.len(), expected.len(), "{id}: lines of the record");
     assert_eq!(
         hbs_wire::record::mask_header(&written[0]).unwrap(),
-        expected[0],
+        crate::support::archived_header(&expected[0]),
         "{id}: the header"
     );
     for (index, (line, reference)) in written.iter().zip(&expected).enumerate().skip(1) {

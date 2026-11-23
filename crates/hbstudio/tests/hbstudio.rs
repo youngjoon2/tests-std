@@ -28,6 +28,7 @@ mod fixture;
 mod run;
 mod scenario;
 mod stage3;
+mod stage4;
 mod start;
 mod support;
 mod surface;

@@ -66,7 +66,7 @@ fn a_name_outside_bundles_a_b_and_c_is_no_method() {
         "",
         "Initialize",
         "device.Open",
-        "driver.discover",
+        "driver.Discover",
         "command.run",
         " initialize",
         "initialize ",

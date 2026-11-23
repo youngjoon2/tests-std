@@ -432,7 +432,8 @@ fn the_common_collector_preserves_all_seventeen_run_blocks() {
 #[test]
 fn the_common_collector_matches_the_hand_hashed_import_run() {
     use crate::support::{
-        Simulator, arguments, case_folder, copy_tree, install, run_folder, run_hbs, supervised,
+        Simulator, arguments, case_folder, copy_tree, frozen_install as install, run_folder,
+        run_hbs, supervised,
     };
     use hbs_record::InputKind;
     use std::{fs, path::Path};

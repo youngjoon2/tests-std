@@ -119,10 +119,21 @@ fn each_setting_maps_to_the_documented_dcb_values_without_opening_a_port() {
 #[test]
 fn bad_settings_and_connection_targets_are_refused_before_os_access() {
     // Mutation: invalid settings, special IPs or directly built invalid addresses reach open.
-    for baud in [0, 1, 115201, u32::MAX] {
+    assert_eq!(
+        SerialSettings {
+            baud: 0,
+            ..serial()
+        }
+        .to_dcb(),
+        Err(SettingsProblem::Baud { value: 0 })
+    );
+    for baud in [1, 115201, 921600, u32::MAX] {
         assert_eq!(
-            SerialSettings { baud, ..serial() }.to_dcb(),
-            Err(SettingsProblem::Baud { value: baud })
+            SerialSettings { baud, ..serial() }
+                .to_dcb()
+                .unwrap()
+                .baud_rate,
+            baud
         );
     }
     for bits in [0, 4, 9, 255] {
@@ -403,6 +414,7 @@ impl Channel for FailedRead {
                 kind: self.kind.clone(),
                 operation: "example read",
                 transferred: 0,
+                header_sent: false,
             }),
             _ => panic!("a failed read was retried"),
         }

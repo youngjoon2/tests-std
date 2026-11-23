@@ -21,8 +21,26 @@ pub(super) fn check(check: &mut Check, descriptor: &Descriptor) {
     );
     sends.extend(descriptor.vendor.iter().map(|vendor| &vendor.action.send));
     for stream in &descriptor.streams {
-        sends.push(&stream.start);
-        sends.push(&stream.stop);
+        if let Some((start, stop)) = &stream.commands {
+            sends.extend([start, stop]);
+        }
+    }
+    for (name, sample) in &sim.samples {
+        if !descriptor
+            .streams
+            .iter()
+            .any(|stream| stream.name.value == name.value && stream.commands.is_none())
+            || sample.value.is_empty()
+            || sample.value.contains(['\r', '\n'])
+        {
+            check.bad(
+                sample.range,
+                "spontaneous sample needs a declared passive stream and a nonempty line body",
+            );
+        }
+    }
+    if let Some(open) = &descriptor.normal_open {
+        sends.push(&open.query);
     }
     if let Some(kick) = &descriptor.kick {
         sends.push(kick);

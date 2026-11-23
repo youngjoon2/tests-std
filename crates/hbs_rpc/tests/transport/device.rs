@@ -122,7 +122,9 @@ fn an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood() {
         assert!(dropped.messages > 0 && dropped.faults > 0, "{dropped:?}");
         assert_eq!(logs + dropped.messages, items);
         assert_eq!(lines + dropped.faults, items);
-        assert_eq!(stderr + lost, bytes);
+        let total = peer.conn().stderr_loss();
+        assert!(!total.overflowed && lost <= total.bytes);
+        assert_eq!(stderr + total.bytes, bytes);
         assert_eq!(peer.conn().dropped(), dropped);
     });
 }

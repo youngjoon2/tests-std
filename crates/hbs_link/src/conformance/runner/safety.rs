@@ -5,6 +5,47 @@ use hbs_schema::{ClockName, Name, Value};
 use hbs_wire::device::{self, Method};
 use std::time::Duration;
 
+/// Contract 34r reports one EOF line for each stored item, in plan order, and an end
+/// line. Commanded-with-reason is still only a command report; the tunnel bytes and the
+/// independent twin's readback are checked elsewhere.
+fn eof_trace(raw: &[u8], device: &str, plan: &[device::SafePlanEntry]) -> Result<(), String> {
+    const PREFIX: &str = "hbs-adapter: eof-safe ";
+    let device = device.replace('\r', "␍").replace('\n', "␊");
+    let mut lines = raw
+        .split_inclusive(|&b| b == b'\n')
+        .filter(|line| line.starts_with(PREFIX.as_bytes()));
+    let mut next = || {
+        lines
+            .next()
+            .and_then(|line| line.strip_suffix(b"\n"))
+            .and_then(|line| std::str::from_utf8(line).ok())
+            .and_then(|line| line.strip_prefix(PREFIX))
+    };
+    let invalid = || {
+        format!(
+            "incomplete or unexpected EOF safety trace: {}",
+            String::from_utf8_lossy(raw)
+        )
+    };
+    if plan.is_empty() && next() != Some(format!("{device} empty plan").as_str()) {
+        return Err(invalid());
+    }
+    for (index, item) in plan.iter().enumerate() {
+        let expected = format!("{device} {} {} commanded", index + 1, item.target);
+        let line = next().ok_or_else(invalid)?;
+        if line != expected
+            && !line
+                .strip_prefix(&expected)
+                .is_some_and(|reason| reason.starts_with(" (") && reason.contains("): "))
+        {
+            return Err(invalid());
+        }
+    }
+    if next() != Some("end") || lines.next().is_some() {
+        return Err(invalid());
+    }
+    Ok(())
+}
 impl Run<'_> {
     pub(super) fn store_plan(
         &mut self,
@@ -244,6 +285,7 @@ impl Run<'_> {
                     &observe::template(&drain.query, &inputs, frame::binary(framing))?,
                     framing,
                 )?;
+                let expected = super::super::reports::envelope(self.reports.output, expected)?;
                 if frames.get(at).is_some_and(|frame| frame.bytes == expected) {
                     at += 1;
                 }
@@ -252,6 +294,7 @@ impl Run<'_> {
                 &observe::template(&verb.send, &inputs, frame::binary(framing))?,
                 framing,
             )?;
+            let expected = super::super::reports::envelope(self.reports.output, expected)?;
             if frames.get(at).is_none_or(|frame| frame.bytes != expected) {
                 return Err(format!(
                     "saved safe bytes/order differ at {}/{}: expected {}",
@@ -262,7 +305,10 @@ impl Run<'_> {
             }
             at += 1;
             if framing.opc {
-                let opc = frame::pack("*OPC?", framing)?;
+                let opc = super::super::reports::envelope(
+                    self.reports.output,
+                    frame::pack("*OPC?", framing)?,
+                )?;
                 // EOF prevents tunnel replies. Only the first pending OPC may be written;
                 // subsequent safety writes must not trust an unassociated late answer.
                 if frames.get(at).is_some_and(|frame| frame.bytes == opc) {
@@ -334,7 +380,10 @@ impl Run<'_> {
                 )?;
                 let actual = self
                     .driver
-                    .inspect_peer(&query)?
+                    .inspect_peer(&super::super::reports::envelope(
+                        self.reports.output,
+                        query,
+                    )?)?
                     .ok_or("EOF byte peer has no confirmation response")?;
                 let mut expected_values = values;
                 for (_, value) in &mut expected_values {
@@ -358,6 +407,7 @@ impl Run<'_> {
                     )?,
                     &self.request.descriptor.framing,
                 )?;
+                let expected = super::super::reports::envelope(self.reports.input, expected)?;
                 if actual != expected {
                     return Err(format!(
                         "EOF state differs from independent twin at {}: expected {}, byte peer {}",
@@ -417,8 +467,17 @@ impl Run<'_> {
                         })
                     }));
         if exit != 0 {
-            return Err(format!("EOF exit code: {exit}"));
+            return Err(format!(
+                "EOF exit code: {exit}; {}",
+                String::from_utf8_lossy(&self.driver.diagnostics)
+            ));
         }
+        let device = &self
+            .opened
+            .as_ref()
+            .ok_or("EOF without an opened device")?
+            .device;
+        eof_trace(&self.driver.diagnostics, device, &self.plan)?;
         if needs_reply {
             self.note(format!("L-CONF-EOF-REPLY: exit 0; saved-plan bytes checked, reply confirmation unavailable after stdin EOF; diagnostics={}",
                 String::from_utf8_lossy(&self.driver.diagnostics)));
@@ -440,3 +499,7 @@ impl Run<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/eof_trace/mod.rs"]
+mod trace_tests;

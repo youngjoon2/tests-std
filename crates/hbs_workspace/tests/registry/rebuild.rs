@@ -166,7 +166,7 @@ fn another_saved_file_builds_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_closed_folder_builds_without_it(cx: &mut TestAppContext) {
     let scratch = Scratch::new("registry-closed");
-    let packs = product_place(&scratch);
+    let packs = crate::support::frozen_product_place(&scratch);
     let example = example_project(&scratch);
     let services = Services::new(&packs, cx);
     cx.run_until_parked();
@@ -178,7 +178,7 @@ fn a_closed_folder_builds_without_it(cx: &mut TestAppContext) {
     let closed = ready(&services, cx);
     assert_eq!(events.take().len(), 2);
     assert_eq!(*closed.project_file(), ProjectFileState::NoFolder);
-    assert_eq!(*closed.snapshot().registry, std_registry());
+    hbs_files::fixtures::assert_archived_registry(&closed.snapshot().registry, std_registry());
     assert_eq!(
         closed.snapshot().generation,
         Generation(open.snapshot().generation.0 + 1)

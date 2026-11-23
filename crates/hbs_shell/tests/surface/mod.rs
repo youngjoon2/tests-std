@@ -24,7 +24,7 @@ fn tab_id(text: &str) -> TabId {
 // --- keymap ---------------------------------------------------------------------------
 
 #[gpui::test]
-fn install_keymap_binds_each_of_the_ten_keys_once_in_the_shell_context(cx: &mut TestAppContext) {
+fn install_keymap_binds_each_key_once_in_its_window_contexts(cx: &mut TestAppContext) {
     cx.update(|cx| {
         install_keymap(cx);
         let keymap = cx.key_bindings();
@@ -50,7 +50,11 @@ fn install_keymap_binds_each_of_the_ten_keys_once_in_the_shell_context(cx: &mut 
             );
             assert_eq!(
                 bound[0].predicate().map(|p| p.to_string()).as_deref(),
-                Some("Shell"),
+                if action == hbs_shell::ShellAction::MakeSafe {
+                    Some("Shell || HbsSettings")
+                } else {
+                    Some("Shell")
+                },
                 "{key}"
             );
         }

@@ -1,0 +1,206 @@
+use super::support::*;
+use futures::{FutureExt, executor::block_on};
+use hbs_engine_client::*;
+use hbs_rpc::{Id, Message, MessageKind};
+use hbs_wire::{control as c, device::Body};
+use std::{path::Path, time::Duration};
+
+const SCRIPT: &str = include_str!("../../../../fixtures/s4/control/client-bench.peer");
+
+fn bench(control: &mut EngineControl) {
+    let hello = block_on(control.handshake_bench(peer_info())).unwrap();
+    assert_eq!(
+        hello.targets,
+        [Known::Known(Target::Simulated), Known::Known(Target::Bench)]
+    );
+}
+
+#[test]
+fn bench_updates_allow_revision_gaps_and_preserve_remote_refusal_and_lost_close() {
+    if supervised(
+        "bench::bench_updates_allow_revision_gaps_and_preserve_remote_refusal_and_lost_close",
+    ) {
+        return;
+    }
+    let exe = install("notices", SCRIPT);
+    let (mut control, mut events) = launched(&exe);
+    bench(&mut control);
+    let id = c::BenchConnection { session: 17 };
+    let Err(ClientError::Remote(refusal)) = block_on(control.keep(&id)) else {
+        panic!("missing remote refusal")
+    };
+    assert_eq!(refusal.message, "EXAMPLE_REFUSAL");
+    assert_eq!(refusal.data.kind, Known::Known(c::ErrorKind::NotSent));
+    for (revision, state) in [(2, c::BenchPhase::Armed), (7, c::BenchPhase::Disarmed)] {
+        let ClientEvent::Bench(value) = event(&mut events) else {
+            panic!("missing bench observation")
+        };
+        assert_eq!(
+            (value.session, value.revision, value.state.clone()),
+            (17, Some(revision), Known::Known(state))
+        );
+    }
+    let safe = block_on(control.make_safe(&id)).unwrap();
+    assert_eq!(safe.revision, Some(9));
+    assert_eq!(safe.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
+    assert!(!safe.closed);
+    let Err(ClientError::Ended(reason)) = block_on(control.close_bench(&id)) else {
+        panic!("EOF supplied a close result")
+    };
+    assert!(matches!(reason, EngineEnd::Transport(_)));
+    assert_eq!(ended(&mut events), reason);
+    check_journal(&exe, SCRIPT);
+}
+
+#[test]
+fn unnegotiated_bench_calls_never_reach_the_peer_and_notices_require_a_revision() {
+    if supervised(
+        "bench::unnegotiated_bench_calls_never_reach_the_peer_and_notices_require_a_revision",
+    ) {
+        return;
+    }
+    let id = c::BenchConnection { session: 17 };
+    let exe = install("simulation", HANDSHAKE);
+    let (mut control, _events) = launched(&exe);
+    handshake(&mut control);
+    assert_eq!(block_on(control.make_safe(&id)), Err(ClientError::NotReady));
+    let mut start: c::Start = request(BOOT, c::Method::Start);
+    start.target = Known::Known(Target::Bench);
+    start.bench_session = Some(17);
+    assert!(matches!(
+        block_on(control.start(start)),
+        Err(ClientError::Protocol(ProtocolFault::Body { .. }))
+    ));
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, HANDSHAKE);
+
+    let mut sample = include_str!("../../../../fixtures/s4/control/invalid-change.line").lines();
+    assert_eq!(sample.next(), Some("hbs-control-fault 1"));
+    let raw = sample.next().unwrap().to_owned();
+    let script = head(SCRIPT, 4) + "< " + &raw + "\n! hold\n";
+    let exe = install("no-revision", script);
+    let (mut control, mut notices) = launched(&exe);
+    bench(&mut control);
+    let pending = control.keep(&id);
+    let end = ended(&mut notices);
+    assert_eq!(end, EngineEnd::Protocol(ProtocolFault::Unexpected { raw }));
+    assert_eq!(block_on(pending), Err(ClientError::Ended(end)));
+}
+
+fn await_request(exe: &Path, index: usize, method: c::Method, id: &c::BenchConnection) {
+    let wanted = Id::String(format!("rpc:{index}"));
+    hbs_testkit::wait_for_journal_line(
+        &hbs_testkit::peer::journal_path(exe),
+        Duration::from_secs(5),
+        |line| {
+            let Ok(message) = Message::parse(line.as_bytes()) else {
+                return false;
+            };
+            let MessageKind::Request {
+                id: got,
+                method: name,
+            } = &message.kind
+            else {
+                return false;
+            };
+            *got == wanted
+                && c::Method::parse(name) == Some(method)
+                && message
+                    .field("params")
+                    .is_some_and(|p| c::BenchConnection::decode(p).is_ok_and(|b| b.value == *id))
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn safe_and_close_have_an_independent_slot_when_every_normal_reply_is_outstanding() {
+    if supervised(
+        "bench::safe_and_close_have_an_independent_slot_when_every_normal_reply_is_outstanding",
+    ) {
+        return;
+    }
+    for method in [c::Method::MakeSafe, c::Method::CloseBench] {
+        let script = head(SCRIPT, 3) + "! hold\n";
+        let exe = install(&format!("urgent-{method:?}"), script);
+        let (mut control, _events) = launched(&exe);
+        bench(&mut control);
+        let id = c::BenchConnection { session: 17 };
+        let mut normal = Vec::new();
+        for n in 0..hbs_rpc::MAX_PENDING_REQUESTS {
+            normal.push(control.keep(&id));
+            await_request(&exe, n + 2, c::Method::Keep, &id);
+        }
+        assert!(matches!(
+            block_on(control.keep(&id)),
+            Err(ClientError::Transport(hbs_rpc::Error {
+                kind: hbs_rpc::ErrorKind::PendingLimit,
+                ..
+            }))
+        ));
+        let mut urgent = if method == c::Method::MakeSafe {
+            control.make_safe(&id)
+        } else {
+            control.close_bench(&id)
+        };
+        assert!(urgent.as_mut().now_or_never().is_none());
+        await_request(&exe, 2 + hbs_rpc::MAX_PENDING_REQUESTS, method, &id);
+        control.close();
+        assert!(matches!(
+            block_on(urgent),
+            Err(ClientError::Ended(EngineEnd::Transport(_)))
+        ));
+        assert_eq!(block_on(control.process_exit()).unwrap(), Some(0));
+    }
+}
+
+#[test]
+fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
+    if supervised(
+        "bench::reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close",
+    ) {
+        return;
+    }
+    const TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/bench.transcript");
+    let exe = install("reference", TRANSCRIPT);
+    let (mut control, mut events) = launched(&exe);
+    bench(&mut control);
+    let candidates = block_on(control.discover(&request(TRANSCRIPT, c::Method::Discover))).unwrap();
+    assert_eq!(
+        candidates.candidates[0].hint.serial.as_deref(),
+        Some("EXAMPLE0001")
+    );
+    let r = block_on(control.connect(&request(TRANSCRIPT, c::Method::Connect))).unwrap();
+    let id = c::BenchConnection { session: r.session };
+    assert_eq!(id.session, 17);
+    let r = block_on(control.arm(&request(TRANSCRIPT, c::Method::Arm))).unwrap();
+    assert_eq!(r.state, Known::Known(c::BenchPhase::Disarmed));
+    assert_eq!(r.detail.as_deref(), Some("보호 확인 없음"));
+    let safe = block_on(control.make_safe(&id)).unwrap();
+    let ClientEvent::Bench(notice) = event(&mut events) else {
+        panic!("missing change")
+    };
+    assert_eq!(&*notice, &safe);
+    let close = block_on(control.close_bench(&id)).unwrap();
+    assert!(!close.closed);
+    assert_eq!(
+        close.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Unknown))
+    );
+    assert_eq!(close.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, TRANSCRIPT);
+
+    const COLD: &str = include_str!("../../../../fixtures/s4/control/lifetime.transcript");
+    let exe = install("before-connect", COLD);
+    let (mut control, _events) = launched(&exe);
+    bench(&mut control);
+    let error = block_on(control.issue_permit(&request(COLD, c::Method::IssuePermit))).unwrap_err();
+    let ClientError::Remote(e) = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(e.data.kind, Known::Known(c::ErrorKind::InvalidRequest));
+    assert_eq!(e.data.detail.as_deref(), Some("열린 벤치가 없음"));
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, COLD);
+}

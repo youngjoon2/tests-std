@@ -33,6 +33,20 @@ impl Shell {
         let id = id.into();
         let appearance = self.appearance.clone();
         let modal = cx.new(|cx| Modal::new(spec, appearance, window, cx));
+        self.open_prompt_modal(id, modal, window, cx)
+    }
+    /// A registrant may include revision-bound evidence and input controls in the question.
+    pub fn open_prompt_modal(
+        &mut self,
+        id: impl Into<SharedString>,
+        modal: Entity<Modal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        if self.layer.is_some() {
+            return Err(ShellError::OverlayOpen);
+        }
+        let id = id.into();
         let events = cx.subscribe_in(&modal, window, Self::prompt_chosen);
         let focus = modal.focus_handle(cx);
         self.open_layer(

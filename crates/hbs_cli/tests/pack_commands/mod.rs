@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod external;
 use super::support;
 use hbs_cli::{
     Install, PackEnableCode, PackEnableRequest, PackListCode, PackListRequest, pack_enable,
@@ -132,6 +133,10 @@ fn shipped_templates_and_demo_pass_against_the_product_driver_and_independent_si
         "templates/modbus_relay",
         "templates/ascii_relay",
         "templates/hex_relay",
+        "templates/slcan_can",
+        "templates/scpi_serial_supply",
+        "templates/hid_relay",
+        "fixtures/s4/transport/asymmetric_hid",
         "fixtures/s3/demo/.hbstudio/packs/demo",
     ] {
         let label = source.rsplit('/').next().unwrap();

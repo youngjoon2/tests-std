@@ -6,6 +6,7 @@
 # Invented: a single relay channel 0 mapped to coil 0, the slave/unit is supplied by the bench,
 # 9600 8E1, no flow control, DTR/RTS false, timeout and ideal contact model.
 # These choices are not prescribed by the protocol and identify no real device.
+template_status = "unverified"
 framing = { kind = "modbus_rtu", reply_timeout = "250 ms" }
 channels = { first = 0, count = 1 }
 transport = { kind = "serial", baud = 9600, data_bits = 8, parity = "even", stop_bits = "one", flow = "none", dtr = false, rts = false }

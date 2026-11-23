@@ -21,10 +21,14 @@ pub(super) fn supervised(name: &str) -> bool {
 pub(super) fn raw(text: &str) -> RawJson {
     RawJson::new(hbs_rpc::RawValue::from_string(text.into()).unwrap())
 }
-pub(super) fn launch(case: &str) -> (Connection, Events, PathBuf) {
+pub(super) struct Evidence {
+    journal: PathBuf,
+    stderr: hbs_rpc::StderrCapture,
+}
+pub(super) fn launch(case: &str) -> (Connection, Events, Evidence) {
     let cwd = hbs_testkit::scratch_dir("adapter");
     let journal = cwd.join("journal.txt");
-    let (mut connection, events) = block_on(hbs_rpc::connect_device(
+    let (mut connection, events, stderr) = block_on(hbs_rpc::connect_device_capturing_stderr(
         LaunchSpec {
             executable: PathBuf::from(env!("CARGO_BIN_EXE_hbs-adapter-rig")),
             args: vec![
@@ -59,7 +63,7 @@ pub(super) fn launch(case: &str) -> (Connection, Events, PathBuf) {
         (initialized.eof_deadline_ms, initialized.latency_bound_ms),
         (Some(5000), Some(100))
     );
-    (connection, events, journal)
+    (connection, events, Evidence { journal, stderr })
 }
 pub(super) fn pending(
     connection: &mut Connection,
@@ -182,7 +186,7 @@ pub(super) fn entered(events: &mut Events) {
 pub(super) fn finish(
     connection: Connection,
     mut events: Events,
-    journal: PathBuf,
+    evidence: Evidence,
 ) -> (i64, String, String, Vec<Message>) {
     connection.close_stdin();
     let (exit, observed) = block_on(async {
@@ -194,11 +198,11 @@ pub(super) fn finish(
             all
         })
     });
-    let mut bytes = Vec::new();
+    let bytes = block_on(evidence.stderr).unwrap();
+    assert_eq!(connection.stderr_loss(), hbs_rpc::StderrLoss::default());
     let mut messages = Vec::new();
     for event in observed {
         match event {
-            Event::Stderr(part) => bytes.extend(part),
             Event::Message(message) => messages.push(message),
             Event::Ended(_) => {}
             other => panic!("unexpected terminal event: {other:?}"),
@@ -206,7 +210,7 @@ pub(super) fn finish(
     }
     (
         exit.unwrap().code.unwrap(),
-        std::fs::read_to_string(journal).unwrap(),
+        std::fs::read_to_string(evidence.journal).unwrap(),
         String::from_utf8(bytes).unwrap(),
         messages,
     )

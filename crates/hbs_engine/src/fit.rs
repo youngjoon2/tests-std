@@ -76,6 +76,7 @@ pub(crate) enum SafeFit {
 
 /// Something a line asks of a role.
 enum Use<'p> {
+    Code(&'p hbs_catalog::CommandId),
     Invoke(&'p hbs_plan::Invoke),
     Observe(&'p ObservedReading),
     Start(&'p hbs_plan::PlanStart),
@@ -93,7 +94,7 @@ impl Use<'_> {
             Use::Observe(reading) => Some(&reading.role),
             Use::Start(start) => Some(&start.role),
             Use::Bound(role) => Some(role),
-            Use::Unknown => None,
+            Use::Code(_) | Use::Unknown => None,
         }
     }
 }
@@ -118,6 +119,15 @@ pub(crate) fn fit(
             detail: "the plan holds a form of contract 25 this engine does not know".to_owned(),
         });
     }
+    for used in &uses {
+        if let Use::Code(id) = used
+            && !matches!(registry.command(&id.name),hbs_catalog::CommandLookup::Found(def) if def.id==**id && matches!(def.kind,hbs_catalog::CommandKind::Code{..}))
+        {
+            return Err(crate::run::unexpected(
+                "plan and registry differ on an external command",
+            ));
+        }
+    }
     if let Some(role) = misplaced_event(plan) {
         return Err(mismatch(role));
     }
@@ -135,10 +145,11 @@ pub(crate) fn fit(
     // the scope's end releases with a `destructive` safe verb (section 16.11 step 7, H2). The
     // rule is the planner's, so preflight held the same conditions.
     let destructive = |invoke: &hbs_plan::Invoke| needs_identity(plan, registry, invoke);
-    let identify = if uses
-        .iter()
-        .any(|used| matches!(used, Use::Invoke(invoke) if destructive(invoke)))
-    {
+    let identify = if uses.iter().any(|used| match used {
+        Use::Invoke(invoke) => destructive(invoke),
+        Use::Code(id) => hbs_plan::code_needs_identity(registry, id),
+        _ => false,
+    }) {
         dut.identify
             .iter()
             .map(|condition| bind_identity(condition, plan, registry))
@@ -153,11 +164,33 @@ pub(crate) fn fit(
             cause,
         });
     }
-    let open = open_roles(runnable, dut, &destructive);
+    let open = open_roles(runnable, dut, registry, &destructive);
     Ok(Fitted {
         roles,
         identify,
         open,
+    })
+}
+
+pub(crate) fn bench(registry: &Registry, dut: &DutProfile) -> Result<Fitted, EngineError> {
+    let mut roles = Vec::new();
+    for declared in &dut.roles {
+        let role =
+            hbs_plan::bench_role(declared, registry).ok_or_else(|| mismatch(&declared.name))?;
+        roles.push(role_fit(&role, &[], registry, dut).ok_or_else(|| mismatch(&declared.name))?);
+    }
+    if let Some((role, member, cause)) = unsupported(&roles, &[], registry) {
+        return Err(EngineError::Unsupported {
+            role: role.clone(),
+            member,
+            cause,
+        });
+    }
+    let open = roles.iter().map(|r| r.role.clone()).collect();
+    Ok(Fitted {
+        roles,
+        open,
+        identify: Vec::new(),
     })
 }
 
@@ -242,7 +275,7 @@ fn role_fit(
             Use::Start(start) => kind
                 .stream(&start.stream)
                 .is_some_and(|stream| args_fit(&start.args, &stream.params)),
-            Use::Bound(_) | Use::Unknown => true,
+            Use::Code(_) | Use::Bound(_) | Use::Unknown => true,
         });
     fits.then_some(RoleFit {
         role: role.role.clone(),
@@ -508,6 +541,9 @@ fn node_uses<'p>(nodes: &'p [PlanNode], out: &mut Vec<Use<'p>>) {
             PlanNodeKind::Check(observation) => observation_uses(observation, out),
             PlanNodeKind::Step(step) => node_uses(&step.nodes, out),
             PlanNodeKind::Call(call) => {
+                if let hbs_plan::CallOrigin::Code { id } = &call.origin {
+                    out.push(Use::Code(id));
+                }
                 call.args
                     .iter()
                     .for_each(|(_, value)| value_uses(value, out));
@@ -609,6 +645,15 @@ fn source_uses<'p>(source: &'p ObservedSource, out: &mut Vec<Use<'p>>) {
                 .for_each(|(_, value)| value_uses(value, out));
             out.push(Use::Observe(reading));
         }
+        ObservedSource::Code {
+            id, args, roles, ..
+        } => {
+            out.push(Use::Code(id));
+            for (_, value) in args {
+                value_uses(value, out);
+            }
+            out.extend(roles.iter().map(|(_, role)| Use::Bound(role)));
+        }
         ObservedSource::Slot(_) => {}
         _ => out.push(Use::Unknown),
     }
@@ -648,6 +693,7 @@ fn test_uses<'p>(test: &'p hbs_plan::PlanTest, out: &mut Vec<Use<'p>>) {
 fn open_roles(
     runnable: &RunnablePlan,
     dut: &DutProfile,
+    registry: &Registry,
     destructive: &dyn Fn(&hbs_plan::Invoke) -> bool,
 ) -> Vec<Name> {
     let plan = runnable.plan();
@@ -656,9 +702,11 @@ fn open_roles(
     let mut every = Vec::new();
     let mut identify = false;
     let mut runs = |used: &[Use<'_>], run: &mut Vec<Name>| {
-        identify |= used
-            .iter()
-            .any(|used| matches!(used, Use::Invoke(invoke) if destructive(invoke)));
+        identify |= used.iter().any(|used| match used {
+            Use::Invoke(invoke) => destructive(invoke),
+            Use::Code(id) => hbs_plan::code_needs_identity(registry, id),
+            _ => false,
+        });
         run.extend(used.iter().filter_map(Use::role).cloned());
     };
     for scope in plan.scopes() {

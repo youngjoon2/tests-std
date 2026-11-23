@@ -74,9 +74,8 @@ fn session(labels: &[&str]) -> SessionDescription {
         .map(|&label| SessionDevice {
             name: name(label),
             connection: name(label),
-            endpoint: hbs_engine::SessionEndpoint::resolve(&name(label), &["twin"], &["twin"])
-                .unwrap(),
             roles: vec![OpenedRole {
+                endpoint: "twin".into(),
                 role: name(label),
                 channels: vec!["1".into()],
                 groups: vec![],
@@ -90,6 +89,7 @@ fn session(labels: &[&str]) -> SessionDescription {
                 capability: hbs_record::Capability::SafetyEof,
                 level: hbs_record::VerificationLevel::SelfSimulated,
             }],
+            health_declared: false,
             protection_readback: true,
         })
         .collect();
@@ -210,8 +210,8 @@ fn perform(
             &name(label),
             DeviceBinding {
                 name: name(label),
-                opened: binding,
-                channels: vec!["1".into()],
+                handle: binding.device,
+                channels: vec![(binding.endpoint, "1".into())],
             },
         )
         .unwrap();
@@ -346,6 +346,7 @@ fn perform(
         header,
         engine,
         super::execute::BenchContext {
+            commands: Vec::new(),
             bench: &bench,
             registry: &registry,
             store: &store,

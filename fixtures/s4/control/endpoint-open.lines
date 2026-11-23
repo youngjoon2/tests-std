@@ -1,0 +1,2 @@
+hbs-lines 1 bundle C
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"d1","identity":null,"endpoints":[{"id":"other","type":"supply@1","groups":["protection"],"channels":["1"],"ratings":{"items":[{"kind":"voltage","max":{"value":"7","unit":"V"}}]}},{"id":"twin","type":"supply@1","groups":[],"channels":["1"],"ratings":{}}],"sent":[]}}

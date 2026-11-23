@@ -139,6 +139,7 @@ fn the_boundary_types_are_plain_data() {
         Input::Started {
             now: Nanos(0),
             opened: vec![OpenedRole {
+                endpoint: "twin".into(),
                 role: main.clone(),
                 channels: vec!["1".to_owned()],
                 ratings: Vec::new(),

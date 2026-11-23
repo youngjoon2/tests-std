@@ -9,6 +9,8 @@ use hbs_rpc::{
 use hbs_wire::{control as c, device::Body};
 use std::{ffi::OsString, fs, time::Duration};
 
+const FROZEN: &str = include_str!("../../../../fixtures/s3/control/c_handshake.transcript");
+const ENGINE: &str = include_str!("../../../../fixtures/s4/control/engine.transcript");
 const BOOT: &str = include_str!("../../../../fixtures/s3/control/c_s1_boot.transcript");
 const RECORD: &str = include_str!("../../../../fixtures/s2/runs/s1_boot.run.jsonl");
 const LIMIT: Duration = Duration::from_secs(30);
@@ -30,20 +32,42 @@ fn handshake_alone_matches_the_hand_transcript() {
     if support::supervised("control::handshake_alone_matches_the_hand_transcript") {
         return;
     }
-    let (output, _) = exercise(
-        include_str!("../../../../fixtures/s3/control/c_handshake.transcript"),
+    let (output, _) = exercise(FROZEN, "pass", "board_a", false, support::Simulator::Real);
+    assert!(!output.exists());
+}
+
+#[test]
+fn a_client_that_requests_bench_control_receives_the_additive_target() {
+    if support::supervised(
+        "control::a_client_that_requests_bench_control_receives_the_additive_target",
+    ) {
+        return;
+    }
+    let (output, _) = exercise(ENGINE, "pass", "board_a", false, support::Simulator::Real);
+    assert!(!output.exists());
+}
+
+#[test]
+fn resident_host_replays_the_permit_refusal_before_a_bench_exists() {
+    if support::supervised(
+        "control::resident_host_replays_the_permit_refusal_before_a_bench_exists",
+    ) {
+        return;
+    }
+    let (folder, _) = exercise(
+        include_str!("../../../../fixtures/s4/control/lifetime.transcript"),
         "pass",
         "board_a",
         false,
         support::Simulator::Real,
     );
-    assert!(!output.exists());
+    assert!(!folder.exists());
 }
 
 fn lost_control(heartbeat: bool, immediate: bool) {
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(
+    let executable = support::frozen_install(
         &folder.join("install"),
         if immediate {
             support::Simulator::Real
@@ -203,7 +227,8 @@ fn an_unread_control_pipe_cannot_block_the_run_safety_worker() {
     }
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(&folder.join("install"), support::Simulator::Peer(HELD));
+    let executable =
+        support::frozen_install(&folder.join("install"), support::Simulator::Peer(HELD));
     let project = support::project(&folder.join("project"));
     let output = folder.join("runs");
     let mut start = c::Start::decode(
@@ -263,7 +288,7 @@ fn exercise(
 ) -> (std::path::PathBuf, Vec<u8>) {
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(&folder.join("install"), simulator);
+    let executable = support::frozen_install(&folder.join("install"), simulator);
     let project = folder.join("project");
     support::copy_tree(
         &support::in_repository(if example {
@@ -291,6 +316,7 @@ fn exercise(
     let mut replies = std::collections::VecDeque::new();
     let mut active = None;
     let mut stderr = Vec::new();
+    // Replay every line of the selected hand transcript, including its own greeting.
     for line in script.lines().skip(1) {
         if let Some(raw) = line.strip_prefix("> ") {
             let message = Message::parse(raw.as_bytes()).unwrap();
@@ -452,7 +478,7 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
     }
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();
-    let executable = support::install(&folder.join("install"), support::Simulator::Real);
+    let executable = support::frozen_install(&folder.join("install"), support::Simulator::Real);
     let project = folder.join("example");
     support::copy_tree(&support::in_repository("fixtures/s2/example"), &project);
     let (mut connection, mut events) = block_on(hbs_rpc::connect_device(
@@ -524,6 +550,7 @@ fn real_engine_and_simulator_match_the_control_and_record_references() {
     assert_eq!(
         observed,
         BOOT.lines()
+            .skip(1)
             .filter_map(|line| line.strip_prefix("< "))
             .map(str::to_owned)
             .collect::<Vec<_>>()

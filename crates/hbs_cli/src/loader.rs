@@ -698,6 +698,19 @@ pub(crate) fn load(
     load_at(request, install, err, None)
 }
 
+/// Discovery before choosing a project reads only the install and explicitly enabled user packs.
+pub(crate) fn installed_equipment(
+    install: &Install,
+    root: &hbs_machine_store::read::StoreRoot,
+    err: &mut dyn Write,
+) -> Result<Registered, CliError> {
+    Loader {
+        read: Read::default(),
+        err,
+    }
+    .registry(install, None, Some(root))
+}
+
 pub(crate) fn equipment_registry(
     bench: &Path,
     install: &Install,
@@ -1232,7 +1245,7 @@ fn chain_profile(
 /// with the format and the base its entry declares (a raw binary only where it is declared,
 /// `hbs_files.md` 22). The absence of a file is told by the file system, not by the words of
 /// the read's error (`hbs_cli.md` 8.2: those are the system's).
-fn image_state(layer: &Path, image: &Image) -> ImageState {
+pub(crate) fn image_state(layer: &Path, image: &Image) -> ImageState {
     let Ok(path) = resolve_sibling(layer, &image.path.value) else {
         return ImageState::Unreadable {
             detail: load_text::image_path(&image.path.value),

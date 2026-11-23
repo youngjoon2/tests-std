@@ -1,0 +1,72 @@
+type = "console@1"
+per_channel = false
+safe = { verb = "close", confirm = "state == closed" }
+
+[verb.send]
+effect = "stimulate"
+[verb.send.param.text]
+type = "text"
+
+[verb.send_line]
+effect = "stimulate"
+[verb.send_line.param.text]
+type = "text"
+
+[verb.send_bytes]
+effect = "stimulate"
+[verb.send_bytes.param.data]
+type = "bytes"
+
+[verb.close]
+effect = "de_energize"
+confirmed_by = "state"
+
+[reading.state]
+class = "level"
+values = ["open", "closed"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[reading.line]
+class = "event"
+origin = "measured"
+[reading.line.field.text]
+type = "text"
+
+[reading.number]
+class = "event"
+origin = "measured"
+from = "line"
+extract = "number"
+[reading.number.param.pattern]
+type = "text"
+[reading.number.param.unit]
+type = "unit"
+
+[stream.capture]
+records = "line"
+
+[group.control_lines.verb.set_dtr]
+effect = "stimulate"
+[group.control_lines.verb.set_dtr.param.level]
+type = "bool"
+[group.control_lines.verb.set_rts]
+effect = "stimulate"
+[group.control_lines.verb.set_rts.param.level]
+type = "bool"
+[group.control_lines.verb.send_break]
+effect = "stimulate"
+
+[twin]
+state = { state = "open" }
+streams = ["capture"]
+[twin.verb.send]
+set = {}
+[twin.verb.send_line]
+set = {}
+[twin.verb.send_bytes]
+set = {}
+[twin.verb.close]
+set = { state = "closed" }
+[twin.reading.state]
+value = "state"

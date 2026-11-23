@@ -1,0 +1,20 @@
+[package]
+name = "hbs_view_packs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui.workspace = true
+hbs_ui.workspace = true
+hbs_workspace.workspace = true
+hbs_catalog.workspace = true
+hbs_schema.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true

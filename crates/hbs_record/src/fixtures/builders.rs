@@ -110,6 +110,7 @@ pub fn role_ref(role: Name, type_id: TypeId, source: Source) -> RoleRef {
 /// A `refused` line.
 pub fn refused(stage: RefusalStage, diagnostics: Vec<RefusedDiagnostic>) -> Refused {
     Refused {
+        session: None,
         stage,
         diagnostics,
         preflight: Vec::new(),

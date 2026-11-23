@@ -423,6 +423,84 @@ enum Acting {
     Sent,
 }
 
+/// A callback verb follows the same action machine as a script verb. There is
+/// no path around precondition/identity reads, scope holdings, or the journal.
+#[derive(Debug, Clone)]
+pub(crate) struct CommandAction(Action);
+pub(crate) enum CommandProgress {
+    Waiting,
+    Refused,
+}
+impl CommandAction {
+    pub(crate) fn admit(
+        run: &Run,
+        cx: &Context,
+        role: &Name,
+        member: &Name,
+        args: Vec<(Name, Value)>,
+        step: &StepRef,
+        effects: &[hbs_schema::EffectClass],
+    ) -> Result<Self, hbs_schema::Detail> {
+        let why = |s| crate::command::reason("rejected", s);
+        let ask = cx
+            .ask(&run.opened, run.session.as_ref(), role)
+            .map_err(|_| why("callback role is unavailable"))?;
+        let verb = ask
+            .kind
+            .verb(member)
+            .ok_or_else(|| why("undeclared callback verb"))?;
+        let args = crate::command::prepare(&verb.params, &args)?;
+        let admitted = guard::admit(&ask, verb, None, &args, step, run.identified)
+            .map_err(|e| crate::command::reason("rejected", &format!("{e:?}")))?;
+        if !effects.contains(&admitted.effect()) {
+            return Err(why("callback effect is outside the command declaration"));
+        }
+        Ok(Self(Action {
+            line: ActionLine {
+                step: step.clone(),
+                role: role.clone(),
+                verb: member.clone(),
+                args,
+                release: false,
+            },
+            state: Acting::Admitted(admitted),
+        }))
+    }
+    pub(crate) fn advance(
+        &mut self,
+        run: &mut Run,
+        cx: &Context,
+        owner: Owner,
+        out: &mut Vec<Effect>,
+    ) -> Result<CommandProgress, EngineError> {
+        loop {
+            match action_step(run, cx, &mut self.0, owner, out)? {
+                Progress::Again => continue,
+                Progress::Waiting => return Ok(CommandProgress::Waiting),
+                Progress::Refused | Progress::Mismatch => return Ok(CommandProgress::Refused),
+            }
+        }
+    }
+    pub(crate) fn received(
+        &mut self,
+        run: &Run,
+        cx: &Context,
+        reply: &CallReply,
+        out: &mut Vec<Effect>,
+    ) -> Result<Option<CallReply>, EngineError> {
+        match action_reply(run, cx, &mut self.0, reply)? {
+            Replied::Again => Ok(None),
+            Replied::Sent => Ok(Some(reply.clone())),
+            Replied::Refused(error) => {
+                refused_action(out, cx, &self.0.line, error);
+                Ok(Some(crate::command::rejected(
+                    "callback precondition refused",
+                )))
+            }
+        }
+    }
+}
+
 /// One open window (sections 5.3 and 16.6), its lines in line order.
 #[derive(Clone, Debug)]
 struct OpenWindow {
@@ -540,6 +618,7 @@ fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w 
             let index = test.test;
             let on_fail = cx
                 .plan
+                .as_ref()?
                 .plan()
                 .tests()
                 .get(index)
@@ -564,7 +643,7 @@ fn section_of<'w>(at: &'w mut FileAt, file: usize, cx: &Context) -> Option<(&'w 
 // ----- plan access -----
 
 fn root_nodes(cx: &Context, root: Root) -> Result<&[PlanNode], EngineError> {
-    let plan = cx.plan.plan();
+    let plan = cx.script()?.plan();
     let nodes = match root {
         Root::FileSetup(scope) => plan.scopes().get(scope).map(|scope| &scope.setup),
         Root::FileTeardown(scope) => plan.scopes().get(scope).map(|scope| &scope.teardown),
@@ -722,7 +801,7 @@ fn open_owner(cx: &Context, ctx: Ctx, frames: &[Frame]) -> Result<StepRef, Engin
     }
     match ctx.owner {
         Owner::Test(index) => Ok(cx
-            .plan
+            .script()?
             .plan()
             .tests()
             .get(index)
@@ -730,7 +809,12 @@ fn open_owner(cx: &Context, ctx: Ctx, frames: &[Frame]) -> Result<StepRef, Engin
             .step
             .clone()),
         Owner::File(index) => {
-            let scope = cx.plan.plan().scopes().get(index).ok_or_else(lost_place)?;
+            let scope = cx
+                .script()?
+                .plan()
+                .scopes()
+                .get(index)
+                .ok_or_else(lost_place)?;
             let (nodes, part) = if ctx.part == Part::FileSetup {
                 (&scope.setup, ScopeSeg::Setup)
             } else {
@@ -875,7 +959,7 @@ pub(crate) fn step(
         return Ok(Stepped::On);
     }
     let file = walk.file;
-    let scopes = cx.plan.plan().scopes();
+    let scopes = cx.script()?.plan().scopes();
     let Walk {
         at,
         watches,
@@ -887,13 +971,13 @@ pub(crate) fn step(
             let Some(scope) = scopes.get(file) else {
                 return Ok(Stepped::Over);
             };
-            let chosen = chosen(cx, file);
+            let chosen = chosen(cx.script()?, file);
             if chosen.is_empty() {
                 // S4 of section 16.9: a file without a selected test runs nothing.
                 walk.file += 1;
                 return Ok(Stepped::On);
             }
-            let plan = cx.plan.plan();
+            let plan = cx.script()?.plan();
             let skipped = chosen.iter().all(|test| {
                 plan.tests()
                     .get(*test)
@@ -924,7 +1008,7 @@ pub(crate) fn step(
                 test: None,
             };
             if part_step(run, cx, section, ctx, watches, handles, out)? {
-                return Ok(mismatched(cx, walk, run.now, out));
+                return mismatched(cx, walk, run.now, out);
             }
             if !section.frames.is_empty() {
                 return Ok(Stepped::On);
@@ -939,7 +1023,7 @@ pub(crate) fn step(
             };
             leave(out, step, ScopeKind::FileSetup, flow, run.now, cx.clock());
             *at = FileAt::Tests(Tests {
-                chosen: chosen(cx, file),
+                chosen: chosen(cx.script()?, file),
                 next: 0,
                 failed,
                 skipped: false,
@@ -955,7 +1039,7 @@ pub(crate) fn step(
                         tests.test = None;
                         tests.next += 1;
                     }
-                    TestStepped::Mismatch => return Ok(mismatched(cx, walk, run.now, out)),
+                    TestStepped::Mismatch => return mismatched(cx, walk, run.now, out),
                 }
                 return Ok(Stepped::On);
             }
@@ -997,7 +1081,7 @@ pub(crate) fn step(
                 }
                 return Ok(Stepped::On);
             };
-            let plan = cx.plan.plan();
+            let plan = cx.script()?.plan();
             let test = plan.tests().get(index).ok_or_else(lost_place)?;
             if let Some(reason) = test.skip {
                 // S4: a skipped test runs nothing, not even its setup.
@@ -1024,7 +1108,7 @@ pub(crate) fn step(
                 test: None,
             };
             if part_step(run, cx, section, ctx, watches, handles, out)? {
-                return Ok(mismatched(cx, walk, run.now, out));
+                return mismatched(cx, walk, run.now, out);
             }
             if !section.frames.is_empty() {
                 return Ok(Stepped::On);
@@ -1045,7 +1129,7 @@ pub(crate) fn step(
         FileAt::Release(releasing, inside) => {
             match release_step(run, cx, releasing, handles, out)? {
                 Released::On => return Ok(Stepped::On),
-                Released::Mismatch => return Ok(mismatched(cx, walk, run.now, out)),
+                Released::Mismatch => return mismatched(cx, walk, run.now, out),
                 Released::Over => {}
             }
             if *inside {
@@ -1068,17 +1152,22 @@ pub(crate) fn step(
 
 /// An identity mismatch stopped the run (section 16.11 step 7): the open scopes are left,
 /// innermost first, with `stopped_on_error`, and nothing else of the plan runs.
-fn mismatched(cx: &Context, walk: &mut Walk, now: Nanos, out: &mut Vec<Effect>) -> Stepped {
-    leave_all(walk, cx, Flow::StoppedOnError, now, out);
+fn mismatched(
+    cx: &Context,
+    walk: &mut Walk,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<Stepped, EngineError> {
+    leave_all(walk, cx, Flow::StoppedOnError, now, out)?;
     walk.file = usize::MAX;
     walk.at = FileAt::Begin;
-    Stepped::Over
+    Ok(Stepped::Over)
 }
 
 /// The selected tests of a file scope, in plan order.
-fn chosen(cx: &Context, file: usize) -> Vec<usize> {
-    let selected = cx.plan.selected();
-    cx.plan
+fn chosen(script: &hbs_plan::RunnablePlan, file: usize) -> Vec<usize> {
+    let selected = script.selected();
+    script
         .plan()
         .scopes()
         .get(file)
@@ -1137,7 +1226,7 @@ fn test_step(
     handles: &mut Vec<(SlotId, HandleState)>,
     out: &mut Vec<Effect>,
 ) -> Result<TestStepped, EngineError> {
-    let plan = cx.plan.plan();
+    let plan = cx.script()?.plan();
     let planned = plan.tests().get(test.test).ok_or_else(lost_place)?;
     let ctx = |part| Ctx {
         part,
@@ -2269,7 +2358,7 @@ fn stop_of(ctx: Ctx, verdict: Verdict, watch: bool) -> Option<Stop> {
 }
 
 fn slot_name(cx: &Context, slot: SlotId) -> Result<Name, EngineError> {
-    cx.plan
+    cx.script()?
         .plan()
         .slots()
         .get(slot.0 as usize)
@@ -2397,7 +2486,9 @@ fn run_stop(
         return Ok(true);
     }
     if part == Part::Setup
-        && let Some(test) = ctx.test.and_then(|test| cx.plan.plan().tests().get(test))
+        && let Some(test) = ctx
+            .test
+            .and_then(|test| cx.plan.as_ref()?.plan().tests().get(test))
     {
         let mut lines = Vec::new();
         for watch in &test.watches {
@@ -2500,7 +2591,13 @@ fn frame_lets(frame: &Frame, nodes: &[PlanNode], out: &mut Vec<SlotId>) {
 
 /// Leaves every open scope, innermost first, with `flow` (section 5.8 item 3, `hbs_record.md`
 /// 16.5 reading 6; section 16.11 step 7).
-pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: &mut Vec<Effect>) {
+pub(crate) fn leave_all(
+    walk: &Walk,
+    cx: &Context,
+    flow: Flow,
+    now: Nanos,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
     let clock = cx.clock();
     let leave_frames = |section: &Section, out: &mut Vec<Effect>| {
         for frame in section.frames.iter().rev() {
@@ -2509,7 +2606,7 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
             }
         }
     };
-    let scope = cx.plan.plan().scopes().get(walk.file);
+    let scope = cx.script()?.plan().scopes().get(walk.file);
     match &walk.at {
         FileAt::Setup(section) => {
             leave_frames(section, out);
@@ -2518,8 +2615,8 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
             }
             // A failed file setup prevented its selected tests from starting. Preserve
             // those error results even when a control/port loss bypasses the usual walk.
-            for index in chosen(cx, walk.file) {
-                if let Some(test) = cx.plan.plan().tests().get(index) {
+            for index in chosen(cx.script()?, walk.file) {
+                if let Some(test) = cx.script()?.plan().tests().get(index) {
                     if let Some(reason) = test.skip {
                         not_run(out, cx, test, Flow::Skipped, Some(reason), now);
                     } else {
@@ -2556,13 +2653,14 @@ pub(crate) fn leave_all(walk: &Walk, cx: &Context, flow: Flow, now: Nanos, out: 
                 _ => {}
             }
             if !matches!(test.at, TestAt::Enter)
-                && let Some(planned) = cx.plan.plan().tests().get(test.test)
+                && let Some(planned) = cx.script()?.plan().tests().get(test.test)
             {
                 leave(out, planned.step.clone(), ScopeKind::Test, flow, now, clock);
             }
         }
         _ => {}
     }
+    Ok(())
 }
 
 /// The current node is written on control loss so the record can distinguish setup,
@@ -2578,7 +2676,7 @@ pub(crate) fn control_loss_step(walk: &Walk, cx: &Context) -> Result<Option<Step
             TestAt::Release(releasing) => return Ok(Some(releasing.step.clone())),
             TestAt::Arm | TestAt::Arming(_) | TestAt::Disarm(_) => {
                 return Ok(Some(
-                    cx.plan
+                    cx.script()?
                         .plan()
                         .tests()
                         .get(test.test)
@@ -3220,6 +3318,22 @@ fn begin(
             };
             let weak = weak_origin(weak, &run.slots, &observation.test);
             match &observation.source {
+                ObservedSource::Code {
+                    id, args, roles, ..
+                } => {
+                    let (args, _) = match value::resolve_args(args, &run.slots) {
+                        Ok(a) => a,
+                        Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+                    };
+                    run.begin_command(
+                        cx,
+                        crate::command::Bound { id, args, roles },
+                        step,
+                        ctx.owner,
+                        out,
+                    )?;
+                    top(section)?.work = Work::Checking(Box::new((test, weak)));
+                }
                 ObservedSource::Reading(reading) => {
                     let args = match value::resolve_args(&reading.args, &run.slots) {
                         Ok((args, _)) => args,
@@ -3267,6 +3381,33 @@ fn begin(
         PlanNodeKind::Call(call) => {
             if let Err(why) = times_of_windows(&call.windows, &run.slots) {
                 return unfilled(run, cx, section, ctx, node, iters, why, out);
+            }
+            if let hbs_plan::CallOrigin::Code { id } = &call.origin {
+                let (args, _) = match value::resolve_args(&call.args, &run.slots) {
+                    Ok(a) => a,
+                    Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+                };
+                enter(
+                    out,
+                    cx,
+                    step.clone(),
+                    ScopeKind::Call,
+                    Some(call.name.as_str().to_owned()),
+                    None,
+                    run.now,
+                );
+                inside(section, ScopeKind::Call, step.clone())?;
+                return run.begin_command(
+                    cx,
+                    crate::command::Bound {
+                        id,
+                        args,
+                        roles: &call.roles,
+                    },
+                    step,
+                    ctx.owner,
+                    out,
+                );
             }
             enter(
                 out,
@@ -3320,6 +3461,22 @@ fn begin(
             top(section)?.work = Work::Until(Box::new(polled));
         }
         PlanNodeKind::Let { slot, reading } => match reading {
+            ObservedSource::Code {
+                id, args, roles, ..
+            } => {
+                let (args, _) = match value::resolve_args(args, &run.slots) {
+                    Ok(a) => a,
+                    Err(why) => return unfilled(run, cx, section, ctx, node, iters, why, out),
+                };
+                run.begin_command(
+                    cx,
+                    crate::command::Bound { id, args, roles },
+                    step,
+                    ctx.owner,
+                    out,
+                )?;
+                top(section)?.work = Work::Letting;
+            }
             ObservedSource::Reading(observed) => {
                 let args = match value::resolve_args(&observed.args, &run.slots) {
                     Ok((args, _)) => args,
@@ -4687,4 +4844,122 @@ fn release_step(
         }
     }
     Ok(Released::On)
+}
+
+/// Resume exactly the enclosing script node, preserving the command scope and the
+/// same judging and missing-slot rules as a device reading.
+pub(crate) fn command_ended(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    reply: &CallReply,
+    at: TimeSpan,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let (section, ctx) = section_of(&mut walk.at, walk.file, cx).ok_or_else(lost_place)?;
+    let child = section.frames.last().is_some_and(|f| {
+        f.scope.as_ref().is_some_and(|s| s.kind == ScopeKind::Call)
+            && block(cx, &f.path).is_ok_and(<[PlanNode]>::is_empty)
+    });
+    let success = matches!(reply, CallReply::Done { .. });
+    let stopped_child = if child {
+        if success {
+            return Ok(());
+        }
+        Some(
+            section
+                .frames
+                .pop()
+                .and_then(|f| f.scope)
+                .ok_or_else(lost_place)?,
+        )
+    } else {
+        None
+    };
+    let iters = iters(&section.frames);
+    let frame = top(section)?;
+    let node = block(cx, &frame.path)?
+        .get(frame.next)
+        .ok_or_else(lost_place)?;
+    if !success {
+        let cause = match reply {
+            CallReply::Unknown { cause, detail } => hbs_schema::Detail {
+                kind: cause.as_str().into(),
+                text: Some(format!("{} {:?}", detail.kind, detail.text)),
+            },
+            CallReply::DeviceRejected { detail }
+            | CallReply::AdapterRejected { detail }
+            | CallReply::NotSent { detail }
+            | CallReply::Failed { detail } => detail.clone(),
+            CallReply::Done { .. } => return Err(lost_place()),
+        };
+        record(
+            out,
+            EventBody::NodeError(hbs_record::NodeErrorEvent {
+                step: rewrite(&node.step, &iters),
+                phase: hbs_record::NodePhase::Command,
+                cause,
+                value: None,
+            }),
+        );
+    }
+    if let Some(scope) = stopped_child {
+        leave(
+            out,
+            scope.step,
+            scope.kind,
+            Flow::StoppedOnError,
+            run.now,
+            cx.clock(),
+        );
+    }
+    match (&node.kind, std::mem::replace(&mut frame.work, Work::Start)) {
+        (PlanNodeKind::Call(_), Work::Inside) => not_done(run, cx, section, ctx, node, &iters, out),
+        (
+            PlanNodeKind::Check(hbs_plan::Observation {
+                source: ObservedSource::Code { output, .. },
+                ..
+            }),
+            Work::Checking(check),
+        ) => {
+            let (test, weak) = *check;
+            let judged = judge::check(
+                Against {
+                    field: output,
+                    not_known: &[],
+                    test: &test,
+                    weak_operand: weak,
+                },
+                reply,
+                at,
+            );
+            let result = judged.verdict;
+            verdict(out, cx, rewrite(&node.step, &iters), Mode::Expect, judged);
+            judged_line(run, cx, section, ctx, result, out)
+        }
+        (
+            PlanNodeKind::Let {
+                slot,
+                reading: ObservedSource::Code { output, .. },
+            },
+            Work::Letting,
+        ) => {
+            if let Some(value) = judge::field(reply, output) {
+                run.slots.set(
+                    *slot,
+                    Slot::Filled(Filled {
+                        value: value.value.clone(),
+                        origin: Some(value.origin),
+                        not_known: false,
+                    }),
+                );
+                done(section);
+                Ok(())
+            } else {
+                run.slots.set(*slot, Slot::Missing(Unfilled::Errored));
+                not_done(run, cx, section, ctx, node, &iters, out)
+            }
+        }
+        _ => Err(lost_place()),
+    }
 }

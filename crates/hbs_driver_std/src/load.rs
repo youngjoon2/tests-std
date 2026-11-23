@@ -161,7 +161,8 @@ fn part(pack: &Pack, place: PackPlace) -> Result<PackPart, String> {
             id: pack.manifest.id.clone(),
             version: format!("{}.{}.{}", version.major, version.minor, version.patch),
             license: pack.manifest.license.clone(),
-            has_code: false,
+            has_program_driver: false,
+            code_commands: Vec::new(),
             drivers: Vec::new(),
         }),
         state: if place == PackPlace::Product {

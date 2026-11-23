@@ -631,3 +631,78 @@ fn an_identify_condition_that_does_not_bind_is_shown_and_counted() {
     let planned = case.plan(TEST, PROBE);
     assert_eq!(planned.code(), CheckCode::Clean);
 }
+
+#[test]
+fn external_command_binding_checks_formal_roles_parameters_and_result_dimension() {
+    let case = Case::new("cli-external-signature");
+    let project = "sample";
+    super::copy_tree(
+        &crate::support::repository().join("fixtures/s5/demo"),
+        &case.path(project),
+    );
+    let script = "sample/tests/sample.hbt";
+    let dut = "sample/duts/rig_a.dut.toml";
+    let original = fs::read_to_string(case.path(script)).unwrap();
+    let planned = case.plan(script, dut);
+    assert_eq!(planned.code(), CheckCode::Clean, "{:?}", planned.err);
+    assert!(
+        planned
+            .out
+            .contains("call demo.spin_sample@1 fan=role(cooler)"),
+        "{}",
+        planned.out
+    );
+    assert!(planned.out.contains(" -> speed"), "{}", planned.out);
+    let statement =
+        "uses demo.fan cooler\n\ntest Direct\n  call demo.spin_sample fan=cooler delay=2ms\n";
+    case.write(script, statement);
+    let direct = case.plan(script, dut);
+    assert_eq!(direct.code(), CheckCode::Clean, "{:?}", direct.err);
+    assert!(
+        direct
+            .out
+            .contains("from code demo.spin_sample@1 fan=role(cooler)"),
+        "{}",
+        direct.out
+    );
+    for (from, to, kind) in [
+        ("delay=2ms", "tick=2ms", "arg-unknown"),
+        (" delay=2ms", "", "arg-missing"),
+        ("fan=cooler", "fan=other", "role-unknown"),
+        ("fan=cooler", "fan=main", "value-type"),
+        ("0 rpm .. 3000 rpm", "0 V .. 3 V", "dimension-mismatch"),
+    ] {
+        let source = original.replace(
+            "uses demo.fan cooler",
+            "uses demo.fan cooler\nuses supply main",
+        );
+        case.write(script, &source.replace(from, to));
+        let rejected = case.check(&[script], dut);
+        assert_eq!(
+            rejected.code(),
+            CheckCode::Findings,
+            "{from}: {:?}",
+            rejected.err
+        );
+        assert!(
+            rejected.err.iter().any(|s| s.contains(kind)),
+            "{from}: {:?}",
+            rejected.err
+        );
+    }
+    let profile = fs::read_to_string(case.path(dut))
+        .unwrap()
+        .replace("cooler", "fan");
+    case.write(dut, &profile);
+    let same_name = "uses demo.fan fan\n\ntest Declared role\n  let sample = call demo.spin_sample delay=2ms\n  expect $sample in 0 rpm .. 3000 rpm\n";
+    case.write(script, same_name);
+    let binding = case.plan(script, dut);
+    assert_eq!(binding.code(), CheckCode::Clean, "{:?}", binding.err);
+    assert!(
+        binding
+            .out
+            .contains("call demo.spin_sample@1 fan=role(fan)"),
+        "{}",
+        binding.out
+    );
+}

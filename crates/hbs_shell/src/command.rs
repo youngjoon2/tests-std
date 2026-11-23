@@ -168,6 +168,8 @@ pub enum ShellError {
     Unavailable { id: SharedString, reason: OneLine },
     /// A close of the window is pending after `모두 저장`; it ends first (contract 48).
     ClosePending,
+    /// A review of unconfirmed channels requires visible evidence.
+    EmptyBenchReview,
     /// No finder with this id is shown (contract 48).
     FinderNotShown(FinderId),
     /// No registrant's dialog with this id is shown (contract 55).
@@ -184,6 +186,7 @@ impl fmt::Display for ShellError {
             Self::Unavailable { id, reason } => {
                 write!(f, "{id}: 쓸 수 없음({})", reason.as_str())
             }
+            Self::EmptyBenchReview => f.write_str("창 닫기에 필요한 채널 상태가 비어 있습니다"),
             Self::ClosePending => f.write_str("창 닫기가 저장을 기다리는 중입니다"),
             Self::FinderNotShown(id) => write!(f, "떠 있지 않은 찾기: {id}"),
             Self::DialogNotShown(id) => write!(f, "떠 있지 않은 대화 상자: {id}"),

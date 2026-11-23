@@ -13,8 +13,9 @@
 
 use crate::{UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
-    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
-    MouseButton, MouseDownEvent, Pixels, Render, SharedString, Window, canvas, div, prelude::*, px,
+    AnyView, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render, SharedString, Window, canvas, div,
+    prelude::*, px,
 };
 use std::{cell::RefCell, fmt, rc::Rc};
 
@@ -140,6 +141,7 @@ const MODAL_WIDTH_REM: f32 = 24.;
 /// answer chooses that answer. The box never closes itself.
 pub struct Modal {
     spec: ModalSpec,
+    content: Option<AnyView>,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
     /// The answer that carries the focus mark: `initial` when built, then moved by the keys
@@ -168,11 +170,19 @@ impl Modal {
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         Self {
             current: spec.initial,
+            content: None,
             spec,
             appearance,
             focus: cx.focus_handle(),
             frame: Rc::new(RefCell::new(ModalFrame::default())),
         }
+    }
+
+    /// Places the registrant's rendered content between the explanatory text and answers.
+    /// The initial and Escape choices remain those of the checked spec.
+    pub fn with_content<V: Render>(mut self, content: Entity<V>) -> Self {
+        self.content = Some(content.into());
+        self
     }
 
     pub fn spec(&self) -> &ModalSpec {
@@ -323,6 +333,7 @@ impl Render for Modal {
                     .text_color(theme.color(Token::TextMuted))
                     .child(detail)
             }))
+            .children(self.content.clone())
             .child(answers)
             .child(
                 canvas(

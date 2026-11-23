@@ -1,0 +1,38 @@
+# hbs-descriptor 1 - invented loopback protocol
+framing = { kind = "ascii", terminator = "\n", reply_timeout = "1 s" }
+channels = { first = 1, count = 1 }
+transport = { kind = "tcp" }
+open_effects = ["bytes"]
+identify = { query = "ID?", reply = "DEMO,{serial}" }
+
+[verb.set]
+send = "SET {voltage:dec(0,V)} {limit:dec(0,A)}"
+[verb.on]
+send = "ON"
+[verb.off]
+send = "OFF"
+[reading.output]
+query = "OUT?"
+reply = "{output:word}"
+map = { OFF = "off", ON = "on" }
+[reading.setpoint]
+query = "SET?"
+reply = "{voltage:dec(0,V)} {limit:dec(0,A)}"
+[verb.set_ovp]
+send = "OVP {voltage:dec(0,V)}"
+[verb.set_ocp]
+send = "OCP {current:dec(0,A)}"
+[reading.protection_state]
+query = "PROT?"
+reply = "{voltage:dec(0,V)} {current:dec(0,A)}"
+[verb.arm]
+send = "ARM {period:dec(0,s)}"
+[reading.watchdog_state]
+query = "WATCH?"
+reply = "{state:word} {period:dec(0,s)}"
+[kick]
+send = "KICK"
+[health]
+query = "HEALTH?"
+reply = "{status:word}"
+map = { READY = "healthy", FAULT = "unhealthy" }

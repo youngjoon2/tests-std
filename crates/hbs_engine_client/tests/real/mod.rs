@@ -34,7 +34,10 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
     let case = std::env::current_dir().unwrap();
     let install = case.join("install");
     let project = case.join("example");
-    copy_tree(&root.join("packs"), &install.join("packs"));
+    copy_tree(
+        &root.join("fixtures/s4/frozen-product/packs"),
+        &install.join("packs"),
+    );
     copy_tree(&root.join("fixtures/s2/example"), &project);
     let test = std::env::current_exe().unwrap();
     let built = test.parent().unwrap().parent().unwrap();
@@ -42,7 +45,13 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
         fs::copy(built.join(name), install.join(name)).unwrap();
     }
     let (mut control, mut events) = launched(&install.join("hbs.exe"));
-    handshake(&mut control);
+    let hello = block_on(control.handshake_bench(peer_info())).unwrap();
+    assert_eq!(hello.protocol, c::CONTROL_PROTOCOL);
+    assert_eq!(hello.engine.name, "hbs");
+    assert_eq!(
+        hello.targets,
+        vec![Known::Known(Target::Simulated), Known::Known(Target::Bench)]
+    );
     let mut start: StartRequest = request(BOOT, c::Method::Start);
     start.tests[0].path = project.join("tests/s1_boot.hbt").to_str().unwrap().into();
     start.profile_chain[0].path = project.join("duts/ecu_a.dut.toml").to_str().unwrap().into();

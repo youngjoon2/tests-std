@@ -1,0 +1,393 @@
+//! DUT profile form. Each displayed edit belongs to one document and registry revision.
+mod comparison;
+mod fields;
+use comparison::Comparison;
+use fields::FieldKind;
+pub use fields::{ProfileField, ProfileFields};
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
+    Window, div, prelude::*,
+};
+use hbs_schema::{Name, Quantity, TypeName};
+use hbs_station::{Station, StationEvent};
+use hbs_text::{ByteRange, Patch};
+use hbs_ui::{
+    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
+    tree::{Tree, TreeEvent, TreeFrame},
+};
+use hbs_workspace::{
+    DocumentEvent, DocumentId, Documents, DutDocumentReader, EditMerge, Registries, RegistryEvent,
+    RegistryReady, RegistryState,
+};
+use std::{rc::Rc, sync::Arc};
+
+#[derive(Clone)]
+pub struct DutServices {
+    pub documents: Entity<Documents>,
+    pub registries: Entity<Registries>,
+    pub station: Entity<Station>,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum DutEvent {
+    OpenFile(DocumentId),
+}
+pub struct DutView {
+    services: DutServices,
+    id: DocumentId,
+    look: Entity<UiAppearance>,
+    focus: [FocusHandle; 4],
+    tree: Entity<Tree>,
+    input: Entity<TextInput>,
+    fields: Option<ProfileFields>,
+    registry: Option<RegistryReady>,
+    selected: Option<usize>,
+    epoch: Rc<()>,
+    message: Option<SharedString>,
+}
+impl EventEmitter<DutEvent> for DutView {}
+impl Focusable for DutView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tree.focus_handle(cx)
+    }
+}
+impl DutView {
+    pub fn new(
+        services: DutServices,
+        id: DocumentId,
+        look: Entity<UiAppearance>,
+        tab: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let tree = cx.new(|cx| Tree::new("프로필 항목 없음", look.clone(), tab, cx));
+        let input =
+            cx.new(|cx| TextInput::new(look.clone(), InputTextStyle::Content, tab + 1, window, cx));
+        cx.subscribe_in(&tree, window, |this, _, e: &TreeEvent, w, cx| {
+            if let TreeEvent::Activated { id } = e
+                && let Ok(i) = id.parse()
+            {
+                this.select(i, w, cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&input, |this, _, e: &TextInputEvent, cx| {
+            if let TextInputEvent::Confirmed(value) = e {
+                this.apply(value.as_str(), cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&services.registries, |this, _, _: &RegistryEvent, cx| {
+            this.refresh(cx)
+        })
+        .detach();
+        cx.subscribe(&services.station, |_, _, event: &StationEvent, cx| {
+            if matches!(event, StationEvent::Changed(_)) {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe(
+            &services.documents,
+            move |this, _, e: &DocumentEvent, cx| match e {
+                DocumentEvent::Saved { .. } | DocumentEvent::Reloaded { .. } => this.refresh(cx),
+                DocumentEvent::Changed { id: changed, .. }
+                | DocumentEvent::Closed { id: changed }
+                    if *changed == id =>
+                {
+                    this.refresh(cx)
+                }
+                DocumentEvent::SaveFailed {
+                    id: changed, error, ..
+                } if *changed == id => {
+                    this.message =
+                        Some(hbs_workspace::document_words::save_cause_text(error).into());
+                    cx.notify();
+                }
+                _ => (),
+            },
+        )
+        .detach();
+        let mut view = Self {
+            services,
+            id,
+            look,
+            focus: std::array::from_fn(|i| focus_handle(tab + 2 + i as isize, cx)),
+            tree,
+            input,
+            fields: None,
+            registry: None,
+            selected: None,
+            epoch: Rc::new(()),
+            message: None,
+        };
+        view.refresh(cx);
+        view
+    }
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.epoch = Rc::new(());
+        let epoch = self.epoch.clone();
+        self.fields = None;
+        self.selected = None;
+        self.registry = None;
+        self.tree.update(cx, |tree, cx| {
+            tree.set_source(Rc::new(Comparison::empty()), cx)
+        });
+        let docs = self.services.documents.read(cx);
+        let Some(doc) = docs.snapshot(self.id) else {
+            self.message = Some("문서가 닫힘".into());
+            cx.notify();
+            return;
+        };
+        let saved = docs.saved_text(self.id);
+        let registry = self.services.registries.read(cx).state();
+        let RegistryState::Ready(ready) = registry.as_ref() else {
+            self.message = Some("레지스트리 준비 안 됨".into());
+            cx.notify();
+            return;
+        };
+        let ready = ready.clone();
+        self.registry = Some(ready.clone());
+        let work = cx.background_spawn(async move {
+            let mut reader = DutDocumentReader::default();
+            let mut project = |bytes: &[u8]| {
+                let (tree, profile) =
+                    reader.resolve(&doc.path, bytes, ready.snapshot().registry.units())?;
+                Ok::<_, String>(ProfileFields::limits(doc.id, doc.revision, &profile, &tree))
+            };
+            let current = project(doc.text.as_bytes())?;
+            let (rows, issue) = match saved {
+                Some(s) if Arc::ptr_eq(&s, &doc.text) => {
+                    (Comparison::new(&current, Some(&current)), None)
+                }
+                Some(s) => match project(s.as_bytes()) {
+                    Ok(old) => (Comparison::new(&current, Some(&old)), None),
+                    Err(why) => (
+                        Comparison::unavailable(&current),
+                        Some(format!("저장본 비교를 쓸 수 없음({why})")),
+                    ),
+                },
+                None => (Comparison::new(&current, None), None),
+            };
+            Ok::<_, String>((current, rows, issue))
+        });
+        cx.spawn(async move |this, cx| {
+            let r = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if !Rc::ptr_eq(&this.epoch, &epoch) {
+                    return;
+                }
+                match r {
+                    Ok((fields, rows, issue)) => {
+                        this.tree
+                            .update(cx, |t, cx| t.set_source(Rc::new(rows), cx));
+                        this.fields = Some(fields);
+                        this.message = issue.map(Into::into);
+                    }
+                    Err(e) => this.message = Some(e.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+    pub fn frame(&self, cx: &App) -> TreeFrame {
+        self.tree.read(cx).frame()
+    }
+    pub fn select(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = self
+            .fields
+            .as_ref()
+            .filter(|f| index < f.rows.len())
+            .map(|_| index);
+        if let Some(field) = self.fields.as_ref().and_then(|f| f.rows.get(index)) {
+            self.message = self
+                .input
+                .update(cx, |input, cx| input.set_value(&field.value, window, cx))
+                .err()
+                .map(|e| format!("편집 입력 · {e:?}").into());
+        }
+        cx.notify();
+    }
+    fn writable(&self, cx: &App) -> bool {
+        self.services
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .safety_editable()
+    }
+    pub fn apply(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.message = self.edit(value, cx).err().map(Into::into);
+        cx.notify();
+    }
+    fn edit(&mut self, value: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.writable(cx) {
+            return Err("안전 항목 읽기 전용".into());
+        }
+        let data = self.fields.as_ref().ok_or("문서가 낡음")?;
+        let field = self
+            .selected
+            .and_then(|i| data.rows.get(i))
+            .ok_or("편집할 항목 없음")?;
+        let range = field.local_value.ok_or("읽기 전용")?;
+        let registry = self.registry.as_ref().ok_or("레지스트리 준비 안 됨")?;
+        if !matches!(self.services.registries.read(cx).state().as_ref(),RegistryState::Ready(now) if now.snapshot().generation==registry.snapshot().generation)
+        {
+            return Err("레지스트리가 낡음".into());
+        }
+        let new = match &field.kind {
+            FieldKind::Quantity(q) => {
+                let next = Quantity::parse(value, registry.snapshot().registry.units())
+                    .map_err(quantity_error)?;
+                if q.unit.dimension != next.unit.dimension {
+                    return Err("단위 차원이 다름".into());
+                }
+                next.to_string()
+            }
+            FieldKind::TypeName if TypeName::new(value).is_some() => value.into(),
+            FieldKind::Name if Name::new(value).is_some() => value.into(),
+            FieldKind::Display => return Err("읽기 전용".into()),
+            _ => return Err("이름 형식 확인 필요".into()),
+        };
+        let doc = self
+            .services
+            .documents
+            .read(cx)
+            .snapshot(self.id)
+            .ok_or("문서가 닫힘")?;
+        if doc.revision != data.revision {
+            return Err("문서가 낡음".into());
+        }
+        let raw = doc.text.text(range).ok_or("원문 범위가 낡음")?.as_bytes();
+        if raw.len() < 2
+            || !matches!(raw[0], b'"' | b'\'')
+            || raw.last() != raw.first()
+            || new
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '"' | '\'' | '\\'))
+        {
+            return Err("원문 범위 확인 필요".into());
+        }
+        self.services
+            .documents
+            .update(cx, |d, cx| {
+                d.edit(
+                    self.id,
+                    data.revision,
+                    &[Patch {
+                        range: ByteRange {
+                            start: range.start + 1,
+                            end: range.end - 1,
+                        },
+                        text: new,
+                    }],
+                    EditMerge::NewStep,
+                    cx,
+                )
+            })
+            .map(|_| ())
+            .map_err(|e| hbs_workspace::edit_failure_text(&e).into())
+    }
+    pub fn save(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+        if !self.writable(cx) {
+            return Err("안전 항목 읽기 전용".into());
+        }
+        self.services
+            .documents
+            .update(cx, |d, cx| d.save(self.id, cx))
+            .map(|_| ())
+            .map_err(|e| hbs_workspace::document_words::save_cause_text(&e))
+    }
+}
+fn quantity_error(e: hbs_schema::QuantityParseError) -> String {
+    use hbs_schema::{DecimalError, QuantityParseError as E};
+    match e {
+        E::UnitMissing => "단위가 없는 양".into(),
+        E::UnitUnknown { symbol } => format!("알 수 없는 단위 {symbol}"),
+        E::Trailing { at } => format!("단위 뒤에 남은 글자 · 바이트 {at}"),
+        E::Number(DecimalError::Syntax { at }) => format!("수 형식 확인 필요 · 바이트 {at}"),
+        E::Number(DecimalError::TooPrecise) => "소수 자릿수가 한도를 넘음".into(),
+        E::Number(DecimalError::Overflow) => "수 범위를 넘음".into(),
+        E::Number(DecimalError::Inexact) => "정확한 수로 나타낼 수 없음".into(),
+        E::Number(DecimalError::DivisionByZero) => "0으로 나눌 수 없음".into(),
+    }
+}
+impl Render for DutView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let writable = self.writable(cx);
+        let doc = self.services.documents.read(cx).snapshot(self.id);
+        let mut bar = div().flex().flex_wrap();
+        for (i, (name, label, allowed)) in [
+            ("dut-file", "파일 열기", true),
+            (
+                "dut-undo",
+                "되돌리기",
+                writable && doc.as_ref().is_some_and(|d| d.can_undo),
+            ),
+            (
+                "dut-redo",
+                "다시 하기",
+                writable && doc.as_ref().is_some_and(|d| d.can_redo),
+            ),
+            (
+                "dut-save",
+                "저장",
+                writable && doc.as_ref().is_some_and(|d| d.dirty && d.saving.is_none()),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let entity = cx.weak_entity();
+            bar = bar.child(
+                Button::new(name, label, &self.focus[i], self.look.clone())
+                    .disabled(!allowed)
+                    .on_activate(move |_, cx| {
+                        let _ = entity.update(cx, |v, cx| {
+                            if i == 0 {
+                                cx.emit(DutEvent::OpenFile(v.id));
+                                return;
+                            }
+                            if !v.writable(cx) {
+                                return;
+                            }
+                            let result = if i == 3 {
+                                v.save(cx)
+                            } else {
+                                v.services
+                                    .documents
+                                    .update(cx, |d, cx| {
+                                        if i == 1 {
+                                            d.undo(v.id, cx)
+                                        } else {
+                                            d.redo(v.id, cx)
+                                        }
+                                    })
+                                    .map(|_| ())
+                                    .map_err(|e| hbs_workspace::edit_failure_text(&e).to_owned())
+                            };
+                            v.message = result.err().map(Into::into);
+                            cx.notify();
+                        });
+                    }),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(bar)
+            .when(!writable, |v| v.child("안전 항목 읽기 전용"))
+            .children(self.message.clone())
+            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .when(
+                writable
+                    && self
+                        .selected
+                        .and_then(|i| self.fields.as_ref()?.rows.get(i))
+                        .is_some_and(|f| f.local_value.is_some()),
+                |v| v.child(self.input.clone()),
+            )
+    }
+}

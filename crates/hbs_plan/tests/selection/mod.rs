@@ -92,7 +92,7 @@ fn every_preflight_kind_has_its_spelling() {
         (PreflightKind::DriverTypeMismatch, "driver-type-mismatch"),
         (PreflightKind::GroupNotOffered, "group-not-offered"),
         (PreflightKind::DriverNotEnabled, "driver-not-enabled"),
-        (PreflightKind::NotSupportedYet, "not-supported-yet"),
+        (PreflightKind::CodeHostUnavailable, "code-host-unavailable"),
     ];
     for (kind, spelling) in table {
         assert_eq!(kind.as_str(), spelling, "{kind:?}");

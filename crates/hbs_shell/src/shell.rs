@@ -72,6 +72,14 @@ struct Status {
     view: AnyView,
     focus: FocusHandle,
 }
+/// Workspace selections requested from the status bar. The assembly supplies the current labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContextChoice {
+    Dut,
+    Bench,
+    Target,
+}
+impl EventEmitter<ContextChoice> for Shell {}
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutChanged {
     pub state: LayoutState,
@@ -135,15 +143,24 @@ pub enum ShellOverlay {
     /// The command palette.
     Palette,
     /// The unsaved-changes confirmation for the document tab `tab`.
-    UnsavedConfirm { tab: TabId },
+    UnsavedConfirm {
+        tab: TabId,
+    },
     /// The finder `id` (contract 48).
-    Finder { id: FinderId },
+    Finder {
+        id: FinderId,
+    },
     /// The window-close confirmation (contract 48).
     CloseWindowConfirm,
+    BenchCloseConfirm,
     /// The registrant's question `id` (contract 48).
-    Prompt { id: SharedString },
+    Prompt {
+        id: SharedString,
+    },
     /// The registrant's dialog `id` (contract 55).
-    Dialog { id: DialogId },
+    Dialog {
+        id: DialogId,
+    },
 }
 
 /// An open document tab (contract 46): its one view, or its subviews (contract 55).
@@ -214,6 +231,11 @@ enum LayerKind {
     Finder(FinderLayer),
     /// The window-close confirmation (contract 48).
     CloseWindow { modal: Entity<Modal> },
+    BenchClose {
+        modal: Entity<Modal>,
+        session: u64,
+        review: bool,
+    },
     /// The registrant's question `id` (contract 48).
     Prompt {
         id: SharedString,
@@ -267,6 +289,12 @@ pub struct Shell {
     /// The close of the window that waits for the saves of a `모두 저장` (contract 48). It is
     /// not a layer: the keys and the palette work while it waits.
     pending_close: Option<PendingClose>,
+    connected_bench: Option<u64>,
+    bench_status: Option<SharedString>,
+    choice_labels: Option<([SharedString; 3], bool)>,
+    choice_focus: [FocusHandle; 3],
+    bench_close: Option<crate::BenchCloseRequest>,
+    safety_focus: FocusHandle,
 }
 impl EventEmitter<LayoutChanged> for Shell {}
 impl EventEmitter<ShellNotice> for Shell {}
@@ -376,6 +404,12 @@ impl Shell {
             layer: None,
             commands,
             pending_close: None,
+            connected_bench: None,
+            bench_status: None,
+            choice_labels: None,
+            choice_focus: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
+            bench_close: None,
+            safety_focus: focus_handle(0, cx),
         };
         for region in Region::ALL {
             let i = region.index();
@@ -890,9 +924,53 @@ impl Shell {
                     .child(item.view.clone()),
             );
         }
+        let mut content = div().flex().size_full();
+        if self.connected_bench.is_some() {
+            content = content.child(
+                Button::new(
+                    "bench-safe",
+                    "안전 상태로",
+                    &self.safety_focus,
+                    self.appearance.clone(),
+                )
+                .on_activate(|window, cx| window.dispatch_action(Box::new(crate::MakeSafe), cx)),
+            );
+        }
+        if let Some(status) = &self.bench_status {
+            let label = status.clone();
+            content = content.child(
+                div()
+                    .debug_selector(move || format!("bench-status-{label}"))
+                    .child(status.clone()),
+            );
+        }
+        if let Some((labels, enabled)) = &self.choice_labels {
+            for (index, (choice, id)) in [
+                (ContextChoice::Dut, "status-pick-dut"),
+                (ContextChoice::Bench, "status-pick-bench"),
+                (ContextChoice::Target, "status-pick-target"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let weak = cx.weak_entity();
+                content = content.child(
+                    Button::new(
+                        id,
+                        labels[index].clone(),
+                        &self.choice_focus[index],
+                        self.appearance.clone(),
+                    )
+                    .disabled(!*enabled)
+                    .on_activate(move |_, cx| {
+                        let _ = weak.update(cx, |_, cx| cx.emit(choice));
+                    }),
+                );
+            }
+        }
         place(
             self.status_focus
-                .element("status", style, row)
+                .element("status", style, content.child(row.min_w_0()))
                 .bg(style.theme.color(Token::StatusBarBackground))
                 .child(probe(self.frame.clone(), Probe::Status))
                 .child(
@@ -945,6 +1023,7 @@ impl Shell {
             LayerKind::Palette { picker, .. } => picker_box(picker),
             LayerKind::Finder(finder) => picker_box(&finder.picker),
             LayerKind::Confirm { modal, .. }
+            | LayerKind::BenchClose { modal, .. }
             | LayerKind::CloseWindow { modal }
             | LayerKind::Prompt { modal, .. } => modal.clone().into_any_element(),
             // The registrant's view as it is: its own size, no width from the shell (55.5).

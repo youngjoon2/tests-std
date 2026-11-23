@@ -56,6 +56,7 @@ pub fn started(roles: &[&str]) -> Input {
         opened: roles
             .iter()
             .map(|role| OpenedRole {
+                endpoint: "twin".into(),
                 role: name(role),
                 channels: vec!["1".to_owned()],
                 ratings: Vec::new(),
@@ -443,6 +444,7 @@ impl Twin {
     pub fn opened(&self, role: &str, channels: &[&str]) -> OpenedRole {
         match self.world.opened(&name(role)) {
             Ok(opened) => OpenedRole {
+                endpoint: "twin".into(),
                 role: name(role),
                 channels: channels
                     .iter()

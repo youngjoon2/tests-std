@@ -15,6 +15,17 @@ use hbs_record::{Header, InputKind};
 use hbs_testkit::{Bounded, Limits, Role, run_bounded, supervise};
 use hbs_wire::record::mask_header;
 
+/// Hand-written response and journal fragments shared by the command process tests.
+pub fn command_sample(key: &str) -> &'static str {
+    let mut lines = include_str!("../../../../fixtures/s5/control/command-checks.lines").lines();
+    assert_eq!(lines.next(), Some("hbs-lines 1 command checks"));
+    lines
+        .filter_map(|s| s.split_once('|'))
+        .find(|(k, _)| *k == key)
+        .unwrap()
+        .1
+}
+
 /// The repository root: two levels above this crate's manifest folder.
 pub fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
@@ -135,8 +146,24 @@ pub fn copy_tree(from: &Path, to: &Path) {
 /// Builds the install layout of OD-7 in `folder` (created here): `hbs.exe`, `hbs-sim.exe`
 /// and the product pack place `packs` ([`product_packs`]). Returns the path of `hbs.exe`.
 pub fn install(folder: &Path, simulator: Simulator<'_>) -> PathBuf {
+    install_with(folder, simulator, &product_place())
+}
+pub fn frozen_install(folder: &Path, simulator: Simulator<'_>) -> PathBuf {
+    install_with(
+        folder,
+        simulator,
+        &hbs_files::fixtures::frozen_product_place(),
+    )
+}
+pub fn frozen_packs(folder: &Path) {
+    copy_tree(
+        &hbs_files::fixtures::frozen_product_place(),
+        &folder.join("packs"),
+    );
+}
+fn install_with(folder: &Path, simulator: Simulator<'_>, product: &Path) -> PathBuf {
     fs::create_dir_all(folder).unwrap();
-    product_packs(folder);
+    copy_tree(product, &folder.join("packs"));
     let hbs = folder.join("hbs.exe");
     fs::copy(built("hbs.exe"), &hbs).unwrap();
     let sim = folder.join("hbs-sim.exe");
@@ -250,7 +277,7 @@ pub fn assert_record(folder: &Path, reference: &str, context: &str) {
     );
     assert_eq!(
         mask_header(&written[0]).unwrap(),
-        expected[0],
+        archived_header(expected[0]),
         "{context}: the header"
     );
     for (index, (line, reference)) in written.iter().zip(&expected).enumerate().skip(1) {
@@ -348,4 +375,24 @@ pub fn runs_block(label: &str) -> (String, Vec<String>) {
         }
     }
     found.unwrap_or_else(|| panic!("runs.txt has no block `{label}`"))
+}
+
+/// For a replay with the archived product folder all frozen header fields still have their
+/// original bytes, with the historical std explicitly unverified by the current release.
+pub fn archived_header(header: &str) -> String {
+    let mut reference = include_str!("../../../../fixtures/s4/frozen-product/header.cases").lines();
+    let (Some("hbs-product-header 1"), Some(then), Some(now), None) = (
+        reference.next(),
+        reference.next(),
+        reference.next(),
+        reference.next(),
+    ) else {
+        panic!("archived header fixture shape");
+    };
+    assert_eq!(
+        header.matches(then).count(),
+        1,
+        "expected exactly the historical std pack"
+    );
+    header.replacen(then, now, 1)
 }

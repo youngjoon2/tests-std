@@ -149,6 +149,7 @@ impl Served {
         };
         match self.world.opened(role) {
             Ok(opened) => OpenedRole {
+                endpoint: "twin".into(),
                 role: role.clone(),
                 channels: vec![channel.to_owned()],
                 ratings: opened.rating,
@@ -885,6 +886,7 @@ fn stream_faults_turns() -> Vec<Turn> {
 /// ratings its endpoint reported. Written from the transcript, not from the twins.
 fn stream_faults_opened() -> Vec<OpenedRole> {
     let opened = |role: &str, channel: &str, groups: &[&str], ratings: Vec<Rating>| OpenedRole {
+        endpoint: "twin".into(),
         role: name(role),
         channels: vec![channel.to_owned()],
         ratings,

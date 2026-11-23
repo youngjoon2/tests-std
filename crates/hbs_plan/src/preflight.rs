@@ -21,6 +21,10 @@ pub enum PreflightTarget<'a> {
     Simulated { model: Option<&'a SimModel> },
     /// A bench, as its file declares it. Nothing is opened (plan OD-36 (a)).
     Bench(&'a Bench),
+    BenchCommands {
+        bench: &'a Bench,
+        admitted: &'a [hbs_catalog::CommandId],
+    },
 }
 
 /// What preflight looks at besides the plan.
@@ -131,9 +135,8 @@ pub enum PreflightKind {
     DriverNotEnabled,
     /// Host requirement: no stage-three evidence is real-device verification.
     VerificationUnavailable,
-    /// A code command (stage 5). The plan of this stage holds no code command: a line that
-    /// calls one has the binding's `not-supported-yet`, so its plan does not reach preflight.
-    NotSupportedYet,
+    /// The target has no admitted host for this external command.
+    CodeHostUnavailable,
 }
 
 impl PreflightKind {
@@ -158,7 +161,7 @@ impl PreflightKind {
             PreflightKind::GroupNotOffered => "group-not-offered",
             PreflightKind::DriverNotEnabled => "driver-not-enabled",
             PreflightKind::VerificationUnavailable => "verification-unavailable",
-            PreflightKind::NotSupportedYet => "not-supported-yet",
+            PreflightKind::CodeHostUnavailable => "code-host-unavailable",
         }
     }
 }
@@ -208,7 +211,19 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
                 }),
             }
         }
-        PreflightTarget::Bench(bench) => bench_wiring(plan.plan(), input, bench, &mut found),
+        PreflightTarget::Bench(bench) | PreflightTarget::BenchCommands { bench, .. } => {
+            bench_wiring(plan.plan(), input, bench, &mut found)
+        }
+    }
+    for (id, at) in &lines.codes {
+        let kind = match input.target {
+            PreflightTarget::Simulated { .. } => PreflightKind::CannotSimulate,
+            PreflightTarget::BenchCommands { admitted, .. } if admitted.contains(id) => continue,
+            PreflightTarget::Bench(_) | PreflightTarget::BenchCommands { .. } => {
+                PreflightKind::CodeHostUnavailable
+            }
+        };
+        found.refuse(kind, Some(*at), id.as_text());
     }
     identity(plan.plan(), input.registry, input.dut, &lines, &mut found);
     images(plan.plan(), input, &lines, &mut found);
@@ -217,6 +232,46 @@ pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight {
         notes: found.notes,
         selected: selected(plan.plan(), input.selection),
     }
+}
+
+/// Code declarations used by this plan, once in source order. The host establishes
+/// digest, place and interpreter evidence before supplying them to bench preflight.
+pub fn required_commands(plan: &RunnablePlan) -> Vec<hbs_catalog::CommandId> {
+    let mut ids = Vec::new();
+    for (id, _) in Lines::of(plan.plan()).codes {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    ids
+}
+
+/// Whether the selected runnable bodies, their watches, or their file sections can
+/// request a device subscription. The file sections run only around non-skipped tests.
+pub fn selection_uses_streams(run: &RunnablePlan) -> bool {
+    let plan = run.plan();
+    let mut lines = Lines::default();
+    for scope in plan.scopes() {
+        let selected = &run.selected()[run.selected().partition_point(|i| *i < scope.tests.start)
+            ..run.selected().partition_point(|i| *i < scope.tests.end)];
+        let mut active = selected
+            .iter()
+            .map(|i| &plan.tests()[*i])
+            .filter(|test| test.skip.is_none())
+            .peekable();
+        if active.peek().is_some() {
+            lines.nodes(&scope.setup);
+            for test in active {
+                lines.test(test);
+            }
+            lines.nodes(&scope.teardown);
+        }
+    }
+    !lines.starts.is_empty()
+        || lines
+            .readings
+            .iter()
+            .any(|(reading, _)| reading.class == ReadingClass::Event)
 }
 
 /// The refusals and notes found so far, each once.
@@ -247,6 +302,7 @@ impl Found {
 /// nodes under steps, loops and calls, and the windows' judging and `let` lines.
 #[derive(Default)]
 struct Lines<'p> {
+    codes: Vec<(&'p hbs_catalog::CommandId, SourceMap)>,
     invokes: Vec<(&'p Invoke, SourceMap)>,
     readings: Vec<(&'p ObservedReading, SourceMap)>,
     starts: Vec<(&'p PlanStart, SourceMap)>,
@@ -259,17 +315,21 @@ impl<'p> Lines<'p> {
             lines.nodes(&scope.setup);
             if let Some(tests) = plan.tests().get(scope.tests.clone()) {
                 for test in tests {
-                    for watch in &test.watches {
-                        lines.observed(&watch.observation.source, watch.source);
-                    }
-                    lines.nodes(&test.setup);
-                    lines.nodes(&test.body);
-                    lines.nodes(&test.teardown);
+                    lines.test(test);
                 }
             }
             lines.nodes(&scope.teardown);
         }
         lines
+    }
+
+    fn test(&mut self, test: &'p crate::PlanTest) {
+        for watch in &test.watches {
+            self.observed(&watch.observation.source, watch.source);
+        }
+        self.nodes(&test.setup);
+        self.nodes(&test.body);
+        self.nodes(&test.teardown);
     }
 
     fn nodes(&mut self, nodes: &'p [PlanNode]) {
@@ -295,6 +355,9 @@ impl<'p> Lines<'p> {
             }
             PlanNodeKind::Step(step) => self.nodes(&step.nodes),
             PlanNodeKind::Call(call) => {
+                if let crate::CallOrigin::Code { id } = &call.origin {
+                    self.codes.push((id, node.source));
+                }
                 self.nodes(&call.nodes);
                 self.windows(&call.windows);
             }
@@ -320,6 +383,9 @@ impl<'p> Lines<'p> {
     }
 
     fn observed(&mut self, source: &'p ObservedSource, at: SourceMap) {
+        if let ObservedSource::Code { id, .. } = source {
+            self.codes.push((id, at));
+        }
         if let ObservedSource::Reading(reading) = source {
             self.readings.push((reading, at));
         }
@@ -587,9 +653,13 @@ fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &
 /// Whether a line of the plan makes a call the guard reads the identity before.
 fn reads_identity(plan: &Plan, registry: &Registry, lines: &Lines<'_>) -> bool {
     lines
-        .invokes
+        .codes
         .iter()
-        .any(|(invoke, _)| needs_identity(plan, registry, invoke))
+        .any(|(id, _)| crate::code_needs_identity(registry, id))
+        || lines
+            .invokes
+            .iter()
+            .any(|(invoke, _)| needs_identity(plan, registry, invoke))
 }
 
 /// The conditions of `[identify]` that bind, when a line makes a call the guard reads the

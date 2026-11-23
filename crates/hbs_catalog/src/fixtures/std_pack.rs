@@ -1,4 +1,4 @@
-//! The std pack (`packs/std/`, contract 24, S2-C plan W-5; version 0.3.0 since the contract
+//! The frozen std pack (`fixtures/s4/frozen-product/packs/std/`, contract 24, S2-C plan W-5; version 0.3.0 since the contract
 //! change S3-CS): the manifest and the six type files, embedded, their digests, and the types
 //! the decoder gives for the six files, written by hand from `hbs_catalog.md` 16, 17 and 26.
 //!
@@ -17,19 +17,26 @@ use crate::{
 };
 
 /// `packs/std/pack.toml`: the manifest of the std pack.
-pub const TEXT_STD_MANIFEST: &str = include_str!("../../../../packs/std/pack.toml");
+pub const TEXT_STD_MANIFEST: &str =
+    include_str!("../../../../fixtures/s4/frozen-product/packs/std/pack.toml");
 /// `packs/std/types/supply.type.toml`.
-pub const TEXT_STD_SUPPLY: &str = include_str!("../../../../packs/std/types/supply.type.toml");
+pub const TEXT_STD_SUPPLY: &str =
+    include_str!("../../../../fixtures/s4/frozen-product/packs/std/types/supply.type.toml");
 /// `packs/std/types/relay.type.toml`.
-pub const TEXT_STD_RELAY: &str = include_str!("../../../../packs/std/types/relay.type.toml");
+pub const TEXT_STD_RELAY: &str =
+    include_str!("../../../../fixtures/s4/frozen-product/packs/std/types/relay.type.toml");
 /// `packs/std/types/debugger.type.toml`.
-pub const TEXT_STD_DEBUGGER: &str = include_str!("../../../../packs/std/types/debugger.type.toml");
+pub const TEXT_STD_DEBUGGER: &str =
+    include_str!("../../../../fixtures/s4/frozen-product/packs/std/types/debugger.type.toml");
 /// `packs/std/types/console.type.toml`.
-pub const TEXT_STD_CONSOLE: &str = include_str!("../../../../packs/std/types/console.type.toml");
+pub const TEXT_STD_CONSOLE: &str =
+    include_str!("../../../../fixtures/s4/frozen-product/packs/std/types/console.type.toml");
 /// `packs/std/types/can.type.toml`.
-pub const TEXT_STD_CAN: &str = include_str!("../../../../packs/std/types/can.type.toml");
+pub const TEXT_STD_CAN: &str =
+    include_str!("../../../../fixtures/s4/frozen-product/packs/std/types/can.type.toml");
 /// `packs/std/types/raw.type.toml`.
-pub const TEXT_STD_RAW: &str = include_str!("../../../../packs/std/types/raw.type.toml");
+pub const TEXT_STD_RAW: &str =
+    include_str!("../../../../fixtures/s4/frozen-product/packs/std/types/raw.type.toml");
 /// `fixtures/s2/digests/std.txt`: the digests of the seven files.
 pub const TEXT_DIGESTS_STD: &str = include_str!("../../../../fixtures/s2/digests/std.txt");
 

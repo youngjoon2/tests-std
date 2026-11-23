@@ -81,9 +81,8 @@ fn injected_suspend_disarms_the_rehearsal_and_releases_its_power_request() {
         devices: vec![SessionDevice {
             name: name("psu"),
             connection: name("c1"),
-            endpoint: hbs_engine::SessionEndpoint::resolve(&name("psu"), &["out"], &["out"])
-                .unwrap(),
             roles: vec![OpenedRole {
+                endpoint: "out".into(),
                 role: name("main"),
                 channels: vec!["1".into()],
                 ratings: Vec::new(),
@@ -97,6 +96,7 @@ fn injected_suspend_disarms_the_rehearsal_and_releases_its_power_request() {
                 capability: Capability::SafetyEof,
                 level: VerificationLevel::SelfSimulated,
             }],
+            health_declared: false,
             protection_readback: true,
         }],
     };

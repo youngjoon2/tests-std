@@ -322,6 +322,7 @@ fn a_run_stopped_on_an_identity_mismatch_is_a_fault_and_exits_2() {
 #[test]
 fn a_run_preflight_refused_folds_as_refused() {
     let line = EventBody::Refused(Refused {
+        session: None,
         stage: RefusalStage::Preflight,
         diagnostics: Vec::new(),
         preflight: vec![

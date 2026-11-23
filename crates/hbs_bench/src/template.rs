@@ -30,9 +30,21 @@ pub enum ValueFormat {
     /// The member's declared type chooses its canonical spelling. No meaning from names.
     Natural,
     /// `dec(precision,unit)`: exact decimal conversion into a declared unit, no rounding.
-    Decimal { precision: u8, unit: Unit },
+    Decimal {
+        precision: u8,
+        unit: Unit,
+    },
     /// `hex(width)`: an unsigned integer, exactly this many hexadecimal digits.
-    Hex { width: u8 },
+    Hex {
+        width: u8,
+    },
+    /// SLCAN t/T prefix and identifier, followed by the DLC-prefixed payload or separate fields.
+    SlcanId {
+        extended: bool,
+    },
+    SlcanData,
+    SlcanDlc,
+    SlcanOctets,
     /// `word`: a declared enum word; an explicit table may translate it.
     Word,
 }

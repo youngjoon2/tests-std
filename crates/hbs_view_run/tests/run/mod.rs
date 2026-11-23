@@ -98,6 +98,30 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
     }
 }
 #[gpui::test]
+fn bench_progress_paints_only_its_own_stage(cx: &mut TestAppContext) {
+    let (mut visual, panel, services) =
+        crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    let mut active = fixtures::running();
+    let run = Arc::make_mut(active.current.as_mut().unwrap());
+    Arc::make_mut(&mut run.request).target = hbs_runs::RunTarget::Bench { session: 9 };
+    visual.update(|_, cx| {
+        services
+            .runs()
+            .update(cx, |r, cx| fixtures::publish(r, active, cx))
+    });
+    draw(&mut visual);
+    assert_eq!(
+        visual.update(|_, cx| panel.read(cx).frame().stage),
+        "벤치 실행"
+    );
+    assert!(visual.debug_bounds("status:info.svg:벤치 실행").is_some());
+    assert!(
+        visual
+            .debug_bounds("status:info.svg:시뮬레이션 실행")
+            .is_none()
+    );
+}
+#[gpui::test]
 fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut TestAppContext) {
     let (mut v, _, svc) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
     for (snapshot, selector) in fixtures::unsuccessful_ends().into_iter().zip([
@@ -226,16 +250,11 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
             .is_some()
     );
     assert!(
-        s.v.debug_bounds(
-            "status:triangle-alert.svg:쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)"
-        )
-        .is_some()
+        s.v.debug_bounds("status:triangle-alert.svg:쓸 수 없음(연결된 벤치 없음)")
+            .is_some()
     );
     assert_eq!(frame.target, "시뮬레이션 실행");
-    assert_eq!(
-        frame.bench,
-        "쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)"
-    );
+    assert_eq!(frame.bench, "쓸 수 없음(연결된 벤치 없음)");
     let choices = frame.choices.unwrap();
     assert!(choices.iter().any(|c| c.scope == Some(RunScope::File)));
     assert!(
@@ -284,7 +303,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let tree_focus =
         s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
     s.v.update(|w, cx| tree_focus.focus(w, cx));
-    s.v.simulate_keystrokes("end enter");
+    s.v.simulate_keystrokes("end up up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(

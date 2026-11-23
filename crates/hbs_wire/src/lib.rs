@@ -15,9 +15,11 @@
 //! `hbs_engine`: the hosts hand the raw JSON to `hbs_rpc` and the typed values to the engine.
 
 mod bodies;
+pub mod command;
 mod common;
 pub mod control;
 pub mod device;
+mod discovery;
 mod json;
 mod line_read;
 mod line_write;

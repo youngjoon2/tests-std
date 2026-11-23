@@ -280,6 +280,7 @@ fn started_opens_every_role_once_with_one_channel() {
         opened: roles
             .into_iter()
             .map(|(role, channels)| OpenedRole {
+                endpoint: "twin".into(),
                 role: name(role),
                 channels: channels.into_iter().map(str::to_owned).collect(),
                 ratings: Vec::new(),

@@ -165,6 +165,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
             images: Vec::new(),
         }),
         EventBody::Refused(Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: vec![RefusedDiagnostic {
                 input: test,
@@ -1152,6 +1153,7 @@ pub fn line_variants_b() -> Vec<Event> {
         // C3): a limit found against a listed profile, a name of the profile's `safe_order`
         // that is no role of it, a role an earlier file bound otherwise.
         EventBody::Refused(Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: vec![
                 RefusedDiagnostic {

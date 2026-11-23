@@ -1405,3 +1405,15 @@ desk3 relay1의 settings `{ baud = 9600, dtr = false, rts = false }`는 relay8�
 - hex/RTU의 템플릿은 두 자리 바이트 고정 글과 고정 폭 hex 자리만 허용하고 어기면 토큰 전체의 TemplateSyntax다. 줄 프레이밍의 error_drain은 명시한 질의/고정 답을 받으며, ASCII에서 배제한 보조 키는 opc다. hex/RTU는 error_drain을 받지 않는다. health reply는 status 자리 하나이며 건강의 뜻은 필수 map만 정한다. 드라이버는 local·remote·tripped 같은 낱말에서 건강을 추론하지 않는다.
 - serial 상수의 구조 종류는 baud/data_bits 정수, parity/stop_bits/flow 글, dtr/rts bool이다. 값의 지원 목록과 병합한 완전성은 transport/driver 검사이며 이 복호기가 암묵적인 직렬 설정을 넣지 않는다. 벤더 선언의 구조는 보존하되 팩 신원을 받지 않는 이 함수가 이름공간을 추측하지 않는다. N5d 수용 5의 팩 대조는 pack 인자를 받는 plan 19.2절의 같은 검사로 N9d에서 닫는다.
 - 새 손 파일 `fixtures/s3/descriptors/complete.driver.toml`은 모든 구조 가지를 읽는 시험의 입력이다. 실제 장비 설정이나 타입 유효성의 기준이 아니다. 기존 relay8·말뭉치·해시 바이트는 변경하지 않았다. 두 순수 모듈의 단계 오류는 제거됐다.
+
+## 4단계 주소 계약
+
+31.2절의 3단계 표면에 `Usb { transport, selection }`을 더한다. `TransportAddress`는 가변 길이 식별자와 위치를 소유해 Clone과 Hash를 구현한다.
+
+`serial:usb=VID:PID:SERIAL`과 `hid:usb=VID:PID:SERIAL`에서 VID·PID는 각각 16진 네 자리이고 정규형에서 대문자다. 시리얼의 대소문자는 보존한다. `serial:location=위치`와 `hid:location=위치`는 OS가 제공한 위치를 원문 그대로 구별한다. 위치와 시리얼은 1~1,024 UTF-8 바이트이며 제어 문자를 받지 않는다. 둘 이상의 후보가 동일 선택에 해당하면 열기를 거절한다. 명시한 주소로 만든 잠금 키는 unit과 프로필 이름에 영향을 받지 않는다. 서로 다른 주소 형태가 같은 장비에 닿는 한계는 여전히 기록한다.
+
+4단계 시리얼·HID 주소에 이어 SLCAN 프레임 형식, 자료 자리, 수신 전용 구독과 그 손작성 바이트 상대를 추가한다. 기술 파일의 문법과 거절 기준은 [표준 드라이버 계약 7.1절](hbs_driver_std.md#71-slcan의-명시적-표기와-수신-전용-구독)에 있다.
+
+정상 SLCAN 열기와 명시적인 표준·확장 ID는 기술 파일에 선언한다. `open_effects`가 `bytes`와 `bus_on`을 포함할 때 `[open]` 표가 질의와 확인 응답을 정한다. 정상 모드에서 식별이 성공한 다음에만 실행한다. 탐침과 안전 전용 재열기의 효과에는 버스 열기가 없다.
+
+기술 파일 최상위의 선택 `template_status = "unverified"`은 저자가 지정한 템플릿(미검증)이다. 키가 없으면 이 지정이 없으며 다른 철자는 진단이다. 팩 허용과 능력별 검증은 별도다.

@@ -80,8 +80,9 @@ pub(crate) fn run_observed(
         tool_version,
         (out, err),
         bridge,
-        None,
-    )
+        Destination::Simulation,
+    )?
+    .exit()
 }
 
 pub fn run_bench(
@@ -99,8 +100,9 @@ pub fn run_bench(
         tool_version,
         (out, err),
         None,
-        Some((request, root)),
+        Destination::Cli(request, root),
     )
+    .and_then(RunOutcome::exit)
 }
 
 pub fn run_bench_console(
@@ -120,11 +122,83 @@ pub fn run_bench_console(
         tool_version,
         (out, err),
         Some(bridge.clone()),
-        Some((request, root)),
-    );
+        Destination::Cli(request, root),
+    )
+    .and_then(RunOutcome::exit);
     bridge.complete();
     guard.close()?;
     result
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Destination<'a> {
+    Simulation,
+    Cli(
+        &'a crate::BenchRunRequest,
+        &'a hbs_machine_store::read::StoreRoot,
+    ),
+    Session(
+        &'a hbs_wire::control::InputFile,
+        &'a hbs_machine_store::read::StoreRoot,
+    ),
+}
+impl<'a> Destination<'a> {
+    fn has_bench(self) -> bool {
+        !matches!(self, Self::Simulation)
+    }
+    fn root(self) -> Option<&'a hbs_machine_store::read::StoreRoot> {
+        match self {
+            Self::Simulation => None,
+            Self::Cli(_, root) | Self::Session(_, root) => Some(root),
+        }
+    }
+    fn bench(self) -> Result<Option<(hbs_files::InputFile, hbs_bench::Bench)>, CliError> {
+        let (path, pin) = match self {
+            Self::Simulation => return Ok(None),
+            Self::Cli(req, _) => (req.bench.as_path(), None),
+            Self::Session(file, _) => (std::path::Path::new(&file.path), Some(file)),
+        };
+        let (input, bench) = crate::bench::load_bench(path)?;
+        if let Some(pin) = pin {
+            crate::bench::verify_input(pin, &input)?;
+        }
+        Ok(Some((input, bench)))
+    }
+}
+pub(crate) struct PreparedSessionRun {
+    pub store: RunStore,
+    pub prepared: crate::bench::BenchPlan,
+}
+pub(crate) enum RunOutcome {
+    Finished(ExitCode),
+    Prepared(Box<PreparedSessionRun>),
+}
+impl RunOutcome {
+    fn exit(self) -> Result<ExitCode, CliError> {
+        match self {
+            Self::Finished(code) => Ok(code),
+            Self::Prepared(_) => Err(crate::bench::error("실행 방식과 준비 결과가 다름")),
+        }
+    }
+}
+pub(crate) fn prepare_session_run(
+    request: &RunRequest,
+    bench: &hbs_wire::control::InputFile,
+    root: &hbs_machine_store::read::StoreRoot,
+    install: &Install,
+    version: &str,
+    bridge: Arc<crate::run_bridge::RunBridge>,
+    err: &mut dyn Write,
+) -> Result<RunOutcome, CliError> {
+    run_target(
+        request,
+        install,
+        &HostLimits::PRODUCT,
+        version,
+        (&mut std::io::sink(), err),
+        Some(bridge),
+        Destination::Session(bench, root),
+    )
 }
 
 fn run_target(
@@ -134,10 +208,10 @@ fn run_target(
     tool_version: &str,
     output: (&mut dyn Write, &mut dyn Write),
     bridge: Option<Arc<crate::run_bridge::RunBridge>>,
-    equipment: Option<(&crate::BenchRunRequest, &hbs_machine_store::read::StoreRoot)>,
-) -> Result<ExitCode, CliError> {
+    equipment: Destination<'_>,
+) -> Result<RunOutcome, CliError> {
     let (out, err) = output;
-    if (request.target == hbs_engine::RunTarget::Bench) != equipment.is_some() {
+    if (request.target == hbs_engine::RunTarget::Bench) != equipment.has_bench() {
         return Err(CliError::RunOption {
             option: "--bench",
             detail: "벤치 파일과 PC 저장소가 필요한 실행".into(),
@@ -163,11 +237,9 @@ fn run_target(
         },
         install,
         err,
-        equipment.map(|(_, root)| root),
+        equipment.root(),
     )?;
-    let bench = equipment
-        .map(|(req, _)| crate::bench::load_bench(&req.bench))
-        .transpose()?;
+    let bench = equipment.bench()?;
     let Some(parent) = parent else {
         unreachable!("the loader makes the `out` it is given absolute")
     };
@@ -215,11 +287,14 @@ fn run_target(
             // create_run creates the folder exclusively before opening this record file.
             // Failure at this exact step is already a started run, even without a header.
             if matches!(&error, StoreError::Create { path, .. } if *path == tried.join(RECORD_FILE))
-                && equipment.is_none()
                 && let Some(bridge) = &bridge
             {
                 bridge.started(hbs_wire::control::Started {
-                    target: hbs_wire::Known::Known(hbs_wire::control::Target::Simulated),
+                    target: hbs_wire::Known::Known(if equipment.has_bench() {
+                        hbs_wire::control::Target::Bench
+                    } else {
+                        hbs_wire::control::Target::Simulated
+                    }),
                     run,
                     directory: tried.to_string_lossy().into_owned(),
                     started_utc: started_utc.clone(),
@@ -230,11 +305,13 @@ fn run_target(
         }
     };
     let folder = store.folder().to_path_buf();
-    if equipment.is_none()
-        && let Some(bridge) = &bridge
-    {
+    if let Some(bridge) = &bridge {
         bridge.started(hbs_wire::control::Started {
-            target: hbs_wire::Known::Known(hbs_wire::control::Target::Simulated),
+            target: hbs_wire::Known::Known(if equipment.has_bench() {
+                hbs_wire::control::Target::Bench
+            } else {
+                hbs_wire::control::Target::Simulated
+            }),
             run: store.run().to_owned(),
             directory: folder.to_string_lossy().into_owned(),
             started_utc: started_utc.clone(),
@@ -286,6 +363,7 @@ fn run_target(
             let diagnostics = refusing(&plan, &inputs.plan_files);
             let count = diagnostics.len();
             host.append(&EventBody::Refused(Refused {
+                session: None,
                 stage: RefusalStage::StaticCheck,
                 diagnostics,
                 preflight: Vec::new(),
@@ -296,11 +374,33 @@ fn run_target(
         }
         Ok(runnable) => {
             // 8: preflight (20.7). It opens nothing and reads no file.
+            let mut commands = Vec::new();
+            let mut admissions = Vec::new();
+            let mut failures = Vec::new();
+            if let Some(root) = equipment.root() {
+                for id in hbs_plan::required_commands(&runnable) {
+                    match crate::packs::command::selected(
+                        &id,
+                        &inputs.snapshot.registry,
+                        &inputs.packs,
+                        root,
+                    ) {
+                        Ok(p) => {
+                            admissions.push(id);
+                            commands.push(p);
+                        }
+                        Err(detail) => failures.push((id.as_text(), detail)),
+                    }
+                }
+            }
             let mut checked = preflight(
                 &runnable,
                 &PreflightInput {
                     target: match &bench {
-                        Some((_, bench)) => PreflightTarget::Bench(bench),
+                        Some((_, bench)) => PreflightTarget::BenchCommands {
+                            bench,
+                            admitted: &admissions,
+                        },
                         None => PreflightTarget::Simulated {
                             model: inputs.model.as_ref().map(|(_, model)| model),
                         },
@@ -311,6 +411,14 @@ fn run_target(
                     selection: &request.selection,
                 },
             );
+            for refusal in &mut checked.refusals {
+                if refusal.kind == PreflightKind::CodeHostUnavailable
+                    && let Some((_, detail)) =
+                        failures.iter().find(|(id, _)| *id == refusal.subject)
+                {
+                    refusal.subject = format!("{}: {}", refusal.subject, detail);
+                }
+            }
             if request.require == Some(crate::RunRequirement::Verified) {
                 checked.refusals.push(Refusal {
                     kind: PreflightKind::VerificationUnavailable,
@@ -318,7 +426,7 @@ fn run_target(
                     subject: "--require verified: 3단계에는 실장비 검증 증거가 없음".into(),
                 });
             }
-            if equipment.is_none() || !checked.refusals.is_empty() {
+            if !equipment.has_bench() || !checked.refusals.is_empty() {
                 write_header(&mut host, &mut header)?;
             }
             if !checked.refusals.is_empty() {
@@ -328,6 +436,7 @@ fn run_target(
                     .map(|refusal| preflight_refusal(runnable.plan(), &inputs.plan_files, refusal))
                     .collect();
                 host.append(&EventBody::Refused(Refused {
+                    session: None,
                     stage: RefusalStage::Preflight,
                     diagnostics: Vec::new(),
                     preflight: refusals,
@@ -337,7 +446,7 @@ fn run_target(
                 for refusal in &checked.refusals {
                     say(host.err, &refusal_line(&inputs.images, refusal));
                 }
-            } else if runnable.plan().tests().is_empty() && equipment.is_none() {
+            } else if runnable.plan().tests().is_empty() && !equipment.has_bench() {
                 // 9: nothing to run.
                 host.tail()?;
                 say(host.err, text::no_tests());
@@ -354,7 +463,22 @@ fn run_target(
                     checked.selected,
                     std::mem::take(&mut inputs.images),
                 )?;
-                if let (Some((request, root)), Some((_, bench))) = (equipment, bench) {
+                if let Destination::Session(_, _) = equipment {
+                    let header = header
+                        .take()
+                        .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
+                    return Ok(RunOutcome::Prepared(Box::new(PreparedSessionRun {
+                        store: host.store,
+                        prepared: crate::bench::BenchPlan {
+                            commands,
+                            inputs,
+                            plan: runnable,
+                            header,
+                        },
+                    })));
+                } else if let (Destination::Cli(request, root), Some((_, bench))) =
+                    (equipment, bench)
+                {
                     let base = header
                         .take()
                         .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
@@ -365,6 +489,7 @@ fn run_target(
                         install,
                         bench,
                         crate::bench::BenchPlan {
+                            commands,
                             inputs,
                             plan: runnable,
                             header: base,
@@ -392,7 +517,7 @@ fn run_target(
     let Host { store, err, .. } = host;
     drop(store);
     // 14.
-    show(&folder, out, err)
+    show(&folder, out, err).map(RunOutcome::Finished)
 }
 
 fn write_header(host: &mut Host<'_, '_>, header: &mut Option<Header>) -> Result<(), CliError> {

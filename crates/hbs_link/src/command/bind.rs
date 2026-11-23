@@ -1,0 +1,113 @@
+//! Bundle D conversion at the process boundary. Registry projection stays in the CLI.
+use super::{CallbackBody, PackProcess};
+use hbs_engine::command::{Callback, Invocation, Launch};
+use hbs_schema::{Name, Nanos, UnitTable, Value, ValueType};
+use hbs_wire::{
+    Known,
+    device::{self, ArgValue, Body, ErrorKind, ValueKind},
+};
+
+fn name(word: &str) -> Result<Name, String> {
+    Name::new(word).ok_or_else(|| format!("invalid name {word}"))
+}
+fn annotation(raw: &ArgValue, units: &UnitTable) -> Result<Value, String> {
+    let ty = match (&raw.kind, &raw.unit) {
+        (None, Some(unit)) => ValueType::Quantity(
+            units
+                .lookup(unit)
+                .ok_or("unknown annotation unit")?
+                .dimension
+                .clone(),
+        ),
+        (None, None) => ValueType::Text,
+        (Some(Known::Known(kind)), None) => match kind {
+            ValueKind::Bool => ValueType::Bool,
+            ValueKind::Int => ValueType::Int,
+            ValueKind::Text => ValueType::Text,
+            ValueKind::Address => ValueType::Address,
+            ValueKind::Bytes => ValueType::Bytes,
+            ValueKind::Path => ValueType::Path,
+            ValueKind::Unit => ValueType::Unit,
+            ValueKind::Role => return Err("annotation role lacks a declared device type".into()),
+        },
+        _ => return Err("unknown annotation kind or conflicting unit".into()),
+    };
+    device::arg_from_wire(raw, &ty, units).map_err(|e| format!("{e:?}"))
+}
+pub fn bind_callback(
+    body: CallbackBody,
+    launch: &Launch,
+    units: &UnitTable,
+    arguments: impl FnOnce(&Name, &Name, Vec<(String, ArgValue)>) -> Result<Vec<(Name, Value)>, String>,
+) -> Result<Callback, String> {
+    Ok(match body {
+        CallbackBody::Wait(w) => Callback::Wait {
+            duration: Nanos(w.duration_ns),
+        },
+        CallbackBody::Record(r) => Callback::Record {
+            label: r.label,
+            value: annotation(&r.value, units)?,
+        },
+        CallbackBody::Invoke(c) => {
+            let formal = name(&c.role)?;
+            let actual = launch
+                .roles
+                .iter()
+                .find(|(f, _)| *f == formal)
+                .map(|(_, role)| role)
+                .ok_or("undeclared callback role")?;
+            let member = name(&c.member)?;
+            let args = arguments(actual, &member, c.args)?;
+            Callback::Invoke {
+                formal,
+                member,
+                args,
+            }
+        }
+    })
+}
+
+/// A memory vector has no route to an equipment endpoint. It can serve declared
+/// observations, inject an unknown outcome, and advance its own clock.
+pub trait MemoryCallbacks {
+    fn sample(
+        &mut self,
+        formal: &Name,
+        member: &Name,
+        args: &[(Name, Value)],
+    ) -> Result<Option<device::Invoked>, String>;
+    fn advance(&mut self, by: Nanos) -> Result<(), String>;
+}
+impl PackProcess {
+    pub fn answer_memory(
+        &mut self,
+        id: Invocation,
+        ticket: u64,
+        callback: Callback,
+        vector: &mut impl MemoryCallbacks,
+    ) -> Result<(), String> {
+        let raw = match callback {
+            Callback::Invoke {
+                formal,
+                member,
+                args,
+            } => match vector.sample(&formal, &member, &args)? {
+                Some(reply) => reply.encode(),
+                None => {
+                    return self.answer(
+                        id,
+                        ticket,
+                        Err((ErrorKind::OutcomeUnknown, "conformance: device reply lost")),
+                    );
+                }
+            },
+            Callback::Record { .. } => device::Empty {}.encode(),
+            Callback::Wait { duration } => {
+                vector.advance(duration)?;
+                device::Empty {}.encode()
+            }
+        }
+        .map_err(|e| format!("{e:?}"))?;
+        self.answer(id, ticket, Ok(&raw))
+    }
+}

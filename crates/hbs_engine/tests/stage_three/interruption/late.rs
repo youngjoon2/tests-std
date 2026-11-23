@@ -109,6 +109,7 @@ fn late_reopen_and_restored_plan_replies_cannot_complete_the_other_lane() {
                 outcome: ExchangeOutcome::Done,
                 at,
                 channels: vec![SessionSafeResult {
+                    endpoint: "out".into(),
                     channel: "2".into(),
                     commanded: Some(true),
                     reason: None,

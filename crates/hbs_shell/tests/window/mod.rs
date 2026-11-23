@@ -609,3 +609,133 @@ fn reports_outside_the_close_change_nothing(cx: &mut TestAppContext) {
     assert_eq!(windows.take(), [WindowEvent::CloseConfirmed]);
     assert_eq!(tabs.take(), []);
 }
+
+#[gpui::test]
+fn a_connected_close_waits_for_the_exact_safe_session_and_then_for_documents(
+    cx: &mut TestAppContext,
+) {
+    let (mut h, _, windows, _) = three_tabs(cx);
+    let shell = h.shell.clone();
+    let requests = h.record::<Shell, hbs_shell::BenchCloseRequest>(&shell);
+    h.update(|shell, window, cx| shell.set_connected_bench(Some(21), window, cx));
+    request(&mut h).unwrap();
+    assert_eq!(overlay(&mut h), Some(ShellOverlay::BenchCloseConfirm));
+    assert_eq!(windows.take(), [WindowEvent::CloseRequested]);
+    assert_eq!(request(&mut h), Err(ShellError::ClosePending));
+    h.key("enter");
+    assert_eq!(windows.take(), [cancelled(CloseCancel::Answered)]);
+    assert!(requests.take().is_empty());
+
+    request(&mut h).unwrap();
+    h.key("left");
+    h.key("enter");
+    let first = requests.take().pop().unwrap();
+    assert_eq!(first.session(), 21);
+    assert_eq!(windows.take(), [WindowEvent::CloseRequested]);
+    assert_eq!(request(&mut h), Err(ShellError::ClosePending));
+    h.update(|shell, window, cx| shell.set_connected_bench(Some(22), window, cx));
+    assert_eq!(windows.take(), [cancelled(CloseCancel::SessionChanged)]);
+    assert!(
+        !h.update(|shell, window, cx| shell.finish_bench_close(&first, Ok(()), window, cx))
+            .unwrap()
+    );
+
+    request(&mut h).unwrap();
+    h.key("left");
+    h.key("enter");
+    let second = requests.take().pop().unwrap();
+    let reason = hbs_shell::OneLine::new("채널 확인 없음").unwrap();
+    assert!(
+        h.update(|shell, window, cx| shell.finish_bench_close(
+            &second,
+            Err(reason.clone()),
+            window,
+            cx
+        ))
+        .unwrap()
+    );
+    assert_eq!(
+        windows.take(),
+        [
+            WindowEvent::CloseRequested,
+            cancelled(CloseCancel::SafetyUnconfirmed { reason })
+        ]
+    );
+
+    request(&mut h).unwrap();
+    h.key("left");
+    h.key("enter");
+    let last = requests.take().pop().unwrap();
+    assert_eq!(last.session(), 22);
+    assert!(
+        !h.update(|shell, window, cx| shell.finish_bench_close(&second, Ok(()), window, cx))
+            .unwrap()
+    );
+    assert!(
+        h.update(|shell, window, cx| shell.finish_bench_close(&last, Ok(()), window, cx))
+            .unwrap()
+    );
+    h.draw();
+    assert_eq!(overlay(&mut h), Some(ShellOverlay::CloseWindowConfirm));
+    assert_eq!(windows.take(), [WindowEvent::CloseRequested]);
+    answer(&mut h, 1);
+    assert_eq!(windows.take(), [WindowEvent::CloseConfirmed]);
+}
+
+#[gpui::test]
+fn accepting_unconfirmed_channel_states_requires_a_second_answer_before_document_close(
+    cx: &mut TestAppContext,
+) {
+    let (mut h, _, windows, _) = three_tabs(cx);
+    let shell = h.shell.clone();
+    let requests = h.record::<Shell, hbs_shell::BenchCloseRequest>(&shell);
+    h.update(|s, w, cx| s.set_connected_bench(Some(23), w, cx));
+    let evidence =
+        "열린 엔진 세션 없음\nEXAMPLE.a · 안전 지령됨(확인 불가)\nEXAMPLE.b · 알 수 없음";
+    for accept in [false, true] {
+        request(&mut h).unwrap();
+        h.key("left");
+        h.key("enter");
+        let q = requests.take().pop().unwrap();
+        assert_eq!(
+            h.update(|s, w, cx| s.review_bench_close(&q, " ".into(), w, cx)),
+            Err(ShellError::EmptyBenchReview)
+        );
+        assert!(
+            h.update(|s, w, cx| s.review_bench_close(&q, evidence.into(), w, cx))
+                .unwrap()
+        );
+        h.draw();
+        let (spec, focused) = h.read(|s, cx| {
+            let modal = s.confirmation().unwrap();
+            (
+                modal.read(cx).spec().clone(),
+                modal.read(cx).frame().focused,
+            )
+        });
+        assert_eq!(spec.detail(), Some(evidence));
+        assert_eq!(spec.choices()[spec.initial()].as_ref(), "취소");
+        assert_eq!(focused, Some(spec.cancel()));
+        assert_eq!(request(&mut h), Err(ShellError::ClosePending));
+        if accept {
+            h.key("left");
+        }
+        h.key("enter");
+        assert!(requests.take().is_empty());
+        if accept {
+            assert_eq!(overlay(&mut h), Some(ShellOverlay::CloseWindowConfirm));
+            assert_eq!(windows.take(), [WindowEvent::CloseRequested]);
+            answer(&mut h, 1);
+            assert_eq!(windows.take(), [WindowEvent::CloseConfirmed]);
+        } else {
+            assert_eq!(overlay(&mut h), None);
+            assert_eq!(
+                windows.take(),
+                [
+                    WindowEvent::CloseRequested,
+                    cancelled(CloseCancel::Answered)
+                ]
+            );
+        }
+    }
+}

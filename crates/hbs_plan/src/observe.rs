@@ -59,10 +59,7 @@ fn keyword(range: ByteRange, word: &str) -> ByteRange {
 }
 
 impl<'a> Binder<'a> {
-    /// What the left side of a condition or a `let` reads. A bare name is
-    /// `operand-not-allowed`; a `call` source is a code command (`not-supported-yet` on the
-    /// line, design 5: stage 5); a `$name` must be a slot (`let`, loop variable), else
-    /// `ref-unknown` or `ref-type`.
+    /// Bind a reading, slot, or the single declared output of a code command.
     pub(crate) fn source(
         &mut self,
         ctx: &Ctx,
@@ -86,9 +83,32 @@ impl<'a> Binder<'a> {
                 self.report(ctx, PlanKind::OperandNotAllowed, name.range);
                 None
             }
-            Operand::Call(_) => {
-                self.report(ctx, PlanKind::NotSupportedYet, line);
-                None
+            Operand::Call(call) => {
+                let registry = self.registry;
+                let hbs_catalog::CommandLookup::Found(def) = registry.command(&call.name.value)
+                else {
+                    self.report(ctx, PlanKind::CallOutputUnavailable, line);
+                    return None;
+                };
+                let (hbs_catalog::CommandKind::Code { .. }, [output]) =
+                    (&def.kind, def.outputs.as_slice())
+                else {
+                    self.report(ctx, PlanKind::CallOutputUnavailable, line);
+                    return None;
+                };
+                let (args, roles, _) =
+                    self.call_arguments(ctx, call.args.iter().collect(), call, def)?;
+                Some(Source {
+                    source: ObservedSource::Code {
+                        id: def.id.clone(),
+                        args,
+                        roles,
+                        output: output.name.clone(),
+                    },
+                    value_type: Some(output.value_type.clone()),
+                    event: output.class == Some(ReadingClass::Event),
+                    range: call.name.range,
+                })
             }
             Operand::Reference(reference) => self.slot_source(ctx, reference),
             _ => {

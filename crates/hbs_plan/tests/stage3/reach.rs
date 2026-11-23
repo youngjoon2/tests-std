@@ -40,7 +40,8 @@ pub(super) fn registry() -> Registry {
                     id: type_name("chain"),
                     version: "1.0.0".into(),
                     license: "MIT".into(),
-                    has_code: false,
+                    has_program_driver: false,
+                    code_commands: Vec::new(),
                     drivers: vec![],
                 }),
                 groups: groups

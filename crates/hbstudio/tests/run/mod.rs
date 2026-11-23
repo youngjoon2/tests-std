@@ -2,6 +2,7 @@
 mod close;
 mod events;
 mod real;
+mod resident;
 
 use crate::support::ScratchApp;
 use hbstudio::{AppInputs, EnginePlace};

@@ -352,7 +352,7 @@ pub(crate) fn address_error(problem: hbs_bench::AddressProblem) -> &'static str 
     use hbs_bench::AddressProblem::*;
     match problem {
         TransportUnknown => "지원하지 않는 전송",
-        UsbIdentity => "USB 신원으로 포트를 찾을 수 없음",
+        UsbIdentity => "USB 신원 또는 위치 주소 형식이 아님",
         SerialForm => "직렬 주소 형식이 아님",
         ComNumberRange => "직렬 포트 번호가 범위 밖",
         TcpForm => "TCP 주소 형식이 아님",

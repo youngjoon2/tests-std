@@ -195,7 +195,7 @@ fn check_passes(h: &AppHarness, run: &RunView) {
             .find(|row| row.title.as_ref() == title)
             .unwrap_or_else(|| panic!("missing recorded test: {title}"));
         assert_eq!(
-            (row.stage, row.word.as_ref()),
+            (row.stage.as_ref(), row.word.as_ref()),
             (hand::SIMULATED_STAGE, hand::PASS)
         );
     }
@@ -433,5 +433,94 @@ async fn the_real_example_saves_runs_follows_moves_reruns_and_refuses_changed_by
     assert_eq!(os_exit(&retry_station).await, 0);
     assert_eq!(retry.outcome.as_ref().unwrap().cause, EndCause::Finished);
     assert_ne!(retry.id, refused.id);
+    scratch.finish();
+}
+
+#[gpui::test]
+async fn welcome_creates_a_benchless_example_and_runs_it_to_a_simulated_result(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::real::welcome_creates_a_benchless_example_and_runs_it_to_a_simulated_result",
+    ) {
+        return;
+    }
+    cx.executor().allow_parking();
+    let scratch = ScratchApp::new("welcome-real-engine");
+    let inputs = crate::support::engine::install(&scratch);
+    let mut h = AppHarness::start(cx, inputs).unwrap();
+    h.settle();
+    let welcome = h.read(|a, _| a.welcome_view().unwrap());
+    let base = scratch.root().to_path_buf();
+    let root = base.join("hbstudio-example");
+    h.main_window().draw();
+    assert!(
+        h.main_window()
+            .update(|w, cx| welcome.focus_handle(cx).is_focused(w))
+    );
+    editor::press(&mut h, "enter");
+    assert!(h.cx.did_prompt_for_paths());
+    h.cx.simulate_path_prompt_response(|p| {
+        assert!(p.directories && !p.multiple && !p.files);
+        Some(vec![base])
+    });
+    h.settle();
+    let (ctx, doc) = h.read(|a, cx| {
+        let docs = a.models().documents().read(cx);
+        (
+            a.models().context().read(cx).snapshot(),
+            docs.ids()
+                .into_iter()
+                .find(|id| docs.snapshot(*id).unwrap().path.ends_with("welcome.hbt"))
+                .unwrap(),
+        )
+    });
+    assert_eq!(
+        ctx.dut.as_deref(),
+        Some(root.join("board.dut.toml").as_path())
+    );
+    assert!(ctx.bench.is_none());
+    assert_eq!(ctx.target, Some(hbs_workspace::Target::Simulation));
+    assert!(std::fs::read_dir(&root).unwrap().all(|f| {
+        !f.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".bench.toml")
+    }));
+    assert_eq!(text_errors(&h, doc), 0);
+    let (run_events, station_events) = events(&mut h);
+    confirm_file(&mut h, ConfirmState::Run);
+    let end = phase(&run_events, Phase::Ended).await;
+    assert_eq!(os_exit(&station_events).await, 0);
+    h.settle();
+    let outcome = end.outcome.as_ref().unwrap();
+    assert_eq!(outcome.cause, EndCause::Finished, "{outcome:?}");
+    let result = outcome.results.as_ref().unwrap();
+    assert_eq!(result.header().target.as_str(), "simulated");
+    assert_eq!(result.result().tests.len(), 1);
+    assert_eq!(result.result().tests[0].title, "Welcome banner");
+    assert_eq!(result.result().tests[0].verdict.kind().as_str(), "pass");
+    assert!(!result.verdicts().is_empty());
+    assert!(
+        result
+            .verdicts()
+            .iter()
+            .all(|v| v.source.as_str() == "simulated")
+    );
+    let displayed = shown(&h);
+    assert_eq!(
+        (displayed.stage.as_ref(), displayed.source),
+        (hand::SIMULATED_STAGE, Some(hand::SOURCE))
+    );
+    assert_eq!(Some(&displayed.folder), end.folder.as_ref());
+    assert!(
+        displayed
+            .rows
+            .iter()
+            .any(|r| r.title.as_ref() == "Welcome banner"
+                && r.stage == hand::SIMULATED_STAGE
+                && r.word.as_ref() == hand::PASS)
+    );
+    drop(h);
     scratch.finish();
 }

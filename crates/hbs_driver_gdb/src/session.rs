@@ -1,0 +1,663 @@
+//! The all-stop RSP session. ACK is transport evidence. Only a validated stop packet
+//! changes the reported target state. A lost or invalid reply never triggers a retry.
+use crate::{FrameError, MAX_PACKET_BYTES, decode_packet, encode_packet};
+use hbs_transport::{Channel, TransportError};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+#[derive(Debug)]
+pub enum Error {
+    Transport(TransportError),
+    Frame(FrameError),
+    Received(Vec<u8>),
+    Partial { bytes: Vec<u8>, cause: Box<Error> },
+    Rejected(Vec<u8>),
+    Unsupported,
+    Unknown,
+    Disconnected,
+    Width,
+    Address,
+    State,
+    Cancelled,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Halted,
+    RunningUnconfirmed,
+    Disconnected,
+    Unknown,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stopped {
+    Signal(u8),
+    Exited(u8),
+    Terminated(u8),
+}
+pub struct Session {
+    channel: Box<dyn Channel>,
+    state: State,
+    desynchronized: bool,
+    cancel: Option<Arc<AtomicBool>>,
+    halts: u64,
+    detaches: u64,
+    last_stop: Option<Vec<u8>>,
+}
+impl Session {
+    pub fn new(channel: Box<dyn Channel>) -> Self {
+        Self {
+            channel,
+            state: State::Unknown,
+            desynchronized: false,
+            cancel: None,
+            halts: 0,
+            detaches: 0,
+            last_stop: None,
+        }
+    }
+    pub fn state(&self) -> State {
+        self.state
+    }
+    pub fn cancellation(&mut self, flag: Option<Arc<AtomicBool>>) {
+        self.cancel = flag;
+    }
+    pub fn issued_halts(&self) -> u64 {
+        self.halts
+    }
+    pub fn issued_detaches(&self) -> u64 {
+        self.detaches
+    }
+    fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Acquire))
+    }
+    fn byte(&mut self, deadline: Instant) -> Result<u8, Error> {
+        let mut bytes = [0; 1];
+        loop {
+            if self.cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let slice = if self.cancel.is_some() {
+                deadline.min(Instant::now() + Duration::from_millis(20))
+            } else {
+                deadline
+            };
+            match self.channel.read_exact(&mut bytes, slice) {
+                Ok(()) => return Ok(bytes[0]),
+                Err(e)
+                    if e.kind == hbs_transport::TransportErrorKind::Timeout
+                        && e.transferred == 0
+                        && Instant::now() < deadline => {}
+                Err(e) => return Err(Error::Transport(e)),
+            }
+        }
+    }
+    fn raw_write(&mut self, bytes: &[u8], end: Instant) -> Result<(), Error> {
+        if self.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if self.desynchronized {
+            return Err(Error::Unknown);
+        }
+        if let Err(error) = self.channel.write_all(bytes, end) {
+            self.state = State::Unknown;
+            self.desynchronized = true;
+            return Err(Error::Transport(error));
+        }
+        if bytes == [3] {
+            self.halts = self.halts.saturating_add(1);
+        }
+        if bytes == b"$D#44" {
+            self.detaches = self.detaches.saturating_add(1);
+        }
+        Ok(())
+    }
+    fn ack(&mut self, body: &[u8], end: Instant) -> Result<(), Error> {
+        let frame = encode_packet(body).map_err(Error::Frame)?;
+        self.raw_write(&frame, end)?;
+        match self.byte(end) {
+            Ok(b'+') => Ok(()),
+            Ok(b'-') => Err(Error::Rejected(vec![b'-'])),
+            other => {
+                self.desynchronized = true;
+                self.state = State::Unknown;
+                Err(match other {
+                    Ok(byte) => Error::Received(vec![byte]),
+                    Err(e) => e,
+                })
+            }
+        }
+    }
+    fn next_packet(&mut self, end: Instant) -> Result<Vec<u8>, Error> {
+        let first = self.byte(end)?;
+        self.packet_after(first, end)
+    }
+    fn packet_after(&mut self, first: u8, end: Instant) -> Result<Vec<u8>, Error> {
+        let mut frame = vec![first];
+        if frame[0] != b'$' {
+            return Err(Error::Received(frame));
+        }
+        loop {
+            let b = match self.byte(end) {
+                Ok(b) => b,
+                Err(cause) => {
+                    self.desynchronized = true;
+                    return Err(Error::Partial {
+                        bytes: frame,
+                        cause: Box::new(cause),
+                    });
+                }
+            };
+            frame.push(b);
+            if b == b'#' {
+                break;
+            }
+            if frame.len() > MAX_PACKET_BYTES + 1 {
+                return Err(Error::Partial {
+                    bytes: frame,
+                    cause: Box::new(Error::Frame(FrameError::TooLarge)),
+                });
+            }
+        }
+        for _ in 0..2 {
+            match self.byte(end) {
+                Ok(b) => frame.push(b),
+                Err(e) => {
+                    self.desynchronized = true;
+                    return Err(Error::Partial {
+                        bytes: frame,
+                        cause: Box::new(e),
+                    });
+                }
+            }
+        }
+        let data = decode_packet(&frame).map_err(|_| Error::Received(frame))?;
+        self.raw_write(b"+", end)?;
+        Ok(data)
+    }
+    fn response(&mut self, end: Instant) -> Result<Vec<u8>, Error> {
+        let body = match self.next_packet(end) {
+            Ok(b) => b,
+            Err(e)
+                if !self.desynchronized
+                    && self.state == State::RunningUnconfirmed
+                    && matches!(
+                        &e,
+                        Error::Cancelled
+                            | Error::Transport(TransportError {
+                                kind: hbs_transport::TransportErrorKind::Timeout,
+                                ..
+                            })
+                    ) =>
+            {
+                return Err(e);
+            }
+            Err(e) => {
+                self.desynchronized = true;
+                self.state = State::Unknown;
+                return Err(e);
+            }
+        };
+        if body.is_empty() {
+            return Err(Error::Unsupported);
+        }
+        if body.starts_with(b"E") {
+            return Err(Error::Rejected(body));
+        }
+        Ok(body)
+    }
+    fn ask(&mut self, body: &[u8], end: Instant) -> Result<Vec<u8>, Error> {
+        if self.state == State::RunningUnconfirmed {
+            return Err(Error::State);
+        }
+        self.ack(body, end)?;
+        self.response(end)
+    }
+    fn observe_stop(&mut self, body: Vec<u8>) -> Result<Stopped, Error> {
+        let Some(result) = stop_reply(&body) else {
+            self.state = State::Unknown;
+            self.last_stop = None;
+            return Err(Error::Received(body));
+        };
+        self.state = match result {
+            Stopped::Signal(_) => State::Halted,
+            _ => State::Disconnected,
+        };
+        self.last_stop = Some(body);
+        Ok(result)
+    }
+    /// Only a numbered register actually expedited in a T stop reply can name the PC.
+    pub fn stop_register(&self, number: u16, width: u8, big: bool) -> Option<u64> {
+        let fields = self.last_stop.as_deref()?.strip_prefix(b"T")?.get(2..)?;
+        let mut found = None;
+        for field in fields.split(|b| *b == b';') {
+            let Some(mark) = field.iter().position(|b| *b == b':') else {
+                continue;
+            };
+            let key = &field[..mark];
+            let value = &field[mark + 1..];
+            if !key.is_empty()
+                && key.iter().all(u8::is_ascii_hexdigit)
+                && u16::from_str_radix(std::str::from_utf8(key).ok()?, 16).ok() == Some(number)
+            {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(integer(value, usize::from(width), big)?);
+            }
+        }
+        found
+    }
+    pub fn stopped_at_breakpoint(&self) -> bool {
+        self.last_stop
+            .as_deref()
+            .and_then(|b| b.strip_prefix(b"T"))
+            .and_then(|b| b.get(2..))
+            .is_some_and(|fields| {
+                fields
+                    .split(|b| *b == b';')
+                    .any(|f| matches!(f, b"swbreak:" | b"hwbreak:"))
+            })
+    }
+    pub fn query_stop(&mut self, end: Instant) -> Result<Stopped, Error> {
+        let body = self.ask(b"?", end)?;
+        self.observe_stop(body)
+    }
+    pub fn resume(&mut self, single_step: bool, end: Instant) -> Result<(), Error> {
+        if self.state != State::Halted {
+            return Err(Error::State);
+        }
+        self.ack(if single_step { b"s" } else { b"c" }, end)?;
+        self.state = State::RunningUnconfirmed;
+        Ok(())
+    }
+    pub fn wait_for_stop(&mut self, end: Instant) -> Result<Stopped, Error> {
+        if self.state != State::RunningUnconfirmed {
+            return self.query_stop(end);
+        }
+        let body = self.response(end)?;
+        self.observe_stop(body)
+    }
+    pub fn interrupt(&mut self, end: Instant) -> Result<Stopped, Error> {
+        if self.state == State::RunningUnconfirmed {
+            self.raw_write(&[3], end)?;
+            self.wait_for_stop(end)
+        } else {
+            self.query_stop(end)
+        }
+    }
+    pub fn poll_stop(&mut self, end: Instant) -> Result<Option<Stopped>, Error> {
+        if self.desynchronized {
+            return Err(Error::Unknown);
+        }
+        if self.state != State::RunningUnconfirmed {
+            return self.query_stop(end).map(Some);
+        }
+        let mut one = [0; 1];
+        if self
+            .channel
+            .read_available(&mut one, end)
+            .map_err(Error::Transport)?
+            == 0
+        {
+            return Ok(None);
+        }
+        let body = self.packet_after(one[0], end).inspect_err(|_| {
+            self.desynchronized = true;
+            self.state = State::Unknown;
+        })?;
+        self.observe_stop(body).map(Some)
+    }
+    pub fn halt(&mut self, end: Instant) -> Result<Stopped, Error> {
+        if self.desynchronized {
+            // A pending or truncated reply cannot confirm this safety action. The
+            // all-stop interrupt is out of band and never consumes or replays that reply.
+            self.channel
+                .write_all(&[3], end)
+                .map_err(Error::Transport)?;
+            self.halts = self.halts.saturating_add(1);
+            self.state = State::Unknown;
+            return Err(Error::Unknown);
+        }
+        self.raw_write(&[3], end)?;
+        let body = self.response(end)?;
+        self.observe_stop(body)
+    }
+    pub fn close(&mut self) -> Result<(), Error> {
+        self.channel.close().map_err(Error::Transport)?;
+        self.state = State::Disconnected;
+        Ok(())
+    }
+    pub fn detach(&mut self, end: Instant) -> Result<(), Error> {
+        if self.state == State::RunningUnconfirmed {
+            self.interrupt(end)?;
+        }
+        let got = self.ask(b"D", end)?;
+        if got != b"OK" {
+            return Err(Error::Received(got));
+        }
+        self.state = State::Disconnected;
+        Ok(())
+    }
+    /// Write one bounded scalar for a prevalidated device data location.
+    pub fn write_scalar(
+        &mut self,
+        location: crate::layout::WritableScalar,
+        word: u64,
+        end: Instant,
+    ) -> Result<(), Error> {
+        let (query, width, big) = match location.0 {
+            crate::layout::Scalar::Data {
+                address,
+                width,
+                big,
+            } => {
+                if address
+                    .checked_add(u64::from(width).saturating_sub(1))
+                    .is_none()
+                {
+                    return Err(Error::Address);
+                }
+                (format!("M{address:x},{width:x}:"), width, big)
+            }
+            crate::layout::Scalar::Register { number, width, big } => {
+                (format!("P{number:x}="), width, big)
+            }
+        };
+        if !matches!(width, 1 | 2 | 4 | 8) || word > u64::MAX >> (64 - u32::from(width) * 8) {
+            return Err(Error::Width);
+        }
+        let encoded = if big {
+            hex(&word.to_be_bytes()[8 - usize::from(width)..])
+        } else {
+            hex(&word.to_le_bytes()[..usize::from(width)])
+        };
+        self.accepted((query + &encoded).as_bytes(), end)
+    }
+    fn accepted(&mut self, query: &[u8], end: Instant) -> Result<(), Error> {
+        if self.state != State::Halted {
+            return Err(Error::State);
+        }
+        let reply = self.ask(query, end)?;
+        if reply == b"OK" {
+            Ok(())
+        } else {
+            Err(Error::Received(reply))
+        }
+    }
+    /// A hardware or software breakpoint with the kind the selected target declared.
+    pub fn breakpoint(
+        &mut self,
+        add: bool,
+        hardware: bool,
+        address: u64,
+        kind: u8,
+        end: Instant,
+    ) -> Result<(), Error> {
+        if kind == 0 || address.checked_add(u64::from(kind) - 1).is_none() {
+            return Err(Error::Address);
+        }
+        let operation = if add { 'Z' } else { 'z' };
+        let mechanism = u8::from(hardware);
+        self.accepted(
+            format!("{operation}{mechanism},{address:x},{kind:x}").as_bytes(),
+            end,
+        )
+    }
+    pub fn read_register(
+        &mut self,
+        number: u16,
+        width: u8,
+        big: bool,
+        end: Instant,
+    ) -> Result<u64, Error> {
+        if !matches!(width, 1 | 2 | 4 | 8) {
+            return Err(Error::Width);
+        }
+        if self.state != State::Halted {
+            return Err(Error::State);
+        }
+        let got = self.ask(format!("p{number:x}").as_bytes(), end)?;
+        integer(&got, usize::from(width), big).ok_or(Error::Received(got))
+    }
+    /// Only fixed target reset commands selected by an explicit driver declaration.
+    pub fn reset(&mut self, mode: Reset, end: Instant) -> Result<Vec<Vec<u8>>, Error> {
+        let command = match mode {
+            Reset::TargetHalt => b"reset".as_slice(),
+            Reset::OpenOcdRun => b"reset run",
+            Reset::Halt => b"reset halt",
+            Reset::PyOcdRun => b"reset",
+        };
+        if self.state == State::RunningUnconfirmed {
+            return Err(Error::State);
+        }
+        let query = format!("qRcmd,{}", hex(command));
+        self.ack(query.as_bytes(), end)?;
+        self.state = State::Unknown;
+        let mut count = 0;
+        let mut output = Vec::new();
+        loop {
+            let reply = self.response(end)?;
+            if reply == b"OK" {
+                break;
+            }
+            if let Some(raw) = reply.strip_prefix(b"O")
+                && !raw.is_empty()
+                && raw.len().is_multiple_of(2)
+                && raw.iter().all(u8::is_ascii_hexdigit)
+            {
+                count += raw.len() / 2;
+                if count <= MAX_PACKET_BYTES && output.len() < 256 {
+                    let text = raw
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|hex| pair(hex))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| Error::Received(reply.clone()))?;
+                    output.push(text);
+                    continue;
+                }
+            }
+            return Err(Error::Received(reply));
+        }
+        if matches!(mode, Reset::OpenOcdRun | Reset::PyOcdRun) {
+            self.state = State::RunningUnconfirmed;
+        }
+        Ok(output)
+    }
+    pub fn read_integer(
+        &mut self,
+        address: u64,
+        width: usize,
+        big: bool,
+        end: Instant,
+    ) -> Result<u64, Error> {
+        if !matches!(width, 1 | 2 | 4 | 8) {
+            return Err(Error::Width);
+        }
+        if address.checked_add(width as u64 - 1).is_none() {
+            return Err(Error::Address);
+        }
+        if self.state != State::Halted {
+            return Err(Error::State);
+        }
+        let got = self.ask(format!("m{address:x},{width:x}").as_bytes(), end)?;
+        let word = integer(&got, width, big).ok_or(Error::Received(got))?;
+        Ok(word)
+    }
+}
+#[derive(Debug, Clone, Copy)]
+pub enum Reset {
+    TargetHalt,
+    OpenOcdRun,
+    Halt,
+    PyOcdRun,
+}
+fn hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        text.push(HEX[usize::from(b >> 4)] as char);
+        text.push(HEX[usize::from(b & 15)] as char);
+    }
+    text
+}
+fn digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        _ => None,
+    }
+}
+fn pair(s: &[u8]) -> Option<u8> {
+    let [a, b] = s else { return None };
+    Some(digit(*a)? * 16 + digit(*b)?)
+}
+fn stop_reply(payload: &[u8]) -> Option<Stopped> {
+    let (&kind, tail) = payload.split_first()?;
+    let code = pair(tail.get(..2)?)?;
+    match kind {
+        b'S' if tail.len() == 2 => Some(Stopped::Signal(code)),
+        b'T' if tail.len() == 2
+            || (tail.ends_with(b";")
+                && tail[2..tail.len() - 1]
+                    .split(|b| *b == b';')
+                    .all(|field| field.iter().position(|b| *b == b':').is_some_and(|n| n > 0))) =>
+        {
+            Some(Stopped::Signal(code))
+        }
+        b'W' if tail.len() == 2 => Some(Stopped::Exited(code)),
+        b'X' if tail.len() == 2 => Some(Stopped::Terminated(code)),
+        _ => None,
+    }
+}
+fn integer(bytes: &[u8], width: usize, big: bool) -> Option<u64> {
+    if bytes.len() != width.checked_mul(2)? {
+        return None;
+    }
+    let mut value = 0u64;
+    for (i, hex) in bytes.as_chunks::<2>().0.iter().enumerate() {
+        let shift = if big { width - i - 1 } else { i };
+        value |= u64::from(pair(hex)?) << (shift * 8);
+    }
+    Some(value)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stop_status_requires_an_entire_reply_and_memory_uses_target_byte_order() {
+        assert_eq!(stop_reply(b"S05"), Some(Stopped::Signal(5)));
+        assert_eq!(stop_reply(b"T05thread:1;"), Some(Stopped::Signal(5)));
+        assert_eq!(stop_reply(b"W00"), Some(Stopped::Exited(0)));
+        for wrong in [b"OK".as_slice(), b"S05?", b"T05thread", b"Szz", b"T05;"] {
+            assert_eq!(stop_reply(wrong), None);
+        }
+        assert_eq!(integer(b"10325476", 4, false), Some(0x76543210));
+        assert_eq!(integer(b"10325476", 4, true), Some(0x10325476));
+        assert_eq!(integer(b"123", 2, true), None);
+        assert_eq!(integer(b"xx", 1, true), None);
+    }
+    #[test]
+    fn hand_packets_distinguish_acknowledgment_from_a_stop_and_never_replay_a_lost_exchange() {
+        use std::time::Duration;
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut session = Session::new(Box::new(channel));
+        peer.write_all(b"+$S05#b8+$1032#c6+$T02#b6", end).unwrap();
+        assert_eq!(session.query_stop(end).unwrap(), Stopped::Signal(5));
+        assert_eq!(session.read_integer(0x2000, 2, false, end).unwrap(), 0x3210);
+        session.resume(false, end).unwrap();
+        assert_eq!(session.state(), State::RunningUnconfirmed);
+        // A running target is interrupted by the single out-of-band byte before
+        // the following stop reply. There is no ACK for that byte.
+        assert_eq!(session.interrupt(end).unwrap(), Stopped::Signal(2));
+        assert_eq!(session.state(), State::Halted);
+        let mut check = [0; 128];
+        let n = peer.read_available(&mut check, end).unwrap();
+        assert_eq!(&check[..n], b"$?#3f+$m2000,2#8d+$c#63\x03+");
+    }
+    #[test]
+    fn invalid_checksum_preserves_raw_evidence_and_no_new_query_is_written() {
+        use std::time::Duration;
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut session = Session::new(Box::new(channel));
+        peer.write_all(b"+$S05#00", end).unwrap();
+        assert!(matches!(session.query_stop(end),Err(Error::Received(raw)) if raw==b"$S05#00"));
+        assert!(matches!(session.query_stop(end), Err(Error::Unknown)));
+        let mut bytes = [0; 32];
+        let n = peer.read_available(&mut bytes, end).unwrap();
+        assert_eq!(&bytes[..n], b"$?#3f");
+    }
+    #[test]
+    fn a_closed_peer_preserves_the_incomplete_stop_reply_as_received() {
+        use std::time::Duration;
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        peer.write_all(b"+$T05thr", end).unwrap();
+        // Complete the request before closing the peer so its read-side half is observable.
+        let ready = std::thread::spawn(move || {
+            let mut request = [0; 5];
+            peer.read_exact(&mut request, end).unwrap();
+            assert_eq!(&request, b"$?#3f");
+            peer.close().unwrap();
+        });
+        let mut session = Session::new(Box::new(channel));
+        assert!(
+            matches!(session.query_stop(end),Err(Error::Partial{bytes,..}) if bytes==b"$T05thr")
+        );
+        ready.join().unwrap();
+    }
+    #[test]
+    fn declared_data_registers_and_breakpoint_use_target_width_and_one_acknowledged_exchange() {
+        let target = crate::layout::Layout::read(include_bytes!(
+            "../../../fixtures/s5/debugger/target-layout.toml"
+        ))
+        .unwrap();
+        let end = Instant::now() + Duration::from_secs(3);
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let mut s = Session::new(Box::new(channel));
+        peer.write_all(
+            b"+$T05hwbreak:;07:34120000;#78+$1234#ca+$OK#9a+$OK#9a+$OK#9a+$OK#9a",
+            end,
+        )
+        .unwrap();
+        s.query_stop(end).unwrap();
+        assert!(s.stopped_at_breakpoint());
+        assert_eq!(s.stop_register(7, 4, false), Some(0x1234));
+        assert_eq!(s.read_register(2, 2, true, end).unwrap(), 0x1234);
+        s.write_scalar(target.register_word("counter", true).unwrap(), 0x3412, end)
+            .unwrap();
+        s.write_scalar(target.data_word(4096, 2, false).unwrap(), 0x1234, end)
+            .unwrap();
+        s.breakpoint(true, true, 0x1000, 2, end).unwrap();
+        s.breakpoint(false, true, 0x1000, 2, end).unwrap();
+        let mut bytes = [0; 192];
+        let n = peer.read_available(&mut bytes, end).unwrap();
+        assert_eq!(
+            &bytes[..n],
+            b"$?#3f+$p2#a2+$P2=3412#89+$M1000,2:3412#70+$Z1,1000,2#d6+$z1,1000,2#f6+"
+        );
+    }
+    #[test]
+    fn a_reset_console_packet_is_diagnostic_and_the_result_does_not_confirm_target_state() {
+        let (channel, mut peer) = hbs_transport::memory::pair();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut s = Session::new(Box::new(channel));
+        peer.write_all(b"+$O4f4b#7f$OK#9a+$S05#b8", end).unwrap();
+        assert_eq!(s.reset(Reset::Halt, end).unwrap(), vec![b"OK".to_vec()]);
+        assert_eq!(s.state(), State::Unknown);
+        assert_eq!(s.query_stop(end).unwrap(), Stopped::Signal(5));
+        let mut raw = [0; 128];
+        let n = peer.read_available(&mut raw, end).unwrap();
+        assert_eq!(&raw[..n], b"$qRcmd,72657365742068616c74#72++$?#3f+");
+    }
+}

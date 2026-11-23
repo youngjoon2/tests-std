@@ -98,8 +98,14 @@ fn registry(places: &hbs_files::PackPlaces, project: &hbs_bench::Project) -> hbs
 
 #[test]
 fn loaded_registry_and_vendor_declaration_match_hand_values() {
-    let loaded =
-        hbs_files::load_registry_with_drivers(&places(false, true), Some(&project_demo_v2()), &[]);
+    let loaded = hbs_files::load_registry_with_drivers(
+        &hbs_files::PackPlaces {
+            product: Some(hbs_files::fixtures::frozen_product_place()),
+            ..places(false, true)
+        },
+        Some(&project_demo_v2()),
+        &[],
+    );
     assert_eq!(loaded.drivers.len(), 1);
     assert_eq!(loaded.drivers[0].descriptor, descriptor_demo_fan());
     assert_eq!(
@@ -107,7 +113,10 @@ fn loaded_registry_and_vendor_declaration_match_hand_values() {
         vec![hbs_catalog::fixtures::vendor_demo_indicator()]
     );
     let actual = hbs_catalog::Registry::build(loaded.parts, hbs_schema::UnitTable::product());
-    assert_eq!(actual, hbs_catalog::fixtures::registry_demo_v2());
+    hbs_files::fixtures::assert_archived_registry(
+        &actual,
+        hbs_catalog::fixtures::registry_demo_v2(),
+    );
     let content = hbs_files::registry_content_digest(
         &actual
             .packs()

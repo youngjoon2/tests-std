@@ -147,7 +147,7 @@ fn a_notification_and_a_response_get_no_answer_and_change_nothing() {
     assert_eq!(opened.device, "d1");
     let finished = simulator.finish();
     assert_eq!(finished.code, Some(0));
-    let stderr = String::from_utf8_lossy(&finished.stderr()).into_owned();
+    let stderr = String::from_utf8_lossy(finished.stderr()).into_owned();
     assert_eq!(
         stderr.lines().count(),
         4,
@@ -201,7 +201,7 @@ fn a_received_text_with_line_breaks_stays_on_the_one_stderr_line_of_its_event() 
     assert_eq!(opened.device, "d1");
     let finished = simulator.finish();
     assert_eq!(finished.code, Some(0));
-    let stderr = stderr_lines(&finished.stderr(), 3);
+    let stderr = stderr_lines(finished.stderr(), 3);
     assert!(stderr.ends_with(&crate::support::eof_without_plans(&["d1"])));
     assert!(stderr.contains("a\u{240D}\u{240A}b"), "{stderr:?}");
 }

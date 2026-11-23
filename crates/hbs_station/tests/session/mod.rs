@@ -148,6 +148,7 @@ async fn only_a_ready_foreground_advances_the_replay_heartbeat(cx: &mut TestAppC
     executor.advance_clock(Duration::from_millis(HEARTBEAT_INTERVAL_MS));
     cx.run_until_parked();
     let start = control.borrow_mut().start(StartRequest {
+        bench_session: None,
         tests: vec![InputFile {
             path: scratch.join("test.hbt").display().to_string(),
             sha256: "5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc".into(),

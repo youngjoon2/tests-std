@@ -2,9 +2,7 @@
 
 use hbs_bench::{IdentityState, identity_state};
 use hbs_catalog::PackState;
-use hbs_record::{
-    ArmEvent, ArmState, Capability, EventBody, RevocationReason, SafePlanLine, VerificationLevel,
-};
+use hbs_record::{ArmEvent, ArmState, Capability, EventBody, RevocationReason, VerificationLevel};
 use hbs_schema::{Detail, Digest, EffectClass, Name, Nanos, Quantity};
 
 use crate::fit::SafeFit;
@@ -26,7 +24,7 @@ impl std::fmt::Debug for ArmToken {
 pub(crate) struct DeviceState {
     pub(crate) description: SessionDevice,
     pub(crate) identity: SessionIdentity,
-    pub(crate) plan: Vec<SafePlanLine>,
+    pub(crate) plan: Vec<SessionPlanEntry>,
     pub(crate) revision: u64,
     pub(crate) stored: bool,
     pub(crate) storing: bool,
@@ -144,7 +142,8 @@ impl Session {
                 ));
             }
             for role in &device.roles {
-                if role.channels.len() != 1
+                if Name::new(&role.endpoint).is_none()
+                    || role.channels.len() != 1
                     || role.channels[0].is_empty()
                     || opened.iter().any(|r: &OpenedRole| r.role == role.role)
                     || !unique(role.groups.iter())
@@ -154,7 +153,7 @@ impl Session {
                         "a session role must occur once with one channel and unique declarations",
                     ));
                 }
-                let endpoint = (&device.name, &device.endpoint, &role.channels[0]);
+                let endpoint = (&device.name, &role.endpoint, &role.channels[0]);
                 if endpoints.contains(&endpoint) {
                     return Err(unexpected("two roles share one physical channel"));
                 }
@@ -238,7 +237,8 @@ impl Session {
                     .iter_mut()
                     .find(|d| d.description.roles.iter().any(|r| r.role == role.role))
                     .ok_or_else(|| unexpected("safe-plan role has no device"))?;
-                device.plan.push(SafePlanLine {
+                device.plan.push(SessionPlanEntry {
+                    endpoint: role.endpoint.clone(),
                     channel: role.channels[0].clone(),
                     target: verb.clone(),
                     delay_ms: 0,
@@ -339,18 +339,19 @@ impl Session {
                 .find(|r| r.role == *role)
                 .ok_or_else(|| unexpected("held role was not opened"))?;
             let channel = &opened.channels[0];
-            if !device
-                .plan
-                .iter()
-                .any(|entry| entry.channel == *channel && entry.target == *verb)
-            {
+            if !device.plan.iter().any(|entry| {
+                entry.endpoint == opened.endpoint
+                    && entry.channel == *channel
+                    && entry.target == *verb
+            }) {
                 let delay_ms = device
                     .plan
                     .iter()
                     .map(|entry| entry.delay_ms)
                     .min()
                     .unwrap_or(0);
-                device.plan.push(SafePlanLine {
+                device.plan.push(SessionPlanEntry {
+                    endpoint: opened.endpoint.clone(),
                     channel: channel.clone(),
                     target: verb.clone(),
                     delay_ms,
@@ -375,14 +376,14 @@ impl Session {
                     .iter()
                     .find(|c| c.name == device.description.connection)
                     .ok_or_else(|| unexpected("active device has no connection"))?;
-                let channel = self
+                let opened = self
                     .opened
                     .iter()
                     .find(|r| r.role == *role)
-                    .and_then(|r| r.channels.first())
                     .ok_or_else(|| unexpected("active role has no channel"))?;
                 for entry in &mut device.plan {
-                    if entry.channel == *channel {
+                    if opened.endpoint == entry.endpoint && opened.channels.contains(&entry.channel)
+                    {
                         entry.grace_ms = connection.request_deadline_ms;
                     }
                 }
@@ -409,7 +410,7 @@ impl Session {
         Ok(())
     }
 
-    fn open_order(&self, cx: &Context, energized: &[Name]) -> Vec<Name> {
+    pub(crate) fn open_order(&self, cx: &Context, energized: &[Name]) -> Vec<Name> {
         let mut order = Vec::new();
         for role in cx
             .dut
@@ -440,7 +441,11 @@ impl Session {
             let device = &mut self.devices[index];
             if placed.contains(&index)
                 || !device.description.roles.iter().any(|r| {
-                    r.role == *role && device.plan.iter().any(|e| r.channels.contains(&e.channel))
+                    r.role == *role
+                        && device
+                            .plan
+                            .iter()
+                            .any(|e| r.endpoint == e.endpoint && r.channels.contains(&e.channel))
                 })
             {
                 continue;
@@ -458,11 +463,11 @@ impl Session {
                 .ok_or_else(|| reason("safety_bound_unknown", device.description.name.as_str()));
             device.plan.sort_by_key(|entry| {
                 order.iter().position(|name| {
-                    device
-                        .description
-                        .roles
-                        .iter()
-                        .any(|r| r.role == *name && r.channels.contains(&entry.channel))
+                    device.description.roles.iter().any(|r| {
+                        r.role == *name
+                            && r.endpoint == entry.endpoint
+                            && r.channels.contains(&entry.channel)
+                    })
                 })
             });
             if let Some(delay) = start.filter(|ms| ms.checked_mul(1_000_000).is_some()) {
@@ -539,7 +544,18 @@ impl Session {
         })
     }
 
-    pub(crate) fn check_arm(&self, cx: &Context, request: &ArmRequest) -> Result<(), Detail> {
+    pub(crate) fn check_identities(&self) -> Result<(), Detail> {
+        if let Some(state) = self
+            .devices
+            .iter()
+            .find(|state| matches!(state.identity.state, IdentityState::Mismatched { .. }))
+        {
+            return Err(reason("identity_mismatch", state.description.name.as_str()));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_arm(&self, request: &ArmRequest) -> Result<(), Detail> {
         if request.fingerprint != self.description.fingerprint {
             return Err(reason(
                 "fingerprint_mismatch",
@@ -567,6 +583,7 @@ impl Session {
                 ));
             }
         }
+        self.check_identities()?;
         for state in &self.devices {
             let device = &state.description;
             if !matches!(device.pack_state, PackState::Product | PackState::Enabled) {
@@ -574,9 +591,6 @@ impl Session {
                     "pack_not_allowed",
                     format!("{}: {}", device.name.as_str(), device.pack_state.as_str()),
                 ));
-            }
-            if matches!(state.identity.state, IdentityState::Mismatched { .. }) {
-                return Err(reason("identity_mismatch", device.name.as_str()));
             }
             if let Err(detail) = &state.budget_ms {
                 return Err(detail.clone());
@@ -592,9 +606,8 @@ impl Session {
                     format!("{}: protection readback unavailable", device.name.as_str()),
                 ));
             }
-            if !device.verification.iter().any(|v| {
-                v.capability == Capability::SafetyEof && v.level == VerificationLevel::SelfSimulated
-            }) && !request.approve_unverified_safety.contains(&device.name)
+            if !device.safety_verified()
+                && !request.approve_unverified_safety.contains(&device.name)
             {
                 return Err(reason(
                     "device_approval_missing",
@@ -639,19 +652,6 @@ impl Session {
             }
             if request.utc_seconds >= permit.expires_utc {
                 return Err(reason("permit_expired", permit.name.as_str()));
-            }
-            let energized =
-                energizing_roles(cx).map_err(|e| reason("permit_plan_unfit", format!("{e:?}")))?;
-            if !permit.without_watchdog
-                && self.devices.iter().any(|d| {
-                    d.description
-                        .roles
-                        .iter()
-                        .any(|r| energized.contains(&r.role))
-                        && !self.has_group(&d.description, "watchdog")
-                })
-            {
-                return Err(reason("permit_watchdog_missing", permit.name.as_str()));
             }
         }
         Ok(())
@@ -769,19 +769,29 @@ impl Session {
 
 /// Inspect the declarations of every selected invocation and implicit release; the plan
 /// supplies names, never an effect assertion trusted by the guard.
-fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
-    let plan = cx.plan.plan();
+pub(crate) fn power_effect(effect: EffectClass) -> bool {
+    matches!(
+        effect,
+        EffectClass::Energize | EffectClass::Unguarded | EffectClass::Destructive
+    )
+}
+
+pub(crate) fn selected_power_roles(
+    cx: &Context,
+    script: &hbs_plan::RunnablePlan,
+) -> Result<Vec<Name>, EngineError> {
+    let plan = script.plan();
     let mut pending = Vec::new();
     for scope in plan.scopes() {
         if scope.tests.clone().any(|index| {
-            cx.plan.selected().contains(&index)
+            script.selected().contains(&index)
                 && plan.tests().get(index).is_some_and(|t| t.skip.is_none())
         }) {
             pending.extend(scope.setup.iter());
             pending.extend(scope.teardown.iter());
         }
     }
-    for index in cx.plan.selected() {
+    for index in script.selected() {
         let test = plan
             .tests()
             .get(*index)
@@ -813,14 +823,7 @@ fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
                     .and_then(|release| kind.effect_of(release, position));
                 if (!product
                     || invoke.vendor.is_some()
-                    || [effect, released].into_iter().flatten().any(|e| {
-                        matches!(
-                            e,
-                            EffectClass::Energize
-                                | EffectClass::Destructive
-                                | EffectClass::Unguarded
-                        )
-                    }))
+                    || [effect, released].into_iter().flatten().any(power_effect))
                     && !roles.contains(&invoke.role)
                 {
                     roles.push(invoke.role.clone());
@@ -839,16 +842,19 @@ fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
             && cx
                 .kind(role)?
                 .effect_of(verb, cx.role(role)?.position.as_ref())
-                .is_some_and(|e| {
-                    matches!(
-                        e,
-                        EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded
-                    )
-                })
+                .is_some_and(power_effect)
             && !roles.contains(role)
         {
             roles.push(role.clone());
         }
     }
     Ok(roles)
+}
+
+impl SessionDevice {
+    pub(crate) fn safety_verified(&self) -> bool {
+        self.verification.iter().any(|v| {
+            v.capability == Capability::SafetyEof && v.level == VerificationLevel::SelfSimulated
+        })
+    }
 }

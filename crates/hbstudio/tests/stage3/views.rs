@@ -85,6 +85,8 @@ fn the_palette_switches_views_and_the_card_returns_a_line_without_taking_focus(
     let profile = "duts/example.dut.toml";
     scratch.write(&scratch.project_path(profile), b"schema=1\n");
     open(&mut h, &scratch, profile, NavTarget::Start);
+    assert_eq!(shown(&mut h).as_deref(), Some("hbstudio.view.form"));
+    run_title(&mut h, "보기: 원문");
     assert_eq!(shown(&mut h).as_deref(), Some("source"));
     refused(&mut h, COMMAND_VIEW_STEPS, "이 탭에 해당 보기가 없음");
     scratch.write(&scratch.project_path("readme.md"), b"example");

@@ -15,6 +15,7 @@ fn bundle_c_methods_have_independent_fixed_lanes() {
         ("device.health", Down, Request, MessageClass::Normal),
         ("tunnel.write", Up, Notification, MessageClass::Normal),
         ("tunnel.read", Down, Notification, MessageClass::Normal),
+        ("driver.discover", Down, Request, MessageClass::Normal),
     ];
     let actual: Vec<_> = Method::ALL[13..]
         .iter()
@@ -32,7 +33,7 @@ fn bundle_c_methods_have_independent_fixed_lanes() {
         assert_eq!(Method::parse(method.as_str()), Some(method));
     }
     for name in [
-        "driver.discover",
+        "Driver.discover",
         "debug.continue",
         "bench.arm",
         "Device.cancel",
@@ -256,4 +257,59 @@ fn open_reply_preserves_read_boundaries_endings_and_absence() {
             .unwrap(),
         ["00", "ff0a"]
     );
+}
+
+#[test]
+fn discovery_transcript_preserves_each_address_hint_and_the_selected_transport() {
+    let fixture = include_str!("../../../../fixtures/s4/control/discovery.transcript");
+    let mut lines = fixture.lines();
+    assert_eq!(
+        lines.next(),
+        Some("hbs-transcript 1 stage 4 device discovery")
+    );
+    let _handshake = [lines.next().unwrap(), lines.next().unwrap()];
+    let request: serde_json::Value =
+        serde_json::from_str(lines.next().unwrap().strip_prefix("> ").unwrap()).unwrap();
+    let answer: serde_json::Value =
+        serde_json::from_str(lines.next().unwrap().strip_prefix("< ").unwrap()).unwrap();
+    assert_eq!(lines.next(), None);
+    assert_eq!(
+        Method::parse(request["method"].as_str().unwrap()),
+        Some(Method::DriverDiscover)
+    );
+    assert_eq!(request["id"], answer["id"]);
+    let query = DiscoveryQuery::decode(&raw(&request["params"].to_string())).unwrap();
+    assert!(query.unknown_fields.is_empty());
+    assert_eq!(
+        query.value,
+        DiscoveryQuery {
+            driver: "demo.fan_ascii".into(),
+            transport: "serial".into()
+        }
+    );
+    let output = DiscoveryResult::decode(&raw(&answer["result"].to_string())).unwrap();
+    assert!(output.unknown_fields.is_empty());
+    assert_eq!(
+        output.value.candidates,
+        [
+            DiscoveryCandidate {
+                address: "serial:location=EXAMPLE-PORT".into(),
+                hint: DiscoveryHint {
+                    vendor: Some("Example".into()),
+                    serial: Some("EXAMPLE0001".into()),
+                    ..Default::default()
+                }
+            },
+            DiscoveryCandidate {
+                address: "serial:location=EXAMPLE-TWO".into(),
+                hint: DiscoveryHint {
+                    location: Some("EXAMPLE-TWO".into()),
+                    ..Default::default()
+                }
+            },
+        ]
+    );
+    let actual: serde_json::Value =
+        serde_json::from_str(output.value.encode().unwrap().get()).unwrap();
+    assert_eq!(actual, answer["result"]);
 }

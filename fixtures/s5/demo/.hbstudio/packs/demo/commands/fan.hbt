@@ -1,0 +1,6 @@
+group spin_up
+  about 팬을 정한 속도로 돌린다
+  param fan demo.fan
+  param speed demo.rotation in 0 rpm .. 5000 rpm = 1000 rpm
+  fan.set_speed speed=$speed
+  fan.start

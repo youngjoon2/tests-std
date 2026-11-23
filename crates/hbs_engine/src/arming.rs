@@ -92,7 +92,43 @@ impl Arming {
         session: &Session,
         request: ArmRequest,
     ) -> Result<Self, Detail> {
-        session.check_arm(cx, &request)?;
+        session.check_arm(&request)?;
+        let mut arming = Self::prepare(cx, session, Some(&request.approve_unreadable_protection))?;
+        if let Some(permit) = &request.permit {
+            let roles = crate::session::selected_power_roles(
+                cx,
+                cx.script()
+                    .map_err(|e| reason("permit_plan_unfit", format!("{e:?}")))?,
+            )
+            .map_err(|e| reason("permit_plan_unfit", format!("{e:?}")))?;
+            arming.check_unattended(cx, session, &roles, permit.without_watchdog, false)?;
+        }
+        arming.notes.push(format!(
+            "approved_unreadable={:?}; approved_unverified={:?}; without_watchdog={}",
+            request.approve_unreadable_protection,
+            request.approve_unverified_safety,
+            request.permit.as_ref().is_some_and(|p| p.without_watchdog)
+        ));
+        Ok(arming)
+    }
+
+    /// A preview returns only data and never installs an arming operation in a session.
+    pub(crate) fn preview(
+        cx: &Context,
+        session: &Session,
+    ) -> Result<Vec<crate::ProtectionPreview>, Detail> {
+        Ok(Self::prepare(cx, session, None)?
+            .checks
+            .into_iter()
+            .map(|check| crate::ProtectionPreview {
+                role: check.role,
+                verb: check.verb,
+                requested: check.desired,
+                readback: check.reading,
+            })
+            .collect())
+    }
+    fn prepare(cx: &Context, session: &Session, approved: Option<&[Name]>) -> Result<Self, Detail> {
         let mut checks = Vec::new();
         let mut queue = VecDeque::new();
         let mut notes = Vec::new();
@@ -107,7 +143,7 @@ impl Arming {
             notes.push(format!("{}: request_ms={}; t1_ms={}; t2_ms={}; eof_ms={:?}; latency_ms={:?}; worst_safe_ms={:?}",
                 description.name.as_str(), connection.request_deadline_ms, connection.request_deadline_ms.max(crate::T1_MS),
                 connection.request_deadline_ms.max(crate::T2_MS), connection.eof_finish_ms, connection.latency_bound_ms, device.budget_ms.as_ref().ok()));
-            if session.has_group(description, "health") {
+            if description.health_declared {
                 queue.push_back(Operation::Health(description.name.clone()));
             } else {
                 notes.push(format!("{}: health=not_checked", description.name.as_str()));
@@ -243,10 +279,7 @@ impl Arming {
                         .filter(|_| bounds.iter().all(|bound| bound.field.is_some()))
                         .map(|r| r.name.clone());
                     if reading.is_none() {
-                        if !request
-                            .approve_unreadable_protection
-                            .contains(&description.name)
-                        {
+                        if approved.is_some_and(|names| !names.contains(&description.name)) {
                             return Err(reason(
                                 "device_approval_missing",
                                 format!(
@@ -303,12 +336,6 @@ impl Arming {
                 }
             }
         }
-        notes.push(format!(
-            "approved_unreadable={:?}; approved_unverified={:?}; without_watchdog={}",
-            request.approve_unreadable_protection,
-            request.approve_unverified_safety,
-            request.permit.as_ref().is_some_and(|p| p.without_watchdog)
-        ));
         Ok(Self {
             checks,
             pending: None,
@@ -317,6 +344,72 @@ impl Arming {
             failure: None,
             restoration_failed: false,
         })
+    }
+
+    pub(crate) fn check_issuance(
+        cx: &Context,
+        session: &Session,
+        roles: &[Name],
+        without_watchdog: bool,
+    ) -> Result<(), Detail> {
+        Self::prepare(cx, session, Some(&[]))?.check_unattended(
+            cx,
+            session,
+            roles,
+            without_watchdog,
+            true,
+        )
+    }
+
+    fn check_unattended(
+        &self,
+        cx: &Context,
+        session: &Session,
+        roles: &[Name],
+        without_watchdog: bool,
+        already_armed: bool,
+    ) -> Result<(), Detail> {
+        for device in &session.devices {
+            let desc = &device.description;
+            if !desc.safety_verified()
+                || !desc.protection_readback
+                || self.checks.iter().any(|check| {
+                    check.reading.is_none() && desc.roles.iter().any(|role| role.role == check.role)
+                })
+            {
+                return Err(reason(
+                    "device_approval_missing",
+                    format!(
+                        "{}: unattended arming cannot accept a per-device exception",
+                        desc.name.as_str()
+                    ),
+                ));
+            }
+            let power = desc.roles.iter().find(|opened| {
+                roles.contains(&opened.role)
+                    || cx
+                        .dut
+                        .roles
+                        .iter()
+                        .any(|r| r.name == opened.role && r.feeds.is_some())
+            });
+            if let Some(role) = power
+                && !without_watchdog
+            {
+                let confirmed = self.checks.iter().any(|check| {
+                    check.watchdog
+                        && check.reading.is_some()
+                        && desc.roles.iter().any(|r| r.role == check.role)
+                });
+                if !confirmed || (already_armed && !device.kicks_enabled) {
+                    return Err(reason(
+                        "permit_watchdog_missing",
+                        format!("{}: {}", role.role.as_str(), desc.name.as_str()),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn approved_watchdogs(&self) -> impl Iterator<Item = &Name> {

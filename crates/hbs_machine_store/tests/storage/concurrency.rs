@@ -203,3 +203,38 @@ fn another_process_is_busy_and_an_abrupt_process_exit_leaves_intentions() {
     );
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn competing_issuers_cannot_overwrite_the_first_permits_expiry_or_watchdog_approval() {
+    let (folder, root) = scratch();
+    let a = fixtures::permit();
+    let mut b = a.clone();
+    b.expires_utc += 100;
+    b.without_watchdog = true;
+    let gate = std::sync::Barrier::new(2);
+    let (first, second) = std::thread::scope(|scope| {
+        let other = scope.spawn(|| {
+            gate.wait();
+            writer(&root).issue_permit(b.clone())
+        });
+        gate.wait();
+        let one = writer(&root).issue_permit(a.clone());
+        (one, other.join().unwrap())
+    });
+    let expected = match (first, second) {
+        (Ok(()), Err(StoreError::Conflict { .. } | StoreError::WriteBusy { .. })) => a,
+        (Err(StoreError::Conflict { .. } | StoreError::WriteBusy { .. }), Ok(())) => b,
+        other => panic!("expected exactly one new grant: {other:?}"),
+    };
+    let mut overwrite = expected.clone();
+    overwrite.expires_utc += 200;
+    assert!(matches!(
+        writer(&root).issue_permit(overwrite),
+        Err(StoreError::Conflict { .. })
+    ));
+    assert_eq!(
+        writer(&root).read_permit(&expected.id).unwrap().as_ref(),
+        Some(&expected)
+    );
+    fs::remove_dir_all(folder).unwrap();
+}

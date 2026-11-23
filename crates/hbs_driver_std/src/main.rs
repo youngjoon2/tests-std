@@ -9,6 +9,7 @@ mod format;
 mod frame;
 mod io;
 mod load;
+mod slcan;
 mod template;
 mod worker;
 use hbs_wire::{

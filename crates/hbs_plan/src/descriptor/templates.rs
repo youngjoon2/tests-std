@@ -187,6 +187,13 @@ impl Check {
                 continue;
             };
             let compatible = match (format, value_type) {
+                (ValueFormat::SlcanId { .. } | ValueFormat::SlcanDlc, ValueType::Int)
+                | (ValueFormat::SlcanData | ValueFormat::SlcanOctets, ValueType::Bytes) => true,
+                (ValueFormat::SlcanData | ValueFormat::SlcanOctets, ValueType::Text)
+                    if context == TemplateContext::SimReply =>
+                {
+                    true
+                }
                 (ValueFormat::Hex { .. }, ValueType::Enum(_))
                     if context == TemplateContext::Reply =>
                 {

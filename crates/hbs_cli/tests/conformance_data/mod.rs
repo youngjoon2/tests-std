@@ -3,11 +3,21 @@ use hbs_bench::{
     PackManifest,
     descriptor::{Descriptor, SettingAtom, decode_descriptor},
 };
-use hbs_catalog::fixtures::std_registry;
+fn std_registry() -> hbs_catalog::Registry {
+    let places = hbs_files::PackPlaces {
+        product: Some(hbs_files::fixtures::product_place()),
+        user: None,
+        project: None,
+    };
+    hbs_catalog::Registry::build(
+        hbs_files::load_registry(&places, None, &[]),
+        UnitTable::product(),
+    )
+}
 use hbs_link::conformance::{VectorStep, builtin_vectors};
 use hbs_schema::UnitTable;
 
-const TEMPLATES: [(&str, &str, &str); 4] = [
+const TEMPLATES: [(&str, &str, &str); 7] = [
     (
         "scpi_supply",
         include_str!("../../../../templates/scpi_supply/pack.toml"),
@@ -28,6 +38,21 @@ const TEMPLATES: [(&str, &str, &str); 4] = [
         include_str!("../../../../templates/modbus_relay/pack.toml"),
         include_str!("../../../../templates/modbus_relay/relay.driver.toml"),
     ),
+    (
+        "slcan_can",
+        include_str!("../../../../templates/slcan_can/pack.toml"),
+        include_str!("../../../../templates/slcan_can/can.driver.toml"),
+    ),
+    (
+        "hid_relay",
+        include_str!("../../../../templates/hid_relay/pack.toml"),
+        include_str!("../../../../templates/hid_relay/relay.driver.toml"),
+    ),
+    (
+        "scpi_serial_supply",
+        include_str!("../../../../templates/scpi_serial_supply/pack.toml"),
+        include_str!("../../../../templates/scpi_serial_supply/supply.driver.toml"),
+    ),
 ];
 
 #[test]
@@ -37,8 +62,7 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         .unwrap()
         .parent()
         .unwrap();
-    let digest_text = include_str!("../../../../fixtures/s3/digests/conformance.txt");
-    let mut lines = digest_text.lines();
+    let mut lines = include_str!("../../../../fixtures/s4/transport/templates.digests").lines();
     assert_eq!(lines.next(), Some("hbs-conformance-digests 2"));
     let mut files = std::collections::BTreeMap::new();
     let mut packs = std::collections::BTreeMap::new();
@@ -54,8 +78,8 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         };
         assert!(destination.insert(*path, *hash).is_none());
     }
-    assert_eq!(files.len(), 16);
-    assert_eq!(packs.len(), 4);
+    assert_eq!(files.len(), 25);
+    assert_eq!(packs.len(), 7);
     for (path, expected) in &files {
         assert!(
             !path.contains("..")
@@ -137,6 +161,7 @@ fn every_template_is_unverified_typed_and_its_vectors_name_only_declared_members
         assert!(!pack.as_bytes().contains(&b'\r') && !text.as_bytes().contains(&b'\r'));
         let manifest = manifest(pack);
         let descriptor = descriptor(text);
+        assert!(descriptor.unverified_template, "{name}");
         let checked = check(&manifest, &descriptor);
         assert!(
             checked.diagnostics.is_empty(),
@@ -162,6 +187,8 @@ fn every_template_is_unverified_typed_and_its_vectors_name_only_declared_members
                         source.contains("Invented")
                             || source.contains("SCPI-99")
                             || source.contains("MODBUS")
+                            || source.starts_with("ACCES ")
+                            || source.starts_with("Ontrak ADU100 ")
                     ),
                     _ => {}
                 }
@@ -302,4 +329,25 @@ fn conditional_replies_are_bounded_and_cannot_hide_an_unknown_capture_or_second_
     assert!(decoded.value.is_none());
     assert_eq!(decoded.diagnostics.len(), 1);
     assert_eq!(decoded.diagnostics[0].kind.0, "template-limit");
+}
+
+#[test]
+fn verification_is_read_only_from_the_explicit_closed_declaration() {
+    let (_, _, source) = TEMPLATES[0];
+    let no_marker = source.replace("template_status = \"unverified\"\n", "");
+    assert!(!descriptor(&no_marker).unverified_template);
+    assert!(
+        descriptor(
+            &source
+                .lines()
+                .filter(|l| !l.starts_with('#'))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+        .unverified_template
+    );
+    let unknown = source.replace("\"unverified\"", "\"device_verified\"");
+    let tree = hbs_files::parse_toml(unknown.as_bytes()).unwrap();
+    let rejected = decode_descriptor(&tree, &UnitTable::product());
+    assert!(rejected.value.is_none() && !rejected.diagnostics.is_empty());
 }

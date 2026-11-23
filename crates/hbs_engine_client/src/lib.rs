@@ -3,6 +3,8 @@
 //! no runtime, thread or timer, and exposes no way to kill an engine or retry a start.
 //! Contract 33d; actual engine integration is exercised by S3-N4e.
 
+mod bench;
+pub use bench::BenchControl;
 mod codec;
 mod events;
 mod requests;
@@ -18,8 +20,12 @@ use std::sync::Arc;
 pub use hbs_rpc::EndReason;
 pub use hbs_wire::Known;
 pub use hbs_wire::control::{
-    Finished, Frame, FrameKind, Initialized, InputFile, Method as ControlMethod, NotStarted,
-    Progress, RefusalData, Selection, Start as StartRequest, Started, StopRequested, Target,
+    BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
+    BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
+    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery,
+    DiscoveryResult, EvidenceKind, EvidenceSource, EvidenceSubject, EvidenceValue, Finished, Frame,
+    FrameKind, Initialized, InputFile, Method as ControlMethod, NotStarted, Progress, RefusalData,
+    Selection, Start as StartRequest, Started, StopRequested, Target, mask_transcript_line,
 };
 pub use hbs_wire::device::PeerInfo;
 pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome};
@@ -104,6 +110,17 @@ impl EngineControl {
         })
     }
 
+    /// After the event consumer has ended, wait for the pipes to drain and read the total
+    /// stderr loss, including bytes discarded after the last deliverable event.
+    pub fn final_stderr_loss(&self) -> Reply<hbs_rpc::StderrLoss> {
+        let drained = self.session.lock().connection.wait();
+        let session = Arc::clone(&self.session);
+        Box::pin(async move {
+            drained.await.map_err(ClientError::Transport)?;
+            Ok(session.lock().connection.stderr_loss())
+        })
+    }
+
     /// Idempotent EOF after accepted writes; no synchronous wait or termination.
     pub fn close(&self) {
         self.session.close();
@@ -118,3 +135,5 @@ impl Drop for EngineControl {
         self.session.lock().transition = None;
     }
 }
+
+pub use hbs_wire::control::MonitorReading;

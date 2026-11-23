@@ -117,7 +117,8 @@ impl Run {
             .ok_or_else(|| unexpected("journal role was not opened"))?;
         Ok(SessionChannel {
             device: device.description.name.clone(),
-            endpoint: device.description.endpoint.name().clone(),
+            endpoint: Name::new(&opened.endpoint)
+                .ok_or_else(|| unexpected("invalid journal endpoint"))?,
             role: role.clone(),
             channel: opened.channels[0].clone(),
         })
@@ -189,8 +190,11 @@ impl Run {
                             .plan
                             .iter()
                             .enumerate()
-                            .filter(|(_, entry)| entry.channel == key.channel)
-                            .map(|(order, entry)| (order, entry.clone()))
+                            .filter(|(_, entry)| {
+                                entry.endpoint == key.endpoint.as_str()
+                                    && entry.channel == key.channel
+                            })
+                            .map(|(order, entry)| (order, entry.record()))
                             .collect(),
                     };
                     intentions.push_back((key, JournalIntent::Energize(plan)));

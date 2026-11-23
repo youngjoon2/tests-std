@@ -1,0 +1,229 @@
+//! Changes of DUT or bench are human decisions, separate from the engine's open connection.
+use super::{Assembly, finder::FinderKind};
+use crate::NoticeLevel;
+use gpui::{App, Context, SharedString};
+use hbs_shell::ContextChoice;
+use hbs_ui::modal::ModalSpec;
+use hbs_workspace::{NavTarget, Target};
+use std::{path::Path, sync::Arc};
+
+pub(super) struct WiringChange {
+    kind: ContextChoice,
+    path: Arc<Path>,
+    generation: u64,
+    session: Option<u64>,
+    revision: Option<u64>,
+}
+impl Assembly {
+    fn can_choose(&self, cx: &App) -> bool {
+        let station = self.models.station.read(cx).snapshot();
+        !station.bench.stale
+            && station.bench.pending.is_none()
+            && self
+                .models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_none_or(|r| r.phase == hbs_runs::Phase::Ended)
+    }
+    pub(super) fn refresh_choices(&self, cx: &mut Context<Self>) {
+        let context = self.models.context.read(cx).snapshot();
+        let file = |title: &str, path: Option<&Path>| -> SharedString {
+            format!(
+                "{title} · {}",
+                path.and_then(Path::file_name)
+                    .map(|s| s.to_string_lossy())
+                    .as_deref()
+                    .unwrap_or("선택 안 됨")
+            )
+            .into()
+        };
+        let target = match context.target {
+            None => "대상 · 선택 안 됨",
+            Some(Target::Bench) => "대상 · 벤치",
+            Some(Target::Simulation) => "대상 · 시뮬레이션",
+        };
+        let labels = [
+            file("DUT", context.dut.as_deref()),
+            file("벤치", context.bench.as_deref()),
+            target.into(),
+        ];
+        let enabled = self.can_choose(cx);
+        self.in_main_window(cx, |shell, _, cx| {
+            shell.update(cx, |s, cx| s.set_context_choices(labels, enabled, cx))
+        });
+    }
+    pub(super) fn pick_context(&mut self, pick: ContextChoice, cx: &mut Context<Self>) {
+        if !self.can_choose(cx) {
+            return;
+        }
+        match pick {
+            ContextChoice::Dut => self.show_finder(FinderKind::Dut, cx),
+            ContextChoice::Bench => self.show_finder(FinderKind::Bench, cx),
+            ContextChoice::Target => {
+                self.choice_prompt(
+                    "hbstudio.choose-target",
+                    "대상 고르기",
+                    "다음 실행 대상을 고르세요.",
+                    &["취소", "시뮬레이션", "벤치"],
+                    cx,
+                );
+            }
+        }
+    }
+    fn choice_prompt(
+        &mut self,
+        id: &'static str,
+        title: &str,
+        body: &str,
+        choices: &[&str],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let result = ModalSpec::new(
+            title.to_owned().into(),
+            body.to_owned().into(),
+            None,
+            choices.iter().map(|v| v.to_string().into()).collect(),
+            0,
+            0,
+        )
+        .map_err(|e| e.to_string())
+        .and_then(|spec| {
+            self.in_main_window(cx, |shell, w, cx| {
+                shell.update(cx, |s, cx| s.open_prompt(id, spec, w, cx))
+            })
+            .ok_or_else(|| "창 없음".to_owned())?
+            .map_err(|e| e.to_string())
+        });
+        if let Err(e) = result {
+            self.notice(NoticeLevel::Warning, e, cx);
+            false
+        } else {
+            true
+        }
+    }
+    pub(super) fn change_wiring(
+        &mut self,
+        kind: ContextChoice,
+        path: Arc<Path>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_choose(cx) {
+            self.notice(
+                NoticeLevel::Warning,
+                "현재 상태에서 배선을 바꿀 수 없음",
+                cx,
+            );
+            return;
+        }
+        let context = self.models.context.read(cx).snapshot();
+        let b = &self.models.station.read(cx).snapshot().bench;
+        let change = WiringChange {
+            kind,
+            path,
+            generation: context.generation,
+            session: b.connection,
+            revision: b.observation.as_ref().and_then(|r| r.revision),
+        };
+        let old = match kind {
+            ContextChoice::Dut => &context.dut,
+            ContextChoice::Bench => &context.bench,
+            ContextChoice::Target => return,
+        };
+        if old.as_ref() == Some(&change.path) || b.outgoing_wiring_confirmed() {
+            self.apply_wiring(change, cx);
+            return;
+        }
+        if self.choice_prompt(
+            "hbstudio.leave-wiring",
+            "배선 변경",
+            "나가는 배선의 모든 채널을 안전 확인하지 못했습니다. 해당 장비는 현재 연결에 남습니다.",
+            &["취소", "켜진 채 둠"],
+            cx,
+        ) {
+            self.bench.change = Some(change);
+        }
+    }
+    fn apply_wiring(&mut self, change: WiringChange, cx: &mut Context<Self>) {
+        let context = self.models.context.read(cx).snapshot();
+        let b = &self.models.station.read(cx).snapshot().bench;
+        if !self.can_choose(cx)
+            || context.generation != change.generation
+            || change.session != b.connection
+            || change.revision != b.observation.as_ref().and_then(|r| r.revision)
+        {
+            self.notice(NoticeLevel::Warning, "배선 변경 확인이 낡음", cx);
+            return;
+        }
+        let (dut, bench, target) = match change.kind {
+            ContextChoice::Dut => (
+                Some(change.path.clone()),
+                context.bench.clone(),
+                context.target.or(Some(Target::Simulation)),
+            ),
+            ContextChoice::Bench => (
+                context.dut.clone(),
+                Some(change.path.clone()),
+                Some(Target::Bench),
+            ),
+            ContextChoice::Target => return,
+        };
+        self.models
+            .context
+            .update(cx, |s, cx| s.set(dut, bench, target, cx));
+        if change.kind == ContextChoice::Bench {
+            self.open_document(&change.path, NavTarget::Start, cx);
+        }
+    }
+    pub(super) fn selection_answer(
+        &mut self,
+        id: &str,
+        choice: usize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match id {
+            "hbstudio.leave-wiring" => {
+                if let Some(change) = self.bench.change.take()
+                    && choice == 1
+                {
+                    self.apply_wiring(change, cx);
+                }
+            }
+            "hbstudio.choose-target" => {
+                if !self.can_choose(cx) {
+                    return true;
+                }
+                let next = match choice {
+                    1 => Target::Simulation,
+                    2 => Target::Bench,
+                    _ => return true,
+                };
+                if next == Target::Simulation
+                    && self
+                        .models
+                        .station
+                        .read(cx)
+                        .snapshot()
+                        .bench
+                        .connection
+                        .is_some()
+                {
+                    self.notice(
+                        NoticeLevel::Warning,
+                        "시뮬레이션 전에 벤치 연결을 닫아야 함",
+                        cx,
+                    );
+                    return true;
+                }
+                let context = self.models.context.read(cx).snapshot();
+                self.models.context.update(cx, |s, cx| {
+                    s.set(context.dut.clone(), context.bench.clone(), Some(next), cx)
+                });
+            }
+            _ => return false,
+        }
+        true
+    }
+}

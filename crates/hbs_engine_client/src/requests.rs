@@ -1,7 +1,7 @@
 use crate::state::{Session, Transition};
 use crate::{
     ClientError, EngineControl, EngineEnd, Initialized, Known, PeerInfo, ProtocolFault, Reply,
-    StartOutcome, StartRequest, StopRequested, Target, codec,
+    StartOutcome, StartRequest, StopRequested, codec,
 };
 use futures::{
     FutureExt,
@@ -61,6 +61,15 @@ fn request<T: Body>(
 impl EngineControl {
     /// The independent protocol and declared targets must be accepted before running.
     pub fn handshake(&mut self, client: PeerInfo) -> Reply<Initialized> {
+        self.initialize(client, None)
+    }
+
+    /// Request the bench controls in the stage-four handshake.
+    pub fn handshake_bench(&mut self, client: PeerInfo) -> Reply<Initialized> {
+        self.initialize(client, Some(true))
+    }
+
+    fn initialize(&mut self, client: PeerInfo, bench_control: Option<bool>) -> Reply<Initialized> {
         {
             let state = self.session.lock();
             if let Some(end) = &state.end {
@@ -76,6 +85,7 @@ impl EngineControl {
             &c::Initialize {
                 protocol: c::CONTROL_PROTOCOL,
                 client,
+                bench_control,
             },
             Lane::Normal,
         ) {
@@ -96,10 +106,14 @@ impl EngineControl {
                     }));
                 }
                 if initialized.targets.is_empty()
+                    || (bench_control != Some(true)
+                        && initialized
+                            .targets
+                            .contains(&Known::Known(c::Target::Bench)))
                     || initialized
                         .targets
                         .iter()
-                        .any(|target| *target != Known::Known(Target::Simulated))
+                        .any(|target| matches!(target, Known::Unrecognized(_)))
                 {
                     return Err(codec::unexpected(&message));
                 }
@@ -108,6 +122,9 @@ impl EngineControl {
             .await;
             let result = result.map_err(|error| failed(&session, error));
             let mut state = session.lock();
+            if let Ok(initialized) = &result {
+                state.targets.clone_from(&initialized.targets);
+            }
             state.ready = result.is_ok();
             state.transition = None;
             result
@@ -128,7 +145,7 @@ impl EngineControl {
                 return done(Err(ClientError::NotReady));
             }
         }
-        if start.target != Known::Known(Target::Simulated) {
+        if !self.session.lock().targets.contains(&start.target) {
             return done(Err(ClientError::Protocol(ProtocolFault::Body {
                 error: hbs_wire::WireError::Unencodable {
                     detail: "target was not accepted in the handshake".into(),
@@ -229,7 +246,7 @@ impl EngineControl {
         Box::pin(async move { reply.await.map(|_| ()) })
     }
 
-    fn simple<T: Body + Send + 'static>(
+    pub(super) fn simple<T: Body + Send + 'static>(
         &self,
         method: c::Method,
         body: &impl Body,

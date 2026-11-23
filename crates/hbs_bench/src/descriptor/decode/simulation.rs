@@ -13,9 +13,27 @@ impl Reader<'_> {
             .and_then(|entry| self.bool(&entry.value))
             == Some(true);
         let state = self.state(table.get("state"));
+        let mut samples = Vec::new();
+        if let Some(table) = table
+            .get("samples")
+            .and_then(|entry| self.table(&entry.value))
+        {
+            for entry in &table.entries {
+                let name = self.name(entry);
+                if let (Some(name), Some(text)) = (name, self.text(&entry.value)) {
+                    samples.push((
+                        name,
+                        Spanned {
+                            value: text.to_owned(),
+                            range: entry.value.range,
+                        },
+                    ));
+                }
+            }
+        }
         let mut rules = Vec::new();
         for entry in &table.entries {
-            if matches!(entry.key.as_str(), "state" | "per_channel") {
+            if matches!(entry.key.as_str(), "state" | "per_channel" | "samples") {
                 continue;
             }
             let request =
@@ -157,6 +175,7 @@ impl Reader<'_> {
             }
         }
         Some(SimTable {
+            samples,
             per_channel,
             state,
             rules,

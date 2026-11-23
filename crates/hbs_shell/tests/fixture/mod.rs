@@ -17,7 +17,7 @@ use hbs_shell::{
     UNAVAILABLE_NO_OTHER_TAB, UNSAVED_CONFIRM_CANCEL, UNSAVED_CONFIRM_CHOICES,
     UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE,
     fixtures::{
-        Evidence, PaletteCase, expected_keymap_stage3, expected_strings, expected_unsaved_confirm,
+        Evidence, PaletteCase, expected_keymap_stage4, expected_strings, expected_unsaved_confirm,
         palette_cases,
     },
     unsaved_confirm_message,
@@ -74,7 +74,7 @@ fn starts_with(title: &str, query: &str) -> bool {
 
 #[test]
 fn the_keymap_equals_its_hand_written_copy() {
-    let copy: Vec<_> = expected_keymap_stage3()
+    let copy: Vec<_> = expected_keymap_stage4()
         .into_iter()
         .map(|(key, action, _)| (key, action))
         .collect();
@@ -84,7 +84,7 @@ fn the_keymap_equals_its_hand_written_copy() {
 #[test]
 fn every_key_with_zed_evidence_is_that_row_of_reference_9_9_10_7_or_19_5() {
     let mut zed_rows = 0;
-    for (key, _, evidence) in expected_keymap_stage3() {
+    for (key, _, evidence) in expected_keymap_stage4() {
         let Evidence::Zed {
             section,
             action,
@@ -117,7 +117,7 @@ fn every_key_with_zed_evidence_is_that_row_of_reference_9_9_10_7_or_19_5() {
 #[test]
 fn every_key_is_a_row_of_ux_7_1_with_its_source() {
     let table = spec_table(UX, "### 7.1 키 [요구]").unwrap();
-    for (key, _, evidence) in expected_keymap_stage3() {
+    for (key, _, evidence) in expected_keymap_stage4() {
         let row = table
             .rows
             .iter()
@@ -141,20 +141,28 @@ fn every_key_is_a_row_of_ux_7_1_with_its_source() {
 
 #[test]
 fn the_keys_are_distinct_and_none_is_reserved() {
-    let keys: HashSet<_> = expected_keymap_stage3()
+    let keys: HashSet<_> = expected_keymap_stage4()
         .into_iter()
         .map(|(key, _, _)| key)
         .collect();
-    assert_eq!(keys.len(), 16);
+    assert_eq!(keys.len(), 17);
     for key in keys {
         assert!(!RESERVED_KEYS.contains(&key), "{key}");
     }
-    let ours: Vec<_> = expected_keymap_stage3()
+    let ours: Vec<_> = expected_keymap_stage4()
         .into_iter()
         .filter(|(_, _, evidence)| *evidence == Evidence::Ours)
         .map(|(key, _, _)| key)
         .collect();
-    assert_eq!(ours, ["ctrl-alt-right", "ctrl-alt-left", "ctrl-alt-m"]);
+    assert_eq!(
+        ours,
+        [
+            "ctrl-alt-right",
+            "ctrl-alt-left",
+            "ctrl-alt-m",
+            "ctrl-shift-f12"
+        ]
+    );
 }
 
 // --- G-3: the fixed strings -------------------------------------------------------------

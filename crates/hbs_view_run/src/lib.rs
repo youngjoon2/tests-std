@@ -7,7 +7,7 @@ use std::{cell::RefCell, rc::Rc};
 use std::{fmt, path::Path, sync::Arc};
 
 pub const STAGE: &str = "시뮬레이션 실행";
-pub const BENCH_UNAVAILABLE: &str = "쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)";
+pub const BENCH_UNAVAILABLE: &str = "쓸 수 없음(연결된 벤치 없음)";
 pub const OUTCOME_UNKNOWN_ICON: hbs_ui::icons::Icon = hbs_ui::icons::Icon::Warning;
 #[derive(Clone)]
 pub struct RunServices {
@@ -89,7 +89,7 @@ pub enum ActionState {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunFrame {
-    pub stage: &'static str,
+    pub stage: gpui::SharedString,
     pub phase: Option<Phase>,
     pub status: Option<Arc<str>>,
     pub dut: Option<Arc<Path>>,

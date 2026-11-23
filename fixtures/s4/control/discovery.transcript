@@ -1,0 +1,5 @@
+hbs-transcript 1 stage 4 device discovery
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"af8f0d56880cf731fc209d50dea50db96a6d910ff1eb2d4b9eddd9d2bcc14f9d"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"fixture","version":"*"},"manifest_sha256":"af8f0d56880cf731fc209d50dea50db96a6d910ff1eb2d4b9eddd9d2bcc14f9d"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"driver.discover","params":{"driver":"demo.fan_ascii","transport":"serial"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"candidates":[{"address":"serial:location=EXAMPLE-PORT","hint":{"vendor":"Example","serial":"EXAMPLE0001"}},{"address":"serial:location=EXAMPLE-TWO","hint":{"location":"EXAMPLE-TWO"}}]}}

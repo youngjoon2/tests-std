@@ -452,7 +452,7 @@ impl Session {
                     ));
                 }
             }
-            ActiveKind::Invoke(_) | ActiveKind::Store => {}
+            ActiveKind::Discover | ActiveKind::Invoke(_) | ActiveKind::Store => {}
         }
         if !active.replied
             && let Some(id) = active.id

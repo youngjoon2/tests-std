@@ -38,6 +38,11 @@ pub fn product_place() -> PathBuf {
     repository().join("packs")
 }
 
+/// The pinned std 0.3.0 input of the frozen stage 2 and 3 records.
+pub fn frozen_product_place() -> PathBuf {
+    repository().join("fixtures/s4/frozen-product/packs")
+}
+
 /// The folder of the example project, `fixtures/s2/example/` of the repository, found as
 /// [`product_place`] finds its folder. A test that writes copies it into a scratch folder
 /// first; nothing writes into it.
@@ -93,4 +98,21 @@ fn known(hex: &str) -> Digest {
         Some(digest) => digest,
         None => panic!("hbs_files::fixtures: `{text}` is not a digest"),
     }
+}
+
+/// Frozen std still supplies the same declarations. The current executable verifies only its shipped revision.
+pub fn assert_archived_registry(actual: &hbs_catalog::Registry, historical: hbs_catalog::Registry) {
+    let mut packs = historical.packs().to_vec();
+    let Some(std) = packs.iter_mut().find(|p| p.id.as_str() == "std") else {
+        panic!("frozen registry is missing std");
+    };
+    std.state = hbs_catalog::PackState::ProductUnverified;
+    assert_eq!(actual.packs(), packs);
+    assert_eq!(actual.types(), historical.types());
+    assert_eq!(actual.units(), historical.units());
+    assert_eq!(actual.pack_units(), historical.pack_units());
+    assert_eq!(actual.pins(), historical.pins());
+    assert_eq!(actual.commands(), historical.commands());
+    assert_eq!(actual.problems(), historical.problems());
+    assert_eq!(actual.vendors(), historical.vendors());
 }

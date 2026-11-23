@@ -1,9 +1,13 @@
 //! Contract 32c: bounded byte channels. Only driver executables link this crate.
 //! TCP, Windows serial IO, the memory pair and the explicit settings table.
 
+pub mod hid;
+pub mod inventory;
 pub mod memory;
 mod platform;
 mod serial;
+#[cfg(windows)]
+pub mod t32;
 
 use std::time::Instant;
 
@@ -19,6 +23,10 @@ pub const MAX_TRANSFER_BYTES: usize = 64 * 1024;
 pub enum ChannelSettings {
     Tcp,
     Serial(SerialSettings),
+    Hid {
+        input: hid::ReportLayout,
+        output: hid::ReportLayout,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,19 +45,44 @@ pub struct TransportError {
     pub kind: TransportErrorKind,
     pub operation: &'static str,
     pub transferred: usize,
+    /// A protocol header reached the peer even when no caller payload byte did.
+    pub header_sent: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransportErrorKind {
-    AddressUnavailable { code: Option<i32>, detail: String },
-    Busy { code: Option<i32>, detail: String },
+    AddressUnavailable {
+        code: Option<i32>,
+        detail: String,
+    },
+    Busy {
+        code: Option<i32>,
+        detail: String,
+    },
     Timeout,
     Closed,
-    Io { code: Option<i32>, detail: String },
+    Io {
+        code: Option<i32>,
+        detail: String,
+    },
     Settings(SettingsProblem),
     Address(AddressRefusal),
-    Limit { limit: usize },
+    Limit {
+        limit: usize,
+    },
     EmptyTerminator,
+    Report(hid::ReportError),
+    InterruptedReport {
+        cause: Box<TransportErrorKind>,
+        bytes: Vec<u8>,
+    },
+    InvalidReport {
+        fault: hid::ReportError,
+        bytes: Vec<u8>,
+    },
+    AmbiguousAddress {
+        matches: usize,
+    },
     Unsupported,
     Poisoned,
 }
@@ -60,6 +93,7 @@ impl TransportError {
             kind,
             operation,
             transferred: 0,
+            header_sent: false,
         }
     }
 
@@ -81,6 +115,20 @@ pub struct ControlLines {
 /// Blocking operations use the same absolute deadline throughout one call. There is no
 /// reconnect or retry of a failed operation. A successful write is not a device response.
 pub trait Channel: Send {
+    /// Packet-aware drivers compare the complete validated report to the device declaration.
+    fn report_layouts(&self) -> Option<(hid::ReportLayout, hid::ReportLayout)> {
+        None
+    }
+    fn read_report(
+        &mut self,
+        _deadline: Instant,
+        _available: bool,
+    ) -> Result<Option<Vec<u8>>, TransportError> {
+        Err(TransportError::new(
+            TransportErrorKind::Unsupported,
+            "read report",
+        ))
+    }
     fn write_all(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), TransportError>;
     /// Wait for at least one byte. EOF is Closed, never an empty successful read.
     fn read(&mut self, buffer: &mut [u8], deadline: Instant) -> Result<usize, TransportError>;
@@ -198,7 +246,21 @@ pub fn validate_open(
     }
     match (address, settings) {
         (TransportAddress::Tcp { .. }, ChannelSettings::Tcp) => Ok(()),
-        (TransportAddress::Serial { .. }, ChannelSettings::Serial(serial)) => serial
+        (
+            TransportAddress::Usb {
+                transport: hbs_bench::UsbTransport::Hid,
+                ..
+            },
+            ChannelSettings::Hid { .. },
+        ) => Ok(()),
+        (
+            TransportAddress::Usb {
+                transport: hbs_bench::UsbTransport::Serial,
+                ..
+            }
+            | TransportAddress::Serial { .. },
+            ChannelSettings::Serial(serial),
+        ) => serial
             .to_dcb()
             .map(|_| ())
             .map_err(|reason| TransportError::new(TransportErrorKind::Settings(reason), "open")),

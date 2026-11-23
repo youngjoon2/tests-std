@@ -63,7 +63,9 @@ pub use descriptor::{
 pub use form::{
     FieldLimit, Form, FormAnswer, FormCommand, FormError, FormField, WrittenArgument, form,
 };
-pub use identity::{IdentityCheck, identity_check, needs_identity};
+pub use identity::{
+    IdentityCheck, bench_role, code_needs_identity, identity_check, needs_identity,
+};
 pub use input::{DutInput, ImportTarget, Listed, PlanInput, SourceFile};
 pub use kind::PlanKind;
 pub use limits::{MAX_EACH_VALUES, MAX_LOOP_DEPTH, MAX_PLAN_NODES, MAX_REPEAT};
@@ -75,7 +77,7 @@ pub use node::{
 pub use plan::{FileScope, Plan, PlanRole, PlanSafe, PlanTest, RoleSafe, RunnablePlan, SourceMap};
 pub use preflight::{
     ImageFact, ImageState, Preflight, PreflightInput, PreflightKind, PreflightTarget, Refusal,
-    Selection, identity_refusals, preflight,
+    Selection, identity_refusals, preflight, required_commands, selection_uses_streams,
 };
 pub use projection::{
     Count, Lane, Length, LengthUnknown, MarkMode, Projected, ProjectedAction, ProjectedCall,

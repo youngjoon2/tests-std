@@ -1,0 +1,12 @@
+# hbs-template 2 - 템플릿(미검증)
+id = "example.hid_relay"
+version = "0.2.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "relay.driver.toml"]
+[[driver]]
+id = "example.hid_relay"
+implements = ["relay@1"]
+groups = ["readback"]
+transports = ["hid"]
+descriptor = "relay.driver.toml"

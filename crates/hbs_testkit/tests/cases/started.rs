@@ -74,6 +74,31 @@ fn input_stays_open_until_finish_and_root_termination_preserves_descendants() {
 }
 
 #[test]
+fn an_intermediate_read_deadline_leaves_the_process_and_the_next_reply_intact() {
+    if supervise(
+        "cases::started::an_intermediate_read_deadline_leaves_the_process_and_the_next_reply_intact",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let (folder, program) = placed(
+        b"hbs-transcript 1\n> first\n< ready\n< part\n! fragment\n> second\n< ial reply\n! hold\n",
+    );
+    let mut child = start_bounded(&program, &[], &folder, b"first\n", PROGRAM_LIMITS);
+    assert_eq!(child.read_line(), b"ready\n");
+    child.wait_for_stdout(b"part");
+    assert_eq!(child.read_line_before(std::time::Instant::now()), None);
+    child.write(b"second\n");
+    assert_eq!(child.read_line(), b"partial reply\n");
+    assert_eq!(child.finish().exit_code, Some(0));
+    assert_eq!(
+        fs::read(peer::journal_path(&program)).unwrap(),
+        b"first\nsecond\n"
+    );
+}
+
+#[test]
 fn finish_closes_input_and_preserves_the_programs_own_exit() {
     if supervise(
         "cases::started::finish_closes_input_and_preserves_the_programs_own_exit",

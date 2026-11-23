@@ -1,5 +1,6 @@
 //! Contract 33c: independent spellings, exact masks and explicit codec boundaries.
 
+mod bench;
 mod masks;
 
 use crate::support::raw;
@@ -35,6 +36,15 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("run.credit", Down, Notification, MessageClass::Flow),
             ("run.finished", Up, Notification, MessageClass::Normal),
             ("engine.shutdown", Down, Request, MessageClass::Normal),
+            ("bench.discover", Down, Request, MessageClass::Normal),
+            ("bench.preflight", Down, Request, MessageClass::Normal),
+            ("bench.connect", Down, Request, MessageClass::Normal),
+            ("bench.arm", Down, Request, MessageClass::Normal),
+            ("bench.keep", Down, Request, MessageClass::Normal),
+            ("bench.safe", Down, Request, MessageClass::Urgent),
+            ("bench.close", Down, Request, MessageClass::Urgent),
+            ("bench.permit", Down, Request, MessageClass::Normal),
+            ("bench.changed", Up, Notification, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {
@@ -43,16 +53,19 @@ fn control_methods_and_targets_are_fixed_and_independent() {
     for name in [
         "initialize",
         "run.safe",
-        "bench.arm",
+        "bench.force_arm",
         "debug.continue",
         "driver.discover",
         "Run.start",
     ] {
         assert_eq!(Method::parse(name), None);
     }
-    assert_eq!(Target::ALL.map(|target| target.as_str()), ["simulated"]);
+    assert_eq!(
+        Target::ALL.map(|target| target.as_str()),
+        ["simulated", "bench"]
+    );
     assert_eq!(Target::parse("simulated"), Some(Target::Simulated));
-    assert_eq!(Target::parse("bench"), None);
+    assert_eq!(Target::parse("bench"), Some(Target::Bench));
 }
 
 /// Catches a wire spelling drift or a control error aliasing a device error code.
@@ -68,6 +81,39 @@ fn response_and_frame_tables_preserve_their_distinctions() {
             assert_eq!(<$kind>::parse("future"), None);
         };
     }
+    table!(
+        BenchPhase,
+        [
+            "disarmed",
+            "armed",
+            "running",
+            "paused",
+            "making_safe",
+            "safe_confirmed",
+            "safe_commanded",
+            "safe_unconfirmed"
+        ]
+    );
+    table!(
+        DevicePhase,
+        [
+            "disconnected",
+            "connecting",
+            "connected",
+            "identity_mismatch",
+            "identity_unverifiable",
+            "unresponsive",
+            "unknown"
+        ]
+    );
+    table!(
+        DeviceIdentity,
+        ["matched", "not_declared", "unverifiable", "mismatched"]
+    );
+    table!(
+        ChannelOutcome,
+        ["confirmed", "commanded", "failed", "unknown"]
+    );
     table!(FrameKind, ["test", "group", "step"]);
     table!(StartKind, ["started", "not_started"]);
     table!(RefusalKind, ["digest_mismatch", "usage", "load", "busy"]);
@@ -147,6 +193,7 @@ fn all_control_bodies_match_independent_hand_bytes() {
     let simulated = || Known::Known(Target::Simulated);
     check(
         Initialize {
+            bench_control: None,
             protocol: 1,
             client: PeerInfo {
                 name: "example".into(),
@@ -154,6 +201,17 @@ fn all_control_bodies_match_independent_hand_bytes() {
             },
         },
         r#"{"protocol":1,"client":{"name":"example","version":"1"}}"#,
+    );
+    check(
+        Initialize {
+            protocol: 1,
+            client: PeerInfo {
+                name: "example".into(),
+                version: "1".into(),
+            },
+            bench_control: Some(false),
+        },
+        r#"{"protocol":1,"client":{"name":"example","version":"1"},"bench_control":false}"#,
     );
     check(
         Initialized {
@@ -168,6 +226,7 @@ fn all_control_bodies_match_independent_hand_bytes() {
     );
     check(
         Start {
+            bench_session: None,
             tests: vec![InputFile {
                 path: "tests/example.hbt".into(),
                 sha256: "0".repeat(64),

@@ -52,6 +52,7 @@ pub struct Worker {
     last_write: Option<Instant>,
     tainted: bool,
     idle_raw: Vec<u8>,
+    unclaimed_can_frames: u64,
 }
 impl Worker {
     pub fn new(
@@ -75,6 +76,7 @@ impl Worker {
             last_write: None,
             tainted: false,
             idle_raw: Vec::new(),
+            unclaimed_can_frames: 0,
         }
     }
     pub fn serve(mut self) {
@@ -131,7 +133,14 @@ impl Worker {
                 if self.streams.len() >= hbs_adapter::MAX_STREAMS {
                     return Err(io::rejected("stream bound reached"));
                 }
-                let answer = self.execute(action, job.deadline, false, None)?;
+                let answer = match action {
+                    Some(action) => self.execute(action, job.deadline, false, None)?,
+                    None => Answer {
+                        outcome: Outcome::Done,
+                        values: Vec::new(),
+                        raw: Vec::new(),
+                    },
+                };
                 self.streams.push(Stream {
                     id: stream.id.clone(),
                     reply: stream.reply.clone(),
@@ -143,7 +152,7 @@ impl Worker {
                 for stop in self
                     .streams
                     .iter()
-                    .map(|stream| stream.stop.clone())
+                    .filter_map(|stream| stream.stop.clone())
                     .collect::<Vec<_>>()
                 {
                     self.write(&stop, job.deadline, true)?;
@@ -420,6 +429,13 @@ impl Worker {
         } else {
             None
         };
+        if let Some((input, _)) = self.port.channel.report_layouts()
+            && length != Some(usize::from(input.length.get()) - 1)
+        {
+            return Err(io::rejected(
+                "declared reply does not fill exactly one HID input report",
+            ));
+        }
         self.write_marked(&action.bytes, deadline, safety, main_sent)?;
         if self.tainted {
             return Err(io::error(
@@ -429,13 +445,30 @@ impl Worker {
         }
         loop {
             let raw = self.receive(length, deadline, safety)?;
+            let payload = if self.port.channel.report_layouts().is_some() {
+                &raw[1..]
+            } else {
+                raw.as_slice()
+            };
             let decoded = frame::decode(
-                &raw,
+                payload,
                 &self.loaded.descriptor.framing,
                 self.unit,
                 action.bytes.get(1).copied(),
             );
             let values = match decoded {
+                Ok(frame::Response::SlcanRefused) => {
+                    self.log(DeviceError {
+                        kind: ErrorKind::Rejected,
+                        detail: Some("SLCAN BEL".into()),
+                        received: Some(raw.clone()),
+                    });
+                    return Ok(Answer {
+                        outcome: Outcome::Rejected,
+                        values: Vec::new(),
+                        raw,
+                    });
+                }
                 Ok(frame::Response::DeviceRefused(code)) => {
                     self.log(DeviceError {
                         kind: ErrorKind::Rejected,
@@ -449,6 +482,9 @@ impl Worker {
                     });
                 }
                 Ok(frame::Response::Body(body)) => {
+                    if self.receive_can_frame(body, &raw)? {
+                        continue;
+                    }
                     let value_result = template::reply(
                         &reply.template,
                         body,
@@ -485,7 +521,12 @@ impl Worker {
                     }
                     value_result
                 }
-                Err(detail) => Err(detail),
+                Err(detail) => {
+                    if self.loaded.descriptor.framing.kind == FramingKind::Slcan {
+                        self.tainted = true;
+                    }
+                    Err(detail)
+                }
             }
             .map_err(|detail| DeviceError {
                 kind: ErrorKind::OutcomeUnknown,
@@ -505,6 +546,32 @@ impl Worker {
         deadline: Instant,
         safety: bool,
     ) -> Result<Vec<u8>, DeviceError> {
+        if self.port.channel.report_layouts().is_some() {
+            loop {
+                if let Err(error) = self.controls(deadline, safety, true) {
+                    self.tainted = true;
+                    return Err(error);
+                }
+                match self
+                    .port
+                    .channel
+                    .read_report(deadline.min(Instant::now() + io::SLICE), false)
+                {
+                    Ok(Some(packet)) => return Ok(packet),
+                    Err(e) if e.kind == TransportErrorKind::Timeout => continue,
+                    Err(e) => {
+                        self.tainted = true;
+                        return Err(io::transport(e, true, Vec::new()));
+                    }
+                    Ok(None) => {
+                        return Err(io::error(
+                            ErrorKind::Io,
+                            "blocking HID read returned no report",
+                        ));
+                    }
+                }
+            }
+        }
         let mut raw = std::mem::take(&mut self.idle_raw);
         loop {
             if let Err(mut error) = self.controls(deadline, safety, true) {
@@ -544,6 +611,17 @@ impl Worker {
             {
                 length = Some(5);
             }
+            if self.loaded.descriptor.framing.kind == FramingKind::Slcan && raw.last() == Some(&7) {
+                if raw.len() == 1 {
+                    return Ok(raw);
+                }
+                self.tainted = true;
+                return Err(DeviceError {
+                    kind: ErrorKind::OutcomeUnknown,
+                    detail: Some("BEL inside partial SLCAN frame".into()),
+                    received: Some(raw),
+                });
+            }
             let complete = if let Some(length) = length {
                 raw.len() == length
             } else {
@@ -576,6 +654,31 @@ impl Worker {
             }
         }
     }
+    /// Called only after the complete frame passed the descriptor's framing checks.
+    fn receive_can_frame(&mut self, body: &[u8], raw: &[u8]) -> Result<bool, DeviceError> {
+        if self.loaded.descriptor.framing.kind != FramingKind::Slcan
+            || !crate::slcan::bus_frame(body)
+        {
+            return Ok(false);
+        }
+        if let Some(result) = self.stream(body) {
+            result.map_err(|mut error| {
+                error.received = Some(raw.to_vec());
+                error
+            })?;
+        } else {
+            self.unclaimed_can_frames = self.unclaimed_can_frames.saturating_add(1);
+            self.port.output.try_send(DriverOutput::Log(device::Log {
+                level: Known::Known(device::LogLevel::Info),
+                text: format!(
+                    "unclaimed CAN frame {} received_hex={}",
+                    self.unclaimed_can_frames,
+                    format::hex(raw)
+                ),
+            }))?;
+        }
+        Ok(true)
+    }
     fn stream(&self, body: &[u8]) -> Option<Result<(), DeviceError>> {
         let mut matched = Vec::new();
         for stream in &self.streams {
@@ -596,34 +699,36 @@ impl Worker {
             }
             return None;
         }
-        if matched.len() > 1 {
+        let bus_frame = self.loaded.descriptor.framing.kind == FramingKind::Slcan
+            && crate::slcan::bus_frame(body);
+        if matched.len() > 1 && !bus_frame {
             return Some(Err(io::rejected(
                 "stream line matches multiple subscriptions",
             )));
         }
         Some((|| {
-            let (stream, values) = matched
-                .pop()
-                .ok_or_else(|| io::rejected("stream match disappeared"))?;
             let arrived = hbs_adapter::stamp()
                 .map_err(|e| io::error(ErrorKind::Io, format!("stream clock: {e:?}")))?;
-            let data = values
-                .iter()
-                .map(|(name, value)| {
-                    device::data_to_wire(value)
-                        .map(|value| (name.as_str().into(), value))
-                        .map_err(|e| io::rejected(format!("stream value: {e:?}")))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            self.port
-                .output
-                .try_send(DriverOutput::Sample(StreamSample {
-                    subscription: stream.id.clone(),
-                    earliest: None,
-                    arrived,
-                    origin: stream.reply.origin,
-                    data,
-                }))
+            for (stream, values) in matched {
+                let data = values
+                    .iter()
+                    .map(|(name, value)| {
+                        device::data_to_wire(value)
+                            .map(|value| (name.as_str().into(), value))
+                            .map_err(|e| io::rejected(format!("stream value: {e:?}")))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.port
+                    .output
+                    .try_send(DriverOutput::Sample(StreamSample {
+                        subscription: stream.id.clone(),
+                        earliest: None,
+                        arrived,
+                        origin: stream.reply.origin,
+                        data,
+                    }))?;
+            }
+            Ok(())
         })())
     }
     fn idle_stream(&mut self) -> Result<(), DeviceError> {
@@ -638,6 +743,15 @@ impl Worker {
                 Ok(_) => self.idle_raw.push(byte[0]),
                 Err(e) => return Err(io::transport(e, true, std::mem::take(&mut self.idle_raw))),
             }
+            if self.loaded.descriptor.framing.kind == FramingKind::Slcan
+                && self.idle_raw.last() == Some(&7)
+            {
+                return Err(DeviceError {
+                    kind: ErrorKind::OutcomeUnknown,
+                    detail: Some("unsolicited SLCAN BEL".into()),
+                    received: Some(std::mem::take(&mut self.idle_raw)),
+                });
+            }
             if self.idle_raw.len() >= template::MAX_BYTES {
                 return Err(io::rejected("stream line exceeds byte bound"));
             }
@@ -651,11 +765,19 @@ impl Worker {
             {
                 let raw = std::mem::take(&mut self.idle_raw);
                 let frame::Response::Body(body) =
-                    frame::decode(&raw, &self.loaded.descriptor.framing, self.unit, None)
-                        .map_err(io::rejected)?
+                    frame::decode(&raw, &self.loaded.descriptor.framing, self.unit, None).map_err(
+                        |reason| DeviceError {
+                            kind: ErrorKind::OutcomeUnknown,
+                            detail: Some(reason),
+                            received: Some(raw.clone()),
+                        },
+                    )?
                 else {
                     return Err(io::rejected("stream has no line body"));
                 };
+                if self.receive_can_frame(body, &raw)? {
+                    continue;
+                }
                 self.stream(body).ok_or_else(|| DeviceError {
                     kind: ErrorKind::OutcomeUnknown,
                     detail: Some("unmatched stream line".into()),
@@ -666,13 +788,37 @@ impl Worker {
         Ok(())
     }
     fn pending_bytes(&mut self) -> Result<(), DeviceError> {
-        if !self.streams.is_empty() {
-            self.idle_stream()?;
-            if !self.idle_raw.is_empty() {
+        let can = self.loaded.descriptor.framing.kind == FramingKind::Slcan;
+        if can || !self.streams.is_empty() {
+            if let Err(mut error) = self.idle_stream() {
+                self.tainted = true;
+                error.kind = ErrorKind::NotSent;
+                return Err(error);
+            }
+            if !self.idle_raw.is_empty() && !(can && crate::slcan::bus_frame(&self.idle_raw)) {
                 return Err(DeviceError {
                     kind: ErrorKind::NotSent,
                     detail: Some("unfinished stream line before exchange".into()),
                     received: Some(self.idle_raw.clone()),
+                });
+            }
+            return Ok(());
+        }
+        if self.port.channel.report_layouts().is_some() {
+            if let Some(packet) = self
+                .port
+                .channel
+                .read_report(Instant::now() + io::SLICE, true)
+                .map_err(|e| {
+                    self.tainted = true;
+                    io::transport(e, false, Vec::new())
+                })?
+            {
+                self.tainted = true;
+                return Err(DeviceError {
+                    kind: ErrorKind::NotSent,
+                    detail: Some("unsolicited HID report before exchange".into()),
+                    received: Some(packet),
                 });
             }
             return Ok(());

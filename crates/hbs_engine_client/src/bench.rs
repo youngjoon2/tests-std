@@ -1,0 +1,72 @@
+//! The engine is the only authority for bench observations. A lost reply is not retried.
+use crate::{EngineControl, Reply, requests::done};
+use hbs_rpc::Lane;
+use hbs_wire::{control as c, device::Body};
+
+/// An asynchronous engine control port shared by the real client and the barrier fixture.
+pub trait BenchControl {
+    fn discover(&mut self, data: &c::DiscoveryQuery) -> Reply<c::DiscoveryResult>;
+    fn preflight(&mut self, data: &c::BenchFiles) -> Reply<c::BenchObservation>;
+    fn connect(&mut self, data: &c::BenchFiles) -> Reply<c::BenchObservation>;
+    fn arm(&mut self, data: &c::BenchApproval) -> Reply<c::BenchObservation>;
+    fn keep(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation>;
+    fn make_safe(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation>;
+    fn close_bench(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation>;
+    fn issue_permit(&mut self, data: &c::BenchPermitRequest) -> Reply<c::BenchObservation>;
+}
+
+impl EngineControl {
+    fn bench_reply<T: Body + Send + 'static>(
+        &self,
+        method: c::Method,
+        data: &impl Body,
+        lane: Lane,
+    ) -> Reply<T> {
+        if let Err(error) = self.session.lock().available() {
+            return done(Err(error));
+        }
+        if !self
+            .session
+            .lock()
+            .targets
+            .contains(&crate::Known::Known(crate::Target::Bench))
+        {
+            return done(Err(crate::ClientError::NotReady));
+        }
+        self.simple(method, data, lane)
+    }
+}
+
+impl BenchControl for EngineControl {
+    fn discover(&mut self, data: &c::DiscoveryQuery) -> Reply<c::DiscoveryResult> {
+        self.bench_reply(c::Method::Discover, data, Lane::Normal)
+    }
+
+    fn preflight(&mut self, data: &c::BenchFiles) -> Reply<c::BenchObservation> {
+        self.bench_reply(c::Method::Inspect, data, Lane::Normal)
+    }
+
+    fn connect(&mut self, data: &c::BenchFiles) -> Reply<c::BenchObservation> {
+        self.bench_reply(c::Method::Connect, data, Lane::Normal)
+    }
+
+    fn arm(&mut self, data: &c::BenchApproval) -> Reply<c::BenchObservation> {
+        self.bench_reply(c::Method::Arm, data, Lane::Normal)
+    }
+
+    fn keep(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation> {
+        self.bench_reply(c::Method::Keep, data, Lane::Normal)
+    }
+
+    fn make_safe(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation> {
+        self.bench_reply(c::Method::MakeSafe, data, Lane::Urgent)
+    }
+
+    fn close_bench(&mut self, data: &c::BenchConnection) -> Reply<c::BenchObservation> {
+        self.bench_reply(c::Method::CloseBench, data, Lane::Urgent)
+    }
+
+    fn issue_permit(&mut self, data: &c::BenchPermitRequest) -> Reply<c::BenchObservation> {
+        self.bench_reply(c::Method::IssuePermit, data, Lane::Normal)
+    }
+}

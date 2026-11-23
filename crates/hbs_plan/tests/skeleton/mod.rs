@@ -436,8 +436,8 @@ const ADDED: [(PlanKind, &str, Severity); 45] = [
         Severity::Error,
     ),
     (
-        PlanKind::NotSupportedYet,
-        "not-supported-yet",
+        PlanKind::CallOutputUnavailable,
+        "call-output-unavailable",
         Severity::Error,
     ),
 ];
@@ -454,7 +454,7 @@ fn the_kinds_of_contract_25_have_their_names_and_severities() {
     names.sort_unstable();
     let count = names.len();
     names.dedup();
-    // `not-supported-yet` is in both lists.
+    // `call-output-unavailable` is in both lists.
     assert_eq!(names.len(), count - 1);
     // The stage-1 kinds keep the severities of section 6.
     for (kind, _) in crate::kind::KINDS {

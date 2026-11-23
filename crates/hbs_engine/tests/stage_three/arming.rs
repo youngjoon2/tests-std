@@ -32,9 +32,8 @@ pub(super) fn description() -> SessionDescription {
         devices: vec![SessionDevice {
             name: name("psu"),
             connection: name("c1"),
-            endpoint: hbs_engine::SessionEndpoint::resolve(&name("psu"), &["out"], &["out"])
-                .unwrap_or_else(|error| panic!("fixture endpoint: {error:?}")),
             roles: vec![OpenedRole {
+                endpoint: "out".into(),
                 role: name("main"),
                 channels: vec!["1".to_owned()],
                 ratings: Vec::new(),
@@ -48,6 +47,7 @@ pub(super) fn description() -> SessionDescription {
                 capability: Capability::SafetyEof,
                 level: VerificationLevel::SelfSimulated,
             }],
+            health_declared: false,
             protection_readback: true,
         }],
     }
@@ -83,7 +83,7 @@ fn opened(description: SessionDescription) -> Engine {
     opened_in(engine(), description)
 }
 
-fn opened_in(mut engine: Engine, description: SessionDescription) -> Engine {
+pub(super) fn opened_in(mut engine: Engine, description: SessionDescription) -> Engine {
     let effects = send(
         &mut engine,
         SafetyInput::SessionOpened {
@@ -793,7 +793,7 @@ fn unreadable_protection_and_unverified_safety_need_independent_approvals() {
 
 /// A9: only a selected energize role requires the permit's explicit without-watchdog flag.
 #[test]
-fn unattended_permit_watchdog_exception_depends_on_the_actual_selected_effects() {
+fn a_supply_role_requires_its_device_watchdog_even_for_a_selected_off_call() {
     for energize in [false, true] {
         for without_watchdog in [false, true] {
             let text = if energize {
@@ -824,8 +824,8 @@ fn unattended_permit_watchdog_exception_depends_on_the_actual_selected_effects()
             });
             let mut engine = opened_in(engine_for(text), description);
             let out = arm(&mut engine, request);
-            assert_eq!(armed(&out), !energize || without_watchdog, "{out:?}");
-            if energize && !without_watchdog {
+            assert_eq!(armed(&out), without_watchdog, "{out:?}");
+            if !without_watchdog {
                 assert_eq!(refusal(&out), Some("permit_watchdog_missing"));
             }
             assert!(!out.iter().any(|e| matches!(
@@ -841,8 +841,7 @@ fn unattended_permit_watchdog_exception_depends_on_the_actual_selected_effects()
 fn a_declared_health_query_requires_an_explicit_healthy_success() {
     for healthy in [None, Some(false), Some(true)] {
         let mut description = description();
-        description.devices[0].declared_groups.push(name("health"));
-        description.devices[0].roles[0].groups.push(name("health"));
+        description.devices[0].health_declared = true;
         let mut engine = opened(description);
         let out = arm(&mut engine, request());
         assert!(
@@ -877,6 +876,11 @@ fn a_declared_health_query_requires_an_explicit_healthy_success() {
 }
 
 fn watchdog_devices(count: usize, unreadable: &[usize]) -> Engine {
+    watchdog_fixture(count, unreadable, None)
+}
+
+/// The resident variant leaves exactly one supply without a watchdog.
+fn watchdog_fixture(count: usize, unreadable: &[usize], resident_without: Option<usize>) -> Engine {
     let registry = std_registry();
     let mut dut = dut_ecu_a();
     let template = dut
@@ -901,21 +905,26 @@ fn watchdog_devices(count: usize, unreadable: &[usize]) -> Engine {
         device.name = name(&format!("device{i}"));
         device.roles[0].role = role_name;
         device.protection_readback = !unreadable.contains(&i);
-        device.roles[0].groups = vec![name("watchdog")];
-        device.declared_groups = vec![name("watchdog")];
+        let groups = if resident_without == Some(i) {
+            vec![]
+        } else {
+            vec![name("watchdog")]
+        };
+        device.roles[0].groups = groups.clone();
+        device.declared_groups = groups;
         description.devices.push(device);
     }
     text.push_str("\ntest Capacity\n");
     for i in 0..count {
         text.push_str(&format!("  supply{i}.off\n"));
     }
-    let plan = crate::stage_two::runnable(&[&text], &registry, &dut);
-    let mut engine = Engine::new(
-        plan,
-        Arc::new(registry),
-        Arc::new(dut),
-        fixtures::rehearsal_config(1000),
-    )
+    let config = fixtures::rehearsal_config(1000);
+    let mut engine = if resident_without.is_some() {
+        Engine::bench_session(Arc::new(registry), Arc::new(dut), config)
+    } else {
+        let plan = crate::stage_two::runnable(&[&text], &registry, &dut);
+        Engine::new(plan, Arc::new(registry), Arc::new(dut), config)
+    }
     .unwrap_or_else(|e| panic!("watchdog fixture: {e:?}"));
     let out = send(
         &mut engine,
@@ -1269,5 +1278,576 @@ test Order
             },
         );
         assert!(out.iter().any(|e|matches!(e,Effect::Safety(SafetyEffect::StorePlan{device,entries,..}) if *device==name("device_b") && entries.len()==1 && entries[0].delay_ms==delay_b)));
+    }
+}
+
+#[test]
+fn two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_roles_evidence() {
+    for duplicate in [false, true] {
+        let registry = std_registry();
+        let mut profile = dut_ecu_a();
+        let mut original = profile
+            .roles
+            .iter()
+            .find(|r| r.name == name("main"))
+            .unwrap()
+            .clone();
+        original.name = name("first");
+        let mut second = original.clone();
+        second.name = name("second");
+        profile.roles = vec![original, second];
+        profile.safe_order = Some(vec![name("second"), name("first")]);
+        let plan = crate::stage_two::runnable(
+            &["uses supply first\nuses supply second\n\ntest Both\n  first.on\n  second.on\n"],
+            &registry,
+            &profile,
+        );
+        let mut engine = Engine::new(
+            plan,
+            Arc::new(registry),
+            Arc::new(profile),
+            fixtures::rehearsal_config(1000),
+        )
+        .unwrap();
+        let mut s = description();
+        let mut a = s.devices[0].roles[0].clone();
+        a.role = name("first");
+        a.endpoint = "left".into();
+        let mut b = a.clone();
+        b.role = name("second");
+        if !duplicate {
+            b.endpoint = "right".into();
+        }
+        s.devices[0].roles = vec![a, b];
+        let opened = engine.handle(Input::Safety(Box::new(SafetyInput::SessionOpened {
+            now: Nanos(0),
+            session: s,
+        })));
+        if duplicate {
+            assert!(opened.is_err());
+            continue;
+        }
+        let out = opened.unwrap();
+        let plans: Vec<_> = out
+            .iter()
+            .filter_map(|e| {
+                if let Effect::Safety(SafetyEffect::StorePlan {
+                    device,
+                    revision,
+                    entries,
+                }) = e
+                {
+                    Some((device, revision, entries))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(plans.len(), 1);
+        let (device, revision, entries) = plans[0];
+        assert_eq!((device.as_str(), *revision), ("psu", 1));
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| (e.endpoint.as_str(), e.channel.as_str(), e.target.as_str()))
+                .collect::<Vec<_>>(),
+            [("right", "1", "off"), ("left", "1", "off")]
+        );
+        let stored = send(
+            &mut engine,
+            SafetyInput::PlanStored {
+                now: Nanos(0),
+                device: name("psu"),
+                revision: 1,
+                outcome: ExchangeOutcome::Done,
+            },
+        );
+        let roles: Vec<_> = stored
+            .iter()
+            .filter_map(|e| {
+                if let Effect::Record(EventBody::SafePlan(p)) = e {
+                    Some((p.role.as_str(), p.plan.len(), p.plan[0].channel.as_str()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(roles, [("first", 1, "1"), ("second", 1, "1")]);
+        let now = Nanos(0);
+        let at = TimeSpan {
+            start: now,
+            end: now,
+        };
+        let effects = send(
+            &mut engine,
+            SafetyInput::Control {
+                now,
+                control: SessionControl::Safety,
+            },
+        );
+        assert!(effects.iter().any(|e| matches!(e, Effect::Safety(SafetyEffect::Safe { device, .. }) if device == &name("psu"))));
+        let missed = hbs_schema::Detail {
+            kind: "fixture_missing".into(),
+            text: None,
+        };
+        let effects = send(
+            &mut engine,
+            SafetyInput::Safed {
+                device: name("psu"),
+                outcome: ExchangeOutcome::Done,
+                at,
+                channels: vec![
+                    SessionSafeResult {
+                        endpoint: "right".into(),
+                        channel: "1".into(),
+                        commanded: Some(false),
+                        reason: Some(missed.clone()),
+                    },
+                    SessionSafeResult {
+                        endpoint: "left".into(),
+                        channel: "1".into(),
+                        commanded: Some(true),
+                        reason: None,
+                    },
+                ],
+            },
+        );
+        let records: Vec<_> = effects
+            .iter()
+            .filter_map(|effect| {
+                if let Effect::Record(EventBody::Safe(event)) = effect {
+                    Some((event.role.clone(), event.channels.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(records.len(), 2);
+        for ((role, channels), (expected, sent, why)) in records
+            .into_iter()
+            .zip([("first", true, None), ("second", false, Some(missed))])
+        {
+            assert_eq!(role, name(expected));
+            assert_eq!(channels.len(), 1);
+            assert_eq!(
+                (
+                    channels[0].channel.as_str(),
+                    channels[0].commanded,
+                    &channels[0].reason
+                ),
+                ("1", Some(sent), &why)
+            );
+        }
+        let mut pending = std::collections::VecDeque::from(effects);
+        let mut read_roles = Vec::new();
+        let mut confirmed = Vec::new();
+        while let Some(effect) = pending.pop_front() {
+            let response = match effect {
+                Effect::Call { call, .. } => {
+                    let call = call.into_parts();
+                    assert_eq!(call.member, name("output"));
+                    read_roles.push(call.role.clone());
+                    let state = if call.role == name("first") {
+                        "off"
+                    } else {
+                        "on"
+                    };
+                    Input::Reply {
+                        serial: call.serial,
+                        at,
+                        reply: CallReply::Done {
+                            values: vec![field("output", Value::Word(name(state)))],
+                        },
+                    }
+                }
+                Effect::Safety(SafetyEffect::Journal {
+                    serial,
+                    channel,
+                    change,
+                    ..
+                }) => {
+                    if change == JournalChange::Settle(JournalSettlement::Confirmed) {
+                        assert_eq!(
+                            (channel.endpoint.as_str(), channel.channel.as_str()),
+                            ("left", "1")
+                        );
+                    }
+                    Input::Safety(Box::new(SafetyInput::JournalResult {
+                        now,
+                        serial,
+                        result: Ok(()),
+                    }))
+                }
+                Effect::Record(EventBody::EndState(end))
+                    if end.state == hbs_record::EndState::Confirmed =>
+                {
+                    confirmed.push((end.role, end.channel));
+                    continue;
+                }
+                _ => continue,
+            };
+            pending.extend(engine.handle(response).unwrap());
+        }
+        assert_eq!(read_roles, [name("first"), name("second")]);
+        assert_eq!(confirmed, [(name("first"), "1".into())]);
+    }
+}
+mod interactive_faults;
+
+pub(super) fn interactive_wait() -> (Engine, hbs_plan::RunnablePlan) {
+    let registry = std_registry();
+    let mut profile = dut_ecu_a();
+    profile.roles.retain(|r| r.name == name("main"));
+    profile.safe_order = Some(vec![name("main")]);
+    profile.identify.clear();
+    let plan = crate::stage_two::runnable(
+        &["uses supply main\n\ntest Wait\n  wait 1ms\n"],
+        &registry,
+        &profile,
+    );
+    let engine = Engine::bench_session(
+        Arc::new(registry),
+        Arc::new(profile),
+        fixtures::rehearsal_config(1000),
+    )
+    .unwrap_or_else(|error| panic!("interactive bench fixture: {error:?}"));
+    (engine, plan)
+}
+#[test]
+fn idle_bench_binds_its_actual_roles_before_test_selection_and_deadline_fences_start() {
+    let (mut engine, plan) = interactive_wait();
+    assert!(engine.select_bench_run(plan.clone()).is_err());
+    engine = opened_in(engine, description());
+    assert!(engine.select_bench_run(plan.clone()).is_err());
+    arm_with_readback(&mut engine, Nanos(50));
+    assert!(
+        engine
+            .handle(Input::Started {
+                now: Nanos(51),
+                opened: description().devices.remove(0).roles
+            })
+            .is_err()
+    );
+    engine.select_bench_run(plan.clone()).unwrap();
+    assert!(engine.select_bench_run(plan).is_err());
+    let due = Nanos(300_000_000_050);
+    assert_idle_expiry(&start_test(&mut engine, due), due);
+}
+
+#[test]
+fn continuing_on_the_same_open_bench_requires_a_direct_confirmed_channel_end() {
+    use std::collections::VecDeque;
+    for (readback, expected) in [
+        ("off", hbs_record::EndState::Confirmed),
+        ("on", hbs_record::EndState::Unknown),
+    ] {
+        let (engine, plan) = interactive_wait();
+        let mut engine = opened_in(engine, description());
+        arm_with_readback(&mut engine, Nanos(0));
+        engine
+            .select_verified_bench_run(plan.clone(), digest('b'))
+            .unwrap();
+        assert!(
+            engine
+                .permit_binding(Nanos(0), &request(), 200, false, Some(&digest('b')))
+                .is_err()
+        );
+        assert!(engine.return_to_bench().is_err());
+        let mut effects: VecDeque<_> = start_test(&mut engine, Nanos(0)).into();
+        let mut now = Nanos(0);
+        let mut ends = Vec::new();
+        let mut confirmed_reads = 0;
+        let mut wake = None;
+        for _ in 0..100 {
+            let Some(effect) = effects.pop_front() else {
+                if engine.is_finished() {
+                    break;
+                }
+                now = wake.take().expect("waiting for the safety ladder");
+                effects.extend(send(&mut engine, SafetyInput::Wake { now }));
+                continue;
+            };
+            let at = TimeSpan {
+                start: now,
+                end: now,
+            };
+            let input = match effect {
+                Effect::WaitUntil { at } => {
+                    now = at;
+                    Input::TimeReached { now }
+                }
+                Effect::Safety(SafetyEffect::Safe { device, .. }) => {
+                    Input::Safety(Box::new(SafetyInput::Safed {
+                        device,
+                        outcome: ExchangeOutcome::Done,
+                        channels: vec![SessionSafeResult {
+                            endpoint: "out".into(),
+                            channel: "1".into(),
+                            commanded: Some(true),
+                            reason: None,
+                        }],
+                        at,
+                    }))
+                }
+                Effect::Call { call, .. } => {
+                    let call = call.into_parts();
+                    assert_eq!(call.member.as_str(), "output");
+                    assert_eq!(call.cause, CallCause::SafeConfirm);
+                    confirmed_reads += 1;
+                    let mut sample = field("output", Value::Word(name(readback)));
+                    sample.t = TimeInterval {
+                        earliest: Some(now),
+                        latest: now,
+                    };
+                    Input::Reply {
+                        serial: call.serial,
+                        reply: CallReply::Done {
+                            values: vec![sample],
+                        },
+                        at,
+                    }
+                }
+                Effect::Safety(SafetyEffect::Journal { serial, .. }) => {
+                    Input::Safety(Box::new(SafetyInput::JournalResult {
+                        now,
+                        serial,
+                        result: Ok(()),
+                    }))
+                }
+                Effect::Record(EventBody::EndState(end)) => {
+                    ends.push((end.role, end.channel, end.state));
+                    continue;
+                }
+                Effect::Safety(SafetyEffect::WakeAt { at }) => {
+                    wake = Some(at);
+                    continue;
+                }
+                Effect::Safety(SafetyEffect::EndAdapter { connection, .. }) => {
+                    Input::Safety(Box::new(SafetyInput::AdapterEnded {
+                        now,
+                        connection,
+                        outcome: ExchangeOutcome::Done,
+                    }))
+                }
+                Effect::Safety(SafetyEffect::RestartSafeOnly { connection }) => {
+                    Input::Safety(Box::new(SafetyInput::Restarted {
+                        now,
+                        connection,
+                        outcome: ExchangeOutcome::AdapterRejected {
+                            detail: hbs_schema::Detail {
+                                kind: "unavailable".into(),
+                                text: None,
+                            },
+                        },
+                        devices: Vec::new(),
+                    }))
+                }
+                Effect::Safety(SafetyEffect::Cancel { .. })
+                | Effect::Record(_)
+                | Effect::Safety(SafetyEffect::Kick { .. })
+                | Effect::Finished(_) => continue,
+                effect => panic!("unexpected effect: {effect:?}"),
+            };
+            effects.extend(engine.handle(input).unwrap());
+        }
+        assert_eq!(confirmed_reads, 1);
+        assert_eq!(ends, vec![(name("main"), "1".into(), expected)]);
+        assert!(engine.is_finished());
+        let idle = engine.return_to_bench().unwrap();
+        assert!(!engine.is_finished());
+        assert_eq!(
+            idle.iter()
+                .any(|e| matches!(e, Effect::Safety(SafetyEffect::WakeAt { .. }))),
+            readback == "off"
+        );
+        assert_eq!(
+            engine
+                .permit_binding(now, &request(), 200, false, Some(&digest('b')))
+                .is_ok(),
+            readback == "off"
+        );
+        assert!(
+            engine
+                .permit_binding(now, &request(), 200, false, Some(&digest('c')))
+                .is_err()
+        );
+        assert_eq!(engine.select_bench_run(plan).is_ok(), readback == "off");
+    }
+}
+
+#[test]
+fn issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role() {
+    let (engine, _) = interactive_wait();
+    let mut description = description();
+    description.devices[0].declared_groups.clear();
+    description.devices[0].roles[0].groups.clear();
+    let mut engine = opened_in(engine, description.clone());
+    let approval = request();
+    let check = |e: &Engine, at, approval: &ArmRequest, utc, exception| {
+        e.permit_binding(Nanos(at), approval, utc, exception, None)
+    };
+    assert_eq!(
+        check(&engine, 0, &approval, 200, true).unwrap_err().kind,
+        "arm_authority_missing"
+    );
+    assert!(armed(&arm(&mut engine, approval.clone())));
+    assert_eq!(
+        check(&engine, 0, &approval, 200, false).unwrap_err().kind,
+        "permit_watchdog_missing"
+    );
+    let expected = PermitBinding {
+        bench: description.bench,
+        profile: description.profile,
+        fingerprint: digest('a'),
+        identities: vec![SessionIdentity {
+            device: name("psu"),
+            state: hbs_bench::IdentityState::NotDeclared,
+            reported: ReportedIdentity::NoQuery,
+        }],
+        test_bundle: None,
+    };
+    assert_eq!(
+        check(&engine, 0, &approval, 101, true),
+        Ok(expected.clone())
+    );
+    assert_eq!(check(&engine, 0, &approval, 86_500, true), Ok(expected));
+    for end in [86_501, i64::MAX] {
+        assert_eq!(
+            check(&engine, 0, &approval, end, true).unwrap_err().kind,
+            "permit_lifetime_exceeded"
+        );
+    }
+    assert_eq!(
+        check(&engine, 0, &approval, 100, true).unwrap_err().kind,
+        "permit_expired"
+    );
+    let mut different = approval.clone();
+    different.fingerprint = digest('f');
+    assert_eq!(
+        check(&engine, 0, &different, 101, true).unwrap_err().kind,
+        "fingerprint_mismatch"
+    );
+    different = approval.clone();
+    different.human_requested = false;
+    assert_eq!(
+        check(&engine, 0, &different, 101, true).unwrap_err().kind,
+        "arm_authority_missing"
+    );
+    assert_eq!(
+        check(&engine, 300_000_000_000, &approval, 101, true)
+            .unwrap_err()
+            .kind,
+        "arm_authority_missing"
+    );
+}
+
+#[test]
+fn arm_preview_uses_the_actual_stored_budget_and_guard_values_without_committing_an_approval() {
+    for (readback, verified) in [(true, true), (false, true), (true, false)] {
+        let mut session = description();
+        session.devices[0].protection_readback = readback;
+        if !verified {
+            session.devices[0].verification.clear();
+        }
+        let mut engine = opened(session);
+        let preview = engine.bench_arm_preview().unwrap();
+        assert_eq!(preview.order, vec![name("main")]);
+        let device = &preview.devices[0];
+        assert_eq!(
+            (&device.device, device.stored, &device.worst_safe_ms),
+            (&name("psu"), true, &Ok(11100))
+        );
+        assert_eq!(
+            (device.unreadable_protection, device.unverified_safety),
+            (!readback, !verified)
+        );
+        let checks = preview.desired.unwrap();
+        for (verb, value, reading) in [
+            ("set_ovp", volts(16, 0), "protection_state"),
+            ("set_ocp", amps(3, 0), "protection_state"),
+            ("arm", seconds(2, 0), "watchdog_state"),
+        ] {
+            let check = checks.iter().find(|p| p.verb == name(verb)).unwrap();
+            assert_eq!(check.requested[0].1, Value::Quantity(value));
+            assert_eq!(check.readback, readback.then(|| name(reading)));
+        }
+        let effects = send(
+            &mut engine,
+            SafetyInput::Arm {
+                now: Nanos(0),
+                request: request(),
+            },
+        );
+        if readback && verified {
+            assert!(effects.iter().any(|e| matches!(e, Effect::Call { .. })));
+        } else {
+            assert_eq!(refusal(&effects), Some("device_approval_missing"));
+            assert!(!effects.iter().any(|e| matches!(e, Effect::Call { .. })));
+        }
+    }
+}
+
+#[test]
+fn an_interactively_accepted_device_exception_cannot_be_stored_for_an_unattended_run() {
+    for (readback, verified) in [(false, true), (true, false)] {
+        let (engine, _) = interactive_wait();
+        let mut spec = description();
+        let device = &mut spec.devices[0];
+        device.roles[0].groups.clear();
+        device.declared_groups.clear();
+        device.protection_readback = readback;
+        if !verified {
+            device.verification.clear();
+        }
+        let mut engine = opened_in(engine, spec);
+        let mut approved = request();
+        if !readback {
+            approved.approve_unreadable_protection.push(name("psu"));
+        }
+        if !verified {
+            approved.approve_unverified_safety.push(name("psu"));
+        }
+        assert!(armed(&arm(&mut engine, approved.clone())));
+        for approval in [&approved, &request()] {
+            let e = engine
+                .permit_binding(Nanos(0), approval, 101, true, None)
+                .unwrap_err();
+            assert_eq!(e.kind, "device_approval_missing");
+            assert!(e.text.unwrap().contains("psu"));
+        }
+    }
+}
+
+#[test]
+fn a_confirmed_watchdog_only_covers_the_supply_on_its_own_device() {
+    let (engine, _) = interactive_wait();
+    let mut covered = opened_in(engine, description());
+    arm_with_readback(&mut covered, Nanos(0));
+    assert!(
+        covered
+            .permit_binding(Nanos(0), &request(), 101, false, None)
+            .is_ok()
+    );
+
+    for unguarded in 0..2 {
+        let mut bench = watchdog_fixture(2, &[], Some(unguarded));
+        let out = arm(&mut bench, request());
+        let out = answer(&mut bench, out, "watchdog_state", watchdog(0));
+        let out = answer(&mut bench, out, "arm", vec![]);
+        let out = answer(&mut bench, out, "watchdog_state", watchdog(2));
+        assert!(armed(&out));
+        let denied = bench
+            .permit_binding(Nanos(0), &request(), 101, false, None)
+            .unwrap_err();
+        assert_eq!(denied.kind, "permit_watchdog_missing");
+        assert_eq!(
+            denied.text,
+            Some(format!("supply{unguarded}: device{unguarded}"))
+        );
+        assert!(
+            bench
+                .permit_binding(Nanos(0), &request(), 101, true, None)
+                .is_ok()
+        );
     }
 }

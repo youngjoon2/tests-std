@@ -87,22 +87,13 @@ pub fn reload_failed_text(path: &Path, error: &OpenError) -> String {
 /// item 12). The causes: `그 자리에 파일이나 폴더가 있음`, `부모 폴더가 없음`,
 /// `이미 열린 문서`, the system's cause.
 pub fn create_failed_text(path: &Path, failure: &CreateFailure) -> String {
-    let cause = match failure {
-        CreateFailure::Exists => "그 자리에 파일이나 폴더가 있음".to_owned(),
-        CreateFailure::ParentMissing => "부모 폴더가 없음".to_owned(),
-        CreateFailure::AlreadyOpen(_) => "이미 열린 문서".to_owned(),
-        CreateFailure::Io(failure) => io_text(failure),
-        other => unknown_text(other),
-    };
+    let cause = hbs_workspace::document_words::create_failed_cause(failure);
     format!("만들지 못함: {}: {cause}", path.display())
 }
 
 /// The notice of a `Documents::create` call that was refused: `만들지 못함: {path}: {원인}`.
 pub fn create_refused_text(path: &Path, error: &CreateError) -> String {
-    let cause = match error {
-        CreateError::NotAbsolute => "절대 경로가 아님".to_owned(),
-        other => unknown_text(other),
-    };
+    let cause = hbs_workspace::document_words::create_refused_cause(error);
     format!("만들지 못함: {}: {cause}", path.display())
 }
 

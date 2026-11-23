@@ -44,7 +44,7 @@ const KINDS: [PlanKind; 68] = [
     PlanKind::EqNeedsTolerance,
     PlanKind::WindowFromSend,
     PlanKind::DurationNotWholeNs,
-    PlanKind::NotSupportedYet,
+    PlanKind::CallOutputUnavailable,
     PlanKind::NeedsWindow,
     PlanKind::OccursNeedsEvent,
     PlanKind::WaitUntilEvent,

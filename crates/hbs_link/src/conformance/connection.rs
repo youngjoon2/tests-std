@@ -3,7 +3,8 @@ use super::{TunnelCall, peer::Peer};
 use futures::{Stream, future::poll_fn};
 use hbs_rpc::{
     Connection, DevicePolicy, Event, Events, Intake, Lane, LaunchSpec, Message, MessageKind,
-    PendingResponse, Reaped, Termination, connect_device, wait_until,
+    PendingResponse, Reaped, StderrCapture, Termination, connect_device_capturing_stderr,
+    wait_until,
 };
 use hbs_wire::device::{Body, Method, TunnelAddress, TunnelRead, TunnelWrite};
 use std::{
@@ -37,6 +38,7 @@ pub(super) struct Child {
     pub notifications: Vec<Message>,
     pub diagnostics: Vec<u8>,
     pub held: Vec<Vec<u8>>,
+    capture: Option<StderrCapture>,
     closed: bool,
     ended: bool,
     journal_bytes: usize,
@@ -51,14 +53,14 @@ impl Child {
         if spec.termination != Termination::SafeOnEof {
             return Err("conformance requires SafeOnEof".into());
         }
-        let mut launch = Box::pin(connect_device(
+        let mut launch = Box::pin(connect_device_capturing_stderr(
             spec,
             DevicePolicy {
                 classify,
                 reserve: 0,
             },
         ));
-        let (connection, events) = wait_until(&mut launch, LIMIT)
+        let (connection, events, capture) = wait_until(&mut launch, LIMIT)
             .map_err(|_| "process launch deadline")?
             .map_err(|error| error.to_string())?;
         Ok(Self {
@@ -70,6 +72,7 @@ impl Child {
             notifications: Vec::new(),
             diagnostics: Vec::new(),
             held: Vec::new(),
+            capture: Some(capture),
             closed: false,
             ended: false,
             journal_bytes: 0,
@@ -176,14 +179,21 @@ impl Child {
                     return Err(format!("unexpected process message: {}", message.raw()));
                 }
             }
-            Event::Stderr(bytes) => {
-                self.account(bytes.len())?;
-                self.diagnostics.extend(bytes);
+            Event::Stderr(_) | Event::StderrDropped(_) => {
+                return Err(
+                    "unexpected streamed stderr during separate conformance capture".into(),
+                );
             }
-            Event::Ended(_) => self.ended = true,
+            Event::Ended(hbs_rpc::EndReason::StdoutClosed) => self.ended = true,
+            Event::Ended(reason) => {
+                self.ended = true;
+                return Err(format!("conformance process stream ended: {reason:?}"));
+            }
             Event::Fault(error) => return Err(error.to_string()),
-            Event::Dropped(_) | Event::StderrDropped(_) => {
-                return Err("conformance observation was dropped".into());
+            Event::Dropped(count) => {
+                return Err(format!(
+                    "conformance protocol observation dropped: {count:?}"
+                ));
             }
         }
         Ok(())
@@ -313,10 +323,18 @@ impl Child {
             .connection
             .reap_within(limit.saturating_sub(started.elapsed()))
         {
-            Reaped::Exited(exit) => exit
-                .code
-                .map(|code| (started, code))
-                .ok_or_else(|| "EOF process has no exit code".into()),
+            Reaped::Exited(exit) => {
+                if let Some(mut capture) = self.capture.take() {
+                    let bytes = wait_until(&mut capture, limit.saturating_sub(started.elapsed()))
+                        .map_err(|_| "EOF stderr deadline")?
+                        .map_err(|e| e.to_string())?;
+                    self.account(bytes.len())?;
+                    self.diagnostics = bytes;
+                }
+                exit.code
+                    .map(|code| (started, code))
+                    .ok_or_else(|| "EOF process has no exit code".into())
+            }
             other => Err(format!("EOF process result: {other:?}")),
         }
     }

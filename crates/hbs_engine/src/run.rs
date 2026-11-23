@@ -48,7 +48,7 @@ const SAFE_PLAN_REVISION: u64 = 1;
 /// What a run is given and never changes.
 #[derive(Debug)]
 pub(crate) struct Context {
-    pub(crate) plan: RunnablePlan,
+    pub(crate) plan: Option<RunnablePlan>,
     pub(crate) fitted: Fitted,
     pub(crate) registry: Arc<Registry>,
     pub(crate) dut: Arc<DutProfile>,
@@ -56,6 +56,11 @@ pub(crate) struct Context {
 }
 
 impl Context {
+    pub(crate) fn script(&self) -> Result<&RunnablePlan, EngineError> {
+        self.plan
+            .as_ref()
+            .ok_or_else(|| unexpected("the bench session has no selected test plan"))
+    }
     pub(crate) fn clock(&self) -> ClockName {
         self.config.clock()
     }
@@ -103,7 +108,7 @@ impl Context {
             role,
             position: planned.position.as_ref(),
             opened,
-            images: self.plan.images(),
+            images: self.plan.as_ref().map_or(&[], RunnablePlan::images),
             access: Access {
                 requires_arming: self.config.requires_arming(),
                 armed: session.is_some_and(Session::armed),
@@ -148,6 +153,8 @@ pub(crate) fn lost_place() -> EngineError {
 #[derive(Clone, Debug)]
 pub(crate) struct Run {
     pub(crate) session: Option<Session>,
+    pub(crate) command: Option<crate::command::Active>,
+    pub(crate) commands_started: u64,
     pub(crate) authorization: Option<crate::journal::Authorization>,
     pub(crate) journal: crate::journal::Journal,
     pub(crate) emergency: Option<Detail>,
@@ -432,6 +439,8 @@ impl CallLine {
 impl Run {
     pub(crate) fn new(slots: usize) -> Run {
         Run {
+            command: None,
+            commands_started: 0,
             session: None,
             authorization: None,
             journal: crate::journal::Journal::new(),
@@ -514,6 +523,7 @@ impl Run {
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
+                Input::Command(input) => self.command_input(cx, *input, &mut out)?,
                 Input::Safety(_) => return Err(unexpected("safety input was not dispatched")),
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
                 Input::Marked {
@@ -574,6 +584,12 @@ impl Run {
         opened: Vec<OpenedRole>,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
+        if now < self.now {
+            return Err(unexpected(
+                "run start precedes the last session observation",
+            ));
+        }
+        cx.script()?;
         let roles = &cx.fitted.open;
         let each_once = roles.iter().all(|role| {
             opened
@@ -611,7 +627,7 @@ impl Run {
                 session.idle_at = None;
             }
         }
-        if cx.plan.selected().is_empty() {
+        if cx.script()?.selected().is_empty() {
             self.stage = Stage::Finished;
             out.push(Effect::Finished(RunEnd::Completed));
         } else if cx.config.requires_arming() {
@@ -650,6 +666,16 @@ impl Run {
     ) -> Result<(), EngineError> {
         loop {
             self.expire_session(cx, out);
+            if self.safety.is_none()
+                && self.emergency.is_none()
+                && self
+                    .command
+                    .as_ref()
+                    .is_some_and(|a| self.now >= a.launch.deadline)
+            {
+                let active = self.command.take().ok_or_else(lost_place)?;
+                self.end_command_deadline(cx, active, out)?;
+            }
             self.journal.advance(out)?;
             if let Some(detail) = self.emergency.take() {
                 self.begin_safety(cx, Some(detail), out)?;
@@ -685,6 +711,13 @@ impl Run {
             let resting = matches!(self.pending, Pending::Nothing);
             if !resting {
                 return Ok(());
+            }
+            if self.command.is_some() {
+                self.command_advance(cx, out)?;
+                if self.command.is_some() {
+                    return Ok(());
+                }
+                continue;
             }
             self.control_boundary(cx, out)?;
             if matches!(self.stage, Stage::Unstarted | Stage::Finished) {
@@ -1004,6 +1037,9 @@ impl Run {
             self.refresh_sim_plan(cx, role, out)?;
         }
         record(out, line.answered(&reply, at, cx.clock()));
+        if self.command.is_some() {
+            return self.command_call_answer(cx, &reply, out);
+        }
         let stage = mem::replace(&mut self.stage, Stage::Finished);
         self.stage = match stage {
             Stage::Walking(mut walk) => {
@@ -1667,7 +1703,7 @@ impl Run {
             } else {
                 hbs_record::Flow::PortLost
             };
-            walk::leave_all(walk, cx, flow, now, out);
+            walk::leave_all(walk, cx, flow, now, out)?;
         }
         // 4. The end states not written yet, in open order. A confirm read that was lost is a
         // read that cannot be used; every other channel is unknown. A role whose safe state

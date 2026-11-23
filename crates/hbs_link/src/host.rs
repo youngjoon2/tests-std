@@ -82,8 +82,7 @@ enum Purpose {
     },
     Safe {
         device: Name,
-        endpoint: String,
-        channels: Vec<String>,
+        channels: Vec<(String, String)>,
         started: Nanos,
     },
     Health {
@@ -104,8 +103,8 @@ struct Pending {
 #[derive(Clone, Debug)]
 pub struct DeviceBinding {
     pub name: Name,
-    pub opened: Opened,
-    pub channels: Vec<String>,
+    pub handle: String,
+    pub channels: Vec<(String, String)>,
 }
 
 struct Endpoint {
@@ -510,6 +509,7 @@ impl EndpointHost {
             && matches!(
                 request,
                 ControlRequest::Initialize(_)
+                    | ControlRequest::Discover(_)
                     | ControlRequest::Open(_)
                     | ControlRequest::Subscribe(_)
                     | ControlRequest::Advance(_)
@@ -518,6 +518,12 @@ impl EndpointHost {
             return Err(failure(
                 LinkErrorKind::Protocol,
                 "safe-only endpoint cannot resume a normal session",
+            ));
+        }
+        if self.endpoints[index].tunnel_only && matches!(request, ControlRequest::Discover(_)) {
+            return Err(failure(
+                LinkErrorKind::Protocol,
+                "practice tunnel cannot enumerate local devices",
             ));
         }
         if let ControlRequest::Open(open) = &request {
@@ -677,13 +683,12 @@ impl EndpointHost {
                     index,
                     Method::DeviceSafe,
                     device::Safe {
-                        device: bound.opened.device,
+                        device: bound.handle,
                         deadline_ms,
                     }
                     .encode(),
                     Purpose::Safe {
                         device,
-                        endpoint: bound.opened.endpoint,
                         channels: bound.channels,
                         started: now,
                     },
@@ -698,12 +703,12 @@ impl EndpointHost {
             } => {
                 let (index, bound) = self.device(&device)?;
                 let body = device::SafePlan {
-                    device: bound.opened.device,
+                    device: bound.handle,
                     revision,
                     plan: entries
                         .into_iter()
                         .map(|entry| device::SafePlanEntry {
-                            endpoint: bound.opened.endpoint.clone(),
+                            endpoint: entry.endpoint,
                             channel: entry.channel,
                             target: entry.target.as_str().to_owned(),
                             delay_ms: entry.delay_ms,
@@ -725,7 +730,7 @@ impl EndpointHost {
                     index,
                     Method::DeviceHealth,
                     device::Health {
-                        device: bound.opened.device,
+                        device: bound.handle,
                     }
                     .encode(),
                     Purpose::Health {
@@ -739,7 +744,7 @@ impl EndpointHost {
                 let (index, bound) = self.device(&device)?;
                 let endpoint = self.endpoints[index].name.clone();
                 let body = device::Kick {
-                    device: bound.opened.device,
+                    device: bound.handle,
                 }
                 .encode()
                 .map_err(|e| failure(LinkErrorKind::Protocol, format!("{e:?}")))?;
@@ -830,7 +835,7 @@ impl EndpointHost {
             ep.devices
                 .iter()
                 .find(|d| d.name == *device)
-                .map(|d| (ep.name.clone(), d.opened.device.clone()))
+                .map(|d| (ep.name.clone(), d.handle.clone()))
         })
     }
 
@@ -882,8 +887,53 @@ impl EndpointHost {
         limit: Duration,
         mut signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<Input>,
     ) -> Result<Option<LinkEvent>, LinkError> {
+        self.receive_with(
+            clock,
+            limit,
+            |now, cx| signal(now, cx).map(LinkEvent::Engine),
+            std::convert::identity,
+            |_| Poll::Pending,
+        )
+    }
+    /// Wait for the session's control mailbox, an endpoint event or a device deadline.
+    /// The caller supplies a common output type for its two event sources.
+    pub fn next_with<T>(
+        &mut self,
+        limit: Duration,
+        signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
+        endpoint: impl Fn(LinkEvent) -> T,
+    ) -> Result<Option<T>, LinkError> {
+        let epoch = self.epoch;
+        self.receive_with(
+            || elapsed(epoch),
+            limit,
+            signal,
+            endpoint,
+            |_| Poll::Pending,
+        )
+    }
+    /// A code pack can produce notifications continuously. Safety mailbox and
+    /// equipment responses are serviced before the independent pack stream.
+    pub fn next_with_pack<T>(
+        &mut self,
+        limit: Duration,
+        signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
+        endpoint: impl Fn(LinkEvent) -> T,
+        pack: impl FnMut(&mut Context<'_>) -> Poll<T>,
+    ) -> Result<Option<T>, LinkError> {
+        let epoch = self.epoch;
+        self.receive_with(|| elapsed(epoch), limit, signal, endpoint, pack)
+    }
+    fn receive_with<T>(
+        &mut self,
+        clock: impl Fn() -> Result<Nanos, LinkError>,
+        limit: Duration,
+        mut signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<T>,
+        endpoint: impl Fn(LinkEvent) -> T,
+        mut pack: impl FnMut(&mut Context<'_>) -> Poll<T>,
+    ) -> Result<Option<T>, LinkError> {
         if let Some(event) = self.queued.pop_front() {
-            return Ok(Some(event));
+            return Ok(Some(endpoint(event)));
         }
         let wait = self
             .endpoints
@@ -893,8 +943,11 @@ impl EndpointHost {
             .fold(limit, Duration::min);
         let mut waiting = poll_fn(|cx| match clock() {
             Ok(now) => match signal(now, cx) {
-                Poll::Ready(input) => Poll::Ready(Ok(LinkEvent::Engine(input))),
-                Poll::Pending => self.poll(now, cx).map(Ok),
+                Poll::Ready(request) => Poll::Ready(Ok(request)),
+                Poll::Pending => match self.poll(now, cx) {
+                    Poll::Ready(e) => Poll::Ready(Ok(endpoint(e))),
+                    Poll::Pending => pack(cx).map(Ok),
+                },
             },
             Err(error) => Poll::Ready(Err(error)),
         });
@@ -905,7 +958,7 @@ impl EndpointHost {
                 drop(waiting);
                 let mut cx = Context::from_waker(std::task::Waker::noop());
                 Ok(match self.poll(clock()?, &mut cx) {
-                    Poll::Ready(event) => Some(event),
+                    Poll::Ready(event) => Some(endpoint(event)),
                     Poll::Pending => None,
                 })
             }
@@ -1152,12 +1205,11 @@ fn completed(endpoint: Name, pending: Pending, answer: Answer, now: Nanos) -> Li
         },
         Purpose::Safe {
             device,
-            endpoint,
             channels,
             started,
         } => {
             let (outcome, channels) = match &answer {
-                Answer::Reply(message) => reply::session_safe(message, &endpoint, &channels),
+                Answer::Reply(message) => reply::session_safe(message, &channels),
                 _ => (outcome(&answer), Vec::new()),
             };
             SafetyInput::Safed {
@@ -1198,6 +1250,7 @@ fn control_body(
 ) -> (Method, Result<Box<RawValue>, hbs_wire::WireError>, bool) {
     match request {
         ControlRequest::Initialize(body) => (Method::Initialize, body.encode(), false),
+        ControlRequest::Discover(body) => (Method::DriverDiscover, body.encode(), false),
         ControlRequest::Open(body) => (Method::DeviceOpen, body.encode(), false),
         ControlRequest::SafePlan(body) => (Method::DeviceSafePlan, body.encode(), false),
         ControlRequest::Safe(body) => (Method::DeviceSafe, body.encode(), false),
@@ -1258,14 +1311,8 @@ mod tests {
             &endpoint,
             DeviceBinding {
                 name: device.clone(),
-                channels: vec!["1".into()],
-                opened: Opened {
-                    device: "d1".into(),
-                    endpoint: "out".into(),
-                    channel: "1".into(),
-                    groups: vec![],
-                    ratings: vec![],
-                },
+                channels: vec![("out".into(), "1".into())],
+                handle: "d1".into(),
             },
         )
         .unwrap();

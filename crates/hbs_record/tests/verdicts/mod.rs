@@ -587,6 +587,7 @@ fn each_test_folds_on_its_own() {
 fn the_run_parts_are_copied_from_the_lines() {
     let lines = vec![
         hbs_record::EventBody::Refused(Refused {
+            session: None,
             stage: RefusalStage::Preflight,
             diagnostics: Vec::new(),
             preflight: Vec::new(),

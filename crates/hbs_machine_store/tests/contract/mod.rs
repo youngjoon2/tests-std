@@ -88,8 +88,10 @@ fn lock_keys_normalize_addresses_and_ignore_units_names_and_identity_clues() {
         Err(AddressProblem::HostName)
     );
     assert_eq!(
-        DeviceKey::for_address(&serial("usb=FFFF:0001:EXAMPLE0001")),
-        Err(AddressProblem::UsbIdentity)
+        DeviceKey::for_address(&serial("usb=ffff:0001:EXAMPLE0001"))
+            .unwrap()
+            .as_str(),
+        "serial:usb=FFFF:0001:EXAMPLE0001"
     );
 
     let mut first = hbs_bench::fixtures::bench_desk3().devices.remove(0);

@@ -669,8 +669,8 @@ impl Connection {
         self.process_exit.clone()
     }
     /// Resolves after process exit AND pipe/worker completion, preserving its last reply.
-    pub async fn wait(&self) -> Result<Exit, Error> {
-        self.completion.clone().await
+    pub fn wait(&self) -> impl Future<Output = Result<Exit, Error>> + Send + use<> {
+        self.completion.clone()
     }
     pub(crate) fn completion(&self) -> Shared<BoxFuture<'static, Result<Exit, Error>>> {
         self.completion.clone()
@@ -733,7 +733,7 @@ pub(crate) fn method_message(
 }
 
 pub async fn connect(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
-    task::background("rpc-connect", move || start(spec, None)).await
+    task::background("rpc-connect", move || start(spec, None, None)).await
 }
 pub(crate) fn worker(
     name: &str,
@@ -744,17 +744,48 @@ pub(crate) fn worker(
         .spawn(work)
         .map_err(|e| Error::new(ErrorKind::Worker, name, e))
 }
+/// Separate capture owns the diagnostic pipe of a finite conformance session. Both
+/// modes drain to EOF even when the recipient of an individual notification is delayed.
+fn drain_stderr(
+    core: &Core,
+    mut stderr: impl Read,
+    stderr_capture: Option<oneshot::Sender<Result<Vec<u8>, Error>>>,
+) {
+    if let Some(sender) = stderr_capture {
+        let _ = sender.send(crate::process::capture_stderr(stderr));
+        return;
+    }
+    let mut bytes = [0; 4096];
+    loop {
+        match stderr.read(&mut bytes) {
+            Ok(0) => break,
+            Ok(n) => {
+                // Consumer backpressure and transport termination must
+                // not close the child's stderr pipe. Reuse this bounded
+                // buffer until EOF/read failure; rpc-reap joins us.
+                core.events.stderr(&bytes[..n]);
+            }
+            Err(error) => {
+                let error = Error::new(ErrorKind::Read, "stderr", error);
+                core.end(EndReason::Fault(error.clone()));
+                core.event(Event::Fault(error));
+                break;
+            }
+        }
+    }
+}
 /// Launch and wire the four host threads of a launched connection. `intake`
 /// is the receive policy of `connect_device`; None for `connect`.
 pub(crate) fn start(
     spec: LaunchSpec,
     intake: Option<DevicePolicy>,
+    stderr_capture: Option<oneshot::Sender<Result<Vec<u8>, Error>>>,
 ) -> Result<(Connection, Events), Error> {
     let Spawned {
         mut child,
         stdin,
         stdout,
-        mut stderr,
+        stderr,
         owner,
     } = spec.spawn()?;
     let pid = child.id();
@@ -802,24 +833,7 @@ pub(crate) fn start(
     let err_worker = {
         let core = core.clone();
         worker("rpc-stderr", move || {
-            let mut bytes = [0; 4096];
-            loop {
-                match stderr.read(&mut bytes) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        // Consumer backpressure and transport termination must
-                        // not close the child's stderr pipe. Reuse this bounded
-                        // buffer until EOF/read failure; rpc-reap joins us.
-                        core.events.stderr(&bytes[..n]);
-                    }
-                    Err(error) => {
-                        let error = Error::new(ErrorKind::Read, "stderr", error);
-                        core.end(EndReason::Fault(error.clone()));
-                        core.event(Event::Fault(error));
-                        break;
-                    }
-                }
-            }
+            drain_stderr(&core, stderr, stderr_capture)
         })?
     };
     let (observed_exit, process_exit) = oneshot::channel();
@@ -1452,3 +1466,7 @@ pub(crate) mod tests {
         assert_eq!(lanes(&writer), (0, 1, 0));
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/eof_observation/mod.rs"]
+mod eof_observation;

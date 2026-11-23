@@ -81,6 +81,11 @@ impl Session {
                 );
                 return Ok(());
             }
+            Method::DriverDiscover => (
+                ActiveKind::Discover,
+                Operation::Discover(codec::decode(message)?),
+                default_deadline,
+            ),
             Method::DeviceOpen => {
                 let request: device::DeviceOpen = codec::decode(message)?;
                 if self.plans.devices.len() >= crate::MAX_DEVICES {

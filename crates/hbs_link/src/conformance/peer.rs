@@ -8,12 +8,16 @@ use hbs_schema::Name;
 
 pub(super) struct Peer {
     descriptor: Descriptor,
+    reports: super::reports::Layouts,
     table: SimTable,
     states: Vec<State>,
 }
 
 impl Peer {
-    pub(super) fn new(descriptor: &Descriptor) -> Result<Self, String> {
+    pub(super) fn new(
+        descriptor: &Descriptor,
+        reports: super::reports::Layouts,
+    ) -> Result<Self, String> {
         let table = descriptor
             .sim
             .clone()
@@ -38,6 +42,7 @@ impl Peer {
             .collect();
         Ok(Self {
             descriptor: descriptor.clone(),
+            reports,
             table,
             states: vec![initial; count],
         })
@@ -69,7 +74,10 @@ impl Peer {
     }
 
     pub(super) fn receive(&mut self, bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
-        let body = frame::unpack(bytes, &self.descriptor.framing)?;
+        let body = frame::unpack(
+            super::reports::payload(self.reports.output, bytes)?,
+            &self.descriptor.framing,
+        )?;
         let binary = frame::binary(&self.descriptor.framing);
         let mut matched = None;
         for rule in &self.table.rules {
@@ -134,6 +142,7 @@ impl Peer {
             .map(|template| {
                 text::render(template, &next, &rule.map, binary)
                     .and_then(|text| frame::pack(&text, &self.descriptor.framing))
+                    .and_then(|bytes| super::reports::envelope(self.reports.input, bytes))
             })
             .transpose()?;
         if let Some(index) = index {

@@ -448,7 +448,7 @@ fn scalar_text(value: &TomlScalar) -> String {
 
 /// A basic string with the escapes TOML 1.0 requires: the quotation mark, the backslash and
 /// the control characters (the five with a short escape written short, the others as `\uXXXX`).
-fn basic_string(text: &str) -> String {
+pub fn basic_string(text: &str) -> String {
     let mut written = String::with_capacity(text.len() + 2);
     written.push('"');
     for character in text.chars() {

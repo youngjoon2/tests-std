@@ -28,10 +28,12 @@ struct Choices {
     generation: u64,
     selected: Option<RunScope>,
     dut: Option<Arc<Path>>,
+    selected_target: Option<Target>,
+    connected: bool,
 }
 impl TreeSource for Choices {
     fn len(&self) -> usize {
-        self.scopes.len() + self.profiles.len()
+        self.scopes.len() + self.profiles.len() + 2
     }
     fn row(&self, i: usize) -> Option<TreeRow> {
         let (label, detail, icon) = if let Some(c) = self.scopes.get(i) {
@@ -43,13 +45,31 @@ impl TreeSource for Choices {
                 _ => None,
             };
             (c.title.to_string(), detail, Icon::File)
-        } else {
-            let p = self.profiles.get(i.checked_sub(self.scopes.len())?)?;
+        } else if let Some(p) = self.profiles.get(i.checked_sub(self.scopes.len())?) {
             (
                 format!("DUT 프로필 · {}", p.display()),
                 (self.dut.as_ref() == Some(p)).then(|| "선택됨".into()),
                 Icon::File,
             )
+        } else {
+            let target = match i.checked_sub(self.scopes.len() + self.profiles.len())? {
+                0 => Target::Simulation,
+                1 => Target::Bench,
+                _ => return None,
+            };
+            let label = if target == Target::Bench {
+                "대상 · 벤치 실행"
+            } else {
+                "대상 · 시뮬레이션 실행"
+            };
+            let detail = if target == Target::Bench && !self.connected {
+                Some(BENCH_UNAVAILABLE.into())
+            } else if self.selected_target == Some(target) {
+                Some("선택됨".into())
+            } else {
+                None
+            };
+            (label.to_owned(), detail, Icon::Info)
         };
         Some(TreeRow {
             id: format!("{}:{i}", self.generation).into(),
@@ -236,6 +256,14 @@ pub fn create_run_settings(
         let subs = vec![
             cx.subscribe_in(&tree, window, RunSettingsView::tree_event),
             cx.subscribe(
+                &s.station,
+                |this: &mut RunSettingsView, _, event: &hbs_station::StationEvent, cx| {
+                    if matches!(event, hbs_station::StationEvent::Changed(_)) {
+                        this.refresh(cx);
+                    }
+                },
+            ),
+            cx.subscribe(
                 &s.analysis,
                 |this: &mut RunSettingsView, _, e: &AnalysisEvent, cx| match e {
                     AnalysisEvent::Updated { id, .. }
@@ -336,7 +364,27 @@ impl RunSettingsView {
         let analysis = self
             .document
             .and_then(|id| self.services.analysis.read(cx).snapshot(id));
-        self.frame.dut = self.services.context.read(cx).snapshot().dut.clone();
+        let context = self.services.context.read(cx).snapshot();
+        let connected = self
+            .services
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some();
+        let selected = context.target;
+        self.frame.target = if selected == Some(Target::Bench) {
+            "벤치 실행"
+        } else {
+            STAGE
+        };
+        self.frame.bench = if connected {
+            "벤치 연결"
+        } else {
+            BENCH_UNAVAILABLE
+        };
+        self.frame.dut = context.dut.clone();
         self.set_confirm(cx);
         let task = cx.background_spawn(async move {
             choices(
@@ -367,6 +415,8 @@ impl RunSettingsView {
                         generation,
                         selected: this.frame.scope.clone(),
                         dut: this.frame.dut.clone(),
+                        selected_target: selected,
+                        connected,
                     },
                     cx,
                 );
@@ -391,7 +441,13 @@ impl RunSettingsView {
         } else if let Some(id) = self.document
             && self.frame.scope.is_some()
         {
-            launch::confirm_state(self.services.analysis.read(cx).run_inputs(id))
+            match launch::authorized_target(
+                self.services.station.read(cx),
+                &self.services.context.read(cx).snapshot(),
+            ) {
+                Ok(_) => launch::confirm_state(self.services.analysis.read(cx).run_inputs(id)),
+                Err(e) => ConfirmState::Unavailable(e.to_string().into()),
+            }
         } else {
             ConfirmState::Unavailable("고른 테스트 범위 없음".into())
         };
@@ -441,9 +497,76 @@ impl RunSettingsView {
         if !self.choices.profiles.contains(&profile) {
             return Err(error("프로젝트에 없는 DUT 프로필"));
         }
-        let bench = self.services.context.read(cx).snapshot().bench.clone();
+        if self
+            .services
+            .runs
+            .read(cx)
+            .snapshot()
+            .current
+            .as_ref()
+            .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+        {
+            return Err(error("실행 중"));
+        }
+        let context = self.services.context.read(cx).snapshot();
+        if context.dut.as_ref() != Some(&profile)
+            && !self
+                .services
+                .station
+                .read(cx)
+                .snapshot()
+                .bench
+                .outgoing_wiring_confirmed()
+        {
+            return Err(error(
+                "나가는 배선의 안전 미확인 · 상태 표시줄에서 DUT 변경을 확인하세요",
+            ));
+        }
         self.services.context.update(cx, |s, cx| {
-            s.set(Some(profile), bench, Some(Target::Simulation), cx)
+            s.set(
+                Some(profile),
+                context.bench.clone(),
+                context.target.or(Some(Target::Simulation)),
+                cx,
+            )
+        });
+        Ok(())
+    }
+    pub fn select_target(
+        &mut self,
+        target: Target,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunPanelError> {
+        if self.launch.read(cx).work.is_some()
+            || self
+                .services
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+        {
+            return Err(error("실행 중"));
+        }
+        let connected = self
+            .services
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .connection
+            .is_some();
+        if (target == Target::Bench) != connected {
+            return Err(error(if connected {
+                "시뮬레이션 전에 벤치 연결을 닫아야 함"
+            } else {
+                "연결된 벤치 없음"
+            }));
+        }
+        let current = self.services.context.read(cx).snapshot();
+        self.services.context.update(cx, |s, cx| {
+            s.set(current.dut.clone(), current.bench.clone(), Some(target), cx)
         });
         Ok(())
     }
@@ -524,7 +647,12 @@ impl RunSettingsView {
         } else if let Some(p) = self.choices.profiles.get(i - self.choices.scopes.len()) {
             self.select_dut(p.clone(), cx)
         } else {
-            return;
+            let target = if i == self.choices.scopes.len() + self.choices.profiles.len() {
+                Target::Simulation
+            } else {
+                Target::Bench
+            };
+            self.select_target(target, cx)
         };
         if let Err(e) = result {
             self.frame.message = Some(e.to_string().into());

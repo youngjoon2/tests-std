@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use hbs_bench::fixtures::{TEXT_DUT_ECU_A, TEXT_DUT_ECU_B, digest_dut_ecu_a, digest_dut_ecu_b};
 use hbs_catalog::fixtures::{TEXT_STD_MANIFEST, digest_std_registry};
 use hbs_catalog::{PackPlace, Registry};
-use hbs_files::fixtures::{ELF_ECU_A, example_project, product_place, segments_elf_ecu};
+use hbs_files::fixtures::{ELF_ECU_A, example_project, frozen_product_place, segments_elf_ecu};
 use hbs_files::{
     FoundPack, ImageFormat, ImageSegments, ImportRead, PackPlaces, TomlScalar, discover_packs,
     image_segments, load_registry, parse_toml, patch_append_table, patch_insert_key,
@@ -55,7 +55,7 @@ fn the_chain_reader_reads_ecu_b_and_then_ecu_a() {
 #[test]
 fn discovery_finds_the_std_pack_and_the_example_s_project_pack() {
     let places = PackPlaces {
-        product: Some(product_place()),
+        product: Some(frozen_product_place()),
         user: None,
         project: Some(example_project().join(".hbstudio").join("packs")),
     };
@@ -64,7 +64,10 @@ fn discovery_finds_the_std_pack_and_the_example_s_project_pack() {
     let folders = |packs: &[FoundPack]| -> Vec<PathBuf> {
         packs.iter().map(|pack| pack.folder.clone()).collect()
     };
-    assert_eq!(folders(&found.product), [product_place().join("std")]);
+    assert_eq!(
+        folders(&found.product),
+        [frozen_product_place().join("std")]
+    );
     assert_eq!(
         folders(&found.project),
         [example_project()
@@ -154,7 +157,7 @@ fn the_import_reader_reads_the_command_file_of_boot() {
 fn the_loader_loads_the_std_pack_into_the_std_registry() {
     let parts = load_registry(
         &PackPlaces {
-            product: Some(product_place()),
+            product: Some(frozen_product_place()),
             user: None,
             project: None,
         },

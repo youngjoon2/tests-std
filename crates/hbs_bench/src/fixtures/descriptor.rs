@@ -81,6 +81,8 @@ pub fn descriptor_relay8() -> Descriptor {
         transport: None,
         settings: Vec::new(),
         target: Vec::new(),
+        unverified_template: false,
+        normal_open: None,
         open_effects: vec![Spanned {
             value: OpenEffect::ControlLines,
             range: token("\"control_lines\"", 0),
@@ -127,6 +129,7 @@ pub fn descriptor_relay8() -> Descriptor {
         streams: Vec::new(),
         vendor: Vec::new(),
         sim: Some(SimTable {
+            samples: Vec::new(),
             per_channel: true,
             state: vec![(
                 named("relay", 745, 750),

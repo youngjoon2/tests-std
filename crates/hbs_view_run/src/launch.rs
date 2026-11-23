@@ -31,6 +31,38 @@ pub(super) fn reason(r: &RunInputsReason) -> String {
         other => format!("이 버전이 모르는 값 {other:?}"),
     }
 }
+/// The host observation and the selected paths must refer to the same open session.
+pub(super) fn authorized_target(
+    station: &Station,
+    context: &hbs_workspace::ContextSnapshot,
+) -> Result<hbs_runs::RunTarget, RunPanelError> {
+    let snap = station.snapshot();
+    if context.target != Some(Target::Bench) {
+        if snap.bench.connection.is_some() || snap.bench.pending.is_some() || snap.bench.stale {
+            return Err(error("시뮬레이션 전에 벤치 연결 상태를 확인해야 함"));
+        }
+        return Ok(hbs_runs::RunTarget::Simulated);
+    }
+    let bench = &snap.bench;
+    let id = bench.connection.ok_or_else(|| error("벤치 연결 없음"))?;
+    let files = bench
+        .files
+        .as_deref()
+        .ok_or_else(|| error("연결 파일을 확인할 수 없음"))?;
+    if context.bench.as_deref() != Some(Path::new(&files.bench.path))
+        || context.dut.as_deref() != files.profile_chain.first().map(|f| Path::new(&f.path))
+    {
+        return Err(error("선택한 DUT 또는 벤치가 연결과 다름"));
+    }
+    if !bench.current_observation().is_some_and(|r| {
+        r.fingerprint.is_some()
+            && r.state == hbs_station::Known::Known(hbs_station::BenchPhase::Armed)
+    }) {
+        return Err(error("현재 벤치의 무장을 확인할 수 없음"));
+    }
+    Ok(hbs_runs::RunTarget::Bench { session: id })
+}
+
 #[derive(Clone)]
 pub(super) enum LaunchEvent {
     State(WorkStep),
@@ -56,6 +88,7 @@ pub(super) struct Launch {
     pending: Option<Pending>,
     opening: Option<(OpenRequest, RunScope)>,
     generation: Option<u64>,
+    owns_session: bool,
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<LaunchEvent> for Launch {}
@@ -78,6 +111,7 @@ impl Launch {
             pending: None,
             opening: None,
             generation: None,
+            owns_session: false,
             _subscriptions: subscriptions,
         }
     }
@@ -89,7 +123,9 @@ impl Launch {
         self.work = None;
         self.pending = None;
         self.opening = None;
+        let owned = std::mem::take(&mut self.owns_session);
         if self.generation.take().is_some()
+            && owned
             && matches!(
                 self.station.read(cx).snapshot().session,
                 SessionState::Starting | SessionState::Ready
@@ -142,8 +178,18 @@ impl Launch {
             .first()
             .ok_or_else(|| error("마지막 실행의 DUT 프로필 없음"))?;
         let context = self.context.read(cx).snapshot();
-        if context.dut.as_ref() != Some(&profile.path) || context.target != Some(Target::Simulation)
+        if let hbs_runs::RunTarget::Bench { .. } = request.target {
+            let current = authorized_target(self.station.read(cx), &context)?;
+            if current != request.target || context.dut.as_ref() != Some(&profile.path) {
+                return Err(error("다시 실행할 벤치 세션 또는 DUT가 달라짐"));
+            }
+        } else if context.dut.as_ref() != Some(&profile.path)
+            || context.target != Some(Target::Simulation)
         {
+            let b = &self.station.read(cx).snapshot().bench;
+            if b.connection.is_some() || b.stale || b.pending.is_some() {
+                return Err(error("시뮬레이션 전에 벤치 연결 상태를 확인해야 함"));
+            }
             self.context.update(cx, |s, cx| {
                 s.set(
                     Some(profile.path.clone()),
@@ -247,9 +293,45 @@ impl Launch {
                     self.set_work(WorkStep::Analysis, cx);
                     return Ok(());
                 }
-                let request = make_request(&ready, scope);
+                let context = self.context.read(cx).snapshot();
+                let target = match authorized_target(self.station.read(cx), &context) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        self.fail(e.to_string(), cx);
+                        return Err(e);
+                    }
+                };
+                let mut request = make_request(&ready, scope);
+                request.target = target;
+                let bench_run = matches!(request.target, hbs_runs::RunTarget::Bench { .. });
+                if bench_run || self.station.read(cx).snapshot().session == SessionState::Ready {
+                    let Some((generation, control)) = self.station.read(cx).ready_control() else {
+                        let e = error("열린 벤치 제어 통로 없음");
+                        self.fail(e.to_string(), cx);
+                        return Err(e);
+                    };
+                    self.owns_session = !bench_run;
+                    self.generation = Some(generation);
+                    self.pending = None;
+                    let result = self
+                        .runs
+                        .update(cx, |s, cx| s.start(generation, control, request, cx));
+                    match result {
+                        Ok(_) => {
+                            self.work = None;
+                            cx.emit(LaunchEvent::Started);
+                            return Ok(());
+                        }
+                        Err(e) => {
+                            let e = error(e.to_string());
+                            self.fail(e.to_string(), cx);
+                            return Err(e);
+                        }
+                    }
+                }
                 match self.station.update(cx, |s, cx| s.start_session(cx)) {
                     Ok(()) => {
+                        self.owns_session = true;
                         self.generation = Some(self.station.read(cx).snapshot().generation);
                         if let Some(p) = &mut self.pending {
                             p.request = Some((ready.key, request));
@@ -423,10 +505,12 @@ impl Launch {
             && s.current.as_ref().is_some_and(|r| r.phase == Phase::Ended)
         {
             self.generation = None;
-            if matches!(
-                self.station.read(cx).snapshot().session,
-                SessionState::Ready | SessionState::Starting
-            ) && let Err(e) = self.station.update(cx, |s, cx| s.end_session(cx))
+            if std::mem::take(&mut self.owns_session)
+                && matches!(
+                    self.station.read(cx).snapshot().session,
+                    SessionState::Ready | SessionState::Starting
+                )
+                && let Err(e) = self.station.update(cx, |s, cx| s.end_session(cx))
             {
                 cx.emit(LaunchEvent::Failed(e.to_string().into()));
             }
@@ -442,6 +526,7 @@ fn file(input: &AnalysisInput) -> RunInputFile {
 }
 fn make_request(i: &RunInputs, scope: RunScope) -> RunRequest {
     RunRequest {
+        target: hbs_runs::RunTarget::Simulated,
         file: file(&i.test),
         scope,
         profile_chain: i.profile_chain.iter().map(file).collect(),

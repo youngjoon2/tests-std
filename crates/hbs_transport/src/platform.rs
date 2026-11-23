@@ -2,6 +2,8 @@
 
 mod tcp;
 #[cfg(windows)]
+mod windows_hid;
+#[cfg(windows)]
 mod windows_serial;
 
 use crate::{
@@ -27,7 +29,7 @@ fn open_with<T>(
     deadline: Instant,
     backend: impl FnOnce(TransportAddress, ChannelSettings, Instant) -> Result<T, TransportError>,
 ) -> Result<T, TransportError> {
-    validate_open(address, settings)?;
+    validate_open(address.clone(), settings)?;
     check_deadline(deadline, "open")?;
     backend(address, settings, deadline)
 }
@@ -58,6 +60,38 @@ fn open_system(
                 Err(TransportError::new(
                     TransportErrorKind::Unsupported,
                     "open serial",
+                ))
+            }
+        }
+        (
+            TransportAddress::Usb {
+                transport,
+                selection,
+            },
+            settings,
+        ) => {
+            #[cfg(windows)]
+            {
+                let path = crate::inventory::resolve(transport, &selection, deadline)?;
+                match settings {
+                    ChannelSettings::Serial(serial) => Ok(Box::new(SystemChannel {
+                        device: Some(windows_serial::Serial::open_path(&path, serial, deadline)?),
+                    })),
+                    ChannelSettings::Hid { input, output } => Ok(Box::new(
+                        windows_hid::HidChannel::open(&path, input, output, deadline)?,
+                    )),
+                    ChannelSettings::Tcp => Err(TransportError::new(
+                        TransportErrorKind::Settings(SettingsProblem::TransportMismatch),
+                        "open",
+                    )),
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (transport, selection, settings);
+                Err(TransportError::new(
+                    TransportErrorKind::Unsupported,
+                    "open USB",
                 ))
             }
         }
@@ -220,7 +254,12 @@ mod open_tests {
         let now = Instant::now();
         for (address, settings, deadline, expected) in [
             (com, serial, now, TransportErrorKind::Timeout),
-            (tcp, ChannelSettings::Tcp, now, TransportErrorKind::Timeout),
+            (
+                tcp.clone(),
+                ChannelSettings::Tcp,
+                now,
+                TransportErrorKind::Timeout,
+            ),
             (
                 tcp,
                 serial,

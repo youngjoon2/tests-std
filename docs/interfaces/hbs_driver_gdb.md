@@ -1,0 +1,19 @@
+# hbs_driver_gdb · 계약 40
+
+hbs-driver-gdb는 사용자가 선택한 디버거 역할을 GDB Remote Serial Protocol 상대에 연결하는 창 없는 어댑터다. 프로세스 통로·안전 계획·EOF는 hbs_adapter, 장비 TCP는 hbs_transport가 소유한다. 한 번에 하나의 응답을 기다린다. 한계를 벗어난 호출과 불완전하거나 모르는 응답에는 장비나 타깃 상태의 성공값을 만들지 않는다.
+
+## 전송과 상태
+
+정상 패킷은 달러 기호, 전송 페이로드, #과 16진수 두 자리 합계로 이루어진다. 합계에는 탈출 바이트가 포함된다. ack와 상태 응답은 독립 사건이다. ACK를 받은 것만으로 정지·연결 해제·쓰기를 확인하지 않는다. 쓰기 뒤 무응답·체크섬 거부는 전달 결과 미확인으로 남긴다. 같은 작업을 자동 재전송하지 않는다. 단위가 1바이트인 타깃과 설정이 명시된 메모리 형식만 처리한다. 원격 셸 및 사용자 문자열을 그대로 실행하는 통로는 제공하지 않는다. [RSP 공식 규격](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Remote-Protocol.html)
+
+엔진의 기본 debugger@1 선언을 따른다. 타깃별 reset과 레지스터 번호·쓰기 폭·엔디언·브레이크포인트 종류는 설정·공개 선언이 있을 때만 사용한다. 확인되지 않은 장비에서 qSupported에 없는 확장 기능을 있다고 표시하지 않는다. ELF 심벌은 명시된 입력의 정적 심벌/문자열 테이블에서 얻는다. 임의 코드를 장비에 보내 심벌을 찾지 않는다. flash는 장비가 알린 배치·지원 범위, 이미지와 엔진 가드를 만족할 때만 가능하다. [RSP 패킷](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Packets.html)
+
+## 적합성
+
+[손 바이트](../../fixtures/s5/debugger/rsp.lines)는 상태 문의·정지 답과 4바이트 메모리 읽기, ack를 각각 구분한다. GDB·서버 소스는 사용하지 않는다. 한도 있는 testkit 상대의 EOF, 잘린 응답, 오류·기한·안전 전용 재열기를 확인한다. 정보가 부족한 타깃은 사전에 거부한다. 루프백 확인의 능력 수준은 자기 시뮬레이션과 일치까지다.
+
+고정 주소 ELF 실행 파일에서 선언된 객체 심벌의 주소·크기·바이트 순서와 기계를 읽는다. 재배치 기준이 필요한 파일, 중복 정의, 범위를 벗어난 섹션과 심벌은 진단한다. [ELF gABI 심벌 표](https://gabi.xinuos.com/elf/05-symtab.html)
+
+타깃 표현은 벤치에서 명시한 바이트 순서와 팩 목록의 target_layout 파일에서 온다. 1판은 레지스터 이름·번호·바이트 폭·쓰기 허용·PC 여부, 스칼라 자료 구간, 중단점 방식·크기, 단일 타깃의 reset 서버를 선언한다. 엔진의 DUT 식별·주소 구간 검사 뒤에도 드라이버가 스칼라 전체 구간과 자료 레지스터 쓰기 권한을 확인한다. PC의 직접 쓰기를 거부한다. T 응답에 실제 번호의 레지스터가 있을 때만 정지 사건에 PC를 적는다. [손 타깃 선언](../../fixtures/s5/debugger/target-layout.toml)
+
+reset은 전용 타깃으로 선언된 서버에 맞는 고정 동작을 선택한다. 확인이 필요한 정지는 별도 정지 응답을 읽는다. [OpenOCD](https://openocd.org/doc/html/General-Commands.html) · [pyOCD](https://pyocd.io/docs/command_reference.html) · [SEGGER](https://kb.segger.com/J-Link_GDB_Server)

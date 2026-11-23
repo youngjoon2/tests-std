@@ -27,6 +27,17 @@ impl Serial {
         settings: SerialSettings,
         deadline: Instant,
     ) -> Result<Self, TransportError> {
+        Self::open_path(
+            std::path::Path::new(&format!(r"\\.\COM{com}")),
+            settings,
+            deadline,
+        )
+    }
+    pub(super) fn open_path(
+        path: &std::path::Path,
+        settings: SerialSettings,
+        deadline: Instant,
+    ) -> Result<Self, TransportError> {
         let settings = settings.to_dcb().map_err(|reason| {
             TransportError::new(TransportErrorKind::Settings(reason), "open serial")
         })?;
@@ -36,7 +47,7 @@ impl Serial {
             .read(true)
             .write(true)
             .share_mode(0)
-            .open(format!(r"\\.\COM{com}"))
+            .open(path)
             .map_err(|error| io_error(error, "open serial", true))?;
         let channel = Self {
             file,

@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) mod command;
+mod command_test;
 mod projection;
 mod testing;
 mod trust;

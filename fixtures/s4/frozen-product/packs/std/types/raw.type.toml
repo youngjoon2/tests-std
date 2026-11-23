@@ -1,0 +1,16 @@
+type = "raw@1"
+per_channel = false
+safe = "none"
+twin = "none"
+
+[verb.send]
+effect = "unguarded"
+[verb.send.param.data]
+type = "bytes"
+
+[verb.query]
+effect = "unguarded"
+[verb.query.param.data]
+type = "bytes"
+[verb.query.output.reply]
+type = "bytes"

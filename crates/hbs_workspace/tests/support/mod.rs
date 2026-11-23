@@ -292,6 +292,14 @@ pub fn product_place(scratch: &Scratch) -> PathBuf {
     copy_folder(scratch, &hbs_files::fixtures::product_place(), "packs")
 }
 
+pub fn frozen_product_place(scratch: &Scratch) -> PathBuf {
+    copy_folder(
+        scratch,
+        &hbs_files::fixtures::frozen_product_place(),
+        "packs",
+    )
+}
+
 /// Every file under `folder`: its path relative to `folder` with `/` between the segments, and
 /// its bytes, sorted by path.
 pub fn files_under(folder: &Path) -> Vec<(String, Vec<u8>)> {

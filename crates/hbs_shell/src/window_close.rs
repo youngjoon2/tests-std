@@ -55,9 +55,36 @@ pub enum WindowEvent {
 pub enum CloseCancel {
     /// The answer was `취소`, or `escape`.
     Answered,
+    /// The session changed before the close finished.
+    SessionChanged,
+    /// The host could not confirm a safe end for the session.
+    SafetyUnconfirmed { reason: crate::OneLine },
     /// During a pending close the registrant reported that the save of `tab` did not write.
     SaveFailed { tab: TabId },
     /// During a pending close `tab` was edited: it became dirty, or it was still dirty when its
     /// save was reported.
     Edited { tab: TabId },
 }
+
+/// An accepted request to put one bench session into a confirmed safe state and close it.
+/// Only a reply carrying this same request can continue a window close.
+#[derive(Clone, Debug)]
+pub struct BenchCloseRequest(std::rc::Rc<u64>);
+
+impl BenchCloseRequest {
+    pub(crate) fn new(session: u64) -> Self {
+        Self(std::rc::Rc::new(session))
+    }
+
+    pub fn session(&self) -> u64 {
+        *self.0
+    }
+}
+
+impl PartialEq for BenchCloseRequest {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for BenchCloseRequest {}

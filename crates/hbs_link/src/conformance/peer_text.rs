@@ -23,6 +23,27 @@ fn literal(text: &str, binary: bool) -> String {
 
 fn valid(text: &str, format: &ValueFormat) -> bool {
     match format {
+        ValueFormat::SlcanId { extended } => {
+            let (len, limit) = match text.as_bytes().first() {
+                Some(b't') if !*extended => (4, 2047),
+                Some(b'T') if *extended => (9, 536870911),
+                _ => return false,
+            };
+            text.len() == len
+                && text[1..].bytes().all(|n| n.is_ascii_hexdigit())
+                && u32::from_str_radix(&text[1..], 16).is_ok_and(|v| v <= limit)
+        }
+        ValueFormat::SlcanDlc => matches!(text.as_bytes(), [b'0'..=b'8']),
+        ValueFormat::SlcanOctets => {
+            text.len() <= 16
+                && text.len().is_multiple_of(2)
+                && text.bytes().all(|c| c.is_ascii_hexdigit())
+        }
+        ValueFormat::SlcanData => text.split_at_checked(1).is_some_and(|(dlc, rest)| {
+            valid(dlc, &ValueFormat::SlcanDlc)
+                && rest.len() == usize::from(dlc.as_bytes()[0] - b'0') * 2
+                && valid(rest, &ValueFormat::SlcanOctets)
+        }),
         ValueFormat::Natural => !text.contains(['\r', '\n']),
         ValueFormat::Word => !text.is_empty() && !text.chars().any(char::is_whitespace),
         ValueFormat::Hex { width } => {
@@ -177,6 +198,33 @@ pub(super) fn render(
                     None
                 };
                 let text = match format {
+                    ValueFormat::SlcanId { extended } => {
+                        let id = raw
+                            .parse::<u32>()
+                            .map_err(|_| "peer: invalid CAN identifier")?;
+                        match (*extended, id) {
+                            (false, 0..=2047) => format!("t{id:03X}"),
+                            (true, 0..=536870911) => format!("T{id:08X}"),
+                            _ => return Err("peer: CAN identifier out of range".into()),
+                        }
+                    }
+                    ValueFormat::SlcanDlc => {
+                        if !valid(&raw, format) {
+                            return Err("peer: invalid DLC".into());
+                        }
+                        raw
+                    }
+                    ValueFormat::SlcanData | ValueFormat::SlcanOctets => {
+                        if !valid(&raw, &ValueFormat::SlcanOctets) {
+                            return Err("peer: invalid CAN data".into());
+                        }
+                        let digits = raw.to_ascii_uppercase();
+                        if *format == ValueFormat::SlcanData {
+                            format!("{}{digits}", digits.len() / 2)
+                        } else {
+                            digits
+                        }
+                    }
                     ValueFormat::Natural | ValueFormat::Word => mapped.unwrap_or(&raw).to_owned(),
                     ValueFormat::Decimal { precision, .. } => decimal(&raw, *precision)?,
                     ValueFormat::Hex { width } => {

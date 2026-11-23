@@ -1,5 +1,5 @@
 id = "std"
-version = "0.3.0"
+version = "0.4.0"
 host_api = "^1"
 license = "LicenseRef-hbstudio"
 files = [

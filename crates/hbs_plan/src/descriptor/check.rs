@@ -164,10 +164,17 @@ pub(super) fn validate(
             }
         }
         if let Some((params, fields)) = check.member(stream.name.range, members, groups) {
-            check.send(&stream.start, &common, &params);
-            let mut stop_fields = common.clone();
-            stop_fields.extend(templates::params(&params));
-            check.template(&stream.stop, TemplateContext::Send, &stop_fields);
+            if let Some((start, stop)) = &stream.commands {
+                check.send(start, &common, &params);
+                let mut stop_fields = common.clone();
+                stop_fields.extend(templates::params(&params));
+                check.template(stop, TemplateContext::Send, &stop_fields);
+            } else if params.iter().any(|p| p.required) {
+                check.bad(
+                    stream.name.range,
+                    "passive subscription cannot supply required command parameters",
+                );
+            }
             check.reply(&stream.reply, &fields, &stream.map);
         }
     }
@@ -205,6 +212,10 @@ pub(super) fn validate(
         fields.sort_by(|a, b| a.0.cmp(&b.0));
         fields.dedup();
         check.reply(&exchange.reply, &fields, &exchange.map);
+    }
+    if let Some(open) = &descriptor.normal_open {
+        check.send(&open.query, &device_common, &[]);
+        check.reply(&open.reply, &Vec::new(), &open.map);
     }
     if let Some(kick) = &descriptor.kick {
         check.send(kick, &device_common, &[]);

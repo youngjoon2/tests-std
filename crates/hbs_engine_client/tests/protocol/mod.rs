@@ -233,11 +233,15 @@ fn diagnostic_bytes_are_separate_from_protocol_and_the_terminal_event() {
         return;
     }
     let executable = install("diagnostic", "hbs-transcript 1\n? not a directive\n");
-    let (_control, mut events) = launched(&executable);
-    let mut bytes = Vec::new();
+    let (control, mut events) = launched(&executable);
+    let mut bytes = hbs_testkit::StreamedStderr::default();
     loop {
         match event(&mut events) {
-            ClientEvent::Stderr(part) => bytes.extend(part),
+            ClientEvent::Stderr(part) => bytes.push(&part),
+            ClientEvent::StderrDropped(loss) => {
+                assert!(!loss.overflowed);
+                bytes.dropped(loss.bytes);
+            }
             ClientEvent::Ended(EngineEnd::Transport(hbs_rpc::EndReason::StdoutClosed)) => break,
             other => panic!("{other:?}"),
         }
@@ -246,6 +250,8 @@ fn diagnostic_bytes_are_separate_from_protocol_and_the_terminal_event() {
         "replay peer: script {}: line 2: not a `> ` or `< ` line, `! exit <code>` or `! hold`\n",
         hbs_testkit::peer::script_path(&executable).display()
     );
-    assert_eq!(bytes, expected.as_bytes());
     assert_eq!(block_on(events.next_event()), Ok(None));
+    let loss = block_on(control.final_stderr_loss()).unwrap();
+    bytes.finish(loss.bytes, loss.overflowed);
+    bytes.assert_bytes(expected);
 }

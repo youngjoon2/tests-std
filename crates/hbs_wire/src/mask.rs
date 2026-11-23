@@ -37,8 +37,15 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
     if let Some(params) = member(&node, "params") {
         match method {
             Some(Method::Initialize) => targets.extend(within(params, &["client", "version"])),
-            Some(Method::Start) => {
-                for key in ["tests", "profile_chain"] {
+            Some(which @ (Method::Start | Method::Connect | Method::Inspect)) => {
+                let keys: &[&str] = if which == Method::Start {
+                    targets.extend(member(params, "output_parent"));
+                    &["tests", "profile_chain"]
+                } else {
+                    targets.extend(within(params, &["bench", "path"]));
+                    &["profile_chain"]
+                };
+                for key in keys {
                     if let Some(Node {
                         kind: Kind::Array(inputs),
                         ..
@@ -47,7 +54,6 @@ pub(crate) fn control_line(line: &str) -> Result<String, WireError> {
                         targets.extend(inputs.iter().filter_map(|input| member(input, "path")));
                     }
                 }
-                targets.extend(member(params, "output_parent"));
             }
             Some(Method::Stop | Method::Credit) => targets.extend(member(params, "run")),
             Some(Method::Progress) => {

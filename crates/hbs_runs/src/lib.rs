@@ -1,5 +1,6 @@
-//! Contract 36. Model of one simulation run, its immutable result and the history.
+//! Contracts 36–37. A selected run, its recorded evidence and its history.
 mod control;
+pub mod debug;
 mod load;
 mod result;
 pub use result::*;
@@ -28,7 +29,51 @@ pub struct RunInputFile {
     pub digest: Digest,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunTarget {
+    Simulated,
+    Bench { session: u64 },
+}
+
+impl RunTarget {
+    pub fn source(&self) -> Source {
+        match self {
+            Self::Simulated => Source::Simulated,
+            Self::Bench { .. } => Source::Bench,
+        }
+    }
+}
+
+/// A recorded refusal stops at its own stage, even if the requested target was a bench.
+pub fn stage_text(target: Source, refusal: Option<hbs_record::RefusalStage>) -> gpui::SharedString {
+    match refusal {
+        Some(stage) => refusal_stage_text(stage.as_str()),
+        None => match target {
+            Source::Simulated => "시뮬레이션 실행".into(),
+            Source::Bench => "벤치 실행".into(),
+        },
+    }
+}
+fn refusal_stage_text(word: &str) -> gpui::SharedString {
+    use hbs_record::RefusalStage;
+    match RefusalStage::parse(word) {
+        Some(RefusalStage::StaticCheck) => "정적 검사".into(),
+        Some(RefusalStage::Preflight) => "사전 점검".into(),
+        Some(RefusalStage::BenchSession) => "벤치 실행".into(),
+        _ => format!("이 버전이 모르는 값 {word}").into(),
+    }
+}
+#[cfg(test)]
+#[test]
+fn an_unrecognized_refusal_stage_retains_the_original_word() {
+    assert_eq!(
+        refusal_stage_text("future_review").as_ref(),
+        "이 버전이 모르는 값 future_review"
+    );
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRequest {
+    pub target: RunTarget,
     pub file: RunInputFile,
     pub scope: RunScope,
     /// Leaf first, each parent follows its child. Supplied by the saved input resolver.
@@ -93,6 +138,7 @@ pub struct RunEntry {
     pub folder: Arc<Path>,
     pub started_utc: Arc<str>,
     pub target: Option<Source>,
+    pub refusal: Option<hbs_record::RefusalStage>,
     pub source: Option<Source>,
     pub state: EntryState,
 }

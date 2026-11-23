@@ -216,6 +216,9 @@ impl Run {
                 if cleanup {
                     // Cleanup is already bounded by its one absolute deadline. A control
                     // loss marks that cleanup but still lets its remaining releases run.
+                    if let Some(session) = &mut self.session {
+                        session.revoke(cx, now, RevocationReason::SafetyRequested, &mut out);
+                    }
                     self.control.stops = self.control.stops.max(1);
                 } else {
                     self.emergency = Some(reason("control_lost", loss.as_str()));
@@ -257,11 +260,10 @@ impl Run {
                     );
                     state.unavailable = Some(detail.clone());
                     for role in &state.description.roles {
-                        if state
-                            .plan
-                            .iter()
-                            .any(|entry| role.channels.contains(&entry.channel))
-                        {
+                        if state.plan.iter().any(|entry| {
+                            role.endpoint == entry.endpoint
+                                && role.channels.contains(&entry.channel)
+                        }) {
                             self.ended.retain(|ended| *ended != role.role);
                             for channel in &role.channels {
                                 out.push(Effect::Record(EventBody::EndState(
@@ -535,8 +537,10 @@ impl Run {
             let plan: Vec<_> = state
                 .plan
                 .iter()
-                .filter(|entry| role.channels.contains(&entry.channel))
-                .cloned()
+                .filter(|entry| {
+                    role.endpoint == entry.endpoint && role.channels.contains(&entry.channel)
+                })
+                .map(crate::SessionPlanEntry::record)
                 .collect();
             let nothing = if plan.is_empty() {
                 match &cx.role(&role.role)?.safe {

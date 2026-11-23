@@ -1,0 +1,22 @@
+version = 1
+data = [{ first = 4096, last = 4099 }]
+
+[register.counter]
+number = 2
+bytes = 2
+writable = true
+pc = false
+
+[register.position]
+number = 7
+bytes = 4
+writable = false
+pc = true
+
+[breakpoint]
+kind = "hardware"
+size = 2
+
+[reset]
+server = "pyocd"
+dedicated_target = true

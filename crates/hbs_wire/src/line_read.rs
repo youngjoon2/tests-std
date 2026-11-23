@@ -55,6 +55,18 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "subscribe" => EventBody::Subscribe(subscribe(f)?),
         "mark" => EventBody::Mark(mark(f)?),
         "event" => EventBody::Stream(r.stream(f)?),
+        "command_value" => EventBody::CommandValue(hbs_record::CommandValue {
+            step: step(f)?,
+            command: f.string("command")?,
+            label: f.string("label")?,
+            value: f.object("value", |v| r.line_value(v))?,
+            origin: f
+                .opt_string("origin")?
+                .map(|word| Origin::parse(&word).ok_or(WireError::WrongType { field: "origin" }))
+                .transpose()?,
+            at: Nanos(f.u64("at")?),
+            clock: f.parsed("clock", ClockName::parse)?,
+        }),
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
         "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"
@@ -620,7 +632,22 @@ impl Reader<'_> {
             })?,
             None => Vec::new(),
         };
+        let session = if stage == RefusalStage::BenchSession {
+            if !diagnostics.is_empty() || !preflight.is_empty() {
+                return Err(WireError::WrongType { field: "stage" });
+            }
+            Some(fields.object("reason", |fields| {
+                Ok(hbs_record::BenchRefusal {
+                    kind: fields.parsed("kind", hbs_record::BenchRefusalKind::parse)?,
+                    detail: fields.string("detail")?,
+                })
+            })?)
+        } else {
+            excluded(fields, "reason")?;
+            None
+        };
         Ok(Refused {
+            session,
             stage,
             diagnostics,
             preflight,

@@ -1,0 +1,55 @@
+type = "relay@1"
+per_channel = true
+
+[safe.position.open]
+verb = "open"
+confirm = "state == open"
+[safe.position.closed]
+verb = "close"
+confirm = "state == closed"
+
+[verb.close]
+effect = { toward_safe = "de_energize", otherwise = "energize" }
+confirmed_by = "state"
+pair = "contact"
+
+[verb.open]
+effect = { toward_safe = "de_energize", otherwise = "energize" }
+confirmed_by = "state"
+pair = "contact"
+
+[reading.state]
+class = "level"
+values = ["closed", "open", "unknown"]
+not_known = ["unknown"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[group.readback]
+
+[group.pulse.verb.pulse]
+effect = "energize"
+pair = "contact"
+timing = "device_timed"
+timed_by = "width"
+[group.pulse.verb.pulse.param.width]
+type = "duration"
+
+[group.metering.reading.current]
+class = "level"
+unit = "A"
+origin = "measured"
+poll_period = "100 ms"
+
+[twin]
+state = { state = "open" }
+groups = ["readback", "pulse"]
+[twin.verb.close]
+set = { state = "closed" }
+[twin.verb.open]
+set = { state = "open" }
+[twin.verb.pulse]
+set = { state = "closed" }
+later = [{ after = "{width}", set = { state = "open" } }]
+[twin.reading.state]
+value = "state"

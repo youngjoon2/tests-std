@@ -208,8 +208,8 @@ fn the_complete_hand_file_preserves_all_structural_declarations() {
     assert_eq!(stream.name.value.as_str(), "sample");
     assert_eq!(
         (
-            stream.start.text.as_str(),
-            stream.stop.text.as_str(),
+            stream.commands.as_ref().unwrap().0.text.as_str(),
+            stream.commands.as_ref().unwrap().1.text.as_str(),
             stream.reply.text.as_str()
         ),
         ("STREAM 1", "STREAM 0", "value {voltage:dec(3,V)}")

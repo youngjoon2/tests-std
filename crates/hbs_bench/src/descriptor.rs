@@ -20,8 +20,12 @@ pub struct Descriptor {
     pub transport: Option<TransportSettings>,
     pub settings: Vec<ParamSchema>,
     pub target: Vec<ParamSchema>,
+    /// An explicit template designation never grants trust or device verification.
+    pub unverified_template: bool,
     pub open_effects: Vec<Spanned<OpenEffect>>,
     pub identify: IdentifyDecl,
+    /// A declared exchange made after identification and only in normal open mode.
+    pub normal_open: Option<Exchange>,
     pub verbs: Vec<VerbTemplate>,
     pub readings: Vec<ReadingTemplate>,
     /// A consistency assertion only. Safety always executes the type-selected verb.
@@ -51,6 +55,7 @@ pub enum FramingKind {
     Scpi,
     HexFrame,
     ModbusRtu,
+    Slcan,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +102,7 @@ pub enum SettingAtom {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenEffect {
     ControlLines,
+    BusOn,
     Bytes,
     Reset,
 }
@@ -147,8 +153,8 @@ pub struct HealthTemplate {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamTemplate {
     pub name: Spanned<Name>,
-    pub start: Template,
-    pub stop: Template,
+    /// None denotes an explicitly passive subscription: no start or stop bytes.
+    pub commands: Option<(Template, Template)>,
     pub reply: Template,
     pub map: Vec<WordMap>,
 }
@@ -162,6 +168,8 @@ pub struct VendorVerb {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SimTable {
+    /// Handwritten spontaneous message bodies, keyed by passive subscription.
+    pub samples: Vec<(Spanned<Name>, Spanned<String>)>,
     pub per_channel: bool,
     pub state: Vec<(Spanned<Name>, Spanned<SettingAtom>)>,
     pub rules: Vec<SimRule>,

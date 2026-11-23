@@ -26,6 +26,7 @@ mod ending;
 mod requests;
 
 enum ActiveKind {
+    Discover,
     Open(OpenMode),
     Invoke(device::Invoke),
     Store,

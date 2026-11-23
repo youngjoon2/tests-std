@@ -7,6 +7,12 @@ use std::time::Duration;
 
 impl Station {
     fn publish(&mut self, state: SessionState, cx: &mut Context<Self>) {
+        if matches!(
+            state,
+            SessionState::ControlEnded(_) | SessionState::Ending | SessionState::Ended(_)
+        ) {
+            self.bench_control_lost();
+        }
         Arc::make_mut(&mut self.snapshot).session = state;
         cx.emit(StationEvent::Changed(self.snapshot()));
     }
@@ -30,6 +36,7 @@ impl Station {
         let snapshot = Arc::make_mut(&mut self.snapshot);
         self.abandoned = false;
         snapshot.generation = generation;
+        snapshot.bench = BenchSnapshot::default();
         snapshot.engine = Ok(place.clone());
         self.publish(SessionState::Starting, cx);
         let opening = cx.background_spawn(async move {
@@ -78,7 +85,7 @@ impl Station {
             control.close();
             None
         } else {
-            Some(control.handshake(PeerInfo {
+            Some(control.handshake_bench(PeerInfo {
                 name: "hbstudio".into(),
                 version: env!("CARGO_PKG_VERSION").into(),
             }))
@@ -111,6 +118,13 @@ impl Station {
                 if this
                     .update(cx, |s, cx| {
                         if s.snapshot.generation == generation {
+                            if let ClientEvent::Bench(report) = &event
+                                && Arc::make_mut(&mut s.snapshot)
+                                    .bench
+                                    .observed(report.clone())
+                            {
+                                cx.emit(StationEvent::Changed(s.snapshot()));
+                            }
                             cx.emit(StationEvent::Control {
                                 generation,
                                 event: Arc::new(event),
@@ -134,6 +148,7 @@ impl Station {
                 }
                 match result {
                     Ok(_) if matches!(s.snapshot.session, SessionState::Starting) => {
+                        s.bench_port = Some(handle.clone());
                         s.publish(SessionState::Ready, cx);
                         let sender = handle.clone();
                         s.start_heartbeat(generation, move || sender.borrow().heartbeat(), cx);

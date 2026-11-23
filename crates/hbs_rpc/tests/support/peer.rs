@@ -568,6 +568,10 @@ fn rpc(mode: &str) {
             serve_intake();
             return;
         }
+        "serve_callback" | "serve_callback_eof" => {
+            serve_callback(mode == "serve_callback_eof");
+            return;
+        }
         "serve_notes" => {
             serve_notes();
             return;
@@ -878,4 +882,46 @@ fn serve_reserve(reserve: usize, extra: bool) {
             .collect::<Vec<_>>()
     );
     server.close_output();
+}
+
+fn serve_callback(close: bool) {
+    let (server, mut events) = serve_stdio(DevicePolicy {
+        classify,
+        reserve: 1,
+    })
+    .unwrap();
+    let Some(Event::Message(msg)) = next_event(&mut events) else {
+        panic!("outer request missing")
+    };
+    let MessageKind::Request { id, method } = msg.kind else {
+        panic!("outer request required")
+    };
+    assert_eq!(method, "outer");
+    let first = server.request("first", None).unwrap();
+    let second = server.request("second", None).unwrap();
+    assert_eq!(first.id, id);
+    assert_ne!(second.id, id);
+    if close {
+        for pending in [first, second] {
+            assert!(matches!(
+                block_on(pending),
+                Err(RequestError::NoResponse(EndReason::InputClosed))
+            ));
+        }
+        assert_eq!(
+            server.request("late", None).err().unwrap().kind,
+            ErrorKind::Closed
+        );
+    } else {
+        assert_eq!(
+            block_on(second).unwrap().field("result").unwrap().get(),
+            "22"
+        );
+        assert_eq!(
+            block_on(first).unwrap().field("result").unwrap().get(),
+            "11"
+        );
+    }
+    block_on(server.respond(&id, Outcome::Result(&raw("33"))).unwrap()).unwrap();
+    assert_eq!(block_on(server.termination()), EndReason::InputClosed);
 }

@@ -1,6 +1,11 @@
 //! Engine control over parent stdio (contract 33c, `hbs_wire.md` 25).
 //! Progress is a coalesced position, never a verdict. A start is never retried.
 
+mod bench;
+pub use crate::discovery::{
+    CANDIDATES_MAX, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, DiscoveryResult,
+};
+pub use bench::*;
 mod shapes;
 pub use shapes::*;
 
@@ -35,7 +40,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 8, {
+spelling_table!(Method, 17, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -44,33 +49,150 @@ spelling_table!(Method, 8, {
     Credit => "run.credit",
     Finished => "run.finished",
     Shutdown => "engine.shutdown",
+    Discover => "bench.discover",
+    Inspect => "bench.preflight",
+    Connect => "bench.connect",
+    Arm => "bench.arm",
+    Keep => "bench.keep",
+    MakeSafe => "bench.safe",
+    CloseBench => "bench.close",
+    IssuePermit => "bench.permit",
+    BenchChanged => "bench.changed",
 });
 
 impl Method {
     pub fn direction(&self) -> Direction {
         match self {
-            Self::Progress | Self::Finished => Direction::EngineToClient,
+            Self::Progress | Self::Finished | Self::BenchChanged => Direction::EngineToClient,
             _ => Direction::ClientToEngine,
         }
     }
 
     pub fn kind(&self) -> MessageKind {
         match self {
-            Self::Initialize | Self::Start | Self::Stop | Self::Shutdown => MessageKind::Request,
-            _ => MessageKind::Notification,
+            Self::Heartbeat
+            | Self::Progress
+            | Self::Credit
+            | Self::Finished
+            | Self::BenchChanged => MessageKind::Notification,
+            _ => MessageKind::Request,
         }
     }
 
     pub fn class(&self) -> MessageClass {
         match self {
-            Self::Stop => MessageClass::Urgent,
+            Self::Stop | Self::MakeSafe | Self::CloseBench => MessageClass::Urgent,
             Self::Heartbeat | Self::Credit => MessageClass::Flow,
             _ => MessageClass::Normal,
         }
     }
 }
 
-spelling_table!(Target, 1, {Simulated => "simulated"});
+spelling_table!(Target, 2, {Simulated => "simulated", Bench => "bench"});
+spelling_table!(EvidenceKind, 59, {
+    BenchName => "bench_name",
+    ProfileName => "profile_name",
+    DeclaredIdle => "declared_idle",
+    DeclaredPause => "declared_pause",
+    Unguarded => "unguarded",
+    RoleType => "role_type",
+    Feeds => "feeds",
+    Switches => "switches",
+    SafePosition => "safe_position",
+    RoleLimit => "role_limit",
+    FlashRegion => "flash_region",
+    ProfileValue => "profile_value",
+    DeclaredOrder => "declared_order",
+    Image => "image",
+    Driver => "driver",
+    PackVersion => "pack_version",
+    OpenEffects => "open_effects",
+    PackTrust => "pack_trust",
+    Address => "address",
+    IdentityField => "identity_field",
+    Wiring => "wiring",
+    OpenSent => "open_sent",
+    OpenReceived => "open_received",
+    ControlLine => "control_line",
+    Groups => "groups",
+    IdentityRaw => "identity_raw",
+    ProtectionReadback => "protection_readback",
+    RatingMin => "rating_min",
+    RatingMax => "rating_max",
+    Verification => "verification",
+    DeadlineMs => "deadline_ms",
+    T1Ms => "t1_ms",
+    T2Ms => "t2_ms",
+    EofDeadlineMs => "eof_deadline_ms",
+    LatencyMs => "latency_ms",
+    InJob => "in_job",
+    KillOnClose => "kill_on_close",
+    Breakaway => "breakaway",
+    EffectiveOrder => "effective_order",
+    PauseNs => "pause_ns",
+    IdleNs => "idle_ns",
+    PlanStored => "plan_stored",
+    WorstSafeMs => "worst_safe_ms",
+    HardwareProtection => "hardware_protection",
+    SoftwareOnly => "software_only",
+    ProtectionRequest => "protection_request",
+    ReadbackMember => "readback_member",
+    ArmingCall => "arming_call",
+    CallResult => "call_result",
+    CallValue => "call_value",
+    SafeRevision => "safe_revision",
+    SafeOutcome => "safe_outcome",
+    SafeTarget => "safe_target",
+    DelayMs => "delay_ms",
+    GraceMs => "grace_ms",
+    ConnectionFact => "connection_fact",
+    DeviceFact => "device_fact",
+    ChannelFact => "channel_fact",
+    AdapterVersion => "adapter_version",
+});
+spelling_table!(EvidenceSource, 7, {
+    BenchFile => "bench_file",
+    Profile => "profile",
+    DriverDeclaration => "driver_declaration",
+    Engine => "engine",
+    BenchDriver => "bench_driver",
+    File => "file",
+    HostRecord => "host_record",
+});
+spelling_table!(BenchPhase, 8, {
+    Disarmed => "disarmed",
+    Armed => "armed",
+    Running => "running",
+    Paused => "paused",
+    MakingSafe => "making_safe",
+    SafeConfirmed => "safe_confirmed",
+    SafeCommanded => "safe_commanded",
+    SafeUnconfirmed => "safe_unconfirmed",
+});
+
+spelling_table!(DevicePhase, 7, {
+    Disconnected => "disconnected",
+    Connecting => "connecting",
+    Connected => "connected",
+    Mismatch => "identity_mismatch",
+    Unverified => "identity_unverifiable",
+    NoResponse => "unresponsive",
+    Unknown => "unknown",
+});
+
+spelling_table!(DeviceIdentity, 4, {
+    Matched => "matched",
+    Undeclared => "not_declared",
+    Unverifiable => "unverifiable",
+    Mismatched => "mismatched",
+});
+
+spelling_table!(ChannelOutcome, 4, {
+    Confirmed => "confirmed",
+    Commanded => "commanded",
+    Failed => "failed",
+    Unknown => "unknown",
+});
 spelling_table!(FrameKind, 3, {Test => "test", Group => "group", Step => "step"});
 spelling_table!(StartKind, 2, {Started => "started", NotStarted => "not_started"});
 spelling_table!(RefusalKind, 4, {
@@ -98,7 +220,7 @@ impl ErrorKind {
 }
 
 /// Exact mask paths, relative to the message body. Only the listed message shapes apply.
-pub const MASKED_TRANSCRIPT_FIELDS: [&str; 10] = [
+pub const MASKED_TRANSCRIPT_FIELDS: [&str; 11] = [
     "client.version",
     "engine.version",
     "run",
@@ -109,6 +231,7 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 10] = [
     "output_parent",
     "data.path",
     "data.run",
+    "bench.path",
 ];
 
 /// Replaces only the named variable values with `*`, preserving all remaining bytes.
@@ -116,3 +239,6 @@ pub const MASKED_TRANSCRIPT_FIELDS: [&str; 10] = [
 pub fn mask_transcript_line(line: &str) -> Result<String, WireError> {
     crate::mask::control_line(line)
 }
+
+mod monitor;
+pub use monitor::MonitorReading;

@@ -1,5 +1,7 @@
 //! Independent control protocol bodies; only JSON mechanics are shared with device bodies.
 
+#[path = "bench_control.rs"]
+mod bench_control;
 use super::*;
 use crate::control as c;
 
@@ -54,12 +56,20 @@ fn target(out: &mut Object<'_>, value: &Known<c::Target>) -> Result<(), WireErro
 impl Shape for c::Initialize {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.number("protocol", self.protocol);
-        out.object("client", |out| self.client.write(out))
+        out.object("client", |out| self.client.write(out))?;
+        if let Some(enabled) = self.bench_control {
+            out.bool("bench_control", enabled);
+        }
+        Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         Ok(Self {
             protocol: fields.u32("protocol")?,
             client: fields.object("client", PeerInfo::read)?,
+            bench_control: fields
+                .opt("bench_control")
+                .map(|value| value.bool("bench_control"))
+                .transpose()?,
         })
     }
 }
@@ -117,6 +127,17 @@ impl Shape for c::Selection {
         })
     }
 }
+fn check_bench_session(target: &Known<c::Target>, session: Option<u64>) -> Result<(), WireError> {
+    match (target, session) {
+        (Known::Known(c::Target::Bench), None) => Err(WireError::Missing {
+            field: "bench_session",
+        }),
+        (Known::Known(c::Target::Simulated), Some(_)) => Err(WireError::WrongType {
+            field: "bench_session",
+        }),
+        _ => Ok(()),
+    }
+}
 impl Shape for c::Start {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         for (key, files) in [
@@ -134,6 +155,10 @@ impl Shape for c::Start {
         }
         write_digest(out, "input_sha256", &self.input_sha256)?;
         target(out, &self.target)?;
+        check_bench_session(&self.target, self.bench_session)?;
+        if let Some(session) = self.bench_session {
+            out.number("bench_session", session);
+        }
         out.object("selection", |out| self.selection.write(out))?;
         out.string("output_parent", &self.output_parent);
         Ok(())
@@ -149,11 +174,18 @@ impl Shape for c::Start {
                 field: "profile_chain",
             });
         }
+        let target = known(fields, "target", c::Target::parse)?;
+        let bench_session = fields
+            .opt("bench_session")
+            .map(|v| v.u64("bench_session"))
+            .transpose()?;
+        check_bench_session(&target, bench_session)?;
         Ok(Self {
+            bench_session,
             tests,
             profile_chain,
             input_sha256: read_digest(fields, "input_sha256")?,
-            target: known(fields, "target", c::Target::parse)?,
+            target,
             selection: fields.object("selection", c::Selection::read)?,
             output_parent: fields.string("output_parent")?,
         })

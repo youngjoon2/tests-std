@@ -31,7 +31,7 @@ pub const KINDS: [(PlanKind, &str); 24] = [
     (PlanKind::EqNeedsTolerance, "eq-needs-tolerance"),
     (PlanKind::WindowFromSend, "window-from-send"),
     (PlanKind::DurationNotWholeNs, "duration-not-whole-ns"),
-    (PlanKind::NotSupportedYet, "not-supported-yet"),
+    (PlanKind::CallOutputUnavailable, "call-output-unavailable"),
 ];
 
 /// The severity of a kind, from the table of section 6: `unresolved` and `type-ambiguous`
@@ -64,5 +64,8 @@ fn every_kind_has_its_fixed_name() {
 #[test]
 fn the_subset_boundary_keeps_the_spelling_of_the_script_layer() {
     // One spelling for "valid HBT 1, not in this stage's subset" across the layers (plan C-7).
-    assert_eq!(PlanKind::NotSupportedYet.as_str(), "not-supported-yet");
+    assert_eq!(
+        PlanKind::CallOutputUnavailable.as_str(),
+        "call-output-unavailable"
+    );
 }

@@ -36,6 +36,9 @@ impl Assembly {
     pub(super) fn window_event(&mut self, event: &WindowEvent, cx: &mut Context<Self>) {
         match event {
             WindowEvent::CloseConfirmed => self.begin_quit(cx),
+            WindowEvent::CloseCancelled {
+                reason: hbs_shell::CloseCancel::SafetyUnconfirmed { reason },
+            } => self.notice(crate::NoticeLevel::Error, reason.as_str().to_owned(), cx),
             WindowEvent::CloseRequested | WindowEvent::CloseCancelled { .. } => {}
         }
     }

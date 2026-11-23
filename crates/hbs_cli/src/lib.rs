@@ -45,6 +45,7 @@ mod output;
 mod packs;
 #[cfg(test)]
 mod peer;
+pub mod probe_report;
 mod reply;
 mod run;
 mod run_bridge;
@@ -70,6 +71,6 @@ pub use run::{run, run_bench, run_bench_console};
 pub use stage_three::{
     ConsoleSignal, EngineCode, ExpectedInput, ImageOverride, PackEnableCode, PackEnableRequest,
     PackListCode, PackListRequest, PackTestCode, PackTestRequest, ProbeCode, ProbeRequest,
-    RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, engine_stdio,
-    pack_enable, pack_list, pack_test, probe, run_console, safe,
+    RunExpectations, RunRequirement, SafeCode, SafeRequest, console_input, engine, engine_at,
+    engine_stdio, pack_enable, pack_list, pack_test, probe, run_console, safe,
 };

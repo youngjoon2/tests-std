@@ -19,6 +19,9 @@
 //! never rewrites or deletes a run folder, an attachment or an input, and does not choose the
 //! run id or the start time (the caller does).
 
+mod cleanup;
+#[cfg(windows)]
+pub use cleanup::delete_selected;
 mod input;
 mod read;
 mod stage_three;
@@ -30,6 +33,7 @@ use hbs_schema::{Digest, Name};
 use hbs_wire::WireError;
 use std::path::{Path, PathBuf};
 
+pub use cleanup::{CleanupError, RunSelection, select_run};
 pub use read::{AttachmentLine, read_attachment, read_attachment_lines, read_run};
 pub use stage_three::{FoldedRun, RunEntry, fold_run, fold_run_with, list_runs, read_input};
 pub use store::{RunStore, create_run};

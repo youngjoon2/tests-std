@@ -1,7 +1,12 @@
 //! The simulation engine session. Contract 36 in docs/interfaces/hbs_station.md.
+mod bench;
+pub mod monitor;
+mod words;
+pub use words::{StatusWord, status_text};
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod session;
+pub use bench::*;
 use gpui::{Context, EventEmitter, Task};
 pub use hbs_engine_client::ControlMethod;
 use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
@@ -59,6 +64,7 @@ pub enum SessionState {
 pub struct StationSnapshot {
     pub engine: Result<EnginePlace, EngineUnavailable>,
     pub session: SessionState,
+    pub bench: BenchSnapshot,
     pub generation: u64,
 }
 
@@ -82,6 +88,8 @@ pub enum StationEvent {
 pub enum StationError {
     Unavailable(EngineUnavailable),
     SessionBusy,
+    BenchPending,
+    BenchDataStale,
     NoSession,
     GenerationExhausted,
 }
@@ -89,6 +97,8 @@ impl fmt::Display for StationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
+            Self::BenchDataStale => write!(f, "쓸 수 없음(현재 벤치 상태를 확인할 수 없음)"),
+            Self::BenchPending => write!(f, "쓸 수 없음(벤치 요청의 응답을 기다리는 중)"),
             Self::SessionBusy => write!(f, "쓸 수 없음(엔진 세션이 열려 있음)"),
             Self::GenerationExhausted => write!(f, "쓸 수 없음(세션 번호를 모두 사용함)"),
             Self::NoSession => write!(f, "쓸 수 없음(열린 엔진 세션 없음)"),
@@ -113,6 +123,8 @@ pub struct Station {
     control: Option<Rc<RefCell<EngineControl>>>,
     heartbeat: Option<Task<()>>,
     abandoned: bool,
+    bench_port: Option<Rc<RefCell<dyn hbs_engine_client::BenchControl>>>,
+    bench_serial: u64,
 }
 impl EventEmitter<StationEvent> for Station {}
 impl Station {
@@ -121,10 +133,13 @@ impl Station {
             control: None,
             heartbeat: None,
             abandoned: false,
+            bench_port: None,
+            bench_serial: 0,
             place: place.clone(),
             snapshot: Arc::new(StationSnapshot {
                 engine: place.ok_or(EngineUnavailable::NoPlace),
                 session: SessionState::Idle,
+                bench: BenchSnapshot::default(),
                 generation: 0,
             }),
         }
@@ -132,6 +147,13 @@ impl Station {
     /// The configured place survives a failed launch. A later explicit start checks it again.
     pub fn can_attempt_launch(&self) -> bool {
         self.place.is_some()
+    }
+    /// The ready handle for a request on an already-open engine.
+    pub fn ready_control(&self) -> Option<(u64, Rc<RefCell<EngineControl>>)> {
+        if self.snapshot.session != SessionState::Ready {
+            return None;
+        }
+        Some((self.snapshot.generation, self.control.clone()?))
     }
     pub fn snapshot(&self) -> Arc<StationSnapshot> {
         self.snapshot.clone()

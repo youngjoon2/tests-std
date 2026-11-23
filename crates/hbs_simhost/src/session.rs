@@ -321,7 +321,8 @@ impl Session {
             | Method::DeviceKick
             | Method::DeviceHealth
             | Method::TunnelWrite
-            | Method::TunnelRead => Err(Refusal::Unsupported),
+            | Method::TunnelRead
+            | Method::DriverDiscover => Err(Refusal::Unsupported),
         }
     }
 

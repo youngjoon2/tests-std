@@ -1,0 +1,31 @@
+id = "std"
+version = "0.3.0"
+host_api = "^1"
+license = "LicenseRef-hbstudio"
+files = [
+    "pack.toml",
+    "types/supply.type.toml",
+    "types/relay.type.toml",
+    "types/debugger.type.toml",
+    "types/console.type.toml",
+    "types/can.type.toml",
+    "types/raw.type.toml",
+]
+
+[[type]]
+file = "types/supply.type.toml"
+
+[[type]]
+file = "types/relay.type.toml"
+
+[[type]]
+file = "types/debugger.type.toml"
+
+[[type]]
+file = "types/console.type.toml"
+
+[[type]]
+file = "types/can.type.toml"
+
+[[type]]
+file = "types/raw.type.toml"

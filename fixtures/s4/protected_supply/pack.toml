@@ -1,0 +1,12 @@
+# hbs-pack 1 - scripted protective controls in a scratch bench
+id = "example.protected"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "supply.driver.toml"]
+[[driver]]
+id = "example.protected"
+implements = ["supply@1"]
+groups = ["protection", "watchdog"]
+transports = ["tcp"]
+descriptor = "supply.driver.toml"

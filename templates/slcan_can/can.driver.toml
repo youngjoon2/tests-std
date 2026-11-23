@@ -1,0 +1,59 @@
+# hbs-descriptor 2 - 템플릿(미검증)
+# ACCES CAN232+FD protocol v1.1, classical CAN only. This template never opens
+# the bus as a side effect of subscribing, changes bitrate, or enables autostart.
+# Normal open sends O after identification. Probe and safe-only leave the bus closed.
+# 115200 8N1, 250 ms and the in-memory peer settings are example choices.
+# The readback recognizes configuration 6 (500 kbit/s), classical CAN,
+# timestamps disabled, autostart disabled. Keep all other replies unresolved.
+# https://aiofiles.blob.core.windows.net/files/MANUALS/CAN232FD_Reference.html
+template_status = "unverified"
+framing = { kind = "slcan", terminator = "\r", reply_timeout = "250 ms" }
+transport = { kind = "serial", baud = 115200, data_bits = 8, parity = "none", stop_bits = "one", flow = "none", dtr = false, rts = false }
+open_effects = ["control_lines", "bytes", "bus_on"]
+identify = "none"
+
+[open]
+query = "O"
+reply = ""
+
+[verb.send]
+send = "{id:slcan_standard_id}{data:slcan_data}"
+reply = ""
+
+[verb.send_extended]
+send = "{id:slcan_extended_id}{data:slcan_data}"
+reply = ""
+
+[verb.bus_off]
+send = "C"
+reply = ""
+
+[reading.state]
+query = "f"
+reply = "f{state:word}6--0"
+map = { O = "on", C = "off" }
+
+[stream.frame]
+passive = true
+reply = "{id:slcan_standard_id}{dlc:slcan_dlc}{data:slcan_octets}"
+
+[stream.log]
+passive = true
+reply = "{id:slcan_standard_id}{dlc:slcan_dlc}{data:slcan_octets}"
+
+[stream.extended_frame]
+passive = true
+reply = "{id:slcan_extended_id}{dlc:slcan_dlc}{data:slcan_octets}"
+
+[stream.extended_log]
+passive = true
+reply = "{id:slcan_extended_id}{dlc:slcan_dlc}{data:slcan_octets}"
+
+[sim]
+state = { mode = "off" }
+samples = { frame = "t123200FF", log = "t123200FF", extended_frame = "T00000123200FF", extended_log = "T00000123200FF" }
+"{id:slcan_standard_id}{data:slcan_data}" = { reply_cases = { state = "mode", values = { on = "", off = "\u0007" } } }
+"{id:slcan_extended_id}{data:slcan_data}" = { reply_cases = { state = "mode", values = { on = "", off = "\u0007" } } }
+"O" = { set = { mode = "on" }, reply = "" }
+"C" = { set = { mode = "off" }, reply = "" }
+"f" = { reply_cases = { state = "mode", values = { on = "fO6--0", off = "fC6--0" } } }

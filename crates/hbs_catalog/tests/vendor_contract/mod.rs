@@ -27,7 +27,8 @@ mod selected {
                 id: type_name(id),
                 version: "1.0.0".into(),
                 license: "MIT".into(),
-                has_code: false,
+                has_program_driver: false,
+                code_commands: Vec::new(),
                 drivers: ["io1", "io2"]
                     .into_iter()
                     .map(|suffix| DriverSummary {

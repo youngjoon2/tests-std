@@ -204,7 +204,12 @@ impl Assembly {
     }
 
     /// `프로젝트: 폴더 열기`: the system path window for one folder, then `open_folder`.
-    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        if !self.before_path(super::bench::PathPurpose::Folder, cx) {
+            self.system_folder(cx);
+        }
+    }
+    pub(super) fn system_folder(&mut self, cx: &mut Context<Self>) {
         let answer = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -259,6 +264,11 @@ impl Assembly {
     /// `파일: 새 문서`: the system window for a new path, opened at the open folder (the
     /// system's own place when no folder is open), then `Documents::create` (49.11).
     fn choose_new_document(&mut self, cx: &mut Context<Self>) {
+        if !self.before_path(super::bench::PathPurpose::Document, cx) {
+            self.system_new_document(cx);
+        }
+    }
+    pub(super) fn system_new_document(&mut self, cx: &mut Context<Self>) {
         let state = self.models.project.read(cx).state();
         let directory = folder_root(&state).map_or_else(PathBuf::new, |root| root.to_path_buf());
         let answer = cx.prompt_for_new_path(&directory, None);

@@ -3,6 +3,7 @@
 mod appearance;
 mod button;
 pub mod combobox;
+pub mod debug_display;
 pub mod editor;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

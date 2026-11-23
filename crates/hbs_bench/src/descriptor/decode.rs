@@ -66,7 +66,9 @@ impl Reader<'_> {
                 "transport",
                 "settings",
                 "target",
+                "template_status",
                 "open_effects",
+                "open",
                 "identify",
                 "verb",
                 "reading",
@@ -100,10 +102,54 @@ impl Reader<'_> {
                 "RTU forbids target.unit; declare unit on the device in the bench file",
             );
         }
+        let mut unverified_template = false;
+        if let Some(entry) = table.get("template_status")
+            && let Some(word) = self.text(&entry.value)
+        {
+            if word == "unverified" {
+                unverified_template = true;
+            } else {
+                self.add(
+                    DescriptorKind::WordUnknown,
+                    entry.value.range,
+                    "unknown template status",
+                );
+            }
+        }
         let open_effects = self.open_effects(table.get("open_effects"));
         let identify = table
             .get("identify")
             .and_then(|entry| self.identify(&entry.value));
+        let normal_open = table
+            .get("open")
+            .and_then(|entry| self.exchange(&entry.value, false));
+        if let Some(open) = &normal_open
+            && open.query.text.is_empty()
+        {
+            self.add(
+                DescriptorKind::ValueOutOfRange,
+                open.query.range,
+                "normal open requires a nonempty request",
+            );
+        }
+        let bus_on = open_effects
+            .iter()
+            .any(|effect| effect.value == OpenEffect::BusOn);
+        if normal_open.is_some() != bus_on
+            || (bus_on
+                && (!open_effects
+                    .iter()
+                    .any(|effect| effect.value == OpenEffect::Bytes)
+                    || !framing
+                        .as_ref()
+                        .is_some_and(|f| f.kind == FramingKind::Slcan)))
+        {
+            self.add(
+                DescriptorKind::KeyConflict,
+                table.range,
+                "SLCAN normal open requires open, bytes and bus_on together",
+            );
+        }
         let (verbs, vendor) = self.verbs(table.get("verb"));
         let readings = self.readings(table.get("reading"));
         let safe = table
@@ -155,8 +201,10 @@ impl Reader<'_> {
             transport,
             settings,
             target,
+            unverified_template,
             open_effects,
             identify: identify?,
+            normal_open,
             verbs,
             readings,
             safe,

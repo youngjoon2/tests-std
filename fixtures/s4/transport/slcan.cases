@@ -1,0 +1,13 @@
+hbs-slcan-cases 2
+standard 000 - t0000
+standard 123 00FF t123200FF
+standard 7FF 0123456789ABCDEF t7FF80123456789ABCDEF
+extended 00000123 01 T00000123101
+extended 1FFFFFFF 00 T1FFFFFFF100
+bad-id t8000
+bad-id T200000000
+bad-dlc t0019
+length t001211
+length t0010FF
+bad-hex t32K0
+bad-hex t0011G0

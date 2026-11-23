@@ -65,14 +65,28 @@ impl Run<'_> {
                 .map(|selection| (selection.name, selection.value)),
         );
         let binary = frame::binary(&self.request.descriptor.framing);
-        let start = frame::pack(
-            &observe::template(&template.start, &inputs, binary)?,
-            &self.request.descriptor.framing,
-        )?;
-        let stop = frame::pack(
-            &observe::template(&template.stop, &inputs, binary)?,
-            &self.request.descriptor.framing,
-        )?;
+        let framing = &self.request.descriptor.framing;
+        let (start, stop, spontaneous) = match &template.commands {
+            Some((start, stop)) => (
+                frame::pack(&observe::template(start, &inputs, binary)?, framing)?,
+                frame::pack(&observe::template(stop, &inputs, binary)?, framing)?,
+                None,
+            ),
+            None => {
+                let sample = self
+                    .request
+                    .descriptor
+                    .sim
+                    .as_ref()
+                    .and_then(|sim| sim.samples.iter().find(|(name, _)| &name.value == member))
+                    .ok_or("passive subscription has no declared spontaneous sample")?;
+                (
+                    Vec::new(),
+                    Vec::new(),
+                    Some(frame::pack(&sample.1.value, framing)?),
+                )
+            }
+        };
         let messages = self.driver.notifications.len();
         let writes = self.driver.writes.len();
         let reads = self.driver.reads.len();
@@ -98,6 +112,9 @@ impl Run<'_> {
             != start
         {
             return Err("stream start bytes differ".into());
+        }
+        if let Some(sample) = spontaneous {
+            self.driver.input(sample)?;
         }
         self.driver
             .until_activity(self.driver.writes.len(), Some(messages))?;
