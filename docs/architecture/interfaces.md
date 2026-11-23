@@ -99,7 +99,7 @@
 |---|---|---|---|---|
 | 31 | `SafeOnEof` 종료 정책과 장비 연결의 넓힘(감싼 Job의 확인, 프로세스 신원, B8의 여유 칸, 보내는 쪽 거절의 두 갈래). 단위 33a(kick 칸)를 함께 쓴다 | `hbs_rpc` | `hbs_rpc.md`(계약 10과 20을 넓힌다) | 골격 병합(3단계, main `ed33cd2`) |
 | 32 | 장비, 시계, 통신의 trait. 단위 셋: 32a 엔진의 3단계 표면(세 세션 모양, 무장, 사다리, 관문 목록), 32b 어댑터 호스팅, 32c 통신 | `hbs_engine`(32a), `hbs_link`(32b), `hbs_transport`(32c) | `hbs_engine.md`와 `safety-gate.md`(32a), `hbs_link.md`(32b), `hbs_transport.md`(32c) | 골격 병합(3단계, main `5e0d66c`) |
-| 33 | 제어 메시지와 장비 쪽 묶음 C. 단위: 33b 장비 쪽, 33c 제어, 33d 엔진 클라이언트, 33e 기준(대화록과 대본). 디버그 메시지와 `driver.discover`는 3단계에 없다(5절) | `hbs_wire`, `hbs_engine_client` | `hbs_wire.md`, `hbs_engine_client.md` | 골격 병합(3단계, main `5e0d66c`) |
+| 33 | 제어 메시지와 장비 쪽 묶음 C. 단위: 33b 장비 쪽, 33c 제어, 33d 엔진 클라이언트, 33e 기준(대화록과 대본). 디버그 메시지와 `driver.discover`는 3단계에 없다(5절) | `hbs_wire`, `hbs_engine_client` | `hbs_wire.md`, `hbs_engine_client.md` | 동결(2026-11-23, 3단계 끝. 기록은 `hbs_wire.md` 14.2절) |
 | 34 | 적합성 벡터와 제품 어댑터 런타임. 단위: 34r 런타임, 34c 적합성(벡터 모델과 복호, 판정, 능력별 수준, 보고서. 실행기와 `[sim]` 상대와 함께), 벡터 데이터 | `hbs_adapter`(34r), `hbs_link`(34c) | `hbs_adapter.md`, `conformance.md` | 골격 병합(3단계, main `5e0d66c`) |
 | 35 | 기술 파일 모델과 템플릿 언어 | `hbs_bench`, `hbs_driver_std`, 그리고 `hbs_files`(파일 종류), `hbs_plan`(타입에 대는 검사), `hbs_catalog`(벤더 동작)의 몫 | `hbs_driver_std.md`, `hbs_bench.md`·`hbs_plan.md`·`hbs_catalog.md`의 새 절 | 골격 병합(3단계, main `5e0d66c`) |
 | 36 | `hbs_station`과 `hbs_runs`의 표면(시뮬레이션 대상, 결과 몫 포함) | `hbs_station`, `hbs_runs` | `hbs_station.md`, `hbs_runs.md` | 골격 병합(3단계, main `5e0d66c`) |
@@ -116,7 +116,7 @@
 - **넓힘(번호 없음).** 13: `hbs_text`의 줄 비교(`hbs_text.md`의 새 절, S3-C4 행 t). 24·44: `hbs_sim`과 `hbs_simhost`의 결함 모드, EOF의 안전 계획, `device.cancel`(`hbs_sim.md`의 새 절, S3-C1 행 d). 25: `hbs_plan`의 폼 값, 카드·타임라인 투영, 닿는 팩 그룹 파일(`hbs_plan.md`의 새 절, S3-C4 행 p). 27: 작업공간 5부, 3단계 G의 넘김(`hbs_workspace.md`의 새 절, S3-CGd 행 d1. 4부는 56과 함께). 28·49: 조립 3부, 원문 뷰와 설정 창의 넓힘(`hbstudio.md`, `hbs_view_source.md`, `hbs_view_settings.md`, S3-CGb 행 b2). 49: 조립 4부(`hbstudio.md`, S3-CGd 행 d2). 30: 바깥 팩 fixture 2부(`demo-pack.md`의 2부 절, S3-C3b 행 f). 47: `hbs_testkit`의 결함 상대, 루프백 상대, 재생 상대의 심장박동 지시(`hbs_testkit.md` 12절, S3-C1 행 c).
 - **계약 변경.** S3-CS: std 팩 개정(판 0.3.0), std가 지나야 하는 규칙(안전 동작, 놓는 동작, 쓰기 너비, 이미지 형식, 인자를 단 `start`의 거부), std 확인의 기대 표, 사용자 팩 자리, 1·2단계 기준의 재발행(`hbs_catalog.md`, `hbs_files.md`, `fixtures\README.md`. 기준 바이트를 바꾼다). S3-CB: `hbs_bench`의 순수 규칙(주소의 꼴과 정규화, 장비 신원 상태, `settings`·`target` 검사, `min_from`. `hbs_bench.md`. 기준 바이트를 바꾸지 않는다). S3-CX: 입력 한도 표, 저장 하나, import 매핑 하나, 앱 자리(`hbs_files.md`, `hbs_cli.md`의 한 문장. `hbs_workspace`의 채택은 G 차선).
 - **크레이트를 들이는 일.** 3단계의 새 크레이트 열다섯(N 일곱, G 여덟)은 비계 꾸러미 S3-C0 하나가 단계 첫머리에 빈 골격으로 들이고 홀로 병합한다. 1절의 "계약을 병합하는 커밋이 그 크레이트를 넣는다"와 3.2절의 1단계 방식과 다르다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 A). 그 뒤의 계약 행은 뿌리 매니페스트, lock 파일, 계층 정책을 고치지 않는다.
-- 3단계의 관문을 통과하면 묶음 C를 동결한다(5절).
+- 3단계 끝에 묶음 C를 동결했다(2026-11-23, 5절). 4단계와 5단계가 자라는 규칙으로 더하는 멤버는 그 단계 끝에 동결한다.
 
 ### 3.5 4단계 앞: 벤치 화면과 실장비 도달
 
@@ -272,6 +272,7 @@
 - 프로토콜의 공개 안정 선언은 소유자의 실장비 검증 뒤다(7단계).
 - 묶음 A와 기록 핵심은 1단계 끝에 동결했다(2026-11-21, 계약 18과 19).
 - 묶음 B를 2단계 끝에 동결했다(2026-11-22, 계약 29). 이름 붙인 한계는 `hbs_wire.md` 14절이다.
+- 묶음 C를 3단계 끝에 동결했다(2026-11-23, 계약 33). 덮는 것, 이름 붙인 한계, 자라는 규칙은 `hbs_wire.md` 14.2절이다.
 - 묶음 C는 3단계에 실제 소비자가 있는 멤버만 정의한다. 프로세스를 지나지 못한 멤버는 동결 기록에 이름 붙은 한계로 적는다(묶음 B 14.1절 전례). 제어 메시지 "안전 상태로"는 3단계에 두지 않고 4단계에 자라는 규칙으로 더한다([ADR 0032](../adr/0032-stage-3-contract-decisions.md) I의 4).
 - 묶음 B 한계 4와 8을 닫아 바뀌는 기록 바이트는 아래 자라는 규칙의 이름 붙은 예외다. `RECORD_VERSION`과 판 줄은 오르지 않고, 바뀐 사례의 기준은 `fixtures\s3\runs\`에 새로 쓰며 1·2단계 파일은 얼린 기준으로 남는다(ADR 0032의 K).
 - 동결한 묶음의 메시지를 바꾸면 기준 대화록과 기준 파일의 판 필드가 함께 바뀐다.
