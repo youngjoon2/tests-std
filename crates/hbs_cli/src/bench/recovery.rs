@@ -90,7 +90,9 @@ impl Ready<'_> {
         };
         for channel in &self.channels {
             let key = &channel.entry.channel;
-            let result = answers.iter().find(|r| r.channel == key.channel);
+            let result = answers
+                .iter()
+                .find(|r| r.endpoint == key.endpoint.as_str() && r.channel == key.channel);
             let commanded = result.is_some_and(|r| r.commanded == Some(true));
             let state = if let Some(confirm) = &channel.confirm {
                 let readback: Result<EndState, CliError> = (|| {
@@ -445,7 +447,10 @@ fn prepare<'a>(
                 .as_ref()
                 .ok_or_else(|| error("안전 계획 없음"))?;
             let check = (|| {
-                if !facts.channels.contains(&key.channel) {
+                let ep = facts
+                    .endpoint(&key.endpoint)
+                    .ok_or_else(|| error("기록된 끝점 없음"))?;
+                if !ep.channels.contains(&key.channel) {
                     return Err(error(format!("{}: 보고된 채널이 아님", key.channel)));
                 }
                 if p.actions.is_empty() {
@@ -457,7 +462,7 @@ fn prepare<'a>(
                     kind,
                     p.position.as_ref(),
                     &targets,
-                    &facts.groups,
+                    &ep.groups,
                     units,
                 )
                 .map_err(CliError::Engine)
@@ -475,6 +480,9 @@ fn prepare<'a>(
                     continue;
                 }
             };
+            let ep = facts
+                .endpoint(&key.endpoint)
+                .ok_or_else(|| error("기록된 끝점 없음"))?;
             channels.push(Channel { entry, confirm });
             host.link
                 .bind_role(
@@ -484,8 +492,8 @@ fn prepare<'a>(
                         device: facts.device.clone(),
                         endpoint: key.endpoint.as_str().into(),
                         channel: key.channel.clone(),
-                        ratings: facts.ratings.clone(),
-                        groups: facts.groups.clone(),
+                        ratings: ep.ratings.clone(),
+                        groups: ep.groups.clone(),
                     },
                 )
                 .map_err(CliError::Link)?;
@@ -535,22 +543,20 @@ fn prepare<'a>(
                 crate::text::exchange_error(&stored)
             )));
         }
-        let key = &channels[0].entry.channel;
         host.link
             .bind_device(
                 &device.name,
                 DeviceBinding {
                     name: device.name.clone(),
-                    opened: reply::Opened {
-                        device: facts.device.clone(),
-                        endpoint: key.endpoint.as_str().into(),
-                        channel: key.channel.clone(),
-                        ratings: facts.ratings,
-                        groups: facts.groups,
-                    },
+                    handle: facts.device.clone(),
                     channels: channels
                         .iter()
-                        .map(|c| c.entry.channel.channel.clone())
+                        .map(|c| {
+                            (
+                                c.entry.channel.endpoint.as_str().into(),
+                                c.entry.channel.channel.clone(),
+                            )
+                        })
                         .collect(),
                 },
             )

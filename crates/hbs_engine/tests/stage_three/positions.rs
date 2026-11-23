@@ -116,6 +116,7 @@ fn exercise_boundary(
         super::arming::description().devices.remove(0).roles
     } else {
         vec![OpenedRole {
+            endpoint: "out".into(),
             role: name("main"),
             channels: vec!["1".into()],
             ratings: Vec::new(),
@@ -372,6 +373,7 @@ fn exercise_boundary(
                     device,
                     outcome,
                     channels: vec![SessionSafeResult {
+                        endpoint: "out".into(),
                         channel: "1".into(),
                         commanded,
                         reason: None,

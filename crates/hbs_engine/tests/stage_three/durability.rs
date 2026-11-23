@@ -457,6 +457,7 @@ fn cancellation_restart_and_second_attempt_have_one_bounded_path() {
                     device: name("psu"),
                     outcome: ExchangeOutcome::Done,
                     channels: vec![SessionSafeResult {
+                        endpoint: "out".into(),
                         channel: "1".into(),
                         commanded: Some(true),
                         reason: None,
@@ -632,6 +633,7 @@ fn a_record_write_failure_on_the_first_stored_plan_finishes_safety_without_armin
                             device,
                             outcome: ExchangeOutcome::Done,
                             channels: vec![SessionSafeResult {
+                                endpoint: "out".into(),
                                 channel: "1".into(),
                                 commanded: Some(true),
                                 reason: None,

@@ -197,6 +197,7 @@ fn image_completion_alone_clears_image_intent_and_failed_intent_blocks_load() {
                         device,
                         outcome: ExchangeOutcome::Done,
                         channels: vec![SessionSafeResult {
+                            endpoint: "out".into(),
                             channel: "1".to_owned(),
                             commanded: Some(true),
                             reason: None,

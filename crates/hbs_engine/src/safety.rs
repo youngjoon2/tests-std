@@ -42,40 +42,29 @@ pub struct SessionConnection {
     pub job: JobCheck,
 }
 
-/// The single endpoint of a stage-three device, checked against the complete open reply
-/// and the endpoint names used by its wiring. Both bench and rehearsal sessions use this type.
+/// A device-wide plan addresses each action by its reported endpoint and local channel.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SessionEndpoint(Name);
-
-impl SessionEndpoint {
-    pub fn resolve(device: &Name, reported: &[&str], wired: &[&str]) -> Result<Self, Detail> {
-        if let [only] = reported
-            && wired.iter().all(|endpoint| endpoint == only)
-            && let Some(name) = Name::new(only)
-        {
-            return Ok(Self(name));
+pub struct SessionPlanEntry {
+    pub endpoint: String,
+    pub channel: String,
+    pub target: Name,
+    pub delay_ms: u64,
+    pub grace_ms: u64,
+}
+impl SessionPlanEntry {
+    pub(crate) fn record(&self) -> SafePlanLine {
+        SafePlanLine {
+            channel: self.channel.clone(),
+            target: self.target.clone(),
+            delay_ms: self.delay_ms,
+            grace_ms: self.grace_ms,
         }
-        Err(crate::session::reason(
-            "endpoint_mismatch",
-            format!(
-                "장비 {}의 끝점: 열기 [{}], 배선 [{}]",
-                device.as_str(),
-                reported.join(", "),
-                wired.join(", ")
-            ),
-        ))
-    }
-
-    pub fn name(&self) -> &Name {
-        &self.0
     }
 }
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionDevice {
     pub name: Name,
     pub connection: Name,
-    pub endpoint: SessionEndpoint,
     pub roles: Vec<OpenedRole>,
     pub expected: Vec<(Name, String)>,
     pub reported: ReportedIdentity,
@@ -239,6 +228,7 @@ pub enum JournalChange {
 /// The per-channel reply including its reason (33b). Missing knowledge stays absent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionSafeResult {
+    pub endpoint: String,
     pub channel: String,
     pub commanded: Option<bool>,
     pub reason: Option<Detail>,
@@ -347,7 +337,7 @@ pub enum SafetyEffect {
     StorePlan {
         device: Name,
         revision: u64,
-        entries: Vec<SafePlanLine>,
+        entries: Vec<SessionPlanEntry>,
     },
     Safe {
         device: Name,

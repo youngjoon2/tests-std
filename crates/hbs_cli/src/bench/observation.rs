@@ -343,12 +343,14 @@ pub(super) fn opened(
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        row.evidence.push(evidence(
-            "능력 그룹",
-            "드라이버 선언 · 장비 응답",
-            Some(names(&device.declared_groups)),
-            Some(names(&fact.groups)),
-        ));
+        for ep in &fact.endpoints {
+            row.evidence.push(evidence(
+                format!("능력 그룹 · {}", ep.id.as_str()),
+                "드라이버 선언 · 장비 응답",
+                Some(names(&device.declared_groups)),
+                Some(names(&ep.groups)),
+            ));
+        }
         row.evidence.push(evidence(
             "신원 원문",
             "장비 응답",
@@ -364,19 +366,21 @@ pub(super) fn opened(
             "선언과 열기 응답",
             device.protection_readback.to_string(),
         ));
-        for rating in &fact.ratings {
-            let fmt = |q: &hbs_schema::Quantity| format!("{} {}", q.value, q.unit.symbol);
-            row.evidence.push(evidence(
-                format!("정격 {} 하한", rating.kind.as_str()),
-                "장비 응답",
-                None,
-                rating.min.as_ref().map(fmt),
-            ));
-            row.evidence.push(observed(
-                format!("정격 {} 상한", rating.kind.as_str()),
-                "장비 응답",
-                fmt(&rating.max),
-            ));
+        for ep in &fact.endpoints {
+            for rating in &ep.ratings {
+                let fmt = |q: &hbs_schema::Quantity| format!("{} {}", q.value, q.unit.symbol);
+                row.evidence.push(evidence(
+                    format!("정격 {} 하한 · {}", rating.kind.as_str(), ep.id.as_str()),
+                    "장비 응답",
+                    None,
+                    rating.min.as_ref().map(fmt),
+                ));
+                row.evidence.push(observed(
+                    format!("정격 {} 상한 · {}", rating.kind.as_str(), ep.id.as_str()),
+                    "장비 응답",
+                    fmt(&rating.max),
+                ));
+            }
         }
         for check in &device.verification {
             let cap = match &check.capability {
@@ -428,29 +432,22 @@ pub(super) fn opened(
             ev.detail = fact.as_ref().err().cloned();
             row.evidence.push(ev);
         }
-        let endpoint = device.endpoint.name().as_str();
-        let mut channels = fact.channels.clone();
-        for role in &device.roles {
-            for channel in &role.channels {
-                if !channels.contains(channel) {
-                    channels.push(channel.clone());
-                }
+        for ep in &fact.endpoints {
+            for channel in &ep.channels {
+                let role = device
+                    .roles
+                    .iter()
+                    .find(|r| r.endpoint == ep.id.as_str() && r.channels.contains(channel))
+                    .map(|r| r.role.as_str().into());
+                report.channels.push(c::BenchChannel {
+                    device: device.name.as_str().into(),
+                    endpoint: ep.id.as_str().into(),
+                    channel: channel.clone(),
+                    role,
+                    outcome: None,
+                    detail: None,
+                });
             }
-        }
-        for channel in channels {
-            let role = device
-                .roles
-                .iter()
-                .find(|role| role.channels.contains(&channel))
-                .map(|r| r.role.as_str().into());
-            report.channels.push(c::BenchChannel {
-                device: device.name.as_str().into(),
-                endpoint: endpoint.into(),
-                channel,
-                role,
-                outcome: None,
-                detail: None,
-            });
         }
     }
     Ok(())

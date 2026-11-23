@@ -679,6 +679,7 @@ pub(crate) fn run(
         .opened()
         .iter()
         .map(|(role, device)| OpenedRole {
+            endpoint: device.endpoint.clone(),
             role: role.clone(),
             channels: vec![device.channel.clone()],
             ratings: device.ratings.clone(),

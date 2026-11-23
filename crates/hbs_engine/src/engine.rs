@@ -395,7 +395,9 @@ impl Engine {
                         .description
                         .roles
                         .iter()
-                        .find(|r| r.channels.contains(&entry.channel))
+                        .find(|r| {
+                            r.endpoint == entry.endpoint && r.channels.contains(&entry.channel)
+                        })
                         .is_some_and(|r| {
                             ends.iter().any(|(role, ch, state)| {
                                 role == &r.role

@@ -2,9 +2,7 @@
 
 use hbs_bench::{IdentityState, identity_state};
 use hbs_catalog::PackState;
-use hbs_record::{
-    ArmEvent, ArmState, Capability, EventBody, RevocationReason, SafePlanLine, VerificationLevel,
-};
+use hbs_record::{ArmEvent, ArmState, Capability, EventBody, RevocationReason, VerificationLevel};
 use hbs_schema::{Detail, Digest, EffectClass, Name, Nanos, Quantity};
 
 use crate::fit::SafeFit;
@@ -26,7 +24,7 @@ impl std::fmt::Debug for ArmToken {
 pub(crate) struct DeviceState {
     pub(crate) description: SessionDevice,
     pub(crate) identity: SessionIdentity,
-    pub(crate) plan: Vec<SafePlanLine>,
+    pub(crate) plan: Vec<SessionPlanEntry>,
     pub(crate) revision: u64,
     pub(crate) stored: bool,
     pub(crate) storing: bool,
@@ -144,7 +142,8 @@ impl Session {
                 ));
             }
             for role in &device.roles {
-                if role.channels.len() != 1
+                if Name::new(&role.endpoint).is_none()
+                    || role.channels.len() != 1
                     || role.channels[0].is_empty()
                     || opened.iter().any(|r: &OpenedRole| r.role == role.role)
                     || !unique(role.groups.iter())
@@ -154,7 +153,7 @@ impl Session {
                         "a session role must occur once with one channel and unique declarations",
                     ));
                 }
-                let endpoint = (&device.name, &device.endpoint, &role.channels[0]);
+                let endpoint = (&device.name, &role.endpoint, &role.channels[0]);
                 if endpoints.contains(&endpoint) {
                     return Err(unexpected("two roles share one physical channel"));
                 }
@@ -238,7 +237,8 @@ impl Session {
                     .iter_mut()
                     .find(|d| d.description.roles.iter().any(|r| r.role == role.role))
                     .ok_or_else(|| unexpected("safe-plan role has no device"))?;
-                device.plan.push(SafePlanLine {
+                device.plan.push(SessionPlanEntry {
+                    endpoint: role.endpoint.clone(),
                     channel: role.channels[0].clone(),
                     target: verb.clone(),
                     delay_ms: 0,
@@ -339,18 +339,19 @@ impl Session {
                 .find(|r| r.role == *role)
                 .ok_or_else(|| unexpected("held role was not opened"))?;
             let channel = &opened.channels[0];
-            if !device
-                .plan
-                .iter()
-                .any(|entry| entry.channel == *channel && entry.target == *verb)
-            {
+            if !device.plan.iter().any(|entry| {
+                entry.endpoint == opened.endpoint
+                    && entry.channel == *channel
+                    && entry.target == *verb
+            }) {
                 let delay_ms = device
                     .plan
                     .iter()
                     .map(|entry| entry.delay_ms)
                     .min()
                     .unwrap_or(0);
-                device.plan.push(SafePlanLine {
+                device.plan.push(SessionPlanEntry {
+                    endpoint: opened.endpoint.clone(),
                     channel: channel.clone(),
                     target: verb.clone(),
                     delay_ms,
@@ -375,14 +376,14 @@ impl Session {
                     .iter()
                     .find(|c| c.name == device.description.connection)
                     .ok_or_else(|| unexpected("active device has no connection"))?;
-                let channel = self
+                let opened = self
                     .opened
                     .iter()
                     .find(|r| r.role == *role)
-                    .and_then(|r| r.channels.first())
                     .ok_or_else(|| unexpected("active role has no channel"))?;
                 for entry in &mut device.plan {
-                    if entry.channel == *channel {
+                    if opened.endpoint == entry.endpoint && opened.channels.contains(&entry.channel)
+                    {
                         entry.grace_ms = connection.request_deadline_ms;
                     }
                 }
@@ -440,7 +441,11 @@ impl Session {
             let device = &mut self.devices[index];
             if placed.contains(&index)
                 || !device.description.roles.iter().any(|r| {
-                    r.role == *role && device.plan.iter().any(|e| r.channels.contains(&e.channel))
+                    r.role == *role
+                        && device
+                            .plan
+                            .iter()
+                            .any(|e| r.endpoint == e.endpoint && r.channels.contains(&e.channel))
                 })
             {
                 continue;
@@ -458,11 +463,11 @@ impl Session {
                 .ok_or_else(|| reason("safety_bound_unknown", device.description.name.as_str()));
             device.plan.sort_by_key(|entry| {
                 order.iter().position(|name| {
-                    device
-                        .description
-                        .roles
-                        .iter()
-                        .any(|r| r.role == *name && r.channels.contains(&entry.channel))
+                    device.description.roles.iter().any(|r| {
+                        r.role == *name
+                            && r.endpoint == entry.endpoint
+                            && r.channels.contains(&entry.channel)
+                    })
                 })
             });
             if let Some(delay) = start.filter(|ms| ms.checked_mul(1_000_000).is_some()) {

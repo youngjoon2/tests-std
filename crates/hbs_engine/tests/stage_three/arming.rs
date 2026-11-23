@@ -32,9 +32,8 @@ pub(super) fn description() -> SessionDescription {
         devices: vec![SessionDevice {
             name: name("psu"),
             connection: name("c1"),
-            endpoint: hbs_engine::SessionEndpoint::resolve(&name("psu"), &["out"], &["out"])
-                .unwrap_or_else(|error| panic!("fixture endpoint: {error:?}")),
             roles: vec![OpenedRole {
+                endpoint: "out".into(),
                 role: name("main"),
                 channels: vec!["1".to_owned()],
                 ratings: Vec::new(),
@@ -1272,6 +1271,217 @@ test Order
     }
 }
 
+#[test]
+fn two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_roles_evidence() {
+    for duplicate in [false, true] {
+        let registry = std_registry();
+        let mut profile = dut_ecu_a();
+        let mut original = profile
+            .roles
+            .iter()
+            .find(|r| r.name == name("main"))
+            .unwrap()
+            .clone();
+        original.name = name("first");
+        let mut second = original.clone();
+        second.name = name("second");
+        profile.roles = vec![original, second];
+        profile.safe_order = Some(vec![name("second"), name("first")]);
+        let plan = crate::stage_two::runnable(
+            &["uses supply first\nuses supply second\n\ntest Both\n  first.on\n  second.on\n"],
+            &registry,
+            &profile,
+        );
+        let mut engine = Engine::new(
+            plan,
+            Arc::new(registry),
+            Arc::new(profile),
+            fixtures::rehearsal_config(1000),
+        )
+        .unwrap();
+        let mut s = description();
+        let mut a = s.devices[0].roles[0].clone();
+        a.role = name("first");
+        a.endpoint = "left".into();
+        let mut b = a.clone();
+        b.role = name("second");
+        if !duplicate {
+            b.endpoint = "right".into();
+        }
+        s.devices[0].roles = vec![a, b];
+        let opened = engine.handle(Input::Safety(Box::new(SafetyInput::SessionOpened {
+            now: Nanos(0),
+            session: s,
+        })));
+        if duplicate {
+            assert!(opened.is_err());
+            continue;
+        }
+        let out = opened.unwrap();
+        let plans: Vec<_> = out
+            .iter()
+            .filter_map(|e| {
+                if let Effect::Safety(SafetyEffect::StorePlan {
+                    device,
+                    revision,
+                    entries,
+                }) = e
+                {
+                    Some((device, revision, entries))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(plans.len(), 1);
+        let (device, revision, entries) = plans[0];
+        assert_eq!((device.as_str(), *revision), ("psu", 1));
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| (e.endpoint.as_str(), e.channel.as_str(), e.target.as_str()))
+                .collect::<Vec<_>>(),
+            [("right", "1", "off"), ("left", "1", "off")]
+        );
+        let stored = send(
+            &mut engine,
+            SafetyInput::PlanStored {
+                now: Nanos(0),
+                device: name("psu"),
+                revision: 1,
+                outcome: ExchangeOutcome::Done,
+            },
+        );
+        let roles: Vec<_> = stored
+            .iter()
+            .filter_map(|e| {
+                if let Effect::Record(EventBody::SafePlan(p)) = e {
+                    Some((p.role.as_str(), p.plan.len(), p.plan[0].channel.as_str()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(roles, [("first", 1, "1"), ("second", 1, "1")]);
+        let now = Nanos(0);
+        let at = TimeSpan {
+            start: now,
+            end: now,
+        };
+        let effects = send(
+            &mut engine,
+            SafetyInput::Control {
+                now,
+                control: SessionControl::Safety,
+            },
+        );
+        assert!(effects.iter().any(|e| matches!(e, Effect::Safety(SafetyEffect::Safe { device, .. }) if device == &name("psu"))));
+        let missed = hbs_schema::Detail {
+            kind: "fixture_missing".into(),
+            text: None,
+        };
+        let effects = send(
+            &mut engine,
+            SafetyInput::Safed {
+                device: name("psu"),
+                outcome: ExchangeOutcome::Done,
+                at,
+                channels: vec![
+                    SessionSafeResult {
+                        endpoint: "right".into(),
+                        channel: "1".into(),
+                        commanded: Some(false),
+                        reason: Some(missed.clone()),
+                    },
+                    SessionSafeResult {
+                        endpoint: "left".into(),
+                        channel: "1".into(),
+                        commanded: Some(true),
+                        reason: None,
+                    },
+                ],
+            },
+        );
+        let records: Vec<_> = effects
+            .iter()
+            .filter_map(|effect| {
+                if let Effect::Record(EventBody::Safe(event)) = effect {
+                    Some((event.role.clone(), event.channels.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(records.len(), 2);
+        for ((role, channels), (expected, sent, why)) in records
+            .into_iter()
+            .zip([("first", true, None), ("second", false, Some(missed))])
+        {
+            assert_eq!(role, name(expected));
+            assert_eq!(channels.len(), 1);
+            assert_eq!(
+                (
+                    channels[0].channel.as_str(),
+                    channels[0].commanded,
+                    &channels[0].reason
+                ),
+                ("1", Some(sent), &why)
+            );
+        }
+        let mut pending = std::collections::VecDeque::from(effects);
+        let mut read_roles = Vec::new();
+        let mut confirmed = Vec::new();
+        while let Some(effect) = pending.pop_front() {
+            let response = match effect {
+                Effect::Call { call, .. } => {
+                    let call = call.into_parts();
+                    assert_eq!(call.member, name("output"));
+                    read_roles.push(call.role.clone());
+                    let state = if call.role == name("first") {
+                        "off"
+                    } else {
+                        "on"
+                    };
+                    Input::Reply {
+                        serial: call.serial,
+                        at,
+                        reply: CallReply::Done {
+                            values: vec![field("output", Value::Word(name(state)))],
+                        },
+                    }
+                }
+                Effect::Safety(SafetyEffect::Journal {
+                    serial,
+                    channel,
+                    change,
+                    ..
+                }) => {
+                    if change == JournalChange::Settle(JournalSettlement::Confirmed) {
+                        assert_eq!(
+                            (channel.endpoint.as_str(), channel.channel.as_str()),
+                            ("left", "1")
+                        );
+                    }
+                    Input::Safety(Box::new(SafetyInput::JournalResult {
+                        now,
+                        serial,
+                        result: Ok(()),
+                    }))
+                }
+                Effect::Record(EventBody::EndState(end))
+                    if end.state == hbs_record::EndState::Confirmed =>
+                {
+                    confirmed.push((end.role, end.channel));
+                    continue;
+                }
+                _ => continue,
+            };
+            pending.extend(engine.handle(response).unwrap());
+        }
+        assert_eq!(read_roles, [name("first"), name("second")]);
+        assert_eq!(confirmed, [(name("first"), "1".into())]);
+    }
+}
 fn interactive_wait() -> (Engine, hbs_plan::RunnablePlan) {
     let registry = std_registry();
     let mut profile = dut_ecu_a();
@@ -1359,6 +1569,7 @@ fn continuing_on_the_same_open_bench_requires_a_direct_confirmed_channel_end() {
                         device,
                         outcome: ExchangeOutcome::Done,
                         channels: vec![SessionSafeResult {
+                            endpoint: "out".into(),
                             channel: "1".into(),
                             commanded: Some(true),
                             reason: None,

@@ -806,10 +806,9 @@ value = \"output\"
     }
 
     #[test]
-    fn multiple_reported_or_wired_endpoints_refuse_with_device_and_names() {
+    fn multiple_reported_endpoints_keep_separate_facts_and_missing_wiring_names_the_device() {
         let (_, original) = first_reply(SESSION, Method::DeviceOpen);
-        let transcript =
-            include_str!("../../../../fixtures/s3/transcripts/multiple-endpoints.lines");
+        let transcript = include_str!("../../../../fixtures/s4/control/endpoint-open.lines");
         let mut lines = transcript.lines();
         assert_eq!(lines.next(), Some("hbs-lines 1 bundle C"));
         let other =
@@ -819,21 +818,82 @@ value = \"output\"
             id: supply().id,
             per_channel: true,
         };
-        for (message, wired) in [(&original, vec!["twin", "other"]), (&other, vec!["twin"])] {
-            let result = hbs_link::reply::opened_device(
-                message,
+        let parse = |msg: &Message, wired: &[&str]| {
+            hbs_link::reply::opened_device(
+                msg,
                 &name("example_device"),
-                &wired,
+                wired,
                 &declaration,
                 &UnitTable::product(),
-            );
-            assert!(
-                matches!(result, Err(Why::NotUnderstood(ref reason)) if ["example_device","twin","other"].iter().all(|s|reason.contains(s))),
-                "{result:?}"
+            )
+        };
+        let err = parse(&original, &["twin", "other"]);
+        assert!(
+            matches!(err,Err(Why::NotUnderstood(ref reason)) if ["example_device","twin","other"].iter().all(|v|reason.contains(v)))
+        );
+        for wired in [vec!["twin"], vec!["twin", "other"]] {
+            let facts = parse(&other, &wired).expect("two named endpoints");
+            let first = facts.endpoint(&name("other")).unwrap();
+            assert_eq!(first.groups, [name("protection")]);
+            assert_eq!(first.ratings.len(), 1);
+            assert_eq!(first.ratings[0].kind, name("voltage"));
+            assert_eq!(first.ratings[0].max.value.to_string(), "7");
+            let second = facts.endpoint(&name("twin")).unwrap();
+            assert!(second.groups.is_empty() && second.ratings.is_empty());
+            assert_eq!(
+                facts
+                    .endpoints
+                    .iter()
+                    .map(|e| (e.id.as_str(), e.channels.as_slice()))
+                    .collect::<Vec<_>>(),
+                [
+                    ("other", ["1".to_owned()].as_slice()),
+                    ("twin", ["1".to_owned()].as_slice())
+                ]
             );
         }
+        let old = include_str!("../../../../fixtures/s3/transcripts/multiple-endpoints.lines");
+        let invalid_ratings = Message::parse(
+            old.lines()
+                .nth(1)
+                .unwrap()
+                .strip_prefix("< ")
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap();
+        assert!(parse(&invalid_ratings, &["twin", "other"]).is_err());
+        let duplicate = reply_like(other.raw(), "other", "twin");
+        assert!(parse(&duplicate, &["twin"]).is_err());
     }
 
+    #[test]
+    fn safety_replies_with_equal_local_channels_must_match_both_endpoints() {
+        let bytes = include_str!("../../../../fixtures/s4/control/endpoint-safety.lines");
+        let mut lines = bytes.lines();
+        assert_eq!(lines.next(), Some("hbs-lines 1 bundle C"));
+        let replies: Vec<_> = lines
+            .map(|l| Message::parse(l.strip_prefix("< ").unwrap().as_bytes()).unwrap())
+            .collect();
+        let addresses = [
+            ("left".to_owned(), "1".to_owned()),
+            ("right".to_owned(), "1".to_owned()),
+        ];
+        let (outcome, results) = hbs_link::reply::session_safe(&replies[0], &addresses);
+        assert_eq!(outcome, ExchangeOutcome::Done);
+        assert_eq!(
+            results
+                .iter()
+                .map(|e| (e.endpoint.as_str(), e.channel.as_str(), e.commanded))
+                .collect::<Vec<_>>(),
+            [("right", "1", Some(false)), ("left", "1", Some(true))]
+        );
+        for reply in &replies[1..] {
+            let (outcome, results) = hbs_link::reply::session_safe(reply, &addresses);
+            assert!(matches!(outcome, ExchangeOutcome::Unknown { .. }));
+            assert!(results.is_empty());
+        }
+    }
     #[test]
     fn the_open_reply_must_be_one_endpoint_of_the_role_type_with_one_channel() {
         let (_, message) = first_reply(SESSION, Method::DeviceOpen);

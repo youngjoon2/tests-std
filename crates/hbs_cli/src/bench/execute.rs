@@ -552,17 +552,21 @@ fn bind(
         .zip(facts)
         .map(|(d, f)| DeviceDecl {
             device: d.device.name.clone(),
-            endpoints: vec![EndpointDecl {
-                id: f.endpoint.name().clone(),
-                type_id: d.declaration.id.clone(),
-                groups: f.groups.clone(),
-                channels: if d.declaration.per_channel {
-                    f.channels.clone()
-                } else {
-                    Vec::new()
-                },
-                rating: f.ratings.clone(),
-            }],
+            endpoints: f
+                .endpoints
+                .iter()
+                .map(|e| EndpointDecl {
+                    id: e.id.clone(),
+                    type_id: d.declaration.id.clone(),
+                    groups: e.groups.clone(),
+                    channels: if d.declaration.per_channel {
+                        e.channels.clone()
+                    } else {
+                        Vec::new()
+                    },
+                    rating: e.ratings.clone(),
+                })
+                .collect(),
         })
         .collect::<Vec<_>>();
     let wiring = hbs_bench::resolve_wiring(bench, &selected_profile, &types, &decls);
@@ -641,24 +645,24 @@ fn bind(
                 per_channel: d.declaration.per_channel,
             });
             roles.push(OpenedRole {
+                endpoint: wire.endpoint.as_str().into(),
                 role: wire.role.clone(),
                 channels: vec![channel],
                 ratings: wire.rating.clone(),
                 groups: wire.groups.clone(),
             });
         }
-        let binding = routes
-            .iter()
-            .find(|r| r.device == *name)
-            .ok_or_else(|| error("장비의 배선된 역할 없음"))?;
         equipment
             .link
             .bind_device(
                 name,
                 DeviceBinding {
                     name: name.clone(),
-                    opened: binding.opened.clone(),
-                    channels: f.channels.clone(),
+                    handle: f.device.clone(),
+                    channels: roles
+                        .iter()
+                        .flat_map(|r| r.channels.iter().map(|c| (r.endpoint.clone(), c.clone())))
+                        .collect(),
                 },
             )
             .map_err(CliError::Link)?;
@@ -671,7 +675,7 @@ fn bind(
                     && v.group.as_ref().is_some_and(|g| {
                         matches!(g.as_str(), "protection" | "watchdog")
                             && declared.contains(g)
-                            && f.groups.contains(g)
+                            && roles.iter().any(|r| r.groups.contains(g))
                     })
             })
             .all(|v| {
@@ -686,7 +690,6 @@ fn bind(
         devices.push(SessionDevice {
             name: name.clone(),
             connection: name.clone(),
-            endpoint: f.endpoint.clone(),
             roles,
             expected: d.device.expect.clone(),
             reported: f.reported.clone(),

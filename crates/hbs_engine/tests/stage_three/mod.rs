@@ -36,6 +36,7 @@ fn inputs() -> Vec<SafetyInput> {
             device: name("example_device"),
             outcome: ExchangeOutcome::Done,
             channels: vec![SessionSafeResult {
+                endpoint: "out".into(),
                 channel: "1".to_owned(),
                 commanded: None,
                 reason: None,

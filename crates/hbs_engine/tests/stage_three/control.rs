@@ -30,6 +30,7 @@ fn started(text: &str) -> (Engine, Vec<Effect>) {
         Input::Started {
             now: Nanos(0),
             opened: vec![OpenedRole {
+                endpoint: "out".into(),
                 role: name("main"),
                 channels: vec!["1".to_owned()],
                 ratings: Vec::new(),

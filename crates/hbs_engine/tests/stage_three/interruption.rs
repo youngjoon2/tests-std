@@ -107,6 +107,7 @@ fn pending_for(
     let mut bus = session.devices[0].clone();
     bus.name = name("can_device");
     bus.roles = vec![OpenedRole {
+        endpoint: "out".into(),
         role: name("bus"),
         channels: vec!["2".to_owned()],
         ratings: Vec::new(),
@@ -363,6 +364,7 @@ fn one_unresponsive_connection_does_not_block_another_connections_confirmation()
             device: name("can_device"),
             outcome: ExchangeOutcome::Done,
             channels: vec![SessionSafeResult {
+                endpoint: "out".into(),
                 channel: "2".to_owned(),
                 commanded: Some(true),
                 reason: None,
@@ -644,6 +646,7 @@ fn consecutive_devices_share_the_round_origin_before_any_confirmation_read() {
             device: name("psu"),
             outcome: ExchangeOutcome::Done,
             channels: vec![SessionSafeResult {
+                endpoint: "out".into(),
                 channel: "1".to_owned(),
                 commanded: Some(true),
                 reason: None,
@@ -660,6 +663,7 @@ fn consecutive_devices_share_the_round_origin_before_any_confirmation_read() {
             device: name("can_device"),
             outcome: ExchangeOutcome::Done,
             channels: vec![SessionSafeResult {
+                endpoint: "out".into(),
                 channel: "2".to_owned(),
                 commanded: Some(true),
                 reason: None,
@@ -786,6 +790,7 @@ fn a_confirmed_end_waits_for_the_journal_settlement_and_failure_keeps_the_intent
                 device: name("psu"),
                 outcome: ExchangeOutcome::Done,
                 channels: vec![SessionSafeResult {
+                    endpoint: "out".into(),
                     channel: "1".to_owned(),
                     commanded: Some(true),
                     reason: None,

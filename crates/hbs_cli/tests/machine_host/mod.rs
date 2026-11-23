@@ -131,12 +131,6 @@ fn session_evidence_preserves_permit_bindings_and_downgrades_changed_or_missing_
         devices: vec![hbs_engine::SessionDevice {
             name: name("supply"),
             connection: name("c"),
-            endpoint: hbs_engine::SessionEndpoint::resolve(
-                &name("supply"),
-                &["output"],
-                &["output"],
-            )
-            .unwrap(),
             roles: Vec::new(),
             expected: Vec::new(),
             reported: hbs_bench::ReportedIdentity::NoQuery,

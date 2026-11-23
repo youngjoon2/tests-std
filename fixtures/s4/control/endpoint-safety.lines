@@ -1,0 +1,4 @@
+hbs-lines 1 bundle C
+< {"jsonrpc":"2.0","id":4,"result":{"channels":[{"endpoint":"right","channel":"1","commanded":false},{"endpoint":"left","channel":"1","commanded":true}]}}
+< {"jsonrpc":"2.0","id":4,"result":{"channels":[{"endpoint":"left","channel":"1","commanded":true},{"endpoint":"left","channel":"1","commanded":false}]}}
+< {"jsonrpc":"2.0","id":4,"result":{"channels":[{"endpoint":"other","channel":"1","commanded":true}]}}

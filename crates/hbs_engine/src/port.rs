@@ -25,6 +25,8 @@ use crate::guard::CheckedCall;
 /// reported (description document, section 16.11 steps 2 and 4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedRole {
+    /// The endpoint reported for this role, within its opened device.
+    pub endpoint: String,
     pub role: Name,
     pub channels: Vec<String>,
     /// The ratings the endpoint reported, one per limit kind, in the order received.

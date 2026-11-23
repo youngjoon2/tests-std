@@ -123,22 +123,28 @@ fn reopen(
         let facts = reply::opened_device(
             &message,
             &device.description.name,
-            &[device.description.endpoint.name().as_str()],
+            &device
+                .description
+                .roles
+                .iter()
+                .map(|r| r.endpoint.as_str())
+                .collect::<Vec<_>>(),
             &device.declaration,
             &plan.units,
         )
         .map_err(|why| failure(LinkErrorKind::Protocol, format!("{:?}", why.detail())))?;
         let before = &device.description;
-        if facts.endpoint != before.endpoint
-            || before.roles.iter().any(|role| {
-                role.groups != facts.groups
-                    || role.ratings != facts.ratings
-                    || role
-                        .channels
-                        .iter()
-                        .any(|channel| !facts.channels.contains(channel))
-            })
-        {
+        if before.roles.iter().any(|role| {
+            !facts
+                .endpoints
+                .iter()
+                .find(|e| e.id.as_str() == role.endpoint)
+                .is_some_and(|e| {
+                    role.groups == e.groups
+                        && role.ratings == e.ratings
+                        && role.channels.iter().all(|c| e.channels.contains(c))
+                })
+        }) {
             return Err(failure(
                 LinkErrorKind::Protocol,
                 "safe-only reopen changed endpoint, channels, ratings or groups",
@@ -155,21 +161,25 @@ fn reopen(
                 "safe-only reopen reported another identity",
             ));
         }
-        let mut representative = None;
+        let mut channels = Vec::new();
         for (role, opened) in &roles {
             if before.roles.iter().any(|bound| bound.role == *role) {
                 let mut opened = opened.clone();
                 opened.device = facts.device.clone();
-                representative = Some(opened.clone());
+                channels.push((opened.endpoint.clone(), opened.channel.clone()));
                 link.keep(role.clone(), opened);
             }
         }
-        let opened = representative
-            .ok_or_else(|| failure(LinkErrorKind::Protocol, "reopened device has no bound role"))?;
+        if channels.is_empty() {
+            return Err(failure(
+                LinkErrorKind::Protocol,
+                "reopened device has no bound role",
+            ));
+        }
         devices.push(DeviceBinding {
             name: before.name.clone(),
-            opened,
-            channels: facts.channels,
+            handle: facts.device,
+            channels,
         });
         device.description.reported = reported;
         descriptions.push(device.description);

@@ -82,8 +82,7 @@ enum Purpose {
     },
     Safe {
         device: Name,
-        endpoint: String,
-        channels: Vec<String>,
+        channels: Vec<(String, String)>,
         started: Nanos,
     },
     Health {
@@ -104,8 +103,8 @@ struct Pending {
 #[derive(Clone, Debug)]
 pub struct DeviceBinding {
     pub name: Name,
-    pub opened: Opened,
-    pub channels: Vec<String>,
+    pub handle: String,
+    pub channels: Vec<(String, String)>,
 }
 
 struct Endpoint {
@@ -684,13 +683,12 @@ impl EndpointHost {
                     index,
                     Method::DeviceSafe,
                     device::Safe {
-                        device: bound.opened.device,
+                        device: bound.handle,
                         deadline_ms,
                     }
                     .encode(),
                     Purpose::Safe {
                         device,
-                        endpoint: bound.opened.endpoint,
                         channels: bound.channels,
                         started: now,
                     },
@@ -705,12 +703,12 @@ impl EndpointHost {
             } => {
                 let (index, bound) = self.device(&device)?;
                 let body = device::SafePlan {
-                    device: bound.opened.device,
+                    device: bound.handle,
                     revision,
                     plan: entries
                         .into_iter()
                         .map(|entry| device::SafePlanEntry {
-                            endpoint: bound.opened.endpoint.clone(),
+                            endpoint: entry.endpoint,
                             channel: entry.channel,
                             target: entry.target.as_str().to_owned(),
                             delay_ms: entry.delay_ms,
@@ -732,7 +730,7 @@ impl EndpointHost {
                     index,
                     Method::DeviceHealth,
                     device::Health {
-                        device: bound.opened.device,
+                        device: bound.handle,
                     }
                     .encode(),
                     Purpose::Health {
@@ -746,7 +744,7 @@ impl EndpointHost {
                 let (index, bound) = self.device(&device)?;
                 let endpoint = self.endpoints[index].name.clone();
                 let body = device::Kick {
-                    device: bound.opened.device,
+                    device: bound.handle,
                 }
                 .encode()
                 .map_err(|e| failure(LinkErrorKind::Protocol, format!("{e:?}")))?;
@@ -837,7 +835,7 @@ impl EndpointHost {
             ep.devices
                 .iter()
                 .find(|d| d.name == *device)
-                .map(|d| (ep.name.clone(), d.opened.device.clone()))
+                .map(|d| (ep.name.clone(), d.handle.clone()))
         })
     }
 
@@ -1184,12 +1182,11 @@ fn completed(endpoint: Name, pending: Pending, answer: Answer, now: Nanos) -> Li
         },
         Purpose::Safe {
             device,
-            endpoint,
             channels,
             started,
         } => {
             let (outcome, channels) = match &answer {
-                Answer::Reply(message) => reply::session_safe(message, &endpoint, &channels),
+                Answer::Reply(message) => reply::session_safe(message, &channels),
                 _ => (outcome(&answer), Vec::new()),
             };
             SafetyInput::Safed {
@@ -1291,14 +1288,8 @@ mod tests {
             &endpoint,
             DeviceBinding {
                 name: device.clone(),
-                channels: vec!["1".into()],
-                opened: Opened {
-                    device: "d1".into(),
-                    endpoint: "out".into(),
-                    channel: "1".into(),
-                    groups: vec![],
-                    ratings: vec![],
-                },
+                channels: vec![("out".into(), "1".into())],
+                handle: "d1".into(),
             },
         )
         .unwrap();

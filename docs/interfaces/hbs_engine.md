@@ -1099,7 +1099,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `SessionConnection` | name, 요청 기한, 선택 EOF 종료 기한과 latency 한도, common_counter, 실제 JobCheck. 연결 이름 유일, 수 1~16. 기한은 유효한 양수, 빠진 선언을 0으로 채우지 않는다 |
 | `SessionDevice` | 장비·연결·끝점 이름, 역할들의 열린 채널·정격·그룹, expected/reported 신원, 드라이버 declared_groups, 드라이버 팩 상태, 현재 다이제스트의 능력별 검증 수준, 보호 되읽기 가능 여부 |
 | 역할 묶음 | 장비·끝점과 계획 역할의 대응은 호스트가 준다. 역할은 열어야 할 역할마다 한 번, 역할당 선택 채널 하나. 같은 장비의 서로 다른 역할은 채널을 나눌 수 있다. 연결 참조 누락·중복 역할·빈 채널·충돌한 묶음은 `UnexpectedInput` |
-| `SessionEndpoint` | `resolve(device, reported, wired)`는 열린 끝점 하나와 그 끝점을 가리키는 배선을 확인한다. 맞지 않으면 장비와 실제 끝점들을 이름 댄다(판정 45). |
+| `OpenedRole.endpoint`, `SessionPlanEntry`, `SessionSafeResult` | 장비 안에서 끝점과 채널 이름의 쌍으로 배선·안전 동작·응답을 식별한다. 같은 물리 채널에 두 역할이 배선되면 세션을 거부한다(판정 45). |
 | `RecoveryConfirmation`, `RecoverySession` | 단독 안전 복구 때 기록한 안전 목표와 현재 타입의 확인 읽기를 대조한다. 복구 세션이 가드를 지난 호출마다 번호를 낸다. |
 | `SessionIdentity` | 장비, bench의 IdentityState, ReportedIdentity. 엔진은 expected와 reported에서 `hbs_bench::identity_state`를 직접 부른다. 상태만 받아 신원을 믿지 않는다 |
 | `SessionPermit` | 이름, PermitBinding, expires_utc(Unix UTC 초), without_watchdog. 바인딩은 fingerprint/bench/profile/신원 상태와 원문/선택 test_bundle. 저장 타입과는 호스트가 값으로 변환 |
@@ -1370,7 +1370,7 @@ W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구�
 
 ### 장비 열기와 통전 기록부 (S3-ON, 판정 43·45·46)
 
-한 장비의 역할마다 프로필 사슬을 푼 target에 드라이버 기본값을 적용한다. 유효값이 서로 다르면 시뮬레이션·연습·벤치 세션 모두 그 장비를 열기 전에 거부하며 장비, 역할, 다른 키를 보인다. 일반 쌍둥이는 역할마다 장비 하나를 연다. 한 장비가 끝점을 여럿 보고하거나 배선이 여러 끝점을 쓰면 무장과 통전 전에 장비와 각 끝점을 이름 댄다. 3단계는 장비당 끝점 하나와 열기 target 하나를 지원한다.
+한 장비의 역할마다 프로필 사슬을 푼 target에 드라이버 기본값을 적용한다. 유효값이 서로 다르면 시뮬레이션·연습·벤치 세션 모두 그 장비를 열기 전에 거부하며 장비, 역할, 다른 키를 보인다. 일반 쌍둥이는 역할마다 장비 하나를 연다. 4단계의 벤치 세션은 여러 끝점을 여는 장비에 잠금·신원·안전 계획 판 하나를 둔다. 같은 채널 이름도 끝점이 다르면 별도 배선이다. 통전 기록부와 복구는 그 쌍을 보존하고, 역할별 실행 기록은 해당 역할의 배선만 담는다. 장비마다 유효한 열기 target은 하나다.
 
 엔진이 통전을 요청하기 전, 호스트는 의도와 같은 기록부 항목에 그 채널의 안전 동작, 순서, 지연, 유예와 계획 판을 쓴다. 이미 통전 중인 채널에 새 판이 적용되면 다음 통전 명령 전 그 항목도 갱신한다. 쓰기 실패는 JournalResult로 돌려주고 해당 통전을 보내지 않는다. 장비·끝점·채널, 주소·unit, 드라이버·기대 신원, 프로필과 실제로 연 target의 결합은 호스트가 보존한다.
 

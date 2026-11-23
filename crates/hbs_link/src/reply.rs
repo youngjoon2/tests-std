@@ -126,19 +126,27 @@ pub struct Opened {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportedEndpoint {
+    pub id: Name,
+    pub channels: Vec<String>,
+    pub groups: Vec<Name>,
+    pub ratings: Vec<Rating>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceFacts {
     pub device: String,
-    pub endpoint: hbs_engine::SessionEndpoint,
+    pub endpoints: Vec<ReportedEndpoint>,
     pub sent: Vec<String>,
     pub received: Option<Vec<String>>,
     pub identity_text: Option<String>,
     pub control_lines: Option<hbs_wire::device::ControlLines>,
-    pub channels: Vec<String>,
-    pub groups: Vec<Name>,
-    pub ratings: Vec<Rating>,
     pub reported: hbs_bench::ReportedIdentity,
 }
-
+impl DeviceFacts {
+    pub fn endpoint(&self, id: &Name) -> Option<&ReportedEndpoint> {
+        self.endpoints.iter().find(|e| &e.id == id)
+    }
+}
 /// The device-wide form used by bench sessions and safe-only reopening.
 pub fn opened_device(
     message: &Message,
@@ -164,32 +172,52 @@ pub fn opened_device(
         .iter()
         .map(|endpoint| endpoint.id.as_str())
         .collect();
-    let resolved = hbs_engine::SessionEndpoint::resolve(device, &reported_ids, wired)
-        .map_err(|detail| Why::NotUnderstood(detail.text.unwrap_or(detail.kind)))?;
-    let endpoint = &body.endpoints[0];
-    if endpoint.type_id != kind.id.to_string()
-        || endpoint.channels.is_empty()
-        || endpoint
-            .channels
+    if reported_ids.is_empty()
+        || reported_ids
             .iter()
             .enumerate()
-            .any(|(index, channel)| {
-                channel.is_empty() || endpoint.channels[..index].contains(channel)
-            })
-        || (!kind.per_channel && endpoint.channels != [endpoint.id.clone()])
+            .any(|(i, id)| Name::new(id).is_none() || reported_ids[..i].contains(id))
+        || wired.iter().any(|id| !reported_ids.contains(id))
     {
-        return Err(not_understood(message));
+        return Err(Why::NotUnderstood(format!(
+            "장비 {}의 끝점: 열기 [{}], 배선 [{}]",
+            device.as_str(),
+            reported_ids.join(", "),
+            wired.join(", ")
+        )));
     }
-    let groups: Option<Vec<Name>> = endpoint
-        .groups
-        .iter()
-        .map(|group| Name::new(group))
-        .collect();
-    let groups = groups.ok_or_else(|| not_understood(message))?;
-    let ratings =
-        ratings_from_wire(&endpoint.ratings, units).map_err(|_| not_understood(message))?;
-    if !ratings.unknown_fields.is_empty() {
-        return Err(not_understood(message));
+    let mut endpoints = Vec::new();
+    for endpoint in &body.endpoints {
+        if endpoint.type_id != kind.id.to_string()
+            || endpoint.channels.is_empty()
+            || endpoint
+                .channels
+                .iter()
+                .enumerate()
+                .any(|(index, channel)| {
+                    channel.is_empty() || endpoint.channels[..index].contains(channel)
+                })
+            || (!kind.per_channel && endpoint.channels != [endpoint.id.clone()])
+        {
+            return Err(not_understood(message));
+        }
+        let groups: Option<Vec<Name>> = endpoint
+            .groups
+            .iter()
+            .map(|group| Name::new(group))
+            .collect();
+        let groups = groups.ok_or_else(|| not_understood(message))?;
+        let ratings =
+            ratings_from_wire(&endpoint.ratings, units).map_err(|_| not_understood(message))?;
+        if !ratings.unknown_fields.is_empty() {
+            return Err(not_understood(message));
+        }
+        endpoints.push(ReportedEndpoint {
+            id: Name::new(&endpoint.id).ok_or_else(|| not_understood(message))?,
+            channels: endpoint.channels.clone(),
+            groups,
+            ratings: ratings.value,
+        });
     }
     let reported = match &body.identity {
         None => hbs_bench::ReportedIdentity::Absent,
@@ -202,7 +230,7 @@ pub fn opened_device(
     };
     Ok(DeviceFacts {
         device: body.device,
-        endpoint: resolved,
+        endpoints,
         sent: body.sent,
         received: body.received,
         identity_text: body
@@ -210,9 +238,6 @@ pub fn opened_device(
             .as_ref()
             .map(|identity| identity.get().to_owned()),
         control_lines: body.control_lines,
-        channels: endpoint.channels.clone(),
-        groups,
-        ratings: ratings.value,
         reported,
     })
 }
@@ -371,16 +396,16 @@ fn each_once(channels: &[SafeChannel]) -> bool {
 /// Device-wide safety reply: accept only registered channels and keep every reported cause.
 pub fn session_safe(
     message: &Message,
-    endpoint: &str,
-    channels: &[String],
+    channels: &[(String, String)],
 ) -> (ExchangeOutcome, Vec<hbs_engine::SessionSafeResult>) {
     match member(message) {
         Some(Member::Result(raw)) => match understood::<SafeDone>(raw) {
             Some(body)
                 if each_once(&body.channels)
                     && body.channels.iter().all(|entry| {
-                        entry.endpoint == endpoint
-                            && channels.contains(&entry.channel)
+                        channels
+                            .iter()
+                            .any(|(e, c)| e == &entry.endpoint && c == &entry.channel)
                             && entry.reason.as_ref().is_none_or(|reason| {
                                 matches!(reason.kind, Known::Known(_))
                                     && reason.detail.as_deref() != Some("")
@@ -392,6 +417,7 @@ pub fn session_safe(
                     body.channels
                         .into_iter()
                         .map(|entry| hbs_engine::SessionSafeResult {
+                            endpoint: entry.endpoint,
                             channel: entry.channel,
                             commanded: Some(entry.commanded),
                             reason: entry.reason.map(|reason| Detail {
