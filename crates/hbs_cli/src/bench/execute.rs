@@ -82,6 +82,7 @@ pub(crate) fn execute(
         plan,
         mut header,
     } = prepared;
+    super::before_lock(root, host.err)?;
     let registry = Arc::clone(&inputs.snapshot.registry);
     let fitted =
         hbs_engine::roles_to_open(&plan, &registry, &inputs.profile).map_err(CliError::Engine)?;
@@ -100,6 +101,7 @@ pub(crate) fn execute(
             .any(|w| w.target.value.device == d.name && fitted.contains(&w.role))
     });
     let requested: Result<_, CliError> = (|| {
+        super::distinct_ports(needed.clone()).map_err(error)?;
         let mut drivers = Vec::new();
         let mut targets = Vec::new();
         let mut opens = Vec::new();

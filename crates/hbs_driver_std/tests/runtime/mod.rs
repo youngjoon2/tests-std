@@ -277,6 +277,17 @@ fn failed_pre_action_error_check_refuses_without_sending_the_main_action() {
     tunnel_input(&mut process, "4e4f4e450a");
     tunnel_write(&mut process, "4f4e20310a");
     assert!(reply(&mut process, 5).contains(data("invoke_done")));
+    let mut drain = include_str!("../../../../fixtures/s3/driver_std/safe-drain.lines").lines();
+    assert_eq!(drain.next(), Some("hbs-safe-drain 1"));
+    send(&mut process, 6, "device.safe", data("safe_request"));
+    tunnel_write(&mut process, drain.next().unwrap());
+    tunnel_input(&mut process, drain.next().unwrap());
+    let safe = reply(&mut process, 6);
+    assert!(
+        safe.contains(drain.next().unwrap()) && safe.contains(drain.next().unwrap()),
+        "{safe}"
+    );
+    assert!(drain.next().is_none());
     finish(process);
     layout.remove();
 }
@@ -670,5 +681,51 @@ fn scpi_requires_opc_and_hex_replies_validate_checksum_and_whole_length() {
         }
     }
     finish(process);
+    layout.remove();
+}
+
+#[test]
+fn full_safe_write_with_failed_opc_retains_command_and_raw_reason_on_explicit_safe_and_eof() {
+    if hbs_testkit::supervise(
+        "runtime::full_safe_write_with_failed_opc_retains_command_and_raw_reason_on_explicit_safe_and_eof",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let transcript = include_str!("../../../../fixtures/s3/driver_std/safe-opc.lines");
+    let mut rows = transcript.lines();
+    assert_eq!(rows.next(), Some("hbs-safe-opc 1"));
+    let layout = Layout::new("scpi_supply");
+    let mut process = layout.start();
+    initialize(&mut process, &layout.hash);
+    open(&mut process, &layout, "tunnel:EXAMPLE0001", "");
+    tunnel_write(&mut process, rows.next().unwrap());
+    tunnel_input(&mut process, rows.next().unwrap());
+    reply(&mut process, 2);
+    safe_plan(&mut process, "1", "off");
+    send(&mut process, 5, "device.safe", data("safe_request"));
+    let off = rows.next().unwrap();
+    let query = rows.next().unwrap();
+    tunnel_write(&mut process, off);
+    tunnel_write(&mut process, query);
+    tunnel_input(&mut process, rows.next().unwrap());
+    let safe = reply(&mut process, 5);
+    assert!(
+        safe.contains(rows.next().unwrap()) && safe.contains(rows.next().unwrap()),
+        "{safe}"
+    );
+    let result = process.finish();
+    assert_eq!(
+        result.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert!(stdout.contains(off) && stdout.contains(query), "{stdout}");
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(stderr.contains(rows.next().unwrap()), "{stderr}");
+    assert!(rows.next().is_none());
     layout.remove();
 }

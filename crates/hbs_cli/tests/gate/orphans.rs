@@ -50,7 +50,7 @@ fn held_file(folder: &Path) {
     );
 }
 
-fn exercise(kind: &str) {
+fn exercise(kind: &str, product: bool) {
     let folder = support::case_folder().join(kind);
     fs::create_dir(&folder).unwrap();
     let (engine, _engine_events) = peer(
@@ -105,7 +105,7 @@ fn exercise(kind: &str) {
         engine: identity(&engine),
         adapters: vec![m::AdapterOwner {
             process: identity(&adapter),
-            eof_finish_millis: Some(5000),
+            eof_finish_millis: Some(if product { 20 } else { 5000 }),
         }],
     };
     store
@@ -142,25 +142,51 @@ fn exercise(kind: &str) {
     assert!(
         MachineLocks::acquire(&root, &[f::device_key()], next.clone(), &mut processes).is_err()
     );
-    let mut recovery = OrphanRecovery::default();
-    recovery
-        .inspect(&root, Nanos(30_000_000_000), &mut processes)
-        .unwrap();
-    recovery
-        .inspect(&root, Nanos(34_999_999_999), &mut processes)
-        .unwrap();
-    assert_eq!(
-        processes.observe(owner.adapters[0].process),
-        m::ProcessLife::Alive
-    );
-    if kind == "file" {
-        held_file(&folder);
+    if product {
+        let bench = folder.join("example.bench.toml");
+        fs::write(&bench, "schema=1\nname='example'\n[device.spare]\ndriver='demo.fan_ascii'\naddress='tcp:127.0.0.1:1'\n").unwrap();
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let result = hbs_cli::safe(
+            &hbs_cli::SafeRequest { bench },
+            &hbs_cli::Install::beside(&folder.join("hbs.exe")),
+            &root,
+            &mut out,
+            &mut err,
+        );
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(result, Ok(hbs_cli::SafeCode::Confirmed), "{err}");
+        assert!(
+            err.contains("example_bench supply output 1 main")
+                && err.contains("이미지 상태 알 수 없음")
+                && err.contains("hbs safe --bench <파일>"),
+            "{err}"
+        );
+        assert!(err.contains("고아 종료 확인"), "{err}");
+    } else {
+        let mut recovery = OrphanRecovery::default();
+        recovery
+            .inspect(&root, Nanos(30_000_000_000), &mut processes)
+            .unwrap();
+        recovery
+            .inspect(&root, Nanos(34_999_999_999), &mut processes)
+            .unwrap();
+        assert_eq!(
+            processes.observe(owner.adapters[0].process),
+            m::ProcessLife::Alive
+        );
+        if kind == "file" {
+            held_file(&folder);
+        }
+        let findings = recovery
+            .inspect(&root, Nanos(35_000_000_000), &mut processes)
+            .unwrap();
+        assert_eq!(findings.len(), 1);
+        assert!(
+            findings[0].detail.contains("고아 종료 확인"),
+            "{findings:?}"
+        );
     }
-    let findings = recovery
-        .inspect(&root, Nanos(35_000_000_000), &mut processes)
-        .unwrap();
-    assert_eq!(findings.len(), 1);
-    assert!(findings[0].detail.contains("Ended"), "{findings:?}");
     assert!(matches!(
         adapter.reap_within(LIMIT),
         hbs_rpc::Reaped::Exited(_)
@@ -216,6 +242,16 @@ fn real_orphan_keeps_file_and_lock_until_full_first_seen_deadline_and_preserves_
     ) {
         return;
     }
-    exercise("file");
-    exercise("port");
+    exercise("file", false);
+    exercise("port", false);
+}
+
+#[test]
+fn standalone_safe_reaps_only_the_recorded_orphan_and_reports_both_intents_before_locks() {
+    if support::supervised(
+        "gate::orphans::standalone_safe_reaps_only_the_recorded_orphan_and_reports_both_intents_before_locks",
+    ) {
+        return;
+    }
+    exercise("file", true);
 }

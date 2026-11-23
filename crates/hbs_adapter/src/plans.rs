@@ -197,6 +197,21 @@ impl SavedPlans {
         })
     }
 
+    pub(crate) fn allows_read(&self, call: &hbs_wire::device::Invoke) -> bool {
+        call.args.is_empty()
+            && self
+                .devices
+                .iter()
+                .find(|d| d.opened.device == call.device)
+                .and_then(|d| d.plan.as_ref())
+                .is_some_and(|p| {
+                    p.plan.iter().any(|item| {
+                        item.endpoint == call.endpoint
+                            && call.channel.as_deref() == Some(item.channel.as_str())
+                    })
+                })
+    }
+
     pub(crate) fn entries(
         &self,
         scope: &SafeScope,
@@ -285,6 +300,7 @@ impl SavedPlans {
             });
             let (commanded, reason) = match outcome {
                 SafeItemOutcome::Commanded => (true, None),
+                SafeItemOutcome::CommandedWithReason(reason) => (true, Some(reason)),
                 SafeItemOutcome::NotCommanded(reason) => (false, Some(reason)),
             };
             if let Some((_, _, channels)) = replies

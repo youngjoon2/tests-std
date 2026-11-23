@@ -326,6 +326,18 @@ impl Device for Driver {
         }
         result
     }
+    fn declares_safe_read(&self, call: &device::Invoke) -> bool {
+        let Ok(kind) = action::endpoint(&self.loaded, &call.endpoint) else {
+            return false;
+        };
+        self.loaded.descriptor.readings.iter().any(|reading| {
+            reading.name.value.as_str() == call.verb
+                && kind.verb(&reading.name.value).is_none()
+                && kind
+                    .reading(&reading.name.value)
+                    .is_some_and(|r| r.params.is_empty() && r.class == ReadingClass::Level)
+        })
+    }
     fn invoke(
         &mut self,
         call: &device::Invoke,
@@ -377,29 +389,37 @@ impl Device for Driver {
         item: &device::SafePlanEntry,
         deadline: Instant,
     ) -> SafeItemOutcome {
+        let main_sent = Arc::new(io::SafeWrite::default());
         let result = (|| {
             let opened = self.control.get(device)?;
             let action = action::safe(&self.loaded, item, device, &opened.target, opened.unit)
                 .map_err(io::rejected)?;
-            opened.handle.run(Work::Exchange(action), deadline, true)
+            opened
+                .handle
+                .run(Work::Safe(action, Arc::clone(&main_sent)), deadline, true)
         })();
-        match result {
-            Ok(answer) if answer.outcome == Outcome::Done => SafeItemOutcome::Commanded,
-            Ok(answer) => SafeItemOutcome::NotCommanded(device::SafeReason {
+        let reason = match result {
+            Ok(answer) if answer.outcome == Outcome::Done => return SafeItemOutcome::Commanded,
+            Ok(answer) => device::SafeReason {
                 kind: Known::Known(device::SafeReasonKind::DeviceRejected),
                 detail: Some(format!(
                     "safe rejected; received_hex={}",
                     format::hex(&answer.raw)
                 )),
-            }),
-            Err(error) => SafeItemOutcome::NotCommanded(device::SafeReason {
+            },
+            Err(error) => device::SafeReason {
                 kind: Known::Known(if error.kind == ErrorKind::Rejected {
                     device::SafeReasonKind::Rejected
                 } else {
                     device::SafeReasonKind::Io
                 }),
                 detail: Some(format!("{error:?}")),
-            }),
+            },
+        };
+        if main_sent.settle() {
+            SafeItemOutcome::CommandedWithReason(reason)
+        } else {
+            SafeItemOutcome::NotCommanded(reason)
         }
     }
     fn subscribe(

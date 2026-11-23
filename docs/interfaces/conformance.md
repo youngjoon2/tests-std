@@ -88,6 +88,6 @@ N6c 회귀 시험은 손으로 쓴 replay-driver/replay-twin 대화록과 replay
 
 N6의 실제 실행으로 좁힌 기대: 미선언 health는 adapter 계약대로 이유가 있는 Unknown이며 장비 IO가 없어야 한다. protocol 999의 장비 오류는 Rejected다. protocol_mismatch는 엔진 제어 오류이며 장비 벡터에서 쓰지 않는다. 손 common.vectors와 digest 기준도 함께 고쳤다. 모든 템플릿과 demo는 실제 제품 드라이버 및 독립 simulator를 거쳐 검사한다.
 
-L-CONF-EOF-REPLY에서 종료 71은 안전 계획에 reply 또는 OPC가 선언되어 있고 저장 계획의 모든 명령 바이트·순서와 독립 쌍둥이 상태가 맞는 경우에만 허용한다. 출력에는 exit 71과 진단, EOF 뒤 확인 불가를 그대로 남긴다. 명시적 safe는 여전히 모든 항목의 commanded와 정상 확인을 요구한다. EOF에 바이트가 빠졌거나 exit 70/72/73/74이면 통과하지 않는다. reply/OPC 없는 계획은 exit 0이어야 한다.
+L-CONF-EOF-REPLY에서도 저장된 모든 안전 명령 바이트·순서, 독립 쌍둥이 상태와 종료 0을 요구한다. stdin EOF 뒤 reply/OPC를 받을 수 없으면 명령 전송은 완료되고 확인 실패의 원문이 진단에 남는다. 전송 전 error_drain이 실패해 안전 명령이 빠지거나 종료 71 등 0 이외의 코드면 실패다. 명시적 safe는 제공한 응답과 별도 확인 읽기까지 검사한다.
 
 Parameter.test_value는 호스트가 명시한 메모리 시험 자극이다. 기존 default/range/enum/bool 선택이 먼저이고, 필수 입력에 다른 선택 근거가 없을 때만 타입 검사를 거쳐 쓰고 출처를 보고한다. CLI의 수치 1 정책은 hbs_cli.md 22.9와 손 n6.cases에 적는다. 장비의 읽기값을 만드는 규칙이 아니다. SafePosition.verb=None은 타입이 명시한 아무 동작도 하지 않는 안전 위치이며, 그 위치를 시험에서 지우지 않고 빈 계획 기여로 유지한다. close/open으로 통신 오염을 풀 때 독립 쌍둥이 상태는 유지하며, 역할을 같은 simulator 세션에서 중복해서 열지 않는다. mark는 credit을 만들지 않으므로 보류 표본을 시험할 때 필요한 credit을 먼저 준 뒤 장벽을 확인한다.

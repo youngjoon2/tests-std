@@ -416,11 +416,11 @@ impl Run<'_> {
                             verb.name.value.as_str() == item.target && verb.reply.is_some()
                         })
                     }));
-        if exit != 0 && !(exit == 71 && needs_reply) {
+        if exit != 0 {
             return Err(format!("EOF exit code: {exit}"));
         }
-        if exit == 71 {
-            self.note(format!("L-CONF-EOF-REPLY: exit 71; saved-plan bytes checked, reply confirmation unavailable after stdin EOF; diagnostics={}",
+        if needs_reply {
+            self.note(format!("L-CONF-EOF-REPLY: exit 0; saved-plan bytes checked, reply confirmation unavailable after stdin EOF; diagnostics={}",
                 String::from_utf8_lossy(&self.driver.diagnostics)));
         }
         if grace

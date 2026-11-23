@@ -1123,7 +1123,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `Wake` | 유휴/정지 기한, 사다리, kick의 만료를 처리하고 가장 이른 다음 WakeAt | 호스트 주입 시계; 독립 kick 타이머 없음 |
 | `ConnectionFailed` | Closed는 lost, Unresponsive는 unresponsive 기록. 해당 접속점의 사다리, 나머지는 안전화 | EOF·연결 종료, 살아 있는 큐의 QueueFull/응답 기한 |
 | `AdapterEnded` | 종료가 확인된 접속점만 RestartSafeOnly. 실패/unknown은 이름과 원인을 남기고 기한 내 unknown | 사다리의 EndAdapter 결과 |
-| `Restarted` | 성공한 열린 값도 safe-only. 저장 계획을 다시 넣고 Safe; 실패는 T2 뒤 unknown. 자동 재무장 없음 | 사다리의 재시작 결과 |
+| `Restarted` | 성공한 열린 값도 safe-only. 저장 계획을 다시 넣고 Safe 뒤 가드를 지난 SafeConfirm 읽기로 도달을 확인한다. 미확인은 T2 뒤 unknown이며 다시 무장하지 않는다 | 사다리의 재시작 결과 |
 | `Safed` | 채널별 commanded/reason 보존, 확인 가능한 채널은 가드의 확인 읽기, 끝 상태와 Journal 지움 | device.safe 결과. 성공 응답 자체는 확인이 아님 |
 | `Invalidated` | 장비의 신선함 전부 무효. Reconnected는 연결 토큰 해제, UsbReattached는 채널 unknown·단계 오류·안전 순서 | 호스트 알림 또는 시험. USB 재포착은 묶음 C 메시지가 없어 시험 입력까지만 |
 | `FingerprintChanged` | 같으면 유지, 달라지면 해제 이유 fingerprint_changed와 안전화 | 호스트가 새 안전 지문을 계산한 때 |

@@ -97,11 +97,11 @@ impl Session {
             }
             Method::DeviceInvoke => {
                 let call: device::Invoke = codec::decode(message)?;
-                self.normal(&call.device)?;
+                let safe_only = self.mode(&call.device)? == OpenMode::SafeOnly;
                 let deadline = self.deadline(incoming.received, call.deadline_ms)?;
                 (
                     ActiveKind::Invoke(call.clone()),
-                    Operation::Invoke(call),
+                    Operation::Invoke { call, safe_only },
                     deadline,
                 )
             }

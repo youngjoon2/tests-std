@@ -31,7 +31,10 @@ pub(crate) enum Completion {
 pub(crate) enum Operation {
     Open(device::DeviceOpen),
     Store(device::SafePlan),
-    Invoke(device::Invoke),
+    Invoke {
+        call: device::Invoke,
+        safe_only: bool,
+    },
     Safe {
         scope: SafeScope,
         exclude: Vec<String>,
@@ -159,7 +162,17 @@ pub(crate) fn io(
                     .store(&plan, &device)
                     .map_err(codec::adapter)
                     .and_then(|result| codec::encode(&result)),
-                Operation::Invoke(call) => invoke(&mut device, &call, job.deadline),
+                Operation::Invoke { call, safe_only } => {
+                    if safe_only && !(plans.allows_read(&call) && device.declares_safe_read(&call))
+                    {
+                        Err(codec::error(
+                            ErrorKind::Rejected,
+                            "safe_only requires a declared argument-free reading on a saved plan channel",
+                        ))
+                    } else {
+                        invoke(&mut device, &call, job.deadline)
+                    }
+                }
                 Operation::Subscribe {
                     request,
                     subscription,

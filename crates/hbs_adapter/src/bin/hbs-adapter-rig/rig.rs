@@ -155,6 +155,9 @@ impl Device for Rig {
             control_lines: None,
         })
     }
+    fn declares_safe_read(&self, call: &device::Invoke) -> bool {
+        call.verb == "state"
+    }
     fn invoke(
         &mut self,
         call: &device::Invoke,

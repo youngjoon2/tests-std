@@ -108,12 +108,13 @@ impl Worker {
                     raw: Vec::new(),
                 })
             }
-            Work::Exchange(action) => self.execute(action, job.deadline, job.safety),
+            Work::Exchange(action) => self.execute(action, job.deadline, job.safety, None),
+            Work::Safe(action, sent) => self.execute(action, job.deadline, true, Some(sent)),
             Work::Start(action, stream) => {
                 if self.streams.len() >= hbs_adapter::MAX_STREAMS {
                     return Err(io::rejected("stream bound reached"));
                 }
-                let answer = self.execute(action, job.deadline, false)?;
+                let answer = self.execute(action, job.deadline, false, None)?;
                 self.streams.push(Stream {
                     id: stream.id.clone(),
                     reply: stream.reply.clone(),
@@ -234,6 +235,15 @@ impl Worker {
         Ok(())
     }
     fn write(&mut self, bytes: &[u8], deadline: Instant, safety: bool) -> Result<(), DeviceError> {
+        self.write_marked(bytes, deadline, safety, None)
+    }
+    fn write_marked(
+        &mut self,
+        bytes: &[u8],
+        deadline: Instant,
+        safety: bool,
+        main_sent: Option<&io::SafeWrite>,
+    ) -> Result<(), DeviceError> {
         let interval = self
             .loaded
             .descriptor
@@ -276,7 +286,7 @@ impl Worker {
                 }
             }
         }
-        if let Err(error) = self.port.write(bytes, deadline) {
+        if let Err(error) = self.port.write_marked(bytes, deadline, main_sent) {
             if error.kind == ErrorKind::OutcomeUnknown {
                 self.tainted = true;
             }
@@ -295,6 +305,7 @@ impl Worker {
         action: &Action,
         absolute: Instant,
         safety: bool,
+        main_sent: Option<&io::SafeWrite>,
     ) -> Result<Answer, DeviceError> {
         if self.tainted && !safety {
             return Err(io::rejected(
@@ -308,13 +319,14 @@ impl Worker {
             Instant::now()
                 + Duration::from_nanos(self.loaded.descriptor.framing.reply_timeout.value.0),
         );
-        self.sequence(action, deadline, safety)
+        self.sequence(action, deadline, safety, main_sent)
     }
     fn sequence(
         &mut self,
         action: &Action,
         deadline: Instant,
         safety: bool,
+        main_sent: Option<&io::SafeWrite>,
     ) -> Result<Answer, DeviceError> {
         if action.auxiliaries
             && let Some(drain) = &self.loaded.descriptor.framing.error_drain
@@ -328,17 +340,18 @@ impl Worker {
                 hbs_schema::Origin::Acknowledged,
             )
             .map_err(io::rejected)?;
-            self.one(&drain, deadline, safety).map_err(|mut error| {
-                // The auxiliary query may have been sent, but the requested action has not.
-                error.kind = ErrorKind::Rejected;
-                error.detail = Some(format!(
-                    "pre-action error check failed; main action not sent: {}",
-                    error.detail.as_deref().unwrap_or("no detail")
-                ));
-                error
-            })?;
+            self.one(&drain, deadline, safety, None)
+                .map_err(|mut error| {
+                    // The auxiliary query may have been sent, but the requested action has not.
+                    error.kind = ErrorKind::Rejected;
+                    error.detail = Some(format!(
+                        "pre-action error check failed; main action not sent: {}",
+                        error.detail.as_deref().unwrap_or("no detail")
+                    ));
+                    error
+                })?;
         }
-        let answer = self.one(action, deadline, safety)?;
+        let answer = self.one(action, deadline, safety, main_sent)?;
         if answer.outcome != Outcome::Done {
             return Ok(answer);
         }
@@ -375,9 +388,10 @@ impl Worker {
         action: &Action,
         deadline: Instant,
         safety: bool,
+        main_sent: Option<&io::SafeWrite>,
     ) -> Result<Answer, DeviceError> {
         let Some(reply) = &action.reply else {
-            self.write(&action.bytes, deadline, safety)?;
+            self.write_marked(&action.bytes, deadline, safety, main_sent)?;
             return Ok(Answer {
                 outcome: Outcome::Done,
                 values: Vec::new(),
@@ -393,7 +407,7 @@ impl Worker {
         } else {
             None
         };
-        self.write(&action.bytes, deadline, safety)?;
+        self.write_marked(&action.bytes, deadline, safety, main_sent)?;
         if self.tainted {
             return Err(io::error(
                 ErrorKind::OutcomeUnknown,

@@ -13,7 +13,7 @@ fn rejected<T: Body>(text: &str, field: &str) {
 
 /// Catches malformed new optional values being ignored and hex being guessed or truncated.
 #[test]
-fn malformed_device_fields_and_impossible_safety_reasons_are_refused() {
+fn malformed_device_fields_are_refused_and_post_write_reasons_are_preserved() {
     for bytes in ["0", "fF", "xz", "00 01", "é", "-1"] {
         let text = format!(r#"{{"tunnel":"tunnel:EXAMPLE0001","bytes":"{bytes}"}}"#);
         rejected::<d::TunnelRead>(&text, "bytes");
@@ -42,8 +42,7 @@ fn malformed_device_fields_and_impossible_safety_reasons_are_refused() {
         rejected::<d::DeviceOpened>(&format!("{prefix}{{{}}}}}", fields.join(",")), key);
     }
     let text = r#"{"channels":[{"endpoint":"out","channel":"1","commanded":true,"reason":{"kind":"io"}}]}"#;
-    rejected::<d::SafeDone>(text, "reason");
-    let invalid = d::SafeDone {
+    let sent = d::SafeDone {
         channels: vec![d::SafeChannel {
             endpoint: "out".into(),
             channel: "1".into(),
@@ -54,10 +53,8 @@ fn malformed_device_fields_and_impossible_safety_reasons_are_refused() {
             }),
         }],
     };
-    assert!(matches!(
-        invalid.encode(),
-        Err(WireError::Unencodable { .. })
-    ));
+    assert_eq!(d::SafeDone::decode(&raw(text)).unwrap().value, sent);
+    assert_eq!(sent.encode().unwrap().get(), text);
     let empty_detail = d::SafeDone {
         channels: vec![d::SafeChannel {
             commanded: false,
@@ -65,7 +62,7 @@ fn malformed_device_fields_and_impossible_safety_reasons_are_refused() {
                 kind: Known::Known(d::SafeReasonKind::Io),
                 detail: Some(String::new()),
             }),
-            ..invalid.channels[0].clone()
+            ..sent.channels[0].clone()
         }],
     };
     assert_eq!(

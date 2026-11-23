@@ -10,14 +10,15 @@ use std::io;
 use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::Communication::{
-    COMMTIMEOUTS, DCB, DCB_PARITY, DCB_STOP_BITS, GetCommModemStatus, MODEM_STATUS_FLAGS,
-    PURGE_RXCLEAR, PurgeComm, SetCommState, SetCommTimeouts, SetupComm,
+    COMMTIMEOUTS, ClearCommError, DCB, DCB_PARITY, DCB_STOP_BITS, GetCommModemStatus,
+    MODEM_STATUS_FLAGS, PURGE_RXCLEAR, PurgeComm, SetCommState, SetCommTimeouts, SetupComm,
 };
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 
 pub(super) struct Serial {
     file: File,
+    line_error: bool,
 }
 
 impl Serial {
@@ -37,7 +38,10 @@ impl Serial {
             .share_mode(0)
             .open(format!(r"\\.\COM{com}"))
             .map_err(|error| io_error(error, "open serial", true))?;
-        let channel = Self { file };
+        let channel = Self {
+            file,
+            line_error: false,
+        };
         check_deadline(deadline, "serial queues")?;
         // SAFETY: channel owns the live synchronous handle for the entire call.
         unsafe {
@@ -62,6 +66,16 @@ impl Serial {
         HANDLE(self.file.as_raw_handle())
     }
 
+    fn prepare(&mut self, deadline: Instant) -> Result<(), TransportError> {
+        check_deadline(deadline, "serial operation")?;
+        let handle = self.handle();
+        clear_pending(&mut self.line_error, || {
+            // SAFETY: the channel owns this handle. No output pointers are requested.
+            unsafe { ClearCommError(handle, None, None) }
+                .map_err(|e| win_error(e, "clear serial line error"))
+        })
+    }
+
     fn timeouts(&self, deadline: Instant, available: bool) -> Result<(), TransportError> {
         let timeouts = native_timeouts(remaining(deadline, "serial timeout")?, available);
         // SAFETY: this channel exclusively owns the valid handle; the structure is initialized.
@@ -72,12 +86,16 @@ impl Serial {
 
 impl Device for Serial {
     fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<usize, TransportError> {
+        self.prepare(deadline)?;
         self.timeouts(deadline, false)?;
         check_deadline(deadline, "write")?;
         let mut count = 0;
         // SAFETY: non-overlapped handle, valid bounded input and count pointer until return.
         let result = unsafe { WriteFile(self.handle(), Some(bytes), Some(&mut count), None) };
-        result.map_err(|error| win_error(error, "write").after(count as usize))?;
+        result.map_err(|error| {
+            self.line_error = true;
+            win_error(error, "write").after(count as usize)
+        })?;
         if count == 0 {
             return Err(TransportError::new(TransportErrorKind::Timeout, "write"));
         }
@@ -89,31 +107,43 @@ impl Device for Serial {
         deadline: Instant,
         available: bool,
     ) -> Result<usize, TransportError> {
+        self.prepare(deadline)?;
         self.timeouts(deadline, available)?;
         check_deadline(deadline, "read")?;
         let mut count = 0;
         // SAFETY: buffer/count are valid exclusive destinations; synchronous handle and no OVERLAPPED.
         let result = unsafe { ReadFile(self.handle(), Some(bytes), Some(&mut count), None) };
-        result.map_err(|error| win_error(error, "read").after(count as usize))?;
+        result.map_err(|error| {
+            self.line_error = true;
+            win_error(error, "read").after(count as usize)
+        })?;
         if count == 0 && !available {
             return Err(TransportError::new(TransportErrorKind::Timeout, "read"));
         }
         Ok(count as usize)
     }
     fn purge(&mut self, deadline: Instant) -> Result<(), TransportError> {
-        check_deadline(deadline, "purge")?;
+        self.prepare(deadline)?;
         // SAFETY: the owned handle is live. RXCLEAR never touches output or waits for a flush.
         unsafe { PurgeComm(self.handle(), PURGE_RXCLEAR) }
             .map_err(|error| win_error(error, "purge"))
     }
     fn control_lines(&mut self, deadline: Instant) -> Result<ControlLines, TransportError> {
-        check_deadline(deadline, "control lines")?;
+        self.prepare(deadline)?;
         let mut status = MODEM_STATUS_FLAGS(0);
         // SAFETY: valid owned handle and initialized output pointer. No value is used on failure.
         unsafe { GetCommModemStatus(self.handle(), &mut status) }
             .map_err(|error| win_error(error, "control lines"))?;
         Ok(control_lines(status.0))
     }
+}
+
+fn clear_pending<E>(pending: &mut bool, clear: impl FnOnce() -> Result<(), E>) -> Result<(), E> {
+    if *pending {
+        clear()?;
+        *pending = false;
+    }
+    Ok(())
 }
 
 fn win_error(error: windows::core::Error, operation: &'static str) -> TransportError {

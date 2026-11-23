@@ -49,6 +49,70 @@ fn line(out: &mut dyn Write, text: impl std::fmt::Display) -> Result<(), CliErro
     })
 }
 
+fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
+    use hbs_machine_store::write::{IntentKind, MachineStore};
+    let store =
+        MachineStore::open_writer(root.clone()).map_err(|e| CliError::Machine(Box::new(e)))?;
+    let survivors = store
+        .survivors()
+        .map_err(|e| CliError::Machine(Box::new(e)))?;
+    let mut suggest_safe = false;
+    for entry in survivors {
+        let key = &entry.channel;
+        let state = match entry.intent {
+            IntentKind::Energize => {
+                suggest_safe = true;
+                "통전 의도 남음"
+            }
+            IntentKind::ImageChange => "이미지 상태 알 수 없음",
+        };
+        line(
+            err,
+            format!(
+                "{} {} {} {} {}: {state} (세션 {})",
+                key.bench.as_str(),
+                key.device.as_str(),
+                key.endpoint.as_str(),
+                key.channel,
+                key.role.as_str(),
+                entry.owner.session
+            ),
+        )?;
+    }
+    if suggest_safe {
+        line(err, "해당 벤치 파일로 hbs safe --bench <파일> 실행")?;
+    }
+    crate::machine::OrphanRecovery::at_start(root, |finding| {
+        line(
+            err,
+            format!(
+                "기록된 어댑터 {} (생성 표식 {}): {}",
+                finding.process.pid, finding.process.created, finding.detail
+            ),
+        )
+    })
+}
+
+fn distinct_ports<'a>(
+    devices: impl IntoIterator<Item = &'a hbs_bench::Device>,
+) -> Result<(), String> {
+    let mut seen = Vec::new();
+    for device in devices {
+        let key = hbs_machine_store::write::DeviceKey::for_device(device)
+            .map_err(|e| format!("{}: {e:?}", device.name.as_str()))?;
+        if let Some((_, other)) = seen.iter().find(|(used, _)| used == &key) {
+            return Err(format!(
+                "같은 포트 {}에 장비 {}와 {}가 있음. 한 어댑터의 여러 인스턴스는 4단계에서 지원한다",
+                key.as_str(),
+                other,
+                device.name.as_str()
+            ));
+        }
+        seen.push((key, device.name.as_str()));
+    }
+    Ok(())
+}
+
 fn show_probe(
     device: &hbs_bench::Device,
     facts: &hbs_link::reply::DeviceFacts,
@@ -112,6 +176,11 @@ pub(crate) fn probe(
     err: &mut dyn Write,
 ) -> Result<crate::ProbeCode, CliError> {
     let (_, bench) = load_bench(&request.bench)?;
+    before_lock(root, err)?;
+    distinct_ports(&bench.devices).map_err(|why| {
+        crate::text::say(err, &why);
+        error(why)
+    })?;
     let registry = crate::loader::equipment_registry(&request.bench, install, root, err)?;
     let units = registry.snapshot.registry.units();
     let mut code = crate::ProbeCode::Answered;

@@ -207,6 +207,9 @@ fn loopback_probe_keeps_raw_bytes_identity_and_live_owner_separate() {
         bench: case.bench(peer.port()),
     };
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    store
+        .record_intent(f::channel(), &f::owner(), m::IntentKind::ImageChange, None)
+        .unwrap();
     let key = m::DeviceKey::for_address(&hbs_bench::Address {
         transport: name("tcp"),
         rest: format!("127.0.0.1:{}", peer.port()),
@@ -233,6 +236,11 @@ fn loopback_probe_keeps_raw_bytes_identity_and_live_owner_separate() {
         Ok(ProbeCode::Answered),
         "{}",
         String::from_utf8_lossy(&err)
+    );
+    assert!(String::from_utf8_lossy(&err).contains("fan 열기 효과: control_lines"));
+    assert!(
+        String::from_utf8_lossy(&err)
+            .contains("example_bench supply output 1 main: 이미지 상태 알 수 없음")
     );
     let out = String::from_utf8(out).unwrap();
     assert!(
@@ -308,11 +316,20 @@ fn a_confirmed_channel_closes_without_replaying_its_stored_plan() {
         return;
     }
     let case = Case::new(&support::case_folder());
+    m::MachineStore::open_writer(case.root.clone())
+        .unwrap()
+        .record_intent(f::channel(), &f::owner(), m::IntentKind::ImageChange, None)
+        .unwrap();
     case.driver();
     case.permit();
     let peer = case.peer("confirmed.bytes", &[(23, b"STOPPED\n")]);
     let req = case.request(peer.port(), START, "run");
-    case.run(&req, ExitCode::Clean);
+    let (_, err) = case.run(&req, ExitCode::Clean);
+    assert!(
+        err.contains("fan 열기 효과: control_lines")
+            && err.contains("example_bench supply output 1 main: 이미지 상태 알 수 없음"),
+        "{err}"
+    );
     peer.finish();
     let folder = support::run_folder(&req.run.out);
     let result = hbs_run_store::fold_run(&folder).unwrap().result;
@@ -410,7 +427,11 @@ fn safe_result(case: &Case, file: PathBuf, code: SafeCode) -> String {
         "{}",
         String::from_utf8_lossy(&err)
     );
-    String::from_utf8(out).unwrap()
+    format!(
+        "{}{}",
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap()
+    )
 }
 
 fn survivor(
@@ -489,7 +510,10 @@ fn standalone_safe_uses_only_surviving_addresses_and_preserves_every_refusal() {
     let right = case.peer("recover.bytes", &[(12, b"STOPPED\n")]);
     let (key, plan) = survivor(&case, right.port(), "demo.fan_ascii", "EXAMPLE0001");
     let out = safe_result(&case, case.bench(right.port()), SafeCode::Confirmed);
-    assert!(out.contains("fan ep1 ep1 확인됨"), "{out}");
+    assert!(
+        out.contains("fan ep1 ep1 확인됨") && out.contains("fan 열기 효과: control_lines"),
+        "{out}"
+    );
     right.finish();
     assert_eq!(
         fs::read_to_string(case.folder.join("recover.bytes"))
@@ -633,4 +657,122 @@ fn required_target_is_checked_before_open_and_saved_substitution_is_replayed() {
         ["ID?", "STOP 7", "STATE?"]
     );
     assert!(store.survivors().unwrap().is_empty());
+}
+
+#[test]
+fn two_units_on_one_port_are_refused_by_name_before_opening() {
+    let case = Case::new(&hbs_testkit::scratch_dir("same-port-units"));
+    let req = case.request(
+        1,
+        "uses demo.fan cooler\nuses demo.fan other\n\ntest Spin\n  cooler.start\n  other.start\n",
+        "run",
+    );
+    fs::write(
+        case.project.join("duts/rig_a.dut.toml"),
+        "schema=1\nname='rig_a'\n[role.cooler]\ntype='demo.fan'\n[role.other]\ntype='demo.fan'\n",
+    )
+    .unwrap();
+    fs::write(&req.bench, "schema=1\nname='example'\n[device.first]\ndriver='demo.fan_ascii'\naddress='serial:COM99'\nunit=1\n[device.second]\ndriver='demo.fan_ascii'\naddress='serial:COM99'\nunit=2\n[wiring]\ncooler='first'\nother='second'\n").unwrap();
+    let message = |text: &str| {
+        text.contains("같은 포트")
+            && text.contains("COM99")
+            && text.contains("first")
+            && text.contains("second")
+    };
+    let (_, err) = case.run(&req, ExitCode::Errored);
+    assert!(message(&err), "{err}");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert!(
+        hbs_cli::probe(
+            &hbs_cli::ProbeRequest {
+                bench: req.bench.clone()
+            },
+            &case.install,
+            &case.root,
+            &mut out,
+            &mut err
+        )
+        .is_err()
+    );
+    assert!(message(&String::from_utf8(err).unwrap()));
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    for (name_value, unit) in [("first", 1), ("second", 2)] {
+        let mut key = f::channel();
+        key.device = name(name_value);
+        let mut plan = f::recovery_plan();
+        plan.address = m::DeviceKey::for_address(&hbs_bench::Address {
+            transport: name("serial"),
+            rest: "COM99".into(),
+        })
+        .unwrap();
+        plan.unit = Some(unit);
+        store
+            .record_intent(key, &f::owner(), m::IntentKind::Energize, Some(plan))
+            .unwrap();
+    }
+    let out = safe_result(&case, req.bench, SafeCode::Unconfirmed);
+    assert!(message(&out), "{out}");
+    assert!(!case.install.driver_std().exists());
+    assert!(store.device_locks().unwrap().is_empty());
+}
+
+#[test]
+fn a_preopen_effect_must_reach_the_output_before_identification_io() {
+    if support::supervised(
+        "bench_run::a_preopen_effect_must_reach_the_output_before_identification_io",
+    ) {
+        return;
+    }
+    #[derive(Default)]
+    struct ClosedOutput(Vec<u8>);
+    impl std::io::Write for ClosedOutput {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("fixture effect output unavailable"))
+        }
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    let peer = case.peer("effects.bytes", &[]);
+    let req = hbs_cli::ProbeRequest {
+        bench: case.bench(peer.port()),
+    };
+    let mut err = ClosedOutput::default();
+    assert_eq!(
+        hbs_cli::probe(&req, &case.install, &case.root, &mut Vec::new(), &mut err),
+        Ok(ProbeCode::Unanswered)
+    );
+    assert!(
+        String::from_utf8(err.0)
+            .unwrap()
+            .contains("fan 열기 효과: control_lines")
+    );
+    assert_eq!(
+        fs::read_to_string(case.folder.join("effects.bytes"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    assert_eq!(
+        hbs_cli::probe(
+            &req,
+            &case.install,
+            &case.root,
+            &mut Vec::new(),
+            &mut Vec::new()
+        ),
+        Ok(ProbeCode::Answered)
+    );
+    peer.finish();
+    assert_eq!(
+        fs::read_to_string(case.folder.join("effects.bytes"))
+            .unwrap()
+            .lines()
+            .nth(1),
+        Some("ID?")
+    );
 }

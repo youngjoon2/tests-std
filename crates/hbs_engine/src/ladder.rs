@@ -511,9 +511,11 @@ impl Run {
                         let Some(name) = lane.devices.get(lane.next) else {
                             if let Some((device, roles, channels)) = lane.confirmations.pop_front()
                             {
-                                let until = *lane
-                                    .confirmation_until
-                                    .get_or_insert(after(self.now, lane.request_ms.max(T1_MS))?);
+                                let until = *lane.confirmation_until.get_or_insert(after(
+                                    self.now,
+                                    lane.request_ms
+                                        .max(if lane.restarted { T2_MS } else { T1_MS }),
+                                )?);
                                 lane.phase = Phase::Confirm {
                                     device,
                                     roles,
@@ -626,9 +628,7 @@ impl Run {
                                 hbs_record::RefusalError::GroupNotOffered { .. }
                             ))
                         );
-                        if let Ok(cleared) = checked
-                            && !lane.restarted
-                        {
+                        if let Ok(cleared) = checked {
                             if self.now >= until {
                                 self.escalate_lane(cx, lane, out)?;
                                 break;
@@ -753,7 +753,12 @@ impl Run {
                             hbs_record::LineOutcome::Unknown,
                             reason("deadline", "safe confirmation timed out"),
                         )));
-                        self.escalate_lane(cx, lane, out)?;
+                        if lane.restarted {
+                            self.unknown_lane(cx, lane, out)?;
+                            lane.phase = Phase::Done;
+                        } else {
+                            self.escalate_lane(cx, lane, out)?;
+                        }
                         break;
                     }
                     Phase::WaitT1 { until } if self.now >= until => {
@@ -1054,7 +1059,11 @@ impl Run {
                         "safe_unconfirmed",
                         format!("{}: {reply:?}", role.as_str()),
                     ));
-                    lane.phase = Phase::WaitT1 { until };
+                    lane.phase = if lane.restarted {
+                        Phase::WaitT2 { until }
+                    } else {
+                        Phase::WaitT1 { until }
+                    };
                 }
             }
             _ => return Err(unexpected("safety call disappeared")),

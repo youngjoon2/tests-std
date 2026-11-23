@@ -54,8 +54,57 @@ pub struct Stream {
     pub reply: Reply,
     pub stop: Vec<u8>,
 }
+/// The caller may withdraw a job until the IO owner starts its main transfer.
+#[derive(Default)]
+pub struct SafeWrite(Mutex<WriteState>);
+#[derive(Default)]
+enum WriteState {
+    #[default]
+    Pending,
+    NotWritten,
+    Written,
+}
+impl SafeWrite {
+    fn transfer(
+        &self,
+        operation: impl FnOnce() -> Result<(), DeviceError>,
+    ) -> Result<(), DeviceError> {
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| error(ErrorKind::Io, "safe transfer lock poisoned"))?;
+        if !matches!(*state, WriteState::Pending) {
+            return Err(error(
+                ErrorKind::NotSent,
+                "safe transfer is already settled",
+            ));
+        }
+        let result = operation();
+        *state = if result.is_ok() {
+            WriteState::Written
+        } else {
+            WriteState::NotWritten
+        };
+        result
+    }
+
+    /// At timeout a queued main write is withdrawn. An admitted one holds the lock
+    /// only for the deadline-bound transfer, never for OPC, a reply or the job queue.
+    pub fn settle(&self) -> bool {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(*state, WriteState::Pending) {
+            *state = WriteState::NotWritten;
+        }
+        matches!(*state, WriteState::Written)
+    }
+}
+
 pub enum Work {
     Exchange(Action),
+    Safe(Action, Arc<SafeWrite>),
     Kick(Action),
     Start(Action, Stream),
     Close,
@@ -136,6 +185,18 @@ impl Handle {
     }
 }
 
+fn write_then_report(
+    progress: Option<&SafeWrite>,
+    write: impl FnOnce() -> Result<(), DeviceError>,
+    report: impl FnOnce() -> Result<(), DeviceError>,
+) -> Result<(), DeviceError> {
+    match progress {
+        Some(progress) => progress.transfer(write),
+        None => write(),
+    }?;
+    report()
+}
+
 pub struct Port {
     pub channel: Box<dyn Channel>,
     pub tunnel: Option<(device::TunnelAddress, Arc<Mutex<MemoryChannel>>)>,
@@ -143,23 +204,35 @@ pub struct Port {
 }
 impl Port {
     pub fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), DeviceError> {
-        self.channel
-            .write_all(bytes, deadline)
-            .map_err(|e| transport(e, false, Vec::new()))?;
-        if let Some((address, peer)) = &self.tunnel {
-            // Drain exactly the successful write from the memory peer before publishing it.
-            let mut actual = vec![0; bytes.len()];
-            peer.lock()
-                .map_err(|_| error(ErrorKind::Io, "tunnel lock poisoned"))?
-                .read_exact(&mut actual, deadline)
-                .map_err(|e| transport(e, true, Vec::new()))?;
-            self.output
-                .try_send(DriverOutput::Tunnel(device::TunnelWrite {
-                    tunnel: address.clone(),
-                    bytes: actual,
-                }))?;
-        }
-        Ok(())
+        self.write_marked(bytes, deadline, None)
+    }
+    pub fn write_marked(
+        &mut self,
+        bytes: &[u8],
+        deadline: Instant,
+        progress: Option<&SafeWrite>,
+    ) -> Result<(), DeviceError> {
+        let write = || {
+            self.channel
+                .write_all(bytes, deadline)
+                .map_err(|e| transport(e, false, Vec::new()))
+        };
+        write_then_report(progress, write, || {
+            if let Some((address, peer)) = &self.tunnel {
+                // Drain exactly the successful write from the memory peer before publishing it.
+                let mut actual = vec![0; bytes.len()];
+                peer.lock()
+                    .map_err(|_| error(ErrorKind::Io, "tunnel lock poisoned"))?
+                    .read_exact(&mut actual, deadline)
+                    .map_err(|e| transport(e, true, Vec::new()))?;
+                self.output
+                    .try_send(DriverOutput::Tunnel(device::TunnelWrite {
+                        tunnel: address.clone(),
+                        bytes: actual,
+                    }))?;
+            }
+            Ok(())
+        })
     }
 }
 
@@ -228,3 +301,94 @@ pub fn start(
 }
 
 pub type Inbox = Receiver<Job>;
+
+#[cfg(test)]
+mod safe_write_tests {
+    use super::*;
+    use std::sync::TryLockError;
+
+    #[test]
+    fn a_worker_deadline_withdraws_a_queued_transfer_before_any_byte() {
+        let progress = SafeWrite::default();
+        assert!(!progress.settle());
+        let refused = write_then_report(
+            Some(&progress),
+            || panic!("timed-out job wrote bytes"),
+            || panic!("unwritten bytes were reported"),
+        )
+        .unwrap_err();
+        assert_eq!(refused.kind, ErrorKind::NotSent);
+        assert!(!progress.settle());
+    }
+
+    #[test]
+    fn a_deadline_during_the_last_write_waits_for_the_actual_transfer_result() {
+        for full in [true, false] {
+            let progress = SafeWrite::default();
+            thread::scope(|threads| {
+                // Stop the IO owner after the OS has supplied the result of the
+                // final write, before the owner has published it to the requester.
+                let (entered, observed) = mpsc::sync_channel(0);
+                let (resume, paused) = mpsc::sync_channel(0);
+                let (reply, waiting) = mpsc::sync_channel(1);
+                let progress_ref = &progress;
+                let worker = threads.spawn(move || {
+                    let result = write_then_report(
+                        Some(progress_ref),
+                        || {
+                            entered.send(()).unwrap();
+                            paused.recv().unwrap();
+                            if full {
+                                Ok(())
+                            } else {
+                                Err(error(ErrorKind::OutcomeUnknown, "partial write"))
+                            }
+                        },
+                        || Ok(()),
+                    );
+                    reply.send(result).unwrap();
+                });
+                observed.recv().unwrap();
+                assert!(matches!(
+                    waiting.recv_timeout(Duration::ZERO),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                ));
+                assert!(matches!(
+                    progress.0.try_lock(),
+                    Err(TryLockError::WouldBlock)
+                ));
+                let outcome = threads.spawn(|| progress.settle());
+                resume.send(()).unwrap();
+                assert_eq!(outcome.join().unwrap(), full);
+                assert_eq!(waiting.recv().unwrap().is_ok(), full);
+                worker.join().unwrap();
+            });
+        }
+    }
+
+    #[test]
+    fn a_tunnel_reporting_error_keeps_the_completed_channel_write() {
+        use hbs_transport::memory;
+        let progress = SafeWrite::default();
+        let (mut channel, mut peer) = memory::pair();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let failed = write_then_report(
+            Some(&progress),
+            || {
+                channel
+                    .write_all(b"OFF", deadline)
+                    .map_err(|e| transport(e, false, Vec::new()))
+            },
+            || {
+                assert!(progress.settle());
+                let mut actual = [0; 3];
+                peer.read_exact(&mut actual, deadline).unwrap();
+                assert_eq!(&actual, b"OFF");
+                Err(error(ErrorKind::Io, "tunnel output disconnected"))
+            },
+        )
+        .unwrap_err();
+        assert_eq!(failed.detail.as_deref(), Some("tunnel output disconnected"));
+        assert!(progress.settle());
+    }
+}

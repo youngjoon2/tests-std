@@ -16,6 +16,9 @@ impl Tcp {
         let address = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::from(ip), port));
         let stream = TcpStream::connect_timeout(&address, remaining(deadline, "open tcp")?)
             .map_err(|error| io_error(error, "open tcp", true))?;
+        stream
+            .set_nodelay(true)
+            .map_err(|error| io_error(error, "set TCP_NODELAY", false))?;
         check_deadline(deadline, "open tcp")?;
         Ok(Self {
             stream,
@@ -151,6 +154,7 @@ mod tests {
             deadline,
         )
         .unwrap();
+        assert!(channel.stream.nodelay().unwrap());
         let (mut peer, _) = listener.accept().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();

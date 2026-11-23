@@ -169,6 +169,7 @@ pub(crate) fn safe(
     err: &mut dyn Write,
 ) -> Result<SafeCode, CliError> {
     let (_, bench) = load_bench(&request.bench)?;
+    super::before_lock(root, err)?;
     let store =
         m::MachineStore::open_writer(root.clone()).map_err(|e| CliError::Machine(Box::new(e)))?;
     let entries = store
@@ -224,6 +225,21 @@ pub(crate) fn safe(
         } else {
             SafeCode::Unconfirmed
         });
+    }
+    if let Err(why) = super::distinct_ports(groups.iter().map(|(d, _)| *d)) {
+        for (device, entries) in &groups {
+            for entry in entries {
+                line(
+                    out,
+                    format!(
+                        "{} {}: 쓸 수 없음({why})",
+                        device.name.as_str(),
+                        entry.channel.channel
+                    ),
+                )?;
+            }
+        }
+        return Ok(SafeCode::Unconfirmed);
     }
     let registry = crate::loader::equipment_registry(&request.bench, install, root, err)?;
     let mut ready = Vec::new();
@@ -339,9 +355,8 @@ fn prepare<'a>(
     if d.declaration.id != plan.type_id {
         return Err(error("기록된 장비 타입이 다름"));
     }
-    // A standalone run needs the declared confirmation read. Its only invoke authority
-    // comes from RecoveryConfirmation; ladder restarts remain protocol safe_only.
-    let open = d.open_request(target, units)?;
+    let mut open = d.open_request(target, units)?;
+    open.mode = hbs_wire::Known::Known(device::OpenMode::SafeOnly);
     let mut host = DriverHost::start(
         std::slice::from_ref(&d),
         root,

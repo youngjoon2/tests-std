@@ -1,0 +1,9 @@
+hbs-safe-opc 1
+2a49444e3f0a
+4558414d504c452c535550504c592c4558414d504c45303030312c310a
+3a4f55545020300a
+2a4f50433f0a
+300a
+"commanded":true,"reason":{"kind":"io","detail":
+OPC reply is not 1
+hbs-adapter: eof-safe d1 1 off commanded (io)

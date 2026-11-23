@@ -36,6 +36,7 @@ pub struct CallOutput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SafeItemOutcome {
     Commanded,
+    CommandedWithReason(SafeReason),
     NotCommanded(SafeReason),
 }
 
@@ -100,6 +101,10 @@ pub trait Device: Send + 'static {
         request: &device::DeviceOpen,
         deadline: Instant,
     ) -> Result<device::DeviceOpened, DeviceError>;
+    /// Whether this device declares the member as an argument-free observation, without IO.
+    fn declares_safe_read(&self, _call: &device::Invoke) -> bool {
+        false
+    }
     fn invoke(
         &mut self,
         call: &device::Invoke,

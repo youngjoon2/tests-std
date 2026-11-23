@@ -235,6 +235,31 @@ impl DriverHost {
         units: &UnitTable,
         err: &mut dyn Write,
     ) -> Result<reply::DeviceFacts, CliError> {
+        use hbs_bench::descriptor::OpenEffect;
+        let effects = d
+            .descriptor
+            .descriptor
+            .open_effects
+            .iter()
+            .map(|e| match e.value {
+                OpenEffect::Bytes => "bytes",
+                OpenEffect::ControlLines => "control_lines",
+                OpenEffect::Reset => "reset",
+            })
+            .collect::<Vec<_>>();
+        super::line(
+            err,
+            format!(
+                "{} 열기 효과: {}",
+                d.device.name.as_str(),
+                if effects.is_empty() {
+                    "없음".to_owned()
+                } else {
+                    effects.join(", ")
+                }
+            ),
+        )?;
+        err.flush().map_err(|e| error(e.to_string()))?;
         let message = exchange(
             &mut self.link,
             &d.device.name,

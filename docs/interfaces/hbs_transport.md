@@ -69,7 +69,7 @@ S3-C3a b의 계약이며 S3-N5a가 TCP와 Windows 시리얼의 플랫폼 열기�
 
 5비트와 Two, 6·7·8비트와 OneAndHalf의 조합은 거부한다. 나머지 속도와 데이터 비트도 이유를 가진 Settings 오류다. 패리티·정지·흐름은 닫힌 enum이므로 모르는 글을 이 값으로 바꾸는 해석기는 기본값을 채우면 안 된다.
 
-모든 설정에서 fBinary=1, fAbortOnError=1이다. fOutxDsrFlow, fDsrSensitivity, fTXContinueOnXoff, fErrorChar, fNull은 0이다. 따라서 수신 NUL을 버리거나 패리티 오류 바이트를 대체하지 않는다. XON/XOFF 글은 0x11/0x13, 두 문턱은 128바이트다. N5a의 시리얼 큐 요청은 65,536바이트이고 그 안에서 이 작은 문턱으로 흐름을 제어한다. 예약 칸과 안 쓰는 문자는 0, DCBlength는 실제 DCB의 크기다.
+모든 설정에서 fBinary=1, fAbortOnError=1이다. 시리얼 입출력이 오류로 끝나면 다음 작업에 앞서 ClearCommError로 회선 오류 상태를 해제한다. 실패한 작업은 그 전송 바이트 수와 오류를 돌려주고 다시 보내지 않는다. 장비 TCP 접속은 열 때 TCP_NODELAY를 켜서 짧은 안전 명령과 다음 확인 질의를 지연 없이 내보낸다. fOutxDsrFlow, fDsrSensitivity, fTXContinueOnXoff, fErrorChar, fNull은 0이다. 따라서 수신 NUL을 버리거나 패리티 오류 바이트를 대체하지 않는다. XON/XOFF 글은 0x11/0x13, 두 문턱은 128바이트다. N5a의 시리얼 큐 요청은 65,536바이트이고 그 안에서 이 작은 문턱으로 흐름을 제어한다. 예약 칸과 안 쓰는 문자는 0, DCBlength는 실제 DCB의 크기다.
 
 자동 DTR/RTS handshake와 RTS toggle은 1부 표에 없다. 콘솔의 열 때 DTR/RTS 수준을 명시하라는 [설계 3장](../design/03-device-types.md)의 요구를 덮어쓰지 않기 위해서다. Cts는 자동 RTS handshake라는 뜻이 아니다. 두 수준을 바꾸는 장비의 물리적 영향은 `open_effects` 선언과 소유자의 확인 대상이며, 이 순수 표가 그 영향을 없애지 않는다.
 

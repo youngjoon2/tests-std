@@ -72,6 +72,9 @@ fn rpc_error(error: &Error) -> LinkError {
 
 enum Purpose {
     Control,
+    Open {
+        safe_only: bool,
+    },
     Invoke(CallParts),
     Plan {
         device: Name,
@@ -124,6 +127,7 @@ struct Endpoint {
     restart_refused: Option<Detail>,
     tunnel_only: bool,
     safe_only: bool,
+    safe_handles: Vec<String>,
 }
 
 /// Each endpoint owns its RPC worker; no wait for a device answer blocks another endpoint.
@@ -197,6 +201,7 @@ impl EndpointHost {
             restart_refused: None,
             tunnel_only: false,
             safe_only: false,
+            safe_handles: Vec::new(),
         });
         Ok(())
     }
@@ -223,6 +228,7 @@ impl EndpointHost {
             restart_refused: None,
             tunnel_only: false,
             safe_only: false,
+            safe_handles: Vec::new(),
         });
         Ok(())
     }
@@ -365,7 +371,11 @@ impl EndpointHost {
             .as_ref()
             .ok_or_else(|| failure(LinkErrorKind::Closed, "memory peer has no process"))?;
         let (parts, body) = link.prepare(call, deadline_ms);
-        if self.endpoints[index].safe_only
+        let endpoint = &self.endpoints[index];
+        if (endpoint.safe_only
+            || link.opened().iter().any(|(role, opened)| {
+                *role == parts.role && endpoint.safe_handles.contains(&opened.device)
+            }))
             && (parts.kind != hbs_engine::CallKind::Reading
                 || parts.cause != hbs_engine::CallCause::SafeConfirm)
         {
@@ -502,7 +512,12 @@ impl EndpointHost {
         }
         let (method, body, notification) = control_body(request);
         if !notification {
-            let ticket = self.start(index, method, body, Purpose::Control)?;
+            let purpose = open
+                .as_ref()
+                .map_or(Purpose::Control, |open| Purpose::Open {
+                    safe_only: open.mode == hbs_wire::Known::Known(device::OpenMode::SafeOnly),
+                });
+            let ticket = self.start(index, method, body, purpose)?;
             if let Some(open) = open {
                 self.endpoints[index].opens.push(open);
             }
@@ -1006,6 +1021,17 @@ fn poll_endpoint(
             }
             Poll::Ready(Next::Answer(answer)) => {
                 let pending = endpoint.pending.remove(index);
+                if let Purpose::Open { safe_only } = &pending.purpose
+                    && let Answer::Reply(message) = &answer
+                    && let Some(raw) = message.field("result")
+                    && let Ok(opened) = device::DeviceOpened::decode(raw)
+                {
+                    let handle = opened.value.device;
+                    endpoint.safe_handles.retain(|previous| *previous != handle);
+                    if *safe_only {
+                        endpoint.safe_handles.push(handle);
+                    }
+                }
                 return Some(completed(name, pending, answer, now));
             }
             Poll::Pending => {}
@@ -1052,7 +1078,7 @@ fn outcome(answer: &Answer) -> ExchangeOutcome {
 
 fn completed(endpoint: Name, pending: Pending, answer: Answer, now: Nanos) -> LinkEvent {
     let input = match pending.purpose {
-        Purpose::Control => {
+        Purpose::Control | Purpose::Open { .. } => {
             return LinkEvent::Answer {
                 endpoint,
                 ticket: pending.ticket,

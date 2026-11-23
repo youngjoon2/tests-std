@@ -539,11 +539,6 @@ impl Shape for Safe {
 
 impl Shape for SafeChannel {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        if self.commanded && self.reason.is_some() {
-            return Err(WireError::Unencodable {
-                detail: "reason: only on an uncommanded safe channel".into(),
-            });
-        }
         out.string("endpoint", &self.endpoint);
         out.string("channel", &self.channel);
         out.bool("commanded", self.commanded);
@@ -556,9 +551,6 @@ impl Shape for SafeChannel {
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         let commanded = fields.bool("commanded")?;
         let reason = if fields.opt("reason").is_some() {
-            if commanded {
-                return Err(WireError::WrongType { field: "reason" });
-            }
             Some(fields.object("reason", crate::device::SafeReason::read)?)
         } else {
             None

@@ -246,6 +246,7 @@ pub struct OrphanFinding {
 #[derive(Default)]
 pub struct OrphanRecovery {
     first_seen: Vec<(m::ProcessIdentity, Nanos)>,
+    pending_until: Option<Nanos>,
 }
 impl OrphanRecovery {
     pub fn inspect(
@@ -254,6 +255,7 @@ impl OrphanRecovery {
         now: Nanos,
         processes: &mut impl MachineProcesses,
     ) -> Result<Vec<OrphanFinding>, CliError> {
+        self.pending_until = None;
         let locks = m::MachineStore::open_writer(root.clone())
             .map_err(stored)?
             .device_locks()
@@ -316,12 +318,22 @@ impl OrphanRecovery {
                 {
                     None => "EOF 종료 기한을 알 수 없음; 종료하지 않음".into(),
                     Some(deadline) if now.0 < deadline => {
+                        self.pending_until = Some(
+                            self.pending_until
+                                .map_or(Nanos(deadline), |last| last.max(Nanos(deadline))),
+                        );
                         "EOF 안전 계획의 선언 기한이 지나지 않음".into()
                     }
                     Some(_) => match processes.end(process) {
                         Ok(result) => {
                             self.first_seen.retain(|(seen, _)| *seen != process);
-                            format!("고아 종료 결과: {result:?}")
+                            match result {
+                                hbs_rpc::Recorded::Ended => "고아 종료 확인".into(),
+                                hbs_rpc::Recorded::NotThatProcess => {
+                                    "다른 생성 시각의 프로세스 · 종료하지 않음".into()
+                                }
+                                hbs_rpc::Recorded::Gone => "이미 종료됨".into(),
+                            }
                         }
                         Err(reason) => format!("고아 종료 실패: {reason}"),
                     },
@@ -330,6 +342,32 @@ impl OrphanRecovery {
             findings.push(OrphanFinding { process, detail });
         }
         Ok(findings)
+    }
+
+    /// Wait once from the completed first observation. Inspect the current owners and
+    /// creation stamps again before authorizing termination.
+    pub(crate) fn at_start(
+        root: &StoreRoot,
+        mut show: impl FnMut(&OrphanFinding) -> Result<(), CliError>,
+    ) -> Result<(), CliError> {
+        let mut recovery = Self::default();
+        let mut processes = SystemProcesses;
+        for finding in recovery.inspect(root, Nanos(0), &mut processes)? {
+            show(&finding)?;
+        }
+        if let Some(bound) = recovery.pending_until {
+            let wait = Duration::from_nanos(bound.0);
+            let start = std::time::Instant::now();
+            if start.checked_add(wait).is_none() {
+                return Err(error("EOF 종료 기한이 단조 시계 범위를 넘음"));
+            }
+            std::thread::sleep(wait);
+            let now = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            for finding in recovery.inspect(root, Nanos(now), &mut processes)? {
+                show(&finding)?;
+            }
+        }
+        Ok(())
     }
 }
 

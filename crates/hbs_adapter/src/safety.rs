@@ -64,13 +64,18 @@ pub(crate) fn line(trace: &Trace) -> String {
     );
     match &trace.outcome {
         SafeItemOutcome::Commanded => format!("{prefix} commanded"),
-        SafeItemOutcome::NotCommanded(reason) => {
+        SafeItemOutcome::CommandedWithReason(reason) | SafeItemOutcome::NotCommanded(reason) => {
+            let sent = if matches!(trace.outcome, SafeItemOutcome::CommandedWithReason(_)) {
+                "commanded"
+            } else {
+                "not commanded"
+            };
             let kind = match &reason.kind {
                 hbs_wire::Known::Known(kind) => kind.as_str(),
                 hbs_wire::Known::Unrecognized(text) => text,
             };
             format!(
-                "{prefix} not commanded ({}): {}",
+                "{prefix} {sent} ({}): {}",
                 crate::codec::clean(kind),
                 crate::codec::clean(reason.detail.as_deref().unwrap_or("no detail reported"))
             )

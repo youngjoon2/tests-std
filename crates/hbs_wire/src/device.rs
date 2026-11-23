@@ -467,7 +467,7 @@ pub struct SafeChannel {
     pub endpoint: String,
     pub channel: String,
     pub commanded: bool,
-    /// Why the command was not sent; the absence of a reason does not imply success.
+    /// Failure before sending, or reply evidence after the complete command was sent.
     pub reason: Option<SafeReason>,
 }
 

@@ -113,8 +113,8 @@ hbs-adapter: eof-safe end
 - cancel은 호출 글을 DeviceControl로 넘긴다. 이미 끝난/모르는 호출은 장치에 새 바이트를 보내지 않는다. 알림이므로 성공 답·취소 완료를 지어내지 않는다. 원래 호출의 답이 결과를 말한다. 기한이 지나면 그 호출은 outcome_unknown이고 재전송하지 않는다.
 - kick은 선언된 watchdog 경로만 부른다. 알림이라 답이 없고, 정상 kick마다 stderr를 쌓지 않는다. 지원 안 함·거절·IO 실패가 확인되면 실패 근거를 적고 서빙을 실패로 끝내 저장 계획으로 간다. 거절을 성공으로 숨긴 채 무장된 연결을 유지하지 않는다. 호스트는 연결 상실을 보고 해제한다. 이것은 호스트의 매번 kick 성공 확인을 만들어 내지는 않는다.
 - health는 드라이버가 확인한 상태를 Healthy/Unhealthy/Unknown으로 옮긴다. 질의/근거가 없으면 Unknown과 그 이유이며 Healthy로 채우지 않는다. 드라이버가 Unsupported를 내도 Unknown 보고에 이유를 남긴다. 읽기 실패는 원인 있는 오류다. 상태가 좋은 것은 무장 허가가 아니다.
-- SafeOnly로 연 뒤에는 safe_plan, safe, close, shutdown만 장비 동작을 만들 수 있다. invoke·subscribe·health 같은 요청은 장비에 아무것도 쓰지 않고 Rejected다. cancel/kick/credit 같은 알림도 일반 동작이나 재무장을 만들지 않는다. 허용되지 않은 알림에는 답이 없고 그 사실을 진단한다. 터널 수신은 이미 허용된 안전 IO를 완성하는 바이트 전달만 하며 명령으로 해석하지 않는다.
-- safe_only에서 확인 읽기를 일반 invoke 예외로 열지 않는다. 따라서 safe 응답은 지령 여부만 확인하고 물리적 끝 상태는 확인 불가로 남을 수 있다. engine 17절의 “safe-only는 저장 계획과 안전 확인만”이라는 문장은 이 제한을 넘는 별도 invoke 허가로 읽지 않는다. 일반 모드로 복귀하는 길이 없다.
+- SafeOnly에서 safe_plan, safe, close, shutdown을 처리한다. 안전화 뒤 읽기는 기술 파일이 선언한 무인자 읽기이며 저장된 안전 계획과 장비·끝점·채널이 일치할 때만 device.invoke로 받는다. 동작, 인자 있는 요청, 계획 밖의 읽기, subscribe와 health는 장비 IO 전에 Rejected다. cancel/kick/credit으로 일반 동작이나 재무장을 시작할 수 없다. 터널 수신은 진행 중인 안전 IO에 바이트를 전달한다.
+- 링크는 가드를 지난 SafeConfirm 원인의 읽기만 안전 전용 연결에 보낸다. 전송 필드는 기존 device.invoke와 같다. 확인 읽기가 보고한 값으로 끝 상태를 정한다. safe 응답의 commanded는 안전 동작의 모든 바이트를 보냈는지를 말한다. 전송 뒤의 응답 오류는 reason에 함께 남긴다.
 
 ## 5. 시각, 출처, 실패의 원문
 
@@ -170,7 +170,7 @@ wire가 별도 기한을 싣지 않는 store/subscribe/close/health/kick/tunnel 
 | 일반 큐 포화·로그 홍수 | safe, kick, cancel/credit 우선; EOF가 IO와 독립 | N5b |
 | 호출 기한 초과 | outcome_unknown, 장치 일지에 원 요청 한 번 | N5b |
 | 값/사건의 시계·구간·기한 선언 | Adapter만, 역전 없음, 두 실제 선언값 | N5b |
-| safe_only의 invoke/health/구독 | 접촉 전 Rejected, 일반 모드 복귀 없음 | N5b |
+| safe_only의 invoke/health/구독 | 저장된 장비·끝점·채널의 선언된 무인자 읽기만 invoke 허용, 그 밖은 접촉 전 Rejected | N5b |
 | 모르는 메서드·겹친 키 | Unsupported/형식 오류, 유효한 다음 요청은 처리 | N5b |
 | credit 부족·mark 대기·EOF | event가 credit 초과하지 않음, mark 전에 쌓인 것 송신, EOF 안전 실행 | N5b |
 | 닫힌 stdout·출력 큐 실패 | stdin EOF와 같은 안전 계획, 실패를 성공으로 표시하지 않음 | N5b |

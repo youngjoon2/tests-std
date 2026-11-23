@@ -503,3 +503,79 @@ fn shutdown_safes_then_closes_and_flushes_before_exit_and_failed_kick_safes_too(
     assert!(journal.contains("safe EXAMPLE1 a off"));
     assert!(stderr.contains("Unsupported"));
 }
+
+#[test]
+fn safe_only_reads_a_declared_observation_in_its_saved_plan() {
+    if supervised("serving::safe_only_reads_a_declared_observation_in_its_saved_plan") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let read: device::Invoked = answer(&mut connection, Method::DeviceInvoke, &call("state", 1000));
+    assert_eq!(read.outcome, Known::Known(device::Outcome::Done));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(journal.contains("invoke EXAMPLE1 c1 state"));
+}
+
+#[test]
+fn safe_only_refuses_a_read_on_a_channel_outside_its_plan() {
+    if supervised("serving::safe_only_refuses_a_read_on_a_channel_outside_its_plan") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let mut request = call("state", 1000);
+    request.channel = Some("b".into());
+    let rejected =
+        error(block_on(pending(&mut connection, Method::DeviceInvoke, &request)).unwrap());
+    assert_eq!(rejected.data.kind, Known::Known(ErrorKind::Rejected));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}
+
+#[test]
+fn safe_only_refuses_a_read_with_arguments() {
+    if supervised("serving::safe_only_refuses_a_read_with_arguments") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let mut request = call("state", 1000);
+    request.args.push((
+        "input".into(),
+        device::ArgValue {
+            value: raw("true"),
+            unit: None,
+            kind: Some(Known::Known(device::ValueKind::Bool)),
+        },
+    ));
+    let rejected =
+        error(block_on(pending(&mut connection, Method::DeviceInvoke, &request)).unwrap());
+    assert_eq!(rejected.data.kind, Known::Known(ErrorKind::Rejected));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}
+
+#[test]
+fn safe_only_refuses_a_verb_on_its_saved_channel() {
+    if supervised("serving::safe_only_refuses_a_verb_on_its_saved_channel") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("idle");
+    open(&mut connection, "EXAMPLE1", OpenMode::SafeOnly);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let mut request = call("state", 1000);
+    request.verb = "off".into();
+    let rejected =
+        error(block_on(pending(&mut connection, Method::DeviceInvoke, &request)).unwrap());
+    assert_eq!(rejected.data.kind, Known::Known(ErrorKind::Rejected));
+    let (code, journal, _, _) = finish(connection, events, journal);
+    assert_eq!(code, 0);
+    assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}

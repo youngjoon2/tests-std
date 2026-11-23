@@ -307,11 +307,11 @@ fn unknown_adapter_termination_never_restarts_and_closes_channels_as_unknown() {
     );
 }
 
-/// L1/L2: catches skipping a deadline, restarting twice, or invoking a confirmation on a
-/// safe-only process. Every failure cut is driven by the supplied engine clock.
+/// L1/L2: a restarted adapter runs the declared confirmation after its saved plan.
+/// Every failure cut uses the injected engine clock and permits only one restart.
 #[test]
 fn cancellation_restart_and_second_attempt_have_one_bounded_path() {
-    for failure_step in ["end", "restart", "store", "safe"] {
+    for failure_step in ["end", "restart", "store", "safe", "confirmed"] {
         let mut engine = ready();
         let out = engine
             .handle(Input::Started {
@@ -450,6 +450,42 @@ fn cancellation_restart_and_second_attempt_have_one_bounded_path() {
                 ..
             })
         )));
+        if failure_step == "confirmed" {
+            let out = send(
+                &mut engine,
+                SafetyInput::Safed {
+                    device: name("psu"),
+                    outcome: ExchangeOutcome::Done,
+                    channels: vec![SessionSafeResult {
+                        channel: "1".into(),
+                        commanded: Some(true),
+                        reason: None,
+                    }],
+                    at: point(1000),
+                },
+            );
+            let read = call(out);
+            assert_eq!(read.member, name("output"));
+            assert_eq!(read.cause, CallCause::SafeConfirm);
+            let out = engine
+                .handle(Input::Reply {
+                    serial: read.serial,
+                    reply: CallReply::Done {
+                        values: vec![field("output", Value::Word(name("off")))],
+                    },
+                    at: point(1000),
+                })
+                .unwrap();
+            assert!(out.iter().any(|e| matches!(e, Effect::Record(EventBody::EndState(end)) if end.state == EndState::Confirmed)));
+            assert!(out.iter().any(|e| matches!(
+                e,
+                Effect::Safety(SafetyEffect::Journal {
+                    change: JournalChange::Settle(JournalSettlement::Confirmed),
+                    ..
+                })
+            )));
+            continue;
+        }
         let out = send(
             &mut engine,
             SafetyInput::Safed {

@@ -141,3 +141,20 @@ fn modem_bits_and_win32_failures_are_not_invented_boolean_successes() {
     );
     assert_eq!(error.operation, "control lines");
 }
+
+#[test]
+fn a_line_error_must_be_cleared_before_the_next_serial_operation() {
+    let mut pending = false;
+    super::clear_pending(&mut pending, || -> Result<(), ()> {
+        panic!("clean serial port was cleared")
+    })
+    .unwrap();
+    pending = true;
+    assert_eq!(
+        super::clear_pending(&mut pending, || Err("still latched")),
+        Err("still latched")
+    );
+    assert!(pending);
+    super::clear_pending(&mut pending, || Ok::<(), ()>(())).unwrap();
+    assert!(!pending);
+}
