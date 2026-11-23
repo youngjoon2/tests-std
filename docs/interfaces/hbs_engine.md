@@ -36,7 +36,7 @@
 파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `Value`, `EffectClass`, `Origin`, `Source`, `ClockName`, `Nanos`, `TimeSpan`, `TimeInterval`, `StepRef`, `Detail`, `Rating`은 `hbs_schema`의 것, `EventBody`, `SafePlanLine`, `StreamRef`, `LineThrough`는 `hbs_record`의 것, `RunnablePlan`은 `hbs_plan`의 것, `Registry`는 `hbs_catalog`의 것, `DutProfile`은 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다. `// 29d` 표시는 계약 29d가 더한 것이다(16.1절).
 
 ```rust
-#[non_exhaustive] pub enum RunTarget { Simulated }                                    // + Copy
+#[non_exhaustive] pub enum RunTarget { Simulated, Bench }                                    // + Copy
 impl RunTarget { pub fn source(&self) -> Source; pub fn clock(&self) -> ClockName; }
 pub struct RunConfig { pub target: RunTarget, pub session: SessionShape, pub call_deadline_ms: u64 }             // + Copy
 
@@ -101,8 +101,8 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 | 타입 | 뜻 | 불변식 |
 |---|---|---|
-| `RunTarget` | 실행이 무엇을 모는가 | 1단계는 `Simulated`뿐이다. `Bench`는 3단계 안전 관문을 지나는 커밋이 더한다(HB-22). 1단계 코드는 벤치 실행을 적을 수 없다. `#[non_exhaustive]` |
-| `RunTarget::source` | 대상이 원천 라벨이 되는 유일한 곳 | `Simulated` → `Source::Simulated`. 기록 머리, 기록 저장소, 모든 줄이 이 라벨을 쓴다 |
+| `RunTarget` | 실행이 무엇을 모는가 | 3단계의 대상은 시뮬레이터와 안전 관문 이후의 벤치다(HB-22, 17.1절). `#[non_exhaustive]` |
+| `RunTarget::source` | 대상이 원천 라벨이 되는 유일한 곳 | `Simulated` → `Source::Simulated`, `Bench` → `Source::Bench`. 기록 머리, 기록 저장소, 모든 줄이 이 라벨을 쓴다 |
 | `RunTarget::clock` | 시뮬레이터 대상의 기본 시계 | `Simulated` → `ClockName::Virtual`(계획 3.12절 규칙 5: 시뮬레이션 실행에서 엔진 시계는 가상 시계다). 계약 32a에서는 세션까지 아는 `RunConfig::clock()`이 기록과 엔진의 시계를 정한다(17.1절) |
 | `RunConfig` | 한 실행의 엔진 설정 | `call_deadline_ms`는 엔진이 모든 호출에 붙이는 값이다. 값은 호스트의 상수(`hbs_cli::CALL_DEADLINE_MS`, OD-40)이고 엔진은 싣기만 한다 |
 | `Engine` | 계획 하나의 실행 하나 | 비공개 상태. `Clone`이 아니다: 복사본 둘이 한 확인된 호출을 두 요청으로 만들 수 있다 |
@@ -390,7 +390,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 ## 10. 이전 단계에서 넘긴 것
 
-계약 32a의 현재 표면·단계 표지와 본문 담당은 17절이 우선한다. 벤치 대상은 S3-ON, 무장·가드·제어·기한·사다리의 본문은 S3-N2다. 레벨 스트림 소비자, 파생 읽기, 확인 읽기 원천의 타입 키는 4단계 이후다(ADR 0032 L). 아래 표는 이전 단계의 출처를 남긴다.
+계약 32a의 세션 대상과 무장·가드·제어·기한·사다리는 17절을 따른다. 레벨 스트림 소비자, 파생 읽기, 확인 읽기 원천의 타입 키는 4단계 이후다(ADR 0032 L). 아래 표는 이전 단계의 출처를 남긴다.
 
 | 넘긴 것 | 어디서 오나 |
 |---|---|
@@ -1072,7 +1072,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 
 ## 17. 계약 32a: 세션 안전의 경계 (S3-C1b e)
 
-근거는 설계 3·4·7·8·16장, ADR 0032 C·E·F·G·I·K·L·N·T·U, N 계획 4절과 OD-7·11·20~36·46·86·90, 부록 1 1.2절, 판정 24~28절이다. 17절이 이전 절의 3단계 예정 문장을 대신한다. 표면은 `src/safety.rs`, 세션 모양은 `src/target.rs`, 개발 입구는 `src/fixtures/mod.rs`다. 이것은 계약 골격이며 무장·제어·사다리의 본문은 **S3-N2**가 채운다. S3-C1b는 실제 연결이나 무장을 켜지 않는다.
+근거는 설계 3·4·7·8·16장, ADR 0032 C·E·F·G·I·K·L·N·T·U, N 계획 4절과 OD-7·11·20~36·46·86·90, 부록 1 1.2절, 판정 24~28절이다. 17절이 이전 절의 3단계 예정 문장을 대신한다. 표면은 `src/safety.rs`, 세션 모양은 `src/target.rs`, 개발 입구는 `src/fixtures/mod.rs`다. 엔진은 무장·제어·안전 사다리를 순수 상태 전이로 수행한다. 제품 호스트가 실제 장비를 연결하고 효과의 결과를 엔진에 돌려준다.
 
 ### 17.1 세션, 대상, 개발 입구
 
@@ -1080,13 +1080,13 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 |---|---|---|---|---|---|
 | 시뮬레이터 | `RunConfig { target: Simulated, session: SessionShape::SIMULATOR, call_deadline_ms }` | 시뮬레이터 하나 | 해당 없음 | `simulated` | `virtual` |
 | 연습 | `fixtures::rehearsal_config(call_deadline_ms)`를 `Engine::new`에 준다 | 이미 열린 값으로 1~16개, 결함 상대·쌍둥이 | 벤치와 같은 규칙 | `simulated` | `engine` |
-| 벤치 | **S3-ON이 더한다** | 1~16개 실제 드라이버 | 있음 | `bench` | `engine` |
+| 벤치 | `RunConfig { target: RunTarget::Bench, session: SessionShape::SIMULATOR, call_deadline_ms }` | 1~16개 실제 드라이버 | 있음 | `bench` | `engine` |
 
-`RunTarget`은 `Simulated` 하나이며 `Bench` 골격도 없다. `RunConfig`는 `Copy`다. `SessionShape`는 비공개 필드가 있는 값이며 제품은 `SIMULATOR`만 만들 수 있다. `requires_arming()`은 성질을 읽을 뿐 허가가 아니다. `RunTarget::source()`가 원천을 정하고, `RunConfig::clock()`이 대상과 세션에서 시계를 정한다. `RunTarget::clock()`은 시뮬레이터 기본 시계로 남는다. 연습 세션의 `target.clock()`을 기록 시계로 쓰면 안 된다.
+`RunTarget`은 `Simulated`와 `Bench`다. `RunConfig`는 `Copy`다. `SessionShape`는 비공개 필드가 있는 값이며 제품은 `SIMULATOR`만 만들 수 있다. `RunConfig::requires_arming()`은 대상이 벤치이거나 세션이 연습이면 참이다. `SessionShape::SIMULATOR`를 쓴 벤치에도 무장이 필요하다. 이 값은 무장 허가가 아니다. `RunTarget::source()`가 원천을 정하고, `RunConfig::clock()`이 대상과 세션에서 시계를 정한다. `RunTarget::clock()`은 대상 자체의 기본 시계이며 시뮬레이터는 가상, 벤치는 엔진 시계다. 연습 세션의 `target.clock()`을 기록 시계로 쓰면 안 된다.
 
 연습 생성의 공개 이름은 `hbs_engine::fixtures::rehearsal_config` 하나다. `#[cfg(feature = "fixtures")]`는 lib의 모듈 선언과 `SessionShape::REHEARSAL`에만 붙고, 뒤 항목은 `pub(crate)`다. 제품 열거형에는 cfg 갈래가 없다. 설정의 비공개 필드, 공개 생성자 없음, fixture 경로 정책이 제품의 생성을 막는다. 전송 주소, 벤치 파일, 실행 파일, 포트, transport 객체를 받는 생성자는 없다. `SessionDescription`도 열린 장비의 이름과 값만 받는다. 시험 빌드의 기능 통일로 fixture가 제품 실행 파일에 링크돼도 제품 코드가 부를 길은 정책이 막는다(Step 0 4절). 가드의 `CheckedCall` 생성자는 fixture에도 없다. 단독 안전 명령의 `RecoveryConfirmation::for_plan`은 기록된 각 목표가 현재 타입·안전 위치에서 인자 없는 deenergize이며 열린 끝점이 해당 그룹을 제공하는지 검사한다. 확인 읽기는 선언한 안전 술어의 단일 필드 수준 읽기에 한한다. 끝점이 확인 그룹을 제공하지 않으면 확인할 수 없다. 엔진의 `RecoverySession`이 한 복구 세션의 확인 호출 번호를 1부터 차례로 내며 호스트는 번호를 지정하지 않는다.
 
-시뮬레이터 세션의 기존 입력·효과·기준 기록은 그대로다. S3-N2 뒤에도 시뮬레이터 설정에 SessionOpened나 Arm을 넣어 연습 모양으로 바꿀 수 없다(UnexpectedInput). Stop 같은 실행 제어와 RecordFailed의 처리만 그 세션에 맞게 받는다. 새 제어 동작을 실제로 구현하는 것은 S3-N2다. `Header.arming = None`이 시뮬레이터의 무장 해당 없음을 뜻하고, 연습의 `ArmingHeader.rehearsal = true`가 시험임을 말한다(계약 53). 원천과 검증 수준을 벤치나 실장비 검증으로 올리지 않는다.
+시뮬레이터 세션의 기존 입력·효과·기준 기록은 그대로다. S3-N2 뒤에도 시뮬레이터 설정에 SessionOpened나 Arm을 넣어 연습 모양으로 바꿀 수 없다(UnexpectedInput). Stop 같은 실행 제어와 RecordFailed의 처리만 그 세션에 맞게 받는다. `Header.arming = None`이 시뮬레이터의 무장 해당 없음을 뜻하고, 연습의 `ArmingHeader.rehearsal = true`가 시험임을 말한다(계약 53). 원천과 검증 수준을 벤치나 실장비 검증으로 올리지 않는다.
 
 ### 17.2 입력 값과 호스트의 책임
 
@@ -1098,6 +1098,8 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `SessionConnection` | name, 요청 기한, 선택 EOF 종료 기한과 latency 한도, common_counter, 실제 JobCheck. 연결 이름 유일, 수 1~16. 기한은 유효한 양수, 빠진 선언을 0으로 채우지 않는다 |
 | `SessionDevice` | 장비·연결·끝점 이름, 역할들의 열린 채널·정격·그룹, expected/reported 신원, 드라이버 declared_groups, 드라이버 팩 상태, 현재 다이제스트의 능력별 검증 수준, 보호 되읽기 가능 여부 |
 | 역할 묶음 | 장비·끝점과 계획 역할의 대응은 호스트가 준다. 역할은 열어야 할 역할마다 한 번, 역할당 선택 채널 하나. 같은 장비의 서로 다른 역할은 채널을 나눌 수 있다. 연결 참조 누락·중복 역할·빈 채널·충돌한 묶음은 `UnexpectedInput` |
+| `SessionEndpoint` | `resolve(device, reported, wired)`는 열린 끝점 하나와 그 끝점을 가리키는 배선을 확인한다. 맞지 않으면 장비와 실제 끝점들을 이름 댄다(판정 45). |
+| `RecoveryConfirmation`, `RecoverySession` | 단독 안전 복구 때 기록한 안전 목표와 현재 타입의 확인 읽기를 대조한다. 복구 세션이 가드를 지난 호출마다 번호를 낸다. |
 | `SessionIdentity` | 장비, bench의 IdentityState, ReportedIdentity. 엔진은 expected와 reported에서 `hbs_bench::identity_state`를 직접 부른다. 상태만 받아 신원을 믿지 않는다 |
 | `SessionPermit` | 이름, PermitBinding, expires_utc(Unix UTC 초), without_watchdog. 바인딩은 fingerprint/bench/profile/신원 상태와 원문/선택 test_bundle. 저장 타입과는 호스트가 값으로 변환 |
 | `ArmRequest` | 사람이 요청했다는 사실, 선택 허가, 현재 fingerprint, 지금 UTC, 되읽기 불가 승인 장비 목록, 안전·EOF 검증 부족 승인 장비 목록. 두 승인은 서로를 대신하지 않는다 |
@@ -1109,14 +1111,14 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 
 | 입력 | 효과·기록과 차례 | 3단계 생산자 |
 |---|---|---|
-| `SessionOpened` | 열린 값 검증, 신원 판정, 장비별 `StorePlan`; 호스트 머리의 신원/수준/Job도 이 값과 같다 | 연습 호스트, S3-ON 뒤 벤치 호스트 |
+| `SessionOpened` | 열린 값 검증, 신원 판정, 장비별 `StorePlan`; 호스트 머리의 신원/수준/Job도 이 값과 같다 | 연습 호스트와 벤치 호스트 |
 | `PlanStored { device, revision, outcome }` | 해당 판만 확정. 무장 전에 모두 done이어야 한다; 실패하면 무장 거부 | StorePlan을 수행한 링크 |
 | `Arm` | 건강 선언이 있는 장비에 Health, 가드를 지난 보호 Call/Reply, 읽기와 검증, 성공/거부 Arm 줄 | 직접 요청/허가를 받은 호스트; 제어 33c에는 벤치 무장 메시지가 없음 |
 | `HealthResult` | 성공·건강 확인만 다음 검사. healthy None은 미확인; false/거절/unknown은 무장 거부 또는 실행 중 안전화 | device.health의 호스트 변환 |
 | `Control(Stop)` | 요청 기록, 현재 교환의 끝/기한 뒤 정리와 안전화. 두 번째는 Safety | 33c stop, 콘솔 Stop |
 | `Control(Safety)` | 취소, 정리 생략, 안전화, 토큰 해제 | 두 번째 stop 또는 시험. 전용 제어 메시지는 4단계 |
 | `Control(Pause/Resume/KeepArmed/KeepPaused)` | 명령 경계에서 정지·재개, 기한 재계산, Pause/Arm 줄 | 주입 시험; 3단계 33c에 이 메시지는 없음 |
-| `ControlLost` | 현재 실행 위치를 담은 ControlLost 줄, 취소, 안전 순서, 꼬리·끝. 본문은 중단, 준비는 오류, 정리는 정리 실패이며 남은 정리를 절대 기한 안에서 마친 뒤 안전화한다(판정 38) | EOF/heartbeat_expired/output_failed를 감지한 호스트 |
+| `ControlLost` | 현재 실행 위치를 담은 ControlLost 줄, 취소, 안전 순서, 꼬리·끝. 실행 전체는 준비·본문·정리·끝 안전 중 어디서든 중단이다. 준비와 정리 실패는 기존 범위에 기록한다. 남은 정리를 절대 기한 안에서 마치고 안전화한다. 미확인 끝 상태의 종료 코드 4는 벤치·연습에 적용한다(판정 38·40·64 K1~K3) | EOF/heartbeat_expired/output_failed를 감지한 호스트 |
 | `Console` | Interrupt/Break는 Stop, Close/Logoff/Shutdown은 정리 없이 제한 시간의 안전 순서 | 콘솔 사건을 옮기는 호스트 함수(N4e) |
 | `Suspend` | 안전 순서와 토큰 해제 | 절전 알림을 옮기는 호스트 함수(N4e) |
 | `RecordFailed` | 정리를 건너뛰고 안전화. 그 입력 이후 Record/Capture 효과 없음 | 기록 저장 실패·줄 상한을 알아본 호스트 |
@@ -1127,7 +1129,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `Safed` | 채널별 commanded/reason 보존, 확인 가능한 채널은 가드의 확인 읽기, 끝 상태와 Journal 지움 | device.safe 결과. 성공 응답 자체는 확인이 아님 |
 | `Invalidated` | 장비의 신선함 전부 무효. Reconnected는 연결 토큰 해제, UsbReattached는 채널 unknown·단계 오류·안전 순서 | 호스트 알림 또는 시험. USB 재포착은 묶음 C 메시지가 없어 시험 입력까지만 |
 | `FingerprintChanged` | 같으면 유지, 달라지면 해제 이유 fingerprint_changed와 안전화 | 호스트가 새 안전 지문을 계산한 때 |
-| `KickRejected` | 그 장비 접속점의 안전화/사다리. 이유 보존 | kick 쓰기 거절 또는 프로토콜 오류를 본 링크 |
+| `KickRejected` | 그 장비 접속점의 안전화/사다리. 이유 보존 | 해당 장비에 보낸 kick 알림의 쓰기 거절을 본 링크 |
 | `JournalResult` | 의도 쓰기 성공 뒤에만 보류한 energize/이미지 호출. 실패는 호출 없이 안전화 | 계약 51을 호출한 CLI 호스트 |
 
 `SafetyEffect`는 StorePlan/Safe/Health/EndAdapter/RestartSafeOnly의 끝 교환, Cancel/Kick/Journal의 비끝 효과, WakeAt을 가진다. 안전 계획과 안전 답은 장비 이름으로 서로 짝짓는다. `SessionSafeResult`는 채널별 commanded와 이유를 모두 남긴다. 일반 실행 중 걸린 교환은 하나, 안전화·사다리 중에는 **접속점마다 하나**까지다(OD-21). 같은 접속점의 장비들은 직렬, 서로 다른 접속점은 병렬이다. Journal은 끝 교환은 아니지만 성공 답을 받기 전 해당 호출을 막는다. 잘못된 장비/번호/판/시각/상태의 답은 `UnexpectedInput`이고 입력 전 상태가 유지된다.
@@ -1341,7 +1343,7 @@ RecordFailed 뒤에는 정리 대신 안전 순서로 가며 Record와 Capture�
 
 ### 17.14 단계 표지, 하류 맞춤, 보장과 한계
 
-S3-N2가 연습 세션 생성과 모든 SafetyInput 갈래를 순수 상태 전이로 구현했다. 비공개 무장 권한은 효과나 기록에 나오지 않고, 계획 저장과 기록부 의도 확인 뒤에만 CheckedCall을 만든다. 기존 단계 표지 시험은 입력·기한·거절·중단·안전화의 동작 시험으로 교체했다. `RunTarget::Bench`, 벤치 세션 생성, 명령줄 벤치 길은 안전 관문 뒤 S3-ON만 더한다.
+S3-N2가 연습 세션 생성과 모든 SafetyInput 갈래를 순수 상태 전이로 구현했다. 비공개 무장 권한은 효과나 기록에 나오지 않고, 계획 저장과 기록부 의도 확인 뒤에만 CheckedCall을 만든다. 기존 단계 표지 시험은 입력·기한·거절·중단·안전화의 동작 시험으로 교체했다. S3-ON은 관문 뒤 `RunTarget::Bench`와 명령줄의 벤치 세션을 연결했다.
 
 W-3 맞춤: CLI와 engine 시험의 RunConfig는 SIMULATOR를 명시한다. 구현된 세션을 막던 오류 갈래와 CLI의 대응 문구는 제거했다. CLI는 시뮬레이터의 장비·역할 묶임으로 17.9절의 순서를 실행 전에 확인한다. 판정 30에 따른 std supply의 보호·워치독 읽기 추가는 팩과 레지스트리 다이제스트를 바꾸므로, 계약 29의 손 기준과 기대 표의 해당 다이제스트도 함께 다시 냈다. 기존 시나리오의 장비 교환과 판정은 그대로다.
 

@@ -1680,13 +1680,13 @@ S3-CX b: 저장 비교/쓰기/교체의 주인은 hbs_files.md 36절이다. fmt�
 
 ## 22. 3단계 명령줄 (계약 52, S3-C2b b2)
 
-이 절은 3단계 표면과 동작을 고정한다. N4e에서 engine·console_input·사슬 입력 검사가 구현되었다. pack/probe/safe와 --bench/--arm/--image/--require의 본문과 단계 답은 N6의 몫이다. engine은 추가 인자를 거부하고 사용법 줄은 `사용법: hbs engine`이다. 기존 시뮬레이션 기록은 정적 검사 거부의 stage를 static_check로 나누는 동결 예외 외에는 보존한다. S3-ON 전의 장비 길은 아래 별도의 안전 관문 거부다.
+이 절은 3단계 표면과 동작을 고정한다. N4e에서 engine·console_input·사슬 입력 검사가 구현되었다. 팩 명령, 탐침과 단독 안전 명령은 22.6절과 끝의 벤치 실행 절을 따른다. engine은 추가 인자를 거부하고 사용법 줄은 `사용법: hbs engine`이다. 기존 시뮬레이션 기록은 정적 검사 거부의 stage를 static_check로 나누는 동결 예외 외에는 보존한다. S3-ON이 안전 관문을 지난 제품 벤치 실행을 연결했다.
 
 ### 22.1 요청과 공개 표면
 
-Command에 Engine, PackTest(PackTestRequest), PackEnable(PackEnableRequest), PackList(PackListRequest), Probe(ProbeRequest), Safe(SafeRequest)를 더한다. #[non_exhaustive]를 유지한다. RunRequest는 images: Vec<ImageOverride>, require: Option<RunRequirement>, expected: Option<RunExpectations>를 더한다. 기존 리터럴은 각각 빈 목록/None/None이다. images는 Name과 경로, require는 Verified 하나다. RunTarget::Bench나 벤치 세션 생성자는 이 행에서 더하지 않는다.
+Command에 Engine, PackTest(PackTestRequest), PackEnable(PackEnableRequest), PackList(PackListRequest), Probe(ProbeRequest), Safe(SafeRequest)를 더한다. #[non_exhaustive]를 유지한다. RunRequest는 images: Vec<ImageOverride>, require: Option<RunRequirement>, expected: Option<RunExpectations>를 더한다. 기존 리터럴은 각각 빈 목록/None/None이다. images는 Name과 경로, require는 Verified 하나다. 벤치 대상의 무장 조건과 원천은 계약 32a의 17.1절을 따른다.
 
-ExpectedInput은 PathBuf와 필수 Digest다. RunExpectations는 profile_chain: Vec<ExpectedInput>(선택한 leaf부터 extends 순서)과 input_digest다. 제어 모드가 준 모든 테스트의 InputRef.expected도 필수로 검사한다. 파일의 바이트뿐 아니라 사슬의 파일 수·경로·순서를 확인한다. 합친 실행 입력 digest도 시작 폴더를 만들기 전에 확인한다. leaf 해시만 확인하거나 다이제스트 없는 파일을 최신값으로 채우지 않는다. b2의 기존 run에 새 입력/옵션을 직접 주면 단계 오류로 거부하며 무시하지 않는다.
+ExpectedInput은 PathBuf와 필수 Digest다. RunExpectations는 profile_chain: Vec<ExpectedInput>(선택한 leaf부터 extends 순서)과 input_digest다. 제어 모드가 준 모든 테스트의 InputRef.expected도 필수로 검사한다. 파일의 바이트뿐 아니라 사슬의 파일 수·경로·순서를 확인한다. 합친 실행 입력 digest도 시작 폴더를 만들기 전에 확인한다. leaf 해시만 확인하거나 다이제스트 없는 파일을 최신값으로 채우지 않는다. 제어 시작의 사슬 또는 입력이 다르면 그 차이를 보존한 시작 거부를 돌려준다.
 
 | 함수 | 입력과 결과 |
 |---|---|
@@ -1712,21 +1712,20 @@ ExpectedInput은 PathBuf와 필수 Digest다. RunExpectations는 profile_chain: 
 | pack list [<프로젝트 폴더>] | 폴더 0 또는 1. 준 폴더에서 find_project로 프로젝트 자리 확인 |
 | probe --bench <파일> | 벤치 파일 필수. 자동 탐색/전체 포트 열기 없음 |
 | safe --bench <파일> | 벤치 파일 필수 |
-| run … --simulated 또는 --bench <파일> --arm <허가 id> | 두 대상은 동시 사용 불가. arm은 bench 없이 불가. 관문 전 bench/arm은 아래 거부 |
+| run … --simulated 또는 --bench <파일> --arm <허가 id> | 두 대상은 동시 사용 불가. arm은 bench 없이 불가. 벤치 실행은 지정한 허가를 연 장비와 대조한 뒤 무장한다 |
 | 벤치 사전 점검의 빈 장비 집합 | 선택이 벤치에서 열 장비가 없으면 잠금·열기·띄우기 없이 이유가 같은 거부 줄과 진단, 종료 2(판정 47) |
 | run … --image <이름>=<경로> | 첫 =에서 나눔, 이름은 Name, 경로는 비어 있지 않음. 같은 이름 두 번은 거부. 경로 안 =는 보존 |
 | run … --require verified | verified 하나만 허용. 반복 선택은 기존 Repeated |
 | check/plan의 bench/arm/image/require | Unknown. 이 명령의 선택으로 확장하지 않음 |
 
-두 대상의 충돌은 두 번째 대상 선택에서 Conflict다. arm이 있고 bench가 없는 것은 다 읽은 뒤 Missing { option: --bench }다. image의 =/빈 경로 오류와 다른 require 값은 InvalidValue, image의 잘못된 이름은 NotAName, 같은 이미지 이름은 RepeatedImage다. 인자 해석만으로 장비를 열거나 무장하지 않는다. N6는 관문 전 장비 거부를 실행 폴더 생성 전에 적용한다.
+두 대상의 충돌은 두 번째 대상 선택에서 Conflict다. arm이 있고 bench가 없는 것은 다 읽은 뒤 Missing { option: --bench }다. image의 =/빈 경로 오류와 다른 require 값은 InvalidValue, image의 잘못된 이름은 NotAName, 같은 이미지 이름은 RepeatedImage다. 인자 해석만으로 장비를 열거나 무장하지 않는다. 실행 시의 벤치 사전 확인, 무장과 기록은 아래 벤치 실행 절을 따른다.
 
-### 22.3 관문 전 거부와 새 오류 글
+### 22.3 명령 오류와 진단
 
-P-1은 UsageError::SafetyGate 또는 라이브러리의 CliError::SafetyGate다. 선택/동작 자리는 --bench, --arm, safe, probe다. 글은 언제나 `hbs: <선택>: 쓸 수 없음(안전 관문 전)`, 종료 2, 실행 폴더 없음이다. safety_gate_text가 이 글 하나를 만든다. 단계 표지와 다르며 S3-ON만 거둔다. b2의 실제 parser가 이 갈래를 만들지는 않는다. N6가 박아 둔 답을 이 거부로 바꾼다.
+S3-ON이 관문 전의 P-1 거부를 거두었다. `run --bench`, `safe`, `probe`는 아래 오류 표와 각 명령의 실제 사전 확인·잠금·열기 결과를 돌려준다.
 
 | 오류 | 글 / 코드 |
 |---|---|
-| NotInThisStage { operation } | hbs: <동작>: 쓸 수 없음(이 단계에 없음), 2. 구현 물결이 제거 |
 | Conflict | hbs: 함께 쓸 수 없는 인자: <먼저>, <나중>, 2 |
 | InvalidValue | hbs: <선택>의 값이 올바르지 않다: <원문>, 2 |
 | RepeatedImage | hbs: 두 번 쓴 이미지: <이름>, 2 |
@@ -1759,7 +1758,7 @@ engine의 stdio는 rpc::serve_stdio가 한 번 소유한 (Server, Events)다. st
 
 | 제어 메시지/사건 | 호스트/엔진 입력 |
 |---|---|
-| engine.initialize | 제어 판 확인, 지원 대상은 관문 전 simulated 하나 |
+| engine.initialize | 제어 판 확인. ADR 0032 I.4에 따라 3단계 제어가 지원하는 대상은 simulated이며 벤치 제어는 4단계 몫 |
 | run.start | 저장 파일/사슬/해시 검사 → 기존 실행 경로 하나, Started/NotStarted |
 | run.stop | SessionControl::Stop |
 | engine.heartbeat | 제어 소유자의 생존 갱신 |
@@ -1781,11 +1780,11 @@ pack enable은 매니페스트의 실행 줄, 명시한 인터프리터 경로, 
 
 pack list는 제품·사용자·프로젝트 자리와 상태를 보인다. 고정 문구는 ux 3절을 그대로 쓴다. 제품 확인됨을 미검증으로 보이거나 읽지 않은 자리를 빈 성공으로 바꾸지 않는다. 링크한 팩 폴더의 거부와 레지스트리 문제도 이유를 남긴다.
 
-probe는 벤치의 명시한 장비를 잠근 뒤 관문 전에는 장비 열기를 거부한다. S3-ON이 COM 열기·제어선 보고·신원 질의 길을 더한다. TRACE32는 5단계 몫이다. 탐침은 보낸 바이트, 받은 원문, 신원 상태를 보여도 검증 수준을 올리거나 저장하지 않는다. 글은 `hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)`이다. 소유자의 실제 실행은 소유자 확인 필요다.
+probe는 지정한 벤치의 장비에 대해 선언된 열기 효과를 보이고 장비 잠금, 열기, 제어선 보고와 신원 질의를 수행한다. TRACE32는 5단계 몫이다. 탐침은 보낸 바이트, 받은 원문, 신원 상태를 보여도 검증 수준을 올리거나 저장하지 않는다. 글은 `hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)`이다. 소유자의 실제 실행은 소유자 확인 필요다.
 
 ### 22.7 b2 검증과 다음 행
 
-새 표 시험은 종료 코드, P-1의 독립 문구, 읽지 않는 골격, 직접 주어진 새 run 옵션의 거부, 설치 옆 경로를 확인한다. 기존 args와 프로세스 시험의 기대는 유지한다. N4l은 링크 본문을 옮기고 N4e는 engine/콘솔/사슬 입력을, N6는 팩/탐침/안전/새 run 옵션을 구현한다. S3-ON은 관문 통과 후에만 Bench 대상·벤치 세션 생성·관문 거부 제거를 더한다. 단계 끝에 이 CLI의 명령/선택에는 NotSupportedYet와 NotInThisStage가 없어야 하며, 5단계 코드 명령의 기존 사전 점검 거부만 그 별도 계약대로 남는다.
+명령 시험은 인자 충돌·오류 코드·설치 옆 실행 파일 위치와 실제 팩·탐침·단독 안전 명령의 결과를 확인한다. 벤치 실행의 안전 관문과 각 시험의 확인 범위는 `safety-gate.md`에 있다. 5단계 코드 명령의 사전 점검 거부는 그 계약을 따른다.
 
 ### 22.8 N4e 구현과 작은 계약 보완
 
@@ -1800,7 +1799,7 @@ probe는 벤치의 명시한 장비를 잠근 뒤 관문 전에는 장비 열기
 
 ### 22.9 N6 구현과 작은 계약 보완
 
-N6는 pack test/enable/list, probe의 잠금과 P-1 거부, safe의 P-1 거부, image/require 선택을 구현한다. run의 image 교체는 프로필이 선언한 이미지에만 적용하고 원래 format/base/sha256 고정을 유지한다. 머리와 사전 점검은 교체 파일의 실제 해시를 쓴다. 이름 중복이나 미선언 이미지는 RunOption 오류이며 실행 폴더를 만들지 않는다. verified는 verification-unavailable 사전 점검 거부와 tail을 기록하고 simulator를 시작하지 않는다. 3단계 벤치도 같은 요구를 만족할 수 없다.
+N6가 팩 명령과 image/require 선택을 구현했고, S3-ON이 probe와 safe를 독립 명령으로 연결했다. run의 image 교체는 프로필이 선언한 이미지에만 적용하고 원래 format/base/sha256 고정을 유지한다. 머리와 사전 점검은 교체 파일의 실제 해시를 쓴다. 이름 중복이나 미선언 이미지는 RunOption 오류이며 실행 폴더를 만들지 않는다. verified는 verification-unavailable 사전 점검 거부와 tail을 기록하고 simulator를 시작하지 않는다. 3단계 벤치도 같은 요구를 만족할 수 없다.
 
 | 추가 오류 | 글 / 코드 |
 |---|---|

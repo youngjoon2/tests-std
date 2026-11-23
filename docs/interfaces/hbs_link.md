@@ -1,6 +1,6 @@
 # hbs_link — 어댑터 호스팅 (계약 32b)
 
-S3-C2b b1의 호스팅 표면을 S3-N4l이 구현했다. 적합성 본문은 S3-N6c의 몫이다. CLI의 연결·받기·응답 판정은 이 크레이트에 있고, catalog 선언을 작은 값으로 옮기는 일만 CLI에 남는다. 장비 연결·무장은 S3-GATE 뒤 S3-ON 전까지 제품 경로에서 꺼져 있다.
+S3-C2b b1의 호스팅 표면을 S3-N4l이 구현했다. 적합성 실행기는 팩이 선언한 벡터를 같은 링크로 실행하고 그 증거와 진단을 반환한다. CLI의 연결·받기·응답 판정은 이 크레이트에 있고, catalog 선언을 작은 값으로 옮기는 일만 CLI에 남는다. 제품 벤치 세션은 관문 뒤 연결한 CLI의 잠금·열기·무장 절차를 따른다.
 
 ## 1. 책임과 표면
 
@@ -23,7 +23,7 @@ S3-C2b b1의 호스팅 표면을 S3-N4l이 구현했다. 적합성 본문은 S3-
 
 Ticket은 요청 대응 값이고 장비 호출 권한이 아니다. 공개 생성자가 없다. ControlRequest에는 묶음 A·B·C의 위 제어 구조체만 있으며 `device.invoke`를 지을 수 없다. invoke를 짓는 곳은 CheckedCall을 소비한 길과 34c의 비공개 TunnelCall 길 둘뿐이다. 그 타입은 주소를 받지 않으며 크레이트 밖에서 이름을 부를 수 없다. 표면의 컴파일 거부 시험이 이를 확인한다.
 
-LinkError는 `kind`와 실제 이유 `detail`을 보존한다. 단계 표지 외 종류는 EndpointLimit, DuplicateEndpoint, UnknownEndpoint, ProductUnverified, NotAllowed, Launch, Protocol, Transport, Deadline, Closed, QueueFull, InvalidVector다. 오류를 빈 성공, 기본 스키마, 다른 연결로 바꾸지 않는다.
+LinkError는 `kind`와 실제 이유 `detail`을 보존한다. 오류 종류는 EndpointLimit, DuplicateEndpoint, UnknownEndpoint, ProductUnverified, NotAllowed, Launch, Protocol, Transport, Deadline, Closed, QueueFull, InvalidVector다. 오류를 빈 성공, 기본 스키마, 다른 연결로 바꾸지 않는다.
 
 ## 2. 띄우기와 허가
 
@@ -82,7 +82,7 @@ ENDPOINTS_MAX=16, STREAM_BUDGET=8, STREAM_CREDIT=1, RECEIVE_RESERVE=8이다. res
 
 ## 5. 시험과 구현 경계
 
-b1의 호스팅 단계 표지 시험은 N4l에서 실제 거부·실행 시험으로 바뀌었다. 적합성 표지는 N6c까지 남는다. N4l은 s1_boot, s3_cycle, s2_flash, suite, stream_faults, pair, demo_fan, 아홉 a_<id>의 기존 프로세스 기대를 바꾸지 않고 통과한다. 새 제어·재시작 손 대화록은 fixtures/s3/link에 있다.
+b1의 호스팅 단계 표지 시험은 N4l에서 실제 거부·실행 시험으로 바뀌었다. N6c가 적합성 실행과 벡터의 실제 결과 시험을 연결했다. N4l은 s1_boot, s3_cycle, s2_flash, suite, stream_faults, pair, demo_fan, 아홉 a_<id>의 기존 프로세스 기대를 바꾸지 않고 통과한다. 새 제어·재시작 손 대화록은 fixtures/s3/link에 있다.
 
 N4l의 추가 시험은 argv/cwd/명시 환경, 17번째 접속점의 사전 거부, 허가 사전 거부, cancel/kick/health의 한번 송신과 칸, drop 뒤 EOF, reserve, credit 거절 두 갈래, 보내는 것이 없는 역할, 사다리의 단일 종료 자리를 닫는다. 관문은 결함 장치/시뮬레이터 위에서만 증명한다. 실장비 검증은 아니다. 적합성은 `conformance.md`를 따른다.
 
