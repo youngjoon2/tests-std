@@ -70,7 +70,8 @@ pub use limits::{
 };
 pub use load::{load_pack_test, load_registry, load_registry_with_drivers, read_pack_files};
 pub use patch::{
-    PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
+    PatchError, TomlScalar, basic_string, patch_append_table, patch_insert_key, patch_remove_key,
+    patch_set_value,
 };
 pub use places::{
     APP_FOLDER, AppFolderError, AppFolders, AppPlaces, KnownFolder, PRODUCT_PACKS, USER_PACKS,

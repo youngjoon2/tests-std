@@ -26,6 +26,10 @@
 
 mod analysis;
 mod bench_document;
+mod bench_setup;
+mod setup_write;
+pub use bench_setup::{BenchSetup, SetupDevice, SetupLimits, SetupRail, SetupRole, SetupTexts};
+pub use setup_write::{SetupWrite, SetupWriteEvent};
 mod beside;
 pub use bench_document::{BenchDriverFields, BenchField, BenchFieldState, BenchForm};
 mod change;

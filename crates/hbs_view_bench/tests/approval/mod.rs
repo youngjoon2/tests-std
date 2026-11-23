@@ -1,0 +1,221 @@
+use super::*;
+use gpui::{Focusable, TestAppContext, VisualTestContext, px, size};
+use hbs_station::{
+    BenchChannel, BenchDevice, DeviceIdentity, DevicePhase,
+    fixtures::{BenchBarrier, BenchCall, attach_bench, publish},
+};
+use hbs_ui::modal::Modal;
+
+struct Host {
+    dialog: Entity<ApprovalDialog>,
+    modal: Entity<Modal>,
+}
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+        self.modal.clone()
+    }
+}
+fn report(phase: BenchPhase) -> BenchObservation {
+    let devices = [("supply", true, false), ("switch", false, true)]
+        .into_iter()
+        .map(|(name, a, b)| BenchDevice {
+            device: name.into(),
+            connection: name.into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Undeclared),
+            unreadable_protection: Some(a),
+            unverified_safety: Some(b),
+            evidence: vec![],
+        })
+        .collect();
+    let channels = ["supply", "switch"]
+        .into_iter()
+        .map(|name| BenchChannel {
+            device: name.into(),
+            endpoint: "out".into(),
+            channel: "1".into(),
+            role: Some(name.into()),
+            outcome: None,
+            detail: None,
+        })
+        .collect();
+    BenchObservation {
+        session: 4,
+        revision: Some(2),
+        closed: false,
+        state: Known::Known(phase),
+        fingerprint: Some("a".repeat(64)),
+        devices,
+        channels,
+        permit: None,
+        detail: None,
+        evidence: vec![BenchEvidence {
+            label: "전압 한계".into(),
+            origin: "DUT parent".into(),
+            requested: Some("16 V".into()),
+            observed: None,
+            detail: None,
+        }],
+    }
+}
+fn show(
+    cx: &mut TestAppContext,
+    mode: ApprovalPurpose,
+) -> (
+    VisualTestContext,
+    Entity<ApprovalDialog>,
+    Entity<Station>,
+    BenchBarrier,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let peer = BenchBarrier::default();
+    station.update(cx, |s, cx| {
+        attach_bench(s, 4, peer.clone(), cx);
+        let mut snap = (*s.snapshot()).clone();
+        snap.bench.connection = Some(4);
+        snap.bench.observation = Some(Arc::new(report(if mode == ApprovalPurpose::Arm {
+            BenchPhase::Disarmed
+        } else {
+            BenchPhase::Armed
+        })));
+        publish(s, snap, cx);
+    });
+    let w = cx.open_window(size(px(850.), px(680.)), |w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        let dialog = ApprovalDialog::open(station.clone(), mode, look.clone(), w, cx)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let spec = ApprovalDialog::spec(mode).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            (spec.initial(), spec.cancel(), spec.choices()[0].as_ref()),
+            (0, 0, "취소")
+        );
+        let modal = cx.new(|cx| Modal::new(spec, look, w, cx).with_content(dialog.clone()));
+        w.focus(&modal.focus_handle(cx), cx);
+        Host { dialog, modal }
+    });
+    let root = w.root(cx).unwrap_or_else(|e| panic!("{e}"));
+    let mut v = VisualTestContext::from_window(w.into(), cx);
+    v.run_until_parked();
+    let dialog = v.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let host = root.read(cx);
+        assert_eq!(host.modal.read(cx).frame().focused, Some(0));
+        let frame = host.dialog.read(cx).frame(cx);
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|r| r.label.as_deref() == Some("전압 한계")
+                    && r.detail.as_deref().is_some_and(|s| s.contains("DUT parent")
+                        && s.contains("16 V")
+                        && s.contains("관찰 없음")))
+        );
+        host.dialog.clone()
+    });
+    (v, dialog, station, peer)
+}
+fn toggle(
+    v: &mut VisualTestContext,
+    dialog: &Entity<ApprovalDialog>,
+    action: Exception,
+    device: &str,
+) {
+    v.update(|_, cx| {
+        let d = dialog.read(cx);
+        let id = d
+            .rows
+            .as_ref()
+            .and_then(|rows| {
+                rows.items
+                    .iter()
+                    .find(|(_, target)| target.as_ref() == Some(&(action, device.to_owned())))
+                    .map(|(r, _)| r.id.clone())
+            })
+            .unwrap_or_else(|| panic!("missing exception"));
+        d.tree
+            .clone()
+            .update(cx, |_, cx| cx.emit(TreeEvent::Activated { id }));
+    });
+    v.run_until_parked();
+}
+#[gpui::test]
+fn independent_device_choices_and_cancel_never_send_arming_for_an_unreviewed_device(
+    cx: &mut TestAppContext,
+) {
+    let (mut v, d, _, peer) = show(cx, ApprovalPurpose::Arm);
+    v.update(|_, cx| {
+        d.update(cx, |s, cx| {
+            s.answer(0, cx).unwrap();
+            assert!(s.answer(1, cx).is_err());
+        })
+    });
+    assert!(peer.next_call().is_none());
+    toggle(&mut v, &d, Exception::Safety, "switch");
+    v.update(|_, cx| assert!(d.update(cx, |s, cx| s.answer(1, cx)).is_err()));
+    assert!(peer.next_call().is_none());
+    toggle(&mut v, &d, Exception::Protection, "supply");
+    v.update(|_, cx| d.update(cx, |s, cx| s.answer(1, cx)).unwrap());
+    let Some(BenchCall::Arm(request, _reply)) = peer.next_call() else {
+        panic!("missing human request")
+    };
+    assert_eq!(
+        (
+            request.session,
+            request.fingerprint,
+            request.unreadable_protection,
+            request.unverified_safety
+        ),
+        (
+            4,
+            "a".repeat(64),
+            vec!["supply".into()],
+            vec!["switch".into()]
+        )
+    );
+    assert!(peer.next_call().is_none());
+}
+#[gpui::test]
+fn permit_requires_an_expiry_keeps_the_watchdog_exception_explicit_and_rejects_stale_review(
+    cx: &mut TestAppContext,
+) {
+    let (mut v, d, station, peer) = show(cx, ApprovalPurpose::Permit);
+    toggle(&mut v, &d, Exception::Protection, "supply");
+    toggle(&mut v, &d, Exception::Safety, "switch");
+    v.update(|w, cx| {
+        d.update(cx, |s, cx| {
+            assert!(s.answer(1, cx).is_err());
+            s.expiration
+                .update(cx, |i, cx| i.set_value("4102444800", w, cx))
+                .unwrap();
+            s.bundle
+                .update(cx, |i, cx| i.set_value(&"b".repeat(64), w, cx))
+                .unwrap();
+            s.answer(1, cx).unwrap();
+        })
+    });
+    let Some(BenchCall::IssuePermit(request, reply)) = peer.next_call() else {
+        panic!("missing permit request")
+    };
+    assert_eq!(request.without_watchdog, None);
+    assert_eq!(
+        (request.expires_utc, request.test_bundle),
+        (4102444800, Some("b".repeat(64)))
+    );
+    let mut changed = report(BenchPhase::Armed);
+    changed.revision = Some(5);
+    changed.permit = Some("example".into());
+    assert!(reply.send(Ok(changed)).is_ok());
+    v.run_until_parked();
+    v.update(|_, cx| assert!(d.update(cx, |s, cx| s.answer(1, cx)).is_err()));
+    assert!(peer.next_call().is_none());
+    assert_eq!(
+        station.read_with(cx, |s, _| s
+            .snapshot()
+            .bench
+            .observation
+            .as_ref()
+            .unwrap()
+            .revision),
+        Some(5)
+    );
+}
