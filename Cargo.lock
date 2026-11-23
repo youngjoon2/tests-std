@@ -2192,7 +2192,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_driver_gdb"
+version = "0.1.0"
+dependencies = [
+ "hbs_adapter",
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_files",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_transport",
+ "hbs_wire",
+]
+
+[[package]]
 name = "hbs_driver_std"
+version = "0.1.0"
+dependencies = [
+ "hbs_adapter",
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_files",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_transport",
+ "hbs_wire",
+]
+
+[[package]]
+name = "hbs_driver_t32"
 version = "0.1.0"
 dependencies = [
  "hbs_adapter",
@@ -2320,6 +2348,7 @@ dependencies = [
  "hbs_schema",
  "hbs_testkit",
  "hbs_wire",
+ "windows 0.62.2",
 ]
 
 [[package]]

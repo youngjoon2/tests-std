@@ -6,6 +6,8 @@ pub mod inventory;
 pub mod memory;
 mod platform;
 mod serial;
+#[cfg(windows)]
+pub mod t32;
 
 use std::time::Instant;
 

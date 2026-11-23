@@ -1,0 +1,9 @@
+hbs-debugger-abi 1 t32
+T32_Init -> 0
+T32_GetState -> 0, 2
+T32_Go -> 0
+T32_GetState -> 0, 3
+T32_Break -> 0
+T32_GetState -> 0, 2
+T32_Exit -> 0
+T32_GetState -> 0, 0

@@ -23,3 +23,6 @@ pub use scratch::scratch_dir;
 pub use signal::TestSignal;
 pub use started::{Started, start_bounded};
 pub use supervisor::{Limits, Role, supervise};
+
+#[cfg(windows)]
+mod t32_standin;

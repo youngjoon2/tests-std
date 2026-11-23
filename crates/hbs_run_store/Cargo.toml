@@ -11,6 +11,9 @@ hbs_record.workspace = true
 hbs_wire.workspace = true
 hbs_files.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 hbs_record = { workspace = true, features = ["fixtures"] }
 hbs_testkit.workspace = true

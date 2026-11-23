@@ -31,6 +31,8 @@ members = [
     "crates/hbs_engine_client",
     "crates/hbs_adapter",
     "crates/hbs_driver_std",
+    "crates/hbs_driver_gdb",
+    "crates/hbs_driver_t32",
     "crates/hbs_debug",
     "crates/hbs_view_steps",
     "crates/hbs_view_command",

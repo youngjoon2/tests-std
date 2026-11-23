@@ -1,0 +1,25 @@
+[package]
+name = "hbs_driver_gdb"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hbs-driver-gdb"
+path = "src/main.rs"
+
+[dependencies]
+hbs_schema.workspace = true
+hbs_bench.workspace = true
+hbs_catalog.workspace = true
+hbs_wire.workspace = true
+hbs_files.workspace = true
+hbs_adapter.workspace = true
+hbs_transport.workspace = true
+
+[dev-dependencies]
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true

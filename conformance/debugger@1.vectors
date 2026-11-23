@@ -1,0 +1,13 @@
+hbs-vectors 1
+vector|debugger_state|debugger@1|base|*
+handshake|1
+open
+check-open
+invoke|verb|connect
+invoke|reading|state
+twin
+invoke|verb|halt
+invoke|reading|state
+twin
+close
+end

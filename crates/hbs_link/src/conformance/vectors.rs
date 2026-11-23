@@ -231,6 +231,7 @@ pub fn builtin_vectors(kind: &TypeId) -> Result<Vec<Vector>, LinkError> {
         include_str!("../../../../conformance/common.vectors").replace("@TYPE@", &kind.to_string());
     let mut vectors = decode_vectors(&common)?;
     let extra: &[&str] = match kind.to_string().as_str() {
+        "debugger@1" => &[include_str!("../../../../conformance/debugger@1.vectors")],
         "can@1" => &[include_str!("../../../../conformance/can@1.vectors")],
         "supply@1" => &[
             include_str!("../../../../conformance/supply@1.vectors"),
