@@ -1133,3 +1133,9 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 ### device.open 성공 답의 수신 원문 (묶음 C, 판정 44)
 
 선택 멤버 `received`는 한 번 이상 읽은 실제 바이트를 읽은 차례로 나타낸 비어 있지 않은 16진수 문자열 배열이다. 각 원소에는 적어도 한 바이트가 있다. 줄 끝과 구분자도 보존한다. 실제 읽기가 없으면 멤버를 생략한다. 기존 sent 및 identity의 뜻은 그대로다. 손 대화록은 `fixtures/s3/transcripts/probe-open.lines`다.
+
+## 29. 4단계 벤치 제어 (계약 37, 묶음 C 확장)
+
+모두 클라이언트에서 엔진으로 가는 요청이다. 판은 1이다. `bench.discover`는 드라이버를 받아 열지 않은 주소 후보와 선택 설명을 돌려준다. 빈 배열은 후보가 없다는 조회 결과다. `bench.preflight`와 `bench.connect`는 각각 저장된 벤치 파일과 leaf부터의 DUT 프로필 파일·SHA-256을 받는다. `bench.arm`은 세대·안전 지문·보호 되읽기 및 안전 미검증을 각각 승인한 장비 이름을 받는다. `bench.permit`은 같은 승인과 만료 UTC를 받는다. `bench.keep`, `bench.safe`, `bench.close`는 세대를 받는다. 끝의 둘은 urgent이고 응답은 접수 영수증이 아닌 최종 관찰이다.
+
+관찰은 엔진 세대, 실제 닫힘, 벤치 상태, 선택 지문, 장비/채널/증거 배열과 선택 허가 및 원인으로 이뤄진다. 장비의 선언·관측, 요청값과 읽은 값, 지령과 확인, 배선 없는 채널, 모르는 상태 철자와 빈 보호값을 구별한다. EOF나 오류 답만으로 장비를 안전(확인됨)으로 바꾸지 않는다. `run.start`의 대상이 bench면 `bench_session`이 필요하고 simulated이면 생략한다. 기존 시뮬레이션의 바이트는 25절 그대로다. `fixtures/s4/control/bench.transcript`가 후보 조회·무장 거절·미확인 안전과 닫기 거절의 독립 대화록이다. 장비 쪽 driver.discover는 계약 32·34의 소비자가 생기는 S4-C에서 넓힌다.

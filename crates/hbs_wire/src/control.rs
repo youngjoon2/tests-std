@@ -1,6 +1,8 @@
 //! Engine control over parent stdio (contract 33c, `hbs_wire.md` 25).
 //! Progress is a coalesced position, never a verdict. A start is never retried.
 
+mod bench;
+pub use bench::*;
 mod shapes;
 pub use shapes::*;
 
@@ -35,7 +37,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 8, {
+spelling_table!(Method, 16, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -44,6 +46,14 @@ spelling_table!(Method, 8, {
     Credit => "run.credit",
     Finished => "run.finished",
     Shutdown => "engine.shutdown",
+    Discover => "bench.discover",
+    Inspect => "bench.preflight",
+    Connect => "bench.connect",
+    Arm => "bench.arm",
+    Keep => "bench.keep",
+    MakeSafe => "bench.safe",
+    CloseBench => "bench.close",
+    IssuePermit => "bench.permit",
 });
 
 impl Method {
@@ -56,21 +66,57 @@ impl Method {
 
     pub fn kind(&self) -> MessageKind {
         match self {
-            Self::Initialize | Self::Start | Self::Stop | Self::Shutdown => MessageKind::Request,
-            _ => MessageKind::Notification,
+            Self::Heartbeat | Self::Progress | Self::Credit | Self::Finished => {
+                MessageKind::Notification
+            }
+            _ => MessageKind::Request,
         }
     }
 
     pub fn class(&self) -> MessageClass {
         match self {
-            Self::Stop => MessageClass::Urgent,
+            Self::Stop | Self::MakeSafe | Self::CloseBench => MessageClass::Urgent,
             Self::Heartbeat | Self::Credit => MessageClass::Flow,
             _ => MessageClass::Normal,
         }
     }
 }
 
-spelling_table!(Target, 1, {Simulated => "simulated"});
+spelling_table!(Target, 2, {Simulated => "simulated", Bench => "bench"});
+spelling_table!(BenchPhase, 8, {
+    Disarmed => "disarmed",
+    Armed => "armed",
+    Running => "running",
+    Paused => "paused",
+    MakingSafe => "making_safe",
+    SafeConfirmed => "safe_confirmed",
+    SafeCommanded => "safe_commanded",
+    SafeUnconfirmed => "safe_unconfirmed",
+});
+
+spelling_table!(DevicePhase, 7, {
+    Disconnected => "disconnected",
+    Connecting => "connecting",
+    Connected => "connected",
+    Mismatch => "identity_mismatch",
+    Unverified => "identity_unverifiable",
+    NoResponse => "unresponsive",
+    Unknown => "unknown",
+});
+
+spelling_table!(DeviceIdentity, 4, {
+    Matched => "matched",
+    Undeclared => "not_declared",
+    Unverifiable => "unverifiable",
+    Mismatched => "mismatched",
+});
+
+spelling_table!(ChannelOutcome, 4, {
+    Confirmed => "confirmed",
+    Commanded => "commanded",
+    Failed => "failed",
+    Unknown => "unknown",
+});
 spelling_table!(FrameKind, 3, {Test => "test", Group => "group", Step => "step"});
 spelling_table!(StartKind, 2, {Started => "started", NotStarted => "not_started"});
 spelling_table!(RefusalKind, 4, {

@@ -128,6 +128,7 @@ async fn hand_station_change_has_no_process_and_reaches_a_subscriber(cx: &mut Te
         }),
         session: SessionState::Idle,
         generation: 9,
+        bench: Default::default(),
     };
     station.update(cx, |s, cx| fixtures::publish(s, hand.clone(), cx));
     let Some(StationEvent::Changed(published)) = events.next().await else {

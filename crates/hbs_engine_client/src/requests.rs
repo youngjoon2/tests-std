@@ -1,7 +1,7 @@
 use crate::state::{Session, Transition};
 use crate::{
     ClientError, EngineControl, EngineEnd, Initialized, Known, PeerInfo, ProtocolFault, Reply,
-    StartOutcome, StartRequest, StopRequested, Target, codec,
+    StartOutcome, StartRequest, StopRequested, codec,
 };
 use futures::{
     FutureExt,
@@ -99,7 +99,7 @@ impl EngineControl {
                     || initialized
                         .targets
                         .iter()
-                        .any(|target| *target != Known::Known(Target::Simulated))
+                        .any(|target| matches!(target, Known::Unrecognized(_)))
                 {
                     return Err(codec::unexpected(&message));
                 }
@@ -108,6 +108,9 @@ impl EngineControl {
             .await;
             let result = result.map_err(|error| failed(&session, error));
             let mut state = session.lock();
+            if let Ok(initialized) = &result {
+                state.targets.clone_from(&initialized.targets);
+            }
             state.ready = result.is_ok();
             state.transition = None;
             result
@@ -128,7 +131,7 @@ impl EngineControl {
                 return done(Err(ClientError::NotReady));
             }
         }
-        if start.target != Known::Known(Target::Simulated) {
+        if !self.session.lock().targets.contains(&start.target) {
             return done(Err(ClientError::Protocol(ProtocolFault::Body {
                 error: hbs_wire::WireError::Unencodable {
                     detail: "target was not accepted in the handshake".into(),
@@ -229,7 +232,7 @@ impl EngineControl {
         Box::pin(async move { reply.await.map(|_| ()) })
     }
 
-    fn simple<T: Body + Send + 'static>(
+    pub(super) fn simple<T: Body + Send + 'static>(
         &self,
         method: c::Method,
         body: &impl Body,

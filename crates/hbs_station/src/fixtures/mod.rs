@@ -5,3 +5,21 @@ pub fn publish(station: &mut Station, snapshot: StationSnapshot, cx: &mut Contex
     station.snapshot = Arc::new(snapshot);
     cx.emit(StationEvent::Changed(station.snapshot()));
 }
+
+mod bench;
+pub use bench::{BenchAnswer, BenchBarrier, BenchCall};
+
+/// Attaches the hand-driven peer to the model without opening any OS resource.
+pub fn attach_bench(
+    station: &mut Station,
+    generation: u64,
+    peer: BenchBarrier,
+    cx: &mut Context<Station>,
+) {
+    station.bench_port = Some(Rc::new(RefCell::new(peer)));
+    let snap = Arc::make_mut(&mut station.snapshot);
+    snap.generation = generation;
+    snap.session = SessionState::Ready;
+    snap.bench = BenchSnapshot::default();
+    cx.emit(StationEvent::Changed(station.snapshot()));
+}

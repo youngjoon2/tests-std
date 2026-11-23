@@ -31,7 +31,12 @@ fn message(request: &RunRequest) -> Result<StartRequest, RunError> {
         RunScope::Test(title) => (vec![title.to_string()], Vec::new()),
         RunScope::Tag(name) => (Vec::new(), vec![name.as_str().into()]),
     };
+    let (target, bench_session) = match request.target {
+        RunTarget::Simulated => (Target::Simulated, None),
+        RunTarget::Bench { session } => (Target::Bench, Some(session)),
+    };
     Ok(StartRequest {
+        bench_session,
         tests: vec![input(&request.file)?],
         profile_chain: request
             .profile_chain
@@ -39,7 +44,7 @@ fn message(request: &RunRequest) -> Result<StartRequest, RunError> {
             .map(input)
             .collect::<Result<_, _>>()?,
         input_sha256: request.input_digest.hex().into(),
-        target: Known::Known(Target::Simulated),
+        target: Known::Known(target),
         selection: Selection { tests, tags },
         output_parent: wire_path(&request.out)?,
     })
@@ -333,6 +338,7 @@ mod tests {
             digest: digest.clone(),
         };
         let mut request = RunRequest {
+            target: RunTarget::Simulated,
             file: file.clone(),
             scope: RunScope::File,
             inputs: Arc::from([file, leaf.clone(), parent.clone()]),

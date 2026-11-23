@@ -28,7 +28,14 @@ pub struct RunInputFile {
     pub digest: Digest,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunTarget {
+    Simulated,
+    Bench { session: u64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRequest {
+    pub target: RunTarget,
     pub file: RunInputFile,
     pub scope: RunScope,
     /// Leaf first, each parent follows its child. Supplied by the saved input resolver.

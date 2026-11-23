@@ -1,0 +1,9 @@
+hbs-transcript 1 stage 4 bench
+> {"jsonrpc":"2.0","id":1,"method":"bench.discover","params":{"driver":"example"}}
+< {"jsonrpc":"2.0","id":1,"result":{"candidates":[{"address":"EXAMPLE0001"}]}}
+> {"jsonrpc":"2.0","id":2,"method":"bench.arm","params":{"session":17,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unreadable_protection":[],"unverified_safety":["relay"]}}
+< {"jsonrpc":"2.0","id":2,"error":{"code":101,"message":"보호 확인 없음","data":{"kind":"not_sent"}}}
+> {"jsonrpc":"2.0","id":3,"method":"bench.safe","params":{"session":17}}
+< {"jsonrpc":"2.0","id":3,"result":{"session":17,"closed":false,"state":"safe_unconfirmed","devices":[{"device":"relay","connection":"local","state":"unresponsive","identity":"unverifiable","evidence":[]}],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch","outcome":"unknown","detail":"응답 없음"}],"evidence":[]}}
+> {"jsonrpc":"2.0","id":4,"method":"bench.close","params":{"session":17}}
+< {"jsonrpc":"2.0","id":4,"error":{"code":101,"message":"채널 확인 없음","data":{"kind":"not_sent"}}}

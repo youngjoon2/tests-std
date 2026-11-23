@@ -33,6 +33,8 @@ pub struct Selection {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Start {
+    /// Required for the bench target; absent for a simulated run.
+    pub bench_session: Option<u64>,
     pub tests: Vec<InputFile>,
     /// Selected leaf profile first, followed by its parents in extends order.
     pub profile_chain: Vec<InputFile>,

@@ -24,6 +24,7 @@ pub fn request() -> RunRequest {
         digest: digest('b'),
     };
     RunRequest {
+        target: RunTarget::Simulated,
         file: file.clone(),
         scope: RunScope::File,
         profile_chain: Arc::from([profile.clone()]),

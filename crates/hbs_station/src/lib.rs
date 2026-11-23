@@ -1,7 +1,9 @@
 //! The simulation engine session. Contract 36 in docs/interfaces/hbs_station.md.
+mod bench;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod session;
+pub use bench::*;
 use gpui::{Context, EventEmitter, Task};
 pub use hbs_engine_client::ControlMethod;
 use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
@@ -59,6 +61,7 @@ pub enum SessionState {
 pub struct StationSnapshot {
     pub engine: Result<EnginePlace, EngineUnavailable>,
     pub session: SessionState,
+    pub bench: BenchSnapshot,
     pub generation: u64,
 }
 
@@ -82,6 +85,7 @@ pub enum StationEvent {
 pub enum StationError {
     Unavailable(EngineUnavailable),
     SessionBusy,
+    BenchDataStale,
     NoSession,
     GenerationExhausted,
 }
@@ -89,6 +93,7 @@ impl fmt::Display for StationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
+            Self::BenchDataStale => write!(f, "쓸 수 없음(현재 벤치 상태를 확인할 수 없음)"),
             Self::SessionBusy => write!(f, "쓸 수 없음(엔진 세션이 열려 있음)"),
             Self::GenerationExhausted => write!(f, "쓸 수 없음(세션 번호를 모두 사용함)"),
             Self::NoSession => write!(f, "쓸 수 없음(열린 엔진 세션 없음)"),
@@ -113,6 +118,8 @@ pub struct Station {
     control: Option<Rc<RefCell<EngineControl>>>,
     heartbeat: Option<Task<()>>,
     abandoned: bool,
+    bench_port: Option<Rc<RefCell<dyn hbs_engine_client::BenchControl>>>,
+    bench_serial: u64,
 }
 impl EventEmitter<StationEvent> for Station {}
 impl Station {
@@ -121,10 +128,13 @@ impl Station {
             control: None,
             heartbeat: None,
             abandoned: false,
+            bench_port: None,
+            bench_serial: 0,
             place: place.clone(),
             snapshot: Arc::new(StationSnapshot {
                 engine: place.ok_or(EngineUnavailable::NoPlace),
                 session: SessionState::Idle,
+                bench: BenchSnapshot::default(),
                 generation: 0,
             }),
         }

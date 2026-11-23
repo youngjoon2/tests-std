@@ -442,6 +442,7 @@ fn file(input: &AnalysisInput) -> RunInputFile {
 }
 fn make_request(i: &RunInputs, scope: RunScope) -> RunRequest {
     RunRequest {
+        target: hbs_runs::RunTarget::Simulated,
         file: file(&i.test),
         scope,
         profile_chain: i.profile_chain.iter().map(file).collect(),
