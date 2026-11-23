@@ -1,6 +1,7 @@
 //! Contract 33c: independent spellings, exact masks and explicit codec boundaries.
 
 mod bench;
+mod debug;
 mod masks;
 
 use crate::support::raw;
@@ -45,6 +46,9 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("bench.close", Down, Request, MessageClass::Urgent),
             ("bench.permit", Down, Request, MessageClass::Normal),
             ("bench.changed", Up, Notification, MessageClass::Normal),
+            ("run.debug_start", Down, Request, MessageClass::Normal),
+            ("run.debug_control", Down, Request, MessageClass::Normal),
+            ("run.debug_changed", Up, Notification, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {

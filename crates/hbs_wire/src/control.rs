@@ -40,7 +40,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 17, {
+spelling_table!(Method, 20, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -58,12 +58,17 @@ spelling_table!(Method, 17, {
     CloseBench => "bench.close",
     IssuePermit => "bench.permit",
     BenchChanged => "bench.changed",
+    DebugStart => "run.debug_start",
+    DebugControl => "run.debug_control",
+    DebugChanged => "run.debug_changed",
 });
 
 impl Method {
     pub fn direction(&self) -> Direction {
         match self {
-            Self::Progress | Self::Finished | Self::BenchChanged => Direction::EngineToClient,
+            Self::Progress | Self::Finished | Self::BenchChanged | Self::DebugChanged => {
+                Direction::EngineToClient
+            }
             _ => Direction::ClientToEngine,
         }
     }
@@ -74,7 +79,8 @@ impl Method {
             | Self::Progress
             | Self::Credit
             | Self::Finished
-            | Self::BenchChanged => MessageKind::Notification,
+            | Self::BenchChanged
+            | Self::DebugChanged => MessageKind::Notification,
             _ => MessageKind::Request,
         }
     }
@@ -242,3 +248,6 @@ pub fn mask_transcript_line(line: &str) -> Result<String, WireError> {
 
 mod monitor;
 pub use monitor::MonitorReading;
+
+mod debug;
+pub use debug::*;
