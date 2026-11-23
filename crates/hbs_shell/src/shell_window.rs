@@ -57,7 +57,7 @@ impl Shell {
             if self.layer.is_some() {
                 return Err(ShellError::OverlayOpen);
             }
-            self.ask_bench_close(session, window, cx);
+            self.ask_bench_close(session, None, window, cx);
             cx.emit(WindowEvent::CloseRequested);
             return Ok(());
         }
@@ -142,12 +142,30 @@ impl Shell {
         cx.notify();
     }
 
-    fn ask_bench_close(&mut self, session: u64, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_bench_close(
+        &mut self,
+        session: u64,
+        unconfirmed: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let review = unconfirmed.is_some();
+        let (message, accept) = if review {
+            (
+                "마지막 채널 상태를 확인하고 창을 닫을까요?",
+                "이 상태로 창 닫기",
+            )
+        } else {
+            (
+                "벤치를 안전 상태로 만들고 닫을까요?",
+                "안전 상태로 만들고 닫기",
+            )
+        };
         let spec = ModalSpec::new(
             "벤치 연결".into(),
-            "벤치를 안전 상태로 만들고 닫을까요?".into(),
-            None,
-            vec!["안전 상태로 만들고 닫기".into(), "취소".into()],
+            message.into(),
+            unconfirmed.map(Into::into),
+            vec![accept.into(), "취소".into()],
             1,
             1,
         );
@@ -160,7 +178,11 @@ impl Shell {
         let events = cx.subscribe_in(&modal, window, Self::bench_close_chosen);
         let focus = modal.focus_handle(cx);
         self.open_layer(
-            LayerKind::BenchClose { modal, session },
+            LayerKind::BenchClose {
+                modal,
+                session,
+                review,
+            },
             Some(events),
             focus,
             window,
@@ -178,6 +200,7 @@ impl Shell {
         let Some(LayerKind::BenchClose {
             modal: shown,
             session,
+            review,
         }) = self.layer.as_ref().map(|layer| &layer.kind)
         else {
             return;
@@ -186,14 +209,44 @@ impl Shell {
             return;
         }
         let session = *session;
+        let review = *review;
         self.close_layer(window, cx);
-        if answer.index == 0 {
+        if review && answer.index == 0 {
+            // Retain the session if the subsequent document-save dialog is cancelled.
+            if self.close_documents(window, cx, false).is_err() {
+                self.end_close(CloseCancel::Answered, cx);
+            }
+        } else if answer.index == 0 {
             let request = crate::BenchCloseRequest::new(session);
             self.bench_close = Some(request.clone());
             cx.emit(request);
         } else {
             self.end_close(CloseCancel::Answered, cx);
         }
+    }
+
+    /// The host lost authority or observed unconfirmed channels. Only a second, explicit
+    /// acceptance can advance the very same window-close request to the document dialogs.
+    pub fn review_bench_close(
+        &mut self,
+        request: &crate::BenchCloseRequest,
+        evidence: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, ShellError> {
+        if self.bench_close.as_ref() != Some(request) {
+            return Ok(false);
+        }
+        if evidence.trim().is_empty() {
+            return Err(ShellError::EmptyBenchReview);
+        }
+        self.bench_close = None;
+        if self.layer.is_some() {
+            self.end_close(CloseCancel::Answered, cx);
+            return Err(ShellError::OverlayOpen);
+        }
+        self.ask_bench_close(request.session(), Some(evidence), window, cx);
+        Ok(true)
     }
 
     /// The host replies after safe confirmation and session closure. A stale reply leaves

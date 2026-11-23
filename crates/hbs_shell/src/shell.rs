@@ -226,19 +226,15 @@ enum LayerKind {
         rows: Vec<PaletteRow>,
     },
     /// The unsaved-changes confirmation for the document tab `tab`.
-    Confirm {
-        tab: TabId,
-        modal: Entity<Modal>,
-    },
+    Confirm { tab: TabId, modal: Entity<Modal> },
     /// A finder with its list and its background run (contract 48).
     Finder(FinderLayer),
     /// The window-close confirmation (contract 48).
-    CloseWindow {
-        modal: Entity<Modal>,
-    },
+    CloseWindow { modal: Entity<Modal> },
     BenchClose {
         modal: Entity<Modal>,
         session: u64,
+        review: bool,
     },
     /// The registrant's question `id` (contract 48).
     Prompt {
@@ -246,10 +242,7 @@ enum LayerKind {
         modal: Entity<Modal>,
     },
     /// The registrant's dialog `id` with its view (contract 55).
-    Dialog {
-        id: DialogId,
-        view: AnyView,
-    },
+    Dialog { id: DialogId, view: AnyView },
 }
 
 pub struct Shell {

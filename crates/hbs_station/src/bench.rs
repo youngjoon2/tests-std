@@ -74,6 +74,61 @@ impl SelectedFiles {
     }
 }
 impl BenchSnapshot {
+    /// A closed session whose last observation left any channel uncertain still needs
+    /// the window's explicit review. The connection field itself only names an open session.
+    pub fn window_close_session(&self) -> Option<u64> {
+        self.connection.or_else(|| {
+            self.observation
+                .as_ref()
+                .filter(|report| report.closed && !self.close_confirmed(report.session))
+                .map(|report| report.session)
+        })
+    }
+
+    pub fn close_confirmed(&self, session: u64) -> bool {
+        !self.stale
+            && self.observation.as_ref().is_some_and(|r| {
+                r.session == session
+                    && r.closed
+                    && r.state == Known::Known(BenchPhase::SafeConfirmed)
+                    && !r.channels.is_empty()
+                    && r.channels
+                        .iter()
+                        .all(|ch| ch.outcome == Some(Known::Known(ChannelOutcome::Confirmed)))
+            })
+    }
+
+    /// Last known end states of every reported channel, including unwired channels.
+    /// A lost control connection makes even the last confirmed reading historical.
+    pub fn close_review(&self, session: u64, reason: &str) -> String {
+        let mut rows = vec![reason.to_owned()];
+        if let Some(r) = self.observation.as_ref().filter(|r| r.session == session) {
+            rows.push(super::status_text(&r.state).into_owned());
+            if let Some(detail) = &r.detail {
+                rows.push(detail.clone());
+            }
+            for ch in &r.channels {
+                let state = match &ch.outcome {
+                    Some(Known::Known(ChannelOutcome::Confirmed)) => "안전(확인됨)".into(),
+                    Some(Known::Known(ChannelOutcome::Commanded)) => {
+                        "안전 지령됨(확인 불가)".into()
+                    }
+                    Some(Known::Known(ChannelOutcome::Failed)) => "안전 미확인".into(),
+                    None | Some(Known::Known(ChannelOutcome::Unknown)) => "알 수 없음".into(),
+                    Some(other) => super::status_text(other).into_owned(),
+                };
+                rows.push(format!(
+                    "{}.{}.{} · {state}",
+                    ch.device, ch.endpoint, ch.channel
+                ));
+            }
+            if !r.channels.is_empty() {
+                return rows.join("\n");
+            }
+        }
+        rows.push("채널 · 알 수 없음".into());
+        rows.join("\n")
+    }
     /// A connected, previously selected wiring needs human acceptance unless every observed
     /// wired channel and the host agree it is safe. Control loss never supplies confirmation.
     pub fn outgoing_wiring_confirmed(&self) -> bool {

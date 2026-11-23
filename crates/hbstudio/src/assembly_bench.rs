@@ -3,10 +3,7 @@ use super::{Assembly, finder::FinderKind, folder_root};
 use crate::NoticeLevel;
 use gpui::{AppContext, Context, Entity, SharedString, Subscription};
 use hbs_shell::{BenchCloseRequest, OneLine, Shell};
-use hbs_station::{
-    BenchFiles, BenchOperation, BenchPhase, BenchRequest, Known, SessionState, Station,
-    StationEvent,
-};
+use hbs_station::{BenchFiles, BenchOperation, BenchRequest, SessionState, Station, StationEvent};
 use hbs_ui::modal::Modal;
 use hbs_view_bench::{ApprovalDialog, ApprovalPurpose, BenchAction, BenchPanel, ConnectionReview};
 use hbs_workspace::{ContextEvent, NavTarget};
@@ -77,18 +74,33 @@ impl Assembly {
                 },
             ),
             cx.subscribe(shell, |this, _, request: &BenchCloseRequest, cx| {
-                if this.models.station.read(cx).snapshot().bench.connection
-                    != Some(request.session())
-                {
+                let snapshot = this.models.station.read(cx).snapshot();
+                let bench = &snapshot.bench;
+                if bench.window_close_session() != Some(request.session()) {
                     return;
                 }
                 this.bench.close = Some(request.clone());
+                if matches!(
+                    snapshot.session,
+                    SessionState::Ended(_) | SessionState::ControlEnded(_)
+                ) {
+                    this.review_bench_close("쓸 수 없음(열린 엔진 세션 없음)", cx);
+                    return;
+                }
+                if bench.connection.is_none() {
+                    this.review_bench_close("마지막 벤치 관찰", cx);
+                    return;
+                }
                 if let Err(e) = this
                     .models
                     .station
                     .update(cx, |s, cx| s.request_bench(BenchRequest::Close, cx))
                 {
-                    this.finish_bench_close(Err(e.to_string()), cx);
+                    if matches!(e, hbs_station::StationError::NoSession) {
+                        this.review_bench_close(&e.to_string(), cx);
+                    } else {
+                        this.finish_bench_close(Err(e.to_string()), cx);
+                    }
                 }
             }),
         ];
@@ -270,36 +282,20 @@ impl Assembly {
         let snap = self.models.station.read(cx).snapshot();
         let b = &snap.bench;
         if let Some(q) = self.bench.close.as_ref() {
-            if b.observation
+            if matches!(
+                snap.session,
+                SessionState::Ended(_) | SessionState::ControlEnded(_)
+            ) {
+                self.review_bench_close("쓸 수 없음(열린 엔진 세션 없음)", cx);
+            } else if b.close_confirmed(q.session()) {
+                self.finish_bench_close(Ok(()), cx);
+            } else if b
+                .observation
                 .as_ref()
-                .is_some_and(|r| r.closed && r.session == q.session())
+                .is_some_and(|r| r.session == q.session() && r.closed)
+                || b.pending.is_none()
             {
-                if b.observation
-                    .as_ref()
-                    .is_some_and(|r| r.state == Known::Known(BenchPhase::SafeConfirmed))
-                {
-                    self.finish_bench_close(Ok(()), cx);
-                } else {
-                    self.finish_bench_close(Err("안전 미확인".into()), cx);
-                }
-            } else if b.pending.is_none()
-                && (b.stale
-                    || b.error.is_some()
-                    || b.observation.as_ref().is_some_and(|r| {
-                        matches!(
-                            r.state,
-                            Known::Known(BenchPhase::SafeUnconfirmed | BenchPhase::SafeCommanded)
-                        )
-                    }))
-            {
-                self.finish_bench_close(
-                    Err(b
-                        .observation
-                        .as_ref()
-                        .and_then(|r| r.detail.clone())
-                        .unwrap_or_else(|| "안전 미확인".into())),
-                    cx,
-                );
+                self.review_bench_close("마지막 벤치 관찰", cx);
             }
         }
         self.publish_bench_status(cx);
@@ -326,6 +322,23 @@ impl Assembly {
             {
                 self.connection_review(files, report, cx);
             }
+        }
+    }
+    fn review_bench_close(&mut self, reason: &str, cx: &mut Context<Self>) {
+        let Some(q) = self.bench.close.take() else {
+            return;
+        };
+        let evidence = self
+            .models
+            .station
+            .read(cx)
+            .snapshot()
+            .bench
+            .close_review(q.session(), reason);
+        if let Some(Err(e)) = self.in_main_window(cx, |shell, w, cx| {
+            shell.update(cx, |s, cx| s.review_bench_close(&q, evidence, w, cx))
+        }) {
+            self.notice(NoticeLevel::Error, e.to_string(), cx);
         }
     }
     fn finish_bench_close(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
@@ -361,7 +374,9 @@ impl Assembly {
         });
         if self.bench.close.is_none() {
             self.in_main_window(cx, |shell, w, cx| {
-                shell.update(cx, |s, cx| s.set_connected_bench(b.connection, w, cx))
+                shell.update(cx, |s, cx| {
+                    s.set_connected_bench(b.window_close_session(), w, cx)
+                })
             });
         }
         self.in_main_window(cx, |shell, _, cx| {

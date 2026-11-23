@@ -118,3 +118,47 @@ fn switching_wiring_requires_current_confirmation_of_each_wired_channel() {
     r.session += 1;
     assert!(!permits_switch(&mut state, &r));
 }
+
+#[test]
+fn window_close_requires_a_fresh_closed_observation_for_every_channel_including_unwired_ones() {
+    let mut bench = BenchSnapshot::default();
+    let mut sample = (*report(7, Some(3), true)).clone();
+    sample.state = Known::Known(BenchPhase::SafeConfirmed);
+    let mut ch = BenchChannel {
+        device: "relay".into(),
+        endpoint: "out".into(),
+        channel: "A".into(),
+        role: Some("switch".into()),
+        outcome: Some(Known::Known(ChannelOutcome::Confirmed)),
+        detail: None,
+    };
+    bench.observation = Some(Arc::new(sample.clone()));
+    assert_eq!(bench.window_close_session(), Some(7));
+    sample.channels.push(ch.clone());
+    ch.role = None;
+    ch.channel = "B".into();
+    sample.channels.push(ch);
+    for outcome in [
+        None,
+        Some(Known::Known(ChannelOutcome::Commanded)),
+        Some(Known::Known(ChannelOutcome::Failed)),
+        Some(Known::Known(ChannelOutcome::Unknown)),
+        Some(Known::Unrecognized("example".into())),
+    ] {
+        sample.channels[1].outcome = outcome;
+        bench.observation = Some(Arc::new(sample.clone()));
+        assert_eq!(bench.window_close_session(), Some(7));
+        assert!(!bench.close_confirmed(7));
+    }
+    sample.channels[1].outcome = Some(Known::Known(ChannelOutcome::Confirmed));
+    bench.observation = Some(Arc::new(sample.clone()));
+    assert!(bench.close_confirmed(7));
+    assert!(!bench.close_confirmed(8));
+    assert_eq!(bench.window_close_session(), None);
+    bench.stale = true;
+    assert!(!bench.close_confirmed(7));
+    bench.stale = false;
+    sample.closed = false;
+    bench.observation = Some(Arc::new(sample));
+    assert!(!bench.close_confirmed(7));
+}

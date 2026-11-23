@@ -38,11 +38,7 @@ impl Assembly {
             WindowEvent::CloseConfirmed => self.begin_quit(cx),
             WindowEvent::CloseCancelled {
                 reason: hbs_shell::CloseCancel::SafetyUnconfirmed { reason },
-            } => self.notice(
-                crate::NoticeLevel::Error,
-                format!("안전 미확인 · {}", reason.as_str()),
-                cx,
-            ),
+            } => self.notice(crate::NoticeLevel::Error, reason.as_str().to_owned(), cx),
             WindowEvent::CloseRequested | WindowEvent::CloseCancelled { .. } => {}
         }
     }

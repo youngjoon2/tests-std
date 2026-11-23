@@ -148,3 +148,83 @@ async fn a_refused_bench_run_keeps_the_armed_connection_for_a_human_close(cx: &m
     drop(h);
     scratch.finish();
 }
+
+#[gpui::test]
+async fn a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_state(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::resident::a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_state",
+    ) {
+        return;
+    }
+    let scratch = ScratchApp::new("bench-close-eof");
+    let inputs = crate::support::engine::install(&scratch);
+    let program = inputs.engine().unwrap().path().to_owned();
+    fs::copy(
+        Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
+        &program,
+    )
+    .unwrap();
+    const SCRIPT: &str = include_str!("../../../../fixtures/s4/control/lost-close.peer");
+    fs::write(hbs_testkit::peer::script_path(&program), SCRIPT).unwrap();
+    let (mut h, _) = launch(cx, &scratch, inputs);
+    let (_, states) = events(&mut h);
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    station
+        .update(&mut h.cx, |s, cx| s.start_session(cx))
+        .unwrap();
+    while !matches!(states.next().await, StationEvent::SessionReady { .. }) {}
+    let bench = scratch.project_path("example.bench.toml");
+    let dut = scratch.project_path("example.dut.toml");
+    let files =
+        Station::bench_files((&bench, &"b".repeat(64)), &[(&dut, &"a".repeat(64))]).unwrap();
+    station
+        .update(&mut h.cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(files), cx)
+        })
+        .unwrap();
+    observation(&states, 1).await;
+    for lost in [false, true] {
+        crate::start::request_close(&mut h);
+        scenario::press(&mut h, "left");
+        scenario::press(&mut h, "enter");
+        if !lost {
+            assert_eq!(os_exit(&states).await, 17);
+        }
+        h.settle();
+        let spec = h.read(|a, cx| {
+            a.shell()
+                .unwrap()
+                .read(cx)
+                .confirmation()
+                .unwrap()
+                .read(cx)
+                .spec()
+                .clone()
+        });
+        assert_eq!(spec.choices()[spec.initial()].as_ref(), "취소");
+        let details = spec.detail().unwrap();
+        assert!(
+            details.contains("relay.out.A · 안전 지령됨(확인 불가)"),
+            "{details}"
+        );
+        assert!(details.contains("relay.out.B · 알 수 없음"), "{details}");
+        if lost {
+            scenario::press(&mut h, "left");
+        }
+        scenario::press(&mut h, "enter");
+        h.settle();
+        assert_eq!(h.read(|a, _| a.main_window()).is_none(), lost);
+    }
+    let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+    assert_eq!(
+        journal
+            .lines()
+            .filter(|l| l.contains(hbs_station::ControlMethod::CloseBench.as_str()))
+            .count(),
+        1
+    );
+    drop(h);
+    scratch.finish();
+}

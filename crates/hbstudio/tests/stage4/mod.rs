@@ -248,11 +248,20 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
     bad.detail = Some("EXAMPLE 확인 읽기 없음".into());
     assert!(reply.send(Ok(bad)).is_ok());
     h.settle();
-    assert!(
-        start::notices(&h)
-            .iter()
-            .any(|(_, text)| text.contains("EXAMPLE 확인 읽기 없음"))
-    );
+    let review = h.read(|a, cx| {
+        a.shell()
+            .unwrap()
+            .read(cx)
+            .confirmation()
+            .unwrap()
+            .read(cx)
+            .spec()
+            .clone()
+    });
+    assert!(review.detail().unwrap().contains("EXAMPLE 확인 읽기 없음"));
+    assert_eq!(review.choices()[review.initial()].as_ref(), "취소");
+    h.main_window().key("escape");
+    h.settle();
     assert!(h.read(|a, _| a.main_window()).is_some());
     start::request_close(&mut h);
     h.main_window().draw();
@@ -262,11 +271,18 @@ fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmatio
         panic!("no explicit second close")
     };
     assert_eq!(c.session, 7);
-    assert!(
-        reply
-            .send(Ok(bench_state(7, 5, BenchPhase::SafeConfirmed, true)))
-            .is_ok()
-    );
+    let mut confirmed = bench_state(7, 5, BenchPhase::SafeConfirmed, true);
+    confirmed.channels.push(hbs_station::BenchChannel {
+        device: "relay".into(),
+        endpoint: "out".into(),
+        channel: "A".into(),
+        role: Some("switch".into()),
+        outcome: Some(hbs_station::Known::Known(
+            hbs_station::ChannelOutcome::Confirmed,
+        )),
+        detail: None,
+    });
+    assert!(reply.send(Ok(confirmed)).is_ok());
     h.settle();
     assert!(h.read(|a, _| a.main_window()).is_none());
     assert!(peer.next_call().is_none());
