@@ -148,6 +148,25 @@ impl<'a> BenchDriver<'a> {
         )?;
         Ok(Self { device, package })
     }
+    pub(super) fn open_effects(&self) -> String {
+        use hbs_bench::descriptor::OpenEffect;
+        let effects = self
+            .descriptor
+            .descriptor
+            .open_effects
+            .iter()
+            .map(|e| match e.value {
+                OpenEffect::Bytes => "bytes",
+                OpenEffect::ControlLines => "control_lines",
+                OpenEffect::Reset => "reset",
+            })
+            .collect::<Vec<_>>();
+        if effects.is_empty() {
+            "없음".into()
+        } else {
+            effects.join(", ")
+        }
+    }
     pub fn target(&self, roles: &[&Role], units: &UnitTable) -> Result<target::Target, CliError> {
         target::opening_target(
             &self.device.name,
@@ -261,29 +280,9 @@ impl DriverHost {
         units: &UnitTable,
         err: &mut dyn Write,
     ) -> Result<reply::DeviceFacts, CliError> {
-        use hbs_bench::descriptor::OpenEffect;
-        let effects = d
-            .descriptor
-            .descriptor
-            .open_effects
-            .iter()
-            .map(|e| match e.value {
-                OpenEffect::Bytes => "bytes",
-                OpenEffect::ControlLines => "control_lines",
-                OpenEffect::Reset => "reset",
-            })
-            .collect::<Vec<_>>();
         super::line(
             err,
-            format!(
-                "{} 열기 효과: {}",
-                d.device.name.as_str(),
-                if effects.is_empty() {
-                    "없음".to_owned()
-                } else {
-                    effects.join(", ")
-                }
-            ),
+            format!("{} 열기 효과: {}", d.device.name.as_str(), d.open_effects()),
         )?;
         err.flush().map_err(|e| error(e.to_string()))?;
         let message = exchange(

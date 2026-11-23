@@ -31,6 +31,8 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
             device: "relay".into(),
             state: Known::Known(DevicePhase::Connected),
             identity: Known::Known(DeviceIdentity::Matched),
+            unreadable_protection: Some(false),
+            unverified_safety: Some(true),
             evidence: vec![],
         }],
         channels: vec![

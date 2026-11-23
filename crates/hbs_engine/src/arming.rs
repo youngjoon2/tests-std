@@ -93,6 +93,33 @@ impl Arming {
         request: ArmRequest,
     ) -> Result<Self, Detail> {
         session.check_arm(cx, &request)?;
+        let mut arming = Self::prepare(cx, session, Some(&request.approve_unreadable_protection))?;
+        arming.notes.push(format!(
+            "approved_unreadable={:?}; approved_unverified={:?}; without_watchdog={}",
+            request.approve_unreadable_protection,
+            request.approve_unverified_safety,
+            request.permit.as_ref().is_some_and(|p| p.without_watchdog)
+        ));
+        Ok(arming)
+    }
+
+    /// A preview returns only data and never installs an arming operation in a session.
+    pub(crate) fn preview(
+        cx: &Context,
+        session: &Session,
+    ) -> Result<Vec<crate::ProtectionPreview>, Detail> {
+        Ok(Self::prepare(cx, session, None)?
+            .checks
+            .into_iter()
+            .map(|check| crate::ProtectionPreview {
+                role: check.role,
+                verb: check.verb,
+                requested: check.desired,
+                readback: check.reading,
+            })
+            .collect())
+    }
+    fn prepare(cx: &Context, session: &Session, approved: Option<&[Name]>) -> Result<Self, Detail> {
         let mut checks = Vec::new();
         let mut queue = VecDeque::new();
         let mut notes = Vec::new();
@@ -243,10 +270,7 @@ impl Arming {
                         .filter(|_| bounds.iter().all(|bound| bound.field.is_some()))
                         .map(|r| r.name.clone());
                     if reading.is_none() {
-                        if !request
-                            .approve_unreadable_protection
-                            .contains(&description.name)
-                        {
+                        if approved.is_some_and(|names| !names.contains(&description.name)) {
                             return Err(reason(
                                 "device_approval_missing",
                                 format!(
@@ -303,12 +327,6 @@ impl Arming {
                 }
             }
         }
-        notes.push(format!(
-            "approved_unreadable={:?}; approved_unverified={:?}; without_watchdog={}",
-            request.approve_unreadable_protection,
-            request.approve_unverified_safety,
-            request.permit.as_ref().is_some_and(|p| p.without_watchdog)
-        ));
         Ok(Self {
             checks,
             pending: None,

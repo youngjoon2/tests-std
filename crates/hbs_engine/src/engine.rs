@@ -221,6 +221,49 @@ impl Engine {
         Ok(())
     }
 
+    /// Inspect the stored plan and prospective protection settings without dispatching an effect.
+    pub fn bench_arm_preview(&self) -> Result<crate::BenchArmPreview, EngineError> {
+        let s = self
+            .run
+            .session
+            .as_ref()
+            .ok_or_else(|| crate::run::unexpected("no open bench session"))?;
+        let desired = crate::arming::Arming::preview(&self.context, s);
+        let devices = s
+            .devices
+            .iter()
+            .map(|d| crate::BenchDevicePreview {
+                device: d.description.name.clone(),
+                stored: d.stored,
+                worst_safe_ms: d.budget_ms.clone(),
+                unreadable_protection: !d.description.protection_readback
+                    || desired.as_ref().is_ok_and(|checks| {
+                        checks.iter().any(|check| {
+                            check.readback.is_none()
+                                && d.description.roles.iter().any(|r| r.role == check.role)
+                        })
+                    }),
+                unverified_safety: !d.description.safety_verified(),
+            })
+            .collect();
+        let profile = &self.context.dut;
+        Ok(crate::BenchArmPreview {
+            devices,
+            desired,
+            order: s.open_order(&self.context, &[]),
+            pause_limit: crate::session::duration_deadline(
+                hbs_schema::Nanos(0),
+                profile.pause_limit.as_ref(),
+                crate::PAUSE_LIMIT_MS,
+            )?,
+            idle_limit: crate::session::duration_deadline(
+                hbs_schema::Nanos(0),
+                profile.idle_limit.as_ref(),
+                crate::IDLE_LIMIT_MS,
+            )?,
+        })
+    }
+
     /// Bind a request from a person at the current idle arming dialog to the evidence
     /// this engine actually holds. The host chooses the store name only after this succeeds.
     pub fn permit_binding(

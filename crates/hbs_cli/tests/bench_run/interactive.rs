@@ -179,6 +179,27 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     let mut client = Client::open(&case.folder);
     let inspected: c::BenchObservation = client.ok(c::Method::Inspect, &files);
     assert!(inspected.fingerprint.is_none() && inspected.channels.is_empty());
+    assert_eq!(inspected.devices[0].unverified_safety, None);
+    assert!(
+        inspected.devices[0]
+            .evidence
+            .iter()
+            .any(|e| e.label == "열기 효과"
+                && e.requested.as_deref() == Some("control_lines")
+                && e.observed.is_none())
+    );
+    for (label, value) in [
+        ("벤치", "example"),
+        ("DUT 프로필", "rig_a"),
+        ("허용한 unguarded 동작", "없음"),
+    ] {
+        assert!(
+            inspected
+                .evidence
+                .iter()
+                .any(|e| e.label == label && e.requested.as_deref() == Some(value))
+        );
+    }
     assert_eq!(
         inspected.devices[0].state,
         Known::Known(c::DevicePhase::Disconnected)
@@ -194,6 +215,31 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     assert_eq!(
         connected.devices[0].identity,
         Known::Known(c::DeviceIdentity::Matched)
+    );
+    assert_eq!(
+        (
+            connected.devices[0].unreadable_protection,
+            connected.devices[0].unverified_safety
+        ),
+        (Some(false), Some(true))
+    );
+    assert!(connected.devices[0].evidence.iter().any(|e| {
+        e.label == "최악의 안전화 시간"
+            && e.observed
+                .as_ref()
+                .is_some_and(|text| text.ends_with(" ms"))
+    }));
+    assert!(
+        connected
+            .evidence
+            .iter()
+            .any(|e| e.label == "실제 안전 순서" && e.observed.as_deref() == Some("cooler"))
+    );
+    assert!(
+        connected
+            .evidence
+            .iter()
+            .any(|e| e.label == "유휴 한계" && e.observed.as_deref() == Some("300000000000 ns"))
     );
     let id = c::BenchConnection {
         session: connected.session,

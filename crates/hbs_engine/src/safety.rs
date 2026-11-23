@@ -87,6 +87,31 @@ pub struct SessionDevice {
     pub protection_readback: bool,
 }
 
+/// A read-only copy of the checks the engine can derive before the human decision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProtectionPreview {
+    pub role: Name,
+    pub verb: Name,
+    pub requested: Vec<(Name, hbs_schema::Value)>,
+    pub readback: Option<Name>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchDevicePreview {
+    pub device: Name,
+    pub stored: bool,
+    pub worst_safe_ms: Result<u64, Detail>,
+    pub unreadable_protection: bool,
+    pub unverified_safety: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchArmPreview {
+    pub devices: Vec<BenchDevicePreview>,
+    pub desired: Result<Vec<ProtectionPreview>, Detail>,
+    pub order: Vec<Name>,
+    pub pause_limit: Nanos,
+    pub idle_limit: Nanos,
+}
+
 /// The host supplies names and opened values, never a bench document or an address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionDescription {

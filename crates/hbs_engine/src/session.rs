@@ -409,7 +409,7 @@ impl Session {
         Ok(())
     }
 
-    fn open_order(&self, cx: &Context, energized: &[Name]) -> Vec<Name> {
+    pub(crate) fn open_order(&self, cx: &Context, energized: &[Name]) -> Vec<Name> {
         let mut order = Vec::new();
         for role in cx
             .dut
@@ -592,9 +592,8 @@ impl Session {
                     format!("{}: protection readback unavailable", device.name.as_str()),
                 ));
             }
-            if !device.verification.iter().any(|v| {
-                v.capability == Capability::SafetyEof && v.level == VerificationLevel::SelfSimulated
-            }) && !request.approve_unverified_safety.contains(&device.name)
+            if !device.safety_verified()
+                && !request.approve_unverified_safety.contains(&device.name)
             {
                 return Err(reason(
                     "device_approval_missing",
@@ -852,4 +851,12 @@ pub(crate) fn selected_power_roles(
         }
     }
     Ok(roles)
+}
+
+impl SessionDevice {
+    pub(crate) fn safety_verified(&self) -> bool {
+        self.verification.iter().any(|v| {
+            v.capability == Capability::SafetyEof && v.level == VerificationLevel::SelfSimulated
+        })
+    }
 }

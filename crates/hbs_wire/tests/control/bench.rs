@@ -109,7 +109,26 @@ fn unknown_host_states_remain_raw_and_a_missing_observation_is_an_error() {
         reply.devices[0].state,
         Known::Unrecognized("new_device_state".into())
     );
+    assert_eq!(
+        (
+            reply.devices[0].unreadable_protection,
+            reply.devices[0].unverified_safety
+        ),
+        (Some(true), Some(false))
+    );
     assert_eq!(reply.encode().unwrap().get(), changed);
+    let older = original.replace(
+        r#""unreadable_protection":true,"unverified_safety":false,"#,
+        "",
+    );
+    let prior = BenchObservation::decode(&raw(&older)).unwrap().value;
+    assert_eq!(
+        (
+            prior.devices[0].unreadable_protection,
+            prior.devices[0].unverified_safety
+        ),
+        (None, None)
+    );
     let missing = original.replace(r#""closed":false,"#, "");
     assert_eq!(
         BenchObservation::decode(&raw(&missing)).unwrap_err(),

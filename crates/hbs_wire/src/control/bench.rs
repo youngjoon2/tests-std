@@ -48,6 +48,10 @@ pub struct BenchDevice {
     pub connection: String,
     pub state: Known<DevicePhase>,
     pub identity: Known<DeviceIdentity>,
+    /// Independent exception requirements of the engine's current arming preview.
+    /// Absent before a plan is prepared or in earlier observations.
+    pub unreadable_protection: Option<bool>,
+    pub unverified_safety: Option<bool>,
     pub evidence: Vec<BenchEvidence>,
 }
 

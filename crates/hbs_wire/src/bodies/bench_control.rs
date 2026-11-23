@@ -140,6 +140,12 @@ impl Shape for c::BenchDevice {
                 c::DeviceIdentity::parse,
             )?,
         );
+        if let Some(value) = self.unreadable_protection {
+            out.bool("unreadable_protection", value);
+        }
+        if let Some(value) = self.unverified_safety {
+            out.bool("unverified_safety", value);
+        }
         out.array("evidence", |items| {
             self.evidence
                 .iter()
@@ -153,6 +159,14 @@ impl Shape for c::BenchDevice {
             connection: fields.string("connection")?,
             state: known(fields, "state", c::DevicePhase::parse)?,
             identity: known(fields, "identity", c::DeviceIdentity::parse)?,
+            unreadable_protection: fields
+                .opt("unreadable_protection")
+                .map(|v| v.bool("unreadable_protection"))
+                .transpose()?,
+            unverified_safety: fields
+                .opt("unverified_safety")
+                .map(|v| v.bool("unverified_safety"))
+                .transpose()?,
             evidence: fields.objects("evidence", c::BenchEvidence::read)?,
         })
     }

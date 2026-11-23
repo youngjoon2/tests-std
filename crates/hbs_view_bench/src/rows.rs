@@ -190,6 +190,8 @@ mod tests {
             connection: "bus".into(),
             state: Known::Known(DevicePhase::Connected),
             identity: Known::Known(DeviceIdentity::Undeclared),
+            unreadable_protection: None,
+            unverified_safety: None,
             evidence: vec![],
         };
         let first = BenchChannel {

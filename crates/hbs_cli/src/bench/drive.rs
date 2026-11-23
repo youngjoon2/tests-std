@@ -221,6 +221,8 @@ impl Drive<'_, '_, '_> {
             {
                 self.arm_after_store = None;
                 if let Output::Live(live) = &mut self.host {
+                    let preview = self.engine.bench_arm_preview().map_err(CliError::Engine)?;
+                    super::observation::arm_preview(&mut live.report, preview)?;
                     live.publish()?;
                     if let Some(id) = live.normal.take() {
                         live.reply(id);

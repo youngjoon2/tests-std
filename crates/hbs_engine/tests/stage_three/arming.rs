@@ -1507,3 +1507,49 @@ fn issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role(
         "arm_authority_missing"
     );
 }
+
+#[test]
+fn arm_preview_uses_the_actual_stored_budget_and_guard_values_without_committing_an_approval() {
+    for (readback, verified) in [(true, true), (false, true), (true, false)] {
+        let mut session = description();
+        session.devices[0].protection_readback = readback;
+        if !verified {
+            session.devices[0].verification.clear();
+        }
+        let mut engine = opened(session);
+        let preview = engine.bench_arm_preview().unwrap();
+        assert_eq!(preview.order, vec![name("main")]);
+        let device = &preview.devices[0];
+        assert_eq!(
+            (&device.device, device.stored, &device.worst_safe_ms),
+            (&name("psu"), true, &Ok(11100))
+        );
+        assert_eq!(
+            (device.unreadable_protection, device.unverified_safety),
+            (!readback, !verified)
+        );
+        let checks = preview.desired.unwrap();
+        for (verb, value, reading) in [
+            ("set_ovp", volts(16, 0), "protection_state"),
+            ("set_ocp", amps(3, 0), "protection_state"),
+            ("arm", seconds(2, 0), "watchdog_state"),
+        ] {
+            let check = checks.iter().find(|p| p.verb == name(verb)).unwrap();
+            assert_eq!(check.requested[0].1, Value::Quantity(value));
+            assert_eq!(check.readback, readback.then(|| name(reading)));
+        }
+        let effects = send(
+            &mut engine,
+            SafetyInput::Arm {
+                now: Nanos(0),
+                request: request(),
+            },
+        );
+        if readback && verified {
+            assert!(effects.iter().any(|e| matches!(e, Effect::Call { .. })));
+        } else {
+            assert_eq!(refusal(&effects), Some("device_approval_missing"));
+            assert!(!effects.iter().any(|e| matches!(e, Effect::Call { .. })));
+        }
+    }
+}

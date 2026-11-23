@@ -25,7 +25,95 @@ pub(super) fn preflight(
 ) -> Result<c::BenchObservation, CliError> {
     selection.validate(install)?;
     let dut = &selection.dut;
-    let mut items = Vec::new();
+    let mut items = vec![
+        evidence(
+            "벤치",
+            "벤치 파일",
+            Some(selection.bench.name.as_str().into()),
+            None,
+        ),
+        evidence(
+            "DUT 프로필",
+            "DUT 파일",
+            Some(dut.name.as_str().into()),
+            None,
+        ),
+    ];
+    let source = |path: &str| format!("DUT {}", dut.source_of(path).unwrap_or(&dut.name).as_str());
+    for (label, key, limit) in [
+        ("선언한 유휴 한계", "idle_limit", &dut.idle_limit),
+        ("선언한 일시 정지 한계", "pause_limit", &dut.pause_limit),
+    ] {
+        items.push(evidence(
+            label,
+            source(key),
+            limit
+                .as_ref()
+                .map(|q| format!("{} {}", q.value, q.unit.symbol)),
+            None,
+        ));
+    }
+    let unguarded = dut
+        .allow_unguarded
+        .iter()
+        .map(|g| {
+            std::iter::once(&g.role)
+                .chain(g.vendor.iter())
+                .chain([&g.verb])
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .collect::<Vec<_>>();
+    items.push(evidence(
+        "허용한 unguarded 동작",
+        source("allow_unguarded"),
+        Some(if unguarded.is_empty() {
+            "없음".into()
+        } else {
+            unguarded.join(", ")
+        }),
+        None,
+    ));
+    for role in &dut.roles {
+        let label = role.name.as_str();
+        let origin = source(&format!("role.{label}"));
+        for (name, value) in [
+            ("타입", Some(role.type_name.as_str())),
+            (
+                "전원을 공급하는 레일",
+                role.feeds.as_ref().map(hbs_schema::Name::as_str),
+            ),
+            (
+                "전환하는 레일",
+                role.switches.as_ref().map(hbs_schema::Name::as_str),
+            ),
+            ("안전 위치", role.safe.as_ref().map(|p| p.value.as_str())),
+        ] {
+            items.push(evidence(
+                format!("역할 {label} · {name}"),
+                origin.clone(),
+                value.map(str::to_owned),
+                None,
+            ));
+        }
+        for bound in &role.limits {
+            items.push(evidence(
+                format!("역할 {label} · 한계 {}", bound.kind.as_str()),
+                origin.clone(),
+                Some(bound.limit.as_str().into()),
+                None,
+            ));
+        }
+        for region in &role.flash_regions {
+            items.push(evidence(
+                format!("역할 {label} · 영역"),
+                origin.clone(),
+                Some(format!("0x{:X}..0x{:X}", region.first, region.last)),
+                None,
+            ));
+        }
+    }
     for (path, value) in dut.values() {
         let parts = path.split('.').collect::<Vec<_>>();
         let layer = match parts.as_slice() {
@@ -98,6 +186,21 @@ pub(super) fn preflight(
             Some(d.driver.value.as_str().into()),
             None,
         )];
+        let mut effects = evidence("열기 효과", "드라이버 선언", None, None);
+        match super::BenchDriver::select(
+            d,
+            &selection.registry.drivers,
+            &selection.registry.packs,
+            &selection.registry.snapshot.registry,
+            install,
+        ) {
+            Ok(driver) => {
+                effects.requested = Some(driver.open_effects());
+                facts.push(observed("팩", "엔진", driver.state.as_str()));
+            }
+            Err(e) => effects.detail = Some(crate::text::bench_error(&e)),
+        }
+        facts.push(effects);
         facts.push(evidence(
             "주소",
             "벤치 파일",
@@ -132,6 +235,8 @@ pub(super) fn preflight(
             device: d.name.as_str().into(),
             connection: d.name.as_str().into(),
             state: Known::Known(c::DevicePhase::Disconnected),
+            unreadable_protection: None,
+            unverified_safety: None,
             identity: Known::Known(if d.expect.is_empty() {
                 c::DeviceIdentity::Undeclared
             } else {
@@ -249,8 +354,10 @@ pub(super) fn opened(
             None,
             fact.identity_text.clone(),
         ));
-        row.evidence
-            .push(observed("팩", "엔진", device.pack_state.as_str()));
+        replace(
+            &mut row.evidence,
+            observed("팩", "엔진", device.pack_state.as_str()),
+        );
         row.evidence.push(observed(
             "보호 되읽기 제공",
             "선언과 열기 응답",
@@ -356,6 +463,82 @@ fn replace(items: &mut Vec<c::BenchEvidence>, entry: c::BenchEvidence) {
     } else {
         items.push(entry);
     }
+}
+pub(super) fn arm_preview(
+    report: &mut c::BenchObservation,
+    preview: hbs_engine::BenchArmPreview,
+) -> Result<(), CliError> {
+    let names = |seq: &[hbs_schema::Name]| {
+        seq.iter()
+            .map(|n| n.as_str())
+            .collect::<Vec<_>>()
+            .join(" → ")
+    };
+    replace(
+        &mut report.evidence,
+        observed("실제 안전 순서", "엔진", names(&preview.order)),
+    );
+    for (label, time) in [
+        ("일시 정지 한계", preview.pause_limit),
+        ("유휴 한계", preview.idle_limit),
+    ] {
+        replace(
+            &mut report.evidence,
+            observed(label, "엔진", format!("{} ns", time.0)),
+        );
+    }
+    for device in preview.devices {
+        let row = report
+            .devices
+            .iter_mut()
+            .find(|d| d.device == device.device.as_str())
+            .ok_or_else(|| error("안전 계획 장비가 관찰에 없음"))?;
+        row.unreadable_protection = Some(device.unreadable_protection);
+        row.unverified_safety = Some(device.unverified_safety);
+        replace(
+            &mut row.evidence,
+            observed("안전 계획 저장", "엔진", device.stored.to_string()),
+        );
+        let mut item = evidence("최악의 안전화 시간", "엔진", None, None);
+        match device.worst_safe_ms {
+            Ok(ms) => item.observed = Some(format!("{ms} ms")),
+            Err(why) => item.detail = Some(outcome_detail(&why)),
+        }
+        replace(&mut row.evidence, item);
+    }
+    match preview.desired {
+        Ok(checks) if checks.is_empty() => replace(
+            &mut report.evidence,
+            observed("하드웨어 보호", "엔진", "적용할 선언 없음"),
+        ),
+        Ok(checks) => {
+            for check in checks {
+                let values = check
+                    .requested
+                    .iter()
+                    .map(|(name, val)| format!("{}={}", name.as_str(), value_text(val)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let mut item = evidence(
+                    format!("보호 {}.{}", check.role.as_str(), check.verb.as_str()),
+                    "엔진",
+                    Some(values),
+                    None,
+                );
+                item.detail = Some(check.readback.map_or_else(
+                    || "설정값을 확인할 수 없음".into(),
+                    |r| format!("되읽기 {}", r.as_str()),
+                ));
+                replace(&mut report.evidence, item);
+            }
+        }
+        Err(why) => {
+            let mut item = evidence("하드웨어 보호", "엔진", None, None);
+            item.detail = Some(outcome_detail(&why));
+            replace(&mut report.evidence, item);
+        }
+    }
+    Ok(())
 }
 pub(super) fn call(
     report: &mut c::BenchObservation,
