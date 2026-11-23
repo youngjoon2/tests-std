@@ -189,3 +189,76 @@ fn a_limit_without_device_protection_names_the_software_only_bound() {
     assert_eq!(client.child.finish().exit_code, Some(0));
     peer.finish();
 }
+
+#[test]
+fn safety_requested_while_arming_cancels_the_device_exchange_before_safing() {
+    if support::supervised(
+        "bench_run::interactive::protection::safety_requested_while_arming_cancels_the_device_exchange_before_safing",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    case.driver();
+    // A silent device never confirms what happened to the interrupted protection read.
+    let peer = case.peer("arm-interrupted.bytes", &[(8, b"READY\n"), (6, b"")]);
+    let awaiting = b"ID?\nHEALTH?\nPROT?\n".len();
+    let files = protected(&case, peer.port());
+    let mut client = Client::open(&case.folder);
+    let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
+    let id = c::BenchConnection {
+        session: open.session,
+    };
+    let mut approval = approve(&open);
+    approval.unverified_safety = vec!["psu".into()];
+    let arm = client.send(c::Method::Arm, &approval);
+    peer.wait_received(awaiting);
+    let safe = client.send(c::Method::MakeSafe, &id);
+    while !client
+        .notices
+        .iter()
+        .any(|r| r.state == Known::Known(c::BenchPhase::MakingSafe))
+    {
+        client.read();
+    }
+    let interrupted = client.response(arm);
+    let rejected = c::BenchObservation::decode(interrupted.field("result").unwrap())
+        .unwrap()
+        .value;
+    assert_eq!(rejected.state, Known::Known(c::BenchPhase::MakingSafe));
+    assert!(
+        rejected
+            .detail
+            .as_deref()
+            .is_some_and(|why| why.contains("arming_interrupted")),
+        "{rejected:?}"
+    );
+    let answer = client.response(safe);
+    let ended = c::BenchObservation::decode(answer.field("result").unwrap())
+        .unwrap()
+        .value;
+    assert_eq!(
+        ended.state,
+        Known::Known(c::BenchPhase::SafeUnconfirmed),
+        "{ended:?}"
+    );
+    assert_eq!(
+        ended.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Unknown))
+    );
+    assert!(
+        ended.idle_time.is_none()
+            && client
+                .notices
+                .iter()
+                .all(|r| r.state != Known::Known(c::BenchPhase::Armed))
+    );
+    client.refused(c::Method::Keep, &id);
+    client.child.close_input();
+    assert_eq!(client.child.finish().exit_code, Some(0));
+    peer.finish();
+    let raw = fs::read_to_string(case.folder.join("arm-interrupted.bytes")).unwrap();
+    assert_eq!(
+        raw.lines().skip(1).collect::<Vec<_>>(),
+        ["ID?", "HEALTH?", "PROT?", "OFF"]
+    );
+}
