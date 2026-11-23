@@ -14,6 +14,7 @@ use std::{
 };
 
 pub(crate) enum Command {
+    Manual(Box<c::ManualRequest>),
     Observe(c::BenchConnection),
     Discover(c::DiscoveryQuery),
     Inspect(c::BenchFiles),
@@ -36,6 +37,7 @@ impl Command {
     pub(super) fn session(&self) -> Option<u64> {
         match self {
             Self::Arm(a) => Some(a.session),
+            Self::Manual(m) => Some(m.session),
             Self::Observe(a) | Self::Keep(a) | Self::Safe(a) | Self::Close(a) => Some(a.session),
             Self::Permit(a) => Some(a.approval.session),
             Self::Start { session, .. } => Some(*session),
@@ -44,6 +46,7 @@ impl Command {
     }
 }
 pub(crate) enum Response {
+    Manual(c::ManualResult),
     Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),
     Observation(c::BenchObservation),

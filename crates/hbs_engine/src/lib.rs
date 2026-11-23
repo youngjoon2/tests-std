@@ -27,6 +27,7 @@ mod guard;
 mod journal;
 mod judge;
 mod ladder;
+pub mod manual;
 mod port;
 mod run;
 mod safe_order;

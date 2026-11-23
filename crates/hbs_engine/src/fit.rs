@@ -513,6 +513,29 @@ fn bind_identity(
         }
     };
     let bound = identity_check(condition, plan, registry).ok_or_else(|| mismatch(role))?;
+    resolve_identity(role, bound)
+}
+pub(crate) fn manual_identity(cx: &crate::run::Context) -> Result<Vec<IdentityCheck>, EngineError> {
+    cx.dut
+        .identify
+        .iter()
+        .map(|condition| {
+            let Operand::Reading { role, .. } = &condition.left else {
+                return Err(crate::run::unexpected(
+                    "manual identity condition has no declared role",
+                ));
+            };
+            let kind = cx.kind(&role.value)?;
+            let bound = hbs_plan::identity_check_for_type(condition, kind, cx.registry.units())
+                .ok_or_else(|| mismatch(&role.value))?;
+            resolve_identity(&role.value, bound)
+        })
+        .collect()
+}
+fn resolve_identity(
+    role: &Name,
+    bound: hbs_plan::IdentityCheck,
+) -> Result<IdentityCheck, EngineError> {
     // Every value of the bound test is written: nothing of the run fills it.
     let (test, _) = value::resolve_test(&bound.test, &Slots::new(0)).map_err(|_| mismatch(role))?;
     Ok(IdentityCheck {

@@ -144,7 +144,7 @@ pub(crate) fn for_simulator(inputs: &Inputs, checked: bool) -> Result<ForSimulat
 /// The type file of `id`: in the pack folder of the pack `pack_of_type` names, at the first
 /// place that pack was found in (the places hold the same bytes), the `[[type]]` file that
 /// declares `id`. A type of a registry `build` made always comes from such a file.
-fn type_file(registry: &Registry, packs: &[PackFiles], id: &TypeId) -> InputFile {
+pub(crate) fn type_file(registry: &Registry, packs: &[PackFiles], id: &TypeId) -> InputFile {
     let Some(pack) = registry.pack_of_type(id) else {
         unreachable!("the registry `build` made holds {id}, so a pack contributed it")
     };

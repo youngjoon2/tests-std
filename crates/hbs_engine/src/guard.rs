@@ -187,7 +187,7 @@ pub(crate) struct Admitted {
     verb: Name,
     effect: EffectClass,
     args: Vec<(Name, Value)>,
-    step: StepRef,
+    step: Option<StepRef>,
     /// The notes of the values below a minimum so far: the arguments, then the fields of the
     /// precondition reads that passed.
     below_min: Vec<LimitNote>,
@@ -471,7 +471,7 @@ pub(crate) fn admit(
     verb: &Verb,
     vendor: Option<&Name>,
     args: &[(Name, Value)],
-    step: &StepRef,
+    step: Option<&StepRef>,
     verified: bool,
 ) -> Result<Admitted, Refusal> {
     let declared = ask
@@ -545,7 +545,7 @@ pub(crate) fn admit(
         verb: verb.name.clone(),
         effect,
         args: args.to_vec(),
-        step: step.clone(),
+        step: step.cloned(),
         below_min,
         fresh: verb.requires_fresh.clone(),
         passed: 0,
@@ -814,7 +814,7 @@ impl Admitted {
             self.identify = self.effect == EffectClass::Destructive;
         }
         if let Some(reading) = self.fresh.get(self.passed).cloned() {
-            let step = Some(self.step.clone());
+            let step = self.step.clone();
             return match read(ask, &reading, &[], CallCause::Precondition, step) {
                 Ok(cleared) => Ok(Next::Read(
                     cleared,
@@ -837,8 +837,12 @@ impl Admitted {
                 kind: CallKind::Verb,
                 args: self.args,
                 effect: self.effect,
-                cause: CallCause::Line,
-                step: Some(self.step),
+                cause: if self.step.is_some() {
+                    CallCause::Line
+                } else {
+                    CallCause::Manual
+                },
+                step: self.step,
             },
             self.below_min,
         ))

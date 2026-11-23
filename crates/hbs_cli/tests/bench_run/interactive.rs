@@ -2,6 +2,7 @@
 //! store. The only socket endpoint is the testkit's scripted loopback byte peer.
 use super::*;
 mod exchange_faults;
+mod manual;
 mod opening;
 mod protection;
 mod protection_faults;

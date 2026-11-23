@@ -178,6 +178,7 @@ fn connect(
         selection: &selection,
         monitor: super::monitor::Monitor::new(generation),
         observing: false,
+        manual: None,
         evidence: Arc::new(evidence),
         report,
         diagnostics,
@@ -227,6 +228,7 @@ pub(super) struct Live<'a> {
     pub selection: &'a Selection,
     pub monitor: super::monitor::Monitor,
     pub observing: bool,
+    pub manual: Option<super::manual::Active>,
     evidence: Arc<OpenEvidence>,
     pub report: c::BenchObservation,
     pub diagnostics: Diagnostics,
@@ -247,6 +249,7 @@ pub(super) struct Live<'a> {
     idle_loss: Option<hbs_record::ControlLoss>,
 }
 pub(super) enum Verified {
+    Manual(Box<super::manual::Prepared>),
     Arm(c::BenchApproval),
     Permit(c::BenchPermitRequest),
     Run(crate::run::RunOutcome),
@@ -266,6 +269,9 @@ pub(super) enum Activity {
     Verified(Box<Result<Verified, CliError>>),
 }
 impl Live<'_> {
+    pub fn manual_history(&self) -> &[EventBody] {
+        &self.history
+    }
     pub fn publish(&mut self) -> Result<(), CliError> {
         if self.report.closed || self.report.state != Known::Known(c::BenchPhase::Armed) {
             self.report.idle_time = None;
@@ -330,6 +336,7 @@ impl Live<'_> {
     pub fn busy(&self) -> bool {
         self.normal.is_some()
             || self.urgent.is_some()
+            || self.manual.is_some()
             || self.preparation.is_some()
             || self.running.is_some()
     }
@@ -345,12 +352,14 @@ impl Live<'_> {
         let available = self.preparation.is_none()
             && self.normal.is_none()
             && self.urgent.is_none()
-            && self.running.is_none()
+            && (self.running.is_none() || matches!(command, Command::Manual(_)))
+            && self.manual.is_none()
             && !self.shutdown
             && self.report.fingerprint.is_some()
             && self.report.state != Known::Known(c::BenchPhase::MakingSafe);
         let permitted = match command {
             Command::Arm(_) => !self.armed,
+            Command::Manual(ref requested) => self.manual_position(requested).is_ok(),
             Command::Permit(_) => true, // The engine checks identity and current human authority.
             Command::Start { .. } => self.armed,
             _ => false,
@@ -369,6 +378,11 @@ impl Live<'_> {
             return Ok(());
         }
         let files = self.selection.files.clone();
+        let manual_binding = if matches!(command, Command::Manual(_)) {
+            Some(super::manual::Binding::from_opened(self.selection, bound)?)
+        } else {
+            None
+        };
         let evidence = self.evidence.clone();
         let binding = bound.session.fingerprint.clone();
         let names = (bound.session.bench.clone(), bound.session.profile.clone());
@@ -407,6 +421,18 @@ impl Live<'_> {
                         Ok(_) => {}
                     }
                     match command {
+                        Command::Manual(req) => {
+                            if current.files != files {
+                                return Ok(Verified::SelectionChanged(
+                                    error("수동 요청의 저장 입력이 바뀜"),
+                                    None,
+                                ));
+                            }
+                            let binding = manual_binding
+                                .ok_or_else(|| error("수동 요청의 배선 정보 없음"))?;
+                            super::manual::Prepared::new(*req, &current, binding, &version)
+                                .map(|m| Verified::Manual(Box::new(m)))
+                        }
                         Command::Arm(approval) => Ok(Verified::Arm(approval)),
                         Command::Permit(issue) => Ok(Verified::Permit(issue)),
                         Command::Start {
@@ -469,10 +495,14 @@ impl Live<'_> {
     }
     pub fn record(&mut self, body: &EventBody, now: Nanos) -> Result<(), CliError> {
         self.power.recorded(body)?;
+        let mut written = None;
         if let Some(run) = &mut self.running {
-            run.store.append(body).map_err(CliError::Store)?;
+            written = Some(run.store.append(body).map_err(CliError::Store)?);
             run.bridge.recorded(body);
         } else {
+            if let Some(store) = self.manual.as_mut().and_then(|m| m.store.as_mut()) {
+                written = Some(store.append(body).map_err(CliError::Store)?);
+            }
             match body {
                 EventBody::ControlLost(loss) => {
                     self.idle_loss = Some(loss.reason);
@@ -502,6 +532,16 @@ impl Live<'_> {
         if let Some(batch) = self.monitor.record(body, now, self.observing)? {
             self.env.mail.monitor(batch);
         }
+        if let EventBody::Manual(m) = body
+            && !matches!(m.outcome, hbs_record::ManualOutcome::Requested)
+        {
+            let active = self
+                .manual
+                .as_mut()
+                .ok_or_else(|| error("요청 없는 수동 결과"))?;
+            let number = written.ok_or_else(|| error("수동 결과의 기록 없음"))?;
+            active.result = Some(super::manual::result(m, &active.directory, number)?);
+        }
         if observation::record(&mut self.report, body) {
             self.publish()?;
             if matches!(body, EventBody::Arm(_))
@@ -521,46 +561,7 @@ impl Live<'_> {
         cancelled: bool,
     ) -> Result<bool, CliError> {
         let data = &mut prepared.prepared;
-        let session = &bound.session;
-        let mut identities = Vec::new();
-        for device in &session.devices {
-            let record = super::execute::identity_of(
-                device.name.as_str(),
-                &device.expected,
-                &device.reported,
-            );
-            identities.push(record);
-            let driver = self
-                .selection
-                .bench
-                .devices
-                .iter()
-                .find(|d| d.name == device.name)
-                .ok_or_else(|| error("열린 장비의 드라이버 선언 없음"))?;
-            for route in bound.routes.iter().filter(|r| r.device == device.name) {
-                let role = hbs_record::RoleRef {
-                    role: route.role.clone(),
-                    type_id: route.type_id.clone(),
-                    source: hbs_schema::Source::Bench,
-                    driver: Some(driver.driver.value.as_str().into()),
-                    verification: device.verification.clone(),
-                };
-                if let Some(old) = data.header.roles.iter_mut().find(|r| r.role == role.role) {
-                    *old = role;
-                } else {
-                    data.header.roles.push(role);
-                }
-            }
-        }
-        data.header.bench = Some(Box::new(hbs_record::BenchHeader {
-            devices: identities,
-        }));
-        data.header.arming = Some(Box::new(hbs_record::ArmingHeader {
-            rehearsal: false,
-            permit: None,
-            fingerprint: session.fingerprint.clone(),
-            jobs: session.connections.iter().map(|c| c.job.clone()).collect(),
-        }));
+        super::manual::Binding::from_opened(self.selection, bound)?.stamp(&mut data.header);
         let hash = data.header.input_digest.clone();
         let crate::bench::BenchPlan {
             commands: _,
@@ -657,6 +658,12 @@ impl Live<'_> {
         Ok(())
     }
     fn teardown(&mut self, result: Result<(), CliError>) -> Result<(), CliError> {
+        if let Some(active) = self.manual.take() {
+            self.env.mail.reject(
+                active.id,
+                error("벤치 세션 종료 전에 수동 조작 결과를 확인할 수 없음"),
+            );
+        }
         self.finish_run(Some(error("벤치 세션 종료")))?;
         if let Some(worker) = self.folding.take() {
             worker
@@ -691,6 +698,9 @@ impl Live<'_> {
                     &mut self.diagnostics,
                 );
             } else {
+                if let Ok(Ok(Verified::Manual(prep))) = value {
+                    prep.cancel(BenchRefusalKind::SessionEnded, "수동 준비 중 세션 종료")?;
+                }
                 self.env.mail.reject(id, error("벤치 종료"));
             }
             if joined.is_err() {
@@ -725,7 +735,7 @@ impl Live<'_> {
         Ok(())
     }
 }
-fn refused(kind: BenchRefusalKind, detail: String) -> EventBody {
+pub(super) fn refused(kind: BenchRefusalKind, detail: String) -> EventBody {
     EventBody::Refused(hbs_record::Refused {
         stage: hbs_record::RefusalStage::BenchSession,
         session: Some(hbs_record::BenchRefusal { kind, detail }),

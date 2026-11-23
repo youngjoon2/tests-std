@@ -1493,6 +1493,7 @@ fn two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_rol
     }
 }
 mod interactive_faults;
+mod manual;
 
 pub(super) fn interactive_wait() -> (Engine, hbs_plan::RunnablePlan) {
     let registry = std_registry();

@@ -118,6 +118,24 @@ impl Engine {
         )?);
         Ok(())
     }
+    /// The engine clock fence for an admitted manual exchange, including its precondition reads.
+    pub fn manual_deadline(&self) -> Option<hbs_schema::Nanos> {
+        self.run.manual.as_ref()?;
+        let session = self.run.session.as_ref()?;
+        [session.idle_at, session.pause_at]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+    pub fn manual_pending(&self) -> bool {
+        self.run.manual.is_some()
+    }
+    pub fn manual_intervention_pending(&self) -> bool {
+        self.run
+            .manual
+            .as_ref()
+            .is_some_and(|active| active.is_intervention())
+    }
     pub fn debug_position(&self) -> Option<crate::DebugPosition> {
         if matches!(self.run.stage, crate::run::Stage::Unstarted) {
             return None;
@@ -215,6 +233,7 @@ impl Engine {
         if !session.armed()
             || !matches!(self.run.stage, crate::run::Stage::Unstarted)
             || self.context.plan.is_some()
+            || self.run.manual.is_some()
             || self.run.safety.is_some()
             || self.run.emergency.is_some()
             || self.run.record_failed
@@ -516,6 +535,11 @@ impl Engine {
     /// and 5). An error leaves the engine as it was: the input is taken on a copy of the run,
     /// which replaces the run only when the input was taken.
     pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
+        if matches!(input, Input::Manual(_)) && self.bench_ends.is_none() {
+            return Err(crate::run::unexpected(
+                "manual control requires an interactive bench",
+            ));
+        }
         if matches!(input, Input::Started { .. })
             && self.bench_ends.is_some()
             && !self

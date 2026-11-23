@@ -64,7 +64,8 @@ pub use form::{
     FieldLimit, Form, FormAnswer, FormCommand, FormError, FormField, WrittenArgument, form,
 };
 pub use identity::{
-    IdentityCheck, bench_role, code_needs_identity, identity_check, needs_identity,
+    IdentityCheck, bench_role, code_needs_identity, identity_check, identity_check_for_type,
+    needs_identity,
 };
 pub use input::{DutInput, ImportTarget, Listed, PlanInput, SourceFile};
 pub use kind::PlanKind;

@@ -4,6 +4,15 @@ use crate::{Known, device::ArgValue};
 pub use hbs_schema::{ClockName, Nanos};
 use hbs_schema::{Origin, Source, TimeInterval};
 spelling_table!(ManualKind,2,{Read=>"read",Invoke=>"invoke"});
+impl ManualKind {
+    /// Convert a control-side operation into its member in the engine and record model.
+    pub fn member(self, name: hbs_schema::Name) -> hbs_record::ManualMember {
+        match self {
+            Self::Read => hbs_record::ManualMember::Read(name),
+            Self::Invoke => hbs_record::ManualMember::Verb(name),
+        }
+    }
+}
 spelling_table!(ManualCompletion,7,{
     Done=>"done",GuardRefused=>"refused",DeviceRejected=>"device_rejected",AdapterRejected=>"adapter_rejected",Failed=>"failed",Unknown=>"unknown",NotSent=>"not_sent"
 });

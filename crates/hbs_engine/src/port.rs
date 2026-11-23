@@ -187,6 +187,7 @@ pub enum RunEnd {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
+    Manual(Box<crate::manual::Request>),
     Debug {
         now: Nanos,
         token: u64,

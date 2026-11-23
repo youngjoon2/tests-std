@@ -124,6 +124,7 @@ impl Recorder {
             EventBody::Resource(e) if e.step.is_some() => (e.step.as_ref(), None),
             EventBody::NodeError(e) => (Some(&e.step), None),
             EventBody::CommandValue(e) => (Some(&e.step), Some((e.clock, e.at))),
+            EventBody::Manual(e) => (None, Some((e.clock, e.at))),
             EventBody::Pause(e) => (None, Some((e.clock, e.at))),
             EventBody::Tail => (None, None),
             _ => return,

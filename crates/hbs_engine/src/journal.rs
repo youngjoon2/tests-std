@@ -20,11 +20,17 @@ pub(crate) struct Authorization {
 }
 
 impl Authorization {
-    pub(crate) fn not_sent(self, cx: &Context, detail: Detail) -> Effect {
-        Effect::Record(
-            self.line
-                .lost(None, cx.clock(), hbs_record::LineOutcome::NotSent, detail),
-        )
+    pub(crate) fn is_manual(&self) -> bool {
+        matches!(self.line, CallLine::Manual(_))
+    }
+    pub(crate) fn not_sent(self, cx: &Context, now: Nanos, detail: Detail) -> Effect {
+        Effect::Record(self.line.lost(
+            now,
+            None,
+            cx.clock(),
+            hbs_record::LineOutcome::NotSent,
+            detail,
+        ))
     }
 }
 
@@ -163,6 +169,7 @@ impl Run {
             session.refresh_plans(cx, &self.held, &energized, Some((role, cleared.member())))
         {
             out.push(Effect::Record(line.lost(
+                self.now,
                 None,
                 cx.clock(),
                 hbs_record::LineOutcome::NotSent,
@@ -235,7 +242,7 @@ impl Run {
                 device.budget_ms.as_ref().err().cloned().unwrap_or_else(|| {
                     reason("safe_plan_unstored", device.description.name.as_str())
                 });
-            out.push(authorization.not_sent(cx, detail.clone()));
+            out.push(authorization.not_sent(cx, self.now, detail.clone()));
             self.emergency = Some(detail);
             return Ok(());
         }
@@ -249,7 +256,7 @@ impl Run {
                 "authorization_invalidated",
                 "freshness or arming changed while waiting for durability",
             );
-            out.push(authorization.not_sent(cx, detail.clone()));
+            out.push(authorization.not_sent(cx, self.now, detail.clone()));
             self.emergency = Some(detail);
             return Ok(());
         }

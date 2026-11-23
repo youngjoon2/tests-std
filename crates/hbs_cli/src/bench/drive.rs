@@ -196,6 +196,14 @@ impl Drive<'_, '_, '_> {
                 continue;
             }
             self.send_debug_position();
+            if let Output::Live(live) = &mut self.host
+                && self.record_error.is_none()
+                && !self.emergency
+                && let Err(e) = live.finish_manual(false)
+            {
+                self.storage_failed(e)?;
+                continue;
+            }
             if let Some((device, subscription)) = self.credit.take() {
                 let sent = self.equipment.link.control(
                     &device,
@@ -454,6 +462,21 @@ impl Drive<'_, '_, '_> {
                 }
                 if let Output::Live(live) = &mut self.host {
                     super::observation::call(&mut live.report, call.parts(), None)?;
+                }
+                if self.engine.manual_deadline().is_some_and(|due| now >= due) {
+                    return self.input(Input::Reply {
+                        serial: call.serial(),
+                        reply: CallReply::NotSent {
+                            detail: detail(
+                                "manual_expired",
+                                "수동 조작을 보내기 전에 벤치 기한 만료",
+                            ),
+                        },
+                        at: TimeSpan {
+                            start: now,
+                            end: now,
+                        },
+                    });
                 }
                 let sent = self.equipment.link.invoke(&name, call, deadline_ms);
                 if let Some(ticket) = self.sent(sent, true)? {

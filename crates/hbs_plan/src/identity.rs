@@ -86,6 +86,19 @@ pub fn identity_check(
     plan: &Plan,
     registry: &Registry,
 ) -> Option<IdentityCheck> {
+    let Operand::Reading { role, .. } = &condition.left else {
+        return None;
+    };
+    let (_, kind) = role_of(plan, registry, &role.value)?;
+    identity_check_for_type(condition, kind, registry.units())
+}
+
+/// Bind the same condition for a role on an opened bench without an authored test selection.
+pub fn identity_check_for_type(
+    condition: &Condition,
+    kind: &DeviceType,
+    units: &UnitTable,
+) -> Option<IdentityCheck> {
     let Operand::Reading {
         role,
         reading,
@@ -95,7 +108,6 @@ pub fn identity_check(
     else {
         return None;
     };
-    let (_, kind) = role_of(plan, registry, &role.value)?;
     let declared = kind.reading(&reading.value)?;
     if declared.class != ReadingClass::Level {
         return None;
@@ -114,7 +126,6 @@ pub fn identity_check(
         .fields
         .iter()
         .find(|candidate| candidate.name == field)?;
-    let units = registry.units();
     let mut bound: Vec<(Name, Value)> = Vec::new();
     for argument in args {
         let param = declared

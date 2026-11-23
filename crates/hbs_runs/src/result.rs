@@ -97,6 +97,7 @@ pub struct RunResults {
     attachments: Arc<[AttachmentView]>,
     inputs: Arc<[StoredText]>,
     first_input: Arc<HashMap<Digest, usize>>,
+    pub(crate) manual_intervention: bool,
     pub(crate) walk: Option<crate::debug::RecordedWalk>,
 }
 impl RunResults {
@@ -111,7 +112,12 @@ impl RunResults {
         for (index, input) in inputs.iter().enumerate() {
             first_input.entry(input.digest.clone()).or_insert(index);
         }
+        let manual_intervention = header
+            .flags
+            .iter()
+            .any(|f| f == hbs_record::RunFlag::ManualIntervention.as_str());
         Self {
+            manual_intervention,
             header,
             result,
             details,
@@ -120,6 +126,10 @@ impl RunResults {
             first_input: Arc::new(first_input),
             walk: None,
         }
+    }
+    /// A flagged idle record or an accepted changing request in an authored run.
+    pub fn manual_intervention(&self) -> bool {
+        self.manual_intervention
     }
     pub fn header(&self) -> &Header {
         &self.header

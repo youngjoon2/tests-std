@@ -27,7 +27,7 @@ impl Run {
         }
         match request {
             SessionControl::Stop => {
-                if self.command.is_some() {
+                if self.command.is_some() || self.manual.is_some() {
                     self.emergency = Some(reason("stop_requested", "external command interrupted"));
                 }
                 if let Some(arming) = self.session.as_mut().and_then(|s| s.arming.as_mut()) {
@@ -56,6 +56,9 @@ impl Run {
                 }
             }
             SessionControl::Resume => {
+                if self.manual.is_some() {
+                    return Err(unexpected("a manual request is outstanding"));
+                }
                 if !self.control.paused {
                     return Err(unexpected("the run is not paused"));
                 }
@@ -208,6 +211,7 @@ impl Run {
         self.control.simulator_safety = true;
         if let Some(deferred) = self.sim_deferred.take() {
             out.push(Effect::Record(deferred.line.lost(
+                self.now,
                 None,
                 cx.clock(),
                 hbs_record::LineOutcome::NotSent,

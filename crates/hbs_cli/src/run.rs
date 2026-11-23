@@ -38,7 +38,7 @@ use crate::utc;
 const RUN_ID_TRIES: u32 = 16;
 
 /// `tool.name` of the header (`hbs_record.md` 4.2).
-const TOOL_NAME: &str = "hbs";
+pub(crate) const TOOL_NAME: &str = "hbs";
 
 /// What a simulation run checks (design 7): `checked` of the header.
 const CHECKED: [&str; 3] = ["test", "plan", "engine"];
@@ -838,7 +838,7 @@ fn stop(err: &mut dyn Write, folder: &Path, error: StoreError) -> CliError {
 
 /// The run folder in `parent`: run ids from `00000001` up, the next on `Exists`, at most
 /// [`RUN_ID_TRIES`]. `Err` holds the folder that was tried last.
-fn create_folder(
+pub(crate) fn create_folder(
     parent: &Path,
     started_utc: &str,
     source: Source,

@@ -9,6 +9,16 @@ impl Drive<'_, '_, '_> {
         };
         self.commands = super::commands::Host::new(Vec::new());
         let was_run = live.running.is_some();
+        if let Some(error) = &self.record_error {
+            if let Some(active) = live.manual.take() {
+                live.env.mail.reject(
+                    active.id,
+                    crate::bench::error(crate::text::bench_error(error)),
+                );
+            }
+        } else {
+            live.finish_manual(true)?;
+        }
         if was_run && (!self.streams.is_empty() || self.pending.iter().any(|p| p.stream.is_some()))
         {
             live.retired_stream_messages.get_or_insert(0);
@@ -84,7 +94,7 @@ impl Drive<'_, '_, '_> {
             return Ok(());
         }
         match command {
-            Command::Arm(_) | Command::Permit(_) | Command::Start { .. } => {
+            Command::Manual(_) | Command::Arm(_) | Command::Permit(_) | Command::Start { .. } => {
                 live.prepare(Request { id, command }, self.bound)
             }
             Command::Safe(_) | Command::Close(_) => {
@@ -206,6 +216,65 @@ impl Drive<'_, '_, '_> {
             };
             crate::engine_control::finish_run(&bridge, result, &mut live.diagnostics);
             return Ok(());
+        }
+        if let Ok(Verified::Manual(mut prepared)) = outcome {
+            let admission = if cancelled {
+                Err(error("입력 검사 중 안전 요청 또는 무장 해제"))
+            } else {
+                live.manual_position(&prepared.request)
+            };
+            if let Err(e) = admission {
+                prepared.cancel(
+                    hbs_record::BenchRefusalKind::SelectionRejected,
+                    &crate::text::bench_error(&e),
+                )?;
+                live.env.mail.reject(id, e);
+                return Ok(());
+            }
+            prepared.call.now = now;
+            let effects = match self
+                .engine
+                .handle(Input::Manual(Box::new(prepared.call.clone())))
+            {
+                Ok(effects) => effects,
+                Err(e) => {
+                    let e = CliError::Engine(e);
+                    prepared.cancel(
+                        hbs_record::BenchRefusalKind::SelectionRejected,
+                        &crate::text::bench_error(&e),
+                    )?;
+                    live.env.mail.reject(id, e);
+                    return Ok(());
+                }
+            };
+            let admitted = self.engine.manual_intervention_pending()
+                || effects.iter().any(
+                    |e| matches!(e,Effect::Record(EventBody::Manual(m)) if m.is_intervention()),
+                );
+            let has_manual = self.engine.manual_pending()
+                || effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::Record(EventBody::Manual(_))));
+            self.effects.extend(effects);
+            if !has_manual {
+                prepared.cancel(
+                    hbs_record::BenchRefusalKind::ArmLost,
+                    "수동 요청 전에 벤치 기한 만료",
+                )?;
+                live.env
+                    .mail
+                    .reject(id, error("수동 요청 전에 벤치 기한 만료"));
+                return Ok(());
+            }
+            match prepared.attach(live, id.clone(), admitted) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    live.env
+                        .mail
+                        .reject(id, error(crate::text::bench_error(&e)));
+                    return self.storage_failed(e);
+                }
+            }
         }
         if cancelled {
             live.env
