@@ -121,3 +121,59 @@ fn the_files_of_the_std_pack_decode_to_their_fixtures() {
     assert_eq!((manifest.files.len(), manifest.types.len()), (7, 6));
     assert_eq!((manifest.drivers.len(), manifest.commands.len()), (0, 0));
 }
+
+/// The demo's trusted files, interpreter, host-only declaration and measured result
+/// are all read from the shipped manifest bytes.
+#[test]
+fn demo_three_declares_the_command_script_role_delay_and_measured_speed() {
+    use hbs_bench::{CommandEntry, RunSpec};
+    use hbs_schema::{EffectClass, Origin};
+    let manifest = decode_manifest(
+        &tree(include_str!(
+            "../../../../fixtures/s5/demo/.hbstudio/packs/demo/pack.toml"
+        )),
+        Some("demo"),
+    );
+    assert!(
+        manifest.diagnostics.is_empty(),
+        "{:?}",
+        manifest.diagnostics
+    );
+    let manifest = manifest.value.unwrap();
+    let [CommandEntry::Group { .. }, CommandEntry::Code(sample)] = manifest.commands.as_slice()
+    else {
+        panic!("expected the group and the sampling command");
+    };
+    assert_eq!(sample.id.value, "demo.spin_sample@1");
+    let RunSpec::Interpreter { interpreter, args } = &sample.run else {
+        panic!("expected a declared interpreter");
+    };
+    assert_eq!(interpreter.as_str(), "python");
+    assert_eq!(args, &["spin_sample.py"]);
+    assert!(manifest.files.iter().any(|file| file.value == args[0]));
+    assert!(sample.sim_host_only);
+    assert_eq!(sample.effects, [EffectClass::Observe]);
+    let [(fan, ty)] = sample.roles.as_slice() else {
+        panic!("expected one bound role")
+    };
+    assert_eq!((fan.as_str(), ty.as_str()), ("fan", "demo.fan"));
+    let [param] = sample.params.as_slice() else {
+        panic!("expected one delay")
+    };
+    assert_eq!(
+        (param.name.as_str(), param.type_word.value.as_str()),
+        ("delay", "duration")
+    );
+    let [out] = sample.outputs.as_slice() else {
+        panic!("expected one result")
+    };
+    assert_eq!(
+        (
+            out.name.as_str(),
+            out.unit.as_deref(),
+            out.origin,
+            out.class.value.as_str()
+        ),
+        ("speed", Some("rpm"), Origin::Measured, "level")
+    );
+}

@@ -1,0 +1,22 @@
+schema = 1
+name = "rig_a"
+sim = "rig_a.sim.toml"
+safe_order = ["cooler", "main"]
+
+[rail.vbat]
+nominal = "12 V"
+min = "11 V"
+max = "13 V"
+max_current = "2 A"
+
+[limit.fan_speed]
+max = "3000 rpm"
+
+[role.cooler]
+type = "demo.fan"
+[role.cooler.limits]
+speed = "fan_speed"
+
+[role.main]
+type = "supply"
+feeds = "vbat"

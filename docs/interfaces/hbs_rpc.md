@@ -750,3 +750,7 @@ empty_environment_child_has_exactly_the_os_system_root는 자식의 환경이 �
 ## 적합성 실행의 유한 stderr 수집 (계약 34)
 
 `connect_device_capturing_stderr`는 장비 통로와 별도의 수집 결과를 돌려준다. 유한한 적합성 실행이 EOF 안전 순서와 바이트 증거를 검사할 때 사용한다. RPC 읽기와 stderr 비우기는 독립이다. 자식의 stderr 바이트 전체를 EOF까지 별도로 읽어 기존 `MAX_CAPTURE_BYTES` 안에서 보존한다. 상한 초과나 읽기 실패는 수집 오류와 원문 앞부분을 남긴다. 수집 결과가 확정되기 전에 자식 실행을 통과로 판정할 수 없다. 일반 장비 통로의 stderr 사건, 예약 자리, 누락 계수는 계약 20·31을 따른다.
+
+## 5단계 계약 39 · 코드 명령
+
+Server의 역방향 요청은 Connection과 동일한 유한 pending 표와 쓰기 차선을 쓴다. 반대 방향의 요청이 같은 ID를 써도 원래 pending을 완료시키지 않는다. EOF·전송 실패가 남은 요청을 깨우며 호출자가 자동으로 재전송하지 않는다. [손 기준과 묶음 D](hbs_wire.md#32-계약-39--코드-명령의-묶음-d)

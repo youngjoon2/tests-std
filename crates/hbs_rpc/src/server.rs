@@ -107,6 +107,17 @@ fn start(policy: DevicePolicy) -> Result<(Server, Events), Refused> {
 }
 
 impl Server {
+    /// Ask the parent while serving one of its requests. Inbound request ids and
+    /// outbound pending ids are independent, even when they have the same spelling.
+    pub fn request(
+        &self,
+        method: &str,
+        params: Option<&RawValue>,
+    ) -> Result<crate::PendingResponse, Error> {
+        self.core
+            .request(&self.writer, Lane::Normal, method, params)
+    }
+
     /// Answer the parent's request `id`, in call order. Works after
     /// `EndReason::InputClosed` until the output is closed.
     pub fn respond(&self, id: &Id, outcome: Outcome<'_>) -> Result<Receipt, Error> {

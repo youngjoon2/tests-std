@@ -93,6 +93,8 @@ pub enum CallOrigin {
     File { file: u32 },
     /// A group of a pack, by its command id in the registry.
     Pack { id: CommandId },
+    /// A code command. Its body runs through the hosting connection rather than expanding group lines.
+    Code { id: CommandId },
     /// A group of the DUT profile's procedure file, by its index in the plan's files.
     Procedure { file: u32 },
 }

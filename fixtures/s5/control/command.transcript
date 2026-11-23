@@ -1,0 +1,11 @@
+hbs-transcript 1 bundle D
+> {"id":"rpc:1","jsonrpc":"2.0","method":"command.run","params":{"command":"demo.spin_sample@1","args":{"delay":{"value":"2","unit":"ms"}},"roles":{"fan":"cooler"},"deadline_ms":5000}}
+< {"id":"rpc:1","jsonrpc":"2.0","method":"host.invoke","params":{"parent":"rpc:1","role":"fan","member":"speed","args":{}}}
+> {"id":"rpc:1","jsonrpc":"2.0","result":{"outcome":"done","values":{"speed":{"value":"0","unit":"rpm","origin":"measured","t":[0,0],"clock":"engine"}}}}
+< {"id":"rpc:2","jsonrpc":"2.0","method":"host.wait","params":{"parent":"rpc:1","duration_ns":2000000}}
+> {"id":"rpc:2","jsonrpc":"2.0","result":{}}
+< {"id":"rpc:3","jsonrpc":"2.0","method":"host.record","params":{"parent":"rpc:1","label":"first_sample","value":{"value":"0","unit":"rpm"}}}
+> {"id":"rpc:3","jsonrpc":"2.0","result":{}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"outcome":"done","outputs":{"speed":{"value":"0","unit":"rpm","origin":"measured","t":[0,0],"clock":"engine"}}}}
+< {"id":"rpc:4","jsonrpc":"2.0","method":"host.invoke","params":{"parent":"rpc:1","role":"fan","member":"speed","args":{}}}
+> {"id":"rpc:4","jsonrpc":"2.0","error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"callback outside command"}}}

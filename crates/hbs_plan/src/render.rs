@@ -212,6 +212,7 @@ impl Writer<'_> {
                 let origin = match &call.origin {
                     CallOrigin::File { file } => format!("file {file}"),
                     CallOrigin::Pack { id } => format!("pack {}", id.as_text()),
+                    CallOrigin::Code { id } => format!("code {}", id.as_text()),
                     CallOrigin::Procedure { file } => format!("procedure {file}"),
                 };
                 let mut text = format!("call {} from {origin}", call.name.as_str());

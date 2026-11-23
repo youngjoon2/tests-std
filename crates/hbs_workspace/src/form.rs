@@ -273,13 +273,13 @@ impl FormSources {
             }
             FormCommand::Call { name, origin } => {
                 let (file, group, origin) = match origin {
-                    CallOrigin::Pack { id } => {
+                    CallOrigin::Pack { id } | CallOrigin::Code { id } => {
                         let command = self
                             .registry
                             .commands()
                             .iter()
                             .find(|c| c.id == *id)
-                            .ok_or("팩 그룹 선언을 찾을 수 없음")?;
+                            .ok_or("팩 명령 선언을 찾을 수 없음")?;
                         return Ok(FormHelp::from_definition(command));
                     }
                     CallOrigin::File { file } => (*file, name.as_str(), CommandOrigin::ProjectFile),

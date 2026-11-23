@@ -1,0 +1,4 @@
+uses demo.fan cooler
+
+test Sample speed
+  expect call demo.spin_sample fan=cooler delay=2ms in 0 rpm .. 3000 rpm

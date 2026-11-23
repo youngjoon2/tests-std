@@ -249,3 +249,9 @@ sim은 target 원문 토큰, mode(stopped/running), lamp 정수, subscribed 불�
 - machine_store의 `trust_demo_v2`는 신뢰 파일과 같은 한 건이다.
 - `runs/demo_fan.run.jsonl`의 머리만 0.2.0과 그 팩·레지스트리·입력 해시로 바뀌고 41개 본문 줄은 1부 그대로다. `pack_test.transcript`는 묶음 C의 손 기준이며 ID?→신원, 설정→시작→안전 stop→닫기의 한 세션과 정확한 ASCII 바이트를 담는다. 끝점은 implements 차례의 ep1, 채널 없는 타입의 채널은 ep1이다(`hbs_driver_std.md` 3절).
 - C3b f의 시험은 손 값과 복호, 타입 검사, 파일 바이트와 해시, 사용자 자리 고정/병합/충돌, 신뢰 해시 변경, 기준 기록과 대화록의 구조를 확인한다. 실제 드라이버·터널 적합성은 N5c/N6c, 루프백 TCP는 N5c, 창 없는 demo_fan 실행과 새 기준 기록 대조는 N6가 닫는다. 이 계약 행의 구조 시험을 실행 성공이나 실장비 검증으로 세지 않는다.
+
+## 13. 3부 · 외부 코드 명령
+
+fixtures/s5/demo는 프로젝트가 핀한 demo 0.3.0이다. fan 타입·기술 파일·그룹과 DUT는 2부의 바이트를 유지한다. spin_sample은 형식 역할 fan과 시간 delay를 받아 현재 speed를 읽고 기다린 뒤 첫 값을 주석과 출력으로 돌려준다. 값의 원천은 호스트가 알고 있는 장비·시뮬레이터와 실행 기록에서만 얻는다. 테스트는 명령의 output을 rpm 범위와 대조한다. 코드 팩의 절대 인터프리터 경로와 허용 기록은 저장소에 넣지 않는다.
+
+[프로젝트](../../fixtures/s5/demo/hbstudio.toml) · [손 대화록](../../fixtures/s5/control/command.transcript)

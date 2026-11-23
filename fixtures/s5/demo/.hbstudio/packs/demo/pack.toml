@@ -1,0 +1,28 @@
+id = "demo"
+version = "0.3.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "types/fan.type.toml", "commands/fan.hbt", "fan.driver.toml", "spin_sample.py"]
+
+[[type]]
+file = "types/fan.type.toml"
+
+[[command]]
+id = "demo.spin_up@1"
+file = "commands/fan.hbt"
+
+[[driver]]
+id = "demo.fan_ascii"
+implements = ["demo.fan@1"]
+groups = []
+transports = ["serial", "tcp"]
+descriptor = "fan.driver.toml"
+
+[[command]]
+id = "demo.spin_sample@1"
+run = { interpreter = "python", args = ["spin_sample.py"] }
+params = { delay = { type = "duration" } }
+outputs = { speed = { unit = "rpm", origin = "measured", class = "level" } }
+roles = { fan = "demo.fan" }
+effects = ["observe"]
+sim = "host_only"

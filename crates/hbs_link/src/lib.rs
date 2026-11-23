@@ -17,6 +17,7 @@ mod restart;
 pub mod text;
 mod worker;
 
+pub mod command;
 pub mod intake;
 pub mod reply;
 pub mod session;

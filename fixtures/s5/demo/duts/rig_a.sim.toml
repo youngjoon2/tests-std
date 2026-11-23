@@ -1,0 +1,6 @@
+schema = 1
+
+[[rule]]
+when = ["cooler.state == running", "cooler.speed >= 2800 rpm"]
+after = "200 ms"
+emit = { role = "cooler", alarm = { code = "7", text = "overspeed" } }
