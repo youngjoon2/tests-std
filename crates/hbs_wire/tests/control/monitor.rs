@@ -1,0 +1,66 @@
+use super::*;
+use hbs_schema::{ClockName, Nanos, Origin, Source};
+const HAND: &str = include_str!("../../../../fixtures/s5/control/manual.transcript");
+fn body(line: &str) -> Option<&str> {
+    let (_, body) = line
+        .split_once("\"params\":")
+        .or_else(|| line.split_once("\"result\":"))?;
+    body.strip_suffix('}')
+}
+#[test]
+fn current_session_roles_explicit_limits_and_observation_clocks_match_the_hand_conversation() {
+    let rows: Vec<_> = HAND
+        .lines()
+        .skip(1)
+        .map(body)
+        .collect::<Option<_>>()
+        .unwrap();
+    assert_eq!(rows.len(), 6);
+    let idle = ManualRequest::decode(&raw(rows[0])).unwrap().value;
+    assert_eq!(
+        (idle.session, idle.revision, idle.kind.clone()),
+        (7, 4, Known::Known(ManualKind::Read))
+    );
+    assert!(matches!(&idle.target,ManualTarget::Role(r) if r=="main"));
+    check(idle, rows[0]);
+    let first = MonitorUpdate::decode(&raw(rows[1])).unwrap().value;
+    let r = &first.readings[0];
+    assert_eq!(
+        (r.origin.clone(), r.source.clone()),
+        (Known::Known(Origin::Measured), Known::Known(Source::Bench))
+    );
+    assert_eq!(r.age(ClockName::Engine, Nanos(14)), Some(Nanos(1)));
+    assert_eq!(r.age(ClockName::Device, Nanos(14)), None);
+    assert!(
+        matches!(&r.value,Some(EvidenceValue::Quantity{value,unit}) if value.to_string()=="2" && unit=="A")
+    );
+    check(first, rows[1]);
+    let reply = ManualResult::decode(&raw(rows[2])).unwrap().value;
+    assert_eq!((reply.session, reply.number), (7, 2));
+    check(reply, rows[2]);
+    let paused = ManualRequest::decode(&raw(rows[3])).unwrap().value;
+    assert!(matches!(&paused.at,ManualAt::Halted{run,token:3} if run=="00000001"));
+    assert_eq!(paused.args[0].1.unit.as_deref(), Some("V"));
+    check(paused, rows[3]);
+    let endpoint = ManualRequest::decode(&raw(rows[4])).unwrap().value;
+    assert!(
+        matches!(&endpoint.target,ManualTarget::Endpoint{limits,..} if limits.len()==1 && limits[0].kind=="voltage")
+    );
+    check(endpoint, rows[4]);
+    let gap = MonitorUpdate::decode(&raw(rows[5])).unwrap().value;
+    assert_eq!(gap.lost, 1);
+    assert_eq!(gap.console, ["example line"]);
+    assert!(gap.readings[0].value.is_none() && gap.readings[0].interval.is_none());
+    assert_eq!(gap.readings[0].age(ClockName::Device, Nanos(30)), None);
+    check(gap, rows[5]);
+    for bad in [
+        rows[0].replace("\"idle\":", "\"halted\":{},\"idle\":"),
+        rows[4].replace("\"endpoint\":{", "\"role\":\"main\",\"endpoint\":{"),
+        rows[4].replace(
+            "\"limits\":[{\"kind\":\"voltage\",\"max\":{\"value\":\"12\",\"unit\":\"V\"}}]",
+            "\"limits\":[]",
+        ),
+    ] {
+        assert!(ManualRequest::decode(&raw(&bad)).is_err());
+    }
+}

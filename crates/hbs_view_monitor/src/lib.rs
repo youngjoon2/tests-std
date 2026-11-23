@@ -48,9 +48,18 @@ impl MonitorPanel {
                     "{}.{} · {} · {} · {}",
                     reading.role,
                     reading.reading,
-                    reading.origin.as_str(),
-                    reading.source.as_str(),
-                    reading.clock.as_str()
+                    match &reading.origin {
+                        hbs_station::Known::Known(v) => v.as_str(),
+                        hbs_station::Known::Unrecognized(raw) => raw.as_str(),
+                    },
+                    match &reading.source {
+                        hbs_station::Known::Known(v) => v.as_str(),
+                        hbs_station::Known::Unrecognized(raw) => raw.as_str(),
+                    },
+                    match &reading.clock {
+                        hbs_station::Known::Known(v) => v.as_str(),
+                        hbs_station::Known::Unrecognized(raw) => raw.as_str(),
+                    }
                 )
                 .into()
             })

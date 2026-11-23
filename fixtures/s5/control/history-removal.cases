@@ -1,0 +1,7 @@
+hbs-cases 1 history-removal
+selected 20260101T000000Z 00000001
+neighbor 20260101T000000Z 00000002
+cancel both-present
+history-reloaded old-confirm-refused
+other-model confirm-refused
+confirm selected-absent neighbor-byte-exact

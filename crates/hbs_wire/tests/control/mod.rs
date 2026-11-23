@@ -3,6 +3,7 @@
 mod bench;
 mod debug;
 mod masks;
+mod monitor;
 
 use crate::support::raw;
 use hbs_wire::control::*;
@@ -49,6 +50,8 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("run.debug_start", Down, Request, MessageClass::Normal),
             ("run.debug_control", Down, Request, MessageClass::Normal),
             ("run.debug_changed", Up, Notification, MessageClass::Normal),
+            ("bench.manual", Down, Request, MessageClass::Normal),
+            ("bench.monitor", Up, Notification, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {

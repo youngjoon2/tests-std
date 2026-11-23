@@ -1,21 +1,75 @@
-//! Recorded monitor samples carry their own source and clock. No polling.
-use hbs_schema::{ClockName, Nanos, Origin, Source, TimeInterval, Value};
-use std::sync::Arc;
-
+//! Explicit manual requests and event-driven monitor samples.
+use super::EvidenceValue;
+use crate::{Known, device::ArgValue};
+use hbs_schema::{ClockName, Nanos, Origin, Source, TimeInterval};
+spelling_table!(ManualKind,2,{Read=>"read",Invoke=>"invoke"});
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualLimit {
+    pub kind: String,
+    pub max: ArgValue,
+    pub min: Option<ArgValue>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ManualTarget {
+    Role(String),
+    /// This endpoint must have been opened for the session with the
+    /// specified limits and admitted to the protection and safe-plan checks.
+    Endpoint {
+        device: String,
+        endpoint: String,
+        channel: String,
+        limits: Vec<ManualLimit>,
+    },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ManualAt {
+    Idle { output_parent: String },
+    Halted { run: String, token: u64 },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualRequest {
+    pub session: u64,
+    pub revision: u64,
+    pub at: ManualAt,
+    pub target: ManualTarget,
+    pub kind: Known<ManualKind>,
+    pub member: String,
+    pub args: Vec<(String, ArgValue)>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualResult {
+    pub session: u64,
+    pub directory: String,
+    pub number: u64,
+    pub outcome: Known<crate::device::Outcome>,
+    pub detail: Option<String>,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorReading {
-    pub role: Arc<str>,
-    pub reading: Arc<str>,
-    pub value: Option<Value>,
-    pub origin: Origin,
-    pub source: Source,
-    pub clock: ClockName,
+    pub role: String,
+    pub reading: String,
+    pub field: String,
+    pub value: Option<EvidenceValue>,
+    pub origin: Known<Origin>,
+    pub source: Known<Source>,
+    pub clock: Known<ClockName>,
     pub interval: Option<TimeInterval>,
 }
 impl MonitorReading {
-    /// Age since the latest possible observation, only on the same clock.
+    /// Time since the latest possible observation on the same clock.
     pub fn age(&self, clock: ClockName, now: Nanos) -> Option<Nanos> {
-        (self.clock == clock).then_some(())?;
+        (self.clock == Known::Known(clock)).then_some(())?;
         now.0.checked_sub(self.interval?.latest.0).map(Nanos)
     }
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorUpdate {
+    pub session: u64,
+    pub sequence: u64,
+    pub at: Nanos,
+    pub clock: Known<ClockName>,
+    pub readings: Vec<MonitorReading>,
+    pub console: Vec<String>,
+    pub lost: u64,
+}
+pub const MONITOR_BATCH_MAX: usize = 128;

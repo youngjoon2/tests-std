@@ -4,6 +4,8 @@
 mod bench_control;
 #[path = "debug_control.rs"]
 mod debug_control;
+#[path = "monitor_control.rs"]
+mod monitor_control;
 use super::*;
 use crate::control as c;
 
