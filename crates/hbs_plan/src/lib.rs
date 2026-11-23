@@ -86,5 +86,5 @@ pub use reach::{OfferedGroup, ReachError, ReachedGroups, reached_pack_groups};
 pub use render::render;
 pub use settings::{
     DeviceCheck, DriverSchema, KeyCheck, KeyState, SchemaPart, SettingsError, TableCheck,
-    TransportCheck, UnknownKey, ValueRefusal, check_device, check_target,
+    TransportCheck, UnknownKey, ValueRefusal, check_device, check_table, check_target,
 };

@@ -251,12 +251,16 @@ impl Device for Driver {
             .map_err(|_| io::error(ErrorKind::Io, "device index poisoned"))?
             .insert(device.clone(), Arc::clone(&opened));
         let mut sent = Vec::new();
+        let mut received = None;
         let result = (|| {
             let identity = if let Some(action) = identification {
                 sent.push(format::hex(&action.bytes));
                 let answer = opened.handle.run(Work::Exchange(action), deadline, false)?;
                 if answer.outcome != Outcome::Done {
                     return Err(io::rejected("identification was rejected by the device"));
+                }
+                if !answer.raw.is_empty() {
+                    received = Some(vec![format::hex(&answer.raw)]);
                 }
                 let fields = answer
                     .values
@@ -309,6 +313,7 @@ impl Device for Driver {
                 identity,
                 endpoints,
                 sent,
+                received,
                 control_lines,
             })
         })();

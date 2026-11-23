@@ -927,6 +927,7 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 | 몸 | 기존 멤버 뒤에 붙는 멤버 | Rust 표면과 뜻 | 소비자 |
 |---|---|---|---|
 | `Initialized` | `eof_deadline_ms?`, `latency_bound_ms?` | 각각 `Option<u64>` 밀리초. EOF부터 프로세스 끝까지의 선언 상한, 저장 안전 계획의 실행을 시작하기까지의 선언 지연 상한 | 사다리 최악 시간, 적합성의 기한 확인 |
+| `DeviceOpened` | `received?` | 실제 식별 과정에서 읽은 바이트 덩어리의 순서 있는 배열. 각 덩어리는 소문자 hex이며, 읽기가 없으면 멤버를 생략한다 | 관문 뒤 탐침 |
 | `DeviceOpened` | `control_lines?` | `Option<ControlLines>`; 객체 차례 `cts`, `dsr`, `ring`, `carrier`, 각각 bool | 관문 뒤 COM 탐침 |
 | `SafeChannel` | `reason?` | `Option<SafeReason>`; 객체 차례 `kind`, `detail?` | 채널 끝 상태 기록, EOF 안전화 일지 |
 
@@ -1111,3 +1112,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 ## 28. 기술 파일 설정의 스칼라 사전 (N5c 작은 계약 보완)
 
 `device::settings_from_wire(&RawJson)`과 `settings_to_wire(&[(String, TreeKind)])`는 기술 파일 드라이버가 선택해 쓰는 settings/target 사전 코덱이다. 문자열·bool·정확한 i128 JSON 정수만 받으며 null·배열·객체·실수·범위 밖 정수·중복 키는 오류다. JSON 전송 필드 해석은 wire에만 둔다. 값의 선언 타입·기본값·전송 설정 해석은 호출자의 몫이며 다른 어댑터의 불투명 settings/target 계약을 바꾸지 않는다. 손 JSON 시험은 i128 최대값과 잘못된 종류를 대조하고 왕복 때 자릿수를 잃지 않아야 한다.
+
+### device.open 성공 답의 수신 원문 (묶음 C, 판정 44)
+
+선택 멤버 `received`는 한 번 이상 읽은 실제 바이트를 읽은 차례로 나타낸 비어 있지 않은 16진수 문자열 배열이다. 각 원소에는 적어도 한 바이트가 있다. 줄 끝과 구분자도 보존한다. 실제 읽기가 없으면 멤버를 생략한다. 기존 sent 및 identity의 뜻은 그대로다. 손 대화록은 `fixtures/s3/transcripts/probe-open.lines`다.

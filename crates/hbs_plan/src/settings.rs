@@ -159,7 +159,8 @@ pub fn check_target(
     }
 }
 
-fn check_table(
+/// Check a scalar settings or target dictionary, including a target without a DUT (probe).
+pub fn check_table(
     table: Option<&TreeTable>,
     schema: &[ParamSchema],
     units: &UnitTable,

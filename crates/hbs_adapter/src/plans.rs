@@ -343,6 +343,7 @@ mod tests {
                     identity: None,
                     endpoints: Vec::new(),
                     sent: Vec::new(),
+                    received: None,
                     control_lines: None,
                 },
                 plan: Some(SafePlan {

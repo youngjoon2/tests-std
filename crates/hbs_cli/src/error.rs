@@ -25,10 +25,6 @@ pub enum CliError {
     MachineHost {
         detail: String,
     },
-    /// Known equipment operation; only S3-ON removes this rejection.
-    SafetyGate {
-        operation: &'static str,
-    },
     Machine(Box<hbs_machine_store::read::StoreError>),
     Link(hbs_link::LinkError),
     Control {
@@ -158,7 +154,6 @@ impl CliError {
             CliError::Output { code, .. } => *code,
             CliError::MachineHost { .. }
             | CliError::GroupReach { .. }
-            | CliError::SafetyGate { .. }
             | CliError::Machine(_)
             | CliError::Link(_)
             | CliError::Control { .. }

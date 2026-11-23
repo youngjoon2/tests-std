@@ -97,8 +97,17 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
             USAGE,
         ),
         (
-            words(&["run", "t.hbt", "--bench", "bench.toml", "--out", out_text]),
-            "hbs: --bench: 쓸 수 없음(안전 관문 전)",
+            words(&[
+                "run",
+                "t.hbt",
+                "--dut",
+                "d.dut.toml",
+                "--bench",
+                "bench.toml",
+                "--out",
+                out_text,
+            ]),
+            "hbs: 빠진 인자: --arm",
             USAGE,
         ),
         (

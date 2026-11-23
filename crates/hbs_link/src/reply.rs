@@ -89,6 +89,10 @@ fn error_detail(kind: ErrorKind, text: Option<String>) -> Detail {
 /// digest's 64 hex digits, `manifest`. The adapter's name and version are not looked at.
 /// `Err` is the detail of `handshake_failed`.
 pub fn initialized(message: &Message, manifest: &str) -> Result<(), Why> {
+    initialization(message, manifest).map(drop)
+}
+
+pub fn initialization(message: &Message, manifest: &str) -> Result<Initialized, Why> {
     match member(message) {
         Some(Member::Result(raw)) => match understood::<Initialized>(raw) {
             Some(body) if body.protocol != PROTOCOL => {
@@ -98,7 +102,7 @@ pub fn initialized(message: &Message, manifest: &str) -> Result<(), Why> {
             Some(body) if body.manifest_sha256 != manifest && !body.manifest_sha256.is_empty() => {
                 Err(Why::Manifest(body.manifest_sha256))
             }
-            Some(body) if body.manifest_sha256 == manifest => Ok(()),
+            Some(body) if body.manifest_sha256 == manifest => Ok(body),
             Some(_) | None => Err(not_understood(message)),
         },
         Some(Member::Error(raw)) => Err(match answered(raw) {
@@ -124,7 +128,11 @@ pub struct Opened {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceFacts {
     pub device: String,
-    pub endpoint: String,
+    pub endpoint: hbs_engine::SessionEndpoint,
+    pub sent: Vec<String>,
+    pub received: Option<Vec<String>>,
+    pub identity_text: Option<String>,
+    pub control_lines: Option<hbs_wire::device::ControlLines>,
     pub channels: Vec<String>,
     pub groups: Vec<Name>,
     pub ratings: Vec<Rating>,
@@ -134,6 +142,8 @@ pub struct DeviceFacts {
 /// The device-wide form used by bench sessions and safe-only reopening.
 pub fn opened_device(
     message: &Message,
+    device: &Name,
+    wired: &[&str],
     kind: &DeviceType,
     units: &UnitTable,
 ) -> Result<DeviceFacts, Why> {
@@ -149,9 +159,14 @@ pub fn opened_device(
         }
         None => return Err(not_understood(message)),
     };
-    let [endpoint] = body.endpoints.as_slice() else {
-        return Err(not_understood(message));
-    };
+    let reported_ids: Vec<_> = body
+        .endpoints
+        .iter()
+        .map(|endpoint| endpoint.id.as_str())
+        .collect();
+    let resolved = hbs_engine::SessionEndpoint::resolve(device, &reported_ids, wired)
+        .map_err(|detail| Why::NotUnderstood(detail.text.unwrap_or(detail.kind)))?;
+    let endpoint = &body.endpoints[0];
     if endpoint.type_id != kind.id.to_string()
         || endpoint.channels.is_empty()
         || endpoint
@@ -187,7 +202,14 @@ pub fn opened_device(
     };
     Ok(DeviceFacts {
         device: body.device,
-        endpoint: endpoint.id.clone(),
+        endpoint: resolved,
+        sent: body.sent,
+        received: body.received,
+        identity_text: body
+            .identity
+            .as_ref()
+            .map(|identity| identity.get().to_owned()),
+        control_lines: body.control_lines,
         channels: endpoint.channels.clone(),
         groups,
         ratings: ratings.value,

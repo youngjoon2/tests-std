@@ -131,7 +131,12 @@ fn session_evidence_preserves_permit_bindings_and_downgrades_changed_or_missing_
         devices: vec![hbs_engine::SessionDevice {
             name: name("supply"),
             connection: name("c"),
-            endpoint: name("output"),
+            endpoint: hbs_engine::SessionEndpoint::resolve(
+                &name("supply"),
+                &["output"],
+                &["output"],
+            )
+            .unwrap(),
             roles: Vec::new(),
             expected: Vec::new(),
             reported: hbs_bench::ReportedIdentity::NoQuery,
@@ -186,34 +191,11 @@ fn session_evidence_preserves_permit_bindings_and_downgrades_changed_or_missing_
 }
 
 #[test]
-fn read_only_process_observation_checks_creation_marker_and_probe_obeys_busy_then_gate() {
+fn read_only_process_observation_checks_the_process_creation_marker() {
     let owner = hbs_cli::machine_owner("EXAMPLE_ACTIVE".into()).unwrap();
     let mut processes = SystemProcesses;
     assert_eq!(processes.observe(owner.engine), m::ProcessLife::Alive);
     let mut wrong = owner.engine;
     wrong.created ^= 1;
     assert_eq!(processes.observe(wrong), m::ProcessLife::Gone);
-    let root = root("n6-probe");
-    let file = root.as_path().parent().unwrap().join("example.bench.toml");
-    std::fs::write(&file, b"schema = 1\nname = \"example\"\n[device.supply]\ndriver = \"example.driver\"\naddress = \"tcp:192.0.2.1:1234\"\n").unwrap();
-    let store = m::MachineStore::open_writer(root.clone()).unwrap();
-    let lock = store.acquire_device(f::device_key(), owner, &[]).unwrap();
-    let install = hbs_cli::Install::beside(&file.with_file_name("hbs.exe"));
-    let request = hbs_cli::ProbeRequest { bench: file };
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    assert!(hbs_cli::probe(&request, &install, &root, &mut out, &mut err).is_err());
-    assert!(
-        String::from_utf8(err.clone())
-            .unwrap()
-            .contains("EXAMPLE_ACTIVE")
-    );
-    store.release_device(&lock).unwrap();
-    err.clear();
-    assert_eq!(
-        hbs_cli::probe(&request, &install, &root, &mut out, &mut err),
-        Err(hbs_cli::CliError::SafetyGate { operation: "probe" })
-    );
-    assert!(String::from_utf8(err).unwrap().contains("안전 관문 전"));
-    assert!(out.is_empty());
-    assert!(store.device_locks().unwrap().is_empty());
 }

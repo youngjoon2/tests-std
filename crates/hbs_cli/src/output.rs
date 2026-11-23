@@ -64,7 +64,7 @@ pub(crate) fn skipped(reason: SkipReason) -> &'static str {
 }
 
 /// The word of an end state that is not confirmed.
-fn end_state(state: EndState) -> Option<&'static str> {
+pub(super) fn end_state(state: EndState) -> Option<&'static str> {
     match state {
         EndState::Confirmed => None,
         EndState::Commanded => Some("지령됨(확인 불가)"),
@@ -124,7 +124,18 @@ pub(crate) fn lines(
 ) -> Vec<String> {
     let label = stage(result.source);
     let mut lines = Vec::new();
-    if !model {
+    if let Some(arm) = &result.arm_refusal {
+        let reason = arm
+            .reason
+            .as_ref()
+            .map(|detail| match &detail.text {
+                Some(text) => format!("{} ({text})", detail.kind),
+                None => detail.kind.clone(),
+            })
+            .unwrap_or_else(|| "제공 안 됨".into());
+        lines.push(format!("[{label}] 무장 거부: {reason}"));
+    }
+    if !model && result.source == Source::Simulated {
         lines.push(format!("[{label}] DUT 모델 없음"));
     }
     for test in &result.tests {
@@ -252,6 +263,7 @@ mod tests {
 
     fn result(source: Source, tests: Vec<TestResult>, ends: Vec<EndState>) -> RunResult {
         RunResult {
+            arm_refusal: None,
             complete: true,
             refused: false,
             faults: vec![],
@@ -405,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_without_a_model_says_so_first_and_unconfirmed_end_states_follow_the_tests() {
+    fn bench_end_states_follow_the_tests_and_model_status_belongs_to_simulation() {
         let shown = lines(
             &result(
                 Source::Bench,
@@ -424,7 +436,6 @@ mod tests {
         assert_eq!(
             shown,
             [
-                "[벤치 실행] DUT 모델 없음",
                 "[벤치 실행] 판정 없음: 전원 켜기",
                 "[벤치 실행] 끝 상태 main 채널 1: 지령됨(확인 불가)",
                 "[벤치 실행] 끝 상태 main 채널 1: 실패",

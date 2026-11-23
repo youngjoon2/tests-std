@@ -120,10 +120,16 @@ fn reopen(
         device.open.mode = Known::Known(OpenMode::SafeOnly);
         let started = link.send(Method::DeviceOpen, device.open.encode());
         let message = answer(&mut link, started, capture)?;
-        let facts = reply::opened_device(&message, &device.declaration, &plan.units)
-            .map_err(|why| failure(LinkErrorKind::Protocol, format!("{:?}", why.detail())))?;
+        let facts = reply::opened_device(
+            &message,
+            &device.description.name,
+            &[device.description.endpoint.name().as_str()],
+            &device.declaration,
+            &plan.units,
+        )
+        .map_err(|why| failure(LinkErrorKind::Protocol, format!("{:?}", why.detail())))?;
         let before = &device.description;
-        if facts.endpoint != before.endpoint.as_str()
+        if facts.endpoint != before.endpoint
             || before.roles.iter().any(|role| {
                 role.groups != facts.groups
                     || role.ratings != facts.ratings

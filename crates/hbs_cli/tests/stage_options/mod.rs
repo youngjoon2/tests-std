@@ -65,7 +65,9 @@ fn stage_options_validate_declarations_conflicts_and_preserve_equal_signs() {
     );
     assert_eq!(
         parse_args(&args(&["run", "--bench", "file"])),
-        Err(UsageError::SafetyGate { option: "--bench" })
+        Err(UsageError::Missing {
+            option: "<test.hbt>"
+        })
     );
     for command in ["check", "plan"] {
         for option in ["--image", "--require", "--arm", "--bench"] {

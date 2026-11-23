@@ -11,7 +11,8 @@ use crate::read::{StoreError, StoreRoot, TrustEntry};
 pub use crate::records::{
     AdapterOwner, CapabilityLevel, ChannelKey, ConformanceKey, ConformanceLevel, ConformanceRead,
     ConformanceResult, DeviceKey, DeviceLock, IntentKind, Owner, Permit, PermitBinding,
-    PermitIdentity, ProcessIdentity, ProcessLife, ProcessObservation, Settled, Survivor,
+    PermitIdentity, ProcessIdentity, ProcessLife, ProcessObservation, RecoveryAction, RecoveryPlan,
+    Settled, Survivor,
 };
 use crate::storage::{conflict, load, transaction, wrong_kind};
 
@@ -179,13 +180,31 @@ impl MachineStore {
         channel: ChannelKey,
         owner: &Owner,
         intent: IntentKind,
+        recovery: Option<RecoveryPlan>,
     ) -> Result<(), StoreError> {
+        if (intent == IntentKind::Energize) != recovery.is_some() {
+            return Err(conflict(
+                &self.root,
+                FileKind::Energize,
+                "an energize intention requires its current safety plan",
+            ));
+        }
+        if recovery
+            .as_ref()
+            .is_some_and(|plan| plan.open_target.is_none())
+        {
+            return Err(conflict(
+                &self.root,
+                FileKind::Energize,
+                "energize requires the effective driver target",
+            ));
+        }
         transaction(&self.root, FileKind::Energize, |data| {
             let Data::Energize(entries) = data else {
                 return Err(wrong_kind(&self.root, FileKind::Energize));
             };
             if let Some(existing) = entries
-                .iter()
+                .iter_mut()
                 .find(|entry| entry.channel == channel && entry.intent == intent)
             {
                 if existing.owner != *owner {
@@ -195,11 +214,31 @@ impl MachineStore {
                         "another owner has an unresolved intention",
                     ));
                 }
+                if let (Some(previous), Some(next)) = (&existing.recovery, &recovery)
+                    && (next.address != previous.address
+                        || next.unit != previous.unit
+                        || next.type_id != previous.type_id
+                        || next.position != previous.position
+                        || next.open_target != previous.open_target
+                        || next.driver != previous.driver
+                        || next.profile != previous.profile
+                        || next.expected != previous.expected
+                        || next.revision < previous.revision
+                        || (next.revision == previous.revision && next != previous))
+                {
+                    return Err(conflict(
+                        &self.root,
+                        FileKind::Energize,
+                        "conflicting safety plan for an unresolved channel",
+                    ));
+                }
+                existing.recovery = recovery;
             } else {
                 entries.push(Survivor {
                     channel,
                     owner: owner.clone(),
                     intent,
+                    recovery,
                 });
             }
             Ok(())

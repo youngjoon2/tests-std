@@ -112,10 +112,15 @@ fn exercise(kind: &str) {
         .acquire_device(f::device_key(), owner.clone(), &[])
         .unwrap();
     store
-        .record_intent(f::channel(), &owner, m::IntentKind::Energize)
+        .record_intent(
+            f::channel(),
+            &owner,
+            m::IntentKind::Energize,
+            Some(f::recovery_plan()),
+        )
         .unwrap();
     store
-        .record_intent(f::channel(), &owner, m::IntentKind::ImageChange)
+        .record_intent(f::channel(), &owner, m::IntentKind::ImageChange, None)
         .unwrap();
     let mut processes = SystemProcesses;
     assert_eq!(processes.observe(owner.engine), m::ProcessLife::Alive);

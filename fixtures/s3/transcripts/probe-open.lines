@@ -1,0 +1,3 @@
+hbs-lines 1 bundle C
+< {"jsonrpc":"2.0","id":1,"result":{"device":"d1","identity":{"serial":"EXAMPLE0001"},"endpoints":[],"sent":["49443f0a"],"received":["4558414d504c45303030310d0a"]}}
+< {"jsonrpc":"2.0","id":2,"result":{"device":"d2","identity":null,"endpoints":[],"sent":[]}}

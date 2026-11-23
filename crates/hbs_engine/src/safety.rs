@@ -42,11 +42,40 @@ pub struct SessionConnection {
     pub job: JobCheck,
 }
 
+/// The single endpoint of a stage-three device, checked against the complete open reply
+/// and the endpoint names used by its wiring. Both bench and rehearsal sessions use this type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionEndpoint(Name);
+
+impl SessionEndpoint {
+    pub fn resolve(device: &Name, reported: &[&str], wired: &[&str]) -> Result<Self, Detail> {
+        if let [only] = reported
+            && wired.iter().all(|endpoint| endpoint == only)
+            && let Some(name) = Name::new(only)
+        {
+            return Ok(Self(name));
+        }
+        Err(crate::session::reason(
+            "endpoint_mismatch",
+            format!(
+                "장비 {}의 끝점: 열기 [{}], 배선 [{}]",
+                device.as_str(),
+                reported.join(", "),
+                wired.join(", ")
+            ),
+        ))
+    }
+
+    pub fn name(&self) -> &Name {
+        &self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionDevice {
     pub name: Name,
     pub connection: Name,
-    pub endpoint: Name,
+    pub endpoint: SessionEndpoint,
     pub roles: Vec<OpenedRole>,
     pub expected: Vec<(Name, String)>,
     pub reported: ReportedIdentity,
@@ -153,9 +182,19 @@ pub struct SessionChannel {
     pub channel: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Channel subset of the exact adapter plan. Entries retain their order within the
+/// round. Their absolute start delays order rounds across devices.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JournalPlan {
+    pub type_id: hbs_schema::TypeId,
+    pub position: Option<Name>,
+    pub revision: u64,
+    pub entries: Vec<(usize, SafePlanLine)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JournalIntent {
-    Energize,
+    Energize(JournalPlan),
     ImageChange,
 }
 

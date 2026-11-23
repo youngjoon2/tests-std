@@ -33,6 +33,7 @@ fn end(state: EndState) -> EndStateResult {
 /// A complete record of these tests whose one end state is confirmed.
 fn run(tests: Vec<TestResult>) -> RunResult {
     RunResult {
+        arm_refusal: None,
         complete: true,
         refused: false,
         faults: Vec::new(),
@@ -220,4 +221,73 @@ fn every_scenario_result_gives_its_exit() {
         hbs_record::fixtures::exit_truncated(),
         ExitCode::Unconfirmed
     );
+}
+
+#[test]
+fn last_arm_refusal_before_any_test_preserves_its_reason_and_code_precedence() {
+    use hbs_record::{ArmEvent, ArmState, EndStateEvent, Event, EventBody, fixtures, fold};
+    use hbs_schema::{ClockName, Detail, Nanos};
+    let reason = Detail {
+        kind: "protection_unconfirmed".into(),
+        text: Some("EXAMPLE_UNIT OVP".into()),
+    };
+    let arm = |state| {
+        EventBody::Arm(ArmEvent {
+            state,
+            reason: Some(reason.clone()),
+            at: Nanos(0),
+            clock: ClockName::Engine,
+        })
+    };
+    let base = fixtures::events_nothing();
+    let outcome = |bodies: Vec<EventBody>| {
+        let events = std::iter::once(base[0].body.clone())
+            .chain(bodies)
+            .chain([EventBody::Tail])
+            .enumerate()
+            .map(|(i, body)| Event {
+                n: i as u64,
+                source: base[0].source,
+                body,
+            })
+            .collect::<Vec<_>>();
+        fold(&events).unwrap()
+    };
+    let denied = outcome(vec![arm(ArmState::Refused)]);
+    assert_eq!(exit_code(&denied), ExitCode::Errored);
+    assert_eq!(denied.arm_refusal.unwrap().reason, Some(reason.clone()));
+    let uncertain = outcome(vec![
+        arm(ArmState::Refused),
+        EventBody::EndState(EndStateEvent {
+            role: name("supply"),
+            channel: "1".into(),
+            state: EndState::Unknown,
+            reason: Some(reason.clone()),
+        }),
+    ]);
+    assert_eq!(exit_code(&uncertain), ExitCode::Unconfirmed);
+    for bodies in [
+        vec![],
+        vec![arm(ArmState::Refused), arm(ArmState::Armed)],
+        vec![arm(ArmState::Disarmed)],
+    ] {
+        let result = outcome(bodies);
+        assert_eq!(exit_code(&result), ExitCode::NothingRan);
+        assert!(result.arm_refusal.is_none());
+    }
+    let mut ran = fixtures::events_pass();
+    ran.insert(
+        1,
+        Event {
+            n: 1,
+            source: ran[0].source,
+            body: arm(ArmState::Refused),
+        },
+    );
+    for (n, e) in ran.iter_mut().enumerate() {
+        e.n = n as u64;
+    }
+    let ran = fold(&ran).unwrap();
+    assert!(ran.arm_refusal.is_none());
+    assert_eq!(exit_code(&ran), ExitCode::Clean);
 }

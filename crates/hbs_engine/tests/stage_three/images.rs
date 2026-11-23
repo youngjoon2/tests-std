@@ -160,13 +160,13 @@ fn image_completion_alone_clears_image_intent_and_failed_intent_blocks_load() {
                             }
                         }
                         "load" => {
-                            assert_eq!(
-                                changes,
-                                vec![
-                                    JournalChange::Intend(JournalIntent::Energize),
+                            assert!(matches!(
+                                changes.as_slice(),
+                                [
+                                    JournalChange::Intend(JournalIntent::Energize(_)),
                                     JournalChange::Intend(JournalIntent::ImageChange)
                                 ]
-                            );
+                            ));
                             loaded = true;
                             if case == "unknown" {
                                 CallReply::Unknown {
@@ -227,7 +227,10 @@ fn image_completion_alone_clears_image_intent_and_failed_intent_blocks_load() {
         assert_eq!(
             changes
                 .iter()
-                .filter(|change| **change == JournalChange::Intend(JournalIntent::Energize))
+                .filter(|change| matches!(
+                    change,
+                    JournalChange::Intend(JournalIntent::Energize(_))
+                ))
                 .count(),
             1
         );

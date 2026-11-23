@@ -103,6 +103,26 @@ pub fn device_key() -> DeviceKey {
     DeviceKey("tcp:192.0.2.1:1234".into())
 }
 
+pub fn recovery_plan() -> crate::write::RecoveryPlan {
+    crate::write::RecoveryPlan {
+        type_id: hbs_schema::fixtures::type_id("supply", 1),
+        position: None,
+        open_target: Some(vec![(name("bus"), "3".into())]),
+        address: device_key(),
+        unit: None,
+        driver: type_name("example.supply"),
+        expected: vec![(name("serial"), "EXAMPLE0001".into())],
+        profile: name("example_profile"),
+        revision: 1,
+        actions: vec![crate::write::RecoveryAction {
+            order: 0,
+            target: name("off"),
+            delay_ms: 0,
+            grace_ms: 0,
+        }],
+    }
+}
+
 pub fn channel() -> ChannelKey {
     ChannelKey {
         bench: name("example_bench"),

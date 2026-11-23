@@ -754,6 +754,33 @@ impl EndpointHost {
         Ok(())
     }
 
+    /// The live handle may have changed in a safe-only restart; reaped endpoints need no close.
+    pub fn open_handle(&self, device: &Name) -> Option<(Name, String)> {
+        self.endpoints.iter().filter(|ep| !ep.ended).find_map(|ep| {
+            ep.devices
+                .iter()
+                .find(|d| d.name == *device)
+                .map(|d| (ep.name.clone(), d.opened.device.clone()))
+        })
+    }
+
+    /// Close all live inputs and verify process exit before the CLI releases the bench locks.
+    pub fn finish(
+        self,
+        limit: Duration,
+        err: &mut dyn std::io::Write,
+    ) -> Vec<(Name, hbs_rpc::Reaped)> {
+        self.endpoints
+            .into_iter()
+            .filter(|endpoint| !endpoint.ended)
+            .filter_map(|endpoint| {
+                endpoint
+                    .link
+                    .map(|link| (endpoint.name, link.finish(limit, err).reaped))
+            })
+            .collect()
+    }
+
     pub fn now(&self) -> Result<Nanos, LinkError> {
         elapsed(self.epoch)
     }
@@ -761,18 +788,29 @@ impl EndpointHost {
     /// Sample the host clock at completion, not before the bounded wait.
     pub fn next(&mut self, limit: Duration) -> Result<Option<LinkEvent>, LinkError> {
         let epoch = self.epoch;
-        self.receive(|| elapsed(epoch), limit)
+        self.receive(|| elapsed(epoch), limit, |_, _| Poll::Pending)
     }
 
     /// A virtual-clock run stays at the supplied instant while real IO is awaited.
     pub fn next_at(&mut self, now: Nanos, limit: Duration) -> Result<Option<LinkEvent>, LinkError> {
-        self.receive(|| Ok(now), limit)
+        self.receive(|| Ok(now), limit, |_, _| Poll::Pending)
+    }
+
+    /// Wait on console/control, endpoint IO and the earliest outstanding reply deadline together.
+    pub fn next_controlled(
+        &mut self,
+        limit: Duration,
+        signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<Input>,
+    ) -> Result<Option<LinkEvent>, LinkError> {
+        let epoch = self.epoch;
+        self.receive(|| elapsed(epoch), limit, signal)
     }
 
     fn receive(
         &mut self,
         clock: impl Fn() -> Result<Nanos, LinkError>,
         limit: Duration,
+        mut signal: impl FnMut(Nanos, &mut Context<'_>) -> Poll<Input>,
     ) -> Result<Option<LinkEvent>, LinkError> {
         if let Some(event) = self.queued.pop_front() {
             return Ok(Some(event));
@@ -784,7 +822,10 @@ impl EndpointHost {
             .map(|pending| pending.exchange.remaining(pending.limit))
             .fold(limit, Duration::min);
         let mut waiting = poll_fn(|cx| match clock() {
-            Ok(now) => self.poll(now, cx).map(Ok),
+            Ok(now) => match signal(now, cx) {
+                Poll::Ready(input) => Poll::Ready(Ok(LinkEvent::Engine(input))),
+                Poll::Pending => self.poll(now, cx).map(Ok),
+            },
             Err(error) => Poll::Ready(Err(error)),
         });
         match wait_until(&mut waiting, wait) {
@@ -905,6 +946,8 @@ fn poll_endpoint(
         let outcome = match result {
             Ok(Ok(_)) => {
                 endpoint.ended = true;
+                endpoint.pending.clear();
+                endpoint.closed = None;
                 ExchangeOutcome::Done
             }
             Ok(Err(error)) => ExchangeOutcome::Unknown {
@@ -924,6 +967,10 @@ fn poll_endpoint(
                 outcome,
             })),
         });
+    }
+    // EndAdapter owns this exit. Its EOF must not overtake the termination result.
+    if endpoint.ending.is_some() || endpoint.ended {
+        return None;
     }
     if let Some(closed) = &mut endpoint.closed
         && let Poll::Ready(reason) = Pin::new(closed).poll(cx)
@@ -1133,7 +1180,14 @@ mod tests {
         host.safety(SafetyEffect::Journal {
             serial: hbs_engine::JournalSerial(3),
             channel: channel.clone(),
-            change: hbs_engine::JournalChange::Intend(hbs_engine::JournalIntent::Energize),
+            change: hbs_engine::JournalChange::Intend(hbs_engine::JournalIntent::Energize(
+                hbs_engine::JournalPlan {
+                    type_id: hbs_schema::TypeId::parse("supply@1").unwrap(),
+                    position: None,
+                    revision: 1,
+                    entries: vec![],
+                },
+            )),
         })
         .unwrap();
         assert!(

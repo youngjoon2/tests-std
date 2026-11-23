@@ -73,6 +73,76 @@ pub(crate) fn run_observed(
     err: &mut dyn Write,
     bridge: Option<Arc<crate::run_bridge::RunBridge>>,
 ) -> Result<ExitCode, CliError> {
+    run_target(
+        request,
+        install,
+        limits,
+        tool_version,
+        (out, err),
+        bridge,
+        None,
+    )
+}
+
+pub fn run_bench(
+    request: &crate::BenchRunRequest,
+    install: &Install,
+    root: &hbs_machine_store::read::StoreRoot,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitCode, CliError> {
+    run_target(
+        &request.run,
+        install,
+        &HostLimits::PRODUCT,
+        tool_version,
+        (out, err),
+        None,
+        Some((request, root)),
+    )
+}
+
+pub fn run_bench_console(
+    request: &crate::BenchRunRequest,
+    install: &Install,
+    root: &hbs_machine_store::read::StoreRoot,
+    tool_version: &str,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<ExitCode, CliError> {
+    let bridge = Arc::new(crate::run_bridge::RunBridge::default());
+    let mut guard = crate::console::ConsoleGuard::install(bridge.clone())?;
+    let result = run_target(
+        &request.run,
+        install,
+        &HostLimits::PRODUCT,
+        tool_version,
+        (out, err),
+        Some(bridge.clone()),
+        Some((request, root)),
+    );
+    bridge.complete();
+    guard.close()?;
+    result
+}
+
+fn run_target(
+    request: &RunRequest,
+    install: &Install,
+    limits: &HostLimits,
+    tool_version: &str,
+    output: (&mut dyn Write, &mut dyn Write),
+    bridge: Option<Arc<crate::run_bridge::RunBridge>>,
+    equipment: Option<(&crate::BenchRunRequest, &hbs_machine_store::read::StoreRoot)>,
+) -> Result<ExitCode, CliError> {
+    let (out, err) = output;
+    if (request.target == hbs_engine::RunTarget::Bench) != equipment.is_some() {
+        return Err(CliError::RunOption {
+            option: "--bench",
+            detail: "벤치 파일과 PC 저장소가 필요한 실행".into(),
+        });
+    }
     // Engine mode compares the complete chain below, after one read of each file. A leaf-only
     // expected list would incorrectly reject every extending profile as a length mismatch.
     let mut dut = request.dut.clone();
@@ -85,7 +155,7 @@ pub(crate) fn run_observed(
         out: parent,
         mut inputs,
         ..
-    } = loader::load(
+    } = loader::load_at(
         &Request {
             tests: Tests::Run(&request.tests),
             dut: &dut,
@@ -93,7 +163,11 @@ pub(crate) fn run_observed(
         },
         install,
         err,
+        equipment.map(|(_, root)| root),
     )?;
+    let bench = equipment
+        .map(|(req, _)| crate::bench::load_bench(&req.bench))
+        .transpose()?;
     let Some(parent) = parent else {
         unreachable!("the loader makes the `out` it is given absolute")
     };
@@ -141,6 +215,7 @@ pub(crate) fn run_observed(
             // create_run creates the folder exclusively before opening this record file.
             // Failure at this exact step is already a started run, even without a header.
             if matches!(&error, StoreError::Create { path, .. } if *path == tried.join(RECORD_FILE))
+                && equipment.is_none()
                 && let Some(bridge) = &bridge
             {
                 bridge.started(hbs_wire::control::Started {
@@ -155,7 +230,9 @@ pub(crate) fn run_observed(
         }
     };
     let folder = store.folder().to_path_buf();
-    if let Some(bridge) = &bridge {
+    if equipment.is_none()
+        && let Some(bridge) = &bridge
+    {
         bridge.started(hbs_wire::control::Started {
             target: hbs_wire::Known::Known(hbs_wire::control::Target::Simulated),
             run: store.run().to_owned(),
@@ -191,9 +268,7 @@ pub(crate) fn run_observed(
         },
         store.run(),
     );
-    if let Err(error) = store.append(&EventBody::Header(header)) {
-        return Err(stop(err, &folder, error));
-    }
+    let mut header = Some(header);
     let args = arguments(&files, &stored, units);
     drop(files);
 
@@ -204,18 +279,11 @@ pub(crate) fn run_observed(
         bridge,
         power: crate::console::Power::default(),
     };
-    let Inputs {
-        snapshot,
-        profile,
-        model,
-        images,
-        plan_files,
-        ..
-    } = inputs;
     match plan.into_runnable() {
         // 8: the plan's checks refused it.
         Err(plan) => {
-            let diagnostics = refusing(&plan, &plan_files);
+            write_header(&mut host, &mut header)?;
+            let diagnostics = refusing(&plan, &inputs.plan_files);
             let count = diagnostics.len();
             host.append(&EventBody::Refused(Refused {
                 stage: RefusalStage::StaticCheck,
@@ -231,12 +299,15 @@ pub(crate) fn run_observed(
             let mut checked = preflight(
                 &runnable,
                 &PreflightInput {
-                    target: PreflightTarget::Simulated {
-                        model: model.as_ref().map(|(_, model)| model),
+                    target: match &bench {
+                        Some((_, bench)) => PreflightTarget::Bench(bench),
+                        None => PreflightTarget::Simulated {
+                            model: inputs.model.as_ref().map(|(_, model)| model),
+                        },
                     },
-                    registry: &snapshot.registry,
-                    dut: &profile,
-                    images: &images,
+                    registry: &inputs.snapshot.registry,
+                    dut: &inputs.profile,
+                    images: &inputs.images,
                     selection: &request.selection,
                 },
             );
@@ -247,11 +318,14 @@ pub(crate) fn run_observed(
                     subject: "--require verified: 3단계에는 실장비 검증 증거가 없음".into(),
                 });
             }
+            if equipment.is_none() || !checked.refusals.is_empty() {
+                write_header(&mut host, &mut header)?;
+            }
             if !checked.refusals.is_empty() {
                 let refusals = checked
                     .refusals
                     .iter()
-                    .map(|refusal| preflight_refusal(runnable.plan(), &plan_files, refusal))
+                    .map(|refusal| preflight_refusal(runnable.plan(), &inputs.plan_files, refusal))
                     .collect();
                 host.append(&EventBody::Refused(Refused {
                     stage: RefusalStage::Preflight,
@@ -261,9 +335,9 @@ pub(crate) fn run_observed(
                 .map_err(|error| host.store_failed(error))?;
                 host.tail()?;
                 for refusal in &checked.refusals {
-                    say(host.err, &refusal_line(&images, refusal));
+                    say(host.err, &refusal_line(&inputs.images, refusal));
                 }
-            } else if runnable.plan().tests().is_empty() {
+            } else if runnable.plan().tests().is_empty() && equipment.is_none() {
                 // 9: nothing to run.
                 host.tail()?;
                 say(host.err, text::no_tests());
@@ -274,21 +348,44 @@ pub(crate) fn run_observed(
                 if checked.selected.is_empty() {
                     say(host.err, text::nothing_selected());
                 }
-                let runnable = chosen(&mut host, runnable, checked.selected, images)?;
-                let launch = Launch {
-                    target: request.target,
-                    sim_host: install.sim_host(),
-                    args,
-                    manifest: simulator.manifest.hex(),
-                    tool_version,
-                };
-                session::run(
+                let runnable = chosen(
                     &mut host,
-                    launch,
                     runnable,
-                    Arc::clone(&snapshot.registry),
-                    Arc::new(profile),
+                    checked.selected,
+                    std::mem::take(&mut inputs.images),
                 )?;
+                if let (Some((request, root)), Some((_, bench))) = (equipment, bench) {
+                    let base = header
+                        .take()
+                        .ok_or_else(|| crate::bench::error("벤치 실행 머리 없음"))?;
+                    crate::bench::execute(
+                        &mut host,
+                        root,
+                        request,
+                        install,
+                        bench,
+                        crate::bench::BenchPlan {
+                            inputs,
+                            plan: runnable,
+                            header: base,
+                        },
+                    )?;
+                } else {
+                    let launch = Launch {
+                        target: request.target,
+                        sim_host: install.sim_host(),
+                        args,
+                        manifest: simulator.manifest.hex(),
+                        tool_version,
+                    };
+                    session::run(
+                        &mut host,
+                        launch,
+                        runnable,
+                        Arc::clone(&inputs.snapshot.registry),
+                        Arc::new(inputs.profile),
+                    )?;
+                }
             }
         }
     }
@@ -296,6 +393,14 @@ pub(crate) fn run_observed(
     drop(store);
     // 14.
     show(&folder, out, err)
+}
+
+fn write_header(host: &mut Host<'_, '_>, header: &mut Option<Header>) -> Result<(), CliError> {
+    if let Some(header) = header.take() {
+        host.append(&EventBody::Header(header))
+            .map_err(|e| host.store_failed(e))?;
+    }
+    Ok(())
 }
 
 fn apply_images(request: &RunRequest, inputs: &mut Inputs) -> Result<(), CliError> {

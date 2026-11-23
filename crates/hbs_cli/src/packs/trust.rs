@@ -240,31 +240,7 @@ fn list_inner(
     };
     let mut parts =
         hbs_files::load_registry(&places, project.as_ref().map(|(_, project)| project), &[]);
-    let trust = TrustReader::open(root.clone())
-        .map_err(machine)?
-        .read_trust()
-        .map_err(machine)?;
-    for part in &mut parts.packs {
-        let (Some(manifest), Some(digest)) = (&part.manifest, &part.digest) else {
-            continue;
-        };
-        if part.place == PackPlace::Product {
-            continue;
-        }
-        let version = hbs_bench::Version::parse(&manifest.version)
-            .ok_or_else(|| bad(root.as_path(), "적재된 팩 판의 꼴이 올바르지 않음"))?;
-        let candidate = PackCandidate {
-            pack: manifest.id.clone(),
-            version,
-            place: part.place,
-            digest: digest.clone(),
-        };
-        let states = pack_states(&trust, &[candidate]).map_err(machine)?;
-        part.state = states
-            .first()
-            .ok_or_else(|| bad(root.as_path(), "팩 신뢰 상태 없음"))?
-            .state;
-    }
+    apply_trust(&mut parts, root)?;
     for part in &parts.packs {
         if let Some(manifest) = &part.manifest {
             let status = match part.state {
@@ -300,4 +276,36 @@ fn list_inner(
     } else {
         PackListCode::Listed
     })
+}
+
+pub(crate) fn apply_trust(
+    parts: &mut hbs_catalog::RegistryParts,
+    root: &StoreRoot,
+) -> Result<(), CliError> {
+    let trust = TrustReader::open(root.clone())
+        .map_err(machine)?
+        .read_trust()
+        .map_err(machine)?;
+    for part in &mut parts.packs {
+        let (Some(manifest), Some(digest)) = (&part.manifest, &part.digest) else {
+            continue;
+        };
+        if part.place == PackPlace::Product {
+            continue;
+        }
+        let version = hbs_bench::Version::parse(&manifest.version)
+            .ok_or_else(|| bad(root.as_path(), "적재된 팩 판의 꼴이 올바르지 않음"))?;
+        let candidate = PackCandidate {
+            pack: manifest.id.clone(),
+            version,
+            place: part.place,
+            digest: digest.clone(),
+        };
+        let states = pack_states(&trust, &[candidate]).map_err(machine)?;
+        part.state = states
+            .first()
+            .ok_or_else(|| bad(root.as_path(), "팩 신뢰 상태 없음"))?
+            .state;
+    }
+    Ok(())
 }

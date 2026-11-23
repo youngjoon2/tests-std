@@ -37,6 +37,7 @@ fn owner_entry() {
                 case.clone().into(),
                 "--journal".into(),
                 folder.join("adapter.journal").into_os_string(),
+                "--after-owner-exit".into(),
             ],
             cwd: folder,
             environment: Environment::ExplicitOnly(Vec::new()),
@@ -145,6 +146,10 @@ fn ending_only_the_engine_owner_keeps_the_adapter_alive_for_saved_plan_and_flash
     for case in ["idle", "blocked", "grace"] {
         let folder = support::case_folder().join(case);
         fs::create_dir(&folder).unwrap();
+        // Kernel handle teardown is not an atomic observation across the three pipes.
+        // Release the fixture's safety callback only once the owner is signalled dead.
+        let barrier = fs::File::create_new(folder.join("owner-exit.barrier")).unwrap();
+        barrier.lock().unwrap();
         let args = [
             "--exact",
             "gate::crash::owner_entry",
@@ -164,6 +169,7 @@ fn ending_only_the_engine_owner_keeps_the_adapter_alive_for_saved_plan_and_flash
             support::PROGRAM,
         );
         owner.end_root_after(b"EXAMPLE_ENGINE_READY");
+        barrier.unlock().unwrap();
         let ended = owner.finish();
         assert_eq!(ended.exit_code, Some(99));
         let journal = fs::read_to_string(folder.join("adapter.journal")).unwrap();

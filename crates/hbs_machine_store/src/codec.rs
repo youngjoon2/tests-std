@@ -386,9 +386,7 @@ fn owner(raw: &RawValue) -> Result<Owner, String> {
     })
 }
 
-fn device_lock(raw: &RawValue) -> Result<DeviceLock, String> {
-    let mut object = Object::read(raw)?;
-    let text: String = object.get("lock_address")?;
+fn normalized_key(text: String) -> Result<DeviceKey, String> {
     let (transport, rest) = text
         .split_once(':')
         .ok_or_else(|| "invalid lock address".to_owned())?;
@@ -401,9 +399,78 @@ fn device_lock(raw: &RawValue) -> Result<DeviceLock, String> {
     if key.as_str() != text {
         return Err("lock address is not normalized".to_owned());
     }
+    Ok(key)
+}
+
+fn device_lock(raw: &RawValue) -> Result<DeviceLock, String> {
+    let mut object = Object::read(raw)?;
+    let key = normalized_key(object.get("lock_address")?)?;
     let owner = owner(object.take("owner")?)?;
     object.finish()?;
     Ok(DeviceLock { key, owner })
+}
+
+fn recovery_plan(raw: &RawValue) -> Result<RecoveryPlan, String> {
+    let mut object = Object::read(raw)?;
+    let expected = list(object.take("expected_clues")?, |raw| {
+        let mut pair = Object::read(raw)?;
+        let value = (pair.name("clue_name")?, pair.get("expected_text")?);
+        pair.finish()?;
+        Ok(value)
+    })?;
+    unique(&expected, |(name, _)| name.clone(), "identity clue")?;
+    let actions = list(object.take("safety_actions")?, |raw| {
+        let mut item = Object::read(raw)?;
+        let action = RecoveryAction {
+            order: item.get("sequence_number")?,
+            target: item.name("target_verb")?,
+            delay_ms: item.get("start_delay_millis")?,
+            grace_ms: item.get("grace_millis")?,
+        };
+        item.finish()?;
+        Ok(action)
+    })?;
+    unique(&actions, |action| action.order, "safety sequence number")?;
+    let open_target = object
+        .0
+        .remove("open_target_values")
+        .map(|raw| {
+            let pairs = list(raw, |raw| {
+                let mut pair = Object::read(raw)?;
+                let value = (
+                    pair.name("setting_name")?,
+                    pair.get::<String>("setting_value")?,
+                );
+                pair.finish()?;
+                Ok(value)
+            })?;
+            unique(&pairs, |(key, _)| key.clone(), "open target key")?;
+            Ok::<_, String>(pairs)
+        })
+        .transpose()?;
+    let type_id = hbs_schema::TypeId::parse(&object.get::<String>("device_type_id")?)
+        .ok_or("invalid recovery type")?;
+    let position = object
+        .get::<Option<String>>("role_safe_position")?
+        .map(|p| Name::new(&p).ok_or("invalid safe position"))
+        .transpose()?;
+    let plan = RecoveryPlan {
+        type_id,
+        position,
+        open_target,
+        address: normalized_key(object.get("lock_address")?)?,
+        unit: object.get("bus_unit")?,
+        driver: object.type_name("driver_name")?,
+        profile: object.name("profile_name")?,
+        revision: object.get("plan_revision")?,
+        expected,
+        actions,
+    };
+    object.finish()?;
+    if plan.revision == 0 {
+        return Err("zero safety plan revision".into());
+    }
+    Ok(plan)
 }
 
 fn survivor(raw: &RawValue) -> Result<Survivor, String> {
@@ -421,11 +488,20 @@ fn survivor(raw: &RawValue) -> Result<Survivor, String> {
         other => return Err(format!("unknown intention {other}")),
     };
     let owner = owner(object.take("owner")?)?;
+    let recovery = object
+        .0
+        .remove("recovery_plan")
+        .map(recovery_plan)
+        .transpose()?;
+    if intent == IntentKind::ImageChange && recovery.is_some() {
+        return Err("an image intention has no energy recovery plan".into());
+    }
     object.finish()?;
     Ok(Survivor {
         channel,
         owner,
         intent,
+        recovery,
     })
 }
 
@@ -487,6 +563,28 @@ fn identity_value(identity: &PermitIdentity) -> Value {
     json!({"device_name":identity.device.as_str(),"identity_check":state,"identity_report":report})
 }
 
+fn survivor_value(entry: &Survivor) -> Value {
+    let mut value = json!({"bench_name":entry.channel.bench.as_str(),"device_name":entry.channel.device.as_str(),
+        "endpoint_name":entry.channel.endpoint.as_str(),"channel_name":entry.channel.channel,"role_name":entry.channel.role.as_str(),
+        "intent_kind":intent_text(entry.intent),"owner":owner_value(&entry.owner)});
+    if let Some(plan) = &entry.recovery {
+        value["recovery_plan"] = json!({"device_type_id":plan.type_id.to_string(),"role_safe_position":plan.position.as_ref().map(Name::as_str),"lock_address":plan.address.as_str(),"bus_unit":plan.unit,
+            "driver_name":plan.driver.as_str(),"profile_name":plan.profile.as_str(),"plan_revision":plan.revision,
+            "expected_clues":plan.expected.iter().map(|(key,value)| json!({"clue_name":key.as_str(),"expected_text":value})).collect::<Vec<_>>(),
+            "safety_actions":plan.actions.iter().map(|a| json!({"sequence_number":a.order,"target_verb":a.target.as_str(),
+                "start_delay_millis":a.delay_ms,"grace_millis":a.grace_ms})).collect::<Vec<_>>()});
+        if let Some(target) = &plan.open_target {
+            value["recovery_plan"]["open_target_values"] = json!(
+                target
+                    .iter()
+                    .map(|(key, value)| json!({"setting_name":key.as_str(),"setting_value":value}))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+    value
+}
+
 pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, String> {
     let value = match data {
         Data::Trust(record) => {
@@ -513,10 +611,7 @@ pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, String> {
             json!({"store_revision":FORMAT_REVISION,"owners":entries.iter().map(|entry| json!({"lock_address":entry.key.as_str(),"owner":owner_value(&entry.owner)})).collect::<Vec<_>>()})
         }
         Data::Energize(entries) => {
-            json!({"store_revision":FORMAT_REVISION,"intentions":entries.iter().map(|entry| json!({
-            "bench_name":entry.channel.bench.as_str(),"device_name":entry.channel.device.as_str(),"endpoint_name":entry.channel.endpoint.as_str(),"channel_name":entry.channel.channel,"role_name":entry.channel.role.as_str(),
-            "intent_kind":intent_text(entry.intent),"owner":owner_value(&entry.owner)
-        })).collect::<Vec<_>>()})
+            json!({"store_revision":FORMAT_REVISION,"intentions":entries.iter().map(survivor_value).collect::<Vec<_>>()})
         }
     };
     let mut bytes = serde_json::to_vec_pretty(&value).map_err(|error| error.to_string())?;

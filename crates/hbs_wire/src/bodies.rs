@@ -235,6 +235,16 @@ impl Shape for Endpoint {
     }
 }
 
+/// A reported read must contain at least one byte and preserve whole octets.
+fn read_bytes_valid(reads: &[String]) -> bool {
+    !reads.is_empty()
+        && reads.iter().all(|text| {
+            !text.is_empty()
+                && text.len().is_multiple_of(2)
+                && text.bytes().all(|c| c.is_ascii_hexdigit())
+        })
+}
+
 impl Shape for DeviceOpened {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.string("device", &self.device);
@@ -256,6 +266,14 @@ impl Shape for DeviceOpened {
                 .try_for_each(|endpoint| items.object(|out| endpoint.write(out)))
         })?;
         out.strings("sent", &self.sent);
+        if let Some(bytes) = &self.received {
+            if !read_bytes_valid(bytes) {
+                return Err(WireError::Unencodable {
+                    detail: "received: expected nonempty hexadecimal reads".into(),
+                });
+            }
+            out.strings("received", bytes);
+        }
         if let Some(lines) = &self.control_lines {
             out.object("control_lines", |out| lines.write(out))?;
         }
@@ -275,6 +293,15 @@ impl Shape for DeviceOpened {
             identity,
             endpoints: fields.objects("endpoints", Endpoint::read)?,
             sent: fields.strings("sent")?,
+            received: if fields.opt("received").is_some() {
+                let reads = fields.strings("received")?;
+                if !read_bytes_valid(&reads) {
+                    return Err(WireError::WrongType { field: "received" });
+                }
+                Some(reads)
+            } else {
+                None
+            },
             control_lines: if fields.opt("control_lines").is_some() {
                 Some(fields.object("control_lines", crate::device::ControlLines::read)?)
             } else {

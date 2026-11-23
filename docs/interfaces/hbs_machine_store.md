@@ -162,3 +162,7 @@ fixtures는 손으로 지은 trust_record, conformance, permit, owner, device_ke
 ## 12. 고정 문구
 
 ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, 생존 Energize 의도는 `통전 가능성 남음`이다. Job 확인은 각 값마다 `Job 안 / Job 밖`, `닫힐 때 종료 / 닫힐 때 종료 안 함`, `분리 가능 / 분리 불가`이며 모르는 항목은 `확인할 수 없음`과 원인이다. 값의 근거는 rpc::Containment의 세 Result<bool>다. 상태를 모르는 칸을 false나 성공으로 채우지 않는다. 아이콘은 이 상태를 처음 그리는 G 꾸러미의 몫이다.
+
+### 통전 의도의 복구 계획 (판정 43·45·46)
+
+통전 의도의 `recovery_plan`에는 `lock_address`(정규형 주소), `bus_unit`(선택), `driver_name`, `expected_clues`(각 `clue_name`, `expected_text`), `profile_name`, `device_type_id`, `role_safe_position`(선택), `plan_revision`을 적는다. 같은 항목의 채널 키가 역할·벤치·장비·끝점·채널을 식별한다. `safety_actions`의 각 동작은 장비 전체 순번 `sequence_number`, 목표 `target_verb`, 시작 지연 `start_delay_millis`, 유예 `grace_millis`를 지닌다. `open_target_values`는 열기에 실제 쓴 유효값의 배열로, 각 항목은 `setting_name`과 `setting_value`다. 빈 스키마는 빈 배열을 기록한다. 이 멤버가 없는 예전 자료도 읽으며, 단독 safe는 해당 장비에 지령하기 전에 까닭을 보인다. 새 통전 의도와 계획은 한 번의 원자적 쓰기로 남긴다. 판 갱신이 실패하면 다음 통전은 거부된다. 이미지 변경 의도는 통전 계획을 지니지 않는다.

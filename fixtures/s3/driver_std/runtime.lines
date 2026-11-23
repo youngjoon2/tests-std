@@ -43,3 +43,5 @@ mark_one|"mark_seq":1
 state_query_bytes|"bytes":"53544154453f20310a"
 alternate_safe_bytes|"bytes":"4f4e20320a"
 state_closed|"value":"closed"
+received_demo|"received":["44454d4f2c4558414d504c45303030310a"]
+received_key|"received":

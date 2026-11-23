@@ -4,7 +4,8 @@ use crate::guard::Cleared;
 use crate::run::{CallLine, Context, Run, unexpected};
 use crate::session::reason;
 use crate::{
-    Effect, EngineError, JournalChange, JournalIntent, JournalSerial, SafetyEffect, SessionChannel,
+    Effect, EngineError, JournalChange, JournalIntent, JournalPlan, JournalSerial, SafetyEffect,
+    SessionChannel,
 };
 use hbs_record::{EventBody, FaultEvent, FaultKind, JournalFailureEvent};
 use hbs_schema::{Detail, EffectClass, Name, Nanos, ValueType};
@@ -15,7 +16,7 @@ pub(crate) struct Authorization {
     cleared: Cleared,
     line: CallLine,
     generation: u64,
-    intentions: VecDeque<JournalIntent>,
+    intentions: VecDeque<(SessionChannel, JournalIntent)>,
 }
 
 #[derive(Clone, Debug)]
@@ -30,7 +31,7 @@ pub(crate) struct Journal {
     serial: u64,
     pending: Option<Entry>,
     queue: VecDeque<(SessionChannel, JournalChange)>,
-    energized: Vec<SessionChannel>,
+    energized: Vec<(SessionChannel, u64)>,
     image_calls: Vec<(crate::CallSerial, SessionChannel)>,
 }
 
@@ -107,7 +108,7 @@ impl Run {
             .ok_or_else(|| unexpected("journal role was not opened"))?;
         Ok(SessionChannel {
             device: device.description.name.clone(),
-            endpoint: device.description.endpoint.clone(),
+            endpoint: device.description.endpoint.name().clone(),
             role: role.clone(),
             channel: opened.channels[0].clone(),
         })
@@ -136,13 +137,6 @@ impl Run {
             .verb(cleared.member())
             .ok_or_else(|| unexpected("authorized verb disappeared"))?;
         let image = verb.params.iter().any(|p| p.value_type == ValueType::Image);
-        let mut intentions = VecDeque::new();
-        if energizes && !self.journal.energized.contains(&channel) {
-            intentions.push_back(JournalIntent::Energize);
-        }
-        if image {
-            intentions.push_back(JournalIntent::ImageChange);
-        }
         let mut energized = self.energized.clone();
         if cleared.effect() == EffectClass::Energize && !energized.contains(role) {
             energized.push(role.clone());
@@ -156,6 +150,36 @@ impl Run {
             .ok_or_else(|| unexpected("authorized device disappeared"))?
             .generation;
         session.refresh_plans(cx, &self.held, &energized, Some((role, cleared.member())))?;
+        let mut intentions = VecDeque::new();
+        if energizes {
+            let mut live = self.journal.energized.clone();
+            if !live.iter().any(|(key, _)| key == &channel) {
+                live.push((channel.clone(), 0));
+            }
+            for (key, previous_revision) in live {
+                let device = session
+                    .device(&key.role)
+                    .ok_or_else(|| unexpected("journal device disappeared"))?;
+                if previous_revision != device.revision {
+                    let plan = JournalPlan {
+                        type_id: cx.kind(&key.role)?.id.clone(),
+                        position: cx.role(&key.role)?.position.clone(),
+                        revision: device.revision,
+                        entries: device
+                            .plan
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, entry)| entry.channel == key.channel)
+                            .map(|(order, entry)| (order, entry.clone()))
+                            .collect(),
+                    };
+                    intentions.push_back((key, JournalIntent::Energize(plan)));
+                }
+            }
+        }
+        if image {
+            intentions.push_back((channel, JournalIntent::ImageChange));
+        }
         session.store_plans(self.now, out)?;
         self.authorization = Some(Authorization {
             cleared,
@@ -208,8 +232,7 @@ impl Run {
             self.authorization = Some(authorization);
             return Ok(());
         }
-        if let Some(intent) = authorization.intentions.pop_front() {
-            let channel = self.session_channel(authorization.cleared.role())?;
+        if let Some((channel, intent)) = authorization.intentions.pop_front() {
             self.journal.enqueue(channel, JournalChange::Intend(intent));
             self.authorization = Some(authorization);
             self.journal.advance(out)?;
@@ -252,14 +275,18 @@ impl Run {
         }
         match result {
             Ok(()) => match pending.change {
-                JournalChange::Intend(JournalIntent::Energize) => {
-                    if !self.journal.energized.contains(&pending.channel) {
-                        self.journal.energized.push(pending.channel);
-                    }
+                JournalChange::Intend(JournalIntent::Energize(plan)) => {
+                    self.journal
+                        .energized
+                        .retain(|(channel, _)| channel != &pending.channel);
+                    self.journal
+                        .energized
+                        .push((pending.channel, plan.revision));
                 }
-                JournalChange::Settle(_) => {
-                    self.journal.energized.retain(|c| *c != pending.channel)
-                }
+                JournalChange::Settle(_) => self
+                    .journal
+                    .energized
+                    .retain(|(channel, _)| channel != &pending.channel),
                 _ => {}
             },
             Err(detail) => {

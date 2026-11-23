@@ -14,7 +14,7 @@ mod testing;
 mod trust;
 pub(crate) use testing::capability_name;
 pub(crate) use testing::test;
-pub(crate) use trust::{enable, list};
+pub(crate) use trust::{apply_trust, enable, list};
 
 pub(super) struct Pack {
     found: FoundPack,

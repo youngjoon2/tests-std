@@ -64,7 +64,7 @@ impl Context {
     /// the times a twin reports and the time the simulator reached are evidence (section 16.4's
     /// named exception, B16 (a) and (c)).
     pub(crate) fn simulated(&self) -> bool {
-        !self.config.session.requires_arming()
+        !self.config.requires_arming()
     }
 
     pub(crate) fn role(&self, role: &Name) -> Result<&RoleFit, EngineError> {
@@ -98,7 +98,6 @@ impl Context {
             .find(|opened| opened.role == *role)
             .ok_or_else(|| unexpected("a line calls a role the run did not open"))?;
         Ok(Ask {
-            target: self.config.target,
             kind,
             dut: &self.dut,
             role,
@@ -106,7 +105,7 @@ impl Context {
             opened,
             images: self.plan.images(),
             access: Access {
-                requires_arming: self.config.session.requires_arming(),
+                requires_arming: self.config.requires_arming(),
                 armed: session.is_some_and(Session::armed),
                 product_type: self
                     .registry
@@ -591,7 +590,7 @@ impl Run {
         }
         self.now = now;
         self.opened = opened;
-        if cx.config.session.requires_arming() {
+        if cx.config.requires_arming() {
             let session = self
                 .session
                 .as_ref()
@@ -610,7 +609,7 @@ impl Run {
         if cx.plan.selected().is_empty() {
             self.stage = Stage::Finished;
             out.push(Effect::Finished(RunEnd::Completed));
-        } else if cx.config.session.requires_arming() {
+        } else if cx.config.requires_arming() {
             self.stage = Stage::Walking(Walk::new());
         } else {
             self.stage = Stage::SafePlans {

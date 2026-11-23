@@ -62,6 +62,7 @@ fn run(
     attachments: Vec<String>,
 ) -> RunResult {
     RunResult {
+        arm_refusal: None,
         complete: true,
         refused: false,
         faults: Vec::new(),
@@ -419,6 +420,7 @@ pub fn result_stream_faults() -> RunResult {
         ));
     }
     RunResult {
+        arm_refusal: None,
         faults: vec![FaultKind::PortLost],
         ..run(
             vec![test_result(

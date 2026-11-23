@@ -279,6 +279,7 @@ fn the_variants_decode_into_the_values_they_spell() {
     assert_eq!(
         variant::<DeviceOpened>(6).value,
         DeviceOpened {
+            received: None,
             control_lines: None,
             device: s("d2"),
             identity: Some(json(r#"{"model":"EXAMPLE","serial":"EXAMPLE0001"}"#)),

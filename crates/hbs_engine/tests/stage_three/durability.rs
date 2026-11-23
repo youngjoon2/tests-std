@@ -72,7 +72,7 @@ fn intention(effects: &[Effect]) -> JournalSerial {
     match effects.iter().find_map(|e| match e {
         Effect::Safety(SafetyEffect::Journal {
             serial,
-            change: JournalChange::Intend(JournalIntent::Energize),
+            change: JournalChange::Intend(JournalIntent::Energize(_)),
             channel,
         }) if channel.role == name("main") => Some(*serial),
         _ => None,

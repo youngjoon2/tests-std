@@ -130,6 +130,7 @@ fn another_process_is_busy_and_an_abrupt_process_exit_leaves_intentions() {
                         fixtures::channel(),
                         &fixtures::owner(),
                         IntentKind::Energize,
+                        Some(fixtures::recovery_plan()),
                     )
                     .unwrap();
                 store
@@ -137,6 +138,7 @@ fn another_process_is_busy_and_an_abrupt_process_exit_leaves_intentions() {
                         fixtures::channel(),
                         &fixtures::owner(),
                         IntentKind::ImageChange,
+                        None,
                     )
                     .unwrap();
                 std::process::exit(17); // Deliberately bypass Drop after durable acknowledgment.

@@ -17,6 +17,7 @@
 )]
 
 mod args;
+mod bench_run;
 mod binary;
 mod check;
 mod conformance_data;

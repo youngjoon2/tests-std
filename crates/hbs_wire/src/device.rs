@@ -334,6 +334,9 @@ pub struct DeviceOpened {
     pub identity: Option<RawJson>,
     pub endpoints: Vec<Endpoint>,
     pub sent: Vec<String>,
+    /// Exact byte sequences read while opening the device, in receive order.
+    /// Absent if the open performed no read.
+    pub received: Option<Vec<String>>,
     /// Observed serial input lines, when the adapter reports them. No inferred output state.
     pub control_lines: Option<ControlLines>,
 }

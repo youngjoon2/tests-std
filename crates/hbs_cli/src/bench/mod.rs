@@ -1,0 +1,152 @@
+//! Equipment sessions share the same descriptor, opening checks and machine lock.
+use crate::{CliError, Install};
+use hbs_machine_store::read::StoreRoot;
+use std::{io::Write, path::Path};
+mod connection;
+mod drive;
+mod execute;
+mod recovery;
+mod target;
+use connection::{BenchDriver, DriverHost};
+pub(crate) use execute::{BenchPlan, execute};
+pub(crate) use recovery::safe;
+
+pub(super) fn error(detail: impl Into<String>) -> CliError {
+    CliError::MachineHost {
+        detail: detail.into(),
+    }
+}
+
+pub(super) fn load_bench(
+    path: &Path,
+) -> Result<(hbs_files::InputFile, hbs_bench::Bench), CliError> {
+    let file = hbs_files::read_input_limited(path, None, hbs_files::InputClass::Bench.limits())
+        .map_err(CliError::Input)?;
+    let tree = hbs_files::parse_toml(&file.bytes).map_err(|error| CliError::Toml {
+        path: file.path.clone(),
+        error,
+    })?;
+    let expected = file
+        .path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".bench.toml"))
+        .ok_or_else(|| error("벤치 파일 이름은 <이름>.bench.toml이어야 함"))?;
+    let decoded = hbs_bench::decode_bench(&tree, Some(expected));
+    let bench = decoded
+        .value
+        .ok_or_else(|| error(format!("벤치 복호: {:?}", decoded.diagnostics)))?;
+    Ok((file, bench))
+}
+
+fn line(out: &mut dyn Write, text: impl std::fmt::Display) -> Result<(), CliError> {
+    writeln!(out, "{text}").map_err(|e| CliError::Output {
+        detail: e.to_string(),
+        code: hbs_record::ExitCode::Errored,
+    })
+}
+
+fn show_probe(
+    device: &hbs_bench::Device,
+    facts: &hbs_link::reply::DeviceFacts,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let label = device.name.as_str();
+    for bytes in &facts.sent {
+        line(out, format!("{label} 보낸 바이트: {bytes}"))?;
+    }
+    match &facts.received {
+        None => line(out, format!("{label} 받은 바이트 없음"))?,
+        Some(reads) => {
+            for hex in reads {
+                let bytes = (0..hex.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| error(format!("받은 바이트: {e}")))?;
+                line(out, format!("{label} 받은 바이트: {hex}"))?;
+                if let Ok(text) = std::str::from_utf8(&bytes) {
+                    line(out, format!("{label} 받은 글: {text:?}"))?;
+                }
+            }
+        }
+    }
+    line(
+        out,
+        format!(
+            "{label} 어댑터 신원 객체: {}",
+            facts.identity_text.as_deref().unwrap_or("제공 안 됨")
+        ),
+    )?;
+    let identity = hbs_bench::identity_state(&device.expect, &facts.reported);
+    let state = match &identity {
+        hbs_bench::IdentityState::Matched => "일치",
+        hbs_bench::IdentityState::NotDeclared => "선언 없음",
+        hbs_bench::IdentityState::Unverifiable => "확인할 수 없음",
+        hbs_bench::IdentityState::Mismatched { .. } => "불일치",
+    };
+    line(out, format!("{label} 신원: {state}"))?;
+    if let hbs_bench::IdentityState::Mismatched { gaps } = identity {
+        line(out, format!("{label} 신원 차이: {gaps:?}"))?;
+    }
+    if let Some(lines) = &facts.control_lines {
+        line(
+            out,
+            format!(
+                "{label} 제어선: CTS={} DSR={} RING={} CARRIER={}",
+                lines.cts, lines.dsr, lines.ring, lines.carrier
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn probe(
+    request: &crate::ProbeRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<crate::ProbeCode, CliError> {
+    let (_, bench) = load_bench(&request.bench)?;
+    let registry = crate::loader::equipment_registry(&request.bench, install, root, err)?;
+    let units = registry.snapshot.registry.units();
+    let mut code = crate::ProbeCode::Answered;
+    for device in &bench.devices {
+        let d = BenchDriver::select(
+            device,
+            &registry.drivers,
+            &registry.packs,
+            &registry.snapshot.registry,
+            install,
+        )?;
+        let target = d.target(&[], units)?;
+        let open = d.open_request(&target, units)?;
+        let mut host = DriverHost::start(
+            std::slice::from_ref(&d),
+            root,
+            format!("probe:{}", bench.name.as_str()),
+            err,
+        )?;
+        let result = match host.open(&d, open, &[], units, err) {
+            Ok(facts) => {
+                let report = show_probe(device, &facts, out);
+                let closed = connection::close(&mut host.link, &device.name, &facts.device, err);
+                report.and(closed)
+            }
+            Err(e) => {
+                code = crate::ProbeCode::Unanswered;
+                line(
+                    err,
+                    format!("hbs: {} 탐침: 쓸 수 없음({e:?})", device.name.as_str()),
+                )
+            }
+        };
+        host.finish(result, err)?;
+    }
+    line(
+        out,
+        "hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)",
+    )?;
+    Ok(code)
+}

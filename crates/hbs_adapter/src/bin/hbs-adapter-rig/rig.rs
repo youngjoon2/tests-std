@@ -92,6 +92,7 @@ impl DeviceControl for Shared {
 }
 struct Rig {
     case: String,
+    owner_exit_barrier: Option<File>,
     shared: Arc<Shared>,
     output: Option<OutputSender>,
 }
@@ -150,6 +151,7 @@ impl Device for Rig {
                 ratings: raw("{}")?,
             }],
             sent: Vec::new(),
+            received: None,
             control_lines: None,
         })
     }
@@ -238,6 +240,14 @@ impl Device for Rig {
         item: &device::SafePlanEntry,
         _deadline: Instant,
     ) -> SafeItemOutcome {
+        if let Some(barrier) = self.owner_exit_barrier.take()
+            && let Err(failure) = barrier.lock_shared()
+        {
+            return SafeItemOutcome::NotCommanded(device::SafeReason {
+                kind: Known::Known(device::SafeReasonKind::Io),
+                detail: Some(format!("owner exit barrier: {failure}")),
+            });
+        }
         if let Err(error) = self
             .shared
             .journal
@@ -285,7 +295,8 @@ impl Device for Rig {
 
 pub(super) fn run() -> Result<i32, String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.len() != 4 || args[0] != "--case" || args[2] != "--journal" {
+    let after_owner = args.len() == 5 && args[4] == "--after-owner-exit";
+    if (args.len() != 4 && !after_owner) || args[0] != "--case" || args[2] != "--journal" {
         return Err("usage: --case <idle|blocked|grace|safe-failure|stream> --journal <absolute new file under target>".into());
     }
     let case = args[1].to_str().ok_or("case is not UTF-8")?.to_owned();
@@ -310,6 +321,14 @@ pub(super) fn run() -> Result<i32, String> {
     {
         return Err("journal must be in target scratch".into());
     }
+    let owner_exit_barrier = if after_owner {
+        Some(
+            File::open(parent.join("owner-exit.barrier"))
+                .map_err(|e| format!("owner exit barrier: {e}"))?,
+        )
+    } else {
+        None
+    };
     let name = path.file_name().ok_or("journal has no file name")?;
     let file = OpenOptions::new()
         .write(true)
@@ -335,6 +354,7 @@ pub(super) fn run() -> Result<i32, String> {
     let exit = hbs_adapter::serve(
         Rig {
             case,
+            owner_exit_barrier,
             shared,
             output: None,
         },

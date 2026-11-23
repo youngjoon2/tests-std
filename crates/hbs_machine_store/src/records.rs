@@ -171,11 +171,39 @@ pub enum IntentKind {
     ImageChange,
 }
 
+/// The plan acknowledged by the adapter before the channel was energized. A channel may
+/// require both a primary safe verb and releases of other holdings. An empty list is
+/// meaningful when the role declares no target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryPlan {
+    pub type_id: hbs_schema::TypeId,
+    pub position: Option<Name>,
+    /// All resolved driver target keys, including declared defaults. Missing in older records.
+    pub open_target: Option<Vec<(Name, String)>>,
+    pub address: DeviceKey,
+    pub unit: Option<u32>,
+    pub driver: TypeName,
+    pub expected: Vec<(Name, String)>,
+    pub profile: Name,
+    pub revision: u64,
+    pub actions: Vec<RecoveryAction>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryAction {
+    pub order: u32,
+    pub target: Name,
+    pub delay_ms: u64,
+    pub grace_ms: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Survivor {
     pub channel: ChannelKey,
     pub owner: Owner,
     pub intent: IntentKind,
+    /// Absent for an image change or an intention written before recovery plans were recorded.
+    pub recovery: Option<RecoveryPlan>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

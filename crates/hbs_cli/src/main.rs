@@ -65,7 +65,6 @@ fn usage(error: &UsageError) -> String {
             option: "<test.hbt>",
         } => "hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다".to_owned(),
         UsageError::Repeated { option } => format!("hbs: 두 번 쓴 인자: {option}"),
-        UsageError::SafetyGate { option } => hbs_cli::safety_gate_text(option),
         UsageError::Conflict { first, second } => {
             format!("hbs: 함께 쓸 수 없는 인자: {first}, {second}")
         }
@@ -222,6 +221,20 @@ fn main() -> ExitCode {
             Ok(code) => code as u8,
             Err(error) => error.exit_code() as u8,
         },
+        Command::BenchRun(request) => match hbs_cli::run_bench_console(
+            &request,
+            &install,
+            &root,
+            env!("CARGO_PKG_VERSION"),
+            &mut stdout,
+            &mut stderr,
+        ) {
+            Ok(code) => code as u8,
+            Err(error) => {
+                let _reported = writeln!(stderr, "hbs: 벤치 실행: 쓸 수 없음({error:?})");
+                error.exit_code() as u8
+            }
+        },
         Command::Check(request) => match check(&request, &install, &mut stdout, &mut stderr) {
             Ok(code) => code as u8,
             Err(error) => error.exit_code() as u8,
@@ -377,11 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn stage_three_usage_words_do_not_turn_the_safety_gate_into_a_stage_stub() {
-        assert_eq!(
-            usage(&UsageError::SafetyGate { option: "--bench" }),
-            "hbs: --bench: 쓸 수 없음(안전 관문 전)"
-        );
+    fn stage_three_usage_names_the_conflicting_options_and_invalid_values() {
         assert_eq!(
             usage(&UsageError::Conflict {
                 first: "--simulated",

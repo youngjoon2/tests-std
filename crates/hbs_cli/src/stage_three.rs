@@ -137,10 +137,6 @@ pub(crate) fn console_event(signal: ConsoleSignal, now: Nanos) -> Input {
     Input::Safety(Box::new(SafetyInput::Console { now, event }))
 }
 
-pub fn safety_gate_text(option: &str) -> String {
-    format!("hbs: {option}: 쓸 수 없음(안전 관문 전)")
-}
-
 /// Already owned stdio from rpc; no second reader or protocol writer is created.
 pub fn engine_stdio() -> Result<(Server, Events), CliError> {
     hbs_rpc::serve_stdio(hbs_rpc::DevicePolicy {
@@ -217,21 +213,22 @@ pub fn pack_list(
 
 pub fn probe(
     request: &ProbeRequest,
-    _install: &Install,
+    install: &Install,
     root: &StoreRoot,
-    _out: &mut dyn Write,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ProbeCode, CliError> {
-    crate::machine::probe(request, root, err)
+    crate::bench::probe(request, install, root, out, err)
+        .inspect_err(|e| crate::text::say(err, &format!("hbs: 탐침: 쓸 수 없음({e:?})")))
 }
 
 pub fn safe(
-    _request: &SafeRequest,
-    _install: &Install,
-    _root: &StoreRoot,
-    _out: &mut dyn Write,
+    request: &SafeRequest,
+    install: &Install,
+    root: &StoreRoot,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<SafeCode, CliError> {
-    crate::text::say(err, &safety_gate_text("safe"));
-    Err(CliError::SafetyGate { operation: "safe" })
+    crate::bench::safe(request, install, root, out, err)
+        .inspect_err(|e| crate::text::say(err, &format!("hbs: 안전화: 쓸 수 없음({e:?})")))
 }

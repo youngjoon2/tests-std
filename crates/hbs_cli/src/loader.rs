@@ -23,9 +23,9 @@ use hbs_catalog::{
 };
 use hbs_files::{
     ImportRead, InputClass, InputError, InputFile, PROJECT_FILE, PackPlaces, ProfileDecodeError,
-    TomlError, decode_profile_chain, find_project, image_segments, import_source, load_registry,
-    parse_toml, profile_beside, profile_name_of, project_pack_place, read_import,
-    read_input_limited, read_profile_chain, registry_content_digest, resolve_sibling,
+    TomlError, decode_profile_chain, find_project, image_segments, import_source,
+    load_registry_with_drivers, parse_toml, profile_beside, profile_name_of, project_pack_place,
+    read_import, read_input_limited, read_profile_chain, registry_content_digest, resolve_sibling,
 };
 use hbs_plan::{
     DutInput, ImageFact, ImageState, ImportTarget, Listed, Plan, PlanInput, RootFile, SourceFile,
@@ -90,6 +90,7 @@ pub(crate) struct Inputs {
     /// The type files of every pack folder the registry was built from, in the loader's order
     /// (A11 takes the bytes the load read from here).
     pub(crate) packs: Vec<PackFiles>,
+    pub(crate) drivers: Vec<hbs_files::LoadedDescriptor>,
     /// The files of the run's profile chain, leaf first.
     pub(crate) dut: Vec<InputFile>,
     pub(crate) profile: DutProfile,
@@ -111,6 +112,7 @@ pub(crate) struct Inputs {
 /// `[[type]]` files.
 #[derive(Debug)]
 pub(crate) struct PackFiles {
+    pub(crate) state: hbs_catalog::PackState,
     pub(crate) place: PackPlace,
     /// The pack folder: the place's folder joined with the folder's name.
     pub(crate) folder: PathBuf,
@@ -222,9 +224,10 @@ struct GroupFile {
 
 /// What A3 gives: the registry's snapshot, the type files of its pack folders, the command
 /// files of its pack groups.
-struct Registered {
-    snapshot: RegistrySnapshot,
-    packs: Vec<PackFiles>,
+pub(crate) struct Registered {
+    pub(crate) snapshot: RegistrySnapshot,
+    pub(crate) packs: Vec<PackFiles>,
+    pub(crate) drivers: Vec<hbs_files::LoadedDescriptor>,
     groups: Vec<GroupFile>,
 }
 
@@ -425,9 +428,8 @@ impl Loader<'_, '_> {
     }
 
     /// A2: the project of the test files, the same for all of them, and its project file.
-    fn project(&mut self, tests: &[Test]) -> Result<Option<(PathBuf, Project)>, CliError> {
-        let paths: Vec<&Path> = tests.iter().map(|test| test.path.as_path()).collect();
-        let Some(folder) = project_of(&paths).map_err(|stop| self.stop(stop))? else {
+    fn project(&mut self, paths: &[&Path]) -> Result<Option<(PathBuf, Project)>, CliError> {
+        let Some(folder) = project_of(paths).map_err(|stop| self.stop(stop))? else {
             return Ok(None);
         };
         let path = folder.join(PROJECT_FILE);
@@ -454,7 +456,12 @@ impl Loader<'_, '_> {
     /// change S3-CS: its packs the project pins), and of the project place when it is there, its
     /// problems as the stream shows them, its snapshot (generation 1, the content digest of
     /// the selected packs and the type pins), and the command files of its pack groups.
-    fn registry(&mut self, install: &Install, project: Option<&(PathBuf, Project)>) -> Registered {
+    fn registry(
+        &mut self,
+        install: &Install,
+        project: Option<&(PathBuf, Project)>,
+        root: Option<&hbs_machine_store::read::StoreRoot>,
+    ) -> Result<Registered, CliError> {
         let mut places = vec![(PackPlace::Product, install.packs().to_path_buf())];
         if let Some(user) = install.user_packs() {
             places.push((PackPlace::User, user.to_path_buf()));
@@ -471,7 +478,7 @@ impl Loader<'_, '_> {
                 .find(|(place, _)| *place == wanted)
                 .map(|(_, folder)| folder.clone())
         };
-        let parts = load_registry(
+        let hbs_files::LoadedRegistry { mut parts, drivers } = load_registry_with_drivers(
             &PackPlaces {
                 product: given(PackPlace::Product),
                 user: given(PackPlace::User),
@@ -480,6 +487,9 @@ impl Loader<'_, '_> {
             project.map(|(_, project)| project),
             &[],
         );
+        if let Some(root) = root {
+            crate::packs::apply_trust(&mut parts, root)?;
+        }
         let group_parts: Vec<(PackPlace, String, Option<TypeName>, _)> = parts
             .packs
             .iter()
@@ -508,6 +518,7 @@ impl Loader<'_, '_> {
             .packs
             .iter()
             .map(|part| PackFiles {
+                state: part.state,
                 place: part.place,
                 folder: folder_of(part.place, &part.folder),
                 id: part.manifest.as_ref().map(|manifest| manifest.id.clone()),
@@ -593,11 +604,12 @@ impl Loader<'_, '_> {
             content: registry_content_digest(&selected, registry.pins()),
             registry: Arc::new(registry),
         };
-        Registered {
+        Ok(Registered {
             snapshot,
             packs,
+            drivers,
             groups,
-        }
+        })
     }
 
     /// A5: the model the profile names, beside the layer that wrote it, with its value.
@@ -683,6 +695,29 @@ pub(crate) fn load(
     install: &Install,
     err: &mut dyn Write,
 ) -> Result<Loaded, CliError> {
+    load_at(request, install, err, None)
+}
+
+pub(crate) fn equipment_registry(
+    bench: &Path,
+    install: &Install,
+    root: &hbs_machine_store::read::StoreRoot,
+    err: &mut dyn Write,
+) -> Result<Registered, CliError> {
+    let mut loader = Loader {
+        read: Read::default(),
+        err,
+    };
+    let project = loader.project(&[bench])?;
+    loader.registry(install, project.as_ref(), Some(root))
+}
+
+pub(crate) fn load_at(
+    request: &Request<'_>,
+    install: &Install,
+    err: &mut dyn Write,
+    root: Option<&hbs_machine_store::read::StoreRoot>,
+) -> Result<Loaded, CliError> {
     let mut loader = Loader {
         read: Read::default(),
         err,
@@ -731,14 +766,16 @@ pub(crate) fn load(
     }
 
     // A2: the project.
-    let project = loader.project(&tests)?;
+    let paths: Vec<_> = tests.iter().map(|test| test.path.as_path()).collect();
+    let project = loader.project(&paths)?;
 
     // A3: the registry, from the product place and the project place.
     let Registered {
         snapshot,
         packs,
         groups,
-    } = loader.registry(install, project.as_ref());
+        drivers,
+    } = loader.registry(install, project.as_ref(), root)?;
     let registry = Arc::clone(&snapshot.registry);
     let units = registry.units();
 
@@ -749,7 +786,11 @@ pub(crate) fn load(
     let profile = profile.map_err(|stop| loader.stop(stop))?;
 
     // A5, A6: the model and the procedure file.
-    let model = loader.model(&chain, &profile, units)?;
+    let model = if root.is_some() {
+        None
+    } else {
+        loader.model(&chain, &profile, units)?
+    };
     let procedure = loader.procedure(&chain, &profile)?;
 
     // A7: the closure of each test file's imports.
@@ -876,6 +917,7 @@ pub(crate) fn load(
             .collect(),
         snapshot,
         packs,
+        drivers,
         dut: chain.files(),
         profile,
         model,

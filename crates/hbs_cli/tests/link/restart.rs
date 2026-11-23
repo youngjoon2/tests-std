@@ -110,7 +110,8 @@ fn exercise(changed_identity: bool) {
     let description = SessionDevice {
         name: name("relay"),
         connection: name("driver"),
-        endpoint: name("relay"),
+        endpoint: hbs_engine::SessionEndpoint::resolve(&name("relay"), &["relay"], &["relay"])
+            .unwrap(),
         roles: vec![OpenedRole {
             role: name("main"),
             channels: vec!["1".to_owned()],

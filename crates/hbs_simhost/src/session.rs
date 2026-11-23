@@ -442,6 +442,7 @@ impl Session {
         };
         let channel = channel.clone();
         let opened = DeviceOpened {
+            received: None,
             control_lines: None,
             device: device.clone(),
             identity: None,

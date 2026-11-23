@@ -120,6 +120,8 @@ pub struct RunResult {
     pub complete: bool,
     /// The record holds a `refused` line.
     pub refused: bool,
+    /// The final pre-test arming refusal when no test started.
+    pub arm_refusal: Option<crate::ArmEvent>,
     /// The kinds of the `fault` lines, in record order.
     pub faults: Vec<FaultKind>,
     /// The header's target.
@@ -312,6 +314,7 @@ pub(crate) struct Folder {
     /// The tail was read.
     pub(crate) complete: bool,
     refused: bool,
+    arm_refusal: Option<crate::ArmEvent>,
     faults: Vec<FaultKind>,
     /// The tests that were left, in record order.
     tests: Vec<TestResult>,
@@ -330,6 +333,7 @@ impl Folder {
             source,
             complete: false,
             refused: false,
+            arm_refusal: None,
             faults: Vec::new(),
             tests: Vec::new(),
             open: None,
@@ -356,8 +360,10 @@ impl Folder {
     /// Takes the line numbered `n`, after the header.
     pub(crate) fn take(&mut self, n: u64, body: &EventBody) -> Result<(), Refusal> {
         match body {
-            EventBody::Arm(_)
-            | EventBody::Pause(_)
+            EventBody::Arm(arm) => {
+                self.arm_refusal = (arm.state == crate::ArmState::Refused).then(|| arm.clone());
+            }
+            EventBody::Pause(_)
             | EventBody::Ladder(_)
             | EventBody::Connection(_)
             | EventBody::JournalFailure(_) => {}
@@ -674,6 +680,7 @@ impl Folder {
         RunResult {
             complete: self.complete,
             refused: self.refused,
+            arm_refusal: self.arm_refusal.filter(|_| self.tests.is_empty()),
             faults: self.faults,
             source: self.source,
             tests: self.tests,
@@ -1247,7 +1254,8 @@ pub fn exit_code(result: &RunResult) -> ExitCode {
     {
         return ExitCode::Unconfirmed;
     }
-    let errored = result.refused
+    let errored = result.arm_refusal.is_some()
+        || result.refused
         || !result.faults.is_empty()
         || any_verdict(|verdict| matches!(verdict, Verdict::Error | Verdict::Aborted));
     if errored {

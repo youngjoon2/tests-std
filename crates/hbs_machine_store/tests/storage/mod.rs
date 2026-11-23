@@ -143,7 +143,8 @@ fn the_five_independent_hand_files_read_as_the_declared_values() {
         vec![Survivor {
             channel: fixtures::channel(),
             owner: fixtures::owner(),
-            intent: IntentKind::Energize
+            intent: IntentKind::Energize,
+            recovery: Some(fixtures::recovery_plan()),
         }]
     );
     // Each public writer emits the same object as the independently written contract.
@@ -164,6 +165,7 @@ fn the_five_independent_hand_files_read_as_the_declared_values() {
             fixtures::channel(),
             &fixtures::owner(),
             IntentKind::Energize,
+            Some(fixtures::recovery_plan()),
         )
         .unwrap();
     for (kind, expected) in HAND {
@@ -360,14 +362,25 @@ fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement(
     let (folder, root) = scratch();
     let store = writer(&root);
     for intent in [IntentKind::Energize, IntentKind::ImageChange] {
+        let plan = (intent == IntentKind::Energize).then(fixtures::recovery_plan);
         store
-            .record_intent(fixtures::channel(), &fixtures::owner(), intent)
+            .record_intent(
+                fixtures::channel(),
+                &fixtures::owner(),
+                intent,
+                plan.clone(),
+            )
             .unwrap();
         store
-            .record_intent(fixtures::channel(), &fixtures::owner(), intent)
+            .record_intent(
+                fixtures::channel(),
+                &fixtures::owner(),
+                intent,
+                plan.clone(),
+            )
             .unwrap();
         assert!(matches!(
-            store.record_intent(fixtures::channel(), &other_owner(), intent),
+            store.record_intent(fixtures::channel(), &other_owner(), intent, plan),
             Err(StoreError::Conflict { .. })
         ));
     }
@@ -390,7 +403,8 @@ fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement(
         [Survivor {
             channel: fixtures::channel(),
             owner: fixtures::owner(),
-            intent: IntentKind::ImageChange
+            intent: IntentKind::ImageChange,
+            recovery: None,
         }]
     );
     store
@@ -400,5 +414,55 @@ fn image_and_energize_intentions_survive_reopen_and_have_independent_settlement(
     store
         .settle_channel(&fixtures::channel(), &fixtures::owner(), Settled::Confirmed)
         .unwrap();
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn recovery_requires_an_atomic_plan_and_keeps_old_bytes_readable() {
+    let (folder, root) = scratch();
+    put_hand(&root);
+    let file = root.as_path().join(FileKind::Energize.filename());
+    fs::write(
+        &file,
+        include_bytes!("../../../../fixtures/s3/store/energize-before-recovery.json"),
+    )
+    .unwrap();
+    let store = writer(&root);
+    let old = store.survivors().unwrap().remove(0);
+    assert_eq!(old.channel, fixtures::channel());
+    assert!(old.recovery.is_none());
+
+    let record = |plan| {
+        store.record_intent(
+            fixtures::channel(),
+            &fixtures::owner(),
+            IntentKind::Energize,
+            plan,
+        )
+    };
+    let before = fs::read(&file).unwrap();
+    let plan = fixtures::recovery_plan();
+    let mut absent = plan.clone();
+    absent.open_target = None;
+    assert!(record(None).is_err());
+    assert!(record(Some(absent)).is_err());
+    assert_eq!(fs::read(&file).unwrap(), before);
+    record(Some(plan.clone())).unwrap();
+    let before = fs::read(&file).unwrap();
+    let mut changed = plan.clone();
+    changed.open_target = Some(Vec::new());
+    let mut changed_order = plan.clone();
+    changed_order.actions[0].order += 1;
+    for conflict in [changed, changed_order.clone()] {
+        assert!(record(Some(conflict)).is_err());
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+    changed_order.revision += 1;
+    record(Some(changed_order.clone())).unwrap();
+    assert!(record(Some(plan)).is_err());
+    assert_eq!(
+        store.survivors().unwrap()[0].recovery.as_ref(),
+        Some(&changed_order)
+    );
     fs::remove_dir_all(folder).unwrap();
 }

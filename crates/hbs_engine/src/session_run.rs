@@ -43,7 +43,7 @@ impl Run {
         let mut out = Vec::new();
         match input {
             SafetyInput::SessionOpened { now, session } => {
-                if !cx.config.session.requires_arming()
+                if !cx.config.requires_arming()
                     || !matches!(self.stage, Stage::Unstarted)
                     || self.session.is_some()
                 {

@@ -195,6 +195,7 @@ fn each_optional_member_keeps_its_declared_value() {
             identity: None,
             endpoints: vec![],
             sent: vec![],
+            received: None,
             control_lines: Some(ControlLines {
                 cts: true,
                 dsr: false,
@@ -217,5 +218,37 @@ fn each_optional_member_keeps_its_declared_value() {
             }],
         },
         r#"{"channels":[{"endpoint":"out","channel":"1","commanded":false,"reason":{"kind":"io","detail":"example"}}]}"#,
+    );
+}
+
+#[test]
+fn open_reply_preserves_read_boundaries_endings_and_absence() {
+    let fixture = include_str!("../../../../fixtures/s3/transcripts/probe-open.lines");
+    let mut lines = fixture.lines();
+    assert_eq!(lines.next(), Some("hbs-lines 1 bundle C"));
+    for (line, expected) in lines.zip([Some(vec!["4558414d504c45303030310d0a".to_owned()]), None]) {
+        let body = line
+            .split_once(",\"result\":")
+            .unwrap()
+            .1
+            .strip_suffix('}')
+            .unwrap();
+        let decoded = DeviceOpened::decode(&raw(body)).unwrap();
+        assert!(decoded.unknown_fields.is_empty());
+        assert_eq!(decoded.value.received, expected);
+        assert_eq!(decoded.value.encode().unwrap().get(), body);
+    }
+    let base = r#"{"device":"d1","identity":null,"endpoints":[],"sent":[],"received":VALUE}"#;
+    for invalid in ["[]", r#"[""]"#, r#"["0"]"#, r#"["zz"]"#] {
+        assert!(DeviceOpened::decode(&raw(&base.replace("VALUE", invalid))).is_err());
+    }
+    let split = base.replace("VALUE", r#"["00","ff0a"]"#);
+    assert_eq!(
+        DeviceOpened::decode(&raw(&split))
+            .unwrap()
+            .value
+            .received
+            .unwrap(),
+        ["00", "ff0a"]
     );
 }

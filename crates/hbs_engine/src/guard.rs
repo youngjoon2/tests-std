@@ -33,7 +33,6 @@ use hbs_schema::{
 use crate::call::{CallCause, CallKind, CallParts, CallSerial};
 use crate::judge::{self, Holds};
 use crate::port::{CallReply, OpenedRole};
-use crate::target::RunTarget;
 use crate::value::Test;
 
 /// A device call that passed the guard.
@@ -82,6 +81,16 @@ impl CheckedCall {
     /// Role used to choose the bound connection before the link consumes this call.
     pub fn role(&self) -> &Name {
         &self.parts.role
+    }
+
+    /// Identifies a call the host must report as not sent when durable recording failed.
+    pub fn serial(&self) -> CallSerial {
+        self.parts.serial
+    }
+
+    /// Distinguishes a guarded safety confirmation during recovery from an ordinary call.
+    pub fn cause(&self) -> CallCause {
+        self.parts.cause
     }
 
     /// The content of the call, for encoding. The call is used up.
@@ -152,7 +161,6 @@ pub(crate) enum Refusal {
 /// role's safe position word, what its endpoint reported, the image facts of the run.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Ask<'a> {
-    pub(crate) target: RunTarget,
     pub(crate) kind: &'a DeviceType,
     pub(crate) dut: &'a DutProfile,
     pub(crate) role: &'a Name,
@@ -298,14 +306,12 @@ fn allowed(ask: &Ask<'_>, effect: EffectClass, vendor: Option<&Name>, verb: &Nam
     {
         return false;
     }
-    match ask.target {
-        RunTarget::Simulated => match effect {
-            EffectClass::Unguarded => ask.dut.allow_unguarded.iter().any(|entry| {
-                entry.role == *ask.role && entry.vendor.as_ref() == vendor && entry.verb == *verb
-            }),
-            EffectClass::Destructive => !ask.dut.identify.is_empty(),
-            _ => true,
-        },
+    match effect {
+        EffectClass::Unguarded => ask.dut.allow_unguarded.iter().any(|entry| {
+            entry.role == *ask.role && entry.vendor.as_ref() == vendor && entry.verb == *verb
+        }),
+        EffectClass::Destructive => !ask.dut.identify.is_empty(),
+        _ => true,
     }
 }
 
@@ -1113,6 +1119,103 @@ fn hold(value: &Value, limit_kind: &Name, limit: &Limit, from: String) -> Held {
 /// Where a read-back value comes from: `<role>.<reading>.<field>`.
 fn field_source(role: &Name, reading: &Name, field: &Name) -> String {
     format!("{}.{}.{}", role.as_str(), reading.as_str(), field.as_str())
+}
+
+/// A declared, argument-free confirmation of a previously stored safe position.
+/// Construction checks the type, the saved targets and the groups the endpoint actually offers.
+pub struct RecoveryConfirmation<'a> {
+    role: Name,
+    reading: &'a hbs_catalog::Reading,
+    field: &'a hbs_catalog::ReadingField,
+    test: Test,
+}
+impl<'a> RecoveryConfirmation<'a> {
+    pub fn for_plan(
+        role: &Name,
+        kind: &'a DeviceType,
+        position: Option<&Name>,
+        targets: &[&Name],
+        groups: &[Name],
+        units: &hbs_schema::UnitTable,
+    ) -> Result<Option<Self>, crate::EngineError> {
+        use hbs_catalog::SafeLookup;
+        let invalid = || {
+            crate::run::unexpected(
+                "stored safety action or confirmation does not match the current endpoint declaration",
+            )
+        };
+        for target in targets {
+            let verb = kind.verb(target).ok_or_else(invalid)?;
+            if !verb.params.is_empty()
+                || kind.effect_of(target, position) != Some(EffectClass::DeEnergize)
+                || verb.group.as_ref().is_some_and(|g| !groups.contains(g))
+            {
+                return Err(invalid());
+            }
+        }
+        let safe = match kind.safe_for(position) {
+            SafeLookup::Reach(state) if targets.contains(&&state.verb) => state,
+            SafeLookup::NoneDeclared | SafeLookup::Nothing => return Ok(None),
+            _ => return Err(invalid()),
+        };
+        let hbs_script::Operand::Bare(member) = &safe.confirm.left else {
+            return Err(invalid());
+        };
+        let reading = kind.reading(&member.value).ok_or_else(invalid)?;
+        let [field] = reading.fields.as_slice() else {
+            return Err(invalid());
+        };
+        if reading.class != ReadingClass::Level
+            || reading.derived.is_some()
+            || reading.params.iter().any(|p| p.required)
+            || field.name != reading.name
+        {
+            return Err(invalid());
+        }
+        if reading.group.as_ref().is_some_and(|g| !groups.contains(g)) {
+            return Ok(None);
+        }
+        let test = crate::value::bind_test(&safe.confirm.test, &field.value_type, units)
+            .ok_or_else(invalid)?;
+        Ok(Some(Self {
+            role: role.clone(),
+            reading,
+            field,
+            test,
+        }))
+    }
+
+    pub fn reading(&self) -> &hbs_catalog::Reading {
+        self.reading
+    }
+
+    pub fn call(&self, serial: CallSerial) -> CheckedCall {
+        Cleared {
+            role: self.role.clone(),
+            member: self.reading.name.clone(),
+            kind: CallKind::Reading,
+            args: Vec::new(),
+            effect: EffectClass::Observe,
+            cause: CallCause::SafeConfirm,
+            step: None,
+        }
+        .call(serial)
+    }
+
+    pub fn state(&self, reply: &CallReply, commanded: bool) -> hbs_record::EndState {
+        judge::end_state(
+            judge::Against {
+                field: &self.field.name,
+                not_known: &self.field.not_known,
+                test: &self.test,
+                weak_operand: None,
+            },
+            self.reading.origin,
+            reply,
+            true,
+            Some(commanded),
+        )
+    }
 }
 
 #[cfg(test)]

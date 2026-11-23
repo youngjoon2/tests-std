@@ -805,6 +805,35 @@ value = \"output\"
     }
 
     #[test]
+    fn multiple_reported_or_wired_endpoints_refuse_with_device_and_names() {
+        let (_, original) = first_reply(SESSION, Method::DeviceOpen);
+        let transcript =
+            include_str!("../../../../fixtures/s3/transcripts/multiple-endpoints.lines");
+        let mut lines = transcript.lines();
+        assert_eq!(lines.next(), Some("hbs-lines 1 bundle C"));
+        let other =
+            Message::parse(lines.next().unwrap().strip_prefix("< ").unwrap().as_bytes()).unwrap();
+        assert!(lines.next().is_none());
+        let declaration = hbs_link::TypeDeclaration {
+            id: supply().id,
+            per_channel: true,
+        };
+        for (message, wired) in [(&original, vec!["twin", "other"]), (&other, vec!["twin"])] {
+            let result = hbs_link::reply::opened_device(
+                message,
+                &name("example_device"),
+                &wired,
+                &declaration,
+                &UnitTable::product(),
+            );
+            assert!(
+                matches!(result, Err(Why::NotUnderstood(ref reason)) if ["example_device","twin","other"].iter().all(|s|reason.contains(s))),
+                "{result:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_open_reply_must_be_one_endpoint_of_the_role_type_with_one_channel() {
         let (_, message) = first_reply(SESSION, Method::DeviceOpen);
         let units = UnitTable::product();

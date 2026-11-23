@@ -321,6 +321,7 @@ fn actual_loopback_identify_readings_and_safe_verbs_match_hand_bytes() {
     let answer = reply(&mut process, 2);
     assert!(answer.contains(data("identity_demo")), "{answer}");
     assert!(answer.contains(data("sent_identify")));
+    assert!(answer.contains(data("received_demo")), "{answer}");
     assert!(!answer.contains("control_lines"));
     safe_plan(&mut process, "ep1", "stop");
     invoke(&mut process, 4, "speed", "ep1", "{}");
@@ -423,6 +424,7 @@ fn rtu_requires_bench_unit_and_rejects_target_before_any_tunnel_write() {
     );
     let answer = reply(&mut process, 2);
     assert!(answer.contains(data("device_opened")), "{answer}");
+    assert!(!answer.contains(data("received_key")), "{answer}");
     safe_plan(&mut process, "0", "open");
     invoke(&mut process, 4, "close", "0", "{}");
     let bytes = line(&mut process);

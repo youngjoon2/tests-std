@@ -40,6 +40,14 @@ pub struct RunRequest {
     pub expected: Option<crate::RunExpectations>,
 }
 
+/// A bench run binds its CLI permit to the exact session built from this bench file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchRunRequest {
+    pub run: RunRequest,
+    pub bench: PathBuf,
+    pub permit: Name,
+}
+
 /// What `hbs check` is asked to do (`hbs_cli.md` 20.2, 20.5): the test files in the order
 /// given, a file given twice standing twice, and the profile to check them against.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +77,7 @@ pub struct FmtRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Run(RunRequest),
+    BenchRun(BenchRunRequest),
     Fmt(FmtRequest),
     Check(CheckRequest),
     Plan(PlanRequest),
@@ -99,10 +108,6 @@ pub enum UsageError {
     },
     /// An option given twice, or a second test file of `plan` (`<test.hbt>`, `hbs_cli.md` 20.3).
     Repeated {
-        option: &'static str,
-    },
-    /// A known operation which may open equipment; only S3-ON removes this refusal.
-    SafetyGate {
         option: &'static str,
     },
     Conflict {
@@ -305,31 +310,48 @@ fn run_args(mut rest: std::slice::Iter<'_, OsString>) -> Result<Command, UsageEr
     if arm.is_some() && bench.is_none() {
         return Err(UsageError::Missing { option: "--bench" });
     }
-    if bench.is_some() {
-        return Err(UsageError::SafetyGate { option: "--bench" });
-    }
+
     if tests.is_empty() {
         return Err(UsageError::Missing { option: TEST_FILE });
     }
     let Some(dut) = dut else {
         return Err(UsageError::Missing { option: DUT });
     };
-    if !simulated {
+    if !simulated && bench.is_none() {
         return Err(UsageError::Missing { option: SIMULATED });
     }
     let Some(out) = out else {
         return Err(UsageError::Missing { option: OUT });
     };
-    Ok(Command::Run(RunRequest {
+    let run = RunRequest {
         tests: tests.into_iter().map(given).collect(),
         dut: given(dut),
-        target: RunTarget::Simulated,
+        target: if bench.is_some() {
+            RunTarget::Bench
+        } else {
+            RunTarget::Simulated
+        },
         out: PathBuf::from(out),
         selection,
         images,
         require,
         expected: None,
-    }))
+    };
+    match bench {
+        Some(path) => {
+            let argument = arm.ok_or(UsageError::Missing { option: "--arm" })?;
+            let permit = Name::new(text(&argument)?).ok_or(UsageError::NotAName {
+                option: "--arm",
+                argument,
+            })?;
+            Ok(Command::BenchRun(BenchRunRequest {
+                run,
+                bench: path.into(),
+                permit,
+            }))
+        }
+        None => Ok(Command::Run(run)),
+    }
 }
 
 /// The arguments after `fmt` (`hbs_cli.md` 19.1), read by the rules of `run` (3.3): any order,

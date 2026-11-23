@@ -391,6 +391,7 @@ pub fn run_result(
     end_states: Vec<EndStateResult>,
 ) -> RunResult {
     RunResult {
+        arm_refusal: None,
         complete,
         refused,
         faults,

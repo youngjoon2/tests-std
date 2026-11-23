@@ -237,6 +237,7 @@ fn initialize_and_open_take_only_the_stage_1_session_and_refusals_change_nothing
     assert_eq!(
         opened,
         DeviceOpened {
+            received: None,
             control_lines: None,
             device: "d1".to_owned(),
             identity: None,

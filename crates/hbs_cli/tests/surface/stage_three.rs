@@ -55,13 +55,6 @@ fn stage_three_exit_codes_and_gate_refusals_keep_the_table() {
         ],
         [0, 4, 2]
     );
-    for operation in ["--bench", "--arm", "safe", "probe"] {
-        assert_eq!(
-            safety_gate_text(operation),
-            format!("hbs: {operation}: 쓸 수 없음(안전 관문 전)")
-        );
-        assert_eq!(CliError::SafetyGate { operation }.exit_code() as u8, 2);
-    }
 }
 
 #[test]

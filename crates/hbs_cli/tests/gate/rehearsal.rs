@@ -56,7 +56,8 @@ fn session() -> SessionDescription {
         .map(|&label| SessionDevice {
             name: name(label),
             connection: name(label),
-            endpoint: name("twin"),
+            endpoint: hbs_engine::SessionEndpoint::resolve(&name(label), &["twin"], &["twin"])
+                .unwrap(),
             roles: vec![OpenedRole {
                 role: name(label),
                 channels: vec!["1".into()],
@@ -157,6 +158,27 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
         )
         .unwrap();
     }
+    let mut bench = hbs_bench::fixtures::bench_desk3();
+    bench.name = name("example");
+    let relay = bench
+        .devices
+        .iter()
+        .find(|d| d.name == name("relay1"))
+        .unwrap()
+        .clone();
+    bench.devices = LABELS
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let mut device = relay.clone();
+            device.name = name(label);
+            device.address.value = hbs_bench::Address {
+                transport: name("tcp"),
+                rest: format!("192.0.2.{}:1234", i + 1),
+            };
+            device
+        })
+        .collect();
     let session = session();
     let opened = session
         .devices
@@ -345,26 +367,20 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
                     channel,
                     change,
                 }) => {
-                    let key = machine::ChannelKey {
-                        bench: name("example"),
-                        role: channel.role,
-                        device: channel.device,
-                        endpoint: channel.endpoint,
-                        channel: channel.channel,
-                    };
-                    match change {
-                        JournalChange::Intend(JournalIntent::Energize) => store
-                            .record_intent(key, &owner, machine::IntentKind::Energize)
-                            .unwrap(),
-                        JournalChange::Settle(JournalSettlement::Confirmed) => {
-                            assert_eq!(key.role, name("right"));
-                            store
-                                .settle_channel(&key, &owner, machine::Settled::Confirmed)
-                                .unwrap();
-                            settled = true;
-                        }
-                        other => panic!("unexpected journal change {other:?}"),
+                    if matches!(change, JournalChange::Settle(JournalSettlement::Confirmed)) {
+                        assert_eq!(channel.role, name("right"));
+                        settled = true;
                     }
+                    hbs_cli::persist_journal(
+                        &store,
+                        &owner,
+                        &bench,
+                        &name("ecu_a"),
+                        &[],
+                        channel,
+                        change,
+                    )
+                    .unwrap();
                     let reply = engine
                         .handle(safety(SafetyInput::JournalResult {
                             now,

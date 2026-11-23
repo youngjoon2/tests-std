@@ -32,7 +32,21 @@ fn opened() -> (Engine, Vec<OpenedRole>) {
 }
 
 fn opened_with(independent: bool, common_counter: bool, text: &str) -> (Engine, Vec<OpenedRole>) {
-    let (mut engine, roles, initial) = pending_plans(independent, common_counter, text);
+    opened_for(
+        fixtures::rehearsal_config(1000),
+        independent,
+        common_counter,
+        text,
+    )
+}
+
+fn opened_for(
+    config: RunConfig,
+    independent: bool,
+    common_counter: bool,
+    text: &str,
+) -> (Engine, Vec<OpenedRole>) {
+    let (mut engine, roles, initial) = pending_for(config, independent, common_counter, text);
     let out = send(
         &mut engine,
         SafetyInput::PlanStored {
@@ -62,15 +76,24 @@ fn pending_plans(
     common_counter: bool,
     text: &str,
 ) -> (Engine, Vec<OpenedRole>, Vec<Effect>) {
+    pending_for(
+        fixtures::rehearsal_config(1000),
+        independent,
+        common_counter,
+        text,
+    )
+}
+
+fn pending_for(
+    config: RunConfig,
+    independent: bool,
+    common_counter: bool,
+    text: &str,
+) -> (Engine, Vec<OpenedRole>, Vec<Effect>) {
     let registry = std_registry();
     let dut = dut_ecu_a();
     let plan = crate::stage_two::runnable(&[text], &registry, &dut);
-    let mut engine = match Engine::new(
-        plan,
-        Arc::new(registry),
-        Arc::new(dut),
-        fixtures::rehearsal_config(1000),
-    ) {
+    let mut engine = match Engine::new(plan, Arc::new(registry), Arc::new(dut), config) {
         Ok(engine) => engine,
         Err(error) => panic!("engine: {error:?}"),
     };
@@ -369,9 +392,17 @@ fn one_unresponsive_connection_does_not_block_another_connections_confirmation()
 #[test]
 fn only_a_verified_common_counter_can_narrow_event_evidence() {
     use hbs_schema::{ClockName, Origin, TimeInterval, Verdict};
-    for common in [false, true] {
+    for (target, common) in [
+        (RunTarget::Simulated, false),
+        (RunTarget::Simulated, true),
+        (RunTarget::Bench, false),
+    ] {
         for clock in [ClockName::Engine, ClockName::Adapter] {
-            let (mut engine, opened) = opened_with(
+            let (mut engine, opened) = opened_for(
+                RunConfig {
+                    target,
+                    ..fixtures::rehearsal_config(1000)
+                },
                 false,
                 common,
                 "uses supply main\nuses can bus\n\ntest Clock\n  main.off\n    within 200ms .. 1s\n      expect bus.frame id=0x123\n",
@@ -396,7 +427,7 @@ fn only_a_verified_common_counter_can_narrow_event_evidence() {
                 Input::Marked {
                     stream: StreamRef(1),
                     outcome: ExchangeOutcome::Done,
-                    mark_seq: Some(0),
+                    mark_seq: Some(1),
                     at: point(0),
                 },
             );
@@ -415,34 +446,45 @@ fn only_a_verified_common_counter_can_narrow_event_evidence() {
                     at: point(0),
                 },
             );
-            let out = input(
-                &mut engine,
-                Input::Stream {
-                    stream: StreamRef(1),
-                    at: Nanos(300_000_000),
-                    batch: StreamBatch {
-                        unknown_fields: Vec::new(),
-                        seq: 1,
-                        through: Some(hbs_record::LineThrough::Understood {
-                            ns: Nanos(300_000_000),
-                            clock,
-                        }),
-                        items: vec![ItemIn::Understood(StreamItem {
-                            values: vec![
-                                (name("id"), Value::Int(0x123)),
-                                (name("data"), Value::Bytes(vec![1])),
-                                (name("dlc"), Value::Int(1)),
-                            ],
-                            origin: Origin::Measured,
-                            t: TimeInterval {
-                                earliest: Some(Nanos(300_000_000)),
-                                latest: Nanos(300_000_000),
-                            },
-                            clock,
-                        })],
+            let send_item = |engine: &mut Engine, seq, ms| {
+                input(
+                    engine,
+                    Input::Stream {
+                        stream: StreamRef(1),
+                        at: Nanos(ms),
+                        batch: StreamBatch {
+                            unknown_fields: Vec::new(),
+                            seq,
+                            through: Some(hbs_record::LineThrough::Understood {
+                                ns: Nanos(300_000_000),
+                                clock,
+                            }),
+                            items: vec![ItemIn::Understood(StreamItem {
+                                values: vec![
+                                    (name("id"), Value::Int(0x123)),
+                                    (name("data"), Value::Bytes(vec![1])),
+                                    (name("dlc"), Value::Int(1)),
+                                ],
+                                origin: Origin::Measured,
+                                t: TimeInterval {
+                                    earliest: Some(Nanos(300_000_000)),
+                                    latest: Nanos(300_000_000),
+                                },
+                                clock,
+                            })],
+                        },
                     },
-                },
+                )
+            };
+            let late = send_item(&mut engine, 1, 250_000_000);
+            assert!(late.iter().any(|e| matches!(e, Effect::Record(EventBody::Stream(s)) if s.seq == 1 && s.at == Nanos(250_000_000) && s.clock == hbs_schema::ClockName::Engine && matches!(s.items.as_slice(), [hbs_record::StreamItemLine::Understood {clock: stamp_clock, t, ..}] if *stamp_clock == clock && t.latest == Nanos(300_000_000)))));
+            assert!(
+                !late
+                    .iter()
+                    .any(|e| matches!(e, Effect::Record(EventBody::Verdict(_)))),
+                "late pre-barrier item: {late:?}"
             );
+            let out = send_item(&mut engine, 2, 300_000_000);
             let trusted = common && clock == ClockName::Engine;
             assert!(
                 out.iter()

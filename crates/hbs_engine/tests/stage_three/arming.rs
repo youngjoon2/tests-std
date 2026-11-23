@@ -32,7 +32,8 @@ pub(super) fn description() -> SessionDescription {
         devices: vec![SessionDevice {
             name: name("psu"),
             connection: name("c1"),
-            endpoint: name("out"),
+            endpoint: hbs_engine::SessionEndpoint::resolve(&name("psu"), &["out"], &["out"])
+                .unwrap_or_else(|error| panic!("fixture endpoint: {error:?}")),
             roles: vec![OpenedRole {
                 role: name("main"),
                 channels: vec!["1".to_owned()],

@@ -333,50 +333,70 @@ impl OrphanRecovery {
     }
 }
 
-pub(crate) fn probe(
-    request: &crate::ProbeRequest,
-    root: &StoreRoot,
-    err: &mut dyn std::io::Write,
-) -> Result<crate::ProbeCode, CliError> {
-    let result = (|| {
-        let file = hbs_files::read_input_limited(
-            &request.bench,
-            None,
-            hbs_files::InputClass::Bench.limits(),
-        )
-        .map_err(CliError::Input)?;
-        let tree = hbs_files::parse_toml(&file.bytes).map_err(|error| CliError::Toml {
-            path: file.path.clone(),
-            error,
-        })?;
-        let expected = file
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_suffix(".bench.toml"))
-            .ok_or_else(|| error("벤치 파일 이름은 <이름>.bench.toml이어야 함"))?;
-        let decoded = hbs_bench::decode_bench(&tree, Some(expected));
-        let bench = decoded
-            .value
-            .ok_or_else(|| error(format!("벤치 복호: {:?}", decoded.diagnostics)))?;
-        let keys = bench
-            .devices
-            .iter()
-            .map(m::DeviceKey::for_device)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|failure| error(format!("장비 주소: {failure:?}")))?;
-        let owner = machine_owner(format!("probe:{}", bench.name.as_str()))?;
-        let locks = MachineLocks::acquire(root, &keys, owner, &mut SystemProcesses)?;
-        locks.release()?;
-        Err(CliError::SafetyGate { operation: "probe" })
-    })();
-    if let Err(failure) = &result {
-        let message = match failure {
-            CliError::SafetyGate { operation } => crate::safety_gate_text(operation),
-            CliError::MachineHost { detail } => format!("hbs: PC 저장소: 쓸 수 없음({detail})"),
-            other => format!("hbs: 탐침: 쓸 수 없음({other:?})"),
-        };
-        crate::text::say(err, &message);
+/// Join an engine-authored channel plan to the exact bench binding while its device is locked.
+pub fn persist_journal(
+    store: &m::MachineStore,
+    owner: &m::Owner,
+    bench: &hbs_bench::Bench,
+    profile: &Name,
+    open_target: &[(Name, String)],
+    channel: hbs_engine::SessionChannel,
+    change: hbs_engine::JournalChange,
+) -> Result<(), CliError> {
+    use hbs_engine::{JournalChange, JournalIntent, JournalSettlement};
+    let device = bench
+        .devices
+        .iter()
+        .find(|d| d.name == channel.device)
+        .ok_or_else(|| error(format!("기록부 장비 없음: {}", channel.device.as_str())))?;
+    let key = m::ChannelKey {
+        bench: bench.name.clone(),
+        device: channel.device,
+        endpoint: channel.endpoint,
+        role: channel.role,
+        channel: channel.channel,
+    };
+    match change {
+        JournalChange::Intend(JournalIntent::Energize(plan)) => {
+            let mut actions = Vec::new();
+            for (index, entry) in plan.entries {
+                if entry.channel != key.channel {
+                    return Err(error("안전 계획의 채널이 다름"));
+                }
+                actions.push(m::RecoveryAction {
+                    order: u32::try_from(index).map_err(|_| error("안전 항목 수 초과"))?,
+                    target: entry.target,
+                    delay_ms: entry.delay_ms,
+                    grace_ms: entry.grace_ms,
+                });
+            }
+            let recovery = m::RecoveryPlan {
+                address: m::DeviceKey::for_device(device)
+                    .map_err(|failure| error(format!("장비 주소: {failure:?}")))?,
+                type_id: plan.type_id,
+                position: plan.position,
+                open_target: Some(open_target.to_vec()),
+                unit: device.unit,
+                driver: device.driver.value.clone(),
+                expected: device.expect.clone(),
+                profile: profile.clone(),
+                revision: plan.revision,
+                actions,
+            };
+            store.record_intent(key, owner, m::IntentKind::Energize, Some(recovery))
+        }
+        JournalChange::Intend(JournalIntent::ImageChange) => {
+            store.record_intent(key, owner, m::IntentKind::ImageChange, None)
+        }
+        JournalChange::Settle(level) => store.settle_channel(
+            &key,
+            owner,
+            match level {
+                JournalSettlement::Commanded => m::Settled::Commanded,
+                JournalSettlement::Confirmed => m::Settled::Confirmed,
+            },
+        ),
+        JournalChange::ImageCompleted => store.finish_image(&key, owner),
     }
-    result
+    .map_err(stored)
 }

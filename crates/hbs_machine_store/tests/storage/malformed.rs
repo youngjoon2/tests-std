@@ -283,6 +283,7 @@ fn invalid_incoming_values_cannot_replace_valid_records() {
             fixtures::channel(),
             &duplicate_adapter,
             IntentKind::ImageChange,
+            None,
         ),
     ];
     for result in results {

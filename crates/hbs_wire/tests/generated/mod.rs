@@ -329,6 +329,7 @@ fn every_generated_body_is_read_back_as_written() {
             deadline_ms: g.u64(),
         });
         round_trip(&DeviceOpened {
+            received: None,
             control_lines: None,
             device: g.text(),
             identity: g.maybe(Gen::object_json),

@@ -65,6 +65,7 @@ fn opened(device: &str) -> d::DeviceOpened {
             ratings: RawJson::new(hbs_rpc::RawValue::from_string("{}".into()).unwrap()),
         }],
         sent: Vec::new(),
+        received: None,
         control_lines: None,
     }
 }

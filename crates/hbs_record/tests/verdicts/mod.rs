@@ -34,6 +34,7 @@ fn actions_not_done() -> Vec<ActionOutcome> {
 /// The exit code of a complete record of this one test with a confirmed end state.
 fn exit_of(test: TestResult) -> ExitCode {
     exit_code(&RunResult {
+        arm_refusal: None,
         complete: true,
         refused: false,
         faults: Vec::new(),
@@ -612,6 +613,7 @@ fn the_run_parts_are_copied_from_the_lines() {
     assert_eq!(
         bare,
         Ok(RunResult {
+            arm_refusal: None,
             complete: true,
             refused: false,
             faults: Vec::new(),
