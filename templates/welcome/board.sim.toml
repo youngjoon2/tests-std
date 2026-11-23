@@ -1,0 +1,6 @@
+schema = 1
+
+[[rule]]
+when = []
+after = "300 ms"
+emit = { role = "uart", line = "READY" }

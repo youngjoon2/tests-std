@@ -23,6 +23,7 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub enum SetupWizardEvent {
+    Cancel,
     Saved { dut: PathBuf, bench: PathBuf },
 }
 #[derive(Clone, Copy)]
@@ -92,7 +93,7 @@ pub struct BenchSetupWizard {
     folder: Arc<Path>,
     look: Entity<UiAppearance>,
     inputs: Vec<Entity<TextInput>>,
-    focus: [FocusHandle; 3],
+    focus: [FocusHandle; 4],
     menus: [Option<Entity<Menu>>; 4],
     selection: Selection,
     devices: Vec<SetupDevice>,
@@ -104,6 +105,11 @@ pub struct BenchSetupWizard {
     added: SharedString,
     writer: Option<Entity<SetupWrite>>,
     draft: Rc<()>,
+}
+impl gpui::Focusable for BenchSetupWizard {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.inputs[Field::Dut as usize].focus_handle(cx)
+    }
 }
 impl EventEmitter<SetupWizardEvent> for BenchSetupWizard {}
 impl BenchSetupWizard {
@@ -666,6 +672,14 @@ impl Render for BenchSetupWizard {
                     }),
             );
         }
+        let view = cx.weak_entity();
+        buttons = buttons.child(
+            Button::new("setup-cancel", "닫기", &self.focus[3], self.look.clone()).on_activate(
+                move |_, cx| {
+                    let _ = view.update(cx, |_, cx| cx.emit(SetupWizardEvent::Cancel));
+                },
+            ),
+        );
         root.child(buttons)
             .child(self.added.clone())
             .child(self.status.clone())

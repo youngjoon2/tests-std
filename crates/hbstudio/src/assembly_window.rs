@@ -111,6 +111,8 @@ impl Assembly {
         }
         if let Some(session) = state.and_then(|state| state.session) {
             self.restore_session(session, cx);
+        } else if let Some(welcome) = self.welcome_view() {
+            self.in_main_window(cx, |_, w, cx| w.focus(&welcome.focus_handle(cx), cx));
         }
     }
 
@@ -164,6 +166,14 @@ impl Assembly {
                 this.notice(level, text.clone(), cx);
             }),
         ];
+        if let Some(welcome) = self.welcome_view() {
+            subscriptions.push(cx.subscribe(
+                &welcome,
+                |this, _, action: &hbs_view_welcome::WelcomeAction, cx| {
+                    this.welcome_action(*action, cx)
+                },
+            ));
+        }
         if let Some(explorer) = &self.explorer {
             subscriptions.push(cx.subscribe(explorer, |this, _, event, cx| {
                 let (level, text) = match event {

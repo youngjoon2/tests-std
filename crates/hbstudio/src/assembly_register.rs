@@ -98,6 +98,7 @@ impl Look {
 
 /// What the factories of the main window share with the assembly.
 pub(super) struct WindowParts {
+    pub(super) welcome: RefCell<Option<Entity<hbs_view_welcome::WelcomeView>>>,
     pub(super) run: RefCell<Option<Entity<hbs_view_run::RunPanel>>>,
     pub(super) results: RefCell<Option<Entity<hbs_view_results::ResultsView>>>,
     /// The look the main window opens with.
@@ -118,6 +119,7 @@ impl WindowParts {
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
+            welcome: RefCell::default(),
             run: RefCell::default(),
             results: RefCell::default(),
             appearance: RefCell::new(None),
@@ -232,6 +234,18 @@ pub(super) fn registry(
     assembly: WeakEntity<Assembly>,
 ) -> Result<Registry, RegistrationError> {
     let mut registry = Registry::default();
+    let welcome_parts = Rc::clone(parts);
+    registry.add_panel(Panel::new(
+        "hbstudio.panel.welcome",
+        "환영",
+        Region::Center,
+        move |w, cx| {
+            let look = welcome_parts.appearance(w, cx);
+            let view = cx.new(|cx| hbs_view_welcome::WelcomeView::new(look, 0, cx));
+            *welcome_parts.welcome.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
     let explorer_services = ExplorerServices {
         project: models.project.clone(),
         navigator: models.navigator.clone(),

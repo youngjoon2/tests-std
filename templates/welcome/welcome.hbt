@@ -1,0 +1,5 @@
+uses console uart
+
+test Welcome banner
+  within 1 s
+    expect uart.line contains "READY"

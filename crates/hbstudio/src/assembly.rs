@@ -29,6 +29,8 @@ mod register;
 mod run;
 #[path = "assembly_tabs.rs"]
 mod tabs;
+#[path = "assembly_welcome.rs"]
+mod welcome;
 #[path = "assembly_window.rs"]
 mod window;
 

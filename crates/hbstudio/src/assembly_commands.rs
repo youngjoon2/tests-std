@@ -204,7 +204,7 @@ impl Assembly {
     }
 
     /// `프로젝트: 폴더 열기`: the system path window for one folder, then `open_folder`.
-    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_folder(&mut self, cx: &mut Context<Self>) {
         let answer = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,

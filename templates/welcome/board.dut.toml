@@ -1,0 +1,6 @@
+schema = 1
+name = "board"
+sim = "board.sim.toml"
+
+[role.uart]
+type = "console"

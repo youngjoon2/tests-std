@@ -26,6 +26,8 @@
 
 mod analysis;
 mod bench_document;
+mod example;
+pub use example::{ExampleProject, create_welcome_example};
 mod dut_document;
 pub use dut_document::DutDocumentReader;
 mod bench_setup;

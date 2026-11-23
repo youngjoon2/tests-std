@@ -146,3 +146,14 @@ fn dut_editor_compares_saved_values_and_rechecks_bench_authority_at_edit_and_sav
         PARENT.as_bytes()
     );
 }
+
+#[test]
+fn the_welcome_project_refuses_an_existing_destination_without_changing_edited_files() {
+    let root = hbs_testkit::scratch_dir("welcome-copy");
+    let project = hbs_workspace::create_welcome_example(&root).unwrap();
+    assert_eq!(project.root, root.join("hbstudio-example"));
+    fs::write(&project.document, b"# edited by the user").unwrap();
+    assert!(hbs_workspace::create_welcome_example(&root).is_err());
+    assert_eq!(fs::read(project.document).unwrap(), b"# edited by the user");
+    assert_eq!(fs::read_dir(project.root).unwrap().count(), 4);
+}
