@@ -57,6 +57,13 @@ impl Rows {
             detail.push_str(" · ");
             detail.push_str(reason);
         }
+        detail.push_str(" · 벤치 드라이버 · ");
+        detail.push_str(if c.outcome.is_some() {
+            "엔진 종료 기록"
+        } else {
+            "장비 열기 응답"
+        });
+        detail.push_str(" · 나이 알 수 없음");
         let label = if parent.is_none() {
             format!("{} · {} · {}", c.device, c.endpoint, c.channel)
         } else {
@@ -107,7 +114,11 @@ impl Rows {
                 None,
                 key,
                 connection,
-                "접속점".into(),
+                if report.session != 0 {
+                    "접속점 · 엔진 · 나이 알 수 없음".into()
+                } else {
+                    "접속점 · 벤치 파일 · 나이 알 수 없음".into()
+                },
                 Some(open),
                 Icon::Link,
             );
@@ -123,9 +134,17 @@ impl Rows {
                     key,
                     &device.device,
                     format!(
-                        "{} · {}",
+                        "{} · {} · {} · 나이 알 수 없음",
                         status_text(&device.state),
-                        status_text(&device.identity)
+                        status_text(&device.identity),
+                        if matches!(
+                            device.state,
+                            hbs_station::Known::Known(hbs_station::DevicePhase::Connected)
+                        ) {
+                            "벤치 드라이버 · 장비 응답"
+                        } else {
+                            "엔진 보고"
+                        }
                     ),
                     children.map(|_| open),
                     Icon::Info,
@@ -210,7 +229,7 @@ mod tests {
         };
         let rows = Rows::prepare(Some(&report), &HashSet::new());
         let mut reference = include_str!("../../../fixtures/s4/bench/channel-rows.txt").lines();
-        assert_eq!(reference.next(), Some("hbs-channel-rows 1"));
+        assert_eq!(reference.next(), Some("hbs-channel-rows 2"));
         let actual: Vec<_> = rows
             .items
             .iter()

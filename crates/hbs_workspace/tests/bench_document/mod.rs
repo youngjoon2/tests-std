@@ -1,0 +1,90 @@
+use super::*;
+use hbs_schema::Spanned;
+use hbs_text::TextBuffer;
+fn schema(key: &str, word: &str, range: Option<&str>, default: Option<&str>) -> ParamSchema {
+    let span = |word: &str| Spanned {
+        value: word.to_owned(),
+        range: ByteRange { start: 0, end: 0 },
+    };
+    ParamSchema {
+        name: hbs_schema::fixtures::name(key),
+        type_word: span(word),
+        range: range.map(span),
+        default: default.map(span),
+    }
+}
+fn driver() -> BenchDriverFields {
+    BenchDriverFields {
+        pack: hbs_schema::fixtures::type_name("example"),
+        state: PackState::NotEnabled,
+        driver: hbs_schema::fixtures::type_name("example.probe"),
+        implements: vec![],
+        groups: vec![],
+        transports: vec![],
+        settings: vec![
+            schema("gain", "int", Some("1 .. 9"), None),
+            schema("active", "bool", None, Some("false")),
+            schema("label", "text", None, None),
+        ],
+        target: vec![],
+    }
+}
+#[test]
+fn written_default_missing_and_unknown_remain_separate_and_only_one_token_changes() {
+    let bytes = include_str!("../../../../fixtures/s4/bench/settings.bench.toml");
+    let doc = crate::fixtures::snapshot_lf(bytes);
+    let drivers = [driver()];
+    let form = BenchForm::from_schemas(
+        doc.clone(),
+        hbs_catalog::Generation(5),
+        &drivers,
+        &UnitTable::product(),
+    )
+    .unwrap();
+    let fields = &form.fields;
+    assert_eq!(fields.len(), 4);
+    assert_eq!(
+        (&fields[0].state, fields[0].value.as_deref()),
+        (&BenchFieldState::Written, Some("2"))
+    );
+    assert_eq!(
+        (&fields[1].state, fields[1].value.as_deref()),
+        (&BenchFieldState::Default, Some("false"))
+    );
+    assert_eq!(
+        (&fields[2].state, fields[2].value.as_deref()),
+        (&BenchFieldState::Missing, None)
+    );
+    assert_eq!(
+        (&fields[3].state, fields[3].value.as_deref()),
+        (&BenchFieldState::Undeclared, Some("'원문'"))
+    );
+    assert!(
+        form.edit(0, "10").is_err() && form.edit(0, "2 V").is_err() && form.edit(3, "new").is_err()
+    );
+    for (index, value, expected) in [
+        (0, "7", bytes.replace("gain = 2", "gain = 7")),
+        (
+            1,
+            "true",
+            bytes.replace("extra = '원문'", "extra = '원문'\nactive = true"),
+        ),
+    ] {
+        let patch = form.edit(index, value).unwrap();
+        let mut text = TextBuffer::new((*doc.text).clone());
+        text.apply(&[patch]).unwrap();
+        assert_eq!(text.snapshot().as_bytes(), expected.as_bytes());
+        text.undo().unwrap();
+        assert_eq!(text.snapshot().as_bytes(), bytes.as_bytes());
+    }
+    let unresolved =
+        BenchForm::from_schemas(doc, hbs_catalog::Generation(6), &[], &UnitTable::product())
+            .unwrap();
+    assert_eq!(unresolved.issues.len(), 1);
+    assert!(
+        unresolved
+            .fields
+            .iter()
+            .all(|f| f.kind.is_none() && f.state == BenchFieldState::Undeclared)
+    );
+}

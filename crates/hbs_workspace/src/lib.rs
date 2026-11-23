@@ -25,7 +25,9 @@
 //! with the context's profile (27.40).
 
 mod analysis;
+mod bench_document;
 mod beside;
+pub use bench_document::{BenchDriverFields, BenchField, BenchFieldState, BenchForm};
 mod change;
 mod completion;
 mod context;

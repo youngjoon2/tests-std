@@ -21,8 +21,8 @@ use hbs_catalog::{
     CommandId, CommandKind, CommandOrigin, Generation, GroupFilePart, Registry, RegistrySnapshot,
 };
 use hbs_files::{
-    FindProjectError, PROJECT_FILE, PackPlaces, TomlError, find_project, load_registry, parse_toml,
-    project_pack_place, registry_content_digest,
+    FindProjectError, PROJECT_FILE, PackPlaces, TomlError, find_project,
+    load_registry_with_drivers, parse_toml, project_pack_place, registry_content_digest,
 };
 use hbs_schema::{Diagnostic, Digest, TypeName, UnitTable};
 use hbs_script::Script;
@@ -136,6 +136,7 @@ pub struct RegistryReady {
     snapshot: RegistrySnapshot,
     project_file: ProjectFileState,
     pack_groups: Arc<[PackGroupFile]>,
+    drivers: Arc<[crate::BenchDriverFields]>,
     trust_problem: Option<Arc<crate::StoreError>>,
     offers: Arc<[GroupOffer]>,
     group_problem: Option<hbs_plan::ReachError>,
@@ -156,6 +157,7 @@ impl RegistryReady {
             snapshot,
             project_file,
             pack_groups,
+            drivers: Arc::from([]),
             trust_problem: None,
         }
     }
@@ -163,6 +165,10 @@ impl RegistryReady {
     /// The registry with the generation this service gave it.
     pub fn snapshot(&self) -> &RegistrySnapshot {
         &self.snapshot
+    }
+
+    pub fn bench_drivers(&self) -> &[crate::BenchDriverFields] {
+        &self.drivers
     }
 
     pub fn group_problem(&self) -> Option<&hbs_plan::ReachError> {
@@ -470,6 +476,7 @@ impl Registries {
                         },
                         project_file: built.project_file,
                         pack_groups: built.pack_groups.into(),
+                        drivers: built.drivers.into(),
                         trust_problem: built.trust_problem,
                         offers: built.offers.into(),
                         group_problem: built.group_problem,
@@ -518,6 +525,7 @@ struct Built {
     registry: Registry,
     content: Digest,
     pack_groups: Vec<PackGroupFile>,
+    drivers: Vec<crate::BenchDriverFields>,
     watched: Watched,
     /// The content, the project file and the registry's problems are those of the registry
     /// published when the build started (27.30 item 6).
@@ -565,7 +573,8 @@ fn build(
         user: supply.user().map(|p| p.to_path_buf()),
         project: project_place.clone(),
     };
-    let mut parts = load_registry(&places, project.as_ref(), &[]);
+    let loaded = load_registry_with_drivers(&places, project.as_ref(), &[]);
+    let mut parts = loaded.parts;
     let trust_problem = supply
         .trust_root()
         .and_then(|root| apply_trust(&mut parts, root).err())
@@ -587,6 +596,27 @@ fn build(
         })
         .collect();
     let registry = Registry::build(parts, UnitTable::product());
+    let drivers: Vec<_> = loaded
+        .drivers
+        .into_iter()
+        .filter_map(|d| {
+            let pack = registry.packs().iter().find(|p| {
+                p.selected
+                    && p.id == d.pack
+                    && p.drivers.iter().any(|driver| driver.id == d.driver.id)
+            })?;
+            Some(crate::BenchDriverFields {
+                pack: d.pack,
+                state: pack.state,
+                driver: d.driver.id,
+                implements: d.driver.implements,
+                groups: d.driver.groups,
+                transports: d.driver.transports,
+                settings: d.descriptor.settings,
+                target: d.descriptor.target,
+            })
+        })
+        .collect();
     let selected: Vec<(TypeName, String, Digest)> = registry
         .packs()
         .iter()
@@ -650,6 +680,7 @@ fn build(
         registry,
         content,
         pack_groups,
+        drivers,
         watched,
         unchanged,
     }

@@ -2435,8 +2435,11 @@ name = "hbs_view_bench"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "hbs_schema",
  "hbs_station",
+ "hbs_testkit",
  "hbs_ui",
+ "hbs_workspace",
 ]
 
 [[package]]
@@ -2617,8 +2620,10 @@ dependencies = [
  "hbs_testkit",
  "hbs_text",
  "hbs_ui",
+ "hbs_view_bench",
  "hbs_view_command",
  "hbs_view_diagram",
+ "hbs_view_dut",
  "hbs_view_explorer",
  "hbs_view_problems",
  "hbs_view_results",
@@ -2626,6 +2631,7 @@ dependencies = [
  "hbs_view_settings",
  "hbs_view_source",
  "hbs_view_steps",
+ "hbs_view_welcome",
  "hbs_workspace",
 ]
 

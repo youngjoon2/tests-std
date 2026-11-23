@@ -1,0 +1,11 @@
+schema = 1
+name = 'settings'
+[device.sensor]
+driver = 'example.probe'
+address = 'tcp:192.0.2.1:4100'
+[device.sensor.settings]
+gain = 2 # keep this comment
+extra = '원문'
+
+[wiring]
+probe = 'sensor'
