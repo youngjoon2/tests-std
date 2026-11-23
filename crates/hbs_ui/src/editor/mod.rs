@@ -23,6 +23,7 @@ mod rules;
 mod strip;
 mod text;
 
+use crate::debug_display::{GutterError, GutterMark};
 use crate::{
     InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
     input_buffer::InputBuffer,
@@ -42,6 +43,7 @@ use gpui::{
 use held::{Held, Shift};
 use layout::RowLayout;
 use rules::Plan;
+use std::{collections::BTreeMap, sync::Arc};
 use std::{fmt, ops::Range, rc::Rc};
 
 pub use completion::{
@@ -664,6 +666,8 @@ pub struct EditorRowFrame {
     pub bounds: Bounds<Pixels>,
     pub number: usize,
     pub number_token: Token,
+    /// The breakpoint and the independent execution position drawn on this row.
+    pub debug_marks: [Option<GutterMark>; 2],
     pub active: bool,
 }
 
@@ -780,6 +784,8 @@ pub struct DocumentEditor {
     host: Rc<dyn EditorHost>,
     focus: FocusHandle,
     generation: u64,
+    breakpoints: Arc<BTreeMap<usize, GutterMark>>,
+    debug_position: Option<usize>,
     selection: Selection,
     /// The composition, held in the kit's row buffer (46.10).
     composition: Option<Composing>,
@@ -1045,6 +1051,8 @@ impl DocumentEditor {
             host,
             focus,
             generation: 0,
+            breakpoints: Arc::default(),
+            debug_position: None,
             selection: Selection::caret(start),
             composition: None,
             run: None,
@@ -1355,6 +1363,39 @@ impl DocumentEditor {
         self.options = options;
         cx.notify();
     }
+    /// Replace both debug columns together for this exact generation. An invalid
+    /// row or a position in the breakpoint column leaves the prior snapshot intact.
+    pub fn set_debug_gutter(
+        &mut self,
+        generation: u64,
+        breakpoints: Arc<BTreeMap<usize, GutterMark>>,
+        position: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, GutterError> {
+        if generation != self.generation {
+            return Ok(false);
+        }
+        let rows = self.source.line_count();
+        if position.is_some_and(|row| row >= rows)
+            || breakpoints
+                .last_key_value()
+                .is_some_and(|(&row, _)| row >= rows)
+        {
+            return Err(GutterError::RowOutsideDocument);
+        }
+        if !Arc::ptr_eq(&self.breakpoints, &breakpoints)
+            && breakpoints
+                .values()
+                .any(|mark| *mark == GutterMark::Position)
+        {
+            return Err(GutterError::InvalidBreakpoint);
+        }
+        self.breakpoints = breakpoints;
+        self.debug_position = position;
+        cx.notify();
+        Ok(true)
+    }
+
     /// Contract 28 (`hbs_ui.md` 28.2 to 28.5): the decorations to draw for `generation`, made
     /// by the owner with [`Decorations::new`] over the text of that generation. `Ok(true)`:
     /// taken, in place of the ones held and of the edits remembered since; `Ok(false)`:
@@ -1556,6 +1597,8 @@ impl DocumentEditor {
         }
         self.source = source;
         self.generation += 1;
+        self.breakpoints = Arc::default();
+        self.debug_position = None;
         self.view.rows.clear();
         self.search(cx);
         cx.notify();

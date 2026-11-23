@@ -9,6 +9,12 @@ pub enum GutterMark {
     Unresolved,
     Position,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GutterError {
+    RowOutsideDocument,
+    InvalidBreakpoint,
+}
+
 impl GutterMark {
     /// Text shapes remain distinguishable in monochrome.
     pub fn glyph(self) -> &'static str {
@@ -39,23 +45,156 @@ pub enum StripError {
     TooManySamples,
     NonFinite,
 }
+/// Coordinates in sample order, from the top left of the plotted area.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StripStroke {
+    pub from: gpui::Point<f32>,
+    pub to: gpui::Point<f32>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct StripSeries(Arc<[StripSample]>);
+pub struct StripSeries {
+    samples: Arc<[StripSample]>,
+    strokes: Arc<[StripStroke]>,
+}
 impl StripSeries {
     pub fn new(samples: Arc<[StripSample]>) -> Result<Self, StripError> {
         if samples.len() > STRIP_SAMPLES_MAX {
             return Err(StripError::TooManySamples);
         }
-        if samples
-            .iter()
-            .any(|v| matches!(v,StripSample::Level(value) if !value.is_finite()))
-        {
-            return Err(StripError::NonFinite);
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for sample in samples.iter() {
+            if let StripSample::Level(value) = *sample {
+                if !value.is_finite() {
+                    return Err(StripError::NonFinite);
+                }
+                low = low.min(value);
+                high = high.max(value);
+            }
         }
-        Ok(Self(samples))
+        let mut strokes = Vec::new();
+        let width = samples.len().saturating_sub(1) as f32;
+        let scale = if (high - low).is_infinite() { 0.5 } else { 1.0 };
+        let mut previous = None;
+        for (index, sample) in samples.iter().enumerate() {
+            let StripSample::Level(value) = *sample else {
+                previous = None;
+                continue;
+            };
+            let x = if width == 0. {
+                0.5
+            } else {
+                index as f32 / width
+            };
+            let y = if low == high {
+                0.5
+            } else {
+                ((high * scale - value * scale) / (high * scale - low * scale)) as f32
+            };
+            let here = gpui::point(x, y);
+            if let Some(from) = previous {
+                strokes.push(StripStroke { from, to: here });
+            } else if !matches!(samples.get(index + 1), Some(StripSample::Level(_))) {
+                strokes.push(StripStroke {
+                    from: here,
+                    to: here,
+                });
+            }
+            previous = Some(here);
+        }
+        Ok(Self {
+            samples,
+            strokes: strokes.into(),
+        })
     }
     pub fn samples(&self) -> &[StripSample] {
-        &self.0
+        &self.samples
+    }
+}
+
+use gpui::{Bounds, IntoElement, Path, Pixels, Point, Styled, canvas, point, px};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StripFrame {
+    pub bounds: Bounds<Pixels>,
+    pub strokes: Arc<[StripStroke]>,
+    pub token: Token,
+}
+
+/// Build once per monitor snapshot. The paint and the headless frame use the
+/// same prepared segments. Gaps never produce a segment.
+#[derive(Clone)]
+pub struct StripChart {
+    series: StripSeries,
+    frame: Rc<RefCell<Option<StripFrame>>>,
+}
+impl StripChart {
+    pub fn new(series: StripSeries) -> Self {
+        Self {
+            series,
+            frame: Rc::default(),
+        }
+    }
+    pub fn frame(&self) -> Option<StripFrame> {
+        self.frame.borrow().clone()
+    }
+    pub fn element(&self, style: crate::UiStyle) -> impl IntoElement + use<> {
+        let strokes = self.series.strokes.clone();
+        let frame = self.frame.clone();
+        canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                let line = px(style.metrics.line())
+                    .min(bounds.size.width)
+                    .min(bounds.size.height);
+                if line <= px(0.) {
+                    *frame.borrow_mut() = None;
+                    return;
+                }
+                let half = line * 0.5;
+                let screen = |p: Point<f32>| {
+                    point(
+                        bounds.left() + half + (bounds.size.width - line) * p.x,
+                        bounds.top() + half + (bounds.size.height - line) * p.y,
+                    )
+                };
+                let token = Token::IconAccent;
+                if !strokes.is_empty() {
+                    let mut path = Path::new(screen(strokes[0].from));
+                    for stroke in strokes.iter() {
+                        let (a, b) = (screen(stroke.from), screen(stroke.to));
+                        let delta = b - a;
+                        let length = f32::from(delta.x).hypot(f32::from(delta.y));
+                        let (p, q, r, s) = if length == 0. {
+                            (
+                                point(a.x - half, a.y - half),
+                                point(a.x + half, a.y - half),
+                                point(a.x + half, a.y + half),
+                                point(a.x - half, a.y + half),
+                            )
+                        } else {
+                            let normal = point(
+                                half * (-f32::from(delta.y) / length),
+                                half * (f32::from(delta.x) / length),
+                            );
+                            (a + normal, a - normal, b - normal, b + normal)
+                        };
+                        path.move_to(p);
+                        path.line_to(q);
+                        path.line_to(r);
+                        path.line_to(s);
+                    }
+                    window.paint_path(path, style.theme.color(token));
+                }
+                *frame.borrow_mut() = Some(StripFrame {
+                    bounds,
+                    strokes: strokes.clone(),
+                    token,
+                });
+            },
+        )
+        .size_full()
     }
 }
 #[cfg(test)]
