@@ -42,7 +42,13 @@ fn real_client_runs_boot_through_the_real_engine_and_simulator() {
         fs::copy(built.join(name), install.join(name)).unwrap();
     }
     let (mut control, mut events) = launched(&install.join("hbs.exe"));
-    handshake(&mut control);
+    let hello = block_on(control.handshake(peer_info())).unwrap();
+    assert_eq!(hello.protocol, c::CONTROL_PROTOCOL);
+    assert_eq!(hello.engine.name, "hbs");
+    assert_eq!(
+        hello.targets,
+        vec![Known::Known(Target::Simulated), Known::Known(Target::Bench)]
+    );
     let mut start: StartRequest = request(BOOT, c::Method::Start);
     start.tests[0].path = project.join("tests/s1_boot.hbt").to_str().unwrap().into();
     start.profile_chain[0].path = project.join("duts/ecu_a.dut.toml").to_str().unwrap().into();

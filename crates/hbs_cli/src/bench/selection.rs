@@ -1,0 +1,191 @@
+//! The GUI pins the bench bytes and every layer of the DUT before any equipment is opened.
+use super::{BenchDriver, error};
+use crate::{CliError, Install, loader::Registered};
+use hbs_bench::{Bench, DutProfile};
+use hbs_machine_store::read::StoreRoot;
+use hbs_schema::Digest;
+use hbs_wire::control as c;
+use std::{io::Write, path::Path};
+
+pub(super) struct Selection {
+    pub bench: Bench,
+    pub dut: DutProfile,
+    pub registry: Registered,
+    pub chain: hbs_files::ProfileChain,
+    pub files: c::BenchFiles,
+}
+
+fn digest(file: &c::InputFile) -> Result<Digest, CliError> {
+    if !Path::new(&file.path).is_absolute() {
+        return Err(error(format!(
+            "저장한 입력의 절대 경로가 필요함: {}",
+            file.path
+        )));
+    }
+    Digest::new(&format!("sha256:{}", file.sha256))
+        .ok_or_else(|| error(format!("입력 다이제스트: {}", file.sha256)))
+}
+pub(crate) fn pin(file: &c::InputFile, actual: &hbs_files::InputFile) -> Result<(), CliError> {
+    let expected = digest(file)?;
+    if Path::new(&file.path) != actual.path {
+        return Err(CliError::ExpectedChain {
+            detail: format!("기대 {}, 읽은 {}", file.path, actual.path.display()),
+        });
+    }
+    if actual.digest != expected {
+        return Err(CliError::Input(hbs_files::InputError::DigestMismatch {
+            path: actual.path.clone(),
+            expected,
+            actual: actual.digest.clone(),
+        }));
+    }
+    Ok(())
+}
+
+impl Selection {
+    pub(super) fn read(
+        files: &c::BenchFiles,
+        install: &Install,
+        root: &StoreRoot,
+        err: &mut dyn Write,
+    ) -> Result<Self, CliError> {
+        let _ = digest(&files.bench)?;
+        let leaf = files
+            .profile_chain
+            .first()
+            .ok_or_else(|| error("프로필 사슬이 비어 있음"))?;
+        if files.profile_chain.len() > hbs_files::PROFILE_CHAIN_MAX {
+            return Err(error("프로필 사슬 길이 초과"));
+        }
+        let expected = files
+            .profile_chain
+            .iter()
+            .map(digest)
+            .collect::<Result<Vec<_>, _>>()?;
+        let (file, bench) = super::load_bench(Path::new(&files.bench.path))?;
+        pin(&files.bench, &file)?;
+        let chain = hbs_files::read_profile_chain(Path::new(&leaf.path), &expected)
+            .map_err(CliError::Chain)?;
+        for (given, actual) in files.profile_chain.iter().zip(&chain.files) {
+            pin(given, actual)?;
+        }
+        let registry = crate::loader::equipment_registry(&file.path, install, root, err)?;
+        let decoded = hbs_files::decode_profile_chain(&chain, registry.snapshot.registry.units())
+            .map_err(|e| error(format!("DUT 사슬: {e:?}")))?;
+        let dut = decoded
+            .profile
+            .ok_or_else(|| error(format!("DUT 프로필: {:?}", decoded.layers)))?;
+        Ok(Self {
+            bench,
+            dut,
+            registry,
+            chain,
+            files: files.clone(),
+        })
+    }
+    pub(super) fn declarations<'a>(
+        &'a self,
+        install: &'a Install,
+    ) -> super::execute::Declarations<'a> {
+        super::execute::Declarations {
+            bench: &self.bench,
+            profile: &self.dut,
+            registry: &self.registry.snapshot.registry,
+            drivers: &self.registry.drivers,
+            packs: &self.registry.packs,
+            install,
+        }
+    }
+    pub(super) fn validate(&self, install: &Install) -> Result<(), CliError> {
+        let wires = hbs_bench::wires_for(&self.bench, &self.dut.name);
+        for role in &self.dut.roles {
+            let mut entries = wires.iter().filter(|w| w.role == role.name);
+            let entry = entries
+                .next()
+                .ok_or_else(|| error(format!("역할 {} 배선 없음", role.name.as_str())))?;
+            if entries.next().is_some() {
+                return Err(error(format!("역할 {} 중복 배선", role.name.as_str())));
+            }
+            if !self
+                .bench
+                .devices
+                .iter()
+                .any(|d| d.name == entry.target.value.device)
+            {
+                return Err(error(format!(
+                    "역할 {}의 배선에 장비 {} 없음",
+                    role.name.as_str(),
+                    entry.target.value.device.as_str()
+                )));
+            }
+        }
+        let selected = self.bench.devices.iter().filter(|device| {
+            wires.iter().any(|w| {
+                w.target.value.device == device.name
+                    && self.dut.roles.iter().any(|r| r.name == w.role)
+            })
+        });
+        if self.dut.roles.is_empty() {
+            return Err(error("DUT에 열린 역할이 없음"));
+        }
+        let registry = &self.registry.snapshot.registry;
+        for device in selected {
+            let driver = BenchDriver::select(
+                device,
+                &self.registry.drivers,
+                &self.registry.packs,
+                registry,
+                install,
+            )?;
+            let roles = self
+                .dut
+                .roles
+                .iter()
+                .filter(|r| {
+                    wires
+                        .iter()
+                        .any(|w| w.role == r.name && w.target.value.device == device.name)
+                })
+                .collect::<Vec<_>>();
+            for role in &roles {
+                let hbs_catalog::TypeLookup::Found(kind) = registry.lookup(&role.type_name) else {
+                    return Err(error(format!(
+                        "역할 {}의 타입을 풀 수 없음",
+                        role.name.as_str()
+                    )));
+                };
+                if !driver.descriptor.driver.implements.contains(&kind.id)
+                    || !role
+                        .needs
+                        .iter()
+                        .all(|g| driver.descriptor.driver.groups.contains(g))
+                {
+                    return Err(error(format!(
+                        "역할 {}의 타입·그룹을 드라이버가 선언하지 않음",
+                        role.name.as_str()
+                    )));
+                }
+            }
+        }
+        let names = self
+            .dut
+            .roles
+            .iter()
+            .map(|r| r.name.clone())
+            .collect::<Vec<_>>();
+        self.declarations(install).prepare(&names)?;
+        let routing = self
+            .dut
+            .roles
+            .iter()
+            .filter_map(|r| wires.iter().find(|w| w.role == r.name))
+            .map(|w| hbs_engine::SafeOrderBinding {
+                role: w.role.clone(),
+                connection: w.target.value.device.as_str().into(),
+                device: w.target.value.device.as_str().into(),
+            })
+            .collect::<Vec<_>>();
+        crate::session::check_safe_order(self.dut.safe_order.as_deref().unwrap_or(&[]), &routing)
+            .map_err(CliError::Engine)
+    }
+}

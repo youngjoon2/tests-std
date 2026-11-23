@@ -182,7 +182,15 @@ fn main() -> ExitCode {
             }
         };
         let code = match hbs_cli::engine_stdio().and_then(|stdio| {
-            hbs_cli::engine(&install, stdio, env!("CARGO_PKG_VERSION"), &mut stderr)
+            let root = hbs_machine_store::read::product_root(Ok(&folders))
+                .map_err(|e| hbs_cli::CliError::Machine(Box::new(e)))?;
+            hbs_cli::engine_at(
+                &install,
+                stdio,
+                env!("CARGO_PKG_VERSION"),
+                &mut stderr,
+                root,
+            )
         }) {
             Ok(code) => code as u8,
             Err(error) => {

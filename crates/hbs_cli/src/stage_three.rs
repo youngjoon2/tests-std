@@ -155,6 +155,18 @@ pub fn engine(
     crate::engine_control::engine(install, stdio, tool_version, err)
 }
 
+/// The installed application passes its known-folder root; a host embedding the engine
+/// must supply its own absolute store root. Constructing the root opens no devices.
+pub fn engine_at(
+    install: &Install,
+    stdio: (Server, Events),
+    tool_version: &str,
+    err: &mut dyn Write,
+    root: hbs_machine_store::read::StoreRoot,
+) -> Result<EngineCode, CliError> {
+    crate::engine_control::engine_at(install, stdio, tool_version, err, root)
+}
+
 /// Console entry point; library `run` keeps OS ownership with its caller.
 pub fn run_console(
     request: &crate::RunRequest,

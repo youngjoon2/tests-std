@@ -355,6 +355,7 @@ impl Engine {
         run.now = now;
         run.calls = self.run.calls;
         std::mem::swap(&mut run.journal, &mut self.run.journal);
+        run.opened = session.opened.clone();
         run.session = Some(session);
         self.run = run;
         self.context.plan = None;

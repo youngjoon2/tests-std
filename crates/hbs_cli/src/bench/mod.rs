@@ -3,7 +3,14 @@ use crate::{CliError, Install};
 use hbs_machine_store::read::StoreRoot;
 use std::{io::Write, path::Path};
 mod connection;
+mod discovery;
 mod drive;
+mod interactive;
+mod observation;
+mod selection;
+pub(crate) mod service;
+pub(crate) use selection::pin as verify_input;
+
 mod execute;
 mod recovery;
 #[cfg(test)]

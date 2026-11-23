@@ -1,4 +1,7 @@
-//! The CLI owns time, IO and persistence. All equipment calls come from the engine guard.
+use super::interactive::{Activity, Live, Verified};
+use super::service::{Command, Input as Mail, Request};
+use hbs_wire::{Known, control as c};
+// The CLI owns time, IO and persistence. All equipment calls come from the engine guard.
 use super::{
     DriverHost, error,
     execute::{Bound, Route},
@@ -40,8 +43,12 @@ struct Pending {
     sent: Nanos,
     stream: Option<StreamRequest>,
 }
+enum Output<'a, 'e, 'w> {
+    Cli(&'a mut Host<'e, 'w>),
+    Live(&'a mut Live<'e>),
+}
 struct Drive<'a, 'e, 'w> {
-    host: &'a mut Host<'e, 'w>,
+    host: Output<'a, 'e, 'w>,
     equipment: &'a mut DriverHost,
     bench: &'a Bench,
     registry: &'a Registry,
@@ -70,8 +77,50 @@ pub(super) fn run(
     registry: &Registry,
     store: &MachineStore,
     bound: &mut Bound,
-    mut engine: Engine,
+    engine: Engine,
 ) -> Result<(), CliError> {
+    let mut drive = begin(
+        Output::Cli(host),
+        equipment,
+        super::execute::BenchContext {
+            bench,
+            registry,
+            store,
+        },
+        bound,
+        engine,
+    )?;
+    let result = drive.drive();
+    drop(drive);
+    result.and(host.power.changed(false))
+}
+pub(super) fn interactive(
+    live: &mut Live<'_>,
+    equipment: &mut DriverHost,
+    store: &MachineStore,
+    bound: &mut Bound,
+    engine: Engine,
+) -> Result<(), CliError> {
+    let selection = live.selection;
+    let environment = super::execute::BenchContext {
+        bench: &selection.bench,
+        registry: &selection.registry.snapshot.registry,
+        store,
+    };
+    begin(Output::Live(live), equipment, environment, bound, engine)?.drive()
+}
+fn begin<'a, 'e, 'w>(
+    host: Output<'a, 'e, 'w>,
+    equipment: &'a mut DriverHost,
+    environment: super::execute::BenchContext<'a>,
+    bound: &'a mut Bound,
+    mut engine: Engine,
+) -> Result<Drive<'a, 'e, 'w>, CliError> {
+    let super::execute::BenchContext {
+        bench,
+        registry,
+        store,
+    } = environment;
     let now = equipment.link.now().map_err(CliError::Link)?;
     let effects = engine
         .handle(safety(SafetyInput::SessionOpened {
@@ -86,7 +135,7 @@ pub(super) fn run(
             _ => None,
         })
         .collect();
-    let mut drive = Drive {
+    Ok(Drive {
         host,
         equipment,
         bench,
@@ -108,10 +157,7 @@ pub(super) fn run(
         refused: false,
         emergency: false,
         record_error: None,
-    };
-    let outcome = drive.drive();
-    let power = drive.host.power.changed(false);
-    outcome.and(power)
+    })
 }
 
 impl Drive<'_, '_, '_> {
@@ -134,7 +180,10 @@ impl Drive<'_, '_, '_> {
         loop {
             if let Some(effect) = self.effects.pop_front() {
                 if matches!(effect, Effect::Finished(_)) {
-                    break;
+                    if self.finish_round()? {
+                        break;
+                    }
+                    continue;
                 }
                 self.effect(effect)?;
                 continue;
@@ -149,14 +198,35 @@ impl Drive<'_, '_, '_> {
                 );
                 self.sent(sent, false)?;
             }
-            if self.refused && !self.emergency && self.awaiting_loss.is_empty() {
+            if matches!(self.host, Output::Cli(_))
+                && self.refused
+                && !self.emergency
+                && self.awaiting_loss.is_empty()
+            {
                 break;
             }
             let now = self.now()?;
+            if self.timers.first().is_some_and(|at| *at <= now) {
+                self.timers.retain(|at| *at > now);
+                self.input(safety(SafetyInput::Wake { now }))?;
+                continue;
+            }
+            if self.wait.is_some_and(|at| at <= now) {
+                self.wait = None;
+                self.input(Input::TimeReached { now })?;
+                continue;
+            }
             if self.arm_after_store.as_ref().is_some_and(Vec::is_empty)
                 && self.awaiting_loss.is_empty()
             {
                 self.arm_after_store = None;
+                if let Output::Live(live) = &mut self.host {
+                    live.publish()?;
+                    if let Some(id) = live.normal.take() {
+                        live.reply(id);
+                    }
+                    continue;
+                }
                 let seconds = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_err(|e| error(e.to_string()))?
@@ -182,25 +252,55 @@ impl Drive<'_, '_, '_> {
             let delay = due
                 .map(|at| Duration::from_nanos(at.0.saturating_sub(now.0)))
                 .unwrap_or(Duration::from_millis(crate::CALL_DEADLINE_MS));
-            let bridge = self.host.bridge.as_ref();
+            let host = &mut self.host;
             let event = self
                 .equipment
                 .link
-                .next_controlled(delay, |now, cx| {
-                    bridge.map_or(Poll::Pending, |b| b.poll_signal(cx).map(|s| s.input(now)))
-                })
+                .next_with(
+                    delay,
+                    |_, cx| {
+                        match host {
+                            Output::Cli(host) => host
+                                .bridge
+                                .as_ref()
+                                .map_or(Poll::Pending, |b| b.poll_signal(cx).map(Activity::Signal)),
+                            Output::Live(live) => live.poll(cx),
+                        }
+                        .map(Err)
+                    },
+                    Ok,
+                )
                 .map_err(CliError::Link)?;
             if let Some(event) = event {
-                self.event(event)?;
+                match event {
+                    Ok(link) => self.event(link)?,
+                    Err(Activity::Mail(mail)) => self.mail(mail)?,
+                    Err(Activity::Verified(value)) => self.verified(*value)?,
+                    Err(Activity::Signal(signal)) => {
+                        if let Output::Live(live) = &mut self.host {
+                            if matches!(signal, crate::run_bridge::Signal::Lost(_)) {
+                                // The mailbox reports actual channel loss once, also while idle.
+                                if live.shutdown {
+                                    continue;
+                                }
+                                live.shutdown = true;
+                            }
+                            if matches!(
+                                signal,
+                                crate::run_bridge::Signal::Console(
+                                    crate::ConsoleSignal::Close
+                                        | crate::ConsoleSignal::Logoff
+                                        | crate::ConsoleSignal::Shutdown
+                                )
+                            ) {
+                                live.shutdown = true;
+                            }
+                            live.invalidate_work();
+                        }
+                        self.input(signal.input(self.now()?))?;
+                    }
+                }
                 continue;
-            }
-            let now = self.now()?;
-            if self.timers.first().is_some_and(|at| *at <= now) {
-                self.timers.retain(|at| *at > now);
-                self.input(safety(SafetyInput::Wake { now }))?;
-            } else if self.wait.is_some_and(|at| at <= now) {
-                self.wait = None;
-                self.input(Input::TimeReached { now })?;
             }
         }
         match self.record_error.take() {
@@ -241,14 +341,19 @@ impl Drive<'_, '_, '_> {
                 if self.record_error.is_some() {
                     return Ok(());
                 }
-                if let Err(e) = self.host.power.recorded(&body) {
+                let write = match &mut self.host {
+                    Output::Cli(host) => host
+                        .power
+                        .recorded(&body)
+                        .and_then(|()| host.append(&body).map_err(|e| host.store_failed(e))),
+                    Output::Live(live) => live.record(&body),
+                };
+                if let Err(e) = write {
                     return self.storage_failed(e);
                 }
-                if let Err(e) = self.host.append(&body) {
-                    let e = self.host.store_failed(e);
-                    return self.storage_failed(e);
-                }
-                if let EventBody::Arm(arm) = body {
+                if let EventBody::Arm(arm) = body
+                    && matches!(self.host, Output::Cli(_))
+                {
                     match arm.state {
                         ArmState::Armed => {
                             let opened = self
@@ -266,8 +371,20 @@ impl Drive<'_, '_, '_> {
                 }
             }
             Effect::Capture { handle, body } if self.record_error.is_none() => {
-                if let Err(e) = self.host.store.append_attachment(&handle, &body) {
-                    let e = self.host.store_failed(e);
+                let written = match &mut self.host {
+                    Output::Cli(host) => host
+                        .store
+                        .append_attachment(&handle, &body)
+                        .map_err(|e| host.store_failed(e)),
+                    Output::Live(live) => live
+                        .running
+                        .as_mut()
+                        .ok_or_else(|| error("실행 없는 첨부 기록"))?
+                        .store
+                        .append_attachment(&handle, &body)
+                        .map_err(CliError::Store),
+                };
+                if let Err(e) = written {
                     self.storage_failed(e)?;
                 }
             }
@@ -286,6 +403,9 @@ impl Drive<'_, '_, '_> {
                             end: now,
                         },
                     });
+                }
+                if let Output::Live(live) = &mut self.host {
+                    super::observation::call(&mut live.report, call.parts(), None);
                 }
                 let sent = self.equipment.link.invoke(&name, call, deadline_ms);
                 if let Some(ticket) = self.sent(sent, true)? {
@@ -341,6 +461,9 @@ impl Drive<'_, '_, '_> {
                     SafetyEffect::Safe { .. } | SafetyEffect::EndAdapter { .. }
                 ) {
                     self.emergency = true;
+                    if let Output::Live(live) = &mut self.host {
+                        live.begin_safety()?;
+                    }
                     self.arm_after_store = None;
                     self.wait = None;
                 }
@@ -351,6 +474,12 @@ impl Drive<'_, '_, '_> {
                     | SafetyEffect::StorePlan { device, .. } => Some(device.clone()),
                     _ => None,
                 };
+                if let SafetyEffect::StorePlan { device, .. } = &other
+                    && let Some(waiting) = &mut self.arm_after_store
+                    && !waiting.contains(device)
+                {
+                    waiting.push(device.clone());
+                }
                 let sent = self.equipment.link.safety_at(now, other);
                 if self.sent(sent, request.is_some())?.is_some()
                     && let Some(device) = request
@@ -501,11 +630,13 @@ impl Drive<'_, '_, '_> {
     fn event(&mut self, event: LinkEvent) -> Result<(), CliError> {
         let now = self.now()?;
         match event {
-            LinkEvent::Diagnostic { bytes, .. } => self
-                .host
-                .err
-                .write_all(&bytes)
-                .map_err(|e| error(e.to_string()))?,
+            LinkEvent::Diagnostic { bytes, .. } => {
+                let writer: &mut dyn std::io::Write = match &mut self.host {
+                    Output::Cli(h) => h.err,
+                    Output::Live(l) => &mut l.diagnostics,
+                };
+                writer.write_all(&bytes).map_err(|e| error(e.to_string()))?;
+            }
             LinkEvent::Engine(input) => {
                 self.input(input)?;
             }
@@ -611,14 +742,18 @@ impl Drive<'_, '_, '_> {
                             .type_by_id(&self.route(&call.role)?.type_id)
                             .and_then(|k| k.reading(&call.member))
                             .map(crate::link_schema::reading);
+                        let value = reply::invoked(
+                            &message,
+                            call.kind,
+                            decl.as_ref(),
+                            self.registry.units(),
+                        );
+                        if let Output::Live(live) = &mut self.host {
+                            super::observation::call(&mut live.report, &call, Some(&value));
+                        }
                         Input::Reply {
                             serial: call.serial,
-                            reply: reply::invoked(
-                                &message,
-                                call.kind,
-                                decl.as_ref(),
-                                self.registry.units(),
-                            ),
+                            reply: value,
                             at,
                         }
                     }
@@ -688,3 +823,5 @@ impl Drive<'_, '_, '_> {
         Ok(())
     }
 }
+
+mod live;

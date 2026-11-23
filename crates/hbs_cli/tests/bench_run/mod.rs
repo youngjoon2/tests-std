@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod interactive;
 mod loss;
 use crate::support;
 use hbs_cli::{BenchRunRequest, Install, ProbeCode, SafeCode};

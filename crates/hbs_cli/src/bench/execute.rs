@@ -122,37 +122,15 @@ pub(crate) fn execute(
         }
         Err(error) => return Err(CliError::Engine(error)),
     }
-    let needed = bench.devices.iter().filter(|d| {
-        wires
-            .iter()
-            .any(|w| w.target.value.device == d.name && fitted.contains(&w.role))
-    });
-    let requested: Result<_, CliError> = (|| {
-        super::distinct_ports(needed.clone()).map_err(error)?;
-        let mut drivers = Vec::new();
-        let mut targets = Vec::new();
-        let mut opens = Vec::new();
-        for device in needed {
-            let driver =
-                BenchDriver::select(device, &inputs.drivers, &inputs.packs, &registry, install)?;
-            let roles = inputs
-                .profile
-                .roles
-                .iter()
-                .filter(|r| {
-                    wires
-                        .iter()
-                        .any(|w| w.role == r.name && w.target.value.device == device.name)
-                })
-                .collect::<Vec<_>>();
-            let effective = driver.target(&roles, registry.units())?;
-            opens.push(driver.open_request(&effective, registry.units())?);
-            targets.push((device.name.clone(), effective));
-            drivers.push(driver);
-        }
-        Ok((drivers, targets, opens))
-    })();
-    let (drivers, targets, opens) = match requested {
+    let declarations = Declarations {
+        bench: &bench,
+        profile: &inputs.profile,
+        registry: &registry,
+        drivers: &inputs.drivers,
+        packs: &inputs.packs,
+        install,
+    };
+    let opening = match declarations.prepare(&fitted) {
         Ok(values) => values,
         Err(e) => {
             return refused(
@@ -165,54 +143,20 @@ pub(crate) fn execute(
     };
     let store = hbs_machine_store::write::MachineStore::open_writer(root.clone())
         .map_err(|e| CliError::Machine(Box::new(e)))?;
-    let mut equipment = match DriverHost::start(&drivers, root, host.store.run().into(), host.err) {
-        Ok(h) => h,
+    let (equipment, bound, _) = match declarations.open(
+        opening,
+        &fitted,
+        OpeningOwner {
+            root,
+            label: host.store.run().into(),
+            permit: Some(&request.permit),
+            header: Some(&mut header),
+            available: &|| true,
+        },
+        host.err,
+    ) {
+        Ok(connected) => connected,
         Err(e) => return open_failed(host, header, e),
-    };
-    let prepared = (|| {
-        let mut opened = Vec::new();
-        for (driver, open) in drivers.iter().zip(&opens) {
-            let explicit = wires
-                .iter()
-                .filter(|w| w.target.value.device == driver.device.name)
-                .filter_map(|w| match w.target.value.rest.as_slice() {
-                    [ep, _] => Some(ep.as_str()),
-                    [ep] if !driver.declaration.per_channel => Some(ep.as_str()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            opened.push(equipment.open(
-                driver,
-                open.clone(),
-                &explicit,
-                registry.units(),
-                host.err,
-            )?);
-        }
-        bind(
-            &mut equipment,
-            &bench,
-            &inputs,
-            &fitted,
-            OpenEquipment {
-                drivers: &drivers,
-                facts: &opened,
-                opens: &opens,
-                targets,
-            },
-            (root, &request.permit),
-            &mut header,
-        )
-    })();
-    let bound = match prepared {
-        Ok(b) => b,
-        Err(e) => {
-            let failure = match equipment.finish(Err::<(), _>(e), host.err) {
-                Err(failure) => failure,
-                Ok(()) => unreachable!("finish preserves the opening error"),
-            };
-            return open_failed(host, header, failure);
-        }
     };
     let engine = Engine::new(
         plan,
@@ -238,6 +182,133 @@ pub(crate) fn execute(
     )
 }
 
+pub(super) struct Declarations<'a> {
+    pub bench: &'a Bench,
+    pub profile: &'a hbs_bench::DutProfile,
+    pub registry: &'a hbs_catalog::Registry,
+    pub drivers: &'a [hbs_files::LoadedDescriptor],
+    pub packs: &'a [crate::loader::PackFiles],
+    pub install: &'a Install,
+}
+pub(super) struct Opening<'a> {
+    drivers: Vec<BenchDriver<'a>>,
+    targets: Vec<(Name, target::Target)>,
+    opens: Vec<hbs_wire::device::DeviceOpen>,
+}
+pub(super) struct OpeningOwner<'a> {
+    pub root: &'a StoreRoot,
+    pub label: String,
+    pub permit: Option<&'a Name>,
+    pub header: Option<&'a mut Header>,
+    pub available: &'a dyn Fn() -> bool,
+}
+impl<'a> Declarations<'a> {
+    pub(super) fn prepare(&self, fitted: &[Name]) -> Result<Opening<'a>, CliError> {
+        let bench = self.bench;
+        let wires = hbs_bench::wires_for(bench, &self.profile.name);
+        let needed = bench.devices.iter().filter(|d| {
+            wires
+                .iter()
+                .any(|w| w.target.value.device == d.name && fitted.contains(&w.role))
+        });
+        super::distinct_ports(needed.clone()).map_err(error)?;
+        let mut drivers = Vec::new();
+        let mut targets = Vec::new();
+        let mut opens = Vec::new();
+        for device in needed {
+            let driver = BenchDriver::select(
+                device,
+                self.drivers,
+                self.packs,
+                self.registry,
+                self.install,
+            )?;
+            let roles = self
+                .profile
+                .roles
+                .iter()
+                .filter(|r| {
+                    wires
+                        .iter()
+                        .any(|w| w.role == r.name && w.target.value.device == device.name)
+                })
+                .collect::<Vec<_>>();
+            let effective = driver.target(&roles, self.registry.units())?;
+            opens.push(driver.open_request(&effective, self.registry.units())?);
+            targets.push((device.name.clone(), effective));
+            drivers.push(driver);
+        }
+        Ok(Opening {
+            drivers,
+            targets,
+            opens,
+        })
+    }
+    pub(super) fn open(
+        &self,
+        opening: Opening<'a>,
+        fitted: &[Name],
+        owner: OpeningOwner<'_>,
+        err: &mut dyn std::io::Write,
+    ) -> Result<(DriverHost, Bound, Vec<reply::DeviceFacts>), CliError> {
+        let OpeningOwner {
+            root,
+            label,
+            permit,
+            header,
+            available,
+        } = owner;
+        let Opening {
+            drivers,
+            targets,
+            opens,
+        } = opening;
+        let wires = hbs_bench::wires_for(self.bench, &self.profile.name);
+        let mut equipment = DriverHost::start(&drivers, root, label, err)?;
+        let prepared = (|| {
+            let mut opened = Vec::new();
+            for (driver, open) in drivers.iter().zip(&opens) {
+                if !available() {
+                    return Err(error("장비 열기 전 제어 통로 종료"));
+                }
+                let explicit = wires
+                    .iter()
+                    .filter(|w| w.target.value.device == driver.device.name)
+                    .filter_map(|w| match w.target.value.rest.as_slice() {
+                        [ep, _] => Some(ep.as_str()),
+                        [ep] if !driver.declaration.per_channel => Some(ep.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                opened.push(equipment.open(
+                    driver,
+                    open.clone(),
+                    &explicit,
+                    self.registry.units(),
+                    err,
+                )?);
+            }
+            bind(
+                &mut equipment,
+                self,
+                fitted,
+                OpenEquipment {
+                    drivers: &drivers,
+                    facts: &opened,
+                    opens: &opens,
+                    targets,
+                },
+                (root, permit),
+                header,
+            )
+            .map(|bound| (bound, opened))
+        })();
+        match prepared {
+            Ok((bound, opened)) => Ok((equipment, bound, opened)),
+            Err(e) => equipment.finish(Err(e), err),
+        }
+    }
+}
 pub(super) struct BenchContext<'a> {
     pub bench: &'a Bench,
     pub registry: &'a hbs_catalog::Registry,
@@ -271,31 +342,7 @@ pub(super) fn run_bound(
             engine.map_err(CliError::Engine)?,
         )
     })();
-    let mut closed = Ok(());
-    for (device, _) in bound.handles.iter().rev() {
-        if bound
-            .possibly_live
-            .iter()
-            .any(|channel| channel.device == *device)
-        {
-            // Closing the device discards its stored safety plan. finish() delivers EOF.
-            continue;
-        }
-        let Some((name, handle)) = equipment.link.open_handle(device) else {
-            continue;
-        };
-        if let Err(e) = connection::close(&mut equipment.link, &name, &handle, host.err) {
-            crate::text::say(
-                host.err,
-                &format!(
-                    "장비 {} 닫기: {}",
-                    name.as_str(),
-                    crate::text::bench_error(&e)
-                ),
-            );
-            closed = Err(e);
-        }
-    }
+    let closed = close_bound(&mut equipment, &bound, host.err, |_| true);
     if let Err(cause) = equipment.finish(outcome.and(closed), host.err) {
         crate::text::say(
             host.err,
@@ -305,6 +352,41 @@ pub(super) fn run_bound(
         return Err(CliError::IncompleteBench(Box::new(cause)));
     }
     host.tail()
+}
+
+pub(super) fn close_bound(
+    equipment: &mut DriverHost,
+    bound: &Bound,
+    err: &mut dyn std::io::Write,
+    eligible: impl Fn(&Name) -> bool,
+) -> Result<(), CliError> {
+    let mut closed = Ok(());
+    for (device, _) in bound.handles.iter().rev() {
+        if !eligible(device)
+            || bound
+                .possibly_live
+                .iter()
+                .any(|channel| channel.device == *device)
+        {
+            // Closing the device discards its stored safety plan. finish() delivers EOF.
+            continue;
+        }
+        let Some((name, handle)) = equipment.link.open_handle(device) else {
+            continue;
+        };
+        if let Err(e) = connection::close(&mut equipment.link, &name, &handle, err) {
+            crate::text::say(
+                err,
+                &format!(
+                    "장비 {} 닫기: {}",
+                    name.as_str(),
+                    crate::text::bench_error(&e)
+                ),
+            );
+            closed = Err(e);
+        }
+    }
+    closed
 }
 
 fn open_failed(host: &mut Host<'_, '_>, header: Header, e: CliError) -> Result<(), CliError> {
@@ -326,23 +408,27 @@ fn open_failed(host: &mut Host<'_, '_>, header: Header, e: CliError) -> Result<(
     host.tail()
 }
 
-fn identity(facts: &reply::DeviceFacts, device: &hbs_bench::Device) -> DeviceIdentity {
-    let state = match hbs_bench::identity_state(&device.expect, &facts.reported) {
+pub(super) fn identity_of(
+    name: &str,
+    expect: &[(Name, String)],
+    observed: &ReportedIdentity,
+) -> DeviceIdentity {
+    let state = match hbs_bench::identity_state(expect, observed) {
         IdentityState::Matched => IdentityLabel::Matched,
         IdentityState::NotDeclared => IdentityLabel::NotDeclared,
         IdentityState::Unverifiable => IdentityLabel::Unverifiable,
         IdentityState::Mismatched { .. } => IdentityLabel::Mismatched,
     };
-    let reported = match &facts.reported {
+    let reported = match observed {
         ReportedIdentity::Fields(f) => IdentityReport::Fields(f.clone()),
         ReportedIdentity::Absent => IdentityReport::Absent,
         ReportedIdentity::NoQuery => IdentityReport::NoQuery,
         ReportedIdentity::Unreadable { raw } => IdentityReport::Unreadable { raw: raw.clone() },
     };
     DeviceIdentity {
-        device: device.name.as_str().into(),
+        device: name.into(),
         state,
-        expected: device.expect.clone(),
+        expected: expect.to_vec(),
         reported,
     }
 }
@@ -355,12 +441,11 @@ struct OpenEquipment<'a, 'b> {
 }
 fn bind(
     equipment: &mut DriverHost,
-    bench: &Bench,
-    inputs: &Inputs,
+    declarations: &Declarations<'_>,
     fitted: &[Name],
     opened: OpenEquipment<'_, '_>,
-    permission: (&StoreRoot, &Name),
-    header: &mut Header,
+    permission: (&StoreRoot, Option<&Name>),
+    mut header: Option<&mut Header>,
 ) -> Result<Bound, CliError> {
     let (root, permit_id) = permission;
     let OpenEquipment {
@@ -369,8 +454,9 @@ fn bind(
         opens,
         targets,
     } = opened;
-    let profile = &inputs.profile;
-    let registry = &inputs.snapshot.registry;
+    let bench = declarations.bench;
+    let profile = declarations.profile;
+    let registry = declarations.registry;
     let mut selected_profile = profile.clone();
     selected_profile.roles.retain(|r| fitted.contains(&r.name));
     let types = selected_profile
@@ -443,7 +529,7 @@ fn bind(
             common_counter: false,
             job,
         });
-        let id = identity(f, d.device);
+        let id = identity_of(d.device.name.as_str(), &d.device.expect, &f.reported);
         notes.push(IdentityNote {
             device: name.clone(),
             state: id.state.as_str().into(),
@@ -543,7 +629,7 @@ fn bind(
         bench: bench.name.clone(),
         profile: profile.name.clone(),
         fingerprint: hbs_files::digest(fingerprint.as_bytes()),
-        test_bundle: Some(header.input_digest.clone()),
+        test_bundle: header.as_ref().map(|h| h.input_digest.clone()),
         connections,
         devices,
     };
@@ -551,7 +637,7 @@ fn bind(
         .iter()
         .map(|d| d.evidence.clone())
         .collect::<Vec<_>>();
-    let permit = crate::session_evidence(root, &mut session, &sources, Some(permit_id))?;
+    let permit = crate::session_evidence(root, &mut session, &sources, permit_id)?;
     for ((d, open), description) in drivers.iter().zip(opens).zip(&session.devices) {
         equipment
             .link
@@ -572,22 +658,24 @@ fn bind(
                 },
             )
             .map_err(CliError::Link)?;
-        for role in &mut header.roles {
+        for role in header.as_deref_mut().into_iter().flat_map(|h| &mut h.roles) {
             if description.roles.iter().any(|r| r.role == role.role) {
                 role.driver = Some(d.device.driver.value.as_str().into());
                 role.verification = description.verification.clone();
             }
         }
     }
-    header.bench = Some(Box::new(BenchHeader {
-        devices: identities,
-    }));
-    header.arming = Some(Box::new(ArmingHeader {
-        rehearsal: false,
-        permit: Some(permit_id.as_str().into()),
-        fingerprint: session.fingerprint.clone(),
-        jobs: session.connections.iter().map(|c| c.job.clone()).collect(),
-    }));
+    if let Some(header) = header {
+        header.bench = Some(Box::new(BenchHeader {
+            devices: identities,
+        }));
+        header.arming = Some(Box::new(ArmingHeader {
+            rehearsal: false,
+            permit: permit_id.map(|id| id.as_str().into()),
+            fingerprint: session.fingerprint.clone(),
+            jobs: session.connections.iter().map(|c| c.job.clone()).collect(),
+        }));
+    }
     Ok(Bound {
         session,
         permit,
