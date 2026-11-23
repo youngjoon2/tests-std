@@ -116,7 +116,10 @@ impl RunPanel {
                 && let Err(e) = &st.engine
             {
                 disabled(&e.to_string())
-            } else if !matches!(st.session, SessionState::Idle | SessionState::Ended(_)) {
+            } else if !matches!(
+                st.session,
+                SessionState::Idle | SessionState::Ended(_) | SessionState::Ready
+            ) {
                 disabled("엔진 세션이 열려 있음")
             } else {
                 ActionState::Enabled

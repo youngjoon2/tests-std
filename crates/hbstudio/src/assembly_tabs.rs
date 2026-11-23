@@ -232,6 +232,27 @@ impl Assembly {
         let navigator = self.models.navigator.clone();
         let kind = analysis.as_ref().and_then(|_| TabViews::of(&snapshot.path));
         let fixed = self.fixed.clone();
+        let form_kind = snapshot
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| {
+                if n.ends_with(".dut.toml") {
+                    Some(true)
+                } else if n.ends_with(".bench.toml") {
+                    Some(false)
+                } else {
+                    None
+                }
+            });
+        let form_services = self
+            .models
+            .registries()
+            .map(|regs| (regs.clone(), self.models.station.clone()));
+        let source_preferred = source || !matches!(target, NavTarget::Start);
+        let default_form = form_kind.is_some() && form_services.is_some() && !source_preferred;
+        let mut form_events = Vec::new();
+        let self_weak = cx.weak_entity();
         let opened = self.in_main_window(cx, |shell, window, cx| {
             let (document_tab, steps, diagram) = if let (Some(analysis), Some(kind)) =
                 (analysis, kind)
@@ -243,6 +264,72 @@ impl Assembly {
                     cx,
                 );
                 let mut rest = Vec::new();
+                if let Some(is_dut) = form_kind
+                    && let Some((registries, station)) = form_services
+                {
+                    let weak = self_weak.clone();
+                    if is_dut {
+                        let services = hbs_view_dut::DutServices {
+                            documents: documents.clone(),
+                            registries,
+                            station,
+                        };
+                        let form = cx.new(|cx| {
+                            hbs_view_dut::DutView::new(
+                                services,
+                                id,
+                                appearance.clone(),
+                                0,
+                                window,
+                                cx,
+                            )
+                        });
+                        form_events.push(cx.subscribe(
+                            &form,
+                            move |_, _: &hbs_view_dut::DutEvent, cx| {
+                                let _ = weak.update(cx, |a, cx| {
+                                    let _ = a.try_show_document(id, &NavTarget::Start, true, cx);
+                                });
+                            },
+                        ));
+                        rest.push(hbs_shell::Subview::new(
+                            fixed.form_id.clone(),
+                            fixed.form_label.clone(),
+                            form,
+                            cx,
+                        ));
+                    } else {
+                        let services = hbs_view_bench::BenchEditorServices {
+                            documents: documents.clone(),
+                            registries,
+                            station,
+                        };
+                        let form = cx.new(|cx| {
+                            hbs_view_bench::BenchEditor::new(
+                                services,
+                                id,
+                                appearance.clone(),
+                                0,
+                                window,
+                                cx,
+                            )
+                        });
+                        form_events.push(cx.subscribe(
+                            &form,
+                            move |_, _: &hbs_view_bench::BenchEditorEvent, cx| {
+                                let _ = weak.update(cx, |a, cx| {
+                                    let _ = a.try_show_document(id, &NavTarget::Start, true, cx);
+                                });
+                            },
+                        ));
+                        rest.push(hbs_shell::Subview::new(
+                            fixed.form_id.clone(),
+                            fixed.form_label.clone(),
+                            form,
+                            cx,
+                        ));
+                    }
+                }
                 let (steps, diagram) = if kind == TabViews::Script {
                     let service = hbs_view_steps::StepsServices::new(
                         documents.clone(),
@@ -292,6 +379,11 @@ impl Assembly {
             shell.update(cx, |shell, cx| {
                 shell.open_tab(document_tab.tooltip(tooltip).dirty(dirty), window, cx)
             })?;
+            if default_form {
+                shell.update(cx, |shell, cx| {
+                    shell.set_subview(&tab, &fixed.form_id, window, cx)
+                })?;
+            }
             Ok::<_, TabError>((
                 view.update(cx, |view, cx| view.reveal(target, window, cx)),
                 steps,
@@ -304,6 +396,7 @@ impl Assembly {
                     self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
                 }
                 let mut subscriptions = vec![notices];
+                subscriptions.extend(form_events);
                 if let Some(view) = &steps {
                     subscriptions.push(cx.subscribe(view, |this, _, event, cx| {
                         let hbs_view_steps::StepsEvent::Notice(message) = event;
@@ -550,6 +643,9 @@ impl Assembly {
     /// a pending close ended before the question (49.5 item 5).
     pub(super) fn prompt_event(&mut self, event: &PromptEvent, cx: &mut Context<Self>) {
         let PromptEvent::Answered { id, choice } = event;
+        if self.bench_answer(id, *choice, cx) {
+            return;
+        }
         let Some(question) = self.prompts.remove(id) else {
             return;
         };

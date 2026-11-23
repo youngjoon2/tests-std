@@ -115,6 +115,7 @@ impl Assembly {
             return;
         }
         let previous = self.runtime.last_phase.replace(observed);
+        self.refresh_choices(cx);
         if previous.is_none_or(|(id, _)| id != current.id) {
             if self.runtime.dialog.is_some() {
                 self.runtime.reveal_after_close = true;

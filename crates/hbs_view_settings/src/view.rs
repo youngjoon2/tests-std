@@ -55,6 +55,7 @@ pub struct SettingsServices {
 /// What the view asks of the assembly.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SettingsViewEvent {
+    MakeSafe,
     /// `escape` or `ctrl-w` in the settings window: close the window.
     CloseRequested,
     /// The button `설정 파일 열기`: open the settings file as a document in the main window.
@@ -111,6 +112,8 @@ struct Control {
 /// category (or of the search) on the right, banners on top. A gpui entity that emits
 /// [`SettingsViewEvent`].
 pub struct SettingsView {
+    bench_status: Option<SharedString>,
+    bench_focus: FocusHandle,
     services: SettingsServices,
     appearance: Entity<UiAppearance>,
     /// The last snapshot of the settings service (49.3 item 5).
@@ -169,6 +172,12 @@ fn fixed<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {
 }
 
 impl SettingsView {
+    pub fn set_bench_status(&mut self, status: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.bench_status != status {
+            self.bench_status = status;
+            cx.notify();
+        }
+    }
     /// A view over `services`, drawn with `appearance` (the settings window's own). It does
     /// not fail (plan G-7). The assembly builds it when it opens the settings window. It asks
     /// the service to read the file again once (49.3 item 2).
@@ -292,6 +301,8 @@ impl SettingsView {
             })
         };
         let mut view = SettingsView {
+            bench_status: None,
+            bench_focus: focus_handle(0, cx),
             services,
             appearance,
             snapshot,
@@ -1090,6 +1101,26 @@ impl Render for SettingsView {
         for (index, banner) in self.prepared.banners.iter().enumerate() {
             root = root.child(self.banner_element(index, banner, style, cx));
         }
-        root.child(div().flex().flex_1().min_h_0().child(left).child(right))
+        root = root.child(div().flex().flex_1().min_h_0().child(left).child(right));
+        if let Some(status) = &self.bench_status {
+            let weak = cx.weak_entity();
+            root = root.child(
+                div()
+                    .flex()
+                    .child(
+                        Button::new(
+                            "settings-bench-safe",
+                            "안전 상태로",
+                            &self.bench_focus,
+                            self.appearance.clone(),
+                        )
+                        .on_activate(move |_, cx| {
+                            let _ = weak.update(cx, |_, cx| cx.emit(SettingsViewEvent::MakeSafe));
+                        }),
+                    )
+                    .child(status.clone()),
+            );
+        }
+        root
     }
 }

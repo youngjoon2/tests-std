@@ -23,9 +23,6 @@ fn panel_and_settings_show_the_simulation_stage_and_share_the_supplied_models(
         assert_eq!(v.services().context(), services.context());
         assert!(v.document().is_some());
         assert_eq!(v.frame().target, "시뮬레이션 실행");
-        assert_eq!(
-            v.frame().bench,
-            "쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)"
-        );
+        assert_eq!(v.frame().bench, "쓸 수 없음(연결된 벤치 없음)");
     });
 }

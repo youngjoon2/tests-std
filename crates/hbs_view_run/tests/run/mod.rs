@@ -250,16 +250,11 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
             .is_some()
     );
     assert!(
-        s.v.debug_bounds(
-            "status:triangle-alert.svg:쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)"
-        )
-        .is_some()
+        s.v.debug_bounds("status:triangle-alert.svg:쓸 수 없음(연결된 벤치 없음)")
+            .is_some()
     );
     assert_eq!(frame.target, "시뮬레이션 실행");
-    assert_eq!(
-        frame.bench,
-        "쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)"
-    );
+    assert_eq!(frame.bench, "쓸 수 없음(연결된 벤치 없음)");
     let choices = frame.choices.unwrap();
     assert!(choices.iter().any(|c| c.scope == Some(RunScope::File)));
     assert!(
@@ -308,7 +303,7 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let tree_focus =
         s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
     s.v.update(|w, cx| tree_focus.focus(w, cx));
-    s.v.simulate_keystrokes("end enter");
+    s.v.simulate_keystrokes("end up up enter");
     draw(&mut s.v);
     let expected = s.root.join("example.dut.toml");
     assert_eq!(

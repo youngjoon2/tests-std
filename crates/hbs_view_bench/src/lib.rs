@@ -25,6 +25,7 @@ use std::{collections::HashSet, rc::Rc, sync::Arc};
 pub enum BenchAction {
     Setup,
     OpenDocument,
+    PickDocument,
     Preflight,
     Discover,
     Connect,
@@ -35,8 +36,9 @@ pub enum BenchAction {
     IssuePermit,
 }
 impl BenchAction {
-    const ITEMS: [(Self, &'static str, &'static str); 10] = [
+    const ITEMS: [(Self, &'static str, &'static str); 11] = [
         (Self::Setup, "bench-setup", "벤치 설정"),
+        (Self::PickDocument, "bench-choose", "벤치 파일 고르기"),
         (Self::OpenDocument, "bench-page", "벤치 쪽"),
         (Self::Discover, "bench-discover", "탐색"),
         (Self::Preflight, "bench-inspect", "사전 점검"),
@@ -48,7 +50,7 @@ impl BenchAction {
         (Self::Close, "bench-close", "연결 닫기"),
     ];
     pub fn enabled(self, s: &BenchSnapshot) -> bool {
-        let fresh = !s.stale && s.pending.is_none();
+        let fresh = !s.stale && !s.selection_changed && s.pending.is_none();
         let state = s
             .observation
             .as_deref()
@@ -57,6 +59,7 @@ impl BenchAction {
         let armed = state == Some(&Known::Known(BenchPhase::Armed));
         match self {
             Self::OpenDocument => true,
+            Self::PickDocument => s.connection.is_none() && s.pending.is_none(),
             Self::Setup | Self::Preflight | Self::Connect | Self::Discover => {
                 fresh && s.connection.is_none()
             }
@@ -87,8 +90,8 @@ impl BenchAction {
 pub struct BenchPanel {
     tree: Entity<Tree>,
     look: Entity<UiAppearance>,
-    focus: [FocusHandle; 10],
-    enabled: [bool; 10],
+    focus: [FocusHandle; 11],
+    enabled: [bool; 11],
     detail: Option<SharedString>,
     report: Option<Arc<BenchObservation>>,
     collapsed: Arc<HashSet<SharedString>>,
@@ -128,7 +131,7 @@ impl BenchPanel {
             tree,
             look,
             focus: std::array::from_fn(|i| hbs_ui::focus_handle(tab_index + 1 + i as isize, cx)),
-            enabled: [false; 10],
+            enabled: [false; 11],
             detail: None,
             report: None,
             collapsed: Arc::default(),
@@ -148,7 +151,7 @@ impl BenchPanel {
         panel
     }
     fn refresh(&mut self, snapshot: &BenchSnapshot, cx: &mut Context<Self>) {
-        self.status = if snapshot.stale {
+        self.status = if snapshot.stale || snapshot.selection_changed {
             "낡음 · 상태 알 수 없음".into()
         } else if let Some(r) = &snapshot.observation {
             if r.closed {
@@ -164,6 +167,7 @@ impl BenchPanel {
             .as_ref()
             .filter(|r| {
                 !snapshot.stale
+                    && !snapshot.selection_changed
                     && !r.closed
                     && Some(r.session) == snapshot.connection
                     && r.state == Known::Known(BenchPhase::Armed)

@@ -101,6 +101,24 @@ impl Shell {
 
     /// Publishes the host's current connection generation. A change invalidates any
     /// in-flight answer for an older session, including windows waiting for document saves.
+    pub fn set_context_choices(
+        &mut self,
+        labels: [gpui::SharedString; 3],
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let next = Some((labels, enabled));
+        if self.choice_labels != next {
+            self.choice_labels = next;
+            cx.notify();
+        }
+    }
+    pub fn set_bench_status(&mut self, status: Option<gpui::SharedString>, cx: &mut Context<Self>) {
+        if self.bench_status != status {
+            self.bench_status = status;
+            cx.notify();
+        }
+    }
     pub fn set_connected_bench(
         &mut self,
         session: Option<u64>,

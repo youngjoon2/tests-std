@@ -98,6 +98,7 @@ impl Look {
 
 /// What the factories of the main window share with the assembly.
 pub(super) struct WindowParts {
+    pub(super) bench: RefCell<Option<Entity<hbs_view_bench::BenchPanel>>>,
     pub(super) welcome: RefCell<Option<Entity<hbs_view_welcome::WelcomeView>>>,
     pub(super) run: RefCell<Option<Entity<hbs_view_run::RunPanel>>>,
     pub(super) results: RefCell<Option<Entity<hbs_view_results::ResultsView>>>,
@@ -119,6 +120,7 @@ impl WindowParts {
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
+            bench: RefCell::default(),
             welcome: RefCell::default(),
             run: RefCell::default(),
             results: RefCell::default(),
@@ -181,6 +183,10 @@ pub(super) struct Fixed {
     pub(super) view_labels: [OneLine; 3],
     pub(super) dut_finder: FinderId,
     pub(super) dut_placeholder: OneLine,
+    pub(super) bench_finder: FinderId,
+    pub(super) bench_placeholder: OneLine,
+    pub(super) form_id: hbs_shell::SubviewId,
+    pub(super) form_label: OneLine,
     pub(super) finder: FinderId,
     pub(super) finder_placeholder: OneLine,
     pub(super) finder_empty: OneLine,
@@ -215,6 +221,11 @@ impl Fixed {
             view_labels: [line("원문")?, line("단계")?, line("다이어그램")?],
             dut_finder: FinderId::new(crate::COMMAND_PICK_DUT)
                 .ok_or(RegistrationError::EmptyName)?,
+            bench_finder: FinderId::new("hbstudio.pick-bench")
+                .ok_or(RegistrationError::EmptyName)?,
+            bench_placeholder: line("벤치 파일 고르기")?,
+            form_id: view_id("hbstudio.view.form")?,
+            form_label: line("설정 항목")?,
             dut_placeholder: line("DUT 프로필 고르기")?,
             finder: FinderId::new(FILE_FINDER).ok_or(RegistrationError::EmptyName)?,
             finder_placeholder: line(FINDER_PLACEHOLDER)?,
@@ -325,6 +336,19 @@ pub(super) fn registry(
             },
         ))?;
     }
+    let parts_bench = Rc::clone(parts);
+    let station = models.station.clone();
+    registry.add_panel(Panel::new(
+        "hbstudio.panel.bench",
+        "벤치",
+        Region::Left,
+        move |w, cx| {
+            let look = parts_bench.appearance(w, cx);
+            let view = cx.new(|cx| hbs_view_bench::BenchPanel::new(station, look, 0, cx));
+            *parts_bench.bench.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
     let results_services = hbs_view_results::ResultsServices::new(
         models.runs.clone(),
         models.documents.clone(),

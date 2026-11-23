@@ -26,22 +26,25 @@ pub(super) struct FileList {
     root: Arc<Path>,
     items: Arc<[FinderItem]>,
     profiles: Arc<[FinderItem]>,
+    benches: Arc<[FinderItem]>,
     /// The relative path of each item, by its id.
-    paths: HashMap<SharedString, (Arc<Path>, bool)>,
+    paths: HashMap<SharedString, (Arc<Path>, Option<hbs_workspace::FileKind>)>,
     /// The scan stopped at its entry bound (`ScanState::Truncated`).
     truncated: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum FinderKind {
+pub(super) enum FinderKind {
     File,
     Dut,
+    Bench,
 }
 impl FinderKind {
     fn items(self, list: &FileList) -> Arc<[FinderItem]> {
         match self {
             Self::File => list.items.clone(),
             Self::Dut => list.profiles.clone(),
+            Self::Bench => list.benches.clone(),
         }
     }
 }
@@ -66,6 +69,7 @@ fn build_list(snapshot: &ProjectSnapshot) -> FileList {
     let files = snapshot.files();
     let mut items = Vec::with_capacity(files.len());
     let mut profiles = Vec::new();
+    let mut benches = Vec::new();
     let mut paths = HashMap::with_capacity(files.len());
     for file in files.iter() {
         // Every file names an entry of its snapshot (`ProjectSnapshot::new` checks).
@@ -93,14 +97,19 @@ fn build_list(snapshot: &ProjectSnapshot) -> FileList {
         if is_profile {
             profiles.push(item.clone());
         }
+        let kind = snapshot.kind(file.entry);
+        if kind == Some(hbs_workspace::FileKind::Bench) {
+            benches.push(item.clone());
+        }
         items.push(item);
-        paths.insert(id, (Arc::clone(&entry.path), is_profile));
+        paths.insert(id, (Arc::clone(&entry.path), kind));
     }
     FileList {
         generation: snapshot.generation(),
         root: Arc::clone(snapshot.root()),
         items: items.into(),
         profiles: profiles.into(),
+        benches: benches.into(),
         paths,
         truncated: matches!(snapshot.scan(), ScanState::Truncated { .. }),
     }
@@ -221,6 +230,7 @@ impl Assembly {
         let id = match self.finder.shown {
             Some(FinderKind::File) => self.fixed.finder.clone(),
             Some(FinderKind::Dut) => self.fixed.dut_finder.clone(),
+            Some(FinderKind::Bench) => self.fixed.bench_finder.clone(),
             None => return,
         };
         let given = shell.update(cx, |shell, cx| {
@@ -243,6 +253,17 @@ impl Assembly {
         self.open_project_finder(FinderKind::Dut, window, cx);
     }
 
+    pub(super) fn show_finder(&self, kind: FinderKind, cx: &mut Context<Self>) {
+        let Some(handle) = self.main_window else {
+            return;
+        };
+        let weak = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = weak.update(cx, |this, cx| this.open_project_finder(kind, window, cx));
+            });
+        });
+    }
     fn open_project_finder(
         &mut self,
         kind: FinderKind,
@@ -265,6 +286,11 @@ impl Assembly {
             ProjectState::NoFolder | ProjectState::Failed { .. } => return,
         };
         let (finder, placeholder, command) = match kind {
+            FinderKind::Bench => (
+                &fixed.bench_finder,
+                &fixed.bench_placeholder,
+                "hbstudio.pick-bench",
+            ),
             FinderKind::File => (&fixed.finder, &fixed.finder_placeholder, FILE_FINDER),
             FinderKind::Dut => (
                 &fixed.dut_finder,
@@ -301,6 +327,8 @@ impl Assembly {
         };
         let kind = if *finder == self.fixed.finder {
             FinderKind::File
+        } else if *finder == self.fixed.bench_finder {
+            FinderKind::Bench
         } else if *finder == self.fixed.dut_finder {
             FinderKind::Dut
         } else {
@@ -313,7 +341,7 @@ impl Assembly {
         let Some(item) = item else {
             return;
         };
-        if kind == FinderKind::Dut
+        if kind != FinderKind::File
             && self
                 .models
                 .runs
@@ -336,21 +364,13 @@ impl Assembly {
             self.notice(NoticeLevel::Warning, "쓸 수 없음(파일 목록이 바뀜)", cx);
             return;
         }
-        let Some((relative, is_profile)) = list.paths.get(item) else {
+        let Some((relative, file_kind)) = list.paths.get(item) else {
             return;
         };
         let path = Arc::<Path>::from(list.root.join(relative.as_ref()));
         match kind {
-            FinderKind::Dut if *is_profile => {
-                self.models.context.update(cx, |context, cx| {
-                    let bench = context.snapshot().bench.clone();
-                    context.set(
-                        Some(path),
-                        bench,
-                        Some(hbs_workspace::Target::Simulation),
-                        cx,
-                    );
-                });
+            FinderKind::Dut if *file_kind == Some(hbs_workspace::FileKind::DutProfile) => {
+                self.change_wiring(hbs_shell::ContextChoice::Dut, path, cx);
             }
             FinderKind::File => self.models.navigator.update(cx, |navigator, cx| {
                 navigator.go_to(
@@ -361,7 +381,10 @@ impl Assembly {
                     cx,
                 )
             }),
-            FinderKind::Dut => {}
+            FinderKind::Bench if *file_kind == Some(hbs_workspace::FileKind::Bench) => {
+                self.change_wiring(hbs_shell::ContextChoice::Bench, path, cx);
+            }
+            FinderKind::Dut | FinderKind::Bench => {}
         }
     }
 }

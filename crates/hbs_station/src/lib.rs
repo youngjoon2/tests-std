@@ -145,6 +145,13 @@ impl Station {
     pub fn can_attempt_launch(&self) -> bool {
         self.place.is_some()
     }
+    /// The ready handle for a request on an already-open engine.
+    pub fn ready_control(&self) -> Option<(u64, Rc<RefCell<EngineControl>>)> {
+        if self.snapshot.session != SessionState::Ready {
+            return None;
+        }
+        Some((self.snapshot.generation, self.control.clone()?))
+    }
     pub fn snapshot(&self) -> Arc<StationSnapshot> {
         self.snapshot.clone()
     }

@@ -26,6 +26,8 @@
 
 mod analysis;
 mod bench_document;
+mod bench_pins;
+pub use bench_pins::saved_bench_files;
 mod example;
 pub use example::{ExampleProject, create_welcome_example};
 mod dut_document;

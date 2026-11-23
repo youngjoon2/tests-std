@@ -158,3 +158,272 @@ fn the_welcome_project_refuses_an_existing_destination_without_changing_edited_f
     assert_eq!(fs::read(project.document).unwrap(), b"# edited by the user");
     assert_eq!(fs::read_dir(project.root).unwrap().count(), 4);
 }
+
+fn bench_state(
+    id: u64,
+    revision: u64,
+    state: hbs_station::BenchPhase,
+    closed: bool,
+) -> hbs_station::BenchObservation {
+    hbs_station::BenchObservation {
+        session: id,
+        revision: Some(revision),
+        idle_time: None,
+        closed,
+        state: hbs_station::Known::Known(state),
+        fingerprint: Some("a".repeat(64)),
+        devices: vec![],
+        channels: vec![],
+        permit: None,
+        evidence: vec![],
+        detail: None,
+    }
+}
+#[gpui::test]
+fn both_windows_route_safety_once_and_connected_close_waits_for_host_confirmation(
+    cx: &mut TestAppContext,
+) {
+    use crate::{
+        start,
+        support::{AppHarness, ScratchApp},
+    };
+    use hbs_station::{
+        BenchPhase,
+        fixtures::{BenchBarrier, BenchCall, attach_bench},
+    };
+    let scratch = ScratchApp::new("bench-close-ui");
+    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    h.settle();
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    let peer = BenchBarrier::default();
+    station.update(&mut h.cx, |s, cx| {
+        attach_bench(s, 7, peer.clone(), cx);
+        let mut snap = (*s.snapshot()).clone();
+        snap.bench.connection = Some(7);
+        snap.bench.observation = Some(Arc::new(bench_state(7, 1, BenchPhase::Armed, false)));
+        publish(s, snap, cx);
+    });
+    h.settle();
+    h.main_window().draw();
+    h.main_window().key("ctrl-,");
+    h.settings_window().draw();
+    h.settings_window().key("ctrl-shift-f12");
+    let Some(BenchCall::MakeSafe(c, reply)) = peer.next_call() else {
+        panic!("settings search missed the safety key")
+    };
+    assert_eq!(c.session, 7);
+    h.settings_window().key("ctrl-shift-f12");
+    assert!(peer.next_call().is_none());
+    assert!(
+        reply
+            .send(Ok(bench_state(7, 2, BenchPhase::SafeConfirmed, false)))
+            .is_ok()
+    );
+    h.settle();
+    start::request_close(&mut h);
+    h.main_window().draw();
+    h.main_window().key("ctrl-shift-f12");
+    let Some(BenchCall::MakeSafe(c, reply)) = peer.next_call() else {
+        panic!("close question swallowed the safety key")
+    };
+    assert_eq!(c.session, 7);
+    h.main_window().key("escape");
+    assert!(peer.next_call().is_none());
+    assert!(
+        reply
+            .send(Ok(bench_state(7, 3, BenchPhase::SafeConfirmed, false)))
+            .is_ok()
+    );
+    h.settle();
+    start::request_close(&mut h);
+    h.main_window().draw();
+    h.main_window().key("left");
+    h.main_window().key("enter");
+    let Some(BenchCall::CloseBench(c, reply)) = peer.next_call() else {
+        panic!("no close after confirmation")
+    };
+    assert_eq!(c.session, 7);
+    assert!(peer.next_call().is_none());
+    let mut bad = bench_state(7, 4, BenchPhase::SafeUnconfirmed, false);
+    bad.detail = Some("EXAMPLE 확인 읽기 없음".into());
+    assert!(reply.send(Ok(bad)).is_ok());
+    h.settle();
+    assert!(
+        start::notices(&h)
+            .iter()
+            .any(|(_, text)| text.contains("EXAMPLE 확인 읽기 없음"))
+    );
+    assert!(h.read(|a, _| a.main_window()).is_some());
+    start::request_close(&mut h);
+    h.main_window().draw();
+    h.main_window().key("left");
+    h.main_window().key("enter");
+    let Some(BenchCall::CloseBench(c, reply)) = peer.next_call() else {
+        panic!("no explicit second close")
+    };
+    assert_eq!(c.session, 7);
+    assert!(
+        reply
+            .send(Ok(bench_state(7, 5, BenchPhase::SafeConfirmed, true)))
+            .is_ok()
+    );
+    h.settle();
+    assert!(h.read(|a, _| a.main_window()).is_none());
+    assert!(peer.next_call().is_none());
+    drop(h);
+    scratch.finish();
+}
+
+fn click_main(h: &mut crate::support::AppHarness, selector: &'static str) {
+    let mut main = h.main_window();
+    main.draw();
+    let bounds = main
+        .cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("missing {selector}"));
+    main.cx
+        .simulate_click(bounds.center(), gpui::Modifiers::none());
+    main.draw();
+}
+fn pick_file(h: &mut crate::support::AppHarness, selector: &'static str, file: &str) {
+    click_main(h, selector);
+    let shell = crate::scenario::shell(h);
+    let picker = h.cx.read(|cx| {
+        shell
+            .read(cx)
+            .finder()
+            .expect("status bar did not open the file finder")
+    });
+    crate::start::type_query(&mut h.main_window(), &picker, file);
+    h.main_window().key("enter");
+    h.settle();
+}
+#[gpui::test]
+fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human(
+    cx: &mut TestAppContext,
+) {
+    use crate::support::{AppHarness, ScratchApp};
+    use hbs_station::{
+        BenchPhase,
+        fixtures::{BenchBarrier, BenchCall, attach_bench},
+    };
+    use hbs_workspace::Target;
+    let scratch = ScratchApp::new("inspect-wiring");
+    for (name, bytes) in [
+        (
+            "parent.dut.toml",
+            include_bytes!("../../../../fixtures/s4/bench/parent.dut.toml").as_slice(),
+        ),
+        (
+            "leaf.dut.toml",
+            include_bytes!("../../../../fixtures/s4/bench/leaf.dut.toml").as_slice(),
+        ),
+        (
+            "settings.bench.toml",
+            include_bytes!("../../../../fixtures/s4/bench/settings.bench.toml").as_slice(),
+        ),
+    ] {
+        scratch.write(&scratch.project_path(name), bytes);
+    }
+    let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
+    h.settle();
+    h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
+        .unwrap();
+    h.settle();
+    let (station, context) = h.read(|a, _| {
+        (
+            a.models().station().unwrap().clone(),
+            a.models().context().clone(),
+        )
+    });
+    let peer = BenchBarrier::default();
+    station.update(&mut h.cx, |s, cx| attach_bench(s, 12, peer.clone(), cx));
+    pick_file(&mut h, "status-pick-dut-label", "leaf.dut.toml");
+    pick_file(&mut h, "status-pick-bench-label", "settings.bench.toml");
+    let ctx = context.read_with(&h.cx, |s, _| s.snapshot());
+    assert_eq!(
+        ctx.dut.as_deref(),
+        Some(scratch.project_path("leaf.dut.toml").as_path())
+    );
+    assert_eq!(
+        ctx.bench.as_deref(),
+        Some(scratch.project_path("settings.bench.toml").as_path())
+    );
+    assert_eq!(ctx.target, Some(Target::Bench));
+    let shell = crate::scenario::shell(&h);
+    h.main_window()
+        .update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel("hbstudio.panel.bench", true, w, cx)
+            })
+        })
+        .unwrap();
+    click_main(&mut h, "bench-connect-label");
+    let Some(BenchCall::Inspect(pins, answer)) = peer.next_call() else {
+        panic!("expected an inspection before opening any device")
+    };
+    assert!(pins.bench.path.ends_with("settings.bench.toml"));
+    assert!(pins.profile_chain[0].path.ends_with("leaf.dut.toml"));
+    assert!(pins.profile_chain[1].path.ends_with("parent.dut.toml"));
+    assert_eq!(pins.profile_chain.len(), 2);
+    assert!(
+        answer
+            .send(Ok(bench_state(0, 1, BenchPhase::Disarmed, false)))
+            .is_ok()
+    );
+    h.settle();
+    assert!(peer.next_call().is_none());
+    h.main_window().draw();
+    h.main_window().key("enter");
+    assert!(peer.next_call().is_none());
+    click_main(&mut h, "bench-connect-label");
+    let Some(BenchCall::Inspect(next, answer)) = peer.next_call() else {
+        panic!("missing fresh inspection")
+    };
+    assert_eq!(next, pins);
+    assert!(
+        answer
+            .send(Ok(bench_state(0, 1, BenchPhase::Disarmed, false)))
+            .is_ok()
+    );
+    h.settle();
+    h.main_window().draw();
+    h.main_window().key("right");
+    h.main_window().key("enter");
+    let Some(BenchCall::Connect(open, answer)) = peer.next_call() else {
+        panic!("human connection decision did not arrive")
+    };
+    assert_eq!(open, pins);
+    assert!(
+        answer
+            .send(Ok(bench_state(41, 1, BenchPhase::Disarmed, false)))
+            .is_ok()
+    );
+    h.settle();
+    pick_file(&mut h, "status-pick-dut-label", "parent.dut.toml");
+    h.main_window().draw();
+    h.main_window().key("enter");
+    assert_eq!(
+        context.read_with(&h.cx, |s, _| s.snapshot().dut.clone()),
+        ctx.dut
+    );
+    pick_file(&mut h, "status-pick-dut-label", "parent.dut.toml");
+    h.main_window().draw();
+    h.main_window().key("right");
+    h.main_window().key("enter");
+    h.settle();
+    assert_eq!(
+        context
+            .read_with(&h.cx, |s, _| s.snapshot().dut.clone())
+            .as_deref(),
+        Some(scratch.project_path("parent.dut.toml").as_path())
+    );
+    let after = station.read_with(&h.cx, |s, _| s.snapshot());
+    assert_eq!(after.bench.connection, Some(41));
+    assert!(after.bench.selection_changed);
+    assert!(!hbs_view_bench::BenchAction::Arm.enabled(&after.bench));
+    assert!(hbs_view_bench::BenchAction::MakeSafe.enabled(&after.bench));
+    assert!(peer.next_call().is_none());
+    drop(h);
+    scratch.finish();
+}

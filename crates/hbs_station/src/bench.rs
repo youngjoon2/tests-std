@@ -49,15 +49,48 @@ pub struct BenchSnapshot {
     pub idle_received: Option<std::time::Instant>,
     pub preflight: Option<Arc<BenchObservation>>,
     pub connection: Option<u64>,
+    /// Pinned files the host actually accepted for the current connection.
+    pub files: Option<Arc<BenchFiles>>,
     pub pending: Option<BenchOperation>,
     pub error: Option<Arc<BenchFault>>,
     /// The last host observation is retained as historical evidence after a lost reply.
     pub stale: bool,
+    pub selection_changed: bool,
+    selected: Option<SelectedFiles>,
     /// A process notification can arrive before the connect reply future is polled.
     early: Option<Arc<BenchObservation>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SelectedFiles {
+    dut: Option<Arc<Path>>,
+    bench: Option<Arc<Path>>,
+}
+impl SelectedFiles {
+    fn matches(&self, files: &BenchFiles) -> bool {
+        self.bench.as_deref() == Some(Path::new(&files.bench.path))
+            && self.dut.as_deref() == files.profile_chain.first().map(|f| Path::new(&f.path))
+    }
+}
 impl BenchSnapshot {
+    /// A connected, previously selected wiring needs human acceptance unless every observed
+    /// channel and the host agree it is safe. Control loss never supplies confirmation.
+    pub fn outgoing_wiring_confirmed(&self) -> bool {
+        if self.stale || self.pending.is_some() {
+            return false;
+        }
+        let Some(id) = self.connection else {
+            return true;
+        };
+        self.observation.as_deref().is_some_and(|r| {
+            r.session == id
+                && !r.closed
+                && r.state == Known::Known(BenchPhase::SafeConfirmed)
+                && r.channels
+                    .iter()
+                    .all(|c| c.outcome == Some(Known::Known(ChannelOutcome::Confirmed)))
+        })
+    }
     fn publish(&mut self, report: Arc<BenchObservation>) -> bool {
         if let Some(previous) = &self.observation
             && previous.session == report.session
@@ -77,6 +110,8 @@ impl BenchSnapshot {
         }
         if report.closed {
             self.connection = None;
+            self.files = None;
+            self.selection_changed = false;
         }
         self.observation = Some(report);
         self.stale = false;
@@ -142,6 +177,43 @@ enum Response {
 }
 
 impl Station {
+    pub fn select_bench_files(
+        &mut self,
+        dut: Option<&Path>,
+        bench: Option<&Path>,
+        cx: &mut Context<Self>,
+    ) {
+        let b = &mut Arc::make_mut(&mut self.snapshot).bench;
+        let selection = SelectedFiles {
+            dut: dut.map(Arc::from),
+            bench: bench.map(Arc::from),
+        };
+        if b.selected.as_ref() == Some(&selection) {
+            return;
+        }
+        b.preflight = None;
+        b.selection_changed = b.files.as_ref().is_some_and(|f| !selection.matches(f));
+        b.selected = Some(selection);
+        cx.emit(StationEvent::Changed(self.snapshot()));
+    }
+    pub fn bench_files(
+        bench: (&std::path::Path, &str),
+        chain: &[(&std::path::Path, &str)],
+    ) -> Result<BenchFiles, String> {
+        let file = |(path, digest): (&std::path::Path, &str)| {
+            Ok::<_, String>(hbs_engine_client::InputFile {
+                path: path
+                    .to_str()
+                    .ok_or("경로를 제어 통로에 보낼 수 없음")?
+                    .into(),
+                sha256: digest.into(),
+            })
+        };
+        Ok(BenchFiles {
+            bench: file(bench)?,
+            profile_chain: chain.iter().copied().map(file).collect::<Result<_, _>>()?,
+        })
+    }
     /// Accepts one request at a time. Safety may supersede an outstanding normal operation.
     pub fn request_bench(
         &mut self,
@@ -158,7 +230,7 @@ impl Station {
         {
             return Err(StationError::SessionBusy);
         }
-        if bench.stale
+        if (bench.stale || bench.selection_changed)
             && matches!(
                 request,
                 BenchRequest::Arm(_) | BenchRequest::Keep | BenchRequest::IssuePermit(_)
@@ -227,6 +299,9 @@ impl Station {
         if op == BenchOperation::Connect {
             data.bench.early = None;
         }
+        if op == BenchOperation::Preflight {
+            data.bench.preflight = None;
+        }
         data.bench.pending = Some(op);
         data.bench.error = None;
         cx.emit(StationEvent::Changed(self.snapshot()));
@@ -244,13 +319,32 @@ impl Station {
                 match result {
                     Ok(Response::Discovery(list)) => data.candidates = Some(list.candidates.into()),
                     Ok(Response::Observation(report)) if op == BenchOperation::Preflight => {
-                        data.preflight = Some(Arc::new(report));
+                        if let BenchRequest::Preflight(files) = &request
+                            && data.selected.as_ref().is_none_or(|v| v.matches(files))
+                        {
+                            data.preflight = Some(Arc::new(report));
+                        }
                     }
                     Ok(Response::Observation(report)) => {
+                        let session = report.session;
                         data.answered(op, requested_session, Arc::new(report));
+                        if data.connection == Some(session)
+                            && let BenchRequest::Connect(files) = &request
+                        {
+                            data.files = Some(Arc::new(files.clone()));
+                            data.selection_changed =
+                                data.selected.as_ref().is_some_and(|v| !v.matches(files));
+                        }
                     }
                     Err(error) => {
-                        data.stale = true;
+                        if !matches!(op, BenchOperation::Preflight | BenchOperation::Discover)
+                            && !matches!(
+                                (&error, op),
+                                (ClientError::Remote(_), BenchOperation::Connect)
+                            )
+                        {
+                            data.stale = true;
+                        }
                         data.error = Some(Arc::new(BenchFault::Client(error)));
                     }
                 }

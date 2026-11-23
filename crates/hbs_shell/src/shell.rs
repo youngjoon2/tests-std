@@ -72,6 +72,14 @@ struct Status {
     view: AnyView,
     focus: FocusHandle,
 }
+/// Workspace selections requested from the status bar. The assembly supplies the current labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContextChoice {
+    Dut,
+    Bench,
+    Target,
+}
+impl EventEmitter<ContextChoice> for Shell {}
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutChanged {
     pub state: LayoutState,
@@ -289,6 +297,9 @@ pub struct Shell {
     /// not a layer: the keys and the palette work while it waits.
     pending_close: Option<PendingClose>,
     connected_bench: Option<u64>,
+    bench_status: Option<SharedString>,
+    choice_labels: Option<([SharedString; 3], bool)>,
+    choice_focus: [FocusHandle; 3],
     bench_close: Option<crate::BenchCloseRequest>,
     safety_focus: FocusHandle,
 }
@@ -401,6 +412,9 @@ impl Shell {
             commands,
             pending_close: None,
             connected_bench: None,
+            bench_status: None,
+            choice_labels: None,
+            choice_focus: std::array::from_fn(|i| focus_handle(i as isize + 1, cx)),
             bench_close: None,
             safety_focus: focus_handle(0, cx),
         };
@@ -928,6 +942,31 @@ impl Shell {
                 )
                 .on_activate(|window, cx| window.dispatch_action(Box::new(crate::MakeSafe), cx)),
             );
+        }
+        content = content.children(self.bench_status.clone());
+        if let Some((labels, enabled)) = &self.choice_labels {
+            for (index, (choice, id)) in [
+                (ContextChoice::Dut, "status-pick-dut"),
+                (ContextChoice::Bench, "status-pick-bench"),
+                (ContextChoice::Target, "status-pick-target"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let weak = cx.weak_entity();
+                content = content.child(
+                    Button::new(
+                        id,
+                        labels[index].clone(),
+                        &self.choice_focus[index],
+                        self.appearance.clone(),
+                    )
+                    .disabled(!*enabled)
+                    .on_activate(move |_, cx| {
+                        let _ = weak.update(cx, |_, cx| cx.emit(choice));
+                    }),
+                );
+            }
         }
         place(
             self.status_focus

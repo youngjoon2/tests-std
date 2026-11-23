@@ -224,9 +224,11 @@ impl Assembly {
                 this.notice(NoticeLevel::Warning, msg.clone(), cx);
             }));
         }
+        subscriptions.extend(self.register_bench_events(&shell, cx));
         subscriptions.extend(self.register_run_events(cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
+        self.refresh_choices(cx);
         self.applied = Some(self.parts.look());
         for item in Item::ALL {
             self.show_item(item, cx);
@@ -389,6 +391,7 @@ impl Assembly {
         // A field's refusal is a warning the user can act on, a failed paint an error (49.8,
         // 49.19 reading 17; `hbs_view_settings.md` 49.16).
         self.settings_events = Some(cx.subscribe(&view, |this, _, event, cx| match event {
+            SettingsViewEvent::MakeSafe => this.make_safe(cx),
             SettingsViewEvent::CloseRequested => this.close_settings_window(cx),
             SettingsViewEvent::OpenFileRequested => this.open_settings_file(cx),
             SettingsViewEvent::FieldRejected(text) => {
@@ -400,6 +403,7 @@ impl Assembly {
         }));
         self.settings_window = Some(handle.into());
         self.settings_view = Some(view);
+        self.publish_bench_status(cx);
         self.settings_appearance = made.borrow_mut().take();
     }
 

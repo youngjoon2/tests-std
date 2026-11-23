@@ -15,6 +15,8 @@
 //! - `finder` (`assembly_finder.rs`): the file finder's list and its flow (49.12).
 //! - `commands` (`assembly_commands.rs`): what the commands and the menu entries do (49.11).
 
+#[path = "assembly_bench.rs"]
+mod bench;
 #[path = "assembly_commands.rs"]
 mod commands;
 #[path = "assembly_finder.rs"]
@@ -27,6 +29,8 @@ mod quit;
 mod register;
 #[path = "assembly_run.rs"]
 mod run;
+#[path = "assembly_selection.rs"]
+mod selection;
 #[path = "assembly_tabs.rs"]
 mod tabs;
 #[path = "assembly_welcome.rs"]
@@ -183,6 +187,7 @@ impl Models {
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
     runtime: run::Runtime,
+    bench: bench::BenchRuntime,
     models: Models,
     /// The source services of the run: the documents, the navigator and, when the models hold
     /// it, the analysis. Every source view and the outline panel get these (49.23 item 1).
@@ -326,6 +331,10 @@ impl Assembly {
         }
         // The read answers through the subscription `new` made (activated before the answer).
         models.ui_state.update(cx, |store, cx| store.load(cx));
+        let weak = assembly.downgrade();
+        cx.on_action(move |_: &hbs_shell::MakeSafe, cx| {
+            let _ = weak.update(cx, |a, cx| a.make_safe(cx));
+        });
         Ok(assembly)
     }
 
@@ -419,6 +428,7 @@ impl Assembly {
             recent_folders: Vec::new(),
             finder: FinderState::default(),
             runtime: run::Runtime::default(),
+            bench: Default::default(),
             status: StatusFrame::default(),
             notices: NoticeLog::new(),
             _subscriptions: subscriptions,
