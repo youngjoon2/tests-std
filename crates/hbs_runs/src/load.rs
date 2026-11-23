@@ -1,0 +1,201 @@
+//! Incremental, off-foreground reads for both live completions and reopened records.
+use super::*;
+use gpui::AppContext;
+use hbs_record::{EventBody, ResourceEvent, ResourceOp, ResourceOutcome};
+use hbs_schema::Source;
+
+fn failure(path: &Path, error: impl std::fmt::Debug) -> ResultsError {
+    ResultsError::Read {
+        path: path.into(),
+        detail: format!("{error:?}").into(),
+    }
+}
+
+fn attachment(folder: &Path, n: u64, source: Source, resource: &ResourceEvent) -> AttachmentView {
+    let mut issues = Vec::<Arc<str>>::new();
+    let mut lines = Vec::new();
+    let expected_path = format!("attachments/{}.jsonl", resource.handle.as_str());
+    let path = resource.path.as_deref();
+    if resource.outcome != ResourceOutcome::Done {
+        issues.push(format!("첨부 결과 {}", resource.outcome.as_str()).into());
+    } else if path.is_none() {
+        issues.push("기록에 첨부 경로 없음".into());
+    } else if path != Some(expected_path.as_str()) {
+        issues.push(format!("기록의 첨부 경로가 핸들의 경로 {expected_path}와 다름").into());
+    } else {
+        match hbs_run_store::read_attachment_lines(folder, &resource.handle) {
+            Err(error) => issues.push(format!("{error:?}").into()),
+            Ok(items) => {
+                if let Some(count) = resource.items
+                    && count != items.len() as u64
+                {
+                    issues
+                        .push(format!("기록의 첨부 줄 수 {count}, 읽은 수 {}", items.len()).into());
+                }
+                for (index, line) in items.into_iter().enumerate() {
+                    let event = line.event.map_err(|e| Arc::<str>::from(format!("{e:?}")));
+                    match &event {
+                        Ok(value) => {
+                            if value.n != index as u64 {
+                                issues.push(
+                                    format!(
+                                        "첨부 {}번째 줄의 번호 {}, 기대 {index}",
+                                        index + 1,
+                                        value.n
+                                    )
+                                    .into(),
+                                );
+                            }
+                            if value.source != source {
+                                issues.push(
+                                    format!(
+                                        "첨부 {}번째 줄의 원천 {}, 기록 원천 {}",
+                                        index + 1,
+                                        value.source.as_str(),
+                                        source.as_str()
+                                    )
+                                    .into(),
+                                );
+                            }
+                        }
+                        Err(reason) => issues.push(reason.clone()),
+                    }
+                    lines.push(AttachmentLine {
+                        raw: line.raw.into(),
+                        event,
+                    });
+                }
+            }
+        }
+    }
+    AttachmentView {
+        path: path.map(Arc::from),
+        source,
+        declaration: resource.clone(),
+        record_line: n,
+        lines: lines.into(),
+        issues: issues.into(),
+    }
+}
+
+pub(super) fn record(folder: &Path) -> Result<Arc<RunResults>, ResultsError> {
+    let mut verdicts = Vec::new();
+    let mut end_states = Vec::new();
+    let mut refusal = None;
+    let mut attachments = Vec::new();
+    let folded = hbs_run_store::fold_run_with(folder, |event| match &event.body {
+        EventBody::Verdict(value) => verdicts.push(RecordedVerdict {
+            number: event.n,
+            source: event.source,
+            judgement: value.clone(),
+        }),
+        EventBody::EndState(channel) => end_states.push(RecordedEndState {
+            number: event.n,
+            source: event.source,
+            channel: channel.clone(),
+        }),
+        EventBody::Refused(value) => refusal = Some(Arc::new(value.clone())),
+        EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
+            attachments.push(attachment(folder, event.n, event.source, resource));
+        }
+        _ => {}
+    })
+    .map_err(|e| failure(folder, e))?;
+    let mut inputs = Vec::new();
+    let out = folder.parent();
+    for input in &folded.header.inputs {
+        let text = out
+            .ok_or_else(|| ResultsError::Read {
+                path: folder.into(),
+                detail: "기록의 출력 부모가 없음".into(),
+            })
+            .and_then(|out| {
+                let bytes =
+                    hbs_run_store::read_input(out, &input.input).map_err(|e| failure(out, e))?;
+                TextDocument::parse(&bytes)
+                    .map(Arc::new)
+                    .map_err(|e| failure(Path::new(&input.path), e))
+            });
+        inputs.push(StoredText {
+            digest: input.input.clone(),
+            text,
+        });
+    }
+    let details = RecordedDetails {
+        verdicts: verdicts.into(),
+        end_states: end_states.into(),
+        refusal,
+    };
+    Ok(Arc::new(RunResults::new(
+        Arc::new(folded.header),
+        Arc::new(folded.result),
+        details,
+        attachments.into(),
+        inputs.into(),
+        folded.trailing.map(Arc::from),
+    )))
+}
+
+fn history(out: Arc<Path>) -> HistoryState {
+    match hbs_run_store::list_runs(&out) {
+        Err(error) => HistoryState::Failed {
+            out,
+            detail: format!("{error:?}").into(),
+        },
+        Ok(entries) => HistoryState::Ready(
+            entries
+                .into_iter()
+                .map(|entry| {
+                    let state = match hbs_run_store::fold_run(&entry.folder) {
+                        Ok(folded) => EntryState::Recorded {
+                            complete: folded.result.complete,
+                            exit: hbs_record::exit_code(&folded.result),
+                        },
+                        Err(error) => EntryState::Unreadable(failure(&entry.folder, error)),
+                    };
+                    RunEntry {
+                        folder: entry.folder.into(),
+                        started_utc: entry.started_utc.into(),
+                        state,
+                    }
+                })
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+    }
+}
+impl Runs {
+    pub fn read_history(&mut self, out: &Path, cx: &mut Context<Self>) -> Result<(), RunError> {
+        self.history_generation = self
+            .history_generation
+            .checked_add(1)
+            .ok_or_else(|| RunError::InvalidInput("이력 읽기 번호를 모두 사용함".into()))?;
+        let generation = self.history_generation;
+        Arc::make_mut(&mut self.snapshot).history = HistoryState::Reading;
+        self.changed(cx);
+        let out = Arc::from(out);
+        let work = cx.background_spawn(async move { history(out) });
+        cx.spawn(async move |this, cx| {
+            let read = work.await;
+            let _ = this.update(cx, |s, cx| {
+                if generation == s.history_generation {
+                    Arc::make_mut(&mut s.snapshot).history = read;
+                    s.changed(cx);
+                }
+            });
+        })
+        .detach();
+        Ok(())
+    }
+    pub fn open_record(&mut self, folder: &Path, cx: &mut Context<Self>) -> Result<(), RunError> {
+        let folder = Arc::<Path>::from(folder);
+        let requested = folder.clone();
+        let work = cx.background_spawn(async move { record(&requested) });
+        cx.spawn(async move |this, cx| {
+            let results = work.await;
+            let _ = this.update(cx, |_, cx| cx.emit(RunsEvent::Opened { folder, results }));
+        })
+        .detach();
+        Ok(())
+    }
+}

@@ -1,1 +1,304 @@
-//! Run and attachment identities are compared with frozen record bytes here.
+use futures::StreamExt;
+use futures::channel::mpsc::UnboundedReceiver;
+use gpui::Entity;
+use gpui::{AppContext, TestAppContext};
+use hbs_runs::RunResults;
+use hbs_runs::{EntryState, HistoryState, Runs, RunsEvent};
+use std::fs;
+use std::{path::Path, sync::Arc};
+
+async fn open(
+    service: &Entity<Runs>,
+    path: &Path,
+    events: &mut UnboundedReceiver<RunsEvent>,
+    cx: &mut TestAppContext,
+) -> Arc<RunResults> {
+    service
+        .update(cx, |s, cx| s.open_record(path, cx))
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    loop {
+        if let RunsEvent::Opened { folder, results } = events
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("model event stream closed"))
+        {
+            assert_eq!(folder.as_ref(), path);
+            return results.unwrap_or_else(|error| panic!("{error:?}"));
+        }
+    }
+}
+
+#[cfg(feature = "fixtures")]
+#[gpui::test]
+async fn original_results_and_file_scopes_survive_reopening(cx: &mut TestAppContext) {
+    let scratch = hbs_testkit::scratch_dir("runs-open-all");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let file = scratch.join("run.jsonl");
+    for (name, expected) in hbs_runs::fixtures::REFERENCE_RESULTS {
+        let (group, stem) = name
+            .split_once('/')
+            .unwrap_or_else(|| panic!("invalid reference group"));
+        let dir = match group {
+            "s1" => "fixtures/s1/runs",
+            "s2" => "fixtures/s2/runs",
+            "demo" => "fixtures/s2/demo/runs",
+            other => panic!("{other}"),
+        };
+        fs::copy(repo.join(dir).join(format!("{stem}.run.jsonl")), &file)
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        let first = open(&service, &scratch, &mut events, cx).await;
+        assert_eq!(first.result(), &expected(), "{name}");
+        assert_eq!(first, open(&service, &scratch, &mut events, cx).await);
+        for end in first.end_states() {
+            assert!(
+                first
+                    .result()
+                    .end_states
+                    .iter()
+                    .any(|e| e.role == end.channel.role
+                        && e.channel == end.channel.channel
+                        && e.state == end.channel.state)
+            );
+            assert_eq!(end.source, first.header().target);
+        }
+    }
+    fs::write(file, hbs_runs::fixtures::INCOMPLETE_RECORD)
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let incomplete = open(&service, &scratch, &mut events, cx).await;
+    assert!(!incomplete.result().complete && incomplete.trailing().is_none());
+    fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
+#[cfg(feature = "fixtures")]
+#[gpui::test]
+async fn malformed_and_mismatched_attachment_rows_keep_original_bytes(cx: &mut TestAppContext) {
+    let scratch = hbs_testkit::scratch_dir("runs-attach-original");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    fs::write(
+        scratch.join("run.jsonl"),
+        hbs_record::fixtures::TEXT_RUN_S3_CYCLE,
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    fs::create_dir(scratch.join("attachments")).unwrap_or_else(|error| panic!("{error:?}"));
+    let mut bytes = hbs_runs::fixtures::MISMATCH_ATTACHMENT.as_bytes().to_vec();
+    bytes.extend_from_slice(b"\xff\r\n");
+    fs::write(scratch.join("attachments/trace.jsonl"), &bytes)
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let original = open(&service, &scratch, &mut events, cx).await;
+    let attachment = &original.attachments()[0];
+    assert_eq!(attachment.record_line, 58);
+    assert_eq!(attachment.path.as_deref(), Some("attachments/trace.jsonl"));
+    assert_eq!(attachment.lines.len(), 7);
+    assert_eq!(
+        attachment
+            .lines
+            .iter()
+            .flat_map(|l| l.raw.iter().copied())
+            .collect::<Vec<_>>(),
+        bytes
+    );
+    let first = attachment.lines[0]
+        .event
+        .as_ref()
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(first.n, 7);
+    assert_eq!(first.source, hbs_schema::Source::Bench);
+    assert!(attachment.lines[6].event.is_err());
+    assert!(
+        attachment.issues.len() >= 4,
+        "count, first number, source and invalid UTF-8"
+    );
+    fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
+#[gpui::test]
+async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &mut TestAppContext) {
+    let scratch = hbs_testkit::scratch_dir("runs-history");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let names = [
+        "20260102T000000Z-00000002",
+        "20260101T000000Z-00000001",
+        "20260103T000000Z-00000003",
+    ];
+    for (index, name) in names.iter().enumerate() {
+        let folder = scratch.join(name);
+        fs::create_dir(&folder).unwrap_or_else(|error| panic!("{error:?}"));
+        if index != 0 {
+            fs::write(
+                folder.join("run.jsonl"),
+                include_bytes!("../../../../fixtures/s1/runs/pass.run.jsonl"),
+            )
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        }
+    }
+    service
+        .update(cx, |s, cx| s.read_history(&scratch, cx))
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    assert!(matches!(
+        service.read_with(cx, |s, _| s.snapshot()).history,
+        HistoryState::Reading
+    ));
+    let entries = loop {
+        if let RunsEvent::Changed(snapshot) = events
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("model event stream closed"))
+        {
+            match &snapshot.history {
+                HistoryState::Ready(entries) => break entries.clone(),
+                HistoryState::Failed { out, detail } => {
+                    panic!("could not read history {}: {detail}", out.display())
+                }
+                _ => {}
+            }
+        }
+    };
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].folder.as_ref(), scratch.join(names[1]));
+    assert_eq!(entries[1].folder.as_ref(), scratch.join(names[0]));
+    assert_eq!(entries[2].folder.as_ref(), scratch.join(names[2]));
+    assert!(
+        matches!(&entries[1].state,EntryState::Unreadable(error) if error.to_string().contains(names[0]))
+    );
+    fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
+#[gpui::test]
+async fn original_end_reason_and_verified_input_survive_a_damaged_input_store(
+    cx: &mut TestAppContext,
+) {
+    let scratch = hbs_testkit::scratch_dir("runs-proof");
+    let folder = scratch.join("20260101T000000Z-example");
+    let inputs = scratch.join("inputs");
+    fs::create_dir(&folder).unwrap_or_else(|error| panic!("{error:?}"));
+    fs::create_dir(&inputs).unwrap_or_else(|error| panic!("{error:?}"));
+    const SHA: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let hand_end = include_str!("unknown-channel.lines")
+        .strip_prefix("hbs-lines 1 record\n")
+        .unwrap_or_else(|| panic!("unknown-channel fixture version"));
+    let pass = include_str!("../../../../fixtures/s1/runs/pass.run.jsonl");
+    let mut source = String::new();
+    for (index, line) in pass.split_inclusive('\n').enumerate() {
+        if index == 30 {
+            source.push_str(hand_end);
+        } else {
+            source.push_str(&line.replace(
+                "c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e",
+                SHA,
+            ));
+        }
+    }
+    fs::write(folder.join("run.jsonl"), source).unwrap_or_else(|error| panic!("{error:?}"));
+    let input = inputs.join(SHA);
+    fs::write(&input, b"abc").unwrap_or_else(|error| panic!("{error:?}"));
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let result = open(&service, &folder, &mut events, cx).await;
+    let end = &result.end_states()[0];
+    assert_eq!(
+        (end.number, end.source),
+        (30, hbs_schema::Source::Simulated)
+    );
+    assert_eq!(
+        (end.channel.role.as_str(), end.channel.channel.as_str()),
+        ("main", "1")
+    );
+    assert_eq!(end.channel.state, hbs_record::EndState::Unknown);
+    let reason = end
+        .channel
+        .reason
+        .as_ref()
+        .unwrap_or_else(|| panic!("missing recorded channel reason"));
+    assert_eq!(
+        (reason.kind.as_str(), reason.text.as_deref()),
+        ("example_unknown", Some("unreadable example"))
+    );
+    let digest = hbs_schema::Digest::new(&format!("sha256:{SHA}"))
+        .unwrap_or_else(|| panic!("invalid hand digest"));
+    assert_eq!(
+        result
+            .input_text(&digest)
+            .unwrap_or_else(|error| panic!("stored text read failed: {error}"))
+            .unwrap_or_else(|| panic!("expected recorded text"))
+            .as_bytes(),
+        b"abc"
+    );
+    fs::write(input, b"altered").unwrap_or_else(|error| panic!("{error:?}"));
+    let damaged = open(&service, &folder, &mut events, cx).await;
+    assert!(damaged.input_text(&digest).is_err());
+    assert_eq!(
+        result
+            .input_text(&digest)
+            .unwrap_or_else(|error| panic!("stored text read failed: {error}"))
+            .unwrap_or_else(|| panic!("expected recorded text"))
+            .as_bytes(),
+        b"abc"
+    );
+    fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
+#[gpui::test]
+async fn file_setup_keeps_its_own_lines_and_called_group_apart_from_teardown(
+    cx: &mut TestAppContext,
+) {
+    let scratch = hbs_testkit::scratch_dir("runs-file-scope");
+    let service = cx.new(Runs::new);
+    let mut events = cx.events(&service);
+    let header = include_str!("../../../../fixtures/s1/runs/pass.run.jsonl")
+        .lines()
+        .next()
+        .unwrap_or_else(|| panic!("hand header absent"));
+    fs::write(
+        scratch.join("run.jsonl"),
+        format!(
+            "{header}\n{}",
+            include_str!("file-scopes.lines")
+                .strip_prefix("hbs-cases 1 file-scopes\n")
+                .unwrap_or_else(|| panic!("file-scope reference version"))
+        ),
+    )
+    .unwrap_or_else(|e| panic!("write file scopes: {e}"));
+    let result = open(&service, &scratch, &mut events, cx).await;
+    assert_eq!(result.result().files.len(), 1);
+    assert!(result.result().tests.is_empty());
+    let file = &result.result().files[0];
+    let setup = file
+        .setup
+        .as_ref()
+        .unwrap_or_else(|| panic!("setup absent"));
+    let teardown = file
+        .teardown
+        .as_ref()
+        .unwrap_or_else(|| panic!("teardown absent"));
+    assert_eq!((setup.lines.len(), setup.lines[0].step.line), (1, 3));
+    assert_eq!(setup.children.len(), 1);
+    assert_eq!(setup.children[0].scope, hbs_record::ScopeKind::Call);
+    assert_eq!(setup.children[0].title.as_deref(), Some("prepare"));
+    assert_eq!(setup.children[0].lines[0].step.line, 5);
+    assert_eq!((teardown.lines.len(), teardown.lines[0].step.line), (1, 7));
+    assert_eq!(
+        result
+            .verdicts()
+            .iter()
+            .map(|v| v.number)
+            .collect::<Vec<_>>(),
+        [2, 4, 8]
+    );
+    fs::write(
+        scratch.join("run.jsonl"),
+        include_bytes!("../../../../fixtures/s1/runs/limit_static.run.jsonl"),
+    )
+    .unwrap_or_else(|e| panic!("write preflight refusal: {e}"));
+    let refused = open(&service, &scratch, &mut events, cx).await;
+    let reason = refused
+        .refusal()
+        .unwrap_or_else(|| panic!("original refusal absent"));
+    assert_eq!(reason.stage, hbs_record::RefusalStage::Preflight);
+    assert_eq!(reason.diagnostics.len(), 1);
+    assert!(refused.verdicts().is_empty());
+    fs::remove_dir_all(scratch).unwrap_or_else(|e| panic!("remove file scopes: {e}"));
+}

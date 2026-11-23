@@ -1,0 +1,373 @@
+use super::*;
+use gpui::AppContext;
+use hbs_engine_client::{
+    ClientError, Finished, InputFile, Selection, StartOutcome, StartRequest, Target,
+};
+
+pub(super) struct Active {
+    id: RunId,
+    generation: u64,
+    control: Rc<RefCell<EngineControl>>,
+    engine_run: Option<String>,
+    starting: bool,
+    stopping: bool,
+    finishing: bool,
+    waiting: Vec<ClientEvent>,
+}
+fn wire_path(path: &Path) -> Result<String, RunError> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| RunError::InvalidInput("경로를 제어 통로에 보낼 수 없음".into()))
+}
+fn input(file: &RunInputFile) -> Result<InputFile, RunError> {
+    Ok(InputFile {
+        path: wire_path(&file.path)?,
+        sha256: file.digest.hex().into(),
+    })
+}
+fn message(request: &RunRequest) -> Result<StartRequest, RunError> {
+    let (tests, tags) = match &request.scope {
+        RunScope::File => (Vec::new(), Vec::new()),
+        RunScope::Test(title) => (vec![title.to_string()], Vec::new()),
+        RunScope::Tag(name) => (Vec::new(), vec![name.as_str().into()]),
+    };
+    Ok(StartRequest {
+        tests: vec![input(&request.file)?],
+        profile_chain: request
+            .profile_chain
+            .iter()
+            .map(input)
+            .collect::<Result<_, _>>()?,
+        input_sha256: request.input_digest.hex().into(),
+        target: Known::Known(Target::Simulated),
+        selection: Selection { tests, tags },
+        output_parent: wire_path(&request.out)?,
+    })
+}
+
+impl Runs {
+    pub(super) fn changed(&self, cx: &mut Context<Self>) {
+        cx.emit(RunsEvent::Changed(self.snapshot()));
+    }
+    fn update_current(&mut self, change: impl FnOnce(&mut RunView), cx: &mut Context<Self>) {
+        if let Some(current) = &mut Arc::make_mut(&mut self.snapshot).current {
+            change(Arc::make_mut(current));
+            self.changed(cx);
+        }
+    }
+    pub fn start(
+        &mut self,
+        generation: u64,
+        control: Rc<RefCell<EngineControl>>,
+        request: RunRequest,
+        cx: &mut Context<Self>,
+    ) -> Result<RunId, RunError> {
+        if self.active.is_some() {
+            return Err(RunError::Busy);
+        }
+        let message = message(&request)?;
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .ok_or_else(|| RunError::InvalidInput("실행 번호를 모두 사용함".into()))?;
+        let id = RunId(self.next_id);
+        let request = Arc::new(request);
+        let reply = control.borrow_mut().start(message);
+        self.active = Some(Active {
+            id,
+            generation,
+            control,
+            engine_run: None,
+            starting: true,
+            stopping: false,
+            finishing: false,
+            waiting: Vec::new(),
+        });
+        let snapshot = Arc::make_mut(&mut self.snapshot);
+        snapshot.last = Some(request.clone());
+        snapshot.current = Some(Arc::new(RunView {
+            id,
+            request,
+            phase: Phase::Starting,
+            frames: Arc::from([]),
+            folder: None,
+            outcome: None,
+        }));
+        self.changed(cx);
+        cx.spawn(async move |this, cx| {
+            let answer = reply.await;
+            let _ = this.update(cx, |s, cx| s.started(id, answer, cx));
+        })
+        .detach();
+        Ok(id)
+    }
+    fn started(
+        &mut self,
+        id: RunId,
+        answer: Result<StartOutcome, ClientError>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(active) = self.active.as_mut().filter(|a| a.id == id) else {
+            return;
+        };
+        active.starting = false;
+        match answer {
+            Ok(StartOutcome::Started(started)) => {
+                active.engine_run = Some(started.run);
+                let folder = std::path::PathBuf::from(started.directory);
+                self.update_current(
+                    |run| {
+                        run.phase = Phase::Running;
+                        run.folder = Some(folder.into());
+                    },
+                    cx,
+                );
+                self.drain(cx);
+            }
+            Ok(StartOutcome::NotStarted(reason)) => self.end(
+                EndCause::Refused(reason),
+                None,
+                Err(ResultsError::NoRecord),
+                cx,
+            ),
+            Ok(StartOutcome::OutcomeUnknown { reason }) => self.end(
+                EndCause::OutcomeUnknown(reason),
+                None,
+                Err(ResultsError::NoRecord),
+                cx,
+            ),
+            Err(error) => self.end(
+                EndCause::ClientError(Arc::new(error)),
+                None,
+                Err(ResultsError::NoRecord),
+                cx,
+            ),
+        }
+    }
+    pub fn stop(&mut self, id: RunId, cx: &mut Context<Self>) -> Result<(), RunError> {
+        let active = self
+            .active
+            .as_mut()
+            .filter(|a| a.id == id && !a.finishing)
+            .ok_or(RunError::NoActiveRun)?;
+        let run = active.engine_run.as_deref().ok_or(RunError::NoActiveRun)?;
+        if active.stopping
+            || self
+                .snapshot
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase == Phase::StopRequested)
+        {
+            return Err(RunError::StopAlreadyRequested);
+        }
+        active.stopping = true;
+        let reply = active.control.borrow_mut().stop(run);
+        cx.spawn(async move |this, cx| {
+            let result = reply.await;
+            let _ = this.update(cx, |s, cx| {
+                let Some(active) = s.active.as_mut().filter(|a| a.id == id) else {
+                    return;
+                };
+                active.stopping = false;
+                match result {
+                    Ok(_) => s.update_current(|run| run.phase = Phase::StopRequested, cx),
+                    Err(error) => cx.emit(RunsEvent::ControlError {
+                        id,
+                        detail: format!("{error:?}").into(),
+                    }),
+                }
+                s.drain(cx);
+            });
+        })
+        .detach();
+        Ok(())
+    }
+    /// The station's single event consumer forwards notifications in order, on this foreground.
+    pub fn receive(
+        &mut self,
+        generation: u64,
+        event: &ClientEvent,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RunError> {
+        let Some(active) = self
+            .active
+            .as_mut()
+            .filter(|a| a.generation == generation && !a.finishing)
+        else {
+            return Ok(());
+        };
+        // Diagnostics stay on the Station event and are not run progress.
+        if !matches!(
+            event,
+            ClientEvent::Progress(_) | ClientEvent::Finished(_) | ClientEvent::Ended(_)
+        ) {
+            return Ok(());
+        }
+        if active.starting || (active.stopping && !matches!(event, ClientEvent::Progress(_))) {
+            active.waiting.push(event.clone());
+        } else {
+            self.apply(event, cx);
+        }
+        Ok(())
+    }
+    fn drain(&mut self, cx: &mut Context<Self>) {
+        if let Some(active) = &mut self.active {
+            for event in std::mem::take(&mut active.waiting) {
+                self.apply(&event, cx);
+            }
+        }
+    }
+    fn apply(&mut self, event: &ClientEvent, cx: &mut Context<Self>) {
+        let Some(active) = self.active.as_ref().filter(|a| !a.finishing) else {
+            return;
+        };
+        match event {
+            ClientEvent::Progress(progress)
+                if active.engine_run.as_ref() == Some(&progress.run) =>
+            {
+                let frames = Arc::from(progress.frames.clone());
+                self.update_current(|r| r.frames = frames, cx);
+            }
+            ClientEvent::Finished(finished)
+                if active.engine_run.as_ref() == Some(&finished.run) =>
+            {
+                self.finished(finished, cx);
+            }
+            ClientEvent::Ended(reason) => {
+                self.read_end(EndCause::EngineEnded(reason.clone()), None, cx)
+            }
+            _ => {}
+        }
+    }
+    fn finished(&mut self, finished: &Finished, cx: &mut Context<Self>) {
+        let Some(run) = &self.snapshot.current else {
+            return;
+        };
+        let cause = if run.phase == Phase::StopRequested {
+            EndCause::Stopped
+        } else {
+            EndCause::Finished
+        };
+        let exit = match finished.exit_code {
+            0 => Some(ExitCode::Clean),
+            1 => Some(ExitCode::Failed),
+            2 => Some(ExitCode::Errored),
+            3 => Some(ExitCode::NothingRan),
+            4 => Some(ExitCode::Unconfirmed),
+            code => {
+                cx.emit(RunsEvent::ControlError {
+                    id: run.id,
+                    detail: format!("알 수 없는 종료 코드 {code}").into(),
+                });
+                None
+            }
+        };
+        self.read_end(cause, exit, cx);
+    }
+    fn read_end(&mut self, cause: EndCause, exit: Option<ExitCode>, cx: &mut Context<Self>) {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        let id = active.id;
+        active.finishing = true;
+        let Some(folder) = self
+            .snapshot
+            .current
+            .as_ref()
+            .and_then(|r| r.folder.clone())
+        else {
+            self.end(cause, exit, Err(ResultsError::NoRecord), cx);
+            return;
+        };
+        let work = cx.background_spawn(async move { super::load::record(&folder) });
+        cx.spawn(async move |this, cx| {
+            let results = work.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.active.as_ref().is_some_and(|a| a.id == id) {
+                    s.end(cause, exit, results, cx);
+                }
+            });
+        })
+        .detach();
+    }
+    fn end(
+        &mut self,
+        cause: EndCause,
+        exit: Option<ExitCode>,
+        results: Result<Arc<RunResults>, ResultsError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.active.take();
+        self.update_current(
+            |run| {
+                run.phase = Phase::Ended;
+                run.frames = Arc::from([]);
+                run.outcome = Some(Arc::new(RunOutcome {
+                    cause,
+                    exit,
+                    results,
+                }));
+            },
+            cx,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn file_single_test_and_tag_send_the_saved_paths_and_unchanged_digests() {
+        let sha = "a".repeat(64);
+        let digest = Digest::new(&format!("sha256:{sha}")).unwrap_or_else(|| panic!("hand digest"));
+        let file = RunInputFile {
+            path: Path::new("example/test.hbt").into(),
+            digest: digest.clone(),
+        };
+        let leaf = RunInputFile {
+            path: Path::new("example/leaf.dut.toml").into(),
+            digest: digest.clone(),
+        };
+        let parent = RunInputFile {
+            path: Path::new("example/parent.dut.toml").into(),
+            digest: digest.clone(),
+        };
+        let mut request = RunRequest {
+            file: file.clone(),
+            scope: RunScope::File,
+            inputs: Arc::from([file, leaf.clone(), parent.clone()]),
+            profile_chain: Arc::from([leaf, parent]),
+            input_digest: digest,
+            out: Path::new("example/out").into(),
+        };
+        let tag = Name::new("fast").unwrap_or_else(|| panic!("hand tag"));
+        for (scope, tests, tags) in [
+            (RunScope::File, vec![], vec![]),
+            (
+                RunScope::Test("Example one".into()),
+                vec!["Example one"],
+                vec![],
+            ),
+            (RunScope::Tag(tag), vec![], vec!["fast"]),
+        ] {
+            request.scope = scope;
+            let header = message(&request).unwrap_or_else(|error| panic!("request: {error}"));
+            assert_eq!(header.selection.tests, tests);
+            assert_eq!(header.selection.tags, tags);
+            assert_eq!(header.tests.len(), 1);
+            assert_eq!(header.tests[0].path, "example/test.hbt");
+            assert_eq!(header.tests[0].sha256, sha);
+            assert_eq!(
+                header
+                    .profile_chain
+                    .iter()
+                    .map(|f| f.path.as_str())
+                    .collect::<Vec<_>>(),
+                ["example/leaf.dut.toml", "example/parent.dut.toml"]
+            );
+            assert_eq!(header.input_sha256, sha);
+            assert_eq!(header.output_parent, "example/out");
+            assert_eq!(header.target, Known::Known(Target::Simulated));
+        }
+    }
+}

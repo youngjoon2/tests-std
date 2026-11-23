@@ -30,8 +30,8 @@ use hbs_schema::{Digest, Name};
 use hbs_wire::WireError;
 use std::path::{Path, PathBuf};
 
-pub use read::{read_attachment, read_run};
-pub use stage_three::{FoldedRun, RunEntry, fold_run, list_runs, read_input};
+pub use read::{AttachmentLine, read_attachment, read_attachment_lines, read_run};
+pub use stage_three::{FoldedRun, RunEntry, fold_run, fold_run_with, list_runs, read_input};
 pub use store::{RunStore, create_run};
 
 /// Why the store could not create, write or read. Every variant names the path or the line.

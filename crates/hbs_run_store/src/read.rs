@@ -24,10 +24,53 @@ pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError> {
     })
 }
 
+/// Original bytes include their line ending. A malformed or torn line remains an item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttachmentLine {
+    pub raw: Vec<u8>,
+    pub event: Result<Event, StoreError>,
+}
+
+pub fn read_attachment_lines(
+    folder: &Path,
+    handle: &Name,
+) -> Result<Vec<AttachmentLine>, StoreError> {
+    let (lines, units) = attachment_reader(folder, handle)?;
+    collect_attachment(lines, &units)
+}
+
+fn collect_attachment(
+    mut lines: Lines,
+    units: &UnitTable,
+) -> Result<Vec<AttachmentLine>, StoreError> {
+    let mut result = Vec::new();
+    while lines.advance()? {
+        let event = lines.decode(units);
+        result.push(AttachmentLine {
+            raw: std::mem::take(&mut lines.buffer),
+            event,
+        });
+    }
+    if let Some(raw) = lines.trailing.take() {
+        if lines.number >= MAX_RECORD_LINES {
+            return Err(StoreError::TooManyLines {
+                path: lines.path,
+                limit: MAX_RECORD_LINES,
+            });
+        }
+        result.push(AttachmentLine {
+            raw,
+            event: Err(StoreError::Line {
+                number: lines.number + 1,
+                error: WireError::NotObject,
+            }),
+        });
+    }
+    Ok(result)
+}
+
 pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, StoreError> {
-    let path = attachment_path(folder, handle)?;
-    let units = record_units(folder)?;
-    let mut lines = Lines::open(path)?;
+    let (mut lines, units) = attachment_reader(folder, handle)?;
     let mut bodies = Vec::new();
     while let Some(event) = lines.next(&units)? {
         bodies.push(event.body);
@@ -39,6 +82,12 @@ pub fn read_attachment(folder: &Path, handle: &Name) -> Result<Vec<EventBody>, S
         });
     }
     Ok(bodies)
+}
+
+fn attachment_reader(folder: &Path, handle: &Name) -> Result<(Lines, UnitTable), StoreError> {
+    let path = attachment_path(folder, handle)?;
+    let units = record_units(folder)?;
+    Ok((Lines::open(path)?, units))
 }
 
 fn record_units(folder: &Path) -> Result<UnitTable, StoreError> {
@@ -76,20 +125,28 @@ impl Lines {
     }
 
     pub(crate) fn next(&mut self, units: &UnitTable) -> Result<Option<Event>, StoreError> {
+        if self.advance()? {
+            self.decode(units).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn advance(&mut self) -> Result<bool, StoreError> {
         if self.ended {
-            return Ok(None);
+            return Ok(false);
         }
         self.buffer.clear();
         self.reader
             .read_until(b'\n', &mut self.buffer)
             .map_err(|error| read_error(&self.path, error))?;
-        let Some(line) = self.buffer.strip_suffix(b"\n") else {
+        if !self.buffer.ends_with(b"\n") {
             self.ended = true;
             if !self.buffer.is_empty() {
                 self.trailing = Some(std::mem::take(&mut self.buffer));
             }
-            return Ok(None);
-        };
+            return Ok(false);
+        }
         if self.number >= MAX_RECORD_LINES {
             return Err(StoreError::TooManyLines {
                 path: self.path.clone(),
@@ -97,6 +154,10 @@ impl Lines {
             });
         }
         self.number += 1;
+        Ok(true)
+    }
+    fn decode(&self, units: &UnitTable) -> Result<Event, StoreError> {
+        let line = &self.buffer[..self.buffer.len() - 1];
         let text = std::str::from_utf8(line).map_err(|_| StoreError::Line {
             number: self.number,
             error: WireError::NotObject,
@@ -111,7 +172,7 @@ impl Lines {
                 fields: received.unknown_fields,
             });
         }
-        Ok(Some(received.value))
+        Ok(received.value)
     }
 }
 
@@ -148,5 +209,27 @@ mod limits {
         );
         drop(reader);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn attachment_over_limit_rejects_full_and_torn_rows_before_keeping_their_bytes() {
+        let root = hbs_testkit::scratch_dir("attachment-ceiling");
+        let path = root.join("example.jsonl");
+        for original in [b"bad\n".as_slice(), b"torn".as_slice()] {
+            std::fs::write(&path, original)
+                .unwrap_or_else(|error| panic!("attachment ceiling: {error:?}"));
+            let mut lines = Lines::open(path.clone())
+                .unwrap_or_else(|error| panic!("attachment ceiling: {error:?}"));
+            lines.number = MAX_RECORD_LINES;
+            assert_eq!(
+                collect_attachment(lines, &UnitTable::product()),
+                Err(StoreError::TooManyLines {
+                    path: path.clone(),
+                    limit: MAX_RECORD_LINES
+                })
+            );
+        }
+        std::fs::remove_dir_all(root)
+            .unwrap_or_else(|error| panic!("attachment ceiling: {error:?}"));
     }
 }

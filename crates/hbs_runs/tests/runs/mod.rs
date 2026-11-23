@@ -1,4 +1,5 @@
 //! N owns the control transcripts used to exercise Runs.
+mod replay;
 use crate::support;
 
 #[test]

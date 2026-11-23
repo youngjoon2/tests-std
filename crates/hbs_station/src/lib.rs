@@ -1,7 +1,8 @@
 //! The simulation engine session. Contract 36 in docs/interfaces/hbs_station.md.
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
-use gpui::{Context, EventEmitter};
+mod session;
+use gpui::{Context, EventEmitter, Task};
 use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
 use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
 
@@ -68,17 +69,17 @@ pub enum StationEvent {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StationError {
-    NotInThisStage,
     Unavailable(EngineUnavailable),
     SessionBusy,
     NoSession,
+    GenerationExhausted,
 }
 impl fmt::Display for StationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotInThisStage => write!(f, "쓸 수 없음(엔진 세션 본문이 이 단계에 없음)"),
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
             Self::SessionBusy => write!(f, "쓸 수 없음(엔진 세션이 열려 있음)"),
+            Self::GenerationExhausted => write!(f, "쓸 수 없음(세션 번호를 모두 사용함)"),
             Self::NoSession => write!(f, "쓸 수 없음(열린 엔진 세션 없음)"),
         }
     }
@@ -97,11 +98,19 @@ impl fmt::Display for EngineUnavailable {
 
 pub struct Station {
     snapshot: Arc<StationSnapshot>,
+    place: Option<EnginePlace>,
+    control: Option<Rc<RefCell<EngineControl>>>,
+    heartbeat: Option<Task<()>>,
+    abandoned: bool,
 }
 impl EventEmitter<StationEvent> for Station {}
 impl Station {
     pub fn new(place: Option<EnginePlace>, _: &mut Context<Self>) -> Self {
         Self {
+            control: None,
+            heartbeat: None,
+            abandoned: false,
+            place: place.clone(),
             snapshot: Arc::new(StationSnapshot {
                 engine: place.ok_or(EngineUnavailable::NoPlace),
                 session: SessionState::Idle,
@@ -111,15 +120,5 @@ impl Station {
     }
     pub fn snapshot(&self) -> Arc<StationSnapshot> {
         self.snapshot.clone()
-    }
-    pub fn start_session(&mut self, _: &mut Context<Self>) -> Result<(), StationError> {
-        Err(StationError::NotInThisStage)
-    }
-    /// Caller departs. Close control stdin without sending shutdown or waiting for an acknowledgement.
-    pub fn abandon_session(&mut self, _: &mut Context<Self>) -> Result<(), StationError> {
-        Err(StationError::NotInThisStage)
-    }
-    pub fn end_session(&mut self, _: &mut Context<Self>) -> Result<(), StationError> {
-        Err(StationError::NotInThisStage)
     }
 }

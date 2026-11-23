@@ -5,14 +5,12 @@ use std::{fmt, path::Path, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultsError {
-    NotInThisStage,
     NoRecord,
     Read { path: Arc<Path>, detail: Arc<str> },
 }
 impl fmt::Display for ResultsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotInThisStage => write!(f, "쓸 수 없음(결과 읽기 본문이 이 단계에 없음)"),
             Self::NoRecord => write!(f, "쓸 수 없음(알려진 실행 기록 없음)"),
             Self::Read { path, detail } => write!(f, "쓸 수 없음({}: {detail})", path.display()),
         }

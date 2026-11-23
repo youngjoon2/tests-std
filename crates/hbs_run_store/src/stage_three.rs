@@ -77,12 +77,21 @@ pub fn read_input(out: &Path, digest: &Digest) -> Result<Vec<u8>, StoreError> {
 
 /// Streams run.jsonl through RecordFold using the header's unit table.
 pub fn fold_run(folder: &Path) -> Result<FoldedRun, StoreError> {
+    fold_run_with(folder, |_| {})
+}
+
+/// As fold_run proceeds, observes each validated line without retaining the complete record.
+pub fn fold_run_with(
+    folder: &Path,
+    mut observe: impl FnMut(&hbs_record::Event),
+) -> Result<FoldedRun, StoreError> {
     let mut lines = Lines::open(folder.join(RECORD_FILE))?;
     let mut units = crate::units::LineUnits::new();
     let first = lines.next(units.table())?.ok_or(StoreError::Fold {
         error: FoldError::NoHeader,
     })?;
     let mut fold = RecordFold::new(&first).map_err(|error| StoreError::Fold { error })?;
+    observe(&first);
     units.passed(&first.body);
     let EventBody::Header(header) = first.body else {
         return Err(StoreError::Fold {
@@ -92,6 +101,7 @@ pub fn fold_run(folder: &Path) -> Result<FoldedRun, StoreError> {
     while let Some(event) = lines.next(units.table())? {
         fold.push(&event)
             .map_err(|error| StoreError::Fold { error })?;
+        observe(&event);
     }
     let mut result = fold.finish().map_err(|error| StoreError::Fold { error })?;
     if lines.trailing.is_some() {
