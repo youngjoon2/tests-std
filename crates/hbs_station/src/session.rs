@@ -36,7 +36,7 @@ impl Station {
         let snapshot = Arc::make_mut(&mut self.snapshot);
         self.abandoned = false;
         snapshot.generation = generation;
-        snapshot.bench = BenchSnapshot::default();
+        snapshot.bench.start_generation(generation);
         snapshot.engine = Ok(place.clone());
         self.publish(SessionState::Starting, cx);
         let opening = cx.background_spawn(async move {

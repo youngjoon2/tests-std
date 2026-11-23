@@ -31,6 +31,7 @@ pub(super) struct BenchRuntime {
     path: Option<PathPurpose>,
     inspection: Option<Inspection>,
     review: Option<Entity<ConnectionReview>>,
+    close_target: Option<(u64, u64)>,
     close: Option<BenchCloseRequest>,
 }
 impl Assembly {
@@ -284,6 +285,10 @@ impl Assembly {
     fn bench_changed(&mut self, cx: &mut Context<Self>) {
         let snap = self.models.station.read(cx).snapshot();
         let b = &snap.bench;
+        let target = b.window_close_target();
+        if target.is_some() && self.bench.close_target != target {
+            self.bench.close = None;
+        }
         if let Some(q) = self.bench.close.as_ref() {
             if matches!(
                 snap.session,
@@ -367,11 +372,18 @@ impl Assembly {
     pub(super) fn publish_bench_status(&mut self, cx: &mut Context<Self>) {
         let b = &self.models.station.read(cx).snapshot().bench;
         let status: Option<SharedString> =
-            (b.connection.is_some() || b.stale || b.selection_changed).then(|| b.status().into());
+            (b.window_close_target().is_some() || b.stale || b.selection_changed)
+                .then(|| b.status().into());
         if self.bench.close.is_none() {
+            let target = b.window_close_target();
+            let reused = matches!((self.bench.close_target, target), (Some((old_generation, old_session)), Some((generation, session))) if generation != old_generation && session == old_session);
+            self.bench.close_target = target;
             self.in_main_window(cx, |shell, w, cx| {
                 shell.update(cx, |s, cx| {
-                    s.set_connected_bench(b.window_close_session(), w, cx)
+                    if reused {
+                        s.set_connected_bench(None, w, cx);
+                    }
+                    s.set_connected_bench(target.map(|(_, session)| session), w, cx)
                 })
             });
         }

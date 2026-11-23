@@ -21,6 +21,6 @@ pub fn attach_bench(
     let snap = Arc::make_mut(&mut station.snapshot);
     snap.generation = generation;
     snap.session = SessionState::Ready;
-    snap.bench = BenchSnapshot::default();
+    snap.bench.start_generation(generation);
     cx.emit(StationEvent::Changed(station.snapshot()));
 }

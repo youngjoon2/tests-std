@@ -240,6 +240,8 @@ async fn a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_stat
         scenario::press(&mut h, "enter");
         if !lost {
             assert_eq!(os_exit(&states).await, 17);
+            let snap = station.read_with(&h.cx, |s, _| s.snapshot());
+            assert!(!hbs_view_bench::BenchAction::MakeSafe.enabled(&snap.bench));
         }
         h.settle();
         let spec = h.read(|a, cx| {
@@ -255,7 +257,7 @@ async fn a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_stat
         assert_eq!(spec.choices()[spec.initial()].as_ref(), "취소");
         let details = spec.detail().unwrap();
         assert!(
-            details.contains("relay.out.A · 안전 지령됨(확인 불가)"),
+            details.contains("relay.out.A · 지령됨(확인 불가)"),
             "{details}"
         );
         assert!(details.contains("relay.out.B · 알 수 없음"), "{details}");
@@ -274,6 +276,131 @@ async fn a_lost_engine_can_only_be_closed_after_reviewing_each_last_channel_stat
             .count(),
         1
     );
+    drop(h);
+    scratch.finish();
+}
+
+#[gpui::test]
+async fn a_new_engine_and_a_confirmed_new_bench_still_require_review_of_the_previous_channels(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::resident::a_new_engine_and_a_confirmed_new_bench_still_require_review_of_the_previous_channels",
+    ) {
+        return;
+    }
+    let scratch = ScratchApp::new("bench-reopen");
+    let inputs = crate::support::engine::install(&scratch);
+    let program = inputs.engine().unwrap().path().to_owned();
+    fs::copy(
+        Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
+        &program,
+    )
+    .unwrap();
+    let script = hbs_testkit::peer::script_path(&program);
+    let (mut h, _) = launch(cx, &scratch, inputs);
+    let (_, states) = events(&mut h);
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    let bench = scratch.project_path("example.bench.toml");
+    let dut = scratch.project_path("example.dut.toml");
+    let files =
+        Station::bench_files((&bench, &"b".repeat(64)), &[(&dut, &"a".repeat(64))]).unwrap();
+    let inspect_review = |h: &crate::support::AppHarness, confirmed_new: bool| {
+        let spec = h.read(|a, cx| {
+            a.shell()
+                .unwrap()
+                .read(cx)
+                .confirmation()
+                .expect("second confirmation")
+                .read(cx)
+                .spec()
+                .clone()
+        });
+        assert_eq!(spec.choices()[spec.initial()].as_ref(), "취소");
+        assert_eq!(spec.choices()[0].as_ref(), "이 상태로 창 닫기");
+        let evidence = spec.detail().unwrap();
+        assert!(
+            evidence.contains("first.out.A · 지령됨(확인 불가)"),
+            "{evidence}"
+        );
+        assert!(
+            evidence.contains("first.out.B · 확인됨 · 낡음"),
+            "{evidence}"
+        );
+        assert_eq!(
+            evidence.contains("second.out.A · 확인됨"),
+            confirmed_new,
+            "{evidence}"
+        );
+    };
+    let scripts = [
+        include_str!("../../../../fixtures/s4/control/reopen-commanded.peer"),
+        include_str!("../../../../fixtures/s4/control/reopen-confirmed.peer"),
+    ];
+    for (i, source) in scripts.iter().enumerate() {
+        fs::write(&script, source).unwrap();
+        station
+            .update(&mut h.cx, |s, cx| s.start_session(cx))
+            .unwrap();
+        loop {
+            match states.next().await {
+                StationEvent::SessionReady { .. } => break,
+                StationEvent::Changed(s) if matches!(s.session, SessionState::Ended(_)) => panic!(
+                    "engine generation {} ended before handshake: {:?}",
+                    s.generation, s.session
+                ),
+                _ => {}
+            }
+        }
+        if i == 1 {
+            h.settle();
+            crate::start::request_close(&mut h);
+            scenario::press(&mut h, "left");
+            scenario::press(&mut h, "enter");
+            h.settle();
+            inspect_review(&h, false);
+            scenario::press(&mut h, "enter");
+            h.settle();
+            assert!(h.read(|a, _| a.main_window()).is_some());
+        }
+        station
+            .update(&mut h.cx, |s, cx| {
+                s.request_bench(BenchRequest::Connect(files.clone()), cx)
+            })
+            .unwrap();
+        observation(&states, 1).await;
+        if i == 0 {
+            station
+                .update(&mut h.cx, |s, cx| s.request_bench(BenchRequest::Close, cx))
+                .unwrap();
+        } else {
+            h.settle();
+            crate::start::request_close(&mut h);
+            scenario::press(&mut h, "left");
+            scenario::press(&mut h, "enter");
+        }
+        observation(&states, 2).await;
+        if i == 0 {
+            station
+                .update(&mut h.cx, |s, cx| s.end_session(cx))
+                .unwrap();
+            assert_eq!(os_exit(&states).await, 0);
+            // Each peer creates its own journal exclusively.
+            fs::rename(
+                hbs_testkit::peer::journal_path(&program),
+                scratch.root().join("first.journal"),
+            )
+            .unwrap();
+        } else {
+            h.settle();
+            inspect_review(&h, true);
+            scenario::press(&mut h, "left");
+            scenario::press(&mut h, "enter");
+            h.settle();
+            assert!(h.read(|a, _| a.main_window()).is_none());
+            assert_eq!(os_exit(&states).await, 0);
+        }
+    }
     drop(h);
     scratch.finish();
 }

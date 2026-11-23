@@ -74,6 +74,10 @@ pub struct BenchSnapshot {
     pub candidates: Option<Arc<[DiscoveryCandidate]>>,
     pub discovery_issues: Arc<[String]>,
     pub observation: Option<Arc<BenchObservation>>,
+    generation: u64,
+    /// A later connection cannot confirm the last channels of an earlier bench.
+    unconfirmed: Arc<Vec<(u64, Arc<BenchObservation>)>>,
+    control_lost: bool,
     /// Local receipt time of the current engine clock pair. Unrelated frames do not extend it.
     pub idle_received: Option<std::time::Instant>,
     pub preflight: Option<Arc<BenchObservation>>,
@@ -104,6 +108,24 @@ impl SelectedFiles {
     }
 }
 impl BenchSnapshot {
+    pub(super) fn start_generation(&mut self, generation: u64) {
+        self.retain_unconfirmed();
+        *self = Self {
+            generation,
+            unconfirmed: std::mem::take(&mut self.unconfirmed),
+            selected: self.selected.take(),
+            ..Self::default()
+        };
+    }
+
+    fn retain_unconfirmed(&mut self) {
+        if let Some(r) = &self.observation
+            && !self.current_close_confirmed(r.session)
+        {
+            Arc::make_mut(&mut self.unconfirmed).push((self.generation, r.clone()));
+        }
+    }
+
     pub fn fresh(&self) -> bool {
         !self.stale && !self.selection_changed && self.pending.is_none()
     }
@@ -123,11 +145,21 @@ impl BenchSnapshot {
                 }))
     }
     pub fn can_request_safety(&self) -> bool {
-        self.connection.is_some()
-            && !matches!(
-                self.pending,
-                Some(BenchOperation::MakeSafe | BenchOperation::Close)
-            )
+        self.safety_request_unavailable().is_none()
+    }
+    pub fn safety_request_unavailable(&self) -> Option<&'static str> {
+        if self.control_lost {
+            Some("열린 엔진 세션 없음")
+        } else if self.connection.is_none() {
+            Some("연결 안 됨")
+        } else if matches!(
+            self.pending,
+            Some(BenchOperation::MakeSafe | BenchOperation::Close)
+        ) {
+            Some("엔진 응답 대기")
+        } else {
+            None
+        }
     }
     pub fn status(&self) -> String {
         let mut status = match self.observation.as_ref() {
@@ -139,6 +171,13 @@ impl BenchSnapshot {
         };
         if self.stale || self.selection_changed {
             status.push_str(" · 낡음");
+        }
+        if let Some((generation, r)) = self.unconfirmed.last() {
+            status.push_str(&format!(
+                " · 엔진 {generation} · 벤치 {} · {} · 낡음",
+                r.session,
+                super::status_text(&r.state)
+            ));
         }
         match self.pending {
             Some(BenchOperation::MakeSafe) => {
@@ -154,15 +193,31 @@ impl BenchSnapshot {
     /// A closed session whose last observation left any channel uncertain still needs
     /// the window's explicit review. The connection field itself only names an open session.
     pub fn window_close_session(&self) -> Option<u64> {
-        self.connection.or_else(|| {
-            self.observation
-                .as_ref()
-                .filter(|report| report.closed && !self.close_confirmed(report.session))
-                .map(|report| report.session)
-        })
+        self.window_close_target().map(|(_, session)| session)
+    }
+
+    /// Bench numbers belong to their engine generation. The two numbers together
+    /// identify the observations presented by a pending window-close question.
+    pub fn window_close_target(&self) -> Option<(u64, u64)> {
+        if let Some(session) = self.connection {
+            return Some((self.generation, session));
+        }
+        if let Some(r) = &self.observation
+            && r.closed
+            && !self.close_confirmed(r.session)
+        {
+            return Some((self.generation, r.session));
+        }
+        self.unconfirmed
+            .last()
+            .map(|(generation, r)| (*generation, r.session))
     }
 
     pub fn close_confirmed(&self, session: u64) -> bool {
+        self.unconfirmed.is_empty() && self.current_close_confirmed(session)
+    }
+
+    fn current_close_confirmed(&self, session: u64) -> bool {
         !self.stale
             && self.observation.as_ref().is_some_and(|r| {
                 r.session == session
@@ -179,32 +234,60 @@ impl BenchSnapshot {
     /// A lost control connection makes even the last confirmed reading historical.
     pub fn close_review(&self, session: u64, reason: &str) -> String {
         let mut rows = vec![reason.to_owned()];
+        for (generation, r) in self.unconfirmed.iter() {
+            Self::review_observation(&mut rows, *generation, r, true);
+        }
         if let Some(r) = self.observation.as_ref().filter(|r| r.session == session) {
-            rows.push(super::status_text(&r.state).into_owned());
-            if let Some(detail) = &r.detail {
+            Self::review_observation(
+                &mut rows,
+                self.generation,
+                r,
+                self.stale || self.control_lost,
+            );
+        }
+        if rows.len() == 1 {
+            rows.push("채널 · 알 수 없음".into());
+        }
+        rows.join("\n")
+    }
+
+    fn review_observation(
+        rows: &mut Vec<String>,
+        generation: u64,
+        report: &BenchObservation,
+        historical: bool,
+    ) {
+        let age = if historical { " · 낡음" } else { "" };
+        rows.push(format!(
+            "엔진 {generation} · 벤치 {} · {}{age}",
+            report.session,
+            super::status_text(&report.state)
+        ));
+        if let Some(detail) = &report.detail {
+            rows.push(detail.clone());
+        }
+        if report.channels.is_empty() {
+            rows.push("채널 · 알 수 없음".into());
+        }
+        for ch in &report.channels {
+            let state = ch
+                .outcome
+                .as_ref()
+                .map_or("알 수 없음".into(), super::status_text);
+            let stale = if historical && ch.outcome == Some(Known::Known(ChannelOutcome::Confirmed))
+            {
+                age
+            } else {
+                ""
+            };
+            rows.push(format!(
+                "{}.{}.{} · {state}{stale}",
+                ch.device, ch.endpoint, ch.channel
+            ));
+            if let Some(detail) = &ch.detail {
                 rows.push(detail.clone());
             }
-            for ch in &r.channels {
-                let state = match &ch.outcome {
-                    Some(Known::Known(ChannelOutcome::Confirmed)) => "안전(확인됨)".into(),
-                    Some(Known::Known(ChannelOutcome::Commanded)) => {
-                        "안전 지령됨(확인 불가)".into()
-                    }
-                    Some(Known::Known(ChannelOutcome::Failed)) => "안전 미확인".into(),
-                    None | Some(Known::Known(ChannelOutcome::Unknown)) => "알 수 없음".into(),
-                    Some(other) => super::status_text(other).into_owned(),
-                };
-                rows.push(format!(
-                    "{}.{}.{} · {state}",
-                    ch.device, ch.endpoint, ch.channel
-                ));
-            }
-            if !r.channels.is_empty() {
-                return rows.join("\n");
-            }
         }
-        rows.push("채널 · 알 수 없음".into());
-        rows.join("\n")
     }
     /// A connected, previously selected wiring needs human acceptance unless every observed
     /// wired channel and the host agree it is safe. Control loss never supplies confirmation.
@@ -231,6 +314,13 @@ impl BenchSnapshot {
             && report.revision.is_none_or(|n| n <= revision)
         {
             return false;
+        }
+        if self
+            .observation
+            .as_ref()
+            .is_some_and(|old| old.session != report.session)
+        {
+            self.retain_unconfirmed();
         }
         if report.idle_time.is_none() {
             self.idle_received = None;
@@ -552,6 +642,7 @@ impl Station {
     pub(super) fn bench_control_lost(&mut self) {
         self.bench_port = None;
         let data = &mut Arc::make_mut(&mut self.snapshot).bench;
+        data.control_lost = true;
         data.stale |= data.pending.is_some() || data.connection.is_some();
         data.pending = None;
         data.early = None;
