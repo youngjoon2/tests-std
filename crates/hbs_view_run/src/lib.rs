@@ -8,7 +8,6 @@ use std::{fmt, path::Path, sync::Arc};
 
 pub const STAGE: &str = "시뮬레이션 실행";
 pub const BENCH_UNAVAILABLE: &str = "쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)";
-pub const OUTCOME_UNKNOWN: &str = "결과 불명";
 pub const OUTCOME_UNKNOWN_ICON: hbs_ui::icons::Icon = hbs_ui::icons::Icon::Warning;
 #[derive(Clone)]
 pub struct RunServices {
@@ -163,6 +162,5 @@ fn label(
 mod launch;
 mod panel;
 mod settings;
-mod words;
 pub use panel::{RunPanel, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};

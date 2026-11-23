@@ -10,10 +10,6 @@ use std::{fmt, path::Path, sync::Arc};
 pub const STAGE: &str = "시뮬레이션 실행";
 pub const RECORD_INCOMPLETE: &str = "기록 미완";
 pub const ATTACHMENT_MISMATCH: &str = "첨부가 기록과 맞지 않음";
-pub const RESULT_NOTICES: [(&str, Icon); 2] = [
-    (RECORD_INCOMPLETE, Icon::Warning),
-    (ATTACHMENT_MISMATCH, Icon::Warning),
-];
 #[derive(Clone)]
 pub struct ResultsServices {
     runs: Entity<Runs>,

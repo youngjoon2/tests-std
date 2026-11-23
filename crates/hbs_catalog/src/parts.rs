@@ -29,8 +29,7 @@ pub struct RegistryParts {
     /// `[pack]` pins of the project file that name no found pack: the id and the requirement
     /// as written, in file order.
     pub unmatched_pins: Vec<(TypeName, String)>,
-    /// The places that were not read, each once: the user place when the caller gave none (the
-    /// app before S3-GW2, S3-C decisions 6.3; stage 2 never read it, plan OD-62 (a)).
+    /// The places that were not read, each once: the user place when the caller gave none.
     pub not_read: Vec<PackPlace>,
     /// Problems of a place, not of one pack. A [`PlaceProblem::PinFitUnknown`] among them also
     /// keeps `build` from selecting any part of its id.

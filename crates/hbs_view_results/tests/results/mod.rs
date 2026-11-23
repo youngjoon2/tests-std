@@ -158,6 +158,14 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
         );
         show(&mut visual, &view, r);
         let shown = visual.update(|_, cx| view.read(cx).frame().shown.unwrap());
+        let frame = visual.update(|_, cx| view.read(cx).frame());
+        assert!(
+            frame
+                .visible_rows
+                .iter()
+                .any(|row| row.label.as_deref() == Some("기록 미완")
+                    && row.icon == Some(hbs_ui::icons::Icon::Warning))
+        );
         assert_eq!(shown.refusal, Some(stage));
         assert!(shown.rows.is_empty());
         assert_eq!(shown.stage, word);
@@ -548,6 +556,29 @@ fn hand_iterations_and_absent_judgements_remain_distinct_from_attachment_faults(
             },
         ]),
     };
+    // Keep the attachment row inside the first painted viewport for this assertion.
+    let mut short_header = (*header).clone();
+    short_header.roles.clear();
+    short_header.inputs.clear();
+    let mut short_result = hand::result_no_verdict();
+    short_result.tests.clear();
+    short_result.files.clear();
+    show(
+        &mut v,
+        &view,
+        RunResults::new(
+            Arc::new(short_header),
+            Arc::new(short_result),
+            RecordedDetails::default(),
+            Arc::from([attachment.clone()]),
+            Arc::from([]),
+        ),
+    );
+    let frame = v.update(|_, cx| view.read(cx).frame());
+    assert!(frame.visible_rows.iter().any(|row| row.label.as_deref()
+        == Some("첨부가 기록과 맞지 않음 · 사건 번호 다름")
+        && row.icon == Some(hbs_ui::icons::Icon::Warning)));
+
     let details = RecordedDetails {
         verdicts: events
             .iter()

@@ -3,7 +3,7 @@
 
 use gpui::{Pixels, px};
 
-/// S2 결정 전의 임시 값. The system font is not bundled.
+/// The UI uses the system font without bundling it.
 pub const FONT_FAMILY: &str = "Malgun Gothic";
 
 /// Integer font size accepted by the kit (T054 manager decision 4).
@@ -34,7 +34,7 @@ impl FontSize {
     pub const CONTENT_DEFAULT: Self = Self(15);
 
     pub fn new(value: i32) -> Result<Self, FontSizeError> {
-        if (12..=24).contains(&value) {
+        if (i32::from(Self::MIN.value())..=i32::from(Self::MAX.value())).contains(&value) {
             Ok(Self(value as u8))
         } else {
             Err(FontSizeError { requested: value })

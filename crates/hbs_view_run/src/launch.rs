@@ -170,7 +170,7 @@ impl Launch {
                 error(format!(
                     "{} · {}",
                     request.file.path.display(),
-                    crate::words::open_error_text(&e)
+                    hbs_workspace::document_words::open_error_text(&e)
                 ))
             })?;
         self.opening = Some((opening, request.scope.clone()));
@@ -217,7 +217,7 @@ impl Launch {
                             let r = error(format!(
                                 "{} · {}",
                                 path.display(),
-                                crate::words::save_cause_text(&e)
+                                hbs_workspace::document_words::save_cause_text(&e)
                             ));
                             self.fail(r.to_string(), cx);
                             return Err(r);
@@ -299,7 +299,7 @@ impl Launch {
                 format!(
                     "{} · {}",
                     path.display(),
-                    crate::words::open_error_text(error)
+                    hbs_workspace::document_words::open_error_text(error)
                 ),
                 cx,
             ),
@@ -324,7 +324,10 @@ impl Launch {
                 .is_some_and(|p| p.saving.get(id) == Some(revision)) =>
             {
                 self.fail(
-                    format!("저장하지 못함 · {}", crate::words::save_cause_text(error)),
+                    format!(
+                        "저장하지 못함 · {}",
+                        hbs_workspace::document_words::save_cause_text(error)
+                    ),
                     cx,
                 )
             }

@@ -2195,7 +2195,6 @@ dependencies = [
 name = "hbs_driver_std"
 version = "0.1.0"
 dependencies = [
- "futures",
  "hbs_adapter",
  "hbs_bench",
  "hbs_catalog",
@@ -2227,7 +2226,6 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "hbs_rpc",
- "hbs_schema",
  "hbs_testkit",
  "hbs_wire",
 ]
@@ -2257,7 +2255,6 @@ dependencies = [
  "futures",
  "hbs_bench",
  "hbs_engine",
- "hbs_plan",
  "hbs_record",
  "hbs_rpc",
  "hbs_schema",
@@ -2389,7 +2386,6 @@ dependencies = [
  "hbs_files",
  "hbs_rpc",
  "hbs_schema",
- "hbs_script",
  "hbs_sim",
  "hbs_testkit",
  "hbs_text",
@@ -2403,7 +2399,6 @@ dependencies = [
  "futures",
  "gpui",
  "hbs_engine_client",
- "hbs_schema",
  "hbs_testkit",
 ]
 
@@ -2423,7 +2418,6 @@ name = "hbs_transport"
 version = "0.1.0"
 dependencies = [
  "hbs_bench",
- "hbs_schema",
  "hbs_testkit",
  "windows 0.62.2",
 ]
@@ -2459,7 +2453,6 @@ dependencies = [
  "gpui",
  "hbs_plan",
  "hbs_schema",
- "hbs_testkit",
  "hbs_text",
  "hbs_ui",
  "hbs_workspace",
@@ -2481,7 +2474,6 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "hbs_schema",
- "hbs_testkit",
  "hbs_text",
  "hbs_ui",
  "hbs_workspace",
@@ -2589,7 +2581,6 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
- "hbs_plan",
  "hbs_runs",
  "hbs_shell",
  "hbs_station",

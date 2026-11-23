@@ -58,8 +58,7 @@ pub enum TypeLookup<'a> {
 pub enum RegistryProblem {
     /// Loader-supplied vendor declarations failed admission; none of that index is usable.
     Vendor(crate::VendorError),
-    /// A place that was not read: the user place when the loader was given none (the app
-    /// before S3-GW2, S3-C decisions 6.3; in stage 2 always, plan OD-62 (a)).
+    /// A place that was not read: the user place when the loader was given none.
     PlaceNotRead { place: PackPlace },
     /// A problem of a place, as the loader found it.
     Place(PlaceProblem),

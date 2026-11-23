@@ -41,6 +41,102 @@ mod tests {
         }
     }
     #[test]
+    fn hand_stream_barriers_order_samples_and_distinguish_loss_from_dropped_logs() {
+        use crate::{
+            DriverOutput,
+            dispatch::{Dispatch, Signal},
+        };
+        use futures::{FutureExt, executor::block_on};
+        use hbs_wire::device::{Log, LogLevel};
+        let mut lines = include_str!("../../../fixtures/s3/adapter/stream-barrier.cases").lines();
+        assert_eq!(lines.next(), Some("hbs-adapter-stream-barrier 1"));
+        for block in lines.collect::<Vec<_>>().join("\n").split("case ").skip(1) {
+            let mut rows = block.lines();
+            let case = rows.next().unwrap();
+            let mut streams = Streams::default();
+            let id = streams
+                .subscribe(&request(u64::from(case != "no_credit")))
+                .unwrap();
+            streams.subscribed(&id, true).unwrap();
+            let dispatch = Dispatch::<()>::new();
+            let sender = dispatch.output_sender();
+            let mut last_send = None;
+            for row in rows {
+                match row {
+                    "fill output_queue" => {
+                        for _ in 0..crate::DRIVER_OUTPUT_SLOTS {
+                            sender
+                                .try_send(DriverOutput::Sample(sample(&id, None, 1)))
+                                .unwrap();
+                        }
+                    }
+                    "send log one" => {
+                        last_send = Some(sender.try_send(DriverOutput::Log(Log {
+                            level: Known::Known(LogLevel::Info),
+                            text: "one".into(),
+                        })));
+                    }
+                    "send sample one" | "send sample two" => {
+                        let stamp = if row == "send sample one" { 1 } else { 2 };
+                        let item = sample(&id, None, stamp);
+                        if case == "lossless_overflow" {
+                            last_send = Some(sender.try_send(DriverOutput::Sample(item)));
+                        } else {
+                            streams.sample(item).unwrap();
+                        }
+                    }
+                    "receive mark" => streams.mark(Id::Null, &id).unwrap(),
+                    "receive credit one" => streams
+                        .credit(device::Credit {
+                            subscription: id.clone(),
+                            credit: 1,
+                        })
+                        .unwrap(),
+                    "expect no_event no_mark_reply" => assert!(streams.next().unwrap().is_none()),
+                    "expect event one before mark_reply" | "expect event one then mark_reply" => {
+                        let Some(Emission::Event(event)) = streams.next().unwrap() else {
+                            panic!("{row}")
+                        };
+                        assert_eq!(event.items[0].t.latest, Nanos(1));
+                        let Some(Emission::Mark(_, mark)) = streams.next().unwrap() else {
+                            panic!("{row}")
+                        };
+                        assert_eq!(mark.mark_seq, event.seq);
+                    }
+                    "expect mark_reply excludes two" => {
+                        let Some(Emission::Mark(_, mark)) = streams.next().unwrap() else {
+                            panic!("{row}")
+                        };
+                        assert_eq!(mark.mark_seq, 0);
+                        let Some(Emission::Event(event)) = streams.next().unwrap() else {
+                            panic!("{row}")
+                        };
+                        assert_eq!(event.items[0].t.latest, Nanos(2));
+                        assert!(event.seq > mark.mark_seq);
+                    }
+                    "expect send_error connection_lost stored_safety" => {
+                        assert!(last_send.take().unwrap().is_err());
+                        let Some(Signal::Loss(loss)) = dispatch.next(true).now_or_never() else {
+                            panic!("{row}")
+                        };
+                        assert_eq!(loss.exit, crate::AdapterExit::Io);
+                        assert_eq!(dispatch.begin_round(loss.at), loss.round);
+                    }
+                    "expect diagnostic_loss connection_kept" => {
+                        last_send.take().unwrap().unwrap();
+                        assert_eq!(dispatch.dropped_logs(), 1);
+                        assert!(matches!(block_on(dispatch.next(true)), Signal::Output(_)));
+                        sender
+                            .try_send(DriverOutput::Sample(sample(&id, None, 2)))
+                            .unwrap();
+                    }
+                    _ => panic!("unknown barrier row {row}"),
+                }
+            }
+        }
+    }
+
+    #[test]
     fn mark_waits_for_prior_samples_under_credit_and_excludes_later_samples() {
         let mut streams = Streams::default();
         let id = streams.subscribe(&request(0)).unwrap();

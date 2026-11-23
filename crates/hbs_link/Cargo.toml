@@ -15,7 +15,6 @@ publish.workspace = true
 fixtures = [
     "hbs_schema/fixtures",
     "hbs_bench/fixtures",
-    "hbs_plan/fixtures",
     "hbs_engine/fixtures",
     "hbs_record/fixtures",
 ]
@@ -25,7 +24,6 @@ fixtures = [
 [dependencies]
 hbs_schema.workspace = true
 hbs_bench.workspace = true
-hbs_plan.workspace = true
 hbs_engine.workspace = true
 hbs_record.workspace = true
 hbs_rpc.workspace = true

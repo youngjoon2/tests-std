@@ -11,14 +11,13 @@ publish.workspace = true
 # (tools/README.md, "The `fixtures` feature in the manifests"). It switches on the fixtures of
 # every normal workspace dependency that has them, because fixture code can name only those and
 # no later row edits this manifest (G plan G-27).
-fixtures = ["hbs_schema/fixtures"]
+fixtures = []
 
 # The engine session model (contract 36, S3-CGc c1; body S3-G3). It reaches the engine only
 # through hbs_engine_client (G plan G-17). Edges: G plan 6.1.
 [dependencies]
 gpui.workspace = true
 hbs_engine_client.workspace = true
-hbs_schema.workspace = true
 futures.workspace = true
 
 [dev-dependencies]

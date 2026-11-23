@@ -9,7 +9,6 @@ publish.workspace = true
 # serial port, the memory pair. No `fixtures` feature: no other crate's tests name fixtures of
 # this crate (N plan 6).
 [dependencies]
-hbs_schema.workspace = true
 hbs_bench.workspace = true
 
 # Serial part 1 (N plan 6, contract 32c; body S3-N5a): open, settings, timeouts, reading the

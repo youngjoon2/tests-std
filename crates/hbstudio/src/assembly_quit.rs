@@ -67,7 +67,7 @@ impl Assembly {
             return;
         };
         let documents = self.models.documents.read(cx);
-        if documents.writes_running() > 0 {
+        if documents.writes_running() > 0 || !self.models.ui_state.read(cx).idle() {
             return;
         }
         let settings = self.models.settings.read(cx).snapshot();
@@ -101,8 +101,12 @@ impl Assembly {
 
     /// `Saved` or `SaveRefused` (refused: already shown at the start): the quit goes on.
     pub(super) fn ui_state_written(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.quit, QuitStep::Writing) {
-            self.finish_quit(cx);
+        if self.models.ui_state.read(cx).idle() {
+            match self.quit {
+                QuitStep::Writing => self.finish_quit(cx),
+                QuitStep::Waiting(_) => self.check_quit(cx),
+                QuitStep::Idle | QuitStep::Done => {}
+            }
         }
     }
 
@@ -119,6 +123,8 @@ impl Assembly {
         if matches!(self.quit, QuitStep::Writing) {
             self.quit = QuitStep::Idle;
             self.ui_state_failed = true;
+        } else {
+            self.check_quit(cx);
         }
     }
 

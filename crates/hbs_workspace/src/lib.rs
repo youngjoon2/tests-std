@@ -32,6 +32,7 @@ mod context;
 mod derived;
 mod disk;
 mod display_words;
+pub mod document_words;
 mod documents;
 mod errors;
 mod folders;
@@ -64,8 +65,8 @@ pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
 pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
 pub use display_words::{
-    PlanAnchor, edit_failure_text, plan_interval_text, plan_length_text, plan_skip_text,
-    structural_edit_text,
+    PLAN_CLOCK, PLAN_POSITION, PlanAnchor, edit_failure_text, plan_interval_text, plan_length_text,
+    plan_skip_text, structural_edit_text, value_text,
 };
 pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
 pub use errors::{

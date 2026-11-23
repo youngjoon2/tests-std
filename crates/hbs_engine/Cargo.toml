@@ -6,7 +6,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-hbs_text.workspace = true
 hbs_schema.workspace = true
 hbs_script.workspace = true
 hbs_catalog.workspace = true
@@ -24,6 +23,7 @@ fixtures = [
 ]
 
 [dev-dependencies]
+hbs_text.workspace = true
 proptest.workspace = true
 # The scenario tests only; never a normal dependency (contract 21).
 hbs_sim.workspace = true

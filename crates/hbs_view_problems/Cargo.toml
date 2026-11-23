@@ -30,7 +30,6 @@ hbs_text.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 hbs_ui = { workspace = true, features = ["fixtures"] }
 hbs_workspace = { workspace = true, features = ["fixtures"] }
-hbs_testkit.workspace = true
 
 [lints]
 workspace = true

@@ -18,9 +18,6 @@ hbs_files.workspace = true
 hbs_wire.workspace = true
 hbs_adapter.workspace = true
 hbs_transport.workspace = true
-# block_on for the wait on hbs_rpc futures (docs/architecture/dependencies.md, the block_on
-# exception: driver executables).
-futures = { workspace = true, features = ["executor"] }
 
 [dev-dependencies]
 hbs_testkit.workspace = true

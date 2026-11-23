@@ -92,99 +92,97 @@ fn kind(result: Result<d::SafePlanStored, AdapterError>, expected: d::ErrorKind)
 }
 
 #[test]
-fn plan_validation_is_atomic_and_uses_open_metadata_and_declared_safe_verbs() {
-    let mut plans = SavedPlans::new();
-    let mut driver = Recording { calls: Vec::new() };
-    let original = plan("EXAMPLE1", 5, vec![item("a", "off", 0)]);
-    kind(plans.store(&original, &driver), d::ErrorKind::Rejected);
-    plans.opened(&opened("EXAMPLE1")).unwrap();
-    assert_eq!(plans.store(&original, &driver).unwrap().stored, 5);
-    kind(plans.store(&original, &driver), d::ErrorKind::OutOfRange);
-    kind(
-        plans.store(&plan("EXAMPLE1", 4, Vec::new()), &driver),
-        d::ErrorKind::OutOfRange,
-    );
-    let mut wrong = plan("EXAMPLE1", 6, vec![item("a", "off", 0)]);
-    wrong.plan[0].endpoint = "missing".into();
-    kind(plans.store(&wrong, &driver), d::ErrorKind::Rejected);
-    wrong.plan[0].endpoint = "supply".into();
-    wrong.plan[0].channel = "missing".into();
-    kind(plans.store(&wrong, &driver), d::ErrorKind::Rejected);
-    wrong.plan[0].channel = "a".into();
-    wrong.plan[0].target = "undeclared".into();
-    kind(plans.store(&wrong, &driver), d::ErrorKind::Unsupported);
-    let due = Instant::now() + std::time::Duration::from_secs(1);
-    assert!(
-        plans
-            .execute(SafeScope::AllOpened, &mut driver, due)
-            .unwrap()[0]
-            .1
-            .channels[0]
-            .commanded
-    );
-    assert_eq!(driver.calls, ["EXAMPLE1:a:off"]);
-    // All failures left revision 5; a valid revision 6 can still be installed.
-    assert_eq!(
-        plans
-            .store(&plan("EXAMPLE1", 6, Vec::new()), &driver)
+fn plan_validation_follows_the_hand_cases_and_preserves_previous_plans() {
+    let mut lines = include_str!("../../../../fixtures/s3/adapter/plan-validation.cases").lines();
+    assert_eq!(lines.next(), Some("hbs-adapter-plan-validation 1"));
+    for line in lines.filter(|line| !line.starts_with('#') && !line.is_empty()) {
+        let (case, expectation) = line
+            .strip_prefix("case ")
             .unwrap()
-            .stored,
-        6
-    );
+            .split_once(" expect ")
+            .unwrap();
+        let mut plans = SavedPlans::new();
+        let mut driver = Recording { calls: Vec::new() };
+        let original = plan("EXAMPLE1", 5, vec![item("a", "off", 0)]);
+        let mut candidate = plan("EXAMPLE1", 6, vec![item("b", "off", 0)]);
+        let scope = || SafeScope::Device("EXAMPLE1".into());
+        let deadline = || Instant::now() + std::time::Duration::from_secs(1);
+        plans.opened(&opened("EXAMPLE1")).unwrap();
+        if case == "empty_plan" {
+            assert!(plans.execute(scope(), &mut driver, deadline()).is_err());
+        } else {
+            plans.store(&original, &driver).unwrap();
+        }
+        match case {
+            "unknown_device" => candidate.device = "missing".into(),
+            "unknown_endpoint" => candidate.plan[0].endpoint = "missing".into(),
+            "unknown_channel" => candidate.plan[0].channel = "missing".into(),
+            "undeclared_safe_verb" => candidate.plan[0].target = "undeclared".into(),
+            "equal_revision" => candidate.revision = 5,
+            "lower_revision" => candidate.revision = 4,
+            "item_limit_plus_one" => {
+                candidate.plan = vec![item("b", "off", 0); MAX_SAFE_ITEMS_PER_DEVICE + 1]
+            }
+            "delay_plus_latency_equals_eof" => candidate.plan[0].delay_ms = 4900,
+            "grace_plus_latency_equals_eof" => candidate.plan[0].grace_ms = 4900,
+            "delay_overflow" => candidate.plan[0].delay_ms = u64::MAX,
+            "empty_plan" => candidate.plan.clear(),
+            "valid_revision" => {}
+            other => panic!("unknown hand case {other}"),
+        }
+        let stored = plans.store(&candidate, &driver);
+        match expectation {
+            "stored distinct_from_no_plan" => {
+                assert_eq!(stored.unwrap().stored, 6);
+                assert!(
+                    plans.execute(scope(), &mut driver, deadline()).unwrap()[0]
+                        .1
+                        .channels
+                        .is_empty()
+                );
+                assert!(driver.calls.is_empty());
+            }
+            "stored after_all_validation" => {
+                assert_eq!(stored.unwrap().stored, 6);
+                plans.execute(scope(), &mut driver, deadline()).unwrap();
+                assert_eq!(driver.calls, ["EXAMPLE1:b:off"]);
+            }
+            expected => {
+                let reason = match expected {
+                    "rejected" => d::ErrorKind::Rejected,
+                    "unsupported old_revision_preserved" => d::ErrorKind::Unsupported,
+                    "out_of_range" | "out_of_range old_revision_preserved" => {
+                        d::ErrorKind::OutOfRange
+                    }
+                    _ => panic!("unknown expectation {expected}"),
+                };
+                kind(stored, reason);
+                plans.execute(scope(), &mut driver, deadline()).unwrap();
+                assert_eq!(driver.calls, ["EXAMPLE1:a:off"], "{case}");
+                kind(plans.store(&original, &driver), d::ErrorKind::OutOfRange);
+                assert_eq!(
+                    plans
+                        .store(&plan("EXAMPLE1", 6, vec![]), &driver)
+                        .unwrap()
+                        .stored,
+                    6
+                );
+            }
+        }
+    }
 }
 
 #[test]
-fn plan_limits_leave_the_old_plan_and_empty_is_distinct_from_unstored() {
+fn reopening_discards_the_saved_plan_and_its_revision() {
     let mut plans = SavedPlans::new();
-    let mut driver = Recording { calls: Vec::new() };
+    let driver = Recording { calls: Vec::new() };
     plans.opened(&opened("EXAMPLE1")).unwrap();
-    assert!(matches!(
-        plans.execute(
-            SafeScope::Device("EXAMPLE1".into()),
-            &mut driver,
-            Instant::now()
-        ),
-        Err(AdapterError::Device(_))
-    ));
-    for (delay, grace) in [(4900, 0), (0, 4900), (u64::MAX, 0)] {
-        let mut entry = item("a", "off", delay);
-        entry.grace_ms = grace;
-        kind(
-            plans.store(&plan("EXAMPLE1", 1, vec![entry]), &driver),
-            d::ErrorKind::OutOfRange,
-        );
-    }
-    kind(
-        plans.store(
-            &plan(
-                "EXAMPLE1",
-                1,
-                vec![item("a", "off", 0); MAX_SAFE_ITEMS_PER_DEVICE + 1],
-            ),
-            &driver,
-        ),
-        d::ErrorKind::OutOfRange,
-    );
-    plans
-        .store(&plan("EXAMPLE1", 1, Vec::new()), &driver)
-        .unwrap();
-    let result = plans
-        .execute(
-            SafeScope::Device("EXAMPLE1".into()),
-            &mut driver,
-            Instant::now(),
-        )
-        .unwrap();
-    assert!(result[0].1.channels.is_empty());
-    assert!(driver.calls.is_empty());
+    plans.store(&plan("EXAMPLE1", 5, vec![]), &driver).unwrap();
     assert!(plans.opened(&opened("EXAMPLE1")).is_err());
     plans.closed("EXAMPLE1").unwrap();
     assert!(plans.closed("EXAMPLE1").is_err());
     plans.opened(&opened("EXAMPLE1")).unwrap();
-    // Reopening does not carry the old safety plan or its revision.
-    plans
-        .store(&plan("EXAMPLE1", 0, Vec::new()), &driver)
-        .unwrap();
+    plans.store(&plan("EXAMPLE1", 0, vec![]), &driver).unwrap();
 }
 
 #[test]

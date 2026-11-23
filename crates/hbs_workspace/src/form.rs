@@ -16,6 +16,27 @@ pub enum DerivedState {
     Unavailable(Arc<str>),
 }
 
+impl DerivedState {
+    pub fn label(&self) -> String {
+        match self {
+            DerivedState::Searching => "찾는 중".to_owned(),
+            DerivedState::Current => "현재".to_owned(),
+            DerivedState::Stale => "낡음".to_owned(),
+            DerivedState::Unavailable(reason) => format!("쓸 수 없음({reason})"),
+        }
+    }
+
+    /// Selects from the presentation palette in variant order (searching, current, stale, unavailable).
+    pub fn style<T>(&self, (searching, current, stale, unavailable): (T, T, T, T)) -> T {
+        match self {
+            Self::Searching => searching,
+            Self::Current => current,
+            Self::Stale => stale,
+            Self::Unavailable(_) => unavailable,
+        }
+    }
+}
+
 /// An analysis-service request number. No number is reused by one service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FormRequest(u64);

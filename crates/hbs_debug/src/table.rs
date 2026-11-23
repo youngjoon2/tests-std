@@ -1,5 +1,5 @@
 //! The two tables: the replay table and the live table (sections 5.4 and 5.5 of the
-//! description document). Their data is real in the skeleton already.
+//! description document).
 //!
 //! Each table holds every row times every operation exactly once, row by row in the order of
 //! the rows' `ALL` and, within a row, in the order of `Operation::ALL`. The lookup functions

@@ -153,7 +153,7 @@ N5b의 rig는 제품의 serve에 시험 Device 구현을 넘긴다. 인자는 `-
 | `tunnel-read <터널> <바이트 수>` | IO 작업자와 독립인 메모리 입력 |
 | `close <장치>`, `end <코드>` | 장치 닫기와 런타임 반환 |
 
-idle은 즉시 반환한다. blocked/grace의 invoke는 cancel을 기다리며, `tunnel`은 터널 입력으로 풀리고 `uncancellable`은 풀리지 않는다. `raw_error`는 원문 `00ff0d0a`를 오류로 돌려준다. 안전 동작 선언은 off/fail이고 safe-failure에서 fail만 장치 거절이다. stream은 구독할 때 손 자료 one/two/three를 낸다. `invoke-entered <호출>` log는 시험이 콜백 진입을 기다리는 사건이다. 종료 기한에 걸리면 마지막 일지 쓰기로 다시 막히지 않고 곧 코드 72로 끝나며 end 줄을 지어내지 않는다. 일지의 손 기준은 `fixtures/s3/adapter/rig-journal.cases`다.
+idle은 즉시 반환한다. blocked/grace의 invoke는 cancel을 기다리며, `tunnel`은 터널 입력으로 풀리고 `uncancellable`은 풀리지 않는다. `raw_error`는 원문 `00ff0d0a`를 오류로 돌려준다. 안전 동작 선언은 off/fail이고 safe-failure에서 fail만 장치 거절이다. stream은 구독할 때 손 자료 one/two/three를 낸다. overflow는 credit 없이 보관 한도를 넘기는 표본을 보내고 호스트가 stdin을 열어 둔 동안 저장 계획이 실행되는지 확인한다. `invoke-entered <호출>` log는 시험이 콜백 진입을 기다리는 사건이다. 종료 기한에 걸리면 마지막 일지 쓰기로 다시 막히지 않고 곧 코드 72로 끝나며 end 줄을 지어내지 않는다. 일지의 손 기준은 `fixtures/s3/adapter/rig-journal.cases`다.
 
 기존 단계 표지 다섯 자리와 rig의 임시 종료는 없어졌다. InvalidLimits는 여전히 stdio·스레드·드라이버 콜백 전에 거부된다. 스레드 가운데 IO는 장치 하나를 소유하고, 제어는 별도의 우선순위 큐를 쓴다. 수신, EOF 감시, stdout receipt 감시, stderr 쓰기도 별도다. 모든 큐는 코드 상한이며 로그·진단의 손실은 개수를 드러낸다. stderr 실패는 안전 항목을 막지 않는다. 서빙의 반환값을 받은 제품 실행 파일은 그 코드로 끝내야 하며, 반환 후 장비 작업을 계속하는 확장은 없다.
 

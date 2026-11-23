@@ -355,6 +355,17 @@ impl SourceView {
         &self.editor
     }
 
+    /// Finish the widget's preedit before the document owner captures the bytes for a save.
+    pub fn commit_composition(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), SourceViewError> {
+        self.editor
+            .update(cx, |editor, cx| editor.commit_composition(window, cx))
+            .map_err(SourceViewError::Editor)
+    }
+
     /// Does what the key of `action` does, without the key (`DocumentEditor::perform`;
     /// `hbs_view_source.md` 3.6). A request the service refuses is reported as
     /// `Notice(Rejected(Refused))` and the call is `Ok(())`. `ShowCompletions` makes the

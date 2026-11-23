@@ -24,12 +24,12 @@ gpui.workspace = true
 hbs_engine_client.workspace = true
 hbs_run_store.workspace = true
 hbs_record.workspace = true
-hbs_wire.workspace = true
 hbs_schema.workspace = true
 hbs_text.workspace = true
-futures.workspace = true
 
 [dev-dependencies]
+futures.workspace = true
+hbs_wire.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 hbs_testkit.workspace = true
 hbs_record = { workspace = true, features = ["fixtures"] }

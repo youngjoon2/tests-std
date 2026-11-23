@@ -6,13 +6,13 @@
 //! `run`.
 
 use hbs_bench::{Rule, RuleEffect, SimModel};
+use hbs_catalog::hbt_value;
 use hbs_catalog::{
     DeviceType, Reading, ReadingClass, Twin, TwinEmit, TwinLater, TwinPut, TwinReading, TwinRule,
     TwinTable, TwinVerb,
 };
 use hbs_schema::{Name, Nanos, Quantity, Spanned, UnitTable, Value, ValueType};
-use hbs_script::{Argument, Condition, ConditionTest, Operand, ValueExpr, parse_condition};
-use hbs_text::ByteRange;
+use hbs_script::{Argument, Condition, Operand, ValueExpr};
 
 use crate::condition::{Kind, Left, Test, Unfit, written};
 use crate::error::SimError;
@@ -962,21 +962,4 @@ fn integer(text: &str) -> Option<i128> {
         ValueExpr::Number(number) if number.scale() == 0 => Some(number.mantissa()),
         _ => None,
     }
-}
-
-/// The value a text is in the `.hbt` value grammar (`hbs_script.md`), when the whole text is
-/// one value. The script crate's grammar reads it, so the world has no second copy of it: the
-/// text stands as the value of a comparison, and it must be the whole value (section 16, item
-/// 35 of the description document).
-fn hbt_value(text: &str) -> Option<ValueExpr> {
-    const LEFT: &str = "v == ";
-    let condition = parse_condition(&format!("{LEFT}{text}")).ok()?;
-    let ConditionTest::Compare { value, .. } = condition.test else {
-        return None;
-    };
-    let whole = ByteRange {
-        start: LEFT.len(),
-        end: LEFT.len() + text.len(),
-    };
-    (value.range == whole).then_some(value.value)
 }

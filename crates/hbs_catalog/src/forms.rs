@@ -758,7 +758,7 @@ fn has_value_form(text: &str) -> bool {
 /// The value a text is in the `.hbt` value grammar (`hbs_script.md` 17.4 to 17.7), when the
 /// whole text is one value. The grammar of the script crate reads it: the text stands as the
 /// value of a comparison, and it must be the whole value.
-fn hbt_value(text: &str) -> Option<ValueExpr> {
+pub fn hbt_value(text: &str) -> Option<ValueExpr> {
     const LEFT: &str = "v == ";
     let condition = parse_condition(&format!("{LEFT}{text}")).ok()?;
     let ConditionTest::Compare { value, .. } = condition.test else {

@@ -25,7 +25,9 @@ pub(crate) fn mark_label(mark: &MarkRecord, stop_line: Option<u32>) -> String {
     }
     if let Some((slot, end)) = &mark.lane {
         label.push_str(&format!(
-            " · 계획 · 상대 · 기준 {} (start) · 슬롯 {} · {}",
+            " · {} · {} · 기준 {} (start) · 슬롯 {} · {}",
+            crate::PLAN_POSITION,
+            crate::PLAN_CLOCK,
             hbs_workspace::PlanAnchor::Action.label(),
             slot.0,
             match end {

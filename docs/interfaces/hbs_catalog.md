@@ -1725,3 +1725,5 @@ S3-N9r 작은 계약 보완(판정 24.5): 자유 함수가 돌려준 VendorSet�
 `protection` 그룹의 level 읽기 `protection_state`는 `voltage`(V, voltage 한계)와 `current`(A, current 한계)를 `setpoint_readback`으로 보고한다. `set_ovp`와 `set_ocp`의 `confirmed_by`는 이 읽기다. `watchdog` 그룹의 level 읽기 `watchdog_state`는 `state`(armed/disarmed/unknown, unknown은 미확인)와 `period`(s)를 같은 출처로 보고하며 `arm.confirmed_by`가 가리킨다. 둘 다 poll_period는 100 ms다. 쌍둥이는 기존 ovp/ocp/watchdog/period 상태에서 읽는다. 새로운 물리 의미나 실장비 검증을 만들지 않는다.
 
 현재 std 팩 파일과 독립 손 타입, 명령 표, 공급 팩 기대 다이제스트, 연결된 레지스트리/실행 입력 다이제스트와 기준 기록·대화록을 함께 다시 냈다. 바이트 해시는 PowerShell의 SHA-256으로 계산했고 제품 코덱으로 기준을 만들지 않았다. 앞 단계의 실행 사건 기대는 같고 새 입력을 가리키는 해시만 바뀐다. 1·2단계 명령 목록의 마지막 항목과 supply 읽기 수를 고친 이유도 이 두 선언이다(판정 24.13).
+
+`hbt_value`는 입력 전체가 한 값인 경우 스크립트 문법이 읽은 값을 반환한다. 설정 폼과 시뮬레이션 설정에서 이 함수를 함께 사용한다.
