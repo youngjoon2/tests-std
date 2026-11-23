@@ -73,7 +73,8 @@ impl Reader<'_> {
                     matches!(
                         &part.value,
                         TemplatePart::Placeholder {
-                            format: ValueFormat::SlcanId { .. }
+                            format: ValueFormat::SlcanAutoId
+                                | ValueFormat::SlcanId { .. }
                                 | ValueFormat::SlcanDlc
                                 | ValueFormat::SlcanData
                                 | ValueFormat::SlcanOctets,

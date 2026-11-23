@@ -97,7 +97,7 @@ HID의 `[transport]`에는 `kind = "hid"`와 방향별 `input_id`, `output_id`(0
 
 ### 7.1 SLCAN의 명시적 표기와 수신 전용 구독
 
-기술 파일의 프레이밍 단어는 `slcan`이고 줄 끝은 CR 한 바이트다. `slcan_standard_id`는 `t`와 세 자리 0~7FF, `slcan_extended_id`는 `T`와 여덟 자리 0~1FFFFFFF다. std 0.4.0의 `can@1` 기본 `send`·`frame`·`log`는 표준 형식을 사용한다. `extended` 그룹의 `send_extended`·`extended_frame`·`extended_log`는 확장 형식을 사용한다. 두 형식의 숫자 ID가 같아도 수신 필터와 구독은 독립이다. `slcan_data`는 0~8바이트의 길이와 데이터 쌍을 함께 낸다. 수신 필드에서 `slcan_dlc`는 한 자리 길이이고 `slcan_octets`는 데이터 쌍이다. 프레임 전체에서 길이가 일치해야 한다. 형식은 명시한 인자/필드에만 결합한다. 기한 전에 독립 BEL이 오면 거절 응답이다. 미완성 프레임 중간의 BEL은 원문을 보존하는 통신 오류다.
+기술 파일의 프레이밍 단어는 `slcan`이고 줄 끝은 CR 한 바이트다. `slcan_standard_id`는 `t`와 세 자리 0~7FF, `slcan_extended_id`는 `T`와 여덟 자리 0~1FFFFFFF다. `can@1` 기본 `send`·`frame`·`log`의 `slcan_id`는 0~7FF를 표준, 800~1FFFFFFF를 확장으로 다룬다. 작은 식별자의 확장 프레임에는 명시적인 확장 멤버가 필요하다. `extended` 그룹의 `send_extended`·`extended_frame`·`extended_log`는 확장 형식을 사용한다. 기본 구독과 확장 구독은 각각 자신이 받는 형식에서 ID를 거른다. 두 구독을 모두 쓰면 800 이상 확장 프레임은 양쪽으로 전달될 수 있다. `slcan_data`는 0~8바이트의 길이와 데이터 쌍을 함께 낸다. 수신 필드에서 `slcan_dlc`는 한 자리 길이이고 `slcan_octets`는 데이터 쌍이다. 프레임 전체에서 길이가 일치해야 한다. 형식은 명시한 인자/필드에만 결합한다. 기한 전에 독립 BEL이 오면 거절 응답이다. 미완성 프레임 중간의 BEL은 원문을 보존하는 통신 오류다.
 
 송신 확인은 기술 파일이 선언한다. LAWICEL CANUSB는 표준과 확장 프레임에 각각 소문자 z와 대문자 Z를 응답한다. ACCES CAN232+FD의 고전 CAN 템플릿은 일반 CR 응답과 소문자 f의 확장 상태 조회를 사용한다. 이 조회는 열림·닫힘을 별도 필드로 읽을 수 있다. C 쓰기, 일반 확인 응답, 오류 플래그만으로 닫힘을 확인할 수 없다. 예제는 명목 속도 6, 고전 CAN, 시각 표시 꺼짐, 자동 시작 꺼짐인 상태 응답만 해석한다. 다른 응답은 원문과 함께 남긴다. 템플릿은 특정 소유자 장비를 전제하지 않는다. [ACCES CAN 인터페이스 프로토콜 1.1](https://aiofiles.blob.core.windows.net/files/MANUALS/CAN232FD_Reference.html)
 

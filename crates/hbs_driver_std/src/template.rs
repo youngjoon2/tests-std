@@ -172,6 +172,12 @@ impl Matcher<'_> {
                 let name = name.clone();
                 let format = format.clone();
                 let dynamic_width = match format {
+                    ValueFormat::SlcanAutoId => {
+                        let Some(width) = crate::slcan::id_width(self.bytes.get(position)) else {
+                            return Ok(());
+                        };
+                        Some(width)
+                    }
                     ValueFormat::SlcanId { extended } => Some(if extended { 9 } else { 4 }),
                     ValueFormat::SlcanDlc => Some(1),
                     _ => *width,
