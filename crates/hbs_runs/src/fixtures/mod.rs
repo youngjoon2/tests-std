@@ -1,0 +1,222 @@
+//! Hand values for the run panel and results. The record fixtures themselves are hand-authored.
+use super::*;
+use hbs_engine_client::ProtocolFault;
+use hbs_record::{EventBody, fixtures as r};
+use hbs_schema::ScopeSeg;
+use hbs_schema::fixtures::{digest, step};
+
+pub const INCOMPLETE_RECORD: &str = include_str!("incomplete.run.jsonl");
+pub const MISMATCH_ATTACHMENT: &str = include_str!("mismatch.trace.jsonl");
+
+/// Present a hand-authored snapshot through the same entity event as a live run.
+pub fn publish(runs: &mut Runs, snapshot: RunsSnapshot, cx: &mut Context<Runs>) {
+    runs.snapshot = Arc::new(snapshot);
+    cx.emit(RunsEvent::Changed(runs.snapshot()));
+}
+
+pub fn request() -> RunRequest {
+    let file = RunInputFile {
+        path: Path::new("C:/example/tests/example.hbt").into(),
+        digest: digest('a'),
+    };
+    let profile = RunInputFile {
+        path: Path::new("C:/example/duts/example.dut.toml").into(),
+        digest: digest('b'),
+    };
+    RunRequest {
+        file: file.clone(),
+        scope: RunScope::File,
+        profile_chain: Arc::from([profile.clone()]),
+        inputs: Arc::from([file, profile]),
+        input_digest: digest('c'),
+        out: Path::new("C:/example/records").into(),
+    }
+}
+
+/// The hand-authored event values supply the original verdict fields and source.
+/// The expected aggregation comes separately from the hand-authored result.
+pub fn pass_results() -> RunResults {
+    let mut events = r::events_pass().into_iter();
+    let header = match events.next().map(|e| e.body) {
+        Some(EventBody::Header(h)) => h,
+        _ => panic!("pass reference has no header"),
+    };
+    let ends = events
+        .clone()
+        .filter_map(|e| match e.body {
+            EventBody::EndState(channel) => Some(RecordedEndState {
+                number: e.n,
+                source: e.source,
+                channel,
+            }),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let verdicts = events
+        .filter_map(|e| match e.body {
+            EventBody::Verdict(judgement) => Some(RecordedVerdict {
+                number: e.n,
+                source: e.source,
+                judgement,
+            }),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    RunResults::new(
+        Arc::new(header),
+        Arc::new(r::result_pass()),
+        RecordedDetails {
+            refusal: None,
+            verdicts: verdicts.into(),
+            end_states: ends.into(),
+        },
+        Arc::from([]),
+        Arc::from([]),
+        None,
+    )
+}
+fn snapshot(
+    phase: Phase,
+    frames: Vec<Frame>,
+    folder: Option<&Path>,
+    outcome: Option<RunOutcome>,
+) -> RunsSnapshot {
+    let request = Arc::new(request());
+    RunsSnapshot {
+        current: Some(Arc::new(RunView {
+            id: RunId(1),
+            request: request.clone(),
+            phase,
+            frames: frames.into(),
+            folder: folder.map(Arc::from),
+            outcome: outcome.map(Arc::new),
+        })),
+        last: Some(request),
+        history: HistoryState::NotRead,
+    }
+}
+pub fn starting() -> RunsSnapshot {
+    snapshot(Phase::Starting, vec![], None, None)
+}
+pub fn running() -> RunsSnapshot {
+    let input = digest('a');
+    let mut scopes = vec![ScopeSeg::File, ScopeSeg::Test(1)];
+    let mut frames = vec![Frame {
+        kind: Known::Known(FrameKind::Test),
+        title: "Power".into(),
+        step: step(&input, 3, &scopes),
+        iteration: vec![],
+    }];
+    scopes.push(ScopeSeg::Call(6));
+    frames.push(Frame {
+        kind: Known::Known(FrameKind::Group),
+        title: "group".into(),
+        step: step(&input, 6, &scopes),
+        iteration: vec![],
+    });
+    scopes.push(ScopeSeg::Step(1));
+    frames.push(Frame {
+        kind: Known::Known(FrameKind::Step),
+        title: "step".into(),
+        step: step(&input, 8, &scopes),
+        iteration: vec![],
+    });
+    snapshot(
+        Phase::Running,
+        frames,
+        Some(Path::new("C:/example/records/20260101T000000Z-example")),
+        None,
+    )
+}
+pub fn stop_requested() -> RunsSnapshot {
+    let mut snapshot = running();
+    if let Some(current) = &mut snapshot.current {
+        Arc::make_mut(current).phase = Phase::StopRequested;
+    }
+    snapshot
+}
+pub fn ended() -> RunsSnapshot {
+    snapshot(
+        Phase::Ended,
+        vec![],
+        Some(Path::new("C:/example/records/20260101T000000Z-example")),
+        Some(RunOutcome {
+            cause: EndCause::Finished,
+            exit: Some(ExitCode::Clean),
+            results: Ok(Arc::new(pass_results())),
+        }),
+    )
+}
+pub fn outcome_unknown() -> RunsSnapshot {
+    snapshot(
+        Phase::Ended,
+        vec![],
+        None,
+        Some(RunOutcome {
+            cause: EndCause::OutcomeUnknown(EngineEnd::Protocol(ProtocolFault::Unexpected {
+                raw: "unknown response".into(),
+            })),
+            exit: None,
+            results: Err(ResultsError::NoRecord),
+        }),
+    )
+}
+pub fn history() -> RunsSnapshot {
+    let mut result = ended();
+    let missing: Arc<Path> = Path::new("C:/example/records/20260102T000000Z-example").into();
+    result.history = HistoryState::Ready(Arc::from([
+        RunEntry {
+            folder: Path::new("C:/example/records/20260101T000000Z-example").into(),
+            started_utc: "20260101T000000Z".into(),
+            state: EntryState::Recorded {
+                complete: true,
+                exit: ExitCode::Clean,
+            },
+        },
+        RunEntry {
+            folder: missing.clone(),
+            started_utc: "20260102T000000Z".into(),
+            state: EntryState::Unreadable(ResultsError::Read {
+                path: missing,
+                detail: "기록을 읽지 못함".into(),
+            }),
+        },
+    ]));
+    result
+}
+
+/// Independently hand-counted result of every stage-one and stage-two reference.
+pub type ReferenceExpectation = (&'static str, fn() -> hbs_record::RunResult);
+pub const REFERENCE_RESULTS: &[ReferenceExpectation] = &[
+    ("s1/fail_current", r::result_fail_current),
+    ("s1/fail_teardown", r::result_fail_teardown),
+    ("s1/foreign_setpoint", r::result_foreign_setpoint),
+    ("s1/limit_static", r::result_limit_static),
+    ("s1/no_verdict", r::result_no_verdict),
+    ("s1/nothing", r::result_nothing),
+    ("s1/pass", r::result_pass),
+    ("s1/peer_faults", r::result_peer_faults),
+    ("s1/sim_lost", r::result_sim_lost),
+    ("s2/a_fail_current", r::result_fail_current),
+    ("s2/a_fail_teardown", r::result_fail_teardown),
+    ("s2/a_foreign_setpoint", r::result_foreign_setpoint),
+    ("s2/a_limit_static", r::result_limit_static),
+    ("s2/a_no_verdict", r::result_no_verdict),
+    ("s2/a_nothing", r::result_nothing),
+    ("s2/a_pass", r::result_pass),
+    ("s2/a_peer_faults", reissued_peer_faults),
+    ("s2/a_sim_lost", r::result_sim_lost),
+    ("s2/pair", r::result_pair),
+    ("s2/s1_boot", r::result_s1_boot),
+    ("s2/s2_flash", r::result_s2_flash),
+    ("s2/s3_cycle", r::result_s3_cycle),
+    ("s2/stream_faults", r::result_stream_faults),
+    ("s2/suite", r::result_suite),
+    ("demo/demo_fan", r::result_demo_fan),
+    ("demo/demo_fan_limit", r::result_demo_fan_limit),
+];
+fn reissued_peer_faults() -> hbs_record::RunResult {
+    let mut result = r::result_peer_faults();
+    result.tests[0].engine_released = true;
+    result
+}

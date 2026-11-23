@@ -576,6 +576,7 @@ pub struct Connection {
     owner: platform::Owner,
     core: Arc<Core>,
     writer: Arc<Writer>,
+    process_exit: Shared<BoxFuture<'static, Result<Exit, Error>>>,
     completion: Shared<BoxFuture<'static, Result<Exit, Error>>>,
 }
 impl Connection {
@@ -662,6 +663,10 @@ impl Connection {
     /// Drain accepted writes, then close stdin. This does not synthesize a message.
     pub fn close_stdin(&self) {
         self.writer.close(false);
+    }
+    /// Observes only the OS wait for this child. Dropping this future does not affect the child.
+    pub fn process_exit(&self) -> impl Future<Output = Result<Exit, Error>> + Send + use<> {
+        self.process_exit.clone()
     }
     /// Resolves after process exit AND pipe/worker completion, preserving its last reply.
     pub async fn wait(&self) -> Result<Exit, Error> {
@@ -817,6 +822,7 @@ pub(crate) fn start(
             }
         })?
     };
+    let (observed_exit, process_exit) = oneshot::channel();
     let (done, completion) = oneshot::channel();
     let on_exit = owner.on_exit();
     {
@@ -827,6 +833,7 @@ pub(crate) fn start(
                 .wait()
                 .map(Exit::from_status)
                 .map_err(|e| Error::new(ErrorKind::OperatingSystem, "wait", e));
+            let _ = observed_exit.send(status.clone());
             writer.close(true);
             let cleanup = on_exit();
             let mut result = status.and_then(|status| cleanup.map(|()| status));
@@ -858,6 +865,13 @@ pub(crate) fn start(
     }
     .boxed()
     .shared();
+    let process_exit = async move {
+        process_exit
+            .await
+            .map_err(|e| Error::new(ErrorKind::Worker, "observe process exit", e))?
+    }
+    .boxed()
+    .shared();
     startup.armed = false;
     Ok((
         Connection {
@@ -866,6 +880,7 @@ pub(crate) fn start(
             owner,
             core,
             writer,
+            process_exit,
             completion,
         },
         Events(receive),

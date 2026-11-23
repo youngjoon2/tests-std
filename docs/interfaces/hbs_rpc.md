@@ -740,3 +740,7 @@ recorded_life(ProcessStamp)는 RecordedLife의 Alive, Gone, NotThatProcess를 �
 빈 ExplicitOnly의 SystemRoot는 GetSystemWindowsDirectoryW의 답이다. hbs_rpc의 공통 LaunchSpec 실행 한 곳에서만 더하며 API 실패·고정 버퍼 초과는 프로세스 생성 전 OperatingSystem 오류다. 기본 경로·환경 상속·환경 변수 읽기·설정은 없다. 매니페스트의 windows 기능을 바꾸지 않고 기존 Kernel32 직접 바인딩 자리에 UINT(LPWSTR, UINT) 선언을 둔다. 근거: [Microsoft GetSystemWindowsDirectoryW](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getsystemwindowsdirectoryw). 외부 소스 코드는 가져오지 않았다.
 
 empty_environment_child_has_exactly_the_os_system_root는 자식의 환경이 정확히 한 변수이고 OS API 답과 같음을 검사한다. S3-GATE orphans 시험은 같은 빈 환경으로 파일/127.0.0.1 점유 상대를 띄워 소켓 초기화, 살아 있음, 기한 뒤 종료를 검사한다. 명시한 가짜 환경 쌍의 기존 시험은 그 쌍만 받는 규칙을 계속 검증한다.
+
+### 자식 종료의 관찰 (33d, 판정 53)
+
+`Connection::process_exit()`는 그 연결이 띄운 자식의 OS 대기 결과 `Result<Exit, Error>`를 비동기로 돌려준다. 여러 관찰자가 같은 상태를 받을 수 있다. 프로세스 감독 스레드가 자식 핸들에서 얻은 결과를 파이프 작업자 합류보다 먼저 발행한다. `wait()`는 입출력 작업자 합류까지 포함한다. 표준 출력 EOF와 자식 종료는 독립 사건이다. 관찰 future에는 자식을 끝내는 권한이 없다.

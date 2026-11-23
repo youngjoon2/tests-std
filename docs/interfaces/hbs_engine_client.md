@@ -98,3 +98,9 @@ S3-N4c가 모든 입구의 본문을 채우고 단계 오류 갈래를 지웠다
 | diagnostic_bytes_are_separate_from_protocol_and_the_terminal_event | stderr 바이트는 프로토콜 답과 별도이며 끝 원인은 보존 |
 
 잘못된 상대의 손 줄은 `fixtures/s3/control/client_faults.lines`다. 실제 hbs.exe engine·기록 바이트 통합은 N4e이고, 이 시험은 실장비 안전 검증이 아니다. 의존성·매니페스트·lock·정책 변경은 없다.
+
+### 33d의 관찰 — 제어 EOF와 프로세스 종료 (판정 53)
+
+`EngineControl::process_exit(&self) -> Reply<Option<i64>>`는 rpc 감독기가 그 자식의 OS 종료 상태를 얻을 때 해결되는 독립된 future다. `Some(code)`는 OS가 돌려준 종료 코드다. 수치가 없는 상태와 감독 오류도 각각 보존한다. 제어 통로의 `ClientEvent::Ended`와 순서나 동시성을 가정하지 않는다. EOF만 왔으면 종료 확인은 대기 중이다. 정상 끝내기 호출과 EOF 순서, 마지막 응답을 받는 규칙은 기존 33d를 따른다. 관찰을 취소하거나 손잡이를 버려도 Cooperative 엔진에 종료를 명령하지 않는다.
+
+`EngineControl::control_end()`는 프로세스 reap·진단 파이프 배수와 독립해 제어 통로의 첫 끝 원인을 알린다. 이 관찰은 쌓여 있는 진행이나 진단을 소비하지 않는다. 모델은 통로 끝을 표시한 뒤에도 기존 사건 소비자에서 앞선 마지막 응답을 받는다.

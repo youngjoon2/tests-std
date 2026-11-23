@@ -21,6 +21,7 @@ fn the_public_surface_keeps_the_model_independent_of_rpc_io() {
     let _: fn(&mut EngineControl, &str) -> Reply<StopRequested> = EngineControl::stop;
     let _: fn(&EngineControl) -> Reply<()> = EngineControl::heartbeat;
     let _: fn(&mut EngineControl) -> Reply<()> = EngineControl::shutdown;
+    let _: fn(&EngineControl) -> Reply<Option<i64>> = EngineControl::process_exit;
     let _: fn(&EngineControl) = EngineControl::close;
     let _: for<'a> fn(&'a mut ControlEvents) -> EventReply<'a> = ControlEvents::next_event;
     let _: fn(StartOutcome) = all_start_outcomes;
@@ -70,4 +71,24 @@ fn all_start_outcomes(outcome: StartOutcome) {
             let _: EngineEnd = reason;
         }
     }
+}
+
+#[test]
+fn process_status_after_control_eof_is_the_actual_replay_exit() {
+    if support::supervised("process_status_after_control_eof_is_the_actual_replay_exit") {
+        return;
+    }
+    let executable = support::install("engine-exit", support::HANDSHAKE);
+    let (mut control, mut events) = support::launched(&executable);
+    support::handshake(&mut control);
+    let eof = control.control_end();
+    let exit = control.process_exit();
+    block_on(control.shutdown()).unwrap_or_else(|error| panic!("engine reply: {error:?}"));
+    control.close();
+    let _ = support::ended(&mut events);
+    assert_eq!(
+        block_on(eof),
+        EngineEnd::Transport(hbs_rpc::EndReason::StdoutClosed)
+    );
+    assert_eq!(block_on(exit), Ok(Some(0)));
 }

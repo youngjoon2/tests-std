@@ -469,12 +469,16 @@ fn stdout_close_finishes_pending_without_killing_cooperative_child() {
             Err(error) => assert_eq!(error.kind, ErrorKind::Closed),
         }
         peer.eof.wait();
+        assert_eq!(peer.conn().termination().await, EndReason::StdoutClosed);
+        let mut observed = Box::pin(peer.conn().process_exit());
+        assert!(futures::FutureExt::now_or_never(observed.as_mut()).is_none());
         assert!(alive(&peer.processes[0]));
         assert_eq!(
             peer.conn().terminate().await.unwrap_err().kind,
             ErrorKind::ForceForbidden
         );
         peer.release.set();
+        assert_eq!(observed.await.unwrap().code, Some(0));
         assert_eq!(peer.conn().wait().await.unwrap().code, Some(0));
     });
 }

@@ -1,3 +1,8 @@
-//! Integration tests of `hbs_runs`: the crate's one integration test target.
-//! Its contract row adds the modules; a second `.rs` file directly under `tests\` would be a
-//! second target.
+//! Contract 36 and the run/result behavior it supports.
+#![cfg(test)]
+#[cfg(feature = "fixtures")]
+mod fixture;
+mod results;
+mod runs;
+mod support;
+mod surface;

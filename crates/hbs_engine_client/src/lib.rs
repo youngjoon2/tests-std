@@ -14,6 +14,8 @@ use state::Session;
 use std::path::Path;
 use std::sync::Arc;
 
+/// The typed transport reason preserved in EngineEnd::Transport.
+pub use hbs_rpc::EndReason;
 pub use hbs_wire::Known;
 pub use hbs_wire::control::{
     Finished, Frame, FrameKind, Initialized, InputFile, NotStarted, Progress, RefusalData,
@@ -85,6 +87,23 @@ pub fn launch(executable: &Path) -> Reply<(EngineControl, ControlEvents)> {
 }
 
 impl EngineControl {
+    /// Resolves on loss of the control transport even while the child still has open pipes.
+    /// This observation does not consume already queued progress or diagnostics.
+    pub fn control_end(&self) -> futures::future::BoxFuture<'static, EngineEnd> {
+        let end = self.session.lock().connection.termination();
+        Box::pin(async move { EngineEnd::Transport(end.await) })
+    }
+
+    /// The child process status, independently of control EOF. Waiting never terminates the engine.
+    pub fn process_exit(&self) -> Reply<Option<i64>> {
+        let exit = self.session.lock().connection.process_exit();
+        Box::pin(async move {
+            exit.await
+                .map(|status| status.code)
+                .map_err(ClientError::Transport)
+        })
+    }
+
     /// Idempotent EOF after accepted writes; no synchronous wait or termination.
     pub fn close(&self) {
         self.session.close();
