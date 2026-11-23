@@ -156,6 +156,12 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 6. **제목.** `Shell::set_title(폴더 이름, 활성 파일 이름)`. 폴더가 없으면 첫째가, 활성 문서 탭이 없으면 둘째가 `None`이다.
 7. **뷰의 사건.** `SourceViewEvent::Notice(n)`, `ExplorerEvent`, `ShellNotice`는 알림이다(49.8). 글은 그 값의 `Display`나 실은 글이고 조립은 갈래를 짜 맞추지 않는다.
 
+### 기록에서 원문 줄로 이동 (판정 62)
+
+결과 뷰는 `Navigator::request_line`에 기록 경로, 기록한 원문 스냅샷, 1부터 센 줄 번호를 넘긴다. 조립은 `NavLineEvent::Requested`의 번호와 `Documents::open`이 준 `OpenRequest`를 잇는다. `DocumentEvent::Opened`가 준 문서 id로 현재 스냅샷을 구하므로 같은 파일의 다른 경로 표기도 기존 문서와 탭으로 이어진다.
+
+배경 실행기의 `hbs_text::compare_lines`에서 기록의 줄이 `Same` 또는 `Moved`인 경우 현재 판과 탐색 순서를 다시 확인한다. 해당 원문 탭을 열거나 활성화하고 원문 하위 보기의 캐럿을 맞춘 뒤 `NavLineEvent::Answered`로 그 탐색 번호와 문서 id, 현재 줄 id를 돌려준다. 더 최근 요청이 차지한 탭과 캐럿은 옛 답으로 옮기지 않는다. 열기 실패는 문서 서비스의 경로와 원인을 보존한다. 사라진 줄, 기록 범위를 벗어난 줄, 비교 한도, 비교 도중의 문서 수정이나 닫힘, 원문 표시 실패도 그 번호에 실패 원인을 돌려준다. 결과 뷰는 자기가 요청한 번호의 답을 받는다.
+
 ## 49.5 저장과 디스크에서 바뀐 파일 (계획 7.4의 4, OD-13)
 
 1. `TabEvent::SaveRequested { id, then_close }` → 그 문서의 `Documents::save`.

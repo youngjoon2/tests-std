@@ -112,6 +112,10 @@ impl Assembly {
 
     /// An open request ended with the document `id` (49.4 item 2).
     fn opened(&mut self, request: OpenRequest, id: DocumentId, cx: &mut Context<Self>) {
+        if let Some(line) = self.line_navigation.opening.remove(&request) {
+            self.match_recorded_line(line, id, cx);
+            return;
+        }
         let opening = self.opens.remove(&request).unwrap_or(Opening {
             target: NavTarget::Start,
             purpose: Purpose::Navigate,
@@ -134,6 +138,10 @@ impl Assembly {
         error: &OpenError,
         cx: &mut Context<Self>,
     ) {
+        if let Some(line) = self.line_navigation.opening.remove(&request) {
+            self.answer_line(line.number, Err(open_failed_text(path, error).into()), cx);
+            return;
+        }
         let opening = self.opens.remove(&request);
         self.notice(NoticeLevel::Error, open_failed_text(path, error), cx);
         if let Some(Opening {
@@ -158,39 +166,58 @@ impl Assembly {
             self.early.push((id, target.clone()));
             return;
         }
+        if let Err(error) = self.try_show_document(id, target, false, cx) {
+            self.notice(NoticeLevel::Error, error, cx);
+        }
+    }
+
+    pub(super) fn try_show_document(
+        &mut self,
+        id: DocumentId,
+        target: &NavTarget,
+        source: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         // Shown again: a close that waited for its save no longer applies.
         self.close_after_save.remove(&id);
         if let Some(open) = self.tabs.get(&id) {
             let (tab, view) = (open.tab.clone(), open.view.clone());
+            let source_id = self.fixed.view_ids[0].clone();
             let shown = self.in_main_window(cx, |shell, window, cx| {
                 shell
                     .update(cx, |shell, cx| shell.activate_tab(&tab, window, cx))
                     .map_err(|error| error.to_string())?;
+                if source
+                    && shell
+                        .read(cx)
+                        .subview(&tab)
+                        .is_some_and(|current| current != source_id)
+                {
+                    shell
+                        .update(cx, |s, cx| s.set_subview(&tab, &source_id, window, cx))
+                        .map_err(|e| e.to_string())?;
+                }
                 view.update(cx, |view, cx| view.reveal(target, window, cx))
                     .map_err(|error| error.to_string())
             });
-            if let Some(Err(text)) = shown {
-                self.notice(NoticeLevel::Error, text, cx);
-            }
             self.refresh_title(cx);
-            return;
+            return shown.ok_or_else(|| "원문 창을 사용할 수 없음".to_owned())?;
         }
         let (Some(snapshot), Some(appearance)) = (
             self.models.documents.read(cx).snapshot(id),
             self.main_appearance.clone(),
         ) else {
-            // Closed before its answer was handled, or no window to show it in.
-            return;
+            return Err("문서 또는 원문 창을 사용할 수 없음".to_owned());
         };
         let Some(tab) = TabId::new(format!("hbstudio.document.{id:?}")) else {
-            return;
+            return Err("문서 탭 식별자를 만들 수 없음".to_owned());
         };
         // The run's one set of services, with the analysis when there is one (49.23 item 1).
         let services = self.services.clone();
         let Some(view) = self.in_main_window(cx, |_, window, cx| {
             cx.new(|cx| SourceView::new(services, id, appearance.clone(), 0, window, cx))
         }) else {
-            return;
+            return Err("원문 창을 사용할 수 없음".to_owned());
         };
         // Subscribed before the tab opens and the view reveals, so that a notice of the
         // reveal reaches the log (a subscription is active from the next effect on).
@@ -271,7 +298,7 @@ impl Assembly {
                 diagram,
             ))
         });
-        match opened {
+        let result = match opened {
             Some(Ok((revealed, steps, diagram))) => {
                 if let Some(kind) = kind {
                     self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
@@ -293,22 +320,17 @@ impl Assembly {
                         _notices: subscriptions,
                     },
                 );
-                if let Err(error) = revealed {
-                    self.notice(NoticeLevel::Error, error.to_string(), cx);
-                }
+                revealed.map_err(|e| e.to_string())
             }
             Some(Err(error)) => {
                 // No tab: the document would be open where nobody sees it.
-                self.notice(
-                    NoticeLevel::Error,
-                    tab_refused_text(&snapshot.path, &error),
-                    cx,
-                );
                 self.close_document(id, cx);
+                Err(tab_refused_text(&snapshot.path, &error))
             }
-            None => {}
-        }
+            None => Err("원문 창을 사용할 수 없음".to_owned()),
+        };
         self.refresh_title(cx);
+        result
     }
 
     /// The view's notice, with its text (49.4 item 7, 49.23 item 2). A refusal the user can

@@ -19,6 +19,8 @@
 mod commands;
 #[path = "assembly_finder.rs"]
 mod finder;
+#[path = "assembly_nav_line.rs"]
+mod nav_line;
 #[path = "assembly_quit.rs"]
 mod quit;
 #[path = "assembly_register.rs"]
@@ -197,6 +199,7 @@ pub struct Assembly {
     tabs: HashMap<DocumentId, OpenTab>,
     /// The open requests that wait for their answer, with what to do with it.
     opens: HashMap<OpenRequest, Opening>,
+    line_navigation: nav_line::LineNavigation,
     /// Documents that opened before the main window, shown when it opens.
     early: Vec<(DocumentId, NavTarget)>,
     /// The session being restored (49.10).
@@ -340,6 +343,20 @@ impl Assembly {
                 }
                 NavigatorEvent::SelectionChanged(_) => {}
             }),
+            cx.subscribe(
+                &models.navigator,
+                |this, _, event: &hbs_workspace::NavLineEvent, cx| {
+                    if let hbs_workspace::NavLineEvent::Requested {
+                        number,
+                        path,
+                        recorded,
+                        line,
+                    } = event
+                    {
+                        this.open_recorded_line(*number, path, recorded.clone(), *line, cx);
+                    }
+                },
+            ),
             // A window that closes: the settings window by its own close button, or either
             // window when the assembly removes it. The callback runs inside the update that
             // removed the window, maybe one of this entity's, so it defers.
@@ -371,6 +388,7 @@ impl Assembly {
             applied: None,
             tabs: HashMap::new(),
             opens: HashMap::new(),
+            line_navigation: nav_line::LineNavigation::default(),
             early: Vec::new(),
             restore: None,
             settings_document: None,
@@ -494,6 +512,7 @@ impl Assembly {
     /// `NavigatorEvent::Requested` does. A refused or failed open is a notice and opens no
     /// tab.
     pub fn open_document(&mut self, path: &Path, target: NavTarget, cx: &mut Context<Self>) {
+        self.line_navigation.latest = None;
         self.open(path, target, Purpose::Navigate, cx);
     }
 

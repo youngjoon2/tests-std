@@ -22,6 +22,7 @@ mod commands;
 mod joined;
 mod notices;
 mod panels;
+mod recorded_line;
 mod window;
 
 use std::sync::Arc;

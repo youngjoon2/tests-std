@@ -91,7 +91,10 @@ pub use hbs_machine_store::read::{StoreError, StoreRoot};
 /// completion list, which is contract 25's (no second bound here).
 pub use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
 pub use ids::{CreateRequest, DocumentId, OpenRequest};
-pub use navigator::{NavRequest, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, ViewTag};
+pub use navigator::{
+    NavLineEvent, NavRequest, NavRequestId, NavTarget, Navigator, NavigatorEvent,
+    SelectionSnapshot, ViewTag,
+};
 pub use project::{
     EntryIssue, EntryKind, FileIndex, FileListItem, Project, ProjectEntry, ProjectError,
     ProjectEvent, ProjectSnapshot, ProjectState, ScanLimits, ScanState, SnapshotError, Tags,
