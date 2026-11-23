@@ -51,6 +51,42 @@ pub struct BenchSnapshot {
     pub error: Option<Arc<BenchFault>>,
     /// The last host observation is retained as historical evidence after a lost reply.
     pub stale: bool,
+    /// A process notification can arrive before the connect reply future is polled.
+    early: Option<Arc<BenchObservation>>,
+}
+
+impl BenchSnapshot {
+    fn publish(&mut self, report: Arc<BenchObservation>) -> bool {
+        if let Some(previous) = &self.observation
+            && previous.session == report.session
+            && let Some(revision) = previous.revision
+            && report.revision.is_none_or(|n| n <= revision)
+        {
+            return false;
+        }
+        if report.closed {
+            self.connection = None;
+        }
+        self.observation = Some(report);
+        self.stale = false;
+        true
+    }
+    pub(super) fn observed(&mut self, report: Arc<BenchObservation>) -> bool {
+        if report.revision.is_none() {
+            return false;
+        }
+        if self.connection == Some(report.session) {
+            return self.publish(report);
+        }
+        if self.pending == Some(BenchOperation::Connect)
+            && self.early.as_ref().is_none_or(|held| {
+                (report.session, report.revision) > (held.session, held.revision)
+            })
+        {
+            self.early = Some(report);
+        }
+        false
+    }
 }
 
 enum Response {
@@ -140,6 +176,9 @@ impl Station {
         drop(control);
         self.bench_serial = serial;
         let data = Arc::make_mut(&mut self.snapshot);
+        if op == BenchOperation::Connect {
+            data.bench.early = None;
+        }
         data.bench.pending = Some(op);
         data.bench.error = None;
         cx.emit(StationEvent::Changed(self.snapshot()));
@@ -171,11 +210,14 @@ impl Station {
                             if op == BenchOperation::Connect && !report.closed {
                                 data.connection = Some(report.session);
                             }
-                            if report.closed && data.connection == Some(report.session) {
-                                data.connection = None;
+                            let session = report.session;
+                            data.publish(Arc::new(report));
+                            if op == BenchOperation::Connect
+                                && let Some(newer) = data.early.take()
+                                && newer.session == session
+                            {
+                                data.publish(newer);
                             }
-                            data.observation = Some(Arc::new(report));
-                            data.stale = false;
                         }
                     }
                     Err(error) => {
@@ -194,5 +236,10 @@ impl Station {
         let data = &mut Arc::make_mut(&mut self.snapshot).bench;
         data.stale |= data.pending.is_some() || data.connection.is_some();
         data.pending = None;
+        data.early = None;
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/bench/revisions.rs"]
+mod revisions;

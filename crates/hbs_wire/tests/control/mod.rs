@@ -44,6 +44,7 @@ fn control_methods_and_targets_are_fixed_and_independent() {
             ("bench.safe", Down, Request, MessageClass::Urgent),
             ("bench.close", Down, Request, MessageClass::Urgent),
             ("bench.permit", Down, Request, MessageClass::Normal),
+            ("bench.changed", Up, Notification, MessageClass::Normal),
         ]
     );
     for method in Method::ALL {

@@ -71,12 +71,23 @@ impl Shape for c::BenchPermitRequest {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.object("approval", |out| self.approval.write(out))?;
         out.number("expires_utc", self.expires_utc);
+        if let Some(flag) = self.without_watchdog {
+            out.bool("without_watchdog", flag);
+        }
+        if let Some(digest) = &self.test_bundle {
+            write_digest(out, "test_bundle", digest)?;
+        }
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         Ok(Self {
             approval: fields.object("approval", c::BenchApproval::read)?,
             expires_utc: fields.req("expires_utc")?.i64("expires_utc")?,
+            without_watchdog: fields
+                .opt("without_watchdog")
+                .map(|v| v.bool("without_watchdog"))
+                .transpose()?,
+            test_bundle: optional_digest(fields, "test_bundle")?,
         })
     }
 }
@@ -186,9 +197,29 @@ impl Shape for c::BenchChannel {
     }
 }
 
+fn optional_digest(
+    fields: &mut Fields<'_, '_>,
+    key: &'static str,
+) -> Result<Option<String>, WireError> {
+    fields
+        .opt(key)
+        .map(|v| {
+            let s = v.string(key)?;
+            if is_digest(&s) {
+                Ok(s)
+            } else {
+                Err(WireError::WrongType { field: key })
+            }
+        })
+        .transpose()
+}
+
 impl Shape for c::BenchObservation {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
         out.number("session", self.session);
+        if let Some(revision) = self.revision {
+            out.number("revision", revision);
+        }
         out.bool("closed", self.closed);
         out.string(
             "state",
@@ -228,21 +259,13 @@ impl Shape for c::BenchObservation {
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
         Ok(Self {
             session: fields.u64("session")?,
+            revision: fields
+                .opt("revision")
+                .map(|v| v.u64("revision"))
+                .transpose()?,
             closed: fields.bool("closed")?,
             state: known(fields, "state", c::BenchPhase::parse)?,
-            fingerprint: fields
-                .opt("fingerprint")
-                .map(|n| {
-                    let s = n.string("fingerprint")?;
-                    if is_digest(&s) {
-                        Ok(s)
-                    } else {
-                        Err(WireError::WrongType {
-                            field: "fingerprint",
-                        })
-                    }
-                })
-                .transpose()?,
+            fingerprint: optional_digest(fields, "fingerprint")?,
             devices: fields.objects("devices", c::BenchDevice::read)?,
             channels: fields.objects("channels", c::BenchChannel::read)?,
             permit: fields.opt_string("permit")?,

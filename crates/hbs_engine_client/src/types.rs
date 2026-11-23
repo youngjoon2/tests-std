@@ -49,6 +49,7 @@ pub enum ClientError {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientEvent {
+    Bench(std::sync::Arc<hbs_wire::control::BenchObservation>),
     Progress(Progress),
     Finished(Finished),
     Ended(EngineEnd),

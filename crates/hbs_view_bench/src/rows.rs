@@ -198,6 +198,7 @@ mod tests {
         };
         let mut report = BenchObservation {
             session: 8,
+            revision: None,
             closed: false,
             state: Known::Known(BenchPhase::Disarmed),
             fingerprint: None,

@@ -27,6 +27,10 @@ pub struct BenchApproval {
 pub struct BenchPermitRequest {
     pub approval: BenchApproval,
     pub expires_utc: i64,
+    /// Only an explicit true authorizes the recorded watchdog exception.
+    pub without_watchdog: Option<bool>,
+    /// If supplied, the host must verify this against its selected test bundle.
+    pub test_bundle: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +64,9 @@ pub struct BenchChannel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchObservation {
     pub session: u64,
+    /// Strictly increasing within an engine-owned connection. Older request replies
+    /// without a revision can be read, but cannot replace a newer observation.
+    pub revision: Option<u64>,
     /// Confirmed closure of this engine-owned session, independent of the safety request.
     pub closed: bool,
     pub state: Known<BenchPhase>,

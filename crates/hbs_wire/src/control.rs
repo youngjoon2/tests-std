@@ -40,7 +40,7 @@ macro_rules! spelling_table {
     };
 }
 
-spelling_table!(Method, 16, {
+spelling_table!(Method, 17, {
     Initialize => "engine.initialize",
     Start => "run.start",
     Stop => "run.stop",
@@ -57,21 +57,24 @@ spelling_table!(Method, 16, {
     MakeSafe => "bench.safe",
     CloseBench => "bench.close",
     IssuePermit => "bench.permit",
+    BenchChanged => "bench.changed",
 });
 
 impl Method {
     pub fn direction(&self) -> Direction {
         match self {
-            Self::Progress | Self::Finished => Direction::EngineToClient,
+            Self::Progress | Self::Finished | Self::BenchChanged => Direction::EngineToClient,
             _ => Direction::ClientToEngine,
         }
     }
 
     pub fn kind(&self) -> MessageKind {
         match self {
-            Self::Heartbeat | Self::Progress | Self::Credit | Self::Finished => {
-                MessageKind::Notification
-            }
+            Self::Heartbeat
+            | Self::Progress
+            | Self::Credit
+            | Self::Finished
+            | Self::BenchChanged => MessageKind::Notification,
             _ => MessageKind::Request,
         }
     }

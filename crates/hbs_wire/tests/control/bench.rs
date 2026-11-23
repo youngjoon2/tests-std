@@ -138,3 +138,36 @@ fn bench_files_require_a_profile_for_both_directions() {
         }
     );
 }
+
+#[test]
+fn idle_channel_loss_and_an_explicit_permit_exception_use_distinct_wire_evidence() {
+    let text = include_str!("../../../../fixtures/s4/control/lifetime.transcript");
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("hbs-transcript 2 stage 4 bench lifetime")
+    );
+    let changed = lines.next().unwrap();
+    let packet: serde_json::Value = serde_json::from_str(&changed[2..]).unwrap();
+    assert_eq!(packet["method"], "bench.changed");
+    assert!(packet.get("id").is_none());
+    let observed = body::<BenchObservation>(changed, "params").unwrap();
+    assert_eq!(observed.revision, Some(9));
+    assert!(!observed.closed);
+    assert_eq!(
+        observed.channels[0].outcome,
+        Some(Known::Known(ChannelOutcome::Unknown))
+    );
+    let request = body::<BenchPermitRequest>(lines.next().unwrap(), "params").unwrap();
+    assert_eq!(request.without_watchdog, Some(true));
+    assert_eq!(request.test_bundle, Some("b".repeat(64)));
+    assert!(lines.next().is_none());
+    let old = format!(
+        r#"{{"approval":{{"session":17,"fingerprint":"{}","unreadable_protection":[],"unverified_safety":[]}},"expires_utc":2000000000}}"#,
+        "a".repeat(64)
+    );
+    let legacy = BenchPermitRequest::decode(&raw(&old)).unwrap().value;
+    assert_eq!(legacy.without_watchdog, None);
+    assert_eq!(legacy.test_bundle, None);
+    assert_eq!(legacy.encode().unwrap().get(), old);
+}

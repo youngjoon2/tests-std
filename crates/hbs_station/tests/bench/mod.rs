@@ -23,6 +23,7 @@ fn files() -> BenchFiles {
 fn observation(id: u64, state: BenchPhase) -> BenchObservation {
     BenchObservation {
         session: id,
+        revision: None,
         closed: false,
         state: Known::Known(state),
         fingerprint: None,
