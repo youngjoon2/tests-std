@@ -19,6 +19,7 @@ use std::sync::Arc;
 /// The typed transport reason preserved in EngineEnd::Transport.
 pub use hbs_rpc::EndReason;
 pub use hbs_wire::Known;
+pub use hbs_wire::control::ManualCompletion;
 pub use hbs_wire::control::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
     BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,

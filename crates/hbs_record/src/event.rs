@@ -859,6 +859,8 @@ pub struct ActionEvent {
 /// Why the engine read a reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadCause {
+    /// A guarded read requested outside the authored test.
+    Manual,
     /// An `expect` outside a window.
     Line,
     /// A sample of a judging line in a window.
@@ -879,6 +881,7 @@ pub enum ReadCause {
 }
 
 spellings!(ReadCause {
+    Manual => "manual",
     Line => "line",
     Window => "window",
     Precondition => "precondition",
@@ -1258,8 +1261,45 @@ pub enum EventBody {
     JournalFailure(JournalFailureEvent),
     NodeError(NodeErrorEvent),
     CommandValue(CommandValue),
+    Manual(ManualEvent),
 }
 
+/// A session request has no authored step. Each outcome appends a new line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ManualOutcome {
+    Requested,
+    Issued {
+        outcome: LineOutcome,
+        detail: Option<Detail>,
+    },
+    Refused(RefusalError),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ManualMember {
+    Read(Name),
+    Verb(Name),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManualEvent {
+    pub session: u64,
+    pub revision: u64,
+    pub halted_token: Option<u64>,
+    pub role: Name,
+    pub member: ManualMember,
+    pub args: Vec<(Name, LineValue)>,
+    pub effect: EffectClass,
+    pub below_min: Vec<LineLimitNote>,
+    pub at: Nanos,
+    pub clock: ClockName,
+    pub outcome: ManualOutcome,
+}
+impl ManualEvent {
+    pub fn is_intervention(&self) -> bool {
+        matches!(self.member, ManualMember::Verb(_))
+            && self.effect != EffectClass::Observe
+            && matches!(self.outcome, ManualOutcome::Requested)
+    }
+}
 /// A typed result or a pack-authored note. Only a result carries a reported origin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandValue {

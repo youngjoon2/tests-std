@@ -1,5 +1,6 @@
 //! Bounded batches are shared across snapshots. Reception never opens a device.
 use crate::{BenchPhase, BenchSnapshot, StationError};
+pub use hbs_engine_client::ManualCompletion;
 use hbs_engine_client::{ClientEvent, DebugState, Known, Target};
 pub use hbs_engine_client::{
     ManualAt, ManualKind, ManualLimit, ManualRequest, ManualResult, ManualTarget, MonitorReading,

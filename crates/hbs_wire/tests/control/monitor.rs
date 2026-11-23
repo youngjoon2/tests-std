@@ -79,3 +79,20 @@ fn monitor_subscription_correlates_the_current_generation_in_both_directions() {
         check(BenchConnection { session: 7 }, row);
     }
 }
+
+#[test]
+fn a_lost_answer_cannot_be_read_as_a_device_rejection_or_a_not_sent() {
+    let cases = include_str!("../../../../fixtures/s5/control/manual-results.cases");
+    let mut lines = cases.lines();
+    assert_eq!(lines.next(), Some("hbs-cases 1 manual-result"));
+    let rows: Vec<_> = lines.collect();
+    assert_eq!(rows, ManualCompletion::ALL.map(|v| v.as_str()));
+    for (word, kind) in rows.iter().zip(ManualCompletion::ALL) {
+        let bytes = format!(
+            r#"{{"session":7,"directory":"example/runs/one","number":2,"outcome":"{word}"}}"#
+        );
+        let read = ManualResult::decode(&raw(&bytes)).unwrap().value;
+        assert_eq!(read.outcome, Known::Known(kind));
+        check(read, &bytes);
+    }
+}

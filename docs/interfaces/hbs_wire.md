@@ -1271,3 +1271,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 [손 대화록](../../fixtures/s5/control/manual.transcript)
 
 벤치 모니터를 열 때 클라이언트가 정상 요청 `bench.observe`로 현재 연결의 세대를 보낸다. 엔진은 같은 `BenchConnection`으로 접수한 세대를 답하고 이후 그 연결에서 얻은 관측에만 `bench.monitor`를 보낸다. 이 요청은 장비 통신, 무장, 유지 시간 연장, 과거 자료의 재전송을 일으키지 않는다. 같은 세대에서 다시 열어도 순번이 계속되고 연결을 닫으면 구독도 끝난다. 이전 클라이언트가 요청하지 않은 통지는 보내지 않는다. [구독 손 대화록](../../fixtures/s5/control/observe.transcript)
+
+수동 답의 outcome은 기록 결과와 같은 뜻을 갖는다. done, refused(가드 거부), device_rejected, adapter_rejected, failed, unknown(응답 유실 포함), not_sent를 구분한다. 다음 판의 낱말은 원문을 유지한다. [수동 결과 손 기준](../../fixtures/s5/control/manual-results.cases)
+
+수동 동사의 허용된 하한 미달 값은 below_min에 한계 이름과 종류, 경계값, 요청값과 출처를 보존한다. 요청과 결과는 같은 주석을 갖는다.

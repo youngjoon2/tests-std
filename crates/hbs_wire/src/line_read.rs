@@ -55,6 +55,7 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "subscribe" => EventBody::Subscribe(subscribe(f)?),
         "mark" => EventBody::Mark(mark(f)?),
         "event" => EventBody::Stream(r.stream(f)?),
+        "manual" => EventBody::Manual(r.manual(f)?),
         "command_value" => EventBody::CommandValue(hbs_record::CommandValue {
             step: step(f)?,
             command: f.string("command")?,
@@ -756,6 +757,67 @@ impl Reader<'_> {
         })
     }
 
+    fn manual(&self, f: &mut Fields<'_, '_>) -> Result<hbs_record::ManualEvent, WireError> {
+        use hbs_record::{ManualEvent, ManualMember, ManualOutcome};
+        let session = f.u64("session")?;
+        let revision = f.u64("revision")?;
+        let halted_token = f
+            .opt("halted_token")
+            .map(|v| v.u64("halted_token"))
+            .transpose()?;
+        if session == 0 || revision == 0 || halted_token == Some(0) {
+            return Err(WireError::WrongType { field: "session" });
+        }
+        let role = name(f, "role")?;
+        let member = match (f.opt("reading"), f.opt("verb")) {
+            (Some(_), None) => ManualMember::Read(name(f, "reading")?),
+            (None, Some(_)) => ManualMember::Verb(name(f, "verb")?),
+            _ => return Err(WireError::WrongType { field: "verb" }),
+        };
+        let args = match opt(f, "args")? {
+            Some(n) => self.named_values(f, n, "args")?,
+            None => Vec::new(),
+        };
+        let effect = f.parsed("effect", EffectClass::parse)?;
+        if matches!(member, ManualMember::Read(_)) && effect != EffectClass::Observe {
+            return Err(WireError::WrongType { field: "effect" });
+        }
+        let at = Nanos(f.u64("at")?);
+        let clock = f.parsed("clock", ClockName::parse)?;
+        let outcome = match f.string("outcome")?.as_str() {
+            "requested" => {
+                not_refused(f)?;
+                excluded(f, "detail")?;
+                ManualOutcome::Requested
+            }
+            REFUSED => ManualOutcome::Refused(self.refusal(f)?),
+            other => {
+                not_refused(f)?;
+                ManualOutcome::Issued {
+                    outcome: LineOutcome::parse(other)
+                        .ok_or(WireError::WrongType { field: "outcome" })?,
+                    detail: detail(f)?,
+                }
+            }
+        };
+        let below_min = match opt(f, "below_min")? {
+            Some(node) => f.each(node, "below_min", &mut |fields| self.limit_note(fields))?,
+            None => Vec::new(),
+        };
+        Ok(ManualEvent {
+            session,
+            revision,
+            halted_token,
+            role,
+            member,
+            args,
+            effect,
+            below_min,
+            at,
+            clock,
+            outcome,
+        })
+    }
     fn action(&self, fields: &mut Fields<'_, '_>) -> Result<ActionEvent, WireError> {
         let step = step(fields)?;
         let (role, verb) = joined(fields, "verb")?;

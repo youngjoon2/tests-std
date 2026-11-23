@@ -1059,3 +1059,79 @@ fn a_pack_note_and_a_declared_result_keep_separate_origins_in_the_record() {
     }
     assert_eq!(lines.next(), None);
 }
+
+#[test]
+fn manual_intent_loss_idle_read_and_guard_refusal_remain_separate_record_lines() {
+    use hbs_record::{ManualMember, ManualOutcome};
+    use hbs_schema::{EffectClass, Source};
+    let mut lines = include_str!("../../../../fixtures/s5/control/manual.lines").lines();
+    assert_eq!(lines.next(), Some("hbs-lines 1 record"));
+    let units = UnitTable::product();
+    for (index, (n, session, rev, token, at, intervention)) in [
+        (3, 7, 9, Some(3), 14, true),
+        (4, 7, 9, Some(3), 17, false),
+        (1, 8, 2, None, 5, false),
+        (1, 8, 3, None, 8, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = lines.next().unwrap();
+        let parsed = decode_line(line, &units).unwrap();
+        assert!(parsed.unknown_fields.is_empty());
+        assert_eq!((parsed.value.n, parsed.value.source), (n, Source::Bench));
+        let EventBody::Manual(e) = &parsed.value.body else {
+            panic!("manual record")
+        };
+        assert_eq!(
+            (
+                e.session,
+                e.revision,
+                e.halted_token,
+                e.at.0,
+                e.is_intervention()
+            ),
+            (session, rev, token, at, intervention)
+        );
+        assert_eq!((e.role.as_str(), e.clock), ("main", ClockName::Engine));
+        if index < 2 {
+            assert_eq!(e.below_min.len(), 1);
+            assert_eq!(e.below_min[0].limit, "rail.vbat.min");
+        } else {
+            assert!(e.below_min.is_empty());
+        }
+        if index == 2 {
+            assert!(matches!(&e.member,ManualMember::Read(n) if n.as_str()=="current"));
+            assert_eq!(e.effect, EffectClass::Observe);
+        } else {
+            assert!(matches!(&e.member,ManualMember::Verb(n) if n.as_str()=="set"));
+            assert_eq!(e.effect, EffectClass::Setpoint);
+        }
+        if index < 2 {
+            assert_eq!(e.args[0].0.as_str(), "voltage");
+            assert_eq!(e.args[0].1, Value::Quantity(volts(12, 0)).into());
+        }
+        match (index, &e.outcome) {
+            (0 | 2, ManualOutcome::Requested) => {}
+            (
+                1,
+                ManualOutcome::Issued {
+                    outcome: hbs_record::LineOutcome::Unknown,
+                    detail: Some(d),
+                },
+            ) => assert_eq!(
+                (&*d.kind, d.text.as_deref()),
+                ("reply_lost", Some("example"))
+            ),
+            (
+                3,
+                ManualOutcome::Refused(hbs_record::RefusalError::EffectRefused {
+                    effect: EffectClass::Setpoint,
+                }),
+            ) => {}
+            _ => panic!("wrong manual outcome"),
+        }
+        assert_eq!(encode_line(&parsed.value, &units).unwrap(), line);
+    }
+    assert!(lines.next().is_none());
+}

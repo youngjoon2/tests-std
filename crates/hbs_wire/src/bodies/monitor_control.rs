@@ -174,7 +174,12 @@ impl Shape for c::ManualResult {
         o.number("number", self.number);
         o.string(
             "outcome",
-            spelling("outcome", &self.outcome, Outcome::as_str, Outcome::parse)?,
+            spelling(
+                "outcome",
+                &self.outcome,
+                c::ManualCompletion::as_str,
+                c::ManualCompletion::parse,
+            )?,
         );
         if let Some(detail) = &self.detail {
             o.string("detail", detail);
@@ -186,7 +191,7 @@ impl Shape for c::ManualResult {
             session: f.u64("session")?,
             directory: f.string("directory")?,
             number: f.u64("number")?,
-            outcome: known(f, "outcome", Outcome::parse)?,
+            outcome: known(f, "outcome", c::ManualCompletion::parse)?,
             detail: f.opt_string("detail")?,
         })
     }

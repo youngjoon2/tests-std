@@ -4,6 +4,9 @@ use crate::{Known, device::ArgValue};
 pub use hbs_schema::{ClockName, Nanos};
 use hbs_schema::{Origin, Source, TimeInterval};
 spelling_table!(ManualKind,2,{Read=>"read",Invoke=>"invoke"});
+spelling_table!(ManualCompletion,7,{
+    Done=>"done",GuardRefused=>"refused",DeviceRejected=>"device_rejected",AdapterRejected=>"adapter_rejected",Failed=>"failed",Unknown=>"unknown",NotSent=>"not_sent"
+});
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManualLimit {
     pub kind: String,
@@ -42,7 +45,7 @@ pub struct ManualResult {
     pub session: u64,
     pub directory: String,
     pub number: u64,
-    pub outcome: Known<crate::device::Outcome>,
+    pub outcome: Known<ManualCompletion>,
     pub detail: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -76,6 +76,7 @@ fn kind(body: &EventBody) -> Result<&'static str, WireError> {
         EventBody::ControlLost(_) => "control_lost",
         EventBody::JournalFailure(_) => "journal_failure",
         EventBody::NodeError(_) => "node_error",
+        EventBody::Manual(_) => "manual",
         EventBody::CommandValue(_) => "command_value",
         _ => return Err(unencodable("a line kind this version does not know")),
     })
@@ -186,6 +187,7 @@ impl Writer<'_> {
             EventBody::Subscribe(subscribe) => self.subscribe(out, subscribe),
             EventBody::Mark(mark) => self.mark(out, mark),
             EventBody::Stream(stream) => self.stream(out, stream),
+            EventBody::Manual(e) => self.manual(out, e),
             EventBody::CommandValue(event) => {
                 step(out, &event.step)?;
                 out.string("command", &event.command);
@@ -471,6 +473,47 @@ impl Writer<'_> {
         })
     }
 
+    fn manual(&self, out: &mut Object<'_>, e: &hbs_record::ManualEvent) -> Result<(), WireError> {
+        use hbs_record::{ManualMember, ManualOutcome};
+        if e.session == 0 || e.revision == 0 || e.halted_token == Some(0) {
+            return Err(unencodable("manual position must be current"));
+        }
+        out.number("session", e.session);
+        out.number("revision", e.revision);
+        if let Some(token) = e.halted_token {
+            out.number("halted_token", token);
+        }
+        out.string("role", e.role.as_str());
+        match &e.member {
+            ManualMember::Read(n) if e.effect == hbs_schema::EffectClass::Observe => {
+                out.string("reading", n.as_str())
+            }
+            ManualMember::Read(_) => return Err(unencodable("reading requires observe effect")),
+            ManualMember::Verb(n) => out.string("verb", n.as_str()),
+        }
+        if !e.args.is_empty() {
+            self.named_values(out, "args", &e.args)?;
+        }
+        out.string("effect", e.effect.as_str());
+        out.number("at", e.at.0);
+        out.string("clock", e.clock.as_str());
+        match &e.outcome {
+            ManualOutcome::Requested => out.string("outcome", "requested"),
+            ManualOutcome::Issued {
+                outcome,
+                detail: why,
+            } => {
+                out.string("outcome", outcome.as_str());
+                detail(out, why.as_ref())?;
+            }
+            ManualOutcome::Refused(r) => {
+                out.string("outcome", "refused");
+                self.refusal(out, r)?;
+                self.effect_detail(out, r)?;
+            }
+        }
+        self.below_min(out, &e.below_min)
+    }
     fn action(&self, out: &mut Object<'_>, action: &ActionEvent) -> Result<(), WireError> {
         step(out, &action.step)?;
         out.string("verb", &joined(&action.role, &action.verb));
