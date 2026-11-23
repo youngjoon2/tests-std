@@ -60,3 +60,23 @@ blocked_by
 planned_step
 engine_release
 received
+# Stage 4 bundle C additions (hbs_wire.md 29-31, S3-C decisions 77): bench control and candidate inquiry.
+bench.discover
+bench.preflight
+bench.connect
+bench.arm
+bench.keep
+bench.safe
+bench.close
+bench.permit
+bench.changed
+driver.discover
+bench_control
+bench_session
+idle_observed_ns
+idle_deadline_ns
+unreadable_protection
+unverified_safety
+expires_utc
+without_watchdog
+test_bundle

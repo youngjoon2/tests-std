@@ -193,3 +193,17 @@ deadline
 phase
 permit
 fingerprint
+# Stage 4 (S3-C decisions 77): bench observation, evidence and candidate members that are also ordinary words.
+candidates
+issues
+hint
+vendor
+model
+serial
+location
+transport
+approval
+closed
+devices
+requested
+observed
