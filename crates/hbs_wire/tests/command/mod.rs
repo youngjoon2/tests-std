@@ -49,3 +49,64 @@ fn opposite_request_ids_can_overlap_and_every_callback_names_its_enclosing_comma
     );
     assert_eq!(frames[9].1["error"]["data"]["kind"], "rejected");
 }
+
+#[test]
+fn every_request_result_and_error_matches_the_hand_written_body_bytes() {
+    use hbs_wire::{
+        command::*,
+        device::{Body, Empty, ErrorObject, Invoked},
+    };
+    use serde_json::value::RawValue;
+    fn check<T: Body>(raw: &RawValue) {
+        let decoded = T::decode(raw).unwrap();
+        assert!(decoded.unknown_fields.is_empty());
+        assert_eq!(decoded.value.encode().unwrap().get(), raw.get());
+    }
+    for (index, line) in DIALOGUE.lines().skip(1).enumerate() {
+        let (_, frame) = line.split_once(' ').unwrap();
+        let envelope: std::collections::BTreeMap<String, Box<RawValue>> =
+            serde_json::from_str(frame).unwrap();
+        match index {
+            0 => check::<Run>(&envelope["params"]),
+            1 | 8 => check::<Invoke>(&envelope["params"]),
+            2 => check::<Invoked>(&envelope["result"]),
+            3 => check::<Wait>(&envelope["params"]),
+            4 | 6 => check::<Empty>(&envelope["result"]),
+            5 => check::<Record>(&envelope["params"]),
+            7 => check::<Finished>(&envelope["result"]),
+            9 => check::<ErrorObject>(&envelope["error"]),
+            _ => panic!("unexpected transcript member"),
+        }
+    }
+}
+
+#[test]
+fn missing_parent_duplicate_role_and_zero_deadline_are_refused_and_unknown_fields_retained() {
+    use hbs_wire::{
+        command::{Invoke, Run},
+        device::Body,
+    };
+    use serde_json::value::RawValue;
+    fn raw(text: &str) -> Box<RawValue> {
+        RawValue::from_string(text.into()).unwrap()
+    }
+    assert!(Invoke::decode(&raw(r#"{"role":"fan","member":"speed","args":{}}"#)).is_err());
+    assert!(
+        Run::decode(&raw(
+            r#"{"command":"example","args":{},"roles":{"a":"one","a":"two"},"deadline_ms":1}"#
+        ))
+        .is_err()
+    );
+    let zero = r#"{"command":"example","args":{},"roles":{},"deadline_ms":0}"#;
+    assert!(Run::decode(&raw(zero)).is_err());
+    let mut value = Run::decode(&raw(&zero.replace(":0}", ":1}")))
+        .unwrap()
+        .value;
+    value.deadline_ms = 0;
+    assert!(value.encode().is_err());
+    let req = Invoke::decode(&raw(
+        r#"{"parent":"p","role":"fan","member":"speed","args":{},"extra":true}"#,
+    ))
+    .unwrap();
+    assert_eq!(req.unknown_fields, ["extra"]);
+}
