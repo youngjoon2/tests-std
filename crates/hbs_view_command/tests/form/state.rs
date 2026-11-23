@@ -17,6 +17,10 @@ fn reversed_requests_and_every_changed_key_are_ignored(cx: &mut TestAppContext) 
             .update(|view, _, cx| view.expect_form(latest.request, latest.key, latest.line, cx))
             .is_ok()
     );
+    let waiting = harness.frame(|view, cx| view.frame(cx));
+    assert_eq!(waiting.state, DerivedState::Searching);
+    assert!(matches!(waiting.target, CommandTarget::Pending { .. }));
+    assert!(waiting.fields.is_empty() && waiting.help.is_none());
     assert!(
         harness
             .update(|view, window, cx| view.set_form(latest.clone(), now(latest.key), window, cx))
@@ -29,12 +33,26 @@ fn reversed_requests_and_every_changed_key_are_ignored(cx: &mut TestAppContext) 
     );
     harness.draw();
     let expected = harness.frame(|view, cx| view.frame(cx));
-    for dimension in 0..4 {
+    assert_eq!(expected.request, Some(latest.request));
+    assert!(matches!(
+        expected.fields[0].range.as_ref().unwrap().limit,
+        Some(hbs_plan::FieldLimit::NoProfile { .. })
+    ));
+    let mut alternate = hbs_text::TextBuffer::new(hbs_text::TextDocument::parse(b"x").unwrap());
+    alternate
+        .apply(&[hbs_text::Patch {
+            range: ByteRange { start: 0, end: 1 },
+            text: "y".into(),
+        }])
+        .unwrap();
+    assert_ne!(alternate.revision(), latest.key.revision);
+    for dimension in 0..5 {
         let mut wrong = (*latest).clone();
         match dimension {
             0 => wrong.key.context += 1,
             1 => wrong.key.inputs += 1,
             2 => wrong.key.registry.as_mut().unwrap().0 += 1,
+            3 => wrong.key.revision = alternate.revision(),
             _ => wrong.line = harness.snapshot().text.lines()[0].id,
         }
         assert!(
@@ -99,6 +117,20 @@ fn searching_stale_unavailable_and_current_keep_their_meanings(cx: &mut TestAppC
                 .is_err()
         );
     }
+    let mut registry = (*checked).clone();
+    registry.layers[1] = LayerState::Unavailable(LayerReason::ProjectFile);
+    harness
+        .update(|view, window, cx| {
+            view.set_analysis(Some(Arc::new(registry)), Some(now(reply.key)), window, cx)
+        })
+        .unwrap();
+    harness.cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(프로젝트 파일에 문제가 있음)")
+            .is_some()
+    );
     let mut unavailable = (*checked).clone();
     unavailable.layers[2] = LayerState::Unavailable(LayerReason::NoDutProfile);
     assert!(
@@ -113,8 +145,14 @@ fn searching_stale_unavailable_and_current_keep_their_meanings(cx: &mut TestAppC
     );
     assert_eq!(
         harness.frame(|view, cx| view.frame(cx).state),
-        DerivedState::Unavailable(Arc::from("DUT 프로필을 고르지 않음"))
+        DerivedState::Current
     );
+    let partial = harness.frame(|view, cx| view.frame(cx));
+    assert_eq!(
+        partial.layer.as_deref(),
+        Some("DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)")
+    );
+    assert!(!partial.fields.is_empty());
     assert!(
         harness
             .update(|view, window, cx| view.set_analysis(
@@ -156,7 +194,55 @@ fn searching_stale_unavailable_and_current_keep_their_meanings(cx: &mut TestAppC
             .update(|view, window, cx| view.apply_field(0, window, cx))
             .is_err()
     );
+    harness.cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:refresh-cw.svg:낡음")
+            .is_some()
+    );
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(현재 텍스트 분석이 필요함)")
+            .is_some()
+    );
     assert_eq!(harness.snapshot(), edited);
+    harness.finish();
+}
+
+#[gpui::test]
+fn form_failures_show_the_known_reason_and_help_failure_preserves_the_form(
+    cx: &mut TestAppContext,
+) {
+    let mut harness = open(cx, hbs_script::fixtures::TEXT_SUITE.as_bytes());
+    let accepted = publish(&mut harness, given::form_suite_set());
+    let checked = analysis(&mut harness);
+    let mut bad_help = (*accepted).clone();
+    bad_help.help = None;
+    bad_help.help_error = Some(Arc::from("그룹 매개변수 선언을 읽지 못함"));
+    publish_reply(&mut harness, checked.clone(), Arc::new(bad_help));
+    let frame = harness.frame(|v, cx| v.frame(cx));
+    assert!(frame.rows.iter().any(|row| row.label.as_ref()
+        == "도움말: 쓸 수 없음(그룹 매개변수 선언을 읽지 못함)"
+        && row.icon == Some(hbs_ui::icons::Icon::Warning)));
+    assert!(!frame.fields.is_empty());
+    let mut failed = (*accepted).clone();
+    failed.request = given::form_request(8);
+    failed.value = Err(hbs_plan::FormError::SourceMismatch { line: failed.line });
+    publish_reply(&mut harness, checked, Arc::new(failed));
+    let frame = harness.frame(|v, cx| v.frame(cx));
+    assert_eq!(
+        frame.state,
+        DerivedState::Unavailable(Arc::from("분석한 인자 범위와 원문이 다름"))
+    );
+    assert!(frame.fields.is_empty() && frame.help.is_none());
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(분석한 인자 범위와 원문이 다름)")
+            .is_some()
+    );
     harness.finish();
 }
 
@@ -219,7 +305,7 @@ fn selected_other_document_owns_help_and_non_command_state(cx: &mut TestAppConte
     .clone();
     let help = Arc::new(hbs_workspace::FormHelp {
         title: Some(Arc::from("Declared title")),
-        description: Some(Arc::from("Declared help")),
+        description: None,
         parameters: Arc::from([hbs_catalog::Param {
             name: hbs_schema::fixtures::name("count"),
             value_type: hbs_schema::ValueType::Int,
@@ -248,6 +334,37 @@ fn selected_other_document_owns_help_and_non_command_state(cx: &mut TestAppConte
         }
     );
     assert!(frame.vendor_specific);
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|row| row.label.as_ref() == "제목: Declared title" && row.icon.is_none())
+    );
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|row| row.label.as_ref() == "설명: 제공 안 됨"
+                && row.icon == Some(hbs_ui::icons::Icon::Info))
+    );
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:info.svg:설명: 제공 안 됨")
+            .is_some()
+    );
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|r| r.label.as_ref() == "벤더 고유" && r.icon == Some(hbs_ui::icons::Icon::Info))
+    );
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:info.svg:벤더 고유")
+            .is_some()
+    );
     assert_eq!(
         harness.cx.update(|window, cx| window.focused(cx)),
         focus_before

@@ -9,7 +9,7 @@ pub mod fixtures;
 use gpui::{Context, EventEmitter};
 use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd, NotStarted};
 use hbs_record::ExitCode;
-use hbs_schema::{Digest, Name};
+use hbs_schema::{Digest, Name, Source};
 use hbs_text::TextDocument;
 use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
 
@@ -71,6 +71,18 @@ pub struct RunOutcome {
     pub exit: Option<ExitCode>,
     pub results: Result<Arc<RunResults>, ResultsError>,
 }
+impl RunOutcome {
+    pub fn message(&self) -> String {
+        match &self.cause {
+            EndCause::Finished => "끝남".into(),
+            EndCause::Stopped => "정지 완료".into(),
+            EndCause::Refused(reason) => reason.message.clone(),
+            EndCause::EngineEnded(reason) => format!("엔진 종료 · {}", reason.detail()),
+            EndCause::ClientError(error) => format!("제어 오류 · {}", error.detail()),
+            EndCause::OutcomeUnknown(reason) => format!("결과 불명 · {}", reason.detail()),
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EntryState {
     Recorded { complete: bool, exit: ExitCode },
@@ -80,6 +92,8 @@ pub enum EntryState {
 pub struct RunEntry {
     pub folder: Arc<Path>,
     pub started_utc: Arc<str>,
+    pub target: Option<Source>,
+    pub source: Option<Source>,
     pub state: EntryState,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]

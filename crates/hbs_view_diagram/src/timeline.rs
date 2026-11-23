@@ -32,19 +32,24 @@ pub const TIMELINE: [(MarkKind, &str, &str); 8] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlanAnchor {
-    StepStart,
+    ActionStart,
+    PreviousLine,
     Window(WindowAnchor),
     ConditionStart,
 }
 impl PlanAnchor {
-    pub fn text(self) -> &'static str {
+    pub(crate) fn shared(self) -> hbs_workspace::PlanAnchor {
+        use hbs_workspace::PlanAnchor as Common;
         match self {
-            Self::StepStart => "단계 시작",
-            Self::Window(WindowAnchor::Action) => "동작 지령부터 응답까지",
-            Self::Window(WindowAnchor::Call) => "호출 끝",
-            Self::Window(WindowAnchor::Block) => "창 줄에 도달",
-            Self::ConditionStart => "조건이 성립한 때",
+            Self::ActionStart | Self::Window(WindowAnchor::Action) => Common::Action,
+            Self::PreviousLine => Common::PreviousLine,
+            Self::Window(WindowAnchor::Call) => Common::CallEnd,
+            Self::Window(WindowAnchor::Block) => Common::WindowStart,
+            Self::ConditionStart => Common::Condition,
         }
+    }
+    pub fn text(self) -> &'static str {
+        self.shared().label()
     }
 }
 

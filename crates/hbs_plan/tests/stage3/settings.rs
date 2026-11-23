@@ -221,7 +221,7 @@ fn target_quantities_and_raw_text_use_the_catalog_grammar_without_losing_quotes(
             Some(TreeKind::Text("280 K".into()))
         ),
         KeyState::Refused {
-            refusal: ValueRefusal::OutOfRange { .. },
+            refusal: ValueRefusal::Incomparable,
             ..
         }
     ));

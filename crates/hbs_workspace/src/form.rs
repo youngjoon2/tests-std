@@ -48,6 +48,8 @@ pub struct FormAnswer {
     pub units: Arc<hbs_schema::UnitTable>,
     /// `None`: no declaration metadata was supplied; not an empty description.
     pub help: Option<Arc<FormHelp>>,
+    /// A resolved declaration whose metadata could not be read.
+    pub help_error: Option<Arc<str>>,
 }
 
 /// Immutable inputs retained by one published analysis. No form lookup reopens files.
@@ -176,9 +178,12 @@ impl FormSources {
             listed: &listed,
         };
         let value = hbs_plan::form(&input, 0, line);
-        let help = match &value {
-            Ok(hbs_plan::FormAnswer::Resolved(form)) => self.help(&form.command).map(Arc::new),
-            _ => None,
+        let (help, help_error) = match &value {
+            Ok(hbs_plan::FormAnswer::Resolved(form)) => match self.help(&form.command) {
+                Ok(help) => (Some(Arc::new(help)), None),
+                Err(reason) => (None, Some(reason.into())),
+            },
+            _ => (None, None),
         };
         FormAnswer {
             request,
@@ -187,10 +192,11 @@ impl FormSources {
             value,
             units: self.units.clone(),
             help,
+            help_error,
         }
     }
 
-    fn help(&self, command: &hbs_plan::FormCommand) -> Option<FormHelp> {
+    fn help(&self, command: &hbs_plan::FormCommand) -> Result<FormHelp, String> {
         use hbs_catalog::{CommandId, CommandKind, CommandOrigin};
         use hbs_plan::{CallOrigin, FormCommand};
         match command {
@@ -202,8 +208,8 @@ impl FormSources {
             } => {
                 let definition=self.registry.commands().iter().find(|command|{
                     matches!(&command.kind, CommandKind::Member{type_id:id,member,reading:false} if id==type_id && member==verb)
-                })?;
-                Some(FormHelp::from_definition(definition))
+                }).ok_or("명령 선언을 찾을 수 없음")?;
+                Ok(FormHelp::from_definition(definition))
             }
             FormCommand::Action {
                 type_id,
@@ -211,10 +217,18 @@ impl FormSources {
                 vendor: Some(vendor),
                 ..
             } => {
-                let declaration = self.registry.vendors().actions.iter().find(|item| {
-                    item.device_type == *type_id && item.vendor == *vendor && item.action == *verb
-                })?;
-                Some(FormHelp {
+                let declaration = self
+                    .registry
+                    .vendors()
+                    .actions
+                    .iter()
+                    .find(|item| {
+                        item.device_type == *type_id
+                            && item.vendor == *vendor
+                            && item.action == *verb
+                    })
+                    .ok_or("명령 선언을 찾을 수 없음")?;
+                Ok(FormHelp {
                     title: None,
                     description: None,
                     parameters: declaration.params.clone().into(),
@@ -224,8 +238,12 @@ impl FormSources {
             FormCommand::Start {
                 type_id, stream, ..
             } => {
-                let stream = self.registry.type_by_id(type_id)?.stream(stream)?;
-                Some(FormHelp {
+                let stream = self
+                    .registry
+                    .type_by_id(type_id)
+                    .and_then(|ty| ty.stream(stream))
+                    .ok_or("스트림 선언을 찾을 수 없음")?;
+                Ok(FormHelp {
                     title: stream.title.as_deref().map(Arc::from),
                     description: stream.help.as_deref().map(Arc::from),
                     parameters: stream.params.clone().into(),
@@ -235,28 +253,48 @@ impl FormSources {
             FormCommand::Call { name, origin } => {
                 let (file, group, origin) = match origin {
                     CallOrigin::Pack { id } => {
-                        let command = self.registry.commands().iter().find(|c| c.id == *id)?;
-                        return Some(FormHelp::from_definition(command));
+                        let command = self
+                            .registry
+                            .commands()
+                            .iter()
+                            .find(|c| c.id == *id)
+                            .ok_or("팩 그룹 선언을 찾을 수 없음")?;
+                        return Ok(FormHelp::from_definition(command));
                     }
                     CallOrigin::File { file } => (*file, name.as_str(), CommandOrigin::ProjectFile),
                     CallOrigin::Procedure { file } => (
                         *file,
-                        name.as_str().strip_prefix("dut.")?,
+                        name.as_str()
+                            .strip_prefix("dut.")
+                            .ok_or("DUT 절차 이름을 읽지 못함")?,
                         CommandOrigin::DutProcedure,
                     ),
                 };
-                let file = self.files.get(file as usize)?;
+                let file = self
+                    .files
+                    .get(file as usize)
+                    .ok_or("그룹 원문 파일을 읽지 못함")?;
                 let node=file.script.nodes.iter().find(|node|{
                     matches!(&node.kind,hbs_script::NodeKind::Group(name) if name.value.as_str()==group)
-                })?;
+                }).ok_or("명령 선언을 찾을 수 없음")?;
                 let id = CommandId {
-                    name: hbs_schema::TypeName::new(group)?,
+                    name: hbs_schema::TypeName::new(group).ok_or("그룹 이름을 읽지 못함")?,
                     major: None,
                 };
                 let definition =
                     hbs_catalog::group_command(id, node, &file.text, origin, &self.registry)
-                        .ok()?;
-                Some(FormHelp::from_definition(&definition))
+                        .map_err(|error| match error {
+                            hbs_catalog::GroupCommandError::NotAGroup => {
+                                "그룹 정의가 아님".to_owned()
+                            }
+                            hbs_catalog::GroupCommandError::NotInDocument => {
+                                "그룹 정의가 현재 원문에 없음".to_owned()
+                            }
+                            hbs_catalog::GroupCommandError::Param { line, diagnostic } => {
+                                format!("그룹 인자 {line}줄 · {}", diagnostic.message)
+                            }
+                        })?;
+                Ok(FormHelp::from_definition(&definition))
             }
         }
     }

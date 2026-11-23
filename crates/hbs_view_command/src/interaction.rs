@@ -44,7 +44,7 @@ impl CommandView {
                 && let Err(error) = input.update(cx, |input, cx| input.set_value(text, window, cx))
             {
                 // The kit emits Rejected; its subscription supplies the single notice.
-                return Err(CommandError::Unavailable(format!("입력: {error:?}").into()));
+                return Err(CommandError::Unavailable(error.to_string().into()));
             }
         }
         self.patches.remove(&index);
@@ -193,7 +193,10 @@ impl CommandView {
                 cx.notify();
                 Ok(())
             }
-            Err(error) => self.refuse(&format!("문서 편집: {error:?}"), cx),
+            Err(error) => self.refuse(
+                &format!("문서 편집 · {}", hbs_workspace::edit_failure_text(&error)),
+                cx,
+            ),
         }
     }
     pub(crate) fn row(
@@ -207,6 +210,9 @@ impl CommandView {
             self.cleanup_scheduled = true;
             cx.defer_in(window, |view, _, cx| {
                 let painted = view.list.read(cx).frame().painted;
+                view.painted
+                    .borrow_mut()
+                    .retain(|i, _| painted.iter().any(|(position, _)| i == position));
                 let fields: std::collections::HashSet<_> = painted
                     .iter()
                     .filter_map(|(index, _)| match view.rows.get(*index) {
@@ -218,11 +224,28 @@ impl CommandView {
                 view.cleanup_scheduled = false;
             });
         }
-        match self.rows.get(index).cloned() {
+        let item = self.rows.get(index).cloned();
+        let frame = match &item {
+            Some(crate::rows::Row::Text(text)) => Some(crate::CommandRowFrame {
+                label: text.clone(),
+                icon: None,
+            }),
+            Some(crate::rows::Row::Status(text, icon, _)) => Some(crate::CommandRowFrame {
+                label: text.clone(),
+                icon: Some(*icon),
+            }),
+            _ => None,
+        };
+        let element = match item {
             Some(crate::rows::Row::Text(text)) => div()
                 .size_full()
                 .overflow_hidden()
                 .child(text)
+                .into_any_element(),
+            Some(crate::rows::Row::Status(text, icon, tone)) => div()
+                .size_full()
+                .overflow_hidden()
+                .children(hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok())
                 .into_any_element(),
             Some(crate::rows::Row::Input(field)) => {
                 if !self.mounted.contains_key(&field) {
@@ -251,7 +274,7 @@ impl CommandView {
                                     let _ = view.apply_field(field, window, cx);
                                 }
                                 TextInputEvent::Rejected(error) => view.notice(
-                                    CommandError::Unavailable(format!("입력: {error:?}").into()),
+                                    CommandError::Unavailable(error.to_string().into()),
                                     cx,
                                 ),
                                 TextInputEvent::RenderFailed(error) => {
@@ -294,6 +317,28 @@ impl CommandView {
                     .into_any_element()
             }
             None => div().into_any_element(),
-        }
+        };
+        let painted = self.painted.clone();
+        div()
+            .relative()
+            .size_full()
+            .child(element)
+            .child(
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |_, _, _, _| {
+                        if let Some(frame) = frame {
+                            painted.borrow_mut().insert(index, frame);
+                        } else {
+                            painted.borrow_mut().remove(&index);
+                        }
+                    },
+                )
+                .absolute()
+                .size_full()
+                .top_0()
+                .left_0(),
+            )
+            .into_any_element()
     }
 }

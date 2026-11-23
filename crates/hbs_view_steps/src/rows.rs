@@ -4,13 +4,15 @@ use std::sync::Arc;
 
 use gpui::SharedString;
 use hbs_plan::{
-    Count, Lane, Length, LengthUnknown, MarkMode, PlanValue, Projected, ProjectedKind,
-    ProjectedMark, ProjectedWindow, SourceMap, WindowAnchor,
+    Count, Lane, MarkMode, PlanValue, Projected, ProjectedKind, ProjectedMark, ProjectedWindow,
+    SourceMap, WindowAnchor,
 };
-use hbs_schema::{Severity, Value};
+use hbs_schema::Value;
 use hbs_text::{LineId, TextDocument};
 use hbs_ui::tree::{TreeRow, TreeSource};
-use hbs_workspace::DocumentAnalysis;
+use hbs_workspace::{
+    DocumentAnalysis, PlanAnchor, plan_interval_text as interval, plan_length_text as length,
+};
 
 use crate::CardRecord;
 
@@ -20,6 +22,7 @@ pub(crate) struct Row {
     pub(crate) parent: Option<usize>,
     pub(crate) label: SharedString,
     pub(crate) detail: Option<SharedString>,
+    pub(crate) icon: Option<hbs_ui::icons::Icon>,
     pub(crate) container: bool,
     pub(crate) initially_folded: bool,
 }
@@ -87,7 +90,7 @@ impl Source {
                 depth,
                 label: row.label.clone(),
                 detail: row.detail.clone(),
-                icon: None,
+                icon: row.icon,
                 expanded: row
                     .container
                     .then(|| !folded.contains(&FoldKey::at(index, row))),
@@ -151,15 +154,12 @@ impl Built {
             builder.file = projection.file;
             builder.parts(&projection.setup, None, false);
             for test in &projection.tests {
-                let detail = test.skip.as_ref().map(|reason| match reason {
-                    hbs_schema::SkipReason::NotApplicable
-                    | hbs_schema::SkipReason::FeatureMissing => {
-                        format!("건너뜀({})", reason.as_str())
-                    }
-                    other => format!("건너뜀(이 버전이 모르는 값 {other:?})"),
-                });
+                let detail = test.skip.as_ref().map(hbs_workspace::plan_skip_text);
                 let parent =
                     builder.row(&test.source, None, test.title.clone(), detail, true, false);
+                if test.skip.is_some() {
+                    builder.rows[parent].icon = Some(hbs_ui::icons::Icon::Info);
+                }
                 for mark in &test.watches {
                     builder.mark(mark, parent);
                 }
@@ -196,21 +196,10 @@ impl Built {
         }
         let old_rows = builder.rows.len();
         let mut raw_cards = Vec::<CardRecord>::new();
-        let mut unresolved = HashSet::new();
-        for finding in analysis
-            .findings
-            .iter()
-            .filter(|finding| finding.diagnostic.severity == Severity::Unresolved)
-        {
-            let Some(position) = text.position(finding.diagnostic.range.start) else {
+        for unresolved in hbs_workspace::unresolved_plan_lines(analysis, text) {
+            let Some(line) = text.line(unresolved) else {
                 continue;
             };
-            let Some(line) = text.lines().get(position.line - 1) else {
-                continue;
-            };
-            if !unresolved.insert(line.id) {
-                continue;
-            }
             if let Some(card) = builder
                 .cards
                 .iter_mut()
@@ -219,6 +208,7 @@ impl Built {
                 card.unresolved = true;
                 if let Some(&index) = builder.lines.get(&line.id) {
                     builder.rows[index].detail = Some("풀리지 않음".into());
+                    builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
                 }
                 continue;
             }
@@ -262,14 +252,16 @@ impl Built {
                         unresolved: true,
                         parts: Arc::from([]),
                     });
-                    parent = Some(builder.row(
+                    let index = builder.row(
                         &step_source,
                         parent,
                         step_raw,
                         Some("풀리지 않음".to_owned()),
                         true,
                         false,
-                    ));
+                    );
+                    builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
+                    parent = Some(index);
                 }
             } else {
                 raw_cards.push(CardRecord {
@@ -282,6 +274,7 @@ impl Built {
             }
             if let Some(&index) = builder.lines.get(&line.id) {
                 builder.rows[index].detail = Some("풀리지 않음".into());
+                builder.rows[index].icon = Some(hbs_ui::icons::Icon::Error);
                 continue;
             }
             builder.lines.insert(line.id, builder.rows.len());
@@ -290,6 +283,7 @@ impl Built {
                 parent,
                 label: raw.into(),
                 detail: Some("풀리지 않음".into()),
+                icon: Some(hbs_ui::icons::Icon::Error),
                 container: false,
                 initially_folded: false,
             });
@@ -386,11 +380,11 @@ impl Builder<'_> {
     }
     fn raw(&self, source: &SourceMap) -> String {
         if source.file != self.file {
-            return "제공 안 됨".to_owned();
+            return format!("파일 {} · 원문 알 수 없음", source.file);
         }
         self.text
             .text(source.range)
-            .map_or_else(|| "제공 안 됨".to_owned(), str::to_owned)
+            .map_or_else(|| "원문 알 수 없음".to_owned(), str::to_owned)
     }
     fn row(
         &mut self,
@@ -410,6 +404,7 @@ impl Builder<'_> {
             line,
             parent,
             label: label.into(),
+            icon: Some(hbs_ui::icons::Icon::Info),
             detail: detail.map(SharedString::from),
             container,
             initially_folded: folded,
@@ -440,18 +435,20 @@ impl Builder<'_> {
         }
         let (detail, container, folded) = match &part.kind {
             ProjectedKind::Action(action) => (
-                interval("동작 시작", action.length),
+                interval(PlanAnchor::Action, action.length),
                 !action.windows.is_empty(),
                 false,
             ),
-            ProjectedKind::Wait { length: wait } => (interval("대기 시작", *wait), false, false),
+            ProjectedKind::Wait { length: wait } => {
+                (interval(PlanAnchor::PreviousLine, *wait), false, false)
+            }
             ProjectedKind::WaitUntil {
                 length: wait,
                 timeout,
             } => (
                 format!(
                     "{} · timeout {}",
-                    interval("대기 시작", *wait),
+                    interval(PlanAnchor::PreviousLine, *wait),
                     length(*timeout)
                 ),
                 false,
@@ -459,9 +456,9 @@ impl Builder<'_> {
             ),
             ProjectedKind::Repeat { count, .. } => (
                 match count {
-                    Count::Known(count) => format!("반복 {count} · 현재 회차: 제공 안 됨"),
+                    Count::Known(count) => format!("반복 {count}"),
                     Count::Slot(slot) => {
-                        format!("반복 모름(슬롯 {}) · 현재 회차: 제공 안 됨", slot.0)
+                        format!("반복 모름(슬롯 {})", slot.0)
                     }
                 },
                 true,
@@ -469,7 +466,7 @@ impl Builder<'_> {
             ),
             ProjectedKind::ForEach { values, .. } => (
                 format!(
-                    "반복 값 {} · 현재 회차: 제공 안 됨",
+                    "반복 값 {}",
                     values.iter().map(plan_value).collect::<Vec<_>>().join(", ")
                 ),
                 true,
@@ -486,7 +483,7 @@ impl Builder<'_> {
                     {
                         Some(line) => format!("계획 · 자원 레인 → stop · 줄 {}", line.number),
                         None => format!(
-                            "계획 · 자원 레인 → stop · 파일 {} · 원문 위치: 제공 안 됨",
+                            "계획 · 자원 레인 → stop · 파일 {} · 원문 줄 알 수 없음",
                             end.file
                         ),
                     },
@@ -506,15 +503,15 @@ impl Builder<'_> {
         } else {
             match &part.kind {
                 ProjectedKind::Action(action) => format!(
-                    "{}.{} · 원문: 제공 안 됨",
+                    "{}.{} · 원문 알 수 없음",
                     action.role.as_str(),
                     action.verb.as_str()
                 ),
                 ProjectedKind::Call(call) => {
-                    format!("call {} · 원문: 제공 안 됨", call.name.as_str())
+                    format!("call {} · 원문 알 수 없음", call.name.as_str())
                 }
-                ProjectedKind::Wait { .. } => "wait · 원문: 제공 안 됨".to_owned(),
-                _ => "원문: 제공 안 됨".to_owned(),
+                ProjectedKind::Wait { .. } => "wait · 원문 알 수 없음".to_owned(),
+                _ => "원문 알 수 없음".to_owned(),
             }
         };
         let index = self.row(&part.source, parent, label, Some(detail), container, folded);
@@ -562,7 +559,7 @@ impl Builder<'_> {
     }
     fn mark(&mut self, mark: &ProjectedMark, parent: usize) {
         let detail = match mark.mode {
-            MarkMode::Expect { hold: Some(hold) } => interval("조건 성립", hold),
+            MarkMode::Expect { hold: Some(hold) } => interval(PlanAnchor::Condition, hold),
             MarkMode::Expect { hold: None } => "expect".to_owned(),
             MarkMode::Always => "always ━━━".to_owned(),
             MarkMode::Never => "never ////".to_owned(),
@@ -579,15 +576,11 @@ impl Builder<'_> {
     }
 }
 
-fn interval(anchor: &str, duration: Length) -> String {
-    format!("계획 · 상대 · 기준 {anchor} · 길이 {}", length(duration))
-}
-
 fn window_detail(window: &ProjectedWindow) -> String {
     let anchor = match window.anchor {
-        WindowAnchor::Action => "동작 지령부터 응답까지",
-        WindowAnchor::Call => "call 끝",
-        WindowAnchor::Block => "창 줄에 도달",
+        WindowAnchor::Action => "동작 지령(지령부터 응답까지)",
+        WindowAnchor::Call => PlanAnchor::CallEnd.label(),
+        WindowAnchor::Block => PlanAnchor::WindowStart.label(),
     };
     let start = window.delay.map_or_else(|| "기준".to_owned(), length);
     format!(
@@ -595,21 +588,6 @@ fn window_detail(window: &ProjectedWindow) -> String {
         length(window.length),
         if window.full { " · full" } else { "" }
     )
-}
-pub(crate) fn length(value: Length) -> String {
-    match value {
-        Length::Known(value) => {
-            for (unit, divisor) in [("s", 1_000_000_000), ("ms", 1_000_000), ("us", 1_000)] {
-                if value.0 != 0 && value.0 % divisor == 0 {
-                    return format!("{} {unit}", value.0 / divisor);
-                }
-            }
-            format!("{} ns", value.0)
-        }
-        Length::Unknown(LengthUnknown::Action) => "모름(장비 동작)".to_owned(),
-        Length::Unknown(LengthUnknown::Until) => "모름(조건 대기)".to_owned(),
-        Length::Unknown(LengthUnknown::Slot(slot)) => format!("모름(슬롯 {})", slot.0),
-    }
 }
 fn plan_value(value: &PlanValue) -> String {
     match value {
@@ -645,6 +623,7 @@ fn literal(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hbs_plan::{Length, LengthUnknown};
 
     /// C1/C2: catches converting the end T into T-D, a missing anchor, and unknown-to-zero.
     #[test]
@@ -673,7 +652,7 @@ mod tests {
         };
         assert_eq!(
             window_detail(&window),
-            "계획 · 상대 · 기준 동작 지령부터 응답까지 | 200 ms ━ 1 s · full"
+            "계획 · 상대 · 기준 동작 지령(지령부터 응답까지) | 200 ms ━ 1 s · full"
         );
         window.anchor = WindowAnchor::Call;
         window.delay = None;
@@ -691,11 +670,20 @@ mod tests {
             length(Length::Unknown(LengthUnknown::Until)),
             "모름(조건 대기)"
         );
-        assert_eq!(length(Length::Known(hbs_schema::Nanos(0))), "0 ns");
+        assert_eq!(length(Length::Known(hbs_schema::Nanos(0))), "0 ms");
         for (anchor, expected) in [
-            ("동작 시작", "계획 · 상대 · 기준 동작 시작 · 길이 2 ms"),
-            ("대기 시작", "계획 · 상대 · 기준 대기 시작 · 길이 2 ms"),
-            ("조건 성립", "계획 · 상대 · 기준 조건 성립 · 길이 2 ms"),
+            (
+                PlanAnchor::Action,
+                "계획 · 상대 · 기준 동작 지령 · 길이 2 ms",
+            ),
+            (
+                PlanAnchor::PreviousLine,
+                "계획 · 상대 · 기준 앞 줄 끝 · 길이 2 ms",
+            ),
+            (
+                PlanAnchor::Condition,
+                "계획 · 상대 · 기준 조건 성립 · 길이 2 ms",
+            ),
         ] {
             assert_eq!(
                 interval(anchor, Length::Known(hbs_schema::Nanos(2_000_000))),
@@ -705,7 +693,7 @@ mod tests {
         window.anchor = WindowAnchor::Block;
         assert_eq!(
             window_detail(&window),
-            "계획 · 상대 · 기준 창 줄에 도달 | 기준 ━ 모름(슬롯 3)"
+            "계획 · 상대 · 기준 창 시작 | 기준 ━ 모름(슬롯 3)"
         );
         assert_eq!(
             plan_value(&PlanValue::Slot(hbs_plan::SlotId(4))),

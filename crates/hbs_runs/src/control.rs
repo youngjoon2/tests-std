@@ -173,7 +173,7 @@ impl Runs {
                     Ok(_) => s.update_current(|run| run.phase = Phase::StopRequested, cx),
                     Err(error) => cx.emit(RunsEvent::ControlError {
                         id,
-                        detail: format!("{error:?}").into(),
+                        detail: error.detail().into(),
                     }),
                 }
                 s.drain(cx);

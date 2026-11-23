@@ -165,6 +165,7 @@ impl WindowParts {
 pub(super) struct Fixed {
     pub(super) run_dialog: hbs_shell::DialogId,
     no_engine: OneLine,
+    running: OneLine,
     pub(super) no_folder: OneLine,
     pub(super) unreadable: OneLine,
     pub(super) no_settings_folder: OneLine,
@@ -194,6 +195,7 @@ impl Fixed {
             run_dialog: hbs_shell::DialogId::new(crate::RUN_SETTINGS_DIALOG)
                 .ok_or(RegistrationError::EmptyName)?,
             no_engine: line("엔진 자리를 모름")?,
+            running: line("실행 중")?,
             no_folder: line(UNAVAILABLE_NO_FOLDER)?,
             unreadable: line(EXPLORER_UNREADABLE)?,
             no_settings_folder: line(UNAVAILABLE_NO_SETTINGS_FOLDER)?,
@@ -416,7 +418,9 @@ fn availability(
         .any(|(command, _)| *command == id)
     {
         let st = models.station.read(cx).snapshot();
-        if let Err(reason) = &st.engine {
+        if !models.station.read(cx).can_attempt_launch()
+            && let Err(reason) = &st.engine
+        {
             let words = crate::status::one_line(&reason.to_string());
             return Availability::Unavailable(
                 OneLine::new(words).unwrap_or_else(|| fixed.no_engine.clone()),
@@ -463,6 +467,17 @@ fn availability(
             ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
             _ => Availability::Available,
         },
+        crate::COMMAND_PICK_DUT
+            if models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended) =>
+        {
+            Availability::Unavailable(fixed.running.clone())
+        }
         FILE_FINDER | crate::COMMAND_PICK_DUT => match &*models.project.read(cx).state() {
             ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
             // The root could not be listed: there is no list to find in (the explorer shows

@@ -124,10 +124,10 @@ impl Assembly {
         }
         if current.phase == Phase::Ended {
             self.sync_history(true, cx);
-            if let (Some(folder), Some(outcome), Some(view)) =
-                (&current.folder, &current.outcome, self.results_view())
-                && let Ok(result) = &outcome.results
-            {
+            let (Some(outcome), Some(view)) = (&current.outcome, self.results_view()) else {
+                return;
+            };
+            if let (Some(folder), Ok(result)) = (&current.folder, &outcome.results) {
                 let shown = self.in_main_window(cx, |_, window, cx| {
                     view.update(cx, |v, cx| {
                         v.show(folder.clone(), result.clone(), window, cx)
@@ -136,6 +136,12 @@ impl Assembly {
                 if let Some(Err(error)) = shown {
                     self.notice(NoticeLevel::Error, error.to_string(), cx);
                 }
+            } else {
+                let reason = match &outcome.results {
+                    Err(error) => format!("{} · {error}", outcome.message()),
+                    Ok(_) => format!("{} · 실행 기록 폴더가 없음", outcome.message()),
+                };
+                view.update(cx, |view, cx| view.show_unavailable(reason.into(), cx));
             }
         }
     }

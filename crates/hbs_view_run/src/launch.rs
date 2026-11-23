@@ -26,7 +26,7 @@ pub(super) fn reason(r: &RunInputsReason) -> String {
         ),
         RunInputsReason::NoDutProfile => "DUT 프로필을 고르지 않음".into(),
         RunInputsReason::NoRunFolder => "실행 기록 폴더가 없음".into(),
-        RunInputsReason::Layer(r) => format!("{r:?}"),
+        RunInputsReason::Layer(r) => hbs_workspace::layer_reason_text(r),
         RunInputsReason::Input(s) => s.to_string(),
         other => format!("이 버전이 모르는 값 {other:?}"),
     }
@@ -166,7 +166,13 @@ impl Launch {
         let opening = self
             .documents
             .update(cx, |d, cx| d.open(&request.file.path, cx))
-            .map_err(|e| error(format!("{} · {e:?}", request.file.path.display())))?;
+            .map_err(|e| {
+                error(format!(
+                    "{} · {}",
+                    request.file.path.display(),
+                    crate::words::open_error_text(&e)
+                ))
+            })?;
         self.opening = Some((opening, request.scope.clone()));
         self.set_work(WorkStep::Analysis, cx);
         Ok(())
@@ -208,7 +214,11 @@ impl Launch {
                             saving.insert(id, revision);
                         }
                         Err(e) => {
-                            let r = error(format!("{} · {e:?}", path.display()));
+                            let r = error(format!(
+                                "{} · {}",
+                                path.display(),
+                                crate::words::save_cause_text(&e)
+                            ));
                             self.fail(r.to_string(), cx);
                             return Err(r);
                         }
@@ -285,9 +295,14 @@ impl Launch {
                 request,
                 path,
                 error,
-            } if self.opening.as_ref().is_some_and(|(r, _)| r == request) => {
-                self.fail(format!("{} · {error:?}", path.display()), cx)
-            }
+            } if self.opening.as_ref().is_some_and(|(r, _)| r == request) => self.fail(
+                format!(
+                    "{} · {}",
+                    path.display(),
+                    crate::words::open_error_text(error)
+                ),
+                cx,
+            ),
             DocumentEvent::Saved { id, revision }
                 if self
                     .pending
@@ -308,7 +323,10 @@ impl Launch {
                 .as_ref()
                 .is_some_and(|p| p.saving.get(id) == Some(revision)) =>
             {
-                self.fail(format!("저장 실패 · {error:?}"), cx)
+                self.fail(
+                    format!("저장하지 못함 · {}", crate::words::save_cause_text(error)),
+                    cx,
+                )
             }
             DocumentEvent::Closed { id }
                 if self
@@ -376,9 +394,9 @@ impl Launch {
                     SessionState::Ended(SessionEnd::Unavailable(reason)) => {
                         self.fail(reason.to_string(), cx)
                     }
-                    SessionState::Ended(end) => self.fail(format!("엔진 종료 · {end:?}"), cx),
+                    SessionState::Ended(end) => self.fail(format!("엔진 종료 · {end}"), cx),
                     SessionState::ControlEnded(reason) => {
-                        self.fail(format!("제어 통로 끝남 · {reason:?}"), cx)
+                        self.fail(format!("제어 통로 끝남 · {}", reason.detail()), cx)
                     }
                     _ => {}
                 }
@@ -387,9 +405,9 @@ impl Launch {
                 if self.generation == Some(*generation) =>
             {
                 if self.pending.is_some() {
-                    self.fail(format!("{error:?}"), cx);
+                    self.fail(error.detail(), cx);
                 } else {
-                    cx.emit(LaunchEvent::Failed(format!("{error:?}").into()));
+                    cx.emit(LaunchEvent::Failed(error.detail().into()));
                 }
             }
             _ => {}

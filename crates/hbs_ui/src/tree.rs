@@ -122,6 +122,9 @@ pub enum TreeEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeRowFrame {
     pub index: usize,
+    pub label: Option<SharedString>,
+    pub detail: Option<SharedString>,
+    pub icon: Option<Icon>,
     pub bounds: Bounds<Pixels>,
     pub depth: u16,
     pub expanded: Option<bool>,
@@ -132,6 +135,7 @@ pub struct TreeRowFrame {
 /// What the last paint submitted; not a reading of the screen. Empty until a paint.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeFrame {
+    pub source_revision: u64,
     pub constructed: usize,
     pub rows: Vec<TreeRowFrame>,
     pub viewport: Option<Bounds<Pixels>>,
@@ -297,6 +301,17 @@ impl Tree {
         self.selected
             .as_ref()
             .and_then(|selection| selection.id.clone())
+    }
+
+    /// Clear the highlight without publishing a user selection.
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.selected.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn source_revision(&self) -> u64 {
+        self.generation
     }
 
     pub fn frame(&self) -> TreeFrame {
@@ -587,6 +602,9 @@ impl Tree {
                         .child(detail),
                 );
             }
+            let label = row.as_ref().map(|r| r.label.clone());
+            let detail = row.as_ref().and_then(|r| r.detail.clone());
+            let icon = row.as_ref().and_then(|r| r.icon);
             elements.push(
                 element
                     .child(
@@ -595,6 +613,9 @@ impl Tree {
                             move |bounds, _, _, _| {
                                 painted.borrow_mut().rows.push(TreeRowFrame {
                                     index,
+                                    label: label.clone(),
+                                    detail: detail.clone(),
+                                    icon,
                                     bounds,
                                     depth,
                                     expanded,
@@ -626,6 +647,7 @@ impl Render for Tree {
         let theme = style.theme;
         let count = self.source.len();
         *self.frame.borrow_mut() = TreeFrame {
+            source_revision: self.generation,
             empty: count == 0,
             ..TreeFrame::default()
         };

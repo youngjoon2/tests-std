@@ -62,6 +62,16 @@ fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestA
     h.draw();
     let initial = frame(&mut h);
     assert_eq!(initial.scope, ProblemsScope::OpenDocuments);
+    assert!(initial.painted.iter().any(|r| r.label.as_deref()
+        == Some("DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음)")
+        && r.icon == Some(hbs_ui::icons::Icon::Warning)));
+    assert!(initial.painted.iter().any(|r| {
+        r.label
+            .as_deref()
+            .is_some_and(|s| s.contains("window-not-attached"))
+            && r.detail.as_deref().is_some_and(|s| s.contains("현재"))
+            && r.icon == Some(hbs_ui::icons::Icon::Warning)
+    }));
     let files = initial.files.unwrap_or_else(|| panic!("no file groups"));
     assert_eq!(files.len(), 2);
     for file in files.iter() {
@@ -82,7 +92,10 @@ fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestA
         );
         assert!(matches!(
             file.layers[CheckLayer::Bench.index()],
-            LayerRecord::Unavailable(LayerReason::NoDutProfile)
+            LayerRecord::Unavailable {
+                reason: LayerReason::NoDutProfile,
+                freshness: Freshness::Current
+            }
         ));
     }
     let first = &files[0];
@@ -109,6 +122,20 @@ fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestA
             revision: Some(row.revision)
         }
     );
+    // A fresh preparation of the same document cannot silently unselect its finding.
+    h.update(|view, w, cx| {
+        let analysis = view.services().analysis();
+        let a = analysis.read(cx).snapshot(first.document);
+        let now = analysis.read(cx).now(first.document);
+        view.set_analysis(first.document, a, now, w, cx)
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    h.draw();
+    assert!(frame(&mut h).painted.iter().any(|r| r.selected));
+    h.cx.simulate_keystrokes("enter");
+    h.draw();
+    assert_eq!(events.borrow().len(), 2);
+    assert_eq!(events.borrow()[0].target, events.borrow()[1].target);
     drop(keep);
 }
 
@@ -159,6 +186,21 @@ fn a_context_change_marks_the_previous_publication_and_a_new_key_restores_counts
         )
     });
     assert_ne!(old.key.context, new.key.context);
+    h.update(|v, w, c| v.set_analysis(id, Some(old.clone()), Some(now), w, c))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let pending = frame(&mut h);
+    assert!(pending.files.is_none() && pending.painted.is_empty());
+    assert_eq!(pending.message_icon, Some(hbs_ui::icons::Icon::Refresh));
+    h.draw();
+    let stale = frame(&mut h);
+    assert!(stale.painted.iter().any(|r| r.label.as_deref()
+        == Some("DUT 프로필과 벤치: 쓸 수 없음(DUT 프로필을 고르지 않음) · 낡음")
+        && r.icon == Some(hbs_ui::icons::Icon::Refresh)));
+    assert!(stale.painted.iter().any(|r| {
+        r.label
+            .as_deref()
+            .is_some_and(|l| l.starts_with("텍스트:") && l.ends_with("현재"))
+    }));
     // Hold the completed old bench layer to inspect its age against the actual new context.
     let mut before = (*new).clone();
     before.key.context = old.key.context;

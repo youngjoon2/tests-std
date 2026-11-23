@@ -160,6 +160,33 @@ pub fn outcome_unknown() -> RunsSnapshot {
         }),
     )
 }
+/// Ended without a record, with three distinguishable observed causes.
+pub fn unsuccessful_ends() -> [RunsSnapshot; 3] {
+    use hbs_engine_client::{ClientError, RefusalData, Target};
+    [
+        EndCause::Refused(NotStarted {
+            target: Known::Known(Target::Simulated),
+            reason: RefusalData::Usage {
+                detail: "선택이 없음".into(),
+            },
+            message: "엔진이 시작 요청을 거부함 · 선택이 없음".into(),
+        }),
+        EndCause::EngineEnded(EngineEnd::Unknown),
+        EndCause::ClientError(Arc::new(ClientError::NotReady)),
+    ]
+    .map(|cause| {
+        snapshot(
+            Phase::Ended,
+            vec![],
+            None,
+            Some(RunOutcome {
+                cause,
+                exit: None,
+                results: Err(ResultsError::NoRecord),
+            }),
+        )
+    })
+}
 pub fn history() -> RunsSnapshot {
     let mut result = ended();
     let missing: Arc<Path> = Path::new("C:/example/records/20260102T000000Z-example").into();
@@ -167,6 +194,8 @@ pub fn history() -> RunsSnapshot {
         RunEntry {
             folder: Path::new("C:/example/records/20260101T000000Z-example").into(),
             started_utc: "20260101T000000Z".into(),
+            target: Some(hbs_schema::Source::Simulated),
+            source: Some(hbs_schema::Source::Simulated),
             state: EntryState::Recorded {
                 complete: true,
                 exit: ExitCode::Clean,
@@ -175,6 +204,8 @@ pub fn history() -> RunsSnapshot {
         RunEntry {
             folder: missing.clone(),
             started_utc: "20260102T000000Z".into(),
+            target: None,
+            source: None,
             state: EntryState::Unreadable(ResultsError::Read {
                 path: missing,
                 detail: "기록을 읽지 못함".into(),

@@ -15,6 +15,8 @@ fn history(folder: &str) -> HistoryState {
     let folder: Arc<Path> = Path::new(folder).into();
     HistoryState::Ready(Arc::from([RunEntry {
         started_utc: "20260101T000000Z".into(),
+        target: None,
+        source: None,
         state: EntryState::Unreadable(ResultsError::Read {
             path: folder.clone(),
             detail: "기록을 읽지 못함".into(),

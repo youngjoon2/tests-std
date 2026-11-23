@@ -31,6 +31,7 @@ mod completion;
 mod context;
 mod derived;
 mod disk;
+mod display_words;
 mod documents;
 mod errors;
 mod folders;
@@ -57,11 +58,15 @@ pub use analysis::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
     CHECK_LAYERS, CheckLayer, DocumentAnalysis, Finding, FixState, Freshness, LayerReason,
     LayerState, Now, OutlineEntry, OutlineKind, PackNote, ProcedureProblem, ProfileProblem,
-    SourceToken, TokenClass, TomlTokenClass, freshness,
+    SourceToken, TokenClass, TomlTokenClass, freshness, layer_reason_text,
 };
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use completion::{CompletionItem, CompletionList, CompletionRequest, ItemPack};
 pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
+pub use display_words::{
+    PlanAnchor, edit_failure_text, plan_interval_text, plan_length_text, plan_skip_text,
+    structural_edit_text,
+};
 pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
 pub use errors::{
     CloseError, CreateError, CreateFailure, EditFailure, IoFailure, Leftover, OpenError,
@@ -119,3 +124,6 @@ pub use ui_state::{
     UiStateStore, UiStateTextError, UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
 };
 pub use version::{DiskVersion, SaveMode};
+
+mod unresolved_lines;
+pub use unresolved_lines::unresolved_plan_lines;

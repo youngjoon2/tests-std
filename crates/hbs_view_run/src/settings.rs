@@ -10,7 +10,7 @@ use gpui::{
 use hbs_runs::RunScope;
 use hbs_schema::Name;
 use hbs_ui::{
-    Button, UiAppearance, focus_handle, focus_scope,
+    Button, FocusRegion, UiAppearance, focus_handle,
     icons::Icon,
     tree::{Tree, TreeEvent, TreeRow, TreeSource},
 };
@@ -107,20 +107,23 @@ fn choices(
             }
         }
     }
-    let Some((doc, a)) = doc
-        .zip(analysis)
-        .filter(|(d, a)| a.kind == FileKind::Test && a.key.revision == d.revision)
-    else {
-        return (
-            vec![
-                no("파일", "열린 테스트 문서의 현재 분석이 없음"),
-                no("테스트", "찾는 중"),
-                no("태그", "찾는 중"),
-                no("커서 위치의 테스트", "테스트 안의 선택 없음"),
-            ]
-            .into(),
-            profiles.into(),
-        );
+    let current = match (doc, analysis) {
+        (None, _) => Err("열린 테스트 문서 없음"),
+        (Some(_), Some(a)) if a.kind != FileKind::Test => Err("테스트 파일이 아님"),
+        (Some(d), Some(a)) if a.key.revision == d.revision => Ok((d, a)),
+        (Some(_), Some(_)) => Err("분석이 낡음"),
+        (Some(_), None) => Err("현재 분석이 없음"),
+    };
+    let (doc, a) = match current {
+        Ok(pair) => pair,
+        Err(reason) => {
+            return (
+                ["파일", "테스트", "태그", "커서 위치의 테스트"]
+                    .map(|title| no(title, reason))
+                    .into(),
+                profiles.into(),
+            );
+        }
     };
     let mut items = vec![option(
         format!("파일 · {}", doc.path.display()),
@@ -211,6 +214,7 @@ pub struct RunSettingsView {
     appearance: Entity<UiAppearance>,
     tree: Entity<Tree>,
     focus: [FocusHandle; 2],
+    region: FocusRegion,
     launch: Entity<Launch>,
     document: Option<DocumentId>,
     frame: RunSettingsFrame,
@@ -288,6 +292,7 @@ pub fn create_run_settings(
             tree,
             appearance: a,
             launch,
+            region: FocusRegion::new(tab_index, cx),
             focus: [
                 focus_handle(tab_index + 1, cx),
                 focus_handle(tab_index + 2, cx),
@@ -382,7 +387,7 @@ impl RunSettingsView {
         let state = if let Some(w) = &self.launch.read(cx).work {
             ConfirmState::Working(w.clone())
         } else if self.choices.generation != self.generation {
-            ConfirmState::Unavailable("찾는 중".into())
+            ConfirmState::Working(WorkStep::Inputs)
         } else if let Some(id) = self.document
             && self.frame.scope.is_some()
         {
@@ -456,6 +461,44 @@ impl RunSettingsView {
             .ok_or_else(|| error("고른 범위 없음"))?;
         self.frame.message = None;
         self.launch.update(cx, |l, cx| l.confirm(doc, scope, cx))
+    }
+    fn traverse_controls(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let modifiers = event.keystroke.modifiers;
+        if event.keystroke.key != "tab"
+            || modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+            || modifiers.function
+        {
+            return;
+        }
+        let choices = self.tree.focus_handle(cx);
+        let confirm = &self.focus[0];
+        let close = &self.focus[1];
+        let can_confirm = matches!(
+            self.frame.confirm,
+            Some(ConfirmState::Run | ConfirmState::SaveAndRun)
+        );
+        let next = if choices.is_focused(window) {
+            if modifiers.shift || !can_confirm {
+                close
+            } else {
+                confirm
+            }
+        } else if confirm.is_focused(window) {
+            if modifiers.shift { &choices } else { close }
+        } else if modifiers.shift && can_confirm {
+            confirm
+        } else {
+            &choices
+        };
+        window.focus(next, cx);
+        cx.stop_propagation();
     }
     fn tree_event(
         &mut self,
@@ -534,13 +577,22 @@ impl Render for RunSettingsView {
             .on_activate(move |_, cx| {
                 let _ = weak.update(cx, |_, cx| cx.emit(RunSettingsEvent::Close));
             });
-        focus_scope("run-settings", &self.tree.focus_handle(cx), style)
+        let body = div()
+            .on_key_down(cx.listener(Self::traverse_controls))
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(STAGE)
-            .child(BENCH_UNAVAILABLE)
+            .child(crate::label(
+                self.frame.target,
+                Icon::Info,
+                &self.appearance,
+            ))
+            .child(crate::label(
+                self.frame.bench,
+                Icon::Warning,
+                &self.appearance,
+            ))
             .child(
                 self.frame
                     .dut
@@ -549,7 +601,13 @@ impl Render for RunSettingsView {
                     .unwrap_or_else(|| "DUT 프로필을 고르지 않음".into()),
             )
             .child(div().min_h_0().flex_1().child(self.tree.clone()))
-            .children(self.frame.message.clone())
-            .child(div().flex().child(confirm).child(close))
+            .children(
+                self.frame
+                    .message
+                    .clone()
+                    .map(|text| crate::label(text, Icon::Warning, &self.appearance)),
+            )
+            .child(div().flex().child(confirm).child(close));
+        self.region.element("run-settings", style, body).size_full()
     }
 }

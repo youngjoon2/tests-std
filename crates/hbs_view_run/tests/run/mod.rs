@@ -34,6 +34,10 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         })
     });
     draw(&mut v);
+    assert!(
+        v.debug_bounds("status:info.svg:진행 중인 실행 없음")
+            .is_some()
+    );
     assert_eq!(v.update(|_, cx| p.read(cx).frame().dut), Some(selected));
     for (snapshot, phase, word) in [
         (fixtures::starting(), Phase::Starting, "시작 중"),
@@ -53,9 +57,32 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         });
         draw(&mut v);
         let frame = v.update(|_, cx| p.read(cx).frame());
+        assert!(v.debug_bounds("status:info.svg:시뮬레이션 실행").is_some());
+        let visible = match (phase, word) {
+            (Phase::Starting, _) => Some("status:info.svg:시작 중"),
+            (Phase::Running, _) => Some("status:info.svg:실행 중"),
+            (Phase::StopRequested, _) => Some("status:triangle-alert.svg:정지 요청됨"),
+            (Phase::Ended, "끝남") => Some("status:info.svg:끝남"),
+            (Phase::Ended, "결과 불명") => {
+                Some("status:triangle-alert.svg:결과 불명 · 예상하지 않은 답 · unknown response")
+            }
+            _ => None,
+        };
+        if let Some(selector) = visible {
+            assert!(v.debug_bounds(selector).is_some(), "{selector}");
+        }
         assert_eq!(frame.stage, "시뮬레이션 실행");
         assert_eq!(frame.phase, Some(phase));
         assert!(frame.status.as_ref().unwrap().starts_with(word));
+        if phase == Phase::Running {
+            for selector in [
+                "status:info.svg:실행 중 · 테스트 · Power · 줄 3",
+                "status:info.svg:실행 중 · 그룹 · group · 줄 6",
+                "status:info.svg:실행 중 · step · step · 줄 8",
+            ] {
+                assert!(v.debug_bounds(selector).is_some(), "{selector}");
+            }
+        }
         assert_eq!(frame.frames, Some(current.frames.clone()));
         assert_eq!(
             frame.dut.as_ref(),
@@ -68,6 +95,22 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
         assert!(
             matches!(frame.start,Some(ActionState::Unavailable(ref reason)) if !reason.is_empty())
         );
+    }
+}
+#[gpui::test]
+fn refusal_engine_end_and_control_error_render_their_own_cause_and_icon(cx: &mut TestAppContext) {
+    let (mut v, _, svc) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    for (snapshot, selector) in fixtures::unsuccessful_ends().into_iter().zip([
+        "status:circle-alert.svg:엔진이 시작 요청을 거부함 · 선택이 없음",
+        "status:circle-alert.svg:엔진 종료 · 알 수 없음",
+        "status:circle-alert.svg:제어 오류 · 제어 통로가 준비되지 않음",
+    ]) {
+        v.update(|_, cx| {
+            svc.runs()
+                .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+        });
+        draw(&mut v);
+        assert!(v.debug_bounds(selector).is_some(), "{selector}");
     }
 }
 const EDITED: &str =
@@ -178,6 +221,16 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     let temp = hbs_testkit::scratch_dir("run-choices");
     let mut s = Settings::open(cx, &temp.join("missing.exe"));
     let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert!(
+        s.v.debug_bounds("status:info.svg:시뮬레이션 실행")
+            .is_some()
+    );
+    assert!(
+        s.v.debug_bounds(
+            "status:triangle-alert.svg:쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)"
+        )
+        .is_some()
+    );
     assert_eq!(frame.target, "시뮬레이션 실행");
     assert_eq!(
         frame.bench,
@@ -222,6 +275,35 @@ fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut T
     s.v.update(|_, cx| s.view.update(cx, |v, cx| v.select_scope(tag.clone(), cx)))
         .unwrap();
     assert_eq!(s.v.update(|_, cx| s.view.read(cx).frame().scope), Some(tag));
+    s.v.update(|_, cx| {
+        s.svc
+            .context()
+            .update(cx, |c, cx| c.set(None, None, Some(Target::Simulation), cx))
+    });
+    draw(&mut s.v);
+    let tree_focus =
+        s.v.update(|_, cx| gpui::Focusable::focus_handle(s.view.read(cx), cx));
+    s.v.update(|w, cx| tree_focus.focus(w, cx));
+    s.v.simulate_keystrokes("end enter");
+    draw(&mut s.v);
+    let expected = s.root.join("example.dut.toml");
+    assert_eq!(
+        s.v.update(|_, cx| s.svc.context().read(cx).snapshot().dut.clone())
+            .as_deref(),
+        Some(expected.as_path())
+    );
+    // Reverse traversal from the choices reaches Close even when Run is enabled.
+    let closes = Rc::new(std::cell::Cell::new(0usize));
+    let count = Rc::clone(&closes);
+    let subscription = s.v.update(|_, cx| {
+        cx.subscribe(&s.view, move |_, _: &hbs_view_run::RunSettingsEvent, _| {
+            count.set(count.get() + 1)
+        })
+    });
+    s.v.simulate_keystrokes("shift-tab enter");
+    draw(&mut s.v);
+    assert_eq!(closes.get(), 1);
+    drop(subscription);
     fs::remove_dir_all(temp).unwrap();
     fs::remove_dir_all(s.root).unwrap();
 }
@@ -239,7 +321,7 @@ fn failed_save_keeps_foreign_bytes_and_starts_no_session(cx: &mut TestAppContext
             .frame()
             .message
             .unwrap()
-            .contains("ChangedOnDisk")
+            .contains("저장하지 못함 · 디스크의 파일이 바뀜")
     }));
     assert_eq!(
         s.v.update(|_, cx| s.svc.station().read(cx).snapshot().session.clone()),
@@ -383,4 +465,41 @@ async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut
     drop(keep);
     fs::remove_dir_all(temp).unwrap();
     fs::remove_dir_all(s.root).unwrap();
+}
+
+#[gpui::test]
+fn a_missing_document_explains_the_unavailable_scope_and_its_confirm_action(
+    cx: &mut TestAppContext,
+) {
+    let (mut visual, view, _) = crate::support::open(cx, |_, services, appearance, window, cx| {
+        create_run_settings(None, services, appearance, 0, window, cx)
+    });
+    draw(&mut visual);
+    let focus = visual.update(|_, cx| gpui::Focusable::focus_handle(view.read(cx), cx));
+    visual.update(|w, cx| focus.focus(w, cx));
+    visual.simulate_keystrokes("home enter");
+    draw(&mut visual);
+    assert!(
+        visual
+            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(열린 테스트 문서 없음)")
+            .is_some()
+    );
+    let frame = visual.update(|_, cx| view.read(cx).frame());
+    assert!(frame.choices.unwrap().iter().all(|choice| matches!(&choice.availability, ActionState::Unavailable(why) if why.as_ref()=="열린 테스트 문서 없음")));
+    assert_eq!(
+        frame.confirm,
+        Some(ConfirmState::Unavailable("고른 테스트 범위 없음".into()))
+    );
+
+    let closes = Rc::new(std::cell::Cell::new(0usize));
+    let count = Rc::clone(&closes);
+    let subscription = visual.update(|_, cx| {
+        cx.subscribe(&view, move |_, _: &hbs_view_run::RunSettingsEvent, _| {
+            count.set(count.get() + 1)
+        })
+    });
+    visual.simulate_keystrokes("tab enter");
+    draw(&mut visual);
+    assert_eq!(closes.get(), 1);
+    drop(subscription);
 }

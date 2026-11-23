@@ -217,7 +217,7 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
     let source = words::source(h.target);
     builder.items.push(Item::new(
         format!(
-            "{stage} · {} · {} UTC · {source} · {}",
+            "{stage} · {} · 기록 · {} UTC · {source} · {}",
             h.run,
             h.started_utc,
             folder.display()
@@ -230,7 +230,7 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
                 "{} · {} · {}",
                 role.role.as_str(),
                 words::source(role.source),
-                role.driver.as_deref().unwrap_or("드라이버 제공 안 됨")
+                role.driver.as_deref().unwrap_or("드라이버 알 수 없음")
             ),
             Icon::Info,
         ));
@@ -247,9 +247,15 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
         }
     }
     if let Some(r) = r.refusal() {
-        builder
-            .items
-            .push(Item::new(format!("{stage} · 거부"), Icon::Warning));
+        let label = if matches!(
+            r.stage,
+            hbs_record::RefusalStage::StaticCheck | hbs_record::RefusalStage::Preflight
+        ) {
+            format!("{stage} · 거부")
+        } else {
+            format!("{stage} {} · 거부", r.stage.as_str())
+        };
+        builder.items.push(Item::new(label, Icon::Warning));
         for d in &r.diagnostics {
             builder.items.push(Item::new(
                 format!(
@@ -274,9 +280,19 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             .push(Item::new(RECORD_INCOMPLETE, Icon::Warning));
     }
     if let Some(arm) = &r.result().arm_refusal {
-        builder
-            .items
-            .push(Item::new(format!("무장 거부 · {arm:?}"), Icon::Warning));
+        let reason = arm
+            .reason
+            .as_ref()
+            .map(words::detail)
+            .unwrap_or_else(|| "알 수 없음".into());
+        builder.items.push(Item::new(
+            format!(
+                "무장 거부 · {reason} · 기록 · {} ns · {}",
+                arm.at.0,
+                words::clock(arm.clock)
+            ),
+            Icon::Warning,
+        ));
     }
     // Use the recorded test-file order so the next file's setup cannot precede the
     // previous file's tests and teardown. Older records may omit header inputs.
@@ -330,7 +346,7 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             }
             for (flag, word) in [
                 (f.setup_failed, "파일 준비 실패"),
-                (f.cleanup_failed, "파일 정리 실패"),
+                (f.cleanup_failed, "정리 실패"),
                 (f.engine_released, "엔진이 해제"),
             ] {
                 if flag {
@@ -373,11 +389,11 @@ pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items 
             d.outcome.as_str(),
             words::source(a.source),
             a.record_line,
-            a.path.as_deref().unwrap_or("경로 제공 안 됨"),
+            a.path.as_deref().unwrap_or("경로 알 수 없음"),
             d.items
                 .map(|n| n.to_string())
                 .as_deref()
-                .unwrap_or("제공 안 됨")
+                .unwrap_or("알 수 없음")
         );
         if let Some(detail) = &d.detail {
             label.push_str(&format!(" · {}", words::detail(detail)));
@@ -447,12 +463,16 @@ pub(crate) fn compare(
     record: &RunResults,
     documents: &[Arc<DocumentSnapshot>],
     aliases: &HashMap<Arc<Path>, DocumentId>,
+    pending: Option<usize>,
 ) -> Items {
     let Some(shown) = &mut items.shown else {
         return items;
     };
     let mut files = HashMap::new();
-    for row in Arc::make_mut(&mut Arc::make_mut(shown).rows) {
+    for (index, row) in Arc::make_mut(&mut Arc::make_mut(shown).rows)
+        .iter_mut()
+        .enumerate()
+    {
         let (absent, links) = files.entry(row.step.input.clone()).or_insert_with(|| {
             let Some(path) = input_path(record, &row.step.input) else {
                 return (
@@ -464,7 +484,7 @@ pub(crate) fn compare(
                 .iter()
                 .find(|d| d.path.as_ref() == path || aliases.get(path) == Some(&d.id))
             else {
-                return (LinkState::Searching, None);
+                return (LinkState::NotOpen, None);
             };
             match record.input_text(&row.step.input) {
                 Err(e) => (LinkState::Unavailable(e.to_string().into()), None),
@@ -486,6 +506,7 @@ pub(crate) fn compare(
                 Some(LineLink::Gone) => LinkState::Gone,
                 None => LinkState::Unavailable("기록의 줄이 실행한 바이트에 없음".into()),
             },
+            None if pending == Some(index) && *absent == LinkState::NotOpen => LinkState::Searching,
             None => absent.clone(),
         };
     }

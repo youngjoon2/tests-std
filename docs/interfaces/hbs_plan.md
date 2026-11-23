@@ -1150,7 +1150,7 @@ pub enum TableCheck { SchemaNotGiven, Checked { keys: Vec<KeyCheck>, unknown: Ve
 pub struct KeyCheck { pub name: Name, pub state: KeyState }
 pub enum KeyState { Written { value: Value, range: ByteRange }, Filled { value: Value },
     Refused { written: TreeValue, refusal: ValueRefusal }, Missing, SchemaFault { part: SchemaPart, kind: CatalogKind } }
-pub enum ValueRefusal { Type(CatalogKind), OutOfRange { range: Box<(Value, Value)> } }
+pub enum ValueRefusal { Type(CatalogKind), OutOfRange { range: Box<(Value, Value)> }, Incomparable }
 pub enum SchemaPart { Type, Range, Default }
 pub struct UnknownKey { pub key: String, pub key_range: ByteRange }
 pub enum SettingsError { NameTwice { name: Name } }
@@ -1307,7 +1307,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 2. **전송.** 장비 주소의 전송 낱말(`Device::address`의 `Address::transport`)이 `schema.transports`에 있으면(이름이 같으면) `Offered`, 없으면 `NotOffered { transport, offered }`(드라이버가 선언한 목록 그대로)다. `transports`가 비었으면 모든 주소가 `NotOffered`다(판정의 글자대로, 18.10절의 4). 주소의 꼴과 정규형은 `hbs_bench::TransportAddress::read`(`hbs_bench.md` 31.2절)가 따로 본다.
 3. **스키마 목록.** 한 목록(`settings`나 `target`)에 같은 이름이 둘이면 `SettingsError::NameTwice { name }`이다(고르지 않는다, FB-8). 목록의 항목마다 키 하나를 목록의 차례로 본다(`KeyCheck`).
 4. **스키마의 글.** 항목의 `type`, `range`, `default`는 `hbs_catalog`의 문법으로 읽는다(`hbs_catalog.md` 27절): `read_type_word(type, 단위 표)`, `read_typed_range(range, 타입, 단위 표)`, `read_setting_value(글로 쓴 default, 타입, 단위 표)`. 이 차례로 처음 읽히지 않는 것이 그 키의 `SchemaFault { part, kind }`이고 그 키는 보지 않는다. 같은 문법을 이 크레이트에 다시 쓰지 않는다(AGENTS 10절).
-5. **값.** 표에 그 키가 있으면 그 값을 `read_setting_value(값, 타입, 단위 표)`로 읽는다. 읽히지 않으면 `Refused { written: 쓴 값 그대로, refusal: Type(kind) }`다. 읽혔고 범위가 있는데 그 밖이면(두 끝은 안. 견주는 규칙은 4.13.1절 `range-exceeded`의 것이고, 끝과 견줄 수 없는 값도 범위 안이라 말할 수 없어 밖이다) `Refused { …, OutOfRange { low, high } }`다. 아니면 `Written { value, range: 쓴 값의 범위 }`다. (`OutOfRange`의 `range`는 스키마의 범위 `(아래, 위)`다.) 값을 고치거나 깎거나 버리지 않는다(HB-12, `ux.md` 5절).
+5. **값.** 표에 그 키가 있으면 그 값을 `read_setting_value(값, 타입, 단위 표)`로 읽는다. 읽히지 않으면 `Refused { written: 쓴 값 그대로, refusal: Type(kind) }`다. 읽혔고 범위가 있는데 그 밖이면(두 끝은 안. 견주는 규칙은 4.13.1절 `range-exceeded`의 것이고, 두 끝과 모두 견줄 수 있어야 범위 안팎을 판정한다) `Refused { …, OutOfRange { low, high } }`다. 어느 끝과든 견줄 수 없으면 `Refused { …, Incomparable }`다. 범위 안이거나 범위가 없으면 `Written { value, range: 쓴 값의 범위 }`다. (`OutOfRange`의 `range`는 스키마의 범위 `(아래, 위)`다.) 값을 고치거나 깎거나 버리지 않는다(HB-12, `ux.md` 5절).
 6. **빠진 키.** 표에 그 키가 없으면(표가 없는 것도 같다) `default`가 있으면 `Filled { value }`(채운 값, 쓴 값이 아니다), 없으면 `Missing`(그 키는 꼭 있어야 한다). 채운 기본값을 범위에 대 보지 않는다(`hbs_catalog`의 문법도 기본값을 범위에 대 보지 않는다, `hbs_catalog.md` 27.3절).
 7. **모르는 키.** 표의 키 가운데 스키마에 없는 것은 `UnknownKey`(표의 차례, 키와 그 범위)다.
 8. **통과.** 이 검사는 통과의 깃발을 따로 짓지 않는다. 받아들일 수 있는 것은 전송이 `Offered`이고 모든 키가 `Written`이나 `Filled`이며 모르는 키가 없을 때뿐이다. 그 밖은 모두 이유를 지닌 값이다.
@@ -1395,7 +1395,7 @@ pub enum SettingsError { NameTwice { name: Name } }
 | 13 | 상자와 테스트에는 합친 길이가 없다 | 합이 모르는 길이를 숨긴다 |
 | 14 | 레인의 끝: 범위의 차례에서 그 `start` 뒤 그 핸들을 닫는 첫 `stop` 줄, 없으면 `Held` | 4.13절의 차례가 있는 검사와 같은 차례 |
 | 15 | 닿는 그룹의 입력은 스크립트들과 제공된 파일(스크립트와 id들)이고, 두 파일이 한 id를 주면 `OfferedTwice`다 | FB-8. 명령줄의 입력에서는 생기지 않는다 |
-| 16 | 검사의 답은 키마다의 상태다(`Written`, `Filled`, `Refused`, `Missing`, `SchemaFault`). 스키마의 글은 `type`, `range`, `default`의 차례로 읽고 처음 실패가 그 키의 답이다. 채운 기본값은 범위에 대 보지 않는다. 끝과 견줄 수 없는 값은 범위 밖이다. 통과의 깃발이 없다 | 판정 6절의 4의 규칙 셋과 스키마에 없는 키/받지 않는 값의 보존 |
+| 16 | 검사의 답은 키마다의 상태다(`Written`, `Filled`, `Refused`, `Missing`, `SchemaFault`). 스키마의 글은 `type`, `range`, `default`의 차례로 읽고 처음 실패가 그 키의 답이다. 채운 기본값은 범위에 대 보지 않는다. 끝과 견줄 수 없는 값은 `Incomparable`이다. 통과의 깃발이 없다 | 판정 6절의 4의 규칙 셋과 스키마에 없는 키/받지 않는 값의 보존 |
 | 17 | 배선 오류에 스키마 오류를 중복하지 않는다. 쓰이지 않던 갈래는 S3-C3a d에서 제거했다 | 판정 9절의 R5, 15절의 6 |
 | 18 | 손 값의 입력: 2단계 예제와 검사 사례의 줄, 그리고 이 모듈이 적은 글 둘(벤더 동작, 큰 반복). 큰 반복의 회차는 `MAX_REPEAT`다 | 지시서 "손 값": 입력은 작성자가 고른다. 판정 15절의 5 |
 | 19 | 벤더 고유가 참인 손 값(F10)을 둔다. 매개변수가 없다 | 판정 8절의 1(추측 금지 6에 앞선다) |

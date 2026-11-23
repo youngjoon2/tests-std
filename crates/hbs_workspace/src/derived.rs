@@ -457,8 +457,8 @@ pub(crate) fn script_layers(
             let projection = hbs_plan::project(&plan, 0);
             (LayerState::Done, Some(plan), Some(projection), Some(forms))
         }
-        Err(LayerReason::NoDutProfile) => (
-            LayerState::Unavailable(LayerReason::NoDutProfile),
+        Err(reason) => (
+            LayerState::Unavailable(reason),
             None,
             Some(hbs_plan::project(&unbound, 0)),
             Some(crate::form::FormSources::capture(
@@ -468,7 +468,6 @@ pub(crate) fn script_layers(
                 script,
             )),
         ),
-        Err(reason) => (LayerState::Unavailable(reason), None, None, None),
     };
     ScriptLayers {
         registry: LayerState::Done,

@@ -48,6 +48,10 @@ impl CommandServices {
 pub enum CommandTarget {
     NoSelection,
     NotACommand,
+    Pending {
+        document: DocumentId,
+        line: LineId,
+    },
     Command {
         document: DocumentId,
         line: LineId,
@@ -96,7 +100,14 @@ pub struct CommandFrame {
     pub fields: Arc<[FieldRecord]>,
     pub vendor_specific: bool,
     pub rows_built: usize,
+    pub rows: Arc<[CommandRowFrame]>,
+    pub layer: Option<SharedString>,
     pub message: Option<SharedString>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandRowFrame {
+    pub label: SharedString,
+    pub icon: Option<hbs_ui::icons::Icon>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandError {
@@ -120,6 +131,7 @@ pub struct CommandView {
     pub(crate) list: Entity<hbs_ui::list::VirtualList>,
     pub(crate) frame: CommandFrame,
     pub(crate) rows: Arc<[crate::rows::Row]>,
+    pub(crate) painted: std::rc::Rc<std::cell::RefCell<HashMap<usize, CommandRowFrame>>>,
     pub(crate) mounted: HashMap<usize, crate::interaction::Mounted>,
     pub(crate) cleanup_scheduled: bool,
     pub(crate) tab_index: isize,
@@ -146,7 +158,7 @@ pub fn create_command(
         let list = cx.new(|cx| {
             let mut list = hbs_ui::list::VirtualList::new(
                 0,
-                "선택 없음",
+                "",
                 appearance.clone(),
                 tab_index,
                 move |index, style, window, cx| {
@@ -177,9 +189,12 @@ pub fn create_command(
                 fields: Arc::from([]),
                 vendor_specific: false,
                 rows_built: 0,
+                rows: Arc::from([]),
+                layer: None,
                 message: Some("선택 없음".into()),
             },
             rows: Arc::from([]),
+            painted: Default::default(),
             mounted: HashMap::new(),
             cleanup_scheduled: false,
             tab_index,
@@ -201,7 +216,14 @@ pub fn create_command(
 impl CommandView {
     pub fn frame(&self, cx: &App) -> CommandFrame {
         let mut frame = self.frame.clone();
-        frame.rows_built = self.list.read(cx).frame().constructed;
+        let list = self.list.read(cx).frame();
+        frame.rows_built = list.constructed;
+        let painted = self.painted.borrow();
+        frame.rows = list
+            .painted
+            .iter()
+            .filter_map(|(i, _)| painted.get(i).cloned())
+            .collect();
         frame
     }
     pub fn services(&self) -> &CommandServices {
@@ -225,6 +247,11 @@ impl CommandView {
         {
             return self.refuse("현재 텍스트 분석이 필요함", cx);
         }
+        self.invalidate(cx);
+        self.frame.target = CommandTarget::Pending {
+            document: key.document,
+            line,
+        };
         self.expected = Some((request, key, line));
         self.frame.request = Some(request);
         self.frame.key = Some(key);
@@ -261,7 +288,13 @@ impl CommandView {
         self.frame.key = Some(answer.key);
         self.frame.request = Some(answer.request);
         if let Err(error) = &answer.value {
-            self.frame.state = DerivedState::Unavailable(Arc::from(format!("폼: {error:?}")));
+            self.frame.state = DerivedState::Unavailable(Arc::from(match error {
+                hbs_plan::FormError::FileUnknown { file } => format!("계획에 파일 {file} 없음"),
+                hbs_plan::FormError::LineUnknown { .. } => "선택한 원문 줄이 없음".to_owned(),
+                hbs_plan::FormError::SourceMismatch { .. } => {
+                    "분석한 인자 범위와 원문이 다름".to_owned()
+                }
+            }));
             self.frame.message = Some(crate::state::label(&self.frame.state).into());
             cx.notify();
             return Ok(());
@@ -326,6 +359,22 @@ impl CommandView {
         })
         .detach();
         self.now = now;
+        self.frame.layer = self.analysis.as_ref().and_then(|a| match &a.layers[2] {
+            hbs_workspace::LayerState::Unavailable(reason)
+                if a.layers[..2]
+                    .iter()
+                    .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
+            {
+                Some(
+                    format!(
+                        "DUT 프로필과 벤치: 쓸 수 없음({})",
+                        hbs_workspace::layer_reason_text(reason)
+                    )
+                    .into(),
+                )
+            }
+            _ => None,
+        });
         self.refresh_state();
         if self
             .answer
@@ -354,10 +403,20 @@ impl CommandView {
         {
             self.frame.state = DerivedState::Stale;
         }
+        if matches!(self.frame.target, CommandTarget::Pending { .. })
+            && matches!(
+                self.frame.state,
+                DerivedState::Current | DerivedState::Stale
+            )
+        {
+            self.frame.state = DerivedState::Searching;
+        }
         self.frame.message = Some(match self.frame.target {
             CommandTarget::NoSelection => "선택 없음".into(),
             CommandTarget::NotACommand => "명령 줄 아님".into(),
-            CommandTarget::Command { .. } => crate::state::label(&self.frame.state).into(),
+            CommandTarget::Pending { .. } | CommandTarget::Command { .. } => {
+                crate::state::label(&self.frame.state).into()
+            }
         });
     }
     pub(crate) fn invalidate(&mut self, cx: &mut Context<Self>) {
@@ -426,15 +485,12 @@ impl CommandView {
         self.expected = None;
         self.invalidate(cx);
         self.analysis = None;
+        self.frame.layer = None;
         self.now = None;
         self.frame.key = None;
         self.frame.request = None;
         self.frame.target = selected.map_or(CommandTarget::NoSelection, |(document, line)| {
-            CommandTarget::Command {
-                document,
-                line,
-                resolved: false,
-            }
+            CommandTarget::Pending { document, line }
         });
         self.refresh_state();
         self.request_current(window, cx);
@@ -469,9 +525,13 @@ impl CommandView {
                 self.frame.request = None;
                 self.frame.state = match error {
                     hbs_workspace::AnalysisError::AnalysisPending => DerivedState::Searching,
-                    hbs_workspace::AnalysisError::Unavailable(reason) => {
-                        DerivedState::Unavailable(Arc::from(crate::state::reason_text(&reason)))
+                    hbs_workspace::AnalysisError::Unavailable(reason) => DerivedState::Unavailable(
+                        Arc::from(hbs_workspace::layer_reason_text(&reason)),
+                    ),
+                    hbs_workspace::AnalysisError::UnknownDocument => {
+                        DerivedState::Unavailable(Arc::from("문서가 닫힘"))
                     }
+                    hbs_workspace::AnalysisError::StaleBase { .. } => DerivedState::Stale,
                     other => DerivedState::Unavailable(Arc::from(format!(
                         "이 버전이 모르는 값 {other:?}"
                     ))),
@@ -546,6 +606,7 @@ impl CommandView {
                 self.selected = None;
                 self.expected = None;
                 self.analysis = None;
+                self.frame.layer = None;
                 self.now = None;
                 self.invalidate(cx);
                 self.frame.target = CommandTarget::NoSelection;
@@ -568,19 +629,55 @@ impl Focusable for CommandView {
 }
 impl Render for CommandView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (label, icon, tone) = match &self.frame.target {
+            CommandTarget::NoSelection if self.frame.state == DerivedState::Searching => (
+                "선택 없음".to_owned(),
+                hbs_ui::icons::Icon::Info,
+                hbs_ui::StatusTone::Hint,
+            ),
+            CommandTarget::NotACommand if self.frame.state == DerivedState::Current => (
+                "명령 줄 아님".to_owned(),
+                hbs_ui::icons::Icon::Info,
+                hbs_ui::StatusTone::Hint,
+            ),
+            _ => {
+                let (icon, tone) = crate::state::icon(&self.frame.state);
+                (crate::state::label(&self.frame.state), icon, tone)
+            }
+        };
+        let badge =
+            hbs_ui::StatusLabel::new(label.clone(), icon, tone, self.appearance.clone()).ok();
+        let notice = self
+            .frame
+            .message
+            .clone()
+            .filter(|m| m.as_ref() != label)
+            .and_then(|s| {
+                hbs_ui::StatusLabel::new(
+                    s,
+                    hbs_ui::icons::Icon::Warning,
+                    hbs_ui::StatusTone::Warning,
+                    self.appearance.clone(),
+                )
+                .ok()
+            });
+        let layer = self.frame.layer.clone().and_then(|s| {
+            hbs_ui::StatusLabel::new(
+                s,
+                hbs_ui::icons::Icon::Warning,
+                hbs_ui::StatusTone::Warning,
+                self.appearance.clone(),
+            )
+            .ok()
+        });
         focus_scope("command", &self.focus, self.appearance.read(cx).snapshot())
             .size_full()
             .flex()
             .flex_col()
             .min_h_0()
-            .child(
-                div().flex_shrink_0().child(
-                    self.frame
-                        .message
-                        .clone()
-                        .unwrap_or_else(|| "찾는 중".into()),
-                ),
-            )
+            .children(badge)
+            .children(notice)
+            .children(layer)
             .child(div().flex_1().min_h_0().child(self.list.clone()))
     }
 }

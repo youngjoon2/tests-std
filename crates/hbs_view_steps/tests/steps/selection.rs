@@ -80,6 +80,47 @@ fn freshness_and_refusal_are_visible_and_never_edit(cx: &mut TestAppContext) {
         harness.frame(|view, cx| view.frame(cx).state),
         DerivedState::Current
     );
+    let documents = harness.services.documents.clone();
+    let id = harness.id;
+    documents
+        .update(&mut harness.cx, |d, cx| {
+            d.edit(
+                id,
+                before.revision,
+                &[hbs_text::Patch {
+                    range: hbs_text::ByteRange { start: 0, end: 0 },
+                    text: "# changed\n".into(),
+                }],
+                hbs_workspace::EditMerge::NewStep,
+                cx,
+            )
+        })
+        .unwrap();
+    let after = harness.snapshot();
+    assert_ne!(before.revision, after.revision);
+    assert_eq!(
+        harness.frame(|v, cx| v.frame(cx).state),
+        DerivedState::Stale
+    );
+    assert!(
+        harness
+            .update(|v, w, cx| v.move_card(line, MoveDirection::Down, w, cx))
+            .is_err()
+    );
+    harness.cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(harness.snapshot(), after);
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:refresh-cw.svg:낡음")
+            .is_some()
+    );
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:쓸 수 없음(현재 텍스트 분석이 필요함)")
+            .is_some()
+    );
     drop(subscription);
     harness.finish();
 }

@@ -45,6 +45,7 @@ impl ResultsServices {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkState {
     Searching,
+    NotOpen,
     Same(LineId),
     Moved(LineId),
     Gone,
@@ -82,6 +83,8 @@ pub struct ShownRecord {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultsFrame {
+    pub history_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
+    pub visible_rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
     pub history: Option<HistoryState>,
     pub shown: Option<Arc<ShownRecord>>,
     pub rows_built: Option<usize>,

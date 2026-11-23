@@ -66,6 +66,8 @@ pub struct StepsFrame {
     pub cards: Arc<[CardRecord]>,
     pub rows_built: usize,
     pub visible: Arc<[LineId]>,
+    pub rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
+    pub layer: Option<SharedString>,
     pub highlighted: Option<LineId>,
     pub folded: Arc<[LineId]>,
     pub reparented: Arc<[LineId]>,
@@ -132,6 +134,7 @@ pub struct StepsView {
     source_busy: bool,
     generation: u64,
     reveal_selection: bool,
+    moved_revision: Option<hbs_text::Revision>,
     up: FocusHandle,
     down: FocusHandle,
     frame: StepsFrame,
@@ -147,7 +150,7 @@ pub fn create_steps(
     cx: &mut App,
 ) -> Entity<StepsView> {
     cx.new(|cx| {
-        let tree = cx.new(|cx| Tree::new("표시할 단계 없음", appearance.clone(), tab_index, cx));
+        let tree = cx.new(|cx| Tree::new("", appearance.clone(), tab_index, cx));
         let tag = services
             .navigator
             .update(cx, |navigator, _| navigator.new_tag());
@@ -175,6 +178,7 @@ pub fn create_steps(
             source_busy: false,
             generation: 0,
             reveal_selection: false,
+            moved_revision: None,
             up: focus_handle(tab_index + 1, cx),
             down: focus_handle(tab_index + 2, cx),
             frame: StepsFrame {
@@ -183,6 +187,8 @@ pub fn create_steps(
                 cards: Arc::from([]),
                 rows_built: 0,
                 visible: Arc::from([]),
+                rows: Arc::from([]),
+                layer: None,
                 highlighted: None,
                 folded: Arc::from([]),
                 reparented: Arc::from([]),
@@ -201,11 +207,14 @@ impl StepsView {
         let mut frame = self.frame.clone();
         let painted = self.tree.read(cx).frame();
         frame.rows_built = painted.constructed;
-        frame.visible = painted
-            .rows
-            .iter()
-            .filter_map(|row| self.source.lines.get(row.index).copied().flatten())
-            .collect();
+        if painted.source_revision == self.tree.read(cx).source_revision() {
+            frame.visible = painted
+                .rows
+                .iter()
+                .filter_map(|row| self.source.lines.get(row.index).copied().flatten())
+                .collect();
+        }
+        frame.rows = painted.rows.into();
         frame
     }
     pub fn document(&self) -> DocumentId {
@@ -249,6 +258,22 @@ impl StepsView {
             DerivedState::Stale
         };
         self.frame.message = Some(crate::state::label(&self.frame.state).into());
+        self.frame.layer = analysis.as_ref().and_then(|a| match &a.layers[2] {
+            hbs_workspace::LayerState::Unavailable(reason)
+                if a.layers[..2]
+                    .iter()
+                    .all(|l| matches!(l, hbs_workspace::LayerState::Done)) =>
+            {
+                Some(
+                    format!(
+                        "DUT 프로필과 벤치: 쓸 수 없음({})",
+                        hbs_workspace::layer_reason_text(reason)
+                    )
+                    .into(),
+                )
+            }
+            _ => None,
+        });
         let old = std::mem::replace(&mut self.analysis, analysis.clone());
         cx.background_spawn(async move {
             drop(old);
@@ -316,6 +341,9 @@ impl StepsView {
         self.source_generation += 1;
         self.source_busy = false;
         self.fold_changes.clear();
+        self.frame.reparented = Arc::from([]);
+        self.frame.reindented = Arc::from([]);
+        self.moved_revision = None;
         self.frame.cards = prepared.built.cards.clone();
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
         self.frame.state = crate::state::state(self.analysis.as_deref(), self.now.as_ref());
@@ -330,6 +358,7 @@ impl StepsView {
             drop(old);
         })
         .detach();
+        self.frame.visible = self.frame(cx).visible;
         self.tree
             .update(cx, |tree, cx| tree.set_source(Rc::new(Source::empty()), cx));
         self.replace_source(prepared.source, cx);
@@ -413,6 +442,7 @@ impl StepsView {
     }
 
     fn replace_source(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.frame.visible = self.frame(cx).visible;
         let old = (*self.source).clone();
         self.source = Rc::new(source);
         let source: Rc<dyn TreeSource> = self.source.clone();
@@ -424,6 +454,10 @@ impl StepsView {
             cx.background_spawn(async move { drop(old) }).detach();
         }
         self.frame.cards = Arc::from([]);
+        self.frame.layer = None;
+        self.frame.reparented = Arc::from([]);
+        self.frame.reindented = Arc::from([]);
+        self.moved_revision = None;
         self.frame.highlighted = None;
         self.source_generation += 1;
         self.source_busy = false;
@@ -538,7 +572,8 @@ impl StepsView {
                         documents.edit(view.document, base, &plan.patches, EditMerge::NewStep, cx)
                     });
                     match edited {
-                        Ok(_) => {
+                        Ok(edited) => {
+                            view.moved_revision = Some(edited.revision);
                             view.frame.reparented = plan.reparented.into();
                             view.frame.reindented = plan.reindented.into();
                             view.frame.state = DerivedState::Stale;
@@ -546,7 +581,10 @@ impl StepsView {
                             cx.notify();
                         }
                         Err(error) => view.notice(
-                            StepsError::Unavailable(format!("문서 편집: {error:?}").into()),
+                            StepsError::Unavailable(
+                                format!("문서 편집 · {}", hbs_workspace::edit_failure_text(&error))
+                                    .into(),
+                            ),
                             cx,
                         ),
                     }
@@ -631,6 +669,7 @@ impl StepsView {
         else {
             self.frame.highlighted = None;
             self.reveal_selection = false;
+            self.frame.visible = self.frame(cx).visible;
             let source: Rc<dyn TreeSource> = self.source.clone();
             self.tree.update(cx, |tree, cx| {
                 tree.set_source(Rc::new(Source::empty()), cx);
@@ -708,6 +747,11 @@ impl StepsView {
     ) {
         match event {
             DocumentEvent::Changed { id, snapshot } if *id == self.document => {
+                if self.moved_revision != Some(snapshot.revision) {
+                    self.frame.reparented = Arc::from([]);
+                    self.frame.reindented = Arc::from([]);
+                    self.moved_revision = None;
+                }
                 if let Some(now) = &mut self.now {
                     now.revision = snapshot.revision;
                 }
@@ -738,12 +782,18 @@ impl Render for StepsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let focus = self.tree.focus_handle(cx);
-        let status = self
+        let status: SharedString = crate::state::label(&self.frame.state).into();
+        let (icon, tone) = crate::state::icon(&self.frame.state);
+        let badge =
+            hbs_ui::StatusLabel::new(status.clone(), icon, tone, self.appearance.clone()).ok();
+        let notice = self
             .frame
             .message
             .clone()
-            .unwrap_or_else(|| crate::state::label(&self.frame.state).into());
-        let badge = div().child(status);
+            .filter(|message| *message != status);
+        let note = |text: SharedString, icon, tone| {
+            hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
+        };
         let weak = cx.entity().downgrade();
         let up = Button::new("move-up", "위로 옮기기", &self.up, self.appearance.clone())
             .on_activate(move |window, cx| {
@@ -782,12 +832,38 @@ impl Render for StepsView {
                     .flex()
                     .flex_shrink_0()
                     .gap(px(style.metrics.space()))
-                    .child(badge)
+                    .children(badge)
                     .child(up)
                     .child(down),
             )
-            .children(moved)
-            .children(indented)
+            .children(
+                notice.and_then(|s| {
+                    note(s, hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
+                }),
+            )
+            .children(
+                self.frame.layer.clone().and_then(|s| {
+                    note(s, hbs_ui::icons::Icon::Warning, hbs_ui::StatusTone::Warning)
+                }),
+            )
+            .children(moved.and_then(|s| {
+                note(
+                    s.into(),
+                    hbs_ui::icons::Icon::Warning,
+                    hbs_ui::StatusTone::Warning,
+                )
+            }))
+            .children(indented.and_then(|s| {
+                note(
+                    s.into(),
+                    hbs_ui::icons::Icon::Info,
+                    hbs_ui::StatusTone::Info,
+                )
+            }))
+            .when(
+                self.source.rows.is_empty() && self.frame.state == DerivedState::Current,
+                |root| root.child("표시할 단계 없음"),
+            )
             .child(div().flex_1().min_h_0().child(self.tree.clone()))
     }
 }

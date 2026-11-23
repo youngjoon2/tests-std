@@ -1635,7 +1635,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 거절은 상태와 사건을 바꾸지 않는다. 열린 문서·현재 판·현재 줄·쓸 수 있는 입력을
 확인한 요청만 받아들인다. 수락한 요청 번호는 한 서비스에서 다시 쓰지 않는다.
 `AnalysisEvent::Form(Arc<FormAnswer>)`가 답이다. `FormAnswer`는 요청, `AnalysisKey`,
-줄, `Result<hbs_plan::FormAnswer, hbs_plan::FormError>`, `units`, `help`를 가진다.
+줄, `Result<hbs_plan::FormAnswer, hbs_plan::FormError>`, `units`, `help`, `help_error: Option<Arc<str>>`를 가진다.
 `units: Arc<UnitTable>`은 같은 레지스트리 세대의 단위 표 그대로다. 소비자가 필드의
 단위 목록에서 표를 다시 지으면 팩 선언의 문법을 잃으므로 답이 표를 함께 운반한다.
 알 수 없는 줄/원천 불일치 등 함수의 오류도 원래 갈래 그대로 답에 남긴다.
@@ -1645,7 +1645,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 멤버는 카탈로그 명령, pack 그룹은 그 명령, 파일/DUT 그룹은 그 원천의 `group_command`,
 스트림은 타입의 `Stream` 선언이다. 스트림은 효과 선언이 없으므로 None이다.
 원천이 주지 않은 항목은 None으로 보존한다. 이름에서 설명이나 효과를 만들지 않는다.
-해결하지 못한 명령이나 명령 아닌 줄은 help가 None이다. 이 추가 표면은 도움말과 폼이
+해결하지 못한 명령과 명령 아닌 줄은 help와 help_error가 모두 None이다. 해결한 명령에서 도움말 원천을 찾지 못하거나 그룹 선언을 읽지 못하면 help_error가 그 원인을 담는다. 이 추가 표면은 도움말과 폼이
 다른 세대의 선언을 읽는 일을 막기 위한 것이다. `FormHelp`는 그리기를 하지 않는다.
 
 `DerivedState`는 소비자가 함께 쓰는 값이다: Searching, Current, Stale,
@@ -1655,9 +1655,9 @@ Unavailable(Arc<str>). 문자열은 원인을 보존하기 위한 것이며 상�
 ### 27.44 발행·비용·짝
 
 1. 투영은 분석 작업의 백그라운드에서 만든다. 같은 분석 키의 계획만 사용한다.
-   현재 프로필이 없으면 레지스트리 층의 프로필 없는 계획에서 만들 수 있다. 이 경우
-   bench 층의 NoDutProfile은 그대로다. **지정한 프로필을 읽지 못한 경우**에는
-   프로필 없는 투영으로 대신하지 않는다. 층의 실패와 투영 없음을 그대로 드러낸다.
+   구문·레지스트리 층이 현재이면 그 입력으로 확정되는 계획 투영과 명령 폼을 발행한다.
+   지정한 프로필 읽기 실패와 DUT 미선택을 포함하여 DUT/벤치 층이 쓸 수 없는 경우에는
+   그 층의 원래 이유와 경로를 보존한다. 이때 DUT를 묶은 실행 계획은 없고 그 층의 한계와 값도 없다.
 2. 분석의 기존 교체·취소·폐기 규칙(27.31)을 그대로 쓴다. 투영도 같은 분석과 한 번에
    발행하며 분석을 바꾸지 않은 별도 현재 투영을 끼워 넣지 않는다. 큰 값은 Arc다.
 3. 폼은 요청 시점의 문서 판, registry, inputs, context를 묶는다. 그 판의 공개/진행 중
@@ -1704,3 +1704,5 @@ S3-GW1의 사례: P1/P2 순수 함수와 발행 값 일치, 모든 층과 NoDutP
 편집기의 문서·설정·화면 상태는 하나의 저장 경로와 임시 파일 번호를 사용한다. 디스크에서 본 판과 실제 교체 시점의 판을 대조하고, 실패 단계·원인·남은 임시 파일을 돌려준다. 저장 판의 조각 경계와 SHA 기준값은 hbs_files의 save_version 시험에서 검증한다. 편집기는 27.18의 물리 줄 의미로 공통 한도 수치를 적용한다. 실행 입력은 계약 26의 입력 한도와 물리 줄 규칙을 따른다.
 
 판정 60의 공통 손 기준은 `fixtures/s3/digests/run-import.txt` 판 2다. 명령줄과 작업공간은 같은 테스트 원문에서 `import 'commands.hbt'`를 해석해 파일을 찾고 다섯 구성 줄과 전체 다이제스트를 대조한다.
+
+단계 카드와 다이어그램은 계획 시계의 기준점과 길이를 같은 말로 표시한다. 동작 지령·앞 줄 끝·call 끝·조건 성립·창 시작이 기준점이며, 알 수 없는 길이는 모름과 계획이 준 이유를 보인다.

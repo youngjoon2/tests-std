@@ -92,11 +92,47 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
             .update(|view, window, cx| view.move_card(lines[4].id, MoveDirection::Down, window, cx))
             .is_ok()
     );
-    harness.draw();
-    assert_eq!(harness.snapshot().text.as_bytes(), expected.as_bytes());
+    // Paint the edit before its resulting analysis replaces the cards and clears the notice.
+    while harness.snapshot().revision == before.revision {
+        assert!(
+            harness.cx.dispatcher.tick(false),
+            "card move never edited the document"
+        );
+    }
+    harness.cx.update(|window, cx| window.draw(cx).clear(cx));
+    let moved = harness.snapshot();
+    assert_eq!(moved.text.as_bytes(), expected.as_bytes());
     let frame = harness.frame(|view, cx| view.frame(cx));
     assert_eq!(frame.reparented.as_ref(), &[lines[3].id]);
     assert_eq!(frame.reindented.as_ref(), &[lines[4].id, lines[5].id]);
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .is_some()
+    );
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:info.svg:들여쓰기만 바뀜: 2줄")
+            .is_some()
+    );
+    harness.draw();
+    let analyzed = harness.frame(|view, cx| view.frame(cx));
+    assert_eq!(analyzed.key.map(|key| key.revision), Some(moved.revision));
+    assert!(analyzed.reparented.is_empty() && analyzed.reindented.is_empty());
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .is_none()
+    );
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:info.svg:들여쓰기만 바뀜: 2줄")
+            .is_none()
+    );
     let documents = harness.services.documents.clone();
     let id = harness.id;
     assert!(
@@ -112,5 +148,40 @@ fn leaving_a_loop_reports_reparented_comment_and_reindented_old_lines(cx: &mut T
             .is_ok()
     );
     assert_eq!(harness.snapshot().text.as_bytes(), original.as_bytes());
+    harness.draw();
+    let frame = harness.frame(|v, cx| v.frame(cx));
+    assert!(frame.reparented.is_empty() && frame.reindented.is_empty());
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:triangle-alert.svg:소속 바뀜: 1줄")
+            .is_none()
+    );
     harness.finish();
+}
+
+#[gpui::test]
+fn keyboard_card_selection_and_move_button_apply_one_reversible_edit(cx: &mut TestAppContext) {
+    use gpui::Focusable;
+    let mut h = open(cx, b"test Keys\n  wait 1 s\n  wait 2 s\n");
+    let before = h.snapshot();
+    publish(
+        &mut h,
+        only(vec![
+            wait(&before.text.lines()[1], 1_000_000_000),
+            wait(&before.text.lines()[2], 2_000_000_000),
+        ]),
+    );
+    h.update(|v, w, cx| w.focus(&v.focus_handle(cx), cx));
+    h.cx.simulate_keystrokes("home down tab enter");
+    h.draw();
+    assert_eq!(
+        h.snapshot().text.as_bytes(),
+        b"test Keys\n  wait 2 s\n  wait 1 s\n"
+    );
+    let doc = h.services.documents.clone();
+    let id = h.id;
+    doc.update(&mut h.cx, |d, cx| d.undo(id, cx)).unwrap();
+    assert_eq!(h.snapshot().text.as_bytes(), before.text.as_bytes());
+    h.finish();
 }

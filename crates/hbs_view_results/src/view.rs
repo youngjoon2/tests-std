@@ -14,7 +14,7 @@ use hbs_ui::{
     tree::{Tree, TreeEvent, TreeSource},
 };
 use hbs_workspace::{DocumentEvent, DocumentId, Documents, NavLineEvent, NavRequestId, Navigator};
-use std::{cell::Cell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
 
 struct LineRequest {
     number: NavRequestId,
@@ -22,6 +22,12 @@ struct LineRequest {
     path: Arc<Path>,
 }
 
+#[derive(Default)]
+struct Painted {
+    count: Option<usize>,
+    history: Arc<[hbs_ui::tree::TreeRowFrame]>,
+    rows: Arc<[hbs_ui::tree::TreeRowFrame]>,
+}
 pub struct ResultsView {
     services: ResultsServices,
     appearance: Entity<UiAppearance>,
@@ -33,13 +39,15 @@ pub struct ResultsView {
     base: Option<Items>,
     record: Option<Arc<RunResults>>,
     wanted: Option<Arc<Path>>,
+    cleared: bool,
     pending: Option<LineRequest>,
     aliases: Arc<HashMap<Arc<Path>, DocumentId>>,
     generation: u64,
     comparison: u64,
     history_generation: u64,
     frame: ResultsFrame,
-    painted: Rc<Cell<Option<usize>>>,
+    message_icon: Icon,
+    painted: Rc<RefCell<Painted>>,
     _subscriptions: Vec<Subscription>,
 }
 pub fn create_results(
@@ -71,12 +79,16 @@ pub fn create_results(
             base: None,
             record: None,
             wanted: None,
+            cleared: false,
             pending: None,
             aliases: Arc::default(),
             generation: 0,
             comparison: 0,
             history_generation: 0,
+            message_icon: Icon::Info,
             frame: ResultsFrame {
+                history_rows: Arc::from([]),
+                visible_rows: Arc::from([]),
                 history: None,
                 shown: None,
                 rows_built: None,
@@ -95,7 +107,10 @@ impl ResultsView {
     }
     pub fn frame(&self) -> ResultsFrame {
         let mut f = self.frame.clone();
-        f.rows_built = self.painted.get();
+        let painted = self.painted.borrow();
+        f.rows_built = painted.count;
+        f.history_rows = painted.history.clone();
+        f.visible_rows = painted.rows.clone();
         f
     }
     pub fn show(
@@ -112,6 +127,7 @@ impl ResultsView {
         self.aliases = Arc::default();
         self.replace_record(Some(record.clone()), cx);
         self.set_rows(Items::default(), cx);
+        self.message_icon = Icon::Search;
         self.frame.message = Some("찾는 중".into());
         let g = self.generation;
         let task = cx.background_spawn(async move { record::read(folder, &record, g) });
@@ -132,6 +148,19 @@ impl ResultsView {
         .detach();
         Ok(())
     }
+    /// A current run without a record replaces the previous result, leaving history navigable.
+    pub fn show_unavailable(&mut self, reason: gpui::SharedString, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.comparison += 1;
+        self.pending = None;
+        self.wanted = None;
+        self.cleared = true;
+        self.aliases = Arc::default();
+        self.replace_record(None, cx);
+        self.message_icon = Icon::Warning;
+        self.frame.message = Some(reason);
+        self.set_rows(Items::default(), cx);
+    }
     fn replace_record(&mut self, record: Option<Arc<RunResults>>, cx: &mut Context<Self>) {
         let previous = std::mem::replace(&mut self.record, record);
         let base = self.base.take();
@@ -140,7 +169,8 @@ impl ResultsView {
     }
     fn set_rows(&mut self, items: Items, cx: &mut Context<Self>) {
         self.frame.shown = items.shown.clone();
-        self.painted.set(None);
+        self.painted.borrow_mut().count = None;
+        self.painted.borrow_mut().rows = Arc::from([]);
         let items = Rc::new(items);
         self.rows
             .update(cx, |t, cx| t.set_source(items.clone(), cx));
@@ -166,8 +196,11 @@ impl ResultsView {
         self.comparison += 1;
         let g = self.comparison;
         let aliases = self.aliases.clone();
+        let pending = self.pending.as_ref().map(|request| request.row);
         let task =
-            cx.background_spawn(async move { record::compare(base, &record, &docs, &aliases) });
+            cx.background_spawn(
+                async move { record::compare(base, &record, &docs, &aliases, pending) },
+            );
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |this, cx| {
@@ -199,7 +232,7 @@ impl ResultsView {
             .ok_or_else(|| ResultsViewError::Unavailable("결과 행 없음".into()))?;
         if !matches!(
             row.link,
-            LinkState::Same(_) | LinkState::Moved(_) | LinkState::Searching
+            LinkState::Same(_) | LinkState::Moved(_) | LinkState::Searching | LinkState::NotOpen
         ) {
             self.notice(words::link(&row.link), cx);
             return Ok(());
@@ -233,6 +266,7 @@ impl ResultsView {
             path,
         });
         self.frame.message = None;
+        self.compare(cx);
         cx.notify();
         Ok(())
     }
@@ -252,10 +286,14 @@ impl ResultsView {
                 Arc::make_mut(&mut self.aliases).insert(pending.path, *id);
                 self.compare(cx);
             }
-            Err(reason) => self.notice(reason.to_string(), cx),
+            Err(reason) => {
+                self.compare(cx);
+                self.notice(reason.to_string(), cx);
+            }
         }
     }
     fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+        self.message_icon = Icon::Warning;
         self.frame.message = Some(text.clone().into());
         cx.emit(ResultsEvent::Notice(text.into()));
         cx.notify();
@@ -296,8 +334,13 @@ impl ResultsView {
                         };
                         Item::new(
                             format!(
-                                "{} UTC · {} · {word}",
+                                "기록 · {} UTC · {} · {} · {} · {word}",
                                 entry.started_utc,
+                                entry
+                                    .target
+                                    .map(|s| words::stage(None, s))
+                                    .unwrap_or("알 수 없음"),
+                                entry.source.map(words::source).unwrap_or("알 수 없음"),
                                 entry.folder.display()
                             ),
                             icon,
@@ -361,6 +404,7 @@ impl ResultsView {
             return;
         }
         self.wanted = Some(folder.clone());
+        self.message_icon = Icon::Search;
         self.frame.message = Some("찾는 중".into());
         if let Err(e) = self
             .services
@@ -408,7 +452,7 @@ impl ResultsView {
                 }
             }
             RunsEvent::Opened { folder, results }
-                if self.wanted.as_ref().is_none_or(|f| f == folder) =>
+                if self.wanted.as_ref().map_or(!self.cleared, |f| f == folder) =>
             {
                 match results {
                     Ok(r) => {
@@ -451,6 +495,7 @@ impl Render for ResultsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let counted = self.painted.clone();
         let rows = self.rows.clone();
+        let history = self.history.clone();
         let has = self.frame.shown.is_some();
         focus_scope(
             "results",
@@ -462,7 +507,14 @@ impl Render for ResultsView {
         .min_h_0()
         .flex()
         .flex_col()
-        .children(self.frame.message.clone())
+        .children(self.frame.message.clone().and_then(|msg| {
+            let tone = if self.message_icon == Icon::Warning {
+                hbs_ui::StatusTone::Warning
+            } else {
+                hbs_ui::StatusTone::Info
+            };
+            hbs_ui::StatusLabel::new(msg, self.message_icon, tone, self.appearance.clone()).ok()
+        }))
         .child(
             div()
                 .min_h_0()
@@ -474,7 +526,14 @@ impl Render for ResultsView {
         .child(
             canvas(
                 |_, _, _| {},
-                move |_, _, _, cx| counted.set(has.then(|| rows.read(cx).frame().constructed)),
+                move |_, _, _, cx| {
+                    let frame = rows.read(cx).frame();
+                    *counted.borrow_mut() = Painted {
+                        count: has.then_some(frame.constructed),
+                        rows: frame.rows.into(),
+                        history: history.read(cx).frame().rows.into(),
+                    };
+                },
             )
             .absolute()
             .w(gpui::px(1.))

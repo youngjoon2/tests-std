@@ -961,6 +961,7 @@ pub fn form_reply(
         value: Ok(value),
         units: Arc::new(hbs_schema::UnitTable::product()),
         help: None,
+        help_error: None,
     })
 }
 

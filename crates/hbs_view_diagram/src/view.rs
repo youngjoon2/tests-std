@@ -54,7 +54,9 @@ impl DiagramServices {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainRecord {
     pub source: SourceMap,
-    pub step: StepRef,
+    pub step: Option<StepRef>,
+    pub detail: Option<SharedString>,
+    pub icon: Option<hbs_ui::icons::Icon>,
     pub label: Arc<str>,
     pub depth: usize,
     pub foldable: bool,
@@ -64,6 +66,8 @@ pub struct ChainRecord {
 pub struct MarkRecord {
     pub source: SourceMap,
     pub kind: MarkKind,
+    pub label: Arc<str>,
+    pub lane_span: Option<(usize, usize)>,
     pub interval: Option<PlanInterval>,
     pub lane: Option<(SlotId, Lane)>,
 }
@@ -78,6 +82,9 @@ pub struct DiagramFrame {
     pub folded: Option<Arc<[LineId]>>,
     pub rows_built: Option<usize>,
     pub message: Option<SharedString>,
+    pub message_icon: hbs_ui::icons::Icon,
+    pub dut_layer: Option<SharedString>,
+    pub painted: Vec<hbs_ui::tree::TreeRowFrame>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,9 +138,7 @@ pub fn create_diagram(
                 move |i, style, _, _| {
                     let data = painted.borrow();
                     match data.marks.get(i) {
-                        Some(mark) => {
-                            drawing::mark_element(mark, data.lane_span[i], data.total_nodes, style)
-                        }
+                        Some(mark) => drawing::mark_element(mark, data.total_nodes, style),
                         None => div().into_any_element(),
                     }
                 },
@@ -173,6 +178,9 @@ pub fn create_diagram(
                 folded: None,
                 rows_built: None,
                 message: Some("찾는 중".into()),
+                message_icon: hbs_ui::icons::Icon::Search,
+                dut_layer: None,
+                painted: Vec::new(),
             },
             _subscriptions: subscriptions,
         };
@@ -189,16 +197,18 @@ impl DiagramView {
     }
     pub fn frame(&self, cx: &App) -> DiagramFrame {
         let mut f = self.frame.clone();
+        f.message_icon = crate::state::style(&f.state).0;
         if f.chain.is_some() {
-            f.rows_built = Some(
-                self.tree.read(cx).frame().constructed + self.timeline.read(cx).frame().constructed,
-            );
+            let tree = self.tree.read(cx).frame();
+            f.rows_built = Some(tree.constructed + self.timeline.read(cx).frame().constructed);
+            f.painted = tree.rows;
         }
         f
     }
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.drawing_generation += 1;
         self.frame.chain = None;
+        self.frame.dut_layer = None;
         self.frame.timeline = None;
         self.frame.folded = None;
         self.frame.highlighted = None;
@@ -229,11 +239,11 @@ impl DiagramView {
         let generation = self.generation;
         let state = crate::state::state(analysis.as_deref(), now.as_ref());
         self.frame.message = Some(crate::state::label(&state).into());
-        self.frame.state = state;
-        self.frame.key = analysis.as_ref().map(|a| a.key);
+        self.frame.state = state.clone();
         let snapshot = self.services.documents.read(cx).snapshot(self.document);
         let Some((analysis, snapshot)) = analysis.zip(snapshot) else {
             self.reset(cx);
+            self.frame.key = None;
             cx.notify();
             return Ok(());
         };
@@ -245,11 +255,28 @@ impl DiagramView {
         }
         let Some(projection) = analysis.projection.clone() else {
             self.reset(cx);
+            self.frame.key = Some(analysis.key);
             cx.notify();
             return Ok(());
         };
+        let key = analysis.key;
+        let dut_layer = match &analysis.layers[hbs_workspace::CheckLayer::Bench.index()] {
+            hbs_workspace::LayerState::Unavailable(reason) => Some(
+                format!(
+                    "DUT 프로필과 벤치: 쓸 수 없음({})",
+                    hbs_workspace::layer_reason_text(reason)
+                )
+                .into(),
+            ),
+            hbs_workspace::LayerState::Done => None,
+        };
+        self.reset(cx);
+        self.frame.key = None;
+        self.frame.state = DerivedState::Searching;
+        self.frame.message = Some("찾는 중".into());
+        cx.notify();
         let task = cx.background_spawn(async move {
-            let layout = Arc::new(Layout::build(&projection, &snapshot.text));
+            let layout = Arc::new(Layout::build(&projection, &snapshot.text, &analysis));
             let closed = Arc::new(
                 layout
                     .nodes
@@ -270,6 +297,10 @@ impl DiagramView {
                 }
                 let (layout, closed, visible) = prepared;
                 let old = view.layout.replace(layout);
+                view.frame.key = Some(key);
+                view.frame.message = Some(crate::state::label(&state).into());
+                view.frame.state = state;
+                view.frame.dut_layer = dut_layer;
                 view.closed = closed;
                 view.echo = None;
                 view.tree.update(cx, |tree, cx| {
@@ -333,6 +364,10 @@ impl DiagramView {
                 .map(|i| (line, i))
         });
         self.frame.highlighted = active.map(|(line, _)| line);
+        if active.is_none() {
+            self.echo = None;
+            self.tree.update(cx, |t, cx| t.clear_selection(cx));
+        }
         if let Some((_, index)) = active {
             let id = SharedString::from(self.display.borrow().nodes[index].to_string());
             if self.tree.read(cx).selected().as_ref() != Some(&id) {
@@ -506,6 +541,7 @@ impl DiagramView {
                 let _ = self.set_analysis(Some(analysis.clone()), now, w, cx);
             }
             AnalysisEvent::Stale { id } if *id == self.document => {
+                self.generation += 1;
                 self.frame.state = DerivedState::Stale;
                 self.frame.message = Some("낡음".into());
                 cx.notify();
@@ -522,6 +558,7 @@ impl DiagramView {
     ) {
         match event {
             DocumentEvent::Changed { id, .. } if *id == self.document => {
+                self.generation += 1;
                 self.frame.state = DerivedState::Stale;
                 self.frame.message = Some("낡음".into());
                 cx.notify();
@@ -552,7 +589,19 @@ impl Render for DiagramView {
             .min_h_0()
             .flex()
             .flex_col()
-            .children(self.frame.message.clone())
+            .children(self.frame.message.clone().and_then(|text| {
+                let (icon, tone) = crate::state::style(&self.frame.state);
+                hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
+            }))
+            .children(self.frame.dut_layer.clone().and_then(|text| {
+                hbs_ui::StatusLabel::new(
+                    text,
+                    hbs_ui::icons::Icon::Warning,
+                    hbs_ui::StatusTone::Warning,
+                    self.appearance.clone(),
+                )
+                .ok()
+            }))
             .when(have, |el| {
                 el.child(
                     div()

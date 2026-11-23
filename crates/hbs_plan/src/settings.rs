@@ -89,6 +89,8 @@ pub enum ValueRefusal {
     /// It is outside the schema's range `(low, high)`, both ends inside. Boxed: two values are
     /// some hundred bytes and the other variant a kind.
     OutOfRange { range: Box<(Value, Value)> },
+    /// The value is typed but cannot be ordered against at least one range endpoint.
+    Incomparable,
 }
 
 /// The part of a schema entry that does not read.
@@ -251,16 +253,22 @@ fn check_key(param: &ParamSchema, written: Option<&TreeValue>, units: &UnitTable
             };
         }
     };
-    if let Some((low, high)) = range
-        && (!matches!(order(&low, &value), Some(Ordering::Less | Ordering::Equal))
-            || !matches!(order(&value, &high), Some(Ordering::Less | Ordering::Equal)))
-    {
-        return KeyState::Refused {
-            written: written.clone(),
-            refusal: ValueRefusal::OutOfRange {
-                range: Box::new((low, high)),
-            },
+    if let Some((low, high)) = range {
+        let refusal = match (order(&low, &value), order(&value, &high)) {
+            (None, _) | (_, None) => Some(ValueRefusal::Incomparable),
+            (Some(Ordering::Greater), _) | (_, Some(Ordering::Greater)) => {
+                Some(ValueRefusal::OutOfRange {
+                    range: Box::new((low, high)),
+                })
+            }
+            _ => None,
         };
+        if let Some(refusal) = refusal {
+            return KeyState::Refused {
+                written: written.clone(),
+                refusal,
+            };
+        }
     }
     KeyState::Written {
         value,

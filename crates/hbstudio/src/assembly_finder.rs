@@ -313,12 +313,27 @@ impl Assembly {
         let Some(item) = item else {
             return;
         };
+        if kind == FinderKind::Dut
+            && self
+                .models
+                .runs
+                .read(cx)
+                .snapshot()
+                .current
+                .as_ref()
+                .is_some_and(|r| r.phase != hbs_runs::Phase::Ended)
+        {
+            self.notice(NoticeLevel::Warning, "쓸 수 없음(실행 중)", cx);
+            return;
+        }
         let Some(list) = self.finder.built.as_ref() else {
+            self.notice(NoticeLevel::Warning, "쓸 수 없음(파일 목록이 바뀜)", cx);
             return;
         };
         let state = self.models.project.read(cx).state();
         if !matches!(state.as_ref(),ProjectState::Ready(snapshot) if snapshot.generation()==list.generation)
         {
+            self.notice(NoticeLevel::Warning, "쓸 수 없음(파일 목록이 바뀜)", cx);
             return;
         }
         let Some((relative, is_profile)) = list.paths.get(item) else {

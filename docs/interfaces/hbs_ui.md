@@ -1783,13 +1783,14 @@ pub trait TreeSource {                                                          
 pub enum TreeError { DuplicateId { index: usize }, DepthJump { index: usize }, EmptyLabel { index: usize },
     MissingRow { index: usize }, WrongParent { index: usize }, UnknownId }      // + Copy, Display, Error
 pub enum TreeEvent { Selected { id: SharedString }, ToggleRequested { id: SharedString, expand: bool }, Activated { id: SharedString } }
-pub struct TreeRowFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub depth: u16, pub expanded: Option<bool>, pub selected: bool,
+pub struct TreeRowFrame { pub index: usize, pub label: Option<SharedString>, pub detail: Option<SharedString>, pub icon: Option<Icon>, pub bounds: Bounds<Pixels>, pub depth: u16, pub expanded: Option<bool>, pub selected: bool,
     pub fault: Option<TreeError> }
-pub struct TreeFrame { pub constructed: usize, pub rows: Vec<TreeRowFrame>, pub viewport: Option<Bounds<Pixels>>, pub empty: bool }   // + Default
+pub struct TreeFrame { pub source_revision: u64, pub constructed: usize, pub rows: Vec<TreeRowFrame>, pub viewport: Option<Bounds<Pixels>>, pub empty: bool }   // + Default
 pub struct Tree { /* 비공개 */ }   // EventEmitter<TreeEvent>, Focusable, Render
 impl Tree {
     pub fn new(empty_label: impl Into<SharedString>, appearance: Entity<UiAppearance>, tab_index: isize, cx: &mut Context<Self>) -> Self;
-    pub fn selected(&self) -> Option<SharedString>; pub fn frame(&self) -> TreeFrame;
+    pub fn selected(&self) -> Option<SharedString>; pub fn clear_selection(&mut self, cx: &mut Context<Self>);
+    pub fn source_revision(&self) -> u64; pub fn frame(&self) -> TreeFrame;
     pub fn set_source(&mut self, source: Rc<dyn TreeSource>, cx: &mut Context<Self>);
     pub fn select(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), TreeError>;
 }

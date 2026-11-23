@@ -43,7 +43,7 @@ impl Station {
                 .await
                 .map_err(|error| EngineUnavailable::SpawnFailed {
                     path: place.0,
-                    detail: format!("{error:?}").into(),
+                    detail: error.detail().into(),
                 })
         });
         cx.spawn(async move |this, cx| {

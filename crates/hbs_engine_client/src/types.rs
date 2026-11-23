@@ -57,6 +57,99 @@ pub enum ClientEvent {
     StderrDropped(hbs_rpc::StderrLoss),
 }
 
+impl ProtocolFault {
+    fn detail(&self) -> String {
+        match self {
+            Self::Version { expected, received } => {
+                format!("프로토콜 판 {received}, 기대 {expected}")
+            }
+            Self::Body { error, raw } => {
+                let cause = match error {
+                    WireError::NotObject => "JSON 객체가 아님".into(),
+                    WireError::DuplicateKey { key } => format!("키가 겹침 · {key}"),
+                    WireError::Missing { field } => format!("필수 필드 없음 · {field}"),
+                    WireError::WrongType { field } => format!("필드 값의 꼴이 다름 · {field}"),
+                    WireError::Unencodable { detail } => detail.clone(),
+                };
+                format!("{cause} · {raw}")
+            }
+            Self::UnknownMembers { fields, raw } => {
+                format!("이 버전이 모르는 값 {} · {raw}", fields.join(", "))
+            }
+            Self::Unexpected { raw } => format!("예상하지 않은 답 · {raw}"),
+        }
+    }
+}
+fn rpc_detail(error: &hbs_rpc::Error) -> String {
+    let mut detail = format!("{} · {}", error.operation, error.detail);
+    if let Some(path) = &error.path {
+        detail.push_str(&format!(" · {}", path.display()));
+    }
+    if !error.excerpt.is_empty() {
+        match std::str::from_utf8(&error.excerpt) {
+            Ok(raw) => detail.push_str(&format!(" · {raw}")),
+            Err(_) => {
+                use std::fmt::Write;
+                for byte in &error.excerpt {
+                    let _ = write!(detail, " {byte:02x}");
+                }
+            }
+        }
+    }
+    detail
+}
+impl EngineEnd {
+    /// The observed cause, independently of any run outcome.
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Unknown => "알 수 없음".into(),
+            Self::Remote(error) => remote_detail(error),
+            Self::Protocol(fault) => fault.detail(),
+            Self::Transport(reason) => match reason {
+                hbs_rpc::EndReason::StdoutClosed => "표준 출력이 닫힘".into(),
+                hbs_rpc::EndReason::OwnerDropped => "연결 소유자가 닫힘".into(),
+                hbs_rpc::EndReason::InputClosed => "표준 입력이 닫힘".into(),
+                hbs_rpc::EndReason::Fault(error) => rpc_detail(error),
+            },
+        }
+    }
+}
+fn remote_detail(error: &ErrorObject) -> String {
+    let kind = match &error.data.kind {
+        hbs_wire::Known::Known(kind) => match kind {
+            hbs_wire::control::ErrorKind::NotSent => "보내지 못함",
+            hbs_wire::control::ErrorKind::OutcomeUnknown => "결과 불명",
+            hbs_wire::control::ErrorKind::Io => "입출력 오류",
+            hbs_wire::control::ErrorKind::Unsupported => "지원하지 않음",
+            hbs_wire::control::ErrorKind::ProtocolMismatch => "프로토콜 판이 다름",
+            hbs_wire::control::ErrorKind::InvalidRequest => "요청이 올바르지 않음",
+            hbs_wire::control::ErrorKind::Busy => "다른 요청이 진행 중임",
+        }
+        .to_owned(),
+        hbs_wire::Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
+    };
+    let mut text = format!("{} · 코드 {} · {kind}", error.message, error.code);
+    if let Some(detail) = &error.data.detail {
+        text.push_str(&format!(" · {detail}"));
+    }
+    text
+}
+impl ClientError {
+    /// Preserve the underlying cause and any original remote text for the displaying layer.
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Launch(error) | Self::Transport(error) => rpc_detail(error),
+            Self::Protocol(fault) => fault.detail(),
+            Self::Remote(error) => remote_detail(error),
+            Self::Ended(reason) => reason.detail(),
+            Self::NotReady => "제어 통로가 준비되지 않음".into(),
+        }
+    }
+}
+#[cfg(test)]
+#[path = "../tests/protocol/messages.rs"]
+mod messages;
+
 #[cfg(test)]
 mod end_reason {
     use super::*;

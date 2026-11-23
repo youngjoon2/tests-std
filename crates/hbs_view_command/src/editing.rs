@@ -19,7 +19,11 @@ pub(crate) fn preview(
         Ok(patches) => {
             let patch = &patches[0];
             field.preview = Some(Arc::from(patch.text.as_str()));
-            field.state = FieldState::Set;
+            field.state = if field.written.is_some() {
+                FieldState::Set
+            } else {
+                FieldState::NotSet
+            };
             Ok(patches.into())
         }
         Err(reason) => {
@@ -35,7 +39,7 @@ fn prepare(
     line: LineId,
     units: &UnitTable,
 ) -> Result<Vec<Patch>, String> {
-    let expression = expression(text)?;
+    let expression = expression(text).map_err(|()| "원문의 한 값이 아님".to_owned())?;
     if let FieldKind::Typed { value_type, .. } = &field.kind
         && !matches!(expression, ValueExpr::Reference(_))
     {
@@ -75,17 +79,16 @@ fn prepare(
     };
     let script = hbs_script::parse(document);
     let plan = hbs_script::edit(document, &script, &operation)
-        .map_err(|error| format!("구조 편집: {error:?}"))?;
+        .map_err(|error| format!("구조 편집 · {}", hbs_workspace::structural_edit_text(error)))?;
     if plan.patches.len() != 1 {
         return Err("구조 편집: 한 토큰의 패치가 아님".to_owned());
     }
     Ok(plan.patches)
 }
-fn expression(text: &str) -> Result<ValueExpr, String> {
+fn expression(text: &str) -> Result<ValueExpr, ()> {
     const PREFIX: &str = "test Form\n  role.command value=";
     let input = format!("{PREFIX}{text}\n");
-    let document =
-        TextDocument::parse(input.as_bytes()).map_err(|error| format!("원문 토큰: {error:?}"))?;
+    let document = TextDocument::parse(input.as_bytes()).map_err(|_| ())?;
     let script = hbs_script::parse(&document);
     let expression = script
         .nodes
@@ -102,6 +105,6 @@ fn expression(text: &str) -> Result<ValueExpr, String> {
         });
     match expression {
         Some(value) if script.diagnostics.is_empty() => Ok(value.value.clone()),
-        _ => Err("선언된 타입의 값이 아님".to_owned()),
+        _ => Err(()),
     }
 }

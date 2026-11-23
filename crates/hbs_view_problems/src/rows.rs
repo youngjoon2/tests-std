@@ -27,7 +27,11 @@ impl Input {
             LayerRecord::Searching,
             LayerRecord::Searching,
         ];
-        if let Some(analysis) = &self.analysis {
+        if let Some(analysis) = self
+            .analysis
+            .as_ref()
+            .filter(|a| a.key.revision == self.document.revision)
+        {
             let age = self
                 .now
                 .as_ref()
@@ -47,6 +51,7 @@ impl Input {
                     .ok_or_else(|| ProblemsError::Unavailable("이 버전이 모르는 값".into()))?;
                 counts[f.layer.index()][severity] += 1;
                 rows.push(ProblemRecord {
+                    line_id: self.document.text.lines()[pos.line - 1].id,
                     severity: diagnostic.severity,
                     layer: f.layer,
                     kind: Arc::from(diagnostic.kind.0),
@@ -72,7 +77,10 @@ impl Input {
                             .collect(),
                         freshness: age[i],
                     },
-                    LayerState::Unavailable(reason) => LayerRecord::Unavailable(reason.clone()),
+                    LayerState::Unavailable(reason) => LayerRecord::Unavailable {
+                        reason: reason.clone(),
+                        freshness: age[i],
+                    },
                 };
             }
         }
@@ -91,10 +99,11 @@ pub(crate) struct Rows {
     // A file header, three layer summaries, then its findings in source order.
     starts: Arc<[usize]>,
     len: usize,
-    generation: u64,
+    ids: Arc<[SharedString]>,
+    positions: Arc<std::collections::HashMap<String, usize>>,
 }
 impl Rows {
-    pub fn new(inputs: &[Input], generation: u64) -> Result<Self, ProblemsError> {
+    pub fn new(inputs: &[Input]) -> Result<Self, ProblemsError> {
         let mut files = inputs
             .iter()
             .map(Input::group)
@@ -109,11 +118,40 @@ impl Rows {
                 index
             })
             .collect();
+        let mut ids = Vec::with_capacity(len);
+        let mut repeated = std::collections::HashMap::<String, usize>::new();
+        for file in &files {
+            for offset in 0..4 {
+                ids.push(SharedString::from(format!(
+                    "{:?}:header:{offset}",
+                    file.document
+                )));
+            }
+            for row in file.rows.iter() {
+                let key = format!(
+                    "{:?}:{:?}:{}:{}:{}",
+                    file.document,
+                    row.line_id,
+                    row.layer.index(),
+                    row.kind,
+                    row.column
+                );
+                let ordinal = repeated.entry(key.clone()).or_default();
+                ids.push(SharedString::from(format!("{key}:{ordinal}")));
+                *ordinal += 1;
+            }
+        }
+        let positions = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.to_string(), i))
+            .collect();
         Ok(Self {
             files: files.into(),
             starts,
             len,
-            generation,
+            ids: ids.into(),
+            positions: Arc::new(positions),
         })
     }
     fn locate(&self, index: usize) -> Option<(&FileGroupRecord, usize, usize)> {
@@ -139,8 +177,13 @@ fn layer_text(layer: CheckLayer, record: &LayerRecord) -> String {
     let label = LAYERS[layer.index()].1;
     match record {
         LayerRecord::Searching => format!("{label}: 찾는 중"),
-        LayerRecord::Unavailable(reason) => {
-            format!("{label}: 쓸 수 없음({})", layer_reason_text(reason))
+        LayerRecord::Unavailable { reason, freshness } => {
+            let stale = if *freshness == Freshness::Stale {
+                " · 낡음"
+            } else {
+                ""
+            };
+            format!("{label}: 쓸 수 없음({}){stale}", layer_reason_text(reason))
         }
         LayerRecord::Counts {
             by_severity,
@@ -173,7 +216,19 @@ impl TreeSource for Rows {
             1..=3 => (
                 layer_text(LAYERS[offset - 1].0, &file.layers[offset - 1]),
                 None,
-                Icon::Info,
+                match &file.layers[offset - 1] {
+                    LayerRecord::Searching => Icon::Search,
+                    LayerRecord::Counts {
+                        freshness: Freshness::Stale,
+                        ..
+                    }
+                    | LayerRecord::Unavailable {
+                        freshness: Freshness::Stale,
+                        ..
+                    } => Icon::Refresh,
+                    LayerRecord::Unavailable { .. } => Icon::Warning,
+                    LayerRecord::Counts { .. } => Icon::Success,
+                },
             ),
             _ => {
                 let r = &file.rows[offset - 4];
@@ -196,7 +251,7 @@ impl TreeSource for Rows {
             }
         };
         Some(TreeRow {
-            id: format!("{}:{index}", self.generation).into(),
+            id: self.ids.get(index)?.clone(),
             depth: u16::from(offset != 0),
             label: label.into(),
             detail,
@@ -209,10 +264,6 @@ impl TreeSource for Rows {
         (offset != 0).then_some(first)
     }
     fn position(&self, id: &str) -> Option<usize> {
-        let (generation, index) = id.split_once(':')?;
-        if generation.parse().ok() != Some(self.generation) {
-            return None;
-        }
-        index.parse::<usize>().ok().filter(|i| *i < self.len)
+        self.positions.get(id).copied()
     }
 }

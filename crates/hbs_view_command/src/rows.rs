@@ -8,6 +8,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(crate) enum Row {
     Text(SharedString),
+    Status(SharedString, hbs_ui::icons::Icon, hbs_ui::StatusTone),
     Input(usize),
 }
 pub(crate) fn fields(answer: &FormAnswer) -> (CommandTarget, Arc<[FieldRecord]>, bool) {
@@ -106,57 +107,85 @@ pub(crate) fn build(
     fields: &[FieldRecord],
     analysis: Option<&DocumentAnalysis>,
 ) -> Arc<[Row]> {
+    if matches!(answer.value, Ok(PlanAnswer::NotACommand)) {
+        return Arc::from([]);
+    }
     let mut rows = Vec::new();
-    let mut text = |value: String| rows.push(Row::Text(value.into()));
-    text("명령 도움말".to_owned());
+    use hbs_ui::{StatusTone, icons::Icon};
+    let metadata = |text: String, available: bool| {
+        if available {
+            Row::Text(text.into())
+        } else {
+            Row::Status(text.into(), Icon::Info, StatusTone::Hint)
+        }
+    };
+    rows.push(Row::Text("명령 도움말".into()));
     if let Some(help) = &answer.help {
-        text(format!(
-            "제목: {}",
-            help.title.as_deref().unwrap_or("제공 안 됨")
-        ));
-        text(format!(
-            "설명: {}",
-            help.description.as_deref().unwrap_or("제공 안 됨")
-        ));
-        text(help.effects.as_ref().map_or_else(
-            || "효과: 제공 안 됨".to_owned(),
-            |effects| format!("효과: {}", crate::display::effects(effects)),
-        ));
-        for param in help.parameters.iter() {
-            text(format!(
-                "{} · {} · {}",
-                param.name.as_str(),
-                crate::display::value_type(&param.value_type, &answer.units),
-                param.help.as_deref().unwrap_or("제공 안 됨")
+        for (label, value) in [
+            ("제목", help.title.as_deref()),
+            ("설명", help.description.as_deref()),
+        ] {
+            rows.push(metadata(
+                format!("{label}: {}", value.unwrap_or("제공 안 됨")),
+                value.is_some(),
             ));
         }
-    } else {
-        text("제공 안 됨".to_owned());
+        rows.push(Row::Text(
+            help.effects
+                .as_ref()
+                .map_or_else(
+                    || "효과 분류 없음".to_owned(),
+                    |effects| format!("효과: {}", crate::display::effects(effects)),
+                )
+                .into(),
+        ));
+        for param in help.parameters.iter() {
+            rows.push(metadata(
+                format!(
+                    "{} · {} · {}",
+                    param.name.as_str(),
+                    crate::display::value_type(&param.value_type, &answer.units),
+                    param.help.as_deref().unwrap_or("제공 안 됨")
+                ),
+                param.help.is_some(),
+            ));
+        }
+    } else if let Some(reason) = &answer.help_error {
+        rows.push(Row::Status(
+            format!("도움말: 쓸 수 없음({reason})").into(),
+            Icon::Warning,
+            StatusTone::Warning,
+        ));
+    } else if matches!(answer.value, Ok(PlanAnswer::Resolved(_))) {
+        rows.push(Row::Status(
+            "도움말 알 수 없음".into(),
+            Icon::Warning,
+            StatusTone::Warning,
+        ));
     }
     let vendor = matches!(&answer.value, Ok(PlanAnswer::Resolved(form)) if form.vendor_specific);
     if vendor {
-        text("벤더 고유".to_owned());
+        rows.push(Row::Status(
+            "벤더 고유".into(),
+            hbs_ui::icons::Icon::Info,
+            hbs_ui::StatusTone::Info,
+        ));
     }
-    text(
-        if vendor {
-            "인자 폼 · 벤더 고유"
-        } else {
-            "인자 폼"
-        }
-        .to_owned(),
-    );
+    rows.push(Row::Text("인자 폼".into()));
     if matches!(answer.value, Ok(PlanAnswer::Unresolved { .. })) {
-        text("풀리지 않음".to_owned());
+        rows.push(Row::Status(
+            "풀리지 않음".into(),
+            hbs_ui::icons::Icon::Error,
+            hbs_ui::StatusTone::Error,
+        ));
     }
     for (index, field) in fields.iter().enumerate() {
-        rows.push(Row::Text(
-            format!(
-                "{} · {}",
-                field.name.as_deref().unwrap_or("제공 안 됨"),
-                state(&field.state)
-            )
-            .into(),
-        ));
+        let name = field.name.as_deref().unwrap_or("이름 없는 인자");
+        if let Some((label, icon, tone)) = state(&field.state) {
+            rows.push(Row::Status(format!("{name} · {label}").into(), icon, tone));
+        } else {
+            rows.push(Row::Text(name.to_owned().into()));
+        }
         rows.push(Row::Input(index));
         if let FieldKind::Typed { value_type, units } = &field.kind {
             rows.push(Row::Text(
@@ -164,7 +193,7 @@ pub(crate) fn build(
                     "타입: {} · 단위: {}",
                     crate::display::value_type(value_type, &answer.units),
                     if units.is_empty() {
-                        "제공 안 됨".to_owned()
+                        "단위 없음".to_owned()
                     } else {
                         units
                             .iter()
@@ -190,7 +219,7 @@ pub(crate) fn build(
                         range
                             .limit
                             .as_ref()
-                            .map_or_else(|| "제공 안 됨".to_owned(), crate::display::limit)
+                            .map_or_else(|| "묶인 한계 없음".to_owned(), crate::display::limit)
                     )
                     .into(),
                 ));
@@ -198,7 +227,7 @@ pub(crate) fn build(
             rows.push(Row::Text(
                 format!(
                     "필수: {} · 기본값: {}",
-                    field.required,
+                    if field.required { "예" } else { "아니요" },
                     field
                         .default
                         .as_ref()
@@ -233,13 +262,16 @@ pub(crate) fn build(
     }
     rows.into()
 }
-fn state(state: &FieldState) -> String {
+fn state(state: &FieldState) -> Option<(String, hbs_ui::icons::Icon, hbs_ui::StatusTone)> {
+    use hbs_ui::{StatusTone, icons::Icon};
     match state {
-        FieldState::Set => String::new(),
-        FieldState::NotSet => "설정 안 함".to_owned(),
-        FieldState::Refused(reason) => format!("쓸 수 없음({reason})"),
-        FieldState::Diagnosed { kind, severity } => {
-            format!("{kind} · {}", crate::display::severity(*severity))
-        }
+        FieldState::Set => None,
+        FieldState::NotSet => Some(("설정 안 함".into(), Icon::Info, StatusTone::Hint)),
+        FieldState::Refused(reason) => Some((reason.to_string(), Icon::Error, StatusTone::Error)),
+        FieldState::Diagnosed { kind, severity } => Some((
+            format!("{kind} · {}", crate::display::severity(*severity)),
+            Icon::Warning,
+            StatusTone::Warning,
+        )),
     }
 }

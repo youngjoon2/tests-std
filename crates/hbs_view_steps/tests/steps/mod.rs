@@ -127,9 +127,85 @@ fn literal_projections_keep_cards_parts_windows_and_resource_lanes(cx: &mut Test
             );
             assert_eq!(frame.cards[4].parts.len(), 1);
         }
+        assert!(
+            frame.rows.iter().any(|r| r.detail.as_deref()
+                == Some("계획 · 상대 · 기준 동작 지령 · 길이 모름(장비 동작)"))
+        );
         assert!(frame.rows_built > 0 && frame.rows_built < 60);
         harness.finish();
     }
+}
+
+/// The plan has values for the loop and a cause for the skipped test, with no live iteration.
+#[gpui::test]
+fn loop_values_and_skip_reason_come_from_the_plan_rows(cx: &mut TestAppContext) {
+    let mut harness = open(cx, b"for_each i in 2 5\ntest Skipped\n");
+    let snapshot = harness.snapshot();
+    let mut loop_row = wait(&snapshot.text.lines()[0], 0);
+    loop_row.kind = ProjectedKind::ForEach {
+        slot: hbs_plan::SlotId(0),
+        values: vec![
+            hbs_plan::PlanValue::Literal(hbs_schema::Value::Int(2)),
+            hbs_plan::PlanValue::Literal(hbs_schema::Value::Int(5)),
+        ],
+        parts: Vec::new(),
+    };
+    let line = wait(&snapshot.text.lines()[1], 0);
+    let mut projection = only(vec![loop_row]);
+    projection.tests.push(hbs_plan::TestProjection {
+        test: 0,
+        step: line.step,
+        source: line.source,
+        title: "Skipped".into(),
+        skip: Some(hbs_schema::SkipReason::FeatureMissing),
+        watches: vec![],
+        setup: vec![],
+        body: vec![],
+        teardown: vec![],
+    });
+    publish(&mut harness, projection);
+    let frame = harness.frame(|view, cx| view.frame(cx));
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|row| row.detail.as_deref() == Some("반복 값 2, 5"))
+    );
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|row| row.label.as_deref() == Some("Skipped")
+                && row.detail.as_deref() == Some("계획 · 건너뜀(필요한 기능 없음)")
+                && row.icon == Some(hbs_ui::icons::Icon::Info))
+    );
+    harness.finish();
+}
+
+#[gpui::test]
+fn visible_lines_follow_the_last_paint_across_a_source_replacement(cx: &mut TestAppContext) {
+    let mut harness = open(cx, b"test Paint\n  wait 1 s\n");
+    let snapshot = harness.snapshot();
+    let line = &snapshot.text.lines()[1];
+    publish(&mut harness, only(vec![wait(line, 1_000_000_000)]));
+    let previous = harness.frame(|view, cx| view.frame(cx));
+    assert_eq!(previous.visible.as_ref(), &[line.id]);
+    let between = harness.update(|view, window, cx| {
+        view.set_analysis(None, None, window, cx).unwrap();
+        view.frame(cx)
+    });
+    assert_eq!(between.visible, previous.visible);
+    assert_eq!(between.rows, previous.rows);
+    harness.draw();
+    let current = harness.frame(|view, cx| view.frame(cx));
+    assert!(current.visible.is_empty() && current.rows.is_empty());
+    assert!(
+        harness
+            .cx
+            .debug_bounds("status:search.svg:찾는 중")
+            .is_some()
+    );
+    harness.finish();
 }
 
 /// C3: catches a 10,000-row render or multiplication of a repeat's body by its count.
@@ -215,6 +291,13 @@ fn unresolved_without_projection_keeps_the_raw_command_and_no_duration(cx: &mut 
         hbs_workspace::DerivedState::Unavailable(Arc::from("투영 없음"))
     );
     assert_eq!(frame.cards.len(), 1);
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|r| r.detail.as_deref() == Some("풀리지 않음")
+                && r.icon == Some(hbs_ui::icons::Icon::Error))
+    );
     assert!(frame.cards[0].unresolved);
     assert!(frame.cards[0].parts.is_empty());
     assert_eq!(
@@ -223,6 +306,47 @@ fn unresolved_without_projection_keeps_the_raw_command_and_no_duration(cx: &mut 
     );
     assert!(frame.visible.contains(&line.id));
     harness.finish();
+}
+
+#[gpui::test]
+fn an_unbound_dut_reference_keeps_its_source_card_without_a_finding(cx: &mut TestAppContext) {
+    let mut h=open(cx,b"uses supply main\ntest Missing\n  main.set voltage=$dut.rail.vbat.nominal\n  # $dut.not_a_reference\n");
+    let snapshot = h.snapshot();
+    let script = hbs_script::parse(&snapshot.text);
+    let mut analysis = (*given::projected_analysis(&snapshot, only(vec![]))).clone();
+    analysis.tokens = hbs_script::tokens(&snapshot.text, &script)
+        .into_iter()
+        .map(|token| hbs_workspace::SourceToken {
+            range: token.range,
+            class: hbs_workspace::TokenClass::Script(token.class),
+        })
+        .collect();
+    analysis.script = Some(Arc::new(script));
+    analysis.findings = Arc::from([]);
+    analysis.layers[2] =
+        hbs_workspace::LayerState::Unavailable(hbs_workspace::LayerReason::NoDutProfile);
+    let key = analysis.key;
+    h.update(|view, window, cx| {
+        view.set_analysis(Some(Arc::new(analysis)), Some(now(key)), window, cx)
+    })
+    .unwrap();
+    h.draw();
+    let frame = h.frame(|v, cx| v.frame(cx));
+    assert_eq!(frame.state, hbs_workspace::DerivedState::Current);
+    assert_eq!(frame.cards.len(), 1);
+    assert_eq!(
+        frame.cards[0].raw.as_ref(),
+        "  main.set voltage=$dut.rail.vbat.nominal"
+    );
+    assert!(frame.cards[0].parts.is_empty());
+    assert!(
+        frame
+            .rows
+            .iter()
+            .any(|row| row.detail.as_deref() == Some("풀리지 않음")
+                && row.icon == Some(hbs_ui::icons::Icon::Error))
+    );
+    h.finish();
 }
 
 /// C4: catches hoisting unresolved lines out of their card or changing source order.

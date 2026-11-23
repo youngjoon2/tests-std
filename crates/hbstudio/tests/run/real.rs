@@ -84,10 +84,17 @@ pub(super) fn confirm_file(h: &mut AppHarness, expected: ConfirmState) {
     let dialog = h
         .read(|a, _| a.run_settings())
         .unwrap_or_else(|| panic!("F4 did not open the run settings"));
-    dialog
-        .update(&mut h.cx, |d, cx| d.select_scope(RunScope::File, cx))
-        .unwrap_or_else(|error| panic!("selecting file scope: {error}"));
     h.settle();
+    editor::press(h, "home");
+    editor::press(h, "down");
+    editor::press(h, "enter");
+    assert!(h.cx.read(|cx| matches!(dialog.read(cx).frame().scope, Some(RunScope::Test(_)))));
+    editor::press(h, "home");
+    editor::press(h, "enter");
+    assert_eq!(
+        h.cx.read(|cx| dialog.read(cx).frame().scope),
+        Some(RunScope::File)
+    );
     assert_eq!(
         h.cx.read(|cx| dialog.read(cx).frame().confirm),
         Some(expected)
@@ -102,9 +109,21 @@ pub(super) fn confirm_file(h: &mut AppHarness, expected: ConfirmState) {
             .generation),
         before
     );
-    h.main_window()
-        .update(|w, cx| dialog.update(cx, |d, cx| d.confirm(w, cx)))
-        .unwrap_or_else(|error| panic!("confirming run: {error}"));
+    h.main_window().draw();
+    editor::press(h, "tab");
+    editor::press(h, "enter");
+    let (state, generation) = h.read(|a, cx| {
+        (
+            dialog.read(cx).frame(),
+            a.models().station().unwrap().read(cx).snapshot().generation,
+        )
+    });
+    assert!(
+        matches!(state.confirm, Some(ConfirmState::Working(_))) || generation > before,
+        "keyboard confirmation did not start the request: {:?}, {:?}, generation {generation}",
+        state.confirm,
+        state.message
+    );
 }
 fn paste(h: &mut AppHarness, doc: DocumentId, offset: usize, new: &str) {
     editor::focus_view(h, doc);
@@ -377,5 +396,42 @@ async fn the_real_example_saves_runs_follows_moves_reruns_and_refuses_changed_by
     assert!(refused.folder.is_none() && outcome.results.is_err());
     let status = h.read(|a, cx| a.run_panel().unwrap().read(cx).frame().status.unwrap());
     assert!(status.contains(refusal.message.as_str()));
+    let results = h.read(|a, cx| a.results_view().unwrap().read(cx).frame());
+    assert!(results.shown.is_none());
+    assert!(
+        results
+            .message
+            .as_ref()
+            .is_some_and(|m| m.contains(refusal.message.as_str()))
+    );
+    assert!(matches!(results.history, Some(HistoryState::Ready(ref rows)) if rows.len() == 2));
+    drop(_unexpected_notice);
+    scratch.write(&path, editor::text(&h, doc).as_bytes());
+    let engine = scratch.root().join("install/hbs.exe");
+    let held = engine.with_file_name("example-held.exe");
+    std::fs::rename(&engine, &held).unwrap();
+    let (_, failures) = events(&mut h);
+    editor::press(&mut h, "ctrl-shift-f5");
+    loop {
+        if let StationEvent::Changed(state) = failures.next().await
+            && let SessionState::Ended(cause) = &state.session
+        {
+            assert!(
+                matches!(cause, hbs_station::SessionEnd::Unavailable(hbs_station::EngineUnavailable::Missing{path}) if path.as_ref() == engine)
+            );
+            break;
+        }
+    }
+    h.settle();
+    let frame = h.read(|a, cx| a.run_panel().unwrap().read(cx).frame());
+    assert_eq!(frame.start, Some(hbs_view_run::ActionState::Enabled));
+    assert_eq!(frame.rerun, Some(hbs_view_run::ActionState::Enabled));
+    std::fs::rename(held, engine).unwrap();
+    let (starts, retry_station) = events(&mut h);
+    confirm_file(&mut h, ConfirmState::Run);
+    let retry = phase(&starts, Phase::Ended).await;
+    assert_eq!(os_exit(&retry_station).await, 0);
+    assert_eq!(retry.outcome.as_ref().unwrap().cause, EndCause::Finished);
+    assert_ne!(retry.id, refused.id);
     scratch.finish();
 }

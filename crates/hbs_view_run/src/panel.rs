@@ -1,5 +1,5 @@
 use crate::{
-    ActionState, OUTCOME_UNKNOWN, RunFrame, RunPanelError, RunPanelEvent, RunServices, STAGE,
+    ActionState, RunFrame, RunPanelError, RunPanelEvent, RunServices, STAGE,
     launch::{Launch, LaunchEvent, error},
 };
 use gpui::{
@@ -8,7 +8,7 @@ use gpui::{
 };
 use hbs_runs::{EndCause, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
 use hbs_station::{SessionState, StationEvent};
-use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon, theme::Token};
+use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
 use std::sync::Arc;
 
 pub struct RunPanel {
@@ -103,22 +103,18 @@ impl RunPanel {
             Phase::Starting => "시작 중".to_owned(),
             Phase::Running => "실행 중".to_owned(),
             Phase::StopRequested => "정지 요청됨".to_owned(),
-            Phase::Ended => match r.outcome.as_ref().map(|o| &o.cause) {
-                Some(EndCause::Finished) => "끝남".into(),
-                Some(EndCause::Stopped) => "정지 완료".into(),
-                Some(EndCause::Refused(reason)) => reason.message.clone(),
-                Some(EndCause::EngineEnded(r)) => format!("엔진 종료 · {r:?}"),
-                Some(EndCause::ClientError(r)) => format!("제어 오류 · {r:?}"),
-                Some(EndCause::OutcomeUnknown(r)) => format!("{OUTCOME_UNKNOWN} · {r:?}"),
-                Some(other) => format!("이 버전이 모르는 값 {other:?}"),
-                None => "끝남 · 결과 제공 안 됨".into(),
-            },
+            Phase::Ended => r.outcome.as_ref().map_or_else(
+                || "끝남 · 결과 알 수 없음".into(),
+                |outcome| outcome.message(),
+            ),
         });
         let st = self.services.station.read(cx).snapshot();
         let start =
             if phase.is_some_and(|p| p != Phase::Ended) || self.launch.read(cx).work.is_some() {
                 disabled("다른 실행이 진행 중임")
-            } else if let Err(e) = &st.engine {
+            } else if !self.services.station.read(cx).can_attempt_launch()
+                && let Err(e) = &st.engine
+            {
                 disabled(&e.to_string())
             } else if !matches!(st.session, SessionState::Idle | SessionState::Ended(_)) {
                 disabled("엔진 세션이 열려 있음")
@@ -242,7 +238,7 @@ impl Render for RunPanel {
             let this = cx.weak_entity();
             toolbar = toolbar.child(
                 Button::new(
-                    ("run-action", i),
+                    ["run-start", "run-stop", "run-rerun"][i],
                     button_text(label, state),
                     &self.focus[i],
                     self.appearance.clone(),
@@ -270,17 +266,26 @@ impl Render for RunPanel {
             .status
             .as_deref()
             .unwrap_or("진행 중인 실행 없음");
-        let icon = if status.starts_with(OUTCOME_UNKNOWN) {
-            crate::OUTCOME_UNKNOWN_ICON
-        } else {
-            Icon::Info
+        let icon = match self.snapshot.current.as_deref() {
+            Some(run) if run.phase == Phase::StopRequested => Icon::Warning,
+            Some(run) if run.phase == Phase::Ended => {
+                match run.outcome.as_ref().map(|o| &o.cause) {
+                    Some(EndCause::OutcomeUnknown(_)) => crate::OUTCOME_UNKNOWN_ICON,
+                    Some(
+                        EndCause::ClientError(_) | EndCause::EngineEnded(_) | EndCause::Refused(_),
+                    ) => Icon::Error,
+                    Some(EndCause::Stopped) => Icon::Warning,
+                    _ => Icon::Info,
+                }
+            }
+            _ => Icon::Info,
         };
         focus_scope("run-panel", &self.focus[0], style)
             .size_full()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(STAGE)
+            .child(crate::label(self.frame.stage, Icon::Info, &self.appearance))
             .child(
                 self.frame
                     .dut
@@ -288,14 +293,19 @@ impl Render for RunPanel {
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "DUT 프로필을 고르지 않음".into()),
             )
-            .child(
-                div()
-                    .flex()
-                    .child(icon.draw(style.theme, Token::Text, style.metrics))
-                    .child(status.to_owned()),
-            )
+            .child(crate::label(status.to_owned(), icon, &self.appearance))
             .child(toolbar)
-            .children(self.positions.iter().cloned())
-            .children(self.frame.message.clone())
+            .children(
+                self.positions
+                    .iter()
+                    .cloned()
+                    .map(|text| crate::label(text, Icon::Info, &self.appearance)),
+            )
+            .children(
+                self.frame
+                    .message
+                    .clone()
+                    .map(|text| crate::label(text, Icon::Warning, &self.appearance)),
+            )
     }
 }

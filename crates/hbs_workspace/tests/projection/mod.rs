@@ -102,15 +102,21 @@ fn published_forms_and_projection_use_the_same_profile_sources_and_whole_key(
             .any(|e| matches!(e,AnalysisEvent::Form(f) if f.request==stale))
     );
     let failed = s.analysis.read_with(cx, |a, _| a.snapshot(id)).unwrap();
-    assert!(failed.projection.is_none() && failed.plan.is_none());
-    let refusal = s
-        .analysis
-        .update(cx, |a, cx| a.form(id, doc.revision, line, cx));
+    assert!(failed.projection.is_some() && failed.plan.is_none());
     assert!(
-        matches!(refusal,Err(AnalysisError::Unavailable(LayerReason::DutProfileNotLoaded(hbs_workspace::ProfileProblem::Chain(hbs_workspace::ChainError::Input(hbs_workspace::InputError::Read{path,detail}))))) if path==missing && !detail.is_empty())
+        matches!(&failed.layers[2],hbs_workspace::LayerState::Unavailable(LayerReason::DutProfileNotLoaded(hbs_workspace::ProfileProblem::Chain(hbs_workspace::ChainError::Input(hbs_workspace::InputError::Read{path,detail})))) if path==&missing && !detail.is_empty())
     );
+    let request = s
+        .analysis
+        .update(cx, |a, cx| a.form(id, doc.revision, line, cx))
+        .unwrap();
     cx.run_until_parked();
-    assert!(events.take().is_empty());
+    let received = events.take();
+    assert!(
+        received
+            .iter()
+            .any(|e| matches!(e,AnalysisEvent::Form(a) if a.request==request && a.key==failed.key))
+    );
     assert_eq!(
         s.documents
             .read_with(cx, |d, _| d.snapshot(id))

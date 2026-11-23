@@ -15,7 +15,8 @@ pub(crate) fn plan(
         .iter()
         .position(|card| card.source.file == 0 && card.source.line == line)
         .ok_or_else(|| "이 문서의 카드가 아님".to_owned())?;
-    let block = block_of(text, script, line).map_err(|error| format!("구조 편집: {error:?}"))?;
+    let block = block_of(text, script, line)
+        .map_err(|error| format!("구조 편집 · {}", hbs_workspace::structural_edit_text(error)))?;
     let first = text
         .line(block.first)
         .ok_or_else(|| "옮길 줄이 없음".to_owned())?
@@ -62,7 +63,7 @@ pub(crate) fn plan(
             before,
         },
     )
-    .map_err(|error| format!("구조 편집: {error:?}"))
+    .map_err(|error| format!("구조 편집 · {}", hbs_workspace::structural_edit_text(error)))
 }
 type Parents = HashMap<LineId, Option<LineId>>;
 type Children = HashMap<Option<LineId>, Vec<LineId>>;

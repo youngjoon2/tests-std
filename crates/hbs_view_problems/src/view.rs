@@ -53,12 +53,16 @@ pub enum LayerRecord {
         by_severity: Arc<[(Severity, usize)]>,
         freshness: Freshness,
     },
-    Unavailable(LayerReason),
+    Unavailable {
+        reason: LayerReason,
+        freshness: Freshness,
+    },
     Searching,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProblemRecord {
+    pub line_id: hbs_text::LineId,
     pub severity: Severity,
     pub layer: CheckLayer,
     pub kind: Arc<str>,
@@ -89,6 +93,8 @@ pub struct ProblemsFrame {
     pub files: Option<Arc<[FileGroupRecord]>>,
     pub rows_built: Option<usize>,
     pub message: Option<SharedString>,
+    pub message_icon: Option<hbs_ui::icons::Icon>,
+    pub painted: Vec<hbs_ui::tree::TreeRowFrame>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,9 +140,15 @@ pub fn create_problems(
             .ids()
             .into_iter()
             .filter_map(|id| {
+                let document = services.documents.read(cx).snapshot(id)?;
+                let analysis = services
+                    .analysis
+                    .read(cx)
+                    .snapshot(id)
+                    .filter(|a| a.key.revision == document.revision);
                 Some(Input {
-                    document: services.documents.read(cx).snapshot(id)?,
-                    analysis: services.analysis.read(cx).snapshot(id),
+                    document,
+                    analysis,
                     now: services.analysis.read(cx).now(id),
                 })
             })
@@ -153,6 +165,8 @@ pub fn create_problems(
                 files: None,
                 rows_built: None,
                 message: Some("찾는 중".into()),
+                message_icon: None,
+                painted: Vec::new(),
             },
             _subscriptions: subscriptions,
         };
@@ -167,8 +181,11 @@ impl ProblemsView {
     pub fn frame(&self, cx: &App) -> ProblemsFrame {
         let mut frame = self.frame.clone();
         if frame.files.is_some() {
-            frame.rows_built = Some(self.tree.read(cx).frame().constructed);
+            let painted = self.tree.read(cx).frame();
+            frame.rows_built = Some(painted.constructed);
+            frame.painted = painted.rows;
         }
+        frame.message_icon = frame.message.as_ref().map(|label| message_style(label).0);
         frame
     }
     pub fn set_analysis(
@@ -199,6 +216,12 @@ impl ProblemsView {
             // Keep the original text of the last publication so its coordinates stay meaningful.
             if let Some(input) = previous {
                 input.now = now;
+            } else {
+                self.inputs.push(Input {
+                    document: snapshot,
+                    analysis: None,
+                    now,
+                });
             }
         } else {
             let input = Input {
@@ -219,8 +242,18 @@ impl ProblemsView {
     fn prepare(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
+        let had_files = self.frame.files.take().is_some();
+        self.frame.message = Some(
+            if had_files || self.frame.message.as_deref() == Some("낡음") {
+                "낡음"
+            } else {
+                "찾는 중"
+            }
+            .into(),
+        );
+        cx.notify();
         let inputs = self.inputs.clone();
-        let task = cx.background_spawn(async move { Rows::new(&inputs, generation) });
+        let task = cx.background_spawn(async move { Rows::new(&inputs) });
         cx.spawn(async move |view, cx| {
             let prepared = task.await;
             view.update(cx, |view, cx| {
@@ -364,7 +397,21 @@ impl Render for ProblemsView {
             .flex_col()
             .min_h_0()
             .child(OPEN_DOCUMENTS)
-            .children(self.frame.message.clone())
-            .child(div().flex_1().min_h_0().child(self.tree.clone()))
+            .children(self.frame.message.clone().and_then(|label| {
+                let (icon, tone) = message_style(&label);
+                hbs_ui::StatusLabel::new(label, icon, tone, self.appearance.clone()).ok()
+            }))
+            .when(self.frame.files.is_some(), |el| {
+                el.child(div().flex_1().min_h_0().child(self.tree.clone()))
+            })
+    }
+}
+
+fn message_style(message: &str) -> (hbs_ui::icons::Icon, hbs_ui::StatusTone) {
+    use hbs_ui::{StatusTone, icons::Icon};
+    match message {
+        "찾는 중" => (Icon::Search, StatusTone::Info),
+        "낡음" => (Icon::Refresh, StatusTone::Warning),
+        _ => (Icon::Warning, StatusTone::Warning),
     }
 }

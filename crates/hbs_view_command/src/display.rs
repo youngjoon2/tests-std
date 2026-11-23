@@ -68,18 +68,18 @@ pub(crate) fn limit(limit: &hbs_plan::FieldLimit) -> String {
             limit
                 .min
                 .as_ref()
-                .map_or_else(|| "제공 안 됨".to_owned(), ToString::to_string),
-            limit.min_from.map_or("제공 안 됨", bound),
-            limit.min_origin.as_deref().unwrap_or("제공 안 됨"),
+                .map_or_else(|| "알 수 없음".to_owned(), ToString::to_string),
+            limit.min_from.map_or("알 수 없음", bound),
+            limit.min_origin.as_deref().unwrap_or("알 수 없음"),
             limit.max,
             bound(limit.max_from),
             limit.origin,
             limit
                 .rating_min
                 .as_ref()
-                .map_or_else(|| "제공 안 됨".to_owned(), ToString::to_string)
+                .map_or_else(|| "알 수 없음".to_owned(), ToString::to_string)
         ),
-        FieldLimit::Unbound { kind } => format!("{} · 묶음: 제공 안 됨", kind.as_str()),
+        FieldLimit::Unbound { kind } => format!("{} · 묶음 없음", kind.as_str()),
         FieldLimit::NoProfile { kind } => format!("{} · DUT 프로필을 고르지 않음", kind.as_str()),
         FieldLimit::AtCall { kind } => format!("{} · call에서 묶음", kind.as_str()),
     }

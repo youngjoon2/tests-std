@@ -8,6 +8,7 @@ use hbs_text::{ByteRange, Patch, TextDocument};
 use hbs_view_results::{LinkState, ResultsEvent, ResultsView};
 use hbs_workspace::EditMerge;
 mod navigation;
+mod painted_failures;
 use navigation::Probe;
 use std::{cell::RefCell, fs, path::Path, rc::Rc, sync::Arc};
 
@@ -39,17 +40,67 @@ fn recorded_evidence_channels_history_and_actual_stage_survive_presentation(
     cx: &mut TestAppContext,
 ) {
     let (mut visual, view, services) = crate::support::open(cx);
+    let mut history = fixtures::history();
+    let hbs_runs::HistoryState::Ready(entries) = &mut history.history else {
+        panic!("ready hand history required");
+    };
+    let mut entries_with_bench = entries.to_vec();
+    let mut bench = entries[0].clone();
+    bench.folder = Path::new("C:/example/records/20260103T000000Z-example").into();
+    bench.started_utc = "20260103T000000Z".into();
+    bench.target = Some(Source::Bench);
+    bench.source = Some(Source::Bench);
+    entries_with_bench.push(bench);
+    *entries = entries_with_bench.into();
+    let expected_history = history.history.clone();
     visual.update(|_, cx| {
         services
             .runs()
-            .update(cx, |s, cx| fixtures::publish(s, fixtures::history(), cx))
+            .update(cx, |s, cx| fixtures::publish(s, history, cx));
     });
     let pass = fixtures::pass_results();
     let expected = pass.verdicts().to_vec();
     let ends = pass.end_states().to_vec();
     show(&mut visual, &view, pass);
     let frame = visual.update(|_, cx| view.read(cx).frame());
-    assert_eq!(frame.history, Some(fixtures::history().history));
+    assert_eq!(frame.history, Some(expected_history));
+    for (index, prefix, icon) in [
+        (
+            1,
+            "기록 · 20260102T000000Z UTC · 알 수 없음 · 알 수 없음 · ",
+            hbs_ui::icons::Icon::Warning,
+        ),
+        (
+            2,
+            "기록 · 20260103T000000Z UTC · 벤치 실행 · 벤치 드라이버 · ",
+            hbs_ui::icons::Icon::File,
+        ),
+    ] {
+        let row = &frame.history_rows[index];
+        assert!(
+            row.label
+                .as_ref()
+                .is_some_and(|text| text.starts_with(prefix))
+        );
+        assert_eq!(row.icon, Some(icon));
+    }
+    let history = frame.history_rows.first().expect("history row was painted");
+    assert!(
+        history
+            .label
+            .as_ref()
+            .unwrap()
+            .starts_with("기록 · 20260101T000000Z UTC · 시뮬레이션 실행 · 시뮬레이션 · ")
+    );
+    assert_eq!(history.icon, Some(hbs_ui::icons::Icon::File));
+    let test = frame
+        .visible_rows
+        .iter()
+        .find(|r| {
+            r.label.as_deref() == Some("시뮬레이션 실행 · 통과 · Power on draws nominal current")
+        })
+        .expect("painted verdict row with stage and title");
+    assert_eq!(test.icon, Some(hbs_ui::icons::Icon::Success));
     let shown = frame.shown.unwrap();
     assert_eq!(shown.source, Some("시뮬레이션"));
     assert!(shown.rows.iter().all(|r| r.stage == "시뮬레이션 실행"));
@@ -157,7 +208,14 @@ fn open_compare_follow_edit_delete_and_limit_keep_korean_crlf_identity(cx: &mut 
     let head = |v: &mut VisualTestContext| {
         v.update(|_, cx| view.read(cx).frame().shown.unwrap().rows[0].link.clone())
     };
-    assert_eq!(head(&mut v), LinkState::Searching);
+    assert_eq!(head(&mut v), LinkState::NotOpen);
+    assert!(v.update(|_, cx| {
+        view.read(cx)
+            .frame()
+            .visible_rows
+            .iter()
+            .any(|r| r.detail.as_deref() == Some("3 · 문서가 열려 있지 않음"))
+    }));
     let pass = fixtures::pass_results();
     assert!(pass.result().files.iter().all(|file| file.setup.is_none()));
     let first = 1 + pass
@@ -296,7 +354,7 @@ fn opening_an_earlier_result_link_does_not_undo_the_users_later_navigation(
                 .iter()
                 .position(|row| row.step == second)
                 .unwrap();
-            assert_eq!(shown.rows[a].link, LinkState::Searching);
+            assert_eq!(shown.rows[a].link, LinkState::NotOpen);
             let LinkState::Same(line) = shown.rows[b].link else {
                 panic!("the current file must already have a matching line")
             };
@@ -424,7 +482,7 @@ fn a_record_path_uses_its_own_open_answer_and_forgets_the_alias_on_close(cx: &mu
         .update(|_, cx| docs.update(cx, |d, cx| d.close(editor, cx)))
         .unwrap();
     draw(&mut visual);
-    assert_eq!(link(&mut visual), LinkState::Searching);
+    assert_eq!(link(&mut visual), LinkState::NotOpen);
     fs::remove_file(&file).unwrap();
     go(&mut visual);
     let failed = probe.requests.borrow()[2].number;

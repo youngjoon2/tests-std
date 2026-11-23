@@ -1,28 +1,16 @@
 use crate::{MarkKind, MarkRecord, PlanInterval, TIMELINE};
 use gpui::{AnyElement, Bounds, canvas, div, fill, point, prelude::*, px, size};
-use hbs_plan::{Lane, Length, LengthUnknown};
+use hbs_plan::Lane;
 use hbs_ui::{UiStyle, theme::Token};
 
 pub(crate) fn interval_text(span: PlanInterval) -> String {
-    let value = match span.length {
-        Length::Known(ns) => format!("{} ns", ns.0),
-        Length::Unknown(LengthUnknown::Action) => "길이 모름(동작)".into(),
-        Length::Unknown(LengthUnknown::Until) => "길이 모름(조건 대기)".into(),
-        Length::Unknown(LengthUnknown::Slot(slot)) => format!("길이 모름(슬롯 {})", slot.0),
-    };
-    format!(
-        "{} · {} · {} · {value}",
-        span.position(),
-        span.clock(),
-        span.anchor.text()
-    )
+    let mut label = hbs_workspace::plan_interval_text(span.anchor.shared(), span.length);
+    if span.anchor == crate::PlanAnchor::Window(hbs_plan::WindowAnchor::Action) {
+        label.push_str(" (동작 지령부터 응답까지)");
+    }
+    label
 }
-pub(crate) fn mark_element(
-    mark: &MarkRecord,
-    lane: Option<(usize, usize)>,
-    nodes: usize,
-    style: UiStyle,
-) -> AnyElement {
+pub(crate) fn mark_label(mark: &MarkRecord, stop_line: Option<u32>) -> String {
     let kind = mark.kind;
     let word = TIMELINE
         .iter()
@@ -37,14 +25,27 @@ pub(crate) fn mark_element(
     }
     if let Some((slot, end)) = &mark.lane {
         label.push_str(&format!(
-            " · 슬롯 {} · {}",
+            " · 계획 · 상대 · 기준 {} (start) · 슬롯 {} · {}",
+            hbs_workspace::PlanAnchor::Action.label(),
             slot.0,
             match end {
                 Lane::Held => "엔진이 해제".into(),
-                Lane::Stopped(at) => format!("stop · 파일 {} · 줄 {:?}", at.file, at.line),
+                Lane::Stopped(at) => match stop_line {
+                    Some(line) => format!("stop · 파일 {} · 줄 {line}", at.file),
+                    None => format!(
+                        "stop · 파일 {} · 바이트 {}..{}",
+                        at.file, at.range.start, at.range.end
+                    ),
+                },
             }
         ));
     }
+    label
+}
+
+pub(crate) fn mark_element(mark: &MarkRecord, nodes: usize, style: UiStyle) -> AnyElement {
+    let kind = mark.kind;
+    let lane = mark.lane_span;
     let glyph = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -113,6 +114,6 @@ pub(crate) fn mark_element(
         .items_center()
         .gap(px(style.metrics.space()))
         .child(glyph)
-        .child(label)
+        .child(mark.label.to_string())
         .into_any_element()
 }

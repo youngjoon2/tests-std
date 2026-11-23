@@ -148,12 +148,20 @@ async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &m
     for (index, name) in names.iter().enumerate() {
         let folder = scratch.join(name);
         fs::create_dir(&folder).unwrap_or_else(|error| panic!("{error:?}"));
-        if index != 0 {
+        if index == 1 {
             fs::write(
                 folder.join("run.jsonl"),
                 include_bytes!("../../../../fixtures/s1/runs/pass.run.jsonl"),
             )
-            .unwrap_or_else(|error| panic!("{error:?}"));
+            .unwrap();
+        } else if index == 2 {
+            let mut hand = include_str!("../../../../fixtures/s3/runs/variants.lines").lines();
+            assert_eq!(hand.next(), Some("hbs-lines 1 record"));
+            fs::write(
+                folder.join("run.jsonl"),
+                format!("{}\n", hand.next().unwrap()),
+            )
+            .unwrap();
         }
     }
     service
@@ -179,6 +187,18 @@ async fn three_history_folders_include_an_unreadable_record_in_name_order(cx: &m
         }
     };
     assert_eq!(entries.len(), 3);
+    use hbs_schema::Source::{Bench, Simulated};
+    assert_eq!(
+        entries
+            .iter()
+            .map(|e| (e.target, e.source))
+            .collect::<Vec<_>>(),
+        [
+            (Some(Simulated), Some(Simulated)),
+            (None, None),
+            (Some(Bench), Some(Bench))
+        ]
+    );
     assert_eq!(entries[0].folder.as_ref(), scratch.join(names[1]));
     assert_eq!(entries[1].folder.as_ref(), scratch.join(names[0]));
     assert_eq!(entries[2].folder.as_ref(), scratch.join(names[2]));

@@ -140,8 +140,29 @@ pub enum RunPanelEvent {
     Settings,
     Notice(SharedString),
 }
+fn label(
+    text: impl Into<SharedString>,
+    icon: hbs_ui::icons::Icon,
+    appearance: &Entity<hbs_ui::UiAppearance>,
+) -> gpui::AnyElement {
+    use gpui::{IntoElement, ParentElement};
+    use hbs_ui::{StatusLabel, StatusTone, icons::Icon};
+    let tone = match icon {
+        Icon::Warning => StatusTone::Warning,
+        Icon::Error => StatusTone::Error,
+        Icon::Success => StatusTone::Success,
+        _ => StatusTone::Info,
+    };
+    match StatusLabel::new(text, icon, tone, appearance.clone()) {
+        Ok(label) => label.into_any_element(),
+        Err(reason) => gpui::div()
+            .child(format!("쓸 수 없음({reason})"))
+            .into_any_element(),
+    }
+}
 mod launch;
 mod panel;
 mod settings;
+mod words;
 pub use panel::{RunPanel, create_run_panel};
 pub use settings::{RunSettingsView, create_run_settings};

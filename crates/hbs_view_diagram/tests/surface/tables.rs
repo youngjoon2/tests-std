@@ -47,14 +47,12 @@ fn marker_rows_and_plan_clock_are_grounded_in_ux() {
 #[test]
 fn every_planned_length_keeps_its_anchor_and_relative_clock() {
     for (anchor, label) in [
-        (PlanAnchor::StepStart, "단계 시작"),
-        (
-            PlanAnchor::Window(WindowAnchor::Action),
-            "동작 지령부터 응답까지",
-        ),
-        (PlanAnchor::Window(WindowAnchor::Call), "호출 끝"),
-        (PlanAnchor::Window(WindowAnchor::Block), "창 줄에 도달"),
-        (PlanAnchor::ConditionStart, "조건이 성립한 때"),
+        (PlanAnchor::ActionStart, "동작 지령"),
+        (PlanAnchor::PreviousLine, "앞 줄 끝"),
+        (PlanAnchor::Window(WindowAnchor::Action), "동작 지령"),
+        (PlanAnchor::Window(WindowAnchor::Call), "call 끝"),
+        (PlanAnchor::Window(WindowAnchor::Block), "창 시작"),
+        (PlanAnchor::ConditionStart, "조건 성립"),
     ] {
         for length in [
             Length::Known(Nanos(0)),

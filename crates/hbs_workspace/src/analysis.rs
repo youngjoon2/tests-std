@@ -941,10 +941,8 @@ impl Analysis {
                 a.key == key && open.running.is_none() && self.schedule.waiting(id).is_none()
             })
             .ok_or(AnalysisError::AnalysisPending)?;
-        for layer in &analysis.layers {
-            if let LayerState::Unavailable(reason) = layer
-                && *reason != LayerReason::NoDutProfile
-            {
+        for layer in &analysis.layers[..2] {
+            if let LayerState::Unavailable(reason) = layer {
                 return Err(AnalysisError::Unavailable(reason.clone()));
             }
         }
@@ -1295,5 +1293,29 @@ impl Analysis {
             .ok()
         })
         .detach();
+    }
+}
+
+/// Shared words of the layers shown by the source, problems and run views.
+pub fn layer_reason_text(reason: &LayerReason) -> String {
+    match reason {
+        LayerReason::NotThisKind => "이 파일 종류에는 없음".into(),
+        LayerReason::NotToml => "TOML로 읽지 못함".into(),
+        LayerReason::RegistryLoading => "레지스트리를 읽는 중".into(),
+        LayerReason::ProjectFile => "프로젝트 파일에 문제가 있음".into(),
+        LayerReason::NoDutProfile => "DUT 프로필을 고르지 않음".into(),
+        LayerReason::DutProfileNotLoaded(
+            ProfileProblem::Chain(_) | ProfileProblem::Findings(_),
+        ) => "DUT 프로필을 읽지 못함".into(),
+        LayerReason::DutProfileNotLoaded(ProfileProblem::Procedures(_)) => {
+            "DUT 절차 파일을 읽지 못함".into()
+        }
+        LayerReason::ProfileNotLoaded { name, .. } => {
+            format!("프로필을 읽지 못함: {}", name.as_str())
+        }
+        LayerReason::PathNotUnicode => "들여올 파일을 읽지 못함: 경로가 유니코드가 아님".into(),
+        LayerReason::PackGroups(hbs_plan::ReachError::OfferedTwice { id }) => {
+            format!("둘 이상의 파일이 같은 팩 그룹을 선언함 · {}", id.as_text())
+        }
     }
 }

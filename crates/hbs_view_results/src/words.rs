@@ -8,7 +8,7 @@ pub(crate) fn stage(refusal: Option<RefusalStage>, target: Source) -> &'static s
     match refusal {
         Some(RefusalStage::StaticCheck) => "정적 검사",
         Some(RefusalStage::Preflight) => "사전 점검",
-        Some(unknown) => unknown.as_str(),
+        Some(_) => "이 버전이 모르는 값",
         None => match target {
             Source::Simulated => STAGE,
             Source::Bench => "벤치 실행",
@@ -56,7 +56,7 @@ fn origin(s: Origin) -> &'static str {
         Origin::Unknown => "알 수 없음",
     }
 }
-fn clock(c: ClockName) -> &'static str {
+pub(crate) fn clock(c: ClockName) -> &'static str {
     match c {
         ClockName::Virtual => "가상",
         ClockName::Engine => "엔진",
@@ -111,11 +111,11 @@ pub(crate) fn evidence(e: &RecordedVerdict) -> String {
                 .as_ref()
                 .map(value)
                 .as_deref()
-                .unwrap_or("제공 안 됨")
+                .unwrap_or("알 수 없음")
         ),
-        format!("출처 {}", j.origin.map(origin).unwrap_or("제공 안 됨")),
+        format!("출처 {}", j.origin.map(origin).unwrap_or("알 수 없음")),
     ];
-    let clock = j.clock.map(clock).unwrap_or("시계 제공 안 됨");
+    let clock = j.clock.map(clock).unwrap_or("시계 알 수 없음");
     if let Some(w) = j.window {
         parts.push(format!("기록 · 창 {}..{} ns · {clock}", w.start.0, w.end.0));
     }
@@ -125,14 +125,14 @@ pub(crate) fn evidence(e: &RecordedVerdict) -> String {
             t.earliest
                 .map(|v| v.0.to_string())
                 .as_deref()
-                .unwrap_or("모름"),
+                .unwrap_or("알 수 없음"),
             t.latest.0
         ));
     }
     parts.push(format!("표본 {}", j.samples));
     parts.push(match j.gap {
         Some(v) => format!("기록 · 가장 긴 간격 {v} ns · {clock}"),
-        None => "가장 긴 간격 제공 안 됨".to_owned(),
+        None => "가장 긴 간격 알 수 없음".to_owned(),
     });
     if let Some(v) = j.hold {
         parts.push(format!("기록 · 유지 {v} ns · {clock}"));
@@ -150,6 +150,7 @@ pub(crate) fn evidence(e: &RecordedVerdict) -> String {
 pub(crate) fn link(l: &LinkState) -> String {
     match l {
         LinkState::Searching => "찾는 중".into(),
+        LinkState::NotOpen => "문서가 열려 있지 않음".into(),
         LinkState::Same(_) => "같음".into(),
         LinkState::Moved(_) => "옮겨짐".into(),
         LinkState::Gone => "사라짐".into(),

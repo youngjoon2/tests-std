@@ -78,6 +78,29 @@ fn token_edits_and_optional_insertion_preview_save_and_undo_exactly(cx: &mut Tes
                 .as_deref(),
             Some(preview)
         );
+        if old.is_empty() {
+            let frame = harness.frame(|v, cx| v.frame(cx));
+            assert!(
+                frame
+                    .rows
+                    .iter()
+                    .any(|r| r.label.starts_with("필수: 아니요 · 기본값: "))
+            );
+            assert_eq!(frame.fields[index].state, FieldState::NotSet);
+            assert!(
+                frame
+                    .rows
+                    .iter()
+                    .any(|r| r.label.as_ref() == "verify · 설정 안 함"
+                        && r.icon == Some(hbs_ui::icons::Icon::Info))
+            );
+            assert!(
+                frame
+                    .rows
+                    .iter()
+                    .any(|r| r.label.as_ref() == "미리보기:  verify=false")
+            );
+        }
         assert_eq!(harness.snapshot(), snapshot);
         assert!(
             harness
@@ -139,13 +162,13 @@ fn invalid_tokens_keep_the_draft_with_one_notice_and_no_history(cx: &mut TestApp
         ),
         (
             hbs_schema::ValueType::Int,
-            "1 other=2",
-            "선언된 타입의 값이 아님",
+            "$dut.x other=2",
+            "원문의 한 값이 아님",
         ),
         (
             hbs_schema::ValueType::Int,
-            "1 # comment",
-            "선언된 타입의 값이 아님",
+            "$dut.x # comment",
+            "원문의 한 값이 아님",
         ),
     ] {
         let mut harness = open(cx, b"test Example\n  main.set voltage=12V limit=2A\n");
@@ -178,6 +201,14 @@ fn invalid_tokens_keep_the_draft_with_one_notice_and_no_history(cx: &mut TestApp
         assert_eq!(field.text.as_ref(), input);
         assert_eq!(field.preview, None);
         assert_eq!(field.state, FieldState::Refused(Arc::from(reason)));
+        let frame = harness.frame(|view, cx| view.frame(cx));
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|row| row.label.as_ref() == format!("voltage · {reason}")
+                    && row.icon == Some(hbs_ui::icons::Icon::Error))
+        );
         assert!(
             harness
                 .update(|view, window, cx| view.apply_field(0, window, cx))
@@ -256,4 +287,43 @@ fn out_of_range_token_is_written_then_the_supplied_diagnostic_is_visible(cx: &mu
         }
     );
     harness.finish();
+}
+
+#[gpui::test]
+fn keyboard_form_edit_keeps_a_draft_until_the_apply_button_is_activated(cx: &mut TestAppContext) {
+    use gpui::Focusable;
+    let mut h = open(cx, b"test Keys\n  main.set voltage=12V limit=2A\n");
+    let before = h.snapshot();
+    let declared = form_at(
+        given::form_suite_set(),
+        &before.text,
+        before.text.lines()[1].id,
+        &[("voltage", "12V"), ("limit", "2A")],
+    );
+    publish(&mut h, declared);
+    h.update(|v, w, cx| w.focus(&v.focus_handle(cx), cx));
+    h.cx.simulate_keystrokes("tab");
+    let handle = h.frame(|v, cx| v.input(0).unwrap().focus_handle(cx));
+    assert!(h.cx.update(|w, _| handle.is_focused(w)));
+    h.cx.simulate_keystrokes("ctrl-a");
+    h.cx.simulate_input("13 V");
+    h.draw();
+    assert_eq!(h.snapshot().text.as_bytes(), before.text.as_bytes());
+    assert!(h.frame(|v, cx| {
+        v.frame(cx)
+            .rows
+            .iter()
+            .any(|row| row.label.as_ref() == "미리보기: 13 V")
+    }));
+    h.cx.simulate_keystrokes("tab enter");
+    h.draw();
+    assert_eq!(
+        h.snapshot().text.as_bytes(),
+        b"test Keys\n  main.set voltage=13 V limit=2A\n"
+    );
+    let documents = h.services.documents.clone();
+    let id = h.id;
+    documents.update(&mut h.cx, |d, cx| d.undo(id, cx)).unwrap();
+    assert_eq!(h.snapshot().text.as_bytes(), before.text.as_bytes());
+    h.finish();
 }

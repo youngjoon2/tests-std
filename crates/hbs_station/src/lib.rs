@@ -36,6 +36,16 @@ pub enum SessionEnd {
     ExitedWithoutCode,
     Unavailable(EngineUnavailable),
 }
+impl fmt::Display for SessionEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Closed => f.write_str("닫힘"),
+            Self::Exited { code } => write!(f, "종료 코드 {code}"),
+            Self::ExitedWithoutCode => f.write_str("종료 코드 알 수 없음"),
+            Self::Unavailable(reason) => write!(f, "{reason}"),
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionState {
     Idle,
@@ -118,6 +128,10 @@ impl Station {
                 generation: 0,
             }),
         }
+    }
+    /// The configured place survives a failed launch. A later explicit start checks it again.
+    pub fn can_attempt_launch(&self) -> bool {
+        self.place.is_some()
     }
     pub fn snapshot(&self) -> Arc<StationSnapshot> {
         self.snapshot.clone()
