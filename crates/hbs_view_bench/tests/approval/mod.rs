@@ -40,6 +40,7 @@ fn report(phase: BenchPhase) -> BenchObservation {
         })
         .collect();
     BenchObservation {
+        idle_time: None,
         session: 4,
         revision: Some(2),
         closed: false,

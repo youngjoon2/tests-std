@@ -21,10 +21,11 @@ pub use hbs_rpc::EndReason;
 pub use hbs_wire::Known;
 pub use hbs_wire::control::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
-    BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase,
-    DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, DiscoveryResult, Finished, Frame, FrameKind,
-    Initialized, InputFile, Method as ControlMethod, NotStarted, Progress, RefusalData, Selection,
-    Start as StartRequest, Started, StopRequested, Target,
+    BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
+    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery,
+    DiscoveryResult, Finished, Frame, FrameKind, Initialized, InputFile, Method as ControlMethod,
+    NotStarted, Progress, RefusalData, Selection, Start as StartRequest, Started, StopRequested,
+    Target,
 };
 pub use hbs_wire::device::PeerInfo;
 pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome};

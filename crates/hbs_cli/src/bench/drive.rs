@@ -348,7 +348,19 @@ impl Drive<'_, '_, '_> {
                         .power
                         .recorded(&body)
                         .and_then(|()| host.append(&body).map_err(|e| host.store_failed(e))),
-                    Output::Live(live) => live.record(&body),
+                    Output::Live(live) => {
+                        if matches!(&body, EventBody::Arm(_)) {
+                            let now = self.equipment.link.now().map_err(CliError::Link)?;
+                            live.report.idle_time =
+                                self.engine
+                                    .bench_idle_deadline()
+                                    .map(|at| c::BenchIdleTime {
+                                        observed_ns: now.0,
+                                        deadline_ns: at.0,
+                                    });
+                        }
+                        live.record(&body)
+                    }
                 };
                 if let Err(e) = write {
                     return self.storage_failed(e);

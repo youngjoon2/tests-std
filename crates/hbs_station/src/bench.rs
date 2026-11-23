@@ -4,8 +4,8 @@ use super::*;
 use futures::FutureExt;
 pub use hbs_engine_client::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
-    BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase,
-    DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, Known,
+    BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
+    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, Known,
 };
 use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
 
@@ -45,6 +45,8 @@ pub enum BenchFault {
 pub struct BenchSnapshot {
     pub candidates: Option<Arc<[DiscoveryCandidate]>>,
     pub observation: Option<Arc<BenchObservation>>,
+    /// Local receipt time of the current engine clock pair. Unrelated frames do not extend it.
+    pub idle_received: Option<std::time::Instant>,
     pub preflight: Option<Arc<BenchObservation>>,
     pub connection: Option<u64>,
     pub pending: Option<BenchOperation>,
@@ -63,6 +65,15 @@ impl BenchSnapshot {
             && report.revision.is_none_or(|n| n <= revision)
         {
             return false;
+        }
+        if report.idle_time.is_none() {
+            self.idle_received = None;
+        } else if self
+            .observation
+            .as_ref()
+            .is_none_or(|old| old.session != report.session || old.idle_time != report.idle_time)
+        {
+            self.idle_received = Some(std::time::Instant::now());
         }
         if report.closed {
             self.connection = None;

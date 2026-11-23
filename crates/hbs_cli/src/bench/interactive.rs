@@ -251,6 +251,9 @@ pub(super) enum Activity {
 }
 impl Live<'_> {
     pub fn publish(&mut self) -> Result<(), CliError> {
+        if self.report.closed || self.report.state != Known::Known(c::BenchPhase::Armed) {
+            self.report.idle_time = None;
+        }
         self.report.revision = Some(
             self.report
                 .revision

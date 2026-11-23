@@ -94,6 +94,9 @@ pub struct BenchPanel {
     collapsed: Arc<HashSet<SharedString>>,
     projection: Rc<()>,
     status: SharedString,
+    countdown: Option<SharedString>,
+    clock: Option<(std::time::Instant, hbs_station::BenchIdleTime)>,
+    tick: Option<gpui::Task<()>>,
 }
 impl EventEmitter<BenchAction> for BenchPanel {}
 impl Focusable for BenchPanel {
@@ -130,6 +133,9 @@ impl BenchPanel {
             report: None,
             collapsed: Arc::default(),
             projection: Rc::new(()),
+            countdown: None,
+            clock: None,
+            tick: None,
             status: "".into(),
         };
         panel.refresh(&station.read(cx).snapshot().bench, cx);
@@ -153,6 +159,28 @@ impl BenchPanel {
         } else {
             "연결 안 됨".into()
         };
+        let clock = snapshot
+            .observation
+            .as_ref()
+            .filter(|r| {
+                !snapshot.stale
+                    && !r.closed
+                    && Some(r.session) == snapshot.connection
+                    && r.state == Known::Known(BenchPhase::Armed)
+            })
+            .and_then(|r| snapshot.idle_received.zip(r.idle_time));
+        if self.clock != clock {
+            self.clock = clock;
+            self.tick = None;
+            self.refresh_clock(std::time::Instant::now(), cx);
+        }
+        if self.clock.is_none() {
+            self.countdown = snapshot
+                .observation
+                .as_ref()
+                .filter(|r| !r.closed && r.state == Known::Known(BenchPhase::Armed))
+                .map(|_| "유휴 한계 · 남은 시간 알 수 없음".into());
+        }
         self.enabled = BenchAction::ITEMS.map(|(action, _, _)| action.enabled(snapshot));
         self.detail = snapshot.error.as_deref().map(|fault| match fault {
             hbs_station::BenchFault::Client(e) => e.detail().into(),
@@ -176,6 +204,35 @@ impl BenchPanel {
             self.project(cx);
         }
         cx.notify();
+    }
+    fn refresh_clock(&mut self, now: std::time::Instant, cx: &mut Context<Self>) {
+        self.tick = None;
+        self.countdown = None;
+        let Some((received, sample)) = self.clock else {
+            return;
+        };
+        let interval =
+            std::time::Duration::from_nanos(sample.deadline_ns.saturating_sub(sample.observed_ns));
+        let left = interval.saturating_sub(now.saturating_duration_since(received));
+        self.countdown = Some(if left.is_zero() {
+            "유휴 한계 도달 · 엔진 관찰 대기".into()
+        } else {
+            format!(
+                "유휴 한계까지 약 {}초 · 벤치 시계",
+                left.as_secs() + u64::from(left.subsec_nanos() != 0)
+            )
+            .into()
+        });
+        if !left.is_zero() {
+            let delay = left.min(std::time::Duration::from_secs(1));
+            self.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.refresh_clock(std::time::Instant::now(), cx);
+                    cx.notify();
+                });
+            }));
+        }
     }
     fn project(&mut self, cx: &mut Context<Self>) {
         let stamp = Rc::new(());
@@ -224,6 +281,7 @@ impl Render for BenchPanel {
             .flex()
             .flex_col()
             .child(self.status.clone())
+            .children(self.countdown.clone())
             .children(self.detail.clone())
             .child(controls)
             .child(div().flex_1().min_h_0().child(self.tree.clone()))

@@ -65,12 +65,20 @@ pub struct BenchChannel {
     pub detail: Option<String>,
 }
 
+/// A sample and deadline in the same session-relative monotonic bench clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BenchIdleTime {
+    pub observed_ns: u64,
+    pub deadline_ns: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchObservation {
     pub session: u64,
     /// Strictly increasing within an engine-owned connection. Older request replies
     /// without a revision can be read, but cannot replace a newer observation.
     pub revision: Option<u64>,
+    pub idle_time: Option<BenchIdleTime>,
     /// Confirmed closure of this engine-owned session, independent of the safety request.
     pub closed: bool,
     pub state: Known<BenchPhase>,

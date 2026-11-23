@@ -246,6 +246,7 @@ pub(super) fn preflight(
         });
     }
     Ok(c::BenchObservation {
+        idle_time: None,
         session,
         revision: None,
         closed: false,

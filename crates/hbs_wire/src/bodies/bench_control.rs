@@ -234,6 +234,10 @@ impl Shape for c::BenchObservation {
         if let Some(revision) = self.revision {
             out.number("revision", revision);
         }
+        if let Some(t) = self.idle_time {
+            out.number("idle_observed_ns", t.observed_ns);
+            out.number("idle_deadline_ns", t.deadline_ns);
+        }
         out.bool("closed", self.closed);
         out.string(
             "state",
@@ -271,7 +275,25 @@ impl Shape for c::BenchObservation {
         Ok(())
     }
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let idle_time = match (
+            fields
+                .opt("idle_observed_ns")
+                .map(|v| v.u64("idle_observed_ns"))
+                .transpose()?,
+            fields
+                .opt("idle_deadline_ns")
+                .map(|v| v.u64("idle_deadline_ns"))
+                .transpose()?,
+        ) {
+            (None, None) => None,
+            (Some(observed_ns), Some(deadline_ns)) => Some(c::BenchIdleTime {
+                observed_ns,
+                deadline_ns,
+            }),
+            _ => return Err(bad("incomplete bench idle clock sample")),
+        };
         Ok(Self {
+            idle_time,
             session: fields.u64("session")?,
             revision: fields
                 .opt("revision")

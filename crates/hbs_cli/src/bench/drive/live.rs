@@ -27,6 +27,14 @@ impl Drive<'_, '_, '_> {
         {
             live.report.state = Known::Known(c::BenchPhase::Armed);
         }
+        let now = self.equipment.link.now().map_err(CliError::Link)?;
+        live.report.idle_time = self
+            .engine
+            .bench_idle_deadline()
+            .map(|at| c::BenchIdleTime {
+                observed_ns: now.0,
+                deadline_ns: at.0,
+            });
         live.publish()?;
         if let Some(id) = live.urgent.take() {
             live.reply(id);

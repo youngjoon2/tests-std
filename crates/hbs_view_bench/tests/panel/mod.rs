@@ -18,6 +18,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
     let mut snap = BenchSnapshot::default();
     snap.connection = Some(7);
     snap.observation = Some(Arc::new(BenchObservation {
+        idle_time: None,
         session: 7,
         revision: Some(3),
         closed: false,
@@ -205,4 +206,41 @@ fn bench_editor_changes_one_declared_value_and_only_save_changes_disk(cx: &mut T
     });
     visual.run_until_parked();
     assert_eq!(fs::read(&bench).unwrap(), expected.as_bytes());
+}
+
+#[gpui::test]
+fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state(
+    cx: &mut gpui::TestAppContext,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let win = cx.open_window(gpui::size(gpui::px(700.), gpui::px(460.)), |w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        BenchPanel::new(station.clone(), look, 0, cx)
+    });
+    let panel = win.root(cx).unwrap();
+    let start = std::time::Instant::now();
+    panel.update(cx, |v, cx| {
+        v.clock = Some((
+            start,
+            hbs_station::BenchIdleTime {
+                observed_ns: 3_500_000_000,
+                deadline_ns: 10_000_000_000,
+            },
+        ));
+        v.refresh_clock(start + std::time::Duration::from_millis(2010), cx);
+        assert_eq!(
+            v.countdown.as_deref(),
+            Some("유휴 한계까지 약 5초 · 벤치 시계")
+        );
+        assert!(v.tick.is_some());
+        v.refresh_clock(start + std::time::Duration::from_secs(7), cx);
+        assert_eq!(
+            v.countdown.as_deref(),
+            Some("유휴 한계 도달 · 엔진 관찰 대기")
+        );
+        assert!(v.tick.is_none());
+        v.clock = None;
+        v.refresh_clock(start, cx);
+        assert!(v.countdown.is_none() && v.tick.is_none());
+    });
 }

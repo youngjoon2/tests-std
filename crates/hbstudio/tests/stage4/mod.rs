@@ -109,6 +109,7 @@ fn dut_editor_compares_saved_values_and_rechecks_bench_authority_at_edit_and_sav
             let mut snap = (*s.snapshot()).clone();
             snap.bench.connection = Some(4);
             snap.bench.observation = Some(Arc::new(hbs_station::BenchObservation {
+                idle_time: None,
                 session: 4,
                 revision: Some(1),
                 closed: false,

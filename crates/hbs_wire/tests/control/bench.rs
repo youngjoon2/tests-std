@@ -190,3 +190,26 @@ fn idle_channel_loss_and_an_explicit_permit_exception_use_distinct_wire_evidence
     assert_eq!(legacy.test_bundle, None);
     assert_eq!(legacy.encode().unwrap().get(), old);
 }
+
+#[test]
+fn an_idle_deadline_and_its_sample_are_optional_together_and_survive_the_control_body() {
+    let line = include_str!("../../../../fixtures/s4/control/idle-observation.json").trim();
+    let received =
+        BenchObservation::decode(RawValue::from_string(line.to_owned()).unwrap().as_ref()).unwrap();
+    assert!(received.unknown_fields.is_empty());
+    assert_eq!(
+        received.value.idle_time,
+        Some(hbs_wire::control::BenchIdleTime {
+            observed_ns: 3500000000,
+            deadline_ns: 10000000000
+        })
+    );
+    assert_eq!(received.value.encode().unwrap().get(), line);
+    for field in [
+        r#","idle_observed_ns":3500000000"#,
+        r#","idle_deadline_ns":10000000000"#,
+    ] {
+        let bad = RawValue::from_string(line.replace(field, "")).unwrap();
+        assert!(BenchObservation::decode(&bad).is_err());
+    }
+}

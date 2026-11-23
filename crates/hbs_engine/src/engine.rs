@@ -88,6 +88,16 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// The deadline enforced by the current interactive session in the bench clock.
+    pub fn bench_idle_deadline(&self) -> Option<hbs_schema::Nanos> {
+        let session = self.run.session.as_ref()?;
+        if self.bench_ends.is_some() && session.armed() {
+            session.idle_at
+        } else {
+            None
+        }
+    }
+
     /// An engine for this plan, these declarations and this configuration (description document,
     /// sections 3 and 16.11: roles, types, the safe state of each role's position, the members
     /// and the argument names of every line, the conditions of `[identify]` when the plan holds

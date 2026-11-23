@@ -262,6 +262,11 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     assert!(denied.detail.unwrap().contains("fingerprint_mismatch"));
     let armed: c::BenchObservation = client.ok(c::Method::Arm, &approval);
     assert_eq!(armed.state, Known::Known(c::BenchPhase::Armed));
+    let clock = armed
+        .idle_time
+        .expect("engine clock of the human-approved idle bench");
+    assert!(clock.deadline_ns > clock.observed_ns);
+    assert!(clock.deadline_ns - clock.observed_ns <= hbs_engine::IDLE_LIMIT_MS * 1_000_000);
     let kept: c::BenchObservation = client.ok(c::Method::Keep, &id);
     assert!(kept.revision > armed.revision);
     issue.without_watchdog = None;

@@ -218,6 +218,7 @@ mod tests {
             detail: None,
         };
         let mut report = BenchObservation {
+            idle_time: None,
             session: 8,
             revision: None,
             closed: false,

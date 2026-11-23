@@ -1,6 +1,7 @@
 use super::*;
 fn report(session: u64, revision: Option<u64>, closed: bool) -> Arc<BenchObservation> {
     Arc::new(BenchObservation {
+        idle_time: None,
         session,
         revision,
         closed,
@@ -52,4 +53,30 @@ fn close_notice_before_its_reply_is_terminal_and_a_preconnect_notice_waits_for_t
         })
     ));
     assert!(data.observation.as_ref().unwrap().closed);
+}
+
+#[test]
+fn an_unrelated_revision_cannot_restart_an_idle_clock_and_closing_removes_it() {
+    let mut data = BenchSnapshot::default();
+    let mut r = (*report(7, Some(1), false)).clone();
+    r.state = Known::Known(BenchPhase::Armed);
+    r.idle_time = Some(BenchIdleTime {
+        observed_ns: 1_000,
+        deadline_ns: 20_000,
+    });
+    assert!(data.publish(Arc::new(r.clone())));
+    let original = data.idle_received.unwrap();
+    let earlier = original
+        .checked_sub(std::time::Duration::from_secs(1))
+        .unwrap();
+    data.idle_received = Some(earlier);
+    r.revision = Some(2);
+    r.detail = Some("예시 관찰".into());
+    assert!(data.publish(Arc::new(r.clone())));
+    assert_eq!(data.idle_received, Some(earlier));
+    r.revision = Some(3);
+    r.idle_time = None;
+    r.closed = true;
+    assert!(data.publish(Arc::new(r)));
+    assert!(data.idle_received.is_none());
 }
