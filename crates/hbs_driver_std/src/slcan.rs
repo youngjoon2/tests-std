@@ -53,3 +53,23 @@ pub fn validate(raw: &[u8]) -> Result<(), String> {
     data(tail)?;
     Ok(())
 }
+
+/// A classical received data or remote frame. An RTR carries a requested DLC and no octets.
+pub fn bus_frame(body: &[u8]) -> bool {
+    matches!(body.first(), Some(b't' | b'T' | b'r' | b'R'))
+}
+
+pub fn validate_received(body: &[u8]) -> Result<(), String> {
+    match body.first() {
+        Some(b'r' | b'R') => {
+            let width = if body[0] == b'r' { 4 } else { 9 };
+            let (head, count) = body.split_at_checked(width).ok_or("short SLCAN RTR")?;
+            let digits = std::str::from_utf8(&head[1..]).map_err(|_| "non-ASCII SLCAN RTR")?;
+            let prefix = if body[0] == b'r' { 't' } else { 'T' };
+            id(&format!("{prefix}{digits}"))?;
+            dlc(count)?;
+            Ok(())
+        }
+        _ => validate(body),
+    }
+}

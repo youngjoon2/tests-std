@@ -52,6 +52,7 @@ pub struct Worker {
     last_write: Option<Instant>,
     tainted: bool,
     idle_raw: Vec<u8>,
+    unclaimed_can_frames: u64,
 }
 impl Worker {
     pub fn new(
@@ -75,6 +76,7 @@ impl Worker {
             last_write: None,
             tainted: false,
             idle_raw: Vec::new(),
+            unclaimed_can_frames: 0,
         }
     }
     pub fn serve(mut self) {
@@ -480,6 +482,9 @@ impl Worker {
                     });
                 }
                 Ok(frame::Response::Body(body)) => {
+                    if self.receive_can_frame(body, &raw)? {
+                        continue;
+                    }
                     let value_result = template::reply(
                         &reply.template,
                         body,
@@ -516,7 +521,12 @@ impl Worker {
                     }
                     value_result
                 }
-                Err(detail) => Err(detail),
+                Err(detail) => {
+                    if self.loaded.descriptor.framing.kind == FramingKind::Slcan {
+                        self.tainted = true;
+                    }
+                    Err(detail)
+                }
             }
             .map_err(|detail| DeviceError {
                 kind: ErrorKind::OutcomeUnknown,
@@ -644,6 +654,31 @@ impl Worker {
             }
         }
     }
+    /// Called only after the complete frame passed the descriptor's framing checks.
+    fn receive_can_frame(&mut self, body: &[u8], raw: &[u8]) -> Result<bool, DeviceError> {
+        if self.loaded.descriptor.framing.kind != FramingKind::Slcan
+            || !crate::slcan::bus_frame(body)
+        {
+            return Ok(false);
+        }
+        if let Some(result) = self.stream(body) {
+            result.map_err(|mut error| {
+                error.received = Some(raw.to_vec());
+                error
+            })?;
+        } else {
+            self.unclaimed_can_frames = self.unclaimed_can_frames.saturating_add(1);
+            self.port.output.try_send(DriverOutput::Log(device::Log {
+                level: Known::Known(device::LogLevel::Info),
+                text: format!(
+                    "unclaimed CAN frame {} received_hex={}",
+                    self.unclaimed_can_frames,
+                    format::hex(raw)
+                ),
+            }))?;
+        }
+        Ok(true)
+    }
     fn stream(&self, body: &[u8]) -> Option<Result<(), DeviceError>> {
         let mut matched = Vec::new();
         for stream in &self.streams {
@@ -664,34 +699,36 @@ impl Worker {
             }
             return None;
         }
-        if matched.len() > 1 {
+        let bus_frame = self.loaded.descriptor.framing.kind == FramingKind::Slcan
+            && crate::slcan::bus_frame(body);
+        if matched.len() > 1 && !bus_frame {
             return Some(Err(io::rejected(
                 "stream line matches multiple subscriptions",
             )));
         }
         Some((|| {
-            let (stream, values) = matched
-                .pop()
-                .ok_or_else(|| io::rejected("stream match disappeared"))?;
             let arrived = hbs_adapter::stamp()
                 .map_err(|e| io::error(ErrorKind::Io, format!("stream clock: {e:?}")))?;
-            let data = values
-                .iter()
-                .map(|(name, value)| {
-                    device::data_to_wire(value)
-                        .map(|value| (name.as_str().into(), value))
-                        .map_err(|e| io::rejected(format!("stream value: {e:?}")))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            self.port
-                .output
-                .try_send(DriverOutput::Sample(StreamSample {
-                    subscription: stream.id.clone(),
-                    earliest: None,
-                    arrived,
-                    origin: stream.reply.origin,
-                    data,
-                }))
+            for (stream, values) in matched {
+                let data = values
+                    .iter()
+                    .map(|(name, value)| {
+                        device::data_to_wire(value)
+                            .map(|value| (name.as_str().into(), value))
+                            .map_err(|e| io::rejected(format!("stream value: {e:?}")))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                self.port
+                    .output
+                    .try_send(DriverOutput::Sample(StreamSample {
+                        subscription: stream.id.clone(),
+                        earliest: None,
+                        arrived,
+                        origin: stream.reply.origin,
+                        data,
+                    }))?;
+            }
+            Ok(())
         })())
     }
     fn idle_stream(&mut self) -> Result<(), DeviceError> {
@@ -738,6 +775,9 @@ impl Worker {
                 else {
                     return Err(io::rejected("stream has no line body"));
                 };
+                if self.receive_can_frame(body, &raw)? {
+                    continue;
+                }
                 self.stream(body).ok_or_else(|| DeviceError {
                     kind: ErrorKind::OutcomeUnknown,
                     detail: Some("unmatched stream line".into()),
@@ -748,9 +788,14 @@ impl Worker {
         Ok(())
     }
     fn pending_bytes(&mut self) -> Result<(), DeviceError> {
-        if !self.streams.is_empty() {
-            self.idle_stream()?;
-            if !self.idle_raw.is_empty() {
+        let can = self.loaded.descriptor.framing.kind == FramingKind::Slcan;
+        if can || !self.streams.is_empty() {
+            if let Err(mut error) = self.idle_stream() {
+                self.tainted = true;
+                error.kind = ErrorKind::NotSent;
+                return Err(error);
+            }
+            if !self.idle_raw.is_empty() && !(can && crate::slcan::bus_frame(&self.idle_raw)) {
                 return Err(DeviceError {
                     kind: ErrorKind::NotSent,
                     detail: Some("unfinished stream line before exchange".into()),

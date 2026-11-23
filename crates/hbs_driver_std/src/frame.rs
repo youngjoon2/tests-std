@@ -109,8 +109,8 @@ pub fn decode<'a>(
         let body = raw
             .strip_suffix(end.value.as_bytes())
             .ok_or("reply has no declared terminator")?;
-        if framing.kind == FramingKind::Slcan && crate::slcan::id_width(body.first()).is_some() {
-            crate::slcan::validate(body)?;
+        if framing.kind == FramingKind::Slcan && crate::slcan::bus_frame(body) {
+            crate::slcan::validate_received(body)?;
         }
         return Ok(Response::Body(body));
     }

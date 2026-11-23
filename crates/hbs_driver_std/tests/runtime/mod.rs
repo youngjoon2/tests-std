@@ -1,5 +1,6 @@
 #![cfg(test)]
 mod relay_eof;
+mod slcan;
 use hbs_testkit::{Limits, Role, Started};
 use std::{
     ffi::OsString,
@@ -90,14 +91,21 @@ impl Layout {
         } else {
             let driver = format!("example.{family}");
             let prefix = format!("pack|{driver}|sha256:");
-            let hash = include_str!("../../../../fixtures/s3/digests/conformance.txt")
+            let hashes = if family == "slcan_can" {
+                include_str!("../../../../fixtures/s4/transport/templates.digests")
+            } else {
+                include_str!("../../../../fixtures/s3/digests/conformance.txt")
+            };
+            let hash = hashes
                 .lines()
                 .find_map(|line| line.strip_prefix(&prefix))
                 .unwrap()
                 .to_owned();
             (
                 root().join("templates").join(family),
-                if family == "scpi_supply" {
+                if family == "slcan_can" {
+                    "can.driver.toml"
+                } else if family == "scpi_supply" {
                     "supply.driver.toml"
                 } else {
                     "relay.driver.toml"
