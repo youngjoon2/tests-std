@@ -55,6 +55,18 @@ pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, W
         "subscribe" => EventBody::Subscribe(subscribe(f)?),
         "mark" => EventBody::Mark(mark(f)?),
         "event" => EventBody::Stream(r.stream(f)?),
+        "command_value" => EventBody::CommandValue(hbs_record::CommandValue {
+            step: step(f)?,
+            command: f.string("command")?,
+            label: f.string("label")?,
+            value: f.object("value", |v| r.line_value(v))?,
+            origin: f
+                .opt_string("origin")?
+                .map(|word| Origin::parse(&word).ok_or(WireError::WrongType { field: "origin" }))
+                .transpose()?,
+            at: Nanos(f.u64("at")?),
+            clock: f.parsed("clock", ClockName::parse)?,
+        }),
         "let" => EventBody::Let(r.binding(f)?),
         "resource" => EventBody::Resource(resource(f)?),
         "arm" | "pause" | "ladder" | "connection" | "control_lost" | "journal_failure"

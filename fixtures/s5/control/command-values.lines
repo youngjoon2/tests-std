@@ -1,0 +1,3 @@
+hbs-lines 1 record
+{"k":"command_value","n":4,"step":{"in":"sha256:1111111111111111111111111111111111111111111111111111111111111111","line":4,"path":["file","test:1"]},"command":"acme.read_voltage@1","label":"first_sample","value":{"value":"12","unit":"V"},"at":15,"clock":"engine","source":"bench"}
+{"k":"command_value","n":5,"step":{"in":"sha256:1111111111111111111111111111111111111111111111111111111111111111","line":4,"path":["file","test:1"]},"command":"acme.read_voltage@1","label":"voltage","value":{"value":"24","unit":"V"},"origin":"acknowledged","at":16,"clock":"engine","source":"bench"}

@@ -73,6 +73,7 @@ fn kind(body: &EventBody) -> Result<&'static str, WireError> {
         EventBody::ControlLost(_) => "control_lost",
         EventBody::JournalFailure(_) => "journal_failure",
         EventBody::NodeError(_) => "node_error",
+        EventBody::CommandValue(_) => "command_value",
         _ => return Err(unencodable("a line kind this version does not know")),
     })
 }
@@ -181,6 +182,18 @@ impl Writer<'_> {
             EventBody::Subscribe(subscribe) => self.subscribe(out, subscribe),
             EventBody::Mark(mark) => self.mark(out, mark),
             EventBody::Stream(stream) => self.stream(out, stream),
+            EventBody::CommandValue(event) => {
+                step(out, &event.step)?;
+                out.string("command", &event.command);
+                out.string("label", &event.label);
+                out.object("value", |out| self.line_value(out, &event.value))?;
+                if let Some(origin) = event.origin {
+                    out.string("origin", origin.as_str());
+                }
+                out.number("at", event.at.0);
+                out.string("clock", event.clock.as_str());
+                Ok(())
+            }
             EventBody::Let(binding) => self.binding(out, binding),
             EventBody::Resource(resource) => self.resource(out, resource),
             _ => stage_three::body(self, out, body),

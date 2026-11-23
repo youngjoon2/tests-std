@@ -525,6 +525,9 @@ impl Folder {
             EventBody::Mark(mark) => {
                 self.open()?.place(&mark.step)?;
             }
+            EventBody::CommandValue(line) => {
+                self.open()?.place(&line.step)?;
+            }
             EventBody::Let(line) => {
                 self.open()?.place(&line.step)?;
             }

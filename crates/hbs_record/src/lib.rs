@@ -20,9 +20,9 @@ mod value;
 pub mod fixtures;
 
 pub use event::{
-    ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
-    FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause, ImageRef,
-    InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LimitRule, LineOutcome,
+    ActionEvent, ActionOutcome, CommandValue, DutRef, EndState, EndStateEvent, Enter, Event,
+    EventBody, FaultEvent, FaultKind, Flow, Header, IdentityCause, IdentityNote, ImageCause,
+    ImageRef, InputKind, InputRef, IterInfo, Leave, LetEvent, LimitRefusal, LimitRule, LineOutcome,
     LineThrough, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit, PreconditionCause,
     PreflightRefusal, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage,
     Refused, RefusedAbout, RefusedDiagnostic, RefusedPlace, RegionNote, ResourceEvent, ResourceOp,

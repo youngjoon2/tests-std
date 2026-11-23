@@ -1230,6 +1230,19 @@ pub enum EventBody {
     ControlLost(ControlLostEvent),
     JournalFailure(JournalFailureEvent),
     NodeError(NodeErrorEvent),
+    CommandValue(CommandValue),
+}
+
+/// A typed result or a pack-authored note. Only a result carries a reported origin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandValue {
+    pub step: StepRef,
+    pub command: String,
+    pub label: String,
+    pub value: LineValue,
+    pub origin: Option<Origin>,
+    pub at: Nanos,
+    pub clock: ClockName,
 }
 
 /// One record line: its number, the source it carries and what it says.
