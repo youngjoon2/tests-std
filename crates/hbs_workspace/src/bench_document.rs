@@ -12,6 +12,7 @@ use std::sync::Arc;
 pub struct BenchDriverFields {
     pub pack: TypeName,
     pub state: PackState,
+    pub unverified_template: bool,
     pub driver: TypeName,
     pub implements: Vec<TypeId>,
     pub groups: Vec<Name>,
@@ -20,6 +21,36 @@ pub struct BenchDriverFields {
     pub target: Vec<ParamSchema>,
 }
 
+impl BenchDriverFields {
+    pub fn selectable(&self) -> bool {
+        matches!(self.state, PackState::Enabled | PackState::Product)
+    }
+    pub fn pack_status(&self) -> &'static str {
+        match self.state {
+            PackState::Product => "제품 자리(확인됨)",
+            PackState::ProductUnverified => "제품 자리(미검증)",
+            PackState::NotEnabled => "허용 안 됨",
+            PackState::Development => "개발 중",
+            PackState::Changed => "허용 뒤 바뀜",
+            PackState::Enabled => "허용 기록",
+        }
+    }
+    pub fn identity_label(&self) -> String {
+        let template = if self.unverified_template {
+            " · 템플릿(미검증)"
+        } else {
+            ""
+        };
+        format!(
+            "{} · {}{template}",
+            self.driver.as_str(),
+            self.pack.as_str()
+        )
+    }
+    pub fn description(&self) -> String {
+        format!("{} · {}", self.identity_label(), self.pack_status())
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BenchFieldState {
     Written,
@@ -45,6 +76,7 @@ pub struct BenchForm {
     pub document: Arc<DocumentSnapshot>,
     pub fields: Vec<BenchField>,
     pub issues: Vec<String>,
+    pub drivers: Vec<(Name, String)>,
     pub generation: hbs_catalog::Generation,
     tree: Tree,
     units: UnitTable,
@@ -73,10 +105,14 @@ impl BenchForm {
             .ok_or_else(|| format!("벤치 파일 · {:?}", decoded.diagnostics))?;
         let mut fields = Vec::new();
         let mut issues = Vec::new();
+        let mut shown = Vec::new();
         for device in bench.devices {
             let mut found = drivers.iter().filter(|d| d.driver == device.driver.value);
             let schema = match (found.next(), found.next()) {
-                (Some(driver), None) => driver.settings.as_slice(),
+                (Some(driver), None) => {
+                    shown.push((device.name.clone(), driver.description()));
+                    driver.settings.as_slice()
+                }
                 (first, _) => {
                     let reason = if first.is_some() {
                         "드라이버 선언이 둘 이상"
@@ -150,6 +186,7 @@ impl BenchForm {
             document,
             fields,
             issues,
+            drivers: shown,
             tree,
             units: units.clone(),
             generation,

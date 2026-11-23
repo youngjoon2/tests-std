@@ -6,6 +6,7 @@
 # The readback recognizes configuration 6 (500 kbit/s), classical CAN,
 # timestamps disabled, autostart disabled. Keep all other replies unresolved.
 # https://aiofiles.blob.core.windows.net/files/MANUALS/CAN232FD_Reference.html
+template_status = "unverified"
 framing = { kind = "slcan", terminator = "\r", reply_timeout = "250 ms" }
 transport = { kind = "serial", baud = 115200, data_bits = 8, parity = "none", stop_bits = "one", flow = "none", dtr = false, rts = false }
 open_effects = ["control_lines", "bytes", "bus_on"]

@@ -608,6 +608,7 @@ fn build(
             Some(crate::BenchDriverFields {
                 pack: d.pack,
                 state: pack.state,
+                unverified_template: d.descriptor.unverified_template,
                 driver: d.driver.id,
                 implements: d.driver.implements,
                 groups: d.driver.groups,

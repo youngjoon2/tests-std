@@ -1,6 +1,6 @@
 # hbs-template 2 - 템플릿(미검증)
 id = "example.hid_relay"
-version = "0.1.0"
+version = "0.2.0"
 host_api = "^1"
 license = "MIT"
 files = ["pack.toml", "relay.driver.toml"]

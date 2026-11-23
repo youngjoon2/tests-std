@@ -4,6 +4,8 @@
 # https://www.ontrak.net/pdfs/adu100a.pdf (section 6b)
 # https://www.ontrak.net/linux/internal.htm (ADU Message Formats: report ID precedes seven data bytes)
 # https://www.ontrak.net/nodll.htm (8-byte interrupt reports, command pipe 01)
+# Example choices: 250 ms reply timeout and ideal relay-setting simulation.
+template_status = "unverified"
 framing = { kind = "hex", reply_timeout = "250 ms" }
 transport = { kind = "hid", input_id = 1, output_id = 1, input_bytes = 8, output_bytes = 8 }
 channels = { first = 0, count = 1 }

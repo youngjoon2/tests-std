@@ -17,6 +17,7 @@ fn driver() -> BenchDriverFields {
     BenchDriverFields {
         pack: hbs_schema::fixtures::type_name("example"),
         state: PackState::NotEnabled,
+        unverified_template: true,
         driver: hbs_schema::fixtures::type_name("example.probe"),
         implements: vec![],
         groups: vec![],
@@ -41,6 +42,10 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
         &UnitTable::product(),
     )
     .unwrap();
+    assert_eq!(form.drivers.len(), 1);
+    assert!(
+        form.drivers[0].1.contains("허용 안 됨") && form.drivers[0].1.contains("템플릿(미검증)")
+    );
     let fields = &form.fields;
     assert_eq!(fields.len(), 4);
     assert_eq!(
@@ -87,4 +92,24 @@ fn written_default_missing_and_unknown_remain_separate_and_only_one_token_change
             .iter()
             .all(|f| f.kind.is_none() && f.state == BenchFieldState::Undeclared)
     );
+}
+
+#[test]
+fn selecting_a_driver_requires_a_product_or_an_exact_machine_approval() {
+    for (state, enabled, word) in [
+        (PackState::Product, true, "제품 자리(확인됨)"),
+        (PackState::Enabled, true, "허용 기록"),
+        (PackState::ProductUnverified, false, "제품 자리(미검증)"),
+        (PackState::NotEnabled, false, "허용 안 됨"),
+        (PackState::Development, false, "개발 중"),
+        (PackState::Changed, false, "허용 뒤 바뀜"),
+    ] {
+        let mut d = driver();
+        d.state = state;
+        assert_eq!(d.selectable(), enabled);
+        assert_eq!(d.pack_status(), word);
+        assert!(d.description().contains("템플릿(미검증)"));
+        d.unverified_template = false;
+        assert!(!d.description().contains("템플릿(미검증)"));
+    }
 }

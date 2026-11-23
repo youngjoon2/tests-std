@@ -215,6 +215,17 @@ fn bench_editor_changes_one_declared_value_and_only_save_changes_disk(cx: &mut T
                 .any(|r| r.label.as_deref() == Some("sensor · extra")
                     && r.detail.as_deref().is_some_and(|s| s.contains("'원문'")))
         );
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|row| row.label.as_deref() == Some("sensor · 드라이버")
+                    && row
+                        .detail
+                        .as_deref()
+                        .is_some_and(|text| text.contains("demo.fan_ascii")
+                            && text.contains("제품 자리(미검증)")))
+        );
         editor.update(cx, |e, cx| {
             e.select(0, w, cx);
             e.apply("7".into(), cx)

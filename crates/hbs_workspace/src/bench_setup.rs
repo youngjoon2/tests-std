@@ -77,6 +77,9 @@ impl BenchSetup {
             if drivers.next().is_some() {
                 return Err("드라이버 선언이 둘 이상".into());
             }
+            if !driver.selectable() {
+                return Err(format!("쓸 수 없음({})", driver.description()));
+            }
             if !driver.transports.iter().any(|n| n.as_str() == transport) {
                 return Err("드라이버에 선언되지 않은 전송".into());
             }

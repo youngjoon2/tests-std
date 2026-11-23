@@ -62,21 +62,8 @@ fn exact_files_and_pack_digests_cover_the_whole_shipped_collection() {
         .unwrap()
         .parent()
         .unwrap();
-    let mut lines = Vec::new();
-    for (data, version) in [
-        (
-            include_str!("../../../../fixtures/s3/digests/conformance.txt"),
-            "hbs-conformance-digests 2",
-        ),
-        (
-            include_str!("../../../../fixtures/s4/transport/templates.digests"),
-            "hbs-conformance-digests 1",
-        ),
-    ] {
-        let mut entries = data.lines();
-        assert_eq!(entries.next(), Some(version));
-        lines.extend(entries);
-    }
+    let mut lines = include_str!("../../../../fixtures/s4/transport/templates.digests").lines();
+    assert_eq!(lines.next(), Some("hbs-conformance-digests 2"));
     let mut files = std::collections::BTreeMap::new();
     let mut packs = std::collections::BTreeMap::new();
     for line in lines {
@@ -174,6 +161,7 @@ fn every_template_is_unverified_typed_and_its_vectors_name_only_declared_members
         assert!(!pack.as_bytes().contains(&b'\r') && !text.as_bytes().contains(&b'\r'));
         let manifest = manifest(pack);
         let descriptor = descriptor(text);
+        assert!(descriptor.unverified_template, "{name}");
         let checked = check(&manifest, &descriptor);
         assert!(
             checked.diagnostics.is_empty(),
@@ -341,4 +329,25 @@ fn conditional_replies_are_bounded_and_cannot_hide_an_unknown_capture_or_second_
     assert!(decoded.value.is_none());
     assert_eq!(decoded.diagnostics.len(), 1);
     assert_eq!(decoded.diagnostics[0].kind.0, "template-limit");
+}
+
+#[test]
+fn verification_is_read_only_from_the_explicit_closed_declaration() {
+    let (_, _, source) = TEMPLATES[0];
+    let no_marker = source.replace("template_status = \"unverified\"\n", "");
+    assert!(!descriptor(&no_marker).unverified_template);
+    assert!(
+        descriptor(
+            &source
+                .lines()
+                .filter(|l| !l.starts_with('#'))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+        .unverified_template
+    );
+    let unknown = source.replace("\"unverified\"", "\"device_verified\"");
+    let tree = hbs_files::parse_toml(unknown.as_bytes()).unwrap();
+    let rejected = decode_descriptor(&tree, &UnitTable::product());
+    assert!(rejected.value.is_none() && !rejected.diagnostics.is_empty());
 }

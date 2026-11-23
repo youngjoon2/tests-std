@@ -39,7 +39,7 @@ impl TreeSource for Fields {
     }
 }
 fn prepare(form: &BenchForm) -> Fields {
-    let rows = form
+    let mut rows: Vec<TreeRow> = form
         .fields
         .iter()
         .enumerate()
@@ -77,6 +77,16 @@ fn prepare(form: &BenchForm) -> Fields {
             }
         })
         .collect();
+    for (device, driver) in &form.drivers {
+        rows.push(TreeRow {
+            id: rows.len().to_string().into(),
+            depth: 0,
+            label: format!("{} · 드라이버", device.as_str()).into(),
+            detail: Some(driver.clone().into()),
+            expanded: None,
+            icon: Some(Icon::Info),
+        });
+    }
     Fields { rows }
 }
 #[derive(Clone)]

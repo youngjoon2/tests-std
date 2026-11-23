@@ -20,6 +20,8 @@ pub struct Descriptor {
     pub transport: Option<TransportSettings>,
     pub settings: Vec<ParamSchema>,
     pub target: Vec<ParamSchema>,
+    /// An explicit template designation never grants trust or device verification.
+    pub unverified_template: bool,
     pub open_effects: Vec<Spanned<OpenEffect>>,
     pub identify: IdentifyDecl,
     /// A declared exchange made after identification and only in normal open mode.

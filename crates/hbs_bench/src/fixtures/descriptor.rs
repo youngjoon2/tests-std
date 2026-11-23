@@ -81,6 +81,7 @@ pub fn descriptor_relay8() -> Descriptor {
         transport: None,
         settings: Vec::new(),
         target: Vec::new(),
+        unverified_template: false,
         normal_open: None,
         open_effects: vec![Spanned {
             value: OpenEffect::ControlLines,

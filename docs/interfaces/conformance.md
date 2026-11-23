@@ -59,7 +59,7 @@ Base는 declared_base, protocol_refusal 및 일치하는 template의 손 바이�
 
 ## 6. 실리는 템플릿과 표준 기대
 
-설치 `templates/<이름>/`의 일곱 팩은 발견 자리 밖에 있고 레지스트리/std digest에 들지 않는다. 모두 `템플릿(미검증)`이며 각 파일 머리에 표준과 지은 값을 가른다. 파일 및 pack digest 기준은 `fixtures/s3/digests/conformance.txt`와 `fixtures/s4/transport/templates.digests`다. 판 2는 Modbus 국번이 벤치에서 온다는 주석을 바로잡은 기술 파일과 팩의 해시를 갱신했다. 파일 SHA와 pack의 정렬된 `file <path> sha256:...` 줄 SHA를 독립 SHA-256으로 적었다. 기준 바이트는 드라이버 코덱 출력으로 만들지 않았다.
+설치 `templates/<이름>/`의 일곱 팩은 발견 자리 밖에 있고 레지스트리/std digest에 들지 않는다. 모두 `템플릿(미검증)`이며 각 파일 머리에 표준과 지은 값을 가른다. 현재 파일과 pack digest는 `fixtures/s4/transport/templates.digests` 판 2에 있다. 3단계 당시의 바이트 기준은 `fixtures/s3/digests/conformance.txt`에 있다. 3단계 기준 판 2는 Modbus 국번의 원천을 바로잡은 판이다. 4단계 기준 판 2는 일곱 기술 파일의 명시적 템플릿 지정을 포함한다. 파일 SHA와 pack의 정렬된 `file <path> sha256:...` 줄 SHA를 독립 SHA-256으로 적었다. 기준 바이트는 드라이버 코덱 출력으로 만들지 않았다.
 
 | 템플릿 | 표준인 몫 | 지은 몫 |
 |---|---|---|

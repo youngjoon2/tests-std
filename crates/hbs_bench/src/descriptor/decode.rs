@@ -66,6 +66,7 @@ impl Reader<'_> {
                 "transport",
                 "settings",
                 "target",
+                "template_status",
                 "open_effects",
                 "open",
                 "identify",
@@ -100,6 +101,20 @@ impl Reader<'_> {
                 unit.type_word.range,
                 "RTU forbids target.unit; declare unit on the device in the bench file",
             );
+        }
+        let mut unverified_template = false;
+        if let Some(entry) = table.get("template_status")
+            && let Some(word) = self.text(&entry.value)
+        {
+            if word == "unverified" {
+                unverified_template = true;
+            } else {
+                self.add(
+                    DescriptorKind::WordUnknown,
+                    entry.value.range,
+                    "unknown template status",
+                );
+            }
         }
         let open_effects = self.open_effects(table.get("open_effects"));
         let identify = table
@@ -186,6 +201,7 @@ impl Reader<'_> {
             transport,
             settings,
             target,
+            unverified_template,
             open_effects,
             identify: identify?,
             normal_open,

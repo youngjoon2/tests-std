@@ -11,7 +11,11 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     cx: &mut TestAppContext,
 ) {
     let root = hbs_testkit::scratch_dir("bench-wizard");
-    let pack = root.join("product/demo");
+    let registry_project = root.join("registry-project");
+    let pack = registry_project.join(".hbstudio/packs/demo");
+    fs::create_dir(root.join("product")).unwrap();
+    let trust = root.join("machine");
+    fs::create_dir(&trust).unwrap();
     fs::create_dir_all(pack.join("types")).unwrap();
     fs::create_dir_all(pack.join("commands")).unwrap();
     for (name, bytes) in [
@@ -38,18 +42,27 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     ] {
         fs::write(pack.join(name), bytes).unwrap();
     }
+    fs::write(
+        registry_project.join("hbstudio.toml"),
+        include_bytes!("../../../../fixtures/s3/demo/hbstudio.toml"),
+    )
+    .unwrap();
     let folder = root.join("workspace");
     fs::create_dir(&folder).unwrap();
     let docs = cx.new(Documents::new);
     let project = cx.new(|cx| Project::new(docs.clone(), ScanLimits::PRODUCT, cx));
     let regs = cx.new(|cx| {
         Registries::new(
-            PackPlaceInputs::new(Arc::from(root.join("product"))),
+            PackPlaceInputs::new(Arc::from(root.join("product")))
+                .with_trust_root(hbs_workspace::StoreRoot::new(trust.clone())),
             project.clone(),
             docs.clone(),
             cx,
         )
     });
+    project
+        .update(cx, |p, cx| p.open_folder(&registry_project, cx))
+        .unwrap();
     let station = cx.new(|cx| Station::new(None, cx));
     let peer = BenchBarrier::default();
     station.update(cx, |s, cx| attach_bench(s, 3, peer.clone(), cx));
@@ -65,10 +78,29 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
     });
     let wizard = win.root(cx).unwrap();
     let mut v = VisualTestContext::from_window(win.into(), cx);
+    v.update(|w, cx| {
+        wizard.update(cx, |s, cx| {
+            s.choose(Choice::Type, "demo.fan@1", cx);
+            let menu = s.menus[Choice::Driver as usize].clone().unwrap();
+            menu.update(cx, |m, cx| m.toggle(w, cx));
+            assert!(menu.read(cx).is_open());
+            assert_eq!(menu.read(cx).active_index(), None);
+            s.choose(Choice::Driver, "demo.fan_ascii", cx);
+            assert!(s.selection.driver.is_none());
+        })
+    });
+    fs::write(
+        trust.join("trust.json"),
+        include_bytes!("../../../../fixtures/s3/demo/store/trust.json"),
+    )
+    .unwrap();
+    v.update(|_, cx| regs.update(cx, |r, cx| r.reload(cx)));
+    v.run_until_parked();
     v.update(|_, cx| {
         wizard.update(cx, |s, cx| {
             s.choose(Choice::Type, "demo.fan@1", cx);
             s.choose(Choice::Driver, "demo.fan_ascii", cx);
+            assert!(s.status.contains("허용 기록"));
             s.choose(Choice::Transport, "serial", cx);
             s.discover(cx).unwrap();
         })

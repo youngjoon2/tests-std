@@ -191,8 +191,18 @@ impl BenchSetupWizard {
         }
     }
     fn menu(&mut self, choice: Choice, label: String, values: Vec<String>, cx: &mut Context<Self>) {
-        let i = choice as usize;
         let entries = values.iter().cloned().map(MenuEntry::new).collect();
+        self.menu_entries(choice, label, values, entries, cx);
+    }
+    fn menu_entries(
+        &mut self,
+        choice: Choice,
+        label: String,
+        values: Vec<String>,
+        entries: Vec<MenuEntry>,
+        cx: &mut Context<Self>,
+    ) {
+        let i = choice as usize;
         let menu = cx.new(|cx| Menu::new(label, entries, self.look.clone(), i as isize, cx));
         cx.subscribe(&menu, move |w, source, event: &MenuSelected, cx| {
             if w.menus[i].as_ref() == Some(&source)
@@ -229,11 +239,25 @@ impl BenchSetupWizard {
                 let Some(kind) = TypeId::parse(value) else {
                     return;
                 };
-                let choices = drivers
-                    .iter()
-                    .filter(|d| d.implements.contains(&kind))
-                    .map(|d| d.driver.as_str().to_owned())
-                    .collect();
+                let mut choices = Vec::new();
+                let mut entries = Vec::new();
+                for driver in drivers.iter().filter(|d| d.implements.contains(&kind)) {
+                    choices.push(driver.driver.as_str().to_owned());
+                    let entry = if driver.selectable() {
+                        MenuEntry::new(driver.description())
+                    } else {
+                        match MenuEntry::new(driver.identity_label()).disabled(driver.pack_status())
+                        {
+                            Ok(entry) => entry,
+                            Err(e) => {
+                                self.status = e.into();
+                                cx.notify();
+                                return;
+                            }
+                        }
+                    };
+                    entries.push(entry);
+                }
                 self.selection = Selection {
                     kind: Some(kind),
                     driver: None,
@@ -242,11 +266,12 @@ impl BenchSetupWizard {
                 };
                 self.menus[2] = None;
                 self.menus[3] = None;
-                self.menu(Choice::Driver, "드라이버 선택".into(), choices, cx);
+                self.menu_entries(Choice::Driver, "드라이버 선택".into(), choices, entries, cx);
             }
             Choice::Driver => {
                 let Some(d) = drivers.iter().find(|d| {
-                    d.driver.as_str() == value
+                    d.selectable()
+                        && d.driver.as_str() == value
                         && self
                             .selection
                             .kind
@@ -287,6 +312,13 @@ impl BenchSetupWizard {
                 c.hint.location.as_deref().unwrap_or("없음")
             )
             .into()
+        } else if matches!(choice, Choice::Driver) {
+            drivers
+                .iter()
+                .find(|d| d.driver.as_str() == value)
+                .map(|d| d.description())
+                .unwrap_or_else(|| value.into())
+                .into()
         } else {
             value.to_owned().into()
         };

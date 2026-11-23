@@ -4,6 +4,7 @@
 # https://www.ivifoundation.org/downloads/SCPI/scpi-99.pdf
 # Invented: one channel numbered 1, 250 ms timeout, 0..30 V / 0..5 A example range,
 # identity and ideal unloaded simulation. No real instrument/rating is claimed.
+template_status = "unverified"
 framing = { kind = "scpi", terminator = "\n", reply_timeout = "250 ms", opc = true }
 channels = { first = 1, count = 1 }
 # Example serial framing explicitly selected for this template.
