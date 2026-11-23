@@ -1,0 +1,118 @@
+use crate::{MarkKind, MarkRecord, PlanInterval, TIMELINE};
+use gpui::{AnyElement, Bounds, canvas, div, fill, point, prelude::*, px, size};
+use hbs_plan::{Lane, Length, LengthUnknown};
+use hbs_ui::{UiStyle, theme::Token};
+
+pub(crate) fn interval_text(span: PlanInterval) -> String {
+    let value = match span.length {
+        Length::Known(ns) => format!("{} ns", ns.0),
+        Length::Unknown(LengthUnknown::Action) => "길이 모름(동작)".into(),
+        Length::Unknown(LengthUnknown::Until) => "길이 모름(조건 대기)".into(),
+        Length::Unknown(LengthUnknown::Slot(slot)) => format!("길이 모름(슬롯 {})", slot.0),
+    };
+    format!(
+        "{} · {} · {} · {value}",
+        span.position(),
+        span.clock(),
+        span.anchor.text()
+    )
+}
+pub(crate) fn mark_element(
+    mark: &MarkRecord,
+    lane: Option<(usize, usize)>,
+    nodes: usize,
+    style: UiStyle,
+) -> AnyElement {
+    let kind = mark.kind;
+    let word = TIMELINE
+        .iter()
+        .find_map(|(k, name, _)| (*k == kind).then_some(name.trim_matches('`')))
+        .unwrap_or("이 버전이 모르는 값");
+    let mut label = match kind {
+        MarkKind::Delay => "창 시작 지연".to_owned(),
+        _ => word.to_owned(),
+    };
+    if let Some(i) = mark.interval {
+        label.push_str(&format!(" · {}", interval_text(i)));
+    }
+    if let Some((slot, end)) = &mark.lane {
+        label.push_str(&format!(
+            " · 슬롯 {} · {}",
+            slot.0,
+            match end {
+                Lane::Held => "엔진이 해제".into(),
+                Lane::Stopped(at) => format!("stop · 파일 {} · 줄 {:?}", at.file, at.line),
+            }
+        ));
+    }
+    let glyph = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let width = f32::from(bounds.size.width);
+            let height = f32::from(bounds.size.height);
+            let x = bounds.left();
+            let y = bounds.top();
+            let color = style.theme.color(Token::TextAccent);
+            let mut rect = |left: f32, top: f32, w: f32, h: f32| {
+                if w > 0. && h > 0. {
+                    window.paint_quad(fill(
+                        Bounds::new(point(x + px(left), y + px(top)), size(px(w), px(h))),
+                        color,
+                    ));
+                }
+            };
+            let unit = style.metrics.space().max(1.);
+            let middle = height / 2.;
+            match kind {
+                MarkKind::ActionTick => rect(unit, middle - unit, 1., 2. * unit),
+                MarkKind::WaitGap => {
+                    rect(unit, middle - unit / 2., 1., unit);
+                    rect(width - unit, middle - unit / 2., 1., unit);
+                }
+                MarkKind::WindowBar => rect(unit, middle - unit / 2., width - 2. * unit, unit),
+                MarkKind::Delay => {
+                    let mut at = unit;
+                    while at + unit < width {
+                        rect(at, middle, unit, 1.);
+                        at += 2. * unit;
+                    }
+                }
+                MarkKind::AlwaysBand => rect(unit, middle - unit, width - 2. * unit, 2. * unit),
+                MarkKind::NeverHatch => {
+                    let mut at = unit;
+                    while at + unit < width {
+                        for d in 0..(unit as usize) {
+                            rect(at + d as f32, middle + unit / 2. - d as f32, 1., 1.);
+                        }
+                        at += 2. * unit;
+                    }
+                }
+                MarkKind::HoldMark => {
+                    rect(unit, middle - 1., width - 2. * unit, 1.);
+                    rect(unit, middle - unit, 1., unit);
+                    rect(width - unit, middle - unit, 1., unit);
+                }
+                MarkKind::ResourceLane => {
+                    let Some(lane) = lane else {
+                        return;
+                    };
+                    let denom = nodes.max(1) as f32;
+                    let left = width * lane.0 as f32 / denom;
+                    let end = width * lane.1 as f32 / denom;
+                    rect(left, middle, (end - left).max(1.), 2.);
+                }
+            }
+        },
+    )
+    .w(px(style.metrics.space() * 16.))
+    .h_full()
+    .flex_shrink_0();
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .gap(px(style.metrics.space()))
+        .child(glyph)
+        .child(label)
+        .into_any_element()
+}

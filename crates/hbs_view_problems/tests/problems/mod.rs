@@ -1,43 +1,264 @@
 use crate::support::Harness;
-use gpui::TestAppContext;
-use hbs_view_problems::{ProblemsError, ProblemsServices, create_problems};
-use std::sync::Arc;
+use gpui::{Focusable, TestAppContext};
+use hbs_schema::Severity;
+use hbs_text::{ByteRange, Patch};
+use hbs_view_problems::{
+    LayerRecord, ProblemsFrame, ProblemsScope, ProblemsServices, ProblemsView, create_problems,
+};
+use hbs_workspace::{
+    CheckLayer, DocumentAnalysis, EditMerge, Freshness, LayerReason, NavTarget, NavigatorEvent,
+    Now, Target,
+};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+fn open(cx: &mut TestAppContext) -> Harness<ProblemsView> {
+    Harness::open(
+        cx,
+        &["tests/boot.hbt", "tests/suite.hbt"],
+        |_, s, a, w, c| {
+            create_problems(
+                ProblemsServices::new(s.documents, s.navigator, s.analysis),
+                a,
+                0,
+                w,
+                c,
+            )
+        },
+    )
+}
+fn frame(h: &mut Harness<ProblemsView>) -> ProblemsFrame {
+    h.update(|v, _, cx| v.frame(cx))
+}
 
 #[gpui::test]
-fn skeleton_renders_its_own_refusal_before_accepting_analysis(cx: &mut TestAppContext) {
-    let mut h = Harness::open(cx, &["tests/suite.hbt"], |_, s, a, w, c| {
-        create_problems(
-            ProblemsServices::new(s.documents, s.navigator, s.analysis),
-            a,
-            0,
-            w,
-            c,
+fn real_project_groups_open_files_and_preserves_location_on_enter(cx: &mut TestAppContext) {
+    let mut h = open(cx);
+    let text = hbs_workspace::fixtures::ANALYSIS_TEXT;
+    let docs = h.services.documents.clone();
+    h.cx.update(|_, cx| {
+        for id in &h.ids {
+            let snapshot = docs
+                .read(cx)
+                .snapshot(*id)
+                .unwrap_or_else(|| panic!("open document"));
+            docs.update(cx, |d, cx| {
+                d.edit(
+                    *id,
+                    snapshot.revision,
+                    &[Patch {
+                        range: ByteRange {
+                            start: 0,
+                            end: snapshot.text.as_bytes().len(),
+                        },
+                        text: text.to_owned(),
+                    }],
+                    EditMerge::NewStep,
+                    cx,
+                )
+            })
+            .unwrap_or_else(|e| panic!("edit: {e:?}"));
+        }
+    });
+    h.draw();
+    let initial = frame(&mut h);
+    assert_eq!(initial.scope, ProblemsScope::OpenDocuments);
+    let files = initial.files.unwrap_or_else(|| panic!("no file groups"));
+    assert_eq!(files.len(), 2);
+    for file in files.iter() {
+        let warning = file
+            .rows
+            .iter()
+            .find(|r| r.kind.as_ref() == "window-not-attached")
+            .unwrap_or_else(|| panic!("{:?}", file.rows));
+        assert_eq!(
+            (warning.severity, warning.layer, warning.line),
+            (Severity::Warning, CheckLayer::Text, 5)
+        );
+        assert!(warning.column > 0 && !warning.message.contains('\n'));
+        assert!(
+            file.rows
+                .windows(2)
+                .all(|pair| pair[0].range.start <= pair[1].range.start)
+        );
+        assert!(matches!(
+            file.layers[CheckLayer::Bench.index()],
+            LayerRecord::Unavailable(LayerReason::NoDutProfile)
+        ));
+    }
+    let first = &files[0];
+    let row = &first.rows[0];
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    let nav = h.services.navigator.clone();
+    let keep = h.cx.update(|_, cx| {
+        cx.subscribe(&nav, move |_, event: &NavigatorEvent, _| {
+            if let NavigatorEvent::Requested(r) = event {
+                sink.borrow_mut().push(r.clone());
+            }
+        })
+    });
+    h.update(|view, window, cx| view.focus_handle(cx).focus(window, cx));
+    h.cx.simulate_keystrokes("home down down down down enter");
+    h.draw();
+    assert_eq!(events.borrow().len(), 1);
+    assert_eq!(events.borrow()[0].path, first.path);
+    assert_eq!(
+        events.borrow()[0].target,
+        NavTarget::Range {
+            range: row.range,
+            revision: Some(row.revision)
+        }
+    );
+    drop(keep);
+}
+
+#[gpui::test]
+fn a_context_change_marks_the_previous_publication_and_a_new_key_restores_counts(
+    cx: &mut TestAppContext,
+) {
+    let mut h = open(cx);
+    let id = h.ids[0];
+    let (old, profile) = h.update(|v, _, cx| {
+        let snapshot = v
+            .services()
+            .documents()
+            .read(cx)
+            .snapshot(id)
+            .unwrap_or_else(|| panic!("document"));
+        let folder = snapshot
+            .path
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or_else(|| panic!("project"));
+        let profile = Arc::from(folder.join("duts/ecu_a.dut.toml").as_path());
+        let a = v
+            .services()
+            .analysis()
+            .read(cx)
+            .snapshot(id)
+            .unwrap_or_else(|| panic!("analysis"));
+        (a, profile)
+    });
+    let context = h.services.context.clone();
+    h.cx.update(|_, cx| {
+        context.update(cx, |c, cx| {
+            c.set(Some(profile), None, Some(Target::Simulation), cx)
+        })
+    });
+    assert_eq!(
+        frame(&mut h).message.as_ref().map(|s| s.as_ref()),
+        Some("낡음")
+    );
+    h.draw();
+    let (new, now) = h.update(|v, _, cx| {
+        let a = v.services().analysis();
+        let a = a.read(cx);
+        (
+            a.snapshot(id).unwrap_or_else(|| panic!("new analysis")),
+            a.now(id).unwrap_or_else(|| panic!("current key")),
         )
     });
+    assert_ne!(old.key.context, new.key.context);
+    // Hold the completed old bench layer to inspect its age against the actual new context.
+    let mut before = (*new).clone();
+    before.key.context = old.key.context;
+    let last =
+        before.findings.first().cloned().unwrap_or_else(|| {
+            hbs_workspace::fixtures::analysis_example().done.findings[0].clone()
+        });
+    let mut stale = last;
+    stale.layer = CheckLayer::Bench;
+    before.findings = vec![stale].into();
+    before.layers[CheckLayer::Bench.index()] = hbs_workspace::LayerState::Done;
+    assert!(
+        h.update(|v, w, c| v.set_analysis(id, Some(Arc::new(before)), Some(now), w, c))
+            .is_ok()
+    );
+    h.draw();
+    let files = frame(&mut h).files.unwrap_or_default();
+    let f = files
+        .iter()
+        .find(|f| f.document == id)
+        .unwrap_or_else(|| panic!("file"));
+    assert!(matches!(
+        &f.layers[2],
+        LayerRecord::Counts {
+            freshness: Freshness::Stale,
+            ..
+        }
+    ));
+    assert_eq!(f.rows[0].freshness, Freshness::Stale);
+    assert!(
+        h.update(|v, w, c| v.set_analysis(id, Some(new), Some(now), w, c))
+            .is_ok()
+    );
+    h.draw();
+    let files = frame(&mut h).files.unwrap_or_default();
+    assert!(matches!(
+        &files
+            .iter()
+            .find(|f| f.document == id)
+            .unwrap_or_else(|| panic!("file"))
+            .layers[2],
+        LayerRecord::Counts {
+            freshness: Freshness::Current,
+            ..
+        }
+    ));
+}
+#[gpui::test]
+fn ten_thousand_findings_preserve_every_result_and_construct_only_visible_rows(
+    cx: &mut TestAppContext,
+) {
+    let mut h = open(cx);
     let id = h.ids[0];
-    h.update(|view, window, cx| {
-        let frame = view.frame(cx);
-        let reason = ProblemsError::NotInThisStage;
-        assert_eq!(
-            frame.message.as_ref().map(|s| s.as_ref()),
-            Some(reason.to_string().as_str())
-        );
-        assert!(frame.rows_built.is_none());
-        assert!(frame.files.is_none());
-        let mut given = (*hbs_workspace::fixtures::analysis_example().done).clone();
-        given.key.document = id;
-        given.findings = vec![given.findings[0].clone(); 10_000].into();
-        let given = Arc::new(given);
-        let key = given.key;
-        let now = hbs_workspace::Now {
-            revision: key.revision,
-            registry: key.registry,
-            inputs: key.inputs,
-            context: key.context,
-        };
-        assert_eq!(
-            view.set_analysis(id, Some(given), Some(now), window, cx),
-            Err(reason)
-        );
+    let mut a: DocumentAnalysis = h.update(|v, _, cx| {
+        (*v.services()
+            .analysis()
+            .read(cx)
+            .snapshot(id)
+            .unwrap_or_else(|| panic!("analysis")))
+        .clone()
     });
+    let mut finding = hbs_workspace::fixtures::analysis_example().done.findings[0].clone();
+    finding.diagnostic.range = ByteRange { start: 0, end: 0 };
+    a.findings = vec![finding; 10_000].into();
+    let now = Now {
+        revision: a.key.revision,
+        registry: a.key.registry,
+        inputs: a.key.inputs,
+        context: a.key.context,
+    };
+    assert!(
+        h.update(|v, w, c| v.set_analysis(id, Some(Arc::new(a)), Some(now), w, c))
+            .is_ok()
+    );
+    h.draw();
+    let f = frame(&mut h);
+    let files = f.files.unwrap_or_default();
+    let file = files
+        .iter()
+        .find(|f| f.document == id)
+        .unwrap_or_else(|| panic!("file"));
+    assert_eq!(file.rows.len(), 10_000);
+    assert!(
+        matches!(&file.layers[0],LayerRecord::Counts{by_severity,..} if by_severity.contains(&(Severity::Warning,10_000)))
+    );
+    let count = f.rows_built.unwrap_or_default();
+    assert!((1..100).contains(&count), "rows built: {count}");
+    assert!(
+        h.update(|v, w, c| v.set_analysis(id, None, None, w, c))
+            .is_ok()
+    );
+    h.draw();
+    let files = frame(&mut h).files.unwrap_or_default();
+    let file = files
+        .iter()
+        .find(|f| f.document == id)
+        .unwrap_or_else(|| panic!("file"));
+    assert!(
+        file.layers
+            .iter()
+            .all(|layer| *layer == LayerRecord::Searching)
+    );
 }

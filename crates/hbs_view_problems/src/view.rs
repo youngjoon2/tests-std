@@ -1,15 +1,21 @@
+use crate::{
+    OPEN_DOCUMENTS,
+    rows::{Input, Rows},
+};
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Window,
-    prelude::*,
+    App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Subscription,
+    Window, div, prelude::*,
 };
 use hbs_schema::Severity;
 use hbs_text::{ByteRange, Revision};
-use hbs_ui::{UiAppearance, focus_handle, focus_scope};
+use hbs_ui::tree::{Tree, TreeEvent};
+use hbs_ui::{UiAppearance, focus_scope};
 use hbs_workspace::{
-    Analysis, CheckLayer, DocumentAnalysis, DocumentId, Documents, Freshness, LayerReason,
-    Navigator, Now,
+    Analysis, AnalysisEvent, CheckLayer, DocumentAnalysis, DocumentEvent, DocumentId, Documents,
+    Freshness, LayerReason, NavRequest, NavTarget, Navigator, Now,
 };
 use std::path::Path;
+use std::rc::Rc;
 use std::{fmt, sync::Arc};
 
 #[derive(Clone)]
@@ -87,13 +93,11 @@ pub struct ProblemsFrame {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProblemsError {
-    NotInThisStage,
     Unavailable(SharedString),
 }
 impl fmt::Display for ProblemsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotInThisStage => f.write_str("쓸 수 없음(이 단계에 없음)"),
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
         }
     }
@@ -102,67 +106,265 @@ impl fmt::Display for ProblemsError {
 pub struct ProblemsView {
     services: ProblemsServices,
     appearance: Entity<UiAppearance>,
-    focus: FocusHandle,
+    tree: Entity<Tree>,
+    inputs: Vec<Input>,
+    rows: Rc<Rows>,
+    generation: u64,
     frame: ProblemsFrame,
+    _subscriptions: Vec<Subscription>,
 }
 
 pub fn create_problems(
     services: ProblemsServices,
     appearance: Entity<UiAppearance>,
     tab_index: isize,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> Entity<ProblemsView> {
-    cx.new(|cx| ProblemsView {
-        services,
-        appearance,
-        focus: focus_handle(tab_index, cx),
-        frame: ProblemsFrame {
-            scope: ProblemsScope::OpenDocuments,
-            files: None,
-            rows_built: None,
-            message: None,
-        },
+    cx.new(|cx| {
+        let tree = cx.new(|cx| Tree::new("열린 문서 없음", appearance.clone(), tab_index, cx));
+        let subscriptions = vec![
+            cx.subscribe_in(&tree, window, ProblemsView::tree_event),
+            cx.subscribe_in(&services.analysis, window, ProblemsView::analysis_event),
+            cx.subscribe_in(&services.documents, window, ProblemsView::document_event),
+        ];
+        let inputs = services
+            .documents
+            .read(cx)
+            .ids()
+            .into_iter()
+            .filter_map(|id| {
+                Some(Input {
+                    document: services.documents.read(cx).snapshot(id)?,
+                    analysis: services.analysis.read(cx).snapshot(id),
+                    now: services.analysis.read(cx).now(id),
+                })
+            })
+            .collect();
+        let mut view = ProblemsView {
+            services,
+            appearance,
+            tree,
+            inputs,
+            rows: Rc::new(Rows::default()),
+            generation: 0,
+            frame: ProblemsFrame {
+                scope: ProblemsScope::OpenDocuments,
+                files: None,
+                rows_built: None,
+                message: Some("찾는 중".into()),
+            },
+            _subscriptions: subscriptions,
+        };
+        view.prepare(cx);
+        view
     })
 }
 impl ProblemsView {
     pub fn services(&self) -> &ProblemsServices {
         &self.services
     }
-    pub fn frame(&self, _cx: &App) -> ProblemsFrame {
-        self.frame.clone()
+    pub fn frame(&self, cx: &App) -> ProblemsFrame {
+        let mut frame = self.frame.clone();
+        if frame.files.is_some() {
+            frame.rows_built = Some(self.tree.read(cx).frame().constructed);
+        }
+        frame
     }
-
     pub fn set_analysis(
         &mut self,
-        _document: DocumentId,
-        _analysis: Option<Arc<DocumentAnalysis>>,
-        _now: Option<Now>,
+        document: DocumentId,
+        analysis: Option<Arc<DocumentAnalysis>>,
+        now: Option<Now>,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Result<(), ProblemsError> {
-        Err(ProblemsError::NotInThisStage)
+        if analysis
+            .as_ref()
+            .is_some_and(|a| a.key.document != document)
+        {
+            return Err(ProblemsError::Unavailable("이 문서의 분석이 아님".into()));
+        }
+        let snapshot = self
+            .services
+            .documents
+            .read(cx)
+            .snapshot(document)
+            .ok_or_else(|| ProblemsError::Unavailable("문서가 닫힘".into()))?;
+        let previous = self.inputs.iter_mut().find(|i| i.document.id == document);
+        if analysis
+            .as_ref()
+            .is_some_and(|a| a.key.revision != snapshot.revision)
+        {
+            // Keep the original text of the last publication so its coordinates stay meaningful.
+            if let Some(input) = previous {
+                input.now = now;
+            }
+        } else {
+            let input = Input {
+                document: snapshot,
+                analysis,
+                now,
+            };
+            if let Some(slot) = previous {
+                let old = std::mem::replace(slot, input);
+                cx.background_spawn(async move { drop(old) }).detach();
+            } else {
+                self.inputs.push(input);
+            }
+        }
+        self.prepare(cx);
+        Ok(())
+    }
+    fn prepare(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        let inputs = self.inputs.clone();
+        let task = cx.background_spawn(async move { Rows::new(&inputs, generation) });
+        cx.spawn(async move |view, cx| {
+            let prepared = task.await;
+            view.update(cx, |view, cx| {
+                if view.generation != generation {
+                    cx.background_spawn(async move { drop(prepared) }).detach();
+                    return;
+                }
+                match prepared {
+                    Ok(rows) => {
+                        let rows = Rc::new(rows);
+                        let old_files = view.frame.files.replace(rows.files.clone());
+                        let old_rows = view.rows.clone();
+                        view.tree
+                            .update(cx, |tree, cx| tree.set_source(rows.clone(), cx));
+                        view.rows = rows;
+                        let retired = Rc::try_unwrap(old_rows).ok();
+                        cx.background_spawn(async move { drop((old_files, retired)) })
+                            .detach();
+                        view.frame.message = None;
+                    }
+                    Err(reason) => {
+                        view.frame.message = Some(reason.to_string().into());
+                        view.frame.files = None;
+                        view.rows = Rc::new(Rows::default());
+                        view.tree
+                            .update(cx, |tree, cx| tree.set_source(view.rows.clone(), cx));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+    fn analysis_event(
+        &mut self,
+        _: &Entity<Analysis>,
+        event: &AnalysisEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            AnalysisEvent::Updated { id, analysis } => {
+                let now = self.services.analysis.read(cx).now(*id);
+                let _ = self.set_analysis(*id, Some(analysis.clone()), now, window, cx);
+            }
+            AnalysisEvent::Stale { id } => {
+                if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {
+                    input.now = self.services.analysis.read(cx).now(*id);
+                    self.frame.message = Some("낡음".into());
+                    cx.notify();
+                    self.prepare(cx);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn document_event(
+        &mut self,
+        _: &Entity<Documents>,
+        event: &DocumentEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            DocumentEvent::Opened { id, .. } => {
+                let a = self.services.analysis.read(cx).snapshot(*id);
+                let now = self.services.analysis.read(cx).now(*id);
+                let _ = self.set_analysis(*id, a, now, window, cx);
+            }
+            DocumentEvent::Changed { id, snapshot } => {
+                if let Some(input) = self.inputs.iter_mut().find(|i| i.document.id == *id) {
+                    if let Some(now) = &mut input.now {
+                        now.revision = snapshot.revision;
+                    }
+                    self.prepare(cx);
+                }
+            }
+            DocumentEvent::Closed { id } => {
+                self.inputs.retain(|i| i.document.id != *id);
+                self.prepare(cx);
+            }
+            _ => {}
+        }
+    }
+    fn tree_event(
+        &mut self,
+        _: &Entity<Tree>,
+        event: &TreeEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let TreeEvent::Activated { id } = event
+            && let Some((document, row)) = self.rows.finding(id)
+            && let Err(e) = self.go_to(document, row, cx)
+        {
+            self.frame.message = Some(e.to_string().into());
+            cx.notify();
+        }
     }
     pub fn go_to(
         &mut self,
-        _document: DocumentId,
-        _row: usize,
-        _cx: &mut Context<Self>,
+        document: DocumentId,
+        row: usize,
+        cx: &mut Context<Self>,
     ) -> Result<(), ProblemsError> {
-        Err(ProblemsError::NotInThisStage)
+        let file = self
+            .rows
+            .files
+            .iter()
+            .find(|f| f.document == document)
+            .ok_or_else(|| ProblemsError::Unavailable("파일을 찾을 수 없음".into()))?;
+        let finding = file
+            .rows
+            .get(row)
+            .ok_or_else(|| ProblemsError::Unavailable("발견을 찾을 수 없음".into()))?;
+        let request = NavRequest {
+            path: file.path.clone(),
+            target: NavTarget::Range {
+                range: finding.range,
+                revision: Some(finding.revision),
+            },
+        };
+        self.services
+            .navigator
+            .update(cx, |n, cx| n.go_to(request, cx));
+        Ok(())
     }
 }
 impl Focusable for ProblemsView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tree.focus_handle(cx)
     }
 }
 impl Render for ProblemsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let message: SharedString = ProblemsError::NotInThisStage.to_string().into();
-        self.frame.message = Some(message.clone());
-        focus_scope("problems", &self.focus, self.appearance.read(cx).snapshot())
+        let style = self.appearance.read(cx).snapshot();
+        focus_scope("problems", &self.tree.focus_handle(cx), style)
             .size_full()
-            .child(message)
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(OPEN_DOCUMENTS)
+            .children(self.frame.message.clone())
+            .child(div().flex_1().min_h_0().child(self.tree.clone()))
     }
 }
