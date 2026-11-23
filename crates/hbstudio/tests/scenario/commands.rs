@@ -1,5 +1,5 @@
 //! The four commands of part 2 (`hbstudio.md` 49.21, 49.26 "명령"; S2-CG plan 7.4 item 10,
-//! G-16): each is registered under its title after `COMMANDS`, `COMMANDS` and they are every
+//! G-16): each is registered under its title after `COMMANDS`. Together the three parts are every
 //! command the assembly registers, each is `쓸 수 없음(열린 문서 탭 없음)` without a document
 //! tab, and an assembly without the analysis registers them too.
 
@@ -27,8 +27,8 @@ fn run(h: &mut AppHarness, id: &str) -> Result<(), ShellError> {
 }
 
 /// Catches a part-2 command that is not registered, is registered under another title, or is
-/// registered for another id; and a registered command that is in neither table (the palette's
-/// list has exactly the two tables and the shell's own four).
+/// registered for another id; and an unlisted registered command (the palette's
+/// list has the three parts and the shell's own four).
 #[gpui::test]
 fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppContext) {
     let scratch = ScratchApp::new("hbstudio-scenario-commands");
@@ -57,7 +57,10 @@ fn the_part2_commands_and_part1_are_every_registered_command(cx: &mut TestAppCon
     // shell's four: the active row stops at the last one.
     let picker = palette_query(&mut h, "");
     let mut main = h.main_window();
-    let total = expected_commands().len() + expected_commands_part2().len() + SHELL_COMMANDS.len();
+    let total = expected_commands().len()
+        + expected_commands_part2().len()
+        + hbstudio::fixtures::part3::expected_commands_stage3().len()
+        + SHELL_COMMANDS.len();
     for _ in 0..total + 3 {
         main.key("down");
     }

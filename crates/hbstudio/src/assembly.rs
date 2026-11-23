@@ -446,23 +446,23 @@ impl Assembly {
     }
 
     /// Steps subview of this tab, once installed by assembly part 3.
-    pub fn steps_view(&self, _tab: &TabId) -> Option<Entity<hbs_view_steps::StepsView>> {
-        None
+    pub fn steps_view(&self, tab: &TabId) -> Option<Entity<hbs_view_steps::StepsView>> {
+        self.tabs.get(&self.document_of(tab)?)?.steps.clone()
     }
 
     /// Diagram subview of this tab, once installed by assembly part 3.
-    pub fn diagram_view(&self, _tab: &TabId) -> Option<Entity<hbs_view_diagram::DiagramView>> {
-        None
+    pub fn diagram_view(&self, tab: &TabId) -> Option<Entity<hbs_view_diagram::DiagramView>> {
+        self.tabs.get(&self.document_of(tab)?)?.diagram.clone()
     }
 
     /// Command panel of the main window.
     pub fn command_view(&self) -> Option<Entity<hbs_view_command::CommandView>> {
-        None
+        self.parts.command.borrow().clone()
     }
 
     /// Problems panel of the main window.
     pub fn problems_view(&self) -> Option<Entity<hbs_view_problems::ProblemsView>> {
-        None
+        self.parts.problems.borrow().clone()
     }
 
     /// What the three status items hold now (49.7).

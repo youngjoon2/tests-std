@@ -1,4 +1,7 @@
 //! Part-3 assembly scenarios (contract 49.31).
+mod edits;
+mod views;
+
 use crate::scenario::{caret_at, focus_view, notices, open, press, start_scenario};
 use crate::support::ScratchApp;
 use gpui::TestAppContext;

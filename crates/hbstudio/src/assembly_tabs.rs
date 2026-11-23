@@ -21,12 +21,30 @@ use crate::text::{
     reload_refused_text, save_error_text, tab_refused_text,
 };
 
+/// Named subviews offered by the two file formats in contract 49.31.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TabViews {
+    Script,
+    Toml,
+}
+impl TabViews {
+    fn of(path: &Path) -> Option<Self> {
+        match path.extension().and_then(|value| value.to_str()) {
+            Some("hbt") => Some(Self::Script),
+            Some("toml") => Some(Self::Toml),
+            _ => None,
+        }
+    }
+}
+
 /// One document's tab: the shell's id, the view it holds, and the subscription to the view's
 /// notices (dropped with the tab).
 pub(super) struct OpenTab {
     pub(super) tab: TabId,
     pub(super) view: Entity<SourceView>,
-    _notices: Subscription,
+    pub(super) steps: Option<Entity<hbs_view_steps::StepsView>>,
+    pub(super) diagram: Option<Entity<hbs_view_diagram::DiagramView>>,
+    _notices: Vec<Subscription>,
 }
 
 /// Why a document was asked to open.
@@ -170,7 +188,7 @@ impl Assembly {
         // The run's one set of services, with the analysis when there is one (49.23 item 1).
         let services = self.services.clone();
         let Some(view) = self.in_main_window(cx, |_, window, cx| {
-            cx.new(|cx| SourceView::new(services, id, appearance, 0, window, cx))
+            cx.new(|cx| SourceView::new(services, id, appearance.clone(), 0, window, cx))
         }) else {
             return;
         };
@@ -182,21 +200,97 @@ impl Assembly {
         let title = name_of(&snapshot.path);
         let tooltip: SharedString = snapshot.path.display().to_string().into();
         let dirty = snapshot.dirty;
+        let analysis = self.models.analysis().cloned();
+        let documents = self.models.documents.clone();
+        let navigator = self.models.navigator.clone();
+        let kind = analysis.as_ref().and_then(|_| TabViews::of(&snapshot.path));
+        let fixed = self.fixed.clone();
         let opened = self.in_main_window(cx, |shell, window, cx| {
-            let document_tab = DocumentTab::new(tab.clone(), title, view.clone(), cx)
-                .tooltip(tooltip)
-                .dirty(dirty);
-            shell.update(cx, |shell, cx| shell.open_tab(document_tab, window, cx))?;
-            Ok::<_, TabError>(view.update(cx, |view, cx| view.reveal(target, window, cx)))
+            let (document_tab, steps, diagram) = if let (Some(analysis), Some(kind)) =
+                (analysis, kind)
+            {
+                let source = hbs_shell::Subview::new(
+                    fixed.view_ids[0].clone(),
+                    fixed.view_labels[0].clone(),
+                    view.clone(),
+                    cx,
+                );
+                let mut rest = Vec::new();
+                let (steps, diagram) = if kind == TabViews::Script {
+                    let service = hbs_view_steps::StepsServices::new(
+                        documents.clone(),
+                        navigator.clone(),
+                        analysis.clone(),
+                    );
+                    let steps = hbs_view_steps::create_steps(
+                        id,
+                        service,
+                        appearance.clone(),
+                        0,
+                        window,
+                        cx,
+                    );
+                    let service =
+                        hbs_view_diagram::DiagramServices::new(documents, navigator, analysis);
+                    let diagram =
+                        hbs_view_diagram::create_diagram(id, service, appearance, 0, window, cx);
+                    rest.push(hbs_shell::Subview::new(
+                        fixed.view_ids[1].clone(),
+                        fixed.view_labels[1].clone(),
+                        steps.clone(),
+                        cx,
+                    ));
+                    rest.push(hbs_shell::Subview::new(
+                        fixed.view_ids[2].clone(),
+                        fixed.view_labels[2].clone(),
+                        diagram.clone(),
+                        cx,
+                    ));
+                    (Some(steps), Some(diagram))
+                } else {
+                    (None, None)
+                };
+                (
+                    DocumentTab::with_subviews(tab.clone(), title, source, rest),
+                    steps,
+                    diagram,
+                )
+            } else {
+                (
+                    DocumentTab::new(tab.clone(), title, view.clone(), cx),
+                    None,
+                    None,
+                )
+            };
+            shell.update(cx, |shell, cx| {
+                shell.open_tab(document_tab.tooltip(tooltip).dirty(dirty), window, cx)
+            })?;
+            Ok::<_, TabError>((
+                view.update(cx, |view, cx| view.reveal(target, window, cx)),
+                steps,
+                diagram,
+            ))
         });
         match opened {
-            Some(Ok(revealed)) => {
+            Some(Ok((revealed, steps, diagram))) => {
+                if let Some(kind) = kind {
+                    self.parts.subviews.borrow_mut().insert(tab.clone(), kind);
+                }
+                let mut subscriptions = vec![notices];
+                if let Some(view) = &steps {
+                    subscriptions.push(cx.subscribe(view, |this, _, event, cx| {
+                        let hbs_view_steps::StepsEvent::Notice(message) = event;
+                        this.notice(NoticeLevel::Warning, message.clone(), cx);
+                    }));
+                }
                 self.tabs.insert(
                     id,
                     OpenTab {
                         tab,
                         view,
-                        _notices: notices,
+                        steps,
+                        diagram,
+                        _notices: subscriptions,
                     },
                 );
                 if let Err(error) = revealed {
@@ -258,7 +352,7 @@ impl Assembly {
             }
             TabEvent::SaveRequested { id, then_close } => self.save_requested(id, *then_close, cx),
             TabEvent::Closed { id } => self.tab_closed(id, cx),
-            // Contract 55: the assembly opens no tab with subviews before its part 3 (row b2).
+            // Subviews share the document and dirty flag. The shell owns their focus and redraw.
             TabEvent::SubviewChanged { .. } => {}
         }
     }
@@ -457,6 +551,7 @@ impl Assembly {
             return;
         };
         self.tabs.remove(&id);
+        self.parts.subviews.borrow_mut().remove(tab);
         self.then_close.remove(&id);
         self.prompts.retain(|_, question| question.document != id);
         self.close_document(id, cx);

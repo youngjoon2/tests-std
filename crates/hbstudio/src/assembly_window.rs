@@ -180,6 +180,12 @@ impl Assembly {
                 OutlineEvent::Refused(text) => this.notice(NoticeLevel::Warning, text.clone(), cx),
             }));
         }
+        if let Some(command) = self.command_view() {
+            subscriptions.push(cx.subscribe(&command, |this, _, event, cx| {
+                let hbs_view_command::CommandEvent::Notice(message) = event;
+                this.notice(NoticeLevel::Warning, message.clone(), cx);
+            }));
+        }
         for (item, view) in &self.items {
             let item = *item;
             subscriptions.push(cx.subscribe(view, move |this, _, _: &ItemActivated, cx| {
