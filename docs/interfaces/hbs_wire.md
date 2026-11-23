@@ -1248,3 +1248,13 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 `driver.discover`와 제어 통로의 탐색 답은 `candidates`와, 진단이 있을 때만 문자열 배열 `issues`를 보낸다. 배열 상한은 각각 4,096개다. 진단은 원래 플랫폼의 인터페이스 번호·오류 또는 드라이버가 낸 원래 주소·거부 이유다. 호스트는 요청한 전송과 주소 문법을 대조한다. 틀린 주소는 선택 후보에서 제외하고 진단을 남긴다. 다른 유효한 후보와 진단은 같이 반환한다.
 
 허가의 `expires_utc`는 Unix UTC 초다. 발급 시각 다음 초부터 86,400초까지이며 상한을 넘기면 `permit_lifetime_exceeded`로 거부한다(엔진 계약).
+
+## 5단계 · 실행 디버그 제어
+
+`run.debug_start`는 기존 `run.start`의 본문을 `start`에 넣고 계획에서 해석한 `breakpoints`와 `pause_on_failure`를 함께 준다. `breakpoints`는 기존 계획형 StepRef 배열이며 최대 4096개다. 같은 참조는 한 번만 준다. 입력 해시는 시작 전에 핀한 파일과 맞아야 한다. 일반 시작과 같은 시작 응답·실행 ID·진행·종료 통로를 쓴다. 별도의 다음 실행에 설정이 남지 않는다.
+
+`run.debug_control`은 활성 `run`과 해당 엔진 관찰의 `token`, `operation`을 받는다. continue, step-over, step-in, step-out, pause, stop, keep-paused가 있다. replace-breakpoints만 `breakpoints`를 함께 받는다. 이미 끝난 실행·소비된 토큰·허용되지 않는 상태에서는 장비 동작을 보내지 않는다. 수락 응답은 기존 requested 모양이며 실제 상태와 위치는 엔진의 다음 관찰로 확인한다. 일반 정지와 연결 상실의 안전 경로는 디버그 세션에서도 열려 있다.
+
+`run.debug_changed`는 디버그 시작을 택한 클라이언트에게만 간다. `run`, `target`, `token`, `state`, `frames`는 필수다. `step`은 다음에 실행할 위치가 있을 때만, `at_ns`와 `clock`은 함께, `until_ns`는 그 엔진 시계의 정지 기한을 알 때만 온다. 프레임은 기존 진행 프레임 모양을 쓴다. 상태는 running, at-breakpoint, paused, at-failure, stop-requested, ended다. 위치를 만든 뒤 그 동작을 보내기 전에 정지한다. 정리·안전화는 디버그 조작을 기다리지 않는다. 토큰은 무장 허가가 아니다.
+
+손 기준은 `fixtures/s5/control/debug-session.transcript`다. 묶음 C의 기존 요청·응답 바이트는 그대로다.
