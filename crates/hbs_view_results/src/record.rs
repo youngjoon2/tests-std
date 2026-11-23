@@ -1,0 +1,502 @@
+use crate::{
+    ATTACHMENT_MISMATCH, ChannelRecord, LinkState, RECORD_INCOMPLETE, ResultRowRecord, ShownRecord,
+    words,
+};
+use hbs_record::{IterInfo, LineResult, ScopeResult};
+use hbs_runs::{RecordedVerdict, RunResults};
+use hbs_schema::{Digest, StepRef, Verdict};
+use hbs_text::{LineLink, compare_lines};
+use hbs_ui::{
+    icons::Icon,
+    tree::{TreeRow, TreeSource},
+};
+use hbs_workspace::{DocumentId, DocumentSnapshot};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+    sync::Arc,
+};
+
+#[derive(Clone)]
+pub(crate) struct Item {
+    pub label: gpui::SharedString,
+    pub detail: Option<gpui::SharedString>,
+    pub icon: Icon,
+    pub result: Option<usize>,
+}
+impl Item {
+    pub fn new(text: impl Into<gpui::SharedString>, icon: Icon) -> Self {
+        Self {
+            label: text.into(),
+            detail: None,
+            icon,
+            result: None,
+        }
+    }
+}
+#[derive(Clone, Default)]
+pub(crate) struct Items {
+    pub items: Arc<[Item]>,
+    pub shown: Option<Arc<ShownRecord>>,
+    pub generation: u64,
+}
+impl TreeSource for Items {
+    fn len(&self) -> usize {
+        self.items.len()
+    }
+    fn row(&self, i: usize) -> Option<TreeRow> {
+        let item = self.items.get(i)?;
+        let detail = match item.result.and_then(|n| self.shown.as_ref()?.rows.get(n)) {
+            Some(row) => Some(format!("{} · {}", row.step.line, words::link(&row.link)).into()),
+            None => item.detail.clone(),
+        };
+        Some(TreeRow {
+            id: format!("{}:{i}", self.generation).into(),
+            depth: 0,
+            label: item.label.clone(),
+            detail,
+            icon: Some(item.icon),
+            expanded: None,
+        })
+    }
+    fn parent(&self, _: usize) -> Option<usize> {
+        None
+    }
+    fn position(&self, id: &str) -> Option<usize> {
+        let (g, i) = id.split_once(':')?;
+        if g.parse().ok() != Some(self.generation) {
+            return None;
+        }
+        i.parse::<usize>().ok().filter(|i| *i < self.len())
+    }
+}
+pub(crate) fn input_path<'a>(results: &'a RunResults, digest: &Digest) -> Option<&'a Path> {
+    let mut inputs = results
+        .header()
+        .inputs
+        .iter()
+        .filter(|i| &i.input == digest);
+    let first = inputs.next()?;
+    // The digest cannot distinguish two different paths with identical bytes.
+    inputs
+        .all(|i| i.path == first.path)
+        .then(|| Path::new(&first.path))
+}
+struct Builder<'a> {
+    stage: &'static str,
+    record: &'a RunResults,
+    rows: Vec<ResultRowRecord>,
+    items: Vec<Item>,
+    events: HashMap<&'a StepRef, VecDeque<&'a RecordedVerdict>>,
+}
+impl Builder<'_> {
+    fn add(
+        &mut self,
+        step: &StepRef,
+        title: String,
+        verdict: Verdict,
+        iterations: &[IterInfo],
+        evidence: Option<RecordedVerdict>,
+    ) {
+        let (word, icon) = words::verdict(verdict);
+        let index = self.rows.len();
+        let mut label = format!("{} · {word} · {title}", self.stage);
+        for it in iterations {
+            label.push_str(&format!(" · {}회", it.index));
+            if let Some(count) = it.count {
+                label.push_str(&format!(" / {count}회"));
+            }
+            for (name, val) in &it.vars {
+                label.push_str(&format!(" · {}={}", name.as_str(), words::value(val)));
+            }
+        }
+        let mut item = Item::new(label, icon);
+        item.result = Some(index);
+        self.items.push(item);
+        if let Some(e) = &evidence {
+            self.items.push(Item::new(words::evidence(e), Icon::Info));
+        }
+        self.rows.push(ResultRowRecord {
+            stage: self.stage,
+            step: step.clone(),
+            title: title.into(),
+            verdict,
+            word: word.into(),
+            icon,
+            iterations: Arc::from(iterations),
+            evidence: evidence.into_iter().collect(),
+            link: LinkState::Searching,
+        });
+    }
+    fn line(&mut self, line: &LineResult, it: &[IterInfo]) {
+        let evidence = self
+            .events
+            .get_mut(&line.step)
+            .and_then(VecDeque::pop_front)
+            .cloned();
+        let title = self
+            .record
+            .input_text(&line.step.input)
+            .ok()
+            .flatten()
+            .and_then(|doc| {
+                let row = usize::try_from(line.step.line).ok()?.checked_sub(1)?;
+                doc.text(doc.lines().get(row)?.content)
+                    .map(str::trim)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| format!("줄 {}", line.step.line));
+        self.add(&line.step, title, line.verdict, it, evidence);
+    }
+    fn scope(&mut self, s: &ScopeResult, it: &mut Vec<IterInfo>, direct_lines: bool) {
+        if let Some(info) = &s.iter {
+            it.push(info.clone());
+        }
+        let title = s
+            .title
+            .clone()
+            .unwrap_or_else(|| s.scope.as_str().to_owned());
+        self.add(&s.step, title, s.verdict, it, None);
+        if direct_lines {
+            for line in &s.lines {
+                self.line(line, it);
+            }
+        }
+        for inner in &s.children {
+            self.scope(inner, it, direct_lines);
+        }
+        if s.iter.is_some() {
+            it.pop();
+        }
+    }
+}
+fn collect_iterations(
+    scope: &ScopeResult,
+    path: &mut Vec<IterInfo>,
+    out: &mut HashMap<StepRef, Arc<[IterInfo]>>,
+) {
+    if let Some(item) = &scope.iter {
+        path.push(item.clone());
+    }
+    if !path.is_empty() {
+        let stack: Arc<[IterInfo]> = Arc::from(path.as_slice());
+        for line in &scope.lines {
+            out.insert(line.step.clone(), stack.clone());
+        }
+    }
+    for child in &scope.children {
+        collect_iterations(child, path, out);
+    }
+    if scope.iter.is_some() {
+        path.pop();
+    }
+}
+pub(crate) fn read(folder: Arc<Path>, r: &RunResults, generation: u64) -> Items {
+    let refusal = r.refusal().map(|r| r.stage);
+    let stage = words::stage(refusal, r.header().target);
+    let mut events: HashMap<&StepRef, VecDeque<&RecordedVerdict>> = HashMap::new();
+    for e in r.verdicts() {
+        events
+            .entry(
+                e.judgement
+                    .unrun
+                    .as_ref()
+                    .map_or(&e.judgement.step, |u| &u.planned_step),
+            )
+            .or_default()
+            .push_back(e);
+    }
+    let mut builder = Builder {
+        stage,
+        record: r,
+        events,
+        rows: Vec::new(),
+        items: Vec::new(),
+    };
+    let h = r.header();
+    let source = words::source(h.target);
+    builder.items.push(Item::new(
+        format!(
+            "{stage} · {} · {} UTC · {source} · {}",
+            h.run,
+            h.started_utc,
+            folder.display()
+        ),
+        Icon::Info,
+    ));
+    for role in &h.roles {
+        builder.items.push(Item::new(
+            format!(
+                "{} · {} · {}",
+                role.role.as_str(),
+                words::source(role.source),
+                role.driver.as_deref().unwrap_or("드라이버 제공 안 됨")
+            ),
+            Icon::Info,
+        ));
+        for c in &role.verification {
+            builder.items.push(Item::new(
+                format!(
+                    "{} · {} · {}",
+                    role.role.as_str(),
+                    words::capability(&c.capability),
+                    words::verification(c.level)
+                ),
+                Icon::Info,
+            ));
+        }
+    }
+    if let Some(r) = r.refusal() {
+        builder
+            .items
+            .push(Item::new(format!("{stage} · 거부"), Icon::Warning));
+        for d in &r.diagnostics {
+            builder.items.push(Item::new(
+                format!(
+                    "{stage} · {} · {}:{}",
+                    d.kind, d.position.line, d.position.column
+                ),
+                Icon::Error,
+            ));
+        }
+        for p in &r.preflight {
+            builder.items.push(Item::new(
+                format!("{stage} · {} · {}", p.kind, p.subject),
+                Icon::Warning,
+            ));
+        }
+    }
+    let mut notices = Vec::new();
+    if !r.result().complete {
+        notices.push(Arc::from(RECORD_INCOMPLETE));
+        builder
+            .items
+            .push(Item::new(RECORD_INCOMPLETE, Icon::Warning));
+    }
+    if let Some(raw) = r.trailing() {
+        builder.items.push(Item::new(
+            format!("{RECORD_INCOMPLETE} · {}", raw_text(raw)),
+            Icon::Warning,
+        ));
+    }
+    if let Some(arm) = &r.result().arm_refusal {
+        builder
+            .items
+            .push(Item::new(format!("무장 거부 · {arm:?}"), Icon::Warning));
+    }
+    // Use the recorded test-file order so the next file's setup cannot precede the
+    // previous file's tests and teardown. Older records may omit header inputs.
+    let folded = r.result();
+    let mut files = HashMap::new();
+    let mut tests = HashMap::<_, Vec<_>>::new();
+    for file in &folded.files {
+        files.insert(&file.input, file);
+    }
+    for test in &folded.tests {
+        tests.entry(&test.step.input).or_default().push(test);
+    }
+    for input in h
+        .inputs
+        .iter()
+        .filter(|i| i.kind == hbs_record::InputKind::Test)
+        .map(|i| &i.input)
+        .chain(folded.tests.iter().map(|test| &test.step.input))
+        .chain(folded.files.iter().map(|file| &file.input))
+    {
+        let file = files.remove(input);
+        if let Some(setup) = file.and_then(|file| file.setup.as_deref()) {
+            builder.scope(setup, &mut Vec::new(), true);
+        }
+        for test in tests.remove(input).into_iter().flatten() {
+            builder.add(&test.step, test.title.clone(), test.verdict, &[], None);
+            let mut rounds = HashMap::new();
+            for scope in &test.scopes {
+                builder.scope(scope, &mut Vec::new(), false);
+                collect_iterations(scope, &mut Vec::new(), &mut rounds);
+            }
+            for l in &test.lines {
+                builder.line(l, rounds.get(&l.step).map(AsRef::as_ref).unwrap_or(&[]));
+            }
+            for (flag, word) in [
+                (test.setup_failed, "준비 실패"),
+                (test.cleanup_failed, "정리 실패"),
+                (test.engine_released, "엔진이 해제"),
+                (test.file_setup_failed, "파일 준비 실패"),
+            ] {
+                if flag {
+                    builder
+                        .items
+                        .push(Item::new(format!("{} · {word}", test.title), Icon::Warning));
+                }
+            }
+        }
+        if let Some(f) = file {
+            if let Some(end) = &f.teardown {
+                builder.scope(end, &mut Vec::new(), true);
+            }
+            for (flag, word) in [
+                (f.setup_failed, "파일 준비 실패"),
+                (f.cleanup_failed, "파일 정리 실패"),
+                (f.engine_released, "엔진이 해제"),
+            ] {
+                if flag {
+                    builder.items.push(Item::new(
+                        format!("{} · {word}", f.input.as_str()),
+                        Icon::Warning,
+                    ));
+                }
+            }
+        }
+    }
+    let mut channels = Vec::new();
+    for state in r.end_states() {
+        let c = &state.channel;
+        let mut text = format!(
+            "{} · {} · {} · {} · 사건 {}",
+            c.role.as_str(),
+            c.channel,
+            words::end(c.state),
+            words::source(state.source),
+            state.number
+        );
+        if let Some(d) = &c.reason {
+            text.push_str(&format!(" · {}", words::detail(d)));
+        }
+        builder.items.push(Item::new(text, Icon::Info));
+        channels.push(ChannelRecord {
+            role: c.role.as_str().into(),
+            channel: c.channel.as_str().into(),
+            state: c.state,
+            reason: c.reason.clone(),
+        });
+    }
+    for a in r.attachments() {
+        let d = &a.declaration;
+        let mut label = format!(
+            "{} · {} · {} · {} · 사건 {} · {} · 항목 {}",
+            d.op.as_str(),
+            d.handle.as_str(),
+            d.outcome.as_str(),
+            words::source(a.source),
+            a.record_line,
+            a.path.as_deref().unwrap_or("경로 제공 안 됨"),
+            d.items
+                .map(|n| n.to_string())
+                .as_deref()
+                .unwrap_or("제공 안 됨")
+        );
+        if let Some(detail) = &d.detail {
+            label.push_str(&format!(" · {}", words::detail(detail)));
+        }
+        builder.items.push(Item::new(label, Icon::File));
+        if !a.issues.is_empty() {
+            if !notices
+                .iter()
+                .any(|s: &Arc<str>| &**s == ATTACHMENT_MISMATCH)
+            {
+                notices.push(Arc::from(ATTACHMENT_MISMATCH));
+            }
+            for issue in a.issues.iter() {
+                let text = format!("{ATTACHMENT_MISMATCH} · {issue}");
+                notices.push(Arc::from(text.as_str()));
+                builder.items.push(Item::new(text, Icon::Warning));
+            }
+        }
+        for line in a.lines.iter() {
+            let (label, icon) = match &line.event {
+                Ok(event) => (
+                    format!(
+                        "사건 {} · {} · {}",
+                        event.n,
+                        words::source(event.source),
+                        raw_text(&line.raw)
+                    ),
+                    Icon::Info,
+                ),
+                Err(error) => (format!("{error} · {}", raw_text(&line.raw)), Icon::Warning),
+            };
+            if line.event.is_err() || !a.issues.is_empty() {
+                notices.push(Arc::from(label.as_str()));
+            }
+            builder.items.push(Item::new(label, icon));
+        }
+    }
+    let shown = ShownRecord {
+        source: Some(source),
+        stage,
+        folder,
+        rows: builder.rows.into(),
+        channels: channels.into(),
+        refusal,
+        notices: notices.into(),
+    };
+    Items {
+        items: builder.items.into(),
+        shown: Some(Arc::new(shown)),
+        generation,
+    }
+}
+
+fn raw_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_owned(),
+        Err(_) => bytes
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+pub(crate) fn compare(
+    mut items: Items,
+    record: &RunResults,
+    documents: &[Arc<DocumentSnapshot>],
+    aliases: &HashMap<Arc<Path>, DocumentId>,
+) -> Items {
+    let Some(shown) = &mut items.shown else {
+        return items;
+    };
+    let mut files = HashMap::new();
+    for row in Arc::make_mut(&mut Arc::make_mut(shown).rows) {
+        let (absent, links) = files.entry(row.step.input.clone()).or_insert_with(|| {
+            let Some(path) = input_path(record, &row.step.input) else {
+                return (
+                    LinkState::Unavailable("기록의 입력 경로를 정할 수 없음".into()),
+                    None,
+                );
+            };
+            let Some(doc) = documents
+                .iter()
+                .find(|d| d.path.as_ref() == path || aliases.get(path) == Some(&d.id))
+            else {
+                return (LinkState::Searching, None);
+            };
+            match record.input_text(&row.step.input) {
+                Err(e) => (LinkState::Unavailable(e.to_string().into()), None),
+                Ok(None) => (LinkState::Unavailable("실행한 바이트 없음".into()), None),
+                Ok(Some(old)) => match compare_lines(&old, &doc.text) {
+                    Ok(links) => (LinkState::Searching, Some(links)),
+                    Err(e) => (LinkState::Limit(e), None),
+                },
+            }
+        });
+        row.link = match links {
+            Some(v) => match usize::try_from(row.step.line)
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .and_then(|i| v.get(i))
+            {
+                Some(LineLink::Same(id)) => LinkState::Same(*id),
+                Some(LineLink::Moved(id)) => LinkState::Moved(*id),
+                Some(LineLink::Gone) => LinkState::Gone,
+                None => LinkState::Unavailable("기록의 줄이 실행한 바이트에 없음".into()),
+            },
+            None => absent.clone(),
+        };
+    }
+    items
+}
+
+#[cfg(test)]
+#[path = "../tests/results/presentation.rs"]
+mod presentation;

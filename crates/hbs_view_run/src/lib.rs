@@ -1,12 +1,9 @@
 //! Contract 58. The simulation run panel and its settings dialog.
-use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, SharedString,
-    Window, prelude::*,
-};
-use hbs_runs::{Frame, Phase, RunScope, Runs, RunsSnapshot};
+use gpui::{App, AppContext, Entity, SharedString};
+use hbs_runs::{Frame, Phase, RunScope, Runs};
 use hbs_station::Station;
-use hbs_ui::{UiAppearance, focus_handle, focus_scope};
-use hbs_workspace::{Analysis, DocumentId, Documents, Navigator, Project, WorkspaceContext};
+use hbs_workspace::{Analysis, Documents, Navigator, Project, WorkspaceContext};
+use std::{cell::RefCell, rc::Rc};
 use std::{fmt, path::Path, sync::Arc};
 
 pub const STAGE: &str = "시뮬레이션 실행";
@@ -22,6 +19,7 @@ pub struct RunServices {
     navigator: Entity<Navigator>,
     context: Entity<WorkspaceContext>,
     project: Entity<Project>,
+    coordinator: Rc<RefCell<Option<Entity<launch::Launch>>>>,
 }
 impl RunServices {
     pub fn new(
@@ -41,7 +39,16 @@ impl RunServices {
             navigator,
             context,
             project,
+            coordinator: Rc::default(),
         }
+    }
+    fn launch(&self, cx: &mut App) -> Entity<launch::Launch> {
+        if let Some(value) = self.coordinator.borrow().as_ref() {
+            return value.clone();
+        }
+        let value = cx.new(|cx| launch::Launch::new(self, cx));
+        self.coordinator.replace(Some(value.clone()));
+        value
     }
     pub fn station(&self) -> Entity<Station> {
         self.station.clone()
@@ -67,13 +74,11 @@ impl RunServices {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunPanelError {
-    NotInThisStage,
     Unavailable(Arc<str>),
 }
 impl fmt::Display for RunPanelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotInThisStage => f.write_str("쓸 수 없음(이 단계에 없음)"),
             Self::Unavailable(reason) => write!(f, "쓸 수 없음({reason})"),
         }
     }
@@ -135,167 +140,8 @@ pub enum RunPanelEvent {
     Settings,
     Notice(SharedString),
 }
-pub struct RunPanel {
-    services: RunServices,
-    appearance: Entity<UiAppearance>,
-    focus: FocusHandle,
-    frame: RunFrame,
-}
-pub struct RunSettingsView {
-    services: RunServices,
-    appearance: Entity<UiAppearance>,
-    focus: FocusHandle,
-    frame: RunSettingsFrame,
-    document: Option<DocumentId>,
-}
-pub fn create_run_panel(
-    services: RunServices,
-    appearance: Entity<UiAppearance>,
-    tab_index: isize,
-    _window: &mut Window,
-    cx: &mut App,
-) -> Entity<RunPanel> {
-    cx.new(|cx| RunPanel {
-        services,
-        appearance,
-        focus: focus_handle(tab_index, cx),
-        frame: RunFrame {
-            stage: STAGE,
-            phase: None,
-            status: None,
-            dut: None,
-            frames: None,
-            start: None,
-            stop: None,
-            rerun: None,
-            message: None,
-        },
-    })
-}
-pub fn create_run_settings(
-    document: Option<DocumentId>,
-    services: RunServices,
-    appearance: Entity<UiAppearance>,
-    tab_index: isize,
-    _window: &mut Window,
-    cx: &mut App,
-) -> Entity<RunSettingsView> {
-    cx.new(|cx| RunSettingsView {
-        services,
-        appearance,
-        focus: focus_handle(tab_index, cx),
-        document,
-        frame: RunSettingsFrame {
-            choices: None,
-            scope: None,
-            profiles: None,
-            dut: None,
-            target: STAGE,
-            bench: BENCH_UNAVAILABLE,
-            confirm: None,
-            message: None,
-        },
-    })
-}
-impl RunPanel {
-    pub fn frame(&self) -> RunFrame {
-        self.frame.clone()
-    }
-    pub fn services(&self) -> &RunServices {
-        &self.services
-    }
-    pub fn show(
-        &mut self,
-        _snapshot: Arc<RunsSnapshot>,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), RunPanelError> {
-        Err(RunPanelError::NotInThisStage)
-    }
-    pub fn stop(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), RunPanelError> {
-        Err(RunPanelError::NotInThisStage)
-    }
-    pub fn rerun(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), RunPanelError> {
-        Err(RunPanelError::NotInThisStage)
-    }
-}
-impl RunSettingsView {
-    pub fn frame(&self) -> RunSettingsFrame {
-        self.frame.clone()
-    }
-    pub fn services(&self) -> &RunServices {
-        &self.services
-    }
-    pub fn document(&self) -> Option<DocumentId> {
-        self.document
-    }
-    pub fn select_scope(
-        &mut self,
-        _scope: RunScope,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), RunPanelError> {
-        Err(RunPanelError::NotInThisStage)
-    }
-    pub fn select_dut(
-        &mut self,
-        _profile: Arc<Path>,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), RunPanelError> {
-        Err(RunPanelError::NotInThisStage)
-    }
-    pub fn confirm(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), RunPanelError> {
-        Err(RunPanelError::NotInThisStage)
-    }
-}
-impl EventEmitter<RunSettingsEvent> for RunSettingsView {}
-impl EventEmitter<RunPanelEvent> for RunPanel {}
-impl Focusable for RunPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-impl Focusable for RunSettingsView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-impl Render for RunPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let message: SharedString = RunPanelError::NotInThisStage.to_string().into();
-        self.frame.message = Some(message.clone());
-        focus_scope(
-            "run-panel",
-            &self.focus,
-            self.appearance.read(cx).snapshot(),
-        )
-        .size_full()
-        .child(STAGE)
-        .child(message)
-    }
-}
-impl Render for RunSettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let message: SharedString = RunPanelError::NotInThisStage.to_string().into();
-        self.frame.message = Some(message.clone());
-        focus_scope(
-            "run-settings",
-            &self.focus,
-            self.appearance.read(cx).snapshot(),
-        )
-        .size_full()
-        .child(STAGE)
-        .child(BENCH_UNAVAILABLE)
-        .child(message)
-    }
-}
+mod launch;
+mod panel;
+mod settings;
+pub use panel::{RunPanel, create_run_panel};
+pub use settings::{RunSettingsView, create_run_settings};

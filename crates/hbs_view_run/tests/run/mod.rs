@@ -1,16 +1,386 @@
+#![cfg(test)]
+
+use gpui::{AppContext, TestAppContext, VisualTestContext};
+use hbs_runs::{Phase, RunScope, fixtures};
+use hbs_schema::Name;
+use hbs_station::{EnginePlace, SessionState, Station, StationEvent};
+use hbs_text::{ByteRange, Patch};
+use hbs_view_run::{
+    ActionState, ConfirmState, RunServices, RunSettingsView, create_run_panel, create_run_settings,
+};
+use hbs_workspace::{DocumentId, EditMerge, RunInputsState, SelectionSnapshot, Target};
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    task::{Poll, Waker},
+    time::Duration,
+};
+fn draw(v: &mut VisualTestContext) {
+    v.run_until_parked();
+    v.update(|w, cx| w.draw(cx).clear(cx));
+    v.run_until_parked();
+}
+
 #[gpui::test]
-fn contract_panel_reports_its_current_implementation_boundary(cx: &mut gpui::TestAppContext) {
-    let (mut visual, panel, _) = crate::support::open(cx, |_, s, a, w, cx| {
-        hbs_view_run::create_run_panel(s, a, 0, w, cx)
-    });
-    visual.update(|window, cx| {
-        panel.update(cx, |panel, cx| {
-            let why = panel.stop(window, cx).unwrap_err();
-            assert_eq!(
-                panel.frame().message.as_deref(),
-                Some(why.to_string().as_str())
-            );
-            assert!(panel.frame().phase.is_none());
+fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mut TestAppContext) {
+    let (mut v, p, s) = crate::support::open(cx, |_, s, a, w, c| create_run_panel(s, a, 0, w, c));
+    let selected = Arc::<Path>::from(Path::new("selected.dut.toml"));
+    v.update(|_, cx| {
+        s.context().update(cx, |context, cx| {
+            context.set(Some(selected.clone()), None, None, cx)
         })
     });
+    draw(&mut v);
+    assert_eq!(v.update(|_, cx| p.read(cx).frame().dut), Some(selected));
+    for (snapshot, phase, word) in [
+        (fixtures::starting(), Phase::Starting, "시작 중"),
+        (fixtures::running(), Phase::Running, "실행 중"),
+        (
+            fixtures::stop_requested(),
+            Phase::StopRequested,
+            "정지 요청됨",
+        ),
+        (fixtures::ended(), Phase::Ended, "끝남"),
+        (fixtures::outcome_unknown(), Phase::Ended, "결과 불명"),
+    ] {
+        let current = snapshot.current.clone().unwrap();
+        v.update(|_, cx| {
+            s.runs()
+                .update(cx, |r, cx| fixtures::publish(r, snapshot, cx))
+        });
+        draw(&mut v);
+        let frame = v.update(|_, cx| p.read(cx).frame());
+        assert_eq!(frame.stage, "시뮬레이션 실행");
+        assert_eq!(frame.phase, Some(phase));
+        assert!(frame.status.as_ref().unwrap().starts_with(word));
+        assert_eq!(frame.frames, Some(current.frames.clone()));
+        assert_eq!(
+            frame.dut.as_ref(),
+            Some(&current.request.profile_chain[0].path)
+        );
+        assert_eq!(
+            frame.stop == Some(ActionState::Enabled),
+            phase == Phase::Running
+        );
+        assert!(
+            matches!(frame.start,Some(ActionState::Unavailable(ref reason)) if !reason.is_empty())
+        );
+    }
+}
+const EDITED: &str =
+    "# 고른 파일\n\ntest First\n  tags one two\n  wait 2 ms\n\ntest Second\n  wait 1 ms\n";
+struct Settings {
+    v: VisualTestContext,
+    view: gpui::Entity<RunSettingsView>,
+    svc: RunServices,
+    doc: DocumentId,
+    root: PathBuf,
+    path: PathBuf,
+}
+impl Settings {
+    fn open(cx: &mut TestAppContext, program: &Path) -> Self {
+        let place = EnginePlace::new(Arc::<Path>::from(program))
+            .unwrap_or_else(|| panic!("expected absolute test engine path"));
+        let station = cx.new(|cx| Station::new(Some(place), cx));
+        let (mut v, view, _) = crate::support::open(cx, |id, s, a, w, c| {
+            let s = RunServices::new(
+                station,
+                s.runs(),
+                s.documents(),
+                s.analysis(),
+                s.navigator(),
+                s.context(),
+                s.project(),
+            );
+            create_run_settings(Some(id), s, a, 0, w, c)
+        });
+        let (svc, doc) = v.update(|_, cx| {
+            (
+                view.read(cx).services().clone(),
+                view.read(cx)
+                    .document()
+                    .unwrap_or_else(|| panic!("settings has no active test")),
+            )
+        });
+        let path = v.update(|_, cx| {
+            svc.documents()
+                .read(cx)
+                .snapshot(doc)
+                .unwrap_or_else(|| panic!("active document has no snapshot"))
+                .path
+                .to_path_buf()
+        });
+        let root = path
+            .parent()
+            .unwrap_or_else(|| panic!("test path has no parent"))
+            .to_owned();
+        let profile = root.join("example.dut.toml");
+        fs::write(&profile, "schema = 1\nname = \"example\"\n").unwrap_or_else(|e| panic!("{e}"));
+        v.update(|_, cx| {
+            svc.project()
+                .update(cx, |p, cx| p.rescan(cx))
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            svc.context().update(cx, |c, cx| {
+                c.set(
+                    Some(Arc::from(profile.as_path())),
+                    None,
+                    Some(Target::Simulation),
+                    cx,
+                )
+            });
+            svc.documents()
+                .update(cx, |d, cx| {
+                    let s = d
+                        .snapshot(doc)
+                        .unwrap_or_else(|| panic!("open document has no snapshot"));
+                    d.edit(
+                        doc,
+                        s.revision,
+                        &[Patch {
+                            range: ByteRange {
+                                start: 0,
+                                end: s.text.as_bytes().len(),
+                            },
+                            text: EDITED.into(),
+                        }],
+                        EditMerge::NewStep,
+                        cx,
+                    )
+                })
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        });
+        draw(&mut v);
+        Settings {
+            v,
+            view,
+            svc,
+            doc,
+            root,
+            path,
+        }
+    }
+    fn confirm(&mut self) {
+        let view = self.view.clone();
+        assert_eq!(
+            self.v.update(|_, cx| view.read(cx).frame().confirm),
+            Some(ConfirmState::SaveAndRun)
+        );
+        self.v
+            .update(|w, cx| view.update(cx, |s, cx| s.confirm(w, cx)))
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+}
+#[gpui::test]
+fn four_scope_choices_follow_the_current_outline_and_stay_in_one_file(cx: &mut TestAppContext) {
+    let temp = hbs_testkit::scratch_dir("run-choices");
+    let mut s = Settings::open(cx, &temp.join("missing.exe"));
+    let frame = s.v.update(|_, cx| s.view.read(cx).frame());
+    assert_eq!(frame.target, "시뮬레이션 실행");
+    assert_eq!(
+        frame.bench,
+        "쓸 수 없음(이 실행 화면은 시뮬레이션만 지원함)"
+    );
+    let choices = frame.choices.unwrap();
+    assert!(choices.iter().any(|c| c.scope == Some(RunScope::File)));
+    assert!(
+        choices
+            .iter()
+            .any(|c| c.scope == Some(RunScope::Test("First".into())))
+    );
+    let tag = RunScope::Tag(Name::new("two").unwrap());
+    assert!(choices.iter().any(|c| c.scope.as_ref() == Some(&tag)));
+    assert!(
+        choices
+            .iter()
+            .any(|c| c.title.starts_with("커서 위치") && c.scope.is_none())
+    );
+    let nav = s.svc.navigator();
+    s.v.update(|_, cx| {
+        let doc = s.svc.documents().read(cx).snapshot(s.doc).unwrap();
+        nav.update(cx, |n, cx| {
+            let by = n.new_tag();
+            n.select(
+                SelectionSnapshot {
+                    document: s.doc,
+                    revision: doc.revision,
+                    line: doc.text.lines()[4].id,
+                    range: None,
+                    by,
+                },
+                cx,
+            );
+        });
+    });
+    draw(&mut s.v);
+    let choices = s.v.update(|_, cx| s.view.read(cx).frame().choices.unwrap());
+    assert!(choices.iter().any(
+        |c| c.title.starts_with("커서 위치") && c.scope == Some(RunScope::Test("First".into()))
+    ));
+    s.v.update(|_, cx| s.view.update(cx, |v, cx| v.select_scope(tag.clone(), cx)))
+        .unwrap();
+    assert_eq!(s.v.update(|_, cx| s.view.read(cx).frame().scope), Some(tag));
+    fs::remove_dir_all(temp).unwrap();
+    fs::remove_dir_all(s.root).unwrap();
+}
+#[gpui::test]
+fn failed_save_keeps_foreign_bytes_and_starts_no_session(cx: &mut TestAppContext) {
+    let temp = hbs_testkit::scratch_dir("run-save-failed");
+    let mut s = Settings::open(cx, &temp.join("missing.exe"));
+    fs::write(&s.path, b"# changed elsewhere\n").unwrap();
+    s.confirm();
+    draw(&mut s.v);
+    assert_eq!(fs::read(&s.path).unwrap(), b"# changed elsewhere\n");
+    assert!(s.v.update(|_, cx| {
+        s.view
+            .read(cx)
+            .frame()
+            .message
+            .unwrap()
+            .contains("ChangedOnDisk")
+    }));
+    assert_eq!(
+        s.v.update(|_, cx| s.svc.station().read(cx).snapshot().session.clone()),
+        SessionState::Idle
+    );
+    assert!(s.v.update(|_, cx| s.svc.runs().read(cx).snapshot().last.is_none()));
+    fs::remove_dir_all(temp).unwrap();
+    fs::remove_dir_all(s.root).unwrap();
+}
+#[gpui::test]
+async fn saved_current_input_opens_one_session_and_reuses_the_selection(cx: &mut TestAppContext) {
+    if hbs_testkit::supervise(
+        "run::saved_current_input_opens_one_session_and_reuses_the_selection",
+        hbs_testkit::Limits {
+            case: Duration::from_secs(90),
+            reap: Duration::from_secs(30),
+        },
+    ) == hbs_testkit::Role::Supervisor
+    {
+        return;
+    }
+    let temp = hbs_testkit::scratch_dir("run-input-session");
+    let program = temp.join("hbs.exe");
+    let test = std::env::current_exe().unwrap();
+    let peer = test
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("hbs-peer.exe");
+    fs::copy(peer, &program).unwrap();
+    fs::write(
+        hbs_testkit::peer::script_path(&program),
+        include_str!("../../../../fixtures/s3/control/c_digest.transcript"),
+    )
+    .unwrap();
+    let mut s = Settings::open(cx, &program);
+    s.v.update(|_, cx| {
+        s.view.update(cx, |v, cx| {
+            v.select_scope(RunScope::Test("First".into()), cx)
+        })
+    })
+    .unwrap();
+    let (station, analysis, docs) = (s.svc.station(), s.svc.analysis(), s.svc.documents());
+    let done = Rc::new(RefCell::new((false, None::<Waker>)));
+    let completed = done.clone();
+    let started = Rc::new(RefCell::new(Vec::new()));
+    let observer = started.clone();
+    let id = s.doc;
+    let keep = s.v.update(|_, cx| {
+        cx.subscribe(&station, move |_, e: &StationEvent, cx| {
+            let StationEvent::Changed(state) = e else {
+                return;
+            };
+            match &state.session {
+                SessionState::Starting => {
+                    let RunInputsState::Ready(ready) = analysis.read(cx).run_inputs(id) else {
+                        panic!("session opened without Ready inputs")
+                    };
+                    let snap = docs.read(cx).snapshot(id).unwrap();
+                    assert!(!snap.dirty);
+                    assert_eq!(ready.key.revision, snap.revision);
+                    observer.borrow_mut().push(ready.digest.clone());
+                }
+                SessionState::Ended(_) => {
+                    let mut latch = completed.borrow_mut();
+                    latch.0 = true;
+                    if let Some(w) = latch.1.take() {
+                        w.wake();
+                    }
+                }
+                _ => {}
+            }
+        })
+    });
+    cx.executor().allow_parking();
+    s.confirm();
+    std::future::poll_fn(|ctx| {
+        let mut latch = done.borrow_mut();
+        if latch.0 {
+            Poll::Ready(())
+        } else {
+            latch.1 = Some(ctx.waker().clone());
+            Poll::Pending
+        }
+    })
+    .await;
+    assert_eq!(fs::read_to_string(&s.path).unwrap(), EDITED);
+    assert_eq!(started.borrow().len(), 1);
+    let run =
+        s.v.update(|_, cx| s.svc.runs().read(cx).snapshot().last.clone().unwrap());
+    assert_eq!(run.scope, RunScope::Test("First".into()));
+    assert_eq!(run.input_digest, started.borrow()[0]);
+    let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+    assert_eq!(
+        journal
+            .lines()
+            .filter(|line| line.contains("run.start"))
+            .count(),
+        1
+    );
+    let journal_path = hbs_testkit::peer::journal_path(&program);
+    fs::rename(&journal_path, temp.join("first.journal")).unwrap();
+    done.borrow_mut().0 = false;
+    let panel = s.v.update(|w, cx| {
+        let a = cx.new(|cx| hbs_ui::UiAppearance::defaults(w, cx));
+        create_run_panel(s.svc.clone(), a, 0, w, cx)
+    });
+    let engine_message = s.v.update(|_, cx| {
+        let snapshot = s.svc.runs().read(cx).snapshot();
+        let outcome = snapshot.current.as_ref().unwrap().outcome.as_ref().unwrap();
+        let hbs_runs::EndCause::Refused(reason) = &outcome.cause else {
+            panic!("expected recorded start refusal")
+        };
+        assert!(outcome.exit.is_none());
+        reason.message.clone()
+    });
+    assert_eq!(
+        s.v.update(|_, cx| panel.read(cx).frame().status.unwrap().to_string()),
+        engine_message
+    );
+    s.v.update(|w, cx| panel.update(cx, |p, cx| p.rerun(w, cx)))
+        .unwrap();
+    std::future::poll_fn(|ctx| {
+        let mut latch = done.borrow_mut();
+        if latch.0 {
+            Poll::Ready(())
+        } else {
+            latch.1 = Some(ctx.waker().clone());
+            Poll::Pending
+        }
+    })
+    .await;
+    assert_eq!(started.borrow().len(), 2);
+    let rerun_journal = fs::read_to_string(journal_path).unwrap();
+    assert_eq!(rerun_journal, journal);
+    assert_eq!(
+        s.v.update(|_, cx| s.svc.runs().read(cx).snapshot().last.clone()),
+        Some(run)
+    );
+    drop(keep);
+    fs::remove_dir_all(temp).unwrap();
+    fs::remove_dir_all(s.root).unwrap();
 }

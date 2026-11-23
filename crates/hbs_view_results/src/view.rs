@@ -1,0 +1,488 @@
+use crate::{
+    LinkState, ResultsEvent, ResultsFrame, ResultsServices, ResultsViewError,
+    record::{self, Item, Items},
+    words,
+};
+use gpui::{
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
+    Window, canvas, div, prelude::*,
+};
+use hbs_runs::{EntryState, HistoryState, RunEntry, RunResults, Runs, RunsEvent};
+use hbs_ui::{
+    UiAppearance, focus_scope,
+    icons::Icon,
+    tree::{Tree, TreeEvent, TreeSource},
+};
+use hbs_workspace::{DocumentEvent, DocumentId, Documents, NavLineEvent, NavRequestId, Navigator};
+use std::{cell::Cell, collections::HashMap, path::Path, rc::Rc, sync::Arc};
+
+struct LineRequest {
+    number: NavRequestId,
+    row: usize,
+    path: Arc<Path>,
+}
+
+pub struct ResultsView {
+    services: ResultsServices,
+    appearance: Entity<UiAppearance>,
+    history: Entity<Tree>,
+    rows: Entity<Tree>,
+    history_rows: Rc<Items>,
+    displayed_history: Option<Arc<[RunEntry]>>,
+    rows_data: Rc<Items>,
+    base: Option<Items>,
+    record: Option<Arc<RunResults>>,
+    wanted: Option<Arc<Path>>,
+    pending: Option<LineRequest>,
+    aliases: Arc<HashMap<Arc<Path>, DocumentId>>,
+    generation: u64,
+    comparison: u64,
+    history_generation: u64,
+    frame: ResultsFrame,
+    painted: Rc<Cell<Option<usize>>>,
+    _subscriptions: Vec<Subscription>,
+}
+pub fn create_results(
+    services: ResultsServices,
+    appearance: Entity<UiAppearance>,
+    tab_index: isize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<ResultsView> {
+    cx.new(|cx| {
+        let history = cx.new(|cx| Tree::new("실행 이력 없음", appearance.clone(), tab_index, cx));
+        let rows = cx.new(|cx| Tree::new("고른 기록 없음", appearance.clone(), tab_index + 1, cx));
+        let subs = vec![
+            cx.subscribe_in(&history, window, ResultsView::history_event),
+            cx.subscribe_in(&rows, window, ResultsView::row_event),
+            cx.subscribe_in(&services.runs, window, ResultsView::run_event),
+            cx.subscribe_in(&services.documents, window, ResultsView::document_event),
+            cx.subscribe(&services.navigator, ResultsView::line_event),
+        ];
+        let state = services.runs.read(cx).snapshot().history.clone();
+        let mut view = ResultsView {
+            services,
+            appearance,
+            history,
+            rows,
+            history_rows: Rc::default(),
+            displayed_history: None,
+            rows_data: Rc::default(),
+            base: None,
+            record: None,
+            wanted: None,
+            pending: None,
+            aliases: Arc::default(),
+            generation: 0,
+            comparison: 0,
+            history_generation: 0,
+            frame: ResultsFrame {
+                history: None,
+                shown: None,
+                rows_built: None,
+                message: None,
+            },
+            painted: Rc::default(),
+            _subscriptions: subs,
+        };
+        view.set_history(state, cx);
+        view
+    })
+}
+impl ResultsView {
+    pub fn services(&self) -> &ResultsServices {
+        &self.services
+    }
+    pub fn frame(&self) -> ResultsFrame {
+        let mut f = self.frame.clone();
+        f.rows_built = self.painted.get();
+        f
+    }
+    pub fn show(
+        &mut self,
+        folder: Arc<Path>,
+        record: Arc<RunResults>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ResultsViewError> {
+        self.generation += 1;
+        self.comparison += 1;
+        self.pending = None;
+        self.wanted = Some(folder.clone());
+        self.aliases = Arc::default();
+        self.replace_record(Some(record.clone()), cx);
+        self.set_rows(Items::default(), cx);
+        self.frame.message = Some("찾는 중".into());
+        let g = self.generation;
+        let task = cx.background_spawn(async move { record::read(folder, &record, g) });
+        cx.spawn(async move |this, cx| {
+            let base = task.await;
+            this.update(cx, |this, cx| {
+                if this.generation != g {
+                    cx.background_spawn(async move { drop(base) }).detach();
+                    return;
+                }
+                this.base = Some(base.clone());
+                this.set_rows(base, cx);
+                this.frame.message = None;
+                this.compare(cx);
+            })
+            .ok();
+        })
+        .detach();
+        Ok(())
+    }
+    fn replace_record(&mut self, record: Option<Arc<RunResults>>, cx: &mut Context<Self>) {
+        let previous = std::mem::replace(&mut self.record, record);
+        let base = self.base.take();
+        cx.background_spawn(async move { drop((previous, base)) })
+            .detach();
+    }
+    fn set_rows(&mut self, items: Items, cx: &mut Context<Self>) {
+        self.frame.shown = items.shown.clone();
+        self.painted.set(None);
+        let items = Rc::new(items);
+        self.rows
+            .update(cx, |t, cx| t.set_source(items.clone(), cx));
+        let old = std::mem::replace(&mut self.rows_data, items);
+        let old = Rc::try_unwrap(old).ok();
+        cx.background_spawn(async move { drop(old) }).detach();
+        cx.notify();
+    }
+    fn compare(&mut self, cx: &mut Context<Self>) {
+        let Some(base) = self.base.clone() else {
+            return;
+        };
+        let Some(record) = self.record.clone() else {
+            return;
+        };
+        let documents = self.services.documents.read(cx);
+        let docs: Vec<_> = documents
+            .ids()
+            .into_iter()
+            .filter_map(|id| documents.snapshot(id))
+            .collect();
+        self.set_rows(base.clone(), cx);
+        self.comparison += 1;
+        let g = self.comparison;
+        let aliases = self.aliases.clone();
+        let task =
+            cx.background_spawn(async move { record::compare(base, &record, &docs, &aliases) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                if this.comparison != g {
+                    cx.background_spawn(async move { drop(result) }).detach();
+                    return;
+                }
+                this.set_rows(result, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+    pub fn go_to(
+        &mut self,
+        row: usize,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ResultsViewError> {
+        self.follow(row, cx)
+    }
+    fn follow(&mut self, n: usize, cx: &mut Context<Self>) -> Result<(), ResultsViewError> {
+        let previous = self.pending.take();
+        let row = self
+            .frame
+            .shown
+            .as_ref()
+            .and_then(|r| r.rows.get(n))
+            .ok_or_else(|| ResultsViewError::Unavailable("결과 행 없음".into()))?;
+        if !matches!(
+            row.link,
+            LinkState::Same(_) | LinkState::Moved(_) | LinkState::Searching
+        ) {
+            self.notice(words::link(&row.link), cx);
+            return Ok(());
+        }
+        if previous.as_ref().is_some_and(|p| p.row == n) {
+            self.pending = previous;
+            return Ok(());
+        }
+        let record = self
+            .record
+            .as_ref()
+            .ok_or_else(|| ResultsViewError::Unavailable("고른 기록 없음".into()))?;
+        let path: Arc<Path> = record::input_path(record, &row.step.input)
+            .ok_or_else(|| ResultsViewError::Unavailable("기록의 입력 경로를 정할 수 없음".into()))?
+            .into();
+        if !path.is_absolute() {
+            return Err(ResultsViewError::Unavailable(
+                "기록의 입력 경로가 절대 경로가 아님".into(),
+            ));
+        }
+        let recorded = record
+            .input_text(&row.step.input)
+            .map_err(|e| ResultsViewError::Unavailable(e.to_string().into()))?
+            .ok_or_else(|| ResultsViewError::Unavailable("실행한 바이트 없음".into()))?;
+        let number = self.services.navigator.update(cx, |nav, cx| {
+            nav.request_line(path.clone(), recorded, row.step.line, cx)
+        });
+        self.pending = Some(LineRequest {
+            number,
+            row: n,
+            path,
+        });
+        self.frame.message = None;
+        cx.notify();
+        Ok(())
+    }
+    fn line_event(&mut self, _: Entity<Navigator>, e: &NavLineEvent, cx: &mut Context<Self>) {
+        let NavLineEvent::Answered { number, result } = e else {
+            return;
+        };
+        let Some(pending) = self.pending.take_if(|p| p.number == *number) else {
+            return;
+        };
+        match result {
+            Ok((id, _line)) => {
+                if self.services.documents.read(cx).snapshot(*id).is_none() {
+                    self.notice("쓸 수 없음(문서가 닫힘)".into(), cx);
+                    return;
+                }
+                Arc::make_mut(&mut self.aliases).insert(pending.path, *id);
+                self.compare(cx);
+            }
+            Err(reason) => self.notice(reason.to_string(), cx),
+        }
+    }
+    fn notice(&mut self, text: String, cx: &mut Context<Self>) {
+        self.frame.message = Some(text.clone().into());
+        cx.emit(ResultsEvent::Notice(text.into()));
+        cx.notify();
+    }
+    fn set_history(&mut self, state: HistoryState, cx: &mut Context<Self>) {
+        self.history_generation += 1;
+        let generation = self.history_generation;
+        self.frame.history = Some(state.clone());
+        let entries = match &state {
+            HistoryState::Ready(entries) => Some(entries.clone()),
+            _ => None,
+        };
+        let task = cx.background_spawn(async move {
+            let rows: Vec<_> = match state {
+                HistoryState::NotRead => vec![Item::new("실행 이력 읽지 않음", Icon::Info)],
+                HistoryState::Reading => vec![Item::new("찾는 중", Icon::Search)],
+                HistoryState::Failed { out, detail } => vec![Item::new(
+                    format!("쓸 수 없음({}: {detail})", out.display()),
+                    Icon::Warning,
+                )],
+                HistoryState::Ready(entries) => entries
+                    .iter()
+                    .map(|entry| {
+                        let (word, icon) = match &entry.state {
+                            EntryState::Unreadable(e) => (e.to_string(), Icon::Warning),
+                            EntryState::Recorded { complete, exit } => (
+                                if *complete {
+                                    format!("종료 코드 {}", *exit as i32)
+                                } else {
+                                    format!(
+                                        "{} · 종료 코드 {}",
+                                        crate::RECORD_INCOMPLETE,
+                                        *exit as i32
+                                    )
+                                },
+                                if *complete { Icon::File } else { Icon::Warning },
+                            ),
+                        };
+                        Item::new(
+                            format!(
+                                "{} UTC · {} · {word}",
+                                entry.started_utc,
+                                entry.folder.display()
+                            ),
+                            icon,
+                        )
+                    })
+                    .collect(),
+            };
+            Items {
+                items: rows.into(),
+                shown: None,
+                generation,
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let items = task.await;
+            this.update(cx, |this, cx| {
+                if this.history_generation != generation {
+                    return;
+                }
+                this.history_rows = Rc::new(items);
+                this.displayed_history = entries;
+                this.history.update(cx, |tree, cx| {
+                    tree.set_source(this.history_rows.clone(), cx)
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+    fn history_event(
+        &mut self,
+        _: &Entity<Tree>,
+        e: &TreeEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let TreeEvent::Selected { id } = e else {
+            return;
+        };
+        let Some(index) = self.history_rows.position(id) else {
+            return;
+        };
+        let Some(entry) = self.displayed_history.as_ref().and_then(|e| e.get(index)) else {
+            return;
+        };
+        let folder = entry.folder.clone();
+        let unreadable = match &entry.state {
+            EntryState::Unreadable(e) => Some(e.to_string()),
+            EntryState::Recorded { .. } => None,
+        };
+        self.generation += 1;
+        self.comparison += 1;
+        self.pending = None;
+        self.replace_record(None, cx);
+        self.aliases = Arc::default();
+        self.set_rows(Items::default(), cx);
+        if let Some(reason) = unreadable {
+            self.wanted = Some(folder);
+            self.notice(reason, cx);
+            return;
+        }
+        self.wanted = Some(folder.clone());
+        self.frame.message = Some("찾는 중".into());
+        if let Err(e) = self
+            .services
+            .runs
+            .update(cx, |r, cx| r.open_record(&folder, cx))
+        {
+            self.wanted = None;
+            self.notice(e.to_string(), cx);
+        }
+        cx.notify();
+    }
+    fn row_event(
+        &mut self,
+        _: &Entity<Tree>,
+        e: &TreeEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let TreeEvent::Activated { id } = e
+            && let Some(i) = self
+                .rows_data
+                .position(id)
+                .and_then(|p| self.rows_data.items.get(p)?.result)
+            && let Err(e) = self.go_to(i, w, cx)
+        {
+            self.notice(e.to_string(), cx);
+        }
+    }
+    fn run_event(
+        &mut self,
+        _: &Entity<Runs>,
+        e: &RunsEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match e {
+            RunsEvent::Changed(s) => {
+                let unchanged = match (self.frame.history.as_ref(), &s.history) {
+                    (Some(HistoryState::Ready(a)), HistoryState::Ready(b)) => Arc::ptr_eq(a, b),
+                    (Some(a), b) => a == b,
+                    (None, _) => false,
+                };
+                if !unchanged {
+                    self.set_history(s.history.clone(), cx);
+                }
+            }
+            RunsEvent::Opened { folder, results }
+                if self.wanted.as_ref().is_none_or(|f| f == folder) =>
+            {
+                match results {
+                    Ok(r) => {
+                        let _ = self.show(folder.clone(), r.clone(), w, cx);
+                    }
+                    Err(e) => {
+                        self.wanted = None;
+                        self.notice(e.to_string(), cx);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn document_event(
+        &mut self,
+        _: &Entity<Documents>,
+        e: &DocumentEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match e {
+            DocumentEvent::Opened { .. } | DocumentEvent::Changed { .. } => self.compare(cx),
+            DocumentEvent::Closed { id } => {
+                Arc::make_mut(&mut self.aliases).retain(|_, open| open != id);
+                self.compare(cx);
+            }
+            _ => {}
+        }
+    }
+}
+impl EventEmitter<ResultsEvent> for ResultsView {}
+
+impl Focusable for ResultsView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.rows.focus_handle(cx)
+    }
+}
+impl Render for ResultsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let counted = self.painted.clone();
+        let rows = self.rows.clone();
+        let has = self.frame.shown.is_some();
+        focus_scope(
+            "results",
+            &self.focus_handle(cx),
+            self.appearance.read(cx).snapshot(),
+        )
+        .relative()
+        .size_full()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .children(self.frame.message.clone())
+        .child(
+            div()
+                .min_h_0()
+                .flex_1()
+                .flex()
+                .child(div().flex_1().min_w_0().child(self.history.clone()))
+                .child(div().flex_1().min_w_0().child(self.rows.clone())),
+        )
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |_, _, _, cx| counted.set(has.then(|| rows.read(cx).frame().constructed)),
+            )
+            .absolute()
+            .w(gpui::px(1.))
+            .h(gpui::px(1.)),
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/results/history_selection.rs"]
+mod history_selection;
