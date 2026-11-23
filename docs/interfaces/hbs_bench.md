@@ -1411,3 +1411,5 @@ desk3 relay1의 settings `{ baud = 9600, dtr = false, rts = false }`는 relay8�
 31.2절의 3단계 표면에 `Usb { transport, selection }`을 더한다. `TransportAddress`는 가변 길이 식별자와 위치를 소유해 Clone과 Hash를 구현한다.
 
 `serial:usb=VID:PID:SERIAL`과 `hid:usb=VID:PID:SERIAL`에서 VID·PID는 각각 16진 네 자리이고 정규형에서 대문자다. 시리얼의 대소문자는 보존한다. `serial:location=위치`와 `hid:location=위치`는 OS가 제공한 위치를 원문 그대로 구별한다. 위치와 시리얼은 1~1,024 UTF-8 바이트이며 제어 문자를 받지 않는다. 둘 이상의 후보가 동일 선택에 해당하면 열기를 거절한다. 명시한 주소로 만든 잠금 키는 unit과 프로필 이름에 영향을 받지 않는다. 서로 다른 주소 형태가 같은 장비에 닿는 한계는 여전히 기록한다.
+
+4단계 시리얼·HID 주소에 이어 SLCAN 프레임 형식, 자료 자리, 수신 전용 구독과 그 손작성 바이트 상대를 추가한다. 기술 파일의 문법과 거절 기준은 [표준 드라이버 계약 7.1절](hbs_driver_std.md#71-slcan의-명시적-표기와-수신-전용-구독)에 있다.
