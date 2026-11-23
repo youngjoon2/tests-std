@@ -6,6 +6,48 @@ use hbs_wire::{
 };
 use support::*;
 
+/// Executable expectations are grouped by rig scenario in the versioned hand transcript.
+fn rig_rows(case: &str) -> Vec<&'static str> {
+    let mut lines = include_str!("../../../../fixtures/s3/adapter/rig-journal.cases").lines();
+    assert_eq!(lines.next(), Some("hbs-adapter-rig-cases 1"));
+    let header = format!("case {case}");
+    assert!(lines.by_ref().any(|line| line == header), "{case}");
+    let rows: Vec<_> = lines
+        .take_while(|line| !line.starts_with("case "))
+        .collect();
+    assert!(!rows.is_empty());
+    rows
+}
+
+fn check_journal(case: &str, journal: &str, stderr: &str, exit: i64) {
+    let mut remaining = journal.lines();
+    for row in rig_rows(case) {
+        if let Some(line) = row.strip_prefix("expect ") {
+            assert!(
+                remaining.by_ref().any(|actual| actual == line),
+                "{case}: {line} in {journal}"
+            );
+        } else if let Some(code) = row.strip_prefix("expect_exit ") {
+            assert_eq!(exit, code.parse::<i64>().unwrap());
+        } else if let Some(prefix) = row.strip_prefix("forbid ") {
+            let forbidden = |line: &str| {
+                line == prefix
+                    || line
+                        .strip_prefix(prefix)
+                        .is_some_and(|tail| tail.starts_with(' '))
+            };
+            assert!(!journal.lines().any(forbidden));
+            assert!(
+                !stderr
+                    .lines()
+                    .any(|line| forbidden(line.strip_prefix("hbs-adapter: ").unwrap_or(line))),
+                "{stderr}"
+            );
+        } else {
+            panic!("unknown rig expectation {row}");
+        }
+    }
+}
 #[test]
 fn eof_replays_saved_order_from_idle_blocked_and_grace_and_reaps_the_process() {
     if supervised(
@@ -33,6 +75,16 @@ fn eof_replays_saved_order_from_idle_blocked_and_grace_and_reaps_the_process() {
         };
         let (code, journal, stderr, _) = finish(connection, events, journal);
         assert_eq!(code, 0, "{case}: {stderr}");
+        check_journal(
+            if case == "idle" {
+                "idle"
+            } else {
+                "blocked_or_grace"
+            },
+            &journal,
+            &stderr,
+            code,
+        );
         let safety: Vec<_> = journal
             .lines()
             .filter(|line| line.starts_with("safe "))
@@ -78,6 +130,7 @@ fn explicit_and_eof_share_refusal_reasons_and_continue_after_the_first_failure()
         Known::Known(SafeReasonKind::DeviceRejected)
     );
     let (code, journal, stderr, _) = finish(connection, events, journal);
+    check_journal("safe_failure", &journal, &stderr, code);
     assert_eq!(code, 71);
     assert_eq!(journal.matches("safe EXAMPLE1 a fail").count(), 2);
     assert_eq!(journal.matches("safe EXAMPLE1 b off").count(), 2);
@@ -287,11 +340,60 @@ fn stream_credit_and_mark_are_bounded_and_eof_is_independent_of_missing_credit()
     let (code, _, _, messages) = finish(connection, events, journal);
     assert_eq!(code, 0);
     assert_eq!(messages.len(), 2);
-    for (message, seq) in messages.into_iter().zip([2, 3]) {
-        let event = device::Event::decode(message.field("params").unwrap())
-            .unwrap()
-            .value;
-        assert_eq!(event.seq, seq);
+    let mut events = vec![first];
+    for message in messages {
+        events.push(
+            device::Event::decode(message.field("params").unwrap())
+                .unwrap()
+                .value,
+        );
+    }
+    for row in rig_rows("stream") {
+        let (field, expected) = row.split_once(' ').unwrap();
+        match field {
+            "expect_items" => {
+                let mut items = Vec::new();
+                for event in &events {
+                    for item in &event.items {
+                        let [(name, value)] = item.data.as_slice() else {
+                            panic!("expected one text value")
+                        };
+                        assert_eq!(name, "text");
+                        items.push(value.value.get());
+                    }
+                }
+                assert_eq!(
+                    items,
+                    expected
+                        .split_whitespace()
+                        .map(|word| format!(r#""{word}""#))
+                        .collect::<Vec<_>>()
+                );
+            }
+            "expect_seq" => assert_eq!(
+                events.iter().map(|e| e.seq).collect::<Vec<_>>(),
+                expected
+                    .split_whitespace()
+                    .map(|n| n.parse::<u64>().unwrap())
+                    .collect::<Vec<_>>()
+            ),
+            "expect_credit_per_message" => {
+                assert_eq!(expected.parse::<usize>().unwrap(), 1);
+                assert_eq!(events.len(), 3); // one initial credit plus two granted after the mark
+                assert!(events.iter().all(|e| e.items.len() == 1));
+            }
+            "expect_clock" => assert!(
+                events
+                    .iter()
+                    .flat_map(|e| &e.items)
+                    .all(|i| i.clock == Known::Known(hbs_schema::ClockName::Adapter))
+                    && expected == "adapter"
+            ),
+            "expect_through" => {
+                assert!(events.iter().all(|e| e.through.is_none()) && expected == "absent")
+            }
+            _ => panic!("unknown stream expectation {row}"),
+        }
     }
     let (mut connection, events, journal) = launch("stream");
     open(&mut connection, "EXAMPLE1", OpenMode::Normal);
@@ -438,7 +540,14 @@ fn tunnel_input_unblocks_device_io_and_values_keep_adapter_time_and_raw_error_by
     );
     assert_eq!(
         raw.data.detail.as_deref(),
-        Some("unparsed reply; received_hex=00ff0d0a")
+        Some(
+            rig_rows("raw_error")
+                .as_slice()
+                .first()
+                .unwrap()
+                .strip_prefix("expect_detail ")
+                .unwrap()
+        )
     );
     let (code, journal, _, messages) = finish(connection, events, journal);
     assert_eq!(code, 0);
@@ -464,6 +573,7 @@ fn an_uncancellable_callback_hits_the_process_deadline_without_overlapping_safet
     );
     entered(&mut events);
     let (code, journal, stderr, _) = finish(connection, events, journal);
+    check_journal("uncancellable", &journal, &stderr, code);
     assert_eq!(code, 72);
     assert!(journal.contains("invoke EXAMPLE1 c1 uncancellable"));
     assert!(!journal.contains("released c1"));
@@ -579,4 +689,31 @@ fn safe_only_refuses_a_verb_on_its_saved_channel() {
     let (code, journal, _, _) = finish(connection, events, journal);
     assert_eq!(code, 0);
     assert!(!journal.contains("invoke EXAMPLE1 c1"));
+}
+
+#[test]
+fn overflowing_a_lossless_stream_runs_stored_safety_before_exit() {
+    if supervised("serving::overflowing_a_lossless_stream_runs_stored_safety_before_exit") {
+        return;
+    }
+    let (mut connection, events, journal) = launch("overflow");
+    open(&mut connection, "EXAMPLE1", OpenMode::Normal);
+    plan(&mut connection, "EXAMPLE1", &[("a", "off", 0, 0)]);
+    let _request = pending(
+        &mut connection,
+        Method::DeviceSubscribe,
+        &device::Subscribe {
+            device: "EXAMPLE1".into(),
+            endpoint: "supply".into(),
+            stream: "alarm".into(),
+            channel: Some("a".into()),
+            credit: 0,
+        },
+    );
+    // Leave stdin open. Only loss of the stream can take the rig through saved safety and exit.
+    let exit = block_on(connection.wait()).unwrap().code.unwrap();
+    assert_eq!(exit, i64::from(hbs_adapter::AdapterExit::Io.code()));
+    let (_, journal, diagnostics, _) = finish(connection, events, journal);
+    assert!(journal.contains("safe EXAMPLE1 a off"));
+    assert!(diagnostics.contains("eof-safe end"));
 }

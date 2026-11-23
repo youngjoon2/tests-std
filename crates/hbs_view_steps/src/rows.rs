@@ -7,9 +7,9 @@ use hbs_plan::{
     Count, Lane, MarkMode, PlanValue, Projected, ProjectedKind, ProjectedMark, ProjectedWindow,
     SourceMap, WindowAnchor,
 };
-use hbs_schema::Value;
 use hbs_text::{LineId, TextDocument};
 use hbs_ui::tree::{TreeRow, TreeSource};
+use hbs_workspace::value_text as literal;
 use hbs_workspace::{
     DocumentAnalysis, PlanAnchor, plan_interval_text as interval, plan_length_text as length,
 };
@@ -598,28 +598,6 @@ fn plan_value(value: &PlanValue) -> String {
         other => format!("이 버전이 모르는 값 {other:?}"),
     }
 }
-fn literal(value: &Value) -> String {
-    match value {
-        Value::Quantity(value) => value.to_string(),
-        Value::Int(value) => value.to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Text(value) => format!("{value:?}"),
-        Value::Word(value) | Value::Role(value) => value.as_str().to_owned(),
-        Value::Address(value) => format!("0x{value:X}"),
-        Value::Path(value) => format!("'{value}'"),
-        Value::Unit(value) => value.symbol.clone(),
-        Value::Bytes(bytes) => format!(
-            "hex\"{}\"",
-            bytes
-                .iter()
-                .map(|byte| format!("{byte:02X}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        ),
-        other => format!("이 버전이 모르는 값 {other:?}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

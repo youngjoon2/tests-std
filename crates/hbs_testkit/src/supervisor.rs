@@ -1,7 +1,7 @@
 //! The bounded supervisor (TS-11): one test case runs again as a worker process inside an
 //! owned Windows job, and the supervising test passes only when that worker passed.
 //!
-//! Rewritten from the salvaged pre-pivot supervisor (`legacy\salvage\supervisor\`): the fixed
+//! Rewritten from the test supervisor of the stand-in crate at tag `pre-pivot`: the fixed
 //! limits became [`Limits`], the completion-message wait became a member-list wait
 //! (`job.rs`), and the async helper is gone.
 

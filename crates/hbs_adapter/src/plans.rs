@@ -280,9 +280,7 @@ impl SavedPlans {
             .collect();
         for (device_index, item_index, item) in entries {
             let device = &self.devices[device_index].opened.device;
-            let due = origin
-                .checked_add(Duration::from_millis(item.delay_ms))
-                .ok_or(AdapterError::InvalidLimits)?;
+            let due = item_due(origin, item.delay_ms)?;
             let deadline = run.wait(due)?;
             let outcome = if Instant::now() >= deadline {
                 SafeItemOutcome::NotCommanded(SafeReason {
@@ -331,6 +329,12 @@ impl SavedPlans {
             })
             .collect())
     }
+}
+
+pub(crate) fn item_due(origin: Instant, delay_ms: u64) -> Result<Instant, AdapterError> {
+    origin
+        .checked_add(Duration::from_millis(delay_ms))
+        .ok_or(AdapterError::InvalidLimits)
 }
 
 #[cfg(test)]

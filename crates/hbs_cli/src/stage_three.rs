@@ -1,4 +1,4 @@
-//! Contract 52 host entry points. Equipment opening remains gated until S3-ON.
+//! Contract 52 host entry points. Equipment access follows the safety gate.
 
 use std::{
     io::{BufRead, Write},

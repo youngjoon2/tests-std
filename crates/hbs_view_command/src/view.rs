@@ -295,7 +295,7 @@ impl CommandView {
                     "분석한 인자 범위와 원문이 다름".to_owned()
                 }
             }));
-            self.frame.message = Some(crate::state::label(&self.frame.state).into());
+            self.frame.message = Some(self.frame.state.label().into());
             cx.notify();
             return Ok(());
         }
@@ -415,7 +415,7 @@ impl CommandView {
             CommandTarget::NoSelection => "선택 없음".into(),
             CommandTarget::NotACommand => "명령 줄 아님".into(),
             CommandTarget::Pending { .. } | CommandTarget::Command { .. } => {
-                crate::state::label(&self.frame.state).into()
+                self.frame.state.label().into()
             }
         });
     }
@@ -536,7 +536,7 @@ impl CommandView {
                         "이 버전이 모르는 값 {other:?}"
                     ))),
                 };
-                self.frame.message = Some(crate::state::label(&self.frame.state).into());
+                self.frame.message = Some(self.frame.state.label().into());
                 cx.notify();
             }
         }
@@ -614,7 +614,7 @@ impl CommandView {
                 self.frame.request = None;
                 self.frame.vendor_specific = false;
                 self.frame.state = DerivedState::Unavailable(Arc::from("문서가 닫힘"));
-                self.frame.message = Some(crate::state::label(&self.frame.state).into());
+                self.frame.message = Some(self.frame.state.label().into());
                 cx.notify();
             }
             _ => {}
@@ -641,8 +641,8 @@ impl Render for CommandView {
                 hbs_ui::StatusTone::Hint,
             ),
             _ => {
-                let (icon, tone) = crate::state::icon(&self.frame.state);
-                (crate::state::label(&self.frame.state), icon, tone)
+                let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
+                (self.frame.state.label(), icon, tone)
             }
         };
         let badge =

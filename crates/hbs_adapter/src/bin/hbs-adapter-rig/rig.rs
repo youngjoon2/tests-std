@@ -279,6 +279,12 @@ impl Device for Rig {
         self.shared
             .journal
             .line(&format!("subscribe {} {subscription}", request.device))?;
+        if self.case == "overflow" {
+            for _ in 0..=hbs_adapter::DRIVER_OUTPUT_SLOTS {
+                self.sample(subscription, "\"one\"")?;
+            }
+            return Ok(());
+        }
         if self.case != "stream" {
             return Err(DeviceError {
                 kind: ErrorKind::Unsupported,
@@ -300,12 +306,12 @@ pub(super) fn run() -> Result<i32, String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let after_owner = args.len() == 5 && args[4] == "--after-owner-exit";
     if (args.len() != 4 && !after_owner) || args[0] != "--case" || args[2] != "--journal" {
-        return Err("usage: --case <idle|blocked|grace|safe-failure|stream> --journal <absolute new file under target>".into());
+        return Err("usage: --case <idle|blocked|grace|safe-failure|stream|overflow> --journal <absolute new file under target>".into());
     }
     let case = args[1].to_str().ok_or("case is not UTF-8")?.to_owned();
     if !matches!(
         case.as_str(),
-        "idle" | "blocked" | "grace" | "safe-failure" | "stream"
+        "idle" | "blocked" | "grace" | "safe-failure" | "stream" | "overflow"
     ) {
         return Err("unknown rig case".into());
     }

@@ -1,5 +1,5 @@
 //! Human-readable declared values. No input parsing or limit calculation happens here.
-use hbs_schema::{Severity, UnitTable, Value, ValueType};
+use hbs_schema::{Severity, UnitTable, ValueType};
 
 pub(crate) fn severity(value: Severity) -> &'static str {
     match value {
@@ -9,27 +9,7 @@ pub(crate) fn severity(value: Severity) -> &'static str {
         Severity::Unresolved => "풀리지 않음",
     }
 }
-pub(crate) fn value(value: &Value) -> String {
-    match value {
-        Value::Quantity(value) => value.to_string(),
-        Value::Int(value) => value.to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Text(value) => format!("{value:?}"),
-        Value::Word(value) | Value::Role(value) => value.as_str().to_owned(),
-        Value::Address(value) => format!("0x{value:X}"),
-        Value::Path(value) => format!("'{value}'"),
-        Value::Unit(value) => value.symbol.clone(),
-        Value::Bytes(bytes) => format!(
-            "hex\"{}\"",
-            bytes
-                .iter()
-                .map(|byte| format!("{byte:02X}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        ),
-        other => format!("이 버전이 모르는 값 {other:?}"),
-    }
-}
+pub(crate) use hbs_workspace::value_text as value;
 pub(crate) fn value_type(value: &ValueType, units: &UnitTable) -> String {
     match value {
         ValueType::Quantity(dimension) => units
@@ -117,6 +97,7 @@ pub(crate) fn effects(effects: &hbs_catalog::Effects) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hbs_schema::Value;
     /// F1/E6: catches implementation debug names used in place of domain values and fixed labels.
     #[test]
     fn declared_values_and_severities_use_product_words() {

@@ -257,7 +257,7 @@ impl StepsView {
         } else {
             DerivedState::Stale
         };
-        self.frame.message = Some(crate::state::label(&self.frame.state).into());
+        self.frame.message = Some(self.frame.state.label().into());
         self.frame.layer = analysis.as_ref().and_then(|a| match &a.layers[2] {
             hbs_workspace::LayerState::Unavailable(reason)
                 if a.layers[..2]
@@ -347,7 +347,7 @@ impl StepsView {
         self.frame.cards = prepared.built.cards.clone();
         self.frame.key = self.analysis.as_ref().map(|analysis| analysis.key);
         self.frame.state = crate::state::state(self.analysis.as_deref(), self.now.as_ref());
-        self.frame.message = Some(crate::state::label(&self.frame.state).into());
+        self.frame.message = Some(self.frame.state.label().into());
         self.frame.highlighted = None;
         let old = (
             self.built.replace(prepared.built),
@@ -732,7 +732,7 @@ impl StepsView {
             AnalysisEvent::Stale { id } if *id == self.document => {
                 self.now = self.services.analysis.read(cx).now(*id);
                 self.frame.state = crate::state::state(self.analysis.as_deref(), self.now.as_ref());
-                self.frame.message = Some(crate::state::label(&self.frame.state).into());
+                self.frame.message = Some(self.frame.state.label().into());
                 cx.notify();
             }
             _ => {}
@@ -765,7 +765,7 @@ impl StepsView {
                 self.now = None;
                 self.clear(cx);
                 self.frame.state = DerivedState::Unavailable(Arc::from("문서가 닫힘"));
-                self.frame.message = Some(crate::state::label(&self.frame.state).into());
+                self.frame.message = Some(self.frame.state.label().into());
                 cx.notify();
             }
             _ => {}
@@ -782,8 +782,8 @@ impl Render for StepsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let focus = self.tree.focus_handle(cx);
-        let status: SharedString = crate::state::label(&self.frame.state).into();
-        let (icon, tone) = crate::state::icon(&self.frame.state);
+        let status: SharedString = self.frame.state.label().into();
+        let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
         let badge =
             hbs_ui::StatusLabel::new(status.clone(), icon, tone, self.appearance.clone()).ok();
         let notice = self

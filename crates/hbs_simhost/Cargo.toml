@@ -18,9 +18,7 @@ name = "hbs-sim-faults"
 path = "src/bin/hbs-sim-faults/main.rs"
 
 [dependencies]
-hbs_text.workspace = true
 hbs_schema.workspace = true
-hbs_script.workspace = true
 hbs_catalog.workspace = true
 hbs_bench.workspace = true
 hbs_sim.workspace = true
@@ -31,6 +29,7 @@ hbs_files.workspace = true
 futures = { workspace = true, features = ["executor"] }
 
 [dev-dependencies]
+hbs_text.workspace = true
 hbs_testkit.workspace = true
 hbs_catalog = { workspace = true, features = ["fixtures"] }
 hbs_bench = { workspace = true, features = ["fixtures"] }

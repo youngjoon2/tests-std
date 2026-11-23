@@ -100,6 +100,79 @@ fn dont_save_quits_only_after_the_ui_state_write_answered(cx: &mut TestAppContex
     scratch.finish();
 }
 
+/// Saving while the editor still owns the preedit writes the committed syllable once.
+#[gpui::test]
+fn save_includes_a_pending_hangul_syllable(cx: &mut TestAppContext) {
+    use gpui::EntityInputHandler;
+    let scratch = ScratchApp::new("hbstudio-save-composition");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    let path = scratch.project_path("README.md");
+    let id = open(&mut h, &path);
+    let editor = h.read(|assembly, cx| {
+        let tab = assembly.tab_of(id).unwrap();
+        let view = assembly.source_view(&tab).unwrap();
+        hbs_view_source::fixtures::widget::editor_of(view.read(cx))
+    });
+    let mut main = h.main_window();
+    main.draw();
+    main.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.replace_and_mark_text_in_range(None, "한", Some(1..1), window, cx);
+            assert!(editor.composition().is_some());
+        })
+    });
+    main.key("ctrl-s");
+    assert!(main.update(|_, cx| editor.read(cx).composition().is_some()));
+    let shell = super::shell(&h);
+    main.update(|window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.run_command(hbs_shell::COMMAND_TAB_SAVE, window, cx)
+        })
+    })
+    .unwrap();
+    h.settle();
+    assert_eq!(
+        scratch.read(&path).unwrap(),
+        "한# 예제 프로젝트\n\n벤치 시험 둘.\n".as_bytes()
+    );
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// A previous layout write and the final session write must both finish before quit.
+#[gpui::test]
+fn closing_during_a_prior_layout_write_waits_for_the_final_session(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-close-queued-layout");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    open(&mut h, &scratch.project_path("README.md"));
+    let log = Log::quit_order(&mut h);
+    let store = h.read(|assembly, _| assembly.models().ui_state().clone());
+    h.cx.update(|cx| {
+        store.update(cx, |store, cx| {
+            store.save(
+                hbs_workspace::UiState {
+                    layout: None,
+                    layout_rejected: None,
+                    recent_folders: Vec::new(),
+                    session: None,
+                },
+                cx,
+            );
+            assert!(!store.idle());
+        })
+    });
+    request_close(&mut h);
+    h.settle();
+    assert_eq!(log.take(), ["ui state saved", "ui state saved", "quit"]);
+    let bytes = scratch.read(&scratch.ui_state_file()).unwrap();
+    assert!(std::str::from_utf8(&bytes).unwrap().contains("README.md"));
+    drop(h);
+    scratch.finish();
+}
+
 /// Catches `모두 저장` whose saves all write but that does not quit (for example a report of a
 /// save given before the tab's dirty mark was cleared), or that quits before the writes.
 #[gpui::test]

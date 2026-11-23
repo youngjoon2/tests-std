@@ -276,8 +276,7 @@ pub fn demo_pack_entry() -> PackEntry {
 /// id order; the unit table [`units_demo`] and its one declaration `rpm` with the pack `demo`
 /// as the pack unit declarations (`hbs_catalog.md` 23.13: the std files declare none); the pin
 /// `demo.fan = 1`; the group command [`demo_spin_up`] beside the member commands; and the one
-/// problem that says the user place was not read (no user place given to the loader, as the app
-/// before S3-GW2 loads, S3-C decisions 6.3).
+/// problem that says the user place was not read (no user place given to the loader).
 pub fn registry_demo() -> Registry {
     Registry::assemble_with(Content {
         pack_units: vec![(type_name("demo"), rpm_declaration())],

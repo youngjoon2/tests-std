@@ -391,6 +391,23 @@ pub mod record {
 
 `hbs_run_store.md` 11절의 프로젝트 안 기록 자리 `.hbstudio\runs\`와 한 `out`에 여러 실행이 동시에 쓰는 일은 묶음 B가 아니다: 그 문서에서 열린 채로 3단계를 가리킨다(결정 57절의 4).
 
+### 14.2 묶음 C의 동결 (계약 33, ACC-3.13, 3단계 끝)
+
+3단계 안전 관문을 통과한 묶음 C의 바이트와 소비 범위를 아래에 기록한다. 장비 프로토콜 판과 기록 판은 1이다. 동결한 A·B의 바이트와 기준 파일은 14절과 14.1절을 따른다.
+
+| 범위 | 동결한 내용 | 검증 근거 |
+|---|---|---|
+| 33a, 33b 장비 | 안전·kick·흐름·일반 송신의 우선순위, `device.cancel`, `device.kick`, `device.health`, `tunnel.write`, `tunnel.read`의 방향과 몸. 초기화 답의 `eof_deadline_ms?`, `latency_bound_ms?`, 열기 답의 `received?`, `control_lines?`, 채널 안전 답의 `reason?`과 그 원문·생략 규칙. 24절, 28절과 계약 31의 kick 칸 | `hbs_wire/tests/bundle_c`의 독립 바이트, `hbs_adapter/tests/serving`의 취소·안전 이유·실패 뒤 다음 채널, `hbs_driver_std/tests/runtime`의 요청과 응답, `hbs_cli/tests/pack_commands`의 양방향 터널과 EOF 안전 바이트 |
+| 33c, 33d 엔진 제어 | 25절의 악수·종료, 시작·정지, 심장박동, 진행·credit·끝 알림. 오류 종류·철자와 선택 필드, 처음 진행과 합침, 흐름과 종료 순서, 25.4절의 가변 필드 가림. 시작 응답 유실은 클라이언트의 `결과 불명`이며 시작을 재전송하지 않는다 | `fixtures/s3/transcripts`의 손 대화록과 대본, `hbs_cli/tests/control`의 실제 엔진, `hbs_engine_client/tests/real`과 `tests/replay`, `hbstudio/tests/run`의 실제 시뮬레이션 제어 세션 |
+| 3단계 실행 기록 | 26절의 머리·역할·신원·Job·능력별 검증 수준, 안전 결과와 끝 상태 이유, 미지 사건 필드의 원문, 미실행 단계와 차단 원인, 정적 거절과 기록 실패, 가드 거절의 넓힘. 새 줄 `arm`, `pause`, `ladder`, `connection`, `control_lost`, `journal_failure`, `node_error` 및 그 줄의 시계·원천·선택 값 | `fixtures/s3/runs`의 손 기록과 `hbs_wire/tests/stage_three_record`의 양방향 바이트, `hbs_cli/tests/control`의 실제 실행 기록. 개별 변형 줄의 검증 범위는 26.3절과 27절 |
+
+**이름 붙은 한계**
+
+1. 값이 있는 `control_lines` 네 비트는 `fixtures/s3/transcripts/variants.lines`와 코덱에서 검증했다. 제품 드라이버의 터널 시험은 멤버의 부재를 검증했다. 값을 가진 실제 COM 열기 응답이 드라이버에서 탐침까지 전달되는지는 소유자 확인 필요(장비 없음)다. 실장비 미검증.
+2. 워치독·건강 질의를 선언한 손 기술 파일은 제품 드라이버 프로세스에서 kick 바이트와 건강 응답 세 종류를 검증했다. 제품에 실린 템플릿과 demo의 적합성에서 kick 선언이 없으면 전송할 kick 바이트가 없다. 건강 질의 선언이 없는 어댑터는 장비 IO 없이 `unknown`과 이유를 답한다. 실제 계측기의 워치독 주기와 건강 응답은 실장비 미검증이다.
+
+**자라는 규칙**은 등록부 5절, 14절과 ADR 0032 I를 따른다. 4단계는 소비자가 생길 때 `driver.discover`, 벤치 세션 제어와 “안전 상태로”를 더하고 그 단계 끝에 동결한다. 5단계는 디버그 메시지를 더하고 그 단계 끝에 동결한다. 새 메서드·기록 줄·선택 멤버는 계약 변경으로 추가하며 기존 바이트와 판을 보존한다. 공개 안정 선언은 소유자의 실장비 검증 뒤에 한다.
+
 ## 15. 만든 방법
 
 - 대화록은 계획 1.3절의 시간표, 3.8절의 표, 이 문서 7절의 모양에서 썼다. 반복되는 줄은 메시지 하나마다 도우미 하나를 둔 짧은 셸 스크립트로 적었고(`printf`), 값은 그 스크립트에 손으로 적었다. 기준 기록을 읽어 옮기지 않았고 제품 코드를 부르지 않았다. 그 뒤에 기록과 견주었다(아래 시험).
@@ -953,7 +970,7 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 - a2의 W-3 맞춤은 시뮬레이터와 CLI의 C 호출 부재를 명시했다. S3-N4w는 `WireError`의 단계 오류를 없애면서 `hbs_cli/src/text.rs`, `why.rs`, `hbs_simhost/src/text.rs`의 해당 갈래와 그 글 시험을 함께 지웠다. 프로세스의 C 요청 처리는 S3-F1·S3-N4l 이후의 몫이다.
 - 시뮬레이터의 kick·health 본문은 S3-F1의 30.3절에서 쌍둥이의 watchdog 선언에 대어 만든다. kick마다 stderr를 쌓지 않는다. 건강 판단과 주기는 32a·32b가 정하며 이 행이 먼저 구현하지 않는다.
 - 추가 접점 맞춤: 메서드 표만 넓히면 `hbs_cli/src/intake.rs`의 일반 방향·칸 조건이 터널도 Normal로 받아 기존 분류 시험이 실패한다. S3-X 범위와 판정 24절의 5로 이 연결이 `DeviceEvent`만 받는 경계를 명시했다(`hbs_cli.md` 21.3절). 터널을 아직 지원하지 않는 연결은 이전과 같이 Lossy이고, 시험의 기존 기대와 기준 바이트는 그대로다. 적합성 분류는 32b가 따로 만든다.
-- 프로세스를 지나지 못할 수 있는 멤버: COM 제어선 보고(실장비 미검증), 선언한 템플릿이 없을 때 kick·health. 묶음 C 동결 때 이름 붙은 한계로 기록한다. `driver.discover`, 디버그, 벤치 제어는 이 표에 없다.
+- 값이 있는 COM 제어선 보고와 선언이 없는 kick·health의 검증 범위는 묶음 C 동결 기록(14.2절)에 있다. `driver.discover`, 디버그, 벤치 제어는 이 표에 없다.
 
 ## 25. 엔진 제어 프로토콜 (계약 33c, S3-C2a a2)
 

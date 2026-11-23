@@ -136,7 +136,7 @@ pub fn std_pack_entry() -> PackEntry {
 }
 
 /// The registry `build` makes from the std pack in the product place, without a project file
-/// and without a user place given to the loader (the app before S3-GW2, S3-C decisions 6.3):
+/// and without a user place given to the loader:
 /// the pack `std` (`Product`), its six types in type id order, the product units (the std files
 /// declare none), no pin, and the one problem that says the user place was not read.
 pub fn std_registry() -> Registry {
@@ -659,8 +659,7 @@ fn known(fixture: &str, text: &str) -> Digest {
 }
 
 /// The pin branch of the lookups (`hbs_catalog.md` 23.2) on a registry whose pinned major no
-/// type has. No fixture registry is such a registry, and the tests outside the crate cannot
-/// make one (`build` is the stage stub until S2-N6). The test sits here because only this
+/// type has. The test sits here because only this
 /// folder of the crate may name fixtures (`tools/README.md`, fixture paths).
 #[cfg(test)]
 mod tests {

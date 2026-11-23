@@ -27,6 +27,87 @@ mod tests {
         device::{Log, LogLevel, TunnelAddress, TunnelWrite},
     };
 
+    #[test]
+    fn safety_round_hand_cases_use_the_ingress_clock_for_requests_and_eof() {
+        use std::time::Duration;
+        let base = Instant::now();
+        let at = |s: &str| base + Duration::from_millis(s.parse().unwrap());
+        let mut lines = include_str!("../../../fixtures/s3/adapter/safety-round.cases").lines();
+        assert_eq!(lines.next(), Some("hbs-safety-round 1"));
+        let mut dispatch = Dispatch::<()>::new();
+        let mut observed = None;
+        for line in lines.filter(|line| !line.is_empty() && !line.starts_with('#')) {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            match fields.as_slice() {
+                ["case", _] => {
+                    assert!(observed.is_none());
+                    dispatch = Dispatch::new();
+                }
+                ["receive", ms, operation, args @ ..] => {
+                    assert!(observed.is_none());
+                    let received = at(ms);
+                    let origin = if *operation == "eof" {
+                        dispatch.lose(AdapterExit::Io, "hand EOF", received);
+                        let Signal::Loss(loss) = block_on(dispatch.next(true)) else {
+                            panic!("{line}")
+                        };
+                        Some(loss.round)
+                    } else {
+                        let method = match *operation {
+                            "safe" => Method::DeviceSafe,
+                            "kick" => Method::DeviceKick,
+                            "cancel" => Method::DeviceCancel,
+                            "credit" => Method::DeviceCredit,
+                            "invoke" => Method::DeviceInvoke,
+                            _ => panic!("unknown operation {line}"),
+                        };
+                        let intake = include_str!("../tests/contract/data/intake.lines");
+                        let session = include_str!(
+                            "../../../fixtures/s2/transcripts/a_fail_current.transcript"
+                        );
+                        let message = intake
+                            .lines()
+                            .skip(1)
+                            .chain(session.lines().filter_map(|line| line.strip_prefix("> ")))
+                            .map(|line| Message::parse(line.as_bytes()).unwrap())
+                            .find(|message| match &message.kind {
+                                MessageKind::Request { method: name, .. } => {
+                                    name == method.as_str()
+                                        && method.kind() == hbs_wire::device::MessageKind::Request
+                                }
+                                MessageKind::Notification { method: name } => {
+                                    name == method.as_str()
+                                        && method.kind()
+                                            == hbs_wire::device::MessageKind::Notification
+                                }
+                                _ => false,
+                            })
+                            .expect("hand transcript with the requested envelope");
+                        dispatch.push(message, received);
+                        let Signal::Incoming(incoming) = block_on(dispatch.next(true)) else {
+                            panic!("{line}")
+                        };
+                        incoming.round
+                    };
+                    if let Some(origin) = origin {
+                        let delay = match args {
+                            [_, delay] => delay.parse().unwrap(),
+                            [] if *operation == "eof" => 0,
+                            _ => panic!("bad safety input {line}"),
+                        };
+                        let due = crate::plans::item_due(origin, delay).unwrap().max(received);
+                        observed = Some((origin, due));
+                    }
+                }
+                ["expect", origin, earliest] => {
+                    assert_eq!(observed.take(), Some((at(origin), at(earliest))), "{line}")
+                }
+                _ => panic!("bad hand row {line}"),
+            }
+        }
+        assert!(observed.is_none());
+    }
+
     fn tunnel() -> DriverOutput {
         DriverOutput::Tunnel(TunnelWrite {
             tunnel: TunnelAddress::parse("tunnel:EXAMPLE").unwrap(),

@@ -1,7 +1,6 @@
 use hbs_plan::{Length, WindowAnchor};
 
-pub const PLAN_POSITION: &str = "계획";
-pub const PLAN_CLOCK: &str = "상대";
+pub use hbs_workspace::{PLAN_CLOCK, PLAN_POSITION};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {

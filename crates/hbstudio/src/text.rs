@@ -13,17 +13,20 @@
 //! and system text), and the few notices of the assembly's own refusals (`hbstudio.md` 49.19,
 //! the readings of package S2-G7).
 
-use std::fmt::{Debug, Display};
+use std::fmt::Display;
 use std::path::Path;
 
 use gpui::SharedString;
 use hbs_shell::ShellError;
-use hbs_text::EditError;
 use hbs_ui::modal::{ModalError, ModalSpec};
+use hbs_workspace::document_words::{NOT_OPEN, SAVE_RUNNING, step_cause_text};
+pub use hbs_workspace::document_words::{
+    UNKNOWN_VALUE, io_text, open_error_text, save_cause_text, unknown_text,
+};
 use hbs_workspace::{
-    CreateError, CreateFailure, FolderError, IoFailure, KnownFolder, Leftover, OpenError,
-    ProjectError, ReloadError, SaveError, SaveStep, UiStateFault, UiStateLoad, UiStateSaveFailure,
-    UiStateTextError, UiStateWriteFailure,
+    CreateError, CreateFailure, FolderError, IoFailure, KnownFolder, OpenError, ProjectError,
+    ReloadError, SaveError, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateTextError,
+    UiStateWriteFailure,
 };
 
 use crate::status::STATUS_SAVE_FAILED;
@@ -41,9 +44,6 @@ pub const CHANGED_ON_DISK_OVERWRITE: usize = 1;
 /// The index of `취소`: the answer focused when the question opens and the one `escape`
 /// chooses; it does nothing.
 pub const CHANGED_ON_DISK_CANCEL: usize = 2;
-
-/// The phrase of a value this version does not know (`ux.md` 3, FB-2).
-pub const UNKNOWN_VALUE: &str = "이 버전이 모르는 값";
 
 /// The message of the changed-on-disk question for the tab title `title`:
 /// `'{title}'이(가) 다른 프로그램에서 바뀌었습니다.` (plan 7.4).
@@ -67,49 +67,6 @@ pub fn changed_on_disk_prompt(title: &str) -> Result<ModalSpec, ModalError> {
         CHANGED_ON_DISK_CANCEL,
         CHANGED_ON_DISK_CANCEL,
     )
-}
-
-/// The cause a system failure shows: its message without the white space around it; when
-/// that is empty, `시스템 오류 {code}`; when there is no code either, the kind's spelling.
-/// The message is shown as given and nobody reads meaning from it (ER-2).
-pub fn io_text(failure: &IoFailure) -> String {
-    let message = failure.message.trim();
-    if !message.is_empty() {
-        message.to_owned()
-    } else if let Some(code) = failure.os_code {
-        format!("시스템 오류 {code}")
-    } else {
-        format!("{:?}", failure.kind)
-    }
-}
-
-/// `이 버전이 모르는 값 {Debug}` for a variant this version does not know (FB-2).
-pub fn unknown_text(value: &impl Debug) -> String {
-    format!("{UNKNOWN_VALUE} {value:?}")
-}
-
-/// Why a file could not be opened or read again: `절대 경로가 아님`, the system's cause,
-/// `UTF-8이 아님: {n}바이트째`, `한도를 넘음: {bytes}바이트, 한도 {limit}바이트` (ER-6),
-/// `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트` (GD-21, ADR 0029), and for a reload
-/// the buffer refused because it has no number left `버퍼에 남은 번호가 없음` (S2-CG decisions 21
-/// item 5). Another refusal of the buffer, and a variant this version does not know, keep the
-/// FB-2 form.
-pub fn open_error_text(error: &OpenError) -> String {
-    match error {
-        OpenError::NotAbsolute => "절대 경로가 아님".to_owned(),
-        OpenError::Io(failure) => io_text(failure),
-        OpenError::InvalidUtf8 { valid_up_to, .. } => {
-            format!("UTF-8이 아님: {}바이트째", valid_up_to + 1)
-        }
-        OpenError::TooLarge { bytes, limit } => {
-            format!("한도를 넘음: {bytes}바이트, 한도 {limit}바이트")
-        }
-        OpenError::LineTooLong { line, bytes, limit } => {
-            format!("줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트")
-        }
-        OpenError::Buffer(EditError::Exhausted) => "버퍼에 남은 번호가 없음".to_owned(),
-        other => unknown_text(other),
-    }
 }
 
 /// The notice of a file that did not open: `열지 못함: {path}: {원인}` (plan 7.4 item 2).
@@ -147,24 +104,6 @@ pub fn create_refused_text(path: &Path, error: &CreateError) -> String {
         other => unknown_text(other),
     };
     format!("만들지 못함: {}: {cause}", path.display())
-}
-
-/// Why a save did not write (`ux.md` 1, 4.7): `디스크의 파일이 바뀜`, `저장이 이미 도는 중`,
-/// `열려 있지 않은 문서`, or the step and the system's cause; a temporary file the failed save
-/// could not remove is named after ` · `: `남은 임시 파일 {path}: {원인}`.
-pub fn save_cause_text(error: &SaveError) -> String {
-    match error {
-        SaveError::UnknownDocument => NOT_OPEN.to_owned(),
-        SaveError::InProgress => SAVE_RUNNING.to_owned(),
-        SaveError::ChangedOnDisk { .. } => "디스크의 파일이 바뀜".to_owned(),
-        SaveError::Io {
-            step,
-            failure,
-            leftover,
-            ..
-        } => step_cause_text(*step, failure, leftover.as_ref()),
-        other => unknown_text(other),
-    }
 }
 
 /// `저장하지 못함: {원인}`: the message of a failed save (`ux.md` 1).
@@ -286,30 +225,6 @@ pub fn menu_refused_text(label: &str, error: &ShellError) -> String {
         }
         other => format!("{label}: {other}"),
     }
-}
-
-/// The cause `열려 있지 않은 문서` (`ux.md` 1, "저장하지 못함").
-const NOT_OPEN: &str = "열려 있지 않은 문서";
-/// The cause `저장이 이미 도는 중` (`ux.md` 1, "저장하지 못함").
-const SAVE_RUNNING: &str = "저장이 이미 도는 중";
-
-/// The failed step and the system's cause, and a temporary file left behind after ` · `
-/// (`ux.md` 1, "저장하지 못함"; the form of `SaveError::Io`).
-fn step_cause_text(step: SaveStep, failure: &IoFailure, leftover: Option<&Leftover>) -> String {
-    let step = match step {
-        SaveStep::Compare => "파일을 견주지 못함",
-        SaveStep::WriteTemporary => "임시 파일을 쓰지 못함",
-        SaveStep::Replace => "파일을 바꾸지 못함",
-    };
-    let mut text = format!("{step}: {}", io_text(failure));
-    if let Some(leftover) = leftover {
-        text.push_str(&format!(
-            " · 남은 임시 파일 {}: {}",
-            leftover.path.display(),
-            io_text(&leftover.failure)
-        ));
-    }
-    text
 }
 
 /// The start notice of app folders that are not known (49.3 item 3): `app_folders_text`, and

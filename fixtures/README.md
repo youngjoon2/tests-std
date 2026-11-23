@@ -254,7 +254,7 @@ Rust 손 fixture는 `hbs_record::fixtures`의 `TEXT_VARIANTS_C`, `line_variants_
 | `plan-validation.cases` | `hbs-adapter-plan-validation 1` | 구조·판·한도·선언 검사 실패 때 옛 판 보존, N5b의 필수 validate_safe_plan 콜백 계약 보완 |
 | `stream-barrier.cases` | `hbs-adapter-stream-barrier 1` | mark의 앞/뒤, credit, 손실 없는 과부하와 로그 손실, N5b의 OutputSender 계약 보완 |
 | `invalid-bodies.lines` | `hbs-adapter-invalid-bodies 1` | 같은 키 두 개의 손 원문을 실제 프로세스에 보내고 거부 뒤 다음 요청 처리 |
-| `rig-journal.cases` | `hbs-adapter-rig-cases 1` | 실제 serve를 쓰는 rig의 일지 순서·출처·오류 바이트·종료 코드 |
+| `rig-journal.cases` (서빙 프로세스 시험) | `hbs-adapter-rig-cases 1` | 실제 serve를 쓰는 rig의 일지 순서·출처·오류 바이트·종료 코드 |
 
 ### catalog 벤더 색인
 

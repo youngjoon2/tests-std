@@ -386,6 +386,23 @@ impl Assembly {
             self.report(tab, false, cx);
             return;
         };
+        if let Some(view) = self.source_view(tab) {
+            let committed = self.in_main_window(cx, |_, window, cx| {
+                view.update(cx, |view, cx| view.commit_composition(window, cx))
+            });
+            match committed {
+                Some(Ok(())) => {}
+                Some(Err(error)) => {
+                    self.report(tab, false, cx);
+                    self.notice(NoticeLevel::Error, error.to_string(), cx);
+                    return;
+                }
+                None => {
+                    self.report(tab, false, cx);
+                    return;
+                }
+            }
+        }
         let saving = self
             .models
             .documents

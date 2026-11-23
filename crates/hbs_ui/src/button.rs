@@ -231,6 +231,15 @@ pub enum StatusTone {
     Hint,
 }
 
+type StatusStyle = (Icon, StatusTone);
+/// Status icons and tones for searching, current, stale and unavailable derived views.
+pub const DERIVED_STYLES: (StatusStyle, StatusStyle, StatusStyle, StatusStyle) = (
+    (Icon::Search, StatusTone::Info),
+    (Icon::Success, StatusTone::Info),
+    (Icon::Refresh, StatusTone::Warning),
+    (Icon::Warning, StatusTone::Warning),
+);
+
 /// Both a nonblank label and an icon are mandatory.
 #[derive(IntoElement)]
 pub struct StatusLabel {

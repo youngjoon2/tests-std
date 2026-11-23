@@ -46,9 +46,6 @@ impl MenuEntry {
     pub fn label(&self) -> &str {
         &self.label
     }
-    pub fn is_enabled(&self) -> bool {
-        self.enabled
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -197,7 +197,7 @@ impl DiagramView {
     }
     pub fn frame(&self, cx: &App) -> DiagramFrame {
         let mut f = self.frame.clone();
-        f.message_icon = crate::state::style(&f.state).0;
+        f.message_icon = f.state.style(hbs_ui::DERIVED_STYLES).0;
         if f.chain.is_some() {
             let tree = self.tree.read(cx).frame();
             f.rows_built = Some(tree.constructed + self.timeline.read(cx).frame().constructed);
@@ -238,7 +238,7 @@ impl DiagramView {
         self.drawing_generation += 1;
         let generation = self.generation;
         let state = crate::state::state(analysis.as_deref(), now.as_ref());
-        self.frame.message = Some(crate::state::label(&state).into());
+        self.frame.message = Some(state.label().into());
         self.frame.state = state.clone();
         let snapshot = self.services.documents.read(cx).snapshot(self.document);
         let Some((analysis, snapshot)) = analysis.zip(snapshot) else {
@@ -298,7 +298,7 @@ impl DiagramView {
                 let (layout, closed, visible) = prepared;
                 let old = view.layout.replace(layout);
                 view.frame.key = Some(key);
-                view.frame.message = Some(crate::state::label(&state).into());
+                view.frame.message = Some(state.label().into());
                 view.frame.state = state;
                 view.frame.dut_layer = dut_layer;
                 view.closed = closed;
@@ -590,7 +590,7 @@ impl Render for DiagramView {
             .flex()
             .flex_col()
             .children(self.frame.message.clone().and_then(|text| {
-                let (icon, tone) = crate::state::style(&self.frame.state);
+                let (icon, tone) = self.frame.state.style(hbs_ui::DERIVED_STYLES);
                 hbs_ui::StatusLabel::new(text, icon, tone, self.appearance.clone()).ok()
             }))
             .children(self.frame.dut_layer.clone().and_then(|text| {
