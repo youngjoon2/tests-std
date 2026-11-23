@@ -124,3 +124,5 @@ crate hbs_view_steps
 crate hbs_wire
 crate hbs_workspace
 crate hbstudio
+# the lead narrows machine-store-app on this branch (S3-C decisions 56); the package does not edit it
+protected tools/policy/layers.json

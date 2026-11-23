@@ -587,3 +587,13 @@ S3-C1 1부(행 b `d74481b`, c `3a220c6`, d `ca34f24`, 각 핵심 gate PASS). 별
 1. 따로 커밋 하나로 고친다. 첫 줄은 `S3-X: 판정 51 맞춤: 단계 카드의 계획 구간 표기`의 꼴이다. 그 커밋은 계약 56의 문장(기준점의 꼴 포함), 단계 카드의 글, 그 시험만 고치고, 커밋 앞에서 핵심 gate를 지난다. 진행 표에 한 줄을 단다.
 2. 다른 꾸러미의 변경을 섞지 않는다. S3-G2는 자기 몫만 한다. 이미 커밋한 S3-G1 커밋은 다시 쓰지 않는다(AGENTS 7절).
 3. `계획 · 가상 시간`은 실행 전 계획에 가상 시계를 주장하므로 51절대로 `계획 · 상대`(그리고 무엇에서 잰 길이인지)다. 같은 표기가 다른 뷰에 남아 있으면 같은 커밋에서 고치고 목록을 보고서에 적는다.
+
+## 56. S3-X의 물음: S3-CGd d1 앞의 `machine-store-app` 규칙 (2026-11-23, 보호 정책, G OD-41)
+
+**물음.** `tools/policy/layers.json`의 `machine-store-app`가 아직 `hbs_workspace`에서 `hbs_machine_store` 전체를 막는다. 계약 51이 연 `read`와 시험용 `fixtures`를 쓰려면 이 가지에도 주도 세션의 정책 조정이 필요하다.
+
+**답: 주도 세션이 이 가지에 정책 커밋을 넣었다.**
+1. 커밋 `3ebc667e`(가지 `pkg/S3-X`, 주도 세션이 작업 트리의 다른 변경을 건드리지 않고 그 파일 하나만 커밋했다): 규칙의 `paths`를 `hbs_machine_store` 전체에서 `hbs_machine_store::write`, `hbs_machine_store::format`으로 좁혔다. `hbs_workspace`는 시험 포함 `read`(`StoreRoot`, `StoreError`, `TrustReader`, `TrustEntry`, `TrustRecord`, `PackCandidate`, `PackTrustState`, `product_root`, `pack_states`)와, 시험 빌드만 켜는 `fixtures` 기능 뒤의 `fixtures`만 부를 수 있다. 근거는 `hbs_machine_store.md`의 두 표면 목록이다.
+2. 범위 파일에 `protected tools/policy/layers.json` 줄을 더했다. 그 경로의 바뀜은 주도 세션의 이 커밋뿐이다. S3-X는 그 파일을 고치지 않는다. 핵심 gate는 이 줄로 그 경로를 받는다.
+3. d1은 `read`만으로 신뢰 상태를 읽고, 쓰기·잠금·기록부·허가에 닿지 않는다. 막힌 경로를 부르는 코드를 시험 삼아 넣어 gate가 그것을 거부하는 것을 보고서에 적는다(넣은 코드는 되돌린다).
+4. main에는 S3-X 병합과 함께 들어간다. 다른 보호 정책 등록(전송 필드, 규칙 6의 `api`)은 병합 때 주도 세션이 따로 한다.
