@@ -8,6 +8,9 @@ use hbs_schema::{Detail, Digest, Name, Nanos, TimeSpan};
 
 use crate::{CallSerial, ExchangeOutcome, OpenedRole, Outstanding};
 
+/// A person can grant at most one day of unattended activity per review.
+pub(crate) const MAX_PERMIT_LIFETIME_SECONDS: i64 = 24 * 60 * 60;
+
 /// Bounds the independent safety ladders and their pending exchanges.
 pub const MAX_CONNECTIONS: usize = 16;
 /// Matches contract 33a's finite kick lane. Refuse arming rather than drop a device's kick.

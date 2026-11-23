@@ -685,7 +685,7 @@ impl Live<'_> {
                 .map_err(|e| error(e.to_string()))?;
         }
         self.env.mail.connected(false);
-        self.report.closed = result.is_ok();
+        self.report.closed = true;
         if let Err(e) = &result {
             self.report.state = Known::Known(c::BenchPhase::SafeUnconfirmed);
             self.report.detail = Some(crate::text::bench_error(e));

@@ -113,7 +113,7 @@ cooler='fan'
         }));
         hbs_testkit::loopback_peer(steps, &self.folder.join(label), Duration::from_secs(30))
     }
-    fn permit(&self) {
+    fn verify_safety(&self) {
         let store = m::MachineStore::open_writer(self.root.clone()).unwrap();
         let trust = f::trust_demo_v2().entries.remove(0);
         store
@@ -130,6 +130,9 @@ cooler='fan'
                 }],
             })
             .unwrap();
+    }
+    fn permit(&self) {
+        self.verify_safety();
         let mut permit = f::permit();
         permit.without_watchdog = true;
         permit.binding = m::PermitBinding {

@@ -311,6 +311,15 @@ impl Engine {
         if expires_utc <= approval.utc_seconds {
             return Err(why("permit_expired", "expiry must be in the future"));
         }
+        if expires_utc
+            .checked_sub(approval.utc_seconds)
+            .is_none_or(|life| life > crate::safety::MAX_PERMIT_LIFETIME_SECONDS)
+        {
+            return Err(why(
+                "permit_lifetime_exceeded",
+                "requested lifetime exceeds 86400 UTC seconds",
+            ));
+        }
         if let Some(expected) = bundle
             && self.verified_bundle.as_ref().map(|(digest, _)| digest) != Some(expected)
         {
@@ -319,7 +328,8 @@ impl Engine {
                 "the engine has no matching selected test bundle",
             ));
         }
-        session.check_arm(&self.context, approval)?;
+        session.check_arm(approval)?;
+        let mut power_roles = Vec::new();
         if !without_watchdog {
             for role in &session.opened {
                 let kind = self
@@ -353,11 +363,17 @@ impl Engine {
                                 }))
                     })
                 };
-                if dangerous && !role.groups.iter().any(|g| g.as_str() == "watchdog") {
-                    return Err(why("permit_watchdog_missing", role.role.as_str()));
+                if dangerous {
+                    power_roles.push(role.role.clone());
                 }
             }
         }
+        crate::arming::Arming::check_issuance(
+            &self.context,
+            session,
+            &power_roles,
+            without_watchdog,
+        )?;
         Ok(crate::PermitBinding {
             fingerprint: session.description.fingerprint.clone(),
             bench: session.description.bench.clone(),

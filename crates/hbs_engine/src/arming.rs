@@ -92,8 +92,17 @@ impl Arming {
         session: &Session,
         request: ArmRequest,
     ) -> Result<Self, Detail> {
-        session.check_arm(cx, &request)?;
+        session.check_arm(&request)?;
         let mut arming = Self::prepare(cx, session, Some(&request.approve_unreadable_protection))?;
+        if let Some(permit) = &request.permit {
+            let roles = crate::session::selected_power_roles(
+                cx,
+                cx.script()
+                    .map_err(|e| reason("permit_plan_unfit", format!("{e:?}")))?,
+            )
+            .map_err(|e| reason("permit_plan_unfit", format!("{e:?}")))?;
+            arming.check_unattended(cx, session, &roles, permit.without_watchdog, false)?;
+        }
         arming.notes.push(format!(
             "approved_unreadable={:?}; approved_unverified={:?}; without_watchdog={}",
             request.approve_unreadable_protection,
@@ -335,6 +344,72 @@ impl Arming {
             failure: None,
             restoration_failed: false,
         })
+    }
+
+    pub(crate) fn check_issuance(
+        cx: &Context,
+        session: &Session,
+        roles: &[Name],
+        without_watchdog: bool,
+    ) -> Result<(), Detail> {
+        Self::prepare(cx, session, Some(&[]))?.check_unattended(
+            cx,
+            session,
+            roles,
+            without_watchdog,
+            true,
+        )
+    }
+
+    fn check_unattended(
+        &self,
+        cx: &Context,
+        session: &Session,
+        roles: &[Name],
+        without_watchdog: bool,
+        already_armed: bool,
+    ) -> Result<(), Detail> {
+        for device in &session.devices {
+            let desc = &device.description;
+            if !desc.safety_verified()
+                || !desc.protection_readback
+                || self.checks.iter().any(|check| {
+                    check.reading.is_none() && desc.roles.iter().any(|role| role.role == check.role)
+                })
+            {
+                return Err(reason(
+                    "device_approval_missing",
+                    format!(
+                        "{}: unattended arming cannot accept a per-device exception",
+                        desc.name.as_str()
+                    ),
+                ));
+            }
+            let power = desc.roles.iter().find(|opened| {
+                roles.contains(&opened.role)
+                    || cx
+                        .dut
+                        .roles
+                        .iter()
+                        .any(|r| r.name == opened.role && r.feeds.is_some())
+            });
+            if let Some(role) = power
+                && !without_watchdog
+            {
+                let confirmed = self.checks.iter().any(|check| {
+                    check.watchdog
+                        && check.reading.is_some()
+                        && desc.roles.iter().any(|r| r.role == check.role)
+                });
+                if !confirmed || (already_armed && !device.kicks_enabled) {
+                    return Err(reason(
+                        "permit_watchdog_missing",
+                        format!("{}: {}", role.role.as_str(), desc.name.as_str()),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn approved_watchdogs(&self) -> impl Iterator<Item = &Name> {

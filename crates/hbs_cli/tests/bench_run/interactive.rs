@@ -174,12 +174,27 @@ fn inputs(case: &Case, bench: PathBuf) -> c::BenchFiles {
         profile_chain: vec![pin(&case.project.join("duts/rig_a.dut.toml"))],
     }
 }
+fn permit_expiry() -> i64 {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap()
+        + 3600
+}
 fn approve(opened: &c::BenchObservation) -> c::BenchApproval {
     c::BenchApproval {
         session: opened.session,
         fingerprint: opened.fingerprint.clone().unwrap(),
         unreadable_protection: vec![],
-        unverified_safety: vec!["fan".into()],
+        unverified_safety: opened
+            .devices
+            .iter()
+            .filter(|d| d.unverified_safety == Some(true))
+            .map(|d| d.device.clone())
+            .collect(),
     }
 }
 #[test]
@@ -190,6 +205,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         return;
     }
     let case = Case::new(&support::case_folder());
+    case.verify_safety();
     case.driver();
     let peer = case.peer(
         "session.bytes",
@@ -268,7 +284,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
             connected.devices[0].unreadable_protection,
             connected.devices[0].unverified_safety
         ),
-        (Some(false), Some(true))
+        (Some(false), Some(false))
     );
     let rows = &connected.devices[0].evidence;
     assert!(rows.iter().any(|e| e.kind == Known::Known(K::WorstSafeMs)
@@ -297,7 +313,7 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     let approval = approve(&connected);
     let mut issue = c::BenchPermitRequest {
         approval: approval.clone(),
-        expires_utc: 4_102_444_800,
+        expires_utc: permit_expiry(),
         without_watchdog: Some(true),
         test_bundle: None,
     };
@@ -518,7 +534,7 @@ fn changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant() {
         c::Method::IssuePermit,
         &c::BenchPermitRequest {
             approval,
-            expires_utc: 4_102_444_800,
+            expires_utc: permit_expiry(),
             without_watchdog: Some(true),
             test_bundle: None,
         },
@@ -753,7 +769,7 @@ fn an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call() {
     );
     let permit = c::BenchPermitRequest {
         approval: approve(&opened),
-        expires_utc: 4_102_444_800,
+        expires_utc: permit_expiry(),
         without_watchdog: Some(true),
         test_bundle: None,
     };
@@ -923,6 +939,7 @@ fn a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes() {
         return;
     }
     let case = Case::new(&support::case_folder());
+    case.verify_safety();
     case.driver();
     let peer = case.peer("permit-refusal.bytes", &[(12, b"STOPPED\n")]);
     let files = inputs(&case, case.bench(peer.port()));
@@ -946,7 +963,7 @@ fn a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes() {
     guard.try_lock().unwrap();
     let issue = c::BenchPermitRequest {
         approval,
-        expires_utc: 4_102_444_800,
+        expires_utc: permit_expiry(),
         without_watchdog: Some(true),
         test_bundle: None,
     };
@@ -981,4 +998,45 @@ fn a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes() {
         ["ID?", "STOP", "STATE?"]
     );
     assert!(!case.root.as_path().join(kind.filename()).exists());
+}
+
+#[test]
+fn incomplete_or_unresolvable_wiring_refuses_connect_before_launch_or_lock() {
+    if support::supervised(
+        "bench_run::interactive::incomplete_or_unresolvable_wiring_refuses_connect_before_launch_or_lock",
+    ) {
+        return;
+    }
+    let case = Case::new(&support::case_folder());
+    let mut client = Client::open(&case.folder);
+    let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
+    let sentinel = case.install.driver_std();
+    fs::copy(support::built("hbs-peer.exe"), sentinel).unwrap();
+    fs::write(
+        hbs_testkit::peer::script_path(sentinel),
+        "hbs-transcript 1 no adapter launch expected
+! exit 0
+",
+    )
+    .unwrap();
+    let bench = case.bench(1);
+    let base = fs::read_to_string(&bench).unwrap();
+    for (line, reason) in [
+        ("", "배선 없음"),
+        ("cooler='missing'", "배선에 장비 missing 없음"),
+        (
+            "cooler='fan'\n[dut.rig_a.wiring]\ncooler='fan'",
+            "중복 배선",
+        ),
+    ] {
+        fs::write(&bench, base.replace("cooler='fan'", line)).unwrap();
+        let files = inputs(&case, bench.clone());
+        let failure = client.refused(c::Method::Connect, &files);
+        let detail = failure.data.detail.unwrap();
+        assert!(!detail.is_empty() && detail.contains(reason), "{detail}");
+        assert!(store.device_locks().unwrap().is_empty());
+        assert!(!hbs_testkit::peer::journal_path(sentinel).exists());
+    }
+    let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
+    assert_eq!(client.child.finish().exit_code, Some(0));
 }

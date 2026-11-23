@@ -793,7 +793,7 @@ fn unreadable_protection_and_unverified_safety_need_independent_approvals() {
 
 /// A9: only a selected energize role requires the permit's explicit without-watchdog flag.
 #[test]
-fn unattended_permit_watchdog_exception_depends_on_the_actual_selected_effects() {
+fn a_supply_role_requires_its_device_watchdog_even_for_a_selected_off_call() {
     for energize in [false, true] {
         for without_watchdog in [false, true] {
             let text = if energize {
@@ -824,8 +824,8 @@ fn unattended_permit_watchdog_exception_depends_on_the_actual_selected_effects()
             });
             let mut engine = opened_in(engine_for(text), description);
             let out = arm(&mut engine, request);
-            assert_eq!(armed(&out), !energize || without_watchdog, "{out:?}");
-            if energize && !without_watchdog {
+            assert_eq!(armed(&out), without_watchdog, "{out:?}");
+            if !without_watchdog {
                 assert_eq!(refusal(&out), Some("permit_watchdog_missing"));
             }
             assert!(!out.iter().any(|e| matches!(
@@ -876,6 +876,11 @@ fn a_declared_health_query_requires_an_explicit_healthy_success() {
 }
 
 fn watchdog_devices(count: usize, unreadable: &[usize]) -> Engine {
+    watchdog_fixture(count, unreadable, None)
+}
+
+/// The resident variant leaves exactly one supply without a watchdog.
+fn watchdog_fixture(count: usize, unreadable: &[usize], resident_without: Option<usize>) -> Engine {
     let registry = std_registry();
     let mut dut = dut_ecu_a();
     let template = dut
@@ -900,21 +905,26 @@ fn watchdog_devices(count: usize, unreadable: &[usize]) -> Engine {
         device.name = name(&format!("device{i}"));
         device.roles[0].role = role_name;
         device.protection_readback = !unreadable.contains(&i);
-        device.roles[0].groups = vec![name("watchdog")];
-        device.declared_groups = vec![name("watchdog")];
+        let groups = if resident_without == Some(i) {
+            vec![]
+        } else {
+            vec![name("watchdog")]
+        };
+        device.roles[0].groups = groups.clone();
+        device.declared_groups = groups;
         description.devices.push(device);
     }
     text.push_str("\ntest Capacity\n");
     for i in 0..count {
         text.push_str(&format!("  supply{i}.off\n"));
     }
-    let plan = crate::stage_two::runnable(&[&text], &registry, &dut);
-    let mut engine = Engine::new(
-        plan,
-        Arc::new(registry),
-        Arc::new(dut),
-        fixtures::rehearsal_config(1000),
-    )
+    let config = fixtures::rehearsal_config(1000);
+    let mut engine = if resident_without.is_some() {
+        Engine::bench_session(Arc::new(registry), Arc::new(dut), config)
+    } else {
+        let plan = crate::stage_two::runnable(&[&text], &registry, &dut);
+        Engine::new(plan, Arc::new(registry), Arc::new(dut), config)
+    }
     .unwrap_or_else(|e| panic!("watchdog fixture: {e:?}"));
     let out = send(
         &mut engine,
@@ -1696,7 +1706,17 @@ fn issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role(
         }],
         test_bundle: None,
     };
-    assert_eq!(check(&engine, 0, &approval, 101, true), Ok(expected));
+    assert_eq!(
+        check(&engine, 0, &approval, 101, true),
+        Ok(expected.clone())
+    );
+    assert_eq!(check(&engine, 0, &approval, 86_500, true), Ok(expected));
+    for end in [86_501, i64::MAX] {
+        assert_eq!(
+            check(&engine, 0, &approval, end, true).unwrap_err().kind,
+            "permit_lifetime_exceeded"
+        );
+    }
     assert_eq!(
         check(&engine, 0, &approval, 100, true).unwrap_err().kind,
         "permit_expired"
@@ -1764,5 +1784,70 @@ fn arm_preview_uses_the_actual_stored_budget_and_guard_values_without_committing
             assert_eq!(refusal(&effects), Some("device_approval_missing"));
             assert!(!effects.iter().any(|e| matches!(e, Effect::Call { .. })));
         }
+    }
+}
+
+#[test]
+fn an_interactively_accepted_device_exception_cannot_be_stored_for_an_unattended_run() {
+    for (readback, verified) in [(false, true), (true, false)] {
+        let (engine, _) = interactive_wait();
+        let mut spec = description();
+        let device = &mut spec.devices[0];
+        device.roles[0].groups.clear();
+        device.declared_groups.clear();
+        device.protection_readback = readback;
+        if !verified {
+            device.verification.clear();
+        }
+        let mut engine = opened_in(engine, spec);
+        let mut approved = request();
+        if !readback {
+            approved.approve_unreadable_protection.push(name("psu"));
+        }
+        if !verified {
+            approved.approve_unverified_safety.push(name("psu"));
+        }
+        assert!(armed(&arm(&mut engine, approved.clone())));
+        for approval in [&approved, &request()] {
+            let e = engine
+                .permit_binding(Nanos(0), approval, 101, true, None)
+                .unwrap_err();
+            assert_eq!(e.kind, "device_approval_missing");
+            assert!(e.text.unwrap().contains("psu"));
+        }
+    }
+}
+
+#[test]
+fn a_confirmed_watchdog_only_covers_the_supply_on_its_own_device() {
+    let (engine, _) = interactive_wait();
+    let mut covered = opened_in(engine, description());
+    arm_with_readback(&mut covered, Nanos(0));
+    assert!(
+        covered
+            .permit_binding(Nanos(0), &request(), 101, false, None)
+            .is_ok()
+    );
+
+    for unguarded in 0..2 {
+        let mut bench = watchdog_fixture(2, &[], Some(unguarded));
+        let out = arm(&mut bench, request());
+        let out = answer(&mut bench, out, "watchdog_state", watchdog(0));
+        let out = answer(&mut bench, out, "arm", vec![]);
+        let out = answer(&mut bench, out, "watchdog_state", watchdog(2));
+        assert!(armed(&out));
+        let denied = bench
+            .permit_binding(Nanos(0), &request(), 101, false, None)
+            .unwrap_err();
+        assert_eq!(denied.kind, "permit_watchdog_missing");
+        assert_eq!(
+            denied.text,
+            Some(format!("supply{unguarded}: device{unguarded}"))
+        );
+        assert!(
+            bench
+                .permit_binding(Nanos(0), &request(), 101, true, None)
+                .is_ok()
+        );
     }
 }

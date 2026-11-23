@@ -555,7 +555,7 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn check_arm(&self, cx: &Context, request: &ArmRequest) -> Result<(), Detail> {
+    pub(crate) fn check_arm(&self, request: &ArmRequest) -> Result<(), Detail> {
         if request.fingerprint != self.description.fingerprint {
             return Err(reason(
                 "fingerprint_mismatch",
@@ -652,19 +652,6 @@ impl Session {
             }
             if request.utc_seconds >= permit.expires_utc {
                 return Err(reason("permit_expired", permit.name.as_str()));
-            }
-            let energized =
-                energizing_roles(cx).map_err(|e| reason("permit_plan_unfit", format!("{e:?}")))?;
-            if !permit.without_watchdog
-                && self.devices.iter().any(|d| {
-                    d.description
-                        .roles
-                        .iter()
-                        .any(|r| energized.contains(&r.role))
-                        && !self.has_group(&d.description, "watchdog")
-                })
-            {
-                return Err(reason("permit_watchdog_missing", permit.name.as_str()));
             }
         }
         Ok(())
@@ -789,9 +776,6 @@ pub(crate) fn power_effect(effect: EffectClass) -> bool {
     )
 }
 
-fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
-    selected_power_roles(cx, cx.script()?)
-}
 pub(crate) fn selected_power_roles(
     cx: &Context,
     script: &hbs_plan::RunnablePlan,

@@ -120,7 +120,7 @@ fn explicit_safety(position: Position) {
     );
     let permit = c::BenchPermitRequest {
         approval: approval.clone(),
-        expires_utc: 4_102_444_800,
+        expires_utc: permit_expiry(),
         without_watchdog: Some(true),
         test_bundle: None,
     };
@@ -331,6 +331,7 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
     let ended = client.finished.pop().unwrap();
     assert_eq!(ended.run, started.run);
     assert!(!ended.complete);
+    assert!(result.closed);
     assert_eq!(
         result.state,
         Known::Known(c::BenchPhase::SafeUnconfirmed),
@@ -359,6 +360,10 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
             .as_deref(),
         Some("no available bench session")
     );
+    assert!(client.notices.iter().any(|r| r.session == id.session
+        && r.closed
+        && r.state == Known::Known(c::BenchPhase::SafeUnconfirmed)
+        && r.detail.is_some()));
     let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
     assert_eq!(client.child.finish().exit_code, Some(0));
     peer.finish();
