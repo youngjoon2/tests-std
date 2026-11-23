@@ -43,6 +43,8 @@ members = [
     "crates/hbs_view_run",
     "crates/hbs_view_results",
     "crates/hbs_view_bench",
+    "crates/hbs_view_packs",
+    "crates/hbs_view_monitor",
     "crates/hbs_view_dut",
     "crates/hbs_view_welcome",
 ]
@@ -92,6 +94,8 @@ hbs_runs = { path = "crates/hbs_runs" }
 hbs_view_run = { path = "crates/hbs_view_run" }
 hbs_view_results = { path = "crates/hbs_view_results" }
 hbs_view_bench = { path = "crates/hbs_view_bench" }
+hbs_view_packs = { path = "crates/hbs_view_packs" }
+hbs_view_monitor = { path = "crates/hbs_view_monitor" }
 hbs_view_dut = { path = "crates/hbs_view_dut" }
 hbs_view_welcome = { path = "crates/hbs_view_welcome" }
 serde = "=1.0.229"

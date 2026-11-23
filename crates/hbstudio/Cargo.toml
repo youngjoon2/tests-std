@@ -43,6 +43,8 @@ hbs_runs.workspace = true
 hbs_view_run.workspace = true
 hbs_view_results.workspace = true
 hbs_view_bench.workspace = true
+hbs_view_packs.workspace = true
+hbs_view_monitor.workspace = true
 hbs_view_dut.workspace = true
 hbs_view_welcome.workspace = true
 

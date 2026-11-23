@@ -2523,6 +2523,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_monitor"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_schema",
+ "hbs_station",
+ "hbs_testkit",
+ "hbs_ui",
+]
+
+[[package]]
+name = "hbs_view_packs"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_catalog",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_ui",
+ "hbs_workspace",
+]
+
+[[package]]
 name = "hbs_view_problems"
 version = "0.1.0"
 dependencies = [
@@ -2654,6 +2677,8 @@ dependencies = [
  "hbs_view_diagram",
  "hbs_view_dut",
  "hbs_view_explorer",
+ "hbs_view_monitor",
+ "hbs_view_packs",
  "hbs_view_problems",
  "hbs_view_results",
  "hbs_view_run",
