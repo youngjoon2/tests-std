@@ -49,6 +49,7 @@ fn report(phase: BenchPhase) -> BenchObservation {
         permit: None,
         detail: None,
         evidence: vec![BenchEvidence {
+            unavailable: None,
             kind: Known::Known(hbs_station::EvidenceKind::RoleLimit),
             source: Known::Known(hbs_station::EvidenceSource::Profile),
             subject: hbs_station::EvidenceSubject {

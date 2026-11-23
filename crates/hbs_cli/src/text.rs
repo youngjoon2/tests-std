@@ -234,7 +234,11 @@ pub(crate) fn machine_error(error: &hbs_machine_store::read::StoreError) -> Stri
 pub(crate) fn bench_error(error: &crate::CliError) -> String {
     use crate::CliError as E;
     match error {
-        E::MachineHost { detail }
+        E::BenchRequest(kind, detail) => match detail {
+            Some(raw) => format!("{} · {raw}", kind.as_str()),
+            None => kind.as_str().into(),
+        },
+        E::MachineHost { detail, .. }
         | E::Control { detail }
         | E::GroupReach { detail }
         | E::ExpectedChain { detail }
@@ -348,20 +352,7 @@ pub(crate) fn wiring_error(problem: &hbs_bench::WiringProblem) -> String {
 }
 
 pub(crate) fn address_error(problem: hbs_bench::AddressProblem) -> &'static str {
-    use hbs_bench::AddressProblem::*;
-    match problem {
-        TransportUnknown => "지원하지 않는 전송",
-        UsbIdentity => "USB 신원 또는 위치 주소 형식이 아님",
-        SerialForm => "직렬 주소 형식이 아님",
-        ComNumberRange => "직렬 포트 번호가 범위 밖",
-        TcpForm => "TCP 주소 형식이 아님",
-        HostName => "호스트 이름을 사용할 수 없음",
-        Ipv6Host => "IPv6 주소를 사용할 수 없음",
-        HostForm => "호스트 주소 형식이 아님",
-        Ipv4Form => "IPv4 주소 형식이 아님",
-        PortForm => "포트 번호 형식이 아님",
-        PortRange => "포트 번호가 범위 밖",
-    }
+    problem.description()
 }
 pub(crate) fn exchange_error(outcome: &hbs_engine::ExchangeOutcome) -> String {
     use hbs_engine::ExchangeOutcome::*;

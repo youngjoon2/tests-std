@@ -26,8 +26,25 @@ pub(crate) use recovery::safe;
 
 pub(super) fn error(detail: impl Into<String>) -> CliError {
     CliError::MachineHost {
+        control: None,
         detail: detail.into(),
     }
+}
+
+/// Keep the CLI diagnostic and the control protocol's reason in their own domains.
+pub(super) fn reported(
+    kind: hbs_wire::control::ErrorKind,
+    raw: impl Into<String>,
+    display: impl Into<String>,
+) -> CliError {
+    CliError::MachineHost {
+        detail: display.into(),
+        control: Some((kind, raw.into())),
+    }
+}
+
+pub(super) fn invalid(token: &'static str, display: impl Into<String>) -> CliError {
+    reported(hbs_wire::control::ErrorKind::InvalidRequest, token, display)
 }
 
 pub(super) fn load_bench(

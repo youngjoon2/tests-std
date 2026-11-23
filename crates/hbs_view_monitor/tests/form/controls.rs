@@ -26,6 +26,7 @@ fn typed_verb_uses_the_current_revision_and_an_old_button_cannot_send(cx: &mut T
             permit: None,
             detail: None,
             evidence: vec![BenchEvidence {
+                unavailable: None,
                 kind: Known::Known(EvidenceKind::RoleType),
                 source: Known::Known(EvidenceSource::Profile),
                 subject: EvidenceSubject {

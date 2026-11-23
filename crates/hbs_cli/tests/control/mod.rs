@@ -64,6 +64,23 @@ fn resident_host_replays_the_permit_refusal_before_a_bench_exists() {
     assert!(!folder.exists());
 }
 
+#[test]
+fn an_explicit_false_bench_flag_offers_only_the_simulation_target() {
+    if support::supervised(
+        "control::an_explicit_false_bench_flag_offers_only_the_simulation_target",
+    ) {
+        return;
+    }
+    let (output, _) = exercise(
+        include_str!("../../../../fixtures/s4/control/engine-simulation-only.transcript"),
+        "pass",
+        "board_a",
+        false,
+        support::Simulator::Real,
+    );
+    assert!(!output.exists());
+}
+
 fn lost_control(heartbeat: bool, immediate: bool) {
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();

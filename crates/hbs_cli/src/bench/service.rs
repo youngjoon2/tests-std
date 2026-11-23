@@ -52,7 +52,54 @@ pub(crate) enum Response {
     Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),
     Observation(c::BenchObservation),
-    Error(c::ErrorKind, String),
+    Error(c::ErrorKind, Option<String>),
+}
+/// Only original input/OS/driver data and contract spellings cross this boundary.
+pub(super) fn control_error(error: &CliError) -> (c::ErrorKind, Option<String>) {
+    use c::ErrorKind as K;
+    use hbs_machine_store::read::StoreError as Machine;
+    use hbs_run_store::StoreError as Record;
+    let (kind, raw) = match error {
+        CliError::BenchRequest(kind, raw) => return (*kind, raw.clone()),
+        CliError::MachineHost {
+            control: Some((kind, raw)),
+            ..
+        } => (*kind, raw.clone()),
+        CliError::Input(hbs_files::InputError::Read { detail, .. })
+        | CliError::Store(
+            Record::Create { detail, .. }
+            | Record::Write { detail, .. }
+            | Record::Read { detail, .. },
+        )
+        | CliError::AbsolutePath { detail, .. }
+        | CliError::OutPath { detail, .. }
+        | CliError::Output { detail, .. } => (K::Io, detail.clone()),
+        CliError::Input(hbs_files::InputError::DigestMismatch { .. })
+        | CliError::InputDigest { .. } => (K::InvalidRequest, "digest_mismatch".into()),
+        CliError::Machine(e) => match e.as_ref() {
+            Machine::Io { detail, .. } => (K::Io, detail.clone()),
+            Machine::WriteBusy { detail, .. } => (K::Busy, detail.clone()),
+            Machine::Format { .. } => (K::InvalidRequest, "store_format".into()),
+            Machine::VersionUnknown { found, .. } => (K::Unsupported, found.clone()),
+            _ => (K::Io, "machine_store_failed".into()),
+        },
+        CliError::Store(_) => (K::Io, "record_failed".into()),
+        CliError::IncompleteBench(cause) => return control_error(cause),
+        CliError::Engine(_) => (K::InvalidRequest, "engine_refused".into()),
+        CliError::Toml {
+            error: hbs_files::TomlError::Syntax { detail, .. },
+            ..
+        } => (K::InvalidRequest, detail.clone()),
+        CliError::Text { .. } | CliError::Toml { .. } => (K::InvalidRequest, "invalid_utf8".into()),
+        CliError::Link(e) => match e.kind {
+            hbs_link::LinkErrorKind::Launch | hbs_link::LinkErrorKind::Transport => {
+                (K::Io, e.detail.clone())
+            }
+            _ => (K::Io, "link_failed".into()),
+        },
+        _ => (K::InvalidRequest, "bench_request_refused".into()),
+    };
+    (kind, Some(raw))
 }
 pub(crate) enum Update {
     Diagnostic(Vec<u8>),
@@ -162,13 +209,9 @@ impl Mailbox {
         }
     }
     pub fn reject(&self, id: Id, error: CliError) {
-        self.reply(
-            id,
-            Response::Error(
-                c::ErrorKind::InvalidRequest,
-                crate::text::bench_error(&error),
-            ),
-        );
+        let (kind, detail) = control_error(&error);
+        crate::text::say(&mut self.diagnostics(), &crate::text::bench_error(&error));
+        self.reply(id, Response::Error(kind, detail));
     }
     pub fn changed(&self, report: &c::BenchObservation) {
         let mut s = self.state();

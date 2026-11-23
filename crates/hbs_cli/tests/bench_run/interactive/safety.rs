@@ -125,11 +125,8 @@ fn explicit_safety(position: Position) {
         test_bundle: None,
     };
     assert!(
-        client
-            .refused(c::Method::IssuePermit, &permit)
-            .data
-            .detail
-            .is_some()
+        client.refused(c::Method::IssuePermit, &permit).data.kind
+            == Known::Known(c::ErrorKind::ArmAuthorityMissing)
     );
     assert!(matches!(
         client.ok(c::Method::Start, &start),
@@ -341,7 +338,7 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
         result
             .detail
             .as_deref()
-            .is_some_and(|s| s.contains("기록") || s.contains("run.jsonl")),
+            .is_some_and(|s| s == "record_failed" || s == "io"),
         "{result:?}"
     );
     drop(file);
@@ -358,7 +355,7 @@ fn an_unwritable_live_record_drives_safety_without_a_tail_or_another_run() {
             .data
             .detail
             .as_deref(),
-        Some("no available bench session")
+        Some("no_open_bench")
     );
     assert!(client.notices.iter().any(|r| r.session == id.session
         && r.closed

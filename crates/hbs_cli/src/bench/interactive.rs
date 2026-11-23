@@ -96,12 +96,12 @@ pub(super) fn serve(
                 mail.started_request(&id);
                 crate::engine_control::finish_run(
                     &bridge,
-                    Err(error("열린 벤치가 없음")),
+                    Err(super::invalid("no_open_bench", "열린 벤치가 없음")),
                     &mut diagnostics,
                 );
                 continue;
             }
-            _ => Err(error("열린 벤치가 없음")),
+            _ => Err(super::invalid("no_open_bench", "열린 벤치가 없음")),
         };
         match result {
             Ok(response) => mail.reply(id, response),
@@ -370,9 +370,9 @@ impl Live<'_> {
         };
         if !available || !permitted {
             let e = if self.report.fingerprint.is_none() {
-                error("안전 조건이 달라져 벤치 재연결 필요")
+                super::invalid("reconnect_required", "안전 조건이 달라져 벤치 재연결 필요")
             } else {
-                error("현재 벤치 상태에서 요청할 수 없음")
+                super::invalid("bench_state_conflict", "현재 벤치 상태에서 요청할 수 없음")
             };
             if let Some(bridge) = bridge {
                 crate::engine_control::finish_run(&bridge, Err(e), &mut self.diagnostics);
@@ -410,14 +410,14 @@ impl Live<'_> {
                         || current.dut.name != names.1
                     {
                         return Ok(Verified::SelectionChanged(
-                            error("연결한 팩·벤치·DUT가 달라짐"),
+                            super::invalid("inputs_changed", "연결한 팩·벤치·DUT가 달라짐"),
                             None,
                         ));
                     }
                     match evidence.fingerprint(&current.declarations(&install)) {
                         Ok(actual) if actual != binding => {
                             return Ok(Verified::SelectionChanged(
-                                error("연결한 안전 지문이 달라짐"),
+                                super::invalid("fingerprint_changed", "연결한 안전 지문이 달라짐"),
                                 Some(actual),
                             ));
                         }
@@ -428,7 +428,10 @@ impl Live<'_> {
                         Command::Manual(req) => {
                             if current.files != files {
                                 return Ok(Verified::SelectionChanged(
-                                    error("수동 요청의 저장 입력이 바뀜"),
+                                    super::invalid(
+                                        "inputs_changed",
+                                        "수동 요청의 저장 입력이 바뀜",
+                                    ),
                                     None,
                                 ));
                             }
@@ -456,7 +459,10 @@ impl Live<'_> {
                                     .zip(&current.chain.files)
                                     .any(|(a, b)| a.path != b.path || a.digest != b.digest)
                             {
-                                return Err(error("연결한 DUT 사슬과 실행의 DUT 사슬이 다름"));
+                                return Err(super::invalid(
+                                    "profile_chain_mismatch",
+                                    "연결한 DUT 사슬과 실행의 DUT 사슬이 다름",
+                                ));
                             }
                             crate::run::prepare_session_run(
                                 &request,
@@ -722,7 +728,7 @@ impl Live<'_> {
         self.report.closed = true;
         if let Err(e) = &result {
             self.report.state = Known::Known(c::BenchPhase::SafeUnconfirmed);
-            self.report.detail = Some(crate::text::bench_error(e));
+            self.report.detail = Some(super::service::control_error(e).0.as_str().into());
         }
         self.publish()?;
         for id in [self.normal.take(), self.urgent.take()]
@@ -791,7 +797,19 @@ impl Live<'_> {
         let exception = data.without_watchdog == Some(true);
         let binding = engine
             .permit_binding(now, &request, data.expires_utc, exception, bundle.as_ref())
-            .map_err(|e| error(format!("{} · {:?}", e.kind, e.text)))?;
+            .map_err(|reason| {
+                // The engine's kind is declared separately from its diagnostic prose.
+                // For identity mismatch its text is exactly the device name in the bench file.
+                match c::ErrorKind::parse(&reason.kind) {
+                    Some(kind) => CliError::BenchRequest(
+                        kind,
+                        (kind == c::ErrorKind::IdentityMismatch)
+                            .then_some(reason.text)
+                            .flatten(),
+                    ),
+                    None => CliError::BenchRequest(c::ErrorKind::InvalidRequest, Some(reason.kind)),
+                }
+            })?;
         self.grant = self
             .grant
             .checked_add(1)

@@ -41,6 +41,7 @@ pub struct BenchEvidence {
     /// Provenance of the declared or observed evidence. Origin of a measured value is independent.
     pub source: Known<super::EvidenceSource>,
     pub subject: EvidenceSubject,
+    pub unavailable: Option<Known<super::EvidenceAbsence>>,
     pub requested: Option<EvidenceValue>,
     pub observed: Option<EvidenceValue>,
     pub origin: Option<Known<hbs_schema::Origin>>,

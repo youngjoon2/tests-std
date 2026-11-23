@@ -3,7 +3,8 @@
 
 mod bench;
 pub use crate::discovery::{
-    CANDIDATES_MAX, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, DiscoveryResult,
+    CANDIDATES_MAX, DiscoveryCandidate, DiscoveryHint, DiscoveryIssue, DiscoveryQuery,
+    DiscoveryResult,
 };
 pub use bench::*;
 mod shapes;
@@ -104,6 +105,7 @@ impl Method {
 mod packs;
 pub use packs::*;
 spelling_table!(Target, 2, {Simulated => "simulated", Bench => "bench"});
+spelling_table!(EvidenceAbsence, 2, {FileMissing => "file_missing", FileUnreadable => "file_unreadable"});
 spelling_table!(EvidenceKind, 59, {
     BenchName => "bench_name",
     ProfileName => "profile_name",
@@ -209,19 +211,51 @@ spelling_table!(ChannelOutcome, 4, {
     Failed => "failed",
     Unknown => "unknown",
 });
+spelling_table!(DiscoveryIssueKind, 16, {
+    TransportMissing => "transport_missing",
+    TransportMismatch => "transport_mismatch",
+    TransportUnknown => "transport_unknown",
+    UsbIdentity => "usb_identity",
+    SerialForm => "serial_form",
+    ComNumberRange => "com_number_range",
+    TcpForm => "tcp_form",
+    HostName => "host_name",
+    Ipv6Host => "ipv6_host",
+    HostForm => "host_form",
+    Ipv4Form => "ipv4_form",
+    PortForm => "port_form",
+    PortRange => "port_range",
+    InterfaceOsError => "interface_os_error",
+    InterfaceProperty => "interface_property",
+    InterfaceUnavailable => "interface_unavailable",
+});
 spelling_table!(FrameKind, 3, {Test => "test", Group => "group", Step => "step"});
 spelling_table!(StartKind, 2, {Started => "started", NotStarted => "not_started"});
 spelling_table!(RefusalKind, 4, {
     DigestMismatch => "digest_mismatch", Usage => "usage", Load => "load", Busy => "busy",
 });
-spelling_table!(ErrorKind, 7, {
+spelling_table!(ErrorKind, 21, {
     NotSent => "not_sent", OutcomeUnknown => "outcome_unknown", Io => "io",
     Unsupported => "unsupported", ProtocolMismatch => "protocol_mismatch",
     InvalidRequest => "invalid_request", Busy => "busy",
+    ArmAuthorityMissing => "arm_authority_missing",
+    IdentityMismatch => "identity_mismatch",
+    PermitExpired => "permit_expired",
+    PermitLifetimeExceeded => "permit_lifetime_exceeded",
+    PermitBindingMismatch => "permit_binding_mismatch",
+    PermitPlanUnfit => "permit_plan_unfit",
+    FingerprintMismatch => "fingerprint_mismatch",
+    DeviceApprovalMissing => "device_approval_missing",
+    PackNotAllowed => "pack_not_allowed",
+    SafePlanUnstored => "safe_plan_unstored",
+    KickCapacity => "kick_capacity",
+    PermitWatchdogMissing => "permit_watchdog_missing",
+    SafetyBoundUnknown => "safety_bound_unknown",
+    ProtectionUnconfirmed => "protection_unconfirmed",
 });
 
 impl ErrorKind {
-    /// Codes 101..107 distinguish the control table from device errors 1..6.
+    /// General control errors start at 101. Bench admission refusals start at 108.
     pub fn code(&self) -> i64 {
         match self {
             Self::NotSent => 101,
@@ -231,6 +265,20 @@ impl ErrorKind {
             Self::ProtocolMismatch => 105,
             Self::InvalidRequest => 106,
             Self::Busy => 107,
+            Self::ArmAuthorityMissing => 108,
+            Self::IdentityMismatch => 109,
+            Self::PermitExpired => 110,
+            Self::PermitLifetimeExceeded => 111,
+            Self::PermitBindingMismatch => 112,
+            Self::PermitPlanUnfit => 113,
+            Self::FingerprintMismatch => 114,
+            Self::DeviceApprovalMissing => 115,
+            Self::PackNotAllowed => 116,
+            Self::SafePlanUnstored => 117,
+            Self::KickCapacity => 118,
+            Self::PermitWatchdogMissing => 119,
+            Self::SafetyBoundUnknown => 120,
+            Self::ProtectionUnconfirmed => 121,
         }
     }
 }

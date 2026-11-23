@@ -14,6 +14,7 @@ fn evidence(
     observed: Option<V>,
 ) -> c::BenchEvidence {
     c::BenchEvidence {
+        unavailable: None,
         kind: Known::Known(kind),
         source: Known::Known(source),
         subject,
@@ -219,10 +220,14 @@ pub(super) fn preflight(
             .ok_or_else(|| error(format!("이미지를 선언한 프로필 {source} 없음")))?
             .path;
         let state = crate::loader::image_state(layer, image);
-        let (actual, detail) = match state {
-            hbs_plan::ImageState::Present { digest, .. } => (Some(text(digest.as_str())), None),
-            hbs_plan::ImageState::Missing => (None, Some("file_missing".into())),
-            hbs_plan::ImageState::Unreadable { detail } => (None, Some(detail)),
+        let (actual, unavailable, detail) = match state {
+            hbs_plan::ImageState::Present { digest, .. } => {
+                (Some(text(digest.as_str())), None, None)
+            }
+            hbs_plan::ImageState::Missing => (None, Some(c::EvidenceAbsence::FileMissing), None),
+            hbs_plan::ImageState::Unreadable { detail } => {
+                (None, Some(c::EvidenceAbsence::FileUnreadable), Some(detail))
+            }
         };
         let subject = Subject {
             name: Some(image.name.as_str().into()),
@@ -236,6 +241,7 @@ pub(super) fn preflight(
             image.sha256.as_ref().map(|d| text(d.as_str())),
             actual,
         );
+        item.unavailable = unavailable.map(Known::Known);
         item.detail = detail;
         items.push(item);
     }
@@ -284,7 +290,7 @@ pub(super) fn preflight(
                     Some(text(format!("{}.{}.{}", v.major, v.minor, v.patch))),
                 ));
             }
-            Err(e) => effects.detail = Some(crate::text::bench_error(&e)),
+            Err(e) => effects.detail = super::service::control_error(&e).1,
         }
         facts.push(effects);
         facts.push(requested(
@@ -366,10 +372,7 @@ pub(super) fn preflight(
 }
 
 fn outcome_detail(detail: &hbs_schema::Detail) -> String {
-    match &detail.text {
-        Some(text) => format!("{} · {}", detail.kind, text),
-        None => detail.kind.clone(),
-    }
+    detail.kind.clone()
 }
 pub(super) fn opened(
     report: &mut c::BenchObservation,

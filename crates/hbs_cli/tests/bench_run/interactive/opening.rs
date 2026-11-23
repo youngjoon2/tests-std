@@ -75,14 +75,8 @@ fn driver_fault(
         let reason = rejection.data.detail.unwrap();
         match fault {
             Fault::Refused => assert!(reason.contains("EXAMPLE_REFUSAL"), "{reason}"),
-            Fault::Silent => assert!(reason.contains("기한"), "{reason}"),
-            Fault::ChildExit => assert!(
-                reason.contains("출력이 닫혔다")
-                    || reason.contains("19")
-                    || reason.contains("종료")
-                    || reason.contains("상실"),
-                "{reason}"
-            ),
+            Fault::Silent => assert_eq!(reason, "deadline"),
+            Fault::ChildExit => assert_eq!(reason, "stdout_closed"),
             Fault::ControlEof => unreachable!(),
         }
         assert!(store.device_locks().unwrap().is_empty());

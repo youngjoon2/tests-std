@@ -208,23 +208,42 @@ impl BenchSetup {
             }
             writeln!(dut, "max = {}", quote(max)).map_err(|e| e.to_string())?;
         }
-        let parse =
-            |s: &str| hbs_files::parse_toml(s.as_bytes()).map_err(|e| format!("설정 TOML · {e:?}"));
+        let parse = |s: &str| {
+            hbs_files::parse_toml(s.as_bytes()).map_err(|e| match e {
+                hbs_files::TomlError::InvalidUtf8 { valid_up_to } => {
+                    format!("설정 TOML · UTF-8이 아님 · {valid_up_to}바이트")
+                }
+                hbs_files::TomlError::Syntax { detail, .. } => format!("설정 TOML · {detail}"),
+            })
+        };
+        let diagnostic_text = |diagnostics: &[hbs_schema::Diagnostic]| {
+            diagnostics
+                .iter()
+                .map(|d| d.message.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         let a = hbs_bench::decode_dut_profile(
             &parse(&dut)?,
             ready.snapshot().registry.units(),
             Some(self.dut.as_str()),
         );
         if a.value.is_none() {
-            return Err(format!("DUT 프로필 · {:?}", a.diagnostics));
+            return Err(format!("DUT 프로필 · {}", diagnostic_text(&a.diagnostics)));
         }
         let b = hbs_bench::decode_bench(&parse(&bench)?, Some(self.bench.as_str()));
         let value = b
             .value
-            .ok_or_else(|| format!("벤치 · {:?}", b.diagnostics))?;
+            .ok_or_else(|| format!("벤치 · {}", diagnostic_text(&b.diagnostics)))?;
         for dev in value.devices {
-            hbs_bench::TransportAddress::read(&dev.address.value)
-                .map_err(|e| format!("장비 주소 · {e:?}"))?;
+            hbs_bench::TransportAddress::read(&dev.address.value).map_err(|e| {
+                format!(
+                    "장비 주소 · {}:{} · {}",
+                    dev.address.value.transport.as_str(),
+                    dev.address.value.rest,
+                    e.description()
+                )
+            })?;
         }
         Ok(SetupTexts {
             dut_file: format!("{}.dut.toml", self.dut.as_str()),

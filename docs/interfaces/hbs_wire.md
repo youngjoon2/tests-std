@@ -1154,6 +1154,7 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 |---|---|
 | 입력 | `bench`는 파일 한 개, `profile_chain`은 잎부터 부모로 가는 비지 않은 파일 배열. 파일은 `path, sha256`이며 다이제스트는 접두 없는 소문자 16진수 64자리 |
 | 승인 | `session, fingerprint, unreadable_protection, unverified_safety`. 뒤의 두 배열은 사람이 각각의 예외를 승인한 장비 이름 |
+| 증거를 읽지 못한 원인 | 선택 멤버 `unavailable`의 현 철자는 `file_missing`·`file_unreadable`다. 파일 오류 원문은 별도의 `detail`에 보존한다. |
 | 허가 | `approval`은 승인 몸, `expires_utc`는 1970-01-01 UTC부터의 정수 초(i64). `without_watchdog`는 명시적인 불리언 예외 신청, `test_bundle`은 검증할 테스트 묶음 SHA-256 |
 | 관찰 | `session, revision?, idle_observed_ns?, idle_deadline_ns?, closed, state, fingerprint?, devices, channels, permit?, evidence, detail?`. 세대·판·시각은 u64. 시간 둘은 함께 온다. `closed`는 이 세대가 실제 닫혔는지 나타낸다 |
 | 장비 | `device, connection, state, identity, unreadable_protection?, unverified_safety?, evidence`. 예외 확인값은 각각 독립인 불리언 |
@@ -1178,6 +1179,27 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 수신자는 이 표에서 모르는 상태 철자를 원문으로 보존한다. 오류 답은 25.2절의 `code, message, data:{kind,detail?}`다. 엔진이 제어 요청을 거부하면 message는 kind의 철자다. 닫힌 작업 통로는 103 `io`, 능력을 협상하지 않은 요청은 104 `unsupported`, 잘못된 몸·세대·없는 연결은 106 `invalid_request`, 이미 진행 중인 요청과 충돌하면 107 `busy`다. 엔진이 보낸 거부와 EOF 등 전송 종료는 독립이다. 어느 쪽도 채널 안전 확인을 공급하지 않는다.
 
+입력·연결 거부의 선택 `detail`에는 원문 장비 응답, 파일 파서나 OS의 원문, 또는 원인 철자가 온다. 없는 연결은 `no_open_bench`, 다른 세대는 `stale_session`, 동시 안전 요청은 `safety_pending`, 열린 상태에서 다시 연결하면 `bench_connected`, 유지할 권한이 없으면 `not_idle_armed`다. 배선 오류는 `wiring_missing, wiring_duplicate, wired_device_missing`, 입력 변경은 `inputs_changed, fingerprint_changed, digest_mismatch, reconnect_required`다. 시간 초과와 응답 전 통로 종료는 각각 `deadline, stdout_closed`다. 호스트의 설명은 진단 출력에 남긴다.
+
+허가 발급을 거부하면 오류 답의 `data.kind`와 `message`에는 아래 철자를 보낸다. 신원이 다른 경우 `detail`은 벤치 파일의 장비 이름이다. 나머지 엔진 판정의 설명은 오류 몸에 넣지 않는다. 무장 요청의 결정은 벤치 관찰로 돌아오고 관찰의 `detail`에는 엔진이 기록한 원인 철자가 온다.
+
+| code | kind |
+|---|---|
+| 108 | `arm_authority_missing` |
+| 109 | `identity_mismatch` |
+| 110 | `permit_expired` |
+| 111 | `permit_lifetime_exceeded` |
+| 112 | `permit_binding_mismatch` |
+| 113 | `permit_plan_unfit` |
+| 114 | `fingerprint_mismatch` |
+| 115 | `device_approval_missing` |
+| 116 | `pack_not_allowed` |
+| 117 | `safe_plan_unstored` |
+| 118 | `kick_capacity` |
+| 119 | `permit_watchdog_missing` |
+| 120 | `safety_bound_unknown` |
+| 121 | `protection_unconfirmed` |
+
 `run.start`는 25.1절의 `target` 바로 다음에 `bench_session`을 쓴다. 대상 `bench`에는 세대가 필요하고 `simulated`에는 세대를 실을 수 없다. 3단계 요청과 응답은 기존 바이트 그대로다.
 
 ## 30. 묶음 C 확장, 장비를 열지 않는 후보 조회
@@ -1201,6 +1223,12 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 ### 벤치 유휴 한계의 관찰
 
 무장한 벤치가 유휴이면 관찰은 같은 벤치 단조 시계의 관측 시각과 엔진이 집행하는 유휴 만료 시각을 나노초로 함께 보낼 수 있다. 두 값 중 하나만 있으면 관찰을 거부한다. 이전 호스트가 둘 다 주지 않으면 남은 시간은 알 수 없다. 시뮬레이션 시간이나 UTC 만료 시각과 변환하지 않는다. 승인·유지와 실행 뒤 유휴 복귀에서 새 시각을 얻는다. 같은 관찰을 다시 그려도 시간이 연장되지 않는다. 손 바이트는 `fixtures/s4/control/idle-observation.json`이다.
+
+### 탐색 후보의 행별 오류 (4단계 수정)
+
+`driver.discover`와 제어 통로의 탐색 답은 `candidates`와, 진단이 있을 때만 객체 배열 `issues`를 보낸다. 행의 필수 멤버는 `kind`다. 선택 멤버는 순서대로 `address, transport, index, operation, code, detail`이다. 거부한 후보는 원문 주소와 요청한 전송을, 플랫폼에서 실패한 속성은 인터페이스 번호와 연산 철자, 제공된 오류 번호·원문을 보존한다. 속성의 형식 결함에는 닫힌 원인 철자를 쓴다. 알려지지 않은 kind는 원문으로 보인다. 주소 원인은 `transport_missing`, `transport_mismatch`, `transport_unknown`, `usb_identity`, `serial_form`, `com_number_range`, `tcp_form`, `host_name`, `ipv6_host`, `host_form`, `ipv4_form`, `port_form`, `port_range`다. 플랫폼 원인은 `interface_os_error, interface_property, interface_unavailable`다. 배열 상한은 각각 4,096개다. 진단은 원래 플랫폼의 인터페이스 번호·오류 또는 드라이버가 낸 원래 주소·거부 이유다. 호스트는 요청한 전송과 주소 문법을 대조한다. 틀린 주소는 선택 후보에서 제외하고 진단을 남긴다. 다른 유효한 후보와 진단은 같이 반환한다.
+
+허가의 `expires_utc`는 Unix UTC 초다. 발급 시각 다음 초부터 86,400초까지이며 상한을 넘기면 `permit_lifetime_exceeded`로 거부한다(엔진 계약).
 
 ## 31. 4단계 끝에서 동결한 묶음 C의 추가분
 
@@ -1242,12 +1270,6 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 자료값은 장비 코덱의 단위·출처·시계 어휘를 공유한다. 어댑터가 적은 관찰 시각을 호스트의 직접 측정으로 인정하지 않는다. host.record는 팩이 쓴 주석이다. 선언한 출력의 개수·이름·타입·단위와 출처 상한을 엔진이 검사한다. 응답이 없거나 해석할 수 없는 경우 원인과 원문을 보관하고 호출을 재전송하지 않는다. 실행 파일 선택·신뢰는 호스트가 담당한다. 드라이버 메서드와 묶음 A~C의 손 바이트는 독립이다.
 
 [묶음 D 손 대화록](../../fixtures/s5/control/command.transcript)
-
-### 탐색 후보의 행별 오류 (4단계 수정)
-
-`driver.discover`와 제어 통로의 탐색 답은 `candidates`와, 진단이 있을 때만 문자열 배열 `issues`를 보낸다. 배열 상한은 각각 4,096개다. 진단은 원래 플랫폼의 인터페이스 번호·오류 또는 드라이버가 낸 원래 주소·거부 이유다. 호스트는 요청한 전송과 주소 문법을 대조한다. 틀린 주소는 선택 후보에서 제외하고 진단을 남긴다. 다른 유효한 후보와 진단은 같이 반환한다.
-
-허가의 `expires_utc`는 Unix UTC 초다. 발급 시각 다음 초부터 86,400초까지이며 상한을 넘기면 `permit_lifetime_exceeded`로 거부한다(엔진 계약).
 
 ## 5단계 · 실행 디버그 제어
 

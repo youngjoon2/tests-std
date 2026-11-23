@@ -127,11 +127,30 @@ fn remote_detail(error: &ErrorObject) -> String {
             hbs_wire::control::ErrorKind::ProtocolMismatch => "프로토콜 판이 다름",
             hbs_wire::control::ErrorKind::InvalidRequest => "요청이 올바르지 않음",
             hbs_wire::control::ErrorKind::Busy => "다른 요청이 진행 중임",
+            hbs_wire::control::ErrorKind::ArmAuthorityMissing => "무장 안 됨",
+            hbs_wire::control::ErrorKind::IdentityMismatch => "신원 불일치",
+            hbs_wire::control::ErrorKind::PermitExpired => "허가 만료",
+            hbs_wire::control::ErrorKind::PermitLifetimeExceeded => "허가 수명 상한 초과",
+            hbs_wire::control::ErrorKind::PermitBindingMismatch => "허가와 벤치가 다름",
+            hbs_wire::control::ErrorKind::PermitPlanUnfit => "계획을 확인할 수 없음",
+            hbs_wire::control::ErrorKind::FingerprintMismatch => "안전 지문 불일치",
+            hbs_wire::control::ErrorKind::DeviceApprovalMissing => "장비별 승인 필요",
+            hbs_wire::control::ErrorKind::PackNotAllowed => "허용 안 됨",
+            hbs_wire::control::ErrorKind::SafePlanUnstored => "안전 계획 저장 안 됨",
+            hbs_wire::control::ErrorKind::KickCapacity => "워치독 수 상한 초과",
+            hbs_wire::control::ErrorKind::PermitWatchdogMissing => "워치독 확인 불가",
+            hbs_wire::control::ErrorKind::SafetyBoundUnknown => "안전 한계 확인 불가",
+            hbs_wire::control::ErrorKind::ProtectionUnconfirmed => "보호 확인 불가",
         }
         .to_owned(),
         hbs_wire::Known::Unrecognized(raw) => format!("이 버전이 모르는 값 {raw}"),
     };
-    let mut text = format!("{} · 코드 {} · {kind}", error.message, error.code);
+    let mut text = match &error.data.kind {
+        hbs_wire::Known::Known(k) if error.message == k.as_str() => {
+            format!("코드 {} · {kind}", error.code)
+        }
+        _ => format!("{} · 코드 {} · {kind}", error.message, error.code),
+    };
     if let Some(detail) = &error.data.detail {
         text.push_str(&format!(" · {detail}"));
     }

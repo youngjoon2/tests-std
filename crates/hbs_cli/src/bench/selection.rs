@@ -150,11 +150,17 @@ impl Selection {
         let wires = hbs_bench::wires_for(&self.bench, &self.dut.name);
         for role in &self.dut.roles {
             let mut entries = wires.iter().filter(|w| w.role == role.name);
-            let entry = entries
-                .next()
-                .ok_or_else(|| error(format!("역할 {} 배선 없음", role.name.as_str())))?;
+            let entry = entries.next().ok_or_else(|| {
+                super::invalid(
+                    "wiring_missing",
+                    format!("역할 {} 배선 없음", role.name.as_str()),
+                )
+            })?;
             if entries.next().is_some() {
-                return Err(error(format!("역할 {} 중복 배선", role.name.as_str())));
+                return Err(super::invalid(
+                    "wiring_duplicate",
+                    format!("역할 {} 중복 배선", role.name.as_str()),
+                ));
             }
             if !self
                 .bench
@@ -162,11 +168,14 @@ impl Selection {
                 .iter()
                 .any(|d| d.name == entry.target.value.device)
             {
-                return Err(error(format!(
-                    "역할 {}의 배선에 장비 {} 없음",
-                    role.name.as_str(),
-                    entry.target.value.device.as_str()
-                )));
+                return Err(super::invalid(
+                    "wired_device_missing",
+                    format!(
+                        "역할 {}의 배선에 장비 {} 없음",
+                        role.name.as_str(),
+                        entry.target.value.device.as_str()
+                    ),
+                ));
             }
         }
         let selected = self.bench.devices.iter().filter(|device| {

@@ -1,2 +1,2 @@
-hbs-control-fault 1
+hbs-lines 1 control
 {"jsonrpc":"2.0","method":"bench.changed","params":{"session":17,"closed":false,"state":"armed","devices":[],"channels":[],"evidence":[]}}

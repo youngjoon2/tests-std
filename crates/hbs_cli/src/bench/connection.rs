@@ -398,15 +398,8 @@ impl DriverHost {
             err,
         )?;
         let mut facts =
-            reply::opened_device(&message, &d.device.name, wired, &d.declaration, units).map_err(
-                |e| {
-                    error(format!(
-                        "{}: {}",
-                        d.device.name.as_str(),
-                        e.reason(HostLimits::PRODUCT.sim_reply)
-                    ))
-                },
-            )?;
+            reply::opened_device(&message, &d.device.name, wired, &d.declaration, units)
+                .map_err(|why| exchange_failure(&d.device.name, &why))?;
         if !d.has_identity_query() && facts.reported == hbs_bench::ReportedIdentity::Absent {
             facts.reported = hbs_bench::ReportedIdentity::NoQuery;
         }
@@ -478,7 +471,7 @@ pub(super) fn answer(
     loop {
         let remaining = until.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(error(format!("장비 {}의 응답 기한", name.as_str())));
+            return Err(exchange_failure(name, &hbs_link::why::Why::Deadline));
         }
         match link.next(remaining).map_err(CliError::Link)? {
             Some(LinkEvent::Diagnostic { bytes, .. }) => {
@@ -489,12 +482,27 @@ pub(super) fn answer(
                 answer: Answer::Reply(message),
                 ..
             }) if got == ticket => return Ok(message),
+            Some(LinkEvent::Answer {
+                answer: Answer::Lost(why) | Answer::NotWritten(why),
+                ..
+            }) => return Err(exchange_failure(name, &why)),
+            None
+            | Some(LinkEvent::Answer {
+                answer: Answer::Elapsed,
+                ..
+            }) => return Err(exchange_failure(name, &hbs_link::why::Why::Deadline)),
+            Some(LinkEvent::Lost { detail, .. }) => {
+                return Err(super::reported(
+                    hbs_wire::control::ErrorKind::Io,
+                    detail.kind.clone(),
+                    crate::text::detail_text(&detail),
+                ));
+            }
             other => {
-                return Err(error(format!(
-                    "장비 {}: {}",
-                    name.as_str(),
-                    event_error(other)
-                )));
+                return Err(super::invalid(
+                    "unexpected_device_event",
+                    event_error(other),
+                ));
             }
         }
     }
@@ -529,6 +537,28 @@ pub(super) fn close(
     }
 }
 
+pub(super) fn exchange_failure(name: &Name, why: &hbs_link::why::Why) -> CliError {
+    use hbs_link::why::Why;
+    use hbs_wire::control::ErrorKind as K;
+    let detail = why.detail();
+    let (kind, raw) = match why {
+        Why::Answered { .. } => (K::InvalidRequest, detail.text.unwrap_or(detail.kind)),
+        Why::NotUnderstood(_) => (K::InvalidRequest, detail.text.unwrap_or(detail.kind)),
+        Why::PipeReadFailed(_) | Why::PipeWriteFailed(_) => {
+            (K::Io, detail.text.unwrap_or(detail.kind))
+        }
+        _ => (K::Io, detail.kind),
+    };
+    super::reported(
+        kind,
+        raw,
+        format!(
+            "{}: {}",
+            name.as_str(),
+            why.reason(HostLimits::PRODUCT.sim_reply)
+        ),
+    )
+}
 pub(super) fn event_error(event: Option<LinkEvent>) -> String {
     match event {
         None => "응답 기한이 지남".into(),

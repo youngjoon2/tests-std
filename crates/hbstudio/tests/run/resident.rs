@@ -35,7 +35,10 @@ async fn a_refused_bench_run_keeps_the_armed_connection_for_a_human_close(cx: &m
         return;
     }
     let scratch = ScratchApp::new("resident-control");
-    let inputs = crate::support::engine::install(&scratch);
+    let inputs = crate::support::engine::install_with_packs(
+        &scratch,
+        &hbs_workspace::fixtures::frozen_product_place(),
+    );
     let program = inputs.engine().unwrap().path().to_owned();
     fs::copy(
         Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),

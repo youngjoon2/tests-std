@@ -23,7 +23,10 @@ impl Drive<'_, '_, '_> {
         {
             live.retired_stream_messages.get_or_insert(0);
         }
-        let failure = self.record_error.as_ref().map(crate::text::bench_error);
+        let failure = self
+            .record_error
+            .as_ref()
+            .map(|_| "record_failed".to_owned());
         live.finish_run(self.record_error.take())?;
         let result = crate::bench::observation::final_state(&live.report);
         live.report.state = Known::Known(result);
@@ -84,7 +87,7 @@ impl Drive<'_, '_, '_> {
         };
         let Request { id, command } = req;
         if command.session() != Some(live.report.session) {
-            let e = error("요청의 벤치 세대가 현재 연결과 다름");
+            let e = crate::bench::invalid("stale_session", "요청의 벤치 세대가 현재 연결과 다름");
             if let Command::Start { bridge, .. } = command {
                 live.env.mail.started_request(&id);
                 crate::engine_control::finish_run(&bridge, Err(e), &mut live.diagnostics);
@@ -101,7 +104,7 @@ impl Drive<'_, '_, '_> {
                 if live.urgent.is_some() {
                     live.env.mail.reply(
                         id,
-                        Response::Error(c::ErrorKind::Busy, "안전 확인 중".into()),
+                        Response::Error(c::ErrorKind::Busy, Some("safety_pending".into())),
                     );
                     return Ok(());
                 }
@@ -120,7 +123,10 @@ impl Drive<'_, '_, '_> {
             }
             Command::Keep(_) => {
                 if live.busy() || !live.armed {
-                    live.env.mail.reject(id, error("유지할 유휴 무장 없음"));
+                    live.env.mail.reject(
+                        id,
+                        crate::bench::invalid("not_idle_armed", "유지할 유휴 무장 없음"),
+                    );
                     return Ok(());
                 }
                 live.normal = Some(id.clone());
@@ -137,7 +143,7 @@ impl Drive<'_, '_, '_> {
             _ => {
                 live.env.mail.reply(
                     id,
-                    Response::Error(c::ErrorKind::Busy, "이미 연결한 벤치가 있음".into()),
+                    Response::Error(c::ErrorKind::Busy, Some("bench_connected".into())),
                 );
                 Ok(())
             }
@@ -153,7 +159,7 @@ impl Drive<'_, '_, '_> {
         if let Ok(Verified::SelectionChanged(e, next)) = outcome {
             // Replacing the opened configuration requires a new generation and a new saved plan.
             live.report.fingerprint = None;
-            live.report.detail = Some(crate::text::bench_error(&e));
+            live.report.detail = crate::bench::service::control_error(&e).1;
             live.publish()?;
             if let Some(bridge) = bridge {
                 crate::engine_control::finish_run(&bridge, Err(e), &mut live.diagnostics);
@@ -219,7 +225,10 @@ impl Drive<'_, '_, '_> {
         }
         if let Ok(Verified::Manual(mut prepared)) = outcome {
             let admission = if cancelled {
-                Err(error("입력 검사 중 안전 요청 또는 무장 해제"))
+                Err(crate::bench::invalid(
+                    "preparation_cancelled",
+                    "입력 검사 중 안전 요청 또는 무장 해제",
+                ))
             } else {
                 live.manual_position(&prepared.request)
             };
@@ -277,9 +286,13 @@ impl Drive<'_, '_, '_> {
             }
         }
         if cancelled {
-            live.env
-                .mail
-                .reject(id, error("입력 검사 중 안전 요청 또는 무장 해제"));
+            live.env.mail.reject(
+                id,
+                crate::bench::invalid(
+                    "preparation_cancelled",
+                    "입력 검사 중 안전 요청 또는 무장 해제",
+                ),
+            );
             return Ok(());
         }
         match outcome {

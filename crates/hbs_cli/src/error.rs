@@ -22,8 +22,10 @@ pub enum CliError {
     GroupReach {
         detail: String,
     },
+    BenchRequest(hbs_wire::control::ErrorKind, Option<String>),
     MachineHost {
         detail: String,
+        control: Option<(hbs_wire::control::ErrorKind, String)>,
     },
     Machine(Box<hbs_machine_store::read::StoreError>),
     Link(hbs_link::LinkError),
@@ -155,7 +157,8 @@ impl CliError {
             | CliError::Fold(_)
             | CliError::IncompleteBench(_) => ExitCode::Unconfirmed,
             CliError::Output { code, .. } => *code,
-            CliError::MachineHost { .. }
+            CliError::BenchRequest(..)
+            | CliError::MachineHost { .. }
             | CliError::GroupReach { .. }
             | CliError::Machine(_)
             | CliError::Link(_)

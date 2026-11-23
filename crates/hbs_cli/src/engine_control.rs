@@ -586,11 +586,11 @@ fn serve(
                                     _ => unreachable!(),
                                 };
                                 match command {
-                                    Err(e) => Some(reject(
+                                    Err(_) => Some(reject(
                                         &server,
                                         id,
                                         c::ErrorKind::InvalidRequest,
-                                        Some(error_message(&e)),
+                                        Some("invalid_body".into()),
                                     )),
                                     Ok(command) => match service.dispatch(id, command) {
                                         Ok(()) => {
@@ -677,7 +677,7 @@ fn serve(
                                                         &server,
                                                         id,
                                                         kind,
-                                                        Some("no available bench session".into()),
+                                                        Some("no_open_bench".into()),
                                                     )),
                                                 }
                                             }
@@ -690,7 +690,7 @@ fn serve(
                                                     &server,
                                                     id,
                                                     c::ErrorKind::Busy,
-                                                    Some("bench session is connected".into()),
+                                                    Some("bench_connected".into()),
                                                 ))
                                             }
                                             Ok(request) => {
@@ -877,7 +877,7 @@ fn serve(
                 service::Response::Pack(data) => respond(&server, &id, &data),
                 service::Response::Discovery(data) => respond(&server, &id, &data),
                 service::Response::Observation(data) => respond(&server, &id, &data),
-                service::Response::Error(kind, detail) => reject(&server, &id, kind, Some(detail)),
+                service::Response::Error(kind, detail) => reject(&server, &id, kind, detail),
             }),
             Ready::Bench(service::Update::Monitor(batch)) => {
                 Some(notify(&server, c::Method::MonitorChanged, &*batch))

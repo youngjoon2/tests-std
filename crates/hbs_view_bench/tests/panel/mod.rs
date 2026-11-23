@@ -36,6 +36,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
             unverified_safety: Some(true),
             evidence: vec![
                 hbs_station::BenchEvidence {
+                    unavailable: None,
                     kind: Known::Known(hbs_station::EvidenceKind::ChannelFact),
                     source: Known::Known(hbs_station::EvidenceSource::BenchDriver),
                     subject: hbs_station::EvidenceSubject {
@@ -50,6 +51,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
                     detail: None,
                 },
                 hbs_station::BenchEvidence {
+                    unavailable: None,
                     kind: Known::Known(hbs_station::EvidenceKind::Verification),
                     source: Known::Known(hbs_station::EvidenceSource::Engine),
                     subject: hbs_station::EvidenceSubject {
@@ -128,8 +130,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
             p.refresh(&snap, cx);
             assert!(
                 p.status.contains("무장 안 됨")
-                    && p.status
-                        .contains("안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.")
+                    && p.status.contains("안전 상태로 · 요청됨 · 엔진 응답 대기")
             );
             assert!(!BenchAction::MakeSafe.enabled(&snap));
         })
@@ -319,13 +320,13 @@ fn idle_countdown_uses_the_reported_clock_sample_and_never_declares_a_safe_state
         v.refresh_clock(start + std::time::Duration::from_millis(2010), cx);
         assert_eq!(
             v.countdown.as_deref(),
-            Some("유휴 한계까지 약 5초 · 엔진 시각 표본과 화면 경과 시간")
+            Some("유휴 한계까지 약 5초 · 엔진 시각 기준")
         );
         assert!(v.tick.is_some());
         v.refresh_clock(start + std::time::Duration::from_secs(7), cx);
         assert_eq!(
             v.countdown.as_deref(),
-            Some("유휴 한계 도달 · 엔진 관찰 대기")
+            Some("유휴 한계 도달 · 엔진 응답 대기")
         );
         assert!(v.tick.is_none());
         v.clock = None;

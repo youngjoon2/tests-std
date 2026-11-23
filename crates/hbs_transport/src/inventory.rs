@@ -94,7 +94,7 @@ fn reported_selection(
             TransportError::new(
                 TransportErrorKind::AddressUnavailable {
                     code: None,
-                    detail: "interface has no representable identity or location".into(),
+                    detail: "interface_identity_unavailable".into(),
                 },
                 "discover",
             )

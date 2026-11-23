@@ -21,8 +21,10 @@ use hbs_schema::{
 use serde_json::value::RawValue;
 
 mod bundle_c;
+pub use crate::control::DiscoveryIssueKind;
 pub use crate::discovery::{
-    CANDIDATES_MAX, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, DiscoveryResult,
+    CANDIDATES_MAX, DiscoveryCandidate, DiscoveryHint, DiscoveryIssue, DiscoveryQuery,
+    DiscoveryResult,
 };
 pub use bundle_c::*;
 mod settings;

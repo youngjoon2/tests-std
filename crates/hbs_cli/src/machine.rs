@@ -8,6 +8,7 @@ use std::time::Duration;
 
 fn error(detail: impl Into<String>) -> CliError {
     CliError::MachineHost {
+        control: None,
         detail: detail.into(),
     }
 }
@@ -232,7 +233,11 @@ impl MachineLocks {
 }
 fn lock_error(failure: m::LockError) -> CliError {
     match failure {
-        m::LockError::Busy { owner } => error(format!("세션 {}가 사용 중", owner.session)),
+        m::LockError::Busy { owner } => crate::bench::reported(
+            hbs_wire::control::ErrorKind::Busy,
+            owner.session.clone(),
+            format!("세션 {}가 사용 중", owner.session),
+        ),
         other => error(format!("장비 잠금: {other:?}")),
     }
 }

@@ -5,8 +5,9 @@ use futures::FutureExt;
 pub use hbs_engine_client::{
     BenchApproval, BenchChannel, BenchConnection, BenchDevice, BenchEvidence, BenchFiles,
     BenchIdleTime, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
-    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, EvidenceKind,
-    EvidenceSource, EvidenceSubject, EvidenceValue, Known,
+    DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryIssue,
+    DiscoveryIssueKind, DiscoveryQuery, EvidenceAbsence, EvidenceKind, EvidenceSource,
+    EvidenceSubject, EvidenceValue, Known,
 };
 use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
 
@@ -72,7 +73,7 @@ pub struct BenchSnapshot {
     pub last_manual: Option<Arc<monitor::ManualResult>>,
     pub(super) halt: Option<(String, u64)>,
     pub candidates: Option<Arc<[DiscoveryCandidate]>>,
-    pub discovery_issues: Arc<[String]>,
+    pub discovery_issues: Arc<[DiscoveryIssue]>,
     pub observation: Option<Arc<BenchObservation>>,
     generation: u64,
     /// A later connection cannot confirm the last channels of an earlier bench.
@@ -181,10 +182,10 @@ impl BenchSnapshot {
         }
         match self.pending {
             Some(BenchOperation::MakeSafe) => {
-                status.push_str(" · 안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.")
+                status.push_str(" · 안전 상태로 · 요청됨 · 엔진 응답 대기")
             }
             Some(BenchOperation::Close) => {
-                status.push_str(" · 연결 닫기 요청을 보냈습니다. 엔진 응답을 기다립니다.")
+                status.push_str(" · 연결 닫기 · 요청됨 · 엔진 응답 대기")
             }
             _ => {}
         }
