@@ -37,7 +37,10 @@ pub use finder::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
     FinderItem, FinderSpec,
 };
-pub use keymap::{KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, install_keymap};
+pub use keymap::{
+    DEBUG_COMMANDS, KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, install_debug_keymap,
+    install_keymap,
+};
 pub use layout::{Layout, Visibility};
 pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};
 pub use notice::ShellNotice;

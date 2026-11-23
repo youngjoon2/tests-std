@@ -342,7 +342,8 @@ fn typed_text_filters_and_enter_runs_after_the_palette_closed_and_focus_is_back(
         *seen.borrow(),
         [(
             CommandContext {
-                active_tab: Some(a.id.clone())
+                active_tab: Some(a.id.clone()),
+                ..Default::default()
             },
             true,
             true

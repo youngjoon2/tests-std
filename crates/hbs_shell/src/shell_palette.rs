@@ -194,6 +194,18 @@ impl Shell {
     /// What the shell knows when a command is listed or run.
     fn context(&self) -> CommandContext {
         CommandContext {
+            active_subview: self.active_tab.as_ref().and_then(|tab| self.subview(tab)),
+            focused_panel: self.focused_region.and_then(|region| {
+                let i = region.index();
+                if (i == crate::Region::Center.index() && self.active_tab.is_some())
+                    || self.layout.regions[i].is_none()
+                {
+                    return None;
+                }
+                self.active[i]
+                    .and_then(|p| self.panels[i].get(p))
+                    .map(|p| p.id.clone())
+            }),
             active_tab: self.active_tab.clone(),
         }
     }
