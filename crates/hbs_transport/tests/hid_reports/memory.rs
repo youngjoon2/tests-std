@@ -166,3 +166,19 @@ fn tunnel_preserves_each_malformed_packet_and_both_directional_layouts() {
         TransportErrorKind::Closed
     );
 }
+
+#[test]
+fn an_id_only_report_stays_available_when_a_blocking_byte_read_cannot_produce_data() {
+    let layout = ReportLayout {
+        id: 7,
+        length: NonZeroU16::new(1).unwrap(),
+    };
+    let (mut channel, peer) = pair(layout, layout);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    peer.input(&[7], deadline).unwrap();
+    assert_eq!(
+        channel.read(&mut [1], deadline).unwrap_err().kind,
+        TransportErrorKind::Unsupported
+    );
+    assert_eq!(channel.read_report(deadline, false), Ok(Some(vec![7])));
+}

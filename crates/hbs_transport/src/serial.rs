@@ -2,13 +2,6 @@
 //! is a later SetCommState result, never inferred from this table.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SerialLine {
-    Dtr,
-    Rts,
-    Break,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Parity {
     None,
     Odd,

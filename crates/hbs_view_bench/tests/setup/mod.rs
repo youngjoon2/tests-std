@@ -132,7 +132,10 @@ fn wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery
         wizard.update(cx, |s, cx| {
             assert!(s.status.contains("EXAMPLE_INVALID_PROPERTY"));
             s.choose(Choice::Address, address, cx);
-            assert!(s.status.contains("EXAMPLE0001"));
+            assert!(
+                s.status.contains("EXAMPLE0001")
+                    && s.status.contains("USB 시리얼 주소 · 실장비 미검증")
+            );
             for (key, value) in [
                 (Field::Dut, "board"),
                 (Field::Bench, "desk"),

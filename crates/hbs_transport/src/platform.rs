@@ -103,17 +103,6 @@ fn open_system(
 }
 
 trait Device: Send {
-    fn set_line(
-        &mut self,
-        _line: crate::SerialLine,
-        _asserted: bool,
-        _deadline: Instant,
-    ) -> Result<(), TransportError> {
-        Err(TransportError::new(
-            TransportErrorKind::Unsupported,
-            "set serial line",
-        ))
-    }
     fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<usize, TransportError>;
     fn read(
         &mut self,
@@ -180,15 +169,6 @@ impl<D: Device> Channel for SystemChannel<D> {
     }
     fn purge(&mut self, deadline: Instant) -> Result<(), TransportError> {
         self.device(0, deadline, "purge")?.purge(deadline)
-    }
-    fn set_line(
-        &mut self,
-        line: crate::SerialLine,
-        asserted: bool,
-        deadline: Instant,
-    ) -> Result<(), TransportError> {
-        self.device(0, deadline, "set serial line")?
-            .set_line(line, asserted, deadline)
     }
     fn close(&mut self) -> Result<(), TransportError> {
         // The backend owns a TcpStream/File. Dropping it closes the OS resource once.

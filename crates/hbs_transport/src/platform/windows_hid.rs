@@ -165,30 +165,45 @@ impl WindowsPackets {
         let cancellation = unsafe { CancelIoEx(handle, Some(&request)) };
         // SAFETY: wait until the driver is finished with the live OVERLAPPED storage.
         let final_result = unsafe { GetOverlappedResult(handle, &request, &mut transferred, true) };
-        if let Err(e) = cancellation
-            && e.code() != windows::Win32::Foundation::ERROR_NOT_FOUND.to_hresult()
-        {
-            return Err(win_error(e, "cancel HID transfer").after(transferred as usize));
-        }
-        if timeout && available {
-            return match final_result {
-                Ok(()) => Ok(Some(transferred as usize)),
-                Err(e) if e.code() == ERROR_OPERATION_ABORTED.to_hresult() => Ok(None),
-                Err(e) => Err(win_error(e, "poll HID report").after(transferred as usize)),
-            };
-        }
-        if let Err(e) = final_result
-            && e.code() != ERROR_OPERATION_ABORTED.to_hresult()
-        {
-            return Err(win_error(e, "complete HID transfer").after(transferred as usize));
-        }
-        Err(if timeout {
-            TransportError::new(TransportErrorKind::Timeout, "HID transfer")
-        } else {
-            win_error(wait_error, "wait HID transfer")
-        }
-        .after(transferred as usize))
+        finish_wait(
+            wait_error,
+            timeout,
+            available,
+            cancellation,
+            final_result,
+            transferred as usize,
+        )
     }
+}
+fn finish_wait(
+    wait_error: windows::core::Error,
+    timeout: bool,
+    available: bool,
+    cancellation: windows::core::Result<()>,
+    completed: windows::core::Result<()>,
+    bytes: usize,
+) -> Result<Option<usize>, TransportError> {
+    // Once the kernel reports complete, the cancellation request cannot undo the transfer.
+    let Err(final_error) = completed else {
+        return Ok(Some(bytes));
+    };
+    if let Err(e) = cancellation
+        && e.code() != windows::Win32::Foundation::ERROR_NOT_FOUND.to_hresult()
+    {
+        return Err(win_error(e, "cancel HID transfer").after(bytes));
+    }
+    if final_error.code() != ERROR_OPERATION_ABORTED.to_hresult() {
+        return Err(win_error(final_error, "complete HID transfer").after(bytes));
+    }
+    if timeout && available && bytes == 0 {
+        return Ok(None);
+    }
+    Err(if timeout {
+        TransportError::new(TransportErrorKind::Timeout, "HID transfer")
+    } else {
+        win_error(wait_error, "wait HID transfer")
+    }
+    .after(bytes))
 }
 fn wait_expired(millis: u32, code: windows::core::HRESULT) -> bool {
     code == windows::Win32::Foundation::WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult()
@@ -229,6 +244,43 @@ impl Packets for WindowsPackets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn final_kernel_completion_preserves_the_count_when_cancel_races_a_blocking_read() {
+        use windows::Win32::Foundation::{ERROR_NOT_FOUND, WIN32_ERROR};
+        use windows::core::Error;
+        let expired = || Error::from_hresult(WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult());
+        let aborted = || Error::from_hresult(ERROR_OPERATION_ABORTED.to_hresult());
+        for available in [false, true] {
+            assert_eq!(
+                finish_wait(
+                    expired(),
+                    true,
+                    available,
+                    Err(Error::from_hresult(ERROR_NOT_FOUND.to_hresult())),
+                    Ok(()),
+                    8
+                ),
+                Ok(Some(8))
+            );
+            let err =
+                finish_wait(expired(), true, available, Ok(()), Err(aborted()), 3).unwrap_err();
+            assert_eq!(
+                (err.kind, err.transferred),
+                (TransportErrorKind::Timeout, 3)
+            );
+        }
+        assert_eq!(
+            finish_wait(expired(), true, true, Ok(()), Err(aborted()), 0),
+            Ok(None)
+        );
+        assert_eq!(
+            finish_wait(expired(), true, false, Ok(()), Err(aborted()), 0)
+                .unwrap_err()
+                .kind,
+            TransportErrorKind::Timeout
+        );
+    }
+
     #[test]
     fn a_pending_zero_length_wait_is_not_a_hid_io_fault() {
         let pending = ERROR_IO_INCOMPLETE.to_hresult();

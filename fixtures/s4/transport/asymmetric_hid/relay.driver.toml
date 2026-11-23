@@ -1,0 +1,20 @@
+# hbs-descriptor 2 - test peer: transmitted report 1 has eight bytes, incoming report 4 has three.
+framing = { kind = "hex", reply_timeout = "250 ms" }
+transport = { kind = "hid", input_id = 4, output_id = 1, input_bytes = 3, output_bytes = 8 }
+channels = { first = 0, count = 1 }
+identify = "none"
+
+[verb.close]
+send = "53 4b 30 00 00 00 00"
+[verb.open]
+send = "52 4b 30 00 00 00 00"
+[reading.state]
+query = "52 50 4b 30 00 00 00"
+reply = "{state:hex(2)} 00"
+map = { "30" = "open", "31" = "closed" }
+
+[sim]
+state = { contact = "open" }
+"53 4b 30 00 00 00 00" = { set = { contact = "closed" } }
+"52 4b 30 00 00 00 00" = { set = { contact = "open" } }
+"52 50 4b 30 00 00 00" = { reply = "{contact:hex(2)} 00", map = { open = "30", closed = "31" } }

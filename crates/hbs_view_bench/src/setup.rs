@@ -304,8 +304,14 @@ impl BenchSetupWizard {
         self.waiting = None;
         self.sent = false;
         self.status = if let Some(c) = &self.selection.address {
+            let usb_limit =
+                if c.address.starts_with("serial:usb=") || c.address.starts_with("hid:usb=") {
+                    " · USB 시리얼 주소 · 실장비 미검증"
+                } else {
+                    ""
+                };
             format!(
-                "탐색 단서 · 제조사 {} · 모델 {} · 시리얼 {} · 위치 {}",
+                "탐색 단서 · 제조사 {} · 모델 {} · 시리얼 {} · 위치 {}{usb_limit}",
                 c.hint.vendor.as_deref().unwrap_or("없음"),
                 c.hint.model.as_deref().unwrap_or("없음"),
                 c.hint.serial.as_deref().unwrap_or("없음"),

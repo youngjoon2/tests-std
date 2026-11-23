@@ -13,9 +13,7 @@ use std::time::Instant;
 
 use hbs_bench::TransportAddress;
 pub use platform::open;
-pub use serial::{
-    DcbSettings, FlowControl, Parity, SerialLine, SerialSettings, SettingsProblem, StopBits,
-};
+pub use serial::{DcbSettings, FlowControl, Parity, SerialSettings, SettingsProblem, StopBits};
 
 /// One byte operation and each memory direction are bounded at 64 KiB. A caller streams
 /// larger input in explicit chunks; the channel never grows an unbounded queue.
@@ -129,18 +127,6 @@ pub trait Channel: Send {
         Err(TransportError::new(
             TransportErrorKind::Unsupported,
             "read report",
-        ))
-    }
-    /// Change one serial output line. An input line reading never acknowledges this output.
-    fn set_line(
-        &mut self,
-        _line: SerialLine,
-        _asserted: bool,
-        _deadline: Instant,
-    ) -> Result<(), TransportError> {
-        Err(TransportError::new(
-            TransportErrorKind::Unsupported,
-            "set serial line",
         ))
     }
     fn write_all(&mut self, bytes: &[u8], deadline: Instant) -> Result<(), TransportError>;

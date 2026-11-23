@@ -98,6 +98,13 @@ impl<B: Packets> Reports<B> {
         if buffer.is_empty() {
             return Ok(0);
         }
+        if !available && self.input.length.get() == 1 {
+            // The declared layout can only carry identifiers. Preserve the packet for read_report.
+            return Err(TransportError::new(
+                TransportErrorKind::Unsupported,
+                "HID input layout has no payload bytes",
+            ));
+        }
         if self.pending.position() < self.pending.get_ref().len() as u64 {
             return self.copy_payload(buffer);
         }
