@@ -112,6 +112,10 @@ impl Assembly {
 
     /// An open request ended with the document `id` (49.4 item 2).
     fn opened(&mut self, request: OpenRequest, id: DocumentId, cx: &mut Context<Self>) {
+        if let Some(place) = self.live_line.opening.remove(&request) {
+            self.match_live_line(place, id, cx);
+            return;
+        }
         if let Some(line) = self.line_navigation.opening.remove(&request) {
             self.match_recorded_line(line, id, cx);
             return;
@@ -138,6 +142,12 @@ impl Assembly {
         error: &OpenError,
         cx: &mut Context<Self>,
     ) {
+        if let Some(place) = self.live_line.opening.remove(&request) {
+            if self.live_line.current(&place) {
+                self.notice(NoticeLevel::Warning, open_failed_text(path, error), cx);
+            }
+            return;
+        }
         if let Some(line) = self.line_navigation.opening.remove(&request) {
             self.answer_line(line.number, Err(open_failed_text(path, error).into()), cx);
             return;
@@ -643,6 +653,16 @@ impl Assembly {
     /// a pending close ended before the question (49.5 item 5).
     pub(super) fn prompt_event(&mut self, event: &PromptEvent, cx: &mut Context<Self>) {
         let PromptEvent::Answered { id, choice } = event;
+        if let Some(view) = self.results_view()
+            && view.update(cx, |v, cx| v.removal_answer(id, *choice, cx))
+        {
+            return;
+        }
+        if let Some(p) = self.packs_panel()
+            && p.update(cx, |p, cx| p.answer_prompt(id, *choice, cx))
+        {
+            return;
+        }
         if self.bench_answer(id, *choice, cx) {
             return;
         }

@@ -161,6 +161,14 @@ impl Assembly {
         }
     }
     fn inspect(&mut self, connect: bool, cx: &mut Context<Self>) {
+        self.inspect_with_scope(connect, None, cx);
+    }
+    pub(super) fn inspect_with_scope(
+        &mut self,
+        connect: bool,
+        scope: Option<hbs_station::monitor::ManualBinding>,
+        cx: &mut Context<Self>,
+    ) {
         if self.bench.inspection.is_some() {
             return;
         }
@@ -191,6 +199,10 @@ impl Assembly {
                         .map(|i| (i.path.as_ref(), i.digest.hex()))
                         .collect::<Vec<_>>(),
                 )
+                .map(|mut files| {
+                    files.manual = scope.map(Box::new);
+                    files
+                })
             });
             let _ = this.update(cx, |this, cx| {
                 let Some(p) = this

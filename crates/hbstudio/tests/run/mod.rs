@@ -3,6 +3,7 @@ mod close;
 mod events;
 mod real;
 mod resident;
+mod stage_five;
 
 use crate::support::ScratchApp;
 use hbstudio::{AppInputs, EnginePlace};

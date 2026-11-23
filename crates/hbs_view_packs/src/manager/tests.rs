@@ -87,6 +87,10 @@ fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmatio
             assert!(!p.busy);
             p.request(Op::Develop, cx);
             let stale = p.confirmation.clone().unwrap();
+            assert_ne!(first.id(), stale.id());
+            assert!(!p.answer_prompt(first.id().as_ref(), 1, cx));
+            assert_eq!(p.confirmation.as_ref(), Some(&stale));
+            assert!(!p.busy);
             p.invalidate(cx);
             p.resolve_confirmation(&stale, true, cx);
             assert!(p.confirmation.is_none());

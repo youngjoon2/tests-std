@@ -75,10 +75,16 @@ const OPS: [(Op, &str, &str); 5] = [
 ];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackConfirmation {
+    serial: u64,
     revision: u64,
     action: PackAction,
     pub title: SharedString,
     pub text: SharedString,
+}
+impl PackConfirmation {
+    pub fn id(&self) -> SharedString {
+        format!("hbstudio.pack.{}", self.serial).into()
+    }
 }
 impl EventEmitter<PackConfirmation> for PacksPanel {}
 impl PacksPanel {
@@ -150,6 +156,13 @@ impl PacksPanel {
         }
         Ok(a)
     }
+    pub fn answer_prompt(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {
+        let Some(c) = self.confirmation.clone().filter(|c| c.id().as_ref() == id) else {
+            return false;
+        };
+        self.resolve_confirmation(&c, choice == 1, cx);
+        true
+    }
     pub fn resolve_confirmation(
         &mut self,
         c: &PackConfirmation,
@@ -214,7 +227,14 @@ impl PacksPanel {
         if !report.sandbox {
             details.push("샌드박스 없음".into());
         }
+        let Some(next) = self.next_prompt.checked_add(1) else {
+            self.message = Some("팩 확인 번호를 모두 사용함".into());
+            cx.notify();
+            return;
+        };
+        self.next_prompt = next;
         let prompt = PackConfirmation {
+            serial: self.next_prompt,
             revision: self.revision,
             title: (*title).into(),
             text: details.join("\n").into(),

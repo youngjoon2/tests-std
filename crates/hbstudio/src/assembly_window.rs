@@ -219,6 +219,24 @@ impl Assembly {
             }));
         }
         if let Some(results) = self.results_view() {
+            subscriptions.push(cx.subscribe(
+                &results,
+                |this, view, e: &hbs_view_results::RemovalPrompt, cx| {
+                    let answer = this.in_main_window(cx, |shell, w, cx| {
+                        shell.update(cx, |shell, cx| {
+                            shell.open_prompt(e.id.clone(), e.spec.clone(), w, cx)
+                        })
+                    });
+                    if !matches!(answer, Some(Ok(()))) {
+                        view.update(cx, |v, cx| v.removal_answer(&e.id, 0, cx));
+                        this.notice(
+                            NoticeLevel::Warning,
+                            "쓸 수 없음(기록 삭제 확인 창을 열 수 없음)",
+                            cx,
+                        );
+                    }
+                },
+            ));
             subscriptions.push(cx.subscribe(&results, |this, _, e, cx| {
                 let hbs_view_results::ResultsEvent::Notice(msg) = e;
                 this.notice(NoticeLevel::Warning, msg.clone(), cx);
@@ -226,8 +244,11 @@ impl Assembly {
         }
         subscriptions.extend(self.register_bench_events(&shell, cx));
         subscriptions.extend(self.register_run_events(cx));
+        subscriptions.extend(self.stage5_events(&shell, cx));
         self._subscriptions.extend(subscriptions);
         self.shell = Some(shell);
+        self.monitor_inputs(cx);
+        self.stage5_layout(cx);
         self.refresh_choices(cx);
         self.applied = Some(self.parts.look());
         for item in Item::ALL {

@@ -98,6 +98,9 @@ impl Look {
 
 /// What the factories of the main window share with the assembly.
 pub(super) struct WindowParts {
+    pub(super) monitor: RefCell<Option<Entity<hbs_view_monitor::MonitorPanel>>>,
+    pub(super) packs: RefCell<Option<Entity<hbs_view_packs::PacksPanel>>>,
+
     pub(super) bench: RefCell<Option<Entity<hbs_view_bench::BenchPanel>>>,
     pub(super) welcome: RefCell<Option<Entity<hbs_view_welcome::WelcomeView>>>,
     pub(super) run: RefCell<Option<Entity<hbs_view_run::RunPanel>>>,
@@ -120,6 +123,8 @@ impl WindowParts {
     pub(super) fn new(look: Look) -> WindowParts {
         WindowParts {
             look: Cell::new(look),
+            monitor: RefCell::default(),
+            packs: RefCell::default(),
             bench: RefCell::default(),
             welcome: RefCell::default(),
             run: RefCell::default(),
@@ -399,6 +404,42 @@ pub(super) fn registry(
             view
         },
     ))?;
+    if let Some(registries) = models.registries().cloned() {
+        let station = models.station.clone();
+        let panel = parts.clone();
+        registry.add_panel(Panel::new(
+            super::stage5::PACKS,
+            "팩 관리자",
+            Region::Center,
+            move |w, cx| {
+                let look = panel.appearance(w, cx);
+                let view = cx.new(|cx| {
+                    let mut p = hbs_view_packs::PacksPanel::new(look, 0, cx);
+                    p.bind(station, registries, w, cx);
+                    p
+                });
+                *panel.packs.borrow_mut() = Some(view.clone());
+                view
+            },
+        ))?;
+    }
+    let station = models.station.clone();
+    let panel = parts.clone();
+    registry.add_panel(Panel::new(
+        super::stage5::MONITOR,
+        "모니터",
+        Region::Bottom,
+        move |w, cx| {
+            let look = panel.appearance(w, cx);
+            let view = cx.new(|cx| {
+                let mut p = hbs_view_monitor::MonitorPanel::new(look, 0, cx);
+                p.bind(station, w, cx);
+                p
+            });
+            *panel.monitor.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
     for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
         let parts = Rc::clone(parts);
         registry.add_status(StatusItem::new(id, move |window, cx| {
@@ -413,6 +454,7 @@ pub(super) fn registry(
         .chain(COMMANDS_PART2)
         .chain(crate::COMMANDS_STAGE3)
         .chain(crate::COMMANDS_STAGE4)
+        .chain(super::stage5::commands())
     {
         let run_assembly = assembly.clone();
         let check_parts = Rc::clone(parts);
@@ -451,6 +493,9 @@ fn availability(
     parts: &WindowParts,
     cx: &App,
 ) -> Availability {
+    if let Some(available) = super::stage5::availability(id, context, models, parts, fixed, cx) {
+        return available;
+    }
     if crate::COMMANDS_STAGE4
         .iter()
         .any(|(command, _)| *command == id)

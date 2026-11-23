@@ -1,0 +1,277 @@
+use super::{
+    events::{Events, os_exit, phase, supervisor},
+    real::{choose_dut, events, launch},
+};
+use crate::{scenario as editor, support::ScratchApp};
+use gpui::TestAppContext;
+use hbs_runs::{
+    DebugChanged, DebugState, EndCause, FrameKind, Known, Phase, RunsEvent, debug::RecordedPlace,
+};
+use hbstudio::fixtures::part4;
+use std::sync::Arc;
+async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Arc<DebugChanged> {
+    loop {
+        match events.next().await {
+            RunsEvent::Changed(s) => {
+                if let Some(run) = &s.current {
+                    assert_ne!(
+                        run.phase,
+                        Phase::Ended,
+                        "debug run ended early: {:?}",
+                        run.outcome
+                    );
+                    if let Some(d) = &run.debug
+                        && d.state == Known::Known(state)
+                        && d.token > after
+                    {
+                        return d.clone();
+                    }
+                }
+            }
+            RunsEvent::ControlError { detail, .. } => panic!("debug control: {detail}"),
+            _ => {}
+        }
+    }
+}
+#[gpui::test]
+async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::stage_five::breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame",
+    ) {
+        return;
+    }
+    let scratch = ScratchApp::new("group-debug-session");
+    let inputs = crate::support::engine::install(&scratch);
+    const SCRIPT: &str = "import '../commands/power.hbt'\nuses supply main\nuses relay ign\n\ntest Group debug\n  call power_up psu=main sw=ign limit=2A\n  main.off\n  ign.open\n";
+    scratch.write(&scratch.project_path(part4::TEST_PATH), SCRIPT.as_bytes());
+    let (mut h, doc) = launch(cx, &scratch, inputs);
+    choose_dut(&mut h, &scratch);
+    editor::focus_view(&mut h, doc);
+    editor::caret_at(&mut h, doc, SCRIPT.find("call power_up").unwrap());
+    editor::press(&mut h, "f9");
+    h.settle();
+    assert_eq!(
+        h.read(|a, cx| a
+            .models()
+            .documents()
+            .read(cx)
+            .breakpoints(doc)
+            .unwrap()
+            .entries()
+            .len()),
+        1
+    );
+    let (run, session) = events(&mut h);
+    editor::press(&mut h, "f4");
+    h.main_window().draw();
+    h.settle();
+    editor::press(&mut h, "home");
+    editor::press(&mut h, "enter");
+    editor::press(&mut h, "end");
+    editor::press(&mut h, "up");
+    editor::press(&mut h, "enter");
+    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
+    editor::press(&mut h, "tab");
+    editor::press(&mut h, "enter");
+    let at = paused(&run, DebugState::AtBreakpoint, 0).await;
+    assert!(at.step.is_some());
+    assert!(
+        at.frames
+            .iter()
+            .any(|f| f.kind == Known::Known(FrameKind::Test) && f.title == "Group debug")
+    );
+    let Some((Known::Known(clock), time)) = &at.at else {
+        panic!("debug timestamp missing")
+    };
+    assert_eq!(clock.as_str(), "virtual");
+    assert_eq!(time.0, 0);
+    assert!(at.until.is_none());
+    editor::press(&mut h, "f11");
+    let inside = paused(&run, DebugState::Paused, at.token).await;
+    assert_ne!(inside.step, at.step);
+    assert!(
+        inside
+            .frames
+            .iter()
+            .any(|f| f.kind == Known::Known(FrameKind::Group) && f.title == "power_up")
+    );
+    assert_eq!(inside.at, at.at);
+    h.settle();
+    let shell = editor::shell(&h);
+    let active = h.cx.read(|cx| shell.read(cx).active_tab()).unwrap();
+    let group = h
+        .read(|a, cx| {
+            a.models()
+                .documents()
+                .read(cx)
+                .ids()
+                .into_iter()
+                .find(|id| a.tab_of(*id).as_ref() == Some(&active))
+        })
+        .unwrap();
+    let path = editor::snapshot(&h, group).path.clone();
+    assert_eq!(
+        path.canonicalize().unwrap(),
+        scratch
+            .project_path("commands/power.hbt")
+            .canonicalize()
+            .unwrap(),
+        "the halted frame must reveal its imported source: {:?}",
+        h.read(|a, _| a
+            .notices()
+            .notices()
+            .map(|(n, _)| n.text.clone())
+            .collect::<Vec<_>>())
+    );
+    let actual = editor::frame(&h, group).selection().head;
+    let source = editor::text(&h, group);
+    let row = &source.lines()[inside.step.as_ref().unwrap().line as usize - 1];
+    assert!((row.content.start..=row.content.end).contains(&actual));
+    editor::press(&mut h, "shift-f5");
+    let end = phase(&run, Phase::Ended).await;
+    let exit = os_exit(&session).await;
+    h.settle();
+    let outcome = end.outcome.as_ref().unwrap();
+    assert_eq!(outcome.cause, EndCause::Stopped);
+    assert!(outcome.exit.is_some());
+    assert!(exit >= 0);
+    let record = outcome.results.as_ref().unwrap();
+    let walk = record.recorded_walk().unwrap();
+    assert_eq!(walk.source.as_str(), "simulated");
+    assert_eq!(walk.clock.as_str(), "virtual");
+    let tail = walk.points().last().unwrap();
+    assert_eq!(tail.place, RecordedPlace::End);
+    assert!(!record.end_states().is_empty());
+    assert!(
+        record
+            .end_states()
+            .iter()
+            .all(|e| e.number < tail.number && e.source.as_str() == "simulated")
+    );
+    assert!(walk.points().iter().any(|p|matches!(&p.position,hbs_runs::debug::RecordedPosition::Frames(stack) if stack.iter().any(|f|f.kind==Known::Known(FrameKind::Group)))));
+    let results = h.read(|a, _| a.results_view().unwrap());
+    let number =
+        h.cx.read(|cx| results.read(cx).frame().position.unwrap().number);
+    let station_generation =
+        h.read(|a, cx| a.models().station().unwrap().read(cx).snapshot().generation);
+    let mut main = h.main_window();
+    main.update(|w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_panel(hbstudio::PANEL_RESULTS, true, w, cx)
+        })
+    })
+    .unwrap();
+    main.draw();
+    h.settle();
+    editor::press(&mut h, "f11");
+    h.settle();
+    let next = h.cx.read(|cx| results.read(cx).frame().position.unwrap());
+    assert!(next.number > number);
+    assert_eq!(
+        h.read(|a, cx| a.models().station().unwrap().read(cx).snapshot().generation),
+        station_generation
+    );
+    assert_eq!(
+        h.read(|a, cx| a
+            .models()
+            .runs()
+            .unwrap()
+            .read(cx)
+            .snapshot()
+            .current
+            .as_ref()
+            .unwrap()
+            .phase),
+        Phase::Ended
+    );
+    drop(h);
+    scratch.finish();
+}
+
+#[gpui::test]
+async fn deleting_the_selected_record_requires_the_second_choice_and_preserves_other_bytes(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::stage_five::deleting_the_selected_record_requires_the_second_choice_and_preserves_other_bytes",
+    ) {
+        return;
+    }
+    use std::fs;
+    let scratch = ScratchApp::new("selected-history");
+    let inputs = crate::support::engine::install(&scratch);
+    let (mut h, doc) = launch(cx, &scratch, inputs);
+    choose_dut(&mut h, &scratch);
+    let (runs, station) = events(&mut h);
+    editor::focus_view(&mut h, doc);
+    super::real::confirm_file(&mut h, hbs_view_run::ConfirmState::Run);
+    let first = phase(&runs, Phase::Ended).await;
+    assert_eq!(os_exit(&station).await, 0);
+    h.settle();
+    let neighbor = first.folder.as_ref().unwrap().join("run.jsonl");
+    let keep = fs::read(&neighbor).unwrap();
+    let shared = first.request.out.join("inputs");
+    let inputs = fs::read_dir(&shared)
+        .unwrap()
+        .map(|e| {
+            let path = e.unwrap().path();
+            let bytes = fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect::<Vec<_>>();
+    assert!(!inputs.is_empty());
+    let (runs, station) = events(&mut h);
+    editor::focus_view(&mut h, doc);
+    editor::press(&mut h, "ctrl-shift-f5");
+    let second = phase(&runs, Phase::Ended).await;
+    assert_eq!(os_exit(&station).await, 0);
+    h.settle();
+    let selected = second.folder.as_ref().unwrap();
+    assert_ne!(Some(selected), first.folder.as_ref());
+    let record = selected.join("run.jsonl");
+    let original = fs::read(&record).unwrap();
+    let panel = h.read(|a, _| a.results_view().unwrap());
+    let shell = editor::shell(&h);
+    for approve in [false, true] {
+        h.cx.update(|cx| panel.update(cx, |p, cx| p.ask_removal(cx)))
+            .unwrap();
+        h.settle();
+        h.main_window().draw();
+        let spec = h.cx.read(|cx| {
+            shell
+                .read(cx)
+                .confirmation()
+                .unwrap()
+                .read(cx)
+                .spec()
+                .clone()
+        });
+        assert_eq!((spec.initial(), spec.cancel()), (0, 0));
+        assert!(spec.detail().unwrap().contains(selected.to_str().unwrap()));
+        assert!(spec.detail().unwrap().contains(" B · "));
+        if approve {
+            editor::press(&mut h, "right");
+        }
+        editor::press(&mut h, "enter");
+        h.settle();
+        if !approve {
+            assert_eq!(fs::read(&record).unwrap(), original);
+        }
+    }
+    loop {
+        if let RunsEvent::RemovalFinished { folder, result } = runs.next().await {
+            assert_eq!(&folder, selected);
+            result.unwrap();
+            break;
+        }
+    }
+    assert!(!selected.exists());
+    assert_eq!(fs::read(neighbor).unwrap(), keep);
+    for (path, bytes) in inputs {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+    drop(h);
+    scratch.finish();
+}
