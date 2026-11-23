@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod relay_eof;
 use hbs_testkit::{Limits, Role, Started};
 use std::{
     ffi::OsString,

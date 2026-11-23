@@ -184,7 +184,11 @@ impl Child {
                     "unexpected streamed stderr during separate conformance capture".into(),
                 );
             }
-            Event::Ended(_) => self.ended = true,
+            Event::Ended(hbs_rpc::EndReason::StdoutClosed) => self.ended = true,
+            Event::Ended(reason) => {
+                self.ended = true;
+                return Err(format!("conformance process stream ended: {reason:?}"));
+            }
             Event::Fault(error) => return Err(error.to_string()),
             Event::Dropped(count) => {
                 return Err(format!(
