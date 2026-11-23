@@ -229,6 +229,17 @@
       ]
     },
     {
+      "name": "twins-no-descriptor-parsing",
+      "about": "Rule 6 (AGENTS.md 5, ADR 0032 O, S3-C decisions 64): the twin side (hbs_sim, hbs_simhost), tests included, never reaches the descriptor and template parsers of hbs_bench nor their fixtures, and never the descriptor loading of hbs_files. A twin that parsed driver descriptors would share the parser's faults with the driver it checks.",
+      "appliesTo": ["hbs_sim", "hbs_simhost"],
+      "except": [],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": ["hbs_bench::descriptor", "hbs_bench::template", "hbs_bench::fixtures::descriptor_relay8", "hbs_bench::fixtures::tree_descriptor_relay8", "hbs_bench::fixtures::DESCRIPTOR_CORPUS", "hbs_bench::fixtures::DescriptorCase", "hbs_bench::fixtures::TEXT_DIGESTS_DESCRIPTORS", "hbs_bench::fixtures::descriptor_demo_fan", "hbs_bench::fixtures::TEXT_DESCRIPTOR_DEMO_FAN", "hbs_files::LoadedDescriptor", "hbs_files::load_registry"],
+      "macros": [],
+      "idents": []
+    },
+    {
       "name": "end-recorded-cli-only",
       "about": "HB-1 and contract 31 (hbs_rpc.md, 'end_recorded' target, S3-C decisions 27): the only way this layer ends a process it did not launch is hbs_rpc::end_recorded, and its only caller is the next start in hbs_cli, which gives it the recorded identity of an orphan launched with SafeOnEof (adapter, simulator), never of a Cooperative engine. No other crate, tests included, names it.",
       "appliesTo": ["*"],

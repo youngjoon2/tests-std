@@ -32,3 +32,31 @@ exceeded
 # ...) go to wire-keys.txt, refused only as JSON keys (plan W-7, annex C 6).
 through_ns
 mark_seq
+# Protocol bundle C and the engine control channel (stage 3, contracts 33a-33d, S3-C decisions 64 K34).
+device.cancel
+device.kick
+device.health
+tunnel.write
+tunnel.read
+eof_deadline_ms
+latency_bound_ms
+engine.initialize
+run.start
+run.stop
+engine.heartbeat
+run.progress
+run.credit
+run.finished
+engine.shutdown
+profile_chain
+input_sha256
+output_parent
+exit_code
+# Stage 3 record members (contract 53, decisions 39, 40, 44).
+verification
+unknown_fields
+unrun
+blocked_by
+planned_step
+engine_release
+received

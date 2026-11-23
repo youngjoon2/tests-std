@@ -31,8 +31,8 @@
   "stageStubMarker": "NotInThisStage",
   "subsetMarker": {
     "name": "NotSupportedYet",
-    "stageEndCrates": ["hbs_plan", "hbs_cli"],
-    "why": "the subset boundary (S1-C plan C-7, OD-45). After stage 2 it stays only in hbs_plan (code commands) and hbs_cli (the commands and options of stage 3): S2-C plan 0 C-7 and 11 L-7"
+    "stageEndCrates": ["hbs_plan"],
+    "why": "the subset boundary (S1-C plan C-7, OD-45). After stage 3 it stays only in hbs_plan (code commands, stage 5): S2-C plan 0 C-7 and 11 L-7; hbs_cli left the list when stage 3 closed (S3-C decisions 64)"
   },
   "proofPack": {
     "pack": "demo",
