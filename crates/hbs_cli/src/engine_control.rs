@@ -268,8 +268,8 @@ fn launch(
     version: String,
     id: Id,
     perform: RunWorker,
+    bridge: Arc<RunBridge>,
 ) -> Result<Active, CliError> {
-    let bridge = Arc::new(RunBridge::default());
     let worker = bridge.clone();
     std::thread::Builder::new()
         .name("hbs-run".to_owned())
@@ -591,7 +591,7 @@ fn serve(
                                 }
                             }
                         },
-                        (Some(c::Method::Start), Some(id)) => {
+                        (Some(method @ (c::Method::Start | c::Method::DebugStart)), Some(id)) => {
                             if let Some(active) = &active {
                                 Some(match &active.started {
                                     Some(started) => respond(
@@ -613,19 +613,26 @@ fn serve(
                                     ),
                                 })
                             } else {
-                                match body::<c::Start>(&message) {
+                                let start = if method == c::Method::DebugStart {
+                                    body::<c::DebugStart>(&message).map(|d| {
+                                        (d.start, Some((d.breakpoints, d.pause_on_failure)))
+                                    })
+                                } else {
+                                    body::<c::Start>(&message).map(|s| (s, None))
+                                };
+                                match start {
                                     Err(error) => Some(reject(
                                         &server,
                                         id,
                                         c::ErrorKind::InvalidRequest,
                                         Some(error_message(&error)),
                                     )),
-                                    Ok(start) => {
+                                    Ok((start, debug)) => {
+                                        let bridge = Arc::new(RunBridge::configured(debug));
                                         let target = start.target.clone();
                                         let session = start.bench_session;
                                         match request(start) {
                                             Ok(request) if session.is_some() => {
-                                                let bridge = Arc::new(RunBridge::default());
                                                 match bench
                                                     .as_ref()
                                                     .filter(|service| service.connected())
@@ -680,6 +687,7 @@ fn serve(
                                                     version.to_owned(),
                                                     id.clone(),
                                                     perform,
+                                                    bridge,
                                                 ) {
                                                     Ok(run) => {
                                                         active = Some(run);
@@ -707,6 +715,25 @@ fn serve(
                                     }
                                 }
                             }
+                        }
+                        (Some(c::Method::DebugControl), Some(id)) => {
+                            let result = body::<c::DebugControl>(&message)
+                                .map_err(|e| (c::ErrorKind::InvalidRequest, error_message(&e)))
+                                .and_then(|control| {
+                                    active
+                                        .as_ref()
+                                        .ok_or_else(|| {
+                                            (
+                                                c::ErrorKind::InvalidRequest,
+                                                "no active debug run".into(),
+                                            )
+                                        })?
+                                        .bridge
+                                        .request_debug(id.clone(), control)
+                                });
+                            result
+                                .err()
+                                .map(|(kind, detail)| reject(&server, id, kind, Some(detail)))
                         }
                         (Some(c::Method::Stop), Some(id)) => match body::<c::Stop>(&message) {
                             Ok(stop)
@@ -876,6 +903,13 @@ fn serve(
                     }),
                 ))
             }
+            Ready::Run(Update::Debug(changed)) => {
+                Some(notify(&server, c::Method::DebugChanged, &*changed))
+            }
+            Ready::Run(Update::DebugReply(id, result)) => Some(match result {
+                Ok(()) => respond(&server, &id, &c::StopRequested {}),
+                Err(detail) => reject(&server, &id, c::ErrorKind::InvalidRequest, Some(detail)),
+            }),
             Ready::Run(Update::Progress(frames)) => {
                 let active = active
                     .as_mut()

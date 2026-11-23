@@ -162,6 +162,19 @@ impl Drive<'_, '_, '_> {
             .extend(self.engine.handle(input).map_err(CliError::Engine)?);
         Ok(())
     }
+    fn run_bridge(&self) -> Option<std::sync::Arc<crate::run_bridge::RunBridge>> {
+        match &self.host {
+            Output::Cli(host) => host.bridge.clone(),
+            Output::Live(live) => live.running.as_ref().map(|r| r.bridge.clone()),
+        }
+    }
+    fn send_debug_position(&self) {
+        if let Some(p) = self.engine.debug_position()
+            && let Some(bridge) = self.run_bridge()
+        {
+            bridge.observed(Some(p));
+        }
+    }
     fn route(&self, role: &Name) -> Result<&Route, CliError> {
         self.bound
             .routes
@@ -173,6 +186,7 @@ impl Drive<'_, '_, '_> {
         loop {
             if let Some(effect) = self.effects.pop_front() {
                 if matches!(effect, Effect::Finished(_)) {
+                    self.send_debug_position();
                     if self.finish_round()? {
                         break;
                     }
@@ -181,6 +195,7 @@ impl Drive<'_, '_, '_> {
                 self.effect(effect)?;
                 continue;
             }
+            self.send_debug_position();
             if let Some((device, subscription)) = self.credit.take() {
                 let sent = self.equipment.link.control(
                     &device,
@@ -307,9 +322,17 @@ impl Drive<'_, '_, '_> {
                             ) {
                                 live.shutdown = true;
                             }
-                            live.invalidate_work();
+                            if signal != crate::run_bridge::Signal::Debug {
+                                live.invalidate_work();
+                            }
                         }
-                        self.input(signal.input(self.now()?))?;
+                        let now = self.now()?;
+                        let bridge = self.run_bridge();
+                        self.effects.extend(
+                            signal
+                                .apply(now, &mut self.engine, bridge.as_deref())
+                                .map_err(CliError::Engine)?,
+                        );
                     }
                 }
                 continue;

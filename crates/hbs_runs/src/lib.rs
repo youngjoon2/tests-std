@@ -14,7 +14,7 @@ use hbs_schema::{Digest, Name, Source};
 use hbs_text::TextDocument;
 use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
 
-pub use hbs_engine_client::{Frame, FrameKind, Known};
+pub use hbs_engine_client::{DebugChanged, DebugOperation, DebugState, Frame, FrameKind, Known};
 
 /// Within a saved test file. In the single-test case the engine selects by title.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +103,9 @@ pub enum EndCause {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunView {
+    pub debug: Option<Arc<DebugChanged>>,
+    /// Shared receipt time. A newly opened panel uses the original engine sample.
+    pub debug_received: Option<std::time::Instant>,
     pub id: RunId,
     pub request: Arc<RunRequest>,
     pub phase: Phase,

@@ -60,6 +60,65 @@ async fn original_results_and_file_scopes_survive_reopening(cx: &mut TestAppCont
         fs::copy(repo.join(dir).join(format!("{stem}.run.jsonl")), &file)
             .unwrap_or_else(|error| panic!("{error:?}"));
         let first = open(&service, &scratch, &mut events, cx).await;
+        if stem == "s3_cycle" {
+            use hbs_runs::debug::{DebugCommand, RecordedLimit, RecordedPlace};
+            use std::collections::HashSet;
+            let mut walk = first.recorded_walk().unwrap();
+            let group = walk.points().iter().position(|p| p.number == 11).unwrap();
+            assert!(walk.select(group));
+            assert_eq!(walk.current().unwrap().place, RecordedPlace::ScopeStart);
+            let mut over = walk.clone();
+            let mut again = walk.clone();
+            assert_eq!(
+                walk.advance(DebugCommand::Pause, &HashSet::new()),
+                Err(RecordedLimit::NothingRunning)
+            );
+            let inner = walk.advance(DebugCommand::StepIn, &HashSet::new()).unwrap();
+            assert_eq!((inner.number, inner.step.as_ref().unwrap().line), (12, 8));
+            let mut bp = inner.step.clone().unwrap();
+            bp.path
+                .retain(|p| !matches!(p, hbs_schema::ScopeSeg::Iter(_)));
+            let stops = HashSet::from([bp]);
+            assert_eq!(
+                again
+                    .advance(DebugCommand::Continue, &stops)
+                    .unwrap()
+                    .number,
+                12
+            );
+            assert!(
+                again
+                    .advance(DebugCommand::Continue, &stops)
+                    .unwrap()
+                    .step
+                    .as_ref()
+                    .unwrap()
+                    .path
+                    .contains(&hbs_schema::ScopeSeg::Iter(2))
+            );
+            assert_eq!(
+                walk.advance(DebugCommand::StepOut, &HashSet::new())
+                    .unwrap()
+                    .number,
+                19
+            );
+            assert_eq!(
+                over.advance(DebugCommand::StepOver, &HashSet::new())
+                    .unwrap()
+                    .number,
+                19
+            );
+            assert_eq!(
+                walk.advance(DebugCommand::Stop, &HashSet::new())
+                    .unwrap()
+                    .place,
+                RecordedPlace::End
+            );
+            assert_eq!(
+                walk.advance(DebugCommand::StepIn, &stops),
+                Err(RecordedLimit::End)
+            );
+        }
         assert_eq!(first.result(), &expected(), "{name}");
         assert_eq!(first, open(&service, &scratch, &mut events, cx).await);
         for end in first.end_states() {
@@ -79,6 +138,21 @@ async fn original_results_and_file_scopes_survive_reopening(cx: &mut TestAppCont
         .unwrap_or_else(|error| panic!("{error:?}"));
     let incomplete = open(&service, &scratch, &mut events, cx).await;
     assert!(!incomplete.result().complete);
+    let mut walk = incomplete.recorded_walk().unwrap();
+    assert_eq!(
+        walk.advance(
+            hbs_runs::debug::DebugCommand::Stop,
+            &std::collections::HashSet::new()
+        ),
+        Err(hbs_runs::debug::RecordedLimit::Incomplete)
+    );
+    assert!(
+        !walk
+            .points()
+            .iter()
+            .any(|p| matches!(p.position, hbs_runs::debug::RecordedPosition::End))
+    );
+
     fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
 }
 
@@ -321,6 +395,50 @@ async fn file_setup_keeps_its_own_lines_and_called_group_apart_from_teardown(
     )
     .unwrap_or_else(|e| panic!("write file scopes: {e}"));
     let result = open(&service, &scratch, &mut events, cx).await;
+    use hbs_runs::debug::RecordedPosition;
+    use hbs_schema::{ClockName, Nanos, Source};
+    let mut walk = result.recorded_walk().unwrap();
+    let second = result.recorded_walk().unwrap();
+    assert!(std::ptr::eq(walk.points(), second.points()));
+    assert_eq!(
+        (walk.source, walk.clock),
+        (Source::Simulated, ClockName::Virtual)
+    );
+    assert_eq!(
+        walk.points().iter().map(|p| p.number).collect::<Vec<_>>(),
+        (1..=10).collect::<Vec<_>>()
+    );
+    assert!(walk.select(3));
+    let verdict = walk.current().unwrap();
+    assert_eq!(
+        (
+            verdict.step.as_ref().unwrap().line,
+            verdict.time,
+            verdict.clock
+        ),
+        (5, Some(Nanos(0)), Some(ClockName::Virtual))
+    );
+    let RecordedPosition::Frames(stack) = &verdict.position else {
+        panic!("verdict has no frames")
+    };
+    assert_eq!(stack.len(), 1);
+    assert_eq!(stack[0].title, "prepare");
+    assert_eq!(
+        stack[0].kind,
+        hbs_runs::Known::Known(hbs_runs::FrameKind::Group)
+    );
+    let RecordedPosition::Frames(leave) = &walk.points()[4].position else {
+        panic!("missing leave frame")
+    };
+    assert!(Arc::ptr_eq(stack, leave));
+    assert!(
+        matches!(&walk.points()[5].position,RecordedPosition::Frames(frames) if frames.is_empty())
+    );
+    assert!(walk.select(9));
+    assert!(!walk.select(10));
+    assert_eq!(walk.current().unwrap().position, RecordedPosition::End);
+    assert_eq!(walk.current().unwrap().time, None);
+    assert_eq!(second.current().unwrap().number, 1);
     assert_eq!(result.result().files.len(), 1);
     assert!(result.result().tests.is_empty());
     let file = &result.result().files[0];

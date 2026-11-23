@@ -1,0 +1,151 @@
+use super::*;
+use control::{DebugChanged, DebugOperation as Op, DebugState as D};
+use hbs_engine::{DebugAction, DebugPhase, DebugPosition, Effect, Engine, EngineError};
+use hbs_rpc::Id;
+use hbs_schema::StepRef;
+
+#[derive(Default)]
+pub(super) struct State {
+    latest: Option<Box<DebugChanged>>,
+    token: Option<u64>,
+    pending: Option<(Id, u64, DebugAction)>,
+    reply: Option<(Id, Result<(), String>)>,
+}
+impl State {
+    pub(super) fn next(&mut self) -> Option<Update> {
+        if let Some((id, result)) = self.reply.take() {
+            return Some(Update::DebugReply(id, result));
+        }
+        self.latest.take().map(Update::Debug)
+    }
+    pub(super) fn close(&mut self) {
+        if let Some((id, _, _)) = self.pending.take() {
+            self.reply = Some((id, Err("debug run ended".into())));
+        }
+    }
+}
+
+impl RunBridge {
+    pub(crate) fn configured(config: Option<(Vec<StepRef>, bool)>) -> Self {
+        Self {
+            debug_config: config,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn mark_debug(&self, header: &mut hbs_record::Header) {
+        if self.debug_config.is_some() {
+            header
+                .flags
+                .push(hbs_record::RunFlag::Debug.as_str().to_owned());
+        }
+    }
+    pub(crate) fn check_debug(&self, plan: &hbs_plan::RunnablePlan) -> Result<(), EngineError> {
+        if let Some((values, _)) = &self.debug_config {
+            Engine::check_debug_plan(plan, values)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn configure_debug(&self, engine: &mut Engine) -> Result<(), EngineError> {
+        if let Some((values, on_failure)) = &self.debug_config {
+            engine.configure_debug(values.clone(), *on_failure)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn request_debug(
+        &self,
+        id: Id,
+        request: control::DebugControl,
+    ) -> Result<(), (control::ErrorKind, String)> {
+        use control::ErrorKind::{Busy, InvalidRequest};
+        let mut s = self.state();
+        if self.debug_config.is_none()
+            || s.completed
+            || s.identity
+                .as_ref()
+                .is_none_or(|started| started.run != request.run)
+        {
+            return Err((InvalidRequest, "no matching active debug run".into()));
+        }
+        if s.debug.token != Some(request.token) {
+            return Err((InvalidRequest, "stale debug token".into()));
+        }
+        if s.debug.pending.is_some() || s.debug.reply.is_some() || s.signals.len() >= SIGNALS_MAX {
+            return Err((Busy, "debug control pending".into()));
+        }
+        let action = match request.operation {
+            Known::Known(op) => match op {
+                Op::Continue => DebugAction::Continue,
+                Op::StepIn => DebugAction::StepIn,
+                Op::StepOut => DebugAction::StepOut,
+                Op::StepOver => DebugAction::StepOver,
+                Op::Stop => DebugAction::Stop,
+                Op::Pause => DebugAction::Pause,
+                Op::KeepPaused => DebugAction::KeepPaused,
+                Op::ReplaceBreakpoints => DebugAction::ReplaceBreakpoints(
+                    request
+                        .breakpoints
+                        .ok_or_else(|| (InvalidRequest, "missing breakpoints".into()))?,
+                ),
+            },
+            Known::Unrecognized(raw) => return Err((InvalidRequest, raw)),
+        };
+        s.debug.pending = Some((id, request.token, action));
+        s.signals.push_back(Signal::Debug);
+        drop(s);
+        self.to_run.wake();
+        Ok(())
+    }
+    pub(super) fn apply_debug(
+        &self,
+        now: Nanos,
+        engine: &mut Engine,
+    ) -> Result<Vec<Effect>, EngineError> {
+        let Some((id, token, action)) = self.state().debug.pending.take() else {
+            return Ok(Vec::new());
+        };
+        let (reply, effects) = match engine.handle(Input::Debug {
+            now,
+            token,
+            action: Box::new(action),
+        }) {
+            Ok(effects) => (Ok(()), Ok(effects)),
+            Err(EngineError::DebugRejected { detail }) => (Err(detail), Ok(Vec::new())),
+            Err(error) => (Err(format!("{error:?}")), Err(error)),
+        };
+        self.state().debug.reply = Some((id, reply));
+        self.to_owner.wake();
+        effects
+    }
+    pub(crate) fn observed(&self, position: Option<DebugPosition>) {
+        let Some(p) = position else { return };
+        let mut s = self.state();
+        let Some(identity) = s.identity.as_ref() else {
+            return;
+        };
+        if s.debug.token == Some(p.token) {
+            return;
+        }
+        let phase = match p.state {
+            DebugPhase::Running => D::Running,
+            DebugPhase::AtBreakpoint => D::AtBreakpoint,
+            DebugPhase::Paused => D::Paused,
+            DebugPhase::AtFailure => D::AtFailure,
+            DebugPhase::StopRequested => D::StopRequested,
+            DebugPhase::Ended => D::Ended,
+        };
+        let changed = DebugChanged {
+            run: identity.run.clone(),
+            target: identity.target.clone(),
+            token: p.token,
+            state: Known::Known(phase),
+            frames: s.last_frames.clone(),
+            step: p.step,
+            at: Some((Known::Known(p.clock), p.at)),
+            until: p.until,
+        };
+        s.debug.token = Some(changed.token);
+        s.debug.latest = Some(Box::new(changed));
+        drop(s);
+        self.to_owner.wake();
+    }
+}

@@ -17,6 +17,8 @@ mod compare;
 #[cfg(feature = "fixtures")]
 mod context;
 #[cfg(feature = "fixtures")]
+mod debug;
+#[cfg(feature = "fixtures")]
 mod fitting;
 #[cfg(feature = "fixtures")]
 mod gate_inputs;

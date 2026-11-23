@@ -508,6 +508,7 @@ pub(crate) fn engine(error: &EngineError) -> String {
         EngineError::SafeOrderRefused(refusal) => {
             crate::load_text::refusal_spelling(&refusal.kind, &refusal.subject, None)
         }
+        EngineError::DebugRejected { detail } => format!("hbs: 디버그 · 쓸 수 없음({detail})"),
         EngineError::UnexpectedInput { detail } => {
             format!("hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: {detail}")
         }

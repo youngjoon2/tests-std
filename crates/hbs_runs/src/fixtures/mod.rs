@@ -84,6 +84,8 @@ fn snapshot(
     let request = Arc::new(request());
     RunsSnapshot {
         current: Some(Arc::new(RunView {
+            debug: None,
+            debug_received: None,
             id: RunId(1),
             request: request.clone(),
             phase,

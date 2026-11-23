@@ -34,6 +34,7 @@ const FIRST_DOCUMENT: u64 = 2;
 
 /// The open documents of one workspace, as a gpui entity (RS-1).
 pub struct Documents {
+    live_step: Option<Arc<hbs_schema::StepRef>>,
     /// The open documents, in the order of their first `Opened` or `Created` event.
     entries: Vec<Entry>,
     /// The raw value of the next document id; ids are never reused.
@@ -46,6 +47,8 @@ pub struct Documents {
 
 /// One open document.
 struct Entry {
+    debug_scope: hbs_plan::Selection,
+    breakpoints: Arc<hbs_debug::Breakpoints>,
     /// What `snapshot` hands out; replaced, never changed, when the document changes.
     snapshot: Arc<DocumentSnapshot>,
     buffer: TextBuffer,
@@ -76,11 +79,14 @@ enum Step {
 }
 
 impl EventEmitter<DocumentEvent> for Documents {}
+impl EventEmitter<crate::LiveLineChanged> for Documents {}
+impl EventEmitter<crate::BreakpointChange> for Documents {}
 
 impl Documents {
     /// A service with no open document.
     pub fn new(_cx: &mut Context<Self>) -> Self {
         Documents {
+            live_step: None,
             entries: Vec::new(),
             next_document: FIRST_DOCUMENT,
             next_request: 1,
@@ -99,6 +105,102 @@ impl Documents {
             .map(|index| Arc::clone(&self.entries[index].snapshot))
     }
 
+    /// The active engine position. A different file with the same line number
+    /// does not acquire an execution marker.
+    pub fn live_step(&self) -> Option<Arc<hbs_schema::StepRef>> {
+        self.live_step.clone()
+    }
+    pub fn set_live_step(&mut self, step: Option<&hbs_schema::StepRef>, cx: &mut Context<Self>) {
+        if self.live_step.as_deref() != step {
+            self.live_step = step.cloned().map(Arc::new);
+            cx.emit(crate::LiveLineChanged);
+        }
+    }
+    pub fn debug_scope(&self, id: DocumentId) -> Option<&hbs_plan::Selection> {
+        Some(&self.entries.get(self.index(id)?)?.debug_scope)
+    }
+    pub fn select_debug_scope(
+        &mut self,
+        id: DocumentId,
+        scope: hbs_plan::Selection,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(i) = self.index(id)
+            && self.entries[i].debug_scope != scope
+        {
+            self.entries[i].debug_scope = scope;
+            cx.emit(crate::BreakpointChange {
+                document: id,
+                revision: self.entries[i].snapshot.revision,
+            });
+        }
+    }
+    pub fn breakpoints(&self, id: DocumentId) -> Option<Arc<hbs_debug::Breakpoints>> {
+        Some(self.entries.get(self.index(id)?)?.breakpoints.clone())
+    }
+    /// Row zero is the first physical row of the supplied revision. Changing
+    /// the breakpoint set makes no edit, undo step or dirty bit.
+    pub fn toggle_breakpoint(
+        &mut self,
+        id: DocumentId,
+        base: Revision,
+        row: usize,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::BreakpointError> {
+        let i = self
+            .index(id)
+            .ok_or(crate::BreakpointError::UnknownDocument)?;
+        let entry = &mut self.entries[i];
+        if hbs_files::kind_of(&entry.snapshot.path) != hbs_files::FileKind::Test {
+            return Err(crate::BreakpointError::NotTest);
+        }
+        if entry.snapshot.revision != base {
+            return Err(crate::BreakpointError::Stale);
+        }
+        let line = entry
+            .snapshot
+            .text
+            .lines()
+            .get(row)
+            .ok_or(crate::BreakpointError::NoLine)?
+            .id;
+        let set = Arc::make_mut(&mut entry.breakpoints);
+        if !set.clear(line) {
+            if set.entries().len() >= 4096 {
+                return Err(crate::BreakpointError::Limit);
+            }
+            set.set(line);
+        }
+        cx.emit(crate::BreakpointChange {
+            document: id,
+            revision: base,
+        });
+        Ok(())
+    }
+    pub fn remove_breakpoint(
+        &mut self,
+        id: DocumentId,
+        expected: &Arc<hbs_debug::Breakpoints>,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::BreakpointError> {
+        let i = self
+            .index(id)
+            .ok_or(crate::BreakpointError::UnknownDocument)?;
+        let entry = &mut self.entries[i];
+        if !Arc::ptr_eq(expected, &entry.breakpoints) {
+            return Err(crate::BreakpointError::Stale);
+        }
+        if at >= expected.entries().len() {
+            return Err(crate::BreakpointError::NoLine);
+        }
+        Arc::make_mut(&mut entry.breakpoints).remove(at);
+        cx.emit(crate::BreakpointChange {
+            document: id,
+            revision: entry.snapshot.revision,
+        });
+        Ok(())
+    }
     /// The exact text this service last read or saved; absent for a never-saved document.
     pub fn saved_text(&self, id: DocumentId) -> Option<Arc<TextDocument>> {
         self.entries.get(self.index(id)?)?.known.clone()
@@ -554,6 +656,8 @@ impl Documents {
             save_error: None,
         });
         self.entries.push(Entry {
+            debug_scope: hbs_plan::Selection::default(),
+            breakpoints: Arc::default(),
             snapshot,
             buffer,
             file,
@@ -611,15 +715,22 @@ impl Documents {
         let entry = &self.entries[index];
         let id = entry.snapshot.id;
         let writes = entry.writes;
+        let revision = entry.snapshot.revision;
+        let original = entry.breakpoints.clone();
         let reading = cx.background_spawn({
             let file = entry.file.clone();
-            async move { disk::read_document(&file) }
+            let buffer = entry.buffer.clone();
+            let marks = original.clone();
+            async move {
+                let document = disk::read_document(&file)?;
+                ReloadedText::prepare(buffer, marks, document)
+            }
         });
         // `update` answers `None` when the service was released before the read ended.
         cx.spawn(async move |this, cx| -> Option<()> {
             let read = reading.await;
             this.update(cx, |documents, cx| {
-                documents.finish_reload(id, writes, read, cx);
+                documents.finish_reload(id, writes, revision, &original, read, cx);
             })
             .ok()
         })
@@ -637,7 +748,9 @@ impl Documents {
         &mut self,
         id: DocumentId,
         writes: u64,
-        read: Result<TextDocument, OpenError>,
+        revision: Revision,
+        original: &Arc<hbs_debug::Breakpoints>,
+        read: Result<ReloadedText, OpenError>,
         cx: &mut Context<Self>,
     ) {
         let Some(index) = self.index(id) else {
@@ -648,22 +761,22 @@ impl Documents {
             entry.reloads_waiting += 1;
             return;
         }
-        if entry.writes != writes {
+        if entry.writes != writes
+            || entry.snapshot.revision != revision
+            || !Arc::ptr_eq(original, &entry.breakpoints)
+        {
             self.start_reload(index, cx);
             return;
         }
-        let document = match read {
+        let prepared = match read {
             Ok(document) => document,
             Err(error) => {
                 cx.emit(DocumentEvent::ReloadFailed { id, error });
                 return;
             }
         };
-        let current = entry.buffer.snapshot();
-        if current.as_bytes() == document.as_bytes() {
-            // The text does not change: no history step and no `Changed`; only the bytes last
-            // read are these now.
-            entry.known = Some(current);
+        let Some((buffer, marks, span)) = prepared.0 else {
+            entry.known = Some(entry.buffer.snapshot());
             if entry.snapshot.dirty {
                 entry.snapshot = Arc::new(DocumentSnapshot {
                     dirty: false,
@@ -672,29 +785,39 @@ impl Documents {
             }
             cx.emit(DocumentEvent::Reloaded { id });
             return;
-        }
-        // One patch, the smallest replacement, so the lines outside it keep their ids.
-        let span = smallest_span(current.as_str(), document.as_str());
-        let patch = Patch {
-            range: span.old,
-            text: document.as_str()[span.new.start..span.new.end].to_owned(),
         };
         let before = entry.snapshot.revision;
-        // The range lies on scalar boundaries of the current text, so the only refusal left is
-        // a buffer that has no revision or line id to give (2^64 of them). The reload then
-        // fails and changes nothing (`hbs_workspace.md` 27.19).
-        if let Err(error) = entry.buffer.apply(&[patch]) {
-            cx.emit(DocumentEvent::ReloadFailed {
-                id,
-                error: OpenError::Buffer(error),
-            });
-            return;
-        }
+        entry.buffer = buffer;
+        entry.breakpoints = marks;
         entry.joinable = false;
         entry.known = Some(entry.buffer.snapshot());
         let snapshot = entry.record_change(before, ChangeCause::Reload, span);
         cx.emit(DocumentEvent::Changed { id, snapshot });
         cx.emit(DocumentEvent::Reloaded { id });
+    }
+}
+
+/// All file-sized work is done off the UI thread. The caller installs the
+/// prepared history and marks together only if their base is still current.
+struct ReloadedText(Option<(TextBuffer, Arc<hbs_debug::Breakpoints>, ChangeSpan)>);
+impl ReloadedText {
+    fn prepare(
+        mut buffer: TextBuffer,
+        marks: Arc<hbs_debug::Breakpoints>,
+        document: TextDocument,
+    ) -> Result<Self, OpenError> {
+        let current = buffer.snapshot();
+        if current.as_bytes() == document.as_bytes() {
+            return Ok(Self(None));
+        }
+        let span = smallest_span(current.as_str(), document.as_str());
+        let patch = Patch {
+            range: span.old,
+            text: document.as_str()[span.new.start..span.new.end].to_owned(),
+        };
+        buffer.apply(&[patch]).map_err(OpenError::Buffer)?;
+        let marks = crate::breakpoints::reload_marks(&current, &buffer.snapshot(), &marks);
+        Ok(Self(Some((buffer, marks, span))))
     }
 }
 

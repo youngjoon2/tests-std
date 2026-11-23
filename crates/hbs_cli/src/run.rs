@@ -331,7 +331,7 @@ fn run_target(
             Err(error) => return Err(stop(err, &folder, error)),
         },
     };
-    let header = header(
+    let mut header = header(
         &HeaderOf {
             request,
             inputs: &inputs,
@@ -345,6 +345,9 @@ fn run_target(
         },
         store.run(),
     );
+    if let Some(bridge) = &bridge {
+        bridge.mark_debug(&mut header);
+    }
     let mut header = Some(header);
     let args = arguments(&files, &stored, units);
     drop(files);

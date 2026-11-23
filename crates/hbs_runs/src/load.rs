@@ -120,22 +120,26 @@ fn read_record(
     let mut end_states = Vec::new();
     let mut refusal = None;
     let mut attachments = Vec::new();
-    let folded = hbs_run_store::fold_run_with(folder, |event| match &event.body {
-        EventBody::Verdict(value) => verdicts.push(RecordedVerdict {
-            number: event.n,
-            source: event.source,
-            judgement: value.clone(),
-        }),
-        EventBody::EndState(channel) => end_states.push(RecordedEndState {
-            number: event.n,
-            source: event.source,
-            channel: channel.clone(),
-        }),
-        EventBody::Refused(value) => refusal = Some(Arc::new(value.clone())),
-        EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
-            attachments.push(attachment(folder, event.n, event.source, resource));
+    let mut recorder = crate::debug::Recorder::default();
+    let folded = hbs_run_store::fold_run_with(folder, |event| {
+        recorder.observe(event);
+        match &event.body {
+            EventBody::Verdict(value) => verdicts.push(RecordedVerdict {
+                number: event.n,
+                source: event.source,
+                judgement: value.clone(),
+            }),
+            EventBody::EndState(channel) => end_states.push(RecordedEndState {
+                number: event.n,
+                source: event.source,
+                channel: channel.clone(),
+            }),
+            EventBody::Refused(value) => refusal = Some(Arc::new(value.clone())),
+            EventBody::Resource(resource) if resource.op == ResourceOp::Attach => {
+                attachments.push(attachment(folder, event.n, event.source, resource));
+            }
+            _ => {}
         }
-        _ => {}
     })
     .map_err(|e| failure(folder, e))?;
     let mut inputs = Vec::with_capacity(folded.header.inputs.len());
@@ -176,13 +180,16 @@ fn read_record(
         end_states: end_states.into(),
         refusal,
     };
-    Ok(Arc::new(RunResults::new(
+    let walk = recorder.finish(folded.header.target, folded.header.clock);
+    let mut results = RunResults::new(
         Arc::new(folded.header),
         Arc::new(folded.result),
         details,
         attachments.into(),
         inputs.into(),
-    )))
+    );
+    results.walk = Some(walk);
+    Ok(Arc::new(results))
 }
 
 fn history(out: Arc<Path>) -> HistoryState {

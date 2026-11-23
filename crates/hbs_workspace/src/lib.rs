@@ -38,6 +38,7 @@ pub use bench_setup::{BenchSetup, SetupDevice, SetupLimits, SetupRail, SetupRole
 pub use setup_write::{SetupWrite, SetupWriteEvent};
 mod beside;
 pub use bench_document::{BenchDriverFields, BenchField, BenchFieldState, BenchForm};
+mod breakpoints;
 mod change;
 mod completion;
 mod context;
@@ -46,6 +47,12 @@ mod disk;
 mod display_words;
 pub mod document_words;
 mod documents;
+pub use breakpoints::{
+    BreakpointChange, BreakpointError, BreakpointRow, BreakpointTarget, LiveLineChanged,
+    SourceBreakpoints, live_source_row, resolve_source_breakpoints,
+};
+pub use hbs_debug::{Breakpoint, Breakpoints, NotSettable};
+pub use hbs_plan::Selection as DebugSelection;
 mod errors;
 mod folders;
 mod form;
@@ -101,7 +108,7 @@ pub use form::{DerivedState, FormAnswer, FormHelp, FormRequest};
 /// `InputError`, the `Excerpt` of `ProcedureProblem::NotText`).
 pub use hbs_files::{
     ChainError, Excerpt, FileKind, FindProjectError, InputError, KnownFolder, PatchError,
-    TomlError, excerpt,
+    TomlError, excerpt, kind_of,
 };
 pub use hbs_machine_store::read::{StoreError, StoreRoot};
 /// Values of `hbs_plan` that this crate's surface carries, passed on so that a view can name

@@ -187,6 +187,11 @@ pub enum RunEnd {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
+    Debug {
+        now: Nanos,
+        token: u64,
+        action: Box<crate::DebugAction>,
+    },
     /// Session safety and control inputs (contract 32a, section 17).
     Safety(Box<crate::SafetyInput>),
     Command(Box<crate::command::Input>),

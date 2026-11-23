@@ -1,0 +1,169 @@
+#![cfg(test)]
+use crate::{
+    harness::{Port, Twin, engine, time_of},
+    stage_two::{Case, started_for},
+};
+use hbs_engine::{
+    DebugAction as A, DebugPhase as P, DebugPosition, Effect, Engine, EngineError, Input,
+};
+use hbs_record::{EventBody, ScopeKind};
+use hbs_schema::{ClockName, Nanos, ScopeSeg, StepRef};
+
+const PROGRAM: &str = "uses supply main\n\ngroup check\n  param psu supply\n  expect psu.output == off\n\ntest Walk\n  call check psu=main\n  wait 3 ms\n  teardown\n    main.off\n";
+struct Trial {
+    engine: Engine,
+    twin: Twin,
+    now: Nanos,
+    calls: Vec<String>,
+    record: Vec<EventBody>,
+}
+impl Trial {
+    fn open(text: &str, on_failure: bool) -> (Self, Input, StepRef) {
+        let case = Case::ecu(&[text]);
+        let plan = case.plan();
+        let call = StepRef {
+            input: crate::stage_two::file(0),
+            line: 8,
+            path: vec![ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Call(8)],
+        };
+        let mut engine = engine(plan.clone(), &case.registry, &case.dut);
+        let twin = Twin::new(&case.registry, &case.dut, Some(&case.model));
+        let started = started_for(&twin, &plan, &case.registry, &case.dut, &mut |_| {});
+        let mut invalid = call.clone();
+        invalid.line = 99;
+        assert!(engine.configure_debug(vec![invalid], false).is_err());
+        assert!(
+            engine
+                .configure_debug(vec![call.clone(), call.clone()], false)
+                .is_err()
+        );
+        engine
+            .configure_debug(
+                if on_failure {
+                    vec![]
+                } else {
+                    vec![call.clone()]
+                },
+                on_failure,
+            )
+            .unwrap();
+        (
+            Self {
+                engine,
+                twin,
+                now: Nanos(0),
+                calls: vec![],
+                record: vec![],
+            },
+            started,
+            call,
+        )
+    }
+    fn drive(&mut self, mut input: Input) -> DebugPosition {
+        for _ in 0..100 {
+            self.now = time_of(&input, self.now);
+            let mut answer = None;
+            for effect in self.engine.handle(input).unwrap() {
+                match effect {
+                    Effect::Record(body) => self.record.push(body),
+                    Effect::Call { call, .. } => {
+                        self.calls.push(call.parts().member.as_str().into());
+                        answer = Some(self.twin.call(call.parts(), self.now));
+                    }
+                    Effect::StoreSafePlan {
+                        role,
+                        revision,
+                        entries,
+                    } => answer = Some(self.twin.store(&role, revision, &entries, self.now)),
+                    Effect::Safe { role } => answer = Some(self.twin.safe(&role, self.now)),
+                    Effect::WaitUntil { at } => answer = Some(self.twin.wait(at, self.now)),
+                    Effect::Finished(_) => {}
+                    other => panic!("unexpected effect {other:?}"),
+                }
+            }
+            let Some(next) = answer else {
+                return self.engine.debug_position().unwrap();
+            };
+            input = next;
+        }
+        panic!("run did not suspend or finish within 100 inputs")
+    }
+    fn command(&mut self, token: u64, action: A) -> DebugPosition {
+        self.drive(Input::Debug {
+            now: self.now,
+            token,
+            action: Box::new(action),
+        })
+    }
+}
+
+#[test]
+fn suspend_before_dispatch_step_into_the_group_then_leave_it_and_refuse_the_old_token() {
+    let (mut t, started, call) = Trial::open(PROGRAM, false);
+    let held = t.drive(started);
+    assert_eq!(
+        (held.state, held.clock, held.at, held.step.as_ref()),
+        (P::AtBreakpoint, ClockName::Virtual, Nanos(0), Some(&call))
+    );
+    assert!(t.calls.is_empty());
+    let inner = t.command(held.token, A::StepIn);
+    assert_eq!(inner.state, P::Paused);
+    assert_eq!(inner.step.as_ref().unwrap().line, 5);
+    assert_eq!(inner.step.as_ref().unwrap().path, call.path);
+    assert!(t.calls.is_empty());
+    assert!(
+        matches!(t.record.iter().rev().find(|e|matches!(e,EventBody::Enter(_))),Some(EventBody::Enter(e)) if e.scope==ScopeKind::Call && e.title.as_deref()==Some("check"))
+    );
+    let stale = Input::Debug {
+        now: t.now,
+        token: held.token,
+        action: Box::new(A::Continue),
+    };
+    assert!(
+        matches!(t.engine.handle(stale),Err(EngineError::DebugRejected{detail}) if detail=="stale debug token")
+    );
+    assert_eq!(t.engine.debug_position().unwrap(), inner);
+    let outside = t.command(inner.token, A::StepOut);
+    assert_eq!(outside.step.unwrap().line, 9);
+    assert_eq!(t.calls, ["output"]);
+    assert_eq!(t.command(outside.token, A::Stop).state, P::Ended);
+    assert!(t.calls.iter().any(|v| v == "off"));
+}
+
+#[test]
+fn stepping_over_the_group_skips_its_body_and_replacement_cannot_reuse_a_token() {
+    let (mut t, started, _) = Trial::open(PROGRAM, false);
+    let held = t.drive(started);
+    let replaced = t.command(held.token, A::ReplaceBreakpoints(vec![]));
+    assert!(replaced.token > held.token);
+    let outer = t.command(replaced.token, A::StepOver);
+    assert_eq!(outer.step.unwrap().line, 9);
+    assert_eq!(t.calls, ["output"]);
+    assert_eq!(t.command(outer.token, A::Continue).state, P::Ended);
+}
+
+#[test]
+fn hold_after_the_failed_read_precedes_any_cleanup_and_control_loss_escapes_the_hold() {
+    use hbs_record::ControlLoss;
+    let (mut t, started, _) = Trial::open(&PROGRAM.replace("== off", "== on"), true);
+    let held = t.drive(started);
+    assert_eq!(held.state, P::AtFailure);
+    assert_eq!(held.step.unwrap().line, 5);
+    assert_eq!(t.calls, ["output"]);
+    assert!(
+        !t.record
+            .iter()
+            .any(|e| matches!(e,EventBody::Leave(leave) if leave.scope==ScopeKind::Call))
+    );
+    let lost = Input::Safety(Box::new(hbs_engine::SafetyInput::ControlLost {
+        now: t.now,
+        reason: ControlLoss::Eof,
+    }));
+    assert_eq!(t.drive(lost).state, P::Ended);
+    assert!(
+        t.record
+            .iter()
+            .any(|e| matches!(e,EventBody::ControlLost(v) if v.reason==ControlLoss::Eof))
+    );
+    assert!(t.record.iter().any(|e| matches!(e, EventBody::EndState(_))));
+}

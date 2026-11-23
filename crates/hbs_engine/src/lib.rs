@@ -19,6 +19,8 @@ mod arming;
 mod call;
 pub mod command;
 mod control;
+mod debug;
+pub use debug::{DebugAction, DebugPhase, DebugPosition};
 mod engine;
 mod fit;
 mod guard;

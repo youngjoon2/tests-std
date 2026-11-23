@@ -582,8 +582,12 @@ impl Live<'_> {
                 error("연결한 벤치와 실행 입력이 달라짐"),
             ))
         } else {
-            engine
-                .select_verified_bench_profile(plan, hash, Arc::new(inputs.profile))
+            bridge
+                .check_debug(&plan)
+                .and_then(|()| {
+                    engine.select_verified_bench_profile(plan, hash, Arc::new(inputs.profile))
+                })
+                .and_then(|()| bridge.configure_debug(engine))
                 .map_err(|e| (BenchRefusalKind::SelectionRejected, CliError::Engine(e)))
         };
         let mut store = prepared.store;

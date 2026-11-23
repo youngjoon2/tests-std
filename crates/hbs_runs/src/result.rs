@@ -97,6 +97,7 @@ pub struct RunResults {
     attachments: Arc<[AttachmentView]>,
     inputs: Arc<[StoredText]>,
     first_input: Arc<HashMap<Digest, usize>>,
+    pub(crate) walk: Option<crate::debug::RecordedWalk>,
 }
 impl RunResults {
     pub fn new(
@@ -117,6 +118,7 @@ impl RunResults {
             attachments,
             inputs,
             first_input: Arc::new(first_input),
+            walk: None,
         }
     }
     pub fn header(&self) -> &Header {
@@ -133,6 +135,10 @@ impl RunResults {
     }
     pub fn end_states(&self) -> &[RecordedEndState] {
         &self.details.end_states
+    }
+    /// A new cursor sharing the already-read record's positions.
+    pub fn recorded_walk(&self) -> Option<crate::debug::RecordedWalk> {
+        self.walk.clone()
     }
     pub fn attachments(&self) -> &[AttachmentView] {
         &self.attachments

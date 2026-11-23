@@ -27,6 +27,7 @@ pub use hbs_wire::control::{
     FrameKind, Initialized, InputFile, Method as ControlMethod, NotStarted, Progress, RefusalData,
     Selection, Start as StartRequest, Started, StopRequested, Target, mask_transcript_line,
 };
+pub use hbs_wire::control::{DebugChanged, DebugControl, DebugOperation, DebugStart, DebugState};
 pub use hbs_wire::device::PeerInfo;
 pub use types::{ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome};
 

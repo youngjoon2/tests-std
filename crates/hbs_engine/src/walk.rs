@@ -214,12 +214,16 @@ enum Stop {
 /// Judged observers in record order, each paired with the source line that may stop setup.
 type ObserverVerdicts = Vec<(Verdict, StepRef)>;
 
+type DebugFailure = (Stop, Option<Vec<(StepRef, Mode)>>);
+
 /// One part of a file scope or a test: the frames over its nodes, and what stops it.
 #[derive(Clone, Debug)]
 struct Section {
     part: Part,
     deadline: Option<Nanos>,
     frames: Vec<Frame>,
+    /// The original failed line, suspended before any unwind or cleanup.
+    debug_failure: Option<DebugFailure>,
     /// A stop that waits for the reads of the instant it came at.
     stopping: Option<(Stop, Nanos)>,
     /// First setup check that stopped the section, including a window or event observer.
@@ -585,6 +589,7 @@ impl Section {
                 armed: None,
             }],
             stopping: None,
+            debug_failure: None,
             setup_failure: None,
             halt: None,
             stopped: None,
@@ -662,6 +667,42 @@ fn children(node: &PlanNode) -> Option<&[PlanNode]> {
         PlanNodeKind::Call(call) => Some(&call.nodes),
         _ => None,
     }
+}
+
+pub(crate) fn debug_places(plan: &hbs_plan::RunnablePlan) -> std::collections::HashSet<StepRef> {
+    fn collect(nodes: &[PlanNode], out: &mut std::collections::HashSet<StepRef>) {
+        for node in nodes {
+            if !matches!(
+                node.kind,
+                PlanNodeKind::Repeat { .. } | PlanNodeKind::ForEach { .. }
+            ) {
+                out.insert(node.step.clone());
+            }
+            if let Some(nested) = children(node) {
+                collect(nested, out);
+            }
+        }
+    }
+    let mut places = std::collections::HashSet::new();
+    for scope in plan.plan().scopes() {
+        let mut active = false;
+        for index in scope
+            .tests
+            .clone()
+            .filter(|i| plan.selected().binary_search(i).is_ok())
+        {
+            let test = &plan.plan().tests()[index];
+            if test.skip.is_none() {
+                active = true;
+                collect(&test.setup, &mut places);
+                collect(&test.body, &mut places);
+            }
+        }
+        if active {
+            collect(&scope.setup, &mut places);
+        }
+    }
+    places
 }
 
 fn block<'c>(cx: &'c Context, path: &BlockPath) -> Result<&'c [PlanNode], EngineError> {
@@ -948,6 +989,18 @@ pub(crate) fn step(
         if section_of(&mut walk.at, walk.file, cx).is_some_and(|(s, _)| s.stopped.is_some()) {
             run.control.paused = false;
             run.control.pause_requested = false;
+        }
+        return Ok(Stepped::On);
+    }
+    if !run.control.paused
+        && let Some((section, ctx)) = section_of(&mut walk.at, walk.file, cx)
+        && let Some((why, current)) = section.debug_failure.take()
+    {
+        if run.control.stops == 0
+            && !section.frames.is_empty()
+            && !run_stop(run, cx, section, ctx, why, current, out)?
+        {
+            done(section);
         }
         return Ok(Stepped::On);
     }
@@ -1657,6 +1710,19 @@ fn stop_now(
         Some(halt) => halt,
         None => first_stop(waiting, new),
     };
+    if run.control.stops == 0
+        && !section.part.goes_on()
+        && stop != Stop::Watch
+        && section.debug_failure.is_none()
+        && let Some(debug) = &mut run.debug
+        && debug.pause_on_failure
+        && !run.control.paused
+    {
+        debug.change(crate::DebugPhase::AtFailure, run.now)?;
+        run.control.pause_requested = true;
+        section.debug_failure = Some((stop, current));
+        return Ok(true);
+    }
     run_stop(run, cx, section, ctx, stop, current, out)
 }
 
@@ -2785,7 +2851,34 @@ fn part_step(
     let iters = iters(&section.frames);
     let work = std::mem::replace(&mut top(section)?.work, Work::Start);
     match work {
-        Work::Start => begin(run, cx, section, ctx, node, &iters, handles, out)?,
+        Work::Start => {
+            if run.control.stops == 0
+                && !section.part.goes_on()
+                && !matches!(
+                    node.kind,
+                    PlanNodeKind::Repeat { .. } | PlanNodeKind::ForEach { .. }
+                )
+                && let Some(debug) = &mut run.debug
+            {
+                let parents = section
+                    .frames
+                    .iter()
+                    .filter_map(|f| f.scope.as_ref())
+                    .filter(|s| matches!(s.kind, ScopeKind::Step | ScopeKind::Call))
+                    .map(|s| s.step.clone())
+                    .collect();
+                let site = crate::debug::Site {
+                    owner: ctx.owner,
+                    parents,
+                    step: rewrite(&node.step, &iters),
+                };
+                if debug.visit(&node.step, site, run.now)? {
+                    run.control.pause_requested = true;
+                    return Ok(false);
+                }
+            }
+            begin(run, cx, section, ctx, node, &iters, handles, out)?;
+        }
         Work::Acting(mut action) => match action_step(run, cx, &mut action, ctx.owner, out)? {
             Progress::Waiting | Progress::Again => top(section)?.work = Work::Acting(action),
             Progress::Refused => not_done(run, cx, section, ctx, node, &iters, out)?,

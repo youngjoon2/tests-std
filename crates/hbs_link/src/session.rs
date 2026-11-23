@@ -37,8 +37,6 @@ use std::time::{Duration, Instant};
 use futures::Stream;
 use hbs_engine::{CallParts, CheckedCall, RecoveryConfirmation, RecoverySession};
 use hbs_record::SafePlanLine;
-#[cfg(any(test, feature = "fixtures"))]
-use hbs_rpc::TerminationSignal;
 use hbs_rpc::{
     DevicePolicy, EVENT_CAPACITY, Elapsed, EndReason, Environment, Event, Events, Id, Lane,
     LaunchSpec, Message, Outcome, PendingResponse, RawValue, Reaped, RequestError, Termination,
@@ -768,6 +766,21 @@ impl Link {
         }
     }
 
+    /// Between exchanges the simulator may still send stream events, or its
+    /// connection may end. The caller owns the other wake source (debug control).
+    pub fn poll_idle(
+        &mut self,
+        err: &mut dyn Write,
+        end: &mut hbs_rpc::TerminationSignal,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<Message, Why>> {
+        if let Some(message) = self.poll_event(err, cx) {
+            return Poll::Ready(Ok(message));
+        }
+        Pin::new(end)
+            .poll(cx)
+            .map(|reason| Err(Why::ended(&reason)))
+    }
     pub(crate) fn poll_event(
         &mut self,
         err: &mut dyn Write,
@@ -803,8 +816,7 @@ impl Link {
 
     /// The termination signal of the connection: a test waits on it for the end of the
     /// simulator's output without taking any of its events.
-    #[cfg(any(test, feature = "fixtures"))]
-    pub fn termination(&self) -> TerminationSignal {
+    pub fn termination(&self) -> hbs_rpc::TerminationSignal {
         self.transport.connection().termination()
     }
 

@@ -1851,3 +1851,66 @@ fn a_confirmed_watchdog_only_covers_the_supply_on_its_own_device() {
         );
     }
 }
+
+#[test]
+fn interactive_debug_keep_replaces_the_deadline_and_a_step_at_expiry_only_starts_safety() {
+    use hbs_schema::{ScopeSeg, StepRef};
+    let (engine, plan) = interactive_wait();
+    let mut engine = opened_in(engine, description());
+    arm_with_readback(&mut engine, Nanos(0));
+    engine.select_bench_run(plan).unwrap();
+    let step = StepRef {
+        input: crate::stage_two::file(0),
+        line: 4,
+        path: vec![ScopeSeg::File, ScopeSeg::Test(1)],
+    };
+    engine.configure_debug(vec![step.clone()], false).unwrap();
+    let effects = start_test(&mut engine, Nanos(2));
+    let held = engine.debug_position().unwrap();
+    assert_eq!(
+        (held.state, held.clock, held.step.as_ref(), held.until),
+        (
+            DebugPhase::AtBreakpoint,
+            ClockName::Engine,
+            Some(&step),
+            Some(Nanos(60_000_000_002))
+        )
+    );
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::Call { .. } | Effect::WaitUntil { .. }))
+    );
+    let command = |now, token, action| Input::Debug {
+        now: Nanos(now),
+        token,
+        action: Box::new(action),
+    };
+    let kept = engine
+        .handle(command(20, held.token, DebugAction::KeepPaused))
+        .unwrap();
+    let due = Nanos(60_000_000_020);
+    assert!(kept.iter().any(|e|matches!(e,Effect::Record(EventBody::Pause(p)) if p.action==hbs_record::PauseAction::Kept && p.clock==ClockName::Engine && p.until==Some(due))));
+    let fresh = engine.debug_position().unwrap();
+    assert!(fresh.token > held.token);
+    assert_eq!((fresh.at, fresh.until), (Nanos(20), Some(due)));
+    assert!(matches!(
+        engine.handle(command(21, held.token, DebugAction::StepIn)),
+        Err(EngineError::DebugRejected { .. })
+    ));
+    let expired = engine
+        .handle(command(due.0, fresh.token, DebugAction::StepIn))
+        .unwrap();
+    assert_eq!(expired.iter().filter(|e|matches!(e,Effect::Record(EventBody::Arm(a)) if a.state==ArmState::Disarmed && a.at==due && a.reason.as_ref().is_some_and(|r|r.kind=="pause_expired"))).count(),1);
+    assert!(expired.iter().any(
+        |e| matches!(e,Effect::Safety(SafetyEffect::Safe{device,..}) if *device==name("psu"))
+    ));
+    assert!(!expired.iter().any(|e| matches!(
+        e,
+        Effect::WaitUntil { .. } | Effect::Call { .. } | Effect::Record(EventBody::Wait(_))
+    )));
+    assert_eq!(
+        engine.debug_position().unwrap().state,
+        DebugPhase::StopRequested
+    );
+}

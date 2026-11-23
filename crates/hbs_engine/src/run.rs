@@ -154,6 +154,7 @@ pub(crate) fn lost_place() -> EngineError {
 pub(crate) struct Run {
     pub(crate) session: Option<Session>,
     pub(crate) command: Option<crate::command::Active>,
+    pub(crate) debug: Option<crate::debug::Debugger>,
     pub(crate) commands_started: u64,
     pub(crate) authorization: Option<crate::journal::Authorization>,
     pub(crate) journal: crate::journal::Journal,
@@ -440,6 +441,7 @@ impl Run {
     pub(crate) fn new(slots: usize) -> Run {
         Run {
             command: None,
+            debug: None,
             commands_started: 0,
             session: None,
             authorization: None,
@@ -483,6 +485,11 @@ impl Run {
         if let Input::Safety(input) = input {
             return self.safety_input(cx, *input);
         }
+        if let Input::Debug { now, token, action } = input {
+            let mut out = Vec::new();
+            self.debug_request(cx, now, token, *action, &mut out)?;
+            return Ok(out);
+        }
         if self.safety.is_some() {
             if let Input::Reply { serial, reply, at } = input {
                 return self.safety_reply(cx, serial, reply, at);
@@ -523,6 +530,7 @@ impl Run {
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
+                Input::Debug { .. } => return Err(unexpected("debug input was not dispatched")),
                 Input::Command(input) => self.command_input(cx, *input, &mut out)?,
                 Input::Safety(_) => return Err(unexpected("safety input was not dispatched")),
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
@@ -605,6 +613,9 @@ impl Run {
             ));
         }
         self.now = now;
+        if let Some(debug) = &mut self.debug {
+            debug.instant = now;
+        }
         self.opened = opened;
         if cx.config.requires_arming() {
             let session = self
@@ -1572,6 +1583,7 @@ impl Run {
             }
         };
         let accepted = match (&pending, written) {
+            (Pending::Nothing, None) if self.debug.is_some() && self.control.paused => true,
             (Pending::Nothing, _) => false,
             (Pending::Wait { .. }, _) => true,
             (_, written) => written.is_some(),
