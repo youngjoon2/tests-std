@@ -1,0 +1,8 @@
+hbs-transcript 1 native debugger admission and read-only probe
+> initialize
+< {"jsonrpc":"2.0","id":"rpc:1","result":{"protocol":1,"adapter":{"name":"probe-peer","version":"1"},"manifest_sha256":"@HASH@"}}
+> open
+< {"jsonrpc":"2.0","id":"rpc:2","result":{"device":"d1","identity":null,"endpoints":[{"id":"debug","type":"debugger@1","groups":[],"channels":["1"],"ratings":{}}],"sent":[]}}
+> close
+< {"jsonrpc":"2.0","id":"rpc:3","result":{}}
+! hold

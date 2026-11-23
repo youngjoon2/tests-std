@@ -1111,3 +1111,9 @@ LoadedDescriptor는 `pack`, `driver: DriverDecl`, `file: Arc<TypeFilePart>`(파�
 ### N6의 명시한 팩 시험 입력
 
 load_pack_test(product, found, id)는 설치된 제품 자리와 이미 읽은 FoundPack 하나를 함께 검사하고 LoadedRegistry를 돌려준다. id는 그 매니페스트에서 복호한 값이다. 템플릿 폴더 이름을 팩 id로 추측하지 않으며 사용자·프로젝트 자리를 자동 검색하지 않는다. 타입·기술 파일 검사는 기존 레지스트리와 기술 파일 검사 한 경로를 쓰고, 이 함수는 실행 허가나 실장비 주소를 만들지 않는다.
+
+## 5단계 계약 40 · 실행 드라이버 선언과 파일 수명
+
+`LoadedRegistry::programs`는 읽은 매니페스트의 `DriverDecl`을 자리와 폴더별로 보존한다. 호출자는 선택한 팩의 실제 위치와 다이제스트를 연결한다. 실행 시점에는 목록 파일의 고정 핸들과 신뢰 기록을 다시 검사한다. 인터프리터를 쓰면 사용자가 그 팩에 지정한 절대 경로도 고정한다. 벤더 DLL은 절대 경로와 신뢰한 매니페스트의 고정 SHA-256이 모두 일치할 때만 연다.
+
+[손 탐침 대화록](../../fixtures/s5/debugger/native-probe.transcript) · [실행 선언](../../fixtures/s5/debugger/native-rsp/pack.toml)
