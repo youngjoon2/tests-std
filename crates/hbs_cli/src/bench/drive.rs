@@ -50,6 +50,10 @@ struct Drive<'a, 'e, 'w> {
     engine: Engine,
     effects: VecDeque<Effect>,
     pending: Vec<Pending>,
+    safety_pending: BTreeSet<Name>,
+    not_written: BTreeSet<Name>,
+    lost: BTreeSet<Name>,
+    awaiting_loss: BTreeSet<Name>,
     timers: BTreeSet<Nanos>,
     wait: Option<Nanos>,
     streams: Vec<(StreamRef, Name)>,
@@ -92,6 +96,10 @@ pub(super) fn run(
         engine,
         effects: effects.into(),
         pending: Vec::new(),
+        safety_pending: BTreeSet::new(),
+        not_written: BTreeSet::new(),
+        lost: BTreeSet::new(),
+        awaiting_loss: BTreeSet::new(),
         timers: BTreeSet::new(),
         wait: None,
         streams: Vec::new(),
@@ -132,27 +140,22 @@ impl Drive<'_, '_, '_> {
                 continue;
             }
             if let Some((device, subscription)) = self.credit.take() {
-                self.equipment
-                    .link
-                    .control(
-                        &device,
-                        ControlRequest::Credit(device::Credit {
-                            subscription: subscription.clone(),
-                            credit: 1,
-                        }),
-                    )
-                    .map_err(CliError::Link)?;
-                self.equipment
-                    .link
-                    .subscriptions(&device)
-                    .map_err(CliError::Link)?
-                    .credited(&subscription);
+                let sent = self.equipment.link.control(
+                    &device,
+                    ControlRequest::Credit(device::Credit {
+                        subscription,
+                        credit: 1,
+                    }),
+                );
+                self.sent(sent, false)?;
             }
-            if self.refused && !self.emergency {
+            if self.refused && !self.emergency && self.awaiting_loss.is_empty() {
                 break;
             }
             let now = self.now()?;
-            if self.arm_after_store.as_ref().is_some_and(Vec::is_empty) {
+            if self.arm_after_store.as_ref().is_some_and(Vec::is_empty)
+                && self.awaiting_loss.is_empty()
+            {
                 self.arm_after_store = None;
                 let seconds = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -284,19 +287,14 @@ impl Drive<'_, '_, '_> {
                         },
                     });
                 }
-                match self.equipment.link.invoke(&name, call, deadline_ms) {
-                    Ok(ticket) => self.pending.push(Pending {
+                let sent = self.equipment.link.invoke(&name, call, deadline_ms);
+                if let Some(ticket) = self.sent(sent, true)? {
+                    self.pending.push(Pending {
                         ticket,
                         device: name,
                         sent: now,
                         stream: None,
-                    }),
-                    Err(e) => self.failed(
-                        name,
-                        ConnectionFailure::Unresponsive,
-                        Outstanding::NotWritten,
-                        detail("not_written", e.to_string()),
-                    )?,
+                    });
                 }
             }
             Effect::WaitUntil { at } => self.wait = Some(at),
@@ -346,10 +344,19 @@ impl Drive<'_, '_, '_> {
                     self.arm_after_store = None;
                     self.wait = None;
                 }
-                self.equipment
-                    .link
-                    .safety_at(now, other)
-                    .map_err(CliError::Link)?;
+                // These requests have engine-owned replies. Cancel, credit and kick are notifications.
+                let request = match &other {
+                    SafetyEffect::Safe { device, .. }
+                    | SafetyEffect::Health { device }
+                    | SafetyEffect::StorePlan { device, .. } => Some(device.clone()),
+                    _ => None,
+                };
+                let sent = self.equipment.link.safety_at(now, other);
+                if self.sent(sent, request.is_some())?.is_some()
+                    && let Some(device) = request
+                {
+                    self.safety_pending.insert(device);
+                }
             }
             Effect::Subscribe {
                 stream,
@@ -430,12 +437,11 @@ impl Drive<'_, '_, '_> {
         stream: StreamRequest,
         now: Nanos,
     ) -> Result<(), CliError> {
-        let ticket = self
-            .equipment
-            .link
-            .control(&name, request)
-            .map_err(CliError::Link)?
-            .ok_or_else(|| error("응답 식별자 없음"))?;
+        let sent = self.equipment.link.control(&name, request);
+        let Some(ticket) = self.sent(sent, true)? else {
+            return Ok(());
+        };
+        let ticket = ticket.ok_or_else(|| error("응답 식별자 없음"))?;
         self.pending.push(Pending {
             ticket,
             device: name,
@@ -444,6 +450,29 @@ impl Drive<'_, '_, '_> {
         });
         Ok(())
     }
+    /// Only the link can tell whether a failed send registered a loss report. Keep driving
+    /// the other endpoints while Closed awaits the worker's observed termination reason.
+    fn sent<T>(
+        &mut self,
+        result: Result<T, hbs_link::LinkError>,
+        expects_reply: bool,
+    ) -> Result<Option<T>, CliError> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(e) => {
+                let Some(name) = e.loss_endpoint() else {
+                    return Err(CliError::Link(e));
+                };
+                if !self.lost.contains(name) {
+                    self.awaiting_loss.insert(name.clone());
+                    if expects_reply {
+                        self.not_written.insert(name.clone());
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
     fn failed(
         &mut self,
         name: Name,
@@ -451,6 +480,13 @@ impl Drive<'_, '_, '_> {
         outstanding: Outstanding,
         detail: Detail,
     ) -> Result<(), CliError> {
+        self.awaiting_loss.remove(&name);
+        if !self.lost.insert(name.clone()) {
+            return Ok(());
+        }
+        self.not_written.remove(&name);
+        self.safety_pending.remove(&name);
+        self.pending.retain(|p| p.device != name);
         self.emergency = true;
         self.arm_after_store = None;
         self.wait = None;
@@ -473,7 +509,33 @@ impl Drive<'_, '_, '_> {
             LinkEvent::Engine(input) => {
                 self.input(input)?;
             }
-            LinkEvent::Device { input, .. } => {
+            LinkEvent::Device { endpoint, input } => {
+                if let Input::Safety(fact) = &input {
+                    match &**fact {
+                        SafetyInput::Restarted {
+                            outcome: ExchangeOutcome::Done,
+                            ..
+                        } => {
+                            self.lost.remove(&endpoint);
+                        }
+                        SafetyInput::AdapterEnded {
+                            outcome: ExchangeOutcome::Done,
+                            ..
+                        } => {
+                            self.pending.retain(|p| p.device != endpoint);
+                            self.safety_pending.remove(&endpoint);
+                        }
+                        SafetyInput::PlanStored { .. }
+                        | SafetyInput::Safed { .. }
+                        | SafetyInput::HealthResult { .. } => {
+                            if self.lost.contains(&endpoint) {
+                                return Ok(());
+                            }
+                            self.safety_pending.remove(&endpoint);
+                        }
+                        _ => {}
+                    }
+                }
                 if let Input::Safety(fact) = &input
                     && let SafetyInput::PlanStored { device, .. } = &**fact
                     && let Some(waiting) = &mut self.arm_after_store
@@ -487,17 +549,16 @@ impl Drive<'_, '_, '_> {
                 failure,
                 detail,
             } => {
-                let pending = self.pending.iter().any(|p| p.device == endpoint);
-                self.failed(
-                    endpoint,
-                    failure,
-                    if pending {
-                        Outstanding::Written(UnknownCause::ReplyLost)
-                    } else {
-                        Outstanding::None
-                    },
-                    detail,
-                )?;
+                let outstanding = if self.not_written.contains(&endpoint) {
+                    Outstanding::NotWritten
+                } else if self.pending.iter().any(|p| p.device == endpoint)
+                    || self.safety_pending.contains(&endpoint)
+                {
+                    Outstanding::Written(UnknownCause::ReplyLost)
+                } else {
+                    Outstanding::None
+                };
+                self.failed(endpoint, failure, outstanding, detail)?;
             }
             LinkEvent::Answer {
                 endpoint,
@@ -505,6 +566,9 @@ impl Drive<'_, '_, '_> {
                 answer,
                 call,
             } => {
+                if self.lost.contains(&endpoint) {
+                    return Ok(());
+                }
                 let Some(index) = self.pending.iter().position(|p| p.ticket == ticket) else {
                     return Err(error("요청 없는 장비 응답"));
                 };
@@ -589,6 +653,9 @@ impl Drive<'_, '_, '_> {
                 self.input(input)?;
             }
             LinkEvent::Stream { endpoint, message } => {
+                if self.lost.contains(&endpoint) {
+                    return Ok(());
+                }
                 let table = self
                     .equipment
                     .link

@@ -169,6 +169,20 @@ pub(super) struct DriverHost {
 }
 
 impl DriverHost {
+    #[cfg(test)]
+    pub(super) fn rehearsal(
+        link: EndpointHost,
+        owner: machine::Owner,
+        locks: MachineLocks,
+    ) -> Self {
+        Self {
+            link,
+            owner,
+            locks,
+            bounds: Vec::new(),
+        }
+    }
+
     pub fn start(
         devices: &[BenchDriver<'_>],
         root: &StoreRoot,

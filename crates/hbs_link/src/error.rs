@@ -21,6 +21,21 @@ pub enum LinkErrorKind {
 pub struct LinkError {
     pub kind: LinkErrorKind,
     pub detail: String,
+    /// This send was refused. The host has queued the loss or is observing its actual close.
+    pub(crate) loss: Option<hbs_schema::Name>,
+}
+
+impl LinkError {
+    pub fn new(kind: LinkErrorKind, detail: impl Into<String>) -> Self {
+        Self {
+            kind,
+            detail: detail.into(),
+            loss: None,
+        }
+    }
+    pub fn loss_endpoint(&self) -> Option<&hbs_schema::Name> {
+        self.loss.as_ref()
+    }
 }
 
 impl fmt::Display for LinkError {

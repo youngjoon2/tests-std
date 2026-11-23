@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod loss;
 use crate::support;
 use hbs_cli::{BenchRunRequest, Install, ProbeCode, SafeCode};
 use hbs_machine_store::{fixtures as f, read::StoreRoot, write as m};

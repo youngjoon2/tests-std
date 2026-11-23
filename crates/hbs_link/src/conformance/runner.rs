@@ -78,6 +78,7 @@ pub(super) fn run(request: ConformanceRequest) -> Result<ConformanceReport, crat
         else {
             return Err(crate::LinkError {
                 kind: crate::LinkErrorKind::InvalidVector,
+                loss: None,
                 detail: "vector type is not declared".into(),
             });
         };

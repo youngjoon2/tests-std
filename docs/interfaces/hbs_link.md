@@ -43,7 +43,7 @@ N4l에서 불충분한 경로 전용 표면을 보완했다(작은 계약 변경
 
 ENDPOINTS_MAX=16, STREAM_BUDGET=8, STREAM_CREDIT=1, RECEIVE_RESERVE=8이다. reserve ≥ budget × credit, reserve < EVENT_CAPACITY, budget ≤ FLOW_SEND_SLOTS와 엔진 접속점 상한의 일치를 컴파일 때 단언한다. 값은 코드 상수이며 설정이 없다. 장비별 kick 수는 엔진의 MAX_KICK_DEVICES_PER_CONNECTION을 넘길 수 없고 무장을 거부하여 알린다.
 
-보내는 칸은 safe=Urgent, kick=Kick, cancel/credit=Flow, 나머지 요청=Normal이다. 재시도와 자동 재연결은 없다. 한 접속점의 호출 큐는 사다리의 긴급 제어를 일반 호출 뒤에서 기다리게 하지 않는다. 살아 있는 Flow 칸의 QueueFull은 그 접속점 멈춤으로 사다리를 타며, Closed는 실제 끝 이유를 기다려 포트 상실로 보고한다. 두 경우 모두 안전화를 건너뛰지 않는다.
+보내는 칸은 safe=Urgent, kick=Kick, cancel/credit=Flow, 나머지 요청=Normal이다. 재시도와 자동 재연결은 없다. 한 접속점의 호출 큐는 사다리의 긴급 제어를 일반 호출 뒤에서 기다리게 하지 않는다. 살아 있는 Flow 칸의 QueueFull은 그 접속점 멈춤으로 사다리를 타며, Closed는 실제 끝 이유를 기다려 포트 상실로 보고한다. 두 경우 모두 안전화를 건너뛰지 않는다. 전송이 거부되고 이 끝점의 Lost가 큐에 있거나 실제 종료 이유를 기다리면 LinkError::loss_endpoint()는 해당 끝점이다. 호출자는 그 오류로 실행을 끝내거나 포트 상실을 합성하지 않고 이미 등록된 Lost 하나를 받아 엔진에 넘긴다. 거절된 미결 요청은 NotWritten, 이미 쓴 요청의 답 상실은 Written(ReplyLost)이다. 다른 끝점의 확인 읽기와 정산은 계속한다. 이 표식이 없는 오류는 원래 원인을 보존한다.
 
 접속점 작업 큐의 칸 수는 Urgent 1, Kick 8, Flow 8, Normal 16이다. 작업자는 RPC에 넣는 일만 하고 장비 응답을 기다리지 않는다. 요청·진단 받기는 접속점 사이를 차례로 돌며 배치 상한과 답 우선 규칙을 지킨다. 진행 요청은 접속점마다 RPC의 32개와 긴급 1개 이내, 호스트 효과 큐는 16×33 이내다. 코드 상수인 전달 대기 한도 10 s, 강제 종료 대기 한도 5 s를 넘기면 원인이 있는 실패다. 일반 응답 한도는 10 s이고 안전 요청은 엔진이 준 deadline_ms보다 먼저 끊지 않는다. 상한을 늘리는 설정은 없다.
 

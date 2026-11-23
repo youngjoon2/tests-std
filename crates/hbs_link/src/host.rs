@@ -38,10 +38,7 @@ fn elapsed(epoch: Instant) -> Result<Nanos, LinkError> {
 }
 
 pub(crate) fn failure(kind: LinkErrorKind, detail: impl Into<String>) -> LinkError {
-    LinkError {
-        kind,
-        detail: detail.into(),
-    }
+    LinkError::new(kind, detail)
 }
 
 pub(crate) fn admit(role: &EndpointRole) -> Result<(), LinkError> {
@@ -380,22 +377,26 @@ impl EndpointHost {
         self.start(index, Method::DeviceInvoke, body, Purpose::Invoke(parts))
     }
 
-    fn refused(&mut self, index: usize, error: &Error) -> Result<(), LinkError> {
+    fn refused(&mut self, index: usize, error: &Error) -> LinkError {
         let endpoint = &mut self.endpoints[index];
         if error.kind == ErrorKind::Closed {
             if let Some(link) = &endpoint.link {
                 endpoint.closed = Some(link.worker().termination());
             }
         } else if !endpoint.loss_reported {
-            endpoint.loss_reported = true;
             let name = endpoint.name.clone();
-            self.queue(LinkEvent::Lost {
+            if let Err(full) = self.queue(LinkEvent::Lost {
                 endpoint: name,
                 failure: ConnectionFailure::Unresponsive,
                 detail: Why::Transport(error.to_string()).detail(),
-            })?;
+            }) {
+                return full;
+            }
+            self.endpoints[index].loss_reported = true;
         }
-        Ok(())
+        let mut send_error = rpc_error(error);
+        send_error.loss = Some(self.endpoints[index].name.clone());
+        send_error
     }
 
     fn start(
@@ -418,13 +419,9 @@ impl EndpointHost {
     ) -> Result<Ticket, LinkError> {
         let body = body.map_err(|error| failure(LinkErrorKind::Protocol, format!("{error:?}")))?;
         if self.endpoints[index].pending.len() >= PENDING_MAX {
-            self.refused(
+            return Err(self.refused(
                 index,
                 &crate::worker::error(ErrorKind::QueueFull, "endpoint pending request bound"),
-            )?;
-            return Err(failure(
-                LinkErrorKind::QueueFull,
-                "endpoint pending request bound",
             ));
         }
         let ticket = self.ticket()?;
@@ -442,10 +439,7 @@ impl EndpointHost {
                 });
                 Ok(ticket)
             }
-            Err(error) => {
-                self.refused(index, &error)?;
-                Err(rpc_error(&error))
-            }
+            Err(error) => Err(self.refused(index, &error)),
         }
     }
 
@@ -531,10 +525,7 @@ impl EndpointHost {
                 }
                 Ok(None)
             }
-            Err(error) => {
-                self.refused(index, &error)?;
-                Err(rpc_error(&error))
-            }
+            Err(error) => Err(self.refused(index, &error)),
         }
     }
 
@@ -972,9 +963,10 @@ fn poll_endpoint(
     if endpoint.ending.is_some() || endpoint.ended {
         return None;
     }
-    if let Some(closed) = &mut endpoint.closed
-        && let Poll::Ready(reason) = Pin::new(closed).poll(cx)
-    {
+    if let Some(closed) = &mut endpoint.closed {
+        let Poll::Ready(reason) = Pin::new(closed).poll(cx) else {
+            return None;
+        };
         endpoint.closed = None;
         if !endpoint.loss_reported {
             endpoint.loss_reported = true;
@@ -1140,11 +1132,16 @@ mod tests {
         let name = Name::new("busy").unwrap();
         let mut host = EndpointHost::new();
         host.memory(name.clone(), EndpointRole::Simulator).unwrap();
-        host.refused(
+        let error = host.refused(
             0,
             &crate::worker::error(ErrorKind::QueueFull, "Flow endpoint queue is full"),
-        )
-        .unwrap();
+        );
+        assert_eq!(error.loss_endpoint(), Some(&name));
+        let second = host.refused(
+            0,
+            &crate::worker::error(ErrorKind::QueueFull, "Flow endpoint queue is full"),
+        );
+        assert_eq!(second.loss_endpoint(), Some(&name));
         let Some(LinkEvent::Lost {
             endpoint,
             failure,
@@ -1157,6 +1154,7 @@ mod tests {
         assert_eq!(failure, ConnectionFailure::Unresponsive);
         assert_eq!(detail.kind, "transport");
         assert!(detail.text.unwrap().contains("QueueFull"));
+        assert!(host.next_at(Nanos(7), Duration::ZERO).unwrap().is_none());
     }
 
     #[test]

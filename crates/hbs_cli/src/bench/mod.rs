@@ -6,6 +6,9 @@ mod connection;
 mod drive;
 mod execute;
 mod recovery;
+#[cfg(test)]
+#[path = "../../tests/gate/rehearsal.rs"]
+mod rehearsal;
 mod target;
 use connection::{BenchDriver, DriverHost};
 pub(crate) use execute::{BenchPlan, execute};

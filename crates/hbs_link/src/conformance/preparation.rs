@@ -5,6 +5,7 @@ pub(super) fn validate(request: &ConformanceRequest) -> Result<(), LinkError> {
     super::judgment::validate_required(&request.key, &request.vectors)?;
     let bad = |detail: String| LinkError {
         kind: LinkErrorKind::InvalidVector,
+        loss: None,
         detail,
     };
     let expected = required_vectors(&request.declarations.types, &request.key.driver)?;

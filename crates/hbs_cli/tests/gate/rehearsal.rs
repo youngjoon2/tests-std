@@ -1,32 +1,50 @@
-//! One rehearsal drives two actual peer processes and both disk stores.
-use super::positions::plan;
-use crate::support;
+//! The product control owner, product bench drive and cleanup, with address-free rehearsal peers.
+use crate::{
+    CliError, HostLimits, Install, MachineLocks, RunRequest, SystemProcesses,
+    run_bridge::{Diagnostics, RunBridge},
+    session::Host,
+};
 use hbs_engine::*;
 use hbs_link::{
-    DeviceBinding, EndpointRole, LinkEvent,
+    DeviceBinding, EndpointRole,
     fixtures::{PracticeEndpoint, practice},
     reply::Opened,
-    session::Answer,
 };
 use hbs_machine_store::{read::StoreRoot, write as machine};
-use hbs_record::{ArmState, EventBody, JobCheck, fixtures as records};
+use hbs_record::{JobCheck, fixtures as records};
 use hbs_schema::{
-    ClockName, Nanos, Source, TimeSpan,
+    ClockName, Source,
     fixtures::{digest, name, type_id},
 };
-use std::{collections::VecDeque, fs, path::Path, sync::Arc, time::Duration};
-
-const NOW: Nanos = Nanos(0);
+use std::{fs, path::Path, sync::Arc, time::Duration};
+const ID: &str = "00000001";
+const LIMIT: hbs_testkit::Limits = hbs_testkit::Limits {
+    case: Duration::from_secs(55),
+    reap: Duration::from_secs(15),
+};
 const LABELS: [&str; 2] = ["left", "right"];
-fn peer(folder: &Path, label: &str) -> PracticeEndpoint {
+fn peer(folder: &Path, label: &str, closed: bool) -> PracticeEndpoint {
     let program = folder.join(format!("{label}.exe"));
-    fs::copy(support::built("hbs-peer.exe"), &program).unwrap();
-    let path = hbs_testkit::peer::script_path(&program);
     fs::copy(
-        support::in_repository(&format!("fixtures/s3/gate/relay_{label}.script")),
-        &path,
+        std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("hbs-peer.exe"),
+        &program,
     )
     .unwrap();
+    let path = hbs_testkit::peer::script_path(&program);
+    let script = if closed && label == "left" {
+        "hbs-transcript 1 closed Gate endpoint\n! exit 23\n"
+    } else if label == "left" {
+        include_str!("../../../../fixtures/s3/gate/relay_left.script")
+    } else {
+        include_str!("../../../../fixtures/s3/gate/relay_right.script")
+    };
+    fs::write(&path, script).unwrap();
     PracticeEndpoint::ScriptedPeer {
         journal: hbs_testkit::peer::journal_path(&program),
         script: path,
@@ -34,8 +52,8 @@ fn peer(folder: &Path, label: &str) -> PracticeEndpoint {
     }
 }
 
-fn session() -> SessionDescription {
-    let connections = LABELS
+fn session(labels: &[&str]) -> SessionDescription {
+    let connections = labels
         .iter()
         .map(|&label| SessionConnection {
             name: name(label),
@@ -51,7 +69,7 @@ fn session() -> SessionDescription {
             },
         })
         .collect();
-    let devices = LABELS
+    let devices = labels
         .iter()
         .map(|&label| SessionDevice {
             name: name(label),
@@ -68,8 +86,11 @@ fn session() -> SessionDescription {
             reported: hbs_bench::ReportedIdentity::NoQuery,
             declared_groups: vec![],
             pack_state: hbs_catalog::PackState::Product,
-            verification: vec![],
-            protection_readback: false,
+            verification: vec![hbs_record::CapabilityVerification {
+                capability: hbs_record::Capability::SafetyEof,
+                level: hbs_record::VerificationLevel::SelfSimulated,
+            }],
+            protection_readback: true,
         })
         .collect();
     SessionDescription {
@@ -82,18 +103,38 @@ fn session() -> SessionDescription {
     }
 }
 
-fn safety(input: SafetyInput) -> Input {
-    Input::Safety(Box::new(input))
+fn plan(
+    text: &str,
+    registry: &hbs_catalog::Registry,
+    dut: &hbs_bench::DutProfile,
+) -> hbs_plan::RunnablePlan {
+    let document = hbs_text::TextDocument::parse(text.as_bytes()).unwrap();
+    let parsed = hbs_script::parse(&document);
+    let input = digest('c');
+    let source = hbs_plan::SourceFile::new(&document, &parsed, &input);
+    hbs_plan::build_run(&[hbs_plan::PlanInput {
+        files: &[source],
+        pack_groups: &[],
+        registry,
+        dut: Some(hbs_plan::DutInput {
+            profile: dut,
+            procedures: None,
+        }),
+        listed: &[],
+    }])
+    .into_runnable()
+    .unwrap_or_else(|plan| panic!("{:?}", plan.diagnostics()))
 }
-
-#[test]
-fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
-    if support::supervised(
-        "gate::rehearsal::a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles",
-    ) {
-        return;
-    }
-    let folder = support::case_folder();
+fn perform(
+    _: &RunRequest,
+    _: &Install,
+    _: &str,
+    err: &mut Diagnostics,
+    bridge: Arc<RunBridge>,
+) -> Result<hbs_record::ExitCode, CliError> {
+    let folder = std::env::current_dir().unwrap();
+    let closed = folder.join("closed-case").is_file();
+    let labels = if closed { &LABELS[..1] } else { &LABELS[..] };
     let registry = Arc::new(hbs_catalog::fixtures::std_registry());
     let mut dut = hbs_bench::fixtures::dut_ecu_a();
     let relay = dut
@@ -102,7 +143,7 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
         .find(|role| role.name == name("ign"))
         .unwrap()
         .clone();
-    dut.roles = LABELS
+    dut.roles = labels
         .iter()
         .map(|label| hbs_bench::Role {
             name: name(label),
@@ -110,27 +151,37 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
             ..relay.clone()
         })
         .collect();
-    dut.safe_order = Some(LABELS.iter().map(|label| name(label)).collect());
-    let text = "uses relay left\nuses relay right\n\ntest Interrupted\n  left.close\n  right.close\n  wait 1s\n";
+    dut.safe_order = Some(labels.iter().map(|label| name(label)).collect());
+    let text = if closed {
+        "uses relay left\n\ntest Refused\n  left.close\n"
+    } else {
+        "uses relay left\nuses relay right\n\ntest Interrupted\n  left.close\n  right.close\n  step Holding\n    wait 60 s\n"
+    };
     let plan = plan(text, &registry, &dut);
-    let mut engine = Engine::new(
+    let engine = Engine::new(
         plan,
         registry.clone(),
         Arc::new(dut),
         fixtures::rehearsal_config(1000),
-    )
-    .unwrap();
+    );
     let mut host = practice(
-        LABELS
+        labels
             .iter()
-            .map(|&label| (name(label), peer(&folder, label), EndpointRole::Simulator))
+            .map(|&label| {
+                (
+                    name(label),
+                    peer(&folder, label, closed),
+                    EndpointRole::Simulator,
+                )
+            })
             .collect(),
     )
     .unwrap();
     let root = StoreRoot::new(folder.join("machine")).unwrap();
     let store = machine::MachineStore::open_writer(root.clone()).unwrap();
-    let mut owner = hbs_cli::machine_owner("EXAMPLE_REHEARSAL".into()).unwrap();
-    for label in LABELS {
+    let mut owner = crate::machine_owner("EXAMPLE_REHEARSAL".into()).unwrap();
+    let mut routes = Vec::new();
+    for &label in labels {
         let stamp = host.process_stamp(&name(label)).unwrap();
         owner.adapters.push(machine::AdapterOwner {
             process: machine::ProcessIdentity {
@@ -148,6 +199,13 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
         };
         host.bind_role(&name(label), name(label), binding.clone())
             .unwrap();
+        routes.push(super::execute::Route {
+            role: name(label),
+            device: name(label),
+            opened: binding.clone(),
+            type_id: type_id("relay", 1),
+            per_channel: true,
+        });
         host.bind_device(
             &name(label),
             DeviceBinding {
@@ -166,7 +224,7 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
         .find(|d| d.name == name("relay1"))
         .unwrap()
         .clone();
-    bench.devices = LABELS
+    bench.devices = labels
         .iter()
         .enumerate()
         .map(|(i, label)| {
@@ -179,20 +237,61 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
             device
         })
         .collect();
-    let session = session();
-    let opened = session
+    if closed {
+        let mut ended = host.termination(&name("left")).unwrap();
+        hbs_rpc::wait_until(&mut ended, Duration::from_secs(10))
+            .expect("left worker terminated before its first plan");
+    }
+    let session = session(labels);
+    let permit = SessionPermit {
+        name: name("example_permit"),
+        binding: PermitBinding {
+            fingerprint: digest('a'),
+            bench: name("example"),
+            profile: name("ecu_a"),
+            identities: labels
+                .iter()
+                .map(|label| SessionIdentity {
+                    device: name(label),
+                    state: hbs_bench::IdentityState::NotDeclared,
+                    reported: hbs_bench::ReportedIdentity::NoQuery,
+                })
+                .collect(),
+            test_bundle: None,
+        },
+        expires_utc: 4102444800,
+        without_watchdog: true,
+    };
+    let bound = super::execute::Bound {
+        session,
+        permit: Some(permit),
+        routes,
+        targets: labels
+            .iter()
+            .map(|label| (name(label), Vec::new()))
+            .collect(),
+        handles: labels
+            .iter()
+            .map(|label| (name(label), "d1".into()))
+            .collect(),
+        possibly_live: Vec::new(),
+    };
+    let keys = bench
         .devices
         .iter()
-        .flat_map(|d| d.roles.clone())
-        .collect::<Vec<_>>();
-    let mut run = hbs_run_store::create_run(
+        .map(machine::DeviceKey::for_device)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let locks = MachineLocks::acquire(&root, &keys, owner.clone(), &mut SystemProcesses)?;
+    let equipment = super::DriverHost::rehearsal(host, owner, locks);
+    let run = hbs_run_store::create_run(
         &folder.join("runs"),
         "20260101T000000Z",
         "00000001",
         Source::Simulated,
     )
     .unwrap();
-    run.append(&EventBody::Header(records::header(
+    let header = records::header(
         1,
         1,
         records::tool("gate".into(), "1".into()),
@@ -209,201 +308,161 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
             "gate.hbt".into(),
             digest('c'),
         )],
-        LABELS
+        labels
             .iter()
             .map(|label| records::role_ref(name(label), type_id("relay", 1), Source::Simulated))
             .collect(),
         vec![],
-    )))
-    .unwrap();
-    let mut effects = VecDeque::from(
-        engine
-            .handle(safety(SafetyInput::SessionOpened { now: NOW, session }))
-            .unwrap(),
     );
-    let mut stores = 0;
-    let mut now = NOW;
-    let mut deadline = None;
-    let mut settled = false;
-    let mut ended = false;
-    let mut finished = false;
-    for _ in 0..200 {
-        let input = if let Some(effect) = effects.pop_front() {
-            match effect {
-                Effect::Record(body) => {
-                    run.append(&body).unwrap();
-                    if matches!(body, EventBody::Arm(ref arm) if arm.state == ArmState::Armed) {
-                        Some(Input::Started {
-                            now,
-                            opened: opened.clone(),
-                        })
-                    } else {
-                        None
-                    }
-                }
-                Effect::Call { call, deadline_ms } => {
-                    let route = call.role().clone();
-                    // Before either first command can reach its peer, its durable
-                    // intention must already be visible to a freshly opened store.
-                    assert!(
-                        machine::MachineStore::open_writer(root.clone())
-                            .unwrap()
-                            .survivors()
-                            .unwrap()
-                            .iter()
-                            .any(|entry| entry.channel.role == route)
-                    );
-                    host.invoke(&route, call, deadline_ms).unwrap();
-                    None
-                }
-                Effect::WaitUntil { .. } => {
-                    assert_eq!(store.survivors().unwrap().len(), 2);
-                    Some(safety(SafetyInput::ControlLost {
-                        now,
-                        reason: hbs_record::ControlLoss::Eof,
-                    }))
-                }
-                Effect::Safety(SafetyEffect::WakeAt { at }) => {
-                    deadline = Some(at);
-                    None
-                }
-                Effect::Safety(effect) => {
-                    if let SafetyEffect::EndAdapter { connection } = &effect {
-                        assert_eq!(connection, &name("left"));
-                        assert!(settled);
-                        ended = true;
-                    }
-                    host.safety_at(now, effect).unwrap();
-                    None
-                }
-                Effect::Finished(end) => {
-                    assert_eq!(end, RunEnd::Interrupted);
-                    finished = true;
-                    break;
-                }
-                other => panic!("unexpected effect {other:?}"),
+    let directory = run.folder().to_path_buf();
+    bridge.started(hbs_wire::control::Started {
+        target: hbs_wire::Known::Known(hbs_wire::control::Target::Simulated),
+        run: ID.into(),
+        directory: directory.to_str().unwrap().into(),
+        started_utc: "20260101T000000Z".into(),
+    });
+    let mut host = Host {
+        store: run,
+        err,
+        limits: HostLimits::PRODUCT,
+        bridge: Some(bridge),
+        power: Default::default(),
+    };
+    super::execute::run_bound(
+        &mut host,
+        equipment,
+        bound,
+        header,
+        engine,
+        super::execute::BenchContext {
+            bench: &bench,
+            registry: &registry,
+            store: &store,
+        },
+    )?;
+    Ok(hbs_record::exit_code(
+        &hbs_run_store::fold_run(&directory).unwrap().result,
+    ))
+}
+#[test]
+fn control_entry() {
+    if !std::env::args().any(|a| a == "EXAMPLE_GATE_CONTROL") {
+        return;
+    }
+    let install = Install::beside(&std::env::current_exe().unwrap());
+    crate::engine_control::engine_with(
+        &install,
+        crate::engine_stdio().unwrap(),
+        "example",
+        &mut std::io::stderr(),
+        perform,
+    )
+    .unwrap();
+}
+fn exercise(name: &str, heartbeat: bool, closed: bool) {
+    if hbs_testkit::supervise(name, LIMIT) == hbs_testkit::Role::Supervisor {
+        return;
+    }
+    let folder = std::env::current_dir().unwrap();
+    if closed {
+        fs::write(folder.join("closed-case"), []).unwrap();
+    }
+    let args = [
+        "--exact",
+        "bench::rehearsal::control_entry",
+        "--nocapture",
+        "--quiet",
+        "--skip",
+        "EXAMPLE_GATE_CONTROL",
+    ]
+    .map(std::ffi::OsString::from);
+    let mut frames = include_str!("../../../../fixtures/s3/control/c_stop.transcript")
+        .lines()
+        .filter_map(|line| line.strip_prefix("> "));
+    let mut requests = String::new();
+    for line in frames.by_ref().take(2) {
+        requests.push_str(line);
+        requests.push('\n');
+    }
+    let mut child = hbs_testkit::start_bounded(
+        &std::env::current_exe().unwrap(),
+        &args,
+        &folder,
+        requests.as_bytes(),
+        LIMIT,
+    );
+    let credit = frames.next().unwrap().replace('*', ID) + "\n";
+    let finished = hbs_wire::control::Method::Finished.as_str();
+    loop {
+        let bytes = child.read_line();
+        let line = String::from_utf8_lossy(&bytes);
+        if line.contains(finished) {
+            assert!(closed, "ended before test position: {line}");
+            break;
+        }
+        if line.contains(hbs_wire::control::Method::Progress.as_str()) {
+            if line.contains("Holding") {
+                break;
             }
-        } else if settled && !ended && now == NOW {
-            now = deadline.take().unwrap();
-            Some(safety(SafetyInput::Wake { now }))
-        } else {
-            match host
-                .next_at(now, Duration::from_secs(10))
-                .unwrap()
-                .expect("expected a peer or journal event")
-            {
-                LinkEvent::Device { input, .. } => {
-                    if let Input::Safety(ref fact) = input {
-                        if ended
-                            && matches!(&**fact, SafetyInput::Safed { device, .. } if device == &name("left"))
-                        {
-                            continue;
-                        }
-                        if matches!(**fact, SafetyInput::PlanStored { .. }) {
-                            stores += 1;
-                            if stores == 2 {
-                                effects.extend(engine.handle(input).unwrap());
-                                let approvals: Vec<_> =
-                                    LABELS.iter().map(|label| name(label)).collect();
-                                effects.extend(
-                                    engine
-                                        .handle(safety(SafetyInput::Arm {
-                                            now,
-                                            request: ArmRequest {
-                                                human_requested: true,
-                                                permit: None,
-                                                fingerprint: digest('a'),
-                                                utc_seconds: 100,
-                                                approve_unreadable_protection: approvals.clone(),
-                                                approve_unverified_safety: approvals,
-                                            },
-                                        }))
-                                        .unwrap(),
-                                );
-                                continue;
-                            }
-                        }
-                    }
-                    Some(input)
-                }
-                LinkEvent::Answer {
-                    answer: Answer::Reply(message),
-                    call: Some(call),
-                    ..
-                } => {
-                    let relay = registry.type_by_id(&type_id("relay", 1)).unwrap();
-                    let declaration =
-                        relay
-                            .reading(&call.member)
-                            .map(|reading| hbs_link::ReadingDeclaration {
-                                fields: reading
-                                    .fields
-                                    .iter()
-                                    .map(|field| hbs_link::FieldDeclaration {
-                                        name: field.name.clone(),
-                                        value_type: field.value_type.clone(),
-                                    })
-                                    .collect(),
-                                origin: reading.origin,
-                            });
-                    let reply = hbs_link::reply::invoked(
-                        &message,
-                        call.kind,
-                        declaration.as_ref(),
-                        registry.units(),
-                    );
-                    assert!(matches!(reply, CallReply::Done { .. }), "{reply:?}");
-                    Some(Input::Reply {
-                        serial: call.serial,
-                        reply,
-                        at: TimeSpan {
-                            start: now,
-                            end: now,
-                        },
-                    })
-                }
-                LinkEvent::Host(SafetyEffect::Journal {
-                    serial,
-                    channel,
-                    change,
-                }) => {
-                    if matches!(change, JournalChange::Settle(JournalSettlement::Confirmed)) {
-                        assert_eq!(channel.role, name("right"));
-                        settled = true;
-                    }
-                    hbs_cli::persist_journal(
-                        &store,
-                        &owner,
-                        &bench,
-                        &name("ecu_a"),
-                        &[],
-                        channel,
-                        change,
-                    )
-                    .unwrap();
-                    let reply = engine
-                        .handle(safety(SafetyInput::JournalResult {
-                            now,
-                            serial,
-                            result: Ok(()),
-                        }))
-                        .unwrap();
-                    effects.extend(reply);
-                    continue;
-                }
-                LinkEvent::Diagnostic { .. } => None,
-                LinkEvent::Lost { endpoint, .. } if ended && endpoint == name("left") => None,
-                other => panic!("unexpected event {other:?}"),
-            }
-        };
-        if let Some(input) = input {
-            effects.extend(engine.handle(input).unwrap());
+            child.write(credit.as_bytes());
         }
     }
-    assert!(finished && settled && ended);
-    run.append(&EventBody::Tail).unwrap();
-    let folded = hbs_run_store::fold_run(run.folder()).unwrap().result;
-    assert!(folded.complete);
+    let store = machine::MachineStore::open_writer(StoreRoot::new(folder.join("machine")).unwrap())
+        .unwrap();
+    if !closed {
+        let live = store.survivors().unwrap();
+        assert_eq!(live.len(), 2);
+        assert!(LABELS.iter().all(|label| {
+            live.iter()
+                .any(|s| s.channel.role == hbs_schema::fixtures::name(label))
+        }));
+        if heartbeat {
+            loop {
+                let line = child.read_line();
+                if String::from_utf8_lossy(&line).contains(finished) {
+                    break;
+                }
+            }
+        }
+    }
+    let done = child.finish();
+    assert_eq!(
+        done.exit_code,
+        Some(0),
+        "{:?}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let directory = folder.join("runs").join("20260101T000000Z-00000001");
+    let folded = hbs_run_store::fold_run(&directory).unwrap().result;
+    assert!(folded.complete, "{folded:?}");
+    let lines = hbs_run_store::read_run(&directory).unwrap();
+    let body: Vec<_> = lines.events.iter().map(|e| &e.body).collect();
+    if closed {
+        let port: Vec<_> = body
+            .iter()
+            .filter_map(|e| match e {
+                hbs_record::EventBody::Connection(c)
+                    if c.connection == "left" && c.action == hbs_record::ConnectionAction::Lost =>
+                {
+                    Some(c)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(port.len(), 1);
+        assert!(port[0].detail.is_some());
+        assert!(folded.tests.is_empty());
+        return;
+    }
+    let reason = if heartbeat {
+        hbs_record::ControlLoss::HeartbeatExpired
+    } else {
+        hbs_record::ControlLoss::Eof
+    };
+    assert!(
+        body.iter()
+            .any(|e| matches!(e,hbs_record::EventBody::ControlLost(l) if l.reason==reason))
+    );
     assert_eq!(folded.tests[0].verdict, hbs_schema::Verdict::Aborted);
     assert_eq!(
         hbs_record::exit_code(&folded),
@@ -417,24 +476,53 @@ fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
             folded
                 .end_states
                 .iter()
-                .any(|end| end.role == name(label) && end.channel == "1" && end.state == state)
+                .any(|e| e.role == hbs_schema::fixtures::name(label)
+                    && e.channel == "1"
+                    && e.state == state)
         );
-        let executable = folder.join(format!("{label}.exe"));
-        let script = fs::read_to_string(hbs_testkit::peer::script_path(&executable)).unwrap();
-        let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&executable)).unwrap();
+        let exe = folder.join(format!("{label}.exe"));
+        let script = fs::read_to_string(hbs_testkit::peer::script_path(&exe)).unwrap();
+        let observed = fs::read_to_string(hbs_testkit::peer::journal_path(&exe)).unwrap();
         assert_eq!(
-            journal
+            observed
                 .lines()
-                .filter(|line| !line.starts_with('#'))
+                .filter(|l| !l.starts_with('#'))
                 .collect::<Vec<_>>(),
             script
                 .lines()
-                .filter_map(|line| line.strip_prefix("> "))
+                .filter_map(|l| l.strip_prefix("> "))
                 .collect::<Vec<_>>()
         );
     }
-    let remaining = store.survivors().unwrap();
-    assert_eq!(remaining.len(), 1);
-    assert_eq!(remaining[0].channel.role, name("left"));
-    assert_eq!(remaining[0].owner, owner);
+    let survivors = store.survivors().unwrap();
+    assert_eq!(survivors.len(), 1);
+    assert_eq!(
+        survivors[0].channel.role,
+        hbs_schema::fixtures::name("left")
+    );
+    assert_eq!(survivors[0].owner.session, "EXAMPLE_REHEARSAL");
+}
+#[test]
+fn a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles() {
+    exercise(
+        "bench::rehearsal::a_stalled_peer_keeps_its_intent_while_the_other_confirms_and_settles",
+        false,
+        false,
+    );
+}
+#[test]
+fn a_lost_heartbeat_drives_the_bench_ladder_and_settles_the_other_device() {
+    exercise(
+        "bench::rehearsal::a_lost_heartbeat_drives_the_bench_ladder_and_settles_the_other_device",
+        true,
+        false,
+    );
+}
+#[test]
+fn a_refused_product_plan_send_waits_for_one_observed_endpoint_loss() {
+    exercise(
+        "bench::rehearsal::a_refused_product_plan_send_waits_for_one_observed_endpoint_loss",
+        false,
+        true,
+    );
 }

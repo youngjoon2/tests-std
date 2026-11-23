@@ -233,11 +233,36 @@ struct Active {
     credit: bool,
 }
 
+type RunWorker = fn(
+    &RunRequest,
+    &Install,
+    &str,
+    &mut Diagnostics,
+    Arc<RunBridge>,
+) -> Result<hbs_record::ExitCode, CliError>;
+fn simulated_worker(
+    request: &RunRequest,
+    install: &Install,
+    version: &str,
+    diagnostics: &mut Diagnostics,
+    bridge: Arc<RunBridge>,
+) -> Result<hbs_record::ExitCode, CliError> {
+    crate::run::run_observed(
+        request,
+        install,
+        &HostLimits::PRODUCT,
+        version,
+        &mut std::io::sink(),
+        diagnostics,
+        Some(bridge),
+    )
+}
 fn launch(
     request: RunRequest,
     install: Install,
     version: String,
     id: Id,
+    perform: RunWorker,
 ) -> Result<Active, CliError> {
     let bridge = Arc::new(RunBridge::default());
     let worker = bridge.clone();
@@ -247,14 +272,12 @@ fn launch(
             let mut diagnostics = Diagnostics(worker.clone());
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut guard = crate::console::ConsoleGuard::install(worker.clone())?;
-                let result = crate::run::run_observed(
+                let result = perform(
                     &request,
                     &install,
-                    &HostLimits::PRODUCT,
                     &version,
-                    &mut std::io::sink(),
                     &mut diagnostics,
-                    Some(worker.clone()),
+                    worker.clone(),
                 );
                 worker.complete();
                 guard.close()?;
@@ -309,9 +332,19 @@ enum Ready {
 
 pub(crate) fn engine(
     install: &Install,
+    pipe: (Server, Events),
+    version: &str,
+    err: &mut dyn Write,
+) -> Result<EngineCode, CliError> {
+    engine_with(install, pipe, version, err, simulated_worker)
+}
+
+pub(crate) fn engine_with(
+    install: &Install,
     (server, mut events): (Server, Events),
     version: &str,
     err: &mut dyn Write,
+    perform: RunWorker,
 ) -> Result<EngineCode, CliError> {
     let mut initialized = false;
     let mut active: Option<Active> = None;
@@ -476,6 +509,7 @@ pub(crate) fn engine(
                                                     install.clone(),
                                                     version.to_owned(),
                                                     id.clone(),
+                                                    perform,
                                                 ) {
                                                     Ok(run) => {
                                                         active = Some(run);

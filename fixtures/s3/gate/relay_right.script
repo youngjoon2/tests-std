@@ -7,4 +7,6 @@ hbs-transcript 1 gate relay right
 < {"id":"rpc:3","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":true}]}}
 > {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c3","verb":"state","channel":"1","args":{},"deadline_ms":1000}}
 < {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"done","values":{"state":{"value":"open","origin":"setpoint_readback","t":[0,0],"clock":"engine"}}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.close","params":{"device":"d1"}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{}}
 ! hold

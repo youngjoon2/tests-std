@@ -168,7 +168,7 @@ pub(crate) fn execute(
             &mut header,
         )
     })();
-    let mut bound = match prepared {
+    let bound = match prepared {
         Ok(b) => b,
         Err(e) => {
             let failure = match equipment.finish(Err::<(), _>(e), host.err) {
@@ -178,27 +178,61 @@ pub(crate) fn execute(
             return open_failed(host, header, failure);
         }
     };
+    let engine = Engine::new(
+        plan,
+        registry.clone(),
+        Arc::new(inputs.profile),
+        RunConfig {
+            target: RunTarget::Bench,
+            session: SessionShape::SIMULATOR,
+            call_deadline_ms: crate::CALL_DEADLINE_MS,
+        },
+    );
+    run_bound(
+        host,
+        equipment,
+        bound,
+        header,
+        engine,
+        BenchContext {
+            bench: &bench,
+            registry: &registry,
+            store: &store,
+        },
+    )
+}
+
+pub(super) struct BenchContext<'a> {
+    pub bench: &'a Bench,
+    pub registry: &'a hbs_catalog::Registry,
+    pub store: &'a hbs_machine_store::write::MachineStore,
+}
+
+/// The guarded run, record, per-device close decision and confirmed process teardown are shared
+/// with an address-free rehearsal after its prepared endpoints have been bound.
+pub(super) fn run_bound(
+    host: &mut Host<'_, '_>,
+    mut equipment: DriverHost,
+    mut bound: Bound,
+    header: Header,
+    engine: Result<Engine, hbs_engine::EngineError>,
+    environment: BenchContext<'_>,
+) -> Result<(), CliError> {
+    let BenchContext {
+        bench,
+        registry,
+        store,
+    } = environment;
     let outcome = (|| {
         record(host, EventBody::Header(header))?;
-        let engine = Engine::new(
-            plan,
-            registry.clone(),
-            Arc::new(inputs.profile),
-            RunConfig {
-                target: RunTarget::Bench,
-                session: SessionShape::SIMULATOR,
-                call_deadline_ms: crate::CALL_DEADLINE_MS,
-            },
-        )
-        .map_err(CliError::Engine)?;
         drive::run(
             host,
             &mut equipment,
-            &bench,
-            &registry,
-            &store,
+            bench,
+            registry,
+            store,
             &mut bound,
-            engine,
+            engine.map_err(CliError::Engine)?,
         )
     })();
     let mut closed = Ok(());

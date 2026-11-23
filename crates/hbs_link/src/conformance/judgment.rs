@@ -8,6 +8,7 @@ use hbs_schema::{Detail, Name, TypeName};
 fn bad(detail: impl Into<String>) -> LinkError {
     LinkError {
         kind: LinkErrorKind::InvalidVector,
+        loss: None,
         detail: detail.into(),
     }
 }

@@ -12,6 +12,7 @@ pub const MAX_VECTOR_STEPS: usize = 512;
 fn bad(line: usize, detail: impl std::fmt::Display) -> LinkError {
     LinkError {
         kind: LinkErrorKind::InvalidVector,
+        loss: None,
         detail: format!("vector line {line}: {detail}"),
     }
 }
