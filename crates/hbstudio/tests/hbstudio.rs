@@ -25,6 +25,7 @@ compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-
 
 mod finder;
 mod fixture;
+mod run;
 mod scenario;
 mod stage3;
 mod start;

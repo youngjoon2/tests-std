@@ -16,6 +16,7 @@
 //!
 //! Packages S2-G7 and S2-G10 use these means and do not change them.
 
+pub mod engine;
 mod tests;
 
 use std::cell::RefCell;

@@ -121,6 +121,14 @@ struct Language {
 }
 
 impl Models {
+    /// Session service of part 4, when it has been installed.
+    pub fn station(&self) -> Option<&Entity<hbs_station::Station>> {
+        None
+    }
+    pub fn runs(&self) -> Option<&Entity<hbs_runs::Runs>> {
+        None
+    }
+
     /// The document service.
     pub fn documents(&self) -> &Entity<Documents> {
         &self.documents
@@ -481,6 +489,17 @@ impl Assembly {
     /// Problems panel of the main window.
     pub fn problems_view(&self) -> Option<Entity<hbs_view_problems::ProblemsView>> {
         self.parts.problems.borrow().clone()
+    }
+
+    /// The two run panels and the settings dialog, when installed or open.
+    pub fn run_panel(&self) -> Option<Entity<hbs_view_run::RunPanel>> {
+        None
+    }
+    pub fn results_view(&self) -> Option<Entity<hbs_view_results::ResultsView>> {
+        None
+    }
+    pub fn run_settings(&self) -> Option<Entity<hbs_view_run::RunSettingsView>> {
+        None
     }
 
     /// What the three status items hold now (49.7).

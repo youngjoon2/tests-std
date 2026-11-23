@@ -9,6 +9,7 @@
 
 mod part2;
 mod part3;
+mod part4;
 
 use hbs_view_explorer::ExplorerRowKind;
 use hbs_workspace::{EntryKind, fixtures::snapshot_small};
