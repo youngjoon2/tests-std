@@ -1,0 +1,206 @@
+//! Windowless GPUI paint and document editing through the same services as the bench page.
+use super::*;
+use gpui::{TestAppContext, VisualTestContext, px, size};
+use hbs_station::{BenchChannel, BenchDevice, ChannelOutcome, DeviceIdentity, DevicePhase, Known};
+use hbs_workspace::{Documents, PackPlaceInputs, Project, Registries, ScanLimits};
+
+#[gpui::test]
+fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authority(
+    cx: &mut TestAppContext,
+) {
+    let station = cx.new(|cx| Station::new(None, cx));
+    let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        BenchPanel::new(station.clone(), look, 0, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let mut snap = BenchSnapshot::default();
+    snap.connection = Some(7);
+    snap.observation = Some(Arc::new(BenchObservation {
+        session: 7,
+        revision: Some(3),
+        closed: false,
+        state: Known::Known(BenchPhase::Disarmed),
+        fingerprint: Some("c".repeat(64)),
+        permit: None,
+        evidence: vec![],
+        detail: None,
+        devices: vec![BenchDevice {
+            connection: "bus".into(),
+            device: "relay".into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Matched),
+            evidence: vec![],
+        }],
+        channels: vec![
+            BenchChannel {
+                device: "relay".into(),
+                endpoint: "bank".into(),
+                channel: "1".into(),
+                role: Some("main".into()),
+                outcome: Some(Known::Known(ChannelOutcome::Confirmed)),
+                detail: None,
+            },
+            BenchChannel {
+                device: "relay".into(),
+                endpoint: "bank".into(),
+                channel: "2".into(),
+                role: None,
+                outcome: None,
+                detail: None,
+            },
+        ],
+    }));
+    visual.update(|_, cx| panel.update(cx, |p, cx| p.refresh(&snap, cx)));
+    visual.run_until_parked();
+    visual.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let p = panel.read(cx);
+        let frame = p.frame(cx);
+        assert_eq!(
+            frame
+                .rows
+                .iter()
+                .map(|r| (r.depth, r.label.as_deref().unwrap()))
+                .collect::<Vec<_>>(),
+            [(0, "bus"), (1, "relay"), (2, "bank · 1"), (2, "bank · 2")]
+        );
+        let known = frame.rows[2].detail.as_deref().unwrap();
+        assert!(
+            known.contains("main")
+                && known.contains("벤치 드라이버")
+                && known.contains("확인")
+                && known.contains("나이")
+        );
+        let unwired = frame.rows[3].detail.as_deref().unwrap();
+        assert!(unwired.contains("배선 없음") && !unwired.contains("안전 확인됨"));
+        let enabled = |action| {
+            p.enabled[BenchAction::ITEMS
+                .iter()
+                .position(|(a, _, _)| *a == action)
+                .unwrap()]
+        };
+        assert!(
+            enabled(BenchAction::Arm)
+                && enabled(BenchAction::MakeSafe)
+                && !enabled(BenchAction::IssuePermit)
+        );
+    });
+    snap.stale = true;
+    visual.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.refresh(&snap, cx);
+            assert!(p.status.contains("낡음"));
+            assert!(!BenchAction::Arm.enabled(&snap) && BenchAction::MakeSafe.enabled(&snap));
+        })
+    });
+}
+
+#[gpui::test]
+fn bench_editor_changes_one_declared_value_and_only_save_changes_disk(cx: &mut TestAppContext) {
+    use std::{fs, path::Path};
+    let root = hbs_testkit::scratch_dir("bench-editor");
+    let pack = root.join("product/demo");
+    fs::create_dir_all(pack.join("types")).unwrap();
+    fs::create_dir_all(pack.join("commands")).unwrap();
+    const DEMO: &str =
+        include_str!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/fan.driver.toml");
+    fs::write(
+        pack.join("pack.toml"),
+        include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/pack.toml"),
+    )
+    .unwrap();
+    fs::write(
+        pack.join("types/fan.type.toml"),
+        include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/types/fan.type.toml"),
+    )
+    .unwrap();
+    fs::write(
+        pack.join("commands/fan.hbt"),
+        include_bytes!("../../../../fixtures/s3/demo/.hbstudio/packs/demo/commands/fan.hbt"),
+    )
+    .unwrap();
+    fs::write(
+        pack.join("fan.driver.toml"),
+        format!("settings = {{ gain = {{ type = 'int', range = '1 .. 9' }} }}\n{DEMO}"),
+    )
+    .unwrap();
+    let bench = root.join("settings.bench.toml");
+    let original = include_str!("../../../../fixtures/s4/bench/settings.bench.toml")
+        .replace("example.probe", "demo.fan_ascii");
+    fs::write(&bench, &original).unwrap();
+    let docs = cx.new(Documents::new);
+    let project = cx.new(|cx| Project::new(docs.clone(), ScanLimits::PRODUCT, cx));
+    let regs = cx.new(|cx| {
+        Registries::new(
+            PackPlaceInputs::new(Arc::<Path>::from(root.join("product"))),
+            project.clone(),
+            docs.clone(),
+            cx,
+        )
+    });
+    docs.update(cx, |d, cx| d.open(&bench, cx)).unwrap();
+    let station = cx.new(|cx| Station::new(None, cx));
+    cx.run_until_parked();
+    let id = docs.read_with(cx, |d, _| d.ids()[0]);
+    let window = cx.open_window(size(px(780.), px(520.)), |window, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(window, cx));
+        BenchEditor::new(
+            BenchEditorServices {
+                documents: docs.clone(),
+                registries: regs.clone(),
+                station: station.clone(),
+            },
+            id,
+            look,
+            0,
+            window,
+            cx,
+        )
+    });
+    let editor = window.root(cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    visual.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let frame = editor.read(cx).frame(cx);
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|r| r.label.as_deref() == Some("sensor · gain")
+                    && r.detail.as_deref().is_some_and(|s| s.contains("1 .. 9"))),
+            "{frame:?}"
+        );
+        assert!(
+            frame
+                .rows
+                .iter()
+                .any(|r| r.label.as_deref() == Some("sensor · extra")
+                    && r.detail.as_deref().is_some_and(|s| s.contains("'원문'")))
+        );
+        editor.update(cx, |e, cx| {
+            e.select(0, w, cx);
+            e.apply("7".into(), cx)
+        });
+    });
+    visual.run_until_parked();
+    let expected = original.replace("gain = 2", "gain = 7");
+    visual.update(|_, cx| {
+        assert_eq!(
+            docs.read(cx).snapshot(id).unwrap().text.as_bytes(),
+            expected.as_bytes()
+        );
+        assert_eq!(fs::read(&bench).unwrap(), original.as_bytes());
+        docs.update(cx, |d, cx| d.undo(id, cx)).unwrap();
+        assert_eq!(
+            docs.read(cx).snapshot(id).unwrap().text.as_bytes(),
+            original.as_bytes()
+        );
+        docs.update(cx, |d, cx| d.redo(id, cx)).unwrap();
+        docs.update(cx, |d, cx| d.save(id, cx)).unwrap();
+    });
+    visual.run_until_parked();
+    assert_eq!(fs::read(&bench).unwrap(), expected.as_bytes());
+}
