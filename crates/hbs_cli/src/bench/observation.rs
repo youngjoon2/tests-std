@@ -103,9 +103,18 @@ pub(super) fn preflight(
         Some(V::List(unguarded)),
     ));
     for role in &dut.roles {
+        let source = if selection.manual_role(&role.name) {
+            S::ManualSession
+        } else {
+            S::Profile
+        };
         let subject = Subject {
             role: Some(role.name.as_str().into()),
-            ..profile(&format!("role.{}", role.name.as_str()))
+            ..if source == S::ManualSession {
+                Subject::default()
+            } else {
+                profile(&format!("role.{}", role.name.as_str()))
+            }
         };
         for (kind, value) in [
             (K::RoleType, Some(role.type_name.as_str())),
@@ -119,12 +128,7 @@ pub(super) fn preflight(
                 role.safe.as_ref().map(|p| p.value.as_str()),
             ),
         ] {
-            items.push(requested(
-                kind,
-                S::Profile,
-                subject.clone(),
-                value.map(text),
-            ));
+            items.push(requested(kind, source, subject.clone(), value.map(text)));
         }
         for limit in &role.limits {
             let subject = Subject {
@@ -133,7 +137,7 @@ pub(super) fn preflight(
             };
             items.push(requested(
                 K::RoleLimit,
-                S::Profile,
+                source,
                 subject,
                 Some(text(limit.limit.as_str())),
             ));
@@ -141,7 +145,7 @@ pub(super) fn preflight(
         for region in &role.flash_regions {
             items.push(requested(
                 K::FlashRegion,
-                S::Profile,
+                source,
                 subject.clone(),
                 Some(V::Range {
                     first: region.first,
@@ -167,12 +171,17 @@ pub(super) fn preflight(
                 return Err(error("해석한 DUT 값의 원천 없음"));
             }
         };
+        let manual = matches!(parts.as_slice(),["limit",key,..] if selection.manual_limit(key));
         items.push(requested(
             K::ProfileValue,
-            S::Profile,
+            if manual { S::ManualSession } else { S::Profile },
             Subject {
                 path: Some(path),
-                ..profile(&layer)
+                ..if manual {
+                    Subject::default()
+                } else {
+                    profile(&layer)
+                }
             },
             Some(v),
         ));
@@ -288,7 +297,11 @@ pub(super) fn preflight(
                 .join(".");
             facts.push(requested(
                 K::Wiring,
-                S::BenchFile,
+                if selection.manual_role(&w.role) {
+                    S::ManualSession
+                } else {
+                    S::BenchFile
+                },
                 Subject {
                     role: Some(w.role.as_str().into()),
                     ..Default::default()

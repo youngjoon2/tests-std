@@ -43,6 +43,19 @@ pub(crate) fn pin(file: &c::InputFile, actual: &hbs_files::InputFile) -> Result<
 }
 
 impl Selection {
+    pub(super) fn manual_role(&self, role: &hbs_schema::Name) -> bool {
+        self.files
+            .manual
+            .as_ref()
+            .is_some_and(|m| m.role == role.as_str())
+    }
+    pub(super) fn manual_limit(&self, key: &str) -> bool {
+        self.dut
+            .roles
+            .iter()
+            .find(|r| self.manual_role(&r.name))
+            .is_some_and(|r| r.limits.iter().any(|l| l.limit.as_str() == key))
+    }
     pub(super) fn read(
         files: &c::BenchFiles,
         install: &Install,
@@ -76,9 +89,6 @@ impl Selection {
         root: &StoreRoot,
         err: &mut dyn Write,
     ) -> Result<Self, CliError> {
-        if files.manual.is_some() {
-            return Err(error("수동 세션 한계의 장비 연결을 사용할 수 없음"));
-        }
         digest(&files.bench)?;
         let leaf = files
             .profile_chain
@@ -88,15 +98,18 @@ impl Selection {
         if files.profile_chain.len() > hbs_files::PROFILE_CHAIN_MAX {
             return Err(error("프로필 사슬 길이 초과"));
         }
-        let (file, bench) = super::load_bench(Path::new(&files.bench.path))?;
+        let (file, mut bench) = super::load_bench(Path::new(&files.bench.path))?;
         let chain =
             hbs_files::read_profile_chain(Path::new(&leaf.path), &[]).map_err(CliError::Chain)?;
         let registry = crate::loader::equipment_registry(&file.path, install, root, err)?;
         let decoded = hbs_files::decode_profile_chain(&chain, registry.snapshot.registry.units())
             .map_err(|e| error(format!("DUT 사슬: {e:?}")))?;
-        let dut = decoded
+        let mut dut = decoded
             .profile
             .ok_or_else(|| error(format!("DUT 프로필: {:?}", decoded.layers)))?;
+        if let Some(manual) = files.manual.as_deref() {
+            super::manual_scope::bind(manual, &mut bench, &mut dut, &registry, install)?;
+        }
         let pin = |input: &hbs_files::InputFile| -> Result<c::InputFile, CliError> {
             Ok(c::InputFile {
                 path: input
@@ -108,7 +121,7 @@ impl Selection {
             })
         };
         let files = c::BenchFiles {
-            manual: None,
+            manual: files.manual.clone(),
             bench: pin(&file)?,
             profile_chain: chain.files.iter().map(pin).collect::<Result<_, _>>()?,
         };

@@ -7,6 +7,7 @@ mod discovery;
 mod drive;
 mod interactive;
 mod manual;
+mod manual_scope;
 mod monitor;
 mod observation;
 mod selection;

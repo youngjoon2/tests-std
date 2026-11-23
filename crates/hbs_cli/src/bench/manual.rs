@@ -97,13 +97,16 @@ impl Prepared {
         binding: Binding,
         version: &str,
     ) -> Result<Self, CliError> {
-        let role = match &request.target {
-            c::ManualTarget::Role(name) => {
-                Name::new(name).ok_or_else(|| error("수동 역할의 이름 오류"))?
+        let role = match (&request.target, selection.files.manual.as_deref()) {
+            (c::ManualTarget::Role(raw), None) => {
+                Name::new(raw).ok_or_else(|| error("수동 역할의 이름 오류"))?
             }
-            c::ManualTarget::Endpoint { .. } => {
+            (target, Some(scope)) if target == &scope.target => {
+                Name::new(&scope.role).ok_or_else(|| error("수동 세션 역할 이름 오류"))?
+            }
+            _ => {
                 return Err(error(
-                    "직접 선택한 끝점의 세션 한계·신원·보호·안전 계획이 승인되지 않음",
+                    "직접 선택한 끝점 또는 한계가 연결 때 승인한 수동 세션과 다름",
                 ));
             }
         };
@@ -273,6 +276,15 @@ impl Idle {
                 add(&file, InputKind::Type)?;
             }
         }
+        let scope = selection
+            .files
+            .manual
+            .as_deref()
+            .map(super::manual_scope::scope_file)
+            .transpose()?;
+        if let Some(file) = &scope {
+            add(file, InputKind::ManualSession)?;
+        }
         let dut = selection
             .chain
             .files
@@ -288,6 +300,16 @@ impl Idle {
             procedure: None,
             listed: &[],
             registry: content,
+        });
+        let input_digest = scope.as_ref().map_or(input_digest.clone(), |s| {
+            hbs_files::digest(
+                format!(
+                    "base {}\\nmanual_session {}\\n",
+                    input_digest.as_str(),
+                    s.digest.as_str()
+                )
+                .as_bytes(),
+            )
         });
         let mut header = Header {
             arming: None,

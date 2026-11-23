@@ -250,6 +250,7 @@ pub(super) struct Live<'a> {
 }
 pub(super) enum Verified {
     Manual(Box<super::manual::Prepared>),
+    ManualDenied(CliError),
     Arm(c::BenchApproval),
     Permit(c::BenchPermitRequest),
     Run(crate::run::RunOutcome),
@@ -360,8 +361,8 @@ impl Live<'_> {
         let permitted = match command {
             Command::Arm(_) => !self.armed,
             Command::Manual(ref requested) => self.manual_position(requested).is_ok(),
-            Command::Permit(_) => true, // The engine checks identity and current human authority.
-            Command::Start { .. } => self.armed,
+            Command::Permit(_) => self.selection.files.manual.is_none(), // The engine checks identity and current human authority.
+            Command::Start { .. } => self.armed && self.selection.files.manual.is_none(),
             _ => false,
         };
         if !available || !permitted {
@@ -430,8 +431,11 @@ impl Live<'_> {
                             }
                             let binding = manual_binding
                                 .ok_or_else(|| error("수동 요청의 배선 정보 없음"))?;
-                            super::manual::Prepared::new(*req, &current, binding, &version)
-                                .map(|m| Verified::Manual(Box::new(m)))
+                            match super::manual::Prepared::new(*req, &current, binding, &version) {
+                                Ok(prepared) => Ok(Verified::Manual(Box::new(prepared))),
+                                Err(e @ CliError::Store(_)) => Err(e),
+                                Err(e) => Ok(Verified::ManualDenied(e)),
+                            }
                         }
                         Command::Arm(approval) => Ok(Verified::Arm(approval)),
                         Command::Permit(issue) => Ok(Verified::Permit(issue)),

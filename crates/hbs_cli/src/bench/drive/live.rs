@@ -283,6 +283,7 @@ impl Drive<'_, '_, '_> {
             return Ok(());
         }
         match outcome {
+            Ok(Verified::ManualDenied(e)) => live.env.mail.reject(id, e),
             Ok(Verified::Arm(data)) => {
                 let request = match crate::bench::interactive::approval(&data) {
                     Ok(req) => req,
