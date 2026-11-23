@@ -1281,3 +1281,13 @@ pub struct Event {
     pub source: Source,
     pub body: EventBody,
 }
+
+impl EventBody {
+    /// The recorded change of an adapter connection, including its original diagnostic.
+    pub fn connection_event(&self) -> Option<&ConnectionEvent> {
+        match self {
+            Self::Connection(event) => Some(event),
+            _ => None,
+        }
+    }
+}

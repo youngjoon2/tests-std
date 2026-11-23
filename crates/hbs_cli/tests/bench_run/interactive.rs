@@ -666,6 +666,32 @@ fn inventory_returns_only_supplied_candidates_and_exposes_a_failed_driver_exit()
         let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
         assert!(store.device_locks().unwrap().is_empty());
     }
+    // Replay the independent device reference with the scratch project's declared driver.
+    let reference = include_str!("../../../../fixtures/s4/control/discovery.transcript");
+    fs::write(hbs_testkit::peer::script_path(exe), reference).unwrap();
+    let answer = client.call(c::Method::Discover, &query);
+    let received = answer.field("result").unwrap();
+    let expected = reference
+        .lines()
+        .last()
+        .unwrap()
+        .strip_prefix("< ")
+        .unwrap();
+    let device_reply = Message::parse(expected.as_bytes()).unwrap();
+    assert_eq!(received.get(), device_reply.field("result").unwrap().get());
+    let lines = fs::read_to_string(hbs_testkit::peer::journal_path(exe)).unwrap();
+    let observed: Vec<_> = lines
+        .lines()
+        .filter(|line| line.starts_with('{'))
+        .map(|line| hbs_wire::device::mask_transcript_line(line).unwrap())
+        .collect();
+    assert_eq!(
+        observed,
+        reference
+            .lines()
+            .filter_map(|line| line.strip_prefix("> "))
+            .collect::<Vec<_>>()
+    );
     let _: c::ShutdownAccepted = client.ok(c::Method::Shutdown, &c::Shutdown {});
     assert_eq!(client.child.finish().exit_code, Some(0));
 }

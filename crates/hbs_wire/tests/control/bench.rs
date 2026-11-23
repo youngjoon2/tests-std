@@ -23,57 +23,39 @@ fn body<T: Body>(line: &str, part: &str) -> Result<T, String> {
 #[test]
 fn hand_bench_exchanges_preserve_approval_evidence_and_unconfirmed_channels() {
     let lines: Vec<_> = TRANSCRIPT.lines().collect();
-    assert_eq!(lines.len(), 9);
-    assert_eq!(lines[0], "hbs-transcript 2 stage 4 bench");
-    for (index, expected) in [
-        Method::Discover,
-        Method::Arm,
-        Method::MakeSafe,
-        Method::CloseBench,
-    ]
-    .iter()
-    .enumerate()
-    {
-        let request: serde_json::Value = serde_json::from_str(&lines[2 * index + 1][2..]).unwrap();
-        let reply: serde_json::Value = serde_json::from_str(&lines[2 * index + 2][2..]).unwrap();
-        assert_eq!(
-            Method::parse(request["method"].as_str().unwrap()),
-            Some(*expected)
-        );
-        assert_eq!(request["id"], reply["id"]);
-    }
-    assert_eq!(
-        body::<DiscoveryQuery>(lines[1], "params").unwrap().driver,
-        "example"
-    );
-    let found = body::<DiscoveryResult>(lines[2], "result").unwrap();
+    assert_eq!(lines[0], "hbs-transcript 1 stage 4 bench");
+    assert_eq!(lines.len(), 16);
+    let query = body::<DiscoveryQuery>(lines[3], "params").unwrap();
+    assert_eq!(query.driver, "example");
+    let found = body::<DiscoveryResult>(lines[4], "result").unwrap();
     assert_eq!(
         found.candidates,
         [DiscoveryCandidate {
             address: "hid:usb=FFFF:0001:EXAMPLE0001".into(),
             hint: DiscoveryHint {
                 serial: Some("EXAMPLE0001".into()),
-                ..DiscoveryHint::default()
+                ..Default::default()
             }
         }]
     );
-    let approval = body::<BenchApproval>(lines[3], "params").unwrap();
+    let approval = body::<BenchApproval>(lines[7], "params").unwrap();
     assert_eq!(approval.session, 17);
     assert!(approval.unreadable_protection.is_empty());
     assert_eq!(approval.unverified_safety, ["relay"]);
     assert_eq!(approval.fingerprint, "a".repeat(64));
-    for (n, message) in [(4, "보호 확인 없음"), (8, "채널 확인 없음")] {
-        let refusal = body::<ErrorObject>(lines[n], "error").unwrap();
-        assert_eq!(refusal.data.kind, Known::Known(ErrorKind::NotSent));
-        assert_eq!(refusal.message, message);
-    }
-    for n in [5, 7] {
+    let denied = body::<BenchObservation>(lines[8], "result").unwrap();
+    assert_eq!(denied.state, Known::Known(BenchPhase::Disarmed));
+    assert_eq!(denied.detail.as_deref(), Some("보호 확인 없음"));
+    for n in [9, 12] {
         assert_eq!(
             body::<BenchConnection>(lines[n], "params").unwrap().session,
             17
         );
     }
-    let result = body::<BenchObservation>(lines[6], "result").unwrap();
+    let close = body::<BenchObservation>(lines[13], "result").unwrap();
+    assert!(!close.closed);
+    assert_eq!(close.state, Known::Known(BenchPhase::SafeUnconfirmed));
+    let result = body::<BenchObservation>(lines[11], "result").unwrap();
     assert_eq!(
         (result.session, result.closed, result.fingerprint),
         (17, false, None)
@@ -96,7 +78,7 @@ fn hand_bench_exchanges_preserve_approval_evidence_and_unconfirmed_channels() {
 
 #[test]
 fn unknown_host_states_remain_raw_and_a_missing_observation_is_an_error() {
-    let line = TRANSCRIPT.lines().nth(6).unwrap();
+    let line = TRANSCRIPT.lines().nth(11).unwrap();
     let original = line[line.find(r#"{"session""#).unwrap()..]
         .strip_suffix('}')
         .unwrap();
@@ -161,12 +143,7 @@ fn bench_files_require_a_profile_for_both_directions() {
 #[test]
 fn idle_channel_loss_and_an_explicit_permit_exception_use_distinct_wire_evidence() {
     let text = include_str!("../../../../fixtures/s4/control/lifetime.transcript");
-    let mut lines = text.lines();
-    assert_eq!(
-        lines.next(),
-        Some("hbs-transcript 2 stage 4 bench lifetime")
-    );
-    let changed = lines.next().unwrap();
+    let changed = TRANSCRIPT.lines().nth(10).unwrap();
     let packet: serde_json::Value = serde_json::from_str(&changed[2..]).unwrap();
     assert_eq!(packet["method"], "bench.changed");
     assert!(packet.get("id").is_none());
@@ -177,10 +154,9 @@ fn idle_channel_loss_and_an_explicit_permit_exception_use_distinct_wire_evidence
         observed.channels[0].outcome,
         Some(Known::Known(ChannelOutcome::Unknown))
     );
-    let request = body::<BenchPermitRequest>(lines.next().unwrap(), "params").unwrap();
+    let request = body::<BenchPermitRequest>(text.lines().nth(3).unwrap(), "params").unwrap();
     assert_eq!(request.without_watchdog, Some(true));
     assert_eq!(request.test_bundle, Some("b".repeat(64)));
-    assert!(lines.next().is_none());
     let old = format!(
         r#"{{"approval":{{"session":17,"fingerprint":"{}","unreadable_protection":[],"unverified_safety":[]}},"expires_utc":2000000000}}"#,
         "a".repeat(64)
@@ -205,11 +181,102 @@ fn an_idle_deadline_and_its_sample_are_optional_together_and_survive_the_control
         })
     );
     assert_eq!(received.value.encode().unwrap().get(), line);
-    for field in [
-        r#","idle_observed_ns":3500000000"#,
-        r#","idle_deadline_ns":10000000000"#,
+    for (field, missing) in [
+        (r#","idle_observed_ns":3500000000"#, "idle_observed_ns"),
+        (r#","idle_deadline_ns":10000000000"#, "idle_deadline_ns"),
     ] {
         let bad = RawValue::from_string(line.replace(field, "")).unwrap();
-        assert!(BenchObservation::decode(&bad).is_err());
+        assert_eq!(
+            BenchObservation::decode(&bad).unwrap_err(),
+            hbs_wire::WireError::Missing { field: missing }
+        );
+    }
+}
+
+#[test]
+fn bench_file_order_and_optional_observation_values_match_hand_bytes() {
+    let digest = "a".repeat(64);
+    let file = |name: &str| InputFile {
+        path: name.into(),
+        sha256: digest.clone(),
+    };
+    check(BenchFiles{bench:file("station"), profile_chain: vec![file("dut"),file("parent")]},
+        &r#"{"bench":{"path":"station","sha256":"DIGEST"},"profile_chain":[{"path":"dut","sha256":"DIGEST"},{"path":"parent","sha256":"DIGEST"}]}"#.replace("DIGEST",&digest));
+    check(BenchObservation {
+        session: 17,revision:Some(8),idle_time:None,closed:false,state:Known::Known(BenchPhase::Armed),
+        fingerprint:Some(digest.clone()), devices:vec![], channels:vec![],permit:Some("example-permit".into()),
+        evidence:vec![BenchEvidence{label:"voltage".into(),requested:Some("4 V".into()),observed:Some("3 V".into()),origin:"adapter".into(),detail:Some("EXAMPLE".into())}],
+        detail:Some("example-note".into()),
+    }, &r#"{"session":17,"revision":8,"closed":false,"state":"armed","fingerprint":"DIGEST","devices":[],"channels":[],"permit":"example-permit","evidence":[{"label":"voltage","requested":"4 V","observed":"3 V","origin":"adapter","detail":"EXAMPLE"}],"detail":"example-note"}"#.replace("DIGEST",&digest));
+}
+
+#[test]
+fn only_the_bench_target_carries_a_session_on_read_and_write() {
+    let base = r#"{"tests":[{"path":"case","sha256":"D"}],"profile_chain":[{"path":"dut","sha256":"D"}],"input_sha256":"D","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"runs"}"#.replace("\"D\"", &format!("\"{}\"", "b".repeat(64)));
+    let mut value = Start::decode(&raw(&base)).unwrap().value;
+    let session = r#","bench_session":17"#;
+    let with = base.replace(r#","selection""#, &format!("{session},\"selection\""));
+    let missing = hbs_wire::WireError::Missing {
+        field: "bench_session",
+    };
+    let extra = hbs_wire::WireError::WrongType {
+        field: "bench_session",
+    };
+    value.bench_session = Some(17);
+    assert_eq!(value.encode().unwrap_err(), extra);
+    assert_eq!(Start::decode(&raw(&with)).unwrap_err(), extra);
+    value.target = Known::Known(Target::Bench);
+    check(value.clone(), &with.replace("simulated", "bench"));
+    value.bench_session = None;
+    assert_eq!(value.encode().unwrap_err(), missing);
+    assert_eq!(
+        Start::decode(&raw(&base.replace("simulated", "bench"))).unwrap_err(),
+        missing
+    );
+}
+
+#[test]
+fn discovery_lists_accept_4096_and_refuse_4097_in_each_direction() {
+    let candidate = DiscoveryCandidate {
+        address: "serial:location=EXAMPLE".into(),
+        hint: DiscoveryHint::default(),
+    };
+    let hand = r#"{"address":"serial:location=EXAMPLE","hint":{}}"#;
+    for n in [4096usize, 4097] {
+        for issues in [false, true] {
+            let result = if issues {
+                DiscoveryResult {
+                    candidates: vec![],
+                    issues: vec!["EXAMPLE".into(); n],
+                }
+            } else {
+                DiscoveryResult {
+                    candidates: vec![candidate.clone(); n],
+                    issues: vec![],
+                }
+            };
+            let text = if issues {
+                format!(
+                    r#"{{"candidates":[],"issues":[{}]}}"#,
+                    vec![r#""EXAMPLE""#; n].join(",")
+                )
+            } else {
+                format!(r#"{{"candidates":[{}]}}"#, vec![hand; n].join(","))
+            };
+            if n == 4096 {
+                check(result, &text);
+            } else {
+                assert!(matches!(
+                    result.encode(),
+                    Err(hbs_wire::WireError::Unencodable { .. })
+                ));
+                assert_eq!(
+                    DiscoveryResult::decode(&raw(&text)).unwrap_err(),
+                    hbs_wire::WireError::WrongType {
+                        field: if issues { "issues" } else { "candidates" }
+                    }
+                );
+            }
+        }
     }
 }

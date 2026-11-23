@@ -1,9 +1,16 @@
-hbs-transcript 2 stage 4 bench
-> {"jsonrpc":"2.0","id":1,"method":"bench.discover","params":{"driver":"example","transport":"hid"}}
-< {"jsonrpc":"2.0","id":1,"result":{"candidates":[{"address":"hid:usb=FFFF:0001:EXAMPLE0001","hint":{"serial":"EXAMPLE0001"}}]}}
-> {"jsonrpc":"2.0","id":2,"method":"bench.arm","params":{"session":17,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unreadable_protection":[],"unverified_safety":["relay"]}}
-< {"jsonrpc":"2.0","id":2,"error":{"code":101,"message":"보호 확인 없음","data":{"kind":"not_sent"}}}
-> {"jsonrpc":"2.0","id":3,"method":"bench.safe","params":{"session":17}}
-< {"jsonrpc":"2.0","id":3,"result":{"session":17,"closed":false,"state":"safe_unconfirmed","devices":[{"device":"relay","connection":"local","state":"unresponsive","identity":"unverifiable","unreadable_protection":true,"unverified_safety":false,"evidence":[]}],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch","outcome":"unknown","detail":"응답 없음"}],"evidence":[]}}
-> {"jsonrpc":"2.0","id":4,"method":"bench.close","params":{"session":17}}
-< {"jsonrpc":"2.0","id":4,"error":{"code":101,"message":"채널 확인 없음","data":{"kind":"not_sent"}}}
+hbs-transcript 1 stage 4 bench
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"bench.discover","params":{"driver":"example","transport":"hid"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"candidates":[{"address":"hid:usb=FFFF:0001:EXAMPLE0001","hint":{"serial":"EXAMPLE0001"}}]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"bench.connect","params":{"bench":{"path":"*","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"profile_chain":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"session":17,"revision":1,"closed":false,"state":"disarmed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","devices":[{"device":"relay","connection":"local","state":"connected","identity":"matched","unreadable_protection":true,"unverified_safety":false,"evidence":[]}],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch"}],"evidence":[]}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"bench.arm","params":{"session":17,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unreadable_protection":[],"unverified_safety":["relay"]}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"session":17,"revision":3,"closed":false,"state":"disarmed","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","devices":[{"device":"relay","connection":"local","state":"connected","identity":"matched","unreadable_protection":true,"unverified_safety":false,"evidence":[]}],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch"}],"evidence":[],"detail":"보호 확인 없음"}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"bench.safe","params":{"session":17}}
+< {"jsonrpc":"2.0","method":"bench.changed","params":{"session":17,"revision":9,"closed":false,"state":"safe_unconfirmed","devices":[{"device":"relay","connection":"local","state":"unresponsive","identity":"unverifiable","unreadable_protection":true,"unverified_safety":false,"evidence":[]}],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch","outcome":"unknown","detail":"응답 없음"}],"evidence":[]}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"session":17,"revision":9,"closed":false,"state":"safe_unconfirmed","devices":[{"device":"relay","connection":"local","state":"unresponsive","identity":"unverifiable","unreadable_protection":true,"unverified_safety":false,"evidence":[]}],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch","outcome":"unknown","detail":"응답 없음"}],"evidence":[]}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"bench.close","params":{"session":17}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"session":17,"revision":11,"closed":false,"state":"safe_unconfirmed","devices":[{"device":"relay","connection":"local","state":"unresponsive","identity":"unverifiable","unreadable_protection":true,"unverified_safety":false,"evidence":[]}],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch","outcome":"unknown","detail":"응답 없음"}],"evidence":[]}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:7","jsonrpc":"2.0","result":{}}

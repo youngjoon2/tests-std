@@ -153,3 +153,54 @@ fn safe_and_close_have_an_independent_slot_when_every_normal_reply_is_outstandin
         assert_eq!(block_on(control.process_exit()).unwrap(), Some(0));
     }
 }
+
+#[test]
+fn reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close() {
+    if supervised(
+        "bench::reference_exchanges_use_the_real_client_and_preserve_an_unconfirmed_close",
+    ) {
+        return;
+    }
+    const TRANSCRIPT: &str = include_str!("../../../../fixtures/s4/control/bench.transcript");
+    let exe = install("reference", TRANSCRIPT);
+    let (mut control, mut events) = launched(&exe);
+    bench(&mut control);
+    let candidates = block_on(control.discover(&request(TRANSCRIPT, c::Method::Discover))).unwrap();
+    assert_eq!(
+        candidates.candidates[0].hint.serial.as_deref(),
+        Some("EXAMPLE0001")
+    );
+    let r = block_on(control.connect(&request(TRANSCRIPT, c::Method::Connect))).unwrap();
+    let id = c::BenchConnection { session: r.session };
+    assert_eq!(id.session, 17);
+    let r = block_on(control.arm(&request(TRANSCRIPT, c::Method::Arm))).unwrap();
+    assert_eq!(r.state, Known::Known(c::BenchPhase::Disarmed));
+    assert_eq!(r.detail.as_deref(), Some("보호 확인 없음"));
+    let safe = block_on(control.make_safe(&id)).unwrap();
+    let ClientEvent::Bench(notice) = event(&mut events) else {
+        panic!("missing change")
+    };
+    assert_eq!(&*notice, &safe);
+    let close = block_on(control.close_bench(&id)).unwrap();
+    assert!(!close.closed);
+    assert_eq!(
+        close.channels[0].outcome,
+        Some(Known::Known(c::ChannelOutcome::Unknown))
+    );
+    assert_eq!(close.state, Known::Known(c::BenchPhase::SafeUnconfirmed));
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, TRANSCRIPT);
+
+    const COLD: &str = include_str!("../../../../fixtures/s4/control/lifetime.transcript");
+    let exe = install("before-connect", COLD);
+    let (mut control, _events) = launched(&exe);
+    bench(&mut control);
+    let error = block_on(control.issue_permit(&request(COLD, c::Method::IssuePermit))).unwrap_err();
+    let ClientError::Remote(e) = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(e.data.kind, Known::Known(c::ErrorKind::InvalidRequest));
+    assert_eq!(e.data.detail.as_deref(), Some("열린 벤치가 없음"));
+    block_on(control.shutdown()).unwrap();
+    check_journal(&exe, COLD);
+}

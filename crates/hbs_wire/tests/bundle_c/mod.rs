@@ -265,8 +265,9 @@ fn discovery_transcript_preserves_each_address_hint_and_the_selected_transport()
     let mut lines = fixture.lines();
     assert_eq!(
         lines.next(),
-        Some("hbs-transcript 2 stage 4 device discovery")
+        Some("hbs-transcript 1 stage 4 device discovery")
     );
+    let _handshake = [lines.next().unwrap(), lines.next().unwrap()];
     let request: serde_json::Value =
         serde_json::from_str(lines.next().unwrap().strip_prefix("> ").unwrap()).unwrap();
     let answer: serde_json::Value =
@@ -282,8 +283,8 @@ fn discovery_transcript_preserves_each_address_hint_and_the_selected_transport()
     assert_eq!(
         query.value,
         DiscoveryQuery {
-            driver: "example.bridge".into(),
-            transport: "hid".into()
+            driver: "demo.fan_ascii".into(),
+            transport: "serial".into()
         }
     );
     let output = DiscoveryResult::decode(&raw(&answer["result"].to_string())).unwrap();
@@ -292,7 +293,7 @@ fn discovery_transcript_preserves_each_address_hint_and_the_selected_transport()
         output.value.candidates,
         [
             DiscoveryCandidate {
-                address: "hid:usb=FFFF:0001:EXAMPLE0001".into(),
+                address: "serial:location=EXAMPLE-PORT".into(),
                 hint: DiscoveryHint {
                     vendor: Some("Example".into()),
                     serial: Some("EXAMPLE0001".into()),
@@ -300,9 +301,9 @@ fn discovery_transcript_preserves_each_address_hint_and_the_selected_transport()
                 }
             },
             DiscoveryCandidate {
-                address: "hid:location=EXAMPLE-PORT".into(),
+                address: "serial:location=EXAMPLE-TWO".into(),
                 hint: DiscoveryHint {
-                    location: Some("EXAMPLE-PORT".into()),
+                    location: Some("EXAMPLE-TWO".into()),
                     ..Default::default()
                 }
             },

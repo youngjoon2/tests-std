@@ -1,3 +1,7 @@
-hbs-transcript 2 stage 4 bench lifetime
-< {"jsonrpc":"2.0","method":"bench.changed","params":{"session":17,"revision":9,"closed":false,"state":"safe_unconfirmed","devices":[],"channels":[{"device":"relay","endpoint":"pins","channel":"A","role":"switch","outcome":"unknown","detail":"응답 없음"}],"evidence":[]}}
-> {"jsonrpc":"2.0","id":5,"method":"bench.permit","params":{"approval":{"session":17,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unreadable_protection":[],"unverified_safety":[]},"expires_utc":2000000000,"without_watchdog":true,"test_bundle":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+hbs-transcript 1 stage 4 bench lifetime
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated","bench"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"bench.permit","params":{"approval":{"session":17,"fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","unreadable_protection":[],"unverified_safety":[]},"expires_utc":2000000000,"without_watchdog":true,"test_bundle":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"열린 벤치가 없음"}},"id":"rpc:2","jsonrpc":"2.0"}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{}}

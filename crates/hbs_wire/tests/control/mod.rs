@@ -81,6 +81,39 @@ fn response_and_frame_tables_preserve_their_distinctions() {
             assert_eq!(<$kind>::parse("future"), None);
         };
     }
+    table!(
+        BenchPhase,
+        [
+            "disarmed",
+            "armed",
+            "running",
+            "paused",
+            "making_safe",
+            "safe_confirmed",
+            "safe_commanded",
+            "safe_unconfirmed"
+        ]
+    );
+    table!(
+        DevicePhase,
+        [
+            "disconnected",
+            "connecting",
+            "connected",
+            "identity_mismatch",
+            "identity_unverifiable",
+            "unresponsive",
+            "unknown"
+        ]
+    );
+    table!(
+        DeviceIdentity,
+        ["matched", "not_declared", "unverifiable", "mismatched"]
+    );
+    table!(
+        ChannelOutcome,
+        ["confirmed", "commanded", "failed", "unknown"]
+    );
     table!(FrameKind, ["test", "group", "step"]);
     table!(StartKind, ["started", "not_started"]);
     table!(RefusalKind, ["digest_mismatch", "usage", "load", "busy"]);

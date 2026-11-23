@@ -131,20 +131,18 @@ async fn a_refused_bench_run_keeps_the_armed_connection_for_a_human_close(cx: &m
         .unwrap();
     assert_eq!(os_exit(&states).await, 0);
     let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
-    let start = hbs_station::ControlMethod::Start.as_str();
-    let lines: Vec<_> = journal.lines().filter(|l| l.contains(start)).collect();
-    assert_eq!(lines.len(), 1);
-    let expected = SCRIPT
+    let heartbeat = hbs_station::ControlMethod::Heartbeat.as_str();
+    let observed = journal
         .lines()
-        .find(|l| l.starts_with("> ") && l.contains(start))
-        .unwrap();
-    for fragment in expected[2..].split('*') {
-        assert!(
-            lines[0].contains(fragment),
-            "missing {fragment} in {}",
-            lines[0]
-        );
-    }
+        .skip(1)
+        .filter(|line| !line.contains(heartbeat))
+        .map(|line| hbs_station::fixtures::mask_transcript_line(line).unwrap())
+        .collect::<Vec<_>>();
+    let expected: Vec<_> = SCRIPT
+        .lines()
+        .filter_map(|line| line.strip_prefix("> "))
+        .collect();
+    assert_eq!(observed, expected);
     drop(h);
     scratch.finish();
 }

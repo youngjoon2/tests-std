@@ -47,6 +47,23 @@ fn a_client_that_requests_bench_control_receives_the_additive_target() {
     assert!(!output.exists());
 }
 
+#[test]
+fn resident_host_replays_the_permit_refusal_before_a_bench_exists() {
+    if support::supervised(
+        "control::resident_host_replays_the_permit_refusal_before_a_bench_exists",
+    ) {
+        return;
+    }
+    let (folder, _) = exercise(
+        include_str!("../../../../fixtures/s4/control/lifetime.transcript"),
+        "pass",
+        "board_a",
+        false,
+        support::Simulator::Real,
+    );
+    assert!(!folder.exists());
+}
+
 fn lost_control(heartbeat: bool, immediate: bool) {
     support::assert_user_place_holds_nothing();
     let folder = support::case_folder();

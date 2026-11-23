@@ -1,4 +1,4 @@
-hbs-transcript 2 stage 4 engine
+hbs-transcript 1 stage 4 engine
 > {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
 < {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated","bench"]}}
 > {"id":"rpc:2","jsonrpc":"2.0","method":"engine.shutdown","params":{}}

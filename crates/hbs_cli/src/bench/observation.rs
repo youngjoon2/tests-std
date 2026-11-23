@@ -598,10 +598,72 @@ fn value_text(value: &hbs_schema::Value) -> String {
         other => format!("{other:?}"),
     }
 }
+// Apply host records to the matching device or role/channel, without issuing a new call.
+fn apply_recorded_state(report: &mut c::BenchObservation, body: &hbs_record::EventBody) -> bool {
+    use c::{BenchPhase, ChannelOutcome, DeviceIdentity, DevicePhase};
+    use hbs_record::{ArmState, EndState, EventBody};
+    match body {
+        EventBody::Arm(a) => {
+            if report.state != Known::Known(BenchPhase::MakingSafe) {
+                match a.state {
+                    ArmState::Armed => report.state = Known::Known(BenchPhase::Armed),
+                    ArmState::Refused | ArmState::Disarmed => {
+                        report.state = Known::Known(BenchPhase::Disarmed)
+                    }
+                    ArmState::Kept => {}
+                }
+            }
+            report.detail = a.reason.as_ref().map(outcome_detail);
+        }
+        EventBody::EndState(end) => {
+            if let Some(c) = report
+                .channels
+                .iter_mut()
+                .find(|c| c.role.as_deref() == Some(end.role.as_str()) && c.channel == end.channel)
+            {
+                c.outcome = Some(Known::Known(match end.state {
+                    EndState::Confirmed => ChannelOutcome::Confirmed,
+                    EndState::Commanded => ChannelOutcome::Commanded,
+                    EndState::Failed => ChannelOutcome::Failed,
+                    EndState::Unknown => ChannelOutcome::Unknown,
+                }));
+                c.detail = end.reason.as_ref().map(outcome_detail);
+            }
+        }
+        EventBody::Pause(p) => {
+            report.state = Known::Known(if p.action == hbs_record::PauseAction::Resumed {
+                BenchPhase::Running
+            } else {
+                BenchPhase::Paused
+            })
+        }
+        other => {
+            let Some(event) = other.connection_event() else {
+                return false;
+            };
+            for dev in &mut report.devices {
+                if dev.connection == event.connection {
+                    if event.action == hbs_record::ConnectionAction::Restarted {
+                        dev.identity = Known::Known(DeviceIdentity::Unverifiable);
+                    }
+                    dev.state = Known::Known(match event.action {
+                        hbs_record::ConnectionAction::Unresponsive => DevicePhase::NoResponse,
+                        hbs_record::ConnectionAction::Lost
+                        | hbs_record::ConnectionAction::RestartFailed => DevicePhase::Unknown,
+                        hbs_record::ConnectionAction::Restarted => DevicePhase::Unverified,
+                    });
+                }
+            }
+            report.detail = event.detail.as_ref().map(outcome_detail);
+        }
+    }
+    true
+}
+
 pub(super) fn record(report: &mut c::BenchObservation, body: &hbs_record::EventBody) -> bool {
     use hbs_record::EventBody;
     let EventBody::SafePlan(plan) = body else {
-        return report.apply_recorded_state(body);
+        return apply_recorded_state(report, body);
     };
     let item = observed(
         format!("안전 계획 {}", plan.role.as_str()),

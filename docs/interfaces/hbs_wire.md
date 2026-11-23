@@ -173,7 +173,7 @@ pub mod record {
   - `Enum(words)`: 문자열이고 `words` 가운데 하나다. 목록 밖의 낱말은 `NotOfType`이다.
   - 그 밖의 모든 어긋남(다른 JSON 타입, 있어서는 안 되는 `unit`)은 `NotOfType { raw }`다. `raw`는 받은 `value`의 JSON 글 그대로다.
 - `value_from_wire`는 출처와 시각을 보지 않는다. 출처가 타입의 천장보다 높은지, 이 판이 모르는 출처나 시계인지는 호스트가 본다(계약 21).
-- **받은 인자** `arg_from_wire(raw, expected, units)`(시뮬레이터 쪽): `device.invoke`의 인자 하나를 그 동작이 선언한 인자의 타입에 대 본다. 규칙은 "받을 때"와 같고 인자의 `value`, `unit`, `as`에 댄다. `as`를 먼저 본다(4.1절의 "받을 때의 규칙"): `as`가 있는 인자는 그 종류의 철자이고, 그 종류가 선언된 타입의 종류가 아니거나 `unit`이 있으면 `NotOfType`이다. 받은 인자의 `value`는 JSON 문자열이거나 `as`가 있는 인자의 JSON 참거짓이다(4.1절의 "`args`의 `value`", 16절의 43). `as`가 없는 인자는 1단계 그대로 읽는다(1단계의 인자는 언제나 문자열이었다): 양은 십진 문자열과 `units`의 같은 차원 기호(`UnitMissing`, `UnitUnknown { symbol }`, `NotOfType`), 정수는 십진 문자열, 열거는 목록 안의 낱말, 글은 그대로이고 `unit`이 없어야 한다. 1단계에 없던 타입의 값은 `as` 없이 `NotOfType`이다(16절의 41). `Bool` 인자는 `as` `bool`과 JSON 참거짓의 인자만 받는다: `{"value":true,"as":"bool"}`은 `Value::Bool(true)`이고, `as`가 없는 인자는 문자열이든 참거짓이든 `NotOfType`이다. S2-N12 전에는 `Bool` 인자에 전송 철자가 없어 어떤 인자도 `NotOfType`이었다(22절). 그 밖의 JSON 값도 `NotOfType`이다: `Invoke`의 읽기가 그것을 `WrongType { field: "value" }`로 거절하므로 그런 값은 프로세스 안에서 지은 `ArgValue`에만 있다. `NotOfType`의 `raw`는 인자의 문자열을 이 크레이트가 쓰는 이스케이프(`"`와 `\`는 역빗금, 제어 문자는 짧은 이스케이프나 소문자 `\u00xx`, 그 밖의 글자는 그대로)로 다시 쓴 JSON 글이다(따옴표가 붙은 문자열). 받은 이스케이프는 쓰지 않는다: `"\u0031x"`와 `"1x"`는 같은 `"1x"`이고 `"a\/b"`는 `"a/b"`다. 그것이 1단계의 답이고(W-1, 17.5절), 시뮬레이터 호스트는 그 글을 거부의 `detail`에 넣으므로 이스케이프만 다른 두 요청은 같은 답을 받는다. JSON 문자열이 아닌 값(`as`를 단 참거짓, 그리고 프로세스 안에서 지은 `ArgValue`의 다른 값)은 지닌 JSON 글 그대로다. 단위와 자릿수를 바꾸지 않는다: `12000 mV`는 `12000 mV`인 양이다.
+- **받은 인자** `arg_from_wire(raw, expected, units)`(시뮬레이터 쪽): `device.invoke`의 인자 하나를 그 동작이 선언한 인자의 타입에 대 본다. 규칙은 "받을 때"와 같고 인자의 `value`, `unit`, `as`에 댄다. `as`를 먼저 본다(4.1절의 "받을 때의 규칙"): `as`가 있는 인자는 그 종류의 철자이고, 그 종류가 선언된 타입의 종류가 아니거나 `unit`이 있으면 `NotOfType`이다. 받은 인자의 `value`는 JSON 문자열이거나 `as`가 있는 인자의 JSON 참거짓이다(4.1절의 "`args`의 `value`", 16절의 43). `as`가 없는 인자는 1단계 그대로 읽는다(1단계의 인자는 언제나 문자열이었다): 양은 십진 문자열과 `units`의 같은 차원 기호(`UnitMissing`, `UnitUnknown { symbol }`, `NotOfType`), 정수는 십진 문자열, 열거는 목록 안의 낱말, 글은 그대로이고 `unit`이 없어야 한다. 1단계에 없던 타입의 값은 `as` 없이 `NotOfType`이다(16절의 41). `Bool` 인자는 `as` `bool`과 JSON 참거짓의 인자만 받는다: `{"value":true,"as":"bool"}`은 `Value::Bool(true)`이고, `as`가 없는 인자는 문자열이든 참거짓이든 `NotOfType`이다. S2-N12 전에는 `Bool` 인자에 전송 철자가 없어 어떤 인자도 `NotOfType`이었다(22절). 그 밖의 JSON 값도 `NotOfType`이다: `Invoke`의 읽기가 그것을 `WrongType { field: "value" }`로 거절하므로 그런 값은 프로세스 안에서 지은 `ArgValue`에만 있다. `NotOfType`의 `raw`는 인자의 문자열을 이 크레이트가 쓰는 이스케이프(`"`와 ``는 역빗금, 제어 문자는 짧은 이스케이프나 소문자 `\u00xx`, 그 밖의 글자는 그대로)로 다시 쓴 JSON 글이다(따옴표가 붙은 문자열). 받은 이스케이프는 쓰지 않는다: `"\u0031x"`와 `"1x"`는 같은 `"1x"`이고 `"a\/b"`는 `"a/b"`다. 그것이 1단계의 답이고(W-1, 17.5절), 시뮬레이터 호스트는 그 글을 거부의 `detail`에 넣으므로 이스케이프만 다른 두 요청은 같은 답을 받는다. JSON 문자열이 아닌 값(`as`를 단 참거짓, 그리고 프로세스 안에서 지은 `ArgValue`의 다른 값)은 지닌 JSON 글 그대로다. 단위와 자릿수를 바꾸지 않는다: `12000 mV`는 `12000 mV`인 양이다.
 - **답할 값** `value_out_to_wire(value, origin, t, clock)`(시뮬레이터 쪽): 값 하나를 `ValueOut`으로 짓는다. `value`, `unit`, `kind`(`as`)는 "보낼 때"의 철자다(`Bool`은 JSON 참거짓). `origin`과 `clock`은 `Known::Known`으로, `t`는 받은 그대로 담는다. 실패는 이 판이 모르는 종류의 값과 JSON 글을 지을 수 없을 때의 `Unencodable { detail }`뿐이다. 선언된 타입의 값 `v`마다 `value_from_wire(&value_out_to_wire(v, ..)?, 타입, units) == Ok(v)`다.
 
 ### 4.1 값의 `as` (계약 29b와 29c, OD-6, ADR 0028 D)
@@ -324,7 +324,7 @@ pub mod record {
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `driver.discover`, 벤치 세션의 제어, 제어 메시지 "안전 상태로" | 4단계에 묶음 C의 자라는 규칙으로 더한다(ADR 0032 I). 시뮬레이션 제어는 25절(33c) |
+| `driver.discover`, 벤치 세션의 제어, 제어 메시지 "안전 상태로" | 4단계에서 더한 장비 탐색과 벤치 제어는 29~31절, 시뮬레이션 제어는 25절(33c) |
 | 디버그 메시지 | 5단계에 묶음 C의 자라는 규칙으로 더한다 |
 | `command.run`, `host.*` | 묶음 D |
 | 메서드 이름 `fixture.no_such_method` | 어느 묶음에도 오지 않는다: 기준 파일이 "어느 묶음에도 없는 메서드"에 쓰는 예약한 이름이다(21.1절) |
@@ -389,7 +389,7 @@ pub mod record {
 | 9 | 판정 줄이 없는 노드(`wait $d`, `repeat $n`)의 오류 원인을 적는 줄이 없다: 기록에는 그 값을 채운 `let` 줄과 흐름 `stopped_on_error`만 남는다(결정 49절의 2) | 3단계 기록 계약 | `hbs_record.md` 19.4절, `hbs_engine.md` 16.11절 |
 | 10 | 기록 길이에 상한이 없고 fold가 기록 전체를 메모리에 읽는다(arch-3, 결정 34절의 11) | 3단계 | `hbs_record.md` 6절, `hbs_run_store.md` 6절 |
 
-`hbs_run_store.md` 11절의 프로젝트 안 기록 자리 `.hbstudio\runs\`와 한 `out`에 여러 실행이 동시에 쓰는 일은 묶음 B가 아니다: 그 문서에서 열린 채로 3단계를 가리킨다(결정 57절의 4).
+`hbs_run_store.md` 11절의 프로젝트 안 기록 자리 `.hbstudio\runs`와 한 `out`에 여러 실행이 동시에 쓰는 일은 묶음 B가 아니다: 그 문서에서 열린 채로 3단계를 가리킨다(결정 57절의 4).
 
 ### 14.2 묶음 C의 동결 (계약 33, ACC-3.13, 3단계 끝)
 
@@ -760,7 +760,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 ### 20.8 만든 방법
 
-- 세션마다 시간표를 한 번 손으로 썼다: 시나리오 글, 모델(`ecu_a.sim.toml`, `rig_a.sim.toml`), 타입 파일, `hbs_sim.md` 13.7~13.10절과 21.2절, 이 문서 3절, 4절, 6.1절, 17절, `hbs_engine.md` 5절과 16절, `hbs_cli.md` 6.5절과 21절에서 교환마다 정했다. 꾸러미 worktree의 `target\` 아래에 둔 작은 스크립트(커밋하지 않았다)가 그 시간표에서 바이트를 적었다. 기준 기록을 읽어 옮기지 않았고 제품 코드를 부르지 않았다. 그 뒤에 시험이 기록과 견주었다(20.9절). `stream_faults`의 셋째 step의 항목만은 `stream_faults_raw.lines`의 줄을 그대로 옮겼다(같은 바이트여야 한다).
+- 세션마다 시간표를 한 번 손으로 썼다: 시나리오 글, 모델(`ecu_a.sim.toml`, `rig_a.sim.toml`), 타입 파일, `hbs_sim.md` 13.7~13.10절과 21.2절, 이 문서 3절, 4절, 6.1절, 17절, `hbs_engine.md` 5절과 16절, `hbs_cli.md` 6.5절과 21절에서 교환마다 정했다. 꾸러미 worktree의 `target` 아래에 둔 작은 스크립트(커밋하지 않았다)가 그 시간표에서 바이트를 적었다. 기준 기록을 읽어 옮기지 않았고 제품 코드를 부르지 않았다. 그 뒤에 시험이 기록과 견주었다(20.9절). `stream_faults`의 셋째 step의 항목만은 `stream_faults_raw.lines`의 줄을 그대로 옮겼다(같은 바이트여야 한다).
 - `variants.lines`는 같은 스크립트로 손의 값을 적었다.
 
 ### 20.9 시험
@@ -970,7 +970,7 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 - a2의 W-3 맞춤은 시뮬레이터와 CLI의 C 호출 부재를 명시했다. S3-N4w는 `WireError`의 단계 오류를 없애면서 `hbs_cli/src/text.rs`, `why.rs`, `hbs_simhost/src/text.rs`의 해당 갈래와 그 글 시험을 함께 지웠다. 프로세스의 C 요청 처리는 S3-F1·S3-N4l 이후의 몫이다.
 - 시뮬레이터의 kick·health 본문은 S3-F1의 30.3절에서 쌍둥이의 watchdog 선언에 대어 만든다. kick마다 stderr를 쌓지 않는다. 건강 판단과 주기는 32a·32b가 정하며 이 행이 먼저 구현하지 않는다.
 - 추가 접점 맞춤: 메서드 표만 넓히면 `hbs_cli/src/intake.rs`의 일반 방향·칸 조건이 터널도 Normal로 받아 기존 분류 시험이 실패한다. S3-X 범위와 판정 24절의 5로 이 연결이 `DeviceEvent`만 받는 경계를 명시했다(`hbs_cli.md` 21.3절). 터널을 아직 지원하지 않는 연결은 이전과 같이 Lossy이고, 시험의 기존 기대와 기준 바이트는 그대로다. 적합성 분류는 32b가 따로 만든다.
-- 값이 있는 COM 제어선 보고와 선언이 없는 kick·health의 검증 범위는 묶음 C 동결 기록(14.2절)에 있다. `driver.discover`, 디버그, 벤치 제어는 이 표에 없다.
+- 값이 있는 COM 제어선 보고와 선언이 없는 kick·health의 검증 범위는 묶음 C 동결 기록(14.2절)에 있다. 4단계 장비 탐색은 30절, 벤치 제어는 29절에 있다.
 
 ## 25. 엔진 제어 프로토콜 (계약 33c, S3-C2a a2)
 
@@ -978,7 +978,7 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 
 ### 25.1 메서드 표
 
-`control::Method::ALL`은 아래 차례다. C→E는 클라이언트에서 엔진, E→C는 반대다. 멤버는 표에 적힌 순서로 쓰며 `?`는 생략 가능한 멤버다. `Target`의 알려진 철자는 `Simulated`=`simulated` 하나다. 읽는 쪽은 모르는 대상 철자를 원문으로 지니고 악수·시작에서 거부한다. 묵시적으로 시뮬레이션을 고르지 않는다.
+3단계에 동결한 메서드는 아래 차례다. 4단계 추가분은 29절 표의 차례로 뒤에 온다. C→E는 클라이언트에서 엔진, E→C는 반대다. 멤버는 표에 적힌 순서로 쓰며 `?`는 생략 가능한 멤버다. 3단계의 대상은 `simulated`다. 4단계에서는 능력을 협상한 뒤 `bench`도 쓴다. 읽는 쪽은 모르는 대상 철자를 원문으로 지니고 악수·시작에서 거부한다. 묵시적으로 시뮬레이션을 고르지 않는다.
 
 | 메서드 | 방향·종류·칸 | params | result / 소비자 |
 |---|---|---|---|
@@ -994,7 +994,7 @@ S3-N4l 작은 계약 변경: ReceivedEvent.unknown_fields는 이름만이 아니
 - `tests`는 저장된 테스트 입력 파일의 순서, `profile_chain`은 선택한 잎 프로필부터 `extends`를 따라 부모로 가는 순서다. `sha256`과 `input_sha256`은 접두 없는 소문자 hex 64자다. 빈 tests나 profile_chain은 형식 오류다. `selection`의 두 목록은 모두 있고 비어도 된다. 뜻은 CLI `--test`·`--tag`와 같다. 파일 내용과 이미지 대체는 싣지 않는다. `output_parent`는 실행 폴더를 만들 부모다. 파일당 기대 다이제스트와 전체 실행 입력 다이제스트를 엔진이 읽은 바이트에 대어 확인한다(HB-20).
 - `frame`의 멤버 순서는 `kind`, `title`, `step`, `iteration`이다. kind는 `test`, `group`, `step`; 모르는 것은 `Known`의 원문이다. step은 기존 기록의 `StepRef` 꼴(입력 다이제스트, 물리 줄, 범위 경로) 그대로다. iteration은 바깥부터 안쪽으로의 1부터 시작하는 `u32` 회차 목록이며 반복 밖에서는 `[]`다. 프레임은 테스트 → 그룹 → step 순서의 현재 스택이고 빈 스택도 보낸다. 위치 낱말은 `실행 중`. 판정, 측정값, 계획 재생 위치는 이 메시지에 없다.
 - `complete`는 기록이 온전하다는 값이고 통과가 아니다. `exit_code`는 엔진 종료 코드, directory는 시작 때 만든 같은 폴더다. 시작·진행·끝남의 target은 생략되지 않아 시뮬레이션 라벨이 유지된다. 실행 결과는 끝난 뒤 기록에서 읽는다.
-- Stop의 requested는 접수이고 끝남이 아니다. Stop은 현재 run을 명시한다. 다른 run이나 없는 run의 요청은 오류이며 다른 실행을 멈추지 않는다. Shutdown은 한가할 때만 받는다. 실행 중이면 busy이고 정지나 kill의 대신이 아니다. "안전 상태로", 무장, 벤치 세션, 디버그 메시지는 없다.
+- Stop의 requested는 접수이고 끝남이 아니다. Stop은 현재 run을 명시한다. 다른 run이나 없는 run의 요청은 오류이며 다른 실행을 멈추지 않는다. Shutdown은 한가할 때만 받는다. 실행 중이면 busy이고 정지나 kill의 대신이 아니다. 벤치의 안전·무장·세션 요청은 29절을 따른다.
 
 ### 25.2 시작의 경계와 오류
 
@@ -1028,9 +1028,9 @@ NotStarted의 `RefusalKind`와 타입 있는 `RefusalData`:
 
 ### 25.4 가림과 손 기준의 꼴
 
-`control::MASKED_TRANSCRIPT_FIELDS`와 `mask_transcript_line`이 유일한 가림 표면이다. 상대 경로 열 개는 `client.version`, `engine.version`, `run`, `started_utc`, `directory`, `tests[].path`, `profile_chain[].path`, `output_parent`, `data.path`, `data.run`이다. `*`인 JSON 문자열로 바꾼다. 나머지 바이트(공백·이스케이프·다이제스트·제목·오류 글 포함)는 그대로다.
+`control::MASKED_TRANSCRIPT_FIELDS`와 `mask_transcript_line`이 유일한 가림 표면이다. 상대 경로 열한 개는 `client.version`, `engine.version`, `run`, `started_utc`, `directory`, `tests[].path`, `profile_chain[].path`, `output_parent`, `data.path`, `data.run`, `bench.path`다. `*`인 JSON 문자열로 바꾼다. 나머지 바이트(공백·이스케이프·다이제스트·제목·오류 글 포함)는 그대로다.
 
-악수 요청의 client.version, 악수 결과의 engine.version, 시작 요청의 파일 경로와 output_parent, started 답의 run·directory·started_utc, stop·credit·progress의 run, finished의 run·directory만 가린다. not_started의 data.path는 digest_mismatch와 load에만, data.run은 busy에만 가린다. 모르는 메시지나 모르는 status/kind의 필드를 재귀로 가리지 않는다. 중복 키나 객체가 아닌 줄은 기존 JSON 오류로 거부한다. 모르는 멤버의 이름이 path나 run이어도 가림 대상이 아니다.
+악수 요청의 client.version, 악수 결과의 engine.version, 시작 요청의 파일 경로와 output_parent, started 답의 run·directory·started_utc, stop·credit·progress의 run, finished의 run·directory만 가린다. not_started의 data.path는 digest_mismatch와 load에만, data.run은 busy에만 가린다. 사전 점검과 연결 요청에서는 `bench.path`와 `profile_chain[].path`만 가린다. 모르는 메시지나 모르는 status/kind의 필드를 재귀로 가리지 않는다. 중복 키나 객체가 아닌 줄은 기존 JSON 오류로 거부한다. 모르는 멤버의 이름이 path나 run이어도 가림 대상이 아니다.
 
 S3-C2f a4가 다음 손 기준을 쓴다. 이 행은 기준 파일을 만들지 않는다. UTF-8 LF, BOM 없음. 대화록 첫 줄은 `hbs-transcript 1 control`, 제어 변형은 `hbs-lines 1 control`, 장비 변형은 `hbs-lines 1 bundle C`다. `> ` 뒤는 클라이언트의 한 JSON-RPC 줄, `< ` 뒤는 엔진의 한 줄이며 끝에 LF 하나다. 가변 자리만 위 함수대로 `*`다. 대화록에 심장박동 줄을 적지 않는다. 재생 대본의 `! aside`가 심장박동을 받는다(S3-C 판정 26절, testkit 12절).
 
@@ -1136,23 +1136,54 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 
 ## 29. 4단계 벤치 제어 (계약 37, 묶음 C 확장)
 
-모두 클라이언트에서 엔진으로 가는 요청이다. 판은 1이다. `bench.discover`는 드라이버와 전송을 받아 열지 않은 주소 후보 및 신원 단서를 돌려준다(30절). 빈 배열은 후보가 없다는 조회 결과다. `bench.preflight`와 `bench.connect`는 각각 저장된 벤치 파일과 leaf부터의 DUT 프로필 파일·SHA-256을 받는다. `bench.arm`은 세대·안전 지문·보호 되읽기 및 안전 미검증을 각각 승인한 장비 이름을 받는다. `bench.permit`은 같은 승인과 만료 UTC를 받는다. `bench.keep`, `bench.safe`, `bench.close`는 세대를 받는다. 끝의 둘은 urgent이고 응답은 접수 영수증이 아닌 최종 관찰이다.
+제어 판은 1이다. 25.1절의 클라이언트가 초기화 요청에 선택 멤버 `bench_control:true`를 싣고 엔진이 대상 `bench`를 선언하면 다음 표를 쓴다. C→E는 클라이언트에서 엔진, E→C는 엔진에서 클라이언트다. 물음표는 생략 가능한 멤버다. 각 행의 멤버는 적힌 차례로 쓴다.
 
-관찰은 엔진 세대, 실제 닫힘, 벤치 상태, 선택 지문, 장비/채널/증거 배열과 선택 허가 및 원인으로 이뤄진다. 장비의 선언·관측, 요청값과 읽은 값, 지령과 확인, 배선 없는 채널, 모르는 상태 철자와 빈 보호값을 구별한다. EOF나 오류 답만으로 장비를 안전(확인됨)으로 바꾸지 않는다. `run.start`의 대상이 bench면 `bench_session`이 필요하고 simulated이면 생략한다. 기존 시뮬레이션의 바이트는 25절 그대로다. `fixtures/s4/control/bench.transcript`가 후보 조회·무장 거절·미확인 안전과 닫기 거절의 독립 대화록이다. 장비 쪽 탐색의 독립 대화록은 30절에 있다.
+| 메서드 | 방향·종류·칸 | params | 성공 result |
+|---|---|---|---|
+| `bench.discover` | C→E 요청 Normal | `driver, transport` | `candidates, issues?` (30절) |
+| `bench.preflight` | C→E 요청 Normal | `bench, profile_chain` | 관찰. `session:0`은 연결 없음 |
+| `bench.connect` | C→E 요청 Normal | `bench, profile_chain` | 열린 세대의 관찰 |
+| `bench.arm` | C→E 요청 Normal | 승인 | 관찰. 엔진의 무장 거부도 `state:disarmed`와 원인을 싣는다 |
+| `bench.keep` | C→E 요청 Normal | `session` | 관찰 |
+| `bench.safe` | C→E 요청 Urgent | `session` | 안전 사다리의 최종 관찰 |
+| `bench.close` | C→E 요청 Urgent | `session` | 닫기 시도의 최종 관찰. 확인에 실패하고 연결을 유지하면 `closed:false` |
+| `bench.permit` | C→E 요청 Normal | `approval, expires_utc, without_watchdog?, test_bundle?` | 발급한 허가 이름을 실은 관찰 |
+| `bench.changed` | E→C 알림 Normal | 관찰. `revision` 필수 | 없음 |
+
+| 몸 | 멤버 차례와 뜻 |
+|---|---|
+| 입력 | `bench`는 파일 한 개, `profile_chain`은 잎부터 부모로 가는 비지 않은 파일 배열. 파일은 `path, sha256`이며 다이제스트는 접두 없는 소문자 16진수 64자리 |
+| 승인 | `session, fingerprint, unreadable_protection, unverified_safety`. 뒤의 두 배열은 사람이 각각의 예외를 승인한 장비 이름 |
+| 허가 | `approval`은 승인 몸, `expires_utc`는 1970-01-01 UTC부터의 정수 초(i64). `without_watchdog`는 명시적인 불리언 예외 신청, `test_bundle`은 검증할 테스트 묶음 SHA-256 |
+| 관찰 | `session, revision?, idle_observed_ns?, idle_deadline_ns?, closed, state, fingerprint?, devices, channels, permit?, evidence, detail?`. 세대·판·시각은 u64. 시간 둘은 함께 온다. `closed`는 이 세대가 실제 닫혔는지 나타낸다 |
+| 장비 | `device, connection, state, identity, unreadable_protection?, unverified_safety?, evidence`. 예외 확인값은 각각 독립인 불리언 |
+| 채널 | `device, endpoint, channel, role?, outcome?, detail?`. 배선되지 않은 채널에는 역할이 없다. 끝 상태를 받지 못하면 outcome을 생략한다 |
+| 근거 | `label, requested?, observed?, origin, detail?`. 요청과 관찰은 각각 별도의 값이다 |
+
+| 축 | 알려진 기계 철자 |
+|---|---|
+| 벤치 state | `disarmed, armed, running, paused, making_safe, safe_confirmed, safe_commanded, safe_unconfirmed` |
+| 장비 state | `disconnected, connecting, connected, identity_mismatch, identity_unverifiable, unresponsive, unknown` |
+| 장비 identity | `matched, not_declared, unverifiable, mismatched` |
+| 채널 outcome | `confirmed, commanded, failed, unknown` |
+
+수신자는 이 표에서 모르는 상태 철자를 원문으로 보존한다. 오류 답은 25.2절의 `code, message, data:{kind,detail?}`다. 엔진이 제어 요청을 거부하면 message는 kind의 철자다. 닫힌 작업 통로는 103 `io`, 능력을 협상하지 않은 요청은 104 `unsupported`, 잘못된 몸·세대·없는 연결은 106 `invalid_request`, 이미 진행 중인 요청과 충돌하면 107 `busy`다. 엔진이 보낸 거부와 EOF 등 전송 종료는 독립이다. 어느 쪽도 채널 안전 확인을 공급하지 않는다.
+
+`run.start`는 25.1절의 `target` 바로 다음에 `bench_session`을 쓴다. 대상 `bench`에는 세대가 필요하고 `simulated`에는 세대를 실을 수 없다. 3단계 요청과 응답은 기존 바이트 그대로다.
 
 ## 30. 묶음 C 확장, 장비를 열지 않는 후보 조회
 
 설계 4장의 `driver.discover`는 호스트 → 어댑터의 일반 요청이다. `initialize` 뒤에만 받는다. 입력의 필수 문자열은 순서대로 `driver`, `transport`다. 출력은 필수 배열 `candidates`다. 각 후보는 주소 `address`와 필수 객체 `hint`를 갖는다. 단서의 선택 문자열은 순서대로 `vendor`, `model`, `serial`, `location`이다. 값이 하나도 없으면 빈 객체다. 필드가 없으면 신원을 모르는 것으로 남긴다. 후보를 장비 신원 질의 결과와 구별한다.
 
-선택한 드라이버의 선언 및 사용 허용은 호스트에서 확인한다. 열기, 신원 질의, 안전 계획 저장과 무장은 별도 요청이다. 조회에 성공하고 후보가 없으면 빈 배열이다. 열거를 지원하지 않거나 OS 오류가 있으면 이유를 가진 실패다. 후보 상한은 4,096개다. 넘으면 목록 전체가 실패한다. 같은 후보가 여러 개면 자동 선택하지 않는다. `bench.discover`가 호스트를 통해 같은 정보를 전달한다. 두 통로는 메서드·응답 ID·오류 표가 독립이다. 기준 대화록 판은 2이고 제어와 장비의 악수 판은 각각 1을 유지한다. [장비 대화록](../../fixtures/s4/control/discovery.transcript) · [제어 대화록](../../fixtures/s4/control/bench.transcript)
+선택한 드라이버의 선언 및 사용 허용은 호스트에서 확인한다. 열기, 신원 질의, 안전 계획 저장과 무장은 별도 요청이다. 조회에 성공하고 후보가 없으면 빈 배열이다. 열거를 지원하지 않거나 OS 오류가 있으면 이유를 가진 실패다. 후보 상한은 4,096개다. 넘으면 목록 전체가 실패한다. 같은 후보가 여러 개면 자동 선택하지 않는다. `bench.discover`가 호스트를 통해 같은 정보를 전달한다. 두 통로는 메서드·응답 ID·오류 표가 독립이다. 기준 대화록의 첫 줄은 `hbs-transcript 1 <설명>`이고 제어와 장비의 악수 판은 각각 1을 유지한다. [장비 대화록](../../fixtures/s4/control/discovery.transcript) · [제어 대화록](../../fixtures/s4/control/bench.transcript)
 
 ### 4단계 벤치 관찰 알림과 허가 옵션
 
-엔진의 `bench.changed`는 실행 ID 없이 현재 벤치 관찰을 싣는 알림이다. `revision`은 연결 안에서 증가한다. 호스트는 아직 쓰지 않은 벤치 변경 알림을 최신 관찰 하나로 합친다. 빠진 중간 판이 있어도 클라이언트는 다음 판의 전체 관찰을 받는다. 요청 답에도 같은 번호를 실을 수 있다. 새 알림보다 앞선 답은 화면을 되돌리지 않는다. 예전 요청 답에 번호가 없으면 그 값의 선후를 추론하지 않는다. 허가 요청의 선택 필드 `without_watchdog`가 참일 때에만 워치독 예외를 신청한 것이며, 이 선택과 승인 결과가 기록된다. 선택 필드 `test_bundle`은 SHA-256이고 호스트가 검증한 선택에만 묶인다. 손 대화록은 [벤치 세션 수명](../../fixtures/s4/control/lifetime.transcript)에 있다.
+엔진의 `bench.changed`는 실행 ID 없이 현재 벤치 관찰을 싣는 알림이다. 이 알림에 `revision`이 없으면 클라이언트는 프로토콜 오류로 세션을 끝낸다. 판은 같은 벤치 세대 안에서 증가한다. 호스트는 아직 쓰지 않은 벤치 변경 알림을 최신 관찰 하나로 합친다. 빠진 중간 판이 있어도 클라이언트는 다음 판의 전체 관찰을 받는다. 요청 답에도 같은 번호를 실을 수 있다. 새 알림보다 앞선 답은 화면을 되돌리지 않는다. 예전 요청 답에 번호가 없으면 그 값의 선후를 추론하지 않는다. 허가 요청의 선택 필드 `without_watchdog`가 참일 때에만 워치독 예외를 신청한 것이며, 이 선택과 승인 결과가 기록된다. 선택 필드 `test_bundle`은 SHA-256이고 호스트가 검증한 선택에만 묶인다. 손 대화록은 [벤치 세션 수명](../../fixtures/s4/control/lifetime.transcript)에 있다.
 
 초기화 요청은 `protocol, client, bench_control?` 순서다. `bench_control`이 없거나 false이면 3단계 동결 답 그대로 `targets:["simulated"]`다. true를 보낸 클라이언트에만 벤치 서비스를 열고, 지원하는 엔진은 `targets:["simulated","bench"]`로 답한다. 클라이언트는 요청하지 않거나 응답이 선언하지 않은 능력을 사용할 수 없다. 장비 연결이나 무장이 끝났다는 뜻은 없다. 시뮬레이션만 제공하는 엔진의 이전 답도 그대로 읽힌다. 손 대화록 [4단계 초기화](../../fixtures/s4/control/engine.transcript)와 25절의 시뮬레이션 트래픽을 함께 시험한다.
 
-BenchObservation의 apply_recorded_state는 같은 엔진 기록의 무장·일시정지·연결 사건과 역할·채널별 끝 상태를 제어 관찰에 대응시킨다. 재시작한 장비의 신원 확인 상태는 새 열기 근거가 올 때까지 확인할 수 없음이다.
+제어 관찰의 생산자는 엔진 호스트다. 기록을 해석하는 위치는 `hbs_cli.md`의 대화형 관찰 절을 따른다.
 
 ### 벤치 장비의 무장 예외 관찰
 
@@ -1168,9 +1199,9 @@ BenchObservation의 apply_recorded_state는 같은 엔진 기록의 무장·일�
 
 | 경계 | 손 기준 | 확인 범위 |
 |---|---|---|
-| 제어 연결·요청·응답 | `fixtures/s4/control/bench.transcript`, `engine.transcript`, `resident-start.transcript` | 엔진 클라이언트와 실제 제어 호스트, 상주 벤치의 실행 인자와 세대. 마지막 대화록은 시작 거부 뒤 세션을 보존한다. |
-| 사건과 선택 필드 | `lifetime.transcript`, `idle-observation.json` | 늦은 답과 알림의 순서는 독립적으로 주입한다. 유휴 시간은 실제 승인한 호스트에서도 관측한다. 모르는 상태와 이전 호스트의 누락 필드는 수신 코덱·모델 시험 범위다. |
-| 후보와 장비 사실 | `discovery.transcript`, `endpoint-open.lines`, `endpoint-safety.lines` | 장비를 여는 일 없이 주입한 탐색 후보와 실패를 전달한다. 한 장비의 여러 끝점은 장비 답 해석과 순수 엔진에서 확인했다. 실제 여러 끝점을 가진 장비 및 이 PC의 실제 열거 결과는 실장비 미검증이다. |
+| 제어 연결·요청·응답 | `fixtures/s4/control/bench.transcript`, `engine.transcript`, `resident-start.transcript` | bench는 제품 클라이언트가 재생 상대와 나눈 요청 바이트와 미확인 안전·닫기 관찰을 대조한다. engine과 lifetime은 실제 제어 호스트의 응답 바이트를 대조한다. resident-start는 상주 앱이 보낸 모든 요청을 대조하고 시작 거부 뒤 세션을 보존한다. 실제 연결의 상세 근거와 끝 상태는 장비 수준 루프백 시험에서 검증한다. |
+| 사건과 선택 필드 | `lifetime.transcript`, `idle-observation.json` | bench 대화록에서 판이 있는 상태 알림을 제품 클라이언트로 받는다. lifetime은 연결 전 허가 요청의 오류 몸을 제품 호스트와 클라이언트에서 검증한다. 유휴 시간은 실제 승인한 호스트에서도 관측한다. 모르는 상태와 이전 호스트의 누락 필드는 수신 코덱·모델 시험 범위다. |
+| 후보와 장비 사실 | `discovery.transcript`, `endpoint-open.lines`, `endpoint-safety.lines` | discovery는 주입한 탐색 상대에게 실제 호스트가 보낸 악수와 조회 요청, 호스트가 클라이언트로 돌려준 후보 몸을 대조한다. 한 장비의 여러 끝점은 장비 답 해석과 순수 엔진에서 확인했다. 실제 여러 끝점을 가진 장비 및 이 PC의 실제 열거 결과는 실장비 미검증이다. |
 | 기록 | 3단계 기준 기록, 29절의 관찰 투영 | 장비별 안전 계획 판은 하나다. 역할별 기록에는 그 역할에 배선된 끝점·채널의 항목만 투영한다. 안전 확인은 현재 역할에서 되읽은 값이 필요하다. |
 
 제품 시험의 전송은 감독된 파이프·메모리·루프백을 사용한다. 제어 통로의 에러 답이나 자식 종료 코드만으로 장비의 끝 상태를 확인하지 않는다.

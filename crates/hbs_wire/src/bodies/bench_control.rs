@@ -290,7 +290,16 @@ impl Shape for c::BenchObservation {
                 observed_ns,
                 deadline_ns,
             }),
-            _ => return Err(bad("incomplete bench idle clock sample")),
+            (None, Some(_)) => {
+                return Err(WireError::Missing {
+                    field: "idle_observed_ns",
+                });
+            }
+            (Some(_), None) => {
+                return Err(WireError::Missing {
+                    field: "idle_deadline_ns",
+                });
+            }
         };
         Ok(Self {
             idle_time,

@@ -18,10 +18,19 @@ fn only_the_listed_control_fields_change_and_all_other_bytes_stay() {
             "profile_chain[].path",
             "output_parent",
             "data.path",
-            "data.run"
+            "data.run",
+            "bench.path"
         ]
     );
     for (line, expected) in [
+        (
+            r#"{"method":"bench.connect","params":{"bench":{"path":"bench.toml","sha256":"keep"},"profile_chain":[{"path":"base.toml","sha256":"keep2"}],"other":{"path":"keep3"}}}"#,
+            r#"{"method":"bench.connect","params":{"bench":{"path":"*","sha256":"keep"},"profile_chain":[{"path":"*","sha256":"keep2"}],"other":{"path":"keep3"}}}"#,
+        ),
+        (
+            r#"{"method":"bench.preflight","params":{"bench":{"path":"bench.toml"},"profile_chain":[{"path":"leaf.toml"},{"path":"base.toml"}],"output_parent":"keep"}}"#,
+            r#"{"method":"bench.preflight","params":{"bench":{"path":"*"},"profile_chain":[{"path":"*"},{"path":"*"}],"output_parent":"keep"}}"#,
+        ),
         (
             r#" {"method":"engine.initialize", "params":{"protocol":1,"client":{"name":"example","version":"0.3"},"version":"keep"}} "#,
             r#" {"method":"engine.initialize", "params":{"protocol":1,"client":{"name":"example","version":"*"},"version":"keep"}} "#,

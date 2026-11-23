@@ -6,7 +6,7 @@ pub fn publish(station: &mut Station, snapshot: StationSnapshot, cx: &mut Contex
     cx.emit(StationEvent::Changed(station.snapshot()));
 }
 
-pub use hbs_engine_client::DiscoveryResult;
+pub use hbs_engine_client::{DiscoveryResult, mask_transcript_line};
 mod bench;
 pub use bench::{BenchAnswer, BenchBarrier, BenchCall};
 
