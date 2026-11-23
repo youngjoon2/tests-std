@@ -30,22 +30,6 @@ pub struct BenchPermitRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscoveryQuery {
-    pub driver: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscoveryCandidate {
-    pub address: String,
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiscoveryResult {
-    pub candidates: Vec<DiscoveryCandidate>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchEvidence {
     pub label: String,
     pub requested: Option<String>,

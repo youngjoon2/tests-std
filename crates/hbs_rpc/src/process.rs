@@ -191,6 +191,19 @@ impl LaunchSpec {
         })
     }
 }
+pub(crate) fn capture_stderr(read: impl Read) -> Result<Vec<u8>, Error> {
+    let Capture { bytes, error } = capture(read, MAX_CAPTURE_BYTES, "stderr");
+    if let Some(error) = error {
+        return Err(error);
+    }
+    bytes.ok_or_else(|| {
+        Error::new(
+            ErrorKind::Read,
+            "stderr",
+            "capture ended without an observation",
+        )
+    })
+}
 fn capture(mut read: impl Read, limit: usize, stream: &str) -> Capture {
     let mut bytes: Option<Vec<u8>> = None;
     let mut chunk = [0; 4096];

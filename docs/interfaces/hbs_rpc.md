@@ -746,3 +746,7 @@ empty_environment_child_has_exactly_the_os_system_root는 자식의 환경이 �
 ### 자식 종료의 관찰 (33d, 판정 53)
 
 `Connection::process_exit()`는 그 연결이 띄운 자식의 OS 대기 결과 `Result<Exit, Error>`를 비동기로 돌려준다. 여러 관찰자가 같은 상태를 받을 수 있다. 프로세스 감독 스레드가 자식 핸들에서 얻은 결과를 파이프 작업자 합류보다 먼저 발행한다. `wait()`는 입출력 작업자 합류까지 포함한다. 표준 출력 EOF와 자식 종료는 독립 사건이다. 관찰 future에는 자식을 끝내는 권한이 없다.
+
+## 적합성 실행의 유한 stderr 수집 (계약 34)
+
+`connect_device_capturing_stderr`는 장비 통로와 별도의 수집 결과를 돌려준다. 유한한 적합성 실행이 EOF 안전 순서와 바이트 증거를 검사할 때 사용한다. RPC 읽기와 stderr 비우기는 독립이다. 자식의 stderr 바이트 전체를 EOF까지 별도로 읽어 기존 `MAX_CAPTURE_BYTES` 안에서 보존한다. 상한 초과나 읽기 실패는 수집 오류와 원문 앞부분을 남긴다. 수집 결과가 확정되기 전에 자식 실행을 통과로 판정할 수 없다. 일반 장비 통로의 stderr 사건, 예약 자리, 누락 계수는 계약 20·31을 따른다.

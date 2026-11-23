@@ -110,6 +110,7 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
     let transport = match address {
         TransportAddress::Tcp { .. } => "tcp",
         TransportAddress::Serial { .. } => "serial",
+        TransportAddress::Usb { transport, .. } => transport.word(),
     };
     if !loaded
         .driver
@@ -146,7 +147,7 @@ pub fn open(request: &DeviceOpen, loaded: &Loaded) -> Result<OpenConfig, String>
         }
         ChannelSettings::Serial(serial(&constants)?)
     };
-    hbs_transport::validate_open(address, settings)
+    hbs_transport::validate_open(address.clone(), settings)
         .map_err(|e| format!("transport settings: {e:?}"))?;
     Ok(OpenConfig {
         address: Address::Physical(address, settings),

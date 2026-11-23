@@ -31,7 +31,8 @@ pub fn intake(method: Method) -> Intake {
         | Method::DeviceKick
         | Method::DeviceHealth
         | Method::TunnelWrite
-        | Method::TunnelRead => Intake::Normal,
+        | Method::TunnelRead
+        | Method::DriverDiscover => Intake::Normal,
     }
 }
 
@@ -53,7 +54,8 @@ pub fn priority(method: Method) -> DispatchPriority {
         | Method::DeviceEvent
         | Method::DeviceHealth
         | Method::TunnelWrite
-        | Method::TunnelRead => DispatchPriority::Normal,
+        | Method::TunnelRead
+        | Method::DriverDiscover => DispatchPriority::Normal,
     }
 }
 

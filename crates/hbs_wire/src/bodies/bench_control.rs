@@ -6,8 +6,6 @@ bodies!(
     c::BenchConnection,
     c::BenchApproval,
     c::BenchPermitRequest,
-    c::DiscoveryQuery,
-    c::DiscoveryResult,
     c::BenchObservation
 );
 
@@ -79,50 +77,6 @@ impl Shape for c::BenchPermitRequest {
         Ok(Self {
             approval: fields.object("approval", c::BenchApproval::read)?,
             expires_utc: fields.req("expires_utc")?.i64("expires_utc")?,
-        })
-    }
-}
-
-impl Shape for c::DiscoveryQuery {
-    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        out.string("driver", &self.driver);
-        Ok(())
-    }
-    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        Ok(Self {
-            driver: fields.string("driver")?,
-        })
-    }
-}
-
-impl Shape for c::DiscoveryCandidate {
-    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        out.string("address", &self.address);
-        if let Some(v) = &self.description {
-            out.string("description", v);
-        }
-        Ok(())
-    }
-    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        Ok(Self {
-            address: fields.string("address")?,
-            description: fields.opt_string("description")?,
-        })
-    }
-}
-
-impl Shape for c::DiscoveryResult {
-    fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        out.array("candidates", |items| {
-            self.candidates
-                .iter()
-                .try_for_each(|v| items.object(|out| v.write(out)))
-        })?;
-        Ok(())
-    }
-    fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
-        Ok(Self {
-            candidates: fields.objects("candidates", c::DiscoveryCandidate::read)?,
         })
     }
 }

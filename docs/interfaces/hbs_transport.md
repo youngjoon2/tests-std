@@ -126,3 +126,11 @@ TCP의 `read_available`은 한 부름 동안만 nonblocking으로 바꾸고 원�
 기한이 지난 메모리 읽기는 이미 지난 Instant로 시험한다. 타이밍 길이를 재거나 sleep하지 않는다. 실제 IO의 시계는 주입한 순수 시계가 아니므로 이 사례만으로 OS 지터를 검증했다고 하지 않는다. 크레이트를 넘는 손 fixture와 fixture 기능은 없다.
 
 N5a의 TCP 시험은 모두 한도 있는 감독기 안에서 127.0.0.1:0 듣기를 만든다. 준비된 수신 바이트는 한 바이트의 blocking peek 사건으로 확인하고, available/purge 뒤의 바이트를 검사한다. 무응답은 열린 상대가 응답을 쓰기 전에 Timeout으로 관찰하며, 이어 응답과 EOF를 차례로 보낸다. 걸린 시간을 단언하지 않는다. 순수한 가짜 Device는 부분 쓰기의 접미·진행량·원래 기한·재시도 없음과 상한·닫힘 경계를 본다. 시리얼 시험은 DCB의 실제 네이티브 비트와 모든 지원 조합, 기한 구조체, 제어선 비트·실패 변환만 검사한다. COM 장치는 열지 않는다. DLL 적재 수용 행은 판정 24.8·ADR 0032 D에 따라 3단계 범위에서 빠진다.
+
+## 7. 2부의 시리얼 제어와 HID 보고서
+
+1부의 DCB 설정과 명시적 DTR·RTS 초기 수준을 유지한다. 2부의 baud는 0을 거절하며 그 밖의 요청한 양의 DWORD를 그대로 설정한다. 드라이버가 받아들이는지는 SetCommState 결과로 확인한다. 동작 중 DTR·RTS·break의 켜기와 끄기는 각각 SETDTR/CLRDTR, SETRTS/CLRRTS, SETBREAK/CLRBREAK에 대응한다. 자동 handshake와 같은 선의 수동 제어는 동시에 허용하지 않는다. 제어선 쓰기에 성공한 것은 CTS·DSR 등 입력 측정과 구별한다. [DCB](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-dcb) · [EscapeCommFunction](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-escapecommfunction)
+
+HID 입력과 출력은 방향별 ID와 전체 크기를 따로 선언한다. 실제 컬렉션의 입력·출력 크기와 대조하고 호출마다 한 보고서만 처리한다. 첫 바이트가 ID이고 번호가 없는 보고서의 ID는 0이다. 길이에는 ID도 들어간다. NUL과 끝 바이트를 그대로 보존한다. 다른 ID, 0인 전체 길이, 부족하거나 남는 바이트는 이유를 가진 오류다. 부분 쓰기 후 남은 바이트만 새 보고서로 보내는 동작은 금지한다. 한 기한이 지난 I/O는 취소하고 완료를 회수한 뒤 버퍼와 핸들을 놓는다. 입력 반복은 ReadFile, 출력은 WriteFile을 쓴다. 실장비 미검증. [입력 보고서](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/obtaining-hid-reports) · [컬렉션 찾기](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/finding-and-opening-a-hid-collection) · [손 벡터](../../fixtures/s4/transport/hid.cases)
+
+탐색은 열거 함수가 제공한 후보 메타데이터만 읽는다. 장비 파일 열기, 장비 질의, 네트워크 스캔을 하지 않는다. 기계의 현재 COM 번호와 HID 인터페이스 경로는 열 때에만 해석되는 값이다. USB 신원 또는 위치를 지닌 후보의 안정된 주소와 구분한다. 일치하는 인스턴스가 하나일 때만 그 인스턴스를 연다. 시험에서는 후보 목록을 주입한다.

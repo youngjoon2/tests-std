@@ -18,6 +18,7 @@ mod bodies;
 mod common;
 pub mod control;
 pub mod device;
+mod discovery;
 mod json;
 mod line_read;
 mod line_write;

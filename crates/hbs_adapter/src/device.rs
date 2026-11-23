@@ -96,6 +96,17 @@ pub trait Device: Send + 'static {
     /// Called once before requests. The sender is bounded by DRIVER_OUTPUT_SLOTS. Overflow
     /// of samples/tunnel bytes is an error; they must not silently disappear.
     fn attach(&mut self, output: OutputSender);
+    /// Returns enumeration hints only, without opening or activating a candidate.
+    fn discover(
+        &self,
+        _query: &device::DiscoveryQuery,
+        _deadline: Instant,
+    ) -> Result<device::DiscoveryResult, DeviceError> {
+        Err(crate::codec::error(
+            device::ErrorKind::Unsupported,
+            "driver does not declare discovery",
+        ))
+    }
     fn open(
         &mut self,
         request: &device::DeviceOpen,

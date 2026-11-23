@@ -24,7 +24,7 @@ fn body<T: Body>(line: &str, part: &str) -> Result<T, String> {
 fn hand_bench_exchanges_preserve_approval_evidence_and_unconfirmed_channels() {
     let lines: Vec<_> = TRANSCRIPT.lines().collect();
     assert_eq!(lines.len(), 9);
-    assert_eq!(lines[0], "hbs-transcript 1 stage 4 bench");
+    assert_eq!(lines[0], "hbs-transcript 2 stage 4 bench");
     for (index, expected) in [
         Method::Discover,
         Method::Arm,
@@ -50,8 +50,11 @@ fn hand_bench_exchanges_preserve_approval_evidence_and_unconfirmed_channels() {
     assert_eq!(
         found.candidates,
         [DiscoveryCandidate {
-            address: "EXAMPLE0001".into(),
-            description: None
+            address: "hid:usb=FFFF:0001:EXAMPLE0001".into(),
+            hint: DiscoveryHint {
+                serial: Some("EXAMPLE0001".into()),
+                ..DiscoveryHint::default()
+            }
         }]
     );
     let approval = body::<BenchApproval>(lines[3], "params").unwrap();

@@ -27,7 +27,7 @@ fn open_with<T>(
     deadline: Instant,
     backend: impl FnOnce(TransportAddress, ChannelSettings, Instant) -> Result<T, TransportError>,
 ) -> Result<T, TransportError> {
-    validate_open(address, settings)?;
+    validate_open(address.clone(), settings)?;
     check_deadline(deadline, "open")?;
     backend(address, settings, deadline)
 }
@@ -220,7 +220,12 @@ mod open_tests {
         let now = Instant::now();
         for (address, settings, deadline, expected) in [
             (com, serial, now, TransportErrorKind::Timeout),
-            (tcp, ChannelSettings::Tcp, now, TransportErrorKind::Timeout),
+            (
+                tcp.clone(),
+                ChannelSettings::Tcp,
+                now,
+                TransportErrorKind::Timeout,
+            ),
             (
                 tcp,
                 serial,

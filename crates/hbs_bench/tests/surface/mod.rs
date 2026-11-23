@@ -169,7 +169,8 @@ fn the_types_of_s3_cb_are_plain_data() {
     plain::<IdentityState>();
     plain::<IdentityGap>();
     plain::<ImageFormat>();
-    copied::<TransportAddress>();
+    copied::<hbs_bench::UsbTransport>();
+    plain::<hbs_bench::UsbSelection>();
     copied::<AddressProblem>();
     copied::<ImageFormat>();
     hashed::<TransportAddress>();

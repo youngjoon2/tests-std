@@ -34,6 +34,7 @@ fn every_method_has_one_receive_class_and_one_independently_ordered_dispatch_slo
         (Method::DeviceHealth, Intake::Normal, Normal),
         (Method::TunnelWrite, Intake::Normal, Normal),
         (Method::TunnelRead, Intake::Normal, Normal),
+        (Method::DriverDiscover, Intake::Normal, Normal),
     ];
     assert_eq!(Method::ALL.len(), expected.len());
     for (actual, (method, receive, dispatch)) in Method::ALL.into_iter().zip(expected) {

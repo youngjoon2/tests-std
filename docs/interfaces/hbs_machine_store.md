@@ -166,3 +166,7 @@ fixtures는 손으로 지은 trust_record, conformance, permit, owner, device_ke
 ## 12. 고정 문구
 
 ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, 생존 Energize 의도는 `통전 가능성 남음`이다. Job 확인은 각 값마다 `Job 안 / Job 밖`, `닫힐 때 종료 / 닫힐 때 종료 안 함`, `분리 가능 / 분리 불가`이며 모르는 항목은 `확인할 수 없음`과 원인이다. 값의 근거는 rpc::Containment의 세 Result<bool>다. 상태를 모르는 칸을 false나 성공으로 채우지 않는다. 아이콘은 이 상태를 처음 그리는 G 꾸러미의 몫이다.
+
+## 4단계의 USB 잠금 키
+
+`serial:usb=VID:PID:SERIAL`과 `hid:usb=VID:PID:SERIAL`에서 VID·PID는 각각 16진 네 자리이고 정규형에서 대문자다. 시리얼의 대소문자는 보존한다. `serial:location=위치`와 `hid:location=위치`는 OS가 제공한 위치를 원문 그대로 구별한다. 위치와 시리얼은 1~1,024 UTF-8 바이트이며 제어 문자를 받지 않는다. 둘 이상의 후보가 동일 선택에 해당하면 열기를 거절한다. 명시한 주소로 만든 잠금 키는 unit과 프로필 이름에 영향을 받지 않는다. 서로 다른 주소 형태가 같은 장비에 닿는 한계는 여전히 기록한다.

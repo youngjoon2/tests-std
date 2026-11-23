@@ -3,4 +3,5 @@
 //! second target.
 
 mod contract;
+mod hid_reports;
 mod tcp;

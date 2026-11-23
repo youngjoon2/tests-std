@@ -1,0 +1,3 @@
+hbs-transcript 2 stage 4 device discovery
+> {"jsonrpc":"2.0","id":"d1","method":"driver.discover","params":{"driver":"example.bridge","transport":"hid"}}
+< {"jsonrpc":"2.0","id":"d1","result":{"candidates":[{"address":"hid:usb=FFFF:0001:EXAMPLE0001","hint":{"vendor":"Example","serial":"EXAMPLE0001"}},{"address":"hid:location=EXAMPLE-PORT","hint":{"location":"EXAMPLE-PORT"}}]}}

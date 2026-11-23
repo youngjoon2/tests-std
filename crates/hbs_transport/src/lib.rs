@@ -1,6 +1,7 @@
 //! Contract 32c: bounded byte channels. Only driver executables link this crate.
 //! TCP, Windows serial IO, the memory pair and the explicit settings table.
 
+pub mod hid;
 pub mod memory;
 mod platform;
 mod serial;
@@ -19,6 +20,10 @@ pub const MAX_TRANSFER_BYTES: usize = 64 * 1024;
 pub enum ChannelSettings {
     Tcp,
     Serial(SerialSettings),
+    Hid {
+        input: hid::ReportLayout,
+        output: hid::ReportLayout,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,7 +203,21 @@ pub fn validate_open(
     }
     match (address, settings) {
         (TransportAddress::Tcp { .. }, ChannelSettings::Tcp) => Ok(()),
-        (TransportAddress::Serial { .. }, ChannelSettings::Serial(serial)) => serial
+        (
+            TransportAddress::Usb {
+                transport: hbs_bench::UsbTransport::Hid,
+                ..
+            },
+            ChannelSettings::Hid { .. },
+        ) => Ok(()),
+        (
+            TransportAddress::Usb {
+                transport: hbs_bench::UsbTransport::Serial,
+                ..
+            }
+            | TransportAddress::Serial { .. },
+            ChannelSettings::Serial(serial),
+        ) => serial
             .to_dcb()
             .map(|_| ())
             .map_err(|reason| TransportError::new(TransportErrorKind::Settings(reason), "open")),

@@ -2,9 +2,8 @@
 //! keyed by (contract change S3-CB; design 7 "장비 소유와 통전 기록부", DUT-8, OD-38).
 //!
 //! The bench decoder keeps the rest of an address as written ([`Address`]); this is the rule
-//! that reads it, called apart from the decoder (plan T-7). Stage 3 takes two forms:
-//! `tcp:<IPv4>:<port>` and `serial:COM<n>`. Every other text is refused with its reason and is
-//! never read as another form.
+//! that reads it independently of OS enumeration. The numeric forms are
+//! `tcp:<IPv4>:<port>` and `serial:COM<n>`. Stage four also resolves explicit USB identity or location for serial and HID.
 
 use crate::bench::Address;
 
@@ -31,24 +30,80 @@ const COM_NUMBER_MAX: u64 = 4096;
 /// The digits of one IPv4 part at most (`255`).
 const OCTET_DIGITS_MAX: usize = 3;
 
-/// A device address of a form stage 3 opens, read by [`TransportAddress::read`]. Two values
+/// A declared device address, read by [`TransportAddress::read`]. Two values
 /// are equal exactly when their normal forms are equal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TransportAddress {
     /// `tcp:<a>.<b>.<c>.<d>:<port>`: an IPv4 address and a port from 1 to 65535.
     Tcp { ip: [u8; 4], port: u16 },
     /// `serial:COM<n>`: a COM port by its number, from 1 to 4096.
     Serial { com: u16 },
+    Usb {
+        transport: UsbTransport,
+        selection: UsbSelection,
+    },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UsbTransport {
+    Serial,
+    Hid,
+}
+impl UsbTransport {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Serial => "serial",
+            Self::Hid => "hid",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum UsbSelection {
+    Identity {
+        vendor: u16,
+        product: u16,
+        serial: String,
+    },
+    Location(String),
+}
+fn usb(transport: UsbTransport, rest: &str) -> Result<TransportAddress, AddressProblem> {
+    fn token(text: &str) -> Result<String, AddressProblem> {
+        if text.is_empty() || text.len() > 1024 || text.chars().any(char::is_control) {
+            return Err(AddressProblem::UsbIdentity);
+        }
+        Ok(text.to_owned())
+    }
+    fn id(word: Option<&str>) -> Result<u16, AddressProblem> {
+        let digits = word
+            .filter(|s| s.len() == 4 && s.bytes().all(|v| v.is_ascii_hexdigit()))
+            .ok_or(AddressProblem::UsbIdentity)?;
+        u16::from_str_radix(digits, 16).map_err(|_| AddressProblem::UsbIdentity)
+    }
+    let selection = if let Some(text) = rest.strip_prefix(USB_IDENTITY) {
+        let mut parts = text.splitn(3, ':');
+        UsbSelection::Identity {
+            vendor: id(parts.next())?,
+            product: id(parts.next())?,
+            serial: token(parts.next().ok_or(AddressProblem::UsbIdentity)?)?,
+        }
+    } else {
+        UsbSelection::Location(token(
+            rest.strip_prefix("location=")
+                .ok_or(AddressProblem::UsbIdentity)?,
+        )?)
+    };
+    Ok(TransportAddress::Usb {
+        transport,
+        selection,
+    })
+}
 /// Why an address is not of a form [`TransportAddress::read`] takes. Each refusal is final:
 /// nothing reads the text as another form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AddressProblem {
-    /// The transport is neither `tcp` nor `serial` (in this letter case).
+    /// An unrecognized transport word.
     TransportUnknown,
-    /// A serial address names a USB identity (`usb=...`): finding its COM number needs the
-    /// device enumeration of design stage 4 (OD-38).
+    /// Invalid vendor/product digits, missing serial or invalid location.
     UsbIdentity,
     /// A serial address is not `COM<digits>`, with or without `\\.\` before it.
     SerialForm,
@@ -80,12 +135,19 @@ impl TransportAddress {
     pub fn read(address: &Address) -> Result<TransportAddress, AddressProblem> {
         match address.transport.as_str() {
             TCP => tcp(&address.rest),
+            SERIAL
+                if address.rest.starts_with(USB_IDENTITY)
+                    || address.rest.starts_with("location=") =>
+            {
+                usb(UsbTransport::Serial, &address.rest)
+            }
             SERIAL => serial(&address.rest),
+            "hid" => usb(UsbTransport::Hid, &address.rest),
             _ => Err(AddressProblem::TransportUnknown),
         }
     }
 
-    /// The normal form: `tcp:<a>.<b>.<c>.<d>:<port>` and `serial:COM<n>`, every number in
+    /// Numeric TCP and serial forms write every number in
     /// decimal without a leading zero. Two spellings of one address (letter case of `COM`, the
     /// `\\.\` prefix, leading zeros of the COM number or the port) give the same text; two
     /// addresses give two texts.
@@ -96,6 +158,20 @@ impl TransportAddress {
                 port,
             } => format!("{TCP}:{a}.{b}.{c}.{d}:{port}"),
             TransportAddress::Serial { com } => format!("{SERIAL}:{COM}{com}"),
+            TransportAddress::Usb {
+                transport,
+                selection,
+            } => match selection {
+                UsbSelection::Identity {
+                    vendor,
+                    product,
+                    serial,
+                } => format!(
+                    "{}:usb={vendor:04X}:{product:04X}:{serial}",
+                    transport.word()
+                ),
+                UsbSelection::Location(path) => format!("{}:location={path}", transport.word()),
+            },
         }
     }
 }
@@ -103,9 +179,6 @@ impl TransportAddress {
 /// `serial:` followed by `COM<n>`, `\\.\` allowed before it, `COM` in any letter case and `n`
 /// with any leading zeros.
 fn serial(rest: &str) -> Result<TransportAddress, AddressProblem> {
-    if rest.starts_with(USB_IDENTITY) {
-        return Err(AddressProblem::UsbIdentity);
-    }
     let name = rest.strip_prefix(DEVICE_PREFIX).unwrap_or(rest);
     let (letters, digits) = name
         .split_at_checked(COM.len())

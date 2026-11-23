@@ -41,7 +41,7 @@ mod wiring;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
-pub use address::{AddressProblem, TransportAddress};
+pub use address::{AddressProblem, TransportAddress, UsbSelection, UsbTransport};
 pub use bench::{Address, Bench, Device, DutWiring, Wire, WireTarget, decode_bench, wires_for};
 pub use decode_model::decode_sim_model;
 pub use decode_profile::decode_dut_profile;

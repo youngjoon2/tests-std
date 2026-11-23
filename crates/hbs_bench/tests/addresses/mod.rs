@@ -29,7 +29,8 @@ fn read(text: &str) -> Result<TransportAddress, AddressProblem> {
 /// The address a text reads as, and its normal form.
 fn normal(text: &str) -> (TransportAddress, String) {
     let read = read(text).unwrap_or_else(|problem| panic!("{text:?} is refused: {problem:?}"));
-    (read, read.normal_form())
+    let key = read.normal_form();
+    (read, key)
 }
 
 fn tcp(ip: [u8; 4], port: u16) -> TransportAddress {
@@ -113,7 +114,7 @@ fn every_other_text_is_refused_with_its_reason() {
         ("Serial:COM3", TransportUnknown),
         ("usb:FFFF:0001:EXAMPLE0001", TransportUnknown),
         // A USB identity is stage 4 (OD-38).
-        ("serial:usb=FFFF:0001:EXAMPLE0001", UsbIdentity),
+        ("serial:usb=FF:0001:EXAMPLE0001", UsbIdentity),
         ("serial:usb=", UsbIdentity),
         // The serial form.
         ("serial:COM", SerialForm),
@@ -273,8 +274,7 @@ fn the_normal_form_starts_with_its_transport() {
 // ---- desk3 ----
 
 /// `desk3` decodes as before, without a finding (the rule is not in the decoder); its five
-/// addresses read as the table says: the TCP number address is read, the host name and the
-/// three USB identities are refused with their reasons (neither is a stage marker).
+/// addresses read as the table says: the TCP number address is read, USB identities retain their stable keys, and the host name is refused.
 #[test]
 fn desk3_decodes_as_before_and_its_addresses_read_as_the_table_says() {
     let decoded = decode_bench(&tree_bench_desk3(), Some("desk3"));
@@ -295,10 +295,10 @@ fn desk3_decodes_as_before_and_its_addresses_read_as_the_table_says() {
         read,
         vec![
             ("psu1", Ok("tcp:192.0.2.10:5555".to_owned())),
-            ("relay1", Err(AddressProblem::UsbIdentity)),
+            ("relay1", Ok("serial:usb=FFFF:0001:EXAMPLE0001".into())),
             ("t32", Err(AddressProblem::HostName)),
-            ("con1", Err(AddressProblem::UsbIdentity)),
-            ("can1", Err(AddressProblem::UsbIdentity)),
+            ("con1", Ok("serial:usb=FFFF:0002:EXAMPLE0002".into())),
+            ("can1", Ok("serial:usb=FFFF:0003:EXAMPLE0003".into())),
         ]
     );
 }
@@ -313,6 +313,7 @@ fn any_rest() -> impl Strategy<Value = String> {
             Just("com"),
             Just(r"\\.\"),
             Just("usb="),
+            Just("location="),
             Just("192.0.2.10"),
             Just("127.0.0.1"),
             Just("localhost"),
@@ -337,13 +338,41 @@ fn any_rest() -> impl Strategy<Value = String> {
 }
 
 fn any_transport() -> impl Strategy<Value = &'static str> {
-    prop_oneof![Just("tcp"), Just("serial"), Just("udp"), Just("Serial")]
+    prop_oneof![
+        Just("tcp"),
+        Just("serial"),
+        Just("hid"),
+        Just("udp"),
+        Just("Serial")
+    ]
 }
 
 fn any_address() -> impl Strategy<Value = TransportAddress> {
     prop_oneof![
         (any::<[u8; 4]>(), 1u16..=u16::MAX).prop_map(|(ip, port)| tcp(ip, port)),
         (1u16..=4096).prop_map(serial),
+        (
+            any::<bool>(),
+            any::<u16>(),
+            any::<u16>(),
+            "[a-zA-Z0-9_:]{1,24}"
+        )
+            .prop_map(|(hid, vendor, product, serial)| TransportAddress::Usb {
+                transport: if hid {
+                    hbs_bench::UsbTransport::Hid
+                } else {
+                    hbs_bench::UsbTransport::Serial
+                },
+                selection: hbs_bench::UsbSelection::Identity {
+                    vendor,
+                    product,
+                    serial
+                },
+            }),
+        "[A-Za-z0-9#_:]{1,32}".prop_map(|location| TransportAddress::Usb {
+            transport: hbs_bench::UsbTransport::Hid,
+            selection: hbs_bench::UsbSelection::Location(location)
+        }),
     ]
 }
 
@@ -376,7 +405,7 @@ proptest! {
     ) {
         let given = Address { transport: name(transport), rest };
         let first = TransportAddress::read(&given);
-        prop_assert_eq!(first, TransportAddress::read(&given));
+        prop_assert_eq!(&first, &TransportAddress::read(&given));
         if let Ok(value) = first {
             prop_assert_eq!(read(&value.normal_form()), Ok(value));
         }
@@ -386,7 +415,8 @@ proptest! {
     /// when their normal forms are.
     #[test]
     fn the_normal_form_is_one_text_per_address(left in any_address(), right in any_address()) {
-        prop_assert_eq!(read(&left.normal_form()), Ok(left));
+        let reread=read(&left.normal_form());
+        prop_assert_eq!(reread.as_ref(), Ok(&left));
         prop_assert_eq!(left == right, left.normal_form() == right.normal_form());
     }
 
@@ -412,5 +442,30 @@ proptest! {
         let [a, b, c, d] = ip;
         let text = format!("tcp:{a}.{b}.{c}.{d}:{}{port}", "0".repeat(zeros));
         prop_assert_eq!(normal(&text), (tcp(ip, port), format!("tcp:{a}.{b}.{c}.{d}:{port}")));
+    }
+}
+
+#[test]
+fn usb_identities_keep_their_transport_and_serial_and_locations_stay_exact() {
+    assert_eq!(
+        normal("hid:usb=1abc:00fF:EXAMPLE0001").1,
+        "hid:usb=1ABC:00FF:EXAMPLE0001"
+    );
+    assert_ne!(
+        normal("serial:location=EXAMPLE-PORT").0,
+        normal("hid:location=EXAMPLE-PORT").0
+    );
+    assert_ne!(
+        normal("hid:location=EXAMPLE-PORT").0,
+        normal("hid:location=EXAMPLE-Port").0
+    );
+    for text in [
+        "hid:usb=FFFF:0001:",
+        "hid:usb=0000:000G:EXAMPLE0001",
+        "hid:location=",
+        "hid:EXAMPLE",
+        "serial:location=EXAMPLE\nOTHER",
+    ] {
+        assert_eq!(read(text), Err(AddressProblem::UsbIdentity), "{text:?}");
     }
 }

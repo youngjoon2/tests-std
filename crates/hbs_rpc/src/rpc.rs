@@ -733,7 +733,7 @@ pub(crate) fn method_message(
 }
 
 pub async fn connect(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
-    task::background("rpc-connect", move || start(spec, None)).await
+    task::background("rpc-connect", move || start(spec, None, None)).await
 }
 pub(crate) fn worker(
     name: &str,
@@ -749,6 +749,7 @@ pub(crate) fn worker(
 pub(crate) fn start(
     spec: LaunchSpec,
     intake: Option<DevicePolicy>,
+    stderr_capture: Option<oneshot::Sender<Result<Vec<u8>, Error>>>,
 ) -> Result<(Connection, Events), Error> {
     let Spawned {
         mut child,
@@ -802,6 +803,10 @@ pub(crate) fn start(
     let err_worker = {
         let core = core.clone();
         worker("rpc-stderr", move || {
+            if let Some(sender) = stderr_capture {
+                let _ = sender.send(crate::process::capture_stderr(stderr));
+                return;
+            }
             let mut bytes = [0; 4096];
             loop {
                 match stderr.read(&mut bytes) {

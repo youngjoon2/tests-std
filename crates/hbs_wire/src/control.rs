@@ -2,6 +2,9 @@
 //! Progress is a coalesced position, never a verdict. A start is never retried.
 
 mod bench;
+pub use crate::discovery::{
+    CANDIDATES_MAX, DiscoveryCandidate, DiscoveryHint, DiscoveryQuery, DiscoveryResult,
+};
 pub use bench::*;
 mod shapes;
 pub use shapes::*;

@@ -118,5 +118,31 @@ pub async fn connect_device(
     policy: DevicePolicy,
 ) -> Result<(Connection, Events), Error> {
     policy.admit("connect_device")?;
-    task::background("rpc-connect", move || rpc::start(spec, Some(policy))).await
+    task::background("rpc-connect", move || rpc::start(spec, Some(policy), None)).await
+}
+
+/// Captures the child's separate stderr pipe to EOF for a finite conformance run.
+/// Drains the pipe on overflow and returns CaptureLimit with a bounded raw excerpt.
+/// Normal device connections retain their streamed stderr and explicit drop counts.
+pub type StderrCapture = futures::future::BoxFuture<'static, Result<Vec<u8>, Error>>;
+pub async fn connect_device_capturing_stderr(
+    spec: LaunchSpec,
+    policy: DevicePolicy,
+) -> Result<(Connection, Events, StderrCapture), Error> {
+    policy.admit("connect_device_capturing_stderr")?;
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let (connection, events) = task::background("rpc-connect", move || {
+        rpc::start(spec, Some(policy), Some(tx))
+    })
+    .await?;
+    let captured = Box::pin(async move {
+        rx.await.map_err(|_| {
+            Error::new(
+                ErrorKind::Worker,
+                "stderr capture",
+                "worker ended before reporting",
+            )
+        })?
+    });
+    Ok((connection, events, captured))
 }

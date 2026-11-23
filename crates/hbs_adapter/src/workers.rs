@@ -29,6 +29,7 @@ pub(crate) enum Completion {
     Notice(String),
 }
 pub(crate) enum Operation {
+    Discover(device::DiscoveryQuery),
     Open(device::DeviceOpen),
     Store(device::SafePlan),
     Invoke {
@@ -151,6 +152,9 @@ pub(crate) fn io(
                         "deadline before device callback",
                     ))
                 }
+                Operation::Discover(query) => device
+                    .discover(&query, job.deadline)
+                    .and_then(|result| codec::encode(&result)),
                 Operation::Open(request) => {
                     device.open(&request, job.deadline).and_then(|result| {
                         plans.opened(&result).map_err(codec::adapter)?;

@@ -706,6 +706,48 @@ impl Drop for StderrPeer {
 }
 
 #[test]
+fn bounded_device_stderr_capture_preserves_a_burst_without_consuming_event_slots() {
+    if supervised("bounded_device_stderr_capture_preserves_a_burst_without_consuming_event_slots") {
+        return;
+    }
+    test(async {
+        let start = Signal::new();
+        let written = Signal::new();
+        let release = Signal::new();
+        let mut launch = spec("stderr_overflow", Termination::OwnedTree);
+        env(&mut launch, "RPC_FIXTURE_START", &start.name);
+        env(&mut launch, "RPC_FIXTURE_EOF", &written.name);
+        env(&mut launch, "RPC_FIXTURE_RELEASE", &release.name);
+        let (connection, mut events, capture) = connect_device_capturing_stderr(
+            launch,
+            DevicePolicy {
+                classify: |_| Intake::Normal,
+                reserve: 0,
+            },
+        )
+        .await
+        .unwrap();
+        start.set();
+        written.wait();
+        release.set();
+        assert_eq!(connection.wait().await.unwrap().code, Some(0));
+        let raw = capture.await.unwrap();
+        assert_eq!(raw, vec![b'x'; peer::STDERR_BURST_BYTES]);
+        let mut methods = Vec::new();
+        while let Some(event) = events.next().await {
+            match event {
+                Event::Message(m) => methods.push(m.field("method").unwrap().get().to_owned()),
+                Event::Fault(e) if e.kind == ErrorKind::InvalidJson => {}
+                Event::Ended(_) => {}
+                other => panic!("unexpected stream event: {other:?}"),
+            }
+        }
+        assert_eq!(methods, [r#""ready""#, r#""after-stderr""#]);
+        assert_eq!(connection.stderr_loss(), StderrLoss::default());
+    });
+}
+
+#[test]
 fn stderr_overflow_preserves_rpc_and_reports_every_discarded_byte() {
     if supervised("stderr_overflow_preserves_rpc_and_reports_every_discarded_byte") {
         return;

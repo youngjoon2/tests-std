@@ -73,22 +73,7 @@ pub struct DcbSettings {
 
 impl SerialSettings {
     pub fn to_dcb(self) -> Result<DcbSettings, SettingsProblem> {
-        if !matches!(
-            self.baud,
-            110 | 300
-                | 600
-                | 1200
-                | 2400
-                | 4800
-                | 9600
-                | 14400
-                | 19200
-                | 38400
-                | 57600
-                | 115200
-                | 128000
-                | 256000
-        ) {
+        if self.baud == 0 {
             return Err(SettingsProblem::Baud { value: self.baud });
         }
         if !(5..=8).contains(&self.data_bits) {

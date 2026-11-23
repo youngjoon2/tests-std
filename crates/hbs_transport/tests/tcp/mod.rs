@@ -93,7 +93,7 @@ fn no_response_peer_eof_and_connection_refusal_are_distinct_events() {
     }
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let endpoint = address(&listener);
-    let mut channel = open(endpoint, ChannelSettings::Tcp, deadline()).unwrap();
+    let mut channel = open(endpoint.clone(), ChannelSettings::Tcp, deadline()).unwrap();
     let (mut peer, _) = listener.accept().unwrap();
     let mut byte = [0; 1];
     let error = channel
