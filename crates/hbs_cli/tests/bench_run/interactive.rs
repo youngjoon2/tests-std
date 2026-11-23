@@ -170,7 +170,11 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         "session.bytes",
         &[(23, b"STOPPED\n"), (12, b"STOPPED\n"), (12, b"STOPPED\n")],
     );
-    let req = case.request(peer.port(), START, "runs");
+    let req = case.request(
+        peer.port(),
+        "uses demo.fan cooler\n\ntest Spin\n  repeat $dut.var.count\n    cooler.start\n",
+        "runs",
+    );
     let files = inputs(&case, req.bench);
     let mut client = Client::open(&case.folder);
     let inspected: c::BenchObservation = client.ok(c::Method::Inspect, &files);
@@ -224,6 +228,14 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
             .contains("permit_watchdog_missing")
     );
     issue.without_watchdog = Some(true);
+    // Non-safety edits do change run input pins. They preserve the live safety binding.
+    let dut = &files.profile_chain[0].path;
+    let revised = fs::read_to_string(dut).unwrap() + "\n[var]\ncount=1\n";
+    fs::write(dut, revised).unwrap();
+    let revised = fs::read_to_string(&files.bench.path).unwrap() + "\n# bench comment\n";
+    fs::write(&files.bench.path, revised).unwrap();
+    let fresh = pin(Path::new(dut));
+    assert_ne!(fresh.sha256, files.profile_chain[0].sha256);
     let granted: c::BenchObservation = client.ok(c::Method::IssuePermit, &issue);
     let grant = store
         .read_permit(&name(granted.permit.as_deref().unwrap()))
@@ -246,12 +258,12 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
     let test = pin(&req.run.tests[0].path);
     // Independent input list for this hand project: one test, one leaf, no sim or imports,
     // registry digest taken from the frozen demo run header.
-    let digest=hbs_files::digest(format!("test sha256:{}\ndut sha256:{}\nregistry sha256:2d0e15924852a33722af1a1f75c30ccaefa773a3ae776605d3b83b6e4b96d4ca\n",test.sha256,files.profile_chain[0].sha256).as_bytes());
+    let digest=hbs_files::digest(format!("test sha256:{}\ndut sha256:{}\nregistry sha256:2d0e15924852a33722af1a1f75c30ccaefa773a3ae776605d3b83b6e4b96d4ca\n",test.sha256,fresh.sha256).as_bytes());
     let start = c::Start {
         bench_session: Some(id.session),
         target: Known::Known(c::Target::Bench),
         tests: vec![test],
-        profile_chain: files.profile_chain,
+        profile_chain: vec![fresh],
         input_sha256: digest.hex().into(),
         selection: c::Selection {
             tests: vec![],
@@ -259,6 +271,12 @@ fn only_human_approval_issues_a_pinned_permit_and_the_same_open_bench_checks_eve
         },
         output_parent: req.run.out.to_str().unwrap().into(),
     };
+    let mut stale = start.clone();
+    stale.profile_chain = files.profile_chain;
+    let c::StartReply::NotStarted(rejection) = client.ok(c::Method::Start, &stale) else {
+        panic!("the earlier profile pins must not start a run");
+    };
+    assert!(rejection.message.contains("DUT 사슬"));
     let c::StartReply::Started(started) = client.ok(c::Method::Start, &start) else {
         panic!("armed session did not start");
     };
@@ -369,9 +387,9 @@ fn idle_heartbeat_loss_drives_the_full_saved_plan_before_releasing_the_lock() {
     );
 }
 #[test]
-fn changed_dut_bytes_revoke_the_open_arming_without_issuing_a_grant() {
+fn changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant() {
     if support::supervised(
-        "bench_run::interactive::changed_dut_bytes_revoke_the_open_arming_without_issuing_a_grant",
+        "bench_run::interactive::changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant",
     ) {
         return;
     }
@@ -383,8 +401,9 @@ fn changed_dut_bytes_revoke_the_open_arming_without_issuing_a_grant() {
     let open: c::BenchObservation = client.ok(c::Method::Connect, &files);
     let approval = approve(&open);
     let _: c::BenchObservation = client.ok(c::Method::Arm, &approval);
-    let mut bytes = fs::read(&files.profile_chain[0].path).unwrap();
-    bytes.extend_from_slice(b"\n# changed\n");
+    let bytes = fs::read_to_string(&files.profile_chain[0].path)
+        .unwrap()
+        .replace("[role.cooler]", "idle_limit = '20 s'\n[role.cooler]");
     fs::write(&files.profile_chain[0].path, bytes).unwrap();
     let refusal = client.refused(
         c::Method::IssuePermit,
@@ -395,7 +414,13 @@ fn changed_dut_bytes_revoke_the_open_arming_without_issuing_a_grant() {
             test_bundle: None,
         },
     );
-    assert!(refusal.data.detail.is_some());
+    assert!(
+        refusal
+            .data
+            .detail
+            .as_deref()
+            .is_some_and(|s| s.contains("안전 지문"))
+    );
     while !client
         .notices
         .iter()
@@ -403,6 +428,20 @@ fn changed_dut_bytes_revoke_the_open_arming_without_issuing_a_grant() {
     {
         client.read();
     }
+    let safe = client
+        .notices
+        .iter()
+        .find(|r| r.state == Known::Known(c::BenchPhase::SafeConfirmed))
+        .unwrap();
+    assert!(safe.fingerprint.is_none());
+    assert!(
+        client
+            .refused(c::Method::Arm, &approve(&open))
+            .data
+            .detail
+            .as_deref()
+            .is_some_and(|s| s.contains("재연결"))
+    );
     let store = m::MachineStore::open_writer(case.root.clone()).unwrap();
     assert!(
         !case

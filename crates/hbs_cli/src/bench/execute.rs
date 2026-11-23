@@ -143,7 +143,9 @@ pub(crate) fn execute(
     };
     let store = hbs_machine_store::write::MachineStore::open_writer(root.clone())
         .map_err(|e| CliError::Machine(Box::new(e)))?;
-    let (equipment, bound, _) = match declarations.open(
+    let ConnectedEquipment {
+        equipment, bound, ..
+    } = match declarations.open(
         opening,
         &fitted,
         OpeningOwner {
@@ -195,6 +197,76 @@ pub(super) struct Opening<'a> {
     targets: Vec<(Name, target::Target)>,
     opens: Vec<hbs_wire::device::DeviceOpen>,
 }
+/// Data from the one successful physical open. Verifying a subsequent request sends no
+/// driver messages and cannot substitute another device for the one that owns the lock.
+pub(super) struct OpenEvidence {
+    types: Vec<RoleType>,
+    devices: Vec<DeviceDecl>,
+    identities: Vec<IdentityNote>,
+    requests: Vec<hbs_wire::device::DeviceOpen>,
+    expected: Vec<(Name, Vec<(Name, String)>)>,
+}
+
+impl OpenEvidence {
+    pub(super) fn fingerprint(
+        &self,
+        declarations: &Declarations<'_>,
+    ) -> Result<hbs_schema::Digest, CliError> {
+        let profile = declarations.profile;
+        let roles = profile
+            .roles
+            .iter()
+            .map(|r| r.name.clone())
+            .collect::<Vec<_>>();
+        let opening = declarations.prepare(&roles)?;
+        if self.requests.len() != opening.opens.len()
+            || !self
+                .requests
+                .iter()
+                .all(|request| opening.opens.contains(request))
+            || !opening.drivers.iter().all(|d| {
+                self.expected
+                    .iter()
+                    .any(|(name, clues)| *name == d.device.name && *clues == d.device.expect)
+            })
+        {
+            return Err(error("장비의 연결 주소·열기 설정·기대 신원이 달라짐"));
+        }
+        let wiring =
+            hbs_bench::resolve_wiring(declarations.bench, profile, &self.types, &self.devices);
+        if !wiring.problems.is_empty() {
+            return Err(error(
+                wiring
+                    .problems
+                    .iter()
+                    .map(crate::text::wiring_error)
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            ));
+        }
+        safety_digest(profile, &wiring.roles, &self.identities)
+    }
+}
+
+fn safety_digest(
+    profile: &hbs_bench::DutProfile,
+    wiring: &[hbs_bench::ResolvedRole],
+    notes: &[IdentityNote],
+) -> Result<hbs_schema::Digest, CliError> {
+    hbs_bench::safety_fingerprint_text(profile, wiring, notes)
+        .map(|s| hbs_files::digest(s.as_bytes()))
+        .map_err(|hbs_bench::FingerprintError::ControlCharacter { item }| {
+            error(format!("안전 지문: {item}에 제어 문자"))
+        })
+}
+
+pub(super) struct ConnectedEquipment {
+    pub equipment: DriverHost,
+    pub bound: Bound,
+    pub facts: Vec<reply::DeviceFacts>,
+    pub evidence: OpenEvidence,
+}
+
 pub(super) struct OpeningOwner<'a> {
     pub root: &'a StoreRoot,
     pub label: String,
@@ -250,7 +322,7 @@ impl<'a> Declarations<'a> {
         fitted: &[Name],
         owner: OpeningOwner<'_>,
         err: &mut dyn std::io::Write,
-    ) -> Result<(DriverHost, Bound, Vec<reply::DeviceFacts>), CliError> {
+    ) -> Result<ConnectedEquipment, CliError> {
         let OpeningOwner {
             root,
             label,
@@ -301,10 +373,15 @@ impl<'a> Declarations<'a> {
                 (root, permit),
                 header,
             )
-            .map(|bound| (bound, opened))
+            .map(|(bound, evidence)| (bound, opened, evidence))
         })();
         match prepared {
-            Ok((bound, opened)) => Ok((equipment, bound, opened)),
+            Ok((bound, facts, evidence)) => Ok(ConnectedEquipment {
+                equipment,
+                bound,
+                facts,
+                evidence,
+            }),
             Err(e) => equipment.finish(Err(e), err),
         }
     }
@@ -446,7 +523,7 @@ fn bind(
     opened: OpenEquipment<'_, '_>,
     permission: (&StoreRoot, Option<&Name>),
     mut header: Option<&mut Header>,
-) -> Result<Bound, CliError> {
+) -> Result<(Bound, OpenEvidence), CliError> {
     let (root, permit_id) = permission;
     let OpenEquipment {
         drivers,
@@ -620,15 +697,21 @@ fn bind(
         });
         handles.push((name.clone(), f.device.clone()));
     }
-    let fingerprint = hbs_bench::safety_fingerprint_text(profile, &wiring.roles, &notes).map_err(
-        |hbs_bench::FingerprintError::ControlCharacter { item }| {
-            error(format!("안전 지문: {item}에 제어 문자"))
-        },
-    )?;
+    let fingerprint = safety_digest(profile, &wiring.roles, &notes)?;
+    let evidence = OpenEvidence {
+        types,
+        devices: decls,
+        identities: notes,
+        requests: opens.to_vec(),
+        expected: drivers
+            .iter()
+            .map(|d| (d.device.name.clone(), d.device.expect.clone()))
+            .collect(),
+    };
     let mut session = SessionDescription {
         bench: bench.name.clone(),
         profile: profile.name.clone(),
-        fingerprint: hbs_files::digest(fingerprint.as_bytes()),
+        fingerprint,
         test_bundle: header.as_ref().map(|h| h.input_digest.clone()),
         connections,
         devices,
@@ -676,12 +759,15 @@ fn bind(
             jobs: session.connections.iter().map(|c| c.job.clone()).collect(),
         }));
     }
-    Ok(Bound {
-        session,
-        permit,
-        routes,
-        targets,
-        handles,
-        possibly_live: Vec::new(),
-    })
+    Ok((
+        Bound {
+            session,
+            permit,
+            routes,
+            targets,
+            handles,
+            possibly_live: Vec::new(),
+        },
+        evidence,
+    ))
 }

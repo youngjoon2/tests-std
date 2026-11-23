@@ -1,7 +1,7 @@
 //! The worker owns the opened adapters, their locks and the single authority for a live bench.
 use super::{
     error,
-    execute::{Bound, OpeningOwner},
+    execute::{Bound, ConnectedEquipment, OpenEvidence, OpeningOwner},
     observation,
     selection::Selection,
     service::{Command, Input as Mail, Mailbox, Request, Response},
@@ -149,7 +149,12 @@ fn connect(
     }
     let console = Arc::new(RunBridge::default());
     let mut guard = ConsoleGuard::install(console.clone())?;
-    let (mut equipment, mut bound, facts) = declarations.open(
+    let ConnectedEquipment {
+        mut equipment,
+        mut bound,
+        facts,
+        evidence,
+    } = declarations.open(
         opening,
         &roles,
         OpeningOwner {
@@ -165,6 +170,7 @@ fn connect(
     let mut live = Live {
         env,
         selection: &selection,
+        evidence: Arc::new(evidence),
         report,
         diagnostics,
         console: console.clone(),
@@ -209,6 +215,7 @@ pub(super) struct Running {
 pub(super) struct Live<'a> {
     pub env: Environment<'a>,
     pub selection: &'a Selection,
+    evidence: Arc<OpenEvidence>,
     pub report: c::BenchObservation,
     pub diagnostics: Diagnostics,
     pub console: Arc<RunBridge>,
@@ -228,7 +235,7 @@ pub(super) enum Verified {
     Arm(c::BenchApproval),
     Permit(c::BenchPermitRequest),
     Run(crate::run::RunOutcome),
-    SelectionChanged(CliError),
+    SelectionChanged(CliError, Option<Digest>),
 }
 pub(super) struct Preparation {
     pub id: Id,
@@ -307,7 +314,7 @@ impl Live<'_> {
             || self.preparation.is_some()
             || self.running.is_some()
     }
-    pub fn prepare(&mut self, req: Request) -> Result<(), CliError> {
+    pub fn prepare(&mut self, req: Request, bound: &Bound) -> Result<(), CliError> {
         let Request { id, command } = req;
         let bridge = match &command {
             Command::Start { bridge, .. } => Some(bridge.clone()),
@@ -321,6 +328,7 @@ impl Live<'_> {
             && self.urgent.is_none()
             && self.running.is_none()
             && !self.shutdown
+            && self.report.fingerprint.is_some()
             && self.report.state != Known::Known(c::BenchPhase::MakingSafe);
         let permitted = match command {
             Command::Arm(_) => !self.armed,
@@ -328,7 +336,11 @@ impl Live<'_> {
             _ => false,
         };
         if !available || !permitted {
-            let e = error("현재 벤치 상태에서 요청할 수 없음");
+            let e = if self.report.fingerprint.is_none() {
+                error("안전 조건이 달라져 벤치 재연결 필요")
+            } else {
+                error("현재 벤치 상태에서 요청할 수 없음")
+            };
             if let Some(bridge) = bridge {
                 crate::engine_control::finish_run(&bridge, Err(e), &mut self.diagnostics);
             } else {
@@ -337,6 +349,9 @@ impl Live<'_> {
             return Ok(());
         }
         let files = self.selection.files.clone();
+        let evidence = self.evidence.clone();
+        let binding = bound.session.fingerprint.clone();
+        let names = (bound.session.bench.clone(), bound.session.profile.clone());
         let install = self.env.install.clone();
         let root = self.env.root.clone();
         let version = self.env.version.to_string();
@@ -347,14 +362,29 @@ impl Live<'_> {
             .name("hbs-bench-inputs".into())
             .spawn(move || {
                 let result = (|| {
-                    let current = match Selection::read(&files, &install, &root, &mut diagnostics) {
-                        Ok(s) => s,
-                        Err(e) => return Ok(Verified::SelectionChanged(e)),
-                    };
-                    if current.registry.snapshot.content != digest {
-                        return Ok(Verified::SelectionChanged(error(
-                            "연결한 팩 다이제스트가 달라짐",
-                        )));
+                    let current =
+                        match Selection::current(&files, &install, &root, &mut diagnostics) {
+                            Ok(s) => s,
+                            Err(e) => return Ok(Verified::SelectionChanged(e, None)),
+                        };
+                    if current.registry.snapshot.content != digest
+                        || current.bench.name != names.0
+                        || current.dut.name != names.1
+                    {
+                        return Ok(Verified::SelectionChanged(
+                            error("연결한 팩·벤치·DUT가 달라짐"),
+                            None,
+                        ));
+                    }
+                    match evidence.fingerprint(&current.declarations(&install)) {
+                        Ok(actual) if actual != binding => {
+                            return Ok(Verified::SelectionChanged(
+                                error("연결한 안전 지문이 달라짐"),
+                                Some(actual),
+                            ));
+                        }
+                        Err(e) => return Ok(Verified::SelectionChanged(e, None)),
+                        Ok(_) => {}
                     }
                     match command {
                         Command::Arm(approval) => Ok(Verified::Arm(approval)),
@@ -377,7 +407,7 @@ impl Live<'_> {
                             }
                             crate::run::prepare_session_run(
                                 &request,
-                                &files.bench,
+                                &current.files.bench,
                                 &root,
                                 &install,
                                 &version,
@@ -513,13 +543,11 @@ impl Live<'_> {
         } = prepared.prepared;
         let valid = if cancelled || !self.armed {
             Err(error("실행 준비 중 무장 해제 또는 안전 요청"))
-        } else if inputs.profile != self.selection.dut
-            || inputs.snapshot.content != self.selection.registry.snapshot.content
-        {
+        } else if inputs.snapshot.content != self.selection.registry.snapshot.content {
             Err(error("연결한 벤치와 실행 입력이 달라짐"))
         } else {
             engine
-                .select_verified_bench_run(plan, hash)
+                .select_verified_bench_profile(plan, hash, Arc::new(inputs.profile))
                 .map_err(CliError::Engine)
         };
         let mut store = prepared.store;
@@ -603,7 +631,7 @@ impl Live<'_> {
                         .and_then(|_| data.store.append(&EventBody::Tail))
                         .map(|_| ())
                         .map_err(CliError::Store),
-                    Ok(Err(e) | Ok(Verified::SelectionChanged(e))) => Err(e),
+                    Ok(Err(e) | Ok(Verified::SelectionChanged(e, _))) => Err(e),
                     Err(e) => Err(error(e.to_string())),
                     Ok(_) => Ok(()),
                 };

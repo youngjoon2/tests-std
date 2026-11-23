@@ -72,7 +72,7 @@ impl Drive<'_, '_, '_> {
         }
         match command {
             Command::Arm(_) | Command::Permit(_) | Command::Start { .. } => {
-                live.prepare(Request { id, command })
+                live.prepare(Request { id, command }, self.bound)
             }
             Command::Safe(_) | Command::Close(_) => {
                 if live.urgent.is_some() {
@@ -126,7 +126,11 @@ impl Drive<'_, '_, '_> {
         };
         let (id, bridge, cancelled) = live.prepared()?.finish()?;
         let cancelled = cancelled || live.shutdown || live.urgent.is_some();
-        if let Ok(Verified::SelectionChanged(e)) = outcome {
+        if let Ok(Verified::SelectionChanged(e, next)) = outcome {
+            // Replacing the opened configuration requires a new generation and a new saved plan.
+            live.report.fingerprint = None;
+            live.report.detail = Some(crate::text::bench_error(&e));
+            live.publish()?;
             if let Some(bridge) = bridge {
                 crate::engine_control::finish_run(&bridge, Err(e), &mut live.diagnostics);
             } else {
@@ -134,10 +138,14 @@ impl Drive<'_, '_, '_> {
             }
             if live.armed && !cancelled {
                 live.begin_safety()?;
-                self.input(safety(SafetyInput::Control {
-                    now,
-                    control: SessionControl::Safety,
-                }))?;
+                let change = match next {
+                    Some(fingerprint) => SafetyInput::FingerprintChanged { now, fingerprint },
+                    None => SafetyInput::Control {
+                        now,
+                        control: SessionControl::Safety,
+                    },
+                };
+                self.input(safety(change))?;
             }
             return Ok(());
         }

@@ -191,8 +191,32 @@ impl Engine {
         plan: RunnablePlan,
         digest: hbs_schema::Digest,
     ) -> Result<(), EngineError> {
+        self.select_verified_bench_profile(plan, digest, self.context.dut.clone())
+    }
+
+    /// Attach the host's pinned profile for this run. Safety invariants are checked here
+    /// as well as at the host's wiring and observed-identity boundary.
+    pub fn select_verified_bench_profile(
+        &mut self,
+        plan: RunnablePlan,
+        digest: hbs_schema::Digest,
+        dut: Arc<DutProfile>,
+    ) -> Result<(), EngineError> {
+        let safety = |profile: &DutProfile| {
+            hbs_bench::safety_fingerprint_text(profile, &[], &[])
+                .map_err(|_| crate::run::unexpected("invalid safety fingerprint"))
+        };
+        if self.context.dut.name != dut.name || safety(&self.context.dut)? != safety(&dut)? {
+            return Err(crate::run::unexpected(
+                "changed safety declarations require a new arming",
+            ));
+        }
         let roles = crate::session::selected_power_roles(&self.context, &plan)?;
-        self.select_bench_run(plan)?;
+        let previous = std::mem::replace(&mut self.context.dut, dut);
+        if let Err(e) = self.select_bench_run(plan) {
+            self.context.dut = previous;
+            return Err(e);
+        }
         self.verified_bundle = Some((digest, roles));
         Ok(())
     }

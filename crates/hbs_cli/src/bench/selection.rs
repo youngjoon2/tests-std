@@ -49,38 +49,71 @@ impl Selection {
         root: &StoreRoot,
         err: &mut dyn Write,
     ) -> Result<Self, CliError> {
-        let _ = digest(&files.bench)?;
+        let opened = Self::current(files, install, root, err)?;
+        if files.profile_chain.len() != opened.chain.files.len() {
+            return Err(error("기대 DUT 사슬과 읽은 사슬의 길이가 다름"));
+        }
+        let expected = digest(&files.bench)?;
+        let actual = digest(&opened.files.bench)?;
+        if expected != actual {
+            return Err(CliError::Input(hbs_files::InputError::DigestMismatch {
+                path: Path::new(&files.bench.path).to_owned(),
+                expected,
+                actual,
+            }));
+        }
+        for (given, actual) in files.profile_chain.iter().zip(&opened.chain.files) {
+            pin(given, actual)?;
+        }
+        Ok(opened)
+    }
+
+    /// Read a coherent set of inputs from the selected paths. Admission at connect also
+    /// compares the supplied byte pins. A resident session checks the live safety binding.
+    pub(super) fn current(
+        files: &c::BenchFiles,
+        install: &Install,
+        root: &StoreRoot,
+        err: &mut dyn Write,
+    ) -> Result<Self, CliError> {
+        digest(&files.bench)?;
         let leaf = files
             .profile_chain
             .first()
             .ok_or_else(|| error("프로필 사슬이 비어 있음"))?;
+        digest(leaf)?;
         if files.profile_chain.len() > hbs_files::PROFILE_CHAIN_MAX {
             return Err(error("프로필 사슬 길이 초과"));
         }
-        let expected = files
-            .profile_chain
-            .iter()
-            .map(digest)
-            .collect::<Result<Vec<_>, _>>()?;
         let (file, bench) = super::load_bench(Path::new(&files.bench.path))?;
-        pin(&files.bench, &file)?;
-        let chain = hbs_files::read_profile_chain(Path::new(&leaf.path), &expected)
-            .map_err(CliError::Chain)?;
-        for (given, actual) in files.profile_chain.iter().zip(&chain.files) {
-            pin(given, actual)?;
-        }
+        let chain =
+            hbs_files::read_profile_chain(Path::new(&leaf.path), &[]).map_err(CliError::Chain)?;
         let registry = crate::loader::equipment_registry(&file.path, install, root, err)?;
         let decoded = hbs_files::decode_profile_chain(&chain, registry.snapshot.registry.units())
             .map_err(|e| error(format!("DUT 사슬: {e:?}")))?;
         let dut = decoded
             .profile
             .ok_or_else(|| error(format!("DUT 프로필: {:?}", decoded.layers)))?;
+        let pin = |input: &hbs_files::InputFile| -> Result<c::InputFile, CliError> {
+            Ok(c::InputFile {
+                path: input
+                    .path
+                    .to_str()
+                    .ok_or_else(|| error("입력 경로를 표시할 수 없음"))?
+                    .to_owned(),
+                sha256: input.digest.hex().into(),
+            })
+        };
+        let files = c::BenchFiles {
+            bench: pin(&file)?,
+            profile_chain: chain.files.iter().map(pin).collect::<Result<_, _>>()?,
+        };
         Ok(Self {
             bench,
             dut,
             registry,
             chain,
-            files: files.clone(),
+            files,
         })
     }
     pub(super) fn declarations<'a>(
