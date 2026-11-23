@@ -80,6 +80,8 @@ pub enum UnsupportedCause {
 pub struct Engine {
     context: Context,
     run: Run,
+    /// The host verified the digest and this engine inspected the selected operations.
+    verified_bundle: Option<(hbs_schema::Digest, Vec<Name>)>,
     /// The accounted final channel states of an interactive bench. One-shot runs keep no
     /// second account; the session needs this evidence before it can retain any authority.
     bench_ends: Option<Vec<(Name, String, hbs_record::EndState)>>,
@@ -109,6 +111,7 @@ impl Engine {
                 config,
             },
             run: Run::new(slots),
+            verified_bundle: None,
             bench_ends: None,
         })
     }
@@ -134,6 +137,7 @@ impl Engine {
                 fitted,
             },
             run: Run::new(0),
+            verified_bundle: None,
             bench_ends: Some(Vec::new()),
         })
     }
@@ -175,8 +179,114 @@ impl Engine {
         }
         self.context.fitted.identify = fitted.identify;
         self.run.slots = crate::value::Slots::new(plan.plan().slots().len());
+        self.verified_bundle = None;
         self.context.plan = Some(plan);
         Ok(())
+    }
+
+    /// Attach the bytes already pinned and preflighted by the host. A future permit
+    /// for that digest must use this exact selection's guarded power obligations.
+    pub fn select_verified_bench_run(
+        &mut self,
+        plan: RunnablePlan,
+        digest: hbs_schema::Digest,
+    ) -> Result<(), EngineError> {
+        let roles = crate::session::selected_power_roles(&self.context, &plan)?;
+        self.select_bench_run(plan)?;
+        self.verified_bundle = Some((digest, roles));
+        Ok(())
+    }
+
+    /// Bind a request from a person at the current idle arming dialog to the evidence
+    /// this engine actually holds. The host chooses the store name only after this succeeds.
+    pub fn permit_binding(
+        &self,
+        now: hbs_schema::Nanos,
+        approval: &crate::ArmRequest,
+        expires_utc: i64,
+        without_watchdog: bool,
+        bundle: Option<&hbs_schema::Digest>,
+    ) -> Result<crate::PermitBinding, hbs_schema::Detail> {
+        let why = |kind: &str, text: &str| crate::session::reason(kind, text);
+        let session = self
+            .run
+            .session
+            .as_ref()
+            .ok_or_else(|| why("arm_authority_missing", "no open session"))?;
+        if self.bench_ends.is_none()
+            || !approval.human_requested
+            || approval.permit.is_some()
+            || !session.armed()
+            || self.context.plan.is_some()
+            || !matches!(self.run.stage, crate::run::Stage::Unstarted)
+            || now < self.run.now
+            || session.idle_at.is_none_or(|until| now >= until)
+            || self.run.record_failed
+            || self.run.emergency.is_some()
+            || self.run.safety.is_some()
+        {
+            return Err(why(
+                "arm_authority_missing",
+                "permit issuance requires a current human-approved idle arming",
+            ));
+        }
+        if expires_utc <= approval.utc_seconds {
+            return Err(why("permit_expired", "expiry must be in the future"));
+        }
+        if let Some(expected) = bundle
+            && self.verified_bundle.as_ref().map(|(digest, _)| digest) != Some(expected)
+        {
+            return Err(why(
+                "permit_binding_mismatch",
+                "the engine has no matching selected test bundle",
+            ));
+        }
+        session.check_arm(&self.context, approval)?;
+        if !without_watchdog {
+            for role in &session.opened {
+                let kind = self
+                    .context
+                    .kind(&role.role)
+                    .map_err(|_| why("permit_plan_unfit", "unknown opened role"))?;
+                let position = self
+                    .context
+                    .role(&role.role)
+                    .map_err(|_| why("permit_plan_unfit", "unknown role position"))?
+                    .position
+                    .as_ref();
+                let dangerous = if let (Some(_), Some((_, roles))) = (bundle, &self.verified_bundle)
+                {
+                    roles.contains(&role.role)
+                } else {
+                    let trusted = self
+                        .context
+                        .registry
+                        .pack_of_type(&kind.id)
+                        .is_some_and(|p| p.state == hbs_catalog::PackState::Product);
+                    kind.verbs.iter().any(|v| {
+                        v.group.as_ref().is_none_or(|g| role.groups.contains(g))
+                            && (!trusted
+                                || kind
+                                    .effect_of(&v.name, position)
+                                    .is_none_or(crate::session::power_effect)
+                                || v.released_by.as_ref().is_some_and(|release| {
+                                    kind.effect_of(release, position)
+                                        .is_none_or(crate::session::power_effect)
+                                }))
+                    })
+                };
+                if dangerous && !role.groups.iter().any(|g| g.as_str() == "watchdog") {
+                    return Err(why("permit_watchdog_missing", role.role.as_str()));
+                }
+            }
+        }
+        Ok(crate::PermitBinding {
+            fingerprint: session.description.fingerprint.clone(),
+            bench: session.description.bench.clone(),
+            profile: session.description.profile.clone(),
+            identities: session.devices.iter().map(|d| d.identity.clone()).collect(),
+            test_bundle: bundle.cloned(),
+        })
     }
 
     /// After the host has finished writing a run, return the open bench to its idle

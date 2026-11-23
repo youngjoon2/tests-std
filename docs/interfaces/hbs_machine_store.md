@@ -151,7 +151,7 @@ energize.json:
 
 N3이 TrustReader::open/read_trust, pack_states, MachineStore의 3절 모든 메서드(open_writer 포함), fixtures::write_trust/write_permit의 단계 표지와 StoreError의 해당 갈래를 지웠다. fixtures의 writer도 같은 codec/저장 함수를 쓴다. 소비자 GW2·N6·GATE가 이 표면을 채택한다.
 
-fixtures는 손으로 지은 trust_record, conformance, permit, owner, device_key, channel을 제공한다. 이들은 process/hardware를 관찰하지 않고 예시 값만 준다. writer 두 개는 target 아래의 뿌리만 시험에서 받는다. 제품의 발급 길은 없다.
+fixtures는 손으로 지은 trust_record, conformance, permit, owner, device_key, channel을 제공한다. 이들은 process/hardware를 관찰하지 않고 예시 값만 준다. writer 두 개는 target 아래의 뿌리만 시험에서 받는다. 4단계 엔진 호스트는 명시적 승인에 묶인 발급 값을 별도 쓰기 메서드로 삽입한다.
 
 현재 시험은 다음과 같다.
 
@@ -170,3 +170,7 @@ ux.md 3절에 세 행을 더했다. 장비 잠금은 `세션 X가 사용 중`, �
 ## 4단계의 USB 잠금 키
 
 `serial:usb=VID:PID:SERIAL`과 `hid:usb=VID:PID:SERIAL`에서 VID·PID는 각각 16진 네 자리이고 정규형에서 대문자다. 시리얼의 대소문자는 보존한다. `serial:location=위치`와 `hid:location=위치`는 OS가 제공한 위치를 원문 그대로 구별한다. 위치와 시리얼은 1~1,024 UTF-8 바이트이며 제어 문자를 받지 않는다. 둘 이상의 후보가 동일 선택에 해당하면 열기를 거절한다. 명시한 주소로 만든 잠금 키는 unit과 프로필 이름에 영향을 받지 않는다. 서로 다른 주소 형태가 같은 장비에 닿는 한계는 여전히 기록한다.
+
+### 4단계 허가 발급
+
+`MachineStore::issue_permit(Permit)`은 현재 허가 목록을 같은 파일 잠금에서 읽고 새 이름을 한 번만 추가한다. 이미 있는 이름은 충돌 오류이며, 기존 지문·만료·워치독 예외는 보존한다. 문서에 저장된 바이트 형식은 3단계와 같다.

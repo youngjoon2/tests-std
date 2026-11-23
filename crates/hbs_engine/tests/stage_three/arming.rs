@@ -1322,7 +1322,14 @@ fn continuing_on_the_same_open_bench_requires_a_direct_confirmed_channel_end() {
         let (engine, plan) = interactive_wait();
         let mut engine = opened_in(engine, description());
         arm_with_readback(&mut engine, Nanos(0));
-        engine.select_bench_run(plan.clone()).unwrap();
+        engine
+            .select_verified_bench_run(plan.clone(), digest('b'))
+            .unwrap();
+        assert!(
+            engine
+                .permit_binding(Nanos(0), &request(), 200, false, Some(&digest('b')))
+                .is_err()
+        );
         assert!(engine.return_to_bench().is_err());
         let mut effects: VecDeque<_> = start_test(&mut engine, Nanos(0)).into();
         let mut now = Nanos(0);
@@ -1430,6 +1437,73 @@ fn continuing_on_the_same_open_bench_requires_a_direct_confirmed_channel_end() {
                 .any(|e| matches!(e, Effect::Safety(SafetyEffect::WakeAt { .. }))),
             readback == "off"
         );
+        assert_eq!(
+            engine
+                .permit_binding(now, &request(), 200, false, Some(&digest('b')))
+                .is_ok(),
+            readback == "off"
+        );
+        assert!(
+            engine
+                .permit_binding(now, &request(), 200, false, Some(&digest('c')))
+                .is_err()
+        );
         assert_eq!(engine.select_bench_run(plan).is_ok(), readback == "off");
     }
+}
+
+#[test]
+fn issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role() {
+    let (engine, _) = interactive_wait();
+    let mut description = description();
+    description.devices[0].declared_groups.clear();
+    description.devices[0].roles[0].groups.clear();
+    let mut engine = opened_in(engine, description.clone());
+    let approval = request();
+    let check = |e: &Engine, at, approval: &ArmRequest, utc, exception| {
+        e.permit_binding(Nanos(at), approval, utc, exception, None)
+    };
+    assert_eq!(
+        check(&engine, 0, &approval, 200, true).unwrap_err().kind,
+        "arm_authority_missing"
+    );
+    assert!(armed(&arm(&mut engine, approval.clone())));
+    assert_eq!(
+        check(&engine, 0, &approval, 200, false).unwrap_err().kind,
+        "permit_watchdog_missing"
+    );
+    let expected = PermitBinding {
+        bench: description.bench,
+        profile: description.profile,
+        fingerprint: digest('a'),
+        identities: vec![SessionIdentity {
+            device: name("psu"),
+            state: hbs_bench::IdentityState::NotDeclared,
+            reported: ReportedIdentity::NoQuery,
+        }],
+        test_bundle: None,
+    };
+    assert_eq!(check(&engine, 0, &approval, 101, true), Ok(expected));
+    assert_eq!(
+        check(&engine, 0, &approval, 100, true).unwrap_err().kind,
+        "permit_expired"
+    );
+    let mut different = approval.clone();
+    different.fingerprint = digest('f');
+    assert_eq!(
+        check(&engine, 0, &different, 101, true).unwrap_err().kind,
+        "fingerprint_mismatch"
+    );
+    different = approval.clone();
+    different.human_requested = false;
+    assert_eq!(
+        check(&engine, 0, &different, 101, true).unwrap_err().kind,
+        "arm_authority_missing"
+    );
+    assert_eq!(
+        check(&engine, 300_000_000_000, &approval, 101, true)
+            .unwrap_err()
+            .kind,
+        "arm_authority_missing"
+    );
 }

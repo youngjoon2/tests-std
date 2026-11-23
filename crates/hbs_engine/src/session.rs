@@ -769,8 +769,20 @@ impl Session {
 
 /// Inspect the declarations of every selected invocation and implicit release; the plan
 /// supplies names, never an effect assertion trusted by the guard.
+pub(crate) fn power_effect(effect: EffectClass) -> bool {
+    matches!(
+        effect,
+        EffectClass::Energize | EffectClass::Unguarded | EffectClass::Destructive
+    )
+}
+
 fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
-    let script = cx.script()?;
+    selected_power_roles(cx, cx.script()?)
+}
+pub(crate) fn selected_power_roles(
+    cx: &Context,
+    script: &hbs_plan::RunnablePlan,
+) -> Result<Vec<Name>, EngineError> {
     let plan = script.plan();
     let mut pending = Vec::new();
     for scope in plan.scopes() {
@@ -814,14 +826,7 @@ fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
                     .and_then(|release| kind.effect_of(release, position));
                 if (!product
                     || invoke.vendor.is_some()
-                    || [effect, released].into_iter().flatten().any(|e| {
-                        matches!(
-                            e,
-                            EffectClass::Energize
-                                | EffectClass::Destructive
-                                | EffectClass::Unguarded
-                        )
-                    }))
+                    || [effect, released].into_iter().flatten().any(power_effect))
                     && !roles.contains(&invoke.role)
                 {
                     roles.push(invoke.role.clone());
@@ -840,12 +845,7 @@ fn energizing_roles(cx: &Context) -> Result<Vec<Name>, EngineError> {
             && cx
                 .kind(role)?
                 .effect_of(verb, cx.role(role)?.position.as_ref())
-                .is_some_and(|e| {
-                    matches!(
-                        e,
-                        EffectClass::Energize | EffectClass::Destructive | EffectClass::Unguarded
-                    )
-                })
+                .is_some_and(power_effect)
             && !roles.contains(role)
         {
             roles.push(role.clone());
