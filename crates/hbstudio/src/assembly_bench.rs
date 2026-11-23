@@ -316,6 +316,7 @@ impl Assembly {
             let p = self.bench.inspection.take();
             if let Some(p) = p
                 && p.connect
+                && !b.preflight_stale
                 && !b.stale
                 && b.error.is_none()
                 && let (Some(files), Some(report)) = (p.files, b.preflight.clone())
@@ -448,6 +449,14 @@ impl Assembly {
         {
             return false;
         }
+        // A palette/menu command already owns the main window until its dispatch returns.
+        let weak = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = weak.update(cx, |this, cx| this.path_warning(purpose, cx));
+        });
+        true
+    }
+    fn path_warning(&mut self, purpose: PathPurpose, cx: &mut Context<Self>) {
         let spec = hbs_ui::modal::ModalSpec::new(
             "시스템 경로 창".into(),
             "시스템 경로 창이 열린 동안에는 안전 상태로 키(Ctrl+Shift+F12)를 쓸 수 없습니다."
@@ -465,11 +474,10 @@ impl Assembly {
             }) {
                 Some(Ok(())) => self.bench.path = Some(purpose),
                 Some(Err(e)) => self.notice(NoticeLevel::Warning, e.to_string(), cx),
-                None => (),
+                None => self.notice(NoticeLevel::Warning, "쓸 수 없음(주 창 없음)", cx),
             },
             Err(e) => self.notice(NoticeLevel::Error, e.to_string(), cx),
         }
-        true
     }
     pub(super) fn bench_answer(&mut self, id: &str, choice: usize, cx: &mut Context<Self>) -> bool {
         if self.selection_answer(id, choice, cx) {

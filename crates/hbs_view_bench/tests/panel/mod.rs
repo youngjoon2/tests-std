@@ -87,6 +87,7 @@ fn rendered_connection_device_and_unwired_channel_keep_their_origin_and_authorit
         assert!(
             enabled(BenchAction::Arm)
                 && enabled(BenchAction::MakeSafe)
+                && !enabled(BenchAction::Keep)
                 && !enabled(BenchAction::IssuePermit)
         );
     });

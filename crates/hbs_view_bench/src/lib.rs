@@ -162,6 +162,9 @@ impl BenchPanel {
         } else {
             "연결 안 됨".into()
         };
+        if snapshot.preflight_stale {
+            self.status = format!("{} · 사전 점검 · 낡음", self.status).into();
+        }
         let clock = snapshot
             .observation
             .as_ref()

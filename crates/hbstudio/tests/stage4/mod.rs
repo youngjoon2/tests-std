@@ -341,6 +341,8 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
     ] {
         scratch.write(&scratch.project_path(name), bytes);
     }
+    let test = scratch.project_path("example.hbt");
+    scratch.write(&test, b"test example\n  wait 2 ms\n");
     let mut h = AppHarness::start(cx, scratch.inputs_with_packs()).unwrap();
     h.settle();
     h.update(|a, cx| a.open_folder(scratch.project_root(), cx))
@@ -366,6 +368,8 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
         Some(scratch.project_path("settings.bench.toml").as_path())
     );
     assert_eq!(ctx.target, Some(Target::Bench));
+    let run_document = crate::start::open(&mut h, &test);
+    let analysis = h.read(|a, _| a.models().analysis().unwrap().clone());
     let shell = crate::scenario::shell(&h);
     h.main_window()
         .update(|w, cx| {
@@ -416,6 +420,13 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
             .is_ok()
     );
     h.settle();
+    let inspection = station.read_with(&h.cx, |s, _| s.snapshot().bench.preflight.clone().unwrap());
+    let prior = analysis.read_with(&h.cx, |a, _| a.snapshot(run_document).unwrap());
+    let before = analysis.read_with(&h.cx, |a, _| a.now(run_document).unwrap());
+    assert_eq!(
+        hbs_workspace::freshness(&prior.key, &before)[2],
+        hbs_workspace::Freshness::Current
+    );
     pick_file(&mut h, "status-pick-dut-label", "parent.dut.toml");
     h.main_window().draw();
     h.main_window().key("enter");
@@ -436,10 +447,54 @@ fn status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human
     );
     let after = station.read_with(&h.cx, |s, _| s.snapshot());
     assert_eq!(after.bench.connection, Some(41));
+    assert!(after.bench.preflight_stale);
+    assert!(Arc::ptr_eq(
+        after.bench.preflight.as_ref().unwrap(),
+        &inspection
+    ));
+    let now = analysis.read_with(&h.cx, |a, _| a.now(run_document).unwrap());
+    assert_eq!(
+        hbs_workspace::freshness(&prior.key, &now)[2],
+        hbs_workspace::Freshness::Stale
+    );
+    assert!(h.read(|a, cx| {
+        a.bench_panel()
+            .unwrap()
+            .read(cx)
+            .status()
+            .contains("사전 점검 · 낡음")
+    }));
     assert!(after.bench.selection_changed);
     assert!(!hbs_view_bench::BenchAction::Arm.enabled(&after.bench));
     assert!(hbs_view_bench::BenchAction::MakeSafe.enabled(&after.bench));
     assert!(peer.next_call().is_none());
+    let runs = h.read(|a, _| a.models().runs().unwrap().clone());
+    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+    let sink = calls.clone();
+    let _guard = h.cx.update(|cx| {
+        cx.subscribe(&shell, move |_, _: &hbs_shell::ContextChoice, _| {
+            sink.set(sink.get() + 1)
+        })
+    });
+    runs.update(&mut h.cx, |r, cx| {
+        hbs_runs::fixtures::publish(r, hbs_runs::fixtures::running(), cx)
+    });
+    h.settle();
+    let before = context.read_with(&h.cx, |s, _| s.snapshot().generation);
+    for button in [
+        "status-pick-dut-label",
+        "status-pick-bench-label",
+        "status-pick-target-label",
+    ] {
+        click_main(&mut h, button);
+        assert_eq!(calls.get(), 0, "{button} emitted while running");
+        assert!(shell.read_with(&h.cx, |s, _| s.finder().is_none()
+            && s.confirmation().is_none()));
+    }
+    assert_eq!(
+        context.read_with(&h.cx, |s, _| s.snapshot().generation),
+        before
+    );
     drop(h);
     scratch.finish();
 }

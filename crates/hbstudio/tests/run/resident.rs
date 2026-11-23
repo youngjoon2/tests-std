@@ -96,11 +96,62 @@ async fn a_refused_bench_run_keeps_the_armed_connection_for_a_human_close(cx: &m
     scenario::press(&mut h, "f4");
     h.settle();
     let view = h.read(|a, _| a.run_settings().expect("no run settings on F4"));
+    view.update(&mut h.cx, |v, cx| {
+        v.select_scope(hbs_runs::RunScope::File, cx)
+    })
+    .unwrap();
+    let armed = station.read_with(&h.cx, |s, _| s.snapshot());
+    let baseline = &armed.bench;
+    let mut disarmed = baseline.clone();
+    Arc::make_mut(disarmed.observation.as_mut().unwrap()).state =
+        Known::Known(BenchPhase::Disarmed);
+    let mut stale = baseline.clone();
+    stale.stale = true;
+    let mut changed = baseline.clone();
+    changed.selection_changed = true;
+    let mut other_bench = baseline.clone();
+    Arc::make_mut(other_bench.files.as_mut().unwrap())
+        .bench
+        .path
+        .push_str(".other");
+    let mut other_dut = baseline.clone();
+    Arc::make_mut(other_dut.files.as_mut().unwrap()).profile_chain[0]
+        .path
+        .push_str(".other");
+    let mut pending = baseline.clone();
+    pending.pending = Some(hbs_station::BenchOperation::MakeSafe);
+    for (invalid, why) in [
+        (disarmed, "무장을 확인"),
+        (stale, "무장을 확인"),
+        (changed, "무장을 확인"),
+        (pending, "무장을 확인"),
+        (other_bench, "연결과 다름"),
+        (other_dut, "연결과 다름"),
+    ] {
+        let mut observed = (*armed).clone();
+        observed.bench = invalid;
+        station.update(&mut h.cx, |s, cx| {
+            hbs_station::fixtures::publish(s, observed, cx)
+        });
+        h.settle();
+        let confirm = view.read_with(&h.cx, |v, _| v.frame().confirm.clone());
+        assert!(
+            matches!(&confirm,Some(hbs_view_run::ConfirmState::Unavailable(reason)) if reason.contains(why)),
+            "{confirm:?}"
+        );
+    }
+    station.update(&mut h.cx, |s, cx| {
+        hbs_station::fixtures::publish(s, (*armed).clone(), cx)
+    });
+    h.settle();
     h.main_window()
         .update(|w, cx| {
             view.update(cx, |v, cx| {
-                v.select_scope(hbs_runs::RunScope::File, cx).unwrap();
                 assert_eq!(v.frame().target, "벤치 실행");
+                assert!(matches!(
+                    v.frame().confirm,
+                    Some(hbs_view_run::ConfirmState::Run | hbs_view_run::ConfirmState::SaveAndRun)
+                ));
                 v.confirm(w, cx)
             })
         })

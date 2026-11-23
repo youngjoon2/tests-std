@@ -102,3 +102,66 @@ fn the_new_path_window_makes_an_unsaved_document_in_a_tab(cx: &mut TestAppContex
     drop(h);
     scratch.finish();
 }
+
+#[gpui::test]
+fn both_system_path_windows_require_the_connected_bench_warning_and_default_to_cancel(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchApp::new("connected-path-warning");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    station.update(&mut h.cx, |s, cx| {
+        let mut snap = (*s.snapshot()).clone();
+        snap.bench.connection = Some(7);
+        hbs_station::fixtures::publish(s, snap, cx);
+    });
+    h.settle();
+    let mut main = h.main_window();
+    for id in [COMMAND_NEW_DOCUMENT, COMMAND_OPEN_FOLDER] {
+        for accept in [false, true] {
+            main.draw();
+            run(&h, &mut main, id);
+            h.settle();
+            let spec = h.read(|a, cx| {
+                a.shell()
+                    .unwrap()
+                    .read(cx)
+                    .confirmation()
+                    .unwrap()
+                    .read(cx)
+                    .spec()
+                    .clone()
+            });
+            assert!(
+                spec.message().contains("Ctrl+Shift+F12")
+                    && spec.message().contains("쓸 수 없습니다")
+            );
+            assert_eq!(spec.choices()[spec.initial()].as_ref(), "취소");
+            assert_eq!(spec.initial(), spec.cancel());
+            assert!(!h.cx.did_prompt_for_new_path() && !h.cx.did_prompt_for_paths());
+            main.draw();
+            if accept {
+                main.key("right");
+            }
+            main.key("enter");
+            h.settle();
+            if id == COMMAND_NEW_DOCUMENT {
+                assert_eq!(h.cx.did_prompt_for_new_path(), accept);
+                assert!(!h.cx.did_prompt_for_paths());
+                if accept {
+                    h.cx.simulate_new_path_selection(|_| None);
+                }
+            } else {
+                assert_eq!(h.cx.did_prompt_for_paths(), accept);
+                assert!(!h.cx.did_prompt_for_new_path());
+                if accept {
+                    h.cx.simulate_path_prompt_response(|_| None);
+                }
+            }
+            h.settle();
+        }
+    }
+    drop(h);
+    scratch.finish();
+}

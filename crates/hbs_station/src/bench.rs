@@ -49,6 +49,8 @@ pub struct BenchSnapshot {
     /// Local receipt time of the current engine clock pair. Unrelated frames do not extend it.
     pub idle_received: Option<std::time::Instant>,
     pub preflight: Option<Arc<BenchObservation>>,
+    /// The last saved-file inspection remains visible until a new matching answer arrives.
+    pub preflight_stale: bool,
     pub connection: Option<u64>,
     /// Pinned files the host actually accepted for the current connection.
     pub files: Option<Arc<BenchFiles>>,
@@ -247,7 +249,7 @@ impl Station {
         if b.selected.as_ref() == Some(&selection) {
             return;
         }
-        b.preflight = None;
+        b.preflight_stale = b.preflight.is_some();
         b.selection_changed = b.files.as_ref().is_some_and(|f| !selection.matches(f));
         b.selected = Some(selection);
         cx.emit(StationEvent::Changed(self.snapshot()));
@@ -356,7 +358,7 @@ impl Station {
             data.bench.early = None;
         }
         if op == BenchOperation::Preflight {
-            data.bench.preflight = None;
+            data.bench.preflight_stale = data.bench.preflight.is_some();
         }
         data.bench.pending = Some(op);
         data.bench.error = None;
@@ -382,6 +384,7 @@ impl Station {
                             && data.selected.as_ref().is_none_or(|v| v.matches(files))
                         {
                             data.preflight = Some(Arc::new(report));
+                            data.preflight_stale = false;
                         }
                     }
                     Ok(Response::Observation(report)) => {

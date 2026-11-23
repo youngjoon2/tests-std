@@ -457,6 +457,7 @@ impl ConnectionReview {
             || self.context.read(cx).snapshot().generation != self.generation
             || snap.bench.stale
             || snap.bench.connection.is_some()
+            || snap.bench.preflight_stale
             || snap.bench.pending.is_some()
             || !snap
                 .bench
