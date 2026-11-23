@@ -16,8 +16,8 @@ use crate::subviews::{THREE, open_subviews};
 use crate::support::{ShellHarness, TestView, WINDOW};
 use crate::tabs::{Doc, open, tab_id};
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, Modifiers, Pixels, Render,
-    SharedString, TestAppContext, Window, actions, canvas, div, point, prelude::*, px,
+    App, Bounds, Context, Entity, FocusHandle, Focusable, Modifiers, Pixels, Render, SharedString,
+    TestAppContext, Window, canvas, div, point, prelude::*, px,
 };
 use hbs_shell::{
     Command, DialogId, FILE_FINDER, LayoutChanged, PROBLEMS_SHOW, Panel, RUN_RERUN, RUN_START,
@@ -30,10 +30,8 @@ use std::{
     rc::Rc,
 };
 
-actions!(s3gs_app, [SafeState]);
-
 /// The key of the app's own root-level binding (`app_key`).
-pub(crate) const APP_KEY: &str = "ctrl-alt-s";
+pub(crate) const APP_KEY: &str = "ctrl-shift-f12";
 
 /// The width and height of a `DialogView`, in DIP.
 const VIEW: (f32, f32) = (320., 120.);
@@ -120,8 +118,7 @@ pub(crate) fn app_key(cx: &mut TestAppContext) -> Rc<Cell<usize>> {
     let runs = Rc::new(Cell::new(0));
     let counted = runs.clone();
     cx.update(|cx| {
-        cx.bind_keys([KeyBinding::new(APP_KEY, SafeState, Some("Shell"))]);
-        cx.on_action(move |_: &SafeState, _| counted.set(counted.get() + 1));
+        cx.on_action(move |_: &hbs_shell::MakeSafe, _| counted.set(counted.get() + 1));
     });
     runs
 }

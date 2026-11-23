@@ -26,3 +26,14 @@ pub use keys::{Evidence, expected_keymap};
 pub use layout_text::{LayoutText, layout_text_v1};
 pub use palette::{PaletteCase, palette_cases};
 pub use strings::{ShellStrings, UnsavedConfirm, expected_strings, expected_unsaved_confirm};
+
+/// The fixed keys including the application-wide stage four safety action.
+pub fn expected_keymap_stage4() -> Vec<(&'static str, crate::ShellAction, Evidence)> {
+    let mut rows = expected_keymap_stage3();
+    rows.push((
+        "ctrl-shift-f12",
+        crate::ShellAction::MakeSafe,
+        Evidence::Ours,
+    ));
+    rows
+}

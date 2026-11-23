@@ -294,3 +294,29 @@ fn the_settings_theme_mode_reaches_both_windows_and_an_invalid_one_draws_the_def
     drop(h);
     scratch.finish();
 }
+
+#[gpui::test]
+fn safety_action_reaches_the_application_once_from_each_window(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-safe-settings-window");
+    let mut h = launch(cx, &scratch);
+    let hits = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = hits.clone();
+    h.cx.update(|app| {
+        app.on_action(move |_: &hbs_shell::MakeSafe, _| count.set(count.get() + 1));
+    });
+    let mut main = h.main_window();
+    main.draw();
+    main.key("ctrl-shift-f12");
+    assert_eq!(hits.get(), 1);
+    main.key("ctrl-,");
+    let mut settings = h.settings_window();
+    settings.draw();
+    let view = h.read(|a, _| a.settings_view()).unwrap();
+    let field = settings.update(|_, cx| view.focus_handle(cx));
+    assert!(settings.is_focused(&field));
+    settings.key("ctrl-shift-f12");
+    assert_eq!(hits.get(), 2);
+    assert!(settings.is_focused(&field));
+    drop(h);
+    scratch.finish();
+}

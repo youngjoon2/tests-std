@@ -61,6 +61,7 @@ impl Shell {
             LayerKind::Finder(finder) => ShellOverlay::Finder {
                 id: finder.id.clone(),
             },
+            LayerKind::BenchClose { .. } => ShellOverlay::BenchCloseConfirm,
             LayerKind::CloseWindow { .. } => ShellOverlay::CloseWindowConfirm,
             LayerKind::Prompt { id, .. } => ShellOverlay::Prompt { id: id.clone() },
             LayerKind::Dialog { id, .. } => ShellOverlay::Dialog { id: id.clone() },
@@ -85,6 +86,7 @@ impl Shell {
             Some(Layer {
                 kind:
                     LayerKind::Confirm { modal, .. }
+                    | LayerKind::BenchClose { modal, .. }
                     | LayerKind::CloseWindow { modal }
                     | LayerKind::Prompt { modal, .. },
                 ..

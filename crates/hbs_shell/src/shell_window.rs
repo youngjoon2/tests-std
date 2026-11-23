@@ -25,6 +25,7 @@ const ANSWER_SAVE_ALL: usize = 0;
 const ANSWER_DISCARD: usize = 1;
 
 impl EventEmitter<WindowEvent> for Shell {}
+impl EventEmitter<crate::BenchCloseRequest> for Shell {}
 
 /// A close of the window that waits for the saves of a `모두 저장` (48.6, 5): the tabs that
 /// were dirty at the answer, in strip order, each with whether `report_saved` came for it. A
@@ -43,9 +44,32 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), ShellError> {
-        if self.pending_close.is_some() {
+        if self.pending_close.is_some()
+            || self.bench_close.is_some()
+            || matches!(
+                self.layer.as_ref().map(|layer| &layer.kind),
+                Some(LayerKind::BenchClose { .. })
+            )
+        {
             return Err(ShellError::ClosePending);
         }
+        if let Some(session) = self.connected_bench {
+            if self.layer.is_some() {
+                return Err(ShellError::OverlayOpen);
+            }
+            self.ask_bench_close(session, window, cx);
+            cx.emit(WindowEvent::CloseRequested);
+            return Ok(());
+        }
+        self.close_documents(window, cx, true)
+    }
+
+    fn close_documents(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        announce: bool,
+    ) -> Result<(), ShellError> {
         if !self.documents.iter().any(|tab| tab.info.dirty) {
             // A window-close confirmation shown for an earlier request asks about this close,
             // and nothing is left to save: it closes without an answer, so no second end of
@@ -59,16 +83,126 @@ impl Shell {
             ) {
                 self.close_layer(window, cx);
             }
-            cx.emit(WindowEvent::CloseRequested);
+            if announce {
+                cx.emit(WindowEvent::CloseRequested);
+            }
             cx.emit(WindowEvent::CloseConfirmed);
             return Ok(());
         }
         if self.layer.is_some() {
             return Err(ShellError::OverlayOpen);
         }
-        cx.emit(WindowEvent::CloseRequested);
+        if announce {
+            cx.emit(WindowEvent::CloseRequested);
+        }
         self.show_close_window(window, cx);
         Ok(())
+    }
+
+    /// Publishes the host's current connection generation. A change invalidates any
+    /// in-flight answer for an older session, including windows waiting for document saves.
+    pub fn set_connected_bench(
+        &mut self,
+        session: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.connected_bench == session {
+            return;
+        }
+        let question = matches!(
+            self.layer.as_ref().map(|layer| &layer.kind),
+            Some(LayerKind::BenchClose { .. } | LayerKind::CloseWindow { .. })
+        );
+        if question {
+            self.close_layer(window, cx);
+        }
+        if self.bench_close.take().is_some() || question || self.pending_close.is_some() {
+            self.end_close(CloseCancel::SessionChanged, cx);
+        }
+        self.connected_bench = session;
+        cx.notify();
+    }
+
+    fn ask_bench_close(&mut self, session: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let spec = ModalSpec::new(
+            "벤치 연결".into(),
+            "벤치를 안전 상태로 만들고 닫을까요?".into(),
+            None,
+            vec!["안전 상태로 만들고 닫기".into(), "취소".into()],
+            1,
+            1,
+        );
+        let spec = match spec {
+            Ok(spec) => spec,
+            Err(error) => panic!("fixed bench-close question: {error}"),
+        };
+        let appearance = self.appearance.clone();
+        let modal = cx.new(|cx| Modal::new(spec, appearance, window, cx));
+        let events = cx.subscribe_in(&modal, window, Self::bench_close_chosen);
+        let focus = modal.focus_handle(cx);
+        self.open_layer(
+            LayerKind::BenchClose { modal, session },
+            Some(events),
+            focus,
+            window,
+            cx,
+        );
+    }
+
+    fn bench_close_chosen(
+        &mut self,
+        modal: &Entity<Modal>,
+        answer: &ModalChosen,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(LayerKind::BenchClose {
+            modal: shown,
+            session,
+        }) = self.layer.as_ref().map(|layer| &layer.kind)
+        else {
+            return;
+        };
+        if shown != modal {
+            return;
+        }
+        let session = *session;
+        self.close_layer(window, cx);
+        if answer.index == 0 {
+            let request = crate::BenchCloseRequest::new(session);
+            self.bench_close = Some(request.clone());
+            cx.emit(request);
+        } else {
+            self.end_close(CloseCancel::Answered, cx);
+        }
+    }
+
+    /// The host replies after safe confirmation and session closure. A stale reply leaves
+    /// the current connection and close unchanged; false means the request did not match.
+    pub fn finish_bench_close(
+        &mut self,
+        request: &crate::BenchCloseRequest,
+        result: Result<(), crate::OneLine>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, ShellError> {
+        if self.bench_close.as_ref() != Some(request) {
+            return Ok(false);
+        }
+        self.bench_close = None;
+        match result {
+            Ok(()) => {
+                self.connected_bench = None;
+                cx.notify();
+                if let Err(error) = self.close_documents(window, cx, false) {
+                    self.end_close(CloseCancel::Answered, cx);
+                    return Err(error);
+                }
+            }
+            Err(reason) => self.end_close(CloseCancel::SafetyUnconfirmed { reason }, cx),
+        }
+        Ok(true)
     }
 
     /// The registrant's report that the bytes of the tab `id` were written after a

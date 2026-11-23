@@ -135,15 +135,24 @@ pub enum ShellOverlay {
     /// The command palette.
     Palette,
     /// The unsaved-changes confirmation for the document tab `tab`.
-    UnsavedConfirm { tab: TabId },
+    UnsavedConfirm {
+        tab: TabId,
+    },
     /// The finder `id` (contract 48).
-    Finder { id: FinderId },
+    Finder {
+        id: FinderId,
+    },
     /// The window-close confirmation (contract 48).
     CloseWindowConfirm,
+    BenchCloseConfirm,
     /// The registrant's question `id` (contract 48).
-    Prompt { id: SharedString },
+    Prompt {
+        id: SharedString,
+    },
     /// The registrant's dialog `id` (contract 55).
-    Dialog { id: DialogId },
+    Dialog {
+        id: DialogId,
+    },
 }
 
 /// An open document tab (contract 46): its one view, or its subviews (contract 55).
@@ -209,18 +218,30 @@ enum LayerKind {
         rows: Vec<PaletteRow>,
     },
     /// The unsaved-changes confirmation for the document tab `tab`.
-    Confirm { tab: TabId, modal: Entity<Modal> },
+    Confirm {
+        tab: TabId,
+        modal: Entity<Modal>,
+    },
     /// A finder with its list and its background run (contract 48).
     Finder(FinderLayer),
     /// The window-close confirmation (contract 48).
-    CloseWindow { modal: Entity<Modal> },
+    CloseWindow {
+        modal: Entity<Modal>,
+    },
+    BenchClose {
+        modal: Entity<Modal>,
+        session: u64,
+    },
     /// The registrant's question `id` (contract 48).
     Prompt {
         id: SharedString,
         modal: Entity<Modal>,
     },
     /// The registrant's dialog `id` with its view (contract 55).
-    Dialog { id: DialogId, view: AnyView },
+    Dialog {
+        id: DialogId,
+        view: AnyView,
+    },
 }
 
 pub struct Shell {
@@ -267,6 +288,9 @@ pub struct Shell {
     /// The close of the window that waits for the saves of a `모두 저장` (contract 48). It is
     /// not a layer: the keys and the palette work while it waits.
     pending_close: Option<PendingClose>,
+    connected_bench: Option<u64>,
+    bench_close: Option<crate::BenchCloseRequest>,
+    safety_focus: FocusHandle,
 }
 impl EventEmitter<LayoutChanged> for Shell {}
 impl EventEmitter<ShellNotice> for Shell {}
@@ -376,6 +400,9 @@ impl Shell {
             layer: None,
             commands,
             pending_close: None,
+            connected_bench: None,
+            bench_close: None,
+            safety_focus: focus_handle(0, cx),
         };
         for region in Region::ALL {
             let i = region.index();
@@ -890,9 +917,21 @@ impl Shell {
                     .child(item.view.clone()),
             );
         }
+        let mut content = div().flex().size_full();
+        if self.connected_bench.is_some() {
+            content = content.child(
+                Button::new(
+                    "bench-safe",
+                    "안전 상태로",
+                    &self.safety_focus,
+                    self.appearance.clone(),
+                )
+                .on_activate(|window, cx| window.dispatch_action(Box::new(crate::MakeSafe), cx)),
+            );
+        }
         place(
             self.status_focus
-                .element("status", style, row)
+                .element("status", style, content.child(row.min_w_0()))
                 .bg(style.theme.color(Token::StatusBarBackground))
                 .child(probe(self.frame.clone(), Probe::Status))
                 .child(
@@ -945,6 +984,7 @@ impl Shell {
             LayerKind::Palette { picker, .. } => picker_box(picker),
             LayerKind::Finder(finder) => picker_box(&finder.picker),
             LayerKind::Confirm { modal, .. }
+            | LayerKind::BenchClose { modal, .. }
             | LayerKind::CloseWindow { modal }
             | LayerKind::Prompt { modal, .. } => modal.clone().into_any_element(),
             // The registrant's view as it is: its own size, no width from the shell (55.5).

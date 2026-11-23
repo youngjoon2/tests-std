@@ -37,7 +37,7 @@ pub use finder::{
     FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
     FinderItem, FinderSpec,
 };
-pub use keymap::{KEYMAP, RESERVED_KEYS, ShellAction, install_keymap};
+pub use keymap::{KEYMAP, MakeSafe, RESERVED_KEYS, ShellAction, install_keymap};
 pub use layout::{Layout, Visibility};
 pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};
 pub use notice::ShellNotice;
@@ -50,8 +50,8 @@ pub use state::{
 };
 pub use subview::{Subview, SubviewFrame, SubviewId};
 pub use window_close::{
-    CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CHOICES, CLOSE_WINDOW_NAMES_MAX, CLOSE_WINDOW_TITLE,
-    CloseCancel, WindowEvent, close_window_message,
+    BenchCloseRequest, CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CHOICES, CLOSE_WINDOW_NAMES_MAX,
+    CLOSE_WINDOW_TITLE, CloseCancel, WindowEvent, close_window_message,
 };
 
 #[cfg(test)]
