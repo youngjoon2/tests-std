@@ -67,6 +67,19 @@ fn before_energize(engine: &mut Engine) -> Vec<Effect> {
     }
 }
 
+fn not_sent(effects: &[Effect], cause: &str) -> bool {
+    effects
+        .iter()
+        .filter(|e| {
+            matches!(e, Effect::Record(EventBody::Action(a)) if a.role == name("main")
+        && a.verb == name("on") && a.t.is_none() && a.clock.is_none()
+        && a.outcome == hbs_record::ActionOutcome::Issued(hbs_record::LineOutcome::NotSent)
+        && a.detail.as_ref().is_some_and(|detail| detail.kind == cause))
+        })
+        .count()
+        == 1
+}
+
 fn intention(effects: &[Effect]) -> JournalSerial {
     assert!(!effects.iter().any(|e| matches!(e, Effect::Call { .. })));
     match effects.iter().find_map(|e| match e {
@@ -213,6 +226,7 @@ fn failed_intention_starts_safety_and_record_failure_suppresses_only_recording()
                     .any(|e| matches!(e, Effect::Record(_) | Effect::Capture { .. }))
             );
         } else {
+            assert!(not_sent(&effects, "fixture_write_failed"), "{effects:?}");
             assert!(effects.iter().any(|e| matches!(e, Effect::Record(EventBody::Fault(f)) if f.kind == FaultKind::JournalWriteFailed)));
             assert!(
                 effects
@@ -483,13 +497,17 @@ fn invalidation_during_journal_wait_cannot_release_the_checked_call() {
     let mut engine = ready();
     let effects = before_energize(&mut engine);
     let serial = intention(&effects);
-    send(
+    let invalidated = send(
         &mut engine,
         SafetyInput::Invalidated {
             now: Nanos(0),
             device: name("psu"),
             reason: Invalidation::Tripped,
         },
+    );
+    assert!(
+        not_sent(&invalidated, "authorization_invalidated"),
+        "{invalidated:?}"
     );
     let effects = send(
         &mut engine,
@@ -500,4 +518,21 @@ fn invalidation_during_journal_wait_cannot_release_the_checked_call() {
         },
     );
     assert!(!effects.iter().any(|e| matches!(e, Effect::Call { .. })));
+}
+
+/// A1 F4: safety before the intent ack records the original guarded line exactly once.
+#[test]
+fn explicit_safety_records_the_unsent_authorization() {
+    let mut engine = ready();
+    let effects = before_energize(&mut engine);
+    intention(&effects);
+    let out = send(
+        &mut engine,
+        SafetyInput::Control {
+            now: Nanos(0),
+            control: SessionControl::Safety,
+        },
+    );
+    assert!(not_sent(&out, "safety_requested"), "{out:?}");
+    assert!(!out.iter().any(|e| matches!(e, Effect::Call { .. })));
 }

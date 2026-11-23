@@ -33,6 +33,7 @@ pub(crate) struct DeviceState {
     pub(crate) attempted: bool,
     pub(crate) store_until: Option<Nanos>,
     pub(crate) generation: u64,
+    pub(crate) watchdog_confirmed: bool,
     pub(crate) unavailable: Option<Detail>,
     /// A declaration-based bound; missing declarations stay an error, never a zero budget.
     pub(crate) budget_ms: Result<u64, Detail>,
@@ -203,6 +204,7 @@ impl Session {
                 attempted: false,
                 store_until: None,
                 generation: 0,
+                watchdog_confirmed: false,
                 unavailable: None,
                 budget_ms,
             });
@@ -217,60 +219,30 @@ impl Session {
             pause_at: None,
             kick_at: None,
         };
+        let order = session.open_order(cx, &[]);
+        crate::validate_session_order(
+            cx.dut.safe_order.as_deref().unwrap_or(&[]),
+            &order,
+            &session.bindings(),
+        )?;
         session.initial_plans(cx)?;
+        session.arrange_plans(&order)?;
         Ok(session)
     }
 
     fn initial_plans(&mut self, cx: &Context) -> Result<(), EngineError> {
-        let mut order = Vec::new();
-        for role in cx
-            .dut
-            .safe_order
-            .iter()
-            .flatten()
-            .chain(cx.fitted.open.iter())
-        {
-            if self.opened.iter().any(|r| r.role == *role) && !order.contains(role) {
-                order.push(role.clone());
-            }
-        }
-        self.validate_order(&order)?;
-        let mut delay = Some(0_u64);
-        for role in order {
-            let at = self
-                .devices
-                .iter()
-                .position(|d| d.description.roles.iter().any(|r| r.role == role))
-                .ok_or_else(|| unexpected("safe-plan role has no device"))?;
-            let device = &mut self.devices[at];
-            if let SafeFit::Reach { verb, .. } = &cx.role(&role)?.safe {
-                let opened = self
-                    .opened
-                    .iter()
-                    .find(|r| r.role == role)
-                    .ok_or_else(|| unexpected("safe-plan role was not opened"))?;
-                match delay {
-                    Some(delay_ms) if delay_ms.checked_mul(1_000_000).is_some() => {
-                        device.plan.push(SafePlanLine {
-                            channel: opened.channels[0].clone(),
-                            target: verb.clone(),
-                            delay_ms,
-                            grace_ms: 0,
-                        });
-                    }
-                    _ => {
-                        device.budget_ms = Err(reason(
-                            "safety_bound_unknown",
-                            "cumulative start delay overflow or missing bound",
-                        ))
-                    }
-                }
-                delay = delay.and_then(|start| {
-                    device
-                        .budget_ms
-                        .as_ref()
-                        .ok()
-                        .and_then(|budget| start.checked_add(*budget))
+        for role in &self.opened {
+            if let SafeFit::Reach { verb, .. } = &cx.role(&role.role)?.safe {
+                let device = self
+                    .devices
+                    .iter_mut()
+                    .find(|d| d.description.roles.iter().any(|r| r.role == role.role))
+                    .ok_or_else(|| unexpected("safe-plan role has no device"))?;
+                device.plan.push(SafePlanLine {
+                    channel: role.channels[0].clone(),
+                    target: verb.clone(),
+                    delay_ms: 0,
+                    grace_ms: 0,
                 });
             }
         }
@@ -316,8 +288,34 @@ impl Session {
         held: &[crate::walk::Held],
         energized: &[Name],
         active: Option<(&Name, &Name)>,
+    ) -> Result<(), Detail> {
+        let previous = self.devices.clone();
+        let result = self
+            .rebuild_plans(cx, held, energized, active, &previous)
+            .map_err(|error| match error {
+                EngineError::UnexpectedInput { detail } => reason("safe_plan_unstored", detail),
+                other => reason("safe_plan_unstored", format!("{other:?}")),
+            })
+            .and_then(|()| {
+                self.devices
+                    .iter()
+                    .find_map(|device| device.budget_ms.as_ref().err().cloned())
+                    .map_or(Ok(()), Err)
+            });
+        if result.is_err() {
+            self.devices = previous;
+        }
+        result
+    }
+
+    fn rebuild_plans(
+        &mut self,
+        cx: &Context,
+        held: &[crate::walk::Held],
+        energized: &[Name],
+        active: Option<(&Name, &Name)>,
+        previous: &[DeviceState],
     ) -> Result<(), EngineError> {
-        let previous: Vec<_> = self.devices.iter().map(|d| d.plan.clone()).collect();
         for device in &mut self.devices {
             device.plan.clear();
         }
@@ -388,75 +386,9 @@ impl Session {
         }
         // Recompute start delays with the actual grace of each device. Unknown budgets stay
         // errors and prevent storing/arming; they never become a zero duration.
-        let mut order = Vec::new();
-        for role in cx
-            .dut
-            .safe_order
-            .iter()
-            .flatten()
-            .chain(energized.iter().rev())
-            .chain(cx.fitted.open.iter())
-        {
-            if self.device(role).is_some() && !order.contains(role) {
-                order.push(role.clone());
-            }
-        }
-        self.validate_order(&order)?;
-        let mut delay = Some(0_u64);
-        for role in order {
-            let device = self
-                .devices
-                .iter_mut()
-                .find(|d| d.description.roles.iter().any(|r| r.role == role))
-                .ok_or_else(|| unexpected("ordered role has no device"))?;
-            let connection = self
-                .description
-                .connections
-                .iter()
-                .find(|c| c.name == device.description.connection)
-                .ok_or_else(|| unexpected("device connection disappeared"))?;
-            let grace = device
-                .plan
-                .iter()
-                .map(|entry| entry.grace_ms)
-                .max()
-                .unwrap_or(0);
-            device.budget_ms = worst(connection, grace)
-                .filter(|ms| ms.checked_mul(1_000_000).is_some())
-                .ok_or_else(|| reason("safety_bound_unknown", device.description.name.as_str()));
-            let channel = self
-                .opened
-                .iter()
-                .find(|r| r.role == role)
-                .and_then(|r| r.channels.first())
-                .ok_or_else(|| unexpected("ordered role has no channel"))?;
-            if !device.plan.iter().any(|entry| entry.channel == *channel) {
-                continue;
-            }
-            let entries = device
-                .plan
-                .iter_mut()
-                .filter(|entry| entry.channel == *channel);
-            if let Some(start) = delay.filter(|ms| ms.checked_mul(1_000_000).is_some()) {
-                for entry in entries {
-                    entry.delay_ms = start;
-                }
-            } else {
-                device.budget_ms = Err(reason(
-                    "safety_bound_unknown",
-                    "cumulative delay is unknown",
-                ));
-            }
-            delay = delay.and_then(|start| {
-                device
-                    .budget_ms
-                    .as_ref()
-                    .ok()
-                    .and_then(|budget| start.checked_add(*budget))
-            });
-        }
+        self.arrange_plans(&self.open_order(cx, energized))?;
         for (device, previous) in self.devices.iter_mut().zip(previous) {
-            if device.plan != previous {
+            if device.plan != previous.plan {
                 if device.storing {
                     return Err(unexpected(
                         "a plan cannot change while its old revision is outstanding",
@@ -473,9 +405,85 @@ impl Session {
         Ok(())
     }
 
-    fn validate_order(&self, order: &[Name]) -> Result<(), EngineError> {
-        let bindings: Vec<_> = self
-            .devices
+    fn open_order(&self, cx: &Context, energized: &[Name]) -> Vec<Name> {
+        let mut order = Vec::new();
+        for role in cx
+            .dut
+            .safe_order
+            .iter()
+            .flatten()
+            .chain(energized.iter().rev())
+            .chain(cx.fitted.open.iter())
+        {
+            if self.device(role).is_some() && !order.contains(role) {
+                order.push(role.clone());
+            }
+        }
+        order
+    }
+    /// All entries of a device share their start. Within that device the declared
+    /// role order decides entry order, including distinct releases of one channel.
+    fn arrange_plans(&mut self, order: &[Name]) -> Result<(), EngineError> {
+        crate::validate_safe_order(order, &self.bindings())?;
+        let mut start = Some(0_u64);
+        let mut placed = Vec::new();
+        for role in order {
+            let index = self
+                .devices
+                .iter()
+                .position(|d| d.description.roles.iter().any(|r| r.role == *role))
+                .ok_or_else(|| unexpected("ordered role has no device"))?;
+            let device = &mut self.devices[index];
+            if placed.contains(&index)
+                || !device.description.roles.iter().any(|r| {
+                    r.role == *role && device.plan.iter().any(|e| r.channels.contains(&e.channel))
+                })
+            {
+                continue;
+            }
+            placed.push(index);
+            let connection = self
+                .description
+                .connections
+                .iter()
+                .find(|c| c.name == device.description.connection)
+                .ok_or_else(|| unexpected("device connection disappeared"))?;
+            let grace = device.plan.iter().map(|e| e.grace_ms).max().unwrap_or(0);
+            device.budget_ms = worst(connection, grace)
+                .filter(|ms| ms.checked_mul(1_000_000).is_some())
+                .ok_or_else(|| reason("safety_bound_unknown", device.description.name.as_str()));
+            device.plan.sort_by_key(|entry| {
+                order.iter().position(|name| {
+                    device
+                        .description
+                        .roles
+                        .iter()
+                        .any(|r| r.role == *name && r.channels.contains(&entry.channel))
+                })
+            });
+            if let Some(delay) = start.filter(|ms| ms.checked_mul(1_000_000).is_some()) {
+                for entry in &mut device.plan {
+                    entry.delay_ms = delay;
+                }
+            } else {
+                device.budget_ms = Err(reason(
+                    "safety_bound_unknown",
+                    "cumulative delay is unknown",
+                ));
+            }
+            start = start.and_then(|s| {
+                device
+                    .budget_ms
+                    .as_ref()
+                    .ok()
+                    .and_then(|budget| s.checked_add(*budget))
+            });
+        }
+        Ok(())
+    }
+
+    fn bindings(&self) -> Vec<crate::SafeOrderBinding> {
+        self.devices
             .iter()
             .flat_map(|device| {
                 device
@@ -488,8 +496,7 @@ impl Session {
                         connection: device.description.connection.as_str().to_owned(),
                     })
             })
-            .collect();
-        crate::validate_safe_order(order, &bindings)
+            .collect()
     }
 
     pub(crate) fn stored(
@@ -652,25 +659,15 @@ impl Session {
 
     pub(crate) fn arm_complete(
         &mut self,
+        idle: bool,
         cx: &Context,
         now: Nanos,
         checks: Detail,
         out: &mut Vec<Effect>,
     ) -> Result<(), EngineError> {
-        self.idle_at = Some(duration_deadline(
-            now,
-            cx.dut.idle_limit.as_ref(),
-            IDLE_LIMIT_MS,
-        )?);
-        self.kick_at = if self
-            .devices
-            .iter()
-            .any(|d| self.has_group(&d.description, "watchdog"))
-        {
-            Some(after(now, KICK_PERIOD_MS)?)
-        } else {
-            None
-        };
+        self.idle_at = idle
+            .then(|| duration_deadline(now, cx.dut.idle_limit.as_ref(), IDLE_LIMIT_MS))
+            .transpose()?;
         self.invalidate_all()?;
         self.token = Some(ArmToken);
         self.arming = None;
@@ -706,7 +703,39 @@ impl Session {
         }
         self.idle_at = None;
         self.pause_at = None;
+        self.stop_kicks();
+    }
+
+    pub(crate) fn stop_kicks(&mut self) {
         self.kick_at = None;
+        for device in &mut self.devices {
+            device.watchdog_confirmed = false;
+        }
+    }
+
+    pub(crate) fn confirm_watchdog(
+        &mut self,
+        role: &Name,
+        now: Nanos,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let device = self
+            .devices
+            .iter_mut()
+            .find(|d| d.description.roles.iter().any(|r| r.role == *role))
+            .ok_or_else(|| unexpected("watchdog confirmation names no device"))?;
+        if !device.watchdog_confirmed {
+            device.watchdog_confirmed = true;
+            out.push(Effect::Safety(SafetyEffect::Kick {
+                device: device.description.name.clone(),
+            }));
+            if self.kick_at.is_none() {
+                let at = after(now, KICK_PERIOD_MS)?;
+                self.kick_at = Some(at);
+                out.push(Effect::Safety(SafetyEffect::WakeAt { at }));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn invalidate_all(&mut self) -> Result<(), EngineError> {

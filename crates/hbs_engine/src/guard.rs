@@ -728,6 +728,11 @@ pub(crate) fn arming(
     verb: &Verb,
     args: &[(Name, Value)],
 ) -> Result<Cleared, Refusal> {
+    if ask.access.requires_arming && !ask.access.product_type {
+        return Err(Refusal::Refused(RefusalError::EffectRefused {
+            effect: EffectClass::Energize,
+        }));
+    }
     if !matches!(
         verb.group.as_ref().map(Name::as_str),
         Some("protection" | "watchdog")
@@ -1121,6 +1126,29 @@ fn field_source(role: &Name, reading: &Name, field: &Name) -> String {
     format!("{}.{}.{}", role.as_str(), reading.as_str(), field.as_str())
 }
 
+/// Serial owner for the confirmation reads of one independently opened recovery session.
+#[derive(Default)]
+pub struct RecoverySession {
+    issued: u64,
+}
+
+impl RecoverySession {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn call(
+        &mut self,
+        confirmation: &RecoveryConfirmation<'_>,
+    ) -> Result<CheckedCall, crate::EngineError> {
+        self.issued = self
+            .issued
+            .checked_add(1)
+            .ok_or_else(|| crate::run::unexpected("recovery call serial exhausted"))?;
+        Ok(confirmation.call(CallSerial(self.issued)))
+    }
+}
+
 /// A declared, argument-free confirmation of a previously stored safe position.
 /// Construction checks the type, the saved targets and the groups the endpoint actually offers.
 pub struct RecoveryConfirmation<'a> {
@@ -1189,7 +1217,7 @@ impl<'a> RecoveryConfirmation<'a> {
         self.reading
     }
 
-    pub fn call(&self, serial: CallSerial) -> CheckedCall {
+    fn call(&self, serial: CallSerial) -> CheckedCall {
         Cleared {
             role: self.role.clone(),
             member: self.reading.name.clone(),

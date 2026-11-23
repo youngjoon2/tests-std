@@ -3,7 +3,7 @@ use super::{BenchDriver, DriverHost, connection, error, line, load_bench, target
 use crate::{CliError, Install, SafeCode, SafeRequest, loader::Registered};
 use hbs_bench::{Device, IdentityState};
 use hbs_engine::{
-    CallSerial, ExchangeOutcome, Input, RecoveryConfirmation, SafetyEffect, SafetyInput,
+    ExchangeOutcome, Input, RecoveryConfirmation, RecoverySession, SafetyEffect, SafetyInput,
 };
 use hbs_link::{ControlRequest, DeviceBinding, LinkEvent, reply};
 use hbs_machine_store::{read::StoreRoot, write as m};
@@ -80,7 +80,8 @@ impl Ready<'_> {
             }
         };
         let mut confirmed = true;
-        for (index, channel) in self.channels.iter().enumerate() {
+        let mut recovery = RecoverySession::new();
+        for channel in &self.channels {
             let key = &channel.entry.channel;
             let result = answers.iter().find(|r| r.channel == key.channel);
             let commanded = result.is_some_and(|r| r.commanded == Some(true));
@@ -91,7 +92,7 @@ impl Ready<'_> {
                         .link
                         .invoke(
                             &self.name,
-                            confirm.call(CallSerial(index as u64 + 1)),
+                            recovery.call(confirm).map_err(CliError::Engine)?,
                             crate::CALL_DEADLINE_MS,
                         )
                         .map_err(CliError::Link)?;

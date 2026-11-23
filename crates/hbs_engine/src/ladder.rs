@@ -172,7 +172,15 @@ impl Run {
                 clock: cx.clock(),
             })));
         }
-        self.authorization = None;
+        if let Some(authorization) = self.authorization.take() {
+            let cause = detail.clone().unwrap_or_else(|| {
+                reason(
+                    "interrupted",
+                    "safety interrupted authorization before send",
+                )
+            });
+            out.push(authorization.not_sent(cx, cause));
+        }
         let mut pending = std::mem::replace(&mut self.pending, Pending::Nothing);
         let mut lanes = Vec::new();
         for connection in &session.description.connections {
@@ -560,7 +568,7 @@ impl Run {
                             LadderStep::Safe,
                             self.now,
                             Some(until),
-                            None,
+                            lane.cause.clone(),
                             out,
                         );
                         out.push(Effect::Safety(SafetyEffect::Safe {

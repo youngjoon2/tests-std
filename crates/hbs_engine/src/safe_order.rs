@@ -61,3 +61,36 @@ pub fn validate_safe_order(
     }
     Ok(())
 }
+
+/// Admission also accounts for every possible energizing order before a device can be powered.
+pub fn validate_session_order(
+    declared: &[Name],
+    opened_order: &[Name],
+    bindings: &[SafeOrderBinding],
+) -> Result<(), EngineError> {
+    validate_safe_order(opened_order, bindings)?;
+    for binding in bindings {
+        if declared.contains(&binding.role) {
+            continue;
+        }
+        let mut devices = std::collections::HashSet::new();
+        let mut shared_device = false;
+        for other in bindings
+            .iter()
+            .filter(|b| b.connection == binding.connection)
+        {
+            if !devices.insert(&other.device) {
+                shared_device = true;
+            }
+        }
+        if devices.len() > 1 && shared_device {
+            return Err(unexpected(&format!(
+                "safe_order_incomplete: connection {} mixes devices and a multichannel device; safe_order must explicitly group all opened roles, including {} on {}",
+                binding.connection,
+                binding.role.as_str(),
+                binding.device
+            )));
+        }
+    }
+    Ok(())
+}

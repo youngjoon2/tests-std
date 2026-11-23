@@ -676,12 +676,29 @@ impl EndpointHost {
             SafetyEffect::Kick { device } => {
                 let (index, bound) = self.device(&device)?;
                 let endpoint = self.endpoints[index].name.clone();
-                self.control(
-                    &endpoint,
-                    ControlRequest::Kick(device::Kick {
-                        device: bound.opened.device,
-                    }),
-                )?;
+                let body = device::Kick {
+                    device: bound.opened.device,
+                }
+                .encode()
+                .map_err(|e| failure(LinkErrorKind::Protocol, format!("{e:?}")))?;
+                let rejected = match &self.endpoints[index].link {
+                    Some(link) => link.notify(Method::DeviceKick, &body).err(),
+                    None => Some(crate::worker::error(
+                        ErrorKind::Closed,
+                        "memory peer has no process",
+                    )),
+                };
+                if let Some(error) = rejected {
+                    self.queue(LinkEvent::Device {
+                        endpoint,
+                        input: Input::Safety(Box::new(SafetyInput::KickRejected {
+                            now,
+                            device,
+                            detail: Why::Transport(error.to_string()).detail(),
+                        })),
+                    })?;
+                    return Err(self.refused(index, &error));
+                }
                 Ok(())
             }
             SafetyEffect::RestartSafeOnly { connection } => self.restart(connection),
@@ -1155,6 +1172,50 @@ mod tests {
         assert_eq!(detail.kind, "transport");
         assert!(detail.text.unwrap().contains("QueueFull"));
         assert!(host.next_at(Nanos(7), Duration::ZERO).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_rejected_watchdog_write_preserves_the_device_and_reason() {
+        let endpoint = Name::new("example").unwrap();
+        let device = Name::new("supply").unwrap();
+        let mut host = EndpointHost::new();
+        host.memory(endpoint.clone(), EndpointRole::Simulator)
+            .unwrap();
+        host.bind_device(
+            &endpoint,
+            DeviceBinding {
+                name: device.clone(),
+                channels: vec!["1".into()],
+                opened: Opened {
+                    device: "d1".into(),
+                    endpoint: "out".into(),
+                    channel: "1".into(),
+                    groups: vec![],
+                    ratings: vec![],
+                },
+            },
+        )
+        .unwrap();
+        let error = host
+            .safety_at(
+                Nanos(123),
+                SafetyEffect::Kick {
+                    device: device.clone(),
+                },
+            )
+            .unwrap_err();
+        assert_eq!(error.loss_endpoint(), Some(&endpoint));
+        let Some(LinkEvent::Device {
+            endpoint: seen,
+            input: Input::Safety(input),
+        }) = host.next_at(Nanos(124), Duration::ZERO).unwrap()
+        else {
+            panic!("missing kick refusal")
+        };
+        assert_eq!(seen, endpoint);
+        assert!(
+            matches!(*input,SafetyInput::KickRejected{now:Nanos(123),device:found,detail} if found==device && detail.kind=="transport" && detail.text.as_deref().is_some_and(|s|s.contains("memory peer has no process")))
+        );
     }
 
     #[test]

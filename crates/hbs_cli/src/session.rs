@@ -639,7 +639,7 @@ pub(crate) fn run(
         .into_iter()
         .map(|(role, _)| role)
         .collect();
-    if let Err(error) = hbs_engine::validate_safe_order(&ordered, &routing) {
+    if let Err(error) = hbs_engine::validate_session_order(&safe_order, &ordered, &routing) {
         return Err(host.abort(link, Failure::engine(error).into(), &safe_order));
     }
     let opened = link

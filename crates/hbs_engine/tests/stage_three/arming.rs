@@ -867,6 +867,38 @@ fn eight_watchdog_devices_fit_and_the_ninth_is_refused_without_dropping_one() {
         } else {
             assert!(out.iter().any(|e| matches!(e, Effect::Call { .. })));
             assert_eq!(refusal(&out), None);
+            // A1 K11: only device0 has acknowledged watchdog arm. device1's
+            // prior read is already pending when the first periodic kick is due.
+            let out = answer(&mut engine, out, "watchdog_state", watchdog(0));
+            let out = answer(&mut engine, out, "arm", Vec::new());
+            assert!(
+                !out.iter()
+                    .any(|e| matches!(e, Effect::Safety(SafetyEffect::Kick { .. })))
+            );
+            let out = answer(&mut engine, out, "watchdog_state", watchdog(2));
+            assert!(!armed(&out));
+            assert!(
+                out.iter()
+                    .any(|e| matches!(e,Effect::Call {call,..} if call.role() == &name("supply1")))
+            );
+            for out in [
+                out,
+                send(
+                    &mut engine,
+                    SafetyInput::Wake {
+                        now: Nanos(250_000_000),
+                    },
+                ),
+            ] {
+                let devices = out
+                    .iter()
+                    .filter_map(|e| match e {
+                        Effect::Safety(SafetyEffect::Kick { device }) => Some(device.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(devices, vec![name("device0")]);
+            }
         }
     }
 }
@@ -904,5 +936,180 @@ fn an_unarmed_session_refuses_setpoint_and_energize_before_precondition_reads() 
                 assert!(out.iter().any(|e| matches!(e, Effect::Record(EventBody::Action(action)) if matches!(action.outcome, hbs_record::ActionOutcome::Refused(hbs_record::RefusalError::EffectRefused { .. })))));
             }
         }
+    }
+}
+
+/// A1 F3/F5: a verified watchdog keeps serving the active wait past idle expiry;
+/// a later rejected kick retains its original detail before any pending call exists.
+#[test]
+fn active_wait_outlives_idle_deadline_and_preserves_a_kick_refusal() {
+    let mut engine = ready_for(
+        "uses supply main
+
+test Long
+  wait 600s
+  main.off
+",
+    );
+    let out = engine
+        .handle(Input::Started {
+            now: Nanos(0),
+            opened: description().devices.remove(0).roles,
+        })
+        .unwrap();
+    assert!(out.iter().any(|e| matches!(e, Effect::WaitUntil { .. })));
+    let now = Nanos(301_000_000_000);
+    let out = send(&mut engine, SafetyInput::Wake { now });
+    assert!(
+        !out.iter().any(
+            |e| matches!(e,Effect::Record(EventBody::Arm(a)) if a.state == ArmState::Disarmed)
+        )
+    );
+    assert!(out.iter().any(
+        |e| matches!(e,Effect::Safety(SafetyEffect::Kick {device}) if *device == name("psu"))
+    ));
+    let cause = hbs_schema::Detail {
+        kind: "kick_io".to_owned(),
+        text: Some("EXAMPLE0001".to_owned()),
+    };
+    let out = send(
+        &mut engine,
+        SafetyInput::KickRejected {
+            now,
+            device: name("psu"),
+            detail: cause.clone(),
+        },
+    );
+    assert!(out.iter().any(|e|matches!(e,Effect::Record(EventBody::Ladder(l)) if l.step == hbs_record::LadderStep::Safe && l.detail.as_ref() == Some(&cause))));
+    assert!(out.iter().any(
+        |e| matches!(e,Effect::Safety(SafetyEffect::Safe {device,..}) if *device == name("psu"))
+    ));
+}
+
+/// A1 F6: driver admission alone cannot authorize protection writes for an unverified type.
+#[test]
+fn a_type_without_a_verified_product_owner_cannot_write_during_arming() {
+    let standard = std_registry();
+    let registry =
+        hbs_catalog::Registry::new(standard.types().to_vec(), standard.units().clone()).unwrap();
+    let dut = dut_ecu_a();
+    let plan = crate::stage_two::runnable(
+        &["uses supply main
+
+test Power
+  main.off
+"],
+        &registry,
+        &dut,
+    );
+    let engine = Engine::new(
+        plan,
+        Arc::new(registry),
+        Arc::new(dut),
+        fixtures::rehearsal_config(1000),
+    )
+    .unwrap();
+    let mut engine = opened_in(engine, description());
+    let out = arm(&mut engine, request());
+    assert_eq!(refusal(&out), Some("pack_not_allowed"));
+    assert!(!out.iter().any(|e| matches!(e, Effect::Call { .. })));
+}
+
+/// A1 K10/K12: two physical channels of device A must have one common start,
+/// and a shared connection needs a complete, contiguous declared ordering.
+#[test]
+fn multichannel_admission_and_plan_delays_use_physical_devices() {
+    for (order, accepted) in [
+        (vec![], false),
+        (vec!["a2", "a1"], false),
+        (vec!["a1", "b", "a2"], false),
+        (vec!["a2", "a1", "b"], true),
+        (vec!["b", "a2", "a1"], true),
+    ] {
+        let registry = std_registry();
+        let mut dut = dut_ecu_a();
+        let role = dut
+            .roles
+            .iter()
+            .find(|r| r.name == name("main"))
+            .unwrap()
+            .clone();
+        dut.roles = ["a1", "a2", "b"]
+            .map(|s| {
+                let mut next = role.clone();
+                next.name = name(s);
+                next
+            })
+            .to_vec();
+        dut.safe_order = (!order.is_empty()).then(|| order.iter().map(|s| name(s)).collect());
+        let text = "uses supply a1
+uses supply a2
+uses supply b
+
+test Order
+  a1.on
+  b.on
+  a2.on
+";
+        let plan = crate::stage_two::runnable(&[text], &registry, &dut);
+        let mut engine = Engine::new(
+            plan,
+            Arc::new(registry),
+            Arc::new(dut),
+            fixtures::rehearsal_config(1000),
+        )
+        .unwrap();
+        let mut session = description();
+        let mut second = session.devices[0].clone();
+        second.name = name("device_b");
+        second.roles[0].role = name("b");
+        let a = &mut session.devices[0];
+        a.name = name("device_a");
+        a.roles[0].role = name("a1");
+        let mut a2 = a.roles[0].clone();
+        a2.role = name("a2");
+        a2.channels = vec!["2".into()];
+        a.roles.push(a2);
+        session.devices.push(second);
+        let response = engine.handle(Input::Safety(Box::new(SafetyInput::SessionOpened {
+            now: Nanos(0),
+            session,
+        })));
+        if !accepted {
+            assert!(
+                matches!(response,Err(EngineError::UnexpectedInput{detail}) if detail.contains("safe_order")),
+                "{order:?}"
+            );
+            continue;
+        }
+        let out = response.unwrap();
+        let delay_a = if order[0] == "b" { 11_100 } else { 0 };
+        let delay_b = if order[0] == "b" { 0 } else { 11_100 };
+        let entries = out
+            .iter()
+            .find_map(|e| match e {
+                Effect::Safety(SafetyEffect::StorePlan {
+                    device, entries, ..
+                }) if *device == name("device_a") => Some(entries),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| (e.channel.as_str(), e.delay_ms))
+                .collect::<Vec<_>>(),
+            [("2", delay_a), ("1", delay_a)]
+        );
+        let out = send(
+            &mut engine,
+            SafetyInput::PlanStored {
+                now: Nanos(0),
+                device: name("device_a"),
+                revision: 1,
+                outcome: ExchangeOutcome::Done,
+            },
+        );
+        assert!(out.iter().any(|e|matches!(e,Effect::Safety(SafetyEffect::StorePlan{device,entries,..}) if *device==name("device_b") && entries.len()==1 && entries[0].delay_ms==delay_b)));
     }
 }

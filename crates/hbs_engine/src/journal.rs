@@ -19,6 +19,15 @@ pub(crate) struct Authorization {
     intentions: VecDeque<(SessionChannel, JournalIntent)>,
 }
 
+impl Authorization {
+    pub(crate) fn not_sent(self, cx: &Context, detail: Detail) -> Effect {
+        Effect::Record(
+            self.line
+                .lost(None, cx.clock(), hbs_record::LineOutcome::NotSent, detail),
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Entry {
     serial: JournalSerial,
@@ -149,7 +158,18 @@ impl Run {
             .device(role)
             .ok_or_else(|| unexpected("authorized device disappeared"))?
             .generation;
-        session.refresh_plans(cx, &self.held, &energized, Some((role, cleared.member())))?;
+        if let Err(detail) =
+            session.refresh_plans(cx, &self.held, &energized, Some((role, cleared.member())))
+        {
+            out.push(Effect::Record(line.lost(
+                None,
+                cx.clock(),
+                hbs_record::LineOutcome::NotSent,
+                detail.clone(),
+            )));
+            self.emergency = Some(detail);
+            return Ok(());
+        }
         let mut intentions = VecDeque::new();
         if energizes {
             let mut live = self.journal.energized.clone();
@@ -207,10 +227,12 @@ impl Run {
             .iter()
             .find(|d| d.budget_ms.is_err() || (d.attempted && !d.storing && !d.stored));
         if let Some(device) = failed {
-            self.emergency = Some(reason(
-                "safe_plan_unstored",
-                device.description.name.as_str(),
-            ));
+            let detail =
+                device.budget_ms.as_ref().err().cloned().unwrap_or_else(|| {
+                    reason("safe_plan_unstored", device.description.name.as_str())
+                });
+            out.push(authorization.not_sent(cx, detail.clone()));
+            self.emergency = Some(detail);
             return Ok(());
         }
         let device = session
@@ -219,10 +241,12 @@ impl Run {
         if device.generation != authorization.generation
             || !session.permitted(authorization.cleared.role(), authorization.cleared.effect())
         {
-            self.emergency = Some(reason(
+            let detail = reason(
                 "authorization_invalidated",
                 "freshness or arming changed while waiting for durability",
-            ));
+            );
+            out.push(authorization.not_sent(cx, detail.clone()));
+            self.emergency = Some(detail);
             return Ok(());
         }
         if session.devices.iter().any(|d| !d.stored)
@@ -307,7 +331,6 @@ impl Run {
                 // A failed removal leaves the existing intention durable. It is never retried
                 // automatically; failed intention writes additionally block the awaiting call.
                 if matches!(pending.change, JournalChange::Intend(_)) {
-                    self.authorization = None;
                     self.emergency = Some(detail);
                 }
             }

@@ -77,11 +77,13 @@ impl Run {
                 if !session.armed() || session.idle_at.is_some_and(|at| now >= at) {
                     return Err(unexpected("keep cannot revive expired or absent arming"));
                 }
-                session.idle_at = Some(duration_deadline(
-                    now,
-                    cx.dut.idle_limit.as_ref(),
-                    crate::IDLE_LIMIT_MS,
-                )?);
+                if session.idle_at.is_some() {
+                    session.idle_at = Some(duration_deadline(
+                        now,
+                        cx.dut.idle_limit.as_ref(),
+                        crate::IDLE_LIMIT_MS,
+                    )?);
+                }
                 out.push(Effect::Record(EventBody::Arm(ArmEvent {
                     state: ArmState::Kept,
                     reason: None,

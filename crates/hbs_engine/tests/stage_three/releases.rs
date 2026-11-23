@@ -321,3 +321,81 @@ fn a_failed_new_release_plan_never_releases_the_energize_call() {
         )));
     }
 }
+
+/// K12: a previously representable plan becomes too large only when the
+/// uninterruptible action's grace is added. The normal input still drives safety.
+#[test]
+fn an_unrepresentable_revised_plan_records_refusal_and_finishes() {
+    let registry = registry();
+    let dut = dut_ecu_a();
+    let plan = crate::stage_two::runnable(
+        &["uses supply main
+
+test Held
+  main.on
+"],
+        &registry,
+        &dut,
+    );
+    let mut engine = Engine::new(
+        plan,
+        Arc::new(registry),
+        Arc::new(dut),
+        fixtures::rehearsal_config(1000),
+    )
+    .unwrap();
+    let mut session = description();
+    session.connections[0].latency_bound_ms = Some(u64::MAX / 1_000_000 - 11_000);
+    session.devices[0].declared_groups.clear();
+    session.devices[0].roles[0].groups.clear();
+    let roles = session.devices[0].roles.clone();
+    send(
+        &mut engine,
+        SafetyInput::SessionOpened {
+            now: Nanos(0),
+            session,
+        },
+    );
+    send(
+        &mut engine,
+        SafetyInput::PlanStored {
+            now: Nanos(0),
+            device: name("psu"),
+            revision: 1,
+            outcome: ExchangeOutcome::Done,
+        },
+    );
+    let out = send(
+        &mut engine,
+        SafetyInput::Arm {
+            now: Nanos(0),
+            request: ArmRequest {
+                human_requested: true,
+                permit: None,
+                fingerprint: digest('a'),
+                utc_seconds: 100,
+                approve_unreadable_protection: vec![],
+                approve_unverified_safety: vec![],
+            },
+        },
+    );
+    assert!(out.iter().any(
+        |e| matches!(e,Effect::Record(EventBody::Arm(a)) if a.state==hbs_record::ArmState::Armed)
+    ));
+    let out = engine
+        .handle(Input::Started {
+            now: Nanos(0),
+            opened: roles,
+        })
+        .unwrap();
+    assert!(!out.iter().any(|e| matches!(
+        e,
+        Effect::Call { .. } | Effect::Safety(SafetyEffect::StorePlan { .. })
+    )));
+    assert!(out.iter().any(|e|matches!(e,Effect::Record(EventBody::Action(a)) if a.verb==name("on") && a.outcome==ActionOutcome::Issued(hbs_record::LineOutcome::NotSent) && a.detail.as_ref().is_some_and(|d|d.kind=="safety_bound_unknown"))));
+    assert!(
+        out.iter()
+            .any(|e| matches!(e, Effect::Finished(RunEnd::Interrupted))),
+        "{out:?}"
+    );
+}

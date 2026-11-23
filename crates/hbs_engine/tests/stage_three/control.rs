@@ -369,3 +369,35 @@ fn a_teardown_observation_window_cannot_extend_its_absolute_deadline() {
     assert_eq!(now, Nanos(10_000_000_000));
     assert_eq!(last_deadline, Some(100));
 }
+
+/// A1 K20: one engine recovery session allocates the serials even across different roles.
+#[test]
+fn recovery_session_owns_numbers_and_only_validated_confirmation_reads() {
+    let registry = std_registry();
+    let supply = registry
+        .types()
+        .iter()
+        .find(|t| t.id.name.as_str() == "supply")
+        .unwrap();
+    let off = name("off");
+    let on = name("on");
+    assert!(
+        RecoveryConfirmation::for_plan(&name("main"), supply, None, &[&on], &[], registry.units())
+            .is_err()
+    );
+    let mut session = RecoverySession::new();
+    for (role, number) in [("first", 1), ("second", 2)] {
+        let role = name(role);
+        let confirm =
+            RecoveryConfirmation::for_plan(&role, supply, None, &[&off], &[], registry.units())
+                .unwrap()
+                .unwrap();
+        let call = session.call(&confirm).unwrap().into_parts();
+        assert_eq!(call.serial, CallSerial(number));
+        assert_eq!(call.role, role);
+        assert_eq!(call.kind, CallKind::Reading);
+        assert_eq!(call.member, name("output"));
+        assert_eq!(call.cause, CallCause::SafeConfirm);
+        assert!(call.args.is_empty());
+    }
+}

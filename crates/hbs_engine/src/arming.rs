@@ -131,6 +131,20 @@ impl Arming {
                     {
                         continue;
                     }
+                    if !cx
+                        .registry
+                        .pack_of_type(&kind.id)
+                        .is_some_and(|pack| pack.state == hbs_catalog::PackState::Product)
+                    {
+                        return Err(reason(
+                            "pack_not_allowed",
+                            format!(
+                                "{}.{}: protection or watchdog writes require a verified product type",
+                                opened.role.as_str(),
+                                verb.name.as_str()
+                            ),
+                        ));
+                    }
                     let mut bounds = Vec::new();
                     let mut desired = Vec::new();
                     let declared = if description.protection_readback {
@@ -358,7 +372,7 @@ impl Arming {
         cx: &Context,
         operation: Operation,
         reply: &CallReply,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Option<Name>, EngineError> {
         let (index, prior, restore) = match operation {
             Operation::Health(_) => {
                 return Err(unexpected("health cannot be answered by a device call"));
@@ -381,7 +395,7 @@ impl Arming {
                         format!("protection write: {reply:?}"),
                     ));
                 }
-                return Ok(());
+                return Ok(None);
             }
         };
         let check = &mut self.checks[index];
@@ -390,7 +404,7 @@ impl Arming {
                 "protection_unconfirmed",
                 format!("protection read: {reply:?}"),
             ));
-            return Ok(());
+            return Ok(None);
         };
         let kind = cx.kind(&check.role)?;
         let reading = check
@@ -485,8 +499,9 @@ impl Arming {
         ));
         if let Some(failure) = failure {
             self.fail(reason("protection_unconfirmed", failure));
+            return Ok(None);
         }
-        Ok(())
+        Ok((check.watchdog && !prior && !restore).then(|| check.role.clone()))
     }
 }
 

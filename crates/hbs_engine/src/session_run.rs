@@ -373,9 +373,13 @@ impl Run {
         }
         let operation = operation.clone();
         arming.pending = None;
-        arming.answer(cx, operation, &reply)?;
+        let watchdog = arming.answer(cx, operation, &reply)?;
         self.now = at.end;
         let mut out = Vec::new();
+        if let Some(role) = watchdog {
+            self.session_mut()?
+                .confirm_watchdog(&role, at.end, &mut out)?;
+        }
         self.advance_arming(cx, &mut out)?;
         self.advance(cx, &mut out)?;
         Ok(out)
@@ -395,6 +399,7 @@ impl Run {
             }
             let Some(operation) = arming.next() else {
                 if let Some(mut detail) = arming.failure {
+                    session.stop_kicks();
                     detail.text = Some(arming.notes.join("; "));
                     arm_refused(cx, self.now, detail, out);
                     // Failed restoration never confers authority; safety work follows in the
@@ -407,6 +412,7 @@ impl Run {
                     }
                 } else {
                     session.arm_complete(
+                        matches!(self.stage, Stage::Unstarted),
                         cx,
                         self.now,
                         reason("arming_checks", arming.notes.join("; ")),
@@ -551,6 +557,11 @@ impl Run {
                 },
             )));
         }
+        if self.authorization.is_some()
+            && let Some(detail) = detail
+        {
+            self.emergency = Some(detail);
+        }
         Ok(())
     }
 
@@ -619,9 +630,9 @@ impl Run {
             self.emergency = Some(reason(why.as_str(), "session duration expired"));
             return Ok(());
         }
-        if session.armed() && session.kick_at.is_some_and(|at| now >= at) {
+        if session.kick_at.is_some_and(|at| now >= at) {
             for device in &session.devices {
-                if session.has_group(&device.description, "watchdog") {
+                if device.watchdog_confirmed {
                     out.push(Effect::Safety(SafetyEffect::Kick {
                         device: device.description.name.clone(),
                     }));

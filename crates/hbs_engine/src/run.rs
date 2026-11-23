@@ -468,6 +468,9 @@ impl Run {
         cx: &Context,
         input: Input,
     ) -> Result<Vec<Effect>, EngineError> {
+        if self.is_finished() {
+            return Err(EngineError::AlreadyFinished);
+        }
         if let Input::Safety(input) = input {
             return self.safety_input(cx, *input);
         }
@@ -501,9 +504,6 @@ impl Run {
                 return self.arming_reply(cx, serial, reply, at);
             }
             return Err(unexpected("an arming exchange is outstanding"));
-        }
-        if self.is_finished() {
-            return Err(EngineError::AlreadyFinished);
         }
         let mut out = Vec::new();
         if matches!(self.stage, Stage::Unstarted) {
@@ -605,6 +605,11 @@ impl Run {
                 return Err(unexpected("Started differs from the opened session"));
             }
             self.opened = session.opened.clone();
+            if !self.expire_session(cx, out)
+                && let Some(session) = &mut self.session
+            {
+                session.idle_at = None;
+            }
         }
         if cx.plan.selected().is_empty() {
             self.stage = Stage::Finished;
@@ -986,8 +991,10 @@ impl Run {
         if matches!(&line, CallLine::Action { .. })
             && let Some(session) = &mut self.session
         {
-            session.refresh_plans(cx, &self.held, &self.energized, None)?;
-            session.store_plans(self.now, out)?;
+            match session.refresh_plans(cx, &self.held, &self.energized, None) {
+                Ok(()) => session.store_plans(self.now, out)?,
+                Err(detail) => self.emergency = Some(detail),
+            }
             session.invalidate_all()?;
             self.identified = false;
         }
