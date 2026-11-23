@@ -68,6 +68,23 @@ impl MachineStore {
         })
     }
 
+    /// Revoke exactly the admission inspected by an interactive caller.
+    pub fn disable_current_pack(&self, expected: &TrustEntry) -> Result<(), StoreError> {
+        transaction(&self.root, FileKind::Trust, |data| {
+            let Data::Trust(record) = data else {
+                return Err(wrong_kind(&self.root, FileKind::Trust));
+            };
+            let Some(i) = record.entries.iter().position(|e| e == expected) else {
+                return Err(conflict(
+                    &self.root,
+                    FileKind::Trust,
+                    "pack admission changed",
+                ));
+            };
+            record.entries.remove(i);
+            Ok(())
+        })
+    }
     pub fn disable_pack(
         &self,
         pack: &TypeName,

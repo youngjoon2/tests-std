@@ -13,6 +13,8 @@ pub struct TrustEntry {
     pub place: PackPlace,
     pub digest: Digest,
     pub interpreter: Option<PathBuf>,
+    /// An explicit development admission for this exact project pack directory.
+    pub development_folder: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

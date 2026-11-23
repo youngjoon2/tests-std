@@ -14,6 +14,7 @@ use std::{
 };
 
 pub(crate) enum Command {
+    ManagePack(Box<c::PackAction>),
     Manual(Box<c::ManualRequest>),
     Observe(c::BenchConnection),
     Discover(c::DiscoveryQuery),
@@ -46,6 +47,7 @@ impl Command {
     }
 }
 pub(crate) enum Response {
+    Pack(c::PackReport),
     Manual(c::ManualResult),
     Monitoring(c::BenchConnection),
     Discovery(c::DiscoveryResult),

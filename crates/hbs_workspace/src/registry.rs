@@ -359,6 +359,28 @@ impl Registries {
     }
 
     /// The current state; the same `Arc` until the next `RegistryEvent::Changed`.
+    /// The loaded place for this registry entry. No directory is enumerated on the UI thread.
+    pub fn pack_folder(
+        &self,
+        pack: &hbs_catalog::PackEntry,
+        place: hbs_catalog::PackPlace,
+    ) -> Option<PathBuf> {
+        use hbs_catalog::PackPlace;
+        if !pack.places.contains(&place) {
+            return None;
+        }
+        let id = pack.id.as_str();
+        match place {
+            PackPlace::Product => Some(self.places.product.join(id)),
+            PackPlace::User => Some(self.places.user()?.join(id).join(&pack.version)),
+            PackPlace::Project => match self.published.as_ref()?.project_file() {
+                ProjectFileState::Read(file) => {
+                    Some(project_pack_place(file.path.parent()?).join(id))
+                }
+                _ => None,
+            },
+        }
+    }
     pub fn state(&self) -> Arc<RegistryState> {
         Arc::clone(&self.state)
     }
@@ -577,7 +599,7 @@ fn build(
     let mut parts = loaded.parts;
     let trust_problem = supply
         .trust_root()
-        .and_then(|root| apply_trust(&mut parts, root).err())
+        .and_then(|root| apply_trust(&mut parts, root, project_place.as_deref()).err())
         .map(Arc::new);
     // The command files of the pack groups, kept before the parts are built (27.30 item 9).
     let group_files: Vec<_> = parts
@@ -760,8 +782,9 @@ fn pack_group_file(part: &GroupFilePart) -> Option<PackGroupFile> {
 fn apply_trust(
     parts: &mut hbs_catalog::RegistryParts,
     root: &Result<crate::StoreRoot, crate::StoreError>,
+    project_place: Option<&Path>,
 ) -> Result<(), crate::StoreError> {
-    use hbs_machine_store::read::{PackCandidate, TrustReader, pack_states};
+    use hbs_machine_store::read::{PackCandidate, TrustReader, pack_states_in_project};
     let root = root.as_ref().map_err(Clone::clone)?;
     let record = TrustReader::open(root.clone())?.read_trust()?;
     let mut indexes = Vec::new();
@@ -788,7 +811,11 @@ fn apply_trust(
             digest: digest.clone(),
         });
     }
-    for (index, state) in indexes.into_iter().zip(pack_states(&record, &candidates)?) {
+    for (index, state) in
+        indexes
+            .into_iter()
+            .zip(pack_states_in_project(&record, &candidates, project_place)?)
+    {
         parts.packs[index].state = state.state;
     }
     Ok(())

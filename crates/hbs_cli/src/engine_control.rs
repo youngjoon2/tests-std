@@ -545,7 +545,8 @@ fn serve(
                         }
                         (
                             Some(
-                                method @ (c::Method::Discover
+                                method @ (c::Method::ManagePack
+                                | c::Method::Discover
                                 | c::Method::Inspect
                                 | c::Method::Connect
                                 | c::Method::Arm
@@ -559,7 +560,10 @@ fn serve(
                             Some(id),
                         ) => match &bench {
                             None => Some(reject(&server, id, c::ErrorKind::Unsupported, None)),
-                            Some(_) if method == c::Method::Connect && active.is_some() => {
+                            Some(_)
+                                if matches!(method, c::Method::Connect | c::Method::ManagePack)
+                                    && active.is_some() =>
+                            {
                                 Some(reject(&server, id, c::ErrorKind::Busy, None))
                             }
                             Some(service) => {
@@ -568,6 +572,9 @@ fn serve(
                                         body(&message).map(|req| Command::Manual(Box::new(req)))
                                     }
                                     c::Method::Observe => body(&message).map(Command::Observe),
+                                    c::Method::ManagePack => {
+                                        body(&message).map(|v| Command::ManagePack(Box::new(v)))
+                                    }
                                     c::Method::Discover => body(&message).map(Command::Discover),
                                     c::Method::Inspect => body(&message).map(Command::Inspect),
                                     c::Method::Connect => body(&message).map(Command::Connect),
@@ -867,6 +874,7 @@ fn serve(
             Ready::Bench(service::Update::Reply(id, response)) => Some(match *response {
                 service::Response::Manual(result) => respond(&server, &id, &result),
                 service::Response::Monitoring(connection) => respond(&server, &id, &connection),
+                service::Response::Pack(data) => respond(&server, &id, &data),
                 service::Response::Discovery(data) => respond(&server, &id, &data),
                 service::Response::Observation(data) => respond(&server, &id, &data),
                 service::Response::Error(kind, detail) => reject(&server, &id, kind, Some(detail)),

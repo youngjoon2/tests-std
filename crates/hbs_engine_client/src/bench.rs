@@ -18,6 +18,10 @@ pub trait BenchControl {
 }
 
 impl EngineControl {
+    pub fn manage_pack(&self, data: &c::PackAction) -> Reply<c::PackReport> {
+        self.bench_reply(c::Method::ManagePack, data, Lane::Normal)
+    }
+
     fn bench_reply<T: Body + Send + 'static>(
         &self,
         method: c::Method,

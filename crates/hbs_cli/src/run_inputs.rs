@@ -256,6 +256,16 @@ pub(crate) fn input_digest(inputs: &Inputs) -> Digest {
     run_inputs_digest(&digests.as_inputs())
 }
 
+/// Mark the execution when a selected pack has a project development admission.
+pub(crate) fn pack_flags(registry: &Registry) -> Vec<String> {
+    registry
+        .packs()
+        .iter()
+        .any(|p| p.selected && p.state == hbs_catalog::PackState::Development)
+        .then(|| hbs_record::RunFlag::DevelopmentPack.as_str().to_string())
+        .into_iter()
+        .collect()
+}
 /// The header's `packs` (20.8): every selected pack of the registry, in its order, with the
 /// state it was used in; then one entry for each place the run did not read, in the order of
 /// the problems. A pack that was not selected is in no entry: it was not used.

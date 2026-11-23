@@ -84,6 +84,21 @@ pub(super) fn preflight(
             limit.as_ref().map(quantity),
         ));
     }
+    for pack in selection
+        .registry
+        .snapshot
+        .registry
+        .packs()
+        .iter()
+        .filter(|p| p.selected && p.state == hbs_catalog::PackState::Development)
+    {
+        items.push(observed(
+            K::PackTrust,
+            S::Engine,
+            named(pack.id.as_str()),
+            Some(text(pack.state.as_str())),
+        ));
+    }
     let unguarded = dut
         .allow_unguarded
         .iter()

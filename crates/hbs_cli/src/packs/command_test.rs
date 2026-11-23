@@ -102,7 +102,12 @@ pub(super) fn pinned_for_test(
             t.pack == pack.manifest.id
                 && t.version == pack.manifest.version
                 && t.place == place
-                && t.digest == pack.digest
+                && match &t.development_folder {
+                    Some(folder) => {
+                        place == hbs_catalog::PackPlace::Project && folder == &pack.found.folder
+                    }
+                    None => t.digest == pack.digest,
+                }
         })
         .ok_or_else(|| {
             bad(

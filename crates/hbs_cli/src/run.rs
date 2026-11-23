@@ -678,7 +678,7 @@ fn header(of: &HeaderOf<'_>, run: &str) -> Header {
                 driver: None,
             })
             .collect(),
-        flags: Vec::new(),
+        flags: run_inputs::pack_flags(&of.inputs.snapshot.registry),
         packs: run_inputs::packs(&of.inputs.snapshot.registry),
         units: of.simulator.units.clone(),
         selection: run_inputs::selection(&of.request.selection),

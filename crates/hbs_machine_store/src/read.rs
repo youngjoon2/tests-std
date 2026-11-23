@@ -110,6 +110,14 @@ pub fn pack_states(
     record: &TrustRecord,
     found: &[PackCandidate],
 ) -> Result<Vec<PackTrustState>, StoreError> {
+    pack_states_in_project(record, found, None)
+}
+
+pub fn pack_states_in_project(
+    record: &TrustRecord,
+    found: &[PackCandidate],
+    project_place: Option<&std::path::Path>,
+) -> Result<Vec<PackTrustState>, StoreError> {
     use hbs_catalog::PackState;
     let mut entries = std::collections::HashMap::new();
     for entry in &record.entries {
@@ -118,7 +126,7 @@ pub fn pack_states(
             entry.version,
             crate::codec::place_text(entry.place),
         );
-        if entries.insert(key, &entry.digest).is_some() {
+        if entries.insert(key, entry).is_some() {
             return Err(StoreError::Format {
                 file: PathBuf::from(crate::format::FileKind::Trust.filename()),
                 detail: "repeated trust key".to_owned(),
@@ -136,8 +144,18 @@ pub fn pack_states(
             );
             let state = match entries.get(&key) {
                 None => PackState::NotEnabled,
-                Some(digest) if **digest == candidate.digest => PackState::Enabled,
-                Some(_) => PackState::Changed,
+                Some(entry) => match &entry.development_folder {
+                    Some(folder)
+                        if candidate.place == hbs_catalog::PackPlace::Project
+                            && project_place
+                                .is_some_and(|p| p.join(candidate.pack.as_str()) == *folder) =>
+                    {
+                        PackState::Development
+                    }
+                    Some(_) => PackState::NotEnabled,
+                    None if entry.digest == candidate.digest => PackState::Enabled,
+                    None => PackState::Changed,
+                },
             };
             PackTrustState {
                 candidate: candidate.clone(),

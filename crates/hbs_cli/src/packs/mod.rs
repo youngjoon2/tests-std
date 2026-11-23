@@ -11,6 +11,7 @@ use std::{
 
 pub(crate) mod command;
 mod command_test;
+pub(crate) mod management;
 mod projection;
 mod testing;
 mod trust;

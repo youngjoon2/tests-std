@@ -135,7 +135,7 @@ impl<'a> DriverPackage<'a> {
     ) -> Result<Option<PinnedDriver>, CliError> {
         let admission = match self.state {
             PackState::Product => AdapterAdmission::ProductVerified,
-            PackState::Enabled => AdapterAdmission::PackEnabled,
+            PackState::Enabled | PackState::Development => AdapterAdmission::PackEnabled,
             PackState::ProductUnverified => AdapterAdmission::ProductUnverified,
             state => AdapterAdmission::NotAllowed(hbs_schema::Detail {
                 kind: "pack_not_allowed".into(),

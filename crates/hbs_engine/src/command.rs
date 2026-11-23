@@ -201,7 +201,10 @@ impl Run {
             || !cx.registry.packs().iter().any(|p| {
                 p.selected
                     && &p.id == pack
-                    && matches!(p.state, PackState::Product | PackState::Enabled)
+                    && matches!(
+                        p.state,
+                        PackState::Product | PackState::Enabled | PackState::Development
+                    )
             })
             || !matches_args(cx, def, &call.args, call.roles)
         {

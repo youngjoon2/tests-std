@@ -1,0 +1,103 @@
+use super::*;
+use gpui::TestAppContext;
+use hbs_station::PackPin;
+const FOLDER: &str = "C:/example/project/packs/example";
+fn report() -> PackReport {
+    PackReport {
+        pin: PackPin {
+            id: "example".into(),
+            version: "1.0.0".into(),
+            digest: format!("sha256:{}", "a".repeat(64)),
+        },
+        folder: FOLDER.into(),
+        place: "project".into(),
+        state: "not_enabled".into(),
+        license: "MIT".into(),
+        argv: vec![vec!["C:/example/runtime.exe".into(), "entry.py".into()]],
+        files: vec!["entry.py".into()],
+        transports: vec!["loopback".into()],
+        verification: vec!["base · 선언됨".into()],
+        digest_exclusions: vec!["외부 인터프리터".into()],
+        needs_interpreter: true,
+        sandbox: false,
+        conflict: None,
+    }
+}
+#[gpui::test]
+fn authorization_requires_the_reviewed_folder_exact_id_and_a_current_confirmation(
+    cx: &mut TestAppContext,
+) {
+    let (panel, w) = cx.add_window_view(|w, cx| {
+        let look = cx.new(|cx| UiAppearance::defaults(w, cx));
+        let mut p = PacksPanel::new(look.clone(), 0, cx);
+        p.controls = Some(Controls::new(&look, 2, w, cx));
+        p
+    });
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            let c = p.controls.as_ref().unwrap();
+            c.folder
+                .update(cx, |v, cx| v.set_value(FOLDER, w, cx))
+                .unwrap();
+            c.interpreter
+                .update(cx, |v, cx| v.set_value("C:/example/runtime.exe", w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+    w.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            assert!(p.action(Op::Enable, cx).is_err());
+            p.show_report(report(), cx);
+            p.controls
+                .as_ref()
+                .unwrap()
+                .id
+                .update(cx, |v, cx| v.set_value("Example", w, cx))
+                .unwrap();
+            assert!(p.action(Op::Enable, cx).is_err());
+            p.controls
+                .as_ref()
+                .unwrap()
+                .id
+                .update(cx, |v, cx| v.set_value("example", w, cx))
+                .unwrap();
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, cx| {
+        panel.update(cx, |p, cx| {
+            p.request(Op::Enable, cx);
+            let first = p.confirmation.clone().unwrap();
+            for literal in [
+                "sha256:",
+                "MIT",
+                "runtime.exe",
+                "entry.py",
+                "loopback",
+                "선언됨",
+                "해시 범위 밖",
+                "샌드박스 없음",
+            ] {
+                assert!(first.text.contains(literal), "{literal}");
+            }
+            assert_eq!(first.action.expected, Some(report().pin));
+            p.resolve_confirmation(&first, false, cx);
+            assert!(p.confirmation.is_none());
+            assert!(!p.busy);
+            p.request(Op::Develop, cx);
+            let stale = p.confirmation.clone().unwrap();
+            p.invalidate(cx);
+            p.resolve_confirmation(&stale, true, cx);
+            assert!(p.confirmation.is_none());
+            assert!(p.report.is_none());
+            assert!(!p.busy);
+            let mut conflict = report();
+            conflict.conflict = Some("팩 충돌".into());
+            p.show_report(conflict, cx);
+            assert!(p.action(Op::Enable, cx).is_err());
+            assert!(p.action(Op::Install, cx).is_err());
+            assert!(p.action(Op::Disable, cx).is_ok());
+        })
+    });
+}

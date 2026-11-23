@@ -1,30 +1,96 @@
-//! Pack manager projection. A selection is tied to the digest shown to the user.
+//! Installed packs and explicitly chosen folders. The resident engine owns writes.
+mod manager;
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Window, div,
-    prelude::*,
+    App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Subscription,
+    Window, div, prelude::*,
 };
-use hbs_catalog::{PackEntry, RegistrySnapshot};
-use hbs_ui::{UiAppearance, list::VirtualList};
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use hbs_catalog::{PackEntry, PackPlace, PackState, RegistrySnapshot};
+use hbs_station::{Known, PackAction, PackOperation as Op, PackReport, Station};
+use hbs_ui::{
+    Button, InputTextStyle, TextInput, TextInputEvent, UiAppearance,
+    list::{ListSelection, VirtualList},
+};
+use hbs_workspace::{ProjectFileState, Registries, RegistryEvent, RegistryState};
+pub use manager::PackConfirmation;
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
+#[derive(Clone)]
+struct Item {
+    label: SharedString,
+    pack: Option<(usize, PackPlace)>,
+}
+fn state(s: PackState) -> &'static str {
+    match s {
+        PackState::Product => "제품 자리(확인됨)",
+        PackState::ProductUnverified => "제품 자리(미검증)",
+        PackState::Development => "개발 중",
+        PackState::Changed => "허용 뒤 바뀜",
+        PackState::NotEnabled => "허용 안 됨",
+        PackState::Enabled => "허용 기록",
+    }
+}
+fn place_name(place: PackPlace) -> &'static str {
+    match place {
+        PackPlace::Product => "제품",
+        PackPlace::User => "사용자",
+        PackPlace::Project => "프로젝트",
+    }
+}
 pub struct PacksPanel {
     list: Entity<VirtualList>,
-    rows: Rc<RefCell<Arc<[SharedString]>>>,
+    rows: Rc<RefCell<Arc<[Item]>>>,
     registry: Option<Arc<RegistrySnapshot>>,
+    look: Entity<UiAppearance>,
+    tab: isize,
+    controls: Option<manager::Controls>,
+    station: Option<Entity<Station>>,
+    registries: Option<Entity<Registries>>,
+    project: Option<PathBuf>,
+    subscriptions: Vec<Subscription>,
+    report: Option<Arc<PackReport>>,
+    details: Entity<VirtualList>,
+    detail: Rc<RefCell<Arc<[SharedString]>>>,
+    busy: bool,
+    revision: u64,
+    message: Option<SharedString>,
+    after_reload: Option<(Option<PathBuf>, String)>,
+    pending_read: Option<(u64, PackAction)>,
+    confirmation: Option<PackConfirmation>,
 }
 impl PacksPanel {
     pub fn new(look: Entity<UiAppearance>, tab: isize, cx: &mut Context<Self>) -> Self {
-        let rows = Rc::new(RefCell::new(Arc::<[SharedString]>::default()));
+        let rows = Rc::new(RefCell::new(Arc::<[Item]>::default()));
         let visible = rows.clone();
         let list = cx.new(|cx| {
             VirtualList::new(
                 0,
                 "표시할 팩 없음",
-                look,
+                look.clone(),
                 tab,
-                move |index, _, _, _| {
+                move |i, _, _, _| {
                     div()
-                        .children(visible.borrow().get(index).cloned())
+                        .children(visible.borrow().get(i).map(|r| r.label.clone()))
+                        .into_any_element()
+                },
+                cx,
+            )
+        });
+        let detail = Rc::new(RefCell::new(Arc::<[SharedString]>::default()));
+        let lines = detail.clone();
+        let details = cx.new(|cx| {
+            VirtualList::new(
+                0,
+                "선택한 팩의 상세 없음",
+                look.clone(),
+                tab + 12,
+                move |i, _, _, _| {
+                    div()
+                        .children(lines.borrow().get(i).cloned())
                         .into_any_element()
                 },
                 cx,
@@ -34,43 +100,179 @@ impl PacksPanel {
             list,
             rows,
             registry: None,
+            look,
+            tab,
+            controls: None,
+            station: None,
+            registries: None,
+            project: None,
+            subscriptions: vec![],
+            report: None,
+            details,
+            detail,
+            busy: false,
+            revision: 0,
+            message: None,
+            after_reload: None,
+            pending_read: None,
+            confirmation: None,
         }
     }
-    pub fn set_registry(&mut self, registry: Arc<RegistrySnapshot>, cx: &mut Context<Self>) {
-        if self
-            .registry
-            .as_ref()
-            .is_some_and(|old| Arc::ptr_eq(old, &registry))
-        {
+    pub fn bind(
+        &mut self,
+        station: Entity<Station>,
+        reg: Entity<Registries>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.controls = Some(manager::Controls::new(&self.look, self.tab + 1, w, cx));
+        self.station = Some(station.clone());
+        self.registries = Some(reg.clone());
+        self.subscriptions.push(cx.subscribe_in(
+            &reg,
+            w,
+            |v, _, RegistryEvent::Changed(s), w, cx| v.registry_event(s, w, cx),
+        ));
+        self.subscriptions.push(
+            cx.subscribe(&station, |v, _, e: &hbs_station::StationEvent, cx| {
+                v.station_event(e, cx)
+            }),
+        );
+        self.subscriptions.push(cx.subscribe_in(
+            &self.list,
+            w,
+            |v, _, e: &ListSelection, w, cx| {
+                let item = v.rows.borrow().get(e.index).and_then(|r| r.pack);
+                let path = item.and_then(|(i, place)| {
+                    let pack = v.registry.as_ref()?.registry.packs().get(i)?;
+                    v.registries.as_ref()?.read(cx).pack_folder(pack, place)
+                });
+                v.invalidate(cx);
+                if let (Some(path), Some(c)) = (path, &v.controls) {
+                    let Some(path) = path.to_str() else {
+                        v.message = Some("UTF-8 팩 경로 필요".into());
+                        cx.notify();
+                        return;
+                    };
+                    if let Err(e) = c.folder.update(cx, |f, cx| f.set_value(path, w, cx)) {
+                        v.message = Some(e.to_string().into());
+                    }
+                }
+            },
+        ));
+        self.registry_event(&reg.read(cx).state(), w, cx);
+    }
+    fn registry_event(&mut self, s: &RegistryState, w: &mut Window, cx: &mut Context<Self>) {
+        match s {
+            RegistryState::Ready(r) => {
+                self.project = match r.project_file() {
+                    ProjectFileState::Read(file) => file.path.parent().map(Path::to_path_buf),
+                    _ => None,
+                };
+                self.set_registry(Arc::new(r.snapshot().clone()), cx);
+                let selection = self.after_reload.take();
+                if r.trust_problem().is_none()
+                    && let Some((project, folder)) = selection
+                    && project == self.project
+                    && let Some(c) = &self.controls
+                {
+                    if c.folder.read(cx).value() != folder
+                        && let Err(e) = c
+                            .folder
+                            .update(cx, |edit, cx| edit.set_value(&folder, w, cx))
+                    {
+                        self.message = Some(e.to_string().into());
+                        cx.notify();
+                        return;
+                    }
+                    cx.defer_in(w, move |v, _, cx| {
+                        if !v.busy
+                            && v.project == project
+                            && v.controls
+                                .as_ref()
+                                .is_some_and(|c| c.folder.read(cx).value() == folder)
+                        {
+                            v.request(Op::Inspect, cx);
+                        }
+                    });
+                }
+                if let Some(reason) = r.trust_problem() {
+                    self.message = Some(format!("허용 기록을 읽지 못함 · {reason:?}").into());
+                    cx.notify();
+                }
+            }
+            other => {
+                self.invalidate(cx);
+                self.registry = None;
+                self.project = None;
+                self.list.update(cx, |l, cx| l.set_count(0, cx));
+                self.message = Some(match other {
+                    RegistryState::Loading { .. } => "찾는 중".into(),
+                    unknown => format!("이 버전이 모르는 레지스트리 상태 · {unknown:?}").into(),
+                });
+                cx.notify();
+            }
+        }
+    }
+    pub fn set_registry(&mut self, reg: Arc<RegistrySnapshot>, cx: &mut Context<Self>) {
+        if self.registry.as_ref().is_some_and(|r| Arc::ptr_eq(r, &reg)) {
             return;
         }
-        let rows: Vec<SharedString> = registry
-            .registry
-            .packs()
-            .iter()
-            .map(|pack| {
-                format!(
-                    "{} {} · {} · {}",
-                    pack.id.as_str(),
-                    pack.version,
-                    pack.state.as_str(),
-                    pack.license
-                )
-                .into()
-            })
-            .collect();
-        let count = rows.len();
-        *self.rows.borrow_mut() = rows.into();
-        self.registry = Some(registry);
-        self.list.update(cx, |list, cx| list.set_count(count, cx));
-        cx.notify();
+        self.invalidate(cx);
+        self.list.update(cx, |l, cx| {
+            l.clear_selection(cx);
+            l.set_count(0, cx)
+        });
+        self.registry = Some(reg.clone());
+        let source = reg.clone();
+        let work = cx.background_spawn(async move {
+            let mut rows: Vec<_> = source
+                .registry
+                .packs()
+                .iter()
+                .enumerate()
+                .flat_map(|(i, p)| {
+                    p.places.iter().map(move |place| Item {
+                        label: format!(
+                            "{} {} · {} · {} · {} · {}",
+                            p.id.as_str(),
+                            p.version,
+                            place_name(*place),
+                            state(p.state),
+                            p.license,
+                            p.digest.as_str()
+                        )
+                        .into(),
+                        pack: Some((i, *place)),
+                    })
+                })
+                .collect();
+            rows.extend(source.registry.problems().iter().map(|p| Item {
+                label: format!("레지스트리 · {p:?}").into(),
+                pack: None,
+            }));
+            Arc::<[Item]>::from(rows)
+        });
+        cx.spawn(async move |v, cx| {
+            let rows = work.await;
+            let _ = v.update(cx, |v, cx| {
+                if v.registry.as_ref().is_some_and(|r| Arc::ptr_eq(r, &reg)) {
+                    let n = rows.len();
+                    *v.rows.borrow_mut() = rows;
+                    v.list.update(cx, |l, cx| l.set_count(n, cx));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
     pub fn selected(&self, cx: &App) -> Option<&PackEntry> {
-        self.registry
-            .as_ref()?
-            .registry
-            .packs()
-            .get(self.list.read(cx).selected()?)
+        let (i, _) = self
+            .rows
+            .borrow()
+            .get(self.list.read(cx).selected()?)?
+            .pack?;
+        self.registry.as_ref()?.registry.packs().get(i)
     }
 }
 impl Focusable for PacksPanel {
@@ -79,7 +281,15 @@ impl Focusable for PacksPanel {
     }
 }
 impl Render for PacksPanel {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.list.clone()
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(div().min_h_0().flex_1().child(self.list.clone()))
+            .children(self.controls_view(cx))
+            .children(self.message.clone())
+            .child(div().min_h_0().flex_1().child(self.details.clone()))
     }
 }

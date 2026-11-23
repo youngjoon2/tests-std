@@ -586,7 +586,10 @@ impl Session {
         self.check_identities()?;
         for state in &self.devices {
             let device = &state.description;
-            if !matches!(device.pack_state, PackState::Product | PackState::Enabled) {
+            if !matches!(
+                device.pack_state,
+                PackState::Product | PackState::Enabled | PackState::Development
+            ) {
                 return Err(reason(
                     "pack_not_allowed",
                     format!("{}: {}", device.name.as_str(), device.pack_state.as_str()),

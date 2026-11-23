@@ -4,6 +4,7 @@ use super::*;
 mod exchange_faults;
 mod manual;
 mod opening;
+mod packs;
 mod protection;
 mod protection_faults;
 mod safety;

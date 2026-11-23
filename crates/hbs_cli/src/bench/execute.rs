@@ -88,6 +88,18 @@ pub(crate) fn execute(
         plan,
         mut header,
     } = prepared;
+    if header
+        .flags
+        .iter()
+        .any(|f| f == hbs_record::RunFlag::DevelopmentPack.as_str())
+    {
+        return refused(
+            host,
+            header,
+            "pack-not-allowed",
+            "개발 중 팩으로 무인 허가 사용 불가".into(),
+        );
+    }
     super::before_lock(root, host.err)?;
     let registry = Arc::clone(&inputs.snapshot.registry);
     let fitted =

@@ -210,10 +210,26 @@ fn trust(raw: &RawValue) -> Result<TrustEntry, String> {
             other => return Err(format!("unknown pack place {other}")),
         },
         digest: object.digest("listed_digest")?,
+        development_folder: object
+            .0
+            .remove("development_folder")
+            .map(parse::<String>)
+            .transpose()?
+            .map(PathBuf::from),
         interpreter: object
             .get::<Option<String>>("interpreter_path")?
             .map(PathBuf::from),
     };
+    if let Some(path) = &entry.development_folder
+        && (entry.place != PackPlace::Project
+            || !path.is_absolute()
+            || path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || path.file_name().and_then(|s| s.to_str()) != Some(entry.pack.as_str()))
+    {
+        return Err("development admission needs an absolute project pack directory".to_owned());
+    }
     if entry
         .interpreter
         .as_ref()
@@ -577,7 +593,11 @@ pub(crate) fn encode(data: &Data) -> Result<Vec<u8>, String> {
         Data::Trust(record) => {
             let entries: Result<Vec<_>, String> = record.entries.iter().map(|entry| {
                 let interpreter = entry.interpreter.as_ref().map(|path| path.to_str().ok_or_else(|| "interpreter path is not UTF-8".to_owned())).transpose()?;
-                Ok(json!({"pack_name":entry.pack.as_str(),"pack_version":version_text(entry.version),"pack_place":place_text(entry.place),"listed_digest":entry.digest.as_str(),"interpreter_path":interpreter}))
+                let mut value=json!({"pack_name":entry.pack.as_str(),"pack_version":version_text(entry.version),"pack_place":place_text(entry.place),"listed_digest":entry.digest.as_str(),"interpreter_path":interpreter});
+                if let Some(path)=&entry.development_folder{
+                    value["development_folder"]=json!(path.to_str().ok_or("development folder is not UTF-8")?);
+                }
+                Ok(value)
             }).collect();
             json!({"store_revision":FORMAT_REVISION,"admissions":entries?})
         }

@@ -597,7 +597,10 @@ fn bench_wiring(plan: &Plan, input: &PreflightInput<'_>, bench: &Bench, found: &
                 found.refuse(PreflightKind::DriverTypeMismatch, None, subject.clone());
                 continue;
             };
-            if !matches!(pack.state, PackState::Product | PackState::Enabled) {
+            if !matches!(
+                pack.state,
+                PackState::Product | PackState::Enabled | PackState::Development
+            ) {
                 found.refuse(
                     PreflightKind::DriverNotEnabled,
                     None,

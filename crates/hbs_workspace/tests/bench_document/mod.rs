@@ -103,7 +103,7 @@ fn selecting_a_driver_requires_a_product_or_an_exact_machine_approval() {
         (PackState::Enabled, true, "허용 기록"),
         (PackState::ProductUnverified, false, "제품 자리(미검증)"),
         (PackState::NotEnabled, false, "허용 안 됨"),
-        (PackState::Development, false, "개발 중"),
+        (PackState::Development, true, "개발 중"),
         (PackState::Changed, false, "허용 뒤 바뀜"),
     ] {
         let mut d = driver();

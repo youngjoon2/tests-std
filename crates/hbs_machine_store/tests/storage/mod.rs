@@ -476,3 +476,66 @@ fn incomplete_energize_records_are_format_errors_and_cannot_be_overwritten() {
     );
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn development_only_projects_its_exact_project_path_after_payload_edits() {
+    use hbs_catalog::{PackPlace, PackState};
+    use hbs_machine_store::{
+        fixtures,
+        read::{PackCandidate, pack_states_in_project},
+    };
+    let mut record = fixtures::trust_record();
+    let entry = &mut record.entries[0];
+    let folder = std::path::Path::new("C:/example/project/packs");
+    entry.development_folder = Some(folder.join(entry.pack.as_str()));
+    let candidate = PackCandidate {
+        pack: entry.pack.clone(),
+        version: entry.version,
+        place: PackPlace::Project,
+        digest: hbs_schema::fixtures::digest('b'),
+    };
+    let states = |place| {
+        pack_states_in_project(&record, std::slice::from_ref(&candidate), place).unwrap()[0].state
+    };
+    assert_eq!(states(Some(folder)), PackState::Development);
+    assert_eq!(states(None), PackState::NotEnabled);
+    assert_eq!(
+        states(Some(std::path::Path::new("C:/example/other/packs"))),
+        PackState::NotEnabled
+    );
+}
+
+#[test]
+fn development_spelling_is_optional_in_existing_records_and_cannot_escape_the_project() {
+    let (temp, root) = scratch();
+    put_hand(&root);
+    let file = root.as_path().join(FileKind::Trust.filename());
+    let hand = include_str!("../../../../fixtures/s5/store/development.json");
+    fs::write(&file, hand).unwrap();
+    let read = TrustReader::open(root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap();
+    assert_eq!(
+        read.entries[0].development_folder.as_deref(),
+        Some(std::path::Path::new(
+            "C:/example/project/packs/example.device"
+        ))
+    );
+    writer(&root).enable_pack(read.entries[0].clone()).unwrap();
+    let saved = TrustReader::open(root.clone())
+        .unwrap()
+        .read_trust()
+        .unwrap();
+    assert_eq!(read, saved);
+    for bad in [
+        hand.replace("\"project\",", "\"user\","),
+        hand.replace("C:/example/project/", "relative/"),
+        hand.replace("packs/example.device", "packs/../example.device"),
+    ] {
+        fs::write(&file, bad.as_bytes()).unwrap();
+        assert!(TrustReader::open(root.clone()).is_err());
+        assert_eq!(fs::read(&file).unwrap(), bad.as_bytes());
+    }
+    fs::remove_dir_all(temp).unwrap();
+}

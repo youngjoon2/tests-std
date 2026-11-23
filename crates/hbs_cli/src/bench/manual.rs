@@ -334,7 +334,7 @@ impl Idle {
             input_digest,
             inputs,
             roles: Vec::new(),
-            flags: Vec::new(),
+            flags: crate::run_inputs::pack_flags(registry),
             packs: crate::run_inputs::packs(registry),
             units: registry
                 .pack_units()

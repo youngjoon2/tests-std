@@ -369,6 +369,21 @@ impl Arming {
         without_watchdog: bool,
         already_armed: bool,
     ) -> Result<(), Detail> {
+        if cx
+            .registry
+            .packs()
+            .iter()
+            .any(|p| p.selected && p.state == hbs_catalog::PackState::Development)
+            || session
+                .devices
+                .iter()
+                .any(|d| d.description.pack_state == hbs_catalog::PackState::Development)
+        {
+            return Err(reason(
+                "pack_not_allowed",
+                "개발 중 팩은 무인 허가로 사용할 수 없음",
+            ));
+        }
         for device in &session.devices {
             let desc = &device.description;
             if !desc.safety_verified()

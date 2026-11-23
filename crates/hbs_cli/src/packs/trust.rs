@@ -3,7 +3,7 @@ use crate::{CliError, Install, PackEnableCode, PackEnableRequest, PackListCode, 
 use hbs_bench::{CommandEntry, DriverBody, RunSpec};
 use hbs_catalog::{PackPlace, PackState};
 use hbs_machine_store::{
-    read::{PackCandidate, StoreRoot, TrustEntry, TrustReader, pack_states},
+    read::{PackCandidate, StoreRoot, TrustEntry, TrustReader, pack_states_in_project},
     write::MachineStore,
 };
 use std::{
@@ -18,7 +18,7 @@ fn version(version: hbs_bench::Version) -> String {
     format!("{}.{}.{}", version.major, version.minor, version.patch)
 }
 
-fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Project)>, CliError> {
+pub(super) fn project(start: &Path) -> Result<Option<(PathBuf, hbs_bench::Project)>, CliError> {
     let start = absolute(start)?;
     let root =
         hbs_files::find_project(&start).map_err(|error| bad(&start, format!("{error:?}")))?;
@@ -193,6 +193,7 @@ fn enable_inner(
             version: pack.manifest.version,
             place,
             digest: pack.digest.clone(),
+            development_folder: None,
             interpreter: request.interpreter.clone(),
         })
         .map_err(machine)?;
@@ -240,7 +241,7 @@ fn list_inner(
     };
     let mut parts =
         hbs_files::load_registry(&places, project.as_ref().map(|(_, project)| project), &[]);
-    apply_trust(&mut parts, root)?;
+    apply_trust(&mut parts, root, places.project.as_deref())?;
     for part in &parts.packs {
         if let Some(manifest) = &part.manifest {
             let status = match part.state {
@@ -281,6 +282,7 @@ fn list_inner(
 pub(crate) fn apply_trust(
     parts: &mut hbs_catalog::RegistryParts,
     root: &StoreRoot,
+    project_place: Option<&Path>,
 ) -> Result<(), CliError> {
     let trust = TrustReader::open(root.clone())
         .map_err(machine)?
@@ -301,7 +303,8 @@ pub(crate) fn apply_trust(
             place: part.place,
             digest: digest.clone(),
         };
-        let states = pack_states(&trust, &[candidate]).map_err(machine)?;
+        let states =
+            pack_states_in_project(&trust, &[candidate], project_place).map_err(machine)?;
         part.state = states
             .first()
             .ok_or_else(|| bad(root.as_path(), "팩 신뢰 상태 없음"))?

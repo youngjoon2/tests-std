@@ -542,6 +542,7 @@ fn identity_pack_and_permit_failures_cannot_start_protection_calls() {
         (1, "pack_not_allowed"),
         (2, "permit_expired"),
         (3, "permit_binding_mismatch"),
+        (4, "pack_not_allowed"),
     ] {
         let mut description = description();
         let mut request = request();
@@ -551,6 +552,9 @@ fn identity_pack_and_permit_failures_cannot_start_protection_calls() {
         }
         if change == 1 {
             description.devices[0].pack_state = PackState::ProductUnverified;
+        }
+        if change == 4 {
+            description.devices[0].pack_state = PackState::Development;
         }
         if change >= 2 {
             request.human_requested = false;
@@ -1914,4 +1918,20 @@ fn interactive_debug_keep_replaces_the_deadline_and_a_step_at_expiry_only_starts
         engine.debug_position().unwrap().state,
         DebugPhase::StopRequested
     );
+}
+
+#[test]
+fn a_human_can_arm_a_development_device_but_cannot_issue_a_permit_for_it() {
+    let (engine, _) = interactive_wait();
+    let mut spec = description();
+    spec.devices[0].pack_state = PackState::Development;
+    let mut engine = opened_in(engine, spec);
+    arm_with_readback(&mut engine, Nanos(0));
+    for bypass_watchdog in [false, true] {
+        let refusal = engine
+            .permit_binding(Nanos(0), &request(), 101, bypass_watchdog, None)
+            .unwrap_err();
+        assert_eq!(refusal.kind, "pack_not_allowed");
+        assert!(refusal.text.unwrap().contains("개발 중"));
+    }
 }

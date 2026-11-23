@@ -493,7 +493,7 @@ impl Loader<'_, '_> {
             &[],
         );
         if let Some(root) = root {
-            crate::packs::apply_trust(&mut parts, root)?;
+            crate::packs::apply_trust(&mut parts, root, given(PackPlace::Project).as_deref())?;
         }
         let group_parts: Vec<(PackPlace, String, Option<TypeName>, _)> = parts
             .packs

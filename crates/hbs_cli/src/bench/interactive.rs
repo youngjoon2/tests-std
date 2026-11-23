@@ -43,6 +43,9 @@ pub(super) fn serve(
         };
         let Request { id, command } = *req;
         let result = match command {
+            Command::ManagePack(action) => {
+                crate::packs::management::apply(&action, install, root).map(Response::Pack)
+            }
             Command::Discover(query) => {
                 let current = selected
                     .as_ref()

@@ -43,6 +43,7 @@ fn install_pack(case: &Case, manifest: &str, reported: &str) -> PathBuf {
         },
         place: PackPlace::Project,
         digest: digest.clone(),
+        development_folder: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();
@@ -290,6 +291,7 @@ fn native_probe_requires_current_pack_trust_and_opens_the_peer_in_safe_only_mode
         version: hbs_bench::Version::parse("1.0.0").unwrap(),
         place: PackPlace::Project,
         digest,
+        development_folder: None,
         interpreter: None,
     });
     f::write_trust(&case.root, &trust).unwrap();
