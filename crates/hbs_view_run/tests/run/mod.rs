@@ -1,4 +1,5 @@
 #![cfg(test)]
+mod second_stop;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext};
 use hbs_runs::{Phase, RunScope, fixtures};
@@ -47,6 +48,11 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
             Phase::StopRequested,
             "정지 요청됨",
         ),
+        (
+            fixtures::second_stop_requested(),
+            Phase::StopRequested,
+            "정지 요청됨",
+        ),
         (fixtures::ended(), Phase::Ended, "끝남"),
         (fixtures::outcome_unknown(), Phase::Ended, "결과 불명"),
     ] {
@@ -88,10 +94,18 @@ fn run_panel_keeps_the_simulation_source_frames_and_separate_stop_states(cx: &mu
             frame.dut.as_ref(),
             Some(&current.request.profile_chain[0].path)
         );
+        // Stop stays on after the first accepted stop: the second one skips cleanup (ux 7).
+        let second = current.stops == hbs_runs::AcceptedStops::SkippingCleanup;
         assert_eq!(
             frame.stop == Some(ActionState::Enabled),
-            phase == Phase::Running
+            phase == Phase::Running || (phase == Phase::StopRequested && !second)
         );
+        if second {
+            assert_eq!(
+                frame.stop,
+                Some(ActionState::Unavailable("정지가 이미 요청됨".into()))
+            );
+        }
         assert!(
             matches!(frame.start,Some(ActionState::Unavailable(ref reason)) if !reason.is_empty())
         );

@@ -1,6 +1,7 @@
 use hbs_record::{EventBody, ExitCode, fixtures as record};
 use hbs_runs::{
-    EndCause, EntryState, FrameKind, HistoryState, Known, Phase, ResultsError, fixtures,
+    AcceptedStops, EndCause, EntryState, FrameKind, HistoryState, Known, Phase, ResultsError,
+    fixtures,
 };
 use std::fs;
 
@@ -15,6 +16,21 @@ fn every_snapshot_distinguishes_acknowledgement_from_results_and_uncertainty() {
     assert_eq!(stopped.phase, Phase::StopRequested);
     assert!(stopped.outcome.is_none());
     assert_eq!(stopped.frames, running.frames);
+    // The phase is the same after the first and the second accepted stop; the stops tell them
+    // apart.
+    let skipping = fixtures::second_stop_requested()
+        .current
+        .expect("second stop requested");
+    assert_eq!(
+        [running.stops, stopped.stops, skipping.stops],
+        [
+            AcceptedStops::None,
+            AcceptedStops::Cleanup,
+            AcceptedStops::SkippingCleanup
+        ]
+    );
+    assert_eq!(skipping.phase, Phase::StopRequested);
+    assert_eq!(skipping.frames, running.frames);
     assert_eq!(
         running.frames.iter().map(|f| &f.kind).collect::<Vec<_>>(),
         [

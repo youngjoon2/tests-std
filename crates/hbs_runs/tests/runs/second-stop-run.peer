@@ -1,0 +1,15 @@
+hbs-transcript 1 control · run that is not a debug run · the accepted stop, then the second stop that skips cleanup (S7-STOP3)
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"}}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"*"},"targets":["simulated"]}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"run.start","params":{"tests":[{"path":"*","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"profile_chain":[{"path":"*","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}],"input_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","target":"simulated","selection":{"tests":[],"tags":[]},"output_parent":"*"}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"status":"started","target":"simulated","run":"00000001","directory":"*","started_utc":"20260101T000000Z"}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"run.stop","params":{"run":"*"}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"status":"requested"}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"run.stop","params":{"run":"*"}}
+< {"error":{"code":106,"message":"invalid request","data":{"kind":"invalid_request","detail":"example"}},"id":"rpc:4","jsonrpc":"2.0"}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"run.stop","params":{"run":"*"}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"status":"requested"}}
+> {"jsonrpc":"2.0","method":"engine.heartbeat","params":{}}
+< {"jsonrpc":"2.0","method":"run.finished","params":{"target":"simulated","run":"00000001","exit_code":2,"complete":true,"directory":"*"}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"engine.shutdown","params":{}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{}}

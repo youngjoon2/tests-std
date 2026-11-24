@@ -96,6 +96,7 @@ fn view(
         id: RunId(1),
         request: Arc::new(request()),
         phase,
+        stops: AcceptedStops::None,
         frames: frames.into(),
         folder: folder.map(Arc::from),
         outcome: outcome.map(Arc::new),
@@ -150,12 +151,19 @@ fn running_frames(leaf_line: u32) -> Vec<Frame> {
     });
     frames
 }
+/// The engine accepted the person's first stop: the run goes through cleanup.
 pub fn stop_requested() -> RunsSnapshot {
-    let mut snapshot = running();
-    if let Some(current) = &mut snapshot.current {
-        Arc::make_mut(current).phase = Phase::StopRequested;
-    }
-    snapshot
+    stopping(AcceptedStops::Cleanup)
+}
+/// The engine accepted the second stop as well: the run skips cleanup.
+pub fn second_stop_requested() -> RunsSnapshot {
+    stopping(AcceptedStops::SkippingCleanup)
+}
+fn stopping(stops: AcceptedStops) -> RunsSnapshot {
+    let mut view = running_view();
+    view.phase = Phase::StopRequested;
+    view.stops = stops;
+    from_view(view)
 }
 pub fn ended() -> RunsSnapshot {
     snapshot(
