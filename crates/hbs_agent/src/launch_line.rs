@@ -1,3 +1,4 @@
+use crate::{WorkspaceError, filesystem};
 use hbs_rpc::RawValue;
 use std::{ffi::OsString, path::PathBuf};
 
@@ -58,6 +59,17 @@ pub struct Line {
     pub meta: Option<Box<RawValue>>,
     pub isolation_options: Vec<String>,
     pub details: LaunchDetails,
+    home_base: Option<PathBuf>,
+}
+impl Line {
+    /// Worker-only. A probe never creates directories. Preparation preserves
+    /// all existing contents and never gives the home to conversation cleanup.
+    pub fn check_home(&self, create: bool) -> Result<(), WorkspaceError> {
+        if let Some(base) = &self.home_base {
+            filesystem::persistent_directory(base, HOME_PARTS, create)?;
+        }
+        Ok(())
+    }
 }
 impl Agent {
     pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Copilot];
@@ -131,6 +143,7 @@ impl Agent {
                     dedicated_home: home,
                 },
             },
+            home_base: base,
         })
     }
 }
