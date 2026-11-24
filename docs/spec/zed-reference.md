@@ -496,7 +496,7 @@ hbstudio의 설정은 `quality-rules.md` 2장의 표에 있는 여덟 개뿐이�
 
 | Zed 설정 | Zed 근거 | hbstudio | 이유 |
 |---|---|---|---|
-| 에이전트 실행 파일 경로 | `agent_servers.<id>.command` (`Z:docs/src/reference/all-settings.md:7124-7151`) | 둔다. 경로는 다섯이다: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot(설정 2~5, 9) | 레지스트리의 Claude 어댑터 exe는 `CLAUDE_CODE_EXECUTABLE`이 있으면 그것을, 없으면 같은 폴더의 `claude.exe`만 쓰고 없으면 오류다(claude-agent-acp v0.107.2 `src/claude-cli.ts`, `src/binary-entry.ts`). codex-acp는 `node.exe` + entry + `@openai/codex` 패키지이고 `CODEX_PATH`로 CLI를 바꾼다(README). 그래서 Codex는 경로가 셋이다(ADR 0022의 7). Claude와 Copilot의 경로가 어댑터를 가리키는지 CLI를 가리키는지는 [미정]이다(ux.md 10절) |
+| 에이전트 실행 파일 경로 | `agent_servers.<id>.command` (`Z:docs/src/reference/all-settings.md:7124-7151`) | 둔다. 경로는 다섯이다: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot(설정 2~5, 9) | 레지스트리의 Claude 어댑터 exe는 `CLAUDE_CODE_EXECUTABLE`이 있으면 그것을, 없으면 같은 폴더의 `claude.exe`만 쓰고 없으면 오류다(claude-agent-acp v0.107.2 `src/claude-cli.ts`, `src/binary-entry.ts`). codex-acp는 `node.exe` + entry + `@openai/codex` 패키지이고 `CODEX_PATH`로 CLI를 바꾼다(README). 그래서 Codex는 경로가 셋이다(ADR 0022의 7). Claude는 ACP 어댑터 exe, Copilot은 네이티브 CLI exe를 지정한다(ux.md 10절) |
 | 테마 모드 system / light / dark | `theme.mode`, 기본 system (`Z:assets/settings/default.json:5-13`) | 둔다(설정 6) | gpui가 OS 밝기 모드를 알려 준다(`window.appearance()`). system은 OS를 따르고, 바뀌면 재시작 없이 따라간다(ux.md 9절) |
 | 테마 선택(One 밖의 테마) | `theme.light`, `theme.dark`, 테마 확장 | 두지 않는다 | 테마가 한 쌍뿐이면 고를 것이 없다(ux.md 9절, ST-3). 여러 테마는 확장 체계를 전제한다 |
 | UI 글꼴 크기 | `ui_font_size` 16, 6–100 | 둔다(설정 7) | Zed에서는 1rem = `ui_font_size`라 화면 전체의 크기 조절이 된다. 화면 종류와 무관하게 의미가 있고(가독성, 고해상도), 한글 가독성에 직접 걸린다 |
@@ -602,7 +602,7 @@ ux.md 11절은 이 절이 Zed의 설정 창보다 앞선다고 정했다. 규칙
 - 인증 실패·한도 초과·연결 끊김이 화면에 어떻게 보이는지는 미확인이다.
 - **hbstudio 쪽.** 턴 종료 이유와 알림의 심각도를 원문 값과 한국어 설명으로 보인다. 인증이 필요하면 "쓸 수 없음(벤더 CLI에서 로그인 필요)"이다(ux.md 8.1절). 모르는 값은 "이 버전이 모르는 값"으로 보인다(ux.md 3절, FB-2).
 
-**사용량.** ACP `usage_update`(`used`, `size` 필수, `cost` 선택)로 온다. 외부 에이전트는 통합에 따라 보내기도 하고 보내지 않기도 한다(`Z:docs/src/ai/agent-panel.md:29`). hbstudio 쪽: 오지 않으면 "제공 안 됨"으로 보인다(ux.md 8.1절, FB-5).
+**사용량.** ACP `usage_update`(`used`, `size` 필수, `cost` 선택)로 온다. 외부 에이전트는 통합에 따라 보내기도 하고 보내지 않기도 한다(`Z:docs/src/ai/agent-panel.md:29`). hbstudio 쪽: 오지 않으면 "알 수 없음"으로 보인다(ux.md 8.1절, FB-5).
 
 **알림**
 - `notify_when_agent_waiting`: 기본 `primary_screen`. 값은 `all_screens`/`never`도 있다. 응답이 끝났을 때와 도구 확인이 필요할 때 OS 알림을 띄운다.
@@ -652,6 +652,8 @@ ux.md 11절은 이 절이 Zed의 설정 창보다 앞선다고 정했다. 규칙
   | GitHub Copilot | `github-copilot-cli` | npx `@github/copilot@1.0.112`, 인자 `--acp` |
 
   값은 latest 색인에서 읽었고 바뀔 수 있다.
+
+6단계에서 Windows 설정 대상과 실행 인자를 다시 대조했다. Claude 어댑터 0.107.2의 릴리스 진입점은 함께 배포된 CLI의 디렉터리를 등록한다. Copilot은 네이티브 CLI에 `--acp`를 주면 기본 전송이 stdio다. 사용자 설정의 MCP 상속과 실제 로그인에 대한 확인은 4.5절과 소유자 점검에 남는다. [Claude 릴리스 진입점](https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.107.2/src/binary-entry.ts) · [같은 판의 CLI 선택](https://github.com/agentclientprotocol/claude-agent-acp/blob/v0.107.2/src/claude-cli.ts) · [GitHub CLI의 ACP 참조](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server)
 
 **로그인**
 - Claude Agent는 스레드에서 `/login`으로 한다. Zed Agent에 넣은 API 키는 외부 에이전트에 자동으로 적용되지 않는다(`Z:docs/src/ai/external-agents.md:43-45`).
@@ -728,7 +730,7 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 | 도구 카드 | 편집·터미널 카드 기본 펼침 | 에이전트가 알린 종류와 상태를 아이콘 + 문구로 보인다. 카드 안의 diff는 "에이전트 보고"이고 변경 제안이 아니다 | 카드 모양은 [출발점]이다 |
 | 변경 검토 | 입력란 위 막대 + 검토 탭, hunk 단위 | 입력란 위 요약 막대와 "변경 검토 열기", step 단위 | 막대와 키는 같다. 단위가 다르다(4.3절) |
 | 알림 | OS 알림 켬, 소리 끔 | 창이 뒤에 있을 때 권한 확인이 필요해지거나 턴이 끝나면 OS 알림을 띄운다. 소리는 내지 않는다. 설정은 없다 | 동작은 같다([출발점]). 설정이 없는 것이 다르다 |
-| 사용량 | 입력란 근처 | 에이전트가 보내면 입력란 근처에 보인다. 보내지 않으면 "제공 안 됨"이다 | 같다([출발점]) |
+| 사용량 | 입력란 근처 | 에이전트가 보내면 입력란 근처에 보인다. 보내지 않으면 "알 수 없음"이다 | 같다([출발점]) |
 | 기록 | 사이드바, 보관, 가져오기 | 두지 않는다. 창을 닫으면 대화가 끝난다(ADR 0018의 결과) | 다르다 |
 | MCP | Zed MCP 전달 + 에이전트 자체 MCP | 넘기는 MCP 서버는 조회 전용 지식 통로뿐이다. 에이전트가 자기 설정의 MCP 서버를 함께 띄우는 것은 막는다고 확인되지 않았다 | 다르다. 4.5절 |
 | 패널 자리 | 기본 왼쪽 | 보조 영역(오른쪽 열의 아래). ux.md 1절의 [출발점] | 다르다 |
@@ -899,7 +901,7 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 | 조사 때 열려 있던 것 | 지금 정한 곳 |
 |---|---|
 | 설정 목록에 테마 모드와 글꼴 크기 둘을 더하는가 | 더했다. 설정은 여덟이다(`quality-rules.md` 2장, ADR 0022의 6) |
-| 에이전트 경로가 어댑터를 가리키는가 CLI를 가리키는가, 경로 하나로 충분한가 | Codex는 경로가 셋이다(ADR 0022의 7). Claude와 Copilot은 [미정]이다(ux.md 10절) |
+| 에이전트 경로가 어댑터를 가리키는가 CLI를 가리키는가, 경로 하나로 충분한가 | Codex는 경로가 셋이다(ADR 0022의 7). Claude는 어댑터, Copilot은 CLI를 지정한다(ux.md 10절) |
 | 자식 프로세스에 넘기는 고정 인자와 환경 변수가 설정인가 | 아니다(`quality-rules.md` ST-7, ADR 0022의 7) |
 | 잘못된 모양 설정을 기본값으로 그려도 되는가 | 된다. 오류가 풀릴 때까지 그 사실을 보인다(`quality-rules.md` 3장의 예외와 ST-6, ADR 0018의 결과) |
 | 변경 비교의 "추가"에 success와 값이 같은 `created` 색을 쓰는가 | 쓸 수 있다. 판정은 아이콘 + 문구로 구분한다(ux.md 3절, ADR 0018의 결과) |
