@@ -124,7 +124,7 @@ crate hbs_schema
 보호 집합(대소문자를 가리지 않는다): 모든 `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`, 모든 `clippy.toml`, `.cargo/**`, `tools/**`, `ops/**`, `AGENTS.md`, `CLAUDE.md`, `.gitattributes`, `docs/process/**`, `docs/design/**`, `docs/adr/**`.
 
 - 경로에는 앞의 `/`, 드라이브, `.`이나 `..` 구간, 공백, 대괄호와 중괄호를 쓰지 않는다.
-- `legacy\` 안에 쓰는 꾸러미는 그 경로도 범위 파일에 적는다. gate의 `paths` 단계는 `legacy\`도 본다.
+- gate는 어느 폴더도 예외로 두지 않는다. 모든 단계가 트리의 모든 파일을 같은 규칙으로 본다(S7-T).
 - `crate` 항목이 작업공간 크레이트가 아니면 `layers` 단계에서 실패한다.
 - 범위 파일의 오류는 한꺼번에 나열되고 gate는 빌드 전에 `inputs` 단계에서 멈춘다.
 
@@ -265,7 +265,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 - **작업공간 전체에 걸친 파일.** `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`, `.cargo/`가 바뀌면 핵심 gate가 알림을 찍는다. 핵심 gate는 그래도 고른 크레이트만 본다. 나머지는 전체 gate가 본다.
 - **단계 골격 표지.** `scans`는 `.rs` 파일의 `NotInThisStage`를 매번 센다. `-Mode full -StageEnd`는 하나라도 남아 있으면 실패한다.
 - **정책의 출처.** 계층 정책, `deny.toml`, 훑기 도구는 실행한 `gate.ps1`이 든 저장소의 것을 쓴다. `-Tree`는 검사할 작업 트리만 정한다. 그래서 주도 세션은 인수 점검에서 main의 사본으로 다시 돌린다.
-- **`legacy\`.** `paths`를 뺀 모든 단계의 밖이다.
+- **폴더 예외 없음.** 어느 단계도 폴더를 건너뛰지 않는다. 크레이트는 훑기가 덮지 않는 파일(저장소 밖, git이 무시하는 것, `target\` 아래)을 컴파일하지 못한다(S7-T).
 - **빌드.** gate의 cargo 단계는 모두 빌드 토큰을 거친다: 자리 둘, 작업 수 2, 디스크 여유 확인, `CARGO_INCREMENTAL=0`. 자리가 없으면 기다린다.
 - **gate 자체 시험.** gate, 훑기 도구, 토큰 스크립트, hook, `ops\worktree.ps1`을 고친 꾸러미는 아래도 돌린다. gpui를 빌드하지 않는다. 마지막 줄은 `[test-gate] PASS (...)`이거나 `[test-gate] FAIL (...)`이다.
 

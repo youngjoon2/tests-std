@@ -2047,7 +2047,7 @@ ADR 0030은 3단계를 위한 결정이다. 같은 원칙을 6단계에도 쓴�
 | "지원 드라이버로 싣는 것은 소유자가 검증한 것뿐" | 확인표의 결과(F7.8), 최종 문서 | 설계 4장 |
 | std 팩 라이선스 자리표시 `LicenseRef-hbstudio`(기한 없음) | 최종 문서와 공개 전 소유자 물음(OD-7.12) | inv 4절, S2-C 결정 23절의 15 |
 | 한글 글꼴의 라이선스(확인표 1차 뒤 소유자 몫, 기한 없음) | 공개 전 소유자 물음(OD-7.12) | inv 4절, S2-CG 결정 4절 |
-| `NotSupportedYet` 단계 끝 허용 목록(`stageEndCrates`). 2단계 뒤 남은 곳은 `hbs_plan`(코드 명령)과 `hbs_cli`(3단계 명령)뿐이다 | 7단계 끝 `-StageEnd`(OD-7.11) | inv 4절, `names.json` |
+| `NotSupportedYet` 단계 끝 허용 목록(`stageEndCrates`). 2단계 뒤 남은 곳은 `hbs_plan`(코드 명령)과 `hbs_cli`(3단계 명령)뿐이었다. 7단계 앞에 목록을 비웠다(S7-T) | 7단계 끝 `-StageEnd`(OD-7.11) | inv 4절, `names.json` |
 | 4~7단계 재결정 | S7-P0 | ADR 0026 결정 4 |
 | 장비 목록(O1 둘째 부분) | 확인표의 장비와 기술 파일의 근거 | ADR 0030 결정 7, 15장, BOARD |
 

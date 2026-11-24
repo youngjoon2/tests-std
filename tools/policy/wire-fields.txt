@@ -1,7 +1,7 @@
 # Wire field names (design chapter 11, rule 5: transmitted field names live only in hbs_wire).
 #
 # One name per line; '#' starts a comment. tools/gate.ps1 (stage 'scans') fails when a Rust string
-# literal outside crates/hbs_wire/ (and outside legacy/) is exactly one of these names, or contains
+# literal outside crates/hbs_wire/ is exactly one of these names, or contains
 # it as a quoted key ("name" or \"name\"). Fixture data files (.json, .jsonl, ...) are not Rust
 # string literals and are not scanned: hand-written golden transcripts stay possible.
 #

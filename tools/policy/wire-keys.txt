@@ -5,7 +5,7 @@
 #   <name>            a wire field name; it holds no white space, quote or backslash
 #   except <crate>    a workspace crate whose files are not checked against the names here
 # tools/gate.ps1 (stage 'scans') fails when a Rust string literal outside crates/hbs_wire/ (and
-# outside legacy/ and the excepted crates) holds one of these names as a JSON key: quoted ("name"
+# outside the excepted crates) holds one of these names as a JSON key: quoted ("name"
 # or \"name\") and followed by a colon, white space between them allowed (a JSON object assembled
 # by hand), or when a string literal that is the name is followed by the token ':' (a key in a
 # macro such as serde_json::json!). The bare word stays free: "id" or "type" alone is not refused,

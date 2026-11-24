@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 15
+Instruction-Rev: 16
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -48,7 +48,7 @@ Instruction-Rev: 15
 - 화면을 읽는 도구(스크린샷, 창 목록, 창 상태). 눈으로 봐야 하는 것은 "소유자 확인 필요"로 보고한다.
 - `brief.md`가 명시하지 않은 실제 AI 에이전트(Claude, Codex, Copilot) 실행.
 - `.cmd`·`.bat` 실행, 셸 문자열 조립, PATH 탐색. 네이티브 exe, `node.exe <entry.js>`, 팩이 선언한 인터프리터만 argv로 띄운다.
-- `legacy\` 밖에서 옛 실행 도구의 이름과 옛 어휘(`tools/policy/names.json`).
+- 옛 실행 도구의 이름과 옛 어휘(`tools/policy/names.json`). 트리의 어느 폴더에서도 금지다.
 - 다른 세션이나 창에 메시지와 입력 보내기.
 
 ## 5. 모듈 지도와 의존 규칙
