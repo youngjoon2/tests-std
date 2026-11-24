@@ -86,6 +86,7 @@ pub(super) struct Runtime {
     selected: Vec<Attached>,
     context: Option<ReviewContext>,
     editing: bool,
+    rebasing: Vec<(DocumentId, hbs_text::Revision)>,
 }
 fn attach_kind(path: &Path) -> Option<ReviewKind> {
     Some(match kind_of(path) {
@@ -113,7 +114,19 @@ impl Assembly {
         }
     }
     pub(super) fn assist_events(&self, cx: &mut Context<Self>) -> Vec<Subscription> {
-        let mut subs = Vec::new();
+        let docs = self.models.documents.clone();
+        let mut subs =
+            vec![
+                cx.subscribe(&docs, |s, _, event: &hbs_workspace::DocumentEvent, cx| {
+                    if matches!(
+                        event,
+                        hbs_workspace::DocumentEvent::Changed { .. }
+                            | hbs_workspace::DocumentEvent::Closed { .. }
+                    ) {
+                        s.refresh_review_revisions(cx);
+                    }
+                }),
+            ];
         if let Some(p) = self.conversation_panel() {
             subs.push(cx.subscribe(&p, |s, _, e: &ConversationAction, cx| {
                 if let Err(e) = s.chat(e, cx) {

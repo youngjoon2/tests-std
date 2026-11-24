@@ -241,3 +241,120 @@ fn projected_profile_sends_only_public_values_and_maps_accepted_changes_to_origi
         Err(ReviewRefusal::ProtectedKey(_))
     ));
 }
+
+#[test]
+fn new_table_and_test_headers_cannot_leave_their_children_in_another_parent() {
+    let (buffer, p) = input(b"[var]\nx=1\n", b"[var]\nx=1\n[role.extra]\ntype='relay'\n");
+    let doc = ReviewedDocument::prepare(p, ReviewKind::DutProfile, checked).unwrap();
+    assert_eq!(doc.units.len(), 1);
+    assert!(matches!(
+        &doc.units[0].assessment,
+        Err(ReviewRefusal::ProtectedKey(_))
+    ));
+    assert!(matches!(
+        doc.select(doc.base().id, buffer.revision(), Selection::All, checked),
+        Err(ReviewRefusal::NoSelection)
+    ));
+    let old = b"hbt 1\ntest A\n  step one\n    wait 1 s\n";
+    let new = b"hbt 1\ntest A\n  step one\n    wait 1 s\ntest B\n  step two\n    wait 2 s\n";
+    let (mut buffer, p) = input(old, new);
+    let doc = ReviewedDocument::prepare(p, ReviewKind::Script, checked).unwrap();
+    assert_eq!(doc.units.len(), 1);
+    let choice = doc
+        .select(doc.base().id, buffer.revision(), Selection::All, checked)
+        .unwrap();
+    buffer.apply_at(choice.revision, &choice.patches).unwrap();
+    assert_eq!(buffer.snapshot().as_bytes(), new);
+}
+
+#[test]
+fn array_element_values_and_added_elements_each_form_one_unit() {
+    let old = b"[[rule]]\nwhen=[\n 'a',\n 'b',\n]\n";
+    let new = b"[[rule]]\nwhen=[\n 'c',\n 'd',\n]\n[[rule]]\nname='extra'\n";
+    let (mut buffer, p) = input(old, new);
+    let doc = ReviewedDocument::prepare(p, ReviewKind::Simulation, checked).unwrap();
+    assert_eq!(doc.units.len(), 2);
+    for unit in doc.units.iter() {
+        assert!(unit.assessment.is_ok(), "{:?}", unit.assessment);
+    }
+    let choice = doc
+        .select(
+            doc.base().id,
+            buffer.revision(),
+            Selection::One {
+                index: 0,
+                confirmed: false,
+            },
+            checked,
+        )
+        .unwrap();
+    buffer.apply_at(choice.revision, &choice.patches).unwrap();
+    assert_eq!(
+        buffer.snapshot().as_bytes(),
+        b"[[rule]]\nwhen=[\n 'c',\n 'd',\n]\n"
+    );
+    let (_, p) = input(b"[[x]]\nk=1\n[[x]]\nk=2\n", b"[[x]]\nk=1\n[[x]]\nk=3\n");
+    let old = parse_toml(p.base.as_bytes()).unwrap();
+    let new = parse_toml(p.target.as_bytes()).unwrap();
+    let keys = profile_edit((&old, p.base.as_bytes()), (&new, p.target.as_bytes())).unwrap();
+    assert!(
+        keys.iter()
+            .any(|k| k.path == ["x", "[1]", "k"] && !k.permitted)
+    );
+}
+
+#[test]
+fn changing_an_open_revision_keeps_its_review_visible_and_disables_every_accept() {
+    use crate::{ReviewFile, ReviewSnapshot};
+    let (mut buffer, p) = input(b"[var]\nx=1\n", b"[var]\nx=2\n");
+    let id = p.id;
+    let doc = ReviewedDocument::prepare(p, ReviewKind::DutProfile, checked).unwrap();
+    let mut frame = ReviewSnapshot::prepare(vec![ReviewFile {
+        id,
+        name: "Example".into(),
+        comparison: Ok(doc),
+    }]);
+    assert!(frame.bulk_available && frame.rows[0].selectable);
+    let previous = buffer.revision();
+    buffer
+        .apply(&[Patch {
+            range: hbs_text::ByteRange { start: 8, end: 9 },
+            text: "3".into(),
+        }])
+        .unwrap();
+    assert!(frame.invalidate_revisions(|_| Some(buffer.revision())));
+    assert!(!frame.bulk_available && !frame.rows[0].selectable && frame.rows[0].stale);
+    assert_eq!(frame.rows[0].after.as_ref(), "x=2\n");
+    assert!(
+        frame.rows[0]
+            .notes
+            .iter()
+            .any(|(caption, _)| caption.english == "Stale" && caption.korean == "낡음")
+    );
+    assert!(!frame.invalidate_revisions(|_| Some(previous)));
+    assert!(!frame.rows[0].selectable);
+}
+
+#[test]
+fn selecting_only_a_child_of_an_omitted_header_fails_the_reparsed_membership_check() {
+    let (_, p) = input(b"[var]\nx=1\n", b"[var]\nx=1\n[role.extra]\ntype='relay'\n");
+    let start = p.base.as_bytes().len();
+    let changes = [hbs_text::ChangedLines {
+        before: hbs_text::ByteRange { start, end: start },
+        after: p.target.lines()[3].range,
+    }];
+    let patch = changes[0].patch(&p.target).unwrap();
+    let target = layout(ReviewKind::DutProfile, &p.target).unwrap();
+    assert!(matches!(
+        assess(
+            &p,
+            &target,
+            &changes,
+            &[patch],
+            ReviewKind::DutProfile,
+            None,
+            &mut checked
+        ),
+        Err(ReviewRefusal::DifferentParent)
+    ));
+}

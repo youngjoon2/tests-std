@@ -28,7 +28,7 @@ impl Check {
         let mut assessment = Assessment {
             unresolved: self
                 .context
-                .check_review_data(path, text)
+                .check_review_data(path, &attachment.base.text, text)
                 .map_err(ReviewRefusal::NoAnalysis)?,
             risks: vec![],
         };
@@ -233,6 +233,9 @@ fn selection(
                 if r.file != i {
                     continue;
                 }
+                if r.stale {
+                    return Err(ReviewRefusal::Stale);
+                }
                 Selection::One {
                     index: r.unit.ok_or(ReviewRefusal::NoSelection)?,
                     confirmed: *confirmed,
@@ -329,9 +332,34 @@ impl Assembly {
                     }
                     Err(e) => m.update(cx, |m, cx| m.failed_turn(&turn, e, cx)),
                 }
+                s.refresh_review_revisions(cx);
             });
         })
         .detach();
+    }
+    pub(super) fn refresh_review_revisions(&mut self, cx: &mut Context<Self>) {
+        let assist = self.models.assist.clone();
+        let basis = assist.read(cx).review();
+        let mut next = (*basis).clone();
+        let docs = self.models.documents.read(cx);
+        if next.invalidate_revisions(|id| {
+            let a = self.assist.selected.iter().find(|a| a.target.id == id)?;
+            let revision = docs.snapshot(a.target.doc)?.revision;
+            if self.assist.rebasing.contains(&(a.target.doc, revision)) {
+                Some(a.base.revision)
+            } else {
+                Some(revision)
+            }
+        }) {
+            assist.update(cx, |m, cx| m.publish_review(&basis, next, cx));
+        }
+    }
+    fn review_changed_message(&self, cx: &App) -> String {
+        match self.models.settings.read(cx).snapshot().language() {
+            hbs_workspace::Language::English => "Review inputs changed",
+            hbs_workspace::Language::Korean => "검토 기준이 바뀜",
+        }
+        .into()
     }
     pub(super) fn review_action(&mut self, action: &ReviewAction, cx: &mut Context<Self>) {
         if self.assist.editing {
@@ -371,7 +399,7 @@ impl Assembly {
                     .analysis()
                     .is_some_and(|a| captured.is_current(a.read(cx), cx))
                 {
-                    s.chat_notice("Review inputs changed".into(), cx);
+                    s.chat_notice(s.review_changed_message(cx), cx);
                     return;
                 }
                 match result {
@@ -398,7 +426,7 @@ impl Assembly {
                 .snapshot(p.attached.target.doc)
                 .is_none_or(|s| s.revision != p.attached.base.revision)
         }) {
-            return Err("Document revision changed".into());
+            return Err(self.review_changed_message(cx));
         }
         let mut docs_updated = Vec::new();
         for p in prepared.documents {
@@ -419,6 +447,7 @@ impl Assembly {
                     .runs
                     .update(cx, |r, cx| r.note_reviewed(change, cx));
             }
+            self.assist.rebasing.push((id, current.revision));
             docs_updated.push((id, current));
         }
         let context = self.review_context(cx)?;
@@ -516,6 +545,7 @@ impl Assembly {
             let (review, new_bases) = work.await;
             let _ = this.update(cx, |s, cx| {
                 s.assist.editing = false;
+                s.assist.rebasing.clear();
                 if s.models
                     .assist
                     .update(cx, |m, cx| m.publish_review(&basis, review, cx))
@@ -530,6 +560,7 @@ impl Assembly {
                             *old = a;
                         }
                     }
+                    s.refresh_review_revisions(cx);
                 }
             });
         })

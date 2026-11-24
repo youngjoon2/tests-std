@@ -103,7 +103,24 @@ fn open_entry(path: &Path, directory: bool, delete: bool) -> Result<File, Worksp
     if !directory && !meta.is_file() {
         return Err(error(path, WorkspaceErrorKind::NotFile));
     }
+    if !directory {
+        check_single_link(&file, path)?;
+    }
     Ok(file)
+}
+
+fn check_single_link(file: &File, path: &Path) -> Result<(), WorkspaceError> {
+    #[cfg(windows)]
+    let links = windows::link_count(file);
+    #[cfg(unix)]
+    let links = {
+        use std::os::unix::fs::MetadataExt;
+        file.metadata().map(|meta| meta.nlink())
+    };
+    if links.map_err(|error| WorkspaceError::io(path, error))? != 1 {
+        return Err(error(path, WorkspaceErrorKind::Link));
+    }
+    Ok(())
 }
 
 /// Pins every directory from the filesystem root through the workspace on Windows.
@@ -501,6 +518,8 @@ fn owned_with_guard(root: &Path, guard: DirectoryGuard) -> Result<OwnedGuard, Wo
     if !meta.is_file() {
         return Err(error(&path, WorkspaceErrorKind::NotFile));
     }
+    #[cfg(windows)]
+    check_single_link(&marker, &path)?;
     let expected = marker_bytes(root, &guard)?;
     if meta.len() != expected.len() as u64 {
         return Err(error(&path, WorkspaceErrorKind::NotOwned));
@@ -836,6 +855,9 @@ mod tests {
         fs::remove_dir(base).unwrap();
     }
 }
+
+#[cfg(all(test, windows))]
+mod ownership_tests;
 
 mod places;
 pub use places::SessionPlaces;

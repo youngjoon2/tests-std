@@ -21,6 +21,7 @@ pub struct ReviewRow {
     pub after: SharedString,
     pub notes: Arc<[(Caption, SharedString)]>,
     pub selectable: bool,
+    pub stale: bool,
     pub individual: bool,
 }
 fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
@@ -52,6 +53,10 @@ fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
             Caption::new("Analysis unavailable", "검사 쓸 수 없음"),
             raw.clone(),
         ),
+        R::DifferentParent => (
+            Caption::new("Different parent in the proposal", "사본과 소속이 다름"),
+            String::new(),
+        ),
         R::Stale => (Caption::new("Stale", "낡음"), String::new()),
         R::IndividualConfirmation => (
             Caption::new("Individual confirmation required", "개별 확인 필요"),
@@ -80,6 +85,37 @@ fn risk(kind: ImpactKind) -> Caption {
     }
 }
 impl ReviewSnapshot {
+    pub fn invalidate_revisions(
+        &mut self,
+        revision: impl Fn(AttachmentId) -> Option<hbs_text::Revision>,
+    ) -> bool {
+        let stale: Vec<_> = self
+            .files
+            .iter()
+            .map(|file| {
+                file.comparison
+                    .as_ref()
+                    .is_ok_and(|doc| Some(doc.base().base_revision) != revision(file.id))
+            })
+            .collect();
+        if !self.rows.iter().any(|r| stale[r.file] && !r.stale) {
+            return false;
+        }
+        for row in Arc::make_mut(&mut self.rows)
+            .iter_mut()
+            .filter(|r| stale[r.file] && !r.stale)
+        {
+            row.stale = true;
+            row.selectable = false;
+            row.individual = false;
+            let mut notes = row.notes.to_vec();
+            notes.push(refusal(&ReviewRefusal::Stale));
+            row.notes = notes.into();
+        }
+        self.bulk_available = self.rows.iter().any(|r| r.selectable && !r.individual);
+        true
+    }
+
     pub fn prepare(files: Vec<ReviewFile>) -> Self {
         let mut rows = Vec::new();
         for (file, proposal) in files.iter().enumerate() {
@@ -96,6 +132,7 @@ impl ReviewSnapshot {
                 after,
                 notes: notes.into(),
                 selectable,
+                stale: false,
                 individual,
             };
             let doc = match &proposal.comparison {

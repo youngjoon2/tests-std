@@ -1,6 +1,6 @@
 //! Prepare one review on a worker. The app supplies static binding for the
 //! project as it was attached. The result carries no run or device capability.
-use crate::review::{ChangedOwners, Fragment, script_fragments, table_fragments};
+use crate::review::{ChangedOwners, Fragment, Layout, script_fragments, table_fragments};
 use crate::{bench_attachment::BenchAttachment, profile_attachment::ProfileAttachment};
 use hbs_agent::{AttachmentId, Proposal};
 use hbs_bench::{ProfileEditError, profile_edit};
@@ -33,6 +33,7 @@ pub enum ReviewRefusal {
     UnknownFragment,
     Stale,
     InvalidRange,
+    DifferentParent,
     Patch(EditError),
     IndividualConfirmation,
 }
@@ -100,6 +101,7 @@ impl RedactedAttachment {
 pub struct ReviewedDocument {
     proposal: Proposal,
     projection: Option<RedactedAttachment>,
+    target_layout: Layout,
     pub kind: ReviewKind,
     pub units: Arc<[ReviewUnit]>,
 }
@@ -164,14 +166,23 @@ impl ReviewedDocument {
             }
         }
         .map_err(ReviewRefusal::Comparison)?;
+        let target_layout = layout(kind, after)?;
         let mut units = Vec::with_capacity(fragments.len());
         for fragment in fragments {
             let assessment = fragment
                 .patches(after)
                 .ok_or(ReviewRefusal::InvalidRange)
                 .and_then(|patches| {
-                    assess(before, &patches, kind, projection.as_ref(), &mut analyze)
-                        .map(|(a, _)| a)
+                    assess(
+                        &proposal,
+                        &target_layout,
+                        &fragment.changes,
+                        &patches,
+                        kind,
+                        projection.as_ref(),
+                        &mut analyze,
+                    )
+                    .map(|(a, _)| a)
                 });
             units.push(ReviewUnit {
                 fragment,
@@ -181,6 +192,7 @@ impl ReviewedDocument {
         Ok(Self {
             proposal,
             projection,
+            target_layout,
             kind,
             units: units.into(),
         })
@@ -249,14 +261,16 @@ impl ReviewedDocument {
             .collect::<Vec<_>>();
         changes.sort_by_key(|c| (c.before.start, c.after.start));
         let patches = changes
-            .into_iter()
+            .iter()
             .map(|c| {
                 c.patch(&self.proposal.target)
                     .ok_or(ReviewRefusal::InvalidRange)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let (assessment, mapped) = assess(
-            &self.proposal.base,
+            &self.proposal,
+            &self.target_layout,
+            &changes,
             &patches,
             self.kind,
             self.projection.as_ref(),
@@ -275,16 +289,31 @@ impl ReviewedDocument {
     }
 }
 
+fn layout(kind: ReviewKind, doc: &TextDocument) -> Result<Layout, ReviewRefusal> {
+    if kind == ReviewKind::Script {
+        Ok(Layout::script(doc, &hbs_script::parse(doc)))
+    } else {
+        let tree = parse_toml(doc.as_bytes()).map_err(ReviewRefusal::Toml)?;
+        Ok(Layout::table(doc, &tree))
+    }
+}
+
 fn assess(
-    base: &TextDocument,
+    proposal: &Proposal,
+    target_layout: &Layout,
+    changes: &[hbs_text::ChangedLines],
     patches: &[Patch],
     kind: ReviewKind,
     projection: Option<&RedactedAttachment>,
     analyze: &mut impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
 ) -> Result<(Assessment, Option<Vec<Patch>>), ReviewRefusal> {
+    let base = proposal.base.as_ref();
     let mut preview = TextBuffer::new(base.clone());
     preview.apply(patches).map_err(ReviewRefusal::Patch)?;
     let mut doc = preview.snapshot();
+    if !layout(kind, &doc)?.agrees(&doc, target_layout, &proposal.target, changes) {
+        return Err(ReviewRefusal::DifferentParent);
+    }
     let mut mapped = None;
     match kind {
         ReviewKind::Script => {

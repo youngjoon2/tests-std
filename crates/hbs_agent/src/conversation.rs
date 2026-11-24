@@ -624,4 +624,13 @@ mod tests {
         assert_eq!(grouped[0].preparation_failure.as_ref(), Some(&failure));
         assert_eq!(listing, original);
     }
+    #[test]
+    fn cleanup_requires_positive_process_reclamation_even_when_exit_was_unsuccessful() {
+        assert!(!process_reaped(&Step::NotNeeded));
+        assert!(!process_reaped(&Step::ProcessNotReaped));
+        assert!(!process_reaped(&Step::Finished(Err(acp::Error::new(
+            acp::ErrorKind::WrongPhase
+        )))));
+        assert!(process_reaped(&Step::Finished(Ok(Exit { code: Some(7) }))));
+    }
 }

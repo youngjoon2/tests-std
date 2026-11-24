@@ -1465,26 +1465,37 @@ impl ReviewContext {
                 &mut reader,
             )
         };
-        let (before, before_profile) = bind(before)?;
-        let (after, after_profile) = bind(after)?;
-        if root != path && before == after {
+        let (old, before_profile) = bind(before)?;
+        let (new, after_profile) = bind(after)?;
+        if root != path && old == new {
             return Ok(hbs_plan::impact::PlanImpact::default());
         }
         let registry = &self.ready.snapshot().registry;
-        Ok(hbs_plan::impact::compare_plans(
+        let mut impact = hbs_plan::impact::compare_plans(
             hbs_plan::impact::ImpactInput {
-                plan: &before,
+                plan: &old,
                 registry,
                 profile: before_profile.as_ref(),
             },
             hbs_plan::impact::ImpactInput {
-                plan: &after,
+                plan: &new,
                 registry,
                 profile: after_profile.as_ref(),
             },
-        ))
+        );
+        review_delta::attribute(
+            &mut impact,
+            &old,
+            &new,
+            before,
+            after,
+            kind_of(path) == FileKind::Test,
+        );
+        Ok(impact)
     }
 }
+
+mod review_delta;
 
 pub type ReviewRoots = Vec<(Arc<Path>, Arc<TextDocument>)>;
 impl ReviewContext {
@@ -1530,31 +1541,53 @@ impl ReviewContext {
     pub fn check_review_data(
         &self,
         path: &Path,
+        base: &TextDocument,
         text: &TextDocument,
     ) -> Result<Vec<String>, String> {
         let kind = kind_of(path);
         if kind == FileKind::Test {
             return Ok(Vec::new());
         }
-        let tree = parse_toml(text.as_bytes()).map_err(|e| format!("{e:?}"))?;
-        let ds = if kind == FileKind::DriverDescriptor {
-            hbs_bench::descriptor::decode_descriptor(&tree, self.ready.snapshot().registry.units())
+        let diagnostics = |text: &TextDocument| -> Result<Vec<hbs_schema::Diagnostic>, String> {
+            let tree = parse_toml(text.as_bytes()).map_err(|e| format!("{e:?}"))?;
+            let ds = if kind == FileKind::DriverDescriptor {
+                hbs_bench::descriptor::decode_descriptor(
+                    &tree,
+                    self.ready.snapshot().registry.units(),
+                )
                 .diagnostics
-        } else if let Language::Toml(decoder) = language(kind) {
-            crate::derived::toml_findings(decoder, path, &tree, &self.ready.snapshot().registry)
+            } else if let Language::Toml(decoder) = language(kind) {
+                crate::derived::toml_findings(decoder, path, &tree, &self.ready.snapshot().registry)
+                    .into_iter()
+                    .map(|f| f.diagnostic)
+                    .collect()
+            } else {
+                return Err("Unknown source type".into());
+            };
+            Ok(ds
                 .into_iter()
-                .map(|f| f.diagnostic)
-                .collect()
-        } else {
-            return Err("Unknown source type".into());
+                .filter(|d| {
+                    matches!(
+                        d.severity,
+                        hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
+                    )
+                })
+                .collect())
         };
-        Ok(ds
+        let old = diagnostics(base)?;
+        let new = diagnostics(text)?;
+        let changes = hbs_text::changed_lines(base, text).map_err(|e| format!("{e:?}"))?;
+        Ok(new
             .into_iter()
             .filter(|d| {
-                matches!(
-                    d.severity,
-                    hbs_schema::Severity::Error | hbs_schema::Severity::Unresolved
-                )
+                review_delta::old_range(&changes, d.range).is_none_or(|range| {
+                    !old.iter().any(|o| {
+                        o.range == range
+                            && o.kind == d.kind
+                            && o.severity == d.severity
+                            && o.message == d.message
+                    })
+                })
             })
             .map(|d| d.message)
             .collect())

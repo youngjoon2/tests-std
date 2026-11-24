@@ -86,6 +86,18 @@ fn collect<'a>(
         }
         if let TreeKind::Table(child) = &entry.value.kind {
             collect(child, bytes, path, fields)?;
+        } else if let TreeKind::Array(items) = &entry.value.kind
+            && items.first().is_some_and(|item| {
+                item.range == entry.value.range && matches!(item.kind, TreeKind::Table(_))
+            })
+        {
+            for (index, item) in items.iter().enumerate() {
+                if let TreeKind::Table(child) = &item.kind {
+                    path.push(format!("[{index}]"));
+                    collect(child, bytes, path, fields)?;
+                    path.pop();
+                }
+            }
         }
         path.pop();
     }

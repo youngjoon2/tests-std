@@ -105,18 +105,8 @@ impl ChangedOwners {
     }
 }
 
-fn toml_spans(table: &hbs_schema::TreeTable, out: &mut Vec<ByteRange>) {
-    for entry in &table.entries {
-        let range = entry.value.range;
-        out.push(ByteRange {
-            start: range.start.min(entry.key_range.start),
-            end: range.end.max(entry.key_range.end),
-        });
-        if let hbs_schema::TreeKind::Table(table) = &entry.value.kind {
-            toml_spans(table, out);
-        }
-    }
-}
+mod layout;
+pub(super) use layout::Layout;
 
 pub(super) fn table_fragments(
     before: &TextDocument,
@@ -124,35 +114,31 @@ pub(super) fn table_fragments(
     old: &hbs_schema::Tree,
     new: &hbs_schema::Tree,
 ) -> Result<Vec<Fragment>, CompareError> {
-    let mut l = Vec::new();
-    let mut r = Vec::new();
-    toml_spans(&old.root, &mut l);
-    toml_spans(&new.root, &mut r);
-    grouped(before, after, &l, &r)
+    let gaps = hbs_text::changed_lines(before, after)?;
+    let left = Layout::table(before, old);
+    let right = Layout::table(after, new);
+    Ok(grouped(before, after, &left, &right, gaps))
 }
 
 pub fn script_fragments(
     before: &TextDocument,
     after: &TextDocument,
 ) -> Result<Vec<Fragment>, CompareError> {
-    let ranges = |doc: &TextDocument| {
-        review_blocks(doc, &parse(doc))
-            .into_iter()
-            .map(|(_, range)| range)
-            .collect::<Vec<_>>()
-    };
-    grouped(before, after, &ranges(before), &ranges(after))
+    let gaps = hbs_text::changed_lines(before, after)?;
+    let left = Layout::script(before, &parse(before));
+    let right = Layout::script(after, &parse(after));
+    Ok(grouped(before, after, &left, &right, gaps))
 }
 
 fn grouped(
     before: &TextDocument,
     after: &TextDocument,
-    left_spans: &[ByteRange],
-    right_spans: &[ByteRange],
-) -> Result<Vec<Fragment>, CompareError> {
-    let left = Owners::new(before.lines(), left_spans);
-    let right = Owners::new(after.lines(), right_spans);
-    let gaps = hbs_text::changed_lines(before, after)?;
+    old: &Layout,
+    new: &Layout,
+    gaps: Vec<ChangedLines>,
+) -> Vec<Fragment> {
+    let left = old.owners(before, &gaps, |g| g.before);
+    let right = new.owners(after, &gaps, |g| g.after);
     let linked = matching_owners(&left, &right, &gaps);
     let mut changes = Vec::new();
     for gap in gaps {
@@ -206,12 +192,12 @@ fn grouped(
     for (i, change) in changes.into_iter().enumerate() {
         groups.entry(root(&mut roots, i)).or_default().push(change);
     }
-    Ok(groups
+    groups
         .into_values()
         .map(|changes| Fragment {
             changes: changes.into(),
         })
-        .collect())
+        .collect()
 }
 /// Common lines between changed gaps link a semantic unit across both
 /// snapshots. A one-sided delete and insertion in that same step are one

@@ -181,3 +181,40 @@ fn overwrite(path: &Path, bytes: &[u8]) {
         panic!("writing {} failed: {error}", path.display());
     }
 }
+
+#[gpui::test]
+fn review_binding_attributes_an_existing_unresolved_line_only_to_its_own_step(
+    cx: &mut TestAppContext,
+) {
+    use crate::support::{Scratch, Services, product_place};
+    let scratch = Scratch::new("review-binding-delta");
+    let services = Services::new(&product_place(&scratch), cx);
+    cx.run_until_parked();
+    let bytes =
+        b"hbt 1\ntest Example\n  step broken\n    wait\n    wait 1 s\n  step clear\n    wait 1 s\n";
+    let path = scratch.write(&["example.hbt"], bytes);
+    open(&services, &path, cx);
+    let context = services
+        .analysis
+        .read_with(cx, |a, cx| a.review_context(cx))
+        .unwrap();
+    let base = hbs_text::TextDocument::parse(bytes).unwrap();
+    let clear = hbs_text::TextDocument::parse(
+        b"hbt 1\ntest Example\n  step broken\n    wait\n    wait 1 s\n  step clear\n    wait 2 s\n",
+    )
+    .unwrap();
+    let accepted = context.compare(&path, &base, &path, &base, &clear).unwrap();
+    assert!(!accepted.unknown_before.is_empty());
+    assert!(accepted.unknown_after.is_empty(), "{accepted:?}");
+    let broken = hbs_text::TextDocument::parse(
+        b"hbt 1\ntest Example\n  step broken\n    wait\n    wait 2 s\n  step clear\n    wait 1 s\n",
+    )
+    .unwrap();
+    assert!(
+        !context
+            .compare(&path, &base, &path, &base, &broken)
+            .unwrap()
+            .unknown_after
+            .is_empty()
+    );
+}

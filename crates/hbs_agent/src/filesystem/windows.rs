@@ -342,6 +342,23 @@ pub(super) fn read_file(parent: &File, name: &OsStr) -> io::Result<File> {
     )
 }
 
+/// Link count of the already opened object, independent of its pathname.
+pub(super) fn link_count(file: &File) -> io::Result<u64> {
+    use windows::Win32::Storage::FileSystem::{FILE_STANDARD_INFO, FileStandardInfo};
+    let mut info = FILE_STANDARD_INFO::default();
+    // SAFETY: the handle remains live and the buffer has the size/alignment of FILE_STANDARD_INFO.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(file.as_raw_handle()),
+            FileStandardInfo,
+            std::ptr::from_mut(&mut info).cast(),
+            size_of::<FILE_STANDARD_INFO>() as u32,
+        )
+    }
+    .map_err(win32_error)?;
+    Ok(u64::from(info.NumberOfLinks))
+}
+
 /// Volume serial number plus the complete 128-bit file ID, with fixed byte encoding.
 pub(super) fn identity(file: &File) -> io::Result<[u8; 24]> {
     let mut info = FILE_ID_INFO::default();
