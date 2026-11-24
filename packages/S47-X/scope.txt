@@ -5,6 +5,7 @@ path crates/**
 # contract documents, fixed phrases, requirement rows, Zed reference (status cells and the contract register stay with the lead)
 path docs/interfaces/**
 path docs/spec/**
+path docs/architecture/quality-rules.md
 # data places
 path fixtures/**
 path packs/**

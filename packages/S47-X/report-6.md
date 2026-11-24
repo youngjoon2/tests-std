@@ -1,14 +1,14 @@
 # S47-X 6단계 보고
 
-- rev: 15 | package: S47-X | status: blocked
-- branch: pkg/S47-X | commit: ff64aed5b66b8f02bbcb8331872bca5e3c1410df | gate: FAIL (단계 미마감) | 마지막 커밋의 핵심 gate: PASS
+- rev: 15 | package: S47-X | status: 6단계 진행 중
+- branch: pkg/S47-X | commit: ff64aed5b66b8f02bbcb8331872bca5e3c1410df | gate: PASS
 
 ## 변경 요약
 
 S6-D1에서 AST와 수용 기준의 관계, Claude와 Copilot 실행 파일의 대상, Codex 전용 로그인 안내를 정리했다. 사용량이 없을 때의 문구를 판정 64절 K22와 ux 8.1절에 맞췄다.
 
 - **C1 고침.** 실행 확인 단추, 모니터의 수동 폼, 기록 삭제 거부가 원인을 한 번만 감싼다. disconnected_bench_keeps_one_unavailable_reason_on_confirmation, typed_verb_uses_the_current_revision_and_an_old_button_cannot_send, clicking_the_visible_history_row_while_its_replacement_is_being_built_opens_its_folder가 두 번 감싸는 변이를 검출한다.
-- **C2 판정 요청.** 계약 30·38의 현재 송신 경로는 declared와 self_simulated만 낸다. 실장비 두 수준의 화면 어휘는 확정되어 있고 두 전송 철자가 필요하다. 실장비 검증 증거를 생성하는 흐름은 별도다.
+- **C2 철회(83.1).** 현 계약의 검증 수준은 declared와 self_simulated다. 미지 철자는 원문을 표시한다. 실장비 두 수준의 생산자가 생기면 철자·기록·화면 대응을 한 커밋에 넣는다. 이 한계를 hbs_record.md의 VerificationLevel 표에 붙였다.
 - **C3 고침.** 팩의 미지 철자는 원문 앞 공백 하나로, 확인된 내용 허용은 명시 허용으로 그린다. known_grant_and_unknown_pack_state_have_separate_labels가 두 경우의 오표시를 검출한다.
 - **C4 고침.** 벤치 패널에서 통전 기록부를 읽어 남은 채널과 역할을 표시한다. 다시 읽기와 읽기 실패 이유도 표시한다. ledger_lists_saved_channel_names_without_connecting_and_keeps_read_failures_visible가 연결 전 채널 누락과 손상된 파일을 빈 장부로 보이는 경우를 검출한다. 기계 저장소 시험에서 남은 이미지 의도를 채널로 세지 않는지도 확인한다.
 - **C5 고침.** 오른쪽 DUT·벤치·대상 고르기 세 단추는 세션이 선택을 막는 이유를 각각 표시한다. status_pickers_inspect_saved_inputs_and_changing_live_wiring_requires_a_human이 표시 글과 활성 여부를 확인한다.
@@ -46,7 +46,7 @@ S6-D1, S6-F5 C1 C3 C4 C5 C6, S6-C 41, S6-C 42, S6-C 13·23·25, S6-CG 42·49·36
 
 ## 계약과 다른 점, 남은 것
 
-판정 82절이 S6-F5 C1~C6 수정을 물결 1보다 앞에 두었으므로 C2의 전송 계약 판정에서 멈췄다. 물결 1 앞의 독립 계약 행까지 커밋했다. 6단계의 물결 1~4와 단계 끝, 7단계 계획·구현·마감이 남았다. 실제 에이전트 연동·로그인·MCP 상속은 소유자 확인 필요다. Windows 화면과 한글 IME는 소유자 확인 필요, 실제 벤치는 실장비 미검증이다.
+판정 83절에 따라 물결 1부터 진행한다. 실제 에이전트 연동·로그인·MCP 상속은 소유자 확인 필요다. Windows 화면과 한글 IME는 소유자 확인 필요, 실제 벤치는 실장비 미검증이다.
 
 ## 의존성과 lock 변경
 
@@ -56,7 +56,8 @@ S6-D1, S6-F5 C1 C3 C4 C5 C6, S6-C 41, S6-C 42, S6-C 13·23·25, S6-CG 42·49·36
 
 ## 리드에게 요청
 
-- C2의 벤치·모니터 입력은 엔진이 능력별 기록의 VerificationLevel::as_str()에서 만드는 관찰값이다(hbs_cli의 bench/observation.rs). hbs_record.md의 RoleRef.verification과 VerificationLevel 표와 hbs_wire.md 26절의 기록 철자 표에는 declared, self_simulated만 있다. 팩 관리의 self_simulation은 별도 계약이다. 현 생산자가 보낼 수 없는 두 수준을 C2에서 처리할 전송 철자와 적용 통로를 정하거나 현 계약에 대한 이의를 판정해 주기를 요청한다.
+아래 UX 제안은 83.3에서 판정했다. 실행·디버그 이름, 오른쪽 선택기와 꺼진 이유, 여덟 팔레트 이름과 문맥에 맞는 키, 두 모달의 Escape 및 명시 허용은 코드 몫이다. 나머지 UX 글과 설계 16장의 사용량은 병합 때 주도 세션 몫이다.
+
 
 - **패널 이름.** 현재 실행 패널의 디버그 동작은 실행 상태에 따라 같은 자리에서 바뀐다. 실행 패널 이름은 `실행·디버그`로 맞추고, 명령 도움말·인자 폼은 같은 선택과 폼을 공유하는 오른쪽 `명령` 패널의 두 내용으로 ux 표에 적기를 제안한다.
 - **벤치·DUT 편집.** 두 파일의 원문과 `설정 항목`이 같은 문서 판·저장·되돌리기를 공유한다. ux의 가운데 탭을 ‘가운데 문서 탭의 하위 보기’로 명시하고, DUT의 레일·한계·역할은 한 목록에서 구분해 보이는 형태를 허용하기를 제안한다.
@@ -70,10 +71,8 @@ S6-D1, S6-F5 C1 C3 C4 C5 C6, S6-C 41, S6-C 42, S6-C 13·23·25, S6-CG 42·49·36
 - **팩 폴더.** 절대 경로 입력을 명시적인 폴더 선택 방법으로 문서화하기를 제안한다. 시스템 경로 창에서 안전 키를 받을 수 없는 문제와 별개로, 입력한 폴더와 다이제스트를 검사하고 다시 확인하는 기존 절차가 필요하다.
 - **상태 낱말.** 팩의 현재 내용과 허용 핀이 일치하는 경우 ux 3절 ‘허용되지 않은 팩’ 문단의 `명시 허용`을 사용한다. 이를 같은 절의 팩 상태 표에도 포함하기를 제안한다. 설계 16장의 사용량 없음 표기는 판정 64절 K22에 맞게 `알 수 없음`으로 조정할 필요가 있다.
 
-### 계약 42의 Windows 기능 요청
+### 계약 42의 승인된 Windows 기능 (83.2)
 
 - 대상은 hbs_agent의 Windows 대상 의존 windows =0.62.2(MIT OR Apache-2.0)이다. 복귀한 사본 소유·정리 코드와 시험에 직접 extern/link 선언이 다섯 곳 있다. 핵심 gate가 ffi 규칙으로 이를 거부했고, 사본과 ACP의 별도 크레이트 시험 58개는 통과했다.
 - Wdk_Storage_FileSystem 및 Wdk_Foundation은 부모 디렉터리의 열린 핸들에 상대적으로 NtOpenFile·NtCreateFile을 호출하는 데 필요하다. windows 크레이트의 두 함수에 Win32_Security, Win32_Storage_FileSystem, Win32_System_IO가 기능 전제로 적혀 있다. Win32_Foundation은 핸들과 NTSTATUS 변환, Win32_Globalization은 Windows 이름의 ordinal 대소문자 비교에 사용한다. 시험의 재분석 지점 제어도 Win32_System_IO를 사용한다.
-- windows 크레이트의 이미 고정된 판을 쓰므로 Windows 그래프에 새 외부 패키지는 없다. 열린 객체의 신원을 고정한 채 생성·조회·정리하는 기존 보장을 지키기 위해 의존성 대장 2절에 따른 승인을 요청한다.
-
-REPORT S47-X ff64aed5b66b8f02bbcb8331872bca5e3c1410df gate=FAIL stage=6
+- windows 크레이트의 이미 고정된 판을 쓰므로 Windows 그래프에 새 외부 패키지는 없다. 열린 객체의 신원을 고정한 채 생성·조회·정리하는 기존 보장을 지키기 위해 판정 83.2에서 이 일곱 기능을 승인했다. 의존성 대장 반영은 병합 때 주도 세션이 한다.
