@@ -883,6 +883,9 @@ fn debugger_state_vector_checks_both_readings_and_closes_the_twin() {
     let mut simulator = Simulator::on(&case, &ecu_a());
     let opened = endpoints(&mut simulator, &["probe"]);
     assert_eq!(opened[0].type_id, "debugger@1");
+    let stored: SafePlanStored =
+        result(&simulator.send(Method::DeviceSafePlan, &plan_on("d1", 1, &["halt"], "twin")));
+    assert_eq!(stored.stored, 1);
     let vector = include_str!("../../../../conformance/debugger@1.vectors");
     let body = vector
         .trim_end()
@@ -922,4 +925,5 @@ fn debugger_state_vector_checks_both_readings_and_closes_the_twin() {
     let finished = simulator.finish();
     assert_eq!(finished.code, Some(0));
     assert!(finished.unexpected().is_empty());
+    assert_eq!(finished.stderr(), b"hbs-sim: eof-safe end\n");
 }

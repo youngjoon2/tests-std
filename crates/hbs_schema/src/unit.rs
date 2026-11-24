@@ -629,3 +629,18 @@ impl fmt::Display for Quantity {
         write!(f, "{} {}", self.value, self.unit.symbol)
     }
 }
+
+impl std::fmt::Display for QuantityParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(DecimalError::Syntax { at }) => write!(f, "숫자 형식 오류 · {at}바이트째"),
+            Self::Number(DecimalError::TooPrecise) => f.write_str("소수 자릿수 한도 초과"),
+            Self::Number(DecimalError::Overflow) => f.write_str("수의 범위 초과"),
+            Self::Number(DecimalError::Inexact) => f.write_str("정확한 십진수로 표현할 수 없음"),
+            Self::Number(DecimalError::DivisionByZero) => f.write_str("0으로 나눌 수 없음"),
+            Self::UnitMissing => f.write_str("단위 없음"),
+            Self::UnitUnknown { symbol } => write!(f, "알 수 없는 단위 · {symbol}"),
+            Self::Trailing { at } => write!(f, "단위 뒤에 입력이 남음 · {at}바이트째"),
+        }
+    }
+}

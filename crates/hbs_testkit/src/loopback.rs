@@ -36,27 +36,14 @@ struct Progress {
     connected: bool,
     ended: bool,
     exchanges: usize,
-    held_reply: Option<Barrier>,
-}
-
-#[derive(Clone, Copy)]
-enum Barrier {
-    Received(usize),
-    Exchange(usize),
-}
-
-impl Barrier {
-    fn holds(self, received: usize, exchange: usize) -> bool {
-        match self {
-            Self::Received(at) => at == received,
-            Self::Exchange(index) => index == exchange,
-        }
-    }
+    held_reply: Option<usize>,
+    reached: bool,
 }
 
 /// Owns the completion observation, not a product listener. Dropping never waits.
 pub struct LoopbackPeer {
     port: u16,
+    boundaries: Vec<usize>,
     deadline: Instant,
     done: Receiver<io::Result<()>>,
     progress: Arc<Mutex<Progress>>,
@@ -132,6 +119,20 @@ fn start_script(script: Script, journal: &Path, limit: Duration) -> LoopbackPeer
         },
         ..Progress::default()
     }));
+    let boundaries = match &script {
+        Script::Counts(rows, _) => {
+            let mut total = 0usize;
+            rows.iter()
+                .map(|row| {
+                    total = total
+                        .checked_add(row.receive)
+                        .unwrap_or_else(|| panic!("loopback exchange count overflow"));
+                    total
+                })
+                .collect()
+        }
+        Script::Lines { .. } => Vec::new(),
+    };
     let state = progress.clone();
     let changed = Arc::new(Condvar::new());
     let wake = changed.clone();
@@ -149,6 +150,7 @@ fn start_script(script: Script, journal: &Path, limit: Duration) -> LoopbackPeer
         });
     LoopbackPeer {
         port,
+        boundaries,
         deadline,
         done,
         progress,
@@ -164,32 +166,46 @@ impl LoopbackPeer {
     /// Hold the reply at a cumulative receive boundary until the test releases it.
     /// Install the barrier before starting the client.
     pub fn hold_reply(&self, at: usize) {
-        self.hold(Barrier::Received(at));
+        let index = self
+            .boundaries
+            .iter()
+            .position(|n| *n == at)
+            .unwrap_or_else(|| panic!("reply hold must be at a declared receive boundary"));
+        self.hold_exchange(index);
     }
 
     /// Hold a zero-based exchange (including unsolicited data with no new request bytes).
     pub fn hold_exchange(&self, index: usize) {
-        self.hold(Barrier::Exchange(index));
-    }
-
-    fn hold(&self, barrier: Barrier) {
+        assert!(index < self.boundaries.len(), "no such loopback exchange");
         let mut state = self
             .progress
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         assert!(!state.connected && state.held_reply.is_none());
-        state.held_reply = Some(barrier);
+        state.held_reply = Some(index);
     }
 
     pub fn release_reply(&self) {
-        assert!(
-            self.progress
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .held_reply
-                .take()
-                .is_some()
-        );
+        let state = self.progress.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.connected || state.held_reply.is_none() {
+            drop(state);
+            panic!("no connected reply barrier");
+        }
+        let (mut state, _) = self
+            .changed
+            .wait_timeout_while(
+                state,
+                self.deadline.saturating_duration_since(Instant::now()),
+                |s| !s.reached && !s.ended,
+            )
+            .unwrap_or_else(|e| e.into_inner());
+        if !state.reached {
+            drop(state);
+            panic!("loopback exchange did not reach its reply barrier");
+        }
+        state.held_reply = None;
+        state.reached = false;
+        drop(state);
         self.changed.notify_all();
     }
 
@@ -269,23 +285,21 @@ fn serve(
             if received < required {
                 break;
             }
-            let state = progress
+            let mut state = progress
                 .lock()
                 .map_err(|_| io::Error::other("progress lock poisoned"))?;
+            if state.held_reply == Some(index) {
+                state.reached = true;
+                changed.notify_all();
+            }
             let (state, _) = changed
                 .wait_timeout_while(
                     state,
                     deadline.saturating_duration_since(Instant::now()),
-                    |s| {
-                        s.held_reply
-                            .is_some_and(|barrier| barrier.holds(required, index))
-                    },
+                    |s| s.held_reply == Some(index),
                 )
                 .map_err(|_| io::Error::other("reply barrier poisoned"))?;
-            if state
-                .held_reply
-                .is_some_and(|barrier| barrier.holds(required, index))
-            {
+            if state.held_reply == Some(index) {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "held loopback reply",

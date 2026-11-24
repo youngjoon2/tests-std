@@ -269,9 +269,9 @@ impl Device for Backend {
                 already_halted = !sent && result.is_ok();
                 result
             } else {
-                let before = o.session.issued_detaches();
+                let before = (o.session.issued_halts(), o.session.issued_detaches());
                 let result = o.session.detach(end);
-                sent = o.session.issued_detaches() != before;
+                sent = (o.session.issued_halts(), o.session.issued_detaches()) != before;
                 result
             };
             r.map_err(remote)
@@ -300,7 +300,7 @@ impl Device for Backend {
         &mut self,
         request: &device::Subscribe,
         sub: &str,
-        _end: Instant,
+        end: Instant,
     ) -> Result<(), DeviceError> {
         endpoint(&request.endpoint, request.channel.as_deref())?;
         if request.stream != "halted" {
@@ -316,6 +316,7 @@ impl Device for Backend {
                 "debugger event subscription refused",
             ));
         }
+        o.session.negotiate_stop_reasons(end).map_err(remote)?;
         o.subscriptions.push(sub.into());
         Ok(())
     }

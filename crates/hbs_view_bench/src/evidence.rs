@@ -131,15 +131,9 @@ fn display(k: &Known<K>, v: Option<&V>) -> String {
     match (k, v) {
         (Is(K::InJob | K::Breakaway | K::KillOnClose), None) => "확인할 수 없음".into(),
         (_, None) => "알 수 없음".into(),
-        (Is(K::CallResult | K::SafeOutcome), Some(V::Text(raw))) => match raw.as_str() {
-            "done" => "응답 확인".into(),
-            "failed" => "실패".into(),
-            "unknown" => "알 수 없음".into(),
-            "device_rejected" => "쓸 수 없음(장비 거부)".into(),
-            "adapter_rejected" => "쓸 수 없음(드라이버 거부)".into(),
-            "not_sent" => "쓸 수 없음(보내지 못함)".into(),
-            other => unknown(other),
-        },
+        (Is(K::CallResult | K::SafeOutcome), Some(V::Text(raw))) => {
+            hbs_ui::debug_display::manual_outcome(raw)
+        }
         (Is(K::FirstExchangeFailure), Some(V::Text(raw))) => hbs_station::bench_reason(raw),
         (Is(K::Verification), Some(V::Text(v))) => verification(v),
         (Is(K::PackTrust), Some(V::Text(v))) => pack(v),

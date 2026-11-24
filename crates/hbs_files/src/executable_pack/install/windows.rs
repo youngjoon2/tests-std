@@ -187,3 +187,25 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
     }
     Ok(target)
 }
+
+#[cfg(test)]
+mod parent_pin_tests {
+    use super::*;
+    #[test]
+    fn empty_pack_id_directory_denies_delete_access_until_publication() {
+        let root = hbs_testkit::scratch_dir("empty-parent");
+        let folder = root.join("example.fan");
+        let mut guard = BTreeMap::new();
+        directory(&folder, &mut guard).unwrap();
+        let deleting = || {
+            OpenOptions::new()
+                .access_mode(0x10000)
+                .share_mode(7)
+                .custom_flags(0x02000000)
+                .open(&folder)
+        };
+        assert_eq!(deleting().unwrap_err().raw_os_error(), Some(32));
+        drop(guard);
+        drop(deleting().unwrap());
+    }
+}

@@ -119,14 +119,25 @@ pub unsafe extern "C" fn state(out: *mut i32) -> i32 {
     0
 }
 
+/// # Safety
+/// Both non-null pointers must refer to terminated strings for the duration of this call.
 #[unsafe(export_name = "T32_Config")]
-pub extern "C" fn configure(key: *const i8, value: *const i8) -> i32 {
-    entered!("config");
+pub unsafe extern "C" fn configure(key: *const i8, value: *const i8) -> i32 {
     if key.is_null() || value.is_null() {
-        -1
-    } else {
-        0
+        return -1;
     }
+    // SAFETY: the Remote API caller supplies two live C strings.
+    let (key, value) = unsafe {
+        (
+            std::ffi::CStr::from_ptr(key),
+            std::ffi::CStr::from_ptr(value),
+        )
+    };
+    let (Ok(key), Ok(value)) = (key.to_str(), value.to_str()) else {
+        return -1;
+    };
+    entered!("config", &format!("config {key}{value}"));
+    0
 }
 #[unsafe(export_name = "T32_Attach")]
 pub extern "C" fn attach(device: i32) -> i32 {

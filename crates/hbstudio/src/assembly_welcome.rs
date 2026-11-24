@@ -85,7 +85,7 @@ impl Assembly {
                         return;
                     }
                     if let Err(e) = this.open_folder(&p.root, cx) {
-                        this.notice(NoticeLevel::Error, format!("예제 폴더 · {e:?}"), cx);
+                        this.notice(NoticeLevel::Error, format!("예제 폴더 · {e}"), cx);
                         return;
                     }
                     this.models.context.update(cx, |c, cx| {
@@ -107,7 +107,7 @@ impl Assembly {
             return;
         };
         if let Err(e) = self.open_folder(path, cx) {
-            self.notice(NoticeLevel::Error, format!("벤치 설정 폴더 · {e:?}"), cx);
+            self.notice(NoticeLevel::Error, format!("벤치 설정 폴더 · {e}"), cx);
             return;
         }
         let Some(id) = hbs_shell::DialogId::new("hbstudio.setup") else {

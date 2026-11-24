@@ -88,6 +88,9 @@ impl BenchSnapshot {
         {
             return Err(fail("수동 세션 한계 없음"));
         }
+        if report.state == Known::Known(BenchPhase::Running) {
+            return Err(fail("실행 중"));
+        }
         match &req.kind {
             Known::Unrecognized(word) => return Err(fail(&format!("이 버전이 모르는 값 {word}"))),
             Known::Known(ManualKind::Invoke)

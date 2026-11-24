@@ -201,6 +201,21 @@ impl StripChart {
         .size_full()
     }
 }
+/// Status wording for manual operations in the monitor, bench and recorded walk.
+pub fn manual_outcome(word: &str) -> String {
+    match word {
+        "done" => "응답 확인",
+        "failed" => "실패",
+        "unknown" => "알 수 없음",
+        "not_sent" => "쓸 수 없음(보내지 못함)",
+        "device_rejected" => "쓸 수 없음(장비 거부)",
+        "adapter_rejected" => "쓸 수 없음(드라이버 거부)",
+        "refused" => "쓸 수 없음(가드 거부)",
+        raw => return format!("이 버전이 모르는 값 {raw}"),
+    }
+    .into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -70,6 +70,41 @@ pub enum StoreError {
     },
 }
 
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AppFolders(AppFolderError::Call { code, detail, .. }) => {
+                write!(f, "응용 프로그램 폴더 · {code} · {detail}")
+            }
+            Self::AppFolders(AppFolderError::NoCall { .. }) => {
+                f.write_str("응용 프로그램 폴더 조회를 쓸 수 없음")
+            }
+            Self::RootNotAbsolute { path } => write!(f, "절대 경로가 아님 · {}", path.display()),
+            Self::Io { file, detail, .. }
+            | Self::Format { file, detail, .. }
+            | Self::Conflict { file, detail }
+            | Self::WriteBusy { file, detail } => write!(f, "{} · {detail}", file.display()),
+            Self::VersionUnknown { file, found, .. } => {
+                write!(f, "{} · 이 버전이 모르는 판 {found}", file.display())
+            }
+            Self::Save { file, failure } => match &**failure {
+                SaveFailure::ChangedOnDisk { .. } => {
+                    write!(f, "{} · 디스크에서 바뀜", file.display())
+                }
+                SaveFailure::Step {
+                    failure, leftover, ..
+                } => {
+                    write!(f, "{} · {}", file.display(), failure.detail)?;
+                    if let Some(rest) = leftover {
+                        write!(f, " · {} · {}", rest.path.display(), rest.failure.detail)?;
+                    }
+                    Ok(())
+                }
+            },
+        }
+    }
+}
+
 /// The app's trust reader. It cannot return or be converted into a MachineStore.
 ///
 /// ```compile_fail

@@ -1,0 +1,10 @@
+hbs-transcript 1 control heartbeat aside
+! aside {"jsonrpc":"2.0","method":"engine.heartbeat",
+> {"id":"rpc:1","jsonrpc":"2.0","method":"engine.initialize","params":{"protocol":1,"client":{"name":"hbstudio","version":"*"},"bench_control":true}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"engine":{"name":"hbs","version":"example"},"targets":["simulated","bench"]}}
+> checked inspect
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"pin":{"id":"example","version":"1.0.0","digest":"sha256:5259df0336f56307bc9cda20bec9c876e704e5b712fc8585e15169ce1cccff41"},"folder":"C:/example/packs/example","place":"project","state":"not_enabled","inspection":{"license":"MIT","commands":[{"program":"C:/example/runtime.exe","args":["-X","utf8","-u","-B","C:/example/packs/example/entry.py","one argument"]}],"transports":[{"driver":"example.driver","transport":"tcp"}],"files":[{"path":"pack.toml","digest":"sha256:175e42496884f1e193b15c937412da0ec8719d7fc187f5b33394e8d34a12af08"},{"path":"entry.py","digest":"sha256:a76eb8f4ba2fe4b911c2347b0cf6e48a63bc5683ae119defedce76f482058e0d"}],"digest_exclusions":["external_code","site_packages","interpreter","vendor_dll","equipment"],"verification":[{"driver":"example.driver","capability":"base","level":"declared"},{"driver":"example.driver","capability":"safety_eof","level":"declared"}],"sandbox":false,"needs_interpreter":true}}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"pack.manage","params":{"operation":"enable","folder":"C:/example/packs/example","project":"@PROJECT@","interpreter":"C:/example/runtime.exe","expected":{"id":"example","version":"1.0.0","digest":"sha256:5259df0336f56307bc9cda20bec9c876e704e5b712fc8585e15169ce1cccff41"},"confirmation":"example"}}
+< {"error":{"code":106,"message":"invalid_request","data":{"kind":"invalid_request","detail":"inputs_changed"}},"id":"rpc:3","jsonrpc":"2.0"}
+> engine shutdown
+< {"id":"rpc:4","jsonrpc":"2.0","result":{}}

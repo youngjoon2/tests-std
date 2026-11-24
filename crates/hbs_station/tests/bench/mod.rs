@@ -231,3 +231,66 @@ fn a_manual_request_needs_a_current_position_and_a_lost_answer_never_changes_mea
     );
     assert!(port.next_call().is_none());
 }
+#[gpui::test]
+fn a_close_from_previous_wiring_cannot_confirm_the_same_channel_on_its_replacement(
+    cx: &mut TestAppContext,
+) {
+    let port = BenchBarrier::default();
+    let station = cx.new(|cx| Station::new(None, cx));
+    station.update(cx, |s, cx| attach_bench(s, 8, port.clone(), cx));
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(files()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Connect(_, answer)) = port.next_call() else {
+        panic!("connect")
+    };
+    answer.send(Ok(observation(17, BenchPhase::Armed))).unwrap();
+    cx.run_until_parked();
+    station
+        .update(cx, |s, cx| s.request_bench(BenchRequest::Close, cx))
+        .unwrap();
+    let Some(BenchCall::CloseBench(request, late)) = port.next_call() else {
+        panic!("close")
+    };
+    assert_eq!(request.session, 17);
+    let next = BenchBarrier::default();
+    station.update(cx, |s, cx| attach_bench(s, 9, next.clone(), cx));
+    let mut replacement = files();
+    replacement.bench.path = "second.bench.toml".into();
+    replacement.bench.sha256 = "c".repeat(64);
+    station
+        .update(cx, |s, cx| {
+            s.request_bench(BenchRequest::Connect(replacement.clone()), cx)
+        })
+        .unwrap();
+    let Some(BenchCall::Connect(actual, reply)) = next.next_call() else {
+        panic!("replacement connect")
+    };
+    assert_eq!(actual, replacement);
+    let mut current = observation(18, BenchPhase::Disarmed);
+    current.channels.push(hbs_engine_client::BenchChannel {
+        device: "second".into(),
+        endpoint: "out".into(),
+        channel: "1".into(),
+        role: Some("main".into()),
+        outcome: None,
+        detail: None,
+    });
+    reply.send(Ok(current.clone())).unwrap();
+    cx.run_until_parked();
+    let mut old = observation(17, BenchPhase::SafeConfirmed);
+    old.closed = true;
+    let mut channel = current.channels[0].clone();
+    channel.device = "first".into();
+    channel.outcome = Some(Known::Known(hbs_engine_client::ChannelOutcome::Confirmed));
+    old.channels.push(channel);
+    late.send(Ok(old)).unwrap();
+    cx.run_until_parked();
+    let snapshot = station.read_with(cx, |s, _| s.snapshot());
+    assert_eq!(snapshot.bench.connection, Some(18));
+    assert_eq!(snapshot.bench.observation.as_deref(), Some(&current));
+    assert!(snapshot.bench.pending.is_none() && snapshot.bench.error.is_none());
+    assert!(port.next_call().is_none() && next.next_call().is_none());
+}

@@ -28,11 +28,16 @@ fn install_rejects_count_and_size_before_reading_the_member_bodies() {
             .set_len(INSTALL_BYTES_MAX / 4)
             .unwrap();
     }
+    // Lock bytes while allowing metadata reads. Moving the total-size check after
+    // payload loading would return a read error instead of the installation limit.
+    let locked = fs::File::open(root.join(&names[0])).unwrap();
+    locked.try_lock().unwrap();
     assert!(
         Files::for_install(&root)
             .unwrap_err()
             .contains("전체 바이트 상한")
     );
+    drop(locked);
     manifest(&root, &names[..1]).unwrap();
     fs::OpenOptions::new()
         .write(true)

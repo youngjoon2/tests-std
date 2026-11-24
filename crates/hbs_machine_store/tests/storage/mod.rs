@@ -590,3 +590,54 @@ fn two_development_folders_and_the_ordinary_content_grant_can_be_revoked_indepen
     assert_eq!(state(&b), PackState::NotEnabled);
     fs::remove_dir_all(temp).unwrap();
 }
+
+#[test]
+fn a_hand_bus_open_pins_every_member_omits_the_empty_array_and_rejects_duplicate_units() {
+    use serde_json::{Value, json};
+    let (_folder, root) = scratch();
+    let store = writer(&root);
+    let path = root.as_path().join(FileKind::Energize.filename());
+    fs::create_dir_all(root.as_path()).unwrap();
+    let hand = include_str!("../../../../fixtures/s5/control/bus-open.json");
+    let object: Value = serde_json::from_str(hand).unwrap();
+    let intent = BusOpenIntent {
+        address: fixtures::device_key(),
+        unit: Some(7),
+        device: name("fan"),
+        bench: name("example"),
+        driver: hbs_schema::fixtures::type_name("example.fan"),
+        pack_digest: digest('a'),
+        type_pack_digest: digest('b'),
+        open_digest: digest('c'),
+        owner: fixtures::owner(),
+        expected: vec![(name("serial"), "EXAMPLE0001".into())],
+        open_target: vec![(name("bus"), "3".into())],
+        roles: vec![(name("aux"), Some(name("off"))), (name("probe"), None)],
+    };
+    fs::write(&path, hand).unwrap();
+    assert_eq!(
+        store.bus_opens().unwrap().as_slice(),
+        std::slice::from_ref(&intent)
+    );
+    store.settle_bus_open(&intent).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+        json!({"store_revision":1,"intentions":[]})
+    );
+    store.intend_bus_open(intent).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+        object
+    );
+    for duplicate in [true, false] {
+        let mut bad = object.clone();
+        if duplicate {
+            let other = bad["bus_opens"][0].clone();
+            bad["bus_opens"].as_array_mut().unwrap().push(other);
+        } else {
+            bad["bus_opens"][0]["open_digest"] = json!("invalid");
+        }
+        fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(matches!(store.bus_opens(), Err(StoreError::Format { .. })));
+    }
+}

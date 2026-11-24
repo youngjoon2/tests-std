@@ -49,6 +49,9 @@ fn pack() -> Pack {
     pack_image("standin")
 }
 fn pack_image(image: &str) -> Pack {
+    pack_with_symbols(image, None)
+}
+fn pack_with_symbols(image: &str, symbols: Option<(&str, u16)>) -> Pack {
     let dir = hbs_testkit::scratch_dir("trace32-process");
     let dll = dir.join("standin.dll");
     fs::copy(
@@ -75,21 +78,26 @@ fn pack_image(image: &str) -> Pack {
     let digest = hbs_files::digest(&fs::read(&dll).unwrap());
     let manifest = include_str!("../../../../fixtures/s5/debugger/native-t32/pack.toml")
         .replace("@LIBRARY_DIGEST@", digest.as_str());
+    let manifest = symbol_manifest(&manifest, symbols);
     let layout = include_bytes!("../../../../fixtures/s5/debugger/native-t32/target.toml");
     let program = dir.join("debugger.exe");
     fs::write(dir.join("pack.toml"), &manifest).unwrap();
     fs::write(dir.join("target.toml"), layout).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_hbs-driver-t32"), &program).unwrap();
-    let hash = hbs_files::pack_digest(&[
+    let mut members = vec![
         ("pack.toml".into(), hbs_files::digest(manifest.as_bytes())),
         (
             "debugger.exe".into(),
             hbs_files::digest(&fs::read(&program).unwrap()),
         ),
         ("target.toml".into(), hbs_files::digest(layout)),
-    ])
-    .hex()
-    .to_owned();
+    ];
+    if symbols.is_some() {
+        let elf = include_bytes!("../../../../fixtures/s5/debugger/state-be64.elf");
+        fs::write(dir.join("state.elf"), elf).unwrap();
+        members.push(("state.elf".into(), hbs_files::digest(elf)));
+    }
+    let hash = hbs_files::pack_digest(&members).hex().to_owned();
     if image == "wrong_digest" {
         use std::io::Write;
         fs::OpenOptions::new()
@@ -313,7 +321,7 @@ fn debugger_state_vector_checks_both_readings_and_closes_dll() {
     assert_eq!(peer.finish().exit_code, Some(0));
     assert_eq!(
         fs::read_to_string(journal).unwrap(),
-        "request_channel\nconfig\nconfig\ninit\nattach 1\nstate 2\nstate 2\nstate 2\nhalt\nstate 2\nstate 2\nexit\nrelease_channel\n"
+        "request_channel\nconfig NODE=127.0.0.1\nconfig PORT=32123\ninit\nattach 1\nstate 2\nstate 2\nstate 2\nhalt\nstate 2\nstate 2\nexit\nrelease_channel\n"
     );
 }
 
@@ -447,4 +455,102 @@ fn eof_while_a_vendor_read_remains_blocked_cannot_confirm_the_saved_halt() {
         !lines.lines().any(|l| l == "halt" || l == "reset"),
         "{lines}"
     );
+}
+
+fn symbol_manifest(base: &str, symbols: Option<(&str, u16)>) -> String {
+    let Some((order, machine)) = symbols else {
+        return base.to_owned();
+    };
+    let mut manifest = base
+        .replace("groups = []", "groups = [\"symbols\"]")
+        .replace("\"target.toml\"]", "\"target.toml\", \"state.elf\"]")
+        .replace(
+            "type = \"(little|big)\", default = \"big\"",
+            &format!("type = \"(little|big)\", default = \"{order}\""),
+        );
+    manifest.push_str(&format!("\nsymbol_file = {{ type = \"path\", default = \"'state.elf'\" }}\nelf_machine = {{ type = \"int\", default = \"{machine}\" }}\n"));
+    manifest
+}
+fn halted_event_and_reply(peer: &mut Started, id: u32, hand: &str) {
+    let frames = [
+        String::from_utf8(peer.read_line()).unwrap(),
+        String::from_utf8(peer.read_line()).unwrap(),
+    ];
+    let events = frames
+        .iter()
+        .filter(|l| l.contains(item(OPS, "event_method")))
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 1, "{frames:?}");
+    assert!(
+        events[0].contains(hand)
+            && events[0].contains(item(OPS, "origin_measured"))
+            && events[0].contains(item(RPC, "subscription_one")),
+        "{frames:?}"
+    );
+    let reply_id = item(RPC, "reply_id").replace("@ID@", &id.to_string());
+    assert!(
+        frames
+            .iter()
+            .any(|l| l.contains(&reply_id) && l.contains(item(RPC, "invoke_done"))),
+        "{frames:?}"
+    );
+}
+
+#[test]
+fn native_symbols_and_halted_pc_use_the_selected_elf_and_named_register() {
+    if hbs_testkit::supervise(
+        "native::native_symbols_and_halted_pc_use_the_selected_elf_and_named_register",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    for (order, machine) in [("big", 40), ("little", 40), ("big", 62)] {
+        let pack = pack_with_symbols("standin", Some((order, machine)));
+        let journal = pack.dir.join("trace32-test.events");
+        fs::write(&journal, b"").unwrap();
+        let mut peer = start(&pack);
+        invoke(&mut peer, 4, "connect", "{}");
+        reply(&mut peer, 4, item(RPC, "invoke_done"));
+        let valid = order == "big" && machine == 40;
+        invoke(&mut peer, 5, "var", item(OPS, "var_state"));
+        reply(
+            &mut peer,
+            5,
+            if valid {
+                item(OPS, "var_measured")
+            } else {
+                "ELF differs from declared target"
+            },
+        );
+        if valid {
+            send(
+                &mut peer,
+                6,
+                "device.subscribe",
+                &item(RPC, "subscribe_alarm").replace("alarm", "halted"),
+            );
+            reply(&mut peer, 6, item(RPC, "subscription_one"));
+            invoke(&mut peer, 7, "go", "{}");
+            reply(&mut peer, 7, item(RPC, "invoke_done"));
+            invoke(&mut peer, 8, "halt", "{}");
+            halted_event_and_reply(&mut peer, 8, item(OPS, "dll_stop"));
+        }
+        send(&mut peer, 9, "device.close", item(RPC, "device_d1"));
+        reply(&mut peer, 9, item(RPC, "empty_result"));
+        assert_eq!(peer.finish().exit_code, Some(0));
+        let trace = fs::read_to_string(journal).unwrap();
+        let data = trace
+            .lines()
+            .filter(|l| l.starts_with("read_memory") || l.starts_with("read_register"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            data,
+            if valid {
+                vec!["read_memory 0x1000 0 2", "read_register position"]
+            } else {
+                vec![]
+            }
+        );
+    }
 }

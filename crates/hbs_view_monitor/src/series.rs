@@ -6,11 +6,16 @@ use hbs_station::{
 };
 use hbs_ui::debug_display::{STRIP_SAMPLES_MAX, StripSample, StripSeries};
 use std::{
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, VecDeque},
     sync::Arc,
 };
 
-pub type Levels = HashSet<(String, String)>;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadingInfo {
+    pub level: bool,
+    pub verification: String,
+}
+pub type Levels = BTreeMap<(String, String), ReadingInfo>;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub label: String,
@@ -59,7 +64,7 @@ fn value(value: Option<&V>) -> String {
         Some(V::Text(s)) => s.clone(),
         Some(V::Integer(n)) => n.to_string(),
         Some(V::Quantity { value, unit }) => format!("{value} {unit}"),
-        Some(V::Bool(b)) => b.to_string(),
+        Some(V::Bool(b)) => if *b { "예" } else { "아니요" }.into(),
         Some(V::List(items)) => items.join(" · "),
         Some(V::Range { first, last }) => format!("{first}..{last}"),
         Some(V::Unrecognized { kind, raw }) => {
@@ -114,17 +119,25 @@ pub fn rows(s: &MonitorSnapshot, levels: &Levels) -> Vec<Row> {
                 entry.gap();
             }
             entry.last_batch = batch.sequence;
-            let src = known(&r.source, |s| match s {
+            let mut src = known(&r.source, |s| match s {
                 Source::Bench => "벤치 드라이버",
                 Source::Simulated => "시뮬레이션",
             });
+            if r.source == Known::Known(Source::Bench) {
+                src.push_str(" · ");
+                src.push_str(
+                    levels
+                        .get(&group)
+                        .map_or("검증 수준 알 수 없음", |r| r.verification.as_str()),
+                );
+            }
             let age = match &latest.clock {
                 Known::Known(clock) => r.age(*clock, latest.at),
                 _ => None,
             }
             .map_or_else(|| "알 수 없음".into(), |n| format!("{} ns", n.0));
             let interval = r.interval.map_or_else(
-                || "구간 없음".into(),
+                || "구간 알 수 없음".into(),
                 |t| {
                     format!(
                         "{}..{} ns",
@@ -153,7 +166,7 @@ pub fn rows(s: &MonitorSnapshot, levels: &Levels) -> Vec<Row> {
                 entry.gap();
             }
             entry.provenance = Some(provenance);
-            if levels.contains(&group)
+            if levels.get(&group).is_some_and(|r| r.level)
                 && let Some((unit, n)) = level(r)
             {
                 if entry.unit.as_ref().is_some_and(|v| v != &unit) {
@@ -241,7 +254,14 @@ pub fn rows(s: &MonitorSnapshot, levels: &Levels) -> Vec<Row> {
             match StripSeries::new(Arc::from(series.samples.into_iter().collect::<Vec<_>>())) {
                 Ok(s) => Some(s),
                 Err(e) => {
-                    series.label.push_str(&format!(" · 띠를 쓸 수 없음({e:?})"));
+                    series.label.push_str(match e {
+                        hbs_ui::debug_display::StripError::TooManySamples => {
+                            " · 띠를 쓸 수 없음(표본 한도 초과)"
+                        }
+                        hbs_ui::debug_display::StripError::NonFinite => {
+                            " · 띠를 쓸 수 없음(유한한 수가 아님)"
+                        }
+                    });
                     None
                 }
             }
@@ -287,7 +307,13 @@ mod tests {
     }
     #[test]
     fn missing_batch_breaks_the_strip_and_cross_clock_age_stays_unknown() {
-        let levels = Levels::from([("cooler".into(), "speed".into())]);
+        let levels = Levels::from([(
+            ("cooler".into(), "speed".into()),
+            ReadingInfo {
+                level: true,
+                verification: "자기 시뮬레이션과 일치".into(),
+            },
+        )]);
         let mut snap = MonitorSnapshot {
             session: Some(2),
             missing_batches: 1,
@@ -301,7 +327,8 @@ mod tests {
         assert!(built[0].label.contains("유실된 배치 1"));
         let row = &built[1];
         assert!(
-            row.label.contains("측정 · 벤치 드라이버")
+            row.label
+                .contains("측정 · 벤치 드라이버 · 자기 시뮬레이션과 일치")
                 && row.label.contains("나이 2 ns")
                 && row.label.contains("알 수 없음..22 ns")
         );

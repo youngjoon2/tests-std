@@ -254,3 +254,26 @@ fn dispose(file: File, path: &Path) -> Result<(), CleanupError> {
     }
     .map_err(|e| access(path, e.into()))
 }
+
+#[cfg(test)]
+mod parent_pin_tests {
+    use super::*;
+    #[test]
+    fn empty_quarantine_directory_denies_delete_access_until_the_move_finishes() {
+        let root = hbs_testkit::scratch_dir("empty-parent");
+        let folder = root.join(DELETED_FOLDER);
+        fs::create_dir(&folder).unwrap();
+        let (guard, _) =
+            opened(&folder, true, false, FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0).unwrap();
+        let deleting = || {
+            OpenOptions::new()
+                .access_mode(0x10000)
+                .share_mode(7)
+                .custom_flags(0x02000000)
+                .open(&folder)
+        };
+        assert_eq!(deleting().unwrap_err().raw_os_error(), Some(32));
+        drop(guard);
+        drop(deleting().unwrap());
+    }
+}

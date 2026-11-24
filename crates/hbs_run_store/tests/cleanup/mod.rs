@@ -183,3 +183,24 @@ fn a_linked_attachment_directory_is_refused_at_selection() {
     assert!(select_run(&out, &entry).is_ok());
     remove(&root);
 }
+
+#[test]
+fn empty_or_unterminated_record_heads_refuse_removal_with_the_actual_cause() {
+    use hbs_run_store::StoreError;
+    let root = scratch("cleanup-header");
+    let out = out_in(&root);
+    drop(sample(&out, "00000001").unwrap());
+    let entry = list_runs(&out).unwrap().remove(0);
+    let path = entry.folder.join(RECORD);
+    fs::write(&path, b"").unwrap();
+    assert!(matches!(
+        select_run(&out, &entry),
+        Err(CleanupError::Record(e)) if matches!(*e, StoreError::Fold {error:hbs_record::FoldError::NoHeader})
+    ));
+    fs::write(&path, b"partial").unwrap();
+    assert!(
+        matches!(select_run(&out,&entry),Err(CleanupError::Record(e)) if matches!(*e,StoreError::MissingLf{number:1,ref raw} if raw==b"partial"))
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"partial");
+    remove(&root);
+}

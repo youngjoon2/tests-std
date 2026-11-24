@@ -101,7 +101,7 @@ impl Script {
                 .requests
                 .last_mut()
                 .ok_or("fragment requires a reply")?;
-            if req.fragment || req.replies.last().is_none_or(Vec::is_empty) {
+            if req.late || req.fragment || req.replies.last().is_none_or(Vec::is_empty) {
                 return Err("fragment requires a nonempty final reply");
             }
             req.fragment = true;
@@ -129,7 +129,7 @@ impl Script {
                 .requests
                 .last_mut()
                 .ok_or("late needs a request above it")?;
-            if request.late {
+            if request.fragment || request.late {
                 return Err("a request may have only one late directive");
             }
             request.late = true;
@@ -196,4 +196,30 @@ fn exit_code(text: &[u8]) -> Result<u8, &'static str> {
         .map_err(|_| ERROR)?
         .parse()
         .map_err(|_| ERROR)
+}
+
+#[cfg(test)]
+mod timing_directives {
+    use super::Script;
+    #[test]
+    fn fragment_requires_one_nonempty_final_reply_and_excludes_late() {
+        for body in [
+            "! fragment",
+            "> next\n! fragment",
+            "> next\n< \n! fragment",
+            "> next\n< part\n! fragment\n! fragment",
+            "> next\n< part\n! fragment\n< extra",
+            "> next\n< part\n! late\n! fragment",
+            "> next\n< part\n! fragment\n! late",
+        ] {
+            assert!(
+                Script::parse(format!("hbs-transcript 1\n{body}\n! hold\n").as_bytes()).is_err(),
+                "{body}"
+            );
+        }
+        assert!(
+            Script::parse(b"hbs-transcript 1\n> one\n< part\n! fragment\n> two\n< ial\n! hold\n")
+                .is_ok()
+        );
+    }
 }

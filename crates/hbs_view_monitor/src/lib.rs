@@ -159,24 +159,10 @@ impl MonitorPanel {
         });
         let mut changed = false;
         if !same {
-            let mut levels = series::Levels::new();
-            if let (Some(report), Some(registry)) = (&bench.observation, &self.registry) {
-                for e in &report.evidence {
-                    if e.kind == Known::Known(EvidenceKind::RoleType)
-                        && let (Some(role), Some(EvidenceValue::Text(name))) =
-                            (&e.subject.role, &e.requested)
-                        && let Some(name) = hbs_schema::TypeName::new(name)
-                        && let TypeLookup::Found(t) = registry.registry.lookup(&name)
-                    {
-                        levels.extend(
-                            t.readings
-                                .iter()
-                                .filter(|r| r.class == ReadingClass::Level)
-                                .map(|r| (role.clone(), r.name.as_str().into())),
-                        );
-                    }
-                }
-            }
+            let levels = match (&bench.observation, &self.registry) {
+                (Some(report), Some(registry)) => reading_levels(report, &registry.registry),
+                _ => series::Levels::new(),
+            };
             changed = *self.levels != levels;
             if changed {
                 self.levels = Arc::new(levels);
@@ -266,3 +252,59 @@ impl Render for MonitorPanel {
             .child(div().min_h_0().flex_1().child(self.list.clone()))
     }
 }
+
+fn reading_levels(
+    report: &hbs_station::BenchObservation,
+    registry: &hbs_catalog::Registry,
+) -> series::Levels {
+    let mut levels = series::Levels::new();
+    for e in &report.evidence {
+        if e.kind == Known::Known(EvidenceKind::RoleType)
+            && let (Some(role), Some(EvidenceValue::Text(name))) = (&e.subject.role, &e.requested)
+            && let Some(name) = hbs_schema::TypeName::new(name)
+            && let TypeLookup::Found(t) = registry.lookup(&name)
+        {
+            let device = report
+                .channels
+                .iter()
+                .find(|c| c.role.as_ref() == Some(role))
+                .and_then(|c| report.devices.iter().find(|d| d.device == c.device));
+            for r in &t.readings {
+                let cap = r.group.as_ref().map_or("base", hbs_schema::Name::as_str);
+                let verification = device
+                    .and_then(|d| {
+                        d.evidence.iter().find(|e| {
+                            e.kind == Known::Known(EvidenceKind::Verification)
+                                && e.subject.name.as_deref() == Some(cap)
+                        })
+                    })
+                    .and_then(|e| e.observed.as_ref())
+                    .and_then(|v| {
+                        if let EvidenceValue::Text(raw) = v {
+                            Some(raw)
+                        } else {
+                            None
+                        }
+                    });
+                let verification = match verification.map(String::as_str) {
+                    Some("declared") => "선언됨".into(),
+                    Some("self_simulated") => "자기 시뮬레이션과 일치".into(),
+                    Some(raw) => format!("이 버전이 모르는 값 {raw}"),
+                    None => "검증 수준 알 수 없음".into(),
+                };
+                levels.insert(
+                    (role.clone(), r.name.as_str().into()),
+                    series::ReadingInfo {
+                        level: r.class == ReadingClass::Level,
+                        verification,
+                    },
+                );
+            }
+        }
+    }
+    levels
+}
+
+#[cfg(test)]
+#[path = "../tests/levels/verification.rs"]
+mod verification_tests;

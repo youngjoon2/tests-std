@@ -260,6 +260,20 @@ mod tests {
         b
     }
     #[test]
+    fn a_big_endian_elf64_object_uses_its_own_section_widths_and_info_offset() {
+        let bytes = include_bytes!("../../../../fixtures/s5/debugger/state-be64.elf");
+        assert_eq!(
+            elf_object(bytes, "state").unwrap(),
+            Some(ElfObject {
+                address: 0x1000,
+                size: 2,
+                big_endian: true,
+                machine: 40
+            })
+        );
+        assert_eq!(elf_object(bytes, "missing").unwrap(), None);
+    }
+    #[test]
     fn only_a_single_allocated_object_within_the_declared_image_has_an_address() {
         let b = example();
         assert_eq!(

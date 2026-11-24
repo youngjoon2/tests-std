@@ -5,3 +5,9 @@ state_halted|"value":"halted"
 debugger_type|"type":"debugger@1"
 base_state|"result":{"outcome":"done","values":{"state":{"value":"halted","origin":"measured",
 state_running|"result":{"outcome":"done","values":{"state":{"value":"running","origin":"commanded",
+var_state|{"name":{"as":"text","value":"state"}}
+var_measured|"result":{"outcome":"done","values":{"var":{"value":"4660","as":"int","origin":"measured"
+rsp_stop|"data":{"reason":{"value":"breakpoint"},"pc":{"value":"4660","as":"address"}}
+dll_stop|"data":{"reason":{"value":"unknown"},"pc":{"value":"4096","as":"address"}}
+event_method|"method":"device.event"
+origin_measured|"origin":"measured"

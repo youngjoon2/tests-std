@@ -46,7 +46,13 @@ pub struct Session {
     cancel: Option<Arc<AtomicBool>>,
     halts: u64,
     detaches: u64,
+    stop_features: Option<StopFeatures>,
     last_stop: Option<Vec<u8>>,
+}
+#[derive(Default)]
+struct StopFeatures {
+    software: bool,
+    hardware: bool,
 }
 impl Session {
     pub fn new(channel: Box<dyn Channel>) -> Self {
@@ -58,6 +64,7 @@ impl Session {
             cancel: None,
             halts: 0,
             detaches: 0,
+            stop_features: None,
             last_stop: None,
         }
     }
@@ -268,15 +275,40 @@ impl Session {
         }
         found
     }
+    pub fn negotiate_stop_reasons(&mut self, end: Instant) -> Result<(), Error> {
+        if self.stop_features.is_some() {
+            return Ok(());
+        }
+        let features = match self.ask(b"qSupported:swbreak+;hwbreak+", end) {
+            Ok(body) => {
+                let mut support = StopFeatures::default();
+                for feature in body.split(|b| *b == b';') {
+                    match feature {
+                        b"swbreak+" => support.software = true,
+                        b"hwbreak+" => support.hardware = true,
+                        _ => {}
+                    }
+                }
+                support
+            }
+            Err(Error::Unsupported) => StopFeatures::default(),
+            Err(error) => return Err(error),
+        };
+        self.stop_features = Some(features);
+        Ok(())
+    }
     pub fn stopped_at_breakpoint(&self) -> bool {
+        let Some(support) = &self.stop_features else {
+            return false;
+        };
         self.last_stop
             .as_deref()
             .and_then(|b| b.strip_prefix(b"T"))
             .and_then(|b| b.get(2..))
             .is_some_and(|fields| {
-                fields
-                    .split(|b| *b == b';')
-                    .any(|f| matches!(f, b"swbreak:" | b"hwbreak:"))
+                fields.split(|b| *b == b';').any(|f| {
+                    (f == b"swbreak:" && support.software) || (f == b"hwbreak:" && support.hardware)
+                })
             })
     }
     pub fn query_stop(&mut self, end: Instant) -> Result<Stopped, Error> {
@@ -661,10 +693,12 @@ mod tests {
         let (channel, mut peer) = hbs_transport::memory::pair();
         let mut s = Session::new(Box::new(channel));
         peer.write_all(
-            b"+$T05hwbreak:;07:34120000;#78+$1234#ca+$OK#9a+$OK#9a+$OK#9a+$OK#9a",
+            b"+$hwbreak+;swbreak+#64+$T05hwbreak:;07:34120000;#78+$1234#ca+$OK#9a+$OK#9a+$OK#9a+$OK#9a",
             end,
         )
         .unwrap();
+        s.negotiate_stop_reasons(end).unwrap();
+        s.negotiate_stop_reasons(end).unwrap();
         s.query_stop(end).unwrap();
         assert!(s.stopped_at_breakpoint());
         assert_eq!(s.stop_register(7, 4, false), Some(0x1234));
@@ -679,8 +713,67 @@ mod tests {
         let n = peer.read_available(&mut bytes, end).unwrap();
         assert_eq!(
             &bytes[..n],
-            b"$?#3f+$p2#a2+$P2=3412#89+$M1000,2:3412#70+$Z1,1000,2#d6+$z1,1000,2#f6+"
+            b"$qSupported:swbreak+;hwbreak+#d5+$?#3f+$p2#a2+$P2=3412#89+$M1000,2:3412#70+$Z1,1000,2#d6+$z1,1000,2#f6+"
         );
+    }
+    #[test]
+    fn a_stop_extension_requires_agreement_for_that_exact_kind() {
+        for response in [b"+$#00".as_slice(), b"+$swbreak+#1a"] {
+            let (channel, mut peer) = hbs_transport::memory::pair();
+            let mut session = Session::new(Box::new(channel));
+            let end = Instant::now() + Duration::from_secs(3);
+            peer.write_all(response, end).unwrap();
+            session.negotiate_stop_reasons(end).unwrap();
+            peer.write_all(b"+$T05hwbreak:;07:34120000;#78", end)
+                .unwrap();
+            session.query_stop(end).unwrap();
+            assert!(!session.stopped_at_breakpoint());
+            assert_eq!(session.stop_register(7, 4, false), Some(0x1234));
+        }
+    }
+    #[test]
+    fn an_ack_without_the_write_result_never_replays_memory_register_or_breakpoint() {
+        let target = crate::layout::Layout::read(include_bytes!(
+            "../../../fixtures/s5/debugger/target-layout.toml"
+        ))
+        .unwrap();
+        for request in [
+            b"$M1000,2:3412#70".as_slice(),
+            b"$P2=3412#89",
+            b"$Z1,1000,2#d6",
+        ] {
+            let (channel, mut peer) = hbs_transport::memory::pair();
+            let mut session = Session::new(Box::new(channel));
+            let end = Instant::now() + Duration::from_secs(3);
+            peer.write_all(b"+$S05#b8+", end).unwrap();
+            session.query_stop(end).unwrap();
+            let reply_deadline = Instant::now() + Duration::from_millis(50);
+            let result = match request[1] {
+                b'M' => session.write_scalar(
+                    target.data_word(4096, 2, false).unwrap(),
+                    0x1234,
+                    reply_deadline,
+                ),
+                b'P' => session.write_scalar(
+                    target.register_word("counter", true).unwrap(),
+                    0x3412,
+                    reply_deadline,
+                ),
+                _ => session.breakpoint(true, true, 0x1000, 2, reply_deadline),
+            };
+            assert!(matches!(
+                result,
+                Err(Error::Transport(TransportError {
+                    kind: hbs_transport::TransportErrorKind::Timeout,
+                    ..
+                }))
+            ));
+            assert_eq!(session.state(), State::Unknown);
+            assert!(matches!(session.query_stop(end), Err(Error::Unknown)));
+            let mut journal = [0; 128];
+            let n = peer.read_available(&mut journal, end).unwrap();
+            assert_eq!(&journal[..n], [b"$?#3f+".as_slice(), request].concat());
+        }
     }
     #[test]
     fn a_reset_console_packet_is_diagnostic_and_the_result_does_not_confirm_target_state() {

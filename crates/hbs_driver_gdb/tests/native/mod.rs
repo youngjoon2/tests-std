@@ -43,28 +43,39 @@ struct Pack {
     hash: String,
 }
 fn pack() -> Pack {
+    pack_with_symbols(None)
+}
+fn pack_with_symbols(symbols: Option<(&str, u16)>) -> Pack {
     let dir = hbs_testkit::scratch_dir("debugger-rsp");
     let program = dir.join("debugger.exe");
-    let manifest = include_bytes!("../../../../fixtures/s5/debugger/native-rsp/pack.toml");
-    fs::write(dir.join("pack.toml"), manifest).unwrap();
+    let manifest = include_str!("../../../../fixtures/s5/debugger/native-rsp/pack.toml");
+    let manifest = symbol_manifest(manifest, symbols);
+    fs::write(dir.join("pack.toml"), &manifest).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_hbs-driver-gdb"), &program).unwrap();
     // Fixture bytes for the executable depend on this build. Only its identity is
     // computed here. Every request, reply and expected RSP write is hand-authored.
     let layout = include_bytes!("../../../../fixtures/s5/debugger/target-layout.toml");
     fs::write(dir.join("target.toml"), layout).unwrap();
-    let hash = hbs_files::pack_digest(&[
+    let mut members = vec![
         ("target.toml".into(), hbs_files::digest(layout)),
-        ("pack.toml".into(), hbs_files::digest(manifest)),
+        ("pack.toml".into(), hbs_files::digest(manifest.as_bytes())),
         (
             "debugger.exe".into(),
             hbs_files::digest(&fs::read(&program).unwrap()),
         ),
-    ])
-    .hex()
-    .to_owned();
+    ];
+    if symbols.is_some() {
+        let elf = include_bytes!("../../../../fixtures/s5/debugger/state-be64.elf");
+        fs::write(dir.join("state.elf"), elf).unwrap();
+        members.push(("state.elf".into(), hbs_files::digest(elf)));
+    }
+    let hash = hbs_files::pack_digest(&members).hex().to_owned();
     Pack { dir, program, hash }
 }
 fn start(pack: &Pack, port: u16) -> Started {
+    start_with_target(pack, port, "halt")
+}
+fn start_with_target(pack: &Pack, port: u16, safe_target: &str) -> Started {
     let mut p = hbs_testkit::start_bounded(&pack.program, &[], &pack.dir, &[], LIMITS);
     send(
         &mut p,
@@ -88,7 +99,7 @@ fn start(pack: &Pack, port: u16) -> Started {
         3,
         "device.safe_plan",
         &item(RPC, "safe_plan")
-            .replace("@TARGET@", "halt")
+            .replace("@TARGET@", safe_target)
             .replace("@CHANNEL@", "ep1"),
     );
     reply(&mut p, 3, item(RPC, "stored_ok"));
@@ -407,4 +418,151 @@ fn target_write_guards_refuse_the_crossing_span_and_pc_before_any_rsp_write() {
     assert_eq!(peer.finish().exit_code, Some(0));
     remote.finish();
     check_peer(&journal, b"$?#3f+$M1000,2:3412#70+");
+}
+
+#[test]
+fn disconnect_records_the_interrupt_even_if_the_final_detach_is_never_sent() {
+    if hbs_testkit::supervise(
+        "native::disconnect_records_the_interrupt_even_if_the_final_detach_is_never_sent",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("disconnect.bytes");
+    let remote = hbs_testkit::loopback_disconnect(
+        vec![
+            exchange(b"$?#3f", b"+$S05#b8"),
+            exchange(b"+$c#63", b"+"),
+            exchange(b"\x03", b""),
+        ],
+        &journal,
+        LIMITS.case,
+    );
+    let mut peer = start_with_target(&pack, remote.port(), "disconnect");
+    invoke(&mut peer, 4, "connect", "{}");
+    reply(&mut peer, 4, item(RPC, "invoke_done"));
+    invoke(&mut peer, 5, "go", "{}");
+    reply(&mut peer, 5, item(RPC, "invoke_done"));
+    let ended = peer.finish();
+    remote.finish();
+    let trace = String::from_utf8(ended.stderr).unwrap();
+    assert_eq!(ended.exit_code, Some(0), "{trace}");
+    let items = trace
+        .lines()
+        .filter(|line| line.starts_with("hbs-adapter: eof-safe d1 "))
+        .collect::<Vec<_>>();
+    assert_eq!(items.len(), 1, "{trace}");
+    assert!(
+        items[0].starts_with("hbs-adapter: eof-safe d1 1 disconnect commanded (io)"),
+        "{trace}"
+    );
+    check_peer(&journal, b"$?#3f+$c#63\x03");
+}
+
+fn symbol_manifest(base: &str, symbols: Option<(&str, u16)>) -> String {
+    let Some((order, machine)) = symbols else {
+        return base.to_owned();
+    };
+    let mut manifest = base
+        .replace("groups = []", "groups = [\"symbols\"]")
+        .replace("\"target.toml\"]", "\"target.toml\", \"state.elf\"]")
+        .replace(
+            "type = \"(little|big)\", default = \"little\"",
+            &format!("type = \"(little|big)\", default = \"{order}\""),
+        );
+    manifest.push_str(&format!("\nsymbol_file = {{ type = \"path\", default = \"'state.elf'\" }}\nelf_machine = {{ type = \"int\", default = \"{machine}\" }}\n"));
+    manifest
+}
+fn halted_event_and_reply(peer: &mut Started, id: u32, hand: &str) {
+    let frames = [
+        String::from_utf8(peer.read_line()).unwrap(),
+        String::from_utf8(peer.read_line()).unwrap(),
+    ];
+    let events = frames
+        .iter()
+        .filter(|l| l.contains(item(RSP, "event_method")))
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 1, "{frames:?}");
+    assert!(
+        events[0].contains(hand)
+            && events[0].contains(item(RSP, "origin_measured"))
+            && events[0].contains(item(RPC, "subscription_one")),
+        "{frames:?}"
+    );
+    let reply_id = item(RPC, "reply_id").replace("@ID@", &id.to_string());
+    assert!(
+        frames
+            .iter()
+            .any(|l| l.contains(&reply_id) && l.contains(item(RPC, "invoke_done"))),
+        "{frames:?}"
+    );
+}
+
+#[test]
+fn native_symbols_and_halted_pc_use_the_selected_elf_layout_and_negotiated_stop() {
+    if hbs_testkit::supervise(
+        "native::native_symbols_and_halted_pc_use_the_selected_elf_layout_and_negotiated_stop",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    for (order, machine) in [("big", 40), ("little", 40), ("big", 62)] {
+        let pack = pack_with_symbols(Some((order, machine)));
+        let journal = pack.dir.join("symbol.bytes");
+        let valid = order == "big" && machine == 40;
+        let mut turns = vec![exchange(b"$?#3f", b"+$S05#b8")];
+        if valid {
+            turns.extend([
+                exchange(b"+$m1000,2#8c", b"+$1234#ca"),
+                exchange(
+                    b"+$qSupported:swbreak+;hwbreak+#d5",
+                    b"+$hwbreak+;swbreak+#64",
+                ),
+                exchange(b"+$c#63", b"+"),
+                exchange(b"\x03", b"$T05hwbreak:;07:00001234;#78"),
+            ]);
+        }
+        let remote = hbs_testkit::loopback_peer(turns, &journal, LIMITS.case);
+        let mut peer = start(&pack, remote.port());
+        invoke(&mut peer, 4, "connect", "{}");
+        reply(&mut peer, 4, item(RPC, "invoke_done"));
+        invoke(&mut peer, 5, "var", item(RSP, "var_state"));
+        reply(
+            &mut peer,
+            5,
+            if valid {
+                item(RSP, "var_measured")
+            } else {
+                "symbol file differs from the declared target"
+            },
+        );
+        if valid {
+            send(
+                &mut peer,
+                6,
+                "device.subscribe",
+                &item(RPC, "subscribe_alarm").replace("alarm", "halted"),
+            );
+            reply(&mut peer, 6, item(RPC, "subscription_one"));
+            invoke(&mut peer, 7, "go", "{}");
+            reply(&mut peer, 7, item(RPC, "invoke_done"));
+            invoke(&mut peer, 8, "halt", "{}");
+            halted_event_and_reply(&mut peer, 8, item(RSP, "rsp_stop"));
+        }
+        send(&mut peer, 9, "device.close", item(RPC, "device_d1"));
+        reply(&mut peer, 9, item(RPC, "empty_result"));
+        assert_eq!(peer.finish().exit_code, Some(0));
+        remote.finish();
+        check_peer(
+            &journal,
+            if valid {
+                b"$?#3f+$m1000,2#8c+$qSupported:swbreak+;hwbreak+#d5+$c#63\x03+"
+            } else {
+                b"$?#3f+"
+            },
+        );
+    }
 }

@@ -49,6 +49,7 @@ hbs_view_dut.workspace = true
 hbs_view_welcome.workspace = true
 
 [dev-dependencies]
+hbs_view_packs = { workspace = true, features = ["fixtures"] }
 gpui = { workspace = true, features = ["test-support"] }
 # The fixtures the assembly tests read (S2-CG plan 1.2 waves 2 and 3, 8.1): the project of
 # contract 27, the keymap, close-window and layout fixtures of the shell, `scenario_cases()`

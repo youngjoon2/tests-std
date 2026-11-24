@@ -33,6 +33,19 @@ async fn paused(events: &Events<RunsEvent>, state: DebugState, after: u64) -> Ar
         }
     }
 }
+fn start_debug(h: &mut crate::support::AppHarness) {
+    editor::press(h, "f4");
+    h.main_window().draw();
+    h.settle();
+    editor::press(h, "home");
+    editor::press(h, "enter");
+    editor::press(h, "end");
+    editor::press(h, "up");
+    editor::press(h, "enter");
+    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
+    editor::press(h, "tab");
+    editor::press(h, "enter");
+}
 #[gpui::test]
 async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
     cx: &mut TestAppContext,
@@ -85,18 +98,23 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
         1
     );
     let (run, session) = events(&mut h);
-    editor::press(&mut h, "f4");
-    h.main_window().draw();
-    h.settle();
-    editor::press(&mut h, "home");
-    editor::press(&mut h, "enter");
-    editor::press(&mut h, "end");
-    editor::press(&mut h, "up");
-    editor::press(&mut h, "enter");
-    assert!(h.read(|a, cx| a.run_settings().unwrap().read(cx).frame().debug));
-    editor::press(&mut h, "tab");
-    editor::press(&mut h, "enter");
+    start_debug(&mut h);
     let at = paused(&run, DebugState::AtBreakpoint, 0).await;
+    let runs_model = h.read(|a, _| a.models().runs().unwrap().clone());
+    let refused = h.cx.update(|cx| {
+        runs_model.update(cx, |runs, cx| {
+            let folder = runs
+                .snapshot()
+                .current
+                .as_ref()
+                .unwrap()
+                .folder
+                .clone()
+                .unwrap();
+            runs.select_removal(&folder, cx).err().unwrap()
+        })
+    });
+    assert!(refused.to_string().contains("진행 중인 실행 기록"));
     assert!(at.step.is_some());
     assert!(
         at.frames
@@ -214,6 +232,28 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
         changed.step.as_ref().unwrap().input,
         imported.step.as_ref().unwrap().input
     );
+    editor::press(&mut h, "shift-f11");
+    let outside = paused(&run, DebugState::Paused, changed.token).await;
+    assert_eq!(outside.step.as_ref().unwrap().line, 7);
+    assert_eq!(
+        outside.step.as_ref().unwrap().input,
+        at.step.as_ref().unwrap().input
+    );
+    assert!(
+        outside
+            .frames
+            .iter()
+            .all(|f| f.kind != Known::Known(FrameKind::Group))
+    );
+    h.settle();
+    editor::press(&mut h, "f10");
+    let over = paused(&run, DebugState::Paused, outside.token).await;
+    assert_eq!(over.step.as_ref().unwrap().line, 8);
+    assert_eq!(
+        over.step.as_ref().unwrap().input,
+        at.step.as_ref().unwrap().input
+    );
+    h.settle();
     editor::press(&mut h, "shift-f5");
     let end = phase(&run, Phase::Ended).await;
     let exit = os_exit(&session).await;
@@ -357,6 +397,200 @@ async fn deleting_the_selected_record_requires_the_second_choice_and_preserves_o
     for (path, bytes) in inputs {
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
+    drop(h);
+    scratch.finish();
+}
+
+#[gpui::test]
+async fn focused_live_keys_send_the_declared_operation_and_observation_token(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::stage_five::focused_live_keys_send_the_declared_operation_and_observation_token",
+    ) {
+        return;
+    }
+    use std::{fs, path::Path};
+    let scratch = ScratchApp::new("debug-key-routing");
+    let inputs = crate::support::engine::install(&scratch);
+    let program = inputs.engine().unwrap().path().to_owned();
+    fs::copy(
+        Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
+        &program,
+    )
+    .unwrap();
+    let (mut h, doc) = launch(cx, &scratch, inputs);
+    choose_dut(&mut h, &scratch);
+    let folder = scratch.root().join("records/20260101T000000Z-00000001");
+    scratch.write(
+        &folder.join("run.jsonl"),
+        include_str!("stop.run.jsonl")
+            .replace("@RUN@", "00000001")
+            .as_bytes(),
+    );
+    let script = include_str!("../../../../fixtures/s5/control/focused-debug-keys.peer")
+        .replace("@FOLDER@", &folder.to_str().unwrap().replace('\\', "/"));
+    fs::write(hbs_testkit::peer::script_path(&program), &script).unwrap();
+    let (run, session) = events(&mut h);
+    editor::focus_view(&mut h, doc);
+    start_debug(&mut h);
+    let shell = editor::shell(&h);
+    let mut token = 0;
+    for (state, key) in [
+        (DebugState::Running, "f6"),
+        (DebugState::Paused, "f10"),
+        (DebugState::Paused, "f11"),
+        (DebugState::Paused, "shift-f11"),
+        (DebugState::Paused, "f5"),
+    ] {
+        let at = paused(&run, state, token).await;
+        token = at.token;
+        h.settle();
+        let mut main = h.main_window();
+        main.update(|w, cx| {
+            shell.update(cx, |s, cx| {
+                s.activate_panel(hbstudio::PANEL_RUN, true, w, cx)
+            })
+        })
+        .unwrap();
+        main.draw();
+        editor::press(&mut h, key);
+    }
+    phase(&run, Phase::Ended).await;
+    assert_eq!(os_exit(&session).await, 0);
+    let log = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+    let method = hbs_station::ControlMethod::DebugControl.as_str();
+    let actual = log
+        .lines()
+        .filter(|l| l.contains(method))
+        .collect::<Vec<_>>();
+    let expected = script
+        .lines()
+        .filter_map(|l| l.strip_prefix("> "))
+        .filter(|l| l.contains(method))
+        .collect::<Vec<_>>();
+    assert_eq!(actual, expected);
+    drop(h);
+    scratch.finish();
+}
+
+#[gpui::test]
+async fn pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confirmed_grant(
+    cx: &mut TestAppContext,
+) {
+    if supervisor(
+        "run::stage_five::pack_modal_cancel_escape_and_stale_approval_send_only_the_current_confirmed_grant",
+    ) {
+        return;
+    }
+    use hbs_station::PackOperation;
+    use hbs_view_packs::fixtures as form;
+    use std::{fs, path::Path};
+    let scratch = ScratchApp::new("pack-confirmation");
+    let inputs = crate::support::engine::install(&scratch);
+    let program = inputs.engine().unwrap().path().to_owned();
+    fs::copy(
+        Path::new(env!("CARGO_BIN_EXE_hbstudio")).with_file_name("hbs-peer.exe"),
+        &program,
+    )
+    .unwrap();
+    let project = scratch.project_root();
+    let script = include_str!("../../../../fixtures/s5/control/pack-modal.peer").replace(
+        "@PROJECT@",
+        &project.to_str().unwrap().replace('\\', "\\\\"),
+    );
+    fs::write(hbs_testkit::peer::script_path(&program), &script).unwrap();
+    let (mut h, _) = launch(cx, &scratch, inputs);
+    let shell = editor::shell(&h);
+    let panel = h.read(|a, _| a.packs_panel().unwrap());
+    let station = h.read(|a, _| a.models().station().unwrap().clone());
+    let (_, states) = events(&mut h);
+    let inspected = Events::collect(&mut h, |cx, ready| {
+        cx.observe(&panel, move |panel, cx| {
+            if let Some(report) = form::report(panel.read(cx)) {
+                ready(report);
+            }
+        })
+    });
+    let mut main = h.main_window();
+    main.update(|w, cx| {
+        panel.update(cx, |p, cx| {
+            form::choose(
+                p,
+                "C:/example/packs/example",
+                "C:/example/runtime.exe",
+                w,
+                cx,
+            )
+        })
+    });
+    h.settle();
+    h.cx.update(|cx| panel.update(cx, |p, cx| form::activate(p, PackOperation::Inspect, cx)));
+    let review = inspected.next().await;
+    assert_eq!(review.pin.id, "example");
+    for choice in ["default", "escape", "stale", "approve"] {
+        main.update(|w, cx| panel.update(cx, |p, cx| form::identity(p, "example", w, cx)));
+        h.settle();
+        h.cx.update(|cx| panel.update(cx, |p, cx| form::activate(p, PackOperation::Enable, cx)));
+        h.settle();
+        main.draw();
+        let spec = h.cx.read(|cx| {
+            shell
+                .read(cx)
+                .confirmation()
+                .unwrap()
+                .read(cx)
+                .spec()
+                .clone()
+        });
+        assert_eq!((spec.initial(), spec.cancel()), (0, 0));
+        assert!(spec.detail().unwrap().contains(&review.pin.digest));
+        if choice == "stale" {
+            main.update(|w, cx| panel.update(cx, |p, cx| form::identity(p, "changed", w, cx)));
+            h.settle();
+        }
+        if matches!(choice, "stale" | "approve") {
+            editor::press(&mut h, "right");
+        }
+        editor::press(
+            &mut h,
+            if choice == "escape" {
+                "escape"
+            } else {
+                "enter"
+            },
+        );
+        h.settle();
+        if choice != "approve" {
+            let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+            assert_eq!(
+                journal
+                    .lines()
+                    .filter(|l| l.contains(hbs_station::ControlMethod::ManagePack.as_str()))
+                    .count(),
+                1
+            );
+        }
+    }
+    station
+        .update(&mut h.cx, |s, cx| s.end_session(cx))
+        .unwrap();
+    assert_eq!(os_exit(&states).await, 0);
+    let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&program)).unwrap();
+    let sent = journal
+        .lines()
+        .filter(|l| l.contains(hbs_station::ControlMethod::ManagePack.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[1],
+        script
+            .lines()
+            .find_map(|l| l
+                .strip_prefix("> ")
+                .filter(|r| r.contains(hbs_station::ControlMethod::ManagePack.as_str())))
+            .unwrap()
+    );
     drop(h);
     scratch.finish();
 }

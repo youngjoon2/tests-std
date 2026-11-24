@@ -3,8 +3,8 @@ use gpui::{AnyElement, EventEmitter};
 use hbs_station::{SessionState, StationEvent};
 pub(super) struct Controls {
     pub(super) folder: Entity<TextInput>,
-    interpreter: Entity<TextInput>,
-    id: Entity<TextInput>,
+    pub(super) interpreter: Entity<TextInput>,
+    pub(super) id: Entity<TextInput>,
     focus: [FocusHandle; 6],
     _subscriptions: Vec<Subscription>,
 }
@@ -39,6 +39,7 @@ impl Controls {
         subs.push(cx.subscribe(&id, |p, _, e: &TextInputEvent, cx| {
             if matches!(e, TextInputEvent::Changed(_)) {
                 p.confirmation = None;
+                p.refresh_buttons(cx);
                 cx.notify()
             }
         }));
@@ -186,7 +187,22 @@ impl PacksPanel {
         self.detail.borrow_mut().clone_from(&Arc::from([]));
         self.details.update(cx, |l, cx| l.set_count(0, cx));
         self.message = None;
+        self.refresh_buttons(cx);
         cx.notify();
+    }
+    fn refresh_buttons(&mut self, cx: &App) {
+        let selected = if self.report.is_some() {
+            Op::Enable
+        } else {
+            Op::Inspect
+        };
+        let actions = OPS.map(|(op, _, _)| self.action(op, cx).err());
+        self.disabled_reason = OPS
+            .iter()
+            .position(|(op, _, _)| *op == selected)
+            .and_then(|i| actions[i].as_ref())
+            .map(|r| format!("쓸 수 없음({r})").into());
+        self.disabled = actions.map(|e| e.is_some());
     }
     fn action(&self, op: Op, cx: &App) -> Result<PackAction, String> {
         if self.busy {
@@ -374,6 +390,7 @@ impl PacksPanel {
             self.invalidate(cx);
         }
         self.busy = true;
+        self.refresh_buttons(cx);
         let revision = self.revision;
         self.message = Some("응답 대기 중".into());
         cx.notify();
@@ -383,6 +400,7 @@ impl PacksPanel {
             let result = reply.await;
             let _ = panel.update(cx, |v, cx| {
                 v.busy = false;
+                v.refresh_buttons(cx);
                 let current = revision == v.revision
                     && v.station
                         .as_ref()
@@ -428,6 +446,7 @@ impl PacksPanel {
     fn show_report(&mut self, r: PackReport, cx: &mut Context<Self>) {
         let report = Arc::new(r);
         self.report = Some(report.clone());
+        self.refresh_buttons(cx);
         let data = report.clone();
         let work = cx.background_spawn(async move {
             report_lines(&data)
@@ -468,7 +487,7 @@ impl PacksPanel {
         let mut buttons = div().flex().flex_wrap();
         for (i, (op, key, title)) in OPS.iter().copied().enumerate() {
             let v = cx.weak_entity();
-            let disabled = self.action(op, cx).is_err();
+            let disabled = self.disabled[i];
             buttons = buttons.child(
                 Button::new(key, title, &c.focus[i], self.look.clone())
                     .disabled(disabled)
@@ -489,17 +508,7 @@ impl PacksPanel {
                 },
             ),
         );
-        let reason = self
-            .action(
-                if self.report.is_some() {
-                    Op::Enable
-                } else {
-                    Op::Inspect
-                },
-                cx,
-            )
-            .err()
-            .map(|r| SharedString::from(format!("쓸 수 없음({r})")));
+        let reason = self.disabled_reason.clone();
         Some(
             div()
                 .flex()

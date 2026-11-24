@@ -40,7 +40,10 @@ pub(super) fn failure(e: CleanupError) -> RunError {
             failure(*cause)
         )),
         CleanupError::Access { path, detail } => invalid(format!("{} · {detail}", path.display())),
-        CleanupError::Record(e) => invalid(format!("기록 확인 오류 · {e:?}")),
+        CleanupError::Record(e) => invalid(format!(
+            "기록 확인 오류 · {}",
+            super::load::store_reason(&e)
+        )),
     }
 }
 impl Runs {

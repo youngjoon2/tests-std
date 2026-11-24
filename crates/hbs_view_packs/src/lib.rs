@@ -1,5 +1,8 @@
 //! Installed packs and explicitly chosen folders. The resident engine owns writes.
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
 mod manager;
+mod problems;
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, Render, SharedString, Subscription,
     Window, div, prelude::*,
@@ -56,6 +59,8 @@ pub struct PacksPanel {
     details: Entity<VirtualList>,
     detail: Rc<RefCell<Arc<[SharedString]>>>,
     busy: bool,
+    disabled: [bool; 5],
+    disabled_reason: Option<SharedString>,
     next_prompt: u64,
     revision: u64,
     message: Option<SharedString>,
@@ -112,6 +117,8 @@ impl PacksPanel {
             details,
             detail,
             busy: false,
+            disabled: [true; 5],
+            disabled_reason: None,
             next_prompt: 0,
             revision: 0,
             message: None,
@@ -199,7 +206,7 @@ impl PacksPanel {
                     });
                 }
                 if let Some(reason) = r.trust_problem() {
-                    self.message = Some(format!("허용 기록을 읽지 못함 · {reason:?}").into());
+                    self.message = Some(format!("허용 기록을 읽지 못함 · {reason}").into());
                     cx.notify();
                 }
             }
@@ -210,7 +217,7 @@ impl PacksPanel {
                 self.list.update(cx, |l, cx| l.set_count(0, cx));
                 self.message = Some(match other {
                     RegistryState::Loading { .. } => "찾는 중".into(),
-                    unknown => format!("이 버전이 모르는 레지스트리 상태 · {unknown:?}").into(),
+                    _ => "레지스트리 상태 알 수 없음".into(),
                 });
                 cx.notify();
             }
@@ -250,7 +257,7 @@ impl PacksPanel {
                 })
                 .collect();
             rows.extend(source.registry.problems().iter().map(|p| Item {
-                label: format!("레지스트리 · {p:?}").into(),
+                label: format!("레지스트리 · {}", problems::label(p)).into(),
                 pack: None,
             }));
             Arc::<[Item]>::from(rows)

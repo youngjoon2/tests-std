@@ -177,7 +177,7 @@
 
 ## 6. 4단계가 추가한 안전 관문 위치
 
-실제 제어 호스트가 드라이버를 자식 프로세스로 소유한다. 시험은 그 자리에 응답을 보류하거나 종료하는 상대를 두고, 수신 일지에서 해당 호출을 관찰한 뒤에만 제어 입력을 닫는다. 표준 드라이버를 사용하는 바이트 시험은 스크래치 팩과 127.0.0.1 상대에서만 실행한다. 순수 엔진 시험은 대화형 벤치를 열고 무장한 뒤 실행을 선택하고, 끝나면 같은 벤치로 돌아가 다음 실행 권한을 검사한다.
+실제 제어 호스트가 드라이버를 자식 프로세스로 소유한다. 시험은 그 자리에 응답을 보류하거나 종료하는 상대를 두고, 수신 일지에서 해당 호출을 관찰한 뒤에만 제어 입력을 닫는다. 표준 드라이버를 사용하는 바이트 시험은 스크래치 팩과 127.0.0.1 상대에서만 실행한다. 끝점 중복과 계획의 역할별 기록은 세션 열기에서 검사한다. 같은 벤치의 다음 실행 권한은 대화형 세션을 열고 무장과 실행을 마친 뒤 각 끝점의 직접 확인으로 검사한다.
 
 ### 장비 교환과 실행 선택
 
@@ -218,10 +218,10 @@
 | 무장 유지와 유휴 통로 유실 | `explicit_safety_while_idle_revokes_once` | `keep_armed_extends_the_pre_start_deadline_until_its_new_boundary` · `idle_heartbeat_loss_drives_the_full_saved_plan_before_releasing_the_lock` | `idle_control_eof_drives_the_full_saved_plan_before_releasing_the_lock` |
 | 무장 중 사용자 안전 요청 | `safety_during_arming_cancels_the_pending_call_before_sending_safe` · `safety_requested_while_arming_cancels_the_device_exchange_before_safing` | `safety_during_arming_cancels_the_pending_call_before_sending_safe` | 해당 없음(실행 전) |
 | 두 창의 안전 키 | `both_windows_route_safety_once_and_connected_close_waits_for_host_confirmation` | 해당 없음(키 전달은 시계와 독립) | 같은 시험에서 호스트의 확인 뒤 창 닫기를 검사 |
-| 같은 채널 번호를 쓰는 다른 끝점 | `two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_roles_evidence` | 해당 없음(배선 식별은 시계와 독립) | 같은 시험에서 끝점마다 직접 확인한 채널만 인정 |
+| 같은 채널 번호를 쓰는 다른 끝점 | `two_endpoints_may_reuse_a_channel_but_never_a_physical_address_or_another_roles_evidence` | 해당 없음(배선 식별은 시계와 독립) | `another_endpoints_readback_cannot_authorize_the_next_run_on_the_same_bench` |
 | 실행 중 사용자 안전 요청 | `explicit_safety_during_run_revokes_once` | `a_body_reply_delivered_after_cancel_cannot_confirm_safety_or_rearm_the_session` | `an_unwritable_live_record_drives_safety_without_a_tail_or_another_run` |
 | 끝 안전 중 사용자 요청 | `explicit_safety_during_end_readback_revokes_once` | `a_request_during_end_readback_rejects_old_confirmation_and_checks_reopen_and_restored_plan` | `a_request_during_end_readback_rejects_old_confirmation_and_checks_reopen_and_restored_plan` |
-| 닫기·배선 변경 | `switching_wiring_requires_current_confirmation_of_each_wired_channel` | `a_late_safe_confirmation_after_host_replacement_cannot_close_the_new_connection` | `unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes` |
+| 닫기·배선 변경 | `switching_wiring_requires_current_confirmation_of_each_wired_channel` | `a_close_from_previous_wiring_cannot_confirm_the_same_channel_on_its_replacement` | `unconfirmed_close_keeps_the_adapter_plan_and_lock_until_its_eof_stop_finishes` |
 | 무인 허가 발급 | `an_unreadable_pin_and_a_wrong_identity_never_grant_or_send_a_power_call` · `changed_idle_limit_revokes_the_open_arming_without_issuing_a_grant` | `issuing_a_permit_binds_only_a_fresh_human_approval_and_every_live_power_role` | `a_busy_permit_transaction_produces_no_grant_and_writes_no_device_bytes` |
 | EOF 관찰 경합 | 해당 없음(EOF 뒤에 호스트가 새 장비 명령을 보내지 않음) | `delayed_eof_consumer_keeps_all_eight_frames_and_nine_diagnostic_lines_in_both_pipe_orders` | `ascii_and_hex_eof_finish_all_eight_channels_with_the_observer_paused_until_exit` |
 

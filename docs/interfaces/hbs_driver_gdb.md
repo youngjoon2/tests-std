@@ -4,9 +4,9 @@ hbs-driver-gdb는 사용자가 선택한 디버거 역할을 GDB Remote Serial P
 
 ## 전송과 상태
 
-정상 패킷은 달러 기호, 전송 페이로드, #과 16진수 두 자리 합계로 이루어진다. 합계에는 탈출 바이트가 포함된다. ack와 상태 응답은 독립 사건이다. ACK를 받은 것만으로 정지·연결 해제·쓰기를 확인하지 않는다. 쓰기 뒤 무응답·체크섬 거부는 전달 결과 미확인으로 남긴다. 같은 작업을 자동 재전송하지 않는다. 단위가 1바이트인 타깃과 설정이 명시된 메모리 형식만 처리한다. 원격 셸 및 사용자 문자열을 그대로 실행하는 통로는 제공하지 않는다. [RSP 공식 규격](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Remote-Protocol.html)
+정상 패킷은 달러 기호, 전송 페이로드, #과 16진수 두 자리 합계로 이루어진다. 합계에는 탈출 바이트가 포함된다. ack와 상태 응답은 독립 사건이다. ACK를 받은 것만으로 정지·연결 해제·쓰기를 확인하지 않는다. 쓰기 뒤 무응답·체크섬 거부는 전달 결과 미확인으로 남긴다. 같은 작업을 자동 재전송하지 않는다. RLE 응답은 UnsupportedRunLength 한계에 해당한다. 원문 패킷을 전달 결과 미확인으로 남기고 해당 연결의 다음 질의를 거부한다. 단위가 1바이트인 타깃과 설정이 명시된 메모리 형식만 처리한다. 원격 셸 및 사용자 문자열을 그대로 실행하는 통로는 제공하지 않는다. [RSP 공식 규격](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Remote-Protocol.html)
 
-엔진의 기본 debugger@1 선언을 따른다. 타깃별 reset과 레지스터 번호·쓰기 폭·엔디언·브레이크포인트 종류는 설정·공개 선언이 있을 때만 사용한다. 확인되지 않은 장비에서 qSupported에 없는 확장 기능을 있다고 표시하지 않는다. ELF 심벌은 명시된 입력의 정적 심벌/문자열 테이블에서 얻는다. 임의 코드를 장비에 보내 심벌을 찾지 않는다. flash는 장비가 알린 배치·지원 범위, 이미지와 엔진 가드를 만족할 때만 가능하다. [RSP 패킷](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Packets.html)
+엔진의 기본 debugger@1 선언을 따른다. 타깃별 reset과 레지스터 번호·쓰기 폭·엔디언·브레이크포인트 종류는 설정·공개 선언이 있을 때만 사용한다. halted 구독에서 qSupported로 swbreak·hwbreak를 협상하고 상대가 알린 종류의 정지 이유만 breakpoint로 표시한다. ELF 심벌은 명시된 입력의 정적 심벌/문자열 테이블에서 얻는다. 임의 코드를 장비에 보내 심벌을 찾지 않는다. flash 그룹을 선언한 팩은 초기화에서 거부한다. [RSP 패킷](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Packets.html)
 
 ## 적합성
 

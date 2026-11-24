@@ -1,0 +1,80 @@
+use super::*;
+use hbs_station::{
+    BenchChannel, BenchDevice, BenchEvidence, BenchObservation, BenchPhase, DeviceIdentity,
+    DevicePhase, EvidenceSource, EvidenceSubject,
+};
+#[test]
+fn each_reading_uses_its_bound_device_and_its_own_capability() {
+    let proof = |kind, role: Option<&str>, cap: Option<&str>, value: &str| {
+        let role_type = kind == EvidenceKind::RoleType;
+        BenchEvidence {
+            kind: Known::Known(kind),
+            source: Known::Known(EvidenceSource::Engine),
+            subject: EvidenceSubject {
+                role: role.map(str::to_owned),
+                name: cap.map(str::to_owned),
+                ..Default::default()
+            },
+            unavailable: None,
+            requested: role_type.then(|| EvidenceValue::Text(value.into())),
+            observed: (!role_type).then(|| EvidenceValue::Text(value.into())),
+            origin: None,
+            clock: None,
+            detail: None,
+        }
+    };
+    let mut report = BenchObservation {
+        session: 1,
+        revision: Some(1),
+        idle_time: None,
+        closed: false,
+        state: Known::Known(BenchPhase::Disarmed),
+        fingerprint: None,
+        devices: vec![],
+        channels: vec![],
+        evidence: vec![],
+        permit: None,
+        detail: None,
+    };
+    for (role, id, base, group) in [
+        ("first", "a", "declared", "self_simulated"),
+        ("second", "b", "self_simulated", "declared"),
+    ] {
+        report
+            .evidence
+            .push(proof(EvidenceKind::RoleType, Some(role), None, "supply"));
+        report.channels.push(BenchChannel {
+            device: id.into(),
+            endpoint: "out".into(),
+            channel: "1".into(),
+            role: Some(role.into()),
+            outcome: None,
+            detail: None,
+        });
+        report.devices.push(BenchDevice {
+            device: id.into(),
+            connection: "bus".into(),
+            state: Known::Known(DevicePhase::Connected),
+            identity: Known::Known(DeviceIdentity::Matched),
+            unreadable_protection: None,
+            unverified_safety: None,
+            evidence: vec![
+                proof(EvidenceKind::Verification, None, Some("watchdog"), group),
+                proof(EvidenceKind::Verification, None, Some("base"), base),
+            ],
+        });
+    }
+    report.devices.reverse();
+    let levels = reading_levels(&report, &hbs_catalog::fixtures::std_registry());
+    for (role, reading, expected) in [
+        ("first", "output", "선언됨"),
+        ("first", "watchdog_state", "자기 시뮬레이션과 일치"),
+        ("second", "output", "자기 시뮬레이션과 일치"),
+        ("second", "watchdog_state", "선언됨"),
+    ] {
+        assert_eq!(
+            levels[&(role.into(), reading.into())].verification,
+            expected
+        );
+    }
+}
