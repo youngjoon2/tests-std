@@ -6,7 +6,7 @@ use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
     Window, div, prelude::*,
 };
-use hbs_runs::{EndCause, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
+use hbs_runs::{AcceptedStops, EndCause, FrameKind, Known, Phase, RunsEvent, RunsSnapshot};
 use hbs_station::{SessionState, StationEvent};
 use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope, icons::Icon};
 use std::sync::Arc;
@@ -163,14 +163,19 @@ impl RunPanel {
                 ActionState::Enabled
             };
         let debug = current.and_then(|r| crate::debug_controls::frame(lang, r));
+        // The first accepted stop goes through cleanup; the second skips cleanup and goes to the
+        // safe sequence. Stop stays on until the engine has accepted that one too (ux 7).
         let stop = if let Some(frame) = &debug {
             frame.stop.clone()
-        } else if phase == Some(Phase::Running) {
-            ActionState::Enabled
-        } else if phase == Some(Phase::StopRequested) {
-            disabled(lang.label("Stop already requested", "정지가 이미 요청됨"))
         } else {
-            disabled(lang.label("No run to stop", "정지할 실행 없음"))
+            match current.map(|r| (r.phase, r.stops)) {
+                Some((Phase::Running, _)) => ActionState::Enabled,
+                Some((Phase::StopRequested, AcceptedStops::SkippingCleanup)) => {
+                    disabled(lang.label("Stop already requested", "정지가 이미 요청됨"))
+                }
+                Some((Phase::StopRequested, _)) => ActionState::Enabled,
+                _ => disabled(lang.label("No run to stop", "정지할 실행 없음")),
+            }
         };
         let rerun = if snapshot.last.is_none() {
             disabled(lang.label("No previous run", "마지막 실행 없음"))

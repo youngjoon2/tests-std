@@ -126,6 +126,15 @@ pub enum EndCause {
     Refused(NotStarted),
     OutcomeUnknown(EngineEnd),
 }
+/// The person's stops the engine has accepted for a run, debug or not (contract 36). The first
+/// goes through cleanup; the second skips cleanup and goes to the safe sequence (ux 7, design 7).
+/// Both show the phase `StopRequested`; neither is sent twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcceptedStops {
+    None,
+    Cleanup,
+    SkippingCleanup,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunView {
     pub debug: Option<Arc<DebugChanged>>,
@@ -134,6 +143,7 @@ pub struct RunView {
     pub id: RunId,
     pub request: Arc<RunRequest>,
     pub phase: Phase,
+    pub stops: AcceptedStops,
     pub frames: Arc<[Frame]>,
     pub folder: Option<Arc<Path>>,
     pub outcome: Option<Arc<RunOutcome>>,

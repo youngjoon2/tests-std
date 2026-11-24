@@ -8,7 +8,7 @@
 
 시작 요청이 받아들여지면 `Starting`이다. 성공 답이 폴더를 주면 `Running`이다. 시작 안 됨이면 `Ended(Refused)`이며 엔진의 분류와 자료와 글을 33d의 `NotStarted` 값으로 보존한다. 시작 뒤 답을 잃었으면 `Ended(OutcomeUnknown)`이며 알려진 폴더, 판정, 종료 코드가 없다. 요청을 다시 보내지 않는다. 시작 뒤 사전 점검이 거부되면 종료 코드 2의 `Finished`이고 거부는 기록에 있다. 결과가 없다는 사실은 `ResultsError::NoRecord`다.
 
-`receive(generation,event,cx)`는 Station의 단일 수신자에서 온 현재 세대 사건을 받는다. 진행은 최신 위치이고 프레임은 바깥부터 테스트·그룹·step이다. 모델은 33d Frame의 제목, step 참조와 반복 경로를 그대로 보존한다. 모르는 종류에는 받은 철자가 남는다. 위치 낱말은 `실행 중`이다. 건너간 진행 알림을 전부 복원하지 않는다. `stop(id,cx)`는 정지를 보낸다. 엔진이 요청됨을 답한 뒤 `StopRequested`이고, 정리를 마친 끝남 뒤에 `Ended(Stopped)`다. 같은 요청을 두 번 보내지 않는다. 실행 도중 제어가 끝나면 원인을 `EngineEnded`에 적고 기록에 없는 판정을 만들지 않는다. 실제 프로세스의 종료는 Station이 따로 관찰한다.
+`receive(generation,event,cx)`는 Station의 단일 수신자에서 온 현재 세대 사건을 받는다. 진행은 최신 위치이고 프레임은 바깥부터 테스트·그룹·step이다. 모델은 33d Frame의 제목, step 참조와 반복 경로를 그대로 보존한다. 모르는 종류에는 받은 철자가 남는다. 위치 낱말은 `실행 중`이다. 건너간 진행 알림을 전부 복원하지 않는다. `stop(id,cx)`는 정지(`run.stop`)를 보낸다. 엔진이 요청됨을 답한 뒤 `StopRequested`이고, 엔진이 실행을 끝낸 뒤에 `Ended(Stopped)`다. 받아들여진 첫 정지는 정리를 거치고, 그 뒤의 두 번째 정지는 정리를 건너뛰고 안전 순서로 간다. 같은 정지를 두 번 보내지 않는다: 첫 정지와 두 번째 정지는 각각 한 번 가고, 정지의 응답을 기다리는 동안에는 아무 정지도 보내지 않는다(아래 「정지 요청, 실행의 끝과 그 원인」). 실행 도중 제어가 끝나면 원인을 `EngineEnded`에 적고 기록에 없는 판정을 만들지 않는다. 실제 프로세스의 종료는 Station이 따로 관찰한다.
 
 ## 원천과 증거
 
@@ -24,7 +24,7 @@
 
 실행 제어와 저장소 읽기는 S3-G3에서 구현한다. 시작 전송, 정지 확인 및 끝 알림의 배달 차례가 겹쳐도 보류된 사건을 해당 실행에만 적용한다. 결과 읽기에 실패하면 그 폴더와 까닭을 보존한다.
 
-`fixtures` 기능의 `starting`, `running`, `stop_requested`, `ended`, `outcome_unknown`, `history`와 `pass_results`는 독립된 값이다. 1·2단계 기록 26개의 기대 접기는 원래 손 fixture를 사용한다. 재발행 peer_faults에서 첫 테스트가 가졌던 자원은 엔진 해제로 표시된다. 새 미완 파일은 머리만 가진다. 첨부 결함 파일은 기존 s3_cycle의 원문 6줄에서 첫 번호와 원천이 기록과 다르다. `tests/runs`와 `tests/results`는 후속 행동 시험의 자리다.
+`fixtures` 기능의 `starting`, `running`, `stop_requested`, `second_stop_requested`, `ended`, `outcome_unknown`, `history`와 `pass_results`는 독립된 값이다. `stop_requested`는 첫 정지가(`AcceptedStops::Cleanup`), `second_stop_requested`는 두 번째 정지까지(`AcceptedStops::SkippingCleanup`) 받아들여진 실행이다. 1·2단계 기록 26개의 기대 접기는 원래 손 fixture를 사용한다. 재발행 peer_faults에서 첫 테스트가 가졌던 자원은 엔진 해제로 표시된다. 새 미완 파일은 머리만 가진다. 첨부 결함 파일은 기존 s3_cycle의 원문 6줄에서 첫 번호와 원천이 기록과 다르다. `tests/runs`와 `tests/results`는 후속 행동 시험의 자리다.
 
 설계 7장·11장, G 계획 4.6, 계약 33d·53, `ux.md` 3·7·8절, EXE-3·EXE-4·EXE-5·EXE-8·EXE-9, HBT-7·ER-8·SIM-6에 따른다. ACC-3.10의 앱 시나리오는 조립 G5b에서 닫는다.
 
@@ -60,12 +60,13 @@ ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이
 
 사람의 정지 요청을 엔진이 승인한 뒤에만 EndCause::Stopped(정지 완료 / Stopped)다. 엔진이 알린 StopRequested는 실행 중 상태로만 반영한다. 기기에 안전 동작이 있었거나 엔진이 실행을 끝낸 경우에는 끝남 / Finished와 기록에서 확인되는 원인을 표시한다. 기록의 control_lost가 있으면 EndCause::ControlLost(ControlLoss)가 Finished와 Stopped보다 우선한다. RunOutcome::message_in(Language)는 끝남, 제어 상실 / Control lost, 기록된 원인 철자를 함께 돌려준다. 정지 응답을 기다리는 중 다시 제어하면 RunError::StopAlreadyRequested다.
 
-디버그 실행의 정지는 `request_debug_control`(`debug_control`)의 Stop이고 정지는 한 번에 하나다(같은 정지를 두 번 보내지 않는다).
+사람의 정지는 디버그가 아닌 실행에서는 `stop`(`run.stop`), 디버그 실행에서는 `request_debug_control`(`debug_control`)의 Stop이다. 엔진은 둘을 같은 정지로 센다. 아래 규칙은 실행의 종류를 가리지 않는다(설계 7장의 종료 경로, ux 7절). 정지는 한 번에 하나다(같은 정지를 두 번 보내지 않는다).
 
-- 정지 응답을 기다리는 동안에는 Stop을 포함한 어떤 디버그 조작도 엔진에 보내지 않고 RunError::StopAlreadyRequested다.
-- 엔진이 사람의 정지를 받아들인 뒤에는 Stop 밖의 조작(계속, step 셋, 일시 정지, 정지 유지, 중단점 바꾸기)이 StopAlreadyRequested다. 요청된 정지는 거두지 않는다.
-- 그때의 두 번째 Stop은 엔진에 한 번 간다. 전송의 조작은 `stop` 그대로이고, 받아들인 정지 뒤에 온 정지를 엔진이 정리를 건너뛰고 안전 순서로 가는 정지로 다룬다(ux 7절, 계약 54 5.5절의 `stop-requested` 행 `stop-skipping-cleanup`).
-- 두 번째 정지가 받아들여진 뒤의 Stop도 StopAlreadyRequested다. 오류로 답한 정지는 받아들여진 것이 아니므로 다음 Stop이 다시 간다.
+- 정지 응답을 기다리는 동안에는 어떤 정지도 엔진에 보내지 않고 RunError::StopAlreadyRequested다. 디버그 실행에서는 Stop 밖의 디버그 조작도 그렇다.
+- 디버그 실행에서 엔진이 사람의 정지를 받아들인 뒤에는 Stop 밖의 조작(계속, step 셋, 일시 정지, 정지 유지, 중단점 바꾸기)이 StopAlreadyRequested다. 요청된 정지는 거두지 않는다.
+- 엔진이 첫 정지를 받아들인 뒤의 두 번째 정지는 엔진에 한 번 간다. 전송은 첫 정지와 같고(`run.stop`, 또는 조작 `stop`의 `debug_control`), 받아들인 정지 뒤에 온 정지를 엔진이 정리를 건너뛰고 안전 순서로 가는 정지로 다룬다(ux 7절, 계약 54 5.5절의 `stop-requested` 행 `stop-skipping-cleanup`).
+- 두 번째 정지가 받아들여진 뒤의 정지도 StopAlreadyRequested다. 오류로 답한 정지는 받아들여진 것이 아니므로 다음 정지가 다시 간다.
+- `RunView::stops`(`AcceptedStops`)는 엔진이 받아들인 사람의 정지다: 없음 `None`, 첫 정지 `Cleanup`(정리를 거친다), 두 번째 정지 `SkippingCleanup`(정리를 건너뛴다). 둘 다 `Phase::StopRequested`이고 상태 낱말은 `정지 요청됨`이다. 화면은 이 값으로 정지의 가용성을 정한다(계약 58).
 
 ResultsError::Read의 detail, HistoryState::Failed의 detail, RunError::InvalidInput의 이유와 RunEntry::owned_bytes의 오류는 LocalizedText다. AttachmentLine의 event 오류와 AttachmentView의 issues도 두 언어를 보관한다. 경로, 시스템의 원문과 기록 철자는 표시할 때 보존한다. Finished에 기록된 fault가 있으면 Recorded fault / 기록된 결함과 그 종류를 기록 순서로 표시한다.
 

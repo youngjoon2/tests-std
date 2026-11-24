@@ -1,22 +1,31 @@
-//! The second Stop of a debug run (ux 7, `hbs_debug.md` 5.5, contract 36; S7-STOP2).
+//! The second Stop of a run (ux 7, design 7, `hbs_debug.md` 5.5, contract 36): of a debug run
+//! (S7-STOP2) and of a run that is not a debug run (S7-STOP3).
 //!
-//! The first Stop goes through cleanup. Once the engine accepted it and reports
-//! `stop-requested`, a second Stop goes to the engine once, which skips cleanup and goes to the
-//! safe sequence. While a Stop awaits its reply nothing is sent, and after an accepted Stop no
-//! other operation is. A Stop the engine answers with an error was not accepted. The hand script
-//! `second-stop.peer` holds every line the engine may receive; the masked journal must equal its
-//! request lines.
+//! The first Stop goes through cleanup. Once the engine accepted it, a second Stop goes to the
+//! engine once, which skips cleanup and goes to the safe sequence. While a Stop awaits its reply
+//! nothing is sent, and after an accepted Stop no other debug operation is. A Stop the engine
+//! answers with an error was not accepted. Each hand script (`second-stop.peer`,
+//! `second-stop-run.peer`) holds every line the engine may receive; the masked journal must
+//! equal its request lines.
 use super::support;
 use futures::StreamExt;
-use gpui::{AppContext, TestAppContext};
-use hbs_engine_client::{PeerInfo, launch};
+use gpui::{AppContext, Entity, TestAppContext};
+use hbs_engine_client::{EngineControl, PeerInfo, launch};
 use hbs_runs::debug::DebugCommand;
 use hbs_runs::*;
 use hbs_schema::Digest;
 use hbs_testkit::{Limits, Role, supervise};
-use std::{cell::RefCell, fs, path::Path, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+    time::Duration,
+};
 
 const SCRIPT: &str = include_str!("second-stop.peer");
+const RUN_SCRIPT: &str = include_str!("second-stop-run.peer");
 const GENERATION: u64 = 1;
 
 fn request(scratch: &Path) -> RunRequest {
@@ -72,6 +81,86 @@ fn token(run: &RunView) -> Option<u64> {
     run.debug.as_ref().map(|debug| debug.token)
 }
 
+/// The replay peer of `script` after its handshake, and a run model fed by its events.
+struct Replay {
+    executable: PathBuf,
+    handle: Rc<RefCell<EngineControl>>,
+    exit: hbs_engine_client::Reply<Option<i64>>,
+    pump: gpui::Task<()>,
+    service: Entity<Runs>,
+    snapshots: futures::channel::mpsc::UnboundedReceiver<RunsEvent>,
+}
+
+async fn replay(cx: &mut TestAppContext, scratch: &Path, script: &str) -> Replay {
+    let executable = support::replay(scratch, script);
+    let (mut control, mut events) = launch(&executable)
+        .await
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    control
+        .handshake(PeerInfo {
+            name: "hbstudio".into(),
+            version: "test".into(),
+        })
+        .await
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let exit = control.process_exit();
+    let handle = Rc::new(RefCell::new(control));
+    let service = cx.new(Runs::new);
+    let snapshots = cx.events(&service);
+    let receiving = service.clone();
+    let pump = cx.spawn(move |mut app| async move {
+        while let Some(event) = events
+            .next_event()
+            .await
+            .unwrap_or_else(|error| panic!("{error:?}"))
+        {
+            receiving
+                .update(&mut app, |s, cx| s.receive(GENERATION, &event, cx))
+                .unwrap_or_else(|error| panic!("{error:?}"));
+        }
+    });
+    Replay {
+        executable,
+        handle,
+        exit,
+        pump,
+        service,
+        snapshots,
+    }
+}
+
+impl Replay {
+    /// Ends the session; the masked journal must equal the script's request lines.
+    async fn close(self, script: &str) {
+        let shutdown = self.handle.borrow_mut().shutdown();
+        shutdown.await.unwrap_or_else(|error| panic!("{error:?}"));
+        self.handle.borrow().close();
+        self.pump.await;
+        assert_eq!(
+            self.exit.await.unwrap_or_else(|error| panic!("{error:?}")),
+            Some(0)
+        );
+        let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&self.executable))
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        let mut lines = journal.lines();
+        assert_eq!(
+            lines.next(),
+            Some(format!("{}engine", hbs_testkit::peer::JOURNAL_ARG_PREFIX).as_str())
+        );
+        let sent = lines
+            .map(|line| {
+                hbs_wire::control::mask_transcript_line(line)
+                    .unwrap_or_else(|error| panic!("{error:?}"))
+            })
+            .collect::<Vec<_>>();
+        let expected = script
+            .lines()
+            .filter_map(|line| line.strip_prefix("> "))
+            .collect::<Vec<_>>();
+        assert_eq!(sent, expected);
+    }
+}
+
 #[gpui::test]
 async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &mut TestAppContext) {
     if supervise(
@@ -86,33 +175,9 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     }
     cx.executor().allow_parking();
     let scratch = hbs_testkit::scratch_dir("runs-second-stop");
-    let executable = support::replay(&scratch, SCRIPT);
-    let (mut control, mut events) = launch(&executable)
-        .await
-        .unwrap_or_else(|error| panic!("{error:?}"));
-    control
-        .handshake(PeerInfo {
-            name: "hbstudio".into(),
-            version: "test".into(),
-        })
-        .await
-        .unwrap_or_else(|error| panic!("{error:?}"));
-    let exit = control.process_exit();
-    let handle = Rc::new(RefCell::new(control));
-    let service = cx.new(Runs::new);
-    let mut snapshots = cx.events(&service);
-    let receiving = service.clone();
-    let pump = cx.spawn(move |mut app| async move {
-        while let Some(event) = events
-            .next_event()
-            .await
-            .unwrap_or_else(|error| panic!("{error:?}"))
-        {
-            receiving
-                .update(&mut app, |s, cx| s.receive(GENERATION, &event, cx))
-                .unwrap_or_else(|error| panic!("{error:?}"));
-        }
-    });
+    let mut peer = replay(cx, &scratch, SCRIPT).await;
+    let (service, handle) = (peer.service.clone(), peer.handle.clone());
+    let snapshots = &mut peer.snapshots;
     let id = service
         .update(cx, |s, cx| {
             s.start_debug(
@@ -125,7 +190,7 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
             )
         })
         .unwrap_or_else(|error| panic!("{error:?}"));
-    let running = observed(&mut snapshots, "the running observation", |run| {
+    let running = observed(snapshots, "the running observation", |run| {
         token(run) == Some(1)
     })
     .await;
@@ -149,11 +214,9 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     first
         .await
         .unwrap_or_else(|error| panic!("first stop reply: {error:?}"));
-    let requested = observed(&mut snapshots, "the accepted stop", |run| {
-        token(run) == Some(2)
-    })
-    .await;
+    let requested = observed(snapshots, "the accepted stop", |run| token(run) == Some(2)).await;
     assert_eq!(requested.phase, Phase::StopRequested);
+    assert_eq!(requested.stops, AcceptedStops::Cleanup);
     assert_eq!(
         requested.debug.as_ref().map(|debug| &debug.state),
         Some(&Known::Known(DebugState::StopRequested))
@@ -230,11 +293,12 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     second
         .await
         .unwrap_or_else(|error| panic!("second stop reply: {error:?}"));
-    let skipping = observed(&mut snapshots, "the accepted second stop", |run| {
+    let skipping = observed(snapshots, "the accepted second stop", |run| {
         token(run) == Some(3)
     })
     .await;
     assert_eq!(skipping.phase, Phase::StopRequested);
+    assert_eq!(skipping.stops, AcceptedStops::SkippingCleanup);
     for operation in [DebugOperation::Stop, DebugOperation::Continue] {
         assert_eq!(
             service
@@ -253,10 +317,7 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     // The script ends the run on the next line the engine receives.
     let beat = handle.borrow().heartbeat();
     beat.await.unwrap_or_else(|error| panic!("{error:?}"));
-    let ended = observed(&mut snapshots, "the end of the run", |run| {
-        run.outcome.is_some()
-    })
-    .await;
+    let ended = observed(snapshots, "the end of the run", |run| run.outcome.is_some()).await;
     let outcome = ended
         .outcome
         .as_ref()
@@ -265,31 +326,125 @@ async fn second_stop_reaches_the_engine_once_after_the_first_was_accepted(cx: &m
     assert_eq!(outcome.cause, EndCause::Stopped);
     assert_eq!(outcome.exit, Some(hbs_record::ExitCode::Errored));
 
-    let shutdown = handle.borrow_mut().shutdown();
-    shutdown.await.unwrap_or_else(|error| panic!("{error:?}"));
-    handle.borrow().close();
-    pump.await;
-    assert_eq!(
-        exit.await.unwrap_or_else(|error| panic!("{error:?}")),
-        Some(0)
-    );
-    let journal = fs::read_to_string(hbs_testkit::peer::journal_path(&executable))
-        .unwrap_or_else(|error| panic!("{error:?}"));
-    let mut lines = journal.lines();
-    assert_eq!(
-        lines.next(),
-        Some(format!("{}engine", hbs_testkit::peer::JOURNAL_ARG_PREFIX).as_str())
-    );
-    let sent = lines
-        .map(|line| {
-            hbs_wire::control::mask_transcript_line(line)
-                .unwrap_or_else(|error| panic!("{error:?}"))
+    peer.close(SCRIPT).await;
+    fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
+}
+
+/// A run that is not a debug run follows the same rule through `stop` (run.stop): the second
+/// stop after the accepted first goes to the engine once (S3-C decisions 93.2).
+#[gpui::test]
+async fn second_stop_of_a_run_that_is_not_a_debug_run_reaches_the_engine_once(
+    cx: &mut TestAppContext,
+) {
+    if supervise(
+        "runs::second_stop::second_stop_of_a_run_that_is_not_a_debug_run_reaches_the_engine_once",
+        Limits {
+            case: Duration::from_secs(90),
+            reap: Duration::from_secs(30),
+        },
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    cx.executor().allow_parking();
+    let scratch = hbs_testkit::scratch_dir("runs-second-stop-run");
+    let mut peer = replay(cx, &scratch, RUN_SCRIPT).await;
+    let (service, handle) = (peer.service.clone(), peer.handle.clone());
+    let snapshots = &mut peer.snapshots;
+    let id = service
+        .update(cx, |s, cx| {
+            s.start(GENERATION, handle.clone(), request(&scratch), cx)
         })
-        .collect::<Vec<_>>();
-    let expected = SCRIPT
-        .lines()
-        .filter_map(|line| line.strip_prefix("> "))
-        .collect::<Vec<_>>();
-    assert_eq!(sent, expected);
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let running = observed(snapshots, "the running run", |run| {
+        run.phase == Phase::Running
+    })
+    .await;
+    assert_eq!(running.stops, AcceptedStops::None);
+    assert!(running.debug.is_none());
+
+    // The first stop. Until its reply is applied no stop is sent: the second call stands in
+    // the same update as the first, before any reply can arrive.
+    service.update(cx, |s, cx| {
+        s.stop(id, cx)
+            .unwrap_or_else(|error| panic!("first stop: {error:?}"));
+        assert_eq!(
+            s.stop(id, cx),
+            Err(RunError::StopAlreadyRequested),
+            "stop while the first stop awaits its reply"
+        );
+    });
+    let requested = observed(snapshots, "the accepted stop", |run| {
+        run.phase == Phase::StopRequested
+    })
+    .await;
+    assert_eq!(requested.stops, AcceptedStops::Cleanup);
+
+    // A second stop the engine answers with an error was not accepted: the next one goes again.
+    service
+        .update(cx, |s, cx| s.stop(id, cx))
+        .unwrap_or_else(|error| panic!("second stop after the accepted first: {error:?}"));
+    loop {
+        match snapshots
+            .next()
+            .await
+            .unwrap_or_else(|| panic!("run events ended before the refused second stop"))
+        {
+            RunsEvent::ControlError { id: refused, .. } => {
+                assert_eq!(refused, id);
+                break;
+            }
+            RunsEvent::Changed(snapshot) => assert_eq!(
+                snapshot.current.as_ref().map(|run| run.stops),
+                Some(AcceptedStops::Cleanup),
+                "stops published while the refused second stop was answered"
+            ),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        service
+            .read_with(cx, |s, _| s.snapshot())
+            .current
+            .as_ref()
+            .map(|run| (run.phase, run.stops)),
+        Some((Phase::StopRequested, AcceptedStops::Cleanup)),
+        "stops after the refused second stop"
+    );
+
+    // The second stop goes to the engine, once.
+    service.update(cx, |s, cx| {
+        s.stop(id, cx)
+            .unwrap_or_else(|error| panic!("second stop after the refused one: {error:?}"));
+        assert_eq!(
+            s.stop(id, cx),
+            Err(RunError::StopAlreadyRequested),
+            "stop while the second stop awaits its reply"
+        );
+    });
+    let skipping = observed(snapshots, "the accepted second stop", |run| {
+        run.stops == AcceptedStops::SkippingCleanup
+    })
+    .await;
+    assert_eq!(skipping.phase, Phase::StopRequested);
+    assert_eq!(
+        service.update(cx, |s, cx| s.stop(id, cx)),
+        Err(RunError::StopAlreadyRequested),
+        "stop after the second stop was accepted"
+    );
+
+    // The script ends the run on the next line the engine receives.
+    let beat = handle.borrow().heartbeat();
+    beat.await.unwrap_or_else(|error| panic!("{error:?}"));
+    let ended = observed(snapshots, "the end of the run", |run| run.outcome.is_some()).await;
+    let outcome = ended
+        .outcome
+        .as_ref()
+        .unwrap_or_else(|| panic!("ended run without outcome"));
+    assert_eq!(ended.phase, Phase::Ended);
+    assert_eq!(outcome.cause, EndCause::Stopped);
+    assert_eq!(outcome.exit, Some(hbs_record::ExitCode::Errored));
+
+    peer.close(RUN_SCRIPT).await;
     fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
 }

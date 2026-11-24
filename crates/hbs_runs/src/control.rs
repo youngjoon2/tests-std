@@ -12,20 +12,12 @@ pub(super) struct Active {
     starting: bool,
     /// A stop was sent and its reply has not been applied yet.
     stopping: bool,
-    stops: Stops,
+    /// Published as `RunView::stops` whenever it changes.
+    stops: AcceptedStops,
     finishing: bool,
     waiting: Vec<ClientEvent>,
 }
-/// The person's stops the engine has accepted for this run. The first goes through cleanup;
-/// the second skips cleanup and goes to the safe sequence (ux 7, `hbs_debug.md` 5.5). Neither
-/// is sent twice (contract 36).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stops {
-    None,
-    Cleanup,
-    SkippingCleanup,
-}
-impl Stops {
+impl AcceptedStops {
     fn accepted(self) -> Self {
         match self {
             Self::None => Self::Cleanup,
@@ -152,7 +144,7 @@ impl Runs {
             engine_run: None,
             starting: true,
             stopping: false,
-            stops: Stops::None,
+            stops: AcceptedStops::None,
             finishing: false,
             waiting: Vec::new(),
         });
@@ -164,6 +156,7 @@ impl Runs {
             id,
             request,
             phase: Phase::Starting,
+            stops: AcceptedStops::None,
             frames: Arc::from([]),
             folder: None,
             outcome: None,
@@ -265,8 +258,8 @@ impl Runs {
         // While a stop awaits its reply nothing is sent. Once the engine accepted a stop, only
         // the second stop may still go, and only once; no other operation takes a stop back.
         if active.stopping
-            || (active.stops != Stops::None && !stop)
-            || active.stops == Stops::SkippingCleanup
+            || (active.stops != AcceptedStops::None && !stop)
+            || active.stops == AcceptedStops::SkippingCleanup
         {
             return Err(RunError::StopAlreadyRequested);
         }
@@ -312,8 +305,7 @@ impl Runs {
                 if let Some(active) = s.active.as_mut().filter(|a| a.id == id) {
                     active.stopping = false;
                     if result.is_ok() {
-                        active.stops = active.stops.accepted();
-                        s.update_current(|r| r.phase = Phase::StopRequested, cx);
+                        s.stop_accepted(cx);
                     }
                     s.drain(cx);
                 }
@@ -330,13 +322,9 @@ impl Runs {
             .filter(|a| a.id == id && !a.finishing)
             .ok_or(RunError::NoActiveRun)?;
         let run = active.engine_run.as_deref().ok_or(RunError::NoActiveRun)?;
-        if active.stopping
-            || self
-                .snapshot
-                .current
-                .as_ref()
-                .is_some_and(|r| r.phase == Phase::StopRequested)
-        {
+        // The same rule as a debug run's Stop: nothing is sent while a stop awaits its reply,
+        // and once the engine accepted the first stop the second goes once (ux 7, design 7).
+        if active.stopping || active.stops == AcceptedStops::SkippingCleanup {
             return Err(RunError::StopAlreadyRequested);
         }
         active.stopping = true;
@@ -349,10 +337,7 @@ impl Runs {
                 };
                 active.stopping = false;
                 match result {
-                    Ok(_) => {
-                        active.stops = active.stops.accepted();
-                        s.update_current(|run| run.phase = Phase::StopRequested, cx);
-                    }
+                    Ok(_) => s.stop_accepted(cx),
                     Err(error) => cx.emit(RunsEvent::ControlError {
                         id,
                         detail: hbs_schema::language::LocalizedText::render(|lang| {
@@ -365,6 +350,23 @@ impl Runs {
         })
         .detach();
         Ok(())
+    }
+    /// The engine accepted a stop of the person's, sent by `stop` or as a debug Stop; the engine
+    /// counts both alike. Either way the phase is `StopRequested`; the published stops tell the
+    /// first from the second. The callers hold the active run.
+    fn stop_accepted(&mut self, cx: &mut Context<Self>) {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        active.stops = active.stops.accepted();
+        let stops = active.stops;
+        self.update_current(
+            |run| {
+                run.phase = Phase::StopRequested;
+                run.stops = stops;
+            },
+            cx,
+        );
     }
     /// The station's single event consumer forwards notifications in order, on this foreground.
     pub fn receive(
@@ -447,7 +449,7 @@ impl Runs {
         let Some(active) = self.active.as_ref() else {
             return;
         };
-        let cause = if active.stops != Stops::None {
+        let cause = if active.stops != AcceptedStops::None {
             EndCause::Stopped
         } else {
             EndCause::Finished
