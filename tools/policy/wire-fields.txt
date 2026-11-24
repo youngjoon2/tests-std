@@ -79,3 +79,24 @@ unverified_safety
 expires_utc
 without_watchdog
 test_bundle
+# Stage 5 bundle D and the stage-5 control members (hbs_wire.md 32-33, S3-C decisions 80 item 10):
+# code commands and host callbacks, debug control, manual operation and monitor, pack management.
+command.run
+host.invoke
+host.wait
+host.record
+run.debug_start
+run.debug_control
+run.debug_changed
+bench.manual
+bench.observe
+bench.monitor
+bench.monitor_credit
+pack.manage
+duration_ns
+safe_position
+pause_on_failure
+until_ns
+at_ns
+digest_exclusions
+needs_interpreter
