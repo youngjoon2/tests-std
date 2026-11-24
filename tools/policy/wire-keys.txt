@@ -210,20 +210,18 @@ requested
 observed
 # Stage 5 (S3-C decisions 80 item 10): bundle D, debug, manual, monitor and pack-management members
 # that are also ordinary words. manual_session is also a record input-kind spelling (hbs_record).
+# session, sequence and token stay out: tests edit those members inside hand transcripts (hbs_engine_client).
 manual_session
 parent
 outputs
 start
 breakpoints
-token
 operation
 limits
 idle
 halted
-session
 number
 member
-sequence
 previous
 readings
 console
