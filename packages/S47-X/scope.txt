@@ -66,6 +66,9 @@ protected crates/hbs_knowledge_mcp/Cargo.toml
 protected crates/hbs_assist/Cargo.toml
 protected crates/hbs_view_conversation/Cargo.toml
 protected crates/hbs_view_review/Cargo.toml
+protected legacy/crates/hbs_agent/Cargo.toml
+protected legacy/crates/hbs_knowledge_mcp/Cargo.toml
+protected legacy/crates/hbs_view_conversation/Cargo.toml
 crate hbs_adapter
 crate hbs_bench
 crate hbs_catalog

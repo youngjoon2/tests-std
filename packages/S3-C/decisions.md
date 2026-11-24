@@ -866,3 +866,15 @@ K13에 `hbs engine`의 벤치 세션을 든 것은 주도 세션의 잘못이다
 23. **쓰지 않는 입력의 정리(F 계약).** 어느 실행도 쓰지 않는 공유 입력은 이 단계에서 지우지 않는다. `hbs_run_store.md`에 이름 붙은 한계로 적는다.
 24. **ux의 "허용되지 않은 팩"(F 계약).** 2단계 글이라 5단계의 코드 명령 등록과 어긋난다. 주도 세션이 병합 때 ux를 고친다.
 25. **Python 참조 어댑터(B F3).** 실제 Python 실행은 76.2대로 소유자 확인 필요다. 그래서 어댑터가 처음 문장에서 죽는 것을 자동 시험이 못 잡았다. 어댑터를 고치고, 이 종류의 결함(쓰는 이름을 들여오지 않음)을 인터프리터 없이 잡는 방법을 네가 정하거나, 못 잡는 몫을 이름 붙은 한계로 적는다.
+
+## 81. 5단계 수정 회차의 수락과 병합 (2026-11-24, `S47-X/report-5.md`, c388fe3a)
+
+Codex가 `fix-5.md`를 고치고 멈췄다(`REPORT S47-X c388fe3a… gate=PASS stage=5-RF`, 판정 79절의 2). 다시 검토하지 않는다(ADR 0026). 주도 세션이 보고와 차이를 읽고 받아들였다.
+
+1. **차단.** A F3: `walk.rs`의 콜백 길이 `Progress::Mismatch`를 `CommandProgress::IdentityMismatch`로 돌려주고, 명령 진행과 수동 길이 둘 다 비상(`identity_mismatch`)으로 간다. 시험 `a_callback_identity_mismatch_refuses_the_pack_and_only_end_safety_reaches_the_board`가 뒤 콜백과 줄의 장비 바이트, 결함과 채널 끝 상태를 본다. E F1~F6·F10: `report-5.md`의 관문 표 5단계 행이 칸마다 시험 이름이거나 `해당 없음(이유)`이고 `safety-gate.md`에 같은 절이 있다.
+2. **단계 끝 확인.** g2를 c388fe3a에 두고 돌린 `-Mode full -StageEnd` gate가 통과했다(`D:\hbstudio\target\lead\s5rf-stageend.log`).
+3. **병합.** main `26af609`(병합), `9e07631`(주도 세션 몫), `ed4d336`(정책 고침). 전체 gate 통과(`s5-main-full2.log`), push. 첫 전체 gate는 주도 세션이 전송 키 목록에 더한 흔한 낱말 셋(`session`, `sequence`, `token`)이 `hbs_engine_client`의 손 대화록 고침 시험에 걸려 실패했다. 그 셋은 목록에서 빼고 검토로 지킨다(묶음 A의 흔한 이름과 같은 방침).
+4. **주도 세션 몫.** 전송 이름 정책(묶음 D와 5단계 제어 멤버), 계약 등록부(계약 39 동결, 40 병합, 5단계가 넓힌 계약들), ux 3절의 5단계 낱말(80절의 16: 디버그 정지, 중단점, 수동 조작 결과, 근거의 출처 축과 조작 이름. `위치 잃음`은 `중단점 위치 잃음`으로 고정)과 "허용되지 않은 팩" 문단(80절의 24), 의존성 대장의 windows 기능 셋, ACC-5.1~5.6.
+5. **묶음 D 동결.** 80절의 12대로 c388fe3a가 기준이다. ACC-5.5를 닫았다.
+6. **6단계 범위.** `legacy\crates\`의 옛 `Cargo.toml` 셋(hbs_agent, hbs_knowledge_mcp, hbs_view_conversation)을 옮기는 일을 `scope.txt`의 `protected` 줄로 허용했다(report-5의 요청).
+7. **다음.** 79절의 3대로 Codex 세션을 초기화하고 새 세션이 `brief.md`의 "이어받기"로 6단계 계획부터 한다. 6단계 계획은 82절에서 판정한다.

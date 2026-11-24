@@ -1,12 +1,12 @@
 # S47-X 보고
-- rev: 15 | package: S47-X | status: 5단계 검토 대기
-- branch: pkg/S47-X | 지금 단계: 5단계 종료 · 주도 세션 검토 대기(판정 79) | 마지막 커밋: 33a9282beae0c903487d70138ee6edab1db4b9d5 | gate: PASS
+- rev: 15 | package: S47-X | status: 5단계 수정 완료
+- branch: pkg/S47-X | 지금 단계: 5-RF | 마지막 커밋: c388fe3a40abaafa56f25212c4f20999ab0aef0c | gate: PASS
 
 5단계 계획은 판정 76절을 반영했다. HB-23을 유지하고, Python 참조본의 줄 수·구조와 시험 산출물의 실행을 자동 검사한다. 실제 Python 및 GDB·TRACE32 장비 확인은 소유자 몫이다. 팩 설치는 폴더부터 다루고 압축은 명시적으로 거부한다.
 
 ## 변경 요약
 
-묶음 D의 네 요청과 디버그·모니터·팩 제어의 동결 범위를 기록했다. Windows 팩 게시와 기록 정리는 정렬 경계와 충돌을 검사한 핸들 이름 변경을 공유한다. 판정 79에 따라 5단계 검토를 기다린다.
+판정 80절의 차단·주요·경미 수정과 핵심 gate를 마쳤다. 묶음 D와 5단계 제어 추가분의 손 기준과 화면 낱말 제안, 자동 확인의 경계는 report-5.md에 있다.
 
 ## 진행
 
@@ -101,3 +101,9 @@
 | S4-RF2 B-N1 | 1c2e3e350b5a674ad69fc880054a0aade020492d | PASS | 판정 78.5 · ACC-4.4 | 제품 벤치 대화록·장비 바이트 결함과 열기 효과 추적 |
 | S4-RF2 C-F3 N2 N3 N4 B-N2 B-N3 B-N4 B-N6 D-N8 | 33642a96125d4af4c916aa7ed7b6938a6c1ffca7 | PASS | 판정 78.6 · ACC-4.1/4.3/4.4 · 엔진과 클라이언트 기준 바이트 | 5단계 마감과 판정 79절의 검토 대기 |
 | S5-END | 33a9282beae0c903487d70138ee6edab1db4b9d5 | PASS | ACC-5.1~5.5 자동 몫과 ACC-5.6 창 없는 시험, M1과 팩 게시·디버거 기본 벡터 | 실제 Python·실장비·화면은 소유자 확인 필요. 주도 세션 검토 및 수락한 결함의 수정 뒤 병합 |
+| S5-RF A-F3 | 7541de45f81900ca52ec27eb137b6ecce7e02546 | PASS | 콜백 신원 불일치의 거부·무재전송·확인된 끝 안전 | E-F1~F6·F10, 주요·경미 |
+| S5-RF E-F5 E-F6 E-F10 | ad4c7cfccbe8bdbb29bc72fcfec6351f77095c1d | PASS | 디버거 교환·DLL 대역과 무장 실패 열 위치 | E-F1~F4와 관문 표, 주요·경미 |
+| S5-RF E-F1 E-F2 E-F3 E-F4 | 38e1d0e24f0730da53912677e7fc3f27d1eff62e | PASS | ACC-5.1~3 관문 | 주요·경미 지적 |
+| S5-RF A-F1 A-F2 B-F1 B-F2 B-F3 B-F4 B-F6 C-F6 | dd2be42534f0632a0326fb173d61efa175c48173 | PASS | ACC-5.1~5.5 | 주요·경미 수정 중 |
+| S5-RF A-F6 A-F7 A-F8 C-F1 C-F2 C-F3 C-F4 C-F5 C-F7 C-F8 C-F9 C-F10 D-F1 D-F2 D-F3 D-F4 D-F5 D-F10 F-F1 F-F2 F-F7 | b100aa30d386594a1afbe1ad50a54a9d89a095b0 | PASS | 제어·화면·기록·팩 | 화면·장비·결함 장치의 남은 수정 |
+| S5-RF D-F6 D-F7 D-F8 D-F9 D-F11 D-F12 D-F13 D-F14 D-F15 D-F16 D-F17 D-F18 B-F7 B-F8 B-F9 B-F10 B-F11 B-F12 B-F13 C-F11 E-F7 E-F8 E-F9 E-F11 F-F3 F-F4 F-F5 F-F6 F-F8 | c388fe3a40abaafa56f25212c4f20999ab0aef0c | PASS | ACC-5.1~5.6 | 주도 세션 수락·병합, 소유자 확인 |
