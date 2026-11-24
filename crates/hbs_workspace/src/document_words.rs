@@ -10,9 +10,6 @@ pub const UNKNOWN_VALUE: &str = "이 버전이 모르는 값";
 /// The cause a system failure shows: its message without the white space around it; when
 /// that is empty, `시스템 오류 {code}`; when there is no code either, the kind's spelling.
 /// The message is shown as given and nobody reads meaning from it (ER-2).
-pub fn io_text(failure: &IoFailure) -> String {
-    io_text_in(crate::Language::Korean, failure)
-}
 pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {
     let message = failure.message.trim();
     if !message.is_empty() {
@@ -25,9 +22,6 @@ pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {
 }
 
 /// `이 버전이 모르는 값 {Debug}` for a variant this version does not know (FB-2).
-pub fn unknown_text(value: &impl Debug) -> String {
-    unknown_text_in(crate::Language::Korean, value)
-}
 pub fn unknown_text_in(lang: crate::Language, value: &impl Debug) -> String {
     hbs_schema::human_format!(
         lang,
@@ -42,9 +36,6 @@ pub fn unknown_text_in(lang: crate::Language, value: &impl Debug) -> String {
 /// the buffer refused because it has no number left `버퍼에 남은 번호가 없음` (S2-CG decisions 21
 /// item 5). Another refusal of the buffer, and a variant this version does not know, keep the
 /// FB-2 form.
-pub fn open_error_text(error: &OpenError) -> String {
-    open_error_text_in(crate::Language::Korean, error)
-}
 pub fn open_error_text_in(lang: crate::Language, error: &OpenError) -> String {
     match error {
         OpenError::NotAbsolute => lang
@@ -83,9 +74,6 @@ pub fn open_error_text_in(lang: crate::Language, error: &OpenError) -> String {
 /// Why a save did not write (`ux.md` 1, 4.7): `디스크의 파일이 바뀜`, `저장이 이미 도는 중`,
 /// `열려 있지 않은 문서`, or the step and the system's cause; a temporary file the failed save
 /// could not remove is named after ` · `: `남은 임시 파일 {path}: {원인}`.
-pub fn save_cause_text(error: &SaveError) -> String {
-    save_cause_text_in(crate::Language::Korean, error)
-}
 pub fn save_cause_text_in(lang: crate::Language, error: &SaveError) -> String {
     match error {
         SaveError::ReadOnlyCsv => lang
@@ -114,9 +102,6 @@ pub const SAVE_RUNNING: &str = "저장이 이미 도는 중";
 
 /// The failed step and the system's cause, and a temporary file left behind after ` · `
 /// (`ux.md` 1, "저장하지 못함"; the form of `SaveError::Io`).
-pub fn step_cause_text(step: SaveStep, failure: &IoFailure, leftover: Option<&Leftover>) -> String {
-    step_cause_text_in(crate::Language::Korean, step, failure, leftover)
-}
 pub fn step_cause_text_in(
     lang: crate::Language,
     step: SaveStep,

@@ -150,7 +150,7 @@ fn recorded_navigation_answers_with_the_open_gone_and_comparison_causes(cx: &mut
         request(&mut h, relative, recorded("x"), 1)
             .unwrap_err()
             .as_ref(),
-        hbstudio::open_failed_text(relative, &OpenError::NotAbsolute)
+        crate::support::korean::open_failed_text(relative, &OpenError::NotAbsolute)
     );
     let missing = scratch.project_path("missing.hbt");
     let documents = h.read(|app, _| app.models().documents().clone());
@@ -161,7 +161,7 @@ fn recorded_navigation_answers_with_the_open_gone_and_comparison_causes(cx: &mut
         .into_iter()
         .find_map(|e| match e {
             hbs_workspace::DocumentEvent::OpenFailed { path, error, .. } => {
-                Some(hbstudio::open_failed_text(&path, &error))
+                Some(crate::support::korean::open_failed_text(&path, &error))
             }
             _ => None,
         })

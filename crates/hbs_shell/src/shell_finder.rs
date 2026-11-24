@@ -487,7 +487,7 @@ impl Shell {
         // The old field held this value, so it is one line, and nothing composes in a new
         // field: the new field takes it.
         if let Err(error) = input.update(cx, |input, cx| input.set_value(&query, window, cx)) {
-            panic!("the query of the replaced finder: {error}");
+            panic!("the query of the replaced finder: {error:?}");
         }
         let events = cx.subscribe_in(&picker, window, Self::finder_event);
         let focus = picker.focus_handle(cx);

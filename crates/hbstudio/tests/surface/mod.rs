@@ -4,7 +4,8 @@
 //! - `inputs`: `AppInputs`.
 //! - `values`: the start error's text and the assembly's events.
 //! - `notices`: the notice log, by a table of steps.
-//! - `one_language`: the detector of screen text in one language only (S7-LANG2, S7-LANG3).
+//! - `one_language`: the detector of screen text in one language only (S7-LANG2, S7-LANG3) and
+//!   of Korean chosen by default (S7-LANG4).
 //! - `status`: the lines of the document and settings items, the kinds' icons and tones.
 //! - `text`: the changed-on-disk question and the words of failures, by tables.
 //! - `facts`: values two crates hold for one fact (plan 7.4 item 8).

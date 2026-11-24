@@ -2,6 +2,11 @@
 //! tests against `ux.md` 3 and 11, and a table per function.
 
 use super::{UX, UX_3, UX_11};
+use crate::support::korean::{
+    broken_text, fault_text, invalid_banner_text, invalid_text, no_folder_text, not_stored_text,
+    path_reason_text, path_use_line, refusal_text, refused_text, too_large_text, unavailable,
+    unreadable_text,
+};
 use crate::support::section;
 use gpui::SharedString;
 use hbs_view_settings::{
@@ -9,10 +14,7 @@ use hbs_view_settings::{
     SETTINGS_FILE_ERROR, SETTINGS_NEXT_AGENT, SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE,
     SETTINGS_PENDING, SETTINGS_RELOAD, SETTINGS_RESET, SETTINGS_SEARCH_PLACEHOLDER,
     SETTINGS_SIZE_LARGEST, SETTINGS_SIZE_SMALLEST, SETTINGS_STEP_DOWN, SETTINGS_STEP_UP,
-    SETTINGS_UNKNOWN_HEADING, SETTINGS_WRITING, broken_text, fault_text, field_failure_text,
-    invalid_banner_text, invalid_text, no_folder_text, not_stored_text, path_reason_text,
-    path_use_line, refusal_text, refused_text, too_large_text, unavailable, unknown_row_text,
-    unreadable_text,
+    SETTINGS_UNKNOWN_HEADING, SETTINGS_WRITING, field_failure_text, unknown_row_text,
 };
 use hbs_workspace::{
     FolderError, IoFailure, KnownFolder, PathReason, PathUse, SettingFault, SettingKey,

@@ -9,7 +9,7 @@
 use crate::{DialogId, FinderId, TabId};
 use gpui::{App, SharedString, Window};
 use hbs_ui::UiPhrase;
-use std::{fmt, rc::Rc};
+use std::rc::Rc;
 
 /// The id of the shell command that asks to save the active document tab (`ctrl-s`).
 pub const COMMAND_TAB_SAVE: &str = "shell.tab.save";
@@ -272,9 +272,3 @@ impl ShellError {
         }
     }
 }
-impl fmt::Display for ShellError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text_in(hbs_ui::UiLanguage::Korean))
-    }
-}
-impl std::error::Error for ShellError {}

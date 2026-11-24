@@ -294,7 +294,7 @@ async fn history_keeps_read_errors_targets_and_the_stage_that_refused_each_run(
     assert_eq!(entries[1].folder.as_ref(), scratch.join(names[0]));
     assert_eq!(entries[2].folder.as_ref(), scratch.join(names[2]));
     assert!(
-        matches!(&entries[1].state,EntryState::Unreadable(error) if error.to_string().contains(names[0]))
+        matches!(&entries[1].state,EntryState::Unreadable(error) if error.message_in(hbs_schema::language::Language::Korean).contains(names[0]))
     );
     fs::remove_dir_all(scratch).unwrap_or_else(|error| panic!("{error:?}"));
 }
@@ -354,7 +354,7 @@ async fn original_end_reason_and_verified_input_survive_a_damaged_input_store(
     assert_eq!(
         result
             .input_text(&digest)
-            .unwrap_or_else(|error| panic!("stored text read failed: {error}"))
+            .unwrap_or_else(|error| panic!("stored text read failed: {error:?}"))
             .unwrap_or_else(|| panic!("expected recorded text"))
             .as_bytes(),
         b"abc"
@@ -365,7 +365,7 @@ async fn original_end_reason_and_verified_input_survive_a_damaged_input_store(
     assert_eq!(
         result
             .input_text(&digest)
-            .unwrap_or_else(|error| panic!("stored text read failed: {error}"))
+            .unwrap_or_else(|error| panic!("stored text read failed: {error:?}"))
             .unwrap_or_else(|| panic!("expected recorded text"))
             .as_bytes(),
         b"abc"
@@ -505,20 +505,31 @@ async fn missing_lf_reports_the_real_tail_bytes_and_line_number_without_expandin
         raw: original,
     } = &error
     else {
-        panic!("wrong error: {error}")
+        panic!("wrong error: {error:?}")
     };
     assert_eq!(actual.as_ref(), path.as_path());
     assert_eq!(*n, number);
     assert_eq!(original.as_ref(), raw.as_slice());
     assert_eq!(
-        error.to_string(),
+        error.message_in(hbs_schema::language::Language::Korean),
         format!(
             "쓸 수 없음({} · {number}행 · 끝 LF 없음 · {}바이트)",
             path.display(),
             raw.len()
         )
     );
-    assert_eq!(format!("{error:?}"), error.to_string());
+    assert_eq!(
+        error.message_in(hbs_schema::language::Language::English),
+        format!(
+            "Unavailable ({} · line {number} · missing final LF · {} bytes)",
+            path.display(),
+            raw.len()
+        )
+    );
+    // Debug stays bounded: it counts the line's bytes and writes none of them.
+    let debug = format!("{error:?}");
+    assert!(debug.len() < 1024, "{} bytes of Debug", debug.len());
+    assert!(debug.contains(&format!("bytes: {}", raw.len())), "{debug}");
     bytes.push(b'\n');
     fs::write(&path, &bytes).unwrap_or_else(|e| panic!("{e}"));
     let oversized = open_result(&service, &dir, &mut events, cx)
@@ -630,7 +641,12 @@ async fn removal_requires_the_current_history_confirmation_and_keeps_the_neighbo
     loop {
         if let RunsEvent::RemovalFinished { folder, result } = events.next().await.unwrap() {
             assert_eq!(folder.as_ref(), folders[0]);
-            assert!(result.unwrap_err().to_string().contains("정리 중단"));
+            assert!(
+                result
+                    .unwrap_err()
+                    .message_in(hbs_schema::language::Language::Korean)
+                    .contains("정리 중단")
+            );
             break;
         }
     }

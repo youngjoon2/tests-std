@@ -304,7 +304,7 @@ fn reveal(session: &mut Session, offset: usize) {
         .cx
         .update(|window, cx| part.update(cx, |view, cx| view.reveal(&target, window, cx)));
     if let Err(error) = revealed {
-        panic!("revealing the measured line failed: {error}");
+        panic!("revealing the measured line failed: {error:?}");
     }
     session.draw();
 }

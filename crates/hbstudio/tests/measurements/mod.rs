@@ -284,7 +284,7 @@ fn measure_in(root: &Path, samples: usize) -> Result<String, String> {
             revision: None,
         };
         part.update(cx, |v, cx| v.reveal(&target, w, cx))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("{e:?}"))?;
         w.focus(&editor.read(cx).focus_handle(cx), cx);
         Ok::<_, String>(())
     })?;

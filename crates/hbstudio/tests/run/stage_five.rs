@@ -140,7 +140,11 @@ async fn breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame(
             runs.select_removal(&folder, cx).err().unwrap()
         })
     });
-    assert!(refused.to_string().contains("진행 중인 실행 기록"));
+    assert!(
+        refused
+            .message_in(hbs_schema::language::Language::Korean)
+            .contains("진행 중인 실행 기록")
+    );
     assert!(at.step.is_some());
     assert!(
         at.frames

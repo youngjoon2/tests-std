@@ -174,7 +174,7 @@ impl ExplorerView {
                 cx,
             )
         }) {
-            cx.emit(ExplorerEvent::FilterRejected(error.to_string().into()));
+            cx.emit(ExplorerEvent::FilterRejected(error.message_in(lang).into()));
         }
         let tree = cx.new(|cx| {
             Tree::new(
@@ -199,7 +199,7 @@ impl ExplorerView {
                                 cx,
                             )
                         }) {
-                            cx.emit(ExplorerEvent::FilterRejected(e.to_string().into()));
+                            cx.emit(ExplorerEvent::FilterRejected(e.message_in(lang).into()));
                         }
                         v.tree.update(cx, |t, cx| {
                             t.set_empty_label(
@@ -478,9 +478,9 @@ impl ExplorerView {
         match event {
             TextInputEvent::Changed(value) => self.set_tag_filter(value, cx),
             TextInputEvent::Confirmed(_) | TextInputEvent::Cancelled => {}
-            TextInputEvent::Rejected(error) => {
-                cx.emit(ExplorerEvent::FilterRejected(error.to_string().into()))
-            }
+            TextInputEvent::Rejected(error) => cx.emit(ExplorerEvent::FilterRejected(
+                error.message_in(self.lang).into(),
+            )),
             TextInputEvent::RenderFailed(message) => {
                 cx.emit(ExplorerEvent::RenderFailed(message.clone()))
             }

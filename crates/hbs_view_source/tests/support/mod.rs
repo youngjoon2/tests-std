@@ -519,3 +519,92 @@ impl SourceHarness {
         self.scratch.finish();
     }
 }
+
+/// The Korean text of the view's notices and errors and of the kit's editor errors, the
+/// language of the hand-written expectations. None of them has a default language: the place
+/// that shows one passes its window's (S7-LANG4).
+pub trait InKorean {
+    fn korean(&self) -> String;
+}
+impl InKorean for hbs_view_source::SourceNotice {
+    fn korean(&self) -> String {
+        self.text(hbs_ui::UiLanguage::Korean)
+    }
+}
+impl InKorean for hbs_view_source::SourceViewError {
+    fn korean(&self) -> String {
+        self.text_in(hbs_ui::UiLanguage::Korean)
+    }
+}
+impl InKorean for hbs_ui::editor::EditorError {
+    fn korean(&self) -> String {
+        self.message_in(hbs_ui::UiLanguage::Korean)
+    }
+}
+
+/// The text functions of the strip, the tables and the outline in Korean, for the same reason.
+pub mod korean {
+    use hbs_catalog::PackState;
+    use hbs_schema::Severity;
+    use hbs_ui::UiLanguage::Korean;
+    use hbs_ui::editor::{Mark, MenuItem};
+    use hbs_view_source::{OutlineRow, StripItem};
+    use hbs_workspace::{
+        CheckLayer, CompletionItem, DocumentAnalysis, Finding, Freshness, ItemPack, LayerReason,
+        OutlineEntry, PackNote,
+    };
+    use std::{path::Path, sync::Arc};
+
+    pub fn completion_menu_item(item: &CompletionItem) -> MenuItem {
+        hbs_view_source::completion_menu_item_in(Korean, item)
+    }
+    pub fn count_text(severity: Severity, count: usize) -> String {
+        hbs_view_source::count_text_in(Korean, severity, count)
+    }
+    pub fn finding_mark(finding: &Finding) -> Mark {
+        hbs_view_source::finding_mark_in(Korean, finding)
+    }
+    pub fn item_note(pack: &ItemPack) -> Option<String> {
+        hbs_view_source::item_note_in(Korean, pack)
+    }
+    pub fn layer_name(layer: CheckLayer) -> &'static str {
+        hbs_view_source::layer_name_in(Korean, layer)
+    }
+    pub fn layer_reason_text(reason: &LayerReason) -> String {
+        hbs_view_source::layer_reason_text_in(Korean, reason)
+    }
+    pub fn outline_rows(outline: &[OutlineEntry]) -> Vec<OutlineRow> {
+        hbs_view_source::outline_rows_in(Korean, outline)
+    }
+    pub fn pack_note_text(note: &PackNote) -> Option<String> {
+        hbs_view_source::pack_note_text_in(Korean, note)
+    }
+    pub fn pack_state_word(state: PackState) -> Option<&'static str> {
+        hbs_view_source::pack_state_word_in(Korean, state)
+    }
+    pub fn quick_fix_menu_item(kind: &str) -> MenuItem {
+        hbs_view_source::quick_fix_menu_item_in(Korean, kind)
+    }
+    pub fn quick_fix_title(kind: &str) -> &str {
+        hbs_view_source::quick_fix_title_in(Korean, kind)
+    }
+    pub fn severity_label(severity: Severity) -> &'static str {
+        hbs_view_source::severity_label_in(Korean, severity)
+    }
+    pub fn stale_text(layer: CheckLayer) -> String {
+        hbs_view_source::stale_text_in(Korean, layer)
+    }
+    pub fn strip_items(
+        analysis: Option<&DocumentAnalysis>,
+        freshness: [Freshness; 3],
+        unsaved: &[Arc<Path>],
+    ) -> Vec<StripItem> {
+        hbs_view_source::strip_items_in(Korean, analysis, freshness, unsaved)
+    }
+    pub fn unavailable_text(layer: CheckLayer, reason: &LayerReason) -> String {
+        hbs_view_source::unavailable_text_in(Korean, layer, reason)
+    }
+    pub fn unsaved_inputs_text(paths: &[Arc<Path>]) -> Option<String> {
+        hbs_view_source::unsaved_inputs_text_in(Korean, paths)
+    }
+}

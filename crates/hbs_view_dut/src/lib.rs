@@ -253,7 +253,10 @@ impl DutView {
                 .input
                 .update(cx, |input, cx| input.set_value(&field.value, window, cx))
                 .err()
-                .map(|e| hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into());
+                .map(|e| {
+                    let e = e.message_in(lang);
+                    hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
+                });
         }
         cx.notify();
     }
@@ -297,8 +300,13 @@ impl DutView {
         }
         let new = match &field.kind {
             FieldKind::Quantity(q) => {
-                let next = Quantity::parse(value, registry.snapshot().registry.units())
-                    .map_err(|e| quantity_error(lang, e))?;
+                let next =
+                    Quantity::parse(value, registry.snapshot().registry.units()).map_err(|e| {
+                        e.message_in(lang.select(
+                            hbs_schema::language::Language::English,
+                            hbs_schema::language::Language::Korean,
+                        ))
+                    })?;
                 if q.unit.dimension != next.unit.dimension {
                     return Err(lang
                         .label("Unit dimension mismatch", "단위 차원이 다름")
@@ -385,40 +393,6 @@ impl DutView {
                     &e,
                 )
             })
-    }
-}
-fn quantity_error(lang: hbs_ui::UiLanguage, e: hbs_schema::QuantityParseError) -> String {
-    use hbs_schema::{DecimalError, QuantityParseError as E};
-    match e {
-        E::UnitMissing => lang.label("Quantity has no unit", "단위가 없는 양").into(),
-        E::UnitUnknown { symbol } => {
-            hbs_ui::ui_format!(lang, "Unknown unit {symbol}", "알 수 없는 단위 {symbol}")
-        }
-        E::Trailing { at } => hbs_ui::ui_format!(
-            lang,
-            "Trailing text after unit · byte {at}",
-            "단위 뒤에 남은 글자 · 바이트 {at}"
-        ),
-        E::Number(DecimalError::Syntax { at }) => hbs_ui::ui_format!(
-            lang,
-            "Invalid number · byte {at}",
-            "수 형식 확인 필요 · 바이트 {at}"
-        ),
-        E::Number(DecimalError::TooPrecise) => lang
-            .label("Too many decimal places", "소수 자릿수가 한도를 넘음")
-            .into(),
-        E::Number(DecimalError::Overflow) => {
-            lang.label("Number out of range", "수 범위를 넘음").into()
-        }
-        E::Number(DecimalError::Inexact) => lang
-            .label(
-                "Number cannot be represented exactly",
-                "정확한 수로 나타낼 수 없음",
-            )
-            .into(),
-        E::Number(DecimalError::DivisionByZero) => lang
-            .label("Cannot divide by zero", "0으로 나눌 수 없음")
-            .into(),
     }
 }
 impl Render for DutView {

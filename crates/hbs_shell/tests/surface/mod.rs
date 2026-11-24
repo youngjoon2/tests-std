@@ -13,8 +13,9 @@ use gpui::{Keystroke, SharedString, TestAppContext};
 use hbs_shell::{
     Availability, Command, CommandContext, DocumentTab, KEYMAP, OneLine, Panel, Region,
     RegistrationError, Registry, SHELL_COMMANDS, ShellError, TabError, TabEvent, TabId, TabInfo,
-    install_keymap, unsaved_confirm_message,
+    install_keymap, unsaved_confirm_message_in,
 };
+use hbs_ui::UiLanguage;
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 fn tab_id(text: &str) -> TabId {
@@ -131,22 +132,6 @@ fn one_line_refuses_blank_text_and_every_line_break() {
 fn every_error_has_its_own_message() {
     // The stage stubs are left out: package S1-G2 removes them, and their text is checked
     // in the modules `tabs` and `palette`, which that package rewrites.
-    let tab_errors = [
-        TabError::UnknownTab(tab_id("doc-1")),
-        TabError::DuplicateId(tab_id("doc-1")),
-        TabError::InvalidTitle,
-        TabError::OverlayOpen,
-    ]
-    .map(|error| error.to_string());
-    let shell_errors = [
-        ShellError::OverlayOpen,
-        ShellError::UnknownCommand("doc.reload".into()),
-        ShellError::Unavailable {
-            id: "doc.reload".into(),
-            reason: one_line("읽을 파일 없음"),
-        },
-    ]
-    .map(|error| error.to_string());
     let registration_errors = [
         RegistrationError::EmptyName,
         RegistrationError::DuplicateId("doc.reload".into()),
@@ -154,21 +139,43 @@ fn every_error_has_its_own_message() {
         RegistrationError::InvalidTitle,
     ]
     .map(|error| error.to_string());
-    for texts in [&tab_errors[..], &shell_errors[..], &registration_errors[..]] {
-        let distinct: HashSet<_> = texts.iter().collect();
-        assert_eq!(distinct.len(), texts.len(), "{texts:?}");
-        assert!(texts.iter().all(|text| !text.is_empty()));
+    for lang in [UiLanguage::English, UiLanguage::Korean] {
+        let tab_errors = [
+            TabError::UnknownTab(tab_id("doc-1")),
+            TabError::DuplicateId(tab_id("doc-1")),
+            TabError::InvalidTitle,
+            TabError::OverlayOpen,
+        ]
+        .map(|error| error.text_in(lang));
+        let shell_errors = [
+            ShellError::OverlayOpen,
+            ShellError::UnknownCommand("doc.reload".into()),
+            ShellError::Unavailable {
+                id: "doc.reload".into(),
+                reason: one_line("읽을 파일 없음"),
+            },
+        ]
+        .map(|error| error.text_in(lang));
+        for texts in [&tab_errors[..], &shell_errors[..], &registration_errors[..]] {
+            let distinct: HashSet<_> = texts.iter().collect();
+            assert_eq!(distinct.len(), texts.len(), "{texts:?}");
+            assert!(texts.iter().all(|text| !text.is_empty()));
+        }
+        assert!(tab_errors[0].contains("doc-1") && tab_errors[1].contains("doc-1"));
+        assert!(shell_errors[1].contains("doc.reload"));
+        let unavailable = lang.label(
+            "doc.reload: Unavailable (읽을 파일 없음)",
+            "doc.reload: 쓸 수 없음(읽을 파일 없음)",
+        );
+        assert_eq!(shell_errors[2], unavailable);
     }
-    assert!(tab_errors[0].contains("doc-1") && tab_errors[1].contains("doc-1"));
-    assert!(shell_errors[1].contains("doc.reload"));
-    assert_eq!(shell_errors[2], "doc.reload: 쓸 수 없음(읽을 파일 없음)");
 }
 
 #[test]
 fn the_title_error_names_the_tooltip_line_as_well() {
     // The lead's answer f to row 3: the first tooltip line of a tab follows the one-line rule
     // of its title and is refused with the same error, so the error's text names both.
-    let text = TabError::InvalidTitle.to_string();
+    let text = TabError::InvalidTitle.text_in(UiLanguage::Korean);
     assert!(text.contains("제목"), "{text}");
     assert!(text.contains("툴팁 첫 줄"), "{text}");
 }
@@ -176,11 +183,11 @@ fn the_title_error_names_the_tooltip_line_as_well() {
 #[test]
 fn the_confirmation_message_names_the_title_as_given() {
     assert_eq!(
-        unsaved_confirm_message("벤치 시험 1.hbt"),
+        unsaved_confirm_message_in(UiLanguage::Korean, "벤치 시험 1.hbt"),
         "'벤치 시험 1.hbt'의 변경 내용을 저장할까요?"
     );
     assert_eq!(
-        unsaved_confirm_message("a'b"),
+        unsaved_confirm_message_in(UiLanguage::Korean, "a'b"),
         "'a'b'의 변경 내용을 저장할까요?"
     );
 }

@@ -1,5 +1,5 @@
 //! The detector of screen text in one language only (S7-LANG2, S7-LANG3, ACC-7.5; decisions
-//! 84.5).
+//! 84.5), and of Korean chosen by default (S7-LANG4).
 //!
 //! It reads the product source (not the tests, not the `fixtures` feature) of every crate that
 //! makes screen text, the model and UI crates (`SCANNED`: every crate with gpui among its product
@@ -23,6 +23,24 @@
 //! records) is spelled in ASCII here, so it never holds a Hangul literal and the detector has
 //! no exception mark. The other direction, that such bytes do not follow the screen language,
 //! is held by the tests of each place that writes them with a language at hand (S7-LANG3).
+//!
+//! The second rule (S7-LANG4) lists what chooses Korean in a fixed way where a screen language
+//! belongs: a default function or `Display` that words a value in Korean whatever the window's
+//! language. In the same product source it lists
+//!
+//! - a value `…Language::Korean` (the path's segment before `Korean` ends in `Language`:
+//!   `Language`, `UiLanguage`, `hbs_workspace::Language`), and
+//! - a closure that answers its second argument named `ko` or `korean`, `|_, ko| ko`, the Korean
+//!   of a pair of labels,
+//! - an import of `Korean` (`use …::{English, Korean}`).
+//!
+//! A `Korean` that chooses nothing is not listed: a pattern (`Language::Korean =>`,
+//! `A | Language::Korean`), a comparison (`== Language::Korean`), the second of a pair after its
+//! English (`[Language::English, Language::Korean]`, `lang.select(Language::English,
+//! Language::Korean)`), the arm of a Korean pattern that maps one language type onto another
+//! (`UiLanguage::Korean => Language::Korean`), and the closure of a Korean arm, which is the
+//! language's own selector (`Self::Korean => |_, ko| ko`). A place that has a reason to name a
+//! language (a test, the gallery of the kit) is outside the product source and not read.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -588,6 +606,104 @@ fn scan(file: &str, text: &str, korean: &HashSet<String>) -> Vec<Finding> {
     out
 }
 
+/// The token `i` ends a path whose segment before it ends in `Language`
+/// (`hbs_ui::UiLanguage::Korean`, `crate::Language::English`).
+fn language_path(toks: &[Token<'_>], i: usize, variant: &str) -> bool {
+    i >= 3
+        && toks[i].ident(variant)
+        && toks[i - 1].is(":")
+        && toks[i - 2].is(":")
+        && toks[i - 3].kind == Kind::Ident
+        && toks[i - 3].text.ends_with("Language")
+}
+
+/// The tokens `at` and `at + 1` are the two characters of `op` (`=>`, `==`, `!=`).
+fn operator(toks: &[Token<'_>], at: usize, op: &str) -> bool {
+    let mut chars = op.chars();
+    let (Some(first), Some(second)) = (chars.next(), chars.next()) else {
+        return false;
+    };
+    toks.get(at)
+        .is_some_and(|t| t.kind == Kind::Punct && t.text.starts_with(first))
+        && toks
+            .get(at + 1)
+            .is_some_and(|t| t.kind == Kind::Punct && t.text.starts_with(second))
+        && toks[at].end == toks[at + 1].start
+}
+
+/// The token before `j` closes `X::Korean =>` or `X::Korean => {`: what starts at `j` is the
+/// arm of a Korean pattern.
+fn after_korean_arm(toks: &[Token<'_>], j: usize) -> bool {
+    let arrow = if j >= 1 && toks[j - 1].is("{") {
+        j - 1
+    } else {
+        j
+    };
+    arrow >= 3 && operator(toks, arrow - 2, "=>") && toks[arrow - 3].ident("Korean")
+}
+
+/// The `Korean` token `i` (a language path) chooses Korean: it is not a pattern, a comparison,
+/// the second of a pair after its English, or the arm of a Korean pattern.
+fn chooses_korean(toks: &[Token<'_>], i: usize) -> bool {
+    let j = path_start(toks, i);
+    let pattern = operator(toks, i + 1, "=>")
+        || toks.get(i + 1).is_some_and(|t| t.is("|"))
+        || (j >= 1 && toks[j - 1].is("|") && !(j >= 2 && toks[j - 2].is("|")));
+    let compared = (j >= 2 && (operator(toks, j - 2, "==") || operator(toks, j - 2, "!=")))
+        || operator(toks, i + 1, "==")
+        || operator(toks, i + 1, "!=");
+    let paired = j >= 2 && toks[j - 1].is(",") && language_path(toks, j - 2, "English");
+    !(pattern || compared || paired || after_korean_arm(toks, j))
+}
+
+/// The closure at `i` answers its second argument, the Korean of a pair of labels: `|_, ko| ko`,
+/// `|_en, korean| korean`. The pair's halves are named `en` and `ko` (or `english` and
+/// `korean`) in these crates; a closure that answers another second argument (`|_, cx| cx`)
+/// chooses no language.
+fn second_of_pair(toks: &[Token<'_>], i: usize) -> bool {
+    let at = |k: usize| toks.get(i + k);
+    let korean = |t: &Token<'_>| t.kind == Kind::Ident && ["ko", "korean"].contains(&t.text);
+    at(0).is_some_and(|t| t.is("|"))
+        && at(1).is_some_and(|t| t.kind == Kind::Ident && t.text.starts_with('_'))
+        && at(2).is_some_and(|t| t.is(","))
+        && at(3).is_some_and(korean)
+        && at(4).is_some_and(|t| t.is("|"))
+        && at(5).is_some_and(|t| t.kind == Kind::Ident && Some(t.text) == at(3).map(|a| a.text))
+}
+
+/// What `text` (the file `file`) chooses Korean in by default (the second rule, S7-LANG4).
+fn korean_choices(file: &str, text: &str) -> Vec<Finding> {
+    let toks = tokens(text);
+    let tests: Vec<(usize, usize)> = gated(&toks).iter().map(|g| (g.start, g.end)).collect();
+    let used = uses(&toks);
+    let mut out = Vec::new();
+    for (i, t) in toks.iter().enumerate() {
+        if inside(t.start, &tests) {
+            continue;
+        }
+        let listed = if t.ident("Korean") && inside(t.start, &used) {
+            true
+        } else if language_path(&toks, i, "Korean") {
+            chooses_korean(&toks, i)
+        } else {
+            second_of_pair(&toks, i) && !after_korean_arm(&toks, i)
+        };
+        if listed {
+            let shown = if t.is("|") {
+                &text[t.start..toks.get(i + 5).map_or(t.end, |last| last.end)]
+            } else {
+                &text[toks[path_start(&toks, i)].start..t.end]
+            };
+            out.push(Finding {
+                file: file.to_owned(),
+                line: t.line,
+                text: shown.chars().take(80).collect(),
+            });
+        }
+    }
+    out
+}
+
 /// The product sources of every crate, and the names of their Korean constants.
 struct Tree {
     scanned: Vec<(String, Source)>,
@@ -915,5 +1031,283 @@ fn the_detector_reads_pairs_ids_tests_and_fields() {
     ];
     for (code, listed) in cases {
         assert_eq!(scan("case.rs", code, &korean).len(), listed, "{code}");
+    }
+}
+
+/// Catches a default that chooses Korean whatever the window's language, in the scanned crates:
+/// a `…Language::Korean` value, a closure `|_, ko| ko` or an import of `Korean` in product
+/// source (the second rule, S7-LANG4).
+#[test]
+fn the_screen_crates_choose_no_korean_by_default() {
+    let tree = tree();
+    let found: Vec<Finding> = tree
+        .scanned
+        .iter()
+        .flat_map(|(_, source)| korean_choices(&relative(source), &source.text))
+        .collect();
+    assert!(
+        found.is_empty(),
+        "Korean chosen by default:\n{}",
+        found
+            .iter()
+            .map(|f| format!("{}:{}: {}", f.file, f.line, f.text))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+/// One default put back to a fixed Korean choice, at least one in every scanned crate: the file,
+/// a text as it stands and the text that chooses Korean in its place. Where S7-LANG4 removed a
+/// default function or `Display`, the default is put back; elsewhere the window's language at
+/// a call is replaced by Korean.
+const DEFAULTS: [(&str, &str, &str); 25] = [
+    (
+        "hbs_ui/src/tree.rs",
+        "fault.message_in(style.language)",
+        "fault.message_in(crate::UiLanguage::Korean)",
+    ),
+    (
+        "hbs_shell/src/window_close.rs",
+        "pub fn close_window_message_in(titles: &[&str], language: UiLanguage) -> String {",
+        "pub fn close_window_message(titles: &[&str]) -> String {
+    close_window_message_in(titles, UiLanguage::Korean)
+}
+pub fn close_window_message_in(titles: &[&str], language: UiLanguage) -> String {",
+    ),
+    (
+        "hbs_view_settings/src/text.rs",
+        "pub fn unavailable_in(lang: hbs_ui::UiLanguage, reason: &str) -> String {",
+        "pub fn unavailable(reason: &str) -> String {
+    unavailable_in(hbs_ui::UiLanguage::Korean, reason)
+}
+pub fn unavailable_in(lang: hbs_ui::UiLanguage, reason: &str) -> String {",
+    ),
+    (
+        "hbs_view_source/src/strip.rs",
+        "pub fn layer_name_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> &'static str {",
+        "pub fn layer_name(layer: CheckLayer) -> &'static str {
+    layer_name_in(hbs_ui::UiLanguage::Korean, layer)
+}
+pub fn layer_name_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> &'static str {",
+    ),
+    (
+        "hbs_view_run/src/lib.rs",
+        "impl RunPanelError {
+    pub fn text(",
+        "impl fmt::Display for RunPanelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text(hbs_ui::UiLanguage::Korean))
+    }
+}
+impl RunPanelError {
+    pub fn text(",
+    ),
+    (
+        "hbs_view_bench/src/lib.rs",
+        "let error = error.message_in(model_language(lang));",
+        "let error = error.message_in(hbs_workspace::Language::Korean);",
+    ),
+    (
+        "hbs_view_bench/src/lib.rs",
+        "hbs_station::bench_reason_in(crate::bench_labels(lang), reason)",
+        "hbs_station::bench_reason_in(|_, ko| ko, reason)",
+    ),
+    (
+        "hbs_view_monitor/src/form.rs",
+        "hbs_ui::debug_display::manual_outcome_in(lang, v.as_str())",
+        "hbs_ui::debug_display::manual_outcome_in(hbs_ui::UiLanguage::Korean, v.as_str())",
+    ),
+    (
+        "hbs_view_welcome/src/lib.rs",
+        "action.label(style.language),",
+        "action.label(hbs_ui::UiLanguage::Korean),",
+    ),
+    (
+        "hbstudio/src/text.rs",
+        "pub fn save_error_text_in(lang: hbs_ui::UiLanguage, error: &SaveError) -> String {",
+        "pub fn save_error_text(error: &SaveError) -> String {
+    save_error_text_in(hbs_ui::UiLanguage::Korean, error)
+}
+pub fn save_error_text_in(lang: hbs_ui::UiLanguage, error: &SaveError) -> String {",
+    ),
+    (
+        "hbs_workspace/src/document_words.rs",
+        "pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {",
+        "pub fn io_text(failure: &IoFailure) -> String {
+    io_text_in(crate::Language::Korean, failure)
+}
+pub fn io_text_in(lang: crate::Language, failure: &IoFailure) -> String {",
+    ),
+    (
+        "hbs_workspace/src/breakpoints.rs",
+        "#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BreakpointTarget {",
+        "impl std::fmt::Display for BreakpointError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message_in(crate::Language::Korean))
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BreakpointTarget {",
+    ),
+    (
+        "hbs_station/src/lib.rs",
+        "error.detail_in(lang)",
+        "error.detail_in(hbs_schema::language::Language::Korean)",
+    ),
+    (
+        "hbs_runs/src/lib.rs",
+        "pub fn stage_text_in(",
+        "pub fn stage_text(target: Source, refusal: Option<RefusalStage>) -> SharedString {
+    stage_text_in(hbs_schema::language::Language::Korean, target, refusal)
+}
+pub fn stage_text_in(",
+    ),
+    (
+        "hbs_assist/src/review_state.rs",
+        "let (caption, raw) = refusal_in(reason, lang);",
+        "let (caption, raw) = refusal_in(reason, crate::Language::Korean);",
+    ),
+    (
+        "hbs_view_command/src/author.rs",
+        "self.error = Some(e.text_in(self.lang(cx)));",
+        "self.error = Some(e.text_in(hbs_ui::UiLanguage::Korean));",
+    ),
+    (
+        "hbs_view_conversation/src/lib.rs",
+        "Self::Input(error) => error.message_in(lang),",
+        "Self::Input(error) => error.message_in(hbs_ui::UiLanguage::Korean),",
+    ),
+    (
+        "hbs_view_diagram/src/view.rs",
+        "        self.frame.message = Some(state.label_in(crate::model_language(lang)).into());",
+        "        self.frame.message = Some(state.label_in(hbs_workspace::Language::Korean).into());",
+    ),
+    (
+        "hbs_view_dut/src/lib.rs",
+        "let e = e.message_in(lang);",
+        "let e = e.message_in(hbs_ui::UiLanguage::Korean);",
+    ),
+    (
+        "hbs_view_explorer/src/view.rs",
+        "error.message_in(self.lang).into(),",
+        "error.message_in(hbs_ui::UiLanguage::Korean).into(),",
+    ),
+    (
+        "hbs_view_packs/src/lib.rs",
+        "let reason = problem.message_in(lang.select(
+                        hbs_schema::language::Language::English,
+                        hbs_schema::language::Language::Korean,
+                    ));",
+        "let reason = problem.message_in(hbs_schema::language::Language::Korean);",
+    ),
+    (
+        "hbs_view_problems/src/rows.rs",
+        "let label = layer_name(layer.index(), lang);",
+        "let label = layer_name(layer.index(), hbs_ui::UiLanguage::Korean);",
+    ),
+    (
+        "hbs_view_results/src/record.rs",
+        "LinkState::Unavailable(e.message_in(crate::model_language(lang)).into())",
+        "LinkState::Unavailable(e.message_in(hbs_workspace::Language::Korean).into())",
+    ),
+    (
+        "hbs_view_review/src/lib.rs",
+        r#".child(lang.label("Before", "변경 전"))"#,
+        r#".child(hbs_ui::UiLanguage::Korean.label("Before", "변경 전"))"#,
+    ),
+    (
+        "hbs_view_steps/src/view.rs",
+        "StepsError::Unavailable(error.message_in(lang).into())",
+        "StepsError::Unavailable(error.message_in(hbs_ui::UiLanguage::Korean).into())",
+    ),
+];
+
+/// Catches a second rule that does not see a default put back to Korean, in any scanned crate:
+/// with each change of `DEFAULTS` alone, the changed file has a listed line, and every crate of
+/// `SCANNED` has its place in the table.
+#[test]
+fn the_detector_lists_a_default_put_back_to_korean() {
+    let tree = tree();
+    for name in SCANNED {
+        assert!(
+            DEFAULTS
+                .iter()
+                .any(|(file, _, _)| file.split('/').next() == Some(name)),
+            "{name} has no default put back to Korean"
+        );
+    }
+    for (file, standing, korean) in DEFAULTS {
+        let (_, source) = tree
+            .scanned
+            .iter()
+            .find(|(_, source)| relative(source) == file)
+            .unwrap_or_else(|| panic!("{file} is not scanned"));
+        assert_eq!(
+            source.text.matches(standing).count(),
+            1,
+            "{file}: {standing}"
+        );
+        assert!(korean_choices(file, &source.text).is_empty(), "{file}");
+        let mutated = source.text.replacen(standing, korean, 1);
+        assert!(
+            !korean_choices(file, &mutated).is_empty(),
+            "{file}: {korean} is not listed"
+        );
+    }
+}
+
+/// Catches a second rule that lists a pattern, a comparison, a pair or a mapping of language
+/// types, or leaves out a fixed Korean value, closure or import, on hand-written lines.
+#[test]
+fn the_detector_reads_fixed_korean_choices() {
+    let cases: [(&str, usize); 17] = [
+        ("fn f(e: E) -> String { e.text_in(UiLanguage::Korean) }", 1),
+        (
+            "fn f(e: E) -> String { e.text_in(hbs_ui::UiLanguage::Korean) }",
+            1,
+        ),
+        ("fn f(e: E) -> String { e.text_in(lang) }", 0),
+        (
+            "fn f(l: Language) -> u8 { match l { Language::Korean => 1, _ => 0 } }",
+            0,
+        ),
+        (
+            "fn f(l: Language) -> u8 { match l { Language::English | Language::Korean => 1 } }",
+            0,
+        ),
+        ("fn f(l: Language) -> bool { l == Language::Korean }", 0),
+        ("fn f(l: Language) -> bool { Language::Korean != l }", 0),
+        (
+            "fn f() -> [S; 2] { [Language::English, Language::Korean].map(s) }",
+            0,
+        ),
+        (
+            "fn f(l: UiLanguage) -> Language { l.select(Language::English, Language::Korean) }",
+            0,
+        ),
+        (
+            "fn f(l: UiLanguage) -> Language { match l { UiLanguage::Korean => { Language::Korean } } }",
+            0,
+        ),
+        (
+            "fn f() -> [S; 2] { [Language::Korean, Language::English].map(s) }",
+            1,
+        ),
+        ("fn f() -> &'static str { pick(|_, ko| ko) }", 1),
+        ("fn f() -> &'static str { pick(|_en, korean| korean) }", 1),
+        ("fn f() { view.update(cx, |_, cx| cx.notify()) }", 0),
+        (
+            "const fn f(s: Language) -> L { match s { Self::English => |en, _| en, Self::Korean => |_, ko| ko } }",
+            0,
+        ),
+        ("use hbs_ui::UiLanguage::{English, Korean}; fn f() {}", 1),
+        (
+            "#[cfg(test)] mod tests { fn t() { e.text_in(UiLanguage::Korean); } }",
+            0,
+        ),
+    ];
+    for (code, listed) in cases {
+        assert_eq!(korean_choices("case.rs", code).len(), listed, "{code}");
     }
 }

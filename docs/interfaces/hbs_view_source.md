@@ -43,9 +43,9 @@ impl SourceServices {
     // 행 c2: pub fn with_analysis(self, analysis: Entity<Analysis>) -> Self;  (9.2)
 }
 
-#[non_exhaustive] pub enum SourceViewError { UnknownDocument, Editor(EditorError) }   // + Copy, Display, Error. 행 c1의 단계 표지 갈래는 S2-G9가 지웠다
+#[non_exhaustive] pub enum SourceViewError { UnknownDocument, Editor(EditorError) }   // + Copy. 글은 text_in(언어)(S7-LANG4). 행 c1의 단계 표지 갈래는 S2-G9가 지웠다
 #[non_exhaustive] pub enum SourceNotice { Rejected(EditorError), RenderFailed(SharedString), TargetGone }
-                                                               // + Display. 행 c2: CompletionUnavailable, FixRefused, FixStale(9.2).
+                                                               // 글은 text(언어)(S7-LANG4). 행 c2: CompletionUnavailable, FixRefused, FixStale(9.2).
                                                                // 행 c1의 단계 표지 갈래는 S2-G9가 지웠다
 pub enum SourceViewEvent { Notice(SourceNotice) }
 
@@ -159,15 +159,15 @@ impl SourceView {
 
 ## 4. 알림과 오류의 글
 
-`Display`의 글이다. 보이는 곳(조립의 메시지 항목, 계약 49)은 이 글을 아이콘과 함께 보이고 갈래를 짜 맞추지 않는다. 모두 메시지이고 상태 라벨이 아니다(`ux.md` 3절: 2단계 원문 뷰의 문구는 메시지이고 글자 그대로는 계약 문서가 싣는다).
+`SourceNotice::text(언어)`와 `SourceViewError::text_in(언어)`의 글이다(아래는 한국어 판. 언어 없는 한국어 `Display`는 S7-LANG4가 지웠다). 보이는 곳(조립의 메시지 항목, 계약 49)은 이 글을 창의 언어로 아이콘과 함께 보이고 갈래를 짜 맞추지 않는다. 모두 메시지이고 상태 라벨이 아니다(`ux.md` 3절: 2단계 원문 뷰의 문구는 메시지이고 글자 그대로는 계약 문서가 싣는다).
 
 | 값 | 글 | 뜻 |
 |---|---|---|
-| `SourceNotice::Rejected(e)` | `e`의 `Display`(키트의 글, `hbs_ui.md` 46.3, 28.8) | 위젯이 입력을 거부했거나 주인(서비스)이 요청을 거부했다 |
+| `SourceNotice::Rejected(e)` | 같은 언어의 `e.message_in`(키트의 글, `hbs_ui.md` 46.3, 28.8) | 위젯이 입력을 거부했거나 주인(서비스)이 요청을 거부했다 |
 | `SourceNotice::RenderFailed(글)` | 받은 글 그대로 | 위젯이 글을 그리지 못했다 |
 | `SourceNotice::TargetGone`, `NOTICE_TARGET_GONE` | `가려는 자리가 글에 없습니다` | 드러내기가 가리킨 줄이나 범위가 뷰가 보이는 글에 없다(3.7의 5). [출발점] |
 | `SourceViewError::UnknownDocument`, `ERROR_UNKNOWN_DOCUMENT` | `문서가 열려 있지 않습니다` | 서비스가 뷰의 문서를 갖지 않는다(3.1의 2, 3.3의 5). [출발점] |
-| `SourceViewError::Editor(e)` | `e`의 `Display` | 위젯이 호출을 거부했다 |
+| `SourceViewError::Editor(e)` | 같은 언어의 `e.message_in` | 위젯이 호출을 거부했다 |
 
 - `[출발점]`의 두 글은 계획, 결정, `ux.md`가 정하지 않아 행 c1이 정했다(11절의 요청 1). 바꾸는 일은 상수, fixture의 사본, 이 표를 함께 고치는 계약 변경이다.
 - 알림은 줄 하나의 글이다. 키트의 글(`Rejected`, `RenderFailed`)은 키트가 준 그대로다.
@@ -282,12 +282,11 @@ pub fn quick_fix_title_in(lang: UiLanguage, kind: &str) -> &str;
 pub const HELP_NOT_GIVEN: &str;                                          // "제공 안 됨"
 pub fn token_kind(class: &TokenClass) -> Option<TokenKind>;
 pub fn mark_style(severity: Severity) -> MarkStyle;
-pub fn severity_label(severity: Severity) -> &'static str;
-pub fn quick_fix_title(kind: &str) -> &str;
+pub fn severity_label_in(lang: UiLanguage, severity: Severity) -> &'static str;
 pub fn offers_fix(finding: &Finding) -> bool;
-pub fn finding_mark(finding: &Finding) -> Mark;
-pub fn completion_menu_item(item: &CompletionItem) -> MenuItem;
-pub fn quick_fix_menu_item(kind: &str) -> MenuItem;
+pub fn finding_mark_in(lang: UiLanguage, finding: &Finding) -> Mark;
+pub fn completion_menu_item_in(lang: UiLanguage, item: &CompletionItem) -> MenuItem;
+pub fn quick_fix_menu_item_in(lang: UiLanguage, kind: &str) -> MenuItem;
 
 // 진단 띠와 그 글(strip.rs, 9.4, 9.9). 모두 진짜이고 순수하다
 pub const STRIP_PENDING, NO_ANALYSIS, UNKNOWN_VALUE, ITEM_PACK_UNKNOWN, SAVED_BYTES: &str;
@@ -295,16 +294,16 @@ pub const LAYER_NAMES: [(CheckLayer, UiPhrase); 3];       // Text / 텍스트, .
 pub enum StripKind { Pending, Count(Severity), Unavailable(CheckLayer), Stale(CheckLayer), Pack, VerifiedPack,
     UnsavedInputs }   // + Copy. VerifiedPack: 계약 변경 S3-CS 수정 회차
 pub struct StripItem { pub kind: StripKind, pub text: SharedString }
-pub fn strip_items(analysis: Option<&DocumentAnalysis>, freshness: [Freshness; 3], unsaved: &[Arc<Path>]) -> Vec<StripItem>;
-pub fn layer_name(layer: CheckLayer) -> &'static str;  pub fn layer_reason_text(reason: &LayerReason) -> String;
-pub fn count_text(severity: Severity, count: usize) -> String;
-pub fn unavailable_text(layer: CheckLayer, reason: &LayerReason) -> String;  pub fn stale_text(layer: CheckLayer) -> String;
-pub fn pack_state_word(state: PackState) -> Option<&'static str>;  pub fn pack_note_text(note: &PackNote) -> Option<String>;
-pub fn item_note(pack: &ItemPack) -> Option<String>;  pub fn unsaved_inputs_text(paths: &[Arc<Path>]) -> Option<String>;
+pub fn strip_items_in(lang: UiLanguage, analysis: Option<&DocumentAnalysis>, freshness: [Freshness; 3], unsaved: &[Arc<Path>]) -> Vec<StripItem>;
+pub fn layer_name_in(lang: UiLanguage, layer: CheckLayer) -> &'static str;  pub fn layer_reason_text_in(lang: UiLanguage, reason: &LayerReason) -> String;
+pub fn count_text_in(lang: UiLanguage, severity: Severity, count: usize) -> String;
+pub fn unavailable_text_in(lang: UiLanguage, layer: CheckLayer, reason: &LayerReason) -> String;  pub fn stale_text_in(lang: UiLanguage, layer: CheckLayer) -> String;
+pub fn pack_state_word_in(lang: UiLanguage, state: PackState) -> Option<&'static str>;  pub fn pack_note_text_in(lang: UiLanguage, note: &PackNote) -> Option<String>;
+pub fn item_note_in(lang: UiLanguage, pack: &ItemPack) -> Option<String>;  pub fn unsaved_inputs_text_in(lang: UiLanguage, paths: &[Arc<Path>]) -> Option<String>;
 
 // 알림(notice.rs, 9.9). SourceNotice에 갈래 셋
 // SourceNotice::CompletionUnavailable(CompletionUnavailable), FixRefused(FixRefusal), FixStale
-#[non_exhaustive] pub enum CompletionUnavailable { NoAnalysis, Refused(AnalysisError) }   // + Display
+#[non_exhaustive] pub enum CompletionUnavailable { NoAnalysis, Refused(AnalysisError) }   // 이유는 reason_in(언어)(S7-LANG4)
 
 // 기록의 2부(view.rs, 9.8의 표). SourceViewFrame에 접근자 넷
 impl SourceViewFrame {
@@ -316,7 +315,7 @@ impl SourceViewFrame {
 pub const OUTLINE_TITLE, OUTLINE_EMPTY, OUTLINE_NO_DOCUMENT, OUTLINE_PENDING, OUTLINE_STALE, OUTLINE_NO_ANALYSIS: &str;
 #[non_exhaustive] pub enum OutlineState { NoAnalysis, NoDocument, Pending, Empty, Rows }   // + Copy, Hash. 행 c2의 단계 표지 갈래는 S2-G9가 지웠다
 pub struct OutlineRow { pub entry: usize, pub depth: u32, pub label: SharedString, pub kind: OutlineKind, pub line: LineId }
-pub fn outline_rows(outline: &[OutlineEntry]) -> Vec<OutlineRow>;     // 진짜
+pub fn outline_rows_in(lang: UiLanguage, outline: &[OutlineEntry]) -> Vec<OutlineRow>;     // 진짜
 pub struct OutlineFrame { pub state: OutlineState, pub document: Option<DocumentId>, pub message: Option<SharedString>,
     pub stale: bool, pub rows: Arc<[OutlineRow]>, pub caret_row: Option<usize>, pub tree: Option<TreeFrame> }
 pub enum OutlineEvent { Refused(SharedString) }
@@ -327,7 +326,7 @@ impl OutlineView {
 }
 ```
 
-- **넓힘의 자리.** 알림, 오류, `CompletionUnavailable`, `OutlineState`는 `#[non_exhaustive]`다. 조립은 알림의 `Display` 글을 쓰고 갈래를 짜 맞추지 않는다(4절). `SourceViewFrame`은 비공개 필드와 접근자이고, `SourceViewEvent`와 `OutlineEvent`는 넓히지 않는다(조립이 남김없이 받는다).
+- **넓힘의 자리.** 알림, 오류, `CompletionUnavailable`, `OutlineState`는 `#[non_exhaustive]`다. 조립은 알림의 글을 창의 언어로 쓰고(`text`) 갈래를 짜 맞추지 않는다(4절). `SourceViewFrame`은 비공개 필드와 접근자이고, `SourceViewEvent`와 `OutlineEvent`는 넓히지 않는다(조립이 남김없이 받는다).
 - **분석 서비스 없는 뷰.** `SourceServices::new`만으로 지은 뷰는 1부의 뷰다: 장식, 진단 띠, 개요가 없고 기록의 2부는 비었다(`strip()`이 비었고 나머지 셋이 `None`). 완성을 보이는 동작(`ShowCompletions`, 그 키, 조립의 명령)은 알림 `CompletionUnavailable(NoAnalysis)`이고 글자로 띄운 완성은 조용하다(9.5). 그런 서비스로 지은 개요 패널은 `OutlineState::NoAnalysis`와 `OUTLINE_NO_ANALYSIS`를 보인다. 조립은 분석 서비스가 있을 때 언제나 그것을 준다(`hbstudio.md` 49.23).
 - **`with_analysis`**는 같은 작업공간의 분석 서비스를 더한 서비스를 돌려준다(두 번 부르면 뒤의 것). 뷰와 패널은 그 서비스의 사건을 구독한다(`cx.observe`가 아니다, OD-15).
 - **시험의 이음매.** `hbs_view_source::fixtures::widget::editor_of(&SourceView) -> Entity<DocumentEditor>`는 뷰의 위젯을 시험 틀에 준다. 입력기의 걸음(`mark`, `commit`, `unmark`)은 위젯의 입력 처리기를 부르는데, 뷰는 위젯을 내주지 않고(계획 G-8) gpui의 시험 플랫폼에는 공개된 입력기 입구가 없다(결정 15절). 기능 `fixtures` 뒤에 있고 시험만 이름 부를 수 있다(`tools/README.md` "Fixture paths"). 제품 코드는 위젯에 닿지 않는다.
@@ -449,7 +448,7 @@ impl OutlineView {
 
 ### 9.9 2부의 글
 
-`Display`와 함수의 글이다. 모두 메시지이고 상태 라벨이 아니다(`ux.md` 3: 2단계 원문 뷰와 개요의 문구는 메시지이고 글자 그대로는 계약 문서가 싣는다). 그 안의 상태 낱말(`찾는 중`, `쓸 수 없음`, `낡음`, 진단과 팩의 낱말)은 `ux.md` 3의 것이다. [출발점]은 행 c2가 정했다(9.13의 묻는 것 1).
+알림의 `text(언어)`와 함수의 글이다(아래는 한국어 판). 모두 메시지이고 상태 라벨이 아니다(`ux.md` 3: 2단계 원문 뷰와 개요의 문구는 메시지이고 글자 그대로는 계약 문서가 싣는다). 그 안의 상태 낱말(`찾는 중`, `쓸 수 없음`, `낡음`, 진단과 팩의 낱말)은 `ux.md` 3의 것이다. [출발점]은 행 c2가 정했다(9.13의 묻는 것 1).
 
 | 값 | 글 | 온 곳 |
 |---|---|---|
@@ -733,3 +732,7 @@ S3-G5a는 외부 선택을 받으면 그 문서의 현재 줄 id를 찾아 들�
 ## 시나리오 구조 편집 (ADR 0037 B)
 
 선택한 문서·판·원문 줄에서 ux 5.1절의 작성 흐름을 연다. 단계 카드의 작성 단추와 원문 줄 메뉴, 팔레트는 같은 작성 조작을 사용한다. 초점 이동·확정·취소는 키보드로 할 수 있다. 원문 밖의 시나리오 상태를 따로 저장하지 않는다.
+
+## 7단계 · 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
+
+뷰의 글은 그리는 창의 언어로 짓는다. 한국어를 고르던 언어 없는 함수(`strip_items`, `layer_name`, `layer_reason_text`, `count_text`, `unavailable_text`, `stale_text`, `pack_state_word`, `pack_note_text`, `item_note`, `unsaved_inputs_text`, `severity_label`, `quick_fix_title`, `finding_mark`, `completion_menu_item`, `quick_fix_menu_item`, `outline_rows`)와 `SourceViewError`, `SourceNotice`, `CompletionUnavailable`의 한국어 `Display`(그래서 `SourceViewError`의 `std::error::Error`도)를 지웠다. 공개 표면은 `_in(UiLanguage, …)` 짝이고, 9절과 9.9절의 표와 문구는 그 한국어 판이다. 이 단계 앞의 기록(된 일의 표, 묻는 것)은 그때의 이름을 그대로 둔다. `layer_reason_text_in(UiLanguage, reason)`은 `hbs_workspace::layer_reason_text_in`을 창의 언어로 부른다. 개요 패널의 트리 거절(`OutlineEvent::Refused`)도 그 창의 언어로 짓는다.

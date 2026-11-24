@@ -55,17 +55,17 @@ pub fn install_keymap(cx: &mut App);
 
 // 문구(text.rs). 상수 열여섯은 49.4의 표
 pub enum FieldRefusal { Invalid(SettingFault), FileNotUsable, Other(SharedString) }
-pub fn unavailable(reason: &str) -> String;                                        // 쓸 수 없음(reason)
+pub fn unavailable_in(lang: hbs_ui::UiLanguage, reason: &str) -> String;                                        // 쓸 수 없음(reason)
 pub fn field_failure_text(field: &str, kit: &str) -> String;                        // S2-RF-G(49.16)
-pub fn fault_text(fault: &SettingFault) -> String;
-pub fn invalid_text(raw: &str, fault: &SettingFault) -> String;
-pub fn refused_text(refusal: &FieldRefusal) -> String;
-pub fn path_reason_text(reason: &PathReason) -> String;
-pub fn path_use_line(path: &PathUse) -> Option<ItemLine>;
-pub fn refusal_text(refusal: &WriteRefusal) -> String;  pub fn not_stored_text(refusal: &WriteRefusal) -> String;
-pub fn broken_text(position: Option<(u32, u32)>) -> String;  pub fn unreadable_text(failure: &IoFailure) -> String;
-pub fn too_large_text(size: u64, limit: u64) -> String;  pub fn no_folder_text(error: &FolderError) -> String;
-pub fn invalid_banner_text(keys: &[SettingKey]) -> String;  pub fn unknown_row_text(key: &str, raw: &str) -> String;
+pub fn fault_text_in(lang: hbs_ui::UiLanguage, fault: &SettingFault) -> String;
+pub fn invalid_text_in(lang: hbs_ui::UiLanguage, raw: &str, fault: &SettingFault) -> String;
+pub fn refused_text_in(lang: hbs_ui::UiLanguage, refusal: &FieldRefusal) -> String;
+pub fn path_reason_text_in(lang: hbs_ui::UiLanguage, reason: &PathReason) -> String;
+pub fn path_use_line_in(lang: hbs_ui::UiLanguage, path: &PathUse) -> Option<ItemLine>;
+pub fn refusal_text_in(lang: hbs_ui::UiLanguage, refusal: &WriteRefusal) -> String;  pub fn not_stored_text_in(lang: hbs_ui::UiLanguage, refusal: &WriteRefusal) -> String;
+pub fn broken_text_in(lang: hbs_ui::UiLanguage, position: Option<(u32, u32)>) -> String;  pub fn unreadable_text_in(lang: hbs_ui::UiLanguage, failure: &IoFailure) -> String;
+pub fn too_large_text_in(lang: hbs_ui::UiLanguage, size: u64, limit: u64) -> String;  pub fn no_folder_text_in(lang: hbs_ui::UiLanguage, error: &FolderError) -> String;
+pub fn invalid_banner_text_in(lang: hbs_ui::UiLanguage, keys: &[SettingKey]) -> String;  pub fn unknown_row_text(key: &str, raw: &str) -> String;
 
 // 기록(frame.rs)
 pub struct SettingsFrame { pub categories: Vec<CategoryFrame>, pub query: SharedString, pub banners: Vec<BannerFrame>,
@@ -149,21 +149,23 @@ impl SettingsView {
 
 | 함수 | 글 |
 |---|---|
-| `unavailable(r)` | `쓸 수 없음({r})` (`ux.md` 3) |
+| `unavailable_in(lang, r)` | `쓸 수 없음({r})` (`ux.md` 3) |
 | `field_failure_text(field, kit)` | `{field}: {kit}`. `field`는 항목의 이름(`label`)이고 검색 칸은 `SETTINGS_SEARCH_PLACEHOLDER`다. `kit`은 키트의 글 그대로다(49.16, 꾸러미 S2-RF-G) |
-| `fault_text` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `NotAbsolutePath` → `절대 경로가 아님` |
-| `invalid_text(raw, f)` | `잘못된 값 {raw}: {fault_text(f)}`. `raw`는 파일에 쓴 그대로다(따옴표 포함, `hbs_workspace.md` 27.7의 7) |
-| `refused_text` | `받지 않는 값: {이유}`. 이유는 `fault_text`, `설정 파일 오류`, 또는 `이 버전이 모르는 값 {철자}`(FB-2) |
-| `path_reason_text` | `Empty` → `비었음`(`ux.md` 11), `Missing` → `파일 없음`, `NotAFile` → `파일이 아님`, `Io(f)` → `확인하지 못함: {시스템의 글}`, `SettingError` → `설정 오류`(`ux.md` 11) |
-| `path_use_line` | `NotChecked` → 줄 `PathChecking` `찾는 중`. `Unavailable(r)` → 줄 `PathUnavailable` `쓸 수 없음({path_reason_text(r)})`. `Usable`, `NotAPathKey` → 없음 |
-| `refusal_text` | `Io(f)` → 시스템의 글, `ChangedOnDisk` → `디스크의 설정 파일이 바뀜`, `Patch(NotAScalar)`, `Patch(NotATable)` → `여기서는 고칠 수 없음`(`hbs_files.md` 21의 "부르는 쪽은 '여기서는 고칠 수 없음'을 보인다", S2-G6), 이 판이 모르는 갈래 → `이 버전이 모르는 값 {철자}`(설정 쓰기가 만나지 않는 다른 `Patch` 셋도: 철자는 `Patch(KeyExists)`처럼 `Debug`의 글) |
-| `not_stored_text` | `저장하지 못함: {refusal_text}` (`ux.md` 11) |
-| `broken_text(p)` | `설정 파일 오류`, 자리가 있으면 `설정 파일 오류: {줄}줄 {칸}칸`(1부터) |
-| `unreadable_text(f)` | `설정 파일을 읽지 못함: {시스템의 글}` |
-| `too_large_text(size, limit)` | `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트` |
-| `no_folder_text(e)` | `설정 폴더를 알 수 없음`(`ux.md` 11)`: 시스템 오류 {code}`, `NoCall` → `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G6), 이 판이 모르는 갈래 → `설정 폴더를 알 수 없음: 이 버전이 모르는 값 {철자}`. `Unavailable`의 물은 폴더와 시스템의 글은 배너의 둘째 줄이다(49.6) |
-| `invalid_banner_text(keys)` | `잘못된 설정: {이름}, {이름}` (조립의 상태 항목 `잘못된 설정: {키}`를 따름) |
+| `fault_text_in` | `WrongType` → `값의 종류가 맞지 않음`, `OutOfRange { min, max }` → `{min}~{max} 밖`, `UnknownWord` → `system, light, dark 가운데 하나가 아님`(`THEME_MODE_WORDS`의 낱말), `NotAbsolutePath` → `절대 경로가 아님` |
+| `invalid_text_in(lang, raw, f)` | `잘못된 값 {raw}: {fault_text_in(lang, f)}`. `raw`는 파일에 쓴 그대로다(따옴표 포함, `hbs_workspace.md` 27.7의 7) |
+| `refused_text_in` | `받지 않는 값: {이유}`. 이유는 `fault_text_in`, `설정 파일 오류`, 또는 `이 버전이 모르는 값 {철자}`(FB-2) |
+| `path_reason_text_in` | `Empty` → `비었음`(`ux.md` 11), `Missing` → `파일 없음`, `NotAFile` → `파일이 아님`, `Io(f)` → `확인하지 못함: {시스템의 글}`, `SettingError` → `설정 오류`(`ux.md` 11) |
+| `path_use_line_in` | `NotChecked` → 줄 `PathChecking` `찾는 중`. `Unavailable(r)` → 줄 `PathUnavailable` `쓸 수 없음({path_reason_text_in(lang, r)})`. `Usable`, `NotAPathKey` → 없음 |
+| `refusal_text_in` | `Io(f)` → 시스템의 글, `ChangedOnDisk` → `디스크의 설정 파일이 바뀜`, `Patch(NotAScalar)`, `Patch(NotATable)` → `여기서는 고칠 수 없음`(`hbs_files.md` 21의 "부르는 쪽은 '여기서는 고칠 수 없음'을 보인다", S2-G6), 이 판이 모르는 갈래 → `이 버전이 모르는 값 {철자}`(설정 쓰기가 만나지 않는 다른 `Patch` 셋도: 철자는 `Patch(KeyExists)`처럼 `Debug`의 글) |
+| `not_stored_text_in` | `저장하지 못함: {refusal_text_in}` (`ux.md` 11) |
+| `broken_text_in(lang, p)` | `설정 파일 오류`, 자리가 있으면 `설정 파일 오류: {줄}줄 {칸}칸`(1부터) |
+| `unreadable_text_in(lang, f)` | `설정 파일을 읽지 못함: {시스템의 글}` |
+| `too_large_text_in(lang, size, limit)` | `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트` |
+| `no_folder_text_in(lang, e)` | `설정 폴더를 알 수 없음`(`ux.md` 11)`: 시스템 오류 {code}`, `NoCall` → `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G6), 이 판이 모르는 갈래 → `설정 폴더를 알 수 없음: 이 버전이 모르는 값 {철자}`. `Unavailable`의 물은 폴더와 시스템의 글은 배너의 둘째 줄이다(49.6) |
+| `invalid_banner_text_in(lang, keys)` | `잘못된 설정: {이름}, {이름}` (조립의 상태 항목 `잘못된 설정: {키}`를 따름) |
 | `unknown_row_text(key, raw)` | `{key} = {raw}` |
+
+표의 글은 한국어 판이고 영어 판은 코드의 짝이다. `lang`은 그 글을 그리는 창의 언어다: 한국어를 고르던 언어 없는 판(`fault_text(f)` 같은 것)은 지웠다(S7-LANG4, ACC-7.5).
 
 아이콘 [출발점](`ux.md` 3: 상태 라벨은 아이콘과 낱말. 키트의 아이콘 스물에서 골랐다, OD-24):
 
@@ -214,12 +216,12 @@ impl SettingsView {
 
 **줄**(`lines`, `ItemLineKind`의 차례로).
 
-1. `Invalid`: 값이 `Invalid`이면 `invalid_text(raw, fault)`.
+1. `Invalid`: 값이 `Invalid`이면 `invalid_text_in(lang, raw, fault)`.
 2. `DrawnWithDefault`: 모양 항목의 값이 `Invalid`이면 `기본값으로 그리는 중`(고쳐질 때까지, 3장 FB의 예외).
 3. `Refused`: 위 "거부".
 4. `Writing`: `stored[k]`가 `Writing`이면 `저장 중`.
-5. `NotStored`: `stored[k]`가 `No(r)`이면 `not_stored_text(r)`. 그 키를 다시 쓰는 데 성공하거나 파일을 다시 읽을 때까지 남는다(작업공간의 `stored`가 그렇다, `ux.md` 11). `r`이 `Io(f)`이고 `Settings::write_failure(k)`가 그 `f`의 둘째 원인을 주면(결정 21절의 4, `hbs_workspace.md` 27.27의 3) 글은 `ux.md` 1의 실패한 저장의 꼴이다: `저장하지 못함: {걸음}: {시스템의 글}`(걸음은 `파일을 견주지 못함`, `임시 파일을 쓰지 못함`, `파일을 바꾸지 못함`), 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {시스템의 글}`이 붙는다(S2-G6). 뷰는 그 스냅샷의 사건을 받을 때 접근자를 읽는다.
-6. `PathChecking` 또는 `PathUnavailable`: 경로 항목의 `path_use_line(paths[k])`. 쓸 수 있으면 줄이 없다.
+5. `NotStored`: `stored[k]`가 `No(r)`이면 `not_stored_text_in(lang, r)`. 그 키를 다시 쓰는 데 성공하거나 파일을 다시 읽을 때까지 남는다(작업공간의 `stored`가 그렇다, `ux.md` 11). `r`이 `Io(f)`이고 `Settings::write_failure(k)`가 그 `f`의 둘째 원인을 주면(결정 21절의 4, `hbs_workspace.md` 27.27의 3) 글은 `ux.md` 1의 실패한 저장의 꼴이다: `저장하지 못함: {걸음}: {시스템의 글}`(걸음은 `파일을 견주지 못함`, `임시 파일을 쓰지 못함`, `파일을 바꾸지 못함`), 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {시스템의 글}`이 붙는다(S2-G6). 뷰는 그 스냅샷의 사건을 받을 때 접근자를 읽는다.
+6. `PathChecking` 또는 `PathUnavailable`: 경로 항목의 `path_use_line_in(lang, paths[k])`. 쓸 수 있으면 줄이 없다.
 7. `NextAgent`: 경로 항목마다 `다음에 띄우는 에이전트부터 적용`(2단계에는 에이전트가 없지만 참이다, 계획 7.3의 4).
 
 **단추**(`buttons`의 차례): `FontSize`는 `StepDown`, `StepUp`, `Reset`. 그 밖은 `Reset`.
@@ -231,12 +233,12 @@ impl SettingsView {
 | 때 | 종류 | 글(`text`) | `detail`, `excerpt` | 단추 |
 |---|---|---|---|---|
 | `file`이 `NotRead` | `NotRead` | `찾는 중` | 없음 | 없음 |
-| `Broken(b)` | `FileNotUsable` | `broken_text`: 행 a2의 발췌 규칙이 준 줄과 칸으로 | 해석기의 글(`b.detail()`, 빈 글이면 없음), 발췌의 글(행 a2. 잘린 쪽에 `…`, S2-G6) | `OpenFile` |
-| `Unreadable(f)` | `FileNotUsable` | `unreadable_text(f)` | 없음 | `OpenFile` |
-| `TooLarge { size, limit }` | `FileNotUsable` | `too_large_text(size, limit)` | 없음 | `OpenFile` |
-| `NoFolder(e)` | `FileNotUsable` | `no_folder_text(e)` | `Unavailable`이면 `detail`이 `{폴더}: {시스템의 글}`(폴더는 `quality-rules.md` 2의 이름 `Roaming AppData`, `Local AppData`, 결정 22절, S2-G6), 그 밖은 없음 | 없음(열 파일을 모른다) |
+| `Broken(b)` | `FileNotUsable` | `broken_text_in`: 행 a2의 발췌 규칙이 준 줄과 칸으로 | 해석기의 글(`b.detail()`, 빈 글이면 없음), 발췌의 글(행 a2. 잘린 쪽에 `…`, S2-G6) | `OpenFile` |
+| `Unreadable(f)` | `FileNotUsable` | `unreadable_text_in(lang, f)` | 없음 | `OpenFile` |
+| `TooLarge { size, limit }` | `FileNotUsable` | `too_large_text_in(lang, size, limit)` | 없음 | `OpenFile` |
+| `NoFolder(e)` | `FileNotUsable` | `no_folder_text_in(lang, e)` | `Unavailable`이면 `detail`이 `{폴더}: {시스템의 글}`(폴더는 `quality-rules.md` 2의 이름 `Roaming AppData`, `Local AppData`, 결정 22절, S2-G6), 그 밖은 없음 | 없음(열 파일을 모른다) |
 | `changed_on_disk` | `ChangedOnDisk` | `디스크의 설정 파일이 바뀌었습니다` | 없음 | `Reload` |
-| `Invalid`인 값이 있다 | `InvalidValues` | `invalid_banner_text`(그 키를 `SETTINGS_ITEMS`의 차례로) | 없음 | 없음 |
+| `Invalid`인 값이 있다 | `InvalidValues` | `invalid_banner_text_in`(그 키를 `SETTINGS_ITEMS`의 차례로) | 없음 | 없음 |
 
 - `Missing`과 `Read`에는 파일의 배너가 없다. `Missing`은 "폴더를 보았고 그런 파일이 없다"일 뿐이다(값은 모두 `Unset`).
 - `OpenFile`은 `SettingsViewEvent::OpenFileRequested`를 낸다. 조립이 `settings.toml`을 주 창에 문서로 열고, 그 문서가 저장되면 `Settings::reload`를 부른다(계획 7.3의 5, OD-38).

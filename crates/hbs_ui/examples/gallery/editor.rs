@@ -79,7 +79,7 @@ impl EditorPage {
                     .detach();
                 (Some(editor), SharedString::default())
             }
-            Err(error) => (None, error.to_string().into()),
+            Err(error) => (None, error.message_in(crate::PAGE_LANGUAGE).into()),
         };
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         Self {
@@ -118,11 +118,13 @@ impl EditorPage {
                     editor.set_find_matches(request, matches, cx)
                 });
                 if let Err(error) = answer {
-                    self.message = error.to_string().into();
+                    self.message = error.message_in(crate::PAGE_LANGUAGE).into();
                 }
             }
             EditorEvent::ReplaceRequested(request) => self.replace(editor, request, window, cx),
-            EditorEvent::Rejected(error) => self.message = error.to_string().into(),
+            EditorEvent::Rejected(error) => {
+                self.message = error.message_in(crate::PAGE_LANGUAGE).into()
+            }
             EditorEvent::RenderFailed(message) => self.message = message.clone(),
             EditorEvent::FindClosed => {}
             // Contract 28: this page owns no completions, marks or menu; the pages
@@ -165,7 +167,7 @@ impl EditorPage {
             editor.edit(generation, edits, kind, None, window, cx)
         });
         if let Err(error) = result {
-            self.message = error.to_string().into();
+            self.message = error.message_in(crate::PAGE_LANGUAGE).into();
         }
     }
 }

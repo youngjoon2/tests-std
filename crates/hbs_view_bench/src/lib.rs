@@ -142,7 +142,8 @@ pub struct BenchPanel {
 enum LedgerState {
     Searching,
     Missing,
-    Failed(String),
+    /// The store's error, worded in the panel's language when the line is drawn (S7-LANG4).
+    Failed(hbs_workspace::StoreError),
     Read,
 }
 impl EventEmitter<BenchAction> for BenchPanel {}
@@ -387,12 +388,15 @@ impl BenchPanel {
                     "통전 기록부 · 쓸 수 없음(저장소 위치 없음)",
                 )
                 .into(),
-            LedgerState::Failed(error) => hbs_ui::ui_format!(
-                lang,
-                "Energization ledger · Unavailable ({error})",
-                "통전 기록부 · 쓸 수 없음({error})"
-            )
-            .into(),
+            LedgerState::Failed(error) => {
+                let error = error.message_in(model_language(lang));
+                hbs_ui::ui_format!(
+                    lang,
+                    "Energization ledger · Unavailable ({error})",
+                    "통전 기록부 · 쓸 수 없음({error})"
+                )
+                .into()
+            }
             LedgerState::Read => hbs_ui::ui_format!(
                 lang,
                 "Energization ledger · {} channels at last read",
@@ -407,7 +411,7 @@ impl BenchPanel {
             Some(Ok(root)) => root.clone(),
             other => {
                 self.ledger_state = match other {
-                    Some(Err(e)) => LedgerState::Failed(e.to_string()),
+                    Some(Err(e)) => LedgerState::Failed(e.clone()),
                     _ => LedgerState::Missing,
                 };
                 self.refresh_ledger_text(cx);
@@ -428,7 +432,7 @@ impl BenchPanel {
                     }
                     Err(error) => {
                         panel.ledger = Arc::default();
-                        panel.ledger_state = LedgerState::Failed(error.to_string());
+                        panel.ledger_state = LedgerState::Failed(error);
                     }
                 }
                 panel.refresh_ledger_text(cx);

@@ -11,7 +11,6 @@
 use crate::{LayoutState, PreferredSize, Rect, RegionState, STATE_VERSION};
 use gpui::SharedString;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::fmt;
 
 /// The most Unicode scalars of a [`LayoutTextError::Malformed`] excerpt ([출발점]).
 pub const LAYOUT_TEXT_EXCERPT_MAX: usize = 32;
@@ -44,14 +43,6 @@ impl LayoutTextError {
         }
     }
 }
-/// The Korean text; [`LayoutTextError::text_in`] gives either language.
-impl fmt::Display for LayoutTextError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text_in(hbs_ui::UiLanguage::Korean))
-    }
-}
-
-impl std::error::Error for LayoutTextError {}
 
 /// The text of `state`: one line of JSON, members in a fixed order, each number as the
 /// shortest text that reads back to the same `f32`. A number that is not finite is written as

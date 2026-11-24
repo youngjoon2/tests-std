@@ -128,9 +128,9 @@ impl StatusLine {
 /// What the three items hold now (49.7): not a reading of the screen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusFrame {
-    /// `STATUS_DOCUMENT`: no line, or the lines of [`document_status`].
+    /// `STATUS_DOCUMENT`: no line, or the lines of [`document_status_in`].
     pub document: Vec<StatusLine>,
-    /// `STATUS_SETTINGS`: the line of [`settings_status`].
+    /// `STATUS_SETTINGS`: the line of [`settings_status_in`].
     pub settings: Option<StatusLine>,
     /// `STATUS_MESSAGE`: the line of `NoticeLog::line`.
     pub message: Option<StatusLine>,
@@ -140,9 +140,6 @@ pub struct StatusFrame {
 /// document tab is active (49.7, `ux.md` 1): `저장 안 됨` when it is dirty, `저장 중` while a
 /// save runs, both when both, and then `저장하지 못함: {원인}` when its last save failed. No
 /// line when none of these holds.
-pub fn document_status(snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine> {
-    document_status_in(hbs_ui::UiLanguage::Korean, snapshot)
-}
 pub fn document_status_in(
     lang: hbs_ui::UiLanguage,
     snapshot: Option<&DocumentSnapshot>,
@@ -178,9 +175,6 @@ pub fn document_status_in(
 /// invalid value, in the order of `SETTINGS_ITEMS`; the file changed on disk; each value not
 /// written, in the same order. The line names the first and adds ` 외 {n}건` for the others;
 /// the tooltip names all, joined by ` · `. A file not read yet is no problem.
-pub fn settings_status(snapshot: &SettingsSnapshot) -> Option<StatusLine> {
-    settings_status_in(hbs_ui::UiLanguage::Korean, snapshot)
-}
 pub fn settings_status_in(
     lang: hbs_ui::UiLanguage,
     snapshot: &SettingsSnapshot,
@@ -251,9 +245,6 @@ pub fn settings_status_in(
 }
 
 /// ` 외 {n}건` for `n` more, the empty text for none [출발점] (`ux.md` 1: "더 있으면 그 수").
-pub fn more_text(more: usize) -> String {
-    more_text_in(hbs_ui::UiLanguage::Korean, more)
-}
 pub fn more_text_in(lang: hbs_ui::UiLanguage, more: usize) -> String {
     if more == 0 {
         String::new()

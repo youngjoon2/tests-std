@@ -1314,11 +1314,8 @@ impl Analysis {
     }
 }
 
-/// Shared words of the layers shown by the source, problems and run views.
-pub fn layer_reason_text(reason: &LayerReason) -> String {
-    layer_reason_text_in(reason, hbs_schema::language::Language::Korean)
-}
-
+/// Shared words of the layers shown by the source, problems and run views, in the window's
+/// language `language`.
 pub fn layer_reason_text_in(
     reason: &LayerReason,
     language: hbs_schema::language::Language,

@@ -9,7 +9,6 @@
 use crate::{Subview, SubviewId};
 use gpui::{AnyView, App, Entity, FocusHandle, Focusable, Render, SharedString};
 use hbs_ui::{UiLanguage, UiPhrase};
-use std::fmt;
 
 /// The title of the unsaved-changes confirmation.
 pub const UNSAVED_CONFIRM_TITLE: UiPhrase = UiPhrase::new("Unsaved changes", "저장 안 된 변경");
@@ -27,11 +26,6 @@ pub const UNSAVED_CONFIRM_CHOICES: [UiPhrase; 3] = [
 /// The answer focused when the confirmation is shown, which is also the one `escape`
 /// chooses: `취소`, the answer that changes nothing.
 pub const UNSAVED_CONFIRM_CANCEL: usize = 2;
-
-/// The message of the unsaved-changes confirmation for the tab titled `title`, in Korean.
-pub fn unsaved_confirm_message(title: &str) -> String {
-    unsaved_confirm_message_in(UiLanguage::Korean, title)
-}
 
 /// The message of the unsaved-changes confirmation for the tab titled `title` in `language`.
 /// The title is named as given.
@@ -208,14 +202,6 @@ impl TabError {
         }
     }
 }
-/// The Korean text; [`TabError::text_in`] gives either language.
-impl fmt::Display for TabError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text_in(UiLanguage::Korean))
-    }
-}
-
-impl std::error::Error for TabError {}
 
 /// What happened to a document tab. The registrant answers `SaveRequested` and `Closed`.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1752,3 +1752,8 @@ BenchForm::read와 BenchSetup::compose는 화면 언어를 받는다. 입력과 
 - 팩 판을 읽지 못한 저장소 형식 오류의 `detail`은 팩이 쓴 값 그대로(`{팩 id}: {판}`)이고 낱말이 없다.
 - `layer_reason_text_in`의 `ProfileNotLoaded`, `PackGroups`는 다른 갈래와 같은 짝의 꼴이다.
 - 언어를 받아도 파일에 쓰는 바이트는 언어를 따르지 않는다(ADR 0037 A의 5): `BenchSetup::compose`의 두 글과 `BenchForm::edit`의 패치는 두 언어에서 같다. 시험: `hbs_view_bench`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`, 이 크레이트의 `written_default_missing_and_unknown_remain_separate_and_only_one_token_changes`.
+
+### 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
+
+- `layer_reason_text(reason)`, `document_words`의 `io_text`, `unknown_text`, `open_error_text`, `save_cause_text`, `step_cause_text`, `BreakpointTarget::reason()`, `BreakpointError`의 한국어 `Display`를 지웠다(모두 한국어를 고르던 기본). 남는 것은 언어를 받는 `_in` 짝과 `BreakpointTarget::reason_in`, `BreakpointError::message_in`이다. 이 문서와 `hbstudio.md`의 표가 적은 글은 한국어 판이다.
+- 다른 크레이트에서 다시 내보내는 `StoreError`(`hbs_machine_store`)도 `Display` 없이 `message_in(Language)`만 준다.

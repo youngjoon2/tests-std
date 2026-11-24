@@ -34,9 +34,9 @@ pub use text::{
     FieldRefusal, SETTINGS_CHANGED_ON_DISK, SETTINGS_DRAWN_WITH_DEFAULT, SETTINGS_FILE_ERROR,
     SETTINGS_NEXT_AGENT, SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE, SETTINGS_PENDING, SETTINGS_RELOAD,
     SETTINGS_RESET, SETTINGS_SEARCH_PLACEHOLDER, SETTINGS_SIZE_LARGEST, SETTINGS_SIZE_SMALLEST,
-    SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_UNKNOWN_HEADING, SETTINGS_WRITING, broken_text,
-    fault_text, field_failure_text, invalid_banner_text, invalid_text, no_folder_text,
-    no_folder_text_in, not_stored_text, path_reason_text, path_use_line, refusal_text,
-    refused_text, too_large_text, unavailable, unknown_row_text, unreadable_text,
+    SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_UNKNOWN_HEADING, SETTINGS_WRITING,
+    broken_text_in, fault_text_in, field_failure_text, invalid_banner_text_in, invalid_text_in,
+    no_folder_text_in, not_stored_text_in, path_reason_text_in, path_use_line_in, refusal_text_in,
+    refused_text_in, too_large_text_in, unavailable_in, unknown_row_text, unreadable_text_in,
 };
 pub use view::{SettingsServices, SettingsView, SettingsViewEvent};

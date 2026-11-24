@@ -84,35 +84,61 @@ pub enum StoreError {
     },
 }
 
-impl std::fmt::Display for StoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl StoreError {
+    /// The error in `lang` for a person to read: the file, then the cause. Paths, the
+    /// system's text and the store's own detail are shown as given (ADR 0037 A.5). There is
+    /// no `Display`: a store error reaches the screen and the console only through the
+    /// language its reader passes (S7-LANG4).
+    pub fn message_in(&self, lang: hbs_schema::language::Language) -> String {
         match self {
             Self::AppFolders(AppFolderError::Call { code, detail, .. }) => {
-                write!(f, "응용 프로그램 폴더 · {code} · {detail}")
+                hbs_schema::human_format!(
+                    lang,
+                    "App folder · {code} · {detail}",
+                    "응용 프로그램 폴더 · {code} · {detail}"
+                )
             }
-            Self::AppFolders(AppFolderError::NoCall { .. }) => {
-                f.write_str("응용 프로그램 폴더 조회를 쓸 수 없음")
-            }
-            Self::RootNotAbsolute { path } => write!(f, "절대 경로가 아님 · {}", path.display()),
+            Self::AppFolders(AppFolderError::NoCall { .. }) => lang
+                .label(
+                    "No app folder lookup",
+                    "응용 프로그램 폴더 조회를 쓸 수 없음",
+                )
+                .into(),
+            Self::RootNotAbsolute { path } => hbs_schema::human_format!(
+                lang,
+                "Path is not absolute · {}",
+                "절대 경로가 아님 · {}",
+                path.display()
+            ),
             Self::Io { file, detail, .. }
             | Self::Format { file, detail, .. }
             | Self::Conflict { file, detail }
-            | Self::WriteBusy { file, detail } => write!(f, "{} · {detail}", file.display()),
-            Self::VersionUnknown { file, found, .. } => {
-                write!(f, "{} · 이 버전이 모르는 판 {found}", file.display())
-            }
+            | Self::WriteBusy { file, detail } => format!("{} · {detail}", file.display()),
+            Self::VersionUnknown { file, found, .. } => hbs_schema::human_format!(
+                lang,
+                "{} · Value unknown to this version {found}",
+                "{} · 이 버전이 모르는 값 {found}",
+                file.display()
+            ),
             Self::Save { file, failure } => match &**failure {
-                SaveFailure::ChangedOnDisk { .. } => {
-                    write!(f, "{} · 디스크에서 바뀜", file.display())
-                }
+                SaveFailure::ChangedOnDisk { .. } => hbs_schema::human_format!(
+                    lang,
+                    "{} · Changed on disk",
+                    "{} · 디스크에서 바뀜",
+                    file.display()
+                ),
                 SaveFailure::Step {
                     failure, leftover, ..
                 } => {
-                    write!(f, "{} · {}", file.display(), failure.detail)?;
+                    let mut text = format!("{} · {}", file.display(), failure.detail);
                     if let Some(rest) = leftover {
-                        write!(f, " · {} · {}", rest.path.display(), rest.failure.detail)?;
+                        text.push_str(&format!(
+                            " · {} · {}",
+                            rest.path.display(),
+                            rest.failure.detail
+                        ));
                     }
-                    Ok(())
+                    text
                 }
             },
         }

@@ -45,7 +45,7 @@ use held::{Held, Shift};
 use layout::RowLayout;
 use rules::Plan;
 use std::{collections::BTreeMap, sync::Arc};
-use std::{fmt, ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc};
 
 pub use completion::{
     COMPLETION_KEYMAP, EditorMenu, LANGUAGE_KEYMAP, MARK_STALE_LABEL, MENU_ITEMS_MAX,
@@ -594,13 +594,6 @@ pub enum EditorError {
     NoFixUnderCaret,
 }
 
-/// The Korean message; [`EditorError::message_in`] gives either language.
-impl fmt::Display for EditorError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(UiLanguage::Korean))
-    }
-}
-
 impl EditorError {
     pub fn message_in(&self, lang: UiLanguage) -> String {
         match self {
@@ -698,7 +691,6 @@ impl EditorError {
         }
     }
 }
-impl std::error::Error for EditorError {}
 
 /// Notifications that need no answer (plan 2.2).
 #[derive(Clone, Debug, PartialEq, Eq)]

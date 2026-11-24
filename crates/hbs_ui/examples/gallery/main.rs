@@ -14,6 +14,11 @@
 // plan 5.2).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+/// The language of the kit's messages the pages show beside their own words. The gallery is
+/// a developer's page written in Korean, not a product screen, so it names its language
+/// rather than following the window's (S7-LANG4).
+const PAGE_LANGUAGE: hbs_ui::UiLanguage = hbs_ui::UiLanguage::Korean;
+
 mod completion;
 mod decorations;
 mod editor;
@@ -300,7 +305,7 @@ impl Gallery {
                     TextInputEvent::Changed(_) => "입력 값 변경 (조합 중 글자는 제외)".into(),
                     TextInputEvent::Confirmed(_) => "입력 확정 사건".into(),
                     TextInputEvent::Cancelled => "입력 취소 사건 (값 변경은 호출자가 결정)".into(),
-                    TextInputEvent::Rejected(error) => error.to_string().into(),
+                    TextInputEvent::Rejected(error) => error.message_in(PAGE_LANGUAGE).into(),
                     TextInputEvent::RenderFailed(error) => error.clone(),
                 };
                 cx.notify();
@@ -368,7 +373,7 @@ impl Gallery {
                                 format!("과일 후보 {} 선택 · 호출자가 입력 값에 반영", index + 1)
                                     .into()
                             }
-                            Err(error) => error.to_string().into(),
+                            Err(error) => error.message_in(PAGE_LANGUAGE).into(),
                         };
                     }
                     ComboBoxEvent::Confirmed(value) => {
@@ -376,7 +381,9 @@ impl Gallery {
                     }
                     ComboBoxEvent::Cancelled => this.message = "과일 입력 취소 사건".into(),
                     ComboBoxEvent::OpenChanged(_) => {}
-                    ComboBoxEvent::Rejected(error) => this.message = error.to_string().into(),
+                    ComboBoxEvent::Rejected(error) => {
+                        this.message = error.message_in(PAGE_LANGUAGE).into()
+                    }
                     ComboBoxEvent::RenderFailed(error) => this.message = error.clone(),
                 }
                 cx.notify();
@@ -433,7 +440,9 @@ impl Gallery {
                         this.area_counts[i].1 += 1;
                         format!("마지막 취소 때 값: {:?}", area.read(cx).value())
                     }
-                    TextAreaEvent::Rejected(error) => format!("거절: {error}"),
+                    TextAreaEvent::Rejected(error) => {
+                        format!("거절: {}", error.message_in(PAGE_LANGUAGE))
+                    }
                     TextAreaEvent::RenderFailed(error) => format!("그리기 오류: {error}"),
                 };
                 this.area_actions[i] = format!(

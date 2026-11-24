@@ -186,7 +186,7 @@ impl Shell {
         );
         let spec = match spec {
             Ok(spec) => spec,
-            Err(error) => panic!("fixed bench-close question: {error}"),
+            Err(error) => panic!("fixed bench-close question: {error:?}"),
         };
         let appearance = self.appearance.clone();
         let modal = cx.new(|cx| Modal::new(spec, appearance, window, cx));
@@ -426,7 +426,7 @@ impl Shell {
         );
         let spec = match spec {
             Ok(spec) => spec,
-            Err(error) => panic!("the fixed window-close confirmation: {error}"),
+            Err(error) => panic!("the fixed window-close confirmation: {error:?}"),
         };
         let appearance = self.appearance.clone();
         let modal = cx.new(|cx| Modal::new(spec, appearance, window, cx));

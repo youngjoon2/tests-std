@@ -21,11 +21,11 @@ use hbs_shell::{
     Availability, CloseCancel, Command, CommandContext, FILE_FINDER, FinderEvent, FinderId,
     FinderItem, LAYOUT_TEXT_EXCERPT_MAX, LayoutState, LayoutTextError, OneLine, PreparedLayout,
     PromptEvent, SETTINGS_OPEN, Shell, ShellError, ShellNotice, ShellOverlay, StateError, TabError,
-    TabEvent, WindowEvent, close_window_message,
+    TabEvent, WindowEvent, close_window_message_in,
     fixtures::{expected_close_window, layout_text_v1},
     layout_from_text, layout_to_text,
 };
-use hbs_ui::InputError;
+use hbs_ui::{InputError, UiLanguage};
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 fn one_line(text: &'static str) -> OneLine {
@@ -44,20 +44,25 @@ fn malformed(text: &str) -> String {
 #[test]
 fn the_close_window_message_names_the_titles_as_the_fixture_does() {
     for (titles, message) in expected_close_window().messages {
-        assert_eq!(close_window_message(&titles), message, "{titles:?}");
+        assert_eq!(
+            close_window_message_in(&titles, UiLanguage::Korean),
+            message,
+            "{titles:?}"
+        );
     }
 }
 
 #[test]
 fn the_close_window_message_names_titles_as_given_and_has_an_empty_list_without_one() {
+    let korean = |titles: &[&str]| close_window_message_in(titles, UiLanguage::Korean);
     assert_eq!(
-        close_window_message(&["a'b", " 빈칸 "]),
+        korean(&["a'b", " 빈칸 "]),
         "'a'b', ' 빈칸 '의 변경 내용을 저장할까요?"
     );
-    assert_eq!(close_window_message(&[]), "의 변경 내용을 저장할까요?");
+    assert_eq!(korean(&[]), "의 변경 내용을 저장할까요?");
     let nine = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
     assert_eq!(
-        close_window_message(&nine),
+        korean(&nine),
         "'1', '2', '3', '4', '5', '6', '7', '8' 외 1개의 변경 내용을 저장할까요?"
     );
 }
@@ -250,14 +255,16 @@ fn a_number_that_is_not_finite_is_written_as_null_and_does_not_read_back() {
 
 #[test]
 fn the_layout_text_errors_have_their_own_messages() {
-    let malformed = LayoutTextError::Malformed {
-        excerpt: "\"zoom\"".into(),
+    for lang in [UiLanguage::English, UiLanguage::Korean] {
+        let malformed = LayoutTextError::Malformed {
+            excerpt: "\"zoom\"".into(),
+        }
+        .text_in(lang);
+        let version = LayoutTextError::Version { found: "2".into() }.text_in(lang);
+        assert_ne!(malformed, version);
+        assert!(malformed.contains("\"zoom\""), "{malformed}");
+        assert!(version.contains('2'), "{version}");
     }
-    .to_string();
-    let version = LayoutTextError::Version { found: "2".into() }.to_string();
-    assert_ne!(malformed, version);
-    assert!(malformed.contains("\"zoom\""), "{malformed}");
-    assert!(version.contains('2'), "{version}");
 }
 
 // --- values and errors --------------------------------------------------------------------
@@ -336,7 +343,7 @@ fn the_contract_48_values_are_plain_values() {
 fn every_new_shell_error_has_its_own_message() {
     // The stage marker is left out: package S2-G4 removes it (`finder`, `window`, `prompt`
     // see it).
-    let texts = [
+    let errors = [
         ShellError::OverlayOpen,
         ShellError::UnknownCommand("doc.reload".into()),
         ShellError::Unavailable {
@@ -345,14 +352,21 @@ fn every_new_shell_error_has_its_own_message() {
         },
         ShellError::ClosePending,
         ShellError::FinderNotShown(FinderId::new(FILE_FINDER).unwrap()),
-    ]
-    .map(|error| error.to_string());
-    let distinct: HashSet<_> = texts.iter().collect();
-    assert_eq!(distinct.len(), texts.len(), "{texts:?}");
-    assert!(texts[4].contains(FILE_FINDER), "{}", texts[4]);
+    ];
+    for lang in [UiLanguage::English, UiLanguage::Korean] {
+        let texts = errors.clone().map(|error| error.text_in(lang));
+        let distinct: HashSet<_> = texts.iter().collect();
+        assert_eq!(distinct.len(), texts.len(), "{texts:?}");
+        assert!(texts[4].contains(FILE_FINDER), "{}", texts[4]);
+    }
+    let korean = errors.map(|error| error.text_in(UiLanguage::Korean));
     // `OverlayOpen` no longer names only the unsaved-changes confirmation.
-    assert!(!texts[0].contains("닫기 확인"), "{}", texts[0]);
-    assert!(!TabError::OverlayOpen.to_string().contains("팔레트"));
+    assert!(!korean[0].contains("닫기 확인"), "{}", korean[0]);
+    assert!(
+        !TabError::OverlayOpen
+            .text_in(UiLanguage::Korean)
+            .contains("팔레트")
+    );
 }
 
 // --- the two keys that run a registrant's command ------------------------------------------

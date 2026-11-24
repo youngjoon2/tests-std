@@ -57,15 +57,35 @@ impl ResultsError {
         }
     }
 }
-impl fmt::Display for ResultsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
-    }
-}
-// Debug is also bounded. The exact bytes are available through MissingLf::raw.
+// Debug is bounded: the record line's bytes are counted, not written. The exact bytes are
+// available through MissingLf::raw. There is no Display: the words are in the language the
+// screen passes to `message_in` (S7-LANG4).
 impl fmt::Debug for ResultsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
+        match self {
+            Self::NoRecord => f.write_str("NoRecord"),
+            Self::MissingLf { path, number, raw } => f
+                .debug_struct("MissingLf")
+                .field("path", path)
+                .field("number", number)
+                .field("bytes", &raw.len())
+                .finish(),
+            Self::LineTooLong {
+                path,
+                number,
+                limit,
+            } => f
+                .debug_struct("LineTooLong")
+                .field("path", path)
+                .field("number", number)
+                .field("limit", limit)
+                .finish(),
+            Self::Read { path, detail } => f
+                .debug_struct("Read")
+                .field("path", path)
+                .field("detail", detail)
+                .finish(),
+        }
     }
 }
 /// The host-stamped source and complete original judgement, including absent evidence.

@@ -299,7 +299,7 @@ pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";
 pub const UNAVAILABLE_NO_OTHER_TAB: &str = "옮겨 갈 탭 없음";
 pub const PALETTE_PLACEHOLDER: &str = "명령 실행";
 pub const PALETTE_EMPTY: &str = "일치하는 명령 없음";
-pub enum ShellError { OverlayOpen, UnknownCommand(SharedString), Unavailable { id: SharedString, reason: OneLine } }   // + Display, Error
+pub enum ShellError { OverlayOpen, UnknownCommand(SharedString), Unavailable { id: SharedString, reason: OneLine } }   // 글은 text_in(언어)(S7-LANG4)
 
 // document tabs
 pub struct TabId(SharedString);                                      // + Hash
@@ -311,14 +311,13 @@ impl DocumentTab {
     pub fn dirty(self, dirty: bool) -> DocumentTab;
 }
 pub struct TabInfo { pub id: TabId, pub title: SharedString, pub dirty: bool }
-pub enum TabError { UnknownTab(TabId), DuplicateId(TabId), InvalidTitle, OverlayOpen }   // + Display, Error
+pub enum TabError { UnknownTab(TabId), DuplicateId(TabId), InvalidTitle, OverlayOpen }   // 글은 text_in(언어)(S7-LANG4)
 pub enum TabEvent { Opened { id: TabId }, Activated { id: TabId }, SaveRequested { id: TabId, then_close: bool }, Closed { id: TabId } }
 pub const UNSAVED_CONFIRM_TITLE: UiPhrase;          // "Unsaved changes" / "저장 안 된 변경"
 pub const UNSAVED_CONFIRM_DETAIL: UiPhrase;
 pub const UNSAVED_CONFIRM_CHOICES: [UiPhrase; 3];   // Save, Discard, Cancel / 저장, 저장 안 함, 취소
 pub fn unsaved_confirm_message_in(language: UiLanguage, title: &str) -> String;
 pub const UNSAVED_CONFIRM_CANCEL: usize = 2;                         // 뜰 때의 포커스이자 escape의 답
-pub fn unsaved_confirm_message(title: &str) -> String;               // '{title}'의 변경 내용을 저장할까요?
 
 // shell
 pub enum ShellOverlay { Palette, UnsavedConfirm { tab: TabId } }
@@ -873,7 +872,6 @@ pub const CLOSE_WINDOW_CHOICES: [UiPhrase; 3];      // Save all, Discard, Cancel
 pub fn close_window_message_in(titles: &[&str], language: UiLanguage) -> String;
 pub const CLOSE_WINDOW_CANCEL: usize = 2;           // 뜰 때의 포커스이자 escape의 답
 pub const CLOSE_WINDOW_NAMES_MAX: usize = 8;        // 글이 드는 제목. [출발점], ux.md 2.1.1
-pub fn close_window_message(titles: &[&str]) -> String;
 pub enum WindowEvent { CloseRequested, CloseConfirmed, CloseCancelled { reason: CloseCancel } }
 pub enum CloseCancel { Answered, SaveFailed { tab: TabId }, Edited { tab: TabId } }
 
@@ -883,7 +881,7 @@ pub enum ShellNotice { QueryRejected(hbs_ui::InputError), RenderFailed(SharedStr
 
 // 배치의 글 (layout_text.rs)
 pub const LAYOUT_TEXT_EXCERPT_MAX: usize = 32;      // [출발점]
-pub enum LayoutTextError { Malformed { excerpt: SharedString }, Version { found: SharedString } }   // + Display, Error
+pub enum LayoutTextError { Malformed { excerpt: SharedString }, Version { found: SharedString } }   // 글은 text_in(언어)(S7-LANG4)
 pub fn layout_to_text(state: &LayoutState) -> String;
 pub fn layout_from_text(text: &str) -> Result<LayoutState, LayoutTextError>;
 
@@ -1957,3 +1955,7 @@ hbstudio의 `activate_panel`은 키가 아니라 조립이 명령에서 부르�
 Ctrl+Shift+R은 Shell 문맥에서 등록된 hbstudio.panel.review 명령을 실행한다.
 
 TEST_FORMAT_KEY는 ux 7.1절의 형식 보기 키다. LayoutTextError::text_in과 StateError::text_in은 실패 위치, 판 또는 영역이 있는 배치 오류를 선택한 언어로 돌려준다.
+
+## 7단계 · 한국어를 고르던 기본을 지움 (S7-LANG4, ACC-7.5)
+
+셸의 글은 부르는 쪽이 창의 언어를 준다. 한국어를 고르던 `Region::label()`, `unsaved_confirm_message(title)`, `close_window_message(titles)`와 `ShellError`, `TabError`, `LayoutTextError`의 한국어 `Display`(그래서 `std::error::Error`도)를 지웠다. 남는 것은 `Region::label_in(언어)`, `unsaved_confirm_message_in(언어, title)`, `close_window_message_in(titles, 언어)`, 각 오류의 `text_in(언어)`다. 이 문서의 표가 적은 글은 한국어 판이고 영어 판은 코드의 짝이다. 셸 안에서 그 오류의 글을 쓰던 자리는 모두 불변식이 깨질 때의 `panic!`이었고 `Debug`로 적는다.

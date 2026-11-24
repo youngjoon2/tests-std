@@ -101,7 +101,7 @@ impl TabsPage {
             .bar
             .update(cx, |bar, cx| bar.set_items(items, window, cx))
         {
-            self.status = format!("거절: {error}").into();
+            self.status = format!("거절: {}", error.message_in(crate::PAGE_LANGUAGE)).into();
         }
         cx.notify();
     }

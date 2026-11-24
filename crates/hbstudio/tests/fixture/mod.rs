@@ -11,6 +11,7 @@ mod part2;
 mod part3;
 mod part4;
 
+use crate::support::korean::changed_on_disk_message;
 use hbs_view_explorer::ExplorerRowKind;
 use hbs_workspace::{EntryKind, fixtures::snapshot_small};
 use hbstudio::fixtures::english::{
@@ -26,8 +27,7 @@ use hbstudio::{
     NOTICES_MAX, STATUS_ITEMS, STATUS_SAVE_FAILED, STATUS_SAVING, STATUS_SETTINGS_CHANGED_ON_DISK,
     STATUS_SETTINGS_FILE_ERROR, STATUS_SETTINGS_INVALID, STATUS_SETTINGS_NOT_STORED,
     STATUS_UNSAVED, UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE,
-    UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_PENDING, UNKNOWN_VALUE, changed_on_disk_message,
-    changed_on_disk_prompt,
+    UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_PENDING, UNKNOWN_VALUE, changed_on_disk_prompt,
 };
 
 use crate::support::{code_spans, section, spec_table};

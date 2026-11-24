@@ -225,7 +225,7 @@ fn source_options() -> EditorOptions {
         Ok(options) => options,
         // Three constants of this crate, which the kit accepts (the surface test
         // `the_three_options_are_values_the_kit_accepts` holds it).
-        Err(error) => panic!("the kit refused the source view's fixed options: {error}"),
+        Err(error) => panic!("the kit refused the source view's fixed options: {error:?}"),
     }
 }
 

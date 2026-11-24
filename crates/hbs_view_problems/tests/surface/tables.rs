@@ -1,7 +1,7 @@
 use hbs_schema::Severity;
 use hbs_schema::language::StatusWord;
 use hbs_ui::icons::Icon;
-use hbs_view_problems::{LAYERS, OPEN_DOCUMENTS, SEVERITIES, layer_reason_text};
+use hbs_view_problems::{LAYERS, OPEN_DOCUMENTS, SEVERITIES, layer_reason_text_in};
 use hbs_workspace::{CheckLayer, LayerReason, LayerState};
 
 const UX: &str = include_str!("../../../../docs/spec/ux.md");
@@ -81,7 +81,10 @@ fn each_label_and_reason_has_its_contract_source() {
             "들여올 파일을 읽지 못함: 경로가 유니코드가 아님",
         ),
     ] {
-        assert_eq!(layer_reason_text(&reason), expected);
+        assert_eq!(
+            layer_reason_text_in(&reason, hbs_workspace::Language::Korean),
+            expected
+        );
         assert!(source_table.contains(expected), "{expected}");
     }
     let examples = hbs_workspace::fixtures::analysis_example();
@@ -94,7 +97,10 @@ fn each_label_and_reason_has_its_contract_source() {
         else {
             panic!("fixture layer")
         };
-        assert_eq!(layer_reason_text(reason), expected);
+        assert_eq!(
+            layer_reason_text_in(reason, hbs_workspace::Language::Korean),
+            expected
+        );
     }
     // The two reasons that carry a name are worded in English too (S7-LANG3).
     let LayerState::Unavailable(reason) =

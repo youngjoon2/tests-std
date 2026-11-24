@@ -203,3 +203,58 @@ fn hand_values_keep_trust_permits_evidence_and_process_identity_distinct() {
         ("example_bench", "supply", "output", "1", "main")
     );
 }
+
+/// Catches a store error worded in one language whatever the reader asks for (S7-LANG4, the
+/// pack manager's "Cannot read the grant · {reason}"): each error the store words itself is in
+/// the language asked for, and the path and the store's own detail stay as written.
+#[test]
+fn store_errors_are_worded_in_the_language_asked_for() {
+    use hbs_schema::language::Language::{English, Korean};
+    let file = PathBuf::from(r"C:\EXAMPLE\local\hbstudio\station\trust.json");
+    let cases = [
+        (
+            StoreError::RootNotAbsolute {
+                path: PathBuf::from("relative/store"),
+            },
+            "Path is not absolute · relative/store",
+            "절대 경로가 아님 · relative/store",
+        ),
+        (
+            StoreError::AppFolders(AppFolderError::NoCall {
+                folder: KnownFolder::LocalAppData,
+            }),
+            "No app folder lookup",
+            "응용 프로그램 폴더 조회를 쓸 수 없음",
+        ),
+        (
+            StoreError::AppFolders(AppFolderError::Call {
+                folder: KnownFolder::LocalAppData,
+                code: -1,
+                detail: "example failure".into(),
+            }),
+            "App folder · -1 · example failure",
+            "응용 프로그램 폴더 · -1 · example failure",
+        ),
+        (
+            StoreError::VersionUnknown {
+                file: file.clone(),
+                found: "9".into(),
+                excerpt: None,
+            },
+            r"C:\EXAMPLE\local\hbstudio\station\trust.json · Value unknown to this version 9",
+            r"C:\EXAMPLE\local\hbstudio\station\trust.json · 이 버전이 모르는 값 9",
+        ),
+        (
+            StoreError::Conflict {
+                file,
+                detail: "EXAMPLE detail".into(),
+            },
+            r"C:\EXAMPLE\local\hbstudio\station\trust.json · EXAMPLE detail",
+            r"C:\EXAMPLE\local\hbstudio\station\trust.json · EXAMPLE detail",
+        ),
+    ];
+    for (error, english, korean) in cases {
+        assert_eq!(error.message_in(English), english, "{error:?}");
+        assert_eq!(error.message_in(Korean), korean, "{error:?}");
+    }
+}

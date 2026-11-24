@@ -34,6 +34,7 @@ impl Field {
                 TextInputEvent::Changed(_) => p.rebuild_form(w, cx),
                 TextInputEvent::Rejected(e) => {
                     let lang = p.look.read(cx).snapshot().language;
+                    let e = e.message_in(lang);
                     p.message = Some(
                         hbs_ui::ui_format!(lang, "Input error · {e}", "입력 오류 · {e}").into(),
                     );
@@ -410,7 +411,7 @@ impl MonitorPanel {
                 r.directory,
                 r.number,
                 match &r.outcome {
-                    Known::Known(v) => hbs_ui::debug_display::manual_outcome(v.as_str()),
+                    Known::Known(v) => hbs_ui::debug_display::manual_outcome_in(lang, v.as_str()),
                     Known::Unrecognized(raw) => format!(
                         "{} {raw}",
                         hbs_schema::language::StatusWord::ValueUnknownToThisVersion

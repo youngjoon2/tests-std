@@ -16,7 +16,7 @@ use gpui::{
     Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
     Window, canvas, div, prelude::*, px, uniform_list,
 };
-use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 type CellRenderer = dyn Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement;
 
@@ -107,15 +107,6 @@ impl TableError {
         }
     }
 }
-
-/// The Korean message; [`TableError::message_in`] gives either language.
-impl fmt::Display for TableError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(crate::UiLanguage::Korean))
-    }
-}
-
-impl std::error::Error for TableError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TableEvent {

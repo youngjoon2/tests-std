@@ -20,7 +20,7 @@ use hbs_shell::{
         Evidence, PaletteCase, expected_keymap_stage4, expected_strings, expected_unsaved_confirm,
         palette_cases,
     },
-    unsaved_confirm_message, unsaved_confirm_message_in,
+    unsaved_confirm_message_in,
 };
 use hbs_ui::{UiLanguage, UiPhrase};
 use std::collections::HashSet;
@@ -206,7 +206,6 @@ fn the_fixed_strings_equal_their_hand_written_copies() {
             .map(|language| unsaved_confirm_message_in(language, "견본 시험.hbt")),
         confirm.message
     );
-    assert_eq!(unsaved_confirm_message("견본 시험.hbt"), confirm.message[1]);
     assert_eq!(pair(UNSAVED_CONFIRM_DETAIL), confirm.detail);
     assert_eq!(UNSAVED_CONFIRM_CHOICES.map(pair), confirm.choices);
     assert_eq!(

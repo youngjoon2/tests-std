@@ -461,3 +461,54 @@ fn cells(line: &str) -> Vec<String> {
     }
     cells
 }
+
+/// The text functions in Korean, the language of the hand-written tables and of the
+/// document's table that the tests read. The crate has no default language: each place it
+/// draws passes its window's (S7-LANG4), and these name theirs.
+pub mod korean {
+    use hbs_ui::UiLanguage::Korean;
+    use hbs_view_settings::{FieldRefusal, ItemLine};
+    use hbs_workspace::{
+        FolderError, IoFailure, PathReason, PathUse, SettingFault, SettingKey, WriteRefusal,
+    };
+
+    pub fn unavailable(reason: &str) -> String {
+        hbs_view_settings::unavailable_in(Korean, reason)
+    }
+    pub fn fault_text(fault: &SettingFault) -> String {
+        hbs_view_settings::fault_text_in(Korean, fault)
+    }
+    pub fn invalid_text(raw: &str, fault: &SettingFault) -> String {
+        hbs_view_settings::invalid_text_in(Korean, raw, fault)
+    }
+    pub fn refused_text(refusal: &FieldRefusal) -> String {
+        hbs_view_settings::refused_text_in(Korean, refusal)
+    }
+    pub fn path_reason_text(reason: &PathReason) -> String {
+        hbs_view_settings::path_reason_text_in(Korean, reason)
+    }
+    pub fn path_use_line(path: &PathUse) -> Option<ItemLine> {
+        hbs_view_settings::path_use_line_in(Korean, path)
+    }
+    pub fn refusal_text(refusal: &WriteRefusal) -> String {
+        hbs_view_settings::refusal_text_in(Korean, refusal)
+    }
+    pub fn not_stored_text(refusal: &WriteRefusal) -> String {
+        hbs_view_settings::not_stored_text_in(Korean, refusal)
+    }
+    pub fn broken_text(position: Option<(u32, u32)>) -> String {
+        hbs_view_settings::broken_text_in(Korean, position)
+    }
+    pub fn unreadable_text(failure: &IoFailure) -> String {
+        hbs_view_settings::unreadable_text_in(Korean, failure)
+    }
+    pub fn too_large_text(size: u64, limit: u64) -> String {
+        hbs_view_settings::too_large_text_in(Korean, size, limit)
+    }
+    pub fn no_folder_text(error: &FolderError) -> String {
+        hbs_view_settings::no_folder_text_in(Korean, error)
+    }
+    pub fn invalid_banner_text(keys: &[SettingKey]) -> String {
+        hbs_view_settings::invalid_banner_text_in(Korean, keys)
+    }
+}

@@ -7,7 +7,7 @@ pub use hbs_engine_client::{
     BenchIdleTime, BenchLabels, BenchObservation, BenchPermitRequest, BenchPhase, ChannelOutcome,
     DeviceIdentity, DevicePhase, DiscoveryCandidate, DiscoveryHint, DiscoveryIssue,
     DiscoveryIssueKind, DiscoveryQuery, EvidenceAbsence, EvidenceKind, EvidenceSource,
-    EvidenceSubject, EvidenceValue, Known, bench_reason, bench_reason_in,
+    EvidenceSubject, EvidenceValue, Known, bench_reason_in,
 };
 use hbs_engine_client::{ClientError, DiscoveryResult, Reply};
 

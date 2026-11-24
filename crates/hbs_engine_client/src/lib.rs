@@ -39,8 +39,7 @@ pub use hbs_wire::device::{
     ArgValue as ManualArgument, PeerInfo, value_to_wire as manual_argument,
 };
 pub use types::{
-    BenchLabels, ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome, bench_reason,
-    bench_reason_in,
+    BenchLabels, ClientError, ClientEvent, EngineEnd, ProtocolFault, StartOutcome, bench_reason_in,
 };
 
 /// The model's foreground executor calls heartbeat at this interval. It is shorter than

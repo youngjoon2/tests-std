@@ -125,15 +125,6 @@ impl TabItemError {
     }
 }
 
-/// The Korean message; [`TabItemError::message_in`] gives either language.
-impl fmt::Display for TabItemError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(UiLanguage::Korean))
-    }
-}
-
-impl std::error::Error for TabItemError {}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TabIndexError {
     pub index: usize,

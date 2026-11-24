@@ -5,18 +5,19 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::support::korean::{
+    app_folders_text, changed_on_disk_message, closed_save_failed_text, create_failed_text,
+    create_refused_text, folder_failed_text, folder_refused_text, io_text, layout_rejected_text,
+    menu_refused_text, open_error_text, open_failed_text, reload_failed_text, save_cause_text,
+    save_error_text, ui_state_fault_text, ui_state_load_text, ui_state_save_failed_text,
+    unknown_text,
+};
 use hbs_shell::{OneLine, ShellError};
 use hbs_workspace::{
     CreateError, CreateFailure, FolderError, IoFailure, KnownFolder, OpenError, ProjectError,
     SaveError, SaveStep, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateTextError,
 };
-use hbstudio::{
-    app_folders_text, changed_on_disk_message, changed_on_disk_prompt, closed_save_failed_text,
-    create_failed_text, create_refused_text, folder_failed_text, folder_refused_text, io_text,
-    layout_rejected_text, menu_refused_text, open_error_text, open_failed_text, reload_failed_text,
-    save_cause_text, save_error_text, ui_state_fault_text, ui_state_load_text,
-    ui_state_save_failed_text, unknown_text,
-};
+use hbstudio::changed_on_disk_prompt;
 
 fn failure(message: &str, os_code: Option<i32>) -> IoFailure {
     IoFailure {

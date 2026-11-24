@@ -23,7 +23,7 @@ use gpui::{
     KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
     canvas, div, prelude::*, px, uniform_list,
 };
-use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 /// One visible row. `expanded` is `None` for a leaf, `Some(state)` for a row that can expand.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,15 +120,6 @@ impl TreeError {
         }
     }
 }
-
-/// The Korean message; [`TreeError::message_in`] gives either language.
-impl fmt::Display for TreeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(crate::UiLanguage::Korean))
-    }
-}
-
-impl std::error::Error for TreeError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeEvent {
@@ -614,7 +605,7 @@ impl Tree {
                         .gap(px(metrics.space()))
                         .text_color(theme.color(Token::Error))
                         .child(Icon::Error.draw(theme, Token::Error, metrics))
-                        .child(SharedString::from(fault.to_string())),
+                        .child(SharedString::from(fault.message_in(style.language))),
                 );
             }
             if let Some(detail) = row.as_ref().and_then(|row| row.detail.clone()) {

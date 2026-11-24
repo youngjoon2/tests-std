@@ -18,7 +18,7 @@ use gpui::{
     HighlightStyle, KeyDownEvent, MouseButton, Pixels, Render, ScrollStrategy, SharedString,
     StyledText, UniformListScrollHandle, Window, canvas, div, prelude::*, px, uniform_list,
 };
-use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 /// Rows shown before the list scrolls (ours).
 pub const PICKER_MAX_ROWS: usize = 12;
@@ -114,13 +114,6 @@ impl PickerError {
         }
     }
 }
-/// The Korean message; [`PickerError::text_in`] gives either language.
-impl fmt::Display for PickerError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text_in(crate::UiLanguage::Korean))
-    }
-}
-impl std::error::Error for PickerError {}
 
 /// What a key of [`PICKER_KEYMAP`] does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

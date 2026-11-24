@@ -2,7 +2,7 @@
 // task/T004-ime-input, 83c7f252988538014955ff788bc7954438a1b53b,
 // spikes/ime/src/buffer.rs (original project code). See ../NOTICE.md.
 // Selection now has an anchor and a caret. Editing uses Unicode scalar boundaries.
-use std::{borrow::Cow, fmt, ops::Range};
+use std::{borrow::Cow, ops::Range};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputError {
@@ -52,13 +52,6 @@ impl InputError {
         .into()
     }
 }
-/// The Korean message; [`InputError::message_in`] gives either language.
-impl fmt::Display for InputError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(crate::UiLanguage::Korean))
-    }
-}
-impl std::error::Error for InputError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Composition {

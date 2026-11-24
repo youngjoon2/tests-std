@@ -23,7 +23,7 @@ pub const SEVERITY_LABELS: [(Severity, StatusWord); 4] = [
 
 /// The menu title of the quick fix of each diagnostic kind that has one (`hbs_script.md` 24),
 /// keyed by the kind's fixed spelling [출발점] (plan OD-32 (a)), in both languages. A kind
-/// without a row is shown by its own spelling ([`quick_fix_title`]).
+/// without a row is shown by its own spelling ([`quick_fix_title_in`]).
 pub const QUICK_FIX_TITLES: [(&str, UiPhrase); 6] = [
     (
         "tab-in-indent",
@@ -128,9 +128,6 @@ pub fn mark_style(severity: Severity) -> MarkStyle {
 }
 
 /// The word of `severity` in [`SEVERITY_LABELS`].
-pub fn severity_label(severity: Severity) -> &'static str {
-    severity_label_in(hbs_ui::UiLanguage::Korean, severity)
-}
 pub fn severity_label_in(lang: hbs_ui::UiLanguage, severity: Severity) -> &'static str {
     let place = match severity {
         Severity::Error => 0,
@@ -143,11 +140,7 @@ pub fn severity_label_in(lang: hbs_ui::UiLanguage, severity: Severity) -> &'stat
 
 /// The menu title of the quick fix of the diagnostic kind `kind`: its row of
 /// [`QUICK_FIX_TITLES`], or the kind's own spelling when it has no row (an unknown kind stays
-/// visible as its value, FB-2).
-pub fn quick_fix_title(kind: &str) -> &str {
-    quick_fix_title_in(hbs_ui::UiLanguage::Korean, kind)
-}
-/// [`quick_fix_title`] in `lang`.
+/// visible as its value, FB-2), in `lang`.
 pub fn quick_fix_title_in(lang: hbs_ui::UiLanguage, kind: &str) -> &str {
     QUICK_FIX_TITLES
         .iter()
@@ -164,11 +157,8 @@ pub fn offers_fix(finding: &Finding) -> bool {
 }
 
 /// The mark of `finding` (`hbs_view_source.md` 9.3): over the diagnostic's range, in the style
-/// and with the word of its severity ([`mark_style`], [`severity_label`]), with the
+/// and with the word of its severity ([`mark_style`], [`severity_label_in`]), with the
 /// diagnostic's message as written (it may hold line breaks), and [`offers_fix`].
-pub fn finding_mark(finding: &Finding) -> Mark {
-    finding_mark_in(hbs_ui::UiLanguage::Korean, finding)
-}
 pub fn finding_mark_in(lang: hbs_ui::UiLanguage, finding: &Finding) -> Mark {
     let diagnostic = &finding.diagnostic;
     Mark {
@@ -186,9 +176,6 @@ pub fn finding_mark_in(lang: hbs_ui::UiLanguage, finding: &Finding) -> Mark {
 /// The menu row of a completion item (`hbs_view_source.md` 9.5): its label, its help or
 /// [`HELP_NOT_GIVEN`], and the note of its pack ([`crate::item_note`]). No detail: contract 25's
 /// candidate carries no second text.
-pub fn completion_menu_item(item: &CompletionItem) -> MenuItem {
-    completion_menu_item_in(hbs_ui::UiLanguage::Korean, item)
-}
 pub fn completion_menu_item_in(lang: hbs_ui::UiLanguage, item: &CompletionItem) -> MenuItem {
     let keyword_help = (item.kind == hbs_workspace::CandidateKind::Keyword)
         .then(|| {
@@ -210,10 +197,7 @@ pub fn completion_menu_item_in(lang: hbs_ui::UiLanguage, item: &CompletionItem) 
 }
 
 /// The menu row of the quick fix of a diagnostic of kind `kind`: its title
-/// ([`quick_fix_title`]) and nothing else.
-pub fn quick_fix_menu_item(kind: &str) -> MenuItem {
-    quick_fix_menu_item_in(hbs_ui::UiLanguage::Korean, kind)
-}
+/// ([`quick_fix_title_in`]) and nothing else.
 pub fn quick_fix_menu_item_in(lang: hbs_ui::UiLanguage, kind: &str) -> MenuItem {
     MenuItem {
         label: quick_fix_title_in(lang, kind).to_owned().into(),

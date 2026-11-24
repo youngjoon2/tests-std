@@ -260,7 +260,7 @@ impl AuthorDialog {
             Ok(true) => self.visible = visible,
             Ok(false) => {}
             Err(e) => {
-                self.error = Some(e.to_string());
+                self.error = Some(e.text_in(self.lang(cx)));
                 self.visible.clear();
             }
         }

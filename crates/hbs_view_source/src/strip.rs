@@ -103,19 +103,12 @@ impl StripItem {
 ///    layers ran, so that a 0 never speaks for a layer that did not run.
 /// 3. For each layer in the order of `CHECK_LAYERS`: its reason when it did not run, then
 ///    `낡음` when its `freshness` is `Stale`.
-/// 4. One item per pack note that has a state word ([`pack_note_text`]), in the analysis'
+/// 4. One item per pack note that has a state word ([`pack_note_text_in`]), in the analysis'
 ///    order: [`StripKind::VerifiedPack`] for a `Product` note, [`StripKind::Pack`] for another.
-/// 5. When `unsaved` is not empty, one item that names those files ([`unsaved_inputs_text`]).
+/// 5. When `unsaved` is not empty, one item that names those files ([`unsaved_inputs_text_in`]).
 ///
 /// `freshness` is `freshness(&analysis.key, &now)`; a view that cannot ask `now` passes
 /// `Stale` for each layer (it cannot show the analysis as current).
-pub fn strip_items(
-    analysis: Option<&DocumentAnalysis>,
-    freshness: [Freshness; 3],
-    unsaved: &[Arc<Path>],
-) -> Vec<StripItem> {
-    strip_items_in(hbs_ui::UiLanguage::Korean, analysis, freshness, unsaved)
-}
 pub fn strip_items_in(
     lang: hbs_ui::UiLanguage,
     analysis: Option<&DocumentAnalysis>,
@@ -176,9 +169,6 @@ pub fn strip_items_in(
 }
 
 /// The name of `layer` in [`LAYER_NAMES`].
-pub fn layer_name(layer: CheckLayer) -> &'static str {
-    layer_name_in(hbs_ui::UiLanguage::Korean, layer)
-}
 pub fn layer_name_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> &'static str {
     let place = match layer {
         CheckLayer::Text => 0,
@@ -195,14 +185,11 @@ pub fn layer_name_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> &'static st
 /// not Unicode and that imports (`PathNotUnicode`) is `들여올 파일을 읽지 못함: 경로가 유니코드가
 /// 아님` (package S2-RF-G). A reason this version does not know, a profile problem of one
 /// included, is `이 버전이 모르는 값 {Debug}` with the reason's `Debug`.
-pub fn layer_reason_text(reason: &LayerReason) -> String {
-    hbs_workspace::layer_reason_text(reason)
+pub fn layer_reason_text_in(lang: hbs_ui::UiLanguage, reason: &LayerReason) -> String {
+    hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
 }
 
 /// `{word} {count}`: the count of findings of `severity` (`ux.md` 3, the axis "진단").
-pub fn count_text(severity: Severity, count: usize) -> String {
-    count_text_in(hbs_ui::UiLanguage::Korean, severity, count)
-}
 pub fn count_text_in(lang: hbs_ui::UiLanguage, severity: Severity, count: usize) -> String {
     format!(
         "{} {count}",
@@ -211,9 +198,6 @@ pub fn count_text_in(lang: hbs_ui::UiLanguage, severity: Severity, count: usize)
 }
 
 /// `{layer}: 쓸 수 없음({이유})`: `layer` did not run.
-pub fn unavailable_text(layer: CheckLayer, reason: &LayerReason) -> String {
-    unavailable_text_in(hbs_ui::UiLanguage::Korean, layer, reason)
-}
 pub fn unavailable_text_in(
     lang: hbs_ui::UiLanguage,
     layer: CheckLayer,
@@ -224,14 +208,11 @@ pub fn unavailable_text_in(
         "{}: Unavailable ({})",
         "{}: 쓸 수 없음({})",
         layer_name_in(lang, layer),
-        hbs_workspace::layer_reason_text_in(reason, crate::model_language(lang))
+        layer_reason_text_in(lang, reason)
     )
 }
 
 /// `{layer}: 낡음`: what `layer` shows was made from inputs that changed since.
-pub fn stale_text(layer: CheckLayer) -> String {
-    stale_text_in(hbs_ui::UiLanguage::Korean, layer)
-}
 pub fn stale_text_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> String {
     hbs_ui::ui_format!(lang, "{}: Stale", "{}: 낡음", layer_name_in(lang, layer))
 }
@@ -240,10 +221,7 @@ pub fn stale_text_in(lang: hbs_ui::UiLanguage, layer: CheckLayer) -> String {
 /// `제품 자리(미검증)`, `제품 자리(확인됨)`, `허용 뒤 바뀜`, `개발 중`); `None` for `Enabled`,
 /// the one state that needs no word (plan 4.3 item 16). `제품 자리(확인됨)` is the word of the
 /// verified product pack (contract change S3-CS, S3-C decisions 6.3): the strip shows it where it
-/// showed `제품 자리(미검증)`, and a completion item shows none ([`item_note`]).
-pub fn pack_state_word(state: PackState) -> Option<&'static str> {
-    pack_state_word_in(hbs_ui::UiLanguage::Korean, state)
-}
+/// showed `제품 자리(미검증)`, and a completion item shows none ([`item_note_in`]).
 pub fn pack_state_word_in(lang: hbs_ui::UiLanguage, state: PackState) -> Option<&'static str> {
     match state {
         PackState::Enabled => None,
@@ -265,10 +243,7 @@ pub fn pack_state_word_in(lang: hbs_ui::UiLanguage, state: PackState) -> Option<
     }
 }
 
-/// `{pack}: {state}` for a pack whose state has a word ([`pack_state_word`]); `None` otherwise.
-pub fn pack_note_text(note: &PackNote) -> Option<String> {
-    pack_note_text_in(hbs_ui::UiLanguage::Korean, note)
-}
+/// `{pack}: {state}` for a pack whose state has a word ([`pack_state_word_in`]); `None` otherwise.
 pub fn pack_note_text_in(lang: hbs_ui::UiLanguage, note: &PackNote) -> Option<String> {
     pack_state_word_in(lang, note.state).map(|word| format!("{}: {word}", note.pack.as_str()))
 }
@@ -277,9 +252,6 @@ pub fn pack_note_text_in(lang: hbs_ui::UiLanguage, note: &PackNote) -> Option<St
 /// pack that is neither `Product` nor `Enabled` (the two states that need no admission: `ux.md`
 /// 3 puts no word on a completion item for them), [`ITEM_PACK_UNKNOWN`] when contract 25 does
 /// not name the pack (it is never shown as allowed), nothing for an item of no pack.
-pub fn item_note(pack: &ItemPack) -> Option<String> {
-    item_note_in(hbs_ui::UiLanguage::Korean, pack)
-}
 pub fn item_note_in(lang: hbs_ui::UiLanguage, pack: &ItemPack) -> Option<String> {
     match pack {
         ItemPack::NoPack => None,
@@ -291,9 +263,6 @@ pub fn item_note_in(lang: hbs_ui::UiLanguage, pack: &ItemPack) -> Option<String>
 
 /// `저장된 내용 기준: {이름}, {이름}`: the file names of `paths`, in their order, joined by `, `;
 /// `None` when there are none.
-pub fn unsaved_inputs_text(paths: &[Arc<Path>]) -> Option<String> {
-    unsaved_inputs_text_in(hbs_ui::UiLanguage::Korean, paths)
-}
 pub fn unsaved_inputs_text_in(lang: hbs_ui::UiLanguage, paths: &[Arc<Path>]) -> Option<String> {
     if paths.is_empty() {
         return None;

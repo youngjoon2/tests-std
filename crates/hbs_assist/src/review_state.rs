@@ -36,8 +36,8 @@ pub fn refusal_message(reason: &ReviewRefusal) -> crate::HostMessage {
     })
 }
 fn refusal(reason: &ReviewRefusal) -> (Caption, [SharedString; 2]) {
-    let (caption, en) = refusal_in(reason, crate::Language::English);
-    let (_, ko) = refusal_in(reason, crate::Language::Korean);
+    let [(caption, en), (_, ko)] =
+        [crate::Language::English, crate::Language::Korean].map(|l| refusal_in(reason, l));
     (caption, [en.into(), ko.into()])
 }
 fn refusal_in(reason: &ReviewRefusal, lang: crate::Language) -> (Caption, String) {

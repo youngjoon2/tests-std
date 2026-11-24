@@ -169,7 +169,7 @@ impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
 `as_str`과 `parse`가 있는 것은 계획 3.2절이 철자를 적은 열거뿐이다. `Dimension`에는 없다. 차원의 타입 낱말은 단위 표가 준다(`dimension_named`, `dimension_name`, 4.5절). 타입 파일의 나머지 인자 타입 낱말(`int`, `bytes`, 열거, 역할의 타입 이름, …)을 `ValueType`으로 옮기는 표는 그 낱말을 읽는 계약 17과 그것을 넓히는 계약 24의 것이다.
 
 - `Display` 구현은 셋이다: `Decimal`(3.2절), `Quantity`(4.3절), `TypeId`(5절). 출력은 그 절에 적힌 글 그대로다.
-- 오류 열거(`DecimalError`, `QuantityError`, `QuantityParseError`)와 `UnitProblem`에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 이것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
+- 오류 열거(`DecimalError`, `QuantityError`, `QuantityParseError`)와 `UnitProblem`에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. (7단계: 한국어만 내던 `QuantityParseError`의 `Display`가 이 문장과 달리 남아 있었고, 모니터의 수동 폼이 그 글을 영어 화면에도 보였다. S7-LANG4가 그것을 지우고 `QuantityParseError::message_in(Language) -> String`을 두었다: 단위가 없는 양(Quantity has no unit), 알 수 없는 단위 {기호}(Unknown unit {symbol}), 단위 뒤에 남은 글자 · 바이트 {n}(Trailing text after unit · byte {n}), 수 형식 확인 필요 · 바이트 {n}(Invalid number · byte {n}), 소수 자릿수가 한도를 넘음(Too many decimal places), 수 범위를 넘음(Number out of range), 정확한 수로 나타낼 수 없음(Number cannot be represented exactly), 0으로 나눌 수 없음(Cannot divide by zero). DUT 편집기가 쓰던 같은 짝을 옮긴 것이고 두 화면이 이것을 부른다.) 이것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
 
 ### 2.1 넓힘의 골격과 모양 바뀜
 

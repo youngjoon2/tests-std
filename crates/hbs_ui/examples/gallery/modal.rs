@@ -32,7 +32,9 @@ pub(crate) fn build(
         Ok(spec) => cx
             .new(|cx| ModalPage::new(spec, appearance, tab_base, cx))
             .into(),
-        Err(error) => cx.new(|_| Refused(error.to_string().into())).into(),
+        Err(error) => cx
+            .new(|_| Refused(error.detail_in(crate::PAGE_LANGUAGE).into()))
+            .into(),
     }
 }
 

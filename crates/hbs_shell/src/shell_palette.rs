@@ -130,7 +130,7 @@ fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
 pub(super) fn offer(picker: &Entity<Picker>, query: &str, items: Vec<PickerItem>, cx: &mut App) {
     let answer = picker.update(cx, |picker, cx| picker.set_items(query, items, cx));
     if let Err(error) = answer {
-        panic!("checked picker rows: {error}");
+        panic!("checked picker rows: {error:?}");
     }
 }
 
@@ -196,7 +196,7 @@ impl Shell {
         }
         match self.run_command(id, window, cx) {
             Ok(()) | Err(ShellError::UnknownCommand(_) | ShellError::Unavailable { .. }) => {}
-            Err(other) => panic!("run_command has no other refusal: {other}"),
+            Err(other) => panic!("run_command has no other refusal: {other:?}"),
         }
     }
 

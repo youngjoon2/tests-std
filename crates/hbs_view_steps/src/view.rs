@@ -785,7 +785,8 @@ impl StepsView {
             let id = self.source.rows[index].id.clone();
             let result = self.tree.update(cx, |tree, cx| tree.select(&id, cx));
             if let Err(error) = result {
-                self.notice(StepsError::Unavailable(error.to_string().into()), cx);
+                let lang = self.appearance.read(cx).snapshot().language;
+                self.notice(StepsError::Unavailable(error.message_in(lang).into()), cx);
             }
         }
         self.reveal_selection = false;

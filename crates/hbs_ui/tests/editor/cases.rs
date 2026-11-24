@@ -23,7 +23,7 @@ fn replay(case: &EditorCase) -> Result<(), String> {
         case.options.comment_prefix.map(Into::into),
         case.options.line_break,
     )
-    .map_err(|error| format!("options: {error}"))?;
+    .map_err(|error| format!("options: {error:?}"))?;
     let mut editor = Editor::with_options(
         &mut app,
         PlainText::new(case.bom, &case.lines),
@@ -34,7 +34,7 @@ fn replay(case: &EditorCase) -> Result<(), String> {
     editor
         .harness
         .update(|widget, window, cx| widget.set_selection(selection, window, cx))
-        .map_err(|error| format!("set_selection of the case: {error}"))?;
+        .map_err(|error| format!("set_selection of the case: {error:?}"))?;
     editor.harness.draw();
     let recorder = editor.events();
     let mut events: Vec<EditorEvent> = Vec::new();

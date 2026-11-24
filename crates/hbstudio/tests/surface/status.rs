@@ -5,13 +5,14 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::support::korean::{document_status, more_text, settings_status};
 use hbs_ui::{StatusTone, icons::Icon};
 use hbs_workspace::{
     BrokenFile, FolderError, IoFailure, KnownFolder, SaveError, SettingFault, SettingKey,
     SettingState, SettingsFile, SettingsSnapshot, Stored, WriteRefusal,
     fixtures::{snapshot_lf, snapshot_not_read},
 };
-use hbstudio::{StatusKind, StatusLine, document_status, more_text, settings_status};
+use hbstudio::{StatusKind, StatusLine};
 
 fn line(kind: StatusKind, text: &str) -> StatusLine {
     StatusLine::new(kind, text, text.to_owned())

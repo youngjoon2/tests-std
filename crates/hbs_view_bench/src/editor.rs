@@ -367,9 +367,10 @@ impl BenchEditor {
         let result = self.input.update(cx, |input, cx| {
             input.set_value(f.value.as_deref().unwrap_or(""), window, cx)
         });
-        self.message = result
-            .err()
-            .map(|e| hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into());
+        self.message = result.err().map(|e| {
+            let e = e.message_in(lang);
+            hbs_ui::ui_format!(lang, "Edit input · {e}", "편집 입력 · {e}").into()
+        });
         cx.notify();
     }
     pub fn apply(&mut self, value: String, cx: &mut Context<Self>) {

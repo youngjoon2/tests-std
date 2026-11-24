@@ -49,7 +49,6 @@ mod welcome;
 mod window;
 
 use std::collections::{HashMap, HashSet};
-use std::fmt;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -123,16 +122,6 @@ impl StartError {
         }
     }
 }
-
-/// The Korean text; [`StartError::message_in`] gives either language. The executable writes
-/// the English one: it fails before the settings are read, so in the default language.
-impl fmt::Display for StartError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(hbs_ui::UiLanguage::Korean))
-    }
-}
-
-impl std::error::Error for StartError {}
 
 /// What the assembly tells its owner (49.3, 49.6).
 #[derive(Clone, Debug, PartialEq, Eq)]

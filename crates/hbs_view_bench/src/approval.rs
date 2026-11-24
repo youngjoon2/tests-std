@@ -604,7 +604,7 @@ pub struct ConnectionReview {
     ready: bool,
 }
 impl ConnectionReview {
-    pub fn spec() -> Result<ModalSpec, String> {
+    pub fn spec() -> Result<ModalSpec, hbs_ui::modal::ModalError> {
         ModalSpec::bilingual(
             ["Bench connection".into(), "벤치 연결".into()],
             [
@@ -619,7 +619,6 @@ impl ConnectionReview {
             0,
             0,
         )
-        .map_err(|e| e.to_string())
     }
     pub fn new(
         station: Entity<Station>,

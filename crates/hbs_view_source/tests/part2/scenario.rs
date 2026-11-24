@@ -3,13 +3,14 @@
 //! view and the outline panel. The text layer only (plan OD-45): nothing here looks at the
 //! registry and bench layers.
 
+use crate::support::korean::quick_fix_title;
 use gpui::TestAppContext;
 use hbs_text::TextDocument;
 use hbs_ui::editor::MenuPurpose;
+use hbs_view_source::StripKind;
 use hbs_view_source::fixtures::scenario::{
     ExpectedMark, ExpectedRow, ScenarioCase, ScenarioStep, scenario_cases,
 };
-use hbs_view_source::{StripKind, quick_fix_title};
 use hbs_workspace::{
     CheckLayer, DocumentId, NavTarget, Navigator, NavigatorEvent, RegistryState, TestKey,
 };

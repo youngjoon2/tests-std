@@ -605,7 +605,10 @@ pub(crate) fn compare(
                 return (LinkState::NotOpen, None);
             };
             match record.input_text(&row.step.input) {
-                Err(e) => (LinkState::Unavailable(e.to_string().into()), None),
+                Err(e) => (
+                    LinkState::Unavailable(e.message_in(crate::model_language(lang)).into()),
+                    None,
+                ),
                 Ok(None) => (
                     LinkState::Unavailable(
                         lang.label("Executed bytes unavailable", "실행한 바이트 없음")

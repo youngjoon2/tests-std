@@ -16,7 +16,7 @@ use hbs_workspace::{
 };
 
 use super::given::{caret_at, menu, menu_labels, open_file, widget};
-use crate::support::{ScenarioHarness, SourceHarness};
+use crate::support::{InKorean, ScenarioHarness, SourceHarness};
 
 /// Opens the completion case's document with the caret at its end and focus on the view.
 fn open_complete(harness: &mut ScenarioHarness) -> hbs_workspace::DocumentId {
@@ -41,7 +41,7 @@ fn without_the_analysis_service_an_explicit_request_says_so(cx: &mut TestAppCont
     harness.ui.focus_part();
     harness.ui.keys("ctrl-space");
     let notice = SourceNotice::CompletionUnavailable(CompletionUnavailable::NoAnalysis);
-    assert_eq!(notice.to_string(), "완성: 쓸 수 없음(분석이 이어지지 않음)");
+    assert_eq!(notice.korean(), "완성: 쓸 수 없음(분석이 이어지지 않음)");
     assert_eq!(
         recorder.take(),
         vec![
@@ -103,7 +103,7 @@ fn an_explicit_request_while_the_registry_loads_gives_its_reason(cx: &mut TestAp
         recorder.take(),
         vec![SourceViewEvent::Notice(notice.clone())]
     );
-    assert_eq!(notice.to_string(), "완성: 쓸 수 없음(레지스트리를 읽는 중)");
+    assert_eq!(notice.korean(), "완성: 쓸 수 없음(레지스트리를 읽는 중)");
     harness.finish();
 }
 
@@ -124,10 +124,7 @@ fn a_refused_typed_request_is_silent(cx: &mut TestAppContext) {
         AnalysisError::Unavailable(LayerReason::NotThisKind),
     ));
     assert_eq!(harness.notices(), vec![notice.clone()]);
-    assert_eq!(
-        notice.to_string(),
-        "완성: 쓸 수 없음(이 파일 종류에는 없음)"
-    );
+    assert_eq!(notice.korean(), "완성: 쓸 수 없음(이 파일 종류에는 없음)");
     harness.finish();
 }
 

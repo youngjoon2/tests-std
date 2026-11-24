@@ -2,8 +2,6 @@
 //! items 5 and 7; `hbs_view_source.md` 4). The view draws none of it: the assembly keeps the
 //! notices in its message item (plan 7.4 item 7) and shows the `Err` of a call it made.
 
-use std::fmt;
-
 use gpui::SharedString;
 use hbs_script::FixRefusal;
 use hbs_ui::editor::EditorError;
@@ -42,15 +40,6 @@ impl SourceViewError {
     }
 }
 
-/// The Korean text; [`SourceViewError::text_in`] gives either language.
-impl fmt::Display for SourceViewError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text_in(hbs_ui::UiLanguage::Korean))
-    }
-}
-
-impl std::error::Error for SourceViewError {}
-
 /// A refusal or failure the view reports and does not show itself (plan 2.3, "notice"). Its
 /// text in either language ([`SourceNotice::text`]) is what the showing place writes; its
 /// `Display` text is the Korean one.
@@ -79,13 +68,6 @@ pub enum SourceNotice {
     /// A quick fix was asked for while the text layer of the analysis it belongs to is stale:
     /// nothing was applied (`ux.md` 4.8; `hbs_view_source.md` 9.6). Contract row c2.
     FixStale,
-}
-
-/// The Korean text; [`SourceNotice::text`] gives either language.
-impl fmt::Display for SourceNotice {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text(hbs_ui::UiLanguage::Korean))
-    }
 }
 
 /// The reason of [`SourceNotice::FixStale`] [출발점].
@@ -136,13 +118,6 @@ impl CompletionUnavailable {
             // A refusal this version does not know (`AnalysisError` is `#[non_exhaustive]`).
             Self::Refused(other) => unknown_text_in(lang, other),
         }
-    }
-}
-
-/// The Korean reason; [`CompletionUnavailable::reason_in`] gives either language.
-impl fmt::Display for CompletionUnavailable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.reason_in(hbs_ui::UiLanguage::Korean))
     }
 }
 

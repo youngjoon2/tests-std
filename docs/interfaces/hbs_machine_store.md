@@ -59,6 +59,8 @@ UTF-8 JSON 객체이며 store_revision 정수 1과 파일 종류의 배열을 �
 
 `StoreError`는 AppFolders, RootNotAbsolute, Io(파일·작업·OS 코드·글), Format(파일·이유·Excerpt), VersionUnknown(파일·발견한 값·Excerpt), Save(파일·공통 SaveFailure), Conflict(파일·현재 기록과 요청이 충돌한 이유), WriteBusy(파일·이유)다. 알 수 없는 시스템 원인은 원문 그대로다. SaveFailure의 원인·실패 걸음·남은 임시 파일 및 cleanup 실패를 잃지 않는다.
 
+`StoreError::message_in(hbs_schema::language::Language) -> String`이 사람이 읽는 글이다(S7-LANG4, ACC-7.5). 한국어만 내던 `Display`를 지웠다. 파일, 그다음 원인을 ` · `로 잇는다: 상대 뿌리 `Path is not absolute · {경로}`/`절대 경로가 아님 · {경로}`, 폴더 조회 없음 `No app folder lookup`/`응용 프로그램 폴더 조회를 쓸 수 없음`, 조회 실패 `App folder · {코드} · {글}`/`응용 프로그램 폴더 · {코드} · {글}`, 모르는 판 `{파일} · Value unknown to this version {값}`/`{파일} · 이 버전이 모르는 값 {값}`(ux 3절의 꼴), 디스크에서 바뀜 `{파일} · Changed on disk`/`{파일} · 디스크에서 바뀜`. 경로, 시스템의 글, 저장소의 세부는 언어와 상관없이 그대로다. 팩 관리자의 `허용 기록을 읽지 못함 · {이유}`와 벤치 패널의 통전 기록부 줄이 창의 언어로 이것을 부른다. 시험: `tests/contract/mod.rs`의 `store_errors_are_worded_in_the_language_asked_for`. CLI는 자기 꼴의 글(`hbs_cli`의 `machine_error_in`)을 쓴다.
+
 S3-N3의 모든 파일 내용 쓰기는 `hbs_files::prepare_save` → `save_file` 한 구현을 부른다. 제품이 별도 temp/rename 몸을 두지 않는다. 부모 폴더 생성은 writer의 일이며 reader는 뿌리/파일을 만들지 않는다. 먼저 읽기·판·모양 검사를 끝내고, 같은 파일의 read/modify/replace 전체 동안 파일 쓰기 차례를 배타화한다. 여러 프로세스/스레드의 쓰기가 서로의 갱신을 잃지 않아야 한다. 얻지 못한 배타 쓰기 차례는 WriteBusy/Io로 즉시 보이며 유휴 폴링·sleep·묵시적 재시도는 없다. 장비 소유의 수명은 이 짧은 파일 쓰기 차례와 별개이며 7절의 호스트 생존 값으로 정한다. 크레이트가 OS 프로세스 잠금으로 장비 소유를 대신하지 않는다.
 
 파일 배타화로 읽은 판부터 교체까지 보호한 뒤 SaveBaseline::Replace를 명시한다. 비교 실패 뒤의 대체 길로 쓰는 것이 아니다. 잠긴/읽기 전용 파일과 공통 저장 실패는 오류이며 옛 바이트를 유지한다. 여러 파일을 한 번에 원자적으로 바꾸는 보장은 없다. 통전 의도가 성공적으로 저장된 뒤에만 해당 지령을 보내는 것이 호스트의 의무다.

@@ -164,7 +164,9 @@ fn a_refused_layout_text_is_one_notice_and_is_still_in_the_file_after_the_next_q
         include_bytes!("data/refused_layout.json"),
     );
     let mut h = launch(cx, &scratch);
-    let cause = layout_from_text("not a layout").unwrap_err().to_string();
+    let cause = layout_from_text("not a layout")
+        .unwrap_err()
+        .text_in(hbs_ui::UiLanguage::Korean);
     assert_eq!(
         notices(&h),
         [(

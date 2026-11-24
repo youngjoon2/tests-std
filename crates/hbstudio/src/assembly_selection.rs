@@ -116,6 +116,7 @@ impl Assembly {
         choices: &[[&'static str; 2]],
         cx: &mut Context<Self>,
     ) -> bool {
+        let lang = self.parts.look().language;
         let result = ModalSpec::bilingual(
             title.map(Into::into),
             body.map(Into::into),
@@ -124,19 +125,13 @@ impl Assembly {
             0,
             0,
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.text_in(lang).to_owned())
         .and_then(|spec| {
             self.in_main_window(cx, |shell, w, cx| {
                 shell.update(cx, |s, cx| s.open_prompt(id, spec, w, cx))
             })
-            .ok_or_else(|| {
-                self.parts
-                    .look()
-                    .language
-                    .label("No window", "창 없음")
-                    .to_owned()
-            })?
-            .map_err(|e| e.to_string())
+            .ok_or_else(|| lang.label("No window", "창 없음").to_owned())?
+            .map_err(|e| e.text_in(lang))
         });
         if let Err(e) = result {
             self.notice(NoticeLevel::Warning, e, cx);

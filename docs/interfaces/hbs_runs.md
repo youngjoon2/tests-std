@@ -72,3 +72,5 @@ ReviewedRunInput은 반영한 파일 경로·digest와 ReviewedLine의 목록이
 ResultsError::Read의 detail, HistoryState::Failed의 detail, RunError::InvalidInput의 이유와 RunEntry::owned_bytes의 오류는 LocalizedText다. AttachmentLine의 event 오류와 AttachmentView의 issues도 두 언어를 보관한다. 경로, 시스템의 원문과 기록 철자는 표시할 때 보존한다. Finished에 기록된 fault가 있으면 Recorded fault / 기록된 결함과 그 종류를 기록 순서로 표시한다.
 
 RunsEvent::ControlError의 detail은 현재와 나중의 표시 언어를 모두 보관한다. 읽기·삭제의 경합과 정지 뒤 디버그 조작의 거절도 해당 원인을 두 언어로 전달한다.
+
+기본 언어는 없다(S7-LANG4, ACC-7.5): 한국어를 고르던 `stage_text(target, refusal)`와 `RunError`, `ResultsError`의 한국어 `Display`를 지웠다. 화면은 `stage_text_in(Language, …)`와 `message_in(Language)`에 자기 창의 언어를 준다. `ResultsError`의 `Debug`는 낱말 없이 갈래와 칸을 적고, `MissingLf`의 원문 바이트는 수만 적는다(원문은 `raw`가 그대로 쥔다).

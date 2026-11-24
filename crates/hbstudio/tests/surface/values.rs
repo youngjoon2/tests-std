@@ -7,16 +7,18 @@ use hbstudio::{AssemblyEvent, StartError};
 /// The stage stub's text is not seen here (S2-CG decisions 9).
 #[test]
 fn a_start_error_says_what_failed_with_the_text_it_carries() {
+    use hbs_ui::UiLanguage::Korean;
     assert_eq!(
-        StartError::Keymap("입력 보호 등록 전 앱 키 바인딩에 문맥이 필요합니다".into()).to_string(),
+        StartError::Keymap("입력 보호 등록 전 앱 키 바인딩에 문맥이 필요합니다".into())
+            .message_in(Korean),
         "키를 등록하지 못함: 입력 보호 등록 전 앱 키 바인딩에 문맥이 필요합니다"
     );
     assert_eq!(
-        StartError::Registration(RegistrationError::StatusCapacity).to_string(),
+        StartError::Registration(RegistrationError::StatusCapacity).message_in(Korean),
         "등록하지 못함: status row accepts at most 16 registered items"
     );
     assert_eq!(
-        StartError::Window("no display".into()).to_string(),
+        StartError::Window("no display".into()).message_in(Korean),
         "창을 열지 못함: no display"
     );
     let failed = AssemblyEvent::WindowFailed(StartError::Window("no display".into()));

@@ -2,6 +2,9 @@
 //! document is read with `include_str!` and each table is compared with the crate's
 //! constants, so the document and the code cannot part.
 
+use crate::support::korean::{
+    broken_text, fault_text, no_folder_text, path_reason_text, refusal_text,
+};
 use crate::support::{code_spans, spec_table};
 use hbs_ui::icons::Icon;
 use hbs_view_settings::{
@@ -10,7 +13,7 @@ use hbs_view_settings::{
     SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE, SETTINGS_PENDING, SETTINGS_RELOAD, SETTINGS_RESET,
     SETTINGS_SEARCH_KEYMAP, SETTINGS_SEARCH_PLACEHOLDER, SETTINGS_SIZE_LARGEST,
     SETTINGS_SIZE_SMALLEST, SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_UNKNOWN_HEADING,
-    SETTINGS_WRITING, broken_text, fault_text, no_folder_text, path_reason_text, refusal_text,
+    SETTINGS_WRITING,
 };
 use hbs_workspace::{FolderError, PatchError, PathReason, SettingFault, WriteRefusal};
 
@@ -198,7 +201,7 @@ fn the_table_of_text_functions_holds_their_fixed_words() {
         }
     };
     words(
-        "fault_text",
+        "fault_text_in",
         [
             SettingFault::WrongType,
             SettingFault::UnknownWord,
@@ -209,7 +212,7 @@ fn the_table_of_text_functions_holds_their_fixed_words() {
         .collect(),
     );
     words(
-        "path_reason_text",
+        "path_reason_text_in",
         [
             PathReason::Empty,
             PathReason::Missing,
@@ -221,7 +224,7 @@ fn the_table_of_text_functions_holds_their_fixed_words() {
         .collect(),
     );
     words(
-        "refusal_text",
+        "refusal_text_in",
         [
             WriteRefusal::ChangedOnDisk,
             WriteRefusal::Patch(PatchError::NotAScalar),
@@ -232,8 +235,8 @@ fn the_table_of_text_functions_holds_their_fixed_words() {
         .collect(),
     );
     words(
-        "no_folder_text(e)",
+        "no_folder_text_in(lang, e)",
         vec![no_folder_text(&FolderError::NoCall)],
     );
-    words("broken_text(p)", vec![broken_text(None)]);
+    words("broken_text_in(lang, p)", vec![broken_text(None)]);
 }

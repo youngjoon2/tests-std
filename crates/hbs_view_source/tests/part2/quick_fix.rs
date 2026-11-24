@@ -10,7 +10,7 @@ use hbs_workspace::FixState;
 use hbs_workspace::fixtures::ANALYSIS_TEXT;
 
 use super::given::{caret_at, example, menu, open_example, publish, rebased, span};
-use crate::support::ScenarioHarness;
+use crate::support::{InKorean, ScenarioHarness};
 
 /// The example's text after the fix of its window: the window and its line one unit deeper.
 const FIXED: &str = "uses supply main\ntest 전원 켜기\n  id power_on\n  main.on\n    within 1 s\n      expect main.output == on\n  step 끝\n";
@@ -66,7 +66,7 @@ fn a_fix_asked_while_the_text_layer_is_stale_changes_nothing(cx: &mut TestAppCon
     harness.ui.press("ctrl-.");
     assert_eq!(harness.notices(), vec![SourceNotice::FixStale]);
     assert_eq!(
-        SourceNotice::FixStale.to_string(),
+        SourceNotice::FixStale.korean(),
         "빠른 수정: 쓸 수 없음(분석이 낡음)"
     );
     assert_eq!(menu(&mut harness), None);
@@ -97,7 +97,7 @@ fn a_refused_fix_is_a_notice(cx: &mut TestAppContext) {
     let notice = SourceNotice::FixRefused(FixRefusal::NotOfThisDocument);
     assert_eq!(harness.notices(), vec![notice.clone()]);
     assert_eq!(
-        notice.to_string(),
+        notice.korean(),
         "빠른 수정: 쓸 수 없음(이 문서의 진단이 아님)"
     );
     assert_eq!(menu(&mut harness), None);

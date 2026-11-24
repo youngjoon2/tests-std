@@ -201,10 +201,8 @@ impl StripChart {
         .size_full()
     }
 }
-/// Status wording for manual operations in the monitor, bench and recorded walk.
-pub fn manual_outcome(word: &str) -> String {
-    manual_outcome_in(crate::UiLanguage::Korean, word)
-}
+/// Status wording for manual operations in the monitor, bench and recorded walk, in the
+/// window's language `lang`.
 pub fn manual_outcome_in(lang: crate::UiLanguage, word: &str) -> String {
     match word {
         "done" => lang.label("Acknowledged", "응답 확인"),

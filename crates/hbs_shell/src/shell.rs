@@ -545,7 +545,7 @@ impl Shell {
                             .map(|p| hbs_ui::tabs::TabItem::new(p.title.clone()))
                             .collect();
                         tabs.update(cx, |tab, cx| tab.set_items(items, window, cx))
-                            .unwrap_or_else(|e| panic!("registered panel title: {e}"));
+                            .unwrap_or_else(|e| panic!("registered panel title: {e:?}"));
                     }
                 }
                 this.sync_strip(window, cx);

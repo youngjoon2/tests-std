@@ -9,13 +9,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::support::korean::quick_fix_title;
 use gpui::TestAppContext;
 use hbs_text::TextDocument;
 use hbs_ui::editor::MenuPurpose;
 use hbs_view_source::fixtures::scenario::{
     ExpectedMark, ExpectedRow, ScenarioCase, ScenarioStep, scenario_cases,
 };
-use hbs_view_source::{OutlineState, SourceViewFrame, StripKind, quick_fix_title};
+use hbs_view_source::{OutlineState, SourceViewFrame, StripKind};
 use hbs_workspace::{CheckLayer, DocumentEvent, DocumentId, NavTarget, RegistryState, TestKey};
 
 use super::{

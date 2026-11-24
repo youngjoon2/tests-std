@@ -2,7 +2,7 @@ use hbs_schema::Severity;
 use hbs_schema::language::StatusWord;
 use hbs_ui::icons::Icon;
 use hbs_workspace::CheckLayer;
-pub use hbs_workspace::layer_reason_text;
+pub use hbs_workspace::layer_reason_text_in;
 
 /// The name of the open documents' group, in English and Korean.
 pub const OPEN_DOCUMENTS: (&str, &str) = ("Open documents", "열린 문서");

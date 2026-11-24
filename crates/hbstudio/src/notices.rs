@@ -146,9 +146,6 @@ impl NoticeLog {
     /// The line of the message item: the shown notice's text on one line, ` 외 {n}건` when `n`
     /// more are not seen, and ` · 버린 알림 {d}건` when the log dropped `d`; the tooltip holds
     /// the notice's full text. `None` when no notice is shown: the item is empty.
-    pub fn line(&self) -> Option<StatusLine> {
-        self.line_in(hbs_ui::UiLanguage::Korean)
-    }
     pub fn line_in(&self, lang: hbs_ui::UiLanguage) -> Option<StatusLine> {
         let notice = self.shown()?;
         let mut text = notice.text.to_string();

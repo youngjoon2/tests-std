@@ -269,7 +269,7 @@ impl Settings {
         );
         self.v
             .update(|w, cx| view.update(cx, |s, cx| s.confirm(w, cx)))
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|e| panic!("{e:?}"));
     }
 }
 #[gpui::test]

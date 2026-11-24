@@ -169,7 +169,7 @@ fn check_passes(h: &AppHarness, run: &RunView) {
     let record = outcome
         .results
         .as_ref()
-        .unwrap_or_else(|error| panic!("reading recorded run: {error}"));
+        .unwrap_or_else(|error| panic!("reading recorded run: {error:?}"));
     assert_eq!(record.header().target.as_str(), "simulated");
     assert_eq!(
         record

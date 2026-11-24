@@ -10,7 +10,7 @@ pub use bench::*;
 use gpui::{Context, EventEmitter, Task};
 use hbs_engine_client::{ClientEvent, EngineControl, EngineEnd};
 pub use hbs_engine_client::{ControlMethod, HEARTBEAT_INTERVAL_MS};
-use std::{cell::RefCell, fmt, path::Path, rc::Rc, sync::Arc};
+use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
 
 /// Only the composition root resolves the executable beside the application.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,8 +29,16 @@ impl EnginePlace {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineUnavailable {
     NoPlace,
-    Missing { path: Arc<Path> },
-    SpawnFailed { path: Arc<Path>, detail: Arc<str> },
+    Missing {
+        path: Arc<Path>,
+    },
+    /// The engine file is there and could not be started: the client's error, worded in the
+    /// language of the screen that shows it (S7-LANG4). Shared, so that the station's errors
+    /// stay small.
+    SpawnFailed {
+        path: Arc<Path>,
+        error: Arc<hbs_engine_client::ClientError>,
+    },
 }
 
 #[non_exhaustive]
@@ -142,18 +150,14 @@ impl EngineUnavailable {
                 "엔진 파일이 없음: {}",
                 path.display()
             ),
-            Self::SpawnFailed { path, detail } => hbs_schema::human_format!(
+            Self::SpawnFailed { path, error } => hbs_schema::human_format!(
                 lang,
-                "Could not start engine: {}: {detail}",
-                "엔진을 띄울 수 없음: {}: {detail}",
-                path.display()
+                "Could not start engine: {}: {}",
+                "엔진을 띄울 수 없음: {}: {}",
+                path.display(),
+                error.detail_in(lang)
             ),
         }
-    }
-}
-impl fmt::Display for EngineUnavailable {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message_in(hbs_schema::language::Language::Korean))
     }
 }
 

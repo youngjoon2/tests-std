@@ -33,3 +33,5 @@
 ### 화면 언어 (S7-LANG3)
 
 벤치 설정 마법사의 두 파일 저장 상태는 `SetupWrite::states_in`의 화면 언어 글이고, 언어를 바꾸면 곧바로 그 언어로 다시 쓴다. 상태 줄은 키트의 그린 글로 그린다. 마법사가 쓰는 두 파일의 바이트는 화면 언어와 상관없다(`BenchSetup::compose`의 두 언어가 같은 바이트). 시험: `tests/setup`의 `wizard_saves_only_declared_limits_and_stable_wiring_after_read_only_discovery`. 엔진 세션의 끝(`SessionEnd::message_in`), 벤치 요청의 거절(`StationError::message_in`), 벤치 오류(`BenchFault::description_in`), 저장 실패(`save_cause_text_in`)는 화면 언어로 보인다.
+
+한국어를 고르던 기본을 지운 뒤(S7-LANG4) 이 크레이트가 그 기본을 부르던 자리도 창의 언어를 준다: 통전 기록부 줄은 저장소의 오류 값(`StoreError`)을 쥐고 그릴 때 `message_in`으로 짓는다(언어를 바꾸면 다시 짓는다). 벤치·DUT 편집기의 입력 거절(`InputError::message_in`), 승인 대화상자의 키트 오류가 그렇다. `ConnectionReview::spec()`은 `Result<ModalSpec, ModalError>`이고 조립이 창의 언어로 글을 짓는다.

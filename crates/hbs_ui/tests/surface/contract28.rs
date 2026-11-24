@@ -58,26 +58,28 @@ fn there_are_six_token_kinds_and_four_mark_styles() {
 
 #[test]
 fn the_new_errors_say_what_was_refused() {
-    let texts: Vec<String> = [
-        EditorError::InvalidSpan { index: 7 },
-        EditorError::InvalidMark { index: 9 },
-        EditorError::TooManySpans,
-        EditorError::TooManyItems,
-        EditorError::EmptyMenu,
-        EditorError::MenuAnchor,
-        EditorError::NoFixUnderCaret,
-    ]
-    .iter()
-    .map(ToString::to_string)
-    .collect();
-    assert!(
-        texts[0].contains('7') && texts[1].contains('9'),
-        "{texts:?}"
-    );
-    assert!(texts[2].contains(&DECORATION_SPANS_MAX.to_string()));
-    let distinct: HashSet<&String> = texts.iter().collect();
-    assert_eq!(distinct.len(), texts.len(), "{texts:?}");
-    assert!(texts.iter().all(|text| !text.trim().is_empty()));
+    for lang in [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean] {
+        let texts: Vec<String> = [
+            EditorError::InvalidSpan { index: 7 },
+            EditorError::InvalidMark { index: 9 },
+            EditorError::TooManySpans,
+            EditorError::TooManyItems,
+            EditorError::EmptyMenu,
+            EditorError::MenuAnchor,
+            EditorError::NoFixUnderCaret,
+        ]
+        .iter()
+        .map(|error| error.message_in(lang))
+        .collect();
+        assert!(
+            texts[0].contains('7') && texts[1].contains('9'),
+            "{texts:?}"
+        );
+        assert!(texts[2].contains(&DECORATION_SPANS_MAX.to_string()));
+        let distinct: HashSet<&String> = texts.iter().collect();
+        assert_eq!(distinct.len(), texts.len(), "{texts:?}");
+        assert!(texts.iter().all(|text| !text.trim().is_empty()));
+    }
 }
 
 // ---- Decorations::new ----

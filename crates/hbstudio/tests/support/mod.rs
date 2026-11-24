@@ -532,3 +532,90 @@ fn cells(line: &str) -> Vec<String> {
     }
     cells
 }
+
+/// The assembly's text functions in Korean, the language of the hand-written expectations
+/// of the tests that read them. None of them has a default language: the assembly passes its
+/// window's (S7-LANG4), and these tests name theirs.
+pub mod korean {
+    use hbs_shell::ShellError;
+    use hbs_ui::UiLanguage::Korean;
+    use hbs_workspace::{
+        CreateError, CreateFailure, DocumentSnapshot, FolderError, IoFailure, OpenError,
+        ProjectError, SaveError, SettingsSnapshot, UiStateFault, UiStateLoad, UiStateSaveFailure,
+    };
+    use hbstudio::StatusLine;
+    use std::fmt::Debug;
+    use std::path::Path;
+
+    const MODEL: hbs_workspace::Language = hbs_workspace::Language::Korean;
+
+    pub fn changed_on_disk_message(title: &str) -> String {
+        hbstudio::changed_on_disk_message_in(Korean, title)
+    }
+    pub fn open_failed_text(path: &Path, error: &OpenError) -> String {
+        hbstudio::open_failed_text_in(Korean, path, error)
+    }
+    pub fn reload_failed_text(path: &Path, error: &OpenError) -> String {
+        hbstudio::reload_failed_text_in(Korean, path, error)
+    }
+    pub fn create_failed_text(path: &Path, failure: &CreateFailure) -> String {
+        hbstudio::create_failed_text_in(Korean, path, failure)
+    }
+    pub fn create_refused_text(path: &Path, error: &CreateError) -> String {
+        hbstudio::create_refused_text_in(Korean, path, error)
+    }
+    pub fn save_error_text(error: &SaveError) -> String {
+        hbstudio::save_error_text_in(Korean, error)
+    }
+    pub fn closed_save_failed_text(path: &Path, error: &SaveError) -> String {
+        hbstudio::closed_save_failed_text_in(Korean, path, error)
+    }
+    pub fn folder_refused_text(path: &Path, error: &ProjectError) -> String {
+        hbstudio::folder_refused_text_in(Korean, path, error)
+    }
+    pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String {
+        hbstudio::folder_failed_text_in(Korean, path, failure)
+    }
+    pub fn app_folders_text(error: &FolderError) -> String {
+        hbstudio::app_folders_text_in(Korean, error)
+    }
+    pub fn ui_state_fault_text(fault: &UiStateFault) -> String {
+        hbstudio::ui_state_fault_text_in(Korean, fault)
+    }
+    pub fn ui_state_load_text(load: &UiStateLoad) -> Option<String> {
+        hbstudio::ui_state_load_text_in(Korean, load)
+    }
+    pub fn ui_state_save_failed_text(failure: &UiStateSaveFailure) -> String {
+        hbstudio::ui_state_save_failed_text_in(Korean, failure)
+    }
+    pub fn layout_rejected_text(cause: &str) -> String {
+        hbstudio::layout_rejected_text_in(Korean, cause)
+    }
+    pub fn menu_refused_text(label: &str, error: &ShellError) -> String {
+        hbstudio::menu_refused_text_in(Korean, label, error)
+    }
+    pub fn io_text(failure: &IoFailure) -> String {
+        hbstudio::io_text_in(MODEL, failure)
+    }
+    pub fn open_error_text(error: &OpenError) -> String {
+        hbstudio::open_error_text_in(MODEL, error)
+    }
+    pub fn save_cause_text(error: &SaveError) -> String {
+        hbstudio::save_cause_text_in(MODEL, error)
+    }
+    pub fn unknown_text(value: &impl Debug) -> String {
+        hbstudio::unknown_text_in(MODEL, value)
+    }
+    pub fn document_status(snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine> {
+        hbstudio::document_status_in(Korean, snapshot)
+    }
+    pub fn settings_status(snapshot: &SettingsSnapshot) -> Option<StatusLine> {
+        hbstudio::settings_status_in(Korean, snapshot)
+    }
+    pub fn more_text(more: usize) -> String {
+        hbstudio::more_text_in(Korean, more)
+    }
+    pub fn quick_fix_title(kind: &str) -> &str {
+        hbs_view_source::quick_fix_title_in(Korean, kind)
+    }
+}

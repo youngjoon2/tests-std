@@ -395,10 +395,11 @@ impl Assembly {
         };
         let snapshot = self.models.station.read(cx).snapshot();
         let b = &snapshot.bench;
-        let evidence = [
-            b.close_review(|en, _| en, q.session(), reason[0]),
-            b.close_review(|_, ko| ko, q.session(), reason[1]),
-        ];
+        // The evidence in both languages, the order of `reason`: the shell shows the half of
+        // its window's language.
+        let languages = [hbs_ui::UiLanguage::English, hbs_ui::UiLanguage::Korean];
+        let evidence =
+            [0, 1].map(|i| b.close_review(languages[i].labels(), q.session(), reason[i]));
         if let Some(Err(e)) = self.in_main_window(cx, |shell, w, cx| {
             shell.update(cx, |s, cx| s.review_bench_close(&q, evidence, w, cx))
         }) {
@@ -460,10 +461,11 @@ impl Assembly {
             return;
         };
         let result = self.in_main_window(cx, |shell, w, cx| {
+            let lang = look.read(cx).snapshot().language;
             let view = ApprovalDialog::open(station, purpose, look, w, cx)?;
             shell
                 .update(cx, |s, cx| s.open_dialog(id.clone(), view.clone(), w, cx))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.text_in(lang))?;
             Ok::<_, String>(view)
         });
         match result {
@@ -495,7 +497,8 @@ impl Assembly {
         let station = self.models.station.clone();
         let context = self.models.context.clone();
         let result = self.in_main_window(cx, |shell, w, cx| {
-            let spec = ConnectionReview::spec()?;
+            let lang = look.read(cx).snapshot().language;
+            let spec = ConnectionReview::spec().map_err(|e| e.text_in(lang).to_owned())?;
             let view = cx
                 .new(|cx| ConnectionReview::new(station, context, files, report, look.clone(), cx));
             let modal = cx.new(|cx| Modal::new(spec, look, w, cx).with_content(view.clone()));
@@ -503,7 +506,7 @@ impl Assembly {
                 .update(cx, |s, cx| {
                     s.open_prompt_modal("hbstudio.bench.connect", modal, w, cx)
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.text_in(lang))?;
             Ok::<_, String>(view)
         });
         match result {

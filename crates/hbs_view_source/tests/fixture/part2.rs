@@ -9,6 +9,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::support::InKorean;
+use crate::support::korean::layer_reason_text;
 use hbs_catalog::fixtures::TEXT_STD_MANIFEST;
 use hbs_plan::fixtures::{CaseProfile, CaseRegistry, completion_cases};
 use hbs_schema::Severity;
@@ -25,7 +27,7 @@ use hbs_view_source::{
     CompletionUnavailable, ITEM_PACK_UNKNOWN, LAYER_NAMES, NO_ANALYSIS, OUTLINE_EMPTY,
     OUTLINE_NO_ANALYSIS, OUTLINE_NO_DOCUMENT, OUTLINE_PENDING, OUTLINE_STALE, OUTLINE_TITLE,
     QUICK_FIX_TITLES, SAVED_BYTES, SEVERITY_LABELS, STRIP_PENDING, SourceNotice, UNKNOWN_VALUE,
-    layer_reason_text, mark_style, token_kind,
+    mark_style, token_kind,
 };
 use hbs_workspace::{
     AnalysisError, ChainError, InputError, LayerReason, ProcedureProblem, ProfileProblem, TestKey,
@@ -248,16 +250,16 @@ fn texts() -> Vec<(&'static str, String)> {
         ("OUTLINE_NO_ANALYSIS", OUTLINE_NO_ANALYSIS.to_owned()),
         (
             "CompletionUnavailable(NoAnalysis)",
-            SourceNotice::CompletionUnavailable(CompletionUnavailable::NoAnalysis).to_string(),
+            SourceNotice::CompletionUnavailable(CompletionUnavailable::NoAnalysis).korean(),
         ),
         (
             "CompletionUnavailable(Refused(UnknownDocument))",
             SourceNotice::CompletionUnavailable(CompletionUnavailable::Refused(
                 AnalysisError::UnknownDocument,
             ))
-            .to_string(),
+            .korean(),
         ),
-        ("FixStale", SourceNotice::FixStale.to_string()),
+        ("FixStale", SourceNotice::FixStale.korean()),
     ]
 }
 

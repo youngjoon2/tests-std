@@ -9,9 +9,10 @@ pub struct HostMessage {
 }
 impl HostMessage {
     pub fn render(make: impl Fn(Language) -> String) -> Self {
+        let [english, korean] = [Language::English, Language::Korean].map(|l| make(l).into());
         Self {
-            english: make(Language::English).into(),
-            korean: make(Language::Korean).into(),
+            english,
+            korean,
             login: None,
         }
     }
@@ -63,9 +64,10 @@ impl HostMessage {
                 .join(" · ")
                 .into()
         };
+        let [english, korean] = [Language::English, Language::Korean].map(join);
         Some(Self {
-            english: join(Language::English),
-            korean: join(Language::Korean),
+            english,
+            korean,
             login: first.login,
         })
     }
