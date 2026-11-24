@@ -12,9 +12,14 @@
 | S6-C 42 | hbs_agent가 hbs_rpc의 OwnedTree와 ACP v1을 사용한다. 사본 붙이기, 턴, 제한된 권한 응답, 취소, 턴 끝의 비교용 사본과 기준 판을 제공한다 | 손 ACP 대화록에 인증, 한 차례 허용·거절, 실행 거부, 취소 응답·늦은 응답·EOF를 포함한다 |
 | S6-C 13·23·25 | TextBuffer의 기준 판에 묶인 편집 묶음, DUT의 변경 키 검사, 전개된 두 계획의 줄별 영향 | 혼합 개행·BOM, 허용 키와 보호 키의 혼합, 다섯 위험의 양성·음성 쌍 |
 | S6-CG 42·49·36 | hbs_assist의 대화와 검토 스냅샷, 대화·검토 뷰와 조립, 사용자가 선택한 편집 결과의 다음 실행 확인 | 각본 턴·조각 선택·낡음·되돌리기, frame 기록, 확인 전의 시작 요청 수 0 |
-| 물결 1 | S6-N1 스냅샷 바이트, N2 계획 비교, N3 국소 편집, G1 대화 모델 | 손 기준 왕복, 편집 국소성 속성 시험, 새 대화마다 띄우기 직전 확인 |
+| 물결 1 순수 | S6-N1 스냅샷 바이트, N2 계획 비교, N3 국소 편집 | 손 기준 왕복, 편집 국소성 속성 시험 |
+| S6-C-LANG | 설정 10과 모양 첫 항목, 상태표 영어 열, 기계 식별자와 분리한 두 언어의 메시지, CLI 옵션 계약 | quality-rules 2장의 두 표와 실제 키, 두 상태표에 적힌 모든 쌍 대조, 기본 영어, 잘못된 값의 원문 보존 |
+| S6-G-LANG | 앱이 설정 변경을 두 창의 열린 화면에 즉시 전달한다. 모양의 선택·저장·다시 열기와 초기 언어, 대화와 검토 표면을 두 언어로 잇는다 | GPUI 시험에서 같은 창과 대화상자의 표시를 전환하고 원본·프로토콜 바이트와 사용자 텍스트를 대조한다 |
+| 물결 1 모델 | S6-G1 대화 모델. 대화 사건에 붙는 설명은 표시 언어별로 준비한다 | 새 대화마다 띄우기 직전 확인, 제공된 정보와 없는 사용량, 취소 뒤 늦은 응답 |
 | 물결 2 | S6-N4 조회와 정적 계산, N5 ACP와 사본, G2 검토, G3 대화 패널 | 실제 stdio와 각본 상대, 허용 목록, 한국어 조합 중 Enter와 취소 |
 | 물결 3~4 | S6-G4 검토 뷰, G5 다음 실행 확인, G6 앱 조립 | 행 가상화, 개별 수락과 모두 수락, 시험용 대화에서 실제 편집·실행 전 확인까지 |
+| S6-C-AUTHOR | 계약 13·20·25·27·56의 작성 동작과 ux 5절. 빈 프로젝트의 손 기준 테스트 파일과 키보드 경로 | 선택한 줄 앞·뒤, 블록 안, 루트의 테스트·그룹, setup·teardown·step, 삭제·복제·이동의 바이트와 한 번 되돌리기 |
+| S6-G-AUTHOR | 단계 카드의 추가 메뉴와 원문 줄 메뉴, 팔레트가 같은 작성 동작을 부른다. 인자 편집은 오른쪽 명령 폼을 쓴다 | 역할 동작·읽기, 엔진 키워드, 그룹·코드 명령을 레지스트리에서 선택한다. 현재 쓸 수 없는 후보의 이유와 거부 뒤 동일한 원문, 한계·단위 오류, 키보드 탐색·확정·취소 |
 | S6-END | 자동 수용 근거, 단계 전체 검토용 시나리오와 소유자 확인표 후보 기록 | 각 시험이 잡는 변이와 마지막 핵심 gate 원문 |
 
 계약 행에서 hbs_knowledge_mcp, hbs_agent, hbs_view_conversation을 옮기고 hbs_assist, hbs_view_review를 새로 들인다. 코드와 기준은 같은 계약을 가리키게 한다. 기존 공개 표면을 넓히는 행에는 해당 문서의 변경을 함께 둔다. 외부 의존 추가 계획은 없다.
@@ -57,6 +62,87 @@
 
 앞 단계의 장비별 확인표, GDB·TRACE32 및 Python 실제 환경, 팩의 실제 장비 수준은 각 단계 보고의 상태를 유지한다. 벤치에서 변경 줄을 확인한 뒤 실제 장비를 구동하는 것은 실장비 미검증이다. 7단계의 공개 안정 선언에는 가린 탐침 보고와 소유자의 실장비 확인이 필요하다.
 
+## 7단계에 이어서 검증할 행
+
+| 순서 | 꾸러미 | 수용 조건과 시험 |
+|---|---|---|
+| 7단계 계약 뒤 | S7-G-LANG | 셸과 모든 기존 뷰·알림·대화상자·툴팁을 같은 글 목록으로 옮긴다. 글을 단언하는 fixture에 언어를 명시한다. 같은 기록을 두 언어로 열어 판정·시각·원천·원문 데이터가 그대로인지 확인한다. |
+| S7-G-LANG 다음 | S7-N-LANG | hbs.exe의 모든 사람용 출력을 옮긴다. 실제 자식으로 기본값·두 유효 언어·잘못된 인자·사용법·오류·진단을 확인한다. 구조화된 stdout과 기록·내보내기의 기계 값은 바이트로 대조한다. |
+| 7단계 마감 전 | S7-AUTHOR-E2E | ACC-7.6. 빈 프로젝트에서 키보드로 테스트와 블록, 세 가지 이상의 명령과 타입 있는 인자를 작성하고 저장한다. 손 기준 바이트와 비교하고 기존 실행 진입점으로 시뮬레이션 결과를 확인한다. |
+| 단계 화면 확인표 | ACC-6.6, ACC-7.5·7.6 | 열린 주 창·설정 창·대화·검토의 즉시 전환, 한국어 조합과 초점, 두 언어에서 작성·저장·실행을 소유자가 확인한다. |
+
 ## 판정 83절 반영
 
 C2는 거둔다. 현 계약에 없는 실장비 검증 수준은 hbs_record.md에 이름 붙은 한계로 둔다. C6은 수락되었다. hbs_agent의 Windows 대상에 승인된 =0.62.2의 일곱 기능을 사용한다. 직접 extern/link 선언은 두지 않는다. carry-5의 코드와 UX 문서 분담은 83.3을 따른다.
+
+## 판정 84절 반영
+
+기준은 ADR 0037과 UI-14·15, ACC-7.5·7.6이다. S6-N2 뒤에는 위 표의 S6-N3부터 진행한다. 언어 계약과 적용 장치를 G1 앞에 둔다. 6단계에 작성 경로를 넣어 ACC-6.6에서도 직접 확인할 수 있게 한다.
+
+언어는 순수한 값으로 전달한다. 고정 어휘는 의미별 식별자에 영어와 한국어를 한 쌍으로 선언한다. 일반 화면 문구도 양쪽 문자열을 요구하는 자료형으로 작성한다. 한쪽 누락은 컴파일할 수 없고, 빈 문자열이나 두 언어의 치환 인자 불일치는 목록 시험에서 실패한다. 손으로 쓴 UX 표에서 올린 영어 열과 한국어 열을 각각 실제 표시 결과와 대조한다. 장비·OS 응답, 파일·명령 이름, 사용자·팩의 글은 값 인자로 보존한다. 기록에 언어 필드를 추가하지 않는다.
+
+설정 파일에는 `language = "en"` 또는 `"ko"`를 쓰고 비었으면 영어다. 설정 10은 화면의 모양 첫 항목이다. 유효하지 않은 값은 ST-6을 따른다. CLI는 `--lang en|ko`를 읽고 생략 시 영어다. CLI의 환경과 앱 설정은 언어 결정 입력에 들어가지 않는다.
+
+작성 메뉴의 본보기는 저장소의 Zed 참고서 13.5·13.7절(선택 줄에서 동작을 고르고 Enter로 확정)과 26절의 명령 팔레트다. 단계 카드를 선택했을 때와 원문 줄을 선택했을 때 같은 위치와 문서 판을 쓴다. 빈 파일에는 루트 블록 추가를 제공한다. 폼에서 값·이름·글을 입력하고 확정할 때 문서 서비스가 기존 구조 편집과 같은 경로로 패치 묶음을 한 번 적용한다. 취소·유효하지 않은 위치·낡은 문서 판은 바이트를 바꾸지 않는다. BOM·혼합 줄 끝·이웃 주석과 undo를 따로 시험한다.
+
+### ux 3절의 영어 열 제안
+
+아래 두 표의 순서는 ux 3절과 같다. 괄호 안 이유와 세션 식별자는 표시할 때 실제 값으로 채운다. 주도 세션이 계획 판정에서 바꾼 낱말은 계약과 손 기준에 함께 반영한다.
+
+| 한국어 | English |
+|---|---|
+| 저장됨 / 정적 검사 / 사전 점검 / 시뮬레이션 실행 / 벤치 실행 | Saved / Static check / Preflight / Simulation run / Bench run |
+| 계획 / 실행 중 / 측정 / 기록 | Plan / Running / Measurement / Record |
+| 지령 / 응답 확인 / 지령(미확인) / 설정값 되읽기 / 측정 / 알 수 없음 | Commanded / Acknowledged / Commanded (unconfirmed) / Setpoint readback / Measurement / Unknown |
+| 시뮬레이션 / 벤치 드라이버(검증 수준과 함께) | Simulation / Bench driver |
+| 연결 안 됨 / 연결 중 / 연결됨 / 신원 불일치 / 신원 확인 불가 / 응답 없음 / 상태 알 수 없음 | Disconnected / Connecting / Connected / Identity mismatch / Identity unverifiable / No response / State unknown |
+| 일치 / 선언 없음 / 확인할 수 없음 / 불일치 | Match / No declaration / Cannot verify / Mismatch |
+| 세션 X가 사용 중 | In use by session X |
+| 통전 가능성 남음 | May still be energized |
+| Job 안 / Job 밖; 닫힐 때 종료 / 닫힐 때 종료 안 함; 분리 가능 / 분리 불가; 확인할 수 없음 | In Job / Outside Job; Terminate on close / Keep running on close; Breakaway allowed / Breakaway prohibited; Cannot verify |
+| 무장 안 됨 / 무장됨 / 실행 중 / 일시 정지 / 안전화 중 / 안전(확인됨) / 안전 지령됨(확인 불가) / 안전 미확인 | Disarmed / Armed / Running / Paused / Making safe / Safe (confirmed) / Safe state commanded (unverifiable) / Safety unconfirmed |
+| 확인됨 / 지령됨(확인 불가) / 실패 / 알 수 없음 | Confirmed / Commanded (unverifiable) / Failed / Unknown |
+| 선언됨 / 자기 시뮬레이션과 일치 / 이 장비에서 읽기 검증 / 이 장비에서 동작·안전 검증 | Declared / Matches own simulation / Read verified on this device / Operation and safety verified on this device |
+| 통과 / 실패 / 판정 불가(이유) / 미평가(이유) / 오류 / 건너뜀(이유) / 중단 / 판정 없음 | Passed / Failed / Indeterminate (reason) / Not evaluated (reason) / Error / Skipped (reason) / Aborted / No verdict |
+| 현재 / 낡음 | Current / Stale |
+| 쓸 수 없음(이유) | Unavailable (reason) |
+| 같음 / 옮겨짐 / 사라짐 / 문서가 열려 있지 않음 | Unchanged / Moved / Gone / Document is not open |
+| 요청됨 / 엔진 응답 대기 | Requested / Awaiting engine response |
+| 세션 시작 중 / 시작 중 / 실행 중 / 정지 요청됨 / 정지 완료 / 끝남 / 진행 중인 실행 없음 | Opening session / Starting / Running / Stop requested / Stopped / Finished / No active run |
+| 동작 지령 / 앞 줄 끝 / call 끝 / 조건 성립 / 창 시작 | Action command / End of previous line / End of call / Condition met / Window start |
+| 일시 정지 / 일시 정지 · 중단점 / 일시 정지 · 실패 또는 오류 / 일시 정지 한계 도달 · 엔진 관찰 대기 | Paused / Paused · Breakpoint / Paused · Failure or error / Pause limit reached · Awaiting engine observation |
+| 중단점 확인 대기 / 중단점 위치 잃음 / 정리 줄에서는 멈출 수 없음 / 계획에 없는 줄 / 선택한 실행 범위 밖 / 관측자 선언 줄 / 실행할 줄이 없는 블록 | Breakpoint awaiting confirmation / Breakpoint location lost / Cannot pause on a teardown line / Line outside the plan / Outside selected run scope / Observer declaration / Block has no executable line |
+| 응답 확인 / 실패 / 알 수 없음 / 쓸 수 없음(보내지 못함) / 쓸 수 없음(가드 거부) / 쓸 수 없음(장비 거부) / 쓸 수 없음(드라이버 거부) | Acknowledged / Failed / Unknown / Unavailable (could not send) / Unavailable (guard refused) / Unavailable (device refused) / Unavailable (driver refused) |
+| 수동 세션 한계 / 벤치 파일 / DUT 프로필 / 드라이버 선언 / 엔진 / 벤치 드라이버 / 파일 / 기록 | Manual session limit / Bench file / DUT profile / Driver declaration / Engine / Bench driver / File / Record |
+| 저장 안 됨 / 저장 중 | Unsaved / Saving |
+| 문제 / 경고 / 힌트 | Problem / Warning / Hint |
+
+| 한국어 | English |
+|---|---|
+| 결과 불명 | Outcome unknown |
+| 기록 미완 | Incomplete record |
+| 첨부가 기록과 맞지 않음 | Attachment does not match the record |
+| 풀리지 않음 | Unresolved |
+| 허용 안 됨 | Not permitted |
+| 제공 안 됨 | Not provided |
+| 설정 안 함 | Unset |
+| 창 이전 | Before window |
+| 자극 미확인 | Stimulus unconfirmed |
+| 소프트웨어 한계뿐 | Software limit only |
+| 설정값을 확인할 수 없음 | Cannot verify setpoint |
+| 정격 하한 미만 | Below rated minimum |
+| 벤더 고유 | Vendor-specific |
+| 수동 개입 | Manual intervention |
+| 수동 세션 한계 | Manual session limit |
+| 엔진이 해제 | Released by engine |
+| 준비 실패 / 파일 준비 실패 / 정리 실패 | Setup failed / File setup failed / Teardown failed |
+| 중단점 위치 잃음 | Breakpoint location lost |
+| 정지 유지 / Step Over / Step In / Step Out | Extend pause / Step Over / Step In / Step Out |
+| 들여쓰기만 바뀜 | Only indentation changed |
+| 소속 바뀜 | Parent changed |
+| 모름 | Unknown duration or count |
+| 선택 없음 / 명령 줄 아님 | No selection / Not a command line |
+| DUT 모델 없음 / 시뮬레이션할 수 없음 | No DUT model / Cannot simulate |
+| 이미지 상태 알 수 없음 | Image state unknown |
+| 코드 없음 / 개발 중 / 허용 뒤 바뀜 / 템플릿(미검증) / 샌드박스 없음 / 제품 자리(미검증) / 제품 자리(확인됨) | No code / In development / Changed since approval / Template (unverified) / No sandbox / Product location (unverified) / Product location (verified) |
+| 이 버전이 모르는 값 | Value unknown to this version |
