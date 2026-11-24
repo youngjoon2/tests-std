@@ -263,7 +263,7 @@ Zed의 방식을 따른다([설계 11장](../design/11-modules.md)).
 
 | ID | 규칙 | 확인 |
 |---|---|---|
-| NM-1 | 옛 실행 도구의 이름과 옛 어휘는 `legacy\` 밖에 나오지 않는다(D1). 낱말의 목록은 `tools/policy/names.json`이다 | gate(이름 훑기) |
+| NM-1 | 옛 실행 도구의 이름과 옛 어휘는 트리의 어느 파일에도 나오지 않는다(D1). 이름 훑기에 폴더 예외는 없다(S7-T). 낱말의 목록은 `tools/policy/names.json`이다 | gate(이름 훑기) |
 | NM-2 | 문서의 상대 링크는 풀려야 한다 | 문서 꾸러미의 링크 검사. gate에는 링크 검사가 없다 |
 | NM-3 | 상태 라벨과 정직성 낱말은 [ux.md](../spec/ux.md) 3절과 [glossary.md](../spec/glossary.md)의 고정 어휘만 쓴다 | 검토 |
 

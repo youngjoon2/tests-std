@@ -245,8 +245,7 @@ revoke
 conflict
 
 # Stage 6 (contracts 41 and 42, S3-C decision 86.3): ACP, knowledge MCP and snapshot v2 members that
-# are also common words. Not listed because a Rust literal outside hbs_wire already holds them as a JSON
-# key: excerpt and offset (hbs_knowledge_mcp), pack (hbs_simhost tests), tools (hbs_knowledge_mcp tests).
+# are also common words. pack stays out: hbs_simhost tests hold it as a JSON key.
 allow_unguarded
 amount
 arguments
@@ -314,3 +313,9 @@ value_type
 vendors
 verbs
 watches
+
+# Stage 7 (S3-C decisions 87.4, 91.10): the knowledge error and paging members moved into hbs_wire
+# (S7-N-KNOW), so they are refused as JSON keys elsewhere.
+excerpt
+offset
+tools

@@ -138,7 +138,7 @@
 | 41 | 지식 스냅샷 v2와 `check`, `plan` 도구 | `hbs_knowledge_mcp`, `hbs_wire` | `hbs_knowledge_mcp.md` | 6 | 병합(6단계, main `4863b65`) |
 | 42 | 에이전트 백엔드(피벗 전 크레이트를 6단계에 가져왔다)와 제안 검토 | `hbs_agent`, `hbs_assist` | `hbs_agent.md`, `hbs_assist.md` | 6 | 병합(6단계, main `4863b65`) |
 
-- 5단계 끝에 묶음 D를 동결했다(2026-11-24, 수정 회차 끝 `c388fe3`, S3-C 판정 80절의 12). 7단계에는 새 계약이 없다. 공개 안정 선언이 있다(5장).
+- 5단계 끝에 묶음 D를 동결했다(2026-11-24, 수정 회차 끝 `c388fe3`, S3-C 판정 80절의 12). 7단계에는 새 번호의 계약이 없고 앞 계약을 넓혔다: 계약 50에 더한 테스트 CSV 형식(`scenario-csv.md`, ADR 0038), 기록의 JUnit·CSV 내보내기와 `hbs export`(`hbs_record.md`, `hbs_cli.md`), 사용자 명세 `docs/spec/scenario-and-export.md`. 병합(7단계, main `fe3a27d`). 공개 안정 선언이 남았다(5장).
 - 5단계는 계약 목록에 새 번호 없이 앞 계약을 넓혔다: 36·37(`hbs_station`, `hbs_runs`: 디버그 위치, 모니터, 수동 조작, 기록 삭제), 38(새 화면 `hbs_view_monitor`, `hbs_view_packs`와 ux 3절의 5단계 낱말), 46·48·49(디버거 키 여섯과 결과 패널의 기록 걷기, 팩 관리자 탭, 조립), 33의 제어 통로(디버그·모니터·수동·팩 관리 멤버, `hbs_wire.md` 33절), 51(개발 중 허용과 신원 기록), 53(정리와 격리의 기록 몫), 54(`hbs_debug`의 표는 엔진 상태 기계의 투영, 판정 80절의 7). 근거는 `D:\hbstudio-wt\coord\packages\S47-X\plan-5.md`와 판정 75~80절이다.
 
 ## 4. 유지한 계약의 보장
