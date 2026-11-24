@@ -995,3 +995,10 @@ Codex가 `fix-6.md`의 지적을 모두 고쳤다고 보고했다(이의 없음,
 5. **이름 훑기.** 옛 CSV 열 이름 둘(`WindowTime`, `Sequence` 정규식)을 `tools/policy/names.json`의 금지 낱말에서 뺀다. main에는 주도 세션이 같은 변경을 넣는다. 가지에서는 네가 같은 두 항목만 지운다(그래서 병합이 겹치지 않는다). `scope.txt`에 `protected tools/policy/names.json`을 더했다. 그 밖의 항목(옛 도구의 이름, `SlotKey`, `window_time`, 인용 꼴)과 다른 `tools/` 파일은 고치지 않는다.
 6. **주도 세션 몫.** ADR 0038, 요구 UI-16과 ACC-7.7, 설계 README의 D2 글, 13장의 제외 줄, ADR 0019의 표시는 main에 넣었다. 상태 칸, 등록부, 사용자 설명서는 병합 때 주도 세션이 고친다.
 7. **다음.** 지금 하던 커밋을 끝내고 `plan-7.md`에 이 행들을 더한 뒤 이어서 한다. 7단계 끝에서 멈추는 것은 그대로다.
+
+## 89. main gate의 간헐 실패 하나 (2026-11-24)
+
+ADR 0038 커밋 뒤 main 전체 gate에서 `hbstudio`의 `run::stage_five::breakpoint_step_into_a_group_then_stop_writes_the_actual_final_frame`이 한 번 실패했다(`target\lead\adr38-main-full.log`, 시험 폴더 `target\testkit\case-7232-13`). 같은 트리의 다음 전체 gate는 PASS였고(`adr38-main-full2.log`), 그 시험만 다섯 번 돌리면 모두 통과했다(각 2.5초 안팎. 실패한 회차는 8.7초, Codex의 빌드가 같은 PC에서 돌던 때). 바뀐 것은 문서와 `names.json`뿐이었다.
+
+1. **관찰.** 디버그 실행이 첫 `AtBreakpoint` 전에 끝났다: `RunOutcome { cause: Stopped, exit: Some(Errored) }`, 테스트 1의 판정 `Aborted`, 열린 범위는 중단점을 건 줄(6행 `call power_up`)의 `Call(6)`이다. 중단점에서 멈추지 않고 그 호출에 들어간 뒤, 아무도 정지를 누르지 않았는데 `Stopped`로 끝난 것처럼 보인다.
+2. **넘김(7단계, 주요로 본다).** 부하에서 중단점 목록이 실행 시작보다 늦게 닿거나, 정지 원인이 사람의 요청이 아닌데 `Stopped`로 기록되는 경쟁이 있는지 찾는다. 제품의 경쟁이면 고치고, 시험의 기다림 문제면 사건으로 촉발하도록 고친다(AGENTS.md 12절). 어느 쪽인지와 그 근거를 `report-7.md`에 적는다.
