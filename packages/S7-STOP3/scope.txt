@@ -1,0 +1,6 @@
+# S7-STOP3: the second Stop of a run that is not a debug run (design 7 line 76, ux 7, S3-C decisions 93.2)
+base eb0c404fadcfb43e46bc9df571f89b5cea378b27
+path crates/hbs_runs/**
+path crates/hbs_view_run/**
+path docs/interfaces/hbs_runs.md
+path docs/interfaces/hbs_view_run.md
