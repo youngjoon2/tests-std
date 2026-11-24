@@ -1,0 +1,4 @@
+# S7-STOP2: the second Stop of a debug run reaches the engine again (ux 7, hbs_debug contract; regression of S7-RF D-F4)
+base 6f167e80bbcdd45e415145fc03a46bec3bc87441
+path crates/hbs_runs/**
+path docs/interfaces/hbs_runs.md
