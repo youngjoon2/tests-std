@@ -65,7 +65,12 @@ impl Render for ReviewPanel {
             uniform_list("review-rows", frame.rows.len(), move |visible, _, _| {
                 frame.rows[visible]
                     .iter()
-                    .map(|row| div().child(row.clone()))
+                    .map(|row| {
+                        div()
+                            .child(row.name.clone())
+                            .child(row.before.clone())
+                            .child(row.after.clone())
+                    })
                     .collect::<Vec<_>>()
             })
             .size_full(),

@@ -48,6 +48,37 @@ pub fn block_of(
     }
 }
 
+/// Semantic review blocks in source order. Byte ranges include owned leading
+/// comments and the last line ending. Nested steps occur after their parents.
+pub fn review_blocks(document: &TextDocument, script: &Script) -> Vec<(LineId, ByteRange)> {
+    let view = View::new(document, script);
+    let lines = document.lines();
+    view.entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            if !matches!(
+                e.node.kind,
+                NodeKind::Test(_)
+                    | NodeKind::Setup
+                    | NodeKind::Teardown
+                    | NodeKind::Group(_)
+                    | NodeKind::Step(_)
+            ) {
+                return None;
+            }
+            let (first, last) = view.block(i);
+            Some((
+                e.node.line,
+                ByteRange {
+                    start: lines.get(first)?.content.start,
+                    end: lines.get(last)?.range.end,
+                },
+            ))
+        })
+        .collect()
+}
+
 /// One structure edit (design 6.10).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]

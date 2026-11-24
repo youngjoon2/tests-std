@@ -1,5 +1,11 @@
 //! Conversation and review state shared by the two panels (contract 42).
 mod display;
+mod review;
+mod review_state;
+pub use review_state::{ReviewFile, ReviewRow};
+pub mod bench_attachment;
+pub mod proposal;
+pub use review::Fragment;
 mod session;
 pub use display::{Caption, ConversationRow};
 use gpui::{Context, EventEmitter, SharedString};
@@ -64,7 +70,8 @@ pub struct ConversationSnapshot {
 }
 #[derive(Clone, Debug, Default)]
 pub struct ReviewSnapshot {
-    pub rows: Arc<Vec<SharedString>>,
+    pub files: Arc<[ReviewFile]>,
+    pub rows: Arc<[ReviewRow]>,
 }
 #[derive(Clone, Debug)]
 pub enum AssistEvent {
@@ -133,6 +140,8 @@ impl Assist {
         }
         let line = preview.line.clone();
         self.session = Some(ticket.clone());
+        self.review = Arc::default();
+        cx.emit(AssistEvent::ReviewChanged);
         self.conversation = Arc::new(ConversationSnapshot::closed());
         self.phase(Phase::Opening(line.details.agent), cx);
         Some(line)

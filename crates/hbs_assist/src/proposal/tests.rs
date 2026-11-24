@@ -1,0 +1,193 @@
+use super::*;
+use hbs_plan::impact::ImpactKind;
+use hbs_text::TextBuffer;
+
+fn input(base: &[u8], target: &[u8]) -> (TextBuffer, Proposal) {
+    let buffer = TextBuffer::new(TextDocument::parse(base).unwrap());
+    let p = Proposal {
+        id: AttachmentId(12),
+        base_revision: buffer.revision(),
+        base: buffer.snapshot(),
+        target: Arc::new(TextDocument::parse(target).unwrap()),
+    };
+    (buffer, p)
+}
+fn checked(_: &TextDocument) -> Result<Assessment, ReviewRefusal> {
+    Ok(Assessment::default())
+}
+
+#[test]
+fn protected_toml_keeps_its_bytes_when_adjacent_variables_are_accepted_and_undone() {
+    let before =
+        b"\xEF\xBB\xBFfeatures = [\r\n  'a',\r\n]\r\n[limits]\nmax = '9 V'\n[var]\nx = 4\r\ny = 2";
+    let after=b"\xEF\xBB\xBFfeatures = [\r\n  'b',\r\n  'c',\r\n]\r\n[limits]\nmax = '90 V'\n[var]\nx = 8\r\ny = 3";
+    let (mut buffer, p) = input(before, after);
+    let doc = ReviewedDocument::prepare(p, ReviewKind::DutProfile, checked).unwrap();
+    assert_eq!(doc.units.len(), 4);
+    assert!(
+        matches!(&doc.units[1].assessment,Err(ReviewRefusal::ProtectedKey(path)) if path==&["limits","max"])
+    );
+    let id = doc.base().id;
+    assert!(matches!(
+        doc.select(
+            id,
+            buffer.revision(),
+            Selection::One {
+                index: 1,
+                confirmed: true
+            },
+            checked
+        ),
+        Err(ReviewRefusal::ProtectedKey(_))
+    ));
+    let change = doc
+        .select(id, buffer.revision(), Selection::All, checked)
+        .unwrap();
+    buffer.apply_at(change.revision, &change.patches).unwrap();
+    assert_eq!(buffer.snapshot().as_bytes(),b"\xEF\xBB\xBFfeatures = [\r\n  'b',\r\n  'c',\r\n]\r\n[limits]\nmax = '9 V'\n[var]\nx = 8\r\ny = 3");
+    assert!(matches!(
+        doc.select(id, buffer.revision(), Selection::All, checked),
+        Err(ReviewRefusal::Stale)
+    ));
+    buffer.undo().unwrap();
+    assert_eq!(buffer.snapshot().as_bytes(), before);
+    assert!(!buffer.can_undo());
+}
+
+#[test]
+fn all_skips_a_risky_step_and_rechecks_the_combined_text() {
+    let before = b"hbt 1\ntest example\n  step first\n    wait 1 s\n  step second\n    wait 2 s\n";
+    let after = b"hbt 1\ntest example\n  step first\n    wait 3 s\n  step next\n    wait 4 s\n";
+    let (mut buffer, p) = input(before, after);
+    let classify = |doc: &TextDocument| {
+        let mut assessment = Assessment::default();
+        if doc.as_bytes().windows(8).any(|w| w == b"wait 4 s") {
+            assessment.risks.push(Impact {
+                kind: ImpactKind::Observer,
+                subject: "example observation".into(),
+                before: None,
+                after: None,
+            });
+        }
+        Ok(assessment)
+    };
+    let doc = ReviewedDocument::prepare(p, ReviewKind::Script, classify).unwrap();
+    assert_eq!(doc.units.len(), 2);
+    let id = doc.base().id;
+    let risk = Selection::One {
+        index: 1,
+        confirmed: false,
+    };
+    assert!(matches!(
+        doc.select(id, buffer.revision(), risk, classify),
+        Err(ReviewRefusal::IndividualConfirmation)
+    ));
+    assert_eq!(
+        doc.select(
+            id,
+            buffer.revision(),
+            Selection::One {
+                index: 1,
+                confirmed: true
+            },
+            classify
+        )
+        .unwrap()
+        .risks[0]
+            .kind,
+        ImpactKind::Observer
+    );
+    assert!(matches!(
+        doc.select(id, buffer.revision(), Selection::All, |_| Err(
+            ReviewRefusal::NoAnalysis("inputs changed".into())
+        )),
+        Err(ReviewRefusal::NoAnalysis(_))
+    ));
+    let clean = doc
+        .select(id, buffer.revision(), Selection::All, classify)
+        .unwrap();
+    buffer.apply_at(clean.revision, &clean.patches).unwrap();
+    assert_eq!(
+        buffer.snapshot().as_bytes(),
+        b"hbt 1\ntest example\n  step first\n    wait 3 s\n  step second\n    wait 2 s\n"
+    );
+}
+
+#[test]
+fn unparsable_target_and_protected_table_rename_cannot_be_applied() {
+    let (_, p) = input(b"[var]\nx=1\n", b"[var\nx=1\n");
+    assert!(matches!(
+        ReviewedDocument::prepare(p, ReviewKind::DutProfile, checked),
+        Err(ReviewRefusal::Toml(_))
+    ));
+    let (buffer, p) = input(b"[var]\nx=1\n", b"[limits]\nx=1\n");
+    let doc = ReviewedDocument::prepare(p, ReviewKind::DutProfile, checked).unwrap();
+    assert!(matches!(
+        doc.select(doc.base().id, buffer.revision(), Selection::All, checked),
+        Err(ReviewRefusal::NoSelection)
+    ));
+}
+
+#[test]
+fn explicit_bench_attachment_maps_only_its_selected_driver_back_to_the_original() {
+    let original=b"# private host EXAMPLE.invalid\r\n[device.alias]\r\ndriver = 'demo.one' # keep\r\naddress = 'tcp:192.0.2.4:20'\r\n[device.alias.expect]\r\nserial = 'EXAMPLE0001'\r\n[wiring]\r\nsupply = 'alias'";
+    let base = TextBuffer::new(TextDocument::parse(original).unwrap());
+    let bench = BenchAttachment::selected(base.snapshot(), "alias").unwrap();
+    assert_eq!(
+        bench.copy.as_bytes(),
+        b"[device.selected]\ndriver = \"demo.one\"\n"
+    );
+    let target = b"[device.selected]\ndriver = \"demo.two\"\n";
+    let mut p = Proposal {
+        id: AttachmentId(7),
+        base_revision: base.revision(),
+        base: Arc::clone(&bench.copy),
+        target: Arc::new(TextDocument::parse(target).unwrap()),
+    };
+    let check = |doc: &TextDocument| {
+        assert!(doc.as_bytes().windows(11).any(|w| w == b"EXAMPLE0001"));
+        Ok(Assessment::default())
+    };
+    let doc = ReviewedDocument::prepare_bench(p.clone(), bench.clone(), check).unwrap();
+    let change = doc
+        .select(p.id, base.revision(), Selection::All, check)
+        .unwrap();
+    let mut buffer = base;
+    buffer.apply_at(change.revision, &change.patches).unwrap();
+    let expected = String::from_utf8(original.to_vec())
+        .unwrap()
+        .replace("'demo.one'", "\"demo.two\"");
+    assert_eq!(buffer.snapshot().as_bytes(), expected.as_bytes());
+    p.target = Arc::new(
+        TextDocument::parse(
+            b"[device.selected]\ndriver = \"demo.one\"\n[wiring]\nsupply = 'changed'\n",
+        )
+        .unwrap(),
+    );
+    let denied = ReviewedDocument::prepare_bench(p, bench, checked).unwrap();
+    assert!(denied.units.iter().all(|u| u.assessment.is_err()));
+}
+
+#[test]
+fn an_unresolved_line_blocks_its_own_step_and_repairing_that_step_is_allowed() {
+    let old = b"test Example\n  step broken\n    wait\n    wait 1 s\n  step clear\n    wait 2 s\n";
+    let new = b"test Example\n  step broken\n    wait\n    wait 3 s\n  step clear\n    wait 4 s\n";
+    let (buffer, p) = input(old, new);
+    let doc = ReviewedDocument::prepare(p, ReviewKind::Script, checked).unwrap();
+    assert_eq!(doc.units.len(), 2);
+    assert!(matches!(
+        doc.units[0].assessment,
+        Err(ReviewRefusal::Unresolved(_))
+    ));
+    assert!(doc.units[1].assessment.is_ok());
+    let edit = doc
+        .select(doc.base().id, buffer.revision(), Selection::All, checked)
+        .unwrap();
+    assert_eq!(edit.patches.len(), 1);
+    let (_, p) = input(
+        old,
+        b"test Example\n  step broken\n    wait 1 s\n    wait 3 s\n  step clear\n    wait 2 s\n",
+    );
+    let fixed = ReviewedDocument::prepare(p, ReviewKind::Script, checked).unwrap();
+    assert!(fixed.units.iter().all(|unit| unit.assessment.is_ok()));
+}

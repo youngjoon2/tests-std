@@ -1,0 +1,296 @@
+//! Prepare one review on a worker. The app supplies static binding for the
+//! project as it was attached. The result carries no run or device capability.
+use crate::bench_attachment::BenchAttachment;
+use crate::review::{ChangedOwners, Fragment, script_fragments, table_fragments};
+use hbs_agent::{AttachmentId, Proposal};
+use hbs_bench::{ProfileEditError, profile_edit};
+use hbs_files::{TomlError, parse_toml};
+use hbs_plan::impact::{Impact, PlanImpact};
+use hbs_schema::Severity;
+use hbs_text::{CompareError, EditError, Patch, Revision, TextBuffer, TextDocument};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReviewKind {
+    Script,
+    DutProfile,
+    Simulation,
+    PackManifest,
+    Descriptor,
+    RedactedBench,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReviewRefusal {
+    Comparison(CompareError),
+    Toml(TomlError),
+    Profile(ProfileEditError),
+    ProtectedKey(Vec<String>),
+    RedactedBench,
+    Unresolved(Vec<String>),
+    NoAnalysis(String),
+    NoSelection,
+    UnknownFragment,
+    Stale,
+    InvalidRange,
+    Patch(EditError),
+    IndividualConfirmation,
+}
+#[derive(Clone, Debug, Default)]
+pub struct Assessment {
+    pub risks: Vec<Impact>,
+    pub unresolved: Vec<String>,
+}
+impl Assessment {
+    /// Findings are attributed by binding the candidate document with every
+    /// other input fixed. A group or variable can affect a different file.
+    pub fn from_plan(impact: PlanImpact) -> Self {
+        Self {
+            risks: impact.findings,
+            unresolved: impact
+                .unknown_after
+                .into_iter()
+                .map(|site| {
+                    format!(
+                        "file {} [{}..{}]",
+                        site.file, site.range.start, site.range.end
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ReviewUnit {
+    pub fragment: Fragment,
+    pub assessment: Result<Assessment, ReviewRefusal>,
+}
+#[derive(Clone, Debug)]
+pub struct ReviewedDocument {
+    proposal: Proposal,
+    bench: Option<BenchAttachment>,
+    pub kind: ReviewKind,
+    pub units: Arc<[ReviewUnit]>,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum Selection {
+    One { index: usize, confirmed: bool },
+    All,
+}
+#[derive(Clone, Debug)]
+pub struct SelectedEdit {
+    pub document: AttachmentId,
+    pub revision: Revision,
+    pub patches: Vec<Patch>,
+    pub risks: Vec<Impact>,
+}
+impl ReviewedDocument {
+    pub fn base(&self) -> &Proposal {
+        &self.proposal
+    }
+    pub fn prepare(
+        proposal: Proposal,
+        kind: ReviewKind,
+        analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
+    ) -> Result<Self, ReviewRefusal> {
+        if kind == ReviewKind::RedactedBench {
+            return Err(ReviewRefusal::RedactedBench);
+        }
+        Self::build(proposal, kind, None, analyze)
+    }
+    pub fn prepare_bench(
+        proposal: Proposal,
+        bench: BenchAttachment,
+        analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
+    ) -> Result<Self, ReviewRefusal> {
+        if proposal.base.as_bytes() != bench.copy.as_bytes() {
+            return Err(ReviewRefusal::Stale);
+        }
+        Self::build(proposal, ReviewKind::RedactedBench, Some(bench), analyze)
+    }
+    fn build(
+        proposal: Proposal,
+        kind: ReviewKind,
+        bench: Option<BenchAttachment>,
+        mut analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
+    ) -> Result<Self, ReviewRefusal> {
+        let before = &proposal.base;
+        let after = &proposal.target;
+        let fragments = match kind {
+            ReviewKind::Script => script_fragments(before, after),
+            _ => {
+                let a = parse_toml(before.as_bytes()).map_err(ReviewRefusal::Toml)?;
+                let b = parse_toml(after.as_bytes()).map_err(ReviewRefusal::Toml)?;
+                table_fragments(before, after, &a, &b)
+            }
+        }
+        .map_err(ReviewRefusal::Comparison)?;
+        let mut units = Vec::with_capacity(fragments.len());
+        for fragment in fragments {
+            let assessment = fragment
+                .patches(after)
+                .ok_or(ReviewRefusal::InvalidRange)
+                .and_then(|patches| {
+                    assess(before, &patches, kind, bench.as_ref(), &mut analyze).map(|(a, _)| a)
+                });
+            units.push(ReviewUnit {
+                fragment,
+                assessment,
+            });
+        }
+        Ok(Self {
+            proposal,
+            bench,
+            kind,
+            units: units.into(),
+        })
+    }
+
+    /// Selection is checked again for interactions between separately valid
+    /// fragments. Documents::edit checks the same revision when applying this.
+    pub fn select(
+        &self,
+        id: AttachmentId,
+        current: Revision,
+        selection: Selection,
+        mut analyze: impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
+    ) -> Result<SelectedEdit, ReviewRefusal> {
+        if id != self.proposal.id || current != self.proposal.base_revision {
+            return Err(ReviewRefusal::Stale);
+        }
+        let confirmed = matches!(
+            selection,
+            Selection::One {
+                confirmed: true,
+                ..
+            }
+        );
+        let selected = match selection {
+            Selection::All => self
+                .units
+                .iter()
+                .filter(|unit| unit.assessment.as_ref().is_ok_and(|a| a.risks.is_empty()))
+                .collect::<Vec<_>>(),
+            Selection::One { index, .. } => {
+                let unit = self
+                    .units
+                    .get(index)
+                    .ok_or(ReviewRefusal::UnknownFragment)?;
+                let evaluation = unit.assessment.as_ref().map_err(Clone::clone)?;
+                if !confirmed && !evaluation.risks.is_empty() {
+                    return Err(ReviewRefusal::IndividualConfirmation);
+                }
+                vec![unit]
+            }
+        };
+        if selected.is_empty() {
+            return Err(ReviewRefusal::NoSelection);
+        }
+        // Preserve proposed byte order when multiple inserts share an old boundary.
+        let mut changes = selected
+            .into_iter()
+            .flat_map(|unit| unit.fragment.changes.iter().copied())
+            .collect::<Vec<_>>();
+        changes.sort_by_key(|c| (c.before.start, c.after.start));
+        let patches = changes
+            .into_iter()
+            .map(|c| {
+                c.patch(&self.proposal.target)
+                    .ok_or(ReviewRefusal::InvalidRange)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let (assessment, mapped) = assess(
+            &self.proposal.base,
+            &patches,
+            self.kind,
+            self.bench.as_ref(),
+            &mut analyze,
+        )?;
+        let patches = mapped.unwrap_or(patches);
+        if !confirmed && !assessment.risks.is_empty() {
+            return Err(ReviewRefusal::IndividualConfirmation);
+        }
+        Ok(SelectedEdit {
+            document: id,
+            revision: current,
+            patches,
+            risks: assessment.risks,
+        })
+    }
+}
+
+fn assess(
+    base: &TextDocument,
+    patches: &[Patch],
+    kind: ReviewKind,
+    bench: Option<&BenchAttachment>,
+    analyze: &mut impl FnMut(&TextDocument) -> Result<Assessment, ReviewRefusal>,
+) -> Result<(Assessment, Option<Vec<Patch>>), ReviewRefusal> {
+    let mut preview = TextBuffer::new(base.clone());
+    preview.apply(patches).map_err(ReviewRefusal::Patch)?;
+    let mut doc = preview.snapshot();
+    let mut mapped = None;
+    match kind {
+        ReviewKind::Script => {
+            let parsed = hbs_script::parse(&doc);
+            let owners =
+                ChangedOwners::in_script(base, &doc, &parsed).map_err(ReviewRefusal::Comparison)?;
+            let original = hbs_script::parse(base);
+            let known = original
+                .diagnostics
+                .iter()
+                .filter_map(|d| {
+                    let line = base.lines().get(
+                        base.lines()
+                            .partition_point(|line| line.range.end <= d.range.start),
+                    )?;
+                    Some((line.id, d.kind.0))
+                })
+                .collect::<std::collections::HashSet<_>>();
+            let failures = parsed
+                .diagnostics
+                .iter()
+                .filter(|d| matches!(d.severity, Severity::Error | Severity::Unresolved))
+                .filter(|d| {
+                    let line = doc.lines().get(
+                        doc.lines()
+                            .partition_point(|line| line.range.end <= d.range.start),
+                    );
+                    owners.contains(d.range)
+                        || line.is_none_or(|line| !known.contains(&(line.id, d.kind.0)))
+                })
+                .map(|d| d.message.clone())
+                .collect::<Vec<_>>();
+            if !failures.is_empty() {
+                return Err(ReviewRefusal::Unresolved(failures));
+            }
+        }
+        ReviewKind::RedactedBench => {
+            let bench = bench.ok_or(ReviewRefusal::RedactedBench)?;
+            let patches = bench.merge(&doc)?;
+            let mut whole = TextBuffer::new((*bench.original).clone());
+            whole.apply(&patches).map_err(ReviewRefusal::Patch)?;
+            doc = whole.snapshot();
+            hbs_files::parse_toml(doc.as_bytes()).map_err(ReviewRefusal::Toml)?;
+            mapped = Some(patches);
+        }
+        _ => {
+            let new = parse_toml(doc.as_bytes()).map_err(ReviewRefusal::Toml)?;
+            if kind == ReviewKind::DutProfile {
+                let old = parse_toml(base.as_bytes()).map_err(ReviewRefusal::Toml)?;
+                let fields = profile_edit((&old, base.as_bytes()), (&new, doc.as_bytes()))
+                    .map_err(ReviewRefusal::Profile)?;
+                if let Some(denied) = fields.into_iter().find(|f| !f.permitted) {
+                    return Err(ReviewRefusal::ProtectedKey(denied.path));
+                }
+            }
+        }
+    }
+    let report = analyze(&doc)?;
+    if !report.unresolved.is_empty() {
+        return Err(ReviewRefusal::Unresolved(report.unresolved));
+    }
+    Ok((report, mapped))
+}
+
+#[cfg(test)]
+mod tests;

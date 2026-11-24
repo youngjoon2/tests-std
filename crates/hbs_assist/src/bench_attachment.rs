@@ -1,0 +1,80 @@
+//! Explicit projection of one selected bench device. Only its declared driver
+//! is editable. Its identity, transport, bus address, settings and wiring never
+//! enter the copy. Merging maps the driver token back to the original bytes.
+use crate::proposal::ReviewRefusal;
+use hbs_schema::{Tree, TreeEntry, TreeKind, TypeName};
+use hbs_text::{ByteRange, Patch, TextDocument};
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub struct BenchAttachment {
+    pub original: Arc<TextDocument>,
+    pub copy: Arc<TextDocument>,
+    driver: ByteRange,
+}
+
+fn entry<'a>(tree: &'a Tree, device: &str) -> Result<&'a TreeEntry, ReviewRefusal> {
+    let TreeKind::Table(devices) = &tree
+        .root
+        .get("device")
+        .ok_or(ReviewRefusal::RedactedBench)?
+        .value
+        .kind
+    else {
+        return Err(ReviewRefusal::RedactedBench);
+    };
+    let TreeKind::Table(selected) = &devices
+        .get(device)
+        .ok_or(ReviewRefusal::RedactedBench)?
+        .value
+        .kind
+    else {
+        return Err(ReviewRefusal::RedactedBench);
+    };
+    selected.get("driver").ok_or(ReviewRefusal::RedactedBench)
+}
+fn driver_text(entry: &TreeEntry) -> Result<&str, ReviewRefusal> {
+    match &entry.value.kind {
+        TreeKind::Text(s) if TypeName::new(s).is_some() => Ok(s),
+        _ => Err(ReviewRefusal::RedactedBench),
+    }
+}
+impl BenchAttachment {
+    pub fn selected(original: Arc<TextDocument>, device: &str) -> Result<Self, ReviewRefusal> {
+        let tree = hbs_files::parse_toml(original.as_bytes()).map_err(ReviewRefusal::Toml)?;
+        let driver = entry(&tree, device)?;
+        let name = driver_text(driver)?;
+        let source = format!("[device.selected]\ndriver = \"{name}\"\n");
+        let copy =
+            TextDocument::parse(source.as_bytes()).map_err(|_| ReviewRefusal::InvalidRange)?;
+        Ok(Self {
+            original,
+            copy: Arc::new(copy),
+            driver: driver.value.range,
+        })
+    }
+
+    pub(super) fn merge(&self, candidate: &TextDocument) -> Result<Vec<Patch>, ReviewRefusal> {
+        let tree = hbs_files::parse_toml(candidate.as_bytes()).map_err(ReviewRefusal::Toml)?;
+        let driver = entry(&tree, "selected")?;
+        driver_text(driver)?;
+        let source = candidate
+            .text(driver.value.range)
+            .ok_or(ReviewRefusal::InvalidRange)?;
+        // Every proposed byte outside the one allowed token must still match
+        // the projected copy. This includes unknown tables, comments and identity.
+        let clean = hbs_files::parse_toml(self.copy.as_bytes()).map_err(ReviewRefusal::Toml)?;
+        let initial = entry(&clean, "selected")?.value.range;
+        if self.copy.as_bytes().get(..initial.start)
+            != candidate.as_bytes().get(..driver.value.range.start)
+            || self.copy.as_bytes().get(initial.end..)
+                != candidate.as_bytes().get(driver.value.range.end..)
+        {
+            return Err(ReviewRefusal::RedactedBench);
+        }
+        Ok(vec![Patch {
+            range: self.driver,
+            text: source.into(),
+        }])
+    }
+}

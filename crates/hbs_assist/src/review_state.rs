@@ -1,0 +1,182 @@
+//! UI snapshots retain the result of worker-side comparison, including refusals.
+use super::{Assist, AssistEvent, Caption, ReviewSnapshot, Turn, acp};
+use crate::proposal::{ReviewKind, ReviewRefusal, ReviewedDocument};
+use gpui::{Context, SharedString};
+use hbs_agent::AttachmentId;
+use hbs_plan::impact::ImpactKind;
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub struct ReviewFile {
+    pub id: AttachmentId,
+    pub name: SharedString,
+    pub comparison: Result<ReviewedDocument, ReviewRefusal>,
+}
+#[derive(Clone, Debug)]
+pub struct ReviewRow {
+    pub file: usize,
+    pub unit: Option<usize>,
+    pub name: SharedString,
+    pub before: SharedString,
+    pub after: SharedString,
+    pub notes: Arc<[(Caption, SharedString)]>,
+    pub selectable: bool,
+    pub individual: bool,
+}
+fn refusal(reason: &ReviewRefusal) -> (Caption, SharedString) {
+    use ReviewRefusal as R;
+    let (caption, raw) = match reason {
+        R::Comparison(_) => (
+            Caption::new("Comparison limit exceeded", "비교 한도 초과"),
+            String::new(),
+        ),
+        R::Toml(hbs_files::TomlError::Syntax { detail, .. }) => (
+            Caption::new("Invalid TOML", "TOML 문법 오류"),
+            detail.clone(),
+        ),
+        R::Toml(_) => (Caption::new("Invalid UTF-8", "UTF-8 오류"), String::new()),
+        R::ProtectedKey(path) => (
+            Caption::new("Protected profile key", "보호된 프로필 키"),
+            path.join("."),
+        ),
+        R::RedactedBench => (
+            Caption::new("Protected bench data", "보호된 벤치 정보"),
+            String::new(),
+        ),
+        R::Unresolved(failures) => (Caption::new("Unresolved", "미해석"), failures.join("\n")),
+        R::NoAnalysis(raw) => (
+            Caption::new("Analysis unavailable", "검사 쓸 수 없음"),
+            raw.clone(),
+        ),
+        R::Stale => (Caption::new("Stale", "낡음"), String::new()),
+        R::IndividualConfirmation => (
+            Caption::new("Individual confirmation required", "개별 확인 필요"),
+            String::new(),
+        ),
+        R::NoSelection | R::UnknownFragment => {
+            (Caption::new("No selection", "선택 없음"), String::new())
+        }
+        R::Profile(_) | R::InvalidRange | R::Patch(_) => (
+            Caption::new("Ambiguous edit", "편집 대상이 모호함"),
+            format!("{reason:?}"),
+        ),
+    };
+    (caption, raw.into())
+}
+fn risk(kind: ImpactKind) -> Caption {
+    match kind {
+        ImpactKind::Energize => Caption::new("More energizing actions", "전원 넣는 동작 증가"),
+        ImpactKind::Peak => Caption::new("Higher setpoint", "최고 설정값 증가"),
+        ImpactKind::Observer => Caption::new("Weaker observation", "관측 약화"),
+        ImpactKind::Held => Caption::new("New held resource", "놓지 않는 자원 추가"),
+        ImpactKind::UnguardedOrVendor => Caption::new(
+            "Unguarded or vendor action",
+            "가드 없는 동작 또는 벤더 동작",
+        ),
+    }
+}
+impl ReviewSnapshot {
+    pub fn prepare(files: Vec<ReviewFile>) -> Self {
+        let mut rows = Vec::new();
+        for (file, proposal) in files.iter().enumerate() {
+            let row = |unit,
+                       before: SharedString,
+                       after: SharedString,
+                       notes: Vec<(Caption, SharedString)>,
+                       selectable,
+                       individual| ReviewRow {
+                file,
+                unit,
+                name: proposal.name.clone(),
+                before,
+                after,
+                notes: notes.into(),
+                selectable,
+                individual,
+            };
+            let doc = match &proposal.comparison {
+                Ok(document) => document,
+                Err(error) => {
+                    rows.push(row(
+                        None,
+                        "".into(),
+                        "".into(),
+                        vec![refusal(error)],
+                        false,
+                        false,
+                    ));
+                    continue;
+                }
+            };
+            for (unit, fragment) in doc.units.iter().enumerate() {
+                let proposal = doc.base();
+                let excerpts = |side: bool| {
+                    let mut text = String::new();
+                    for c in fragment.fragment.changes.iter() {
+                        let (document, range) = if side {
+                            (&proposal.target, c.after)
+                        } else {
+                            (&proposal.base, c.before)
+                        };
+                        if let Some(raw) = document.text(range) {
+                            text.push_str(raw);
+                        }
+                    }
+                    SharedString::from(text)
+                };
+                let mut notes = Vec::new();
+                let mut individual = false;
+                if doc.kind == ReviewKind::Simulation {
+                    notes.push((
+                        Caption::new(
+                            "Changes what simulation proves",
+                            "시뮬레이션 실행이 증명하는 것을 바꾼다",
+                        ),
+                        "".into(),
+                    ));
+                }
+                match &fragment.assessment {
+                    Err(error) => notes.push(refusal(error)),
+                    Ok(a) => {
+                        individual = !a.risks.is_empty();
+                        notes.extend(
+                            a.risks
+                                .iter()
+                                .map(|r| (risk(r.kind), r.subject.clone().into())),
+                        );
+                    }
+                }
+                rows.push(row(
+                    Some(unit),
+                    excerpts(false),
+                    excerpts(true),
+                    notes,
+                    fragment.assessment.is_ok(),
+                    individual,
+                ));
+            }
+        }
+        Self {
+            files: files.into(),
+            rows: rows.into(),
+        }
+    }
+}
+impl Assist {
+    /// Only a completed, still-current turn may publish its proposed changes.
+    pub fn finish_reviewed_turn(
+        &mut self,
+        turn: &Turn,
+        reason: &acp::StopReason,
+        review: ReviewSnapshot,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.finish_turn(turn, reason, cx) {
+            return false;
+        }
+        self.review = Arc::new(review);
+        cx.emit(AssistEvent::ReviewChanged);
+        cx.notify();
+        true
+    }
+}
