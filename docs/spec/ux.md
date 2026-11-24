@@ -435,7 +435,7 @@ Zed의 문서가 말하지 않아 우리가 정한 출발 값이다(참고서 §
 | 벤치 요청 | 요청됨 / 엔진 응답 대기 | Requested / Awaiting engine response | 4단계(S3-C 판정 77절의 7, S47-X D-F13). 사용자가 "안전 상태로"나 닫기를 보냈고 엔진의 첫 관찰이 아직 오지 않은 동안 벤치 낱말 옆에 쓴다. 안내문은 `안전 상태로 요청을 보냈습니다. 엔진 응답을 기다립니다.`다. 이 낱말은 안전 상태를 뜻하지 않는다 |
 | 실행 상태 | 세션 시작 중 / 시작 중 / 실행 중 / 정지 요청됨 / 정지 완료 / 끝남 / 진행 중인 실행 없음 | Opening session / Starting / Running / Stop requested / Stopped / Finished / No active run | 계약 36·58. 세션을 여는 동안, 시작 답 대기, 실행, 정지 요청 확인, 정지 후 종료, 일반 종료, 실행이 없는 상태에 각각 쓴다 |
 | 계획 구간의 기준 | 동작 지령 / 앞 줄 끝 / call 끝 / 조건 성립 / 창 시작 | Action command / End of previous line / End of call / Condition met / Window start | 단계 카드와 다이어그램은 `계획 · 상대 · 기준 <기준> · 길이 <값>`을 쓴다(계약 56). 알려진 길이에는 시간 단위가 붙고, 모르는 길이는 `모름(이유)`이다. 동작 아래의 창에는 `(동작 지령부터 응답까지)`를 함께 보인다 |
-| 실행 종료 원인 | 제어 상실 / 기록된 결함 | Control lost / Recorded fault | 엔진이 기록한 원인이다. 실행 상태는 `끝남`이고 원인을 뒤에 붙인다: 제어 상실은 기록의 `control_lost` reason 철자와 함께, 기록된 결함은 결함마다 그 철자와 함께 보인다. `정지 완료`는 사람이 보낸 정지를 엔진이 받아들인 뒤에만 쓴다(S3-C 판정 91절의 3) |
+| 실행 종료 원인 | 제어 상실 | Control lost | 엔진이 기록한 원인이다. 실행 상태는 `끝남`이고 원인을 뒤에 붙인다: 제어 상실은 기록의 `control_lost` reason 철자와 함께 보인다. 기록의 결함은 화면 라벨 「기록된 결함」(Recorded fault)과 그 철자로 붙는다. `정지 완료`는 사람이 보낸 정지를 엔진이 받아들인 뒤에만 쓴다(S3-C 판정 91절의 3) |
 | 디버그 정지 | 일시 정지 / 일시 정지 · 중단점 / 일시 정지 · 실패 또는 오류 / 일시 정지 한계 도달 · 엔진 관찰 대기 | Paused / Paused · Breakpoint / Paused · Failure or error / Pause limit reached · Awaiting engine observation | 5단계(S3-C 판정 80절의 16). 실행 패널의 디버그 띠에 쓴다. 마지막 낱말은 일시 정지 기한이 지났지만 엔진의 안전 관찰이 아직 오지 않은 동안이고, 안전 완료를 뜻하지 않는다 |
 | 중단점 | 중단점 확인 대기 / 중단점 위치 잃음 / 정리 줄에서는 멈출 수 없음 / 계획에 없는 줄 / 선택한 실행 범위 밖 / 관측자 선언 줄 / 실행할 줄이 없는 블록 | Breakpoint awaiting confirmation / Breakpoint location lost / Cannot pause on a teardown line / Line outside the plan / Outside selected run scope / Observer declaration / Block has no executable line | 5단계(판정 80절의 16·17·19). 원문 gutter와 툴팁에 쓴다. 확인 대기는 실행 중 F9로 바꾼 중단점이 엔진의 확인을 받기 전, 위치 잃음은 다시 붙이지 못한 중단점, 나머지 다섯은 걸 수 없는 이유다 |
 | 수동 조작 결과 | 응답 확인 / 실패 / 알 수 없음 / 쓸 수 없음(보내지 못함) / 쓸 수 없음(가드 거부) / 쓸 수 없음(장비 거부) / 쓸 수 없음(드라이버 거부) | Acknowledged / Failed / Unknown / Unavailable (could not send) / Unavailable (guard refused) / Unavailable (device refused) / Unavailable (driver refused) | 5단계(판정 80절의 5·16). 모니터의 수동 폼, 결과, 벤치 패널이 같은 낱말을 쓴다. `알 수 없음`은 보냈지만 답을 잃은 호출이고 다시 보내지 않는다 |
@@ -482,11 +482,6 @@ Zed의 문서가 말하지 않아 우리가 정한 출발 값이다(참고서 §
 | 에이전트 오류 | Agent error | 에이전트가 보고한 알림의 심각도 |
 | 명시 허용 | Explicitly permitted | 팩의 현재 해시에 대한 허용 상태 |
 | 변환할 수 없음 | Cannot convert | 해당 줄의 뜻을 다른 테스트 형식에 그대로 옮길 수 없는 이유와 함께 표시 |
-| 형식 오류 / 매개변수 오류 / 대응 충돌 / 표현할 수 없는 구조 / 관측 시각 불일치 / 문서 한도 / 팩 선언 오류 | Invalid syntax / Invalid parameters / Conflicting mappings / Unrepresentable structure / Different observation interval / Document limit / Invalid pack declaration | `변환할 수 없음`의 이유. 테스트 형식 변환이 줄마다 원문과 함께 보인다(ADR 0038, S3-C 판정 91절의 1) |
-| 읽기 전용 | Read-only | 변환한 형식 보기와 CSV 원문 보기. 편집, 저장, 되돌리기가 꺼진다(ADR 0038 결정 2) |
-| 형식을 고르세요 | Choose a format | 테스트 파일 내보내기의 형식 고르기 |
-| 문서 또는 레지스트리가 바뀜 | Document or registry changed | 변환을 시작한 뒤 원문이나 레지스트리가 바뀌어 그 결과를 보이거나 쓰지 않음 |
-| 대상 파일이 이미 있음 | Destination already exists | 테스트 파일 가져오기와 내보내기가 있는 파일을 덮어쓰지 않음(ADR 0038 결정 6) |
 
 규칙 [요구]
 
