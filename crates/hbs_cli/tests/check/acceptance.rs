@@ -218,6 +218,30 @@ fn check_shows_the_corpus_findings_in_the_words_of_boot_messages() {
         );
         assert_eq!(ran.exit_code, Some(1), "{file}");
         assert!(ran.stdout.is_empty(), "{file}: stdout {:?}", ran.stdout);
+        let english_reference =
+            include_str!("../../../../fixtures/s7/diagnostics/boot.en.messages")
+                .strip_prefix("hbs-messages 1\n")
+                .unwrap();
+        let args = [
+            OsString::from("check"),
+            OsString::from(file),
+            OsString::from("--dut"),
+            layout.dut(EXAMPLE, "ecu_a").into_os_string(),
+        ];
+        let english =
+            hbs_testkit::run_bounded(&layout.hbs, &args, &corpus, b"", crate::support::PROGRAM);
+        assert_eq!(english.exit_code, Some(1));
+        assert!(english.stdout.is_empty());
+        let human = lines_of(&english.stderr);
+        for wanted in english_reference.lines().filter(|l| l.starts_with(file)) {
+            assert!(
+                human.iter().any(|line| line == wanted
+                    || line
+                        .strip_prefix(wanted)
+                        .is_some_and(|tail| tail.starts_with(" ("))),
+                "{wanted}\n{human:?}"
+            );
+        }
         let lines = lines_of(&ran.stderr);
         let heads = heads(file, diag);
         // The findings of the file and nothing more: the profiles and the model of the example

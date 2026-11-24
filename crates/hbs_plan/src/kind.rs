@@ -306,96 +306,269 @@ impl PlanKind {
     }
 
     /// The sentence a person reads. It is not part of the contract: nothing depends on it.
-    fn message(self) -> &'static str {
+    fn phrase(self) -> hbs_schema::language::Phrase {
+        use hbs_schema::language::Phrase;
         match self {
-            PlanKind::RoleUndeclared => "DUT 프로필에 이 역할이 없다",
-            PlanKind::RoleTypeMismatch => "DUT 프로필이 이 역할에 준 타입이 이 줄의 타입과 다르다",
-            PlanKind::RoleDuplicate => "이 역할의 `uses` 줄이 앞에 이미 있다",
-            PlanKind::RoleUnknown => "이 파일의 `uses` 줄이 이 역할을 선언하지 않았다",
-            PlanKind::Unresolved => {
-                "풀리지 않음: 레지스트리나 타입에 이 이름이 없다. 줄은 그대로 두고 실행은 거부한다"
+            PlanKind::RoleUndeclared => Phrase::new(
+                "The DUT profile does not declare this role.",
+                "DUT 프로필에 이 역할이 없다",
+            ),
+            PlanKind::RoleTypeMismatch => Phrase::new(
+                "The role type differs from the DUT profile.",
+                "DUT 프로필이 이 역할에 준 타입이 이 줄의 타입과 다르다",
+            ),
+            PlanKind::RoleDuplicate => Phrase::new(
+                "A previous uses line already declares this role.",
+                "이 역할의 `uses` 줄이 앞에 이미 있다",
+            ),
+            PlanKind::RoleUnknown => Phrase::new(
+                "No uses line declares this role in this file.",
+                "이 파일의 `uses` 줄이 이 역할을 선언하지 않았다",
+            ),
+            PlanKind::Unresolved => Phrase::new(
+                "Unresolved. The registry or type does not declare this name. Execution is unavailable.",
+                "풀리지 않음: 레지스트리나 타입에 이 이름이 없다. 줄은 그대로 두고 실행은 거부한다",
+            ),
+            PlanKind::TypeAmbiguous => Phrase::new(
+                "Unresolved. The registry has multiple major versions of this type.",
+                "풀리지 않음: 이 타입 이름의 major가 레지스트리에 둘 이상이다. 하나를 고르지 않았다",
+            ),
+            PlanKind::GroupMissing => Phrase::new(
+                "The type or DUT role does not provide this group.",
+                "타입이나 DUT 역할에 이 그룹이 없다",
+            ),
+            PlanKind::PrimaryUndeclared => Phrase::new(
+                "The action does not declare a positional argument.",
+                "이 동작은 이름 없는 맨 앞 인자를 선언하지 않았다",
+            ),
+            PlanKind::ArgUnknown => Phrase::new(
+                "The action does not declare this argument.",
+                "이 동작은 이 인자를 선언하지 않았다",
+            ),
+            PlanKind::ArgMissing => Phrase::new(
+                "A required argument is missing.",
+                "필수 인자가 없다. 아무것도 가정하지 않았다",
+            ),
+            PlanKind::ArgDuplicate => {
+                Phrase::new("The argument occurs twice.", "같은 인자를 두 번 썼다")
             }
-            PlanKind::TypeAmbiguous => {
-                "풀리지 않음: 이 타입 이름의 major가 레지스트리에 둘 이상이다. 하나를 고르지 않았다"
+            PlanKind::UnitMissing => Phrase::new(
+                "A quantity requires a unit.",
+                "양이 들어갈 자리에 단위 없는 수를 썼다. 아무것도 가정하지 않았다",
+            ),
+            PlanKind::UnitUnknown => Phrase::new("Unknown unit.", "단위 표에 없는 단위다"),
+            PlanKind::DimensionMismatch => Phrase::new(
+                "The quantity has the wrong dimension.",
+                "선언과 다른 차원의 양이다",
+            ),
+            PlanKind::ValueType => Phrase::new(
+                "The value does not match its declared type or cannot be compared to its limit.",
+                "선언한 값 타입에 맞지 않거나 한계와 견줄 수 없는 값이다",
+            ),
+            PlanKind::LimitExceeded => Phrase::new(
+                "The value exceeds the role limit. The call is refused.",
+                "역할의 한계 최대를 넘는 값이다. 깎아서 보내지 않는다",
+            ),
+            PlanKind::LimitNegative => Phrase::new(
+                "A value subject to a limit is negative.",
+                "한계에 묶인 값이 0보다 작다",
+            ),
+            PlanKind::LimitUnbound => Phrase::new(
+                "The DUT profile does not bind this type of limit to this role.",
+                "DUT 프로필이 이 역할에 이 한계 종류를 묶지 않았다. 기본값은 없다",
+            ),
+            PlanKind::FieldUnknown => Phrase::new(
+                "The field is missing or the reading requires an explicit field.",
+                "읽기에 이 필드가 없거나, 필드가 여럿인 읽기를 필드 없이 썼다",
+            ),
+            PlanKind::OperandNotAllowed => Phrase::new(
+                "The left operand must be role.reading or role.reading.field.",
+                "`.hbt` 조건의 왼쪽은 `역할.읽기[.필드]`다",
+            ),
+            PlanKind::EqNeedsTolerance => Phrase::new(
+                "Quantity equality and inequality require a declared tolerance.",
+                "양을 `==`나 `!=`로 견주려면 허용 오차가 있어야 한다",
+            ),
+            PlanKind::WindowFromSend => Phrase::new(
+                "Without a delay, always and never observe from the instant the request is sent.",
+                "지연 없는 창의 `always`와 `never`는 요청을 보낸 순간부터 판정한다",
+            ),
+            PlanKind::DurationNotWholeNs => Phrase::new(
+                "The duration is not a whole number of nanoseconds.",
+                "시간이 ns의 정수배가 아니다",
+            ),
+            PlanKind::CallOutputUnavailable => Phrase::new(
+                "Cannot determine a single output for this call.",
+                "이 호출에서 읽을 출력 하나를 결정할 수 없다",
+            ),
+            PlanKind::NeedsWindow => Phrase::new(
+                "Use this event in a within window under the action that caused it.",
+                "사건이다. 원인이 된 명령 아래의 `within`에 써라",
+            ),
+            PlanKind::OccursNeedsEvent => Phrase::new(
+                "A level requires a comparison or range.",
+                "레벨은 일어나지 않는다. 비교나 범위를 써라",
+            ),
+            PlanKind::WaitUntilEvent => Phrase::new(
+                "Use wait until with a level. An event requires a within window under its cause.",
+                "`wait until`은 레벨에만 쓴다. 사건은 원인이 된 명령 아래의 `within`에 써라",
+            ),
+            PlanKind::HoldOnEvent => Phrase::new(
+                "An event cannot have a hold duration.",
+                "사건에는 `for`로 머무름을 보지 않는다",
+            ),
+            PlanKind::AlwaysOnEvent => Phrase::new(
+                "Use always with a level. An event has no duration.",
+                "`always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다",
+            ),
+            PlanKind::NeedsHold => Phrase::new(
+                "A single sample in range satisfies this level condition. Use expect with for, or always.",
+                "레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for`나 `always`를 써라",
+            ),
+            PlanKind::OrderOnWord => Phrase::new(
+                "Ordering and ranges are unavailable for words, text and Boolean values.",
+                "낱말, 글, 참거짓에는 순서 비교와 범위를 쓰지 않는다",
+            ),
+            PlanKind::LetDuplicate => Phrase::new(
+                "This scope already has a let with the same name.",
+                "이 범위에 같은 이름의 `let`이 앞에 이미 있다",
+            ),
+            PlanKind::RefUnknown => Phrase::new(
+                "No parameter, loop variable or let declares this name.",
+                "`param`, 반복 변수, `let` 가운데 이 이름이 없다",
+            ),
+            PlanKind::RefType => Phrase::new(
+                "The referenced value has the wrong type here.",
+                "이 이름의 값의 타입이 이 자리에 맞지 않는다",
+            ),
+            PlanKind::RangeExceeded => Phrase::new(
+                "The value is outside the declared range.",
+                "선언한 범위 밖의 값이다",
+            ),
+            PlanKind::PathNeedsRaw => {
+                Phrase::new("Use single quotes for a path.", "경로는 작은따옴표로 쓴다")
             }
-            PlanKind::GroupMissing => "타입이나 DUT 역할에 이 그룹이 없다",
-            PlanKind::PrimaryUndeclared => "이 동작은 이름 없는 맨 앞 인자를 선언하지 않았다",
-            PlanKind::ArgUnknown => "이 동작은 이 인자를 선언하지 않았다",
-            PlanKind::ArgMissing => "필수 인자가 없다. 아무것도 가정하지 않았다",
-            PlanKind::ArgDuplicate => "같은 인자를 두 번 썼다",
-            PlanKind::UnitMissing => {
-                "양이 들어갈 자리에 단위 없는 수를 썼다. 아무것도 가정하지 않았다"
+            PlanKind::DutValueMissing => Phrase::new(
+                "The DUT profile does not contain this value.",
+                "이 DUT 프로필에 이 값이 없다",
+            ),
+            PlanKind::DutProfileUnknown => Phrase::new(
+                "No DUT profile with this name was supplied.",
+                "이 이름의 DUT 프로필을 받지 못했다",
+            ),
+            PlanKind::DutProfileUnreadable => Phrase::new(
+                "Could not read this DUT profile.",
+                "이 DUT 프로필을 읽지 못했다",
+            ),
+            PlanKind::FeatureMissing => Phrase::new(
+                "None of the test profiles declares this feature.",
+                "이 테스트의 어느 프로필도 이 기능을 선언하지 않았다",
+            ),
+            PlanKind::ImportMissing => Phrase::new(
+                "The imported file is missing or is not text.",
+                "들여올 파일이 없거나 글이 아니다",
+            ),
+            PlanKind::ImportCase => Phrase::new(
+                "The path casing differs from the name on disk.",
+                "경로의 대소문자가 디스크의 이름과 다르다",
+            ),
+            PlanKind::ImportPath => Phrase::new(
+                "Use a relative path with forward slashes.",
+                "경로는 `/`로 나눈 상대 경로로 쓴다",
+            ),
+            PlanKind::ImportUnreadable => Phrase::new(
+                "Could not read the imported file.",
+                "들여올 파일을 읽지 못했다",
+            ),
+            PlanKind::ImportCycle => {
+                Phrase::new("The imports form a cycle.", "파일들이 서로 들여온다")
             }
-            PlanKind::UnitUnknown => "단위 표에 없는 단위다",
-            PlanKind::DimensionMismatch => "선언과 다른 차원의 양이다",
-            PlanKind::ValueType => "선언한 값 타입에 맞지 않거나 한계와 견줄 수 없는 값이다",
-            PlanKind::LimitExceeded => "역할의 한계 최대를 넘는 값이다. 깎아서 보내지 않는다",
-            PlanKind::LimitNegative => "한계에 묶인 값이 0보다 작다",
-            PlanKind::LimitUnbound => {
-                "DUT 프로필이 이 역할에 이 한계 종류를 묶지 않았다. 기본값은 없다"
+            PlanKind::GroupDuplicate => Phrase::new(
+                "Two visible groups have the same name.",
+                "같은 이름의 그룹이 둘 보인다",
+            ),
+            PlanKind::GroupRecursion => {
+                Phrase::new("A group calls itself.", "그룹이 자기를 부른다")
             }
-            PlanKind::FieldUnknown => {
-                "읽기에 이 필드가 없거나, 필드가 여럿인 읽기를 필드 없이 썼다"
+            PlanKind::ExpansionLimit => Phrase::new(
+                "Group call depth or expanded plan size exceeds its limit.",
+                "그룹 호출이 너무 깊거나 펼친 계획이 너무 크다",
+            ),
+            PlanKind::CallHasErrors => Phrase::new(
+                "The called group contains errors.",
+                "부른 그룹의 줄에 오류가 있다",
+            ),
+            PlanKind::StepInStep => Phrase::new(
+                "Call a group containing a step from outside a step.",
+                "`step`이 든 그룹은 `step` 밖에서만 부른다",
+            ),
+            PlanKind::RepeatLimit => Phrase::new(
+                "The repeat count, nesting depth or value count exceeds its limit.",
+                "반복의 횟수, 깊이, 값의 수가 상한을 넘는다",
+            ),
+            PlanKind::RoleConflict => Phrase::new(
+                "Two test files bind this role differently.",
+                "두 테스트 파일이 이 역할을 서로 다르게 묶는다",
+            ),
+            PlanKind::EnergizeUnset => Phrase::new(
+                "Power is enabled before its settings are specified.",
+                "설정 없이 전원을 넣는다",
+            ),
+            PlanKind::WindowTooShort => Phrase::new(
+                "The window is shorter than the declared delay or effective polling period.",
+                "창이 선언한 지연이나 실제 폴 주기보다 짧다",
+            ),
+            PlanKind::LeftHeld => Phrase::new(
+                "A handle remains held at the end of the scope. The engine releases it and records a warning.",
+                "범위 끝에 잡힌 채 남는다. 엔진이 놓고 경고로 기록한다",
+            ),
+            PlanKind::StopWithoutStart => Phrase::new(
+                "No start owns this handle.",
+                "이 핸들을 잡은 `start`가 없다",
+            ),
+            PlanKind::StartDuplicate => {
+                Phrase::new("This handle is already held.", "이 핸들은 이미 잡혀 있다")
             }
-            PlanKind::OperandNotAllowed => "`.hbt` 조건의 왼쪽은 `역할.읽기[.필드]`다",
-            PlanKind::EqNeedsTolerance => "양을 `==`나 `!=`로 견주려면 허용 오차가 있어야 한다",
-            PlanKind::WindowFromSend => {
-                "지연 없는 창의 `always`와 `never`는 요청을 보낸 순간부터 판정한다"
+            PlanKind::UnguardedNotAllowed => Phrase::new(
+                "The DUT profile does not allow this action in allow_unguarded.",
+                "DUT 프로필의 `allow_unguarded`에 없는 동작이다",
+            ),
+            PlanKind::VendorAction => Phrase::new("Vendor action.", "벤더 동작이다"),
+            PlanKind::StimulusUnconfirmed => Phrase::new(
+                "The stimulus before never is unconfirmed. A passing result records the unconfirmed stimulus.",
+                "확인되지 않는 자극 뒤의 `never`다. 통과하면 자극 미확인이 붙는다",
+            ),
+            PlanKind::SafeWordUnknown => Phrase::new(
+                "The type does not declare the safe state selected by the role.",
+                "역할의 안전 위치가 타입에 없다",
+            ),
+            PlanKind::SafeWordMissing => Phrase::new(
+                "The role selects no safe state and the type declares no default.",
+                "역할이 안전 위치를 고르지 않았고 타입에 기본값이 없다",
+            ),
+            PlanKind::SafeOrderUnknown => Phrase::new(
+                "The safe_order list names a role outside the profile.",
+                "`safe_order`가 프로필에 없는 역할을 든다",
+            ),
+            PlanKind::SafeOrderIncomplete => Phrase::new(
+                "The safe_order list omits a role used by this run.",
+                "`safe_order`가 실행의 역할을 빠뜨렸다",
+            ),
+            PlanKind::SourceMismatch => Phrase::new(
+                "The script did not come from this document.",
+                "스크립트가 이 문서에서 오지 않았다",
+            ),
+            PlanKind::TemperatureScales => Phrase::new(
+                "Cannot compare temperatures on different scales.",
+                "눈금이 다른 두 온도는 견주지 않는다",
+            ),
+            PlanKind::RatioOfTemperature => Phrase::new(
+                "Ratio tolerances do not apply to temperatures.",
+                "온도에는 비율 허용 오차를 쓰지 않는다",
+            ),
+            PlanKind::ToleranceBelowZero => {
+                Phrase::new("The tolerance is negative.", "허용 오차가 0보다 작다")
             }
-            PlanKind::DurationNotWholeNs => "시간이 ns의 정수배가 아니다",
-            PlanKind::CallOutputUnavailable => "이 호출에서 읽을 출력 하나를 결정할 수 없다",
-            PlanKind::NeedsWindow => "사건이다. 원인이 된 명령 아래의 `within`에 써라",
-            PlanKind::OccursNeedsEvent => "레벨은 일어나지 않는다. 비교나 범위를 써라",
-            PlanKind::WaitUntilEvent => {
-                "`wait until`은 레벨에만 쓴다. 사건은 원인이 된 명령 아래의 `within`에 써라"
-            }
-            PlanKind::HoldOnEvent => "사건에는 `for`로 머무름을 보지 않는다",
-            PlanKind::AlwaysOnEvent => {
-                "`always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다"
-            }
-            PlanKind::NeedsHold => {
-                "레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for`나 `always`를 써라"
-            }
-            PlanKind::OrderOnWord => "낱말, 글, 참거짓에는 순서 비교와 범위를 쓰지 않는다",
-            PlanKind::LetDuplicate => "이 범위에 같은 이름의 `let`이 앞에 이미 있다",
-            PlanKind::RefUnknown => "`param`, 반복 변수, `let` 가운데 이 이름이 없다",
-            PlanKind::RefType => "이 이름의 값의 타입이 이 자리에 맞지 않는다",
-            PlanKind::RangeExceeded => "선언한 범위 밖의 값이다",
-            PlanKind::PathNeedsRaw => "경로는 작은따옴표로 쓴다",
-            PlanKind::DutValueMissing => "이 DUT 프로필에 이 값이 없다",
-            PlanKind::DutProfileUnknown => "이 이름의 DUT 프로필을 받지 못했다",
-            PlanKind::DutProfileUnreadable => "이 DUT 프로필을 읽지 못했다",
-            PlanKind::FeatureMissing => "이 테스트의 어느 프로필도 이 기능을 선언하지 않았다",
-            PlanKind::ImportMissing => "들여올 파일이 없거나 글이 아니다",
-            PlanKind::ImportCase => "경로의 대소문자가 디스크의 이름과 다르다",
-            PlanKind::ImportPath => "경로는 `/`로 나눈 상대 경로로 쓴다",
-            PlanKind::ImportUnreadable => "들여올 파일을 읽지 못했다",
-            PlanKind::ImportCycle => "파일들이 서로 들여온다",
-            PlanKind::GroupDuplicate => "같은 이름의 그룹이 둘 보인다",
-            PlanKind::GroupRecursion => "그룹이 자기를 부른다",
-            PlanKind::ExpansionLimit => "그룹 호출이 너무 깊거나 펼친 계획이 너무 크다",
-            PlanKind::CallHasErrors => "부른 그룹의 줄에 오류가 있다",
-            PlanKind::StepInStep => "`step`이 든 그룹은 `step` 밖에서만 부른다",
-            PlanKind::RepeatLimit => "반복의 횟수, 깊이, 값의 수가 상한을 넘는다",
-            PlanKind::RoleConflict => "두 테스트 파일이 이 역할을 서로 다르게 묶는다",
-            PlanKind::EnergizeUnset => "설정 없이 전원을 넣는다",
-            PlanKind::WindowTooShort => "창이 선언한 지연이나 실제 폴 주기보다 짧다",
-            PlanKind::LeftHeld => "범위 끝에 잡힌 채 남는다. 엔진이 놓고 경고로 기록한다",
-            PlanKind::StopWithoutStart => "이 핸들을 잡은 `start`가 없다",
-            PlanKind::StartDuplicate => "이 핸들은 이미 잡혀 있다",
-            PlanKind::UnguardedNotAllowed => "DUT 프로필의 `allow_unguarded`에 없는 동작이다",
-            PlanKind::VendorAction => "벤더 동작이다",
-            PlanKind::StimulusUnconfirmed => {
-                "확인되지 않는 자극 뒤의 `never`다. 통과하면 자극 미확인이 붙는다"
-            }
-            PlanKind::SafeWordUnknown => "역할의 안전 위치가 타입에 없다",
-            PlanKind::SafeWordMissing => "역할이 안전 위치를 고르지 않았고 타입에 기본값이 없다",
-            PlanKind::SafeOrderUnknown => "`safe_order`가 프로필에 없는 역할을 든다",
-            PlanKind::SafeOrderIncomplete => "`safe_order`가 실행의 역할을 빠뜨렸다",
-            PlanKind::SourceMismatch => "스크립트가 이 문서에서 오지 않았다",
-            PlanKind::TemperatureScales => "눈금이 다른 두 온도는 견주지 않는다",
-            PlanKind::RatioOfTemperature => "온도에는 비율 허용 오차를 쓰지 않는다",
-            PlanKind::ToleranceBelowZero => "허용 오차가 0보다 작다",
         }
     }
 }
@@ -441,18 +614,26 @@ impl Findings {
         kind: PlanKind,
         range: ByteRange,
         data: DiagnosticData,
-        message: String,
+        message: crate::message::Wording,
     ) {
         let mut diagnostic = finding(kind, range, data);
-        diagnostic.message = message;
+        diagnostic.translation = Some((
+            hbs_schema::language::Language::English,
+            message.english.into(),
+        ));
+        diagnostic.message = message.korean;
         self.found.push((file, diagnostic));
     }
 
     /// Replaces the sentence of the finding made at `mark` (a [`Findings::mark`] taken just
     /// before it was made).
-    pub(crate) fn reword(&mut self, mark: usize, message: String) {
+    pub(crate) fn reword(&mut self, mark: usize, message: crate::message::Wording) {
         if let Some((_, diagnostic)) = self.found.get_mut(mark) {
-            diagnostic.message = message;
+            diagnostic.translation = Some((
+                hbs_schema::language::Language::English,
+                message.english.into(),
+            ));
+            diagnostic.message = message.korean;
         }
     }
 
@@ -497,11 +678,15 @@ impl Findings {
 /// A diagnostic of the binding layer: its kind's severity, with this data.
 pub(crate) fn finding(kind: PlanKind, range: ByteRange, data: DiagnosticData) -> Diagnostic {
     Diagnostic {
+        translation: Some((
+            hbs_schema::language::Language::English,
+            kind.phrase().english.into(),
+        )),
         severity: kind.severity(),
         layer: Layer::Binding,
         kind: DiagnosticKind(kind.as_str()),
         range,
-        message: kind.message().to_owned(),
+        message: kind.phrase().korean.to_owned(),
         data,
     }
 }

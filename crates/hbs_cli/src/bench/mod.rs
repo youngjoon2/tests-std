@@ -25,7 +25,7 @@ use connection::{BenchDriver, DriverHost};
 pub(crate) use execute::{BenchPlan, execute};
 pub(crate) use recovery::safe;
 
-pub(super) fn error(detail: impl Into<String>) -> CliError {
+pub(super) fn error(detail: impl Into<hbs_schema::language::LocalizedText>) -> CliError {
     CliError::MachineHost {
         control: None,
         detail: detail.into(),
@@ -36,7 +36,7 @@ pub(super) fn error(detail: impl Into<String>) -> CliError {
 pub(super) fn reported(
     kind: hbs_wire::control::ErrorKind,
     raw: impl Into<String>,
-    display: impl Into<String>,
+    display: impl Into<hbs_schema::language::LocalizedText>,
 ) -> CliError {
     CliError::MachineHost {
         detail: display.into(),
@@ -44,7 +44,10 @@ pub(super) fn reported(
     }
 }
 
-pub(super) fn invalid(token: &'static str, display: impl Into<String>) -> CliError {
+pub(super) fn invalid(
+    token: &'static str,
+    display: impl Into<hbs_schema::language::LocalizedText>,
+) -> CliError {
     reported(hbs_wire::control::ErrorKind::InvalidRequest, token, display)
 }
 
@@ -62,17 +65,26 @@ pub(super) fn load_bench(
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(|name| name.strip_suffix(".bench.toml"))
-        .ok_or_else(|| error("벤치 파일 이름은 <이름>.bench.toml이어야 함"))?;
+        .ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Bench file name must be <name>.bench.toml",
+                "벤치 파일 이름은 <이름>.bench.toml이어야 함"
+            ))
+        })?;
     let decoded = hbs_bench::decode_bench(&tree, Some(expected));
     let bench = decoded.value.ok_or_else(|| {
-        error(format!(
+        error(hbs_schema::human_text!(
+            |lang| "Could not decode bench: {}",
             "벤치 복호: {}",
             decoded
                 .diagnostics
                 .iter()
                 .map(|d| format!(
                     "{}..{} {} {}",
-                    d.range.start, d.range.end, d.kind.0, d.message
+                    d.range.start,
+                    d.range.end,
+                    d.kind.0,
+                    d.message_in(lang)
                 ))
                 .collect::<Vec<_>>()
                 .join(" · ")
@@ -102,7 +114,8 @@ fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
     for intent in bus_opens {
         line(
             err,
-            format!(
+            crate::console_format!(
+                "{} {} · bus_on · Safety unconfirmed · session {}",
                 "{} {} · bus_on · 안전 미확인 · 세션 {}",
                 intent.bench.as_str(),
                 intent.device.as_str(),
@@ -115,13 +128,16 @@ fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
         let state = match entry.intent {
             IntentKind::Energize => {
                 suggest_safe = true;
-                "통전 가능성 남음"
+                crate::presentation::label("May still be energized", "통전 가능성 남음")
             }
-            IntentKind::ImageChange => "이미지 상태 알 수 없음",
+            IntentKind::ImageChange => {
+                crate::presentation::label("Image state unknown", "이미지 상태 알 수 없음")
+            }
         };
         line(
             err,
-            format!(
+            crate::console_format!(
+                "{} {} {} {} {}: {state} (session {})",
                 "{} {} {} {} {}: {state} (세션 {})",
                 key.bench.as_str(),
                 key.device.as_str(),
@@ -133,14 +149,23 @@ fn before_lock(root: &StoreRoot, err: &mut dyn Write) -> Result<(), CliError> {
         )?;
     }
     if suggest_safe {
-        line(err, "해당 벤치 파일로 hbs safe --bench <파일> 실행")?;
+        line(
+            err,
+            crate::presentation::label(
+                "Run hbs safe --bench <file> with the corresponding bench file",
+                "해당 벤치 파일로 hbs safe --bench <파일> 실행",
+            ),
+        )?;
     }
     crate::machine::OrphanRecovery::at_start(root, |finding| {
         line(
             err,
-            format!(
+            crate::console_format!(
+                "Recorded adapter {} (creation marker {}): {}",
                 "기록된 어댑터 {} (생성 표식 {}): {}",
-                finding.process.pid, finding.process.created, finding.detail
+                finding.process.pid,
+                finding.process.created,
+                finding.detail
             ),
         )
     })
@@ -178,51 +203,98 @@ fn show_probe(
 ) -> Result<(), CliError> {
     let label = device.name.as_str();
     for bytes in &facts.sent {
-        line(out, format!("{label} 보낸 바이트: {bytes}"))?;
+        line(
+            out,
+            crate::console_format!(
+                "{label} bytes sent: {bytes}",
+                "{label} 보낸 바이트: {bytes}"
+            ),
+        )?;
     }
     match &facts.received {
-        None => line(out, format!("{label} 받은 바이트 없음"))?,
+        None => line(
+            out,
+            crate::console_format!("{label} received no bytes", "{label} 받은 바이트 없음"),
+        )?,
         Some(reads) => {
             for hex in reads {
                 let bytes = (0..hex.len())
                     .step_by(2)
                     .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
                     .collect::<Result<Vec<_>, _>>()
-                    .map_err(|e| error(format!("받은 바이트: {e}")))?;
-                line(out, format!("{label} 받은 바이트: {hex}"))?;
+                    .map_err(|e| {
+                        error(hbs_schema::human_text!(
+                            "Received bytes: {e}",
+                            "받은 바이트: {e}"
+                        ))
+                    })?;
+                line(
+                    out,
+                    crate::console_format!(
+                        "{label} bytes received: {hex}",
+                        "{label} 받은 바이트: {hex}"
+                    ),
+                )?;
                 if let Ok(text) = std::str::from_utf8(&bytes) {
-                    line(out, format!("{label} 받은 글: {text:?}"))?;
+                    line(
+                        out,
+                        crate::console_format!(
+                            "{label} text received: {text:?}",
+                            "{label} 받은 글: {text:?}"
+                        ),
+                    )?;
                 }
             }
         }
     }
     line(
         out,
-        format!(
+        crate::console_format!(
+            "{label} adapter identity object: {}",
             "{label} 어댑터 신원 객체: {}",
-            facts.identity_text.as_deref().unwrap_or("제공 안 됨")
+            facts
+                .identity_text
+                .as_deref()
+                .unwrap_or(crate::presentation::label("Not provided", "제공 안 됨"))
         ),
     )?;
     let identity = hbs_bench::identity_state(&device.expect, &facts.reported);
     let state = match &identity {
-        hbs_bench::IdentityState::Matched => "일치",
-        hbs_bench::IdentityState::NotDeclared => "선언 없음",
-        hbs_bench::IdentityState::Unverifiable => "확인할 수 없음",
-        hbs_bench::IdentityState::Mismatched { .. } => "불일치",
+        hbs_bench::IdentityState::Matched => crate::presentation::label("Match", "일치"),
+        hbs_bench::IdentityState::NotDeclared => {
+            crate::presentation::label("No declaration", "선언 없음")
+        }
+        hbs_bench::IdentityState::Unverifiable => {
+            crate::presentation::label("Cannot verify", "확인할 수 없음")
+        }
+        hbs_bench::IdentityState::Mismatched { .. } => {
+            crate::presentation::label("Mismatch", "불일치")
+        }
     };
-    line(out, format!("{label} 신원: {state}"))?;
+    line(
+        out,
+        crate::console_format!("{label} identity: {state}", "{label} 신원: {state}"),
+    )?;
     if let hbs_bench::IdentityState::Mismatched { gaps } = identity {
         line(
             out,
-            format!("{label} 신원 차이: {}", crate::text::identity_gaps(&gaps)),
+            crate::console_format!(
+                "{label} identity differences: {}",
+                "{label} 신원 차이: {}",
+                crate::text::identity_gaps(&gaps)
+            ),
         )?;
     }
     if let Some(lines) = &facts.control_lines {
         line(
             out,
-            format!(
+            crate::console_format!(
+                "{label} control lines: CTS={} DSR={} RING={} CARRIER={}",
                 "{label} 제어선: CTS={} DSR={} RING={} CARRIER={}",
-                lines.cts, lines.dsr, lines.ring, lines.carrier
+                lines.cts,
+                lines.dsr,
+                lines.ring,
+                lines.carrier
             ),
         )?;
     }
@@ -285,12 +357,17 @@ pub(crate) fn probe(
                 if request.redacted {
                     line(
                         out,
-                        format!("장비 {} 탐침 · 벤치 드라이버 · 응답 없음", index + 1),
+                        crate::console_format!(
+                            "Device {} probe · Bench driver · No response",
+                            "장비 {} 탐침 · 벤치 드라이버 · 응답 없음",
+                            index + 1
+                        ),
                     )?;
                 }
                 line(
                     err,
-                    format!(
+                    crate::console_format!(
+                        "hbs: {} probe: Unavailable ({})",
                         "hbs: {} 탐침: 쓸 수 없음({})",
                         device.name.as_str(),
                         crate::text::bench_error(&e)
@@ -301,12 +378,18 @@ pub(crate) fn probe(
         host.finish(result, err)?;
     }
     if request.redacted {
-        line(out, format!("탐침 종료 코드 {}", code as u8))?;
+        line(
+            out,
+            crate::console_format!("Probe exit code {}", "탐침 종료 코드 {}", code as u8),
+        )?;
         return Ok(code);
     }
     line(
         out,
-        "hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)",
+        crate::presentation::label(
+            "hbs: verification level: Unavailable (this probe preserves the verification level)",
+            "hbs: 검증 수준 올리기: 쓸 수 없음(3단계 탐침은 검증 수준을 바꾸지 않음)",
+        ),
     )?;
     Ok(code)
 }
@@ -322,23 +405,61 @@ fn show_verification(
     let current = store
         .read_conformance(&source.key)
         .map_err(|e| CliError::Machine(Box::new(e)))?;
-    line(out, "검사 위치 · 탐침 / 원천 · 벤치 드라이버")?;
+    line(
+        out,
+        crate::presentation::label(
+            "Check · Probe / Source · Bench driver",
+            "검사 위치 · 탐침 / 원천 · 벤치 드라이버",
+        ),
+    )?;
     match current {
         Some(record) if !record.effective.is_empty() => {
             for (i, item) in record.effective.iter().enumerate() {
                 let capability = match item.capability.as_str() {
-                    "base" => "기본".into(),
-                    "safety_eof" => "안전 계획과 EOF".into(),
-                    _ => format!("선언한 능력 {}", i + 1),
+                    "base" => crate::presentation::label("Base", "기본").into(),
+                    "safety_eof" => {
+                        crate::presentation::label("Safety plan and EOF", "안전 계획과 EOF").into()
+                    }
+                    _ => crate::console_format!("Declared capability {}", "선언한 능력 {}", i + 1),
                 };
                 let level = match item.level {
-                    ConformanceLevel::Declared => "선언됨",
-                    ConformanceLevel::SelfSimulation => "자기 시뮬레이션과 일치",
+                    ConformanceLevel::Declared => crate::presentation::label("Declared", "선언됨"),
+                    ConformanceLevel::SelfSimulation => crate::presentation::label(
+                        "Matches own simulation",
+                        "자기 시뮬레이션과 일치",
+                    ),
                 };
                 line(out, format!("{capability} · {level}"))?;
             }
             Ok(())
         }
-        _ => line(out, "검증 기록 없음"),
+        _ => line(
+            out,
+            crate::presentation::label("No verification record", "검증 기록 없음"),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    #[test]
+    fn console_and_record_render_a_retained_cause_in_their_own_languages() {
+        use hbs_schema::language::Language;
+        let raw = "EXAMPLE-가";
+        let e = super::error(hbs_schema::human_text!(
+            "Unknown unit {raw}",
+            "알 수 없는 단위 {raw}"
+        ));
+        assert_eq!(
+            crate::text::bench_error_in(Language::English, &e),
+            "Unknown unit EXAMPLE-가"
+        );
+        assert_eq!(
+            crate::text::bench_error_in(Language::Korean, &e),
+            "알 수 없는 단위 EXAMPLE-가"
+        );
+        let (kind, detail) = super::service::control_error(&e);
+        assert_eq!(kind, hbs_wire::control::ErrorKind::InvalidRequest);
+        assert_eq!(detail.as_deref(), Some("bench_request_refused"));
     }
 }

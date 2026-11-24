@@ -64,7 +64,7 @@ pub(crate) fn line(
         path.display(),
         at.line,
         at.column,
-        diagnostic.message
+        diagnostic.message_in(crate::presentation::language())
     );
     line.push_str(&data(&diagnostic.data, files));
     line
@@ -162,6 +162,7 @@ mod tests {
 
     fn finding(severity: Severity, kind: &'static str, start: usize) -> Diagnostic {
         Diagnostic {
+            translation: None,
             severity,
             layer: Layer::Binding,
             kind: DiagnosticKind(kind),

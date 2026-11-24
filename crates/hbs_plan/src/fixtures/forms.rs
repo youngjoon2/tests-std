@@ -520,6 +520,7 @@ pub fn plan_every_form() -> Plan {
         teardown: Vec::new(),
     };
     let profile_note = Diagnostic {
+        translation: None,
         severity: Severity::Error,
         data: DiagnosticData::Profile {
             profile: name("ecu_b"),

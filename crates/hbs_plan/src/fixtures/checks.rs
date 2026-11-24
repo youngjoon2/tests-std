@@ -103,6 +103,7 @@ impl Expected {
             At::FileStart => ByteRange { start: 0, end: 0 },
         };
         Diagnostic {
+            translation: None,
             severity: self.severity,
             layer: self.layer,
             kind: DiagnosticKind(self.kind),

@@ -6,7 +6,7 @@ use hbs_record::{Capability, CapabilityVerification, VerificationLevel};
 use hbs_schema::{Name, Nanos};
 use std::time::Duration;
 
-fn error(detail: impl Into<String>) -> CliError {
+fn error(detail: impl Into<hbs_schema::language::LocalizedText>) -> CliError {
     CliError::MachineHost {
         control: None,
         detail: detail.into(),

@@ -81,13 +81,26 @@ pub struct Diagnostic {
     pub kind: DiagnosticKind,
     pub range: ByteRange,
     pub message: String,
+    /// Alternate presentation supplied by the original producer. Absent for source text.
+    /// Both renderings have identical kind, range and typed data.
+    pub translation: Option<(crate::language::Language, std::borrow::Cow<'static, str>)>,
     pub data: DiagnosticData,
+}
+
+impl Diagnostic {
+    pub fn message_in(&self, language: crate::language::Language) -> &str {
+        match &self.translation {
+            Some((for_language, text)) if *for_language == language => text,
+            _ => &self.message,
+        }
+    }
 }
 
 impl PartialEq for Diagnostic {
     fn eq(&self, other: &Diagnostic) -> bool {
         // Every field is named, so a field added later cannot be left out unnoticed.
         let Diagnostic {
+            translation: _,
             severity,
             layer,
             kind,

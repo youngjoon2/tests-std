@@ -26,6 +26,7 @@ impl Check {
 
     fn add(&mut self, kind: DescriptorKind, range: ByteRange, message: &str) {
         self.diagnostics.push(Diagnostic {
+            translation: None,
             severity: Severity::Error,
             layer: kind.layer(),
             kind: DiagnosticKind(kind.as_str()),

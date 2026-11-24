@@ -25,13 +25,20 @@ use crate::text;
 /// The request holds no test file (`TestCount { count: 0 }`, A0). A request of the command line
 /// always holds one (`parse_args` says `Missing` first).
 pub(crate) fn no_test_files() -> &'static str {
-    crate::presentation::label("hbs: no test files", "hbs: 테스트 파일이 없다")
+    no_test_files_in(crate::presentation::language())
+}
+pub(crate) fn no_test_files_in(lang: hbs_schema::language::Language) -> &'static str {
+    lang.label("hbs: no test files", "hbs: 테스트 파일이 없다")
 }
 
 /// The roles of the run's profile use `count` types, more than the simulator is given
 /// (`TooManyTypes`, A11).
 pub(crate) fn too_many_types(count: usize) -> String {
-    crate::console_format!(
+    too_many_types_in(crate::presentation::language(), count)
+}
+pub(crate) fn too_many_types_in(lang: hbs_schema::language::Language, count: usize) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: profile roles use {count} types. Simulator limit is {TYPE_INPUTS_MAX}",
         "hbs: 프로필의 역할이 쓰는 타입이 {count}개다. 시뮬레이터에 주는 것은 {TYPE_INPUTS_MAX}개까지다"
     )
@@ -41,7 +48,15 @@ pub(crate) fn too_many_types(count: usize) -> String {
 /// `uses` line names it, and the simulator, which takes the type of every role of the profile,
 /// is not launched (S2-C decisions 51 C3).
 pub(crate) fn role_type_missing(role: &Name, type_name: &TypeName) -> String {
-    crate::console_format!(
+    role_type_missing_in(crate::presentation::language(), role, type_name)
+}
+pub(crate) fn role_type_missing_in(
+    lang: hbs_schema::language::Language,
+    role: &Name,
+    type_name: &TypeName,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: profile role {} type {}: no available pack provides the type. Simulator was not started",
         "hbs: 프로필의 역할 {}의 타입 {}: 쓸 수 있는 팩 가운데 주는 것이 없다. 시뮬레이터를 띄우지 않았다",
         role.as_str(),
@@ -51,7 +66,15 @@ pub(crate) fn role_type_missing(role: &Name, type_name: &TypeName) -> String {
 
 /// The same for a type name two or more majors of the registry have (`RoleTypeAmbiguous`).
 pub(crate) fn role_type_ambiguous(role: &Name, type_name: &TypeName) -> String {
-    crate::console_format!(
+    role_type_ambiguous_in(crate::presentation::language(), role, type_name)
+}
+pub(crate) fn role_type_ambiguous_in(
+    lang: hbs_schema::language::Language,
+    role: &Name,
+    type_name: &TypeName,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: profile role {} type {}: multiple registry majors. Simulator was not started",
         "hbs: 프로필의 역할 {}의 타입 {}: major가 레지스트리에 둘 이상이다. 시뮬레이터를 띄우지 않았다",
         role.as_str(),
@@ -62,7 +85,11 @@ pub(crate) fn role_type_ambiguous(role: &Name, type_name: &TypeName) -> String {
 /// The simulator's units input could not be written (`Units`, A11): the cause has the words
 /// the `Store(Line)` row of 8.3 gives each `WireError`.
 pub(crate) fn units(error: &WireError) -> String {
-    crate::console_format!(
+    units_in(crate::presentation::language(), error)
+}
+pub(crate) fn units_in(lang: hbs_schema::language::Language, error: &WireError) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: could not build simulator unit input: {}",
         "hbs: 시뮬레이터의 단위 입력을 짓지 못했다: {}",
         text::line_fault(error)
@@ -71,7 +98,15 @@ pub(crate) fn units(error: &WireError) -> String {
 
 /// A test file's path cannot be made absolute for the project search (`AbsolutePath`).
 pub(crate) fn absolute_path(path: &Path, detail: &str) -> String {
-    crate::console_format!(
+    absolute_path_in(crate::presentation::language(), path, detail)
+}
+pub(crate) fn absolute_path_in(
+    lang: hbs_schema::language::Language,
+    path: &Path,
+    detail: &str,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: {}: could not form an absolute path: {detail}",
         "hbs: {}: 절대 경로로 만들지 못했다: {detail}",
         path.display()
@@ -81,18 +116,28 @@ pub(crate) fn absolute_path(path: &Path, detail: &str) -> String {
 /// `find_project` refused the absolute path of the test file at `path`, or could not look
 /// (`Project`). The path of `Read` is the one `find_project` looked at.
 pub(crate) fn project(path: &Path, error: &FindProjectError) -> String {
+    project_in(crate::presentation::language(), path, error)
+}
+pub(crate) fn project_in(
+    lang: hbs_schema::language::Language,
+    path: &Path,
+    error: &FindProjectError,
+) -> String {
     match error {
-        FindProjectError::NotAbsolute => crate::console_format!(
+        FindProjectError::NotAbsolute => hbs_schema::human_format!(
+            lang,
             "hbs: {}: project search requires an absolute path",
             "hbs: {}: 프로젝트를 찾지 않았다: 절대 경로가 아님",
             path.display()
         ),
-        FindProjectError::ParentSegment => crate::console_format!(
+        FindProjectError::ParentSegment => hbs_schema::human_format!(
+            lang,
             "hbs: {}: project search refused: path contains ..",
             "hbs: {}: 프로젝트를 찾지 않았다: ..가 든 경로",
             path.display()
         ),
-        FindProjectError::Read { path, detail } => crate::console_format!(
+        FindProjectError::Read { path, detail } => hbs_schema::human_format!(
+            lang,
             "hbs: {}: could not inspect project file: {detail}",
             "hbs: {}: 프로젝트 파일인지 보지 못했다: {detail}",
             path.display()
@@ -103,7 +148,15 @@ pub(crate) fn project(path: &Path, error: &FindProjectError) -> String {
 /// The test file at `other` is in another project than the first test file `first`, or one of
 /// the two is in none (`ProjectsDiffer`).
 pub(crate) fn projects_differ(first: &Path, other: &Path) -> String {
-    crate::console_format!(
+    projects_differ_in(crate::presentation::language(), first, other)
+}
+pub(crate) fn projects_differ_in(
+    lang: hbs_schema::language::Language,
+    first: &Path,
+    other: &Path,
+) -> String {
+    hbs_schema::human_format!(
+        lang,
         "hbs: {}: project differs from that of the first test file {}",
         "hbs: {}: 테스트 파일의 프로젝트가 첫 테스트 파일 {}의 것과 다르다",
         other.display(),
@@ -115,6 +168,13 @@ pub(crate) fn projects_differ(first: &Path, other: &Path) -> String {
 /// of the chain names that file (an ancestor, maybe) and is shown with the excerpt it carries:
 /// the caller does not hold the bytes of the ancestors (`hbs_files.md` 16.1).
 pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
+    chain_in(crate::presentation::language(), error, dut)
+}
+pub(crate) fn chain_in(
+    lang: hbs_schema::language::Language,
+    error: &ChainError,
+    dut: &Path,
+) -> String {
     match error {
         ChainError::Input(error) => text::input(error),
         ChainError::Toml {
@@ -125,7 +185,7 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         } => placed(
             path,
             excerpt.as_deref(),
-            &crate::console_format!("Invalid TOML: {detail}", "TOML이 아니다: {detail}"),
+            &hbs_schema::human_format!(lang, "Invalid TOML: {detail}", "TOML이 아니다: {detail}"),
         ),
         // `read_profile_chain` gives a file that is not UTF-8 as `NotText`, so the error of
         // `Toml` is always `Syntax` (`hbs_files.md` 17). Were it not, these are the words of a
@@ -138,7 +198,8 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
             path,
             valid_up_to,
             excerpt: None,
-        } => crate::console_format!(
+        } => hbs_schema::human_format!(
+            lang,
             "hbs: {}: invalid UTF-8 (from byte {valid_up_to})",
             "hbs: {}: UTF-8이 아니다(바이트 {valid_up_to}부터)",
             path.display()
@@ -150,7 +211,7 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         } => placed(
             path,
             Some(excerpt),
-            crate::presentation::label("Invalid UTF-8", "UTF-8이 아니다"),
+            lang.label("Invalid UTF-8", "UTF-8이 아니다"),
         ),
         ChainError::Cycle {
             names,
@@ -160,7 +221,8 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         } => placed(
             path,
             excerpt.as_deref(),
-            &crate::console_format!(
+            &hbs_schema::human_format!(
+                lang,
                 "Profile inheritance cycle: {}",
                 "프로필 사슬이 돈다: {}",
                 names.join(" → ")
@@ -174,7 +236,8 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         } => placed(
             path,
             excerpt.as_deref(),
-            &crate::console_format!(
+            &hbs_schema::human_format!(
+                lang,
                 "Profile chain exceeds {limit} files",
                 "프로필 사슬이 파일 {limit}개보다 길다"
             ),
@@ -182,12 +245,13 @@ pub(crate) fn chain(error: &ChainError, dut: &Path) -> String {
         ChainError::ExtendsForm { path, excerpt, .. } => placed(
             path,
             excerpt.as_deref(),
-            crate::presentation::label(
+            lang.label(
                 "extends does not name a profile",
                 "extends의 값이 프로필 이름이 아니다",
             ),
         ),
-        ChainError::LengthMismatch { expected, read } => crate::console_format!(
+        ChainError::LengthMismatch { expected, read } => hbs_schema::human_format!(
+            lang,
             "hbs: {}: received {expected} digests for {read} files in the chain",
             "hbs: {}: 다이제스트 {expected}개를 받았는데 사슬의 파일은 {read}개다",
             dut.display()
@@ -312,7 +376,15 @@ pub(crate) fn refusal(kind: PreflightKind, subject: &str, detail: Option<&str>) 
 }
 
 pub(crate) fn refusal_spelling(spelling: &str, subject: &str, detail: Option<&str>) -> String {
-    let stage = crate::presentation::label("Preflight", PREFLIGHT);
+    refusal_spelling_in(crate::presentation::language(), spelling, subject, detail)
+}
+pub(crate) fn refusal_spelling_in(
+    lang: hbs_schema::language::Language,
+    spelling: &str,
+    subject: &str,
+    detail: Option<&str>,
+) -> String {
+    let stage = lang.label("Preflight", PREFLIGHT);
     let mut line = format!("hbs: [{stage}] {spelling}: {subject}");
     if let Some(detail) = detail {
         line.push_str(&format!(" ({detail})"));
@@ -1220,6 +1292,7 @@ mod tests {
     fn the_problems_of_a_pack_s_files_name_the_file_in_its_folder() {
         crate::presentation::korean_transcript();
         let finding = Diagnostic {
+            translation: None,
             severity: Severity::Error,
             layer: Layer::Structure,
             kind: DiagnosticKind("key-unknown"),

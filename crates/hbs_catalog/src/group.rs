@@ -8,6 +8,7 @@
 //! The groups of one registry are derived once each, without recursion on the call stack, so
 //! a chain of calls of any length takes a bounded stack.
 
+use crate::findings::wording;
 use hbs_schema::{
     Decimal, Diagnostic, DiagnosticData, DiagnosticKind, EffectClass, Name, Quantity, Severity,
     TypeName, UnitTable, Value, ValueType,
@@ -68,11 +69,15 @@ impl DefineError {
     /// The finding of a `Value` as a diagnostic of this crate's kind and layer, at its range.
     pub(crate) fn diagnostic(range: ByteRange, fail: Fail) -> Diagnostic {
         Diagnostic {
+            translation: Some((
+                hbs_schema::language::Language::English,
+                fail.message.english.into(),
+            )),
             severity: Severity::Error,
             layer: fail.kind.layer(),
             kind: DiagnosticKind(fail.kind.as_str()),
             range,
-            message: fail.message,
+            message: fail.message.korean,
             data: DiagnosticData::None,
         }
     }
@@ -207,7 +212,11 @@ fn group_param(line: &hbs_script::Param, units: &UnitTable) -> Result<Param, (By
                 line.type_word.range,
                 Fail::new(
                     CatalogKind::ValueType,
-                    format!("타입 낱말이 아니다: `{}`", word.as_str()),
+                    wording!(
+                        "Unknown type name: {}",
+                        "타입 낱말이 아니다: `{}`",
+                        word.as_str()
+                    ),
                 ),
             )
         })?,
@@ -221,7 +230,10 @@ fn group_param(line: &hbs_script::Param, units: &UnitTable) -> Result<Param, (By
                 line.type_word.range,
                 Fail::new(
                     CatalogKind::ValueType,
-                    "이 판이 모르는 인자 타입의 꼴이다".to_owned(),
+                    wording!(
+                        "Unsupported parameter type syntax.",
+                        "이 판이 모르는 인자 타입의 꼴이다"
+                    ),
                 ),
             ));
         }
@@ -281,7 +293,10 @@ fn value_of(expr: &ValueExpr, value_type: &ValueType, units: &UnitTable) -> Resu
     let no_value = || {
         Fail::new(
             CatalogKind::ValueType,
-            "이 인자의 범위나 기본값으로 쓸 수 있는 값이 아니다".to_owned(),
+            wording!(
+                "Invalid range or default for this parameter.",
+                "이 인자의 범위나 기본값으로 쓸 수 있는 값이 아니다"
+            ),
         )
     };
     let whole = |number: &Decimal| (number.scale() == 0).then_some(number.mantissa());
@@ -294,7 +309,11 @@ fn value_of(expr: &ValueExpr, value_type: &ValueType, units: &UnitTable) -> Resu
             None => {
                 return Err(Fail::new(
                     CatalogKind::UnitUnknown,
-                    format!("단위 표에 없는 철자다: `{}`", unit.value),
+                    wording!(
+                        "Unknown unit: {}",
+                        "단위 표에 없는 철자다: `{}`",
+                        unit.value
+                    ),
                 ));
             }
         },

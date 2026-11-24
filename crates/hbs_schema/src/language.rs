@@ -272,3 +272,58 @@ macro_rules! human_format {
         }
     };
 }
+
+/// Both presentations of a generated diagnostic. User and pack data are interpolated unchanged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalizedText {
+    pub english: String,
+    pub korean: String,
+}
+impl LocalizedText {
+    pub fn same(text: String) -> Self {
+        Self {
+            english: text.clone(),
+            korean: text,
+        }
+    }
+    pub fn text(&self, lang: Language) -> &str {
+        match lang {
+            Language::English => &self.english,
+            Language::Korean => &self.korean,
+        }
+    }
+}
+/// Format product text in each language before interpolating source values.
+#[macro_export]
+macro_rules! human_text {
+    (|$lang:ident| $en:literal, $ko:literal $(, $arg:expr)* $(,)?) => {
+        $crate::language::LocalizedText::render(|$lang| {
+            $crate::human_format!($lang, $en, $ko $(, $arg)*)
+        })
+    };
+    ($en:literal, $ko:literal $(, $arg:expr)* $(,)?) => {
+        $crate::language::LocalizedText {
+            english: format!($en $(, $arg)*),
+            korean: format!($ko $(, $arg)*),
+        }
+    };
+}
+
+impl From<String> for LocalizedText {
+    fn from(value: String) -> Self {
+        Self::same(value)
+    }
+}
+impl From<&str> for LocalizedText {
+    fn from(value: &str) -> Self {
+        Self::same(value.to_owned())
+    }
+}
+impl LocalizedText {
+    pub fn render(make: impl Fn(Language) -> String) -> Self {
+        Self {
+            english: make(Language::English),
+            korean: make(Language::Korean),
+        }
+    }
+}

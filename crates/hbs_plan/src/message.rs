@@ -14,6 +14,8 @@ use hbs_schema::{Decimal, Dimension, Nanos, UnitTable};
 
 use crate::render::nanos_text;
 
+pub(crate) use hbs_schema::language::LocalizedText as Wording;
+
 /// The words of design 6.3's unit table for the product dimensions. Another dimension (a
 /// pack's, or one a later version adds) is named as the unit table names it.
 fn dimension_word(dimension: &Dimension, units: &UnitTable) -> String {
@@ -95,8 +97,13 @@ fn topic(word: &str) -> &'static str {
 const NOTHING_ASSUMED: &str = "아무것도 가정하지 않았다.";
 
 /// `unresolved` on the type of a `uses` line (design 6.9): no usable pack gives it.
-pub(crate) fn unresolved_type(name: &str) -> String {
-    format!("쓸 수 있는 팩 가운데 `{name}`를 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다.")
+pub(crate) fn unresolved_type(name: &str) -> Wording {
+    Wording {
+        english: format!("No available pack provides {name}. Execution is unavailable."),
+        korean: format!(
+            "쓸 수 있는 팩 가운데 `{name}`를 주는 것이 없다. 줄은 그대로 두고 실행은 거부한다."
+        ),
+    }
 }
 
 /// `unit-missing` (design 6.9): the place (`type.verb` and the argument, when the value is an
@@ -107,8 +114,17 @@ pub(crate) fn unit_missing(
     dimension: &Dimension,
     written: &str,
     units: &UnitTable,
-) -> String {
+) -> Wording {
     let word = dimension_word(dimension, units);
+    let location = place
+        .map(|(owner, param)| format!("{owner}.{param}"))
+        .unwrap_or_else(|| "This value".into());
+    let dimension_name = units
+        .dimension_name(dimension)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{dimension:?}"));
+    let mut english =
+        format!("{location} requires a {dimension_name} quantity. {written} has no unit.");
     let mut text = match place {
         Some((owner, param)) => {
             format!("{owner}의 `{param}`은 {word}인데 `{written}`에 단위가 없다.")
@@ -121,17 +137,22 @@ pub(crate) fn unit_missing(
             && one.is_some_and(|one| unit.factor.cmp_value(&one) == Ordering::Equal)
     });
     if let Some(base) = base {
+        english.push_str(&format!(" Write {written}{}.", base.symbol));
         text.push_str(&format!(" `{written}{}`라고 써라.", base.symbol));
     }
     text.push(' ');
     text.push_str(NOTHING_ASSUMED);
-    text
+    Wording {
+        english,
+        korean: text,
+    }
 }
 
 /// `unit-unknown` (design 6.9): the word as written, and the one product unit it spells in
 /// another letter case, with its name.
-pub(crate) fn unit_unknown(word: &str, units: &UnitTable) -> String {
+pub(crate) fn unit_unknown(word: &str, units: &UnitTable) -> Wording {
     let mut text = format!("`{word}`라는 단위는 없다.");
+    let mut english = format!("Unknown unit: {word}.");
     let lower = word.to_ascii_lowercase();
     let mut same: Vec<&str> = units
         .units()
@@ -143,40 +164,59 @@ pub(crate) fn unit_unknown(word: &str, units: &UnitTable) -> String {
     if let [symbol] = same.as_slice()
         && let Some((_, name)) = UNIT_NAMES.iter().find(|(known, _)| known == symbol)
     {
+        english.push_str(&format!(" Did you mean {symbol}?"));
         text.push_str(&format!(" {name}{} `{symbol}`다.", topic(name)));
     }
-    text
+    Wording {
+        english,
+        korean: text,
+    }
 }
 
 /// `needs-window` (design 6.9): the source as written.
-pub(crate) fn needs_window(source: &str) -> String {
-    format!("`{source}`은 사건이다. 원인이 된 명령 아래의 `within`에 써라.")
+pub(crate) fn needs_window(source: &str) -> Wording {
+    Wording {
+        english: format!("{source} is an event. Use within under the action that caused it."),
+        korean: format!("`{source}`은 사건이다. 원인이 된 명령 아래의 `within`에 써라."),
+    }
 }
 
 /// `always-on-event` (package S2-N9c): the source as written, in the form of `needs-window`.
 /// The words are design 6.5's ("`wait until C timeout D`는 레벨 조건에만 쓴다") and 6.6's
 /// (`always C`: "구간 내내 참이다"), and the reason S2-C decisions 49 item 1 gives (an event is
 /// an instant).
-pub(crate) fn always_on_event(source: &str) -> String {
-    format!(
-        "`{source}`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다."
-    )
+pub(crate) fn always_on_event(source: &str) -> Wording {
+    Wording {
+        english: format!(
+            "{source} is an event. Only levels can be observed continuously with always."
+        ),
+        korean: format!(
+            "`{source}`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다."
+        ),
+    }
 }
 
 /// `needs-hold` (design 6.9): the source as written and a hold of two of its effective sampling
 /// periods, the shortest `for` in which the level is seen more than once.
-pub(crate) fn needs_hold(source: &str, period: Nanos) -> String {
+pub(crate) fn needs_hold(source: &str, period: Nanos) -> Wording {
     let hold = Nanos(period.0.saturating_mul(2));
-    format!(
-        "`{source}`는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for {}`나 `always`를 써라.",
-        nanos_text(hold)
-    )
+    Wording {
+        english: format!(
+            "{source} is a level. A single sample in range is sufficient. Use expect with for {} or use always.",
+            nanos_text(hold)
+        ),
+        korean: format!(
+            "`{source}`는 레벨이다. 범위를 한 번 스치기만 해도 통과한다. `expect … for {}`나 `always`를 써라.",
+            nanos_text(hold)
+        ),
+    }
 }
 
 /// `path-needs-raw` (design 6.9): the string as written and what its first escape that reads
 /// as another character is read as (design 6.3: `\r`, `\t` in a Windows path).
-pub(crate) fn path_needs_raw(written: &str) -> String {
+pub(crate) fn path_needs_raw(written: &str) -> Wording {
     let mut text = String::from("경로는 작은따옴표로 쓴다.");
+    let mut english = String::from("Use single quotes for a path.");
     let mut chars = written.chars();
     let mut found = None;
     while let Some(c) = chars.next() {
@@ -192,11 +232,20 @@ pub(crate) fn path_needs_raw(written: &str) -> String {
         break;
     }
     if let Some((escape, particle, meaning)) = found {
+        let value = if escape == "\\t" {
+            "a tab"
+        } else {
+            "a line break"
+        };
+        english.push_str(&format!(" {escape} in {written} represents {value}."));
         text.push_str(&format!(
             " {written}의 `{escape}`{particle} {meaning}으로 읽힌다."
         ));
     }
-    text
+    Wording {
+        english,
+        korean: text,
+    }
 }
 
 /// The Korean count word before a noun.
@@ -217,20 +266,28 @@ pub(crate) fn dut_value_missing(
     path: &str,
     holders: &[&str],
     duts: Option<(usize, u32)>,
-) -> String {
+) -> Wording {
+    let mut english = format!("DUT profile {profile} has no {path}.");
     let mut text = format!("DUT 프로필 `{profile}`에 `{path}`가 없다");
     if !holders.is_empty() {
+        english.push_str(&format!(" Present in {}.", holders.join(", ")));
         let named: Vec<String> = holders.iter().map(|holder| format!("`{holder}`")).collect();
         text.push_str(&format!("({}에는 있다)", named.join(", ")));
     }
     text.push('.');
     if let Some((count, line)) = duts {
+        english.push_str(&format!(
+            " This test lists {count} profiles on line {line}."
+        ));
         text.push_str(&format!(
             " 이 테스트는 {} 프로필에 해당한다고 적혀 있다({line}행).",
             count_word(count)
         ));
     }
-    text
+    Wording {
+        english,
+        korean: text,
+    }
 }
 
 #[cfg(test)]
@@ -250,27 +307,39 @@ mod tests {
     fn a_unit_word_of_another_case_is_suggested_only_when_one_unit_spells_it() {
         let units = UnitTable::product();
         assert_eq!(
-            unit_unknown("Ms", &units),
+            unit_unknown("Ms", &units).korean,
             "`Ms`라는 단위는 없다. 밀리초는 `ms`다."
         );
         assert_eq!(
-            unit_unknown("OHM", &units),
+            unit_unknown("OHM", &units).korean,
             "`OHM`라는 단위는 없다. 옴은 `ohm`다."
         );
+        assert_eq!(
+            unit_unknown("Ms", &units).english,
+            "Unknown unit: Ms. Did you mean ms?"
+        );
+        assert_eq!(unit_unknown("MOHM", &units).english, "Unknown unit: MOHM.");
+        assert_eq!(unit_unknown("Volt", &units).english, "Unknown unit: Volt.");
         // `mohm` and `Mohm` both spell `MOHM`: no guess.
-        assert_eq!(unit_unknown("MOHM", &units), "`MOHM`라는 단위는 없다.");
-        assert_eq!(unit_unknown("Volt", &units), "`Volt`라는 단위는 없다.");
+        assert_eq!(
+            unit_unknown("MOHM", &units).korean,
+            "`MOHM`라는 단위는 없다."
+        );
+        assert_eq!(
+            unit_unknown("Volt", &units).korean,
+            "`Volt`라는 단위는 없다."
+        );
     }
 
     #[test]
     fn a_number_without_a_unit_is_shown_with_the_base_unit_of_its_dimension() {
         let units = UnitTable::product();
         assert_eq!(
-            unit_missing(None, &Dimension::Ratio, "5", &units),
+            unit_missing(None, &Dimension::Ratio, "5", &units).korean,
             "이 자리는 비율인데 `5`에 단위가 없다. 아무것도 가정하지 않았다."
         );
         assert_eq!(
-            unit_missing(None, &Dimension::Duration, "5", &units),
+            unit_missing(None, &Dimension::Duration, "5", &units).korean,
             "이 자리는 시간인데 `5`에 단위가 없다. `5s`라고 써라. 아무것도 가정하지 않았다."
         );
     }

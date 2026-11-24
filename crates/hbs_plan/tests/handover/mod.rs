@@ -306,6 +306,7 @@ fn every_later_form_the_parser_types_is_bound_and_only_a_code_command_is_not_sup
             kind: DiagnosticKind(kind.as_str()),
             range: token("handover", &document, *line, text, 1),
             message: String::new(),
+            translation: None,
             data: DiagnosticData::None,
         })
         .collect();

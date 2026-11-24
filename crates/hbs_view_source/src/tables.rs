@@ -136,7 +136,10 @@ pub fn finding_mark_in(lang: hbs_ui::UiLanguage, finding: &Finding) -> Mark {
         range: diagnostic.range.start..diagnostic.range.end,
         style: mark_style(diagnostic.severity),
         label: severity_label_in(lang, diagnostic.severity).into(),
-        message: diagnostic.message.clone().into(),
+        message: diagnostic
+            .message_in(super::model_language(lang))
+            .to_owned()
+            .into(),
         has_fix: offers_fix(finding),
     }
 }
@@ -148,11 +151,19 @@ pub fn completion_menu_item(item: &CompletionItem) -> MenuItem {
     completion_menu_item_in(hbs_ui::UiLanguage::Korean, item)
 }
 pub fn completion_menu_item_in(lang: hbs_ui::UiLanguage, item: &CompletionItem) -> MenuItem {
+    let keyword_help = (item.kind == hbs_workspace::CandidateKind::Keyword)
+        .then(|| {
+            hbs_catalog::KEYWORD_ENTRIES
+                .iter()
+                .find(|entry| entry.keyword.as_str() == item.label.as_ref())
+        })
+        .flatten()
+        .map(|entry| entry.words_in(super::model_language(lang)).1);
     MenuItem {
         label: item.label.to_string().into(),
         detail: None,
-        help: Some(match &item.help {
-            Some(help) => help.to_string().into(),
+        help: Some(match keyword_help.or(item.help.as_deref()) {
+            Some(help) => help.to_owned().into(),
             None => lang.label("Not provided", HELP_NOT_GIVEN).into(),
         }),
         note: crate::strip::item_note_in(lang, &item.pack).map(Into::into),
@@ -183,5 +194,34 @@ pub fn quick_fix_menu_item_in(lang: hbs_ui::UiLanguage, kind: &str) -> MenuItem 
         detail: None,
         help: None,
         note: None,
+    }
+}
+
+#[cfg(test)]
+mod translated_mark {
+    #[test]
+    fn a_parsed_finding_keeps_its_range_and_changes_its_explanation() {
+        let doc = hbs_text::TextDocument::parse(b"test Example\n  strange.command\t1\n").unwrap();
+        let diagnostic = hbs_script::parse(&doc)
+            .diagnostics
+            .into_iter()
+            .find(|d| d.kind.0 == "tab-in-line")
+            .unwrap();
+        let finding = hbs_workspace::Finding {
+            diagnostic,
+            layer: hbs_workspace::CheckLayer::Text,
+            fix: hbs_workspace::FixState::NoFix,
+        };
+        let en = super::finding_mark_in(hbs_ui::UiLanguage::English, &finding);
+        let ko = super::finding_mark_in(hbs_ui::UiLanguage::Korean, &finding);
+        assert_eq!(en.range, ko.range);
+        assert_eq!(
+            en.message.as_ref(),
+            "Replace the tab between tokens with a space. (Quick fix)"
+        );
+        assert_eq!(
+            ko.message.as_ref(),
+            "토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)"
+        );
     }
 }

@@ -8,6 +8,7 @@
 //! parameter with, without the rule of the type file's own units (`unit-foreign`, 16.7), which
 //! is a rule of a type file and not of the grammar.
 
+use crate::findings::wording;
 use std::cmp::Ordering;
 
 use hbs_schema::{
@@ -65,7 +66,10 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::TypeIdInvalid,
                 value.range,
-                format!("타입 id `<이름>@<major>`가 아니다: `{text}`"),
+                wording!(
+                    "Invalid type ID {text}. Expected <name>@<major>.",
+                    "타입 id `<이름>@<major>`가 아니다: `{text}`"
+                ),
             );
         }
         id
@@ -79,7 +83,10 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::EffectUnknown,
                 value.range,
-                format!("제품에 없는 효과 등급 철자다: `{text}`"),
+                wording!(
+                    "Unknown effect class: {text}",
+                    "제품에 없는 효과 등급 철자다: `{text}`"
+                ),
             );
         }
         effect
@@ -92,7 +99,8 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::ExtractUnknown,
                 value.range,
-                format!(
+                wording!(
+                    "Unknown extractor: {}. The supported extractor is number.",
                     "엔진이 아는 추출기가 아니다: `{}`. 아는 추출기는 `number`다",
                     name.as_str()
                 ),
@@ -121,21 +129,27 @@ impl Decoder<'_, '_> {
         if quantity.unit.dimension != Dimension::Duration {
             return Err(Fail::new(
                 CatalogKind::DimensionMismatch,
-                format!("시간이 아니다: `{text}`"),
+                wording!("Invalid duration: {text}", "시간이 아니다: `{text}`"),
             ));
         }
         let nanos = match quantity.to_nanos() {
             Ok(Nanos(0)) => {
                 return Err(Fail::new(
                     CatalogKind::ValueType,
-                    format!("0인 시간이다: `{text}`. 이 자리는 0보다 큰 시간을 받는다"),
+                    wording!(
+                        "Duration must be positive: {text}",
+                        "0인 시간이다: `{text}`. 이 자리는 0보다 큰 시간을 받는다"
+                    ),
                 ));
             }
             Ok(nanos) => nanos,
             Err(_) => {
                 return Err(Fail::new(
                     CatalogKind::ValueType,
-                    format!("ns의 정수배인 0 이상의 시간이 아니다: `{text}`"),
+                    wording!(
+                        "Expected a nonnegative duration in whole nanoseconds: {text}",
+                        "ns의 정수배인 0 이상의 시간이 아니다: `{text}`"
+                    ),
                 ));
             }
         };
@@ -159,7 +173,8 @@ impl Decoder<'_, '_> {
         {
             return Err(Fail::new(
                 CatalogKind::UnitForeign,
-                format!(
+                wording!(
+                    "Unit {} is outside the product units and the units declared by this file.",
                     "단위 `{}`는 제품 단위도 이 파일이 선언한 단위도 아니다",
                     unit.symbol
                 ),
@@ -174,7 +189,10 @@ impl Decoder<'_, '_> {
         let result = match self.units.lookup(symbol) {
             None => Err(Fail::new(
                 CatalogKind::UnitUnknown,
-                format!("단위 표에 없는 철자다: `{symbol}`"),
+                wording!(
+                    "Unknown unit: {symbol}",
+                    "단위 표에 없는 철자다: `{symbol}`"
+                ),
             )),
             Some(unit) => self.foreign(unit).map(|()| unit.clone()),
         };
@@ -204,7 +222,7 @@ impl Decoder<'_, '_> {
                 Some(ValueExpr::Bytes(bytes)) => Ok(Value::Bytes(bytes)),
                 _ => Err(Fail::new(
                     CatalogKind::ValueType,
-                    format!("값의 꼴이 아니다: `{text}`"),
+                    wording!("Invalid value syntax: {text}", "값의 꼴이 아니다: `{text}`"),
                 )),
             };
         }
@@ -303,7 +321,11 @@ impl Decoder<'_, '_> {
             Some(name) if self.declared.tables.lookup(table) == Lookup::Undeclared => {
                 Err(Fail::new(
                     CatalogKind::TwinNameUnknown,
-                    format!("`{}`는 쌍둥이의 표가 아니다", name.as_str()),
+                    wording!(
+                        "{} does not name a twin table.",
+                        "`{}`는 쌍둥이의 표가 아니다",
+                        name.as_str()
+                    ),
                 ))
             }
             Some(name) => Ok(name),
@@ -332,7 +354,10 @@ impl Decoder<'_, '_> {
             if unknown {
                 return Err(Fail::new(
                     CatalogKind::TwinNameUnknown,
-                    format!("`{{{inside}}}`는 이 항목의 인자가 아니다"),
+                    wording!(
+                        "{{{inside}}} is not a parameter of this entry.",
+                        "`{{{inside}}}`는 이 항목의 인자가 아니다"
+                    ),
                 ));
             }
             return Ok(TwinExpr::Param(param));
@@ -360,13 +385,20 @@ impl Decoder<'_, '_> {
         let condition = parse_condition(text).map_err(|found| {
             Fail::new(
                 CatalogKind::ConditionInvalid,
-                format!("조건 문법에 맞지 않는다: `{text}` ({})", found.message),
+                wording!(
+                    |lang| "Invalid condition {text} ({})",
+                    "조건 문법에 맞지 않는다: `{text}` ({})",
+                    found.message_in(lang)
+                ),
             )
         })?;
         let Operand::Bare(left) = &condition.left else {
             return Err(Fail::new(
                 CatalogKind::OperandNotAllowed,
-                format!("타입 파일의 조건은 맨 이름만 읽는다: `{text}`"),
+                wording!(
+                    "Conditions in type files require bare names: {text}",
+                    "타입 파일의 조건은 맨 이름만 읽는다: `{text}`"
+                ),
             ));
         };
         let values: Vec<&ValueExpr> = match &condition.test {
@@ -397,7 +429,10 @@ impl Decoder<'_, '_> {
                 if self.declared.single_level(left) == Lookup::Undeclared {
                     return Err(Fail::new(
                         CatalogKind::MemberUnknown,
-                        format!("`{left}`는 이 타입의 값 하나짜리 레벨 읽기가 아니다"),
+                        wording!(
+                            "{left} is not a single-value level reading of this type.",
+                            "`{left}`는 이 타입의 값 하나짜리 레벨 읽기가 아니다"
+                        ),
                     ));
                 }
             }
@@ -406,7 +441,10 @@ impl Decoder<'_, '_> {
                     if self.declared.var(name) == Lookup::Undeclared {
                         return Err(Fail::new(
                             CatalogKind::TwinNameUnknown,
-                            format!("`{name}`는 쌍둥이의 상태 변수나 입력이 아니다"),
+                            wording!(
+                                "{name} is not a twin state variable or input.",
+                                "`{name}`는 쌍둥이의 상태 변수나 입력이 아니다"
+                            ),
                         ));
                     }
                 }
@@ -487,7 +525,8 @@ fn type_word_text(text: &str, place: TypePlace, units: &UnitTable) -> Result<Val
     let other_only = || {
         Fail::new(
             CatalogKind::ValueType,
-            format!(
+            wording!(
+                "Invalid type {text}. Use unit for a quantity and values for an enumeration.",
                 "이 자리의 `type`은 양과 열거가 아닌 타입이다(양은 `unit`, 열거는 `values`로 쓴다): `{text}`"
             ),
         )
@@ -523,7 +562,7 @@ fn type_word_text(text: &str, place: TypePlace, units: &UnitTable) -> Result<Val
     }
     Err(Fail::new(
         CatalogKind::ValueType,
-        format!("타입 낱말이 아니다: `{text}`"),
+        wording!("Unknown type name: {text}", "타입 낱말이 아니다: `{text}`"),
     ))
 }
 
@@ -534,15 +573,21 @@ fn quantity_text(text: &str, units: &UnitTable) -> Result<Quantity, Fail> {
         Ok(quantity) => Ok(quantity),
         Err(QuantityParseError::UnitMissing) => Err(Fail::new(
             CatalogKind::UnitMissing,
-            format!("단위가 없는 양이다: `{text}`"),
+            wording!(
+                "Quantity lacks a unit: {text}",
+                "단위가 없는 양이다: `{text}`"
+            ),
         )),
         Err(QuantityParseError::UnitUnknown { symbol }) => Err(Fail::new(
             CatalogKind::UnitUnknown,
-            format!("단위 표에 없는 철자다: `{symbol}`"),
+            wording!(
+                "Unknown unit: {symbol}",
+                "단위 표에 없는 철자다: `{symbol}`"
+            ),
         )),
         Err(QuantityParseError::Number(_) | QuantityParseError::Trailing { .. }) => Err(Fail::new(
             CatalogKind::ValueType,
-            format!("양이 아니다: `{text}`"),
+            wording!("Invalid quantity: {text}", "양이 아니다: `{text}`"),
         )),
     }
 }
@@ -558,7 +603,11 @@ fn typed_literal(
     let mismatch = || {
         Fail::new(
             CatalogKind::ValueType,
-            format!("선언된 타입의 값이 아니다: {}", written(value)),
+            wording!(
+                |lang| "Value does not match the declared type: {}",
+                "선언된 타입의 값이 아니다: {}",
+                written(value, lang)
+            ),
         )
     };
     match value {
@@ -643,13 +692,19 @@ fn range_text(
     if !ordered {
         return Err(Fail::new(
             CatalogKind::ValueType,
-            "순서가 없는 타입의 인자에는 범위를 쓸 수 없다".to_owned(),
+            wording!(
+                "Unordered parameter types cannot have ranges.",
+                "순서가 없는 타입의 인자에는 범위를 쓸 수 없다"
+            ),
         ));
     }
     let invalid = || {
         Fail::new(
             CatalogKind::RangeInvalid,
-            format!("범위 `\"<아래> .. <위>\"`가 아니다: `{text}`"),
+            wording!(
+                "Invalid range {text}. Expected \"<low> .. <high>\".",
+                "범위 `\"<아래> .. <위>\"`가 아니다: `{text}`"
+            ),
         )
     };
     let mut ends = text.split(" .. ");
@@ -672,12 +727,18 @@ fn range_text(
     match order(&low, &high) {
         Some(Ordering::Greater) => Err(Fail::new(
             CatalogKind::RangeOrder,
-            format!("범위의 아래 끝이 위 끝보다 크다: `{text}`"),
+            wording!(
+                "Lower endpoint exceeds upper endpoint: {text}",
+                "범위의 아래 끝이 위 끝보다 크다: `{text}`"
+            ),
         )),
         Some(_) => Ok((low, high)),
         None => Err(Fail::new(
             CatalogKind::ValueType,
-            format!("범위의 두 끝을 견줄 수 없다: `{text}`"),
+            wording!(
+                "Range endpoints cannot be compared: {text}",
+                "범위의 두 끝을 견줄 수 없다: `{text}`"
+            ),
         )),
     }
 }
@@ -687,7 +748,10 @@ fn enumeration(inner: &str) -> Result<Vec<Name>, Fail> {
     if inner.is_empty() {
         return Err(Fail::new(
             CatalogKind::ValueType,
-            "열거에 낱말이 없다. 열거는 낱말을 하나 이상 받는다".to_owned(),
+            wording!(
+                "An enumeration requires at least one word.",
+                "열거에 낱말이 없다. 열거는 낱말을 하나 이상 받는다"
+            ),
         ));
     }
     let mut words: Vec<Name> = Vec::new();
@@ -702,7 +766,10 @@ fn enumeration(inner: &str) -> Result<Vec<Name>, Fail> {
     match twice {
         Some(word) => Err(Fail::new(
             CatalogKind::MemberDuplicate,
-            format!("열거 낱말 `{word}`가 두 번 나온다"),
+            wording!(
+                "Duplicate enumeration word: {word}",
+                "열거 낱말 `{word}`가 두 번 나온다"
+            ),
         )),
         None => Ok(words),
     }
@@ -711,23 +778,27 @@ fn enumeration(inner: &str) -> Result<Vec<Name>, Fail> {
 fn not_a_name(text: &str) -> Fail {
     Fail::new(
         CatalogKind::NameInvalid,
-        format!("이름이 아니다: `{text}`. 이름은 [A-Za-z_][A-Za-z0-9_]*이다"),
+        wording!(
+            "Invalid name {text}. Expected [A-Za-z_][A-Za-z0-9_]*.",
+            "이름이 아니다: `{text}`. 이름은 [A-Za-z_][A-Za-z0-9_]*이다"
+        ),
     )
 }
 
 fn value_form(text: &str) -> Fail {
     Fail::new(
         CatalogKind::ValueType,
-        format!("값의 꼴이 아니다: `{text}`"),
+        wording!("Invalid value syntax: {text}", "값의 꼴이 아니다: `{text}`"),
     )
 }
 
 fn literal_kind(kind: &TreeKind) -> Fail {
     Fail::new(
         CatalogKind::ValueType,
-        format!(
+        wording!(
+            |lang| "Expected a string, Boolean or integer, found {}.",
             "이 자리는 문자열, 참거짓, 정수를 받는다. 쓴 값: {}",
-            written(kind)
+            written(kind, lang)
         ),
     )
 }
@@ -735,7 +806,8 @@ fn literal_kind(kind: &TreeKind) -> Fail {
 fn not_a_type_condition(text: &str) -> Fail {
     Fail::new(
         CatalogKind::ValueType,
-        format!(
+        wording!(
+            "Type-file conditions require a bare name and a comparable literal or range: {text}",
             "타입 파일의 조건은 맨 이름을 수, 양, 낱말, 정수, 글, 바이트와 견주거나 그 범위로 본다: `{text}`"
         ),
     )

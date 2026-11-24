@@ -159,6 +159,7 @@ fn the_edit_functions_answer_with_their_bodies() {
     );
     assert_eq!(format(&document, &script), Ok(Vec::new()));
     let foreign = Diagnostic {
+        translation: None,
         severity: Severity::Warning,
         layer: Layer::Structure,
         kind: DiagnosticKind("window-not-attached"),

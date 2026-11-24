@@ -2,6 +2,8 @@
 //! checks every key of the schema makes before its value is read: the TOML kind of the
 //! value and the form of a name.
 
+pub(crate) use hbs_schema::{human_text as wording, language::LocalizedText as Wording};
+
 use hbs_schema::{
     Diagnostic, DiagnosticData, DiagnosticKind, Name, Severity, TreeEntry, TreeKind, TreeTable,
     TreeValue,
@@ -22,7 +24,7 @@ struct Found {
     /// For `key-missing`: the place of the missing key among the keys of its table, so that
     /// two missing keys of one table come in the order of the table of keys. 0 otherwise.
     missing_place: u8,
-    message: String,
+    message: Wording,
 }
 
 /// The one finding a value has, before it is reported on the value's range. A value read in
@@ -31,11 +33,11 @@ struct Found {
 #[derive(Debug)]
 pub(crate) struct Fail {
     pub(crate) kind: CatalogKind,
-    pub(crate) message: String,
+    pub(crate) message: Wording,
 }
 
 impl Fail {
-    pub(crate) fn new(kind: CatalogKind, message: String) -> Fail {
+    pub(crate) fn new(kind: CatalogKind, message: Wording) -> Fail {
         Fail { kind, message }
     }
 
@@ -87,7 +89,7 @@ pub(crate) fn slots<'t, const N: usize>(table: &'t TreeTable, keys: [&str; N]) -
 
 impl Findings {
     /// One finding of `kind` on `range`.
-    pub(crate) fn report(&mut self, kind: CatalogKind, range: ByteRange, message: String) {
+    pub(crate) fn report(&mut self, kind: CatalogKind, range: ByteRange, message: Wording) {
         self.found.push(Found {
             kind,
             range,
@@ -114,12 +116,16 @@ impl Findings {
 
     /// `key-missing` on `table`: the key, or the one key of a group, at `place` among the
     /// keys of the table is absent.
-    pub(crate) fn missing(&mut self, table: &TreeTable, place: u8, keys: &str) {
+    pub(crate) fn missing(&mut self, table: &TreeTable, place: u8, keys: Wording) {
         self.found.push(Found {
             kind: CatalogKind::KeyMissing,
             range: table.range,
             missing_place: place,
-            message: format!("이 표에 있어야 하는 키가 없다: {keys}"),
+            message: wording!(
+                |lang| "Missing required key: {0}",
+                "이 표에 있어야 하는 키가 없다: {0}",
+                keys.text(lang)
+            ),
         });
     }
 
@@ -137,11 +143,15 @@ impl Findings {
         self.found
             .into_iter()
             .map(|found| Diagnostic {
+                translation: Some((
+                    hbs_schema::language::Language::English,
+                    found.message.english.into(),
+                )),
                 severity: Severity::Error,
                 layer: found.kind.layer(),
                 kind: DiagnosticKind(found.kind.as_str()),
                 range: found.range,
-                message: found.message,
+                message: found.message.korean,
                 data: DiagnosticData::None,
             })
             .collect()
@@ -153,7 +163,11 @@ impl Findings {
             self.report(
                 CatalogKind::KeyUnknown,
                 entry.key_range,
-                format!("이 표가 받지 않는 키다: `{}`", entry.key),
+                wording!(
+                    "Unknown key in this table: {}",
+                    "이 표가 받지 않는 키다: `{}`",
+                    entry.key
+                ),
             );
         }
     }
@@ -167,7 +181,7 @@ impl Findings {
         key: &str,
     ) -> Option<&'t TreeEntry> {
         if entry.is_none() {
-            self.missing(table, place, &format!("`{key}`"));
+            self.missing(table, place, Wording::same(format!("`{key}`")));
         }
         entry
     }
@@ -177,7 +191,8 @@ impl Findings {
         self.report(
             CatalogKind::KeyConflict,
             entry.key_range,
-            format!(
+            wording!(
+                "{} conflicts with the earlier key {kept} in this table.",
                 "`{}`는 앞에 쓰인 `{kept}`와 한 표에 함께 쓸 수 없다",
                 entry.key
             ),
@@ -189,7 +204,7 @@ impl Findings {
         match &value.kind {
             TreeKind::Text(text) => Some(text),
             other => {
-                self.wrong_kind(value.range, "문자열을", other);
+                self.wrong_kind(value.range, wording!("a string", "문자열을"), other);
                 None
             }
         }
@@ -200,7 +215,7 @@ impl Findings {
         match &value.kind {
             TreeKind::Table(table) => Some(table),
             other => {
-                self.wrong_kind(value.range, "표를", other);
+                self.wrong_kind(value.range, wording!("a table", "표를"), other);
                 None
             }
         }
@@ -211,7 +226,7 @@ impl Findings {
         match &value.kind {
             TreeKind::Array(items) => Some(items),
             other => {
-                self.wrong_kind(value.range, "배열을", other);
+                self.wrong_kind(value.range, wording!("an array", "배열을"), other);
                 None
             }
         }
@@ -222,7 +237,10 @@ impl Findings {
         self.report(
             CatalogKind::ValueType,
             range,
-            "비어 있다. 이 자리는 항목을 하나 이상 받는다".to_owned(),
+            wording!(
+                "At least one entry is required.",
+                "비어 있다. 이 자리는 항목을 하나 이상 받는다"
+            ),
         );
     }
 
@@ -233,7 +251,10 @@ impl Findings {
             self.report(
                 CatalogKind::NameInvalid,
                 range,
-                format!("이름이 아니다: `{text}`. 이름은 [A-Za-z_][A-Za-z0-9_]*이다"),
+                wording!(
+                    "Invalid name {text}. Expected [A-Za-z_][A-Za-z0-9_]*.",
+                    "이름이 아니다: `{text}`. 이름은 [A-Za-z_][A-Za-z0-9_]*이다"
+                ),
             );
         }
         name
@@ -251,23 +272,32 @@ impl Findings {
         self.name(text, value.range)
     }
 
-    fn wrong_kind(&mut self, range: ByteRange, wanted: &str, found: &TreeKind) {
+    fn wrong_kind(&mut self, range: ByteRange, wanted: Wording, found: &TreeKind) {
         self.report(
             CatalogKind::ValueType,
             range,
-            format!("이 자리는 {wanted} 받는다. 쓴 값: {}", written(found)),
+            wording!(
+                |lang| "Expected {0}, found {1}.",
+                "이 자리는 {0} 받는다. 쓴 값: {1}",
+                wanted.text(lang),
+                written(found, lang)
+            ),
         );
     }
 }
 
 /// What a value is, for a message: a scalar as it reads, a table or an array by its kind.
-pub(crate) fn written(kind: &TreeKind) -> String {
+pub(crate) fn written(kind: &TreeKind, lang: hbs_schema::language::Language) -> String {
     match kind {
-        TreeKind::Text(text) => format!("문자열 `{text}`"),
-        TreeKind::Integer(number) => format!("정수 `{number}`"),
-        TreeKind::Bool(value) => format!("참거짓 `{value}`"),
+        TreeKind::Text(text) => hbs_schema::human_format!(lang, "string {text}", "문자열 `{text}`"),
+        TreeKind::Integer(number) => {
+            hbs_schema::human_format!(lang, "integer {number}", "정수 `{number}`")
+        }
+        TreeKind::Bool(value) => {
+            hbs_schema::human_format!(lang, "Boolean {value}", "참거짓 `{value}`")
+        }
         TreeKind::Other { raw } => format!("`{raw}`"),
-        TreeKind::Array(_) => "배열".to_owned(),
-        TreeKind::Table(_) => "표".to_owned(),
+        TreeKind::Array(_) => lang.label("array", "배열").to_owned(),
+        TreeKind::Table(_) => lang.label("table", "표").to_owned(),
     }
 }

@@ -261,6 +261,7 @@ fn out_of_range_token_is_written_then_the_supplied_diagnostic_is_visible(cx: &mu
             kind: hbs_schema::DiagnosticKind("limit-exceeded"),
             range: span(&after.text, "17 V"),
             message: "hand limit finding".into(),
+            translation: None,
             data: hbs_schema::DiagnosticData::None,
         },
         layer: hbs_workspace::CheckLayer::Bench,

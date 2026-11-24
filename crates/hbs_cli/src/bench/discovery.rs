@@ -27,9 +27,19 @@ pub(crate) fn discover(
             &installed
         }
     };
-    let id = TypeName::new(&query.driver)
-        .ok_or_else(|| error(format!("드라이버 식별자: {}", query.driver)))?;
-    let name = Name::new("inventory").ok_or_else(|| error("탐색 연결 이름"))?;
+    let id = TypeName::new(&query.driver).ok_or_else(|| {
+        error(hbs_schema::human_text!(
+            "Driver identifier: {}",
+            "드라이버 식별자: {}",
+            query.driver
+        ))
+    })?;
+    let name = Name::new("inventory").ok_or_else(|| {
+        error(hbs_schema::human_text!(
+            "Invalid discovery connection name",
+            "탐색 연결 이름"
+        ))
+    })?;
     let package = DriverPackage::select(
         &name,
         &id,
@@ -44,9 +54,11 @@ pub(crate) fn discover(
         .iter()
         .any(|t| t.as_str() == query.transport)
     {
-        return Err(error(format!(
+        return Err(error(hbs_schema::human_text!(
+            "Driver {} does not declare transport {}",
             "드라이버 {}에서 선언하지 않은 전송 {}",
-            query.driver, query.transport
+            query.driver,
+            query.transport
         )));
     }
     let mut host = EndpointHost::new();
@@ -81,7 +93,8 @@ pub(crate) fn discover(
             )
         })?;
         if !body.unknown_fields.is_empty() {
-            return Err(error(format!(
+            return Err(error(hbs_schema::human_text!(
+                "Could not interpret discovery response: {}",
                 "탐색 응답을 해석할 수 없음: {}",
                 message.raw()
             )));
@@ -100,7 +113,10 @@ pub(crate) fn discover(
             }
         });
         if found.issues.len() > device::CANDIDATES_MAX {
-            return Err(error("탐색 진단 개수 상한 초과"));
+            return Err(error(hbs_schema::human_text!(
+                "Discovery diagnostic count exceeds the limit",
+                "탐색 진단 개수 상한 초과"
+            )));
         }
         Ok(found)
     })();
@@ -113,7 +129,13 @@ pub(crate) fn discover(
             hbs_rpc::Reaped::StillRunning => "driver_still_running".into(),
             hbs_rpc::Reaped::Failed(e) => e.detail,
         };
-        super::line(err, format!("탐색 드라이버 종료 · {detail}"))?;
+        super::line(
+            err,
+            crate::console_format!(
+                "Discovery driver exited · {detail}",
+                "탐색 드라이버 종료 · {detail}"
+            ),
+        )?;
         return answer.and(Err(CliError::BenchRequest(
             control::ErrorKind::Io,
             Some(detail),

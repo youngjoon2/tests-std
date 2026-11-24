@@ -633,6 +633,7 @@ fn part_lines(plan: &Plan) -> Vec<u32> {
 fn expected(built: &Built, finding: &Finding) -> Diagnostic {
     let stage_one = KINDS.iter().any(|(kind, _)| *kind == finding.kind);
     Diagnostic {
+        translation: None,
         severity: if stage_one {
             severity(finding.kind)
         } else {

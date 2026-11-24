@@ -35,7 +35,14 @@ pub(super) fn convert(doc: &TextDocument, reg: &Registry) -> Result<String, Vec<
     }
     let script = hbs_script::parse(doc);
     for d in &script.diagnostics {
-        w.fail(w.line(d.range.start), Reason::Syntax, &d.message)
+        let line = w.line(d.range.start);
+        w.fail(line, Reason::Syntax, &d.message);
+        if let Some(finding) = w.errors.last_mut() {
+            finding.translated = d
+                .translation
+                .as_ref()
+                .map(|(lang, s)| (*lang, s.to_string()));
+        }
     }
     let mut previous = None;
     for n in &script.nodes {

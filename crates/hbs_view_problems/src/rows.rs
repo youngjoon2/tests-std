@@ -68,7 +68,20 @@ impl Input {
                     severity: diagnostic.severity,
                     layer: f.layer,
                     kind: Arc::from(diagnostic.kind.0),
-                    message: Arc::from(diagnostic.message.lines().next().unwrap_or("")),
+                    message: Arc::from(
+                        diagnostic
+                            .message_in(match lang {
+                                hbs_ui::UiLanguage::English => {
+                                    hbs_schema::language::Language::English
+                                }
+                                hbs_ui::UiLanguage::Korean => {
+                                    hbs_schema::language::Language::Korean
+                                }
+                            })
+                            .lines()
+                            .next()
+                            .unwrap_or(""),
+                    ),
                     line: u32::try_from(pos.line).map_err(|_| {
                         ProblemsError::Unavailable(
                             lang.label("Line number is too large", "줄 번호가 너무 큼")

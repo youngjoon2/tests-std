@@ -301,6 +301,7 @@ pub fn excerpts_of(problem: &PartProblem) -> Vec<Option<Excerpt>> {
 #[test]
 fn every_load_problem_about_content_makes_its_excerpt_from_its_own_bytes() {
     let finding = |start: usize, end: usize| Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: Layer::Structure,
         kind: DiagnosticKind("value-type"),

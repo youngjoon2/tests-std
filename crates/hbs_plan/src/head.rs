@@ -417,6 +417,12 @@ impl<'a> Binder<'a> {
                         name.range,
                         DiagnosticData::None,
                     );
+                    let english = format!(
+                        "{}: {reason}",
+                        diagnostic.message_in(hbs_schema::language::Language::English)
+                    );
+                    diagnostic.translation =
+                        Some((hbs_schema::language::Language::English, english.into()));
                     diagnostic.message = format!("{}: {reason}", diagnostic.message);
                     self.findings.push(0, diagnostic);
                 }

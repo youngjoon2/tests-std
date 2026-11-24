@@ -2,6 +2,7 @@
 //! outputs, `[reading.<r>]` with its fields and parameters, and `[stream.<s>]`, at the root
 //! and in the groups.
 
+use crate::findings::wording;
 use hbs_schema::{
     EffectClass, Name, Origin, TreeEntry, TreeKind, TreeTable, TreeValue, Unit, ValueType,
 };
@@ -166,7 +167,8 @@ impl Decoder<'_, '_> {
                 decoder.findings.report(
                     CatalogKind::MemberUnknown,
                     value.range,
-                    format!(
+                    wording!(
+                        "confirmed_by names a reading that is not a level of this type: {}",
                         "`confirmed_by`의 `{}`는 이 타입의 레벨 읽기가 아니다",
                         reading.as_str()
                     ),
@@ -185,7 +187,8 @@ impl Decoder<'_, '_> {
                 decoder.findings.report(
                     CatalogKind::MemberUnknown,
                     value.range,
-                    format!(
+                    wording!(
+                        "released_by names an action outside this type: {}",
                         "`released_by`의 `{}`는 이 타입의 동작이 아니다",
                         release.as_str()
                     ),
@@ -268,8 +271,7 @@ impl Decoder<'_, '_> {
                     self.findings.report(
                         CatalogKind::EffectSideUnknown,
                         value.range,
-                        "`safe = \"none\"`인 타입에는 안전 쪽이 없어서 안전 쪽에 따른 효과를 쓸 수 없다"
-                            .to_owned(),
+                        wording!("A type with safe = \"none\" cannot declare a safe-side effect.", "`safe = \"none\"`인 타입에는 안전 쪽이 없어서 안전 쪽에 따른 효과를 쓸 수 없다"),
                     );
                     return None;
                 }
@@ -282,9 +284,10 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     value.range,
-                    format!(
+                    wording!(
+                        |lang| "Expected a string or table, found {}.",
                         "이 자리는 문자열이나 표를 받는다. 쓴 값: {}",
-                        crate::findings::written(other)
+                        crate::findings::written(other, lang)
                     ),
                 );
                 None
@@ -299,7 +302,10 @@ impl Decoder<'_, '_> {
             (declared.reading_of_class(name, Class::Level) == Lookup::Undeclared).then(|| {
                 (
                     CatalogKind::FreshUnknown,
-                    format!("`{name}`는 이 타입의 레벨 읽기가 아니다"),
+                    wording!(
+                        "{name} is not a level reading of this type.",
+                        "`{name}`는 이 타입의 레벨 읽기가 아니다"
+                    ),
                 )
             })
         })
@@ -316,8 +322,7 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     value.range,
-                    format!(
-                        "시간 성질 낱말이 아니다: `{other}`. 낱말은 `immediate`, `blocks`, `device_timed`, `uninterruptible`이다"
+                    wording!("Unknown timing class {other}. Expected immediate, blocks, device_timed or uninterruptible.", "시간 성질 낱말이 아니다: `{other}`. 낱말은 `immediate`, `blocks`, `device_timed`, `uninterruptible`이다"
                     ),
                 );
                 return None;
@@ -362,7 +367,11 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::ParamUnknown,
                 entry.value.range,
-                format!("`{}`는 이 동작의 시간 인자가 아니다", param.as_str()),
+                wording!(
+                    "{} is not a duration parameter of this action.",
+                    "`{}`는 이 동작의 시간 인자가 아니다",
+                    param.as_str()
+                ),
             );
         }
         Some(Some(param))
@@ -396,8 +405,7 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::PrimaryConflict,
                     *range,
-                    "주 인자는 멤버마다 하나이고, 같은 값 타입의 다른 인자가 없어야 한다"
-                        .to_owned(),
+                    wording!("Only one parameter per member can be primary and its type must be unique among the parameters.", "주 인자는 멤버마다 하나이고, 같은 값 타입의 다른 인자가 없어야 한다"),
                 );
             }
         }
@@ -474,9 +482,10 @@ impl Decoder<'_, '_> {
                     self.findings.report(
                         CatalogKind::ValueType,
                         entry.value.range,
-                        format!(
+                        wording!(
+                            |lang| "Expected a Boolean, found {}.",
                             "이 자리는 참거짓을 받는다. 쓴 값: {}",
-                            crate::findings::written(other)
+                            crate::findings::written(other, lang)
                         ),
                     );
                     None
@@ -534,7 +543,10 @@ impl Decoder<'_, '_> {
                     self.findings.report(
                         CatalogKind::ValueType,
                         entry.value.range,
-                        format!("쓰기 너비가 너무 크다: `{bytes}`"),
+                        wording!(
+                            "Write width exceeds its limit: {bytes}",
+                            "쓰기 너비가 너무 크다: `{bytes}`"
+                        ),
                     );
                     None
                 }
@@ -543,9 +555,10 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     entry.value.range,
-                    format!(
+                    wording!(
+                        |lang| "Expected a positive byte count, found {}.",
                         "이 자리는 1 이상의 정수(바이트 수)를 받는다. 쓴 값: {}",
-                        crate::findings::written(other)
+                        crate::findings::written(other, lang)
                     ),
                 );
                 None
@@ -576,7 +589,11 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::FieldUnknown,
                 entry.value.range,
-                format!("`{}`는 이 읽기의 필드가 아니다", field.as_str()),
+                wording!(
+                    "Unknown field of this reading: {}",
+                    "`{}`는 이 읽기의 필드가 아니다",
+                    field.as_str()
+                ),
             );
         }
         Some(Some(field))
@@ -590,7 +607,8 @@ impl Decoder<'_, '_> {
                 decoder.findings.report(
                     CatalogKind::LimitKindUndeclared,
                     value.range,
-                    format!(
+                    wording!(
+                        "Undeclared limit kind in limit_kinds: {}",
                         "한계 종류 `{}`는 `limit_kinds`에 선언되지 않았다",
                         limit.as_str()
                     ),
@@ -675,7 +693,8 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::KeyConflict,
                     entry.key_range,
-                    format!(
+                    wording!(
+                        "A derived reading cannot use {}. Its extractor supplies the value.",
                         "파생 읽기(`from`, `extract`)에는 `{}`를 쓸 수 없다. 값은 추출기가 낸다",
                         entry.key
                     ),
@@ -687,7 +706,10 @@ impl Decoder<'_, '_> {
                 table,
                 [unit, values, type_word, field],
                 READING_GROUP_PLACE,
-                "`unit`, `values`, `type`, `field` 가운데 하나",
+                wording!(
+                    "one of unit, values, type or field",
+                    "`unit`, `values`, `type`, `field` 가운데 하나"
+                ),
             )
         };
         let unit = unit.map(|entry| self.unit(&entry.value));
@@ -782,7 +804,8 @@ impl Decoder<'_, '_> {
                     self.findings.report(
                         CatalogKind::MemberUnknown,
                         entry.value.range,
-                        format!(
+                        wording!(
+                            "from does not name an event reading of this type: {}",
                             "`from`의 `{}`는 이 타입의 사건 읽기가 아니다",
                             reading.as_str()
                         ),
@@ -842,7 +865,11 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::FieldUnknown,
                 entry.value.range,
-                format!("`{}`는 이 읽기의 필드가 아니다", field.as_str()),
+                wording!(
+                    "Unknown field of this reading: {}",
+                    "`{}`는 이 읽기의 필드가 아니다",
+                    field.as_str()
+                ),
             );
         }
         Some(Some(field))
@@ -876,7 +903,10 @@ impl Decoder<'_, '_> {
             (words.lookup(word) == Lookup::Undeclared).then(|| {
                 (
                     CatalogKind::WordUnknown,
-                    format!("`{word}`는 이 필드의 `values`에 없다"),
+                    wording!(
+                        "{word} is absent from this field's values.",
+                        "`{word}`는 이 필드의 `values`에 없다"
+                    ),
                 )
             })
         })
@@ -889,7 +919,7 @@ impl Decoder<'_, '_> {
         table: &TreeTable,
         group: [Option<&'t TreeEntry>; N],
         place: u8,
-        missing: &str,
+        missing: crate::findings::Wording,
     ) -> Kept<'t> {
         let mut written: Vec<&TreeEntry> = group.into_iter().flatten().collect();
         written.sort_by_key(|entry| entry.key_range.start);
@@ -929,7 +959,10 @@ impl Decoder<'_, '_> {
             table,
             [unit, values, type_word],
             0,
-            "`unit`, `values`, `type` 가운데 하나",
+            wording!(
+                "one of unit, values or type",
+                "`unit`, `values`, `type` 가운데 하나"
+            ),
         );
         let unit = unit.map(|entry| self.unit(&entry.value));
         let words = values.map(|entry| self.words(&entry.value));
@@ -979,7 +1012,8 @@ impl Decoder<'_, '_> {
                 decoder.findings.report(
                     CatalogKind::MemberUnknown,
                     value.range,
-                    format!(
+                    wording!(
+                        "records does not name an event reading of this type: {}",
                         "`records`의 `{}`는 이 타입의 사건 읽기가 아니다",
                         reading.as_str()
                     ),
@@ -1015,7 +1049,10 @@ impl Decoder<'_, '_> {
                 self.findings.report(
                     CatalogKind::ValueType,
                     value.range,
-                    format!("읽기 등급 낱말이 아니다: `{other}`. 낱말은 `level`, `event`다"),
+                    wording!(
+                        "Unknown reading class {other}. Expected level or event.",
+                        "읽기 등급 낱말이 아니다: `{other}`. 낱말은 `level`, `event`다"
+                    ),
                 );
                 None
             }
@@ -1030,7 +1067,10 @@ impl Decoder<'_, '_> {
             self.findings.report(
                 CatalogKind::OriginUnknown,
                 value.range,
-                format!("제품에 없는 출처 철자다: `{text}`"),
+                wording!(
+                    "Unknown origin: {text}",
+                    "제품에 없는 출처 철자다: `{text}`"
+                ),
             );
         }
         origin

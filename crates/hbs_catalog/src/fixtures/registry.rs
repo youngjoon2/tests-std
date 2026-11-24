@@ -419,6 +419,7 @@ pub fn registry_unit_conflict() -> Registry {
         problem: PartProblem::Findings {
             file: TYPE_FILE.to_owned(),
             diagnostics: vec![Diagnostic {
+                translation: None,
                 severity: Severity::Error,
                 layer: Layer::Syntax,
                 kind: DiagnosticKind("unit-unknown"),

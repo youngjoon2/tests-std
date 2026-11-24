@@ -1041,6 +1041,7 @@ mod tests {
         let document = TextDocument::parse(b"uses supply main\nmain.set voltage=20V\n").unwrap();
         let input = Digest::new(&format!("sha256:{}", "c".repeat(64))).unwrap();
         let finding = |data: DiagnosticData| Diagnostic {
+            translation: None,
             severity: Severity::Error,
             layer: Layer::Binding,
             kind: DiagnosticKind("limit-exceeded"),

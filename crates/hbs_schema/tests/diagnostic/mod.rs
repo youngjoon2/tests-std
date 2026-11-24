@@ -41,6 +41,7 @@ fn layers_have_their_spellings() {
 /// `limit-exceeded` on bytes 30..33, with the limit it names.
 fn finding() -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: Layer::Binding,
         kind: DiagnosticKind("limit-exceeded"),
@@ -57,9 +58,10 @@ fn finding() -> Diagnostic {
 }
 
 #[test]
-fn the_message_is_not_part_of_the_equality() {
+fn presentation_words_in_either_language_are_outside_diagnostic_identity() {
     let reworded = Diagnostic {
         message: "another wording".to_owned(),
+        translation: Some((hbs_schema::language::Language::Korean, "다른 문구".into())),
         ..finding()
     };
     assert_eq!(finding(), reworded);
@@ -158,6 +160,7 @@ fn a_decoded_result_compares_its_value_and_its_findings() {
     // The findings compare as findings do: without their wording.
     let reworded = Diagnostic {
         message: "another wording".to_owned(),
+        translation: Some((hbs_schema::language::Language::Korean, "다른 문구".into())),
         ..finding()
     };
     assert_eq!(
@@ -204,6 +207,7 @@ fn a_hint_has_its_spelling_and_is_a_severity_of_its_own() {
         assert_ne!(Severity::Hint.as_str(), other.as_str());
     }
     let hint = Diagnostic {
+        translation: None,
         severity: Severity::Hint,
         ..finding()
     };

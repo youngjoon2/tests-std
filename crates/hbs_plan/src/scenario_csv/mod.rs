@@ -50,6 +50,7 @@ pub struct Refusal {
     pub original: String,
     pub reason: Reason,
     pub detail: String,
+    pub translated: Option<(Language, String)>,
 }
 impl Refusal {
     fn new(line: usize, original: &str, reason: Reason, detail: impl Into<String>) -> Self {
@@ -58,6 +59,7 @@ impl Refusal {
             original: original.into(),
             reason,
             detail: detail.into(),
+            translated: None,
         }
     }
     pub fn label(&self, language: Language) -> String {
@@ -74,7 +76,12 @@ impl Refusal {
         };
         format!(
             "{} · {word} ({reason}: {}) · {}",
-            self.line, self.detail, self.original
+            self.line,
+            self.translated
+                .as_ref()
+                .filter(|(l, _)| *l == language)
+                .map_or(self.detail.as_str(), |(_, s)| s.as_str()),
+            self.original
         )
     }
 }

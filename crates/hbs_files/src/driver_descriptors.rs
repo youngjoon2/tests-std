@@ -184,6 +184,7 @@ fn parse(name: &str, input: &InputFile, problems: &mut Vec<PartProblem>) -> Opti
 
 fn diagnostic(kind: DescriptorKind, range: ByteRange, message: String) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: kind.layer(),
         kind: DiagnosticKind(kind.as_str()),

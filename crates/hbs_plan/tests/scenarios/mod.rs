@@ -120,6 +120,7 @@ fn limit_static_has_its_note_on_20v_keeps_the_set_and_does_not_run() {
     let range = ByteRange { start: 95, end: 98 };
     assert_eq!(document.text(range), Some("20V"));
     let expected = Diagnostic {
+        translation: None,
         severity: Severity::Error,
         layer: Layer::Binding,
         kind: DiagnosticKind("limit-exceeded"),
@@ -166,6 +167,7 @@ fn token(document: &TextDocument, line: usize, text: &str) -> ByteRange {
 
 fn binding(kind: PlanKind, severity: Severity, range: ByteRange) -> Diagnostic {
     Diagnostic {
+        translation: None,
         severity,
         layer: Layer::Binding,
         kind: DiagnosticKind(kind.as_str()),

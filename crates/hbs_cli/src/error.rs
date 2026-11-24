@@ -24,7 +24,7 @@ pub enum CliError {
     },
     BenchRequest(hbs_wire::control::ErrorKind, Option<String>),
     MachineHost {
-        detail: String,
+        detail: hbs_schema::language::LocalizedText,
         control: Option<(hbs_wire::control::ErrorKind, String)>,
     },
     Machine(Box<hbs_machine_store::read::StoreError>),

@@ -180,7 +180,13 @@ impl Drive<'_, '_, '_> {
             .routes
             .iter()
             .find(|r| r.role == *role)
-            .ok_or_else(|| error(format!("역할 {}의 열린 장비 없음", role.as_str())))
+            .ok_or_else(|| {
+                error(hbs_schema::human_text!(
+                    "No open device for role {}",
+                    "역할 {}의 열린 장비 없음",
+                    role.as_str()
+                ))
+            })
     }
     fn drive(&mut self) -> Result<(), CliError> {
         loop {
@@ -257,7 +263,12 @@ impl Drive<'_, '_, '_> {
                     human_requested: false,
                     permit: self.bound.permit.clone(),
                     fingerprint: self.bound.session.fingerprint.clone(),
-                    utc_seconds: i64::try_from(seconds).map_err(|_| error("UTC 범위 초과"))?,
+                    utc_seconds: i64::try_from(seconds).map_err(|_| {
+                        error(hbs_schema::human_text!(
+                            "UTC is out of range",
+                            "UTC 범위 초과"
+                        ))
+                    })?,
                     approve_unreadable_protection: Vec::new(),
                     approve_unverified_safety: Vec::new(),
                 };
@@ -449,7 +460,12 @@ impl Drive<'_, '_, '_> {
                     Output::Live(live) => live
                         .running
                         .as_mut()
-                        .ok_or_else(|| error("실행 없는 첨부 기록"))?
+                        .ok_or_else(|| {
+                            error(hbs_schema::human_text!(
+                                "Attachment record without a run",
+                                "실행 없는 첨부 기록"
+                            ))
+                        })?
                         .store
                         .append_attachment(&handle, &body)
                         .map_err(CliError::Store),
@@ -516,7 +532,12 @@ impl Drive<'_, '_, '_> {
                     .targets
                     .iter()
                     .find(|(d, _)| *d == channel.device)
-                    .ok_or_else(|| error("통전 기록부의 열기 target 없음"))?;
+                    .ok_or_else(|| {
+                        error(hbs_schema::human_text!(
+                            "Energization ledger has no open target",
+                            "통전 기록부의 열기 target 없음"
+                        ))
+                    })?;
                 let energize = matches!(
                     change,
                     hbs_engine::JournalChange::Intend(hbs_engine::JournalIntent::Energize(_))
@@ -631,7 +652,12 @@ impl Drive<'_, '_, '_> {
                     .streams
                     .iter()
                     .find(|(s, _)| *s == stream)
-                    .ok_or_else(|| error("장벽의 구독 없음"))?
+                    .ok_or_else(|| {
+                        error(hbs_schema::human_text!(
+                            "No subscription for the barrier",
+                            "장벽의 구독 없음"
+                        ))
+                    })?
                     .1
                     .clone();
                 let subscription = self
@@ -640,7 +666,12 @@ impl Drive<'_, '_, '_> {
                     .subscriptions(&name)
                     .map_err(CliError::Link)?
                     .of(stream)
-                    .ok_or_else(|| error("장벽의 구독 id 없음"))?
+                    .ok_or_else(|| {
+                        error(hbs_schema::human_text!(
+                            "No subscription ID for the barrier",
+                            "장벽의 구독 id 없음"
+                        ))
+                    })?
                     .into();
                 self.control(
                     name,
@@ -649,7 +680,12 @@ impl Drive<'_, '_, '_> {
                     now,
                 )?;
             }
-            other => return Err(error(format!("벤치 세션에 맞지 않는 엔진 요청: {other:?}"))),
+            other => {
+                return Err(error(hbs_schema::human_text!(
+                    "Unsupported engine request in this bench session: {other:?}",
+                    "벤치 세션에 맞지 않는 엔진 요청: {other:?}"
+                )));
+            }
         }
         Ok(())
     }
@@ -664,7 +700,12 @@ impl Drive<'_, '_, '_> {
         let Some(ticket) = self.sent(sent, true)? else {
             return Ok(());
         };
-        let ticket = ticket.ok_or_else(|| error("응답 식별자 없음"))?;
+        let ticket = ticket.ok_or_else(|| {
+            error(hbs_schema::human_text!(
+                "Response ID missing",
+                "응답 식별자 없음"
+            ))
+        })?;
         self.pending.push(Pending {
             ticket,
             device: name,
@@ -824,7 +865,10 @@ impl Drive<'_, '_, '_> {
                     return Ok(());
                 }
                 let Some(index) = self.pending.iter().position(|p| p.ticket == ticket) else {
-                    return Err(error("요청 없는 장비 응답"));
+                    return Err(error(hbs_schema::human_text!(
+                        "Device response without a request",
+                        "요청 없는 장비 응답"
+                    )));
                 };
                 let item = self.pending.remove(index);
                 let at = TimeSpan {
@@ -932,7 +976,12 @@ impl Drive<'_, '_, '_> {
                             at,
                         }
                     }
-                    _ => return Err(error("잘못 묶인 장비 응답")),
+                    _ => {
+                        return Err(error(hbs_schema::human_text!(
+                            "Device response does not match its request",
+                            "잘못 묶인 장비 응답"
+                        )));
+                    }
                 };
                 self.input(input)?;
             }
