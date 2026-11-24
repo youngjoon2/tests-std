@@ -85,7 +85,7 @@ impl Session {
                 };
                 return Ok(Some(mcp::failure(
                     None,
-                    Fault::new(code, title).detail(json!({"excerpt":error.excerpt})),
+                    Fault::new(code, title).with_excerpt(&error.excerpt),
                 )));
             }
         };
