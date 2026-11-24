@@ -216,3 +216,45 @@ fn the_native_driver_uses_the_test_dll_and_issues_the_saved_halt_once_on_eof() {
         assert_eq!(lines.lines().filter(|l| *l == "init").count(), 1, "{lines}");
     }
 }
+
+#[test]
+fn debugger_state_vector_checks_both_readings_and_closes_dll() {
+    if hbs_testkit::supervise(
+        "native::debugger_state_vector_checks_both_readings_and_closes_dll",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("trace32-test.events");
+    fs::write(&journal, []).unwrap();
+    let mut peer = start(&pack);
+    let vector = include_str!("../../../../conformance/debugger@1.vectors");
+    let body = vector
+        .trim_end()
+        .strip_prefix("hbs-vectors 1\nvector|debugger_state|debugger@1|base|*\nhandshake|1\nopen\ncheck-open\n")
+        .unwrap()
+        .strip_suffix("\nclose\nend")
+        .unwrap();
+    for (index, check) in body.lines().collect::<Vec<_>>().chunks(3).enumerate() {
+        let [action, reading, "twin"] = check else {
+            panic!("incomplete vector checkpoint: {check:?}")
+        };
+        let verb = action.strip_prefix("invoke|verb|").unwrap();
+        let name = reading.strip_prefix("invoke|reading|").unwrap();
+        assert_eq!(name, "state");
+        let id = 4 + 2 * index as u32;
+        invoke(&mut peer, id, verb, "{}");
+        reply(&mut peer, id, item(RPC, "invoke_done"));
+        invoke(&mut peer, id + 1, name, "{}");
+        reply(&mut peer, id + 1, item(OPS, "base_state"));
+    }
+    send(&mut peer, 20, "device.close", item(RPC, "device_d1"));
+    reply(&mut peer, 20, item(RPC, "empty_result"));
+    assert_eq!(peer.finish().exit_code, Some(0));
+    assert_eq!(
+        fs::read_to_string(journal).unwrap(),
+        "init\nstate 2\nstate 2\nstate 2\nhalt\nstate 2\nstate 2\nexit\n"
+    );
+}

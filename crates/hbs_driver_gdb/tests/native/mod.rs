@@ -187,3 +187,52 @@ fn adapter_uses_hand_rsp_for_state_and_runs_only_its_saved_halt_on_idle_or_pendi
         }
     }
 }
+
+#[test]
+fn debugger_state_vector_checks_both_readings_and_closes_rsp() {
+    if hbs_testkit::supervise(
+        "native::debugger_state_vector_checks_both_readings_and_closes_rsp",
+        LIMITS,
+    ) == Role::Supervisor
+    {
+        return;
+    }
+    let pack = pack();
+    let journal = pack.dir.join("base-vector.journal");
+    let remote = hbs_testkit::loopback_peer(
+        vec![
+            exchange(b"$?#3f", b"+$S05#b8"),
+            exchange(b"+$?#3f", b"+$S05#b8"),
+            exchange(b"+\x03", b"$S02#b5"),
+            exchange(b"+$?#3f", b"+$S02#b5"),
+        ],
+        &journal,
+        LIMITS.case,
+    );
+    let mut peer = start(&pack, remote.port());
+    let vector = include_str!("../../../../conformance/debugger@1.vectors");
+    let body = vector
+        .trim_end()
+        .strip_prefix("hbs-vectors 1\nvector|debugger_state|debugger@1|base|*\nhandshake|1\nopen\ncheck-open\n")
+        .unwrap()
+        .strip_suffix("\nclose\nend")
+        .unwrap();
+    for (index, check) in body.lines().collect::<Vec<_>>().chunks(3).enumerate() {
+        let [action, reading, "twin"] = check else {
+            panic!("incomplete vector checkpoint: {check:?}")
+        };
+        let verb = action.strip_prefix("invoke|verb|").unwrap();
+        let name = reading.strip_prefix("invoke|reading|").unwrap();
+        assert_eq!(name, "state");
+        let id = 4 + 2 * index as u32;
+        invoke(&mut peer, id, verb, "{}");
+        reply(&mut peer, id, item(RPC, "invoke_done"));
+        invoke(&mut peer, id + 1, name, "{}");
+        reply(&mut peer, id + 1, item(RSP, "base_state"));
+    }
+    send(&mut peer, 20, "device.close", item(RPC, "device_d1"));
+    reply(&mut peer, 20, item(RPC, "empty_result"));
+    assert_eq!(peer.finish().exit_code, Some(0));
+    remote.finish();
+    check_peer(&journal, b"$?#3f+$?#3f+\x03+$?#3f+");
+}

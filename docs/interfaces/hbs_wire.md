@@ -1312,3 +1312,16 @@ S3-C2f r2의 형식은 `hbs-lines 1 record` 뒤 사건 한 줄씩이다(record 2
 ### 팩 관리자
 
 pack.manage의 inspect는 명시한 폴더의 매니페스트와 나열한 파일을 고정해 id·판·다이제스트와 실제 argv, 통신 수단, 라이선스, 검증 수준, 해시 범위 밖, 샌드박스 유무를 반환한다. install·enable·disable·develop은 표시한 id·판·해시를 다시 읽어 일치를 확인한다. 허용과 개발 중 지정에는 사람이 입력한 팩 id가 필요하다. 폴더 설치는 선택한 사용자 자리의 새 판에만 게시한다. 프로젝트의 개발 중 지정은 그 프로젝트 안에서만 유효하며 무인 허가에 쓸 수 없다. 판정 76.3에 따라 압축 파일은 거부한다. [손 대화록](../../fixtures/s5/control/pack-management.transcript)
+
+## 33. 5단계 끝에서 동결한 묶음 D와 제어 통로 추가분
+
+묶음 D의 기준은 32절의 네 요청과 그 답이다. 기존 묶음 A~C의 판과 손 대화록은 그대로다. 아래 확인 범위는 각 통로에서 직접 관찰한 내용이다.
+
+| 통로 | 손 기준 (`fixtures/s5/control/`) | 확인한 소비자와 경계 |
+|---|---|---|
+| `command.run`, `host.invoke`, `host.wait`, `host.record` | `command.transcript`, `bench-command.transcript`, `command-values.lines`, `command-checks.lines` | 제품 벤치 호스트와 감독한 코드 명령 자식이 한 실행 안에서 네 요청을 주고받는다. 호스트가 내보낸 역할과 답 번호, 실제 루프백의 읽기 바이트, 측정값·단위·원천, 주석에 측정 출처가 없는지를 검사한다. 관찰과 다른 출력을 측정이라고 답하면 거부한다. |
+| `run.debug_start`, `run.debug_control`, `run.debug_changed` | `debug-session.transcript`, `debug-cycle.transcript`, `virtual-pause.lines` | 제품 클라이언트와 실제 시뮬레이션 엔진에서 호출 직전 중단, step-in, 낡은 토큰의 continue 거부, stop과 제어 EOF 뒤 기록 끝 상태를 관찰한다. step-over, step-out, pause, keep-paused, replace-breakpoints, 유효한 continue의 전체 상태 조합은 순수 엔진·모델 표가 근거다. 벤치의 유지 기한은 주입한 엔진 시계로 확인한다. |
+| `bench.observe`, `bench.monitor`, `bench.manual` | `observe.transcript`, `manual.transcript`, `manual-scope.transcript`, `manual-results.cases`, `manual.lines` | 상주 호스트의 구독 응답과 스트림, 배선 역할의 유휴 읽기·쓰기·거부, 직접 선택한 끝점의 한계와 기록을 실제 제어 통로에서 확인한다. 중단점에서 수동 개입할 때 다음 원문 줄을 실행하지 않는 동작과 응답 유실은 엔진 시험이 확인한다. |
+| `pack.manage` | `pack-management.transcript` | 상주 호스트에 inspect·develop·disable을 보내 바뀐 해시·입력한 id·프로젝트 자리를 검사한다. install·enable의 저장 내용과 허용 해제는 제품 서비스와 scratch 파일시스템 시험이 근거다. |
+
+실장비에서의 디버거 제어와 벤더 DLL·Python 인터프리터의 동작은 소유자 확인 필요다. 장비 검증 전 공개 프로토콜 안정 선언은 소유자 몫이다. 이후 선택 멤버나 메서드를 더할 때는 기존 바이트를 유지하고 새 손 기준과 소비자를 함께 등록한다.

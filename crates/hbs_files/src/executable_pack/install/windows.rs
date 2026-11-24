@@ -3,17 +3,16 @@ use crate::executable_pack::{pin, pin_parents};
 use ::windows::Win32::{
     Foundation::HANDLE,
     Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_DISPOSITION_INFO, FILE_RENAME_INFO, FileDispositionInfo,
-        FileRenameInfo, GetFileInformationByHandle, SetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_DISPOSITION_INFO, FileDispositionInfo,
+        GetFileInformationByHandle, SetFileInformationByHandle,
     },
 };
 use std::{
     collections::BTreeMap,
     fs::{File, OpenOptions},
     io::Write,
-    mem::{offset_of, size_of},
+    mem::size_of,
     os::windows::{
-        ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
         io::AsRawHandle,
     },
@@ -163,7 +162,10 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
     })();
     // The Windows directory rename requires its descendants to be closed.
     drop(handles);
-    if let Err(reason) = prepared.and_then(|()| rename(&stage, &target)) {
+    if let Err(reason) = prepared.and_then(|()| {
+        crate::rename_handle_no_replace(&stage, &target)
+            .map_err(|e| format!("팩 판 폴더 게시 · {e}"))
+    }) {
         for (path, dir, id) in owned.into_iter().rev() {
             let mut ancestors = Vec::new();
             let parent = path.parent().ok_or("팩 경로 없음")?;
@@ -184,37 +186,4 @@ pub(super) fn publish(files: &Files, user: &Path) -> Result<PathBuf, String> {
         return Err(reason);
     }
     Ok(target)
-}
-fn rename(file: &File, target: &Path) -> Result<(), String> {
-    let name: Vec<u16> = target.as_os_str().encode_wide().collect();
-    let bytes = name
-        .len()
-        .checked_mul(2)
-        .and_then(|n| n.checked_add(offset_of!(FILE_RENAME_INFO, FileName)))
-        .and_then(|n| u32::try_from(n).ok())
-        .ok_or("팩 설치 경로 길이 초과")?;
-    let mut storage = vec![
-        0usize;
-        (bytes as usize)
-            .max(size_of::<FILE_RENAME_INFO>())
-            .div_ceil(size_of::<usize>())
-    ];
-    let ptr = storage.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    // SAFETY: storage is pointer-aligned, zero-initialized, and contains space
-    // for the fixed fields plus the entire UTF-16 name. No replacement is allowed.
-    unsafe {
-        (*ptr).FileNameLength = (name.len() * 2) as u32;
-        std::ptr::copy_nonoverlapping(
-            name.as_ptr(),
-            std::ptr::addr_of_mut!((*ptr).FileName).cast::<u16>(),
-            name.len(),
-        );
-        SetFileInformationByHandle(
-            HANDLE(file.as_raw_handle()),
-            FileRenameInfo,
-            ptr.cast(),
-            bytes,
-        )
-    }
-    .map_err(|e| format!("팩 판 폴더 게시 · {e}"))
 }

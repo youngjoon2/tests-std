@@ -68,3 +68,26 @@ fn install_refuses_windows_aliases_and_directory_traversal_before_opening_the_me
     assert!(Files::for_install(&root).unwrap_err().contains("파일 경로"));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn pack_publication_preserves_each_aligned_unicode_destination_and_refuses_collisions() {
+    let root = hbs_testkit::scratch_dir("install-unicode");
+    let source = root.join("example");
+    fs::create_dir(&source).unwrap();
+    manifest(&source, &["notes.bin".into()]).unwrap();
+    fs::write(source.join("notes.bin"), b"listed").unwrap();
+    let pack = Files::for_install(&source).unwrap();
+    for n in 0..4 {
+        let user = root.join(format!("사용자🧪{}", "x".repeat(n)));
+        let target = user.join("example").join("1.0.0");
+        assert_eq!(pack.install_to(&user).unwrap(), target);
+        let member = target.join("notes.bin");
+        assert_eq!(fs::read(&member).unwrap(), b"listed");
+        fs::write(&member, b"existing").unwrap();
+        assert!(pack.install_to(&user).is_err());
+        assert_eq!(fs::read(&member).unwrap(), b"existing");
+    }
+    drop(pack);
+    fs::remove_dir_all(root).unwrap();
+}
