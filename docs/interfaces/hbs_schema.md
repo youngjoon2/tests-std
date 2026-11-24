@@ -869,3 +869,7 @@ TreeBuilder::new("tree_example", TEXT)
 - `DiagnosticData::File { input }`: `role-conflict`의 앞 파일, 곧 실행의 역할을 묶은 파일의 다이제스트(`hbs_plan.md` 4.11절).
 - 모양 바뀜: 없다. `DiagnosticData`는 `#[non_exhaustive]`이고 갈래가 늘었을 뿐이다. 이 크레이트 밖에서 그 열거를 가리는 `match`는 모두 와일드카드 갈래를 가진다(`hbs_plan` `src/render.rs`, `hbs_cli` `src/run.rs`와 `src/diagnostic.rs`). `hbs_cli`의 둘은 지금의 갈래를 모두 이름으로 가리고, 와일드카드는 뒤 계약이 더할 갈래의 자리다(`hbs_record::RefusedAbout`, `hbs_cli.md` 7.3절). G 차선 크레이트는 이 열거를 가리지 않는다.
 - 시험: `tests/diagnostic/`의 `the_role_of_a_safe_order_and_an_earlier_file_are_part_of_the_equality`(역할 이름, 프로필, 다이제스트가 같음에 든다. `SafeOrder`는 `Profile`과 다르다).
+
+## 화면과 명령줄의 언어
+
+`language::Language`는 `en`과 `ko`를 해석하고 기본값은 영어다. `Phrase`는 영어와 한국어의 비지 않은 문구 한 쌍을 담는다. `StatusWord`는 UX 3절 두 표의 낱말을 의미별로 식별하고, 두 언어에서 같은 의미를 표시한다. 이 표시 선택은 문서·계획·전송·기록의 값에 들어가지 않는다.

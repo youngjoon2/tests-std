@@ -27,12 +27,13 @@ const UX: &str = include_str!("../../../../../docs/spec/ux.md");
 enum Kind {
     Path,
     Mode,
+    Language,
     Px(u32),
 }
 
 /// The settings, hand-copied from `quality-rules.md` 2: key, row, the name in the table, and
 /// what the value is.
-const ROWS: [(SettingKey, u8, &str, Kind); 8] = [
+const ROWS: [(SettingKey, u8, &str, Kind); 9] = [
     (
         SettingKey::ClaudePath,
         2,
@@ -71,6 +72,7 @@ const ROWS: [(SettingKey, u8, &str, Kind); 8] = [
         "Codex의 CLI 실행 파일 경로",
         Kind::Path,
     ),
+    (SettingKey::Language, 10, "화면 언어", Kind::Language),
 ];
 
 /// The rows of the settings table of `quality-rules.md` 2: number and the other cells.
@@ -126,7 +128,7 @@ fn the_settings_types_are_comparable_values() {
 /// The copy test of `SETTING_KEYS`: the keys in row order, the file keys of this contract,
 /// the rows; `index` is the position and `is_path` the five path rows.
 #[test]
-fn setting_keys_are_the_eight_settings_in_row_order() {
+fn setting_keys_are_the_nine_settings_in_row_order() {
     assert_eq!(
         SETTING_KEYS,
         [
@@ -138,6 +140,7 @@ fn setting_keys_are_the_eight_settings_in_row_order() {
             (SettingKey::UiFontSize, "ui_font_size", 7),
             (SettingKey::ContentFontSize, "content_font_size", 8),
             (SettingKey::CodexCliPath, "codex_cli_path", 9),
+            (SettingKey::Language, "language", 10),
         ]
     );
     for (position, (key, _, row)) in SETTING_KEYS.into_iter().enumerate() {
@@ -153,7 +156,7 @@ fn setting_keys_are_the_eight_settings_in_row_order() {
 fn setting_keys_are_the_rows_of_the_quality_rules_table() {
     let rows = table_rows();
     let numbers: Vec<u8> = rows.iter().map(|(number, _)| *number).collect();
-    assert_eq!(numbers, (1..=9).collect::<Vec<u8>>());
+    assert_eq!(numbers, (1..=10).collect::<Vec<u8>>());
     assert!(rows[0].1[0].starts_with("(없앰"), "{:?}", rows[0]);
     for ((key, row, name, kind), (listed, _, listed_row)) in ROWS.into_iter().zip(SETTING_KEYS) {
         assert_eq!((key, row), (listed, listed_row));
@@ -174,6 +177,11 @@ fn setting_keys_are_the_rows_of_the_quality_rules_table() {
                     default.is_some_and(|default| cells[2].starts_with(&default)),
                     "row {row}: {cells:?}"
                 );
+            }
+            Kind::Language => {
+                assert_eq!(cells[1], "`en` / `ko`");
+                assert_eq!(cells[2], "`en`. 영어");
+                assert_eq!(cells[3], "즉시");
             }
             Kind::Px(default) => {
                 assert_eq!(cells[1], "정수 px", "row {row}");
@@ -276,6 +284,7 @@ fn a_new_settings_service_has_read_nothing(cx: &mut TestAppContext) {
                 PathUse::NotAPathKey,
                 PathUse::NotAPathKey,
                 path_error,
+                PathUse::NotAPathKey,
             ],
             unknown: Arc::from([]),
         }

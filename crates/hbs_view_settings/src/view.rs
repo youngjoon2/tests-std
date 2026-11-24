@@ -154,7 +154,13 @@ impl Focusable for SettingsView {
 }
 
 /// The three words of the theme mode as the combo box's candidates, in their order (49.5).
-fn mode_candidates() -> Vec<ComboBoxCandidate> {
+fn word_candidates(control: SettingsControl) -> Vec<ComboBoxCandidate> {
+    if control == SettingsControl::Language {
+        return hbs_workspace::Language::ALL
+            .into_iter()
+            .map(|language| ComboBoxCandidate::new(language.code(), language.code()))
+            .collect();
+    }
     THEME_MODE_WORDS
         .iter()
         .map(|(_, word)| ComboBoxCandidate::new(*word, *word))
@@ -213,13 +219,13 @@ impl SettingsView {
         for (index, item) in SETTINGS_ITEMS.iter().enumerate() {
             let tab = TAB_ITEMS + TAB_PER_ITEM * index as isize;
             let (combo, input) = match item.control {
-                SettingsControl::Mode => {
+                SettingsControl::Mode | SettingsControl::Language => {
                     let combo = cx.new(|cx| {
                         ComboBox::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
                     });
                     fixed(
                         combo.update(cx, |combo, cx| {
-                            combo.set_candidates("", mode_candidates(), cx)
+                            combo.set_candidates("", word_candidates(item.control), cx)
                         }),
                         "mode words",
                     );
@@ -617,7 +623,11 @@ impl SettingsView {
                 let placed = *value == self.controls[index].placed;
                 fixed(
                     combo.update(cx, |combo, cx| {
-                        let answered = combo.set_candidates(value.clone(), mode_candidates(), cx);
+                        let answered = combo.set_candidates(
+                            value.clone(),
+                            word_candidates(self.controls[index].item.control),
+                            cx,
+                        );
                         // A text the view placed opens no list.
                         if placed {
                             combo.close(cx);
@@ -730,19 +740,12 @@ impl SettingsView {
         if file_reason(&self.snapshot.file).is_some() {
             return;
         }
-        let Some(mode) = THEME_MODE_WORDS
-            .iter()
-            .find(|(_, word)| *word == id.as_ref())
-            .map(|(mode, _)| *mode)
-        else {
+        let control = self.controls[index].item.control;
+        let Ok(change @ Send::Set(_)) = parse_text(control, id) else {
             return;
         };
         let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
-        let answer = self.ask(
-            self.controls[index].item.key,
-            Send::Set(SettingValue::Mode(mode)),
-            cx,
-        );
+        let answer = self.ask(self.controls[index].item.key, change, cx);
         self.answered(index, answer, text, window, cx);
     }
 

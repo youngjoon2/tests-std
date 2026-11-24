@@ -34,6 +34,7 @@ fn token(value: &SettingValue) -> String {
         format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
     };
     match value {
+        SettingValue::Language(l) => text(l.code()),
         SettingValue::Mode(mode) => match THEME_MODE_WORDS.iter().find(|(m, _)| m == mode) {
             Some((_, word)) => text(word),
             None => panic!("no word for {mode:?}"),
@@ -207,6 +208,7 @@ fn each_write_leaves_the_value_it_asked_for() {
         match (&case.change, after.root.get(key)) {
             (SetChange::Set(value), Some(entry)) => {
                 let written = match (&entry.value.kind, value) {
+                    (TreeKind::Text(word), SettingValue::Language(l)) => word == l.code(),
                     (TreeKind::Integer(n), SettingValue::Px(px)) => *n == i128::from(*px),
                     (TreeKind::Text(word), SettingValue::Mode(mode)) => {
                         THEME_MODE_WORDS.iter().any(|(m, w)| m == mode && w == word)

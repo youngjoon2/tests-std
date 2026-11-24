@@ -217,6 +217,11 @@ fn decoded(key: SettingKey, bytes: &[u8], value: &TreeValue) -> SettingState {
         fault,
     };
     match (key, &value.kind) {
+        (SettingKey::Language, TreeKind::Text(word)) => match word.as_str() {
+            "en" => SettingState::Set(SettingValue::Language(hbs_workspace::Language::English)),
+            "ko" => SettingState::Set(SettingValue::Language(hbs_workspace::Language::Korean)),
+            _ => invalid(SettingFault::UnknownLanguage),
+        },
         (SettingKey::ThemeMode, TreeKind::Text(word)) => {
             match THEME_MODE_WORDS
                 .iter()

@@ -86,6 +86,7 @@ fn assert_drive_fits(name: &str, key: SettingKey, drive: Drive, change: &SetChan
                     ][index]
                 }) == Some(*mode)
             }
+            SettingValue::Language(language) => text == language.code(),
             SettingValue::Px(px) => text.parse::<u32>().ok() == Some(*px),
             SettingValue::Path(path) => text == &**path,
         },
@@ -556,5 +557,34 @@ fn a_key_written_as_a_table_is_not_stored_and_says_why(cx: &mut TestAppContext) 
         )]
     );
     assert_eq!(h.scratch().settings_bytes().as_deref(), Some(&before[..]));
+    h.finish();
+}
+
+#[gpui::test]
+fn language_picker_changes_only_its_root_key_and_default_keeps_invalid_raw_text(
+    cx: &mut TestAppContext,
+) {
+    let initial = b"# Keep this comment.\r\nlanguage = 'xx' # old\r\nextra = 3\r\n";
+    let mut h = SettingsHarness::new(cx, Some(initial));
+    h.draw();
+    assert_eq!(h.snapshot().language(), hbs_workspace::Language::English);
+    let invalid = item(&mut h, SettingKey::Language);
+    assert!(
+        invalid
+            .lines
+            .iter()
+            .any(|line| line.text.contains("'xx'") && line.text.contains("en, ko"))
+    );
+    assert_eq!(invalid.field, empty(Some("en")));
+    assert_eq!(h.scratch().settings_bytes().as_deref(), Some(&initial[..]));
+    enter(&mut h, SettingKey::Language, "ko");
+    assert_eq!(h.snapshot().language(), hbs_workspace::Language::Korean);
+    assert_eq!(
+        h.scratch().settings_bytes().as_deref(),
+        Some(&b"# Keep this comment.\r\nlanguage = \"ko\" # old\r\nextra = 3\r\n"[..])
+    );
+    press(&mut h, SettingKey::Language, Part::Reset);
+    assert_eq!(h.snapshot().language(), hbs_workspace::Language::English);
+    assert_eq!(item(&mut h, SettingKey::Language).field, empty(Some("en")));
     h.finish();
 }

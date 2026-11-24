@@ -158,7 +158,7 @@ fn every_language_key_row_is_a_row_of_reference_12_6_or_13_7_or_ours_where_they_
 #[test]
 fn the_stale_word_is_the_word_of_the_freshness_axis_of_ux_3() {
     let table = spec_table(UX, "## 3. 상태 낱말").unwrap();
-    assert_eq!(table.header, ["축", "라벨", "근거"]);
+    assert_eq!(table.header, ["축", "라벨", "English", "근거"]);
     let freshness = table
         .rows
         .iter()

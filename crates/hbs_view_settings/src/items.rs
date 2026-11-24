@@ -1,4 +1,4 @@
-//! The two categories and the eight items of the settings window (`ux.md` 11; S2-CG plan 7.3
+//! The two categories and the nine items of the settings window (`ux.md` 11; S2-CG plan 7.3
 //! items 1 and 2; `quality-rules.md` 2).
 
 use hbs_workspace::SettingKey;
@@ -24,6 +24,7 @@ pub enum SettingsControl {
     /// The theme mode: the kit's combo box over the three words of
     /// `hbs_workspace::THEME_MODE_WORDS`.
     Mode,
+    Language,
     /// A font size: a numeric text input with a minus and a plus button.
     FontSize,
     /// An agent path: a text input.
@@ -47,10 +48,17 @@ pub struct SettingsItem {
 
 const CODEX_NOTE: &str = "Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다.";
 
-/// The eight items in the order the window shows them: the category 모양 first, then
+/// The nine items in the order the window shows them: the category 모양 first, then
 /// 에이전트, each in the order of `ux.md` 11 (theme mode, UI font size, content font size;
 /// Claude, Codex `node.exe`, entry file and CLI, Copilot).
-pub const SETTINGS_ITEMS: [SettingsItem; 8] = [
+pub const SETTINGS_ITEMS: [SettingsItem; 9] = [
+    SettingsItem {
+        key: SettingKey::Language,
+        category: SettingsCategory::Appearance,
+        control: SettingsControl::Language,
+        label: "화면 언어",
+        note: "비었으면 en. 영어로 표시한다.",
+    },
     SettingsItem {
         key: SettingKey::ThemeMode,
         category: SettingsCategory::Appearance,
@@ -112,14 +120,15 @@ pub const SETTINGS_ITEMS: [SettingsItem; 8] = [
 /// The item of `key` in [`SETTINGS_ITEMS`]. Every key has exactly one.
 pub fn settings_item(key: SettingKey) -> &'static SettingsItem {
     let index = match key {
-        SettingKey::ThemeMode => 0,
-        SettingKey::UiFontSize => 1,
-        SettingKey::ContentFontSize => 2,
-        SettingKey::ClaudePath => 3,
-        SettingKey::CodexNodePath => 4,
-        SettingKey::CodexEntryPath => 5,
-        SettingKey::CodexCliPath => 6,
-        SettingKey::CopilotPath => 7,
+        SettingKey::Language => 0,
+        SettingKey::ThemeMode => 1,
+        SettingKey::UiFontSize => 2,
+        SettingKey::ContentFontSize => 3,
+        SettingKey::ClaudePath => 4,
+        SettingKey::CodexNodePath => 5,
+        SettingKey::CodexEntryPath => 6,
+        SettingKey::CodexCliPath => 7,
+        SettingKey::CopilotPath => 8,
     };
     &SETTINGS_ITEMS[index]
 }

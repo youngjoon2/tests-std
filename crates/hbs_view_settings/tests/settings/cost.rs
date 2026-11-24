@@ -16,7 +16,11 @@ fn worded(frame: &SettingsFrame) -> (*const u8, *const u8) {
         .iter()
         .find(|banner| banner.kind == BannerKind::InvalidValues)
         .unwrap();
-    let line = frame.items[0]
+    let line = frame
+        .items
+        .iter()
+        .find(|item| item.key == hbs_workspace::SettingKey::ThemeMode)
+        .unwrap()
         .lines
         .iter()
         .find(|line| line.kind == ItemLineKind::Invalid)
