@@ -1032,3 +1032,12 @@ ADR 0038 커밋 뒤 main 전체 gate에서 `hbstudio`의 `run::stage_five::break
 8. **`--lang`(E 계약 4).** 받는 자리를 계약에 적고, 그 자리 밖이나 하위 명령(`engine` 등)에서 말없이 다른 언어가 되지 않게 한다(C-F2의 `hbs --lang en engine`).
 9. **용어집(E 계약 3).** `docs/spec/glossary.md`는 S47-X 범위 안이다. S7-D가 고친 행은 그대로 둔다. 그 파일의 "주도 세션이 고친다" 글은 병합 때 주도 세션이 고친다.
 10. **주도 세션 몫(병합 때).** ACC-7.1의 예외 목록(`names.json`의 `about`, `tools/README.md`, gate의 `legacy/` 예외, 남은 `stageEndCrates`)은 병합 뒤 작은 꾸러미로 비운다. `legacy\`를 말하는 범위 밖 문서(`docs/architecture/overview.md`, `interfaces.md`, `dependencies.md`), 설계 16장 UC-7.6의 측정 명령, release 측정, 상태 칸, 전송 키 목록(`excerpt`, `offset`, `tools`), 사용자 설명서의 7단계 판.
+
+## 92. 7단계 병합 기록 (2026-11-25)
+
+1. **병합.** 수정 회차(`fix-7.md`, 판정 91) 끝 커밋 `da58762`를 주도 세션이 차이를 읽고(A-F4의 상태 시간선 거부, D-F1의 정지 승인 규칙과 그 시험을 직접 읽음) main 사본의 핵심 gate로 돌린 뒤(PASS) `--no-ff`로 병합했다: main `fe3a27d`. 재검토는 없다(ADR 0026).
+2. **병합 몫.** 전송 키 `excerpt`·`offset`·`tools`(87.4), ux 3절의 실행 종료 원인(제안 표시를 지움). Codex가 요청한 새 낱말(CSV 거부 이유, 읽기 전용, 형식을 고르세요, 대상 파일이 이미 있음 등)은 고정 어휘가 아니라 화면 라벨로 둔다: ux 3절의 두 표는 선언된 고정 어휘와 같아야 한다(`hbs_schema`의 시험이 대조한다. 첫 단계 끝 gate가 그 시험에서 실패해 표에서 뺐다, `e85ff8f`→`6f167e8`). 등록부 3.6, NM-1, fixtures 안내, 용어집의 고치는 주체(91.9). 그 전에 S7-T(gate의 폴더 예외 없앰, `2507b38`)와 문서 몫(`78281db`, `f0d783b`, AGENTS Instruction-Rev 16)을 넣었다.
+3. **단계 끝.** `-Mode full -StageEnd` PASS(`target\lead\s7-main-stageend2.log`, 단계 표지 0, 부분 표지 0, `stageEndCrates` 빈 목록). main `6f167e8` push.
+4. **단계 시나리오.** 디버그 빌드의 `hbs.exe`와 std 팩으로 `fixtures/s2/example`의 `s1_boot.hbt`를 시뮬레이션 실행: `[Simulation run] Passed: Power-on boot check`, 종료 0. 그 기록을 `hbs export --format junit`과 `csv`로 내보냄(종료 0, 판정 `pass`, 검사 2, 원천 `simulated`). `--lang ko`로 내보낸 CSV는 바이트가 같고 사람용 출력만 한국어다(`target\lead\s7-scenario\`).
+5. **release 측정(ACC-7.2, UC-7.6).** `.\tools\cargo.ps1 run --release -p hbstudio --all-features --example studio_measure`, 커밋 `6f167e8`, 200표본·예열 10, 측정 전 CPU 부하 6%(다른 cargo 없음, 읽기만 하는 에이전트 하나), 창 없는 GPUI 시험 플랫폼의 CPU 측 시간(`target\lead\s7-release-measure.log`). R1 p95 최대 1.688 ms·p99 최대 1.857 ms(목표 8·16.7), R2 최대 4.898 ms(16.7), R3 최대 75.151 ms(150, 다이어그램과 단계 카드), R4 열기 57.510 ms(100)·첫 프레임 11.986 ms(500), R5 p99 3.656 ms. CSV 변환(4,999 슬롯) `.hbt`→CSV p99 13.547 ms. 모두 목표 안이다. 실제 창·GPU·IME는 소유자 확인 필요다.
+6. **남은 것.** 화면 글 대조에서 영어 짝이 없는 글이 남았다(찾기 막대, 파일 찾기, 하위 보기 이름, 탭 띠 툴팁, 설정 창의 안전 상태로 등): 후속 꾸러미 S7-LANG2(G `g2`)로 닫는다(ACC-7.5). 사용자 설명서 7단계 판(CSV 형식 장, 화면 글 대조표). 소유자 몫: 6·7단계 화면 확인표, 실장비 확인표(ACC-7.3), 공개 안정 선언(ACC-7.4).
