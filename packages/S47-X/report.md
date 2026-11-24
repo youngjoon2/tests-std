@@ -1,6 +1,6 @@
 # S47-X 보고
-- rev: 15 | package: S47-X | status: 6-RF단계 진행 중
-- branch: pkg/S47-X | 지금 단계: 6-RF | 마지막 커밋: d793800fff2bdeccba120ab2bcb9df92dc0ce0ef | gate: PASS
+- rev: 15 | package: S47-X | status: 7단계 진행 중
+- branch: pkg/S47-X | 지금 단계: 7 | 마지막 커밋: 4df7aa94aba723dd7936d4cf3cdfef8807614772 | gate: PASS
 
 6단계 구현과 S6-END 핵심 gate를 마쳤다. 판정 85절대로 7단계의 남은 행을 진행한다.
 
@@ -139,3 +139,4 @@
 | S6-RF A-F2 E-F4 C-F1 C-F2 C-F3 C-F4 D-F5 | f191f551f04d8b786830e9a02b7110781fb51ad4 | PASS | 재분석 표지·하드 링크·회수, TOML 배열과 새 블록, 실제 분석의 기존 오류, 낡은 행과 수락 비활성 | fix-6 2·3절의 다른 지적 남음 |
 | S6-RF C-F5 C-F9 D-F1 D-F2 D-F3 D-F4 D-F6 D-F7 D-F8 E-F1 E-F5 C-F13 | 5f851212788ecc527f86205ff1cc40d7da42b9c9 | PASS | 실제 방전 구간·관측·벤더 영향, DUT 한계와 그룹 범위, 코드 역할·읽기 작성, 두 언어 paint·권한·스트림 시험, 명시 id·무판정·실행 오류·다중 경로 내보내기 손 기준 | fix-6 3절 지적 남음 |
 | S6-RF A-F5~8 B-F5~12 C-F6~8 C-F10~12 D-F9~16 E-F6~17 | d793800fff2bdeccba120ab2bcb9df92dc0ce0ef | PASS | ACC-6.2~6.8, 판정 86의 모든 경미 지적, 실제 stdio와 창 없는 키·표시 검증 | 7단계 언어와 내보내기, 실제 화면 넘침 소유자 확인 |
+| S7-G-LANG | 4df7aa94aba723dd7936d4cf3cdfef8807614772 | PASS | ACC-7.5 기록 투영, 상태·빠른 수정·폼과 가상화 행의 언어 전환 | 벤치 화면·셸 알림과 CLI 인간 출력 |
