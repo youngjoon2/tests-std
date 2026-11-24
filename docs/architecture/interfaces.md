@@ -135,8 +135,8 @@
 |---|---|---|---|---|---|
 | 39 | 코드 명령: `command.run`과 호스트 콜백(묶음 D), Python 참조 어댑터 | `hbs_wire`, `hbs_link` | `hbs_wire.md` 32·33절 | 5 | 동결(2026-11-24, 5단계 끝. 기록은 `hbs_wire.md` 33절) |
 | 40 | 디버거 드라이버: GDB RSP, TRACE32 | `hbs_driver_gdb`, `hbs_driver_t32` | `hbs_driver_gdb.md`, `hbs_driver_t32.md` | 5 | 병합(5단계, main `26af609`) |
-| 41 | 지식 스냅샷 v2와 `check`, `plan` 도구 | `hbs_knowledge_mcp`, `hbs_wire` | `hbs_knowledge_mcp.md` | 6 | 계획 |
-| 42 | 에이전트 백엔드(`legacy\`에서 돌아온다)와 제안 검토 | `hbs_agent`, `hbs_assist` | `hbs_agent.md`, `hbs_assist.md` | 6 | 계획 |
+| 41 | 지식 스냅샷 v2와 `check`, `plan` 도구 | `hbs_knowledge_mcp`, `hbs_wire` | `hbs_knowledge_mcp.md` | 6 | 병합(6단계, main `4863b65`) |
+| 42 | 에이전트 백엔드(`legacy\`에서 돌아온다)와 제안 검토 | `hbs_agent`, `hbs_assist` | `hbs_agent.md`, `hbs_assist.md` | 6 | 병합(6단계, main `4863b65`) |
 
 - 5단계 끝에 묶음 D를 동결했다(2026-11-24, 수정 회차 끝 `c388fe3`, S3-C 판정 80절의 12). 7단계에는 새 계약이 없다. 공개 안정 선언이 있다(5장).
 - 5단계는 계약 목록에 새 번호 없이 앞 계약을 넓혔다: 36·37(`hbs_station`, `hbs_runs`: 디버그 위치, 모니터, 수동 조작, 기록 삭제), 38(새 화면 `hbs_view_monitor`, `hbs_view_packs`와 ux 3절의 5단계 낱말), 46·48·49(디버거 키 여섯과 결과 패널의 기록 걷기, 팩 관리자 탭, 조립), 33의 제어 통로(디버그·모니터·수동·팩 관리 멤버, `hbs_wire.md` 33절), 51(개발 중 허용과 신원 기록), 53(정리와 격리의 기록 몫), 54(`hbs_debug`의 표는 엔진 상태 기계의 투영, 판정 80절의 7). 근거는 `D:\hbstudio-wt\coord\packages\S47-X\plan-5.md`와 판정 75~80절이다.
